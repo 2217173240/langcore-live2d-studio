@@ -262,8 +262,8 @@ export class Live2DPhysicsEngine {
       out.ParamHairBack1 = this.stageScratch[0];
       out.ParamHairBack2 = this.stageScratch[1];
 
-      // Bouncy Ahoge reacts delightfully to nods, head rolls, breathing & happy emotions!
-      const happyPerk = ((out.ParamEyeLSmile + out.ParamEyeRSmile) * 0.5) * 0.2;
+      // Bouncy Ahoge reacts delightfully to nods, head rolls, breathing & happy/starry emotions!
+      const happyPerk = ((out.ParamEyeLSmile + out.ParamEyeRSmile) * 0.5) * 0.2 + out.ParamEyeStarry * 0.28;
       const ahogeImpulse = (-vx * 0.024 - vz * 0.038 + vy * 0.022) * 18 - extImpX * 16 + extImpY * 14;
       this.ahogeChain.stepInto(
         dt,
