@@ -1,9 +1,7 @@
 import React from 'react';
 import {
   Camera,
-  Command,
   Grid3X3,
-  HelpCircle,
   Layers,
   MousePointer2,
   Moon,
@@ -27,7 +25,6 @@ import {
   X_POST_URL,
 } from './BrandLinkWithGuide';
 import { CharacterSwitcher } from './CharacterSwitcher';
-import { useStudioExtras } from './studioI18nExtras';
 
 interface TopToolbarProps {
   activeCharacterId: CharacterId;
@@ -42,8 +39,6 @@ interface TopToolbarProps {
   onToggleTheme: () => void;
   onSnapshot: () => void;
   faceDetected: boolean;
-  onOpenCommandPalette: () => void;
-  onOpenShortcuts: () => void;
   petBridgeAvailable?: boolean;
   petOpen?: boolean;
   petBusy?: boolean;
@@ -73,15 +68,12 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     onToggleTheme,
     onSnapshot,
     faceDetected,
-    onOpenCommandPalette,
-    onOpenShortcuts,
     petBridgeAvailable = false,
     petOpen = false,
     petBusy = false,
     onTogglePet,
   }) => {
     const { locale, t, getBgLabel, getModeLabel } = useI18n();
-    const extras = useStudioExtras(locale);
     const currentBgIdx = BG_CYCLE.indexOf(backgroundStyle);
     const nextBg = BG_CYCLE[(currentBgIdx + 1) % BG_CYCLE.length];
     const activePack = getCharacterPack(activeCharacterId);
@@ -91,7 +83,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
       <header className="fixed top-3 left-3 right-3 z-30 h-13 px-3 rounded-[18px] hig-material flex items-center justify-between gap-2">
         {/* Left: Brand Link + Character Switcher Capsule */}
         <div className="flex items-center gap-2 min-w-0 pl-1">
-          <BrandLinkWithGuide suffix={activeCopy.studioTitle} />
+          <BrandLinkWithGuide suffix={activeCopy.studioTitle.replace(/^LangCore\s*/i, '')} />
           <CharacterSwitcher
             activeCharacterId={activeCharacterId}
             onSelectCharacter={onSelectCharacter}
@@ -138,24 +130,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
           })}
         </nav>
 
-        {/* Right: Command Palette + Stage Actions + Utilities */}
+        {/* Right: Stage Actions + Utilities */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={onOpenCommandPalette}
-            title={t.commandHint}
-            aria-label={t.commandPalette}
-            className="md3-interactive flex items-center gap-1.5 h-8.5 px-2.5 rounded-full text-[11.5px] font-medium cursor-pointer"
-            style={{
-              background: 'var(--md-sys-color-surface-container)',
-              color: 'var(--md-sys-color-on-surface-variant)',
-              border: '1px solid var(--md-sys-color-outline-variant)',
-            }}
-          >
-            <Command className="w-3.5 h-3.5" />
-            <kbd className="studio-kbd">⌘K</kbd>
-          </button>
-
           <button
             type="button"
             onClick={() => onChangeRenderOptions({ showMeshWireframe: !showMeshWireframe })}
@@ -228,21 +204,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               )}
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={onOpenShortcuts}
-            aria-label={extras.shortcutsTitle}
-            title={`${extras.shortcutsTitle} (?)`}
-            className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
-            style={{
-              background: 'var(--md-sys-color-surface-container)',
-              color: 'var(--md-sys-color-on-surface-variant)',
-              border: '1px solid var(--md-sys-color-outline-variant)',
-            }}
-          >
-            <HelpCircle className="w-3.5 h-3.5" />
-          </button>
 
           <a
             href={GITHUB_REPO_URL}

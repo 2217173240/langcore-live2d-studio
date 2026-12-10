@@ -1705,7 +1705,6 @@ export function App() {
     setInspectorOpen((v) => !v);
   }, []);
 
-  const handleOpenCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
   const handleCloseCommandPalette = useCallback(() => setCommandPaletteOpen(false), []);
   const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const handleCloseShortcuts = useCallback(() => setShortcutsOpen(false), []);
@@ -1982,8 +1981,6 @@ export function App() {
             onToggleTheme={handleToggleTheme}
             onSnapshot={handleSnapshot}
             faceDetected={telemetry.faceDetected}
-            onOpenCommandPalette={handleOpenCommandPalette}
-            onOpenShortcuts={handleOpenShortcuts}
             petBridgeAvailable={petStatus.available}
             petOpen={petStatus.open}
             petBusy={petBusy}
