@@ -27,12 +27,19 @@ import {
 } from '../types/live2d';
 import { StudioSlider } from './StudioSlider';
 import { useI18n } from '../i18n/translations';
+import type { CharacterPropSpec } from '../characters/types';
+import { resolvePropLabel } from '../characters/registry';
+import { useStudioExtras } from './studioI18nExtras';
 
 interface TrackingDockProps {
   activeExpressionId: string;
   onSelectExpression: (id: string) => void;
   activeVowelId: VowelPreset['id'] | null;
   onSelectVowel: (vowel: VowelPreset) => void;
+  characterProps: readonly CharacterPropSpec[];
+  partStates: Record<string, { visible: boolean; opacity: number }>;
+  onToggleProp: (propId: string) => void;
+  onToggleAllProps: (visible: boolean) => void;
   trackingConfig: FaceTrackingConfig;
   onChangeTrackingConfig: (patch: Partial<FaceTrackingConfig>) => void;
   telemetry: TrackingTelemetry;
@@ -56,11 +63,15 @@ interface TrackingDockProps {
   onCopyObsUrl: () => void;
 }
 
-export const TrackingDock: React.FC<TrackingDockProps> = ({
+export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
   activeExpressionId,
   onSelectExpression,
   activeVowelId,
   onSelectVowel,
+  characterProps,
+  partStates,
+  onToggleProp,
+  onToggleAllProps,
   trackingConfig,
   onChangeTrackingConfig,
   telemetry,
@@ -83,7 +94,8 @@ export const TrackingDock: React.FC<TrackingDockProps> = ({
   onToggleIphoneConnect,
   onCopyObsUrl,
 }) => {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const extras = useStudioExtras(locale);
   return (
     <aside className="fixed top-[76px] bottom-3 left-3 z-20 w-[264px] flex flex-col gap-2.5 pointer-events-none">
       {/* Section 1: Clean Expressions & AIUEO Vowels */}
@@ -155,6 +167,72 @@ export const TrackingDock: React.FC<TrackingDockProps> = ({
             })}
           </div>
         </div>
+
+        {/* Declarative Character Props (progressive disclosure — hidden when pack declares none) */}
+        {characterProps.length > 0 && (() => {
+          const activeCount = characterProps.filter((p) => partStates[p.id]?.visible).length;
+          const allOn = activeCount === characterProps.length;
+          return (
+            <div
+              className="pt-2 border-t flex flex-col gap-1.5"
+              style={{ borderColor: 'var(--hig-separator)' }}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                  {extras.propsTitle}
+                  {activeCount > 0 ? ` (${activeCount}/${characterProps.length})` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onToggleAllProps(!allOn)}
+                  className="md3-interactive px-2 py-0.5 rounded-full text-[10px] font-semibold cursor-pointer"
+                  style={{
+                    background: allOn
+                      ? 'var(--md-sys-color-secondary-container)'
+                      : 'var(--md-sys-color-primary-container)',
+                    color: allOn
+                      ? 'var(--md-sys-color-on-secondary-container)'
+                      : 'var(--md-sys-color-on-primary-container)',
+                  }}
+                >
+                  {allOn ? extras.propsAllOff : extras.propsAllOn}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {characterProps.map((prop) => {
+                  const active = !!partStates[prop.id]?.visible;
+                  const label = resolvePropLabel(prop, locale);
+                  return (
+                    <button
+                      key={prop.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onToggleProp(prop.id)}
+                      title={label}
+                      className="md3-interactive h-7.5 px-2 rounded-[10px] text-[11px] font-medium cursor-pointer flex items-center gap-1.5 truncate"
+                      style={{
+                        background: active
+                          ? 'var(--md-sys-color-tertiary-container)'
+                          : 'var(--md-sys-color-surface-container)',
+                        color: active
+                          ? 'var(--md-sys-color-on-tertiary-container)'
+                          : 'var(--md-sys-color-on-surface)',
+                        border: active
+                          ? '1px solid var(--md-sys-color-tertiary)'
+                          : '1px solid var(--md-sys-color-outline-variant)',
+                      }}
+                    >
+                      <span className="text-[12.5px] leading-none shrink-0" aria-hidden="true">
+                        {prop.icon}
+                      </span>
+                      <span className="truncate">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
       </section>
 
       {/* Section 2: Face Capture & Privacy Mode */}
@@ -600,4 +678,4 @@ export const TrackingDock: React.FC<TrackingDockProps> = ({
       </section>
     </aside>
   );
-};
+});

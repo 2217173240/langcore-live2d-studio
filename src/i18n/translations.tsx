@@ -4,7 +4,6 @@ import type {
   ParamGroupId,
   ParamId,
   RenderOptions,
-  StudioCharacter,
   TrackingMode,
 } from '../types/live2d';
 
@@ -169,12 +168,39 @@ export interface TranslationDict {
   previewBackdrop: string;
   downloadPng: string;
   fitView: string;
+  // Multi-character switcher
+  switchCharacter: string;
+  characterRoster: string;
+  characterActive: string;
+  characterSwitched: string;
+  characterNoLedHint: string;
+  // Command palette
+  commandPalette: string;
+  commandSearchPlaceholder: string;
+  commandEmpty: string;
+  commandHint: string;
+  commandGroupActions: string;
+  commandGroupCharacters: string;
+  commandGroupExpressions: string;
+  commandGroupModes: string;
+  // Undo / Redo
+  undo: string;
+  redo: string;
+  toastUndone: string;
+  toastRedone: string;
+  nothingToUndo: string;
+  nothingToRedo: string;
+  // Contextual hints
+  contextHintTitle: string;
+  contextHintCursor: string;
+  contextHintManual: string;
+  contextHintDemo: string;
+  contextHintWebcam: string;
+  contextHintCharacter: string;
   // Param groups
   paramGroups: Record<ParamGroupId, string>;
   // Expressions
   exprNames: Record<string, string>;
-  // Characters
-  charNames: Record<StudioCharacter['id'], { name: string; studioTitle: string }>;
   // Params
   paramLabels: Record<ParamId, string>;
 }
@@ -296,6 +322,31 @@ const ZH_CN: TranslationDict = {
   previewBackdrop: '切换底色',
   downloadPng: '下载 PNG',
   fitView: '适配',
+  switchCharacter: '切换角色',
+  characterRoster: '角色列表',
+  characterActive: '当前',
+  characterSwitched: '已切换至',
+  characterNoLedHint: '该角色无霓虹灯效部件',
+  commandPalette: '命令面板',
+  commandSearchPlaceholder: '搜索操作、表情、角色或参数…',
+  commandEmpty: '未找到匹配的命令',
+  commandHint: '按 ⌘K / Ctrl+K 打开命令面板',
+  commandGroupActions: '快捷操作',
+  commandGroupCharacters: '角色切换',
+  commandGroupExpressions: '表情预设',
+  commandGroupModes: '追踪模式',
+  undo: '撤销',
+  redo: '重做',
+  toastUndone: '已撤销',
+  toastRedone: '已重做',
+  nothingToUndo: '暂无可撤销操作',
+  nothingToRedo: '暂无可重做操作',
+  contextHintTitle: '提示',
+  contextHintCursor: '移动光标引导视线与头部，拖拽画布平移、滚轮缩放',
+  contextHintManual: '在右侧面板精调参数，双击滑块即可快速重置',
+  contextHintDemo: '正在自动演示呼吸、视线游移与微表情',
+  contextHintWebcam: '纯本地面捕与音捕，视频流仅在浏览器内处理',
+  contextHintCharacter: '支持实时热切换角色并自动匹配专属物理效果',
   paramGroups: {
     head: '头部',
     eyes: '眼部',
@@ -313,9 +364,6 @@ const ZH_CN: TranslationDict = {
     shy: '鼓腮害羞',
     surprised: '星芒惊喜',
     smug: '得意坏笑',
-  },
-  charNames: {
-    langcore: { name: '语核酱', studioTitle: '语核酱 Studio' },
   },
   paramLabels: {
     ParamAngleX: '左右转 (X)',
@@ -360,6 +408,7 @@ const ZH_CN: TranslationDict = {
     ParamLashWiggle: '睫毛微颤',
     ParamSkirtSway: '裙摆物理',
     ParamRibbonSway: '飘带物理',
+    ParamTailSway: '鲸鱼尾摆',
   },
 };
 
@@ -480,6 +529,31 @@ const ZH_TW: TranslationDict = {
   previewBackdrop: '切換底色',
   downloadPng: '下載 PNG',
   fitView: '適配',
+  switchCharacter: '切換角色',
+  characterRoster: '角色列表',
+  characterActive: '目前',
+  characterSwitched: '已切換至',
+  characterNoLedHint: '此角色無霓虹燈效部件',
+  commandPalette: '命令面板',
+  commandSearchPlaceholder: '搜尋操作、表情、角色或參數…',
+  commandEmpty: '找不到相符的命令',
+  commandHint: '按 ⌘K / Ctrl+K 開啟命令面板',
+  commandGroupActions: '快捷操作',
+  commandGroupCharacters: '角色切換',
+  commandGroupExpressions: '表情預設',
+  commandGroupModes: '追蹤模式',
+  undo: '復原',
+  redo: '重做',
+  toastUndone: '已復原',
+  toastRedone: '已重做',
+  nothingToUndo: '暫無可復原操作',
+  nothingToRedo: '暫無可重做操作',
+  contextHintTitle: '提示',
+  contextHintCursor: '移動游標引導視線與頭部，拖曳畫布平移、滾輪縮放',
+  contextHintManual: '在右側面板微調參數，連點滑桿即可快速重設',
+  contextHintDemo: '正在自動展示呼吸、視線游移與微表情',
+  contextHintWebcam: '純本機面捕與音捕，視訊串流僅在瀏覽器內處理',
+  contextHintCharacter: '支援即時熱切換角色並自動匹配專屬物理效果',
   paramGroups: {
     head: '頭部',
     eyes: '眼部',
@@ -497,9 +571,6 @@ const ZH_TW: TranslationDict = {
     shy: '鼓腮害羞',
     surprised: '星芒驚喜',
     smug: '得意壞笑',
-  },
-  charNames: {
-    langcore: { name: '語核醬', studioTitle: '語核醬 Studio' },
   },
   paramLabels: {
     ParamAngleX: '左右轉 (X)',
@@ -544,6 +615,7 @@ const ZH_TW: TranslationDict = {
     ParamLashWiggle: '睫毛微顫',
     ParamSkirtSway: '裙襬物理',
     ParamRibbonSway: '飄帶物理',
+    ParamTailSway: '鯨魚尾擺',
   },
 };
 
@@ -664,6 +736,31 @@ const EN: TranslationDict = {
   previewBackdrop: 'Backdrop',
   downloadPng: 'Download PNG',
   fitView: 'Fit',
+  switchCharacter: 'Switch Character',
+  characterRoster: 'Characters',
+  characterActive: 'Active',
+  characterSwitched: 'Switched to',
+  characterNoLedHint: 'This character has no LED accessory',
+  commandPalette: 'Command Palette',
+  commandSearchPlaceholder: 'Search actions, expressions, characters, or params…',
+  commandEmpty: 'No matching commands found',
+  commandHint: 'Press ⌘K / Ctrl+K for Command Palette',
+  commandGroupActions: 'Actions',
+  commandGroupCharacters: 'Characters',
+  commandGroupExpressions: 'Expressions',
+  commandGroupModes: 'Tracking Modes',
+  undo: 'Undo',
+  redo: 'Redo',
+  toastUndone: 'Undone',
+  toastRedone: 'Redone',
+  nothingToUndo: 'Nothing to undo',
+  nothingToRedo: 'Nothing to redo',
+  contextHintTitle: 'Studio Tip',
+  contextHintCursor: 'Move cursor to guide gaze & head; drag canvas to pan, scroll to zoom',
+  contextHintManual: 'Fine-tune sliders on the right; double-click any slider to reset',
+  contextHintDemo: 'Auto-playing idle breathing, gaze drift & subtle expressions',
+  contextHintWebcam: 'Local face & audio tracking — video never leaves your browser',
+  contextHintCharacter: 'Hot-swap characters with tailored physics rigs',
   paramGroups: {
     head: 'Head',
     eyes: 'Eyes',
@@ -681,9 +778,6 @@ const EN: TranslationDict = {
     shy: 'Shy Pout',
     surprised: 'Starry',
     smug: 'Smug',
-  },
-  charNames: {
-    langcore: { name: 'LangCore', studioTitle: 'LangCore Studio' },
   },
   paramLabels: {
     ParamAngleX: 'Head Yaw (X)',
@@ -728,6 +822,7 @@ const EN: TranslationDict = {
     ParamLashWiggle: 'Lash Wiggle',
     ParamSkirtSway: 'Skirt Sway',
     ParamRibbonSway: 'Ribbon Sway',
+    ParamTailSway: 'Whale Tail',
   },
 };
 
@@ -848,6 +943,31 @@ const JA: TranslationDict = {
   previewBackdrop: '背景切替',
   downloadPng: 'PNG 保存',
   fitView: '全体',
+  switchCharacter: 'キャラ切替',
+  characterRoster: 'キャラクター',
+  characterActive: '使用中',
+  characterSwitched: '切り替えました:',
+  characterNoLedHint: 'このキャラには発光パーツがありません',
+  commandPalette: 'コマンドパレット',
+  commandSearchPlaceholder: '操作・表情・キャラ・パラメータを検索…',
+  commandEmpty: '一致するコマンドがありません',
+  commandHint: '⌘K / Ctrl+K でコマンドパレットを開く',
+  commandGroupActions: 'クイック操作',
+  commandGroupCharacters: 'キャラ切替',
+  commandGroupExpressions: '表情プリセット',
+  commandGroupModes: 'トラッキングモード',
+  undo: '元に戻す',
+  redo: 'やり直す',
+  toastUndone: '元に戻しました',
+  toastRedone: 'やり直しました',
+  nothingToUndo: '元に戻せる操作はありません',
+  nothingToRedo: 'やり直せる操作はありません',
+  contextHintTitle: 'ヒント',
+  contextHintCursor: 'カーソルで視線と頭部を操作、ドラッグで移動、スクロールで拡大縮小',
+  contextHintManual: '右パネルでパラメータを微調整、ダブルクリックで項目リセット',
+  contextHintDemo: '呼吸・視線移動・自然な表情を自動再生中',
+  contextHintWebcam: 'ローカル顔認識・音声リップシンク対応（映像は端末内で処理）',
+  contextHintCharacter: 'キャラクターをリアルタイム切替＆専用物理を自動適用',
   paramGroups: {
     head: '頭部',
     eyes: '目',
@@ -865,9 +985,6 @@ const JA: TranslationDict = {
     shy: '照れ・ぷく顔',
     surprised: 'キラキラ',
     smug: 'ドヤ顔',
-  },
-  charNames: {
-    langcore: { name: '語核ちゃん', studioTitle: 'LangCore Studio' },
   },
   paramLabels: {
     ParamAngleX: '角度 X',
@@ -912,6 +1029,7 @@ const JA: TranslationDict = {
     ParamLashWiggle: 'まつ毛揺れ',
     ParamSkirtSway: 'スカート揺れ',
     ParamRibbonSway: 'リボン揺れ',
+    ParamTailSway: 'クジラ尻尾',
   },
 };
 
@@ -1032,6 +1150,31 @@ const KO: TranslationDict = {
   previewBackdrop: '배경 전환',
   downloadPng: 'PNG 저장',
   fitView: '맞춤',
+  switchCharacter: '캐릭터 전환',
+  characterRoster: '캐릭터 목록',
+  characterActive: '사용 중',
+  characterSwitched: '전환됨:',
+  characterNoLedHint: '이 캐릭터는 발광 파츠가 없습니다',
+  commandPalette: '명령 팔레트',
+  commandSearchPlaceholder: '작업, 표정, 캐릭터, 파라미터 검색…',
+  commandEmpty: '일치하는 명령이 없습니다',
+  commandHint: '⌘K / Ctrl+K로 명령 팔레트 열기',
+  commandGroupActions: '빠른 작업',
+  commandGroupCharacters: '캐릭터 전환',
+  commandGroupExpressions: '표정 프리셋',
+  commandGroupModes: '트래킹 모드',
+  undo: '실행 취소',
+  redo: '다시 실행',
+  toastUndone: '실행 취소됨',
+  toastRedone: '다시 실행됨',
+  nothingToUndo: '되돌릴 작업이 없습니다',
+  nothingToRedo: '다시 실행할 작업이 없습니다',
+  contextHintTitle: '팁',
+  contextHintCursor: '커서로 시선과 머리를 움직이고, 드래그로 이동, 휠로 확대/축소',
+  contextHintManual: '오른쪽 패널에서 파라미터를 미세 조정하고, 더블클릭해 초기화하세요',
+  contextHintDemo: '대기 호흡, 시선 이동 및 자연스러운 표정을 자동 재생 중입니다',
+  contextHintWebcam: '로컬 페이스 및 오디오 트래킹 — 영상은 브라우저 내에서만 처리됩니다',
+  contextHintCharacter: '캐릭터를 실시간 전환하고 전용 물리 효과를 자동 적용합니다',
   paramGroups: {
     head: '머리',
     eyes: '눈',
@@ -1049,9 +1192,6 @@ const KO: TranslationDict = {
     shy: '볼빵빵',
     surprised: '반짝임',
     smug: '능글미소',
-  },
-  charNames: {
-    langcore: { name: '랑코어', studioTitle: 'LangCore Studio' },
   },
   paramLabels: {
     ParamAngleX: '고개 좌우 (X)',
@@ -1096,6 +1236,7 @@ const KO: TranslationDict = {
     ParamLashWiggle: '속눈썹 떨림',
     ParamSkirtSway: '치마 흔들림',
     ParamRibbonSway: '리본 흔들림',
+    ParamTailSway: '고래 꼬리',
   },
 };
 

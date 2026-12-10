@@ -14,7 +14,7 @@ interface StudioSliderProps {
   onChange?: (val: number) => void;
 }
 
-export const StudioSlider: React.FC<StudioSliderProps> = ({
+export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
   label,
   sublabel,
   value,
@@ -131,4 +131,4 @@ export const StudioSlider: React.FC<StudioSliderProps> = ({
       </div>
     </div>
   );
-};
+});

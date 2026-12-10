@@ -18,8 +18,6 @@ function clamp(v: number, lo: number, hi: number): number {
 
 function matrixToEulerDeg(m: Float32Array | number[]): { yaw: number; pitch: number; roll: number } {
   const r00 = m[0];
-  const r01 = m[1];
-  const r02 = m[2];
   const r10 = m[4];
   const r11 = m[5];
   const r12 = m[6];

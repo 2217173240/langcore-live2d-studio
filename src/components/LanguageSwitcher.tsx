@@ -6,7 +6,7 @@ interface LanguageSwitcherProps {
   compact?: boolean;
 }
 
-export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ compact = false }) => {
+export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = React.memo(({ compact = false }) => {
   const { locale, setLocale, t } = useI18n();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -96,4 +96,4 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ compact = fa
       )}
     </div>
   );
-};
+});

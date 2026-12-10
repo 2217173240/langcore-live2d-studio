@@ -21,6 +21,7 @@ The following visual, character, and demonstration assets are **excluded from AG
 
 - `public/model/parts/**` (character layered PNG parts)
 - `public/model/rig.json` (character-specific rig configuration)
+- `public/characters/**` (standalone character pack layered PNG parts, portraits, and `rig.json` manifests, unless explicitly marked otherwise inside that character pack directory)
 - `docs/hero-banner.jpg`, `docs/demo-preview.gif`, `docs/studio-desktop.png`, `docs/studio-mobile.png`
 - Any future community/official character showcase assets placed under `presets/**` or `gallery/**` (unless explicitly marked otherwise inside that preset directory)
 

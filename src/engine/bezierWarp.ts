@@ -50,6 +50,45 @@ export function evalCubicWarpDelta(
 }
 
 /**
+ * Zero-GC variant of evalCubicWarpDelta that writes [dx, dy] into a preallocated output buffer.
+ */
+export function evalCubicWarpDeltaInto(
+  u: number,
+  v: number,
+  gridDx: Float32Array | number[],
+  gridDy: Float32Array | number[],
+  out: Float32Array
+): void {
+  const su = 1 - u;
+  const su2 = su * su;
+  const u2 = u * u;
+  const bu0 = su2 * su;
+  const bu1 = 3 * su2 * u;
+  const bu2 = 3 * su * u2;
+  const bu3 = u2 * u;
+
+  const sv = 1 - v;
+  const sv2 = sv * sv;
+  const v2 = v * v;
+  const bv0 = sv2 * sv;
+  const bv1 = 3 * sv2 * v;
+  const bv2 = 3 * sv * v2;
+  const bv3 = v2 * v;
+
+  out[0] =
+    bv0 * (bu0 * gridDx[0] + bu1 * gridDx[1] + bu2 * gridDx[2] + bu3 * gridDx[3]) +
+    bv1 * (bu0 * gridDx[4] + bu1 * gridDx[5] + bu2 * gridDx[6] + bu3 * gridDx[7]) +
+    bv2 * (bu0 * gridDx[8] + bu1 * gridDx[9] + bu2 * gridDx[10] + bu3 * gridDx[11]) +
+    bv3 * (bu0 * gridDx[12] + bu1 * gridDx[13] + bu2 * gridDx[14] + bu3 * gridDx[15]);
+
+  out[1] =
+    bv0 * (bu0 * gridDy[0] + bu1 * gridDy[1] + bu2 * gridDy[2] + bu3 * gridDy[3]) +
+    bv1 * (bu0 * gridDy[4] + bu1 * gridDy[5] + bu2 * gridDy[6] + bu3 * gridDy[7]) +
+    bv2 * (bu0 * gridDy[8] + bu1 * gridDy[9] + bu2 * gridDy[10] + bu3 * gridDy[11]) +
+    bv3 * (bu0 * gridDy[12] + bu1 * gridDy[13] + bu2 * gridDy[14] + bu3 * gridDy[15]);
+}
+
+/**
  * Evaluates a 1D Cubic Bezier curve displacement along u in [0, 1].
  * Ideal for upper/lower eyelashes, double-eyelid creases, eyebrows, and AIUEO lips.
  */
@@ -60,8 +99,10 @@ export function evalBezierPath1D(
   p2: number,
   p3: number
 ): number {
-  const [b0, b1, b2, b3] = bernstein3(u);
-  return b0 * p0 + b1 * p1 + b2 * p2 + b3 * p3;
+  const s = 1 - u;
+  const s2 = s * s;
+  const t2 = u * u;
+  return s2 * s * p0 + 3 * s2 * u * p1 + 3 * s * t2 * p2 + t2 * u * p3;
 }
 
 /**
@@ -119,6 +160,21 @@ export class MultiPendulumChain {
     dampingMult = 1
   ): number[] {
     const out: number[] = new Array(this.nodes.length);
+    this.stepInto(dt, targetAngle, rootImpulse, stiffnessMult, dampingMult, out);
+    return out;
+  }
+
+  /**
+   * Zero-GC variant of step() writing stage outputs into a preallocated array or Float32Array.
+   */
+  public stepInto(
+    dt: number,
+    targetAngle: number,
+    rootImpulse: number,
+    stiffnessMult = 1,
+    dampingMult = 1,
+    out: Float32Array | number[]
+  ): void {
     let parentAccel = rootImpulse;
     let parentAngle = targetAngle;
 
@@ -152,8 +208,6 @@ export class MultiPendulumChain {
 
       out[i] = Math.max(-1.25, Math.min(1.25, st.angle * cfg.scale));
     }
-
-    return out;
   }
 
   public getOutputs(): number[] {

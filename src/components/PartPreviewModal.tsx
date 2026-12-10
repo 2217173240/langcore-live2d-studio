@@ -19,7 +19,7 @@ interface PartPreviewModalProps {
   onClose: () => void;
 }
 
-export const PartPreviewModal: React.FC<PartPreviewModalProps> = ({
+export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
   parts,
   activePartId,
   onSelectPart,
@@ -357,4 +357,4 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = ({
       </div>
     </div>
   );
-};
+});

@@ -1,23 +1,33 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Maximize2, ZoomIn, ZoomOut, Sparkles } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Maximize2, ZoomIn, ZoomOut, Sparkles, Undo2, Redo2 } from 'lucide-react';
 import {
   createDefaultParams,
   EXPRESSION_PRESETS,
-  STUDIO_CHARACTERS,
+  type CharacterId,
   type FaceTrackingConfig,
   type IPhoneBridgeStatus,
   type ParamId,
   type ParamValues,
   type PhysicsConfig,
   type RenderOptions,
+  type RigCapabilities,
   type RigManifest,
   type SharedStudioControl,
-  type StudioCharacter,
   type TrackingMode,
   type TrackingSource,
   type TrackingTelemetry,
   type VowelPreset,
 } from './types/live2d';
+import {
+  CHARACTER_PACKS,
+  DEFAULT_CHARACTER_ID,
+  findCharacterPack,
+  getCharacterPack,
+  getNextCharacterId,
+  resolvePackCopy,
+  resolvePropLabel,
+} from './characters/registry';
+import { parseRigManifest } from './characters/parseRig';
 import { Live2DPhysicsEngine } from './engine/physics';
 import { Live2DWebGLRenderer } from './engine/webglRenderer';
 import { AudioLipSyncAnalyzer, WebcamFaceTracker } from './engine/faceTracker';
@@ -25,8 +35,11 @@ import { IPhoneVtsTracker } from './engine/iphoneTracker';
 import { getSpeechEngine, type MouthShape } from './engine/speech';
 import { TopToolbar } from './components/TopToolbar';
 import { TrackingDock } from './components/TrackingDock';
-import { InspectorPanel } from './components/InspectorPanel';
+import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
 import { MobileStudioChrome, type MobileSheetId } from './components/MobileStudioChrome';
+import { CommandPalette } from './components/CommandPalette';
+import { ShortcutHelpModal } from './components/ShortcutHelpModal';
+import { useStudioExtras } from './components/studioI18nExtras';
 import { useI18n } from './i18n/translations';
 
 const IDLE_TELEMETRY: TrackingTelemetry = {
@@ -53,11 +66,59 @@ const INITIAL_IPHONE_STATUS: IPhoneBridgeStatus = {
   lastError: null,
 };
 
+const EMPTY_CAPABILITIES: RigCapabilities = {
+  ledGlow: false,
+  whaleTail: false,
+  headFins: false,
+  catEars: false,
+  starryEyes: false,
+};
+
+const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
+  enabled: true,
+  hairStiffness: 1.0,
+  hairDamping: 0.72,
+  eyeJellyIntensity: 1.15,
+  clothIntensity: 1.15,
+  earBounce: 1.1,
+  breathEnabled: true,
+  breathSpeed: 1.0,
+  breathAmp: 1.0,
+  autoBlink: true,
+  blinkInterval: 3.4,
+  ledPulse: true,
+};
+
 const IPHONE_IP_STORAGE_KEY = 'live2d-studio-iphone-ip';
 const TRACKING_SOURCE_STORAGE_KEY = 'live2d-studio-tracking-source';
+const MAX_HISTORY = 30;
 
 const speechEngine = getSpeechEngine();
 const speechMouth: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0 };
+
+interface HistorySnapshot {
+  label: string;
+  params: ParamValues;
+  activeExpressionId: string;
+  activeVowelId: VowelPreset['id'] | null;
+  partStates: Record<string, { visible: boolean; opacity: number }>;
+  physicsConfig: PhysicsConfig;
+}
+
+interface ToastState {
+  id: number;
+  message: string;
+  canUndo?: boolean;
+}
+
+const UNINIT = Symbol('uninitialized');
+function useLazyRef<T>(factory: () => T): React.MutableRefObject<T> {
+  const ref = useRef<T | typeof UNINIT>(UNINIT);
+  if (ref.current === UNINIT) {
+    ref.current = factory();
+  }
+  return ref as React.MutableRefObject<T>;
+}
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -81,12 +142,21 @@ function isLocalBridgeHost(): boolean {
   );
 }
 
+function clonePartStates(
+  src: Record<string, { visible: boolean; opacity: number }>
+): Record<string, { visible: boolean; opacity: number }> {
+  const out: Record<string, { visible: boolean; opacity: number }> = {};
+  for (const [k, v] of Object.entries(src)) {
+    out[k] = { visible: v.visible, opacity: v.opacity };
+  }
+  return out;
+}
+
 function parseInitialQuery() {
-  const defaultChar = STUDIO_CHARACTERS[0].id;
   if (typeof window === 'undefined') {
     return {
       obsMode: false,
-      charId: defaultChar as StudioCharacter['id'],
+      charId: DEFAULT_CHARACTER_ID,
       mode: 'cursor' as TrackingMode,
       source: null as TrackingSource | null,
       zoom: null as number | null,
@@ -96,8 +166,8 @@ function parseInitialQuery() {
   }
   const sp = new URLSearchParams(window.location.search);
   const obsMode = sp.get('obs') === '1' || sp.get('obs') === 'true';
-  const charRaw = sp.get('char');
-  const matchedChar = STUDIO_CHARACTERS.find((c) => c.id === charRaw)?.id ?? defaultChar;
+  const matchedPack = findCharacterPack(sp.get('char') ?? undefined);
+  const charId = matchedPack ? matchedPack.id : DEFAULT_CHARACTER_ID;
   const modeRaw = sp.get('mode');
   const mode: TrackingMode =
     modeRaw === 'demo' || modeRaw === 'webcam' || modeRaw === 'manual' || modeRaw === 'cursor'
@@ -113,7 +183,7 @@ function parseInitialQuery() {
   const py = parseFloat(sp.get('panY') ?? '');
   return {
     obsMode,
-    charId: matchedChar,
+    charId,
     mode,
     source,
     zoom: Number.isFinite(z) ? Math.max(0.55, Math.min(2.6, z)) : null,
@@ -123,17 +193,26 @@ function parseInitialQuery() {
 }
 
 export function App() {
-  const { t } = useI18n();
-  const initialQueryRef = useRef(parseInitialQuery());
+  const { locale, t } = useI18n();
+  const extras = useStudioExtras(locale);
+  const initialQueryRef = useLazyRef(parseInitialQuery);
   const isObsMode = initialQueryRef.current.obsMode;
-  const [activeCharacterId, setActiveCharacterId] = useState<StudioCharacter['id']>(
+
+  // Session state machine: targetCharacterId is the requested pack; shownCharacterId tracks loaded rig
+  const [targetCharacterId, setTargetCharacterId] = useState<CharacterId>(
     initialQueryRef.current.charId
   );
+  const [shownCharacterId, setShownCharacterId] = useState<CharacterId | null>(null);
+  const [contextRestoreTick, setContextRestoreTick] = useState(0);
+
   const [isMobile, setIsMobile] = useState<boolean>(getIsMobileViewport);
   const [mobileSheet, setMobileSheet] = useState<MobileSheetId>(null);
+  const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('params');
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [manifest, setManifest] = useState<RigManifest | null>(null);
-  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [trackingMode, setTrackingMode] = useState<TrackingMode>(initialQueryRef.current.mode);
@@ -171,20 +250,9 @@ export function App() {
     panY: initialQueryRef.current.panY ?? (getIsMobileViewport() ? -0.02 : -0.06),
   }));
 
-  const [physicsConfig, setPhysicsConfig] = useState<PhysicsConfig>({
-    enabled: true,
-    hairStiffness: 1.0,
-    hairDamping: 0.72,
-    eyeJellyIntensity: 1.15,
-    clothIntensity: 1.15,
-    earBounce: 1.1,
-    breathEnabled: true,
-    breathSpeed: 1.0,
-    breathAmp: 1.0,
-    autoBlink: true,
-    blinkInterval: 3.4,
-    ledPulse: true,
-  });
+  const [physicsConfig, setPhysicsConfig] = useState<PhysicsConfig>(() => ({
+    ...DEFAULT_PHYSICS_CONFIG,
+  }));
 
   const [trackingConfig, setTrackingConfig] = useState<FaceTrackingConfig>({
     mode: 'cursor',
@@ -200,30 +268,32 @@ export function App() {
 
   const [partStates, setPartStates] = useState<Record<string, { visible: boolean; opacity: number }>>({});
   const [uiParams, setUiParams] = useState<ParamValues>(() => createDefaultParams());
-  const [renderFps, setRenderFps] = useState(60);
   const [cameraStarting, setCameraStarting] = useState(false);
   const [audioActive, setAudioActive] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
-
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const [historyMeta, setHistoryMeta] = useState({ canUndo: false, canRedo: false });
   const [telemetry, setTelemetry] = useState<TrackingTelemetry>(IDLE_TELEMETRY);
 
   const stageRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const desktopFpsSpanRef = useRef<HTMLSpanElement | null>(null);
+  const mobileFpsSpanRef = useRef<HTMLSpanElement | null>(null);
 
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
-  const physicsRef = useRef<Live2DPhysicsEngine>(new Live2DPhysicsEngine());
-  const trackerRef = useRef<WebcamFaceTracker>(new WebcamFaceTracker());
-  const iphoneTrackerRef = useRef<IPhoneVtsTracker>(new IPhoneVtsTracker());
+  const physicsRef = useLazyRef(() => new Live2DPhysicsEngine());
+  const trackerRef = useLazyRef(() => new WebcamFaceTracker());
+  const iphoneTrackerRef = useLazyRef(() => new IPhoneVtsTracker());
   const syncedControlRef = useRef<SharedStudioControl | null>(null);
   const lastAppliedCalibrateSeqRef = useRef<number>(0);
   const cameraStartRef = useRef<Promise<void> | null>(null);
-  const audioRef = useRef<AudioLipSyncAnalyzer>(new AudioLipSyncAnalyzer());
+  const audioRef = useLazyRef(() => new AudioLipSyncAnalyzer());
 
-  const manualParamsRef = useRef<ParamValues>(createDefaultParams());
+  const manualParamsRef = useLazyRef(createDefaultParams);
+  const workingParamsRef = useLazyRef(createDefaultParams);
   const targetExprRef = useRef<Partial<ParamValues> | null>(null);
-  const liveParamsRef = useRef<ParamValues>(createDefaultParams());
+  const liveParamsRef = useLazyRef(createDefaultParams);
   const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const cursorSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const isDraggingRef = useRef(false);
@@ -256,6 +326,11 @@ export function App() {
     landmarks: Array<{ x: number; y: number; z: number }>;
   } | null>(null);
 
+  const undoStackRef = useRef<HistorySnapshot[]>([]);
+  const redoStackRef = useRef<HistorySnapshot[]>([]);
+  const toastTimerRef = useRef<number | undefined>(undefined);
+  const toastIdRef = useRef(0);
+
   const isMobileRef = useRef(isMobile);
   isMobileRef.current = isMobile;
   const mobileSheetRef = useRef(mobileSheet);
@@ -274,13 +349,91 @@ export function App() {
   renderOptionsRef.current = renderOptions;
   const audioActiveRef = useRef(audioActive);
   audioActiveRef.current = audioActive;
+  const partStatesRef = useRef(partStates);
+  partStatesRef.current = partStates;
+  const activeExpressionRef = useRef(activeExpressionId);
+  activeExpressionRef.current = activeExpressionId;
+  const activeVowelRef = useRef(activeVowelId);
+  activeVowelRef.current = activeVowelId;
 
-  const showToast = useCallback((msg: string) => {
-    setToastMsg(msg);
-    window.setTimeout(() => {
-      setToastMsg((cur) => (cur === msg ? null : cur));
-    }, 2400);
+  const activePack = useMemo(() => getCharacterPack(targetCharacterId), [targetCharacterId]);
+  const activeCopy = useMemo(() => resolvePackCopy(activePack, locale), [activePack, locale]);
+  const capabilities = manifest?.capabilities ?? EMPTY_CAPABILITIES;
+  const isInitialLoading = shownCharacterId === null && loadError === null;
+  const isSwitchingCharacter = shownCharacterId !== null && targetCharacterId !== shownCharacterId;
+
+  const showToast = useCallback((message: string, opts?: { canUndo?: boolean }) => {
+    window.clearTimeout(toastTimerRef.current);
+    const id = ++toastIdRef.current;
+    setToast({ id, message, canUndo: opts?.canUndo });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((cur) => (cur?.id === id ? null : cur));
+    }, opts?.canUndo ? 4200 : 2400);
   }, []);
+
+  const syncHistoryMeta = useCallback(() => {
+    setHistoryMeta({
+      canUndo: undoStackRef.current.length > 0,
+      canRedo: redoStackRef.current.length > 0,
+    });
+  }, []);
+
+  const captureHistorySnapshot = useCallback((label: string): HistorySnapshot => {
+    return {
+      label,
+      params: { ...manualParamsRef.current },
+      activeExpressionId: activeExpressionRef.current,
+      activeVowelId: activeVowelRef.current,
+      partStates: clonePartStates(partStatesRef.current),
+      physicsConfig: { ...physicsConfigRef.current },
+    };
+  }, [manualParamsRef]);
+
+  const pushHistory = useCallback(
+    (label: string) => {
+      undoStackRef.current.push(captureHistorySnapshot(label));
+      if (undoStackRef.current.length > MAX_HISTORY) {
+        undoStackRef.current.shift();
+      }
+      redoStackRef.current = [];
+      syncHistoryMeta();
+    },
+    [captureHistorySnapshot, syncHistoryMeta]
+  );
+
+  const applyHistorySnapshot = useCallback((snap: HistorySnapshot) => {
+    targetExprRef.current = null;
+    manualParamsRef.current = { ...snap.params };
+    setUiParams({ ...snap.params });
+    setActiveExpressionId(snap.activeExpressionId);
+    setActiveVowelId(snap.activeVowelId);
+    setPartStates(clonePartStates(snap.partStates));
+    setPhysicsConfig({ ...snap.physicsConfig });
+  }, [manualParamsRef]);
+
+  const handleUndo = useCallback(() => {
+    const prev = undoStackRef.current.pop();
+    if (!prev) {
+      showToast(t.nothingToUndo);
+      return;
+    }
+    redoStackRef.current.push(captureHistorySnapshot(prev.label));
+    applyHistorySnapshot(prev);
+    syncHistoryMeta();
+    showToast(`${t.toastUndone}: ${prev.label}`);
+  }, [applyHistorySnapshot, captureHistorySnapshot, showToast, syncHistoryMeta, t.nothingToUndo, t.toastUndone]);
+
+  const handleRedo = useCallback(() => {
+    const next = redoStackRef.current.pop();
+    if (!next) {
+      showToast(t.nothingToRedo);
+      return;
+    }
+    undoStackRef.current.push(captureHistorySnapshot(next.label));
+    applyHistorySnapshot(next);
+    syncHistoryMeta();
+    showToast(`${t.toastRedone}: ${next.label}`);
+  }, [applyHistorySnapshot, captureHistorySnapshot, showToast, syncHistoryMeta, t.nothingToRedo, t.toastRedone]);
 
   // Responsive breakpoint listener (switches cleanly between desktop >=1024px & mobile <1024px)
   useEffect(() => {
@@ -311,17 +464,21 @@ export function App() {
     if (root) root.style.background = 'transparent';
   }, [isObsMode]);
 
-  // Initialize persistent WebGL2 renderer once
+  // Initialize persistent WebGL2 renderer once (with context-loss recovery)
   useEffect(() => {
     if (canvasRef.current && !rendererRef.current) {
       try {
-        rendererRef.current = new Live2DWebGLRenderer(canvasRef.current);
+        rendererRef.current = new Live2DWebGLRenderer(canvasRef.current, {
+          onContextRestored: () => {
+            setContextRestoreTick((n) => n + 1);
+          },
+        });
       } catch (err) {
         setLoadError(err instanceof Error ? err.message : String(err));
-        setLoading(false);
       }
     }
     return () => {
+      window.clearTimeout(toastTimerRef.current);
       rendererRef.current?.dispose();
       rendererRef.current = null;
       cameraStartRef.current = null;
@@ -329,28 +486,27 @@ export function App() {
       audioRef.current.stop();
       speechEngine.stop();
     };
-  }, []);
+  }, [audioRef, trackerRef]);
 
-  // Keep browser document.title synced with active character & locale
+  // Keep browser document.title synced with active character pack & locale
   useEffect(() => {
-    document.title = t.charNames[activeCharacterId].studioTitle;
-  }, [activeCharacterId, t]);
+    document.title = activeCopy.studioTitle;
+  }, [activeCopy.studioTitle]);
 
   // Load or hot-swap active Live2D character rig
   useEffect(() => {
     let cancelled = false;
-    const activeChar = STUDIO_CHARACTERS.find((c) => c.id === activeCharacterId) ?? STUDIO_CHARACTERS[0];
+    const pack = getCharacterPack(targetCharacterId);
 
     async function loadCharacter() {
-      setLoading(true);
       setLoadError(null);
       try {
-        const res = await fetch(activeChar.rigUrl);
+        const res = await fetch(pack.rigUrl);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data: RigManifest = await res.json();
+        const rawJson: unknown = await res.json();
+        const data = parseRigManifest(rawJson, pack.id);
         if (cancelled) return;
 
-        setManifest(data);
         const initialParts: Record<string, { visible: boolean; opacity: number }> = {};
         for (const p of data.parts) {
           initialParts[p.id] = { visible: p.visible, opacity: p.opacity };
@@ -362,19 +518,25 @@ export function App() {
             }
           }
         }
-        setPartStates(initialParts);
-        physicsRef.current.reset();
 
         if (rendererRef.current) {
-          await rendererRef.current.loadRig(data);
+          await rendererRef.current.loadRig(data, pack.render);
+          if (cancelled) return;
+          rendererRef.current.updatePartState(initialParts);
         }
+
         if (!cancelled) {
-          setLoading(false);
+          setManifest(data);
+          setPartStates(initialParts);
+          physicsRef.current.reset();
+          undoStackRef.current = [];
+          redoStackRef.current = [];
+          syncHistoryMeta();
+          setShownCharacterId(pack.id);
         }
       } catch (err) {
         if (!cancelled) {
           setLoadError(err instanceof Error ? err.message : String(err));
-          setLoading(false);
         }
       }
     }
@@ -382,7 +544,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [activeCharacterId]);
+  }, [contextRestoreTick, isObsMode, physicsRef, syncHistoryMeta, targetCharacterId]);
 
   useEffect(() => {
     rendererRef.current?.updatePartState(partStates);
@@ -521,6 +683,7 @@ export function App() {
     []
   );
 
+  // Main 60-120 FPS animation loop (zero per-frame React FPS state re-renders, zero working-object alloc)
   useEffect(() => {
     let rafId = 0;
     let lastTime = performance.now();
@@ -536,7 +699,9 @@ export function App() {
 
       fpsFrames++;
       if (now - fpsTimer >= 600) {
-        setRenderFps(Math.round((fpsFrames * 1000) / (now - fpsTimer)));
+        const fpsVal = String(Math.round((fpsFrames * 1000) / (now - fpsTimer)));
+        if (desktopFpsSpanRef.current) desktopFpsSpanRef.current.textContent = fpsVal;
+        if (mobileFpsSpanRef.current) mobileFpsSpanRef.current.textContent = fpsVal;
         fpsFrames = 0;
         fpsTimer = now;
       }
@@ -560,7 +725,8 @@ export function App() {
       }
 
       const mode = trackingModeRef.current;
-      const working: ParamValues = { ...manualParamsRef.current };
+      const working = workingParamsRef.current;
+      Object.assign(working, manualParamsRef.current);
       let allowAutoBlink = true;
 
       if (mode === 'cursor') {
@@ -581,22 +747,22 @@ export function App() {
         working.ParamArmL = -cx * 0.14 + cy * 0.08;
         working.ParamArmR = cx * 0.14 + cy * 0.08;
       } else if (mode === 'demo') {
-        const t = now / 1000;
-        working.ParamAngleX = Math.sin(t * 0.92) * 16 + Math.sin(t * 0.37) * 4;
-        working.ParamAngleY = Math.sin(t * 1.2) * 8;
-        working.ParamAngleZ = Math.cos(t * 0.78) * 7.5;
-        working.ParamBodyAngleX = Math.sin(t * 0.92 - 0.35) * 7.5;
-        working.ParamBodyAngleY = Math.sin(t * 1.2 - 0.4) * 3.5;
-        working.ParamBodyAngleZ = Math.cos(t * 0.78 - 0.32) * 5.2;
-        working.ParamArmL = Math.sin(t * 1.15) * 0.2;
-        working.ParamArmR = Math.sin(t * 1.15 + 0.6) * 0.2;
-        working.ParamEyeBallX = Math.sin(t * 1.35) * 0.7;
-        working.ParamEyeBallY = Math.sin(t * 0.85) * 0.32;
-        const talkGate = Math.max(0, Math.sin(t * 0.85));
-        const syllable = Math.max(0, Math.sin(t * 5.2) * 0.5 + 0.5) * talkGate;
+        const tSec = now / 1000;
+        working.ParamAngleX = Math.sin(tSec * 0.92) * 16 + Math.sin(tSec * 0.37) * 4;
+        working.ParamAngleY = Math.sin(tSec * 1.2) * 8;
+        working.ParamAngleZ = Math.cos(tSec * 0.78) * 7.5;
+        working.ParamBodyAngleX = Math.sin(tSec * 0.92 - 0.35) * 7.5;
+        working.ParamBodyAngleY = Math.sin(tSec * 1.2 - 0.4) * 3.5;
+        working.ParamBodyAngleZ = Math.cos(tSec * 0.78 - 0.32) * 5.2;
+        working.ParamArmL = Math.sin(tSec * 1.15) * 0.2;
+        working.ParamArmR = Math.sin(tSec * 1.15 + 0.6) * 0.2;
+        working.ParamEyeBallX = Math.sin(tSec * 1.35) * 0.7;
+        working.ParamEyeBallY = Math.sin(tSec * 0.85) * 0.32;
+        const talkGate = Math.max(0, Math.sin(tSec * 0.85));
+        const syllable = Math.max(0, Math.sin(tSec * 5.2) * 0.5 + 0.5) * talkGate;
         working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, syllable * 0.68);
-        working.ParamMouthFunnel = Math.max(working.ParamMouthFunnel, Math.max(0, Math.cos(t * 2.1)) * 0.4 * talkGate);
-        working.ParamMouthForm = lerp(working.ParamMouthForm, 0.35 + Math.sin(t * 1.7) * 0.5, talkGate * 0.6);
+        working.ParamMouthFunnel = Math.max(working.ParamMouthFunnel, Math.max(0, Math.cos(tSec * 2.1)) * 0.4 * talkGate);
+        working.ParamMouthForm = lerp(working.ParamMouthForm, 0.35 + Math.sin(tSec * 1.7) * 0.5, talkGate * 0.6);
       }
 
       let latestTelemetry: TrackingTelemetry | null = null;
@@ -648,7 +814,7 @@ export function App() {
         }
       }
 
-      // 语音朗读时嘴部完全由语音时间轴驱动（优先级高于面捕/音捕/手动）
+      // Speech synthesis viseme override takes priority over face/audio/manual mouth values
       if (speechEngine.sampleMouth(speechMouth, dt)) {
         working.ParamMouthOpenY = speechMouth.open;
         working.ParamMouthForm = speechMouth.form;
@@ -664,26 +830,24 @@ export function App() {
       );
       liveParamsRef.current = finalParams;
 
-      // Smart mobile auto-framing: gently lifts character above open bottom sheet while keeping cat ears clear of top bar
       const sheetOpen = isMobileRef.current && mobileSheetRef.current !== null;
       const targetPanYOffset = sheetOpen
         ? mobileSheetRef.current === 'expr' || mobileSheetRef.current === 'params'
           ? 0.1
           : 0.08
         : 0;
-      const targetZoomAdd = 0;
       const camAlpha = 1 - Math.exp(-9 * dt);
       sheetAutoOffsetRef.current.panY = lerp(sheetAutoOffsetRef.current.panY, targetPanYOffset, camAlpha);
-      sheetAutoOffsetRef.current.zoomAdd = lerp(sheetAutoOffsetRef.current.zoomAdd, targetZoomAdd, camAlpha);
 
       const baseOpts = renderOptionsRef.current;
-      const effectiveOpts: RenderOptions = sheetOpen || Math.abs(sheetAutoOffsetRef.current.panY) > 0.002
-        ? {
-            ...baseOpts,
-            zoom: baseOpts.zoom + sheetAutoOffsetRef.current.zoomAdd,
-            panY: baseOpts.panY + sheetAutoOffsetRef.current.panY,
-          }
-        : baseOpts;
+      const effectiveOpts: RenderOptions =
+        sheetOpen || Math.abs(sheetAutoOffsetRef.current.panY) > 0.002
+          ? {
+              ...baseOpts,
+              zoom: baseOpts.zoom + sheetAutoOffsetRef.current.zoomAdd,
+              panY: baseOpts.panY + sheetAutoOffsetRef.current.panY,
+            }
+          : baseOpts;
 
       rendererRef.current?.render(finalParams, effectiveOpts);
 
@@ -704,13 +868,13 @@ export function App() {
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [drawLandmarksOverlay]);
+  }, [audioRef, drawLandmarksOverlay, iphoneTrackerRef, isObsMode, liveParamsRef, manualParamsRef, physicsRef, trackerRef, workingParamsRef]);
 
   const clearCamera = useCallback(() => {
     cameraStartRef.current = null;
     trackerRef.current.stop();
     setCameraStarting(false);
-  }, []);
+  }, [trackerRef]);
 
   const showCameraError = useCallback((err: unknown) => {
     const error = err instanceof Error ? err.message : t.toastCameraFailed;
@@ -727,7 +891,7 @@ export function App() {
       clearCamera();
       showCameraError(err);
     });
-  }, [isMobile, clearCamera, showCameraError]);
+  }, [isMobile, clearCamera, showCameraError, trackerRef]);
 
   const startWebcam = useCallback(async () => {
     const video = videoRef.current;
@@ -751,7 +915,7 @@ export function App() {
         setCameraStarting(false);
       }
     }
-  }, [showCameraError, showToast, t.cameraUnsupported, t.toastTrackingOn]);
+  }, [showCameraError, showToast, t.cameraUnsupported, t.toastTrackingOn, trackerRef]);
 
   const stopWebcam = useCallback((nextMode: TrackingMode = 'cursor') => {
     clearCamera();
@@ -766,23 +930,34 @@ export function App() {
     } else {
       void startWebcam();
     }
-  }, [startWebcam, stopWebcam]);
+  }, [startWebcam, stopWebcam, trackerRef]);
 
   const pushSharedControl = useCallback(
     (patch: Partial<SharedStudioControl>) => {
       if (isObsMode) return;
       void iphoneTrackerRef.current.pushControl(patch);
     },
-    [isObsMode]
+    [iphoneTrackerRef, isObsMode]
   );
 
   const handleSelectCharacter = useCallback(
-    (id: StudioCharacter['id']) => {
-      setActiveCharacterId(id);
+    (id: CharacterId) => {
+      if (id === targetCharacterId) return;
+      setTargetCharacterId(id);
       pushSharedControl({ characterId: id });
+      const nextCopy = resolvePackCopy(getCharacterPack(id), locale);
+      showToast(`${t.characterSwitched} ${nextCopy.name}`);
     },
-    [pushSharedControl]
+    [locale, pushSharedControl, showToast, t.characterSwitched, targetCharacterId]
   );
+
+  const handleChangeRenderOptions = useCallback((patch: Partial<RenderOptions>) => {
+    setRenderOptions((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+  }, []);
 
   const handleChangeTrackingConfig = useCallback(
     (patch: Partial<FaceTrackingConfig>) => {
@@ -808,6 +983,88 @@ export function App() {
     [pushSharedControl]
   );
 
+  const handleTogglePartGroup = useCallback(
+    (groupLabel: string, partIds: string[], visible: boolean) => {
+      pushHistory(groupLabel);
+      const visPatch: Record<string, boolean> = {};
+      setPartStates((prev) => {
+        const next = { ...prev };
+        for (const id of partIds) {
+          next[id] = { ...(next[id] ?? { visible: true, opacity: 1 }), visible };
+          visPatch[id] = visible;
+        }
+        return next;
+      });
+      pushSharedControl({ partVisibility: visPatch });
+      showToast(`${visible ? extras.toastGroupShown : extras.toastGroupHidden}: ${groupLabel}`, { canUndo: true });
+    },
+    [extras.toastGroupHidden, extras.toastGroupShown, pushHistory, pushSharedControl, showToast]
+  );
+
+  const handleToggleProp = useCallback(
+    (propId: string) => {
+      const prop = activePack.props.find((p) => p.id === propId);
+      const label = prop ? resolvePropLabel(prop, locale) : propId;
+      const curVisible = !!partStatesRef.current[propId]?.visible;
+      const nextVisible = !curVisible;
+      pushHistory(label);
+      setPartStates((prev) => ({
+        ...prev,
+        [propId]: { ...(prev[propId] ?? { visible: false, opacity: 1 }), visible: nextVisible },
+      }));
+      pushSharedControl({ partVisibility: { [propId]: nextVisible } });
+      showToast(
+        `${nextVisible ? extras.toastPropEnabled : extras.toastPropDisabled}: ${prop ? `${prop.icon} ` : ''}${label}`,
+        { canUndo: true }
+      );
+    },
+    [activePack.props, extras.toastPropDisabled, extras.toastPropEnabled, locale, pushHistory, pushSharedControl, showToast]
+  );
+
+  const handleToggleAllProps = useCallback(
+    (visible: boolean) => {
+      if (activePack.props.length === 0) return;
+      pushHistory(extras.propsTitle);
+      const visPatch: Record<string, boolean> = {};
+      setPartStates((prev) => {
+        const next = { ...prev };
+        for (const prop of activePack.props) {
+          next[prop.id] = { ...(next[prop.id] ?? { visible: false, opacity: 1 }), visible };
+          visPatch[prop.id] = visible;
+        }
+        return next;
+      });
+      pushSharedControl({ partVisibility: visPatch });
+      showToast(visible ? extras.toastPropsAllOn : extras.toastPropsAllOff, { canUndo: true });
+    },
+    [activePack.props, extras.propsTitle, extras.toastPropsAllOff, extras.toastPropsAllOn, pushHistory, pushSharedControl, showToast]
+  );
+
+  const handleResetParts = useCallback(() => {
+    if (!manifest) return;
+    pushHistory(extras.resetLayers);
+    const resetMap: Record<string, { visible: boolean; opacity: number }> = {};
+    const visPatch: Record<string, boolean> = {};
+    for (const p of manifest.parts) {
+      resetMap[p.id] = { visible: p.visible, opacity: p.opacity };
+      visPatch[p.id] = p.visible;
+    }
+    setPartStates(resetMap);
+    pushSharedControl({ partVisibility: visPatch });
+    showToast(extras.toastLayersReset, { canUndo: true });
+  }, [extras.resetLayers, extras.toastLayersReset, manifest, pushHistory, pushSharedControl, showToast]);
+
+  const handleChangePhysics = useCallback((patch: Partial<PhysicsConfig>) => {
+    setPhysicsConfig((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleResetPhysics = useCallback(() => {
+    pushHistory(extras.resetPhysics);
+    setPhysicsConfig({ ...DEFAULT_PHYSICS_CONFIG });
+    physicsRef.current.reset();
+    showToast(extras.toastPhysicsReset, { canUndo: true });
+  }, [extras.resetPhysics, extras.toastPhysicsReset, physicsRef, pushHistory, showToast]);
+
   const handleChangeTrackingSource = useCallback(
     (src: TrackingSource) => {
       setTrackingSource(src);
@@ -825,7 +1082,7 @@ export function App() {
         }
       }
     },
-    [clearCamera]
+    [clearCamera, trackerRef]
   );
 
   const handleChangeMode = useCallback(
@@ -842,20 +1099,27 @@ export function App() {
         void startWebcam();
       }
     },
-    [startWebcam, stopWebcam]
+    [startWebcam, stopWebcam, trackerRef]
   );
+
+  const handleStartPrivacyTracking = useCallback(() => {
+    setTrackingSource('webcam');
+    setTrackingConfig((c) => ({ ...c, privacyMode: true }));
+    handleChangeMode('webcam');
+  }, [handleChangeMode]);
 
   const handleSelectExpression = useCallback(
     (id: string) => {
+      const preset = EXPRESSION_PRESETS.find((e) => e.id === id);
+      pushHistory(t.exprNames[id] ?? preset?.nameZh ?? id);
       setActiveExpressionId(id);
       setActiveVowelId(null);
-      const preset = EXPRESSION_PRESETS.find((e) => e.id === id);
       if (preset) {
         targetExprRef.current = { ...preset.params };
       }
       pushSharedControl({ expressionId: id });
     },
-    [pushSharedControl]
+    [pushHistory, pushSharedControl, t.exprNames]
   );
 
   const handleSelectVowel = useCallback((vowel: VowelPreset) => {
@@ -876,9 +1140,10 @@ export function App() {
     ) {
       handleChangeMode('manual');
     }
-  }, [handleChangeMode]);
+  }, [handleChangeMode, manualParamsRef]);
 
   const handleResetParams = useCallback(() => {
+    pushHistory(t.reset);
     const def = createDefaultParams();
     manualParamsRef.current = def;
     targetExprRef.current = null;
@@ -886,8 +1151,8 @@ export function App() {
     setActiveExpressionId('default');
     setActiveVowelId('REST');
     setUiParams(def);
-    showToast(t.toastParamsReset);
-  }, [showToast, t.toastParamsReset]);
+    showToast(t.toastParamsReset, { canUndo: true });
+  }, [manualParamsRef, physicsRef, pushHistory, showToast, t.reset, t.toastParamsReset]);
 
   const handleResetView = useCallback(() => {
     setRenderOptions((p) => ({
@@ -912,14 +1177,14 @@ export function App() {
         showToast(t.toastMicDenied);
       }
     }
-  }, [audioActive, showToast, t.toastAudioOff, t.toastAudioOn, t.toastMicDenied]);
+  }, [audioActive, audioRef, showToast, t.toastAudioOff, t.toastAudioOn, t.toastMicDenied]);
 
   const handleCalibrate = useCallback(() => {
     trackerRef.current.calibrateNeutral();
     iphoneTrackerRef.current.calibrateNeutral();
     pushSharedControl({ calibrateSeq: Date.now() });
     showToast(t.toastCalibrated);
-  }, [pushSharedControl, showToast, t.toastCalibrated]);
+  }, [iphoneTrackerRef, pushSharedControl, showToast, t.toastCalibrated, trackerRef]);
 
   const handleToggleIphoneConnect = useCallback(async () => {
     if (iphoneStatusRef.current.connected) {
@@ -957,12 +1222,12 @@ export function App() {
       setTrackingSource('iphone');
       setTrackingMode('webcam');
       const partVis: Record<string, boolean> = {};
-      for (const [id, ps] of Object.entries(partStates)) {
+      for (const [id, ps] of Object.entries(partStatesRef.current)) {
         partVis[id] = ps.visible;
       }
       pushSharedControl({
-        characterId: activeCharacterId,
-        expressionId: activeExpressionId,
+        characterId: targetCharacterId,
+        expressionId: activeExpressionRef.current,
         partVisibility: partVis,
         trackingConfig: trackingConfigRef.current,
       });
@@ -986,12 +1251,10 @@ export function App() {
       setIphoneConnecting(false);
     }
   }, [
-    activeCharacterId,
-    activeExpressionId,
     clearCamera,
     iphoneIpInput,
     iphonePortInput,
-    partStates,
+    iphoneTrackerRef,
     pushSharedControl,
     showToast,
     t.iphoneBridgeLocalOnly,
@@ -1000,11 +1263,12 @@ export function App() {
     t.toastIphoneInvalidIp,
     t.toastIphoneNeedIp,
     t.toastIphoneRequested,
+    targetCharacterId,
   ]);
 
   const handleCopyObsUrl = useCallback(() => {
     const basePath = `${window.location.origin}${window.location.pathname}`;
-    const obsUrl = `${basePath}?obs=1&zoom=1.25&panY=-0.18`;
+    const obsUrl = `${basePath}?obs=1&char=${encodeURIComponent(targetCharacterId)}&zoom=1.25&panY=-0.18`;
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       void navigator.clipboard.writeText(obsUrl).then(
         () => showToast(t.toastObsUrlCopied),
@@ -1013,7 +1277,7 @@ export function App() {
     } else {
       showToast(obsUrl);
     }
-  }, [showToast, t.toastObsUrlCopied]);
+  }, [showToast, t.toastObsUrlCopied, targetCharacterId]);
 
   // Probe & subscribe to the local Vite iPhone UDP -> SSE bridge (gracefully skipped on static hosts)
   const shouldProbeBridge = isObsMode || trackingSource === 'iphone' || isLocalBridgeHost();
@@ -1060,8 +1324,9 @@ export function App() {
         onControl: (ctrl) => {
           syncedControlRef.current = ctrl;
           if (!isObsMode) return;
-          if (ctrl.characterId && STUDIO_CHARACTERS.some((c) => c.id === ctrl.characterId)) {
-            setActiveCharacterId(ctrl.characterId);
+          const syncedPack = findCharacterPack(ctrl.characterId);
+          if (syncedPack) {
+            setTargetCharacterId(syncedPack.id);
           }
           if (ctrl.expressionId) {
             setActiveExpressionId(ctrl.expressionId);
@@ -1110,17 +1375,17 @@ export function App() {
       cancelled = true;
       tracker.unsubscribe();
     };
-  }, [isObsMode, pushSharedControl, shouldProbeBridge]);
+  }, [iphoneTrackerRef, isObsMode, pushSharedControl, shouldProbeBridge, trackerRef]);
 
   const handleSnapshot = useCallback(() => {
     const dataUrl = rendererRef.current?.captureSnapshot();
     if (!dataUrl) return;
     const a = document.createElement('a');
     a.href = dataUrl;
-    a.download = `langcore-live2d-${Date.now()}.png`;
+    a.download = `${activePack.id}-live2d-${Date.now()}.png`;
     a.click();
     showToast(t.toastSnapshotSaved);
-  }, [showToast, t.toastSnapshotSaved]);
+  }, [activePack.id, showToast, t.toastSnapshotSaved]);
 
   const handleExportRigJson = useCallback(() => {
     if (!manifest) return;
@@ -1133,11 +1398,20 @@ export function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'langcore-live2d-rig.json';
+    a.download = `${activePack.id}-live2d-rig.json`;
     a.click();
     URL.revokeObjectURL(url);
     showToast(t.toastExported);
-  }, [manifest, physicsConfig, showToast, t.toastExported]);
+  }, [activePack.id, liveParamsRef, manifest, physicsConfig, showToast, t.toastExported]);
+
+  const handleToggleInspector = useCallback(() => {
+    setInspectorOpen((v) => !v);
+  }, []);
+
+  const handleOpenCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
+  const handleCloseCommandPalette = useCallback(() => setCommandPaletteOpen(false), []);
+  const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
+  const handleCloseShortcuts = useCallback(() => setShortcutsOpen(false), []);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -1155,9 +1429,9 @@ export function App() {
     return () => stage.removeEventListener('wheel', onWheel);
   }, []);
 
-  // Desktop drag pan
+  // Desktop drag pan (guarded strictly to canvas clicks so HUD buttons inside <main> never start drags)
   const handleStageMouseDown = (e: React.MouseEvent) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || e.target !== canvasRef.current) return;
     isDraggingRef.current = true;
     dragStartRef.current = {
       x: e.clientX,
@@ -1182,11 +1456,17 @@ export function App() {
     isDraggingRef.current = false;
   };
 
+  const handleStageDoubleClick = (e: React.MouseEvent) => {
+    if (e.target !== canvasRef.current) return;
+    handleResetView();
+  };
+
   // Mobile native multi-touch gestures: 1-finger follow/pan, 2-finger pinch-zoom & pan, double-tap reset
   const handleStageTouchStart = (e: React.TouchEvent) => {
+    if (e.target !== canvasRef.current) return;
     const g = touchGestureRef.current;
     if (e.touches.length === 1) {
-      const t = e.touches[0];
+      const touch = e.touches[0];
       const now = Date.now();
       if (now - g.lastTapTime < 280) {
         handleResetView();
@@ -1196,14 +1476,14 @@ export function App() {
       }
       g.lastTapTime = now;
       g.mode = 'single';
-      g.startX = t.clientX;
-      g.startY = t.clientY;
+      g.startX = touch.clientX;
+      g.startY = touch.clientY;
       g.startPanX = renderOptionsRef.current.panX;
       g.startPanY = renderOptionsRef.current.panY;
 
       if (trackingModeRef.current === 'cursor') {
-        const nx = (t.clientX / window.innerWidth) * 2 - 1;
-        const ny = -((t.clientY / window.innerHeight) * 2 - 1);
+        const nx = (touch.clientX / window.innerWidth) * 2 - 1;
+        const ny = -((touch.clientY / window.innerHeight) * 2 - 1);
         cursorTargetRef.current = {
           x: Math.max(-1, Math.min(1, nx)),
           y: Math.max(-1, Math.min(1, ny)),
@@ -1225,17 +1505,17 @@ export function App() {
   const handleStageTouchMove = (e: React.TouchEvent) => {
     const g = touchGestureRef.current;
     if (g.mode === 'single' && e.touches.length === 1) {
-      const t = e.touches[0];
+      const touch = e.touches[0];
       if (trackingModeRef.current === 'cursor') {
-        const nx = (t.clientX / window.innerWidth) * 2 - 1;
-        const ny = -((t.clientY / window.innerHeight) * 2 - 1);
+        const nx = (touch.clientX / window.innerWidth) * 2 - 1;
+        const ny = -((touch.clientY / window.innerHeight) * 2 - 1);
         cursorTargetRef.current = {
           x: Math.max(-1, Math.min(1, nx)),
           y: Math.max(-1, Math.min(1, ny)),
         };
       } else {
-        const dx = ((t.clientX - g.startX) / window.innerWidth) * 2;
-        const dy = -((t.clientY - g.startY) / window.innerHeight) * 2;
+        const dx = ((touch.clientX - g.startX) / window.innerWidth) * 2;
+        const dy = -((touch.clientY - g.startY) / window.innerHeight) * 2;
         setRenderOptions((prev) => ({
           ...prev,
           panX: Math.max(-0.85, Math.min(0.85, g.startPanX + dx)),
@@ -1290,20 +1570,91 @@ export function App() {
     ) {
       void startWebcam();
     }
-  }, [isObsMode, startWebcam]);
+  }, [initialQueryRef, isObsMode, startWebcam]);
 
-  // Quick expression hotkeys (1-8)
+  // Global keyboard-first studio shortcuts
   useEffect(() => {
+    if (isObsMode) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      const idx = parseInt(e.key, 10);
-      if (idx >= 1 && idx <= EXPRESSION_PRESETS.length) {
-        handleSelectExpression(EXPRESSION_PRESETS[idx - 1].id);
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShortcutsOpen(false);
+        setCommandPaletteOpen((v) => !v);
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'z') {
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (commandPaletteOpen) {
+          setCommandPaletteOpen(false);
+          return;
+        }
+        if (shortcutsOpen) {
+          setShortcutsOpen(false);
+          return;
+        }
+        return;
+      }
+      if (commandPaletteOpen || shortcutsOpen) return;
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      if (mod || e.altKey) return;
+
+      const lower = e.key.toLowerCase();
+      if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen(true);
+      } else if (lower === 'm' && CHARACTER_PACKS.length > 1) {
+        e.preventDefault();
+        handleSelectCharacter(getNextCharacterId(targetCharacterId));
+      } else if (lower === 'w') {
+        e.preventDefault();
+        setRenderOptions((p) => ({ ...p, showMeshWireframe: !p.showMeshWireframe }));
+      } else if (lower === 'd') {
+        e.preventDefault();
+        handleToggleTheme();
+      } else if (e.key === '0') {
+        e.preventDefault();
+        handleResetView();
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
+      } else {
+        const idx = parseInt(e.key, 10);
+        if (idx >= 1 && idx <= EXPRESSION_PRESETS.length) {
+          handleSelectExpression(EXPRESSION_PRESETS[idx - 1].id);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleSelectExpression]);
+  }, [
+    commandPaletteOpen,
+    handleChangeMode,
+    handleRedo,
+    handleResetView,
+    handleSelectCharacter,
+    handleSelectExpression,
+    handleToggleTheme,
+    handleUndo,
+    isObsMode,
+    shortcutsOpen,
+    targetCharacterId,
+  ]);
 
   return (
     <div className="relative w-screen h-[100dvh] overflow-hidden select-none">
@@ -1322,16 +1673,20 @@ export function App() {
       {!isObsMode && !isMobile && (
         <>
           <TopToolbar
-            activeCharacterId={activeCharacterId}
+            activeCharacterId={targetCharacterId}
             onSelectCharacter={handleSelectCharacter}
+            characterLoading={isSwitchingCharacter}
             trackingMode={trackingMode}
             onChangeMode={handleChangeMode}
-            renderOptions={renderOptions}
-            onChangeRenderOptions={(patch) => setRenderOptions((p) => ({ ...p, ...patch }))}
+            showMeshWireframe={renderOptions.showMeshWireframe}
+            backgroundStyle={renderOptions.backgroundStyle}
+            onChangeRenderOptions={handleChangeRenderOptions}
             theme={theme}
-            onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+            onToggleTheme={handleToggleTheme}
             onSnapshot={handleSnapshot}
             faceDetected={telemetry.faceDetected}
+            onOpenCommandPalette={handleOpenCommandPalette}
+            onOpenShortcuts={handleOpenShortcuts}
           />
 
           <TrackingDock
@@ -1339,6 +1694,10 @@ export function App() {
             onSelectExpression={handleSelectExpression}
             activeVowelId={activeVowelId}
             onSelectVowel={handleSelectVowel}
+            characterProps={activePack.props}
+            partStates={partStates}
+            onToggleProp={handleToggleProp}
+            onToggleAllProps={handleToggleAllProps}
             trackingConfig={trackingConfig}
             onChangeTrackingConfig={handleChangeTrackingConfig}
             telemetry={telemetry}
@@ -1363,14 +1722,22 @@ export function App() {
           />
 
           <InspectorPanel
+            open={inspectorOpen}
+            onToggleOpen={handleToggleInspector}
+            tab={inspectorTab}
+            onChangeTab={setInspectorTab}
+            capabilities={capabilities}
             params={uiParams}
             onChangeParam={handleChangeParam}
             onResetParams={handleResetParams}
             manifest={manifest}
             partStates={partStates}
             onChangePartState={handleChangePartState}
+            onTogglePartGroup={handleTogglePartGroup}
+            onResetParts={handleResetParts}
             physicsConfig={physicsConfig}
-            onChangePhysics={(patch) => setPhysicsConfig((p) => ({ ...p, ...patch }))}
+            onChangePhysics={handleChangePhysics}
+            onResetPhysics={handleResetPhysics}
             onExportRigJson={handleExportRigJson}
           />
         </>
@@ -1379,19 +1746,24 @@ export function App() {
       {/* Mobile & Compact Tablet Chrome (< 1024px) */}
       {!isObsMode && isMobile && (
         <MobileStudioChrome
-          activeCharacterId={activeCharacterId}
+          activeCharacterId={targetCharacterId}
           onSelectCharacter={handleSelectCharacter}
+          characterLoading={isSwitchingCharacter}
+          capabilities={capabilities}
+          characterProps={activePack.props}
+          onToggleProp={handleToggleProp}
+          onToggleAllProps={handleToggleAllProps}
           activeSheet={mobileSheet}
           onChangeSheet={setMobileSheet}
           trackingMode={trackingMode}
           onChangeMode={handleChangeMode}
           renderOptions={renderOptions}
-          onChangeRenderOptions={(patch) => setRenderOptions((p) => ({ ...p, ...patch }))}
+          onChangeRenderOptions={handleChangeRenderOptions}
           onResetView={handleResetView}
           theme={theme}
-          onToggleTheme={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+          onToggleTheme={handleToggleTheme}
           onSnapshot={handleSnapshot}
-          renderFps={renderFps}
+          fpsSpanRef={mobileFpsSpanRef}
           activeExpressionId={activeExpressionId}
           onSelectExpression={handleSelectExpression}
           activeVowelId={activeVowelId}
@@ -1413,7 +1785,7 @@ export function App() {
           partStates={partStates}
           onChangePartState={handleChangePartState}
           physicsConfig={physicsConfig}
-          onChangePhysics={(patch) => setPhysicsConfig((p) => ({ ...p, ...patch }))}
+          onChangePhysics={handleChangePhysics}
           onExportRigJson={handleExportRigJson}
         />
       )}
@@ -1427,16 +1799,23 @@ export function App() {
         onMouseMove={handleStageMouseMove}
         onMouseUp={handleStageMouseUp}
         onMouseLeave={handleStageMouseUp}
-        onDoubleClick={handleResetView}
+        onDoubleClick={handleStageDoubleClick}
         onTouchStart={handleStageTouchStart}
         onTouchMove={handleStageTouchMove}
         onTouchEnd={handleStageTouchEnd}
         onTouchCancel={handleStageTouchEnd}
       >
-        <canvas ref={canvasRef} className="w-full h-full block relative z-10" />
+        <canvas
+          ref={canvasRef}
+          className="w-full h-full block relative z-10 stage-canvas-transition"
+          style={{
+            opacity: isSwitchingCharacter ? 0.65 : 1,
+            transform: isSwitchingCharacter ? 'scale(0.985)' : 'scale(1)',
+          }}
+        />
 
-        {loading && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3">
+        {isInitialLoading && (
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 pointer-events-none">
             <div className="w-10 h-10 rounded-full border-[3px] border-[var(--md-sys-color-primary)] border-t-transparent animate-spin" />
             <p className="text-[13px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
               {t.loadingModel}
@@ -1459,6 +1838,30 @@ export function App() {
         {/* Desktop Floating Bottom Stage HUD Pill */}
         {!isObsMode && !isMobile && (
           <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 h-10 px-2 rounded-full hig-material flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={!historyMeta.canUndo}
+              className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default hover:bg-black/5 dark:hover:bg-white/10"
+              title={`${t.undo} (⌘Z)`}
+              aria-label={t.undo}
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={!historyMeta.canRedo}
+              className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default hover:bg-black/5 dark:hover:bg-white/10"
+              title={`${t.redo} (⌘⇧Z)`}
+              aria-label={t.redo}
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="w-px h-4 mx-0.5" style={{ background: 'var(--hig-separator)' }} />
+
             <button
               type="button"
               onClick={() =>
@@ -1485,30 +1888,74 @@ export function App() {
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
 
-            <div className="w-px h-4 mx-1" style={{ background: 'var(--hig-separator)' }} />
+            <div className="w-px h-4 mx-0.5" style={{ background: 'var(--hig-separator)' }} />
 
             <button
               type="button"
               onClick={handleResetView}
               className="md3-interactive px-2 h-7 rounded-full text-[11px] font-medium flex items-center gap-1 cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
-              title={t.recenter}
+              title={`${t.recenter} (0)`}
             >
               <Maximize2 className="w-3 h-3" />
               <span>{t.recenter}</span>
             </button>
 
-            <div className="w-px h-4 mx-1" style={{ background: 'var(--hig-separator)' }} />
+            <div className="w-px h-4 mx-0.5" style={{ background: 'var(--hig-separator)' }} />
 
             <div className="flex items-center gap-1.5 px-2 text-[11px] font-mono-num text-[var(--md-sys-color-on-surface-variant)]">
               <span className="w-2 h-2 rounded-full" style={{ background: '#49C936' }} />
-              <span>{renderFps} FPS</span>
+              <span>
+                <span ref={desktopFpsSpanRef}>60</span> FPS
+              </span>
             </div>
           </div>
         )}
       </main>
 
-      {/* Adaptive Toast Notification (Top on mobile so never blocked by sheets, bottom on desktop) */}
-      {toastMsg && (
+      {/* Command Palette (⌘K / Ctrl+K) */}
+      {!isObsMode && (
+        <CommandPalette
+          open={commandPaletteOpen}
+          onClose={handleCloseCommandPalette}
+          activeCharacterId={targetCharacterId}
+          onSelectCharacter={handleSelectCharacter}
+          activeExpressionId={activeExpressionId}
+          onSelectExpression={handleSelectExpression}
+          characterProps={activePack.props}
+          partStates={partStates}
+          onToggleProp={handleToggleProp}
+          onToggleAllProps={handleToggleAllProps}
+          trackingMode={trackingMode}
+          onChangeMode={handleChangeMode}
+          onStartPrivacyTracking={handleStartPrivacyTracking}
+          onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
+          audioActive={audioActive}
+          showMeshWireframe={renderOptions.showMeshWireframe}
+          backgroundStyle={renderOptions.backgroundStyle}
+          onChangeRenderOptions={handleChangeRenderOptions}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          onSnapshot={handleSnapshot}
+          onResetParams={handleResetParams}
+          onResetView={handleResetView}
+          onResetParts={handleResetParts}
+          onResetPhysics={handleResetPhysics}
+          onToggleInspector={handleToggleInspector}
+          inspectorOpen={inspectorOpen}
+          onExportRigJson={handleExportRigJson}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          canUndo={historyMeta.canUndo}
+          canRedo={historyMeta.canRedo}
+          onOpenShortcuts={handleOpenShortcuts}
+        />
+      )}
+
+      {/* Keyboard Shortcuts Reference Modal (?) */}
+      {!isObsMode && <ShortcutHelpModal open={shortcutsOpen} onClose={handleCloseShortcuts} />}
+
+      {/* Adaptive Toast Notification with optional Undo button */}
+      {toast && (
         <div
           className="fixed left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full hig-material-elevated flex items-center gap-2 text-[12px] font-medium whitespace-nowrap"
           style={{
@@ -1519,7 +1966,20 @@ export function App() {
           }}
         >
           <Sparkles className="w-3.5 h-3.5 text-[var(--md-sys-color-primary)]" />
-          <span>{toastMsg}</span>
+          <span>{toast.message}</span>
+          {toast.canUndo && (
+            <button
+              type="button"
+              onClick={handleUndo}
+              className="md3-interactive ml-1 px-2 py-0.5 rounded-full text-[11px] font-semibold cursor-pointer"
+              style={{
+                background: 'var(--md-sys-color-primary-container)',
+                color: 'var(--md-sys-color-on-primary-container)',
+              }}
+            >
+              {t.undo}
+            </button>
+          )}
         </div>
       )}
     </div>

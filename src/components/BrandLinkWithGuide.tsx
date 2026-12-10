@@ -33,9 +33,10 @@ export const GitHubLogoIcon: React.FC<{ className?: string }> = ({ className = '
 
 interface BrandLinkWithGuideProps {
   suffix?: string;
+  compact?: boolean;
 }
 
-export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = ({ suffix }) => {
+export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = React.memo(({ suffix, compact = false }) => {
   const { locale, t } = useI18n();
   const [showGuide, setShowGuide] = useState(false);
   const guideTimerRef = useRef<number | undefined>(undefined);
@@ -74,7 +75,9 @@ export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = ({ suffix }
         target="_blank"
         rel="noopener noreferrer"
         onClick={dismiss}
-        className="relative inline-flex items-center gap-0.5 text-[14px] font-bold tracking-[-0.015em] hover:underline shrink-0 rounded-full px-1.5 py-0.5 -ml-1.5 transition-shadow"
+        className={`relative inline-flex items-center gap-0.5 font-bold tracking-[-0.015em] hover:underline shrink-0 rounded-full transition-shadow ${
+          compact ? 'text-[13px] px-1 py-0.5 -ml-0.5' : 'text-[14px] px-1.5 py-0.5 -ml-1.5'
+        }`}
         style={{
           color: 'var(--md-sys-color-primary)',
           boxShadow: showGuide ? '0 0 0 2px var(--md-sys-color-primary-container)' : 'none',
@@ -83,7 +86,7 @@ export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = ({ suffix }
         title={targetUrl}
       >
         <span>LangCore</span>
-        <ArrowUpRight className="w-3.5 h-3.5 opacity-80" />
+        {!compact && <ArrowUpRight className="w-3.5 h-3.5 opacity-80" />}
       </a>
 
       {suffix && (
@@ -190,4 +193,4 @@ export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = ({ suffix }
       )}
     </div>
   );
-};
+});
