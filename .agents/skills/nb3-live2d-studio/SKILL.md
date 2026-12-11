@@ -17,6 +17,11 @@ description: >-
 
 Build a zero-SDK, commercial-grade Web Live2D character and responsive Studio (MD3 + Apple HIG) from a single character concept sheet, verified visually on desktop & mobile and shipped as a 100% self-contained static bundle on Cloudflare Workers Static Assets.
 
+## Choosing Your Scope
+
+- **Adding a new character to this Studio repository**: Complete **Phase 1** (master sheet, NB3 layers, `rigkit` `schema: 2` pack extraction), wire a decoupled pack (`src/characters/<id>/pack.json` + `public/characters/<id>/` + `npm run check:packs`) or package a zero-deploy GitHub repo (`?pkg=owner/repo`), then verify with **Phase 5** (Playwright QA). Do not rebuild core Phases 2–4 or hardcode character IDs in `src/`.
+- **Building a standalone Studio from scratch**: Follow all 6 phases in order.
+
 ## End-to-End Pipeline
 
 Follow these 6 phases in order. Read the linked reference file before executing each phase so exact technical constraints and battle-tested fixes are applied from the start.
@@ -25,7 +30,7 @@ Follow these 6 phases in order. Read the linked reference file before executing 
 1. Establish a canonical symmetrical front A-pose / T-pose master image (`3:4` canvas, e.g. `864×1152`) from the user's character sheet.
 2. Generate clean isolated layers with Nano Banana 3 (`image-generator` subagent, or Google AI Studio `gemini-3-pro-image-preview` if quota-limited — never commit user API keys). Ask for **native transparent RGBA PNGs with the full-canvas coordinate lock** (exact prompt blocks in the reference). Don't ask for a solid white or `#00FF00` background: that makes the tool save lossy `.jpg` files whose lineart edges pick up green fringes. Keep `#00FF00` only as the fallback for backends that return opaque RGB.
 3. Check every sheet before rigging: real alpha (`hasNativeAlpha`), no painted checkerboard (`detectFakeCheckerboard`), exact `864×1152` size, and `alphaBounds` within 1–2px of the master sheet.
-4. Run an automated pixel-aligned extraction script (`pngjs`, layers through `extractLayerAlpha` from `scripts/rigkit/index.mjs`) to pass native alpha through or key green fallbacks, split facial micro-parts (7-layer jelly eyes, 5-layer AIUEO/VBridger mouth, earless face + independent ears + nose, layered hair & cloth), crop with padding, and emit `public/model/rig.json` with normalized `[0..1]` pivots and `zIndex` ordering (`0..46`).
+4. Run an automated pixel-aligned extraction script (`pngjs`, layers through `extractLayerAlpha` and `createAtomicPackWriter` from `scripts/rigkit/index.mjs`) to pass native alpha through or key green fallbacks, split facial micro-parts (7-layer jelly eyes, 5-layer AIUEO/VBridger mouth, earless face + independent ears + nose, layered hair & cloth), crop with padding, and emit `public/characters/<id>/rig.json` with **`schema: 2` canvas-pixel pivots** and `zIndex` ordering (write `LICENSE.md` after `commit()`, since `commit()` atomically replaces the target directory, then verify `npm run check:packs`). Legacy standalone `public/model/rig.json` (`schema: 1` normalized `[0..1]` pivots) remains supported for single-model forks.
 - Detailed 47-part spec, prompt rules & extraction pipeline: [references/nb3-part-decomposition.md](./references/nb3-part-decomposition.md)
 
 ### Phase 2: Zero-SDK WebGL2 Rig, Physics3 & Anime Rendering
@@ -36,7 +41,7 @@ Follow these 6 phases in order. Read the linked reference file before executing 
    - **透眉 (Translucent Brows Over Bangs)** at `~68%` alpha
    - **透眼 (Translucent Upper Lashes Over Bangs)** at `~28%` alpha
    - **Dynamic Bangs Cast Shadow** on forehead (`u_mode == 3`)
-5. Wire `physics.ts` with 10 coupled Physics3 pendulum chains (hair mid/tip cascades, ahoge, cat ears/headgear, 2D eye jelly X/Y, outer lash micro-wiggle, skirt, dangling ribbons, sleeves).
+5. Wire `physics.ts` with coupled Physics3 pendulum chains (hair mid/tip cascades, ahoge, cat ears/headgear, 2D eye jelly X/Y, outer lash micro-wiggle, skirt, dangling ribbons, sleeves, and optional `whale_tail` S-wave tail). For organic/white animal ears, use `head_fin_L/R` instead of `cat_ear_L/R` to get identical bounce without cyber LED cyan tinting; set `"bust": false` in `rig.json` for petite/flat-chested/loose-uniform rigs.
 - Complete math, shader passes, and distortion pitfall fixes: [references/webgl2-rig-physics-anime.md](./references/webgl2-rig-physics-anime.md)
 
 ### Phase 3: Local ARKit 52 Face Tracking & Privacy Mode
@@ -53,15 +58,15 @@ Follow these 6 phases in order. Read the linked reference file before executing 
 
 ### Phase 5: Automated Visual QA & Showcase Verification
 1. Build with Vite (`base: './'`) and launch Playwright with WebGL enabled (`--use-gl=angle --use-angle=metal --enable-webgl --ignore-gpu-blocklist`).
-2. Capture and **visually inspect** screenshots (`read_file`) across:
+2. Open `?char=<id>` (or `?pkg=owner/repo`), pre-set first-visit `localStorage` keys (`live2d-studio-tour-done`, `live2d-studio-bgm-consent`, `live2d-studio-qq-support-seen`) so onboarding modals do not block clicks, stub optional `/api/presence` & `/api/iphone/status` routes on bare static servers, and capture + **visually inspect** screenshots (`read_file`) across:
    - Desktop `1440×900` (neutral, expressions, extreme head/body poses, wireframe)
    - Mobile `390×844` @ 2x touch (home, expression sheet open, dark mode tracking idle, active privacy PiP)
 3. Gate every release on: **0 console errors**, **0 page errors**, **0 failed asset requests**, no head-neck detachment, no diagonal eye warping, no top-bar ear/ahoge clipping, and no idle PiP overlap.
 
-### Phase 6: Self-Contained Packaging & Cloudflare Deployment
-1. Delete `.DS_Store` inside `dist/`, refresh static handoff archive (`zip -qr`), and verify zero external CDN/font URLs.
-2. Deploy via Cloudflare Workers Static Assets (`config/wrangler.jsonc` with `assets.directory` pointing at `dist/`, `not_found_handling: "single-page-application"`, current `compatibility_date`, `observability.enabled: true`, `observability.traces.enabled: true`).
-3. Run `npm run deploy` (or `npx wrangler deploy --config config/wrangler.jsonc`), then smoke-test the live URL (`/` + `model/rig.json` + a part PNG + `mediapipe/face_landmarker.task`) for `HTTP 200`.
+### Phase 6: Self-Contained Packaging, Zero-Deploy `?pkg=` & Cloudflare Deployment
+1. **Zero-deploy sharing (recommended for new characters)**: Publish a public GitHub repo using `Misakago/langcore-live2d-package-template` (`langcore.json` schema 1, `characters/<id>/pack.json` with `assetBase: "."`, `rig.json` with `parts/<id>.png`, `avatar.png`, `LICENSE.md`) and share `https://langcore-live2d-studio.togetherconsider.workers.dev/?pkg=<owner>/<repo>` (tracks `main`, or pin `@v1.0.0` for immutable jsDelivr caching).
+2. **Self-contained bundle**: Delete `.DS_Store` inside `dist/`, refresh static handoff archive (`zip -qr`), and verify zero external CDN/font URLs.
+3. **Cloudflare Workers Static Assets** (if self-hosting the full Studio): Configure `config/wrangler.jsonc` (`assets.directory` pointing at `dist/`, `not_found_handling: "single-page-application"`, current `compatibility_date`), run `npm run deploy`, then smoke-test the live URL (`/` + `rig.json` + a part PNG + `mediapipe/face_landmarker.task`) for `HTTP 200`.
 - Packaging, QA scripts, demo recording & Cloudflare deploy commands: [references/packaging-qa-cloudflare.md](./references/packaging-qa-cloudflare.md)
 
 ## Optional suggestion: 创意工坊 (Community Workshop)

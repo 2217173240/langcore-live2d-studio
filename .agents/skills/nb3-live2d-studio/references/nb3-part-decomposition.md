@@ -4,6 +4,7 @@
 Before splitting any layer, generate or lock a single canonical **front neutral master image** (`864×1152` / `3:4` aspect ratio):
 - Symmetrical front-facing A-pose or relaxed standing pose (arms slightly away from torso so sleeves never fuse into the jacket/skirt).
 - Neutral calm expression: wide open eyes looking straight ahead, gentle closed smile, even flat-lit anime cel shading with clean dark-indigo/charcoal lineart.
+- **Vertical headroom for mobile framing**: The Studio's mobile stage defaults to `zoom: 1.92, panY: 0.04` plus a `+0.10` sheet lift, calibrated for `eyeY / canvasHeight ≈ 0.24–0.28`. Full-body head-to-toe sheets tightly framed in `864×1152` often place eyes around `0.18`, which clips ahoge/ears/eyes behind the mobile top bar when a bottom sheet opens. Either leave generous top headroom on the master sheet, or place the unscaled `864×1152` coordinates inside a slightly larger `3:4` logical rig canvas (e.g. `996×1328` with top/side pixel offsets, zero texture resampling) so `eyeY / H` lands near `0.24–0.28`.
 - **Background: native transparent RGBA PNG** (see §3.1). Do not ask for a solid `#FFFFFF` or `#00FF00` background first: with Nano Banana 3 (`image-generator` / `generate_image`), a solid background prompt makes the tool save a lossy `.jpg` with no alpha, and JPEG 4:2:0 chroma subsampling smears dark lineart into dark-olive edge pixels that no chroma key fully removes.
 - Use `#00FF00` chroma green only as the fallback (§3.2), for backends that return opaque RGB images. Avoid white backgrounds entirely: they cannot be keyed off white clothing or skin highlights.
 
@@ -13,15 +14,15 @@ Use this exact layering hierarchy when rigging an anime character (adapt charact
 
 | zIndex | Part ID | Group | Mesh (`cols×rows`) | Purpose & Rigging Role |
 |---:|---|---|---|---|
-| 0 | `back_hair` | `hair` | `16×14` | Back hair silhouette; 3-step coupled S-wave pendulum |
+| 0 | `back_hair` | `hair` | `16×14` | Back hair silhouette; 3-step coupled S-wave pendulum (optional `whale_tail` behind it for animal tails: 3-stage spine S-wave along `pivot → bounds center`) |
 | 1 | `ribbon_R` | `accessory` | `6×12` | Rear dangling ribbon; 3-step whip pendulum |
-| 2–3 | `arm_R`, `arm_L` | `body` | `10×14` | Independent shoulder-pivoted arms/sleeves tucked behind torso |
+| 2–3 | `arm_R`, `arm_L` | `body` | `10×14` | Independent shoulder-pivoted arms/sleeves tucked behind torso (for V-neck/sailor collars with a visible back lining, place `collar_back` behind `body_inner` so it never occludes the neck) |
 | 4 | `body_inner` | `body` | `16×36` | High-density torso, neck & legs (36 rows ensures smooth 3-tier neck bend) |
 | 5 | `neck_shadow` | `body` | `6×4` | Dynamic jaw shadow clipped onto `body_inner` via Stencil |
 | 6 | `skirt_pleated` | `body` | `16×14` | Independent cloth skirt with heavy pendulum sway & flare |
 | 7 | `jacket_torso` | `body` | `14×12` | Outer jacket/vest with chest breathing & depth parallax |
 | 8–10 | `strap_R`, `strap_L`, `hip_pouch_ribbon_L` | `accessory` | `4×12`–`10×16` | Dangling straps, bags, tags with secondary inertia |
-| 11–12 | `cat_ear_R`, `cat_ear_L` | `accessory` | `6×6` | Headgear/cat ears with metallic spring + optional neon shader glow |
+| 11–12 | `cat_ear_R`, `cat_ear_L` (or `head_fin_R`, `head_fin_L`) | `accessory` | `6×6` | Headgear/ears with spring bounce + smile perk. **Note:** `cat_ear_*` activates cyber LED glow (`u_ledGlow`), which tints white/light fur cyan and shows an LED UI toggle — use `head_fin_R`/`head_fin_L` for organic animal ears |
 | 13–14 | `ear_R`, `ear_L` | `head` | `4×4` | Independent ears with **negative X parallax** (tuck behind cheeks on yaw) |
 | 15 | `face_base` | `head` | `14×14` | Clean earless, featureless face base (4×4 Bézier cheek puff + jaw) |
 | 16 | `nose` | `face` | `2×2` | Independent nose tip with **highest positive X parallax (`+1.24`)** |
@@ -52,7 +53,7 @@ Use this exact layering hierarchy when rigging an anime character (adapt charact
 ### 3.1 Primary: native transparent RGBA PNG + full-canvas coordinate lock
 `generate_image` has no `transparent_background` or `format` parameter, but the prompt decides the output: asking for **true alpha transparency** makes Nano Banana 3 save a lossless 8-bit RGBA `.png` (exterior `alpha = 0`, natively anti-aliased lineart, nothing to key). Isolated cutouts also tend to get auto-centered and rescaled, so every layer prompt must lock the canvas to the master sheet.
 
-Append both blocks, word for word, to every layer prompt (master sheet included):
+Append both blocks, word for word, to every layer prompt (master sheet included). For isolated layer sheets, putting the **Canvas lock** block at the **start** of the prompt significantly reduces auto-zooming and recentering:
 
 ```text
 Output: a PNG with a completely transparent background and a true alpha channel.
@@ -79,7 +80,7 @@ Remove the face, eyes, ears, side locks, back hair and body completely.
 Verify every returned file before rigging (stop and regenerate on any failure):
 1. **It is really a PNG with alpha.** The saved file ends in `.png`, starts with the PNG signature (not `FF D8 FF`, which is JPEG under any name), and `hasNativeAlpha(png)` from `scripts/rigkit/index.mjs` is `true` (exterior pixels have `alpha == 0`). `loadRequiredPng` throws on JPEG data.
 2. **No painted checkerboard.** A grey/white grid on an opaque image means the model drew the editor background instead of transparency; `detectFakeCheckerboard(png)` catches it and `extractLayerAlpha` refuses it.
-3. **Still on the master canvas.** Same aspect ratio as the master. Nano Banana 3 may return a larger size at the same ratio (a 512² reference came back at 1024²); if so, downscale it to exactly `864×1152` first. Then `alphaBounds(png)` matches the same part in the master sheet within 1–2px (for example the bottom edge of the sleeves and the top edge of the bangs). If the part was recentered or rescaled, regenerate with the canvas lock moved to the start of the prompt rather than realigning by hand.
+3. **Still on the master canvas.** Same aspect ratio as the master. Nano Banana 3 may return a larger size at the same ratio (a 512² reference came back at 1024²); if so, downscale it to exactly `864×1152` first. Check both `alphaBounds(png)` (matching the master within 1–2px on outer edges) and **opaque pixel overlap against `master_front.png`** (normal layers overlap ~98%–100% of master opaque pixels; low overlap immediately flags scale/position drift). If the part was recentered or rescaled, regenerate rather than realigning by hand.
 
 ### 3.2 Fallback: `#00FF00` chroma green
 Use this only when the backend returns opaque RGB images even with the §3.1 prompt. Replace the transparent block with:
@@ -92,11 +93,11 @@ Output as a lossless PNG.
 
 Keep the canvas lock block. If the tool still saves a `.jpg`, convert it to PNG first (`loadRequiredPng` rejects JPEG data so this cannot happen by accident); `chromaKeyGreen` unmixes the JPEG fringe (dark olive next to black lineart, dark teal next to blue lineart), but edges stay softer than a native RGBA sheet. Never use the green key on characters with green hair or clothing: pick another chroma color or go back to §3.1.
 
-## 4. Automated Rig Extraction (`scripts/process_rig.mjs`)
-Write a deterministic Node + `pngjs` pipeline that:
-1. Loads each sheet with `loadRequiredPng` and runs `extractLayerAlpha(png, { label })` from `scripts/rigkit/index.mjs`: native RGBA sheets pass through untouched (no lossy re-keying); opaque `#00FF00` sheets fall back to `chromaKeyGreen` (soft alpha, despill, and unmixing of dark-olive / dark-teal JPEG fringes); painted checkerboards are rejected. Pass `mode: 'native'` once a whole pack is RGBA to fail fast on any sheet that slipped back to an opaque background.
-2. Aligns generated sub-sheets onto the canonical `864×1152` coordinate space using landmark/centroid alignment against the master image.
-3. Extracts facial micro-layers cleanly (separating sclera, iris, dual highlights, upper/lower lashes, crease, closed lids, mouth cavity/teeth/tongue/lips).
-4. Crops every part to its tight alpha bounding box with `pad = 8px` (prevents WebGL linear sampling edge bleed).
-5. Emits `public/model/parts/<id>.png` and `public/model/rig.json` with exact `bounds`, normalized `pivot`, `meshCols`, `meshRows`, `zIndex`, and relative `./model/parts/<id>.png` paths.
-6. Verify extracted parts by compositing them in `zIndex` order to a sanity PNG and inspecting with `read_file` before writing renderer code.
+## 4. Automated Rig Extraction (`scripts/recipes/<id>.recipe.mjs` & `rigkit`)
+Write a deterministic Node + `pngjs` recipe script using `scripts/rigkit/index.mjs` that:
+1. Validates inputs upfront with `assertSourcesExist`, loads each sheet with `loadRequiredPng`, and runs `extractLayerAlpha(png, { mode: 'native', label })` (or `mode: 'auto'` if falling back to `#00FF00` chroma-green). Painted checkerboards are rejected automatically.
+2. Aligns generated sub-sheets onto the canonical `864×1152` coordinate space (or a headroom-padded `3:4` logical canvas like `996×1328` without resampling part textures).
+3. Extracts facial micro-layers cleanly (separating sclera, iris, dual highlights, upper/lower lashes, crease, closed lids, mouth cavity/teeth/tongue/lips). **Avoid hardcoding blue-eye heuristics** (`b - r > 32` in legacy `scripts/process_rig.mjs` misses purple, red, green, or amber irises): match the character's dominant iris channel, clamp the sclera top edge strictly below the upper lash arch with 3-tap median smoothing (eliminates upward spikes and white pinholes inside thick lashes), and fill iris color behind separated highlights so Eye Jelly bounce leaves no holes.
+4. Crops every part with padding and commits via `createAtomicPackWriter(targetDir, packId, width, height)` to `public/characters/<id>/parts/<id>.png`, `avatar.png`, and `public/characters/<id>/rig.json` (`schema: 2` pixel-coordinate pivots, relative `./characters/<id>/parts/<id>.png` paths; set `"bust": false` for petite/flat-chested/loose-uniform designs so `resolveRigBust()` does not auto-estimate a chest warp).
+5. Writes `public/characters/<id>/LICENSE.md` **after** `writer.commit()` (since `commit()` atomically swaps the target directory), adds `src/characters/<id>/pack.json` with 5-language `i18n`, and verifies with `npm run check:packs`.
+6. Verifies extracted parts by compositing them in `zIndex` order (plus a zoomed eye/mouth micro-part grid) to a sanity PNG and inspecting with `read_file` before running live WebGL QA.
