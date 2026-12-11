@@ -12,6 +12,7 @@
     "deploy": "wrangler deploy --config config/wrangler.jsonc",
     "test": "npm run test:pet",
     "test:pet": "node --test tests/*.test.mjs",
+    "mcp:agent": "node scripts/agent-mcp-server.mjs",
     "workshop:sync": "node scripts/sync-workshop.mjs",
     "workshop:inbox": "node scripts/check-workshop-inbox.mjs"
   },

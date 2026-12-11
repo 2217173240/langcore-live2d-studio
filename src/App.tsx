@@ -59,6 +59,7 @@ import { AudioLipSyncAnalyzer, WebcamFaceTracker } from './engine/faceTracker';
 import { DeviceGyroTracker } from './engine/gyroTracker';
 import { IPhoneVtsTracker } from './engine/iphoneTracker';
 import { getSpeechEngine, type MouthShape } from './engine/speech';
+import { AgentDriverEngine } from './engine/agentDriver';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
 import type { MusicChoice } from './components/OptionMenu';
 import { TrackingDock } from './components/TrackingDock';
@@ -472,6 +473,7 @@ export function App() {
   const cameraStartRef = useRef<Promise<void> | null>(null);
   const audioRef = useLazyRef(() => new AudioLipSyncAnalyzer());
   const petSocketRef = useRef<PetBridgeSocket | null>(null);
+  const agentDriverRef = useRef<AgentDriverEngine | null>(null);
 
   const manualParamsRef = useLazyRef(createDefaultParams);
   const workingParamsRef = useLazyRef(createDefaultParams);
@@ -1182,6 +1184,13 @@ export function App() {
         working.ParamMouthForm = speechMouth.form;
         working.ParamMouthFunnel = speechMouth.funnel;
         working.ParamMouthPucker = speechMouth.pucker;
+      }
+
+      // Autonomous AI Agent driver (keyframes, lip-sync, semantic idle motion, blend-out)
+      if (!isPetOpen && agentDriverRef.current?.sample(working, dt)) {
+        if (agentDriverRef.current.isControllingEyes()) {
+          allowAutoBlink = false;
+        }
       }
 
       if (isPetOpen) {
@@ -2098,6 +2107,76 @@ export function App() {
       tracker.unsubscribe();
     };
   }, [iphoneTrackerRef, isObsMode, pushSharedControl, shouldProbeBridge, trackerRef]);
+
+  const activePackRef = useRef(activePack);
+  activePackRef.current = activePack;
+
+  // Local dev Agent Driver WebSocket bridge (Issue #54: AI Agent as Live2D Nakanohito)
+  useEffect(() => {
+    const engine = new AgentDriverEngine({
+      role: 'studio',
+      getCanvas: () => canvasRef.current,
+      getCapabilities: () => {
+        const pack = activePackRef.current;
+        const states = partStatesRef.current;
+        return {
+          role: 'studio',
+          characterId: pack.id,
+          availableCharacters: CHARACTER_PACKS.map((p) => p.id),
+          expressions: EXPRESSION_PRESETS.map((e) => e.id),
+          props: pack.props.map((prop) => ({
+            id: prop.id,
+            label: prop.label.en,
+            labelZh: prop.label['zh-CN'],
+            visible: Boolean(states[prop.id]?.visible),
+          })),
+          canRecord: typeof MediaRecorder !== 'undefined',
+        };
+      },
+      onExpression: (expressionId) => {
+        const preset = EXPRESSION_PRESETS.find((e) => e.id === expressionId);
+        if (!preset) return;
+        setActiveExpressionId(preset.id);
+        setActiveVowelId(null);
+        targetExprRef.current = { ...preset.params };
+        if (petOpenRef.current) {
+          for (const [k, v] of Object.entries(preset.params)) {
+            if (typeof v === 'number') manualParamsRef.current[k as ParamId] = v;
+          }
+        }
+        pushSharedControl({ expressionId: preset.id });
+      },
+      onProps: (propsPatch) => {
+        setPartStates((prev) => {
+          const next = { ...prev };
+          for (const [partId, visible] of Object.entries(propsPatch)) {
+            next[partId] = { ...(next[partId] ?? { visible: false, opacity: 1 }), visible };
+          }
+          return next;
+        });
+        pushSharedControl({ partVisibility: propsPatch });
+      },
+      onCharacter: (charId) => {
+        const matched = findCharacterPack(charId);
+        if (!matched) return;
+        setTargetCharacterId(matched.id);
+        pushSharedControl({ characterId: matched.id });
+      },
+    });
+
+    agentDriverRef.current = engine;
+    engine.connect();
+    return () => {
+      engine.dispose();
+      if (agentDriverRef.current === engine) {
+        agentDriverRef.current = null;
+      }
+    };
+  }, [manualParamsRef, pushSharedControl]);
+
+  useEffect(() => {
+    agentDriverRef.current?.notifyCapabilitiesChanged();
+  }, [activePack.id, partStates]);
 
   const handleSnapshot = useCallback(() => {
     const dataUrl = rendererRef.current?.captureSnapshot();

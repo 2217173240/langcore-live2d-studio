@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createDefaultParams,
+  EXPRESSION_PRESETS,
   type FaceTrackingConfig,
   type ParamId,
   type ParamValues,
@@ -28,6 +29,7 @@ import type {
 import { Live2DPhysicsEngine } from './engine/physics';
 import { Live2DWebGLRenderer } from './engine/webglRenderer';
 import { AudioLipSyncAnalyzer, WebcamFaceTracker } from './engine/faceTracker';
+import { AgentDriverEngine } from './engine/agentDriver';
 import { PetBridgeSocket } from './bridge/petBridgeClient';
 import { useI18n } from './i18n/translations';
 
@@ -144,6 +146,9 @@ export function PetApp() {
   const trackerRef = useRef<WebcamFaceTracker>(new WebcamFaceTracker());
   const audioRef = useRef<AudioLipSyncAnalyzer>(new AudioLipSyncAnalyzer());
   const socketRef = useRef<PetBridgeSocket | null>(null);
+  const agentDriverRef = useRef<AgentDriverEngine | null>(null);
+  const characterIdRef = useRef(characterId);
+  characterIdRef.current = characterId;
 
   const manualParamsRef = useRef<ParamValues>(createDefaultParams());
   const targetParamsRef = useRef<ParamValues | null>(null);
@@ -459,6 +464,63 @@ export function PetApp() {
     };
   }, [applySyncState, showPetToast, startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam, t.toastCalibrated]);
 
+  // Local dev Agent Driver WebSocket bridge (role=pet)
+  useEffect(() => {
+    const engine = new AgentDriverEngine({
+      role: 'pet',
+      getCanvas: () => canvasRef.current,
+      getCapabilities: () => {
+        const pack =
+          findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
+        const states = partStatesRef.current;
+        return {
+          role: 'pet',
+          characterId: pack.id,
+          availableCharacters: CHARACTER_PACKS.map((p) => p.id),
+          expressions: EXPRESSION_PRESETS.map((e) => e.id),
+          props: pack.props.map((prop) => ({
+            id: prop.id,
+            label: prop.label.en,
+            labelZh: prop.label['zh-CN'],
+            visible: Boolean(states[prop.id]?.visible),
+          })),
+          canRecord: typeof MediaRecorder !== 'undefined',
+        };
+      },
+      onExpression: (expressionId) => {
+        const preset = EXPRESSION_PRESETS.find((e) => e.id === expressionId);
+        if (!preset) return;
+        targetParamsRef.current = { ...manualParamsRef.current, ...preset.params };
+      },
+      onProps: (propsPatch) => {
+        const next: PetPartStateMap = { ...partStatesRef.current };
+        for (const [partId, isVisible] of Object.entries(propsPatch)) {
+          next[partId] = { ...(next[partId] ?? { visible: false, opacity: 1 }), visible: isVisible };
+        }
+        partStatesRef.current = next;
+        rendererRef.current?.updatePartState(next);
+      },
+      onCharacter: (charId) => {
+        const matched = findCharacterPack(charId);
+        if (!matched) return;
+        handleSelectCharacterLocal(matched.id);
+      },
+    });
+
+    agentDriverRef.current = engine;
+    engine.connect();
+    return () => {
+      engine.dispose();
+      if (agentDriverRef.current === engine) {
+        agentDriverRef.current = null;
+      }
+    };
+  }, [handleSelectCharacterLocal]);
+
+  useEffect(() => {
+    agentDriverRef.current?.notifyCapabilitiesChanged();
+  }, [characterId]);
+
   // Dual-insured pixel-accurate passthrough evaluation + Ctrl-unlock readiness
   const setPassthrough = useCallback((passthrough: boolean) => {
     if (lastPassthroughRef.current === passthrough) return;
@@ -759,6 +821,13 @@ export function PetApp() {
           }
         } else {
           Object.assign(working, remote.params);
+        }
+      }
+
+      // 5. Autonomous AI Agent driver (keyframes, lip-sync, semantic idle motion, blend-out)
+      if (agentDriverRef.current?.sample(working, dt)) {
+        if (agentDriverRef.current.isControllingEyes()) {
+          allowAutoBlink = false;
         }
       }
 
