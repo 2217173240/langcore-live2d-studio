@@ -295,6 +295,7 @@ Huge thanks to the community contributors shipping features, fixes, and docs to 
 - **X (Twitter)**: https://x.com/misakagogogo/status/2130546112713179347
 - **QQ group** [langcore-live2d-studio交流群](https://qm.qq.com/q/y1q9qcWsQa) (1137322972)
 - **Discord**: https://discord.gg/8xuhXXWG8
+- **Compatible External Player**: [LivLiv Player](https://github.com/livliv-dev/player) (`@livliv-dev/player/import`, Apache-2.0 clean-room `rig.json` parser) — [live browser importer](https://livliv-dev.github.io/player/example/import.html) for original user-created characters
 
 ---
 
