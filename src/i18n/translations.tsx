@@ -164,6 +164,10 @@ export interface TranslationDict {
   iphoneDisconnect: string;
   iphoneWaitingData: string;
   copyObsUrl: string;
+  obsMirrorLabel: string;
+  obsSyncing: string;
+  obsFollowView: string;
+  obsLockView: string;
   iphoneBridgeLocalOnly: string;
   toastIphoneNeedIp: string;
   toastIphoneInvalidIp: string;
@@ -454,6 +458,10 @@ const ZH_CN: TranslationDict = {
   iphoneDisconnect: '断开 iPhone',
   iphoneWaitingData: '等待 iPhone 数据 (点此断开)',
   copyObsUrl: '复制 OBS 透明源链接',
+  obsMirrorLabel: 'OBS 透明源',
+  obsSyncing: 'OBS 已连接',
+  obsFollowView: '跟随构图',
+  obsLockView: '锁定构图',
   iphoneBridgeLocalOnly: 'iPhone UDP 桥接需在本地运行 npm run dev / preview 使用',
   toastIphoneNeedIp: '请先输入 iPhone 局域网 IP',
   toastIphoneInvalidIp: '请输入有效的 IPv4 地址（例如 192.168.1.105）',
@@ -793,6 +801,10 @@ const ZH_TW: TranslationDict = {
   iphoneDisconnect: '中斷 iPhone',
   iphoneWaitingData: '等待 iPhone 資料 (點此中斷)',
   copyObsUrl: '複製 OBS 透明來源連結',
+  obsMirrorLabel: 'OBS 透明來源',
+  obsSyncing: 'OBS 已連線',
+  obsFollowView: '跟隨構圖',
+  obsLockView: '鎖定構圖',
   iphoneBridgeLocalOnly: 'iPhone UDP 橋接需在本地執行 npm run dev / preview 使用',
   toastIphoneNeedIp: '請先輸入 iPhone 區域網路 IP',
   toastIphoneInvalidIp: '請輸入有效的 IPv4 位址（例如 192.168.1.105）',
@@ -1132,6 +1144,10 @@ const EN: TranslationDict = {
   iphoneDisconnect: 'Disconnect',
   iphoneWaitingData: 'Waiting for iPhone (Stop)',
   copyObsUrl: 'Copy OBS Transparent URL',
+  obsMirrorLabel: 'OBS Mirror',
+  obsSyncing: 'OBS Connected',
+  obsFollowView: 'Follow View',
+  obsLockView: 'Lock View',
   iphoneBridgeLocalOnly: 'iPhone UDP bridge requires running locally via npm run dev / preview',
   toastIphoneNeedIp: 'Enter your iPhone LAN IP first',
   toastIphoneInvalidIp: 'Enter a valid IPv4 address (e.g. 192.168.1.105)',
@@ -1471,6 +1487,10 @@ const JA: TranslationDict = {
   iphoneDisconnect: '切断',
   iphoneWaitingData: 'iPhone 待機中 (切断)',
   copyObsUrl: 'OBS 透過 URL をコピー',
+  obsMirrorLabel: 'OBS 透過ミラー',
+  obsSyncing: 'OBS 接続中',
+  obsFollowView: '構図連動',
+  obsLockView: '構図固定',
   iphoneBridgeLocalOnly: 'iPhone UDP 連携はローカルの npm run dev / preview で利用できます',
   toastIphoneNeedIp: '先に iPhone の LAN IP を入力してください',
   toastIphoneInvalidIp: '有効な IPv4 アドレスを入力してください',
@@ -1810,6 +1830,10 @@ const KO: TranslationDict = {
   iphoneDisconnect: '연결 해제',
   iphoneWaitingData: 'iPhone 대기 중 (중지)',
   copyObsUrl: 'OBS 투명 소스 URL 복사',
+  obsMirrorLabel: 'OBS 투명 미러',
+  obsSyncing: 'OBS 연결됨',
+  obsFollowView: '구도 연동',
+  obsLockView: '구도 고정',
   iphoneBridgeLocalOnly: 'iPhone UDP 브리지는 로컬 npm run dev / preview 실행 시 사용할 수 있습니다',
   toastIphoneNeedIp: '먼저 iPhone 로컬 IP를 입력하세요',
   toastIphoneInvalidIp: '유효한 IPv4 주소를 입력하세요',
