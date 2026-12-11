@@ -61,7 +61,7 @@ const IconToggle: React.FC<IconToggleProps> = ({ label, active = false, danger =
     onClick={onClick}
     aria-label={label}
     aria-pressed={active}
-    title={label}
+    data-tooltip={label}
     className="md3-interactive w-7.5 h-7.5 rounded-full flex items-center justify-center cursor-pointer shrink-0"
     style={{
       background: active ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-surface-container)',

@@ -135,7 +135,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             type="button"
             onClick={() => setExpressionsOpen(false)}
             aria-label={t.expressions}
-            title={t.expressions}
+            data-tooltip={t.expressions}
             className="md3-interactive w-6 h-6 rounded-full flex items-center justify-center cursor-pointer shrink-0"
             style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
           >
@@ -223,7 +223,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
                 data-testid="outfit-accessories-toggle"
                 aria-pressed={!anyWorn}
                 onClick={onToggleOutfitAccessories}
-                title={`${anyWorn ? extras.outfitAccessoriesOff : extras.outfitAccessoriesOn} (A)`}
+                data-tooltip={`${anyWorn ? extras.outfitAccessoriesOff : extras.outfitAccessoriesOn} (A)`}
                 className="md3-interactive h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer flex items-center gap-1 shrink-0"
                 style={{
                   background: anyWorn
@@ -281,7 +281,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
                       type="button"
                       aria-pressed={active}
                       onClick={() => onToggleProp(prop.id)}
-                      title={label}
+                      data-tooltip={label}
                       className="md3-interactive h-7.5 px-2 rounded-[10px] text-[11px] font-medium cursor-pointer flex items-center gap-1.5 truncate"
                       style={{
                         background: active
@@ -367,7 +367,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
                 onClick={() => setTrackingOpen(false)}
                 aria-label={t.tracking}
                 aria-expanded={true}
-                title={t.tracking}
+                data-tooltip={t.tracking}
                 className="md3-interactive w-6 h-6 rounded-full flex items-center justify-center cursor-pointer shrink-0"
                 style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
               >
@@ -671,7 +671,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
                 : 'var(--md-sys-color-on-surface)',
               border: '1px solid var(--md-sys-color-outline-variant)',
             }}
-            title={t.privacyLandmarksOnly}
+            data-tooltip={t.privacyLandmarksOnly}
           >
             <Shield className="w-3.5 h-3.5" />
             <span className="truncate max-w-full px-0.5">{t.privacy}</span>

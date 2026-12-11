@@ -171,7 +171,7 @@ export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = React.memo(
           boxShadow: showGuide ? '0 0 0 2px var(--md-sys-color-primary-container)' : 'none',
           background: showGuide ? 'var(--md-sys-color-primary-container)' : 'transparent',
         }}
-        title={baseUrl}
+        data-tooltip={baseUrl}
       >
         <span>LangCore</span>
         {!compact && <ArrowUpRight className="w-3.5 h-3.5 opacity-80" />}
@@ -247,7 +247,7 @@ export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = React.memo(
                   background: 'var(--md-sys-color-surface-container-high)',
                   color: 'var(--md-sys-color-on-surface)',
                 }}
-                title={t.biliTooltip}
+                data-tooltip={t.biliTooltip}
               >
                 <BilibiliLogoIcon />
                 <span>{t.biliLabel}</span>
@@ -262,7 +262,7 @@ export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = React.memo(
                   background: 'var(--md-sys-color-surface-container-high)',
                   color: 'var(--md-sys-color-on-surface)',
                 }}
-                title={t.xPostTooltip}
+                data-tooltip={t.xPostTooltip}
               >
                 <XLogoIcon />
                 <span>{t.xPostLabel}</span>
@@ -277,7 +277,7 @@ export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = React.memo(
                   background: 'var(--md-sys-color-surface-container-high)',
                   color: 'var(--md-sys-color-on-surface)',
                 }}
-                title={t.qqTooltip}
+                data-tooltip={t.qqTooltip}
               >
                 <QQLogoIcon />
                 <span>{t.qqLabel}</span>
@@ -292,7 +292,7 @@ export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = React.memo(
                   background: 'var(--md-sys-color-surface-container-high)',
                   color: 'var(--md-sys-color-on-surface)',
                 }}
-                title={t.discordTooltip}
+                data-tooltip={t.discordTooltip}
               >
                 <DiscordLogoIcon />
                 <span>{t.discordLabel}</span>

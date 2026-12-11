@@ -465,7 +465,8 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                               <button
                                 type="button"
                                 onClick={() => onAddCharacterToStage(charPack.id)}
-                                title={copy.addToStage}
+                                aria-label={copy.addToStage}
+                                data-tooltip={copy.addToStage}
                                 className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer"
                                 style={{
                                   background: 'var(--md-sys-color-surface-container-high)',
