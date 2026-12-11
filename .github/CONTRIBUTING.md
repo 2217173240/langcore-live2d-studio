@@ -1,6 +1,6 @@
 # Contributing · 贡献指南
 
-English, 中文, and 한국어 below. PRs that skip an Issue are rejected by CI.
+English, 中文, 한국어, and 日本語 below. PRs that skip an Issue are rejected by CI.
 
 先开 Issue，再用 `Fixes #编号` 开 PR。没有 Issue 的 PR 会被 GitHub Actions 关掉检查。
 
@@ -89,6 +89,43 @@ npm run check:packs
 ```
 
 웹캠으로 찍은 다른 사람의 영상은 커밋하지 마세요. 추가하는 캐릭터 아트는 [ASSETS_LICENSE.md](../docs/ASSETS_LICENSE.md) (CC BY-NC-ND 4.0)와 맞거나 `public/model/` 바깥에 두세요.
+
+## 日本語
+
+Issue を先に作成し、PR では `Fixes #番号` でその Issue を参照してください。Issue のない PR は GitHub Actions のチェックで失敗します。
+
+### まず相談する
+
+| やりたいこと | 使うもの |
+|---|---|
+| バグ報告 | [Bug report](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=01-bug-report.yml) |
+| 機能の提案 | [Feature request](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=02-feature-request.yml) |
+| ドキュメント / Agent Skill の修正 | [Docs](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=03-docs.yml) |
+| キャラクターのリメイク追跡 | [Character remake](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) |
+| 実行方法の質問 | [Discussions › Q&A](https://github.com/Misakago/langcore-live2d-studio/discussions/categories/q-a) |
+| 完成したリグの共有 | [Discussions › Show and tell](https://github.com/Misakago/langcore-live2d-studio/discussions/categories/show-and-tell) |
+
+既存の Issue を先に検索してください。
+
+### PR の前に Issue
+
+1. Issue を作成し、メンテナーのラベル（`status: confirmed` または短い「go ahead」）を待ちます。
+2. `main` からブランチを作成します。
+3. PR 本文に、**その Issue** を指す GitHub の closing keyword を **1 つ**だけ書きます。例:
+
+   ```text
+   Fixes #42
+   ```
+
+   `Closes` と `Resolves` も使えます。別の PR を指すリンクは認められません。
+
+### ローカルでの確認
+
+```bash
+npm install
+npm run dev
+npm run check:packs
+```
 
 ## 行为守则
 
