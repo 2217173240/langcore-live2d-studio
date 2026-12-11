@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { getCharacterPack } from '../characters/registry';
+import { findCharacterPack } from '../characters/registry';
 import type { GuestActor } from './cast';
 import { GuestActorRuntime, type GuestRuntimeRegistry } from './guestRuntime';
 
@@ -48,9 +48,14 @@ export const GuestActorCanvas: React.FC<GuestActorCanvasProps> = React.memo(
     useEffect(() => {
       const runtime = runtimeRef.current;
       if (!runtime) return;
+      const pack = findCharacterPack(characterId);
+      if (!pack) {
+        setShown(false);
+        return;
+      }
       let cancelled = false;
       setShown(false);
-      runtime.load(getCharacterPack(characterId)).then(
+      runtime.load(pack).then(
         () => {
           if (!cancelled) setShown(true);
         },

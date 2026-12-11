@@ -106,20 +106,22 @@ import { useI18n } from './i18n/translations';
 import { QQLogoIcon, QQ_GROUP_URL, useOnlineCount } from './components/BrandLinkWithGuide';
 import { useSafariBleed } from './hooks/useSafariBleed';
 import {
+  addGuest,
   applyActorView,
   applyLookShift,
   createSoloCast,
   decodeCast,
   encodeCast,
+  isRemoteCharacterFromRepo,
   loadStoredCast,
   mirrorParams,
+  removeGuestsFromRepo,
   storeCast,
   type StageCast,
 } from './stage/cast';
 import { GuestActorCanvas } from './stage/GuestActorCanvas';
 import type { GuestRuntimeRegistry } from './stage/guestRuntime';
 import { StageCastPanel } from './stage/StageCastPanel';
-import { addGuest } from './stage/cast';
 import { evaluateAgentKeyframes, getKeyframesDurationSec } from './engine/agentTimeline';
 import type { AgentKeyframe } from './types/agentDriver';
 import {
@@ -771,7 +773,10 @@ export function App() {
   const activeVowelRef = useRef(activeVowelId);
   activeVowelRef.current = activeVowelId;
 
-  const activePack = useMemo(() => getCharacterPack(targetCharacterId), [targetCharacterId]);
+  const activePack = useMemo(
+    () => findCharacterPack(targetCharacterId) ?? getCharacterPack(DEFAULT_CHARACTER_ID),
+    [targetCharacterId]
+  );
   const activeCopy = useMemo(() => resolvePackCopy(activePack, locale), [activePack, locale]);
   const capabilities = manifest?.capabilities ?? EMPTY_CAPABILITIES;
   const outfitAccessoryIds = useMemo(
@@ -1133,7 +1138,14 @@ export function App() {
   // Load or hot-swap active Live2D character rig
   useEffect(() => {
     let cancelled = false;
-    const pack = getCharacterPack(targetCharacterId);
+    const foundPack = findCharacterPack(targetCharacterId);
+    if (!foundPack) {
+      if (targetCharacterId !== DEFAULT_CHARACTER_ID) {
+        setTargetCharacterId(DEFAULT_CHARACTER_ID);
+      }
+      return;
+    }
+    const pack = foundPack;
 
     async function loadCharacter() {
       setLoadError(null);
@@ -1238,8 +1250,10 @@ export function App() {
       }
       const next = augmentRigManifest(base, wearable);
       if (manifestRef.current?.contentHash === next.contentHash) return;
+      const pack = findCharacterPack(base.packId);
+      if (!pack) return;
       try {
-        await renderer.loadRig(next, getCharacterPack(base.packId).render);
+        await renderer.loadRig(next, pack.render);
       } catch {
         return;
       }
@@ -1352,7 +1366,7 @@ export function App() {
 
   const handleUnloadPackageRepo = useCallback(
     (repoSpec: string) => {
-      unregisterRemoteCharacterPacks(repoSpec);
+      setStageCast((prev) => removeGuestsFromRepo(prev, repoSpec));
       setLoadedPackages((prev) => prev.filter((p) => p.repo.spec !== repoSpec));
       setActiveSandboxPlugins((prev) => {
         const kept: ActiveSandboxPluginInstance[] = [];
@@ -1370,11 +1384,12 @@ export function App() {
         activePluginMotionRef.current = null;
         setActiveMotionKey(null);
       }
-      if (targetCharacterId.startsWith(`gh:${repoSpec}:`)) {
-        setTargetCharacterId(DEFAULT_CHARACTER_ID);
-      }
+      setTargetCharacterId((prev) =>
+        isRemoteCharacterFromRepo(prev, repoSpec) ? DEFAULT_CHARACTER_ID : prev
+      );
+      unregisterRemoteCharacterPacks(repoSpec);
     },
-    [targetCharacterId]
+    []
   );
 
   // Auto-load GitHub packages from `?pkg=owner/repo` and legacy `?accessories=owner/repo`
@@ -1978,9 +1993,11 @@ export function App() {
   const handleSelectCharacter = useCallback(
     (id: CharacterId) => {
       if (id === targetCharacterId) return;
-      setTargetCharacterId(id);
-      pushSharedControl({ characterId: id });
-      const nextCopy = resolvePackCopy(getCharacterPack(id), locale);
+      const nextPack = findCharacterPack(id);
+      if (!nextPack) return;
+      setTargetCharacterId(nextPack.id);
+      pushSharedControl({ characterId: nextPack.id });
+      const nextCopy = resolvePackCopy(nextPack, locale);
       showToast(`${t.characterSwitched} ${nextCopy.name}`);
     },
     [locale, pushSharedControl, showToast, t.characterSwitched, targetCharacterId]
@@ -4189,6 +4206,7 @@ export function App() {
           activeCharacterId={targetCharacterId}
           onSelectCharacter={(id) => setTargetCharacterId(id)}
           onAddCharacterToStage={(id) => {
+            if (!findCharacterPack(id)) return;
             setStageCast((prev) => addGuest(prev, id));
             setCastPanelOpen(true);
           }}
