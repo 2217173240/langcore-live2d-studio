@@ -23,6 +23,12 @@ import {
   getKeyframesDurationSec,
   sampleSemanticStateMotion,
 } from '../src/engine/agentTimeline.ts';
+import {
+  buildControlAvatarTool,
+  buildSystemPrompt,
+  normalizeModelName,
+  pcm16ToWav,
+} from '../scripts/agent-gemini-live.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -470,4 +476,59 @@ test('MCP stdio server lists standard tools and calls live agent driver HTTP bri
     await core.dispose();
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
+});
+
+test('Gemini Live helper builds valid WAV headers, dynamic character-agnostic tool schemas, and supports --help', async () => {
+  assert.equal(
+    normalizeModelName('gemini-2.5-flash-native-audio-latest'),
+    'models/gemini-2.5-flash-native-audio-latest'
+  );
+  assert.equal(normalizeModelName('models/custom-live'), 'models/custom-live');
+
+  const pcm = Buffer.alloc(4800, 0);
+  const wav = pcm16ToWav(pcm, 24000);
+  assert.equal(wav.subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(wav.subarray(8, 12).toString('ascii'), 'WAVE');
+  assert.equal(wav.readUInt32LE(24), 24000);
+  assert.equal(wav.readUInt16LE(34), 16);
+  assert.equal(wav.readUInt32LE(40), pcm.length);
+  assert.equal(wav.length, 44 + pcm.length);
+
+  // Character with props -> includes props schema dynamically
+  const toolWithProps = buildControlAvatarTool({
+    characterId: 'pack-a',
+    expressions: ['default', 'happy'],
+    props: [{ id: 'prop_badge', label: 'Badge', labelZh: '徽章', visible: false }],
+  });
+  const paramsWithProps = toolWithProps.functionDeclarations[0].parameters;
+  assert.deepEqual(paramsWithProps.properties.expression.enum, ['default', 'happy']);
+  assert.equal(paramsWithProps.properties.props.properties.prop_badge.type, 'BOOLEAN');
+
+  // Character without props -> omits empty props object cleanly
+  const toolNoProps = buildControlAvatarTool({
+    characterId: 'pack-b',
+    expressions: ['default'],
+    props: [],
+  });
+  assert.equal(toolNoProps.functionDeclarations[0].parameters.properties.props, undefined);
+
+  assert.equal(buildSystemPrompt({ characterId: 'pack-a', props: [] }, 'Custom persona'), 'Custom persona');
+  assert.ok(buildSystemPrompt({ characterId: 'pack-a', props: [] }).includes('pack-a'));
+
+  // CLI --help exits cleanly with 0 and never requires an API key
+  const helpResult = await new Promise((resolve, reject) => {
+    const proc = spawn(
+      process.execPath,
+      [path.join(REPO_ROOT, 'scripts', 'agent-gemini-live.mjs'), '--help'],
+      { env: { ...process.env, GEMINI_API_KEY: '' }, stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+    let out = '';
+    proc.stdout.on('data', (c) => {
+      out += c.toString('utf8');
+    });
+    proc.on('error', reject);
+    proc.on('close', (code) => resolve({ code, out }));
+  });
+  assert.equal(helpResult.code, 0);
+  assert.ok(helpResult.out.includes('GEMINI_API_KEY'));
 });

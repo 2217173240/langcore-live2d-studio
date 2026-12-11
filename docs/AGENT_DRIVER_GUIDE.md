@@ -109,3 +109,61 @@ Exposed MCP tools:
 - `avatar_set_state` — update semantic state (`idle`/`listening`/`thinking`/`speaking`/`working`/`error`), expression, or character
 - `avatar_toggle_props` — toggle character props discovered via `avatar_get_capabilities`
 - `avatar_interrupt` — immediate barge-in and queue flush
+
+---
+
+## Live Voice & Native TTS Integration Guide (Zero Hardcoding)
+
+The bridge stays completely **TTS-agnostic** and **provider-agnostic**. Below are two tested recipes for wiring real-time voice models (such as Gemini Live / Gemini Native TTS, or any OpenAI-compatible TTS) via environment variables — never commit API keys or hardcode character/prop IDs.
+
+### Pattern A — Full-Duplex Live Voice + Function Calling (`npm run agent:gemini-live`)
+
+Use a single bidirectional WebSocket (`BidiGenerateContent`) so the model autonomously calls `control_avatar` (updating expression/props via `POST /api/agent/state`) and streams 24 kHz native audio + live transcription directly into `POST /api/agent/perform` (with `/stop` mapped to `POST /api/agent/interrupt`).
+
+1. Start Studio (`npm run dev`), open `http://127.0.0.1:5173/`, and click the canvas once to unlock browser audio autoplay.
+2. Launch the included zero-hardcoding example client (`scripts/agent-gemini-live.mjs`):
+
+```bash
+export GEMINI_API_KEY="<your-api-key>"
+# Optional overrides (all have safe defaults):
+# export AGENT_DRIVER_URL="http://127.0.0.1:5173"
+# export GEMINI_LIVE_MODEL="models/gemini-2.5-flash-native-audio-latest"  # or any bidiGenerateContent model your key supports
+# export GEMINI_VOICE="Aoede"
+# export AGENT_SYSTEM_PROMPT="Custom persona instructions..."
+
+npm run agent:gemini-live
+```
+
+How the loop works:
+1. Queries `GET /api/agent/status` once at startup and dynamically registers the active character's `expressions` and `props` as the `control_avatar` tool schema.
+2. Sends user turns over the Live WebSocket while putting the avatar into `state: "thinking"`.
+3. Executes incoming `toolCall` requests against `POST /api/agent/state` and returns `toolResponse` immediately.
+4. Wraps the streamed 24 kHz 16-bit mono PCM chunks in a standard WAV header and posts `{ mode: "queue", speech: { text, audioBase64, audioMime: "audio/wav" } }` to `POST /api/agent/perform`, fusing Web Audio RMS energy with AIUEO visemes.
+5. Forwards server `interrupted` signals (or `/stop`) directly to `POST /api/agent/interrupt`.
+
+### Pattern B — Turn-Based Director LLM + Native TTS (`audioBase64` / `audioUrl`)
+
+If you prefer decoupling the text brain from an external TTS model (e.g., Gemini Native TTS, OpenAI `/audio/speech`, Edge-TTS, CosyVoice, GPT-SoVITS):
+
+1. **Discover capabilities** via `GET /api/agent/status` and inject `expressions` + `props` into your LLM prompt so the model outputs structured JSON `{ line, expression, props, keyframes }`.
+2. **Synthesize speech** with any TTS endpoint (example with Gemini Native TTS using environment variables only):
+
+```bash
+curl -s "https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODEL}:generateContent" \
+  -H "Content-Type: application/json" \
+  -H "X-goog-api-key: ${GEMINI_API_KEY}" \
+  -d '{
+    "contents": [{ "parts": [{ "text": "Hello from the Agent Driver Bridge!" }] }],
+    "generationConfig": {
+      "responseModalities": ["AUDIO"],
+      "speechConfig": {
+        "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": "Aoede" } }
+      }
+    }
+  }'
+```
+
+3. **Deliver to Live2D** by either:
+   - Passing inline `speech.audioBase64` + `speech.audioMime` (e.g. `"audio/wav"`) directly in `POST /api/agent/perform` (zero temporary files), or
+   - Writing the file into `exports/audio/<clip>.wav` and passing `"audioUrl": "/api/agent/audio/<clip>.wav"` (streamed with HTTP `Range` support).
+
