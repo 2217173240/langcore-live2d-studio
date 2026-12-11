@@ -754,7 +754,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
               )}
             </span>
 
-            {onToggleObsLockView && (
+            {obsBridgeStatus?.available && onToggleObsLockView && (
               <button
                 type="button"
                 aria-pressed={obsLockView}

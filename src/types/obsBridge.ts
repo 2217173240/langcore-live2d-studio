@@ -176,14 +176,14 @@ export interface BuildObsUrlInput {
   origin: string;
   pathname: string;
   characterId: string;
-  lockView: boolean;
-  view: ObsFramingView;
+  lockView?: boolean;
+  view?: ObsFramingView;
 }
 
 /**
  * Builds the transparent OBS Browser Source URL.
- * - `lockView: false` -> `?obs=1&char=<id>` (follows Studio framing live)
- * - `lockView: true`  -> `?obs=1&char=<id>&lockView=1&zoom=...&panX=...&panY=...`
+ * - Default (`lockView` omitted / false) -> `?obs=1&char=<id>` (controlled live by Studio Follow/Lock View)
+ * - Explicit `lockView: true` with `view` -> `?obs=1&char=<id>&lockView=1&zoom=...&panX=...&panY=...`
  */
 export function buildObsTransparentUrl(input: BuildObsUrlInput): string {
   const base = `${input.origin}${input.pathname}`;
@@ -192,7 +192,7 @@ export function buildObsTransparentUrl(input: BuildObsUrlInput): string {
   if (input.characterId) {
     params.set('char', input.characterId);
   }
-  if (input.lockView) {
+  if (input.lockView && input.view) {
     params.set('lockView', '1');
     params.set('zoom', input.view.zoom.toFixed(2));
     params.set('panX', input.view.panX.toFixed(2));

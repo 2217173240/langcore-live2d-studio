@@ -2956,7 +2956,7 @@ export function App() {
     if (next) {
       const opts = renderOptionsRef.current;
       obsLockedViewRef.current = { zoom: opts.zoom, panX: opts.panX, panY: opts.panY };
-      if (obsCountRef.current > 0 && obsIsPrimaryRef.current) {
+      if (obsSocketRef.current?.isOpen() && obsIsPrimaryRef.current) {
         void pushObsSnapshotRef.current();
       }
     } else {
@@ -2966,20 +2966,10 @@ export function App() {
   }, []);
 
   const handleCopyObsUrl = useCallback(() => {
-    const viewForUrl =
-      obsLockView && obsLockedViewRef.current
-        ? obsLockedViewRef.current
-        : {
-            zoom: renderOptions.zoom,
-            panX: renderOptions.panX,
-            panY: renderOptions.panY,
-          };
     const obsUrl = buildObsTransparentUrl({
       origin: window.location.origin,
       pathname: window.location.pathname,
       characterId: targetCharacterId,
-      lockView: obsLockView,
-      view: viewForUrl,
     });
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       void navigator.clipboard.writeText(obsUrl).then(
@@ -2989,15 +2979,7 @@ export function App() {
     } else {
       showToast(obsUrl);
     }
-  }, [
-    obsLockView,
-    renderOptions.panX,
-    renderOptions.panY,
-    renderOptions.zoom,
-    showToast,
-    t.toastObsUrlCopied,
-    targetCharacterId,
-  ]);
+  }, [showToast, t.toastObsUrlCopied, targetCharacterId]);
 
   // Probe & subscribe to the local Vite iPhone UDP -> SSE bridge (gracefully skipped on static hosts)
   const shouldProbeBridge = isObsMode || effectiveTrackingSource === 'iphone' || isLocalBridgeHost();

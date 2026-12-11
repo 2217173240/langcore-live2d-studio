@@ -395,7 +395,15 @@ test('resolveObsViewLock and buildObsTransparentUrl support live follow & explic
   // Explicit lockView=0 overrides zoom/pan lock
   assert.equal(resolveObsViewLock('?obs=1&zoom=1.25&lockView=0'), false);
 
-  // URL builder round-trips
+  // URL builder round-trips (default clean URL omits lock/zoom params so Studio toggle controls live)
+  const cleanUrl = buildObsTransparentUrl({
+    origin: 'http://localhost:5173',
+    pathname: '/',
+    characterId: 'langcore',
+  });
+  assert.equal(cleanUrl, 'http://localhost:5173/?obs=1&char=langcore');
+  assert.equal(resolveObsViewLock(new URL(cleanUrl).search), false);
+
   const followUrl = buildObsTransparentUrl({
     origin: 'http://localhost:5173',
     pathname: '/',
