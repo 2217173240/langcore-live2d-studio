@@ -1361,7 +1361,7 @@ export function App() {
       setLoadedPackages((prev) => prev.filter((p) => p.repo.spec !== repoSpec));
       setActiveAccessoryRepo((prev) => resolveAccessoryRepoAfterUnload(prev, repoSpec));
       clearStoredAccessoryRepoOnUnload(
-        window.localStorage,
+        () => window.localStorage,
         ACCESSORY_REPO_STORAGE_KEY,
         repoSpec,
         (raw) => parseGitHubRepoSpec(raw)?.spec ?? null

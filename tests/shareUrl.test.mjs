@@ -169,6 +169,19 @@ test('clearStoredAccessoryRepoOnUnload removes matching legacy repo and ignores 
     ),
     false
   );
+
+  // Also survives environments where reading window.localStorage getter itself throws SecurityError
+  assert.equal(
+    clearStoredAccessoryRepoOnUnload(
+      () => {
+        throw new Error('SecurityError');
+      },
+      ACCESSORY_REPO_STORAGE_KEY,
+      'Misakago/langcore-live2d-package-template',
+      normalize
+    ),
+    false
+  );
 });
 
 test('App handleCopyShareUrl useCallback includes loadedPackages and activeAccessoryRepo dependencies', () => {

@@ -76,25 +76,33 @@ export interface MinimalKeyValueStorage {
   removeItem(key: string): void;
 }
 
+export type StorageSource =
+  | MinimalKeyValueStorage
+  | (() => MinimalKeyValueStorage | null | undefined)
+  | null
+  | undefined;
+
 /**
  * Removes a legacy persisted accessory repo from storage when it matches the repository being
  * unloaded, preventing a reload from resurrecting an explicitly unloaded repo in `?accessories=`.
+ * Accepts a lazy getter so reading `window.localStorage` itself stays inside the `try/catch`.
  */
 export function clearStoredAccessoryRepoOnUnload(
-  storage: MinimalKeyValueStorage | null | undefined,
+  storageSource: StorageSource,
   storageKey: string,
   unloadedRepoSpec: string,
   normalizeSpec: (raw: string | null) => string | null = (raw) => raw?.trim() || null
 ): boolean {
-  if (!storage) return false;
   try {
+    const storage = typeof storageSource === 'function' ? storageSource() : storageSource;
+    if (!storage) return false;
     const saved = normalizeSpec(storage.getItem(storageKey));
     if (saved === unloadedRepoSpec) {
       storage.removeItem(storageKey);
       return true;
     }
   } catch {
-    // Ignore storage access errors (e.g. restricted private contexts)
+    // Ignore storage access errors (e.g. restricted private contexts or throwing getters)
   }
   return false;
 }
