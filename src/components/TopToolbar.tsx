@@ -3,6 +3,8 @@ import {
   Camera,
   CircleHelp,
   Compass,
+  Download,
+  Upload,
   EyeOff,
   Gem,
   Grid3X3,
@@ -62,6 +64,8 @@ interface TopToolbarProps {
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   onSnapshot: () => void;
+  onExportLook: () => void;
+  onImportLook: () => void;
   onCopyShareUrl: () => void;
   holoCardOpen?: boolean;
   onToggleHoloCard?: () => void;
@@ -161,6 +165,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     theme,
     onToggleTheme,
     onSnapshot,
+    onExportLook,
+    onImportLook,
     onCopyShareUrl,
     holoCardOpen = false,
     onToggleHoloCard,
@@ -378,6 +384,36 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
           >
             <Camera className="w-3.5 h-3.5" />
             <span className="hidden min-[1440px]:inline">{t.snapshot}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onExportLook}
+            className="md3-interactive flex items-center gap-1.5 h-8.5 px-3 rounded-full text-[12px] font-medium cursor-pointer"
+            style={{
+              background: 'var(--md-sys-color-surface-container)',
+              color: 'var(--md-sys-color-on-surface-variant)',
+              border: '1px solid var(--md-sys-color-outline-variant)',
+            }}
+            title={t.exportLook}
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden min-[1440px]:inline">{t.exportLook}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onImportLook}
+            className="md3-interactive flex items-center gap-1.5 h-8.5 px-3 rounded-full text-[12px] font-medium cursor-pointer"
+            style={{
+              background: 'var(--md-sys-color-surface-container)',
+              color: 'var(--md-sys-color-on-surface-variant)',
+              border: '1px solid var(--md-sys-color-outline-variant)',
+            }}
+            title={t.importLook}
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span className="hidden min-[1440px]:inline">{t.importLook}</span>
           </button>
 
           {petBridgeAvailable && onTogglePet ? (

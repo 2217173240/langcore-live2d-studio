@@ -79,6 +79,7 @@ import {
 } from './engine/trackingSourceState';
 import { getSpeechEngine, type MouthShape } from './engine/speech';
 import { AgentDriverEngine } from './engine/agentDriver';
+import { parsePreset, serializePreset } from './engine/lookPresetIo';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
 import type { HoloCardFrameInput } from './components/HoloCardStage';
 
@@ -3016,6 +3017,38 @@ export function App() {
     showToast(t.toastExported);
   }, [activePack.id, liveParamsRef, manifest, physicsConfig, showToast, t.toastExported]);
 
+  const lookFileRef = useRef<HTMLInputElement>(null);
+
+  const handleExportLook = useCallback(() => {
+    const json = serializePreset(captureHistorySnapshot('exported look'));
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activePack.id}-look-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(t.toastLookExported);
+  }, [activePack.id, captureHistorySnapshot, showToast, t.toastLookExported]);
+
+  const handleImportLook = useCallback(() => {
+    lookFileRef.current?.click();
+  }, []);
+
+  const handleLookFile = useCallback(
+    async (file: File | undefined) => {
+      if (!file) return;
+      try {
+        const preset = parsePreset(await file.text());
+        applyHistorySnapshot(preset);
+        showToast(t.toastLookImported);
+      } catch {
+        showToast(t.toastImportFailed);
+      }
+    },
+    [applyHistorySnapshot, showToast, t.toastLookImported, t.toastImportFailed]
+  );
+
   const [cubismExportBusy, setCubismExportBusy] = useState(false);
   const [cubismExportResult, setCubismExportResult] = useState<CubismExportSummary | null>(null);
   const cubismExportBusyRef = useRef(false);
@@ -3575,6 +3608,8 @@ export function App() {
             theme={theme}
             onToggleTheme={handleToggleTheme}
             onSnapshot={handleSnapshot}
+            onExportLook={handleExportLook}
+            onImportLook={handleImportLook}
             onCopyShareUrl={handleCopyShareUrl}
             holoCardOpen={holoCardOpen}
             onToggleHoloCard={handleToggleHoloCard}
@@ -4301,6 +4336,16 @@ export function App() {
         className="hidden"
         onChange={(e) => {
           handleBackgroundFile(e.target.files?.[0]);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={lookFileRef}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        onChange={(e) => {
+          void handleLookFile(e.target.files?.[0]);
           e.target.value = '';
         }}
       />
