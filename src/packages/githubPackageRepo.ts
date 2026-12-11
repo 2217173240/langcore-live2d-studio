@@ -248,17 +248,28 @@ export function parseRemoteCharacterPack(
   };
 }
 
+function throwIfAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  throw err;
+}
+
 async function fetchJsonWithFallback(
   urls: readonly string[],
-  fetchImpl: typeof fetch
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal
 ): Promise<{ json: unknown; baseIndex: number } | null> {
   for (let i = 0; i < urls.length; i++) {
+    if (signal?.aborted) return null;
     try {
-      const res = await fetchImpl(urls[i], { cache: 'no-cache' });
+      const init: RequestInit = signal ? { cache: 'no-cache', signal } : { cache: 'no-cache' };
+      const res = await fetchImpl(urls[i], init);
       if (!res.ok) continue;
       const json = (await res.json()) as unknown;
       return { json, baseIndex: i };
     } catch {
+      if (signal?.aborted) return null;
       // Try next CDN
     }
   }
@@ -309,8 +320,10 @@ export async function fetchSandboxPluginSource(
  */
 export async function fetchGitHubPackage(
   rawSpec: string,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal
 ): Promise<LoadedGitHubPackage> {
+  throwIfAborted(signal);
   const repo = parseGitHubRepoSpec(rawSpec);
   if (!repo) {
     throw new Error('Invalid GitHub repository format. Use owner/repo or https://github.com/owner/repo');
@@ -322,8 +335,10 @@ export async function fetchGitHubPackage(
   // 1. Try langcore.json
   const langcoreRes = await fetchJsonWithFallback(
     manifestBases.map((b) => `${b}/langcore.json`),
-    fetchImpl
+    fetchImpl,
+    signal
   );
+  throwIfAborted(signal);
 
   if (langcoreRes && isRecord(langcoreRes.json)) {
     const obj = langcoreRes.json;
@@ -344,13 +359,16 @@ export async function fetchGitHubPackage(
     if (Array.isArray(obj.characters)) {
       let order = 100;
       for (const entry of obj.characters) {
+        throwIfAborted(signal);
         if (characters.length >= PACKAGE_LIMITS.maxCharactersPerRepo) break;
         const packPath = isRecord(entry) ? entry.pack : typeof entry === 'string' ? entry : null;
         if (!isSafeRepoRelativePath(packPath, ['.json'])) continue;
         const packRes = await fetchJsonWithFallback(
           manifestBases.map((b) => `${b}/${packPath}`),
-          fetchImpl
+          fetchImpl,
+          signal
         );
+        throwIfAborted(signal);
         if (!packRes) continue;
         try {
           const charPack = parseRemoteCharacterPack(packRes.json, {
@@ -393,12 +411,15 @@ export async function fetchGitHubPackage(
         const fallbackDesc = cleanText(entry.description, 160);
 
         if (kind === 'declarative') {
+          throwIfAborted(signal);
           if (!isSafeRepoRelativePath(entry.entry, ['.json'])) continue;
           const entryPath = entry.entry.trim().replace(/^\.\//, '');
           const pluginRes = await fetchJsonWithFallback(
             manifestBases.map((b) => `${b}/${entryPath}`),
-            fetchImpl
+            fetchImpl,
+            signal
           );
+          throwIfAborted(signal);
           if (!pluginRes) continue;
           const pluginDir = entryPath.includes('/') ? entryPath.slice(0, entryPath.lastIndexOf('/')) : '';
           try {
@@ -480,8 +501,10 @@ export async function fetchGitHubPackage(
   // 2. Fallback: accessories.json (backward compatible)
   const accRes = await fetchJsonWithFallback(
     manifestBases.map((b) => `${b}/accessories.json`),
-    fetchImpl
+    fetchImpl,
+    signal
   );
+  throwIfAborted(signal);
   if (accRes) {
     const loaded = parseAccessoriesManifest(accRes.json, repo, assetBases[0]);
     return {
@@ -501,8 +524,10 @@ export async function fetchGitHubPackage(
   // 3. Fallback: standalone pack.json (character-only repo)
   const packRes = await fetchJsonWithFallback(
     manifestBases.map((b) => `${b}/pack.json`),
-    fetchImpl
+    fetchImpl,
+    signal
   );
+  throwIfAborted(signal);
   if (packRes) {
     const charPack = parseRemoteCharacterPack(packRes.json, {
       repo,
