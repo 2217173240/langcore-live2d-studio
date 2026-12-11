@@ -62,6 +62,9 @@ export interface TranslationDict {
   bgTransparent: string;
   bgChroma: string;
   bgImage: string;
+  bgMd3: string;
+  bgMd3Cycle: string;
+  bgRestore: string;
   switchBg: string;
   uploadBg: string;
   holoCardMode: string;
@@ -350,6 +353,9 @@ const ZH_CN: TranslationDict = {
   bgTransparent: '透明',
   bgChroma: '绿幕',
   bgImage: '图片',
+  bgMd3: 'MD3 色',
+  bgMd3Cycle: '轮换 MD3 背景色',
+  bgRestore: '恢复原背景',
   uploadBg: '上传背景',
   switchBg: '切换背景',
   holoCardMode: '全息卡',
@@ -684,6 +690,9 @@ const ZH_TW: TranslationDict = {
   bgTransparent: '透明',
   bgChroma: '綠幕',
   bgImage: '圖片',
+  bgMd3: 'MD3 色',
+  bgMd3Cycle: '輪換 MD3 背景色',
+  bgRestore: '恢復原背景',
   uploadBg: '上傳背景',
   switchBg: '切換背景',
   holoCardMode: '全息卡',
@@ -1018,6 +1027,9 @@ const EN: TranslationDict = {
   bgTransparent: 'Alpha',
   bgChroma: 'Green',
   bgImage: 'Image',
+  bgMd3: 'MD3',
+  bgMd3Cycle: 'Next MD3 background color',
+  bgRestore: 'Restore previous background',
   uploadBg: 'Upload background',
   switchBg: 'Background',
   holoCardMode: 'Holo Card',
@@ -1352,6 +1364,9 @@ const JA: TranslationDict = {
   bgTransparent: '透過',
   bgChroma: 'クロマ',
   bgImage: '画像',
+  bgMd3: 'MD3',
+  bgMd3Cycle: 'MD3 背景色を切り替え',
+  bgRestore: '元の背景に戻す',
   uploadBg: '背景をアップロード',
   switchBg: '背景切替',
   holoCardMode: 'ホロカード',
@@ -1686,6 +1701,9 @@ const KO: TranslationDict = {
   bgTransparent: '투명',
   bgChroma: '크로마',
   bgImage: '이미지',
+  bgMd3: 'MD3',
+  bgMd3Cycle: 'MD3 배경색 전환',
+  bgRestore: '원래 배경으로 되돌리기',
   uploadBg: '배경 업로드',
   switchBg: '배경 전환',
   holoCardMode: '홀로 카드',
@@ -2051,6 +2069,7 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (bg === 'dark') return t.bgDark;
         if (bg === 'transparent') return t.bgTransparent;
         if (bg === 'image') return t.bgImage;
+        if (bg === 'md3') return t.bgMd3;
         return t.bgChroma;
       },
       getModeLabel: (mode, compact = false) => {

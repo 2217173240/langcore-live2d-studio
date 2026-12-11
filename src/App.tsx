@@ -107,6 +107,12 @@ import {
 } from './stage/cast';
 import { GuestActorCanvas } from './stage/GuestActorCanvas';
 import type { GuestRuntimeRegistry } from './stage/guestRuntime';
+import {
+  encodeMd3BackdropParam,
+  findMd3Backdrop,
+  nextMd3BackdropId,
+  parseMd3BackdropParam,
+} from './stage/md3Backdrops';
 import { StageCastPanel } from './stage/StageCastPanel';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
@@ -336,6 +342,7 @@ function parseInitialQuery() {
       panX: null as number | null,
       panY: null as number | null,
       backgroundStyle: null as RenderOptions['backgroundStyle'] | null,
+      backgroundColorId: null as string | null,
       cast: null as StageCast | null,
       holoCard: false,
     };
@@ -360,8 +367,12 @@ function parseInitialQuery() {
   const px = parseFloat(sp.get('panX') ?? '');
   const py = parseFloat(sp.get('panY') ?? '');
   const bg = sp.get('bg');
-  const backgroundStyle: RenderOptions['backgroundStyle'] | null =
-    bg === 'dark' || bg === 'transparent' || bg === 'chroma' || bg === 'studio' ? bg : null;
+  const backgroundColorId = parseMd3BackdropParam(bg);
+  const backgroundStyle: RenderOptions['backgroundStyle'] | null = backgroundColorId
+    ? 'md3'
+    : bg === 'dark' || bg === 'transparent' || bg === 'chroma' || bg === 'studio'
+      ? bg
+      : null;
   return {
     obsMode,
     charId,
@@ -371,6 +382,7 @@ function parseInitialQuery() {
     panX: Number.isFinite(px) ? clampPan(px, Number.isFinite(z) ? clampZoom(z) : 1) : null,
     panY: Number.isFinite(py) ? clampPan(py, Number.isFinite(z) ? clampZoom(z) : 1) : null,
     backgroundStyle,
+    backgroundColorId,
     cast: decodeCast(sp.get('cast')),
     holoCard,
   };
@@ -455,6 +467,7 @@ export function App() {
     backgroundStyle: initialQueryRef.current.obsMode
       ? 'transparent'
       : initialQueryRef.current.backgroundStyle ?? 'studio',
+    backgroundColorId: initialQueryRef.current.backgroundColorId,
     zoom: initialQueryRef.current.zoom ?? (getIsMobileViewport() ? MOBILE_STAGE.zoom : DESKTOP_STAGE.zoom),
     panX: initialQueryRef.current.panX ?? 0,
     panY: initialQueryRef.current.panY ?? (getIsMobileViewport() ? MOBILE_STAGE.panY : DESKTOP_STAGE.panY),
@@ -2246,7 +2259,13 @@ export function App() {
     url.searchParams.set('zoom', renderOptions.zoom.toFixed(2));
     url.searchParams.set('panX', renderOptions.panX.toFixed(2));
     url.searchParams.set('panY', renderOptions.panY.toFixed(2));
-    if (renderOptions.backgroundStyle !== 'studio' && renderOptions.backgroundStyle !== 'image') {
+    if (renderOptions.backgroundStyle === 'md3') {
+      const backdrop = findMd3Backdrop(renderOptions.backgroundColorId);
+      if (backdrop) url.searchParams.set('bg', encodeMd3BackdropParam(backdrop.id));
+    } else if (
+      renderOptions.backgroundStyle !== 'studio' &&
+      renderOptions.backgroundStyle !== 'image'
+    ) {
       url.searchParams.set('bg', renderOptions.backgroundStyle);
     }
     if (stageCast.guests.length > 0) url.searchParams.set('cast', encodeCast(stageCast));
@@ -2264,6 +2283,7 @@ export function App() {
     }
   }, [
     holoCardOpen,
+    renderOptions.backgroundColorId,
     renderOptions.backgroundStyle,
     renderOptions.panX,
     renderOptions.panY,
@@ -2634,6 +2654,31 @@ export function App() {
     };
   }, []);
 
+  // The background that was showing before the MD3 colour cycle took over; "restore" goes back to it.
+  const backgroundBeforeMd3Ref = useRef<RenderOptions['backgroundStyle']>('studio');
+
+  const handleCycleMd3Background = useCallback(() => {
+    const current = renderOptionsRef.current;
+    if (current.backgroundStyle !== 'md3') backgroundBeforeMd3Ref.current = current.backgroundStyle;
+    // Leaving and re-entering the cycle carries on from the last colour instead of starting over.
+    setRenderOptions((prev) => ({
+      ...prev,
+      backgroundStyle: 'md3',
+      backgroundColorId: nextMd3BackdropId(prev.backgroundColorId),
+    }));
+  }, []);
+
+  const handleRestoreBackground = useCallback(() => {
+    setRenderOptions((prev) => {
+      if (prev.backgroundStyle !== 'md3') return prev;
+      const before = backgroundBeforeMd3Ref.current;
+      return {
+        ...prev,
+        backgroundStyle: before === 'image' && !prev.backgroundImageUrl ? 'studio' : before,
+      };
+    });
+  }, []);
+
   const defaultBgm = `${import.meta.env.BASE_URL}bgm/default.m4a`;
 
   const applyMusic = useCallback((choice: MusicChoice, customUrl = musicObjectUrlRef.current) => {
@@ -2892,6 +2937,10 @@ export function App() {
 
   const customBackgroundUrl =
     renderOptions.backgroundStyle === 'image' ? renderOptions.backgroundImageUrl : null;
+  const md3Backdrop =
+    renderOptions.backgroundStyle === 'md3'
+      ? findMd3Backdrop(renderOptions.backgroundColorId)
+      : null;
 
   const stageBgClass = isObsMode
     ? ''
@@ -2915,7 +2964,9 @@ export function App() {
       ? { background: 'radial-gradient(circle at 50% 40%, #17223a 0%, #090d16 100%)' }
       : renderOptions.backgroundStyle === 'chroma'
         ? { background: '#00b140' }
-        : {};
+        : md3Backdrop
+          ? { background: md3Backdrop.color }
+          : {};
 
   const miniStageAvailable = shouldShowMiniStageButton({
     petBridgeAvailable: petStatus.available,
@@ -3058,6 +3109,9 @@ export function App() {
             showMeshWireframe={renderOptions.showMeshWireframe}
             backgroundStyle={renderOptions.backgroundStyle}
             hasCustomBackground={Boolean(renderOptions.backgroundImageUrl)}
+            md3Backdrop={md3Backdrop}
+            onCycleMd3Background={handleCycleMd3Background}
+            onRestoreBackground={handleRestoreBackground}
             castOpen={castPanelOpen}
             castCount={stageCast.guests.length + 1}
             onToggleCast={handleToggleCastPanel}
@@ -3184,6 +3238,9 @@ export function App() {
           gyroActive={gyroActive}
           renderOptions={renderOptions}
           onUploadBackground={handlePickBackground}
+          md3Backdrop={md3Backdrop}
+          onCycleMd3Background={handleCycleMd3Background}
+          onRestoreBackground={handleRestoreBackground}
           castCount={stageCast.guests.length + 1}
           onToggleCast={handleToggleCastPanel}
           onChangeRenderOptions={handleChangeRenderOptions}
@@ -3713,6 +3770,9 @@ export function App() {
           backgroundStyle={renderOptions.backgroundStyle}
           onChangeRenderOptions={handleChangeRenderOptions}
           onUploadBackground={handlePickBackground}
+          md3BackgroundActive={md3Backdrop !== null}
+          onCycleMd3Background={handleCycleMd3Background}
+          onRestoreBackground={handleRestoreBackground}
           onToggleCast={handleToggleCastPanel}
           musicChoice={musicChoice}
           hasCustomMusic={Boolean(customMusicUrl)}

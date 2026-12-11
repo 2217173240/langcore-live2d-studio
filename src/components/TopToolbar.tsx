@@ -11,7 +11,9 @@ import {
   Music2,
   MousePointer2,
   Moon,
+  Palette,
   PictureInPicture2,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -35,6 +37,7 @@ import {
   X_POST_URL,
 } from './BrandLinkWithGuide';
 import { CharacterSwitcher } from './CharacterSwitcher';
+import { md3BackdropLabel, type Md3Backdrop } from '../stage/md3Backdrops';
 import { STAGE_COPY } from '../stage/stageI18n';
 import { OptionMenu, type MusicChoice } from './OptionMenu';
 
@@ -45,6 +48,10 @@ interface TopToolbarProps {
   showMeshWireframe: boolean;
   backgroundStyle: RenderOptions['backgroundStyle'];
   hasCustomBackground?: boolean;
+  /** The MD3 baseline backdrop on stage right now, or null when another background is showing. */
+  md3Backdrop?: Md3Backdrop | null;
+  onCycleMd3Background?: () => void;
+  onRestoreBackground?: () => void;
   castOpen?: boolean;
   castCount?: number;
   onToggleCast?: () => void;
@@ -141,6 +148,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     showMeshWireframe,
     backgroundStyle,
     hasCustomBackground = false,
+    md3Backdrop = null,
+    onCycleMd3Background,
+    onRestoreBackground,
     castOpen = false,
     castCount = 1,
     onToggleCast,
@@ -260,6 +270,60 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             highlighted={backgroundStyle === 'image'}
             items={backgroundItems}
           />
+
+          {/* Both backdrop buttons stay out of windows under 1100px, where the toolbar has no room
+              left; the command palette still offers them there. */}
+          {onCycleMd3Background && (
+            <button
+              type="button"
+              data-bg-md3-cycle=""
+              onClick={onCycleMd3Background}
+              aria-label={t.bgMd3Cycle}
+              title={
+                md3Backdrop ? `${t.bgMd3Cycle} · ${md3BackdropLabel(md3Backdrop)}` : t.bgMd3Cycle
+              }
+              className="md3-interactive relative w-8.5 h-8.5 rounded-full hidden min-[1100px]:flex items-center justify-center cursor-pointer shrink-0"
+              style={{
+                background: md3Backdrop
+                  ? 'var(--md-sys-color-primary-container)'
+                  : 'var(--md-sys-color-surface-container)',
+                color: md3Backdrop
+                  ? 'var(--md-sys-color-on-primary-container)'
+                  : 'var(--md-sys-color-on-surface-variant)',
+                border: '1px solid var(--md-sys-color-outline-variant)',
+              }}
+            >
+              <Palette className="w-3.5 h-3.5" />
+              {md3Backdrop && (
+                <span
+                  aria-hidden="true"
+                  className="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full"
+                  style={{
+                    background: md3Backdrop.color,
+                    border: '1px solid var(--md-sys-color-outline)',
+                  }}
+                />
+              )}
+            </button>
+          )}
+
+          {md3Backdrop && onRestoreBackground && (
+            <button
+              type="button"
+              data-bg-restore=""
+              onClick={onRestoreBackground}
+              aria-label={t.bgRestore}
+              title={t.bgRestore}
+              className="md3-interactive w-8.5 h-8.5 rounded-full hidden min-[1100px]:flex items-center justify-center cursor-pointer shrink-0"
+              style={{
+                background: 'var(--md-sys-color-surface-container)',
+                color: 'var(--md-sys-color-on-surface-variant)',
+                border: '1px solid var(--md-sys-color-outline-variant)',
+              }}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
 
           {onToggleCast && (
             <button

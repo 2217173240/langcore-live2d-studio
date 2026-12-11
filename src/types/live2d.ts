@@ -219,8 +219,10 @@ export interface RenderOptions {
   showMeshWireframe: boolean;
   showPivots: boolean;
   showBounds: boolean;
-  backgroundStyle: 'studio' | 'transparent' | 'dark' | 'chroma' | 'image';
+  backgroundStyle: 'studio' | 'transparent' | 'dark' | 'chroma' | 'image' | 'md3';
   backgroundImageUrl?: string | null;
+  /** Which MD3 baseline backdrop the 'md3' style shows (an id from src/stage/md3Backdrops.ts). */
+  backgroundColorId?: string | null;
   zoom: number;
   panX: number;
   panY: number;
