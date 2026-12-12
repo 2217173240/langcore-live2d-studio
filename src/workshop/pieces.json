@@ -193,5 +193,20 @@
       "ja": "手描き仕上げ OC",
       "ko": "손그림 보정 OC"
     }
+  },
+  {
+    "id": "xiaocaomiao",
+    "platform": "github",
+    "cover": "xiaocaomiao.png",
+    "href": "https://github.com/cyxc1124/xiaocaomiao-live2d",
+    "author": "@cyxc1124",
+    "date": "2026-12-12",
+    "title": {
+      "zh-CN": "小草喵",
+      "zh-TW": "小草喵",
+      "en": "Xiaocaomiao",
+      "ja": "小草喵",
+      "ko": "샤오차오먀오"
+    }
   }
 ]

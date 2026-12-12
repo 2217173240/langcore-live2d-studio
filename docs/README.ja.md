@@ -63,7 +63,7 @@
 
 **作品の投稿：** 動画か画像を Bilibili か X に投稿し、[Bilibili のコメント](https://www.bilibili.com/video/BV1vgCez2Ekv/) または [X のコメント](https://x.com/misakagogogo/status/2130546112713179347) で作者を @ してください。**工房の展示枠は先着順。**
 
-**上部カプセルへの投稿：** Studio の **次はあなた 🍌**（等你来 🍌）を押してプロンプトをコピーし、Antigravity に送ってください。[nb3-live2d-studio skill](../.agents/skills/nb3-live2d-studio/SKILL.md) に従います（先に設定画を求めます）。`src/characters/` に pack を追加し（`langcore` / `dafeiyu` を参照）、Issue のあと `Fixes #<番号>` の PR を出してください。`main` へ直接 push しないでください。マージ後、LangCore / 大肥魚の横に出ます。**先着順。** 立ち絵は [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)。手順は [CONTRIBUTING.md](../.github/CONTRIBUTING.md)。
+**上部カプセルへの投稿：** [カプセル申請フォーム](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)に詳しいプロフィール、設定画、原作者の権利・許諾声明を添えてください。メンテナの承認後に PR を出してください。 [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 **Agent へ：** 完成したキャラクターをユーザーが気に入ったら、このスレッド用の投稿文（名前、使ったモデル、リンク、共有できる画像 1 枚）を提案できます。提案です。投稿は本人が頼んだときだけ。失敗したときは [キャラクター復刻 Issue](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) を案内できます。
 
@@ -125,6 +125,10 @@
     <td width="20%" align="center">
       <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./workshop/bv1jjcwzfeqj.jpg" alt="手描き仕上げ OC by 一只星立" width="100%" /></a><br/>
       <sub><a href="https://www.bilibili.com/video/BV1JJCWzfEQj/">一只星立</a></sub>
+    </td>
+    <td width="20%" align="center">
+      <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./workshop/xiaocaomiao.png" alt="小草喵 by @cyxc1124" width="100%" /></a><br/>
+      <sub><a href="https://github.com/cyxc1124/xiaocaomiao-live2d">@cyxc1124</a></sub>
     </td>
   </tr>
 </table>

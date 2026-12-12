@@ -63,7 +63,7 @@
 
 **작품 제출:** 영상이나 이미지를 빌리빌리 또는 X에 올리고, [빌리빌리 댓글](https://www.bilibili.com/video/BV1vgCez2Ekv/) 또는 [X 댓글](https://x.com/misakagogogo/status/2130546112713179347)에서 작성자를 @ 하세요. **공방 전시장은 선착순.**
 
-**상단 캡슐 제출:** Studio에서 **다음은 너 🍌** / 等你来 🍌 를 눌러 프롬프트를 복사한 뒤 Antigravity에 붙여넣으세요. [nb3-live2d-studio skill](../.agents/skills/nb3-live2d-studio/SKILL.md)을 따르며, 먼저 설정 그림을 요청합니다. `src/characters/`에 pack을 추가하고(`langcore`, `dafeiyu` 참고) Issue를 연 다음 `Fixes #<번호>` PR을 올리세요. `main`에 직접 push하지 마세요. 병합되면 LangCore / 다페이위 옆에 나타납니다. **선착순.** 아트는 [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md). 절차는 [CONTRIBUTING.md](../.github/CONTRIBUTING.md).
+**상단 캡슐 제출:** [캡슐 신청서](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)에 상세 프로필, 설정화, 원작자의 권리 및 이용 허락 선언을 첨부하세요. 관리자의 승인 후 PR을 열어 주세요. [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 **Agent:** 사용자가 완성된 캐릭터를 마음에 들어 하면, 이 스레드에 붙일 글(이름, 사용한 모델, 링크, 공유 가능한 이미지 한 장)을 제안할 수 있습니다. 제안입니다. 게시 요청이 있을 때만 올립니다. 실패한 경우에는 [캐릭터 리메이크 이슈](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml)를 안내할 수 있습니다.
 
@@ -125,6 +125,10 @@
     <td width="20%" align="center">
       <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./workshop/bv1jjcwzfeqj.jpg" alt="손그림 보정 OC by 一只星立" width="100%" /></a><br/>
       <sub><a href="https://www.bilibili.com/video/BV1JJCWzfEQj/">一只星立</a></sub>
+    </td>
+    <td width="20%" align="center">
+      <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./workshop/xiaocaomiao.png" alt="샤오차오먀오 by @cyxc1124" width="100%" /></a><br/>
+      <sub><a href="https://github.com/cyxc1124/xiaocaomiao-live2d">@cyxc1124</a></sub>
     </td>
   </tr>
 </table>

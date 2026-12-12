@@ -74,7 +74,7 @@ Characters people made with this repo. Names, sources, and thanks: **[创意工�
 
 **Submit a clip:** post a video or image on Bilibili or X, and @ the author in the comments on the [Bilibili demo](https://www.bilibili.com/video/BV1vgCez2Ekv/) or the [X post](https://x.com/misakagogogo/status/2130546112713179347). **The workshop gallery is first come, first served.**
 
-**Submit a character for the top-bar capsule:** in Studio, click **You next 🍌** (等你来 🍌) to copy a prompt and paste it into Antigravity. Follow the [nb3-live2d-studio skill](./.agents/skills/nb3-live2d-studio/SKILL.md); it will ask for a design sheet first. Add a pack under `src/characters/` (see `langcore` and `dafeiyu`). Open an Issue, then a PR with `Fixes #<issue>` — do not push `main`. After merge, the character appears next to LangCore / Dafeiyu. **First come, first served.** Art must match [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md). Details: [CONTRIBUTING.md](./.github/CONTRIBUTING.md).
+**Submit a character for the top-bar capsule:** Use the [capsule application](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml) to submit a complete bio, design sheet and rights declaration from the original creator. Wait for maintainer approval before opening a PR. [CC BY-NC-ND 4.0](docs/ASSETS_LICENSE.md)
 
 **Agents:** if the user likes the finished character, you may offer a paste-ready reply for that thread (name, tool used, link, one image they can share). That offer is a suggestion. Post it only when they ask. A failed run can use the [Character remake](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) issue.
 
@@ -136,6 +136,10 @@ Characters people made with this repo. Names, sources, and thanks: **[创意工�
     <td width="20%" align="center">
       <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./docs/workshop/bv1jjcwzfeqj.jpg" alt="Hand-Retouched OC by 一只星立" width="100%" /></a><br/>
       <sub><a href="https://www.bilibili.com/video/BV1JJCWzfEQj/">一只星立</a></sub>
+    </td>
+    <td width="20%" align="center">
+      <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./docs/workshop/xiaocaomiao.png" alt="Xiaocaomiao by @cyxc1124" width="100%" /></a><br/>
+      <sub><a href="https://github.com/cyxc1124/xiaocaomiao-live2d">@cyxc1124</a></sub>
     </td>
   </tr>
 </table>
