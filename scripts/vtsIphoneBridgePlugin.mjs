@@ -114,6 +114,7 @@ function createBridgeController() {
   let controlState = {
     characterId: 'langcore',
     expressionId: 'default',
+    expressionStrength: 1,
     partVisibility: {},
     calibrateSeq: 0,
     trackingConfig: null,
@@ -275,6 +276,12 @@ function createBridgeController() {
         ...patch,
         partVisibility: mergedPartVisibility,
       };
+      // Legacy expression commands carry only an id. A partial update to tracking or
+      // visibility, on the other hand, must not change the current expression.
+      if (typeof patch.expressionId === 'string' || Object.hasOwn(patch, 'expressionStrength')) {
+        controlState.expressionStrength = Number.isFinite(patch.expressionStrength)
+          ? Math.max(0, Math.min(1, patch.expressionStrength)) : 1;
+      }
       broadcastEvent('control', controlState);
     }
     return controlState;
