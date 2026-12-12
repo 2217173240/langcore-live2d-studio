@@ -65,6 +65,7 @@ export interface ExtensionHubPanelProps {
   onSelectCharacter: (id: CharacterId) => void;
   onAddCharacterToStage: (id: CharacterId) => void;
   worn: readonly WornAccessory[];
+  pendingWear?: React.RefObject<boolean>;
   onChangeWorn: (updater: (prev: WornAccessory[]) => WornAccessory[]) => void;
   activeMotionKey: string | null;
   onPlayMotion: (motion: DeclarativeMotionPreset) => void;
@@ -179,14 +180,19 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
 
     const limit = accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES));
     const completed = useRef<WornAccessory[]>([]);
+    const { pendingWear } = props;
     const mounted = useRef(false);
     useLayoutEffect(() => {
       mounted.current = true;
-      return () => { mounted.current = false; };
-    }, []);
+      return () => {
+        mounted.current = false;
+        if (pendingWear) pendingWear.current = false;
+      };
+    }, [pendingWear]);
 
     // React can replay a state updater. Notify and release a rejected draft only after the commit.
     useLayoutEffect(() => {
+      if (pendingWear) pendingWear.current = pending.length > 0;
       for (const item of completed.current.splice(0)) {
         const local = item.src.startsWith('blob:');
         if (worn.some(w => w.key === item.key && w.src === item.src)) {
@@ -196,7 +202,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
           onNotify?.(limit);
         }
       }
-    }, [pending, worn, limit, onNotify]);
+    }, [pendingWear, pending, worn, limit, onNotify]);
 
     if (!props.open) return null;
 
@@ -217,6 +223,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     }
 
     async function tryOn(item: Pick<WornAccessory, 'key' | 'name' | 'src' | 'anchor' | 'placement'>, local: boolean) {
+      if (pendingWear) pendingWear.current = true;
       setPending(prev => [...prev, item.key]);
       const dims = await probeImageDimensions(item.src).catch(() => null);
       const invalid = !dims || (local && Math.min(dims.width, dims.height) < ACCESSORY_LIMITS.minDimension);

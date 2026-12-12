@@ -1,4 +1,5 @@
 import { clamp, lerp } from './engine/numeric.ts';
+import { snapshotRig } from './export/snapshotRig';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -679,6 +680,7 @@ export function App() {
     initialQuery.accessoriesRepo || parseGitHubRepoSpec(stored(ACCESSORY_REPO_STORAGE_KEY))?.spec || '');
   const [wornAccessories, setWornAccessories] = useState(() => parseWorn(stored(WORN_STORAGE_KEY)));
   const wornAccessoriesRef = useLatest(wornAccessories);
+  const pendingWear = useRef(false);
   const [loadedPackages, setLoadedPackages] = useState<LoadedGitHubPackage[]>([]);
   const loadedPackagesRef = useLatest(loadedPackages);
   const [loadingPackage, setLoadingPackage] = useState(false);
@@ -3061,17 +3063,25 @@ export function App() {
     t.toastSnapshotSaved,
   ]);
 
-  const handleExportRigJson = useCallback(() => {
-    if (!manifest) return;
-    const payload = {
-      ...manifest,
-      currentParams: liveParamsRef.current,
-      physicsConfig,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    download(`${activePack.id}-live2d-rig.json`, blob);
-    showToast(t.toastExported);
-  }, [activePack.id, liveParamsRef, manifest, physicsConfig, showToast, t.toastExported]);
+  const captureExportRig = useCallback(() => {
+    if (pendingWear.current || !manifest || manifest.packId !== targetCharacterId || !rendererRef.current?.hasRig(manifest)) {
+      throw new Error(t.snapshotFailed);
+    }
+    return snapshotRig(baseManifestRef.current, manifest, wornAccessoriesRef.current);
+  }, [manifest, targetCharacterId, t.snapshotFailed]);
+
+  const handleExportRigJson = useCallback(async () => {
+    const currentParams = { ...liveParamsRef.current };
+    try {
+      const rig = await captureExportRig();
+      const payload = { ...rig, currentParams, physicsConfig };
+      download(`${rig.packId}-live2d-rig.json`, new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+      showToast(t.toastExported);
+    } catch (error) {
+      console.error('[rig-export]', error);
+      showToast(t.snapshotFailed);
+    }
+  }, [captureExportRig, liveParamsRef, physicsConfig, showToast, t]);
 
   const lookFileRef = useRef<HTMLInputElement>(null);
 
@@ -3113,10 +3123,11 @@ export function App() {
     showToast(copy.working);
     try {
       // Loaded on demand: the PSD / ZIP encoders are only needed for this action.
-      const { exportCubismPackage } = await import('./export/cubismExport');
+      const physics = physicsConfigRef.current;
+      const [rig, { exportCubismPackage }] = await Promise.all([captureExportRig(), import('./export/cubismExport')]);
       const result = await exportCubismPackage({
-        manifest, characterName: manifest.modelName, locale,
-        pack: findCharacterPack(manifest.packId), physics: physicsConfigRef.current,
+        manifest: rig, characterName: rig.modelName, locale,
+        pack: findCharacterPack(rig.packId), physics,
       });
       download(result.filename, result.blob, 60_000);
       const { prompt, layerCount, expressionCount } = result;
@@ -3127,7 +3138,7 @@ export function App() {
     } finally {
       setCubismExportBusy(false);
     }
-  }, [locale, manifest, showToast]);
+  }, [captureExportRig, locale, manifest, showToast]);
 
   const handleCloseCubismExport = useCallback(() => setCubismExportResult(null), []);
 
@@ -3924,6 +3935,7 @@ export function App() {
             setAuxPanel('cast');
           }}
           worn={wornAccessories}
+          pendingWear={pendingWear}
           onChangeWorn={setWornAccessories}
           activeMotionKey={motion?.key ?? null}
           onPlayMotion={playMotion}
