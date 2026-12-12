@@ -102,6 +102,7 @@ import { PrivacyConfirmDialog } from './components/PrivacyConfirmDialog';
 import { CUBISM_EXPORT_COPY } from './export/cubismPrompt';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal';
 import { REGION_FEEDBACK_COPY, RegionFeedback } from './components/RegionFeedback';
+import { StudioTools, ShareFallback } from './components/StudioTools';
 import { StudioTour, TOUR_DONE_KEY } from './components/StudioTour';
 import { filterParamDefinitionsForCapabilities } from './components/studioPanelModel';
 import { useStudioExtras } from './components/studioI18nExtras';
@@ -528,6 +529,9 @@ export function App() {
   const [musicPromptOpen, setMusicPromptOpen] = useState(
     !isObsMode && initialMusicConsent.current == null,
   );
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [manualShare, setManualShare] = useState<{ url: string; title: string } | null>(null);
+  const handleOpenTools = useCallback(() => setToolsOpen(true), []);
   const [tourOpen, setTourOpen] = useState(false);
   const [qqSupportOpen, setQqSupportOpen] = useState(false);
   const [customMusicUrl, setCustomMusicUrl] = useState<string | null>(null);
@@ -2967,6 +2971,15 @@ export function App() {
     targetCharacterId,
   ]);
 
+  const copyStudioLink = useCallback(async (url: string, title: string, success: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast(success);
+    } catch {
+      setManualShare({ url, title });
+    }
+  }, [showToast]);
+
   const handleCopyShareUrl = useCallback(() => {
     const shareUrl = buildStudioShareUrl({
       baseHref: window.location.href,
@@ -2982,14 +2995,7 @@ export function App() {
       activeAccessoryRepo,
       holoCardOpen,
     });
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      void navigator.clipboard.writeText(shareUrl).then(
-        () => showToast(t.toastShareCopied),
-        () => showToast(shareUrl)
-      );
-    } else {
-      showToast(shareUrl);
-    }
+    void copyStudioLink(shareUrl, t.shareLink, t.toastShareCopied);
   }, [
     activeAccessoryRepo,
     holoCardOpen,
@@ -2999,8 +3005,9 @@ export function App() {
     renderOptions.panX,
     renderOptions.panY,
     renderOptions.zoom,
-    showToast,
+    copyStudioLink,
     stageCast,
+    t.shareLink,
     t.toastShareCopied,
     targetCharacterId,
     trackingMode,
@@ -3027,15 +3034,8 @@ export function App() {
       pathname: window.location.pathname,
       characterId: targetCharacterId,
     });
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      void navigator.clipboard.writeText(obsUrl).then(
-        () => showToast(t.toastObsUrlCopied),
-        () => showToast(obsUrl)
-      );
-    } else {
-      showToast(obsUrl);
-    }
-  }, [showToast, t.toastObsUrlCopied, targetCharacterId]);
+    void copyStudioLink(obsUrl, t.copyObsUrl, t.toastObsUrlCopied);
+  }, [copyStudioLink, t.copyObsUrl, t.toastObsUrlCopied, targetCharacterId]);
 
   // Probe & subscribe to the local Vite iPhone UDP -> SSE bridge (gracefully skipped on static hosts)
   const shouldProbeBridge = isObsMode || effectiveTrackingSource === 'iphone' || isLocalBridgeHost();
@@ -3565,7 +3565,7 @@ export function App() {
   const handleSnapshot = useCallback(() => {
     const dataUrl = rendererRef.current?.captureSnapshot();
     const mainCanvas = canvasRef.current;
-    if (!dataUrl || !mainCanvas) return;
+    if (!dataUrl || !mainCanvas) return showToast(t.snapshotFailed);
     const filename = `${activePack.id}-live2d-${Date.now()}.png`;
     const download = (href: string) => {
       const a = document.createElement('a');
@@ -3577,7 +3577,10 @@ export function App() {
     const backdropUrl =
       renderOptions.backgroundStyle === 'image' ? renderOptions.backgroundImageUrl : null;
     const guests = stageCast.guests;
-    if (!backdropUrl && guests.length === 0) {
+    const solid = renderOptions.backgroundStyle === 'md3'
+      ? findMd3Backdrop(renderOptions.backgroundColorId)?.color
+      : renderOptions.backgroundStyle === 'chroma' ? '#00b140' : undefined;
+    if (!solid && !backdropUrl && guests.length === 0) {
       download(dataUrl);
       return;
     }
@@ -3587,9 +3590,10 @@ export function App() {
       out.width = mainCanvas.width;
       out.height = mainCanvas.height;
       const ctx = out.getContext('2d');
-      if (!ctx) {
-        download(dataUrl);
-        return;
+      if (!ctx) return showToast(t.snapshotFailed);
+      if (solid) {
+        ctx.fillStyle = solid;
+        ctx.fillRect(0, 0, out.width, out.height);
       }
       if (backdrop && backdrop.width > 0 && backdrop.height > 0) {
         const scale = Math.max(out.width / backdrop.width, out.height / backdrop.height);
@@ -3617,7 +3621,7 @@ export function App() {
     }
     const backdrop = new Image();
     backdrop.onload = () => compose(backdrop);
-    backdrop.onerror = () => compose(null);
+    backdrop.onerror = () => showToast(t.snapshotFailed);
     backdrop.src = backdropUrl;
   }, [
     activePack.id,
@@ -3625,6 +3629,8 @@ export function App() {
     renderOptions.backgroundStyle,
     showToast,
     stageCast.guests,
+    renderOptions.backgroundColorId,
+    t.snapshotFailed,
     t.toastSnapshotSaved,
   ]);
 
@@ -3875,7 +3881,11 @@ export function App() {
   const handleCloseCommandPalette = useCallback(() => setCommandPaletteOpen(false), []);
   const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const handleCloseShortcuts = useCallback(() => setShortcutsOpen(false), []);
-  const handleReplayTour = useCallback(() => setTourOpen(true), []);
+  const handleReplayTour = useCallback(() => {
+    setMobileSheet(null);
+    setChromeHidden(false);
+    setTourOpen(true);
+  }, []);
   const handleCloseTour = useCallback((markDone: boolean) => {
     setTourOpen(false);
     if (!markDone) return;
@@ -4271,7 +4281,7 @@ export function App() {
             activeCharacterId={targetCharacterId}
             onSelectCharacter={handleSelectCharacter}
             characterLoading={isSwitchingCharacter}
-            showMeshWireframe={renderOptions.showMeshWireframe}
+            onOpenTools={handleOpenTools}
             backgroundStyle={renderOptions.backgroundStyle}
             hasCustomBackground={Boolean(renderOptions.backgroundImageUrl)}
             md3Backdrop={md3Backdrop}
@@ -4289,11 +4299,7 @@ export function App() {
             hasCustomMusic={Boolean(customMusicUrl)}
             onChangeMusic={handleChangeMusic}
             onUploadMusic={handlePickMusic}
-            theme={theme}
-            onToggleTheme={handleToggleTheme}
             onSnapshot={handleSnapshot}
-            onExportLook={handleExportLook}
-            onImportLook={handleImportLook}
             onCopyShareUrl={handleCopyShareUrl}
             holoCardOpen={holoCardOpen}
             onToggleHoloCard={handleToggleHoloCard}
@@ -4307,8 +4313,6 @@ export function App() {
             miniStageOpen={miniStageOpen}
             miniStageBusy={miniStageBusy}
             onToggleMiniStage={() => void handleToggleMiniStage()}
-            onReplayTour={handleReplayTour}
-            onToggleChrome={handleToggleChrome}
           />
 
           {!holoCardOpen && (
@@ -4415,30 +4419,12 @@ export function App() {
           trackingMode={trackingMode}
           onChangeMode={handleChangeMode}
           gyroActive={gyroActive}
-          renderOptions={renderOptions}
-          onUploadBackground={handlePickBackground}
-          md3Backdrop={md3Backdrop}
-          onSelectMd3Background={handleSelectMd3Background}
-          onRestoreBackground={handleRestoreBackground}
-          castCount={stageCast.guests.length + 1}
-          onToggleCast={handleToggleCastPanel}
-          accessoryCount={wornAccessories.length}
-          onToggleAccessories={handleToggleAccessoryPanel}
-          onChangeRenderOptions={handleChangeRenderOptions}
-          musicChoice={musicChoice}
-          hasCustomMusic={Boolean(customMusicUrl)}
-          onChangeMusic={handleChangeMusic}
-          onUploadMusic={handlePickMusic}
           onResetView={handleResetView}
-          theme={theme}
-          onToggleTheme={handleToggleTheme}
-          onSnapshot={handleSnapshot}
-          onCopyShareUrl={handleCopyShareUrl}
+          onOpenTools={handleOpenTools}
           holoCardOpen={holoCardOpen}
           onToggleHoloCard={handleToggleHoloCard}
           sarCardOpen={sarCardOpen}
           onToggleSarCard={handleToggleSarCard}
-          onlineLabel={onlineLabel}
           activeExpressionId={activeExpressionId}
           onSelectExpression={handleSelectExpression}
           activeVowelId={activeVowelId}
@@ -4465,7 +4451,6 @@ export function App() {
           onExportRigJson={handleExportRigJson}
           onExportCubism={handleExportCubism}
           cubismExportBusy={cubismExportBusy}
-          onToggleChrome={handleToggleChrome}
         />
         </div>
       )}
@@ -5070,6 +5055,24 @@ export function App() {
         </>
       )}
 
+      {toolsOpen && !isObsMode && (
+        <StudioTools
+          mobile={isMobile} online={onlineLabel} theme={theme} render={renderOptions}
+          backdrop={md3Backdrop} music={musicChoice} customMusic={Boolean(customMusicUrl)}
+          castCount={stageCast.guests.length + 1} accessoryCount={wornAccessories.length}
+          onRender={handleChangeRenderOptions} onColor={handleSelectMd3Background}
+          onRestore={handleRestoreBackground} onUploadBackground={handlePickBackground}
+          onMusic={handleChangeMusic} onUploadMusic={handlePickMusic}
+          onCast={handleToggleCastPanel} onAccessories={handleToggleAccessoryPanel}
+          onShare={handleCopyShareUrl} onSnapshot={handleSnapshot}
+          onExport={handleExportLook} onImport={handleImportLook}
+          onTheme={handleToggleTheme} onHide={handleToggleChrome}
+          onSearch={() => setCommandPaletteOpen(true)} onTour={handleReplayTour}
+          onClose={() => setToolsOpen(false)}
+        />
+      )}
+      {manualShare && <ShareFallback {...manualShare} onClose={() => setManualShare(null)} />}
+
       {/* Command Palette (⌘K / Ctrl+K) */}
       {!isObsMode && (
         <CommandPalette
@@ -5106,6 +5109,11 @@ export function App() {
           theme={theme}
           onToggleTheme={handleToggleTheme}
           onSnapshot={handleSnapshot}
+          onExportLook={handleExportLook}
+          onImportLook={handleImportLook}
+          onCopyShareUrl={handleCopyShareUrl}
+          onToggleSarCard={handleToggleSarCard}
+          sarCardOpen={sarCardOpen}
           onCopyObsUrl={handleCopyObsUrl}
           obsSyncCount={
             obsBridgeStatus.available && obsBridgeStatus.isPrimary !== false
@@ -5118,8 +5126,8 @@ export function App() {
           onResetView={handleResetView}
           onResetParts={handleResetParts}
           onResetPhysics={handleResetPhysics}
-          onToggleInspector={handleToggleInspector}
-          inspectorOpen={inspectorOpen}
+          onToggleInspector={isMobile ? () => setMobileSheet((sheet) => sheet === 'params' ? null : 'params') : handleToggleInspector}
+          inspectorOpen={isMobile ? mobileSheet === 'params' : inspectorOpen}
           onExportRigJson={handleExportRigJson}
           onExportCubism={handleExportCubism}
           onUndo={handleUndo}
@@ -5164,8 +5172,8 @@ export function App() {
           onConfirm={handleConfirmPrivacyOff}
         />
       )}
-      {!isObsMode && !isMobile && (
-        <StudioTour open={tourOpen} isMobile={false} onClose={handleCloseTour} />
+      {!isObsMode && tourOpen && (
+        <StudioTour open={tourOpen} isMobile={isMobile} onClose={handleCloseTour} />
       )}
 
       {qqSupportOpen && (

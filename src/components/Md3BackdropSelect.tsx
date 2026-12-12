@@ -3,12 +3,13 @@ import { useI18n } from '../i18n/translations';
 import { MD3_BACKDROPS, md3BackdropLabel, type Md3Backdrop } from '../stage/md3Backdrops';
 
 interface Props {
+  expanded?: boolean;
   current: Md3Backdrop | null;
   onSelect: (id: string) => void;
   onRestore?: () => void;
 }
 
-export function Md3BackdropSelect({ current, onSelect, onRestore }: Props) {
+export function Md3BackdropSelect({ expanded, current, onSelect, onRestore }: Props) {
   const { t } = useI18n();
   return (
     <label
@@ -23,6 +24,7 @@ export function Md3BackdropSelect({ current, onSelect, onRestore }: Props) {
       {current ? (
         <span className="size-4 rounded-full border" style={{ background: current.color, borderColor: 'var(--md-sys-color-outline)' }} />
       ) : <Palette size={16} />}
+      {expanded && (current ? t.bgColors[current.id] : t.bgMd3)}
       <ChevronDown size={13} />
       <select
         aria-label={t.bgMd3Select}

@@ -105,7 +105,7 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
           : Math.max(12, window.innerHeight / 2 - 70);
   const cardLeft = Math.min(
     Math.max(12, (hole ? hole.x : 12)),
-    window.innerWidth - 332,
+    Math.max(12, window.innerWidth - 332),
   );
 
   return (
@@ -134,7 +134,12 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
       )}
       <div
         className="absolute w-[min(320px,calc(100vw-24px))] rounded-[18px] hig-material-elevated p-3.5 flex flex-col gap-3 palette-enter"
-        style={{ left: cardLeft, top: cardTop }}
+        style={{
+          left: cardLeft,
+          top: Math.max(12, Math.min(cardTop, window.innerHeight - 222)),
+          maxHeight: 'calc(100dvh - 24px)',
+          overflowY: 'auto',
+        }}
         onClick={(e) => e.stopPropagation()}
       >
         <div>
@@ -152,7 +157,7 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
           <button
             type="button"
             onClick={() => onClose(true)}
-            className="md3-interactive h-8 px-3 rounded-full text-[12px] font-medium cursor-pointer"
+            className="md3-interactive min-h-11 px-3 rounded-full text-[12px] font-medium cursor-pointer"
             style={{
               background: 'var(--md-sys-color-surface-container-high)',
               color: 'var(--md-sys-color-on-surface)',
@@ -160,13 +165,19 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
           >
             {t.tourSkip}
           </button>
+          {index > 0 && (
+            <button type="button" onClick={() => setIndex((i) => Math.max(0, i - 1))}
+              className="md3-interactive ml-auto min-h-11 px-2 rounded-full text-xs font-medium cursor-pointer">
+              {t.tourPrevious}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
               if (last) onClose(true);
               else setIndex((i) => i + 1);
             }}
-            className="md3-interactive h-8 px-3 rounded-full text-[12px] font-medium cursor-pointer"
+            className="md3-interactive min-h-11 px-3 rounded-full text-[12px] font-medium cursor-pointer"
             style={{
               background: 'var(--md-sys-color-primary)',
               color: 'var(--md-sys-color-on-primary)',

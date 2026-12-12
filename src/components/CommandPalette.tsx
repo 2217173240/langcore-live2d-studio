@@ -1,7 +1,11 @@
+import { SAR_CARD_COPY } from '../sarCard/sarCardI18n';
 import { MD3_BACKDROPS, md3BackdropLabel } from '../stage/md3Backdrops';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
+  WandSparkles,
+  Upload,
+  Link2,
   Compass,
   Copy,
   CornerDownLeft,
@@ -98,6 +102,11 @@ interface CommandPaletteProps {
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   onSnapshot: () => void;
+  onExportLook: () => void;
+  onImportLook: () => void;
+  onCopyShareUrl: () => void;
+  onToggleSarCard: () => void;
+  sarCardOpen: boolean;
   onCopyObsUrl?: () => void;
   obsSyncCount?: number;
   holoCardOpen?: boolean;
@@ -191,6 +200,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     theme,
     onToggleTheme,
     onSnapshot,
+    onExportLook, onImportLook, onCopyShareUrl, onToggleSarCard, sarCardOpen,
     onCopyObsUrl,
     obsSyncCount = 0,
     holoCardOpen = false,
@@ -357,6 +367,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
               run: onToggleHoloCard,
             }]
           : []),
+        {
+          id: 'action-sar-card', group: 'actions', title: SAR_CARD_COPY[locale].button,
+          keywords: 'sar card 闪卡 卡牌', subtitle: SAR_CARD_COPY[locale].tooltip, active: sarCardOpen,
+          icon: <WandSparkles size={16} />, run: onToggleSarCard,
+        },
+        {
+          id: 'action-share', group: 'actions', title: t.shareLink, keywords: 'share link url 分享 链接',
+          icon: <Link2 size={16} />, run: onCopyShareUrl,
+        },
+        {
+          id: 'action-export-look', group: 'actions', title: t.exportLook, keywords: 'export look json 保存 造型',
+          icon: <Download size={16} />, run: onExportLook,
+        },
+        {
+          id: 'action-import-look', group: 'actions', title: t.importLook, keywords: 'import look json 恢复 造型',
+          icon: <Upload size={16} />, run: onImportLook,
+        },
         {
           id: 'action-snapshot',
           group: 'actions',
@@ -663,7 +690,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       onUploadMusic,
       onExportRigJson,
       onExportCubism,
-      locale,
       onOpenShortcuts,
       onReplayTour,
       onToggleChrome,
@@ -675,6 +701,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       onSelectCharacter,
       onSelectExpression,
       onSnapshot,
+      onExportLook, onImportLook, onCopyShareUrl, onToggleSarCard, sarCardOpen,
       onCopyObsUrl,
       obsSyncCount,
       holoCardOpen,
@@ -779,7 +806,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t.commandSearchPlaceholder}
-              className="flex-1 bg-transparent text-[13.5px] font-medium outline-none placeholder:text-[var(--md-sys-color-on-surface-variant)]"
+              aria-label={t.commandSearchPlaceholder}
+              className="min-w-0 flex-1 bg-transparent text-base sm:text-[13.5px] font-medium outline-none placeholder:text-[var(--md-sys-color-on-surface-variant)]"
               style={{ color: 'var(--md-sys-color-on-surface)' }}
             />
             {query && (
@@ -792,7 +820,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
                 <X className="w-3.5 h-3.5 text-[var(--md-sys-color-on-surface-variant)]" />
               </button>
             )}
-            <kbd className="studio-kbd">ESC</kbd>
+            <button type="button" aria-label={t.closePanel} onClick={onClose}
+              className="grid size-11 place-items-center rounded-full cursor-pointer">
+              <kbd className="studio-kbd hidden lg:block">ESC</kbd>
+              <X size={18} className="lg:hidden" />
+            </button>
           </div>
 
           {/* Results */}
@@ -869,7 +901,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
 
           {/* Footer hint */}
           <div
-            className="px-4 py-2 border-t flex items-center justify-between text-[11px] text-[var(--md-sys-color-on-surface-variant)]"
+            className="px-4 py-2 border-t hidden lg:flex items-center justify-between text-[11px] text-[var(--md-sys-color-on-surface-variant)]"
             style={{ borderColor: 'var(--hig-separator)' }}
           >
             <span>↑↓ · Enter</span>

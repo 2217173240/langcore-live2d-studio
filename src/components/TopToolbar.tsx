@@ -1,22 +1,16 @@
 import React from 'react';
 import {
   Camera,
-  CircleHelp,
+  Ellipsis,
   Compass,
-  Download,
-  Upload,
-  EyeOff,
   Gem,
-  Grid3X3,
   Link2,
   Layers,
   Music2,
   MousePointer2,
-  Moon,
   PictureInPicture2,
   SlidersHorizontal,
   Sparkles,
-  Sun,
   Users,
   Ribbon,
   Video,
@@ -24,20 +18,7 @@ import {
 } from 'lucide-react';
 import type { CharacterId, RenderOptions, TrackingMode } from '../types/live2d';
 import { useI18n } from '../i18n/translations';
-import { LanguageSwitcher } from './LanguageSwitcher';
-import {
-  BrandLinkWithGuide,
-  BilibiliLogoIcon,
-  BILIBILI_URL,
-  DiscordLogoIcon,
-  DISCORD_URL,
-  GitHubLogoIcon,
-  GITHUB_REPO_URL,
-  QQLogoIcon,
-  QQ_GROUP_URL,
-  XLogoIcon,
-  X_POST_URL,
-} from './BrandLinkWithGuide';
+import { BrandLinkWithGuide } from './BrandLinkWithGuide';
 import { CharacterSwitcher } from './CharacterSwitcher';
 import { Md3BackdropSelect } from './Md3BackdropSelect';
 import type { Md3Backdrop } from '../stage/md3Backdrops';
@@ -50,7 +31,7 @@ interface TopToolbarProps {
   activeCharacterId: CharacterId;
   onSelectCharacter: (id: CharacterId) => void;
   characterLoading?: boolean;
-  showMeshWireframe: boolean;
+  onOpenTools: () => void;
   backgroundStyle: RenderOptions['backgroundStyle'];
   hasCustomBackground?: boolean;
   /** The MD3 baseline backdrop on stage right now, or null when another background is showing. */
@@ -69,11 +50,7 @@ interface TopToolbarProps {
   hasCustomMusic?: boolean;
   onChangeMusic: (choice: MusicChoice) => void;
   onUploadMusic: () => void;
-  theme: 'light' | 'dark';
-  onToggleTheme: () => void;
   onSnapshot: () => void;
-  onExportLook: () => void;
-  onImportLook: () => void;
   onCopyShareUrl: () => void;
   holoCardOpen?: boolean;
   onToggleHoloCard?: () => void;
@@ -88,8 +65,6 @@ interface TopToolbarProps {
   miniStageOpen?: boolean;
   miniStageBusy?: boolean;
   onToggleMiniStage?: () => void;
-  onReplayTour?: () => void;
-  onToggleChrome?: () => void;
 }
 
 const MODE_ITEMS: Array<{ id: TrackingMode; icon: React.ReactNode }> = [
@@ -158,7 +133,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     activeCharacterId,
     onSelectCharacter,
     characterLoading = false,
-    showMeshWireframe,
+    onOpenTools,
     backgroundStyle,
     hasCustomBackground = false,
     md3Backdrop = null,
@@ -176,11 +151,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     hasCustomMusic = false,
     onChangeMusic,
     onUploadMusic,
-    theme,
-    onToggleTheme,
     onSnapshot,
-    onExportLook,
-    onImportLook,
     onCopyShareUrl,
     holoCardOpen = false,
     onToggleHoloCard,
@@ -194,8 +165,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     miniStageOpen = false,
     miniStageBusy = false,
     onToggleMiniStage,
-    onReplayTour,
-    onToggleChrome,
   }) => {
     const { t, getBgLabel, locale } = useI18n();
     const stageCopy = STAGE_COPY[locale];
@@ -263,27 +232,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
         </div>
 
         {/* Right: Stage Actions + Utilities */}
-        <div className="studio-actions flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onChangeRenderOptions({ showMeshWireframe: !showMeshWireframe })}
-            className="md3-interactive flex items-center gap-1.5 h-8.5 px-2.5 rounded-full text-[12px] font-medium cursor-pointer"
-            style={{
-              background: showMeshWireframe
-                ? 'var(--md-sys-color-secondary-container)'
-                : 'var(--md-sys-color-surface-container)',
-              color: showMeshWireframe
-                ? 'var(--md-sys-color-on-secondary-container)'
-                : 'var(--md-sys-color-on-surface-variant)',
-              border: '1px solid var(--md-sys-color-outline-variant)',
-            }}
-            aria-label={t.wireframe}
-            data-tooltip={`${t.wireframe} (W)`}
-          >
-            <Grid3X3 className="w-3.5 h-3.5" />
-            <span className="hidden min-[1980px]:inline">{t.wireframe}</span>
-          </button>
-
+        <div className="flex items-center gap-1.5 shrink-0">
           <OptionMenu
             ariaLabel={t.switchBg}
             icon={<Layers className="w-3.5 h-3.5" />}
@@ -315,7 +264,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               data-tooltip={stageCopy.castTitle}
             >
               <Users className="w-3.5 h-3.5" />
-              <span className="hidden min-[1980px]:inline">{stageCopy.castButton}</span>
+              <span className="hidden min-[1360px]:inline">{stageCopy.castButton}</span>
               {castCount > 1 && <span className="tabular-nums">{castCount}</span>}
             </button>
           )}
@@ -340,7 +289,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               data-tooltip={ACCESSORY_COPY[locale].title}
             >
               <Ribbon className="w-3.5 h-3.5" />
-              <span className="hidden min-[1980px]:inline">{ACCESSORY_COPY[locale].button}</span>
+              <span className="hidden min-[1360px]:inline">{ACCESSORY_COPY[locale].button}</span>
               {accessoryCount > 0 && <span className="tabular-nums">{accessoryCount}</span>}
             </button>
           )}
@@ -352,22 +301,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             highlighted={musicChoice !== 'off'}
             items={musicItems}
           />
-
-          <button
-            type="button"
-            onClick={onCopyShareUrl}
-            className="md3-interactive flex items-center gap-1.5 h-8.5 px-3 rounded-full text-[12px] font-medium cursor-pointer"
-            style={{
-              background: 'var(--md-sys-color-surface-container)',
-              color: 'var(--md-sys-color-on-surface-variant)',
-              border: '1px solid var(--md-sys-color-outline-variant)',
-            }}
-            data-tooltip={t.shareLink}
-            aria-label={t.shareLink}
-          >
-            <Link2 className="w-3.5 h-3.5" />
-            <span className="hidden min-[1620px]:inline">{t.shareLink}</span>
-          </button>
 
           {onToggleHoloCard && (
             <button
@@ -391,7 +324,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               data-tooltip={t.holoCardModeTooltip}
             >
               <Gem className="w-3.5 h-3.5" />
-              <span className="hidden min-[1440px]:inline">{t.holoCardMode}</span>
+              <span className="hidden min-[1100px]:inline">{t.holoCardMode}</span>
             </button>
           )}
 
@@ -413,9 +346,25 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               data-tooltip={SAR_CARD_COPY[locale].tooltip}
             >
               <WandSparkles className="w-3.5 h-3.5" />
-              <span className="hidden min-[1440px]:inline">{SAR_CARD_COPY[locale].button}</span>
+              <span className="hidden min-[1100px]:inline">{SAR_CARD_COPY[locale].button}</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={onCopyShareUrl}
+            className="md3-interactive flex items-center gap-1.5 h-8.5 px-3 rounded-full text-[12px] font-medium cursor-pointer"
+            style={{
+              background: 'var(--md-sys-color-surface-container)',
+              color: 'var(--md-sys-color-on-surface-variant)',
+              border: '1px solid var(--md-sys-color-outline-variant)',
+            }}
+            data-tooltip={t.shareLink}
+            aria-label={t.shareLink}
+          >
+            <Link2 className="w-3.5 h-3.5" />
+            <span className="hidden min-[1280px]:inline">{t.shareLink}</span>
+          </button>
 
           <button
             type="button"
@@ -429,39 +378,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             data-tooltip={t.snapshot}
           >
             <Camera className="w-3.5 h-3.5" />
-            <span className="hidden min-[1620px]:inline">{t.snapshot}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onExportLook}
-            className="md3-interactive flex items-center gap-1.5 h-8.5 px-3 rounded-full text-[12px] font-medium cursor-pointer"
-            style={{
-              background: 'var(--md-sys-color-surface-container)',
-              color: 'var(--md-sys-color-on-surface-variant)',
-              border: '1px solid var(--md-sys-color-outline-variant)',
-            }}
-            aria-label={t.exportLook}
-            data-tooltip={t.exportLook}
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span className="hidden min-[1980px]:inline">{t.exportLook}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onImportLook}
-            className="md3-interactive flex items-center gap-1.5 h-8.5 px-3 rounded-full text-[12px] font-medium cursor-pointer"
-            style={{
-              background: 'var(--md-sys-color-surface-container)',
-              color: 'var(--md-sys-color-on-surface-variant)',
-              border: '1px solid var(--md-sys-color-outline-variant)',
-            }}
-            aria-label={t.importLook}
-            data-tooltip={t.importLook}
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span className="hidden min-[1980px]:inline">{t.importLook}</span>
+            <span className="hidden min-[1280px]:inline">{t.snapshot}</span>
           </button>
 
           {petBridgeAvailable && onTogglePet ? (
@@ -483,7 +400,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               data-tooltip={petOpen ? t.petRecall : t.petMode}
             >
               <PictureInPicture2 className="w-3.5 h-3.5" />
-              <span className="hidden min-[1980px]:inline">{petOpen ? t.petRunning : t.petMode}</span>
+              <span className="hidden min-[1360px]:inline">{petOpen ? t.petRunning : t.petMode}</span>
               {petOpen && (
                 <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: '#6EF24C' }} />
               )}
@@ -509,7 +426,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
                 data-tooltip={miniStageOpen ? t.miniStageRecall : t.miniStageTooltip}
               >
                 <PictureInPicture2 className="w-3.5 h-3.5" />
-                <span className="hidden min-[1980px]:inline">
+                <span className="hidden min-[1360px]:inline">
                   {miniStageOpen ? t.miniStageRunning : t.miniStageMode}
                 </span>
                 {miniStageOpen && (
@@ -519,136 +436,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             )
           )}
 
-          <a
-            href={GITHUB_REPO_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={t.githubTooltip}
-            data-tooltip={t.githubTooltip}
-            className="md3-interactive flex w-8.5 h-8.5 rounded-full items-center justify-center cursor-pointer shrink-0"
-            style={{
-              background: 'var(--md-sys-color-surface-container)',
-              color: 'var(--md-sys-color-on-surface)',
-              border: '1px solid var(--md-sys-color-outline-variant)',
-            }}
-          >
-            <GitHubLogoIcon />
-          </a>
-
-          <a
-            href={BILIBILI_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={t.biliTooltip}
-            data-tooltip={t.biliTooltip}
-            className="md3-interactive flex w-8.5 h-8.5 rounded-full items-center justify-center cursor-pointer shrink-0"
-            style={{
-              background: 'var(--md-sys-color-surface-container)',
-              color: 'var(--md-sys-color-on-surface)',
-              border: '1px solid var(--md-sys-color-outline-variant)',
-            }}
-          >
-            <BilibiliLogoIcon />
-          </a>
-
-          <a
-            href={X_POST_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={t.xPostTooltip}
-            data-tooltip={t.xPostTooltip}
-            className="md3-interactive flex w-8.5 h-8.5 rounded-full items-center justify-center cursor-pointer shrink-0"
-            style={{
-              background: 'var(--md-sys-color-surface-container)',
-              color: 'var(--md-sys-color-on-surface)',
-              border: '1px solid var(--md-sys-color-outline-variant)',
-            }}
-          >
-            <XLogoIcon />
-          </a>
-
-          <a
-            href={QQ_GROUP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={t.qqTooltip}
-            data-tooltip={t.qqTooltip}
-            className="md3-interactive flex w-8.5 h-8.5 rounded-full items-center justify-center cursor-pointer shrink-0"
-            style={{
-              background: 'var(--md-sys-color-surface-container)',
-              color: 'var(--md-sys-color-on-surface)',
-              border: '1px solid var(--md-sys-color-outline-variant)',
-            }}
-          >
-            <QQLogoIcon />
-          </a>
-
-          <a
-            href={DISCORD_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={t.discordTooltip}
-            data-tooltip={t.discordTooltip}
-            className="md3-interactive flex w-8.5 h-8.5 rounded-full items-center justify-center cursor-pointer shrink-0"
-            style={{
-              background: 'var(--md-sys-color-surface-container)',
-              color: 'var(--md-sys-color-on-surface)',
-              border: '1px solid var(--md-sys-color-outline-variant)',
-            }}
-          >
-            <DiscordLogoIcon />
-          </a>
-
-          <LanguageSwitcher />
-
-          {onToggleChrome && (
-            <button
-              type="button"
-              onClick={onToggleChrome}
-              aria-label={t.hideChrome}
-              data-tooltip={`${t.hideChrome} (H)`}
-              className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
-              style={{
-                background: 'var(--md-sys-color-surface-container)',
-                color: 'var(--md-sys-color-on-surface)',
-                border: '1px solid var(--md-sys-color-outline-variant)',
-              }}
-            >
-              <EyeOff className="w-4 h-4" />
-            </button>
-          )}
-
-          {onReplayTour && (
-            <button
-              type="button"
-              onClick={onReplayTour}
-              aria-label={t.tourReplay}
-              data-tooltip={t.tourReplay}
-              className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
-              style={{
-                background: 'var(--md-sys-color-surface-container)',
-                color: 'var(--md-sys-color-on-surface)',
-                border: '1px solid var(--md-sys-color-outline-variant)',
-              }}
-            >
-              <CircleHelp className="w-4 h-4" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={t.toggleTheme}
-            data-tooltip={`${t.toggleTheme} (D)`}
-            className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
-            style={{
-              background: 'var(--md-sys-color-surface-container)',
-              color: 'var(--md-sys-color-on-surface)',
-              border: '1px solid var(--md-sys-color-outline-variant)',
-            }}
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
+          <button type="button" aria-label={t.moreTools} aria-haspopup="dialog" onClick={onOpenTools}
+            className="studio-more md3-interactive"><Ellipsis size={18} />{t.moreTools}</button>
         </div>
       </header>
     );
