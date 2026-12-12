@@ -346,6 +346,21 @@ export function stepCardOrientation(pose: HoloCardPose, dtSec: number): HoloCard
   };
 }
 
+/** A frozen frame can be reused only when neither the subject nor its presentation is moving. */
+export function canReuseCardFrame(pose: HoloCardPose, staticSource: boolean, autoTilt: boolean, dirty: boolean) {
+  return staticSource && !autoTilt && !dirty &&
+    Math.abs(pose.tx - pose.x) < 1e-7 && Math.abs(pose.ty - pose.y) < 1e-7;
+}
+
+/** Centered crop shared by off-line PNG capture and the live shadow. */
+export function computeCardSourceCrop(source: HTMLCanvasElement | HTMLImageElement, aspect: number) {
+  const w = 'naturalWidth' in source ? source.naturalWidth || source.width : source.width;
+  const h = 'naturalHeight' in source ? source.naturalHeight || source.height : source.height;
+  const sw = Math.min(w, h / aspect);
+  const sh = Math.min(h, w * aspect);
+  return { sx: (w - sw) / 2, sy: (h - sh) / 2, sw, sh };
+}
+
 export interface AlphaBBox {
   minX: number;
   minY: number;

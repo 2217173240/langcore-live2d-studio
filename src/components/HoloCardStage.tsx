@@ -24,7 +24,9 @@ import type {
   TrackingMode,
 } from '../types/live2d';
 import {
+  canReuseCardFrame,
   computeCardTiltFromTracking,
+  computeCardSourceCrop,
   computeParallaxLayerZOffsets,
   computeSlabFaceLighting,
   computeVolumetricSlabLayout,
@@ -52,6 +54,8 @@ export interface HoloCardFrameInput {
   pointerNormX: number;
   pointerNormY: number;
   live2dCanvas: HTMLCanvasElement | null;
+  /** Synchronously refresh the source when live art needs drawing or a snapshot is pending. */
+  renderLive2d?: () => void;
 }
 
 interface HoloCardStageProps {
@@ -78,6 +82,20 @@ const BG_PRESETS: ReadonlyArray<Exclude<HoloCardBgPreset, 'custom'>> = [
 ];
 
 const FRAME_STYLES: readonly HoloCardFrameStyle[] = ['ssr', 'cyber', 'minimal', 'none'];
+const EDGE_LIGHTS = ['rightLight', 'leftLight', 'topLight', 'bottomLight'] as const;
+const EDGE_SHADOW = 'inset 0 0 0 1px rgba(235, 248, 255, 0.42), inset 0 0 14px rgba(147, 197, 253, 0.22)';
+const EDGES = [
+  ['100%', 0, 'translateX(-50%) rotateY(90deg)', 90, EDGE_SHADOW],
+  [0, 0, 'translateX(-50%) rotateY(-90deg)', 270, EDGE_SHADOW],
+  [0, 0, 'translateY(-50%) rotateX(90deg)', 0, 'inset 0 0 0 1px rgba(240, 250, 255, 0.48), inset 0 0 14px rgba(186, 230, 253, 0.26)'],
+  [0, '100%', 'translateY(-50%) rotateX(-90deg)', 180, 'inset 0 0 0 1px rgba(235, 248, 255, 0.38), inset 0 0 14px rgba(147, 197, 253, 0.20)'],
+] as const;
+const CHAMBER = [
+  ['2px', '2px', 'translateX(-50%) rotateY(90deg)', 90, 'inset 1px 0 6px rgba(125, 211, 252, 0.25)'],
+  ['calc(100% - 2px)', '2px', 'translateX(-50%) rotateY(-90deg)', 270, 'inset -1px 0 6px rgba(125, 211, 252, 0.25)'],
+  ['2px', '2px', 'translateY(-50%) rotateX(-90deg)', 180, 'inset 0 1px 6px rgba(254, 240, 138, 0.28)'],
+  ['2px', 'calc(100% - 2px)', 'translateY(-50%) rotateX(90deg)', 0, 'inset 0 -1px 6px rgba(125, 211, 252, 0.24)'],
+] as const;
 
 /** Pure optical clear PMMA crystal acrylic side-wall refraction gradient (100% translucent). */
 function buildClearAcrylicWallGradient(deg: number): string {
@@ -91,6 +109,16 @@ function buildInnerChamberGradient(deg: number): string {
 function sourceToDisplayUrl(src: HTMLCanvasElement | HTMLImageElement, jpeg = false): string {
   if (src instanceof HTMLImageElement) return src.src;
   return jpeg ? src.toDataURL('image/jpeg', 0.92) : src.toDataURL('image/png');
+}
+
+function frameHasSubject(source: HTMLCanvasElement, probe: HTMLCanvasElement) {
+  const ctx = probe.getContext('2d', { willReadFrequently: true });
+  if (!ctx || !source.width || !source.height) return false;
+  ctx.clearRect(0, 0, 16, 16);
+  ctx.drawImage(source, 0, 0, 16, 16);
+  const data = ctx.getImageData(0, 0, 16, 16).data;
+  for (let i = 3; i < data.length; i += 4) if (data[i] > 24) return true;
+  return false;
 }
 
 export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
@@ -117,24 +145,18 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     const glassSheenRef = useRef<HTMLDivElement | null>(null);
     const backdropHoloRef = useRef<HTMLDivElement | null>(null);
     const shadowCanvasRef = useRef<HTMLCanvasElement | null>(null);
-    const shadowCtxRef = useRef<CanvasRenderingContext2D | null>(null);
-    const wallLeftRef = useRef<HTMLDivElement | null>(null);
-    const wallRightRef = useRef<HTMLDivElement | null>(null);
-    const wallTopRef = useRef<HTMLDivElement | null>(null);
-    const wallBottomRef = useRef<HTMLDivElement | null>(null);
+    const walls = useRef<Array<HTMLDivElement | null>>([]);
     const backRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const rendererRef = useRef<HoloCardWebGLRenderer | null>(null);
     const styleTrigger = useRef<HTMLButtonElement>(null);
     const folderInputRef = useRef<HTMLInputElement | null>(null);
     const filesInputRef = useRef<HTMLInputElement | null>(null);
-    const shadowFrameCounterRef = useRef(0);
     const pointerEverMovedRef = useRef(false);
     const lastTrackingModeRef = useRef<TrackingMode>('cursor');
     const frozenCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const frozenProbeCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const frozenReadyFramesRef = useRef(0);
-    const frozenShadowDrawnRef = useRef(false);
     const renderDirtyRef = useRef(true);
     const lastDrawPoseRef = useRef<{ x: number; y: number }>({ x: 999, y: 999 });
 
@@ -188,11 +210,11 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     });
 
     // Built-in navy-and-gold celestial card back (generated once per active character title)
-    const defaultBackUrl = useMemo(
-      () => buildHoloCardBackDataUrl(activeSubjectName || 'LIVE2D STUDIO'),
-      [activeSubjectName]
+    const isCrystalClearSlab = settings.displayMode === 'slab' && settings.bgPreset === 'crystal_clear';
+    const activeBackUrl = useMemo(
+      () => isCrystalClearSlab ? undefined : importedBundle?.backDataUrl ?? buildHoloCardBackDataUrl(activeSubjectName || 'LIVE2D STUDIO'),
+      [isCrystalClearSlab, activeSubjectName, importedBundle?.backDataUrl]
     );
-    const activeBackUrl = importedBundle?.backDataUrl ?? defaultBackUrl;
 
     // Active card aspect ratio (default 5:7 = 1.4, or imported holo-pack aspect when using imported subject)
     const cardAspect =
@@ -223,6 +245,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
     // Build procedural background & UI canvases on demand
     const activeBgCanvas = useMemo(() => {
+      if (settings.bgPreset === 'crystal_clear') return null;
       if (settings.bgPreset === 'custom' && importedBundle?.background) {
         return importedBundle.background;
       }
@@ -230,15 +253,17 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       return buildHoloBackgroundCanvas(preset);
     }, [importedBundle, settings.bgPreset]);
 
-    const activeUiCanvas = useMemo(() => {
-      if (hasCustomUi && importedBundle?.ui) {
-        return importedBundle.ui;
-      }
-      return buildHoloUiFrameCanvas(settings.frameStyle, activeSubjectName, characterSubtitle, 'full');
-    }, [activeSubjectName, characterSubtitle, hasCustomUi, importedBundle, settings.frameStyle]);
+    // A slab displays separate DOM plates. The combined texture is only needed for flat cards and export.
+    const makeUi = useCallback(() => {
+      if (settings.frameStyle === 'none') return null;
+      return hasCustomUi && importedBundle?.ui
+        ? importedBundle.ui
+        : buildHoloUiFrameCanvas(settings.frameStyle, activeSubjectName, characterSubtitle);
+    }, [activeSubjectName, characterSubtitle, hasCustomUi, importedBundle?.ui, settings.frameStyle]);
+    const activeUiCanvas = useMemo(() => slab.volumetric ? null : makeUi(), [makeUi, slab.volumetric]);
 
     const borderUiUrl = useMemo(() => {
-      if (settings.frameStyle === 'none') return '';
+      if (!slab.volumetric || settings.frameStyle === 'none') return '';
       if (hasCustomUi && importedBundle?.ui) {
         return sourceToDisplayUrl(importedBundle.ui, false);
       }
@@ -248,27 +273,17 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
         characterSubtitle,
         'border'
       ).toDataURL('image/png');
-    }, [activeSubjectName, characterSubtitle, hasCustomUi, importedBundle, settings.frameStyle]);
+    }, [activeSubjectName, characterSubtitle, hasCustomUi, importedBundle?.ui, settings.frameStyle, slab.volumetric]);
 
     const plaqueUiUrl = useMemo(() => {
-      if (settings.frameStyle === 'none' || hasCustomUi) return '';
+      if (!slab.volumetric || settings.frameStyle === 'none' || hasCustomUi) return '';
       return buildHoloUiFrameCanvas(
         settings.frameStyle,
         activeSubjectName,
         characterSubtitle,
         'plaque'
       ).toDataURL('image/png');
-    }, [activeSubjectName, characterSubtitle, hasCustomUi, settings.frameStyle]);
-
-    const activeBgUrl = useMemo(
-      () => sourceToDisplayUrl(activeBgCanvas, true),
-      [activeBgCanvas]
-    );
-
-    const activeBgRef = useRef(activeBgCanvas);
-    activeBgRef.current = activeBgCanvas;
-    const activeUiRef = useRef(activeUiCanvas);
-    activeUiRef.current = activeUiCanvas;
+    }, [activeSubjectName, characterSubtitle, hasCustomUi, settings.frameStyle, slab.volumetric]);
 
     const parallaxBgLayers =
       settings.bgPreset === 'custom' &&
@@ -283,6 +298,10 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           ? computeParallaxLayerZOffsets(parallaxBgLayers.length, slab.halfSlabPx)
           : [],
       [parallaxBgLayers, slab.halfSlabPx]
+    );
+    const activeBgUrl = useMemo(
+      () => slab.volumetric && !parallaxBgLayers && activeBgCanvas ? sourceToDisplayUrl(activeBgCanvas, true) : undefined,
+      [activeBgCanvas, parallaxBgLayers, slab.volumetric]
     );
 
     // Measure actual card CSS width for proportional 3D slab thickness
@@ -348,21 +367,22 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       try {
         renderer = new HoloCardWebGLRenderer(canvas, cardAspectRef.current);
         rendererRef.current = renderer;
-        renderer.setBackgroundSource(activeBgRef.current);
-        renderer.setUiSource(activeUiRef.current);
-        renderer.setStructureSource(importedBundleRef.current?.structure ?? null);
       } catch {
         setRenderError(true);
         return;
       }
 
+      const restore = () => setRetry((n) => n + 1);
+      canvas.addEventListener('webglcontextrestored', restore);
+      let shadowFrame = 0;
+      let shadowSource: HTMLCanvasElement | HTMLImageElement | null = null;
+      let shadowTarget: HTMLCanvasElement | null = null;
       renderHookRef.current = (frame: HoloCardFrameInput) => {
         const pose = poseRef.current;
         const drag = dragRef.current;
         const cfg = settingsRef.current;
         const curSlab = slabRef.current;
         const bundle = importedBundleRef.current;
-        const nowMs = performance.now();
         lastTrackingModeRef.current = frame.mode;
 
         if (
@@ -372,14 +392,16 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           pointerEverMovedRef.current = true;
         }
 
+        const useLive2d = cfg.subjectMode !== 'imported' || !bundle?.character;
+        const freeze = useLive2d && cfg.freezeSubject && !characterLoadingRef.current;
+        let frozen = freeze ? frozenCanvasRef.current : null;
+        const autoTilt = !cfg.freezeSubject && frame.mode !== 'manual';
+        if (!curSlab.volumetric || renderDirtyRef.current) shadowSource = shadowTarget = null;
+        if (canReuseCardFrame(pose, !useLive2d || !!frozen, autoTilt, renderDirtyRef.current)) return;
+
         // Only auto-tilt from Studio tracking when the user explicitly opts into Live Animated mode;
         // default Frozen Sealed mode keeps the card/acrylic brick rock-solid still until dragged/flipped.
-        if (
-          !cfg.freezeSubject &&
-          !drag.down &&
-          nowMs > drag.manualOverrideUntil &&
-          frame.mode !== 'manual'
-        ) {
+        if (autoTilt && !drag.down && performance.now() > drag.manualOverrideUntil) {
           if (frame.mode === 'cursor' && !pointerEverMovedRef.current) {
             if (curSlab.volumetric) {
               pose.tx = -6 + Math.cos(frame.timeSec * 0.65) * 4.5;
@@ -410,13 +432,13 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           cardRef.current.style.transform = `rotateX(${pose.x.toFixed(2)}deg) rotateY(${pose.y.toFixed(2)}deg)`;
         }
 
-        const frontVisible = isHoloCardFrontVisible(pose.x, pose.y);
         const clearCrystalSlab = curSlab.volumetric && cfg.bgPreset === 'crystal_clear';
-        const lighting = computeSlabFaceLighting(
+        const lighting = curSlab.volumetric ? computeSlabFaceLighting(
           pose.x,
           pose.y,
           Math.max(12, curSlab.characterZ - curSlab.backdropZ)
-        );
+        ) : null;
+        const frontVisible = lighting ? lighting.frontDot > 0.001 : isHoloCardFrontVisible(pose.x, pose.y);
 
         // In crystal-clear 3D acrylic mode, the entire block is transparent so front glass, rear glass,
         // and the sealed character stay visible from all 360° angles; opaque modes isolate backside.
@@ -437,18 +459,10 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
         }
 
         // Dynamic studio key-light response across all 4 crystal acrylic side walls & front optical glass
-        if (curSlab.volumetric) {
-          if (wallLeftRef.current) {
-            wallLeftRef.current.style.filter = `brightness(${(0.75 + lighting.leftLight * 0.58).toFixed(2)})`;
-          }
-          if (wallRightRef.current) {
-            wallRightRef.current.style.filter = `brightness(${(0.75 + lighting.rightLight * 0.58).toFixed(2)})`;
-          }
-          if (wallTopRef.current) {
-            wallTopRef.current.style.filter = `brightness(${(0.75 + lighting.topLight * 0.58).toFixed(2)})`;
-          }
-          if (wallBottomRef.current) {
-            wallBottomRef.current.style.filter = `brightness(${(0.75 + lighting.bottomLight * 0.58).toFixed(2)})`;
+        if (lighting) {
+          for (let i = 0; i < EDGE_LIGHTS.length; i++) {
+            const wall = walls.current[i];
+            if (wall) wall.style.filter = 'brightness(' + (0.75 + lighting[EDGE_LIGHTS[i]] * 0.58).toFixed(2) + ')';
           }
           if (glassSheenRef.current && (frontVisible || clearCrystalSlab)) {
             const p = lighting.glassSheenPct;
@@ -461,191 +475,113 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           }
         }
 
+        // Live mode also feeds the export control while the back of the card is facing us.
+        if (useLive2d && !frozen) frame.renderLive2d?.();
         if (frontVisible || clearCrystalSlab) {
-          const useLive2d = cfg.subjectMode !== 'imported' || !bundle?.character;
           const useParallaxBg =
             cfg.bgPreset === 'custom' &&
             bundle &&
             bundle.parallaxLayers.length >= 2;
 
-          // Capture & auto-normalize a crisp, rock-solid frozen snapshot once the Live2D character finishes rendering
-          let activeSubjectCanvas: HTMLCanvasElement | null = frame.live2dCanvas;
-          let usingFrozen = false;
-          if (useLive2d && cfg.freezeSubject) {
-            if (frozenCanvasRef.current && !characterLoadingRef.current) {
-              activeSubjectCanvas = frozenCanvasRef.current;
-              usingFrozen = true;
-            } else if (
-              !characterLoadingRef.current &&
-              frame.live2dCanvas &&
-              frame.live2dCanvas.width > 0 &&
-              frame.live2dCanvas.height > 0
-            ) {
-              if (!frozenProbeCanvasRef.current) {
-                const probe = document.createElement('canvas');
-                probe.width = 16;
-                probe.height = 16;
-                frozenProbeCanvasRef.current = probe;
-              }
-              const pctx = frozenProbeCanvasRef.current.getContext('2d', { willReadFrequently: true });
-              if (pctx) {
-                pctx.clearRect(0, 0, 16, 16);
-                pctx.drawImage(frame.live2dCanvas, 0, 0, 16, 16);
-                const data = pctx.getImageData(0, 0, 16, 16).data;
-                let hasPixels = false;
-                for (let i = 3; i < data.length; i += 4) {
-                  if (data[i] > 24) {
-                    hasPixels = true;
-                    break;
-                  }
-                }
-                if (hasPixels) {
-                  frozenReadyFramesRef.current += 1;
-                  if (frozenReadyFramesRef.current >= 4) {
-                    const normalized = normalizeSubjectToCardCanvas(
-                      frame.live2dCanvas,
-                      cardAspectRef.current,
-                      1000
-                    );
-                    if (normalized) {
-                      frozenCanvasRef.current = normalized;
-                      frozenShadowDrawnRef.current = false;
-                      renderDirtyRef.current = true;
-                      activeSubjectCanvas = normalized;
-                      usingFrozen = true;
-                    }
-                  }
-                }
-              }
+          if (freeze && !frozen && frame.live2dCanvas) {
+            if (!frozenProbeCanvasRef.current) {
+              const probe = document.createElement('canvas');
+              probe.width = probe.height = 16;
+              frozenProbeCanvasRef.current = probe;
+            }
+            if (frameHasSubject(frame.live2dCanvas, frozenProbeCanvasRef.current) && ++frozenReadyFramesRef.current >= 4) {
+              frozen = normalizeSubjectToCardCanvas(frame.live2dCanvas, cardAspectRef.current);
+              frozenCanvasRef.current = frozen;
+              renderDirtyRef.current = true;
             }
           }
-
+          const activeSubjectCanvas = frozen ?? frame.live2dCanvas;
           // Update soft projected depth shadow on recessed back wall (once when frozen; 30fps when live)
-          if (curSlab.volumetric && shadowCanvasRef.current) {
+          if (lighting && shadowCanvasRef.current) {
             const shCanvas = shadowCanvasRef.current;
             const mirrorX = clearCrystalSlab ? -1 : 1;
             shCanvas.style.transform = `scaleX(${mirrorX}) translate3d(${(lighting.shadowOffsetX * mirrorX).toFixed(1)}px, ${lighting.shadowOffsetY.toFixed(1)}px, 0) scale(1.03)`;
-            shadowFrameCounterRef.current = (shadowFrameCounterRef.current + 1) & 1;
-            const needShadowRepaint =
-              !usingFrozen || !frozenShadowDrawnRef.current || shadowCtxRef.current?.canvas !== shCanvas;
-            if (needShadowRepaint && (usingFrozen || shadowFrameCounterRef.current === 0)) {
-              if (!shadowCtxRef.current || shadowCtxRef.current.canvas !== shCanvas) {
-                shadowCtxRef.current = shCanvas.getContext('2d');
-              }
-              const sctx = shadowCtxRef.current;
-              const src = useLive2d ? activeSubjectCanvas : bundle?.character ?? null;
-              if (sctx && src) {
-                const sw = src instanceof HTMLImageElement ? src.naturalWidth || src.width : src.width;
-                const sh = src instanceof HTMLImageElement ? src.naturalHeight || src.height : src.height;
-                if (sw > 0 && sh > 0) {
-                  const aspect = cardAspectRef.current;
-                  const srcAspect = sh / sw;
-                  let sx = 0;
-                  let sy = 0;
-                  let cw = sw;
-                  let ch = sh;
-                  if (srcAspect < aspect) {
-                    cw = sh / aspect;
-                    sx = (sw - cw) * 0.5;
-                  } else if (srcAspect > aspect) {
-                    ch = sw * aspect;
-                    sy = (sh - ch) * 0.5;
-                  }
-                  sctx.globalCompositeOperation = 'source-over';
-                  sctx.clearRect(0, 0, shCanvas.width, shCanvas.height);
-                  sctx.drawImage(src, sx, sy, cw, ch, 0, 0, shCanvas.width, shCanvas.height);
-                  sctx.globalCompositeOperation = 'source-in';
-                  sctx.fillStyle = 'rgba(3, 6, 20, 0.84)';
-                  sctx.fillRect(0, 0, shCanvas.width, shCanvas.height);
-                  sctx.globalCompositeOperation = 'source-over';
-                  if (usingFrozen) frozenShadowDrawnRef.current = true;
-                }
+            const src = useLive2d ? activeSubjectCanvas : bundle?.character;
+            const isStatic = !!frozen || !useLive2d;
+            const redraw = isStatic
+              ? src !== shadowSource || shadowTarget !== shCanvas
+              : ++shadowFrame % 2 === 0;
+            if (src && redraw) {
+              const ctx = shCanvas.getContext('2d');
+              const { sx, sy, sw, sh } = computeCardSourceCrop(src, cardAspectRef.current);
+              if (ctx && sw > 0 && sh > 0) {
+                ctx.clearRect(0, 0, shCanvas.width, shCanvas.height);
+                ctx.drawImage(src, sx, sy, sw, sh, 0, 0, shCanvas.width, shCanvas.height);
+                ctx.globalCompositeOperation = 'source-in';
+                ctx.fillStyle = 'rgba(3, 6, 20, 0.84)';
+                ctx.fillRect(0, 0, shCanvas.width, shCanvas.height);
+                ctx.globalCompositeOperation = 'source-over';
+                shadowSource = isStatic ? src : null;
+                shadowTarget = shCanvas;
               }
             }
           }
-
           const poseChanged =
             Math.abs(pose.x - lastDrawPoseRef.current.x) > 0.015 ||
             Math.abs(pose.y - lastDrawPoseRef.current.y) > 0.015;
-          if (!usingFrozen || renderDirtyRef.current || poseChanged) {
+          if (!frozen || renderDirtyRef.current || poseChanged) {
+            // Restore the last rendered pose exactly, even after sub-threshold spring settling.
+            const drawn = frozen && !poseChanged ? lastDrawPoseRef.current : pose;
             renderer.draw({
-              rotXDeg: pose.x,
-              rotYDeg: pose.y,
+              rotXDeg: drawn.x,
+              rotYDeg: drawn.y,
               depth: cfg.depth,
               contourGlow: cfg.contourGlow,
               foilPower: cfg.foilPower,
               volumetricMode: curSlab.volumetric,
               extrusionStrength: curSlab.extrusionStrength,
               transparentBg: cfg.bgPreset === 'crystal_clear',
-              isFrozenCanvas: usingFrozen,
+              isFrozenCanvas: !!frozen,
               live2dCanvas: activeSubjectCanvas,
               importedCharacter: bundle?.character ?? null,
               useLive2dSubject: useLive2d,
               parallaxBgLayers: useParallaxBg ? bundle.parallaxLayers : undefined,
             });
-            lastDrawPoseRef.current.x = pose.x;
-            lastDrawPoseRef.current.y = pose.y;
+            lastDrawPoseRef.current.x = drawn.x;
+            lastDrawPoseRef.current.y = drawn.y;
             renderDirtyRef.current = false;
           }
         }
       };
 
       return () => {
+        canvas.removeEventListener('webglcontextrestored', restore);
         renderHookRef.current = null;
         rendererRef.current = null;
         renderer.dispose();
       };
     }, [renderHookRef, retry]);
 
-    // Sync aspect / background / UI / structure textures cleanly whenever user switches them
     useEffect(() => {
       rendererRef.current?.setCardAspect(cardAspect);
-      renderDirtyRef.current = true;
-    }, [cardAspect]);
+    }, [cardAspect, retry]);
 
     useEffect(() => {
-      rendererRef.current?.setBackgroundSource(activeBgCanvas);
-      renderDirtyRef.current = true;
-    }, [activeBgCanvas]);
+      rendererRef.current?.setBackgroundSource(slab.volumetric ? null : activeBgCanvas);
+    }, [activeBgCanvas, slab.volumetric, retry]);
 
     useEffect(() => {
       rendererRef.current?.setUiSource(activeUiCanvas);
-      renderDirtyRef.current = true;
-    }, [activeUiCanvas]);
+    }, [activeUiCanvas, retry]);
 
     useEffect(() => {
       rendererRef.current?.setStructureSource(importedBundle?.structure ?? null);
-      renderDirtyRef.current = true;
-    }, [importedBundle]);
+    }, [importedBundle?.structure, retry]);
 
     useEffect(() => {
       renderDirtyRef.current = true;
-    }, [
-      settings.depth,
-      settings.thickness,
-      settings.contourGlow,
-      settings.foilPower,
-      settings.bgPreset,
-      settings.frameStyle,
-      settings.displayMode,
-      settings.subjectMode,
-      settings.freezeSubject,
-    ]);
+    }, [retry, settings, slab, cardAspect, activeBgCanvas, activeUiCanvas, importedBundle]);
 
-    // Recapture frozen pose cleanly when switching character, finishing load, or re-enabling frozen mode
     useEffect(() => {
-      if (characterLoading) {
-        frozenCanvasRef.current = null;
-        frozenReadyFramesRef.current = 0;
-        frozenShadowDrawnRef.current = false;
-        return;
-      }
       frozenCanvasRef.current = null;
       frozenReadyFramesRef.current = 0;
-      frozenShadowDrawnRef.current = false;
       renderDirtyRef.current = true;
     }, [characterId, characterLoading, settings.freezeSubject]);
-
     const handleFlip = useCallback(() => {
       const p = poseRef.current;
       const isSlab = settingsRef.current.displayMode === 'slab';
@@ -815,7 +751,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       [onChangeSettings, onToast, t.toastHoloImportFailed, t.toastHoloImported]
     );
 
-    const handleExportOfflineHtml = useCallback(async () => {
+    const handleExportOfflineHtml = async () => {
       const useImported = settings.subjectMode === 'imported' && importedBundle?.character;
       const charSource = useImported
         ? importedBundle.character
@@ -833,19 +769,20 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       );
 
       const characterDataUrl = captureCroppedCardLayerDataUrl(charSource, cardAspect, 920);
-      const backgroundDataUrl = captureCroppedCardLayerDataUrl(activeBgCanvas, cardAspect, 920);
-      const uiDataUrl = captureCroppedCardLayerDataUrl(activeUiCanvas, cardAspect, 920);
+      const ui = activeUiCanvas ?? makeUi();
+      const backgroundDataUrl = activeBgCanvas && captureCroppedCardLayerDataUrl(activeBgCanvas, cardAspect, 920);
+      const uiDataUrl = ui && captureCroppedCardLayerDataUrl(ui, cardAspect, 920);
       const structureDataUrl =
         useImported && importedBundle?.structure
           ? captureCroppedCardLayerDataUrl(importedBundle.structure, cardAspect, 920)
           : null;
 
-      let backDataUrl = defaultBackUrl;
-      if (importedBundle?.backDataUrl) {
+      let backDataUrl = activeBackUrl;
+      if (activeBackUrl && importedBundle?.backDataUrl) {
         const backEl = backRef.current?.querySelector('img');
-        if (backEl && backEl.naturalWidth > 0) {
-          backDataUrl = captureCroppedCardLayerDataUrl(backEl, cardAspect, 700);
-        }
+        if (!backEl) throw new Error('Card back unavailable');
+        await backEl.decode();
+        backDataUrl = captureCroppedCardLayerDataUrl(backEl, cardAspect, 700);
       }
 
       const html = buildStandaloneHoloCardHtml({
@@ -857,7 +794,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           gyroHttps: t.toastGyroHttpsRequired, hint: t.holoOfflineHint, immersive: t.holoImmersive,
           exitImmersive: t.holoExitImmersive, renderFailed: t.holoRenderFailed, back: t.holoCardBackAlt,
         },
-        name: useImported && importedBundle?.name ? importedBundle.name : activeSubjectName,
+        name: activeSubjectName,
         aspect: cardAspect,
         displayMode: settings.displayMode,
         depth: settings.depth,
@@ -866,9 +803,9 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
         contourGlow: settings.contourGlow,
         foilPower: settings.foilPower,
         characterDataUrl,
-        backgroundDataUrl: settings.bgPreset === 'crystal_clear' ? null : backgroundDataUrl,
-        uiDataUrl: settings.frameStyle === 'none' && !hasCustomUi ? null : uiDataUrl,
-        backDataUrl: settings.bgPreset === 'crystal_clear' && settings.displayMode === 'slab' ? null : backDataUrl,
+        backgroundDataUrl,
+        uiDataUrl,
+        backDataUrl,
         structureDataUrl,
       });
 
@@ -880,30 +817,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       onToast(t.toastHoloExported);
-    }, [
-      activeBgCanvas,
-      activeSubjectName,
-      activeUiCanvas,
-      cardAspect,
-      characterId,
-      defaultBackUrl,
-      hasCustomUi,
-      importedBundle,
-      live2dCanvasRef,
-      onToast,
-      settings.bgPreset,
-      settings.contourGlow,
-      settings.depth,
-      settings.displayMode,
-      settings.foilPower,
-      settings.frameStyle,
-      settings.freezeSubject,
-      settings.subjectMode,
-      settings.thickness,
-      locale,
-      t,
-    ]);
-
+    };
     const exportCard = async () => {
       if (exporting || characterLoading || renderError) return;
       setExporting(true);
@@ -933,10 +847,12 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
     const hideControls = settings.immersive || chromeHidden;
     const isTransparentBg = settings.bgPreset === 'crystal_clear';
-    const isCrystalClearSlab = slab.volumetric && isTransparentBg;
     const slabRadius = slab.volumetric ? '4px' : '4.5% / 3.2%';
     const showCornerPins = slab.volumetric && settings.thickness >= 10 && settings.frameStyle !== 'none';
     const sideLabelFontPx = Math.max(7, Math.min(10, slab.slabPx * 0.31));
+    const outerSize = slab.slabPx.toFixed(2) + 'px';
+    const innerSize = Math.max(1, slab.slabPx - 2).toFixed(2) + 'px';
+    const backfaceVisibility = isCrystalClearSlab ? 'visible' : 'hidden';
 
     const renderCornerPins = () =>
       showCornerPins ? (
@@ -1130,172 +1046,56 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
             {/* 2. Four Watertight Optical Clear Crystal Acrylic Side Walls (Length x Width x Thickness) */}
             {slab.volumetric && (
               <>
-                {/* Right Clear Crystal Acrylic Edge */}
-                <div
-                  ref={wallRightRef}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-0 flex items-center justify-center overflow-hidden"
-                  style={{
-                    left: '100%',
-                    width: `${slab.slabPx.toFixed(2)}px`,
-                    height: '100%',
-                    transform: 'translateX(-50%) rotateY(90deg)',
-                    backfaceVisibility: isCrystalClearSlab ? 'visible' : 'hidden',
-                    WebkitBackfaceVisibility: isCrystalClearSlab ? 'visible' : 'hidden',
-                    background: buildClearAcrylicWallGradient(90),
-                    boxShadow:
-                      'inset 0 0 0 1px rgba(235, 248, 255, 0.42), inset 0 0 14px rgba(147, 197, 253, 0.22)',
-                  }}
-                >
-                  {slab.slabPx >= 16 && (
-                    <span
-                      className="font-mono font-bold uppercase whitespace-nowrap select-none"
-                      style={{
-                        writingMode: 'vertical-rl',
-                        fontSize: `${sideLabelFontPx.toFixed(1)}px`,
-                        letterSpacing: '0.26em',
-                        color: 'rgba(240, 249, 255, 0.72)',
-                        textShadow: '0 0 8px rgba(14, 165, 233, 0.45)',
-                      }}
-                    >
-                      LIVE2D CRYSTAL · {Math.round(slab.thicknessMm)}MM
-                      {settings.frameStyle === 'ssr' ? ' · SSR' : ''}
-                    </span>
-                  )}
-                </div>
+                {EDGES.map(([left, top, transform, angle, boxShadow], i) => (
+                  <div
+                    key={angle}
+                    ref={el => { walls.current[i] = el; }}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute flex items-center justify-center overflow-hidden"
+                    style={{
+                      left, top, transform, boxShadow,
+                      width: i < 2 ? outerSize : '100%',
+                      height: i < 2 ? '100%' : outerSize,
+                      backfaceVisibility, WebkitBackfaceVisibility: backfaceVisibility,
+                      background: buildClearAcrylicWallGradient(angle),
+                    }}
+                  >
+                    {i < 2 && slab.slabPx >= 16 && (
+                      <span
+                        className="font-mono font-bold uppercase whitespace-nowrap select-none"
+                        style={{
+                          writingMode: 'vertical-rl',
+                          transform: i === 1 ? 'rotate(180deg)' : undefined,
+                          fontSize: sideLabelFontPx.toFixed(1) + 'px',
+                          letterSpacing: i === 1 ? '0.24em' : '0.26em',
+                          color: i === 1 ? 'rgba(240, 249, 255, 0.68)' : 'rgba(240, 249, 255, 0.72)',
+                          textShadow: '0 0 8px rgba(14, 165, 233, 0.45)',
+                        }}
+                      >
+                        {i === 1 ? activeSubjectName + ' · ACRYLIC EDITION'
+                          : 'LIVE2D CRYSTAL · ' + Math.round(slab.thicknessMm) + 'MM' + (settings.frameStyle === 'ssr' ? ' · SSR' : '')}
+                      </span>
+                    )}
+                  </div>
+                ))}
 
-                {/* Left Clear Crystal Acrylic Edge */}
-                <div
-                  ref={wallLeftRef}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-0 left-0 flex items-center justify-center overflow-hidden"
-                  style={{
-                    width: `${slab.slabPx.toFixed(2)}px`,
-                    height: '100%',
-                    transform: 'translateX(-50%) rotateY(-90deg)',
-                    backfaceVisibility: isCrystalClearSlab ? 'visible' : 'hidden',
-                    WebkitBackfaceVisibility: isCrystalClearSlab ? 'visible' : 'hidden',
-                    background: buildClearAcrylicWallGradient(270),
-                    boxShadow:
-                      'inset 0 0 0 1px rgba(235, 248, 255, 0.42), inset 0 0 14px rgba(147, 197, 253, 0.22)',
-                  }}
-                >
-                  {slab.slabPx >= 16 && (
-                    <span
-                      className="font-mono font-bold uppercase whitespace-nowrap select-none"
-                      style={{
-                        writingMode: 'vertical-rl',
-                        transform: 'rotate(180deg)',
-                        fontSize: `${sideLabelFontPx.toFixed(1)}px`,
-                        letterSpacing: '0.24em',
-                        color: 'rgba(240, 249, 255, 0.68)',
-                        textShadow: '0 0 8px rgba(14, 165, 233, 0.45)',
-                      }}
-                    >
-                      {activeSubjectName} · ACRYLIC EDITION
-                    </span>
-                  )}
-                </div>
-
-                {/* Top Clear Crystal Acrylic Edge */}
-                <div
-                  ref={wallTopRef}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-0 left-0 overflow-hidden"
-                  style={{
-                    width: '100%',
-                    height: `${slab.slabPx.toFixed(2)}px`,
-                    transform: 'translateY(-50%) rotateX(90deg)',
-                    backfaceVisibility: isCrystalClearSlab ? 'visible' : 'hidden',
-                    WebkitBackfaceVisibility: isCrystalClearSlab ? 'visible' : 'hidden',
-                    background: buildClearAcrylicWallGradient(0),
-                    boxShadow:
-                      'inset 0 0 0 1px rgba(240, 250, 255, 0.48), inset 0 0 14px rgba(186, 230, 253, 0.26)',
-                  }}
-                />
-
-                {/* Bottom Clear Crystal Acrylic Edge */}
-                <div
-                  ref={wallBottomRef}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-0 overflow-hidden"
-                  style={{
-                    top: '100%',
-                    width: '100%',
-                    height: `${slab.slabPx.toFixed(2)}px`,
-                    transform: 'translateY(-50%) rotateX(-90deg)',
-                    backfaceVisibility: isCrystalClearSlab ? 'visible' : 'hidden',
-                    WebkitBackfaceVisibility: isCrystalClearSlab ? 'visible' : 'hidden',
-                    background: buildClearAcrylicWallGradient(180),
-                    boxShadow:
-                      'inset 0 0 0 1px rgba(235, 248, 255, 0.38), inset 0 0 14px rgba(147, 197, 253, 0.20)',
-                  }}
-                />
-
-                {/* 3 & 4. Opaque Shadowbox Inner Chamber & Printed Backdrop (omitted in 100% Transparent Crystal Mode) */}
                 {!isCrystalClearSlab && (
                   <>
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute"
-                      style={{
-                        left: '2px',
-                        top: '2px',
-                        width: `${Math.max(1, slab.slabPx - 2).toFixed(2)}px`,
-                        height: 'calc(100% - 4px)',
-                        transform: 'translateX(-50%) rotateY(90deg)',
-                        backfaceVisibility: 'hidden',
-                        WebkitBackfaceVisibility: 'hidden',
-                        background: buildInnerChamberGradient(90),
-                        boxShadow: 'inset 1px 0 6px rgba(125, 211, 252, 0.25)',
-                      }}
-                    />
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute"
-                      style={{
-                        left: 'calc(100% - 2px)',
-                        top: '2px',
-                        width: `${Math.max(1, slab.slabPx - 2).toFixed(2)}px`,
-                        height: 'calc(100% - 4px)',
-                        transform: 'translateX(-50%) rotateY(-90deg)',
-                        backfaceVisibility: 'hidden',
-                        WebkitBackfaceVisibility: 'hidden',
-                        background: buildInnerChamberGradient(270),
-                        boxShadow: 'inset -1px 0 6px rgba(125, 211, 252, 0.25)',
-                      }}
-                    />
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute"
-                      style={{
-                        left: '2px',
-                        top: '2px',
-                        width: 'calc(100% - 4px)',
-                        height: `${Math.max(1, slab.slabPx - 2).toFixed(2)}px`,
-                        transform: 'translateY(-50%) rotateX(-90deg)',
-                        backfaceVisibility: 'hidden',
-                        WebkitBackfaceVisibility: 'hidden',
-                        background: buildInnerChamberGradient(180),
-                        boxShadow: 'inset 0 1px 6px rgba(254, 240, 138, 0.28)',
-                      }}
-                    />
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute"
-                      style={{
-                        left: '2px',
-                        top: 'calc(100% - 2px)',
-                        width: 'calc(100% - 4px)',
-                        height: `${Math.max(1, slab.slabPx - 2).toFixed(2)}px`,
-                        transform: 'translateY(-50%) rotateX(90deg)',
-                        backfaceVisibility: 'hidden',
-                        WebkitBackfaceVisibility: 'hidden',
-                        background: buildInnerChamberGradient(0),
-                        boxShadow: 'inset 0 -1px 6px rgba(125, 211, 252, 0.24)',
-                      }}
-                    />
-
+                    {CHAMBER.map(([left, top, transform, angle, boxShadow], i) => (
+                      <div
+                        key={angle}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute"
+                        style={{
+                          left, top, transform, boxShadow,
+                          width: i < 2 ? innerSize : 'calc(100% - 4px)',
+                          height: i < 2 ? 'calc(100% - 4px)' : innerSize,
+                          backfaceVisibility: 'hidden',
+                          WebkitBackfaceVisibility: 'hidden',
+                          background: buildInnerChamberGradient(angle),
+                        }}
+                      />
+                    ))}
                     {/* Deep Shadowbox Backdrop Floor (-halfSlabPx + 2px) */}
                     <div
                       className="pointer-events-none absolute inset-[2px] overflow-hidden"

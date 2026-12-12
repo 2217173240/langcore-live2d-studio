@@ -12,6 +12,9 @@
  * Adapted from LerSent001/holo-card (MIT License; creative inspiration @乌托邦的香蕉).
  */
 
+import { computeCardSourceCrop } from './holoCardMath.ts';
+import { BLUR_FRAG_SRC, cardFragmentSource, VERT_SRC } from './holoCardRenderer.ts';
+
 function clampFinite(value: number, min: number, max: number, fallback: number): number {
   if (!Number.isFinite(value)) return fallback;
   return Math.max(min, Math.min(max, value));
@@ -227,6 +230,11 @@ let thickness = MANIFEST.thickness;
 let glow = MANIFEST.contourGlow;
 const foilPower = MANIFEST.foilPower;
 let dirty = true;
+let scheduleFrame;
+function invalidate(){
+  dirty = true;
+  scheduleFrame?.();
+}
 
 function updateCharZ(){
   if (mode !== 'slab') { card.style.setProperty('--char-z', '0.25px'); return; }
@@ -248,7 +256,7 @@ function applyMode(nextMode, animateTilt){
     m.tx = isSlab ? -6 : 0;
     m.ty = m.base + (isSlab ? -26 : 0);
   }
-  dirty = true;
+  invalidate();
 }
 
 modeBtns.forEach(b => b.addEventListener('click', () => applyMode(b.dataset.mode, true)));
@@ -256,7 +264,7 @@ depthInput.addEventListener('input', () => {
   depth = Number(depthInput.value);
   document.querySelector('output[for="depth"]').value = (depth > 0 ? '+' : '') + depth.toFixed(2) + '×';
   updateCharZ();
-  dirty = true;
+  invalidate();
 });
 thicknessInput.addEventListener('input', () => {
   thickness = Number(thicknessInput.value);
@@ -266,7 +274,7 @@ thicknessInput.addEventListener('input', () => {
 glowInput.addEventListener('input', () => {
   glow = Number(glowInput.value);
   document.querySelector('output[for="glow"]').value = glow.toFixed(2) + '×';
-  dirty = true;
+  invalidate();
 });
 immersiveBtn.addEventListener('click', () => {
   const on = document.body.classList.toggle('immersive');
@@ -283,115 +291,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-const VERT = \`#version 300 es
-precision highp float;
-layout(location=0) in vec2 a_pos;
-out vec2 v_uv;
-void main(){v_uv=a_pos*.5+.5;gl_Position=vec4(a_pos,0.,1.);}\`;
-
-const FRAG = \`#version 300 es
-precision highp float;
-in vec2 v_uv;
-uniform sampler2D u_art,u_bg,u_ui,u_near,u_wide,u_struct;
-uniform float u_hasStruct,u_hasBg,u_hasUi,u_aspect,u_depth,u_glow,u_foil,u_pass,u_px,u_vol,u_ext;
-uniform vec2 u_view,u_artTexel;
-out vec4 outColor;
-vec4 encodeHDR(vec3 c){float m=clamp(ceil(max(max(c.r,c.g),c.b)/64.*255.)/255.,1./255.,1.);return vec4(c/(64.*m),m);}
-vec3 decodeHDR(vec4 c){return c.rgb*c.a*64.;}
-vec3 rainbow(float t){return .52+.48*cos(6.28318*(t+vec3(0.,.33,.67)));}
-float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float band(vec2 p){float f=p.x*.65+p.y*.4+u_view.x*1.9+u_view.y*.85;return pow(max(0.,1.-abs(fract(f+.16)-.5)*2.),3.);}
-vec4 sampleArt(vec2 u){float m=step(0.,u.x)*step(u.x,1.)*step(0.,u.y)*step(u.y,1.);if(m<=0.)return vec4(0.);vec4 c=texture(u_art,u);c.a*=m;return c;}
-float luma(vec3 c){return dot(c,vec3(.299,.587,.114));}
-float structLine(vec2 u,vec4 c){
-  if(c.a<=.01)return 0.;
-  if(u_hasStruct>.5)return texture(u_struct,u).a*c.a;
-  vec2 dx=vec2(u_artTexel.x*1.8,0.),dy=vec2(0.,u_artTexel.y*1.8);
-  vec4 L=sampleArt(u-dx),R=sampleArt(u+dx),D=sampleArt(u-dy),U=sampleArt(u+dy);
-  float rim=smoothstep(.04,.5,c.a-min(min(L.a,R.a),min(D.a,U.a)));
-  float g=length(vec2(luma(R.rgb)*R.a-luma(L.rgb)*L.a,luma(U.rgb)*U.a-luma(D.rgb)*D.a));
-  return clamp(max(rim*.95,smoothstep(.18,.46,g)*smoothstep(.35,.75,c.a)*.78),0.,1.)*c.a;
-}
-void main(){
-  vec2 p=(v_uv-.5)*1.6+.5;
-  vec2 edge=abs((p-.5)*vec2(1.,u_aspect))-(vec2(.5,u_aspect*.5)-vec2(.045));
-  float cardMask=1.-smoothstep(-u_px,u_px,length(max(edge,0.))+min(max(edge.x,edge.y),0.)-.045);
-  float fgMask=u_depth>0.?1.:cardMask;
-  float pScale=u_vol>.5?.016:(u_depth<0.?.06:.08);
-  vec2 a=p-u_view*pScale*u_depth;
-  vec2 u=p-u_view*.14*max(u_depth,0.);
-  vec2 b=(p-.5)*.58+.5-u_view*.25;
-  vec4 ch=sampleArt(a);ch.a*=fgMask;
-  float phase=p.x*.62+p.y*.36+u_view.x*1.9+u_view.y*.8;
-  vec3 spec=rainbow(phase*2.2);float light=band(p);
-  float micro=pow(hash(floor(p*vec2(620.,868.))),28.);
-  if(u_vol>.5){
-    vec3 extRgb=vec3(0.);float extA=0.;
-    if(u_ext>.02&&ch.a<.98){
-      vec2 ev=u_view*(.04*u_ext);
-      for(int k=1;k<=6;k++){
-        float f=float(k)/6.;vec4 r=sampleArt(a+ev*f);float ha=r.a*fgMask;
-        if(ha>.2){
-          float bv=exp(-pow(f-.32,2.)*18.);
-          vec3 ce=mix(r.rgb*.28+vec3(.58,.78,.94),spec*.55+vec3(.55,.75,.92),.5+bv*.35)+vec3(.28,.36,.48)*bv*(.55+light*.55);
-          float sa=clamp(ha*(.62-f*.28),0.,.62);float rem=1.-extA;
-          extRgb+=ce*sa*rem;extA+=sa*rem;if(extA>.86)break;
-        }
-      }
-      if(extA>.001)extRgb/=extA;
-    }
-    float bA=clamp(ch.a+extA*(1.-ch.a),0.,1.);
-    if(bA<=.001){outColor=u_pass>.5?encodeHDR(vec3(0.)):vec4(0.);return;}
-    vec3 base=ch.rgb*ch.a+extRgb*extA*(1.-ch.a);
-    base=mix(base,base*(.68+spec*.66)+spec*.07*bA,light*.46*u_foil);
-    float line=structLine(a,ch);
-    vec3 em=(spec*.85+vec3(.15))*line*smoothstep(.025,.42,light)*max(u_foil,.35)*40.*u_glow*fgMask;
-    float glare=pow(max(0.,1.-length((p-vec2(.5+u_view.x,.6+u_view.y))*vec2(1.,.75))),5.);
-    base+=(vec3(glare*.13)+spec*micro*light*.08)*u_foil*bA;base/=max(bA,.0001);
-    if(u_pass>.5){outColor=encodeHDR(max(em-vec3(1.),vec3(0.)));return;}
-    vec3 bloom=(decodeHDR(texture(u_near,v_uv))*.55+decodeHDR(texture(u_wide,v_uv))*.8)*fgMask*line;
-    vec3 lin=pow(clamp(base,0.,1.),vec3(2.2));
-    vec3 comb=1.-(1.-lin)*exp(-(em*.38+bloom*.85));
-    outColor=vec4(pow(clamp(comb,0.,1.),vec3(1./2.2))*bA,bA);return;
-  }
-  vec3 fallbackBg=mix(vec3(.07,.12,.29),vec3(.03,.05,.12),clamp(length(p-vec2(.5,.44))*1.3,0.,1.));
-  vec3 bgRgb=u_hasBg>.5?texture(u_bg,clamp(b,0.,1.)).rgb:fallbackBg;
-  float baseA=cardMask+(1.-cardMask)*ch.a;
-  vec3 base=mix(bgRgb*cardMask,ch.rgb,ch.a);
-  float um=0.;vec3 uiRgb=vec3(0.);
-  if(u_hasUi>.5){
-    vec4 uiS=texture(u_ui,clamp(u,0.,1.));
-    vec2 uiE=abs((u-.5)*vec2(1.,u_aspect))-(vec2(.5,u_aspect*.5)-vec2(.045));
-    float uiMask=1.-smoothstep(-u_px,u_px,length(max(uiE,0.))+min(max(uiE.x,uiE.y),0.)-.045);
-    um=uiS.a*step(0.,u.x)*step(u.x,1.)*step(0.,u.y)*step(u.y,1.)*uiMask*fgMask;
-    uiRgb=uiS.a>.001?clamp(uiS.rgb/uiS.a,0.,1.):uiS.rgb;
-  }
-  float finalA=clamp(baseA+(1.-baseA)*um,0.,1.);
-  if(finalA<=.001){outColor=u_pass>.5?encodeHDR(vec3(0.)):vec4(0.);return;}
-  base=mix(base,base*(.64+spec*.7)+spec*.07*baseA,light*.48*u_foil);
-  float line=structLine(a,ch);
-  vec3 em=(spec*.85+vec3(.15))*line*smoothstep(.025,.42,light)*max(u_foil,.35)*40.*u_glow;
-  vec2 cell=fract(p*vec2(24.,34.))-.5;float seed=hash(floor(p*vec2(24.,34.)));
-  float star=pow(max(0.,1.-abs(cell.x)*18.),14.)*pow(max(0.,1.-abs(cell.y)*2.),6.)+pow(max(0.,1.-abs(cell.y)*18.),14.)*pow(max(0.,1.-abs(cell.x)*2.),6.);
-  base+=spec*(star*step(.965,seed)*light*.65+micro*light*.12)*u_foil*(1.-ch.a)*cardMask;
-  base=mix(base,uiRgb,um);
-  float glare=pow(max(0.,1.-length((p-vec2(.5+u_view.x,.6+u_view.y))*vec2(1.,.75))),5.);
-  base+=vec3(glare*.13*u_foil)*finalA;base/=max(finalA,.0001);
-  em*=(1.-um)*fgMask;
-  if(u_pass>.5){outColor=encodeHDR(max(em-vec3(1.),vec3(0.)));return;}
-  vec3 bloom=(decodeHDR(texture(u_near,v_uv))*.55+decodeHDR(texture(u_wide,v_uv))*.8)*fgMask*(1.-um)*line;
-  vec3 lin=pow(clamp(base,0.,1.),vec3(2.2));
-  vec3 comb=1.-(1.-lin)*exp(-(em*.38+bloom*.85));
-  outColor=vec4(pow(clamp(comb,0.,1.),vec3(1./2.2))*finalA,finalA);
-}\`;
-
-const BLUR = \`#version 300 es
-precision highp float;
-in vec2 v_uv;uniform sampler2D u_src;uniform vec2 u_step;out vec4 outColor;
-vec3 decodeHDR(vec4 c){return c.rgb*c.a*64.;}
-vec4 encodeHDR(vec3 c){float m=clamp(ceil(max(max(c.r,c.g),c.b)/64.*255.)/255.,1./255.,1.);return vec4(c/(64.*m),m);}
-void main(){vec3 c=vec3(0.);float t=0.;for(int i=-4;i<=4;i++){float f=float(i);float w=exp(-f*f/8.);c+=decodeHDR(texture(u_src,v_uv+u_step*f))*w;t+=w;}outColor=encodeHDR(c/t);}\`;
-
+const [VERT, FRAG, BLUR] = ${safeJsonInline([VERT_SRC, cardFragmentSource(true), BLUR_FRAG_SRC])};
 function loadImg(src){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=src;});}
 
 const m={x:mode==='slab'?-6:0,y:mode==='slab'?-26:0,tx:mode==='slab'?-6:0,ty:mode==='slab'?-26:0,base:0,down:false,px:0,py:0,sx:0,sy:0,moved:false,pid:null};
@@ -418,37 +318,57 @@ applyMode(mode, false);
     MANIFEST.assets.structure ? loadImg(MANIFEST.assets.structure) : Promise.resolve(null),
   ]);
   const tArt=mkTex(chImg,false),tBg=mkTex(bgImg,false),tUi=mkTex(uiImg,true),tSt=mkTex(stImg,false);
-  const emF=mkFbo(.5),tmpF=mkFbo(.5),nearF=mkFbo(.5),wTmpF=mkFbo(.25),wideF=mkFbo(.25);
+  const blank=mkTex(null,false);
+  let bloom;
+  const uniform=name=>gl.getUniformLocation(cardP,'u_'+name);
   gl.useProgram(cardP);
-  ['u_art','u_bg','u_ui','u_near','u_wide','u_struct'].forEach((n,i)=>gl.uniform1i(gl.getUniformLocation(cardP,n),i));
-  gl.uniform1f(gl.getUniformLocation(cardP,'u_aspect'),MANIFEST.aspect);
-  gl.uniform1f(gl.getUniformLocation(cardP,'u_hasStruct'),stImg?1:0);
-  gl.uniform1f(gl.getUniformLocation(cardP,'u_hasBg'),bgImg?1:0);
-  gl.uniform1f(gl.getUniformLocation(cardP,'u_hasUi'),uiImg?1:0);
-  gl.uniform2f(gl.getUniformLocation(cardP,'u_artTexel'),1/Math.max(1,chImg.naturalWidth),1/Math.max(1,chImg.naturalHeight));
-  gl.uniform1f(gl.getUniformLocation(cardP,'u_px'),1/canvas.width);
-  const uView=gl.getUniformLocation(cardP,'u_view'),uD=gl.getUniformLocation(cardP,'u_depth'),uG=gl.getUniformLocation(cardP,'u_glow'),uF=gl.getUniformLocation(cardP,'u_foil'),uPass=gl.getUniformLocation(cardP,'u_pass'),uVol=gl.getUniformLocation(cardP,'u_vol'),uExt=gl.getUniformLocation(cardP,'u_ext');
-  gl.useProgram(blurP);gl.uniform1i(gl.getUniformLocation(blurP,'u_src'),0);const uStep=gl.getUniformLocation(blurP,'u_step');
+  ['art','bg','uiTex','bloomNear','bloomWide','structureTex'].forEach((n,i)=>gl.uniform1i(uniform(n),i));
+  gl.uniform1f(uniform('cardAspect'),MANIFEST.aspect);
+  gl.uniform1f(uniform('hasStructure'),stImg?1:0);
+  gl.uniform1f(uniform('hasBg'),bgImg?1:0);
+  gl.uniform2f(uniform('artTexel'),1/chImg.naturalWidth,1/chImg.naturalHeight);
+  gl.uniform1f(uniform('pixelWidth'),1/canvas.width);
+  gl.uniform1f(uniform('foilPower'),foilPower);
+  const uView=uniform('view'),uD=uniform('depth'),uG=uniform('contourBrightness');
+  const uPass=uniform('glowPass'),uVol=uniform('volumetricMode'),uExt=uniform('extrusion'),uClear=uniform('transparentBg');
+  gl.useProgram(blurP);
+  gl.uniform1i(gl.getUniformLocation(blurP,'u_source'),0);
+  const uStep=gl.getUniformLocation(blurP,'u_stepSize');
   const bind=(i,t)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);};
-  const blurPass=(s,d,x,y)=>{gl.useProgram(blurP);bind(0,s.t);gl.bindFramebuffer(gl.FRAMEBUFFER,d.f);gl.viewport(0,0,d.w,d.h);gl.uniform2f(uStep,x/s.w,y/s.h);gl.drawArrays(gl.TRIANGLES,0,6);};
+  const blurPass=(s,d,x,y)=>{
+    bind(0,s.t);gl.bindFramebuffer(gl.FRAMEBUFFER,d.f);gl.viewport(0,0,d.w,d.h);
+    gl.uniform2f(uStep,x/s.w,y/s.h);gl.drawArrays(gl.TRIANGLES,0,6);
+  };
   function draw(rx,ry){
+    if(glow&&!bloom)bloom=[.5,.5,.25,.25].map(mkFbo);
     gl.bindVertexArray(vao);gl.useProgram(cardP);
-    bind(0,tArt);bind(1,tBg);bind(2,tUi);bind(3,nearF.t);bind(4,wideF.t);bind(5,tSt);
+    bind(0,tArt);bind(1,tBg);bind(2,tUi);bind(3,blank);bind(4,blank);bind(5,tSt);
     gl.uniform2f(uView,Math.sin(ry*Math.PI/180)*.65,Math.sin(rx*Math.PI/180)*.65);
-    gl.uniform1f(uD,depth);gl.uniform1f(uG,glow);gl.uniform1f(uF,foilPower);
-    gl.uniform1f(uVol,mode==='slab'?1:0);gl.uniform1f(uExt,mode==='slab'?thickness/48:0);
-    gl.uniform1f(uPass,1);
-    gl.bindFramebuffer(gl.FRAMEBUFFER,emF.f);gl.viewport(0,0,emF.w,emF.h);gl.drawArrays(gl.TRIANGLES,0,6);
-    blurPass(emF,tmpF,1.2,0);blurPass(tmpF,nearF,0,1.2);blurPass(nearF,wTmpF,5,0);blurPass(wTmpF,wideF,0,2.5);
-    gl.useProgram(cardP);bind(0,tArt);bind(1,tBg);bind(2,tUi);bind(3,nearF.t);bind(4,wideF.t);bind(5,tSt);
+    gl.uniform1f(uD,depth);gl.uniform1f(uG,glow);
+    gl.uniform1f(uVol,mode==='slab'?1:0);gl.uniform1f(uClear,mode==='slab'?1:0);
+    gl.uniform1f(uExt,mode==='slab'?thickness/48:0);
+    if(glow){
+      const [near,tmp,wideTmp,wide]=bloom;
+      gl.uniform1f(uPass,1);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,near.f);gl.viewport(0,0,near.w,near.h);gl.drawArrays(gl.TRIANGLES,0,6);
+      gl.useProgram(blurP);
+      blurPass(near,tmp,1.2,0);blurPass(tmp,near,0,1.2);blurPass(near,wideTmp,5,0);blurPass(wideTmp,wide,0,2.5);
+      gl.useProgram(cardP);bind(0,tArt);bind(3,near.t);bind(4,wide.t);
+    }
     gl.uniform1f(uPass,0);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,canvas.width,canvas.height);gl.drawArrays(gl.TRIANGLES,0,6);
   }
   let motionOn=false,orig=null,sX=0,sY=0;
   const wrap=v=>((v+180)%360+360)%360-180,clamp=v=>Math.max(-28,Math.min(28,v));
-  const flip=()=>{m.base+=180;m.tx=mode==='slab'?-6:0;m.ty=m.base+(mode==='slab'?(m.base%360===0?-24:24):0);};
+  const flip=()=>{m.base+=180;m.tx=mode==='slab'?-6:0;m.ty=m.base+(mode==='slab'?(m.base%360===0?-24:24):0);scheduleFrame();};
   document.querySelector('#flip').addEventListener('click',flip);
-  document.querySelector('#reset').addEventListener('click',()=>{orig=null;sX=sY=0;m.base=0;m.tx=mode==='slab'?-6:0;m.ty=mode==='slab'?-26:0;});
-  const onOrient=(e)=>{if(!motionOn||!Number.isFinite(e.beta)||!Number.isFinite(e.gamma))return;if(!orig)orig={b:e.beta,g:e.gamma};const b=wrap(e.beta-orig.b),g=wrap(e.gamma-orig.g),a=(screen.orientation?.angle||0)*Math.PI/180;sX=clamp(-(b*Math.cos(a)+g*Math.sin(a))*.85);sY=clamp((g*Math.cos(a)-b*Math.sin(a))*.85);};
+  document.querySelector('#reset').addEventListener('click',()=>{orig=null;sX=sY=0;m.base=0;m.tx=mode==='slab'?-6:0;m.ty=mode==='slab'?-26:0;scheduleFrame();});
+  const onOrient=(e)=>{
+    if(!motionOn||!Number.isFinite(e.beta)||!Number.isFinite(e.gamma))return;
+    if(!orig)orig={b:e.beta,g:e.gamma};
+    const b=wrap(e.beta-orig.b),g=wrap(e.gamma-orig.g),a=(screen.orientation?.angle||0)*Math.PI/180;
+    sX=clamp(-(b*Math.cos(a)+g*Math.sin(a))*.85);sY=clamp((g*Math.cos(a)-b*Math.sin(a))*.85);
+    scheduleFrame();
+  };
   let motionTimer=0;
   function stopMotion(message){
     motionOn=false;
@@ -471,14 +391,30 @@ applyMode(mode, false);
     addEventListener('deviceorientation',onOrient);
     motionTimer=setTimeout(()=>{if(!orig)stopMotion(labels.gyroUnsupported)},2500);
   });
-  card.addEventListener('keydown',(e)=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();flip();}if(e.key==='ArrowLeft')m.ty-=10;if(e.key==='ArrowRight')m.ty+=10;if(e.key==='ArrowUp')m.tx=Math.min(50,m.tx+8);if(e.key==='ArrowDown')m.tx=Math.max(-50,m.tx-8);});
+  card.addEventListener('keydown',(e)=>{
+    if(e.key===' '||e.key==='Enter'){e.preventDefault();flip();return;}
+    if(e.key==='ArrowLeft')m.ty-=10;
+    if(e.key==='ArrowRight')m.ty+=10;
+    if(e.key==='ArrowUp')m.tx=Math.min(50,m.tx+8);
+    if(e.key==='ArrowDown')m.tx=Math.max(-50,m.tx-8);
+    scheduleFrame();
+  });
   card.addEventListener('pointerdown',(e)=>{if(m.pid!==null)return;m.pid=e.pointerId;m.down=true;m.px=m.sx=e.clientX;m.py=m.sy=e.clientY;m.moved=false;card.setPointerCapture(e.pointerId);});
-  card.addEventListener('pointermove',(e)=>{if(m.down&&m.pid===e.pointerId){if(Math.hypot(e.clientX-m.sx,e.clientY-m.sy)>5)m.moved=true;m.ty+=(e.clientX-m.px)*.65;m.tx=Math.max(-55,Math.min(55,m.tx-(e.clientY-m.py)*.36));m.px=e.clientX;m.py=e.clientY;}});
-  const endDrag=(e)=>{if(m.pid!==e.pointerId)return;m.pid=null;m.down=false;if(!m.moved)flip();else m.base=Math.round(m.ty/180)*180;};
+  card.addEventListener('pointermove',(e)=>{
+    if(!m.down||m.pid!==e.pointerId)return;
+    if(Math.hypot(e.clientX-m.sx,e.clientY-m.sy)>5)m.moved=true;
+    m.ty+=(e.clientX-m.px)*.65;m.tx=Math.max(-55,Math.min(55,m.tx-(e.clientY-m.py)*.36));
+    m.px=e.clientX;m.py=e.clientY;
+    scheduleFrame();
+  });
+  const endDrag=(e)=>{if(m.pid!==e.pointerId)return;m.pid=null;m.down=false;if(!m.moved)flip();else m.base=Math.round(m.ty/180)*180;scheduleFrame();};
   card.addEventListener('pointerup',endDrag);card.addEventListener('pointercancel',endDrag);
   let lx=999,ly=999;
   const easing=matchMedia('(prefers-reduced-motion:reduce)').matches?1:.12;
+  let pending=false;
+  scheduleFrame=()=>{if(!pending){pending=true;requestAnimationFrame(loop);}};
   function loop(){
+    pending=false;
     if(motionOn&&!m.down){m.tx=sX;m.ty=m.base+sY;}
     m.x+=(m.tx-m.x)*easing;m.y+=(m.ty-m.y)*easing;
     card.style.transform=\`rotateX(\${m.x}deg) rotateY(\${m.y}deg)\`;
@@ -487,9 +423,9 @@ applyMode(mode, false);
     charPlane.style.visibility=(vis||isSlab)?'visible':'hidden';
     back.style.visibility=(!vis||isSlab)?'visible':'hidden';
     if((vis||isSlab)&&(dirty||Math.abs(m.x-lx)>.015||Math.abs(m.y-ly)>.015)){draw(m.x,m.y);dirty=false;lx=m.x;ly=m.y;}
-    requestAnimationFrame(loop);
+    if(Math.abs(m.tx-m.x)>1e-7||Math.abs(m.ty-m.y)>1e-7)scheduleFrame();
   }
-  requestAnimationFrame(loop);
+  scheduleFrame();
 })().catch(()=>{
   hint.textContent=labels.renderFailed;
   document.querySelectorAll('.controls button,.controls input').forEach(el=>el.disabled=true);
@@ -509,28 +445,11 @@ export function captureCroppedCardLayerDataUrl(
   aspect: number,
   targetWidth = 900
 ): string {
-  const srcW = source instanceof HTMLImageElement ? source.naturalWidth || source.width : source.width;
-  const srcH = source instanceof HTMLImageElement ? source.naturalHeight || source.height : source.height;
-  const outW = targetWidth;
-  const outH = Math.round(targetWidth * aspect);
   const out = document.createElement('canvas');
-  out.width = outW;
-  out.height = outH;
+  out.width = targetWidth;
+  out.height = Math.round(targetWidth * aspect);
   const ctx = out.getContext('2d');
-  if (!ctx || srcW <= 0 || srcH <= 0) return out.toDataURL('image/png');
-
-  const srcAspect = srcH / srcW;
-  let sx = 0;
-  let sy = 0;
-  let sw = srcW;
-  let sh = srcH;
-  if (srcAspect < aspect) {
-    sw = srcH / aspect;
-    sx = (srcW - sw) * 0.5;
-  } else if (srcAspect > aspect) {
-    sh = srcW * aspect;
-    sy = (srcH - sh) * 0.5;
-  }
-  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, outW, outH);
+  const { sx, sy, sw, sh } = computeCardSourceCrop(source, aspect);
+  if (ctx && sw > 0 && sh > 0) ctx.drawImage(source, sx, sy, sw, sh, 0, 0, out.width, out.height);
   return out.toDataURL('image/png');
 }
