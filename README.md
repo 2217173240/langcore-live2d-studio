@@ -60,6 +60,33 @@ A zero-SDK, browser-native WebGL2 Live2D Studio featuring **LangCore (语核酱)
 
 ---
 
+## Character gallery
+
+Select a character to try it in Studio. [Art credits and sources](./public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
+
+<table>
+  <tr>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./docs/capsules/langcore.gif" alt="LangCore" width="100%" /><br/>LangCore</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./docs/capsules/dafeiyu.gif" alt="Dafeiyu" width="100%" /><br/>Dafeiyu</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./docs/capsules/idunn.gif" alt="Idunn" width="100%" /><br/>Idunn</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./docs/capsules/xiongmaoren.gif" alt="Pandaman" width="100%" /><br/>Pandaman</a></td>
+  </tr>
+  <tr>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./docs/capsules/nukoruku.gif" alt="Nukoruku" width="100%" /><br/>Nukoruku</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./docs/capsules/lunahsin.gif" alt="Luna 2 · Hsin" width="100%" /><br/>Luna 2 · Hsin</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=murasame"><img src="./docs/capsules/murasame.gif" alt="Murasame" width="100%" /><br/>Murasame</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./docs/capsules/sori.gif" alt="Sori" width="100%" /><br/>Sori</a></td>
+  </tr>
+  <tr>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./docs/capsules/lana.gif" alt="LanA" width="100%" /><br/>LanA</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./docs/capsules/kuroha.gif" alt="Kuroha" width="100%" /><br/>Kuroha</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./docs/capsules/yukishi.gif" alt="Yukishi" width="100%" /><br/>Yukishi</a></td>
+    <td width="25%" align="center" valign="middle"><a href="https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml">＋ Submit a character</a></td>
+  </tr>
+</table>
+
+---
+
 ## Community Workshop
 
 Characters people made with this repo. Names, sources, and thanks: **[创意工坊](https://github.com/Misakago/langcore-live2d-studio/discussions/49)**.

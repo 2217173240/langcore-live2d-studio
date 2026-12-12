@@ -56,6 +56,33 @@
 
 ---
 
+## キャラクター一覧
+
+画像をクリックすると Studio でキャラクターを試せます。 [作者と出典](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+
+<table>
+  <tr>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./capsules/langcore.gif" alt="語核ちゃん" width="100%" /><br/>語核ちゃん</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./capsules/dafeiyu.gif" alt="ディーシーちゃん" width="100%" /><br/>ディーシーちゃん</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./capsules/idunn.gif" alt="イドゥン" width="100%" /><br/>イドゥン</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./capsules/xiongmaoren.gif" alt="パンダマン" width="100%" /><br/>パンダマン</a></td>
+  </tr>
+  <tr>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./capsules/nukoruku.gif" alt="ぬこるく" width="100%" /><br/>ぬこるく</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./capsules/lunahsin.gif" alt="ルナ2・狐仙" width="100%" /><br/>ルナ2・狐仙</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=murasame"><img src="./capsules/murasame.gif" alt="匠姫村雨" width="100%" /><br/>匠姫村雨</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./capsules/sori.gif" alt="ソリ" width="100%" /><br/>ソリ</a></td>
+  </tr>
+  <tr>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./capsules/lana.gif" alt="LanA" width="100%" /><br/>LanA</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./capsules/kuroha.gif" alt="黒羽" width="100%" /><br/>黒羽</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./capsules/yukishi.gif" alt="雪汐" width="100%" /><br/>雪汐</a></td>
+    <td width="25%" align="center" valign="middle"><a href="https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml">＋ キャラクターを応募</a></td>
+  </tr>
+</table>
+
+---
+
 ## Community Workshop
 
 このリポジトリで作られたキャラクター。出典と謝辞は **[创意工坊](https://github.com/Misakago/langcore-live2d-studio/discussions/49)**。

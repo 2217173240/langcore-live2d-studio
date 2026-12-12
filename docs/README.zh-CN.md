@@ -60,6 +60,33 @@
 
 ---
 
+## 角色胶囊
+
+点击动图，在 Studio 中试玩对应角色。 [作者署名与素材来源](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+
+<table>
+  <tr>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./capsules/langcore.gif" alt="语核酱" width="100%" /><br/>语核酱</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./capsules/dafeiyu.gif" alt="大肥鱼" width="100%" /><br/>大肥鱼</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./capsules/idunn.gif" alt="伊登" width="100%" /><br/>伊登</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./capsules/xiongmaoren.gif" alt="熊猫人" width="100%" /><br/>熊猫人</a></td>
+  </tr>
+  <tr>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./capsules/nukoruku.gif" alt="ぬこるく" width="100%" /><br/>ぬこるく</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./capsules/lunahsin.gif" alt="Luna 2 · 狐仙" width="100%" /><br/>Luna 2 · 狐仙</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=murasame"><img src="./capsules/murasame.gif" alt="匠姬村雨" width="100%" /><br/>匠姬村雨</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./capsules/sori.gif" alt="索莉" width="100%" /><br/>索莉</a></td>
+  </tr>
+  <tr>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./capsules/lana.gif" alt="LanA" width="100%" /><br/>LanA</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./capsules/kuroha.gif" alt="黑羽" width="100%" /><br/>黑羽</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./capsules/yukishi.gif" alt="雪汐" width="100%" /><br/>雪汐</a></td>
+    <td width="25%" align="center" valign="middle"><a href="https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml">＋ 申请角色胶囊</a></td>
+  </tr>
+</table>
+
+---
+
 ## 创意工坊
 
 用本仓库做出的角色。作者、出处和致谢见 **[创意工坊](https://github.com/Misakago/langcore-live2d-studio/discussions/49)**。

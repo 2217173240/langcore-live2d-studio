@@ -56,6 +56,33 @@
 
 ---
 
+## 캐릭터 갤러리
+
+이미지를 누르면 Studio에서 해당 캐릭터를 체험할 수 있습니다. [작가 및 출처](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+
+<table>
+  <tr>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./capsules/langcore.gif" alt="랑코어" width="100%" /><br/>랑코어</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./capsules/dafeiyu.gif" alt="다페이위" width="100%" /><br/>다페이위</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./capsules/idunn.gif" alt="이둔" width="100%" /><br/>이둔</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./capsules/xiongmaoren.gif" alt="판다맨" width="100%" /><br/>판다맨</a></td>
+  </tr>
+  <tr>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./capsules/nukoruku.gif" alt="누코루쿠" width="100%" /><br/>누코루쿠</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./capsules/lunahsin.gif" alt="루나 2 · 여우 코스" width="100%" /><br/>루나 2 · 여우 코스</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=murasame"><img src="./capsules/murasame.gif" alt="무라사메" width="100%" /><br/>무라사메</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./capsules/sori.gif" alt="소리" width="100%" /><br/>소리</a></td>
+  </tr>
+  <tr>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./capsules/lana.gif" alt="LanA" width="100%" /><br/>LanA</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./capsules/kuroha.gif" alt="쿠로하" width="100%" /><br/>쿠로하</a></td>
+    <td width="25%" align="center"><a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./capsules/yukishi.gif" alt="유키시" width="100%" /><br/>유키시</a></td>
+    <td width="25%" align="center" valign="middle"><a href="https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml">＋ 캐릭터 신청</a></td>
+  </tr>
+</table>
+
+---
+
 ## Community Workshop
 
 이 저장소로 만든 캐릭터. 출처와 감사는 **[创意工坊](https://github.com/Misakago/langcore-live2d-studio/discussions/49)**.
