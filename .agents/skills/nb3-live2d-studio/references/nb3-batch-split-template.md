@@ -43,6 +43,8 @@ P3 only sees the head crop, so side locks and braids that hang to the chest are 
 
 ## 4. Output
 
+Four calls return 21 layers (6 + 5 + 4 + 6). They become **22 files: 21 character parts + 1 background** (9 single parts, counting the two side-hair files, plus 6 eye/brow parts split into `_R`/`_L`). An empty layer (no headwear, a faint lower lash) writes no file, so 20–22 files per image is normal.
+
 Every part is a full-canvas RGBA PNG at the source resolution (height capped at 2752 px, which is what P1 returns), stacked in filename order. `_R` is the character's right = viewer's left, as in `scripts/process_rig.mjs`. Eye and brow layers are split at the emptiest column between the two eyes.
 
 | File | Studio part ID | Notes |
@@ -75,3 +77,46 @@ Each image folder also gets `compare.jpg` (original | restacked parts), `contact
 - Bangs are one layer. Splitting them into crown + left/center/right pieces was tried separately: the crown layer ignored its "top third only" boundary, so it is not part of this template.
 - Rarely the API rejects a normal 1536 px input with `input token count … exceeds 131072`. The script retries it; a rerun reuses every cached pass.
 - Respect the source art licence. Non-commercial (`NC`) sources stay non-commercial after splitting.
+
+## 6. Repaint rules
+
+Nano Banana 3 repaints every hidden area; these rules say what it may change and what it must fill.
+
+### 6.1 Written into the prompts (field-tested)
+
+- **Visible pixels stay as drawn.** Every pass begins: keep each layer at the exact original position, scale, line art and colours; do not redraw or restyle anything visible in the original.
+- **Hidden areas are painted complete, in the original style**:
+
+| Part | What must be filled |
+|---|---|
+| back hair (P1) | everything the head, body and arms cover |
+| body (P1) | neck, shoulders and torso under the hair, arms and held items |
+| arms (P1) | shoulders under the hair |
+| head (P1) | chin and face outline |
+| face base (P2) | forehead, temples and cheeks in clean skin where the hair, eyes and brows were |
+| layer 0 of P3 | forehead, brows and temples in clean skin where the bangs were |
+| brows (P2), upper lashes (P4) | the parts the bangs cover |
+| bangs (P3) | up to the hair parting |
+| side hair (P3) | from the root under the bangs down to the tip (past the crop: §3) |
+| sclera (P4) | the parts the iris and lashes cover, with a natural curved lower edge |
+| iris (P4) | a full round disc, including what both eyelids hide; iris colour where the highlights were |
+| bare skin (P4 layer 0) | skin colour where the eyes, lashes, brows and hair were |
+
+### 6.2 Recommended, not yet in the prompts (not field-tested)
+
+These come from the per-part workflow in [nb3-part-decomposition.md](./nb3-part-decomposition.md) §3 and common Live2D cutting practice. Add them to `prompts/*.txt` when a character needs them, and try 2–3 images before a full batch:
+
+- **Overlap at cuts.** Where one piece meets another (side hair upper/lower, arm joints, skirt tiers), extend each piece a little past the cut. Never a flat cut edge, or a gap opens when the pieces move.
+- **Under-layers reach far enough.** The neck runs well up under the chin (the 47-part spec uses `+24px` past the chin line on an `864×1152` canvas); the face base has clean skin behind the bangs, eyes, brows and mouth; the back hair fills behind the neck and shoulders.
+- **Shadow colour for covered areas.** Areas of a piece that will stay mostly covered can be filled with that piece's shadow colour, which hides seams when it peeks out.
+- **Shadows are parts.** Cast shadows (bangs on the forehead, chin on the neck) are often deleted as dirt. If a shadow must stay, say so: "the shadow itself is a part to keep".
+
+Wording added to the prompts must still avoid `girl` and `skull` (§1).
+
+### 6.3 Checking repainted areas
+
+The restack difference (§4, `manifest.json`) only measures what is visible in the original, so a wrong repaint under another part scores perfectly. Check by eye:
+
+1. `contact.jpg`: each part alone on magenta. Look at the repainted areas: lineart that stops, colour shifts, missing pattern, a straight cut at a crop edge.
+2. `compare.jpg`: original next to the restack. Look for things that changed or vanished in the visible picture (a garment moved to the wrong layer, a sock that changed colour).
+3. Fix one part at a time: regenerate it with a per-part prompt, or paint it by hand ([FAQ](../../../../docs/FAQ_REMAKE.md): small edits go straight into the part PNG).
