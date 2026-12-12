@@ -1,6 +1,12 @@
-import { createReadStream, existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
+import {
+  createReadStream as fsCreateReadStream,
+  createWriteStream as fsCreateWriteStream,
+  existsSync,
+  mkdirSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
 import { rename, unlink } from 'node:fs/promises';
-import { createWriteStream } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type {
@@ -36,6 +42,9 @@ export interface AgentDriverCoreOptions {
   maxExportBytes?: number;
   /** Maximum JSON request body size in bytes (default 16 MB). */
   maxJsonBytes?: number;
+  /** Optional stream factories (defaults to `node:fs`; injectable for deterministic error tests). */
+  createReadStream?: typeof fsCreateReadStream;
+  createWriteStream?: typeof fsCreateWriteStream;
 }
 
 export interface AgentDriverCore {
@@ -287,13 +296,13 @@ export function mergeCachedStatePatch(
     delete next.props;
   }
 
-  if ((payload.params as unknown) === null) {
+  if (payload.params === null) {
     delete next.params;
   } else if (isPlainRecord(payload.params)) {
-    next.params = { ...(payload.params as AgentStateRequest['params']) };
+    next.params = { ...(payload.params as NonNullable<AgentStateRequest['params']>) };
   } else if (payload.state === 'idle') {
     delete next.params;
-  } else if (prev?.params !== undefined) {
+  } else if (isPlainRecord(prev?.params)) {
     next.params = { ...prev.params };
   } else {
     delete next.params;
@@ -436,6 +445,7 @@ function sanitizeCapabilities(
     expressions,
     props,
     canRecord: Boolean(obj.canRecord),
+    ...(obj.paused === true ? { paused: true } : {}),
   };
 }
 
@@ -444,6 +454,8 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
   const allowLan = Boolean(options.allowLan);
   const maxExportBytes = options.maxExportBytes ?? DEFAULT_MAX_EXPORT_BYTES;
   const maxJsonBytes = options.maxJsonBytes ?? DEFAULT_MAX_JSON_BYTES;
+  const openReadStream = options.createReadStream ?? fsCreateReadStream;
+  const openWriteStream = options.createWriteStream ?? fsCreateWriteStream;
 
   const clients = new Map<string, ConnectedClient>();
   let clientSeq = 0;
@@ -466,11 +478,11 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
 
   function pickPrimaryClientId(): string | null {
     // Prefer Desktop Pet when open (Studio pauses rendering when Pet is active),
-    // otherwise pick the most recently connected Studio client.
+    // otherwise pick the most recently connected non-paused Studio client.
     let latestPet: ConnectedClient | null = null;
     let latestStudio: ConnectedClient | null = null;
     for (const c of clients.values()) {
-      if (c.ws.readyState !== WS_OPEN) continue;
+      if (c.ws.readyState !== WS_OPEN || c.capabilities.paused) continue;
       if (c.role === 'pet') latestPet = c;
       else latestStudio = c;
     }
@@ -569,6 +581,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
 
       if (msg.type === 'hello' || msg.type === 'capabilities') {
         entry.capabilities = sanitizeCapabilities(entry.role, msg.capabilities);
+        reconcilePrimary();
         return;
       }
 
@@ -585,7 +598,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
           ts: typeof msg.ts === 'number' ? msg.ts : Date.now(),
         };
         lastEvent = evt;
-        if (typeof msg.queueLength === 'number') {
+        if (typeof msg.queueLength === 'number' && !(entry.capabilities.paused && msg.event === 'state')) {
           queueLength = Math.max(0, msg.queueLength);
         }
         if (msg.state && VALID_SEMANTIC_STATES.has(msg.state)) {
@@ -638,16 +651,18 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     let finalized = false;
 
     await new Promise<void>((resolve) => {
-      const wsStream = createWriteStream(tmpTarget);
+      const wsStream = openWriteStream(tmpTarget);
 
       const closeWriteStream = () =>
         new Promise<void>((done) => {
-          if (wsStream.destroyed || wsStream.closed) {
+          if (wsStream.closed) {
             done();
             return;
           }
           wsStream.once('close', () => done());
-          wsStream.destroy();
+          if (!wsStream.destroyed) {
+            wsStream.destroy();
+          }
         });
 
       const cleanupTempFile = async () => {
@@ -683,8 +698,13 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       req.on('end', () => {
         reqEnded = true;
         if (settled) return;
-        wsStream.end(async () => {
+        wsStream.end(async (endErr?: Error | null) => {
           if (settled) return;
+          const writeErr = endErr ?? wsStream.errored;
+          if (writeErr) {
+            await fail(500, writeErr.message || 'Failed to write export file');
+            return;
+          }
           settled = true;
           finalized = true;
           try {
@@ -780,15 +800,23 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       return;
     }
 
-    const pipeAudio = (stream: ReturnType<typeof createReadStream>) => {
+    const pipeAudio = (stream: ReturnType<typeof fsCreateReadStream>) => {
       res.on('close', () => {
         if (!res.writableEnded) stream.destroy();
       });
       stream.on('error', () => {
-        if (!res.writableEnded && !res.destroyed) {
-          if (!res.headersSent) {
-            res.statusCode = 500;
+        stream.unpipe(res);
+        if (res.writableEnded || res.destroyed) return;
+        if (!res.headersSent) {
+          if (typeof res.removeHeader === 'function') {
+            res.removeHeader('Content-Length');
+            res.removeHeader('Content-Range');
+            res.removeHeader('Accept-Ranges');
           }
+          sendJson(res, 500, { ok: false, error: 'Failed to read audio stream' });
+        } else if (typeof res.destroy === 'function') {
+          res.destroy();
+        } else {
           res.end();
         }
       });
@@ -800,13 +828,13 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       res.statusCode = 206;
       res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
       res.setHeader('Content-Length', String(end - start + 1));
-      pipeAudio(createReadStream(absFile, { start, end }));
+      pipeAudio(openReadStream(absFile, { start, end }));
       return;
     }
 
     res.statusCode = 200;
     res.setHeader('Content-Length', String(stat.size));
-    pipeAudio(createReadStream(absFile));
+    pipeAudio(openReadStream(absFile));
   }
 
   async function handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
+import { Readable, Writable } from 'node:stream';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -767,16 +768,33 @@ test('POST /api/agent/state clears stale cachedStatePatch.params when transition
 
 test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite durations, audio errors/pauses, and paused Studio mode', async () => {
   assert.equal(sanitizePositiveDurationSec('bad', 0), 0);
+  assert.equal(sanitizePositiveDurationSec('', 0), 0);
+  assert.equal(sanitizePositiveDurationSec('   ', 0), 0);
+  assert.equal(sanitizePositiveDurationSec(true, 0), 0);
   assert.equal(sanitizePositiveDurationSec(NaN, 0), 0);
   assert.equal(sanitizePositiveDurationSec(-3, 0), 0);
   assert.equal(sanitizePositiveDurationSec(2.5, 0), 2.5);
+  assert.equal(sanitizePositiveDurationSec('3', 0), 3);
+  assert.equal(sanitizePositiveDurationSec(' 2.5 ', 0), 2.5);
   assert.equal(sanitizeSpeechRate('fast'), 1);
+  assert.equal(sanitizeSpeechRate('  '), 1);
+  assert.equal(sanitizeSpeechRate(true), 1);
   assert.equal(sanitizeSpeechRate(0), 1);
+  assert.equal(sanitizeSpeechRate('1.5'), 1.5);
   assert.equal(sanitizeSpeechRate(10), 4);
   assert.equal(
     resolveClipDurationSec({ durationSec: Number.NaN, speech: { durationSec: 'bad' } }, 0, 0),
     0.25
   );
+  assert.equal(resolveClipDurationSec({ durationSec: '3' }, 0, 0), 3);
+
+  const waitFor = async (predicate, timeoutMs = 1500) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (predicate()) return;
+      await new Promise((r) => setTimeout(r, 15));
+    }
+  };
 
   // Audio completion helper guards audioStarting, error, paused, and ended
   assert.equal(isClipAudioStillRunning({ audioStarting: true, audioEl: null, audioEnded: false }), true);
@@ -814,6 +832,7 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
   const createdAudioCtxs = [];
   let failNextAudioCtor = false;
   let hangNextAudioResume = false;
+  let failNextAnalyser = false;
 
   class FakeWebSocket extends EventTarget {
     static OPEN = 1;
@@ -859,11 +878,13 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
     }
   }
 
-  class FakeAudioContext {
+  class FakeAudioContext extends EventTarget {
     constructor() {
+      super();
       this.state = hangNextAudioResume ? 'suspended' : 'running';
       this.closed = false;
       this.createMediaElementSourceCalled = false;
+      this.sourceDisconnectCount = 0;
       this.destination = {};
       createdAudioCtxs.push(this);
     }
@@ -877,10 +898,27 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
     }
     createMediaElementSource() {
       this.createMediaElementSourceCalled = true;
-      return { connect() {} };
+      return {
+        connect() {},
+        disconnect: () => {
+          this.sourceDisconnectCount += 1;
+        },
+      };
     }
     createAnalyser() {
-      return { fftSize: 1024, smoothingTimeConstant: 0.5, connect() {}, getByteTimeDomainData() {} };
+      if (failNextAnalyser) {
+        failNextAnalyser = false;
+        throw new Error('analyser init failed');
+      }
+      return {
+        fftSize: 1024,
+        smoothingTimeConstant: 0.5,
+        connect() {},
+        disconnect() {},
+        getByteTimeDomainData(buf) {
+          buf.fill(200);
+        },
+      };
     }
     close() {
       this.closed = true;
@@ -975,10 +1013,17 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
         allowAudio: false,
         allowRecord: false,
       });
-      await new Promise((r) => setTimeout(r, 40));
+      await waitFor(() =>
+        ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-queued-after-async-throw')
+      );
       assert.equal(revokedUrls.length, 1);
       assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'queued' && m.requestId === 'clip-queued-after-async-throw'));
-      assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'error' && m.requestId === 'clip-async-throw'));
+      const asyncErrEvt = ws.sent.find(
+        (m) => m.type === 'event' && m.event === 'error' && m.requestId === 'clip-async-throw'
+      );
+      assert.ok(asyncErrEvt);
+      // Shifted next clip before emitting error, matching finishActiveClip
+      assert.equal(asyncErrEvt.queueLength, 0);
       assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-queued-after-async-throw'));
       await new Promise((r) => setTimeout(r, 280));
       engine.sample(working, 0.016);
@@ -987,7 +1032,8 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
       URL.revokeObjectURL = origRevokeObjectURL;
     }
 
-    // 2c. Hanging suspended AudioContext.resume() times out cleanly, closes ctx without silencing <audio>, and finishes
+    // 2c. Slow/hanging suspended AudioContext.resume() times out without blocking playback,
+    // keeps context alive to attach RMS analyser via `statechange`, and reuses shared context.
     hangNextAudioResume = true;
     ws.deliver({
       type: 'perform',
@@ -997,28 +1043,34 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
       allowAudio: true,
       allowRecord: false,
     });
-    const waitDeadline = Date.now() + 1000;
-    while (
-      Date.now() < waitDeadline &&
-      !ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-hanging-ctx')
-    ) {
-      await new Promise((r) => setTimeout(r, 15));
-    }
+    await waitFor(() =>
+      ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-hanging-ctx')
+    );
     const suspendedCtx = createdAudioCtxs.at(-1);
     assert.ok(suspendedCtx);
-    assert.equal(suspendedCtx.closed, true);
+    assert.equal(suspendedCtx.closed, false);
     assert.equal(suspendedCtx.createMediaElementSourceCalled, false);
     assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-hanging-ctx'));
     const hangingAudio = createdAudios.at(-1);
     assert.ok(hangingAudio);
     assert.equal(hangingAudio.paused, false);
+
+    // Simulate slow audio stack waking up mid-clip -> statechange attaches AnalyserNode and drives RMS mouth
+    suspendedCtx.state = 'running';
+    suspendedCtx.dispatchEvent(new Event('statechange'));
+    assert.equal(suspendedCtx.createMediaElementSourceCalled, true);
+    const rmsSample = createDefaultParams();
+    engine.sample(rmsSample, 0.05);
+    assert.ok(rmsSample.ParamMouthOpenY > 0.05);
+
     hangingAudio.ended = true;
     hangingAudio.dispatchEvent(new Event('ended'));
     await new Promise((r) => setTimeout(r, 280));
     engine.sample(working, 0.016);
     assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'clip-hanging-ctx'));
 
-    // 3. Audio element 'error' finishes clip cleanly instead of stalling forever
+    // 3. Audio element 'error' finishes clip cleanly and reuses shared AudioContext
+    const ctxCountBeforeReuse = createdAudioCtxs.length;
     ws.deliver({
       type: 'perform',
       requestId: 'clip-audio-err',
@@ -1027,7 +1079,10 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
       allowAudio: true,
       allowRecord: false,
     });
-    await new Promise((r) => setTimeout(r, 15));
+    await waitFor(() =>
+      ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-audio-err')
+    );
+    assert.equal(createdAudioCtxs.length, ctxCountBeforeReuse);
     const audio1 = createdAudios.at(-1);
     assert.ok(audio1);
     audio1.error = { code: 4 };
@@ -1036,49 +1091,171 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
     engine.sample(working, 0.016);
     assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'clip-audio-err'));
 
-    // 4. Paused Studio (while Desktop Pet is open) drops active/queued clips, reports inactive, and ignores incoming performs
-    ws.deliver({
-      type: 'state',
-      requestId: 'state-thinking',
-      payload: { state: 'thinking', params: { ParamAngleX: 15 } },
-    });
-    assert.equal(engine.isActive(), true);
+    // 3b. Partial Web Audio setup failure (createAnalyser throws after createMediaElementSource)
+    // disconnects the created source node cleanly and falls back to direct <audio> playback
+    const disconnectsBefore = suspendedCtx.sourceDisconnectCount;
+    failNextAnalyser = true;
     ws.deliver({
       type: 'perform',
-      requestId: 'clip-before-pet',
+      requestId: 'clip-analyser-fail',
       mode: 'queue',
-      payload: { durationSec: 5 },
-      allowAudio: false,
+      payload: { durationSec: 0.25, speech: { audioUrl: '/api/agent/audio/fallback.wav' } },
+      allowAudio: true,
       allowRecord: false,
     });
-    await new Promise((r) => setTimeout(r, 15));
-    const sentBeforePause = ws.sent.length;
+    await waitFor(() =>
+      ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-analyser-fail')
+    );
+    assert.equal(suspendedCtx.sourceDisconnectCount, disconnectsBefore + 1);
+    const fallbackAudio = createdAudios.at(-1);
+    assert.ok(fallbackAudio);
+    assert.equal(fallbackAudio.paused, false);
+    fallbackAudio.ended = true;
+    fallbackAudio.dispatchEvent(new Event('ended'));
+    await new Promise((r) => setTimeout(r, 280));
+    engine.sample(working, 0.016);
+    assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'clip-analyser-fail'));
+
+    // 4. Paused Studio emits terminal events only for owned (`allowAudio`) clips, notifies bridge capabilities,
+    // and never snaps back to stale pre-pause poses on resume.
+    // 4a. Owned active + queued clips emit interrupted on pause, and owned incoming performs emit error
+    ws.deliver({
+      type: 'perform',
+      requestId: 'clip-owned-active',
+      mode: 'queue',
+      payload: { durationSec: 5, keyframes: [{ t: 0, params: { ParamAngleX: 25 } }] },
+      allowAudio: true,
+      allowRecord: false,
+    });
+    ws.deliver({
+      type: 'perform',
+      requestId: 'clip-owned-queued',
+      mode: 'queue',
+      payload: { durationSec: 5 },
+      allowAudio: true,
+      allowRecord: false,
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-owned-active')
+    );
+    const prePauseFrame = createDefaultParams();
+    engine.sample(prePauseFrame, 0.016);
+    assert.equal(prePauseFrame.ParamAngleX, 25);
+
     engine.setPaused(true);
     assert.equal(engine.isPaused(), true);
     assert.equal(engine.isActive(), false);
     assert.equal(engine.sample(working, 0.016), false);
-    // Must NOT emit a conflicting 'interrupted' event when pausing for Pet
-    assert.equal(ws.sent.length, sentBeforePause);
+    assert.ok(
+      ws.sent.some(
+        (m) => m.type === 'event' && m.event === 'interrupted' && m.requestId === 'clip-owned-active' && m.queueLength === 0
+      )
+    );
+    assert.ok(
+      ws.sent.some(
+        (m) => m.type === 'event' && m.event === 'interrupted' && m.requestId === 'clip-owned-queued' && m.queueLength === 0
+      )
+    );
+    assert.equal(ws.sent.at(-1).type, 'capabilities');
+    assert.equal(ws.sent.at(-1).capabilities.paused, true);
 
+    // Incoming perform owned by Studio while paused emits terminal error; non-owned (`target: all` secondary) stays silent
     ws.deliver({
       type: 'perform',
-      requestId: 'clip-while-pet-open',
+      requestId: 'clip-paused-owned-incoming',
+      mode: 'queue',
+      payload: { durationSec: 5 },
+      allowAudio: true,
+      allowRecord: false,
+    });
+    ws.deliver({
+      type: 'perform',
+      requestId: 'clip-paused-secondary-incoming',
       mode: 'queue',
       payload: { durationSec: 5 },
       allowAudio: false,
       allowRecord: false,
     });
-    await new Promise((r) => setTimeout(r, 15));
-    assert.equal(ws.sent.some((m) => m.requestId === 'clip-while-pet-open'), false);
+    assert.ok(
+      ws.sent.some(
+        (m) => m.type === 'event' && m.event === 'error' && m.requestId === 'clip-paused-owned-incoming' && m.queueLength === 0
+      )
+    );
+    assert.equal(ws.sent.some((m) => m.requestId === 'clip-paused-secondary-incoming'), false);
 
-    // Resuming restores active semantic state and accepts fresh clips cleanly with zero stale backlog
-    engine.setPaused(false);
-    assert.equal(engine.isActive(), true);
+    // 4b. Resuming into `listening` after dropping a ParamAngleX: 25 clip must NOT snap near 25
     ws.deliver({
       type: 'state',
-      requestId: 'state-clear-params',
+      requestId: 'state-listening-during-pause',
+      payload: { state: 'listening' },
+    });
+    engine.setPaused(false);
+    assert.equal(engine.isActive(), true);
+    assert.equal(ws.sent.at(-1).type, 'capabilities');
+    assert.equal(ws.sent.at(-1).capabilities.paused, false);
+    const listeningResume = createDefaultParams();
+    engine.sample(listeningResume, 0.016);
+    assert.ok(Math.abs(listeningResume.ParamAngleX) < 5);
+
+    // 4c. Thinking with ParamAngleX: 25 -> pause -> idle -> resume must NOT blend from stale 25
+    ws.deliver({
+      type: 'state',
+      requestId: 'state-thinking-25',
+      payload: { state: 'thinking', params: { ParamAngleX: 25 } },
+    });
+    const thinkFrame = createDefaultParams();
+    for (let i = 0; i < 60; i++) engine.sample(thinkFrame, 0.05);
+    assert.ok(thinkFrame.ParamAngleX > 20);
+    engine.setPaused(true);
+    ws.deliver({
+      type: 'state',
+      requestId: 'state-idle-while-paused',
+      payload: { state: 'idle' },
+    });
+    engine.setPaused(false);
+    const idleResume = createDefaultParams();
+    assert.equal(engine.sample(idleResume, 0.016), false);
+    assert.equal(idleResume.ParamAngleX, 0);
+
+    // 4c-ii. Clearing explicit idle params via `params: null` smoothly blends out instead of snapping
+    ws.deliver({
+      type: 'state',
+      requestId: 'state-idle-with-params',
+      payload: { state: 'idle', params: { ParamAngleX: 12 } },
+    });
+    const idleParamFrame = createDefaultParams();
+    for (let i = 0; i < 40; i++) engine.sample(idleParamFrame, 0.05);
+    assert.ok(idleParamFrame.ParamAngleX > 10);
+    ws.deliver({
+      type: 'state',
+      requestId: 'state-idle-clear-null',
       payload: { params: null },
     });
+    assert.equal(engine.isActive(), true);
+    const blendFrame = createDefaultParams();
+    assert.equal(engine.sample(blendFrame, 0.05), true);
+    assert.ok(blendFrame.ParamAngleX > 0 && blendFrame.ParamAngleX < 12);
+
+    // 4d. Non-owned (`allowAudio: false`) active clip dropped by pause must NOT emit a conflicting interrupted event
+    ws.deliver({
+      type: 'perform',
+      requestId: 'clip-secondary-active',
+      mode: 'queue',
+      payload: { durationSec: 5 },
+      allowAudio: false,
+      allowRecord: false,
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-secondary-active')
+    );
+    const sentBeforeSecondaryPause = ws.sent.length;
+    engine.setPaused(true);
+    const afterSecondaryPause = ws.sent.slice(sentBeforeSecondaryPause);
+    assert.equal(afterSecondaryPause.some((m) => m.type === 'event' && m.event === 'interrupted'), false);
+    assert.equal(afterSecondaryPause.at(-1).type, 'capabilities');
+    assert.equal(afterSecondaryPause.at(-1).capabilities.paused, true);
+
+    engine.setPaused(false);
     ws.deliver({
       type: 'perform',
       requestId: 'clip-after-pet',
@@ -1087,14 +1264,220 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
       allowAudio: false,
       allowRecord: false,
     });
-    await new Promise((r) => setTimeout(r, 15));
+    await waitFor(() =>
+      ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-after-pet')
+    );
     assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-after-pet'));
 
     engine.dispose();
+    assert.equal(suspendedCtx.closed, true);
   } finally {
     globalThis.WebSocket = origWs;
     globalThis.Audio = origAudio;
     globalThis.AudioContext = origAudioCtx;
+  }
+});
+
+test('Bridge excludes paused clients from primary routing, handles audio read errors cleanly, and fails post-body upload write errors', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-review-'));
+  const audioDir = path.join(tmpRoot, 'exports', 'audio');
+  fs.mkdirSync(audioDir, { recursive: true });
+  const bigAudioPath = path.join(audioDir, 'stream.wav');
+  fs.writeFileSync(bigAudioPath, Buffer.alloc(1024 * 256, 0x41));
+
+  // 1. Paused Studio excluded from primary routing until Pet connects or Studio resumes
+  const coreRouting = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
+  try {
+    const studioWs = new MockWs();
+    const studioId = coreRouting.handleWsConnection(studioWs, 'studio');
+    assert.equal(coreRouting.getStatus().primaryClientId, studioId);
+
+    // Studio pauses when Desktop Pet process spawns (before Pet WS connects)
+    studioWs.receive({
+      type: 'capabilities',
+      capabilities: {
+        role: 'studio',
+        characterId: 'char-a',
+        availableCharacters: ['char-a'],
+        expressions: ['neutral'],
+        props: [],
+        canRecord: true,
+        paused: true,
+      },
+    });
+    assert.equal(coreRouting.getStatus().primaryClientId, null);
+
+    // Default target: 'primary' must fail honestly with 503 instead of silently dropping on paused Studio
+    const pausedRes = makeMockRes();
+    await coreRouting.handleHttpRequest(
+      makeMockReq({ method: 'POST', url: '/api/agent/perform', body: { speech: { text: 'hi' } } }),
+      pausedRes
+    );
+    assert.equal(pausedRes.statusCode, 503);
+    assert.equal(pausedRes.getJson().error, 'NO_CONNECTED_CLIENT');
+
+    // Pet connects -> becomes primary; paused Studio state reply must not zero out Pet's queueLength
+    const petWs = new MockWs();
+    const petId = coreRouting.handleWsConnection(petWs, 'pet');
+    assert.equal(coreRouting.getStatus().primaryClientId, petId);
+    petWs.receive({ type: 'event', event: 'queued', requestId: 'pet-q', queueLength: 2, ts: Date.now() });
+    studioWs.receive({ type: 'event', event: 'state', requestId: 'st-1', queueLength: 0, ts: Date.now() });
+    assert.equal(coreRouting.getStatus().queueLength, 2);
+
+    // Pet closes and Studio resumes -> Studio becomes primary again
+    petWs.close();
+    assert.equal(coreRouting.getStatus().primaryClientId, null);
+    studioWs.receive({
+      type: 'capabilities',
+      capabilities: {
+        role: 'studio',
+        characterId: 'char-a',
+        availableCharacters: ['char-a'],
+        expressions: ['neutral'],
+        props: [],
+        canRecord: true,
+        paused: false,
+      },
+    });
+    assert.equal(coreRouting.getStatus().primaryClientId, studioId);
+  } finally {
+    await coreRouting.dispose();
+  }
+
+  // 2. Real HTTP audio read errors: pre-first-byte returns clean 500 JSON (no stale Content-Length),
+  //    mid-stream destroys response immediately so clients never hang waiting for remaining bytes.
+  let audioErrorMode = 'before-first-byte';
+  const coreAudio = createAgentDriverCore({
+    projectRoot: tmpRoot,
+    allowLan: false,
+    createReadStream: () => {
+      let pushed = false;
+      return new Readable({
+        read() {
+          if (audioErrorMode === 'before-first-byte') {
+            queueMicrotask(() => this.destroy(new Error('EIO before first byte')));
+            return;
+          }
+          if (!pushed) {
+            pushed = true;
+            this.push(Buffer.alloc(65536, 0x42));
+            setTimeout(() => this.destroy(new Error('EIO mid-stream')), 10);
+          }
+        },
+      });
+    },
+  });
+  const server = http.createServer((req, res) => {
+    void coreAudio.handleHttpRequest(req, res).then((handled) => {
+      if (!handled) {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  try {
+    // 2a. Error before first byte -> clean 500 JSON response & immediate 'end'
+    audioErrorMode = 'before-first-byte';
+    const preErrResult = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for 500 audio error response')), 1500);
+      const req = http.get(`http://127.0.0.1:${port}/api/agent/audio/stream.wav`, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          clearTimeout(timer);
+          resolve({
+            statusCode: res.statusCode,
+            contentLength: res.headers['content-length'],
+            body: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+      });
+      req.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+    assert.equal(preErrResult.statusCode, 500);
+    assert.notEqual(preErrResult.contentLength, String(1024 * 256));
+    assert.equal(JSON.parse(preErrResult.body).ok, false);
+
+    // 2b. Error mid-stream -> connection aborted/closed immediately, never hanging for missing bytes
+    audioErrorMode = 'mid-stream';
+    const midErrResult = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for mid-stream audio abort')), 1500);
+      let bytes = 0;
+      let statusCode = 0;
+      const done = (reason) => {
+        clearTimeout(timer);
+        resolve({ statusCode, bytes, reason });
+      };
+      const req = http.get(`http://127.0.0.1:${port}/api/agent/audio/stream.wav`, (res) => {
+        statusCode = res.statusCode ?? 0;
+        res.on('data', (c) => {
+          bytes += c.length;
+        });
+        res.on('aborted', () => done('aborted'));
+        res.on('error', () => done('res-error'));
+        res.on('close', () => {
+          if (!res.complete) done('incomplete-close');
+        });
+        res.on('end', () => done('unexpected-clean-end'));
+      });
+      req.on('error', () => done('req-error'));
+    });
+    assert.equal(midErrResult.statusCode, 200);
+    assert.equal(midErrResult.bytes, 65536);
+    assert.notEqual(midErrResult.reason, 'unexpected-clean-end');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await coreAudio.dispose();
+  }
+
+  // 3. Post-body export write error (`ENOSPC` in _write after req 'end') waits for stream 'close'
+  //    (even when autoDestroy already flipped `destroyed = true`), unlinks temp file, returns 500, and never renames
+  let writeStreamClosedBeforeFinish = false;
+  const coreUploadErr = createAgentDriverCore({
+    projectRoot: tmpRoot,
+    allowLan: false,
+    createWriteStream: (tmpPath) => {
+      fs.writeFileSync(tmpPath, '');
+      const s = new Writable({
+        write(_chunk, _enc, cb) {
+          setTimeout(() => cb(new Error('ENOSPC: no space left on device')), 20);
+        },
+        destroy(err, cb) {
+          setTimeout(() => cb(err), 15);
+        },
+      });
+      s.once('close', () => {
+        writeStreamClosedBeforeFinish = true;
+      });
+      return s;
+    },
+  });
+  try {
+    const uploadRes = makeMockRes();
+    await coreUploadErr.handleHttpRequest(
+      makeMockReq({
+        method: 'POST',
+        url: '/api/agent/upload-export?path=enospc.webm',
+        body: Buffer.alloc(1024, 0x55),
+      }),
+      uploadRes
+    );
+    assert.equal(writeStreamClosedBeforeFinish, true);
+    assert.equal(uploadRes.statusCode, 500);
+    assert.equal(uploadRes.getJson().ok, false);
+    assert.match(uploadRes.getJson().error, /ENOSPC/);
+    assert.equal(fs.existsSync(path.join(tmpRoot, 'exports', 'enospc.webm')), false);
+    const leftover = fs.readdirSync(path.join(tmpRoot, 'exports')).filter((f) => f !== 'audio');
+    assert.deepEqual(leftover, []);
+  } finally {
+    await coreUploadErr.dispose();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
 
