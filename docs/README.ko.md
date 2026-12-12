@@ -173,6 +173,37 @@
 
 ---
 
+## Studio 미리보기 (데스크톱 및 모바일)
+
+<table>
+  <tr>
+    <td width="77%" align="center" valign="top">
+      <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./studio-desktop.gif" alt="데스크톱 Studio · 랑코어 · 캐릭터 선택, 표정 전환 및 메시 보기" width="100%" /></a><br/>
+      <strong>데스크톱 Studio</strong><br/>
+      <sub>랑코어 · 캐릭터 선택, 표정 전환 및 메시 보기 · <a href="./studio-desktop.png">원본 보기</a></sub>
+    </td>
+    <td width="23%" align="center" valign="top">
+      <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./studio-mobile.gif" alt="모바일 Studio · 소리 · 표정 패널" width="100%" /></a><br/>
+      <strong>모바일 Studio</strong><br/>
+      <sub>소리 · 표정 패널 · <a href="./studio-mobile.png">원본 보기</a></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="77%" align="center" valign="top">
+      <a href="./desktop-pet-preview.png"><img src="./desktop-pet-preview.png" alt="데스크톱 펫 · 클릭 통과 및 비율 유지 크기 조절을 지원하는 Windows 투명 오버레이" width="100%" /></a><br/>
+      <strong>데스크톱 펫</strong><br/>
+      <sub>클릭 통과 및 비율 유지 크기 조절을 지원하는 Windows 투명 오버레이</sub>
+    </td>
+    <td width="23%" align="center" valign="top">
+      <a href="./desktop-pet.gif"><img src="./desktop-pet.gif" alt="커서 추적 · 마우스 입력 시뮬레이션" width="100%" /></a><br/>
+      <strong>커서 추적</strong><br/>
+      <sub>마우스 입력 시뮬레이션</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 주요 기능
 
 - **Nano Banana 3 47파츠 정밀 분해**: 한쪽 눈당 7레이어 젤리 눈동자(스텐실 흰자 마스크, 홍채, 이중 하이라이트, 별빛 눈동자, 상/하 속눈썹, 쌍꺼풀, 미소 감은 눈), 6레이어 AIUEO + VBridger 입 구조, 귀 분리 얼굴 베이스 + 역/정 시차 귀·코, 다층 헤어, 발광 사이버 고양이 귀, 독립 양팔, 플리츠 스커트 및 리본.

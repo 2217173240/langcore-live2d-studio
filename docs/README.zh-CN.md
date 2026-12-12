@@ -187,19 +187,27 @@
 
 <table>
   <tr>
-    <td width="72%" align="center">
-      <img src="./studio-desktop.png" alt="桌面端 Live2D Studio" width="100%" /><br/>
-      <sub><strong>桌面端工作台</strong> — 47 拆件图层放大检视、Physics3 物理与本地 ARKit 52 面捕</sub>
+    <td width="77%" align="center" valign="top">
+      <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./studio-desktop.gif" alt="桌面端工作台 · 语核酱 · 角色选择、表情切换与线框预览" width="100%" /></a><br/>
+      <strong>桌面端工作台</strong><br/>
+      <sub>语核酱 · 角色选择、表情切换与线框预览 · <a href="./studio-desktop.png">查看原图</a></sub>
     </td>
-    <td width="28%" align="center">
-      <img src="./studio-mobile.png" alt="移动端 Live2D Studio" width="100%" /><br/>
-      <sub><strong>移动端工作台</strong> — 多点触控手势与非阻塞悬浮抽屉</sub>
+    <td width="23%" align="center" valign="top">
+      <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./studio-mobile.gif" alt="移动端工作台 · 索莉 · 表情抽屉" width="100%" /></a><br/>
+      <strong>移动端工作台</strong><br/>
+      <sub>索莉 · 表情抽屉 · <a href="./studio-mobile.png">查看原图</a></sub>
     </td>
   </tr>
   <tr>
-    <td colspan="2" align="center">
-      <img src="./desktop-pet-preview.png" alt="透明桌面浮窗（桌宠模式）" width="100%" /><br/>
-      <sub><strong>桌面浮窗（桌宠模式）</strong> — 无边框透明抠出置顶、像素级鼠标穿透、Ctrl+左键切换与后台不中断面捕</sub>
+    <td width="77%" align="center" valign="top">
+      <a href="./desktop-pet-preview.png"><img src="./desktop-pet-preview.png" alt="桌宠模式 · Windows 无边框透明浮窗，支持鼠标穿透和等比缩放" width="100%" /></a><br/>
+      <strong>桌宠模式</strong><br/>
+      <sub>Windows 无边框透明浮窗，支持鼠标穿透和等比缩放</sub>
+    </td>
+    <td width="23%" align="center" valign="top">
+      <a href="./desktop-pet.gif"><img src="./desktop-pet.gif" alt="鼠标跟随 · 模拟指针输入" width="100%" /></a><br/>
+      <strong>鼠标跟随</strong><br/>
+      <sub>模拟指针输入</sub>
     </td>
   </tr>
 </table>

@@ -173,6 +173,37 @@
 
 ---
 
+## Studio プレビュー（PC・モバイル）
+
+<table>
+  <tr>
+    <td width="77%" align="center" valign="top">
+      <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./studio-desktop.gif" alt="PC 版 Studio · 語核ちゃん · キャラクター選択、表情切り替え、メッシュ表示" width="100%" /></a><br/>
+      <strong>PC 版 Studio</strong><br/>
+      <sub>語核ちゃん · キャラクター選択、表情切り替え、メッシュ表示 · <a href="./studio-desktop.png">原寸画像</a></sub>
+    </td>
+    <td width="23%" align="center" valign="top">
+      <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./studio-mobile.gif" alt="モバイル版 Studio · ソリ · 表情パネル" width="100%" /></a><br/>
+      <strong>モバイル版 Studio</strong><br/>
+      <sub>ソリ · 表情パネル · <a href="./studio-mobile.png">原寸画像</a></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="77%" align="center" valign="top">
+      <a href="./desktop-pet-preview.png"><img src="./desktop-pet-preview.png" alt="デスクトップペット · Windows の透明な枠なしウィンドウ。クリック透過と縦横比を維持したサイズ変更に対応" width="100%" /></a><br/>
+      <strong>デスクトップペット</strong><br/>
+      <sub>Windows の透明な枠なしウィンドウ。クリック透過と縦横比を維持したサイズ変更に対応</sub>
+    </td>
+    <td width="23%" align="center" valign="top">
+      <a href="./desktop-pet.gif"><img src="./desktop-pet.gif" alt="カーソル追従 · ポインター入力のシミュレーション" width="100%" /></a><br/>
+      <strong>カーソル追従</strong><br/>
+      <sub>ポインター入力のシミュレーション</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 主な特徴
 
 - **Nano Banana 3 による 47 レイヤー精密パーツ分け**：片目 7 層のぷるぷる瞳構造（白目ステンシルマスク・虹彩・二重ハイライト・星目・上下まつ毛・二重線・笑顔閉じ目）、6 層 AIUEO＋VBridger 口構造、耳なし顔ベース＋逆視差の耳＋高視差の鼻、多層ヘア、発光サイバー猫耳、独立した両腕、プリーツスカート、揺れるリボン。

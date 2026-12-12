@@ -187,19 +187,27 @@ What the official template includes out of the box (`langcore.json`, schema v1):
 
 <table>
   <tr>
-    <td width="72%" align="center">
-      <img src="./docs/studio-desktop.png" alt="Desktop Live2D Studio" width="100%" /><br/>
-      <sub><strong>Desktop Studio</strong> — 47-part inspector, zoom lightbox, Physics3 & local ARKit 52</sub>
+    <td width="77%" align="center" valign="top">
+      <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./docs/studio-desktop.gif" alt="Desktop Studio · LangCore · Character picker, expressions and mesh view" width="100%" /></a><br/>
+      <strong>Desktop Studio</strong><br/>
+      <sub>LangCore · Character picker, expressions and mesh view · <a href="./docs/studio-desktop.png">Full resolution</a></sub>
     </td>
-    <td width="28%" align="center">
-      <img src="./docs/studio-mobile.png" alt="Mobile Live2D Studio" width="100%" /><br/>
-      <sub><strong>Mobile Studio</strong> — Multi-touch gestures & non-blocking sheets</sub>
+    <td width="23%" align="center" valign="top">
+      <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./docs/studio-mobile.gif" alt="Mobile Studio · Sori · Expression sheet" width="100%" /></a><br/>
+      <strong>Mobile Studio</strong><br/>
+      <sub>Sori · Expression sheet · <a href="./docs/studio-mobile.png">Full resolution</a></sub>
     </td>
   </tr>
   <tr>
-    <td colspan="2" align="center">
-      <img src="./docs/desktop-pet-preview.png" alt="Transparent Desktop Pet Mode" width="100%" /><br/>
-      <sub><strong>Desktop Pet Mode</strong> — Frameless transparent overlay with pixel click-through, Ctrl+Click lock, proportional resize & background-safe face tracking</sub>
+    <td width="77%" align="center" valign="top">
+      <a href="./docs/desktop-pet-preview.png"><img src="./docs/desktop-pet-preview.png" alt="Desktop Pet Mode · Frameless Windows overlay with click-through and proportional resizing" width="100%" /></a><br/>
+      <strong>Desktop Pet Mode</strong><br/>
+      <sub>Frameless Windows overlay with click-through and proportional resizing</sub>
+    </td>
+    <td width="23%" align="center" valign="top">
+      <a href="./docs/desktop-pet.gif"><img src="./docs/desktop-pet.gif" alt="Cursor tracking · Simulated pointer input" width="100%" /></a><br/>
+      <strong>Cursor tracking</strong><br/>
+      <sub>Simulated pointer input</sub>
     </td>
   </tr>
 </table>
