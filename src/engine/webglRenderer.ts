@@ -679,7 +679,6 @@ export class Live2DWebGLRenderer {
   private fClosedFactorR = 0;
   private fPoutBlend = 0;
   private fOpenAlpha = 0;
-  private fClosedMouthAlpha = 1;
   private fMouthScaleX = 1;
   private fMouthScaleY = 1;
   private fMouthShiftX = 0;
@@ -1088,18 +1087,17 @@ export class Live2DWebGLRenderer {
     yIn: number,
     depthParallax = 1,
     applyBreathLift = true
-  ): void {
-    const uwRaw = (this.fBodyPivotY - yIn) / this.fUpperSpan;
-    const uw = uwRaw < 0 ? 0 : uwRaw > 1.05 ? 1.05 : uwRaw;
+  ): number {
+    const uw = clamp((this.fBodyPivotY - yIn) / this.fUpperSpan, 0, 1.05);
     let nx = xIn + this.fBx * 16 * uw * depthParallax;
     const ny =
       yIn -
       this.fBy * 8.5 * uw * depthParallax -
       (applyBreathLift ? this.fBreath * 7.2 * uw : 0);
     nx = this.fBodyPivotX + (nx - this.fBodyPivotX) * (1 - Math.abs(this.fBx) * 0.05 * uw);
-    const uwRoll = 0.32 + 0.68 * uw;
-    const rollTheta = this.fBzRad * 0.52 * (uwRoll < 1 ? uwRoll : 1);
+    const rollTheta = this.fBzRad * 0.52 * Math.min(1, 0.32 + 0.68 * uw);
     this.rotate2DInPlace(nx, ny, this.fBodyPivotX, this.fBodyPivotY, rollTheta);
+    return rollTheta;
   }
 
   private applyHeadTransformInPlace(
@@ -1190,13 +1188,9 @@ export class Live2DWebGLRenderer {
     this.fUpperSpan = Math.max(1, this.fBodyPivotY - this.fHeadBase0Y);
 
     // 1. Live Neck Base & Body Roll
-    this.evalBodyPointInPlace(this.fNeckBase0X, this.fNeckBase0Y);
+    this.fLiveBodyRollAtNeck = this.evalBodyPointInPlace(this.fNeckBase0X, this.fNeckBase0Y);
     this.fLiveNeckBaseX = this.tmpX;
     this.fLiveNeckBaseY = this.tmpY;
-    const neckBaseUWRaw = (this.fBodyPivotY - this.fNeckBase0Y) / this.fUpperSpan;
-    const neckBaseUW = neckBaseUWRaw < 0 ? 0 : neckBaseUWRaw > 1.05 ? 1.05 : neckBaseUWRaw;
-    const neckRollW = 0.32 + 0.68 * neckBaseUW;
-    this.fLiveBodyRollAtNeck = this.fBzRad * 0.52 * (neckRollW < 1 ? neckRollW : 1);
 
     // 2. Live Head Joint at top of neck (0.00px disconnect!)
     this.fNeckRoll = this.fAzRad * 0.32;
@@ -1236,9 +1230,7 @@ export class Live2DWebGLRenderer {
     this.fClosedFactorR = lidClosure(this.fOpenR, this.fSmileR, this.expressive);
 
     if (this.expressive) this.fMouthOpen *= 1 - 0.96 * (p.ParamLipPress ?? 0);
-    const openT = this.expressive ? smoothstep01(0.045, 0.145, this.fMouthOpen) : smoothstep01(0.10, 0.16, this.fMouthOpen);
-    this.fOpenAlpha = openT;
-    this.fClosedMouthAlpha = 1 - openT;
+    this.fOpenAlpha = this.expressive ? smoothstep01(0.045, 0.145, this.fMouthOpen) : smoothstep01(0.10, 0.16, this.fMouthOpen);
     const poutDriver = Math.max(this.fMouthPucker, this.fMouthFunnel);
     this.fPoutBlend = this.expressive
       ? smoothstep01(0.66, 0.90, this.fMouthPucker) * (1 - smoothstep01(0.40, 0.75, this.fMouthOpen))
@@ -1273,9 +1265,7 @@ export class Live2DWebGLRenderer {
       this.fBustActive = false;
     }
 
-    // 4. Shared 4x4 Bezier Warp Grids (computed once per deformed frame)
-    this.faceWarpDx.fill(0);
-    this.faceWarpDy.fill(0);
+    // Each moving control point is overwritten every frame. Fixed points keep their initial zero.
     const puffX = this.fCheekPuff * 12.0;
     const jawDrop = this.fMouthOpen * 5.8;
     const turnCheek = this.fAx * (this.expressive ? 11 : 6.2);
@@ -1283,19 +1273,18 @@ export class Live2DWebGLRenderer {
     this.faceWarpDx[9] = -puffX * 0.3 + turnCheek;
     this.faceWarpDx[10] = puffX * 0.3 + turnCheek;
     this.faceWarpDx[11] = puffX + turnCheek * 0.65;
-    this.faceWarpDy[8] = this.fCheekPuff * 2.5;
-    this.faceWarpDy[11] = this.fCheekPuff * 2.5;
+    this.faceWarpDy[8] = this.faceWarpDy[11] = this.fCheekPuff * 2.5;
     this.faceWarpDx[12] = -puffX * 0.4 + turnCheek * 0.22;
     this.faceWarpDx[13] = this.faceWarpDx[14] = turnCheek * (this.expressive ? 1.18 : 0.18);
     this.faceWarpDx[15] = puffX * 0.4 + turnCheek * 0.22;
-    this.faceWarpDy[13] = jawDrop;
-    this.faceWarpDy[14] = jawDrop;
+    this.faceWarpDy[13] = this.faceWarpDy[14] = jawDrop;
 
-    this.backHairWarpDx.fill(0);
-    this.backHairWarpDy.fill(0);
     const s1 = p.ParamHairBack1 * 19;
     const s2 = p.ParamHairBack2 * 36;
     const breathSpread = this.fBreath * 5.2;
+    const sway1 = p.ParamSkirtSway * 16;
+    const sway2 = p.ParamSkirtSway * 34;
+    const flare = Math.abs(p.ParamSkirtSway) * 15 + this.fBreath * 4.0;
     for (let c = 0; c < 4; c++) {
       const side = (c - 1.5) / 1.5;
       this.backHairWarpDx[4 + c] = s1 * 0.5;
@@ -1303,15 +1292,6 @@ export class Live2DWebGLRenderer {
       this.backHairWarpDx[12 + c] = s2 + side * breathSpread;
       this.backHairWarpDy[8 + c] = -Math.abs(s1) * 0.14;
       this.backHairWarpDy[12 + c] = -Math.abs(s2) * 0.19;
-    }
-
-    this.skirtWarpDx.fill(0);
-    this.skirtWarpDy.fill(0);
-    const sway1 = p.ParamSkirtSway * 16;
-    const sway2 = p.ParamSkirtSway * 34;
-    const flare = Math.abs(p.ParamSkirtSway) * 15 + this.fBreath * 4.0;
-    for (let c = 0; c < 4; c++) {
-      const side = (c - 1.5) / 1.5;
       this.skirtWarpDx[4 + c] = sway1 * 0.45 + side * flare * 0.25;
       this.skirtWarpDx[8 + c] = sway1 * 0.95 + side * flare * 0.65;
       this.skirtWarpDx[12 + c] = sway2 + side * flare;
@@ -1489,7 +1469,7 @@ export class Live2DWebGLRenderer {
     // Blend mouth layers as a group so a vowel never reveals an unclipped tooth.
     const active = this.fOpenAlpha;
     let alpha = part.meta.opacity;
-    if (closed) alpha *= this.fClosedMouthAlpha;
+    if (closed) alpha *= 1 - active;
     else if (pout) alpha *= active * this.fPoutBlend;
     else if (role === PartRole.MOUTH_GENERIC) alpha *= Math.max(0.15, active);
     else {
