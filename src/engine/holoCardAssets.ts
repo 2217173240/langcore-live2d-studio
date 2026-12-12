@@ -5,18 +5,21 @@
 
 import type { HoloCardBgPreset, HoloCardFrameStyle } from '../types/live2d';
 import {
+  cardSourceSize,
+  clampCardAspect,
   classifyImportedCardFiles,
   computeSubjectAutoFitRect,
   normalizeAssetFilename,
   type AlphaBBox,
+  type CardSource,
 } from './holoCardMath';
 
 export interface ImportedHoloCardBundle {
   name: string;
   kind: 'holo-pack' | 'parallax-layers' | 'single-background' | 'single-character';
   aspect: number;
-  background: HTMLImageElement | HTMLCanvasElement | null;
-  character: HTMLImageElement | HTMLCanvasElement | null;
+  background: CardSource | null;
+  character: CardSource | null;
   ui: HTMLImageElement | null;
   structure: HTMLImageElement | null;
   backDataUrl: string | null;
@@ -25,13 +28,13 @@ export interface ImportedHoloCardBundle {
   dispose: () => void;
 }
 
-function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+function makeContext(w: number, h: number) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d');
   if (!ctx) throw new Error('2D canvas unavailable');
-  return [c, ctx];
+  return ctx;
 }
 
 type Paint = string | CanvasGradient;
@@ -39,6 +42,13 @@ type Paint = string | CanvasGradient;
 function colors(gradient: CanvasGradient, stops: [number, string][]) {
   for (const [position, color] of stops) gradient.addColorStop(position, color);
   return gradient;
+}
+
+function line(ctx: CanvasRenderingContext2D, x: number, y: number, endX: number, endY: number) {
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(endX, endY);
+  ctx.stroke();
 }
 
 function solidDisc(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, color: Paint) {
@@ -65,7 +75,7 @@ function frame(ctx: CanvasRenderingContext2D, inset: number, radius: number, pai
   ctx.stroke();
 }
 
-function seededRand(seed: number): () => number {
+function seededRand(seed: number) {
   let s = seed >>> 0;
   return () => {
     s = (s + 0x6d2b79f5) >>> 0;
@@ -80,18 +90,16 @@ function seededRand(seed: number): () => number {
  * non-transparent alpha bounding box and overall transparent pixel ratio.
  */
 export function scanSubjectAlphaMetrics(
-  source: HTMLCanvasElement | HTMLImageElement
+  source: CardSource
 ): { bbox: AlphaBBox | null; transparentRatio: number } {
-  const srcW = source instanceof HTMLImageElement ? source.naturalWidth || source.width : source.width;
-  const srcH = source instanceof HTMLImageElement ? source.naturalHeight || source.height : source.height;
+  const { width: srcW, height: srcH } = cardSourceSize(source);
   if (srcW <= 0 || srcH <= 0) return { bbox: null, transparentRatio: 0 };
 
   const probeMax = 256;
   const scale = Math.min(1, probeMax / Math.max(srcW, srcH));
   const pw = Math.max(1, Math.round(srcW * scale));
   const ph = Math.max(1, Math.round(srcH * scale));
-  const [, pctx] = makeCanvas(pw, ph);
-  pctx.clearRect(0, 0, pw, ph);
+  const pctx = makeContext(pw, ph);
   pctx.drawImage(source, 0, 0, pw, ph);
   const data = pctx.getImageData(0, 0, pw, ph).data;
 
@@ -100,11 +108,10 @@ export function scanSubjectAlphaMetrics(
   let maxX = -1;
   let maxY = -1;
   let transparentCount = 0;
-  const total = pw * ph;
 
-  for (let y = 0; y < ph; y++) {
-    for (let x = 0; x < pw; x++) {
-      const a = data[(y * pw + x) * 4 + 3];
+  for (let y = 0, i = 3; y < ph; y++) {
+    for (let x = 0; x < pw; x++, i += 4) {
+      const a = data[i];
       if (a < 200) transparentCount++;
       if (a > 18) {
         if (x < minX) minX = x;
@@ -122,7 +129,7 @@ export function scanSubjectAlphaMetrics(
   const invX = srcW / pw;
   const invY = srcH / ph;
   return {
-    transparentRatio: transparentCount / Math.max(1, total),
+    transparentRatio: transparentCount / (pw * ph),
     bbox: {
       minX: Math.max(0, Math.floor(minX * invX)),
       minY: Math.max(0, Math.floor(minY * invY)),
@@ -140,20 +147,18 @@ export function scanSubjectAlphaMetrics(
  * silhouette, and outputs a standardized straight-RGBA card master (`1000 x Math.round(1000*aspect)`).
  */
 export function normalizeSubjectToCardCanvas(
-  source: HTMLCanvasElement | HTMLImageElement,
+  source: CardSource,
   aspect = 1.4,
   outW = 1000,
   bbox = scanSubjectAlphaMetrics(source).bbox
 ): HTMLCanvasElement | null {
   if (!bbox) return null;
-  const outH = Math.round(outW * Math.max(0.75, Math.min(2.0, aspect)));
+  const outH = Math.round(outW * clampCardAspect(aspect));
   const rect = computeSubjectAutoFitRect(bbox, outW, outH);
-  const [out, ctx] = makeCanvas(outW, outH);
-  ctx.clearRect(0, 0, outW, outH);
-  ctx.imageSmoothingEnabled = true;
+  const ctx = makeContext(outW, outH);
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, rect.sx, rect.sy, rect.sw, rect.sh, rect.dx, rect.dy, rect.dw, rect.dh);
-  return out;
+  return ctx.canvas;
 }
 
 /**
@@ -163,7 +168,7 @@ export function normalizeSubjectToCardCanvas(
 export function buildHoloBackgroundCanvas(preset: Exclude<HoloCardBgPreset, 'custom'>): HTMLCanvasElement {
   const W = 1000;
   const H = 1400;
-  const [c, ctx] = makeCanvas(W, H);
+  const ctx = makeContext(W, H);
 
   const wash = (gradient: CanvasGradient, stops: [number, string][]) => {
     ctx.fillStyle = colors(gradient, stops);
@@ -173,7 +178,7 @@ export function buildHoloBackgroundCanvas(preset: Exclude<HoloCardBgPreset, 'cus
     wash(ctx.createLinearGradient(0, 0, W, H), [
       [0, 'rgba(224, 244, 255, 0.10)'], [0.5, 'rgba(186, 230, 253, 0.03)'], [1, 'rgba(240, 249, 255, 0.10)'],
     ]);
-    return c;
+    return ctx.canvas;
   }
 
   if (preset === 'sakura_shrine') {
@@ -184,11 +189,10 @@ export function buildHoloBackgroundCanvas(preset: Exclude<HoloCardBgPreset, 'cus
     // Warm golden moon halo behind upper card
     const mx = W * 0.62;
     const my = H * 0.34;
-    const halo = ctx.createRadialGradient(mx, my, 20, mx, my, 340);
-    halo.addColorStop(0, 'rgba(255, 248, 220, 0.92)');
-    halo.addColorStop(0.24, 'rgba(251, 191, 212, 0.42)');
-    halo.addColorStop(0.55, 'rgba(167, 139, 250, 0.16)');
-    halo.addColorStop(1, 'rgba(16, 12, 41, 0)');
+    const halo = colors(ctx.createRadialGradient(mx, my, 20, mx, my, 340), [
+      [0, 'rgba(255, 248, 220, 0.92)'], [0.24, 'rgba(251, 191, 212, 0.42)'],
+      [0.55, 'rgba(167, 139, 250, 0.16)'], [1, 'rgba(16, 12, 41, 0)'],
+    ]);
     solidDisc(ctx, mx, my, 340, halo);
     solidDisc(ctx, mx, my, 88, '#fff9e6');
     // Soft pink sakura clouds & petals scattered across the oversized canvas
@@ -217,7 +221,7 @@ export function buildHoloBackgroundCanvas(preset: Exclude<HoloCardBgPreset, 'cus
       const color = `rgba(255, 244, 228, ${0.25 + rand() * 0.7})`;
       solidDisc(ctx, rand() * W, rand() * H * 0.72, 1 + rand() * 2.2, color);
     }
-    return c;
+    return ctx.canvas;
   }
 
   if (preset === 'cyber_holo') {
@@ -234,18 +238,8 @@ export function buildHoloBackgroundCanvas(preset: Exclude<HoloCardBgPreset, 'cus
     // Perspective cyber grid lines
     ctx.strokeStyle = 'rgba(95, 211, 243, 0.16)';
     ctx.lineWidth = 1.5;
-    for (let x = 0; x <= W; x += 48) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, H);
-      ctx.stroke();
-    }
-    for (let y = 0; y <= H; y += 48) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
-      ctx.stroke();
-    }
+    for (let x = 0; x <= W; x += 48) line(ctx, x, 0, x, H);
+    for (let y = 0; y <= H; y += 48) line(ctx, 0, y, W, y);
 
     // Concentric holographic telemetry rings behind center
     const cx = W * 0.5;
@@ -262,7 +256,7 @@ export function buildHoloBackgroundCanvas(preset: Exclude<HoloCardBgPreset, 'cus
       ctx.fillStyle = i % 2 === 0 ? 'rgba(125, 211, 252, 0.65)' : 'rgba(244, 114, 182, 0.55)';
       ctx.fillRect(nx, ny, 3 + rand() * 5, 3 + rand() * 5);
     }
-    return c;
+    return ctx.canvas;
   }
 
   // Default: prism_cosmos (星轨琉璃 / Astral Prism)
@@ -294,10 +288,9 @@ export function buildHoloBackgroundCanvas(preset: Exclude<HoloCardBgPreset, 'cus
   ctx.lineWidth = 1.5;
   for (let i = 0; i < 8; i++) {
     const ang = (i * Math.PI) / 4;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(ang) * 90, cy + Math.sin(ang) * 90);
-    ctx.lineTo(cx + Math.cos(ang) * 345, cy + Math.sin(ang) * 345);
-    ctx.stroke();
+    const cos = Math.cos(ang);
+    const sin = Math.sin(ang);
+    line(ctx, cx + cos * 90, cy + sin * 90, cx + cos * 345, cy + sin * 345);
   }
   ctx.restore();
 
@@ -311,7 +304,7 @@ export function buildHoloBackgroundCanvas(preset: Exclude<HoloCardBgPreset, 'cus
       : `rgba(224, 242, 254, ${0.25 + rand() * 0.7})`;
     solidDisc(ctx, sx, sy, sr, color);
   }
-  return c;
+  return ctx.canvas;
 }
 
 /**
@@ -326,10 +319,10 @@ export function buildHoloUiFrameCanvas(
 ): HTMLCanvasElement {
   const W = 1000;
   const H = 1400;
-  const [c, ctx] = makeCanvas(W, H);
-  if (style === 'none') return c;
-  const drawBorder = part === 'full' || part === 'border';
-  const drawPlaque = part === 'full' || part === 'plaque';
+  const ctx = makeContext(W, H);
+  if (style === 'none') return ctx.canvas;
+  const drawBorder = part !== 'plaque';
+  const drawPlaque = part !== 'border';
 
   const badge = (x: number, y: number, w: number, h: number, r: number, fill: Paint, edge: Paint, weight: number) => {
     ctx.fillStyle = fill;
@@ -361,7 +354,7 @@ export function buildHoloUiFrameCanvas(
       text(characterName, 94, H - 104, '700 34px ' + sans, '#f8fafc');
       text('LIVE2D · 3D', W - 94, H - 104, '600 18px ' + mono, 'rgba(186, 230, 253, 0.9)', 'right');
     }
-    return c;
+    return ctx.canvas;
   }
 
   if (style === 'cyber') {
@@ -381,7 +374,7 @@ export function buildHoloUiFrameCanvas(
       text(characterName, 82, H - 134, '800 42px ' + sans, '#ffffff');
       text(subtitle.slice(0, 34), 82, H - 90, '500 22px ' + sans, '#93c5fd');
     }
-    return c;
+    return ctx.canvas;
   }
 
   const gold = colors(ctx.createLinearGradient(0, 0, W, H), [
@@ -391,7 +384,7 @@ export function buildHoloUiFrameCanvas(
     frame(ctx, 20, 38, gold, 14);
     frame(ctx, 40, 26, 'rgba(254, 243, 199, 0.65)', 2.5);
     // Corner diamond filigree ornaments
-    const drawCornerDiamond = (cx: number, cy: number) => {
+    for (const cy of [46, H - 46]) for (const cx of [46, W - 46]) {
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(Math.PI / 4);
@@ -400,11 +393,7 @@ export function buildHoloUiFrameCanvas(
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(-5, -5, 10, 10);
       ctx.restore();
-    };
-    drawCornerDiamond(46, 46);
-    drawCornerDiamond(W - 46, 46);
-    drawCornerDiamond(46, H - 46);
-    drawCornerDiamond(W - 46, H - 46);
+    }
 
     badge(58, 56, 152, 54, 27, 'rgba(13, 19, 38, 0.84)', gold, 3);
     text('SSR', 134, 84, '900 28px Georgia, "Times New Roman", serif', '#fde68a', 'center');
@@ -422,7 +411,7 @@ export function buildHoloUiFrameCanvas(
     text(subtitle.slice(0, 34), 88, H - 88, '600 21px ' + sans, 'rgba(253, 230, 138, 0.9)');
     text('LIVE2D HOLO', W - 88, H - 148, '700 18px ' + mono, 'rgba(186, 230, 253, 0.85)', 'right');
   }
-  return c;
+  return ctx.canvas;
 }
 
 /**
@@ -431,40 +420,29 @@ export function buildHoloUiFrameCanvas(
 export function buildHoloCardBackDataUrl(title = 'LIVE2D STUDIO'): string {
   const W = 700;
   const H = 980;
-  const [c, ctx] = makeCanvas(W, H);
+  const ctx = makeContext(W, H);
 
-  const bg = ctx.createRadialGradient(W * 0.5, H * 0.5, 40, W * 0.5, H * 0.5, H * 0.72);
-  bg.addColorStop(0, '#182b68');
-  bg.addColorStop(0.55, '#0e1940');
-  bg.addColorStop(1, '#070c22');
-  ctx.fillStyle = bg;
+  const cx = W * 0.5;
+  const cy = H * 0.5;
+  ctx.fillStyle = colors(ctx.createRadialGradient(cx, cy, 40, cx, cy, H * 0.72), [
+    [0, '#182b68'], [0.55, '#0e1940'], [1, '#070c22'],
+  ]);
   ctx.fillRect(0, 0, W, H);
-
-  const gold = ctx.createLinearGradient(0, 0, W, H);
-  gold.addColorStop(0, '#fef08a');
-  gold.addColorStop(0.35, '#d4af37');
-  gold.addColorStop(0.68, '#fffbeb');
-  gold.addColorStop(1, '#b8860b');
+  const gold = colors(ctx.createLinearGradient(0, 0, W, H), [
+    [0, '#fef08a'], [0.35, '#d4af37'], [0.68, '#fffbeb'], [1, '#b8860b'],
+  ]);
 
   // Subtle geometric diamond lattice background
   ctx.strokeStyle = 'rgba(212, 175, 55, 0.08)';
   ctx.lineWidth = 1;
   for (let i = -H; i < W + H; i += 36) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i + H, H);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i - H, H);
-    ctx.stroke();
+    line(ctx, i, 0, i + H, H);
+    line(ctx, i, 0, i - H, H);
   }
 
   frame(ctx, 24, 30, gold, 10);
   frame(ctx, 42, 20, 'rgba(253, 230, 138, 0.55)', 2);
   // Central celestial emblem
-  const cx = W * 0.5;
-  const cy = H * 0.5;
   ctx.save();
   ctx.translate(cx, cy);
 
@@ -489,10 +467,9 @@ export function buildHoloCardBackDataUrl(title = 'LIVE2D STUDIO'): string {
   }
 
   // Center jewel
-  const gem = ctx.createRadialGradient(-8, -8, 4, 0, 0, 38);
-  gem.addColorStop(0, '#e0f2fe');
-  gem.addColorStop(0.55, '#38bdf8');
-  gem.addColorStop(1, '#1d4ed8');
+  const gem = colors(ctx.createRadialGradient(-8, -8, 4, 0, 0, 38), [
+    [0, '#e0f2fe'], [0.55, '#38bdf8'], [1, '#1d4ed8'],
+  ]);
   solidDisc(ctx, 0, 0, 36, gem);
   ctx.strokeStyle = gold;
   ctx.lineWidth = 4;
@@ -507,10 +484,10 @@ export function buildHoloCardBackDataUrl(title = 'LIVE2D STUDIO'): string {
   ctx.fillText('✦  ' + title.toUpperCase() + '  ✦', cx, 118);
   ctx.fillText('✦  HOLOGRAPHIC EDITION  ✦', cx, H - 118);
 
-  return c.toDataURL('image/png');
+  return ctx.canvas.toDataURL('image/png');
 }
 
-async function loadImageUrl(url: string): Promise<HTMLImageElement> {
+async function loadImageUrl(url: string) {
   const image = new Image();
   image.src = url;
   await image.decode();
@@ -533,6 +510,7 @@ async function optionalMetadata(file: File | undefined): Promise<CardMetadata> {
     throw error;
   }
 }
+
 /**
  * Imports local files from either:
  * 1. `LerSent001/holo-card` (4 layers: `character`, `background`, `ui`, `structure`, optional `back`/`manifest.json`)
@@ -573,57 +551,58 @@ export async function importHoloCardFiles(files: readonly File[]): Promise<Impor
 
   try {
     if (classified.kind === 'holo-pack') {
-      const [character, background, ui, structure] = await Promise.all([
-        loadByPath(classified.character),
-        loadByPath(classified.background),
-        loadByPath(classified.ui),
-        loadByPath(classified.structure),
-      ]);
+      const [character, background, ui, structure] = await Promise.all(
+        [classified.character, classified.background, classified.ui, classified.structure].map(loadByPath)
+      );
       const refImg = character ?? background ?? ui;
       if (!refImg) throw new Error('NO_VALID_IMAGES');
       const aspect = refImg.naturalWidth > 0 ? refImg.naturalHeight / refImg.naturalWidth : 1.4;
 
       return {
         ...defaults, background, character, ui, structure,
-        aspect: Math.max(0.75, Math.min(2.0, aspect)),
+        aspect: clampCardAspect(aspect),
         backDataUrl: imageUrl(classified.back),
       };
     }
 
     if (classified.kind === 'parallax-layers') {
-      const byBase = new Map(classified.parallaxLayers.map(p => [normalizeAssetFilename(p).toLowerCase(), p]));
-      const orderedNames: string[] = [];
+      const names = classified.parallaxLayers;
       const zByPath = new Map<string, number>();
-      if (Array.isArray(layers)) {
+      const order: string[] = [];
+      if (Array.isArray(layers) && layers.length) {
+        const byBase = new Map(names.map(p => [normalizeAssetFilename(p).toLowerCase(), p]));
         for (const item of layers) {
           if (typeof item?.file !== 'string') continue;
           const path = byBase.get(normalizeAssetFilename(item.file).toLowerCase());
           if (!path) continue;
-          orderedNames.push(path);
+          order.push(path);
           if (typeof item.z === 'number' && Number.isFinite(item.z)) zByPath.set(path, item.z);
         }
       }
-      if (orderedNames.length === 0) orderedNames.push(...classified.parallaxLayers);
-      const loadedLayers: Array<{ image: HTMLImageElement; z: number }> = [];
-      for (let i = 0; i < orderedNames.length; i++) {
-        const img = await loadByPath(orderedNames[i]);
-        if (!img) continue;
-        const fallbackZ = Math.round(2400 - (i / Math.max(1, orderedNames.length - 1)) * 1600);
-        loadedLayers.push({ image: img, z: zByPath.get(orderedNames[i]) ?? fallbackZ });
+      const ordered = order.length ? order : names;
+      if (!ordered.length) throw new Error('NO_VALID_IMAGES');
+
+      const loadedLayers = defaults.parallaxLayers;
+      const steps = Math.max(1, ordered.length - 1);
+      for (const [i, path] of ordered.entries()) {
+        const image = await loadByPath(path);
+        if (!image) throw new Error('NO_VALID_IMAGES');
+        const z = zByPath.get(path) ?? Math.round(2400 - (i / steps) * 1600);
+        loadedLayers.push({ image, z });
       }
-      if (loadedLayers.length === 0) throw new Error('NO_VALID_IMAGES');
 
       // Also build a clean composited fallback plate for offline HTML export
       const first = loadedLayers[0].image;
-      const [comp, compCtx] = makeCanvas(
+      const compCtx = makeContext(
         Math.min(1200, first.naturalWidth || 1000),
         Math.min(1680, first.naturalHeight || 1400)
       );
+      const comp = compCtx.canvas;
       for (const layer of loadedLayers) {
         compCtx.drawImage(layer.image, 0, 0, comp.width, comp.height);
       }
 
-      return { ...defaults, background: comp, parallaxLayers: loadedLayers };
+      return { ...defaults, background: comp };
     }
 
     const image = await loadByPath(classified.background);

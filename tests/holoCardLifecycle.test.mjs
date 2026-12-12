@@ -6,7 +6,9 @@ import { PNG } from 'pngjs';
 import { buildStandaloneHoloCardHtml } from '../src/engine/holoCardExport.ts';
 import {
   canReuseCardFrame,
+  classifyImportedCardFiles,
   computeCardSourceCrop,
+  sortParallaxLayerFiles,
   stepCardOrientation,
 } from '../src/engine/holoCardMath.ts';
 
@@ -22,6 +24,29 @@ test('sealed card stops only after settling, wakes on drag, source change or ref
     assert.equal(canReuseCardFrame(pose, true, false, true), false);
     pose.ty += 12;
     assert.equal(idle(), false);
+  }
+});
+
+test('holo imports preserve the original paths while matching alternate roles and excluding QA output', () => {
+  const parts = ['A\\Fg.WeBp', 'A/BG.jpg', 'A/Frame.PNG', 'A/Contours.png', 'A/card-back.jpeg'];
+  const result = classifyImportedCardFiles([...parts, 'A/QA/char.png', 'A\\qa\\frame.png', 'constructor.png']);
+  assert.equal(result.kind, 'holo-pack');
+  assert.deepEqual([result.character, result.background, result.ui, result.structure, result.back], parts);
+  assert.deepEqual(Object.keys(result).sort(), ['back', 'background', 'character', 'kind', 'parallaxLayers', 'structure', 'ui']);
+  const names = ['x/L10.png', 'x/L2.png', 'x/L02.png', 'x/L1.png'];
+  assert.deepEqual(sortParallaxLayerFiles(names), ['x/L1.png', 'x/L02.png', 'x/L2.png', 'x/L10.png']);
+  assert.equal(names[0], 'x/L10.png');
+});
+
+test('exported flat cards default to a useful thickness when switching modes and keep the minimum for explicit slabs', async () => {
+  const image = await readFile(new URL('../public/model/avatar.png', import.meta.url));
+  const characterDataUrl = 'data:image/png;base64,' + image.toString('base64');
+  for (const [displayMode, thickness, expected] of [['flat', 0, 28], ['slab', 0, 8], ['slab', 99, 48], ['flat', 17.3, 17]]) {
+    const html = buildStandaloneHoloCardHtml({
+      name: '语核酱', displayMode, characterDataUrl, thickness, depth: 0, contourGlow: NaN, foilPower: 1, aspect: 1.4,
+    });
+    assert.equal(html.match(/<output for="thickness"[^>]*>([^<]+)/)?.[1], expected + 'mm');
+    assert.equal(html.match(/<output for="glow"[^>]*>([^<]+)/)?.[1], '0.45×');
   }
 });
 

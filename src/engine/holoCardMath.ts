@@ -52,25 +52,15 @@ function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-export function clampHoloDepth(depth: number): number {
-  if (!Number.isFinite(depth)) return 0;
-  return clamp(depth, -3, 3);
+function finite(value: number, fallback = 0) {
+  return Number.isFinite(value) ? value : fallback;
 }
 
-export function clampContourGlow(glow: number): number {
-  if (!Number.isFinite(glow)) return 0.15;
-  return clamp(glow, 0, 3);
-}
-
-export function clampFoilPower(power: number): number {
-  if (!Number.isFinite(power)) return 1.0;
-  return clamp(power, 0, 1.5);
-}
-
-export function clampHoloThickness(thicknessMm: number): number {
-  if (!Number.isFinite(thicknessMm)) return 28;
-  return clamp(thicknessMm, 0, 48);
-}
+export const clampHoloDepth = (depth: number) => clamp(finite(depth), -3, 3);
+export const clampContourGlow = (glow: number) => clamp(finite(glow, 0.15), 0, 3);
+export const clampFoilPower = (power: number) => clamp(finite(power, 1), 0, 1.5);
+export const clampHoloThickness = (mm: number) => clamp(finite(mm, 28), 0, 48);
+export const clampCardAspect = (aspect: number) => clamp(finite(aspect, 1.4), 0.75, 2);
 
 export interface VolumetricSlabLayout {
   volumetric: boolean;
@@ -100,7 +90,7 @@ export function computeVolumetricSlabLayout(input: {
 }): VolumetricSlabLayout {
   const thicknessMm = clampHoloThickness(input.thicknessMm);
   const depth = clampHoloDepth(input.depth);
-  const safeW = Number.isFinite(input.cardWidthPx) ? clamp(input.cardWidthPx, 180, 480) : 340;
+  const safeW = clamp(finite(input.cardWidthPx, 340), 180, 480);
   const slabPx = thicknessMm <= 0.25 ? 0 : thicknessMm * (safeW / 290);
   const halfSlabPx = slabPx * 0.5;
   const volumetric = slabPx >= 1;
@@ -120,36 +110,24 @@ export function computeVolumetricSlabLayout(input: {
     };
   }
 
-  const backPlateZ = -halfSlabPx;
-  const backdropZ = -halfSlabPx + Math.min(2.2, slabPx * 0.08);
-  const frontGlassZ = halfSlabPx;
-
+  // Recess inside the shadowbox or rise past the front glass by a depth-scaled amount.
+  const pane = halfSlabPx + 1.5;
+  const t = depth / 3;
   let characterZ: number;
-  if (depth <= 0) {
-    // Recessed inside the crystal shadowbox chamber (-halfSlabPx+3 .. 0)
-    const innerSpan = Math.max(2, halfSlabPx - 3.5);
-    characterZ = (depth / 3) * innerSpan;
-  } else {
-    // Rises from mid-chamber through front crystal glass and floats physically in front of the slab
-    const t = depth / 3;
-    const popOutReach = Math.max(14, slabPx * 0.72);
-    characterZ = t < 0.3
-      ? (t / 0.3) * (halfSlabPx + 1.5)
-      : halfSlabPx + 1.5 + ((t - 0.3) / 0.7) * popOutReach;
-  }
-
-  const plaqueZ = depth > 0 ? Math.max(frontGlassZ + 1.5, characterZ + 2.5) : frontGlassZ + 0.9;
+  if (t <= 0) characterZ = t * Math.max(2, halfSlabPx - 3.5);
+  else if (t < 0.3) characterZ = (t / 0.3) * pane;
+  else characterZ = pane + ((t - 0.3) / 0.7) * Math.max(14, slabPx * 0.72);
 
   return {
     volumetric: true,
     thicknessMm,
     slabPx,
     halfSlabPx,
-    backPlateZ,
-    backdropZ,
-    frontGlassZ,
+    backPlateZ: -halfSlabPx,
+    backdropZ: -halfSlabPx + Math.min(2.2, slabPx * 0.08),
+    frontGlassZ: halfSlabPx,
     characterZ,
-    plaqueZ,
+    plaqueZ: depth > 0 ? Math.max(pane, characterZ + 2.5) : halfSlabPx + 0.9,
     extrusionStrength: clamp(thicknessMm / 48, 0, 1),
   };
 }
@@ -160,16 +138,11 @@ export function computeVolumetricSlabLayout(input: {
  */
 export function computeParallaxLayerZOffsets(layerCount: number, halfSlabPx: number): number[] {
   if (!Number.isFinite(layerCount) || layerCount <= 0) return [];
-  const half = Number.isFinite(halfSlabPx) ? Math.max(0, halfSlabPx) : 0;
+  const half = Math.max(0, finite(halfSlabPx));
   const zMin = -half + Math.min(2, half * 0.15);
   const zMax = half * 0.28;
-  if (layerCount === 1) return [zMin];
-  const out: number[] = [];
-  for (let i = 0; i < layerCount; i++) {
-    const frac = i / (layerCount - 1);
-    out.push(zMin + (zMax - zMin) * frac);
-  }
-  return out;
+  const intervals = layerCount === 1 ? 1 : layerCount - 1;
+  return Array.from({ length: Math.ceil(layerCount) }, (_, i) => zMin + (zMax - zMin) * (i / intervals));
 }
 
 export interface SlabFaceLighting {
@@ -196,49 +169,36 @@ export function computeSlabFaceLighting(
   rotYDeg: number,
   depthSeparationPx = 20
 ): SlabFaceLighting {
-  const rx = Number.isFinite(rotXDeg) ? (rotXDeg * Math.PI) / 180 : 0;
-  const ry = Number.isFinite(rotYDeg) ? (rotYDeg * Math.PI) / 180 : 0;
+  const rx = radians(rotXDeg);
+  const ry = radians(rotYDeg);
   const sx = Math.sin(rx);
-  const cx = Math.cos(rx);
   const sy = Math.sin(ry);
-  const cy = Math.cos(ry);
+  const lift = Math.max(0, -sx);
+  const sep = clamp(finite(depthSeparationPx, 20), 4, 72);
 
-  const frontDot = cx * cy;
-  const glassSheenPct = clamp(50 + sy * 44 - sx * 28, 4, 96);
-
-  // Key light from upper-left-front; side brightness intensifies as that edge catches light
-  const rightLight = clamp(0.32 + Math.max(0, -sy) * 0.58 + Math.max(0, -sx) * 0.15, 0.18, 1);
-  const leftLight = clamp(0.36 + Math.max(0, sy) * 0.56 + Math.max(0, -sx) * 0.18, 0.18, 1);
-  const topLight = clamp(0.45 + Math.max(0, -sx) * 0.52, 0.2, 1);
-  const bottomLight = clamp(0.28 + Math.max(0, sx) * 0.56, 0.16, 1);
-
-  const sep = clamp(Number.isFinite(depthSeparationPx) ? depthSeparationPx : 20, 4, 72);
-  const shadowOffsetX = clamp(6 - sy * sep * 0.55, -26, 26);
-  const shadowOffsetY = clamp(8 + sx * sep * 0.55, -24, 28);
-
+  // Key light from upper-left-front. Side brightness increases towards the light.
   return {
-    frontDot,
-    glassSheenPct,
-    leftLight,
-    rightLight,
-    topLight,
-    bottomLight,
-    shadowOffsetX,
-    shadowOffsetY,
+    frontDot: Math.cos(rx) * Math.cos(ry),
+    glassSheenPct: clamp(50 + sy * 44 - sx * 28, 4, 96),
+    leftLight: clamp(0.36 + Math.max(0, sy) * 0.56 + lift * 0.18, 0.18, 1),
+    rightLight: clamp(0.32 + Math.max(0, -sy) * 0.58 + lift * 0.15, 0.18, 1),
+    topLight: clamp(0.45 + lift * 0.52, 0.2, 1),
+    bottomLight: clamp(0.28 + Math.max(0, sx) * 0.56, 0.16, 1),
+    shadowOffsetX: clamp(6 - sy * sep * 0.55, -26, 26),
+    shadowOffsetY: clamp(8 + sx * sep * 0.55, -24, 28),
   };
 }
 
-/**
- * Converts card CSS rotation angles (`rotXDeg`, `rotYDeg`) into the shader's
- * view parallax vector `(viewX, viewY)` matching `LerSent001/holo-card/renderer.js`.
- */
-export function computeHoloViewVector(
-  rotXDeg: number,
-  rotYDeg: number
-): { viewX: number; viewY: number } {
-  const vx = Number.isFinite(rotYDeg) ? Math.sin((rotYDeg * Math.PI) / 180) * 0.65 : 0;
-  const vy = Number.isFinite(rotXDeg) ? Math.sin((rotXDeg * Math.PI) / 180) * 0.65 : 0;
-  return { viewX: vx, viewY: vy };
+function radians(degrees: number) {
+  return finite(degrees) * Math.PI / 180;
+}
+
+/** Convert the CSS rotation angles to the shader's parallax vector. */
+export function computeHoloViewVector(rotXDeg: number, rotYDeg: number) {
+  return {
+    viewX: Math.sin(radians(rotYDeg)) * 0.65,
+    viewY: Math.sin(radians(rotXDeg)) * 0.65,
+  };
 }
 
 /**
@@ -247,15 +207,14 @@ export function computeHoloViewVector(
  */
 export function isHoloCardFrontVisible(rotXDeg: number, rotYDeg: number): boolean {
   if (!Number.isFinite(rotXDeg) || !Number.isFinite(rotYDeg)) return true;
-  return Math.cos((rotYDeg * Math.PI) / 180) * Math.cos((rotXDeg * Math.PI) / 180) > 0.001;
+  return Math.cos(radians(rotYDeg)) * Math.cos(radians(rotXDeg)) > 0.001;
 }
 
 /**
  * Snaps an arbitrary dragged Y rotation angle to the nearest 180° flip face (`0, 180, -180, 360...`).
  */
 export function snapCardFlipBase(rotYDeg: number): number {
-  if (!Number.isFinite(rotYDeg)) return 0;
-  return Math.round(rotYDeg / 180) * 180;
+  return Math.round(finite(rotYDeg) / 180) * 180;
 }
 
 /**
@@ -267,26 +226,11 @@ export function computeArtAspectScale(
   srcH: number,
   cardAspect: number
 ): { scaleX: number; scaleY: number } {
-  if (
-    !Number.isFinite(srcW) ||
-    !Number.isFinite(srcH) ||
-    !Number.isFinite(cardAspect) ||
-    srcW <= 0 ||
-    srcH <= 0 ||
-    cardAspect <= 0
-  ) {
-    return { scaleX: 1, scaleY: 1 };
-  }
   const srcAspect = srcH / srcW;
-  if (Math.abs(srcAspect - cardAspect) < 0.005) {
+  if (finite(srcW) <= 0 || finite(srcH) <= 0 || finite(cardAspect) <= 0 || Math.abs(srcAspect - cardAspect) < 0.005) {
     return { scaleX: 1, scaleY: 1 };
   }
-  if (srcAspect < cardAspect) {
-    // Wider source (e.g. desktop 16:10 canvas) -> crop left/right cleanly
-    return { scaleX: srcAspect / cardAspect, scaleY: 1 };
-  }
-  // Taller source (e.g. tall mobile portrait canvas) -> crop top/bottom cleanly
-  return { scaleX: 1, scaleY: cardAspect / srcAspect };
+  return { scaleX: Math.min(1, srcAspect / cardAspect), scaleY: Math.min(1, cardAspect / srcAspect) };
 }
 
 /**
@@ -324,11 +268,9 @@ export function computeCardTiltFromTracking(input: {
       tiltY: clamp(input.headYawDeg * 1.05, -32, 32),
     };
   }
-  const px = clamp(Number.isFinite(input.pointerNormX) ? input.pointerNormX : 0, -1, 1);
-  const py = clamp(Number.isFinite(input.pointerNormY) ? input.pointerNormY : 0, -1, 1);
   return {
-    tiltX: py * 20,
-    tiltY: px * 30,
+    tiltX: clamp(finite(input.pointerNormY), -1, 1) * 20,
+    tiltY: clamp(finite(input.pointerNormX), -1, 1) * 30,
   };
 }
 
@@ -336,7 +278,7 @@ export function computeCardTiltFromTracking(input: {
  * Advances the card's damped 3D spring orientation frame-rate independently.
  */
 export function stepCardOrientation(pose: HoloCardPose, dtSec: number): HoloCardPose {
-  const dt = clamp(Number.isFinite(dtSec) ? dtSec : 0.016, 0.001, 0.05);
+  const dt = clamp(finite(dtSec, 0.016), 0.001, 0.05);
   // Matches holo-card's ~0.115/frame @ 60fps exponential damping
   const alpha = 1 - Math.exp(-7.4 * dt);
   return {
@@ -352,10 +294,18 @@ export function canReuseCardFrame(pose: HoloCardPose, staticSource: boolean, aut
     Math.abs(pose.tx - pose.x) < 1e-7 && Math.abs(pose.ty - pose.y) < 1e-7;
 }
 
-/** Centered crop shared by off-line PNG capture and the live shadow. */
-export function computeCardSourceCrop(source: HTMLCanvasElement | HTMLImageElement, aspect: number) {
-  const w = 'naturalWidth' in source ? source.naturalWidth || source.width : source.width;
-  const h = 'naturalHeight' in source ? source.naturalHeight || source.height : source.height;
+export type CardSource = HTMLCanvasElement | HTMLImageElement;
+
+/** Canvas dimensions reflect its backing store. Imported images may have CSS sizes. */
+export function cardSourceSize(source: CardSource) {
+  return 'naturalWidth' in source
+    ? { width: source.naturalWidth || source.width, height: source.naturalHeight || source.height }
+    : source;
+}
+
+/** Centered crop shared by offline PNG capture and the live shadow. */
+export function computeCardSourceCrop(source: CardSource, aspect: number) {
+  const { width: w, height: h } = cardSourceSize(source);
   const sw = Math.min(w, h / aspect);
   const sh = Math.min(h, w * aspect);
   return { sx: (w - sw) / 2, sy: (h - sh) / 2, sw, sh };
@@ -392,17 +342,14 @@ export function computeSubjectAutoFitRect(
   outW: number,
   outH: number
 ): SubjectAutoFitRect {
-  const safeSrcW = Math.max(1, bbox.srcW);
-  const safeSrcH = Math.max(1, bbox.srcH);
-  const sx = clamp(Math.floor(bbox.minX), 0, safeSrcW - 1);
-  const sy = clamp(Math.floor(bbox.minY), 0, safeSrcH - 1);
-  const maxX = clamp(Math.ceil(bbox.maxX), sx, safeSrcW - 1);
-  const maxY = clamp(Math.ceil(bbox.maxY), sy, safeSrcH - 1);
-  const sw = Math.max(1, maxX - sx + 1);
-  const sh = Math.max(1, maxY - sy + 1);
-
-  const bottomMarginPx = Math.max(6, Math.round(safeSrcH * 0.045));
-  const bottomGrounded = maxY >= safeSrcH - 1 - bottomMarginPx;
+  const right = Math.max(1, bbox.srcW) - 1;
+  const bottom = Math.max(1, bbox.srcH) - 1;
+  const sx = clamp(Math.floor(bbox.minX), 0, right);
+  const sy = clamp(Math.floor(bbox.minY), 0, bottom);
+  const maxY = clamp(Math.ceil(bbox.maxY), sy, bottom);
+  const sw = clamp(Math.ceil(bbox.maxX), sx, right) - sx + 1;
+  const sh = maxY - sy + 1;
+  const bottomGrounded = maxY >= bottom - Math.max(6, Math.round((bottom + 1) * 0.045));
 
   const padX = outW * 0.06;
   const padTop = outH * 0.06;
@@ -420,96 +367,50 @@ export function computeSubjectAutoFitRect(
 }
 
 export function normalizeAssetFilename(rawPath: string): string {
-  const norm = rawPath.replace(/\\/g, '/').trim();
-  const idx = norm.lastIndexOf('/');
-  return idx >= 0 ? norm.slice(idx + 1) : norm;
+  const norm = rawPath.trim();
+  return norm.slice(Math.max(norm.lastIndexOf('/'), norm.lastIndexOf('\\')) + 1);
 }
 
-/**
- * Natural numeric sort matching `banana3-25d-parallax` (`L1.png`, `L2.png`, ..., `L10.png`).
- */
+/** Each imported path needs only one basename and number lookup, even for large sets. */
 export function sortParallaxLayerFiles(names: readonly string[]): string[] {
-  const key = (name: string): [number, string] => {
-    const base = normalizeAssetFilename(name);
-    const m = base.match(/(\d+)/);
-    return [m ? parseInt(m[1], 10) : 999, base.toLowerCase()];
-  };
-  return [...names].sort((a, b) => {
-    const [na, sa] = key(a);
-    const [nb, sb] = key(b);
-    return na !== nb ? na - nb : sa.localeCompare(sb);
-  });
+  return names.map(path => {
+    const name = normalizeAssetFilename(path).toLowerCase();
+    return { path, name, order: Number(name.match(/\d+/)?.[0] ?? 999) };
+  }).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)).map(item => item.path);
 }
 
-/**
- * Classifies a list of user-dropped/selected filenames from either:
- * - `LerSent001/holo-card` (`character.png`, `background.png`, `ui.png`, `structure.png`, `back.png`, `manifest.json`)
- * - `maobao-ai/banana3-25d-parallax` (`scene_config.json` + `L1.png..LN.png`)
- * - Or a single custom card background image.
- */
+/** Asset roles recognized in LerSent001/holo-card folders. */
+const layers: Record<string, 'character' | 'background' | 'ui' | 'structure' | 'back'> = {
+  character: 'character', char: 'character', foreground: 'character', fg: 'character',
+  background: 'background', bg: 'background',
+  ui: 'ui', frame: 'ui', overlay: 'ui',
+  structure: 'structure', contour: 'structure', contours: 'structure',
+  back: 'back', card_back: 'back', 'card-back': 'back',
+};
+
 export function classifyImportedCardFiles(rawPaths: readonly string[]): ImportedCardFileClassification {
-  const result: ImportedCardFileClassification = {
-    kind: 'single-background',
-    parallaxLayers: [],
-  };
-
-  const imagePaths: string[] = [];
-
+  const result: ImportedCardFileClassification = { kind: 'single-background', parallaxLayers: [] };
+  const images: string[] = [];
   for (const raw of rawPaths) {
-    const norm = raw.replace(/\\/g, '/').trim();
-    const lower = norm.toLowerCase();
-    const base = normalizeAssetFilename(norm).toLowerCase();
-
-    // Ignore QA sheets and raw backups inside task directories
-    if (lower.includes('/qa/') || lower.startsWith('qa/')) continue;
-    if (base.startsWith('original_raw') || base === 'original_clean.png' || base === 'recomposited.png') {
-      continue;
-    }
-
-    if (base === 'manifest.json') {
-      result.manifest = raw;
-      continue;
-    }
-    if (base === 'scene_config.json') {
-      result.sceneConfig = raw;
-      continue;
-    }
-
-    if (!/\.(png|webp|jpe?g)$/i.test(base)) continue;
-    imagePaths.push(raw);
-
-    const stem = base.replace(/\.(png|webp|jpe?g)$/i, '');
-    if (stem === 'character' || stem === 'char' || stem === 'foreground' || stem === 'fg') {
-      result.character = raw;
-    } else if (stem === 'background' || stem === 'bg') {
-      result.background = raw;
-    } else if (stem === 'ui' || stem === 'frame' || stem === 'overlay') {
-      result.ui = raw;
-    } else if (stem === 'structure' || stem === 'contour' || stem === 'contours') {
-      result.structure = raw;
-    } else if (stem === 'back' || stem === 'card_back' || stem === 'card-back') {
-      result.back = raw;
+    if (/(?:^|[\\/])qa[\\/]/i.test(raw.trim())) continue;
+    const name = normalizeAssetFilename(raw).toLowerCase();
+    if (name.startsWith('original_raw') || name === 'original_clean.png' || name === 'recomposited.png') continue;
+    if (name === 'manifest.json') result.manifest = raw;
+    else if (name === 'scene_config.json') result.sceneConfig = raw;
+    else if (/\.(png|webp|jpe?g)$/.test(name)) {
+      images.push(raw);
+      const stem = name.slice(0, name.lastIndexOf('.'));
+      if (Object.hasOwn(layers, stem)) result[layers[stem]] = raw;
     }
   }
 
-  const hasHoloRole = Boolean(
-    result.manifest || result.character || result.ui || result.structure || (result.background && imagePaths.length > 1)
-  );
-  if (hasHoloRole) {
+  if (result.manifest || result.character || result.ui || result.structure || (result.background && images.length > 1)) {
     result.kind = 'holo-pack';
-    return result;
-  }
-
-  if (result.sceneConfig || imagePaths.length >= 2) {
+  } else if (result.sceneConfig || images.length >= 2) {
     result.kind = 'parallax-layers';
-    result.parallaxLayers = sortParallaxLayerFiles(imagePaths);
-    return result;
+    result.parallaxLayers = sortParallaxLayerFiles(images);
+  } else if (images.length === 1) {
+    result.background = images[0];
   }
-
-  if (imagePaths.length === 1) {
-    result.kind = 'single-background';
-    result.background = imagePaths[0];
-  }
-
   return result;
 }

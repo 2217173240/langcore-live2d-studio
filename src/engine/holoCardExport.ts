@@ -12,13 +12,17 @@
  * Adapted from LerSent001/holo-card (MIT License; creative inspiration @乌托邦的香蕉).
  */
 
-import { computeCardSourceCrop } from './holoCardMath.ts';
-import { BLUR_FRAG_SRC, cardFragmentSource, VERT_SRC } from './holoCardRenderer.ts';
-
-function clampFinite(value: number, min: number, max: number, fallback: number): number {
-  if (!Number.isFinite(value)) return fallback;
-  return Math.max(min, Math.min(max, value));
-}
+import {
+  clampCardAspect,
+  clampContourGlow,
+  clampFoilPower,
+  clampHoloDepth,
+  clampHoloThickness,
+  computeCardSourceCrop,
+  DEFAULT_HOLO_CARD_SETTINGS,
+  type CardSource,
+} from './holoCardMath.ts';
+import { BLUR_FRAG_SRC, CARD_SAMPLERS, cardFragmentSource, VERT_SRC } from './holoCardRenderer.ts';
 
 const DEFAULT_LABELS = {
   title: '2.5D Holo Card & 3D Acrylic Brick', flat: '2.5D Flat Card', slab: '3D Acrylic Brick',
@@ -68,22 +72,27 @@ export function buildStandaloneHoloCardHtml(payload: StandaloneHoloCardPayload):
   const safeName = escapeHtml(rawName);
   const labels = payload.labels ?? DEFAULT_LABELS;
   const label = (key: keyof typeof DEFAULT_LABELS) => escapeHtml(labels[key]);
-  const aspect = Number.isFinite(payload.aspect) ? Math.max(0.75, Math.min(2.0, payload.aspect)) : 1.4;
-  const depth = clampFinite(payload.depth, -3, 3, 0);
-  const rawThickness = clampFinite(payload.thickness ?? 28, 0, 48, 28);
+  const aspect = clampCardAspect(payload.aspect);
+  const depth = clampHoloDepth(payload.depth);
+  const rawThickness = clampHoloThickness(payload.thickness ?? DEFAULT_HOLO_CARD_SETTINGS.thickness);
   const displayMode: 'flat' | 'slab' =
     payload.displayMode ?? (rawThickness > 0 ? 'slab' : 'flat');
-  const thickness = displayMode === 'slab' ? Math.max(8, rawThickness) : rawThickness;
+  // A flat card with no authored thickness still needs a useful value when switched to a slab.
+  const thickness = displayMode === 'flat' && rawThickness === 0
+    ? DEFAULT_HOLO_CARD_SETTINGS.thickness : Math.max(8, rawThickness);
+  const thicknessLabel = Math.round(thickness);
   const transparentAcrylic = payload.transparentAcrylic ?? displayMode === 'slab';
-  const contourGlow = clampFinite(payload.contourGlow, 0, 3, 0.45);
-  const foilPower = clampFinite(payload.foilPower, 0, 1.5, 1.0);
+  const contourGlow = Number.isFinite(payload.contourGlow)
+    ? clampContourGlow(payload.contourGlow)
+    : DEFAULT_HOLO_CARD_SETTINGS.contourGlow;
+  const foilPower = clampFoilPower(payload.foilPower);
 
   const manifestJson = safeJsonInline({
     name: rawName,
     aspect,
     displayMode,
     depth,
-    thickness: Math.max(8, thickness || 28),
+    thickness,
     transparentAcrylic,
     contourGlow,
     foilPower,
@@ -97,7 +106,7 @@ export function buildStandaloneHoloCardHtml(payload: StandaloneHoloCardPayload):
     },
   });
 
-  const initialSlabPx = displayMode === 'slab' ? Math.round(thickness) : 0;
+  const initialSlabPx = displayMode === 'slab' ? thicknessLabel : 0;
 
   return `<!DOCTYPE html>
 <html lang="${escapeHtml(payload.locale ?? 'en')}">
@@ -173,7 +182,7 @@ html,body{margin:0;width:100%;height:100%;background:#101219;color:#dfe6ee;font-
   <div class="stage">
     <div class="card ${displayMode === 'slab' ? 'slab-mode' : ''}" tabindex="0" role="button" aria-label="${safeName} ${label('title')}" style="--slab:${initialSlabPx}px">
       <div class="face back">${payload.backDataUrl ? `<img alt="${label('back')}" />` : `<div class="back-fallback">✦ ${safeName} ✦</div>`}</div>
-      <div class="wall wall-r"><span class="wall-label" id="wallLabelR">LIVE2D CRYSTAL · ${Math.round(Math.max(8, thickness || 28))}MM</span></div>
+      <div class="wall wall-r"><span class="wall-label" id="wallLabelR">LIVE2D CRYSTAL · ${thicknessLabel}MM</span></div>
       <div class="wall wall-l"><span class="wall-label" style="transform:rotate(180deg)">${safeName} · ACRYLIC EDITION</span></div>
       <div class="wall wall-t"></div>
       <div class="wall wall-b"></div>
@@ -190,8 +199,8 @@ html,body{margin:0;width:100%;height:100%;background:#101219;color:#dfe6ee;font-
     <input id="depth" type="range" min="-3" max="3" step="0.05" value="${depth.toFixed(2)}" />
     <output for="depth">${depth > 0 ? '+' : ''}${depth.toFixed(2)}×</output>
     <label for="thickness" class="slab-only">${label('thickness')}</label>
-    <input id="thickness" class="slab-only" type="range" min="8" max="48" step="2" value="${Math.round(Math.max(8, thickness || 28))}" />
-    <output for="thickness" class="slab-only">${Math.round(Math.max(8, thickness || 28))}mm</output>
+    <input id="thickness" class="slab-only" type="range" min="8" max="48" step="2" value="${thicknessLabel}" />
+    <output for="thickness" class="slab-only">${thicknessLabel}mm</output>
     <label for="glow">${label('glow')}</label>
     <input id="glow" type="range" min="0" max="3" step="0.05" value="${contourGlow.toFixed(2)}" />
     <output for="glow">${contourGlow.toFixed(2)}×</output>
@@ -305,12 +314,27 @@ applyMode(mode, false);
   const comp=(t,s)=>{const sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);return sh;};
   const prog=(fs)=>{const p=gl.createProgram();gl.attachShader(p,comp(gl.VERTEX_SHADER,VERT));gl.attachShader(p,comp(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);return p;};
   const cardP = prog(FRAG), blurP = prog(BLUR);
-  const vao=gl.createVertexArray(), vbo=gl.createBuffer();
-  gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
-  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
-  const mkTex=(img,premul)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,1);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,premul?1:0);if(img)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));return t;};
-  const mkFbo=(sc)=>{const w=Math.round(canvas.width*sc),h=Math.round(canvas.height*sc),t=gl.createTexture(),f=gl.createFramebuffer();gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,f,w,h};};
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,1);
+  function mkTex(img,premul,w=1,h=1){
+    const texture=gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,texture);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    if(img){
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,premul?1:0);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
+    }else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    return texture;
+  }
+  function mkFbo(scale){
+    const w=Math.round(canvas.width*scale),h=Math.round(canvas.height*scale);
+    const t=mkTex(null,false,w,h),f=gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER,f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+    return {t,f,w,h};
+  }
   const [chImg,bgImg,uiImg,stImg] = await Promise.all([
     loadImg(MANIFEST.assets.character),
     MANIFEST.assets.background ? loadImg(MANIFEST.assets.background) : Promise.resolve(null),
@@ -322,7 +346,8 @@ applyMode(mode, false);
   let bloom;
   const uniform=name=>gl.getUniformLocation(cardP,'u_'+name);
   gl.useProgram(cardP);
-  ['art','bg','uiTex','bloomNear','bloomWide','structureTex'].forEach((n,i)=>gl.uniform1i(uniform(n),i));
+  const slots=${safeJsonInline(CARD_SAMPLERS)};
+  for(const [name,unit] of Object.entries(slots))gl.uniform1i(uniform(name),unit);
   gl.uniform1f(uniform('cardAspect'),MANIFEST.aspect);
   gl.uniform1f(uniform('hasStructure'),stImg?1:0);
   gl.uniform1f(uniform('hasBg'),bgImg?1:0);
@@ -341,7 +366,11 @@ applyMode(mode, false);
   };
   function draw(rx,ry){
     if(glow&&!bloom)bloom=[.5,.5,.25,.25].map(mkFbo);
-    gl.bindVertexArray(vao);gl.useProgram(cardP);
+    else if(!glow&&bloom){
+      for(const {f,t} of bloom){gl.deleteFramebuffer(f);gl.deleteTexture(t);}
+      bloom=null;
+    }
+    gl.useProgram(cardP);
     bind(0,tArt);bind(1,tBg);bind(2,tUi);bind(3,blank);bind(4,blank);bind(5,tSt);
     gl.uniform2f(uView,Math.sin(ry*Math.PI/180)*.65,Math.sin(rx*Math.PI/180)*.65);
     gl.uniform1f(uD,depth);gl.uniform1f(uG,glow);
@@ -441,7 +470,7 @@ applyMode(mode, false);
  * and returns a PNG data URL (straight RGBA alpha) for embedding into the standalone HTML export.
  */
 export function captureCroppedCardLayerDataUrl(
-  source: HTMLCanvasElement | HTMLImageElement,
+  source: CardSource,
   aspect: number,
   targetWidth = 900
 ): string {

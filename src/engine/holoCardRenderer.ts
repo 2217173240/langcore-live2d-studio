@@ -7,15 +7,19 @@
  * multi-layer banana3-25d-parallax (MIT License, @maobao_ai) card backgrounds.
  */
 
-import { computeArtAspectScale, computeHoloViewVector } from './holoCardMath.ts';
+import { cardSourceSize, clampCardAspect, computeArtAspectScale, computeHoloViewVector, type CardSource } from './holoCardMath.ts';
 
 export const VERT_SRC = `#version 300 es
 precision highp float;
-layout(location = 0) in vec2 a_pos;
 out vec2 v_uv;
+const vec2 quad[6] = vec2[6](
+  vec2(-1, -1), vec2(1, -1), vec2(-1, 1),
+  vec2(-1, 1), vec2(1, -1), vec2(1, 1)
+);
 void main() {
-  v_uv = a_pos * 0.5 + 0.5;
-  gl_Position = vec4(a_pos, 0.0, 1.0);
+  vec2 pos = quad[gl_VertexID];
+  v_uv = pos * 0.5 + 0.5;
+  gl_Position = vec4(pos, 0.0, 1.0);
 }
 `;
 
@@ -123,15 +127,25 @@ float computeStructureLine(vec2 uvArt, vec4 centerArt) {
   return clamp(max(silRim * 0.95, interiorLine * 0.78), 0.0, 1.0) * centerArt.a;
 }
 
+float plateMask(vec2 p) {
+  vec2 edge = abs((p - 0.5) * vec2(1.0, u_cardAspect)) - (vec2(0.5, u_cardAspect * 0.5) - vec2(0.045));
+  float distanceToEdge = length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - 0.045;
+  return 1.0 - smoothstep(-u_pixelWidth, u_pixelWidth, distanceToEdge);
+}
+
+// Shared filmic mapping preserves the straight input colour and premultiplies the final alpha.
+vec4 compositeFoil(vec3 base, float alpha, vec3 emission, float coverage) {
+  if (u_glowPass > 0.5) return encodeHDR(max(emission - vec3(1.0), vec3(0.0)));
+  vec3 bloom = decodeHDR(texture(u_bloomNear, v_uv)) * 0.55 + decodeHDR(texture(u_bloomWide, v_uv)) * 0.80;
+  vec3 linear = pow(clamp(base, 0.0, 1.0), vec3(2.2));
+  vec3 combined = 1.0 - (1.0 - linear) * exp(-(emission * 0.38 + bloom * coverage * 0.85));
+  return vec4(pow(clamp(combined, 0.0, 1.0), vec3(1.0 / 2.2)) * alpha, alpha);
+}
+
 void main() {
   // 160% oversized transparent rendering surface so positive depth pops cleanly outside card edges
   vec2 p = (v_uv - 0.5) * 1.6 + 0.5;
-  vec2 u = p;
-
-  // Rounded card boundary SDF (outer radius 0.045 in card-width units)
-  vec2 edge = abs((p - 0.5) * vec2(1.0, u_cardAspect)) - (vec2(0.5, u_cardAspect * 0.5) - vec2(0.045));
-  float edgeDistance = length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - 0.045;
-  float cardMask = 1.0 - smoothstep(-u_pixelWidth, u_pixelWidth, edgeDistance);
+  float cardMask = plateMask(p);
 
   // Signed depth contract: negative recesses inside card window; positive pops outside the card frame
   float foregroundMask = u_depth > 0.0 ? 1.0 : cardMask;
@@ -142,7 +156,7 @@ void main() {
 #endif
   float artParallaxScale = u_volumetricMode > 0.5 ? slabScale : (u_depth < 0.0 ? 0.06 : 0.08);
   vec2 a = p - u_view * artParallaxScale * u_depth;
-  u = p - u_view * 0.14 * max(u_depth, 0.0);
+  vec2 u = p - u_view * 0.14 * max(u_depth, 0.0);
   vec2 bCard = (p - 0.5) * 0.58 + 0.5 - u_view * 0.25;
 #ifdef BAKED_CARD
   vec2 bSample = bCard;
@@ -156,6 +170,12 @@ void main() {
 
   vec4 ch = sampleArtStraight(aSample);
   ch.a *= foregroundMask;
+  // The contour is exactly zero outside the painted subject. The emission
+  // pass needs neither background glitter nor the acrylic extrusion there.
+  if (u_glowPass > 0.5 && ch.a <= 0.01) {
+    outColor = encodeHDR(vec3(0.0));
+    return;
+  }
 
   // Holographic rainbow grating + glitter + 4-point star sparkles
   float phase = p.x * 0.62 + p.y * 0.36 + u_view.x * 1.9 + u_view.y * 0.80;
@@ -221,18 +241,7 @@ void main() {
     base += (vec3(glare * 0.13) + spectrum * micro * light * 0.08) * u_foilPower * baseAlpha;
     base /= max(baseAlpha, 0.0001);
 
-    emission *= foregroundMask;
-    if (u_glowPass > 0.5) {
-      outColor = encodeHDR(max(emission - vec3(1.0), vec3(0.0)));
-      return;
-    }
-
-    vec3 bloom = decodeHDR(texture(u_bloomNear, v_uv)) * 0.55 + decodeHDR(texture(u_bloomWide, v_uv)) * 0.80;
-    bloom *= foregroundMask * line;
-
-    vec3 linear = pow(clamp(base, 0.0, 1.0), vec3(2.2));
-    vec3 combined = 1.0 - (1.0 - linear) * exp(-(emission * 0.38 + bloom * 0.85));
-    outColor = vec4(pow(clamp(combined, 0.0, 1.0), vec3(1.0 / 2.2)) * baseAlpha, baseAlpha);
+    outColor = compositeFoil(base, baseAlpha, emission * foregroundMask, foregroundMask * line);
     return;
   }
 
@@ -252,9 +261,7 @@ void main() {
   // Floating UI/frame plate has its own rounded clip boundary moving with u
   vec4 uiSample = texture(u_uiTex, clamp(u, 0.0, 1.0));
   float uiBounds = step(0.0, u.x) * step(u.x, 1.0) * step(0.0, u.y) * step(u.y, 1.0);
-  vec2 uiEdge = abs((u - 0.5) * vec2(1.0, u_cardAspect)) - (vec2(0.5, u_cardAspect * 0.5) - vec2(0.045));
-  float uiDistance = length(max(uiEdge, 0.0)) + min(max(uiEdge.x, uiEdge.y), 0.0) - 0.045;
-  float uiMask = 1.0 - smoothstep(-u_pixelWidth, u_pixelWidth, uiDistance);
+  float uiMask = plateMask(u);
   float um = uiSample.a * uiBounds * uiMask * foregroundMask;
   vec3 uiRgb = uiSample.a > 0.001 ? clamp(uiSample.rgb / uiSample.a, 0.0, 1.0) : uiSample.rgb;
 
@@ -287,22 +294,10 @@ void main() {
   base += vec3(glare * 0.13 * u_foilPower) * finalAlpha;
   base /= max(finalAlpha, 0.0001);
 
-  emission *= (1.0 - um) * foregroundMask;
-  if (u_glowPass > 0.5) {
-    outColor = encodeHDR(max(emission - vec3(1.0), vec3(0.0)));
-    return;
-  }
-
-  vec3 bloom = decodeHDR(texture(u_bloomNear, v_uv)) * 0.55 + decodeHDR(texture(u_bloomWide, v_uv)) * 0.80;
-  bloom *= foregroundMask * (1.0 - um) * line;
-
-  // Filmic exponential display mapping after HDR emission + two-scale bloom
-  vec3 linear = pow(clamp(base, 0.0, 1.0), vec3(2.2));
-  vec3 combined = 1.0 - (1.0 - linear) * exp(-(emission * 0.38 + bloom * 0.85));
-  outColor = vec4(pow(clamp(combined, 0.0, 1.0), vec3(1.0 / 2.2)) * finalAlpha, finalAlpha);
+  float coverage = foregroundMask * (1.0 - um);
+  outColor = compositeFoil(base, finalAlpha, emission * coverage, coverage * line);
 }
 `;
-
 }
 
 export const BLUR_FRAG_SRC = `#version 300 es
@@ -334,36 +329,33 @@ void main() {
 }
 `;
 
-function compileShader(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader {
-  const sh = gl.createShader(type);
-  if (!sh) throw new Error('Shader creation failed');
-  gl.shaderSource(sh, src);
-  gl.compileShader(sh);
-  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(sh) || 'Shader compile error';
-    gl.deleteShader(sh);
-    throw new Error(log);
+function createProgram(gl: WebGL2RenderingContext, fragment: string): WebGLProgram {
+  const program = gl.createProgram();
+  if (!program) throw new Error('Program creation failed');
+  try {
+    for (const [type, src] of [[gl.VERTEX_SHADER, VERT_SRC], [gl.FRAGMENT_SHADER, fragment]] as const) {
+      const shader = gl.createShader(type);
+      if (!shader) throw new Error('Shader creation failed');
+      gl.shaderSource(shader, src);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+      gl.deleteShader(shader); // Retained by the program until it is released.
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        throw new Error(gl.getShaderInfoLog(shader) || 'Shader compile error');
+      }
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(program) || 'Program link error');
+    }
+    return program;
+  } catch (error) {
+    gl.deleteProgram(program);
+    throw error;
   }
-  return sh;
 }
 
-function createProgram(gl: WebGL2RenderingContext, vertSrc: string, fragSrc: string): WebGLProgram {
-  const vs = compileShader(gl, gl.VERTEX_SHADER, vertSrc);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, fragSrc);
-  const p = gl.createProgram();
-  if (!p) throw new Error('Program creation failed');
-  gl.attachShader(p, vs);
-  gl.attachShader(p, fs);
-  gl.linkProgram(p);
-  gl.deleteShader(vs);
-  gl.deleteShader(fs);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-    const log = gl.getProgramInfoLog(p) || 'Program link error';
-    gl.deleteProgram(p);
-    throw new Error(log);
-  }
-  return p;
-}
+export const CARD_SAMPLERS = { art: 0, bg: 1, uiTex: 2, bloomNear: 3, bloomWide: 4, structureTex: 5 } as const;
 
 interface BloomTarget {
   tex: WebGLTexture;
@@ -384,7 +376,7 @@ export interface HoloCardDrawOptions {
   /** When true, skips re-uploading the same static frozen canvas each frame. */
   isFrozenCanvas?: boolean;
   live2dCanvas: HTMLCanvasElement | null;
-  importedCharacter: HTMLImageElement | HTMLCanvasElement | null;
+  importedCharacter: CardSource | null;
   useLive2dSubject: boolean;
   parallaxBgLayers?: ReadonlyArray<{ image: HTMLImageElement; z: number }>;
 }
@@ -394,28 +386,20 @@ export class HoloCardWebGLRenderer {
   private gl: WebGL2RenderingContext;
   private disposed = false;
   private contextLost = false;
-  private cardAspect = 1.4;
+  private cardAspect: number;
 
   private cardProgram!: WebGLProgram;
   private blurProgram!: WebGLProgram;
-  private quadVao!: WebGLVertexArrayObject;
-  private quadVbo!: WebGLBuffer;
-
-  private artTex!: WebGLTexture;
-  private bgTex!: WebGLTexture;
-  private uiTex!: WebGLTexture;
-  private structureTex!: WebGLTexture;
-  private blankTex!: WebGLTexture;
-
+  private readonly textures: WebGLTexture[] = [];
   private bloom: BloomTarget[] = [];
-  private uCard!: Record<string, WebGLUniformLocation | null>;
+  private readonly uniforms = new Map<string, { location: WebGLUniformLocation | null; x: number; y?: number }>();
   private uBlurStep!: WebGLUniformLocation | null;
   private artW = 1;
   private artH = 1;
   private bgW = 1000;
   private bgH = 1400;
   private hasCustomStructure = false;
-  private lastStaticChar: HTMLImageElement | HTMLCanvasElement | null = null;
+  private lastStaticChar: CardSource | null = null;
   private parallaxScratchCtx: CanvasRenderingContext2D | null = null;
 
   private handleContextLost = (e: Event): void => {
@@ -425,7 +409,7 @@ export class HoloCardWebGLRenderer {
 
   constructor(canvas: HTMLCanvasElement, cardAspect = 1.4) {
     this.canvas = canvas;
-    this.cardAspect = Math.max(0.75, Math.min(2.0, cardAspect));
+    this.cardAspect = clampCardAspect(cardAspect);
     const gl = canvas.getContext('webgl2', {
       alpha: true,
       premultipliedAlpha: true,
@@ -437,17 +421,33 @@ export class HoloCardWebGLRenderer {
       throw new Error('WebGL2 is unavailable for Holo Card renderer.');
     }
     this.gl = gl;
-    canvas.addEventListener('webglcontextlost', this.handleContextLost);
-
-    this.resizeBackingBuffers(this.cardAspect);
     this.initGpu();
+    this.resizeBackingBuffers();
+    canvas.addEventListener('webglcontextlost', this.handleContextLost);
   }
 
-  private resizeBackingBuffers(aspect: number): void {
-    const w = typeof window !== 'undefined' && window.innerWidth < 640 ? 960 : 1280;
-    const h = Math.round(w * aspect);
-    this.canvas.width = w;
-    this.canvas.height = h;
+  // The card and blur programs keep their own uniforms. Most card controls stay
+  // constant during live tracking, even when every frame has a new subject texture.
+  private uniform(name: string, x: number, y?: number): void {
+    const gl = this.gl;
+    let value = this.uniforms.get(name);
+    if (!value) {
+      value = { location: gl.getUniformLocation(this.cardProgram, 'u_' + name), x, y };
+      this.uniforms.set(name, value);
+    } else if (value.x === x && value.y === y) return;
+    value.x = x;
+    value.y = y;
+    if (y === undefined) gl.uniform1f(value.location, x);
+    else gl.uniform2f(value.location, x, y);
+  }
+
+  private resizeBackingBuffers(): void {
+    const { canvas, cardAspect, gl } = this;
+    canvas.width = typeof window !== 'undefined' && window.innerWidth < 640 ? 960 : 1280;
+    canvas.height = Math.round(canvas.width * cardAspect);
+    gl.useProgram(this.cardProgram);
+    this.uniform('cardAspect', cardAspect);
+    this.uniform('pixelWidth', 1 / canvas.width);
   }
 
   private createTexture(w = 1, h = 1): WebGLTexture {
@@ -476,48 +476,27 @@ export class HoloCardWebGLRenderer {
 
   private initGpu(): void {
     const gl = this.gl;
-    this.cardProgram = createProgram(gl, VERT_SRC, cardFragmentSource());
-    this.blurProgram = createProgram(gl, VERT_SRC, BLUR_FRAG_SRC);
-
-    this.quadVao = gl.createVertexArray()!;
-    this.quadVbo = gl.createBuffer()!;
-    gl.bindVertexArray(this.quadVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadVbo);
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
-      gl.STATIC_DRAW
-    );
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.bindVertexArray(null);
-
-    this.artTex = this.createTexture();
-    this.bgTex = this.createTexture();
-    this.uiTex = this.createTexture();
-    this.structureTex = this.createTexture();
-    this.blankTex = this.createTexture();
+    const p = createProgram(gl, cardFragmentSource());
+    this.cardProgram = p;
+    this.blurProgram = createProgram(gl, BLUR_FRAG_SRC);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
-
-    const p = this.cardProgram;
     gl.useProgram(p);
-    ['art', 'bg', 'uiTex', 'bloomNear', 'bloomWide', 'structureTex'].forEach((name, i) =>
-      gl.uniform1i(gl.getUniformLocation(p, 'u_' + name), i)
-    );
-    this.uCard = Object.fromEntries([
-      'hasStructure', 'artPremul', 'cardAspect', 'artScale', 'bgScale', 'artTexel', 'view', 'depth',
-      'contourBrightness', 'foilPower', 'glowPass', 'pixelWidth', 'volumetricMode', 'extrusion', 'transparentBg',
-    ].map(name => [name, gl.getUniformLocation(p, 'u_' + name)]));
+    for (const [name, unit] of Object.entries(CARD_SAMPLERS)) {
+      gl.uniform1i(gl.getUniformLocation(p, 'u_' + name), unit);
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      this.textures[unit] = this.createTexture();
+    }
 
     gl.useProgram(this.blurProgram);
     this.uBlurStep = gl.getUniformLocation(this.blurProgram, 'u_stepSize');
     gl.uniform1i(gl.getUniformLocation(this.blurProgram, 'u_source'), 0);
   }
+
   public setCardAspect(aspect: number): void {
-    const clamped = Math.max(0.75, Math.min(2.0, aspect));
+    const clamped = clampCardAspect(aspect);
     if (Math.abs(clamped - this.cardAspect) < 0.01) return;
     this.cardAspect = clamped;
-    this.resizeBackingBuffers(clamped);
+    this.resizeBackingBuffers();
     this.releaseBloom();
     this.parallaxScratchCtx = null;
   }
@@ -530,35 +509,36 @@ export class HoloCardWebGLRenderer {
     this.bloom.length = 0;
   }
 
-  private upload(tex: WebGLTexture, src: HTMLCanvasElement | HTMLImageElement | null, premul = false): void {
+  private upload(unit: number, src: CardSource | null): void {
     const gl = this.gl;
-    gl.bindTexture(gl.TEXTURE_2D, tex);
+    this.bindTex(unit);
     if (src) {
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premul ? 1 : 0);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, unit === CARD_SAMPLERS.uiTex ? 1 : 0);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
     } else {
-      // Release the previous full-size plate while keeping this sampler complete.
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     }
   }
 
-  public setBackgroundSource(src: HTMLCanvasElement | HTMLImageElement | null): void {
+  public setBackgroundSource(src: CardSource | null): void {
     if (this.disposed || this.contextLost) return;
     this.parallaxScratchCtx = null;
-    this.upload(this.bgTex, src);
-    this.bgW = src instanceof HTMLImageElement ? src.naturalWidth || src.width : src?.width ?? 1;
-    this.bgH = src instanceof HTMLImageElement ? src.naturalHeight || src.height : src?.height ?? 1;
+    this.upload(CARD_SAMPLERS.bg, src);
+    const size = src && cardSourceSize(src);
+    this.bgW = size?.width ?? 1;
+    this.bgH = size?.height ?? 1;
   }
 
-  public setUiSource(src: HTMLCanvasElement | HTMLImageElement | null): void {
-    if (!this.disposed && !this.contextLost) this.upload(this.uiTex, src, true);
+  public setUiSource(src: CardSource | null): void {
+    if (!this.disposed && !this.contextLost) this.upload(CARD_SAMPLERS.uiTex, src);
   }
 
   public setStructureSource(src: HTMLImageElement | null): void {
     if (this.disposed || this.contextLost) return;
-    this.upload(this.structureTex, src);
+    this.upload(CARD_SAMPLERS.structureTex, src);
     this.hasCustomStructure = !!src;
   }
+
   private compositeMultiLayerBackground(
     layers: ReadonlyArray<{ image: HTMLImageElement; z: number }>,
     viewX: number,
@@ -574,35 +554,40 @@ export class HoloCardWebGLRenderer {
     if (!ctx) return;
     const c = ctx.canvas;
     ctx.clearRect(0, 0, c.width, c.height);
-    for (let i = 0; i < layers.length; i++) {
-      const { image, z } = layers[i];
+    const offsetX = -viewX * c.width * 0.14;
+    const offsetY = viewY * c.height * 0.14;
+    for (const { image, z } of layers) {
       const depthGain = Math.min(2.2, Math.max(0.25, 1100 / Math.max(350, z)));
-      const shiftX = -viewX * c.width * 0.14 * depthGain;
-      const shiftY = viewY * c.height * 0.14 * depthGain;
       const scale = 1.18 + depthGain * 0.06;
       const dw = c.width * scale;
       const dh = c.height * scale;
-      const dx = (c.width - dw) * 0.5 + shiftX;
-      const dy = (c.height - dh) * 0.5 + shiftY;
+      const dx = (c.width - dw) * 0.5 + offsetX * depthGain;
+      const dy = (c.height - dh) * 0.5 + offsetY * depthGain;
       ctx.drawImage(image, dx, dy, dw, dh);
     }
-    this.upload(this.bgTex, c);
+    this.upload(CARD_SAMPLERS.bg, c);
     this.bgW = c.width;
     this.bgH = c.height;
   }
-  private bindTex(unit: number, tex: WebGLTexture): void {
+
+  private bindTex(unit: number, tex = this.textures[unit]): void {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, tex);
   }
 
+  private drawTo(target?: BloomTarget): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target?.fbo ?? null);
+    gl.viewport(0, 0, target?.w ?? this.canvas.width, target?.h ?? this.canvas.height);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  }
+
   private runBlurPass(src: BloomTarget, dst: BloomTarget, sx: number, sy: number): void {
     const gl = this.gl;
-    this.bindTex(0, src.tex);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
-    gl.viewport(0, 0, dst.w, dst.h);
+    gl.bindTexture(gl.TEXTURE_2D, src.tex);
     gl.uniform2f(this.uBlurStep, sx / src.w, sy / src.h);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    this.drawTo(dst);
   }
 
   public draw(opts: HoloCardDrawOptions): void {
@@ -611,7 +596,9 @@ export class HoloCardWebGLRenderer {
 
     const { viewX, viewY } = computeHoloViewVector(opts.rotXDeg, opts.rotYDeg);
     if (opts.contourGlow && !this.bloom.length) {
+      gl.activeTexture(gl.TEXTURE0 + CARD_SAMPLERS.art);
       this.bloom = [0.5, 0.5, 0.25, 0.25].map(scale => this.createBloomTarget(scale));
+      gl.bindTexture(gl.TEXTURE_2D, this.textures[CARD_SAMPLERS.art]);
     } else if (!opts.contourGlow && this.bloom.length) this.releaseBloom();
 
     // Optional real-time multi-layer banana3-25d-parallax background inside the flat card
@@ -624,9 +611,10 @@ export class HoloCardWebGLRenderer {
     const source = live ?? opts.importedCharacter;
     const dynamic = !!live && !opts.isFrozenCanvas;
     if (source && (dynamic || this.lastStaticChar !== source)) {
-      this.upload(this.artTex, source);
-      this.artW = source instanceof HTMLImageElement ? source.naturalWidth || source.width : source.width;
-      this.artH = source instanceof HTMLImageElement ? source.naturalHeight || source.height : source.height;
+      this.upload(CARD_SAMPLERS.art, source);
+      const size = cardSourceSize(source);
+      this.artW = size.width;
+      this.artH = size.height;
       this.lastStaticChar = dynamic ? null : source;
     }
 
@@ -636,57 +624,44 @@ export class HoloCardWebGLRenderer {
     const bgScale = computeArtAspectScale(this.bgW, this.bgH, this.cardAspect);
 
     gl.disable(gl.BLEND);
-    gl.bindVertexArray(this.quadVao);
-
-    // Shared card shader setup
+    gl.bindVertexArray(null);
     gl.useProgram(this.cardProgram);
-    this.bindTex(0, this.artTex);
-    this.bindTex(1, this.bgTex);
-    this.bindTex(2, this.uiTex);
-    // Do not sample the emission attachment while writing it.
-    this.bindTex(3, this.blankTex);
-    this.bindTex(4, this.blankTex);
-    this.bindTex(5, this.structureTex);
+    // The blur pass uses only slot 0. Background, UI and structure remain bound until replaced.
+    this.bindTex(CARD_SAMPLERS.bloomNear);
+    this.bindTex(CARD_SAMPLERS.bloomWide);
 
-    gl.uniform1f(this.uCard.hasStructure, !opts.useLive2dSubject && this.hasCustomStructure ? 1 : 0);
-    gl.uniform1f(this.uCard.artPremul, dynamic ? 1 : 0);
-    gl.uniform1f(this.uCard.cardAspect, this.cardAspect);
-    gl.uniform2f(this.uCard.artScale, artScale.scaleX * gain, artScale.scaleY * gain);
-    gl.uniform2f(this.uCard.bgScale, bgScale.scaleX, bgScale.scaleY);
-    gl.uniform2f(this.uCard.artTexel, 1 / Math.max(1, this.artW), 1 / Math.max(1, this.artH));
-    gl.uniform2f(this.uCard.view, viewX, viewY);
-    gl.uniform1f(this.uCard.depth, opts.depth);
-    gl.uniform1f(this.uCard.contourBrightness, opts.contourGlow);
-    gl.uniform1f(this.uCard.foilPower, opts.foilPower);
-    gl.uniform1f(this.uCard.pixelWidth, 1 / Math.max(1, this.canvas.width));
-    gl.uniform1f(this.uCard.volumetricMode, opts.volumetricMode ? 1 : 0);
-    gl.uniform1f(this.uCard.extrusion, Math.max(0, Math.min(1, opts.extrusionStrength ?? 0)));
-    gl.uniform1f(this.uCard.transparentBg, opts.transparentBg ? 1 : 0);
+    this.uniform('hasStructure', !opts.useLive2dSubject && this.hasCustomStructure ? 1 : 0);
+    this.uniform('artPremul', dynamic ? 1 : 0);
+    this.uniform('artScale', artScale.scaleX * gain, artScale.scaleY * gain);
+    this.uniform('bgScale', bgScale.scaleX, bgScale.scaleY);
+    this.uniform('artTexel', 1 / Math.max(1, this.artW), 1 / Math.max(1, this.artH));
+    this.uniform('view', viewX, viewY);
+    this.uniform('depth', opts.depth);
+    this.uniform('contourBrightness', opts.contourGlow);
+    this.uniform('foilPower', opts.foilPower);
+    this.uniform('volumetricMode', opts.volumetricMode ? 1 : 0);
+    this.uniform('extrusion', Math.max(0, Math.min(1, opts.extrusionStrength ?? 0)));
+    this.uniform('transparentBg', opts.transparentBg ? 1 : 0);
 
     if (opts.contourGlow) {
       // The first horizontal blur consumes the emission texture. Reuse its storage for the near pass.
       const [near, temp, wideTemp, wide] = this.bloom;
-      gl.uniform1f(this.uCard.glowPass, 1);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, near.fbo);
-      gl.viewport(0, 0, near.w, near.h);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      this.uniform('glowPass', 1);
+      this.drawTo(near);
 
       gl.useProgram(this.blurProgram);
+      gl.activeTexture(gl.TEXTURE0);
       this.runBlurPass(near, temp, 1.2, 0);
       this.runBlurPass(temp, near, 0, 1.2);
       this.runBlurPass(near, wideTemp, 5, 0);
       this.runBlurPass(wideTemp, wide, 0, 2.5);
       gl.useProgram(this.cardProgram);
-      this.bindTex(0, this.artTex);
-      this.bindTex(3, near.tex);
-      this.bindTex(4, wide.tex);
+      gl.bindTexture(gl.TEXTURE_2D, this.textures[CARD_SAMPLERS.art]);
+      this.bindTex(CARD_SAMPLERS.bloomNear, near.tex);
+      this.bindTex(CARD_SAMPLERS.bloomWide, wide.tex);
     }
-    gl.uniform1f(this.uCard.glowPass, 0);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
-
-    gl.bindVertexArray(null);
+    this.uniform('glowPass', 0);
+    this.drawTo();
   }
 
   public dispose(): void {
@@ -696,16 +671,12 @@ export class HoloCardWebGLRenderer {
     if (!this.contextLost) {
       const gl = this.gl;
       this.releaseBloom();
-      gl.deleteTexture(this.artTex);
-      gl.deleteTexture(this.bgTex);
-      gl.deleteTexture(this.uiTex);
-      gl.deleteTexture(this.structureTex);
-      gl.deleteTexture(this.blankTex);
-      gl.deleteBuffer(this.quadVbo);
-      gl.deleteVertexArray(this.quadVao);
+      for (const texture of this.textures) gl.deleteTexture(texture);
       gl.deleteProgram(this.cardProgram);
       gl.deleteProgram(this.blurProgram);
     }
+    this.uniforms.clear();
+    this.textures.length = 0;
     this.lastStaticChar = null;
     this.parallaxScratchCtx = null;
   }
