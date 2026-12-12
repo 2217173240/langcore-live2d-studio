@@ -37,59 +37,61 @@ import {
 declare const __STUDIO_LAYER_CHUNKS__: false | Record<string, {count: number; urls: string[]}>;
 
 const enum PartRole {
-  BODY_INNER = 0,
-  BODY_GENERIC = 1,
-  JACKET_TORSO = 2,
-  SKIRT_PLEATED = 3,
-  CLOTH_SWAY = 4,
-  STRAP = 5,
-  HIP_POUCH = 6,
-  WAIST_RIBBON = 7,
-  RIBBON = 8,
-  WHALE_TAIL = 9,
-  ARM_LIMB = 10,
-  LOWER_BODY = 11,
-  CHEST_ACCESSORY = 12,
-  NECK_SHADOW = 13,
-  TWINTAIL = 14,
-  BUTTERFLY = 15,
-  BACK_HAIR_WARP = 16,
-  HAIR_BACK_STRAND = 17,
-  CAT_EAR = 18,
-  HEAD_FIN = 19,
-  MAID_HEADDRESS = 20,
-  GLASSES = 52,
-  EAR = 21,
-  FACE_BASE = 22,
-  FACE_EXTRA = 23,
-  BLUSH = 24,
-  NOSE = 25,
-  EYE_SCLERA = 26,
-  EYE_IRIS = 27,
-  EYE_PUPIL = 28,
-  EYE_HIGHLIGHT_MAIN = 29,
-  EYE_HIGHLIGHT_SUB = 30,
-  EYE_STARRY = 31,
-  EYE_LASHES_UPPER = 32,
-  EYE_LASHES_LOWER = 33,
-  EYE_CREASE = 34,
-  EYE_CLOSED = 35,
-  EYE_GENERIC = 36,
-  BROW = 37,
-  MOUTH_CLOSED = 38,
-  MOUTH_POUT = 39,
-  MOUTH_CAVITY = 40,
-  MOUTH_TEETH = 41,
-  MOUTH_TONGUE = 42,
-  MOUTH_GENERIC = 43,
-  HAIR_SIDE = 44,
-  HAIR_BANGS = 45,
-  AHOGE = 46,
-  PROP_HEAD = 47,
-  PROP_HAND = 48,
-  PROP_FLOAT = 49,
-  FALLBACK_HEAD = 50,
-  FALLBACK_BODY = 51,
+  BODY_INNER,
+  BODY_GENERIC,
+  JACKET_TORSO,
+  SKIRT_PLEATED,
+  CLOTH_SWAY,
+  STRAP,
+  HIP_POUCH,
+  WAIST_RIBBON,
+  RIBBON,
+  WHALE_TAIL,
+  ARM_LIMB,
+  LOWER_BODY,
+  CHEST_ACCESSORY,
+  NECK_SHADOW,
+  TWINTAIL,
+  BUTTERFLY,
+  BACK_HAIR_WARP,
+  HAIR_BACK_STRAND,
+  CAT_EAR,
+  HEAD_FIN,
+  MAID_HEADDRESS,
+  EAR,
+  FACE_BASE,
+  FACE_EXTRA,
+  BLUSH,
+  NOSE,
+  // Contiguous ranges below are used for local updates and eye projection.
+  EYE_SCLERA,
+  EYE_IRIS,
+  EYE_PUPIL,
+  EYE_HIGHLIGHT_MAIN,
+  EYE_HIGHLIGHT_SUB,
+  EYE_STARRY,
+  EYE_LASHES_UPPER,
+  EYE_LASHES_LOWER,
+  EYE_CREASE,
+  EYE_CLOSED,
+  EYE_GENERIC,
+  BROW,
+  // Keep all mouth layers together.
+  MOUTH_CLOSED,
+  MOUTH_POUT,
+  MOUTH_CAVITY,
+  MOUTH_TEETH,
+  MOUTH_TONGUE,
+  MOUTH_GENERIC,
+  HAIR_SIDE,
+  HAIR_BANGS,
+  AHOGE,
+  PROP_HEAD,
+  PROP_HAND,
+  PROP_FLOAT,
+  FALLBACK_HEAD,
+  FALLBACK_BODY,
+  GLASSES,
 }
 
 // Narrow invalidation only for local controls. New or shared transforms affect the entire rig.
@@ -371,20 +373,26 @@ function compileShader(gl: WebGL2RenderingContext, type: number, src: string): W
   return sh;
 }
 
-function createProgram(gl: WebGL2RenderingContext): WebGLProgram {
-  const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
-  const prog = gl.createProgram();
-  if (!prog) throw new Error('Failed to create program');
-  gl.attachShader(prog, vs);
-  gl.attachShader(prog, fs);
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-    throw new Error(`Program link error: ${gl.getProgramInfoLog(prog)}`);
+function createProgram(gl: WebGL2RenderingContext) {
+  const program = gl.createProgram();
+  if (!program) throw new Error('Failed to create program');
+  try {
+    for (const [type, src] of [[gl.VERTEX_SHADER, VERT_SRC], [gl.FRAGMENT_SHADER, FRAG_SRC]] as const) {
+      const shader = compileShader(gl, type, src);
+      gl.attachShader(program, shader);
+      gl.deleteShader(shader); // The program keeps the attached shader until disposal.
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('Program link error: ' + gl.getProgramInfoLog(program));
+  } catch (error) {
+    gl.deleteProgram(program);
+    throw error;
   }
-  gl.deleteShader(vs);
-  gl.deleteShader(fs);
-  return prog;
+  const location = (name: string) => gl.getUniformLocation(program, 'u_' + name);
+  return {
+    program, canvas: location('canvasSize'), viewport: location('viewportSize'), zoom: location('zoom'),
+    pan: location('pan'), offset: location('offsetPx'), material: location('material'), mode: location('mode'),
+  };
 }
 
 function loadImage(url: string, signal: AbortSignal): Promise<HTMLImageElement> {
@@ -633,7 +641,7 @@ function computeUnifiedAnchors(
 export class Live2DWebGLRenderer {
   private canvas: HTMLCanvasElement;
   private gl: WebGL2RenderingContext;
-  private program: WebGLProgram;
+  private shader: ReturnType<typeof createProgram>;
   private manifest: RigManifest | null = null;
   private renderConfig: CharacterRenderConfig = DEFAULT_RENDER_CONFIG;
   private expressive = false;
@@ -690,6 +698,7 @@ export class Live2DWebGLRenderer {
   private fLiveNeckBaseY = 0;
   private fLiveBodyRollAtNeck = 0;
   private fNeckRoll = 0;
+  private fNeckStretch = 0;
   private fNeckFollowX = 0;
   private fLiveHeadPivotX = 0;
   private fLiveHeadPivotY = 0;
@@ -729,25 +738,11 @@ export class Live2DWebGLRenderer {
   private fBustRx = 1;
   private fBustRy = 1;
 
-  // Uniform locations
-  private uCanvasSize: WebGLUniformLocation | null = null;
-  private uViewportSize: WebGLUniformLocation | null = null;
-  private uZoom: WebGLUniformLocation | null = null;
-  private uPan: WebGLUniformLocation | null = null;
-  private uOffsetPx: WebGLUniformLocation | null = null;
-  private uMaterial: WebGLUniformLocation | null = null;
-  private uMode: WebGLUniformLocation | null = null;
-
-  // WebGL2 state cache
-  private cachedProgram: WebGLProgram | null = null;
+  // Only state which can vary within or across frames is cached.
   private mesh: RigMesh | null = null;
   private cachedBoundTexture: WebGLTexture | null = null;
-  private cachedBlendEnabled: boolean | null = null;
-  private cachedBlendSrc = -1;
-  private cachedBlendDst = -1;
   private cachedStencilTest: boolean | null = null;
   private readonly masks: Array<LoadedPart | LoadedPart[]> = [];
-  private cachedColorMask: boolean | null = null;
   private cachedMode = -1;
   private cachedOpacity = NaN;
   private cachedLedGlow = NaN;
@@ -755,8 +750,6 @@ export class Live2DWebGLRenderer {
   private cachedSparkleBoost = NaN;
   private cachedOffsetX = NaN;
   private cachedOffsetY = NaN;
-  private cachedCanvasW = NaN;
-  private cachedCanvasH = NaN;
   private cachedViewportW = NaN;
   private cachedViewportH = NaN;
   private cachedZoom = NaN;
@@ -783,7 +776,7 @@ export class Live2DWebGLRenderer {
   private readonly handleContextRestored = (): void => {
     if (this.disposed) return;
     this.contextLost = false;
-    this.initProgramAndUniforms();
+    this.shader = createProgram(this.gl);
     this.onContextRestoredCallback?.();
   };
 
@@ -799,40 +792,15 @@ export class Live2DWebGLRenderer {
     });
     if (!gl) throw new Error('WebGL2 is not supported in this browser.');
     this.gl = gl;
-    this.program = createProgram(gl);
-    this.bindUniformLocations();
-    this.resetGlStateCache();
+    this.shader = createProgram(gl);
 
     canvas.addEventListener('webglcontextlost', this.handleContextLost);
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
   }
 
-  private initProgramAndUniforms(): void {
-    this.program = createProgram(this.gl);
-    this.bindUniformLocations();
-    this.resetGlStateCache();
-  }
-
-  private bindUniformLocations(): void {
-    const gl = this.gl;
-    this.uCanvasSize = gl.getUniformLocation(this.program, 'u_canvasSize');
-    this.uViewportSize = gl.getUniformLocation(this.program, 'u_viewportSize');
-    this.uZoom = gl.getUniformLocation(this.program, 'u_zoom');
-    this.uPan = gl.getUniformLocation(this.program, 'u_pan');
-    this.uOffsetPx = gl.getUniformLocation(this.program, 'u_offsetPx');
-    this.uMaterial = gl.getUniformLocation(this.program, 'u_material');
-    gl.activeTexture(gl.TEXTURE0);
-    this.uMode = gl.getUniformLocation(this.program, 'u_mode');
-  }
-
   private resetGlStateCache(): void {
-    this.cachedProgram = null;
     this.cachedBoundTexture = null;
-    this.cachedBlendEnabled = null;
-    this.cachedBlendSrc = -1;
-    this.cachedBlendDst = -1;
     this.cachedStencilTest = null;
-    this.cachedColorMask = null;
     this.cachedMode = -1;
     this.cachedOpacity = NaN;
     this.cachedLedGlow = NaN;
@@ -840,8 +808,6 @@ export class Live2DWebGLRenderer {
     this.cachedSparkleBoost = NaN;
     this.cachedOffsetX = NaN;
     this.cachedOffsetY = NaN;
-    this.cachedCanvasW = NaN;
-    this.cachedCanvasH = NaN;
     this.cachedViewportW = NaN;
     this.cachedViewportH = NaN;
     this.cachedZoom = NaN;
@@ -888,6 +854,13 @@ export class Live2DWebGLRenderer {
     );
     this.lastParamsValid = false;
     this.resetGlStateCache();
+    const gl = this.gl;
+    gl.useProgram(this.shader.program);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.colorMask(true, true, true, true);
+    gl.uniform2f(this.shader.canvas, incomingManifest.canvasWidth, incomingManifest.canvasHeight);
   }
 
   // Cancel immediately on a new selection, even before its manifest has arrived.
@@ -1293,7 +1266,7 @@ export class Live2DWebGLRenderer {
     let lx = xIn - this.fNeckBase0X;
     let ly = yIn - this.fNeckBase0Y;
     lx *= 1 - overTab * (0.14 + Math.abs(this.fAx) * 0.16);
-    ly *= 1 + this.fAy * 0.14 * clampedT;
+    ly *= 1 + this.fNeckStretch * clampedT;
     lx += this.fNeckFollowX * smoothW;
 
     const localBend = this.fNeckRoll * smoothW + this.fAzRad * 0.36 * overTab;
@@ -1350,7 +1323,9 @@ export class Live2DWebGLRenderer {
     // 2. Live Head Joint at top of neck (0.00px disconnect!)
     this.fNeckRoll = this.fAzRad * 0.32;
     this.fNeckFollowX = this.fAx * 6.5;
-    const neckLenScale = 1 + this.fAy * 0.14;
+    // Keep the jaw pivot and the neck field on one pitch curve through compound turns.
+    this.fNeckStretch = this.fAy * (this.expressive ? 0.21 : 0.14);
+    const neckLenScale = 1 + this.fNeckStretch;
     const neckVecX = this.fHeadBase0X - this.fNeckBase0X + this.fNeckFollowX;
     const neckVecY = (this.fHeadBase0Y - this.fNeckBase0Y) * neckLenScale;
     this.rotate2DInPlace(
@@ -1633,7 +1608,7 @@ export class Live2DWebGLRenderer {
         const curve = evalBezierPath1D(u, 1, -0.15, -0.15, 1);
         x = cx + (x - cx) * Math.max(0.45, 0.92 + form * 0.22 - pucker * 0.36) + shift;
         // The resting stroke already curves upward. A frown has to counter that arc first.
-        y -= form * (this.expressive && form < 0 ? 14 : 5) * curve;
+        y -= form * (this.expressive && form < 0 ? 20.5 : 5) * curve;
         y -= side * (u - 0.5) * 6;
         if (this.expressive) {
           x += (mx - x) * press * 0.15;
@@ -2211,13 +2186,6 @@ export class Live2DWebGLRenderer {
     }
   }
 
-  private setColorMask(writeColor: boolean): void {
-    if (this.cachedColorMask !== writeColor) {
-      this.gl.colorMask(writeColor, writeColor, writeColor, writeColor);
-      this.cachedColorMask = writeColor;
-    }
-  }
-
   /** One stencil bit per mask, reused even when left and right eyes alternate in draw order. */
   private clipTo(mask: LoadedPart | LoadedPart[]): void {
     const gl = this.gl;
@@ -2233,30 +2201,17 @@ export class Live2DWebGLRenderer {
       gl.stencilMask(bit);
       gl.stencilFunc(gl.ALWAYS, bit, bit);
       gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-      this.setColorMask(false);
+      gl.colorMask(false, false, false, false);
       if (Array.isArray(mask)) {
         for (const part of mask) {
           if (isBangsEffectActive(part.meta.visible, part.liveOpacity)) this.drawPartMesh(part, 1, 0, 0, 0, 2);
         }
       } else this.drawPartMesh(mask, 1, 0, 0, 0, 2);
-      this.setColorMask(true);
+      gl.colorMask(true, true, true, true);
       gl.stencilMask(0xff);
       gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
     }
     gl.stencilFunc(gl.EQUAL, 1 << index, 1 << index);
-  }
-
-  private setBlend(enabled: boolean, src: number, dst: number): void {
-    if (this.cachedBlendEnabled !== enabled) {
-      if (enabled) this.gl.enable(this.gl.BLEND);
-      else this.gl.disable(this.gl.BLEND);
-      this.cachedBlendEnabled = enabled;
-    }
-    if (enabled && (this.cachedBlendSrc !== src || this.cachedBlendDst !== dst)) {
-      this.gl.blendFunc(src, dst);
-      this.cachedBlendSrc = src;
-      this.cachedBlendDst = dst;
-    }
   }
 
   private drawPartMesh(
@@ -2277,20 +2232,20 @@ export class Live2DWebGLRenderer {
     }
 
     if (this.cachedOffsetX !== offsetX || this.cachedOffsetY !== offsetY) {
-      gl.uniform2f(this.uOffsetPx, offsetX, offsetY);
+      gl.uniform2f(this.shader.offset, offsetX, offsetY);
       this.cachedOffsetX = offsetX;
       this.cachedOffsetY = offsetY;
     }
     if (mode !== 1 && mode !== 2 && (this.cachedOpacity !== opacity || this.cachedLedGlow !== ledGlow ||
         this.cachedCheekBlush !== cheekBlush || this.cachedSparkleBoost !== sparkleBoost)) {
-      gl.uniform4f(this.uMaterial, opacity, ledGlow, cheekBlush, sparkleBoost);
+      gl.uniform4f(this.shader.material, opacity, ledGlow, cheekBlush, sparkleBoost);
       this.cachedOpacity = opacity;
       this.cachedLedGlow = ledGlow;
       this.cachedCheekBlush = cheekBlush;
       this.cachedSparkleBoost = sparkleBoost;
     }
     if (this.cachedMode !== mode) {
-      gl.uniform1i(this.uMode, mode);
+      gl.uniform1i(this.shader.mode, mode);
       this.cachedMode = mode;
     }
 
@@ -2325,37 +2280,24 @@ export class Live2DWebGLRenderer {
     }
 
     this.setStencilTest(false);
-    this.setColorMask(true);
     this.masks.length = 0;
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
 
-    if (this.cachedProgram !== this.program) {
-      gl.useProgram(this.program);
-      this.cachedProgram = this.program;
-    }
-
-    if (this.cachedCanvasW !== manifest.canvasWidth || this.cachedCanvasH !== manifest.canvasHeight) {
-      gl.uniform2f(this.uCanvasSize, manifest.canvasWidth, manifest.canvasHeight);
-      this.cachedCanvasW = manifest.canvasWidth;
-      this.cachedCanvasH = manifest.canvasHeight;
-    }
     if (this.cachedViewportW !== displayW || this.cachedViewportH !== displayH) {
       gl.viewport(0, 0, displayW, displayH);
-      gl.uniform2f(this.uViewportSize, displayW, displayH);
+      gl.uniform2f(this.shader.viewport, displayW, displayH);
       this.cachedViewportW = displayW;
       this.cachedViewportH = displayH;
     }
     if (this.cachedZoom !== options.zoom) {
-      gl.uniform1f(this.uZoom, options.zoom);
+      gl.uniform1f(this.shader.zoom, options.zoom);
       this.cachedZoom = options.zoom;
     }
     if (this.cachedPanX !== options.panX || this.cachedPanY !== options.panY) {
-      gl.uniform2f(this.uPan, options.panX, options.panY);
+      gl.uniform2f(this.shader.pan, options.panX, options.panY);
       this.cachedPanX = options.panX;
       this.cachedPanY = options.panY;
     }
-
-    this.setBlend(true, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
     gl.bindVertexArray(mesh.vao);
     if (changed) {
@@ -2418,12 +2360,13 @@ export class Live2DWebGLRenderer {
 
     this.setStencilTest(false);
     if (options.showMeshWireframe) {
-      this.setBlend(true, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       for (let i = 0; i < this.parts.length; i++) {
         const part = this.parts[i];
         if (!part.meta.visible || part.liveOpacity <= 0.05) continue;
         this.drawPartMesh(part, 0.45, 0, 0, 0, 1);
       }
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     }
 
     // Leave no dangling VAO bound after frame completion
@@ -2477,7 +2420,8 @@ export class Live2DWebGLRenderer {
       gl.bindTexture(gl.TEXTURE_2D, null);
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-      gl.deleteProgram(this.program);
+      gl.useProgram(null);
+      gl.deleteProgram(this.shader.program);
     }
     this.rigCache = [];
     this.parts = [];

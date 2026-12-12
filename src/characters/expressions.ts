@@ -42,7 +42,7 @@ export const EXTRA_EXPRESSIONS = [
   face('speechless', ['无语','無語','Speechless','あきれ','어이없음'], { eyes: 0.4, jaw: 0.22, mouth: -0.11, brow: 0.57, tilt: 0.05, blush: 0 }),
   face('welcome', ['欢迎','歡迎','Welcome','ようこそ','환영'], { eyes: 1.13, smile: 0.47, brow: 0.58, arch: 0.42, jaw: 0.44, mouth: 0.9, blush: 0.65 }),
   face('thankful', ['感谢','感謝','Thankful','ありがとう','감사'], { eyes: 0.15, smile: 0.99, brow: 0.21, jaw: 0.32, mouth: 0.96, blush: 0.92 }),
-  face('sorry', ['抱歉','抱歉','Sorry','ごめんね','미안'], { eyes: 0, smile: 0.04, tilt: 0.89, brow: -0.18, mouth: -0.47, blush: 0.58 }),
+  face('sorry', ['抱歉','抱歉','Sorry','ごめんね','미안'], { eyes: 0, smile: 0.04, tilt: 0.89, brow: -0.18, mouth: -0.55, blush: 0.58 }),
   face('cheer', ['加油','加油','Cheering','応援','응원'], { eyes: 1.14, brow: -0.13, tilt: -0.76, jaw: 0.9, mouth: 0.49,
     accents: { ParamEyeStarry: 0.88, ParamCatEarGlow: 1.5 } }),
   face('laugh', ['大笑','大笑','Laughing','大笑い','웃음'], { eyes: 0, smile: 1, brow: 0.62, arch: 0.68, jaw: 1, mouth: 1, blush: 0.74 }),
