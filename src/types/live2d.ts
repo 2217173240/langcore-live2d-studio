@@ -94,6 +94,13 @@ export interface Live2DPartMeta {
   visible: boolean;
   opacity: number;
   clipBy?: string;
+  /** Keeps this part's `at` point (canvas px) locked onto the live position of the same point on `part`. */
+  grip?: PartGrip;
+}
+
+export interface PartGrip {
+  part: string;
+  at: [number, number];
 }
 
 export interface ExpressionPreset {

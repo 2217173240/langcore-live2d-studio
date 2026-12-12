@@ -11,6 +11,7 @@ import {
 import type { RigBustConfig, EyeGazeConfig } from '../characters/types';
 import { resolveCanvasPixelCoords } from '../types/petBridge';
 import { evalBezierPath1D, evalCubicWarpDeltaInto } from './bezierWarp';
+import { applyGripOffsetInPlace, gripAxisBreaks, sampleGridInto, type GripGridMesh } from './gripBinding';
 import {
   computeClosedEyeOpacity,
   computeStarryEyeOpacity,
@@ -191,6 +192,8 @@ interface LoadedPart {
   basePositions: Float32Array;
   deformedPositions: Float32Array;
   uvs: Float32Array;
+  /** Grid layout for point sampling (grip bindings). */
+  grid: GripGridMesh;
   // Live per-frame shader outputs stored in-place (zero object/Map allocation)
   liveOpacity: number;
   liveLedGlow: number;
@@ -1126,17 +1129,11 @@ export class Live2DWebGLRenderer {
         const meta = sorted[i];
         const img = images[i];
 
-        const tex = gl.createTexture()!;
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-        gl.generateMipmap(gl.TEXTURE_2D);
-
         const baseCols = Math.max(2, meta.meshCols);
         const baseRows = Math.max(2, meta.meshRows);
+        if ((baseCols + 1) * (baseRows + 1) > 65535) {
+          throw new Error(`Mesh exceeds the WebGL index limit for "${meta.id}"`);
+        }
         const classified = classifyPartRole(meta);
         const bustMode = classifyBustMode(classified.role, meta, manifest.bust);
         let uBreaks: number[] | null = null;
@@ -1162,14 +1159,31 @@ export class Live2DWebGLRenderer {
             Math.max(bc.left[1], bc.right[1]) + bc.radius[1],
             fine
           );
-          if (ub.length * vb.length <= 65535) {
+          const extra = meta.grip ? 2 : 0;
+          if ((ub.length + extra) * (vb.length + extra) <= 65535) {
             uBreaks = ub;
             vBreaks = vb;
           }
         }
+        if (meta.grip) {
+          const { x, y, w, h } = meta.bounds;
+          uBreaks = gripAxisBreaks(uBreaks, baseCols, x, w, meta.pivot[0], meta.grip.at[0]);
+          vBreaks = gripAxisBreaks(vBreaks, baseRows, y, h, meta.pivot[1], meta.grip.at[1]);
+        }
         const cols = uBreaks ? uBreaks.length - 1 : baseCols;
         const rows = vBreaks ? vBreaks.length - 1 : baseRows;
         const vertCount = (cols + 1) * (rows + 1);
+        if (vertCount > 65535) throw new Error(`Mesh exceeds the WebGL index limit for "${meta.id}"`);
+
+        const tex = gl.createTexture()!;
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        gl.generateMipmap(gl.TEXTURE_2D);
+
         const basePositions = new Float32Array(vertCount * 2);
         const deformedPositions = new Float32Array(vertCount * 2);
         const uvs = new Float32Array(vertCount * 2);
@@ -1215,8 +1229,8 @@ export class Live2DWebGLRenderer {
             wireIndices[wi++] = bl;
             wireIndices[wi++] = bl;
             wireIndices[wi++] = tl;
-            wireIndices[wi++] = tl;
-            wireIndices[wi++] = br;
+            wireIndices[wi++] = tr;
+            wireIndices[wi++] = bl;
           }
         }
 
@@ -1296,6 +1310,7 @@ export class Live2DWebGLRenderer {
           basePositions,
           deformedPositions,
           uvs,
+          grid: { positions: deformedPositions, cols, rows, uBreaks, vBreaks, ...meta.bounds },
           liveOpacity: meta.opacity,
           liveLedGlow: 0,
           liveCheekBlush: 0,
@@ -1374,6 +1389,7 @@ export class Live2DWebGLRenderer {
     const part = this.partMap.get(partId);
     if (!part) return false;
     part.meta.bounds = { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h };
+    part.grid = { ...part.grid, ...part.meta.bounds };
     part.meta.pivot = [pivot[0], pivot[1]];
     part.rootX = pivot[0];
     part.rootY = pivot[1];
@@ -1401,6 +1417,7 @@ export class Live2DWebGLRenderer {
         if (p.meta.visible !== st.visible) {
           p.meta.visible = st.visible;
           if (st.visible) p.needsDeform = true;
+          else this.lastParamsValid = false;
         }
         if (p.meta.opacity !== st.opacity) {
           p.meta.opacity = st.opacity;
@@ -1720,6 +1737,38 @@ export class Live2DWebGLRenderer {
       this.skirtWarpDx[12 + c] = sway2 + side * flare;
       this.skirtWarpDy[8 + c] = -Math.abs(sway1) * 0.12 - side * p.ParamSkirtSway * 3.5;
       this.skirtWarpDy[12 + c] = -Math.abs(sway2) * 0.18 - side * p.ParamSkirtSway * 6.0;
+    }
+  }
+
+  private readonly gripTarget = new Float32Array(2);
+  private readonly gripSelf = new Float32Array(2);
+
+  /**
+   * Rig-declared grip bindings (`grip: { part, at }`): after every part has been deformed this
+   * frame, pull each gripping part so its `at` point lands exactly where the same rest-pose point
+   * of the target part now is (e.g. a hand holding up a skirt follows the skirt sway).
+   */
+  private applyGripBindings(): void {
+    for (let i = 0; i < this.parts.length; i++) {
+      const part = this.parts[i];
+      const grip = part.meta.grip;
+      if (!grip || !part.meta.visible) continue;
+      const target = this.partMap.get(grip.part);
+      if (!target || !target.meta.visible) continue;
+      const [gx, gy] = grip.at;
+      sampleGridInto(target.grid, gx, gy, this.gripTarget);
+      sampleGridInto(part.grid, gx, gy, this.gripSelf);
+      applyGripOffsetInPlace(
+        part.deformedPositions,
+        part.basePositions,
+        part.rootX,
+        part.rootY,
+        gx,
+        gy,
+        this.gripTarget[0] - this.gripSelf[0],
+        this.gripTarget[1] - this.gripSelf[1]
+      );
+      part.bufferDirty = true;
     }
   }
 
@@ -2807,10 +2856,11 @@ export class Live2DWebGLRenderer {
       for (let i = 0; i < this.parts.length; i++) {
         const part = this.parts[i];
         if (!part.meta.visible) continue;
-        if (frameChanged || part.needsDeform) {
+        if (frameChanged || part.needsDeform || part.meta.grip) {
           this.deformPart(part, params, anchors);
         }
       }
+      this.applyGripBindings();
     }
 
     const axNorm = params.ParamAngleX / 30;
