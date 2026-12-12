@@ -50,11 +50,11 @@ export const SLOT_COPY: Record<
 };
 
 export const SPLIT_GUIDE: Record<Locale, string> = {
-  'zh-CN': '有透明分层就先检查对齐。只有正面全身图时，用四轮拆件生成最多 21 个角色部件和 1 张背景。先看 compare.jpg，检查左右眼和发根，再补口型与闭眼。',
-  'zh-TW': '有透明分層就先檢查對齊。只有正面全身圖時，用四輪拆件產生最多 21 個角色部件和 1 張背景。先看 compare.jpg，檢查左右眼和髮根，再補口型與閉眼。',
-  en: 'Check existing layers first. For flat front art, use four passes for up to 21 parts and one background. Check eyes and hair roots in compare.jpg before adding mouth shapes and closed eyes.',
-  ja: '既存のレイヤーを確認。正面の全身絵は4パスで最大21パーツと背景1枚に分割します。compare.jpg で左右の目と髪の根元を確認してから口形と閉じ目を追加します。',
-  ko: '기존 레이어를 먼저 확인하세요. 정면 전신 그림은 4단계로 최대 21개 부품과 배경 한 장으로 분리합니다. compare.jpg에서 양쪽 눈과 머리 뿌리를 확인한 후 입 모양과 감은 눈을 추가하세요.',
+  'zh-CN': '已有透明分层时先检查对齐。平面全身图用四轮拆件生成最多 21 个角色部件和 1 张背景。首轮补齐遮挡区，脸后沿用后颈发色的暗部。每次替换图层都检查 rear_hair.png，再看 compare.jpg 的左右眼和发根，补齐口型与闭眼后测试转头。',
+  'zh-TW': '已有透明分層時先檢查對齊。平面全身圖用四輪拆件產生最多 21 個角色部件和 1 張背景。首輪補齊遮擋區，臉後沿用後頸髮色的暗部。每次替換圖層都檢查 rear_hair.png，再看 compare.jpg 的左右眼和髮根，補齊口型與閉眼後測試轉頭。',
+  en: 'Check existing layers first. For flat art, use four passes for up to 21 parts and one background. Paint through occlusions from the first pass, matching the nape shadow behind the face. Check rear_hair.png after each replacement and compare.jpg for eyes and roots. Add mouth shapes and closed eyes, then test head turns.',
+  ja: '既存のレイヤーを確認。全身絵は4パスで最大21パーツと背景1枚に分割します。最初から隠れた部分を補い、顔の裏の髪は襟足の陰に合わせます。差し替えごとに rear_hair.png、次に compare.jpg で目と髪の根元を確認し、口形と閉じ目を追加して首振りを試します。',
+  ko: '기존 레이어를 먼저 확인하세요. 전신 그림은 4단계로 최대 21개 부품과 배경 한 장으로 분리합니다. 첫 단계부터 가린 부분을 채우고 얼굴 뒤 머리색은 목덜미의 음영에 맞추세요. 교체할 때마다 rear_hair.png를 확인하고 compare.jpg에서 눈과 모근을 확인하세요. 입 모양과 감은 눈을 추가한 뒤 고개를 돌려 보세요.',
 };
 
 export const WORKSHOP_DIALOG: Record<

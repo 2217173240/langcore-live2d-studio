@@ -4,7 +4,7 @@ This is the **default first step of Phase 1**: run it on the master image (or on
 
 Script: [`scripts/nb3-batch-split/batch_split.py`](../../../../scripts/nb3-batch-split/batch_split.py). Prompts: `scripts/nb3-batch-split/prompts/p1_body.txt` … `p4_eyes.txt` (edit them there, the script reads them at start).
 
-Field-tested on 2026-12-12 with 17 full-body anime illustrations (1152×2048 to 2144×3840, 14 different characters): 17/17 finished, 20–22 files each (background included), restack colour difference 3.9–9.8 per channel (0–255) inside the character, about 30 minutes wall time at 8 concurrent calls.
+Historical baseline (2026-12-12, before the rear-hair check): 17 full-body illustrations produced 20–22 files each. Eight of the 17 archived layer pairs had transparent gaps inside the face despite restack differences of 3.9–9.8. The new prompts and coverage checks must be evaluated separately.
 
 ## 1. Pass structure
 
@@ -14,7 +14,7 @@ One call returns at most 6 layers (layer 0 = background or "everything else", 1�
 |---|---|---|
 | P1 body | whole image, padded to the nearest supported ratio (`9:16`, `2:3`, `3:4`, `1:1`), `2K` | 0 background · 1 back hair + tail/wings/cape behind the body · 2 body (neck, torso clothing, skirt, legs, shoes; no arms) · 3 both arms + hands + held props · 4 whole head · 5 head accessories (hats, horns, animal ears, hairpins) |
 | P2 face | square crop around the P1 head layer, upscaled to 1536 | 0 everything else · 1 face base (features and hair removed, forehead painted complete) · 2 brows · 3 eyes (whole) · 4 nose + mouth |
-| P3 hair | same crop as P2 | 0 everything else (forehead painted complete) · 1 front bangs + ahoge · 2 side hair, viewer's left · 3 side hair, viewer's right |
+| P3 hair | same crop as P2 | 0 context · 1 bangs · 2 and 3 side locks · 4 opaque inner rear hair, shaded like the nape, used under P1 only if coverage is missing |
 | P4 eyes | square crop around the P2 eye layer, side = 1.4 × width of both eyes, upscaled to 1536 | 0 bare skin · 1 sclera · 2 iris as a full round disc, no highlights · 3 highlights · 4 upper lashes + crease · 5 lower lashes + lower rim + inner-corner outline |
 
 Crop rules:
@@ -43,7 +43,7 @@ P3 only sees the head crop, so side locks and braids that hang to the chest are 
 
 ## 4. Output
 
-Four calls return 21 layers (6 + 5 + 4 + 6). They become **22 files: 21 character parts + 1 background** (9 single parts, counting the two side-hair files, plus 6 eye/brow parts split into `_R`/`_L`). A part file that comes out empty (every pixel below alpha 16) is not written; the background always is. No headwear drops one file. The `_R` and `_L` halves of a split layer are checked separately: a lower lash that is too faint on one side drops one, an empty lower-lash layer drops two. The 17-image test gave 20–22 files per image; fewer is possible.
+Four calls return 22 layers (6 + 5 + 5 + 6). P3's extra sheet is an internal underlay, never a second visible hairstyle. The export still contains up to **21 character parts and one background**. Empty slots below alpha 16 are skipped independently for each side. The background is always written.
 
 Every part is a full-canvas RGBA PNG at the source resolution (height capped at 2752 px, which is what P1 returns), stacked in filename order. `_R` is the character's right = viewer's left, as in `scripts/process_rig.mjs`. Eye and brow layers are split at the emptiest column near the centre of the eye pair (taken from the P2 eyes layer), so a part drawn on one side only stays whole on that side.
 
@@ -75,25 +75,25 @@ Each image folder also gets `compare.jpg` (original | restacked parts), `contact
 - Garments that sit both in front of and behind the body (open jackets, capes) can only go to one layer. In the field test, an open jacket went to the back layer and its front panels disappeared under the body layer; a dark sock came back white.
 - Highlights and lower lashes are tiny; check them on `compare.jpg`.
 - Bangs are one layer. Splitting them into crown + left/center/right pieces was tried separately: the crown layer ignored its "top third only" boundary, so it is not part of this template.
-- Rarely the API rejects a normal 1536 px input with `input token count … exceeds 131072`. The script retries it; a rerun reuses every cached pass.
+- Each pass is cached by the encoded input, exact prompt, model, endpoint, aspect, resolution and layer count. A pre-fingerprint cache is retained but will not be treated as a fresh result. Use the offline checker below to audit existing sheets without calling a model.
 - Respect the source art licence. Non-commercial (`NC`) sources stay non-commercial after splitting.
 
 ## 6. Repaint rules
 
 Nano Banana 3 repaints every hidden area; these rules say what it may change and what it must fill.
 
-### 6.1 Written into the prompts (field-tested)
+### 6.1 Requirements for every generation pass
 
 - **Visible pixels stay as drawn.** Every pass begins: keep each layer at the exact original position, scale, line art and colours; do not redraw or restyle anything visible in the original.
 - **Hidden areas are painted complete, in the original style**:
 
 | Part | What must be filled |
 |---|---|
-| back hair (P1) | everything the head, body and arms cover |
+| back hair (P1, P3 and any replacement) | opaque inner cap, shadowed behind the cheeks, jaw and nape, with no bright exterior highlights or duplicate bangs |
 | body (P1) | neck, shoulders and torso under the hair, arms and held items |
 | arms (P1) | shoulders under the hair |
 | head (P1) | chin and face outline |
-| face base (P2) | forehead, temples and cheeks in clean skin where the hair, eyes and brows were |
+| face base (P2) | clean skin under hair, brows, eyes, nose and mouth |
 | layer 0 of P3 | forehead, brows and temples in clean skin where the bangs were |
 | brows (P2), upper lashes (P4) | the parts the bangs cover |
 | bangs (P3) | up to the hair parting |
@@ -102,21 +102,18 @@ Nano Banana 3 repaints every hidden area; these rules say what it may change and
 | iris (P4) | a full round disc, including what both eyelids hide; iris colour where the highlights were |
 | bare skin (P4 layer 0) | skin colour where the eyes, lashes, brows and hair were |
 
-### 6.2 Recommended, not yet in the prompts (not field-tested)
+### 6.2 Inspect the hidden surfaces
 
-The neck rule comes from the per-part workflow in [nb3-part-decomposition.md](./nb3-part-decomposition.md) §3; the rest is common Live2D cutting practice. Add them to `prompts/*.txt` when a character needs them, and try 2–3 images before a full batch:
+P1 paints through the occluder. P2 supplies the face base on the same canvas. P3 layer 4 is an independent, matte interior underlay generated alongside the front hair. When there is a hole, composite the registered insert behind P1 only in the face region and its movement margin. Never borrow a visible outer crown, mirror bangs, paint a flat color or remove the face silhouette from the rear layer. For an intentionally hairless design, use `--no-rear-hair name1,name2` only for the identified exceptions.
 
-- **Overlap at cuts.** Where one piece meets another (bangs and side hair, head and neck, arms and body, and any later per-part split such as side hair upper/lower or skirt tiers), extend each piece a little past the cut. Never a flat cut edge, or a gap opens when the pieces move.
-- **Under-layers reach far enough.** P1 asks for the neck "complete" but not how far: run it well up under the chin (the 47-part spec uses `+24px` past the chin line on an `864×1152` canvas). P2 paints clean skin on the face base where the hair, eyes and brows were, but not where the nose and mouth were; ask for that too when the mouth will be swapped.
-- **Shadow colour for covered areas.** Areas of a piece that will stay mostly covered can be filled with that piece's shadow colour, which hides seams when it peeks out.
-- **Shadows are parts.** Cast shadows (bangs on the forehead, chin on the neck) are often deleted as dirt. If a shadow must stay, say so: "the shadow itself is a part to keep".
+Before spending P4, the script checks the largest connected face region after excluding a 5% border to avoid ear tips and antialiasing. A rear alpha below 128 there yields `repair` and stops that character. Inspect `rear_hair.png` at native scale. The face-only offsets expose holes. They are diagnostic, not the live mesh. `rear_hair.json` includes missing pixels before and after the insert and two local brightness medians. Nearby pixels may belong to a collar, accessory or different lock. Use the actual nape hair for the visual decision. A median cannot establish a color match.
 
-Wording added to the prompts must still avoid `girl` and `skull` (§1).
+1. Require continuous rear hair and appropriate shadow, including along the excluded edge. Reject both shiny patches and near-black disks. Keep the prior layer until the replacement passes. For a failed character, pass a complete corrected source-size RGBA back sheet with `--only name --rear-hair corrected.png`. Keep the original prompt and other inputs unchanged to reuse compatible cached passes.
+2. Inspect `contact.jpg` by hiding each covering layer in turn. Check roots, neck under the jaw, shoulder caps, clean skin under every expression, eye whites and complete irises. Keep independently animated cast shadows separate.
+3. Inspect `compare.jpg` for visible changes and swapped layers. After any replacement or resizing, run the offline checker on the actual full-canvas sheets being packed:
 
-### 6.3 Checking repainted areas
+```bash
+python scripts/nb3-batch-split/check_rear_hair.py parts/01_back_hair.png parts/04_face_base.png qa
+```
 
-The restack difference (§4, `manifest.json`) only measures what is visible in the original, so a wrong repaint under another part scores perfectly. Check by eye:
-
-1. `contact.jpg`: each part alone on magenta. Look at the repainted areas: lineart that stops, colour shifts, missing pattern, a straight cut at a crop edge.
-2. `compare.jpg`: original next to the restack. Look for things that changed or vanished in the visible picture (a garment moved to the wrong layer, a sock that changed colour).
-3. Fix one part at a time: regenerate it with a per-part prompt, or paint it by hand ([FAQ](../../../../docs/FAQ_REMAKE.md): small edits go straight into the part PNG).
+4. Verify the final rig in the studio at neutral, left/right and up/down extremes, including some roll. Check the exposed inner hair against adjacent shadows and look for disconnections or clipping throughout the motion. A successful command means ready for this review.

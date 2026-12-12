@@ -8,7 +8,7 @@ Before splitting any layer, generate or lock a single canonical **front neutral 
 - Neutral calm expression: wide open eyes looking straight ahead, gentle closed smile, even flat-lit anime cel shading with clean dark-indigo/charcoal lineart.
 - **Vertical headroom for mobile framing**: The Studio's mobile stage defaults to `zoom: 1.92, panY: 0.04` plus a `+0.10` sheet lift, calibrated for `eyeY / canvasHeight ≈ 0.24–0.28`. Full-body head-to-toe sheets tightly framed in `864×1152` often place eyes around `0.18`, which clips ahoge/ears/eyes behind the mobile top bar when a bottom sheet opens. Either leave generous top headroom on the master sheet, or place the unscaled `864×1152` coordinates inside a slightly larger `3:4` logical rig canvas (e.g. `996×1328` with top/side pixel offsets, zero texture resampling) so `eyeY / H` lands near `0.24–0.28`.
 - **Background: native transparent RGBA PNG** (see §3.1). Do not ask for a solid `#FFFFFF` or `#00FF00` background first: with Nano Banana 3 (`image-generator` / `generate_image`), a solid background prompt makes the tool save a lossy `.jpg` with no alpha, and JPEG 4:2:0 chroma subsampling smears dark lineart into dark-olive edge pixels that no chroma key fully removes.
-- Use `#00FF00` chroma green only as the fallback (§3.2), for backends that return opaque RGB images. Avoid white backgrounds entirely: they cannot be keyed off white clothing or skin highlights.
+- Native-alpha jobs, including the batch workflow and AI Girls collection, must stay native. Reject opaque or fake transparency and retry the affected part with a capable backend. The legacy import path in §3.2 is only for explicitly requested chroma-key sources.
 
 ## 2. Commercial 47-Part Hierarchy (`zIndex 0..46`)
 
@@ -49,11 +49,15 @@ Use this exact layering hierarchy when rigging an anime character (adapt charact
 2. **Inpaint Under-Layers Generously**:
    - `body_inner` neck must extend upward well into the jawline (`+24px` past chin line) so tilting the head never exposes a gap.
    - `face_base` must have clean skin behind bangs, eyes, brows, and mouth.
-   - `back_hair` must fill behind the neck and shoulders continuously.
+   - `back_hair` must include the hidden interior from crown through both cheeks and behind the jaw down to the nape. Preserve visible silhouette, original length and natural openings outside the hair. The interior belongs to the shadowed underside. Use the following instruction for the first split, manual prompts and every later re-split of that layer.
+
+> Imagine the face lifted off. Paint a solid continuous opaque interior behind the entire face and a movement margin around both cheeks. Carry the neighboring nape hair's shadow value, hue and strand direction through the hidden region. On white or silver hair use its local lavender or gray shadow. Keep exposed highlights on the outside. No face-shaped opening, bright crown inside the hair, face outline, skin, duplicated fringe or black disk. Preserve all visible hair and its original length.
+
+   - Confirm the character's identity from the actual illustration and its source before naming a pack. Check visible labels and logos if catalog names disagree. Keep source identifiers and author attribution traceable.
 3. **Quota Fallback**: Prefer built-in `image-generator` subagent first. If quota-limited and the user provides a temporary Google AI Studio key, call `gemini-3-pro-image-preview` via a scratch script outside the repo, verify outputs, never commit the key, and remind the user to revoke it once finished.
 
 ### 3.1 Primary: native transparent RGBA PNG + full-canvas coordinate lock
-`generate_image` has no `transparent_background` or `format` parameter, but the prompt decides the output: asking for **true alpha transparency** makes Nano Banana 3 save a lossless 8-bit RGBA `.png` (exterior `alpha = 0`, natively anti-aliased lineart, nothing to key). Isolated cutouts also tend to get auto-centered and rescaled, so every layer prompt must lock the canvas to the master sheet.
+Select transparent output when supported and describe the alpha requirement in the prompt. Keep each part registered to the same master. Use the master's actual dimensions in these example blocks.
 
 Append both blocks, word for word, to every layer prompt (master sheet included). For isolated layer sheets, putting the **Canvas lock** block at the **start** of the prompt significantly reduces auto-zooming and recentering:
 
@@ -84,8 +88,8 @@ Verify every returned file before rigging (stop and regenerate on any failure):
 2. **No painted checkerboard.** A grey/white grid on an opaque image means the model drew the editor background instead of transparency; `detectFakeCheckerboard(png)` catches it and `extractLayerAlpha` refuses it.
 3. **Still on the master canvas.** Same aspect ratio as the master. Nano Banana 3 may return a larger size at the same ratio (a 512² reference came back at 1024²); if so, downscale it to exactly `864×1152` first. Check both `alphaBounds(png)` (matching the master within 1–2px on outer edges) and **opaque pixel overlap against `master_front.png`** (normal layers overlap ~98%–100% of master opaque pixels; low overlap immediately flags scale/position drift). If the part was recentered or rescaled, regenerate rather than realigning by hand.
 
-### 3.2 Fallback: `#00FF00` chroma green
-Use this only when the backend returns opaque RGB images even with the §3.1 prompt. Replace the transparent block with:
+### 3.2 Legacy chroma-key imports (explicit requests only)
+Only use this workflow when an artist requests a legacy chroma-key import. For a native PNG request, reject an opaque response and regenerate with alpha. A legacy key source uses the following background:
 
 ```text
 Background: one flat, perfectly uniform pure chroma green #00FF00 filling the whole canvas.
@@ -97,9 +101,9 @@ Keep the canvas lock block. If the tool still saves a `.jpg`, convert it to PNG 
 
 ## 4. Automated Rig Extraction (`scripts/recipes/<id>.recipe.mjs` & `rigkit`)
 Write a deterministic Node + `pngjs` recipe script using `scripts/rigkit/index.mjs` that:
-1. Validates inputs upfront with `assertSourcesExist`, loads each sheet with `loadRequiredPng`, and runs `extractLayerAlpha(png, { mode: 'native', label })` (or `mode: 'auto'` if falling back to `#00FF00` chroma-green). Painted checkerboards are rejected automatically.
+1. Validate inputs using `assertSourcesExist` and `loadRequiredPng`. Use `extractLayerAlpha(png, { mode: 'native', label })` for native sheets and reject painted checkerboards.
 2. Aligns generated sub-sheets onto the canonical `864×1152` coordinate space (or a headroom-padded `3:4` logical canvas like `996×1328` without resampling part textures).
 3. Extracts facial micro-layers cleanly (separating sclera, iris, dual highlights, upper/lower lashes, crease, closed lids, mouth cavity/teeth/tongue/lips). **Avoid hardcoding blue-eye heuristics** (`b - r > 32` in legacy `scripts/process_rig.mjs` misses purple, red, green, or amber irises): match the character's dominant iris channel, clamp the sclera top edge strictly below the upper lash arch with 3-tap median smoothing (eliminates upward spikes and white pinholes inside thick lashes), and fill iris color behind separated highlights so Eye Jelly bounce leaves no holes.
 4. Crops every part with padding and commits via `createAtomicPackWriter(targetDir, packId, width, height)` to `public/characters/<id>/parts/<id>.png`, `avatar.png`, and `public/characters/<id>/rig.json` (`schema: 2` pixel-coordinate pivots, relative `./characters/<id>/parts/<id>.png` paths; set `"bust": false` for petite/flat-chested/loose-uniform designs so `resolveRigBust()` does not auto-estimate a chest warp).
 5. Writes `public/characters/<id>/LICENSE.md` **after** `writer.commit()` (since `commit()` atomically swaps the target directory), adds `src/characters/<id>/pack.json` with 5-language `i18n`, and verifies with `npm run check:packs`.
-6. Verifies extracted parts by compositing them in `zIndex` order (plus a zoomed eye/mouth micro-part grid) to a sanity PNG and inspecting with `read_file` before running live WebGL QA.
+6. Inspect the actual final rear hair with the face hidden, then check the full restack, zoomed eyes and mouth, and live head motion. When re-splitting a group such as hair and clothing, verify the selected replacement again before overwriting a working pack.
