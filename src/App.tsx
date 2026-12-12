@@ -29,7 +29,6 @@ import {
   type CharacterId,
   type FaceTrackingConfig,
   type HoloCardSettings,
-  type IPhoneBridgeStatus,
   type ParamDefinition,
   type ParamGroupId,
   type ParamId,
@@ -199,7 +198,6 @@ import {
   resolveObsDriverTier,
   resolveObsViewLock,
   type ObsBridgeMessage,
-  type ObsBridgeStatus,
   type ObsFramingView,
   type ObsPartStateMap,
   type ObsStageSnapshot,
@@ -560,11 +558,11 @@ export function App() {
 
   // Session state machine: targetCharacterId is the requested pack; shownCharacterId tracks loaded rig
   const [targetCharacterId, setTargetCharacterId] = useState(initialQuery.charId);
-  const pendingSwitch = useRef<CharacterId | null>(null);
+  const pendingSwitch = useRef<CharacterId>(null);
   const [shownCharacterId, setShownCharacterId] = useState<CharacterId | null>(null);
   const [contextRestoreTick, setContextRestoreTick] = useState(0);
 
-  const [isMobile, setIsMobile, isMobileRef] = useLiveState<boolean>(getIsMobileViewport);
+  const [isMobile, setIsMobile, isMobileRef] = useLiveState(getIsMobileViewport);
   useMobileKeyboard(isMobile && !isObsMode);
   const safariBleed = useSafariBleed(isMobile && !isObsMode);
   const [mobileSheet, setMobileSheet] = useState<MobileSheetId>(null);
@@ -586,9 +584,9 @@ export function App() {
   const [webcamRunning, setWebcamRunning] = useState(false);
   const [mockTrackingActive, setMockTrackingActive] = useState(false);
   const [iphoneBridgeAvailable, setIphoneBridgeAvailable] = useState<boolean | null>(null);
-  const [iphoneStatus, setIphoneStatus, iphoneStatusRef] = useLiveState<IPhoneBridgeStatus>(initialIphoneStatus);
+  const [iphoneStatus, setIphoneStatus, iphoneStatusRef] = useLiveState(initialIphoneStatus);
   const [iphoneIpInput, setIphoneIpInput] = useState(() => stored(IPHONE_IP_STORAGE_KEY) ?? '');
-  const [iphonePortInput, setIphonePortInput] = useState<string>('21412');
+  const [iphonePortInput, setIphonePortInput] = useState('21412');
   const [iphoneConnecting, setIphoneConnecting] = useState(false);
   const [face, setFace] = useState({ id: 'default', strength: 1, vowel: 'REST' as VowelPreset['id'] | null });
   const { id: activeExpressionId, strength, vowel: activeVowelId } = face;
@@ -609,13 +607,9 @@ export function App() {
     panY: initialQuery.panY ?? homeView().panY,
   }));
 
-  const [physicsConfig, setPhysicsConfig] = useState<PhysicsConfig>(() => ({
-    ...DEFAULT_PHYSICS_CONFIG,
-  }));
+  const [physicsConfig, setPhysicsConfig] = useState(() => ({ ...DEFAULT_PHYSICS_CONFIG }));
 
-  const [trackingConfig, setTrackingConfig, trackingConfigRef] = useLiveState<FaceTrackingConfig>(() =>
-    createDefaultTrackingConfig()
-  );
+  const [trackingConfig, setTrackingConfig, trackingConfigRef] = useLiveState(createDefaultTrackingConfig);
 
   const [partStates, setPartStates] = useState<PartStates>({});
   const [uiParams] = useState(createParamDisplay);
@@ -627,40 +621,40 @@ export function App() {
   const audioStartId = useRef(0);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [historyMeta, setHistoryMeta] = useState({ canUndo: false, canRedo: false });
-  const [telemetry, setTelemetry] = useState<TrackingTelemetry>(IDLE_TELEMETRY);
-  const [petStatus, setPetStatus] = useState<PetRuntimeStatus>(UNAVAILABLE_PET_STATUS);
+  const [telemetry, setTelemetry] = useState(IDLE_TELEMETRY);
+  const [petStatus, setPetStatus] = useState(UNAVAILABLE_PET_STATUS);
   const [petBridgeChecked, setPetBridgeChecked] = useState(false);
   const [petBusy, setPetBusy] = useState(false);
-  const [obsBridgeStatus, setObsBridgeStatus] = useState<ObsBridgeStatus>(UNAVAILABLE_OBS_STATUS);
+  const [obsBridgeStatus, setObsBridgeStatus] = useState(UNAVAILABLE_OBS_STATUS);
   const [obsBridgeChecked, setObsBridgeChecked] = useState(false);
   const [lockedView, lockView, lockedViewRef] = useLiveState<ObsFramingView | null>(null);
   const obsLockView = lockedView !== null;
   const [obsStudioConnected, setObsStudioConnected, obsStudioConnectedRef] = useLiveState(false);
-  const [pipSupported] = useState<boolean>(() => isDocumentPipSupported());
+  const [pipSupported] = useState(isDocumentPipSupported);
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
   const [miniStageBusy, setMiniStageBusy] = useState(false);
-  const [holoCardOpen, setHoloCardOpen] = useState<boolean>(() => initialQuery.holoCard);
+  const [holoCardOpen, setHoloCardOpen] = useState(initialQuery.holoCard);
   const [sarCardOpen, setSarCardOpen] = useState(false);
-  const [sarCardItem, setSarCardItem] = useState<string | undefined>(undefined);
+  const [sarCardItem, setSarCardItem] = useState<string>();
   const [holoCardSettings, setHoloCardSettings] = useState<HoloCardSettings>(() =>
     readCardSettings(initialQuery.holoCard ? new URLSearchParams(window.location.search) : undefined)
   );
 
-  const stageRef = useRef<HTMLElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageRef = useRef<HTMLElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const [stageVideo, videoRef] = useState<HTMLVideoElement | null>(null);
   const [pipVideo, pipVideoRef] = useState<HTMLVideoElement | null>(null);
-  const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const pipWindowRef = useLatest(pipWindow);
   const miniStageOpen = pipWindow !== null;
   const miniStageOpenRef = useLatest(miniStageOpen);
-  const miniStageRenderRef = useRef<((params: ParamValues) => void) | null>(null);
-  const miniStageCleanupRef = useRef<(() => void) | null>(null);
+  const miniStageRenderRef = useRef<(params: ParamValues) => void>(null);
+  const miniStageCleanupRef = useRef<() => void>(null);
   const holoCardOpenRef = useLatest(holoCardOpen);
   const sarCardOpenRef = useLatest(sarCardOpen);
-  const holoCardRenderRef = useRef<((input: HoloCardFrameInput) => void) | null>(null);
+  const holoCardRenderRef = useRef<(input: HoloCardFrameInput) => void>(null);
 
-  const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
+  const rendererRef = useRef<Live2DWebGLRenderer>(null);
 
   // Stage cast: the main character plus guest characters sharing the stage (see src/stage/cast.ts).
   // A cast in the URL wins (share links, OBS browser sources); OBS never reads local storage.
@@ -713,7 +707,7 @@ export function App() {
     setActiveSandboxPlugins(prev => prev.filter(inst => inst.plugin.key !== key));
   }, [sandboxOverrides]);
   /** The rig exactly as authored; `manifest` is this plus the user's worn accessories. */
-  const baseManifestRef = useRef<RigManifest | null>(null);
+  const baseManifestRef = useRef<RigManifest>(null);
   const manifestRef = useLatest(manifest);
   const messagesRef = useLatest(t);
   const localeRef = useLatest(locale);
@@ -722,7 +716,7 @@ export function App() {
   const packageLoader = useLazyRef(() =>
     createInitialPackageAutoLoadController(resolveInitialPackageSpecs(initialQuery))
   ).current;
-  const wornBlobUrlsRef = useRef<Set<string>>(new Set());
+  const wornBlobUrlsRef = useLazyRef(() => new Set<string>());
   const guestRuntimes = useLazyRef<GuestRuntimeRegistry>(() => new Map()).current;
   const heldPose = useLazyRef(createPoseBuffer).current;
   useEffect(() => {
@@ -731,7 +725,7 @@ export function App() {
   // Fit newly arranged groups, but leave custom framing and explicit link coordinates alone.
   const castGuestCount = stageCast.guests.length;
   const prevCastGuestCountRef = useRef(initialQuery.zoom !== null ? castGuestCount : 0);
-  const soloViewRef = useRef<ReturnType<typeof homeView> | null>(null);
+  const soloViewRef = useRef<ReturnType<typeof homeView>>(null);
   useEffect(() => {
     const previous = prevCastGuestCountRef.current;
     prevCastGuestCountRef.current = castGuestCount;
@@ -768,29 +762,29 @@ export function App() {
   const gyroTracker = useLazyRef(() => new DeviceGyroTracker()).current;
   const gyroStartSeqRef = useRef(0);
   const phoneTracker = useLazyRef(() => new IPhoneVtsTracker()).current;
-  const syncedControlRef = useRef<SharedStudioControl | null>(null);
+  const syncedControlRef = useRef<SharedStudioControl>(null);
   const lastAppliedCalibrateSeqRef = useRef(0);
-  const cameraStartRef = useRef<Promise<void> | null>(null);
+  const cameraStartRef = useRef<Promise<void>>(null);
   const audioInput = useLazyRef(() => new AudioLipSyncAnalyzer()).current;
-  const petSocketRef = useRef<PetBridgeSocket | null>(null);
-  const obsSocketRef = useRef<ObsBridgeSocket | null>(null);
+  const petSocketRef = useRef<PetBridgeSocket>(null);
+  const obsSocketRef = useRef<ObsBridgeSocket>(null);
   const obsCountRef = useRef(0);
   const obsIsPrimaryRef = useRef(true);
   const obsMotion = useLazyRef(() => new ObsMotion()).current;
-  const obsSyncedPartStatesRef = useRef<ObsPartStateMap | null>(null);
+  const obsSyncedPartStatesRef = useRef<ObsPartStateMap>(null);
   const obsKeys = useLazyRef(() => new Map<string, string>()).current;
   const obsPackages = useLazyRef(() => new Map<string, true | Promise<boolean>>()).current;
   const obsWasMirroringRef = useRef(false);
-  const obsActivePresetParamsRef = useRef<Partial<ParamValues> | null>(null);
-  const preparingSnapshot = useRef<Promise<WornAccessory[]> | null>(null);
+  const obsActivePresetParamsRef = useRef<Partial<ParamValues>>(null);
+  const preparingSnapshot = useRef<Promise<WornAccessory[]>>(null);
   const obsStateApplySeqRef = useRef(0);
-  const obsSyncBackgroundTickerRef = useRef<(() => void) | null>(null);
+  const obsSyncBackgroundTickerRef = useRef<() => void>(null);
   const obsLastViewPushAtRef = useRef(0);
-  const agentDriverRef = useRef<AgentDriverEngine | null>(null);
+  const agentDriverRef = useRef<AgentDriverEngine>(null);
 
   const manualPose = useLazyRef(createPoseBuffer).current;
   const workingPose = useLazyRef(createPoseBuffer).current;
-  const targetExprRef = useRef<Partial<ParamValues> | null>(null);
+  const targetExprRef = useRef<Partial<ParamValues>>(null);
   const liveParamsRef = useLazyRef(createDefaultParams);
   const cursorTargetRef = useRef({ x: 0, y: 0 });
   useEffect(() => {
@@ -798,12 +792,12 @@ export function App() {
     if (regionFeedbackOpen) cursorTargetRef.current = { x: 0, y: 0 };
   }, [regionFeedbackOpen]);
   const cursorSmoothRef = useRef({ x: 0, y: 0 });
-  const mouseDrag = useRef<DragOrigin | null>(null);
-  const touchDrag = useRef<DragOrigin | null>(null);
+  const mouseDrag = useRef<DragOrigin>(null);
+  const touchDrag = useRef<DragOrigin>(null);
   const lastTap = useRef({ time: 0, x: 0, y: 0 });
 
   const mobilePan = useRef(0);
-  const mockTrackingRef = useRef<DemoFrame | null>(null);
+  const mockTrackingRef = useRef<DemoFrame>(null);
 
   const undoStackRef = useRef<HistorySnapshot[]>([]);
   const redoStackRef = useRef<HistorySnapshot[]>([]);
@@ -898,7 +892,7 @@ export function App() {
   }, [pushSharedControl]);
 
   // Capture one undo step per drag or held arrow key, independent of event rate.
-  const rangeEditRef = useRef<string | null>(null);
+  const rangeEditRef = useRef<string>(null);
   useEffect(() => {
     const begin = (event: PointerEvent | KeyboardEvent) => {
       if (event instanceof KeyboardEvent && event.repeat) return;
@@ -1561,7 +1555,7 @@ export function App() {
     };
   }, []);
 
-  const lastOverlay = useRef<{ canvas: HTMLCanvasElement; points: Landmarks; privacy: boolean; width: number; height: number } | null>(null);
+  const lastOverlay = useRef<{ canvas: HTMLCanvasElement; points: Landmarks; privacy: boolean; width: number; height: number }>(null);
   const drawLandmarksOverlay = useCallback((points: Landmarks, privacy: boolean) => {
     const canvas = overlayCanvasRef.current;
     if (!canvas || canvas.style.opacity === '0') return;
@@ -3193,7 +3187,7 @@ export function App() {
     setHoloCardSettings((prev) => ({ ...prev, ...patch }));
   }, []);
   const backgroundFileRef = useRef<HTMLInputElement>(null);
-  const backgroundObjectUrlRef = useRef<string | null>(null);
+  const backgroundObjectUrlRef = useRef<string>(null);
 
   const handlePickBackground = useCallback(() => {
     backgroundFileRef.current?.click();
