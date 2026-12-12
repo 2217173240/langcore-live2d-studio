@@ -267,11 +267,20 @@ def place(layer, box, size):
 def split_lr(layer):
     """Split a two-eye layer at the emptiest column between the eyes. Returns (character-R = viewer-left, character-L)."""
     a = np.asarray(layer)[..., 3].astype(np.float32)
+    empty = Image.new("RGBA", layer.size, (0, 0, 0, 0))
     bb = robust_bbox(layer, 0.1, 99.9)
-    if bb is None:
-        return layer, Image.new("RGBA", layer.size, (0, 0, 0, 0))
+    faint = bb is None
+    if faint:
+        # Faint layers (soft lower lashes) have too few solid pixels for robust_bbox:
+        # measure them on every pixel the empty check keeps (alpha >= 16).
+        xs = np.nonzero((a >= 16).any(axis=0))[0]
+        if len(xs) < 2:
+            return layer, empty
+        bb = (float(xs[0]), 0.0, float(xs[-1]), 0.0)
     x0, x1 = bb[0], bb[2]
     lo, hi = int(x0 + 0.3 * (x1 - x0)), int(x0 + 0.7 * (x1 - x0))
+    if faint and (hi <= lo or (a[:, lo:hi] >= 16).any(axis=0).all()):
+        return layer, empty  # one faint stroke with no gap between two eyes: keep it whole
     cols = a[:, lo:hi].sum(axis=0)
     cut = lo + int(np.argmin(cols)) if hi > lo else int((x0 + x1) / 2)
     arr = np.asarray(layer).copy()
