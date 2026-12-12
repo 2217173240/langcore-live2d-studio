@@ -4,7 +4,7 @@ This is the **default first step of Phase 1**: run it on the master image (or on
 
 Script: [`scripts/nb3-batch-split/batch_split.py`](../../../../scripts/nb3-batch-split/batch_split.py). Prompts: `scripts/nb3-batch-split/prompts/p1_body.txt` … `p4_eyes.txt` (edit them there, the script reads them at start).
 
-Field-tested on 2026-12-12 with 17 full-body anime illustrations (1152×2048 to 2144×3840, 14 different characters): 17/17 finished, 20–22 parts each, restack colour difference 3.9–9.8 per channel (0–255) inside the character, about 30 minutes wall time at 8 concurrent calls.
+Field-tested on 2026-12-12 with 17 full-body anime illustrations (1152×2048 to 2144×3840, 14 different characters): 17/17 finished, 20–22 files each (background included), restack colour difference 3.9–9.8 per channel (0–255) inside the character, about 30 minutes wall time at 8 concurrent calls.
 
 ## 1. Pass structure
 
@@ -43,7 +43,7 @@ P3 only sees the head crop, so side locks and braids that hang to the chest are 
 
 ## 4. Output
 
-Four calls return 21 layers (6 + 5 + 4 + 6). They become **22 files: 21 character parts + 1 background** (9 single parts, counting the two side-hair files, plus 6 eye/brow parts split into `_R`/`_L`). An empty layer (no headwear, a faint lower lash) writes no file, so 20–22 files per image is normal.
+Four calls return 21 layers (6 + 5 + 4 + 6). They become **22 files: 21 character parts + 1 background** (9 single parts, counting the two side-hair files, plus 6 eye/brow parts split into `_R`/`_L`). An empty layer writes no file: no headwear drops one, and an empty layer that is split into `_R`/`_L` (faint lower lashes) drops two. The 17-image test gave 20–22 files per image; fewer is possible.
 
 Every part is a full-canvas RGBA PNG at the source resolution (height capped at 2752 px, which is what P1 returns), stacked in filename order. `_R` is the character's right = viewer's left, as in `scripts/process_rig.mjs`. Eye and brow layers are split at the emptiest column between the two eyes.
 
@@ -104,10 +104,10 @@ Nano Banana 3 repaints every hidden area; these rules say what it may change and
 
 ### 6.2 Recommended, not yet in the prompts (not field-tested)
 
-These come from the per-part workflow in [nb3-part-decomposition.md](./nb3-part-decomposition.md) §3 and common Live2D cutting practice. Add them to `prompts/*.txt` when a character needs them, and try 2–3 images before a full batch:
+The neck rule comes from the per-part workflow in [nb3-part-decomposition.md](./nb3-part-decomposition.md) §3; the rest is common Live2D cutting practice. Add them to `prompts/*.txt` when a character needs them, and try 2–3 images before a full batch:
 
-- **Overlap at cuts.** Where one piece meets another (side hair upper/lower, arm joints, skirt tiers), extend each piece a little past the cut. Never a flat cut edge, or a gap opens when the pieces move.
-- **Under-layers reach far enough.** The neck runs well up under the chin (the 47-part spec uses `+24px` past the chin line on an `864×1152` canvas); the face base has clean skin behind the bangs, eyes, brows and mouth; the back hair fills behind the neck and shoulders.
+- **Overlap at cuts.** Where one piece meets another (bangs and side hair, head and neck, arms and body, and any later per-part split such as side hair upper/lower or skirt tiers), extend each piece a little past the cut. Never a flat cut edge, or a gap opens when the pieces move.
+- **Under-layers reach far enough.** P1 asks for the neck "complete" but not how far: run it well up under the chin (the 47-part spec uses `+24px` past the chin line on an `864×1152` canvas). P2 paints clean skin on the face base where the hair, eyes and brows were, but not where the nose and mouth were; ask for that too when the mouth will be swapped.
 - **Shadow colour for covered areas.** Areas of a piece that will stay mostly covered can be filled with that piece's shadow colour, which hides seams when it peeks out.
 - **Shadows are parts.** Cast shadows (bangs on the forehead, chin on the neck) are often deleted as dirt. If a shadow must stay, say so: "the shadow itself is a part to keep".
 
