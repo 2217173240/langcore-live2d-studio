@@ -289,5 +289,21 @@
       "ja": "ミキハキミ・Gemini ウェブ版",
       "ko": "미키 하키미 · Gemini 웹"
     }
+  },
+  {
+    "id": "liuzi226308-ai",
+    "platform": "github",
+    "cover": "liuzi226308-ai.jpg",
+    "coverRatio": 2.795,
+    "href": "https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack",
+    "author": "@liuzi226308-ai",
+    "date": "2026-12-12",
+    "title": {
+      "zh-CN": "四角色精选包",
+      "zh-TW": "四角色精選包",
+      "en": "4-Character Pack",
+      "ja": "4キャラクターパック",
+      "ko": "4캐릭터 팩"
+    }
   }
 ]
