@@ -39,7 +39,7 @@ P1 → P2、P3 同时跑 → P4；不同的图之间完全并行。
 ## 重绘（补画）规则
 
 - **看得见的不重画**：每轮提示词开头都要求位置、比例、线条、颜色和原图一致，原图里看得见的部分不准重画、不准改画风。
-- **被挡住的补完整**：后发补全被头、身体和手臂挡住的部分，身体补出被头发、手臂挡住的脖子、肩膀和躯干，手臂补出被头发挡住的肩膀，脸底去掉五官和头发后把额头、太阳穴和脸颊补成干净皮肤，虹膜补成完整的圆（高光处补虹膜色），鬓发从发根补到发梢，眉毛和上睫毛补出被刘海挡住的部分。
+- **被挡住的补完整**：后发补全被头、身体和手臂挡住的部分，身体补出被头发、手臂和手里拿的东西挡住的脖子、肩膀和躯干，手臂补出被头发挡住的肩膀，脸底去掉五官和头发后把额头、太阳穴和脸颊补成干净皮肤，虹膜补成完整的圆（高光处补虹膜色），鬓发从发根补到发梢，眉毛和上睫毛补出被刘海挡住的部分。
 - **建议但还没写进提示词、没实测**：切口两边略微重叠延长、不要平口（刘海和鬓发、头和脖子、手臂和身体，以及之后单件再拆的地方）；脖子往下巴里多补一段；脸底在鼻子和嘴的位置也补上皮肤（换嘴型时需要）；长期被盖住的区域可以涂阴影色；要保留的落影要明说“阴影本身就是要保留的部件”。需要时加进 `prompts/*.txt`，先拿 2–3 张图试。
 - **验收**：叠回色差只量得到看得见的部分，补画错了它测不出来。要看 `contact.jpg` 里每个部件补画的地方（线断没断、颜色和花纹对不对、裁切边是不是一刀切），再看 `compare.jpg` 有没有东西丢了或变色。
 
@@ -47,7 +47,7 @@ P1 → P2、P3 同时跑 → P4；不同的图之间完全并行。
 
 ## 输出
 
-每张图 4 次调用共返回 21 层，整理成 **22 个文件 = 21 个角色部件 + 1 张背景**；空层不出文件：没有头饰少 1 个，拆左右的层（比如很淡的下睫毛）空了少 2 个。17 张实测每张 20–22 个文件，更少也可能。
+每张图 4 次调用共返回 21 层，整理成 **22 个文件 = 21 个角色部件 + 1 张背景**；空的部件文件不写出（所有像素透明度都低于 16 就算空，背景总会写出）：没有头饰少 1 个；拆左右的层两半分开判断，下睫毛只有一侧太淡少 1 个，下睫毛整层空了少 2 个。17 张实测每张 20–22 个文件，更少也可能。
 
 ```
 out/split/<图名>/
@@ -62,4 +62,4 @@ out/split/<图名>/
 
 ## English
 
-Default first step of the skill's Phase 1. Batch-split the master sheet or finished full-body character art into ~22 registered, full-canvas Live2D starter parts with four Nano Banana 3 calls per image (body → face ∥ hair → eyes). Every layer is snapped back with SIFT because the model often returns parts zoomed or shifted; long side locks are continued from the body pass. Set `GEMINI_API_KEY`, install `requirements.txt`, run `python scripts/nb3-batch-split/batch_split.py <image-or-folder> out/split`. Rules and the part-ID mapping: [nb3-batch-split-template.md](../../.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md).
+Default first step of the skill's Phase 1. Batch-split the master sheet or finished full-body character art into ~21 registered, full-canvas Live2D starter parts (22 files with the background) with four Nano Banana 3 calls per image (body → face ∥ hair → eyes). Every layer is snapped back with SIFT because the model often returns parts zoomed or shifted; long side locks are continued from the body pass. Set `GEMINI_API_KEY`, install `requirements.txt`, run `python scripts/nb3-batch-split/batch_split.py <image-or-folder> out/split`. Rules and the part-ID mapping: [nb3-batch-split-template.md](../../.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md).

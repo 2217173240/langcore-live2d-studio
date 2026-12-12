@@ -1,6 +1,6 @@
 # Nano Banana 3 Batch Split Template (4 passes, any finished artwork)
 
-This is the **default first step of Phase 1**: run it on the master image (or on finished full-body art used as the master) before any per-part prompt. It gets the first ~22 registered parts out of one image with four API calls, so a batch of 10–20 characters is practical. The 47-part hierarchy in [nb3-part-decomposition.md](./nb3-part-decomposition.md) is still the target: generate the parts this template does not produce (§4) with the per-part prompts there. When no API key is available for the script, fall back to per-part prompts for everything.
+This is the **default first step of Phase 1**: run it on the master image (or on finished full-body art used as the master) before any per-part prompt. It gets the first ~21 registered parts (22 files with the background) out of one image with four API calls, so a batch of 10–20 characters is practical. The 47-part hierarchy in [nb3-part-decomposition.md](./nb3-part-decomposition.md) is still the target: generate the parts this template does not produce (§4) with the per-part prompts there. When no API key is available for the script, fall back to per-part prompts for everything.
 
 Script: [`scripts/nb3-batch-split/batch_split.py`](../../../../scripts/nb3-batch-split/batch_split.py). Prompts: `scripts/nb3-batch-split/prompts/p1_body.txt` … `p4_eyes.txt` (edit them there, the script reads them at start).
 
@@ -43,9 +43,9 @@ P3 only sees the head crop, so side locks and braids that hang to the chest are 
 
 ## 4. Output
 
-Four calls return 21 layers (6 + 5 + 4 + 6). They become **22 files: 21 character parts + 1 background** (9 single parts, counting the two side-hair files, plus 6 eye/brow parts split into `_R`/`_L`). An empty layer writes no file: no headwear drops one, and an empty layer that is split into `_R`/`_L` (faint lower lashes) drops two. The 17-image test gave 20–22 files per image; fewer is possible.
+Four calls return 21 layers (6 + 5 + 4 + 6). They become **22 files: 21 character parts + 1 background** (9 single parts, counting the two side-hair files, plus 6 eye/brow parts split into `_R`/`_L`). A part file that comes out empty (every pixel below alpha 16) is not written; the background always is. No headwear drops one file. The `_R` and `_L` halves of a split layer are checked separately: a lower lash that is too faint on one side drops one, an empty lower-lash layer drops two. The 17-image test gave 20–22 files per image; fewer is possible.
 
-Every part is a full-canvas RGBA PNG at the source resolution (height capped at 2752 px, which is what P1 returns), stacked in filename order. `_R` is the character's right = viewer's left, as in `scripts/process_rig.mjs`. Eye and brow layers are split at the emptiest column between the two eyes.
+Every part is a full-canvas RGBA PNG at the source resolution (height capped at 2752 px, which is what P1 returns), stacked in filename order. `_R` is the character's right = viewer's left, as in `scripts/process_rig.mjs`. Eye and brow layers are split at the emptiest column near the centre of the eye pair (taken from the P2 eyes layer), so a part drawn on one side only stays whole on that side.
 
 | File | Studio part ID | Notes |
 |---|---|---|
