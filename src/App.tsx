@@ -150,6 +150,10 @@ import {
   parsePackageSpecList,
 } from './packages/githubPackageRepo';
 import {
+  createInitialPackageAutoLoadController,
+  resolveInitialPackageSpecs,
+} from './packages/initialPackageAutoLoad';
+import {
   PACKAGE_LIMITS,
   type DeclarativeExpressionPreset,
   type DeclarativeMotionPreset,
@@ -642,8 +646,14 @@ export function App() {
   const baseManifestRef = useRef<RigManifest | null>(null);
   const manifestRef = useRef(manifest);
   manifestRef.current = manifest;
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
   const accessoryCopyRef = useRef(ACCESSORY_COPY[locale]);
   accessoryCopyRef.current = ACCESSORY_COPY[locale];
+  const activePackageLoadsRef = useRef(0);
+  const initialPackageAutoLoadRef = useLazyRef(() =>
+    createInitialPackageAutoLoadController(resolveInitialPackageSpecs(initialQueryRef.current))
+  );
   const wornBlobUrlsRef = useRef<Set<string>>(new Set());
   const guestRuntimesRef = useLazyRef<GuestRuntimeRegistry>(() => new Map());
   const mainHeldParamsRef = useLazyRef(createDefaultParams);
@@ -1305,11 +1315,18 @@ export function App() {
   }, [isObsMode, rendererRef, wornAccessories]);
 
   const loadGitHubPackageRepo = useCallback(
-    async (rawSpec: string, opts?: { autoWear?: boolean; autoSelectCharacter?: boolean }) => {
+    async (
+      rawSpec: string,
+      opts?: { autoWear?: boolean; autoSelectCharacter?: boolean; signal?: AbortSignal }
+    ) => {
+      const signal = opts?.signal;
+      if (signal?.aborted) return;
+      activePackageLoadsRef.current += 1;
       setLoadingPackage(true);
       setPackageError(null);
       try {
-        const pkg = await fetchGitHubPackage(rawSpec);
+        const pkg = await fetchGitHubPackage(rawSpec, undefined, signal);
+        if (signal?.aborted) return;
         if (pkg.characters.length > 0) {
           registerRemoteCharacterPacks(pkg.characters);
           if (opts?.autoSelectCharacter) {
@@ -1331,12 +1348,14 @@ export function App() {
         if (opts?.autoWear && pkg.accessories.length > 0) {
           const resolved: WornAccessory[] = [];
           for (const item of pkg.accessories.slice(0, MAX_WORN_ACCESSORIES)) {
+            if (signal?.aborted) return;
             try {
               const { width, height } = await probeImageDimensions(item.src);
+              if (signal?.aborted) return;
               resolved.push({
                 key: item.key,
                 libraryId: null,
-                name: resolveRepoAccessoryName(item, locale),
+                name: resolveRepoAccessoryName(item, localeRef.current),
                 anchor: item.anchor,
                 placement: item.placement,
                 src: item.src,
@@ -1347,6 +1366,7 @@ export function App() {
               // Skip unreachable individual PNG
             }
           }
+          if (signal?.aborted) return;
           if (resolved.length > 0) {
             setWornAccessories((prev) => {
               let next = prev;
@@ -1357,17 +1377,24 @@ export function App() {
             });
           }
         }
+        if (signal?.aborted) return;
         showToast(`${pkg.name} (${pkg.repo.spec})`);
       } catch (err) {
+        if (signal?.aborted) return;
         const msg = err instanceof Error ? err.message : String(err);
         setPackageError(msg);
         showToast(msg);
       } finally {
-        setLoadingPackage(false);
+        activePackageLoadsRef.current = Math.max(0, activePackageLoadsRef.current - 1);
+        if (activePackageLoadsRef.current === 0) {
+          setLoadingPackage(false);
+        }
       }
     },
-    [initialQueryRef, locale, showToast]
+    [initialQueryRef, showToast]
   );
+  const loadGitHubPackageRepoRef = useRef(loadGitHubPackageRepo);
+  loadGitHubPackageRepoRef.current = loadGitHubPackageRepo;
 
   const handleUnloadPackageRepo = useCallback(
     (repoSpec: string) => {
@@ -1404,30 +1431,13 @@ export function App() {
     []
   );
 
-  // Auto-load GitHub packages from `?pkg=owner/repo` and legacy `?accessories=owner/repo`
+  // Auto-load GitHub packages from `?pkg=owner/repo` and legacy `?accessories=owner/repo` once on mount.
+  // One-shot + localeRef ensures switching UI language never re-fetches repos, switches character, or resets accessories.
   useEffect(() => {
-    const specs: string[] = [];
-    for (const s of initialQueryRef.current.packageRepos) {
-      if (!specs.includes(s)) specs.push(s);
-    }
-    const legacyAcc = initialQueryRef.current.accessoriesRepo;
-    if (legacyAcc && !specs.includes(legacyAcc)) specs.push(legacyAcc);
-    if (specs.length === 0) return;
-
-    let cancelled = false;
-    (async () => {
-      for (let i = 0; i < specs.length; i++) {
-        if (cancelled) return;
-        await loadGitHubPackageRepo(specs[i], {
-          autoWear: true,
-          autoSelectCharacter: i === 0,
-        });
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [initialQueryRef, loadGitHubPackageRepo]);
+    return initialPackageAutoLoadRef.current.start((spec, opts) =>
+      loadGitHubPackageRepoRef.current(spec, opts)
+    );
+  }, [initialPackageAutoLoadRef]);
 
   // The OBS / stream window mirrors what the studio tab is wearing.
   useEffect(() => {
