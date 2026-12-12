@@ -26,6 +26,13 @@ function makeCanvas(w: number, h: number, read = false): [HTMLCanvasElement, Ctx
   return [k, ctx];
 }
 
+function blurInto(ctx: Ctx, image: HTMLCanvasElement, w: number, h: number, px: number) {
+  ctx.clearRect(0, 0, w, h);
+  ctx.filter = `blur(${px}px)`;
+  ctx.drawImage(image, 0, 0, w, h);
+  ctx.filter = 'none';
+}
+
 function painter(c: Ctx) {
   const grad = (x: number, y: number, X: number, Y: number, colors: string[]) => {
     const g = c.createLinearGradient(x, y, X, Y);
@@ -165,10 +172,10 @@ export function createSarLayers(opts: {
   const back = vis(false), face = vis(true);
 
   const [fg, fx] = makeCanvas(CW, CH, true);
-  const [, pc] = makeCanvas(MW, MH, true);
+  const [, softMask] = makeCanvas(MW, MH, true);
   const [spec, sx] = makeCanvas(CW, CH, true);
   const [bg, bx] = makeCanvas(CW, CH);
-  let plateA = new Uint8ClampedArray(MW * MH * 4);
+  let plateA: ImageData['data'];
 
   // Frame: the foil border with a transparent window, corner ornaments and the name plate,
   // or a workshop frame image stretched over the card.
@@ -207,30 +214,28 @@ export function createSarLayers(opts: {
     }
     // Plate mask in character space at map resolution: the character stays behind the name plate.
     // A workshop frame has no plate shape, so its opaque lower fifth plays that part.
-    plateA = renderPlateMask(pc, frame, title, rarity);
+    const [, plate] = makeCanvas(MW, MH, true);
+    plateA = renderPlateMask(plate, frame, title, rarity);
 
     // Bevel for the frame (spec.rgb: r raised rim, gb normal), as in holo-card-3d's fgBevel.
-    const blurA = (px: number) => {
-      sx.clearRect(0, 0, CW, CH);
-      sx.filter = `blur(${px}px)`;
-      sx.drawImage(fg, 0, 0);
-      sx.filter = 'none';
-      return sx.getImageData(0, 0, CW, CH).data;
-    };
-    const a3 = blurA(2.5), a8 = blurA(7), raw = fx.getImageData(0, 0, CW, CH).data;
+    blurInto(sx, fg, CW, CH, 2.5);
+    const a3 = sx.getImageData(0, 0, CW, CH).data;
+    const raw = fx.getImageData(0, 0, CW, CH).data;
     const hgt = new Float32Array(CW * CH);
     for (let i = 0; i < hgt.length; i++) {
       const l = (raw[i * 4] * 0.3 + raw[i * 4 + 1] * 0.59 + raw[i * 4 + 2] * 0.11) / 255;
       hgt[i] = (a3[i * 4 + 3] / 255) * (0.72 + 0.28 * l);
     }
-    const out = sx.createImageData(CW, CH), o = out.data;
+    blurInto(sx, fg, CW, CH, 7);
+    const out = sx.getImageData(0, 0, CW, CH), o = out.data;
     for (let y = 0; y < CH; y++) {
       for (let x = 0; x < CW; x++) {
         const i = y * CW + x;
         const l = hgt[x > 0 ? i - 1 : i], rr = hgt[x < CW - 1 ? i + 1 : i];
         const u = hgt[y > 0 ? i - CW : i], d = hgt[y < CH - 1 ? i + CW : i];
         const nx = max(-1, min(1, (l - rr) * 5)), ny = max(-1, min(1, (u - d) * 5));
-        o[i * 4] = max(0, min(255, (a8[i * 4 + 3] - 120) * 2.2));
+        // Read this pixel's alpha before replacing it with the opaque bevel.
+        o[i * 4] = (o[i * 4 + 3] - 120) * 2.2;
         o[i * 4 + 1] = 128 + nx * 127;
         o[i * 4 + 2] = 128 + ny * 127;
         o[i * 4 + 3] = 255;
@@ -273,11 +278,14 @@ export function createSarLayers(opts: {
   const [ch, cc] = makeCanvas(AW, AH);
   const [mapC, mc] = makeCanvas(MW, MH);
   const [, bgx] = makeCanvas(MW, MH, true);
-  const [, smx] = makeCanvas(MW, MH, true);
   const [facelayer, fc] = makeCanvas(800, 800);
   const mapData = mc.createImageData(MW, MH);
+  mapData.data.fill(255); // Blue is the constant full-strength hologram mask.
   const anchor = { cx: 501, cy: 509 };
   const { grad, path } = painter(cc);
+  const windowClip = new Path2D(OUTER);
+  const collarClip = new Path2D('M0 0H449V520 Q476 518 536 534 L542 520V0H1000V1400H0Z');
+  const armClip = new Path2D('M10 374Q11 367 37 357Q67 346 86 332L86 264L49 220L49 31H930V930H60V505L91 480L94 440L63 479L38 460L74 409L71 368Q42 385 25 384Q10 384 10 374Z');
   const ss = (e0: number, e1: number, v: number) => {
     const q = max(0, min(1, (v - e0) / (e1 - e0)));
     return q * q * (3 - 2 * q);
@@ -300,10 +308,6 @@ export function createSarLayers(opts: {
   function paintLive(u: number, mx: number, my: number, wink: number, motion: number) {
     const c = cc;
     const t = T * u, amp = motion / 80;
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.clearRect(0, 0, AW, AH);
-    c.setTransform(1, 0, 0, 1, PX, PY);
-    c.imageSmoothingQuality = 'high';
     const dy = amp * 4 * sin(2 * t);
     const blink = 1 - exp(-(((u - 0.32) / 0.016) ** 2)) - exp(-(((u - 0.885) / 0.015) ** 2));
     params.ParamAngleX = (6 * sin(t) + mx * 9) * amp;
@@ -365,15 +369,15 @@ export function createSarLayers(opts: {
     c.clip();
     c.save();
     c.translate(0, dy);
-    c.clip(new Path2D('M0 0H449V520 Q476 518 536 534 L542 520V0H1000V1400H0Z'));
+    c.clip(collarClip);
     c.translate(0, -dy);
     c.save();
-    c.clip(new Path2D(OUTER));
+    c.clip(windowClip);
     c.drawImage(body, 35, 442 + dy, 930, 930);
     c.restore();
     c.save();
     c.translate(35, 442 + dy);
-    c.clip(new Path2D('M10 374Q11 367 37 357Q67 346 86 332L86 264L49 220L49 31H930V930H60V505L91 480L94 440L63 479L38 460L74 409L71 368Q42 385 25 384Q10 384 10 374Z'));
+    c.clip(armClip);
     c.drawImage(body, 0, 0, 930, 930);
     c.restore();
     c.restore();
@@ -381,21 +385,13 @@ export function createSarLayers(opts: {
     head(facelayer);
     anchor.cx = cx;
     anchor.cy = cy + dy;
-
-    computeMap(true);
   }
 
   // map: r depth, g breakout over the frame, b holo mask, a soft shadow
   function computeMap(live: boolean) {
-    bgx.clearRect(0, 0, MW, MH);
-    bgx.filter = 'blur(13px)';
-    bgx.drawImage(ch, 0, 0, MW, MH);
-    bgx.filter = 'none';
-    smx.clearRect(0, 0, MW, MH);
-    smx.filter = 'blur(2px)';
-    smx.drawImage(ch, 0, 0, MW, MH);
-    smx.filter = 'none';
-    const A = bgx.getImageData(0, 0, MW, MH).data, S = smx.getImageData(0, 0, MW, MH).data, D = mapData.data;
+    blurInto(bgx, ch, MW, MH, 13);
+    blurInto(softMask, ch, MW, MH, 2);
+    const A = bgx.getImageData(0, 0, MW, MH).data, S = softMask.getImageData(0, 0, MW, MH).data, D = mapData.data;
     const hx = (anchor.cx + PX) / 2, hy = (anchor.cy - 95 + PY) / 2;
     if (live) for (let x = 0; x < MW; x++) headX[x] = exp(-((x - hx) ** 2) / 4200);
     for (let y = 0, i = 3; y < MH; y++) {
@@ -411,7 +407,6 @@ export function createSarLayers(opts: {
           D[i - 3] = 255 * min(1, depth * 0.8 + s * 0.1);
         }
         D[i - 2] = s * (255 - plateA[i]);
-        D[i - 1] = 255;
         D[i] = A[i];
       }
     }
@@ -423,10 +418,6 @@ export function createSarLayers(opts: {
   let lastU = NaN, lastX = 0, lastY = 0, lastWink = 0, lastMotion = 0;
   function paintStill(img: HTMLImageElement, fit: SarFit) {
     const c = cc;
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.clearRect(0, 0, AW, AH);
-    c.setTransform(1, 0, 0, 1, PX, PY);
-    c.imageSmoothingQuality = 'high';
     const h = CH * fit.scale, w = (img.naturalWidth * h) / img.naturalHeight;
     c.save();
     c.beginPath();
@@ -434,7 +425,6 @@ export function createSarLayers(opts: {
     c.clip();
     c.drawImage(img, 500 - w / 2 + fit.x, Y0 + CH - h + fit.y, w, h);
     c.restore();
-    computeMap(false);
   }
 
   function paintChar(u: number, mx: number, my: number, wink: number, motion: number) {
@@ -443,8 +433,13 @@ export function createSarLayers(opts: {
       (motion !== 0 && (u !== lastU || mx !== lastX || my !== lastY));
     const fresh = dirty || (!active.character && poseChanged);
     if (fresh) {
+      cc.setTransform(1, 0, 0, 1, 0, 0);
+      cc.clearRect(0, 0, AW, AH);
+      cc.translate(PX, PY);
+      cc.imageSmoothingQuality = 'high';
       if (active.character) paintStill(active.character, active.fit);
       else paintLive(u, mx, my, wink, motion);
+      computeMap(!active.character);
       lastU = u;
       lastX = mx;
       lastY = my;

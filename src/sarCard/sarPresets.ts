@@ -157,7 +157,14 @@ export function newId(): string {
 // ---------- validation (imported files are untrusted) ----------
 
 const HEX = /^#[0-9a-f]{6}$/i;
-const DATA_URL = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
+// Scan potentially multi-megabyte images for invalid characters, without a greedy match.
+function isEmbeddedImage(url: string): boolean {
+  if (!/^data:image\/(png|jpeg|webp);base64,/.test(url)) return false;
+  const data = url.slice(url.indexOf(',') + 1);
+  const pad = data.indexOf('=');
+  return data.length > 0 && pad !== 0 && (pad < 0 || /^=+$/.test(data.slice(pad))) &&
+    !/[^A-Za-z0-9+/=]/.test(data);
+}
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -178,7 +185,7 @@ export type ImageResolver = (path: string) => string | undefined;
 const image = (v: unknown, resolve?: ImageResolver): string | undefined => {
   if (v === undefined || v === null || v === '') return undefined;
   if (typeof v !== 'string' || v.length > LIMITS.image) throw new Error('bad image');
-  if (DATA_URL.test(v)) return v;
+  if (isEmbeddedImage(v)) return v;
   if (/^https:\/\//i.test(v)) {
     // Normalized so quotes and spaces arrive percent-encoded wherever the URL is used.
     if (isAllowedGitHubCdnUrl(v, IMAGE_EXTS) && !/[()'"\s]/.test(v)) return new URL(v).href;
@@ -252,8 +259,5 @@ export function itemFromFile(raw: unknown, resolve?: ImageResolver): SarItem {
 
 export function itemToFile(item: SarItem): string {
   const { id: _id, createdAt: _at, source: _src, ...rest } = item;
-  void _id;
-  void _at;
-  void _src;
   return JSON.stringify({ format: FILE_FORMAT, version: FILE_VERSION, ...rest });
 }

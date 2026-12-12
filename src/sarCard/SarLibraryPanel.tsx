@@ -6,7 +6,6 @@ import { useI18n } from '../i18n/translations';
 import { copyTextToClipboard, selectCopyField } from '../utils/clipboard';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, FolderOpen, Github, Heart, Layers, Library, Pencil, RefreshCw, Save, Sparkles, Star, Trash2, Upload, WandSparkles, X } from 'lucide-react';
-import type { PackLocale } from '../characters/types';
 import { writeZip } from '../export/zipWriter';
 import { PACKAGE_LIMITS, PACKAGE_TEMPLATE_REPO_URL } from '../packages/packageProtocol';
 import { SAR_WORKSHOP_COPY } from './sarWorkshopI18n';
@@ -34,7 +33,6 @@ export interface InUseSlot {
 }
 
 interface Props {
-  locale: PackLocale;
   tab: LibraryTab;
   onTab: (tab: LibraryTab) => void;
   onClose: () => void;
@@ -43,7 +41,6 @@ interface Props {
   builtins: readonly SarItem[];
   mine: readonly SarItem[];
   recentIds: readonly string[];
-  onNewFace: () => void;
   /** Cards from followed repos and from packages loaded with ?pkg=. */
   remote: readonly SarItem[];
   activeFace: string;
@@ -57,12 +54,10 @@ interface Props {
   onAddRepo: (input: string) => string | null;
   onRemoveRepo: (spec: string) => void;
   onSync: () => void;
-  syncing: boolean;
   syncedAt: number | null;
   face: InUseSlot;
   effect: InUseSlot;
-  onEditFace: (edit: boolean) => void;
-  onEditEffect: (edit: boolean) => void;
+  onEdit: (kind: 'face' | 'effect', mode: 'new' | 'edit' | 'copy') => void;
   onSaveCard: () => void;
   onExportCurrent: () => void;
   onImport: () => void;
@@ -75,8 +70,10 @@ interface Props {
 const KIND_ICON = { card: WandSparkles, face: Layers, effect: Sparkles } as const;
 
 export function SarLibraryPanel(props: Props) {
-  const { locale, tab, onTab, disabled, favorites, activeFace, activeEffect } = props;
+  const { tab, onTab, onEdit, disabled, favorites, activeFace, activeEffect } = props;
+  const { t, locale } = useI18n();
   const ws = SAR_WORKSHOP_COPY[locale];
+  const syncing = props.repos.some(repo => repo.status === 'loading');
   const [filter, setFilter] = useState<Filter>('all');
   const [confirming, setConfirming] = useState<SarItem | null>(null);
   const [repoInput, setRepoInput] = useState('');
@@ -85,7 +82,6 @@ export function SarLibraryPanel(props: Props) {
   const [batch, setBatch] = useState(0);
   const [zipError, setZipError] = useState(false);
   const [repoError, setRepoError] = useState('');
-  const { t } = useI18n();
   const [manual, setManual] = useState<'snippet' | 'link' | null>(null);
   const [copied, setCopied] = useState<'snippet' | 'link' | null>(null);
 
@@ -97,15 +93,25 @@ export function SarLibraryPanel(props: Props) {
   }, [props.recentIds]);
 
   const sourceOf = (it: SarItem): Source => (it.source ? 'repo' : props.builtins.includes(it) ? 'builtin' : 'mine');
-  const all = useMemo(() => {
+  const groups = useMemo(() => {
     const seen = new Set<string>();
-    return [...props.builtins, ...props.mine, ...props.remote].filter((it) => !seen.has(it.id) && seen.add(it.id));
-  }, [props.builtins, props.mine, props.remote]);
-  const matches = (it: SarItem, f: Filter) => (f === 'all' ? true : f === 'fav' ? favorites.has(it.id) : it.kind === f);
-  // Reveal freshly saved and imported items first, then favourites, then the existing order.
-  const recent = new Set(props.recentIds);
-  const rank = (it: SarItem) => recent.has(it.id) ? 2 : Number(favorites.has(it.id));
-  const shown = all.filter((it) => matches(it, filter)).sort((a, b) => rank(b) - rank(a));
+    const recent = new Set(props.recentIds);
+    const buckets: SarItem[][] = [[], [], []];
+    for (const list of [props.builtins, props.mine, props.remote]) {
+      for (const item of list) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        buckets[recent.has(item.id) ? 0 : favorites.has(item.id) ? 1 : 2].push(item);
+      }
+    }
+    const byTab: Record<Filter, SarItem[]> = { all: buckets.flat(), card: [], face: [], effect: [], fav: [] };
+    for (const item of byTab.all) {
+      byTab[item.kind].push(item);
+      if (favorites.has(item.id)) byTab.fav.push(item);
+    }
+    return byTab;
+  }, [props.builtins, props.mine, props.remote, props.recentIds, favorites]);
+  const shown = groups[filter];
   const isActive = (it: SarItem) =>
     it.kind === 'card' ? activeFace === `card:${it.id}` && activeEffect === activeFace : it.kind === 'face' ? activeFace === it.id : activeEffect === it.id;
 
@@ -119,7 +125,7 @@ export function SarLibraryPanel(props: Props) {
   };
 
   // Publishing: the user's own items as files under sar-cards/.
-  const files = useMemo(() => publicationFiles(props.mine), [props.mine]);
+  const files = useMemo(() => tab === 'upload' ? publicationFiles(props.mine) : [], [tab, props.mine]);
   const limit = PACKAGE_LIMITS.maxSarCardsPerRepo;
   const batches = Math.ceil(files.length / limit);
   const start = Math.max(0, Math.min(batch, batches - 1)) * limit;
@@ -136,6 +142,12 @@ export function SarLibraryPanel(props: Props) {
     setManual(ok ? null : what);
     if (ok) setTimeout(() => setCopied(null), 1600);
   };
+  const copyButton = (what: 'snippet' | 'link', text: string | null) => (
+    <button type="button" className="sar-mini" disabled={!text} onClick={() => text && void copy(what, text)}>
+      {copied === what ? <Check /> : <Copy />}
+      {copied === what ? ws.copied : ws.copy}
+    </button>
+  );
   const codeBlock = (what: 'snippet' | 'link', text: string) => manual === what ? (
     <label className="block text-sm">
       {t.manualCopyText}
@@ -160,14 +172,14 @@ export function SarLibraryPanel(props: Props) {
     ['upload', ws.tabUpload],
   ];
 
-  const slot = (label: string, s: InUseSlot, onEdit: (edit: boolean) => void, tall: boolean) => (
+  const slot = (kind: 'face' | 'effect', label: string, s: InUseSlot) => (
     <div className="sar-use">
-      <i className={tall ? 'sar-tall' : undefined} style={s.cover ? { backgroundImage: `url("${s.cover}")` } : undefined} />
+      <i className={kind === 'face' ? 'sar-tall' : undefined} style={s.cover ? { backgroundImage: `url("${s.cover}")` } : undefined} />
       <div>
         <span className="sar-dim">{label}</span>
         <strong>{s.name}</strong>
         <span className="sar-dim">{sourceLabel(s.source, s.repo)}</span>
-        <button type="button" className="sar-mini" onClick={() => onEdit(s.own)} disabled={disabled}>
+        <button type="button" className="sar-mini" onClick={() => onEdit(kind, s.own ? 'edit' : 'copy')} disabled={disabled}>
           <Pencil />
           {s.own ? ws.edit : ws.saveCopy}
         </button>
@@ -229,7 +241,7 @@ export function SarLibraryPanel(props: Props) {
                   {(['all', 'card', 'face', 'effect', 'fav'] as const).map((k) => (
                     <button key={k} type="button" aria-label={k === 'fav' ? ws.favorite : undefined} aria-pressed={filter === k} onClick={() => setFilter(k)}>
                       {k === 'fav' ? <Star /> : null}
-                      {k === 'fav' ? '' : ws.kinds[k]} {all.filter((it) => matches(it, k)).length}
+                      {k === 'fav' ? '' : ws.kinds[k]} {groups[k].length}
                     </button>
                   ))}
                 </div>
@@ -326,9 +338,9 @@ export function SarLibraryPanel(props: Props) {
                     </div>
                   ))}
                   <div className="sar-row" style={{ justifyContent: 'flex-start', gap: 10 }}>
-                    <button type="button" className="sar-mini" onClick={props.onSync} disabled={props.syncing || props.repos.length === 0}>
-                      <RefreshCw className={props.syncing ? 'sar-spin' : undefined} />
-                      {props.syncing ? ws.syncing : ws.sync}
+                    <button type="button" className="sar-mini" onClick={props.onSync} disabled={syncing || props.repos.length === 0}>
+                      <RefreshCw className={syncing ? 'sar-spin' : undefined} />
+                      {syncing ? ws.syncing : ws.sync}
                     </button>
                     {props.syncedAt !== null && props.repos.length > 0 && props.repos.every((r) => r.status === 'ready') && (
                       <span className="sar-dim">{ws.syncedAt(new Date(props.syncedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }))}</span>
@@ -341,8 +353,8 @@ export function SarLibraryPanel(props: Props) {
             {tab === 'inuse' && (
               <>
                 <p className="sar-dim">{ws.inUseHint}</p>
-                {slot(ws.currentFace, props.face, props.onEditFace, true)}
-                {slot(ws.currentEffect, props.effect, props.onEditEffect, false)}
+                {slot('face', ws.currentFace, props.face)}
+                {slot('effect', ws.currentEffect, props.effect)}
                 <div className="sar-actions">
                   <button type="button" className="sar-chip" onClick={props.onSaveCard} disabled={disabled}>
                     <Save />
@@ -360,11 +372,11 @@ export function SarLibraryPanel(props: Props) {
               <>
                 <p className="sar-dim">{ws.uploadHint}</p>
                 <div className="sar-make">
-                  <button type="button" onClick={props.onNewFace} disabled={disabled}>
+                  <button type="button" onClick={() => onEdit('face', 'new')} disabled={disabled}>
                     <Layers />
                     {ws.uploadFace}
                   </button>
-                  <button type="button" onClick={() => props.onEditEffect(false)} disabled={disabled}>
+                  <button type="button" onClick={() => onEdit('effect', 'copy')} disabled={disabled}>
                     <Sparkles />
                     {ws.makeEffect}
                   </button>
@@ -418,10 +430,7 @@ export function SarLibraryPanel(props: Props) {
                             <Download />
                             {ws.exportAll} · {files.length}
                           </button>
-                          <button type="button" className="sar-mini" onClick={() => void copy('snippet', snippet)}>
-                            {copied === 'snippet' ? <Check /> : <Copy />}
-                            {copied === 'snippet' ? ws.copied : ws.copy}
-                          </button>
+                          {copyButton('snippet', snippet)}
                         </span>
                       </div>
                       {zipError && <p className="sar-msg" role="alert">{ws.zipError}</p>}
@@ -446,10 +455,7 @@ export function SarLibraryPanel(props: Props) {
                       </div>
                       <div className="sar-row">
                         <span>{ws.shareLink}</span>
-                        <button type="button" className="sar-mini" disabled={!link} onClick={() => link && void copy('link', link)}>
-                          {copied === 'link' ? <Check /> : <Copy />}
-                          {copied === 'link' ? ws.copied : ws.copy}
-                        </button>
+                        {copyButton('link', link)}
                       </div>
                       {link && codeBlock('link', link)}
                     </>
