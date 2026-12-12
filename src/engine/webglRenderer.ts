@@ -637,6 +637,9 @@ export class Live2DWebGLRenderer {
   private lastParamsValid = false;
   private lastWireframe = false;
   private hitPixel = new Uint8Array(4);
+  private checkpoint: WebGLSync | null = null;
+  private fastFrames = 0;
+  private submitEarly = false;
 
   // Hoisted frame-constant kinematics (computed ONCE per frame — zero closures!)
   private fAx = 0;
@@ -733,10 +736,19 @@ export class Live2DWebGLRenderer {
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
   }
 
+  private resetDrawState(): void {
+    if (this.checkpoint && !this.contextLost) this.gl.deleteSync(this.checkpoint);
+    this.checkpoint = null;
+    this.submitEarly = false;
+    this.fastFrames = 0;
+    this.lastParamsValid = false;
+    this.state = emptyDrawState();
+  }
+
   private clearRigs(): void {
+    this.resetDrawState();
     this.rigCache.length = this.masks.length = 0;
     this.manifest = null;
-    this.state = emptyDrawState();
   }
 
   public hasRig(manifest: RigManifest | null) {
@@ -753,8 +765,7 @@ export class Live2DWebGLRenderer {
     this.renderConfig = config;
     this.setExpressive(true);
     this.updatePartState(Object.fromEntries(manifest.parts.map(p => [p.id, p])));
-    this.lastParamsValid = false;
-    this.state = emptyDrawState();
+    this.resetDrawState();
     const gl = this.gl;
     gl.useProgram(this.shader.program);
     gl.activeTexture(gl.TEXTURE0);
@@ -1165,15 +1176,9 @@ export class Live2DWebGLRenderer {
    * Computes all frame-constant FK pivots, expression scalars, and shared 4x4 Bezier warp grids
    * ONCE per frame instead of 117x per frame — zero closures, zero allocations.
    */
-  private prepareFrameKinematics(
-    p: ParamValues,
-    manifest: RigManifest,
-    timeSec: number
-  ): void {
-    const W = manifest.canvasWidth;
-    const H = manifest.canvasHeight;
+  private prepareFrameKinematics(p: ParamValues, manifest: RigManifest): void {
+    const { canvasWidth: W, canvasHeight: H } = manifest;
 
-    this.fTimeSec = timeSec;
     this.fAx = p.ParamAngleX / 30;
     this.fAy = p.ParamAngleY / 30;
     this.fAzRad = (p.ParamAngleZ * Math.PI) / 180;
@@ -1977,9 +1982,9 @@ export class Live2DWebGLRenderer {
       gl.colorMask(false, false, false, false);
       if (Array.isArray(mask)) {
         for (const part of mask) {
-          if (isBangsEffectActive(part.meta.visible, part.liveOpacity)) this.drawPartMesh(part, 1, 0, 0, 0, 2);
+          if (isBangsEffectActive(part.meta.visible, part.liveOpacity)) this.drawPartMesh(part, 2);
         }
-      } else this.drawPartMesh(mask, 1, 0, 0, 0, 2);
+      } else this.drawPartMesh(mask, 2);
       gl.colorMask(true, true, true, true);
       gl.stencilMask(0xff);
       gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
@@ -1989,15 +1994,17 @@ export class Live2DWebGLRenderer {
 
   private drawPartMesh(
     part: LoadedPart,
-    opacity: number,
-    ledGlow: number,
-    cheekBlush: number,
-    sparkleBoost: number,
-    mode: 0 | 1 | 2 | 3,
+    mode: 0 | 1 | 2 | 3 = 0,
+    flatOpacity?: number,
     offsetX = 0,
     offsetY = 0
   ): void {
-    const { gl, state } = this;
+    const { gl, state, shader } = this;
+    // Secondary passes use flat opacity and never inherit the source part's emissive effects.
+    const opacity = flatOpacity ?? part.liveOpacity;
+    const ledGlow = flatOpacity === undefined ? part.liveLedGlow : 0;
+    const cheekBlush = flatOpacity === undefined ? part.liveCheekBlush : 0;
+    const sparkleBoost = flatOpacity === undefined ? part.liveSparkleBoost : 0;
 
     if (mode !== 1 && state.boundTexture !== part.texture) {
       gl.bindTexture(gl.TEXTURE_2D, part.texture);
@@ -2005,20 +2012,20 @@ export class Live2DWebGLRenderer {
     }
 
     if (state.offsetX !== offsetX || state.offsetY !== offsetY) {
-      gl.uniform2f(this.shader.offset, offsetX, offsetY);
+      gl.uniform2f(shader.offset, offsetX, offsetY);
       state.offsetX = offsetX;
       state.offsetY = offsetY;
     }
     if (mode !== 1 && mode !== 2 && (state.opacity !== opacity || state.ledGlow !== ledGlow ||
         state.cheekBlush !== cheekBlush || state.sparkleBoost !== sparkleBoost)) {
-      gl.uniform4f(this.shader.material, opacity, ledGlow, cheekBlush, sparkleBoost);
+      gl.uniform4f(shader.material, opacity, ledGlow, cheekBlush, sparkleBoost);
       state.opacity = opacity;
       state.ledGlow = ledGlow;
       state.cheekBlush = cheekBlush;
       state.sparkleBoost = sparkleBoost;
     }
     if (state.mode !== mode) {
-      gl.uniform1i(this.shader.mode, mode);
+      gl.uniform1i(shader.mode, mode);
       state.mode = mode;
     }
 
@@ -2031,51 +2038,60 @@ export class Live2DWebGLRenderer {
 
   public render(params: ParamValues, options: RenderOptions, forcePresent = false): void {
     if (this.contextLost) return;
-    const { gl, state } = this;
-    const manifest = this.manifest;
-    const anchors = this.anchors;
-    const mesh = this.mesh;
+    const { gl, state, shader, canvas, manifest, anchors, mesh } = this;
+    const { zoom, panX, panY, showMeshWireframe } = options;
     if (!manifest || !anchors || !mesh) return;
     const { parts, partMap, allBangsParts, browParts, lashThroughParts } = this.rigCache[0];
 
-    const dpr = Math.min(this.canvas.ownerDocument.defaultView?.devicePixelRatio || window.devicePixelRatio || 1, 2);
-    const displayW = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
-    const displayH = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
+    const dpr = Math.min(canvas.ownerDocument.defaultView?.devicePixelRatio || window.devicePixelRatio || 1, 2);
+    const displayW = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+    const displayH = Math.max(1, Math.floor(canvas.clientHeight * dpr));
     const changed = this.changedChannels(params);
-    const resized = this.canvas.width !== displayW || this.canvas.height !== displayH;
+    const resized = canvas.width !== displayW || canvas.height !== displayH;
+    const viewportChanged = state.viewportW !== displayW || state.viewportH !== displayH;
+    const panChanged = state.panX !== panX || state.panY !== panY;
     // A retained frame is valid for display. CanvasCaptureMediaStream still needs a new presentation.
-    if (!forcePresent && !changed && !resized && state.viewportW === displayW && state.viewportH === displayH &&
-        state.zoom === options.zoom && state.panX === options.panX && state.panY === options.panY &&
-        this.lastWireframe === options.showMeshWireframe) return;
-    this.lastWireframe = options.showMeshWireframe;
+    if (!forcePresent && !changed && !resized && !viewportChanged && !panChanged &&
+        state.zoom === zoom && this.lastWireframe === showMeshWireframe) return;
+    this.lastWireframe = showMeshWireframe;
     if (resized) {
-      this.canvas.width = displayW;
-      this.canvas.height = displayH;
+      canvas.width = displayW;
+      canvas.height = displayH;
     }
 
     this.setStencilTest(false);
     this.masks.length = 0;
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
 
-    if (state.viewportW !== displayW || state.viewportH !== displayH) {
+    if (viewportChanged) {
       gl.viewport(0, 0, displayW, displayH);
-      gl.uniform2f(this.shader.viewport, displayW, displayH);
+      gl.uniform2f(shader.viewport, displayW, displayH);
       state.viewportW = displayW;
       state.viewportH = displayH;
     }
-    if (state.zoom !== options.zoom) {
-      gl.uniform1f(this.shader.zoom, options.zoom);
-      state.zoom = options.zoom;
+    if (state.zoom !== zoom) {
+      gl.uniform1f(shader.zoom, zoom);
+      state.zoom = zoom;
     }
-    if (state.panX !== options.panX || state.panY !== options.panY) {
-      gl.uniform2f(this.shader.pan, options.panX, options.panY);
-      state.panX = options.panX;
-      state.panY = options.panY;
+    if (panChanged) {
+      gl.uniform2f(shader.pan, panX, panY);
+      state.panX = panX;
+      state.panY = panY;
     }
 
+    // Check one fence per 12 high-rate frames. A drained queue benefits from early
+    // submission. A busy GPU benefits from keeping the draw list in one batch.
+    const now = performance.now() / 1000;
+    const probe = parts.length >= 128 && now - this.fTimeSec < 0.01;
+    this.fTimeSec = now;
+    if (this.checkpoint) {
+      this.submitEarly = probe && gl.getSyncParameter(this.checkpoint, gl.SYNC_STATUS) === gl.SIGNALED;
+      gl.deleteSync(this.checkpoint);
+      this.checkpoint = null;
+    }
     gl.bindVertexArray(mesh.vao);
     if (changed) {
-      this.prepareFrameKinematics(params, manifest, performance.now() / 1000);
+      this.prepareFrameKinematics(params, manifest);
       let start = mesh.positions.length, end = 0;
       for (const part of parts) {
         if (part.meta.visible && (changed === Change.All || (part.changes & changed) || part.meta.grip)) {
@@ -2095,15 +2111,20 @@ export class Live2DWebGLRenderer {
     const axNorm = params.ParamAngleX / 30;
     const bangsPlan = resolveBangsPassPlanInto(allBangsParts, this.frameBangsPlan);
 
+    let batch = probe && this.submitEarly ? 48 : 0;
     for (const part of parts) {
       if (!isPartDrawnInMainPass(part.meta.visible, part.liveOpacity)) continue;
+      if (--batch === 0) {
+        gl.flush();
+        batch = 48;
+      }
 
       const clip = part.meta.clipBy;
       const mask = clip && partMap.get(clip);
       if (!clip || (mask && mask.meta.visible && mask.liveOpacity > 0.01)) {
         if (mask) this.clipTo(mask);
         else this.setStencilTest(false);
-        this.drawPartMesh(part, part.liveOpacity, part.liveLedGlow, part.liveCheekBlush, part.liveSparkleBoost, 0);
+        this.drawPartMesh(part);
       }
 
       if (part.role === PartRole.FACE_BASE && bangsPlan.hasVisibleBangs && this.renderConfig.bangsShadow.alpha > 0) {
@@ -2112,7 +2133,7 @@ export class Live2DWebGLRenderer {
         for (const strand of allBangsParts) {
           if (bangsPlan.useExactBangsForShadow && strand.meta.id !== 'hair_bangs') continue;
           if (isBangsEffectActive(strand.meta.visible, strand.liveOpacity)) {
-            this.drawPartMesh(strand, alpha * strand.meta.opacity, 0, 0, 0, 3, -axNorm * 4.5, offsetY);
+            this.drawPartMesh(strand, 3, alpha * strand.meta.opacity, -axNorm * 4.5, offsetY);
           }
         }
       }
@@ -2120,27 +2141,31 @@ export class Live2DWebGLRenderer {
         this.clipTo(allBangsParts);
         for (const lash of lashThroughParts) {
           if (isBangsEffectActive(lash.meta.visible, lash.liveOpacity)) {
-            this.drawPartMesh(lash, lash.liveOpacity * 0.28, 0, 0, 0, 0);
+            this.drawPartMesh(lash, 0, lash.liveOpacity * 0.28);
           }
         }
         for (const brow of browParts) {
           if (isBangsEffectActive(brow.meta.visible, brow.liveOpacity)) {
-            this.drawPartMesh(brow, brow.liveOpacity * 0.68, 0, 0, 0, 0);
+            this.drawPartMesh(brow, 0, brow.liveOpacity * 0.68);
           }
         }
       }
     }
 
     this.setStencilTest(false);
-    if (options.showMeshWireframe) {
+    if (showMeshWireframe) {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       for (const part of parts) {
         if (!part.meta.visible || part.liveOpacity <= 0.05) continue;
-        this.drawPartMesh(part, 0.45, 0, 0, 0, 1);
+        this.drawPartMesh(part, 1);
       }
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     }
 
+    if (probe && this.fastFrames++ % 12 === 0) {
+      this.checkpoint = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      this.submitEarly = false;
+    }
     // Leave no dangling VAO bound after frame completion
     gl.bindVertexArray(null);
   }
@@ -2150,27 +2175,13 @@ export class Live2DWebGLRenderer {
     clientY: number,
     alphaThreshold = 12
   ): boolean {
-    if (this.disposed || this.gl.isContextLost()) return false;
-    const rect = this.canvas.getBoundingClientRect();
-    const coords = resolveCanvasPixelCoords(
-      clientX,
-      clientY,
-      rect,
-      this.canvas.width,
-      this.canvas.height
-    );
+    const { gl, canvas, hitPixel } = this;
+    if (this.disposed || gl.isContextLost()) return false;
+    const coords = resolveCanvasPixelCoords(clientX, clientY, canvas.getBoundingClientRect(), canvas.width, canvas.height);
     if (!coords) return false;
-    this.hitPixel[3] = 0;
-    this.gl.readPixels(
-      coords.glX,
-      coords.glY,
-      1,
-      1,
-      this.gl.RGBA,
-      this.gl.UNSIGNED_BYTE,
-      this.hitPixel
-    );
-    return this.hitPixel[3] >= alphaThreshold;
+    hitPixel[3] = 0;
+    gl.readPixels(coords.glX, coords.glY, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, hitPixel);
+    return hitPixel[3] >= alphaThreshold;
   }
 
   public captureSnapshot(): string {
