@@ -173,6 +173,30 @@ import {
   resolveAccessoryRepoAfterUnload,
 } from './bridge/shareUrl';
 import type { PetBridgeMessage, PetCommandAction, PetRuntimeStatus, PetSyncState } from './types/petBridge';
+import {
+  ObsBridgeSocket,
+  clearObsReceivedAccessoryCache,
+  clearObsSentAccessoryCache,
+  createBackgroundTicker,
+  prepareAccessoriesForObsSync,
+  probeObsBridge,
+  restoreAccessoriesFromObsSync,
+} from './bridge/obsBridgeClient';
+import {
+  OBS_FRAME_HEARTBEAT_MS,
+  UNAVAILABLE_OBS_STATUS,
+  buildObsTransparentUrl,
+  decodeParamValues,
+  encodeParamValues,
+  paramsArrayChanged,
+  resolveObsDriverTier,
+  resolveObsViewLock,
+  type ObsBridgeMessage,
+  type ObsBridgeStatus,
+  type ObsLiveFrame,
+  type ObsPartStateMap,
+  type ObsStageSnapshot,
+} from './types/obsBridge';
 
 const IDLE_TELEMETRY: TrackingTelemetry = {
   active: false,
@@ -391,6 +415,9 @@ function parseInitialQuery() {
   if (typeof window === 'undefined') {
     return {
       obsMode: false,
+      obsLockView: false,
+      explicitWebcam: false,
+      explicitDemo: false,
       charId: DEFAULT_CHARACTER_ID,
       mode: 'cursor' as TrackingMode,
       source: null as TrackingSource | null,
@@ -407,6 +434,7 @@ function parseInitialQuery() {
   }
   const sp = new URLSearchParams(window.location.search);
   const obsMode = sp.get('obs') === '1' || sp.get('obs') === 'true';
+  const obsLockView = resolveObsViewLock(window.location.search);
   const holoCard =
     !obsMode && (sp.get('card') === '1' || sp.get('card') === 'true' || sp.get('holo') === '1');
   const rawCharParam = sp.get('char');
@@ -422,6 +450,8 @@ function parseInitialQuery() {
   const sourceRaw = sp.get('source');
   const source: TrackingSource | null =
     sourceRaw === 'webcam' ? 'webcam' : sourceRaw === 'iphone' ? 'iphone' : null;
+  const explicitWebcam = modeRaw === 'webcam' && sourceRaw === 'webcam';
+  const explicitDemo = modeRaw === 'demo';
   const z = parseFloat(sp.get('zoom') ?? '');
   const px = parseFloat(sp.get('panX') ?? '');
   const py = parseFloat(sp.get('panY') ?? '');
@@ -430,6 +460,9 @@ function parseInitialQuery() {
     bg === 'dark' || bg === 'transparent' || bg === 'chroma' || bg === 'studio' ? bg : null;
   return {
     obsMode,
+    obsLockView,
+    explicitWebcam,
+    explicitDemo,
     charId,
     mode,
     source,
@@ -569,6 +602,10 @@ export function App() {
   const [petStatus, setPetStatus] = useState<PetRuntimeStatus>(UNAVAILABLE_PET_STATUS);
   const [petBridgeChecked, setPetBridgeChecked] = useState(false);
   const [petBusy, setPetBusy] = useState(false);
+  const [obsBridgeStatus, setObsBridgeStatus] = useState<ObsBridgeStatus>(UNAVAILABLE_OBS_STATUS);
+  const [obsBridgeChecked, setObsBridgeChecked] = useState(false);
+  const [obsLockView, setObsLockView] = useState<boolean>(false);
+  const [obsStudioConnected, setObsStudioConnected] = useState<boolean>(false);
   const [pipSupported] = useState<boolean>(() => isDocumentPipSupported());
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
   const [miniStageBusy, setMiniStageBusy] = useState(false);
@@ -629,6 +666,8 @@ export function App() {
   const wornAccessoriesRef = useRef(wornAccessories);
   wornAccessoriesRef.current = wornAccessories;
   const [loadedPackages, setLoadedPackages] = useState<LoadedGitHubPackage[]>([]);
+  const loadedPackagesRef = useRef(loadedPackages);
+  loadedPackagesRef.current = loadedPackages;
   const [loadingPackage, setLoadingPackage] = useState(false);
   const [packageError, setPackageError] = useState<string | null>(null);
   const [activeStageTheme, setActiveStageTheme] = useState<DeclarativeStageTheme | null>(null);
@@ -706,6 +745,44 @@ export function App() {
   const cameraStartRef = useRef<Promise<void> | null>(null);
   const audioRef = useLazyRef(() => new AudioLipSyncAnalyzer());
   const petSocketRef = useRef<PetBridgeSocket | null>(null);
+  const obsSocketRef = useRef<ObsBridgeSocket | null>(null);
+  const obsCountRef = useRef<number>(0);
+  const obsIsPrimaryRef = useRef<boolean>(true);
+  const obsStudioConnectedRef = useRef<boolean>(false);
+  const obsRemoteFrameRef = useRef<ObsLiveFrame | null>(null);
+  const obsLastFrameAtRef = useRef<number>(0);
+  const obsSyncedPartStatesRef = useRef<ObsPartStateMap | null>(null);
+  const obsLastAppliedKeysRef = useRef<{
+    partStates: string | null;
+    physics: string | null;
+    tracking: string | null;
+    cast: string | null;
+    accessories: string | null;
+  }>({
+    partStates: null,
+    physics: null,
+    tracking: null,
+    cast: null,
+    accessories: null,
+  });
+  const obsLoadedRemoteSpecsRef = useRef<Set<string>>(new Set());
+  const obsPackageLoadPromisesRef = useRef<Map<string, Promise<boolean>>>(new Map());
+  const obsWasMirroringRef = useRef<boolean>(false);
+  const obsActivePresetParamsRef = useRef<Partial<ParamValues> | null>(null);
+  const obsDecodedFinalRef = useLazyRef(createDefaultParams);
+  const obsDecodedControlRef = useLazyRef(createDefaultParams);
+  const obsEncodeFinalBufRef = useRef<number[]>([]);
+  const obsEncodeControlBufRef = useRef<number[]>([]);
+  const obsLastSentFinalRef = useRef<number[] | null>(null);
+  const obsLastSentControlRef = useRef<number[] | null>(null);
+  const obsLastSentAtRef = useRef<number>(0);
+  const obsStateSyncSeqRef = useRef<number>(0);
+  const obsStateApplySeqRef = useRef<number>(0);
+  const obsSyncBackgroundTickerRef = useRef<(() => void) | null>(null);
+  const obsViewThrottleTimerRef = useRef<number | null>(null);
+  const obsLastViewPushAtRef = useRef<number>(0);
+  const obsLockViewRef = useRef<boolean>(false);
+  const obsLockedViewRef = useRef<{ zoom: number; panX: number; panY: number } | null>(null);
   const agentDriverRef = useRef<AgentDriverEngine | null>(null);
 
   const manualParamsRef = useLazyRef(createDefaultParams);
@@ -1200,6 +1277,18 @@ export function App() {
             }
           }
         }
+        if (isObsMode && obsSyncedPartStatesRef.current) {
+          for (const [partId, state] of Object.entries(obsSyncedPartStatesRef.current)) {
+            if (initialParts[partId] && state) {
+              initialParts[partId] = {
+                visible: typeof state.visible === 'boolean' ? state.visible : initialParts[partId].visible,
+                opacity: typeof state.opacity === 'number' && Number.isFinite(state.opacity)
+                  ? state.opacity
+                  : initialParts[partId].opacity,
+              };
+            }
+          }
+        }
 
         if (rendererRef.current) {
           try {
@@ -1380,11 +1469,13 @@ export function App() {
         }
         if (signal?.aborted) return;
         showToast(`${pkg.name} (${pkg.repo.spec})`);
+        return true;
       } catch (err) {
         if (signal?.aborted) return;
         const msg = err instanceof Error ? err.message : String(err);
         setPackageError(msg);
         showToast(msg);
+        return false;
       } finally {
         activePackageLoadsRef.current = Math.max(0, activePackageLoadsRef.current - 1);
         if (activePackageLoadsRef.current === 0) {
@@ -1440,10 +1531,11 @@ export function App() {
     );
   }, [initialPackageAutoLoadRef]);
 
-  // The OBS / stream window mirrors what the studio tab is wearing.
+  // The OBS / stream window mirrors what the studio tab is wearing (localStorage fallback when WS mirror is offline).
   useEffect(() => {
     if (!isObsMode) return;
     const onStorage = (e: StorageEvent) => {
+      if (obsStudioConnectedRef.current) return;
       if (e.key === WORN_STORAGE_KEY) setWornAccessories(parseWorn(e.newValue));
     };
     window.addEventListener('storage', onStorage);
@@ -1606,10 +1698,71 @@ export function App() {
     let lastDetectedState = false;
     let hadLiveTelemetry = false;
 
-    const frame = (now: number) => {
-      rafId = activeWin.requestAnimationFrame(frame);
+    const stepFrame = (now: number, isBackgroundTick = false) => {
       const dt = Math.max(0, Math.min((now - lastTime) / 1000, 0.05));
-      lastTime = now;
+      lastTime = Math.max(lastTime, now);
+
+      if (isObsMode) {
+        const obsNow = performance.now();
+        const obsTier = resolveObsDriverTier({
+          studioConnected: obsStudioConnectedRef.current,
+          lastStudioFrameAgeMs:
+            obsLastFrameAtRef.current > 0 ? obsNow - obsLastFrameAtRef.current : Infinity,
+          iphoneReceiving: iphoneTrackerRef.current.isReceiving(),
+          explicitWebcam: initialQueryRef.current.explicitWebcam,
+          explicitDemo: initialQueryRef.current.explicitDemo,
+        });
+        if (obsTier === 'studio-mirror' && obsRemoteFrameRef.current) {
+          obsWasMirroringRef.current = true;
+          const remoteFrame = obsRemoteFrameRef.current;
+          const mirroredFinal = decodeParamValues(remoteFrame.params, obsDecodedFinalRef.current);
+          liveParamsRef.current = mirroredFinal;
+
+          const baseOpts = renderOptionsRef.current;
+          const cast = stageCastRef.current;
+          if (cast.guests.length > 0) {
+            rendererRef.current?.render(
+              mirroredFinal,
+              applyActorView(baseOpts, cast.main, mainViewRef.current)
+            );
+            const guestControl = remoteFrame.control
+              ? decodeParamValues(remoteFrame.control, obsDecodedControlRef.current)
+              : mirroredFinal;
+            const stageView = stageViewRef.current;
+            stageView.zoom = baseOpts.zoom;
+            stageView.panX = baseOpts.panX;
+            stageView.panY = baseOpts.panY;
+            const guestBlink = remoteFrame.allowAutoBlink ?? true;
+            const guestLookAtCursor = remoteFrame.lookAtCursor ?? false;
+            for (let i = 0; i < cast.guests.length; i++) {
+              const guest = cast.guests[i];
+              guestRuntimesRef.current.get(guest.key)?.step(
+                dt,
+                guestControl,
+                guest,
+                stageView,
+                physicsConfigRef.current,
+                guestBlink,
+                undefined,
+                guestLookAtCursor
+              );
+            }
+          } else {
+            rendererRef.current?.render(mirroredFinal, baseOpts);
+          }
+          return;
+        }
+        if (obsWasMirroringRef.current) {
+          obsWasMirroringRef.current = false;
+          // Smoothly blend from the last mirrored pose into the active expression idle pose
+          // instead of snapping abruptly to neutral defaults when Studio disconnects.
+          Object.assign(manualParamsRef.current, obsDecodedFinalRef.current);
+          targetExprRef.current = {
+            ...createDefaultParams(),
+            ...(obsActivePresetParamsRef.current ?? {}),
+          };
+        }
+      }
 
       if (targetExprRef.current) {
         const alpha = 1 - Math.exp(-11 * dt);
@@ -1818,6 +1971,35 @@ export function App() {
       );
       liveParamsRef.current = finalParams;
 
+      if (!isObsMode && obsCountRef.current > 0 && obsIsPrimaryRef.current && obsSocketRef.current?.isOpen()) {
+        const encodedFinal = encodeParamValues(finalParams, obsEncodeFinalBufRef.current);
+        const encodedControl = castActive
+          ? encodeParamValues(working, obsEncodeControlBufRef.current)
+          : undefined;
+        const changed =
+          paramsArrayChanged(obsLastSentFinalRef.current, encodedFinal) ||
+          (castActive &&
+            encodedControl !== undefined &&
+            paramsArrayChanged(obsLastSentControlRef.current, encodedControl)) ||
+          (!castActive && obsLastSentControlRef.current !== null);
+        if (changed || now - obsLastSentAtRef.current >= OBS_FRAME_HEARTBEAT_MS) {
+          obsLastSentAtRef.current = now;
+          obsLastSentFinalRef.current = encodedFinal.slice();
+          obsLastSentControlRef.current = encodedControl ? encodedControl.slice() : null;
+          obsSocketRef.current.sendFrame({
+            params: encodedFinal,
+            ...(encodedControl
+              ? { control: encodedControl, allowAutoBlink, lookAtCursor }
+              : {}),
+            ts: Date.now(),
+          });
+        }
+      }
+
+      if (isBackgroundTick && document.hidden && !miniStageOpenRef.current) {
+        return;
+      }
+
       const sheetOpen = isMobileRef.current && mobileSheetRef.current !== null;
       const targetPanYOffset = sheetOpen
         ? mobileSheetRef.current === 'expr' || mobileSheetRef.current === 'params'
@@ -1910,15 +2092,45 @@ export function App() {
       }
     };
 
-    rafId = activeWin.requestAnimationFrame(frame);
+    const rafTick = (now: number) => {
+      rafId = activeWin.requestAnimationFrame(rafTick);
+      stepFrame(now, false);
+    };
+
+    const bgTicker = !isObsMode
+      ? createBackgroundTicker(() => {
+          if (document.hidden && obsCountRef.current > 0 && obsIsPrimaryRef.current) {
+            stepFrame(activeWin.performance.now(), true);
+          }
+        }, 20)
+      : null;
+
+    const syncBackgroundTicker = () => {
+      if (!bgTicker) return;
+      if (document.hidden && obsCountRef.current > 0 && obsIsPrimaryRef.current) {
+        bgTicker.start();
+      } else {
+        bgTicker.stop();
+      }
+    };
+    obsSyncBackgroundTickerRef.current = syncBackgroundTicker;
+    document.addEventListener('visibilitychange', syncBackgroundTicker);
+    syncBackgroundTicker();
+
+    rafId = activeWin.requestAnimationFrame(rafTick);
     return () => {
+      document.removeEventListener('visibilitychange', syncBackgroundTicker);
+      if (obsSyncBackgroundTickerRef.current === syncBackgroundTicker) {
+        obsSyncBackgroundTickerRef.current = null;
+      }
+      bgTicker?.dispose();
       try {
         activeWin.cancelAnimationFrame(rafId);
       } catch {
         // Ignore if PiP window was already torn down
       }
     };
-  }, [audioRef, drawLandmarksOverlay, guestRuntimesRef, gyroTrackerRef, iphoneTrackerRef, isObsMode, liveParamsRef, mainHeldParamsRef, mainScratchParamsRef, mainViewRef, manualParamsRef, physicsRef, pipWindow, stageViewRef, trackerRef, workingParamsRef]);
+  }, [audioRef, drawLandmarksOverlay, guestRuntimesRef, gyroTrackerRef, initialQueryRef, iphoneTrackerRef, isObsMode, liveParamsRef, mainHeldParamsRef, mainScratchParamsRef, mainViewRef, manualParamsRef, obsDecodedControlRef, obsDecodedFinalRef, physicsRef, pipWindow, stageViewRef, trackerRef, workingParamsRef]);
 
   const clearCamera = useCallback(() => {
     cameraStartRef.current = null;
@@ -2772,9 +2984,27 @@ export function App() {
     trackingMode,
   ]);
 
+  const handleToggleObsLockView = useCallback(() => {
+    const next = !obsLockViewRef.current;
+    obsLockViewRef.current = next;
+    if (next) {
+      const opts = renderOptionsRef.current;
+      obsLockedViewRef.current = { zoom: opts.zoom, panX: opts.panX, panY: opts.panY };
+      if (obsSocketRef.current?.isOpen() && obsIsPrimaryRef.current) {
+        void pushObsSnapshotRef.current();
+      }
+    } else {
+      obsLockedViewRef.current = null;
+    }
+    setObsLockView(next);
+  }, []);
+
   const handleCopyObsUrl = useCallback(() => {
-    const basePath = `${window.location.origin}${window.location.pathname}`;
-    const obsUrl = `${basePath}?obs=1&char=${encodeURIComponent(targetCharacterId)}&zoom=1.25&panY=-0.18`;
+    const obsUrl = buildObsTransparentUrl({
+      origin: window.location.origin,
+      pathname: window.location.pathname,
+      characterId: targetCharacterId,
+    });
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       void navigator.clipboard.writeText(obsUrl).then(
         () => showToast(t.toastObsUrlCopied),
@@ -2841,7 +3071,7 @@ export function App() {
         },
         onControl: (ctrl) => {
           syncedControlRef.current = ctrl;
-          if (!isObsMode) return;
+          if (!isObsMode || obsStudioConnectedRef.current) return;
           const syncedPack = findCharacterPack(ctrl.characterId);
           if (syncedPack) {
             setTargetCharacterId(syncedPack.id);
@@ -2897,11 +3127,354 @@ export function App() {
     };
   }, [iphoneTrackerRef, isObsMode, pushSharedControl, shouldProbeBridge, trackerRef]);
 
+  const shownCharacterIdRef = useRef(shownCharacterId);
+  shownCharacterIdRef.current = shownCharacterId;
+
+  // Build & push full Studio snapshot to the local OBS mirror bridge
+  const pushObsSnapshot = useCallback(async () => {
+    if (isObsMode) return;
+    const sock = obsSocketRef.current;
+    if (!sock) return;
+    const seq = ++obsStateSyncSeqRef.current;
+    const resolvedAccessories = await prepareAccessoriesForObsSync(wornAccessoriesRef.current);
+    if (seq !== obsStateSyncSeqRef.current) return;
+    const opts = renderOptionsRef.current;
+    const syncedView =
+      obsLockViewRef.current && obsLockedViewRef.current
+        ? obsLockedViewRef.current
+        : {
+            zoom: opts.zoom,
+            panX: opts.panX,
+            panY: opts.panY,
+          };
+    const charId = targetCharacterIdRef.current;
+    const partStatesReady = charId === shownCharacterIdRef.current;
+    const snapshot: ObsStageSnapshot = {
+      characterId: charId,
+      packageRepos: loadedPackagesRef.current.map((p) => p.repo.spec),
+      activeExpressionId: activeExpressionRef.current,
+      ...(partStatesReady ? { partStates: partStatesRef.current } : {}),
+      physicsConfig: physicsConfigRef.current,
+      trackingConfig: trackingConfigRef.current,
+      stageCast: stageCastRef.current,
+      wornAccessories: resolvedAccessories,
+      view: syncedView,
+      updatedAt: Date.now(),
+    };
+    sock.sendState(snapshot);
+  }, [isObsMode]);
+
+  const pushObsSnapshotRef = useRef(pushObsSnapshot);
+  pushObsSnapshotRef.current = pushObsSnapshot;
+
+  // Apply synced Studio snapshot on the OBS browser source side
+  const applyObsSnapshot = useCallback(
+    async (state: ObsStageSnapshot) => {
+      if (!isObsMode) return;
+      const seq = ++obsStateApplySeqRef.current;
+
+      if (Array.isArray(state.packageRepos) && state.packageRepos.length > 0) {
+        for (const spec of state.packageRepos) {
+          if (!spec || obsLoadedRemoteSpecsRef.current.has(spec)) continue;
+          let pending = obsPackageLoadPromisesRef.current.get(spec);
+          if (!pending) {
+            pending = loadGitHubPackageRepo(spec, {
+              autoWear: false,
+              autoSelectCharacter: false,
+            })
+              .then((ok) => {
+                if (ok) obsLoadedRemoteSpecsRef.current.add(spec);
+                return ok;
+              })
+              .finally(() => {
+                if (obsPackageLoadPromisesRef.current.get(spec) === pending) {
+                  obsPackageLoadPromisesRef.current.delete(spec);
+                }
+              });
+            obsPackageLoadPromisesRef.current.set(spec, pending);
+          }
+          await pending;
+          if (seq !== obsStateApplySeqRef.current) return;
+        }
+      }
+
+      const syncedPack = findCharacterPack(state.characterId);
+      const characterChanged = Boolean(syncedPack && syncedPack.id !== targetCharacterIdRef.current);
+      if (characterChanged) {
+        obsSyncedPartStatesRef.current = null;
+        obsLastAppliedKeysRef.current.partStates = null;
+      }
+      if (syncedPack) {
+        setTargetCharacterId(syncedPack.id);
+      }
+      if (state.activeExpressionId) {
+        setActiveExpressionId(state.activeExpressionId);
+        const preset = EXPRESSION_PRESETS.find((e) => e.id === state.activeExpressionId);
+        obsActivePresetParamsRef.current = preset ? { ...preset.params } : null;
+        if (!obsWasMirroringRef.current && preset) {
+          targetExprRef.current = { ...preset.params };
+        }
+      }
+      if (state.partStates && typeof state.partStates === 'object') {
+        const partsKey = JSON.stringify(state.partStates);
+        if (partsKey !== obsLastAppliedKeysRef.current.partStates) {
+          obsLastAppliedKeysRef.current.partStates = partsKey;
+          obsSyncedPartStatesRef.current = state.partStates;
+          setPartStates(state.partStates);
+        }
+      }
+      if (state.physicsConfig && typeof state.physicsConfig === 'object') {
+        const physicsKey = JSON.stringify(state.physicsConfig);
+        if (physicsKey !== obsLastAppliedKeysRef.current.physics) {
+          obsLastAppliedKeysRef.current.physics = physicsKey;
+          setPhysicsConfig(state.physicsConfig);
+        }
+      }
+      if (state.trackingConfig && typeof state.trackingConfig === 'object') {
+        const mergedCfg = mergeTrackingConfig(trackingConfigRef.current, state.trackingConfig);
+        const trackingKey = JSON.stringify(mergedCfg);
+        if (trackingKey !== obsLastAppliedKeysRef.current.tracking) {
+          obsLastAppliedKeysRef.current.tracking = trackingKey;
+          trackingConfigRef.current = mergedCfg;
+          setTrackingConfig(mergedCfg);
+        }
+      }
+      if (state.stageCast && typeof state.stageCast === 'object') {
+        const safeGuests = Array.isArray(state.stageCast.guests)
+          ? state.stageCast.guests.filter((g) => Boolean(findCharacterPack(g.characterId)))
+          : [];
+        const nextCast = {
+          main: state.stageCast.main ?? createSoloCast().main,
+          guests: safeGuests,
+        };
+        const castKey = JSON.stringify(nextCast);
+        if (castKey !== obsLastAppliedKeysRef.current.cast) {
+          obsLastAppliedKeysRef.current.cast = castKey;
+          setStageCast(nextCast);
+        }
+      }
+      if (Array.isArray(state.wornAccessories)) {
+        const accSig = state.wornAccessories
+          .map(
+            (w) =>
+              `${w.key}|${w.anchor}|${w.placement?.x ?? 0}|${w.placement?.y ?? 0}|${w.placement?.size ?? 1}|${w.width}|${w.height}|${w.src.length}|${w.src.slice(0, 64)}|${w.src.slice(-32)}`
+          )
+          .join(';');
+        if (accSig !== obsLastAppliedKeysRef.current.accessories) {
+          const restored = await restoreAccessoriesFromObsSync(state.wornAccessories);
+          if (seq !== obsStateApplySeqRef.current) return;
+          obsLastAppliedKeysRef.current.accessories = accSig;
+          setWornAccessories(restored);
+        }
+      }
+      if (!initialQueryRef.current.obsLockView && state.view) {
+        const nextZoom = clampZoom(state.view.zoom);
+        const nextPanX = clampPan(state.view.panX, nextZoom);
+        const nextPanY = clampPan(state.view.panY, nextZoom);
+        setRenderOptions((prev) =>
+          Math.abs(prev.zoom - nextZoom) < 1e-4 &&
+          Math.abs(prev.panX - nextPanX) < 1e-4 &&
+          Math.abs(prev.panY - nextPanY) < 1e-4
+            ? prev
+            : { ...prev, zoom: nextZoom, panX: nextPanX, panY: nextPanY }
+        );
+      }
+    },
+    [initialQueryRef, isObsMode, loadGitHubPackageRepo]
+  );
+
+  const applyObsSnapshotRef = useRef(applyObsSnapshot);
+  applyObsSnapshotRef.current = applyObsSnapshot;
+
+  // Probe & connect to the local Vite OBS live mirror WebSocket bridge (skipped silently on static hosts)
+  useEffect(() => {
+    let cancelled = false;
+    let sock: ObsBridgeSocket | null = null;
+
+    async function initObsBridge() {
+      if (!isLocalBridgeHost()) {
+        setObsBridgeStatus(UNAVAILABLE_OBS_STATUS);
+        setObsBridgeChecked(true);
+        return;
+      }
+      const status = await probeObsBridge();
+      if (cancelled) return;
+      if (!status) {
+        setObsBridgeStatus(UNAVAILABLE_OBS_STATUS);
+        setObsBridgeChecked(true);
+        return;
+      }
+      setObsBridgeStatus(status);
+      obsCountRef.current = status.obsCount;
+      if (!isObsMode) {
+        setObsBridgeChecked(true);
+      }
+
+      sock = new ObsBridgeSocket(
+        isObsMode ? 'obs' : 'studio',
+        (msg: ObsBridgeMessage) => {
+          if (cancelled) return;
+          if (!isObsMode) {
+            if (msg.type === 'obs:status') {
+              const prevCount = obsCountRef.current;
+              const prevPrimary = obsIsPrimaryRef.current;
+              const nextPrimary = msg.status.isPrimary !== false;
+              obsCountRef.current = msg.status.obsCount;
+              obsIsPrimaryRef.current = nextPrimary;
+              setObsBridgeStatus(msg.status);
+              if (nextPrimary && (msg.status.obsCount > prevCount || !prevPrimary)) {
+                obsLastSentFinalRef.current = null;
+                obsLastSentControlRef.current = null;
+                if (msg.status.obsCount > prevCount) {
+                  void pushObsSnapshotRef.current();
+                }
+              }
+              obsSyncBackgroundTickerRef.current?.();
+            }
+            return;
+          }
+
+          if (msg.type === 'studio:connection') {
+            obsStudioConnectedRef.current = msg.connected;
+            setObsStudioConnected(msg.connected);
+            setObsBridgeChecked(true);
+            if (!msg.connected) {
+              obsLastFrameAtRef.current = 0;
+            } else if (trackerRef.current.isRunning() || cameraStartRef.current) {
+              clearCamera();
+            }
+          } else if (msg.type === 'state:sync') {
+            void applyObsSnapshotRef.current(msg.state);
+          } else if (msg.type === 'frame:params') {
+            obsRemoteFrameRef.current = msg.frame;
+            obsLastFrameAtRef.current = performance.now();
+          }
+        },
+        (connected) => {
+          if (cancelled) return;
+          if (!isObsMode) {
+            if (connected) {
+              obsLastSentFinalRef.current = null;
+              obsLastSentControlRef.current = null;
+              void pushObsSnapshotRef.current();
+            } else {
+              obsCountRef.current = 0;
+              obsIsPrimaryRef.current = false;
+              setObsBridgeStatus((prev) =>
+                prev.available ? { ...prev, obsCount: 0, isPrimary: false } : prev
+              );
+              obsSyncBackgroundTickerRef.current?.();
+            }
+          } else if (!connected) {
+            obsStudioConnectedRef.current = false;
+            obsLastFrameAtRef.current = 0;
+            setObsStudioConnected(false);
+            setObsBridgeChecked(true);
+          }
+        }
+      );
+      obsSocketRef.current = sock;
+    }
+
+    void initObsBridge();
+    return () => {
+      cancelled = true;
+      sock?.dispose();
+      if (obsSocketRef.current === sock) {
+        obsSocketRef.current = null;
+      }
+      obsCountRef.current = 0;
+      obsIsPrimaryRef.current = false;
+      obsStudioConnectedRef.current = false;
+      obsSyncBackgroundTickerRef.current?.();
+      if (isObsMode) {
+        clearObsReceivedAccessoryCache();
+      } else {
+        clearObsSentAccessoryCache();
+      }
+    };
+  }, [clearCamera, isObsMode, trackerRef]);
+
+  // Push discrete Studio stage changes to the local OBS bridge cache/clients
+  useEffect(() => {
+    if (isObsMode || !obsBridgeStatus.available) return;
+    void pushObsSnapshot();
+  }, [
+    activeExpressionId,
+    isObsMode,
+    loadedPackages,
+    obsBridgeStatus.available,
+    partStates,
+    physicsConfig,
+    pushObsSnapshot,
+    shownCharacterId,
+    stageCast,
+    targetCharacterId,
+    trackingConfig,
+    wornAccessories,
+  ]);
+
+  // Sync zoom/pan framing updates: 30Hz throttle while OBS is watching, 250ms trailing debounce when idle.
+  // When `obsLockView` is enabled, live framing changes are held back so Studio inspection zoom never moves OBS.
+  useEffect(() => {
+    if (isObsMode || !obsBridgeStatus.available || obsLockView) return;
+    if (obsCountRef.current === 0) {
+      if (obsViewThrottleTimerRef.current !== null) {
+        window.clearTimeout(obsViewThrottleTimerRef.current);
+      }
+      obsViewThrottleTimerRef.current = window.setTimeout(() => {
+        obsViewThrottleTimerRef.current = null;
+        obsLastViewPushAtRef.current = performance.now();
+        void pushObsSnapshot();
+      }, 250);
+      return () => {
+        if (obsViewThrottleTimerRef.current !== null) {
+          window.clearTimeout(obsViewThrottleTimerRef.current);
+          obsViewThrottleTimerRef.current = null;
+        }
+      };
+    }
+    const now = performance.now();
+    const elapsed = now - obsLastViewPushAtRef.current;
+    if (elapsed >= 33) {
+      obsLastViewPushAtRef.current = now;
+      void pushObsSnapshot();
+      return;
+    }
+    if (obsViewThrottleTimerRef.current !== null) {
+      window.clearTimeout(obsViewThrottleTimerRef.current);
+    }
+    obsViewThrottleTimerRef.current = window.setTimeout(() => {
+      obsViewThrottleTimerRef.current = null;
+      obsLastViewPushAtRef.current = performance.now();
+      void pushObsSnapshot();
+    }, 33 - elapsed);
+    return () => {
+      if (obsViewThrottleTimerRef.current !== null) {
+        window.clearTimeout(obsViewThrottleTimerRef.current);
+        obsViewThrottleTimerRef.current = null;
+      }
+    };
+  }, [
+    isObsMode,
+    obsBridgeStatus.available,
+    obsLockView,
+    pushObsSnapshot,
+    renderOptions.panX,
+    renderOptions.panY,
+    renderOptions.zoom,
+  ]);
+
   const activePackRef = useRef(activePack);
   activePackRef.current = activePack;
 
-  // Local dev Agent Driver WebSocket bridge (Issue #54: AI Agent as Live2D Nakanohito)
+  // Local dev Agent Driver WebSocket bridge (Issue #54: AI Agent as Live2D Nakanohito).
+  // When OBS is actively mirrored by Studio (or still probing the OBS bridge), let Studio be
+  // the sole Agent Driver client so speech/audio never double-plays across both pages.
   useEffect(() => {
+    if (isObsMode && (!obsBridgeChecked || obsStudioConnected)) {
+      return;
+    }
     const engine = new AgentDriverEngine({
       role: 'studio',
       getCanvas: () => canvasRef.current,
@@ -2961,7 +3534,7 @@ export function App() {
         agentDriverRef.current = null;
       }
     };
-  }, [manualParamsRef, pushSharedControl]);
+  }, [isObsMode, manualParamsRef, obsBridgeChecked, obsStudioConnected, pushSharedControl]);
 
   useEffect(() => {
     agentDriverRef.current?.notifyCapabilitiesChanged();
@@ -3479,16 +4052,18 @@ export function App() {
     pipSupported,
   });
 
-  // Auto-start webcam face tracking in OBS mode only when explicitly requested via ?obs=1&mode=webcam&source=webcam
+  // Auto-start webcam face tracking in OBS mode only when explicitly requested via
+  // ?obs=1&mode=webcam&source=webcam AND no Studio tab is actively mirroring to OBS.
   useEffect(() => {
     if (
       isObsMode &&
-      initialQueryRef.current.mode === 'webcam' &&
-      initialQueryRef.current.source === 'webcam'
+      obsBridgeChecked &&
+      !obsStudioConnected &&
+      initialQueryRef.current.explicitWebcam
     ) {
       void startWebcam();
     }
-  }, [initialQueryRef, isObsMode, startWebcam]);
+  }, [initialQueryRef, isObsMode, obsBridgeChecked, obsStudioConnected, startWebcam]);
 
   // Global keyboard-first studio shortcuts
   useEffect(() => {
@@ -3693,6 +4268,9 @@ export function App() {
                 iphoneConnecting={iphoneConnecting}
                 onToggleIphoneConnect={() => void handleToggleIphoneConnect()}
                 onCopyObsUrl={handleCopyObsUrl}
+                obsBridgeStatus={obsBridgeStatus}
+                obsLockView={obsLockView}
+                onToggleObsLockView={handleToggleObsLockView}
               />
 
               <InspectorPanel
@@ -4254,7 +4832,9 @@ export function App() {
           packages={loadedPackages}
           loadingRepo={loadingPackage}
           repoError={packageError}
-          onLoadRepo={(spec) => loadGitHubPackageRepo(spec, { autoWear: false, autoSelectCharacter: false })}
+          onLoadRepo={async (spec) => {
+            await loadGitHubPackageRepo(spec, { autoWear: false, autoSelectCharacter: false });
+          }}
           onUnloadRepo={handleUnloadPackageRepo}
           activeCharacterId={targetCharacterId}
           onSelectCharacter={(id) => setTargetCharacterId(id)}
@@ -4434,6 +5014,12 @@ export function App() {
           theme={theme}
           onToggleTheme={handleToggleTheme}
           onSnapshot={handleSnapshot}
+          onCopyObsUrl={handleCopyObsUrl}
+          obsSyncCount={
+            obsBridgeStatus.available && obsBridgeStatus.isPrimary !== false
+              ? obsBridgeStatus.obsCount
+              : 0
+          }
           holoCardOpen={holoCardOpen}
           onToggleHoloCard={handleToggleHoloCard}
           onResetParams={handleResetParams}

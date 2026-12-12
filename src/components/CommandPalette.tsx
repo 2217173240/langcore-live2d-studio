@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Compass,
+  Copy,
   CornerDownLeft,
   Download,
   Gem,
@@ -92,6 +93,8 @@ interface CommandPaletteProps {
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   onSnapshot: () => void;
+  onCopyObsUrl?: () => void;
+  obsSyncCount?: number;
   holoCardOpen?: boolean;
   onToggleHoloCard?: () => void;
   onResetParams: () => void;
@@ -180,6 +183,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     theme,
     onToggleTheme,
     onSnapshot,
+    onCopyObsUrl,
+    obsSyncCount = 0,
     holoCardOpen = false,
     onToggleHoloCard,
     onResetParams,
@@ -352,6 +357,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
           icon: <Camera className="w-4 h-4" />,
           run: onSnapshot,
         },
+        ...(onCopyObsUrl
+          ? [{
+              id: 'action-copy-obs-url',
+              group: 'actions' as const,
+              title: t.copyObsUrl,
+              subtitle: obsSyncCount > 0 ? `${t.obsSyncing} (${obsSyncCount})` : t.obsMirrorLabel,
+              keywords: 'obs stream transparent alpha browser source mirror 透明源 直播 镜像 复制链接',
+              active: obsSyncCount > 0,
+              icon: <Copy className="w-4 h-4" />,
+              run: onCopyObsUrl,
+            }]
+          : []),
         {
           id: 'action-wireframe',
           group: 'actions',
@@ -624,6 +641,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       onSelectCharacter,
       onSelectExpression,
       onSnapshot,
+      onCopyObsUrl,
+      obsSyncCount,
       holoCardOpen,
       onToggleHoloCard,
       onStartPrivacyTracking,
