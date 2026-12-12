@@ -6,8 +6,8 @@
   "assetBase": "./model",
   "rig": "rig.json",
   "avatar": {
-    "candidates": ["parts/cat_ear_L.png", "parts/face_base.png"],
-    "badgeStyle": "icon"
+    "candidates": ["avatar.png"],
+    "badgeStyle": "portrait"
   },
   "render": {
     "bangsShadow": {

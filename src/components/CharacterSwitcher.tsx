@@ -1,12 +1,13 @@
-import React, { useState, useSyncExternalStore } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronDown, LoaderCircle, Plus, X } from 'lucide-react';
 import {
   getAllCharacterPacks,
   resolvePackCopy,
   subscribeCharacterPacks,
 } from '../characters/registry';
-import type { CharacterId } from '../characters/types';
+import type { CharacterId, CharacterPack } from '../characters/types';
 import { useI18n } from '../i18n/translations';
-import { ChevronDown, LoaderCircle } from 'lucide-react';
 import { SLOT_COPY, copyAntigravityPrompt } from '../workshop/antigravityPrompt';
 import { AntigravityCopiedDialog } from './AntigravityCopiedDialog';
 
@@ -17,68 +18,130 @@ interface CharacterSwitcherProps {
   loading?: boolean;
 }
 
+function navigateCards(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (!event.key.startsWith('Arrow')) return;
+  const grid = event.currentTarget;
+  const buttons = Array.from(grid.querySelectorAll('button'));
+  const current = buttons.indexOf(event.target as HTMLButtonElement);
+  if (current < 0) return;
+  const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+  const step = { ArrowUp: -columns, ArrowDown: columns, ArrowLeft: -1, ArrowRight: 1 };
+  event.preventDefault();
+  buttons[current + step[event.key as keyof typeof step]]?.focus();
+}
+
+function Portrait({ pack, name }: { pack: CharacterPack; name: string }) {
+  const [index, setIndex] = useState(0);
+  const src = pack.avatar.candidates[index];
+  return src ? (
+    <img src={src} alt="" draggable={false} className="size-full object-contain"
+      onError={() => setIndex((i) => i + 1)} />
+  ) : (
+    <span aria-hidden="true" className="font-semibold">{Array.from(name)[0]}</span>
+  );
+}
+
 export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
   ({ activeCharacterId, onSelectCharacter, compact = false, loading = false }) => {
     const { locale, t } = useI18n();
     const slot = SLOT_COPY[locale];
     const [promptOpen, setPromptOpen] = useState(false);
+    const [open, setOpen] = useState(false);
+    const trigger = useRef<HTMLButtonElement>(null);
+    const dialog = useRef<HTMLDialogElement>(null);
+    const titleId = useId();
     const allPacks = useSyncExternalStore(subscribeCharacterPacks, getAllCharacterPacks, getAllCharacterPacks);
-
-    const handleCopySlot = async (): Promise<void> => {
-      const ok = await copyAntigravityPrompt(locale);
-      if (!ok) return;
-      setPromptOpen(true);
-    };
-
     const selected = allPacks.find((pack) => pack.id === activeCharacterId) ?? allPacks[0];
     const copy = resolvePackCopy(selected, locale);
-    const chip = compact ? 'h-7 px-2.5 gap-1 text-[11px]' : 'h-7.5 px-2.5 gap-1.5 text-[11.5px]';
+
+    useLayoutEffect(() => {
+      const panel = dialog.current;
+      const anchor = trigger.current;
+      if (!open || !panel || !anchor) return;
+      const position = () => {
+        const rect = anchor.getBoundingClientRect();
+        const top = rect.bottom + 10;
+        panel.style.top = top + 'px';
+        panel.style.maxHeight = `calc(100dvh - ${top + 12}px - env(safe-area-inset-bottom))`;
+        panel.style.left = Math.max(10, Math.min(rect.left, window.innerWidth - panel.offsetWidth - 10)) + 'px';
+      };
+      panel.showModal();
+      position();
+      const active = panel.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+      active?.focus({ preventScroll: true });
+      active?.scrollIntoView({ block: 'nearest' });
+      window.addEventListener('resize', position);
+      return () => {
+        window.removeEventListener('resize', position);
+        panel.close();
+      };
+    }, [open]);
+
+    const handleCopySlot = async () => {
+      setOpen(false);
+      if (await copyAntigravityPrompt(locale)) setPromptOpen(true);
+    };
 
     return (
       <>
-      <div
-        className="inline-flex items-center p-0.5 rounded-full gap-0.5 shrink-0"
-        style={{
-          background: 'var(--md-sys-color-surface-container-high)',
-          border: '1px solid var(--md-sys-color-outline-variant)',
-        }}
-      >
-        <label
-          data-tooltip={copy.tagline}
-          className={`relative flex items-center rounded-full shadow-sm focus-within:ring-2 focus-within:ring-current ${chip}`}
-          style={{ background: 'var(--md-sys-color-surface-container-lowest)', color: 'var(--md-sys-color-on-surface)' }}
-        >
-          <span className="max-w-20 truncate font-semibold" aria-hidden="true">{copy.name}</span>
-          {loading ? <LoaderCircle size={13} className="animate-spin" /> : <ChevronDown size={13} />}
-          <select
-            aria-label={t.switchCharacter}
-            value={selected.id}
-            onChange={(event) => {
-              const pack = allPacks.find((item) => item.id === event.currentTarget.value);
-              if (pack) onSelectCharacter(pack.id);
-            }}
-            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-base"
-          >
-            {allPacks.map((pack) => (
-              <option key={pack.id} value={pack.id}>{resolvePackCopy(pack, locale).name}</option>
-            ))}
-          </select>
-        </label>
         <button
+          ref={trigger}
           type="button"
-          onClick={() => void handleCopySlot()}
-          data-tooltip={slot.title}
-          aria-label={slot.title}
-          className={`md3-interactive slot-breathe relative flex items-center rounded-full font-medium cursor-pointer whitespace-nowrap shrink-0 ${chip}`}
-          style={{
-            background: 'var(--md-sys-color-primary)',
-            color: 'var(--md-sys-color-on-primary)',
-          }}
+          className={`character-trigger md3-interactive ${compact ? 'h-9' : 'h-10'}`}
+          aria-label={`${t.switchCharacter} · ${copy.name}`}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => setOpen(true)}
         >
-          <span className="font-semibold">{slot.label}</span>
+          <span className="size-7 rounded-full overflow-hidden grid place-items-center shrink-0"
+            style={{ backgroundColor: `color-mix(in srgb, ${selected.accent} 18%, transparent)` }}>
+            <Portrait key={selected.id} pack={selected} name={copy.name} />
+          </span>
+          <span className="truncate">{copy.name}</span>
+          {loading ? <LoaderCircle size={16} className="animate-spin shrink-0" /> : <ChevronDown size={16} className="shrink-0" />}
         </button>
-      </div>
-      <AntigravityCopiedDialog open={promptOpen} onClose={() => setPromptOpen(false)} />
+        {open && createPortal(
+          <dialog ref={dialog} aria-labelledby={titleId} className="character-picker hig-material-elevated"
+            onCancel={() => setOpen(false)}
+            onKeyDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setOpen(false);
+            }}
+          >
+            <div className="flex items-center gap-2 px-4 pt-3 pb-2">
+              <h2 id={titleId} className="text-base font-semibold">{t.switchCharacter}</h2>
+              <span className="text-sm opacity-60 tabular-nums">{allPacks.length}</span>
+              <button type="button" className="md3-interactive ml-auto grid size-9 place-items-center rounded-full cursor-pointer"
+                aria-label={t.closePanel} onClick={() => setOpen(false)}><X size={19} /></button>
+            </div>
+            <div className="character-grid" onKeyDown={navigateCards}>
+              {allPacks.map((pack) => {
+                const active = selected.id === pack.id;
+                const { name } = resolvePackCopy(pack, locale);
+                return (
+                  <button key={pack.id} type="button" aria-pressed={active} className="character-card"
+                    onClick={() => {
+                      setOpen(false);
+                      if (!active) onSelectCharacter(pack.id);
+                    }}>
+                    <span className="character-portrait" style={{ backgroundColor: `color-mix(in srgb, ${pack.accent} 16%, transparent)` }}>
+                      <Portrait pack={pack} name={name} />
+                    </span>
+                    <span className="block truncate py-2 px-1">{name}</span>
+                    {active && <span className="character-check"><Check size={15} strokeWidth={3} /></span>}
+                  </button>
+                );
+              })}
+              <button type="button" className="character-card character-apply" aria-label={slot.title}
+                onClick={() => void handleCopySlot()}>
+                <Plus size={24} />
+                <span>{slot.label}</span>
+              </button>
+            </div>
+          </dialog>,
+          document.body
+        )}
+        <AntigravityCopiedDialog open={promptOpen} onClose={() => setPromptOpen(false)} />
       </>
     );
   }
