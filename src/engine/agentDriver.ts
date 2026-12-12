@@ -1,3 +1,4 @@
+import { clamp, lerp } from './numeric.ts';
 import {
   buildVisemeTimeline,
   blendConsonant,
@@ -52,16 +53,8 @@ const MAX_RECONNECT_MS = 8000;
 const BASE_RECONNECT_MS = 1000;
 const MAX_QUEUE_LEN = 64;
 
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v));
-}
-
 function duration(seconds = 0): number {
   return Number.isFinite(seconds) ? seconds : 0;
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
 }
 
 function decodeBase64ToObjectUrl(base64: string, mime: string): string {
@@ -593,11 +586,11 @@ export class AgentDriverEngine {
           sumSq += norm * norm;
         }
         const rms = Math.sqrt(sumSq / analyserBuf.length);
-        const energy = clamp((rms - 0.015) * 5.2, 0, 1);
+        const energy = clamp((rms - 0.015) * 5.2);
         const rmsAlpha = 1 - Math.exp(-(energy > this.smoothedRms ? 28 : 14) * dt);
         const volume = this.smoothedRms = lerp(this.smoothedRms, energy, rmsAlpha);
         if (visemeTimeline) {
-          open = clamp(open * (0.28 + 0.85 * volume), 0, 1);
+          open = clamp(open * (0.28 + 0.85 * volume));
           if (volume < 0.04) {
             open *= 0.25;
             cue = undefined;

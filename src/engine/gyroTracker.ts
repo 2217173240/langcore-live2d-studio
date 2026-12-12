@@ -1,3 +1,4 @@
+import { clamp } from './numeric.ts';
 import type { ParamValues, PhysicsExternalForce } from '../types/live2d';
 
 export interface GyroTiltAngles {
@@ -39,10 +40,6 @@ export type GyroStartResult =
 
 interface DeviceEventWithPermission {
   requestPermission?: () => Promise<'granted' | 'denied'>;
-}
-
-function clamp(v: number, lo: number, hi: number): number {
-  return v < lo ? lo : v > hi ? hi : v;
 }
 
 function finite(value: unknown): value is number {

@@ -1,3 +1,4 @@
+import { clamp } from './numeric.ts';
 /**
  * Parameter-driven eye overlay opacity helpers shared by the manifest parser and WebGL2 renderer.
  */
@@ -27,7 +28,7 @@ export function isParamDrivenEyeOverlayId(id: string): boolean {
 export function normalizeManifestPartOpacity(id: string, rawOpacity: unknown): number {
   const numeric =
     typeof rawOpacity === 'number' && Number.isFinite(rawOpacity)
-      ? Math.max(0, Math.min(1, rawOpacity))
+      ? clamp(rawOpacity)
       : 1;
   if (numeric <= 0.001 && isParamDrivenEyeOverlayId(id)) {
     return 1;
@@ -36,8 +37,8 @@ export function normalizeManifestPartOpacity(id: string, rawOpacity: unknown): n
 }
 
 export function computeClosedEyeOpacity(baseOpacity: number, eyeClosedFactor: number): number {
-  const base = Number.isFinite(baseOpacity) ? Math.max(0, Math.min(1, baseOpacity)) : 0;
-  const closed = Number.isFinite(eyeClosedFactor) ? Math.max(0, Math.min(1, eyeClosedFactor)) : 0;
+  const base = Number.isFinite(baseOpacity) ? clamp(baseOpacity) : 0;
+  const closed = Number.isFinite(eyeClosedFactor) ? clamp(eyeClosedFactor) : 0;
   return base * closed;
 }
 
@@ -47,8 +48,8 @@ export function computeStarryEyeOpacity(
   eyeClosedFactor: number,
   eyeOpenVal: number
 ): number {
-  const base = Number.isFinite(baseOpacity) ? Math.max(0, Math.min(1, baseOpacity)) : 0;
-  const starry = Number.isFinite(starryParam) ? Math.max(0, Math.min(1, starryParam)) : 0;
+  const base = Number.isFinite(baseOpacity) ? clamp(baseOpacity) : 0;
+  const starry = Number.isFinite(starryParam) ? clamp(starryParam) : 0;
   const closed = Number.isFinite(eyeClosedFactor) ? Math.max(0, eyeClosedFactor) : 0;
   const open = Number.isFinite(eyeOpenVal) ? eyeOpenVal : 0;
   const closeFade = open < 0.16 ? Math.max(0, (open - 0.04) / 0.12) : 1;

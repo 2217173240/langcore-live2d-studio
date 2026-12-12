@@ -9,6 +9,7 @@
  * 渲染循环每帧调用 `sampleMouth()` 取当前口型，与面捕/音频口型互不干扰。
  */
 
+import { clamp } from './numeric.ts';
 import {
   analyzeAudioBuffer,
   alignTimelineToAudio,
@@ -134,10 +135,6 @@ function waitWithTimeoutOrAbort(
     signal.addEventListener('abort', done, { once: true });
     promise.then(done, done);
   });
-}
-
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v));
 }
 
 class SpeechError extends Error {
@@ -344,15 +341,15 @@ export class SpeechEngine {
           const loudnessGain = 0.24 + 0.88 * voiceEnv;
           const sib = Math.max(lookFrame.sibilant, formant.sibilance * formant.confidence);
           const sibDamp = 1 - sib * 0.42;
-          tOpen = clamp(tOpen * loudnessGain * sibDamp, 0, 1);
+          tOpen = clamp(tOpen * loudnessGain * sibDamp);
           if (cue) tOpen = Math.max(tOpen, cue.open * 0.8);
 
           // 叠加约 18% 实时频谱共振峰微调，保留拼音口型准确度的同时增强声学灵动感
           if (formant.confidence > 0.18) {
             const blend = 0.18 * formant.confidence;
             tForm = clamp(tForm + (formant.formBias * 0.55 - tForm) * blend, -1, 1);
-            tFunnel = clamp(tFunnel + (formant.roundBias * 0.65 - tFunnel) * blend * 0.7, 0, 1);
-            tPucker = clamp(tPucker + (formant.roundBias * 0.35 - tPucker) * blend * 0.5, 0, 1);
+            tFunnel = clamp(tFunnel + (formant.roundBias * 0.65 - tFunnel) * blend * 0.7);
+            tPucker = clamp(tPucker + (formant.roundBias * 0.35 - tPucker) * blend * 0.5);
           }
           targetEnergy = voiceEnv;
         }

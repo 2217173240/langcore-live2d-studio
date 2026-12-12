@@ -238,7 +238,7 @@ export class WebcamFaceTracker extends MediaCapture {
       ...raw, mouthOpen: rawJaw, gazeX: eyeGaze.rawGazeX, gazeY: eyeGaze.rawGazeY, blinkL, blinkR,
     };
 
-    const jawOpen = clamp((rawJaw - this.calibration.mouthOpen * 0.5) * 1.78 * config.mouthSensitivity, 0, 1);
+    const jawOpen = clamp((rawJaw - this.calibration.mouthOpen * 0.5) * 1.78 * config.mouthSensitivity);
     this.filters.setTarget(bs, config, yawDeg, pitchDeg, rollDeg, jawOpen, eyeGaze, 0, this.currentFps);
     this.filters.advance(config.smoothing, dt);
     return this.filters.frame;
@@ -294,7 +294,7 @@ export class AudioLipSyncAnalyzer extends MediaCapture {
       sum += n * n;
     }
     const rms = Math.sqrt(sum / this.data.length);
-    const raw = clamp((rms - 0.018) * 6.5, 0, 1);
+    const raw = clamp((rms - 0.018) * 6.5);
     this.smoothVol += (raw - this.smoothVol) * 0.38;
     return this.smoothVol;
   }

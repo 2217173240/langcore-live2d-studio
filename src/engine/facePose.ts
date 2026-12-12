@@ -1,14 +1,12 @@
+import { clamp } from './numeric.ts';
 import type { FaceTrackingConfig, ParamId, ParamValues, TrackingSource, TrackingTelemetry } from '../types/live2d.ts';
 import { OneEuroFilter } from './bezierWarp.ts';
 
+export { clamp };
 export const MAX_SAMPLE_AGE_MS = 1500;
 
-export function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v));
-}
-
 function optionalWeight(value: number | undefined): number | undefined {
-  return value !== undefined && Number.isFinite(value) ? clamp(value, 0, 1) : undefined;
+  return value !== undefined && Number.isFinite(value) ? clamp(value) : undefined;
 }
 
 export interface TrackingFrame {
@@ -66,13 +64,13 @@ export class FacePose {
     const smileR = bs.mouthSmileRight ?? 0;
     const smile = (smileL + smileR) * 0.5;
     const frown = ((bs.mouthFrownLeft ?? 0) + (bs.mouthFrownRight ?? 0)) * 0.5;
-    const pucker = clamp((bs.mouthPucker ?? 0) * (phone ? 1.35 : 1.45) * mouthSensitivity, 0, 1);
-    const puff = clamp((bs.cheekPuff ?? 0) * (phone ? 1.4 : 1.5), 0, 1);
+    const pucker = clamp((bs.mouthPucker ?? 0) * (phone ? 1.35 : 1.45) * mouthSensitivity);
+    const puff = clamp((bs.cheekPuff ?? 0) * (phone ? 1.4 : 1.5));
     const side = ((bs.mouthRight ?? 0) - (bs.mouthLeft ?? 0)) * (phone ? 1.1 : 1.5);
     const inner = bs.browInnerUp ?? 0;
     const eyeSmile = (corner: number, squint = 0) => phone
       ? clamp((corner * 0.45 + squint * 0.4) * 0.85, 0, 0.65)
-      : clamp(corner * 0.72 + squint * 0.65, 0, 1);
+      : clamp(corner * 0.72 + squint * 0.65);
     const left = eyeSmile(smileL, bs.eyeSquintLeft);
     const right = eyeSmile(smileR, bs.eyeSquintRight);
     const upL = (mirror ? bs.browOuterUpRight : bs.browOuterUpLeft) ?? 0;
@@ -107,13 +105,13 @@ export class FacePose {
     p.ParamMouthForm = clamp(phone
       ? 0.12 + smile * 1.25 - frown * 1.05 - pucker * 0.5
       : smile * 1.4 - frown * 1.15 - pucker * 0.55, -1, 1);
-    p.ParamMouthFunnel = clamp((bs.mouthFunnel ?? 0) * (phone ? 1.4 : 1.55) * mouthSensitivity, 0, 1);
+    p.ParamMouthFunnel = clamp((bs.mouthFunnel ?? 0) * (phone ? 1.4 : 1.55) * mouthSensitivity);
     p.ParamMouthPucker = pucker;
     p.ParamMouthX = clamp(mirror ? side : -side, -1, 1);
     p.ParamCheekPuff = puff;
     p.ParamCheek = phone
       ? clamp(0.2 + smile * 0.45 + puff * 0.35, 0, 0.85)
-      : clamp(0.2 + smile * 0.72 + puff * 0.35 + (bs.cheekSquintLeft ?? 0) * 0.25, 0, 1);
+      : clamp(0.2 + smile * 0.72 + puff * 0.35 + (bs.cheekSquintLeft ?? 0) * 0.25);
 
     // Older sources may omit individual signals. Leave those channels under expression control.
     const { mouthPressLeft, mouthPressRight } = bs;

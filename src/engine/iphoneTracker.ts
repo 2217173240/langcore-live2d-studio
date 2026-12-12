@@ -229,7 +229,7 @@ export class IPhoneVtsTracker {
     const headRoll = clamp((roll - cal.roll) * headSensitivity * sign, -30, 30);
     const leanX = clamp((posX - cal.posX) * 0.9 * sign, -8, 8);
     const jaw = rawJaw - cal.jawOpen * 0.6 - (bs.mouthClose ?? 0) * 0.45;
-    const jawOpen = clamp((jaw - 0.055) * 1.65 * mouthSensitivity, 0, 1);
+    const jawOpen = clamp((jaw - 0.055) * 1.65 * mouthSensitivity);
     this.filters.setTarget(bs, config, headYaw, headPitch, headRoll, jawOpen, trackedEyes(bs, config, 'iphone'), leanX, fps);
   }
 }

@@ -6,6 +6,7 @@
  * 3. 实时 2048-pt FFT 语音频谱共振峰提取（识别齿擦音 s/sh/x/f 与低/中/高频元音倾向）
  */
 
+import { clamp } from './numeric.ts';
 import type { ConsonantCue, VisemeSegment, VisemeTimeline } from './viseme';
 
 export interface SpeechIsland {
@@ -42,10 +43,6 @@ export interface LiveFormantCues {
   roundBias: number;
   /** 频谱有效度 [0..1] */
   confidence: number;
-}
-
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v));
 }
 
 /** 单声道直接读取原始数据，多声道才分配混音缓冲。 */
@@ -99,9 +96,9 @@ export function analyzeAudioBuffer(buffer: AudioBuffer, hopMs = 10): AudioLipAna
   const energy = rawRms;
   const sibilant = rawZcr;
   for (let f = 0; f < frameCount; f++) {
-    const norm = clamp((rawRms[f] - floor) / span, 0, 1);
+    const norm = clamp((rawRms[f] - floor) / span);
     energy[f] = norm > 0.015 ? Math.pow(norm, 0.76) : 0;
-    sibilant[f] = energy[f] > 0.04 ? clamp((rawZcr[f] - 2600) / 3200, 0, 1) : 0;
+    sibilant[f] = energy[f] > 0.04 ? clamp((rawZcr[f] - 2600) / 3200) : 0;
   }
 
   const voiced = new Uint8Array(frameCount);
@@ -317,18 +314,18 @@ export function extractLiveFormantCues(
   const total = vocalTotal + pSib;
   // 总功率高于环境底噪时才输出有效声学倾向
   const totalDb = 10 * Math.log10(total + 1e-12);
-  const confidence = clamp((totalDb + 64) / 26, 0, 1);
+  const confidence = clamp((totalDb + 64) / 26);
   if (confidence <= 0.02) {
     return { sibilance: 0, formBias: 0, roundBias: 0, confidence: 0 };
   }
 
-  const sibilance = clamp((pSib / total) * 2.4, 0, 1);
+  const sibilance = clamp((pSib / total) * 2.4);
   const hiRatio = (pF2Hi + pF2Mid * 0.45) / vocalTotal;
   const loRatio = (pLow + pF1Hi * 0.55) / vocalTotal;
 
   // 高频能量占优偏向展唇 (I/E)，低频集中偏向圆唇 (O/U)
   const formBias = clamp((hiRatio - loRatio) * 1.4, -1, 1);
-  const roundBias = clamp((pLow / vocalTotal - 0.36) * 2.1, 0, 1);
+  const roundBias = clamp((pLow / vocalTotal - 0.36) * 2.1);
 
   return { sibilance, formBias, roundBias, confidence };
 }

@@ -6,9 +6,10 @@
  * the physics configuration. The shape mirrors `HistorySnapshot` in App.tsx
  * so an imported preset can be fed straight into `applyHistorySnapshot()`.
  *
- * This module is intentionally dependency-free (type-only imports) so it can
+ * Keep parsing independent of browser state so it can
  * be unit tested in plain Node without a DOM.
  */
+import { clamp } from './numeric.ts';
 import type { ParamDefinition, ParamValues, PhysicsConfig, VowelPreset } from '../types/live2d';
 
 export const LOOK_PRESET_VERSION = 1;
@@ -41,10 +42,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
 function sanitizeParams(value: unknown): ParamValues {
   if (!isRecord(value)) throw new Error('params must be an object');
   const out: Record<string, number> = {};
@@ -75,7 +72,7 @@ function sanitizePartStates(
       throw new Error(`partStates.${key}.opacity must be a finite number`);
     }
     if (key === '__proto__') continue;
-    out[key] = { visible: raw.visible, opacity: clamp(raw.opacity, 0, 1) };
+    out[key] = { visible: raw.visible, opacity: clamp(raw.opacity) };
   }
   return out;
 }
@@ -177,7 +174,7 @@ export function parsePreset(text: string): LookPreset {
     params: sanitizeParams(raw.params),
     activeExpressionId: raw.activeExpressionId,
     ...(typeof raw.expressionStrength === 'number' && Number.isFinite(raw.expressionStrength)
-      ? { expressionStrength: clamp(raw.expressionStrength, 0, 1) } : {}),
+      ? { expressionStrength: clamp(raw.expressionStrength) } : {}),
     activeVowelId: raw.activeVowelId as VowelPreset['id'] | null,
     partStates: sanitizePartStates(raw.partStates),
     physicsConfig: sanitizePhysicsConfig(raw.physicsConfig),

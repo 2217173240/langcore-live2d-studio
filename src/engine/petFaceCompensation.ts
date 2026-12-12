@@ -1,5 +1,5 @@
 import type { FaceTrackingConfig, TrackingSource } from '../types/live2d.ts';
-import { clamp } from './facePose.ts';
+import { clamp, lerp } from './numeric.ts';
 
 export interface EyeCalibration {
   gazeX?: number;
@@ -72,13 +72,9 @@ export function trackedEyes(
   }, source);
 }
 
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
 function petBlink(blink: number, down: number, resting: number = 0): number {
   const floor = clamp(0.16 + down * 0.2 + clamp(resting, 0, 0.28) * 0.35, 0.16, 0.36);
-  return clamp((blink - floor) / (0.58 - floor), 0, 1);
+  return clamp((blink - floor) / (0.58 - floor));
 }
 
 // Keep 14% sensitivity inside the central 24%, then smoothly reach full deflection.
@@ -101,10 +97,10 @@ export function computeEyeAndGazeParams(input: EyeGazeRawInput, source: Tracking
     blinkL = petBlink(blinkL, input.lookDownL ?? input.lookDown, input.calibrationBlinkL ?? input.calibrationBlink);
     blinkR = petBlink(blinkR, input.lookDownR ?? input.lookDown, input.calibrationBlinkR ?? input.calibrationBlink);
     // Synchronize minor squint differences without suppressing an intentional wink.
-    const sync = 1 - clamp((Math.abs(blinkL - blinkR) - 0.22) / 0.24, 0, 1);
+    const sync = 1 - clamp((Math.abs(blinkL - blinkR) - 0.22) / 0.24);
     if (sync > 0) {
       const high = Math.max(blinkL, blinkR);
-      const target = lerp(Math.min(blinkL, blinkR), high, clamp((high - 0.22) / 0.35, 0, 1));
+      const target = lerp(Math.min(blinkL, blinkR), high, clamp((high - 0.22) / 0.35));
       blinkL = lerp(blinkL, target, sync);
       blinkR = lerp(blinkR, target, sync);
     }

@@ -8,6 +8,7 @@
  * Kept strictly pure and DOM-free so every formula is unit-testable directly under Node.
  */
 
+import { clamp } from './numeric.ts';
 import type { HoloCardSettings, TrackingMode } from '../types/live2d';
 
 export const DEFAULT_HOLO_CARD_SETTINGS: HoloCardSettings = {
@@ -46,10 +47,6 @@ export interface ImportedCardFileClassification {
   manifest?: string;
   sceneConfig?: string;
   parallaxLayers: string[];
-}
-
-function clamp(v: number, lo: number, hi: number): number {
-  return v < lo ? lo : v > hi ? hi : v;
 }
 
 function finite(value: number, fallback = 0) {
@@ -128,7 +125,7 @@ export function computeVolumetricSlabLayout(input: {
     frontGlassZ: halfSlabPx,
     characterZ,
     plaqueZ: depth > 0 ? Math.max(pane, characterZ + 2.5) : halfSlabPx + 0.9,
-    extrusionStrength: clamp(thicknessMm / 48, 0, 1),
+    extrusionStrength: clamp(thicknessMm / 48),
   };
 }
 
