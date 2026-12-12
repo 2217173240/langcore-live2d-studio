@@ -61,6 +61,10 @@ export interface CharacterRemoteSource {
   readonly author: string;
   readonly assetBaseUrl: string;
   readonly fallbackAssetBaseUrl?: string;
+  /** Alternate CDN URL for `rig.json` paired with `fallbackAssetBaseUrl` so fallback stays same-origin. */
+  readonly fallbackRigUrl?: string;
+  /** True when loaded from a floating git ref (e.g. `main`) rather than an immutable tag or commit SHA. */
+  readonly isFloatingRef?: boolean;
 }
 
 export interface CharacterPack {

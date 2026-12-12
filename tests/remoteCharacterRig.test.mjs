@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseRigManifest } from '../src/characters/parseRig.ts';
+import { buildRigLoadSources, loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
 import { parseRemoteCharacterPack } from '../src/packages/githubPackageRepo.ts';
 import { parseGitHubRepoSpec } from '../src/accessories/githubAccessoryRepo.ts';
 
@@ -93,9 +94,202 @@ test('parseRemoteCharacterPack builds namespaced remote CharacterPack with valid
     pack.rigUrl,
     'https://cdn.jsdelivr.net/gh/Misakago/demo@v1.0.0/characters/octo-oc/rig.json'
   );
-  assert.equal(
-    pack.avatar.candidates[0],
-    'https://cdn.jsdelivr.net/gh/Misakago/demo@v1.0.0/characters/octo-oc/parts/face_base.png'
-  );
+  assert.equal(pack.avatar.candidates[0], 'https://cdn.jsdelivr.net/gh/Misakago/demo@v1.0.0/characters/octo-oc/parts/face_base.png');
+  assert.equal(pack.avatar.candidates[1], 'https://raw.githubusercontent.com/Misakago/demo/v1.0.0/characters/octo-oc/parts/face_base.png');
   assert.equal(pack.remoteSource?.repoSpec, 'Misakago/demo@v1.0.0');
+  assert.equal(
+    pack.remoteSource?.fallbackRigUrl,
+    'https://raw.githubusercontent.com/Misakago/demo/v1.0.0/characters/octo-oc/rig.json'
+  );
+  assert.equal(pack.remoteSource?.isFloatingRef, false);
+
+  // Security validation: disallowed assetBaseUrl throws; disallowed fallbackAssetBaseUrl is stripped
+  assert.throws(() =>
+    parseRemoteCharacterPack(
+      { schema: 1, id: 'bad', rig: 'rig.json', i18n: { en: { name: 'Bad' } } },
+      {
+        repo,
+        packPath: 'pack.json',
+        manifestBaseUrl: 'https://cdn.jsdelivr.net/gh/Misakago/demo@v1.0.0',
+        assetBaseUrl: 'https://evil.example/demo',
+      }
+    )
+  );
+  const strippedFallback = parseRemoteCharacterPack(
+    {
+      schema: 1,
+      id: 'ok',
+      rig: 'rig.json',
+      avatar: { candidates: ['avatar.png', 'avatar.png'] },
+      i18n: { en: { name: 'OK' } },
+    },
+    {
+      repo,
+      packPath: 'pack.json',
+      manifestBaseUrl: 'https://cdn.jsdelivr.net/gh/Misakago/demo@v1.0.0',
+      assetBaseUrl: 'https://cdn.jsdelivr.net/gh/Misakago/demo@v1.0.0',
+      fallbackAssetBaseUrl: 'https://evil.example/demo',
+    }
+  );
+  assert.equal(strippedFallback.remoteSource?.fallbackAssetBaseUrl, undefined);
+  assert.equal(strippedFallback.remoteSource?.fallbackRigUrl, undefined);
+  assert.deepEqual(strippedFallback.avatar.candidates, [
+    'https://cdn.jsdelivr.net/gh/Misakago/demo@v1.0.0/avatar.png',
+  ]);
+});
+
+test('parseRigManifest tags floating remote part URLs with contentHash when cacheTagByRigHash is enabled', () => {
+  const base = 'https://raw.githubusercontent.com/cyxc1124/demo/main/characters/oc';
+  const v1 = parseRigManifest(sampleRig('parts/face_base.png'), 'gh:cyxc1124/demo:oc', {
+    assetBaseUrl: base,
+    cacheTagByRigHash: true,
+  });
+  const v1Repeat = parseRigManifest(sampleRig('parts/face_base.png'), 'gh:cyxc1124/demo:oc', {
+    assetBaseUrl: base,
+    cacheTagByRigHash: true,
+  });
+  assert.equal(v1.parts[0].src, `${base}/parts/face_base.png?v=${v1.contentHash}`);
+  assert.equal(v1Repeat.parts[0].src, v1.parts[0].src);
+
+  // Updating part bounds changes contentHash and busts browser-cached PNGs for the updated rig
+  const updatedRaw = sampleRig('parts/face_base.png');
+  updatedRaw.parts[0].bounds = { x: 340, y: 290, w: 340, h: 340 };
+  const v2 = parseRigManifest(updatedRaw, 'gh:cyxc1124/demo:oc', {
+    assetBaseUrl: base,
+    cacheTagByRigHash: true,
+  });
+  assert.notEqual(v2.contentHash, v1.contentHash);
+  assert.equal(v2.parts[0].src, `${base}/parts/face_base.png?v=${v2.contentHash}`);
+});
+
+test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin across primary and fallback attempts', async () => {
+  const repo = parseGitHubRepoSpec('cyxc1124/demo');
+  assert.ok(repo);
+  const rawBase = 'https://raw.githubusercontent.com/cyxc1124/demo/main';
+  const jsdBase = 'https://cdn.jsdelivr.net/gh/cyxc1124/demo@main';
+  const pack = parseRemoteCharacterPack(
+    {
+      schema: 1,
+      id: 'oc',
+      assetBase: '.',
+      rig: 'rig.json',
+      i18n: { en: { name: 'OC' } },
+    },
+    {
+      repo,
+      packPath: 'characters/oc/pack.json',
+      manifestBaseUrl: rawBase,
+      assetBaseUrl: rawBase,
+      fallbackAssetBaseUrl: jsdBase,
+    }
+  );
+
+  const sources = buildRigLoadSources(pack);
+  assert.equal(sources.length, 2);
+  assert.equal(sources[0].rigUrl, `${rawBase}/characters/oc/rig.json`);
+  assert.equal(sources[0].fetchCache, 'no-cache');
+  assert.equal(sources[0].parseOptions?.cacheTagByRigHash, true);
+  assert.equal(sources[1].rigUrl, `${jsdBase}/characters/oc/rig.json`);
+  assert.equal(sources[1].parseOptions?.assetBaseUrl, `${jsdBase}/characters/oc`);
+
+  // Primary loads raw rig.json, renderer texture load fails on raw -> fallback fetches jsDelivr rig.json + jsDelivr PNGs
+  const rawRig = sampleRig('parts/face_base.png');
+  rawRig.version = '2.0.0';
+  const jsdRig = sampleRig('parts/face_base.png');
+  jsdRig.version = '1.0.0';
+
+  const fetched = [];
+  const loadedOrigins = [];
+  const result = await loadCharacterRigWithFallback({
+    pack,
+    fetchImpl: async (url, init) => {
+      fetched.push({ url: String(url), cache: init?.cache });
+      if (String(url) === `${rawBase}/characters/oc/rig.json`) {
+        return { ok: true, status: 200, json: async () => rawRig };
+      }
+      if (String(url) === `${jsdBase}/characters/oc/rig.json`) {
+        return { ok: true, status: 200, json: async () => jsdRig };
+      }
+      return { ok: false, status: 404 };
+    },
+    loadIntoRenderer: async (manifest) => {
+      loadedOrigins.push({ version: manifest.version, src: manifest.parts[0].src });
+      if (manifest.parts[0].src.startsWith(rawBase)) {
+        throw new Error('Transient raw image load failure');
+      }
+    },
+  });
+
+  assert.ok(result);
+  assert.deepEqual(fetched, [
+    { url: `${rawBase}/characters/oc/rig.json`, cache: 'no-cache' },
+    { url: `${jsdBase}/characters/oc/rig.json`, cache: 'no-cache' },
+  ]);
+  assert.equal(loadedOrigins.length, 2);
+  assert.equal(loadedOrigins[0].version, '2.0.0');
+  assert.ok(loadedOrigins[0].src.startsWith(`${rawBase}/characters/oc/parts/face_base.png?v=`));
+  assert.equal(loadedOrigins[1].version, '1.0.0');
+  assert.ok(loadedOrigins[1].src.startsWith(`${jsdBase}/characters/oc/parts/face_base.png?v=`));
+  assert.equal(result.manifest.version, '1.0.0');
+
+  // Primary rig.json HTTP 503 also falls back cleanly to jsDelivr rig.json + jsDelivr PNGs
+  const recovered = await loadCharacterRigWithFallback({
+    pack,
+    fetchImpl: async (url) => {
+      if (String(url) === `${jsdBase}/characters/oc/rig.json`) {
+        return { ok: true, status: 200, json: async () => jsdRig };
+      }
+      return { ok: false, status: 503 };
+    },
+    loadIntoRenderer: async () => {},
+  });
+  assert.ok(recovered);
+  assert.equal(recovered.manifest.version, '1.0.0');
+  assert.ok(recovered.manifest.parts[0].src.startsWith(`${jsdBase}/characters/oc/parts/face_base.png?v=`));
+
+  // Aborted load stops without trying fallback
+  const ac = new AbortController();
+  let calls = 0;
+  const aborted = await loadCharacterRigWithFallback({
+    pack,
+    signal: ac.signal,
+    fetchImpl: async () => {
+      calls++;
+      ac.abort();
+      throw new Error('Aborted');
+    },
+    loadIntoRenderer: async () => {},
+  });
+  assert.equal(aborted, null);
+  assert.equal(calls, 1);
+
+  // Mid-flight shouldAbort (e.g. renderer teardown or superseded GuestActorRuntime load) returns null
+  let shouldCancel = false;
+  const cancelledMidFlight = await loadCharacterRigWithFallback({
+    pack,
+    shouldAbort: () => shouldCancel,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => rawRig }),
+    loadIntoRenderer: async () => {
+      shouldCancel = true;
+    },
+  });
+  assert.equal(cancelledMidFlight, null);
+
+  // Pinned ref keeps clean jsDelivr URLs without no-cache or ?v= query tags, and skips duplicate fallback
+  const pinnedRepo = parseGitHubRepoSpec('cyxc1124/demo@v2.0.0');
+  assert.ok(pinnedRepo);
+  const pinnedPack = parseRemoteCharacterPack(
+    { schema: 1, id: 'oc', assetBase: '.', rig: 'rig.json', i18n: { en: { name: 'OC' } } },
+    {
+      repo: pinnedRepo,
+      packPath: 'characters/oc/pack.json',
+      manifestBaseUrl: 'https://cdn.jsdelivr.net/gh/cyxc1124/demo@v2.0.0',
+      assetBaseUrl: 'https://cdn.jsdelivr.net/gh/cyxc1124/demo@v2.0.0',
+      fallbackAssetBaseUrl: 'https://cdn.jsdelivr.net/gh/cyxc1124/demo@v2.0.0',
+    }
+  );
+  const pinnedSources = buildRigLoadSources(pinnedPack);
+  assert.equal(pinnedSources.length, 1);
+  assert.equal(pinnedSources[0].fetchCache, undefined);
+  assert.equal(pinnedSources[0].parseOptions?.cacheTagByRigHash, false);
 });

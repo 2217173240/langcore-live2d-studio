@@ -153,6 +153,12 @@ export interface ParseRigOptions {
   maxParts?: number;
   /** Maximum canvas width/height allowed. */
   maxCanvasDim?: number;
+  /**
+   * When true (used for floating remote git refs like `main`), tags relative part URLs with
+   * `?v=<contentHash>` so browser HTTP/memory caches never pair an updated `rig.json` with stale
+   * PNGs from an earlier commit on the same branch.
+   */
+  cacheTagByRigHash?: boolean;
 }
 
 const REMOTE_SAFE_PART_PATH_RE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.(?:png|webp)$/i;
@@ -367,10 +373,21 @@ export function parseRigManifest(
     parts.map((p) => `${p.id}:${p.zIndex}:${p.bounds.x},${p.bounds.y},${p.bounds.w},${p.bounds.h}:${p.pivot[0].toFixed(1)},${p.pivot[1].toFixed(1)}:${p.meshCols}x${p.meshRows}:${p.src}:${p.clipBy ?? ''}${p.grip ? `:${p.grip.part}@${p.grip.at.join(',')}` : ''}`).join('|'),
   ].join('#');
 
+  const contentHash = fnv1aHash(hashPayload);
+
+  if (options?.cacheTagByRigHash && options.assetBaseUrl) {
+    const normalizedBase = `${options.assetBaseUrl.replace(/\/+$/, '')}/`;
+    for (const part of parts) {
+      if (part.src.startsWith(normalizedBase) && !part.src.includes('?') && !part.src.includes('#')) {
+        part.src = `${part.src}?v=${contentHash}`;
+      }
+    }
+  }
+
   return {
     schema: 2,
     packId,
-    contentHash: fnv1aHash(hashPayload),
+    contentHash,
     modelName,
     version,
     canvasWidth,

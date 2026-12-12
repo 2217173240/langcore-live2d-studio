@@ -51,7 +51,7 @@ import {
   resolvePropLabel,
   unregisterRemoteCharacterPacks,
 } from './characters/registry';
-import { parseRigManifest } from './characters/parseRig';
+import { loadCharacterRigWithFallback } from './characters/remoteRigLoader';
 import { resolveCharacterSelection } from './characters/selection';
 import { countWornOutfitAccessories, resolveOutfitAccessoryIds } from './characters/outfitAccessories';
 import {
@@ -1312,29 +1312,38 @@ export function App() {
       if (!rendererRef.current) return;
       setLoadError(null);
       try {
-        const res = await fetch(pack.rigUrl, { signal: controller.signal });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const rawJson: unknown = await res.json();
-        const remoteOpts = pack.remoteSource
-          ? {
-              assetBaseUrl: pack.remoteSource.assetBaseUrl,
-              maxParts: PACKAGE_LIMITS.maxRemoteRigParts,
-              maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
-            }
-          : undefined;
-        let baseData = parseRigManifest(rawJson, pack.id, remoteOpts);
-        // A deleted / hidden community accessory must never take the whole character down with it.
-        const wantedAccessories = wornAccessoriesRef.current;
-        const wearable = await filterLoadableAccessories(wantedAccessories);
-        if (controller.signal.aborted) return;
-        if (wearable.length !== wantedAccessories.length) {
-          const kept = new Set(wearable.map((w) => w.key));
-          const dropped = new Set(wantedAccessories.filter((w) => !kept.has(w.key)).map((w) => w.key));
-          setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
-          showToast(accessoryCopyRef.current.expired);
-        }
-        let data = augmentRigManifest(baseData, wearable);
+        let resolvedWearable: WornAccessory[] | null = null;
+        const getWearableAccessories = async (): Promise<WornAccessory[]> => {
+          if (resolvedWearable) return resolvedWearable;
+          // A deleted / hidden community accessory must never take the whole character down with it.
+          const wantedAccessories = wornAccessoriesRef.current;
+          const wearable = await filterLoadableAccessories(wantedAccessories);
+          if (controller.signal.aborted || !rendererRef.current) return wearable;
+          if (wearable.length !== wantedAccessories.length) {
+            const kept = new Set(wearable.map((w) => w.key));
+            const dropped = new Set(wantedAccessories.filter((w) => !kept.has(w.key)).map((w) => w.key));
+            setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
+            showToast(accessoryCopyRef.current.expired);
+          }
+          resolvedWearable = wearable;
+          return wearable;
+        };
 
+        const loaded = await loadCharacterRigWithFallback({
+          pack,
+          signal: controller.signal,
+          shouldAbort: () => !rendererRef.current,
+          prepareManifest: async (candidate) => augmentRigManifest(candidate, await getWearableAccessories()),
+          loadIntoRenderer: async (candidateManifest) => {
+            const renderer = rendererRef.current;
+            if (!renderer) return;
+            await renderer.loadRig(candidateManifest, pack.render, controller.signal);
+          },
+        });
+        if (!loaded || controller.signal.aborted || !rendererRef.current) return;
+
+        const { baseData, manifest: data } = loaded;
+        const wearable = resolvedWearable ?? [];
         const initialParts: Record<string, { visible: boolean; opacity: number }> = {};
         for (const p of data.parts) {
           initialParts[p.id] = { visible: p.visible, opacity: p.opacity };
@@ -1360,24 +1369,6 @@ export function App() {
         }
 
         if (rendererRef.current) {
-          try {
-            await rendererRef.current.loadRig(data, pack.render, controller.signal);
-          } catch (loadErr) {
-            if (controller.signal.aborted) return;
-            // Fallback from jsDelivr to raw.githubusercontent.com for newly pushed remote commits
-            if (pack.remoteSource?.fallbackAssetBaseUrl) {
-              baseData = parseRigManifest(rawJson, pack.id, {
-                assetBaseUrl: pack.remoteSource.fallbackAssetBaseUrl,
-                maxParts: PACKAGE_LIMITS.maxRemoteRigParts,
-                maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
-              });
-              data = augmentRigManifest(baseData, wearable);
-              await rendererRef.current.loadRig(data, pack.render, controller.signal);
-            } else {
-              throw loadErr;
-            }
-          }
-          if (controller.signal.aborted) return;
           rendererRef.current.updatePartState(initialParts);
           applyAccessoryGeometry(rendererRef.current, baseData, wearable);
         }
