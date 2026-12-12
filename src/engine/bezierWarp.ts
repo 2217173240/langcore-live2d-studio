@@ -1,3 +1,5 @@
+type WarpAxis = Float32Array | number[];
+
 export interface Vec2 {
   x: number;
   y: number;
@@ -12,8 +14,8 @@ export interface Vec2 {
 export function evalCubicWarpDelta(
   u: number,
   v: number,
-  gridDx: Float32Array | number[], // length 16 (row-major 4x4: j*4 + i)
-  gridDy: Float32Array | number[]  // length 16
+  gridDx: WarpAxis, // length 16 (row-major 4x4: j*4 + i)
+  gridDy: WarpAxis  // length 16
 ): [number, number] {
   const out: [number, number] = [0, 0];
   evalCubicWarpDeltaInto(u, v, gridDx, gridDy, out);
@@ -26,8 +28,8 @@ export function evalCubicWarpDelta(
 export function evalCubicWarpDeltaInto(
   u: number,
   v: number,
-  gridDx: Float32Array | number[],
-  gridDy: Float32Array | number[],
+  gridDx: WarpAxis,
+  gridDy: WarpAxis,
   out: Float32Array | [number, number]
 ): void {
   out[0] = evalGridAxis(gridDx, u, v);
@@ -35,12 +37,12 @@ export function evalCubicWarpDeltaInto(
 }
 
 /** Read one row of the shared 4×4 deformation field. */
-export function bezierRow(g: Float32Array | number[], row: number, u: number) {
+export function bezierRow(g: WarpAxis, row: number, u: number) {
   const i = row * 4;
   return evalBezierPath1D(u, g[i], g[i + 1], g[i + 2], g[i + 3]);
 }
 
-function evalGridAxis(g: Float32Array | number[], u: number, v: number): number {
+function evalGridAxis(g: WarpAxis, u: number, v: number): number {
   return evalBezierPath1D(v, bezierRow(g, 0, u), bezierRow(g, 1, u), bezierRow(g, 2, u), bezierRow(g, 3, u));
 }
 

@@ -51,25 +51,17 @@ export function resolveBangsPassPlanInto(
   allBangsParts: readonly BangsPartLike[],
   out: BangsPassPlan
 ): BangsPassPlan {
-  let hasVisibleBangs = false;
-  let useExactBangsForShadow = false;
-  let lastDrawnBangsId: string | null = null;
-
-  for (let i = 0; i < allBangsParts.length; i++) {
-    const part = allBangsParts[i];
-    if (!isPartDrawnInMainPass(part.meta.visible, part.liveOpacity)) continue;
-    lastDrawnBangsId = part.meta.id;
-    if (isBangsEffectActive(part.meta.visible, part.liveOpacity)) {
-      hasVisibleBangs = true;
-      if (part.meta.id === 'hair_bangs') {
-        useExactBangsForShadow = true;
-      }
-    }
+  out.hasVisibleBangs = out.useExactBangsForShadow = false;
+  out.overBangsTriggerPartId = null;
+  for (const { meta, liveOpacity } of allBangsParts) {
+    if (!isPartDrawnInMainPass(meta.visible, liveOpacity)) continue;
+    out.overBangsTriggerPartId = meta.id;
+    // The main pass already rejected hidden and non-finite values.
+    if (liveOpacity <= BANGS_EFFECT_MIN_OPACITY) continue;
+    out.hasVisibleBangs = true;
+    if (meta.id === 'hair_bangs') out.useExactBangsForShadow = true;
   }
-
-  out.hasVisibleBangs = hasVisibleBangs;
-  out.useExactBangsForShadow = useExactBangsForShadow;
-  out.overBangsTriggerPartId = hasVisibleBangs ? lastDrawnBangsId : null;
+  if (!out.hasVisibleBangs) out.overBangsTriggerPartId = null;
   return out;
 }
 

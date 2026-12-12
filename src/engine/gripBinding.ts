@@ -1,3 +1,5 @@
+import { clamp } from './numeric.ts';
+
 /**
  * Grip binding: keep a point of one part (e.g. a hand holding up a skirt) locked onto the live,
  * deformed position of the same canvas point on another part.
@@ -20,10 +22,6 @@ export interface GripGridMesh {
   readonly h: number;
 }
 
-function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
-
 /** 把肩轴与抓点放在网格顶点，避免插值削弱抓点位移或带动肩轴。 */
 export function gripAxisBreaks(
   breaks: readonly number[] | null,
@@ -34,8 +32,8 @@ export function gripAxisBreaks(
   grip: number
 ): number[] {
   const points = new Set(breaks ?? Array.from({ length: count + 1 }, (_, i) => i / count));
-  points.add(clamp01((pivot - start) / length));
-  points.add(clamp01((grip - start) / length));
+  points.add(clamp((pivot - start) / length));
+  points.add(clamp((grip - start) / length));
   return [...points].sort((a, b) => a - b);
 }
 
@@ -43,7 +41,7 @@ export function gripAxisBreaks(
 function locate(t: number, n: number, breaks: readonly number[] | null, out: Float64Array, slot: number): void {
   if (!breaks) {
     const s = t * n;
-    const i = Math.min(n - 1, Math.max(0, Math.floor(s)));
+    const i = clamp(Math.floor(s), 0, n - 1);
     out[slot] = i;
     out[slot + 1] = s - i;
     return;
@@ -52,7 +50,7 @@ function locate(t: number, n: number, breaks: readonly number[] | null, out: Flo
   while (i < n - 1 && breaks[i + 1] < t) i++;
   const span = breaks[i + 1] - breaks[i];
   out[slot] = i;
-  out[slot + 1] = span > 1e-9 ? clamp01((t - breaks[i]) / span) : 0;
+  out[slot + 1] = span > 1e-9 ? clamp((t - breaks[i]) / span) : 0;
 }
 
 const cell = new Float64Array(4);
@@ -62,8 +60,8 @@ const cell = new Float64Array(4);
  * using the same two triangles as the WebGL index buffer (top right to bottom left).
  */
 export function sampleGridInto(mesh: GripGridMesh, px: number, py: number, out: Float32Array): void {
-  const u = clamp01((px - mesh.x) / Math.max(1e-6, mesh.w));
-  const v = clamp01((py - mesh.y) / Math.max(1e-6, mesh.h));
+  const u = clamp((px - mesh.x) / Math.max(1e-6, mesh.w));
+  const v = clamp((py - mesh.y) / Math.max(1e-6, mesh.h));
   locate(u, mesh.cols, mesh.uBreaks, cell, 0);
   locate(v, mesh.rows, mesh.vBreaks, cell, 2);
   const c = cell[0];
@@ -93,7 +91,7 @@ export function gripWeight(px: number, py: number, rootX: number, rootY: number,
   const ay = gripY - rootY;
   const len2 = ax * ax + ay * ay;
   if (len2 < 1e-6) return 1;
-  const t = clamp01(((px - rootX) * ax + (py - rootY) * ay) / len2);
+  const t = clamp(((px - rootX) * ax + (py - rootY) * ay) / len2);
   return t * t * (3 - 2 * t);
 }
 
