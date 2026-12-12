@@ -41,6 +41,14 @@ Record every fix in the image's `manifest.json` (`passes.<pass>.registration`) s
 
 P3 only sees the head crop, so side locks and braids that hang to the chest are cut at the crop edge, and the P1 body layer paints clothing where they were. Fix it without another call: take the P1 head layer **outside** the head crop (keep a 3 % overlap at the bottom edge), split it at the crop's vertical centre line, and composite each half **under** the matching `hair_side_R` / `hair_side_L` layer.
 
+### Give each visible feature one motion owner
+
+P1 groups pieces by depth to save generation calls. Separate them again according to what drives them before writing the rig. Hide each part in turn. If the same hand, sleeve, cable, badge or ribbon is still visible underneath, re-split the affected layers from the original. Preserve the hidden surface that should be exposed when the foreground moves.
+
+- Move only the head. Rear hair may sway. A waist tail, garment, wing or scarf must stay attached at its own root. Give these pieces their own layer and pivot. Preserve chest-length braids in front of the clothing.
+- Move only the arms. Use the anatomical shoulder joint for each pivot. A book, tool, ribbon or floating projection can make the bounding-box corner a bad proxy. Keep moving cuffs and hands out of torso and hair layers.
+- If both hands meet an object, separate the object and bind both hands to it. Split its front and back loops when needed for depth. Verify the grab point falls on opaque pixels in both layers.
+
 ## 4. Output
 
 Four calls return 22 layers (6 + 5 + 5 + 6). P3's extra sheet is an internal underlay, never a second visible hairstyle. The export still contains up to **21 character parts and one background**. Empty slots below alpha 16 are skipped independently for each side. The background is always written.
