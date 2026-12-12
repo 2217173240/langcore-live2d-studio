@@ -171,6 +171,7 @@ import {
 } from './packages/packageProtocol';
 import { PluginConsentModal } from './plugins/PluginConsentModal';
 import { PluginWidgetDock, type ActiveSandboxPluginInstance } from './plugins/PluginWidgetDock';
+import { clearRepoPluginStorage } from './plugins/pluginSandboxBridge';
 import { ACCESSORY_LIMITS } from './accessories/accessoryProtocol';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
@@ -1519,6 +1520,7 @@ export function App() {
         repoSpec,
         (raw) => parseGitHubRepoSpec(raw)?.spec ?? null
       );
+      clearRepoPluginStorage(() => window.localStorage, repoSpec);
       setActiveSandboxPlugins((prev) => {
         const kept: ActiveSandboxPluginInstance[] = [];
         for (const inst of prev) {

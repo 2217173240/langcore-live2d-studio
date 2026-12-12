@@ -453,7 +453,8 @@ export async function fetchGitHubPackage(
             }
           }
           const rawUi = isRecord(entry.ui) ? entry.ui : {};
-          const uiMode = rawUi.mode === 'widget' ? 'widget' : 'headless';
+          const uiMode =
+            rawUi.mode === 'widget' && perms.includes('ui:widget') ? 'widget' : 'headless';
           const widgetWidth =
             typeof rawUi.width === 'number' && Number.isFinite(rawUi.width)
               ? Math.max(180, Math.min(PACKAGE_LIMITS.maxWidgetWidth, Math.round(rawUi.width)))

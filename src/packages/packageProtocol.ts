@@ -24,6 +24,7 @@ export const PACKAGE_LIMITS = {
   maxMotionDurationSec: 60,
   maxSandboxCodeBytes: 150_000,
   maxPluginStorageBytes: 65_536,
+  maxPluginStorageKeys: 32,
   maxRpcCallsPerSec: 60,
   maxWidgetWidth: 340,
   maxWidgetHeight: 320,
