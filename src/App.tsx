@@ -73,7 +73,8 @@ import { Live2DWebGLRenderer } from './engine/webglRenderer';
 import { ObsMotion } from './engine/obsMotion';
 import { AudioLipSyncAnalyzer, WebcamFaceTracker } from './engine/faceTracker';
 import { DeviceGyroTracker } from './engine/gyroTracker';
-import { IPhoneVtsTracker } from './engine/iphoneTracker';
+import { IPhoneVtsTracker, initialIphoneStatus } from './engine/iphoneTracker';
+import { missingFace } from './engine/facePose';
 import {
   evaluateIphoneStatusAutoMode,
   planTrackingSourceSwitch,
@@ -87,7 +88,8 @@ import {
   shouldRestorePrivacyOnModeChange,
   writePrivacyWarnDismissed,
 } from './engine/trackingSourceState';
-import { getSpeechEngine, type MouthShape } from './engine/speech';
+import { writeMouth, VISEME_SHAPES, type MouthShape } from './engine/viseme';
+import { getSpeechEngine } from './engine/speech';
 import { AgentDriverEngine, agentCapabilities } from './engine/agentDriver';
 import { fitLookToRig, MAX_LOOK_BYTES, parsePreset, serializePreset, type LookPreset as HistorySnapshot } from './engine/lookPresetIo';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
@@ -180,7 +182,7 @@ import {
   clearStoredAccessoryRepoOnUnload,
   resolveAccessoryRepoAfterUnload,
 } from './bridge/shareUrl';
-import type { PetBridgeMessage, PetCommandAction, PetRuntimeStatus, PetSyncState } from './types/petBridge';
+import type { PetBridgeMessage, PetCommandAction, PetTrackingCommandAction, PetRuntimeStatus, PetSyncState } from './types/petBridge';
 import {
   ObsBridgeSocket,
   clearObsReceivedAccessoryCache,
@@ -219,29 +221,8 @@ const QQGroupDialog = lazyTool(async () => (await import('./components/StudioToo
 const WeChatContactDialog = lazyTool(async () => (await import('./components/StudioTools')).WeChatContactDialog);
 const ShareFallback = lazyTool(async () => (await import('./components/StudioTools')).ShareFallback);
 
-const IDLE_TELEMETRY: TrackingTelemetry = {
-  active: false,
-  fps: 0,
-  faceDetected: false,
-  confidence: 0,
-  headYaw: 0,
-  headPitch: 0,
-  headRoll: 0,
-  jawOpen: 0,
-  eyeBlinkL: 0,
-  eyeBlinkR: 0,
-};
-
-const INITIAL_IPHONE_STATUS: IPhoneBridgeStatus = {
-  connected: false,
-  receiving: false,
-  iphoneIp: '',
-  iphonePort: 21412,
-  listenPort: 11125,
-  pps: 0,
-  pcIps: [],
-  lastError: null,
-};
+const IDLE_TELEMETRY = missingFace(false, 0).telemetry;
+const unlessError = (prev: TrackingTelemetry) => prev.error ? prev : IDLE_TELEMETRY;
 
 const EMPTY_CAPABILITIES: RigCapabilities = {
   ledGlow: false,
@@ -267,18 +248,12 @@ function remember(key: string, value: string) {
 }
 
 const speechEngine = getSpeechEngine();
-const speechMouth: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0 };
+const speechMouth: MouthShape = { ...VISEME_SHAPES.REST };
 
 /** Studio and pet must use the same seven channels, including expressive consonants. */
 function sampleSpeech(params: Partial<ParamValues>, mouth: MouthShape, dt: number, expressive: boolean) {
   if (!speechEngine.sampleMouth(mouth, dt, expressive)) return false;
-  params.ParamMouthOpenY = mouth.open;
-  params.ParamMouthForm = mouth.form;
-  params.ParamMouthFunnel = mouth.funnel;
-  params.ParamMouthPucker = mouth.pucker;
-  params.ParamLowerBite = mouth.lowerBite ?? 0;
-  params.ParamTongueUp = mouth.tongueUp ?? 0;
-  params.ParamLipPress = mouth.lipPress ?? 0;
+  writeMouth(params, mouth);
   return true;
 }
 
@@ -559,6 +534,8 @@ function DetachedStage({ name, pet, tracking, busy, onRecall, onCommand }: {
   );
 }
 
+const hudDivider = <div className="w-px h-4 mx-0.5" style={{ background: 'var(--hig-separator)' }} />;
+
 function HudButton({ label, shortcut, icon: Icon, disabled, action }: {
   label: string; shortcut?: string; icon: typeof Undo2; disabled?: boolean; action: () => void;
 }) {
@@ -617,7 +594,7 @@ export function App() {
   const [webcamRunning, setWebcamRunning] = useState(false);
   const [mockTrackingActive, setMockTrackingActive] = useState(false);
   const [iphoneBridgeAvailable, setIphoneBridgeAvailable] = useState<boolean | null>(null);
-  const [iphoneStatus, setIphoneStatus, iphoneStatusRef] = useLiveState<IPhoneBridgeStatus>(INITIAL_IPHONE_STATUS);
+  const [iphoneStatus, setIphoneStatus, iphoneStatusRef] = useLiveState<IPhoneBridgeStatus>(initialIphoneStatus);
   const [iphoneIpInput, setIphoneIpInput] = useState(() => stored(IPHONE_IP_STORAGE_KEY) ?? '');
   const [iphonePortInput, setIphonePortInput] = useState<string>('21412');
   const [iphoneConnecting, setIphoneConnecting] = useState(false);
@@ -1140,7 +1117,7 @@ export function App() {
 
   useEffect(() => {
     if (!petStatus.open) return;
-    const mouth: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0 };
+    const mouth: MouthShape = { ...VISEME_SHAPES.REST };
     const params: Partial<ParamValues> = {};
     let lastTs = performance.now();
     const timer = window.setInterval(() => {
@@ -1179,7 +1156,7 @@ export function App() {
         !cameraTracker.isRunning() &&
         !mockTrackingRef.current
       ) {
-        setTelemetry((prev) => (prev.error ? prev : IDLE_TELEMETRY));
+        setTelemetry(unlessError);
         if (trackingModeRef.current === 'webcam') {
           setTrackingMode('cursor');
         }
@@ -1260,6 +1237,15 @@ export function App() {
     };
   }, [audioInput, gyroTracker, cameraTracker]);
 
+  // A late probe must not remove a replacement that reused a library id.
+  const dropExpired = useCallback((wanted: WornAccessory[], available: WornAccessory[]) => {
+    if (wanted.length === available.length) return false;
+    const missing = wanted.filter(item => !available.includes(item));
+    setWornAccessories(prev => prev.filter(item => !missing.some(w => item.key === w.key && item.src === w.src)));
+    showToast(accessoryCopyRef.current.expired);
+    return true;
+  }, [showToast]);
+
   // Load or hot-swap active Live2D character rig
   useEffect(() => {
     // A failed swap never replaced the renderer. Keep the old rig, edits and history intact.
@@ -1289,12 +1275,7 @@ export function App() {
         ]);
         if (signal.aborted) return;
         let baseData = rig.manifest;
-        if (wearable.length !== wantedAccessories.length) {
-          const kept = new Set(wearable.map((w) => w.key));
-          const dropped = new Set(wantedAccessories.filter((w) => !kept.has(w.key)).map((w) => w.key));
-          setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
-          showToast(accessoryCopyRef.current.expired);
-        }
+        dropExpired(wantedAccessories, wearable);
         let data = augmentRigManifest(baseData, wearable);
 
         try {
@@ -1339,7 +1320,7 @@ export function App() {
       controller.abort();
       rendererRef.current?.cancelPendingLoad();
     };
-  }, [contextRestoreTick, isObsMode, motionSolver, showToast, syncHistoryMeta, targetCharacterId]);
+  }, [contextRestoreTick, isObsMode, motionSolver, dropExpired, syncHistoryMeta, targetCharacterId]);
 
   useEffect(() => {
     if (pendingSwitch.current !== shownCharacterId || !shownCharacterId || shownCharacterId !== targetCharacterId || loadError) return;
@@ -1360,13 +1341,7 @@ export function App() {
     void (async () => {
       const wearable = await filterLoadableAccessories(wanted);
       if (cancelled) return;
-      if (wearable.length !== wanted.length) {
-        const kept = new Set(wearable.map((w) => w.key));
-        const dropped = new Set(wanted.filter((w) => !kept.has(w.key)).map((w) => w.key));
-        setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
-        showToast(accessoryCopyRef.current.expired);
-        return;
-      }
+      if (dropExpired(wanted, wearable)) return;
       const next = augmentRigManifest(base, wearable);
       if (manifestRef.current?.contentHash === next.contentHash) return;
       const pack = findCharacterPack(base.packId);
@@ -1393,7 +1368,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [rendererRef, shownCharacterId, showToast, targetCharacterId, wornStructureKey]);
+  }, [rendererRef, shownCharacterId, dropExpired, targetCharacterId, wornStructureKey]);
 
   useEffect(() => {
     const base = baseManifestRef.current;
@@ -1684,7 +1659,7 @@ export function App() {
     const stepFrame = (now: number, isBackgroundTick = false) => {
       const expressive = expressiveRef.current && physicsConfigRef.current.expressive !== false;
       rendererRef.current?.setExpressive(expressive);
-      const dt = Math.max(0, Math.min((now - lastTime) / 1000, 0.05));
+      const dt = clamp((now - lastTime) / 1000, 0, 0.05);
       lastTime = Math.max(lastTime, now);
 
       if (isObsMode) {
@@ -1884,7 +1859,7 @@ export function App() {
         } else if (hadLiveTelemetry) {
           hadLiveTelemetry = false;
           lastDetectedState = false;
-          setTelemetry((prev) => (prev.error ? prev : IDLE_TELEMETRY));
+          setTelemetry(unlessError);
         }
       }
     };
@@ -2001,13 +1976,14 @@ export function App() {
     showToast(t.toastTrackingOff);
   }, [clearCamera, showToast, t.toastTrackingOff]);
 
+  const petTrack = useCallback((action: PetTrackingCommandAction) => {
+    petSocketRef.current?.send({ type: 'tracking:command', action });
+  }, []);
+
   const handleToggleCamera = useCallback(() => {
     if (petOpenRef.current) {
       const nextStop = petStatusRef.current.webcamActive;
-      petSocketRef.current?.send({
-        type: 'tracking:command',
-        action: nextStop ? 'stop-webcam' : 'start-webcam',
-      });
+      petTrack(nextStop ? 'stop-webcam' : 'start-webcam');
       if (!nextStop) {
         setTrackingMode('webcam');
       } else {
@@ -2023,7 +1999,7 @@ export function App() {
     } else {
       void startWebcam();
     }
-  }, [restorePrivacyMode, startWebcam, stopWebcam, cameraTracker]);
+  }, [petTrack, restorePrivacyMode, startWebcam, stopWebcam, cameraTracker]);
 
   const handleSelectCharacter = useCallback(
     (id: CharacterId) => {
@@ -2183,9 +2159,9 @@ export function App() {
       setTrackingMode(next);
       const active = petStatusRef.current.webcamActive;
       if (next === 'webcam' && !active) {
-        petSocketRef.current?.send({ type: 'tracking:command', action: 'start-webcam' });
+        petTrack('start-webcam');
       } else if (shouldRestorePrivacyOnModeChange(next)) {
-        if (active) petSocketRef.current?.send({ type: 'tracking:command', action: 'stop-webcam' });
+        if (active) petTrack('stop-webcam');
         restorePrivacyMode();
       }
       return;
@@ -2245,13 +2221,13 @@ export function App() {
           : result.reason === 'denied' ? t.toastGyroDenied : t.toastGyroUnsupported);
       }
     });
-  }, [cameraTracker, clearCamera, effectiveSource, gyroTracker, restorePrivacyMode, showToast, startWebcam, stopGyro, stopWebcam, t]);
+  }, [cameraTracker, clearCamera, effectiveSource, gyroTracker, petTrack, restorePrivacyMode, showToast, startWebcam, stopGyro, stopWebcam, t]);
 
-  const handleStartPrivacyTracking = useCallback(() => {
+  function handleStartPrivacyTracking() {
     handleChangeTrackingSource('webcam');
     applyTrackingConfigPatch({ privacyMode: true });
     handleChangeMode('webcam');
-  }, [applyTrackingConfigPatch, handleChangeMode, handleChangeTrackingSource]);
+  }
 
 
   // Do not clear the previous face until the new character has actually loaded.
@@ -2350,10 +2326,7 @@ export function App() {
   const handleToggleAudioLipSync = useCallback(async () => {
     if (petOpenRef.current) {
       const nextStop = petStatusRef.current.audioActive;
-      petSocketRef.current?.send({
-        type: 'tracking:command',
-        action: nextStop ? 'stop-audio' : 'start-audio',
-      });
+      petTrack(nextStop ? 'stop-audio' : 'start-audio');
       return;
     }
     const id = ++audioStartId.current;
@@ -2380,11 +2353,11 @@ export function App() {
     } finally {
       if (id === audioStartId.current) setAudioStarting(false);
     }
-  }, [audioActive, audioStarting, audioInput, showToast, t.toastAudioOff, t.toastAudioOn, t.micRetry]);
+  }, [audioActive, audioStarting, audioInput, petTrack, showToast, t.toastAudioOff, t.toastAudioOn, t.micRetry]);
 
   const handleCalibrate = useCallback(() => {
     if (petOpenRef.current) {
-      petSocketRef.current?.send({ type: 'tracking:command', action: 'calibrate' });
+      petTrack('calibrate');
       showToast(t.toastCalibrated);
       return;
     }
@@ -2393,7 +2366,7 @@ export function App() {
     phoneTracker.calibrateNeutral();
     pushSharedControl({ calibrateSeq: Date.now() });
     showToast(t.toastCalibrated);
-  }, [gyroTracker, phoneTracker, pushSharedControl, showToast, t.toastCalibrated, cameraTracker]);
+  }, [gyroTracker, petTrack, phoneTracker, pushSharedControl, showToast, t.toastCalibrated, cameraTracker]);
 
   const handleTogglePet = useCallback(async () => {
     if (petBusy || !petStatusRef.current.available) return;
@@ -2455,12 +2428,10 @@ export function App() {
     cameraTracker,
   ]);
 
-  const handlePetCommand = useCallback(async (action: PetCommandAction) => {
-    const res = await requestPetCommand(action);
-    if (res.status) {
-      setPetStatus(res.status);
-    }
-  }, []);
+  async function handlePetCommand(action: PetCommandAction) {
+    const { status } = await requestPetCommand(action);
+    if (status) setPetStatus(status);
+  }
 
   const handleRecallMiniStage = useCallback(() => {
     if (miniStageCleanupRef.current) {
@@ -2531,7 +2502,7 @@ export function App() {
     cursorTargetRef.current = { x: nx, y: ny };
   }, []);
 
-  const handleToggleIphoneConnect = useCallback(async () => {
+  async function handleToggleIphoneConnect() {
     if (iphoneStatusRef.current.connected) {
       setIphoneConnecting(true);
       try {
@@ -2588,16 +2559,7 @@ export function App() {
     } finally {
       setIphoneConnecting(false);
     }
-  }, [
-    clearCamera,
-    iphoneIpInput,
-    iphonePortInput,
-    phoneTracker,
-    pushSharedControl,
-    showToast,
-    t,
-    targetCharacterId,
-  ]);
+  }
 
   const copyStudioLink = useCallback(async (url: string, title: string, success: string, note?: string) => {
     try {
@@ -2697,7 +2659,7 @@ export function App() {
             source === 'iphone' &&
             !cameraTracker.isRunning()
           ) {
-            setTelemetry((prev) => (prev.error ? prev : IDLE_TELEMETRY));
+            setTelemetry(unlessError);
           }
         },
         onControl: (ctrl) => {
@@ -3152,25 +3114,22 @@ export function App() {
     lookFileRef.current?.click();
   }, []);
 
-  const handleLookFile = useCallback(
-    async (file: File | undefined) => {
-      if (!file) return;
-      try {
-        if (file.size > MAX_LOOK_BYTES) throw new Error('Oversized look');
-        const rig = manifestRef.current;
-        const look = parsePreset(await file.text());
-        if (!rig || rig !== manifestRef.current) throw new Error('Rig not ready');
-        const current = captureHistorySnapshot(t.importLook);
-        const { preset, adapted } = fitLookToRig(look, current, PARAM_DEFINITIONS);
-        pushHistory(t.importLook);
-        applyHistorySnapshot(preset);
-        showToast(adapted ? t.lookAdapted : t.toastLookImported, { canUndo: true });
-      } catch {
-        showToast(t.toastImportFailed);
-      }
-    },
-    [applyHistorySnapshot, captureHistorySnapshot, pushHistory, showToast, t.importLook, t.lookAdapted, t.toastLookImported, t.toastImportFailed]
-  );
+  const handleLookFile = selectFile(async file => {
+    if (!file) return;
+    try {
+      if (file.size > MAX_LOOK_BYTES) throw new Error('Oversized look');
+      const rig = manifestRef.current;
+      const look = parsePreset(await file.text());
+      if (!rig || rig !== manifestRef.current) throw new Error('Rig not ready');
+      const current = captureHistorySnapshot(t.importLook);
+      const { preset, adapted } = fitLookToRig(look, current, PARAM_DEFINITIONS);
+      pushHistory(t.importLook);
+      applyHistorySnapshot(preset);
+      showToast(adapted ? t.lookAdapted : t.toastLookImported, { canUndo: true });
+    } catch {
+      showToast(t.toastImportFailed);
+    }
+  });
 
   const [cubismExportBusy, setCubismExportBusy, cubismExportBusyRef] = useLiveState(false);
   const [cubismExportResult, setCubismExportResult] = useState<CubismExportSummary | null>(null);
@@ -3257,7 +3216,7 @@ export function App() {
     backgroundFileRef.current?.click();
   }, []);
 
-  const handleBackgroundFile = useCallback(async (file: File | undefined) => {
+  const handleBackgroundFile = selectFile(async file => {
     if (!file) return;
     const id = ++backgroundLoadRef.current;
     const url = URL.createObjectURL(file);
@@ -3272,7 +3231,7 @@ export function App() {
     pendingStageTheme.current = null;
     setActiveStageTheme(null);
     setRenderOptions((prev) => ({ ...prev, backgroundStyle: 'image', backgroundImageUrl: url }));
-  }, [pendingStageTheme, showToast, t.invalidBackground]);
+  });
 
   useEffect(() => () => {
     ++backgroundLoadRef.current;
@@ -3339,7 +3298,6 @@ export function App() {
   const handleOpenQQ = useCallback(() => setContact('qq'), []);
   const handleOpenWeChat = useCallback(() => setContact('wechat'), []);
   const handleCloseCommandPalette = useCallback(() => setCommandPaletteOpen(false), []);
-  const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const handleCloseShortcuts = useCallback(() => setShortcutsOpen(false), []);
   const handleReplayTour = useCallback(() => {
     setMobileSheet(null);
@@ -3717,7 +3675,7 @@ export function App() {
                 iphonePortInput={iphonePortInput}
                 onChangeIphonePortInput={setIphonePortInput}
                 iphoneConnecting={iphoneConnecting}
-                onToggleIphoneConnect={() => void handleToggleIphoneConnect()}
+                onToggleIphoneConnect={handleToggleIphoneConnect}
                 onCopyObsUrl={handleCopyObsUrl}
                 obsBridgeStatus={obsBridgeStatus}
                 obsLockView={obsLockView}
@@ -3922,7 +3880,7 @@ export function App() {
           <div className="studio-hud-tools h-10 px-2 rounded-full hig-material flex items-center gap-1">
             <HudButton label={t.undo} shortcut="⌘Z" icon={Undo2} disabled={!historyMeta.canUndo} action={handleUndo} />
             <HudButton label={t.redo} shortcut="⌘⇧Z" icon={Redo2} disabled={!historyMeta.canRedo} action={handleRedo} />
-            <div className="w-px h-4 mx-0.5" style={{ background: 'var(--hig-separator)' }} />
+            {hudDivider}
             <HudButton label={t.zoomOut} icon={ZoomOut}
               action={() => setRenderOptions(p => zoomView(p, p.zoom / ZOOM_BUTTON_STEP))} />
             <span className="font-mono-num text-[11px] font-semibold w-11 text-center">
@@ -3930,7 +3888,7 @@ export function App() {
             </span>
             <HudButton label={t.zoomIn} icon={ZoomIn}
               action={() => setRenderOptions(p => zoomView(p, p.zoom * ZOOM_BUTTON_STEP))} />
-            <div className="w-px h-4 mx-0.5" style={{ background: 'var(--hig-separator)' }} />
+            {hudDivider}
 
             <button
               type="button"
@@ -4075,8 +4033,8 @@ export function App() {
         />
       )}
 
-      <input ref={backgroundFileRef} type="file" accept="image/*" className="hidden" onChange={selectFile(handleBackgroundFile)} />
-      <input ref={lookFileRef} type="file" accept=".json,application/json" className="hidden" onChange={selectFile(handleLookFile)} />
+      <input ref={backgroundFileRef} type="file" accept="image/*" className="hidden" onChange={handleBackgroundFile} />
+      <input ref={lookFileRef} type="file" accept=".json,application/json" className="hidden" onChange={handleLookFile} />
       {!isObsMode && (
         <>
           <audio ref={bgmRef} preload="auto" loop />
@@ -4146,7 +4104,7 @@ export function App() {
           inspectorOpen={isMobile ? mobileSheet === 'params' : inspectorOpen}
           onExportRigJson={handleExportRigJson}
           onExportCubism={handleExportCubism}
-          onOpenShortcuts={handleOpenShortcuts}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
           onReplayTour={handleReplayTour}
           onToggleChrome={handleToggleChrome}
         />

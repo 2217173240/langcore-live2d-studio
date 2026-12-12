@@ -1,12 +1,12 @@
 import { clamp, lerp } from './numeric.ts';
-import { analyzeAudioBuffer, prepareRecordedMouth } from './audioLipSync.ts';
+import { analyzeAudioBuffer, prepareRecordedMouth, rmsAmplitude } from './audioLipSync.ts';
 import {
   buildVisemeTimeline,
   blendConsonant,
   consonantAt,
   findSegmentAt,
   scaleTimeline,
-  VISEME_SHAPES,
+  VISEME_SHAPES, writeMouth,
   type MouthShape,
   type VisemeTimeline,
 } from './viseme.ts';
@@ -126,16 +126,16 @@ interface ActiveClip {
   visemeTimeline: VisemeTimeline | null;
   hasExplicitHeadKeyframes: boolean;
   hasExplicitEyeKeyframes: boolean;
-  audioEl: HTMLAudioElement | null;
+  audioEl?: HTMLAudioElement;
   loading?: AbortController;
   recorded?: ReturnType<typeof prepareRecordedMouth>;
-  audioCtx: AudioContext | null;
-  analyser: AnalyserNode | null;
-  analyserBuf: Uint8Array<ArrayBuffer> | null;
-  audioObjectUrl: string | null;
-  recorder: MediaRecorder | null;
+  audioCtx?: AudioContext;
+  analyser?: AnalyserNode;
+  analyserBuf?: Uint8Array<ArrayBuffer>;
+  audioObjectUrl?: string;
+  recorder?: MediaRecorder;
   recordChunks: Blob[];
-  recordSpec: AgentRecordSpec | null;
+  recordSpec?: AgentRecordSpec;
 }
 
 export class AgentDriverEngine {
@@ -332,6 +332,10 @@ export class AgentDriverEngine {
     });
   }
 
+  private emitError(requestId: string, detail: string) {
+    this.emitEvent('error', { requestId, detail });
+  }
+
   private handleRawServerMessage(raw: unknown): void {
     if (typeof raw !== 'string') return;
     let msg: AgentDriverServerMessage;
@@ -408,7 +412,7 @@ export class AgentDriverEngine {
       try {
         visemeTimeline = await buildVisemeTimeline(speech.text, speech.rate, true);
       } catch {
-        if (seq === this.clipSeq) this.emitEvent('error', { requestId, detail: 'Viseme preparation failed' });
+        if (seq === this.clipSeq) this.emitError(requestId, 'Viseme preparation failed');
       }
       // Guard against interrupt/dispose while awaiting pinyin/viseme build
       if (this.disposed || seq !== this.clipSeq) return;
@@ -426,14 +430,8 @@ export class AgentDriverEngine {
       visemeTimeline,
       hasExplicitHeadKeyframes: 'ParamAngleX' in applied || 'ParamAngleY' in applied || 'ParamAngleZ' in applied,
       hasExplicitEyeKeyframes: 'ParamEyeLOpen' in applied || 'ParamEyeROpen' in applied,
-      audioEl: null,
-      audioCtx: null,
-      analyser: null,
-      analyserBuf: null,
-      audioObjectUrl: null,
-      recorder: null,
       recordChunks: [],
-      recordSpec: allowRecord && payload.record ? payload.record : null,
+      recordSpec: allowRecord ? payload.record : undefined,
     };
 
     this.blendOutParams = null;
@@ -521,9 +519,9 @@ export class AgentDriverEngine {
       // Fall back to direct <audio> playback without AnalyserNode if Web Audio fails
       if (clip.audioCtx) {
         void clip.audioCtx.close().catch(() => undefined);
-        clip.audioCtx = null;
-        clip.analyser = null;
-        clip.analyserBuf = null;
+        clip.audioCtx = undefined;
+        clip.analyser = undefined;
+        clip.analyserBuf = undefined;
       }
     }
 
@@ -555,7 +553,7 @@ export class AgentDriverEngine {
     audioEl.onerror = () => {
       if (this.active !== clip) return;
       this.teardownAudioOnly(clip);
-      this.emitEvent('error', { requestId: clip.requestId, detail: 'Agent audio playback interrupted' });
+      this.emitError(clip.requestId, 'Agent audio playback interrupted');
     };
     return warning;
   }
@@ -563,10 +561,7 @@ export class AgentDriverEngine {
   private startRecording(clip: ActiveClip, spec: AgentRecordSpec): void {
     const canvas = this.hooks.getCanvas();
     if (!canvas || typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
-      this.emitEvent('error', {
-        requestId: clip.requestId,
-        detail: 'Canvas MediaRecorder is unavailable in this environment',
-      });
+      this.emitError(clip.requestId, 'Canvas MediaRecorder is unavailable in this environment');
       return;
     }
 
@@ -581,19 +576,14 @@ export class AgentDriverEngine {
       });
       clip.recorder = recorder;
       recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) {
-          clip.recordChunks.push(ev.data);
-        }
+        if (ev.data?.size) clip.recordChunks.push(ev.data);
       };
 
       recorder.start(250);
     } catch (err) {
       stream?.getTracks().forEach(track => track.stop());
-      clip.recorder = null;
-      this.emitEvent('error', {
-        requestId: clip.requestId,
-        detail: `Failed to start recording: ${err instanceof Error ? err.message : String(err)}`,
-      });
+      clip.recorder = undefined;
+      this.emitError(clip.requestId, `Failed to start recording: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -624,15 +614,7 @@ export class AgentDriverEngine {
       const shape = this.smoothedMouth;
       if (clip.recorded) clip.recorded.sample(shape, ms, dt, expressive);
       else this.sampleStream(clip, ms, dt, expressive);
-      applied.ParamMouthOpenY = shape.open;
-      applied.ParamMouthForm = shape.form;
-      applied.ParamMouthFunnel = shape.funnel;
-      applied.ParamMouthPucker = shape.pucker;
-      if (expressive && visemeTimeline) {
-        applied.ParamLowerBite = shape.lowerBite;
-        applied.ParamTongueUp = shape.tongueUp;
-        applied.ParamLipPress = shape.lipPress;
-      }
+      writeMouth(applied, shape, expressive && !!visemeTimeline);
     }
 
     Object.assign(working, applied);
@@ -647,12 +629,7 @@ export class AgentDriverEngine {
     let { open, form, funnel, pucker } = cue ?? VISEME_SHAPES[seg?.viseme ?? 'REST'];
     if (analyser && analyserBuf) {
       analyser.getByteTimeDomainData(analyserBuf);
-      let sumSq = 0;
-      for (let i = 0; i < analyserBuf.length; i++) {
-        const norm = (analyserBuf[i] - 128) / 128;
-        sumSq += norm * norm;
-      }
-      const rms = Math.sqrt(sumSq / analyserBuf.length);
+      const rms = rmsAmplitude(analyserBuf);
       const energy = clamp((rms - 0.015) * 5.2);
       const rmsAlpha = 1 - Math.exp(-(energy > this.smoothedRms ? 28 : 14) * dt);
       const volume = this.smoothedRms = lerp(this.smoothedRms, energy, rmsAlpha);
@@ -707,18 +684,18 @@ export class AgentDriverEngine {
       } catch {
         // ignore
       }
-      clip.audioEl = null;
+      clip.audioEl = undefined;
     }
     if (clip.audioCtx) {
       void clip.audioCtx.close().catch(() => undefined);
-      clip.audioCtx = null;
+      clip.audioCtx = undefined;
     }
-    clip.analyser = null;
-    clip.analyserBuf = null;
+    clip.analyser = undefined;
+    clip.analyserBuf = undefined;
     if (!clip.visemeTimeline) clip.applied = {};
     if (clip.audioObjectUrl) {
       URL.revokeObjectURL(clip.audioObjectUrl);
-      clip.audioObjectUrl = null;
+      clip.audioObjectUrl = undefined;
     }
   }
 
@@ -727,8 +704,8 @@ export class AgentDriverEngine {
 
     const recorder = clip.recorder;
     const recordSpec = clip.recordSpec;
-    clip.recorder = null;
-    clip.recordSpec = null;
+    clip.recorder = undefined;
+    clip.recordSpec = undefined;
 
     if (!recorder) return;
 
@@ -766,10 +743,7 @@ export class AgentDriverEngine {
       );
       if (!res.ok) {
         const text = await res.text().catch(() => `HTTP ${res.status}`);
-        this.emitEvent('error', {
-          requestId,
-          detail: `Export upload failed: ${text}`,
-        });
+        this.emitError(requestId, `Export upload failed: ${text}`);
         return;
       }
       const data = (await res.json()) as { outputPath?: string };
@@ -778,10 +752,7 @@ export class AgentDriverEngine {
         outputPath: data.outputPath ?? outputPath,
       });
     } catch (err) {
-      this.emitEvent('error', {
-        requestId,
-        detail: `Export upload error: ${err instanceof Error ? err.message : String(err)}`,
-      });
+      this.emitError(requestId, `Export upload error: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 }

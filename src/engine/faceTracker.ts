@@ -1,3 +1,4 @@
+import { rmsAmplitude } from './audioLipSync.ts';
 import type { FaceInference } from './faceInference.ts';
 import type { FaceTrackingConfig } from '../types/live2d.ts';
 import { clamp, FacePose, MAX_SAMPLE_AGE_MS, type TrackingFrame } from './facePose.ts';
@@ -288,12 +289,7 @@ export class AudioLipSyncAnalyzer extends MediaCapture {
   public getMouthOpen(): number {
     if (!this.analyser || !this.data) return 0;
     this.analyser.getByteTimeDomainData(this.data);
-    let sum = 0;
-    for (let i = 0; i < this.data.length; i++) {
-      const n = (this.data[i] - 128) / 128;
-      sum += n * n;
-    }
-    const rms = Math.sqrt(sum / this.data.length);
+    const rms = rmsAmplitude(this.data);
     const raw = clamp((rms - 0.018) * 6.5);
     this.smoothVol += (raw - this.smoothVol) * 0.38;
     return this.smoothVol;

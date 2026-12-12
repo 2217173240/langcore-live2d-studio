@@ -42,37 +42,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function entries(value: unknown, field: string, limit = MAX_KEYS) {
+  if (!isRecord(value)) throw new Error(field + ' must be an object');
+  const pairs = Object.entries(value);
+  if (pairs.length > limit) throw new Error(field + ' has too many entries');
+  return pairs;
+}
+
+function numeric(raw: unknown, name: string, min = 0, max = 1) {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) throw new Error(name + ' must be a finite number');
+  return clamp(raw, min, max);
+}
+
 function sanitizeParams(value: unknown): ParamValues {
-  if (!isRecord(value)) throw new Error('params must be an object');
   const out: Record<string, number> = {};
-  let count = 0;
-  for (const [key, raw] of Object.entries(value)) {
-    if (count++ >= MAX_KEYS) throw new Error('params has too many entries');
-    if (typeof raw !== 'number' || !Number.isFinite(raw)) {
-      throw new Error(`params.${key} must be a finite number`);
-    }
-    out[key] = clamp(raw, -PARAM_LIMIT, PARAM_LIMIT);
+  for (const [id, raw] of entries(value, 'params')) {
+    out[id] = numeric(raw, 'params.' + id, -PARAM_LIMIT, PARAM_LIMIT);
   }
   return out as ParamValues;
 }
 
-function sanitizePartStates(
-  value: unknown
-): Record<string, { visible: boolean; opacity: number }> {
-  if (!isRecord(value)) throw new Error('partStates must be an object');
-  const out: Record<string, { visible: boolean; opacity: number }> = {};
-  let count = 0;
-  for (const [key, raw] of Object.entries(value)) {
-    if (count++ >= MAX_LAYER_STATES) throw new Error('partStates has too many entries');
-    if (!isRecord(raw)) throw new Error(`partStates.${key} must be an object`);
-    if (typeof raw.visible !== 'boolean') {
-      throw new Error(`partStates.${key}.visible must be a boolean`);
-    }
-    if (typeof raw.opacity !== 'number' || !Number.isFinite(raw.opacity)) {
-      throw new Error(`partStates.${key}.opacity must be a finite number`);
-    }
-    if (key === '__proto__') continue;
-    out[key] = { visible: raw.visible, opacity: clamp(raw.opacity) };
+function sanitizePartStates(value: unknown) {
+  const out: LookPreset['partStates'] = {};
+  for (const [id, raw] of entries(value, 'partStates', MAX_LAYER_STATES)) {
+    if (!isRecord(raw)) throw new Error(`partStates.${id} must be an object`);
+    if (typeof raw.visible !== 'boolean') throw new Error(`partStates.${id}.visible must be a boolean`);
+    const opacity = numeric(raw.opacity, `partStates.${id}.opacity`);
+    if (id !== '__proto__') out[id] = { visible: raw.visible, opacity };
   }
   return out;
 }
@@ -110,19 +106,14 @@ const PHYSICS_RANGES: Record<Exclude<keyof PhysicsConfig, typeof PHYSICS_BOOL_KE
 };
 
 function sanitizePhysicsConfig(value: unknown): PhysicsConfig {
-  if (!isRecord(value)) throw new Error('physicsConfig must be an object');
   const out: PhysicsConfig = { ...DEFAULT_PHYSICS };
-  let count = 0;
-  for (const [key, raw] of Object.entries(value)) {
-    if (count++ >= MAX_KEYS) throw new Error('physicsConfig has too many entries');
+  const fields = out as unknown as Record<string, boolean | number>;
+  for (const [key, raw] of entries(value, 'physicsConfig')) {
     if ((PHYSICS_BOOL_KEYS as readonly string[]).includes(key)) {
       if (typeof raw !== 'boolean') throw new Error(`physicsConfig.${key} must be a boolean`);
-      (out as unknown as Record<string, boolean>)[key] = raw;
+      fields[key] = raw;
     } else if (Object.hasOwn(PHYSICS_RANGES, key)) {
-      if (typeof raw !== 'number' || !Number.isFinite(raw)) {
-        throw new Error(`physicsConfig.${key} must be a finite number`);
-      }
-      (out as unknown as Record<string, number>)[key] = clamp(raw, ...PHYSICS_RANGES[key as keyof typeof PHYSICS_RANGES]);
+      fields[key] = numeric(raw, 'physicsConfig.' + key, ...PHYSICS_RANGES[key as keyof typeof PHYSICS_RANGES]);
     }
   }
   return out;

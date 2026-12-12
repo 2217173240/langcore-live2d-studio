@@ -8,7 +8,7 @@
  * 云端 TTS 能拿到真实音频，此时时间轴会按实际时长缩放，并叠加音量包络。
  */
 
-import { VOWEL_PRESETS, type VowelPreset } from '../types/live2d.ts';
+import { VOWEL_PRESETS, type VowelPreset, type ParamValues } from '../types/live2d.ts';
 
 export type Viseme = VowelPreset['id'];
 export interface MouthShape {
@@ -20,6 +20,19 @@ export interface MouthShape {
   lowerBite?: number;
   tongueUp?: number;
   lipPress?: number;
+}
+
+/** Speech owns jaw and vowels, and only claims consonants when that track is active. */
+export function writeMouth(p: Partial<ParamValues>, shape: MouthShape, consonants = true) {
+  p.ParamMouthOpenY = shape.open;
+  p.ParamMouthForm = shape.form;
+  p.ParamMouthFunnel = shape.funnel;
+  p.ParamMouthPucker = shape.pucker;
+  if (consonants) {
+    p.ParamLowerBite = shape.lowerBite ?? 0;
+    p.ParamTongueUp = shape.tongueUp ?? 0;
+    p.ParamLipPress = shape.lipPress ?? 0;
+  }
 }
 
 /** 手动口型、朗读和外部语音共用同一套控制值。 */

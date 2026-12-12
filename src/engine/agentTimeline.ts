@@ -1,8 +1,9 @@
+import { clamp } from './numeric.ts';
 import type { ParamId } from '../types/live2d.ts';
 import type { AgentEase, AgentKeyframe, AgentSemanticState } from '../types/agentDriver.ts';
 
 export function applyEase(t: number, ease: AgentEase = 'easeInOut'): number {
-  const x = Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : 0;
+  const x = Number.isFinite(t) ? clamp(t) : 0;
   switch (ease) {
     case 'linear':
       return x;

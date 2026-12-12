@@ -12,6 +12,16 @@ import {
   type ConsonantCue, type MouthShape, type VisemeSegment, type VisemeTimeline,
 } from './viseme.ts';
 
+/** RMS of unsigned 8-bit Web Audio time-domain samples. */
+export function rmsAmplitude(samples: Uint8Array) {
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const n = (samples[i] - 128) / 128;
+    sum += n * n;
+  }
+  return Math.sqrt(sum / samples.length);
+}
+
 export interface SpeechIsland {
   startMs: number;
   endMs: number;

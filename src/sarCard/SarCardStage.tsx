@@ -427,6 +427,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = EMPTY_LIBRARY 
       })
       .catch((e: unknown) => {
         if (stale) return;
+        console.error(e);
         setMsg({ text: ws.imageFailed('PNG / JPEG / WebP'), at: 'lib' });
       });
     return () => {

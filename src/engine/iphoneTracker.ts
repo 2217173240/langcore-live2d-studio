@@ -6,6 +6,13 @@ import type {
 import { clamp, FacePose, MAX_SAMPLE_AGE_MS, type TrackingFrame } from './facePose.ts';
 import { trackedEyes } from './petFaceCompensation.ts';
 
+export function initialIphoneStatus(): IPhoneBridgeStatus {
+  return {
+    connected: false, receiving: false, iphoneIp: '', iphonePort: 21412, listenPort: 11125,
+    pps: 0, pcIps: [], lastError: null,
+  };
+}
+
 interface Vector { x: number; y: number; z: number }
 
 export interface IPhoneRawPacket {
@@ -44,16 +51,7 @@ export class IPhoneVtsTracker {
   private filters = new FacePose('iphone');
   private previousPacket: IPhoneRawPacket | null = null;
   private previousConfig: FaceTrackingConfig | null = null;
-  private status: IPhoneBridgeStatus = {
-    connected: false,
-    receiving: false,
-    iphoneIp: '',
-    iphonePort: 21412,
-    listenPort: 11125,
-    pps: 0,
-    pcIps: [],
-    lastError: null,
-  };
+  private status = initialIphoneStatus();
 
   /**
    * Probes whether the local Vite UDP bridge middleware is active.

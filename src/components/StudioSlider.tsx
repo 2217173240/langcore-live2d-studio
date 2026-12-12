@@ -40,7 +40,6 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
   min,
   max,
   step = 0.01,
-  defaultValue,
   unit = '',
   readOnly = false,
   onChange,
