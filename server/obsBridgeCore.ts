@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  OBS_FRAME_BACKLOG_BYTES,
+  OBS_MIRROR_STALE_MS,
   OBS_STATUS_PATH,
   OBS_WS_PATH,
   type ObsBridgeMessage,
@@ -11,6 +13,7 @@ import {
 
 export interface ObsWsLike {
   readyState: number;
+  readonly bufferedAmount?: number;
   send(data: string): void;
   on(event: 'message', cb: (data: Buffer | string) => void): void;
   on(event: 'close', cb: () => void): void;
@@ -141,16 +144,9 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
   const obsClients = new Set<ObsWsLike>();
 
   let primaryStudio: ObsWsLike | null = null;
-  let cachedState: ObsStageSnapshot | null = null;
-  let cachedFrame: ObsLiveFrame | null = null;
-
-  function pickFallbackPrimaryStudio(): ObsWsLike | null {
-    let last: ObsWsLike | null = null;
-    for (const client of studioClients) {
-      last = client;
-    }
-    return last;
-  }
+  let cachedState: string | null = null;
+  let cachedFrame: string | null = null;
+  let frameAt = 0;
 
   function getStatus(): ObsBridgeStatus {
     return {
@@ -160,10 +156,9 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
     };
   }
 
-  function broadcastTo(targets: Set<ObsWsLike>, msg: ObsBridgeMessage): void {
-    if (targets.size === 0) return;
-    const encoded = JSON.stringify(msg);
-    for (const client of targets) {
+  function broadcast(encoded: string, live = false): void {
+    for (const client of obsClients) {
+      if (live && (client.bufferedAmount ?? 0) > OBS_FRAME_BACKLOG_BYTES) continue;
       safeSendRaw(client, encoded);
     }
   }
@@ -184,30 +179,28 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
       const wasEmpty = studioClients.size === 0;
       studioClients.add(ws);
       primaryStudio = ws;
+      cachedFrame = null;
       broadcastStatusToStudios();
       if (wasEmpty) {
-        broadcastTo(obsClients, { type: 'studio:connection', connected: true });
+        broadcast(JSON.stringify({ type: 'studio:connection', connected: true }));
       }
     } else {
       obsClients.add(ws);
       safeSend(ws, { type: 'studio:connection', connected: studioClients.size > 0 });
-      if (cachedState) {
-        safeSend(ws, { type: 'state:sync', state: cachedState });
-      }
-      if (cachedFrame && studioClients.size > 0) {
-        safeSend(ws, { type: 'frame:params', frame: cachedFrame });
-      }
+      if (cachedState) safeSendRaw(ws, cachedState);
+      if (cachedFrame && performance.now() - frameAt <= OBS_MIRROR_STALE_MS) safeSendRaw(ws, cachedFrame);
       broadcastStatusToStudios();
     }
 
     ws.on('message', (raw: Buffer | string) => {
-      if (role !== 'studio') return;
+      if (!studioClients.has(ws)) return;
       const byteLen = typeof raw === 'string' ? Buffer.byteLength(raw, 'utf8') : raw.length;
       if (byteLen > maxPayloadBytes) return;
 
       let msg: ObsBridgeMessage;
+      const encoded = typeof raw === 'string' ? raw : raw.toString('utf8');
       try {
-        msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString('utf8')) as ObsBridgeMessage;
+        msg = JSON.parse(encoded);
       } catch {
         return;
       }
@@ -215,51 +208,35 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
 
       if (msg.type === 'state:sync') {
         if (!isValidStageSnapshot(msg.state)) return;
-        const promoted = primaryStudio !== ws;
-        primaryStudio = ws;
-        cachedState = msg.state;
-        broadcastTo(obsClients, { type: 'state:sync', state: cachedState });
-        if (promoted) {
+        if (primaryStudio !== ws) {
+          primaryStudio = ws;
+          cachedFrame = null;
           broadcastStatusToStudios();
         }
+        cachedState = encoded;
+        broadcast(encoded);
         return;
       }
 
-      if (msg.type === 'frame:params') {
-        if (!isValidLiveFrame(msg.frame)) return;
-        if (primaryStudio === null) {
-          primaryStudio = ws;
-          broadcastStatusToStudios();
-        } else if (primaryStudio !== ws) {
-          return;
-        }
-        cachedFrame = msg.frame;
-        broadcastTo(obsClients, { type: 'frame:params', frame: cachedFrame });
+      if (msg.type === 'frame:params' && primaryStudio === ws && isValidLiveFrame(msg.frame)) {
+        cachedFrame = encoded;
+        frameAt = performance.now();
+        broadcast(encoded, true);
       }
     });
 
     const onDisconnect = () => {
-      if (role === 'studio') {
-        if (!studioClients.delete(ws)) return;
-        if (primaryStudio === ws) {
-          primaryStudio = pickFallbackPrimaryStudio();
-        }
-        if (studioClients.size === 0) {
-          cachedFrame = null;
-          broadcastTo(obsClients, { type: 'studio:connection', connected: false });
-        } else {
-          broadcastStatusToStudios();
-        }
-      } else {
-        if (!obsClients.delete(ws)) return;
-        broadcastStatusToStudios();
+      if (!studioClients.delete(ws) && !obsClients.delete(ws)) return;
+      if (primaryStudio === ws) {
+        primaryStudio = Array.from(studioClients).at(-1) ?? null;
+        cachedFrame = null;
+        if (!primaryStudio) broadcast(JSON.stringify({ type: 'studio:connection', connected: false }));
       }
+      broadcastStatusToStudios();
     };
 
     ws.on('close', onDisconnect);
-    ws.on('error', () => {
-      onDisconnect();
-    });
+    ws.on('error', onDisconnect);
   }
 
   function handleHttpRequest(req: IncomingMessage, res: ServerResponse): boolean {

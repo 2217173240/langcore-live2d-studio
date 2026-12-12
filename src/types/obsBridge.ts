@@ -18,6 +18,9 @@ export const OBS_FRAME_HEARTBEAT_MS = 300;
 /** OBS falls back to direct iPhone / idle if no Studio frame arrives within this window. */
 export const OBS_MIRROR_STALE_MS = 1200;
 
+/** Keep a slow viewer's backlog small. Snapshots always bypass this limit. */
+export const OBS_FRAME_BACKLOG_BYTES = 4096;
+
 /** Max size for converting a local `blob:` worn accessory into an inline data URL for OBS. */
 export const MAX_OBS_ACCESSORY_DATA_URL_BYTES = 2 * 1024 * 1024;
 

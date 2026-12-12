@@ -1,13 +1,18 @@
 import {
   MAX_OBS_ACCESSORY_DATA_URL_BYTES,
+  OBS_FRAME_BACKLOG_BYTES,
+  OBS_FRAME_HEARTBEAT_MS,
   OBS_STATUS_PATH,
   OBS_WS_PATH,
+  encodeParamValues,
+  paramsArrayChanged,
   type ObsBridgeMessage,
   type ObsBridgeRole,
   type ObsBridgeStatus,
   type ObsLiveFrame,
   type ObsStageSnapshot,
 } from '../types/obsBridge.ts';
+import type { ParamValues } from '../types/live2d.ts';
 import type { WornAccessory } from '../accessories/userAccessories.ts';
 
 /**
@@ -45,6 +50,10 @@ export class ObsBridgeSocket {
   private reconnectTimer: number | null = null;
   private retryDelayMs = 600;
   private latestPendingState: ObsStageSnapshot | null = null;
+  private readonly frames = Array.from({ length: 2 }, () => ({ params: [] as number[], control: [] as number[] }));
+  private pending = 0;
+  private lastPoseAt = -Infinity;
+  private lastFlags = 0;
 
   constructor(
     role: ObsBridgeRole,
@@ -71,6 +80,7 @@ export class ObsBridgeSocket {
       ws.addEventListener('open', () => {
         if (this.disposed || this.ws !== ws) return;
         this.retryDelayMs = 600;
+        this.lastPoseAt = -Infinity;
         this.onConnectionChange?.(true);
         if (this.latestPendingState) {
           const pending = this.latestPendingState;
@@ -81,14 +91,16 @@ export class ObsBridgeSocket {
 
       ws.addEventListener('message', (event) => {
         if (this.disposed || this.ws !== ws) return;
+        let parsed: ObsBridgeMessage;
         try {
-          const parsed = JSON.parse(String(event.data)) as ObsBridgeMessage;
-          if (parsed && typeof parsed.type === 'string') {
-            this.onMessage(parsed);
-          }
+          parsed = JSON.parse(event.data);
         } catch {
-          // Ignore malformed JSON frames
+          return;
         }
+        if (!parsed || typeof parsed.type !== 'string') return;
+        // A newly attached source or promoted Studio needs a full frame immediately.
+        if (parsed.type === 'obs:status') this.lastPoseAt = -Infinity;
+        this.onMessage(parsed);
       });
 
       ws.addEventListener('close', () => {
@@ -139,15 +151,44 @@ export class ObsBridgeSocket {
     this.latestPendingState = state;
   }
 
-  public sendFrame(frame: ObsLiveFrame): void {
-    if (this.disposed) return;
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    // Drop live frames if socket backpressure builds up rather than queueing latency
-    if (this.ws.bufferedAmount > 64 * 1024) return;
+  /** Keep the previous delivered pose intact while preparing the next one. */
+  public sendPose(
+    now: number,
+    params: ParamValues,
+    control?: ParamValues,
+    allowAutoBlink?: boolean,
+    lookAtCursor?: boolean
+  ): void {
+    if (!this.ws || this.ws.bufferedAmount > OBS_FRAME_BACKLOG_BYTES) return;
+    const next = this.frames[this.pending];
+    const prev = this.frames[1 - this.pending];
+    encodeParamValues(params, next.params);
+    if (control) encodeParamValues(control, next.control);
+    else next.control.length = 0;
+    const flags = control ? (allowAutoBlink !== false ? 1 : 0) | (lookAtCursor ? 2 : 0) : 0;
+    if (now >= this.lastPoseAt && now - this.lastPoseAt < OBS_FRAME_HEARTBEAT_MS &&
+        flags === this.lastFlags && !paramsArrayChanged(prev.params, next.params) &&
+        !paramsArrayChanged(prev.control, next.control)) return;
+    if (this.sendFrame({
+      params: next.params,
+      control: control ? next.control : undefined,
+      allowAutoBlink: control ? allowAutoBlink : undefined,
+      lookAtCursor: control ? lookAtCursor : undefined,
+      ts: Date.now(),
+    })) {
+      this.pending = 1 - this.pending;
+      this.lastPoseAt = now;
+      this.lastFlags = flags;
+    }
+  }
+
+  public sendFrame(frame: ObsLiveFrame): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.ws.bufferedAmount > OBS_FRAME_BACKLOG_BYTES) return false;
     try {
       this.ws.send(JSON.stringify({ type: 'frame:params', frame }));
+      return true;
     } catch {
-      // Drop transient send error; next animation tick will resend
+      return false;
     }
   }
 
@@ -169,130 +210,61 @@ export class ObsBridgeSocket {
   }
 }
 
-const blobDataUrlCache = new Map<string, string | null>();
+// A separate CEF process cannot read the Studio's blob URLs. Share each
+// conversion, including in-flight requests from overlapping placement updates.
+function accessoryCache(pattern: RegExp, receiving: boolean) {
+  const entries = new Map<string, Promise<string | null>>();
 
-function readBlobAsDataUrl(blob: Blob): Promise<string | null> {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      resolve(typeof reader.result === 'string' ? reader.result : null);
-    };
-    reader.onerror = () => resolve(null);
-    reader.readAsDataURL(blob);
-  });
-}
-
-async function resolveBlobToDataUrl(blobUrl: string): Promise<string | null> {
-  if (blobDataUrlCache.has(blobUrl)) {
-    return blobDataUrlCache.get(blobUrl) ?? null;
-  }
-  try {
-    const res = await fetch(blobUrl);
-    if (!res.ok) {
-      blobDataUrlCache.set(blobUrl, null);
-      return null;
-    }
-    const blob = await res.blob();
-    if (blob.size > MAX_OBS_ACCESSORY_DATA_URL_BYTES) {
-      blobDataUrlCache.set(blobUrl, null);
-      return null;
-    }
-    const dataUrl = await readBlobAsDataUrl(blob);
-    blobDataUrlCache.set(blobUrl, dataUrl);
-    return dataUrl;
-  } catch {
-    blobDataUrlCache.set(blobUrl, null);
-    return null;
-  }
-}
-
-/**
- * Converts local `blob:` worn accessories into inline data URLs so a separate browser
- * process (OBS Browser Source / CEF) can render them, and prunes stale cache entries.
- */
-export async function prepareAccessoriesForObsSync(
-  accessories: readonly WornAccessory[]
-): Promise<WornAccessory[]> {
-  const activeBlobUrls = new Set<string>();
-  const resolved: WornAccessory[] = [];
-
-  for (const item of accessories) {
-    if (!item.src.startsWith('blob:')) {
-      resolved.push(item);
-      continue;
-    }
-    activeBlobUrls.add(item.src);
-    const dataUrl = await resolveBlobToDataUrl(item.src);
-    if (dataUrl) {
-      resolved.push({ ...item, src: dataUrl });
+  async function convert(src: string): Promise<string | null> {
+    try {
+      const res = await fetch(src);
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      if (receiving) return URL.createObjectURL(blob);
+      if (blob.size > MAX_OBS_ACCESSORY_DATA_URL_BYTES) return null;
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+        reader.readAsDataURL(blob);
+      });
+    } catch (error) {
+      // Local drafts can disappear while the publisher is changing accessories.
+      if (error instanceof TypeError || error instanceof DOMException) return null;
+      throw error;
     }
   }
 
-  for (const cachedKey of blobDataUrlCache.keys()) {
-    if (!activeBlobUrls.has(cachedKey)) {
-      blobDataUrlCache.delete(cachedKey);
+  function prune(active?: Set<string>) {
+    for (const [src, pending] of entries) {
+      if (active?.has(src)) continue;
+      entries.delete(src);
+      if (receiving) void pending.then((url) => { if (url) URL.revokeObjectURL(url); });
     }
   }
 
-  return resolved;
-}
-
-const DATA_IMAGE_URL_PREFIX = /^data:image\/(png|webp|jpeg|gif);base64,/i;
-const receivedDataUrlToBlobCache = new Map<string, string>();
-
-/**
- * Restores synced `data:image/...` accessories on the OBS side into stable local `blob:` URLs
- * so `filterLoadableAccessories` accepts them and `wornStructureKey` stays compact/stable
- * across placement slider adjustments.
- */
-export async function restoreAccessoriesFromObsSync(
-  accessories: readonly WornAccessory[]
-): Promise<WornAccessory[]> {
-  const activeDataUrls = new Set<string>();
-  const resolved: WornAccessory[] = [];
-
-  for (const item of accessories) {
-    if (!DATA_IMAGE_URL_PREFIX.test(item.src)) {
-      resolved.push(item);
-      continue;
-    }
-    activeDataUrls.add(item.src);
-    let blobUrl = receivedDataUrlToBlobCache.get(item.src);
-    if (!blobUrl) {
-      try {
-        const res = await fetch(item.src);
-        const blob = await res.blob();
-        blobUrl = URL.createObjectURL(blob);
-        receivedDataUrlToBlobCache.set(item.src, blobUrl);
-      } catch {
-        continue;
+  async function sync(items: readonly WornAccessory[]): Promise<WornAccessory[]> {
+    // Prune before awaiting. An older snapshot must never revoke a newer one's URLs.
+    if (entries.size) prune(new Set(items.map((item) => item.src)));
+    const resolved = await Promise.all(items.map(async (item) => {
+      if (!pattern.test(item.src)) return item;
+      let pending = entries.get(item.src);
+      if (!pending) {
+        pending = convert(item.src);
+        entries.set(item.src, pending);
       }
-    }
-    resolved.push({ ...item, src: blobUrl });
+      const src = await pending;
+      return src ? { ...item, src } : null;
+    }));
+    return resolved.filter((item) => item !== null);
   }
 
-  for (const [dataUrl, blobUrl] of receivedDataUrlToBlobCache.entries()) {
-    if (!activeDataUrls.has(dataUrl)) {
-      URL.revokeObjectURL(blobUrl);
-      receivedDataUrlToBlobCache.delete(dataUrl);
-    }
-  }
-
-  return resolved;
+  return { sync, clear: () => prune() };
 }
 
-/** Revokes all OBS-side restored accessory blob URLs (call on OBS unmount). */
-export function clearObsReceivedAccessoryCache(): void {
-  for (const blobUrl of receivedDataUrlToBlobCache.values()) {
-    URL.revokeObjectURL(blobUrl);
-  }
-  receivedDataUrlToBlobCache.clear();
-}
-
-/** Clears Studio-side blob->dataURL memoization (does not revoke Studio's active blob URLs). */
-export function clearObsSentAccessoryCache(): void {
-  blobDataUrlCache.clear();
-}
+export const { sync: prepareAccessoriesForObsSync, clear: clearObsSentAccessoryCache } =
+  accessoryCache(/^blob:/, false);
+export const { sync: restoreAccessoriesFromObsSync, clear: clearObsReceivedAccessoryCache } =
+  accessoryCache(/^data:image\/(png|webp|jpeg|gif);base64,/i, true);
 
 export interface BackgroundTicker {
   start(): void;
@@ -308,78 +280,56 @@ export interface BackgroundTicker {
  */
 export function createBackgroundTicker(
   onTick: (nowMs: number) => void,
-  intervalMs = 20
+  intervalMs = 1000 / 60
 ): BackgroundTicker {
   let worker: Worker | null = null;
   let fallbackTimer: number | null = null;
-  let running = false;
+  const isRunning = () => worker !== null || fallbackTimer !== null;
 
   const stop = () => {
-    running = false;
-    if (worker) {
-      try {
-        worker.postMessage('stop');
-        worker.terminate();
-      } catch {
-        // ignore
-      }
-      worker = null;
-    }
-    if (fallbackTimer !== null) {
-      window.clearInterval(fallbackTimer);
-      fallbackTimer = null;
-    }
+    worker?.terminate();
+    worker = null;
+    if (fallbackTimer !== null) window.clearInterval(fallbackTimer);
+    fallbackTimer = null;
+  };
+
+  const fallback = () => {
+    stop();
+    fallbackTimer = window.setInterval(() => onTick(performance.now()), intervalMs);
   };
 
   const start = () => {
-    if (running || typeof window === 'undefined') return;
-    running = true;
-
-    if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
-      try {
-        const script = [
-          'let timer = null;',
-          'self.onmessage = (e) => {',
-          '  if (e.data && e.data.cmd === "start") {',
-          '    if (timer !== null) clearInterval(timer);',
-          '    timer = setInterval(() => self.postMessage(0), e.data.intervalMs);',
-          '  } else if (e.data === "stop") {',
-          '    if (timer !== null) { clearInterval(timer); timer = null; }',
-          '  }',
-          '};',
-        ].join('\n');
-        const blob = new Blob([script], { type: 'application/javascript' });
-        const url = URL.createObjectURL(blob);
-        const w = new Worker(url);
-        URL.revokeObjectURL(url);
-        w.onmessage = () => {
-          if (!running) return;
-          onTick(performance.now());
-        };
-        w.onerror = () => {
-          stop();
-          running = true;
-          fallbackTimer = window.setInterval(() => {
-            if (running) onTick(performance.now());
-          }, intervalMs);
-        };
-        worker = w;
-        w.postMessage({ cmd: 'start', intervalMs });
-        return;
-      } catch {
-        // Fall through to window.setInterval
-      }
+    if (isRunning() || typeof window === 'undefined') return;
+    // Schedule from a fixed deadline. A busy Studio can only have one tick in flight.
+    const script = `
+      let next = 0;
+      self.onmessage = ({ data: period }) => {
+        const now = performance.now();
+        next += period;
+        if (next <= now) next = now + period;
+        setTimeout(() => self.postMessage(0), Math.max(period / 2, Math.round(next - now)));
+      };
+    `;
+    let url: string | undefined;
+    try {
+      url = URL.createObjectURL(new Blob([script], { type: 'application/javascript' }));
+      const w = new Worker(url);
+      worker = w;
+      w.onmessage = () => {
+        if (worker !== w) return;
+        w.postMessage(intervalMs);
+        onTick(performance.now());
+      };
+      w.onerror = () => {
+        if (worker === w) fallback();
+      };
+      w.postMessage(intervalMs);
+    } catch {
+      fallback();
+    } finally {
+      if (url) URL.revokeObjectURL(url);
     }
-
-    fallbackTimer = window.setInterval(() => {
-      if (running) onTick(performance.now());
-    }, intervalMs);
   };
 
-  return {
-    start,
-    stop,
-    isRunning: () => running,
-    dispose: stop,
-  };
+  return { start, stop, isRunning, dispose: stop };
 }
