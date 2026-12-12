@@ -174,6 +174,7 @@ interface LoadedPart {
 interface CachedRigEntry {
   key: string;
   mesh: RigMesh;
+  pendingMipmaps?: Set<WebGLTexture>;
   texturePixels: number;
   parts: LoadedPart[];
   partMap: Map<string, LoadedPart>;
@@ -933,7 +934,7 @@ export class Live2DWebGLRenderer {
 
     const partMap = new Map(newParts.map(part => [part.meta.id, part]));
     this.rigCache.unshift({
-      key: cacheKey, mesh, texturePixels, parts: newParts, partMap,
+      key: cacheKey, mesh, texturePixels, parts: newParts, partMap, pendingMipmaps: packed?.pendingMipmaps,
       anchors: computeUnifiedAnchors(manifest, newParts, partMap),
       allBangsParts: newParts.filter(p => p.role === PartRole.HAIR_BANGS),
       lashThroughParts: newParts.filter(p => p.role === PartRole.EYE_LASHES_UPPER ||
@@ -994,8 +995,12 @@ export class Live2DWebGLRenderer {
         p.meta.opacity = st.opacity;
         this.lastParamsValid = false;
       }
-      if (p.meta.visible && (p.role === PartRole.PROP_FLOAT || p.role === PartRole.PROP_HAND)) {
-        anyAnimProp = true;
+      if (!p.meta.visible) continue;
+      if (p.role === PartRole.PROP_FLOAT || p.role === PartRole.PROP_HAND) anyAnimProp = true;
+      if (this.rigCache[0].pendingMipmaps?.delete(p.texture)) {
+        this.state.boundTexture = p.texture;
+        this.gl.bindTexture(this.gl.TEXTURE_2D, p.texture);
+        this.gl.generateMipmap(this.gl.TEXTURE_2D);
       }
     }
     this.hasVisibleAnimatedProp = anyAnimProp;

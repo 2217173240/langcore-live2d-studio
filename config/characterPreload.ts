@@ -5,9 +5,13 @@ import { packPngs } from './layerChunks';
 
 type Pack = { id: string; disabled?: boolean; order: number; assetBase: string; rig?: string };
 type Hints = Record<string, [string, string, string[]]>;
+type LayerGroups = Record<string, { count: number; urls: string[] }>;
 
 declare global {
-  interface Window { __langcorePreload?: (id: string) => void }
+  interface Window {
+    __langcorePreload?: (id: string) => void;
+    __langcoreChunk?: (file: string, signal: AbortSignal) => Promise<Blob> | undefined;
+  }
 }
 
 function hint(catalog: Hints, initial: string) {
@@ -32,13 +36,44 @@ function hint(catalog: Hints, initial: string) {
     }
   };
   window.__langcorePreload(first);
+  return first;
+}
+
+// Only injected into sites that ship large built-in models. Start at most five 12 MiB chunks
+// for the initial rig. Each consumer owns cancellation once it claims its response.
+function startChunks(id: string | undefined, groups: LayerGroups) {
+  const urls = id && groups[id]?.urls;
+  if (!urls || typeof createImageBitmap !== 'function') return;
+  const loading = new Map(urls.slice(0, 5).map(file => {
+    const controller = new AbortController();
+    const result = fetch(file, { priority: 'low', signal: controller.signal }).then(response => {
+      if (!response.ok) throw new Error(file + ': ' + response.status);
+      return response.blob();
+    });
+    // An unsuccessful speculative read is retried through the regular asset path.
+    result.catch(() => loading.delete(file));
+    return [file, { controller, result }];
+  }));
+  window.__langcoreChunk = (file, signal) => {
+    const read = loading.get(file);
+    if (!read) return;
+    loading.delete(file);
+    const stop = () => read.controller.abort();
+    signal.addEventListener('abort', stop, { once: true });
+    return read.result.finally(() => signal.removeEventListener('abort', stop));
+  };
+  setTimeout(() => {
+    loading.forEach(read => read.controller.abort());
+    loading.clear();
+    delete window.__langcoreChunk;
+  }, 15_000);
 }
 
 // Start the selected local rig and textures while Studio JS loads.
 export function characterPreload(): Plugin {
   const catalog: Hints = Object.create(null);
   const assets = new Map<string, Buffer>();
-  const groups: Record<string, { count: number; urls: string[] }> = Object.create(null);
+  const groups: LayerGroups = Object.create(null);
   let initial = '';
   return {
     name: 'studio-character-preload',
@@ -78,8 +113,10 @@ export function characterPreload(): Plugin {
     },
     transformIndexHtml() {
       if (!initial) return;
-      const args = JSON.stringify([catalog,initial]).replace(/</g,'\\u003c');
-      return [{ tag:'script', children:'('+hint.toString()+')(...'+args+')', injectTo:'head' }];
+      const json = (value: unknown) => JSON.stringify(value).replace(/</g,'\\u003c');
+      const select = '(' + hint.toString() + ')(...' + json([catalog, initial]) + ')';
+      const children = assets.size ? '(' + startChunks.toString() + ')(' + select + ',' + json(groups) + ')' : select;
+      return [{ tag: 'script', children, injectTo: 'head' }];
     },
   };
 }
