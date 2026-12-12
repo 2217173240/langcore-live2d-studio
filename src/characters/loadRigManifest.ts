@@ -25,7 +25,8 @@ async function fetchRig(pack: CharacterPack, url: string, signal?: AbortSignal):
 // Parsed manifests are plain trees. Each renderer owns its editable copy of part state.
 function freezeRig<T>(value: T): T {
   if (value && typeof value === 'object') {
-    for (const key in value) freezeRig(value[key]);
+    if (Array.isArray(value)) value.forEach(freezeRig);
+    else for (const key in value) freezeRig(value[key]);
     Object.freeze(value);
   }
   return value;
