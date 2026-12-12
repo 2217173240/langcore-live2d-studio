@@ -155,6 +155,16 @@ export function wornFromLibraryItem(item: AccessoryItem): WornAccessory {
   };
 }
 
+/** Keep the existing part-ID contract for local blobs as well as published items. */
+export function newLocalAccessoryKey(): string {
+  return crypto.getRandomValues(new BigUint64Array(1))[0].toString(16).padStart(16, '0');
+}
+
+/** Apply the probe result to the latest selection, preserving any concurrent edits. */
+export function wearWhenReady(item: WornAccessory) {
+  return (current: WornAccessory[]) => wearAccessory(current, item) ?? current;
+}
+
 /** Adds (or replaces) one accessory; returns null when the wearable limit is reached. */
 export function wearAccessory(worn: readonly WornAccessory[], next: WornAccessory): WornAccessory[] | null {
   const without = worn.filter((w) => w.key !== next.key);

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ExternalLink,
@@ -36,7 +36,8 @@ import {
 import {
   DEFAULT_PLACEMENT,
   MAX_WORN_ACCESSORIES,
-  wearAccessory,
+  newLocalAccessoryKey,
+  wearWhenReady,
   type WornAccessory,
 } from '../accessories/userAccessories';
 import {
@@ -173,14 +174,34 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     const [repoInput, setRepoInput] = useState(packages[0]?.repo.spec || PACKAGE_TEMPLATE_REPO_SPEC);
     const [selectedPkgSpec, setSelectedPkgSpec] = useState<string | null>(null);
     const [localAnchor, setLocalAnchor] = useState<AccessoryAnchor>('head');
-    const [wearingKey, setWearingKey] = useState<string | null>(null);
+    const [pending, setPending] = useState<string[]>([]);
     const localInputRef = useRef<HTMLInputElement | null>(null);
+
+    const limit = accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES));
+    const completed = useRef<WornAccessory[]>([]);
+    const mounted = useRef(false);
+    useLayoutEffect(() => {
+      mounted.current = true;
+      return () => { mounted.current = false; };
+    }, []);
+
+    // React can replay a state updater. Notify and release a rejected draft only after the commit.
+    useLayoutEffect(() => {
+      for (const item of completed.current.splice(0)) {
+        const local = item.src.startsWith('blob:');
+        if (worn.some(w => w.key === item.key && w.src === item.src)) {
+          if (local) setTab('wearing');
+        } else {
+          if (local) URL.revokeObjectURL(item.src);
+          onNotify?.(limit);
+        }
+      }
+    }, [pending, worn, limit, onNotify]);
 
     if (!props.open) return null;
 
     const activePkg = packages.find(p => p.repo.spec === selectedPkgSpec) ?? packages.at(-1);
     const shareSpecs = packages.map(p => p.repo.spec).join(',');
-    const limit = accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES));
     const tabs = [
       ['repo', copy.tabRepo],
       ['wearing', `${copy.tabWearing} (${worn.length})`],
@@ -196,37 +217,32 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     }
 
     async function tryOn(item: Pick<WornAccessory, 'key' | 'name' | 'src' | 'anchor' | 'placement'>, local: boolean) {
-      const invalid = local ? accCopy.localInvalid : accCopy.repoLoadFailed.replace('{msg}', item.src);
-      const reject = (message: string) => {
-        if (local) URL.revokeObjectURL(item.src);
-        onNotify?.(message);
-      };
+      setPending(prev => [...prev, item.key]);
       const dims = await probeImageDimensions(item.src).catch(() => null);
-      if (!dims || (local && Math.min(dims.width, dims.height) < ACCESSORY_LIMITS.minDimension)) {
-        return reject(invalid);
+      const invalid = !dims || (local && Math.min(dims.width, dims.height) < ACCESSORY_LIMITS.minDimension);
+      if (!mounted.current || invalid) {
+        if (local) URL.revokeObjectURL(item.src);
+        if (!mounted.current) return;
+        onNotify?.(local ? accCopy.localInvalid : accCopy.repoLoadFailed.replace('{msg}', item.src));
+      } else {
+        const ready: WornAccessory = {
+          ...item, libraryId: null,
+          width: Math.min(dims.width, ACCESSORY_LIMITS.maxDimension),
+          height: Math.min(dims.height, ACCESSORY_LIMITS.maxDimension),
+        };
+        completed.current.push(ready);
+        onChangeWorn(wearWhenReady(ready));
       }
-      const next = wearAccessory(worn, {
-        ...item, libraryId: null,
-        width: Math.min(dims.width, ACCESSORY_LIMITS.maxDimension),
-        height: Math.min(dims.height, ACCESSORY_LIMITS.maxDimension),
-      });
-      if (!next) return reject(limit);
-      onChangeWorn(() => next);
-      if (local) setTab('wearing');
+      setPending(prev => prev.filter(key => key !== item.key));
     }
 
-    async function handleToggleWear(item: RepoAccessoryItem, active: boolean) {
+    function handleToggleWear(item: RepoAccessoryItem, active: boolean) {
       if (active) {
         onChangeWorn(prev => prev.filter(w => w.key !== item.key));
         return;
       }
-      setWearingKey(item.key);
-      try {
-        const { key, src, anchor, placement } = item;
-        await tryOn({ key, src, anchor, placement: { ...placement }, name: resolveRepoAccessoryName(item, locale) }, false);
-      } finally {
-        setWearingKey(null);
-      }
+      const { key, src, anchor, placement } = item;
+      void tryOn({ key, src, anchor, placement: { ...placement }, name: resolveRepoAccessoryName(item, locale) }, false);
     }
 
     function handlePickLocalPng(e: React.ChangeEvent<HTMLInputElement>) {
@@ -238,7 +254,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
         return;
       }
       void tryOn({
-        key: `local-${Date.now().toString(36)}`,
+        key: newLocalAccessoryKey(),
         name: file.name.replace(/\.png$/i, '').slice(0, ACCESSORY_LIMITS.maxNameLength) || 'PNG',
         src: URL.createObjectURL(file),
         anchor: localAnchor,
@@ -463,7 +479,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                       <div className="grid grid-cols-2 gap-2">
                         {activePkg.accessories.map(item => {
                           const active = worn.some(w => w.key === item.key);
-                          const busy = wearingKey === item.key;
+                          const busy = pending.includes(item.key);
                           const displayName = resolveRepoAccessoryName(item, locale);
                           return (
                             <div key={item.key} className="rounded-[14px] p-2 flex flex-col gap-1.5" style={active ? selected : card}>
@@ -471,7 +487,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                                 <img src={item.src} alt={displayName} className="max-w-full max-h-full object-contain" loading="lazy" />
                               </div>
                               <div className="text-[11.5px] font-medium truncate" style={text}>{displayName}</div>
-                              <button type="button" disabled={busy} onClick={() => void handleToggleWear(item, active)}
+                              <button type="button" disabled={busy} onClick={() => handleToggleWear(item, active)}
                                 className="md3-interactive h-7 rounded-full text-[11px] font-medium cursor-pointer disabled:opacity-50"
                                 style={active ? high : primary}>
                                 {busy ? '…' : active ? copy.takeOff : copy.wear}
