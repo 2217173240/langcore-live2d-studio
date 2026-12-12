@@ -9,6 +9,7 @@ import {
   PRIVACY_OFF_WARN_DISMISSED_KEY,
   evaluateIphoneStatusAutoMode,
   isDockSourceTelemetryActive,
+  isLocalBridgeHost,
   planTrackingSourceSwitch,
   readPrivacyWarnDismissed,
   resolveEffectiveTrackingSource,
@@ -20,6 +21,15 @@ import {
   shouldRestorePrivacyOnModeChange,
   writePrivacyWarnDismissed,
 } from '../src/engine/trackingSourceState.ts';
+
+test('local bridge discovery uses normalized loopback and private network hosts', () => {
+  for (const host of ['localhost', '127.0.0.1', '[::1]', '10.1.2.3', '172.16.0.1', '172.31.255.254', '192.168.1.10']) {
+    assert.equal(isLocalBridgeHost(new URL('http://' + host + ':5174').hostname), true, host);
+  }
+  for (const host of ['10.example.org', '192.168.7.1.example.org', '172.15.0.1', '172.32.0.1', 'example.org']) {
+    assert.equal(isLocalBridgeHost(new URL('https://' + host).hostname), false, host);
+  }
+});
 
 test('resolveEffectiveTrackingSource forces webcam on non-OBS mobile while preserving OBS and desktop', () => {
   assert.equal(

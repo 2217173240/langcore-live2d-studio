@@ -1,5 +1,11 @@
 import type { FaceTrackingConfig, TrackingMode, TrackingSource } from '../types/live2d';
 
+/** The browser normalizes literal IPv4 addresses and brackets IPv6 in location.hostname. */
+export function isLocalBridgeHost(hostname = typeof window === 'undefined' ? '' : window.location.hostname): boolean {
+  return /^(?:localhost|127\.0\.0\.1|::1|\[::1\])$/.test(hostname) ||
+    /^(?:10\.\d+|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+$/.test(hostname);
+}
+
 export interface EffectiveTrackingSourceInput {
   trackingSource: TrackingSource;
   isMobile: boolean;

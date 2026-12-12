@@ -36,7 +36,6 @@ import {
   type PhysicsConfig,
   type PhysicsExternalForce,
   type RenderOptions,
-  type RigCapabilities,
   type RigManifest,
   type SharedStudioControl,
   type TrackingMode,
@@ -55,6 +54,7 @@ import {
   resolvePropLabel,
   unregisterRemoteCharacterPacks,
 } from './characters/registry';
+import { deriveRigCapabilities } from './characters/parseRig';
 import { loadRigManifest } from './characters/loadRigManifest';
 import { GesturePlayer } from './characters/gestures';
 import { applyTrackedPose, clampIntensity, expressionLabel, expressionPose, findExpression } from './characters/expressions';
@@ -77,6 +77,7 @@ import { IPhoneVtsTracker, initialIphoneStatus } from './engine/iphoneTracker';
 import { missingFace } from './engine/facePose';
 import {
   evaluateIphoneStatusAutoMode,
+  isLocalBridgeHost,
   planTrackingSourceSwitch,
   readPrivacyWarnDismissed,
   resolveEffectiveTrackingSource,
@@ -223,18 +224,15 @@ const ShareFallback = lazyTool(async () => (await import('./components/StudioToo
 const IDLE_TELEMETRY = missingFace(false, 0).telemetry;
 const unlessError = (prev: TrackingTelemetry) => prev.error ? prev : IDLE_TELEMETRY;
 
-const EMPTY_CAPABILITIES: RigCapabilities = {
-  ledGlow: false,
-  whaleTail: false,
-  headFins: false,
-  catEars: false,
-  starryEyes: false,
-  bust: false,
-};
+const EMPTY_CAPABILITIES = deriveRigCapabilities([]);
 
 const IPHONE_IP_STORAGE_KEY = 'live2d-studio-iphone-ip';
 const TRACKING_SOURCE_STORAGE_KEY = 'live2d-studio-tracking-source';
 const MAX_HISTORY = 30;
+
+function errorMessage(err: unknown) {
+  return err instanceof Error ? err.message : String(err);
+}
 
 function stored(key: string) {
   try { return window.localStorage.getItem(key); }
@@ -285,27 +283,15 @@ interface ToastState {
   canUndo?: boolean;
 }
 
-function getIsMobileViewport(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.innerWidth < 1024;
+function getIsMobileViewport() {
+  return typeof window !== 'undefined' && window.innerWidth < 1024;
 }
 
 function homeView(guests = 0) {
   return stageHome(window.innerWidth, window.innerHeight, guests);
 }
 
-function isLocalBridgeHost(): boolean {
-  if (typeof window === 'undefined') return false;
-  const host = window.location.hostname;
-  return (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host === '::1' ||
-    host.startsWith('192.168.') ||
-    host.startsWith('10.') ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
-  );
-}
+const localBridge = isLocalBridgeHost();
 
 // These maps are immutable snapshots. Editing one layer must not copy every layer for Undo.
 type PartStates = HistorySnapshot['partStates'];
@@ -313,10 +299,11 @@ function resolveParts(rig: RigManifest, prior?: PartStates | null, visible?: Rec
   const states: PartStates = Object.create(null);
   for (const p of rig.parts) {
     const old = prior?.[p.id];
-    const fallback = visible?.[p.id] ?? p.visible;
-    states[p.id] = old && typeof old.visible === 'boolean' && Number.isFinite(old.opacity) ? old : {
-      visible: typeof old?.visible === 'boolean' ? old.visible : fallback,
-      opacity: old && Number.isFinite(old.opacity) ? old.opacity : p.opacity,
+    const hasVisibility = typeof old?.visible === 'boolean';
+    const hasOpacity = Number.isFinite(old?.opacity);
+    states[p.id] = hasVisibility && hasOpacity ? old : {
+      visible: hasVisibility ? old.visible : visible?.[p.id] ?? p.visible,
+      opacity: old && hasOpacity ? old.opacity : p.opacity,
     };
   }
   return states;
@@ -379,18 +366,15 @@ function clientToClip(el: Element | null, clientX: number, clientY: number): [nu
 function parseInitialQuery() {
   const query = typeof window === 'undefined' ? '' : window.location.search;
   const sp = new URLSearchParams(query);
-  const obsMode = sp.get('obs') === '1' || sp.get('obs') === 'true';
-  const obsLockView = resolveObsViewLock(query);
-  const holoCard =
-    !obsMode && (sp.get('card') === '1' || sp.get('card') === 'true' || sp.get('holo') === '1');
+  const flag = (key: string) => /^(1|true)$/.test(sp.get(key) ?? '');
+  const obsMode = flag('obs');
+  const holoCard = !obsMode && (flag('card') || sp.get('holo') === '1');
   const rawCharParam = sp.get('char');
   const modeRaw = sp.get('mode');
   const mode: TrackingMode = modeRaw === 'demo' || modeRaw === 'manual' || modeRaw === 'cursor'
     ? modeRaw : obsMode ? 'webcam' : 'cursor';
   const sourceRaw = sp.get('source');
   const source: TrackingSource | null = sourceRaw === 'webcam' || sourceRaw === 'iphone' ? sourceRaw : null;
-  const explicitWebcam = modeRaw === 'webcam' && sourceRaw === 'webcam';
-  const explicitDemo = modeRaw === 'demo';
   const z = parseFloat(sp.get('zoom') ?? '');
   const zoom = Number.isFinite(z) ? clampZoom(z) : null;
   const pan = (key: string) => {
@@ -406,9 +390,9 @@ function parseInitialQuery() {
       : null;
   return {
     obsMode,
-    obsLockView,
-    explicitWebcam,
-    explicitDemo,
+    obsLockView: resolveObsViewLock(query),
+    explicitWebcam: modeRaw === 'webcam' && sourceRaw === 'webcam',
+    explicitDemo: modeRaw === 'demo',
     charId: findCharacterPack(rawCharParam ?? undefined)?.id ?? DEFAULT_CHARACTER_ID,
     mode,
     source,
@@ -1204,7 +1188,7 @@ export function App() {
           },
         });
       } catch (err) {
-        setLoadError(err instanceof Error ? err.message : String(err));
+        setLoadError(errorMessage(err));
       }
     }
     return () => {
@@ -1292,7 +1276,7 @@ export function App() {
         setShownCharacterId(pack.id);
       } catch (err) {
         if (!signal.aborted) {
-          setLoadError(err instanceof Error ? err.message : String(err));
+          setLoadError(errorMessage(err));
         }
       }
     }
@@ -2582,7 +2566,7 @@ export function App() {
   }, [copyStudioLink, t.copyObsUrl, t.toastObsUrlCopied, targetCharacterId]);
 
   // Probe & subscribe to the local Vite iPhone UDP -> SSE bridge (gracefully skipped on static hosts)
-  const shouldProbeBridge = isObsMode || effectiveTrackingSource === 'iphone' || isLocalBridgeHost();
+  const shouldProbeBridge = isObsMode || effectiveTrackingSource === 'iphone' || localBridge;
   useEffect(() => {
     if (!shouldProbeBridge) return;
     let cancelled = false;
@@ -2803,7 +2787,7 @@ export function App() {
     let received: Pick<ObsStageSnapshot, 'characterId' | 'view'> | undefined;
 
     async function initObsBridge() {
-      const status = isLocalBridgeHost() ? await probeObsBridge() : null;
+      const status = localBridge ? await probeObsBridge() : null;
       if (cancelled) return;
       if (!status) {
         setObsBridgeStatus(UNAVAILABLE_OBS_STATUS);
@@ -3128,7 +3112,7 @@ export function App() {
       setCubismExportResult({ prompt, layerCount, expressionCount });
     } catch (err) {
       console.error('[cubism-export]', err);
-      showToast(`${copy.failed}: ${err instanceof Error ? err.message : String(err)}`);
+      showToast(`${copy.failed}: ${errorMessage(err)}`);
     } finally {
       setCubismExportBusy(false);
     }
