@@ -121,6 +121,28 @@ try {
             const output = tracker.step(config);
             if (output.params || output.telemetry.faceDetected || tracker.getLandmarks().length) throw new Error(reason);
           }
+          async function singleMiss() {
+            await prime();
+            await publish(false);
+            const valid = tracker.step(config);
+            const pose = { ...valid.params };
+            await drain();
+            const held = tracker.step(config);
+            if (!valid.telemetry.faceDetected || !held.params || Object.keys(pose).some(key => held.params[key] !== pose[key])) {
+              throw new Error('Missing the one-sample continuity pose');
+            }
+            if (held.telemetry.faceDetected || held.telemetry.confidence || tracker.getLandmarks().length) {
+              throw new Error('A missing face must never report a detection');
+            }
+          }
+          await singleMiss();
+          await publish(false);
+          tracker.step(config);
+          await drain();
+          checkLost('Held a pose across consecutive blank inputs');
+          await singleMiss();
+          await new Promise(done => setTimeout(done, 100));
+          checkLost('Held a pose after incoming samples stalled');
           await prime();
           await new Promise(done => setTimeout(done, 1600));
           await publish(false);
@@ -139,8 +161,9 @@ try {
           await drain();
           checkLost('Replayed a sample from the detached video');
           await drain();
-          await prime();
+          await singleMiss();
           tracker.stop();
+          checkLost('Held a pose after stopping');
         }
         return { worker, points: first.faceLandmarks[0].length, lost, channels: next.faceBlendshapes[0].categories.length };
       } finally {

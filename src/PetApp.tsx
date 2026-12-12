@@ -722,7 +722,7 @@ export function PetApp() {
           trackingConfigRef.current,
           { petEyeCompensation: true }
         );
-        if (tracked && tel.faceDetected) {
+        if (tracked) {
           allowAutoBlink = false;
           faceApplied = true;
           applyTrackedPose(working, tracked, expressive);

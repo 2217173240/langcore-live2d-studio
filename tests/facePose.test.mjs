@@ -25,6 +25,18 @@ function apply(pose, readings, mirror) {
   return pose.advance(cfg.smoothing, 1 / 60);
 }
 
+test('the first missing sample can hold a pose, without claiming detection or carrying it twice', () => {
+  const pose = new FacePose('webcam');
+  const first = { ...apply(pose, yuhe, false) };
+  const held = pose.lost(true, 25, undefined, true);
+  assert.equal(held.telemetry.faceDetected, false);
+  assert.equal(held.telemetry.confidence, 0);
+  assert.deepEqual(held.params, first);
+  assert.equal(pose.lost(true, 25, undefined, true).params, null);
+  apply(pose, yuhe, false);
+  assert.equal(pose.lost(false, 0, undefined, true).params, null);
+});
+
 for (const source of ['webcam', 'iphone']) {
   test(source + ' mirrors asymmetric brow, squint and lip movement exactly once', () => {
     const direct = apply(new FacePose(source), yuhe, false);

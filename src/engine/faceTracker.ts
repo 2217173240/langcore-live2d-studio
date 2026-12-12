@@ -4,6 +4,8 @@ import type { FaceTrackingConfig } from '../types/live2d.ts';
 import { clamp, FacePose, MAX_SAMPLE_AGE_MS, type TrackingFrame } from './facePose.ts';
 import { trackedEyes, type EyeCalibration } from './petFaceCompensation.ts';
 
+const HOLD_MS = 80;
+
 interface Angles { yaw: number; pitch: number; roll: number }
 
 interface CalibrationOffsets extends Angles, EyeCalibration {
@@ -208,8 +210,14 @@ export class WebcamFaceTracker extends MediaCapture {
       this.lastVideoTime = time;
       this.submittedAt = now;
     }
-    if (!result) return now - this.lastStepMs < MAX_SAMPLE_AGE_MS ? this.filters.frame : this.lostFace(0);
-    const dt = clamp((now - this.lastStepMs) / 1000, 0.004, 0.1);
+    const age = now - this.lastStepMs;
+    const frame = this.filters.frame;
+    const held = frame.params && !frame.telemetry.faceDetected;
+    const limit = held ? HOLD_MS : MAX_SAMPLE_AGE_MS;
+    if (!result) return age < limit ? frame : this.lostFace(0);
+    if (age >= limit) this.filters.clear();
+    // Ease just the first recovered sample over one 60 Hz filter step.
+    const dt = clamp(age / 1000, 0.004, held ? 1 / 60 : 0.1);
     this.lastStepMs = now;
     this.frameCounter++;
     if (now - this.fpsTimestamp >= 1000) {
@@ -218,7 +226,7 @@ export class WebcamFaceTracker extends MediaCapture {
       this.fpsTimestamp = now;
     }
 
-    if (!result.faceLandmarks.length) return this.lostFace(this.currentFps);
+    if (!result.faceLandmarks.length) return this.lostFace(this.currentFps, age < HOLD_MS);
     this.latestLandmarks = result.faceLandmarks[0];
 
     const bs: Record<string, number> = {};
@@ -245,9 +253,9 @@ export class WebcamFaceTracker extends MediaCapture {
     return this.filters.frame;
   }
 
-  private lostFace(fps: number): TrackingFrame {
+  private lostFace(fps: number, hold = false): TrackingFrame {
     if (this.latestLandmarks.length) this.latestLandmarks = [];
-    return this.filters.lost(true, fps);
+    return this.filters.lost(true, fps, undefined, hold);
   }
 }
 

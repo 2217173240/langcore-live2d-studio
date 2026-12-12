@@ -10,6 +10,7 @@ function optionalWeight(value: number | undefined): number | undefined {
 }
 
 export interface TrackingFrame {
+  /** Renderable pose. A one-sample hold never counts as a detection in telemetry. */
   params: Partial<ParamValues> | null;
   telemetry: TrackingTelemetry;
 }
@@ -41,11 +42,13 @@ export class FacePose {
     for (const channel of this.channels) channel.filter.reset();
   }
 
-  lost(active: boolean, fps: number, error?: string): TrackingFrame {
-    const previous = this.frame.telemetry;
-    if (previous.faceDetected) this.clear();
-    if (previous.faceDetected || previous.active !== active || previous.fps !== fps || previous.error !== error) {
+  lost(active: boolean, fps: number, error?: string, hold = false): TrackingFrame {
+    const { params, telemetry: previous } = this.frame;
+    const carry = active && hold && previous.faceDetected;
+    if (params && !carry) this.clear();
+    if (params || previous.active !== active || previous.fps !== fps || previous.error !== error) {
       this.frame = missingFace(active, fps, error);
+      if (carry) this.frame.params = params;
     }
     return this.frame;
   }

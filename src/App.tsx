@@ -1692,7 +1692,7 @@ export function App() {
           ? phoneTracker.step(config)
           : cameraTracker.step(config, miniStageOpenRef.current ? { petEyeCompensation: true } : undefined);
         latestTelemetry = telemetry;
-        if (params && telemetry.faceDetected) {
+        if (params) {
           allowAutoBlink = false;
           const cheek = working.ParamCheek;
           applyTrackedPose(working, params, expressive);
