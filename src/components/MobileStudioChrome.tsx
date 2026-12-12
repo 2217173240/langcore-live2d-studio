@@ -25,7 +25,7 @@ import { CharacterSwitcher } from './CharacterSwitcher';
 import { filterParamDefinitionsForCapabilities, type ParamDisplay } from './studioPanelModel';
 import { ParamSliderRow } from './StudioSlider';
 import {
-  CameraFeed, ExpressionControls, HeadReadout, PanelEditor, PARAM_GROUPS,
+  CameraFeed, ExpressionControls, GestureMenu, HeadReadout, PanelEditor, PARAM_GROUPS,
   TrackingActions, TrackingSliders, TrackingStatus,
   type CameraProps, type EditorProps, type ExpressionProps,
 } from './StudioControls';
@@ -283,6 +283,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   {activeTab && t[activeTab.title]}
                 </h2>
                 {activeSheet === 'tracking' && cameraActive && <TrackingStatus telemetry={telemetry} />}
+                {activeSheet === 'expr' && <GestureMenu play={props.onPlayGesture} />}
               </div>
 
               <div className="flex items-center shrink-0 gap-0.5 studio-sheet-actions">

@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
 import { DEFAULT_CHARACTER_ID } from '../characters/registry';
+import { encodeParamValues, OBS_FRAME_BACKLOG_BYTES } from '../types/obsBridge.ts';
+import type { ParamValues } from '../types/live2d.ts';
 import type {
   PetBridgeMessage,
   PetCommandAction,
@@ -123,6 +125,9 @@ export class PetBridgeSocket {
   private reconnectTimer: number | null = null;
   private retryDelayMs = 600;
   private pendingQueue: PetBridgeMessage[] = [];
+  private mirror: 'off' | 'main' | 'cast' = 'off';
+  private readonly params: number[] = [];
+  private readonly controls: number[] = [];
 
   constructor(
     role: 'studio' | 'pet',
@@ -154,24 +159,28 @@ export class PetBridgeSocket {
         for (const msg of queued) {
           this.send(msg);
         }
+        if (this.role === 'studio' && this.mirror !== 'off') {
+          this.send({ type: 'pet:mirror', enabled: true, control: this.mirror === 'cast' });
+        }
       });
 
       ws.addEventListener('message', (event) => {
         if (this.disposed || this.ws !== ws) return;
+        let msg: PetBridgeMessage;
         try {
-          const parsed = JSON.parse(String(event.data)) as PetBridgeMessage;
-          if (parsed && typeof parsed.type === 'string') {
-            this.onMessage(parsed);
-          }
+          msg = JSON.parse(event.data);
         } catch {
-          // Ignore malformed JSON frames
+          return;
         }
+        if (msg?.type === 'pet:mirror' && this.role === 'pet') {
+          this.mirror = msg.enabled !== true ? 'off' : msg.control ? 'cast' : 'main';
+        } else if (typeof msg?.type === 'string') this.onMessage(msg);
       });
 
       const scheduleReconnect = () => {
-        if (this.ws === ws) {
-          this.ws = null;
-        }
+        if (this.ws !== ws) return;
+        this.ws = null;
+        if (this.role === 'pet') this.mirror = 'off';
         this.onConnectionChange?.(false);
         if (this.disposed) return;
         if (this.reconnectTimer !== null) return;
@@ -192,6 +201,27 @@ export class PetBridgeSocket {
     }
   }
 
+  // Subscriptions describe the current audience. Reconnect with only the latest request.
+  public setObsMirror(enabled: boolean, control: boolean): void {
+    const mode = !enabled ? 'off' : control ? 'cast' : 'main';
+    if (this.role !== 'studio' || mode === this.mirror) return;
+    this.mirror = mode;
+    this.send({ type: 'pet:mirror', enabled, control: enabled && control });
+  }
+
+  public sendObsPose(params: ParamValues, working: ParamValues, allowAutoBlink: boolean, lookAtCursor: boolean): void {
+    if (this.mirror === 'off' || this.role !== 'pet' || this.ws?.readyState !== WebSocket.OPEN ||
+        this.ws.bufferedAmount > OBS_FRAME_BACKLOG_BYTES) return;
+    const cast = this.mirror === 'cast';
+    this.send({ type: 'pet:pose', frame: {
+      params: encodeParamValues(params, this.params),
+      control: cast ? encodeParamValues(working, this.controls) : undefined,
+      allowAutoBlink: cast ? allowAutoBlink : undefined,
+      lookAtCursor: cast ? lookAtCursor : undefined,
+      ts: Date.now(),
+    } });
+  }
+
   public send(msg: PetBridgeMessage): void {
     if (this.disposed) return;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -203,7 +233,7 @@ export class PetBridgeSocket {
       return;
     }
     // Keep only non-high-frequency messages queued before connection opens
-    if (msg.type !== 'frame:params' && msg.type !== 'pet:telemetry') {
+    if (msg.type !== 'frame:params' && msg.type !== 'pet:telemetry' && msg.type !== 'pet:pose' && msg.type !== 'pet:mirror') {
       if (this.pendingQueue.length >= 16) {
         this.pendingQueue.shift();
       }

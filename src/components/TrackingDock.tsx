@@ -20,7 +20,7 @@ import type { ObsBridgeStatus } from '../types/obsBridge';
 import type { IPhoneBridgeStatus, TrackingSource } from '../types/live2d';
 import { useI18n } from '../i18n/translations';
 import {
-  CameraFeed, ExpressionControls, HeadReadout, TrackingActions, TrackingSliders, TrackingStatus,
+  CameraFeed, ExpressionControls, GestureMenu, HeadReadout, TrackingActions, TrackingSliders, TrackingStatus,
   type CameraProps, type ExpressionProps,
 } from './StudioControls';
 import { isDockSourceTelemetryActive } from '../engine/trackingSourceState';
@@ -174,6 +174,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo((props) => {
         <div className="flex items-center gap-1.5">
           <Smile className="w-3.5 h-3.5 text-[var(--md-sys-color-primary)]" />
           <h2 className="text-[12.5px] font-semibold tracking-[-0.01em] flex-1">{t.expressions}</h2>
+          <GestureMenu play={props.onPlayGesture} />
           <button
             type="button"
             onClick={() => setExpressionsOpen(false)}

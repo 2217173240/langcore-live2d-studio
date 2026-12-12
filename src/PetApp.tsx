@@ -7,7 +7,6 @@ import {
   createDefaultTrackingConfig,
   mergeTrackingConfig,
   type FaceTrackingConfig,
-  type ParamId,
   type ParamValues,
   type PhysicsConfig,
   type RenderOptions,
@@ -22,7 +21,7 @@ import {
   resolvePackCopy,
 } from './characters/registry';
 import { loadRigManifest } from './characters/loadRigManifest';
-import { applyTrackedPose, findExpression } from './characters/expressions';
+import { applyTrackedPose, expressionPose, findExpression } from './characters/expressions';
 import {
   shouldSuppressPetContextMenu,
   type PetBridgeMessage,
@@ -35,6 +34,7 @@ import {
 import { DEFAULT_PHYSICS_CONFIG, Live2DPhysicsEngine } from './engine/physics';
 import { Live2DWebGLRenderer } from './engine/webglRenderer';
 import { AudioLipSyncAnalyzer, WebcamFaceTracker } from './engine/faceTracker';
+import { GesturePlayer } from './characters/gestures';
 import { AgentDriverEngine, agentCapabilities } from './engine/agentDriver';
 import { PetBridgeSocket } from './bridge/petBridgeClient';
 import { useI18n } from './i18n/translations';
@@ -131,6 +131,7 @@ export function PetApp() {
   const socketRef = useRef<PetBridgeSocket | null>(null);
   const agentDriverRef = useRef<AgentDriverEngine | null>(null);
   const agentExpression = useRef<string | null>(null);
+  const gestures = useLazyRef(() => new GesturePlayer());
   const characterIdRef = useRef(characterId);
   characterIdRef.current = characterId;
 
@@ -289,9 +290,16 @@ export function PetApp() {
     }
   }, []);
 
-  const handleSelectCharacterLocal = useCallback((nextId: string) => {
+  // Agent applyLook invokes character and expression hooks in the same turn.
+  // Send the combined choice once so Studio cannot echo a stale expression.
+  const pendingLook = useRef<PetBridgeMessage | null>(null);
+  const handleSelectCharacterLocal = useCallback((nextId: string, activeExpressionId?: string) => {
     setCharacterId(nextId);
-    socketRef.current?.send({ type: 'pet:character-changed', characterId: nextId });
+    if (!pendingLook.current) queueMicrotask(() => {
+      if (pendingLook.current) socketRef.current?.send(pendingLook.current);
+      pendingLook.current = null;
+    });
+    pendingLook.current = { type: 'pet:character-changed', characterId: nextId, activeExpressionId };
   }, []);
 
   // Initialize WebGL2 renderer once
@@ -381,6 +389,7 @@ export function PetApp() {
         rendererRef.current?.updatePartState(state.partStates);
       }
       if (state.manualParams) {
+        if (remoteFrameRef.current?.source === 'manual') remoteFrameRef.current = null;
         agentExpression.current = null;
         targetParamsRef.current = { ...createDefaultParams(), ...state.manualParams };
       }
@@ -410,14 +419,13 @@ export function PetApp() {
       (msg: PetBridgeMessage) => {
         if (msg.type === 'state:sync') {
           applySyncState(msg.state);
+        } else if (msg.type === 'studio:gesture') {
+          gestures.current.play(msg.id);
         } else if (msg.type === 'frame:params') {
           remoteFrameRef.current = msg.frame;
           if (msg.frame.source === 'manual' && !msg.frame.mouthOnly) {
-            for (const [k, v] of Object.entries(msg.frame.params)) {
-              if (typeof v === 'number') {
-                manualParamsRef.current[k as ParamId] = v;
-              }
-            }
+            // Commit the rest of the target expression before overriding the edited channels.
+            Object.assign(manualParamsRef.current, targetParamsRef.current, msg.frame.params);
             targetParamsRef.current = null;
           }
         } else if (msg.type === 'tracking:command') {
@@ -470,7 +478,8 @@ export function PetApp() {
         const preset = findExpression(expressionId, pack?.render.expressive === true && physicsConfigRef.current.expressive !== false);
         if (!preset) return;
         agentExpression.current = preset.id;
-        targetParamsRef.current = { ...manualParamsRef.current, ...preset.params };
+        targetParamsRef.current = { ...manualParamsRef.current, ...expressionPose(preset) };
+        handleSelectCharacterLocal(pack?.id ?? characterIdRef.current, preset.id);
       },
       onProps: (propsPatch) => {
         const next: PetPartStateMap = { ...partStatesRef.current };
@@ -769,6 +778,7 @@ export function PetApp() {
         }
       }
 
+      gestures.current.step(working, dt, expressive);
       const finalParams = physicsRef.current.update(
         dt,
         working,
@@ -776,6 +786,7 @@ export function PetApp() {
         allowAutoBlink
       );
       rendererRef.current?.render(finalParams, PET_RENDER_OPTIONS, agentDriverRef.current?.recording);
+      socketRef.current?.sendObsPose(finalParams, working, allowAutoBlink, !faceApplied && mode === 'cursor');
     };
 
     rafId = requestAnimationFrame(frame);

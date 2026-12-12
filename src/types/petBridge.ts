@@ -5,6 +5,7 @@ import type {
   TrackingMode,
   TrackingTelemetry,
 } from './live2d';
+import type { ObsLiveFrame } from './obsBridge.ts';
 
 export interface PetCharacterOption {
   id: string;
@@ -69,9 +70,12 @@ export type PetBridgeMessage =
   | { type: 'state:sync'; state: PetSyncState }
   | { type: 'tracking:command'; action: PetTrackingCommandAction }
   | { type: 'frame:params'; frame: PetLiveFrame }
+  | { type: 'studio:gesture'; id: string }
   | { type: 'pet:status'; status: PetRuntimeStatus }
   | { type: 'pet:telemetry'; telemetry: TrackingTelemetry }
-  | { type: 'pet:character-changed'; characterId: string }
+  | { type: 'pet:character-changed'; characterId: string; activeExpressionId?: string }
+  | { type: 'pet:mirror'; enabled: boolean; control?: boolean }
+  | { type: 'pet:pose'; frame: ObsLiveFrame }
   | { type: 'studio:connection'; connected: boolean }
   | { type: 'pet:command'; action: PetCommandAction };
 

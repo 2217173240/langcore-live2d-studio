@@ -54,6 +54,7 @@ import {
   unregisterRemoteCharacterPacks,
 } from './characters/registry';
 import { loadRigManifest } from './characters/loadRigManifest';
+import { GesturePlayer } from './characters/gestures';
 import { applyTrackedPose, clampIntensity, expressionLabel, expressionPose, findExpression } from './characters/expressions';
 import { countWornOutfitAccessories, resolveOutfitAccessoryIds } from './characters/outfitAccessories';
 import {
@@ -623,6 +624,7 @@ export function App() {
     : undefined;
   const pendingStageTheme = useLazyRef(() => new URLSearchParams(window.location.search).get('stageTheme'));
   const [activeMotionKey, setActiveMotionKey] = useState<string | null>(null);
+  const gestures = useLazyRef(() => new GesturePlayer());
   const activePluginMotionRef = useRef<{
     key: string;
     sample: ReturnType<typeof compileAgentKeyframes>;
@@ -968,6 +970,20 @@ export function App() {
   const handleUndo = useCallback(() => moveHistory(true), [moveHistory]);
   const handleRedo = useCallback(() => moveHistory(false), [moveHistory]);
 
+  const selectExpression = useCallback((id: string, amount?: number, record = true, characterId?: string) => {
+    // A single Agent command may change character and expression before React commits the switch.
+    const pack = findCharacterPack(characterId ?? targetCharacterIdRef.current);
+    const preset = findExpression(id, pack?.render.expressive === true && physicsConfigRef.current.expressive !== false);
+    if (!preset) return;
+    if (record) pushHistory(expressionLabel(preset, localeRef.current, messagesRef.current.exprNames),
+      amount == null ? undefined : 'expression/strength');
+    const params = expressionPose(preset, amount);
+    setActiveExpressionId(id, amount);
+    targetExprRef.current = params;
+    if (petOpenRef.current) Object.assign(manualParamsRef.current, params);
+    pushSharedControl({ expressionId: id, expressionStrength: clampIntensity(amount) });
+  }, [manualParamsRef, pushHistory, pushSharedControl, setActiveExpressionId]);
+
   const buildPetSyncState = useCallback(
     (overrides?: Partial<PetSyncState>): PetSyncState => ({
       characterId: targetCharacterId,
@@ -1038,10 +1054,11 @@ export function App() {
             suppressNextCharSyncRef.current = true;
             setTargetCharacterId(matched.id);
           }
-        } else if (msg.type === 'pet:telemetry') {
-          if (petOpenRef.current) {
-            setTelemetry(msg.telemetry);
-          }
+          if (matched && msg.activeExpressionId) selectExpression(msg.activeExpressionId, 1, false, matched.id);
+        } else if (msg.type === 'pet:pose' && petOpenRef.current && obsIsPrimaryRef.current && obsCountRef.current > 0) {
+          obsSocketRef.current?.sendFrame(msg.frame);
+        } else if (msg.type === 'pet:telemetry' && petOpenRef.current) {
+          setTelemetry(msg.telemetry);
         }
       });
       petSocketRef.current = sock;
@@ -1056,7 +1073,12 @@ export function App() {
       petSocketRef.current?.dispose();
       petSocketRef.current = null;
     };
-  }, [isObsMode, restorePrivacyMode]);
+  }, [isObsMode, restorePrivacyMode, selectExpression]);
+
+  useEffect(() => {
+    const subscribed = petStatus.open && obsBridgeStatus.obsCount > 0 && obsBridgeStatus.isPrimary === true;
+    petSocketRef.current?.setObsMirror(subscribed, castGuestCount > 0);
+  }, [petBridgeChecked, petStatus.open, obsBridgeStatus.obsCount, obsBridgeStatus.isPrimary, castGuestCount]);
 
   useEffect(() => {
     const wasOpen = prevPetOpenForSyncRef.current;
@@ -1866,6 +1888,8 @@ export function App() {
         }
       }
 
+      gestures.current.step(working, dt, expressive && !isPetOpen);
+
       // Active declarative / sandbox plugin motion timeline
       const pluginMotion = activePluginMotionRef.current;
       if (!isPetOpen && pluginMotion) {
@@ -2478,19 +2502,6 @@ export function App() {
     handleChangeMode('webcam');
   }, [applyTrackingConfigPatch, handleChangeMode, handleChangeTrackingSource]);
 
-  const selectExpression = useCallback((id: string, amount?: number, record = true, characterId?: string) => {
-    // A single Agent command may change character and expression before React commits the switch.
-    const pack = findCharacterPack(characterId ?? targetCharacterIdRef.current);
-    const preset = findExpression(id, pack?.render.expressive === true && physicsConfigRef.current.expressive !== false);
-    if (!preset) return;
-    if (record) pushHistory(expressionLabel(preset, localeRef.current, messagesRef.current.exprNames),
-      amount == null ? undefined : 'expression/strength');
-    const params = expressionPose(preset, amount);
-    setActiveExpressionId(id, amount);
-    targetExprRef.current = params;
-    if (petOpenRef.current) Object.assign(manualParamsRef.current, params);
-    pushSharedControl({ expressionId: id, expressionStrength: clampIntensity(amount) });
-  }, [manualParamsRef, pushHistory, pushSharedControl, setActiveExpressionId]);
   const handleSelectExpression = useCallback(
     (id: string, amount?: number) => selectExpression(id, amount), [selectExpression]
   );
@@ -2502,6 +2513,11 @@ export function App() {
       selectExpression('default', 1, false);
     }
   }, [activeExpressionId, capabilities.articulation, isObsMode, shownCharacterId, targetCharacterId, selectExpression]);
+
+  const playGesture = useCallback((id: string) => {
+    if (petOpenRef.current) petSocketRef.current?.send({ type: 'studio:gesture', id });
+    else gestures.current.play(id);
+  }, [gestures]);
 
   const handleSelectVowel = useCallback((vowel: VowelPreset) => {
     pushHistory(t.vowels + ' · ' + (vowel.id === 'REST' ? t.vowelRest : vowel.id));
@@ -2565,11 +2581,12 @@ export function App() {
     manualParamsRef.current = def;
     targetExprRef.current = null;
     physicsRef.current.reset();
+    playGesture('');
     setActiveExpressionId('default', 1, 'REST');
     pushSharedControl({ expressionId: 'default', expressionStrength: 1 });
     uiParams.publish(def);
     showToast(t.toastParamsReset, { canUndo: true });
-  }, [manualParamsRef, physicsRef, pushHistory, pushSharedControl, showToast, t.reset, t.toastParamsReset]);
+  }, [manualParamsRef, physicsRef, playGesture, pushHistory, pushSharedControl, showToast, t.reset, t.toastParamsReset]);
 
   const handleResetView = useCallback(() => {
     setRenderOptions((p) => ({
@@ -2992,9 +3009,11 @@ export function App() {
             setTargetCharacterId(syncedPack.id);
           }
           if (ctrl.expressionId) {
-            setActiveExpressionId(ctrl.expressionId, ctrl.expressionStrength);
-            const preset = findExpression(ctrl.expressionId);
-            if (preset) targetExprRef.current = expressionPose(preset, ctrl.expressionStrength);
+            const pack = syncedPack ?? findCharacterPack(targetCharacterIdRef.current);
+            const enabled = pack?.render.expressive === true && physicsConfigRef.current.expressive !== false;
+            const preset = findExpression(ctrl.expressionId, enabled) ?? EXPRESSION_PRESETS[0];
+            setActiveExpressionId(preset.id, ctrl.expressionStrength);
+            targetExprRef.current = expressionPose(preset, ctrl.expressionStrength);
           }
           if (ctrl.partVisibility && typeof ctrl.partVisibility === 'object') {
             const visPatch = ctrl.partVisibility;
@@ -4143,6 +4162,7 @@ export function App() {
   };
   const dockActions = {
     expressionStrength: capabilities.articulation ? strength : undefined,
+    onPlayGesture: capabilities.articulation ? playGesture : undefined,
     ...expressionActions, activeVowelId, onSelectVowel: handleSelectVowel, trackingConfig,
     onChangeTrackingConfig: handleChangeTrackingConfig, telemetry, webcamActive, cameraStarting,
     onToggleCamera: handleToggleCamera, onCalibrate: handleCalibrate, audioStarting, videoRef, overlayCanvasRef,

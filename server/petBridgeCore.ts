@@ -1,4 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { expressionPose, findExpression } from '../src/characters/expressions.ts';
+import { PARAM_DEFINITIONS, type ParamValues } from '../src/types/live2d.ts';
+import { OBS_FRAME_BACKLOG_BYTES, OBS_PARAM_ORDER } from '../src/types/obsBridge.ts';
 import type {
   PetBridgeMessage,
   PetCommandAction,
@@ -8,6 +11,7 @@ import type {
 
 export interface WsLike {
   readyState: number;
+  readonly bufferedAmount?: number;
   send(data: string): void;
   on(event: 'message', cb: (data: Buffer | string) => void): void;
   on(event: 'close', cb: () => void): void;
@@ -102,9 +106,14 @@ function safeSend(ws: WsLike, msg: PetBridgeMessage): void {
   }
 }
 
+function validPose(values: unknown): values is number[] {
+  return Array.isArray(values) && values.length > 0 && values.length <= OBS_PARAM_ORDER.length && values.every(Number.isFinite);
+}
+
 export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore {
   const studioClients = new Set<WsLike>();
   const petClients = new Set<WsLike>();
+  const mirrors = new Map<WsLike, boolean>();
 
   let cachedState: PetSyncState | null = null;
   let visible = true;
@@ -137,7 +146,13 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     broadcastTo(studioClients, { type: 'pet:status', status: getStatus() });
   }
 
+  function mirrorRequest(): PetBridgeMessage {
+    return { type: 'pet:mirror', enabled: mirrors.size > 0, control: [...mirrors.values()].some(Boolean) };
+  }
+
   function notifyProcessExited(): void {
+    mirrors.clear();
+    broadcastTo(petClients, mirrorRequest());
     visible = false;
     clickThroughLocked = false;
     webcamActive = false;
@@ -158,6 +173,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
         safeSend(ws, { type: 'state:sync', state: cachedState });
       }
       safeSend(ws, { type: 'studio:connection', connected: studioClients.size > 0 });
+      if (mirrors.size) safeSend(ws, mirrorRequest());
     }
 
     ws.on('message', (raw) => {
@@ -170,7 +186,12 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
       if (!msg || typeof msg.type !== 'string') return;
 
       if (role === 'studio') {
-        if (msg.type === 'state:sync') {
+        if (!studioClients.has(ws)) return;
+        if (msg.type === 'pet:mirror') {
+          if (msg.enabled === true) mirrors.set(ws, msg.control === true);
+          else if (!mirrors.delete(ws)) return;
+          broadcastTo(petClients, mirrorRequest());
+        } else if (msg.type === 'state:sync') {
           const prevWebcam = cachedState?.webcamEnabled;
           const prevAudio = cachedState?.audioLipSyncEnabled;
           cachedState = {
@@ -184,11 +205,40 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
           };
           characterId = msg.state.characterId || characterId;
           broadcastTo(petClients, msg);
+        } else if (msg.type === 'studio:gesture') {
+          // Transient actions must not replay on reconnect.
+          if (typeof msg.id === 'string' && msg.id.length <= 64) broadcastTo(petClients, { type: msg.type, id: msg.id });
         } else if (msg.type === 'tracking:command' || msg.type === 'frame:params') {
+          if (msg.type === 'frame:params') {
+            const frame = msg.frame;
+            if (!frame?.params) return;
+            if (frame.source === 'manual' && !frame.mouthOnly) {
+              const patch: Partial<ParamValues> = {};
+              for (const { id, min, max, readOnlyPhysics } of PARAM_DEFINITIONS) {
+                const value = frame.params[id];
+                if (!readOnlyPhysics && typeof value === 'number' && value >= min && value <= max) patch[id] = value;
+              }
+              if (!Object.keys(patch).length) return;
+              frame.params = patch;
+              if (cachedState) cachedState.manualParams = { ...cachedState.manualParams, ...patch };
+            }
+          }
           broadcastTo(petClients, msg);
         }
       } else {
-        if (msg.type === 'pet:status') {
+        if (!petClients.has(ws)) return;
+        if (msg.type === 'pet:pose') {
+          const frame = msg.frame;
+          if (!mirrors.size || !validPose(frame?.params) || !Number.isFinite(frame.ts)) return;
+          const { params, ts, control, allowAutoBlink, lookAtCursor } = frame;
+          // Forward only numeric controls and the clock, never device data or arbitrary fields.
+          for (const [studio, cast] of mirrors) {
+            if ((studio.bufferedAmount ?? 0) > OBS_FRAME_BACKLOG_BYTES) continue;
+            safeSend(studio, { type: 'pet:pose', frame: cast && validPose(control)
+              ? { params, ts, control, allowAutoBlink: allowAutoBlink !== false, lookAtCursor: lookAtCursor === true }
+              : { params, ts } });
+          }
+        } else if (msg.type === 'pet:status') {
           visible = msg.status.visible;
           clickThroughLocked = msg.status.clickThroughLocked;
           characterId = msg.status.characterId || characterId;
@@ -205,7 +255,12 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
         } else if (msg.type === 'pet:character-changed') {
           characterId = msg.characterId;
           if (cachedState) {
-            cachedState = { ...cachedState, characterId: msg.characterId };
+            cachedState.characterId = characterId;
+            const preset = msg.activeExpressionId && findExpression(msg.activeExpressionId, true);
+            if (preset) {
+              cachedState.activeExpressionId = preset.id;
+              cachedState.manualParams = { ...cachedState.manualParams, ...expressionPose(preset) };
+            }
           }
           broadcastTo(studioClients, msg);
           broadcastStatus();
@@ -217,7 +272,8 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
 
     const onDisconnect = () => {
       if (role === 'studio') {
-        studioClients.delete(ws);
+        if (!studioClients.delete(ws)) return;
+        if (mirrors.delete(ws)) broadcastTo(petClients, mirrorRequest());
         if (studioClients.size === 0) {
           broadcastTo(petClients, { type: 'studio:connection', connected: false });
         }
@@ -227,9 +283,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     };
 
     ws.on('close', onDisconnect);
-    ws.on('error', () => {
-      onDisconnect();
-    });
+    ws.on('error', onDisconnect);
   }
 
   async function handleHttpRequest(
@@ -292,11 +346,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     if (req.method === 'POST' && pathname === '/api/pet/close') {
       broadcastTo(petClients, { type: 'pet:command', action: 'quit' });
       await launcher.close();
-      visible = false;
-      clickThroughLocked = false;
-      webcamActive = false;
-      audioActive = false;
-      broadcastStatus();
+      notifyProcessExited();
       sendJson(res, 200, { ok: true, status: getStatus() });
       return true;
     }
@@ -343,6 +393,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     for (const c of petClients) c.close?.();
     studioClients.clear();
     petClients.clear();
+    mirrors.clear();
   }
 
   return {

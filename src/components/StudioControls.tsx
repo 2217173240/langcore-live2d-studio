@@ -11,6 +11,7 @@ import { StudioSlider } from './StudioSlider';
 import { PARAM_GROUP_ORDER } from './studioPanelModel';
 import { useStudioExtras } from './studioI18nExtras';
 import { EXTRA_EXPRESSIONS, findExpression } from '../characters/expressions';
+import { GESTURES } from '../characters/gestures';
 
 const LayerEditor = lazyTool(async () => (await import('./StudioEditors')).LayerEditor);
 const PhysicsEditor = lazyTool(async () => (await import('./StudioEditors')).PhysicsEditor);
@@ -36,6 +37,7 @@ export interface ExpressionProps {
   activeExpressionId: string;
   onSelectExpression: (id: string, strength?: number) => void;
   expressionStrength?: number;
+  onPlayGesture?: (id: string) => void;
   activeVowelId: VowelPreset['id'] | null;
   onSelectVowel: (vowel: VowelPreset) => void;
   characterProps: readonly CharacterPropSpec[];
@@ -72,6 +74,23 @@ const inactive = { ...surface, border: outline };
 const expression = { ...primary, border: '1px solid var(--md-sys-color-primary)' };
 const vowel = { ...secondary, border: '1px solid var(--md-sys-color-secondary)' };
 const accessory = { ...tertiary, border: '1px solid var(--md-sys-color-tertiary)' };
+
+export function GestureMenu({ play }: { play: ExpressionProps['onPlayGesture'] }) {
+  const { locale } = useI18n();
+  if (!play) return null;
+  const [label, stop] = {
+    'zh-CN': ['动作', '停止动作'], 'zh-TW': ['動作', '停止動作'], en: ['Gestures', 'Stop gesture'],
+    ja: ['モーション', '停止'], ko: ['동작', '동작 중지'],
+  }[locale];
+  return (
+    <select aria-label={label} value="" onChange={event => play(event.target.value === 'stop' ? '' : event.target.value)}
+      style={inactive} className="h-7 w-[5.75rem] min-w-0 cursor-pointer rounded-[10px] px-1.5 text-[12px]">
+      <option value="" disabled>{label}</option>
+      {GESTURES.map(g => <option key={g.id} value={g.id}>{g.labels[locale]}</option>)}
+      <option value="stop">{stop}</option>
+    </select>
+  );
+}
 
 // Exclude telemetry and unrelated panel state from the memoized subtree.
 export function ExpressionControls({ controls, mobile = false }: { controls: ExpressionProps; mobile?: boolean }) {
