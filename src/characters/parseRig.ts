@@ -6,41 +6,71 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-function asNumber(v: unknown, field: string): number {
+function fieldName(field: string, index?: number) {
+  return index === undefined ? field : `parts[${index}].${field}`;
+}
+
+function asNumber(v: unknown, field: string, index?: number): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) {
-    throw new Error(`Invalid numeric field "${field}" in rig.json`);
+    throw new Error(`Invalid numeric field "${fieldName(field, index)}" in rig.json`);
   }
   return v;
 }
 
-function asString(v: unknown, field: string): string {
+function asString(v: unknown, field: string, index?: number): string {
   if (typeof v !== 'string' || v.length === 0) {
-    throw new Error(`Invalid string field "${field}" in rig.json`);
+    throw new Error(`Invalid string field "${fieldName(field, index)}" in rig.json`);
   }
   return v;
 }
 
-function asPair(v: unknown, field: string): [number, number] {
+function asPair(v: unknown, field: string, index?: number): [number, number] {
   if (!Array.isArray(v) || v.length < 2) {
-    throw new Error(`Invalid coordinate pair "${field}" in rig.json`);
+    throw new Error(`Invalid coordinate pair "${fieldName(field, index)}" in rig.json`);
   }
-  return [asNumber(v[0], `${field}[0]`), asNumber(v[1], `${field}[1]`)];
+  if (Number.isFinite(v[0]) && Number.isFinite(v[1])) return [v[0], v[1]];
+  return [asNumber(v[0], `${field}[0]`, index), asNumber(v[1], `${field}[1]`, index)];
 }
 
 function toCanvasPixels(pair: [number, number], width: number, height: number): [number, number] {
   if (pair[0] <= 1.5 && pair[1] <= 1.5) {
     return [pair[0] * width, pair[1] * height];
   }
-  return [pair[0], pair[1]];
+  return pair;
 }
 
 const VALID_GROUPS = new Set<Live2DPartMeta['group']>(['hair', 'head', 'face', 'accessory', 'body']);
 
-function fnv1aHash(str: string): string {
-  let h = 0x811c9dc5;
+function hashText(h: number, str: string): number {
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
+  }
+  return h;
+}
+
+// Stream the original FNV-1a input in field order without assembling a second copy of the rig.
+function hashField(h: number, separator: string, value: number | string): number {
+  return hashText(Math.imul(h ^ separator.charCodeAt(0), 0x01000193), String(value));
+}
+
+function hashParts(header: string, parts: Live2DPartMeta[]): string {
+  let h = hashText(0x811c9dc5, header);
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i], b = p.bounds;
+    h = hashField(h, i ? '|' : '#', p.id);
+    h = hashField(h, ':', p.zIndex);
+    h = hashField(h, ':', b.x);
+    h = hashField(h, ',', b.y);
+    h = hashField(h, ',', b.w);
+    h = hashField(h, ',', b.h);
+    h = hashField(h, ':', p.pivot[0].toFixed(1));
+    h = hashField(h, ',', p.pivot[1].toFixed(1));
+    h = hashField(h, ':', p.meshCols);
+    h = hashField(h, 'x', p.meshRows);
+    h = hashField(h, ':', p.src);
+    h = hashField(h, ':', p.clipBy ?? '');
+    if (p.grip) h = hashField(h, ':', `${p.grip.part}@${p.grip.at.join(',')}`);
   }
   return (h >>> 0).toString(16).padStart(8, '0');
 }
@@ -220,27 +250,15 @@ export function parseRigManifest(
     throw new Error(`rig.json canvas dimensions exceed limit (${options.maxCanvasDim}px)`);
   }
 
+  const point = (pair: [number, number]) =>
+    schema === 2 ? pair : toCanvasPixels(pair, canvasWidth, canvasHeight);
   const rawHead = asPair(raw.headPivot, 'headPivot');
-  const headPivot: [number, number] =
-    schema === 2 ? rawHead : toCanvasPixels(rawHead, canvasWidth, canvasHeight);
-
-  const rawNeck = raw.neckPivot ? asPair(raw.neckPivot, 'neckPivot') : null;
-  const neckPivot: [number, number] = rawNeck
-    ? schema === 2
-      ? rawNeck
-      : toCanvasPixels(rawNeck, canvasWidth, canvasHeight)
-    : [canvasWidth * 0.5, canvasHeight * 0.358];
-
-  const rawEyeL = asPair(raw.eyeLCenter, 'eyeLCenter');
-  const rawEyeR = asPair(raw.eyeRCenter, 'eyeRCenter');
-  const rawMouth = asPair(raw.mouthCenter, 'mouthCenter');
-
-  const eyeLCenter: [number, number] =
-    schema === 2 ? rawEyeL : toCanvasPixels(rawEyeL, canvasWidth, canvasHeight);
-  const eyeRCenter: [number, number] =
-    schema === 2 ? rawEyeR : toCanvasPixels(rawEyeR, canvasWidth, canvasHeight);
-  const mouthCenter: [number, number] =
-    schema === 2 ? rawMouth : toCanvasPixels(rawMouth, canvasWidth, canvasHeight);
+  const headPivot = point(rawHead);
+  const neckPivot: [number, number] = raw.neckPivot
+    ? point(asPair(raw.neckPivot, 'neckPivot')) : [canvasWidth * 0.5, canvasHeight * 0.358];
+  const eyeLCenter = point(asPair(raw.eyeLCenter, 'eyeLCenter'));
+  const eyeRCenter = point(asPair(raw.eyeRCenter, 'eyeRCenter'));
+  const mouthCenter = point(asPair(raw.mouthCenter, 'mouthCenter'));
 
   if (!Array.isArray(raw.parts) || raw.parts.length === 0) {
     throw new Error('rig.json must include a non-empty parts array');
@@ -256,18 +274,18 @@ export function parseRigManifest(
     if (!isRecord(entry)) {
       throw new Error(`Invalid part entry at index ${idx}`);
     }
-    const id = asString(entry.id, `parts[${idx}].id`);
+    const id = asString(entry.id, 'id', idx);
     const name = typeof entry.name === 'string' && entry.name ? entry.name : id;
     const nameZh = typeof entry.nameZh === 'string' && entry.nameZh ? entry.nameZh : name;
-    const groupRaw = asString(entry.group, `parts[${idx}].group`) as Live2DPartMeta['group'];
+    const groupRaw = asString(entry.group, 'group', idx) as Live2DPartMeta['group'];
     if (!VALID_GROUPS.has(groupRaw)) {
       throw new Error(`Invalid part group "${groupRaw}" on "${id}"`);
     }
-    const zIndex = asNumber(entry.zIndex, `parts[${idx}].zIndex`);
-    const rawPivot = asPair(entry.pivot, `parts[${idx}].pivot`);
-    const meshCols = Math.max(1, Math.round(asNumber(entry.meshCols, `parts[${idx}].meshCols`)));
-    const meshRows = Math.max(1, Math.round(asNumber(entry.meshRows, `parts[${idx}].meshRows`)));
-    const rawPartSrc = asString(entry.src, `parts[${idx}].src`);
+    const zIndex = asNumber(entry.zIndex, 'zIndex', idx);
+    const rawPivot = asPair(entry.pivot, 'pivot', idx);
+    const meshCols = Math.max(1, Math.round(asNumber(entry.meshCols, 'meshCols', idx)));
+    const meshRows = Math.max(1, Math.round(asNumber(entry.meshRows, 'meshRows', idx)));
+    const rawPartSrc = asString(entry.src, 'src', idx);
     const src = options?.assetBaseUrl
       ? resolveRemotePartSrc(rawPartSrc, options.assetBaseUrl)
       : rawPartSrc;
@@ -276,15 +294,15 @@ export function parseRigManifest(
       throw new Error(`Invalid bounds on part "${id}"`);
     }
     const bounds = {
-      x: asNumber(entry.bounds.x, `parts[${idx}].bounds.x`),
-      y: asNumber(entry.bounds.y, `parts[${idx}].bounds.y`),
-      w: Math.max(1, asNumber(entry.bounds.w, `parts[${idx}].bounds.w`)),
-      h: Math.max(1, asNumber(entry.bounds.h, `parts[${idx}].bounds.h`)),
+      x: asNumber(entry.bounds.x, 'bounds.x', idx),
+      y: asNumber(entry.bounds.y, 'bounds.y', idx),
+      w: Math.max(1, asNumber(entry.bounds.w, 'bounds.w', idx)),
+      h: Math.max(1, asNumber(entry.bounds.h, 'bounds.h', idx)),
     };
 
     let pivotPx: [number, number];
     if (schema === 2 || rawPivot[0] > 1.5 || rawPivot[1] > 1.5) {
-      pivotPx = [rawPivot[0], rawPivot[1]];
+      pivotPx = rawPivot;
     } else if (legacyLocalPivots) {
       pivotPx = [bounds.x + rawPivot[0] * bounds.w, bounds.y + rawPivot[1] * bounds.h];
     } else {
@@ -313,8 +331,8 @@ export function parseRigManifest(
       if (!isRecord(grip) || !Array.isArray(grip.at) || grip.at.length !== 2) {
         throw new Error(`Invalid grip on part "${id}"`);
       }
-      const part = asString(grip.part, `parts[${idx}].grip.part`);
-      const at = asPair(grip.at, `parts[${idx}].grip.at`);
+      const part = asString(grip.part, 'grip.part', idx);
+      const at = asPair(grip.at, 'grip.at', idx);
       if (part === id || Math.hypot(at[0] - pivotPx[0], at[1] - pivotPx[1]) < 1e-3) {
         throw new Error(`Invalid grip on part "${id}": target and anchor must be distinct from the part and pivot`);
       }
@@ -345,16 +363,7 @@ export function parseRigManifest(
 
   parts.sort((a, b) => a.zIndex - b.zIndex);
 
-  const bust = resolveRigBust(
-    raw.bust,
-    schema,
-    canvasWidth,
-    canvasHeight,
-    neckPivot,
-    eyeLCenter,
-    eyeRCenter,
-    parts
-  );
+  const bust = resolveRigBust(raw.bust, schema, canvasWidth, canvasHeight, neckPivot, eyeLCenter, eyeRCenter, parts);
 
   const hashPayload = [
     packId,
@@ -364,13 +373,12 @@ export function parseRigManifest(
     headPivot.join(','),
     neckPivot.join(','),
     bust ? `${bust.left.join(',')}|${bust.right.join(',')}|${bust.radius.join(',')}|${bust.amount}` : 'nobust',
-    parts.map((p) => `${p.id}:${p.zIndex}:${p.bounds.x},${p.bounds.y},${p.bounds.w},${p.bounds.h}:${p.pivot[0].toFixed(1)},${p.pivot[1].toFixed(1)}:${p.meshCols}x${p.meshRows}:${p.src}:${p.clipBy ?? ''}${p.grip ? `:${p.grip.part}@${p.grip.at.join(',')}` : ''}`).join('|'),
   ].join('#');
 
   return {
     schema: 2,
     packId,
-    contentHash: fnv1aHash(hashPayload),
+    contentHash: hashParts(hashPayload, parts),
     modelName,
     version,
     canvasWidth,

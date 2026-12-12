@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { characterPreload } from './characterPreload';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { vtsIphoneBridgePlugin } from '../scripts/vtsIphoneBridgePlugin.mjs';
@@ -12,6 +13,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    characterPreload(),
     vtsIphoneBridgePlugin(),
     petBridgePlugin(),
     obsBridgePlugin(),
