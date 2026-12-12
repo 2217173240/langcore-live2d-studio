@@ -41,9 +41,8 @@
   padding: 0;
   text-decoration: none;
 }
-.sar-root button:hover,
 .sar-root a:hover {
-  color: var(--sar-a);
+  text-decoration: underline;
 }
 .sar-root button:disabled {
   cursor: wait;
@@ -288,8 +287,9 @@
   color: var(--md-sys-color-on-primary) !important;
   background: var(--sar-a) !important;
 }
-.sar-primary:hover {
-  filter: brightness(1.1);
+.sar-root :is(.sar-play, .sar-primary):hover {
+  background: color-mix(in srgb, var(--sar-a) 92%, var(--md-sys-color-on-primary)) !important;
+  color: var(--md-sys-color-on-primary) !important;
 }
 .sar-msg {
   color: var(--md-sys-color-error);
