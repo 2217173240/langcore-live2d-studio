@@ -154,6 +154,52 @@ def eye_opening(c, objects, side):
             copies.append({"op": "copy", "target": target, "from": key, "key": {**key, pid: 1.25}})
     c.edit("keyform_apply", changes=copies)
     c.edit("rig_deform", changes=moves)
+    # A closed eyelash can still expose the iris through its deformed mask. Fade the existing
+    # gaze group and eye white together, without overwriting the glint, star or gaze channels.
+    eye = "eye_" + side + "_"
+    owned = {o["name"]: o for o in objects if o["name"].startswith(eye)}
+    parent = owned[eye + "iris"]["parentId"]
+    if {o["name"] for o in objects if o.get("parentId") == parent} != {
+            eye + part for part in ("iris", "highlight_main", "highlight_sub", "starry")}:
+        raise ValueError("Unexpected gaze group for " + side)
+    aperture = [(0, 0), (0.06, 0), (0.085, 0.08), (0.11, 0.46), (0.135, 0.89), (0.15, 1), (1.25, 1)]
+    c.edit("keyform_apply", changes=[
+        {"op": "set", "target": obj, "key": {pid: x}, "channels": {"opacity": a}}
+        for obj in ("warp:" + parent, owned[eye + "sclera"]["target"]) for x, a in aperture])
+
+
+def seal_lips(c, meshes, objects):
+    # PSD2Live's generated Funnel blend also forces the cavity open, even at jaw zero.
+    # Replace it in this new project only, preserving the public ID, range and neutral value.
+    funnel = "ParamMouthFunnel"
+    regular = next(o["parentId"] for o in objects if o["target"] == "mesh:" + meshes["mouth_cavity"])
+    c.edit("parameter_delete", parameter_id=funnel)
+    c.edit("author_axis", parameter={"id": funnel, "name": "嘴 漏斗口", "min": 0, "max": 1, "default": 0,
+                                      "kind": "blend_shape"}, summary="Narrow the lips without opening the jaw", shapes=[
+        {"target": "warp:" + regular, "value": 1, "operations": [stretch(0.66, 1.15)]},
+        {"target": "mesh:" + meshes["mouth_closed"], "value": 1, "operations": [stretch(0.68, 1)]}])
+    # Full lip contact takes priority over live jaw and pout input. Keep pressure continuous
+    # across the neutral mouth and the pre-existing manual split-lip channel.
+    press = "ParamLipPress"
+    fade = [(0, 0), (0.75, 0), (0.90, 0.28), (0.96, 0.78), (1, 1)]
+    shapes, changes = [], []
+    for label, layers in [("舌齿闭合", ["mouth_cavity", "mouth_teeth", "mouth_tongue", "mouth_lip_open"]),
+                          ("收唇闭合", ["mouth_pout"]), ("闭口压唇", ["mouth_closed"])]:
+        group = c.edit("rig_create_warp", name=label, targets=["mesh:" + meshes[n] for n in layers],
+                       rows=2, columns=2, fit_local=False)["target"]
+        closed = layers[0] == "mouth_closed"
+        shapes.append({"target": group, "value": 1, "operations": [stretch(1.13, 0.66) if closed else stretch(1.08, 0.5)]})
+        if not closed:
+            changes += [{"op": "set", "target": group, "key": {press: p}, "channels": {"opacity": 1 - a}}
+                        for p, a in fade]
+    c.edit("author_axis", parameter={"id": press}, summary="Press open and closed lips", shapes=shapes)
+    c.edit("keyform_apply", changes=changes)
+    for p, a in fade[1:]:
+        c.edit("keyform_apply", changes=[
+            {"op": "set", "target": "mesh:" + meshes["mouth_closed"],
+             "key": {"ParamMouthOpenY": jaw, "ParamMouthPressLipOpen": split, press: p},
+             "channels": {"opacity": 1 if not jaw and split <= 0 else a}}
+            for jaw in (0, 0.05, 1) for split in (-1, 0, 1)])
 
 
 def add_controls(c, m, src):
@@ -203,8 +249,7 @@ def add_controls(c, m, src):
     c.edit("keyform_apply", changes=colors)
     axis("ParamLowerBite", [shape("mouth_teeth", lift(-0.30))])
     axis("ParamTongueUp", [shape("mouth_tongue", lift(0.25))])
-    axis("ParamLipPress", [shape("mouth_closed", stretch(1.13, 0.66)), shape("mouth_lip_open", stretch(1.08, 0.7)),
-                           shape("mouth_cavity", stretch(1.08, 0.7))])
+    c.edit("parameter_create", parameter_id="ParamLipPress", name="ParamLipPress", min=0, max=1, default=0)
     for side, border in [("L", 0.5), ("R", -0.5)]:
         axis("ParamMouthSmile" + side, [
             shape(layer, lift(0.17), selection={"rect": [border, -0.5, border + 1, 1.5], "feather": 0.46})
@@ -248,6 +293,7 @@ def add_controls(c, m, src):
     if extremes:
         c.edit("keyform_apply", changes=extremes)
         c.edit("rig_deform", changes=tuck)
+    seal_lips(c, m, objects)
 
 
 def build(c, src, out):
