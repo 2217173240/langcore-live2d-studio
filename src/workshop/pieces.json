@@ -320,5 +320,37 @@
       "ja": "綾瀬沙季・48レイヤーの制作記録",
       "ko": "아야세 사키 · 48개 레이어 제작기"
     }
+  },
+  {
+    "id": "marisa1130-elysia",
+    "platform": "bilibili",
+    "cover": "marisa1130-elysia.jpg",
+    "coverRatio": 1.6,
+    "href": "https://t.bilibili.com/1280860815074787381",
+    "author": "marisa1130",
+    "date": "2026-12-12",
+    "title": {
+      "zh-CN": "爱莉希雅 · 42 层",
+      "zh-TW": "愛莉希雅 · 42 層",
+      "en": "Elysia · 42 Layers",
+      "ja": "エリシア · 42レイヤー",
+      "ko": "엘리시아 · 레이어 42개"
+    }
+  },
+  {
+    "id": "sutiessss-whale",
+    "platform": "x",
+    "cover": "sutiessss-whale.jpg",
+    "coverRatio": 1,
+    "href": "https://x.com/SUTIESSSS/status/2131750677089300694",
+    "author": "@SUTIESSSS",
+    "date": "2026-12-12",
+    "title": {
+      "zh-CN": "小鲸鱼 · 50 个部件",
+      "zh-TW": "小鯨魚 · 50 個部件",
+      "en": "Little Whale · 50 Parts",
+      "ja": "子クジラ · 50パーツ",
+      "ko": "아기 고래 · 파츠 50개"
+    }
   }
 ]
