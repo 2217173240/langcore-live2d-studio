@@ -1722,7 +1722,7 @@ export function App() {
       }
 
       if (audioActiveRef.current) {
-        const lip = audioInput.getMouthOpen();
+        const lip = audioInput.getMouthOpen(dt);
         if (lip > 0.03) {
           working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, lip);
         }

@@ -286,12 +286,14 @@ export class AudioLipSyncAnalyzer extends MediaCapture {
     this.smoothVol = 0;
   }
 
-  public getMouthOpen(): number {
+  public getMouthOpen(dt = 1 / 60): number {
     if (!this.analyser || !this.data) return 0;
+    if (!Number.isFinite(dt) || dt <= 0) return this.smoothVol;
     this.analyser.getByteTimeDomainData(this.data);
     const rms = rmsAmplitude(this.data);
     const raw = clamp((rms - 0.018) * 6.5);
-    this.smoothVol += (raw - this.smoothVol) * 0.38;
+    // Retain the original 38% response at 60 Hz across display and background rates.
+    this.smoothVol += (raw - this.smoothVol) * (1 - 0.62 ** (60 * dt));
     return this.smoothVol;
   }
 }
