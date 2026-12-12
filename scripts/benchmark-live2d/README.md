@@ -27,3 +27,16 @@ node scripts/benchmark-live2d/run.mjs --quick --live --parts all --size 1920x108
 - `--verify --base <旧仓库> --parts all --size 480x640` 用两套引擎依次载入相同的原版角色，按旧版参数定义逐项施加极值并复位。仅在独立验图页面固定效果时间，以覆盖尾部和眼睛闪光。各画面读取全部 RGBA、透明覆盖和 SHA-256。任一画面不同或 WebGL 报错即失败。此模式只做画面回归，不做计时。
 
 正式比较须复核运行环境、实际工作量和输出画质。差异小于轮间波动时记录为无法区分。脚本只测渲染器和物理，完整 Studio、摄像头推理、OBS 和游戏同跑需单独验收。
+
+## 源码与生产入口
+
+各版本分别安装锁文件依赖并执行 `npm run build -- --manifest`。在同一 Node、TypeScript、zlib 环境运行当前脚本，保留两份 JSON 和版本号。文件名必须未被占用。
+
+```sh
+node scripts/benchmark-live2d/measure-code.mjs ../studio-base base-size.json
+node scripts/benchmark-live2d/measure-code.mjs . candidate-size.json src/characters/loadRigManifest.ts src/hooks/useLazyRef.ts
+```
+
+- 统计核心 `src/App.tsx`、`src/engine/` 和末尾列出的迁移文件，同时独立统计整个 `src` 下 JS 和 TS 实现文件。测试、声明、图像与构建产物不计入源码。基线用相同脚本。重构改变代码位置时，应追加承接原逻辑的路径。
+- 有效行按 TypeScript 语法树中实际包含非空标记的行去重。标记数包含标点、标识符、关键字、字面量等。删除空行和注释不会改善这些数字。代码量必须结合可读性和完整行为判断。
+- `entry` 按 Vite 清单从 `index.html` 遍历静态 JS、CSS 依赖并去重。衡量实际首屏时还要核对浏览器按需发起的语言包、界面和模型请求。`all` 包括全部 JS 与 CSS 分包。两者均按每个文件 gzip 级别 9 压缩后求和，未计 HTTP 报头与图片。
