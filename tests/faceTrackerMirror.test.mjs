@@ -5,7 +5,11 @@ import {
   mapWebcamHeadAngles,
   matrixToEulerDeg,
 } from '../src/engine/faceTracker.ts';
-import { IPhoneVtsTracker } from '../src/engine/iphoneTracker.ts';
+import {
+  IPhoneVtsTracker,
+  mapIphoneHeadAngles,
+  wrapAngleDeltaDeg,
+} from '../src/engine/iphoneTracker.ts';
 import { createDefaultTrackingConfig } from '../src/types/live2d.ts';
 
 /**
@@ -232,28 +236,92 @@ test('WebcamFaceTracker.calibrateNeutral keeps neutral centered across mirror to
   assert.ok(upMirror.params.ParamAngleY > 0, `expected smoothed calibrated ParamAngleY > 0, got ${upMirror.params.ParamAngleY}`);
 });
 
-test('IPhoneVtsTracker.step aligns gaze and mouth lateral direction with head mirror mode', () => {
+test('mapIphoneHeadAngles keeps pitch up->up, aligns yaw/roll mirror parity, and wraps 0/360 deltas', () => {
+  const zeroCal = { yaw: 0, pitch: 0, roll: 0 };
+
+  // Official VTube Studio iOS UDP convention (DenchiSoft VTubeStudioReceiveDataExample.cs):
+  // - Looking UP -> Rotation.y < 0
+  // - Turning head toward SCREEN RIGHT -> Rotation.x > 0
+  // - Tilting head toward SCREEN RIGHT (right shoulder) -> Rotation.z < 0
+  const lookUp = { yaw: 0, pitch: -15, roll: 0 };
+  const turnRight = { yaw: 20, pitch: 0, roll: 0 };
+  const tiltRight = { yaw: 0, pitch: 0, roll: -15 };
+
+  // Mirror ON (screen-right user motion -> screen-right avatar motion)
+  const upMirror = mapIphoneHeadAngles(lookUp, zeroCal, 1, true);
+  assert.ok(upMirror.pitchDeg > 15, `expected ParamAngleY > 0 when looking up (mirror=true), got ${upMirror.pitchDeg}`);
+
+  const rightMirror = mapIphoneHeadAngles(turnRight, zeroCal, 1, true);
+  assert.ok(rightMirror.yawDeg > 20, `expected ParamAngleX > 0 when turning screen-right (mirror=true), got ${rightMirror.yawDeg}`);
+
+  const tiltMirror = mapIphoneHeadAngles(tiltRight, zeroCal, 1, true);
+  assert.ok(tiltMirror.rollDeg > 14, `expected ParamAngleZ > 0 when tilting screen-right (mirror=true), got ${tiltMirror.rollDeg}`);
+
+  // Mirror OFF (stage/anatomical view: looking up stays up; yaw & roll flip to screen-left)
+  const upDirect = mapIphoneHeadAngles(lookUp, zeroCal, 1, false);
+  assert.ok(upDirect.pitchDeg > 15, `expected ParamAngleY > 0 when looking up (mirror=false), got ${upDirect.pitchDeg}`);
+
+  const rightDirect = mapIphoneHeadAngles(turnRight, zeroCal, 1, false);
+  assert.ok(rightDirect.yawDeg < -20, `expected ParamAngleX < 0 when turning screen-right (mirror=false), got ${rightDirect.yawDeg}`);
+
+  const tiltDirect = mapIphoneHeadAngles(tiltRight, zeroCal, 1, false);
+  assert.ok(tiltDirect.rollDeg < -14, `expected ParamAngleZ < 0 when tilting screen-right (mirror=false), got ${tiltDirect.rollDeg}`);
+
+  // 0/360 degree seam wrap, signed-zero normalization, & non-finite safety
+  assert.equal(wrapAngleDeltaDeg(2 - 358), 4);
+  assert.equal(wrapAngleDeltaDeg(358 - 2), -4);
+  assert.equal(wrapAngleDeltaDeg(180), -180);
+  assert.equal(wrapAngleDeltaDeg(-180), -180);
+  assert.equal(wrapAngleDeltaDeg(Number.NaN), 0);
+
+  const zeroNeutral = mapIphoneHeadAngles(zeroCal, zeroCal, 1, true);
+  assert.ok(Object.is(zeroNeutral.yawDeg, 0), 'neutral yawDeg should be +0, not -0');
+  assert.ok(Object.is(zeroNeutral.pitchDeg, 0), 'neutral pitchDeg should be +0, not -0');
+  assert.ok(Object.is(zeroNeutral.rollDeg, 0), 'neutral rollDeg should be +0, not -0');
+
+  const seamCal = { yaw: 358, pitch: 3, roll: 357 };
+  const wrappedTurnRight = mapIphoneHeadAngles({ yaw: 6, pitch: 355, roll: 351 }, seamCal, 1, true);
+  assert.ok(Math.abs(wrappedTurnRight.yawDeg - 8 * 1.05) < 1e-6);
+  assert.ok(Math.abs(wrappedTurnRight.pitchDeg - 8 * 1.05) < 1e-6);
+  assert.ok(Math.abs(wrappedTurnRight.rollDeg - 6) < 1e-6);
+});
+
+test('IPhoneVtsTracker.step aligns head X/Y/Z, body lean, eyes, brows, gaze, and mouth across mirror modes', () => {
   function runIphoneFrame(mirror) {
     const tracker = new IPhoneVtsTracker();
     tracker.status = { ...tracker.getStatus(), connected: true, receiving: true };
     tracker.lastPacketMs = performance.now();
-    // VTS iOS convention: user turning/tilting right sends negative Rotation.x / Rotation.z;
-    // looking up sends positive Rotation.y; ARKit anatomical-right gaze/mouth blendshapes are positive.
+    // VTube Studio iOS UDP convention:
+    // - User turns head screen-right (Rotation.x > 0), looks up (Rotation.y < 0),
+    //   tilts toward right shoulder (Rotation.z < 0), shifts right (Position.x < 0).
+    // - Sided ARKit blendshapes arrive in front-camera image perspective (swapped relative to user anatomy):
+    //   winking/smiling/raising brow on user's right side (screen-right) drives *Left,
+    //   glancing screen-right drives EyeLookOutLeft + EyeLookInRight, shifting mouth right drives MouthLeft.
     tracker.latestPacket = {
       timestamp: Date.now(),
       hotkey: -1,
       faceFound: true,
-      rotation: { x: -20, y: 15, z: -15 },
+      rotation: { x: 20, y: -15, z: -15 },
       position: { x: -2, y: 0, z: 0 },
       eyeLeft: { x: 0, y: 0, z: 0 },
       eyeRight: { x: 0, y: 0, z: 0 },
       blendShapes: {
-        eyeBlinkRight: 0.9,
-        eyeBlinkLeft: 0.0,
-        eyeLookOutRight: 0.6,
-        eyeLookInLeft: 0.6,
-        mouthRight: 0.7,
-        mouthLeft: 0.0,
+        eyeBlinkLeft: 0.9,
+        eyeBlinkRight: 0.0,
+        eyeWideLeft: 0.0,
+        eyeWideRight: 0.5,
+        eyeSquintLeft: 0.8,
+        eyeSquintRight: 0.0,
+        mouthSmileLeft: 0.8,
+        mouthSmileRight: 0.0,
+        eyeLookOutLeft: 0.6,
+        eyeLookInRight: 0.6,
+        mouthLeft: 0.7,
+        mouthRight: 0.0,
+        browOuterUpLeft: 0.8,
+        browOuterUpRight: 0.0,
+        browDownLeft: 0.0,
+        browDownRight: 0.7,
       },
       pps: 60,
     };
@@ -269,19 +337,97 @@ test('IPhoneVtsTracker.step aligns gaze and mouth lateral direction with head mi
 
   const mirrored = runIphoneFrame(true);
   assert.ok(mirrored.params);
-  assert.ok(mirrored.params.ParamAngleX > 0);
-  assert.ok(mirrored.params.ParamAngleY > 0);
-  assert.ok(mirrored.params.ParamAngleZ > 0);
-  assert.ok(mirrored.params.ParamEyeLOpen < 0.2 && mirrored.params.ParamEyeROpen > 0.9);
+  assert.ok(mirrored.params.ParamAngleX > 20, `mirror=true iPhone yaw should turn screen-right, got ${mirrored.params.ParamAngleX}`);
+  assert.ok(mirrored.params.ParamAngleY > 15, `mirror=true iPhone pitch should look up, got ${mirrored.params.ParamAngleY}`);
+  assert.ok(mirrored.params.ParamAngleZ > 14, `mirror=true iPhone roll should tilt screen-right, got ${mirrored.params.ParamAngleZ}`);
+  // Yaw and Position.x both reinforce rightward body lean instead of opposing each other
+  assert.ok(mirrored.params.ParamBodyAngleX > 8, `mirror=true iPhone body X should combine yaw + posLeanX rightward, got ${mirrored.params.ParamBodyAngleX}`);
+  assert.ok(mirrored.params.ParamBodyAngleY > 3);
+  assert.ok(mirrored.params.ParamBodyAngleZ > 6);
+  assert.ok(mirrored.params.ParamEyeLOpen < 0.2 && mirrored.params.ParamEyeROpen > 1.05, 'mirror=true right wink closes screen-right eye (EyeL) while left wide opens screen-left eye (EyeR)');
+  assert.ok(mirrored.params.ParamEyeLSmile > mirrored.params.ParamEyeRSmile, 'mirror=true right smile raises screen-right eye smile (EyeLSmile)');
   assert.ok(mirrored.params.ParamEyeBallX > 0.5, `mirror=true iPhone gaze should look screen-right, got ${mirrored.params.ParamEyeBallX}`);
   assert.ok(mirrored.params.ParamMouthX > 0.5, `mirror=true iPhone mouth should shift screen-right, got ${mirrored.params.ParamMouthX}`);
+  assert.ok(mirrored.params.ParamBrowLY > mirrored.params.ParamBrowRY, 'mirror=true right brow raises screen-right brow (BrowL)');
+  assert.ok(mirrored.params.ParamBrowRAngle < -0.5 && Math.abs(mirrored.params.ParamBrowLAngle) < 1e-6, 'mirror=true left brow furrow lowers screen-left brow angle (BrowRAngle)');
+  assert.ok(mirrored.params.ParamBrowLForm > mirrored.params.ParamBrowRForm);
+  // Telemetry matches anatomical L/R (user winked right eye -> eyeBlinkR = 0.9, eyeBlinkL = 0)
+  assert.equal(mirrored.telemetry.eyeBlinkR, 0.9);
+  assert.equal(mirrored.telemetry.eyeBlinkL, 0.0);
 
   const direct = runIphoneFrame(false);
   assert.ok(direct.params);
-  assert.ok(direct.params.ParamAngleX < 0);
-  assert.ok(direct.params.ParamAngleY > 0);
-  assert.ok(direct.params.ParamAngleZ < 0);
-  assert.ok(direct.params.ParamEyeROpen < 0.2 && direct.params.ParamEyeLOpen > 0.9);
+  assert.ok(direct.params.ParamAngleX < -20, `mirror=false iPhone yaw should turn screen-left, got ${direct.params.ParamAngleX}`);
+  assert.ok(direct.params.ParamAngleY > 15, `mirror=false iPhone pitch should still look up, got ${direct.params.ParamAngleY}`);
+  assert.ok(direct.params.ParamAngleZ < -14, `mirror=false iPhone roll should tilt screen-left, got ${direct.params.ParamAngleZ}`);
+  assert.ok(direct.params.ParamBodyAngleX < -8);
+  assert.ok(direct.params.ParamBodyAngleY > 3);
+  assert.ok(direct.params.ParamBodyAngleZ < -6);
+  assert.ok(direct.params.ParamEyeROpen < 0.2 && direct.params.ParamEyeLOpen > 1.05, 'mirror=false right wink closes avatar right eye (EyeR) while left wide opens avatar left eye (EyeL)');
+  assert.ok(direct.params.ParamEyeRSmile > direct.params.ParamEyeLSmile);
   assert.ok(direct.params.ParamEyeBallX < -0.5, `mirror=false iPhone gaze should look screen-left, got ${direct.params.ParamEyeBallX}`);
   assert.ok(direct.params.ParamMouthX < -0.5, `mirror=false iPhone mouth should shift screen-left, got ${direct.params.ParamMouthX}`);
+  assert.ok(direct.params.ParamBrowRY > direct.params.ParamBrowLY, 'mirror=false right brow raises avatar right brow (BrowR)');
+  assert.ok(direct.params.ParamBrowLAngle < -0.5 && Math.abs(direct.params.ParamBrowRAngle) < 1e-6, 'mirror=false left brow furrow lowers avatar left brow angle (BrowLAngle)');
+  assert.ok(direct.params.ParamBrowRForm > direct.params.ParamBrowLForm);
+});
+
+test('IPhoneVtsTracker.calibrateNeutral keeps neutral centered across mirror toggle and 0/360 wrap', () => {
+  const tracker = new IPhoneVtsTracker();
+  tracker.status = { ...tracker.getStatus(), connected: true, receiving: true };
+  const makePacket = (rotation, posX = 0) => ({
+    timestamp: Date.now(),
+    hotkey: -1,
+    faceFound: true,
+    rotation,
+    position: { x: posX, y: 0, z: 0 },
+    eyeLeft: { x: 0, y: 0, z: 0 },
+    eyeRight: { x: 0, y: 0, z: 0 },
+    blendShapes: {},
+    pps: 60,
+  });
+
+  const mirrorOn = createDefaultTrackingConfig({ mode: 'webcam', mirror: true, headSensitivity: 1 });
+  const mirrorOff = createDefaultTrackingConfig({ mode: 'webcam', mirror: false, headSensitivity: 1 });
+
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makePacket({ x: 357, y: 4, z: 356 }, -1.5);
+  tracker.step(mirrorOn);
+  tracker.calibrateNeutral();
+  tracker.filters.clear();
+
+  for (const cfg of [mirrorOn, mirrorOff]) {
+    tracker.lastPacketMs = performance.now();
+    const zeroed = tracker.step(cfg);
+    assert.ok(Object.is(zeroed.telemetry.headYaw, 0));
+    assert.ok(Object.is(zeroed.telemetry.headPitch, 0));
+    assert.ok(Object.is(zeroed.telemetry.headRoll, 0));
+    assert.ok(Math.abs(zeroed.params.ParamAngleX) < 1e-6);
+    assert.ok(Math.abs(zeroed.params.ParamAngleY) < 1e-6);
+    assert.ok(Math.abs(zeroed.params.ParamAngleZ) < 1e-6);
+    assert.ok(Math.abs(zeroed.params.ParamBodyAngleX) < 1e-6);
+    assert.ok(Math.abs(zeroed.params.ParamBodyAngleY) < 1e-6);
+    assert.ok(Math.abs(zeroed.params.ParamBodyAngleZ) < 1e-6);
+  }
+
+  // Turn +8 deg right (357 -> 5 across 0/360) and look 10 deg up (4 -> 354 across 0/360)
+  tracker.filters.clear();
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makePacket({ x: 5, y: 354, z: 356 }, -1.5);
+  const movedMirror = tracker.step(mirrorOn);
+  assert.ok(movedMirror.telemetry.headYaw > 8, `expected wrapped right yaw > 8, got ${movedMirror.telemetry.headYaw}`);
+  assert.ok(movedMirror.telemetry.headPitch > 10, `expected wrapped look-up pitch > 10, got ${movedMirror.telemetry.headPitch}`);
+  assert.ok(movedMirror.params.ParamAngleX > 0);
+  assert.ok(movedMirror.params.ParamAngleY > 0);
+  assert.ok(movedMirror.params.ParamBodyAngleX > 0);
+
+  // Toggling mirror off flips wrapped yaw/bodyX while preserving upward pitch
+  tracker.filters.clear();
+  tracker.lastPacketMs = performance.now();
+  const movedDirect = tracker.step(mirrorOff);
+  assert.ok(movedDirect.telemetry.headYaw < -8, `expected mirror=false wrapped yaw < -8, got ${movedDirect.telemetry.headYaw}`);
+  assert.ok(movedDirect.telemetry.headPitch > 10, `expected mirror=false wrapped pitch > 10, got ${movedDirect.telemetry.headPitch}`);
+  assert.ok(movedDirect.params.ParamAngleX < 0);
+  assert.ok(movedDirect.params.ParamAngleY > 0);
+  assert.ok(movedDirect.params.ParamBodyAngleX < 0);
 });
