@@ -4,6 +4,7 @@ import { useLazyRef } from './hooks/useLazyRef';
 import {
   copyParams,
   createDefaultParams,
+  createPoseBuffer,
   createDefaultTrackingConfig,
   mergeTrackingConfig,
   type FaceTrackingConfig,
@@ -135,7 +136,7 @@ export function PetApp() {
   const characterIdRef = useRef(characterId);
   characterIdRef.current = characterId;
 
-  const manualParamsRef = useLazyRef(createDefaultParams);
+  const manualParamsRef = useLazyRef(createPoseBuffer);
   const targetParamsRef = useRef<ParamValues | null>(null);
   const trackingModeRef = useRef<TrackingMode>('cursor');
   const trackingConfigRef = useRef<FaceTrackingConfig>(DEFAULT_TRACKING_CONFIG);
@@ -708,7 +709,7 @@ export function PetApp() {
     let rafId = 0;
     let lastTime = performance.now();
     let telemetryAccum = 0;
-    const working = createDefaultParams();
+    const working = createPoseBuffer();
 
     const frame = (now: number) => {
       rafId = requestAnimationFrame(frame);

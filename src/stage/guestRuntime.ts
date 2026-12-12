@@ -4,7 +4,7 @@ import { Live2DPhysicsEngine } from '../engine/physics';
 import { Live2DWebGLRenderer } from '../engine/webglRenderer';
 import {
   copyParams,
-  createDefaultParams,
+  createPoseBuffer,
   type ParamValues,
   type PhysicsConfig,
   type PhysicsExternalForce,
@@ -21,8 +21,8 @@ export class GuestActorRuntime {
   private renderer: Live2DWebGLRenderer | null = null;
   private readonly physics = new Live2DPhysicsEngine();
   /** Last control frame this actor followed; replayed while the actor is unlinked. */
-  private readonly held = createDefaultParams();
-  private readonly scratch = createDefaultParams();
+  private readonly held = createPoseBuffer();
+  private readonly scratch = createPoseBuffer();
   private readonly view: RenderOptions = {
     showMeshWireframe: false,
     showPivots: false,

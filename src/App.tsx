@@ -19,6 +19,7 @@ import {
   copyParams,
   ARTICULATION_DEFAULTS,
   createDefaultParams,
+  createPoseBuffer,
   createDefaultTrackingConfig,
   EXPRESSION_PRESETS,
   PARAM_DEFINITIONS,
@@ -647,8 +648,8 @@ export function App() {
   );
   const wornBlobUrlsRef = useRef<Set<string>>(new Set());
   const guestRuntimesRef = useLazyRef<GuestRuntimeRegistry>(() => new Map());
-  const mainHeldParamsRef = useLazyRef(createDefaultParams);
-  const mainScratchParamsRef = useLazyRef(createDefaultParams);
+  const mainHeldParamsRef = useLazyRef(createPoseBuffer);
+  const mainScratchParamsRef = useLazyRef(createPoseBuffer);
   const mainViewRef = useLazyRef<RenderOptions>(() => ({
     showMeshWireframe: false,
     showPivots: false,
@@ -739,8 +740,8 @@ export function App() {
   const obsPackageLoadPromisesRef = useRef<Map<string, Promise<boolean>>>(new Map());
   const obsWasMirroringRef = useRef<boolean>(false);
   const obsActivePresetParamsRef = useRef<Partial<ParamValues> | null>(null);
-  const obsDecodedFinalRef = useLazyRef(createDefaultParams);
-  const obsDecodedControlRef = useLazyRef(createDefaultParams);
+  const obsDecodedFinalRef = useLazyRef(createPoseBuffer);
+  const obsDecodedControlRef = useLazyRef(createPoseBuffer);
   const obsStateSyncSeqRef = useRef<number>(0);
   const obsStateApplySeqRef = useRef<number>(0);
   const obsSyncBackgroundTickerRef = useRef<(() => void) | null>(null);
@@ -750,8 +751,8 @@ export function App() {
   const obsLockedViewRef = useRef<{ zoom: number; panX: number; panY: number } | null>(null);
   const agentDriverRef = useRef<AgentDriverEngine | null>(null);
 
-  const manualParamsRef = useLazyRef(createDefaultParams);
-  const workingParamsRef = useLazyRef(createDefaultParams);
+  const manualParamsRef = useLazyRef(createPoseBuffer);
+  const workingParamsRef = useLazyRef(createPoseBuffer);
   const targetExprRef = useRef<Partial<ParamValues> | null>(null);
   const liveParamsRef = useLazyRef(createDefaultParams);
   const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -943,7 +944,7 @@ export function App() {
 
   const applyHistorySnapshot = useCallback((snap: HistorySnapshot) => {
     targetExprRef.current = null;
-    manualParamsRef.current = { ...snap.params };
+    copyParams(manualParamsRef.current, snap.params);
     uiParams.publish(snap.params);
     setActiveExpressionId(snap.activeExpressionId, snap.expressionStrength, snap.activeVowelId);
     setPartStates(clonePartStates(snap.partStates));
@@ -2578,7 +2579,7 @@ export function App() {
   const handleResetParams = useCallback(() => {
     pushHistory(t.reset);
     const def = createDefaultParams();
-    manualParamsRef.current = def;
+    copyParams(manualParamsRef.current, def);
     targetExprRef.current = null;
     physicsRef.current.reset();
     playGesture('');

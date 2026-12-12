@@ -1,57 +1,6 @@
 import type { CharacterId } from '../characters/types';
 
-export type ParamId =
-  | 'ParamAngleX'
-  | 'ParamAngleY'
-  | 'ParamAngleZ'
-  | 'ParamEyeLOpen'
-  | 'ParamEyeROpen'
-  | 'ParamEyeLSmile'
-  | 'ParamEyeRSmile'
-  | 'ParamEyeBallX'
-  | 'ParamEyeBallY'
-  | 'ParamEyeStarry'
-  | 'ParamBrowLY'
-  | 'ParamBrowRY'
-  | 'ParamBrowLAngle'
-  | 'ParamBrowRAngle'
-  | 'ParamBrowLForm'
-  | 'ParamBrowRForm'
-  | 'ParamMouthOpenY'
-  | 'ParamMouthForm'
-  | 'ParamMouthFunnel'
-  | 'ParamMouthPucker'
-  | 'ParamMouthX'
-  | 'ParamCheekPuff'
-  | 'ParamCheek'
-  | 'ParamBodyAngleX'
-  | 'ParamBodyAngleY'
-  | 'ParamBodyAngleZ'
-  | 'ParamArmL'
-  | 'ParamArmR'
-  | 'ParamBreath'
-  | 'ParamCatEarGlow'
-  // Live2D Physics3 Multi-Stage Pendulum Outputs
-  | 'ParamHairFront'
-  | 'ParamHairSide1'
-  | 'ParamHairSide2'
-  | 'ParamHairBack1'
-  | 'ParamHairBack2'
-  | 'ParamAhoge'
-  | 'ParamCatEarBounce'
-  | 'ParamEyeJellyX'
-  | 'ParamEyeJellyY'
-  | 'ParamLashWiggle'
-  | 'ParamSkirtSway'
-  | 'ParamRibbonSway'
-  | 'ParamTailSway'
-  | 'ParamBustX'
-  | 'ParamBustY'
-  | 'ParamLowerBite'
-  | 'ParamTongueUp'
-  | 'ParamLipPress'
-  | 'ParamMouthSmileL'
-  | 'ParamMouthSmileR';
+export type ParamId = (typeof parameterRows)[number][0];
 
 export type ParamGroupId = 'head' | 'eyes' | 'brows' | 'mouth' | 'body' | 'physics';
 
@@ -304,83 +253,128 @@ export interface RenderOptions {
   panY: number;
 }
 
-export const PARAM_DEFINITIONS: ParamDefinition[] = [
-  // Head
-  { id: 'ParamAngleX', label: 'Angle X', labelZh: '左右转 (X)', group: 'head', min: -30, max: 30, defaultValue: 0, step: 0.5, unit: '°' },
-  { id: 'ParamAngleY', label: 'Angle Y', labelZh: '上下抬 (Y)', group: 'head', min: -30, max: 30, defaultValue: 0, step: 0.5, unit: '°' },
-  { id: 'ParamAngleZ', label: 'Angle Z', labelZh: '倾斜 (Z)', group: 'head', min: -30, max: 30, defaultValue: 0, step: 0.5, unit: '°' },
+function range(group: ParamGroupId, min = 0, max = 1, defaultValue = 0, step = 0.01) {
+  return { group, min, max, defaultValue, step };
+}
 
-  // Eyes
-  { id: 'ParamEyeLOpen', label: 'Left Eye Open', labelZh: '左眼开合', group: 'eyes', min: 0, max: 1.25, defaultValue: 1, step: 0.01 },
-  { id: 'ParamEyeROpen', label: 'Right Eye Open', labelZh: '右眼开合', group: 'eyes', min: 0, max: 1.25, defaultValue: 1, step: 0.01 },
-  { id: 'ParamEyeLSmile', label: 'Left Eye Smile', labelZh: '左眼微笑', group: 'eyes', min: 0, max: 1, defaultValue: 0, step: 0.01 },
-  { id: 'ParamEyeRSmile', label: 'Right Eye Smile', labelZh: '右眼微笑', group: 'eyes', min: 0, max: 1, defaultValue: 0, step: 0.01 },
-  { id: 'ParamEyeBallX', label: 'Gaze X', labelZh: '视线水平', group: 'eyes', min: -1, max: 1, defaultValue: 0, step: 0.01 },
-  { id: 'ParamEyeBallY', label: 'Gaze Y', labelZh: '视线垂直', group: 'eyes', min: -1, max: 1, defaultValue: 0, step: 0.01 },
-  { id: 'ParamEyeStarry', label: 'Starry Eyes', labelZh: '星星眼', group: 'eyes', min: 0, max: 1, defaultValue: 0, step: 0.01 },
+const headAngle = { ...range('head', -30, 30, 0, 0.5), unit: '°' };
+const bodyAngle = (limit: number) => ({ ...range('body', -limit, limit, 0, 0.5), unit: '°' });
+const eyeOpen = range('eyes', 0, 1.25, 1);
+const eye = range('eyes');
+const gaze = range('eyes', -1);
+const brow = range('brows', -1);
+const mouth = range('mouth');
+const arm = range('body', -1, 1, 0, 0.02);
+const motion = { ...range('physics', -1.2, 1.2), readOnlyPhysics: true };
+const articulation = { group: 'mouth', expressiveOnly: true, min: 0, max: 1, defaultValue: 0, step: 0.01 } as const;
 
-  // Brows
-  { id: 'ParamBrowLY', label: 'Left Brow Y', labelZh: '左眉高低', group: 'brows', min: -1, max: 1, defaultValue: 0, step: 0.01 },
-  { id: 'ParamBrowRY', label: 'Right Brow Y', labelZh: '右眉高低', group: 'brows', min: -1, max: 1, defaultValue: 0, step: 0.01 },
-  { id: 'ParamBrowLAngle', label: 'Left Brow Angle', labelZh: '左眉倾角', group: 'brows', min: -1, max: 1, defaultValue: 0, step: 0.01 },
-  { id: 'ParamBrowRAngle', label: 'Right Brow Angle', labelZh: '右眉倾角', group: 'brows', min: -1, max: 1, defaultValue: 0, step: 0.01 },
-  { id: 'ParamBrowLForm', label: 'Left Brow Arch', labelZh: '左眉弯曲', group: 'brows', min: -1, max: 1, defaultValue: 0, step: 0.01 },
-  { id: 'ParamBrowRForm', label: 'Right Brow Arch', labelZh: '右眉弯曲', group: 'brows', min: -1, max: 1, defaultValue: 0, step: 0.01 },
+// Wire order is append-only. The parameter IDs and runtime buffers use this same table.
+const parameterRows = [
+  ['ParamAngleX', 'Angle X', '左右转 (X)', headAngle],
+  ['ParamAngleY', 'Angle Y', '上下抬 (Y)', headAngle],
+  ['ParamAngleZ', 'Angle Z', '倾斜 (Z)', headAngle],
 
-  // Mouth
-  { id: 'ParamMouthOpenY', label: 'Mouth Open', labelZh: '张口幅度', group: 'mouth', min: 0, max: 1, defaultValue: 0, step: 0.01 },
-  { id: 'ParamMouthForm', label: 'Mouth Form', labelZh: '嘴角弧度', group: 'mouth', min: -1, max: 1, defaultValue: 0.25, step: 0.01 },
-  { id: 'ParamMouthFunnel', label: 'Mouth Funnel', labelZh: '圆唇 (O)', group: 'mouth', min: 0, max: 1, defaultValue: 0, step: 0.01 },
-  { id: 'ParamMouthPucker', label: 'Mouth Pucker', labelZh: '嘟嘴 (U)', group: 'mouth', min: 0, max: 1, defaultValue: 0, step: 0.01 },
-  { id: 'ParamMouthX', label: 'Mouth X', labelZh: '嘴角偏移', group: 'mouth', min: -1, max: 1, defaultValue: 0, step: 0.01 },
-  { id: 'ParamCheekPuff', label: 'Cheek Puff', labelZh: '鼓腮', group: 'mouth', min: 0, max: 1, defaultValue: 0, step: 0.01 },
-  { id: 'ParamCheek', label: 'Cheek Blush', labelZh: '脸颊红晕', group: 'mouth', min: 0, max: 1, defaultValue: 0.22, step: 0.01 },
+  ['ParamEyeLOpen', 'Left Eye Open', '左眼开合', eyeOpen],
+  ['ParamEyeROpen', 'Right Eye Open', '右眼开合', eyeOpen],
+  ['ParamEyeLSmile', 'Left Eye Smile', '左眼微笑', eye],
+  ['ParamEyeRSmile', 'Right Eye Smile', '右眼微笑', eye],
+  ['ParamEyeBallX', 'Gaze X', '视线水平', gaze],
+  ['ParamEyeBallY', 'Gaze Y', '视线垂直', gaze],
+  ['ParamEyeStarry', 'Starry Eyes', '星星眼', eye],
 
-  // Body & FX
-  { id: 'ParamBodyAngleX', label: 'Body X', labelZh: '身体左右转', group: 'body', min: -15, max: 15, defaultValue: 0, step: 0.5, unit: '°' },
-  { id: 'ParamBodyAngleY', label: 'Body Y', labelZh: '身体前后仰', group: 'body', min: -10, max: 10, defaultValue: 0, step: 0.5, unit: '°' },
-  { id: 'ParamBodyAngleZ', label: 'Body Z', labelZh: '身体倾斜', group: 'body', min: -12, max: 12, defaultValue: 0, step: 0.5, unit: '°' },
-  { id: 'ParamArmL', label: 'Left Arm', labelZh: '左臂摆动', group: 'body', min: -1, max: 1, defaultValue: 0, step: 0.02 },
-  { id: 'ParamArmR', label: 'Right Arm', labelZh: '右臂摆动', group: 'body', min: -1, max: 1, defaultValue: 0, step: 0.02 },
-  { id: 'ParamBreath', label: 'Breath', labelZh: '呼吸', group: 'body', min: 0, max: 1, defaultValue: 0.5, step: 0.01 },
-  { id: 'ParamCatEarGlow', label: 'Cat Ear LED', labelZh: '猫耳灯效', group: 'body', min: 0, max: 1.5, defaultValue: 0.9, step: 0.01 },
+  ['ParamBrowLY', 'Left Brow Y', '左眉高低', brow],
+  ['ParamBrowRY', 'Right Brow Y', '右眉高低', brow],
+  ['ParamBrowLAngle', 'Left Brow Angle', '左眉倾角', brow],
+  ['ParamBrowRAngle', 'Right Brow Angle', '右眉倾角', brow],
+  ['ParamBrowLForm', 'Left Brow Arch', '左眉弯曲', brow],
+  ['ParamBrowRForm', 'Right Brow Arch', '右眉弯曲', brow],
 
-  // Physics Outputs
-  { id: 'ParamHairFront', label: 'Bangs', labelZh: '前刘海', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
-  { id: 'ParamHairSide1', label: 'Side Hair Mid', labelZh: '侧发中段', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
-  { id: 'ParamHairSide2', label: 'Side Hair Tip', labelZh: '侧发发梢', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
-  { id: 'ParamHairBack1', label: 'Back Hair Mid', labelZh: '后发中段', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
-  { id: 'ParamHairBack2', label: 'Back Hair Tip', labelZh: '后发发尾', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
-  { id: 'ParamAhoge', label: 'Ahoge', labelZh: '呆毛', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
-  { id: 'ParamCatEarBounce', label: 'Cat Ear', labelZh: '猫耳弹性', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
-  { id: 'ParamEyeJellyX', label: 'Eye Jelly X', labelZh: '眼部高光 X', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
-  { id: 'ParamEyeJellyY', label: 'Eye Jelly Y', labelZh: '眼部高光 Y', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
-  { id: 'ParamLashWiggle', label: 'Lash Wiggle', labelZh: '睫毛微颤', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
-  { id: 'ParamSkirtSway', label: 'Skirt', labelZh: '裙摆', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
-  { id: 'ParamRibbonSway', label: 'Ribbon', labelZh: '飘带与腰包', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
-  { id: 'ParamTailSway', label: 'Whale Tail', labelZh: '鲸鱼尾摆', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
-  { id: 'ParamBustX', label: 'Bust Sway', labelZh: '胸部左右摇', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
-  { id: 'ParamBustY', label: 'Bust Bounce', labelZh: '胸部上下摇', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
-  // Append only. Older OBS senders and receivers use the first 45 positions.
-  ...([
-    ['ParamLowerBite', 'Lower lip bite', '咬下唇'],
-    ['ParamTongueUp', 'Tongue lift', '抬舌'],
-    ['ParamLipPress', 'Lip press', '抿嘴'],
-    ['ParamMouthSmileL', 'Left smile', '左嘴角上扬'],
-    ['ParamMouthSmileR', 'Right smile', '右嘴角上扬'],
-  ] as const).map(([id, label, labelZh]): ParamDefinition => ({
-    id, label, labelZh, group: 'mouth', expressiveOnly: true, min: 0, max: 1, defaultValue: 0, step: 0.01,
-  })),
-];
+  ['ParamMouthOpenY', 'Mouth Open', '张口幅度', mouth],
+  ['ParamMouthForm', 'Mouth Form', '嘴角弧度', range('mouth', -1, 1, 0.25)],
+  ['ParamMouthFunnel', 'Mouth Funnel', '圆唇 (O)', mouth],
+  ['ParamMouthPucker', 'Mouth Pucker', '嘟嘴 (U)', mouth],
+  ['ParamMouthX', 'Mouth X', '嘴角偏移', range('mouth', -1)],
+  ['ParamCheekPuff', 'Cheek Puff', '鼓腮', mouth],
+  ['ParamCheek', 'Cheek Blush', '脸颊红晕', range('mouth', 0, 1, 0.22)],
 
+  ['ParamBodyAngleX', 'Body X', '身体左右转', bodyAngle(15)],
+  ['ParamBodyAngleY', 'Body Y', '身体前后仰', bodyAngle(10)],
+  ['ParamBodyAngleZ', 'Body Z', '身体倾斜', bodyAngle(12)],
+  ['ParamArmL', 'Left Arm', '左臂摆动', arm],
+  ['ParamArmR', 'Right Arm', '右臂摆动', arm],
+  ['ParamBreath', 'Breath', '呼吸', range('body', 0, 1, 0.5)],
+  ['ParamCatEarGlow', 'Cat Ear LED', '猫耳灯效', range('body', 0, 1.5, 0.9)],
+
+  ['ParamHairFront', 'Bangs', '前刘海', motion],
+  ['ParamHairSide1', 'Side Hair Mid', '侧发中段', motion],
+  ['ParamHairSide2', 'Side Hair Tip', '侧发发梢', motion],
+  ['ParamHairBack1', 'Back Hair Mid', '后发中段', motion],
+  ['ParamHairBack2', 'Back Hair Tip', '后发发尾', motion],
+  ['ParamAhoge', 'Ahoge', '呆毛', motion],
+  ['ParamCatEarBounce', 'Cat Ear', '猫耳弹性', motion],
+  ['ParamEyeJellyX', 'Eye Jelly X', '眼部高光 X', motion],
+  ['ParamEyeJellyY', 'Eye Jelly Y', '眼部高光 Y', motion],
+  ['ParamLashWiggle', 'Lash Wiggle', '睫毛微颤', motion],
+  ['ParamSkirtSway', 'Skirt', '裙摆', motion],
+  ['ParamRibbonSway', 'Ribbon', '飘带与腰包', motion],
+  ['ParamTailSway', 'Whale Tail', '鲸鱼尾摆', motion],
+  ['ParamBustX', 'Bust Sway', '胸部左右摇', motion],
+  ['ParamBustY', 'Bust Bounce', '胸部上下摇', motion],
+
+  // The first 45 positions are shared with legacy OBS senders.
+  ['ParamLowerBite', 'Lower lip bite', '咬下唇', articulation],
+  ['ParamTongueUp', 'Tongue lift', '抬舌', articulation],
+  ['ParamLipPress', 'Lip press', '抿嘴', articulation],
+  ['ParamMouthSmileL', 'Left smile', '左嘴角上扬', articulation],
+  ['ParamMouthSmileR', 'Right smile', '右嘴角上扬', articulation],
+] as const;
+
+export const PARAM_DEFINITIONS: ParamDefinition[] = parameterRows.map(
+  ([id, label, labelZh, bounds]) => ({ id, label, labelZh, ...bounds })
+);
 const allKeys = PARAM_DEFINITIONS.map(def => def.id);
 const inputKeys = PARAM_DEFINITIONS.filter(def => !def.readOnlyPhysics).map(def => def.id);
 export const ARTICULATION_DEFAULTS = Object.fromEntries(
   PARAM_DEFINITIONS.filter(d => d.expressiveOnly).map(d => [d.id, d.defaultValue])
 );
 
+// Owned runtime frames retain the public field names and their enumeration order.
+// A single Float64Array lets one actor copy the whole pose without allocating per frame.
+const storage = Symbol('pose');
+// Control values form a contiguous prefix in storage only. OBS still uses declaration order.
+const controls = Symbol('controls');
+type Frame = ParamValues & { [storage]: Float64Array; [controls]: Float64Array };
+const layout = [...inputKeys, ...PARAM_DEFINITIONS.filter(d => d.readOnlyPhysics).map(d => d.id)];
+const initial = createDefaultParams();
+const defaults = Float64Array.from(layout, id => initial[id]);
+const fields = Object.fromEntries(allKeys.map(key => {
+  const i = layout.indexOf(key);
+  return [key, {
+    enumerable: true,
+    get(this: Frame) { return this[storage][i]; },
+    set(this: Frame, value: number) { this[storage][i] = value; },
+  }];
+}));
+
+export function createPoseBuffer(): ParamValues {
+  const frame = Object.defineProperties({}, fields);
+  const values = defaults.slice();
+  Object.defineProperty(frame, storage, { value: values });
+  return Object.defineProperty(frame, controls, { value: values.subarray(0, inputKeys.length) }) as Frame;
+}
+
 /** The source is a complete pose. Extension channels absent in an older frame stay neutral. */
 export function copyParams(out: ParamValues, src: ParamValues, controlOnly = false): ParamValues {
+  const destination = (out as Frame)[storage];
+  if (destination) {
+    const source = (src as Frame)[controlOnly ? controls : storage];
+    if (source) destination.set(source);
+    else {
+      const count = controlOnly ? inputKeys.length : layout.length;
+      for (let i = 0; i < count; i++) destination[i] = src[layout[i]] ?? 0;
+    }
+    return out;
+  }
   const keys = controlOnly ? inputKeys : allKeys;
   for (let i = 0; i < keys.length; i++) out[keys[i]] = src[keys[i]] ?? 0;
   return out;

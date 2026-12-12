@@ -89,11 +89,44 @@ export interface PendulumNodeConfig {
   scale: number;        // output multiplier
 }
 
+export class Pendulum {
+  angle = 0;
+  vel = 0;
+  k = 0;
+  decay = 1;
+  readonly config: PendulumNodeConfig;
+
+  constructor(config: PendulumNodeConfig) { this.config = config; }
+
+  reset(): void {
+    this.angle = this.vel = 0;
+  }
+
+  tune(dt: number, stiffness: number, damping: number): void {
+    this.k = this.config.stiffness * stiffness / Math.max(0.35, this.config.length);
+    this.decay = Math.exp(-this.config.damping * damping * dt);
+  }
+
+  tick(dt: number, target: number, impulse: number): void {
+    const force = (target - this.angle) * this.k + impulse * this.config.reaction;
+    this.vel = (this.vel + force * dt) * this.decay;
+    this.angle += this.vel * dt;
+    if (Math.abs(this.angle) > 1.35) {
+      this.angle = Math.sign(this.angle) * 1.35;
+      this.vel = 0;
+    }
+  }
+
+  sample(offset: number, limit = 1.2): number {
+    return Math.max(-limit, Math.min(limit, (this.angle + this.vel * offset) * this.config.scale));
+  }
+}
+
 export class MultiPendulumChain {
-  private readonly nodes: { config: PendulumNodeConfig; angle: number; vel: number }[];
+  private readonly nodes: Pendulum[];
 
   constructor(configs: PendulumNodeConfig[]) {
-    this.nodes = configs.map(config => ({ config, angle: 0, vel: 0 }));
+    this.nodes = configs.map(config => new Pendulum(config));
   }
 
   public reset(): void {
@@ -126,26 +159,22 @@ export class MultiPendulumChain {
 
   /** Integrate one simulation interval without publishing an intermediate frame. */
   public advance(dt: number, targetAngle: number, rootImpulse: number, stiffnessMult: number, dampingMult: number): void {
+    this.tune(dt, stiffnessMult, dampingMult);
+    this.tick(dt, targetAngle, rootImpulse);
+  }
+
+  public tune(dt: number, stiffnessMult: number, dampingMult: number): void {
+    for (const node of this.nodes) node.tune(dt, stiffnessMult, dampingMult);
+  }
+
+  public tick(dt: number, targetAngle: number, rootImpulse: number): void {
     let parentAccel = rootImpulse;
     let parentAngle = targetAngle;
 
     for (let i = 0; i < this.nodes.length; i++) {
       const st = this.nodes[i];
-      const cfg = st.config;
       const before = st.angle;
-
-      // Coupled restoring force toward parent + inertial lag from parent acceleration
-      const k = (cfg.stiffness * stiffnessMult) / Math.max(0.35, cfg.length);
-      const force = (parentAngle - st.angle) * k + parentAccel * cfg.reaction;
-      st.vel = (st.vel + force * dt) * Math.exp(-cfg.damping * dampingMult * dt);
-      st.angle += st.vel * dt;
-
-      if (Math.abs(st.angle) > 1.35) {
-        st.angle = Math.sign(st.angle) * 1.35;
-        // Dissipate the impact. Reversing the overshoot amplifies sample-rate differences.
-        st.vel = 0;
-      }
-
+      st.tick(dt, parentAngle, parentAccel);
       if (i + 1 < this.nodes.length) {
         const segVel = (st.angle - before) / Math.max(0.001, dt);
         parentAccel = parentAccel * 0.45 + segVel * 0.95;
@@ -156,8 +185,7 @@ export class MultiPendulumChain {
 
   /** Model channels use ±1.2. Raw step/getOutputs callers retain the legacy ±1.25 range. */
   public sample(offset: number, index = 0, limit = 1.2): number {
-    const n = this.nodes[index];
-    return Math.max(-limit, Math.min(limit, (n.angle + n.vel * offset) * n.config.scale));
+    return this.nodes[index].sample(offset, limit);
   }
 
   public getOutputs(): number[] {

@@ -1,11 +1,11 @@
 import {
   copyParams,
-  createDefaultParams,
+  createPoseBuffer,
   type ParamValues,
   type PhysicsConfig,
   type PhysicsExternalForce,
 } from '../types/live2d.ts';
-import { MultiPendulumChain, type PendulumNodeConfig } from './bezierWarp.ts';
+import { MultiPendulumChain, Pendulum, type PendulumNodeConfig } from './bezierWarp.ts';
 
 export const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
   enabled: true,
@@ -33,7 +33,7 @@ function bounded(value: number | undefined, limit: number): number {
 
 export class Live2DPhysicsEngine {
   private readonly chains = {
-    front: chain({ length: 0.8, reaction: 0.95, damping: 6.4, stiffness: 52, scale: 1 }),
+    front: new Pendulum({ length: 0.8, reaction: 0.95, damping: 6.4, stiffness: 52, scale: 1 }),
     side: chain(
       { length: 0.95, reaction: 1, damping: 5.5, stiffness: 46, scale: 0.85 },
       { length: 1.25, reaction: 1.15, damping: 4.4, stiffness: 36, scale: 1.15 },
@@ -42,12 +42,12 @@ export class Live2DPhysicsEngine {
       { length: 1.15, reaction: 0.92, damping: 5, stiffness: 38, scale: 0.85 },
       { length: 1.45, reaction: 1.1, damping: 4, stiffness: 30, scale: 1.15 },
     ),
-    ahoge: chain({ length: 0.65, reaction: 1.45, damping: 3.6, stiffness: 68, scale: 1.15 }),
-    ear: chain({ length: 0.6, reaction: 1.25, damping: 5.4, stiffness: 88, scale: 1 }),
-    eyeX: chain({ length: 0.55, reaction: 1.35, damping: 4.2, stiffness: 95, scale: 1 }),
-    eyeY: chain({ length: 0.55, reaction: 1.45, damping: 4, stiffness: 98, scale: 1 }),
-    lash: chain({ length: 0.45, reaction: 1.5, damping: 5.8, stiffness: 120, scale: 1 }),
-    skirt: chain({ length: 1.45, reaction: 0.95, damping: 4.3, stiffness: 32, scale: 1.05 }),
+    ahoge: new Pendulum({ length: 0.65, reaction: 1.45, damping: 3.6, stiffness: 68, scale: 1.15 }),
+    ear: new Pendulum({ length: 0.6, reaction: 1.25, damping: 5.4, stiffness: 88, scale: 1 }),
+    eyeX: new Pendulum({ length: 0.55, reaction: 1.35, damping: 4.2, stiffness: 95, scale: 1 }),
+    eyeY: new Pendulum({ length: 0.55, reaction: 1.45, damping: 4, stiffness: 98, scale: 1 }),
+    lash: new Pendulum({ length: 0.45, reaction: 1.5, damping: 5.8, stiffness: 120, scale: 1 }),
+    skirt: new Pendulum({ length: 1.45, reaction: 0.95, damping: 4.3, stiffness: 32, scale: 1.05 }),
     ribbon: chain(
       { length: 1.1, reaction: 1.15, damping: 3.8, stiffness: 34, scale: 0.85 },
       { length: 1.4, reaction: 1.35, damping: 3.1, stiffness: 26, scale: 1.2 },
@@ -58,7 +58,7 @@ export class Live2DPhysicsEngine {
       { length: 1.65, reaction: 1.35, damping: 2.3, stiffness: 17, scale: 1.2 },
     ),
   };
-  private readonly out = createDefaultParams();
+  private readonly out = createPoseBuffer();
   private readonly previous = { x: 0, y: 0, z: 0, bx: 0, by: 0, bz: 0, breath: 0, gazeX: 0, gazeY: 0, open: 0 };
   private initialized = false;
   private pending = 0;
@@ -98,7 +98,6 @@ export class Live2DPhysicsEngine {
     allowAutoBlink: boolean,
     externalForce?: PhysicsExternalForce
   ): ParamValues {
-    // Only write a channel once. Disabled physics still accepts manual channel overrides.
     const out = copyParams(this.out, input, config.enabled);
     this.expressive = this.expressiveRig && config.expressive !== false;
 
@@ -175,6 +174,33 @@ export class Live2DPhysicsEngine {
     this.out.ParamEyeROpen *= 1 - closed;
   }
 
+  private lastStiffness = NaN;
+  private lastDamping = NaN;
+  private lastExpressive = false;
+
+  private tune(k: number, d: number): void {
+    if (this.lastStiffness === k && this.lastDamping === d && this.lastExpressive === this.expressive) return;
+    this.lastStiffness = k;
+    this.lastDamping = d;
+    this.lastExpressive = this.expressive;
+    const chain = this.chains;
+    const bangsDamping = this.expressive ? d * 1.4 : d;
+    const longDamping = this.expressive ? d * 1.7 : d;
+    const accentDamping = this.expressive ? d * 2.25 : d;
+    const eyeDamping = this.expressive ? 1.7 : 0.85;
+    chain.front.tune(STEP, k, bangsDamping);
+    chain.side.tune(STEP, k, longDamping);
+    chain.back.tune(STEP, k, longDamping);
+    chain.ahoge.tune(STEP, k, accentDamping);
+    chain.ear.tune(STEP, k, longDamping);
+    chain.eyeX.tune(STEP, 1, eyeDamping);
+    chain.eyeY.tune(STEP, 1, eyeDamping);
+    chain.lash.tune(STEP, 1, 1);
+    chain.skirt.tune(STEP, k * 0.9, longDamping);
+    chain.ribbon.tune(STEP, k * 0.85, accentDamping * 0.92);
+    chain.tail.tune(STEP, k * 0.78, d * 0.82);
+  }
+
   private simulate(steps: number, rate: number, config: PhysicsConfig, external?: PhysicsExternalForce): void {
     const out = this.out, prev = this.previous, chain = this.chains;
     const open = (out.ParamEyeLOpen + out.ParamEyeROpen) * 0.5;
@@ -191,11 +217,7 @@ export class Live2DPhysicsEngine {
     const gx = bounded(external?.gravityX, 1.2), gy = bounded(external?.gravityY, 1.2);
     const ix = bounded(external?.impulseX, 1.5), iy = bounded(external?.impulseY, 1.5);
     const { hairStiffness: k, hairDamping: d, clothIntensity: cloth, earBounce, eyeJellyIntensity: jelly } = config;
-    // Scale the live damping slider. Short accents stop early, long locks and ribbons settle later.
-    const bangsDamping = this.expressive ? d * 1.4 : d;
-    const longDamping = this.expressive ? d * 1.7 : d;
-    const accentDamping = this.expressive ? d * 2.25 : d;
-    const eyeDamping = this.expressive ? 1.7 : 0.85;
+    this.tune(k, d);
     const hair = (-vx * 0.017 - vz * 0.025 - vbz * 0.032) * 16 - ix * 14;
     const ahoge = (-vx * 0.024 - vz * 0.038 + vy * 0.022) * 18 - ix * 16 + iy * 14;
     const perk = (out.ParamEyeLSmile + out.ParamEyeRSmile) * 0.1 + out.ParamEyeStarry * 0.28;
@@ -223,20 +245,20 @@ export class Live2DPhysicsEngine {
       const headTilt = prev.z / 30 * 0.72 + prev.bz / 15 * 0.35 + gx * 0.72;
       const bodyTilt = prev.bz / 12 * 0.52 - prev.bx / 15 * 0.25 + gx * 0.68;
 
-      chain.front.advance(STEP, headTilt * 0.68 + breeze * 0.75, hair * 0.85, k, bangsDamping);
-      chain.side.advance(STEP, headTilt + breeze + lift, hair * 1.15, k, longDamping);
-      chain.back.advance(STEP, headTilt * 0.92 - prev.x / 30 * 0.25 + gust + lift, hair * 0.95, k, longDamping);
-      chain.ahoge.advance(STEP, headTilt * 0.85 + breeze * 1.6 + perk, ahoge, k, accentDamping);
-      chain.ear.advance(STEP, ((prev.breath - 0.5) * 0.14 + gy * 0.16) * earBounce, ear, k, longDamping);
-      chain.eyeX.advance(STEP, 0, eyeX, 1, eyeDamping);
-      chain.eyeY.advance(STEP, 0, eyeY, 1, eyeDamping);
-      chain.lash.advance(STEP, 0, lash, 1, 1);
-      chain.skirt.advance(STEP, (bodyTilt + gust * 0.65) * cloth, skirt, k * 0.9, longDamping);
-      chain.ribbon.advance(STEP, (bodyTilt * 1.15 + breeze * 1.25 + lift * 2) * cloth, skirt * 1.32, k * 0.85, accentDamping * 0.92);
+      chain.front.tick(STEP, headTilt * 0.68 + breeze * 0.75, hair * 0.85);
+      chain.side.tick(STEP, headTilt + breeze + lift, hair * 1.15);
+      chain.back.tick(STEP, headTilt * 0.92 - prev.x / 30 * 0.25 + gust + lift, hair * 0.95);
+      chain.ahoge.tick(STEP, headTilt * 0.85 + breeze * 1.6 + perk, ahoge);
+      chain.ear.tick(STEP, ((prev.breath - 0.5) * 0.14 + gy * 0.16) * earBounce, ear);
+      chain.eyeX.tick(STEP, 0, eyeX);
+      chain.eyeY.tick(STEP, 0, eyeY);
+      chain.lash.tick(STEP, 0, lash);
+      chain.skirt.tick(STEP, (bodyTilt + gust * 0.65) * cloth, skirt);
+      chain.ribbon.tick(STEP, (bodyTilt * 1.15 + breeze * 1.25 + lift * 2) * cloth, skirt * 1.32);
 
       const wave = Math.sin(t * 1.35) * 0.14 + Math.sin(t * 0.68 + 1.1) * 0.06 + (prev.breath - 0.5) * 0.12;
       const tailTilt = (prev.bz / 12 * 0.48 - prev.bx / 15 * 0.25 + gx * 0.65) * cloth + wave * (0.65 + 0.35 * cloth);
-      chain.tail.advance(STEP, tailTilt, tail, k * 0.78, d * 0.82);
+      chain.tail.tick(STEP, tailTilt, tail);
       this.stepBust(config, fx, fy, prev.bz / 12 * 0.22 + gx * 0.26, gy * 0.16);
     }
     prev.y = out.ParamAngleY - vy * this.pending;
