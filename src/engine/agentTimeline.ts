@@ -27,85 +27,66 @@ interface ChannelPoint {
   ease: AgentEase;
 }
 
-/**
- * Evaluates a multi-channel Live2D keyframe timeline at time `tSec`.
- * Each parameter channel interpolates independently across its own defined
- * keyframes so sparse keyframes never clobber unrelated channels.
- */
-export function evaluateAgentKeyframes(
-  keyframes: readonly AgentKeyframe[],
-  tSec: number
-): Partial<Record<ParamId, number>> {
-  if (!keyframes.length) return {};
+type Pose = Partial<Record<ParamId, number>>;
 
-  const sorted = [...keyframes]
-    .filter((kf) => Number.isFinite(kf.t) && kf.params && typeof kf.params === 'object')
+/** Compile at clip start. Playback can seek or loop without rebuilding the sparse tracks. */
+export function compileAgentKeyframes(keyframes: readonly AgentKeyframe[]) {
+  const tracks = new Map<ParamId, ChannelPoint[]>();
+  const sorted = keyframes.filter(k => Number.isFinite(k?.t) && k.params && typeof k.params === 'object')
     .sort((a, b) => a.t - b.t);
-
-  if (!sorted.length) return {};
-
-  const channels = new Map<ParamId, ChannelPoint[]>();
-  for (const kf of sorted) {
-    const ease: AgentEase = kf.ease ?? 'easeInOut';
-    for (const [rawKey, rawVal] of Object.entries(kf.params)) {
-      if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) continue;
-      const key = rawKey as ParamId;
-      let list = channels.get(key);
-      if (!list) {
-        list = [];
-        channels.set(key, list);
+  for (const { t, params, ease = 'easeInOut' } of sorted) {
+    for (const [id, value] of Object.entries(params) as [ParamId, number][]) {
+      if (!Number.isFinite(value)) continue;
+      const points = tracks.get(id);
+      if (!points) {
+        tracks.set(id, [{ t, value, ease }]);
+        continue;
       }
-      const prev = list[list.length - 1];
-      if (prev && Math.abs(prev.t - kf.t) < 1e-6) {
-        prev.value = rawVal;
-        prev.ease = ease;
-      } else {
-        list.push({ t: kf.t, value: rawVal, ease });
-      }
+      const last = points[points.length - 1];
+      if (t - last.t < 1e-6) {
+        last.value = value;
+        last.ease = ease;
+      } else points.push({ t, value, ease });
     }
   }
 
-  const out: Partial<Record<ParamId, number>> = {};
-  const t = Number.isFinite(tSec) ? Math.max(0, tSec) : 0;
-
-  for (const [paramId, pts] of channels.entries()) {
-    if (pts.length === 1 || t <= pts[0].t) {
-      out[paramId] = pts[0].value;
-      continue;
-    }
-    const last = pts[pts.length - 1];
-    if (t >= last.t) {
-      out[paramId] = last.value;
-      continue;
-    }
-
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      if (t >= a.t && t <= b.t) {
-        const span = Math.max(1e-6, b.t - a.t);
-        const alpha = applyEase((t - a.t) / span, b.ease);
-        out[paramId] = a.value + (b.value - a.value) * alpha;
-        break;
+  const channels = Array.from(tracks, ([id, points]) => ({ id, points, index: 0 }));
+  return (seconds: number, out: Pose = {}): Pose => {
+    const t = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+    for (const track of channels) {
+      const { id, points, index } = track;
+      const last = points.length - 1;
+      if (t <= points[0].t) out[id] = points[0].value;
+      else if (t >= points[last].t) out[id] = points[last].value;
+      else {
+        // 多个连续渲染帧通常落在同一个关键帧区间。跳转或循环时重新定位。
+        if (t <= points[index].t || t > points[index + 1].t) {
+          let lo = 0, hi = last;
+          while (hi - lo > 1) {
+            const mid = (lo + hi) >>> 1;
+            if (points[mid].t < t) lo = mid;
+            else hi = mid;
+          }
+          track.index = lo;
+        }
+        const a = points[track.index], b = points[track.index + 1];
+        const alpha = applyEase((t - a.t) / (b.t - a.t), b.ease);
+        out[id] = a.value + (b.value - a.value) * alpha;
       }
     }
-  }
-
-  return out;
+    return out;
+  };
 }
 
-/**
- * Computes the maximum keyframe timestamp in seconds (0 when empty).
- */
+/** One-shot callers can edit their input between calls. */
+export function evaluateAgentKeyframes(keyframes: readonly AgentKeyframe[], seconds: number): Pose {
+  return compileAgentKeyframes(keyframes)(seconds);
+}
+
 export function getKeyframesDurationSec(keyframes?: readonly AgentKeyframe[]): number {
-  if (!keyframes || keyframes.length === 0) return 0;
-  let maxT = 0;
-  for (const kf of keyframes) {
-    if (Number.isFinite(kf.t) && kf.t > maxT) {
-      maxT = kf.t;
-    }
-  }
-  return maxT;
+  let end = 0;
+  for (const k of keyframes ?? []) if (Number.isFinite(k?.t) && k.t > end) end = k.t;
+  return end;
 }
 
 /**

@@ -6,7 +6,7 @@
  * 3. 实时 2048-pt FFT 语音频谱共振峰提取（识别齿擦音 s/sh/x/f 与低/中/高频元音倾向）
  */
 
-import type { VisemeSegment, VisemeTimeline } from './viseme';
+import type { ConsonantCue, VisemeSegment, VisemeTimeline } from './viseme';
 
 export interface SpeechIsland {
   startMs: number;
@@ -48,29 +48,19 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
-function percentile(values: Float32Array, p: number): number {
-  if (values.length === 0) return 0;
-  const sorted = Float32Array.from(values).sort();
-  const idx = clamp(Math.floor(p * (sorted.length - 1)), 0, sorted.length - 1);
-  return sorted[idx];
-}
-
-/**
- * 播放前一次扫描整段解码音频（通常 <2ms），提取 10ms 响度包络、齿擦音特征与真实发声区间。
- */
+/** 单声道直接读取原始数据，多声道才分配混音缓冲。 */
 export function analyzeAudioBuffer(buffer: AudioBuffer, hopMs = 10): AudioLipAnalysis {
-  const sr = buffer.sampleRate;
-  const len = buffer.length;
+  const { sampleRate: sr, length: len, numberOfChannels } = buffer;
   const durationMs = (len / sr) * 1000;
-  const chCount = buffer.numberOfChannels;
-
-  // 单声道混缩
-  const mono = new Float32Array(len);
-  for (let c = 0; c < chCount; c++) {
-    const ch = buffer.getChannelData(c);
-    const gain = 1 / chCount;
-    for (let i = 0; i < len; i++) {
-      mono[i] += ch[i] * gain;
+  const mono = numberOfChannels === 1 ? buffer.getChannelData(0) : new Float32Array(len);
+  if (numberOfChannels === 2) {
+    const left = buffer.getChannelData(0), right = buffer.getChannelData(1);
+    for (let i = 0; i < len; i++) mono[i] = (left[i] + right[i]) * 0.5;
+  } else if (numberOfChannels > 2) {
+    const gain = 1 / numberOfChannels;
+    for (let c = 0; c < numberOfChannels; c++) {
+      const ch = buffer.getChannelData(c);
+      for (let i = 0; i < len; i++) mono[i] += ch[i] * gain;
     }
   }
 
@@ -101,53 +91,34 @@ export function analyzeAudioBuffer(buffer: AudioBuffer, hopMs = 10): AudioLipAna
     rawZcr[f] = (crossings / count) * (sr * 0.5);
   }
 
-  // 自适应噪声底噪与峰值标定（兼容轻声/大声不同云端音色）
-  const noiseFloor = Math.max(0.004, percentile(rawRms, 0.12) * 1.45);
-  const peakCeil = Math.max(noiseFloor + 0.04, percentile(rawRms, 0.94));
-  const dynSpan = Math.max(0.03, peakCeil - noiseFloor);
-
-  const energy = new Float32Array(frameCount);
-  const sibilant = new Float32Array(frameCount);
-
+  // 同一次排序取两个分位数。随后原地把振幅和过零率换成响度与齿擦音权重。
+  const sorted = rawRms.slice().sort();
+  const floor = Math.max(0.004, sorted[Math.floor(0.12 * (frameCount - 1))] * 1.45);
+  const span = Math.max(floor + 0.04, sorted[Math.floor(0.94 * (frameCount - 1))]) - floor;
+  const energy = rawRms;
+  const sibilant = rawZcr;
   for (let f = 0; f < frameCount; f++) {
-    const norm = clamp((rawRms[f] - noiseFloor) / dynSpan, 0, 1);
-    // 软膝压缩：轻声字也有清晰动作，静音严格归 0
+    const norm = clamp((rawRms[f] - floor) / span, 0, 1);
     energy[f] = norm > 0.015 ? Math.pow(norm, 0.76) : 0;
-    // ZCR > 2800Hz 且能量中等偏低通常是 s/sh/x/f 齿擦音
-    const sibScore = clamp((rawZcr[f] - 2600) / 3200, 0, 1);
-    sibilant[f] = energy[f] > 0.04 ? sibScore : 0;
+    sibilant[f] = energy[f] > 0.04 ? clamp((rawZcr[f] - 2600) / 3200, 0, 1) : 0;
   }
 
-  // 轻度 3 点平滑，避免单帧毛刺
-  const smoothEnergy = new Float32Array(frameCount);
-  for (let f = 0; f < frameCount; f++) {
-    const prev = f > 0 ? energy[f - 1] : energy[f];
-    const next = f + 1 < frameCount ? energy[f + 1] : energy[f];
-    smoothEnergy[f] = prev * 0.22 + energy[f] * 0.56 + next * 0.22;
-  }
-
-  // 滞回 VAD（双阈值避免临界闪烁）
   const voiced = new Uint8Array(frameCount);
-  let active = false;
-  for (let f = 0; f < frameCount; f++) {
-    const e = smoothEnergy[f];
-    if (!active && e >= 0.11) active = true;
-    else if (active && e < 0.05) active = false;
-    voiced[f] = active ? 1 : 0;
-  }
-
-  // 合并短于 95ms 的句内微小爆破音/换音间隙，保留 >= 95ms 的真实标点/换气静音
   const maxBridgeFrames = Math.round(95 / hopMs);
-  let gapStart = -1;
+  let prev = energy[0];
+  let active = false;
+  let lastVoice = -1;
   for (let f = 0; f < frameCount; f++) {
-    if (voiced[f] === 0) {
-      if (gapStart < 0) gapStart = f;
-    } else {
-      if (gapStart > 0 && f - gapStart <= maxBridgeFrames) {
-        for (let k = gapStart; k < f; k++) voiced[k] = 1;
-      }
-      gapStart = -1;
+    const e = energy[f];
+    energy[f] = prev * 0.22 + e * 0.56 + (energy[f + 1] ?? e) * 0.22;
+    prev = e;
+    active = energy[f] >= (active ? 0.05 : 0.11);
+    if (!active) continue;
+    if (lastVoice >= 0 && f > lastVoice + 1 && f - lastVoice - 1 <= maxBridgeFrames) {
+      voiced.fill(1, lastVoice + 1, f);
     }
+    voiced[f] = 1;
+    lastVoice = f;
   }
 
   // 过滤极短杂音点击 (< 40ms) 并提取语音岛
@@ -163,7 +134,7 @@ export function analyzeAudioBuffer(buffer: AudioBuffer, hopMs = 10): AudioLipAna
       if (lenF >= minIslandFrames) {
         let peak = 0;
         for (let k = runStart; k < f; k++) {
-          if (smoothEnergy[k] > peak) peak = smoothEnergy[k];
+          if (energy[k] > peak) peak = energy[k];
         }
         islands.push({
           startMs: runStart * hopMs,
@@ -171,37 +142,34 @@ export function analyzeAudioBuffer(buffer: AudioBuffer, hopMs = 10): AudioLipAna
           peak,
         });
       } else {
-        for (let k = runStart; k < f; k++) voiced[k] = 0;
+        voiced.fill(0, runStart, f);
       }
       runStart = -1;
     }
   }
 
-  return {
-    durationMs,
-    hopMs,
-    energy: smoothEnergy,
-    sibilant,
-    voiced,
-    islands,
-  };
+  return { durationMs, hopMs, energy, sibilant, voiced, islands };
 }
 
 /** 在给定毫秒时刻对预分析包络做线性插值采样（支持提前量 Lookahead！） */
-export function sampleAudioFrame(analysis: AudioLipAnalysis, ms: number): AudioFrameSample {
+export function sampleAudioFrame(
+  analysis: AudioLipAnalysis, ms: number,
+  out: AudioFrameSample = { energy: 0, sibilant: 0, voiced: false }
+): AudioFrameSample {
   const n = analysis.energy.length;
   if (n === 0 || ms < 0 || ms > analysis.durationMs) {
-    return { energy: 0, sibilant: 0, voiced: false };
+    out.energy = out.sibilant = 0;
+    out.voiced = false;
+    return out;
   }
   const f = ms / analysis.hopMs;
   const i0 = clamp(Math.floor(f), 0, n - 1);
   const i1 = clamp(i0 + 1, 0, n - 1);
   const frac = f - i0;
-  return {
-    energy: analysis.energy[i0] * (1 - frac) + analysis.energy[i1] * frac,
-    sibilant: analysis.sibilant[i0] * (1 - frac) + analysis.sibilant[i1] * frac,
-    voiced: analysis.voiced[i0] === 1 || analysis.voiced[i1] === 1,
-  };
+  out.energy = analysis.energy[i0] * (1 - frac) + analysis.energy[i1] * frac;
+  out.sibilant = analysis.sibilant[i0] * (1 - frac) + analysis.sibilant[i1] * frac;
+  out.voiced = analysis.voiced[i0] === 1 || analysis.voiced[i1] === 1;
+  return out;
 }
 
 /**
@@ -220,35 +188,35 @@ export function alignTimelineToAudio(
     return base;
   }
 
-  // 把文本时间轴按长停顿（>= 110ms 的 REST，对应逗号/句号/换行）切成子句
-  const clauses: VisemeSegment[][] = [];
-  let cur: VisemeSegment[] = [];
-  for (const seg of base.segments) {
-    if (seg.viseme === 'REST' && seg.durMs >= 110) {
-      if (cur.length > 0) {
-        clauses.push(cur);
-        cur = [];
-      }
-    } else {
-      cur.push(seg);
-    }
+  // 按长停顿切句，忽略子句首尾的空白。
+  const trimmedClauses: VisemeSegment[][] = [];
+  let clause: VisemeSegment[] = [];
+  function closeClause() {
+    while (clause.at(-1)?.viseme === 'REST') clause.pop();
+    if (clause.length) trimmedClauses.push(clause);
+    clause = [];
   }
-  if (cur.length > 0) clauses.push(cur);
-
-  // 去掉每个子句首尾多余的 REST
-  const trimmedClauses = clauses
-    .map((cl) => {
-      let s = 0;
-      let e = cl.length;
-      while (s < e && cl[s].viseme === 'REST') s++;
-      while (e > s && cl[e - 1].viseme === 'REST') e--;
-      return cl.slice(s, e);
-    })
-    .filter((cl) => cl.length > 0);
-
-  if (trimmedClauses.length === 0) return base;
+  for (const seg of base.segments) {
+    if (seg.viseme === 'REST' && seg.durMs >= 110) closeClause();
+    else if (clause.length || seg.viseme !== 'REST') clause.push(seg);
+  }
+  closeClause();
+  if (!trimmedClauses.length) return base;
 
   const out: VisemeSegment[] = [];
+  const consonants: ConsonantCue[] = [];
+  let nextCue = 0;
+  // 同步映射辅音，删掉的句首停顿归入第一个有声帧。不能跨越真实换气间隙。
+  function alignCues(sourceMs: number, destMs: number, lengthMs: number, scale: number, endMs: number) {
+    const cues = base.consonants;
+    if (!cues) return;
+    while (nextCue < cues.length && cues[nextCue].startMs < sourceMs + lengthMs / scale - 1e-6) {
+      const cue = cues[nextCue++];
+      const startMs = destMs + Math.max(0, cue.startMs - sourceMs) * scale;
+      const durMs = Math.min(cue.durMs * scale, endMs - startMs, 110);
+      if (durMs > 0.5) consonants.push({ id: cue.id, startMs, durMs });
+    }
+  }
   let cursorMs = 0;
 
   const pushSeg = (viseme: VisemeSegment['viseme'], startMs: number, durMs: number, charIndex: number) => {
@@ -275,6 +243,7 @@ export function alignTimelineToAudio(
       let t = isl.startMs;
       for (const s of cl) {
         const d = s.durMs * scale;
+        alignCues(s.startMs, t, d, scale, isl.endMs);
         pushSeg(s.viseme, t, d, s.charIndex);
         t += d;
       }
@@ -282,10 +251,7 @@ export function alignTimelineToAudio(
     }
   } else {
     // 子句数与音频停顿数不同：把全部口型按累积有声时间映射进各个真实语音岛，严格跳过静音间隙
-    const flatSpeech: VisemeSegment[] = [];
-    for (const cl of trimmedClauses) {
-      for (const s of cl) flatSpeech.push(s);
-    }
+    const flatSpeech = trimmedClauses.flat();
     const speechTotal = flatSpeech.reduce((acc, s) => acc + s.durMs, 0);
     const voicedTotal = islands.reduce((acc, isl) => acc + (isl.endMs - isl.startMs), 0);
     if (speechTotal <= 0 || voicedTotal <= 0) return base;
@@ -322,6 +288,7 @@ export function alignTimelineToAudio(
         }
         const take = Math.min(rem, avail);
         const startAt = isl.startMs + islOffset;
+        alignCues(seg.startMs + seg.durMs - rem / scale, startAt, take, scale, isl.endMs);
         pushSeg(seg.viseme, startAt, take, seg.charIndex);
         islOffset += take;
         cursorMs = startAt + take;
@@ -336,7 +303,7 @@ export function alignTimelineToAudio(
     pushSeg('REST', cursorMs, totalMs - cursorMs, lastChar);
   }
 
-  return { segments: out, totalMs };
+  return consonants.length ? { segments: out, consonants, totalMs } : { segments: out, totalMs };
 }
 
 /**
