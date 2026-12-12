@@ -8,6 +8,11 @@
 - **备选渠道**：可以在 **Google AI Studio** 或 **Google Flow** 中生成 2K/4K 拆分原图，再把下载好的图片放回本地目录交给 Antigravity / Codex 继续走后续自动提取、对齐与绑定流程。
 - **社区验证**：你也可以换用其他支持高质量透明图层的生图模型（例如社区已验证的本地 Qwen + Astra 方案，见 [创意工坊 #3](https://github.com/Misakago/langcore-live2d-studio/discussions/49)）。
 
+### 没有生图工具或 API 密钥怎么办？
+保留母图。已有分层时，可以直接使用画师提供的透明 PNG，或在绘图软件里手动分层并补齐遮挡区。每层按母图原尺寸导出，保留透明边距和相同坐标。用 `scripts/rigkit` 检查每层的透明通道、透明棋盘格和边界，再裁切、绑定。只有一张扁平母图时，先记录缺少的图层，等拿到分层或配置好[批量拆件工具](../scripts/nb3-batch-split/README.md)再继续。请勿在 Issue 上传密钥。
+
+**Offline handoff.** Keep the master and export each hand-painted or supplied layer on the same full canvas with transparent margins. Validate every layer before cropping. A flat PNG alone cannot recover hidden artwork. If you have neither layers nor an image backend, pause at the master and list the missing parts.
+
 ## 2. 角色衣服/发色偏绿或偏青，绿幕抠图把衣服抠穿了？
 - **优先使用原生 RGBA 透明 PNG**（仓库最新 Skill 与 `rigkit` 已默认优先原生透明通道）。
 - **回退方案（纯白底 + 边界漫水去背）**：如果角色穿搭含绿色/青色且生图模型无法直出透明底，不要用 `#00FF00` 绿幕；改用**纯白底独立底图 + 边界漫水去背**（来自社区作者 `@Molinzzj` 小太阳 47 层 2K 实战经验），可完整保留白色高光、衬衫与绿青色服饰细节。
@@ -17,7 +22,7 @@
 - **快速修复**：直接在 `public/characters/<your_pack>/parts/` 中找到对应的单个 PNG（例如 `eye_L_sclera.png` 或 `face_base.png`），用任意画图软件手动擦除 10 秒，保存后刷新浏览器即可立即生效，无需重跑整套流程。
 
 ## 4. 提交 PR 登上顶栏胶囊前的自检清单
-1. 先开 [Feature request](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=02-feature-request.yml) 或 [Character remake](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) Issue，等维护者回复确认后再提 PR。
+1. 先开 [角色胶囊申请](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)，等维护者回复确认后再提 PR。
 2. PR 正文必须包含 `Fixes #<Issue编号>`。
 3. 角色资源完全独立放在 `src/characters/<id>/` 与 `public/characters/<id>/`，包含 5 语配置与 `LICENSE.md`（匹配 [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)），不修改核心引擎或硬编码角色 ID。
 4. 本地跑通：

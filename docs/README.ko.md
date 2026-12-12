@@ -159,25 +159,26 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
   <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./workshop/bv1z7chzpee9.jpg" alt="별달 마녀 · 梦凛Estrella" width="23.50%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./workshop/bv1hmcjzdeyg.jpg" alt="다페이위 WebGL2 · 奶茶味的香草" width="30.46%" /></a>
-  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./workshop/molinzzj-sunconure.jpg" alt="썬코뉴어 2K · @Molinzzj" width="33.09%" /></a>
-  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./workshop/rascal8023.jpg" alt="세이라 360° · @rascal8023" width="30.46%" /></a>
+  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./workshop/bv1hmcjzdeyg.jpg" alt="다페이위 WebGL2 · 奶茶味的香草" width="28.10%" /></a>
+  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./workshop/molinzzj-sunconure.jpg" alt="썬코뉴어 2K · @Molinzzj" width="30.53%" /></a>
+  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./workshop/rascal8023.jpg" alt="세이라 360° · @rascal8023" width="28.10%" /></a>
+  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./workshop/yukidaruma05329.jpg" alt="용뿔 수녀 · @yukidaruma05329" width="7.27%" /></a>
 </p>
 <p align="center">
-  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./workshop/yukidaruma05329.jpg" alt="용뿔 수녀 · @yukidaruma05329" width="8.14%" /></a>
-  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./workshop/bv1jjcwzfeqj.jpg" alt="손그림 보정 OC · 一只星立" width="31.46%" /></a>
-  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./workshop/xiaocaomiao.png" alt="샤오차오먀오 · @cyxc1124" width="28.31%" /></a>
-  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="26.08%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./workshop/bv1jjcwzfeqj.jpg" alt="손그림 보정 OC · 一只星立" width="25.21%" /></a>
+  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./workshop/xiaocaomiao.png" alt="샤오차오먀오 · @cyxc1124" width="22.69%" /></a>
+  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="20.90%" /></a>
+  <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./workshop/bv1fdyczpehb.jpg" alt="뱀파이어 세리아 · 87개 레이어 · YOUTH_TH" width="25.21%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./workshop/bv1fdyczpehb.jpg" alt="뱀파이어 세리아 · 87개 레이어 · YOUTH_TH" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./workshop/bv1zdyczfet5.jpg" alt="참마대성 데몬베인 · 알 아지프 · Kamishiroアリス" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./workshop/bv1n8ywzieyn.jpg" alt="Live2D 세 가지 형태 전환 · 冥花Lotus" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./workshop/bv1nzcxzrex7.jpg" alt="미키 하키미 · Gemini 웹 · 狸猫戴礼帽" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./workshop/bv1zdyczfet5.jpg" alt="참마대성 데몬베인 · 알 아지프 · Kamishiroアリス" width="20.56%" /></a>
+  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./workshop/bv1n8ywzieyn.jpg" alt="Live2D 세 가지 형태 전환 · 冥花Lotus" width="20.56%" /></a>
+  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./workshop/bv1nzcxzrex7.jpg" alt="미키 하키미 · Gemini 웹 · 狸猫戴礼帽" width="20.56%" /></a>
+  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./workshop/liuzi226308-ai.jpg" alt="4캐릭터 팩 · @liuzi226308-ai" width="32.32%" /></a>
 </p>
 
 <details>
-<summary>작품과 제작자 (19)</summary>
+<summary>작품과 제작자 (20)</summary>
 
 <ol>
   <li><a href="https://x.com/YoloEster114/status/2130903344223048012">탕나이와</a> · @YoloEster114</li>
@@ -199,6 +200,7 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
   <li><a href="https://www.bilibili.com/video/BV1ZdyczfET5/">참마대성 데몬베인 · 알 아지프</a> · Kamishiroアリス</li>
   <li><a href="https://www.bilibili.com/video/BV1n8ywziEYN/">Live2D 세 가지 형태 전환</a> · 冥花Lotus</li>
   <li><a href="https://www.bilibili.com/video/BV1NZCxzrEx7/">미키 하키미 · Gemini 웹</a> · 狸猫戴礼帽</li>
+  <li><a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack">4캐릭터 팩</a> · @liuzi226308-ai</li>
 </ol>
 </details>
 <!-- WORKSHOP_GRID_END -->
