@@ -126,17 +126,17 @@ export function PetApp() {
 
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
   const expressiveRef = useRef(false);
-  const physicsRef = useLazyRef(() => new Live2DPhysicsEngine());
-  const trackerRef = useLazyRef(() => new WebcamFaceTracker());
-  const audioRef = useLazyRef(() => new AudioLipSyncAnalyzer());
+  const motionSolver = useLazyRef(() => new Live2DPhysicsEngine()).current;
+  const cameraTracker = useLazyRef(() => new WebcamFaceTracker()).current;
+  const audioInput = useLazyRef(() => new AudioLipSyncAnalyzer()).current;
   const socketRef = useRef<PetBridgeSocket | null>(null);
   const agentDriverRef = useRef<AgentDriverEngine | null>(null);
   const agentExpression = useRef<string | null>(null);
-  const gestures = useLazyRef(() => new GesturePlayer());
+  const gestures = useLazyRef(() => new GesturePlayer()).current;
   const characterIdRef = useRef(characterId);
   characterIdRef.current = characterId;
 
-  const manualParamsRef = useLazyRef(createPoseBuffer);
+  const manualPose = useLazyRef(createPoseBuffer).current;
   const targetParamsRef = useRef<ParamValues | null>(null);
   const trackingModeRef = useRef<TrackingMode>('cursor');
   const trackingConfigRef = useRef<FaceTrackingConfig>(DEFAULT_TRACKING_CONFIG);
@@ -232,19 +232,19 @@ export function PetApp() {
 
   const stopPetWebcam = useCallback(() => {
     webcamStartPromiseRef.current = null;
-    trackerRef.current.stop();
+    cameraTracker.stop();
     setWebcamActive(false);
     socketRef.current?.send({ type: 'pet:telemetry', telemetry: IDLE_TELEMETRY });
   }, []);
 
   const startPetWebcam = useCallback(async () => {
     const video = videoRef.current;
-    if (!video || trackerRef.current.isRunning() || webcamStartPromiseRef.current) return;
-    const start = trackerRef.current.start(video, t.cameraUnsupported);
+    if (!video || cameraTracker.isRunning() || webcamStartPromiseRef.current) return;
+    const start = cameraTracker.start(video, t.cameraUnsupported);
     webcamStartPromiseRef.current = start;
     try {
       await start;
-      if (webcamStartPromiseRef.current !== start || !trackerRef.current.isRunning()) return;
+      if (webcamStartPromiseRef.current !== start || !cameraTracker.isRunning()) return;
       setWebcamActive(true);
       trackingModeRef.current = 'webcam';
       setTrackingMode('webcam');
@@ -268,17 +268,17 @@ export function PetApp() {
 
   const stopPetAudio = useCallback(() => {
     audioStartPromiseRef.current = null;
-    audioRef.current.stop();
+    audioInput.stop();
     setAudioActive(false);
   }, []);
 
   const startPetAudio = useCallback(async () => {
     if (audioActiveRef.current || audioStartPromiseRef.current) return;
-    const start = audioRef.current.start();
+    const start = audioInput.start();
     audioStartPromiseRef.current = start;
     try {
       await start;
-      if (audioStartPromiseRef.current !== start || !audioRef.current.isRunning()) return;
+      if (audioStartPromiseRef.current !== start || !audioInput.isRunning()) return;
       setAudioActive(true);
     } catch {
       if (audioStartPromiseRef.current === start) {
@@ -314,8 +314,8 @@ export function PetApp() {
       }
       rendererRef.current?.dispose();
       rendererRef.current = null;
-      trackerRef.current.stop();
-      audioRef.current.stop();
+      cameraTracker.stop();
+      audioInput.stop();
     };
   }, []);
 
@@ -339,8 +339,8 @@ export function PetApp() {
         const { manifest: data } = await loadRigManifest(pack, undefined, activeRigUrl);
         if (cancelled) return;
         expressiveRef.current = pack.render.expressive === true;
-        physicsRef.current.setExpressive(expressiveRef.current);
-        physicsRef.current.reset();
+        motionSolver.setExpressive(expressiveRef.current);
+        motionSolver.reset();
         if (rendererRef.current) {
           await rendererRef.current.loadRig(data, pack.render);
           if (!cancelled && Object.keys(partStatesRef.current).length > 0) {
@@ -396,9 +396,9 @@ export function PetApp() {
       }
       // Only honor explicit handoff booleans (initial boot/reconnect); runtime toggles use tracking:command
       if (typeof state.webcamEnabled === 'boolean') {
-        if (state.webcamEnabled && !trackerRef.current.isRunning()) {
+        if (state.webcamEnabled && !cameraTracker.isRunning()) {
           void startPetWebcam();
-        } else if (!state.webcamEnabled && trackerRef.current.isRunning()) {
+        } else if (!state.webcamEnabled && cameraTracker.isRunning()) {
           stopPetWebcam();
         }
       }
@@ -421,12 +421,12 @@ export function PetApp() {
         if (msg.type === 'state:sync') {
           applySyncState(msg.state);
         } else if (msg.type === 'studio:gesture') {
-          gestures.current.play(msg.id);
+          gestures.play(msg.id);
         } else if (msg.type === 'frame:params') {
           remoteFrameRef.current = msg.frame;
           if (msg.frame.source === 'manual' && !msg.frame.mouthOnly) {
             // Commit the rest of the target expression before overriding the edited channels.
-            Object.assign(manualParamsRef.current, targetParamsRef.current, msg.frame.params);
+            Object.assign(manualPose, targetParamsRef.current, msg.frame.params);
             targetParamsRef.current = null;
           }
         } else if (msg.type === 'tracking:command') {
@@ -439,7 +439,7 @@ export function PetApp() {
               setTrackingMode('cursor');
             }
           } else if (msg.action === 'calibrate') {
-            trackerRef.current.calibrateNeutral();
+            cameraTracker.calibrateNeutral();
             showPetToast(t.toastCalibrated);
           } else if (msg.action === 'start-audio') {
             void startPetAudio();
@@ -479,7 +479,7 @@ export function PetApp() {
         const preset = findExpression(expressionId, pack?.render.expressive === true && physicsConfigRef.current.expressive !== false);
         if (!preset) return;
         agentExpression.current = preset.id;
-        targetParamsRef.current = { ...manualParamsRef.current, ...expressionPose(preset) };
+        targetParamsRef.current = { ...manualPose, ...expressionPose(preset) };
         handleSelectCharacterLocal(pack?.id ?? characterIdRef.current, preset.id);
       },
       onProps: (propsPatch) => {
@@ -511,7 +511,7 @@ export function PetApp() {
     agentDriverRef.current?.notifyCapabilitiesChanged();
     if (agentExpression.current && !findExpression(agentExpression.current, false) && !findCharacterPack(characterId)?.render.expressive) {
       agentExpression.current = null;
-      targetParamsRef.current = { ...manualParamsRef.current, ...findExpression('default')!.params };
+      targetParamsRef.current = { ...manualPose, ...findExpression('default')!.params };
     }
   }, [characterId]);
 
@@ -646,7 +646,7 @@ export function PetApp() {
           void startPetWebcam();
         }
       } else if (action.type === 'calibrate') {
-        trackerRef.current.calibrateNeutral();
+        cameraTracker.calibrateNeutral();
         showPetToast(t.toastCalibrated);
       } else if (action.type === 'toggle-audio') {
         if (audioActiveRef.current) {
@@ -716,19 +716,19 @@ export function PetApp() {
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
 
-      if (targetParamsRef.current && easeExpression(manualParamsRef.current, targetParamsRef.current, dt)) {
+      if (targetParamsRef.current && easeExpression(manualPose, targetParamsRef.current, dt)) {
         targetParamsRef.current = null;
       }
 
-      copyParams(working, manualParamsRef.current);
+      copyParams(working, manualPose);
       const expressive = expressiveRef.current && physicsConfigRef.current.expressive !== false;
       const mode = trackingModeRef.current;
       let allowAutoBlink = true;
 
       // 1. Pet-side MediaPipe webcam face tracking with downward-gaze anti-squint & centering
       let faceApplied = false;
-      if (trackerRef.current.isRunning()) {
-        const { params: tracked, telemetry: tel } = trackerRef.current.step(
+      if (cameraTracker.isRunning()) {
+        const { params: tracked, telemetry: tel } = cameraTracker.step(
           trackingConfigRef.current,
           { petEyeCompensation: true }
         );
@@ -752,7 +752,7 @@ export function PetApp() {
 
       // 3. Pet-side microphone audio lip-sync
       if (audioActiveRef.current) {
-        const lip = audioRef.current.getMouthOpen();
+        const lip = audioInput.getMouthOpen();
         if (lip > 0.03) {
           working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, lip);
         }
@@ -779,8 +779,8 @@ export function PetApp() {
         }
       }
 
-      gestures.current.step(working, dt, expressive);
-      const finalParams = physicsRef.current.update(
+      gestures.step(working, dt, expressive);
+      const finalParams = motionSolver.update(
         dt,
         working,
         physicsConfigRef.current,

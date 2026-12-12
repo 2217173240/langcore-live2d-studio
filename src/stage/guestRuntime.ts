@@ -3,14 +3,14 @@ import type { CharacterPack } from '../characters/types';
 import { Live2DPhysicsEngine } from '../engine/physics';
 import { Live2DWebGLRenderer } from '../engine/webglRenderer';
 import {
-  copyParams,
   createPoseBuffer,
   type ParamValues,
   type PhysicsConfig,
   type PhysicsExternalForce,
   type RenderOptions,
 } from '../types/live2d';
-import { applyActorView, applyLookShift, mirrorParams, type GuestActor } from './cast';
+import { applyActorView, type GuestActor } from './cast';
+import { actorControl } from '../engine/controlFrame';
 
 /**
  * One guest character on the shared stage: its own canvas, WebGL2 renderer and physics engine.
@@ -22,7 +22,6 @@ export class GuestActorRuntime {
   private readonly physics = new Live2DPhysicsEngine();
   /** Last control frame this actor followed; replayed while the actor is unlinked. */
   private readonly held = createPoseBuffer();
-  private readonly scratch = createPoseBuffer();
   private readonly view: RenderOptions = {
     showMeshWireframe: false,
     showPivots: false,
@@ -73,25 +72,9 @@ export class GuestActorRuntime {
     const renderer = this.renderer;
     if (!renderer || !this.ready) return;
 
-    let input = this.held;
-    let autoBlink = true;
-    if (actor.linked) {
-      if (actor.mirror) mirrorParams(frame, this.scratch);
-      else copyParams(this.scratch, frame);
-      if (lookAtCursor) {
-        const shift = actor.offsetX * stageView.zoom;
-        applyLookShift(this.scratch, actor.mirror ? -shift : shift);
-      }
-      copyParams(this.held, this.scratch);
-      input = this.scratch;
-      autoBlink = allowAutoBlink;
-    }
-
+    const input = actorControl(frame, this.held, actor, lookAtCursor ? stageView.zoom : 0);
     const finalParams = this.physics.update(
-      dt,
-      input,
-      physicsConfig,
-      autoBlink,
+      dt, input, physicsConfig, !actor.linked || allowAutoBlink,
       actor.linked ? externalForce : undefined
     );
     renderer.setExpressive(physicsConfig.expressive !== false);

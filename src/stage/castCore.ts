@@ -205,8 +205,8 @@ export function mirrorParams(src: ParamValues, out: ParamValues): ParamValues {
   copyParams(out, src);
   for (const id of NEGATE_ON_MIRROR) out[id] = -src[id];
   for (const [l, r] of SWAP_ON_MIRROR) {
-    out[l] = src[r];
-    out[r] = src[l];
+    out[l] = src[r] ?? 0;
+    out[r] = src[l] ?? 0;
   }
   return out;
 }

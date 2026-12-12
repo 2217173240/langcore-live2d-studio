@@ -1,4 +1,14 @@
-import type { ParamId, ParamValues } from '../types/live2d.ts';
+import { copyParams, type ParamId, type ParamValues } from '../types/live2d.ts';
+import { applyLookShift, mirrorParams, type StageActorLayout } from '../stage/castCore.ts';
+
+/** Physics reads its input, so the last linked pose doubles as the actor's work buffer. */
+export function actorControl(frame: ParamValues, held: ParamValues, actor: StageActorLayout, cursorZoom: number) {
+  if (!actor.linked) return held;
+  if (actor.mirror) mirrorParams(frame, held);
+  else copyParams(held, frame);
+  if (cursorZoom) applyLookShift(held, actor.offsetX * cursorZoom * (actor.mirror ? -1 : 1));
+  return held;
+}
 
 type Point = { x: number; y: number };
 type Follow = Point & { eyeX?: number; eyeY?: number; bodyX?: number; bodyY?: number };

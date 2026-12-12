@@ -58,6 +58,7 @@ import type { CharacterPropSpec } from '../characters/types';
 import { countWornOutfitAccessories } from '../characters/outfitAccessories';
 import { useI18n } from '../i18n/translations';
 import { expressionsFor, expressionLabel } from '../characters/expressions';
+import { GESTURES } from '../characters/gestures';
 import { CUBISM_EXPORT_COPY } from '../export/cubismPrompt';
 import { useStudioExtras } from './studioI18nExtras';
 import type { MusicChoice } from './OptionMenu';
@@ -82,6 +83,8 @@ interface CommandPaletteProps {
   onFeedback?: () => void;
   activeExpressionId: string;
   onSelectExpression: (id: string) => void;
+  onPlayGesture?: (id: string) => void;
+  onFrameGestures: () => void;
   characterProps: readonly CharacterPropSpec[];
   partStates: Record<string, { visible: boolean; opacity: number }>;
   onToggleProp: (propId: string) => void;
@@ -271,6 +274,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
         p.onStartPrivacyTracking, 'privacy landmarks 开隐私面捕 隐私 面捕 点云 仅捕捉点 anonymous', { subtitle: t.liveTracking });
       action('modes', 'audio-lipsync', t.audioLipSync + (p.audioActive ? ' (ON)' : ''), Mic,
         p.onToggleAudioLipSync, 'audio mic lipsync 音捕 麦克风 嘴型 语音', { active: p.audioActive });
+
+      if (p.onPlayGesture) {
+        const play = p.onPlayGesture;
+        for (const g of GESTURES) {
+          action('expressions', 'gesture-' + g.id, g.labels[locale], Sparkles, () => play(g.id),
+            ['gesture motion 动作 動作 モーション 동작', g.name, g.nameZh].join(' '), { subtitle: g.duration + ' s' });
+        }
+        const title = { 'zh-CN': '预留动作空间', 'zh-TW': '預留動作空間', en: 'Frame full gestures',
+          ja: '動作に合わせて全身表示', ko: '동작에 맞게 전신 보기' }[locale];
+        action('stage', 'frame-gestures', title, Maximize2, p.onFrameGestures, '动作 安全取景 全身 fit gesture framing OBS');
+      }
 
       expressionsFor(capabilities.articulation).forEach((expr, idx) => {
         const label = expressionLabel(expr, locale, t.exprNames);

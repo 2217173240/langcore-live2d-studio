@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyTrackedPose, expressionLabel, expressionPose, expressionsFor, findExpression } from '../src/characters/expressions.ts';
-import { easeExpression } from '../src/engine/controlFrame.ts';
-import { ARTICULATION_DEFAULTS, EXPRESSION_PRESETS, PARAM_DEFINITIONS, VOWEL_PRESETS, createDefaultParams } from '../src/types/live2d.ts';
+import { actorControl, easeExpression } from '../src/engine/controlFrame.ts';
+import { ARTICULATION_DEFAULTS, EXPRESSION_PRESETS, PARAM_DEFINITIONS, VOWEL_PRESETS, createDefaultParams, createPoseBuffer } from '../src/types/live2d.ts';
 
 const all = expressionsFor(true);
 const neutral = all[0].params;
@@ -45,12 +45,43 @@ test('every ordered expression transition converges exactly without changing gaz
   const preserved = { ParamEyeBallX: 0.7, ParamAngleY: -18 };
   for (const from of all) for (const to of all) {
     const p = { ...createDefaultParams(), ...from.params, ...preserved };
-    for (let frame = 0; frame < 90 && !easeExpression(p, to.params, 1 / 120); frame++);
+    for (let frame = 0; frame < 90; frame++) {
+      if (easeExpression(p, to.params, 1 / 120)) break;
+    }
     assert.deepEqual(p, { ...createDefaultParams(), ...to.params, ...preserved }, from.id + ' → ' + to.id);
   }
   for (const e of [...all, ...VOWEL_PRESETS]) {
     for (const key in ARTICULATION_DEFAULTS) assert.ok(key in e.params, e.id + ' ' + key);
   }
+});
+
+test('interrupting an expression a thousand times leaves no residue after the final release', () => {
+  const pose = createPoseBuffer();
+  for (let i = 1; i <= 1000; ++i) {
+    const target = expressionPose(all[1 + (i * 17) % 25], (i % 101) / 100);
+    for (let j = 0; j < 1 + (i % 8); j++) easeExpression(pose, target, 1 / 120);
+  }
+  for (let i = 0; i < 100; ++i) easeExpression(pose, neutral, 1 / 120);
+  assert.deepEqual({ ...pose }, { ...createDefaultParams(), ...neutral });
+});
+
+test('linked actors share one live input and keep independent mirrored, held and legacy poses', () => {
+  const source = Object.assign(createPoseBuffer(), findExpression('winkRight').params);
+  const { ParamMouthSmileR, ...before } = { ...source };
+  const held = createPoseBuffer();
+  const actor = { offsetX: 0.3, mirror: true, linked: true };
+  assert.equal(actorControl(source, held, actor, 1), held);
+  assert.equal(held.ParamEyeLOpen, 0);
+  assert.equal(held.ParamMouthSmileL, 1);
+  assert.ok(held.ParamAngleX > 0);
+  const saved = { ...held };
+  actor.linked = false;
+  actorControl(createPoseBuffer(), held, actor, 1.3);
+  assert.deepEqual({ ...held }, saved);
+  actor.linked = true;
+  actorControl(before, held, actor, 0);
+  assert.equal(held.ParamMouthSmileL, 0);
+  assert.deepEqual({ ...source }, { ...before, ParamMouthSmileR });
 });
 
 test('live gaze, jaw and blink survive wink, smile and frown overlays, with a classic passthrough', () => {

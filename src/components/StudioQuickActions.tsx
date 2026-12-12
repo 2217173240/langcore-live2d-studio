@@ -6,12 +6,13 @@ interface Props {
   onSearch: () => void;
   onOpenGroup: () => void;
   onFeedback?: () => void;
+  prepareFeedback?: () => void;
   feedbackLabel: string;
   feedbackOpen: boolean;
   feedbackCount: number;
 }
 
-export function StudioQuickActions({ onSearch, onOpenGroup, onFeedback, feedbackLabel, feedbackOpen, feedbackCount }: Props) {
+export function StudioQuickActions({ onSearch, onOpenGroup, onFeedback, prepareFeedback, feedbackLabel, feedbackOpen, feedbackCount }: Props) {
   const { t } = useI18n();
   const apple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
   return (
@@ -28,6 +29,7 @@ export function StudioQuickActions({ onSearch, onOpenGroup, onFeedback, feedback
         <QQLogoIcon className="size-4" />{t.qqLabel}
       </button>
       <button type="button" className="md3-interactive" disabled={!onFeedback}
+        onPointerEnter={onFeedback && prepareFeedback} onFocus={prepareFeedback}
         aria-pressed={feedbackOpen} onClick={onFeedback} aria-label={feedbackLabel}
         data-tooltip={onFeedback ? t.feedbackGuide : t.feedbackUnavailable}>
         <SquareDashedMousePointer size={15} />{feedbackLabel}
