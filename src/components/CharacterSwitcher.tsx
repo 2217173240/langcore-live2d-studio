@@ -6,6 +6,7 @@ import {
 } from '../characters/registry';
 import type { CharacterId } from '../characters/types';
 import { useI18n } from '../i18n/translations';
+import { ChevronDown, LoaderCircle } from 'lucide-react';
 import { SLOT_COPY, copyAntigravityPrompt } from '../workshop/antigravityPrompt';
 import { AntigravityCopiedDialog } from './AntigravityCopiedDialog';
 
@@ -29,52 +30,40 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
       setPromptOpen(true);
     };
 
+    const selected = allPacks.find((pack) => pack.id === activeCharacterId) ?? allPacks[0];
+    const copy = resolvePackCopy(selected, locale);
     const chip = compact ? 'h-7 px-2.5 gap-1 text-[11px]' : 'h-7.5 px-2.5 gap-1.5 text-[11.5px]';
 
     return (
       <>
       <div
-        role="radiogroup"
-        aria-label={t.switchCharacter}
         className="inline-flex items-center p-0.5 rounded-full gap-0.5 shrink-0"
         style={{
           background: 'var(--md-sys-color-surface-container-high)',
           border: '1px solid var(--md-sys-color-outline-variant)',
         }}
       >
-        {allPacks.map((pack) => {
-          const active = pack.id === activeCharacterId;
-          const copy = resolvePackCopy(pack, locale);
-
-          return (
-            <button
-              key={pack.id}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              onClick={() => {
-                if (!active) onSelectCharacter(pack.id);
-              }}
-              data-tooltip={copy.tagline}
-              className={`md3-interactive relative flex items-center rounded-full font-medium cursor-pointer whitespace-nowrap shrink-0 ${chip}`}
-              style={{
-                background: active ? 'var(--md-sys-color-surface-container-lowest)' : 'transparent',
-                color: active
-                  ? 'var(--md-sys-color-on-surface)'
-                  : 'var(--md-sys-color-on-surface-variant)',
-                boxShadow: active ? 'var(--hig-shadow-sm)' : 'none',
-              }}
-            >
-              <span className="font-semibold">{copy.name}</span>
-              {active && loading && (
-                <span
-                  className="w-2.5 h-2.5 rounded-full border-[1.5px] border-t-transparent animate-spin shrink-0"
-                  style={{ borderColor: `${pack.accent} transparent ${pack.accent} ${pack.accent}` }}
-                />
-              )}
-            </button>
-          );
-        })}
+        <label
+          data-tooltip={copy.tagline}
+          className={`relative flex items-center rounded-full shadow-sm focus-within:ring-2 focus-within:ring-current ${chip}`}
+          style={{ background: 'var(--md-sys-color-surface-container-lowest)', color: 'var(--md-sys-color-on-surface)' }}
+        >
+          <span className="max-w-20 truncate font-semibold" aria-hidden="true">{copy.name}</span>
+          {loading ? <LoaderCircle size={13} className="animate-spin" /> : <ChevronDown size={13} />}
+          <select
+            aria-label={t.switchCharacter}
+            value={selected.id}
+            onChange={(event) => {
+              const pack = allPacks.find((item) => item.id === event.currentTarget.value);
+              if (pack) onSelectCharacter(pack.id);
+            }}
+            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-base"
+          >
+            {allPacks.map((pack) => (
+              <option key={pack.id} value={pack.id}>{resolvePackCopy(pack, locale).name}</option>
+            ))}
+          </select>
+        </label>
         <button
           type="button"
           onClick={() => void handleCopySlot()}
