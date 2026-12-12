@@ -188,6 +188,13 @@ export function parseRemoteCharacterPack(
     };
   }
 
+  const collarTop =
+    typeof rawRender.collarTop === 'number' && rawRender.collarTop > 0 && rawRender.collarTop < 1
+      ? rawRender.collarTop
+      : undefined;
+  const lashBend = rawRender.lashBend === true;
+  const mouthLine = rawRender.mouthLine === true;
+
   const rawI18n = isRecord(raw.i18n) ? raw.i18n : {};
   const enCopy = parseRemoteCopy(rawI18n.en ?? rawI18n['zh-CN'], rawCharId);
   const zhCopy = parseRemoteCopy(rawI18n['zh-CN'] ?? rawI18n.en, enCopy.name);
@@ -237,7 +244,13 @@ export function parseRemoteCharacterPack(
     assetBase: fullAssetBaseUrl,
     rigUrl,
     avatar: { candidates, badgeStyle },
-    render: { bangsShadow, eyeGaze },
+    render: {
+      bangsShadow,
+      eyeGaze,
+      ...(collarTop !== undefined ? { collarTop } : {}),
+      ...(lashBend ? { lashBend } : {}),
+      ...(mouthLine ? { mouthLine } : {}),
+    },
     props,
     license,
     i18n,

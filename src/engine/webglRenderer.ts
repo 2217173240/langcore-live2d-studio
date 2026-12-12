@@ -16,6 +16,7 @@ import {
   hairRootBand, hairRootWeight, type HairRootBand,
 } from './hairRoots';
 import { applyGripOffsetInPlace, gripAxisBreaks, sampleGridInto, type GripGridMesh } from './gripBinding';
+import { HAIR_KEYFORMS, hairKeyformOffset, type HairKind } from './hairKeyforms';
 import {
   computeClosedEyeOpacity,
   computeStarryEyeOpacity,
@@ -92,6 +93,559 @@ const enum PartRole {
 }
 
 const PARAM_KEYS: readonly ParamId[] = PARAM_DEFINITIONS.map((d) => d.id);
+
+// Orthographic head in the illustration's eye-line coordinate frame.
+// The shared cap is the rest surface for ear sockets, crown and hair roots.
+// Distance from eye line to the lower face silhouette in interocular units.
+// Measured from the alpha boundary in each bundled illustration's local axes.
+
+
+// Head yaw at ParamAngleX = 30. The far eye of reference rigs keeps about half its width.
+const TURN_RAD = 0.66;
+
+// Outline of a turned face, measured on a hand-rigged reference model: how far
+// each edge moves when the head turns, relative to the same pitch without the
+// turn, at the heights in TURN_ROWS (forehead -> chin tip), in units of the front
+// face width. Rows: AngleY -30, -15, 0, 15, 30, each at AngleX 15 then 30. Level,
+// the near side flattens into the side of the head and the jaw becomes one
+// diagonal; looking up the turn barely reshapes the face, looking down it does so
+// more. The chin tip swings about 27% of the face width at every pitch, but over
+// the last few percent of the height only, so the rows thicken toward the chin:
+// spread over a coarser step the swing shears the jaw into a jutting wedge.
+const TURN_ROWS = [0,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.85,0.9,0.94,0.97,0.99,1] as const;
+const TURN_NEAR: readonly (readonly number[])[] = [
+  [0.172,0.173,0.176,0.166,0.134,0.109,0.101,0.097,0.094,0.092,0.088,0.097,0.111,0.128,0.133], // AngleX 15, AngleY -30
+  [0.268,0.33,0.34,0.331,0.286,0.228,0.205,0.198,0.189,0.188,0.179,0.199,0.232,0.257,0.275], // AngleX 30, AngleY -30
+  [0.117,0.143,0.151,0.149,0.13,0.108,0.09,0.081,0.083,0.087,0.09,0.105,0.113,0.13,0.136], // AngleX 15, AngleY -15
+  [0.182,0.276,0.298,0.294,0.268,0.219,0.181,0.163,0.169,0.177,0.181,0.206,0.23,0.263,0.282], // AngleX 30, AngleY -15
+  [0.055,0.114,0.13,0.131,0.124,0.107,0.082,0.063,0.072,0.08,0.092,0.104,0.119,0.131,0.145], // AngleX 15, AngleY 0
+  [0.111,0.228,0.26,0.262,0.251,0.214,0.163,0.127,0.143,0.158,0.179,0.205,0.231,0.265,0.282], // AngleX 30, AngleY 0
+  [0.013,0.065,0.082,0.087,0.087,0.073,0.058,0.046,0.053,0.06,0.069,0.078,0.099,0.126,0.139], // AngleX 15, AngleY 15
+  [0.009,0.124,0.163,0.175,0.175,0.153,0.121,0.095,0.099,0.109,0.119,0.133,0.175,0.233,0.273], // AngleX 30, AngleY 15
+  [-0.056,0.016,0.038,0.048,0.049,0.042,0.034,0.034,0.038,0.043,0.046,0.048,0.081,0.125,0.14], // AngleX 15, AngleY 30
+  [-0.108,0.03,0.07,0.096,0.102,0.096,0.076,0.068,0.064,0.067,0.07,0.057,0.073,0.163,0.226], // AngleX 30, AngleY 30
+];
+const TURN_FAR: readonly (readonly number[])[] = [
+  [0.13,0.056,0.025,0.012,0.007,0.012,0.017,0.041,0.062,0.072,0.081,0.091,0.108,0.121,0.127], // AngleX 15, AngleY -30
+  [0.216,0.115,0.08,0.065,0.062,0.067,0.071,0.114,0.148,0.159,0.177,0.196,0.225,0.249,0.264], // AngleX 30, AngleY -30
+  [0.054,0.034,0.011,0.002,0.002,0.005,0.01,0.033,0.056,0.063,0.072,0.084,0.107,0.121,0.13], // AngleX 15, AngleY -15
+  [0.126,0.08,0.056,0.049,0.05,0.057,0.06,0.097,0.136,0.143,0.163,0.185,0.22,0.248,0.266], // AngleX 30, AngleY -15
+  [0.037,0.006,-0.005,-0.006,-0.004,0.002,0.007,0.023,0.05,0.056,0.061,0.081,0.104,0.121,0.129], // AngleX 15, AngleY 0
+  [0.081,0.033,0.028,0.032,0.037,0.048,0.051,0.08,0.125,0.131,0.139,0.173,0.213,0.251,0.266], // AngleX 30, AngleY 0
+  [-0.022,-0.042,-0.048,-0.048,-0.039,-0.034,-0.021,0.004,0.034,0.039,0.041,0.063,0.096,0.117,0.129], // AngleX 15, AngleY 15
+  [-0.029,-0.061,-0.059,-0.049,-0.032,-0.022,-0.005,0.049,0.093,0.097,0.11,0.15,0.208,0.249,0.267], // AngleX 30, AngleY 15
+  [-0.038,-0.079,-0.086,-0.083,-0.067,-0.063,-0.046,-0.017,0.015,0.024,0.03,0.048,0.078,0.113,0.132], // AngleX 15, AngleY 30
+  [-0.088,-0.141,-0.133,-0.116,-0.09,-0.077,-0.046,0.02,0.06,0.067,0.087,0.13,0.192,0.248,0.272], // AngleX 30, AngleY 30
+];
+
+function sampleRows(t: readonly number[], f: number): number {
+  f = Math.max(0, Math.min(1, f));
+  let i = 0;
+  while (i < TURN_ROWS.length - 2 && TURN_ROWS[i + 1] < f) i++;
+  const g0 = TURN_ROWS[i], g1 = TURN_ROWS[i + 1];
+  return t[i] + (t[i + 1] - t[i]) * (f - g0) / (g1 - g0);
+}
+
+/** Edge shift toward the turn at height f, for |yaw| and pitch in [-1, 1]. */
+function turnShift(t: readonly (readonly number[])[], yaw: number, pitch: number, f: number): number {
+  const a = Math.min(1, Math.abs(yaw));
+  const pt = (Math.max(-1, Math.min(1, pitch)) + 1) * 2;
+  const pi = Math.min(3, Math.floor(pt)), pf = pt - pi;
+  const at = (row: number) => {
+    const half = sampleRows(t[row * 2], f);
+    return a <= 0.5 ? half * a * 2 : half + (sampleRows(t[row * 2 + 1], f) - half) * (a * 2 - 1);
+  };
+  return at(pi) + (at(pi + 1) - at(pi)) * pf;
+}
+
+// How far painted features swing with the turn, by pitch (AngleY -30 ... 30),
+// relative to a level head. Looking up, the face plane tips back and the features
+// travel a shorter arc; looking down they travel a longer one.
+const EYE_SWAY = [1.11, 1.02, 0.955, 0.79, 0.63] as const;
+const NOSE_SWAY = [1.13, 1.05, 0.99, 0.88, 0.79] as const;
+const MOUTH_SWAY = [1.08, 1.04, 0.99, 0.93, 0.875] as const;
+
+// Tilt of the eye line per unit turn and pitch when the head is turned and tipped at
+// once. A rigid ball would mirror it between up and down; the reference rig instead
+// lifts the far side in both, barely when looking up and steeply when looking down.
+const TILT_UP = 0.154;
+const TILT_DOWN = 0.906;
+
+// How the upper body of a shoulder rig follows the body angles, in eye spans, measured
+// on the reference rig. A sideways lean swings it about half as far as the generic rig
+// does and sinks it a little; leaning forward it sinks like a bow while leaning back
+// barely lifts it, and the chest moves a little further than the head above it.
+const BODY_ROLL_SWING = 0.54;
+const BODY_ROLL_SINK = 0.0041; // per degree of sideways lean
+const BODY_BOW_SINK = 0.43; // at full forward lean
+const BODY_BACK_RISE = 0.10; // at full backward lean
+const BODY_PITCH_NECK = 0.04; // head against chest, at full lean either way
+const BODY_UPPER = 0.8; // part of the upper span, up from the hips, over which the lean builds
+
+// Vertical squeeze of the eyes about the eye line, per unit of pitch, after the reference
+// rig: looking up they hold their height, looking down the lids narrow them.
+const EYE_OPEN_UP = -0.016;
+const EYE_OPEN_DOWN = 0.111;
+// Added on a full turn, for the eye turning away and the one turning toward the viewer.
+const EYE_FAR_UP = 0.064;
+const EYE_FAR_DOWN = 0.075;
+const EYE_NEAR_DOWN = 0.032;
+
+// Width of a fully turned face relative to the front view. The turn foreshortens
+// linearly with the angle, the way a rig blends its front and side keyframes: half
+// way round the face is already half as narrowed, so even a small turn reads as one.
+const TURN_SQUEEZE = 0.717;
+// How far above its root, in spans, a cat ear meets the crown it moves with.
+const CAT_EAR_SEAT = 0.5;
+
+/**
+ * Hair and headwear move by the reference rig's hair keyforms. Cat ears stand on the
+ * fringe's crown; other headwear follows the reference's headdress.
+ */
+function hairKindOf(role: PartRole): HairKind | null {
+  switch (role) {
+    case PartRole.HAIR_BANGS:
+    case PartRole.CAT_EAR: return 'bangs';
+    case PartRole.HAIR_SIDE: return 'side';
+    case PartRole.BACK_HAIR_WARP:
+    case PartRole.HAIR_BACK_STRAND: return 'back';
+    case PartRole.AHOGE:
+    case PartRole.HEAD_FIN:
+    case PartRole.MAID_HEADDRESS:
+    case PartRole.PROP_HEAD: return 'headwear';
+    default: return null;
+  }
+}
+
+interface AlphaMap { w: number; h: number; data: Uint8Array }
+
+/** Front-view face outline in the eye-line frame (interocular span units). */
+interface FaceProfile {
+  v0: number;
+  step: number;
+  L: Float32Array;
+  R: Float32Array;
+  top: number;
+  bot: number;
+  width: number;
+  /** Outermost left and right edges over all rows. */
+  left: number;
+  right: number;
+}
+
+function readAlpha(img: HTMLImageElement): AlphaMap | null {
+  try {
+    const w = img.naturalWidth, h = img.naturalHeight;
+    if (!w || !h || typeof document === 'undefined') return null;
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0);
+    const d = ctx.getImageData(0, 0, w, h).data;
+    const a = new Uint8Array(w * h);
+    for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
+    return { w, h, data: a };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * For every vertex, the signed distance (canvas px, + inside) to an alpha map's half-alpha
+ * contour and the contour's inward normal at the nearest point, as [d, nx, ny] triples.
+ */
+function outlineDistances(alpha: AlphaMap, bounds: PartRect, verts: Float32Array): Float32Array {
+  const { w, h, data } = alpha;
+  const sx = bounds.w / w, sy = bounds.h / h;
+  const at = (i: number, j: number) =>
+    data[Math.max(0, Math.min(h - 1, j)) * w + Math.max(0, Math.min(w - 1, i))];
+  const pts: number[] = [];
+  const push = (fi: number, fj: number, i: number, j: number) => {
+    // Inward normal: up the alpha gradient, in canvas units.
+    let gx = (at(i + 1, j) - at(i - 1, j)) / sx;
+    let gy = (at(i, j + 1) - at(i, j - 1)) / sy;
+    const g = Math.hypot(gx, gy);
+    if (g < 1e-6) return;
+    gx /= g;
+    gy /= g;
+    pts.push(bounds.x + (fi + 0.5) * sx, bounds.y + (fj + 0.5) * sy, gx, gy);
+  };
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const a = data[j * w + i] - 127.5;
+      if (i + 1 < w) {
+        const b = data[j * w + i + 1] - 127.5;
+        if ((a < 0) !== (b < 0)) push(i + a / (a - b), j, a > b ? i : i + 1, j);
+      }
+      if (j + 1 < h) {
+        const b = data[(j + 1) * w + i] - 127.5;
+        if ((a < 0) !== (b < 0)) push(i, j + a / (a - b), i, a > b ? j : j + 1);
+      }
+    }
+  }
+  const out = new Float32Array((verts.length / 2) * 3);
+  for (let v = 0, o = 0; v < verts.length; v += 2, o += 3) {
+    const x = verts[v], y = verts[v + 1];
+    let best = Infinity, k = -1;
+    for (let q = 0; q < pts.length; q += 4) {
+      const dd = (x - pts[q]) ** 2 + (y - pts[q + 1]) ** 2;
+      if (dd < best) {
+        best = dd;
+        k = q;
+      }
+    }
+    if (k < 0) {
+      out[o] = 1e9;
+      continue;
+    }
+    out[o] = (x - pts[k]) * pts[k + 2] + (y - pts[k + 1]) * pts[k + 3];
+    out[o + 1] = pts[k + 2];
+    out[o + 2] = pts[k + 3];
+  }
+  return out;
+}
+
+/** Fills lineDist for the mouth layers whose outline keeps its width (render.mouthLine). */
+function measureMouthLines(parts: readonly LoadedPart[], partMap: ReadonlyMap<string, LoadedPart>): void {
+  // The open mouth's layers share the cavity's outline; the rounded mouth has its own.
+  const cavity = partMap.get('mouth_cavity');
+  for (const part of parts) {
+    const ref = part.role === PartRole.MOUTH_POUT ? part
+      : part.role === PartRole.MOUTH_CAVITY ? cavity : undefined;
+    part.lineDist = ref?.alpha ? outlineDistances(ref.alpha, ref.meta.bounds, part.basePositions) : null;
+  }
+}
+
+function sampleTable(t: readonly number[], f: number): number {
+  const x = Math.max(0, Math.min(1, f)) * (t.length - 1);
+  const i = Math.min(t.length - 2, Math.floor(x));
+  return t[i] + (t[i + 1] - t[i]) * (x - i);
+}
+
+class SkullSurface {
+  chin = 1;
+  mouth = 0.6;
+  eyeAngle = 0;
+  active = false;
+  x = 0;
+  y = 0;
+  private cx = 0;
+  private cy = 0;
+  private c = 1;
+  private s = 0;
+  private size = 1;
+  private sinX = 0;
+  private cosX = 1;
+  private sinY = 0;
+  private cosY = 1;
+  private yaw = 0;
+  private pitch = 0;
+  private du = 0;
+  private dv = 0;
+  profile: FaceProfile | null = null;
+  /** Sideways shift of the face toward the turn, in span units. */
+  pivotU = 0;
+  /** Sideways shift the neck gives the whole head, in span units. */
+  neckU = 0;
+  /** Vertical shift the neck gives the whole head when it pitches, in span units. */
+  neckV = 0;
+  private readonly hair = { du: 0, dv: 0 };
+  /** Where a rigid part takes its offset, in span units; NaN to offset each point. */
+  private anchorU = NaN;
+  private anchorV = NaN;
+
+  /** Moves a rigid part as one piece with the hair at a canvas point, raised by lift spans. */
+  anchorAt(x: number, y: number, lift: number): void {
+    this.anchorU = ((x-this.cx)*this.c + (y-this.cy)*this.s)/this.size;
+    this.anchorV = (-(x-this.cx)*this.s + (y-this.cy)*this.c)/this.size - lift;
+  }
+
+  clearAnchor(): void {
+    this.anchorU = this.anchorV = NaN;
+  }
+
+  /** Traces the front-view face outline row by row in the eye-line frame. */
+  buildProfile(a: AlphaMap, b: { x: number; y: number; w: number; h: number }): FaceProfile | null {
+    if (!this.active) return null;
+    const corners = [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]];
+    let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+    for (const [x, y] of corners) {
+      const u = ((x - this.cx) * this.c + (y - this.cy) * this.s) / this.size;
+      const v = (-(x - this.cx) * this.s + (y - this.cy) * this.c) / this.size;
+      uMin = Math.min(uMin, u); uMax = Math.max(uMax, u);
+      vMin = Math.min(vMin, v); vMax = Math.max(vMax, v);
+    }
+    const step = 0.02, du = 0.008;
+    const n = Math.ceil((vMax - vMin) / step) + 1;
+    const L = new Float32Array(n).fill(NaN), R = new Float32Array(n).fill(NaN);
+    for (let i = 0; i < n; i++) {
+      const v = vMin + i * step;
+      for (let u = uMin; u <= uMax; u += du) {
+        const x = this.cx + (u * this.c - v * this.s) * this.size;
+        const y = this.cy + (u * this.s + v * this.c) * this.size;
+        const px = Math.floor((x - b.x) / b.w * a.w), py = Math.floor((y - b.y) / b.h * a.h);
+        if (px < 0 || py < 0 || px >= a.w || py >= a.h || a.data[py * a.w + px] < 128) continue;
+        if (Number.isNaN(L[i])) L[i] = u;
+        R[i] = u;
+      }
+    }
+    let first = -1, last = -1;
+    for (let i = 0; i < n; i++) if (!Number.isNaN(L[i])) { if (first < 0) first = i; last = i; }
+    if (first < 0 || last - first < 10) return null;
+    const m = last - first + 1;
+    const pl = new Float32Array(m), pr = new Float32Array(m);
+    let width = 0, left = Infinity, right = -Infinity;
+    for (let i = 0; i < m; i++) {
+      const k = first + i;
+      pl[i] = Number.isNaN(L[k]) ? pl[i - 1] : L[k];
+      pr[i] = Number.isNaN(R[k]) ? pr[i - 1] : R[k];
+      width = Math.max(width, pr[i] - pl[i]);
+      left = Math.min(left, pl[i]);
+      right = Math.max(right, pr[i]);
+    }
+    const v0 = vMin + first * step;
+    return { v0, step, L: pl, R: pr, top: v0, bot: v0 + (m - 1) * step, width, left, right };
+  }
+
+  /** Front-view outline edges at height v. */
+  edgesAt(v: number): [number, number] {
+    const p = this.profile!;
+    const t = Math.max(0, Math.min(p.L.length - 1, (v - p.v0) / p.step));
+    const i = Math.min(p.L.length - 2, Math.floor(t)), f = t - i;
+    return [p.L[i] + (p.L[i + 1] - p.L[i]) * f, p.R[i] + (p.R[i + 1] - p.R[i]) * f];
+  }
+
+  prepare(m: RigManifest, span: number, yaw: number, pitch: number): void {
+    this.active = span > 0;
+    if (!this.active) return;
+    const [a,b] = m.eyeLCenter, [d,e] = m.eyeRCenter;
+    this.cx = (a+d)/2;
+    this.cy = (b+e)/2;
+    this.size = span;
+    const angle = Math.atan2(b-e, a-d);
+    this.c = Math.cos(angle);
+    this.s = Math.sin(angle);
+    this.chin = m.faceTurn?.chinHeight ?? 1;
+    this.mouth = Math.max(0.35, ((m.mouthCenter[1]-this.cy)*this.c -
+        (m.mouthCenter[0]-this.cx)*this.s)/span);
+    this.eyeAngle = angle;
+    this.yaw = yaw;
+    this.pitch = pitch;
+    const lift = pitch * 0.295;
+    const turn = Math.min(1, Math.abs(yaw));
+    this.sinX = Math.sin(TURN_RAD) * Math.sign(yaw) * turn;
+    this.cosX = 1 - (1 - TURN_SQUEEZE) * turn;
+    this.sinY = Math.sin(lift);
+    this.cosY = Math.cos(lift);
+  }
+
+  private smooth(t: number): number {
+    t = Math.max(0, Math.min(1,t));
+    return t*t*(3-2*t);
+  }
+
+  strandWeight(x: number, y: number): number {
+    return this.smooth(((-(x-this.cx)*this.s+(y-this.cy)*this.c)/this.size + 0.55) / 1.4);
+  }
+
+  project(x: number, y: number, role: PartRole, feature: boolean): void {
+    if (!this.yaw && !this.pitch) { this.x=x; this.y=y; return; }
+    const u = ((x-this.cx)*this.c + (y-this.cy)*this.s)/this.size;
+    const v = (-(x-this.cx)*this.s + (y-this.cy)*this.c)/this.size;
+    this.offset(u, v, role, feature);
+    let du = this.du;
+    const dv = this.dv;
+    const p = this.profile;
+    // Blush is paint on the cheek: it narrows with the face instead of spilling past it.
+    const faceRole = role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA || role === PartRole.BLUSH;
+    if (p && this.yaw && (faceRole || role === PartRole.EAR)) {
+      // Rotation alone slides a front-view face sideways. Reshape its outline row by
+      // row into the turned silhouette and carry the interior along with each edge.
+      const [l0, r0] = this.edgesAt(v);
+      const f = (v - p.top) / (p.bot - p.top);
+      const yaw = this.yaw, w = p.width * Math.sign(yaw);
+      const near = turnShift(TURN_NEAR, yaw, this.pitch, f);
+      const far = turnShift(TURN_FAR, yaw, this.pitch, f);
+      // Targets are relative to the same pitch without the turn.
+      this.offsetLevel(l0, v, role);
+      let targetL = this.du + w * (yaw > 0 ? near : far) - this.pivotU;
+      this.offsetLevel(r0, v, role);
+      let targetR = this.du + w * (yaw > 0 ? far : near) - this.pivotU;
+      // A turn narrows a row but never folds it. At the chin tip the rows are a few
+      // pixels wide, less than the measured difference between their edge shifts.
+      const w0 = r0 - l0;
+      const fold = 0.35 * w0 - (w0 + targetR - targetL);
+      if (fold > 0) {
+        targetL -= fold / 2;
+        targetR += fold / 2;
+      }
+      this.offset(l0, v, role, false);
+      const cL = targetL - this.du;
+      this.offset(r0, v, role, false);
+      const cR = targetR - this.du;
+      // Wide rows: the edges reshape the silhouette while the middle of the face keeps
+      // its rotation. Narrow rows toward the chin move as one piece between their
+      // edges; otherwise the middle of the chin tip lags a few pixels behind both
+      // edges and the line art there pinches into a notch.
+      const t = (u - l0) / Math.max(1e-3, w0);
+      let corr = cL * (1 - this.smooth(t / 0.65)) + cR * this.smooth((t - 0.35) / 0.65);
+      const narrow = 1 - this.smooth((w0 / p.width - 0.25) / 0.45);
+      if (narrow > 0) {
+        const tu = (u - (l0 + r0) / 2) / Math.max(w0, 0.12 * p.width) + 0.5;
+        corr += (cL + (cR - cL) * this.smooth(tu) - corr) * narrow;
+      }
+      if (!faceRole) {
+        const outside = Math.max(l0 - u, u - r0, 0);
+        corr *= (1 - this.smooth(outside / 0.6)) * (1 - this.smooth((v - p.bot) / 0.5));
+      }
+      du += corr;
+    }
+    this.x = x + (du*this.c-dv*this.s)*this.size;
+    this.y = y + (du*this.s+dv*this.c)*this.size;
+  }
+
+  /** offset() for the same pitch with the head facing forward. */
+  private offsetLevel(u: number, v: number, role: PartRole): void {
+    const { sinX, cosX, yaw } = this;
+    this.sinX = 0;
+    this.cosX = 1;
+    this.yaw = 0;
+    this.offset(u, v, role, false);
+    this.sinX = sinX;
+    this.cosX = cosX;
+    this.yaw = yaw;
+  }
+
+  private offset(u: number, v: number, role: PartRole, feature: boolean): void {
+    const kind = hairKindOf(role);
+    if (kind) {
+      const anchored = !Number.isNaN(this.anchorU);
+      if (anchored) {
+        u = this.anchorU;
+        v = this.anchorV;
+      }
+      // Offsets are measured on the canvas; the neck has already carried the head. An anchored
+      // part stands on the edge of the crown: its band runs down the side of the head, so
+      // turning it with the middle of the crown would swing that band out past the fringe.
+      hairKeyformOffset(HAIR_KEYFORMS[kind], u, v, this.yaw, this.pitch, this.hair, anchored);
+      this.du = this.hair.du - this.neckU;
+      this.dv = this.hair.dv - this.neckV;
+      return;
+    }
+    const cap = 1-this.smooth((v+1.0)/0.85);
+    const side = Math.min(1.24,Math.abs(u));
+    const rim = this.smooth((side-0.56)/0.53);
+    const jaw = this.smooth((v-0.18)/0.83);
+    const shell = 0.32 - 0.12*side*side;
+    const temple = 0.28 + 0.06*jaw;
+    const cheek = temple + (1-rim)*(0.43 - 0.28*jaw);
+    let z = temple;
+    let curvature = 0;
+    if (feature || role === PartRole.BLUSH) {
+      const lipsZ = role >= PartRole.MOUTH_CLOSED && role <= PartRole.MOUTH_GENERIC;
+      z = 0.83 - 0.42*side*side - 0.12*jaw
+        + (role === PartRole.NOSE ? 0.12 : lipsZ ? 0.07 : 0);
+      curvature = 1;
+    } else if (role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA) {
+      z = cheek;
+      curvature = 0.6;
+    } else if (role === PartRole.EAR) {
+      z = cheek;
+    } else {
+      z = 0.39;
+    }
+    z += (shell-z)*cap;
+    // Rotate around the skull, retaining volume at the silhouette.
+    const h = v+0.34;
+    const dz = z*this.cosY + h*this.sinY*0.24;
+    // Painted features foreshorten as a whole; only the face silhouette keeps its rim.
+    const flatten = feature || role === PartRole.BLUSH ? 1
+      : 0.42+0.58*curvature*(1-rim)*(1-cap);
+    let du = u*(this.cosX-1)*flatten + dz*this.sinX + this.pivotU;
+    // Lean of the face's horizontal lines; positive lowers the side toward +u.
+    const tilt = -this.sinX*(TILT_UP*Math.max(0, this.sinY) + TILT_DOWN*Math.max(0, -this.sinY));
+    let dv = h*(this.cosY-1)*0.65 - z*this.sinY + tilt*u*0.74;
+    // Correct the silhouette separately from the rotation of the visible features.
+    const up = Math.max(0, this.pitch), down = Math.max(0, -this.pitch);
+    const depth = this.chin;
+    const lower = this.smooth((v/depth-0.25)/0.73);
+    const turn = this.yaw;
+    const cross = tilt*u;
+    // Looking up while turned, the jaw is seen from below as a shallow flat curve:
+    // the chin lifts instead of sliding down toward the turn.
+    const a = Math.min(1, Math.abs(turn));
+    const chinLift = depth*up*a*(1.6-0.6*a)*lower;
+    if (feature || role === PartRole.BLUSH) {
+      const nose = role === PartRole.NOSE;
+      const lips = role >= PartRole.MOUTH_CLOSED && role <= PartRole.MOUTH_GENERIC;
+      if (feature) {
+        const sway = sampleTable(nose ? NOSE_SWAY : lips ? MOUTH_SWAY : EYE_SWAY, (this.pitch+1)/2);
+        du += dz*this.sinX*(sway-1);
+      }
+      const center = lips ? this.mouth : nose ? this.mouth*0.5 : 0;
+      // The eyes keep their opening looking up and narrow looking down, as the lids close
+      // over the eyeball; the rest of the face foreshortens both ways. Turned, the far eye
+      // narrows looking up and keeps more of its opening looking down than the near one.
+      const eye = role >= PartRole.EYE_SCLERA && role <= PartRole.EYE_GENERIC;
+      const farEye = this.smooth((u*Math.sign(this.yaw) + 0.2)/0.4);
+      const turned = Math.min(1, Math.abs(this.yaw));
+      const eyeOpen = EYE_OPEN_UP*up + EYE_OPEN_DOWN*down
+        + turned*(farEye*(EYE_FAR_UP*up - EYE_FAR_DOWN*down) + (1-farEye)*EYE_NEAR_DOWN*down);
+      const foreshorten = (v-center)*(eye ? eyeOpen : 0.11*up*up + 0.095*down*down);
+      // Preserve the contour of each eye; arc the entire eye line around the skull.
+      const arc = Math.min(1,side*side);
+      const rise = nose ? 0.16 : lips ? 0.145 : 0.125;
+      const fall = nose ? 0.23 : lips ? 0.20 : 0.225;
+      dv = depth*((fall - 0.066*arc)*down - (rise - 0.095*arc)*up)
+           - foreshorten + cross - 0.07*chinLift;
+      if (role >= PartRole.EYE_IRIS && role <= PartRole.EYE_STARRY) {
+        dv += depth*(0.022*down - 0.012*up);
+      }
+      du += turn*(nose ? 0.058 : lips ? 0.04 : 0.01);
+      du -= u*(0.035*up*up + 0.018*down*down);
+    } else if (role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA || role === PartRole.EAR) {
+      const cheekBand = this.smooth((v/depth+0.26)/0.70);
+      const contour = this.smooth((v/depth-0.55)/0.45);
+      const faceWeight = (1-cap)*(1-this.smooth((side-1.06)/0.34))
+         *(1-this.smooth((v/depth-0.96)/0.42));
+      // Looking up, the chin stays nearly put while the features rise, so the
+      // mouth-to-chin span opens.
+      const jawY = depth*(down*(0.17-0.115*lower) - up*(0.20-0.235*lower))
+                    * (1-0.8*rim) + (this.sinY > 0 ? cross*(1-lower) : cross*(1-0.6*lower)) - 0.09*chinLift;
+      dv += faceWeight*(jawY-dv);
+      // Looking up shows the underside of the jaw: from the cheeks down, the face rounds
+      // out from a V into a U. Kept narrow there, it reads as a face looking down.
+      const eyeBand = this.smooth((v/depth+0.45)/0.45)*(1-this.smooth((v/depth-0.3)/0.4));
+      const underJaw = this.smooth((v/depth-0.2)/0.45);
+      du += faceWeight*(u*(0.085*up*eyeBand + 0.145*up*underJaw + 0.06*up*contour
+           - 0.035*down*cheekBand) + turn*(0.14*contour-0.038*rim));
+      // Far side of a turned face: the cheek under the eye tucks in toward the
+      // cheekbone while the temple above it stays out, so the contour breaks.
+      const far = this.smooth((u*Math.sign(turn) - 0.45)/0.5);
+      const under = this.smooth((v/depth - 0.05)/0.3)*(1 - this.smooth((v/depth - 0.62)/0.3));
+      du -= faceWeight*turn*far*(0.075*under - 0.03*(1 - this.smooth((v/depth + 0.1)/0.3)));
+    }
+    if (role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA) {
+      // The top of the forehead lies under the fringe: it goes where the fringe goes,
+      // so it never shows past the crown.
+      const under = this.smooth((-0.95 - v)/0.65);
+      if (under > 0) {
+        hairKeyformOffset(HAIR_KEYFORMS.bangs, u, v, this.yaw, this.pitch, this.hair);
+        du += (this.hair.du - this.neckU - du)*under;
+        dv += (this.hair.dv - this.neckV - dv)*under;
+      }
+    }
+    this.du = du;
+    this.dv = dv;
+  }
+}
+
+// Source-space centroids measured from the alpha overlap of face_base and body_inner.
+
+
+
 
 const DEFAULT_RENDER_CONFIG: CharacterRenderConfig = {
   bangsShadow: { alpha: 0.2, offsetY: 11 },
@@ -199,6 +753,13 @@ interface LoadedPart {
   uvs: Float32Array;
   /** Grid layout for point sampling (grip bindings). */
   grid: GripGridMesh;
+  /** Alpha of the face base, used to trace its outline for head turns. */
+  alpha: AlphaMap | null;
+  /**
+   * Per vertex: rest distance to the mouth outline (canvas px, + inside) and the outline's
+   * inward normal there, [d, nx, ny]; set when render.mouthLine keeps the line's width.
+   */
+  lineDist: Float32Array | null;
   // Live per-frame shader outputs stored in-place (zero object/Map allocation)
   liveOpacity: number;
   liveLedGlow: number;
@@ -243,9 +804,11 @@ uniform vec2 u_pan;
 uniform vec2 u_offsetPx;
 
 out vec2 v_uv;
+out vec2 v_pos;
 
 void main() {
   v_uv = a_uv;
+  v_pos = a_pos;
   float modelAspect = u_canvasSize.x / u_canvasSize.y;
   float viewAspect = u_viewportSize.x / u_viewportSize.y;
 
@@ -270,6 +833,7 @@ void main() {
 const FRAG_SRC = `#version 300 es
 precision highp float;
 in vec2 v_uv;
+in vec2 v_pos;
 
 uniform sampler2D u_tex;
 uniform float u_opacity;
@@ -277,7 +841,16 @@ uniform float u_alphaCutoff;
 uniform float u_ledGlow;
 uniform float u_cheekBlush;
 uniform float u_sparkleBoost;
-uniform int u_mode; // 0 = normal, 1 = wireframe, 2 = stencil-mask, 3 = cast-shadow
+uniform vec2 u_headAngles;
+uniform vec3 u_faceAxis;
+uniform vec2 u_faceOrigin;
+uniform vec3 u_nose;     // projected nose tip (rig px), interocular span (rig px)
+uniform vec2 u_noseAxis; // cos/sin of the eye line after head roll
+uniform vec2 u_faceEdge[24]; // front face outline (left, right) per row, span units
+uniform vec3 u_faceRows;     // top, bottom row, 1 when the outline is known
+uniform int u_mode; // 0 = normal, 1 = wireframe, 2 = stencil-mask, 3 = cast-shadow, 4 = clip mask
+uniform sampler2D u_clipMask; // screen-sized coverage of the clipping part
+uniform int u_useClip;
 
 out vec4 outColor;
 
@@ -291,6 +864,13 @@ void main() {
   if (u_mode == 2) {
     if (c.a < u_alphaCutoff) discard;
     outColor = vec4(1.0);
+    return;
+  }
+  if (u_mode == 4) {
+    // Clip mask for the screen-sized clip texture: the same alpha threshold as the stencil
+    // mask, spread over one screen pixel so the clipped part ends on an anti-aliased edge.
+    float m = clamp((c.a - u_alphaCutoff) / max(fwidth(c.a), 1e-4) + 0.5, 0.0, 1.0);
+    outColor = vec4(m);
     return;
   }
 
@@ -334,7 +914,66 @@ void main() {
     c.rgb = rgb * c.a;
   }
 
+  if (u_headAngles.x != 0.0 || u_headAngles.y != 0.0) {
+    // Face-local coordinates follow the painted eye line rather than screen space.
+    vec2 r = v_uv * u_faceAxis.xy + u_faceOrigin;
+    float ct = cos(u_faceAxis.z), st = sin(u_faceAxis.z);
+    vec2 f = vec2(ct*r.x+st*r.y, -st*r.x+ct*r.y);
+    float up = max(0.0,u_headAngles.y);
+    float down = max(0.0,-u_headAngles.y);
+    float side = smoothstep(0.33,1.04,abs(f.x));
+    float shade = down*(0.038*smoothstep(0.10,0.74,f.y)+0.045*side);
+    c.rgb *= vec3(1.0)-vec3(0.62,1.0,0.88)*shade;
+    if (u_faceRows.z > 0.0 && u_headAngles.x != 0.0) {
+      // Near side of a turned head: a pale side plane.
+      float h = clamp((f.y-u_faceRows.x)/(u_faceRows.y-u_faceRows.x), 0.0, 1.0);
+      float t = h*23.0;
+      int i0 = int(floor(t));
+      int i1 = min(i0+1, 23);
+      vec2 e = mix(u_faceEdge[i0], u_faceEdge[i1], t-float(i0));
+      float s = (f.x-e.x)/max(1e-3, e.y-e.x);
+      float sn = u_headAngles.x > 0.0 ? s : 1.0-s;
+      float k = smoothstep(0.05, 0.85, abs(u_headAngles.x));
+      float plane = (1.0-smoothstep(0.10, 0.36, sn))*smoothstep(0.08, 0.30, h)*k;
+      // The painted blush already warms the lower cheek; keep the plane itself pale.
+      plane *= 1.0-0.6*smoothstep(0.55, 0.75, h);
+      c.rgb *= vec3(1.0) - vec3(0.0, 0.028, 0.03)*plane;
+    } else if (u_faceRows.z <= 0.0) {
+      c.rgb *= vec3(1.0)-vec3(0.62,1.0,0.88)*smoothstep(0.18,0.92,-f.x*u_headAngles.x)*0.105;
+    }
+    if (u_nose.z > 0.0 && abs(u_headAngles.x) > 0.02) {
+      // Nose in profile: a fold that points toward the turn, with the bridge
+      // fading upward and the side plane shaded behind it.
+      vec2 d = v_pos - u_nose.xy;
+      vec2 q = vec2(u_noseAxis.x*d.x + u_noseAxis.y*d.y,
+                   -u_noseAxis.y*d.x + u_noseAxis.x*d.y) / u_nose.z;
+      float yaw = u_headAngles.x;
+      float k = smoothstep(0.08, 0.75, abs(yaw));
+      q.x *= sign(yaw);
+      vec2 B = vec2(-0.05*k, -0.16);
+      vec2 C = vec2(-0.035*k, 0.062);
+      // Drawn like the painting around it: about one art pixel wide with a soft edge of its
+      // own (an art pixel is ~0.01 span), not a crisp one-screen-pixel vector line.
+      float aa = max(fwidth(q.x), fwidth(q.y));
+      float soft = max(0.007, aa);
+      float tU = clamp(dot(q,B)/dot(B,B), 0.0, 1.0);
+      float tL = clamp(dot(q,C)/dot(C,C), 0.0, 1.0);
+      float lineU = (1.0-smoothstep(0.002, 0.004+1.6*soft, length(q-B*tU)))
+        * (1.0-tU)*(1.0-tU) * 0.22;
+      float wL = 0.0045*(1.2-0.6*tL);
+      float lineL = (1.0-smoothstep(wL-0.002, wL+soft, length(q-C*tL))) * (1.0-0.5*tL);
+      float line = max(lineU, lineL) * k;
+      float edge = q.y < 0.0 ? B.x*(q.y/B.y) : C.x*(q.y/C.y);
+      float behind = edge - q.x;
+      float plane = smoothstep(0.0, 0.015, behind) * (1.0-smoothstep(0.02, 0.10, behind))
+        * smoothstep(-0.18, -0.06, q.y) * (1.0-smoothstep(0.04, 0.09, q.y)) * k;
+      c.rgb *= vec3(1.0) - vec3(0.30, 0.70, 0.62)*plane*0.14;
+      // The warm brown of the painted mouth line, not a saturated red.
+      c.rgb = mix(c.rgb, c.rgb*vec3(0.80, 0.62, 0.58), line*0.75);
+    }
+  }
   outColor = vec4(c.rgb * u_opacity, c.a * u_opacity);
+  if (u_useClip == 1) outColor *= texelFetch(u_clipMask, ivec2(gl_FragCoord.xy), 0).a;
 }
 `;
 
@@ -667,6 +1306,25 @@ function buildAxisBreaks(
   return out;
 }
 
+/** Splits the cells of `breaks` (0-1 along an axis) that overlap [bandLo, bandHi] to `fineStep`. */
+function refineAxisBreaks(
+  breaks: number[],
+  start: number,
+  len: number,
+  bandLo: number,
+  bandHi: number,
+  fineStep: number
+): number[] {
+  const out: number[] = [breaks[0]];
+  for (let i = 1; i < breaks.length; i++) {
+    const a = breaks[i - 1], b = breaks[i];
+    const pa = start + a * len, pb = start + b * len;
+    const subdiv = pb > bandLo && pa < bandHi ? Math.max(1, Math.ceil((pb - pa) / fineStep)) : 1;
+    for (let k = 1; k <= subdiv; k++) out.push(a + ((b - a) * k) / subdiv);
+  }
+  return out;
+}
+
 function computeUnifiedAnchors(
   manifest: RigManifest,
   parts: LoadedPart[],
@@ -854,6 +1512,13 @@ export class Live2DWebGLRenderer {
   private hitPixel = new Uint8Array(4);
 
   // Hoisted frame-constant kinematics (computed ONCE per frame — zero closures!)
+  // Only the bundled LangCore and AI Girls rigs use this shoulder model.
+  private neckJoin?: readonly [number,number];
+  private readonly skull = new SkullSurface();
+  private skullRole = PartRole.FACE_BASE as PartRole;
+  private poseSpan = 0;
+  private shoulderLift = 0;
+  private shoulderSlope = 0;
   private fAx = 0;
   private fAy = 0;
   private fAzRad = 0;
@@ -873,8 +1538,16 @@ export class Live2DWebGLRenderer {
   private fLiveNeckBaseX = 0;
   private fLiveNeckBaseY = 0;
   private fLiveBodyRollAtNeck = 0;
+  /** Share of the body's lean the neck takes back, keeping the head upright. */
+  private fNeckUpright = 0;
+  /** Height of the head over the chest that a forward or back lean adds, in px. */
+  private fNeckPitchY = 0;
   private fNeckRoll = 0;
   private fNeckFollowX = 0;
+  /** The collar's top edge comes from the pack: below it the body, not the neck, moves it. */
+  private fCollarPinned = false;
+  /** Where the chest's breathing swell starts (the rig's own collar line). */
+  private fChestTopY = 0;
   private fLiveHeadPivotX = 0;
   private fLiveHeadPivotY = 0;
   private fCosHeadRoll = 1;
@@ -892,6 +1565,11 @@ export class Live2DWebGLRenderer {
   private fCheekPuff = 0;
   private fClosedFactorL = 0;
   private fClosedFactorR = 0;
+  /** The part of fClosedFactor that comes from a smile, not a blink (render.lashBend). */
+  private fSmileClosedL = 0;
+  private fSmileClosedR = 0;
+  private fLashBend = false;
+  private fMouthLine = false;
   private fPoutBlend = 0;
   private fOpenAlpha = 0;
   private fClosedMouthAlpha = 1;
@@ -925,7 +1603,24 @@ export class Live2DWebGLRenderer {
   private uLedGlow: WebGLUniformLocation | null = null;
   private uCheekBlush: WebGLUniformLocation | null = null;
   private uSparkleBoost: WebGLUniformLocation | null = null;
+  private uHeadAngles: WebGLUniformLocation | null = null;
+  private uFaceAxis: WebGLUniformLocation | null = null;
+  private uFaceOrigin: WebGLUniformLocation | null = null;
+  private uNose: WebGLUniformLocation | null = null;
+  private uNoseAxis: WebGLUniformLocation | null = null;
+  private uFaceEdge: WebGLUniformLocation | null = null;
+  private uFaceRows: WebGLUniformLocation | null = null;
+  private readonly faceEdgeData = new Float32Array(48);
+  private noseRest: { manifest: RigManifest; x: number; y: number } | null = null;
+  private facePass = false;
   private uMode: WebGLUniformLocation | null = null;
+  private uClipMask: WebGLUniformLocation | null = null;
+  private uUseClip: WebGLUniformLocation | null = null;
+  // Screen-sized coverage of the part that clips the next draw (see drawClipMask).
+  private clipFbo: WebGLFramebuffer | null = null;
+  private clipTex: WebGLTexture | null = null;
+  private clipW = 0;
+  private clipH = 0;
 
   // WebGL2 state cache
   private cachedProgram: WebGLProgram | null = null;
@@ -967,6 +1662,10 @@ export class Live2DWebGLRenderer {
     this.lashThroughParts = [];
     this.browParts = [];
     this.anchors = null;
+    this.clipFbo = null;
+    this.clipTex = null;
+    this.clipW = 0;
+    this.clipH = 0;
     this.resetGlStateCache();
   };
 
@@ -1016,7 +1715,16 @@ export class Live2DWebGLRenderer {
     this.uLedGlow = gl.getUniformLocation(this.program, 'u_ledGlow');
     this.uCheekBlush = gl.getUniformLocation(this.program, 'u_cheekBlush');
     this.uSparkleBoost = gl.getUniformLocation(this.program, 'u_sparkleBoost');
+    this.uHeadAngles = gl.getUniformLocation(this.program, 'u_headAngles');
+    this.uFaceOrigin = gl.getUniformLocation(this.program, 'u_faceOrigin');
+    this.uNose = gl.getUniformLocation(this.program, 'u_nose');
+    this.uNoseAxis = gl.getUniformLocation(this.program, 'u_noseAxis');
+    this.uFaceEdge = gl.getUniformLocation(this.program, 'u_faceEdge');
+    this.uFaceRows = gl.getUniformLocation(this.program, 'u_faceRows');
+    this.uFaceAxis = gl.getUniformLocation(this.program, 'u_faceAxis');
     this.uMode = gl.getUniformLocation(this.program, 'u_mode');
+    this.uClipMask = gl.getUniformLocation(this.program, 'u_clipMask');
+    this.uUseClip = gl.getUniformLocation(this.program, 'u_useClip');
   }
 
   private resetGlStateCache(): void {
@@ -1142,12 +1850,17 @@ export class Live2DWebGLRenderer {
         const meta = sorted[i];
         const img = images[i];
 
-        const baseCols = Math.max(2, meta.meshCols);
-        const baseRows = Math.max(2, meta.meshRows);
+        const classified = classifyPartRole(meta);
+        // The turned face outline is reshaped per row; give the face enough rows for the jaw.
+        const faceMesh = classified.role === PartRole.FACE_BASE && manifest.faceTurn ? 28 : 0;
+        // A mouth outline that keeps its width needs a vertex every pixel across the line.
+        const lineMesh = renderConfig.mouthLine === true &&
+          (classified.role === PartRole.MOUTH_CAVITY || classified.role === PartRole.MOUTH_POUT);
+        const baseCols = Math.max(2, meta.meshCols, faceMesh, lineMesh ? Math.round(meta.bounds.w) : 0);
+        const baseRows = Math.max(2, meta.meshRows, faceMesh, lineMesh ? Math.round(meta.bounds.h) : 0);
         if ((baseCols + 1) * (baseRows + 1) > 65535) {
           throw new Error(`Mesh exceeds the WebGL index limit for "${meta.id}"`);
         }
-        const classified = classifyPartRole(meta);
         const bustMode = classifyBustMode(classified.role, meta, manifest.bust);
         let uBreaks: number[] | null = null;
         let vBreaks: number[] | null = null;
@@ -1177,6 +1890,16 @@ export class Live2DWebGLRenderer {
             uBreaks = ub;
             vBreaks = vb;
           }
+        }
+        const collarTop = renderConfig.collarTop;
+        if (collarTop !== undefined &&
+            classified.role === PartRole.BODY_INNER) {
+          // Rows every 3px through the neck, so the skin bends smoothly between the jaw
+          // and the collar, whose edge stays on the line it is pinned to.
+          const cy = collarTop * manifest.canvasHeight;
+          vBreaks = refineAxisBreaks(
+            vBreaks ?? Array.from({ length: baseRows + 1 }, (_, i) => i / baseRows),
+            meta.bounds.y, meta.bounds.h, cy - 48, cy + 8, 3);
         }
         if (meta.grip) {
           const { x, y, w, h } = meta.bounds;
@@ -1324,6 +2047,12 @@ export class Live2DWebGLRenderer {
           deformedPositions,
           uvs,
           grid: { positions: deformedPositions, cols, rows, uBreaks, vBreaks, ...meta.bounds },
+          alpha:
+            faceMesh || (renderConfig.lashBend === true && classified.role === PartRole.EYE_SCLERA) ||
+            (lineMesh && (meta.id === 'mouth_cavity' || classified.role === PartRole.MOUTH_POUT))
+              ? readAlpha(img)
+              : null,
+          lineDist: null,
           liveOpacity: meta.opacity,
           liveLedGlow: 0,
           liveCheekBlush: 0,
@@ -1344,6 +2073,8 @@ export class Live2DWebGLRenderer {
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+
+    if (renderConfig.mouthLine === true) measureMouthLines(newParts, newPartMap);
 
     // Track all bangs layers in z-order (plus exact `hair_bangs` when present) so Pass 1 avoids
     // shadow alpha stacking while Pass 2 dynamically triggers after the last visible bangs layer.
@@ -1418,6 +2149,10 @@ export class Live2DWebGLRenderer {
     part.bustMode = bustMode === BustMode.SOFT ? BustMode.RIGID : bustMode;
     part.needsDeform = true;
     part.bufferDirty = true;
+    if (this.fMouthLine && (part.role === PartRole.MOUTH_CAVITY || part.role === PartRole.MOUTH_POUT)) {
+      measureMouthLines(this.parts, this.partMap);
+      for (const p of this.parts) if (p.lineDist) p.needsDeform = true;
+    }
     this.lastParamsValid = false;
     return true;
   }
@@ -1533,14 +2268,32 @@ export class Live2DWebGLRenderer {
   ): void {
     const uwRaw = (this.fBodyPivotY - yIn) / this.fUpperSpan;
     const uw = uwRaw < 0 ? 0 : uwRaw > 1.05 ? 1.05 : uwRaw;
-    let nx = xIn + this.fBx * 16 * uw * depthParallax;
-    const ny =
+    let chest = 0;
+    if (this.poseSpan) {
+      const t = Math.min(1, Math.max(0, 1 - (yIn - this.fNeckBase0Y) / (4.6 * this.poseSpan)));
+      chest = t * t * (3 - 2 * t);
+    }
+    // A body turn swings the torso under the neck; it does not carry the head sideways.
+    let nx = xIn + this.fBx * 16 * uw * depthParallax * (1 - chest);
+    let lift = this.fBy * 8.5 * uw;
+    if (this.poseSpan) {
+      const t = Math.min(1, uw / BODY_UPPER), upper = t * t * (3 - 2 * t);
+      lift = this.poseSpan * upper * (BODY_BACK_RISE * Math.max(0, this.fBy)
+        - BODY_BOW_SINK * Math.max(0, -this.fBy) - BODY_ROLL_SINK * Math.abs(this.fBzRad) * 180 / Math.PI);
+    }
+    let ny =
       yIn -
-      this.fBy * 8.5 * uw * depthParallax -
+      lift * depthParallax -
       (applyBreathLift ? this.fBreath * 7.2 * uw : 0);
     nx = this.fBodyPivotX + (nx - this.fBodyPivotX) * (1 - Math.abs(this.fBx) * 0.05 * uw);
+    if (this.poseSpan) {
+      // Shared coordinates keep the collar, shoulder seams and arm roots together.
+      const lateral = xIn - this.fNeckBase0X;
+      nx += chest * lateral * this.shoulderLift * 0.14 / this.poseSpan;
+      ny += chest * (this.shoulderSlope * lateral - this.shoulderLift);
+    }
     const uwRoll = 0.32 + 0.68 * uw;
-    const rollTheta = this.fBzRad * 0.52 * (uwRoll < 1 ? uwRoll : 1);
+    const rollTheta = this.fBzRad * 0.52 * (uwRoll < 1 ? uwRoll : 1) * (this.poseSpan ? BODY_ROLL_SWING : 1);
     this.rotate2DInPlace(nx, ny, this.fBodyPivotX, this.fBodyPivotY, rollTheta);
   }
 
@@ -1549,8 +2302,17 @@ export class Live2DWebGLRenderer {
     y: number,
     depthParallaxX: number,
     depthParallaxY: number,
-    perspScale: number
+    perspScale: number,
+    facialFeature = false
   ): void {
+    if (this.skull.active) {
+      this.skull.project(x, y, this.skullRole, facialFeature);
+      const dx = this.skull.x - this.fHeadBase0X;
+      const dy = this.skull.y - this.fHeadBase0Y;
+      this.tmpX = this.fLiveHeadPivotX + dx * this.fCosHeadRoll - dy * this.fSinHeadRoll;
+      this.tmpY = this.fLiveHeadPivotY + dx * this.fSinHeadRoll + dy * this.fCosHeadRoll;
+      return;
+    }
     let rx = x - this.fHeadBase0X + this.fAx * 14.5 * depthParallaxX;
     let ry = y - this.fHeadBase0Y - this.fAy * 10.5 * depthParallaxY;
     const shrinkX = 1 - Math.abs(this.fAx) * perspScale;
@@ -1560,6 +2322,250 @@ export class Live2DWebGLRenderer {
     ry += symCurveY;
     this.tmpX = this.fLiveHeadPivotX + rx * this.fCosHeadRoll - ry * this.fSinHeadRoll;
     this.tmpY = this.fLiveHeadPivotY + rx * this.fSinHeadRoll + ry * this.fCosHeadRoll;
+  }
+
+  private faceProfileCache: { part: LoadedPart; span: number; profile: FaceProfile | null } | null = null;
+  private jawCache: { part: LoadedPart; ys: Float32Array } | null = null;
+
+  /** Canvas y of the face's lower edge at canvas x (rest pose), NaN past the face. */
+  private jawYAt(x: number): number {
+    let c = this.jawCache;
+    const part = this.partMap.get('face_base');
+    if (!part?.alpha) return NaN;
+    if (!c || c.part !== part) {
+      const { w, h, data } = part.alpha;
+      // Where each column's alpha falls through one half, to a fraction of a pixel, then
+      // smoothed: whole-pixel steps would show as a sawtooth along the shadow's edge.
+      let ys = new Float32Array(w).fill(NaN);
+      for (let i = 0; i < w; i++) {
+        for (let j = h - 1; j >= 0; j--) {
+          const a0 = data[j * w + i];
+          if (a0 > 127) {
+            const a1 = j + 1 < h ? data[(j + 1) * w + i] : 0;
+            ys[i] = j + 0.5 + (a0 - 127.5) / Math.max(1, a0 - a1);
+            break;
+          }
+        }
+      }
+      for (let pass = 0; pass < 2; pass++) {
+        const sm = new Float32Array(ys);
+        for (let i = 1; i + 1 < w; i++) {
+          if (ys[i - 1] === ys[i - 1] && ys[i + 1] === ys[i + 1]) {
+            sm[i] = (ys[i - 1] + 2 * ys[i] + ys[i + 1]) / 4;
+          }
+        }
+        ys = sm;
+      }
+      c = this.jawCache = { part, ys };
+    }
+    const b = part.meta.bounds, n = c.ys.length;
+    const f = ((x - b.x) / b.w) * n - 0.5;
+    const i0 = Math.floor(f);
+    if (i0 < 0 || i0 + 1 >= n) return NaN;
+    const t = f - i0;
+    return b.y + ((c.ys[i0] * (1 - t) + c.ys[i0 + 1] * t) / part.alpha.h) * b.h;
+  }
+
+  private lidCache: {
+    part: LoadedPart;
+    top: Float32Array;
+    bot: Float32Array;
+    i0: number;
+    i1: number;
+  }[] = [];
+
+  /**
+   * The open (MOUTH_CAVITY) or rounded (MOUTH_POUT) mouth's own shape change for a rest point,
+   * before the head transform, into tmpX/tmpY. u and v default to the point's place in b.
+   */
+  private mouthShapeInPlace(role: PartRole, b: PartRect, px: number, py: number,
+    u = (px - b.x) / b.w, v = (py - b.y) / b.h): void {
+    const cx = b.x + b.w * 0.5;
+    if (role === PartRole.MOUTH_POUT) {
+      const sx = 0.72 + this.fMouthFunnel * 0.40 - this.fMouthPucker * 0.20;
+      const sy = 0.52 + this.fMouthOpen * 0.68 + this.fMouthFunnel * 0.16 - this.fMouthPucker * 0.14;
+      const cy = b.y + b.h * 0.5;
+      this.tmpX = cx + (px - cx) * sx + this.fMouthShiftX * 0.85;
+      this.tmpY = cy + (py - cy) * sy;
+      return;
+    }
+    const topY = b.y + b.h * 0.24;
+    const cornerLift = evalBezierPath1D(u, 1.0, 0.0, 0.0, 1.0) * (1 - v * 0.65);
+    this.tmpX = cx + (px - cx) * Math.max(0.42, this.fMouthScaleX) + this.fMouthShiftX;
+    this.tmpY = topY + (py - topY) * this.fMouthScaleY - this.fMouthForm * 4.2 * cornerLift -
+      this.fMouthX * (u - 0.5) * 4.8;
+  }
+
+  /**
+   * Moves a mouth vertex near the outline so it keeps its rest distance to the outline after
+   * mouthShapeInPlace stretches the mouth: the outline itself moves and bends as before, but
+   * a line drawn along it keeps its width however wide or flat the mouth gets. Reads and
+   * writes tmpX/tmpY (the vertex's plain shape change).
+   */
+  private keepMouthLineInPlace(part: LoadedPart, i: number, role: PartRole, b: PartRect,
+    px: number, py: number): void {
+    const ld = part.lineDist!;
+    const k = (i >> 1) * 3;
+    const d = ld[k], nx = ld[k + 1], ny = ld[k + 2];
+    const ad = Math.abs(d);
+    const w = ad < 1.5 ? 1 : Math.max(0, (3 - ad) / 1.5);
+    if (w <= 0) return;
+    const mx = this.tmpX, my = this.tmpY;
+    // The nearest outline point, where it goes, and how the shape change stretches there.
+    const qx = px - d * nx, qy = py - d * ny, e = 0.5;
+    this.mouthShapeInPlace(role, b, qx, qy);
+    const ox = this.tmpX, oy = this.tmpY;
+    this.mouthShapeInPlace(role, b, qx + e, qy);
+    const a = (this.tmpX - ox) / e, c = (this.tmpY - oy) / e;
+    this.mouthShapeInPlace(role, b, qx, qy + e);
+    const bb = (this.tmpX - ox) / e, dd = (this.tmpY - oy) / e;
+    // Normals go by the inverse transpose.
+    let tx = dd * nx - c * ny, ty = -bb * nx + a * ny;
+    const tl = Math.hypot(tx, ty) || 1;
+    tx /= tl;
+    ty /= tl;
+    this.tmpX = mx + w * (ox + d * tx - mx);
+    this.tmpY = my + w * (oy + d * ty - my);
+  }
+
+  /**
+   * Canvas y of an eye white's top (or bottom) edge at canvas x (rest pose), smoothed over a
+   * few pixels and held at its end values past the white's sides; NaN without the white's
+   * alpha.
+   */
+  private lidYAt(left: boolean, x: number, bottom = false): number {
+    const c = this.lidEdges(left);
+    if (!c) return NaN;
+    const ys = bottom ? c.bot : c.top;
+    const b = c.part.meta.bounds, n = ys.length;
+    const f = Math.max(c.i0, Math.min(c.i1, ((x - b.x) / b.w) * n - 0.5));
+    const k = Math.min(c.i1 - 1, Math.floor(f));
+    const t = Math.max(0, Math.min(1, f - k));
+    const yy = k < c.i0 ? ys[c.i0] : ys[k] * (1 - t) + ys[k + 1] * t;
+    return b.y + (yy / c.part.alpha!.h) * b.h;
+  }
+
+  /** How far canvas x lies past the sides of the eye white's drawn part (0 inside). */
+  private lidOutside(left: boolean, x: number): number {
+    const c = this.lidEdges(left);
+    if (!c) return 0;
+    const b = c.part.meta.bounds, n = c.top.length;
+    const xa = b.x + ((c.i0 + 0.5) / n) * b.w, xb = b.x + ((c.i1 + 0.5) / n) * b.w;
+    return Math.max(0, xa - x, x - xb);
+  }
+
+  private lidEdges(left: boolean) {
+    const part = this.partMap.get(left ? 'eye_L_sclera' : 'eye_R_sclera');
+    if (!part?.alpha) return null;
+    let c = this.lidCache.find((e) => e.part === part);
+    if (!c) {
+      const { w, h, data } = part.alpha;
+      const top = new Float32Array(w).fill(NaN);
+      const bot = new Float32Array(w).fill(NaN);
+      let i0 = -1, i1 = -1;
+      for (let i = 0; i < w; i++) {
+        // Where the column's alpha crosses one half, to a fraction of a pixel.
+        for (let j = 0; j < h; j++) {
+          const a1 = data[j * w + i];
+          if (a1 > 127) {
+            const a0 = j > 0 ? data[(j - 1) * w + i] : 0;
+            top[i] = j + 0.5 - (a1 - 127.5) / Math.max(1, a1 - a0);
+            if (i0 < 0) i0 = i;
+            i1 = i;
+            break;
+          }
+        }
+        for (let j = h - 1; j >= 0; j--) {
+          const a0 = data[j * w + i];
+          if (a0 > 127) {
+            const a1 = j + 1 < h ? data[(j + 1) * w + i] : 0;
+            bot[i] = j + 0.5 + (a0 - 127.5) / Math.max(1, a0 - a1);
+            break;
+          }
+        }
+      }
+      if (i0 < 0) return null;
+      // Box passes about 2.5 canvas px wide: the white's corners fall steeply, and a lash
+      // that follows every column there buckles.
+      const r = Math.max(1, Math.round((2.5 * w) / part.meta.bounds.w));
+      const smooth = (ys: Float32Array) => {
+        for (let i = i0 + 1; i <= i1; i++) if (ys[i] !== ys[i]) ys[i] = ys[i - 1];
+        for (let pass = 0; pass < 2; pass++) {
+          const sm = new Float32Array(ys);
+          for (let i = i0; i <= i1; i++) {
+            let sum = 0;
+            for (let k = -r; k <= r; k++) sum += ys[Math.max(i0, Math.min(i1, i + k))];
+            sm[i] = sum / (2 * r + 1);
+          }
+          ys.set(sm);
+        }
+      };
+      smooth(top);
+      smooth(bot);
+      c = { part, top, bot, i0, i1 };
+      this.lidCache = [...this.lidCache.filter((e) => this.parts.includes(e.part)), c];
+    }
+    return c;
+  }
+
+  /** Where face_base draws its rest point (x, y) this frame (the FACE_BASE deform). */
+  private faceRestToLiveInPlace(x: number, y: number): void {
+    const face = this.partMap.get('face_base');
+    const b = face ? face.meta.bounds : { x: 0, y: 0, w: 1, h: 1 };
+    const u = (x - b.x) / b.w, v = (y - b.y) / b.h;
+    evalCubicWarpDeltaInto(u, v, this.faceWarpDx, this.faceWarpDy, this.warpOut);
+    const chinLock = 1 - Math.pow(Math.max(0, (v - 0.58) / 0.42), 1.5) * 0.68;
+    const role = this.skullRole;
+    this.skullRole = PartRole.FACE_BASE;
+    this.applyHeadTransformInPlace(x + this.warpOut[0], y + this.warpOut[1], 0.42 * chinLock, 0.36 * chinLock, 0.055);
+    this.skullRole = role;
+  }
+
+  private faceProfileFor(manifest: RigManifest): FaceProfile | null {
+    if (!this.skull.active) return null;
+    const part = this.parts.find((p) => p.role === PartRole.FACE_BASE && p.alpha);
+    if (!part?.alpha) return null;
+    const c = this.faceProfileCache;
+    if (c && c.part === part && c.span === this.poseSpan) return c.profile;
+    // Traced at rest pose: the frame depends only on the manifest eye line and span.
+    const yaw = this.fAx, pitch = this.fAy;
+    this.skull.prepare(manifest, this.poseSpan, 0, 0);
+    const profile = this.skull.buildProfile(part.alpha, part.meta.bounds);
+    this.skull.prepare(manifest, this.poseSpan, yaw, pitch);
+    this.faceProfileCache = { part, span: this.poseSpan, profile };
+    return profile;
+  }
+
+  /** Projects the painted nose tip the same way the nose part is deformed. */
+  private setNoseUniforms(manifest: RigManifest): void {
+    const gl = this.gl;
+    if (this.noseRest?.manifest !== manifest) {
+      const nose = manifest.parts.find((p) => p.id === 'nose');
+      this.noseRest = nose
+        ? { manifest, x: nose.bounds.x + nose.bounds.w / 2, y: nose.bounds.y + nose.bounds.h * 0.6 }
+        : { manifest, x: NaN, y: NaN };
+    }
+    const rest = this.noseRest;
+    if (!Number.isFinite(rest.x)) {
+      gl.uniform3f(this.uNose, 0, 0, 0);
+      return;
+    }
+    const role = this.skullRole;
+    this.skullRole = PartRole.NOSE;
+    this.applyHeadTransformInPlace(rest.x, rest.y, 0.88, 0.78, 0.04, true);
+    this.skullRole = role;
+    const angle = this.skull.eyeAngle + Math.atan2(this.fSinHeadRoll, this.fCosHeadRoll);
+    gl.uniform3f(this.uNose, this.tmpX, this.tmpY, this.poseSpan);
+    gl.uniform2f(this.uNoseAxis, Math.cos(angle), Math.sin(angle));
+  }
+
+  private relaxHairInPlace(restY: number): void {
+    if (!this.poseSpan) return;
+    // Long lengths hang down; the portion attached to the skull stays rigid.
+    const below = Math.max(0, restY - this.fNeckBase0Y);
+    const weight = Math.min(1, below / (2 * this.poseSpan));
+    this.tmpX += below * this.fSinHeadRoll * weight * 0.58;
+    this.tmpY += below * (1 - this.fCosHeadRoll) * weight * 0.58;
   }
 
   private applyHairTransformInPlace(
@@ -1595,9 +2601,24 @@ export class Live2DWebGLRenderer {
     const bxLocal = this.tmpX;
     const byLocal = this.tmpY;
 
-    this.rotate2DInPlace(bxLocal, byLocal, 0, 0, this.fLiveBodyRollAtNeck);
+    this.rotate2DInPlace(bxLocal, byLocal, 0, 0, this.fLiveBodyRollAtNeck * (1 - this.fNeckUpright * smoothW));
     this.tmpX += this.fLiveNeckBaseX;
-    this.tmpY += this.fLiveNeckBaseY;
+    this.tmpY += this.fLiveNeckBaseY + this.fNeckPitchY * smoothW;
+    if (this.skull.active && !this.neckJoin) {
+      // Carry the hidden upper neck beneath the jaw, pinning the collar.
+      const overlap = Math.max(0, Math.min(1, (this.fNeckCollarY-yIn)/(this.poseSpan*0.72)));
+      const bend = Math.abs(this.fAx)*0.10 + Math.max(0,this.fAy)*0.24 + Math.abs(this.fAzRad)*0.09;
+      this.tmpX += overlap*this.fAx*this.poseSpan*0.115;
+      this.tmpY -= overlap*bend*this.poseSpan;
+    }
+    if (this.fCollarPinned && smoothW < 1) {
+      // Toward the collar the neck hands over to the body, so the collar's top edge moves
+      // with the chest and only the skin between it and the jaw stretches.
+      const nx = this.tmpX, ny = this.tmpY;
+      this.evalBodyPointInPlace(xIn, yIn, 1.0, true);
+      this.tmpX += (nx - this.tmpX) * smoothW;
+      this.tmpY += (ny - this.tmpY) * smoothW;
+    }
   }
 
   /**
@@ -1626,11 +2647,30 @@ export class Live2DWebGLRenderer {
     this.fBodyPivotY = H * 0.88;
     this.fNeckBase0X = anchors.neckBase0X;
     this.fNeckBase0Y = anchors.neckBase0Y;
-    this.fNeckCollarY = anchors.neckBase0Y + 8;
+    const collarTop = this.renderConfig.collarTop;
+    this.fCollarPinned = collarTop !== undefined;
+    this.fLashBend = this.renderConfig.lashBend === true;
+    this.fMouthLine = this.renderConfig.mouthLine === true;
+    this.fChestTopY = anchors.neckBase0Y + 8;
+    this.fNeckCollarY = collarTop !== undefined ? collarTop * H : this.fChestTopY;
     this.fHeadBase0X = anchors.headBase0X;
     this.fHeadBase0Y = anchors.headBase0Y;
     this.fNeckSpan = Math.max(24, this.fNeckCollarY - this.fHeadBase0Y);
     this.fUpperSpan = Math.max(1, this.fBodyPivotY - this.fHeadBase0Y);
+
+    this.poseSpan = manifest.faceTurn
+      ? Math.max(40, Math.min(120, Math.hypot(
+          manifest.eyeLCenter[0] - manifest.eyeRCenter[0],
+          manifest.eyeLCenter[1] - manifest.eyeRCenter[1])))
+      : 0;
+    // Leave room for tracking sources that already drive the body channels.
+    this.neckJoin = manifest.faceTurn?.neckJoin;
+    this.skull.prepare(manifest, this.poseSpan, this.fAx, this.fAy);
+    this.skull.profile = this.faceProfileFor(manifest);
+    this.shoulderLift = this.poseSpan * 0.06 * this.fAy * (1 - 0.65 * Math.min(1, Math.abs(this.fBy)));
+    // The face slides toward the turn on its own; the shoulders stay where they are.
+    this.skull.pivotU = this.poseSpan ? 0.075 * this.fAx : 0;
+    this.shoulderSlope = this.fAzRad * 0.135 * (1 - Math.min(1, Math.abs(this.fBzRad) * 4));
 
     // 1. Live Neck Base & Body Roll
     this.evalBodyPointInPlace(this.fNeckBase0X, this.fNeckBase0Y, 1.0, true);
@@ -1639,24 +2679,33 @@ export class Live2DWebGLRenderer {
     const neckBaseUWRaw = (this.fBodyPivotY - this.fNeckBase0Y) / this.fUpperSpan;
     const neckBaseUW = neckBaseUWRaw < 0 ? 0 : neckBaseUWRaw > 1.05 ? 1.05 : neckBaseUWRaw;
     const neckRollW = 0.32 + 0.68 * neckBaseUW;
-    this.fLiveBodyRollAtNeck = this.fBzRad * 0.52 * (neckRollW < 1 ? neckRollW : 1);
+    this.fLiveBodyRollAtNeck = this.fBzRad * 0.52 * (neckRollW < 1 ? neckRollW : 1) * (this.poseSpan ? BODY_ROLL_SWING : 1);
+    // A leaning body carries the head along but does not tip it: the neck bends back
+    // so the head stays upright, and only the head's own tilt rolls it.
+    this.fNeckUpright = this.poseSpan ? 1 : 0;
+    const bodyRollAtHead = this.fLiveBodyRollAtNeck * (1 - this.fNeckUpright);
 
     // 2. Live Head Joint at top of neck (0.00px disconnect!)
     this.fNeckRoll = this.fAzRad * 0.32;
-    this.fNeckFollowX = this.fAx * 6.5;
-    const neckLenScale = 1 + this.fAy * 0.14;
+    this.fNeckFollowX = this.fAx * (this.skull.active ? this.poseSpan * 0.035 : 6.5);
+    this.skull.neckU = this.poseSpan ? this.fNeckFollowX / this.poseSpan : 0;
+    const neckLenScale = 1 + this.fAy * (this.skull.active ? 0.08 : 0.14);
     const neckVecX = this.fHeadBase0X - this.fNeckBase0X + this.fNeckFollowX;
     const neckVecY = (this.fHeadBase0Y - this.fNeckBase0Y) * neckLenScale;
+    // Looking up lifts the shoulders and lengthens the neck; both raise the head's pivot.
+    this.skull.neckV = this.poseSpan
+      ? ((this.fHeadBase0Y - this.fNeckBase0Y) * (neckLenScale - 1) - this.shoulderLift) / this.poseSpan : 0;
     this.rotate2DInPlace(
       this.fLiveNeckBaseX + neckVecX,
       this.fLiveNeckBaseY + neckVecY,
       this.fLiveNeckBaseX,
       this.fLiveNeckBaseY,
-      this.fLiveBodyRollAtNeck + this.fNeckRoll
+      bodyRollAtHead + this.fNeckRoll
     );
+    this.fNeckPitchY = this.poseSpan * BODY_PITCH_NECK * this.fBy;
     this.fLiveHeadPivotX = this.tmpX;
-    this.fLiveHeadPivotY = this.tmpY;
-    const totalHeadRoll = this.fLiveBodyRollAtNeck + this.fAzRad * 0.78;
+    this.fLiveHeadPivotY = this.tmpY + this.fNeckPitchY;
+    const totalHeadRoll = bodyRollAtHead + this.fAzRad * (this.poseSpan ? 0.65 : 0.78);
     this.fCosHeadRoll = Math.cos(totalHeadRoll);
     this.fSinHeadRoll = Math.sin(totalHeadRoll);
 
@@ -1673,14 +2722,10 @@ export class Live2DWebGLRenderer {
     this.fMouthX = Math.max(-1, Math.min(1, p.ParamMouthX));
     this.fCheekPuff = Math.max(0, Math.min(1, p.ParamCheekPuff));
 
-    this.fClosedFactorL = Math.max(
-      this.fOpenL < 0.32 ? (0.32 - this.fOpenL) / 0.32 : 0,
-      this.fSmileL > 0.76 && this.fOpenL < 0.45 ? (this.fSmileL - 0.76) / 0.24 : 0
-    );
-    this.fClosedFactorR = Math.max(
-      this.fOpenR < 0.32 ? (0.32 - this.fOpenR) / 0.32 : 0,
-      this.fSmileR > 0.76 && this.fOpenR < 0.45 ? (this.fSmileR - 0.76) / 0.24 : 0
-    );
+    this.fSmileClosedL = this.fSmileL > 0.76 && this.fOpenL < 0.45 ? (this.fSmileL - 0.76) / 0.24 : 0;
+    this.fSmileClosedR = this.fSmileR > 0.76 && this.fOpenR < 0.45 ? (this.fSmileR - 0.76) / 0.24 : 0;
+    this.fClosedFactorL = Math.max(this.fOpenL < 0.32 ? (0.32 - this.fOpenL) / 0.32 : 0, this.fSmileClosedL);
+    this.fClosedFactorR = Math.max(this.fOpenR < 0.32 ? (0.32 - this.fOpenR) / 0.32 : 0, this.fSmileClosedR);
 
     const openT = smoothstep01(0.10, 0.16, this.fMouthOpen);
     this.fOpenAlpha = openT;
@@ -1722,7 +2767,7 @@ export class Live2DWebGLRenderer {
     this.faceWarpDy.fill(0);
     const puffX = this.fCheekPuff * 12.0;
     const jawDrop = this.fMouthOpen * 5.8;
-    const turnCheek = this.fAx * 6.2;
+    const turnCheek = this.skull.active ? 0 : this.fAx * 6.2;
     this.faceWarpDx[8] = -puffX + turnCheek * 0.65;
     this.faceWarpDx[9] = -puffX * 0.3 + turnCheek;
     this.faceWarpDx[10] = puffX * 0.3 + turnCheek;
@@ -1804,7 +2849,8 @@ export class Live2DWebGLRenderer {
     const uvs = part.uvs;
     const b = part.meta.bounds;
 
-    const ax = this.fAx;
+    this.skullRole = role;
+    const ax = this.skull.active ? 0 : this.fAx;
     const ay = this.fAy;
     const bx = this.fBx;
     const bzRad = this.fBzRad;
@@ -1828,7 +2874,11 @@ export class Live2DWebGLRenderer {
     let sparkleBoost = 0;
 
     const isLeftPart = part.sideSign >= 0;
-    const eyeClosedF = isLeftPart ? this.fClosedFactorL : this.fClosedFactorR;
+    // With bent lashes a blink closes the eye by itself: only a smile swaps in the closed layer.
+    const lashBends = this.fLashBend && this.lidEdges(isLeftPart) !== null;
+    const eyeClosedF = lashBends
+      ? (isLeftPart ? this.fSmileClosedL : this.fSmileClosedR)
+      : (isLeftPart ? this.fClosedFactorL : this.fClosedFactorR);
 
     if (role === PartRole.EYE_CLOSED) {
       opacity = computeClosedEyeOpacity(part.meta.opacity, eyeClosedF);
@@ -1843,8 +2893,14 @@ export class Live2DWebGLRenderer {
       role === PartRole.EYE_GENERIC
     ) {
       const eyeOpenVal = isLeftPart ? openL : openR;
-      const closeFade = eyeOpenVal < 0.16 ? Math.max(0, (eyeOpenVal - 0.04) / 0.12) : 1;
-      opacity *= Math.max(0, 1 - eyeClosedF * 1.15) * closeFade;
+      // A bent upper lash is the shut eye; the lower lash still fades as the lids meet.
+      const bentUpper = lashBends && role === PartRole.EYE_LASHES_UPPER;
+      const closedF =
+        lashBends && role === PartRole.EYE_LASHES_LOWER
+          ? (isLeftPart ? this.fClosedFactorL : this.fClosedFactorR)
+          : eyeClosedF;
+      const closeFade = eyeOpenVal < 0.16 && !bentUpper ? Math.max(0, (eyeOpenVal - 0.04) / 0.12) : 1;
+      opacity *= Math.max(0, 1 - closedF * 1.15) * closeFade;
     } else if (role === PartRole.EYE_STARRY) {
       const eyeOpenVal = isLeftPart ? openL : openR;
       opacity = computeStarryEyeOpacity(part.meta.opacity, starry, eyeClosedF, eyeOpenVal);
@@ -1893,7 +2949,7 @@ export class Live2DWebGLRenderer {
     } else if (part.isTailGlow) {
       sparkleBoost = 0.22 + Math.abs(p.ParamTailSway) * 0.25;
     }
-    if (role === PartRole.NECK_SHADOW) {
+    if (role === PartRole.NECK_SHADOW && !this.fCollarPinned) {
       opacity *= Math.max(0.35, Math.min(1.0, 0.72 - ay * 0.35));
     }
 
@@ -1981,9 +3037,15 @@ export class Live2DWebGLRenderer {
             this.applyNeckDeformInPlace(x, y);
             x = this.tmpX;
             y = this.tmpY;
+            if (this.neckJoin) {
+              const outer = Math.min(1, Math.abs(this.fAzRad)*4) * Math.max(0, Math.min(1, (Math.abs(bx0-this.fNeckBase0X)/this.poseSpan-0.65)/1.15));
+              this.evalBodyPointInPlace(bx0, by0, 1, true);
+              x += (this.tmpX-x)*outer;
+              y += (this.tmpY-y)*outer;
+            }
           } else {
             const chestBell = Math.sin(
-              Math.min(1, Math.max(0, (by0 - this.fNeckCollarY) / 240)) * Math.PI
+              Math.min(1, Math.max(0, (by0 - this.fChestTopY) / 240)) * Math.PI
             );
             x += (u - 0.5) * chestBell * breath * 4.8;
             this.evalBodyPointInPlace(x, y, 1.0, true);
@@ -2171,7 +3233,7 @@ export class Live2DWebGLRenderer {
           const shUwRaw = (this.fBodyPivotY - armShY) / this.fUpperSpan;
           const shUw = shUwRaw < 0 ? 0 : shUwRaw > 1.05 ? 1.05 : shUwRaw;
           const shRollW = 0.32 + 0.68 * shUw;
-          const shRoll = bzRad * 0.52 * (shRollW < 1 ? shRollW : 1);
+          const shRoll = bzRad * 0.52 * (shRollW < 1 ? shRollW : 1) * (this.poseSpan ? BODY_ROLL_SWING : 1);
           this.rotate2DInPlace(armLocalX, armLocalY, 0, 0, shRoll);
           x = liveShX + this.tmpX;
           y = liveShY + this.tmpY;
@@ -2192,6 +3254,18 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.NECK_SHADOW: {
+          const jawY = this.fCollarPinned ? this.jawYAt(x) : NaN;
+          if (jawY === jawY) {
+            // The jaw's cast shadow on a collar-pinned neck: each column hangs from the
+            // jaw point above it, so the shadow's edge stays parallel to the jawline as
+            // the head turns and tilts, and the jaw never uncovers its top.
+            const anchorY = jawY - 2;
+            this.faceRestToLiveInPlace(x, anchorY);
+            const below = y - anchorY;
+            x = this.tmpX - below * this.fSinHeadRoll;
+            y = this.tmpY + below * this.fCosHeadRoll;
+            break;
+          }
           this.applyNeckDeformInPlace(x + ax * 4.5, y - ay * 4.5);
           x = this.tmpX;
           y = this.tmpY;
@@ -2232,7 +3306,13 @@ export class Live2DWebGLRenderer {
           evalCubicWarpDeltaInto(u, v, this.backHairWarpDx, this.backHairWarpDy, this.warpOut);
           x += this.warpOut[0];
           y += this.warpOut[1];
+          if (this.skull.active) {
+            const free = 1 - (1-this.skull.strandWeight(bx0, by0)) * Math.min(1, 4*(Math.abs(p.ParamHairBack1)+Math.abs(p.ParamHairBack2)));
+            x = bx0 + (x - bx0) * free;
+            y = by0 + (y - by0) * free;
+          }
           this.applyHairTransformInPlace(x, y, hairRootWeight(anchors.hairRoots, by0, v), -0.45, -0.32, 0.04);
+          this.relaxHairInPlace(by0);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2251,7 +3331,13 @@ export class Live2DWebGLRenderer {
           const sideSpread = ((bx0 - this.fHeadBase0X) / 220) * breath * 5.0 * tipW;
           x += sway1 * midW + sway2 * tipW + sideSpread;
           y -= Math.abs(sway2) * 0.15 * tipW;
+          if (this.skull.active) {
+            const free = 1 - (1-this.skull.strandWeight(bx0, by0)) * Math.min(1, 4*(Math.abs(p.ParamHairBack1)+Math.abs(p.ParamHairBack2)));
+            x = bx0 + (x - bx0) * free;
+            y = by0 + (y - by0) * free;
+          }
           this.applyHairTransformInPlace(x, y, hairRootWeight(anchors.hairRoots, by0, gv), -0.45, -0.32, 0.04);
+          this.relaxHairInPlace(by0);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2263,10 +3349,23 @@ export class Live2DWebGLRenderer {
             ((smileL + smileR) * 0.5 * 0.12 + p.ParamCatEarBounce * 0.17) * sideSign;
           const squash = 1 + p.ParamCatEarBounce * 0.055;
           y = finRootY + (y - finRootY) * squash;
-          this.rotate2DInPlace(x, y, finRootX, finRootY, perk);
+          const flex = this.skull.active && role === PartRole.CAT_EAR
+            ? Math.max(0, Math.min(1, (finRootY - by0) / this.poseSpan)) : 1;
+          y = by0 + (y - by0) * flex;
+          if (this.skull.active && role === PartRole.CAT_EAR) {
+            // Pin the base, taper only the free tip of the receding ear.
+            const near = -this.fAx * sideSign * flex;
+            x += (x-finRootX)*near*0.14;
+            y += (y-finRootY)*near*0.085;
+          }
+          this.rotate2DInPlace(x, y, finRootX, finRootY, perk * flex);
           x = finRootX + (this.tmpX - finRootX) * (1 + ax * sideSign * 0.09);
           y = this.tmpY;
+          // A headband ear is stiff: it moves as one piece with the hair it stands on, at
+          // the crown just above its root, instead of shearing across the turning fringe.
+          if (this.skull.active && role === PartRole.CAT_EAR) this.skull.anchorAt(finRootX, finRootY, CAT_EAR_SEAT);
           this.applyHeadTransformInPlace(x, y, -0.14, 0.1, 0.05);
+          this.skull.clearAnchor();
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2319,13 +3418,13 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.NOSE: {
-          this.applyHeadTransformInPlace(x, y, 0.88, 0.78, 0.04);
+          this.applyHeadTransformInPlace(x, y, 0.88, 0.78, 0.04, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
         }
         case PartRole.GLASSES: {
-          this.applyHeadTransformInPlace(x, y, 0.84, 0.76, 0.045);
+          this.applyHeadTransformInPlace(x, y, 0.84, 0.76, 0.045, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2342,7 +3441,7 @@ export class Live2DWebGLRenderer {
           }
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
-          this.applyHeadTransformInPlace(x, y, 0.72, 0.68, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.72, 0.68, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2373,7 +3472,7 @@ export class Live2DWebGLRenderer {
           y = boxCy + (y - boxCy) * pupilScale * jellySquashY + gazeY;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
-          this.applyHeadTransformInPlace(x, y, 0.74, 0.69, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.74, 0.69, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2397,7 +3496,7 @@ export class Live2DWebGLRenderer {
           y = boxCy + (y - boxCy) * blinkScale * gazeForeshortenY * jellySquashY + gazeY;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
-          this.applyHeadTransformInPlace(x, y, 0.74, 0.69, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.74, 0.69, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2417,7 +3516,7 @@ export class Live2DWebGLRenderer {
           y = boxCy + (y - boxCy) * blinkSquishY + gazeY;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2432,7 +3531,7 @@ export class Live2DWebGLRenderer {
             p.ParamEyeJellyY * 2.2 * Math.max(0.55, anchors.eyeGazeScaleY);
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
-          this.applyHeadTransformInPlace(x, y, 0.75, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.75, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2460,7 +3559,7 @@ export class Live2DWebGLRenderer {
           y = this.tmpY + gazeY;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2470,8 +3569,26 @@ export class Live2DWebGLRenderer {
           const smile = isLeftPart ? smileL : smileR;
           const closeAmt = Math.max(0, 1 - open);
           const wideAmt = Math.max(0, open - 1);
-          const dropCurve = evalBezierPath1D(u, 0.55, 1.12, 1.12, 0.55);
-          y += (closeAmt * 18.0 * dropCurve - wideAmt * 4.5 * dropCurve) * anchors.eyeBlinkScale;
+          const lid0 = this.fLashBend ? this.lidYAt(isLeftPart, x) : NaN;
+          if (lid0 === lid0) {
+            // Ride the eye white's top edge as EYE_SCLERA squashes it, column by column, so
+            // the lash's arc flattens into the shut lid; the band thins as it closes, and the
+            // strands hanging below the lid shorten most.
+            const sc = this.partMap.get(isLeftPart ? 'eye_L_sclera' : 'eye_R_sclera')!.meta.bounds;
+            const eyeCy = sc.y + sc.h * 0.58;
+            const lidScaleY = 0.05 + Math.max(0.04, open) * 0.95;
+            // Past the white's corners the lid does not move: the wing stays as drawn.
+            const reach = Math.max(0, 1 - this.lidOutside(isLeftPart, x) / 10);
+            const c = Math.min(1, closeAmt) * reach;
+            const thin = y < lid0 ? 1 - 0.4 * c : 1 - 0.62 * c;
+            // Near shut, reach on down over what is left of the white, so none shows under it.
+            const whiteLeft = (this.lidYAt(isLeftPart, x, true) - lid0) * lidScaleY;
+            const cover = whiteLeft * smoothstep01(0.6, 1, c);
+            y = lid0 + ((lid0 - eyeCy) * (lidScaleY - 1) + cover) * reach + (y - lid0) * thin;
+          } else {
+            const dropCurve = evalBezierPath1D(u, 0.55, 1.12, 1.12, 0.55);
+            y += (closeAmt * 18.0 * dropCurve - wideAmt * 4.5 * dropCurve) * anchors.eyeBlinkScale;
+          }
           if (smile > 0.01) {
             const smileArc = evalBezierPath1D(u, 0.15, -0.45, -0.45, 0.15);
             y += smile * 3.2 * smileArc;
@@ -2481,7 +3598,7 @@ export class Live2DWebGLRenderer {
           x += p.ParamLashWiggle * 1.1 * wingWeight * (isLeftPart ? 1 : -1);
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
-          this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2489,10 +3606,29 @@ export class Live2DWebGLRenderer {
         case PartRole.EYE_LASHES_LOWER: {
           const smile = isLeftPart ? smileL : smileR;
           const arch = evalBezierPath1D(u, 0.1, 1.0, 1.0, 0.1);
-          y -= smile * 4.2 * arch;
+          const bot0 = this.fLashBend ? this.lidYAt(isLeftPart, x, true) : NaN;
+          if (bot0 === bot0) {
+            // Move with the eye white's bottom edge exactly as EYE_SCLERA squashes and lifts
+            // it, so no band of skin opens between the white and the lower lid when the eye
+            // narrows or smiles.
+            const open = isLeftPart ? openL : openR;
+            const sc = this.partMap.get(isLeftPart ? 'eye_L_sclera' : 'eye_R_sclera')!.meta.bounds;
+            const eyeCy = sc.y + sc.h * 0.58;
+            const lidScaleY = 0.05 + Math.max(0.04, open) * 0.95;
+            let dy = (bot0 - eyeCy) * (lidScaleY - 1);
+            const vs = (bot0 - sc.y) / sc.h;
+            if (smile > 0.01 && vs > 0.5) {
+              const us = Math.max(0, Math.min(1, (x - sc.x) / sc.w));
+              dy -= smile * 4.2 * evalBezierPath1D(us, 0, 1.0, 1.0, 0) * ((vs - 0.5) / 0.5);
+            }
+            const reach = Math.max(0, 1 - this.lidOutside(isLeftPart, x) / 10);
+            y += dy * reach - smile * 4.2 * arch * (1 - reach);
+          } else {
+            y -= smile * 4.2 * arch;
+          }
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
-          this.applyHeadTransformInPlace(x, y, 0.72, 0.68, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.72, 0.68, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2506,7 +3642,7 @@ export class Live2DWebGLRenderer {
           y += (closeAmt * 11.0 * curve - wideAmt * 5.0 * curve) * anchors.eyeBlinkScale - smile * 1.8 * curve;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
-          this.applyHeadTransformInPlace(x, y, 0.74, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.74, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2517,7 +3653,7 @@ export class Live2DWebGLRenderer {
           y += (0.55 - smile) * 6.0 * arch;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
-          this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2528,7 +3664,7 @@ export class Live2DWebGLRenderer {
           y = boxCy + (y - boxCy) * lidScaleY;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
-          this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2543,7 +3679,7 @@ export class Live2DWebGLRenderer {
           this.rotate2DInPlace(x, y, boxCx, boxCy, angleRad);
           x = this.tmpX;
           y = this.tmpY - browY * 10.5;
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.74, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.74, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2554,28 +3690,27 @@ export class Live2DWebGLRenderer {
           x = boxCx + (x - boxCx) * widthFactor + this.fMouthShiftX;
           y -= mouthForm * 5.0 * cornerCurve;
           y -= mouthX * (u - 0.5) * 6.0;
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
         }
         case PartRole.MOUTH_POUT: {
-          const poutScaleX = 0.72 + mouthFunnel * 0.40 - mouthPucker * 0.20;
-          const poutScaleY = 0.52 + mouthOpen * 0.68 + mouthFunnel * 0.16 - mouthPucker * 0.14;
-          x = boxCx + (x - boxCx) * poutScaleX + this.fMouthShiftX * 0.85;
-          y = boxCy + (y - boxCy) * poutScaleY;
-          this.applyHeadTransformInPlace(x, y, 0.77, 0.71, 0.05);
+          this.mouthShapeInPlace(role, b, x, y);
+          if (part.lineDist && this.fMouthLine) this.keepMouthLineInPlace(part, i, role, b, x, y);
+          x = this.tmpX;
+          y = this.tmpY;
+          this.applyHeadTransformInPlace(x, y, 0.77, 0.71, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
         }
         case PartRole.MOUTH_CAVITY: {
-          const topY = b.y + b.h * 0.24;
-          const cornerLift = evalBezierPath1D(u, 1.0, 0.0, 0.0, 1.0) * (1 - v * 0.65);
-          x = boxCx + (x - boxCx) * Math.max(0.42, this.fMouthScaleX) + this.fMouthShiftX;
-          y = topY + (y - topY) * this.fMouthScaleY - mouthForm * 4.2 * cornerLift;
-          y -= mouthX * (u - 0.5) * 4.8;
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05);
+          this.mouthShapeInPlace(role, b, x, y, u, v);
+          if (part.lineDist && this.fMouthLine) this.keepMouthLineInPlace(part, i, role, b, x, y);
+          x = this.tmpX;
+          y = this.tmpY;
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2584,7 +3719,7 @@ export class Live2DWebGLRenderer {
           const topY = b.y + b.h * 0.22;
           x = boxCx + (x - boxCx) * Math.max(0.55, this.fMouthScaleX * 0.94) + this.fMouthShiftX * 0.96;
           y = topY + (y - topY) * (0.55 + mouthOpen * 0.45) - mouthForm * 1.5 - mouthX * (u - 0.5) * 3.6;
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2593,7 +3728,7 @@ export class Live2DWebGLRenderer {
           const topY = b.y + b.h * 0.15;
           x = boxCx + (x - boxCx) * Math.max(0.5, this.fMouthScaleX * 0.95) + this.fMouthShiftX * 0.96;
           y = topY + (y - topY) * (0.38 + mouthOpen * 0.8) + mouthOpen * 3.2 + mouthPucker * 2.2 - mouthX * (u - 0.5) * 3.6;
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2601,7 +3736,7 @@ export class Live2DWebGLRenderer {
         case PartRole.MOUTH_GENERIC: {
           x = boxCx + (x - boxCx) * Math.max(0.5, this.fMouthScaleX) + this.fMouthShiftX;
           y = boxCy + (y - boxCy) * (0.4 + mouthOpen * 0.65);
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2614,13 +3749,15 @@ export class Live2DWebGLRenderer {
           const asym = (isLeftPart ? 1.05 : 0.95) * (1 + strandLag * 0.35);
           const swayX = (p.ParamHairSide1 * 15 * midW + p.ParamHairSide2 * 30 * tipW) * asym;
           const liftY = -Math.abs(p.ParamHairSide2) * 6.0 * tipW;
-          x += swayX;
-          y += liftY;
-          this.rotate2DInPlace(x, y, sideParentRootX, sideParentRootY, -p.ParamHairSide1 * 0.05);
+          const free = this.skull.active ? this.skull.strandWeight(bx0, by0) : 1;
+          x += swayX * free;
+          y += liftY * free;
+          this.rotate2DInPlace(x, y, sideParentRootX, sideParentRootY, -p.ParamHairSide1 * 0.05 * free);
           const sideSign = isLeftPart ? 1 : -1;
           const parallaxX = 0.76 + ax * sideSign * 0.12;
           const rootWeight = hairRootWeight(anchors.hairRoots, by0, hasSideParent ? gv : 0);
           this.applyHairTransformInPlace(this.tmpX, this.tmpY, rootWeight, parallaxX, 0.76, 0.05);
+          this.relaxHairInPlace(by0);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2631,7 +3768,7 @@ export class Live2DWebGLRenderer {
             : v;
           const tipW = Math.pow(Math.max(0, (gv - 0.18) / 0.82), 1.65);
           const phaseScale = 1 + strandLag * 0.4;
-          x += p.ParamHairFront * 15 * tipW * phaseScale;
+          x += p.ParamHairFront * 15 * tipW * phaseScale * (this.skull.active ? this.skull.strandWeight(bx0, by0) : 1);
           y -= Math.abs(p.ParamHairFront) * 2.8 * tipW;
           this.applyHairTransformInPlace(x, y, hairRootWeight(anchors.hairRoots, by0, gv), 0.88, 0.82, 0.05);
           x = this.tmpX;
@@ -2694,6 +3831,29 @@ export class Live2DWebGLRenderer {
         }
       }
 
+      if (this.neckJoin && (role === PartRole.BODY_INNER || role === PartRole.NECK_SHADOW ||
+          role === PartRole.FACE_BASE)) {
+        const [jx,jy] = this.neckJoin;
+        const d = Math.hypot((bx0-jx)*0.76, by0-jy) / this.poseSpan;
+        if (d < 1.22) {
+          // Same projected patch on both sides of an illustrated jaw/neck seam.
+          const t = Math.min(1, Math.max(0, (1.22-d)/0.88));
+          const w = t*t*(3-2*t);
+          this.skull.project(bx0, by0, PartRole.FACE_BASE, false);
+          const dx = this.skull.x-this.fHeadBase0X, dy = this.skull.y-this.fHeadBase0Y;
+          const hx = this.fLiveHeadPivotX + dx*this.fCosHeadRoll - dy*this.fSinHeadRoll;
+          const hy = this.fLiveHeadPivotY + dx*this.fSinHeadRoll + dy*this.fCosHeadRoll;
+          this.evalBodyPointInPlace(bx0, by0, 1, true);
+          const gain = Math.min(1, 6*(Math.abs(this.fAx)+Math.abs(this.fAy)+Math.abs(this.fAzRad)));
+          const blend = w*gain;
+          x += (hx*0.68 + this.tmpX*0.32 - x)*blend;
+          y += (hy*0.68 + this.tmpY*0.32 - y)*blend;
+          if (role === PartRole.BODY_INNER) {
+            // Carry the hidden neck edge under the jaw at either pitch extreme.
+            y -= blend*this.poseSpan*(0.095*Math.abs(this.fAy)+0.03*Math.abs(this.fAx));
+          }
+        }
+      }
       dst[i] = x;
       dst[i + 1] = y;
     }
@@ -2705,6 +3865,49 @@ export class Live2DWebGLRenderer {
     part.needsDeform = false;
     part.bufferDirty = true;
     part.lastMetaOpacity = part.meta.opacity;
+  }
+
+  /** Draws a clipping part's coverage into the clip texture and binds it for the next draw. */
+  private drawClipMask(maskPart: LoadedPart, w: number, h: number): void {
+    const gl = this.gl;
+    if (!this.clipFbo || !this.clipTex || this.clipW !== w || this.clipH !== h) {
+      if (!this.clipTex) this.clipTex = gl.createTexture();
+      if (!this.clipFbo) this.clipFbo = gl.createFramebuffer();
+      gl.activeTexture(gl.TEXTURE1);
+      this.cachedTexUnit = 1;
+      gl.bindTexture(gl.TEXTURE_2D, this.clipTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.clipFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.clipTex, 0);
+      this.clipW = w;
+      this.clipH = h;
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.clipFbo);
+    }
+    this.setStencilTest(false);
+    this.setColorMask(true);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    this.drawPartMesh(maskPart, 1, 0, 0, 0, 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE1);
+    this.cachedTexUnit = 1;
+    gl.bindTexture(gl.TEXTURE_2D, this.clipTex);
+    gl.uniform1i(this.uUseClip, 1);
+  }
+
+  /** Unbinds the clip texture, so the next mask can be drawn into it. */
+  private endClip(): void {
+    const gl = this.gl;
+    gl.uniform1i(this.uUseClip, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    this.cachedTexUnit = 1;
+    gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
   private setStencilTest(enabled: boolean): void {
@@ -2741,12 +3944,36 @@ export class Live2DWebGLRenderer {
     ledGlow: number,
     cheekBlush: number,
     sparkleBoost: number,
-    mode: 0 | 1 | 2 | 3,
+    mode: 0 | 1 | 2 | 3 | 4,
     offsetX = 0,
     offsetY = 0
   ): void {
     const gl = this.gl;
 
+    if (mode === 0 && part.role === PartRole.FACE_BASE && this.skull.active && this.manifest) {
+      const {eyeLCenter:l, eyeRCenter:r} = this.manifest;
+      const b = part.meta.bounds, unit = this.poseSpan;
+      gl.uniform2f(this.uHeadAngles,this.fAx,this.fAy);
+      gl.uniform3f(this.uFaceAxis,b.w/unit,b.h/unit,this.skull.eyeAngle);
+      gl.uniform2f(this.uFaceOrigin,(b.x-(l[0]+r[0])/2)/unit,(b.y-(l[1]+r[1])/2)/unit);
+      this.setNoseUniforms(this.manifest);
+      const prof = this.skull.profile;
+      if (prof) {
+        for (let i = 0; i < 24; i++) {
+          const [el, er] = this.skull.edgesAt(prof.top + (prof.bot - prof.top) * i / 23);
+          this.faceEdgeData[i * 2] = el;
+          this.faceEdgeData[i * 2 + 1] = er;
+        }
+        gl.uniform2fv(this.uFaceEdge, this.faceEdgeData);
+        gl.uniform3f(this.uFaceRows, prof.top, prof.bot, 1);
+      } else {
+        gl.uniform3f(this.uFaceRows, 0, 1, 0);
+      }
+      this.facePass = true;
+    } else if (this.facePass) {
+      gl.uniform2f(this.uHeadAngles,0,0);
+      this.facePass = false;
+    }
     if (part.bufferDirty) {
       if (this.cachedArrayBuffer !== part.vertexBuffer) {
         gl.bindBuffer(gl.ARRAY_BUFFER, part.vertexBuffer);
@@ -2840,6 +4067,8 @@ export class Live2DWebGLRenderer {
       gl.useProgram(this.program);
       this.cachedProgram = this.program;
       this.cachedTexUniformBound = false;
+      gl.uniform1i(this.uClipMask, 1);
+      gl.uniform1i(this.uUseClip, 0);
     }
 
     if (this.cachedCanvasW !== manifest.canvasWidth || this.cachedCanvasH !== manifest.canvasHeight) {
@@ -2900,6 +4129,7 @@ export class Live2DWebGLRenderer {
       if (part.meta.clipBy) {
         const maskPart = this.partMap.get(part.meta.clipBy);
         if (maskPart && maskPart.meta.visible && maskPart.liveOpacity > 0.01) {
+          if (!this.skull.active) {
           this.setStencilTest(true);
           gl.clear(gl.STENCIL_BUFFER_BIT);
           this.setColorMask(false);
@@ -2919,6 +4149,26 @@ export class Live2DWebGLRenderer {
             0
           );
           this.setStencilTest(false);
+          } else {
+            // The mask's coverage goes into a screen-sized texture and the clipped part is
+            // multiplied by it, so it ends exactly as softly as the mask does (an iris at
+            // the corner of the eye white has no stair steps along the cut).
+            this.drawClipMask(maskPart, displayW, displayH);
+            // A collar-pinned neck's jaw shadow multiplies what it falls on, so it only
+            // darkens the skin, and the collar when the chin dips onto it.
+            const multiply = part.role === PartRole.NECK_SHADOW && this.fCollarPinned;
+            if (multiply) this.setBlend(true, gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA);
+            this.drawPartMesh(
+              part,
+              part.liveOpacity,
+              part.liveLedGlow,
+              part.liveCheekBlush,
+              part.liveSparkleBoost,
+              0
+            );
+            if (multiply) this.setBlend(true, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+            this.endClip();
+          }
         }
       } else {
         this.drawPartMesh(
@@ -3046,6 +4296,27 @@ export class Live2DWebGLRenderer {
     return this.hitPixel[3] >= alphaThreshold;
   }
 
+  /** Midpoint of the eyes at rest, in client pixels, in the view last drawn. */
+  public faceClientPoint(): { x: number; y: number } | null {
+    const m = this.manifest;
+    if (!m || this.disposed) return null;
+    const r = this.canvas.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    // Same fit, zoom and pan as the vertex shader.
+    const modelAspect = m.canvasWidth / m.canvasHeight;
+    const viewAspect = r.width / r.height;
+    const sx = viewAspect > modelAspect ? modelAspect / viewAspect : 1;
+    const sy = viewAspect > modelAspect ? 1 : viewAspect / modelAspect;
+    const zoom = Number.isFinite(this.cachedZoom) ? this.cachedZoom : 1;
+    const panX = Number.isFinite(this.cachedPanX) ? this.cachedPanX : 0;
+    const panY = Number.isFinite(this.cachedPanY) ? this.cachedPanY : 0;
+    const ex = (m.eyeLCenter[0] + m.eyeRCenter[0]) / 2;
+    const ey = (m.eyeLCenter[1] + m.eyeRCenter[1]) / 2;
+    const clipX = ((ex / m.canvasWidth) * 2 - 1) * sx * zoom + panX;
+    const clipY = -((ey / m.canvasHeight) * 2 - 1) * sy * zoom + panY;
+    return { x: r.left + ((clipX + 1) / 2) * r.width, y: r.top + ((1 - clipY) / 2) * r.height };
+  }
+
   public captureSnapshot(): string {
     return this.canvas.toDataURL('image/png');
   }
@@ -3066,7 +4337,11 @@ export class Live2DWebGLRenderer {
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
       gl.deleteProgram(this.program);
+      if (this.clipFbo) gl.deleteFramebuffer(this.clipFbo);
+      if (this.clipTex) gl.deleteTexture(this.clipTex);
     }
+    this.clipFbo = null;
+    this.clipTex = null;
     this.rigCache = [];
     this.parts = [];
     this.partMap.clear();

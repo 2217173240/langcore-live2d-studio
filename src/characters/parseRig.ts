@@ -220,6 +220,17 @@ export function parseRigManifest(
     throw new Error(`rig.json canvas dimensions exceed limit (${options.maxCanvasDim}px)`);
   }
 
+  const faceTurn = isRecord(raw.faceTurn) &&
+      typeof raw.faceTurn.chinHeight === 'number' &&
+      raw.faceTurn.chinHeight >= 0.5 && raw.faceTurn.chinHeight <= 1.5
+    ? {
+        chinHeight: raw.faceTurn.chinHeight,
+        neckJoin: raw.faceTurn.neckJoin === undefined
+          ? undefined
+          : asPair(raw.faceTurn.neckJoin, 'faceTurn.neckJoin'),
+      }
+    : undefined;
+
   const rawHead = asPair(raw.headPivot, 'headPivot');
   const headPivot: [number, number] =
     schema === 2 ? rawHead : toCanvasPixels(rawHead, canvasWidth, canvasHeight);
@@ -362,6 +373,7 @@ export function parseRigManifest(
     version,
     `${canvasWidth}x${canvasHeight}`,
     headPivot.join(','),
+    ...(faceTurn ? [JSON.stringify(faceTurn)] : []),
     neckPivot.join(','),
     bust ? `${bust.left.join(',')}|${bust.right.join(',')}|${bust.radius.join(',')}|${bust.amount}` : 'nobust',
     parts.map((p) => `${p.id}:${p.zIndex}:${p.bounds.x},${p.bounds.y},${p.bounds.w},${p.bounds.h}:${p.pivot[0].toFixed(1)},${p.pivot[1].toFixed(1)}:${p.meshCols}x${p.meshRows}:${p.src}:${p.clipBy ?? ''}${p.grip ? `:${p.grip.part}@${p.grip.at.join(',')}` : ''}`).join('|'),
@@ -376,6 +388,7 @@ export function parseRigManifest(
     canvasWidth,
     canvasHeight,
     headPivot,
+    faceTurn,
     neckPivot,
     eyeLCenter,
     eyeRCenter,

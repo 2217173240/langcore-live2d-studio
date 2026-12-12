@@ -35,6 +35,24 @@ export interface CharacterRenderConfig {
     offsetY: number;
   };
   eyeGaze?: EyeGazeConfig;
+  /**
+   * Canvas y (0-1, like the rig's neckPivot) of the collar's top edge under the chin, for a
+   * rig whose neck pivot sits inside a high collar. The neck bends only above it; the
+   * collar below moves with the body.
+   */
+  collarTop?: number;
+  /**
+   * Upper lashes ride the eye white's closing lid and thin out, so the shut eye is the lash
+   * itself; the closed-eye layer is then only used for smile-closed eyes. Lower lashes ride
+   * the white's bottom edge the same way, so none of the face shows under a narrowed eye.
+   */
+  lashBend?: boolean;
+  /**
+   * Mouth outlines keep their drawn width as the mouth stretches: the open mouth's layers and
+   * the rounded mouth get a vertex every pixel, and those near the outline keep their rest
+   * distance to it, so A, I, E, O and U all show the same line.
+   */
+  mouthLine?: boolean;
 }
 
 export interface CharacterAvatarConfig {
@@ -113,6 +131,10 @@ export interface RigBustConfig {
 
 /** Normalized schema-2 RigManifest with guaranteed pixel-space anchors and part pivots. */
 export interface ParsedRigManifest {
+  readonly faceTurn?: {
+    readonly chinHeight: number;
+    readonly neckJoin?: readonly [number, number];
+  };
   readonly schema: 2;
   readonly packId: CharacterId;
   readonly contentHash: string;
