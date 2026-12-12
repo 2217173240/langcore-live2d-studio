@@ -4138,7 +4138,7 @@ export function App() {
               onClick={handleUndo}
               disabled={!historyMeta.canUndo}
               className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default hover:bg-black/5 dark:hover:bg-white/10"
-              title={`${t.undo} (⌘Z)`}
+              data-tooltip={`${t.undo} (⌘Z)`}
               aria-label={t.undo}
             >
               <Undo2 className="w-3.5 h-3.5" />
@@ -4149,7 +4149,7 @@ export function App() {
               onClick={handleRedo}
               disabled={!historyMeta.canRedo}
               className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default hover:bg-black/5 dark:hover:bg-white/10"
-              title={`${t.redo} (⌘⇧Z)`}
+              data-tooltip={`${t.redo} (⌘⇧Z)`}
               aria-label={t.redo}
             >
               <Redo2 className="w-3.5 h-3.5" />
@@ -4165,7 +4165,7 @@ export function App() {
                   ? { background: 'var(--md-sys-color-primary)', color: 'var(--md-sys-color-on-primary)' }
                   : undefined
               }
-              title={REGION_FEEDBACK_COPY[locale].button}
+              data-tooltip={REGION_FEEDBACK_COPY[locale].button}
               aria-label={REGION_FEEDBACK_COPY[locale].button}
             >
               <SquareDashedMousePointer className="w-3.5 h-3.5" />
@@ -4187,7 +4187,8 @@ export function App() {
                 setRenderOptions((p) => zoomView(p, p.zoom / ZOOM_BUTTON_STEP))
               }
               className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
-              title={t.zoomOut}
+              data-tooltip={t.zoomOut}
+              aria-label={t.zoomOut}
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
@@ -4202,7 +4203,8 @@ export function App() {
                 setRenderOptions((p) => zoomView(p, p.zoom * ZOOM_BUTTON_STEP))
               }
               className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
-              title={t.zoomIn}
+              data-tooltip={t.zoomIn}
+              aria-label={t.zoomIn}
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
@@ -4213,7 +4215,7 @@ export function App() {
               type="button"
               onClick={handleResetView}
               className="md3-interactive px-2 h-7 rounded-full text-[11px] font-medium flex items-center gap-1 cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
-              title={`${t.recenter} (0)`}
+              data-tooltip={`${t.recenter} (0)`}
             >
               <Maximize2 className="w-3 h-3" />
               <span>{t.recenter}</span>
@@ -4457,7 +4459,7 @@ export function App() {
           type="button"
           onClick={handleToggleChrome}
           aria-label={t.showChrome}
-          title={`${t.showChrome} (H)`}
+          data-tooltip={`${t.showChrome} (H)`}
           className="md3-interactive pointer-events-auto z-[80] w-11 h-11 rounded-full flex items-center justify-center cursor-pointer"
           style={{
             position: safariBleed.active ? 'absolute' : 'fixed',

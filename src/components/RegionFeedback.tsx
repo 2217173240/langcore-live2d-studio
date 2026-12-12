@@ -1301,7 +1301,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label={copy.close}
-                title={copy.close}
+                data-tooltip={copy.close}
                 className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer"
                 style={softButton}
               >
@@ -1412,7 +1412,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                       type="button"
                       onClick={() => removeNote(note.id)}
                       aria-label={copy.remove}
-                      title={copy.remove}
+                      data-tooltip={copy.remove}
                       className="md3-interactive shrink-0 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer"
                       style={softButton}
                     >
@@ -1497,7 +1497,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                                 type="button"
                                 disabled={note.strokes.length === 0}
                                 onClick={() => patchNote(note.id, { strokes: note.strokes.slice(0, -1) })}
-                                title={side.undoStroke}
+                                data-tooltip={side.undoStroke}
                                 aria-label={side.undoStroke}
                                 className="md3-interactive shrink-0 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default"
                                 style={softButton}
@@ -1508,7 +1508,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                                 type="button"
                                 disabled={note.strokes.length === 0}
                                 onClick={() => patchNote(note.id, { strokes: [] })}
-                                title={side.clearStrokes}
+                                data-tooltip={side.clearStrokes}
                                 aria-label={side.clearStrokes}
                                 className="md3-interactive shrink-0 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default"
                                 style={softButton}
@@ -1551,7 +1551,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                                   key={h.part.id}
                                   type="button"
                                   aria-pressed={!off}
-                                  title={`${h.part.id} · ${Math.round(h.boxShare * 100)}%`}
+                                  data-tooltip={`${h.part.id} · ${Math.round(h.boxShare * 100)}%`}
                                   onClick={() =>
                                     patchNote(note.id, {
                                       excluded: off
@@ -1605,7 +1605,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                 type="button"
                 disabled={notes.length === 0}
                 onClick={() => void handleDownload()}
-                title={copy.download}
+                data-tooltip={copy.download}
                 className="md3-interactive shrink-0 px-3 h-9 rounded-full text-[12px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-default"
                 style={softButton}
               >

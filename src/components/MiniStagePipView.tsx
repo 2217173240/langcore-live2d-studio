@@ -20,6 +20,7 @@ import {
   type MiniStageBackground,
 } from '../bridge/miniStagePip';
 import { useI18n } from '../i18n/translations';
+import { installFastTooltips } from '../utils/fastTooltip';
 
 export interface MiniStagePipViewProps {
   pipWindow: Window;
@@ -55,6 +56,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
   onPointerLookAt,
 }) => {
   const { t } = useI18n();
+  useEffect(() => installFastTooltips(pipWindow.document), [pipWindow]);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
@@ -297,7 +299,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
             background: 'var(--md-sys-color-surface-container)',
             color: 'var(--md-sys-color-on-surface)',
           }}
-          title={`${t.switchBg}: ${bgLabel}`}
+          data-tooltip={`${t.switchBg}: ${bgLabel}`}
         >
           <Layers className="w-3.5 h-3.5 shrink-0" />
           <span>{bgLabel}</span>
@@ -316,7 +318,8 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
               ? 'var(--md-sys-color-on-primary)'
               : 'var(--md-sys-color-on-surface)',
           }}
-          title={webcamActive ? t.stopTracking : t.startTracking}
+          aria-label={webcamActive ? t.stopTracking : t.startTracking}
+          data-tooltip={webcamActive ? t.stopTracking : t.startTracking}
         >
           {webcamActive ? (
             <Video className="w-3.5 h-3.5 shrink-0" />
@@ -337,7 +340,8 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
               background: 'var(--md-sys-color-surface-container)',
               color: 'var(--md-sys-color-on-surface)',
             }}
-            title={t.calibrate}
+            aria-label={t.calibrate}
+            data-tooltip={t.calibrate}
           >
             <Crosshair className="w-3.5 h-3.5" />
           </button>
@@ -351,7 +355,8 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
             background: 'var(--md-sys-color-surface-container)',
             color: 'var(--md-sys-color-on-surface)',
           }}
-          title={t.miniStageResetView}
+          aria-label={t.miniStageResetView}
+          data-tooltip={t.miniStageResetView}
         >
           <Maximize2 className="w-3.5 h-3.5" />
         </button>
@@ -364,7 +369,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
             background: 'var(--md-sys-color-primary-container)',
             color: 'var(--md-sys-color-on-primary-container)',
           }}
-          title={t.miniStageRecall}
+          data-tooltip={t.miniStageRecall}
         >
           <ArrowUpLeft className="w-3.5 h-3.5 shrink-0" />
           <span>{t.miniStageRecall}</span>

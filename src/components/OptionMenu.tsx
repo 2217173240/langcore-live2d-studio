@@ -56,7 +56,7 @@ export const OptionMenu: React.FC<OptionMenuProps> = ({
         aria-label={ariaLabel}
         aria-expanded={open}
         aria-haspopup="menu"
-        title={title ?? ariaLabel}
+        data-tooltip={title ?? ariaLabel}
         className={
           compact
             ? 'md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer'

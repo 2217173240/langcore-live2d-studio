@@ -37,7 +37,7 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
       : `${value >= 0 && hasZeroCenter ? '+' : ''}${value.toFixed(2)}${unit}`;
 
   return (
-    <div className="group py-1.5" title={readOnly ? t.sliderPhysicsTip : undefined}>
+    <div className="group py-1.5" data-tooltip={readOnly ? t.sliderPhysicsTip : undefined}>
       <div className="flex items-baseline justify-between gap-2 mb-1">
         <div className="flex items-baseline gap-1.5 min-w-0">
           <span className="text-[12px] font-medium truncate text-[var(--md-sys-color-on-surface)]">

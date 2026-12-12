@@ -55,7 +55,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
               onClick={() => {
                 if (!active) onSelectCharacter(pack.id);
               }}
-              title={copy.tagline}
+              data-tooltip={copy.tagline}
               className={`md3-interactive relative flex items-center rounded-full font-medium cursor-pointer whitespace-nowrap shrink-0 ${chip}`}
               style={{
                 background: active ? 'var(--md-sys-color-surface-container-lowest)' : 'transparent',
@@ -78,7 +78,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
         <button
           type="button"
           onClick={() => void handleCopySlot()}
-          title={slot.title}
+          data-tooltip={slot.title}
           aria-label={slot.title}
           className={`md3-interactive slot-breathe relative flex items-center rounded-full font-medium cursor-pointer whitespace-nowrap shrink-0 ${chip}`}
           style={{

@@ -334,7 +334,7 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
                   ? 'var(--md-sys-color-on-secondary-container)'
                   : 'var(--md-sys-color-on-surface)',
               }}
-              title={t.previewBackdrop}
+              data-tooltip={t.previewBackdrop}
             >
               <Contrast className="w-3.5 h-3.5" />
               <span>{t.previewBackdrop}</span>

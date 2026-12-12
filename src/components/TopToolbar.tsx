@@ -115,7 +115,7 @@ export const DesktopModeCapsule: React.FC<DesktopModeCapsuleProps> = React.memo(
               type="button"
               onClick={() => onChangeMode(item.id)}
               aria-label={label}
-              title={label}
+              data-tooltip={label}
               className="md3-interactive relative flex items-center justify-center w-8 h-8 rounded-full cursor-pointer"
               style={{
                 background: active ? 'var(--md-sys-color-primary)' : 'transparent',
@@ -261,7 +261,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
                 : 'var(--md-sys-color-on-surface-variant)',
               border: '1px solid var(--md-sys-color-outline-variant)',
             }}
-            title={`${t.wireframe} (W)`}
+            aria-label={t.wireframe}
+            data-tooltip={`${t.wireframe} (W)`}
           >
             <Grid3X3 className="w-3.5 h-3.5" />
             <span className="hidden min-[1440px]:inline">{t.wireframe}</span>
@@ -291,7 +292,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
                   : 'var(--md-sys-color-on-surface-variant)',
                 border: '1px solid var(--md-sys-color-outline-variant)',
               }}
-              title={stageCopy.castTitle}
+              aria-label={stageCopy.castTitle}
+              data-tooltip={stageCopy.castTitle}
             >
               <Users className="w-3.5 h-3.5" />
               <span className="hidden min-[1440px]:inline">{stageCopy.castButton}</span>
@@ -315,7 +317,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
                   : 'var(--md-sys-color-on-surface-variant)',
                 border: '1px solid var(--md-sys-color-outline-variant)',
               }}
-              title={ACCESSORY_COPY[locale].title}
+              aria-label={ACCESSORY_COPY[locale].title}
+              data-tooltip={ACCESSORY_COPY[locale].title}
             >
               <Ribbon className="w-3.5 h-3.5" />
               <span className="hidden min-[1440px]:inline">{ACCESSORY_COPY[locale].button}</span>
@@ -340,7 +343,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               color: 'var(--md-sys-color-on-surface-variant)',
               border: '1px solid var(--md-sys-color-outline-variant)',
             }}
-            title={t.shareLink}
+            data-tooltip={t.shareLink}
             aria-label={t.shareLink}
           >
             <Link2 className="w-3.5 h-3.5" />
@@ -365,7 +368,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
                   : '1px solid var(--md-sys-color-outline-variant)',
                 boxShadow: holoCardOpen ? 'var(--hig-shadow-sm)' : 'none',
               }}
-              title={t.holoCardModeTooltip}
+              aria-label={t.holoCardModeTooltip}
+              data-tooltip={t.holoCardModeTooltip}
             >
               <Gem className="w-3.5 h-3.5" />
               <span className="hidden min-[1440px]:inline">{t.holoCardMode}</span>
@@ -380,7 +384,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               background: 'var(--md-sys-color-primary-container)',
               color: 'var(--md-sys-color-on-primary-container)',
             }}
-            title={t.snapshot}
+            aria-label={t.snapshot}
+            data-tooltip={t.snapshot}
           >
             <Camera className="w-3.5 h-3.5" />
             <span className="hidden min-[1440px]:inline">{t.snapshot}</span>
@@ -431,7 +436,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
                   : 'var(--md-sys-color-on-secondary-container)',
                 boxShadow: petOpen ? 'var(--hig-shadow-sm)' : 'none',
               }}
-              title={petOpen ? t.petRecall : t.petMode}
+              aria-label={petOpen ? t.petRecall : t.petMode}
+              data-tooltip={petOpen ? t.petRecall : t.petMode}
             >
               <PictureInPicture2 className="w-3.5 h-3.5" />
               <span className="hidden min-[1440px]:inline">{petOpen ? t.petRunning : t.petMode}</span>
@@ -456,7 +462,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
                     : 'var(--md-sys-color-on-secondary-container)',
                   boxShadow: miniStageOpen ? 'var(--hig-shadow-sm)' : 'none',
                 }}
-                title={miniStageOpen ? t.miniStageRecall : t.miniStageTooltip}
+                aria-label={miniStageOpen ? t.miniStageRecall : t.miniStageTooltip}
+                data-tooltip={miniStageOpen ? t.miniStageRecall : t.miniStageTooltip}
               >
                 <PictureInPicture2 className="w-3.5 h-3.5" />
                 <span className="hidden min-[1440px]:inline">
@@ -474,7 +481,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             target="_blank"
             rel="noopener noreferrer"
             aria-label={t.githubTooltip}
-            title={t.githubTooltip}
+            data-tooltip={t.githubTooltip}
             className="md3-interactive flex w-8.5 h-8.5 rounded-full items-center justify-center cursor-pointer shrink-0"
             style={{
               background: 'var(--md-sys-color-surface-container)',
@@ -490,7 +497,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             target="_blank"
             rel="noopener noreferrer"
             aria-label={t.biliTooltip}
-            title={t.biliTooltip}
+            data-tooltip={t.biliTooltip}
             className="md3-interactive flex w-8.5 h-8.5 rounded-full items-center justify-center cursor-pointer shrink-0"
             style={{
               background: 'var(--md-sys-color-surface-container)',
@@ -506,7 +513,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             target="_blank"
             rel="noopener noreferrer"
             aria-label={t.xPostTooltip}
-            title={t.xPostTooltip}
+            data-tooltip={t.xPostTooltip}
             className="md3-interactive flex w-8.5 h-8.5 rounded-full items-center justify-center cursor-pointer shrink-0"
             style={{
               background: 'var(--md-sys-color-surface-container)',
@@ -522,7 +529,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             target="_blank"
             rel="noopener noreferrer"
             aria-label={t.qqTooltip}
-            title={t.qqTooltip}
+            data-tooltip={t.qqTooltip}
             className="md3-interactive flex w-8.5 h-8.5 rounded-full items-center justify-center cursor-pointer shrink-0"
             style={{
               background: 'var(--md-sys-color-surface-container)',
@@ -538,7 +545,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             target="_blank"
             rel="noopener noreferrer"
             aria-label={t.discordTooltip}
-            title={t.discordTooltip}
+            data-tooltip={t.discordTooltip}
             className="md3-interactive flex w-8.5 h-8.5 rounded-full items-center justify-center cursor-pointer shrink-0"
             style={{
               background: 'var(--md-sys-color-surface-container)',
@@ -556,7 +563,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               type="button"
               onClick={onToggleChrome}
               aria-label={t.hideChrome}
-              title={`${t.hideChrome} (H)`}
+              data-tooltip={`${t.hideChrome} (H)`}
               className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
               style={{
                 background: 'var(--md-sys-color-surface-container)',
@@ -573,7 +580,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               type="button"
               onClick={onReplayTour}
               aria-label={t.tourReplay}
-              title={t.tourReplay}
+              data-tooltip={t.tourReplay}
               className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
               style={{
                 background: 'var(--md-sys-color-surface-container)',
@@ -589,7 +596,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             type="button"
             onClick={onToggleTheme}
             aria-label={t.toggleTheme}
-            title={`${t.toggleTheme} (D)`}
+            data-tooltip={`${t.toggleTheme} (D)`}
             className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
             style={{
               background: 'var(--md-sys-color-surface-container)',

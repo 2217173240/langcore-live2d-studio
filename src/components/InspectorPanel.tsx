@@ -124,7 +124,8 @@ const PartLayerRow: React.FC<{
         <button
           type="button"
           onClick={() => onPreview(part.id)}
-          title={previewTitle}
+          aria-label={previewTitle}
+          data-tooltip={previewTitle}
           className="group relative w-8 h-8 rounded-[7px] checker-backdrop overflow-hidden flex items-center justify-center shrink-0 cursor-pointer"
         >
           <img
@@ -139,7 +140,7 @@ const PartLayerRow: React.FC<{
         <div
           onClick={() => onPreview(part.id)}
           className="flex-1 min-w-0 cursor-pointer"
-          title={previewTitle}
+          data-tooltip={previewTitle}
         >
           <div className="flex items-center gap-1.5">
             <span className="text-[11.5px] font-medium truncate">{label}</span>
@@ -159,7 +160,7 @@ const PartLayerRow: React.FC<{
           type="button"
           onClick={() => onPreview(part.id)}
           aria-label={previewTitle}
-          title={previewTitle}
+          data-tooltip={previewTitle}
           className="md3-interactive w-6.5 h-6.5 rounded-full flex items-center justify-center cursor-pointer shrink-0 hover:bg-black/5 dark:hover:bg-white/10"
           style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
         >
@@ -297,7 +298,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
           <button
             type="button"
             onClick={onToggleOpen}
-            title={extras.expandInspector}
+            data-tooltip={extras.expandInspector}
             aria-label={extras.expandInspector}
             className="w-full h-11 px-3 flex items-center gap-2 cursor-pointer text-left"
             style={{ color: 'var(--md-sys-color-on-surface)' }}
@@ -348,7 +349,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
             <button
               type="button"
               onClick={onToggleOpen}
-              title={extras.collapseInspector}
+              data-tooltip={extras.collapseInspector}
               aria-label={extras.collapseInspector}
               className="md3-interactive w-8 h-8 rounded-full flex items-center justify-center cursor-pointer shrink-0"
               style={{
@@ -390,7 +391,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
                         <button
                           type="button"
                           onClick={() => onResetParamGroup(groupId)}
-                          title={t.reset}
+                          data-tooltip={t.reset}
                           aria-label={`${t.reset} ${t.paramGroups[groupId]}`}
                           className="md3-interactive flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-medium cursor-pointer shrink-0"
                           style={{
@@ -499,7 +500,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
                       type="button"
                       onClick={onExportCubism}
                       disabled={cubismExportBusy}
-                      title={CUBISM_EXPORT_COPY[locale].buttonTitle}
+                      data-tooltip={CUBISM_EXPORT_COPY[locale].buttonTitle}
                       aria-label={CUBISM_EXPORT_COPY[locale].buttonTitle}
                       className="md3-interactive flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer disabled:opacity-50 disabled:cursor-wait"
                       style={{
@@ -619,7 +620,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
                                 visibleCount === 0
                               )
                             }
-                            title={extras.toggleGroupVisibility}
+                            data-tooltip={extras.toggleGroupVisibility}
                             aria-label={`${extras.toggleGroupVisibility}: ${groupLabel}`}
                             className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer shrink-0 hover:bg-black/5 dark:hover:bg-white/10"
                             style={{

@@ -995,7 +995,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
             onClick={() => onChangeSettings({ immersive: !settings.immersive })}
             aria-pressed={settings.immersive}
             aria-label={settings.immersive ? t.holoExitImmersive : t.holoImmersive}
-            title={settings.immersive ? t.holoExitImmersive : t.holoImmersive}
+            data-tooltip={settings.immersive ? t.holoExitImmersive : t.holoImmersive}
             className="fixed z-[45] w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-all active:scale-95"
             style={{
               position: 'fixed',
@@ -1566,7 +1566,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
               <button
                 type="button"
                 onClick={handleRecenter}
-                title={t.recenter}
+                data-tooltip={t.recenter}
                 aria-label={t.recenter}
                 className="md3-interactive w-8 h-8 rounded-full flex items-center justify-center cursor-pointer bg-white/10 hover:bg-white/15 text-slate-100 shrink-0"
               >
@@ -1793,7 +1793,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
               <button
                 type="button"
                 onClick={onExit}
-                title={t.holoExit}
+                data-tooltip={t.holoExit}
                 aria-label={t.holoExit}
                 className="md3-interactive w-8 h-8 rounded-full flex items-center justify-center cursor-pointer bg-white/10 hover:bg-white/18 text-slate-200 shrink-0"
               >

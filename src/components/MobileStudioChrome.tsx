@@ -387,7 +387,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             onClick={onToggleHoloCard}
             aria-pressed={holoCardOpen}
             aria-label={t.holoCardModeTooltip}
-            title={t.holoCardModeTooltip}
+            data-tooltip={t.holoCardModeTooltip}
             className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
             style={{
               background: holoCardOpen
@@ -406,7 +406,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             type="button"
             onClick={onToggleChrome}
             aria-label={t.hideChrome}
-            title={t.hideChrome}
+            data-tooltip={t.hideChrome}
             className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
             style={{
               background: 'var(--md-sys-color-surface-container)',
@@ -423,7 +423,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             aria-label={t.moreTools}
             aria-expanded={moreOpen}
             aria-haspopup="menu"
-            title={t.moreTools}
+            data-tooltip={t.moreTools}
             className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
             style={{
               background: moreOpen
@@ -460,7 +460,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     onChangeRenderOptions({ showMeshWireframe: !renderOptions.showMeshWireframe })
                   }
                   aria-label={t.wireframe}
-                  title={t.wireframe}
+                  data-tooltip={t.wireframe}
                   className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
                   style={{
                     background: renderOptions.showMeshWireframe
@@ -489,7 +489,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                       onToggleCast();
                     }}
                     aria-label={STAGE_COPY[locale].castTitle}
-                    title={STAGE_COPY[locale].castTitle}
+                    data-tooltip={STAGE_COPY[locale].castTitle}
                     className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
                     style={{
                       background: castCount > 1
@@ -512,7 +512,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                       onToggleAccessories();
                     }}
                     aria-label={ACCESSORY_COPY[locale].title}
-                    title={ACCESSORY_COPY[locale].title}
+                    data-tooltip={ACCESSORY_COPY[locale].title}
                     className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
                     style={{
                       background: accessoryCount > 0
@@ -537,7 +537,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   type="button"
                   onClick={onCopyShareUrl}
                   aria-label={t.shareLink}
-                  title={t.shareLink}
+                  data-tooltip={t.shareLink}
                   className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
                   style={{
                     background: 'var(--md-sys-color-surface-container)',
@@ -563,7 +563,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={t.githubTooltip}
-                  title={t.githubTooltip}
+                  data-tooltip={t.githubTooltip}
                   className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
                   style={{
                     background: 'var(--md-sys-color-surface-container)',
@@ -577,7 +577,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={t.biliTooltip}
-                  title={t.biliTooltip}
+                  data-tooltip={t.biliTooltip}
                   className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
                   style={{
                     background: 'var(--md-sys-color-surface-container)',
@@ -591,7 +591,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={t.xPostTooltip}
-                  title={t.xPostTooltip}
+                  data-tooltip={t.xPostTooltip}
                   className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
                   style={{
                     background: 'var(--md-sys-color-surface-container)',
@@ -605,7 +605,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={t.qqTooltip}
-                  title={t.qqTooltip}
+                  data-tooltip={t.qqTooltip}
                   className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
                   style={{
                     background: 'var(--md-sys-color-surface-container)',
@@ -619,7 +619,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={t.discordTooltip}
-                  title={t.discordTooltip}
+                  data-tooltip={t.discordTooltip}
                   className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
                   style={{
                     background: 'var(--md-sys-color-surface-container)',
@@ -1086,7 +1086,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   <button
                     type="button"
                     aria-pressed={trackingConfig.privacyMode}
-                    title={t.privacyLandmarksOnly}
+                    data-tooltip={t.privacyLandmarksOnly}
                     onClick={() =>
                       onChangeTrackingConfig({ privacyMode: !trackingConfig.privacyMode })
                     }
