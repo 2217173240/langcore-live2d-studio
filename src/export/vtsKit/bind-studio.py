@@ -99,7 +99,9 @@ def rounded_mouth(c, meshes, expressive):
     changes = []
     for (value, mix), (op, weight) in product(transition, opening):
         alpha = mix * weight
-        for obj, opacity in [(normal, 1 - alpha), (target, alpha if op else 0)]:
+        # The expressive rig gates the entire mouth in mouth_contact. Leave its inner pout
+        # available when a performer parts the lips manually at zero jaw opening.
+        for obj, opacity in [(normal, 1 - alpha), (target, alpha if expressive or op else 0)]:
             changes.append({"op": "set", "target": obj, "key": {puck: value, jaw: op}, "channels": {"opacity": opacity}})
     c.edit("keyform_apply", changes=changes)
     c.edit("author_axis", parameter={"id": jaw}, summary="Drive rounded lips with the jaw", shapes=[
@@ -127,7 +129,7 @@ def eye_opening(c, objects, side):
     c.edit("parameter_update", parameter_id=pid, max=1.25)
     wide = {"sclera": stretch(1, 1.135, 0.78), "lashes_lower": lift(-0.075),
             "lashes_upper": lift(0.105), "crease": lift(0.235)}
-    copies, moves = [], []
+    copies, moves, transitions = [], [], []
     for obj in objects:
         layer = (obj.get("layerId") or "").split("#")[0]
         if not (layer.startswith("eye_" + side + "_") or layer == "brow_" + side):
@@ -141,6 +143,8 @@ def eye_opening(c, objects, side):
             continue
         part = layer.split("_", 2)[-1]
         if part in wide:
+            if part != "sclera" and 0.06 in axes[pid]:
+                transitions.append({"op": "interpolate", "target": target, "key": {pid: 0.06}, "parameter": pid})
             moves.append({"target": target, "key": {pid: 1.25}, "operations": [wide[part]]})
             for value in axes[pid]:
                 if 0.1 < value < 1:
@@ -154,6 +158,10 @@ def eye_opening(c, objects, side):
             copies.append({"op": "copy", "target": target, "from": key, "key": {**key, pid: 1.25}})
     c.edit("keyform_apply", changes=copies)
     c.edit("rig_deform", changes=moves)
+    # Refit the 0.06 lid key between the closed and 0.15 shapes after the aperture adjustment.
+    # Preserve lash opacity and the original closed-eye drawing.
+    if transitions:
+        c.edit("keyform_apply", changes=transitions)
     # A closed eyelash can still expose the iris through its deformed mask. Fade the existing
     # gaze group and eye white together, without overwriting the glint, star or gaze channels.
     eye = "eye_" + side + "_"
@@ -166,6 +174,69 @@ def eye_opening(c, objects, side):
     c.edit("keyform_apply", changes=[
         {"op": "set", "target": obj, "key": {pid: x}, "channels": {"opacity": a}}
         for obj in ("warp:" + parent, owned[eye + "sclera"]["target"]) for x, a in aperture])
+
+
+def joint_eyelids(c, meshes, objects, side):
+    """Retain the open artwork at full size. Compress it without folding its triangles on small blinks."""
+    eye, pid, smile = "eye_" + side + "_", "ParamEye" + side + "Open", "ParamEye" + side + "Smile"
+    layers = [(o["target"], (o.get("layerId") or "").split("#")[0], o["name"]) for o in objects
+              if (o.get("layerId") or "").startswith(eye)]
+    copies, moves = [], []
+    for target, layer, _ in layers:
+        if layer not in (eye + "lashes_upper", eye + "sclera"):
+            continue
+        white = layer == eye + "sclera"
+        poses = ([(0.215, 0.635), (0.23, 0.672), (0.25, 0.717)] if white else
+                 [(0.46, 0.625), (0.50, 0.69), (0.56, 0.82), (0.585, 0.72)])
+        keys = c.call("workspace_inspect", {"target": target})[0]["axes"][pid]
+        for key, (height, center) in zip(keys, poses):
+            copies.append({"op": "copy", "target": target, "from": {pid: 1}, "key": {pid: key}, "channels": ["geometry"]})
+            moves.append({"target": target, "key": {pid: key},
+                          "operations": [stretch(0.76 if white else 1, height), lift(0.5 - center)]})
+    c.edit("keyform_apply", changes=copies)
+    c.edit("rig_deform", changes=moves)
+
+    # Smile is keyed jointly with eye opening. A fixed additive lift can turn a thin mask inside out.
+    white = "mesh:" + meshes[eye + "sclera"]
+    shapes = []
+    for part in ("sclera", "lashes_lower", "lashes_upper"):
+        target = "mesh:" + meshes[eye + part]
+        for key in c.call("workspace_inspect", {"target": target})[0]["axes"][pid]:
+            if part == "lashes_upper":
+                ops = [stretch(1, 0.93, 0.95)]
+            elif part == "lashes_lower":
+                ops = [lift(0.14), {"type": "curve", "axis": "y", "controls": [0, -0.71, -0.71, 0]}]
+            elif key < 0.3:
+                ops = [stretch(1, 0.80, 0.68)]
+            elif key < 0.6:
+                # Keep the inner corner inside the lid during a downward turn at the yaw limit.
+                ops = [stretch(0.86, 0.78, 0.30)]
+            else:
+                ops = [stretch(1, 0.98, 0.15), {"type": "curve", "axis": "y", "controls": [0.02, -0.19, -0.19, 0.02],
+                       "selection": {"rect": [-0.5, 0.35, 1.5, 1.5], "feather": 0.43}}]
+            shapes.append({"target": target, "key": {pid: key}, "value": 1, "operations": ops})
+    c.edit("author_axis", parameter={"id": smile, "min": 0, "default": 0, "max": 1},
+           summary="Match smile to eyelid opening", shapes=shapes)
+
+    # Fade the existing line at the same height as the incoming lashes, including the through-bangs copies.
+    c.edit("author_axis", parameter={"id": pid}, summary="Follow the eyelid with the closed line", shapes=[
+        {"target": target, "value": v, "operations": [stretch(1, height), lift(-dy)]}
+        for target, layer, _ in layers if layer == eye + "closed"
+        for v, height, dy in [(0, 1, 0), (0.06, 0.72, 0.075), (0.10, 0.61, 0.11)]])
+    gaze = "warp:" + next(o["parentId"] for o in objects if o["name"] == eye + "iris")
+    aperture = [(0, 0), (0.06, 0), (0.085, 0), (0.11, 0.055), (0.135, 0.33), (0.15, 0.7), (0.18, 1), (1, 1), (1.25, 1)]
+    changes = [{"op": "set", "target": target, "key": {pid: v, smile: 1}, "channels": {"opacity": a}}
+               for target in (white, gaze) for v, a in aperture]
+    # Override the generated 0.06 switch explicitly. Leaving it between two new keys produces a flash.
+    fade = [(0, 1, 0), (0.06, 1, 0), (0.08, 0.45, 0.55), (0.10, 0, 1), (1, 0, 1), (1.25, 0, 1)]
+    for target, layer, name in layers:
+        if layer not in (eye + "closed", eye + "lashes_upper", eye + "lashes_lower"):
+            continue
+        weight = 1 if name == layer else 0.5
+        changes.extend({"op": "set", "target": target, "key": {pid: v},
+                        "channels": {"opacity": weight * (shut if layer == eye + "closed" else opened)}}
+                       for v, shut, opened in fade)
+    c.edit("keyform_apply", changes=changes)
 
 
 def seal_lips(c, meshes, objects):
@@ -210,16 +281,17 @@ def add_controls(c, m, src):
         c.edit("author_axis", parameter={"id": name, "min": 0, "max": 1, "default": 0, "kind": "blend_shape"},
                summary="Studio " + name, shapes=shapes)
 
+    enhanced = (src["rigUnits"].get("render") or {}).get("expressive")
     for side in "LR":
         eye = "eye_" + side + "_"
-        if all(eye + p in m for p in ["sclera", "lashes_lower", "lashes_upper"]):
+        if not enhanced and all(eye + p in m for p in ["sclera", "lashes_lower", "lashes_upper"]):
             axis("ParamEye" + side + "Smile", [
                 shape(eye + "sclera", stretch(1, 0.98, 0.15),
                       {"type": "curve", "axis": "y", "controls": [0.02, -0.19, -0.19, 0.02],
                        "selection": {"rect": [-0.5, 0.35, 1.5, 1.5], "feather": 0.43}}),
                 shape(eye + "lashes_lower", lift(0.14), {"type": "curve", "axis": "y", "controls": [0, -0.71, -0.71, 0]}),
                 shape(eye + "lashes_upper", stretch(1, 0.93, 0.95))])
-    if not (src["rigUnits"].get("render") or {}).get("expressive"):
+    if not enhanced:
         return
 
     parts = {p["id"]: p for p in src["parts"]}
@@ -294,6 +366,69 @@ def add_controls(c, m, src):
         c.edit("keyform_apply", changes=extremes)
         c.edit("rig_deform", changes=tuck)
     seal_lips(c, m, objects)
+    for side in "LR":
+        joint_eyelids(c, m, objects, side)
+
+
+def mouth_contact(c, meshes):
+    # Keep U as a rounding input. Its generated additive shape can invert the lip when
+    # combined with tracked pucker. VoiceU and the Studio preset still use Pucker.
+    # Replace only the affected mesh bindings. Deleting the parameter would erase its Talk track.
+    c.edit("keyform_apply", changes=[
+        {"op": "delete", "target": "mesh:" + meshes[n], "parameter": "ParamU"}
+        for n in ("mouth_cavity", "mouth_lip_open", "mouth_tongue", "mouth_teeth", "mouth_closed")])
+    c.edit("author_axis", parameter={"id": "ParamU"}, summary="Preserve rounded U", shapes=[
+        {"target": "mesh:" + meshes["mouth_closed"], "value": 1, "operations": [stretch(0.85, 0.93)]},
+        {"target": "mesh:" + meshes["mouth_pout"], "value": 1, "operations": [stretch(0.86, 1.12)]}])
+    jaw, split, press = "ParamMouthOpenY", "ParamMouthPressLipOpen", "ParamLipPress"
+    # Sample the native smoothstep(0.045, 0.145). Keep manual lip separation and
+    # microphone-only phonemes live while the closed line yields to the open group.
+    ramp = [(0, 0), (0.045, 0), (0.05, 0.00725), (0.07, 0.15625), (0.095, 0.5),
+            (0.12, 0.84375), (0.145, 1), (1, 1)]
+    layers = ["mouth_cavity", "mouth_lip_open", "mouth_tongue"]
+    for label, group in [("闭合保护", ["mouth_cavity", "mouth_teeth", "mouth_tongue", "mouth_lip_open"]),
+                         ("圆唇闭合", ["mouth_pout"])]:
+        guard = c.edit("rig_create_warp", name=label, targets=["mesh:" + meshes[n] for n in group],
+                       rows=2, columns=2, fit_local=False)["target"]
+        c.edit("keyform_apply", changes=[
+            {"op": "set", "target": guard, "key": {jaw: j, split: s}, "channels": {"opacity": 1 if s == 1 else a}}
+            for j, a in ramp for s in (-1, 0, 0.5, 1)])
+        if "mouth_cavity" in group:
+            for vowel in "AIEO":
+                threshold = {"I": 0.76, "E": 0.65}.get(vowel, 0.48)
+                c.edit("keyform_apply", changes=[
+                    {"op": "set", "target": guard, "key": {jaw: 0, split: 0, "Param" + vowel: v},
+                     "channels": {"opacity": a}} for v, a in [(threshold, 0), (0.82, 0.9), (1, 1)]])
+    for p, weight in [(0, 0), (0.75, 0), (0.9, 0.28), (0.96, 0.78), (1, 1)]:
+        c.edit("keyform_apply", changes=[
+            {"op": "set", "target": "mesh:" + meshes["mouth_closed"], "key": {jaw: j, split: s, press: p},
+             "channels": {"opacity": weight if s == 1 else 1 - a * (1 - weight)}}
+            for j, a in ramp for s in (-1, 0, 0.5, 1)])
+    # Fit from the open mesh, preserving each corner shape. Never replace the hidden
+    # neutral reference used to evaluate the existing additive expressions.
+    for layer in layers:
+        target = "mesh:" + meshes[layer]
+        axes = c.call("workspace_inspect", {"target": target})[0]["axes"]
+        axes[jaw] = [0, 0.05, 0.25]
+        keys = [dict(zip(axes, values)) for values in product(*axes.values())]
+        keys = [key for key in keys if key[jaw] or key[split] > 0]
+        c.edit("keyform_apply", changes=[
+            {"op": "copy", "target": target, "from": {**key, jaw: 1}, "key": key, "channels": ["geometry"]}
+            for key in keys])
+        if layer == "mouth_lip_open":
+            # Give the lip rim room for the generated O at maximum negative mouth form.
+            c.edit("rig_deform", changes=[
+                {"target": target, "key": key, "operations": [stretch(1.08, 1.12)]}
+                for key in keys if key["ParamMouthForm"] == -1 and key[jaw] > 0])
+    # Compress the three layers together in their parent's space. Teeth retain their upper anchor.
+    cage = c.edit("rig_create_warp", name="自然开合", targets=["mesh:" + meshes[n] for n in layers],
+                  rows=2, columns=2, fit_local=False)["target"]
+    heights = [(0, 0.45), (0.05, 0.18), (0.25, 0.36), (0.375, 0.586), (0.45, 0.796), (0.5, 1), (1, 1)]
+    c.edit("keyform_apply", changes=[{"op": "seed", "target": cage, "key": {jaw: j}} for j, _ in heights])
+    c.edit("rig_deform", changes=[{"target": cage, "key": {jaw: j}, "operations": [stretch(1, h, 0.397)]}
+                                  for j, h in heights if j < 1])
+    c.edit("author_axis", parameter={"id": "ParamU"}, summary="Round the regular cavity with the U track",
+           shapes=[{"target": cage, "value": 1, "operations": [stretch(0.8, 1)]}])
 
 
 def build(c, src, out):
@@ -321,6 +456,8 @@ def build(c, src, out):
     if steps.rig_pout(c, meshes):
         rounded_mouth(c, meshes, (src["rigUnits"].get("render") or {}).get("expressive", False))
     add_controls(c, meshes, src)
+    if (src["rigUnits"].get("render") or {}).get("expressive"):
+        mouth_contact(c, meshes)
     params = paged(c, "parameters")
     write(out / "parameters.json", params)
     c.call("project_save_as", {"state": c.state(), "path": str(out / "studio.psd2live")})
