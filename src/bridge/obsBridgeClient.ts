@@ -330,7 +330,9 @@ export interface BackgroundTicker {
  */
 export function createBackgroundTicker(
   onTick: (nowMs: number) => void,
-  intervalMs = 1000 / 60
+  // A 60 Hz producer and a 60 Hz compositor can fall on the same side of a tick.
+  // Generate 90 control updates only while a hidden primary has a viewer. No canvas draws.
+  intervalMs = 1000 / 90
 ): BackgroundTicker {
   let worker: Worker | null = null;
   let fallbackTimer: number | null = null;

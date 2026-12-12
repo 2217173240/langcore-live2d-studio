@@ -140,13 +140,17 @@ export function encodeParamValues(params: ParamValues, out?: number[]): number[]
  */
 export function decodeParamValues(
   values: readonly number[],
-  target?: ParamValues
+  target?: ParamValues,
+  prior?: readonly number[],
+  blend = 1,
 ): ParamValues {
   const out = target ?? createDefaultParams();
   const len = OBS_PARAM_ORDER.length;
   for (let i = 0; i < len; i++) {
-    const raw = i < values.length ? values[i] : NaN;
-    out[OBS_PARAM_ORDER[i]] = Number.isFinite(raw) ? raw : PARAM_DEFAULTS_BY_INDEX[i];
+    const value = Number.isFinite(values[i]) ? values[i] : PARAM_DEFAULTS_BY_INDEX[i];
+    const from = prior?.[i];
+    out[OBS_PARAM_ORDER[i]] = blend < 1 && from !== undefined && Number.isFinite(from)
+      ? from + (value - from) * blend : value;
   }
   return out;
 }

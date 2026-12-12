@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { easeExpression, followCursor, playDemo } from './engine/controlFrame';
-import { useLazyRef } from './hooks/useLazyRef';
+import { useLazyRef, useLiveState } from './hooks/useLazyRef';
 import {
   copyParams,
   createDefaultParams,
@@ -110,15 +110,16 @@ export function PetApp() {
 
   const [characters, setCharacters] = useState<PetCharacterOption[]>(defaultCharacters);
   const [characterId, setCharacterId] = useState<string>(getInitialCharacterId);
-  const [trackingMode, setTrackingMode] = useState<TrackingMode>('cursor');
+  const [trackingMode, setTrackingMode, trackingModeRef] = useLiveState<TrackingMode>('cursor');
   const [visible, setVisible] = useState(true);
-  const [clickThroughLocked, setClickThroughLocked] = useState(false);
-  const [ctrlUnlockReady, setCtrlUnlockReady] = useState(false);
+  const [clickThroughLocked, setClickThroughLocked, clickThroughLockedRef] = useLiveState(false);
+  const [ctrlUnlockReady, setCtrlUnlockReady, ctrlUnlockReadyRef] = useLiveState(false);
   const [petToast, setPetToast] = useState<string | null>(null);
-  const [webcamActive, setWebcamActive] = useState(false);
-  const [audioActive, setAudioActive] = useState(false);
-  const [hovered, setHovered] = useState(false);
+  const [webcamActive, setWebcamActive, webcamActiveRef] = useLiveState(false);
+  const [audioActive, setAudioActive, audioActiveRef] = useLiveState(false);
+  const [hovered, setHovered, hoveredRef] = useLiveState(false);
   const [loading, setLoading] = useState(true);
+  const [contextGeneration, restore] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -138,7 +139,6 @@ export function PetApp() {
 
   const manualPose = useLazyRef(createPoseBuffer).current;
   const targetParamsRef = useRef<ParamValues | null>(null);
-  const trackingModeRef = useRef<TrackingMode>('cursor');
   const trackingConfigRef = useRef<FaceTrackingConfig>(DEFAULT_TRACKING_CONFIG);
   const physicsConfigRef = useRef<PhysicsConfig>(DEFAULT_PHYSICS_CONFIG);
   const partStatesRef = useRef<PetPartStateMap>({});
@@ -146,27 +146,17 @@ export function PetApp() {
   const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const cursorSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  const webcamActiveRef = useRef(false);
-  webcamActiveRef.current = webcamActive;
-  const audioActiveRef = useRef(false);
-  audioActiveRef.current = audioActive;
-  const clickThroughLockedRef = useRef(false);
-  clickThroughLockedRef.current = clickThroughLocked;
-  const hoveredRef = useRef(false);
-  hoveredRef.current = hovered;
   const ctrlPressedRef = useRef(false);
   const hasNativeCtrlPollingRef = useRef(true);
-  const ctrlUnlockReadyRef = useRef(false);
-  ctrlUnlockReadyRef.current = ctrlUnlockReady;
   const suppressContextMenuUntilRef = useRef(0);
 
   const isDraggingRef = useRef(false);
   const isResizingRef = useRef(false);
   const hoverHideTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const lastPassthroughRef = useRef<boolean>(true);
-  const lastPassthroughCtrlArmedRef = useRef<boolean>(false);
-  const lastPointerHitCheckRef = useRef<number>(0);
+  const lastPassthroughRef = useRef(true);
+  const lastPassthroughCtrlArmedRef = useRef(false);
+  const lastPointerHitCheckRef = useRef(0);
   const webcamStartPromiseRef = useRef<Promise<void> | null>(null);
   const audioStartPromiseRef = useRef<Promise<void> | null>(null);
   const publishStatusRef = useRef<() => void>(() => {});
@@ -246,7 +236,6 @@ export function PetApp() {
       await start;
       if (webcamStartPromiseRef.current !== start || !cameraTracker.isRunning()) return;
       setWebcamActive(true);
-      trackingModeRef.current = 'webcam';
       setTrackingMode('webcam');
       socketRef.current?.send({
         type: 'pet:telemetry',
@@ -306,7 +295,9 @@ export function PetApp() {
   // Initialize WebGL2 renderer once
   useEffect(() => {
     if (canvasRef.current && !rendererRef.current) {
-      rendererRef.current = new Live2DWebGLRenderer(canvasRef.current);
+      rendererRef.current = new Live2DWebGLRenderer(canvasRef.current, {
+        onContextRestored: () => restore(n => n + 1),
+      });
     }
     return () => {
       if (toastTimerRef.current !== null) {
@@ -330,36 +321,37 @@ export function PetApp() {
   // Load / hot-swap character rig (strictly keyed on primitive activeRigUrl)
   useEffect(() => {
     if (!activeRigUrl) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
 
     async function loadRig() {
       setLoading(true);
       try {
         const pack = findCharacterPack(characterId) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
-        const { manifest: data } = await loadRigManifest(pack, undefined, activeRigUrl);
-        if (cancelled) return;
+        const { manifest: data } = await loadRigManifest(pack, signal, activeRigUrl);
+        if (signal.aborted) return;
         expressiveRef.current = pack.render.expressive === true;
         motionSolver.setExpressive(expressiveRef.current);
         motionSolver.reset();
         if (rendererRef.current) {
           await rendererRef.current.loadRig(data, pack.render);
-          if (!cancelled && Object.keys(partStatesRef.current).length > 0) {
+          if (!signal.aborted && Object.keys(partStatesRef.current).length > 0) {
             rendererRef.current.updatePartState(partStatesRef.current);
           }
         }
-      } catch {
-        // Keep transparent canvas on transient fetch error
+      } catch (error) {
+        if (!signal.aborted) console.error('Could not load the desktop character', error);
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     }
 
     void loadRig();
     return () => {
-      cancelled = true;
+      controller.abort();
       rendererRef.current?.cancelPendingLoad();
     };
-  }, [activeRigUrl, characterId]);
+  }, [activeRigUrl, characterId, contextGeneration]);
 
   // Apply synced state from Studio WebUI
   const applySyncState = useCallback(
@@ -371,7 +363,6 @@ export function PetApp() {
         setCharacterId((prev) => (prev === state.characterId ? prev : state.characterId));
       }
       if (state.trackingMode) {
-        trackingModeRef.current = state.trackingMode;
         setTrackingMode(state.trackingMode);
       }
       if (state.trackingConfig) {
@@ -435,7 +426,6 @@ export function PetApp() {
           } else if (msg.action === 'stop-webcam') {
             stopPetWebcam();
             if (trackingModeRef.current === 'webcam') {
-              trackingModeRef.current = 'cursor';
               setTrackingMode('cursor');
             }
           } else if (msg.action === 'calibrate') {
