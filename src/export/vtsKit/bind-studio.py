@@ -120,6 +120,42 @@ def lift(height):
     return {"type": "translate", "delta": [0, -height]}
 
 
+def eye_opening(c, objects, side):
+    # Copy the whole open edge, including the through-bangs duplicates and every brow combination.
+    # A larger range with incomplete key grids can drop meshes from the compiled model.
+    pid = "ParamEye" + side + "Open"
+    c.edit("parameter_update", parameter_id=pid, max=1.25)
+    wide = {"sclera": stretch(1, 1.135, 0.78), "lashes_lower": lift(-0.075),
+            "lashes_upper": lift(0.105), "crease": lift(0.235)}
+    copies, moves = [], []
+    for obj in objects:
+        layer = (obj.get("layerId") or "").split("#")[0]
+        if not (layer.startswith("eye_" + side + "_") or layer == "brow_" + side):
+            continue
+        target = obj["target"]
+        if layer.endswith("_closed"):
+            copies.append({"op": "set", "target": target, "key": {pid: 1.25}, "channels": {"opacity": 0}})
+            continue
+        axes = c.call("workspace_inspect", {"target": target})[0]["axes"]
+        if pid not in axes:
+            continue
+        part = layer.split("_", 2)[-1]
+        if part in wide:
+            moves.append({"target": target, "key": {pid: 1.25}, "operations": [wide[part]]})
+            for value in axes[pid]:
+                if 0.1 < value < 1:
+                    k = 0.68 if value < 0.3 else 0.47 if value < 0.6 else 0.16
+                    lid = {"sclera": stretch(1, 1 - k, 0.68), "lashes_upper": lift(-k * 0.59),
+                           "crease": lift(-k * 1.04), "lashes_lower": lift(k * 0.38)}
+                    moves.append({"target": target, "key": {pid: value}, "operations": [lid[part]]})
+        axes[pid] = [1]
+        for values in product(*axes.values()):
+            key = dict(zip(axes, values))
+            copies.append({"op": "copy", "target": target, "from": key, "key": {**key, pid: 1.25}})
+    c.edit("keyform_apply", changes=copies)
+    c.edit("rig_deform", changes=moves)
+
+
 def add_controls(c, m, src):
     def shape(layer, *ops, **options):
         return dict(target="mesh:" + m[layer], value=1, operations=ops, **options)
@@ -157,7 +193,7 @@ def add_controls(c, m, src):
            shapes=[shape("face_base", stretch(1.072, 1.008), key={"ParamMouthOpenY": v},
                          selection={"rect": [-0.3, 0.53, 1.3, 1.05], "feather": 0.2}) for v in (0, 1)])
     colors = [{"op": "set", "target": "mesh:" + m["face_base"], "key": {"ParamCheek": 1, "ParamGloom": 0},
-               "channels": {"multiplyColor": [1, 0.915, 0.96]}}]
+               "channels": {"multiplyColor": [1, 0.962, 0.983]}}]
     ears = [target for name, target in m.items() if name.startswith("cat_ear_")]
     if ears:
         c.edit("parameter_create", parameter_id="ParamCatEarGlow", name="猫耳灯光", min=0, max=1.5, default=0.9)
@@ -179,12 +215,39 @@ def add_controls(c, m, src):
     changes = []
     for values in product(*axes.values()):
         key = dict(zip(axes, values))
-        drop = -0.72 * key.get("ParamMouthForm", 0)
+        frown = -key.get("ParamMouthForm", 0)
+        drop = 0.5 * min(frown, 0.5) + 0.28 * max(0, frown - 0.5)
         if drop > 0:
             changes.append({"target": lip, "key": key, "operations": [
                 {"type": "curve", "axis": "y", "controls": [drop, -0.28 * drop, -0.28 * drop, drop]}]})
+    # Keep the far ear rooted in the crown at combined yaw and upward pitch. Roll is inherited.
+    extremes, tuck = [], []
+    for side, sign in [("L", -1), ("R", 1)]:
+        if "cat_ear_" + side not in m:
+            continue
+        ear = "mesh:" + m["cat_ear_" + side]
+        axes = c.call("workspace_inspect", {"target": ear})[0]["axes"]
+        for values in product(*axes.values()):
+            key = dict(zip(axes, values))
+            if -sign * key.get("ParamAngleX", 0) > 30:
+                # The generated 45-degree key folds two triangles. Extend the last safe shape instead.
+                extremes.append({"op": "copy", "target": ear, "from": {**key, "ParamAngleX": -sign * 30}, "key": key})
+                tuck.append({"target": ear, "key": key, "operations": [
+                    {"type": "translate", "delta": [sign * 0.21, 0]}]})
+                continue
+            weight = min(1, -sign * key.get("ParamAngleX", 0) / 30) * max(0, key.get("ParamAngleY", 0) / 30)
+            if weight > 0:
+                changes.append({"target": ear, "key": key, "operations": [
+                    {"type": "translate", "delta": [sign * 0.328 * weight, 0.014 * weight]}]})
     if changes:
         c.edit("rig_deform", changes=changes)
+    from p2l_review import paged
+    objects = paged(c, "objects")
+    for side in "LR":
+        eye_opening(c, objects, side)
+    if extremes:
+        c.edit("keyform_apply", changes=extremes)
+        c.edit("rig_deform", changes=tuck)
 
 
 def build(c, src, out):
@@ -276,6 +339,8 @@ def idle_motions(folder, refs, config, known):
 def tracking_profiles(out, filename, config, known):
     # VTS allows only one driver per output. Each opt-in profile replaces the complete settings file.
     base = {s["OutputLive2D"]: dict(s, UseBlinking=False) for s in config["ParameterSettings"]}
+    if "ParamLowerBite" in known and "ParamAngleX" in base:
+        base["ParamAngleX"].update(ClampInput=True, ClampOutput=True, OutputRangeLower=-30, OutputRangeUpper=30)
     for name in ("Webcam", "iPhone", "VBridger"):
         settings = base.copy()
 
@@ -311,6 +376,29 @@ def tracking_profiles(out, filename, config, known):
             write(out / "model" / filename, profile)
 
 
+def expression_offsets(rows, source_defaults, target_defaults):
+    # Studio omits zero offsets. A neutral blush can still need a nonzero offset on another rig.
+    vals = {p["Id"]: p["Value"] for p in rows}
+    for pid in ("ParamMouthForm", "ParamCheek"):
+        if pid in source_defaults and pid in target_defaults:
+            vals[pid] = round(vals.get(pid, 0) + source_defaults[pid] - target_defaults[pid], 6)
+    return vals
+
+
+def expression_rows(values, known, tracking=False):
+    rows = []
+    for pid, value in values.items():
+        if pid not in known or tracking and (pid.startswith("ParamMouth") or pid in
+                                             ("ParamCheekPuff", "ParamLowerBite", "ParamTongueUp", "ParamLipPress")):
+            continue
+        # A tracked half-blink scales with the preset. A fully closed eye always stays closed.
+        eye = pid in ("ParamEyeLOpen", "ParamEyeROpen")
+        if pid == "ParamMouthOpenY":
+            value = min(value, 0.90)  # Leave room for jaw motion during laughter.
+        rows.append({"Id": pid, "Value": 1 + value if eye else value, "Blend": "Multiply" if eye else "Add"})
+    return rows
+
+
 def assemble(out, src, params):
     from assemble import MOTION_NAMES, _hotkey, _id
     target = out / "vtube-studio"
@@ -327,25 +415,31 @@ def assemble(out, src, params):
     for file in [refs["Moc"], *refs["Textures"], refs["Physics"], refs["DisplayInfo"], *names]:
         (installed / file).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(target / file, installed / file)
-    known = {p["id"] for p in params}
+    source_defaults = {p["id"]: p["default"] for p in read(ROOT / "parameters.json")["parameters"]}
+    target_defaults = {p["id"]: p["default"] for p in params}
+    known = set(target_defaults)
     refs["Expressions"] = []
     missing = set()
     omitted = set()
+    enhanced = (src["rigUnits"].get("render") or {}).get("expressive")
+    variants = out / "profiles/Expressions"
+    if enhanced:
+        for mode in ("Performance", "Tracking"):
+            (variants / mode).mkdir(parents=True)
 
     def expression(label, file, values, is_preset=True):
         omitted.update(values.keys() - known)
-        rows = []
-        for pid, v in values.items():
-            if pid not in known or not v:
-                continue
-            # A positive additive offset leaves a slit during a tracked blink. Multiplication preserves zero.
-            wide = pid in ("ParamEyeLOpen", "ParamEyeROpen") and v > 0
-            if pid == "ParamMouthOpenY":
-                v = min(v, 0.90)  # Leave room for jaw motion during laughter.
-            rows.append({"Id": pid, "Value": 1 + v if wide else v, "Blend": "Multiply" if wide else "Add"})
+        rows = expression_rows(values, known)
         if not rows:
             raise ValueError("No targets for " + label)
-        write(installed / file, {"Type": "Live2D Expression", "FadeInTime": 0.25, "FadeOutTime": 0.25, "Parameters": rows})
+        clip = {"Type": "Live2D Expression", "FadeInTime": 0.25, "FadeOutTime": 0.25, "Parameters": rows}
+        write(installed / file, clip)
+        if enhanced and is_preset:
+            live = expression_rows(values, known, tracking=True)
+            if not live:
+                raise ValueError("No non-speech targets for " + label)
+            write(variants / "Performance" / file, clip)
+            write(variants / "Tracking" / file, dict(clip, Parameters=live))
         refs["Expressions"].append({"Name": label, "File": file})
         n = len(refs["Expressions"])
         key = _hotkey(label, "ToggleExpression", file, n if n < 8 else 0)
@@ -357,20 +451,18 @@ def assemble(out, src, params):
         source = (ROOT / item["file"]).resolve()
         if source.parent != ROOT / "expressions":
             raise ValueError("Expected a local expression")
-        vals = {p["Id"]: p["Value"] for p in read(source)["Parameters"]}
+        vals = expression_offsets(read(source)["Parameters"], source_defaults, target_defaults)
         # This rig keys the rounded layer against jaw openness. Preserve live motion on all three mouth axes.
         if "ParamMouthPoutSize" in known:
             u, o = vals.get("ParamMouthPucker", 0), vals.get("ParamMouthFunnel", 0)
-            expressive = (src["rigUnits"].get("render") or {}).get("expressive", False)
-            if (u >= 0.66 if expressive else max(u, o) >= 0.5):
-                vals["ParamMouthPucker"] = u if expressive else 1
+            if (u >= 0.66 if enhanced else max(u, o) >= 0.5):
+                vals["ParamMouthPucker"] = u if enhanced else 1
                 vals["ParamMouthPoutSize"] = min(0, max(-1, (0.72 + o * 0.40 - u * 0.20 - 1) / 0.38))
         expression(item["nameZh"], "studio_" + source.name, vals)
     for tag in read(out / "tags.json"):
         if tag["variant"] and tag["variant"][1].startswith("ParamShow"):
             toggle = tag["variant"][1]
             expression(tag["layer"], "show_" + toggle + ".exp3.json", {toggle: 1}, is_preset=False)
-    enhanced = (src["rigUnits"].get("render") or {}).get("expressive")
     clips = read(ROOT / "reference/gestures.json")["gestures"] if enhanced else []
     if enhanced and (len(clips) != 12 or len({item["id"] for item in clips}) != 12):
         raise ValueError("Expected twelve distinct Studio gestures")

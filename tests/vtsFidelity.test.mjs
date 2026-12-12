@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createServer } from 'vite';
@@ -65,6 +66,36 @@ test('VTS exports keep the seven classic expressions and all expressive controls
   assert.equal(classic.length, 7);
   assert.deepEqual(enhanced.slice(0, 7), classic);
   assert.equal(enhanced.length, 25);
+  const source = Object.fromEntries(PARAM_DEFINITIONS.map(p => [p.id, p.defaultValue]));
+  const target = { ...source, ParamMouthForm: 0, ParamCheek: 0, ParamBreath: 0 };
+  // Exercise the actual conversion helper, including zero offsets omitted from Studio's sparse files.
+  const program = `
+import json, runpy, sys
+bind = runpy.run_path("src/export/vtsKit/bind-studio.py")
+source, target, clips = json.load(sys.stdin)
+def convert(clip):
+    values = bind["expression_offsets"](clip["file"]["Parameters"], source, target)
+    return [bind["expression_rows"](values, target, live) for live in [False, True]]
+print(json.dumps([convert(c) for c in clips]))`;
+  const profiles = JSON.parse(execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-B', '-c', program], {
+    input: JSON.stringify([source, target, enhanced]), encoding: 'utf8',
+  }));
+  for (const [i, [performance, tracking]] of profiles.entries()) {
+    const { id } = enhanced[i];
+    const native = expressionsFor(true).find(p => p.id === id).params;
+    const offsets = Object.fromEntries(performance.map(p => [p.Id, p]));
+    for (const key of ['ParamMouthForm', 'ParamCheek']) {
+      assert.equal(offsets[key].Blend, 'Add');
+      assert.equal(target[key] + offsets[key].Value, native[key], id + '/' + key);
+    }
+    for (const key of ['ParamEyeLOpen', 'ParamEyeROpen']) {
+      assert.equal(offsets[key].Blend, 'Multiply');
+      assert.ok(Math.abs(offsets[key].Value - native[key]) < 1e-6);
+    }
+    assert.ok(!offsets.ParamBreath);
+    assert.deepEqual(tracking, performance.filter(p => /^Param(Eye|Brow|CatEarGlow|Cheek$)/.test(p.Id)));
+    assert.ok(tracking.length > 0);
+  }
   assert.equal(new Set(enhanced.map(row => row.id.toLowerCase())).size, 25);
   const used = new Set(enhanced.flatMap(({ file }) => file.Parameters.map(p => p.Id)));
   for (const def of PARAM_DEFINITIONS.filter(p => p.expressiveOnly)) assert.ok(used.has(def.id), def.id);
