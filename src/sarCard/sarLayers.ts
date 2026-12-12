@@ -3,7 +3,7 @@
 // Design space: a 1000x1400 card artwork. Card space: the card rectangle 88,110 824x1174.
 // Character texture: the design plus a margin (PX, PY) so the swinging arm never meets its border.
 import type { Live2DWebGLRenderer } from '../engine/webglRenderer';
-import { createDefaultParams, type ParamValues, type RenderOptions, type RigManifest } from '../types/live2d';
+import { createDefaultParams, type ParamValues, type RenderOptions, type RigManifest } from '../types/live2d.ts';
 import type { SarFit } from './sarPresets';
 
 const X0 = 88, Y0 = 110, CW = 824, CH = 1174;
@@ -88,6 +88,37 @@ function painter(c: Ctx) {
     c.restore();
   };
   return { grad, path, prism, plate };
+}
+
+/**
+ * Renders the nameplate occlusion mask into `pc` at map resolution (`MW x MH`) in character space.
+ * Saves/restores `pc` around custom-frame clipping so subsequent default-frame renders are not
+ * clipped to the lower 21% strip.
+ */
+export function renderPlateMask(
+  pc: Ctx,
+  frame: HTMLImageElement | null,
+  title: string,
+  rarity: string
+): ImageData['data'] {
+  pc.setTransform(1, 0, 0, 1, 0, 0);
+  pc.clearRect(0, 0, MW, MH);
+  pc.save();
+  try {
+    pc.scale(0.5, 0.5);
+    pc.translate(PX, PY);
+    if (frame) {
+      pc.beginPath();
+      pc.rect(X0, Y0 + CH * 0.79, CW, CH * 0.21);
+      pc.clip();
+      pc.drawImage(frame, X0, Y0, CW, CH);
+    } else {
+      painter(pc).plate(title, rarity);
+    }
+  } finally {
+    pc.restore();
+  }
+  return pc.getImageData(0, 0, MW, MH).data;
 }
 
 export interface SarLayers {
@@ -175,17 +206,7 @@ export function createSarLayers(opts: {
     }
     // Plate mask in character space at map resolution: the character stays behind the name plate.
     // A workshop frame has no plate shape, so its opaque lower fifth plays that part.
-    pc.setTransform(1, 0, 0, 1, 0, 0);
-    pc.clearRect(0, 0, MW, MH);
-    pc.scale(0.5, 0.5);
-    pc.translate(PX, PY);
-    if (frame) {
-      pc.beginPath();
-      pc.rect(X0, Y0 + CH * 0.79, CW, CH * 0.21);
-      pc.clip();
-      pc.drawImage(frame, X0, Y0, CW, CH);
-    } else painter(pc).plate(title, rarity);
-    plateA = pc.getImageData(0, 0, MW, MH).data;
+    plateA = renderPlateMask(pc, frame, title, rarity);
 
     // Bevel for the frame (spec.rgb: r raised rim, gb normal), as in holo-card-3d's fgBevel.
     const blurA = (px: number) => {
