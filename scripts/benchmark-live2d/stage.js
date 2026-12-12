@@ -1,7 +1,7 @@
 import { parseRigManifest } from '@studio/characters/parseRig';
 import { Live2DWebGLRenderer } from '@studio/engine/webglRenderer';
 import { Live2DPhysicsEngine } from '@studio/engine/physics';
-import { createDefaultParams, VOWEL_PRESETS } from '@inputs/types/live2d';
+import { createDefaultParams, PARAM_DEFINITIONS, VOWEL_PRESETS } from '@inputs/types/live2d';
 
 const options = {
   panX: 0, panY: 0, zoom: 1, backgroundStyle: 'transparent',
@@ -114,6 +114,33 @@ async function load({pack, rig}, {x, y, w, h}) {
     parts: manifest.parts.length,
   };
 }
+
+// Pin time only in the separate verification page, including tail and glint effects.
+window.verifyPoses = async ({packs, width, height}) => {
+  const rows = [];
+  let stamp = 1000;
+  for (const pack of packs) {
+    const actor = await load(pack, {x:0, y:0, w:width, h:height});
+    const {renderer, input, gl} = actor;
+    try {
+      Object.defineProperty(performance, 'now', {value: () => stamp, configurable: true});
+      for (const { id, min, max, defaultValue } of PARAM_DEFINITIONS) {
+        for (const value of [defaultValue === min ? max : min, defaultValue]) {
+          input[id] = value;
+          stamp += 17;
+          renderer.render(input, options);
+          rows.push({id:actor.id + '/' + id + '=' + value, ...await pixelsOf(actor)});
+          assertHealthy(actor);
+        }
+      }
+    } finally {
+      delete performance.now;
+      renderer.dispose();
+      gl.canvas.remove();
+    }
+  }
+  return rows;
+};
 
 window.runStage = async ({packs, width, height, frames, warmup, mode, profile, live}) => {
   const cells = layout(packs.length, width, height);

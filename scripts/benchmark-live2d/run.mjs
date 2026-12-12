@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util';
 
 const { values: args } = parseArgs({ options: {
   base: {type:'string'}, candidate: {type:'string', default:'.'}, out: {type:'string'},
+  verify: {type:'boolean'}, uncapped: {type:'boolean'},
   frames: {type:'string'}, pairs: {type:'string'}, quick: {type:'boolean'}, live: {type:'boolean'},
   size: {type:'string', default:'1920x1080'}, mode: {type:'string', default:'mixed'},
   parts: {type:'string'}, pack: {type:'string'}, catalog: {type:'string'},
@@ -23,6 +24,8 @@ const [width, height] = args.size.split('x').map(positive);
 assert.equal(args.size, width + 'x' + height);
 assert.ok(['mixed','idle','blink','static'].includes(args.mode));
 assert.ok(!args.pack || !args.parts, 'Use --parts or --pack');
+assert.ok(!args.uncapped || args.live, '--uncapped requires --live');
+assert.ok(!args.verify || (args.base && !args.live), '--verify needs a baseline and a fixed clock');
 assert.ok(args.out && !existsSync(args.out), 'Pass a new filename with --out');
 const frames = positive(args.frames ?? (args.quick ? 120 : 3600));
 const pairs = positive(args.pairs ?? (args.quick ? 1 : 5));
@@ -75,6 +78,7 @@ const bundles = await Promise.all(roots.map(async root => {
 const { chromium } = await import(process.env.PLAYWRIGHT_ENTRY
   ? pathToFileURL(resolve(process.env.PLAYWRIGHT_ENTRY)).href : 'playwright');
 const flags = ['--enable-webgl'];
+if (args.uncapped) flags.push('--disable-frame-rate-limit', '--disable-gpu-vsync');
 if (platform() === 'darwin') flags.push('--use-gl=angle','--use-angle=metal');
 if (packs.length > 12) flags.push('--max-active-webgl-contexts=' + (packs.length + 4));
 const runs = [];
@@ -82,6 +86,7 @@ const profiles = [];
 const system = {node:process.version, esbuild:version, platform:platform(), release:release(),
   cpu:cpus()[0]?.model, cores:cpus().length, totalmem:totalmem(), initialLoad:loadavg(), flags};
 const config = {width,height,mode:args.mode,frames,warmup,pairs,stepHz:args.live?'rAF':60,parts,packIds,inputs,
+  uncapped:!!args.uncapped,
   scope:packs.length === 1 ? 'single rig' : 'distinct rigs tiled in one viewport',
   bundles:bundles.map(sha), harness:sha(Buffer.concat(['stage.js','run.mjs'].map(f=>readFileSync(join(here,f)))))};
 const errors = [];
@@ -107,6 +112,11 @@ async function measure(side, profiling) {
   try {
     await page.goto('http://127.0.0.1:' + server.address().port);
     await page.addScriptTag({content:Buffer.from(bundles[side]).toString()});
+    if (args.verify) {
+      const hashes = await page.evaluate(opts => window.verifyPoses(opts), { packs, width, height });
+      assert.deepEqual(errors, []);
+      return hashes;
+    }
     const run = await page.evaluate(opts => window.runStage(opts), {
       packs,width,height,warmup,mode:args.mode,profile:profiling,frames:profiling ? 120 : frames,
       live:!profiling && args.live,
@@ -130,34 +140,45 @@ async function measure(side, profiling) {
 try {
   await new Promise((ok,fail) => server.once('error',fail).listen(0,'127.0.0.1',ok));
   console.log(config.scope,packIds,parts,'parts',args.size,'load',system.initialLoad);
-  for (const side of roots.keys()) {
-    const profile = await measure(side,true);
-    profiles.push(profile);
-    console.log(profile.side,profile.gpu,'120-frame profile',profile.totals);
-  }
-  for (let pair=1;pair<=pairs;pair++) {
+  if (args.verify) {
+    const base = await measure(0), candidate = await measure(1);
+    const mismatch = base.filter((r, i) => r.id !== candidate[i]?.id || r.sha256 !== candidate[i].sha256);
+    const summary = { checked: base.length, mismatches: mismatch.map(r => r.id) };
+    console.log(summary);
+    const verification = { width, height, inputs, packIds, parts, bundles: config.bundles, harness: config.harness };
+    writeFileSync(args.out, JSON.stringify({system, verification, summary, base, candidate}) + '\n', {flag:'wx'});
+    assert.equal(candidate.length, base.length);
+    assert.deepEqual(summary.mismatches, []);
+  } else {
     for (const side of roots.keys()) {
-      const run=await measure(side,false);
-      runs.push({pair,...run});
-      console.log(pair,run.side,frames,'frames',run.elapsedMs.toFixed(2),'ms',
-        run.rAF ? 'rAF ' + run.rAF.callbacksHz.toFixed(2) + ' Hz' : '');
+      const profile = await measure(side,true);
+      profiles.push(profile);
+      console.log(profile.side,profile.gpu,'120-frame profile',profile.totals);
     }
+    for (let pair=1;pair<=pairs;pair++) {
+      for (const side of pair % 2 ? roots.keys() : [...roots.keys()].reverse()) {
+        const run=await measure(side,false);
+        runs.push({pair,...run});
+        console.log(pair,run.side,frames,'frames',run.elapsedMs.toFixed(2),'ms',
+          run.rAF ? 'rAF ' + run.rAF.callbacksHz.toFixed(2) + ' Hz' : '');
+      }
+    }
+    const summary = {};
+    for (const {side} of profiles) {
+      const ms = runs.filter(r=>r.side===side).map(r=>r.elapsedMs).sort((a,b)=>a-b);
+      const median = (ms[Math.floor((pairs-1)/2)] + ms[Math.floor(pairs/2)])/2;
+      const timing = {medianMs:median,rangeMs:[ms[0],ms.at(-1)]};
+      if (args.live) {
+        const samples = runs.filter(r=>r.side===side).map(r=>r.rAF);
+        timing.lowestCallbacksHz = Math.min(...samples.map(s=>s.callbacksHz));
+        timing.worstP99ms = Math.max(...samples.map(s=>s.p99ms));
+      } else timing.offlineFramesPerSecond = frames*1000/median;
+      summary[side] = timing;
+    }
+    if (roots.length===2 && !args.live) summary.elapsedRatio = summary.base.medianMs/summary.candidate.medianMs;
+    console.log(summary);
+    writeFileSync(args.out,JSON.stringify({system,config,summary,errors,profiles,runs},null,2)+'\n',{flag:'wx'});
   }
-  const summary = {};
-  for (const {side} of profiles) {
-    const ms = runs.filter(r=>r.side===side).map(r=>r.elapsedMs).sort((a,b)=>a-b);
-    const median = (ms[Math.floor((pairs-1)/2)] + ms[Math.floor(pairs/2)])/2;
-    const timing = {medianMs:median,rangeMs:[ms[0],ms.at(-1)]};
-    if (args.live) {
-      const samples = runs.filter(r=>r.side===side).map(r=>r.rAF);
-      timing.lowestCallbacksHz = Math.min(...samples.map(s=>s.callbacksHz));
-      timing.worstP99ms = Math.max(...samples.map(s=>s.p99ms));
-    } else timing.offlineFramesPerSecond = frames*1000/median;
-    summary[side] = timing;
-  }
-  if (roots.length===2 && !args.live) summary.elapsedRatio = summary.base.medianMs/summary.candidate.medianMs;
-  console.log(summary);
-  writeFileSync(args.out,JSON.stringify({system,config,summary,errors,profiles,runs},null,2)+'\n',{flag:'wx'});
 } finally {
   await browser.close();
   server.close();
