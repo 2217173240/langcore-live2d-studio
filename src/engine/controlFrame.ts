@@ -1,21 +1,29 @@
 import type { ParamId, ParamValues } from '../types/live2d.ts';
 
 type Point = { x: number; y: number };
+type Follow = Point & { eyeX?: number; eyeY?: number; bodyX?: number; bodyY?: number };
 
-export function followCursor(p: ParamValues, current: Point, target: Point, dt: number) {
+export function followCursor(p: ParamValues, current: Follow, target: Point, dt: number, expressive = false) {
+  const oldX = current.x, oldY = current.y;
   const alpha = 1 - Math.exp(-8.5 * dt);
   const x = current.x += (target.x - current.x) * alpha;
   const y = current.y += (target.y - current.y) * alpha;
+  // The gaze acquires a target first. Shoulders and sleeves follow more slowly than the head.
+  const eye = Math.exp(-21 * dt), body = Math.exp(-4.8 * dt);
+  current.eyeX = expressive ? target.x + ((current.eyeX ?? oldX) - target.x) * eye : x;
+  current.eyeY = expressive ? target.y + ((current.eyeY ?? oldY) - target.y) * eye : y;
+  const bx = current.bodyX = expressive ? target.x + ((current.bodyX ?? oldX) - target.x) * body : x;
+  const by = current.bodyY = expressive ? target.y + ((current.bodyY ?? oldY) - target.y) * body : y;
   p.ParamAngleX = x * 24;
   p.ParamAngleY = y * 18;
   p.ParamAngleZ = x * -7.5;
-  p.ParamBodyAngleX = x * 9.5;
-  p.ParamBodyAngleY = y * 4.5;
-  p.ParamBodyAngleZ = x * -5.5;
-  p.ParamEyeBallX = x * 0.88;
-  p.ParamEyeBallY = y * 0.75;
-  p.ParamArmL = -x * 0.14 + y * 0.08;
-  p.ParamArmR = x * 0.14 + y * 0.08;
+  p.ParamBodyAngleX = bx * 9.5;
+  p.ParamBodyAngleY = by * 4.5;
+  p.ParamBodyAngleZ = bx * -5.5;
+  p.ParamEyeBallX = current.eyeX * 0.88;
+  p.ParamEyeBallY = current.eyeY * 0.75;
+  p.ParamArmL = -bx * 0.14 + by * 0.08;
+  p.ParamArmR = bx * 0.14 + by * 0.08;
 }
 
 export function playDemo(p: ParamValues, t: number) {

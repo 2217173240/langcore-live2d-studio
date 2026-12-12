@@ -127,6 +127,8 @@ export interface VowelPreset {
 
 export interface PhysicsConfig {
   enabled: boolean;
+  /** Older presets have no override. Only opted-in rigs offer expressive motion. */
+  expressive?: boolean;
   hairStiffness: number;
   hairDamping: number;
   eyeJellyIntensity: number;
@@ -168,6 +170,7 @@ export interface IPhoneBridgeStatus {
 export interface SharedStudioControl {
   characterId?: CharacterId;
   expressionId?: string;
+  expressionStrength?: number;
   partVisibility?: Record<string, boolean>;
   calibrateSeq?: number;
   trackingConfig?: Partial<FaceTrackingConfig>;
@@ -372,6 +375,9 @@ export const PARAM_DEFINITIONS: ParamDefinition[] = [
 
 const allKeys = PARAM_DEFINITIONS.map(def => def.id);
 const inputKeys = PARAM_DEFINITIONS.filter(def => !def.readOnlyPhysics).map(def => def.id);
+export const ARTICULATION_DEFAULTS = Object.fromEntries(
+  PARAM_DEFINITIONS.filter(d => d.expressiveOnly).map(d => [d.id, d.defaultValue])
+);
 
 /** The source is a complete pose. Extension channels absent in an older frame stay neutral. */
 export function copyParams(out: ParamValues, src: ParamValues, controlOnly = false): ParamValues {
@@ -623,3 +629,8 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
     },
   },
 ];
+
+// Built-in mouth poses own the complete articulation. Third-party sparse keyframes remain sparse.
+for (const preset of [...EXPRESSION_PRESETS, ...VOWEL_PRESETS]) {
+  preset.params = { ...ARTICULATION_DEFAULTS, ...preset.params };
+}

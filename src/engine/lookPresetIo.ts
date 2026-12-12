@@ -17,12 +17,16 @@ const VOWEL_IDS = new Set<VowelPreset['id']>(['A', 'I', 'U', 'E', 'O', 'REST']);
 export const MAX_LOOK_BYTES = 512 * 1024;
 const MAX_LABEL_LENGTH = 120;
 const MAX_KEYS = 512;
+// A complete look has one state per layer. Keep the aggregate byte budget and the
+// stricter parameter/config caps independent of high-density character art.
+const MAX_LAYER_STATES = 4096;
 const PARAM_LIMIT = 1000;
 
 export interface LookPreset {
   label: string;
   params: ParamValues;
   activeExpressionId: string;
+  expressionStrength?: number;
   activeVowelId: VowelPreset['id'] | null;
   partStates: Record<string, { visible: boolean; opacity: number }>;
   physicsConfig: PhysicsConfig;
@@ -62,7 +66,7 @@ function sanitizePartStates(
   const out: Record<string, { visible: boolean; opacity: number }> = {};
   let count = 0;
   for (const [key, raw] of Object.entries(value)) {
-    if (count++ >= MAX_KEYS) throw new Error('partStates has too many entries');
+    if (count++ >= MAX_LAYER_STATES) throw new Error('partStates has too many entries');
     if (!isRecord(raw)) throw new Error(`partStates.${key} must be an object`);
     if (typeof raw.visible !== 'boolean') {
       throw new Error(`partStates.${key}.visible must be a boolean`);
@@ -99,6 +103,7 @@ const PHYSICS_BOOL_KEYS = [
   'breathEnabled',
   'autoBlink',
   'ledPulse',
+  'expressive',
 ] as const satisfies readonly (keyof PhysicsConfig)[];
 
 const PHYSICS_RANGES: Record<Exclude<keyof PhysicsConfig, typeof PHYSICS_BOOL_KEYS[number]>, [number, number]> = {
@@ -113,14 +118,10 @@ function sanitizePhysicsConfig(value: unknown): PhysicsConfig {
   let count = 0;
   for (const [key, raw] of Object.entries(value)) {
     if (count++ >= MAX_KEYS) throw new Error('physicsConfig has too many entries');
-    if (!Object.prototype.hasOwnProperty.call(out, key)) {
-      // Ignore unknown fields from newer/older versions rather than rejecting.
-      continue;
-    }
     if ((PHYSICS_BOOL_KEYS as readonly string[]).includes(key)) {
       if (typeof raw !== 'boolean') throw new Error(`physicsConfig.${key} must be a boolean`);
       (out as unknown as Record<string, boolean>)[key] = raw;
-    } else {
+    } else if (Object.hasOwn(PHYSICS_RANGES, key)) {
       if (typeof raw !== 'number' || !Number.isFinite(raw)) {
         throw new Error(`physicsConfig.${key} must be a finite number`);
       }
@@ -175,6 +176,8 @@ export function parsePreset(text: string): LookPreset {
     label,
     params: sanitizeParams(raw.params),
     activeExpressionId: raw.activeExpressionId,
+    ...(typeof raw.expressionStrength === 'number' && Number.isFinite(raw.expressionStrength)
+      ? { expressionStrength: clamp(raw.expressionStrength, 0, 1) } : {}),
     activeVowelId: raw.activeVowelId as VowelPreset['id'] | null,
     partStates: sanitizePartStates(raw.partStates),
     physicsConfig: sanitizePhysicsConfig(raw.physicsConfig),
@@ -187,9 +190,10 @@ export function fitLookToRig(look: LookPreset, current: LookPreset, definitions:
   const params = { ...current.params };
   const partStates = { ...current.partStates };
   let adapted = false;
-  for (const { id, min, max } of definitions) {
+  for (const { id, min, max, expressiveOnly, defaultValue } of definitions) {
     const value = look.params[id];
     if (typeof value === 'number') params[id] = clamp(value, min, max);
+    else if (expressiveOnly) params[id] = defaultValue;
   }
   for (const id of Object.keys(partStates)) {
     if (Object.hasOwn(look.partStates, id)) partStates[id] = look.partStates[id];

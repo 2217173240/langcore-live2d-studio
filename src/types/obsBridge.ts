@@ -44,6 +44,7 @@ export interface ObsStageSnapshot {
   characterId: string;
   packageRepos?: string[];
   activeExpressionId: string;
+  expressionStrength?: number;
   partStates?: ObsPartStateMap;
   physicsConfig: PhysicsConfig;
   trackingConfig: FaceTrackingConfig;

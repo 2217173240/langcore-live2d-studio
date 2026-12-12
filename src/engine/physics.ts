@@ -7,6 +7,23 @@ import {
 } from '../types/live2d.ts';
 import { MultiPendulumChain, type PendulumNodeConfig } from './bezierWarp.ts';
 
+export const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
+  enabled: true,
+  hairStiffness: 1.0,
+  hairDamping: 0.72,
+  eyeJellyIntensity: 1.15,
+  clothIntensity: 1.15,
+  earBounce: 1.1,
+  bustIntensity: 1.0,
+  bustSoftness: 1.0,
+  breathEnabled: true,
+  breathSpeed: 1.0,
+  breathAmp: 1.0,
+  autoBlink: true,
+  blinkInterval: 3.4,
+  ledPulse: true,
+};
+
 const STEP = 1 / 120;
 const chain = (...nodes: PendulumNodeConfig[]) => new MultiPendulumChain(nodes);
 
@@ -51,13 +68,14 @@ export class Live2DPhysicsEngine {
   private bustVY = 0;
   private elapsed = 0;
   private breathPhase = 0;
+  private expressiveRig = false;
   private expressive = false;
   private blinkTimer = 2.4;
   private blinkPhase = -1;
 
   /** Per-actor rig option. Changing it does not restart the breath or overwrite user controls. */
   public setExpressive(enabled: boolean): void {
-    this.expressive = enabled;
+    this.expressiveRig = enabled;
   }
 
   private clearMotion(): void {
@@ -82,6 +100,7 @@ export class Live2DPhysicsEngine {
   ): ParamValues {
     // Only write a channel once. Disabled physics still accepts manual channel overrides.
     const out = copyParams(this.out, input, config.enabled);
+    this.expressive = this.expressiveRig && config.expressive !== false;
 
     const dt = Number.isFinite(dtRaw) ? Math.max(0, Math.min(dtRaw, 0.05)) : 0;
     this.elapsed += dt;

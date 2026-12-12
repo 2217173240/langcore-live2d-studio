@@ -90,6 +90,7 @@ export interface CharacterPack {
 /** Capabilities derived purely from a loaded rig's parts — never hardcoded per character. */
 export interface RigCapabilities {
   readonly expressive?: boolean;
+  readonly articulation?: boolean;
   readonly ledGlow: boolean;
   readonly whaleTail: boolean;
   readonly headFins: boolean;

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { ARTICULATION_DEFAULTS, PARAM_DEFINITIONS } from '../src/types/live2d.ts';
 import {
   LOOK_PRESET_VERSION,
   MAX_LOOK_BYTES,
@@ -36,6 +37,39 @@ function makePreset() {
     },
   };
 }
+
+test('a legacy look releases articulation overrides and retains unrelated manual values', () => {
+  const current = makePreset();
+  for (const key in ARTICULATION_DEFAULTS) current.params[key] = 1;
+  current.params.ParamAngleX = -12;
+  const old = parsePreset(serializePreset(makePreset()));
+  const { preset } = fitLookToRig(old, current, PARAM_DEFINITIONS);
+  assert.equal(preset.params.ParamAngleX, -12);
+  for (const key in ARTICULATION_DEFAULTS) assert.equal(preset.params[key], 0);
+  const newer = { ...current, expressionStrength: 0.3 };
+  assert.equal(parsePreset(serializePreset(newer)).expressionStrength, 0.3);
+  assert.equal(fitLookToRig(newer, current, PARAM_DEFINITIONS).preset.params.ParamLipPress, 1);
+});
+
+test('a multi-thousand layer look round-trips within a bounded layer and byte budget', () => {
+  const look = makePreset();
+  look.partStates = Object.fromEntries(Array.from({ length: 4096 }, (_, i) =>
+    ['part-' + i, { visible: i % 2 === 0, opacity: 0.7 }]));
+  assert.deepEqual(parsePreset(serializePreset(look)).partStates, look.partStates);
+  look.partStates.more = { visible: true, opacity: 1 };
+  assert.throws(() => parsePreset(serializePreset(look)), /too many entries/);
+});
+
+test('old looks omit the motion override, explicit classic and expressive settings round-trip', () => {
+  const look = makePreset();
+  assert.equal('expressive' in parsePreset(serializePreset(look)).physicsConfig, false);
+  for (const expressive of [true, false]) {
+    look.physicsConfig.expressive = expressive;
+    assert.equal(parsePreset(serializePreset(look)).physicsConfig.expressive, expressive);
+  }
+  look.physicsConfig.expressive = 'off';
+  assert.throws(() => parsePreset(serializePreset(look)), /expressive/);
+});
 
 test('round-trip: serialize then parse preserves all fields', () => {
   const preset = makePreset();

@@ -27,7 +27,25 @@ import type {
   AgentStateRequest,
 } from '../types/agentDriver.ts';
 
+import { expressionsFor } from '../characters/expressions.ts';
+import type { CharacterPack } from '../characters/types.ts';
+
 type Pose = Partial<ParamValues>;
+
+/** Keep both consumers' advertised capabilities in sync with the controlling rig. */
+export function agentCapabilities(
+  role: AgentClientRole, pack: CharacterPack, roster: readonly CharacterPack[],
+  states: Record<string, { visible: boolean }>, expressive?: boolean,
+): AgentClientCapabilities {
+  return {
+    role, characterId: pack.id, availableCharacters: roster.map(p => p.id),
+    expressions: expressionsFor(pack.render.expressive && expressive !== false).map(e => e.id),
+    props: pack.props.map(({ id, label }) => ({
+      id, label: label.en, labelZh: label['zh-CN'], visible: Boolean(states[id]?.visible),
+    })),
+    canRecord: typeof MediaRecorder !== 'undefined',
+  };
+}
 
 const BLEND_OUT_SEC = 0.35;
 const MAX_RECONNECT_MS = 8000;
@@ -74,7 +92,7 @@ export interface AgentDriverHooks {
   role: AgentClientRole;
   getCanvas: () => HTMLCanvasElement | null;
   getCapabilities: () => AgentClientCapabilities;
-  onExpression?: (expressionId: string) => void;
+  onExpression?: (expressionId: string, characterId?: string) => void;
   onProps?: (props: Record<string, boolean>) => void;
   onCharacter?: (characterId: string) => void;
   onStateChange?: (state: AgentSemanticState) => void;
@@ -126,6 +144,10 @@ export class AgentDriverEngine {
 
   constructor(hooks: AgentDriverHooks) {
     this.hooks = hooks;
+  }
+
+  get recording(): boolean {
+    return this.active?.recorder?.state === 'recording';
   }
 
   public connect(explicitWsUrl?: string): void {
@@ -307,7 +329,7 @@ export class AgentDriverEngine {
 
   private applyLook({ characterId, expression, props }: AgentStateRequest): void {
     if (characterId) this.hooks.onCharacter?.(characterId);
-    if (expression) this.hooks.onExpression?.(expression);
+    if (expression) this.hooks.onExpression?.(expression, characterId);
     if (props && Object.keys(props).length) {
       this.hooks.onProps?.(props);
       // Report updated prop visibility right after React flushes
