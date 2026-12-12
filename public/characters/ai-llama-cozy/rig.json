@@ -27,11 +27,33 @@
   "canvasHeight": 1536,
   "parts": [
     {
+      "id": "body_tail",
+      "name": "Alpaca Tail",
+      "nameZh": "羊驼尾巴",
+      "group": "body",
+      "zIndex": 0,
+      "pivot": [
+        670,
+        709
+      ],
+      "meshCols": 10,
+      "meshRows": 10,
+      "src": "./characters/ai-llama-cozy/parts/body_tail.png",
+      "bounds": {
+        "x": 643,
+        "y": 668,
+        "w": 122,
+        "h": 128
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
       "id": "back_hair",
       "name": "Back Hair",
       "nameZh": "后发",
       "group": "hair",
-      "zIndex": 0,
+      "zIndex": 1,
       "pivot": [
         566,
         240.65
@@ -43,7 +65,7 @@
         "x": 340,
         "y": 140,
         "w": 490,
-        "h": 656
+        "h": 549
       },
       "visible": true,
       "opacity": 1
@@ -53,7 +75,7 @@
       "name": "Body Inner",
       "nameZh": "内搭身体",
       "group": "body",
-      "zIndex": 1,
+      "zIndex": 2,
       "pivot": [
         566,
         659.7
@@ -75,7 +97,7 @@
       "name": "Neck Shadow",
       "nameZh": "颈部阴影",
       "group": "body",
-      "zIndex": 2,
+      "zIndex": 3,
       "pivot": [
         566,
         356.76
@@ -98,7 +120,7 @@
       "name": "Skirt",
       "nameZh": "裙摆",
       "group": "body",
-      "zIndex": 3,
+      "zIndex": 4,
       "pivot": [
         574,
         613
@@ -120,7 +142,7 @@
       "name": "Right Arm",
       "nameZh": "右臂",
       "group": "body",
-      "zIndex": 4,
+      "zIndex": 5,
       "pivot": [
         491,
         438
@@ -139,8 +161,8 @@
       "grip": {
         "part": "jacket_torso",
         "at": [
-          398,
-          656
+          400,
+          732
         ]
       }
     },
@@ -149,7 +171,7 @@
       "name": "Top",
       "nameZh": "上衣",
       "group": "body",
-      "zIndex": 5,
+      "zIndex": 6,
       "pivot": [
         557,
         388.15
@@ -171,7 +193,7 @@
       "name": "Front Accessory",
       "nameZh": "胸前饰品",
       "group": "accessory",
-      "zIndex": 6,
+      "zIndex": 7,
       "pivot": [
         556.5,
         583.5
@@ -182,8 +204,8 @@
       "bounds": {
         "x": 491,
         "y": 407,
-        "w": 130,
-        "h": 354
+        "w": 107,
+        "h": 294
       },
       "visible": true,
       "opacity": 1
@@ -193,7 +215,7 @@
       "name": "Left Arm",
       "nameZh": "左臂",
       "group": "body",
-      "zIndex": 7,
+      "zIndex": 8,
       "pivot": [
         680,
         419
@@ -222,7 +244,7 @@
       "name": "Face Base",
       "nameZh": "脸部底图",
       "group": "head",
-      "zIndex": 8,
+      "zIndex": 9,
       "pivot": [
         566,
         339.48
@@ -244,7 +266,7 @@
       "name": "Nose",
       "nameZh": "鼻子",
       "group": "face",
-      "zIndex": 9,
+      "zIndex": 10,
       "pivot": [
         559.5,
         307
@@ -266,7 +288,7 @@
       "name": "Right Sclera",
       "nameZh": "右眼白",
       "group": "face",
-      "zIndex": 10,
+      "zIndex": 11,
       "pivot": [
         534.34,
         293.95
@@ -288,7 +310,7 @@
       "name": "Right Iris",
       "nameZh": "右虹膜",
       "group": "face",
-      "zIndex": 11,
+      "zIndex": 12,
       "pivot": [
         534.34,
         293.95
@@ -311,7 +333,7 @@
       "name": "Right Highlight",
       "nameZh": "右高光",
       "group": "face",
-      "zIndex": 12,
+      "zIndex": 13,
       "pivot": [
         534.34,
         293.95
@@ -334,7 +356,7 @@
       "name": "Right Starry Eye",
       "nameZh": "右星星眼",
       "group": "face",
-      "zIndex": 13,
+      "zIndex": 14,
       "pivot": [
         534.34,
         293.95
@@ -357,7 +379,7 @@
       "name": "Right Lower Lashes",
       "nameZh": "右下睫毛",
       "group": "face",
-      "zIndex": 14,
+      "zIndex": 15,
       "pivot": [
         534.34,
         293.95
@@ -379,7 +401,7 @@
       "name": "Right Upper Lashes",
       "nameZh": "右上睫毛",
       "group": "face",
-      "zIndex": 15,
+      "zIndex": 16,
       "pivot": [
         534.34,
         293.95
@@ -401,7 +423,7 @@
       "name": "Right Crease",
       "nameZh": "右双眼皮",
       "group": "face",
-      "zIndex": 16,
+      "zIndex": 17,
       "pivot": [
         534.34,
         293.95
@@ -423,7 +445,7 @@
       "name": "Right Closed Eye",
       "nameZh": "右闭眼",
       "group": "face",
-      "zIndex": 17,
+      "zIndex": 18,
       "pivot": [
         534.34,
         293.95
@@ -445,7 +467,7 @@
       "name": "Left Sclera",
       "nameZh": "左眼白",
       "group": "face",
-      "zIndex": 18,
+      "zIndex": 19,
       "pivot": [
         598.73,
         272.97
@@ -467,7 +489,7 @@
       "name": "Left Iris",
       "nameZh": "左虹膜",
       "group": "face",
-      "zIndex": 19,
+      "zIndex": 20,
       "pivot": [
         598.73,
         272.97
@@ -490,7 +512,7 @@
       "name": "Left Highlight",
       "nameZh": "左高光",
       "group": "face",
-      "zIndex": 20,
+      "zIndex": 21,
       "pivot": [
         598.73,
         272.97
@@ -513,7 +535,7 @@
       "name": "Left Starry Eye",
       "nameZh": "左星星眼",
       "group": "face",
-      "zIndex": 21,
+      "zIndex": 22,
       "pivot": [
         598.73,
         272.97
@@ -536,7 +558,7 @@
       "name": "Left Lower Lashes",
       "nameZh": "左下睫毛",
       "group": "face",
-      "zIndex": 22,
+      "zIndex": 23,
       "pivot": [
         598.73,
         272.97
@@ -558,7 +580,7 @@
       "name": "Left Upper Lashes",
       "nameZh": "左上睫毛",
       "group": "face",
-      "zIndex": 23,
+      "zIndex": 24,
       "pivot": [
         598.73,
         272.97
@@ -580,7 +602,7 @@
       "name": "Left Crease",
       "nameZh": "左双眼皮",
       "group": "face",
-      "zIndex": 24,
+      "zIndex": 25,
       "pivot": [
         598.73,
         272.97
@@ -602,7 +624,7 @@
       "name": "Left Closed Eye",
       "nameZh": "左闭眼",
       "group": "face",
-      "zIndex": 25,
+      "zIndex": 26,
       "pivot": [
         598.73,
         272.97
@@ -624,7 +646,7 @@
       "name": "Mouth Cavity",
       "nameZh": "口腔",
       "group": "face",
-      "zIndex": 26,
+      "zIndex": 27,
       "pivot": [
         568,
         317.74
@@ -646,7 +668,7 @@
       "name": "Tongue",
       "nameZh": "舌头",
       "group": "face",
-      "zIndex": 27,
+      "zIndex": 28,
       "pivot": [
         568,
         317.74
@@ -669,7 +691,7 @@
       "name": "Teeth",
       "nameZh": "牙齿",
       "group": "face",
-      "zIndex": 28,
+      "zIndex": 29,
       "pivot": [
         568,
         317.74
@@ -692,7 +714,7 @@
       "name": "Open Lips",
       "nameZh": "张嘴唇线",
       "group": "face",
-      "zIndex": 29,
+      "zIndex": 30,
       "pivot": [
         568,
         317.74
@@ -714,7 +736,7 @@
       "name": "Pout",
       "nameZh": "嘟嘴",
       "group": "face",
-      "zIndex": 30,
+      "zIndex": 31,
       "pivot": [
         568,
         317.74
@@ -736,7 +758,7 @@
       "name": "Closed Mouth",
       "nameZh": "闭嘴微笑",
       "group": "face",
-      "zIndex": 31,
+      "zIndex": 32,
       "pivot": [
         568,
         317.74
@@ -758,7 +780,7 @@
       "name": "Right Brow",
       "nameZh": "右眉",
       "group": "face",
-      "zIndex": 32,
+      "zIndex": 33,
       "pivot": [
         519.5,
         264
@@ -780,7 +802,7 @@
       "name": "Left Brow",
       "nameZh": "左眉",
       "group": "face",
-      "zIndex": 33,
+      "zIndex": 34,
       "pivot": [
         585,
         239.5
@@ -802,7 +824,7 @@
       "name": "Right Side Hair",
       "nameZh": "右侧发",
       "group": "hair",
-      "zIndex": 34,
+      "zIndex": 35,
       "pivot": [
         485,
         165
@@ -824,7 +846,7 @@
       "name": "Left Side Hair",
       "nameZh": "左侧发",
       "group": "hair",
-      "zIndex": 35,
+      "zIndex": 36,
       "pivot": [
         607.5,
         155
@@ -846,7 +868,7 @@
       "name": "Bangs",
       "nameZh": "刘海",
       "group": "hair",
-      "zIndex": 36,
+      "zIndex": 37,
       "pivot": [
         566,
         165.6
@@ -868,7 +890,7 @@
       "name": "Headwear",
       "nameZh": "头饰",
       "group": "accessory",
-      "zIndex": 37,
+      "zIndex": 38,
       "pivot": [
         560.5,
         170

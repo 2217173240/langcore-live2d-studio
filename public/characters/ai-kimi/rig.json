@@ -34,16 +34,38 @@
       "zIndex": 0,
       "pivot": [
         587,
-        290.25
+        207.5
       ],
       "meshCols": 16,
       "meshRows": 14,
       "src": "./characters/ai-kimi/parts/back_hair.png",
       "bounds": {
         "x": 229,
-        "y": 94,
+        "y": 93,
         "w": 760,
-        "h": 1299
+        "h": 754
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "body_cape",
+      "name": "Star cape",
+      "nameZh": "星空披风",
+      "group": "body",
+      "zIndex": 1,
+      "pivot": [
+        582,
+        365
+      ],
+      "meshCols": 14,
+      "meshRows": 15,
+      "src": "./characters/ai-kimi/parts/body_cape.png",
+      "bounds": {
+        "x": 263,
+        "y": 333,
+        "w": 650,
+        "h": 1060
       },
       "visible": true,
       "opacity": 1
@@ -53,7 +75,7 @@
       "name": "Body Inner",
       "nameZh": "内搭身体",
       "group": "body",
-      "zIndex": 1,
+      "zIndex": 2,
       "pivot": [
         587,
         645.1
@@ -75,7 +97,7 @@
       "name": "Neck Shadow",
       "nameZh": "颈部阴影",
       "group": "body",
-      "zIndex": 2,
+      "zIndex": 3,
       "pivot": [
         587,
         325.86
@@ -98,7 +120,7 @@
       "name": "Skirt",
       "nameZh": "裙摆",
       "group": "body",
-      "zIndex": 3,
+      "zIndex": 4,
       "pivot": [
         571,
         556
@@ -120,7 +142,7 @@
       "name": "Top",
       "nameZh": "上衣",
       "group": "body",
-      "zIndex": 4,
+      "zIndex": 5,
       "pivot": [
         600,
         420.85
@@ -129,32 +151,10 @@
       "meshRows": 12,
       "src": "./characters/ai-kimi/parts/jacket_torso.png",
       "bounds": {
-        "x": 287,
-        "y": 308,
-        "w": 626,
-        "h": 743
-      },
-      "visible": true,
-      "opacity": 1
-    },
-    {
-      "id": "apron_recovered",
-      "name": "Front Garment",
-      "nameZh": "前片衣饰",
-      "group": "body",
-      "zIndex": 5,
-      "pivot": [
-        628.5,
-        939.5
-      ],
-      "meshCols": 12,
-      "meshRows": 14,
-      "src": "./characters/ai-kimi/parts/apron_recovered.png",
-      "bounds": {
-        "x": 389,
-        "y": 647,
-        "w": 479,
-        "h": 586
+        "x": 498,
+        "y": 307,
+        "w": 233,
+        "h": 318
       },
       "visible": true,
       "opacity": 1

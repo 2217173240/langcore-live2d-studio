@@ -18,7 +18,7 @@ This file is the pack-specific license referred to by [`docs/ASSETS_LICENSE.md`]
 ## Provenance / 素材来源
 
 - Source illustration: <https://www.pixiv.net/artworks/148186519> (page `p13`), original bytes verified by sha256 against the community catalog ([shuaizenge/ai-girls](https://github.com/shuaizenge/ai-girls)).
-- 38 parts were decomposed directly from that illustration with **Nano Banana 3** (`gemini-nano-banana-3`, native transparent RGBA output, no chroma key). Hidden areas (back hair, forehead, full irises, inner clothing), the closed-mouth smile, closed eyes, starry eyes and the open-mouth lip-sync kit were inpainted by the model in the illustration's style and may differ from the creator's hand.
+- 39 parts were decomposed directly from that illustration with **Nano Banana 3** (`gemini-nano-banana-3`, native transparent RGBA output, no chroma key). Hidden areas (back hair, forehead, full irises, inner clothing), the closed-mouth smile, closed eyes, starry eyes and the open-mouth lip-sync kit were inpainted by the model in the illustration's style and may differ from the creator's hand.
 - The shaded inner hair behind the face was refined with ChatGPT Images. 脸后内层发影使用 ChatGPT 图像模型精修。
 - Packed with `scripts/recipes/ai-girls.recipe.mjs` + `scripts/rigkit`.
 

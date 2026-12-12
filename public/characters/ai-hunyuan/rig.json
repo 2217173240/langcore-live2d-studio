@@ -34,16 +34,16 @@
       "zIndex": 0,
       "pivot": [
         557.5,
-        238.6
+        237.4
       ],
       "meshCols": 16,
       "meshRows": 14,
       "src": "./characters/ai-hunyuan/parts/back_hair.png",
       "bounds": {
-        "x": 178,
+        "x": 220,
         "y": 122,
-        "w": 767,
-        "h": 768
+        "w": 725,
+        "h": 760
       },
       "visible": true,
       "opacity": 1
@@ -130,31 +130,9 @@
       "src": "./characters/ai-hunyuan/parts/jacket_torso.png",
       "bounds": {
         "x": 220,
-        "y": 308,
+        "y": 313,
         "w": 715,
-        "h": 1049
-      },
-      "visible": true,
-      "opacity": 1
-    },
-    {
-      "id": "apron_recovered",
-      "name": "Front Garment",
-      "nameZh": "前片衣饰",
-      "group": "body",
-      "zIndex": 5,
-      "pivot": [
-        339.5,
-        1151
-      ],
-      "meshCols": 12,
-      "meshRows": 14,
-      "src": "./characters/ai-hunyuan/parts/apron_recovered.png",
-      "bounds": {
-        "x": 300,
-        "y": 1026,
-        "w": 80,
-        "h": 250
+        "h": 1044
       },
       "visible": true,
       "opacity": 1
@@ -164,7 +142,7 @@
       "name": "Front Accessory",
       "nameZh": "胸前饰品",
       "group": "accessory",
-      "zIndex": 6,
+      "zIndex": 5,
       "pivot": [
         562.5,
         521
@@ -173,10 +151,10 @@
       "meshRows": 6,
       "src": "./characters/ai-hunyuan/parts/collar_front.png",
       "bounds": {
-        "x": 438,
+        "x": 178,
         "y": 304,
-        "w": 249,
-        "h": 434
+        "w": 507,
+        "h": 422
       },
       "visible": true,
       "opacity": 1
@@ -186,7 +164,7 @@
       "name": "Right Arm",
       "nameZh": "右臂",
       "group": "body",
-      "zIndex": 7,
+      "zIndex": 6,
       "pivot": [
         520.16,
         395.44
@@ -196,9 +174,31 @@
       "src": "./characters/ai-hunyuan/parts/arm_R.png",
       "bounds": {
         "x": 270,
-        "y": 350,
-        "w": 286,
-        "h": 728
+        "y": 334,
+        "w": 292,
+        "h": 744
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "arm_R_pendant",
+      "name": "Penguin and abacus",
+      "nameZh": "企鹅与算盘挂件",
+      "group": "body",
+      "zIndex": 7,
+      "pivot": [
+        520.16,
+        395.44
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/ai-hunyuan/parts/arm_R_pendant.png",
+      "bounds": {
+        "x": 438,
+        "y": 546,
+        "w": 134,
+        "h": 192
       },
       "visible": true,
       "opacity": 1

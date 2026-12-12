@@ -27,23 +27,67 @@
   "canvasHeight": 1536,
   "parts": [
     {
+      "id": "dragon_tail",
+      "name": "Dragon Tail",
+      "nameZh": "龙尾",
+      "group": "body",
+      "zIndex": 0,
+      "pivot": [
+        666,
+        679
+      ],
+      "meshCols": 14,
+      "meshRows": 18,
+      "src": "./characters/ai-claude-work/parts/dragon_tail.png",
+      "bounds": {
+        "x": 640,
+        "y": 661,
+        "w": 281,
+        "h": 795
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "dragon_wings",
+      "name": "Dragon Wings",
+      "nameZh": "龙翼",
+      "group": "accessory",
+      "zIndex": 1,
+      "pivot": [
+        580,
+        435
+      ],
+      "meshCols": 18,
+      "meshRows": 10,
+      "src": "./characters/ai-claude-work/parts/dragon_wings.png",
+      "bounds": {
+        "x": 204,
+        "y": 341,
+        "w": 772,
+        "h": 266
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
       "id": "back_hair",
       "name": "Back Hair",
       "nameZh": "后发",
       "group": "hair",
-      "zIndex": 0,
+      "zIndex": 2,
       "pivot": [
         575,
-        392.2
+        245
       ],
       "meshCols": 16,
       "meshRows": 14,
       "src": "./characters/ai-claude-work/parts/back_hair.png",
       "bounds": {
-        "x": 205,
-        "y": 160,
-        "w": 771,
-        "h": 1296
+        "x": 256,
+        "y": 133,
+        "w": 635,
+        "h": 741
       },
       "visible": true,
       "opacity": 1
@@ -53,7 +97,7 @@
       "name": "Body Inner",
       "nameZh": "内搭身体",
       "group": "body",
-      "zIndex": 1,
+      "zIndex": 3,
       "pivot": [
         575,
         625
@@ -75,7 +119,7 @@
       "name": "Neck Shadow",
       "nameZh": "颈部阴影",
       "group": "body",
-      "zIndex": 2,
+      "zIndex": 4,
       "pivot": [
         575,
         341.68
@@ -98,7 +142,7 @@
       "name": "Skirt",
       "nameZh": "裙摆",
       "group": "body",
-      "zIndex": 3,
+      "zIndex": 5,
       "pivot": [
         597.5,
         603
@@ -120,7 +164,7 @@
       "name": "Top",
       "nameZh": "上衣",
       "group": "body",
-      "zIndex": 4,
+      "zIndex": 6,
       "pivot": [
         572,
         372.25
@@ -142,7 +186,7 @@
       "name": "Front Accessory",
       "nameZh": "胸前饰品",
       "group": "accessory",
-      "zIndex": 5,
+      "zIndex": 7,
       "pivot": [
         585.5,
         623.5
@@ -160,23 +204,23 @@
       "opacity": 1
     },
     {
-      "id": "arm_R",
-      "name": "Right Arm",
-      "nameZh": "右臂",
-      "group": "body",
-      "zIndex": 6,
+      "id": "held_cable",
+      "name": "Cable Coil",
+      "nameZh": "盘绕电缆",
+      "group": "accessory",
+      "zIndex": 8,
       "pivot": [
-        658.84,
-        376.86
+        446,
+        531
       ],
-      "meshCols": 10,
+      "meshCols": 14,
       "meshRows": 14,
-      "src": "./characters/ai-claude-work/parts/arm_R.png",
+      "src": "./characters/ai-claude-work/parts/held_cable.png",
       "bounds": {
         "x": 310,
-        "y": 349,
-        "w": 398,
-        "h": 435
+        "y": 468,
+        "w": 243,
+        "h": 316
       },
       "visible": true,
       "opacity": 1
@@ -186,19 +230,77 @@
       "name": "Left Arm",
       "nameZh": "左臂",
       "group": "body",
-      "zIndex": 7,
+      "zIndex": 9,
       "pivot": [
-        463,
-        367.86
+        660,
+        387
       ],
       "meshCols": 10,
       "meshRows": 14,
       "src": "./characters/ai-claude-work/parts/arm_L.png",
       "bounds": {
-        "x": 427,
-        "y": 349,
-        "w": 280,
-        "h": 286
+        "x": 358,
+        "y": 350,
+        "w": 350,
+        "h": 320
+      },
+      "visible": true,
+      "opacity": 1,
+      "grip": {
+        "part": "held_cable",
+        "at": [
+          392,
+          629
+        ]
+      }
+    },
+    {
+      "id": "arm_R",
+      "name": "Right Arm",
+      "nameZh": "右臂",
+      "group": "body",
+      "zIndex": 10,
+      "pivot": [
+        496,
+        400
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/ai-claude-work/parts/arm_R.png",
+      "bounds": {
+        "x": 372,
+        "y": 372,
+        "w": 186,
+        "h": 235
+      },
+      "visible": true,
+      "opacity": 1,
+      "grip": {
+        "part": "held_cable",
+        "at": [
+          500,
+          553
+        ]
+      }
+    },
+    {
+      "id": "cable_front",
+      "name": "Upper Cable Loop",
+      "nameZh": "电缆上沿",
+      "group": "accessory",
+      "zIndex": 11,
+      "pivot": [
+        453,
+        465
+      ],
+      "meshCols": 12,
+      "meshRows": 6,
+      "src": "./characters/ai-claude-work/parts/cable_front.png",
+      "bounds": {
+        "x": 337,
+        "y": 382,
+        "w": 210,
+        "h": 94
       },
       "visible": true,
       "opacity": 1
@@ -208,7 +310,7 @@
       "name": "Right Ear",
       "nameZh": "右耳",
       "group": "head",
-      "zIndex": 8,
+      "zIndex": 12,
       "pivot": [
         521,
         292.5
@@ -230,7 +332,7 @@
       "name": "Left Ear",
       "nameZh": "左耳",
       "group": "head",
-      "zIndex": 9,
+      "zIndex": 13,
       "pivot": [
         666.5,
         273
@@ -252,7 +354,7 @@
       "name": "Face Base",
       "nameZh": "脸部底图",
       "group": "head",
-      "zIndex": 10,
+      "zIndex": 14,
       "pivot": [
         575,
         326.56
@@ -274,7 +376,7 @@
       "name": "Nose",
       "nameZh": "鼻子",
       "group": "face",
-      "zIndex": 11,
+      "zIndex": 15,
       "pivot": [
         563.5,
         279.5
@@ -296,7 +398,7 @@
       "name": "Right Sclera",
       "nameZh": "右眼白",
       "group": "face",
-      "zIndex": 12,
+      "zIndex": 16,
       "pivot": [
         542.85,
         279.49
@@ -318,7 +420,7 @@
       "name": "Right Iris",
       "nameZh": "右虹膜",
       "group": "face",
-      "zIndex": 13,
+      "zIndex": 17,
       "pivot": [
         542.85,
         279.49
@@ -341,7 +443,7 @@
       "name": "Right Highlight",
       "nameZh": "右高光",
       "group": "face",
-      "zIndex": 14,
+      "zIndex": 18,
       "pivot": [
         542.85,
         279.49
@@ -364,7 +466,7 @@
       "name": "Right Starry Eye",
       "nameZh": "右星星眼",
       "group": "face",
-      "zIndex": 15,
+      "zIndex": 19,
       "pivot": [
         542.85,
         279.49
@@ -387,7 +489,7 @@
       "name": "Right Lower Lashes",
       "nameZh": "右下睫毛",
       "group": "face",
-      "zIndex": 16,
+      "zIndex": 20,
       "pivot": [
         542.85,
         279.49
@@ -409,7 +511,7 @@
       "name": "Right Upper Lashes",
       "nameZh": "右上睫毛",
       "group": "face",
-      "zIndex": 17,
+      "zIndex": 21,
       "pivot": [
         542.85,
         279.49
@@ -431,7 +533,7 @@
       "name": "Right Crease",
       "nameZh": "右双眼皮",
       "group": "face",
-      "zIndex": 18,
+      "zIndex": 22,
       "pivot": [
         542.85,
         279.49
@@ -453,7 +555,7 @@
       "name": "Right Closed Eye",
       "nameZh": "右闭眼",
       "group": "face",
-      "zIndex": 19,
+      "zIndex": 23,
       "pivot": [
         542.85,
         279.49
@@ -475,7 +577,7 @@
       "name": "Left Sclera",
       "nameZh": "左眼白",
       "group": "face",
-      "zIndex": 20,
+      "zIndex": 24,
       "pivot": [
         601.76,
         249.87
@@ -497,7 +599,7 @@
       "name": "Left Iris",
       "nameZh": "左虹膜",
       "group": "face",
-      "zIndex": 21,
+      "zIndex": 25,
       "pivot": [
         601.76,
         249.87
@@ -520,7 +622,7 @@
       "name": "Left Highlight",
       "nameZh": "左高光",
       "group": "face",
-      "zIndex": 22,
+      "zIndex": 26,
       "pivot": [
         601.76,
         249.87
@@ -543,7 +645,7 @@
       "name": "Left Starry Eye",
       "nameZh": "左星星眼",
       "group": "face",
-      "zIndex": 23,
+      "zIndex": 27,
       "pivot": [
         601.76,
         249.87
@@ -566,7 +668,7 @@
       "name": "Left Lower Lashes",
       "nameZh": "左下睫毛",
       "group": "face",
-      "zIndex": 24,
+      "zIndex": 28,
       "pivot": [
         601.76,
         249.87
@@ -588,7 +690,7 @@
       "name": "Left Upper Lashes",
       "nameZh": "左上睫毛",
       "group": "face",
-      "zIndex": 25,
+      "zIndex": 29,
       "pivot": [
         601.76,
         249.87
@@ -610,7 +712,7 @@
       "name": "Left Crease",
       "nameZh": "左双眼皮",
       "group": "face",
-      "zIndex": 26,
+      "zIndex": 30,
       "pivot": [
         601.76,
         249.87
@@ -632,7 +734,7 @@
       "name": "Left Closed Eye",
       "nameZh": "左闭眼",
       "group": "face",
-      "zIndex": 27,
+      "zIndex": 31,
       "pivot": [
         601.76,
         249.87
@@ -654,7 +756,7 @@
       "name": "Mouth Cavity",
       "nameZh": "口腔",
       "group": "face",
-      "zIndex": 28,
+      "zIndex": 32,
       "pivot": [
         580.72,
         295.76
@@ -676,7 +778,7 @@
       "name": "Tongue",
       "nameZh": "舌头",
       "group": "face",
-      "zIndex": 29,
+      "zIndex": 33,
       "pivot": [
         580.72,
         295.76
@@ -699,7 +801,7 @@
       "name": "Teeth",
       "nameZh": "牙齿",
       "group": "face",
-      "zIndex": 30,
+      "zIndex": 34,
       "pivot": [
         580.72,
         295.76
@@ -722,7 +824,7 @@
       "name": "Open Lips",
       "nameZh": "张嘴唇线",
       "group": "face",
-      "zIndex": 31,
+      "zIndex": 35,
       "pivot": [
         580.72,
         295.76
@@ -744,7 +846,7 @@
       "name": "Pout",
       "nameZh": "嘟嘴",
       "group": "face",
-      "zIndex": 32,
+      "zIndex": 36,
       "pivot": [
         580.72,
         295.76
@@ -766,7 +868,7 @@
       "name": "Closed Mouth",
       "nameZh": "闭嘴微笑",
       "group": "face",
-      "zIndex": 33,
+      "zIndex": 37,
       "pivot": [
         580.72,
         295.76
@@ -788,7 +890,7 @@
       "name": "Right Brow",
       "nameZh": "右眉",
       "group": "face",
-      "zIndex": 34,
+      "zIndex": 38,
       "pivot": [
         526.5,
         250
@@ -810,7 +912,7 @@
       "name": "Left Brow",
       "nameZh": "左眉",
       "group": "face",
-      "zIndex": 35,
+      "zIndex": 39,
       "pivot": [
         589,
         223.5
@@ -832,7 +934,7 @@
       "name": "Right Side Hair",
       "nameZh": "右侧发",
       "group": "hair",
-      "zIndex": 36,
+      "zIndex": 40,
       "pivot": [
         513.5,
         161
@@ -854,7 +956,7 @@
       "name": "Left Side Hair",
       "nameZh": "左侧发",
       "group": "hair",
-      "zIndex": 37,
+      "zIndex": 41,
       "pivot": [
         613.5,
         197
@@ -876,7 +978,7 @@
       "name": "Bangs",
       "nameZh": "刘海",
       "group": "hair",
-      "zIndex": 38,
+      "zIndex": 42,
       "pivot": [
         561,
         173.4
@@ -898,7 +1000,7 @@
       "name": "Headwear",
       "nameZh": "头饰",
       "group": "accessory",
-      "zIndex": 39,
+      "zIndex": 43,
       "pivot": [
         579.5,
         162

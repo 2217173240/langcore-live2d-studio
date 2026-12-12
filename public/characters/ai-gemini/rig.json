@@ -34,16 +34,38 @@
       "zIndex": 0,
       "pivot": [
         578,
-        255.85
+        251
       ],
       "meshCols": 16,
       "meshRows": 14,
       "src": "./characters/ai-gemini/parts/back_hair.png",
       "bounds": {
         "x": 177,
-        "y": 86,
+        "y": 138,
         "w": 799,
-        "h": 1124
+        "h": 738
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "cat_tail",
+      "name": "Cat Tail",
+      "nameZh": "猫尾",
+      "group": "accessory",
+      "zIndex": 1,
+      "pivot": [
+        609,
+        810
+      ],
+      "meshCols": 14,
+      "meshRows": 14,
+      "src": "./characters/ai-gemini/parts/cat_tail.png",
+      "bounds": {
+        "x": 316,
+        "y": 781,
+        "w": 349,
+        "h": 429
       },
       "visible": true,
       "opacity": 1
@@ -53,7 +75,7 @@
       "name": "Body Inner",
       "nameZh": "内搭身体",
       "group": "body",
-      "zIndex": 1,
+      "zIndex": 2,
       "pivot": [
         578,
         603.6
@@ -75,7 +97,7 @@
       "name": "Neck Shadow",
       "nameZh": "颈部阴影",
       "group": "body",
-      "zIndex": 2,
+      "zIndex": 3,
       "pivot": [
         578,
         360.91
@@ -94,11 +116,33 @@
       "clipBy": "body_inner"
     },
     {
+      "id": "skirt_ribbons",
+      "name": "Star Ribbons",
+      "nameZh": "垂星飘带",
+      "group": "accessory",
+      "zIndex": 4,
+      "pivot": [
+        542,
+        527
+      ],
+      "meshCols": 20,
+      "meshRows": 22,
+      "src": "./characters/ai-gemini/parts/skirt_ribbons.png",
+      "bounds": {
+        "x": 234,
+        "y": 518,
+        "w": 682,
+        "h": 599
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
       "id": "skirt_pleated",
       "name": "Skirt",
       "nameZh": "裙摆",
       "group": "body",
-      "zIndex": 3,
+      "zIndex": 5,
       "pivot": [
         506,
         559
@@ -108,9 +152,9 @@
       "src": "./characters/ai-gemini/parts/skirt_pleated.png",
       "bounds": {
         "x": 273,
-        "y": 557,
+        "y": 556,
         "w": 467,
-        "h": 338
+        "h": 369
       },
       "visible": true,
       "opacity": 1
@@ -120,63 +164,19 @@
       "name": "Top",
       "nameZh": "上衣",
       "group": "body",
-      "zIndex": 4,
+      "zIndex": 6,
       "pivot": [
-        504.5,
-        426.2
+        575,
+        373
       ],
       "meshCols": 14,
       "meshRows": 12,
       "src": "./characters/ai-gemini/parts/jacket_torso.png",
       "bounds": {
-        "x": 273,
-        "y": 342,
-        "w": 463,
-        "h": 553
-      },
-      "visible": true,
-      "opacity": 1
-    },
-    {
-      "id": "apron_recovered",
-      "name": "Front Garment",
-      "nameZh": "前片衣饰",
-      "group": "body",
-      "zIndex": 5,
-      "pivot": [
-        542.5,
-        878
-      ],
-      "meshCols": 12,
-      "meshRows": 14,
-      "src": "./characters/ai-gemini/parts/apron_recovered.png",
-      "bounds": {
-        "x": 468,
-        "y": 393,
-        "w": 148,
-        "h": 971
-      },
-      "visible": true,
-      "opacity": 1
-    },
-    {
-      "id": "collar_front",
-      "name": "Front Accessory",
-      "nameZh": "胸前饰品",
-      "group": "accessory",
-      "zIndex": 6,
-      "pivot": [
-        501,
-        804.5
-      ],
-      "meshCols": 10,
-      "meshRows": 6,
-      "src": "./characters/ai-gemini/parts/collar_front.png",
-      "bounds": {
-        "x": 318,
-        "y": 376,
-        "w": 366,
-        "h": 856
+        "x": 491,
+        "y": 343,
+        "w": 158,
+        "h": 210
       },
       "visible": true,
       "opacity": 1
@@ -188,8 +188,8 @@
       "group": "body",
       "zIndex": 7,
       "pivot": [
-        668.84,
-        404.36
+        661,
+        393
       ],
       "meshCols": 10,
       "meshRows": 14,
@@ -198,7 +198,7 @@
         "x": 630,
         "y": 357,
         "w": 311,
-        "h": 760
+        "h": 370
       },
       "visible": true,
       "opacity": 1
@@ -878,17 +878,17 @@
       "group": "body",
       "zIndex": 38,
       "pivot": [
-        508,
-        397
+        514,
+        404
       ],
       "meshCols": 10,
       "meshRows": 14,
       "src": "./characters/ai-gemini/parts/arm_R.png",
       "bounds": {
-        "x": 234,
+        "x": 359,
         "y": 321,
-        "w": 324,
-        "h": 767
+        "w": 215,
+        "h": 272
       },
       "visible": true,
       "opacity": 1,

@@ -40,10 +40,10 @@
       "meshRows": 14,
       "src": "./characters/ai-seed/parts/back_hair.png",
       "bounds": {
-        "x": 233,
+        "x": 448,
         "y": 85,
-        "w": 627,
-        "h": 1022
+        "w": 331,
+        "h": 389
       },
       "visible": true,
       "opacity": 1
@@ -62,9 +62,9 @@
       "meshRows": 36,
       "src": "./characters/ai-seed/parts/body_inner.png",
       "bounds": {
-        "x": 400,
+        "x": 421,
         "y": 262,
-        "w": 332,
+        "w": 311,
         "h": 1186
       },
       "visible": true,
@@ -129,10 +129,10 @@
       "meshRows": 12,
       "src": "./characters/ai-seed/parts/jacket_torso.png",
       "bounds": {
-        "x": 383,
+        "x": 454,
         "y": 289,
-        "w": 356,
-        "h": 268
+        "w": 186,
+        "h": 229
       },
       "visible": true,
       "opacity": 1
@@ -188,8 +188,8 @@
       "group": "body",
       "zIndex": 7,
       "pivot": [
-        487.72,
-        328.32
+        487,
+        330
       ],
       "meshCols": 10,
       "meshRows": 14,
@@ -210,8 +210,8 @@
       "group": "body",
       "zIndex": 8,
       "pivot": [
-        661.8,
-        218.02
+        642,
+        351
       ],
       "meshCols": 10,
       "meshRows": 14,
