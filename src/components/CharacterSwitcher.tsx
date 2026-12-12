@@ -181,7 +181,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
                     <button type="button" aria-pressed={active} className="flex w-full flex-1 flex-col cursor-pointer"
                       onClick={() => {
                         setOpen(false);
-                        if (!active) onSelectCharacter(pack.id);
+                        onSelectCharacter(pack.id);
                       }}>
                       <span className="character-portrait" style={{ backgroundColor: `color-mix(in srgb, ${pack.accent} 16%, transparent)` }}>
                         <Portrait pack={pack} name={name} />

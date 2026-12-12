@@ -52,6 +52,7 @@ import {
   unregisterRemoteCharacterPacks,
 } from './characters/registry';
 import { parseRigManifest } from './characters/parseRig';
+import { resolveCharacterSelection } from './characters/selection';
 import { countWornOutfitAccessories, resolveOutfitAccessoryIds } from './characters/outfitAccessories';
 import {
   closeMiniStageWindow,
@@ -876,18 +877,19 @@ export function App() {
   const activeVowelRef = useRef(activeVowelId);
   activeVowelRef.current = activeVowelId;
 
-  const activePack = useMemo(
+  const selection = resolveCharacterSelection(targetCharacterId, shownCharacterId, loadError !== null);
+  const { isInitialLoading, isSwitchingCharacter } = selection;
+  const requestedPack = useMemo(
     () => findCharacterPack(targetCharacterId) ?? getCharacterPack(DEFAULT_CHARACTER_ID),
     [targetCharacterId]
   );
+  const activePack = findCharacterPack(selection.activeId) ?? requestedPack;
   const activeCopy = useMemo(() => resolvePackCopy(activePack, locale), [activePack, locale]);
   const capabilities = manifest?.capabilities ?? EMPTY_CAPABILITIES;
   const outfitAccessoryIds = useMemo(
     () => (manifest ? resolveOutfitAccessoryIds(manifest, activePack.props.map((p) => p.id)) : []),
     [activePack.props, manifest]
   );
-  const isInitialLoading = shownCharacterId === null && loadError === null;
-  const isSwitchingCharacter = !loadError && shownCharacterId !== null && targetCharacterId !== shownCharacterId;
   const effectiveTrackingSource = resolveEffectiveTrackingSource({
     trackingSource,
     isMobile,
@@ -1044,7 +1046,7 @@ export function App() {
 
   const buildPetSyncState = useCallback(
     (overrides?: Partial<PetSyncState>): PetSyncState => ({
-      characterId: targetCharacterId,
+      characterId: activePack.id,
       characters: CHARACTER_PACKS.map((c) => ({
         id: c.id,
         name: resolvePackCopy(c, locale).name,
@@ -1064,7 +1066,7 @@ export function App() {
       manualParamsRef,
       partStates,
       physicsConfig,
-      targetCharacterId,
+      activePack.id,
       trackingConfig,
       trackingMode,
     ]
@@ -1150,7 +1152,6 @@ export function App() {
     partStates,
     petStatus.open,
     physicsConfig,
-    targetCharacterId,
     trackingConfig,
     trackingMode,
   ]);
@@ -1292,8 +1293,7 @@ export function App() {
 
   // Load or hot-swap active Live2D character rig
   useEffect(() => {
-    let cancelled = false;
-    // A failed swap never replaced the renderer. Keep the old rig, edits and history intact.
+    // Cancelling a pending or failed swap keeps the loaded rig, edits and history intact.
     const resume = resumeLoadedRig.current;
     resumeLoadedRig.current = null;
     if (resume === targetCharacterId && baseManifestRef.current?.packId === resume) return;
@@ -1326,7 +1326,7 @@ export function App() {
         // A deleted / hidden community accessory must never take the whole character down with it.
         const wantedAccessories = wornAccessoriesRef.current;
         const wearable = await filterLoadableAccessories(wantedAccessories);
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         if (wearable.length !== wantedAccessories.length) {
           const kept = new Set(wearable.map((w) => w.key));
           const dropped = new Set(wantedAccessories.filter((w) => !kept.has(w.key)).map((w) => w.key));
@@ -1361,8 +1361,9 @@ export function App() {
 
         if (rendererRef.current) {
           try {
-            await rendererRef.current.loadRig(data, pack.render);
+            await rendererRef.current.loadRig(data, pack.render, controller.signal);
           } catch (loadErr) {
+            if (controller.signal.aborted) return;
             // Fallback from jsDelivr to raw.githubusercontent.com for newly pushed remote commits
             if (pack.remoteSource?.fallbackAssetBaseUrl) {
               baseData = parseRigManifest(rawJson, pack.id, {
@@ -1371,17 +1372,17 @@ export function App() {
                 maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
               });
               data = augmentRigManifest(baseData, wearable);
-              await rendererRef.current.loadRig(data, pack.render);
+              await rendererRef.current.loadRig(data, pack.render, controller.signal);
             } else {
               throw loadErr;
             }
           }
-          if (cancelled) return;
+          if (controller.signal.aborted) return;
           rendererRef.current.updatePartState(initialParts);
           applyAccessoryGeometry(rendererRef.current, baseData, wearable);
         }
 
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           // The canvas size is only known after loading. Refit an untouched stage
           // without overwriting a shared view, an OBS view or the user's own pose framing.
           const previous = baseManifestRef.current;
@@ -1409,16 +1410,13 @@ export function App() {
           setShownCharacterId(pack.id);
         }
       } catch (err) {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setLoadError(err instanceof Error ? err.message : String(err));
         }
       }
     }
     void loadCharacter();
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
+    return () => controller.abort();
   }, [contextRestoreTick, isObsMode, physicsRef, showToast, syncHistoryMeta, targetCharacterId]);
 
   useEffect(() => {
@@ -1435,11 +1433,11 @@ export function App() {
     const base = baseManifestRef.current;
     const renderer = rendererRef.current;
     if (!base || !renderer || shownCharacterId !== base.packId || targetCharacterId !== base.packId) return;
-    let cancelled = false;
+    const controller = new AbortController();
     const wanted = wornAccessoriesRef.current;
     void (async () => {
       const wearable = await filterLoadableAccessories(wanted);
-      if (cancelled) return;
+      if (controller.signal.aborted) return;
       if (wearable.length !== wanted.length) {
         const kept = new Set(wearable.map((w) => w.key));
         const dropped = new Set(wanted.filter((w) => !kept.has(w.key)).map((w) => w.key));
@@ -1452,12 +1450,12 @@ export function App() {
       const pack = findCharacterPack(base.packId);
       if (!pack) return;
       try {
-        await renderer.loadRig(next, pack.render);
+        await renderer.loadRig(next, pack.render, controller.signal);
       } catch {
         return;
       }
       if (
-        cancelled ||
+        controller.signal.aborted ||
         rendererRef.current !== renderer ||
         baseManifestRef.current !== base ||
         targetCharacterIdRef.current !== base.packId
@@ -1473,9 +1471,7 @@ export function App() {
       setManifest(next);
       setPartStates(states);
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [rendererRef, shownCharacterId, showToast, targetCharacterId, wornStructureKey]);
 
   useEffect(() => {
@@ -2351,18 +2347,29 @@ export function App() {
     }
   }, [restorePrivacyMode, startWebcam, stopWebcam, trackerRef]);
 
+  const retryCharacterLoad = useCallback(() => {
+    if (rendererRef.current) setContextRestoreTick((n) => n + 1);
+    else window.location.reload();
+  }, []);
+
   const handleSelectCharacter = useCallback(
     (id: CharacterId) => {
-      if (id === targetCharacterId) return;
+      if (id === targetCharacterId) {
+        if (loadError) retryCharacterLoad();
+        return;
+      }
       const nextPack = findCharacterPack(id);
       if (!nextPack) return;
       window.clearTimeout(toastTimerRef.current);
       setToast(null);
-      pendingSwitch.current = nextPack.id;
+      // Selecting the visible pack cancels a pending or failed replacement in place.
+      const resume = nextPack.id === shownCharacterId;
+      resumeLoadedRig.current = resume ? nextPack.id : null;
+      pendingSwitch.current = resume ? null : nextPack.id;
       setTargetCharacterId(nextPack.id);
       setLoadError(null);
     },
-    [targetCharacterId]
+    [targetCharacterId, shownCharacterId, loadError, retryCharacterLoad]
   );
 
   const handleChangeRenderOptions = useCallback((patch: Partial<RenderOptions>) => {
@@ -3054,7 +3061,7 @@ export function App() {
         partVis[id] = ps.visible;
       }
       pushSharedControl({
-        characterId: targetCharacterId,
+        characterId: activePack.id,
         expressionId: activeExpressionRef.current,
         partVisibility: partVis,
         trackingConfig: trackingConfigRef.current,
@@ -3091,7 +3098,7 @@ export function App() {
     t.toastIphoneInvalidIp,
     t.toastIphoneNeedIp,
     t.toastIphoneRequested,
-    targetCharacterId,
+    activePack.id,
   ]);
 
   const copyStudioLink = useCallback(async (url: string, title: string, success: string, note?: string) => {
@@ -3106,7 +3113,7 @@ export function App() {
   const handleCopyShareUrl = useCallback(() => {
     const shareUrl = buildStudioShareUrl({
       baseHref: window.location.href,
-      characterId: targetCharacterId,
+      characterId: activePack.id,
       trackingMode,
       zoom: renderOptions.zoom,
       panX: renderOptions.panX,
@@ -3141,7 +3148,7 @@ export function App() {
     t.shareLocalNote,
     musicChoice,
     wornAccessories.length,
-    targetCharacterId,
+    activePack.id,
     trackingMode,
   ]);
 
@@ -3164,10 +3171,10 @@ export function App() {
     const obsUrl = buildObsTransparentUrl({
       origin: window.location.origin,
       pathname: window.location.pathname,
-      characterId: targetCharacterId,
+      characterId: activePack.id,
     });
     void copyStudioLink(obsUrl, t.copyObsUrl, t.toastObsUrlCopied);
-  }, [copyStudioLink, t.copyObsUrl, t.toastObsUrlCopied, targetCharacterId]);
+  }, [copyStudioLink, t.copyObsUrl, t.toastObsUrlCopied, activePack.id]);
 
   // Probe & subscribe to the local Vite iPhone UDP -> SSE bridge (gracefully skipped on static hosts)
   const shouldProbeBridge = isObsMode || effectiveTrackingSource === 'iphone' || isLocalBridgeHost();
@@ -3301,7 +3308,7 @@ export function App() {
             panX: opts.panX,
             panY: opts.panY,
           };
-    const charId = targetCharacterIdRef.current;
+    const charId = shownCharacterIdRef.current ?? targetCharacterIdRef.current;
     const partStatesReady = charId === shownCharacterIdRef.current;
     const snapshot: ObsStageSnapshot = {
       characterId: charId,
@@ -4452,7 +4459,7 @@ export function App() {
           <TopToolbar
             quickActions={quickActions}
             weChatButton={weChatButton}
-            activeCharacterId={targetCharacterId}
+            activeCharacterId={activePack.id}
             onSelectCharacter={handleSelectCharacter}
             characterLoading={isSwitchingCharacter}
             onOpenTools={handleOpenTools}
@@ -4568,7 +4575,7 @@ export function App() {
           quickActions={quickActions}
           weChatButton={weChatButton}
           revealGroup={parameterTarget?.group}
-          activeCharacterId={targetCharacterId}
+          activeCharacterId={activePack.id}
           onSelectCharacter={handleSelectCharacter}
           characterLoading={isSwitchingCharacter}
           capabilities={capabilities}
@@ -4675,7 +4682,7 @@ export function App() {
             <LazyHoloCardStage
               characterName={activeCopy.name}
               characterSubtitle={activeCopy.tagline}
-              characterId={targetCharacterId}
+              characterId={activePack.id}
               characterLoading={isSwitchingCharacter}
               settings={holoCardSettings}
               isMobile={isMobile}
@@ -4945,27 +4952,19 @@ export function App() {
           >
             {rendererRef.current ? (
               <>
-                <p className="font-semibold">{t.loadFailed} · {activeCopy.name}</p>
+                <p className="font-semibold">{t.loadFailed} · {resolvePackCopy(requestedPack, locale).name}</p>
                 {!isObsMode && <p className="mt-1">{t.loadRecovery}</p>}
               </>
             ) : <p>{t.webglRecovery}</p>}
-            {!isObsMode && shownCharacterId && shownCharacterId !== targetCharacterId && findCharacterPack(shownCharacterId) && (
+            {!isObsMode && selection.canReturn && activePack.id === shownCharacterId && (
               <button type="button" className="md3-interactive mt-2 mr-2 min-h-11 px-3 rounded-full cursor-pointer underline"
-                onClick={() => {
-                  pendingSwitch.current = null;
-                  resumeLoadedRig.current = shownCharacterId;
-                  setTargetCharacterId(shownCharacterId);
-                  setLoadError(null);
-                }}>
-                {t.backToCharacter.replace('{name}', resolvePackCopy(getCharacterPack(shownCharacterId), locale).name)}
+                onClick={() => handleSelectCharacter(activePack.id)}>
+                {t.backToCharacter.replace('{name}', activeCopy.name)}
               </button>
             )}
             {!isObsMode && (
               <button type="button" className="md3-interactive mt-2 min-h-11 px-4 rounded-full cursor-pointer bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-primary)]"
-                onClick={() => {
-                  if (rendererRef.current) setContextRestoreTick((n) => n + 1);
-                  else window.location.reload();
-                }}>
+                onClick={retryCharacterLoad}>
                 {t.retry}
               </button>
             )}
@@ -5077,7 +5076,7 @@ export function App() {
           open={castPanelOpen}
           onClose={handleCloseCastPanel}
           cast={stageCast}
-          mainCharacterId={targetCharacterId}
+          mainCharacterId={activePack.id}
           onChangeCast={handleChangeCast}
           failures={guestFailures}
           onRetry={handleRetryGuest}
@@ -5098,7 +5097,7 @@ export function App() {
             await loadGitHubPackageRepo(spec, { autoWear: false, autoSelectCharacter: false, fromPanel: true });
           }}
           onUnloadRepo={handleUnloadPackageRepo}
-          activeCharacterId={targetCharacterId}
+          activeCharacterId={activePack.id}
           onSelectCharacter={handleSelectCharacter}
           onAddCharacterToStage={(id) => {
             if (!findCharacterPack(id)) return;
