@@ -121,7 +121,9 @@ interface WorkshopShelfProps {
 
 function readViewportHeight(): number {
   if (typeof window === 'undefined') return 900;
-  return Math.round(window.visualViewport?.height ?? window.innerHeight);
+  // Match CSS `100dvh` (dynamic layout viewport) instead of `visualViewport.height`,
+  // so mobile pinch-zoom does not falsely trigger compact-height repositioning.
+  return Math.round(window.innerHeight);
 }
 
 function hasBlockingExternalModal(): boolean {
@@ -138,7 +140,9 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
   const [promptOpen, setPromptOpen] = useState(false);
   const [viewportHeight, setViewportHeight] = useState(readViewportHeight);
   const pillRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
+  const restoreFocusRef = useRef(false);
 
   const visiblePieces = useMemo(
     () => (platform === 'all' ? PIECES : PIECES.filter((p) => p.platform === platform)),
@@ -149,15 +153,22 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
     onOpenChange?.(open);
   }, [open, onOpenChange]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!open && restoreFocusRef.current) {
+      restoreFocusRef.current = false;
+      triggerRef.current?.focus({ preventScroll: true });
+    }
+  }, [open]);
+
+  useLayoutEffect(() => {
     if (!open || typeof window === 'undefined') return;
     const syncHeight = () => setViewportHeight(readViewportHeight());
     syncHeight();
     window.addEventListener('resize', syncHeight);
-    window.visualViewport?.addEventListener('resize', syncHeight);
+    window.addEventListener('orientationchange', syncHeight);
     return () => {
       window.removeEventListener('resize', syncHeight);
-      window.visualViewport?.removeEventListener('resize', syncHeight);
+      window.removeEventListener('orientationchange', syncHeight);
     };
   }, [open]);
 
@@ -179,6 +190,7 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
       } else if (action === 'panel') {
         event.preventDefault();
         event.stopPropagation();
+        restoreFocusRef.current = true;
         setOpen(false);
       }
     };
@@ -233,7 +245,6 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
   }, [placement, open, locale, copy.hint, copy.title]);
 
   const mobileBottom = `calc(max(${WORKSHOP_LAYOUT.mobileMinSafeBottomPx}px, env(safe-area-inset-bottom)) + ${WORKSHOP_LAYOUT.mobileDockedBottomOffsetPx}px)`;
-  const panelStyle = buildWorkshopPanelStyle(placement, viewportHeight);
 
   if (!open) {
     return (
@@ -244,8 +255,12 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
         style={placement === 'mobile' ? { bottom: mobileBottom } : undefined}
       >
         <button
+          ref={triggerRef}
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            setViewportHeight(readViewportHeight());
+            setOpen(true);
+          }}
           aria-expanded={false}
           aria-label={`${copy.title}. ${copy.hint}`}
           className={`md3-interactive rounded-full flex items-center cursor-pointer max-w-[calc(100vw-20px)] ${
@@ -282,6 +297,8 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
       </div>
     );
   }
+
+  const panelStyle = buildWorkshopPanelStyle(placement, viewportHeight);
 
   return (
     <>
