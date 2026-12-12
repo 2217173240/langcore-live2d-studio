@@ -81,6 +81,11 @@ vec4 mapAt(vec2 uv) { return texture2D(u_map, clamp(armWarp(toChar(uv)), 0.0, 1.
 
 const float PI = 3.14159265;
 
+// GLSL ES 1.00 pow(x, y) is undefined for x < 0 (NaN on Metal/HLSL/mobile GPUs); square explicitly instead.
+float sq(float x) {
+  return x * x;
+}
+
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -145,7 +150,7 @@ vec3 evalCrackedIce(vec2 uv, vec3 halfVec, float tiltShift) {
   float ndh = clamp(abs(dot(nW, halfVec)), 0.0, 1.0);
   float spec = pow(ndh, 7.5);
   float flash = smoothstep(0.32, 0.88, spec);
-  float edge = exp(-pow((d2 - d1) / 0.036, 2.0)) * (0.28 + 0.85 * spec);
+  float edge = exp(-sq((d2 - d1) / 0.036)) * (0.28 + 0.85 * spec);
   vec3 prism = spectral(rCell.z * 2.4 + tiltShift * 1.9 + 0.45 * ndh);
   return prism * (0.08 + 0.92 * flash) + vec3(0.98, 0.99, 1.0) * (edge * 0.58 + pow(ndh, 24.0) * 0.55);
 }
@@ -162,19 +167,19 @@ vec3 evalHoloPattern(vec2 uv, int patId, float tiltShift, vec3 halfVec, float as
     float tileMask = smoothstep(0.0, 0.08, tf.x) * smoothstep(0.0, 0.08, 1.0 - tf.x)
                    * smoothstep(0.0, 0.08, tf.y) * smoothstep(0.0, 0.08, 1.0 - tf.y);
     float cph = hash12(tid + 7.13);
-    float sh = pow(0.5 + 0.5 * cos(cph * 6.283 + u_yaw * 0.20 + u_pitch * 0.15), 2.2);
+    float sh = pow(max(0.0, 0.5 + 0.5 * cos(cph * 6.283 + u_yaw * 0.20 + u_pitch * 0.15)), 2.2);
     vec3 col = spectral(cph * 1.9 + tiltShift * 1.8);
     float gridLine = (1.0 - tileMask) * 0.25;
     return col * (tileMask * (0.12 + 0.95 * sh)) + vec3(0.95, 0.98, 1.0) * gridLine;
   } else if (patId == 2) {
-    float wave = pow(0.5 + 0.5 * sin(radA * 32.0 - angA * 4.0 + u_yaw * 0.18), 2.3);
+    float wave = pow(max(0.0, 0.5 + 0.5 * sin(radA * 32.0 - angA * 4.0 + u_yaw * 0.18)), 2.3);
     vec3 col = spectral(radA * 2.1 - tiltShift * 1.5 + 0.18 * wave);
     return col * (0.10 + 0.95 * wave);
   } else if (patId == 3) {
     return evalCrackedIce(uv, halfVec, tiltShift);
   } else if (patId == 4) {
     float diag = uv.x - uv.y * 1.35;
-    float band = pow(0.5 + 0.5 * cos(diag * 24.0 + u_yaw * 0.22 + u_pitch * 0.12), 2.4);
+    float band = pow(max(0.0, 0.5 + 0.5 * cos(diag * 24.0 + u_yaw * 0.22 + u_pitch * 0.12)), 2.4);
     float brush = 0.72 + 0.28 * sin((uv.x * 95.0 + uv.y * 125.0) * PI);
     vec3 col = spectral(diag * 1.55 + tiltShift * 1.85);
     return col * (0.10 + 0.95 * band * brush);
@@ -182,11 +187,11 @@ vec3 evalHoloPattern(vec2 uv, int patId, float tiltShift, vec3 halfVec, float as
     float d1 = abs(sin((uv.x * 11.0 + uv.y * 14.5) * PI));
     float d2 = abs(sin((uv.x * 11.0 - uv.y * 14.5) * PI));
     float ridge = max(1.0 - smoothstep(0.0, 0.24, d1), 1.0 - smoothstep(0.0, 0.24, d2));
-    float sweepMod = 0.35 + 0.65 * pow(0.5 + 0.5 * cos((uv.x * 5.0 - uv.y * 6.5) * PI + u_yaw * 0.18), 1.6);
+    float sweepMod = 0.35 + 0.65 * pow(max(0.0, 0.5 + 0.5 * cos((uv.x * 5.0 - uv.y * 6.5) * PI + u_yaw * 0.18)), 1.6);
     vec3 col = spectral(uv.x * 1.35 + uv.y * 1.10 + tiltShift * 1.7);
     return col * (ridge * sweepMod * 1.05);
   }
-  float rays = pow(0.5 + 0.5 * cos(angA * 24.0 + u_yaw * 0.14), 2.4);
+  float rays = pow(max(0.0, 0.5 + 0.5 * cos(angA * 24.0 + u_yaw * 0.14)), 2.4);
   float micro = 0.76 + 0.24 * sin((uv.x * 110.0 + uv.y * 145.0) * PI + u_yaw * 0.14);
   vec3 col = spectral(angA / (2.0 * PI) + radA * 1.35 + tiltShift * 1.6);
   return col * (0.10 + 0.95 * rays * micro);
@@ -249,9 +254,9 @@ vec4 evalBespokeMotif(vec2 dp, float sizePx, float rotAngle, float tumblePhase, 
     if (isSubBubble > 0.5) {
       float r = length(rp);
       float rad = sizePx * 0.58;
-      float ring = exp(-pow((r - rad) / max(1.1, sizePx * 0.14), 2.0));
+      float ring = exp(-sq((r - rad) / max(1.1, sizePx * 0.14)));
       vec2 hiD = rp - vec2(-rad * 0.38, -rad * 0.38);
-      float hi = exp(-dot(hiD, hiD) / max(1.0, pow(rad * 0.28, 2.0)));
+      float hi = exp(-dot(hiD, hiD) / max(1.0, sq(rad * 0.28)));
       fillA = clamp(ring * 0.72 + hi * 0.85, 0.0, 1.0);
       rimGlow = hi * 0.9;
       gradT = 0.25 + 0.75 * hi;
@@ -279,7 +284,7 @@ vec4 evalBespokeMotif(vec2 dp, float sizePx, float rotAngle, float tumblePhase, 
     float x = rp.x / max(sizePx * 1.12, 1.0);
     if (abs(x) <= 1.08) {
       float y = rp.y / max(sizePx * 0.44, 1.0);
-      float w = clamp(1.0 - x * x, 0.0, 1.0) * (0.64 + 0.36 * sin((x + 1.0) * 1.35)) * (1.0 - 0.14 * exp(-pow((x - 0.92) / 0.22, 2.0)));
+      float w = clamp(1.0 - x * x, 0.0, 1.0) * (0.64 + 0.36 * sin((x + 1.0) * 1.35)) * (1.0 - 0.14 * exp(-sq((x - 0.92) / 0.22)));
       float d = (abs(y) - w) * sizePx * 0.44;
       fillA = 1.0 - smoothstep(-aa, aa, d);
       rimGlow = exp(-(y * y) / 0.045) * w * 0.35;
@@ -301,7 +306,7 @@ vec4 evalBespokeMotif(vec2 dp, float sizePx, float rotAngle, float tumblePhase, 
       float barb = max(abs(p6.x - 0.55 * sizePx - p6.y * 0.7) - sizePx * 0.08, p6.y - 0.38 * sizePx);
       float d = min(arm, barb);
       fillA = 1.0 - smoothstep(-aa, aa, d);
-      rimGlow = exp(-(r * r) / max(1.0, pow(sizePx * 0.25, 2.0))) * 0.6;
+      rimGlow = exp(-(r * r) / max(1.0, sq(sizePx * 0.25))) * 0.6;
       gradT = clamp(r / max(sizePx, 1.0), 0.0, 1.0);
     }
   }
@@ -360,7 +365,7 @@ void main() {
   vec3 studioNeutral = mix(vec3(0.026, 0.028, 0.036), vec3(0.072, 0.078, 0.092), clamp(0.42 * vig + 0.58 * overheadCone, 0.0, 1.0));
   vec3 studioWhisper = u_studioCol * (0.14 + 0.24 * overheadCone) + u_auraCol * (0.03 * overheadCone);
   vec3 bgStudio = clamp(studioNeutral + studioWhisper, 0.0, 1.0);
-  float floorSheen = exp(-pow((pxBase.y - u_res.y * 0.34) / max(u_res.y * 0.20, 1.0), 2.0)) * 0.040;
+  float floorSheen = exp(-sq((pxBase.y - u_res.y * 0.34) / max(u_res.y * 0.20, 1.0))) * 0.040;
   vec3 bgObsidian = mix(vec3(0.008, 0.009, 0.012), vec3(0.024, 0.026, 0.032), clamp(0.45 * vig + 0.55 * overheadCone, 0.0, 1.0)) + vec3(floorSheen * 0.55);
   vec3 bgGallery = mix(vec3(0.872, 0.884, 0.906), vec3(0.960, 0.964, 0.974), clamp(0.32 * vig + 0.68 * overheadCone, 0.0, 1.0));
   vec3 backdrop = u_bgMode == 2 ? bgGallery : (u_bgMode == 1 ? bgObsidian : bgStudio);
@@ -646,7 +651,7 @@ void main() {
         float dTop = mapAt(ugC).r;
         float lumaTop = dot(cardCol, vec3(0.299, 0.587, 0.114));
         float ridgeWave = sin(dTop * 130.0 + (ugC.x * 20.0 - ugC.y * 16.0) + lumaTop * 14.0 + u_yaw * 0.14);
-        float etchLine = pow(0.5 + 0.5 * ridgeWave, 5.0);
+        float etchLine = pow(max(0.0, 0.5 + 0.5 * ridgeWave), 5.0);
         vec3 foilCol = mix(u_metalTint, u_edgeSpec, 0.45);
         cardCol += foilCol * (etchLine * faceProtect * (0.22 + 0.44 * broadSweep) * u_holoGain);
       }
@@ -691,7 +696,7 @@ void main() {
           float sig = max(1.1, curArm * 0.045);
           float ah = exp(-(d.y * d.y) / (2.0 * sig * sig)) * exp(-abs(d.x) / (curArm * 0.36));
           float av = exp(-(d.x * d.x) / (2.0 * sig * sig)) * exp(-abs(d.y) / (curArm * 0.36));
-          float core = exp(-dot(d, d) / (2.0 * pow(curArm * 0.14, 2.0)));
+          float core = exp(-dot(d, d) / (2.0 * sq(curArm * 0.14)));
           vec3 tint = g.w < 0.0 ? vec3(0.82, 0.95, 1.0) : vec3(1.0, 0.96, 0.86);
           totalCardCol += clamp((ah + av + core * 1.1) * inten * u_glintGain, 0.0, glintCap) * tint * totalCardA;
         }
@@ -717,13 +722,13 @@ void main() {
             float safeDfX = (abs(df.x) + abs(df.y) < 1e-4) ? 1.0 : df.x;
             float ang = atan(df.y, safeDfX);
             float arcMod = 0.70 + 0.30 * sin(ang * 2.0 + 0.65 + u_time);
-            float ring = exp(-pow((distF - curR) / ringW, 2.0)) * arcMod * ringStr * 0.62;
+            float ring = exp(-sq((distF - curR) / ringW)) * arcMod * ringStr * 0.62;
             float flareEnv = fadeIn * pow(1.0 - fLife, 2.05) * u_propGain;
             float cArm = (0.052 + 0.075 * (1.0 - fLife)) * cw;
             float cSig = max(0.85, cArm * 0.022);
             float needleH = exp(-(df.y * df.y) / (2.0 * cSig * cSig)) * exp(-abs(df.x) / (cArm * 0.44));
             float needleV = exp(-(df.x * df.x) / (2.0 * cSig * cSig)) * exp(-abs(df.y) / (cArm * 0.44));
-            float pinhole = exp(-dot(df, df) / (2.0 * pow(max(1.2, cArm * 0.042), 2.0)));
+            float pinhole = exp(-dot(df, df) / (2.0 * sq(max(1.2, cArm * 0.042))));
             vec3 flareTint = mix(u_propTint, vec3(1.0, 0.99, 0.96), 0.55);
             vec3 propAdd = ring * u_propTint + clamp(needleH + needleV + pinhole * 0.65, 0.0, 0.92) * flareTint * flareEnv * 0.94;
             canvasCol += propAdd * u_fade;
