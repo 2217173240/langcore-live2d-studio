@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { Download, FolderOpen, Maximize2, Minimize2, Pause, Pencil, Play, Plus, RotateCcw, Save, Video, X } from 'lucide-react';
 import { Live2DWebGLRenderer } from '../engine/webglRenderer';
 import { parseRigManifest } from '../characters/parseRig';
-import { findCharacterPack } from '../characters/registry';
+import { DEFAULT_CHARACTER_ID, findCharacterPack } from '../characters/registry';
 import { useI18n } from '../i18n/translations';
 import { createSarRenderer, type SarPalette, type SarRenderer } from './sarRenderer';
 import { createSarLayers, type SarLayers } from './sarLayers';
@@ -244,8 +244,8 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     document.body.appendChild(actor);
     canvasRef.current = canvas;
     (async () => {
-      const pack = findCharacterPack('langcore');
-      if (!pack) throw new Error('langcore pack missing');
+      const pack = findCharacterPack(DEFAULT_CHARACTER_ID);
+      if (!pack) throw new Error('Default character pack missing');
       const [raw, city, body] = await Promise.all([
         fetch(pack.rigUrl).then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
