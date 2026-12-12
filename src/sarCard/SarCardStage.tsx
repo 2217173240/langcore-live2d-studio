@@ -1,9 +1,9 @@
-// SAR 3D card: holo-card-3d's single-card renderer driven by the live LangCore Live2D head, or by
-// card art, effects and whole cards from the user's workshop (src/sarCard/sarWorkshopStore.ts).
-// Opened from the top toolbar or the Workshop shelf. Owns its own Live2D renderer, so the main stage is untouched.
+// SAR 3D card: holo-card-3d's single-card renderer driven by the live LangCore Live2D head, or by card art,
+// effects and whole cards from the card library (SarLibraryPanel: built-in, saved in this browser, or followed
+// GitHub repos). Opened from the top toolbar. Owns its own Live2D renderer, so the main stage is untouched.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, FolderOpen, Maximize2, Minimize2, Pause, Pencil, Play, Plus, RotateCcw, Save, Video, X } from 'lucide-react';
+import { Library, Maximize2, Minimize2, Pause, Play, RotateCcw, Save, Video, X } from 'lucide-react';
 import { Live2DWebGLRenderer } from '../engine/webglRenderer';
 import { parseRigManifest } from '../characters/parseRig';
 import { DEFAULT_CHARACTER_ID, findCharacterPack } from '../characters/registry';
@@ -26,7 +26,9 @@ import {
   type SarFit,
   type SarItem,
 } from './sarPresets';
-import { downloadItem, getItem, imageFileToDataUrl, importFiles, listItems, onItemsChange, saveItem } from './sarWorkshopStore';
+import { deleteItem, downloadItem, getItem, imageFileToDataUrl, importFiles, listItems, onItemsChange, saveItem } from './sarWorkshopStore';
+import { SarLibraryPanel, type InUseSlot, type LibraryRepo, type LibraryTab } from './SarLibraryPanel';
+import { MAX_REPOS, fetchRepoCards, loadFavorites, loadRepos, normalizeRepo, saveFavorites, saveRepos } from './sarLibraryStore';
 import './sarCard.css';
 
 const { sin, cos, PI, min, max, hypot } = Math;
@@ -118,9 +120,9 @@ function armPose(n: number, st: Pose, motion: number): [number, number] {
 
 export interface SarCardStageProps {
   onClose: () => void;
-  /** Workshop item (card, face or effect) to put on the card once it has loaded. */
+  /** Library item (card, face or effect) to put on the card once it has loaded. */
   openItemId?: string;
-  /** Read-only items from loaded GitHub packages (langcore.json `sarCards`). */
+  /** Read-only items from packages loaded with ?pkg= (langcore.json `sarCards`). */
   remoteItems?: readonly SarItem[];
 }
 
@@ -139,7 +141,14 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   const [clean, setClean] = useState(false);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null);
+  // at: where the message shows (the library for card actions, the controls for video export).
+  const [msg, setMsg] = useState<{ text: string; ok?: boolean; at?: 'lib' } | null>(null);
+  const [libOpen, setLibOpen] = useState(() => !matchMedia('(max-width: 800px)').matches);
+  const [libTab, setLibTab] = useState<LibraryTab>('library');
+  const [favorites, setFavorites] = useState<Set<string>>(loadFavorites);
+  const [repoSpecs, setRepoSpecs] = useState<string[]>(loadRepos);
+  const [repoCards, setRepoCards] = useState<Record<string, { status: LibraryRepo['status']; items: SarItem[] }>>({});
+  const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const [video, setVideo] = useState<{ url: string; name: string; ext: string } | null>(null);
   const [thumbs, setThumbs] = useState<{ effects: string[]; face: string }>({ effects: [], face: '' });
   const [format, setFormat] = useState('MP4 · 1000×1400 · 30 FPS');
@@ -340,7 +349,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
         sar.upload('u_fg', layers.fg);
         sar.upload('u_spec', layers.spec);
       })
-      .catch((e: unknown) => setMsg({ text: ws.imageFailed(e instanceof Error ? e.message : String(e)) }));
+      .catch((e: unknown) => setMsg({ text: ws.imageFailed(e instanceof Error ? e.message : String(e)), at: 'lib' }));
     return () => {
       stale = true;
     };
@@ -355,7 +364,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     const refresh = () =>
       listItems()
         .then((all) => live && setItems(all))
-        .catch(() => live && setMsg({ text: ws.storageFailed }));
+        .catch(() => live && setMsg({ text: ws.storageFailed, at: 'lib' }));
     refresh();
     const off = onItemsChange(refresh);
     return () => {
@@ -385,11 +394,65 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     }
     getItem(openItemId)
       .then((it) => it && applyItem(it))
-      .catch(() => setMsg({ text: ws.storageFailed }));
+      .catch(() => setMsg({ text: ws.storageFailed, at: 'lib' }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, openItemId, applyItem, remoteItems]);
 
   useEffect(() => syncTime(), [cfg.speed, syncTime]);
+
+  // ---------- card library: followed GitHub repos and favourites ----------
+
+  const syncAbort = useRef<AbortController | null>(null);
+  const syncRepos = useCallback((specs: readonly string[]) => {
+    if (!specs.length) return;
+    const ctl = new AbortController();
+    syncAbort.current?.abort();
+    syncAbort.current = ctl;
+    setRepoCards((prev) => {
+      const next = { ...prev };
+      for (const spec of specs) next[spec] = { status: 'loading', items: prev[spec]?.items ?? [] };
+      return next;
+    });
+    void Promise.all(
+      specs.map((spec) =>
+        fetchRepoCards(spec, ctl.signal).then(
+          (r) => !ctl.signal.aborted && setRepoCards((prev) => ({ ...prev, [spec]: { status: 'ready', items: r.items } })),
+          () => !ctl.signal.aborted && setRepoCards((prev) => ({ ...prev, [spec]: { status: 'error', items: prev[spec]?.items ?? [] } }))
+        )
+      )
+    ).then(() => !ctl.signal.aborted && setSyncedAt(Date.now()));
+  }, []);
+  // Followed repos are pulled when the card page opens and when Sync is pressed; nothing polls.
+  useEffect(() => {
+    syncRepos(loadRepos());
+    return () => syncAbort.current?.abort();
+  }, [syncRepos]);
+
+  const addRepo = (input: string): string | null => {
+    const spec = normalizeRepo(input);
+    if (!spec) return ws.repoInvalid;
+    if (!repoSpecs.includes(spec)) {
+      if (repoSpecs.length >= MAX_REPOS) return ws.repoLimit(MAX_REPOS);
+      const next = [...repoSpecs, spec];
+      setRepoSpecs(next);
+      saveRepos(next);
+    }
+    syncRepos([spec]);
+    return null;
+  };
+  const removeRepo = (spec: string) => {
+    const next = repoSpecs.filter((r) => r !== spec);
+    setRepoSpecs(next);
+    saveRepos(next);
+    setRepoCards(({ [spec]: _gone, ...rest }) => rest);
+  };
+  const toggleFavorite = (id: string) =>
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      saveFavorites(next);
+      return next;
+    });
   useEffect(() => () => {
     if (video) URL.revokeObjectURL(video.url);
   }, [video]);
@@ -541,10 +604,10 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   const store = async (item: SarItem) => {
     try {
       await saveItem(item);
-      setMsg({ text: ws.saved(item.name), ok: true });
+      setMsg({ text: ws.saved(item.name), ok: true, at: 'lib' });
       return true;
     } catch {
-      setMsg({ text: ws.storageFailed });
+      setMsg({ text: ws.storageFailed, at: 'lib' });
       return false;
     }
   };
@@ -564,6 +627,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
       if (await store(item)) {
         setFace({ id: item.id, data: face.data });
         setPanel(null);
+        setLibTab('library');
       }
     } else if (panel.kind === 'effect') {
       const old = panel.editId ? items.find((i) => i.id === panel.editId) : undefined;
@@ -579,19 +643,25 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
       if (await store(item)) {
         setEffect({ id: item.id, data });
         setPanel(null);
+        setLibTab('library');
       }
-    } else if (await store(cardItem(panel.name, panel.author))) setPanel(null);
+    } else if (await store(cardItem(panel.name, panel.author))) {
+      setPanel(null);
+      setLibTab('library');
+    }
   };
 
   const openFaceEditor = (edit: boolean) => {
     const own = edit ? items.find((i) => i.id === face.id && i.kind === 'face') : undefined;
     setMsg(null);
+    setLibOpen(true);
     setPanel({ kind: 'face', prev: face, editId: own?.id, name: own?.name ?? ws.newFace });
     setFace({ id: 'draft', data: edit ? face.data : { ...DEFAULT_FACE, title: '', rarity: 'SR' } });
   };
   const openEffectEditor = (edit: boolean) => {
     const own = edit ? items.find((i) => i.id === effect.id && i.kind === 'effect') : undefined;
     setMsg(null);
+    setLibOpen(true);
     setPanel({ kind: 'effect', prev: effect, prevCfg: cfg, editId: own?.id, name: own?.name ?? ws.newEffect });
     setEffect({ id: 'draft', data: effect.data });
   };
@@ -605,7 +675,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
       const url = await imageFileToDataUrl(file, size[0], size[1]);
       editFace(slot === 'character' ? { character: url, fit: { scale: 1, x: 0, y: 0 } } : { [slot]: url });
     } catch (e) {
-      setMsg({ text: ws.imageFailed(e instanceof Error ? e.message : String(e)) });
+      setMsg({ text: ws.imageFailed(e instanceof Error ? e.message : String(e)), at: 'lib' });
     }
   };
 
@@ -614,19 +684,52 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     const res = await importFiles(Array.from(files));
     const lines = res.failed.map((f) => ws.importFailed(f.file, f.reason === 'big' ? ws.tooBig : f.reason === 'newer' ? ws.newer : f.reason === 'storage' ? ws.storageFailed : ws.badFile));
     if (res.items.length) lines.unshift(ws.imported(res.items.length));
-    setMsg({ text: lines.join('\n'), ok: res.failed.length === 0 });
+    setMsg({ text: lines.join('\n'), ok: res.failed.length === 0, at: 'lib' });
     if (res.items.length === 1) applyItem(res.items[0]);
   };
 
   const set = (patch: Partial<Cfg>) => setCfg((v) => ({ ...v, ...patch }));
   const secs = seconds(cfg.speed);
   const disabled = busy !== null || !ready;
-  const myFaces = items.filter((i) => i.kind === 'face');
-  const myEffects = items.filter((i) => i.kind === 'effect');
-  const ownFace = myFaces.some((i) => i.id === face.id);
-  const ownEffect = myEffects.some((i) => i.id === effect.id);
-  const repoFaces = remoteItems.filter((i) => i.kind === 'face');
-  const repoEffects = remoteItems.filter((i) => i.kind === 'effect');
+
+  const builtins = useMemo<SarItem[]>(
+    () => [
+      { id: 'default', kind: 'face', name: ws.defaultFace, createdAt: 0, cover: thumbs.face || undefined, face: DEFAULT_FACE },
+      ...BUILTIN_EFFECTS.map((e, i): SarItem => ({ id: `builtin:${i}`, kind: 'effect', name: copy.crafts[i], createdAt: 0, cover: thumbs.effects[i], effect: e })),
+    ],
+    [thumbs, ws.defaultFace, copy.crafts]
+  );
+  // Effects shared without a cover get one rendered here, once per item.
+  const [genCovers, setGenCovers] = useState<Record<string, string>>({});
+  const withCovers = useCallback(
+    (list: SarItem[]) => list.map((it) => (it.cover || !genCovers[it.id] ? it : { ...it, cover: genCovers[it.id] })),
+    [genCovers]
+  );
+  const rawRemote = useMemo(() => [...repoSpecs.flatMap((spec) => repoCards[spec]?.items ?? []), ...remoteItems], [repoSpecs, repoCards, remoteItems]);
+  useEffect(() => {
+    if (!ready) return;
+    const missing = [...items, ...rawRemote].filter((it) => it.kind === 'effect' && it.effect && !it.cover && !genCovers[it.id]);
+    if (!missing.length) return;
+    const made: Record<string, string> = {};
+    for (const it of missing) if (it.effect) made[it.id] = effectCover({ data: it.effect, palette: paletteOf(it.effect) }, DEFAULTS);
+    setGenCovers((prev) => ({ ...prev, ...made }));
+  }, [ready, items, rawRemote, genCovers, effectCover]);
+  const libraryRemote = useMemo(() => withCovers(rawRemote), [withCovers, rawRemote]);
+  const libraryMine = useMemo(() => withCovers(items), [withCovers, items]);
+  const libraryRepos: LibraryRepo[] = repoSpecs.map((spec) => ({ spec, status: repoCards[spec]?.status ?? 'loading', count: repoCards[spec]?.items.length ?? 0 }));
+  const lookup = (id: string) => builtins.find((i) => i.id === id) ?? libraryMine.find((i) => i.id === id) ?? libraryRemote.find((i) => i.id === id);
+  const inUse = (id: string, kind: 'face' | 'effect'): InUseSlot => {
+    if (id === 'draft') return { name: panel && panel.kind !== 'save' ? panel.name : '…', source: 'mine', own: true };
+    const it = lookup(id.startsWith('card:') ? id.slice(5) : id);
+    if (!it) return { name: '—', source: 'mine', own: false };
+    const source = it.source ? 'repo' : builtins.includes(it) ? 'builtin' : 'mine';
+    return { name: it.name, cover: it.cover, source, repo: it.source?.repoSpec, own: source === 'mine' && it.kind === kind };
+  };
+  const removeItem = (it: SarItem) => {
+    deleteItem(it.id)
+      .then(() => setMsg(null))
+      .catch(() => setMsg({ text: ws.storageFailed, at: 'lib' }));
+  };
 
   const slider = (key: SliderKey) => {
     const [lo, hi, step, unit] = SLIDERS[key];
@@ -662,28 +765,6 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
       </label>
     );
   };
-  const swatch = (key: string, label: string, img: string | undefined, active: boolean, onClick: () => void, tall = false, repo?: string) => (
-    <button
-      key={key}
-      type="button"
-      className={`sar-swatch${tall ? ' sar-tall' : ''}${repo ? ' sar-remote' : ''}`}
-      aria-pressed={active}
-      onClick={onClick}
-      disabled={disabled}
-      title={repo ? `${label} · ${repo}` : label}
-    >
-      <i style={img ? { backgroundImage: `url("${img}")` } : undefined} />
-      <span>{label}</span>
-    </button>
-  );
-  const addTile = (label: string, onClick: () => void, tall = false) => (
-    <button type="button" className={`sar-swatch sar-add${tall ? ' sar-tall' : ''}`} onClick={onClick} disabled={disabled} title={label}>
-      <i>
-        <Plus />
-      </i>
-      <span>{label}</span>
-    </button>
-  );
   const imageSlot = (slot: 'background' | 'frame' | 'character', label: string, hint: string) => {
     const url = fd[slot];
     return (
@@ -818,7 +899,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
           <Save />
           {ws.save}
         </button>
-        {msg && <p className={`sar-msg${msg.ok ? ' sar-ok' : ''}`} role="status">{msg.text}</p>}
+        {msg?.at === 'lib' && <p className={`sar-msg${msg.ok ? ' sar-ok' : ''}`} role="status">{msg.text}</p>}
       </div>
     </>
   );
@@ -829,17 +910,67 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
       <header className="sar-head sar-row">
         <h1>{copy.title}</h1>
         <div className="sar-row" style={{ gap: 10 }}>
-          <button type="button" className="sar-chip" onClick={() => setClean((v) => !v)}>
+          <button type="button" className="sar-chip" aria-pressed={libOpen} onClick={() => setLibOpen((v) => !v)} aria-label={ws.library}>
+            <Library />
+            <span className="sar-label">{ws.library}</span>
+          </button>
+          <button type="button" className="sar-chip" onClick={() => setClean((v) => !v)} aria-label={clean ? copy.unsolo : copy.solo}>
             {clean ? <Minimize2 /> : <Maximize2 />}
-            {clean ? copy.unsolo : copy.solo}
+            <span className="sar-label">{clean ? copy.unsolo : copy.solo}</span>
           </button>
           <button type="button" className="sar-chip" onClick={onClose} disabled={busy !== null} aria-label={copy.close}>
             <X />
-            {copy.close}
+            <span className="sar-label">{copy.close}</span>
           </button>
         </div>
       </header>
-      <main className="sar-main">
+      <main className={`sar-main${libOpen ? ' sar-has-lib' : ''}`}>
+        {libOpen && (
+          <SarLibraryPanel
+            locale={locale}
+            tab={libTab}
+            onTab={(t) => {
+              setLibTab(t);
+              setMsg(null);
+            }}
+            onClose={() => {
+              cancelPanel();
+              setLibOpen(false);
+            }}
+            disabled={disabled}
+            builtins={builtins}
+            mine={libraryMine}
+            remote={libraryRemote}
+            activeFace={face.id}
+            activeEffect={effect.id}
+            favorites={favorites}
+            onToggleFavorite={toggleFavorite}
+            onApply={(it) => {
+              setMsg(null);
+              applyItem(it);
+            }}
+            onDelete={removeItem}
+            repos={libraryRepos}
+            onAddRepo={addRepo}
+            onRemoveRepo={removeRepo}
+            onSync={() => syncRepos(repoSpecs)}
+            syncing={libraryRepos.some((r) => r.status === 'loading')}
+            syncedAt={syncedAt}
+            face={inUse(face.id, 'face')}
+            effect={inUse(effect.id, 'effect')}
+            onEditFace={openFaceEditor}
+            onEditEffect={openEffectEditor}
+            onSaveCard={() => {
+              setMsg(null);
+              setPanel({ kind: 'save', name: fd.title || ws.newCard, author: '' });
+            }}
+            onExportCurrent={() => downloadItem(cardItem(fd.title || ws.newCard, ''))}
+            onImport={() => importRef.current?.click()}
+            editor={editorPanel}
+            message={!panel && msg?.at === 'lib' ? <p className={`sar-msg${msg.ok ? ' sar-ok' : ''}`} role="status">{msg.text}</p> : null}
+          />
+        )}
+        <input ref={importRef} type="file" accept={`${FILE_SUFFIX},application/json,.json`} multiple hidden onChange={(e) => { void onImport(e.target.files); e.target.value = ''; }} />
         <section className="sar-stage" data-back={cfg.back}>
           <div className="sar-space">
             <div
@@ -893,103 +1024,43 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
           )}
         </section>
         <aside className="sar-aside">
-          {editorPanel || (
-            <>
-              <div className="sar-row">
-                <h2>{copy.controls}</h2>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCfg(DEFAULTS);
-                    setEffect({ id: 'builtin:0', data: BUILTIN_EFFECTS[0] });
-                  }}
-                  disabled={disabled}
-                  style={{ color: '#b3bbd0', fontSize: 13 }}
-                >
-                  <RotateCcw />
-                  {copy.reset}
+          <div className="sar-row">
+            <h2>{copy.controls}</h2>
+            <button
+              type="button"
+              onClick={() => {
+                setCfg(DEFAULTS);
+                setEffect({ id: 'builtin:0', data: BUILTIN_EFFECTS[0] });
+              }}
+              disabled={disabled || panel !== null}
+              style={{ color: '#b3bbd0', fontSize: 13 }}
+            >
+              <RotateCcw />
+              {copy.reset}
+            </button>
+          </div>
+          <section className="sar-row">
+            <h3 style={{ margin: 0 }}>{copy.backdrop}</h3>
+            <div className="sar-backs">
+              {copy.backdrops.map((name, i) => (
+                <button key={name} type="button" aria-pressed={cfg.back === i} onClick={() => set({ back: i })} disabled={disabled}>
+                  {name}
                 </button>
-              </div>
-              <section>
-                <div className="sar-row">
-                  <h3>{ws.faces}</h3>
-                  {ownFace && (
-                    <button type="button" className="sar-mini" onClick={() => openFaceEditor(true)} disabled={disabled}>
-                      <Pencil />
-                      {ws.edit}
-                    </button>
-                  )}
-                </div>
-                <div className="sar-styles">
-                  {swatch('default', ws.defaultFace, thumbs.face, face.id === 'default', () => setFace({ id: 'default', data: DEFAULT_FACE }), true)}
-                  {myFaces.map((it) => swatch(it.id, it.name, it.cover, face.id === it.id, () => applyItem(it), true))}
-                  {repoFaces.map((it) => swatch(it.id, it.name, it.cover, face.id === it.id, () => applyItem(it), true, it.source?.repoSpec))}
-                  {addTile(ws.uploadFace, () => openFaceEditor(false), true)}
-                </div>
-              </section>
-              <section>
-                <div className="sar-row">
-                  <h3>{ws.effects}</h3>
-                  {ownEffect && (
-                    <button type="button" className="sar-mini" onClick={() => openEffectEditor(true)} disabled={disabled}>
-                      <Pencil />
-                      {ws.edit}
-                    </button>
-                  )}
-                </div>
-                <div className="sar-styles">
-                  {copy.crafts.map((name, i) =>
-                    swatch(`builtin:${i}`, name, thumbs.effects[i], effect.id === `builtin:${i}`, () => {
-                      setEffect({ id: `builtin:${i}`, data: BUILTIN_EFFECTS[i] });
-                    })
-                  )}
-                  {myEffects.map((it) => swatch(it.id, it.name, it.cover, effect.id === it.id, () => applyItem(it)))}
-                  {repoEffects.map((it) => swatch(it.id, it.name, it.cover, effect.id === it.id, () => applyItem(it), false, it.source?.repoSpec))}
-                  {addTile(ws.makeEffect, () => openEffectEditor(false))}
-                </div>
-              </section>
-              <section className="sar-row">
-                <h3 style={{ margin: 0 }}>{copy.backdrop}</h3>
-                <div className="sar-backs">
-                  {copy.backdrops.map((name, i) => (
-                    <button key={name} type="button" aria-pressed={cfg.back === i} onClick={() => set({ back: i })} disabled={disabled}>
-                      {name}
-                    </button>
-                  ))}
-                </div>
-              </section>
-              <section className="sar-sliders">{(['holo', 'glass', 'sand', 'depth', 'angle', 'motion', 'speed'] as const).map(slider)}</section>
-              <div className="sar-foot">
-                <div className="sar-actions">
-                  <button type="button" className="sar-chip" onClick={() => {
-                      setMsg(null);
-                      setPanel({ kind: 'save', name: fd.title || ws.newCard, author: '' });
-                    }} disabled={disabled}>
-                    <Save />
-                    {ws.saveCard}
-                  </button>
-                  <button type="button" className="sar-chip" onClick={() => downloadItem(cardItem(fd.title || ws.newCard, ''))} disabled={disabled}>
-                    <Download />
-                    {ws.exportFile}
-                  </button>
-                  <button type="button" className="sar-chip" onClick={() => importRef.current?.click()} disabled={disabled}>
-                    <FolderOpen />
-                    {ws.importFile}
-                  </button>
-                  <input ref={importRef} type="file" accept={`${FILE_SUFFIX},application/json,.json`} multiple hidden onChange={(e) => { void onImport(e.target.files); e.target.value = ''; }} />
-                </div>
-                <div className="sar-spec sar-row">
-                  <span>{format}</span>
-                  <span>{copy.loop(secs.toFixed(2).replace(/0+$/, '').replace(/\.$/, ''))}</span>
-                </div>
-                <button type="button" className="sar-primary" onClick={() => void exportVideo()} disabled={disabled}>
-                  <Video />
-                  {busy ?? (ready ? copy.exportVideo : copy.loading)}
-                </button>
-                {msg && <p className={`sar-msg${msg.ok ? ' sar-ok' : ''}`} role="status">{msg.text}</p>}
-              </div>
-            </>
-          )}
+              ))}
+            </div>
+          </section>
+          <section className="sar-sliders">{(['holo', 'glass', 'sand', 'depth', 'angle', 'motion', 'speed'] as const).map(slider)}</section>
+          <div className="sar-foot">
+            <div className="sar-spec sar-row">
+              <span>{format}</span>
+              <span>{copy.loop(secs.toFixed(2).replace(/0+$/, '').replace(/\.$/, ''))}</span>
+            </div>
+            <button type="button" className="sar-primary" onClick={() => void exportVideo()} disabled={disabled}>
+              <Video />
+              {busy ?? (ready ? copy.exportVideo : copy.loading)}
+            </button>
+            {msg && (msg.at !== 'lib' || !libOpen) && <p className={`sar-msg${msg.ok ? ' sar-ok' : ''}`} role="status">{msg.text}</p>}
+          </div>
         </aside>
       </main>
     </div>,
