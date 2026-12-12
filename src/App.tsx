@@ -245,6 +245,7 @@ const EMPTY_CAPABILITIES: RigCapabilities = {
   catEars: false,
   starryEyes: false,
   bust: false,
+  head9Axis: false,
 };
 
 const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {

@@ -78,7 +78,21 @@ export type {
   CharacterRenderConfig,
   ParsedRigManifest as RigManifest,
   RigCapabilities,
+  RigHead9AxisConfig,
 } from '../characters/types';
+
+export type {
+  AngleOpacityAxisRule,
+  Head9AxisGridPose,
+  Head9AxisGridSet,
+  Head9AxisGroupDeform,
+  Head9AxisGroupId,
+  Head9AxisPoseKey,
+  PartAngleOpacity,
+  PartZShiftByAngleX,
+} from '../engine/head9Axis';
+
+import type { PartAngleOpacity, PartZShiftByAngleX } from '../engine/head9Axis';
 
 export interface Live2DPartMeta {
   id: string;
@@ -96,6 +110,10 @@ export interface Live2DPartMeta {
   clipBy?: string;
   /** Keeps this part's `at` point (canvas px) locked onto the live position of the same point on `part`. */
   grip?: PartGrip;
+  /** Optional smooth opacity ramp driven by ParamAngleX / ParamAngleY (active when 9-axis head is active). */
+  angleOpacity?: PartAngleOpacity;
+  /** Optional yaw-driven zIndex offset so far-side ears/hair tuck behind the face on large turns. */
+  zShiftByAngleX?: PartZShiftByAngleX;
 }
 
 export interface PartGrip {
@@ -286,6 +304,8 @@ export interface RenderOptions {
   showMeshWireframe: boolean;
   showPivots: boolean;
   showBounds: boolean;
+  /** Enables opt-in 9-axis head deformation when supported by the loaded rig (defaults to true; falls back to 3-axis on legacy rigs). */
+  head9AxisEnabled?: boolean;
   backgroundStyle: 'studio' | 'transparent' | 'dark' | 'chroma' | 'image' | 'md3';
   backgroundImageUrl?: string | null;
   /** Which MD3 baseline backdrop the 'md3' style shows (an id from src/stage/md3Backdrops.ts). */
