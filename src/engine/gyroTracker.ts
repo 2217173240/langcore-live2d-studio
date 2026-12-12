@@ -7,11 +7,7 @@ export interface GyroTiltAngles {
   rollDeg: number;
 }
 
-export interface GyroMapInput {
-  /** Calibrated relative left/right tilt in degrees. */
-  rollDeg: number;
-  /** Calibrated relative up/down tilt in degrees. */
-  pitchDeg: number;
+export interface GyroMapInput extends GyroTiltAngles {
   /** High-pass lateral linear acceleration in m/s² (screen-space +X = right). */
   accelX?: number;
   /** High-pass vertical linear acceleration in m/s² (screen-space +Y = down). */
@@ -49,9 +45,15 @@ function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-function softNormalize(value: number, scale: number): number {
-  if (!Number.isFinite(value) || scale <= 0 || value === 0) return 0;
-  return Math.tanh(value / scale);
+function finite(value: unknown): value is number {
+  return Number.isFinite(value);
+}
+
+// Remove hand tremor before scaling. A zero deadzone preserves the full linear shake signal.
+function response(value: number | undefined, sensitivity: number, scale: number, deadzone = 0): number {
+  if (!finite(value) || Math.abs(value) <= deadzone) return 0;
+  const scaled = (value - Math.sign(value) * deadzone) * sensitivity;
+  return finite(scaled) && scale > 0 ? Math.tanh(scaled / scale) : 0;
 }
 
 /**
@@ -90,18 +92,7 @@ export function computeGravityTiltFromAccel(
   ay: number | null | undefined,
   az: number | null | undefined
 ): GyroTiltAngles | null {
-  if (
-    typeof ax !== 'number' ||
-    typeof ay !== 'number' ||
-    typeof az !== 'number' ||
-    !Number.isFinite(ax) ||
-    !Number.isFinite(ay) ||
-    !Number.isFinite(az)
-  ) {
-    return null;
-  }
-  const mag = Math.hypot(ax, ay, az);
-  if (mag < 1.0) return null;
+  if (!finite(ax) || !finite(ay) || !finite(az) || Math.hypot(ax, ay, az) < 1) return null;
   const pitchDeg = (Math.atan2(-ay, Math.hypot(ax, az)) * 180) / Math.PI;
   const rollDeg = (Math.atan2(ax, -az) * 180) / Math.PI;
   return { pitchDeg, rollDeg };
@@ -115,13 +106,8 @@ export function projectAccelToScreen(
   ay: number,
   screenAngleDeg: number
 ): { x: number; y: number } {
-  const rad = (screenAngleDeg * Math.PI) / 180;
-  const cosA = Math.cos(rad);
-  const sinA = Math.sin(rad);
-  return {
-    x: ax * cosA - ay * sinA,
-    y: -(ay * cosA + ax * sinA),
-  };
+  const { rollDeg, pitchDeg } = projectTiltToScreen(ay, ax, screenAngleDeg);
+  return { x: rollDeg, y: -pitchDeg };
 }
 
 /**
@@ -129,31 +115,10 @@ export function projectAccelToScreen(
  * into natural Live2D head/body/eye parameters plus clamped Physics3 gravity/shake forces.
  */
 export function mapGyroTiltToLive2DParams(input: GyroMapInput): GyroStepResult {
-  const sens = clamp(
-    Number.isFinite(input.sensitivity) ? (input.sensitivity as number) : 1.0,
-    0.35,
-    2.2
-  );
-
-  // Apply gentle deadzone (0.8 deg) to eliminate hand micro-tremor at rest
-  const deadzone = (deg: number) => {
-    if (!Number.isFinite(deg)) return 0;
-    const abs = Math.abs(deg);
-    if (abs <= 0.8) return 0;
-    return Math.sign(deg) * (abs - 0.8);
-  };
-
-  const roll = deadzone(input.rollDeg);
-  const pitch = deadzone(input.pitchDeg);
-
-  // Smooth saturation keeps extreme phone angles inside comfortable anime Live2D anatomy limits
-  const nx = clamp(softNormalize(roll * sens, 30), -1, 1);
-  const ny = clamp(softNormalize(-pitch * sens, 26), -1, 1);
-
-  const ax = Number.isFinite(input.accelX) ? (input.accelX as number) : 0;
-  const ay = Number.isFinite(input.accelY) ? (input.accelY as number) : 0;
-  const impulseX = clamp(softNormalize(ax * sens, 7.5), -1.2, 1.2);
-  const impulseY = clamp(softNormalize(ay * sens, 7.5), -1.2, 1.2);
+  const sens = finite(input.sensitivity) ? clamp(input.sensitivity, 0.35, 2.2) : 1;
+  // tanh bounds each normalized component to [-1, 1]. Even the two-axis arm sum is at most 0.24.
+  const nx = response(input.rollDeg, sens, 30, 0.8);
+  const ny = response(input.pitchDeg, -sens, 26, 0.8);
 
   return {
     params: {
@@ -163,28 +128,31 @@ export function mapGyroTiltToLive2DParams(input: GyroMapInput): GyroStepResult {
       ParamBodyAngleX: nx * 9.5,
       ParamBodyAngleY: ny * 4.5,
       ParamBodyAngleZ: nx * -6.5,
-      ParamEyeBallX: clamp(nx * 0.85, -1, 1),
-      ParamEyeBallY: clamp(ny * 0.72, -1, 1),
-      ParamArmL: clamp(-nx * 0.16 + ny * 0.08, -0.35, 0.35),
-      ParamArmR: clamp(nx * 0.16 + ny * 0.08, -0.35, 0.35),
+      ParamEyeBallX: nx * 0.85,
+      ParamEyeBallY: ny * 0.72,
+      ParamArmL: -nx * 0.16 + ny * 0.08,
+      ParamArmR: nx * 0.16 + ny * 0.08,
     },
     externalForce: {
-      gravityX: clamp(nx, -1, 1),
-      gravityY: clamp(-ny * 0.5, -0.6, 0.6),
-      impulseX,
-      impulseY,
+      gravityX: nx,
+      gravityY: -ny * 0.5,
+      impulseX: response(input.accelX, sens, 7.5),
+      impulseY: response(input.accelY, sens, 7.5),
     },
   };
 }
 
 function getScreenOrientationAngle(): number {
   if (typeof window === 'undefined') return 0;
-  const so = window.screen?.orientation;
-  if (so && typeof so.angle === 'number' && Number.isFinite(so.angle)) {
-    return so.angle;
-  }
-  const legacy = (window as unknown as { orientation?: number }).orientation;
-  return typeof legacy === 'number' && Number.isFinite(legacy) ? legacy : 0;
+  const angle = window.screen?.orientation?.angle;
+  if (finite(angle)) return angle;
+  return finite(window.orientation) ? window.orientation : 0;
+}
+
+type XY = { x: number; y: number };
+
+function hasXY(a: DeviceMotionEventAcceleration | null): a is DeviceMotionEventAcceleration & XY {
+  return finite(a?.x) && finite(a?.y);
 }
 
 /**
@@ -197,31 +165,27 @@ function getScreenOrientationAngle(): number {
  * - Desktop / sensorless watchdog timeout
  */
 export class DeviceGyroTracker {
+  private generation = 0;
   private running = false;
   private orientationSeen = false;
-  private hasReading = false;
-  private originPitch: number | null = null;
-  private originRoll: number | null = null;
-  private latestRawPitch = 0;
-  private latestRawRoll = 0;
+  private origin?: GyroTiltAngles;
+  private latest?: GyroTiltAngles;
   private targetPitch = 0;
   private targetRoll = 0;
   private smoothPitch = 0;
   private smoothRoll = 0;
   private impulseX = 0;
   private impulseY = 0;
-  private prevGravX: number | null = null;
-  private prevGravY: number | null = null;
-  private watchdogTimer: number | null = null;
-  private onUnavailableCb: (() => void) | null = null;
-  private onFirstReadingCb: (() => void) | null = null;
+  private previousGravity?: XY;
+  private watchdog?: number;
+  private onFirstReading?: () => void;
 
   public isRunning(): boolean {
     return this.running;
   }
 
   public hasSensorReading(): boolean {
-    return this.hasReading;
+    return this.latest !== undefined;
   }
 
   /**
@@ -240,107 +204,63 @@ export class DeviceGyroTracker {
       return { ok: false, reason: 'insecure_context' };
     }
 
-    const OrientationCtor = (
-      window as unknown as { DeviceOrientationEvent?: DeviceEventWithPermission }
-    ).DeviceOrientationEvent;
-    const MotionCtor = (
-      window as unknown as { DeviceMotionEvent?: DeviceEventWithPermission }
-    ).DeviceMotionEvent;
+    const sensors = [window.DeviceOrientationEvent, window.DeviceMotionEvent] as DeviceEventWithPermission[];
+    if (!sensors.some(Boolean)) return { ok: false, reason: 'unsupported' };
 
-    if (!OrientationCtor && !MotionCtor) {
-      return { ok: false, reason: 'unsupported' };
-    }
-
-    // Request iOS 13+ permissions synchronously within the user gesture tick
-    const permissionChecks: Array<Promise<'granted' | 'denied'>> = [];
-    if (typeof OrientationCtor?.requestPermission === 'function') {
-      permissionChecks.push(OrientationCtor.requestPermission());
-    }
-    if (typeof MotionCtor?.requestPermission === 'function') {
-      permissionChecks.push(MotionCtor.requestPermission());
-    }
-
-    if (permissionChecks.length > 0) {
-      const results = await Promise.allSettled(permissionChecks);
-      const anyGranted = results.some(
-        (r) => r.status === 'fulfilled' && r.value === 'granted'
-      );
-      if (!anyGranted) {
+    // Both prompts must run in the original gesture, even if one fails synchronously.
+    const generation = ++this.generation;
+    const requests = sensors.filter(sensor => typeof sensor?.requestPermission === 'function')
+      .map(async sensor => sensor.requestPermission!());
+    if (requests.length) {
+      const results = await Promise.allSettled(requests);
+      if (generation !== this.generation || !results.some(r => r.status === 'fulfilled' && r.value === 'granted')) {
         return { ok: false, reason: 'denied' };
       }
     }
 
     this.stop();
     this.running = true;
-    this.orientationSeen = false;
-    this.hasReading = false;
-    this.originPitch = null;
-    this.originRoll = null;
-    this.targetPitch = 0;
-    this.targetRoll = 0;
-    this.smoothPitch = 0;
-    this.smoothRoll = 0;
-    this.impulseX = 0;
-    this.impulseY = 0;
-    this.prevGravX = null;
-    this.prevGravY = null;
-    this.onUnavailableCb = callbacks?.onUnavailable ?? null;
-    this.onFirstReadingCb = callbacks?.onFirstReading ?? null;
-
-    window.addEventListener('deviceorientation', this.handleOrientation);
-    window.addEventListener('devicemotion', this.handleMotion);
-    window.addEventListener('orientationchange', this.handleScreenOrientationChange);
-    window.screen?.orientation?.addEventListener?.('change', this.handleScreenOrientationChange);
-
-    const timeoutMs = callbacks?.timeoutMs ?? 1800;
-    this.watchdogTimer = window.setTimeout(() => {
-      if (this.running && !this.hasReading) {
-        const cb = this.onUnavailableCb;
-        this.stop();
-        cb?.();
-      }
-    }, timeoutMs);
-
+    this.onFirstReading = callbacks?.onFirstReading;
+    this.listeners('addEventListener');
+    this.watchdog = window.setTimeout(() => {
+      if (!this.running || this.latest) return;
+      this.stop();
+      callbacks?.onUnavailable?.();
+    }, callbacks?.timeoutMs ?? 1800);
     return { ok: true };
   }
 
+  private listeners(method: 'addEventListener' | 'removeEventListener'): void {
+    const listen: typeof window.addEventListener = window[method].bind(window);
+    listen('deviceorientation', this.handleOrientation);
+    listen('devicemotion', this.handleMotion);
+    listen('orientationchange', this.handleScreenOrientationChange);
+    window.screen?.orientation?.[method]?.('change', this.handleScreenOrientationChange);
+  }
+
+  private clearWatchdog(): void {
+    if (this.watchdog !== undefined) window.clearTimeout(this.watchdog);
+    this.watchdog = undefined;
+  }
+
   public stop(): void {
-    if (this.watchdogTimer !== null && typeof window !== 'undefined') {
-      window.clearTimeout(this.watchdogTimer);
-      this.watchdogTimer = null;
+    this.generation++;
+    if (this.running && typeof window !== 'undefined') {
+      this.listeners('removeEventListener');
+      this.clearWatchdog();
     }
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('deviceorientation', this.handleOrientation);
-      window.removeEventListener('devicemotion', this.handleMotion);
-      window.removeEventListener('orientationchange', this.handleScreenOrientationChange);
-      window.screen?.orientation?.removeEventListener?.(
-        'change',
-        this.handleScreenOrientationChange
-      );
-    }
-    this.running = false;
-    this.orientationSeen = false;
-    this.hasReading = false;
-    this.originPitch = null;
-    this.originRoll = null;
-    this.impulseX = 0;
-    this.impulseY = 0;
-    this.prevGravX = null;
-    this.prevGravY = null;
-    this.onUnavailableCb = null;
-    this.onFirstReadingCb = null;
+    this.running = this.orientationSeen = false;
+    this.origin = this.latest = undefined;
+    this.targetPitch = this.targetRoll = 0;
+    this.smoothPitch = this.smoothRoll = 0;
+    this.impulseX = this.impulseY = 0;
+    this.previousGravity = undefined;
+    this.onFirstReading = undefined;
   }
 
   public calibrateNeutral(): void {
-    if (this.hasReading) {
-      this.originPitch = this.latestRawPitch;
-      this.originRoll = this.latestRawRoll;
-      this.targetPitch = 0;
-      this.targetRoll = 0;
-    } else {
-      this.originPitch = null;
-      this.originRoll = null;
-    }
+    this.origin = this.latest;
+    this.targetPitch = this.targetRoll = 0;
   }
 
   public step(dtRaw: number, sensitivity = 1.0): GyroStepResult {
@@ -364,93 +284,51 @@ export class DeviceGyroTracker {
   }
 
   private applyRawOrientation(pitchDeg: number, rollDeg: number): void {
-    this.latestRawPitch = pitchDeg;
-    this.latestRawRoll = rollDeg;
-
-    if (!this.hasReading) {
-      this.hasReading = true;
-      if (this.watchdogTimer !== null && typeof window !== 'undefined') {
-        window.clearTimeout(this.watchdogTimer);
-        this.watchdogTimer = null;
-      }
-      this.onFirstReadingCb?.();
+    const first = !this.latest;
+    this.latest = { pitchDeg, rollDeg };
+    this.origin ??= this.latest;
+    const tilt = projectTiltToScreen(
+      wrapAngleDelta(pitchDeg - this.origin.pitchDeg),
+      wrapAngleDelta(rollDeg - this.origin.rollDeg),
+      getScreenOrientationAngle()
+    );
+    this.targetPitch = clamp(tilt.pitchDeg, -65, 65);
+    this.targetRoll = clamp(tilt.rollDeg, -65, 65);
+    if (first) {
+      this.clearWatchdog();
+      this.onFirstReading?.();
     }
-
-    if (this.originPitch === null || this.originRoll === null) {
-      this.originPitch = pitchDeg;
-      this.originRoll = rollDeg;
-    }
-
-    const dPitch = wrapAngleDelta(pitchDeg - this.originPitch);
-    const dRoll = wrapAngleDelta(rollDeg - this.originRoll);
-    const screenTilt = projectTiltToScreen(dPitch, dRoll, getScreenOrientationAngle());
-    this.targetPitch = clamp(screenTilt.pitchDeg, -65, 65);
-    this.targetRoll = clamp(screenTilt.rollDeg, -65, 65);
   }
 
-  private handleOrientation = (e: DeviceOrientationEvent): void => {
-    if (!this.running || document.hidden) return;
-    if (
-      typeof e.beta !== 'number' ||
-      typeof e.gamma !== 'number' ||
-      !Number.isFinite(e.beta) ||
-      !Number.isFinite(e.gamma)
-    ) {
-      return;
-    }
+  private handleOrientation = ({ beta, gamma }: DeviceOrientationEvent): void => {
+    if (!this.running || document.hidden || !finite(beta) || !finite(gamma)) return;
     this.orientationSeen = true;
-    this.applyRawOrientation(e.beta, e.gamma);
+    this.applyRawOrientation(beta, gamma);
   };
 
-  private handleMotion = (e: DeviceMotionEvent): void => {
+  private addImpulse(x: number, y: number, gain: number): void {
+    const acceleration = projectAccelToScreen(x, y, getScreenOrientationAngle());
+    this.impulseX = clamp(this.impulseX + acceleration.x * gain, -14, 14);
+    this.impulseY = clamp(this.impulseY + acceleration.y * gain, -14, 14);
+  }
+
+  private handleMotion = ({ acceleration, accelerationIncludingGravity: gravity }: DeviceMotionEvent): void => {
     if (!this.running || document.hidden) return;
-
-    // 1. Linear acceleration drives subtle physical bounce on hair, ahoge, cloth & bust
-    const lin = e.acceleration;
-    const screenAngle = getScreenOrientationAngle();
-    if (
-      lin &&
-      typeof lin.x === 'number' &&
-      typeof lin.y === 'number' &&
-      Number.isFinite(lin.x) &&
-      Number.isFinite(lin.y)
-    ) {
-      const proj = projectAccelToScreen(lin.x, lin.y, screenAngle);
-      this.impulseX = clamp(this.impulseX + proj.x * 0.45, -14, 14);
-      this.impulseY = clamp(this.impulseY + proj.y * 0.45, -14, 14);
-    } else if (
-      e.accelerationIncludingGravity &&
-      typeof e.accelerationIncludingGravity.x === 'number' &&
-      typeof e.accelerationIncludingGravity.y === 'number' &&
-      Number.isFinite(e.accelerationIncludingGravity.x) &&
-      Number.isFinite(e.accelerationIncludingGravity.y)
-    ) {
-      const gx = e.accelerationIncludingGravity.x;
-      const gy = e.accelerationIncludingGravity.y;
-      if (this.prevGravX !== null && this.prevGravY !== null) {
-        const proj = projectAccelToScreen(gx - this.prevGravX, gy - this.prevGravY, screenAngle);
-        this.impulseX = clamp(this.impulseX + proj.x * 0.4, -14, 14);
-        this.impulseY = clamp(this.impulseY + proj.y * 0.4, -14, 14);
-      }
-      this.prevGravX = gx;
-      this.prevGravY = gy;
+    if (hasXY(acceleration)) {
+      this.addImpulse(acceleration.x, acceleration.y, 0.45);
+    } else if (hasXY(gravity)) {
+      const prev = this.previousGravity;
+      if (prev) this.addImpulse(gravity.x - prev.x, gravity.y - prev.y, 0.4);
+      this.previousGravity = gravity;
     }
-
-    // 2. Fallback gravity tilt when DeviceOrientationEvent is absent
-    if (!this.orientationSeen && e.accelerationIncludingGravity) {
-      const g = e.accelerationIncludingGravity;
-      const tilt = computeGravityTiltFromAccel(g.x, g.y, g.z);
-      if (tilt) {
-        this.applyRawOrientation(tilt.pitchDeg, tilt.rollDeg);
-      }
+    if (!this.orientationSeen && gravity) {
+      const tilt = computeGravityTiltFromAccel(gravity.x, gravity.y, gravity.z);
+      if (tilt) this.applyRawOrientation(tilt.pitchDeg, tilt.rollDeg);
     }
   };
 
   private handleScreenOrientationChange = (): void => {
-    if (!this.running) return;
-    this.originPitch = null;
-    this.originRoll = null;
-    this.prevGravX = null;
-    this.prevGravY = null;
+    this.origin = undefined;
+    this.previousGravity = undefined;
   };
 }

@@ -1,6 +1,8 @@
 import type { FaceTrackingConfig, ParamId, ParamValues, TrackingSource, TrackingTelemetry } from '../types/live2d.ts';
 import { OneEuroFilter } from './bezierWarp.ts';
 
+export const MAX_SAMPLE_AGE_MS = 1500;
+
 export function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -26,6 +28,7 @@ export function missingFace(active: boolean, fps: number, error?: string): Track
 
 /** The two trackers share anatomical left/right, but have different response curves. */
 export class FacePose {
+  frame: TrackingFrame = missingFace(false, 0);
   private readonly phone: boolean;
   private readonly channels: { id: ParamId; fast: boolean; filter: OneEuroFilter }[] = [];
   private readonly smoothed: Partial<ParamValues> = {};
@@ -40,12 +43,22 @@ export class FacePose {
     for (const channel of this.channels) channel.filter.reset();
   }
 
+  lost(active: boolean, fps: number, error?: string): TrackingFrame {
+    const previous = this.frame.telemetry;
+    if (previous.faceDetected) this.clear();
+    if (previous.faceDetected || previous.active !== active || previous.fps !== fps || previous.error !== error) {
+      this.frame = missingFace(active, fps, error);
+    }
+    return this.frame;
+  }
+
   setTarget(
     bs: Record<string, number>,
     config: FaceTrackingConfig,
     yaw: number, pitch: number, roll: number, jawOpen: number,
     eyes: { eyeLOpen: number; eyeROpen: number; gazeX: number; gazeY: number },
-    leanX = 0
+    leanX = 0,
+    fps = 0
   ): void {
     const phone = this.phone;
     const { mirror, mouthSensitivity } = config;
@@ -112,6 +125,14 @@ export class FacePose {
     p.ParamLipPress = optionalWeight(bs.mouthPress ?? press);
     p.ParamMouthSmileL = optionalWeight(mirror ? bs.mouthSmileRight : bs.mouthSmileLeft);
     p.ParamMouthSmileR = optionalWeight(mirror ? bs.mouthSmileLeft : bs.mouthSmileRight);
+    this.frame = {
+      params: this.smoothed,
+      telemetry: {
+        active: true, fps, faceDetected: true, confidence: phone ? 0.99 : 0.97,
+        headYaw: yaw, headPitch: pitch, headRoll: roll, jawOpen,
+        eyeBlinkL: bs.eyeBlinkLeft ?? 0, eyeBlinkR: bs.eyeBlinkRight ?? 0,
+      },
+    };
   }
 
   /** New samples change the target. An iPhone can render several filter steps per sample. */

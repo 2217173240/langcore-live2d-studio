@@ -67,4 +67,22 @@ for (const source of ['webcam', 'iphone']) {
     pose.clear();
     assert.equal(apply(pose, claude, false).ParamMouthPucker, target);
   });
+
+  test(source + ' drops controls on face loss and preserves the latest connection status', () => {
+    const pose = new FacePose(source);
+    const first = apply(pose, yuhe, false).ParamMouthPucker;
+    assert.ok(pose.frame.telemetry.faceDetected);
+    apply(pose, claude, false);
+    const missing = pose.lost(true, 25);
+    assert.equal(missing.params, null);
+    assert.equal(missing.telemetry.faceDetected, false);
+    assert.equal(missing.telemetry.active, true);
+    assert.equal(missing.telemetry.fps, 25);
+    const offline = pose.lost(false, 0, 'disconnected');
+    assert.equal(offline.telemetry.error, 'disconnected');
+    assert.equal(offline.telemetry.active, false);
+    assert.equal(apply(pose, yuhe, false).ParamMouthPucker, first);
+    assert.equal(pose.frame.telemetry.error, undefined);
+    assert.equal(offline.params, null);
+  });
 }

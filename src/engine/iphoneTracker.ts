@@ -3,7 +3,8 @@ import type {
   IPhoneBridgeStatus,
   SharedStudioControl,
 } from '../types/live2d.ts';
-import { clamp, FacePose, missingFace, type TrackingFrame } from './facePose.ts';
+import { clamp, FacePose, MAX_SAMPLE_AGE_MS, type TrackingFrame } from './facePose.ts';
+import { trackedEyes } from './petFaceCompensation.ts';
 
 interface Vector { x: number; y: number; z: number }
 
@@ -17,14 +18,6 @@ export interface IPhoneRawPacket {
   eyeRight: Vector;
   blendShapes: Record<string, number>;
   pps?: number;
-}
-
-interface CalibrationOffsets {
-  yaw: number;
-  pitch: number;
-  roll: number;
-  posX: number;
-  jawOpen: number;
 }
 
 export interface IPhoneStreamCallbacks {
@@ -46,12 +39,11 @@ export class IPhoneVtsTracker {
   private lastHotkeyMs = 0;
   private bridgeAvailable = false;
 
-  private calibration: CalibrationOffsets = { yaw: 0, pitch: 0, roll: 0, posX: 0, jawOpen: 0 };
-  private lastRawPose: CalibrationOffsets = this.calibration;
+  private calibration = { yaw: 0, pitch: 0, roll: 0, posX: 0, jawOpen: 0 };
+  private lastRawPose = this.calibration;
   private filters = new FacePose('iphone');
   private previousPacket: IPhoneRawPacket | null = null;
   private previousConfig: FaceTrackingConfig | null = null;
-  private frame: TrackingFrame = missingFace(false, 0);
   private status: IPhoneBridgeStatus = {
     connected: false,
     receiving: false,
@@ -115,7 +107,7 @@ export class IPhoneVtsTracker {
     listen<SharedStudioControl>('control', control => callbacks.onControl?.(control));
     listen<IPhoneRawPacket>('tracking', pkt => {
       const now = performance.now();
-      if (now - this.lastPacketMs >= 1500) this.filters.clear();
+      if (now - this.lastPacketMs >= MAX_SAMPLE_AGE_MS) this.filters.clear();
       this.latestPacket = pkt;
       this.lastPacketMs = now;
       if (!this.status.connected) this.status = { ...this.status, connected: true, receiving: true };
@@ -131,7 +123,7 @@ export class IPhoneVtsTracker {
   private resetStream(): void {
     this.latestPacket = this.previousPacket = null;
     this.lastHotkey = -1;
-    this.filters.clear();
+    this.filters.lost(false, 0);
   }
 
   public unsubscribe(): void {
@@ -182,7 +174,7 @@ export class IPhoneVtsTracker {
   }
 
   public calibrateNeutral(): void {
-    this.calibration = { ...this.lastRawPose };
+    this.calibration = this.lastRawPose;
     this.previousPacket = null;
   }
 
@@ -190,7 +182,7 @@ export class IPhoneVtsTracker {
     return (
       this.status.connected &&
       this.latestPacket !== null &&
-      performance.now() - this.lastPacketMs < 1500
+      performance.now() - this.lastPacketMs < MAX_SAMPLE_AGE_MS
     );
   }
 
@@ -201,28 +193,25 @@ export class IPhoneVtsTracker {
   public step(config: FaceTrackingConfig): TrackingFrame {
     const now = performance.now();
     const pkt = this.latestPacket;
-    const fresh = pkt !== null && now - this.lastPacketMs < 1500;
+    const fresh = pkt !== null && now - this.lastPacketMs < MAX_SAMPLE_AGE_MS;
     // The bridge reports packet frequency after its first complete sampling window.
     const fps = fresh ? this.status.pps || pkt.pps || 0 : 0;
 
     if (!fresh || !pkt.faceFound) {
-      if (this.previousPacket) {
-        this.previousPacket = null;
-        this.filters.clear();
-      }
-      return missingFace(fresh || this.status.connected, fps, this.status.lastError ?? undefined);
+      this.previousPacket = null;
+      return this.filters.lost(fresh || this.status.connected, fps, this.status.lastError ?? undefined);
     }
 
     const dt = clamp((now - this.lastStepMs) / 1000, 0.004, 0.1);
     this.lastStepMs = now;
     // The stream publishes one immutable packet per sample. Keep integrating the filter at render rate.
-    if (this.previousPacket !== pkt || this.previousConfig !== config || this.frame.telemetry.fps !== fps) {
+    if (this.previousPacket !== pkt || this.previousConfig !== config || this.filters.frame.telemetry.fps !== fps) {
       this.previousPacket = pkt;
       this.previousConfig = config;
       this.mapPacket(pkt, config, fps);
     }
-    this.frame.params = this.filters.advance(config.smoothing, dt);
-    return this.frame;
+    this.filters.advance(config.smoothing, dt);
+    return this.filters.frame;
   }
 
   private mapPacket(pkt: IPhoneRawPacket, config: FaceTrackingConfig, fps: number): void {
@@ -232,32 +221,15 @@ export class IPhoneVtsTracker {
     const bs = pkt.blendShapes;
     const rawJaw = bs.jawOpen ?? 0;
     this.lastRawPose = { yaw, pitch, roll, posX, jawOpen: rawJaw };
-    const { mirror, headSensitivity, eyeSensitivity, mouthSensitivity } = config;
+    const { mirror, headSensitivity, mouthSensitivity } = config;
     const sign = mirror ? -1 : 1;
     const cal = this.calibration;
     const headYaw = clamp((yaw - cal.yaw) * 1.05 * headSensitivity * sign, -30, 30);
     const headPitch = clamp((pitch - cal.pitch) * 1.05 * headSensitivity, -30, 30);
     const headRoll = clamp((roll - cal.roll) * headSensitivity * sign, -30, 30);
     const leanX = clamp((posX - cal.posX) * 0.9 * sign, -8, 8);
-    const eyeBlinkL = bs.eyeBlinkLeft ?? 0;
-    const eyeBlinkR = bs.eyeBlinkRight ?? 0;
-    const openL = clamp(1 - eyeBlinkL * 1.28 * eyeSensitivity + (bs.eyeWideLeft ?? 0) * 0.24, 0, 1.15);
-    const openR = clamp(1 - eyeBlinkR * 1.28 * eyeSensitivity + (bs.eyeWideRight ?? 0) * 0.24, 0, 1.15);
-    const right = (bs.eyeLookOutRight ?? 0) - (bs.eyeLookInRight ?? 0);
-    const left = (bs.eyeLookInLeft ?? 0) - (bs.eyeLookOutLeft ?? 0);
-    const up = ((bs.eyeLookUpLeft ?? 0) + (bs.eyeLookUpRight ?? 0)) * 0.5;
-    const down = ((bs.eyeLookDownLeft ?? 0) + (bs.eyeLookDownRight ?? 0)) * 0.5;
     const jaw = rawJaw - cal.jawOpen * 0.6 - (bs.mouthClose ?? 0) * 0.45;
     const jawOpen = clamp((jaw - 0.055) * 1.65 * mouthSensitivity, 0, 1);
-    this.filters.setTarget(bs, config, headYaw, headPitch, headRoll, jawOpen, {
-      eyeLOpen: mirror ? openR : openL,
-      eyeROpen: mirror ? openL : openR,
-      gazeX: clamp((right + left) * 0.9 * eyeSensitivity * -sign, -1, 1),
-      gazeY: clamp((up - down) * 1.25 * eyeSensitivity, -1, 1),
-    }, leanX);
-    this.frame = {
-      params: null,
-      telemetry: { active: true, fps, faceDetected: true, confidence: 0.99, headYaw, headPitch, headRoll, jawOpen, eyeBlinkL, eyeBlinkR },
-    };
+    this.filters.setTarget(bs, config, headYaw, headPitch, headRoll, jawOpen, trackedEyes(bs, config, 'iphone'), leanX, fps);
   }
 }

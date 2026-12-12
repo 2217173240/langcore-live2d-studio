@@ -15,9 +15,7 @@ export interface EffectiveTrackingSourceInput {
 export function resolveEffectiveTrackingSource(
   input: EffectiveTrackingSourceInput
 ): TrackingSource {
-  if (input.isObsMode) return input.trackingSource;
-  if (input.isMobile) return 'webcam';
-  return input.trackingSource;
+  return input.isMobile && !input.isObsMode ? 'webcam' : input.trackingSource;
 }
 
 export interface InitialTrackingSourceInput {
@@ -30,19 +28,9 @@ export interface InitialTrackingSourceInput {
 export function resolveInitialTrackingSource(
   input: InitialTrackingSourceInput
 ): TrackingSource {
-  if (input.querySource) {
-    return resolveEffectiveTrackingSource({
-      trackingSource: input.querySource,
-      isMobile: input.isMobile,
-      isObsMode: input.obsMode,
-    });
-  }
-  if (input.obsMode) return 'iphone';
+  if (input.obsMode) return input.querySource || 'iphone';
   if (input.isMobile) return 'webcam';
-  if (input.savedSource === 'webcam' || input.savedSource === 'iphone') {
-    return input.savedSource;
-  }
-  return 'webcam';
+  return input.querySource || (input.savedSource === 'iphone' ? 'iphone' : 'webcam');
 }
 
 export interface TrackingSourceSwitchInput {
@@ -65,15 +53,10 @@ export interface TrackingSourceSwitchPlan {
 export function planTrackingSourceSwitch(
   input: TrackingSourceSwitchInput
 ): TrackingSourceSwitchPlan {
-  if (input.nextSource === 'iphone') {
-    return {
-      stopWebcam: input.webcamRunning || input.webcamStarting,
-      resetTelemetry: !input.petOpen && !input.iphoneConnected,
-    };
-  }
+  const phone = input.nextSource === 'iphone';
   return {
-    stopWebcam: false,
-    resetTelemetry: !input.petOpen && !input.webcamRunning,
+    stopWebcam: phone && (input.webcamRunning || input.webcamStarting),
+    resetTelemetry: !input.petOpen && !(phone ? input.iphoneConnected : input.webcamRunning),
   };
 }
 
@@ -176,18 +159,14 @@ export interface StorageLike {
   setItem(key: string, value: string): void;
 }
 
-function resolveDefaultStorage(): StorageLike | null {
-  try {
-    return typeof window !== 'undefined' ? window.localStorage : null;
-  } catch {
-    return null;
-  }
+// Access to localStorage itself can throw. Resolve it inside the caller's storage guard.
+function privacyStorage(storage?: StorageLike | null): StorageLike | null | undefined {
+  return storage === undefined && typeof window !== 'undefined' ? window.localStorage : storage;
 }
 
 export function readPrivacyWarnDismissed(storage?: StorageLike | null): boolean {
   try {
-    const target = storage === undefined ? resolveDefaultStorage() : storage;
-    return target?.getItem(PRIVACY_OFF_WARN_DISMISSED_KEY) === '1';
+    return privacyStorage(storage)?.getItem(PRIVACY_OFF_WARN_DISMISSED_KEY) === '1';
   } catch {
     return false;
   }
@@ -195,8 +174,7 @@ export function readPrivacyWarnDismissed(storage?: StorageLike | null): boolean 
 
 export function writePrivacyWarnDismissed(storage?: StorageLike | null): void {
   try {
-    const target = storage === undefined ? resolveDefaultStorage() : storage;
-    target?.setItem(PRIVACY_OFF_WARN_DISMISSED_KEY, '1');
+    privacyStorage(storage)?.setItem(PRIVACY_OFF_WARN_DISMISSED_KEY, '1');
   } catch {
     // ignore storage errors (e.g. private browsing / restricted storage)
   }

@@ -1,18 +1,12 @@
 import type { FaceInference } from './faceInference.ts';
 import type { FaceTrackingConfig } from '../types/live2d.ts';
-import { clamp, FacePose, missingFace, type TrackingFrame } from './facePose.ts';
-import { computeEyeAndGazeParams } from './petFaceCompensation.ts';
-
-const MAX_SAMPLE_AGE_MS = 1500;
+import { clamp, FacePose, MAX_SAMPLE_AGE_MS, type TrackingFrame } from './facePose.ts';
+import { trackedEyes, type EyeCalibration } from './petFaceCompensation.ts';
 
 interface Angles { yaw: number; pitch: number; roll: number }
 
-interface CalibrationOffsets extends Angles {
+interface CalibrationOffsets extends Angles, EyeCalibration {
   mouthOpen: number;
-  gazeX?: number;
-  gazeY?: number;
-  blinkL?: number;
-  blinkR?: number;
 }
 
 /**
@@ -49,11 +43,10 @@ export function mapWebcamHeadAngles(
   // Unflipped raw camera: turning head screen-right yields rawYaw < 0, while tilting head
   // toward right shoulder (top toward image-left / CCW in +Y-up space) yields rawRoll > 0.
   const mirrorSign = mirror ? -1 : 1;
-  const screenRightSign = mirror ? 1 : -1;
   return {
     yawDeg: clamp((raw.yaw - calibration.yaw) * 1.18 * headSensitivity * mirrorSign, -30, 30),
     pitchDeg: clamp(-(raw.pitch - calibration.pitch) * 1.28 * headSensitivity, -30, 30),
-    rollDeg: clamp((raw.roll - calibration.roll) * 1.08 * headSensitivity * screenRightSign, -30, 30),
+    rollDeg: clamp((raw.roll - calibration.roll) * 1.08 * headSensitivity * -mirrorSign, -30, 30),
   };
 }
 
@@ -97,9 +90,8 @@ export class WebcamFaceTracker extends MediaCapture {
   private currentFps = 0;
 
   private calibration: CalibrationOffsets = { yaw: 0, pitch: 0, roll: 0, mouthOpen: 0 };
-  private lastRawPose: CalibrationOffsets = this.calibration;
+  private lastRawPose = this.calibration;
   private filters = new FacePose('webcam');
-  private frame: TrackingFrame = missingFace(false, 0);
   private latestLandmarks: Array<{ x: number; y: number; z: number }> = [];
 
   public async start(
@@ -134,11 +126,10 @@ export class WebcamFaceTracker extends MediaCapture {
         return;
       }
       this.landmarker = detector;
-      this.frame = missingFace(true, 0);
+      this.filters.lost(true, 0);
       this.lastStepMs = performance.now();
       this.fpsTimestamp = this.lastStepMs;
       this.frameCounter = 0;
-      this.currentFps = 0;
     } catch (err) {
       if (session !== this.sessionSeq) return;
       this.stop();
@@ -176,8 +167,7 @@ export class WebcamFaceTracker extends MediaCapture {
     this.latestLandmarks = [];
     this.lastVideoTime = -1;
     this.currentFps = 0;
-    this.frame = missingFace(false, 0);
-    this.filters.clear();
+    this.filters.lost(false, 0);
     if (this.video) this.video.srcObject = null;
     this.video = null;
     this.landmarker?.close();
@@ -185,10 +175,10 @@ export class WebcamFaceTracker extends MediaCapture {
   }
 
   public calibrateNeutral(): void {
-    this.calibration = { ...this.lastRawPose };
+    this.calibration = this.lastRawPose;
   }
 
-  public getLandmarks(): Array<{ x: number; y: number; z: number }> {
+  public getLandmarks() {
     return this.latestLandmarks;
   }
 
@@ -200,10 +190,10 @@ export class WebcamFaceTracker extends MediaCapture {
     config: FaceTrackingConfig,
     options?: { petEyeCompensation?: boolean }
   ): TrackingFrame {
-    if (!this.video || !this.landmarker) return this.frame;
+    if (!this.video || !this.landmarker) return this.filters.frame;
     if (this.video.readyState < 2) {
       this.invalidateSource();
-      return this.frame;
+      return this.filters.frame;
     }
     const task = this.landmarker;
     const time = this.video.currentTime;
@@ -217,7 +207,7 @@ export class WebcamFaceTracker extends MediaCapture {
       this.lastVideoTime = time;
       this.submittedAt = now;
     }
-    if (!result) return now - this.lastStepMs < MAX_SAMPLE_AGE_MS ? this.frame : this.lostFace(0);
+    if (!result) return now - this.lastStepMs < MAX_SAMPLE_AGE_MS ? this.filters.frame : this.lostFace(0);
     const dt = clamp((now - this.lastStepMs) / 1000, 0.004, 0.1);
     this.lastStepMs = now;
     this.frameCounter++;
@@ -242,56 +232,21 @@ export class WebcamFaceTracker extends MediaCapture {
     // Desktop pets compensate for downward gaze without losing intentional winks.
     const blinkL = bs.eyeBlinkLeft ?? 0;
     const blinkR = bs.eyeBlinkRight ?? 0;
-    const lookUp = ((bs.eyeLookUpLeft ?? 0) + (bs.eyeLookUpRight ?? 0)) * 0.5;
-    const lookDownL = bs.eyeLookDownLeft ?? 0;
-    const lookDownR = bs.eyeLookDownRight ?? 0;
-    const lookDown = (lookDownL + lookDownR) * 0.5;
-
-    const eyeGaze = computeEyeAndGazeParams({
-      blinkL,
-      blinkR,
-      wideL: bs.eyeWideLeft ?? 0, wideR: bs.eyeWideRight ?? 0,
-      lookOutL: bs.eyeLookOutLeft ?? 0, lookInL: bs.eyeLookInLeft ?? 0,
-      lookOutR: bs.eyeLookOutRight ?? 0, lookInR: bs.eyeLookInRight ?? 0,
-      lookUp,
-      lookDown,
-      lookDownL,
-      lookDownR,
-      eyeSensitivity: config.eyeSensitivity,
-      mirror: config.mirror,
-      petMode: Boolean(options?.petEyeCompensation),
-      calibrationGazeX: this.calibration.gazeX,
-      calibrationGazeY: this.calibration.gazeY,
-      calibrationBlinkL: this.calibration.blinkL,
-      calibrationBlinkR: this.calibration.blinkR,
-    });
+    const eyeGaze = trackedEyes(bs, config, 'webcam', options?.petEyeCompensation ? this.calibration : undefined);
 
     this.lastRawPose = {
       ...raw, mouthOpen: rawJaw, gazeX: eyeGaze.rawGazeX, gazeY: eyeGaze.rawGazeY, blinkL, blinkR,
     };
 
     const jawOpen = clamp((rawJaw - this.calibration.mouthOpen * 0.5) * 1.78 * config.mouthSensitivity, 0, 1);
-    this.filters.setTarget(bs, config, yawDeg, pitchDeg, rollDeg, jawOpen, eyeGaze);
-    this.frame = {
-      params: this.filters.advance(config.smoothing, dt),
-      telemetry: {
-        active: true, fps: this.currentFps, faceDetected: true, confidence: 0.97,
-        headYaw: yawDeg, headPitch: pitchDeg, headRoll: rollDeg, jawOpen,
-        eyeBlinkL: blinkL, eyeBlinkR: blinkR,
-      },
-    };
-    return this.frame;
+    this.filters.setTarget(bs, config, yawDeg, pitchDeg, rollDeg, jawOpen, eyeGaze, 0, this.currentFps);
+    this.filters.advance(config.smoothing, dt);
+    return this.filters.frame;
   }
 
   private lostFace(fps: number): TrackingFrame {
-    if (this.latestLandmarks.length) {
-      this.latestLandmarks = [];
-      this.filters.clear();
-    }
-    if (this.frame.params || !this.frame.telemetry.active || this.frame.telemetry.fps !== fps) {
-      this.frame = missingFace(true, fps);
-    }
-    return this.frame;
+    if (this.latestLandmarks.length) this.latestLandmarks = [];
+    return this.filters.lost(true, fps);
   }
 }
 

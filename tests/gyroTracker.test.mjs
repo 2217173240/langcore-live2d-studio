@@ -151,6 +151,37 @@ test('DeviceGyroTracker handles insecure contexts, iOS permission flow, calibrat
     tracker.stop();
     assert.equal(tracker.isRunning(), false);
     assert.equal(listeners.size, 0);
+
+    // A permission response from an abandoned request must not re-enable the sensors.
+    const leaving = tracker.start();
+    tracker.stop();
+    assert.equal((await leaving).ok, false);
+    assert.equal(tracker.isRunning(), false);
+    assert.equal(listeners.size, 0);
+
+    // Two rapid user gestures may resolve in the same turn. Only the current session can start.
+    let readings = 0;
+    const previous = tracker.start();
+    const current = tracker.start({ onFirstReading: () => readings++ });
+    assert.equal((await previous).ok, false);
+    assert.equal((await current).ok, true);
+    assert.equal(tracker.hasSensorReading(), false);
+    assert.equal(tracker.step(0.03).params.ParamAngleX, 0);
+    const gravity = listeners.get('devicemotion');
+    const level = { accelerationIncludingGravity: { x: 0, y: 0, z: -9.81 } };
+    const tilted = { accelerationIncludingGravity: { x: 4.9, y: 0, z: -8.5 } };
+    globalThis.document.hidden = true;
+    gravity(tilted);
+    assert.equal(readings, 0);
+    globalThis.document.hidden = false;
+    gravity(level);
+    gravity(tilted);
+    const moved = tracker.step(0.05);
+    assert.equal(readings, 1);
+    assert.ok(moved.params.ParamAngleX > 0);
+    assert.ok(moved.externalForce.impulseX > 0);
+    tracker.stop();
+    assert.equal(listeners.size, 0);
   } finally {
     if (prevWindow === undefined) delete globalThis.window;
     else globalThis.window = prevWindow;
