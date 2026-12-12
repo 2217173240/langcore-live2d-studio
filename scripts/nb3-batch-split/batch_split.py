@@ -16,11 +16,19 @@ this Studio's part IDs (_R = character's right = viewer's left).
 Environment: GEMINI_API_KEY (required on cache miss), NB3_MODEL (default gemini-nano-banana-3).
 Prompts live in prompts/<pass>.txt next to this script; edit them there.
 """
-import argparse, base64, hashlib, io, json, os, pathlib, re, sys, threading, time, traceback, urllib.error, urllib.request
+import argparse, base64, hashlib, io, json, os, pathlib, re, sys, threading, time, traceback, unicodedata, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
-import numpy as np
-from PIL import Image, ImageDraw
-from check_rear_hair import inspect_rear_hair
+
+try:
+    import numpy as np
+    from PIL import Image, ImageDraw
+except ModuleNotFoundError as _img_err:  # allow --help / collect() before installing requirements.txt
+    np = None
+    Image = None
+    ImageDraw = None
+    _MISSING_IMG_DEP = _img_err
+else:
+    _MISSING_IMG_DEP = None
 
 MODEL = os.environ.get("NB3_MODEL", "gemini-nano-banana-3")
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
@@ -88,6 +96,19 @@ def request_dir(raw_dir, png, prompt, aspect, n_layers):
     return raw_dir / hashlib.sha256(settings + png).hexdigest()
 
 
+def split_pass(img, tag, aspect, raw, n_layers, name, sem, key):
+    # 请求指纹负责版本隔离，底层缓存继续负责完整性校验和原子写入。
+    encoded = io.BytesIO()
+    img.save(encoded, "PNG")
+    prompt = PROMPTS[tag]
+    folder = request_dir(raw / tag, encoded.getvalue(), prompt, aspect, n_layers)
+    layers = call_api(img, prompt, aspect, folder, n_layers, name, sem, key)
+    for index, layer in enumerate(layers[1:], 1):
+        if layer.getchannel("A").getextrema()[0] == 255:
+            raise ValueError(f"{tag} layer {index} needs native transparency. Inspect {folder}")
+    return layers
+
+
 def read_layer(source, index):
     with Image.open(source) as im:
         if im.format != "PNG" or (index and im.mode != "RGBA"):
@@ -97,65 +118,136 @@ def read_layer(source, index):
         return im.convert("RGBA")
 
 
+def _require_imaging_deps():
+    if _MISSING_IMG_DEP is not None:
+        raise ModuleNotFoundError(
+            f"{_MISSING_IMG_DEP}. Install scripts/nb3-batch-split/requirements.txt first."
+        ) from _MISSING_IMG_DEP
+
+
+def _atomic_write_bytes(path, payload):
+    tmp = path.parent / f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        tmp.write_bytes(payload)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
 def call_api(img, prompt, aspect, raw_dir, n_layers, name, sem, key):
-    buf = io.BytesIO()
-    img.save(buf, "PNG")
-    raw_dir = request_dir(raw_dir, buf.getvalue(), prompt, aspect, n_layers)
-    cached = [raw_dir / f"layer_{i}.png" for i in range(n_layers)]
-    if (raw_dir / "complete").is_file() and all(p.is_file() for p in cached):
-        return [read_layer(p, i) for i, p in enumerate(cached)]
+    """Return list of PIL layers; cached in raw_dir."""
+    _require_imaging_deps()
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    cache_paths = [raw_dir / f"layer_{i}.png" for i in range(n_layers)]
+    if all(p.is_file() for p in cache_paths):
+        try:
+            cached_layers = []
+            for p in cache_paths:
+                with Image.open(p) as im:
+                    cached_layers.append(im.convert("RGBA"))
+            return cached_layers
+        except Exception as e:
+            log(name, f"{raw_dir.name} cached layer unreadable ({e!r}), refetching")
+            for p in cache_paths:
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:
+                    pass
     if not key:
         raise RuntimeError(f"{raw_dir.parent.name}: cache miss, set GEMINI_API_KEY for generation")
-    raw_dir.mkdir(parents=True, exist_ok=True)
-    (raw_dir / "complete").unlink(missing_ok=True)
-    (raw_dir / "input.png").write_bytes(buf.getvalue())
-    (raw_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    input_png = buf.getvalue()
+    _atomic_write_bytes(raw_dir / "input.png", input_png)
+    _atomic_write_bytes(raw_dir / "prompt.txt", prompt.encode("utf-8"))
     body = {
         "model": MODEL,
-        "input": [{"type": "image", "mime_type": "image/png", "data": base64.b64encode(buf.getvalue()).decode()},
+        "input": [{"type": "image", "mime_type": "image/png", "data": base64.b64encode(input_png).decode()},
                   {"type": "text", "text": prompt}],
         "generation_config": {"thinking_level": "high"},
         "response_format": {"type": "image", "aspect_ratio": aspect, "mime_type": "image/png", "image_size": "2K"},
     }
     data_bytes = json.dumps(body).encode()
     last = None
-    for attempt in range(5):
+    max_attempts = 5
+    for attempt in range(max_attempts):
+        retry_wait = None
+        data = None
         with sem:
             t0 = time.time()
             try:
                 req = urllib.request.Request(URL, data=data_bytes, headers={
                     "x-goog-api-key": key, "Content-Type": "application/json", "Api-Revision": "2026-05-20"})
-                data = json.load(urllib.request.urlopen(req, timeout=1200))
+                with urllib.request.urlopen(req, timeout=1200) as resp:
+                    data = json.load(resp)
             except urllib.error.HTTPError as e:
-                txt = e.read()[:1500].decode("utf-8", "replace")
+                try:
+                    txt = e.read()[:1500].decode("utf-8", "replace")
+                finally:
+                    e.close()
                 last = f"HTTP {e.code}: {txt[:300]}"
                 if e.code == 400 and ("prohibited" in txt.lower() or "safety" in txt.lower() or "blocked" in txt.lower()):
                     raise Blocked(last)
                 if e.code == 400 and "token count" not in txt:
                     raise RuntimeError(last)
-                log(name, f"{raw_dir.parent.name} attempt {attempt + 1} failed: {last}")
-                time.sleep(30 * (attempt + 1))
-                continue
-            except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+                log(name, f"{raw_dir.name} attempt {attempt + 1} failed: {last}")
+                retry_wait = 30 * (attempt + 1)
+            except Exception as e:  # timeouts, connection resets
                 last = repr(e)
-                log(name, f"{raw_dir.parent.name} attempt {attempt + 1} failed: {last}")
+                log(name, f"{raw_dir.name} attempt {attempt + 1} failed: {last}")
+                retry_wait = 20 * (attempt + 1)
+        if retry_wait is not None:
+            if attempt + 1 < max_attempts:
+                time.sleep(retry_wait)
+            continue
+        if not isinstance(data, dict):
+            last = f"unexpected JSON payload ({type(data).__name__})"
+            log(name, f"{raw_dir.name} attempt {attempt + 1} failed: {last}")
+            if attempt + 1 < max_attempts:
                 time.sleep(20 * (attempt + 1))
-                continue
+            continue
         took = time.time() - t0
-        (raw_dir / "response.json").write_text(json.dumps(strip(data), ensure_ascii=False, indent=1), encoding="utf-8")
+        _atomic_write_bytes(
+            raw_dir / "response.json",
+            json.dumps(strip(data), ensure_ascii=False, indent=1).encode("utf-8"),
+        )
         found = []
         images_in(data.get("steps", data), found)
         if len(found) != n_layers:
             last = f"expected {n_layers} layers, got {len(found)} (status {data.get('status')})"
             log(name, f"{raw_dir.parent.name} attempt {attempt + 1}: {last}, retrying")
             continue
+        try:
+            decoded = []
+            for index, blk in enumerate(found):
+                raw_bytes = base64.b64decode(blk["data"])
+                with Image.open(io.BytesIO(raw_bytes)) as opened:
+                    if opened.format != "PNG" or (index and opened.mode != "RGBA"):
+                        raise ValueError(f"Layer {index} lacks native PNG transparency")
+                    im = opened.convert("RGBA")
+                out_buf = io.BytesIO()
+                im.save(out_buf, "PNG")
+                decoded.append((im, out_buf.getvalue()))
+        except Exception as e:
+            last = f"corrupt layer payload: {e!r}"
+            log(name, f"{raw_dir.name} attempt {attempt + 1} failed: {last}")
+            if attempt + 1 < max_attempts:
+                time.sleep(20 * (attempt + 1))
+            continue
+        for p in cache_paths:
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
         layers = []
-        for i, blk in enumerate(found[:n_layers]):
-            im = read_layer(io.BytesIO(base64.b64decode(blk["data"])), i)
-            im.save(raw_dir / f"layer_{i}.png")
+        for i, (im, png_bytes) in enumerate(decoded):
+            _atomic_write_bytes(raw_dir / f"layer_{i}.png", png_bytes)
             layers.append(im)
-        (raw_dir / "complete").touch()
-        log(name, f"{raw_dir.parent.name} ok: {len(found)} layers in {took:.0f}s, usage {data.get('usage', {}).get('total_tokens')}")
+        log(name, f"{raw_dir.name} ok: {len(found)} layers in {took:.0f}s, usage {(data.get('usage') or {}).get('total_tokens')}")
         return layers
     raise RuntimeError(f"{raw_dir.parent.name} gave up: {last}")
 
@@ -173,7 +265,8 @@ def _features(gray, mask=None):
 def estimate_shift(layer, ref_feats, ref_size):
     """Similarity transform (layer -> ref) from SIFT matches. Returns (2x3 matrix, inliers) or (None, n)."""
     import cv2
-    arr = np.asarray(layer.resize(ref_size, Image.LANCZOS) if layer.size != ref_size else layer)
+    rgba = layer.convert("RGBA")
+    arr = np.asarray(rgba.resize(ref_size, Image.LANCZOS) if rgba.size != ref_size else rgba)
     a = arr[..., 3]
     if (a > 128).sum() < 400:
         return None, 0
@@ -196,16 +289,46 @@ def estimate_shift(layer, ref_feats, ref_size):
     return M, n
 
 
+def warp_rgba(img, M, size):
+    """Resize `img` into `size` coordinates and warp in premultiplied float32 RGBA to prevent dark edge halos."""
+    import cv2
+    rgba = img.convert("RGBA")
+    if rgba.size != size:
+        rgba = rgba.resize(size, Image.LANCZOS)
+    arr = np.asarray(rgba, dtype=np.float32)
+    alpha = arr[..., 3:4] / 255.0
+    premul = np.empty_like(arr)
+    premul[..., :3] = arr[..., :3] * alpha
+    premul[..., 3:4] = arr[..., 3:4]
+    warped = cv2.warpAffine(
+        premul,
+        M,
+        size,
+        flags=cv2.INTER_CUBIC,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=(0.0, 0.0, 0.0, 0.0),
+    )
+    out_a = np.clip(warped[..., 3:4], 0.0, 255.0)
+    out_a_u8 = np.rint(out_a).astype(np.uint8)
+    valid = out_a_u8 > 0
+    scale = np.where(valid, 255.0 / np.maximum(out_a, 0.5), 0.0)
+    out_rgb_u8 = np.rint(np.clip(warped[..., :3] * scale, 0.0, 255.0)).astype(np.uint8)
+    out = np.concatenate([out_rgb_u8, out_a_u8], axis=-1)
+    return Image.fromarray(out, "RGBA")
+
+
 def register_layers(layers, ref_img, name, tag, use_layer0):
     """Snap every returned layer back onto the input image (Banana sometimes returns a part zoomed or shifted).
     use_layer0: layer 0 is a full picture (crop passes) -> its transform is the fallback for weak layers."""
     import cv2
+    if not layers:
+        return [], []
     size = layers[0].size
     ref = np.asarray(ref_img.convert("RGB").resize(size, Image.LANCZOS))
     feats = _features(cv2.cvtColor(np.ascontiguousarray(ref), cv2.COLOR_RGB2GRAY))
     base = None
     if use_layer0:
-        l0 = layers[0].copy()
+        l0 = layers[0].convert("RGBA")
         l0.putalpha(255)
         base, _ = estimate_shift(l0, feats, size)
     out, report = [layers[0] if base is None else None], []
@@ -228,9 +351,7 @@ def register_layers(layers, ref_img, name, tag, use_layer0):
             elif not (0.25 < s < 4):
                 fixed, info = l, {"layer": i, "fix": "rejected", "scale": round(s, 3), "inliers": n}
             else:
-                src = np.asarray(l.convert("RGBA"))
-                fixed = Image.fromarray(cv2.warpAffine(src, M, size, flags=cv2.INTER_LANCZOS4,
-                                                       borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0)))
+                fixed = warp_rgba(l, M, size)
                 info = {"layer": i, "fix": used, "scale": round(s, 3), "dx": round(float(M[0, 2]), 1), "dy": round(float(M[1, 2]), 1), "inliers": n}
                 if abs(s - 1) > 0.02 or abs(M[0, 2]) > 8 or abs(M[1, 2]) > 8:
                     log(name, f"{tag} layer {i} re-registered: scale {s:.3f}, shift {M[0, 2]:.0f},{M[1, 2]:.0f} ({used}, {n} inliers)")
@@ -262,8 +383,8 @@ def robust_bbox(layer, lo=0.5, hi=99.5):
 
 
 def crop_square(src, cx, cy, side, out_px, fill):
+    side = max(1, int(round(side)))
     x0, y0 = int(round(cx - side / 2)), int(round(cy - side / 2))
-    side = int(round(side))
     canvas = Image.new("RGB", (side, side), fill)
     canvas.paste(src, (-x0, -y0))
     return canvas.resize((out_px, out_px), Image.LANCZOS), (x0, y0, side)
@@ -272,6 +393,7 @@ def crop_square(src, cx, cy, side, out_px, fill):
 def place(layer, box, size):
     """Resize a crop-pass layer back to box=(x0,y0,side) and paste on a transparent canvas of `size`."""
     x0, y0, side = box
+    side = max(1, int(round(side)))
     full = Image.new("RGBA", size, (0, 0, 0, 0))
     full.paste(layer.resize((side, side), Image.LANCZOS), (x0, y0))
     return full
@@ -301,6 +423,11 @@ def split_lr(layer, cx, half_window):
 
 
 def magenta_sheet(items, path, thumb=360):
+    if not items:
+        sheet = Image.new("RGB", (thumb, thumb + 18), "white")
+        ImageDraw.Draw(sheet).text((8, thumb // 2), "(no non-empty parts)", fill="black")
+        sheet.save(path, quality=88)
+        return
     cols = 6
     rows = (len(items) + cols - 1) // cols
     sheet = Image.new("RGB", (cols * thumb, rows * (thumb + 18)), "white")
@@ -317,16 +444,17 @@ def magenta_sheet(items, path, thumb=360):
 
 
 def process(src_path, name, out_root, sem, key, rear_required=True, corrected=None):
+    _require_imaging_deps()
     out = out_root / name
     raw = out / "raw"
-    src = Image.open(src_path)
-    if src.mode in ("RGBA", "LA", "P"):
-        src = src.convert("RGBA")
-        flat = Image.new("RGBA", src.size, (255, 255, 255, 255))
-        flat.alpha_composite(src)
-        src = flat.convert("RGB")
-    else:
-        src = src.convert("RGB")
+    with Image.open(src_path) as raw_src:
+        if raw_src.mode in ("RGBA", "LA", "P"):
+            rgba = raw_src.convert("RGBA")
+            flat = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            flat.alpha_composite(rgba)
+            src = flat.convert("RGB")
+        else:
+            src = raw_src.convert("RGB")
     W, H = src.size
     fill = bg_color(src)
     status = {"name": name, "source": str(src_path), "size": [W, H], "passes": {}}
@@ -339,9 +467,9 @@ def process(src_path, name, out_root, sem, key, rear_required=True, corrected=No
     padded = Image.new("RGB", (PW, PH), fill)
     padded.paste(src, (ox, oy))
     scale_in = min(1.0, 2752 / max(PW, PH))
-    p1_in = padded.resize((round(PW * scale_in), round(PH * scale_in)), Image.LANCZOS) if scale_in < 1 else padded
+    p1_in = padded.resize((max(1, round(PW * scale_in)), max(1, round(PH * scale_in))), Image.LANCZOS) if scale_in < 1 else padded
     t0 = time.time()
-    p1 = call_api(p1_in, PROMPTS["p1_body"], aspect, raw / "p1_body", 6, name, sem, key)
+    p1 = split_pass(p1_in, "p1_body", aspect, raw, 6, name, sem, key)
     p1, rep = register_layers(p1, p1_in, name, "p1_body", use_layer0=False)
     status["passes"]["p1_body"] = {"aspect": aspect, "registration": rep}
     p1_full = [l.resize((PW, PH), Image.LANCZOS).crop((ox, oy, ox + W, oy + H)) for l in p1]
@@ -355,13 +483,13 @@ def process(src_path, name, out_root, sem, key, rear_required=True, corrected=No
         raise RuntimeError(f"P1 head layer looks misplaced after registration: bbox {hb}")
     hw = hx1 - hx0
     hh = min(hy1 - hy0, 1.25 * hw)            # long side locks: keep the face end only
-    side = max(hw, hh) * 1.15
+    side = max(1.0, max(hw, hh) * 1.15)
     head_in, head_box = crop_square(src, (hx0 + hx1) / 2, hy0 + hh / 2, side, 1536, fill)
     status["head_box"] = head_box
 
     with ThreadPoolExecutor(2) as ex:
-        f2 = ex.submit(call_api, head_in, PROMPTS["p2_face"], "1:1", raw / "p2_face", 5, name, sem, key)
-        f3 = ex.submit(call_api, head_in, PROMPTS["p3_hair"], "1:1", raw / "p3_hair", 5, name, sem, key)
+        f2 = ex.submit(split_pass, head_in, "p2_face", "1:1", raw, 5, name, sem, key)
+        f3 = ex.submit(split_pass, head_in, "p3_hair", "1:1", raw, 5, name, sem, key)
         p2 = f2.result()
         p2, rep = register_layers(p2, head_in, name, "p2_face", use_layer0=True)
         status["passes"]["p2_face"] = {"registration": rep}
@@ -370,6 +498,7 @@ def process(src_path, name, out_root, sem, key, rear_required=True, corrected=No
         status["passes"]["p3_hair"] = {"registration": rep}
         p3_full = [place(l, head_box, (W, H)) for l in p3]
         if rear_required:
+            from check_rear_hair import inspect_rear_hair
             back = read_layer(corrected, 1) if corrected else p1_full[1]
             p1_full[1], check = inspect_rear_hair(back, p2_full[1], out, None if corrected else p3_full[4])
             status["rear_hair"] = check
@@ -386,11 +515,11 @@ def process(src_path, name, out_root, sem, key, rear_required=True, corrected=No
         if eb is None:
             raise RuntimeError("P2 eyes layer is empty")
         ex0, ey0, ex1, ey1 = eb
-        eside = max(ex1 - ex0, ey1 - ey0) * 1.4
+        eside = max(1.0, max(ex1 - ex0, ey1 - ey0) * 1.4)
         eyes_in, eye_box = crop_square(src, (ex0 + ex1) / 2, (ey0 + ey1) / 2, eside, 1536, fill)
         status["eye_box"] = eye_box
         status["eye_width_px_in_input"] = round((ex1 - ex0) / eside * 1536)
-        p4 = call_api(eyes_in, PROMPTS["p4_eyes"], "1:1", raw / "p4_eyes", 6, name, sem, key)
+        p4 = split_pass(eyes_in, "p4_eyes", "1:1", raw, 6, name, sem, key)
         p4, rep = register_layers(p4, eyes_in, name, "p4_eyes", use_layer0=True)
         status["passes"]["p4_eyes"] = {"registration": rep}
     # long side locks / braids run past the head crop: continue them with the P1 head layer outside the box
@@ -415,7 +544,7 @@ def process(src_path, name, out_root, sem, key, rear_required=True, corrected=No
 
     # ---- assemble final parts at canvas <= MAX_H tall
     k = min(1.0, MAX_H / H)
-    CW, CH = round(W * k), round(H * k)
+    CW, CH = max(1, round(W * k)), max(1, round(H * k))
     parts_dir, ref_dir = out / "parts", out / "reference"
     parts_dir.mkdir(parents=True, exist_ok=True)
     ref_dir.mkdir(parents=True, exist_ok=True)
@@ -465,45 +594,165 @@ def process(src_path, name, out_root, sem, key, rear_required=True, corrected=No
     magenta_sheet([(fn, im) for fn, im in finals if fn != "00_background"], out / "contact.jpg")
     status["parts"] = manifest
     status["seconds"] = round(time.time() - t0)
-    (out / "manifest.json").write_text(json.dumps(status, ensure_ascii=False, indent=1), encoding="utf-8")
+    _atomic_write_bytes(
+        out / "manifest.json",
+        json.dumps(status, ensure_ascii=False, indent=1).encode("utf-8"),
+    )
     log(name, f"REVIEW {len(finals)} parts, diff char {status['restack_diff_character']}, {status['seconds']}s")
     return status
 
 
-def collect(src, exclude=()):
+_WIN_RESERVED = {
+    "con", "prn", "aux", "nul",
+    *(f"com{i}" for i in range(1, 10)),
+    *(f"lpt{i}" for i in range(1, 10)),
+}
+
+
+def sanitize_name(parts):
+    """Build a cross-platform directory slug preserving Unicode letters (e.g. CJK) and ASCII identifiers."""
+    raw = unicodedata.normalize("NFC", "-".join(parts)).lower()
+    cleaned = unicodedata.normalize("NFC", re.sub(r"[^\w.-]+", "-", raw).strip(".-"))
+    if not cleaned:
+        return "image"
+    if cleaned.split(".")[0] in _WIN_RESERVED:
+        return f"_{cleaned}"
+    return cleaned
+
+
+def _is_within(path, parent):
+    try:
+        path.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def collect(src, exclude=(), out_root=None):
     src = pathlib.Path(src)
-    files = [src] if src.is_file() else sorted(p for p in src.rglob("*") if p.is_file())
+    clean_exclude = [
+        unicodedata.normalize("NFC", w).strip().lower()
+        for w in exclude
+        if w and w.strip()
+    ]
+    if src.is_file():
+        files = [src]
+    else:
+        src_resolved = src.resolve()
+        skip_dir = None
+        if out_root is not None:
+            out_resolved = pathlib.Path(out_root).resolve()
+            if out_resolved != src_resolved and _is_within(out_resolved, src_resolved):
+                skip_dir = out_resolved
+        files = []
+        for dirpath, dirnames, filenames in os.walk(src):
+            cur = pathlib.Path(dirpath)
+            if skip_dir is not None:
+                dirnames[:] = [
+                    d for d in sorted(dirnames)
+                    if not _is_within((cur / d).resolve(), skip_dir)
+                ]
+            else:
+                dirnames.sort()
+            for fname in sorted(filenames):
+                fp = cur / fname
+                if skip_dir is not None and _is_within(fp.resolve(), skip_dir):
+                    continue
+                files.append(fp)
+        files.sort()
     items = []
+    used = set()
     for p in files:
         if p.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp"):
             continue
         rel = p.relative_to(src).with_suffix("") if src.is_dir() else pathlib.Path(p.stem)
-        name = re.sub(r"[^A-Za-z0-9._-]+", "-", "-".join(rel.parts)).strip("-").lower() or "image"
-        if any(w.lower() in name for w in exclude):
+        base = sanitize_name(rel.parts)
+        raw_rel_lower = unicodedata.normalize("NFC", "/".join(rel.parts)).lower()
+        if any(w in base or w in raw_rel_lower for w in clean_exclude):
             continue
+        name = base
+        suffix_idx = 2
+        while name in used:
+            name = f"{base}-{suffix_idx}"
+            suffix_idx += 1
+        used.add(name)
         items.append((p, name))
     return items
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Split character layers and inspect hidden rear hair.")
-    parser.add_argument("chars", type=pathlib.Path)
-    parser.add_argument("out_root", type=pathlib.Path)
-    parser.add_argument("--workers", type=int, default=8)
-    parser.add_argument("--only")
-    parser.add_argument("--exclude", default="")
-    parser.add_argument("--no-rear-hair", default="", help="Comma-separated names with intentionally exposed background behind the face")
+def _positive_int(value):
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {value!r}")
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be >= 1")
+    return n
+
+
+def _split_csv(raw):
+    if raw is None:
+        return None
+    return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Batch-split anime character art into Live2D starter parts with Nano Banana 3.",
+    )
+    parser.add_argument("chars", type=pathlib.Path, help="Input image file or folder of images")
+    parser.add_argument("out_root", type=pathlib.Path, help="Output directory")
+    parser.add_argument(
+        "--workers",
+        type=_positive_int,
+        default=8,
+        help="Maximum concurrent API calls (default: 8, must be >= 1)",
+    )
+    parser.add_argument(
+        "--only",
+        default=None,
+        help="Comma-separated output names to run (case-insensitive)",
+    )
+    parser.add_argument(
+        "--exclude",
+        default=None,
+        help="Comma-separated substrings to skip (case-insensitive)",
+    )
+    parser.add_argument("--no-rear-hair", default="", help="Comma-separated names with intentionally visible background behind the face")
     parser.add_argument("--rear-hair", type=pathlib.Path, help="Corrected full rear layer at source resolution, single character only")
-    args = parser.parse_args()
-    chars, out_root, workers = args.chars, args.out_root, args.workers
-    if workers < 1:
-        parser.error("--workers must be positive")
-    only = set(args.only.split(",")) if args.only else None
-    exclude = args.exclude.split(",")
-    exceptions = set(args.no_rear_hair.split(","))
-    items = [(p, n) for p, n in collect(chars, exclude) if not only or n in only]
-    if args.rear_hair and (len(items) != 1 or args.no_rear_hair or not args.rear_hair.is_file()):
-        parser.error("--rear-hair needs an existing PNG and exactly one character with rear hair")
+    ns = parser.parse_args(argv)
+    only_tokens = _split_csv(ns.only)
+    ns.only = (
+        {unicodedata.normalize("NFC", t).lower() for t in only_tokens}
+        if ns.only is not None
+        else None
+    )
+    ns.exclude = [
+        unicodedata.normalize("NFC", t).lower()
+        for t in (_split_csv(ns.exclude) or [])
+    ]
+    return ns
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    if _MISSING_IMG_DEP is not None:
+        sys.exit(f"Missing dependency: {_MISSING_IMG_DEP}. Install scripts/nb3-batch-split/requirements.txt first.")
+    chars, out_root = args.chars, args.out_root
+    if not chars.exists():
+        sys.exit(f"Input path not found: {chars}")
+    if out_root.exists() and not out_root.is_dir():
+        sys.exit(f"Output path exists and is not a directory: {out_root}")
+    if chars.is_dir() and out_root.resolve() == chars.resolve():
+        sys.exit("Output directory cannot be the same as the input folder.")
+    workers, only, exclude = args.workers, args.only, args.exclude
+    items = [(p, n) for p, n in collect(chars, exclude, out_root=out_root) if only is None or n in only]
+    exceptions = {unicodedata.normalize("NFC", t).lower() for t in _split_csv(args.no_rear_hair)}
+    if args.rear_hair and (len(items) != 1 or exceptions or not args.rear_hair.is_file()):
+        sys.exit("--rear-hair needs an existing PNG and exactly one character with rear hair")
+    if not items:
+        print("0 images matched; nothing to do.", flush=True)
+        return
     out_root.mkdir(parents=True, exist_ok=True)
     key = os.environ.get("GEMINI_API_KEY")
     sem = threading.Semaphore(workers)
@@ -513,19 +762,29 @@ def main():
     def run(item):
         p, n = item
         try:
-            results[n] = process(p, n, out_root, sem, key, n not in exceptions, args.rear_hair)
+            options = {}
+            if n in exceptions:
+                options["rear_required"] = False
+            if args.rear_hair:
+                options["corrected"] = args.rear_hair
+            res = process(p, n, out_root, sem, key, **options)
         except Blocked as e:
             log(n, f"BLOCKED by content filter: {e}")
-            results[n] = {"name": n, "error": "blocked", "detail": str(e)}
+            res = {"name": n, "error": "blocked", "detail": str(e)}
         except Exception as e:
             log(n, f"FAILED: {e}")
             traceback.print_exc()
-            results[n] = {"name": n, "error": "failed", "detail": str(e)}
+            res = {"name": n, "error": "failed", "detail": str(e)}
+        with LOCK:
+            results[n] = res
 
-    with ThreadPoolExecutor(min(workers, len(items) or 1)) as ex:
+    with ThreadPoolExecutor(max(1, min(len(items), workers))) as ex:
         list(ex.map(run, items))
-    summary = [{"name": n, **{k: v for k, v in r.items() if k in ("error", "detail", "rear_hair", "restack_diff_character", "seconds")}} for n, r in sorted(results.items())]
-    (out_root / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
+    summary = [{"name": n, **({k: v for k, v in r.items() if k in ("error", "detail", "rear_hair", "restack_diff_character", "seconds")})} for n, r in sorted(results.items())]
+    _atomic_write_bytes(
+        out_root / "summary.json",
+        json.dumps(summary, ensure_ascii=False, indent=1).encode("utf-8"),
+    )
     ok = sum(1 for s in summary if "error" not in s)
     print(f"finished: {ok}/{len(summary)} ready for visual review", flush=True)
     if not summary or ok != len(summary):
