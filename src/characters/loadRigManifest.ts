@@ -32,22 +32,21 @@ function freezeRig<T>(value: T): T {
   return value;
 }
 
-interface Read {
+interface PendingRead {
   controller: AbortController;
   result: Promise<LoadedRig>;
   readers: number;
-  loaded?: LoadedRig;
 }
 
 // Registry identity keeps each packaged revision separate. Never retain remote or development files.
-const packaged = new WeakMap<CharacterPack, Read>();
+const packaged = new WeakMap<CharacterPack, PendingRead | LoadedRig>();
 
 export async function loadRigManifest(pack: CharacterPack, signal?: AbortSignal, url = pack.rigUrl): Promise<LoadedRig> {
   signal?.throwIfAborted();
   if (pack.remoteSource || import.meta.hot || url !== pack.rigUrl) return fetchRig(pack, url, signal);
 
   let read = packaged.get(pack);
-  if (read?.loaded) return read.loaded;
+  if (read && 'manifest' in read) return read;
   if (!read) {
     const controller = new AbortController();
     const result = fetchRig(pack, url, controller.signal).then(freezeRig);
@@ -65,10 +64,11 @@ export async function loadRigManifest(pack: CharacterPack, signal?: AbortSignal,
       result.then(resolve, reject);
     }) : await result;
     signal?.throwIfAborted();
-    return read.loaded = data;
+    packaged.set(pack, data);
+    return data;
   } finally {
     if (abort) signal?.removeEventListener('abort', abort);
-    if (!--read.readers && !read.loaded) {
+    if (!--read.readers && packaged.get(pack) === read) {
       packaged.delete(pack);
       read.controller.abort();
     }
