@@ -1,6 +1,6 @@
 # Nano Banana 3 批量拆件模板 · Batch Split Template
 
-把**已经画好的全身立绘**（不需要先重画成 3:4 正面母版）批量拆成 Live2D 起步部件。每张图调用 4 次 Nano Banana 3，得到约 22 个整画布透明 PNG，按文件名顺序叠起来就是原图，文件名对应本仓库的部件 ID。
+`nb3-live2d-studio` Skill 的 Phase 1 默认先跑这一步：把母版或**已经画好的全身立绘**批量拆成 Live2D 起步部件，剩下的部件再按 47 件规范单件补。每张图调用 4 次 Nano Banana 3，得到约 22 个整画布透明 PNG，按文件名顺序叠起来就是原图，文件名对应本仓库的部件 ID。
 
 2026-12-12 实测：17 张 AI 娘全身立绘（1152×2048 到 2144×3840，14 个角色），17 张全部跑完，每张 20–22 个部件，叠回原图的色差（角色范围内每通道平均，0–255）为 3.9–9.8，8 路并发约 30 分钟。
 
@@ -36,7 +36,18 @@ P1 → P2、P3 同时跑 → P4；不同的图之间完全并行。
 1. **自动配准**：模型经常把某一层整体放大、挪位（实测 17 张里有 3 张的头部层被放大 2–3 倍），按它裁就会裁到身体上。脚本每轮都用 SIFT 特征点把每一层拉回原位，记录写进 `manifest.json`。
 2. **长鬓发补全**：垂到胸前的鬓发、麻花辫会被头部裁切截断。脚本用 P1 头部层里框外的那一截，接到两侧鬓发层下面。
 
+## 重绘（补画）规则
+
+- **看得见的不重画**：每轮提示词开头都要求位置、比例、线条、颜色和原图一致，原图里看得见的部分不准重画、不准改画风。
+- **被挡住的补完整**：后发补全被头、身体和手臂挡住的部分，身体补出被头发、手臂挡住的脖子、肩膀和躯干，手臂补出被头发挡住的肩膀，脸底去掉五官和头发后把额头、太阳穴和脸颊补成干净皮肤，虹膜补成完整的圆（高光处补虹膜色），鬓发从发根补到发梢，眉毛和上睫毛补出被刘海挡住的部分。
+- **建议但还没写进提示词、没实测**：切口两边略微重叠延长、不要平口（刘海和鬓发、头和脖子、手臂和身体，以及之后单件再拆的地方）；脖子往下巴里多补一段；脸底在鼻子和嘴的位置也补上皮肤（换嘴型时需要）；长期被盖住的区域可以涂阴影色；要保留的落影要明说“阴影本身就是要保留的部件”。需要时加进 `prompts/*.txt`，先拿 2–3 张图试。
+- **验收**：叠回色差只量得到看得见的部分，补画错了它测不出来。要看 `contact.jpg` 里每个部件补画的地方（线断没断、颜色和花纹对不对、裁切边是不是一刀切），再看 `compare.jpg` 有没有东西丢了或变色。
+
+详细见模板文档第 6 节。
+
 ## 输出
+
+每张图 4 次调用共返回 21 层，整理成 **22 个文件 = 21 个角色部件 + 1 张背景**；空层不出文件：没有头饰少 1 个，拆左右的层（比如很淡的下睫毛）空了少 2 个。17 张实测每张 20–22 个文件，更少也可能。
 
 ```
 out/split/<图名>/
@@ -51,4 +62,4 @@ out/split/<图名>/
 
 ## English
 
-Batch-split finished full-body character art into ~22 registered, full-canvas Live2D starter parts with four Nano Banana 3 calls per image (body → face ∥ hair → eyes). Every layer is snapped back with SIFT because the model often returns parts zoomed or shifted; long side locks are continued from the body pass. Set `GEMINI_API_KEY`, install `requirements.txt`, run `python scripts/nb3-batch-split/batch_split.py <image-or-folder> out/split`. Rules and the part-ID mapping: [nb3-batch-split-template.md](../../.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md).
+Default first step of the skill's Phase 1. Batch-split the master sheet or finished full-body character art into ~22 registered, full-canvas Live2D starter parts with four Nano Banana 3 calls per image (body → face ∥ hair → eyes). Every layer is snapped back with SIFT because the model often returns parts zoomed or shifted; long side locks are continued from the body pass. Set `GEMINI_API_KEY`, install `requirements.txt`, run `python scripts/nb3-batch-split/batch_split.py <image-or-folder> out/split`. Rules and the part-ID mapping: [nb3-batch-split-template.md](../../.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md).

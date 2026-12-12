@@ -40,7 +40,6 @@ import {
   Ribbon,
 } from 'lucide-react';
 import { SAR_CARD_COPY } from '../sarCard/sarCardI18n';
-import type { SarItem } from '../sarCard/sarPresets';
 import {
   EXPRESSION_PRESETS,
   VOWEL_PRESETS,
@@ -138,10 +137,6 @@ interface MobileStudioChromeProps {
   onToggleHoloCard?: () => void;
   sarCardOpen?: boolean;
   onToggleSarCard?: () => void;
-  onOpenSarCard?: (itemId?: string) => void;
-  sarRemoteItems?: readonly SarItem[];
-  onLoadPackageRepo?: (spec: string) => Promise<boolean>;
-  loadingPackageRepo?: boolean;
   onlineLabel: string | null;
   // Expressions & vowels
   activeExpressionId: string;
@@ -249,10 +244,6 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   onToggleHoloCard,
   sarCardOpen = false,
   onToggleSarCard,
-  onOpenSarCard,
-  sarRemoteItems,
-  onLoadPackageRepo,
-  loadingPackageRepo,
   onlineLabel,
   activeExpressionId,
   onSelectExpression,
@@ -808,13 +799,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
       </div>
 
       {!activeSheet && !holoCardOpen && (
-        <WorkshopShelf
-          placement="mobile"
-          onOpenSarCard={onOpenSarCard}
-          sarRemoteItems={sarRemoteItems}
-          onLoadPackageRepo={onLoadPackageRepo}
-          loadingPackageRepo={loadingPackageRepo}
-        />
+        <WorkshopShelf placement="mobile" />
       )}
 
       {/* 3. Quick Floating Mode Switcher Pill (visible when no bottom sheet is open) */}
