@@ -1,0 +1,24 @@
+# 角色渲染基准
+
+在候选仓库根目录执行，Node 24，先按锁文件安装依赖。脚本用候选仓库的 esbuild 对两版源码作相同的生产压缩。测试依赖为 Playwright 与其 Chromium，开发服务器和摄像头均不需要。
+
+```sh
+npm ci
+npm install --no-save --package-lock=false playwright@1.62.1
+npx playwright install chromium
+node scripts/benchmark-live2d/run.mjs --quick --pack langcore --size 1280x720 --out smoke.json
+node scripts/benchmark-live2d/run.mjs --base ../baseline --candidate . --parts 300 --size 1920x1080 --out paired.json
+node scripts/benchmark-live2d/run.mjs --quick --live --parts all --size 1920x1080 --out all-live.json
+```
+
+已有独立依赖时，可把 `PLAYWRIGHT_ENTRY` 设为其 `playwright/index.mjs` 入口，将 `PLAYWRIGHT_BROWSERS_PATH` 指向已安装的浏览器缓存。每次使用全新结果文件，目录须存在。仅在回环地址提供本次加载的贴图。
+
+- `--base` 省略时单测候选版。传入基线时，两侧共用基线的绑定、图层、默认参数和元音表。报告记录素材与编译产物哈希。测试经过修改的绑定时另做候选版单测。
+- `--catalog` 可指定独立素材根目录。按原仓库布局放置 `src/characters/<id>/pack.json`、`public/characters/<id>/rig.json` 和图层。配合 `--pack <id>` 测单个高层数模型，原生与候选读取完全相同的输入。只在本地使用有权限的素材。
+- `--pack` 精确选择一个包。也可用 `--parts 47|300|600|1000|all` 选取按顺序排列的不同角色，累计到指定部件数或全部加载。默认使用第一个包。多角色的独立 WebGL2 画布平铺于一个窗口，像素数之和等于指定尺寸。超过 12 个角色会显式设置 Chromium 的 `--max-active-webgl-contexts`。部件总数包括按原绑定隐藏的层。单个商业模型的容量需要用该模型另测。
+- `--mode mixed` 默认包含头身、视线、单眨和双眨、口型、手臂与物理。可改为 `idle` 只运行物理与呼吸，或 `blink`、`static` 分别隔离眨眼、静态绘制。部分尾巴和道具效果依照渲染器自身的墙钟时间变化。
+- 正式离线测量每版预热 120 帧，每轮固定步长 1/60 秒，运行 3,600 帧，按基线、候选交替 5 轮。每个上下文在结束时同步读回像素。时间包含输入应用、物理、变形、绘制提交和末帧 GPU 同步。首末完整像素摘要另计。报告离线吞吐、中位用时及范围。可用 `--frames` 和 `--pairs` 调整。快速检查 `--quick` 预热 30 帧，仅跑 120 帧、1 轮。
+- `--live` 按浏览器实际回调间隔推进物理，记录回调频率、P95、P99 和原始间隔。此结果受主线程和刷新率限制。离线吞吐和回调频率均不能代表显示器实际呈现帧数或 OBS 编码成绩。
+- 两种模式都先在独立页面运行 120 帧固定步长分析，记录绘制次数、索引数、顶点缓冲上传次数与字节、纹理绑定次数。每个计时轮使用全新页面，无计数包装。检查画布尺寸、每个角色的透明输出、混合动作前后像素变化及 WebGL 错误。跨版本画面是否等效需配合视觉回归确认。
+
+正式比较须复核运行环境、实际工作量和输出画质。差异小于轮间波动时记录为无法区分。脚本只测渲染器和物理，完整 Studio、摄像头推理、OBS 和游戏同跑需单独验收。
