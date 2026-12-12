@@ -297,25 +297,118 @@ export function probeImageDimensions(url: string): Promise<{ width: number; heig
   });
 }
 
+/**
+ * Maps a validated GitHub raw accessory PNG URL to its jsDelivr mirror (and vice versa)
+ * so transient rate limits (HTTP 429) or CDN hiccups on one host never falsely expire a worn accessory.
+ */
+export function getAlternateGitHubAccessoryUrl(rawUrl: string): string | null {
+  if (!isAllowedRemoteAccessoryUrl(rawUrl)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  const segs = parsed.pathname.split('/').filter(Boolean);
+
+  let owner = '';
+  let repo = '';
+  let ref = '';
+  let relPath = '';
+  let targetHost: 'raw' | 'jsdelivr' | null = null;
+
+  if (parsed.hostname === 'raw.githubusercontent.com') {
+    // /<owner>/<repo>/<ref...>/assets/<file>.png — search after owner/repo/ref[0] so owner/repo named "assets" still parses
+    const assetsSegIdx = segs.findIndex((s, i) => i >= 3 && s.toLowerCase() === 'assets');
+    if (assetsSegIdx < 3) return null;
+    owner = segs[0];
+    repo = segs[1];
+    ref = segs.slice(2, assetsSegIdx).join('/');
+    relPath = segs.slice(assetsSegIdx).join('/');
+    targetHost = 'jsdelivr';
+  } else if (parsed.hostname === 'cdn.jsdelivr.net' && segs[0] === 'gh' && segs.length >= 4) {
+    // /gh/<owner>/<repo>@<ref...>/assets/<file>.png
+    owner = segs[1];
+    const atIdx = segs[2].indexOf('@');
+    if (atIdx <= 0) return null;
+    const assetsSegIdx = segs.findIndex((s, i) => i >= 3 && s.toLowerCase() === 'assets');
+    if (assetsSegIdx < 3) return null;
+    repo = segs[2].slice(0, atIdx);
+    const refFirst = segs[2].slice(atIdx + 1);
+    ref = [refFirst, ...segs.slice(3, assetsSegIdx)].filter(Boolean).join('/');
+    relPath = segs.slice(assetsSegIdx).join('/');
+    targetHost = 'raw';
+  } else {
+    return null;
+  }
+
+  if (
+    !GITHUB_OWNER_RE.test(owner) ||
+    !GITHUB_REPO_RE.test(repo) ||
+    repo === '.' ||
+    repo === '..' ||
+    !GITHUB_REF_RE.test(ref) ||
+    ref.includes('..') ||
+    ref.includes('//') ||
+    ref.startsWith('/') ||
+    ref.endsWith('/') ||
+    !isSafeAccessoryAssetPath(relPath)
+  ) {
+    return null;
+  }
+
+  const candidate =
+    targetHost === 'jsdelivr'
+      ? `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${ref}/${relPath}`
+      : `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${relPath}`;
+
+  return isAllowedRemoteAccessoryUrl(candidate) ? candidate : null;
+}
+
+async function isAccessoryUrlReachable(
+  url: string,
+  fetchImpl: typeof fetch,
+  probeImpl: (src: string) => Promise<{ width: number; height: number }>
+): Promise<boolean> {
+  try {
+    const res = await fetchImpl(url, { method: 'HEAD' });
+    if (res.ok) return true;
+    // Do not retry the same host with an Image GET when explicitly rate-limited or server-errored
+    if (res.status === 429 || res.status >= 500) return false;
+  } catch {
+    // Fallback to image probe if HEAD is blocked by CORS
+  }
+  try {
+    await probeImpl(url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Filters out remote accessories whose PNG URL is no longer reachable so a broken repo never breaks Studio. */
-export async function filterLoadableAccessories(worn: readonly WornAccessory[]): Promise<WornAccessory[]> {
+export async function filterLoadableAccessories(
+  worn: readonly WornAccessory[],
+  deps?: {
+    fetchImpl?: typeof fetch;
+    probeImpl?: (src: string) => Promise<{ width: number; height: number }>;
+  }
+): Promise<WornAccessory[]> {
   if (worn.length === 0) return [];
+  const fetchImpl = deps?.fetchImpl ?? fetch;
+  const probeImpl = deps?.probeImpl ?? probeImageDimensions;
   const results = await Promise.all(
     worn.map(async (item) => {
       if (item.src.startsWith('blob:')) return item;
       if (!isAllowedRemoteAccessoryUrl(item.src)) return null;
-      try {
-        const res = await fetch(item.src, { method: 'HEAD' });
-        if (res.ok) return item;
-      } catch {
-        // Fallback to image probe if HEAD is blocked by CORS
-      }
-      try {
-        await probeImageDimensions(item.src);
+      if (await isAccessoryUrlReachable(item.src, fetchImpl, probeImpl)) {
         return item;
-      } catch {
-        return null;
       }
+      const mirror = getAlternateGitHubAccessoryUrl(item.src);
+      if (mirror && (await isAccessoryUrlReachable(mirror, fetchImpl, probeImpl))) {
+        return { ...item, src: mirror };
+      }
+      return null;
     })
   );
   return results.filter((x): x is WornAccessory => x !== null);

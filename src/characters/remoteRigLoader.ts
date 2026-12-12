@@ -51,9 +51,20 @@ export function buildRigLoadSources(pack: CharacterPack): RigLoadAttemptSource[]
   return sources;
 }
 
+function formatErrorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function isDeterministicRendererError(err: unknown): boolean {
+  return err instanceof Error && /Mesh exceeds the WebGL index limit/i.test(err.message);
+}
+
 /**
  * Fetches `rig.json`, parses it, optionally augments/transforms it, and uploads it into a renderer,
- * retrying the paired fallback CDN origin if either the manifest fetch or texture loading fails.
+ * retrying the paired fallback CDN origin only on fetch/decode or texture load failures.
+ * Deterministic `parseRigManifest` / `prepareManifest` / mesh-limit errors are rethrown immediately
+ * so invalid manifests never silently fall back to an older cached CDN snapshot or have their
+ * error overwritten by a fallback network error.
  */
 export async function loadCharacterRigWithFallback<
   TManifest extends ParsedRigManifest = ParsedRigManifest,
@@ -69,13 +80,15 @@ export async function loadCharacterRigWithFallback<
   const isAborted = () => Boolean(signal?.aborted || shouldAbort?.());
   const sources = buildRigLoadSources(pack);
   let lastRawJson: { url: string; json: unknown } | null = null;
-  let lastError: unknown = new Error('No rig load sources available');
+  const errors: unknown[] = [];
 
   for (let i = 0; i < sources.length; i++) {
     if (isAborted()) return null;
     const source = sources[i];
+
+    // 1. Fetch & decode JSON (recoverable across CDN origins)
+    let rawJson: unknown;
     try {
-      let rawJson: unknown;
       if (lastRawJson && lastRawJson.url === source.rigUrl) {
         rawJson = lastRawJson.json;
       } else {
@@ -87,23 +100,50 @@ export async function loadCharacterRigWithFallback<
         rawJson = (await res.json()) as unknown;
         lastRawJson = { url: source.rigUrl, json: rawJson };
       }
-      if (isAborted()) return null;
-
-      const baseData = parseRigManifest(rawJson, pack.id, source.parseOptions);
-      const manifest = prepareManifest
-        ? await prepareManifest(baseData)
-        : (baseData as TManifest);
-      if (isAborted()) return null;
-
-      await loadIntoRenderer(manifest);
-      if (isAborted()) return null;
-
-      return { baseData, manifest };
     } catch (err) {
       if (isAborted()) return null;
-      lastError = err;
+      errors.push(err);
+      continue;
     }
+    if (isAborted()) return null;
+
+    // 2. Deterministic rig parsing & validation — throw immediately without switching CDNs
+    const baseData = parseRigManifest(rawJson, pack.id, source.parseOptions);
+    let manifest: TManifest;
+    try {
+      manifest = prepareManifest
+        ? await prepareManifest(baseData)
+        : (baseData as TManifest);
+    } catch (err) {
+      if (isAborted()) return null;
+      throw err;
+    }
+    if (isAborted()) return null;
+
+    // 3. Texture loading & WebGL upload (recoverable across CDN origins)
+    try {
+      await loadIntoRenderer(manifest);
+    } catch (err) {
+      if (isAborted()) return null;
+      if (isDeterministicRendererError(err)) throw err;
+      errors.push(err);
+      continue;
+    }
+    if (isAborted()) return null;
+
+    return { baseData, manifest };
   }
 
-  throw lastError;
+  if (errors.length === 0) {
+    throw new Error('No rig load sources available');
+  }
+  if (errors.length === 1) {
+    throw errors[0];
+  }
+  const primaryMsg = formatErrorMessage(errors[0]);
+  const fallbackMsg = formatErrorMessage(errors[errors.length - 1]);
+  if (fallbackMsg === primaryMsg) {
+    throw errors[0];
+  }
+  throw new Error(`${primaryMsg} (fallback failed: ${fallbackMsg})`);
 }

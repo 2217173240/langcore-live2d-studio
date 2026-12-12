@@ -3,6 +3,8 @@ import test from 'node:test';
 import {
   TEMPLATE_REPO_SPEC,
   buildRepoBaseUrls,
+  filterLoadableAccessories,
+  getAlternateGitHubAccessoryUrl,
   isAllowedRemoteAccessoryUrl,
   isSafeAccessoryAssetPath,
   parseAccessoriesManifest,
@@ -145,4 +147,64 @@ test('serializeWorn and parseWorn round-trip remote GitHub PNG accessories and d
   assert.equal(parsed[0].key, '0123456789abcdef');
   assert.equal(parsed[0].src, remoteSrc);
   assert.equal(parsed[0].name, 'Octocat Headband');
+});
+
+test('getAlternateGitHubAccessoryUrl mirrors raw <-> jsDelivr and filterLoadableAccessories recovers from 429 without expiring worn items', async () => {
+  const rawUrl = 'https://raw.githubusercontent.com/Misakago/demo/feat/hats/assets/bow.png';
+  const jsdUrl = 'https://cdn.jsdelivr.net/gh/Misakago/demo@feat/hats/assets/bow.png';
+  assert.equal(getAlternateGitHubAccessoryUrl(rawUrl), jsdUrl);
+  assert.equal(getAlternateGitHubAccessoryUrl(jsdUrl), rawUrl);
+  // Owner or repo literally named "assets" must not confuse the /assets/ path split
+  assert.equal(
+    getAlternateGitHubAccessoryUrl('https://raw.githubusercontent.com/assets/assets/main/assets/hat.png'),
+    'https://cdn.jsdelivr.net/gh/assets/assets@main/assets/hat.png'
+  );
+  assert.equal(
+    getAlternateGitHubAccessoryUrl('https://cdn.jsdelivr.net/gh/assets/assets@feat/hats/assets/hat.png'),
+    'https://raw.githubusercontent.com/assets/assets/feat/hats/assets/hat.png'
+  );
+  assert.equal(getAlternateGitHubAccessoryUrl('https://evil.example/assets/bow.png'), null);
+
+  const worn = [
+    {
+      key: '1111111111111111',
+      libraryId: null,
+      name: 'Rate-limited Bow',
+      anchor: 'head',
+      placement: { x: 0, y: 0, size: 1 },
+      src: rawUrl,
+      width: 128,
+      height: 128,
+    },
+    {
+      key: '2222222222222222',
+      libraryId: null,
+      name: 'Deleted Hat',
+      anchor: 'head',
+      placement: { x: 0, y: 0, size: 1 },
+      src: 'https://raw.githubusercontent.com/Misakago/demo/main/assets/deleted.png',
+      width: 128,
+      height: 128,
+    },
+  ];
+
+  const probeCalls = [];
+  const kept = await filterLoadableAccessories(worn, {
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u === rawUrl) return { ok: false, status: 429 };
+      if (u === jsdUrl) return { ok: true, status: 200 };
+      return { ok: false, status: 404 };
+    },
+    probeImpl: async (url) => {
+      probeCalls.push(url);
+      throw new Error('image failed');
+    },
+  });
+
+  // Rate-limited item switches to jsDelivr mirror cleanly without calling probeImpl on the 429 host
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].key, '1111111111111111');
+  assert.equal(kept[0].src, jsdUrl);
+  assert.equal(probeCalls.includes(rawUrl), false);
 });

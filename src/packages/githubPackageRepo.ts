@@ -38,12 +38,91 @@ function cleanText(raw: unknown, maxLen: number): string {
   return raw.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, maxLen);
 }
 
+const FULL_COMMIT_SHA_RE = /^[0-9a-f]{40}$/i;
+const GIT_NULL_SHA = '0000000000000000000000000000000000000000';
+const REF_RESOLVER_TIMEOUT_MS = 3_000;
+
+export interface FetchGitHubPackageOptions {
+  /** Override base URL for `/api/github-ref` (defaults to same-origin in browsers; disabled in Node). */
+  refResolverBaseUrl?: string;
+  /** Disable `/api/github-ref` resolution explicitly (forces floating-ref direct CDN loading). */
+  disableRefResolver?: boolean;
+}
+
+/**
+ * Resolves a floating GitHub branch/ref to an immutable 40-char commit SHA via the Worker's
+ * `/api/github-ref` helper so manifests and bulk PNGs can load coherently from jsDelivr `@<sha>`
+ * without hitting `raw.githubusercontent.com` anonymous rate limits. Returns `null` cleanly on
+ * static builds or transient errors so callers fall back to direct same-origin loading.
+ */
+export async function resolveFloatingRefCommitSha(
+  repo: ParsedGitHubRepo,
+  fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal,
+  options?: FetchGitHubPackageOptions
+): Promise<string | null> {
+  if (isPinnedGitRef(repo.ref) || options?.disableRefResolver) return null;
+  let endpointPrefix: string | null = null;
+  if (typeof options?.refResolverBaseUrl === 'string' && options.refResolverBaseUrl.trim()) {
+    endpointPrefix = `${options.refResolverBaseUrl.replace(/\/+$/, '')}/api/github-ref`;
+  } else if (
+    typeof globalThis.location?.origin === 'string' &&
+    /^https?:\/\//i.test(globalThis.location.origin)
+  ) {
+    endpointPrefix = '/api/github-ref';
+  }
+  if (!endpointPrefix) return null;
+
+  const params = new URLSearchParams({
+    owner: repo.owner,
+    repo: repo.repo,
+    ref: repo.ref,
+  });
+  const url = `${endpointPrefix}?${params.toString()}`;
+
+  const controller = new AbortController();
+  const onParentAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) return null;
+    signal.addEventListener('abort', onParentAbort, { once: true });
+  }
+  const timeoutId = setTimeout(() => controller.abort(), REF_RESOLVER_TIMEOUT_MS);
+  try {
+    const res = await fetchImpl(url, { signal: controller.signal });
+    if (!res.ok) {
+      void res.body?.cancel?.().catch?.(() => {});
+      return null;
+    }
+    const contentType = (res.headers?.get?.('content-type') ?? '').toLowerCase();
+    if (contentType && !contentType.includes('application/json')) {
+      void res.body?.cancel?.().catch?.(() => {});
+      return null;
+    }
+    const data = (await res.json()) as unknown;
+    if (
+      isRecord(data) &&
+      typeof data.sha === 'string' &&
+      FULL_COMMIT_SHA_RE.test(data.sha) &&
+      data.sha !== GIT_NULL_SHA
+    ) {
+      return data.sha.toLowerCase();
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onParentAbort);
+  }
+}
+
 /**
  * Smart CDN ordering:
- * - Pinned tags / commit SHAs: jsDelivr multi-CDN first (immutable global cache + CORS), raw fallback.
- * - Floating branches (e.g. main): raw.githubusercontent.com first for BOTH manifests and assets so
- *   manifests and PNG textures stay on the same origin and ~5-min TTL instead of mixing fresh raw
- *   manifests with 12h-edge / 7d-browser cached jsDelivr branch PNGs; jsDelivr remains fallback.
+ * - Pinned tags / commit SHAs (including floating branches resolved via `/api/github-ref`):
+ *   jsDelivr multi-CDN first (immutable global cache + CORS + no raw 429), raw fallback.
+ * - Unresolved floating branches (e.g. main on static builds without `/api/github-ref`):
+ *   raw.githubusercontent.com first for BOTH manifests and assets so manifests and PNG textures
+ *   stay on the same origin and ~5-min TTL; jsDelivr remains fallback.
  */
 export function buildSmartRepoBaseUrls(
   repo: ParsedGitHubRepo,
@@ -111,6 +190,8 @@ export function parseRemoteCharacterPack(
   raw: unknown,
   opts: {
     repo: ParsedGitHubRepo;
+    /** Effective git ref used for CDN fetches (e.g. a resolved commit SHA for a floating branch). */
+    fetchRef?: string;
     packPath: string;
     manifestBaseUrl: string;
     assetBaseUrl: string;
@@ -284,7 +365,7 @@ export function parseRemoteCharacterPack(
       assetBaseUrl: fullAssetBaseUrl,
       fallbackAssetBaseUrl: fullFallbackAssetBaseUrl,
       fallbackRigUrl,
-      isFloatingRef: !isPinnedGitRef(opts.repo.ref),
+      isFloatingRef: !isPinnedGitRef(opts.fetchRef ?? opts.repo.ref),
     },
   };
 }
@@ -299,12 +380,15 @@ function throwIfAborted(signal?: AbortSignal): void {
 async function fetchJsonWithFallback(
   urls: readonly string[],
   fetchImpl: typeof fetch,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  cacheMode?: RequestCache
 ): Promise<{ json: unknown; baseIndex: number } | null> {
   for (let i = 0; i < urls.length; i++) {
     if (signal?.aborted) return null;
     try {
-      const init: RequestInit = signal ? { cache: 'no-cache', signal } : { cache: 'no-cache' };
+      const init: RequestInit = {};
+      if (cacheMode) init.cache = cacheMode;
+      if (signal) init.signal = signal;
       const res = await fetchImpl(urls[i], init);
       if (!res.ok) continue;
       const json = (await res.json()) as unknown;
@@ -334,6 +418,39 @@ async function fetchTextWithFallback(
   return null;
 }
 
+function extractSameRepoCommitSha(
+  entryUrl: string | undefined,
+  repo: ParsedGitHubRepo,
+  entryPath: string
+): string | null {
+  if (!entryUrl) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(entryUrl);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return null;
+  const suffix = `/${entryPath}`;
+  if (!parsed.pathname.endsWith(suffix)) return null;
+  const basePath = parsed.pathname.slice(0, -suffix.length);
+  const ownerLower = repo.owner.toLowerCase();
+  const repoLower = repo.repo.toLowerCase();
+  if (parsed.hostname === 'cdn.jsdelivr.net') {
+    const prefix = `/gh/${ownerLower}/${repoLower}@`;
+    if (!basePath.toLowerCase().startsWith(prefix)) return null;
+    const sha = basePath.slice(prefix.length);
+    return FULL_COMMIT_SHA_RE.test(sha) ? sha.toLowerCase() : null;
+  }
+  if (parsed.hostname === 'raw.githubusercontent.com') {
+    const prefix = `/${ownerLower}/${repoLower}/`;
+    if (!basePath.toLowerCase().startsWith(prefix)) return null;
+    const sha = basePath.slice(prefix.length);
+    return FULL_COMMIT_SHA_RE.test(sha) ? sha.toLowerCase() : null;
+  }
+  return null;
+}
+
 /** Fetches the source code for a sandbox plugin safely (enforcing size cap and host allowlist). */
 export async function fetchSandboxPluginSource(
   plugin: LoadedSandboxPlugin,
@@ -341,7 +458,9 @@ export async function fetchSandboxPluginSource(
 ): Promise<string> {
   const repo = parseGitHubRepoSpec(plugin.repoSpec);
   if (!repo) throw new Error('Invalid plugin repo spec');
-  const [primary, fallback] = buildSmartRepoBaseUrls(repo, 'manifest');
+  const pinnedSha = extractSameRepoCommitSha(plugin.entryUrl, repo, plugin.entryPath);
+  const fetchRepo = pinnedSha ? { ...repo, ref: pinnedSha } : repo;
+  const [primary, fallback] = buildSmartRepoBaseUrls(fetchRepo, 'manifest');
   const candidates = [`${primary}/${plugin.entryPath}`, `${fallback}/${plugin.entryPath}`];
   if (plugin.entryUrl && candidates.includes(plugin.entryUrl)) {
     // Prefer the origin that already succeeded for langcore.json without expanding the allowlist
@@ -367,7 +486,8 @@ export async function fetchSandboxPluginSource(
 export async function fetchGitHubPackage(
   rawSpec: string,
   fetchImpl: typeof fetch = fetch,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: FetchGitHubPackageOptions
 ): Promise<LoadedGitHubPackage> {
   throwIfAborted(signal);
   const repo = parseGitHubRepoSpec(rawSpec);
@@ -375,13 +495,18 @@ export async function fetchGitHubPackage(
     throw new Error('Invalid GitHub repository format. Use owner/repo or https://github.com/owner/repo');
   }
 
-  const repoBases = buildSmartRepoBaseUrls(repo, 'manifest');
+  const resolvedSha = await resolveFloatingRefCommitSha(repo, fetchImpl, signal, options);
+  throwIfAborted(signal);
+  const fetchRepo: ParsedGitHubRepo = resolvedSha ? { ...repo, ref: resolvedSha } : repo;
+  const repoBases = buildSmartRepoBaseUrls(fetchRepo, 'manifest');
+  const manifestCacheMode: RequestCache | undefined = isPinnedGitRef(fetchRepo.ref) ? undefined : 'no-cache';
 
   // 1. Try langcore.json
   const langcoreRes = await fetchJsonWithFallback(
     repoBases.map((b) => `${b}/langcore.json`),
     fetchImpl,
-    signal
+    signal,
+    manifestCacheMode
   );
   throwIfAborted(signal);
 
@@ -410,7 +535,8 @@ export async function fetchGitHubPackage(
         const packRes = await fetchJsonWithFallback(
           preferredBases.map((b) => `${b}/${packPath}`),
           fetchImpl,
-          signal
+          signal,
+          manifestCacheMode
         );
         throwIfAborted(signal);
         if (!packRes) continue;
@@ -418,6 +544,7 @@ export async function fetchGitHubPackage(
         try {
           const charPack = parseRemoteCharacterPack(packRes.json, {
             repo,
+            fetchRef: fetchRepo.ref,
             packPath,
             manifestBaseUrl: packOrigin.primary,
             assetBaseUrl: packOrigin.primary,
@@ -462,7 +589,8 @@ export async function fetchGitHubPackage(
           const pluginRes = await fetchJsonWithFallback(
             preferredBases.map((b) => `${b}/${entryPath}`),
             fetchImpl,
-            signal
+            signal,
+            manifestCacheMode
           );
           throwIfAborted(signal);
           if (!pluginRes) continue;
@@ -521,7 +649,7 @@ export async function fetchGitHubPackage(
             repoUrl: repo.repoUrl,
             entryPath,
             entryUrl,
-            sourceUrl: `${repo.repoUrl}/blob/${repo.ref}/${entryPath}`,
+            sourceUrl: `${repo.repoUrl}/blob/${fetchRepo.ref}/${entryPath}`,
             uiMode,
             widgetWidth,
             widgetHeight,
@@ -547,7 +675,8 @@ export async function fetchGitHubPackage(
         const cardRes = await fetchJsonWithFallback(
           preferredBases.map((b) => `${b}/${file}`),
           fetchImpl,
-          signal
+          signal,
+          manifestCacheMode
         );
         throwIfAborted(signal);
         if (!cardRes) continue;
@@ -590,7 +719,8 @@ export async function fetchGitHubPackage(
   const accRes = await fetchJsonWithFallback(
     repoBases.map((b) => `${b}/accessories.json`),
     fetchImpl,
-    signal
+    signal,
+    manifestCacheMode
   );
   throwIfAborted(signal);
   if (accRes) {
@@ -615,13 +745,15 @@ export async function fetchGitHubPackage(
   const packRes = await fetchJsonWithFallback(
     repoBases.map((b) => `${b}/pack.json`),
     fetchImpl,
-    signal
+    signal,
+    manifestCacheMode
   );
   throwIfAborted(signal);
   if (packRes) {
     const packOrigin = selectOriginPair(repoBases, packRes.baseIndex);
     const charPack = parseRemoteCharacterPack(packRes.json, {
       repo,
+      fetchRef: fetchRepo.ref,
       packPath: 'pack.json',
       manifestBaseUrl: packOrigin.primary,
       assetBaseUrl: packOrigin.primary,

@@ -12,6 +12,7 @@ import {
   fetchGitHubPackage,
   fetchSandboxPluginSource,
   parsePackageSpecList,
+  resolveFloatingRefCommitSha,
 } from '../src/packages/githubPackageRepo.ts';
 import { parseGitHubRepoSpec } from '../src/accessories/githubAccessoryRepo.ts';
 
@@ -310,4 +311,157 @@ test('fetchSandboxPluginSource prefers the winning langcore origin without widen
   );
   assert.equal(src2, '<div>safe</div>');
   assert.deepEqual(tamperedSeen, [rawUrl]);
+
+  // Resolved commit SHA in entryUrl is preserved (same owner/repo/entryPath) with same-SHA fallback
+  const sha = 'd5506dd15d5e73f082bee0e72df55003c9ad25ee';
+  const jsdShaUrl = `https://cdn.jsdelivr.net/gh/cyxc1124/p-demo@${sha}/plugins/a/index.html`;
+  const rawShaUrl = `https://raw.githubusercontent.com/cyxc1124/p-demo/${sha}/plugins/a/index.html`;
+  const shaSeen = [];
+  const src3 = await fetchSandboxPluginSource(
+    { ...basePlugin, entryUrl: jsdShaUrl },
+    async (url) => {
+      shaSeen.push(String(url));
+      if (String(url) === rawShaUrl) return { ok: true, status: 200, text: async () => '<div>sha-fallback</div>' };
+      return { ok: false, status: 503 };
+    }
+  );
+  assert.equal(src3, '<div>sha-fallback</div>');
+  assert.deepEqual(shaSeen, [jsdShaUrl, rawShaUrl]);
+
+  // A SHA entryUrl pointing to a DIFFERENT repo is rejected and falls back to plugin.repoSpec
+  const otherRepoSeen = [];
+  const src4 = await fetchSandboxPluginSource(
+    { ...basePlugin, entryUrl: `https://cdn.jsdelivr.net/gh/attacker/evil@${sha}/plugins/a/index.html` },
+    async (url) => {
+      otherRepoSeen.push(String(url));
+      if (String(url) === rawUrl) return { ok: true, status: 200, text: async () => '<div>repo-safe</div>' };
+      return { ok: false, status: 404 };
+    }
+  );
+  assert.equal(src4, '<div>repo-safe</div>');
+  assert.deepEqual(otherRepoSeen, [rawUrl]);
+});
+
+test('fetchGitHubPackage resolves floating refs to commit SHA via /api/github-ref and uses immutable jsDelivr @<sha>', async () => {
+  const sha = 'd5506dd15d5e73f082bee0e72df55003c9ad25ee';
+  const jsdSha = `https://cdn.jsdelivr.net/gh/cyxc1124/miao-live2d@${sha}`;
+  const rawSha = `https://raw.githubusercontent.com/cyxc1124/miao-live2d/${sha}`;
+  const samplePack = {
+    schema: 1,
+    id: 'xiaocaomiao',
+    assetBase: '.',
+    rig: 'rig.json',
+    avatar: { candidates: ['avatar.png'], badgeStyle: 'portrait' },
+    i18n: { en: { name: 'Xiaocaomiao' } },
+  };
+  const sampleLangcore = {
+    schema: 1,
+    name: 'Miao Pack',
+    characters: [{ pack: 'characters/xiaocaomiao/pack.json' }],
+    accessories: [{ id: 'bell', name: 'Bell', file: 'assets/bell.png', anchor: 'head' }],
+    plugins: [{ id: 'hud', kind: 'sandbox', name: 'HUD', entry: 'plugins/hud/index.html', permissions: [] }],
+  };
+
+  const fetchedCalls = [];
+  const pkg = await fetchGitHubPackage(
+    'cyxc1124/miao-live2d',
+    async (url, init) => {
+      const u = String(url);
+      fetchedCalls.push({ url: u, cache: init?.cache });
+      if (u === 'https://studio.workers.dev/api/github-ref?owner=cyxc1124&repo=miao-live2d&ref=main') {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json; charset=utf-8' }),
+          json: async () => ({ owner: 'cyxc1124', repo: 'miao-live2d', ref: 'main', sha }),
+        };
+      }
+      if (u === `${jsdSha}/langcore.json`) return { ok: true, status: 200, json: async () => sampleLangcore };
+      if (u === `${jsdSha}/characters/xiaocaomiao/pack.json`) return { ok: true, status: 200, json: async () => samplePack };
+      return { ok: false, status: 404 };
+    },
+    undefined,
+    { refResolverBaseUrl: 'https://studio.workers.dev' }
+  );
+  // Immutable @<sha> manifest fetches omit `no-cache` so browser HTTP cache can serve them cleanly
+  assert.equal(fetchedCalls.find((c) => c.url === `${jsdSha}/langcore.json`)?.cache, undefined);
+
+  // Canonical identifiers stay on user spec (`main`), while all CDN fetches pin to immutable @<sha> on jsDelivr
+  assert.equal(pkg.repo.spec, 'cyxc1124/miao-live2d');
+  assert.equal(pkg.repo.ref, 'main');
+  const ch = pkg.characters[0];
+  assert.equal(ch.id, 'gh:cyxc1124/miao-live2d:xiaocaomiao');
+  assert.equal(ch.rigUrl, `${jsdSha}/characters/xiaocaomiao/rig.json`);
+  assert.equal(ch.remoteSource?.assetBaseUrl, `${jsdSha}/characters/xiaocaomiao`);
+  assert.equal(ch.remoteSource?.fallbackAssetBaseUrl, `${rawSha}/characters/xiaocaomiao`);
+  assert.equal(ch.remoteSource?.fallbackRigUrl, `${rawSha}/characters/xiaocaomiao/rig.json`);
+  assert.equal(ch.remoteSource?.isFloatingRef, false);
+  assert.equal(ch.avatar.candidates[0], `${jsdSha}/characters/xiaocaomiao/avatar.png`);
+  assert.equal(pkg.accessories[0].src, `${jsdSha}/assets/bell.png`);
+  assert.equal(pkg.plugins[0].kind, 'sandbox');
+  if (pkg.plugins[0].kind === 'sandbox') {
+    assert.equal(pkg.plugins[0].entryUrl, `${jsdSha}/plugins/hud/index.html`);
+    assert.equal(pkg.plugins[0].sourceUrl, `https://github.com/cyxc1124/miao-live2d/blob/${sha}/plugins/hud/index.html`);
+  }
+
+  // Static deployment where /api/github-ref returns HTML SPA fallback -> gracefully falls back to raw floating ref with `no-cache`
+  const rawMain = 'https://raw.githubusercontent.com/cyxc1124/miao-live2d/main';
+  const staticCalls = [];
+  const staticPkg = await fetchGitHubPackage(
+    'cyxc1124/miao-live2d',
+    async (url, init) => {
+      const u = String(url);
+      staticCalls.push({ url: u, cache: init?.cache });
+      if (u.includes('/api/github-ref')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'text/html' }),
+          json: async () => {
+            throw new Error('not json');
+          },
+        };
+      }
+      if (u === `${rawMain}/langcore.json`) return { ok: true, status: 200, json: async () => sampleLangcore };
+      if (u === `${rawMain}/characters/xiaocaomiao/pack.json`) return { ok: true, status: 200, json: async () => samplePack };
+      return { ok: false, status: 404 };
+    },
+    undefined,
+    { refResolverBaseUrl: 'https://static-host.example' }
+  );
+  assert.equal(staticCalls.find((c) => c.url === `${rawMain}/langcore.json`)?.cache, 'no-cache');
+  assert.equal(staticPkg.characters[0].rigUrl, `${rawMain}/characters/xiaocaomiao/rig.json`);
+  assert.equal(staticPkg.characters[0].remoteSource?.isFloatingRef, true);
+
+  // Null OID (40 zeroes) from resolver is ignored
+  const mainRepo = parseGitHubRepoSpec('cyxc1124/miao-live2d');
+  assert.ok(mainRepo);
+  const nullSha = await resolveFloatingRefCommitSha(
+    mainRepo,
+    async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => ({ sha: '0'.repeat(40) }),
+    }),
+    undefined,
+    { refResolverBaseUrl: 'https://studio.workers.dev' }
+  );
+  assert.equal(nullSha, null);
+
+  // Pinned ref skips /api/github-ref completely
+  let resolverCalled = false;
+  const pinnedRepo = parseGitHubRepoSpec('cyxc1124/miao-live2d@v2.0.0');
+  assert.ok(pinnedRepo);
+  const pinnedSha = await resolveFloatingRefCommitSha(
+    pinnedRepo,
+    async () => {
+      resolverCalled = true;
+      return { ok: true, status: 200, json: async () => ({ sha }) };
+    },
+    undefined,
+    { refResolverBaseUrl: 'https://studio.workers.dev' }
+  );
+  assert.equal(pinnedSha, null);
+  assert.equal(resolverCalled, false);
 });

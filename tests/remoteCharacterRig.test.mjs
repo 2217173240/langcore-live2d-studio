@@ -292,4 +292,74 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
   assert.equal(pinnedSources.length, 1);
   assert.equal(pinnedSources[0].fetchCache, undefined);
   assert.equal(pinnedSources[0].parseOptions?.cacheTagByRigHash, false);
+
+  // Deterministic parseRigManifest validation errors must NOT fall back to a stale backup CDN
+  const invalidRig = { ...sampleRig('parts/face_base.png'), canvasWidth: 8192 };
+  const validationFetches = [];
+  await assert.rejects(
+    () =>
+      loadCharacterRigWithFallback({
+        pack,
+        fetchImpl: async (url) => {
+          validationFetches.push(String(url));
+          if (String(url) === `${rawBase}/characters/oc/rig.json`) {
+            return { ok: true, status: 200, json: async () => invalidRig };
+          }
+          return { ok: true, status: 200, json: async () => jsdRig };
+        },
+        loadIntoRenderer: async () => {},
+      }),
+    /canvas dimensions exceed limit/i
+  );
+  assert.deepEqual(validationFetches, [`${rawBase}/characters/oc/rig.json`]);
+
+  // Deterministic WebGL mesh limit error also rethrows immediately without trying fallback CDN
+  const meshFetches = [];
+  await assert.rejects(
+    () =>
+      loadCharacterRigWithFallback({
+        pack,
+        fetchImpl: async (url) => {
+          meshFetches.push(String(url));
+          return { ok: true, status: 200, json: async () => rawRig };
+        },
+        loadIntoRenderer: async () => {
+          throw new Error('Mesh exceeds the WebGL index limit for "face_base"');
+        },
+      }),
+    /Mesh exceeds the WebGL index limit/
+  );
+  assert.deepEqual(meshFetches, [`${rawBase}/characters/oc/rig.json`]);
+
+  // Abort inside prepareManifest resolves to null cleanly without throwing or trying fallback
+  const prepAc = new AbortController();
+  const prepAborted = await loadCharacterRigWithFallback({
+    pack,
+    signal: prepAc.signal,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => rawRig }),
+    prepareManifest: async () => {
+      prepAc.abort();
+      throw new Error('Aborted in prepareManifest');
+    },
+    loadIntoRenderer: async () => {},
+  });
+  assert.equal(prepAborted, null);
+
+  // When both primary and fallback fail on recoverable network/texture errors, preserve primary error + fallback detail
+  await assert.rejects(
+    () =>
+      loadCharacterRigWithFallback({
+        pack,
+        fetchImpl: async (url) => {
+          if (String(url) === `${rawBase}/characters/oc/rig.json`) {
+            return { ok: true, status: 200, json: async () => rawRig };
+          }
+          return { ok: false, status: 404 };
+        },
+        loadIntoRenderer: async () => {
+          throw new Error('Failed to load arm_R.png: HTTP 429');
+        },
+      }),
+    /Failed to load arm_R\.png: HTTP 429 \(fallback failed: HTTP 404\)/
+  );
 });
