@@ -1,0 +1,10 @@
+Decompose this full-body anime character illustration into 6 separate full-canvas registered layers for Live2D rigging. Keep every layer at the exact original position, scale, line art and colors. Do not redraw or restyle anything that is visible in the original. 
+
+Layer 0: the plain background only, with the character completely removed.
+Layer 1: everything that sits behind the body only: the back hair mass (long hair behind the head, shoulders and body), plus any tail, wings or cape hanging behind. Paint it complete where the head, body and arms cover it.
+Layer 2: the body only: neck, torso clothing, skirt or trousers, legs, socks and shoes. No arms, no head, no hair. Paint the neck, shoulders and the torso complete where the hair, arms and held items cover them.
+Layer 3: both arms and hands only, including sleeves, gloves and anything held in the hands. Paint the shoulders complete where the hair covers them.
+Layer 4: the head only: face with eyes, eyebrows, nose, mouth and blush, the front bangs and the side locks that frame the face, and human ears. Paint the chin and face outline complete.
+Layer 5: the head accessories only: hats, hoods, horns, animal ears, headbands, hairpins, ribbons and bows worn on the head. If there are none, leave this layer fully transparent.
+
+Layers 1 to 5 must be transparent RGBA PNG with clean antialiased edges, no white halo, no checkerboard, and nothing from other layers. Stacked in order 0 to 5 they must reproduce the original image.
