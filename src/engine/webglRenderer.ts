@@ -772,9 +772,11 @@ export class Live2DWebGLRenderer {
 
   public async loadRig(
     manifest: RigManifest,
-    renderConfig: CharacterRenderConfig = DEFAULT_RENDER_CONFIG
+    renderConfig: CharacterRenderConfig = DEFAULT_RENDER_CONFIG,
+    controller = new AbortController()
   ): Promise<void> {
-    if (this.contextLost || this.disposed) return;
+    const { signal } = controller;
+    if (this.contextLost || this.disposed || signal.aborted) return;
     this.cancelPendingLoad();
     const gl = this.gl;
     const cacheKey = `${manifest.packId}::${manifest.contentHash}`;
@@ -789,8 +791,7 @@ export class Live2DWebGLRenderer {
     }
 
     const sorted = [...manifest.parts].sort((a, b) => a.zIndex - b.zIndex);
-    const controller = this.loading = new AbortController();
-    const { signal } = controller;
+    this.loading = controller;
 
     let vertexCount = 0, cellCount = 0;
     const layouts = sorted.map(meta => {

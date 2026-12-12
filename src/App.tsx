@@ -1333,38 +1333,31 @@ export function App() {
     const base = baseManifestRef.current;
     const renderer = rendererRef.current;
     if (!base || !renderer || shownCharacterId !== base.packId || targetCharacterId !== base.packId) return;
-    let cancelled = false;
+    const swap = new AbortController();
     const wanted = wornAccessoriesRef.current;
     void (async () => {
       const wearable = await filterLoadableAccessories(wanted);
-      if (cancelled) return;
-      if (dropExpired(wanted, wearable)) return;
+      if (swap.signal.aborted || dropExpired(wanted, wearable)) return;
       const next = augmentRigManifest(base, wearable);
-      if (manifestRef.current?.contentHash === next.contentHash) return;
+      const current = manifestRef.current;
+      if (current?.contentHash === next.contentHash && renderer.hasRig(current)) return;
       const pack = findCharacterPack(base.packId);
       if (!pack) return;
       try {
-        await renderer.loadRig(next, pack.render);
-      } catch {
+        await renderer.loadRig(next, pack.render, swap);
+      } catch (error) {
+        console.error('Accessory load failed', error);
         return;
       }
-      if (
-        cancelled ||
-        !renderer.hasRig(next) ||
-        baseManifestRef.current !== base ||
-        targetCharacterIdRef.current !== base.packId
-      ) {
-        return;
-      }
+      if (swap.signal.aborted || !renderer.hasRig(next) || baseManifestRef.current !== base ||
+          targetCharacterIdRef.current !== base.packId) return;
       const states = resolveParts(next, partStatesRef.current);
       renderer.updatePartState(states);
       applyAccessoryGeometry(renderer, base, wornAccessoriesRef.current);
       setManifest(next);
       setPartStates(states);
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => swap.abort();
   }, [rendererRef, shownCharacterId, dropExpired, targetCharacterId, wornStructureKey]);
 
   useEffect(() => {

@@ -35,7 +35,7 @@ try {
       'tour-done': '1', 'bgm-consent': 'off', 'qq-support-seen': '1', 'brand-guide-dismissed': '1',
     })) localStorage.setItem('live2d-studio-' + key, value);
     const current = new WeakMap(), textures = new Map();
-    const stat = window.swap = { created: 0, deleted: 0, pixels: 0, peak: 0, draws: 0, swaps: 0, lost: 0 };
+    const stat = window.swap = { created: 0, deleted: 0, pixels: 0, peak: 0, draws: 0, swaps: 0, lost: 0, localDraws: 0 };
     const proto = WebGL2RenderingContext.prototype;
     const stage = gl => gl.canvas?.classList?.contains('stage-canvas-transition');
     function wrap(name, watch) {
@@ -62,6 +62,7 @@ try {
     wrap('texImage2D', (gl, args) => {
       const m = textures.get(current.get(gl)), img = args.at(-1);
       if (!m || !img?.src) return;
+      m.local = img.src.startsWith('blob:');
       const path = new URL(img.src).pathname;
       m.id = prefixes[path.slice(0, path.lastIndexOf('/') + 1)];
       const pixels = img.naturalWidth * img.naturalHeight;
@@ -70,7 +71,9 @@ try {
       stat.peak = Math.max(stat.peak, stat.pixels);
     });
     wrap('drawElements', gl => {
-      const id = textures.get(current.get(gl))?.id;
+      const texture = textures.get(current.get(gl));
+      if (texture?.local) stat.localDraws++;
+      const id = texture?.id;
       stat.draws++;
       if (!id || stat.shown === id) return;
       if (stat.shown) stat.swaps++;
@@ -108,6 +111,38 @@ try {
   }
   assert.deepEqual(errors, []);
   assert.equal(new Set(records.map(row => row.hash)).size, records.length);
+  // Remove a real PNG just as the renderer starts loading it. The probe delegates to the native
+  // setter so a missed cancellation would upload the image and keep drawing it every frame.
+  await page.getByRole('button', { name: /自定义配饰/ }).click();
+  await page.getByText(/配饰 & 本地/).first().click();
+  const picker = page.locator('input[accept="image/png"]');
+  const image = resolve(root, 'public/icon-192.png');
+  const remove = page.getByRole('button', { name: '摘下', exact: true });
+  await page.evaluate(() => {
+    const proto = HTMLImageElement.prototype;
+    const src = Object.getOwnPropertyDescriptor(proto, 'src');
+    Object.defineProperty(proto, 'src', { ...src, set(url) {
+      src.set.call(this, url);
+      if (this.crossOrigin !== 'anonymous' || !url.startsWith('blob:')) return;
+      const button = document.querySelector('button[aria-label="摘下"]');
+      if (!button) return;
+      Object.defineProperty(proto, 'src', src);
+      queueMicrotask(() => { button.click(); window.swap.cancelled = true; });
+    } });
+  });
+  const draws = () => page.evaluate(async () => {
+    for (let i = 0; i < 8; ++i) await new Promise(requestAnimationFrame);
+    return window.swap.localDraws;
+  });
+  await picker.setInputFiles(image);
+  await page.waitForFunction(() => window.swap.cancelled);
+  await remove.waitFor({ state: 'hidden' });
+  assert.equal(await draws(), 0, 'Stale accessory was drawn after immediate removal');
+  await picker.setInputFiles(image);
+  await page.waitForFunction(() => window.swap.localDraws > 0);
+  await remove.click();
+  assert.equal(await draws(), await draws(), 'Accessory remained visible after removal');
+  assert.deepEqual(errors, []);
   const last = records.at(-1);
   assert.ok(last.deleted > 0);
   console.log('OK', roster.length, 'rigs,', last.swaps, 'swaps,', last.created, 'textures,', last.deleted,
