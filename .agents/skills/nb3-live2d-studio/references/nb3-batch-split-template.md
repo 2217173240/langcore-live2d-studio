@@ -43,9 +43,9 @@ P3 only sees the head crop, so side locks and braids that hang to the chest are 
 
 ## 4. Output
 
-Four calls return 21 layers (6 + 5 + 4 + 6). They become **22 files: 21 character parts + 1 background** (9 single parts, counting the two side-hair files, plus 6 eye/brow parts split into `_R`/`_L`). A part file that comes out empty (every pixel below alpha 16) is not written; the background always is. No headwear drops one file. The `_R` and `_L` halves of a split layer are checked separately: a lower lash that is too faint on one side drops one, an empty lower-lash layer drops two. A faint layer with no empty gap between the eyes is not split and goes whole to `_R`; check it on `contact.jpg`. The 17-image test gave 20–22 files per image; fewer is possible.
+Four calls return 21 layers (6 + 5 + 4 + 6). They become **22 files: 21 character parts + 1 background** (9 single parts, counting the two side-hair files, plus 6 eye/brow parts split into `_R`/`_L`). A part file that comes out empty (every pixel below alpha 16) is not written; the background always is. No headwear drops one file. The `_R` and `_L` halves of a split layer are checked separately: a lower lash that is too faint on one side drops one, an empty lower-lash layer drops two. The 17-image test gave 20–22 files per image; fewer is possible.
 
-Every part is a full-canvas RGBA PNG at the source resolution (height capped at 2752 px, which is what P1 returns), stacked in filename order. `_R` is the character's right = viewer's left, as in `scripts/process_rig.mjs`. Eye and brow layers are split at the emptiest column between the two eyes.
+Every part is a full-canvas RGBA PNG at the source resolution (height capped at 2752 px, which is what P1 returns), stacked in filename order. `_R` is the character's right = viewer's left, as in `scripts/process_rig.mjs`. Eye and brow layers are split at the emptiest column near the centre of the eye pair (taken from the P2 eyes layer), so a part drawn on one side only stays whole on that side.
 
 | File | Studio part ID | Notes |
 |---|---|---|

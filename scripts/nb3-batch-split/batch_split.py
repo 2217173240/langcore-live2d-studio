@@ -264,25 +264,22 @@ def place(layer, box, size):
     return full
 
 
-def split_lr(layer):
-    """Split a two-eye layer at the emptiest column between the eyes. Returns (character-R = viewer-left, character-L)."""
-    a = np.asarray(layer)[..., 3].astype(np.float32)
-    empty = Image.new("RGBA", layer.size, (0, 0, 0, 0))
-    bb = robust_bbox(layer, 0.1, 99.9)
-    faint = bb is None
-    if faint:
-        # Faint layers (soft lower lashes) have too few solid pixels for robust_bbox:
-        # measure them on every pixel the empty check keeps (alpha >= 16).
-        xs = np.nonzero((a >= 16).any(axis=0))[0]
-        if len(xs) < 2:
-            return layer, empty
-        bb = (float(xs[0]), 0.0, float(xs[-1]), 0.0)
-    x0, x1 = bb[0], bb[2]
-    lo, hi = int(x0 + 0.3 * (x1 - x0)), int(x0 + 0.7 * (x1 - x0))
-    if faint and (hi <= lo or (a[:, lo:hi] >= 16).any(axis=0).all()):
-        return layer, empty  # one faint stroke with no gap between two eyes: keep it whole
-    cols = a[:, lo:hi].sum(axis=0)
-    cut = lo + int(np.argmin(cols)) if hi > lo else int((x0 + x1) / 2)
+def split_lr(layer, cx, half_window):
+    """Split a two-eye layer at the emptiest column within cx ± half_window, where cx is the centre of the
+    eye pair (P2 eyes layer). Returns (character-R = viewer-left, character-L).
+
+    The search window comes from the eye pair, not from the layer itself, so a layer drawn on one side
+    only (one faint lower lash) lands whole on that side and the other half comes out empty. Columns are
+    scored by pixels at alpha >= 16, the same threshold as the empty-file check; among equally empty
+    columns the one closest to cx wins."""
+    a = np.asarray(layer)[..., 3]
+    lo, hi = max(0, int(cx - half_window)), min(a.shape[1], int(cx + half_window) + 1)
+    if hi > lo:
+        cols = (a[:, lo:hi] >= 16).sum(axis=0)
+        best = lo + np.flatnonzero(cols == cols.min())
+        cut = int(best[np.argmin(np.abs(best - cx))])
+    else:
+        cut = int(cx)
     arr = np.asarray(layer).copy()
     left, right = arr.copy(), arr.copy()
     left[:, cut:, 3] = 0
@@ -405,7 +402,7 @@ def process(src_path, name, out_root, sem, key):
             lay = lay.copy()
             lay.putalpha(255)
         if lr:
-            half_r, half_l = split_lr(lay)          # viewer-left half is the character's right
+            half_r, half_l = split_lr(lay, (ex0 + ex1) / 2, 0.2 * (ex1 - ex0))   # viewer-left half is the character's right
             side = lambda s: fname.replace("eye_", f"eye_{s}_", 1) if "eye_" in fname else f"{fname}_{s}"
             outs = [(side("R"), half_r), (side("L"), half_l)]   # e.g. 06_eye_R_sclera, 11_brow_R
         else:
