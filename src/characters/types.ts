@@ -66,6 +66,7 @@ export interface CharacterPack {
   readonly schema: 1;
   readonly id: CharacterId;
   readonly order: number;
+  readonly disabled?: boolean;
   readonly accent: string;
   readonly assetBase: string;
   readonly rigUrl: string;

@@ -2,6 +2,7 @@
   "schema": 1,
   "id": "murasame",
   "order": 6,
+  "disabled": true,
   "accent": "#8B7CB5",
   "assetBase": "./characters/murasame",
   "rig": "rig.json",

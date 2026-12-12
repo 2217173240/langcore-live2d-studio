@@ -1,6 +1,7 @@
 import React, { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, LoaderCircle, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, LoaderCircle, X } from 'lucide-react';
+import banana from '../../docs/nano-banana.svg';
 import {
   getAllCharacterPacks,
   resolvePackCopy,
@@ -135,8 +136,10 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
               })}
               <button type="button" className="character-card character-apply" aria-label={slot.title}
                 onClick={() => void handleCopySlot()}>
-                <Plus size={24} />
-                <span>{slot.label}</span>
+                <span className="character-portrait">
+                  <img className="character-banana" src={banana} alt="" />
+                </span>
+                <span className="block truncate py-2 px-1">{slot.label}</span>
               </button>
             </div>
           </dialog>,

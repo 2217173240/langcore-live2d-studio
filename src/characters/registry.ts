@@ -141,6 +141,7 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
     schema: 1,
     id,
     order,
+    disabled: raw.disabled === true,
     accent,
     assetBase,
     rigUrl: `${assetBase}/${rigFile}`,
@@ -171,6 +172,7 @@ function envFlagEnabled(value: string | boolean | undefined): boolean {
 }
 
 function isPackEnabled(pack: CharacterPack): boolean {
+  if (pack.disabled) return false;
   if (pack.id === 'dafeiyu') {
     return envFlagEnabled(import.meta.env.VITE_SHOW_DAFEIYU);
   }
