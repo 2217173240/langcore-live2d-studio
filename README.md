@@ -11,7 +11,7 @@
 
 转头、眨眼、微笑，浏览器里的语核酱会跟着你动。她由一张设定图拆成 47 个图层。
 
-**[▶ 打开工作台](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[选择角色](#角色胶囊)　·　[快速开始](#快速开始)　·　[Discord](https://discord.gg/8xuhXXWG8)
+**[▶ 打开工作台](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[选择角色](#角色胶囊)　·　[AI 娘合集](#ai-娘合集)　·　[快速开始](#快速开始)　·　[Discord](https://discord.gg/8xuhXXWG8)
 
 **[点击加入 QQ 交流群 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**
 
@@ -82,6 +82,21 @@
 
 </details>
 
+## AI 娘合集
+
+点击工作台顶部头像，切换到「AI 娘合集」，即可选择 17 套角色造型。选中角色后，可以在「表情」里试试眨眼、星芒惊喜和不同口型。要直接打开某套造型，在工作台地址后加上 `?char=ai-deepseek` 等角色参数。
+
+<p align="center">
+  <img src="./public/characters/ai-claude/avatar.png" alt="Claude 娘" width="15%" />
+  <img src="./public/characters/ai-deepseek/avatar.png" alt="DeepSeek 娘" width="15%" />
+  <img src="./public/characters/ai-gemini/avatar.png" alt="Gemini 娘" width="15%" />
+  <img src="./public/characters/ai-gpt/avatar.png" alt="GPT 娘" width="15%" />
+  <img src="./public/characters/ai-mimo/avatar.png" alt="MiMo 娘" width="15%" />
+  <img src="./public/characters/ai-llama-cozy/avatar.png" alt="Llama 娘 · 插兜" width="15%" />
+</p>
+
+合集使用社区作者创作的拟人立绘。各角色沿用原作者的授权，详见[署名与逐包许可](./public/characters/CREDITS.md#ai-娘合集--ai-girls-collection)。仓库包含 [17 张原图及离线还原完整图层的说明](./artwork/ai-girls/README.md)。
+
 ### 语核酱 · 角色设定图
 
 <a href="./docs/langcore-design.jpg"><img src="./docs/langcore-design.jpg" alt="四种表情、正侧背三视图、配饰细节与配色" width="100%" /></a>
@@ -121,7 +136,7 @@ npm run deploy
 
 1. 准备一张正面全身立绘。已有对齐的透明分层时，可跳过生成步骤。
 2. 身体 → 脸与头发并行 → 眼睛。最多生成 21 个角色部件和 1 张背景，空部件会跳过。
-3. 先看 `compare.jpg`，核对发根、肩颈和眼睫毛。左右眼以整对眼睛的中心分界，角色右眼 `_R` 在画面左侧。再按需补齐口型、闭眼和衣摆。
+3. 首轮补齐遮挡区，脸后发色与后颈暗部保持一致。先看 `rear_hair.png`，再看 `compare.jpg`，核对发根、肩颈和眼睫毛。左右眼以整对眼睛的中心分界，角色右眼 `_R` 在画面左侧。每次替换部件后重新检查转头效果。
 
 **[全息卡](https://langcore-live2d-studio.togetherconsider.workers.dev/?card=1)** · 切换平面卡或立体砖，调整样式后导出离线 HTML。
 
@@ -277,7 +292,7 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
 本项目采用 **代码 + 美术资产双协议拆分**：
 
 - **源代码（`src/`、`scripts/`、`.agents/` 与工程配置）**：采用 **[GNU AGPL-3.0](./LICENSE)**。任何基于本项目改造并对外提供托管 SaaS 服务的行为，均须开源对应修改代码；如需闭源商业集成或私有 SaaS 授权，请联系维护者获取商业授权。
-- **角色立绘、拆分层模型与演示素材（`public/model/`、`docs/` 演示图及后续 `presets/`）**：独立采用 **[CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)**（仅限个人学习与非商业演示，未经书面许可禁止用于任何商业产品、收费 SaaS 或二次分发）。
+- **角色立绘、拆分层模型与演示素材**默认采用 **[CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)**。AI 娘合集的美术资产按各自角色目录内的 [LICENSE.md](./public/characters/CREDITS.md#ai-娘合集--ai-girls-collection) 执行。
 - **第三方依赖资产（`public/mediapipe/`）**：沿用上游 Apache-2.0 协议。
 
 <details>
