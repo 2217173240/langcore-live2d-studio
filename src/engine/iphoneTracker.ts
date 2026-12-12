@@ -29,7 +29,63 @@ interface CalibrationOffsets {
 }
 
 function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v));
+  if (Number.isNaN(v)) return lo <= 0 && hi >= 0 ? 0 : lo;
+  const clamped = Math.max(lo, Math.min(hi, v));
+  return clamped === 0 ? 0 : clamped;
+}
+
+export interface IPhoneHeadAngles {
+  yawDeg: number;
+  pitchDeg: number;
+  rollDeg: number;
+}
+
+/**
+ * Wraps an angular difference (in degrees) into [-180, 180) so crossing 0/360 deg
+ * or +/-180 deg never introduces discontinuous jumps.
+ */
+export function wrapAngleDeltaDeg(deg: number): number {
+  if (!Number.isFinite(deg)) return 0;
+  const wrapped = ((((deg + 180) % 360) + 360) % 360) - 180;
+  return wrapped === 0 ? 0 : wrapped;
+}
+
+/**
+ * Maps calibrated VTube Studio iOS UDP Euler angles (deg) to Live2D head parameters
+ * (+X screen-right, +Y up, +Z clockwise/screen-right tilt).
+ *
+ * Official VTS iOS UDP convention (DenchiSoft VTubeStudioReceiveDataExample.cs:
+ * `Quaternion.Euler(-Rotation.y, -Rotation.x, Rotation.z)`):
+ * - Turning head toward screen-right -> Rotation.x > 0
+ * - Looking up                       -> Rotation.y < 0
+ * - Tilting toward right shoulder    -> Rotation.z < 0
+ */
+export function mapIphoneHeadAngles(
+  raw: { yaw: number; pitch: number; roll: number },
+  calibration: { yaw: number; pitch: number; roll: number },
+  headSensitivity: number,
+  mirror: boolean
+): IPhoneHeadAngles {
+  const mirrorSign = mirror ? -1 : 1;
+  const screenRightSign = mirror ? 1 : -1;
+  const sens = Number.isFinite(headSensitivity) ? headSensitivity : 1;
+  return {
+    yawDeg: clamp(
+      wrapAngleDeltaDeg(raw.yaw - calibration.yaw) * 1.05 * sens * screenRightSign,
+      -30,
+      30
+    ),
+    pitchDeg: clamp(
+      -wrapAngleDeltaDeg(raw.pitch - calibration.pitch) * 1.05 * sens,
+      -30,
+      30
+    ),
+    rollDeg: clamp(
+      wrapAngleDeltaDeg(raw.roll - calibration.roll) * 1.0 * sens * mirrorSign,
+      -30,
+      30
+    ),
+  };
 }
 
 export interface IPhoneStreamCallbacks {
@@ -255,50 +311,57 @@ export class IPhoneVtsTracker {
     const pkt = this.latestPacket;
     const bs = pkt.blendShapes;
 
-    // Official VTube Studio iOS UDP convention:
-    // Rotation.x = Yaw (left/right deg), Rotation.y = Pitch (up/down deg), Rotation.z = Roll (tilt deg)
-    const rawYaw = pkt.rotation.x;
-    const rawPitch = pkt.rotation.y;
-    const rawRoll = pkt.rotation.z;
-    const rawPosX = pkt.position.x;
-    const rawJaw = bs.jawOpen ?? 0;
+    // Official VTube Studio iOS UDP convention (DenchiSoft VTubeStudioReceiveDataExample.cs):
+    // Rotation.x = Yaw (>0 screen-right), Rotation.y = Pitch (<0 up), Rotation.z = Roll (<0 screen-right tilt),
+    // Position.x = Horizontal shift (<0 screen-right).
+    const rawYaw = Number.isFinite(pkt.rotation.x) ? pkt.rotation.x : 0;
+    const rawPitch = Number.isFinite(pkt.rotation.y) ? pkt.rotation.y : 0;
+    const rawRoll = Number.isFinite(pkt.rotation.z) ? pkt.rotation.z : 0;
+    const rawPosX = Number.isFinite(pkt.position.x) ? pkt.position.x : 0;
+    const rawJaw = Number.isFinite(bs.jawOpen) ? bs.jawOpen : 0;
 
     this.lastRawPose = { yaw: rawYaw, pitch: rawPitch, roll: rawRoll, posX: rawPosX, jawOpen: rawJaw };
 
     const mirrorSign = config.mirror ? -1 : 1;
-    // ARKit anatomical-right channels (gaze right, mouth right) are already positive toward screen right.
     const screenRightSign = config.mirror ? 1 : -1;
     const headSens = config.headSensitivity;
     const eyeSens = config.eyeSensitivity;
     const mouthSens = config.mouthSensitivity;
 
-    const yawDeg = clamp((rawYaw - this.calibration.yaw) * 1.05 * headSens * mirrorSign, -30, 30);
-    const pitchDeg = clamp((rawPitch - this.calibration.pitch) * 1.05 * headSens, -30, 30);
-    const rollDeg = clamp((rawRoll - this.calibration.roll) * 1.0 * headSens * mirrorSign, -30, 30);
+    const { yawDeg, pitchDeg, rollDeg } = mapIphoneHeadAngles(
+      { yaw: rawYaw, pitch: rawPitch, roll: rawRoll },
+      this.calibration,
+      headSens,
+      config.mirror
+    );
     const posLeanX = clamp((rawPosX - this.calibration.posX) * 0.9 * mirrorSign, -8, 8);
 
-    // Eyes (Apple TrueDepth ARKit 52)
-    const blinkL = bs.eyeBlinkLeft ?? 0;
-    const blinkR = bs.eyeBlinkRight ?? 0;
+    // Eyes (Apple TrueDepth ARKit 52 via VTube Studio iOS UDP)
+    // VTS iOS emits front-camera/image-side *Left/*Right blendshape names (swapped relative to
+    // user anatomy: winking the user's right eye / screen-right drives EyeBlinkLeft).
+    // Studio rigs place _L parts on screen-right and _R parts on screen-left, so mirror=true
+    // maps L -> L and R -> R directly while mirror=false swaps L <-> R.
+    const vtsBlinkL = Number.isFinite(bs.eyeBlinkLeft) ? bs.eyeBlinkLeft : 0;
+    const vtsBlinkR = Number.isFinite(bs.eyeBlinkRight) ? bs.eyeBlinkRight : 0;
     const wideL = bs.eyeWideLeft ?? 0;
     const wideR = bs.eyeWideRight ?? 0;
     const squintL = bs.eyeSquintLeft ?? 0;
     const squintR = bs.eyeSquintRight ?? 0;
 
-    const rawEyeOpenL = clamp(1 - blinkL * 1.28 * eyeSens + wideL * 0.24, 0, 1.15);
-    const rawEyeOpenR = clamp(1 - blinkR * 1.28 * eyeSens + wideR * 0.24, 0, 1.15);
-    const mappedEyeLOpen = config.mirror ? rawEyeOpenR : rawEyeOpenL;
-    const mappedEyeROpen = config.mirror ? rawEyeOpenL : rawEyeOpenR;
+    const rawEyeOpenL = clamp(1 - vtsBlinkL * 1.28 * eyeSens + wideL * 0.24, 0, 1.15);
+    const rawEyeOpenR = clamp(1 - vtsBlinkR * 1.28 * eyeSens + wideR * 0.24, 0, 1.15);
+    const mappedEyeLOpen = config.mirror ? rawEyeOpenL : rawEyeOpenR;
+    const mappedEyeROpen = config.mirror ? rawEyeOpenR : rawEyeOpenL;
 
     const smileScoreL = clamp(((bs.mouthSmileLeft ?? 0) * 0.45 + squintL * 0.4) * 0.85, 0, 0.65);
     const smileScoreR = clamp(((bs.mouthSmileRight ?? 0) * 0.45 + squintR * 0.4) * 0.85, 0, 0.65);
 
-    // Gaze
+    // Gaze (under VTS iOS swapped L/R naming, glancing screen-right drives EyeLookOutLeft + EyeLookInRight)
     const lookOutL = bs.eyeLookOutLeft ?? 0;
     const lookInL = bs.eyeLookInLeft ?? 0;
     const lookOutR = bs.eyeLookOutRight ?? 0;
     const lookInR = bs.eyeLookInRight ?? 0;
-    const gazeX = clamp(((lookOutR - lookInR) + (lookInL - lookOutL)) * 0.9 * eyeSens * screenRightSign, -1, 1);
+    const gazeX = clamp(((lookOutL - lookInL) + (lookInR - lookOutR)) * 0.9 * eyeSens * screenRightSign, -1, 1);
     const lookUp = ((bs.eyeLookUpLeft ?? 0) + (bs.eyeLookUpRight ?? 0)) * 0.5;
     const lookDown = ((bs.eyeLookDownLeft ?? 0) + (bs.eyeLookDownRight ?? 0)) * 0.5;
     const gazeY = clamp((lookUp - lookDown) * 1.25 * eyeSens, -1, 1);
@@ -324,7 +387,8 @@ export class IPhoneVtsTracker {
     const frownAvg = ((bs.mouthFrownLeft ?? 0) + (bs.mouthFrownRight ?? 0)) * 0.5;
     const pucker = clamp((bs.mouthPucker ?? 0) * 1.35 * mouthSens, 0, 1);
     const funnel = clamp((bs.mouthFunnel ?? 0) * 1.4 * mouthSens, 0, 1);
-    const mouthSide = ((bs.mouthRight ?? 0) - (bs.mouthLeft ?? 0)) * 1.1 * screenRightSign;
+    // Under VTS iOS swapped L/R naming, shifting the mouth toward screen-right drives MouthLeft.
+    const mouthSide = ((bs.mouthLeft ?? 0) - (bs.mouthRight ?? 0)) * 1.1 * screenRightSign;
     const mouthForm = clamp(0.12 + smileAvg * 1.25 - frownAvg * 1.05 - pucker * 0.5, -1, 1);
     const cheekPuff = clamp((bs.cheekPuff ?? 0) * 1.4, 0, 1);
     const cheek = clamp(0.2 + smileAvg * 0.45 + cheekPuff * 0.35, 0, 0.85);
@@ -338,16 +402,16 @@ export class IPhoneVtsTracker {
       ParamBodyAngleZ: clamp(rollDeg * 0.44 + posLeanX * 0.35, -12, 12),
       ParamEyeLOpen: mappedEyeLOpen,
       ParamEyeROpen: mappedEyeROpen,
-      ParamEyeLSmile: config.mirror ? smileScoreR : smileScoreL,
-      ParamEyeRSmile: config.mirror ? smileScoreL : smileScoreR,
+      ParamEyeLSmile: config.mirror ? smileScoreL : smileScoreR,
+      ParamEyeRSmile: config.mirror ? smileScoreR : smileScoreL,
       ParamEyeBallX: gazeX,
       ParamEyeBallY: gazeY,
-      ParamBrowLY: config.mirror ? rawBrowRY : rawBrowLY,
-      ParamBrowRY: config.mirror ? rawBrowLY : rawBrowRY,
-      ParamBrowLAngle: config.mirror ? rawBrowRAngle : rawBrowLAngle,
-      ParamBrowRAngle: config.mirror ? rawBrowLAngle : rawBrowRAngle,
-      ParamBrowLForm: config.mirror ? rawBrowRForm : rawBrowLForm,
-      ParamBrowRForm: config.mirror ? rawBrowLForm : rawBrowRForm,
+      ParamBrowLY: config.mirror ? rawBrowLY : rawBrowRY,
+      ParamBrowRY: config.mirror ? rawBrowRY : rawBrowLY,
+      ParamBrowLAngle: config.mirror ? rawBrowLAngle : rawBrowRAngle,
+      ParamBrowRAngle: config.mirror ? rawBrowRAngle : rawBrowLAngle,
+      ParamBrowLForm: config.mirror ? rawBrowLForm : rawBrowRForm,
+      ParamBrowRForm: config.mirror ? rawBrowRForm : rawBrowLForm,
       ParamMouthOpenY: mouthOpenY,
       ParamMouthForm: mouthForm,
       ParamMouthFunnel: funnel,
@@ -386,8 +450,9 @@ export class IPhoneVtsTracker {
         headPitch: pitchDeg,
         headRoll: rollDeg,
         jawOpen: mouthOpenY,
-        eyeBlinkL: blinkL,
-        eyeBlinkR: blinkR,
+        // Telemetry reports anatomical left/right blinks (matching WebcamFaceTracker).
+        eyeBlinkL: vtsBlinkR,
+        eyeBlinkR: vtsBlinkL,
       },
     };
   }
