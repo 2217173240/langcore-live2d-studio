@@ -1,6 +1,6 @@
 # Nano Banana 3 Batch Split Template (4 passes, any finished artwork)
 
-Use this when the user has **finished full-body character art** (a tachie or illustration, not a clean 3:4 master sheet) and wants Live2D starter parts for one or many images. The 47-part pipeline in [nb3-part-decomposition.md](./nb3-part-decomposition.md) is still the target hierarchy; this template gets the first ~22 parts out of arbitrary art with four API calls per image, so a batch of 10–20 characters is practical.
+This is the **default first step of Phase 1**: run it on the master image (or on finished full-body art used as the master) before any per-part prompt. It gets the first ~22 registered parts out of one image with four API calls, so a batch of 10–20 characters is practical. The 47-part hierarchy in [nb3-part-decomposition.md](./nb3-part-decomposition.md) is still the target: generate the parts this template does not produce (§4) with the per-part prompts there. When no API key is available for the script, fall back to per-part prompts for everything.
 
 Script: [`scripts/nb3-batch-split/batch_split.py`](../../../../scripts/nb3-batch-split/batch_split.py). Prompts: `scripts/nb3-batch-split/prompts/p1_body.txt` … `p4_eyes.txt` (edit them there, the script reads them at start).
 

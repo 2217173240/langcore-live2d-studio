@@ -1,6 +1,6 @@
 # Nano Banana 3 批量拆件模板 · Batch Split Template
 
-把**已经画好的全身立绘**（不需要先重画成 3:4 正面母版）批量拆成 Live2D 起步部件。每张图调用 4 次 Nano Banana 3，得到约 22 个整画布透明 PNG，按文件名顺序叠起来就是原图，文件名对应本仓库的部件 ID。
+`nb3-live2d-studio` Skill 的 Phase 1 默认先跑这一步：把母版或**已经画好的全身立绘**批量拆成 Live2D 起步部件，剩下的部件再按 47 件规范单件补。每张图调用 4 次 Nano Banana 3，得到约 22 个整画布透明 PNG，按文件名顺序叠起来就是原图，文件名对应本仓库的部件 ID。
 
 2026-12-12 实测：17 张 AI 娘全身立绘（1152×2048 到 2144×3840，14 个角色），17 张全部跑完，每张 20–22 个部件，叠回原图的色差（角色范围内每通道平均，0–255）为 3.9–9.8，8 路并发约 30 分钟。
 
@@ -51,4 +51,4 @@ out/split/<图名>/
 
 ## English
 
-Batch-split finished full-body character art into ~22 registered, full-canvas Live2D starter parts with four Nano Banana 3 calls per image (body → face ∥ hair → eyes). Every layer is snapped back with SIFT because the model often returns parts zoomed or shifted; long side locks are continued from the body pass. Set `GEMINI_API_KEY`, install `requirements.txt`, run `python scripts/nb3-batch-split/batch_split.py <image-or-folder> out/split`. Rules and the part-ID mapping: [nb3-batch-split-template.md](../../.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md).
+Default first step of the skill's Phase 1. Batch-split the master sheet or finished full-body character art into ~22 registered, full-canvas Live2D starter parts with four Nano Banana 3 calls per image (body → face ∥ hair → eyes). Every layer is snapped back with SIFT because the model often returns parts zoomed or shifted; long side locks are continued from the body pass. Set `GEMINI_API_KEY`, install `requirements.txt`, run `python scripts/nb3-batch-split/batch_split.py <image-or-folder> out/split`. Rules and the part-ID mapping: [nb3-batch-split-template.md](../../.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md).
