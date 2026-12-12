@@ -147,6 +147,9 @@ interface UnifiedRigAnchors {
   hasHeaddressBase: boolean;
   headdressRootX: number;
   headdressRootY: number;
+  eyeGazeScaleX: number;
+  eyeGazeScaleY: number;
+  eyeBlinkScale: number;
 }
 
 const enum BustMode {
@@ -171,6 +174,7 @@ interface LoadedPart {
   isTailGlow: boolean;
   isSkirtPanel: boolean;
   isSkirtRibbon: boolean;
+  isBackLayer: boolean;
   hashPhase: number; // [-1, 1] deterministic phase offset for multi-strand hair/panels
   rootX: number; // Resolved canvas-pixel pivot X
   rootY: number; // Resolved canvas-pixel pivot Y
@@ -212,6 +216,11 @@ interface CachedRigEntry {
 }
 
 const MAX_RIG_CACHE = 2;
+
+function smoothstep01(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0 || 1e-6)));
+  return t * t * (3 - 2 * t);
+}
 
 const VERT_SRC = `#version 300 es
 precision highp float;
@@ -717,6 +726,24 @@ function computeUnifiedAnchors(
   const finL = partMap.get('head_fin_L');
   const finR = partMap.get('head_fin_R');
   const headdressBase = partMap.get('maid_headdress_base') ?? partMap.get('maid_headdress');
+  const scleraL = partMap.get('eye_L_sclera');
+  const scleraR = partMap.get('eye_R_sclera');
+  let eyeGazeScaleX = 1.0;
+  let eyeGazeScaleY = 1.0;
+  let eyeBlinkScale = 1.0;
+  if (scleraL || scleraR) {
+    const avgW =
+      scleraL && scleraR
+        ? (scleraL.meta.bounds.w + scleraR.meta.bounds.w) * 0.5
+        : (scleraL ?? scleraR)!.meta.bounds.w;
+    const avgH =
+      scleraL && scleraR
+        ? (scleraL.meta.bounds.h + scleraR.meta.bounds.h) * 0.5
+        : (scleraL ?? scleraR)!.meta.bounds.h;
+    eyeGazeScaleX = Math.max(0.48, Math.min(1.0, avgW / 64));
+    eyeGazeScaleY = Math.max(0.45, Math.min(1.0, avgH / 48));
+    eyeBlinkScale = Math.max(0.55, Math.min(1.0, avgH / 48));
+  }
 
   return {
     headBase0X,
@@ -764,6 +791,9 @@ function computeUnifiedAnchors(
     hasHeaddressBase: Boolean(headdressBase),
     headdressRootX: headdressBase ? headdressBase.rootX : 0,
     headdressRootY: headdressBase ? headdressBase.rootY : 0,
+    eyeGazeScaleX,
+    eyeGazeScaleY,
+    eyeBlinkScale,
   };
 }
 
@@ -845,6 +875,7 @@ export class Live2DWebGLRenderer {
   private fClosedFactorR = 0;
   private fPoutBlend = 0;
   private fOpenAlpha = 0;
+  private fClosedMouthAlpha = 1;
   private fMouthScaleX = 1;
   private fMouthScaleY = 1;
   private fMouthShiftX = 0;
@@ -1243,6 +1274,7 @@ export class Live2DWebGLRenderer {
           isTailGlow: meta.id.includes('whale_tail_glow'),
           isSkirtPanel: meta.id.startsWith('skirt_panel_'),
           isSkirtRibbon: meta.id.startsWith('skirt_ribbon_'),
+          isBackLayer: meta.id.endsWith('_back'),
           hashPhase: classified.isExactId ? 0 : hashIdToPhase(meta.id),
           rootX,
           rootY,
@@ -1596,11 +1628,11 @@ export class Live2DWebGLRenderer {
       this.fSmileR > 0.76 && this.fOpenR < 0.45 ? (this.fSmileR - 0.76) / 0.24 : 0
     );
 
-    this.fPoutBlend = Math.max(
-      0,
-      Math.min(1, Math.max((this.fMouthPucker - 0.30) * 2.2, (this.fMouthFunnel - 0.42) * 2.1))
-    );
-    this.fOpenAlpha = Math.max(0, Math.min(1, (this.fMouthOpen - 0.06) * 6.5));
+    const openT = smoothstep01(0.10, 0.16, this.fMouthOpen);
+    this.fOpenAlpha = openT;
+    this.fClosedMouthAlpha = 1 - openT;
+    const poutDriver = Math.max(this.fMouthPucker, this.fMouthFunnel);
+    this.fPoutBlend = smoothstep01(0.36, 0.50, poutDriver);
     this.fMouthScaleX =
       0.86 + this.fMouthForm * 0.28 - this.fMouthFunnel * 0.32 - this.fMouthPucker * 0.38;
     this.fMouthScaleY =
@@ -1736,15 +1768,15 @@ export class Live2DWebGLRenderer {
     }
 
     if (role === PartRole.MOUTH_CLOSED) {
-      opacity *= Math.max(0, Math.min(1, 1 - (mouthOpen - 0.04) * 7.0));
+      opacity *= this.fClosedMouthAlpha;
     } else if (role === PartRole.MOUTH_POUT) {
       opacity *= this.fOpenAlpha * this.fPoutBlend;
     } else if (role === PartRole.MOUTH_CAVITY || role === PartRole.MOUTH_TONGUE) {
-      opacity *= this.fOpenAlpha * (1 - this.fPoutBlend * 0.96);
+      opacity *= this.fOpenAlpha * (1 - this.fPoutBlend);
     } else if (role === PartRole.MOUTH_TEETH) {
       opacity *=
         this.fOpenAlpha *
-        (1 - this.fPoutBlend * 0.96) *
+        (1 - this.fPoutBlend) *
         Math.max(0.18, 1 - mouthPucker * 0.65 - mouthFunnel * 0.35);
     } else if (role === PartRole.MOUTH_GENERIC) {
       opacity *= Math.max(0.15, this.fOpenAlpha);
@@ -1917,6 +1949,12 @@ export class Live2DWebGLRenderer {
             const panelMult = part.isSkirtPanel ? 1 + strandLag * 0.35 : 1.0;
             x += this.warpOut[0] * panelMult;
             y += this.warpOut[1];
+            if (part.isBackLayer) {
+              const tailSpan = Math.max(1, b.y + b.h - (anchors.skirtY + anchors.skirtH));
+              const extraV = Math.max(0, (by0 - (anchors.skirtY + anchors.skirtH)) / tailSpan);
+              x += p.ParamSkirtSway * 14 * extraV;
+              y -= Math.abs(p.ParamSkirtSway) * 3.5 * extraV;
+            }
             if (part.isSkirtRibbon) {
               const tipPow = v * Math.sqrt(v);
               x += p.ParamRibbonSway * 10 * tipPow;
@@ -1928,7 +1966,8 @@ export class Live2DWebGLRenderer {
             x += p.ParamSkirtSway * (18 * midW + 26 * tipPow) + p.ParamRibbonSway * 8 * tipPow;
             y -= Math.abs(p.ParamSkirtSway) * 5.2 * tipPow;
           }
-          this.evalBodyPointInPlace(x, y, 1.05, true);
+          const depthScale = part.isBackLayer ? 0.94 : 1.05;
+          this.evalBodyPointInPlace(x, y, depthScale, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2059,7 +2098,8 @@ export class Live2DWebGLRenderer {
         }
         case PartRole.CHEST_ACCESSORY: {
           x += (u - 0.5) * breath * 2.8;
-          this.evalBodyPointInPlace(x, y, 1.04, true);
+          const depthScale = part.isBackLayer ? 0.94 : 1.04;
+          this.evalBodyPointInPlace(x, y, depthScale, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2230,8 +2270,12 @@ export class Live2DWebGLRenderer {
           const irisScaleY = p.ParamEyeBallY >= 0 ? eg.irisUpY : eg.irisDownY;
           const jellyX = hasIndependentPupil ? 0.9 : 1.2;
           const jellyY = hasIndependentPupil ? 0.8 : 1.0;
-          const gazeX = p.ParamEyeBallX * eg.irisX + p.ParamEyeJellyX * jellyX;
-          const gazeY = -p.ParamEyeBallY * irisScaleY + p.ParamEyeJellyY * jellyY;
+          const gazeX =
+            p.ParamEyeBallX * eg.irisX * anchors.eyeGazeScaleX +
+            p.ParamEyeJellyX * jellyX * Math.max(0.55, anchors.eyeGazeScaleX);
+          const gazeY =
+            -p.ParamEyeBallY * irisScaleY * anchors.eyeGazeScaleY +
+            p.ParamEyeJellyY * jellyY * Math.max(0.55, anchors.eyeGazeScaleY);
           const pupilScale = open > 1.02 ? 1 - (open - 1.02) * 0.20 : 1.0;
           const jellySquashX = hasIndependentPupil
             ? 1 + p.ParamEyeJellyX * 0.032 - p.ParamEyeJellyY * 0.024
@@ -2252,8 +2296,12 @@ export class Live2DWebGLRenderer {
           const eg = this.eyeGazeForSide(isLeftPart);
           const open = isLeftPart ? openL : openR;
           const pupilScaleY = p.ParamEyeBallY >= 0 ? eg.pupilUpY : eg.pupilDownY;
-          const gazeX = p.ParamEyeBallX * eg.pupilX + p.ParamEyeJellyX * 1.5;
-          const gazeY = -p.ParamEyeBallY * pupilScaleY + p.ParamEyeJellyY * 1.25;
+          const gazeX =
+            p.ParamEyeBallX * eg.pupilX * anchors.eyeGazeScaleX +
+            p.ParamEyeJellyX * 1.5 * Math.max(0.55, anchors.eyeGazeScaleX);
+          const gazeY =
+            -p.ParamEyeBallY * pupilScaleY * anchors.eyeGazeScaleY +
+            p.ParamEyeJellyY * 1.25 * Math.max(0.55, anchors.eyeGazeScaleY);
           const blinkScale = open > 1.02 ? 1 - (open - 1.02) * 0.24 : 1.0;
           const gazeForeshortenX = 1 - Math.abs(p.ParamEyeBallX) * 0.08;
           const gazeForeshortenY = 1 - Math.abs(p.ParamEyeBallY) * 0.06;
@@ -2271,8 +2319,12 @@ export class Live2DWebGLRenderer {
         case PartRole.EYE_HIGHLIGHT_MAIN: {
           const eg = this.eyeGazeForSide(isLeftPart);
           const open = isLeftPart ? openL : openR;
-          const gazeX = p.ParamEyeBallX * eg.highlightMainX + p.ParamEyeJellyX * 3.6;
-          const gazeY = -p.ParamEyeBallY * eg.highlightMainY + p.ParamEyeJellyY * 3.0;
+          const gazeX =
+            p.ParamEyeBallX * eg.highlightMainX * anchors.eyeGazeScaleX +
+            p.ParamEyeJellyX * 3.6 * Math.max(0.55, anchors.eyeGazeScaleX);
+          const gazeY =
+            -p.ParamEyeBallY * eg.highlightMainY * anchors.eyeGazeScaleY +
+            p.ParamEyeJellyY * 3.0 * Math.max(0.55, anchors.eyeGazeScaleY);
           const blinkSquishY = 0.68 + Math.min(1, open) * 0.32;
           const blinkSpreadX = 1 + (1 - Math.min(1, open)) * 0.18;
           x = boxCx + (x - boxCx) * blinkSpreadX + gazeX;
@@ -2286,8 +2338,12 @@ export class Live2DWebGLRenderer {
         }
         case PartRole.EYE_HIGHLIGHT_SUB: {
           const eg = this.eyeGazeForSide(isLeftPart);
-          x += p.ParamEyeBallX * eg.highlightSubX - p.ParamEyeJellyX * 1.8;
-          y += -p.ParamEyeBallY * eg.highlightSubY + p.ParamEyeJellyY * 2.2;
+          x +=
+            p.ParamEyeBallX * eg.highlightSubX * anchors.eyeGazeScaleX -
+            p.ParamEyeJellyX * 1.8 * Math.max(0.55, anchors.eyeGazeScaleX);
+          y +=
+            -p.ParamEyeBallY * eg.highlightSubY * anchors.eyeGazeScaleY +
+            p.ParamEyeJellyY * 2.2 * Math.max(0.55, anchors.eyeGazeScaleY);
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
           this.applyHeadTransformInPlace(x, y, 0.75, 0.70, 0.05);
@@ -2302,11 +2358,15 @@ export class Live2DWebGLRenderer {
           const twinkle = 0.62 + 0.08 * Math.sin(timeSec * 5.2 + (isLeftPart ? 0.8 : 0));
           const starRot = Math.sin(timeSec * 2.4 + (isLeftPart ? 0.5 : 0)) * 0.07;
           const gazeX =
-            p.ParamEyeBallX * resolveStarryEyeGazeX(this.renderConfig.eyeGaze, hasIndependentPupil) +
-            p.ParamEyeJellyX * 3.0;
+            p.ParamEyeBallX *
+              resolveStarryEyeGazeX(this.renderConfig.eyeGaze, hasIndependentPupil) *
+              anchors.eyeGazeScaleX +
+            p.ParamEyeJellyX * 3.0 * Math.max(0.55, anchors.eyeGazeScaleX);
           const gazeY =
-            -p.ParamEyeBallY * resolveStarryEyeGazeY(this.renderConfig.eyeGaze, hasIndependentPupil) +
-            p.ParamEyeJellyY * 2.6;
+            -p.ParamEyeBallY *
+              resolveStarryEyeGazeY(this.renderConfig.eyeGaze, hasIndependentPupil) *
+              anchors.eyeGazeScaleY +
+            p.ParamEyeJellyY * 2.6 * Math.max(0.55, anchors.eyeGazeScaleY);
           x = boxCx + (x - boxCx) * twinkle;
           y = boxCy + (y - boxCy) * twinkle;
           this.rotate2DInPlace(x, y, boxCx, boxCy, starRot);
@@ -2325,7 +2385,7 @@ export class Live2DWebGLRenderer {
           const closeAmt = Math.max(0, 1 - open);
           const wideAmt = Math.max(0, open - 1);
           const dropCurve = evalBezierPath1D(u, 0.55, 1.12, 1.12, 0.55);
-          y += closeAmt * 18.0 * dropCurve - wideAmt * 4.5 * dropCurve;
+          y += (closeAmt * 18.0 * dropCurve - wideAmt * 4.5 * dropCurve) * anchors.eyeBlinkScale;
           if (smile > 0.01) {
             const smileArc = evalBezierPath1D(u, 0.15, -0.45, -0.45, 0.15);
             y += smile * 3.2 * smileArc;
@@ -2357,7 +2417,7 @@ export class Live2DWebGLRenderer {
           const closeAmt = Math.max(0, 1 - open);
           const wideAmt = Math.max(0, open - 1);
           const curve = evalBezierPath1D(u, 0.5, 1.08, 1.08, 0.5);
-          y += closeAmt * 11.0 * curve - wideAmt * 5.0 * curve - smile * 1.8 * curve;
+          y += (closeAmt * 11.0 * curve - wideAmt * 5.0 * curve) * anchors.eyeBlinkScale - smile * 1.8 * curve;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
           this.applyHeadTransformInPlace(x, y, 0.74, 0.70, 0.05);
