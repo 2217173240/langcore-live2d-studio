@@ -199,12 +199,8 @@ interface LoadedPart {
   rootX: number; // Resolved canvas-pixel pivot X
   rootY: number; // Resolved canvas-pixel pivot Y
   texture: WebGLTexture;
-  vertexBuffer: WebGLBuffer;
-  uvBuffer: WebGLBuffer;
-  indexBuffer: WebGLBuffer;
-  wireIndexBuffer: WebGLBuffer;
-  vao: WebGLVertexArrayObject;
-  wireVao: WebGLVertexArrayObject;
+  indexOffset: number;
+  wireOffset: number;
   indexCount: number;
   wireIndexCount: number;
   basePositions: Float32Array;
@@ -217,12 +213,12 @@ interface LoadedPart {
   liveLedGlow: number;
   liveCheekBlush: number;
   liveSparkleBoost: number;
-  bufferDirty: boolean;
 }
 
 interface CachedRigEntry {
   key: string;
-  manifest: RigManifest;
+  mesh: RigMesh;
+  texturePixels: number;
   renderConfig: CharacterRenderConfig;
   parts: LoadedPart[];
   partMap: Map<string, LoadedPart>;
@@ -235,7 +231,48 @@ interface CachedRigEntry {
   anchors: UnifiedRigAnchors;
 }
 
-const MAX_RIG_CACHE = 2;
+// Keep a second rig only within a 128 MiB budget for RGBA textures including mip levels.
+const CACHE_PIXELS = 24 * 1024 * 1024;
+
+/** All parts of one character share a vertex stream and a single index space. */
+class RigMesh {
+  readonly vao: WebGLVertexArrayObject;
+  readonly vertex: WebGLBuffer;
+  readonly uv: WebGLBuffer;
+  readonly index: WebGLBuffer;
+  readonly type: number;
+
+  constructor(private readonly gl: WebGL2RenderingContext, readonly positions: Float32Array, uvs: Float32Array, elements: Uint16Array | Uint32Array) {
+    this.type = elements instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT;
+    this.vao = gl.createVertexArray()!;
+    this.vertex = gl.createBuffer()!;
+    this.uv = gl.createBuffer()!;
+    this.index = gl.createBuffer()!;
+    if (!this.vao || !this.vertex || !this.uv || !this.index) {
+      this.dispose();
+      throw new Error('WebGL could not allocate rig geometry');
+    }
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vertex);
+    gl.bufferData(gl.ARRAY_BUFFER, this.positions.byteLength, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.uv);
+    gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.index);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, elements, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+  }
+
+  dispose() {
+    this.gl.deleteVertexArray(this.vao);
+    this.gl.deleteBuffer(this.vertex);
+    this.gl.deleteBuffer(this.uv);
+    this.gl.deleteBuffer(this.index);
+  }
+}
 
 function smoothstep01(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0 || 1e-6)));
@@ -941,10 +978,9 @@ export class Live2DWebGLRenderer {
 
   // WebGL2 state cache
   private cachedProgram: WebGLProgram | null = null;
-  private cachedVao: WebGLVertexArrayObject | null = null;
+  private mesh: RigMesh | null = null;
   private cachedTexUnit = -1;
   private cachedBoundTexture: WebGLTexture | null = null;
-  private cachedArrayBuffer: WebGLBuffer | null = null;
   private cachedBlendEnabled: boolean | null = null;
   private cachedBlendSrc = -1;
   private cachedBlendDst = -1;
@@ -973,6 +1009,8 @@ export class Live2DWebGLRenderer {
     this.contextLost = true;
     this.loadVersion++;
     this.rigCache = [];
+    this.mesh = null;
+    this.masks.length = 0;
     this.parts = [];
     this.partMap.clear();
     this.allBangsParts = [];
@@ -1034,10 +1072,8 @@ export class Live2DWebGLRenderer {
 
   private resetGlStateCache(): void {
     this.cachedProgram = null;
-    this.cachedVao = null;
     this.cachedTexUnit = -1;
     this.cachedBoundTexture = null;
-    this.cachedArrayBuffer = null;
     this.cachedBlendEnabled = null;
     this.cachedBlendSrc = -1;
     this.cachedBlendDst = -1;
@@ -1065,18 +1101,9 @@ export class Live2DWebGLRenderer {
     return `${manifest.packId}::${manifest.contentHash}`;
   }
 
-  private releaseParts(parts: LoadedPart[]): void {
-    const gl = this.gl;
-    gl.bindVertexArray(null);
-    for (const old of parts) {
-      gl.deleteVertexArray(old.vao);
-      gl.deleteVertexArray(old.wireVao);
-      gl.deleteTexture(old.texture);
-      gl.deleteBuffer(old.vertexBuffer);
-      gl.deleteBuffer(old.uvBuffer);
-      gl.deleteBuffer(old.indexBuffer);
-      gl.deleteBuffer(old.wireIndexBuffer);
-    }
+  private releaseRig(entry: CachedRigEntry): void {
+    for (const part of entry.parts) this.gl.deleteTexture(part.texture);
+    entry.mesh.dispose();
   }
 
   private activateRigEntry(entry: CachedRigEntry, incomingManifest: RigManifest): void {
@@ -1092,6 +1119,7 @@ export class Live2DWebGLRenderer {
       }
     }
     this.manifest = incomingManifest;
+    this.mesh = entry.mesh;
     this.renderConfig = entry.renderConfig;
     this.hasIndependentPupilsL = entry.hasIndependentPupilsL;
     this.hasIndependentPupilsR = entry.hasIndependentPupilsR;
@@ -1132,173 +1160,83 @@ export class Live2DWebGLRenderer {
     const images = await Promise.all(sorted.map((p) => loadImage(p.src)));
     if (this.disposed || this.contextLost || version !== this.loadVersion) return;
 
-    const newParts: LoadedPart[] = [];
-    const newPartMap = new Map<string, LoadedPart>();
+    let vertexCount = 0, cellCount = 0;
+    const layouts = sorted.map(meta => {
+      const { x, y, w, h } = meta.bounds;
+      const classified = classifyPartRole(meta);
+      const bust = manifest.bust;
+      const bustMode = classifyBustMode(classified.role, meta, bust);
+      const baseCols = Math.max(2, meta.meshCols), baseRows = Math.max(2, meta.meshRows);
+      let uBreaks: number[] | null = null;
+      let vBreaks: number[] | null = null;
+      if (bustMode === BustMode.SOFT && bust) {
+        const { left, right, radius } = bust;
+        const fine = Math.max(4, Math.min(...radius) / 5);
+        const refine = (axis: 0 | 1, origin: number, size: number, cells: number) => buildAxisBreaks(
+          origin, size, cells, Math.min(left[axis], right[axis]) - radius[axis],
+          Math.max(left[axis], right[axis]) + radius[axis], fine
+        );
+        const ub = refine(0, x, w, baseCols), vb = refine(1, y, h, baseRows);
+        const extra = meta.grip ? 2 : 0;
+        if ((ub.length + extra) * (vb.length + extra) <= 65535) {
+          uBreaks = ub;
+          vBreaks = vb;
+        }
+      }
+      if (meta.grip) {
+        uBreaks = gripAxisBreaks(uBreaks, baseCols, x, w, meta.pivot[0], meta.grip.at[0]);
+        vBreaks = gripAxisBreaks(vBreaks, baseRows, y, h, meta.pivot[1], meta.grip.at[1]);
+      }
+      const cols = uBreaks ? uBreaks.length - 1 : baseCols;
+      const rows = vBreaks ? vBreaks.length - 1 : baseRows;
+      const first = vertexCount, count = (cols + 1) * (rows + 1);
+      if (count > 65535) throw new Error(`Mesh exceeds the WebGL index limit for "${meta.id}"`);
+      vertexCount += count;
+      cellCount += cols * rows;
+      return { meta, classified, bustMode, uBreaks, vBreaks, cols, rows, first, count };
+    });
 
+    const positions = new Float32Array(vertexCount * 2);
+    const texcoords = new Float32Array(positions.length);
+    const Index = vertexCount > 65535 ? Uint32Array : Uint16Array;
+    const indices = new Index(cellCount * 16);
+    const newParts: LoadedPart[] = [];
+    let cursor = 0, texturePixels = 0;
+    let mesh: RigMesh;
     try {
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-      for (let i = 0; i < sorted.length; i++) {
-        const meta = sorted[i];
-        const img = images[i];
-
-        const baseCols = Math.max(2, meta.meshCols);
-        const baseRows = Math.max(2, meta.meshRows);
-        if ((baseCols + 1) * (baseRows + 1) > 65535) {
-          throw new Error(`Mesh exceeds the WebGL index limit for "${meta.id}"`);
-        }
-        const classified = classifyPartRole(meta);
-        const bustMode = classifyBustMode(classified.role, meta, manifest.bust);
-        let uBreaks: number[] | null = null;
-        let vBreaks: number[] | null = null;
-        if (bustMode === BustMode.SOFT && manifest.bust) {
-          // Local mesh refinement: the authored grid is too coarse for a ~50px soft-body bulge,
-          // so densify only the cells inside the chest band (~5 cells per radius).
-          const bc = manifest.bust;
-          const fine = Math.max(4, Math.min(bc.radius[0], bc.radius[1]) / 5);
-          const ub = buildAxisBreaks(
-            meta.bounds.x,
-            meta.bounds.w,
-            baseCols,
-            Math.min(bc.left[0], bc.right[0]) - bc.radius[0],
-            Math.max(bc.left[0], bc.right[0]) + bc.radius[0],
-            fine
-          );
-          const vb = buildAxisBreaks(
-            meta.bounds.y,
-            meta.bounds.h,
-            baseRows,
-            Math.min(bc.left[1], bc.right[1]) - bc.radius[1],
-            Math.max(bc.left[1], bc.right[1]) + bc.radius[1],
-            fine
-          );
-          const extra = meta.grip ? 2 : 0;
-          if ((ub.length + extra) * (vb.length + extra) <= 65535) {
-            uBreaks = ub;
-            vBreaks = vb;
-          }
-        }
-        if (meta.grip) {
-          const { x, y, w, h } = meta.bounds;
-          uBreaks = gripAxisBreaks(uBreaks, baseCols, x, w, meta.pivot[0], meta.grip.at[0]);
-          vBreaks = gripAxisBreaks(vBreaks, baseRows, y, h, meta.pivot[1], meta.grip.at[1]);
-        }
-        const cols = uBreaks ? uBreaks.length - 1 : baseCols;
-        const rows = vBreaks ? vBreaks.length - 1 : baseRows;
-        const vertCount = (cols + 1) * (rows + 1);
-        if (vertCount > 65535) throw new Error(`Mesh exceeds the WebGL index limit for "${meta.id}"`);
-
-        const tex = gl.createTexture()!;
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-        gl.generateMipmap(gl.TEXTURE_2D);
-
-        const basePositions = new Float32Array(vertCount * 2);
-        const deformedPositions = new Float32Array(vertCount * 2);
-        const uvs = new Float32Array(vertCount * 2);
-
-        let vi = 0;
+      for (const [i, layout] of layouts.entries()) {
+        const { meta, classified, bustMode, uBreaks, vBreaks, cols, rows, first, count } = layout;
+        const basePositions = new Float32Array(count * 2);
+        const deformedPositions = positions.subarray(first * 2, (first + count) * 2);
+        const uvs = texcoords.subarray(first * 2, (first + count) * 2);
+        const indexOffset = cursor * Index.BYTES_PER_ELEMENT;
+        const indexCount = rows * cols * 6;
+        const wireOffset = (cursor + indexCount) * Index.BYTES_PER_ELEMENT;
+        let vi = 0, wire = cursor + indexCount;
         for (let r = 0; r <= rows; r++) {
           const v = vBreaks ? vBreaks[r] : r / rows;
-          const py = meta.bounds.y + v * meta.bounds.h;
           for (let c = 0; c <= cols; c++) {
             const u = uBreaks ? uBreaks[c] : c / cols;
-            const px = meta.bounds.x + u * meta.bounds.w;
-            basePositions[vi] = px;
-            basePositions[vi + 1] = py;
-            deformedPositions[vi] = px;
-            deformedPositions[vi + 1] = py;
             uvs[vi] = u;
-            uvs[vi + 1] = v;
-            vi += 2;
+            basePositions[vi++] = meta.bounds.x + u * meta.bounds.w;
+            uvs[vi] = v;
+            basePositions[vi++] = meta.bounds.y + v * meta.bounds.h;
+            if (r === rows || c === cols) continue;
+            const tl = first + r * (cols + 1) + c, tr = tl + 1, bl = tl + cols + 1, br = bl + 1;
+            indices.set([tl, bl, tr, tr, bl, br], cursor);
+            indices.set([tl, tr, tr, br, br, bl, bl, tl, tr, bl], wire);
+            cursor += 6;
+            wire += 10;
           }
         }
-
-        const indices = new Uint16Array(rows * cols * 6);
-        const wireIndices = new Uint16Array(rows * cols * 10);
-        let ii = 0;
-        let wi = 0;
-        for (let r = 0; r < rows; r++) {
-          for (let c = 0; c < cols; c++) {
-            const tl = r * (cols + 1) + c;
-            const tr = tl + 1;
-            const bl = tl + (cols + 1);
-            const br = bl + 1;
-            indices[ii++] = tl;
-            indices[ii++] = bl;
-            indices[ii++] = tr;
-            indices[ii++] = tr;
-            indices[ii++] = bl;
-            indices[ii++] = br;
-            wireIndices[wi++] = tl;
-            wireIndices[wi++] = tr;
-            wireIndices[wi++] = tr;
-            wireIndices[wi++] = br;
-            wireIndices[wi++] = br;
-            wireIndices[wi++] = bl;
-            wireIndices[wi++] = bl;
-            wireIndices[wi++] = tl;
-            wireIndices[wi++] = tr;
-            wireIndices[wi++] = bl;
-          }
-        }
-
-        // CRITICAL: Unbind any active VAO (e.g. previous character's last-drawn part such as ahoge)
-        // before binding ELEMENT_ARRAY_BUFFER, otherwise WebGL2 writes the new indexBuffer/wireIndexBuffer
-        // directly into the still-bound VAO and corrupts it when switching characters back!
-        gl.bindVertexArray(null);
-        this.cachedVao = null;
-
-        const vertexBuffer = gl.createBuffer()!;
-        gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, deformedPositions, gl.DYNAMIC_DRAW);
-
-        const uvBuffer = gl.createBuffer()!;
-        gl.bindBuffer(gl.ARRAY_BUFFER, uvBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
-
-        const indexBuffer = gl.createBuffer()!;
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-
-        const wireIndexBuffer = gl.createBuffer()!;
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wireIndexBuffer);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, wireIndices, gl.STATIC_DRAW);
-
-        // Pre-bind triangle VAO & wireframe VAO to eliminate per-draw attrib setup overhead
-        const vao = gl.createVertexArray()!;
-        gl.bindVertexArray(vao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
-        gl.enableVertexAttribArray(0);
-        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-        gl.bindBuffer(gl.ARRAY_BUFFER, uvBuffer);
-        gl.enableVertexAttribArray(1);
-        gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-
-        const wireVao = gl.createVertexArray()!;
-        gl.bindVertexArray(wireVao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
-        gl.enableVertexAttribArray(0);
-        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-        gl.bindBuffer(gl.ARRAY_BUFFER, uvBuffer);
-        gl.enableVertexAttribArray(1);
-        gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wireIndexBuffer);
-        gl.bindVertexArray(null);
-
-        const rootX = meta.pivot[0];
-        const rootY = meta.pivot[1];
-        const loaded: LoadedPart = {
-          meta: { ...meta },
-          role: classified.role,
-          bustMode,
-          bustAnchorX: meta.bounds.x + meta.bounds.w * 0.5,
-          bustAnchorY: meta.bounds.y + meta.bounds.h * 0.75,
-          sideSign: classified.sideSign,
+        cursor = wire;
+        deformedPositions.set(basePositions);
+        const texture = gl.createTexture();
+        if (!texture) throw new Error(`WebGL could not allocate texture for "${meta.id}"`);
+        newParts.push({
+          meta: { ...meta }, role: classified.role, sideSign: classified.sideSign,
+          bustMode, bustAnchorX: meta.bounds.x + meta.bounds.w * 0.5, bustAnchorY: meta.bounds.y + meta.bounds.h * 0.75,
           changes: localChanges(classified.role),
           isBowHead: meta.id.startsWith('bow_head_'),
           isNeckSubPart: meta.id.includes('neck'),
@@ -1308,39 +1246,33 @@ export class Live2DWebGLRenderer {
           isSkirtRibbon: meta.id.startsWith('skirt_ribbon_'),
           isBackLayer: meta.id.endsWith('_back'),
           hashPhase: classified.isExactId ? 0 : hashIdToPhase(meta.id),
-          rootX,
-          rootY,
-          texture: tex,
-          vertexBuffer,
-          uvBuffer,
-          indexBuffer,
-          wireIndexBuffer,
-          vao,
-          wireVao,
-          indexCount: indices.length,
-          wireIndexCount: wireIndices.length,
-          basePositions,
-          deformedPositions,
-          uvs,
+          rootX: meta.pivot[0], rootY: meta.pivot[1],
+          texture, indexOffset, wireOffset, indexCount, wireIndexCount: rows * cols * 10,
+          basePositions, deformedPositions, uvs,
           grid: { positions: deformedPositions, cols, rows, uBreaks, vBreaks, ...meta.bounds },
-          liveOpacity: meta.opacity,
-          liveLedGlow: 0,
-          liveCheekBlush: 0,
-          liveSparkleBoost: 0,
-          bufferDirty: true,
-        };
-        newParts.push(loaded);
-        newPartMap.set(meta.id, loaded);
+          liveOpacity: meta.opacity, liveLedGlow: 0, liveCheekBlush: 0, liveSparkleBoost: 0,
+        });
+        const img = images[i];
+        texturePixels += img.naturalWidth * img.naturalHeight;
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        gl.generateMipmap(gl.TEXTURE_2D);
       }
-    } catch (err) {
-      this.releaseParts(newParts);
-      throw err;
+      mesh = new RigMesh(gl, positions, texcoords, indices);
+    } catch (error) {
+      for (const part of newParts) gl.deleteTexture(part.texture);
+      throw error;
+    } finally {
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      this.cachedBoundTexture = null;
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
     }
 
-    gl.bindVertexArray(null);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    const newPartMap = new Map(newParts.map(part => [part.meta.id, part]));
 
     // Track all bangs layers in z-order (plus exact `hair_bangs` when present) so Pass 1 avoids
     // shadow alpha stacking while Pass 2 dynamically triggers after the last visible bangs layer.
@@ -1363,7 +1295,7 @@ export class Live2DWebGLRenderer {
 
     const newEntry: CachedRigEntry = {
       key: cacheKey,
-      manifest,
+      mesh, texturePixels,
       renderConfig,
       parts: newParts,
       partMap: newPartMap,
@@ -1377,9 +1309,9 @@ export class Live2DWebGLRenderer {
     };
 
     this.rigCache.unshift(newEntry);
-    while (this.rigCache.length > MAX_RIG_CACHE) {
-      const evicted = this.rigCache.pop()!;
-      this.releaseParts(evicted.parts);
+    while (this.rigCache.length > 2) this.releaseRig(this.rigCache.pop()!);
+    if (this.rigCache[1] && texturePixels + this.rigCache[1].texturePixels > CACHE_PIXELS) {
+      this.releaseRig(this.rigCache.pop()!);
     }
 
     this.activateRigEntry(newEntry, manifest);
@@ -1770,7 +1702,6 @@ export class Live2DWebGLRenderer {
         this.gripTarget[0] - this.gripSelf[0],
         this.gripTarget[1] - this.gripSelf[1]
       );
-      part.bufferDirty = true;
     }
   }
 
@@ -2679,7 +2610,6 @@ export class Live2DWebGLRenderer {
     part.liveLedGlow = ledGlow;
     part.liveCheekBlush = cheekBlush;
     part.liveSparkleBoost = sparkleBoost;
-    part.bufferDirty = true;
   }
 
   private setStencilTest(enabled: boolean): void {
@@ -2750,21 +2680,6 @@ export class Live2DWebGLRenderer {
   ): void {
     const gl = this.gl;
 
-    if (part.bufferDirty) {
-      if (this.cachedArrayBuffer !== part.vertexBuffer) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, part.vertexBuffer);
-        this.cachedArrayBuffer = part.vertexBuffer;
-      }
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, part.deformedPositions);
-      part.bufferDirty = false;
-    }
-
-    const targetVao = mode === 1 ? part.wireVao : part.vao;
-    if (this.cachedVao !== targetVao) {
-      gl.bindVertexArray(targetVao);
-      this.cachedVao = targetVao;
-    }
-
     if (mode !== 1) {
       if (this.cachedTexUnit !== 0) {
         gl.activeTexture(gl.TEXTURE0);
@@ -2811,9 +2726,9 @@ export class Live2DWebGLRenderer {
     }
 
     if (mode === 1) {
-      gl.drawElements(gl.LINES, part.wireIndexCount, gl.UNSIGNED_SHORT, 0);
+      gl.drawElements(gl.LINES, part.wireIndexCount, this.mesh!.type, part.wireOffset);
     } else {
-      gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_SHORT, 0);
+      gl.drawElements(gl.TRIANGLES, part.indexCount, this.mesh!.type, part.indexOffset);
     }
   }
 
@@ -2822,7 +2737,8 @@ export class Live2DWebGLRenderer {
     const gl = this.gl;
     const manifest = this.manifest;
     const anchors = this.anchors;
-    if (!manifest || !anchors || this.parts.length === 0) return;
+    const mesh = this.mesh;
+    if (!manifest || !anchors || !mesh || this.parts.length === 0) return;
 
     const dpr = Math.min(this.canvas.ownerDocument.defaultView?.devicePixelRatio || window.devicePixelRatio || 1, 2);
     const displayW = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
@@ -2875,14 +2791,23 @@ export class Live2DWebGLRenderer {
 
     this.setBlend(true, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
+    gl.bindVertexArray(mesh.vao);
     if (changed) {
       this.prepareFrameKinematics(params, manifest, anchors, performance.now() / 1000);
+      let start = mesh.positions.length, end = 0;
       for (const part of this.parts) {
         if (part.meta.visible && (changed === Change.All || (part.changes & changed) || part.meta.grip)) {
           this.deformPart(part, params, anchors);
+          const offset = part.deformedPositions.byteOffset / Float32Array.BYTES_PER_ELEMENT;
+          start = Math.min(start, offset);
+          end = offset + part.deformedPositions.length;
         }
       }
       this.applyGripBindings();
+      if (end > start) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vertex);
+        gl.bufferSubData(gl.ARRAY_BUFFER, start * Float32Array.BYTES_PER_ELEMENT, mesh.positions, start, end - start);
+      }
     }
 
     const axNorm = params.ParamAngleX / 30;
@@ -2937,7 +2862,6 @@ export class Live2DWebGLRenderer {
 
     // Leave no dangling VAO bound after frame completion
     gl.bindVertexArray(null);
-    this.cachedVao = null;
   }
 
   public isOpaqueAtClientPoint(
@@ -2981,7 +2905,7 @@ export class Live2DWebGLRenderer {
 
     if (!this.contextLost) {
       for (const entry of this.rigCache) {
-        this.releaseParts(entry.parts);
+        this.releaseRig(entry);
       }
       gl.bindVertexArray(null);
       gl.bindTexture(gl.TEXTURE_2D, null);
@@ -2998,6 +2922,8 @@ export class Live2DWebGLRenderer {
     this.browParts = [];
     this.anchors = null;
     this.manifest = null;
+    this.mesh = null;
+    this.masks.length = 0;
     this.resetGlStateCache();
   }
 }
