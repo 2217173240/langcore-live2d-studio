@@ -255,12 +255,10 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 
 <table>
 <tr>
-<th>本プロジェクト</th>
-<th><a href="https://github.com/lobehub/lobehub-live2d-studio">LobeHub</a></th>
+<th colspan="2">本プロジェクト</th>
 </tr>
 <tr>
-<td><img src="./studio-desktop.png" alt="LangCore Live2D Studio 原版 UI" /></td>
-<td><img src="./compare-studio-lobehub.jpg" alt="lobehub/lobehub-live2d-studio" /></td>
+<td colspan="2" align="center"><img width="60%" src="./studio-desktop.png" alt="LangCore Live2D Studio 原版 UI" /></td>
 </tr>
 <tr>
 <th>PixTV（商用）</th>
@@ -271,8 +269,6 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 <td><img src="./compare-studio-mixel.jpg" alt="Mixel 商用ページ" /></td>
 </tr>
 </table>
-
-[lobehub/lobehub-live2d-studio](https://github.com/lobehub/lobehub-live2d-studio) が暗色三欄（パラメータ / レイヤー / 物理、双击滑块可重置）。README / `NOTICE.md` は本リポジトリを「ライセンスファイルがないのでコードはコピーしていない」と書いている。誤りである。コードは [AGPL-3.0](../LICENSE)、アセットは [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)。その一文を直してほしい（[issue #1](https://github.com/lobehub/lobehub-live2d-studio/issues/1)）。
 
 [PixTV — AI Live 2D](https://www.pixtv.ai/ai-live-2d) は **Pricing** 付き商用。三欄レイアウト、表情チップ、Parameters / Layers / Physics、**「Double-click a slider to reset it」**、smoothing **0.35** / gain **1.15**。
 

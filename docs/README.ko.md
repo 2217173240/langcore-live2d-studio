@@ -255,12 +255,10 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 
 <table>
 <tr>
-<th>이 프로젝트</th>
-<th><a href="https://github.com/lobehub/lobehub-live2d-studio">LobeHub</a></th>
+<th colspan="2">이 프로젝트</th>
 </tr>
 <tr>
-<td><img src="./studio-desktop.png" alt="LangCore Live2D Studio 원본 UI" /></td>
-<td><img src="./compare-studio-lobehub.jpg" alt="lobehub/lobehub-live2d-studio" /></td>
+<td colspan="2" align="center"><img width="60%" src="./studio-desktop.png" alt="LangCore Live2D Studio 원본 UI" /></td>
 </tr>
 <tr>
 <th>PixTV (상용)</th>
@@ -271,8 +269,6 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 <td><img src="./compare-studio-mixel.jpg" alt="Mixel 상용 페이지" /></td>
 </tr>
 </table>
-
-[lobehub/lobehub-live2d-studio](https://github.com/lobehub/lobehub-live2d-studio)가 어두운 3단(파라미터 / 레이어 / 물리, 双击滑块可重置). README / `NOTICE.md`는 이 저장소를 “라이선스 파일이 없으니 코드를 복사하지 않았다”고 적는다. 사실이 아니다. 코드는 [AGPL-3.0](../LICENSE), 에셋은 [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md). 그 문장을 고쳐 달라([issue #1](https://github.com/lobehub/lobehub-live2d-studio/issues/1)).
 
 [PixTV — AI Live 2D](https://www.pixtv.ai/ai-live-2d)는 **Pricing** 상용. 3단 레이아웃, 표정 칩, Parameters / Layers / Physics, **「Double-click a slider to reset it」**, smoothing **0.35** / gain **1.15**.
 

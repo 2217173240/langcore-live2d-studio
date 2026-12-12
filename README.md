@@ -323,12 +323,10 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
 
 <table>
 <tr>
-<th>本项目</th>
-<th><a href="https://github.com/lobehub/lobehub-live2d-studio">LobeHub</a></th>
+<th colspan="2">本项目</th>
 </tr>
 <tr>
-<td><img src="./docs/studio-desktop.png" alt="语核 Live2D Studio 原版界面" /></td>
-<td><img src="./docs/compare-studio-lobehub.jpg" alt="lobehub/lobehub-live2d-studio 复用同一套 Studio 界面" /></td>
+<td colspan="2" align="center"><img width="60%" src="./docs/studio-desktop.png" alt="语核 Live2D Studio 原版界面" /></td>
 </tr>
 <tr>
 <th>PixTV（商用）</th>
@@ -339,8 +337,6 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
 <td><img src="./docs/compare-studio-mixel.jpg" alt="Mixel 商用页复用同一套 Studio 界面" /></td>
 </tr>
 </table>
-
-[lobehub/lobehub-live2d-studio](https://github.com/lobehub/lobehub-live2d-studio)（[live2d.lobehub.com](https://live2d.lobehub.com/)）是暗色三栏那套：表情 / 动作芯片、参数 / 图层 / 物理、**「双击滑块可重置」**、60 FPS。他们 README / `NOTICE.md` 仍写本项目「没有 license 文件，所以**没有拷贝任何代码**」。这与事实不符：代码是 [AGPL-3.0](./LICENSE)，立绘是 [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)。请改掉这句（[issue #1](https://github.com/lobehub/lobehub-live2d-studio/issues/1)）。
 
 [PixTV — AI Live 2D](https://www.pixtv.ai/ai-live-2d) 带 **Pricing**，卖的是同一套三栏 Studio：表情芯片、视口工具条、Parameters / Layers / Physics、Head / Eyes / Brows 滑条，以及几乎逐字的 **「Double-click a slider to reset it」**。默认值也搬走了：smoothing **0.35**、head gain **1.15**、expression gain **1.15**。
 
