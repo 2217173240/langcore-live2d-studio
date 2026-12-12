@@ -29,7 +29,6 @@ interface CalibrationOffsets {
 }
 
 function clamp(v: number, lo: number, hi: number): number {
-  if (Number.isNaN(v)) return lo <= 0 && hi >= 0 ? 0 : lo;
   const clamped = Math.max(lo, Math.min(hi, v));
   return clamped === 0 ? 0 : clamped;
 }
@@ -68,20 +67,19 @@ export function mapIphoneHeadAngles(
 ): IPhoneHeadAngles {
   const mirrorSign = mirror ? -1 : 1;
   const screenRightSign = mirror ? 1 : -1;
-  const sens = Number.isFinite(headSensitivity) ? headSensitivity : 1;
   return {
     yawDeg: clamp(
-      wrapAngleDeltaDeg(raw.yaw - calibration.yaw) * 1.05 * sens * screenRightSign,
+      wrapAngleDeltaDeg(raw.yaw - calibration.yaw) * 1.05 * headSensitivity * screenRightSign,
       -30,
       30
     ),
     pitchDeg: clamp(
-      -wrapAngleDeltaDeg(raw.pitch - calibration.pitch) * 1.05 * sens,
+      -wrapAngleDeltaDeg(raw.pitch - calibration.pitch) * 1.05 * headSensitivity,
       -30,
       30
     ),
     rollDeg: clamp(
-      wrapAngleDeltaDeg(raw.roll - calibration.roll) * 1.0 * sens * mirrorSign,
+      wrapAngleDeltaDeg(raw.roll - calibration.roll) * 1.0 * headSensitivity * mirrorSign,
       -30,
       30
     ),
@@ -314,11 +312,11 @@ export class IPhoneVtsTracker {
     // Official VTube Studio iOS UDP convention (DenchiSoft VTubeStudioReceiveDataExample.cs):
     // Rotation.x = Yaw (>0 screen-right), Rotation.y = Pitch (<0 up), Rotation.z = Roll (<0 screen-right tilt),
     // Position.x = Horizontal shift (<0 screen-right).
-    const rawYaw = Number.isFinite(pkt.rotation.x) ? pkt.rotation.x : 0;
-    const rawPitch = Number.isFinite(pkt.rotation.y) ? pkt.rotation.y : 0;
-    const rawRoll = Number.isFinite(pkt.rotation.z) ? pkt.rotation.z : 0;
-    const rawPosX = Number.isFinite(pkt.position.x) ? pkt.position.x : 0;
-    const rawJaw = Number.isFinite(bs.jawOpen) ? bs.jawOpen : 0;
+    const rawYaw = pkt.rotation.x;
+    const rawPitch = pkt.rotation.y;
+    const rawRoll = pkt.rotation.z;
+    const rawPosX = pkt.position.x;
+    const rawJaw = bs.jawOpen ?? 0;
 
     this.lastRawPose = { yaw: rawYaw, pitch: rawPitch, roll: rawRoll, posX: rawPosX, jawOpen: rawJaw };
 
@@ -341,8 +339,8 @@ export class IPhoneVtsTracker {
     // user anatomy: winking the user's right eye / screen-right drives EyeBlinkLeft).
     // Studio rigs place _L parts on screen-right and _R parts on screen-left, so mirror=true
     // maps L -> L and R -> R directly while mirror=false swaps L <-> R.
-    const vtsBlinkL = Number.isFinite(bs.eyeBlinkLeft) ? bs.eyeBlinkLeft : 0;
-    const vtsBlinkR = Number.isFinite(bs.eyeBlinkRight) ? bs.eyeBlinkRight : 0;
+    const vtsBlinkL = bs.eyeBlinkLeft ?? 0;
+    const vtsBlinkR = bs.eyeBlinkRight ?? 0;
     const wideL = bs.eyeWideLeft ?? 0;
     const wideR = bs.eyeWideRight ?? 0;
     const squintL = bs.eyeSquintLeft ?? 0;
@@ -450,7 +448,7 @@ export class IPhoneVtsTracker {
         headPitch: pitchDeg,
         headRoll: rollDeg,
         jawOpen: mouthOpenY,
-        // Telemetry reports anatomical left/right blinks (matching WebcamFaceTracker).
+        // Telemetry reports anatomical left/right blinks (matching WebcamFaceTracker's fresh-frame path).
         eyeBlinkL: vtsBlinkR,
         eyeBlinkR: vtsBlinkL,
       },

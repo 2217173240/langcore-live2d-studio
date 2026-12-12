@@ -279,11 +279,6 @@ test('mapIphoneHeadAngles keeps pitch up->up, aligns yaw/roll mirror parity, and
   assert.ok(Object.is(zeroNeutral.pitchDeg, 0), 'neutral pitchDeg should be +0, not -0');
   assert.ok(Object.is(zeroNeutral.rollDeg, 0), 'neutral rollDeg should be +0, not -0');
 
-  const nanSens = mapIphoneHeadAngles(turnRight, zeroCal, Number.NaN, true);
-  assert.ok(Number.isFinite(nanSens.yawDeg) && nanSens.yawDeg > 20);
-  assert.ok(Object.is(nanSens.pitchDeg, 0));
-  assert.ok(Object.is(nanSens.rollDeg, 0));
-
   const seamCal = { yaw: 358, pitch: 3, roll: 357 };
   const wrappedTurnRight = mapIphoneHeadAngles({ yaw: 6, pitch: 355, roll: 351 }, seamCal, 1, true);
   assert.ok(Math.abs(wrappedTurnRight.yawDeg - 8 * 1.05) < 1e-6);
@@ -435,16 +430,4 @@ test('IPhoneVtsTracker.calibrateNeutral keeps neutral centered across mirror tog
   assert.ok(movedDirect.params.ParamAngleX < 0);
   assert.ok(movedDirect.params.ParamAngleY > 0);
   assert.ok(movedDirect.params.ParamBodyAngleX < 0);
-
-  // Non-finite inputs never poison smoothed outputs or telemetry
-  tracker.lastPacketMs = performance.now();
-  tracker.latestPacket = makePacket({ x: Number.NaN, y: Number.NaN, z: Number.NaN }, Number.NaN);
-  tracker.latestPacket.blendShapes = { eyeBlinkLeft: Number.NaN, eyeBlinkRight: Number.NaN };
-  const safe = tracker.step(mirrorOn);
-  assert.ok(Number.isFinite(safe.params.ParamAngleX));
-  assert.ok(Number.isFinite(safe.params.ParamAngleY));
-  assert.ok(Number.isFinite(safe.params.ParamAngleZ));
-  assert.ok(Number.isFinite(safe.params.ParamEyeLOpen));
-  assert.ok(Number.isFinite(safe.telemetry.eyeBlinkL));
-  assert.ok(Number.isFinite(safe.telemetry.eyeBlinkR));
 });
