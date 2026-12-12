@@ -134,7 +134,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
                   </button>
                 );
               })}
-              <button type="button" className="character-card character-apply" aria-label={slot.title}
+              <button type="button" className="character-card character-apply" aria-label={slot.label} aria-description={slot.title}
                 onClick={() => void handleCopySlot()}>
                 <span className="character-portrait">
                   <img className="character-banana" src={banana} alt="" />

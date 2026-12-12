@@ -13,6 +13,13 @@
 
 **[▶ 打开工作台](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[选择角色](#角色胶囊)　·　[快速开始](#快速开始)　·　[Discord](https://discord.gg/8xuhXXWG8)
 
+**[点击加入 QQ 交流群 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**
+
+<p align="center">
+  <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="语核科技官方公众号专访" width="50%" /></a>
+  <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./qq-group.png" alt="QQ群 langcore-live2d-studio交流群 二维码，群号 1137322972" width="25.91%" /></a>
+</p>
+
 </div>
 
 ## 实机预览（桌面端 & 移动端）
@@ -202,12 +209,7 @@ npm run deploy
 
 ## 相关链接
 
-<p align="center">
-  <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="语核科技官方公众号专访" width="64.55%" /></a>
-  <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./qq-group.png" alt="QQ群 langcore-live2d-studio交流群 二维码，群号 1137322972" width="33.45%" /></a>
-</p>
-
-[LangCore](https://langcore.cn/?s=misaka&utm_source=github&utm_medium=readme) · [Noumi](https://noumi.ai/?s=misaka&utm_source=github&utm_medium=readme) · [Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/) · [X](https://x.com/misakagogogo/status/2130546112713179347) · [QQ 1137322972](https://qm.qq.com/q/y1q9qcWsQa) · [Discord](https://discord.gg/8xuhXXWG8) · [Issues](https://github.com/Misakago/langcore-live2d-studio/issues) · [Discussions](https://github.com/Misakago/langcore-live2d-studio/discussions)
+[LangCore](https://langcore.cn/?s=misaka&utm_source=github&utm_medium=readme) · [Noumi](https://noumi.ai/?s=misaka&utm_source=github&utm_medium=readme) · [Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/) · [X](https://x.com/misakagogogo/status/2130546112713179347) · [Discord](https://discord.gg/8xuhXXWG8) · [Issues](https://github.com/Misakago/langcore-live2d-studio/issues) · [Discussions](https://github.com/Misakago/langcore-live2d-studio/discussions)
 
 - **兼容外部播放器**：[LivLiv Player](https://github.com/livliv-dev/player)（`@livliv-dev/player/import`，Apache-2.0 洁净室 `rig.json` 解析）— [在线导入页](https://livliv-dev.github.io/player/example/import.html)（适用于用户原创角色）
 

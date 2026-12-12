@@ -13,35 +13,35 @@ export const SLOT_COPY: Record<
   { label: string; title: string; dialogTitle: string; dialogBody: string; dialogOk: string }
 > = {
   'zh-CN': {
-    label: '等你来',
+    label: '申请入驻',
     title: '想把你的角色放进这个胶囊？点一下复制 Prompt',
     dialogTitle: '提示词已复制',
     dialogBody: '打开 Antigravity，把这段提示词发给它。它会先向你要角色设定图。通过角色胶囊申请表提交完整人设、设定图和原作者授权声明，获维护者特批后再开 PR。',
     dialogOk: '好的',
   },
   'zh-TW': {
-    label: '等你來',
+    label: '申請入駐',
     title: '想把你的角色放進這個膠囊？點一下複製 Prompt',
     dialogTitle: '提示詞已複製',
     dialogBody: '打開 Antigravity，把這段提示詞發給它。它會先向你索取角色設定圖。透過角色膠囊申請表提交完整人設、設定圖及原作者授權聲明，獲維護者特批後再開 PR。',
     dialogOk: '好的',
   },
   en: {
-    label: 'You next',
+    label: 'Apply to join',
     title: 'Want your character in this capsule? Click to copy the prompt',
     dialogTitle: 'Prompt copied',
     dialogBody: 'Open Antigravity and paste this prompt. It will ask you for a character design sheet first. Use the capsule application to submit a complete bio, design sheet and rights declaration from the original creator. Wait for maintainer approval before opening a PR.',
     dialogOk: 'Got it',
   },
   ja: {
-    label: '次はあなた',
+    label: '掲載申請',
     title: 'このカプセルにキャラを載せたい？クリックでプロンプトをコピー',
     dialogTitle: 'プロンプトをコピーしました',
     dialogBody: 'Antigravity を開いて、このプロンプトを送ってください。先にキャラクター設定画を求めます。カプセル申請フォームに詳しいプロフィール、設定画、原作者の権利・許諾声明を添えてください。メンテナの承認後に PR を出してください。',
     dialogOk: 'OK',
   },
   ko: {
-    label: '다음은 너',
+    label: '입점 신청',
     title: '이 캡슐에 캐릭터를 올리고 싶다면 클릭해서 프롬프트를 복사하세요',
     dialogTitle: '프롬프트를 복사했습니다',
     dialogBody: 'Antigravity를 열고 이 프롬프트를 붙여넣으세요. 먼저 캐릭터 설정 그림을 요청합니다. 캡슐 신청서에 상세 프로필, 설정화, 원작자의 권리 및 이용 허락 선언을 첨부하세요. 관리자의 승인 후 PR을 열어 주세요.',
