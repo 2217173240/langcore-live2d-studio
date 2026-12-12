@@ -282,6 +282,7 @@ npm run deploy
 - **X（Twitter）**：https://x.com/misakagogogo/status/2130546112713179347
 - **QQ 群**：点击链接加入群聊【langcore-live2d-studio交流群】：https://qm.qq.com/q/y1q9qcWsQa （群号 1137322972）
 - **Discord**：https://discord.gg/8xuhXXWG8
+- **兼容外部播放器**：[LivLiv Player](https://github.com/livliv-dev/player)（`@livliv-dev/player/import`，Apache-2.0 洁净室 `rig.json` 解析）— [在线导入页](https://livliv-dev.github.io/player/example/import.html)（适用于用户原创角色）
 
 ---
 
