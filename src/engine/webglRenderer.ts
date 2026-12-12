@@ -679,7 +679,7 @@ function computeUnifiedAnchors(
     rootY: H * 0.7,
     dirX: 0,
     dirY: 1,
-    perpX: -1,
+    perpX: 1,
     perpY: 0,
     maxProj: 1,
   };
@@ -706,8 +706,10 @@ function computeUnifiedAnchors(
     const spLen = Math.hypot(spX, spY);
     const dirX = spLen >= 4 ? spX / spLen : 0;
     const dirY = spLen >= 4 ? spY / spLen : 1;
-    const perpX = -dirY;
-    const perpY = dirX;
+    // Choose the perpendicular with +X screen-right polarity when the tail hangs downward (dirY > 0)
+    // so positive ParamTailSway moves toward +X consistently with hair, skirt, ribbons, and bust.
+    const perpX = dirY;
+    const perpY = -dirX;
     let maxProj = 24;
     const cX0 = (minX - rX) * dirX + (minY - rY) * dirY;
     const cX1 = (maxX - rX) * dirX + (minY - rY) * dirY;
@@ -1730,7 +1732,6 @@ export class Live2DWebGLRenderer {
 
     const ax = this.fAx;
     const ay = this.fAy;
-    const azRad = this.fAzRad;
     const bx = this.fBx;
     const bzRad = this.fBzRad;
     const breath = this.fBreath;
@@ -1987,7 +1988,8 @@ export class Live2DWebGLRenderer {
           const tipPow = Math.pow(v, 1.55);
           x += p.ParamRibbonSway * 22 * tipPow + (isLeft ? 1 : -1) * breath * 2.2 * tipPow;
           y -= Math.abs(p.ParamRibbonSway) * 4.5 * tipPow;
-          this.rotate2DInPlace(x, y, rootX, rootY, p.ParamRibbonSway * 0.12);
+          // Negative angle rotates downward-hanging tips (dy > 0) toward +X in +Y-down canvas space.
+          this.rotate2DInPlace(x, y, rootX, rootY, -p.ParamRibbonSway * 0.05);
           this.evalBodyPointInPlace(this.tmpX, this.tmpY, 1.14, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -2003,7 +2005,7 @@ export class Live2DWebGLRenderer {
             y,
             rootX,
             rootY,
-            p.ParamSkirtSway * 0.08 + p.ParamRibbonSway * 0.09
+            -(p.ParamSkirtSway * 0.03 + p.ParamRibbonSway * 0.04)
           );
           this.evalBodyPointInPlace(this.tmpX, this.tmpY, 1.12, true);
           x = this.tmpX;
@@ -2022,7 +2024,7 @@ export class Live2DWebGLRenderer {
             y,
             rootX,
             rootY,
-            p.ParamSkirtSway * 0.06 + p.ParamRibbonSway * 0.13
+            -(p.ParamSkirtSway * 0.03 + p.ParamRibbonSway * 0.05)
           );
           this.evalBodyPointInPlace(this.tmpX, this.tmpY, 1.09, true);
           x = this.tmpX;
@@ -2035,7 +2037,7 @@ export class Live2DWebGLRenderer {
             (Math.sin(v * Math.PI) * p.ParamSkirtSway * 10 + p.ParamRibbonSway * 34 * tipPow) *
             (1 + strandLag * 0.25);
           y -= Math.abs(p.ParamRibbonSway) * 6.5 * tipPow;
-          this.rotate2DInPlace(x, y, rootX, rootY, p.ParamRibbonSway * 0.16);
+          this.rotate2DInPlace(x, y, rootX, rootY, -p.ParamRibbonSway * 0.06);
           this.evalBodyPointInPlace(this.tmpX, this.tmpY, 0.96, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -2061,7 +2063,7 @@ export class Live2DWebGLRenderer {
 
           x += tailSpine.perpX * dispPerp + tailSpine.dirX * dispSpine;
           y += tailSpine.perpY * dispPerp + tailSpine.dirY * dispSpine;
-          const rotBase = p.ParamTailSway * 0.14 - bzRad * 0.28 + bx * 0.06;
+          const rotBase = -p.ParamTailSway * 0.14 + bx * 0.06;
           this.rotate2DInPlace(
             x,
             y,
@@ -2078,7 +2080,7 @@ export class Live2DWebGLRenderer {
           // All arm sub-parts (arm, puff, cuff, hand) share the exact shoulder pivot & armV!
           const armParam = isLeftArm ? p.ParamArmL : p.ParamArmR;
           const breathSwing = (breath - 0.5) * 0.048 * (isLeftArm ? -1 : 1);
-          const physicsSwing = p.ParamSkirtSway * 0.058 + bzRad * 0.25;
+          const physicsSwing = -p.ParamSkirtSway * 0.058;
           const manualSwing = armParam * 0.25 * (isLeftArm ? -1 : 1);
           const armV = Math.max(0, Math.min(1, (by0 - armTopY) / armH));
           const cuffWeight = Math.pow(armV, 1.65);
@@ -2125,20 +2127,13 @@ export class Live2DWebGLRenderer {
           const midW = Math.sin(v * Math.PI * 0.9);
           const tipW = Math.pow(v, 1.65);
           const asym = (isLeftPart ? 1.06 : 0.94) * (1 + strandLag * 0.25);
-          const gravSwing = -azRad * 0.36;
           const sway1 = (p.ParamHairBack1 * 22 + p.ParamHairSide1 * 10) * asym;
           const sway2 = (p.ParamHairBack2 * 48 + p.ParamHairSide2 * 18) * asym;
           const outwardBreath =
             sideSign * (breath * 5.5 + Math.abs(p.ParamHairBack2) * 8.0) * tipW;
           x += sway1 * midW + sway2 * tipW + outwardBreath;
           y -= Math.abs(sway2) * 0.14 * tipW;
-          this.rotate2DInPlace(
-            x,
-            y,
-            rootX,
-            rootY,
-            p.ParamHairBack1 * 0.11 + gravSwing * Math.min(1, v * 1.4)
-          );
+          this.rotate2DInPlace(x, y, rootX, rootY, -p.ParamHairBack1 * 0.11);
           const parallaxX = -0.34 + ax * sideSign * 0.08 + part.hashPhase * 0.03;
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, parallaxX, -0.22, 0.045);
           x = this.tmpX;
@@ -2546,7 +2541,7 @@ export class Live2DWebGLRenderer {
           const liftY = -Math.abs(p.ParamHairSide2) * 6.0 * tipW;
           x += swayX;
           y += liftY;
-          this.rotate2DInPlace(x, y, sideParentRootX, sideParentRootY, p.ParamHairSide1 * 0.07);
+          this.rotate2DInPlace(x, y, sideParentRootX, sideParentRootY, -p.ParamHairSide1 * 0.05);
           const sideSign = isLeftPart ? 1 : -1;
           const parallaxX = 0.76 + ax * sideSign * 0.12;
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, parallaxX, 0.76, 0.05);
