@@ -6,9 +6,9 @@ SAR cards use the same GitHub package format as characters, accessories and plug
 
 ## 1. 做卡 / Make the cards
 
-在 Studio 顶栏点 **SAR 闪卡**：上传卡面（背景、边框、人物）、制作特效，然后 **保存到创意工坊**。在 **创意工坊 → 我的闪卡 → 发布到 GitHub** 里点 **导出全部文件**，会下载一组 `.sarcard.json`，并给出下面第 3 步要用的 `sarCards` 片段。
+在 Studio 顶栏点 **SAR 闪卡**，再点页面左上的 **闪卡库**。在 **上传** 页上传卡面（背景、边框、人物）、制作特效，或在 **使用中** 页 **存入闪卡库** 整张卡。**上传** 页下方的 **发布到 GitHub** 里点 **导出全部文件**，会下载一组 `.sarcard.json`，并给出下面第 3 步要用的 `sarCards` 片段。
 
-Open **SAR Card** in the top bar, upload card art (background, frame, character) and make effects, then **Save to Workshop**. Under **Workshop → My cards → Publish to GitHub**, **Export all files** downloads the `.sarcard.json` files and shows the `sarCards` snippet for step 3.
+Open **SAR Card** in the top bar, then **Card library**. Under **Upload**, make card art (background, frame, character) and effects; under **In use**, **Save to card library** keeps the whole card. **Publish to GitHub** at the bottom of **Upload** has **Export all files**, which downloads the `.sarcard.json` files, and the `sarCards` snippet for step 3.
 
 ## 2. 放进仓库 / Put them in a repo
 
@@ -50,7 +50,7 @@ Exported files embed their pictures (data URLs) and work as they are. To keep th
 
 ## 4. 分享 / Share
 
-- 在 **创意工坊 → 我的闪卡** 或扩展面板（自定义配饰 / GitHub 仓库）里输入 `owner/repo`。
+- 在 **SAR 闪卡 → 闪卡库 → 卡库 → GitHub 仓库** 里关注 `owner/repo`，它的卡就会出现在卡库里，每次打开闪卡页会自动同步。Follow `owner/repo` under **SAR Card → Card library → Library → GitHub repos**; its cards join the library and sync each time the card page opens.
 - 或者发链接 / or share a link: `https://langcore-live2d-studio.togetherconsider.workers.dev/?pkg=owner/repo&sar=card-1a2b3c4d`
   - `sar=` 是闪卡文件名去掉 `.sarcard.json`，打开后直接进入那张卡。
   - `sar=` is the card's file name without `.sarcard.json`; the link opens straight into that card.
@@ -102,7 +102,7 @@ Exported files embed their pictures (data URLs) and work as they are. To keep th
 - Pictures may only be data URLs (png / jpeg / webp), png / jpg / webp on `raw.githubusercontent.com` or `cdn.jsdelivr.net/gh/`, or paths inside the repo (no `..`, only `A-Z a-z 0-9 . _ - /`). SVG and other hosts are refused.
 - 数值会被截到上面的范围，颜色必须是 `#rrggbb`，单张图片不超过 12 MB。不合格的卡会被跳过，不影响仓库里其他内容。
 - Numbers are clamped to the ranges above, colors must be `#rrggbb`, and one picture is at most 12 MB. A card that fails these checks is skipped; the rest of the repo still loads.
-- 仓库里的作品只读：可以打开、导出，或在闪卡里另存成自己的作品。
-- Published items are read-only: open them, export them, or save your own copy from the card page.
+- 仓库里的作品只读：可以使用、收藏、导出，或在「使用中」点「改一份自己的」。
+- Published items are read-only: use, favourite or export them, or pick "Make my own copy" under In use.
 
 > 第三方仓库的闪卡由各自作者维护，本项目不对其内容负责。Third-party cards are maintained by their authors; this project is not responsible for their content.

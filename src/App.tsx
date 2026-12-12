@@ -1508,7 +1508,6 @@ export function App() {
   const loadGitHubPackageRepoRef = useRef(loadGitHubPackageRepo);
   loadGitHubPackageRepoRef.current = loadGitHubPackageRepo;
 
-
   const handleUnloadPackageRepo = useCallback(
     (repoSpec: string) => {
       setStageCast((prev) => removeGuestsFromRepo(prev, repoSpec));
@@ -3742,12 +3741,9 @@ export function App() {
     setSarCardOpen(true);
   }, []);
 
-  // SAR cards published in GitHub packages (langcore.json `sarCards`), shared by the Workshop, hub and card page.
+  // SAR cards from packages loaded with ?pkg= (langcore.json `sarCards`); the card library inside the card page
+  // shows them next to its own repos.
   const sarRemoteItems = useMemo(() => loadedPackages.flatMap((p) => p.sarCards ?? []), [loadedPackages]);
-  const handleLoadPackageForSar = useCallback(
-    async (spec: string) => Boolean(await loadGitHubPackageRepo(spec, { autoWear: false, autoSelectCharacter: false })),
-    [loadGitHubPackageRepo]
-  );
   const sarLinkPendingRef = useRef(initialQueryRef.current.sarCard);
   useEffect(() => {
     const slug = sarLinkPendingRef.current;
@@ -4379,13 +4375,7 @@ export function App() {
                 cubismExportBusy={cubismExportBusy}
               />
 
-              <WorkshopShelf
-                placement="desktop"
-                onOpenSarCard={handleOpenSarCard}
-                sarRemoteItems={sarRemoteItems}
-                onLoadPackageRepo={handleLoadPackageForSar}
-                loadingPackageRepo={loadingPackage}
-              />
+              <WorkshopShelf placement="desktop" />
             </>
           )}
         </>
@@ -4450,10 +4440,6 @@ export function App() {
           onToggleHoloCard={handleToggleHoloCard}
           sarCardOpen={sarCardOpen}
           onToggleSarCard={handleToggleSarCard}
-          onOpenSarCard={handleOpenSarCard}
-          sarRemoteItems={sarRemoteItems}
-          onLoadPackageRepo={handleLoadPackageForSar}
-          loadingPackageRepo={loadingPackage}
           onlineLabel={onlineLabel}
           activeExpressionId={activeExpressionId}
           onSelectExpression={handleSelectExpression}
@@ -4941,7 +4927,6 @@ export function App() {
             await loadGitHubPackageRepo(spec, { autoWear: false, autoSelectCharacter: false });
           }}
           onUnloadRepo={handleUnloadPackageRepo}
-          onOpenSarCard={handleOpenSarCard}
           activeCharacterId={targetCharacterId}
           onSelectCharacter={(id) => setTargetCharacterId(id)}
           onAddCharacterToStage={(id) => {

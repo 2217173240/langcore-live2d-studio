@@ -12,10 +12,6 @@ import {
   shouldDismissWorkshopOnOutsidePointerDown,
 } from '../workshop/workshopShelfLayout';
 
-import { SarWorkshopPanel } from '../sarCard/SarWorkshopPanel';
-import { SAR_WORKSHOP_COPY } from '../sarCard/sarWorkshopI18n';
-import type { SarItem } from '../sarCard/sarPresets';
-
 const COVER_MODULES = import.meta.glob<string>('../../docs/workshop/*.{jpg,jpeg,png,webp}', {
   eager: true,
   import: 'default',
@@ -121,12 +117,6 @@ const COPY: Record<Locale, Copy> = {
 interface WorkshopShelfProps {
   placement: 'desktop' | 'mobile';
   onOpenChange?: (open: boolean) => void;
-  /** Opens the SAR card overlay, optionally with one of the user's workshop items on it. */
-  onOpenSarCard?: (itemId?: string) => void;
-  /** Published SAR items from loaded GitHub packages. */
-  sarRemoteItems?: readonly SarItem[];
-  onLoadPackageRepo?: (spec: string) => Promise<boolean>;
-  loadingPackageRepo?: boolean;
 }
 
 function readViewportHeight(): number {
@@ -141,14 +131,12 @@ function hasBlockingExternalModal(): boolean {
   return Boolean(document.querySelector('[aria-modal="true"], dialog[open]'));
 }
 
-export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenChange, onOpenSarCard, sarRemoteItems, onLoadPackageRepo, loadingPackageRepo }) => {
+export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenChange }) => {
   const { locale } = useI18n();
   const copy = COPY[locale];
   const filterLabels = FILTER_LABELS[locale];
   const [open, setOpen] = useState(false);
   const [platform, setPlatform] = useState<Platform>('all');
-  const [tab, setTab] = useState<'works' | 'mine'>('works');
-  const ws = SAR_WORKSHOP_COPY[locale];
   const [promptOpen, setPromptOpen] = useState(false);
   const [viewportHeight, setViewportHeight] = useState(readViewportHeight);
   const pillRef = useRef<HTMLDivElement>(null);
@@ -349,154 +337,118 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
         </button>
       </div>
 
-      {onOpenSarCard && (
-        <div className="grid grid-cols-2 shrink-0 rounded-full p-0.5" role="tablist" style={{ background: 'var(--md-sys-color-surface-container)' }}>
-          {(['works', 'mine'] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              aria-selected={tab === k}
-              onClick={() => setTab(k)}
-              className="md3-interactive h-7 rounded-full text-[12px] font-semibold cursor-pointer"
-              style={
-                tab === k
-                  ? { background: 'var(--md-sys-color-primary)', color: 'var(--md-sys-color-on-primary)' }
-                  : { color: 'var(--md-sys-color-on-surface-variant)' }
-              }
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-2.5 pr-0.5">
+        <div className="shrink-0">
+          <p className="text-[11px] leading-snug" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+            {copy.submit}
+          </p>
+          <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <a
+              href={BILIBILI_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11.5px] font-medium underline-offset-2 hover:underline"
+              style={{ color: 'var(--md-sys-color-primary)' }}
             >
-              {k === 'works' ? ws.tabWorks : ws.tabMine}
-            </button>
+              {copy.biliComment}
+            </a>
+            <a
+              href={X_POST_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11.5px] font-medium underline-offset-2 hover:underline"
+              style={{ color: 'var(--md-sys-color-primary)' }}
+            >
+              {copy.xComment}
+            </a>
+          </span>
+          <button
+            type="button"
+            onClick={() => void copyPrompt()}
+            className="md3-interactive mt-2 h-8 px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            style={{
+              background: 'var(--md-sys-color-primary)',
+              color: 'var(--md-sys-color-on-primary)',
+            }}
+          >
+            <Copy className="w-3.5 h-3.5" />
+            {copy.copyPrompt}
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0 overflow-x-auto">
+          {(['all', 'bilibili', 'x', 'github'] as const).map((tab) => {
+            const active = platform === tab;
+            const count = tab === 'all' ? PIECES.length : PIECES.filter((p) => p.platform === tab).length;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setPlatform(tab)}
+                aria-pressed={active}
+                className="md3-interactive h-6 px-2.5 rounded-full text-[11px] font-medium cursor-pointer shrink-0 transition-colors"
+                style={
+                  active
+                    ? {
+                        background: 'var(--md-sys-color-primary)',
+                        color: 'var(--md-sys-color-on-primary)',
+                      }
+                    : {
+                        background: 'var(--md-sys-color-surface-container)',
+                        color: 'var(--md-sys-color-on-surface-variant)',
+                      }
+                }
+              >
+                {filterLabels[tab]} · {count}
+              </button>
+            );
+          })}
+        </div>
+
+        <div
+          className={`grid gap-2 content-start items-start ${
+            placement === 'desktop' ? 'grid-cols-5' : 'grid-cols-2 sm:grid-cols-3'
+          }`}
+        >
+          {visiblePieces.map((piece) => (
+            <a
+              key={piece.href}
+              href={piece.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="md3-interactive group min-w-0 self-start rounded-[12px] overflow-hidden flex flex-col"
+              style={{ background: 'var(--md-sys-color-surface-container)' }}
+            >
+              <span className="relative block w-full aspect-[16/9] overflow-hidden shrink-0">
+                <img
+                  src={piece.src}
+                  alt={piece.title[locale]}
+                  className="absolute inset-0 w-full h-full object-cover object-center"
+                  draggable={false}
+                />
+              </span>
+              <span className="block px-1.5 py-1 min-w-0">
+                <span className="block text-[11px] font-medium truncate" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+                  {piece.title[locale]}
+                </span>
+                <span className="block text-[10px] truncate" style={{ color: 'var(--md-sys-color-primary)' }}>
+                  {piece.author}
+                </span>
+              </span>
+            </a>
           ))}
         </div>
-      )}
 
-      {onOpenSarCard && tab === 'mine' ? (
-        <SarWorkshopPanel
-          locale={locale}
-          placement={placement}
-          remoteItems={sarRemoteItems}
-          onLoadRepo={onLoadPackageRepo}
-          loadingRepo={loadingPackageRepo}
-          onOpen={(id) => {
-            setOpen(false);
-            onOpenSarCard(id);
-          }}
-        />
-      ) : (
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-2.5 pr-0.5">
-          <div className="shrink-0">
-            <p className="text-[11px] leading-snug" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-              {copy.submit}
-            </p>
-            <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <a
-                href={BILIBILI_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[11.5px] font-medium underline-offset-2 hover:underline"
-                style={{ color: 'var(--md-sys-color-primary)' }}
-              >
-                {copy.biliComment}
-              </a>
-              <a
-                href={X_POST_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[11.5px] font-medium underline-offset-2 hover:underline"
-                style={{ color: 'var(--md-sys-color-primary)' }}
-              >
-                {copy.xComment}
-              </a>
-            </span>
-            <button
-              type="button"
-              onClick={() => void copyPrompt()}
-              className="md3-interactive mt-2 h-8 px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
-              style={{
-                background: 'var(--md-sys-color-primary)',
-                color: 'var(--md-sys-color-on-primary)',
-              }}
-            >
-              <Copy className="w-3.5 h-3.5" />
-              {copy.copyPrompt}
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0 overflow-x-auto">
-            {(['all', 'bilibili', 'x', 'github'] as const).map((tab) => {
-              const active = platform === tab;
-              const count = tab === 'all' ? PIECES.length : PIECES.filter((p) => p.platform === tab).length;
-              return (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setPlatform(tab)}
-                  aria-pressed={active}
-                  className="md3-interactive h-6 px-2.5 rounded-full text-[11px] font-medium cursor-pointer shrink-0 transition-colors"
-                  style={
-                    active
-                      ? {
-                          background: 'var(--md-sys-color-primary)',
-                          color: 'var(--md-sys-color-on-primary)',
-                        }
-                      : {
-                          background: 'var(--md-sys-color-surface-container)',
-                          color: 'var(--md-sys-color-on-surface-variant)',
-                        }
-                  }
-                >
-                  {filterLabels[tab]} · {count}
-                </button>
-              );
-            })}
-          </div>
-
-          <div
-            className={`grid gap-2 content-start items-start ${
-              placement === 'desktop' ? 'grid-cols-5' : 'grid-cols-2 sm:grid-cols-3'
-            }`}
-          >
-            {visiblePieces.map((piece) => (
-              <a
-                key={piece.href}
-                href={piece.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="md3-interactive group min-w-0 self-start rounded-[12px] overflow-hidden flex flex-col"
-                style={{ background: 'var(--md-sys-color-surface-container)' }}
-              >
-                <span className="relative block w-full aspect-[16/9] overflow-hidden shrink-0">
-                  <img
-                    src={piece.src}
-                    alt={piece.title[locale]}
-                    className="absolute inset-0 w-full h-full object-cover object-center"
-                    draggable={false}
-                  />
-                </span>
-                <span className="block px-1.5 py-1 min-w-0">
-                  <span className="block text-[11px] font-medium truncate" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-                    {piece.title[locale]}
-                  </span>
-                  <span className="block text-[10px] truncate" style={{ color: 'var(--md-sys-color-primary)' }}>
-                    {piece.author}
-                  </span>
-                </span>
-              </a>
-            ))}
-          </div>
-
-          <a
-            href={WORKSHOP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="shrink-0 text-[11.5px] font-medium underline-offset-2 hover:underline"
-            style={{ color: 'var(--md-sys-color-primary)' }}
-          >
-            {copy.all}
-          </a>
-        </div>
-      )}
+        <a
+          href={WORKSHOP_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="shrink-0 text-[11.5px] font-medium underline-offset-2 hover:underline"
+          style={{ color: 'var(--md-sys-color-primary)' }}
+        >
+          {copy.all}
+        </a>
+      </div>
     </section>
     <AntigravityCopiedDialog
       variant="workshop"
