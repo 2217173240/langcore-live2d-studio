@@ -154,7 +154,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
             placement: { ...item.placement },
           });
           if (!next) {
-            onNotify?.(accCopy.limitReached.replace('{n}', String(MAX_WORN_ACCESSORIES)));
+            onNotify?.(accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES)));
           } else {
             onChangeWorn(() => next);
           }
@@ -207,7 +207,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
           });
           if (!next) {
             URL.revokeObjectURL(url);
-            onNotify?.(accCopy.limitReached.replace('{n}', String(MAX_WORN_ACCESSORIES)));
+            onNotify?.(accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES)));
           } else {
             onChangeWorn(() => next);
             setTab('wearing');
@@ -909,7 +909,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
               )}
               {worn.length >= MAX_WORN_ACCESSORIES && (
                 <div className="text-[11px] text-center" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-                  {accCopy.limitReached.replace('{n}', String(MAX_WORN_ACCESSORIES))}
+                  {accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES))}
                 </div>
               )}
             </div>
