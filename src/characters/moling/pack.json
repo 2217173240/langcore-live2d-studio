@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "id": "moling",
+  "creator": { "name": "LLL", "url": "https://github.com/Misakago/langcore-live2d-studio/issues/178" },
   "order": 11,
   "accent": "#A92945",
   "assetBase": "./characters/moling",

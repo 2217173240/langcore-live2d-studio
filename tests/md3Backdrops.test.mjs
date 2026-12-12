@@ -5,7 +5,6 @@ import {
   findMd3Backdrop,
   MD3_BACKDROPS,
   md3BackdropLabel,
-  nextMd3BackdropId,
   parseMd3BackdropParam,
 } from '../src/stage/md3Backdrops.ts';
 
@@ -15,21 +14,6 @@ test('MD3 backdrops have unique ids and opaque hex colours', () => {
   for (const backdrop of MD3_BACKDROPS) {
     assert.match(backdrop.color, /^#[0-9A-F]{6}$/);
   }
-});
-
-test('nextMd3BackdropId starts at the first backdrop and visits every one before wrapping', () => {
-  assert.equal(nextMd3BackdropId(null), MD3_BACKDROPS[0].id);
-  assert.equal(nextMd3BackdropId(undefined), MD3_BACKDROPS[0].id);
-  assert.equal(nextMd3BackdropId('not-a-backdrop'), MD3_BACKDROPS[0].id);
-
-  const visited = [];
-  let id = null;
-  for (let i = 0; i < MD3_BACKDROPS.length; i += 1) {
-    id = nextMd3BackdropId(id);
-    visited.push(id);
-  }
-  assert.deepEqual(visited, MD3_BACKDROPS.map((backdrop) => backdrop.id));
-  assert.equal(nextMd3BackdropId(id), MD3_BACKDROPS[0].id);
 });
 
 test('findMd3Backdrop resolves known ids only', () => {

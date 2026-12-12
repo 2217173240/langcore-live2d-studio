@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "id": "kuroha",
+  "creator": { "name": "sukecom", "url": "https://github.com/sukecom-code" },
   "order": 9,
   "accent": "#DC2626",
   "assetBase": "./characters/kuroha",

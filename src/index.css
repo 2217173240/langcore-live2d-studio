@@ -538,6 +538,18 @@ html.pet-transparent-mode #root {
   }
 }
 
+/* Keep all studio actions reachable above the mobile layout breakpoint. */
+@media (max-width: 1280px) {
+  .studio-actions { gap: 2px; }
+  .studio-actions > :is(button, a), .studio-actions > div > button {
+    width: 30px;
+    padding-inline: 0;
+  }
+  .studio-actions > div > button > span { display: none; }
+  .studio-actions > label { padding-inline: 4px; }
+  header:has(.studio-actions) .character-trigger { max-width: 128px; }
+}
+
 /* Character gallery */
 .character-trigger {
   display: inline-flex;
@@ -596,7 +608,33 @@ html.pet-transparent-mode #root {
   font-size: 32px;
 }
 .character-portrait img { min-height: 0; max-height: 100%; }
-.character-card[aria-pressed="true"], .character-card:focus-visible {
+.character-credit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 8px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+  color: var(--md-sys-color-primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+.character-credit span {
+  overflow-wrap: anywhere;
+  text-align: center;
+  line-height: 1.25;
+}
+.character-credit:hover { background: var(--md-sys-color-surface-container); }
+.character-card > :focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -3px;
+  border-radius: 12px;
+}
+@media (pointer: coarse) {
+  .character-credit { min-height: 44px; }
+}
+.character-card[data-active="true"], .character-card:focus-visible {
   outline: 2px solid var(--md-sys-color-primary);
   outline-offset: 1px;
   color: var(--md-sys-color-primary);

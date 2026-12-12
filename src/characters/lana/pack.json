@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "id": "lana",
+  "creator": { "name": "aed312961-web", "url": "https://github.com/aed312961-web" },
   "order": 8,
   "accent": "#3B82F6",
   "assetBase": "./characters/lana",

@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "id": "yukishi",
+  "creator": { "name": "ゆう", "url": "https://github.com/phanhanhngoc220-lab" },
   "order": 10,
   "accent": "#60A5FA",
   "assetBase": "./characters/yukishi",

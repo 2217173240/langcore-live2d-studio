@@ -5,7 +5,9 @@
  * The values are the published baseline role colours, not the studio's own sapphire
  * palette in index.css, so a backdrop looks the same whichever studio theme is active.
  */
-export interface Md3Backdrop {
+export type Md3Backdrop = typeof MD3_BACKDROPS[number];
+
+interface BackdropSpec {
   id: string;
   /** Official MD3 colour role name. */
   role: string;
@@ -13,7 +15,7 @@ export interface Md3Backdrop {
   color: string;
 }
 
-export const MD3_BACKDROPS: readonly Md3Backdrop[] = [
+export const MD3_BACKDROPS = [
   { id: 'surface-light', role: 'Surface', tone: 'light', color: '#FEF7FF' },
   { id: 'primary-container-light', role: 'Primary Container', tone: 'light', color: '#EADDFF' },
   { id: 'secondary-container-light', role: 'Secondary Container', tone: 'light', color: '#E8DEF8' },
@@ -22,17 +24,11 @@ export const MD3_BACKDROPS: readonly Md3Backdrop[] = [
   { id: 'primary-container-dark', role: 'Primary Container', tone: 'dark', color: '#4F378B' },
   { id: 'secondary-container-dark', role: 'Secondary Container', tone: 'dark', color: '#4A4458' },
   { id: 'tertiary-container-dark', role: 'Tertiary Container', tone: 'dark', color: '#633B48' },
-];
+] as const satisfies readonly BackdropSpec[];
 
 export function findMd3Backdrop(id: string | null | undefined): Md3Backdrop | null {
   if (!id) return null;
   return MD3_BACKDROPS.find((backdrop) => backdrop.id === id) ?? null;
-}
-
-/** The backdrop after `currentId` in the cycle; an unknown or missing id starts at the first one. */
-export function nextMd3BackdropId(currentId: string | null | undefined): string {
-  const index = MD3_BACKDROPS.findIndex((backdrop) => backdrop.id === currentId);
-  return MD3_BACKDROPS[(index + 1) % MD3_BACKDROPS.length].id;
 }
 
 export function md3BackdropLabel(backdrop: Md3Backdrop): string {

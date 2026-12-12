@@ -1,3 +1,4 @@
+import type { Md3Backdrop } from '../stage/md3Backdrops';
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type {
   Live2DPartMeta,
@@ -63,7 +64,10 @@ export interface TranslationDict {
   bgChroma: string;
   bgImage: string;
   bgMd3: string;
-  bgMd3Cycle: string;
+  bgMd3Select: string;
+  bgColors: Record<Md3Backdrop['id'], string>;
+  creator: string;
+  packSource: string;
   bgRestore: string;
   switchBg: string;
   uploadBg: string;
@@ -368,7 +372,19 @@ const ZH_CN: TranslationDict = {
   bgChroma: '绿幕',
   bgImage: '图片',
   bgMd3: 'MD3 色',
-  bgMd3Cycle: '轮换 MD3 背景色',
+  bgMd3Select: '选择 MD3 背景色',
+  creator: '原作者',
+  packSource: '角色包来源',
+  bgColors: {
+    'surface-light': '雾白',
+    'primary-container-light': '浅紫',
+    'secondary-container-light': '丁香紫',
+    'tertiary-container-light': '樱粉',
+    'surface-dark': '墨黑',
+    'primary-container-dark': '深紫',
+    'secondary-container-dark': '灰紫',
+    'tertiary-container-dark': '玫瑰棕',
+  },
   bgRestore: '恢复原背景',
   uploadBg: '上传背景',
   switchBg: '切换背景',
@@ -719,7 +735,19 @@ const ZH_TW: TranslationDict = {
   bgChroma: '綠幕',
   bgImage: '圖片',
   bgMd3: 'MD3 色',
-  bgMd3Cycle: '輪換 MD3 背景色',
+  bgMd3Select: '選擇 MD3 背景色',
+  creator: '原作者',
+  packSource: '角色包來源',
+  bgColors: {
+    'surface-light': '霧白',
+    'primary-container-light': '淺紫',
+    'secondary-container-light': '丁香紫',
+    'tertiary-container-light': '櫻粉',
+    'surface-dark': '墨黑',
+    'primary-container-dark': '深紫',
+    'secondary-container-dark': '灰紫',
+    'tertiary-container-dark': '玫瑰棕',
+  },
   bgRestore: '恢復原背景',
   uploadBg: '上傳背景',
   switchBg: '切換背景',
@@ -1070,7 +1098,19 @@ const EN: TranslationDict = {
   bgChroma: 'Green',
   bgImage: 'Image',
   bgMd3: 'MD3',
-  bgMd3Cycle: 'Next MD3 background color',
+  bgMd3Select: 'Choose MD3 background color',
+  creator: 'Original creator',
+  packSource: 'Pack source',
+  bgColors: {
+    'surface-light': 'Mist',
+    'primary-container-light': 'Lavender',
+    'secondary-container-light': 'Lilac',
+    'tertiary-container-light': 'Blush',
+    'surface-dark': 'Ink',
+    'primary-container-dark': 'Violet',
+    'secondary-container-dark': 'Slate',
+    'tertiary-container-dark': 'Rosewood',
+  },
   bgRestore: 'Restore previous background',
   uploadBg: 'Upload background',
   switchBg: 'Background',
@@ -1421,7 +1461,19 @@ const JA: TranslationDict = {
   bgChroma: 'クロマ',
   bgImage: '画像',
   bgMd3: 'MD3',
-  bgMd3Cycle: 'MD3 背景色を切り替え',
+  bgMd3Select: 'MD3 背景色を選択',
+  creator: '原作者',
+  packSource: 'パックの出典',
+  bgColors: {
+    'surface-light': '白藤色',
+    'primary-container-light': '薄紫',
+    'secondary-container-light': 'ライラック',
+    'tertiary-container-light': '桜色',
+    'surface-dark': '墨色',
+    'primary-container-dark': '深紫',
+    'secondary-container-dark': '紫鼠',
+    'tertiary-container-dark': '葡萄茶',
+  },
   bgRestore: '元の背景に戻す',
   uploadBg: '背景をアップロード',
   switchBg: '背景切替',
@@ -1772,7 +1824,19 @@ const KO: TranslationDict = {
   bgChroma: '크로마',
   bgImage: '이미지',
   bgMd3: 'MD3',
-  bgMd3Cycle: 'MD3 배경색 전환',
+  bgMd3Select: 'MD3 배경색 선택',
+  creator: '원작자',
+  packSource: '패키지 출처',
+  bgColors: {
+    'surface-light': '안개빛',
+    'primary-container-light': '라벤더',
+    'secondary-container-light': '라일락',
+    'tertiary-container-light': '벚꽃색',
+    'surface-dark': '먹색',
+    'primary-container-dark': '짙은보라',
+    'secondary-container-dark': '회보라',
+    'tertiary-container-dark': '장밋빛갈색',
+  },
   bgRestore: '원래 배경으로 되돌리기',
   uploadBg: '배경 업로드',
   switchBg: '배경 전환',

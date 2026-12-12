@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "id": "murasame",
+  "creator": { "name": "#148", "url": "https://github.com/Misakago/langcore-live2d-studio/issues/148" },
   "order": 6,
   "disabled": true,
   "accent": "#8B7CB5",

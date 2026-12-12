@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "id": "lunahsin",
+  "creator": { "name": "sekainohajimaru-cyber", "url": "https://github.com/sekainohajimaru-cyber" },
   "order": 5,
   "accent": "#C82848",
   "assetBase": "./characters/lunahsin",

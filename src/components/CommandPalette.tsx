@@ -1,3 +1,4 @@
+import { MD3_BACKDROPS, md3BackdropLabel } from '../stage/md3Backdrops';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
@@ -85,8 +86,8 @@ interface CommandPaletteProps {
   backgroundStyle: RenderOptions['backgroundStyle'];
   onChangeRenderOptions: (patch: Partial<RenderOptions>) => void;
   onUploadBackground: () => void;
-  md3BackgroundActive?: boolean;
-  onCycleMd3Background?: () => void;
+  md3BackgroundId?: string;
+  onSelectMd3Background?: (id: string) => void;
   onRestoreBackground?: () => void;
   onToggleCast?: () => void;
   onToggleAccessories?: () => void;
@@ -178,8 +179,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     backgroundStyle,
     onChangeRenderOptions,
     onUploadBackground,
-    md3BackgroundActive = false,
-    onCycleMd3Background,
+    md3BackgroundId,
+    onSelectMd3Background,
     onRestoreBackground,
     onToggleCast,
     onToggleAccessories,
@@ -432,20 +433,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
           icon: <Layers className="w-4 h-4" />,
           run: () => onChangeRenderOptions({ backgroundStyle: 'chroma' }),
         },
-        ...(onCycleMd3Background
-          ? [
-              {
-                id: 'action-bg-md3-cycle',
-                group: 'actions' as const,
-                title: t.bgMd3Cycle,
-                keywords: 'md3 material design color colour palette cycle next background 背景 颜色 配色 纯色 轮换 切换',
-                active: md3BackgroundActive,
-                icon: <Palette className="w-4 h-4" />,
-                run: onCycleMd3Background,
-              },
-            ]
+        ...(onSelectMd3Background
+          ? MD3_BACKDROPS.map((item) => ({
+              id: `action-bg-md3-${item.id}`,
+              group: 'actions' as const,
+              title: `${t.bgMd3Select} · ${t.bgColors[item.id]}`,
+              keywords: `md3 material design background ${md3BackdropLabel(item)} ${item.color}`,
+              active: md3BackgroundId === item.id,
+              icon: <Palette className="w-4 h-4" style={{ fill: item.color }} />,
+              run: () => onSelectMd3Background(item.id),
+            }))
           : []),
-        ...(md3BackgroundActive && onRestoreBackground
+        ...(md3BackgroundId && onRestoreBackground
           ? [
               {
                 id: 'action-bg-restore',
@@ -655,8 +654,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       onChangeMode,
       onChangeRenderOptions,
       onUploadBackground,
-      md3BackgroundActive,
-      onCycleMd3Background,
+      md3BackgroundId,
+      onSelectMd3Background,
       onRestoreBackground,
       musicChoice,
       hasCustomMusic,

@@ -1,6 +1,6 @@
 import React, { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, LoaderCircle, X } from 'lucide-react';
+import { Check, ChevronDown, ExternalLink, LoaderCircle, X } from 'lucide-react';
 import banana from '../../docs/nano-banana.svg';
 import {
   getAllCharacterPacks,
@@ -120,18 +120,32 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
               {allPacks.map((pack) => {
                 const active = selected.id === pack.id;
                 const { name } = resolvePackCopy(pack, locale);
+                const credit = pack.creator ?? (pack.remoteSource && {
+                  name: pack.remoteSource.author,
+                  url: pack.remoteSource.repoUrl,
+                });
+                const creditLabel = credit && `${name} · ${pack.creator ? t.creator : t.packSource} · ${credit.name}`;
                 return (
-                  <button key={pack.id} type="button" aria-pressed={active} className="character-card"
-                    onClick={() => {
-                      setOpen(false);
-                      if (!active) onSelectCharacter(pack.id);
-                    }}>
-                    <span className="character-portrait" style={{ backgroundColor: `color-mix(in srgb, ${pack.accent} 16%, transparent)` }}>
-                      <Portrait pack={pack} name={name} />
-                    </span>
-                    <span className="block truncate py-2 px-1">{name}</span>
-                    {active && <span className="character-check"><Check size={15} strokeWidth={3} /></span>}
-                  </button>
+                  <div key={pack.id} className="character-card" data-active={active}>
+                    <button type="button" aria-pressed={active} className="block w-full cursor-pointer"
+                      onClick={() => {
+                        setOpen(false);
+                        if (!active) onSelectCharacter(pack.id);
+                      }}>
+                      <span className="character-portrait" style={{ backgroundColor: `color-mix(in srgb, ${pack.accent} 16%, transparent)` }}>
+                        <Portrait pack={pack} name={name} />
+                      </span>
+                      <span className="block truncate py-2 px-1">{name}</span>
+                      {active && <span className="character-check"><Check size={15} strokeWidth={3} /></span>}
+                    </button>
+                    {credit && (
+                      <a href={credit.url} target="_blank" rel="noopener noreferrer"
+                        className="character-credit" title={creditLabel} aria-label={creditLabel}>
+                        <span>{credit.name}</span>
+                        <ExternalLink size={12} className="shrink-0" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
                 );
               })}
               <button type="button" className="character-card character-apply" aria-label={slot.label} aria-description={slot.title}

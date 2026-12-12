@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "id": "nukoruku",
+  "creator": { "name": "Nukoruk7", "url": "https://github.com/Nukoruk7" },
   "order": 4,
   "accent": "#4F5D8C",
   "assetBase": "./characters/nukoruku",

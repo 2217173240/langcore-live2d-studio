@@ -126,7 +126,6 @@ import { GuestActorCanvas } from './stage/GuestActorCanvas';
 import type { GuestRuntimeRegistry } from './stage/guestRuntime';
 import {
   findMd3Backdrop,
-  nextMd3BackdropId,
   parseMd3BackdropParam,
 } from './stage/md3Backdrops';
 import { StageCastPanel } from './stage/StageCastPanel';
@@ -3783,17 +3782,16 @@ export function App() {
     };
   }, []);
 
-  // The background that was showing before the MD3 colour cycle took over; "restore" goes back to it.
+  // The background that was showing before the MD3 colour took over; "restore" goes back to it.
   const backgroundBeforeMd3Ref = useRef<RenderOptions['backgroundStyle']>('studio');
 
-  const handleCycleMd3Background = useCallback(() => {
+  const handleSelectMd3Background = useCallback((id: string) => {
     const current = renderOptionsRef.current;
     if (current.backgroundStyle !== 'md3') backgroundBeforeMd3Ref.current = current.backgroundStyle;
-    // Leaving and re-entering the cycle carries on from the last colour instead of starting over.
     setRenderOptions((prev) => ({
       ...prev,
       backgroundStyle: 'md3',
-      backgroundColorId: nextMd3BackdropId(prev.backgroundColorId),
+      backgroundColorId: id,
     }));
   }, []);
 
@@ -4277,7 +4275,7 @@ export function App() {
             backgroundStyle={renderOptions.backgroundStyle}
             hasCustomBackground={Boolean(renderOptions.backgroundImageUrl)}
             md3Backdrop={md3Backdrop}
-            onCycleMd3Background={handleCycleMd3Background}
+            onSelectMd3Background={handleSelectMd3Background}
             onRestoreBackground={handleRestoreBackground}
             castOpen={castPanelOpen}
             castCount={stageCast.guests.length + 1}
@@ -4420,7 +4418,7 @@ export function App() {
           renderOptions={renderOptions}
           onUploadBackground={handlePickBackground}
           md3Backdrop={md3Backdrop}
-          onCycleMd3Background={handleCycleMd3Background}
+          onSelectMd3Background={handleSelectMd3Background}
           onRestoreBackground={handleRestoreBackground}
           castCount={stageCast.guests.length + 1}
           onToggleCast={handleToggleCastPanel}
@@ -5096,8 +5094,8 @@ export function App() {
           backgroundStyle={renderOptions.backgroundStyle}
           onChangeRenderOptions={handleChangeRenderOptions}
           onUploadBackground={handlePickBackground}
-          md3BackgroundActive={md3Backdrop !== null}
-          onCycleMd3Background={handleCycleMd3Background}
+          md3BackgroundId={md3Backdrop?.id}
+          onSelectMd3Background={handleSelectMd3Background}
           onRestoreBackground={handleRestoreBackground}
           onToggleCast={handleToggleCastPanel}
           onToggleAccessories={handleToggleAccessoryPanel}

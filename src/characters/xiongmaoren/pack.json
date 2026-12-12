@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "id": "xiongmaoren",
+  "creator": { "name": "yihango", "url": "https://github.com/yihango" },
   "order": 3,
   "accent": "#E3B341",
   "assetBase": "./characters/xiongmaoren",

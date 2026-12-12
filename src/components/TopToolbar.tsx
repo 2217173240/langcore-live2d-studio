@@ -13,9 +13,7 @@ import {
   Music2,
   MousePointer2,
   Moon,
-  Palette,
   PictureInPicture2,
-  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -41,7 +39,8 @@ import {
   X_POST_URL,
 } from './BrandLinkWithGuide';
 import { CharacterSwitcher } from './CharacterSwitcher';
-import { md3BackdropLabel, type Md3Backdrop } from '../stage/md3Backdrops';
+import { Md3BackdropSelect } from './Md3BackdropSelect';
+import type { Md3Backdrop } from '../stage/md3Backdrops';
 import { STAGE_COPY } from '../stage/stageI18n';
 import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
 import { OptionMenu, type MusicChoice } from './OptionMenu';
@@ -56,7 +55,7 @@ interface TopToolbarProps {
   hasCustomBackground?: boolean;
   /** The MD3 baseline backdrop on stage right now, or null when another background is showing. */
   md3Backdrop?: Md3Backdrop | null;
-  onCycleMd3Background?: () => void;
+  onSelectMd3Background?: (id: string) => void;
   onRestoreBackground?: () => void;
   castOpen?: boolean;
   castCount?: number;
@@ -163,7 +162,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     backgroundStyle,
     hasCustomBackground = false,
     md3Backdrop = null,
-    onCycleMd3Background,
+    onSelectMd3Background,
     onRestoreBackground,
     castOpen = false,
     castCount = 1,
@@ -264,7 +263,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
         </div>
 
         {/* Right: Stage Actions + Utilities */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="studio-actions flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => onChangeRenderOptions({ showMeshWireframe: !showMeshWireframe })}
@@ -282,7 +281,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             data-tooltip={`${t.wireframe} (W)`}
           >
             <Grid3X3 className="w-3.5 h-3.5" />
-            <span className="hidden min-[1440px]:inline">{t.wireframe}</span>
+            <span className="hidden min-[1980px]:inline">{t.wireframe}</span>
           </button>
 
           <OptionMenu
@@ -293,60 +292,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             items={backgroundItems}
           />
 
-          {/* Both backdrop buttons stay out of windows under 1100px, where the toolbar has no room
-              left; the command palette still offers them there. */}
-          {onCycleMd3Background && (
-            <button
-              type="button"
-              data-bg-md3-cycle=""
-              onClick={onCycleMd3Background}
-              aria-label={t.bgMd3Cycle}
-              data-tooltip={
-                md3Backdrop ? `${t.bgMd3Cycle} · ${md3BackdropLabel(md3Backdrop)}` : t.bgMd3Cycle
-              }
-              className="md3-interactive relative w-8.5 h-8.5 rounded-full hidden min-[1100px]:flex items-center justify-center cursor-pointer shrink-0"
-              style={{
-                background: md3Backdrop
-                  ? 'var(--md-sys-color-primary-container)'
-                  : 'var(--md-sys-color-surface-container)',
-                color: md3Backdrop
-                  ? 'var(--md-sys-color-on-primary-container)'
-                  : 'var(--md-sys-color-on-surface-variant)',
-                border: '1px solid var(--md-sys-color-outline-variant)',
-              }}
-            >
-              <Palette className="w-3.5 h-3.5" />
-              {md3Backdrop && (
-                <span
-                  aria-hidden="true"
-                  className="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full"
-                  style={{
-                    background: md3Backdrop.color,
-                    border: '1px solid var(--md-sys-color-outline)',
-                  }}
-                />
-              )}
-            </button>
+          {onSelectMd3Background && (
+            <Md3BackdropSelect current={md3Backdrop} onSelect={onSelectMd3Background} onRestore={onRestoreBackground} />
           )}
-
-          {md3Backdrop && onRestoreBackground && (
-            <button
-              type="button"
-              data-bg-restore=""
-              onClick={onRestoreBackground}
-              aria-label={t.bgRestore}
-              data-tooltip={t.bgRestore}
-              className="md3-interactive w-8.5 h-8.5 rounded-full hidden min-[1100px]:flex items-center justify-center cursor-pointer shrink-0"
-              style={{
-                background: 'var(--md-sys-color-surface-container)',
-                color: 'var(--md-sys-color-on-surface-variant)',
-                border: '1px solid var(--md-sys-color-outline-variant)',
-              }}
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-          )}
-
           {onToggleCast && (
             <button
               type="button"
@@ -367,7 +315,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               data-tooltip={stageCopy.castTitle}
             >
               <Users className="w-3.5 h-3.5" />
-              <span className="hidden min-[1440px]:inline">{stageCopy.castButton}</span>
+              <span className="hidden min-[1980px]:inline">{stageCopy.castButton}</span>
               {castCount > 1 && <span className="tabular-nums">{castCount}</span>}
             </button>
           )}
@@ -392,7 +340,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               data-tooltip={ACCESSORY_COPY[locale].title}
             >
               <Ribbon className="w-3.5 h-3.5" />
-              <span className="hidden min-[1440px]:inline">{ACCESSORY_COPY[locale].button}</span>
+              <span className="hidden min-[1980px]:inline">{ACCESSORY_COPY[locale].button}</span>
               {accessoryCount > 0 && <span className="tabular-nums">{accessoryCount}</span>}
             </button>
           )}
@@ -418,7 +366,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             aria-label={t.shareLink}
           >
             <Link2 className="w-3.5 h-3.5" />
-            <span className="hidden min-[1440px]:inline">{t.shareLink}</span>
+            <span className="hidden min-[1620px]:inline">{t.shareLink}</span>
           </button>
 
           {onToggleHoloCard && (
@@ -481,7 +429,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             data-tooltip={t.snapshot}
           >
             <Camera className="w-3.5 h-3.5" />
-            <span className="hidden min-[1440px]:inline">{t.snapshot}</span>
+            <span className="hidden min-[1620px]:inline">{t.snapshot}</span>
           </button>
 
           <button
@@ -497,7 +445,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             data-tooltip={t.exportLook}
           >
             <Download className="w-3.5 h-3.5" />
-            <span className="hidden min-[1440px]:inline">{t.exportLook}</span>
+            <span className="hidden min-[1980px]:inline">{t.exportLook}</span>
           </button>
 
           <button
@@ -513,7 +461,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             data-tooltip={t.importLook}
           >
             <Upload className="w-3.5 h-3.5" />
-            <span className="hidden min-[1440px]:inline">{t.importLook}</span>
+            <span className="hidden min-[1980px]:inline">{t.importLook}</span>
           </button>
 
           {petBridgeAvailable && onTogglePet ? (
@@ -535,7 +483,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               data-tooltip={petOpen ? t.petRecall : t.petMode}
             >
               <PictureInPicture2 className="w-3.5 h-3.5" />
-              <span className="hidden min-[1440px]:inline">{petOpen ? t.petRunning : t.petMode}</span>
+              <span className="hidden min-[1980px]:inline">{petOpen ? t.petRunning : t.petMode}</span>
               {petOpen && (
                 <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: '#6EF24C' }} />
               )}
@@ -561,7 +509,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
                 data-tooltip={miniStageOpen ? t.miniStageRecall : t.miniStageTooltip}
               >
                 <PictureInPicture2 className="w-3.5 h-3.5" />
-                <span className="hidden min-[1440px]:inline">
+                <span className="hidden min-[1980px]:inline">
                   {miniStageOpen ? t.miniStageRunning : t.miniStageMode}
                 </span>
                 {miniStageOpen && (

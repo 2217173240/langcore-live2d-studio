@@ -73,7 +73,7 @@ export const OptionMenu: React.FC<OptionMenuProps> = ({
         }}
       >
         {icon}
-        {!compact && label && <span className="hidden min-[1440px]:inline">{label}</span>}
+        {!compact && label && <span className="hidden min-[1620px]:inline">{label}</span>}
       </button>
       {open && (
         <div

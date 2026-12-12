@@ -1,3 +1,4 @@
+import { parseCreator } from './creator';
 import type {
   CharacterId,
   CharacterPack,
@@ -139,6 +140,7 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
 
   return {
     schema: 1,
+    creator: parseCreator(raw.creator),
     id,
     order,
     disabled: raw.disabled === true,

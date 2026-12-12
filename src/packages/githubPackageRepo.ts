@@ -1,3 +1,4 @@
+import { parseCreator } from '../characters/creator.ts';
 import type {
   CharacterId,
   CharacterPack,
@@ -229,6 +230,7 @@ export function parseRemoteCharacterPack(
 
   return {
     schema: 1,
+    creator: parseCreator(raw.creator),
     id: namespacedId,
     order: opts.order ?? 100,
     accent,
