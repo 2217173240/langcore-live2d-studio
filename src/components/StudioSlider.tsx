@@ -1,5 +1,22 @@
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
+import type { ParamDefinition, ParamId } from '../types/live2d';
+import type { ParamDisplay } from './studioPanelModel';
 import { useI18n } from '../i18n/translations';
+
+export const ParamSliderRow = React.memo(function ParamSliderRow({ def, params, onChangeParam }: {
+  def: ParamDefinition;
+  params: ParamDisplay;
+  onChangeParam: (id: ParamId, value: number) => void;
+}) {
+  const { t } = useI18n();
+  const value = useSyncExternalStore(params.subscribe, () => params.read(def.id));
+  return <StudioSlider
+    parameterId={def.id} label={t.paramLabels[def.id] ?? def.labelZh}
+    min={def.min} max={def.max} step={def.step} unit={def.unit}
+    defaultValue={def.defaultValue} value={value} readOnly={def.readOnlyPhysics}
+    onChange={v => onChangeParam(def.id, v)}
+  />;
+});
 
 interface StudioSliderProps {
   label: string;
@@ -33,10 +50,8 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
   const hasZeroCenter = min < 0 && max > 0;
   const zeroPct = hasZeroCenter ? ((0 - min) / (max - min)) * 100 : 0;
 
-  const formatted =
-    Math.abs(step) >= 0.5
-      ? `${value >= 0 && hasZeroCenter ? '+' : ''}${value.toFixed(1)}${unit}`
-      : `${value >= 0 && hasZeroCenter ? '+' : ''}${value.toFixed(2)}${unit}`;
+  const sign = value >= 0 && hasZeroCenter ? '+' : '';
+  const formatted = `${sign}${value.toFixed(Math.abs(step) >= 0.5 ? 1 : 2)}${unit}`;
 
   return (
     <div data-parameter={parameterId} tabIndex={parameterId && readOnly ? -1 : undefined} className="group py-1.5" data-tooltip={readOnly ? t.sliderPhysicsTip : undefined}>
@@ -70,30 +85,15 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
           className="pointer-events-none absolute left-0 right-0 h-[6px] rounded-full overflow-hidden"
           style={{ background: 'var(--md-sys-color-surface-container-highest)' }}
         >
-          {hasZeroCenter ? (
-            <div
-              className="absolute top-0 bottom-0 rounded-full"
-              style={{
-                left: `${Math.min(zeroPct, pct)}%`,
-                width: `${Math.abs(pct - zeroPct)}%`,
-                background: readOnly
-                  ? 'var(--md-sys-color-secondary)'
-                  : 'var(--md-sys-color-primary)',
-                opacity: readOnly ? 0.8 : 1,
-              }}
-            />
-          ) : (
-            <div
-              className="absolute top-0 bottom-0 left-0 rounded-full"
-              style={{
-                width: `${pct}%`,
-                background: readOnly
-                  ? 'var(--md-sys-color-secondary)'
-                  : 'var(--md-sys-color-primary)',
-                opacity: readOnly ? 0.8 : 1,
-              }}
-            />
-          )}
+          <div
+            className="absolute top-0 bottom-0 rounded-full"
+            style={{
+              left: `${Math.min(zeroPct, pct)}%`,
+              width: `${Math.abs(pct - zeroPct)}%`,
+              background: readOnly ? 'var(--md-sys-color-secondary)' : 'var(--md-sys-color-primary)',
+              opacity: readOnly ? 0.8 : 1,
+            }}
+          />
         </div>
 
         {/* Apple HIG center zero-detent tick */}

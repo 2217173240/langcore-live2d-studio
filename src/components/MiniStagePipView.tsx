@@ -26,13 +26,14 @@ export interface MiniStagePipViewProps {
   pipWindow: Window;
   manifest: RigManifest | null;
   renderConfig?: CharacterRenderConfig;
+  expressive?: boolean;
   partStates: Record<string, { visible: boolean; opacity: number }>;
   showMeshWireframe: boolean;
   webcamActive: boolean;
   cameraStarting: boolean;
   faceDetected: boolean;
   renderHookRef: React.MutableRefObject<((params: ParamValues) => void) | null>;
-  pipVideoRef: React.MutableRefObject<HTMLVideoElement | null>;
+  pipVideoRef: React.Ref<HTMLVideoElement>;
   onToggleCamera: () => void;
   onCalibrate: () => void;
   onRecall: () => void;
@@ -43,6 +44,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
   pipWindow,
   manifest,
   renderConfig,
+  expressive,
   partStates,
   showMeshWireframe,
   webcamActive,
@@ -71,18 +73,14 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
   const [retry, setRetry] = useState(0);
   const [renderError, setRenderError] = useState<string | null>(null);
 
-  const viewRef = useRef<{ zoom: number; panX: number; panY: number; wireframe: boolean }>({
-    zoom,
-    panX: pan.x,
-    panY: pan.y,
-    wireframe: showMeshWireframe,
-  });
-  viewRef.current = {
-    zoom,
-    panX: pan.x,
-    panY: pan.y,
-    wireframe: showMeshWireframe,
+  const view: RenderOptions = {
+    zoom, panX: pan.x, panY: pan.y, showMeshWireframe,
+    showPivots: false, showBounds: false, backgroundStyle: 'transparent',
   };
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const expressiveRef = useRef(expressive);
+  expressiveRef.current = expressive;
 
   const partStatesRef = useRef(partStates);
   partStatesRef.current = partStates;
@@ -118,17 +116,8 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
     }
 
     renderHookRef.current = (params: ParamValues) => {
-      const v = viewRef.current;
-      const opts: RenderOptions = {
-        showMeshWireframe: v.wireframe,
-        showPivots: false,
-        showBounds: false,
-        backgroundStyle: 'transparent',
-        zoom: v.zoom,
-        panX: v.panX,
-        panY: v.panY,
-      };
-      renderer.render(params, opts);
+      renderer.setExpressive(expressiveRef.current !== false);
+      renderer.render(params, viewRef.current);
     };
 
     return () => {

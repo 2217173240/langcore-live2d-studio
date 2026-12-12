@@ -54,7 +54,6 @@ interface Note {
   strokes: Stroke[];
   hits: HitPart[];
   shot: Shot | null;
-  thumb: string | null;
   /** Pose and zoom at the moment the box was drawn. */
   params: ParamValues;
   zoom: number;
@@ -76,9 +75,6 @@ interface RegionFeedbackProps {
 }
 
 interface FeedbackCopy {
-  button: string;
-  hint: string;
-  hintMore: string;
   title: (count: number) => string;
   region: (r: ModelRect) => string;
   parts: string;
@@ -86,14 +82,12 @@ interface FeedbackCopy {
   placeholder: string;
   emptyRow: string;
   copyAll: (count: number) => string;
-  copyImage: string;
   download: string;
   clear: string;
   remove: string;
   close: string;
   copied: (count: number) => string;
   copiedTextOnly: string;
-  imageCopied: string;
   failed: string;
   needComment: (index: number) => string;
   pasteTip: string;
@@ -101,9 +95,6 @@ interface FeedbackCopy {
 
 export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
   'zh-CN': {
-    button: '框选提意见',
-    hint: '在模型上拖一个框，圈出有问题的地方（滚轮缩放，Esc 退出）',
-    hintMore: '继续拖框再加一处 · 点已有的框切换 · 滚轮缩放',
     title: (n) => `修改意见 · 共 ${n} 处`,
     region: (r) => `画布 x ${r.x} · y ${r.y} · ${r.w}×${r.h}`,
     parts: '涉及部件（点一下可以去掉）',
@@ -111,22 +102,17 @@ export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
     placeholder: '这里哪儿不对、想改成什么样。例如：刘海转头时整片平移，应该近侧展开、远侧压缩。',
     emptyRow: '还没写意见',
     copyAll: (n) => (n > 1 ? `复制 ${n} 处给 AI` : '复制给 AI'),
-    copyImage: '只复制图片',
     download: '下载图片',
     clear: '清空全部',
     remove: '删掉这一处',
     close: '关闭',
     copied: (n) => `${n} 处意见已复制（文字和图一起），粘贴给你的 AI`,
     copiedTextOnly: '只复制到了文字，图片请点下载',
-    imageCopied: '图片已复制，里面带着全部意见',
     failed: '复制失败',
     needComment: (i) => `第 ${i} 处还没写意见`,
     pasteTip: '文字和图一次复制好，粘贴一下就行。有的输入框只收其中一样，图里已经写全了每处的意见和部件。',
   },
   'zh-TW': {
-    button: '框選提意見',
-    hint: '在模型上拖一個框，圈出有問題的地方（滾輪縮放，Esc 退出）',
-    hintMore: '繼續拖框再加一處 · 點已有的框切換 · 滾輪縮放',
     title: (n) => `修改意見 · 共 ${n} 處`,
     region: (r) => `畫布 x ${r.x} · y ${r.y} · ${r.w}×${r.h}`,
     parts: '涉及部件（點一下可以去掉）',
@@ -134,22 +120,17 @@ export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
     placeholder: '這裡哪裡不對、想改成什麼樣。例如：瀏海轉頭時整片平移，應該近側展開、遠側壓縮。',
     emptyRow: '還沒寫意見',
     copyAll: (n) => (n > 1 ? `複製 ${n} 處給 AI` : '複製給 AI'),
-    copyImage: '只複製圖片',
     download: '下載圖片',
     clear: '清空全部',
     remove: '刪掉這一處',
     close: '關閉',
     copied: (n) => `${n} 處意見已複製（文字和圖一起），貼給你的 AI`,
     copiedTextOnly: '只複製到了文字，圖片請點下載',
-    imageCopied: '圖片已複製，裡面帶著全部意見',
     failed: '複製失敗',
     needComment: (i) => `第 ${i} 處還沒寫意見`,
     pasteTip: '文字和圖一次複製好，貼一下就行。有的輸入框只收其中一樣，圖裡已經寫全了每處的意見和部件。',
   },
   en: {
-    button: 'Box feedback',
-    hint: 'Drag a box over the part that looks wrong (wheel to zoom, Esc to exit)',
-    hintMore: 'Drag again to add another · click a box to switch · wheel to zoom',
     title: (n) => `Feedback · ${n} region${n === 1 ? '' : 's'}`,
     region: (r) => `canvas x ${r.x} · y ${r.y} · ${r.w}×${r.h}`,
     parts: 'Parts involved (click to drop one)',
@@ -157,22 +138,17 @@ export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
     placeholder: 'What is wrong here and what it should look like instead.',
     emptyRow: 'No note yet',
     copyAll: (n) => (n > 1 ? `Copy ${n} for AI` : 'Copy for AI'),
-    copyImage: 'Copy image only',
     download: 'Download image',
     clear: 'Clear all',
     remove: 'Remove this region',
     close: 'Close',
     copied: (n) => `${n} note${n === 1 ? '' : 's'} copied (text and image). Paste to your AI`,
     copiedTextOnly: 'Only the text was copied. Use download for the image',
-    imageCopied: 'Image copied. It carries every note',
     failed: 'Copy failed',
     needComment: (i) => `Region ${i} has no note yet`,
     pasteTip: 'Text and image are copied together, so one paste is enough. Some inputs keep only one of them; the image spells out every note and part.',
   },
   ja: {
-    button: '範囲フィードバック',
-    hint: '気になる部分をドラッグで囲んでください（ホイールで拡大、Esc で終了）',
-    hintMore: 'もう一度ドラッグで追加 · 枠をクリックで切替 · ホイールで拡大',
     title: (n) => `修正コメント · ${n} か所`,
     region: (r) => `キャンバス x ${r.x} · y ${r.y} · ${r.w}×${r.h}`,
     parts: '関係するパーツ（クリックで除外）',
@@ -180,22 +156,17 @@ export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
     placeholder: 'どこがおかしいか、どう直したいかを書いてください。',
     emptyRow: 'コメント未記入',
     copyAll: (n) => (n > 1 ? `${n} か所を AI 用にコピー` : 'AI 用にコピー'),
-    copyImage: '画像だけコピー',
     download: '画像を保存',
     clear: 'すべて消去',
     remove: 'この範囲を削除',
     close: '閉じる',
     copied: (n) => `${n} か所をコピーしました（文章と画像）。AI に貼り付けてください`,
     copiedTextOnly: '文章だけコピーされました。画像は保存してください',
-    imageCopied: '画像をコピーしました。全コメント入りです',
     failed: 'コピーに失敗しました',
     needComment: (i) => `${i} か所目のコメントが未記入です`,
     pasteTip: '文章と画像を同時にコピーするので、貼り付けは一回で済みます。片方しか受け取らない入力欄でも、画像に全コメントとパーツが書いてあります。',
   },
   ko: {
-    button: '영역 피드백',
-    hint: '문제가 있는 부분을 드래그해서 선택하세요 (휠로 확대, Esc 종료)',
-    hintMore: '다시 드래그하면 추가 · 상자를 클릭해 전환 · 휠로 확대',
     title: (n) => `수정 의견 · ${n}곳`,
     region: (r) => `캔버스 x ${r.x} · y ${r.y} · ${r.w}×${r.h}`,
     parts: '관련 파츠 (클릭하면 제외)',
@@ -203,14 +174,12 @@ export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
     placeholder: '어디가 이상한지, 어떻게 바꾸고 싶은지 적어 주세요.',
     emptyRow: '의견 없음',
     copyAll: (n) => (n > 1 ? `${n}곳 AI용으로 복사` : 'AI용으로 복사'),
-    copyImage: '이미지만 복사',
     download: '이미지 저장',
     clear: '모두 지우기',
     remove: '이 영역 삭제',
     close: '닫기',
     copied: (n) => `${n}곳을 복사했습니다 (글과 이미지). AI에 붙여 넣으세요`,
     copiedTextOnly: '글만 복사되었습니다. 이미지는 저장해 주세요',
-    imageCopied: '이미지를 복사했습니다. 모든 의견이 들어 있습니다',
     failed: '복사에 실패했습니다',
     needComment: (i) => `${i}번 영역에 의견이 없습니다`,
     pasteTip: '글과 이미지를 함께 복사하므로 한 번만 붙여 넣으면 됩니다. 한쪽만 받는 입력창도 있어서, 이미지 안에 모든 의견과 파츠를 적어 두었습니다.',
@@ -295,48 +264,30 @@ function isZh(locale: Locale): boolean {
   return locale === 'zh-CN' || locale === 'zh-TW';
 }
 
-/** Same fit as the vertex shader: the model canvas is letterboxed into the viewport. */
-function fitScale(manifest: RigManifest, rect: DOMRect): [number, number] {
-  const modelAspect = manifest.canvasWidth / manifest.canvasHeight;
-  const viewAspect = rect.width / rect.height;
-  return viewAspect > modelAspect ? [modelAspect / viewAspect, 1] : [1, viewAspect / modelAspect];
+/** Use the shader's uniform letterbox scale for both the crop and all pen points. */
+function projection({ canvasWidth, canvasHeight }: RigManifest, rect: DOMRect, view: ViewState) {
+  const scale = view.zoom * Math.min(rect.width / canvasWidth, rect.height / canvasHeight);
+  const left = rect.left + (rect.width * (1 + view.panX) - canvasWidth * scale) / 2;
+  const top = rect.top + (rect.height * (1 - view.panY) - canvasHeight * scale) / 2;
+  return {
+    toModel: (x: number, y: number): [number, number] => [(x - left) / scale, (y - top) / scale],
+    box: ({ x, y, w, h }: ModelRect) => new DOMRect(left + x * scale, top + y * scale, w * scale, h * scale),
+    transform: (x: number, y: number) => `translate(${left - x} ${top - y}) scale(${scale})`,
+  };
 }
 
-function clientToModel(
-  manifest: RigManifest,
-  rect: DOMRect,
-  view: ViewState,
-  clientX: number,
-  clientY: number
-): [number, number] {
-  const [sx, sy] = fitScale(manifest, rect);
-  const clipX = ((clientX - rect.left) / rect.width) * 2 - 1;
-  const clipY = -(((clientY - rect.top) / rect.height) * 2 - 1);
-  const normX = (clipX - view.panX) / (view.zoom * sx);
-  const normY = (clipY - view.panY) / (view.zoom * sy);
-  return [((normX + 1) / 2) * manifest.canvasWidth, ((1 - normY) / 2) * manifest.canvasHeight];
-}
-
-function modelToClient(
-  manifest: RigManifest,
-  rect: DOMRect,
-  view: ViewState,
-  x: number,
-  y: number
-): [number, number] {
-  const [sx, sy] = fitScale(manifest, rect);
-  const normX = (x / manifest.canvasWidth) * 2 - 1;
-  const normY = 1 - (y / manifest.canvasHeight) * 2;
-  const clipX = normX * sx * view.zoom + view.panX;
-  const clipY = normY * sy * view.zoom + view.panY;
-  return [rect.left + ((clipX + 1) / 2) * rect.width, rect.top + ((1 - clipY) / 2) * rect.height];
-}
-
-function boxToClient(manifest: RigManifest, rect: DOMRect, view: ViewState, box: ModelRect): DOMRect {
-  const [l, t] = modelToClient(manifest, rect, view, box.x, box.y);
-  const [r, b] = modelToClient(manifest, rect, view, box.x + box.w, box.y + box.h);
-  return new DOMRect(l, t, r - l, b - t);
-}
+/** A note has a single visible preview. Reuse its original canvas instead of encoding a PNG per selection. */
+const Preview = React.memo(function Preview({ shot, small = false }: { shot: Shot; small?: boolean }) {
+  const mount = useCallback((host: HTMLSpanElement | null) => {
+    if (host) {
+      shot.canvas.style.cssText = 'width:100%;height:100%;display:block;object-fit:' + (small ? 'cover' : 'fill');
+      host.replaceChildren(shot.canvas);
+    }
+  }, [shot, small]);
+  return <span aria-hidden ref={mount}
+    className={small ? 'shrink-0 w-8 h-8 rounded-[6px] overflow-hidden' : 'absolute inset-0 pointer-events-none'}
+    style={small ? { border: '1px solid var(--md-sys-color-outline-variant)' } : undefined} />;
+});
 
 /** Parts whose rest bounds overlap the box, front-most first. */
 function findHitParts(manifest: RigManifest, box: ModelRect): HitPart[] {
@@ -353,58 +304,50 @@ function findHitParts(manifest: RigManifest, box: ModelRect): HitPart[] {
   return hits.sort((a, b) => b.part.zIndex - a.part.zIndex);
 }
 
-const partImageCache = new Map<string, Promise<HTMLImageElement | null>>();
-
-function loadPartImage(src: string): Promise<HTMLImageElement | null> {
-  let pending = partImageCache.get(src);
-  if (!pending) {
-    pending = new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => resolve(null);
-      img.src = src;
-    });
-    partImageCache.set(src, pending);
-  }
-  return pending;
+function loadPartImage({ part }: HitPart) {
+  return new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = part.src;
+  });
 }
 
-/**
- * Refine the bounds-based hits with the textures themselves: a part only counts when it
- * has opaque pixels inside the box, and boxShare becomes the share of the box it paints.
- */
-async function measureHitParts(manifest: RigManifest, box: ModelRect): Promise<HitPart[]> {
-  const rough = findHitParts(manifest, box);
-  const SIZE = 48;
+/** Bound decoded images to one batch. One canvas read per batch preserves front-to-back order. */
+async function measureHitParts(rough: HitPart[], box: ModelRect): Promise<HitPart[]> {
+  const size = 48, batch = 16;
   const probe = document.createElement('canvas');
-  probe.width = SIZE;
-  probe.height = SIZE;
+  probe.width = size;
+  probe.height = size * batch;
   const ctx = probe.getContext('2d', { willReadFrequently: true });
   if (!ctx) return rough;
   const refined: HitPart[] = [];
-  for (const hit of rough) {
-    const img = await loadPartImage(hit.part.src);
-    if (!img || img.naturalWidth === 0) {
-      refined.push(hit);
-      continue;
-    }
-    const b = hit.part.bounds;
-    const kx = img.naturalWidth / Math.max(1, b.w);
-    const ky = img.naturalHeight / Math.max(1, b.h);
-    const ix0 = Math.max(box.x, b.x);
-    const iy0 = Math.max(box.y, b.y);
-    const ix1 = Math.min(box.x + box.w, b.x + b.w);
-    const iy1 = Math.min(box.y + box.h, b.y + b.h);
-    ctx.clearRect(0, 0, SIZE, SIZE);
-    try {
-      ctx.drawImage(img, (ix0 - b.x) * kx, (iy0 - b.y) * ky, (ix1 - ix0) * kx, (iy1 - iy0) * ky, 0, 0, SIZE, SIZE);
-      const data = ctx.getImageData(0, 0, SIZE, SIZE).data;
+  for (let start = 0; start < rough.length; start += batch) {
+    const hits = rough.slice(start, start + batch);
+    const images = await Promise.all(hits.map(loadPartImage));
+    ctx.clearRect(0, 0, size, size * hits.length);
+    images.forEach((img, i) => {
+      if (!img?.naturalWidth) return;
+      const b = hits[i].part.bounds;
+      const kx = img.naturalWidth / Math.max(1, b.w);
+      const ky = img.naturalHeight / Math.max(1, b.h);
+      const x = Math.max(box.x, b.x), y = Math.max(box.y, b.y);
+      const w = Math.min(box.x + box.w, b.x + b.w) - x;
+      const h = Math.min(box.y + box.h, b.y + b.h) - y;
+      ctx.drawImage(img, (x - b.x) * kx, (y - b.y) * ky, w * kx, h * ky, 0, size * i, size, size);
+    });
+    const data = ctx.getImageData(0, 0, size, size * hits.length).data;
+    for (const [i, hit] of hits.entries()) {
+      if (!images[i]?.naturalWidth) {
+        refined.push(hit);
+        continue;
+      }
       let solid = 0;
-      for (let i = 3; i < data.length; i += 4) if (data[i] > 24) solid++;
-      const boxShare = hit.boxShare * (solid / (SIZE * SIZE));
+      const stride = size * size * 4;
+      for (let a = i * stride + 3; a < (i + 1) * stride; a += 4) if (data[a] > 24) solid++;
+      const boxShare = hit.boxShare * (solid / (size * size));
       if (boxShare >= 0.01) refined.push({ ...hit, boxShare });
-    } catch {
-      refined.push(hit);
     }
   }
   return refined;
@@ -459,34 +402,14 @@ function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'));
 }
 
-interface PoseEntry {
-  id: string;
-  label: string;
-  labelZh: string;
-  shown: string;
-  defaultValue: number;
-  min: number;
-  max: number;
-}
-
-function poseEntries(params: ParamValues): PoseEntry[] {
-  const out: PoseEntry[] = [];
-  for (const def of PARAM_DEFINITIONS) {
-    // Breathing never rests, so it says nothing about the pose the user set up.
-    if (def.readOnlyPhysics || def.id === 'ParamBreath') continue;
-    const value = params[def.id];
-    if (!Number.isFinite(value)) continue;
-    const range = Math.max(1e-6, def.max - def.min);
-    if (Math.abs(value - def.defaultValue) / range < 0.08) continue;
-    out.push({
-      id: def.id,
-      label: def.label,
-      labelZh: def.labelZh,
-      shown: Math.abs(value) >= 10 ? value.toFixed(1) : value.toFixed(2),
-      defaultValue: def.defaultValue,
-      min: def.min,
-      max: def.max,
-    });
+function poseEntries(params: ParamValues) {
+  const out = [];
+  for (const { id, defaultValue, min, max, readOnlyPhysics } of PARAM_DEFINITIONS) {
+    const value = params[id];
+    if (readOnlyPhysics || id === 'ParamBreath' || !Number.isFinite(value)) continue;
+    if (Math.abs(value - defaultValue) / Math.max(1e-6, max - min) >= 0.08) {
+      out.push({ id, defaultValue, shown: value.toFixed(Math.abs(value) >= 10 ? 1 : 2) });
+    }
   }
   return out;
 }
@@ -497,14 +420,16 @@ function keptHits(note: Note): HitPart[] {
 
 /** Where the red pen went, as a bounding box in canvas pixels. */
 function penLines(note: Note, zh: boolean): string[] {
-  const pts = note.strokes.flat();
-  if (!pts.length) return [];
-  const xs = pts.map((p) => p[0]);
-  const ys = pts.map((p) => p[1]);
-  const x0 = Math.round(Math.min(...xs));
-  const x1 = Math.round(Math.max(...xs));
-  const y0 = Math.round(Math.min(...ys));
-  const y1 = Math.round(Math.max(...ys));
+  if (!note.strokes.length) return [];
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const stroke of note.strokes) {
+    for (const [x, y] of stroke) {
+      x0 = Math.min(x0, Math.round(x));
+      x1 = Math.max(x1, Math.round(x));
+      y0 = Math.min(y0, Math.round(y));
+      y1 = Math.max(y1, Math.round(y));
+    }
+  }
   return [
     zh
       ? `- 红笔圈出的具体问题点：x ${x0}~${x1}，y ${y0}~${y1}（截图里的红色实线，虚线是框选范围）。`
@@ -512,66 +437,25 @@ function penLines(note: Note, zh: boolean): string[] {
   ];
 }
 
-function buildFeedbackPrompt(input: {
+interface FeedbackBatch {
   manifest: RigManifest;
   characterName: string;
   notes: Note[];
   locale: Locale;
-}): string {
-  const { manifest, characterName, notes, locale } = input;
+}
+
+function buildFeedbackPrompt({ manifest, characterName, notes, locale }: FeedbackBatch): string {
   const zh = isZh(locale);
-  const pct = (v: number) => `${Math.round(v * 100)}%`;
   const n = notes.length;
-  const lines: string[] = [];
-
-  if (zh) {
-    lines.push(
-      `# Live2D 模型修改意见：${characterName}（共 ${n} 处）`,
-      '',
-      `我在 LangCore Live2D Studio 的预览里框出了 ${n} 处有问题的地方，请逐处修改，只改框里的部分。`,
-      '',
-      `- 模型：${manifest.modelName}（\`${manifest.packId}\`），画布 ${manifest.canvasWidth}×${manifest.canvasHeight}，原点在左上角，下面的坐标都是画布像素。`,
-      '- 随附一张拼图：每一处的截图里用红框标出了位置，编号和下面一一对应。如果你没有收到图，先找我要，不要凭文字猜。',
-      ''
-    );
-    notes.forEach((note, i) => {
-      const hits = keptHits(note);
-      const pose = poseEntries(note.params);
-      lines.push(
-        `## 第 ${i + 1} 处`,
-        `- 位置：x=${note.box.x}，y=${note.box.y}，宽=${note.box.w}，高=${note.box.h}；框选时预览缩放 ${Math.round(note.zoom * 100)}%。`,
-        '- 涉及部件（从最上层到最下层）：'
-      );
-      if (hits.length) {
-        for (const h of hits) {
-          lines.push(
-            `  - \`${h.part.id}\`（${h.part.nameZh || h.part.name}，${h.part.group}，层级 ${h.part.zIndex}）：约占红框 ${pct(h.boxShare)}`
-          );
-        }
-      } else {
-        lines.push('  - 没有匹配到部件，以截图红框为准。');
-      }
-      lines.push(
-        pose.length
-          ? `- 框选时的姿态：${pose.map((p) => `\`${p.id}\`=${p.shown}（默认 ${p.defaultValue}）`).join('；')}`
-          : '- 框选时的姿态：全部为默认值。',
-        ...penLines(note, true),
-        `- 修改意见：${note.comment.trim()}`,
-        ''
-      );
-    });
-    lines.push(
-      '## 要求',
-      '1. 只改每一处红框涉及的部件，其他地方不要动。',
-      '2. 如果问题的根源在别的部件上（比如被遮住的底层、贴图本身），先告诉我是哪个，再动手。',
-      '3. 改完后在同样的姿态、同样的位置逐处重新截图，给我看修改前后的对比。',
-      '',
-      '说明：部件是按各自贴图在静止位置落进框里的不透明像素算的，没算遮挡，转头等变形之后也会有偏差，以截图为准。'
-    );
-    return lines.join('\n');
-  }
-
-  lines.push(
+  const lines = zh ? [
+    `# Live2D 模型修改意见：${characterName}（共 ${n} 处）`,
+    '',
+    `我在 LangCore Live2D Studio 的预览里框出了 ${n} 处有问题的地方，请逐处修改，只改框里的部分。`,
+    '',
+    `- 模型：${manifest.modelName}（\`${manifest.packId}\`），画布 ${manifest.canvasWidth}×${manifest.canvasHeight}，原点在左上角，下面的坐标都是画布像素。`,
+    '- 随附一张拼图：每一处的截图里用红框标出了位置，编号和下面一一对应。如果你没有收到图，先找我要，不要凭文字猜。',
+    ''
+  ] : [
     `# Live2D model feedback: ${characterName} (${n} region${n === 1 ? '' : 's'})`,
     '',
     `I boxed ${n} spot${n === 1 ? '' : 's'} that look wrong in the LangCore Live2D Studio preview. Please fix them one by one and change only what is inside each box.`,
@@ -579,42 +463,50 @@ function buildFeedbackPrompt(input: {
     `- Model: ${manifest.modelName} (\`${manifest.packId}\`), canvas ${manifest.canvasWidth}×${manifest.canvasHeight}, origin at the top left. All coordinates below are canvas pixels.`,
     '- One contact sheet comes with this text: each crop marks its spot with a red box, numbered like the sections below. If you did not receive the image, ask me for it instead of guessing from the text.',
     ''
-  );
+  ];
+
   notes.forEach((note, i) => {
+    const { box: { x, y, w, h }, zoom, comment } = note;
     const hits = keptHits(note);
     const pose = poseEntries(note.params);
+    const percent = Math.round(zoom * 100);
     lines.push(
-      `## Region ${i + 1}`,
-      `- Where: x=${note.box.x}, y=${note.box.y}, width=${note.box.w}, height=${note.box.h}; preview zoom ${Math.round(note.zoom * 100)}% when boxed.`,
-      '- Parts involved (front to back):'
+      zh ? `## 第 ${i + 1} 处` : `## Region ${i + 1}`,
+      zh ? `- 位置：x=${x}，y=${y}，宽=${w}，高=${h}；框选时预览缩放 ${percent}%。`
+        : `- Where: x=${x}, y=${y}, width=${w}, height=${h}; preview zoom ${percent}% when boxed.`,
+      zh ? '- 涉及部件（从最上层到最下层）：' : '- Parts involved (front to back):',
     );
-    if (hits.length) {
-      for (const h of hits) {
-        lines.push(
-          `  - \`${h.part.id}\` (${h.part.name}, ${h.part.group}, z ${h.part.zIndex}): paints about ${pct(h.boxShare)} of the box`
-        );
-      }
-    } else {
-      lines.push('  - No part matched. Go by the red box in the screenshot.');
+    for (const { part, boxShare } of hits) {
+      const pct = Math.round(boxShare * 100);
+      lines.push(zh
+        ? `  - \`${part.id}\`（${part.nameZh || part.name}，${part.group}，层级 ${part.zIndex}）：约占红框 ${pct}%`
+        : `  - \`${part.id}\` (${part.name}, ${part.group}, z ${part.zIndex}): paints about ${pct}% of the box`);
     }
+    if (!hits.length) lines.push(zh ? '  - 没有匹配到部件，以截图红框为准。' : '  - No part matched. Go by the red box in the screenshot.');
+    const values = pose.map(p => `\`${p.id}\`=${p.shown}` + (zh ? `（默认 ${p.defaultValue}）` : ` (default ${p.defaultValue})`));
     lines.push(
-      pose.length
-        ? `- Pose when boxed: ${pose.map((p) => `\`${p.id}\`=${p.shown} (default ${p.defaultValue})`).join('; ')}`
-        : '- Pose when boxed: everything at its default.',
-      ...penLines(note, false),
-      `- What to change: ${note.comment.trim()}`,
-      ''
+      zh ? '- 框选时的姿态：' + (values.join('；') || '全部为默认值。')
+        : '- Pose when boxed: ' + (values.join('; ') || 'everything at its default.'),
+      ...penLines(note, zh),
+      (zh ? '- 修改意见：' : '- What to change: ') + comment.trim(),
+      '',
     );
   });
-  lines.push(
+  return lines.concat(zh ? [
+    '## 要求',
+    '1. 只改每一处红框涉及的部件，其他地方不要动。',
+    '2. 如果问题的根源在别的部件上（比如被遮住的底层、贴图本身），先告诉我是哪个，再动手。',
+    '3. 改完后在同样的姿态、同样的位置逐处重新截图，给我看修改前后的对比。',
+    '',
+    '说明：部件是按各自贴图在静止位置落进框里的不透明像素算的，没算遮挡，转头等变形之后也会有偏差，以截图为准。'
+  ] : [
     '## Rules',
     '1. Change only the parts inside each red box. Leave everything else alone.',
     '2. If the real cause is another part (a hidden lower layer, the texture itself), tell me which one before you touch it.',
     '3. When done, take new screenshots at the same pose and position for every region and show me before and after.',
     '',
     'Note: parts are matched by the opaque texture pixels that fall inside the box at rest. Occlusion is ignored and they drift once the head turns, so the screenshot wins.'
-  );
-  return lines.join('\n');
+  ]).join('\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -638,15 +530,19 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
       }
       if (line.trim()) lines.push(line.trimEnd());
       line = '';
-      let rest = token.trimStart();
-      // A single token wider than the column (a long id or URL) is split by character.
-      while (rest && ctx.measureText(rest).width > maxWidth) {
-        let cut = rest.length - 1;
-        while (cut > 1 && ctx.measureText(rest.slice(0, cut)).width > maxWidth) cut--;
-        lines.push(rest.slice(0, cut));
-        rest = rest.slice(cut);
+      const rest = token.trimStart();
+      if (ctx.measureText(rest).width <= maxWidth) {
+        line = rest;
+        continue;
       }
-      line = rest;
+      // Bound each measurement to the current line, even for a pasted URL or long parameter list.
+      for (const ch of rest) {
+        if (line && ctx.measureText(line + ch).width > maxWidth) {
+          lines.push(line);
+          line = '';
+        }
+        line += ch;
+      }
     }
     lines.push(line.trimEnd());
   }
@@ -656,17 +552,13 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
 interface SheetBlock {
   font: string;
   color: string;
+  size: number;
   lineHeight: number;
   lines: string[];
   gapAfter: number;
 }
 
-function buildContactSheet(input: {
-  manifest: RigManifest;
-  characterName: string;
-  notes: Note[];
-  locale: Locale;
-}): HTMLCanvasElement | null {
+function buildContactSheet(input: FeedbackBatch): HTMLCanvasElement | null {
   const { manifest, characterName, notes, locale } = input;
   const zh = isZh(locale);
   const WIDTH = 1200;
@@ -678,9 +570,10 @@ function buildContactSheet(input: {
 
   const scratch = document.createElement('canvas').getContext('2d');
   if (!scratch) return null;
-  const block = (font: string, color: string, lineHeight: number, text: string, width: number, gapAfter = 10): SheetBlock => {
+  const block = (weight: number, size: number, color: string, lineHeight: number, text: string, width: number, gapAfter: number): SheetBlock => {
+    const font = `${weight} ${size}px ${SHEET_FONT}`;
     scratch.font = font;
-    return { font, color, lineHeight, lines: wrapText(scratch, text, width), gapAfter };
+    return { font, size, color, lineHeight, lines: wrapText(scratch, text, width), gapAfter };
   };
   const blockHeight = (blocks: SheetBlock[]) =>
     blocks.reduce((sum, b) => sum + b.lines.length * b.lineHeight + b.gapAfter, 0);
@@ -688,7 +581,7 @@ function buildContactSheet(input: {
   const n = notes.length;
   const header: SheetBlock[] = [
     block(
-      `700 30px ${SHEET_FONT}`,
+      700, 30,
       '#111827',
       42,
       zh ? `Live2D 模型修改意见：${characterName}（共 ${n} 处）` : `Live2D model feedback: ${characterName} (${n} region${n === 1 ? '' : 's'})`,
@@ -696,7 +589,7 @@ function buildContactSheet(input: {
       6
     ),
     block(
-      `400 17px ${SHEET_FONT}`,
+      400, 17,
       '#4b5563',
       26,
       zh
@@ -713,7 +606,7 @@ function buildContactSheet(input: {
     const b = note.box;
     const blocks: SheetBlock[] = [
       block(
-        `700 22px ${SHEET_FONT}`,
+        700, 22,
         '#c81e1e',
         32,
         zh
@@ -722,11 +615,11 @@ function buildContactSheet(input: {
         textW,
         8
       ),
-      block(`400 25px ${SHEET_FONT}`, '#111827', 37, note.comment.trim(), textW, 14),
+      block(400, 25, '#111827', 37, note.comment.trim(), textW, 14),
       ...(note.strokes.length
         ? [
             block(
-              `400 16px ${SHEET_FONT}`,
+              400, 16,
               '#c81e1e',
               24,
               zh ? '红色实线圈出的是具体问题点，虚线是框选范围' : 'Solid red marks the exact spot; the dashed line is the boxed region',
@@ -736,7 +629,7 @@ function buildContactSheet(input: {
           ]
         : []),
       block(
-        `400 16px ${SHEET_FONT}`,
+        400, 16,
         '#4b5563',
         24,
         `${zh ? '部件' : 'Parts'}: ${hits.length ? hits.map((h) => h.part.id).join(', ') : zh ? '未匹配，以红框为准' : 'none matched, go by the red box'}`,
@@ -744,7 +637,7 @@ function buildContactSheet(input: {
         6
       ),
       block(
-        `400 16px ${SHEET_FONT}`,
+        400, 16,
         '#4b5563',
         24,
         `${zh ? '姿态' : 'Pose'}: ${pose.length ? pose.map((p) => `${p.id}=${p.shown}`).join(', ') : zh ? '默认' : 'default'} · ${zh ? '缩放' : 'zoom'} ${Math.round(note.zoom * 100)}%`,
@@ -776,7 +669,7 @@ function buildContactSheet(input: {
       ctx.font = b.font;
       ctx.fillStyle = b.color;
       for (const line of b.lines) {
-        ctx.fillText(line, x, y + (b.lineHeight - parseInt(b.font.split('px')[0].split(' ').pop() ?? '16', 10)) / 2);
+        ctx.fillText(line, x, y + (b.lineHeight - b.size) / 2);
         y += b.lineHeight;
       }
       y += b.gapAfter;
@@ -864,7 +757,9 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
   const [justCopied, setJustCopied] = useState<'all' | null>(null);
   const [hoverId, setHoverId] = useState<number | null>(null);
   const [tool, setTool] = useState<'box' | 'pen'>('box');
-  const [liveStroke, setLiveStroke] = useState<{ noteId: number; points: Stroke } | null>(null);
+  const [liveStroke, setLiveStroke] = useState<{ noteId: number; first: [number, number] } | null>(null);
+  const stagePen = useRef<SVGPolylineElement>(null);
+  const cropPen = useRef<SVGPolylineElement>(null);
   const strokeRef = useRef<{
     pointerId: number;
     noteId: number;
@@ -979,17 +874,24 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
       lastX: e.clientX,
       lastY: e.clientY,
     };
-    setLiveStroke({ noteId: note.id, points: [first] });
+    setLiveStroke({ noteId: note.id, first });
   };
 
   const moveStroke = (e: React.PointerEvent<HTMLElement>): boolean => {
     const stroke = strokeRef.current;
     if (!stroke || stroke.pointerId !== e.pointerId) return false;
     if (Math.hypot(e.clientX - stroke.lastX, e.clientY - stroke.lastY) < 1.5) return true;
-    stroke.points.push(stroke.toModel(e.clientX, e.clientY));
+    const point = stroke.toModel(e.clientX, e.clientY);
+    stroke.points.push(point);
+    // Both SVGs use the same model coordinates. Commit the complete stroke only on pointer-up.
+    for (const line of [stagePen.current, cropPen.current]) {
+      if (!line?.ownerSVGElement) continue;
+      const next = line.ownerSVGElement.createSVGPoint();
+      [next.x, next.y] = point;
+      line.points.appendItem(next);
+    }
     stroke.lastX = e.clientX;
     stroke.lastY = e.clientY;
-    setLiveStroke({ noteId: stroke.noteId, points: stroke.points.slice() });
     return true;
   };
 
@@ -1014,7 +916,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
     if (tool === 'pen') {
       const rect = canvasRef.current?.getBoundingClientRect();
       if (activeNote && rect) {
-        beginStroke(e, activeNote, (cx, cy) => clientToModel(manifest, rect, view, cx, cy));
+        beginStroke(e, activeNote, projection(manifest, rect, view).toModel);
       }
       return;
     }
@@ -1046,6 +948,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
     const canvas = canvasRef.current;
     const rect = canvas?.getBoundingClientRect();
     if (!manifest || !canvas || !rect) return;
+    const transform = projection(manifest, rect, view);
     const l = Math.min(drag.startX, e.clientX);
     const t = Math.min(drag.startY, e.clientY);
     const r = Math.max(drag.startX, e.clientX);
@@ -1054,7 +957,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
     if (r - l < MIN_BOX_PX || b - t < MIN_BOX_PX) {
       // A plain click selects the box under the pointer, newest first.
       for (let i = notes.length - 1; i >= 0; i--) {
-        const c = boxToClient(manifest, rect, view, notes[i].box);
+        const c = transform.box(notes[i].box);
         if (e.clientX >= c.left && e.clientX <= c.right && e.clientY >= c.top && e.clientY <= c.bottom) {
           setActiveId(notes[i].id);
           break;
@@ -1063,8 +966,8 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
       return;
     }
 
-    const [x0, y0] = clientToModel(manifest, rect, view, l, t);
-    const [x1, y1] = clientToModel(manifest, rect, view, r, b);
+    const [x0, y0] = transform.toModel(l, t);
+    const [x1, y1] = transform.toModel(r, b);
     const box: ModelRect = {
       x: Math.round(x0),
       y: Math.round(y0),
@@ -1073,9 +976,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
     };
     // The frame under the box is still in the drawing buffer, so the crop is taken right away
     // and stays with the note even after the view moves on to the next spot.
-    const shot = captureRegion(canvas, rect, new DOMRect(l, t, r - l, b - t), (cx, cy) =>
-      clientToModel(manifest, rect, view, cx, cy)
-    );
+    const shot = captureRegion(canvas, rect, new DOMRect(l, t, r - l, b - t), transform.toModel);
     const id = nextIdRef.current++;
     const note: Note = {
       id,
@@ -1085,14 +986,13 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
       strokes: [],
       hits: findHitParts(manifest, box),
       shot,
-      thumb: shot ? shot.canvas.toDataURL('image/png') : null,
       params: { ...getParams() },
       zoom: view.zoom,
     };
     setRemovedNotes([]);
     setNotes((prev) => [...prev, note]);
     setActiveId(id);
-    void measureHitParts(manifest, box).then((hits) => patchNote(id, { hits }));
+    void measureHitParts(note.hits, box).then((hits) => patchNote(id, { hits }));
   };
 
   const removeNote = (id: number) => {
@@ -1175,13 +1075,19 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
   const offX = overlayRect?.left ?? 0;
   const offY = overlayRect?.top ?? 0;
   // The sidebar lists every region; the stage only draws the one being edited or pointed at.
-  const placed =
-    manifest && canvasRect
-      ? notes
-          .map((note, index) => ({ note, index }))
-          .filter(({ note }) => note.id === activeId || note.id === hoverId)
-          .map(({ note, index }) => ({ note, index, rect: boxToClient(manifest, canvasRect, view, note.box) }))
-      : [];
+  const stage = manifest && canvasRect ? projection(manifest, canvasRect, view) : null;
+  const placed = stage ? notes.flatMap((note, index) => note.id === activeId || note.id === hoverId
+    ? [{ note, index, rect: stage.box(note.box) }] : []) : [];
+  const marks = (note: Note, pen: typeof stagePen, width: number) => (
+    <g fill="none" stroke={RED} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round">
+      {note.strokes.map((pts, i) => (
+        <polyline key={i} points={pts.join(' ')} vectorEffect="non-scaling-stroke" />
+      ))}
+      {liveStroke?.noteId === note.id && (
+        <polyline ref={pen} points={liveStroke.first.join(',')} vectorEffect="non-scaling-stroke" />
+      )}
+    </g>
+  );
 
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   const softButton: React.CSSProperties = {
@@ -1255,28 +1161,11 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
           />
         )}
 
-        {manifest && canvasRect && (
+        {stage && (
           <svg className="absolute inset-0 w-full h-full pointer-events-none">
-            {placed.flatMap(({ note }) => {
-              const lines =
-                liveStroke && liveStroke.noteId === note.id ? [...note.strokes, liveStroke.points] : note.strokes;
-              return lines.map((pts, si) => (
-                <polyline
-                  key={`${note.id}-${si}`}
-                  points={pts
-                    .map((pt) => {
-                      const [cx, cy] = modelToClient(manifest, canvasRect, view, pt[0], pt[1]);
-                      return `${cx - offX},${cy - offY}`;
-                    })
-                    .join(' ')}
-                  fill="none"
-                  stroke={RED}
-                  strokeWidth={3}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              ));
-            })}
+            <g transform={stage.transform(offX, offY)}>
+              {placed.map(({ note }) => <g key={note.id}>{marks(note, stagePen, 3)}</g>)}
+            </g>
           </svg>
         )}
 
@@ -1427,14 +1316,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                       className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
                     >
                       {badge(i + 1)}
-                      {!isActive && note.thumb && (
-                        <img
-                          src={note.thumb}
-                          alt=""
-                          className="shrink-0 w-8 h-8 rounded-[6px] object-cover"
-                          style={{ border: '1px solid var(--md-sys-color-outline-variant)' }}
-                        />
-                      )}
+                      {!isActive && note.shot && <Preview shot={note.shot} small />}
                       <span className="min-w-0 flex flex-col">
                         {!isActive && (
                           <span
@@ -1467,15 +1349,11 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
 
                   {isActive && (
                     <>
-                      {note.shot && note.thumb && (() => {
+                      {note.shot && (() => {
                         const shot = note.shot;
                         const area = shot.model;
                         const availW = Math.min(PANEL_WIDTH, window.innerWidth - 24) - 44;
                         const k = Math.min(availW / shot.canvas.width, 240 / shot.canvas.height);
-                        const lines =
-                          liveStroke && liveStroke.noteId === note.id
-                            ? [...note.strokes, liveStroke.points]
-                            : note.strokes;
                         return (
                           <div className="flex flex-col gap-1.5">
                             <div
@@ -1498,39 +1376,17 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                                   ];
                                 });
                               }}
-                              onPointerMove={(e) => {
-                                moveStroke(e);
-                              }}
-                              onPointerUp={(e) => {
-                                endStroke(e);
-                              }}
-                              onPointerCancel={(e) => {
-                                endStroke(e);
-                              }}
+                              onPointerMove={moveStroke}
+                              onPointerUp={endStroke}
+                              onPointerCancel={endStroke}
                             >
-                              <img
-                                src={note.thumb}
-                                alt=""
-                                draggable={false}
-                                className="absolute inset-0 w-full h-full pointer-events-none"
-                              />
+                              <Preview shot={shot} />
                               <svg
                                 className="absolute inset-0 w-full h-full pointer-events-none"
                                 viewBox={`${area.x} ${area.y} ${area.w} ${area.h}`}
                                 preserveAspectRatio="none"
                               >
-                                {lines.map((pts, si) => (
-                                  <polyline
-                                    key={si}
-                                    points={pts.map((pt) => `${pt[0]},${pt[1]}`).join(' ')}
-                                    fill="none"
-                                    stroke={RED}
-                                    strokeWidth={2.5}
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    vectorEffect="non-scaling-stroke"
-                                  />
-                                ))}
+                                {marks(note, cropPen, 2.5)}
                               </svg>
                             </div>
                             <div className="flex items-center gap-1.5">

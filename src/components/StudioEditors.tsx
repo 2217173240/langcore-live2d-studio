@@ -19,35 +19,25 @@ import { PartPreviewModal } from './PartPreviewModal';
 import { useStudioExtras } from './studioI18nExtras';
 import {
   buildPhysicsToggleItems, filterAndGroupParts, filterLayerView, INITIAL_LAYER_VIEW,
-  PART_GROUP_ORDER, toggleLayerGroup, type PartFilter,
+  PART_GROUP_ORDER, toggleLayerGroup,
 } from './studioPanelModel';
 
-const PART_FILTERS: PartFilter[] = ['all', 'face', 'hair', 'body', 'accessory'];
+const FILTERS = [
+  ['all', 'filterAll'], ['face', 'filterFace'], ['hair', 'filterHair'],
+  ['body', 'filterBody'], ['accessory', 'filterAccessory'],
+] as const;
 
-const PartLayerRow: React.FC<{
+type RowActions = Pick<LayerEditorProps, 'onChangePartState'> & { onPreview: (id: string) => void };
+
+const PartLayerRow = React.memo(function PartLayerRow({ part, state, onPreview, onChangePartState }: RowActions & {
   part: Live2DPartMeta;
-  label: string;
-  visible: boolean;
-  opacity: number;
-  visibilityLabel: string;
-  opacityLabel: string;
-  maskBadge: string;
-  previewTitle: string;
-  onPreview: (id: string) => void;
-  onChangePartState: (id: string, patch: { visible?: boolean; opacity?: number }) => void;
-}> = React.memo(
-  ({
-    part,
-    label,
-    visible,
-    opacity,
-    visibilityLabel,
-    opacityLabel,
-    maskBadge,
-    previewTitle,
-    onPreview,
-    onChangePartState,
-  }) => (
+  state?: LayerEditorProps['partStates'][string];
+}) {
+  const { t, getPartLabel } = useI18n();
+  const label = getPartLabel(part);
+  const { visible = true, opacity = 1 } = state ?? {};
+  const preview = () => onPreview(part.id);
+  return (
     <div
       className="part-row-optimized px-2.5 py-2 flex flex-col gap-1 transition-opacity"
       style={{
@@ -58,9 +48,9 @@ const PartLayerRow: React.FC<{
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={() => onPreview(part.id)}
-          aria-label={`${previewTitle} · ${label}`}
-          data-tooltip={previewTitle}
+          onClick={preview}
+          aria-label={`${t.previewLayer} · ${label}`}
+          data-tooltip={t.previewLayer}
           className="group relative w-8 h-8 rounded-[7px] checker-backdrop overflow-hidden flex items-center justify-center shrink-0 cursor-pointer"
         >
           <img
@@ -73,9 +63,9 @@ const PartLayerRow: React.FC<{
         </button>
 
         <div
-          onClick={() => onPreview(part.id)}
+          onClick={preview}
           className="flex-1 min-w-0 cursor-pointer"
-          data-tooltip={previewTitle}
+          data-tooltip={t.previewLayer}
         >
           <div className="flex items-center gap-1.5">
             <span className="text-[11.5px] font-medium truncate">{label}</span>
@@ -87,13 +77,13 @@ const PartLayerRow: React.FC<{
             <span className="font-mono-num">
               {part.meshCols}×{part.meshRows}
             </span>
-            {part.clipBy && <span>· {maskBadge}</span>}
+            {part.clipBy && <span>· {t.maskBadge}</span>}
           </div>
         </div>
 
         <button
           type="button"
-          aria-label={visibilityLabel}
+          aria-label={`${t.layerVisible} · ${label}`}
           aria-pressed={visible}
           onClick={() => onChangePartState(part.id, { visible: !visible })}
           className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer shrink-0 hover:bg-black/5 dark:hover:bg-white/10"
@@ -109,7 +99,7 @@ const PartLayerRow: React.FC<{
         <div className="flex items-center gap-2 pl-0.5">
           <input
             type="range"
-            aria-label={opacityLabel}
+            aria-label={`${t.layerOpacity} · ${label}`}
             aria-valuetext={`${Math.round(opacity * 100)}%`}
             className="studio-slider"
             min={0}
@@ -124,8 +114,31 @@ const PartLayerRow: React.FC<{
         </div>
       )}
     </div>
-  )
-);
+  );
+});
+
+// A drag replaces one entry. Keep reconciliation bounded even for very large groups.
+type RowSet = RowActions & Pick<LayerEditorProps, 'partStates'> & { items: Live2DPartMeta[] };
+const PartRows = React.memo(function PartRows({ items, partStates, onPreview, onChangePartState }: RowSet) {
+  return items.map(part => (
+    <PartLayerRow key={part.id} part={part} state={partStates[part.id]}
+      onPreview={onPreview} onChangePartState={onChangePartState} />
+  ));
+}, (a, b) => a.items === b.items && a.onPreview === b.onPreview && a.onChangePartState === b.onChangePartState &&
+  (a.partStates === b.partStates || a.items.every(p => a.partStates[p.id] === b.partStates[p.id])));
+
+function LayerList({ items, ...props }: RowSet) {
+  const batches = useMemo(() => {
+    const rows = [];
+    for (let i = 0; i < items.length; i += 32) rows.push(items.slice(i, i + 32));
+    return rows;
+  }, [items]);
+  return (
+    <div className="divide-y" style={{ borderColor: 'var(--hig-separator)' }}>
+      {batches.map(batch => <PartRows key={batch[0].id} items={batch} {...props} />)}
+    </div>
+  );
+}
 
 interface LayerEditorProps {
   manifest: RigManifest | null;
@@ -253,18 +266,8 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
           {/* Filter pills + Expand/Collapse All */}
           <div className="flex items-center justify-between gap-1 flex-wrap pb-0.5">
             <div className="flex items-center gap-1 flex-wrap">
-              {PART_FILTERS.map((fid) => {
+              {FILTERS.map(([fid, label]) => {
                 const active = partFilter === fid;
-                const filterLabel =
-                  fid === 'all'
-                    ? t.filterAll
-                    : fid === 'face'
-                      ? t.filterFace
-                      : fid === 'hair'
-                        ? t.filterHair
-                        : fid === 'body'
-                          ? t.filterBody
-                          : t.filterAccessory;
                 return (
                   <button
                     key={fid}
@@ -282,7 +285,7 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
                       border: '1px solid var(--md-sys-color-outline-variant)',
                     }}
                   >
-                    {filterLabel}
+                    {t[label]}
                   </button>
                 );
               })}
@@ -371,26 +374,8 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
                   </div>
 
                   {!isCollapsed && (
-                    <div className="divide-y" style={{ borderColor: 'var(--hig-separator)' }}>
-                      {items.map((part) => {
-                        const st = partStates[part.id] ?? { visible: true, opacity: 1 };
-                        return (
-                          <PartLayerRow
-                            key={part.id}
-                            part={part}
-                            label={getPartLabel(part)}
-                            visible={st.visible}
-                            opacity={st.opacity}
-                            visibilityLabel={`${t.layerVisible} · ${getPartLabel(part)}`}
-                            opacityLabel={`${t.layerOpacity} · ${getPartLabel(part)}`}
-                            maskBadge={t.maskBadge}
-                            previewTitle={t.previewLayer}
-                            onPreview={setPreviewPartId}
-                            onChangePartState={onChangePartState}
-                          />
-                        );
-                      })}
-                    </div>
+                    <LayerList items={items} partStates={partStates}
+                      onPreview={setPreviewPartId} onChangePartState={onChangePartState} />
                   )}
                 </div>
               );
@@ -408,6 +393,18 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
   }
 );
 
+const PHYSICS_SLIDERS = [
+  { key: 'eyeJellyIntensity', min: 0, max: 2, step: 0.05, defaultValue: 1.15 },
+  { key: 'clothIntensity', min: 0, max: 2, step: 0.05, defaultValue: 1.15 },
+  { key: 'hairStiffness', min: 0.2, max: 2, step: 0.05, defaultValue: 1 },
+  { key: 'hairDamping', min: 0.2, max: 1.5, step: 0.01, defaultValue: 0.72 },
+  { key: 'earBounce', min: 0, max: 2, step: 0.05, defaultValue: 1.1 },
+  { key: 'bustIntensity', min: 0, max: 2, step: 0.05, defaultValue: 1 },
+  { key: 'bustSoftness', min: 0.5, max: 1.8, step: 0.05, defaultValue: 1 },
+  { key: 'breathSpeed', min: 0.4, max: 2, step: 0.05, defaultValue: 1 },
+  { key: 'blinkInterval', min: 1.5, max: 7, step: 0.1, defaultValue: 3.4, unit: 's' },
+] as const;
+
 interface PhysicsEditorProps {
   capabilities: RigCapabilities;
   physicsConfig: PhysicsConfig;
@@ -419,16 +416,7 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
   ({ capabilities, physicsConfig, onChangePhysics, onResetPhysics }) => {
     const { locale, t } = useI18n();
     const extras = useStudioExtras(locale);
-    const physicsToggles = useMemo(
-      () =>
-        buildPhysicsToggleItems(capabilities, {
-          physicsEngine: t.physicsEngine,
-          autoBreath: t.autoBreath,
-          autoBlink: t.autoBlink,
-          ledGlow: t.ledGlow,
-        }),
-      [capabilities, t.autoBlink, t.autoBreath, t.ledGlow, t.physicsEngine]
-    );
+    const physicsToggles = buildPhysicsToggleItems(capabilities, t);
 
     return (
       <div className="flex flex-col gap-2.5">
@@ -472,7 +460,7 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
           }}
         >
           {physicsToggles.map((item) => {
-            const on = physicsConfig[item.key];
+            const on = item.key === 'expressive' ? physicsConfig.expressive !== false : physicsConfig[item.key];
             return (
               <button
                 key={item.key}
@@ -511,92 +499,14 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             border: '1px solid var(--md-sys-color-outline-variant)',
           }}
         >
-          <StudioSlider
-            label={t.eyeJelly}
-            value={physicsConfig.eyeJellyIntensity}
-            min={0}
-            max={2.0}
-            step={0.05}
-            defaultValue={1.15}
-            onChange={(v) => onChangePhysics({ eyeJellyIntensity: v })}
-          />
-          <StudioSlider
-            label={t.clothIntensity}
-            value={physicsConfig.clothIntensity}
-            min={0}
-            max={2.0}
-            step={0.05}
-            defaultValue={1.15}
-            onChange={(v) => onChangePhysics({ clothIntensity: v })}
-          />
-          <StudioSlider
-            label={t.hairStiffness}
-            value={physicsConfig.hairStiffness}
-            min={0.2}
-            max={2.0}
-            step={0.05}
-            defaultValue={1.0}
-            onChange={(v) => onChangePhysics({ hairStiffness: v })}
-          />
-          <StudioSlider
-            label={t.hairDamping}
-            value={physicsConfig.hairDamping}
-            min={0.2}
-            max={1.5}
-            step={0.01}
-            defaultValue={0.72}
-            onChange={(v) => onChangePhysics({ hairDamping: v })}
-          />
-          <StudioSlider
-            label={t.earBounce}
-            value={physicsConfig.earBounce}
-            min={0}
-            max={2.0}
-            step={0.05}
-            defaultValue={1.1}
-            onChange={(v) => onChangePhysics({ earBounce: v })}
-          />
-          {capabilities.bust && (
-            <>
-              <StudioSlider
-                label={t.bustIntensity}
-                value={physicsConfig.bustIntensity}
-                min={0}
-                max={2.0}
-                step={0.05}
-                defaultValue={1.0}
-                onChange={(v) => onChangePhysics({ bustIntensity: v })}
-              />
-              <StudioSlider
-                label={t.bustSoftness}
-                value={physicsConfig.bustSoftness}
-                min={0.5}
-                max={1.8}
-                step={0.05}
-                defaultValue={1.0}
-                onChange={(v) => onChangePhysics({ bustSoftness: v })}
-              />
-            </>
-          )}
-          <StudioSlider
-            label={t.breathSpeed}
-            value={physicsConfig.breathSpeed}
-            min={0.4}
-            max={2.0}
-            step={0.05}
-            defaultValue={1.0}
-            onChange={(v) => onChangePhysics({ breathSpeed: v })}
-          />
-          <StudioSlider
-            label={t.blinkInterval}
-            value={physicsConfig.blinkInterval}
-            min={1.5}
-            max={7.0}
-            step={0.1}
-            defaultValue={3.4}
-            unit="s"
-            onChange={(v) => onChangePhysics({ blinkInterval: v })}
-          />
+          {PHYSICS_SLIDERS.map(({ key, ...settings }) => {
+            if ((key === 'bustIntensity' || key === 'bustSoftness') && !capabilities.bust) return null;
+            const label = key === 'eyeJellyIntensity' ? t.eyeJelly : t[key];
+            return (
+              <StudioSlider key={key} {...settings} label={label} value={physicsConfig[key]}
+                onChange={value => onChangePhysics({ [key]: value })} />
+            );
+          })}
         </div>
       </div>
     );

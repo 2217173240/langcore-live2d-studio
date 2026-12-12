@@ -1,12 +1,10 @@
-import React, { useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useState, useSyncExternalStore } from 'react';
 import { Loader2, Square } from 'lucide-react';
 import { getSpeechEngine, type SpeechEngineId } from '../engine/speech';
 import { useI18n, type Locale } from '../i18n/translations';
 import { StudioSlider } from './StudioSlider';
 
 interface SpeechDict {
-  tab: string;
-  title: string;
   placeholder: string;
   speak: string;
   stop: string;
@@ -41,8 +39,6 @@ interface SpeechDict {
 
 const DICT: Record<Locale, SpeechDict> = {
   'zh-CN': {
-    tab: '说话',
-    title: '语音朗读',
     placeholder: '输入要朗读的文字，回车朗读…',
     speak: '朗读',
     stop: '停止',
@@ -75,8 +71,6 @@ const DICT: Record<Locale, SpeechDict> = {
     configMissing: '请先填写云端接口地址与 API Key',
   },
   'zh-TW': {
-    tab: '說話',
-    title: '語音朗讀',
     placeholder: '輸入要朗讀的文字，Enter 朗讀…',
     speak: '朗讀',
     stop: '停止',
@@ -109,8 +103,6 @@ const DICT: Record<Locale, SpeechDict> = {
     configMissing: '請先填寫雲端介面位址與 API Key',
   },
   en: {
-    tab: 'Speak',
-    title: 'Voice readout',
     placeholder: 'Type text to speak, press Enter…',
     speak: 'Speak',
     stop: 'Stop',
@@ -143,8 +135,6 @@ const DICT: Record<Locale, SpeechDict> = {
     configMissing: 'Fill in the cloud endpoint and API key first',
   },
   ja: {
-    tab: '話す',
-    title: '音声読み上げ',
     placeholder: '読み上げるテキストを入力し、Enter で再生…',
     speak: '再生',
     stop: '停止',
@@ -177,8 +167,6 @@ const DICT: Record<Locale, SpeechDict> = {
     configMissing: '先にエンドポイントと API キーを入力してください',
   },
   ko: {
-    tab: '말하기',
-    title: '음성 읽기',
     placeholder: '읽을 텍스트를 입력하고 Enter 를 누르세요…',
     speak: '읽기',
     stop: '정지',
@@ -244,20 +232,9 @@ const CLOUD_PROVIDERS: CloudProvider[] = [
     models: ['gpt-4o-mini-tts', 'tts-1', 'tts-1-hd'],
     defaultModel: 'gpt-4o-mini-tts',
     voices: [
-      { name: 'alloy' },
-      { name: 'ash' },
-      { name: 'ballad' },
-      { name: 'coral' },
-      { name: 'echo' },
-      { name: 'fable' },
-      { name: 'onyx' },
-      { name: 'nova' },
-      { name: 'sage' },
-      { name: 'shimmer' },
-      { name: 'verse' },
-      { name: 'marin' },
-      { name: 'cedar' },
-    ],
+      'alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'onyx', 'nova',
+      'sage', 'shimmer', 'verse', 'marin', 'cedar',
+    ].map(name => ({ name })),
   },
   {
     id: 'siliconflow',
@@ -306,36 +283,49 @@ function cloudVoiceId(provider: CloudProvider, model: string, name: string): str
   return provider.prefixWithModel ? `${model.trim() || provider.defaultModel}:${name}` : name;
 }
 
-/** 供移动端 Dock / 抽屉标题复用同一份文案 */
-export function useSpeechDict(): SpeechDict {
-  const { locale } = useI18n();
-  return DICT[locale];
-}
-
 const inputStyle: React.CSSProperties = {
   background: 'var(--md-sys-color-surface-container-high)',
   color: 'var(--md-sys-color-on-surface)',
 };
 
+const SPEECH_SLIDERS = [
+  { key: 'rate', min: 0.6, max: 1.6, defaultValue: 1 },
+  { key: 'lipSpeed', min: 0.3, max: 1.5, defaultValue: 0.75 },
+  { key: 'pitch', min: 0.6, max: 1.4, defaultValue: 1 },
+] as const;
+
 /** 语音设置块：与朗读输入框一起放在「说话」页签 / 抽屉里 */
-export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => void }> = ({
+export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => void }> = React.memo(({
   onPickSample,
 }) => {
-  const d = useSpeechDict();
   const { locale } = useI18n();
+  const d = DICT[locale];
   const engine = getSpeechEngine();
   const state = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
   const { settings, voices } = state;
   const isCloud = settings.engine === 'cloud';
   const [forceCustomVoice, setForceCustomVoice] = useState(false);
 
-  const provider = matchCloudProvider(settings.cloudBaseUrl);
-  const presetVoiceIds = provider
-    ? provider.voices.map((v) => cloudVoiceId(provider, settings.cloudModel, v.name))
-    : [];
-  const isPresetVoice = presetVoiceIds.includes(settings.cloudVoice);
-  const showCustomVoice = !provider || forceCustomVoice || !isPresetVoice;
-  const selectedVoice = voices.find((v) => v.voiceURI === settings.voiceURI) ?? null;
+  const provider = isCloud ? matchCloudProvider(settings.cloudBaseUrl) : null;
+  const showCustomVoice = !provider || forceCustomVoice || !provider.voices.some(
+    v => cloudVoiceId(provider, settings.cloudModel, v.name) === settings.cloudVoice
+  );
+  const selectedVoice = !isCloud && voices.find(v => v.voiceURI === settings.voiceURI);
+
+  const cloudField = (
+    key: 'cloudBaseUrl' | 'cloudApiKey' | 'cloudModel' | 'cloudVoice', label: string
+  ) => (
+    <input
+      type={key === 'cloudApiKey' ? 'password' : key === 'cloudBaseUrl' ? 'url' : 'text'}
+      inputMode={key === 'cloudBaseUrl' ? 'url' : undefined}
+      autoComplete={key === 'cloudApiKey' ? 'off' : undefined}
+      list={key === 'cloudModel' ? 'speech-cloud-models' : undefined}
+      value={settings[key]} onChange={e => engine.updateSettings({ [key]: e.target.value })}
+      aria-label={label} placeholder={label} autoCapitalize="none" spellCheck={false}
+      className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2 select-text"
+      style={inputStyle}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-2">
@@ -427,39 +417,9 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
             })}
           </div>
 
-          <input
-            type="url"
-            inputMode="url"
-            value={settings.cloudBaseUrl}
-            onChange={(e) => engine.updateSettings({ cloudBaseUrl: e.target.value })}
-            aria-label={d.endpoint}
-            autoCapitalize="none" spellCheck={false}
-            placeholder={d.endpoint}
-            className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2 select-text"
-            style={inputStyle}
-          />
-          <input
-            type="password"
-            value={settings.cloudApiKey}
-            onChange={(e) => engine.updateSettings({ cloudApiKey: e.target.value })}
-            aria-label={d.apiKey}
-            autoCapitalize="none" spellCheck={false}
-            placeholder={d.apiKey}
-            autoComplete="off"
-            className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2 select-text"
-            style={inputStyle}
-          />
-          <input
-            type="text"
-            list="speech-cloud-models"
-            value={settings.cloudModel}
-            onChange={(e) => engine.updateSettings({ cloudModel: e.target.value })}
-            aria-label={d.model}
-            autoCapitalize="none" spellCheck={false}
-            placeholder={d.model}
-            className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2 select-text"
-            style={inputStyle}
-          />
+          {cloudField('cloudBaseUrl', d.endpoint)}
+          {cloudField('cloudApiKey', d.apiKey)}
+          {cloudField('cloudModel', d.model)}
           <datalist id="speech-cloud-models">
             {(provider?.models ?? []).map((m) => (
               <option key={m} value={m} />
@@ -497,18 +457,7 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
               <option value="__custom__">{d.voiceCustom}</option>
             </select>
           )}
-          {showCustomVoice && (
-            <input
-              type="text"
-              value={settings.cloudVoice}
-              onChange={(e) => engine.updateSettings({ cloudVoice: e.target.value })}
-              aria-label={d.cloudVoice}
-              autoCapitalize="none" spellCheck={false}
-              placeholder={d.cloudVoice}
-              className="h-11 lg:h-9 px-2 rounded-[10px] text-base lg:text-[13px] focus-visible:outline-2 select-text"
-              style={inputStyle}
-            />
-          )}
+          {showCustomVoice && cloudField('cloudVoice', d.cloudVoice)}
 
           {provider?.englishOnly && (
             <p className="text-[10.5px] leading-snug text-[var(--md-sys-color-on-surface-variant)] opacity-80">
@@ -521,40 +470,10 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
         </div>
       )}
 
-      <StudioSlider
-        label={d.rate}
-        value={settings.rate}
-        min={0.6}
-        max={1.6}
-        step={0.05}
-        defaultValue={1}
-        unit="×"
-        onChange={(v) => engine.updateSettings({ rate: v })}
-      />
-
-      <StudioSlider
-        label={d.lipSpeed}
-        value={settings.lipSpeed}
-        min={0.3}
-        max={1.5}
-        step={0.05}
-        defaultValue={0.75}
-        unit="×"
-        onChange={(v) => engine.updateSettings({ lipSpeed: v })}
-      />
-
-      {!isCloud && (
-        <StudioSlider
-          label={d.pitch}
-          value={settings.pitch}
-          min={0.6}
-          max={1.4}
-          step={0.05}
-          defaultValue={1}
-          unit="×"
-          onChange={(v) => engine.updateSettings({ pitch: v })}
-        />
-      )}
+      {SPEECH_SLIDERS.map(({ key, ...range }) => (key !== 'pitch' || !isCloud) && (
+        <StudioSlider key={key} {...range} label={d[key]} value={settings[key]}
+          step={0.05} unit="×" onChange={value => engine.updateSettings({ [key]: value })} />
+      ))}
 
       {onPickSample && (
         <button
@@ -568,17 +487,18 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
       )}
     </div>
   );
-};
+});
 
 export const SpeechPanel: React.FC = () => {
-  const d = useSpeechDict();
+  const { locale, t } = useI18n();
+  const d = DICT[locale];
   const engine = getSpeechEngine();
   const state = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
   const [text, setDraft] = useState(() => engine.draft);
-  const setText = (next: string) => {
+  const setText = useCallback((next: string) => {
     engine.draft = next;
     setDraft(next);
-  };
+  }, [engine]);
 
   const { settings, status, error, browserAvailable } = state;
   const busy = status === 'preparing' || status === 'speaking';
@@ -630,7 +550,7 @@ export const SpeechPanel: React.FC = () => {
                 handleSpeak();
               }
             }}
-            aria-label={d.title}
+            aria-label={t.speechTitle}
             placeholder={d.placeholder}
             className="flex-1 min-w-0 resize-none bg-transparent text-base lg:text-[13px] leading-snug focus-visible:outline-2 rounded-md select-text"
             style={{ color: 'var(--md-sys-color-on-surface)' }}

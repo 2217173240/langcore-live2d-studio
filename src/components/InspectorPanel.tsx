@@ -9,101 +9,30 @@ import {
   Volume2,
   Wind,
 } from 'lucide-react';
-import {
-  type ParamDefinition,
-  type ParamGroupId,
-  type ParamId,
-  type ParamValues,
-  type PhysicsConfig,
-  type RigCapabilities,
-  type RigManifest,
-} from '../types/live2d';
-import { StudioSlider } from './StudioSlider';
+import type { ParamGroupId, ParamId } from '../types/live2d';
+import { PanelEditor, PARAM_GROUPS, type EditorProps } from './StudioControls';
+import { ParamSliderRow } from './StudioSlider';
 import { useI18n } from '../i18n/translations';
-import { LayerEditor, PhysicsEditor } from './StudioEditors';
-import { SpeechPanel, useSpeechDict } from './SpeechPanel';
 import { useStudioExtras } from './studioI18nExtras';
-import {
-  filterParamDefinitionsForCapabilities,
-} from './studioPanelModel';
+import { filterParamDefinitionsForCapabilities, type ParamDisplay } from './studioPanelModel';
 
 export type InspectorTab = 'params' | 'parts' | 'physics' | 'speech';
-interface InspectorPanelProps {
+interface InspectorPanelProps extends EditorProps {
   open: boolean;
   onToggleOpen: () => void;
   tab: InspectorTab;
   onChangeTab: (tab: InspectorTab) => void;
-  capabilities: RigCapabilities;
   revealGroup?: ParamGroupId;
-  params: ParamValues;
+  params: ParamDisplay;
   onChangeParam: (id: ParamId, value: number) => void;
   onResetParamGroup: (groupId: ParamGroupId) => void;
-  manifest: RigManifest | null;
-  partStates: Record<string, { visible: boolean; opacity: number }>;
-  onChangePartState: (id: string, patch: { visible?: boolean; opacity?: number }) => void;
-  onTogglePartGroup: (groupLabel: string, partIds: string[], visible: boolean) => void;
-  onResetParts: () => void;
-  physicsConfig: PhysicsConfig;
-  onChangePhysics: (patch: Partial<PhysicsConfig>) => void;
-  onResetPhysics: () => void;
-  onExportRigJson: () => void;
-  onExportCubism: () => void;
-  cubismExportBusy: boolean;
 }
 
-const PARAM_GROUP_ORDER: ParamGroupId[] = ['head', 'eyes', 'mouth', 'brows', 'body', 'physics'];
-const ParamSliderRow: React.FC<{
-  def: ParamDefinition;
-  label: string;
-  value: number;
-  onChangeParam: (id: ParamId, value: number) => void;
-}> = React.memo(({ def, label, value, onChangeParam }) => {
-  const handleChange = useCallback(
-    (v: number) => onChangeParam(def.id, v),
-    [def.id, onChangeParam]
-  );
-
-  return (
-    <StudioSlider
-      parameterId={def.id}
-      label={label}
-      value={value}
-      min={def.min}
-      max={def.max}
-      step={def.step}
-      defaultValue={def.defaultValue}
-      unit={def.unit}
-      readOnly={def.readOnlyPhysics}
-      onChange={handleChange}
-    />
-  );
-});
-
 export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
-  ({
-    open,
-    onToggleOpen,
-    tab,
-    onChangeTab,
-    capabilities,
-    revealGroup,
-    params,
-    onChangeParam,
-    onResetParamGroup,
-    manifest,
-    partStates,
-    onChangePartState,
-    onTogglePartGroup,
-    onResetParts,
-    physicsConfig,
-    onChangePhysics,
-    onResetPhysics,
-    onExportRigJson,
-    onExportCubism,
-    cubismExportBusy,
-  }) => {
+  (props) => {
+    const { open, onToggleOpen, tab, onChangeTab, capabilities, revealGroup,
+      params, onChangeParam, onResetParamGroup } = props;
     const { locale, t } = useI18n();
-    const speechDict = useSpeechDict();
     const extras = useStudioExtras(locale);
     const [collapsedParamGroups, setCollapsedParamGroups] = useState<Record<string, boolean>>({
       brows: true,
@@ -123,9 +52,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
           { id: 'params' as const, label: t.tabParams, icon: <Sliders className="w-3 h-3" /> },
           { id: 'parts' as const, label: t.tabParts, icon: <Layers className="w-3 h-3" /> },
           { id: 'physics' as const, label: t.tabPhysics, icon: <Wind className="w-3 h-3" /> },
-          { id: 'speech' as const, label: speechDict.tab, icon: <Volume2 className="w-3 h-3" /> },
+          { id: 'speech' as const, label: t.speechTab, icon: <Volume2 className="w-3 h-3" /> },
         ],
-      [speechDict.tab, t.tabParams, t.tabParts, t.tabPhysics]
+      [t]
     );
     const activeTab = inspectorTabs.find((item) => item.id === tab) ?? inspectorTabs[0];
 
@@ -207,8 +136,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
           <div className="flex-1 overflow-y-auto studio-scroll p-3">
             {tab === 'params' && (
               <div className="flex flex-col gap-2">
-                {PARAM_GROUP_ORDER.map((groupId) => {
-                  const items = filterParamDefinitionsForCapabilities(groupId, capabilities);
+                {PARAM_GROUPS.map((groupId) => {
                   const isCollapsed = !!collapsedParamGroups[groupId];
                   return (
                     <div
@@ -247,7 +175,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
                         <button
                           type="button"
                           onClick={() => toggleParamGroup(groupId)}
-                          aria-label={isCollapsed ? t.paramGroups[groupId] : t.paramGroups[groupId]}
+                          aria-label={t.paramGroups[groupId]}
                           className="w-6 h-6 rounded-full flex items-center justify-center cursor-pointer shrink-0"
                         >
                           {isCollapsed ? (
@@ -260,14 +188,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
 
                       {!isCollapsed && (
                         <div className="px-3 py-1.5 flex flex-col gap-0.5">
-                          {items.map((def) => (
-                            <ParamSliderRow
-                              key={def.id}
-                              def={def}
-                              label={t.paramLabels[def.id] ?? def.labelZh}
-                              value={params[def.id]}
-                              onChangeParam={onChangeParam}
-                            />
+                          {filterParamDefinitionsForCapabilities(groupId, capabilities).map((def) => (
+                            <ParamSliderRow key={def.id} def={def} params={params} onChangeParam={onChangeParam} />
                           ))}
                         </div>
                       )}
@@ -277,29 +199,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
               </div>
             )}
 
-            {tab === 'parts' && (
-              <LayerEditor
-                manifest={manifest}
-                partStates={partStates}
-                onChangePartState={onChangePartState}
-                onTogglePartGroup={onTogglePartGroup}
-                onResetParts={onResetParts}
-                onExportRigJson={onExportRigJson}
-                onExportCubism={onExportCubism}
-                cubismExportBusy={cubismExportBusy}
-              />
-            )}
-
-            {tab === 'physics' && (
-              <PhysicsEditor
-                capabilities={capabilities}
-                physicsConfig={physicsConfig}
-                onChangePhysics={onChangePhysics}
-                onResetPhysics={onResetPhysics}
-              />
-            )}
-
-            {tab === 'speech' && <SpeechPanel />}
+            <PanelEditor tab={tab} controls={props} />
           </div>
         </aside>
 

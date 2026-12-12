@@ -1,5 +1,5 @@
 import { copyTextToClipboard } from '../utils/clipboard';
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Copy, X } from 'lucide-react';
 import rawPieces from '../workshop/pieces.json';
 import { useI18n, type Locale } from '../i18n/translations';
@@ -18,28 +18,19 @@ const COVER_MODULES = import.meta.glob<string>('../../docs/workshop/*.{jpg,jpeg,
   import: 'default',
 });
 
-function resolveCover(filename: string): string {
-  return COVER_MODULES[`../../docs/workshop/${filename}`] ?? '';
-}
-
-type Platform = 'all' | 'bilibili' | 'x' | 'github';
-
-type PieceRecord = {
-  id: string;
-  platform: Exclude<Platform, 'all'>;
-  cover: string;
-  href: string;
-  author: string;
-  date: string;
-  title: Record<Locale, string>;
-};
-
-type Piece = PieceRecord & { src: string };
-
-const PIECES: Piece[] = (rawPieces as PieceRecord[]).map((piece) => ({
+const PIECES = rawPieces.map(piece => ({
   ...piece,
-  src: resolveCover(piece.cover),
+  src: COVER_MODULES[`../../docs/workshop/${piece.cover}`] ?? '',
 }));
+const PREVIEW = PIECES.slice(-6);
+const CATALOG = {
+  all: PIECES,
+  bilibili: PIECES.filter(piece => piece.platform === 'bilibili'),
+  x: PIECES.filter(piece => piece.platform === 'x'),
+  github: PIECES.filter(piece => piece.platform === 'github'),
+};
+type Platform = keyof typeof CATALOG;
+const PLATFORMS = Object.keys(CATALOG) as Platform[];
 
 const FILTER_LABELS: Record<Locale, Record<Platform, string>> = {
   'zh-CN': { all: '全部', bilibili: 'B站', x: 'X', github: 'GitHub' },
@@ -131,7 +122,7 @@ function hasBlockingExternalModal(): boolean {
   return Boolean(document.querySelector('[aria-modal="true"], dialog[open]'));
 }
 
-export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenChange }) => {
+export const WorkshopShelf = React.memo(function WorkshopShelf({ placement, onOpenChange }: WorkshopShelfProps) {
   const { locale } = useI18n();
   const copy = COPY[locale];
   const filterLabels = FILTER_LABELS[locale];
@@ -145,10 +136,7 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
   const panelRef = useRef<HTMLElement>(null);
   const restoreFocusRef = useRef(false);
 
-  const visiblePieces = useMemo(
-    () => (platform === 'all' ? PIECES : PIECES.filter((p) => p.platform === platform)),
-    [platform],
-  );
+  const visiblePieces = CATALOG[platform];
 
   useEffect(() => {
     onOpenChange?.(open);
@@ -184,13 +172,12 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
         isComposing: event.isComposing,
         hasExternalModal: !promptOpen && hasBlockingExternalModal(),
       });
+      if (action !== 'prompt' && action !== 'panel') return;
+      event.preventDefault();
+      event.stopPropagation();
       if (action === 'prompt') {
-        event.preventDefault();
-        event.stopPropagation();
         setPromptOpen(false);
-      } else if (action === 'panel') {
-        event.preventDefault();
-        event.stopPropagation();
+      } else {
         restoreFocusRef.current = true;
         setOpen(false);
       }
@@ -273,10 +260,12 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
           }}
         >
           <span className="flex items-center shrink-0">
-            {PIECES.slice(-6).map((piece, index) => (
+            {PREVIEW.map((piece, index) => (
               <img
                 key={piece.href}
                 src={piece.src}
+                decoding="async"
+                fetchPriority="low"
                 alt=""
                 className={`rounded-full object-cover ${placement === 'mobile' ? 'w-7 h-7' : 'w-8 h-8'}`}
                 style={{
@@ -343,24 +332,13 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
             {copy.submit}
           </p>
           <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <a
-              href={BILIBILI_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[11.5px] font-medium underline-offset-2 hover:underline"
-              style={{ color: 'var(--md-sys-color-primary)' }}
-            >
-              {copy.biliComment}
-            </a>
-            <a
-              href={X_POST_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[11.5px] font-medium underline-offset-2 hover:underline"
-              style={{ color: 'var(--md-sys-color-primary)' }}
-            >
-              {copy.xComment}
-            </a>
+            {[[BILIBILI_URL, copy.biliComment], [X_POST_URL, copy.xComment]].map(([href, text]) => (
+              <a key={href} href={href} target="_blank" rel="noopener noreferrer"
+                className="text-[11.5px] font-medium underline-offset-2 hover:underline"
+                style={{ color: 'var(--md-sys-color-primary)' }}>
+                {text}
+              </a>
+            ))}
           </span>
           <button
             type="button"
@@ -377,9 +355,9 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
         </div>
 
         <div className="flex items-center gap-1 shrink-0 overflow-x-auto">
-          {(['all', 'bilibili', 'x', 'github'] as const).map((tab) => {
+          {PLATFORMS.map((tab) => {
             const active = platform === tab;
-            const count = tab === 'all' ? PIECES.length : PIECES.filter((p) => p.platform === tab).length;
+            const count = CATALOG[tab].length;
             return (
               <button
                 key={tab}
@@ -422,6 +400,8 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
               <span className="relative block w-full aspect-[16/9] overflow-hidden shrink-0">
                 <img
                   src={piece.src}
+                  decoding="async"
+                  loading="lazy"
                   alt=""
                   className="absolute inset-0 w-full h-full object-contain object-center"
                   draggable={false}
@@ -458,4 +438,4 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
     />
     </>
   );
-};
+});

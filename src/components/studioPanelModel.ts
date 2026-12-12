@@ -1,5 +1,31 @@
-import { PARAM_DEFINITIONS, type Live2DPartMeta, type ParamDefinition, type ParamGroupId } from '../types/live2d.ts';
+import { createDefaultParams, PARAM_DEFINITIONS, type Live2DPartMeta, type ParamDefinition, type ParamGroupId, type ParamId, type ParamValues } from '../types/live2d.ts';
 import type { RigCapabilities } from '../characters/types';
+
+/** Copy numeric samples before the renderer reuses its buffers. Only mounted sliders subscribe. */
+export function createParamDisplay() {
+  const values = createDefaultParams();
+  const listeners = new Set<() => void>();
+  return {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    read: (id: ParamId) => values[id],
+    publish(frame: Partial<ParamValues>) {
+      let changed = false;
+      for (const key in frame) {
+        const id = key as ParamId;
+        const value = frame[id];
+        if (value !== undefined && value !== values[id]) {
+          values[id] = value;
+          changed = true;
+        }
+      }
+      if (changed) for (const notify of listeners) notify();
+    },
+  };
+}
+export type ParamDisplay = ReturnType<typeof createParamDisplay>;
 
 export const PARAM_GROUP_ORDER: readonly ParamGroupId[] = ['head', 'eyes', 'mouth', 'brows', 'body'];
 type PartGroup = Live2DPartMeta['group'];
@@ -33,7 +59,7 @@ export function toggleLayerGroup(view: LayerView, group: PartGroup): LayerView {
 }
 
 export interface PhysicsToggleItem {
-  key: 'enabled' | 'breathEnabled' | 'autoBlink' | 'ledPulse';
+  key: 'enabled' | 'breathEnabled' | 'autoBlink' | 'ledPulse' | 'expressive';
   title: string;
 }
 
@@ -43,6 +69,7 @@ export function filterParamDefinitionsForCapabilities(
 ): ParamDefinition[] {
   return PARAM_DEFINITIONS.filter((def) => {
     if (groupId !== null && def.group !== groupId) return false;
+    if (def.expressiveOnly && !capabilities.articulation) return false;
     if (!capabilities.ledGlow && def.id === 'ParamCatEarGlow') return false;
     if (!capabilities.whaleTail && def.id === 'ParamTailSway') return false;
     if (!capabilities.bust && (def.id === 'ParamBustX' || def.id === 'ParamBustY')) return false;
@@ -58,6 +85,7 @@ export function buildPhysicsToggleItems(
     autoBreath: string;
     autoBlink: string;
     ledGlow: string;
+    expressiveMotion: string;
   }
 ): PhysicsToggleItem[] {
   const items: PhysicsToggleItem[] = [
@@ -67,6 +95,9 @@ export function buildPhysicsToggleItems(
   ];
   if (capabilities.ledGlow) {
     items.push({ key: 'ledPulse', title: labels.ledGlow });
+  }
+  if (capabilities.expressive) {
+    items.push({ key: 'expressive', title: labels.expressiveMotion });
   }
   return items;
 }

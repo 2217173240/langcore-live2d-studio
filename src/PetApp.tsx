@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { easeExpression, followCursor, playDemo } from './engine/controlFrame';
+import { useLazyRef } from './hooks/useLazyRef';
 import {
+  copyParams,
   createDefaultParams,
   createDefaultTrackingConfig,
-  EXPRESSION_PRESETS,
   mergeTrackingConfig,
   type FaceTrackingConfig,
   type ParamId,
@@ -19,7 +21,8 @@ import {
   getCharacterPack,
   resolvePackCopy,
 } from './characters/registry';
-import { parseRigManifest } from './characters/parseRig';
+import { loadRigManifest } from './characters/loadRigManifest';
+import { applyTrackedPose, findExpression } from './characters/expressions';
 import {
   shouldSuppressPetContextMenu,
   type PetBridgeMessage,
@@ -29,29 +32,12 @@ import {
   type PetPartStateMap,
   type PetSyncState,
 } from './types/petBridge';
-import { Live2DPhysicsEngine } from './engine/physics';
+import { DEFAULT_PHYSICS_CONFIG, Live2DPhysicsEngine } from './engine/physics';
 import { Live2DWebGLRenderer } from './engine/webglRenderer';
 import { AudioLipSyncAnalyzer, WebcamFaceTracker } from './engine/faceTracker';
-import { AgentDriverEngine } from './engine/agentDriver';
+import { AgentDriverEngine, agentCapabilities } from './engine/agentDriver';
 import { PetBridgeSocket } from './bridge/petBridgeClient';
 import { useI18n } from './i18n/translations';
-
-const DEFAULT_PHYSICS: PhysicsConfig = {
-  enabled: true,
-  hairStiffness: 1.0,
-  hairDamping: 0.72,
-  eyeJellyIntensity: 1.15,
-  clothIntensity: 1.15,
-  earBounce: 1.1,
-  bustIntensity: 1.0,
-  bustSoftness: 1.0,
-  breathEnabled: true,
-  breathSpeed: 1.0,
-  breathAmp: 1.0,
-  autoBlink: true,
-  blinkInterval: 3.4,
-  ledPulse: true,
-};
 
 const DEFAULT_TRACKING_CONFIG: FaceTrackingConfig = createDefaultTrackingConfig({
   showLandmarks: false,
@@ -80,9 +66,10 @@ const IDLE_TELEMETRY: TrackingTelemetry = {
   eyeBlinkR: 0,
 };
 
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
+const SPEECH_CHANNELS = [
+  'ParamMouthOpenY', 'ParamMouthForm', 'ParamMouthFunnel', 'ParamMouthPucker',
+  'ParamLowerBite', 'ParamTongueUp', 'ParamLipPress',
+] as const;
 
 function getInitialCharacterId(): string {
   const param = new URLSearchParams(window.location.search).get('character');
@@ -137,19 +124,21 @@ export function PetApp() {
   const resizeGripRef = useRef<HTMLDivElement | null>(null);
 
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
-  const physicsRef = useRef<Live2DPhysicsEngine>(new Live2DPhysicsEngine());
-  const trackerRef = useRef<WebcamFaceTracker>(new WebcamFaceTracker());
-  const audioRef = useRef<AudioLipSyncAnalyzer>(new AudioLipSyncAnalyzer());
+  const expressiveRef = useRef(false);
+  const physicsRef = useLazyRef(() => new Live2DPhysicsEngine());
+  const trackerRef = useLazyRef(() => new WebcamFaceTracker());
+  const audioRef = useLazyRef(() => new AudioLipSyncAnalyzer());
   const socketRef = useRef<PetBridgeSocket | null>(null);
   const agentDriverRef = useRef<AgentDriverEngine | null>(null);
+  const agentExpression = useRef<string | null>(null);
   const characterIdRef = useRef(characterId);
   characterIdRef.current = characterId;
 
-  const manualParamsRef = useRef<ParamValues>(createDefaultParams());
+  const manualParamsRef = useLazyRef(createDefaultParams);
   const targetParamsRef = useRef<ParamValues | null>(null);
   const trackingModeRef = useRef<TrackingMode>('cursor');
   const trackingConfigRef = useRef<FaceTrackingConfig>(DEFAULT_TRACKING_CONFIG);
-  const physicsConfigRef = useRef<PhysicsConfig>(DEFAULT_PHYSICS);
+  const physicsConfigRef = useRef<PhysicsConfig>(DEFAULT_PHYSICS_CONFIG);
   const partStatesRef = useRef<PetPartStateMap>({});
   const remoteFrameRef = useRef<PetLiveFrame | null>(null);
   const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -338,11 +327,10 @@ export function PetApp() {
       setLoading(true);
       try {
         const pack = findCharacterPack(characterId) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
-        const res = await fetch(activeRigUrl);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const rawJson: unknown = await res.json();
-        const data = parseRigManifest(rawJson, pack.id);
+        const { manifest: data } = await loadRigManifest(pack, undefined, activeRigUrl);
         if (cancelled) return;
+        expressiveRef.current = pack.render.expressive === true;
+        physicsRef.current.setExpressive(expressiveRef.current);
         physicsRef.current.reset();
         if (rendererRef.current) {
           await rendererRef.current.loadRig(data, pack.render);
@@ -360,6 +348,7 @@ export function PetApp() {
     void loadRig();
     return () => {
       cancelled = true;
+      rendererRef.current?.cancelPendingLoad();
     };
   }, [activeRigUrl, characterId]);
 
@@ -383,13 +372,16 @@ export function PetApp() {
         );
       }
       if (state.physicsConfig) {
+        const changed = physicsConfigRef.current.expressive !== state.physicsConfig.expressive;
         physicsConfigRef.current = state.physicsConfig;
+        if (changed) agentDriverRef.current?.notifyCapabilitiesChanged();
       }
       if (state.partStates) {
         partStatesRef.current = state.partStates;
         rendererRef.current?.updatePartState(state.partStates);
       }
       if (state.manualParams) {
+        agentExpression.current = null;
         targetParamsRef.current = { ...createDefaultParams(), ...state.manualParams };
       }
       // Only honor explicit handoff booleans (initial boot/reconnect); runtime toggles use tracking:command
@@ -470,27 +462,14 @@ export function PetApp() {
     const engine = new AgentDriverEngine({
       role: 'pet',
       getCanvas: () => canvasRef.current,
-      getCapabilities: () => {
-        const pack =
-          findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
-        const states = partStatesRef.current;
-        return {
-          role: 'pet',
-          characterId: pack.id,
-          availableCharacters: CHARACTER_PACKS.map((p) => p.id),
-          expressions: EXPRESSION_PRESETS.map((e) => e.id),
-          props: pack.props.map((prop) => ({
-            id: prop.id,
-            label: prop.label.en,
-            labelZh: prop.label['zh-CN'],
-            visible: Boolean(states[prop.id]?.visible),
-          })),
-          canRecord: typeof MediaRecorder !== 'undefined',
-        };
-      },
-      onExpression: (expressionId) => {
-        const preset = EXPRESSION_PRESETS.find((e) => e.id === expressionId);
+      getCapabilities: () => agentCapabilities('pet',
+        findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID), CHARACTER_PACKS,
+        partStatesRef.current, physicsConfigRef.current.expressive),
+      onExpression: (expressionId, targetId) => {
+        const pack = findCharacterPack(targetId ?? characterIdRef.current);
+        const preset = findExpression(expressionId, pack?.render.expressive === true && physicsConfigRef.current.expressive !== false);
         if (!preset) return;
+        agentExpression.current = preset.id;
         targetParamsRef.current = { ...manualParamsRef.current, ...preset.params };
       },
       onProps: (propsPatch) => {
@@ -520,6 +499,10 @@ export function PetApp() {
 
   useEffect(() => {
     agentDriverRef.current?.notifyCapabilitiesChanged();
+    if (agentExpression.current && !findExpression(agentExpression.current, false) && !findCharacterPack(characterId)?.render.expressive) {
+      agentExpression.current = null;
+      targetParamsRef.current = { ...manualParamsRef.current, ...findExpression('default')!.params };
+    }
   }, [characterId]);
 
   // Dual-insured pixel-accurate passthrough evaluation + Ctrl-unlock readiness
@@ -716,29 +699,19 @@ export function PetApp() {
     let rafId = 0;
     let lastTime = performance.now();
     let telemetryAccum = 0;
+    const working = createDefaultParams();
 
     const frame = (now: number) => {
       rafId = requestAnimationFrame(frame);
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
 
-      if (targetParamsRef.current) {
-        const alpha = 1 - Math.exp(-11 * dt);
-        let maxDiff = 0;
-        for (const [k, targetVal] of Object.entries(targetParamsRef.current)) {
-          const id = k as ParamId;
-          const cur = manualParamsRef.current[id];
-          const next = lerp(cur, targetVal, alpha);
-          manualParamsRef.current[id] = next;
-          maxDiff = Math.max(maxDiff, Math.abs(next - targetVal));
-        }
-        if (maxDiff < 0.004) {
-          manualParamsRef.current = { ...targetParamsRef.current };
-          targetParamsRef.current = null;
-        }
+      if (targetParamsRef.current && easeExpression(manualParamsRef.current, targetParamsRef.current, dt)) {
+        targetParamsRef.current = null;
       }
 
-      const working: ParamValues = { ...manualParamsRef.current };
+      copyParams(working, manualParamsRef.current);
+      const expressive = expressiveRef.current && physicsConfigRef.current.expressive !== false;
       const mode = trackingModeRef.current;
       let allowAutoBlink = true;
 
@@ -752,7 +725,7 @@ export function PetApp() {
         if (tracked && tel.faceDetected) {
           allowAutoBlink = false;
           faceApplied = true;
-          Object.assign(working, tracked);
+          applyTrackedPose(working, tracked, expressive);
         }
         telemetryAccum += dt;
         if (telemetryAccum >= 0.066) {
@@ -763,56 +736,8 @@ export function PetApp() {
 
       // 2. Global cursor follow or demo curve when webcam isn't actively driving head
       if (!faceApplied) {
-        if (mode === 'demo') {
-          const tSec = now / 1000;
-          working.ParamAngleX = Math.sin(tSec * 0.92) * 16 + Math.sin(tSec * 0.37) * 4;
-          working.ParamAngleY = Math.sin(tSec * 1.2) * 8;
-          working.ParamAngleZ = Math.cos(tSec * 0.78) * 7.5;
-          working.ParamBodyAngleX = Math.sin(tSec * 0.92 - 0.35) * 7.5;
-          working.ParamBodyAngleY = Math.sin(tSec * 1.2 - 0.4) * 3.5;
-          working.ParamBodyAngleZ = Math.cos(tSec * 0.78 - 0.32) * 5.2;
-          working.ParamArmL = Math.sin(tSec * 1.15) * 0.2;
-          working.ParamArmR = Math.sin(tSec * 1.15 + 0.6) * 0.2;
-          working.ParamEyeBallX = Math.sin(tSec * 1.35) * 0.7;
-          working.ParamEyeBallY = Math.sin(tSec * 0.85) * 0.32;
-          const talkGate = Math.max(0, Math.sin(tSec * 0.85));
-          const syllable = Math.max(0, Math.sin(tSec * 5.2) * 0.5 + 0.5) * talkGate;
-          working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, syllable * 0.68);
-          working.ParamMouthFunnel = Math.max(
-            working.ParamMouthFunnel,
-            Math.max(0, Math.cos(tSec * 2.1)) * 0.4 * talkGate
-          );
-          working.ParamMouthForm = lerp(
-            working.ParamMouthForm,
-            0.35 + Math.sin(tSec * 1.7) * 0.5,
-            talkGate * 0.6
-          );
-        } else if (mode !== 'manual') {
-          const cAlpha = 1 - Math.exp(-8.5 * dt);
-          cursorSmoothRef.current.x = lerp(
-            cursorSmoothRef.current.x,
-            cursorTargetRef.current.x,
-            cAlpha
-          );
-          cursorSmoothRef.current.y = lerp(
-            cursorSmoothRef.current.y,
-            cursorTargetRef.current.y,
-            cAlpha
-          );
-          const cx = cursorSmoothRef.current.x;
-          const cy = cursorSmoothRef.current.y;
-
-          working.ParamAngleX = cx * 24;
-          working.ParamAngleY = cy * 18;
-          working.ParamAngleZ = cx * -7.5;
-          working.ParamBodyAngleX = cx * 9.5;
-          working.ParamBodyAngleY = cy * 4.5;
-          working.ParamBodyAngleZ = cx * -5.5;
-          working.ParamEyeBallX = cx * 0.88;
-          working.ParamEyeBallY = cy * 0.75;
-          working.ParamArmL = -cx * 0.14 + cy * 0.08;
-          working.ParamArmR = cx * 0.14 + cy * 0.08;
-        }
+        if (mode === 'demo') playDemo(working, now / 1000);
+        else if (mode !== 'manual') followCursor(working, cursorSmoothRef.current, cursorTargetRef.current, dt, expressive);
       }
 
       // 3. Pet-side microphone audio lip-sync
@@ -827,17 +752,9 @@ export function PetApp() {
       const remote = remoteFrameRef.current;
       if (remote && Date.now() - remote.ts <= 250) {
         if (remote.mouthOnly) {
-          if (typeof remote.params.ParamMouthOpenY === 'number') {
-            working.ParamMouthOpenY = remote.params.ParamMouthOpenY;
-          }
-          if (typeof remote.params.ParamMouthForm === 'number') {
-            working.ParamMouthForm = remote.params.ParamMouthForm;
-          }
-          if (typeof remote.params.ParamMouthFunnel === 'number') {
-            working.ParamMouthFunnel = remote.params.ParamMouthFunnel;
-          }
-          if (typeof remote.params.ParamMouthPucker === 'number') {
-            working.ParamMouthPucker = remote.params.ParamMouthPucker;
+          for (const id of SPEECH_CHANNELS) {
+            const value = remote.params[id];
+            if (typeof value === 'number') working[id] = value;
           }
         } else {
           Object.assign(working, remote.params);
@@ -845,7 +762,8 @@ export function PetApp() {
       }
 
       // 5. Autonomous AI Agent driver (keyframes, lip-sync, semantic idle motion, blend-out)
-      if (agentDriverRef.current?.sample(working, dt)) {
+      rendererRef.current?.setExpressive(expressive);
+      if (agentDriverRef.current?.sample(working, dt, expressive)) {
         if (agentDriverRef.current.isControllingEyes()) {
           allowAutoBlink = false;
         }
@@ -857,7 +775,7 @@ export function PetApp() {
         physicsConfigRef.current,
         allowAutoBlink
       );
-      rendererRef.current?.render(finalParams, PET_RENDER_OPTIONS);
+      rendererRef.current?.render(finalParams, PET_RENDER_OPTIONS, agentDriverRef.current?.recording);
     };
 
     rafId = requestAnimationFrame(frame);
