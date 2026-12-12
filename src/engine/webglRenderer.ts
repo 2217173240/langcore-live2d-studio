@@ -181,6 +181,7 @@ interface CachedRigEntry {
   allBangsParts: LoadedPart[];
   lashThroughParts: LoadedPart[];
   browParts: LoadedPart[];
+  gripping: LoadedPart[];
   anchors: UnifiedRigAnchors;
 }
 
@@ -583,6 +584,7 @@ function computeUnifiedAnchors(
   });
   return {
     tailSpine, skirt, back, bangs, left: side('L', 1), right: side('R', -1),
+    hasBlush: partMap.has('blush_L') || partMap.has('blush_R'),
     headdress: partMap.get('maid_headdress_base') ?? partMap.get('maid_headdress'),
     hairRoots: hairRootBand(bangs, back, (manifest.eyeLCenter[1] + manifest.eyeRCenter[1]) / 2),
     eyeGazeScaleX: clamp(w / 64, 0.48, 1),
@@ -613,10 +615,6 @@ export class Live2DWebGLRenderer {
   private readonly frameBangsPlan: BangsPassPlan = createBangsPassPlan();
   // The front of the LRU is always the active rig, including during a pending load.
   private readonly rigCache: CachedRigEntry[] = [];
-  private get parts() { return this.rigCache[0]?.parts ?? []; }
-  private get partMap() { return this.rigCache[0]?.partMap; }
-  private get anchors() { return this.rigCache[0]?.anchors; }
-  private get mesh() { return this.rigCache[0]?.mesh; }
   private disposed = false;
   private contextLost = false;
   private hasVisibleAnimatedProp = false;
@@ -951,6 +949,7 @@ export class Live2DWebGLRenderer {
       lashThroughParts: newParts.filter(p => p.role === PartRole.EYE_LASHES_UPPER ||
         p.role === PartRole.EYE_CREASE || p.role === PartRole.EYE_CLOSED),
       browParts: newParts.filter(p => p.role === PartRole.BROW),
+      gripping: newParts.filter(p => p.meta.grip),
     });
     let pixels = this.rigCache.reduce((sum, entry) => sum + entry.texturePixels, 0);
     while (this.rigCache.length > 1) {
@@ -964,18 +963,18 @@ export class Live2DWebGLRenderer {
     this.activateRigEntry(manifest, renderConfig);
   }
 
+  /** Rest and deformed mesh vertices of a loaded part, in rig pixels (read-only views, updated by render()). */
+  public getPartPositions(partId: string): { base: Float32Array; deformed: Float32Array } | null {
+    const part = this.rigCache[0]?.partMap.get(partId);
+    return part ? { base: part.basePositions, deformed: part.deformedPositions } : null;
+  }
+
   /**
    * Moves / resizes one loaded part in place (no texture reload): rebuilds its rest-pose grid from
    * the stored UVs and re-roots its pivot. Used for live placement of user-attached accessories.
    */
-  /** Rest and deformed mesh vertices of a loaded part, in rig pixels (read-only views, updated by render()). */
-  public getPartPositions(partId: string): { base: Float32Array; deformed: Float32Array } | null {
-    const part = this.partMap?.get(partId);
-    return part ? { base: part.basePositions, deformed: part.deformedPositions } : null;
-  }
-
   public updatePartGeometry(partId: string, bounds: PartRect, pivot: readonly [number, number]): boolean {
-    const part = this.partMap?.get(partId);
+    const part = this.rigCache[0]?.partMap.get(partId);
     if (!part) return false;
     part.meta.bounds = { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h };
     part.grid = { ...part.grid, ...part.meta.bounds };
@@ -998,8 +997,10 @@ export class Live2DWebGLRenderer {
   }
 
   public updatePartState(partStates: Record<string, { visible: boolean; opacity: number }>): void {
+    const rig = this.rigCache[0];
+    if (!rig) return;
     let anyAnimProp = false;
-    for (const p of this.parts) {
+    for (const p of rig.parts) {
       const st = partStates[p.meta.id];
       if (st && (p.meta.visible !== st.visible || p.meta.opacity !== st.opacity)) {
         p.meta.visible = st.visible;
@@ -1008,7 +1009,7 @@ export class Live2DWebGLRenderer {
       }
       if (!p.meta.visible) continue;
       if (p.role === PartRole.PROP_FLOAT || p.role === PartRole.PROP_HAND) anyAnimProp = true;
-      if (this.rigCache[0].pendingMipmaps?.delete(p.texture)) {
+      if (rig.pendingMipmaps?.delete(p.texture)) {
         this.state.boundTexture = p.texture;
         this.gl.bindTexture(this.gl.TEXTURE_2D, p.texture);
         this.gl.generateMipmap(this.gl.TEXTURE_2D);
@@ -1318,12 +1319,12 @@ export class Live2DWebGLRenderer {
    * frame, pull each gripping part so its `at` point lands exactly where the same rest-pose point
    * of the target part now is (e.g. a hand holding up a skirt follows the skirt sway).
    */
-  private applyGripBindings(): void {
-    for (const part of this.parts) {
+  private applyGripBindings({ gripping, partMap }: CachedRigEntry): void {
+    for (const part of gripping) {
       const grip = part.meta.grip;
       if (!grip || !part.meta.visible) continue;
-      const target = this.partMap!.get(grip.part);
-      if (!target || !target.meta.visible) continue;
+      const target = partMap.get(grip.part);
+      if (!target?.meta.visible) continue;
       const [gx, gy] = grip.at;
       sampleGridInto(target.grid, gx, gy, this.gripTarget);
       sampleGridInto(part.grid, gx, gy, this.gripSelf);
@@ -1610,8 +1611,7 @@ export class Live2DWebGLRenderer {
       part.liveSparkleBoost = 0.25 + (smileL + smileR) * 0.2 + Math.abs(p.ParamCatEarBounce) * 0.35;
     } else if (role === PartRole.FACE_BASE) {
       // Authored blush layers already supply colour on some rigs.
-      const dedicated = this.partMap!.has('blush_L') || this.partMap!.has('blush_R');
-      part.liveCheekBlush = dedicated ? 0 : Math.max(0, p.ParamCheek);
+      part.liveCheekBlush = anchors.hasBlush ? 0 : Math.max(0, p.ParamCheek);
     } else if (role === PartRole.BLUSH) part.liveOpacity *= clamp(0.2 + p.ParamCheek * 0.68, 0.15, 0.88);
     else if (role === PartRole.NECK_SHADOW) part.liveOpacity *= clamp(0.72 - ay * 0.35, 0.35, 1);
 
@@ -2030,18 +2030,19 @@ export class Live2DWebGLRenderer {
     }
 
     if (mode === 1) {
-      gl.drawElements(gl.LINES, part.wireIndexCount, this.mesh!.type, part.wireOffset);
+      gl.drawElements(gl.LINES, part.wireIndexCount, this.rigCache[0].mesh.type, part.wireOffset);
     } else {
-      gl.drawElements(gl.TRIANGLES, part.indexCount, this.mesh!.type, part.indexOffset);
+      gl.drawElements(gl.TRIANGLES, part.indexCount, this.rigCache[0].mesh.type, part.indexOffset);
     }
   }
 
   public render(params: ParamValues, options: RenderOptions, forcePresent = false): void {
     if (this.contextLost) return;
-    const { gl, state, shader, canvas, manifest, anchors, mesh } = this;
+    const { gl, state, shader, canvas, manifest } = this;
+    const rig = this.rigCache[0];
     const { zoom, panX, panY, showMeshWireframe } = options;
-    if (!manifest || !anchors || !mesh) return;
-    const { parts, partMap, allBangsParts, browParts, lashThroughParts } = this.rigCache[0];
+    if (!manifest || !rig) return;
+    const { anchors, mesh, parts, partMap, allBangsParts, browParts, lashThroughParts } = rig;
 
     const dpr = Math.min(canvas.ownerDocument.defaultView?.devicePixelRatio || window.devicePixelRatio || 1, 2);
     const displayW = Math.max(1, Math.floor(canvas.clientWidth * dpr));
@@ -2082,13 +2083,15 @@ export class Live2DWebGLRenderer {
     // Check one fence per 12 high-rate frames. A drained queue benefits from early
     // submission. A busy GPU benefits from keeping the draw list in one batch.
     const now = performance.now() / 1000;
-    const probe = parts.length >= 128 && now - this.fTimeSec < 0.01;
+    const interval = now - this.fTimeSec;
+    const probe = parts.length >= 128 && interval < 0.01;
     this.fTimeSec = now;
     if (this.checkpoint) {
       this.submitEarly = probe && gl.getSyncParameter(this.checkpoint, gl.SYNC_STATUS) === gl.SIGNALED;
       gl.deleteSync(this.checkpoint);
       this.checkpoint = null;
     }
+    if (viewportChanged || interval > 0.1) this.submitEarly = false;
     gl.bindVertexArray(mesh.vao);
     if (changed) {
       this.prepareFrameKinematics(params, manifest);
@@ -2101,7 +2104,7 @@ export class Live2DWebGLRenderer {
           end = Math.max(end, offset + part.deformedPositions.length);
         }
       }
-      this.applyGripBindings();
+      this.applyGripBindings(rig);
       if (end > start) {
         gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vertex);
         gl.bufferSubData(gl.ARRAY_BUFFER, start * Float32Array.BYTES_PER_ELEMENT, mesh.positions, start, end - start);
