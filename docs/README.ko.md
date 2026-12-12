@@ -153,24 +153,25 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
   <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./workshop/bv1gnczzsenb.jpg" alt="제작 과정 · BV1GNCzzsEnb" width="25.80%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./workshop/bv19ucezeecp.jpg" alt="다페이위 · 银河系第三旋臂交通委" width="31.33%" /></a>
-  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./workshop/bv1jechzqejp.jpg" alt="쌍둥이자리 · Viderkiher1124" width="31.33%" /></a>
-  <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./workshop/bv193cpzleaz.jpg" alt="시온 Sion · 刀鸽" width="31.33%" /></a>
+  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./workshop/bv19ucezeecp.jpg" alt="다페이위 · 银河系第三旋臂交通委" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./workshop/bv1jechzqejp.jpg" alt="쌍둥이자리 · Viderkiher1124" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./workshop/bv193cpzleaz.jpg" alt="시온 Sion · 刀鸽" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./workshop/bv1z7chzpee9.jpg" alt="별달 마녀 · 梦凛Estrella" width="23.50%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./workshop/bv1z7chzpee9.jpg" alt="별달 마녀 · 梦凛Estrella" width="23.00%" /></a>
-  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./workshop/bv1hmcjzdeyg.jpg" alt="다페이위 WebGL2 · 奶茶味的香草" width="23.00%" /></a>
-  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./workshop/molinzzj-sunconure.jpg" alt="썬코뉴어 2K · @Molinzzj" width="24.99%" /></a>
-  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./workshop/rascal8023.jpg" alt="세이라 360° · @rascal8023" width="23.00%" /></a>
+  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./workshop/bv1hmcjzdeyg.jpg" alt="다페이위 WebGL2 · 奶茶味的香草" width="30.46%" /></a>
+  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./workshop/molinzzj-sunconure.jpg" alt="썬코뉴어 2K · @Molinzzj" width="33.09%" /></a>
+  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./workshop/rascal8023.jpg" alt="세이라 360° · @rascal8023" width="30.46%" /></a>
 </p>
 <p align="center">
-  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./workshop/yukidaruma05329.jpg" alt="용뿔 수녀 · @yukidaruma05329" width="11.27%" /></a>
-  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./workshop/bv1jjcwzfeqj.jpg" alt="손그림 보정 OC · 一只星立" width="43.54%" /></a>
-  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./workshop/xiaocaomiao.png" alt="샤오차오먀오 · @cyxc1124" width="39.19%" /></a>
+  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./workshop/yukidaruma05329.jpg" alt="용뿔 수녀 · @yukidaruma05329" width="8.14%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./workshop/bv1jjcwzfeqj.jpg" alt="손그림 보정 OC · 一只星立" width="31.46%" /></a>
+  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./workshop/xiaocaomiao.png" alt="샤오차오먀오 · @cyxc1124" width="28.31%" /></a>
+  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="26.08%" /></a>
 </p>
 
 <details>
-<summary>작품과 제작자 (14)</summary>
+<summary>작품과 제작자 (15)</summary>
 
 <ol>
   <li><a href="https://x.com/YoloEster114/status/2130903344223048012">탕나이와</a> · @YoloEster114</li>
@@ -187,6 +188,7 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
   <li><a href="https://x.com/yukidaruma05329/status/2131211812389757137">용뿔 수녀</a> · @yukidaruma05329</li>
   <li><a href="https://www.bilibili.com/video/BV1JJCWzfEQj/">손그림 보정 OC</a> · 一只星立</li>
   <li><a href="https://github.com/cyxc1124/xiaocaomiao-live2d">샤오차오먀오</a> · @cyxc1124</li>
+  <li><a href="https://x.com/ChifungHui/status/2131584288466587936">Zankou</a> · @ChifungHui</li>
 </ol>
 </details>
 <!-- WORKSHOP_GRID_END -->

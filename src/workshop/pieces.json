@@ -213,5 +213,21 @@
       "ja": "小草喵",
       "ko": "샤오차오먀오"
     }
+  },
+  {
+    "id": "chifunghui",
+    "platform": "x",
+    "cover": "chifunghui.png",
+    "coverRatio": 1.474,
+    "href": "https://x.com/ChifungHui/status/2131584288466587936",
+    "author": "@ChifungHui",
+    "date": "2026-12-12",
+    "title": {
+      "zh-CN": "Zankou",
+      "zh-TW": "Zankou",
+      "en": "Zankou",
+      "ja": "Zankou",
+      "ko": "Zankou"
+    }
   }
 ]
