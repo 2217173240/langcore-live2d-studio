@@ -122,8 +122,11 @@ export function buildAccessoryPart(rig: RigFrame, worn: WornAccessory, zIndex: n
 export function augmentRigManifest(base: ParsedRigManifest, worn: readonly WornAccessory[]): ParsedRigManifest {
   if (worn.length === 0) return base;
   let topZ = 0;
-  for (const part of base.parts) topZ = Math.max(topZ, part.zIndex);
-  const taken = new Set(base.parts.map((p) => p.id));
+  const taken = new Set<string>();
+  for (const part of base.parts) {
+    topZ = Math.max(topZ, part.zIndex);
+    taken.add(part.id);
+  }
   const extra: Live2DPartMeta[] = [];
   for (const item of worn.slice(0, MAX_WORN_ACCESSORIES)) {
     const part = buildAccessoryPart(base, item, topZ + 1 + extra.length);
@@ -161,20 +164,15 @@ export function wearAccessory(worn: readonly WornAccessory[], next: WornAccessor
 
 /** Persists remote GitHub accessories (and legacy library IDs); local blob drafts stay in memory. */
 export function serializeWorn(worn: readonly WornAccessory[]): string {
-  return JSON.stringify(
-    worn
-      .filter((w) => !w.src.startsWith('blob:') && (w.libraryId !== null || isAllowedRemoteAccessoryUrl(w.src)))
-      .map((w) => ({
-        key: w.key,
-        id: w.libraryId,
-        src: isAllowedRemoteAccessoryUrl(w.src) ? w.src : undefined,
-        name: w.name,
-        anchor: w.anchor,
-        placement: w.placement,
-        width: w.width,
-        height: w.height,
-      }))
-  );
+  const saved = [];
+  for (const { key, libraryId: id, src, name, anchor, placement, width, height } of worn) {
+    if (src.startsWith('blob:')) continue;
+    const remote = isAllowedRemoteAccessoryUrl(src);
+    if (id !== null || remote) {
+      saved.push({ key, id, src: remote ? src : undefined, name, anchor, placement, width, height });
+    }
+  }
+  return JSON.stringify(saved);
 }
 
 export function parseWorn(raw: string | null): WornAccessory[] {
@@ -187,6 +185,7 @@ export function parseWorn(raw: string | null): WornAccessory[] {
   }
   if (!Array.isArray(data)) return [];
   const out: WornAccessory[] = [];
+  const sizeOk = (n: number) => Number.isInteger(n) && n > 0 && n <= ACCESSORY_LIMITS.maxDimension;
   for (const entry of data) {
     if (typeof entry !== 'object' || entry === null) continue;
     const rec = entry as Record<string, unknown>;
@@ -201,7 +200,6 @@ export function parseWorn(raw: string | null): WornAccessory[] {
     const anchor = parseAccessoryAnchor(rec.anchor);
     const width = Number(rec.width);
     const height = Number(rec.height);
-    const sizeOk = (n: number) => Number.isInteger(n) && n > 0 && n <= ACCESSORY_LIMITS.maxDimension;
     if (!key || !src || !name || !anchor || !sizeOk(width) || !sizeOk(height)) continue;
     if (out.some((w) => w.key === key)) continue;
     out.push({

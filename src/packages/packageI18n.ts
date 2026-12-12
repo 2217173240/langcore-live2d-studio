@@ -1,59 +1,10 @@
 import type { Locale } from '../i18n/translations';
 import type { PluginPermission } from './packageProtocol';
 
-export interface ExtensionHubCopy {
-  title: string;
-  close: string;
-  tabRepo: string;
-  tabWearing: string;
-  tabInstalled: string;
-  disclaimerTitle: string;
-  disclaimerBody: string;
-  repoPlaceholder: string;
-  repoLoad: string;
-  repoLoading: string;
-  repoLoadTemplate: string;
-  repoUseTemplate: string;
-  sectionCharacters: string;
-  sectionAccessories: string;
-  sectionPlugins: string;
-  useCharacter: string;
-  activeCharacter: string;
-  addToStage: string;
-  wear: string;
-  wearing: string;
-  takeOff: string;
-  pluginDeclarativeBadge: string;
-  pluginSandboxBadge: string;
-  pluginActiveBadge: string;
-  pluginPendingBadge: string;
-  enablePlugin: string;
-  disablePlugin: string;
-  trustAndRun: string;
-  stopPlugin: string;
-  viewSource: string;
-  triggerExpression: string;
-  playMotion: string;
-  stopMotion: string;
-  applyTheme: string;
-  clearTheme: string;
-  shareHint: (specs: string) => string;
-  installedEmpty: string;
-  removeRepo: string;
-  consentTitle: string;
-  consentWarning: string;
-  consentPermissions: string;
-  consentNoPermissions: string;
-  consentCancel: string;
-  consentConfirm: string;
-  widgetBadge: string;
-  widgetMinimize: string;
-  widgetExpand: string;
-  widgetStop: string;
-  permissions: Record<PluginPermission, string>;
-}
+// Keep the public dictionary contract in sync with the complete base locale.
+export type ExtensionHubCopy = typeof ZH_CN;
 
-const ZH_CN: ExtensionHubCopy = {
+const ZH_CN = {
   title: '扩展中心（角色 / 配饰 / 插件）',
   close: '关闭',
   tabRepo: 'GitHub 仓库',
@@ -90,7 +41,7 @@ const ZH_CN: ExtensionHubCopy = {
   stopMotion: '停止动作',
   applyTheme: '应用背景',
   clearTheme: '恢复默认',
-  shareHint: (specs) => `分享链接将自动附带 ?pkg=${specs}`,
+  shareHint: (specs: string) => `分享链接将自动附带 ?pkg=${specs}`,
   installedEmpty: '尚未加载第三方 GitHub 仓库。输入 owner/repo 或点击上方「加载官方全能模板」即可体验。',
   removeRepo: '卸载仓库',
   consentTitle: '授权运行第三方沙箱插件',
@@ -111,7 +62,7 @@ const ZH_CN: ExtensionHubCopy = {
     'timeline:play': '播放关键帧动作时间轴',
     'ui:widget': '在画面角落显示可折叠的小挂件卡片',
     'storage:scoped': '在插件专属隔离空间保存少量配置（上限 64 KB）',
-  },
+  } satisfies Record<PluginPermission, string>,
 };
 
 const ZH_TW: ExtensionHubCopy = {
@@ -134,15 +85,12 @@ const ZH_TW: ExtensionHubCopy = {
   sectionPlugins: '擴充小外掛',
   useCharacter: '切換為主角',
   activeCharacter: '目前主角',
-  addToStage: '加入舞台',
   pluginDeclarativeBadge: '宣告式 · 安全',
   pluginSandboxBadge: '沙箱腳本',
   pluginActiveBadge: '執行中',
   pluginPendingBadge: '待授權',
   enablePlugin: '啟用',
-  disablePlugin: '停用',
   trustAndRun: '信任並執行',
-  stopPlugin: '停止',
   viewSource: '檢視原始碼',
   consentTitle: '授權執行第三方沙箱外掛',
   consentConfirm: '我了解風險，信任並執行',

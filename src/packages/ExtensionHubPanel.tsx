@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   ExternalLink,
@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
 import { StudioSlider } from '../components/StudioSlider';
-import type { CharacterId, CharacterPack } from '../characters/types';
+import type { CharacterId } from '../characters/types';
 import { resolvePackCopy } from '../characters/registry';
 import {
   ACCESSORY_ANCHORS,
@@ -79,150 +79,187 @@ export interface ExtensionHubPanelProps {
 
 type HubTab = 'repo' | 'wearing' | 'installed';
 
+const primary = { background: 'var(--md-sys-color-primary)', color: 'var(--md-sys-color-on-primary)' };
+const text = { color: 'var(--md-sys-color-on-surface)' };
+const muted = { color: 'var(--md-sys-color-on-surface-variant)' };
+const accent = { color: primary.background };
+const high = { background: 'var(--md-sys-color-surface-container-high)', ...text };
+const surface = { background: 'var(--md-sys-color-surface-container)' };
+const tinted = { background: 'var(--md-sys-color-primary-container)', color: 'var(--md-sys-color-on-primary-container)' };
+const elevated = { background: 'var(--md-sys-color-surface-container-lowest)' };
+const card = { ...surface, border: '1px solid var(--md-sys-color-outline-variant)' };
+const selected = { ...surface, border: '1.5px solid var(--md-sys-color-primary)' };
+const option = { ...elevated, ...text, border: card.border };
+const anchorOption = { ...elevated, ...muted };
+const cardStack = 'rounded-[14px] p-2.5 flex flex-col gap-2';
+
+function SectionTitle({ icon: Icon, title }: { icon: typeof Puzzle; title: string }) {
+  return (
+    <div className="flex items-center gap-1.5 text-[11.5px] font-semibold" style={text}>
+      <Icon className="w-3.5 h-3.5" style={accent} />
+      <span>{title}</span>
+    </div>
+  );
+}
+
+function AnchorPicker({ value, onChange, compact = false }: {
+  value: AccessoryAnchor;
+  onChange: (anchor: AccessoryAnchor) => void;
+  compact?: boolean;
+}) {
+  const { locale } = useI18n();
+  const labels = ACCESSORY_COPY[locale].anchors;
+  return (
+    <div className="flex items-center gap-1">
+      {ACCESSORY_ANCHORS.map(anchor => (
+        <button key={anchor} type="button" onClick={() => onChange(anchor)}
+          className={compact
+            ? 'h-6 px-2 rounded-full text-[10.5px] font-medium cursor-pointer'
+            : 'h-6 px-2.5 rounded-full text-[11px] font-medium cursor-pointer'}
+          style={value === anchor ? primary : anchorOption}>
+          {labels[anchor]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// An adjustment only changes one worn item. Keep all other slider trees intact.
+const WornItem = React.memo(function WornItem({ item, onChangeWorn }: {
+  item: WornAccessory;
+  onChangeWorn: ExtensionHubPanelProps['onChangeWorn'];
+}) {
+  const { locale } = useI18n();
+  const labels = ACCESSORY_COPY[locale];
+  const change = (patch: Partial<WornAccessory>) =>
+    onChangeWorn(prev => prev.map(w => w.key === item.key ? { ...w, ...patch } : w));
+  const { offset, minSize, maxSize } = PLACEMENT_RANGE;
+  const controls = [
+    ['x', labels.posX, -offset, offset, 0],
+    ['y', labels.posY, -offset, offset, 0],
+    ['size', labels.size, minSize, maxSize, DEFAULT_PLACEMENT[item.anchor].size],
+  ] as const;
+  return (
+    <div className={cardStack} style={card}>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <img src={item.src} alt={item.name} className="w-7 h-7 rounded-md object-contain shrink-0" style={elevated} />
+          <span className="text-[12px] font-medium truncate" style={text}>{item.name}</span>
+        </div>
+        <button type="button" onClick={() => onChangeWorn(prev => prev.filter(w => w.key !== item.key))}
+          aria-label={EXTENSION_HUB_COPY[locale].takeOff}
+          className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+          style={muted}>
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
+      </div>
+      <AnchorPicker value={item.anchor} onChange={anchor => change({ anchor })} />
+      {controls.map(([key, label, min, max, defaultValue]) => (
+        <StudioSlider key={key} label={label} value={item.placement[key]}
+          min={min} max={max} step={0.05} defaultValue={defaultValue}
+          onChange={value => change({ placement: { ...item.placement, [key]: value } })} />
+      ))}
+    </div>
+  );
+});
+
 export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
-  ({
-    open,
-    isMobile,
-    onClose,
-    packages,
-    loadingRepo,
-    repoError,
-    onLoadRepo,
-    onUnloadRepo,
-    activeCharacterId,
-    onSelectCharacter,
-    onAddCharacterToStage,
-    worn,
-    onChangeWorn,
-    activeMotionKey,
-    onPlayMotion,
-    onStopMotion,
-    onTriggerDeclarativeExpression,
-    activeThemeKey,
-    onApplyStageTheme,
-    runningSandboxKeys,
-    onRequestRunSandbox,
-    onStopSandbox,
-    onNotify,
-  }) => {
+  (props) => {
+    const { packages, worn, onChangeWorn, loadingRepo, repoError, isMobile, onClose, onNotify } = props;
     const { locale, t } = useI18n();
     const copy = EXTENSION_HUB_COPY[locale];
     const accCopy = ACCESSORY_COPY[locale];
-
     const [tab, setTab] = useState<HubTab>('repo');
-    const [repoInput, setRepoInput] = useState(
-      packages[0]?.repo.spec || PACKAGE_TEMPLATE_REPO_SPEC
-    );
+    const [repoInput, setRepoInput] = useState(packages[0]?.repo.spec || PACKAGE_TEMPLATE_REPO_SPEC);
     const [selectedPkgSpec, setSelectedPkgSpec] = useState<string | null>(null);
     const [localAnchor, setLocalAnchor] = useState<AccessoryAnchor>('head');
     const [wearingKey, setWearingKey] = useState<string | null>(null);
     const localInputRef = useRef<HTMLInputElement | null>(null);
 
-    const activePkg =
-      packages.find((p) => p.repo.spec === selectedPkgSpec) ?? packages[packages.length - 1] ?? null;
+    if (!props.open) return null;
 
-    const handleSubmitRepo = useCallback(
-      async (spec: string) => {
-        const trimmed = spec.trim();
-        if (!trimmed) return;
-        setRepoInput(trimmed);
-        await onLoadRepo(trimmed);
-        setSelectedPkgSpec(null);
-      },
-      [onLoadRepo]
-    );
+    const activePkg = packages.find(p => p.repo.spec === selectedPkgSpec) ?? packages.at(-1);
+    const shareSpecs = packages.map(p => p.repo.spec).join(',');
+    const limit = accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES));
+    const tabs = [
+      ['repo', copy.tabRepo],
+      ['wearing', `${copy.tabWearing} (${worn.length})`],
+      ['installed', `${copy.tabInstalled} (${packages.length})`],
+    ] as const;
 
-    const isWearing = useCallback((key: string) => worn.some((w) => w.key === key), [worn]);
+    async function handleSubmitRepo(spec: string) {
+      const trimmed = spec.trim();
+      if (!trimmed) return;
+      setRepoInput(trimmed);
+      await props.onLoadRepo(trimmed);
+      setSelectedPkgSpec(null);
+    }
 
-    const handleToggleWear = useCallback(
-      async (item: RepoAccessoryItem) => {
-        if (worn.some((w) => w.key === item.key)) {
-          onChangeWorn((prev) => prev.filter((w) => w.key !== item.key));
-          return;
-        }
-        setWearingKey(item.key);
-        try {
-          const dims = await probeImageDimensions(item.src);
-          const next = wearAccessory(worn, {
-            key: item.key,
-            libraryId: null,
-            name: resolveRepoAccessoryName(item, locale),
-            src: item.src,
-            width: Math.min(dims.width, ACCESSORY_LIMITS.maxDimension),
-            height: Math.min(dims.height, ACCESSORY_LIMITS.maxDimension),
-            anchor: item.anchor,
-            placement: { ...item.placement },
-          });
-          if (!next) {
-            onNotify?.(accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES)));
-          } else {
-            onChangeWorn(() => next);
-          }
-        } catch {
-          onNotify?.(accCopy.repoLoadFailed.replace('{msg}', item.src));
-        } finally {
-          setWearingKey(null);
-        }
-      },
-      [worn, onChangeWorn, locale, onNotify, accCopy.limitReached, accCopy.repoLoadFailed]
-    );
+    async function tryOn(item: Pick<WornAccessory, 'key' | 'name' | 'src' | 'anchor' | 'placement'>, local: boolean) {
+      const invalid = local ? accCopy.localInvalid : accCopy.repoLoadFailed.replace('{msg}', item.src);
+      const reject = (message: string) => {
+        if (local) URL.revokeObjectURL(item.src);
+        onNotify?.(message);
+      };
+      const dims = await probeImageDimensions(item.src).catch(() => null);
+      if (!dims || (local && Math.min(dims.width, dims.height) < ACCESSORY_LIMITS.minDimension)) {
+        return reject(invalid);
+      }
+      const next = wearAccessory(worn, {
+        ...item, libraryId: null,
+        width: Math.min(dims.width, ACCESSORY_LIMITS.maxDimension),
+        height: Math.min(dims.height, ACCESSORY_LIMITS.maxDimension),
+      });
+      if (!next) return reject(limit);
+      onChangeWorn(() => next);
+      if (local) setTab('wearing');
+    }
 
-    const updateWornItem = useCallback(
-      (key: string, patch: Partial<WornAccessory>) => {
-        onChangeWorn((prev) => prev.map((w) => (w.key === key ? { ...w, ...patch } : w)));
-      },
-      [onChangeWorn]
-    );
+    async function handleToggleWear(item: RepoAccessoryItem, active: boolean) {
+      if (active) {
+        onChangeWorn(prev => prev.filter(w => w.key !== item.key));
+        return;
+      }
+      setWearingKey(item.key);
+      try {
+        const { key, src, anchor, placement } = item;
+        await tryOn({ key, src, anchor, placement: { ...placement }, name: resolveRepoAccessoryName(item, locale) }, false);
+      } finally {
+        setWearingKey(null);
+      }
+    }
 
-    const handlePickLocalPng = useCallback(
-      async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        e.target.value = '';
-        if (!file) return;
-        if (file.type !== 'image/png' && !file.name.toLowerCase().endsWith('.png')) {
-          onNotify?.(accCopy.localInvalid);
-          return;
-        }
-        const url = URL.createObjectURL(file);
-        try {
-          const dims = await probeImageDimensions(url);
-          if (
-            dims.width < ACCESSORY_LIMITS.minDimension ||
-            dims.height < ACCESSORY_LIMITS.minDimension
-          ) {
-            URL.revokeObjectURL(url);
-            onNotify?.(accCopy.localInvalid);
-            return;
-          }
-          const key = `local-${Date.now().toString(36)}`;
-          const next = wearAccessory(worn, {
-            key,
-            libraryId: null,
-            name: file.name.replace(/\.png$/i, '').slice(0, 24) || 'PNG',
-            src: url,
-            width: Math.min(dims.width, ACCESSORY_LIMITS.maxDimension),
-            height: Math.min(dims.height, ACCESSORY_LIMITS.maxDimension),
-            anchor: localAnchor,
-            placement: { ...DEFAULT_PLACEMENT[localAnchor] },
-          });
-          if (!next) {
-            URL.revokeObjectURL(url);
-            onNotify?.(accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES)));
-          } else {
-            onChangeWorn(() => next);
-            setTab('wearing');
-          }
-        } catch {
-          URL.revokeObjectURL(url);
-          onNotify?.(accCopy.localInvalid);
-        }
-      },
-      [worn, localAnchor, onChangeWorn, onNotify, accCopy.localInvalid, accCopy.limitReached]
-    );
+    function handlePickLocalPng(e: React.ChangeEvent<HTMLInputElement>) {
+      const file = e.currentTarget.files?.[0];
+      e.currentTarget.value = '';
+      if (!file) return;
+      if (file.type !== 'image/png' && !file.name.toLowerCase().endsWith('.png')) {
+        onNotify?.(accCopy.localInvalid);
+        return;
+      }
+      void tryOn({
+        key: `local-${Date.now().toString(36)}`,
+        name: file.name.replace(/\.png$/i, '').slice(0, ACCESSORY_LIMITS.maxNameLength) || 'PNG',
+        src: URL.createObjectURL(file),
+        anchor: localAnchor,
+        placement: { ...DEFAULT_PLACEMENT[localAnchor] },
+      }, true);
+    }
 
-    if (!open) return null;
-
-    const shareSpecs = packages.map((p) => p.repo.spec).join(',');
+    function presetButton(
+      preset: DeclarativeExpressionPreset | DeclarativeMotionPreset | DeclarativeStageTheme,
+      icon: React.ReactNode, run: () => void, active?: boolean,
+    ) {
+      const label = resolveLocalizedText(preset.label, preset.labels, locale);
+      return (
+        <button key={preset.key} type="button" aria-pressed={active} onClick={run}
+          className="md3-interactive h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+          style={active ? primary : option}>
+          {icon}
+          <span>{'icon' in preset ? `${preset.icon} ${label}` : label}</span>
+        </button>
+      );
+    }
 
     return (
       <section
@@ -242,8 +279,8 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
         {/* Header */}
         <div className="flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <Puzzle className="w-4 h-4 shrink-0" style={{ color: 'var(--md-sys-color-primary)' }} />
-            <h2 className="text-[13.5px] font-semibold truncate" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+            <Puzzle className="w-4 h-4 shrink-0" style={accent} />
+            <h2 className="text-[13.5px] font-semibold truncate" style={text}>
               {copy.title}
             </h2>
           </div>
@@ -252,7 +289,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
             onClick={onClose}
             aria-label={copy.close}
             className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer shrink-0 hover:bg-black/5 dark:hover:bg-white/10"
-            style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+            style={muted}
           >
             <X className="w-4 h-4" />
           </button>
@@ -261,36 +298,15 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
         {/* Tabs */}
         <div
           className="grid grid-cols-3 gap-1 p-1 rounded-full shrink-0"
-          style={{ background: 'var(--md-sys-color-surface-container)' }}
+          style={surface}
         >
-          {(
-            [
-              ['repo', copy.tabRepo],
-              ['wearing', `${copy.tabWearing} (${worn.length})`],
-              ['installed', `${copy.tabInstalled} (${packages.length})`],
-            ] as const
-          ).map(([id, label]) => {
-            const active = tab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setTab(id)}
-                className="h-7 rounded-full text-[11.5px] font-medium transition-colors cursor-pointer truncate px-2"
-                style={
-                  active
-                    ? {
-                        background: 'var(--md-sys-color-primary)',
-                        color: 'var(--md-sys-color-on-primary)',
-                      }
-                    : { color: 'var(--md-sys-color-on-surface-variant)' }
-                }
-              >
-                {label}
-              </button>
-            );
-          })}
+          {tabs.map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
+              className="h-7 rounded-full text-[11.5px] font-medium transition-colors cursor-pointer truncate px-2"
+              style={tab === id ? primary : muted}>
+              {label}
+            </button>
+          ))}
         </div>
 
         {/* Body */}
@@ -330,10 +346,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                   type="submit"
                   disabled={loadingRepo || !repoInput.trim()}
                   className="md3-interactive h-11 px-3.5 rounded-full text-[12px] font-medium cursor-pointer shrink-0 disabled:opacity-50"
-                  style={{
-                    background: 'var(--md-sys-color-primary)',
-                    color: 'var(--md-sys-color-on-primary)',
-                  }}
+                  style={primary}
                 >
                   {loadingRepo ? copy.repoLoading : copy.repoLoad}
                 </button>
@@ -344,7 +357,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                   type="button"
                   onClick={() => void handleSubmitRepo(PACKAGE_TEMPLATE_REPO_SPEC)}
                   className="inline-flex items-center gap-1 font-medium underline-offset-2 hover:underline cursor-pointer"
-                  style={{ color: 'var(--md-sys-color-primary)' }}
+                  style={accent}
                 >
                   <FolderGit2 className="w-3.5 h-3.5" />
                   <span>{copy.repoLoadTemplate}</span>
@@ -354,7 +367,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 hover:underline"
-                  style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+                  style={muted}
                 >
                   <span>{copy.repoUseTemplate}</span>
                   <ExternalLink className="w-3 h-3" />
@@ -380,7 +393,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
               )}
 
               {loadingRepo && (
-                <div className="flex items-center justify-center gap-2 py-6 text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+                <div className="flex items-center justify-center gap-2 py-6 text-[12px]" style={muted}>
                   <Loader2 className="w-4 h-4 animate-spin" />
                   <span>{copy.repoLoading}</span>
                 </div>
@@ -395,85 +408,46 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                       target="_blank"
                       rel="noopener noreferrer"
                       className="font-semibold hover:underline truncate"
-                      style={{ color: 'var(--md-sys-color-on-surface)' }}
+                      style={text}
                     >
                       {activePkg.repo.spec}
                     </a>
                     {activePkg.license && (
-                      <span className="shrink-0" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+                      <span className="shrink-0" style={muted}>
                         {activePkg.license}
                       </span>
                     )}
                   </div>
 
-                  {/* 1. Remote Full Live2D Characters */}
                   {activePkg.characters.length > 0 && (
                     <div className="flex flex-col gap-1.5">
-                      <div className="flex items-center gap-1.5 text-[11.5px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-                        <UserRound className="w-3.5 h-3.5" style={{ color: 'var(--md-sys-color-primary)' }} />
-                        <span>{copy.sectionCharacters}</span>
-                      </div>
-                      {activePkg.characters.map((charPack: CharacterPack) => {
-                        const cCopy = resolvePackCopy(charPack, locale);
-                        const isActive = activeCharacterId === charPack.id;
+                      <SectionTitle icon={UserRound} title={copy.sectionCharacters} />
+                      {activePkg.characters.map(pack => {
+                        const label = resolvePackCopy(pack, locale);
+                        const active = props.activeCharacterId === pack.id;
+                        const src = pack.avatar.candidates[0];
                         return (
-                          <div
-                            key={charPack.id}
-                            className="rounded-[14px] p-2.5 flex items-center justify-between gap-2.5"
-                            style={{
-                              background: 'var(--md-sys-color-surface-container)',
-                              border: isActive
-                                ? '1.5px solid var(--md-sys-color-primary)'
-                                : '1px solid var(--md-sys-color-outline-variant)',
-                            }}
-                          >
+                          <div key={pack.id} className="rounded-[14px] p-2.5 flex items-center justify-between gap-2.5"
+                            style={active ? selected : card}>
                             <div className="flex items-center gap-2.5 min-w-0">
-                              {charPack.avatar.candidates[0] && (
-                                <img
-                                  src={charPack.avatar.candidates[0]}
-                                  alt={cCopy.name}
-                                  className="w-10 h-10 rounded-[10px] object-contain shrink-0 bg-white/80 dark:bg-black/20 p-0.5"
-                                />
+                              {src && (
+                                <img src={src} alt={label.name}
+                                  className="w-10 h-10 rounded-[10px] object-contain shrink-0 bg-white/80 dark:bg-black/20 p-0.5" />
                               )}
                               <div className="min-w-0">
-                                <div className="text-[12px] font-semibold truncate" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-                                  {cCopy.name}
-                                </div>
-                                <div className="text-[10.5px] truncate" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-                                  {cCopy.tagline}
-                                </div>
+                                <div className="text-[12px] font-semibold truncate" style={text}>{label.name}</div>
+                                <div className="text-[10.5px] truncate" style={muted}>{label.tagline}</div>
                               </div>
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => onSelectCharacter(charPack.id)}
+                              <button type="button" onClick={() => props.onSelectCharacter(pack.id)}
                                 className="md3-interactive h-7 px-2.5 rounded-full text-[11px] font-medium cursor-pointer"
-                                style={
-                                  isActive
-                                    ? {
-                                        background: 'var(--md-sys-color-primary-container)',
-                                        color: 'var(--md-sys-color-on-primary-container)',
-                                      }
-                                    : {
-                                        background: 'var(--md-sys-color-primary)',
-                                        color: 'var(--md-sys-color-on-primary)',
-                                      }
-                                }
-                              >
-                                {isActive ? copy.activeCharacter : copy.useCharacter}
+                                style={active ? tinted : primary}>
+                                {active ? copy.activeCharacter : copy.useCharacter}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => onAddCharacterToStage(charPack.id)}
-                                aria-label={copy.addToStage}
-                                data-tooltip={copy.addToStage}
-                                className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer"
-                                style={{
-                                  background: 'var(--md-sys-color-surface-container-high)',
-                                  color: 'var(--md-sys-color-on-surface)',
-                                }}
-                              >
+                              <button type="button" onClick={() => props.onAddCharacterToStage(pack.id)}
+                                aria-label={copy.addToStage} data-tooltip={copy.addToStage} style={high}
+                                className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer">
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
                             </div>
@@ -483,55 +457,23 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                     </div>
                   )}
 
-                  {/* 2. Accessories */}
                   {activePkg.accessories.length > 0 && (
                     <div className="flex flex-col gap-1.5">
-                      <div className="flex items-center gap-1.5 text-[11.5px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-                        <Ribbon className="w-3.5 h-3.5" style={{ color: 'var(--md-sys-color-primary)' }} />
-                        <span>{copy.sectionAccessories}</span>
-                      </div>
+                      <SectionTitle icon={Ribbon} title={copy.sectionAccessories} />
                       <div className="grid grid-cols-2 gap-2">
-                        {activePkg.accessories.map((item) => {
-                          const active = isWearing(item.key);
+                        {activePkg.accessories.map(item => {
+                          const active = worn.some(w => w.key === item.key);
                           const busy = wearingKey === item.key;
                           const displayName = resolveRepoAccessoryName(item, locale);
                           return (
-                            <div
-                              key={item.key}
-                              className="rounded-[14px] p-2 flex flex-col gap-1.5"
-                              style={{
-                                background: 'var(--md-sys-color-surface-container)',
-                                border: active
-                                  ? '1.5px solid var(--md-sys-color-primary)'
-                                  : '1px solid var(--md-sys-color-outline-variant)',
-                              }}
-                            >
-                              <div
-                                className="aspect-square rounded-[10px] flex items-center justify-center overflow-hidden p-2"
-                                style={{ background: 'var(--md-sys-color-surface-container-lowest)' }}
-                              >
+                            <div key={item.key} className="rounded-[14px] p-2 flex flex-col gap-1.5" style={active ? selected : card}>
+                              <div className="aspect-square rounded-[10px] flex items-center justify-center overflow-hidden p-2" style={elevated}>
                                 <img src={item.src} alt={displayName} className="max-w-full max-h-full object-contain" loading="lazy" />
                               </div>
-                              <div className="text-[11.5px] font-medium truncate" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-                                {displayName}
-                              </div>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void handleToggleWear(item)}
+                              <div className="text-[11.5px] font-medium truncate" style={text}>{displayName}</div>
+                              <button type="button" disabled={busy} onClick={() => void handleToggleWear(item, active)}
                                 className="md3-interactive h-7 rounded-full text-[11px] font-medium cursor-pointer disabled:opacity-50"
-                                style={
-                                  active
-                                    ? {
-                                        background: 'var(--md-sys-color-surface-container-high)',
-                                        color: 'var(--md-sys-color-on-surface)',
-                                      }
-                                    : {
-                                        background: 'var(--md-sys-color-primary)',
-                                        color: 'var(--md-sys-color-on-primary)',
-                                      }
-                                }
-                              >
+                                style={active ? high : primary}>
                                 {busy ? '…' : active ? copy.takeOff : copy.wear}
                               </button>
                             </div>
@@ -541,211 +483,81 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                     </div>
                   )}
 
-                  {/* 3. Plugins (Tier 1 Declarative + Tier 2 Sandbox) */}
                   {activePkg.plugins.length > 0 && (
                     <div className="flex flex-col gap-2">
-                      <div className="flex items-center gap-1.5 text-[11.5px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-                        <Puzzle className="w-3.5 h-3.5" style={{ color: 'var(--md-sys-color-primary)' }} />
-                        <span>{copy.sectionPlugins}</span>
-                      </div>
-
-                      {activePkg.plugins.map((plugin) => {
-                        const displayName = resolveLocalizedText(plugin.name, plugin.names, locale);
-                        if (plugin.kind === 'declarative') {
-                          return (
-                            <div
-                              key={plugin.key}
-                              className="rounded-[14px] p-2.5 flex flex-col gap-2"
-                              style={{
-                                background: 'var(--md-sys-color-surface-container)',
-                                border: '1px solid var(--md-sys-color-outline-variant)',
-                              }}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="min-w-0">
-                                  <div className="text-[12px] font-semibold truncate" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-                                    {displayName}
-                                  </div>
-                                  {plugin.description && (
-                                    <div className="text-[10.5px] line-clamp-2" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-                                      {plugin.description}
-                                    </div>
-                                  )}
+                      <SectionTitle icon={Puzzle} title={copy.sectionPlugins} />
+                      {activePkg.plugins.map(plugin => {
+                        const declarative = plugin.kind === 'declarative';
+                        const running = !declarative && props.runningSandboxKeys.has(plugin.key);
+                        return (
+                          <div key={plugin.key} className={cardStack} style={running ? selected : card}>
+                            <div className={declarative
+                              ? 'flex items-center justify-between gap-2'
+                              : 'flex items-start justify-between gap-2'}>
+                              <div className="min-w-0">
+                                <div className="text-[12px] font-semibold truncate" style={text}>
+                                  {resolveLocalizedText(plugin.name, plugin.names, locale)}
                                 </div>
-                                <span
-                                  className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0"
-                                  style={{
-                                    background: 'var(--md-sys-color-primary-container)',
-                                    color: 'var(--md-sys-color-on-primary-container)',
-                                  }}
-                                >
+                                {plugin.description && (
+                                  <div className="text-[10.5px] line-clamp-2" style={muted}>{plugin.description}</div>
+                                )}
+                              </div>
+                              {declarative ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0" style={tinted}>
                                   <ShieldCheck className="w-3 h-3" />
                                   {copy.pluginDeclarativeBadge}
                                 </span>
-                              </div>
-
-                              {/* Declarative Expressions */}
-                              {plugin.expressions.length > 0 && (
-                                <div className="flex flex-wrap gap-1.5">
-                                  {plugin.expressions.map((expr) => (
-                                    <button
-                                      key={expr.key}
-                                      type="button"
-                                      onClick={() => onTriggerDeclarativeExpression(expr)}
-                                      className="md3-interactive h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
-                                      style={{
-                                        background: 'var(--md-sys-color-surface-container-lowest)',
-                                        color: 'var(--md-sys-color-on-surface)',
-                                        border: '1px solid var(--md-sys-color-outline-variant)',
-                                      }}
-                                    >
-                                      <Sparkles className="w-3 h-3" style={{ color: 'var(--md-sys-color-primary)' }} />
-                                      <span>{expr.icon} {resolveLocalizedText(expr.label, expr.labels, locale)}</span>
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-
-                              {/* Declarative Motions */}
-                              {plugin.motions.length > 0 && (
-                                <div className="flex flex-wrap gap-1.5">
-                                  {plugin.motions.map((motion) => {
-                                    const playing = activeMotionKey === motion.key;
-                                    return (
-                                      <button
-                                        key={motion.key}
-                                        type="button"
-                                        aria-pressed={playing}
-                                        onClick={() => (playing ? onStopMotion() : onPlayMotion(motion))}
-                                        className="md3-interactive h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
-                                        style={
-                                          playing
-                                            ? {
-                                                background: 'var(--md-sys-color-primary)',
-                                                color: 'var(--md-sys-color-on-primary)',
-                                              }
-                                            : {
-                                                background: 'var(--md-sys-color-surface-container-lowest)',
-                                                color: 'var(--md-sys-color-on-surface)',
-                                                border: '1px solid var(--md-sys-color-outline-variant)',
-                                              }
-                                        }
-                                      >
-                                        {playing ? <Square className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                                        <span>{motion.icon} {resolveLocalizedText(motion.label, motion.labels, locale)}</span>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
-
-                              {/* Declarative Stage Themes */}
-                              {plugin.themes.length > 0 && (
-                                <div className="flex flex-wrap gap-1.5">
-                                  {plugin.themes.map((theme) => {
-                                    const active = activeThemeKey === theme.key;
-                                    return (
-                                      <button
-                                        key={theme.key}
-                                        type="button"
-                                        aria-pressed={active}
-                                        onClick={() => onApplyStageTheme(active ? null : theme)}
-                                        className="md3-interactive h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
-                                        style={
-                                          active
-                                            ? {
-                                                background: 'var(--md-sys-color-primary)',
-                                                color: 'var(--md-sys-color-on-primary)',
-                                              }
-                                            : {
-                                                background: 'var(--md-sys-color-surface-container-lowest)',
-                                                color: 'var(--md-sys-color-on-surface)',
-                                                border: '1px solid var(--md-sys-color-outline-variant)',
-                                              }
-                                        }
-                                      >
-                                        <Palette className="w-3 h-3" />
-                                        <span>{resolveLocalizedText(theme.label, theme.labels, locale)}</span>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
+                              ) : (
+                                <span className="text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0"
+                                  style={running ? primary : { ...high, ...muted }}>
+                                  {running ? copy.pluginActiveBadge : copy.pluginPendingBadge}
+                                </span>
                               )}
                             </div>
-                          );
-                        }
 
-                        // Tier 2 Sandbox Plugin
-                        const running = runningSandboxKeys.has(plugin.key);
-                        return (
-                          <div
-                            key={plugin.key}
-                            className="rounded-[14px] p-2.5 flex flex-col gap-2"
-                            style={{
-                              background: 'var(--md-sys-color-surface-container)',
-                              border: running
-                                ? '1.5px solid var(--md-sys-color-primary)'
-                                : '1px solid var(--md-sys-color-outline-variant)',
-                            }}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="text-[12px] font-semibold truncate" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-                                  {displayName}
-                                </div>
-                                {plugin.description && (
-                                  <div className="text-[10.5px] line-clamp-2" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-                                    {plugin.description}
+                            {declarative ? (
+                              <>
+                                {plugin.expressions.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {plugin.expressions.map(expr => presetButton(expr,
+                                      <Sparkles className="w-3 h-3" style={accent} />,
+                                      () => props.onTriggerDeclarativeExpression(expr)))}
                                   </div>
                                 )}
+                                {plugin.motions.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {plugin.motions.map(motion => {
+                                      const playing = props.activeMotionKey === motion.key;
+                                      const Icon = playing ? Square : Play;
+                                      return presetButton(motion, <Icon className="w-3 h-3" />,
+                                        () => playing ? props.onStopMotion() : props.onPlayMotion(motion), playing);
+                                    })}
+                                  </div>
+                                )}
+                                {plugin.themes.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {plugin.themes.map(theme => {
+                                      const active = props.activeThemeKey === theme.key;
+                                      return presetButton(theme, <Palette className="w-3 h-3" />,
+                                        () => props.onApplyStageTheme(active ? null : theme), active);
+                                    })}
+                                  </div>
+                                )}
+                              </>
+                            ) : (
+                              <div className="flex items-center justify-between gap-2">
+                                <a href={plugin.sourceUrl} target="_blank" rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] hover:underline" style={muted}>
+                                  <span>{copy.viewSource}</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                                <button type="button" style={running ? high : primary}
+                                  onClick={() => running ? props.onStopSandbox(plugin.key) : props.onRequestRunSandbox(plugin)}
+                                  className="md3-interactive h-7 px-3 rounded-full text-[11px] font-medium cursor-pointer">
+                                  {running ? copy.stopPlugin : copy.trustAndRun}
+                                </button>
                               </div>
-                              <span
-                                className="text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0"
-                                style={{
-                                  background: running
-                                    ? 'var(--md-sys-color-primary)'
-                                    : 'var(--md-sys-color-surface-container-high)',
-                                  color: running
-                                    ? 'var(--md-sys-color-on-primary)'
-                                    : 'var(--md-sys-color-on-surface-variant)',
-                                }}
-                              >
-                                {running ? copy.pluginActiveBadge : copy.pluginPendingBadge}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center justify-between gap-2">
-                              <a
-                                href={plugin.sourceUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-[11px] hover:underline"
-                                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-                              >
-                                <span>{copy.viewSource}</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  running ? onStopSandbox(plugin.key) : onRequestRunSandbox(plugin)
-                                }
-                                className="md3-interactive h-7 px-3 rounded-full text-[11px] font-medium cursor-pointer"
-                                style={
-                                  running
-                                    ? {
-                                        background: 'var(--md-sys-color-surface-container-high)',
-                                        color: 'var(--md-sys-color-on-surface)',
-                                      }
-                                    : {
-                                        background: 'var(--md-sys-color-primary)',
-                                        color: 'var(--md-sys-color-on-primary)',
-                                      }
-                                }
-                              >
-                                {running ? copy.stopPlugin : copy.trustAndRun}
-                              </button>
-                            </div>
+                            )}
                           </div>
                         );
                       })}
@@ -753,7 +565,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                   )}
 
                   {shareSpecs && (
-                    <div className="text-[10.5px] px-0.5" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+                    <div className="text-[10.5px] px-0.5" style={muted}>
                       {copy.shareHint(shareSpecs)}
                     </div>
                   )}
@@ -764,157 +576,25 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
 
           {tab === 'wearing' && (
             <div className="flex flex-col gap-3">
-              {/* Local PNG try-on */}
-              <div
-                className="rounded-[14px] p-2.5 flex flex-col gap-2"
-                style={{
-                  background: 'var(--md-sys-color-surface-container)',
-                  border: '1px solid var(--md-sys-color-outline-variant)',
-                }}
-              >
+              <div className={cardStack} style={card}>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11.5px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-                    {accCopy.tabLocal}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    {ACCESSORY_ANCHORS.map((anchor) => (
-                      <button
-                        key={anchor}
-                        type="button"
-                        onClick={() => setLocalAnchor(anchor)}
-                        className="h-6 px-2 rounded-full text-[10.5px] font-medium cursor-pointer"
-                        style={
-                          localAnchor === anchor
-                            ? {
-                                background: 'var(--md-sys-color-primary)',
-                                color: 'var(--md-sys-color-on-primary)',
-                              }
-                            : {
-                                background: 'var(--md-sys-color-surface-container-lowest)',
-                                color: 'var(--md-sys-color-on-surface-variant)',
-                              }
-                        }
-                      >
-                        {accCopy.anchors[anchor]}
-                      </button>
-                    ))}
-                  </div>
+                  <span className="text-[11.5px] font-semibold" style={text}>{accCopy.tabLocal}</span>
+                  <AnchorPicker value={localAnchor} onChange={setLocalAnchor} compact />
                 </div>
-                <input
-                  ref={localInputRef}
-                  type="file"
-                  accept="image/png"
-                  className="hidden"
-                  onChange={(e) => void handlePickLocalPng(e)}
-                />
-                <button
-                  type="button"
-                  onClick={() => localInputRef.current?.click()}
-                  className="md3-interactive h-8 px-3 rounded-full text-[11.5px] font-medium cursor-pointer inline-flex items-center justify-center gap-1.5"
-                  style={{
-                    background: 'var(--md-sys-color-primary)',
-                    color: 'var(--md-sys-color-on-primary)',
-                  }}
-                >
+                <input ref={localInputRef} type="file" accept="image/png" className="hidden" onChange={handlePickLocalPng} />
+                <button type="button" onClick={() => localInputRef.current?.click()} style={primary}
+                  className="md3-interactive h-8 px-3 rounded-full text-[11.5px] font-medium cursor-pointer inline-flex items-center justify-center gap-1.5">
                   <Upload className="w-3.5 h-3.5" />
                   <span>{accCopy.localPick}</span>
                 </button>
               </div>
 
-              {/* Worn accessories sliders */}
-              {worn.length === 0 ? (
-                <div className="text-center py-6 text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-                  {accCopy.wearingEmpty}
-                </div>
-              ) : (
-                worn.map((item) => (
-                  <div
-                    key={item.key}
-                    className="rounded-[14px] p-2.5 flex flex-col gap-2"
-                    style={{
-                      background: 'var(--md-sys-color-surface-container)',
-                      border: '1px solid var(--md-sys-color-outline-variant)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <img
-                          src={item.src}
-                          alt={item.name}
-                          className="w-7 h-7 rounded-md object-contain shrink-0"
-                          style={{ background: 'var(--md-sys-color-surface-container-lowest)' }}
-                        />
-                        <span className="text-[12px] font-medium truncate" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-                          {item.name}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onChangeWorn((prev) => prev.filter((w) => w.key !== item.key))}
-                        aria-label={copy.takeOff}
-                        className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
-                        style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {ACCESSORY_ANCHORS.map((anchor) => (
-                        <button
-                          key={anchor}
-                          type="button"
-                          onClick={() => updateWornItem(item.key, { anchor })}
-                          className="h-6 px-2.5 rounded-full text-[11px] font-medium cursor-pointer"
-                          style={
-                            item.anchor === anchor
-                              ? {
-                                  background: 'var(--md-sys-color-primary)',
-                                  color: 'var(--md-sys-color-on-primary)',
-                                }
-                              : {
-                                  background: 'var(--md-sys-color-surface-container-lowest)',
-                                  color: 'var(--md-sys-color-on-surface-variant)',
-                                }
-                          }
-                        >
-                          {accCopy.anchors[anchor]}
-                        </button>
-                      ))}
-                    </div>
-                    <StudioSlider
-                      label={accCopy.posX}
-                      value={item.placement.x}
-                      min={-PLACEMENT_RANGE.offset}
-                      max={PLACEMENT_RANGE.offset}
-                      step={0.05}
-                      defaultValue={0}
-                      onChange={(x) => updateWornItem(item.key, { placement: { ...item.placement, x } })}
-                    />
-                    <StudioSlider
-                      label={accCopy.posY}
-                      value={item.placement.y}
-                      min={-PLACEMENT_RANGE.offset}
-                      max={PLACEMENT_RANGE.offset}
-                      step={0.05}
-                      defaultValue={0}
-                      onChange={(y) => updateWornItem(item.key, { placement: { ...item.placement, y } })}
-                    />
-                    <StudioSlider
-                      label={accCopy.size}
-                      value={item.placement.size}
-                      min={PLACEMENT_RANGE.minSize}
-                      max={PLACEMENT_RANGE.maxSize}
-                      step={0.05}
-                      defaultValue={DEFAULT_PLACEMENT[item.anchor].size}
-                      onChange={(size) => updateWornItem(item.key, { placement: { ...item.placement, size } })}
-                    />
-                  </div>
-                ))
+              {!worn.length && (
+                <div className="text-center py-6 text-[12px]" style={muted}>{accCopy.wearingEmpty}</div>
               )}
+              {worn.map(item => <WornItem key={item.key} item={item} onChangeWorn={onChangeWorn} />)}
               {worn.length >= MAX_WORN_ACCESSORIES && (
-                <div className="text-[11px] text-center" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-                  {accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES))}
-                </div>
+                <div className="text-[11px] text-center" style={muted}>{limit}</div>
               )}
             </div>
           )}
@@ -922,7 +602,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
           {tab === 'installed' && (
             <div className="flex flex-col gap-2">
               {packages.length === 0 ? (
-                <div className="text-center py-6 text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+                <div className="text-center py-6 text-[12px] leading-relaxed" style={muted}>
                   {copy.installedEmpty}
                 </div>
               ) : (
@@ -930,10 +610,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                   <div
                     key={pkg.repo.spec}
                     className="rounded-[14px] p-2.5 flex items-center justify-between gap-2"
-                    style={{
-                      background: 'var(--md-sys-color-surface-container)',
-                      border: '1px solid var(--md-sys-color-outline-variant)',
-                    }}
+                    style={card}
                   >
                     <button
                       type="button"
@@ -943,22 +620,19 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                       }}
                       className="min-w-0 text-left cursor-pointer"
                     >
-                      <div className="text-[12px] font-semibold truncate" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+                      <div className="text-[12px] font-semibold truncate" style={text}>
                         {resolveLocalizedText(pkg.name, pkg.names, locale)}
                       </div>
-                      <div className="text-[10.5px] truncate" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+                      <div className="text-[10.5px] truncate" style={muted}>
                         {pkg.repo.spec} · {pkg.characters.length}C / {pkg.accessories.length}A / {pkg.plugins.length}P
                       </div>
                     </button>
                     <button
                       type="button"
-                      onClick={() => onUnloadRepo(pkg.repo.spec)}
+                      onClick={() => props.onUnloadRepo(pkg.repo.spec)}
                       aria-label={copy.removeRepo}
                       className="md3-interactive h-7 px-2.5 rounded-full text-[11px] font-medium cursor-pointer shrink-0"
-                      style={{
-                        background: 'var(--md-sys-color-surface-container-high)',
-                        color: 'var(--md-sys-color-on-surface)',
-                      }}
+                      style={high}
                     >
                       {copy.removeRepo}
                     </button>
