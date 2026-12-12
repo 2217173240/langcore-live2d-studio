@@ -328,22 +328,28 @@ async function main() {
       transcript += sc.outputTranscription.text;
     }
 
-    if (sc?.turnComplete && pcmChunks.length > 0) {
-      const wav = pcm16ToWav(Buffer.concat(pcmChunks), 24000);
-      const spokenText = transcript.trim();
-      pcmChunks = [];
-      transcript = '';
+    if (sc?.turnComplete) {
+      if (pcmChunks.length > 0) {
+        const wav = pcm16ToWav(Buffer.concat(pcmChunks), 24000);
+        const spokenText = transcript.trim();
+        pcmChunks = [];
+        transcript = '';
 
-      console.log(`  [Avatar]: ${spokenText || '(audio clip)'}`);
-      await callBridge(bridgeUrl, 'POST', '/api/agent/perform', {
-        mode: 'queue',
-        speech: {
-          text: spokenText,
-          audioBase64: wav.toString('base64'),
-          audioMime: 'audio/wav',
-        },
-      });
-      finishTurn();
+        console.log(`  [Avatar]: ${spokenText || '(audio clip)'}`);
+        await callBridge(bridgeUrl, 'POST', '/api/agent/perform', {
+          mode: 'queue',
+          speech: {
+            text: spokenText,
+            audioBase64: wav.toString('base64'),
+            audioMime: 'audio/wav',
+          },
+        });
+        finishTurn();
+      } else {
+        pcmChunks = [];
+        transcript = '';
+        finishTurn();
+      }
     }
   });
 

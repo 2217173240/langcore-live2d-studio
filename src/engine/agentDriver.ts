@@ -52,6 +52,10 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+function sanitizeDurationSec(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 function decodeBase64ToObjectUrl(base64: string, mime: string): string {
   const cleaned = base64.includes(',') ? base64.slice(base64.indexOf(',') + 1) : base64;
   const binary = atob(cleaned);
@@ -476,103 +480,121 @@ export class AgentDriverEngine {
     const seq = ++this.clipSeq;
     this.startingClip = true;
     const { requestId, payload, allowAudio, allowRecord } = queued;
+    let clip: ActiveClip | null = null;
 
-    // Apply declarative character, expression and prop updates immediately
-    if (payload.characterId) {
-      this.hooks.onCharacter?.(payload.characterId);
-    }
-    if (payload.expression) {
-      this.hooks.onExpression?.(payload.expression);
-    }
-    if (payload.props && Object.keys(payload.props).length > 0) {
-      this.hooks.onProps?.(payload.props);
-      window.setTimeout(() => this.notifyCapabilitiesChanged(), 60);
-    }
-
-    // Build viseme timeline asynchronously if speech text is provided
-    let visemeTimeline: VisemeTimeline | null = null;
-    if (payload.speech?.text && payload.speech.text.trim().length > 0) {
-      try {
-        visemeTimeline = await buildVisemeTimeline(
-          payload.speech.text,
-          payload.speech.rate ?? 1
-        );
-      } catch {
-        visemeTimeline = null;
+    try {
+      // Apply declarative character, expression and prop updates immediately
+      if (payload.characterId) {
+        this.hooks.onCharacter?.(payload.characterId);
       }
-      // Guard against interrupt/dispose while awaiting pinyin/viseme build
-      if (this.disposed || seq !== this.clipSeq) return;
-    }
+      if (payload.expression) {
+        this.hooks.onExpression?.(payload.expression);
+      }
+      if (payload.props && Object.keys(payload.props).length > 0) {
+        this.hooks.onProps?.(payload.props);
+        window.setTimeout(() => this.notifyCapabilitiesChanged(), 60);
+      }
 
-    const keyframes = payload.keyframes ?? [];
-    const kfDur = getKeyframesDurationSec(keyframes);
-    const visemeDur = visemeTimeline ? visemeTimeline.totalMs / 1000 : 0;
-    const explicitDur = Math.max(
-      payload.durationSec ?? 0,
-      payload.speech?.durationSec ?? 0
-    );
-    const initialDur = Math.max(kfDur, visemeDur, explicitDur, 0.25);
+      // Build viseme timeline asynchronously if speech text is provided
+      let visemeTimeline: VisemeTimeline | null = null;
+      if (payload.speech?.text && payload.speech.text.trim().length > 0) {
+        const speechRate =
+          typeof payload.speech.rate === 'number' &&
+          Number.isFinite(payload.speech.rate) &&
+          payload.speech.rate > 0
+            ? payload.speech.rate
+            : 1;
+        try {
+          visemeTimeline = await buildVisemeTimeline(
+            payload.speech.text,
+            speechRate
+          );
+        } catch {
+          visemeTimeline = null;
+        }
+        // Guard against interrupt/dispose while awaiting pinyin/viseme build
+        if (this.disposed || seq !== this.clipSeq) return;
+      }
 
-    const hasExplicitHeadKeyframes = keyframes.some(
-      (kf) =>
-        kf.params &&
-        ('ParamAngleX' in kf.params || 'ParamAngleY' in kf.params || 'ParamAngleZ' in kf.params)
-    );
-    const hasExplicitEyeKeyframes = keyframes.some(
-      (kf) =>
-        kf.params &&
-        ('ParamEyeLOpen' in kf.params || 'ParamEyeROpen' in kf.params)
-    );
+      const keyframes = payload.keyframes ?? [];
+      const kfDur = getKeyframesDurationSec(keyframes);
+      const visemeDur = visemeTimeline ? visemeTimeline.totalMs / 1000 : 0;
+      const explicitDur = Math.max(
+        sanitizeDurationSec(payload.durationSec),
+        sanitizeDurationSec(payload.speech?.durationSec)
+      );
+      const initialDur = Math.max(kfDur, visemeDur, explicitDur, 0.25);
 
-    const clip: ActiveClip = {
-      seq,
-      requestId,
-      payload,
-      allowAudio,
-      allowRecord,
-      startedAtMs: performance.now(),
-      durationSec: initialDur,
-      visemeTimeline,
-      hasExplicitHeadKeyframes,
-      hasExplicitEyeKeyframes,
-      audioEl: null,
-      audioCtx: null,
-      analyser: null,
-      analyserBuf: null,
-      audioObjectUrl: null,
-      audioEnded: false,
-      recorder: null,
-      recordChunks: [],
-      recordSpec: allowRecord && payload.record ? payload.record : null,
-    };
+      const hasExplicitHeadKeyframes = keyframes.some(
+        (kf) =>
+          kf.params &&
+          ('ParamAngleX' in kf.params || 'ParamAngleY' in kf.params || 'ParamAngleZ' in kf.params)
+      );
+      const hasExplicitEyeKeyframes = keyframes.some(
+        (kf) =>
+          kf.params &&
+          ('ParamEyeLOpen' in kf.params || 'ParamEyeROpen' in kf.params)
+      );
 
-    this.blendOutParams = null;
-    this.blendOutRemaining = 0;
-    this.smoothedMouth = { ...VISEME_SHAPES.REST };
-    this.smoothedRms = 0;
-    this.active = clip;
-    this.startingClip = false;
+      clip = {
+        seq,
+        requestId,
+        payload,
+        allowAudio,
+        allowRecord,
+        startedAtMs: performance.now(),
+        durationSec: initialDur,
+        visemeTimeline,
+        hasExplicitHeadKeyframes,
+        hasExplicitEyeKeyframes,
+        audioEl: null,
+        audioCtx: null,
+        analyser: null,
+        analyserBuf: null,
+        audioObjectUrl: null,
+        audioEnded: false,
+        recorder: null,
+        recordChunks: [],
+        recordSpec: allowRecord && payload.record ? payload.record : null,
+      };
 
-    // Optional canvas recording (primary client only)
-    if (clip.recordSpec) {
-      this.startRecording(clip, clip.recordSpec);
-    }
+      this.blendOutParams = null;
+      this.blendOutRemaining = 0;
+      this.smoothedMouth = { ...VISEME_SHAPES.REST };
+      this.smoothedRms = 0;
+      this.active = clip;
 
-    // Optional audio playback + AnalyserNode RMS (primary client only)
-    let audioWarning: string | undefined;
-    if (allowAudio && (payload.speech?.audioUrl || payload.speech?.audioBase64)) {
-      audioWarning = await this.startClipAudio(clip, seq);
-      if (this.disposed || seq !== this.clipSeq || this.active !== clip) {
-        return;
+      // Optional canvas recording (primary client only)
+      if (clip.recordSpec) {
+        this.startRecording(clip, clip.recordSpec);
+      }
+
+      // Optional audio playback + AnalyserNode RMS (primary client only)
+      let audioWarning: string | undefined;
+      if (allowAudio && (payload.speech?.audioUrl || payload.speech?.audioBase64)) {
+        audioWarning = await this.startClipAudio(clip, seq);
+        if (this.disposed || seq !== this.clipSeq || this.active !== clip) {
+          return;
+        }
+      }
+
+      this.emitEvent('started', {
+        requestId,
+        queueLength: this.queue.length,
+        state: payload.speech ? 'speaking' : this.semanticState,
+        detail: audioWarning,
+      });
+    } catch (err) {
+      this.emitEvent('error', {
+        requestId,
+        detail: `Failed to start clip: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      this.startingClip = false;
+      if (!this.disposed && !this.active && this.queue.length > 0) {
+        void this.startClip(this.queue.shift()!);
       }
     }
-
-    this.emitEvent('started', {
-      requestId,
-      queueLength: this.queue.length,
-      state: payload.speech ? 'speaking' : this.semanticState,
-      detail: audioWarning,
-    });
   }
 
   private async startClipAudio(clip: ActiveClip, seq: number): Promise<string | undefined> {
@@ -612,6 +634,12 @@ export class AgentDriverEngine {
     });
 
     audioEl.addEventListener('ended', () => {
+      if (this.active === clip) {
+        clip.audioEnded = true;
+      }
+    });
+
+    audioEl.addEventListener('error', () => {
       if (this.active === clip) {
         clip.audioEnded = true;
       }
@@ -798,7 +826,13 @@ export class AgentDriverEngine {
     this.lastAppliedParams = frameApplied;
 
     // 4. Completion check
-    const audioStillRunning = Boolean(clip.audioEl && !clip.audioEnded && !clip.audioEl.ended);
+    const audioStillRunning = Boolean(
+      clip.audioEl &&
+      !clip.audioEnded &&
+      !clip.audioEl.ended &&
+      !clip.audioEl.error &&
+      !clip.audioEl.paused
+    );
     const timeFinished = elapsedSec >= clip.durationSec;
     if (timeFinished && !audioStillRunning) {
       this.finishActiveClip(clip);

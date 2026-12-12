@@ -546,6 +546,18 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         resolve();
       };
 
+      const cleanupAborted = () => {
+        if (aborted) return;
+        aborted = true;
+        wsStream.destroy();
+        void unlink(tmpTarget).catch(() => undefined);
+        resolve();
+      };
+      req.on('aborted', cleanupAborted);
+      res.on('close', () => {
+        if (!req.complete) cleanupAborted();
+      });
+
       req.on('data', (chunk: Buffer | string) => {
         if (aborted) return;
         const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
@@ -636,22 +648,45 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'no-store');
 
-    if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader)) {
-      const [startStr, endStr] = rangeHeader.replace(/^bytes=/, '').split('-');
-      const start = startStr ? Number.parseInt(startStr, 10) : 0;
-      const end = endStr ? Number.parseInt(endStr, 10) : stat.size - 1;
-      if (
-        !Number.isFinite(start) ||
-        !Number.isFinite(end) ||
-        start < 0 ||
-        end >= stat.size ||
-        start > end
-      ) {
-        res.statusCode = 416;
-        res.setHeader('Content-Range', `bytes */${stat.size}`);
-        res.end();
+    if (rangeHeader) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+      if (!match) {
+        sendJson(res, 400, { ok: false, error: 'Malformed Range header' });
         return;
       }
+      const [, startStr, endStr] = match;
+      if (startStr === '' && endStr === '') {
+        sendJson(res, 400, { ok: false, error: 'Malformed Range header' });
+        return;
+      }
+
+      let start: number;
+      let end: number;
+      if (startStr === '') {
+        const suffixLength = Number.parseInt(endStr, 10);
+        if (suffixLength <= 0 || stat.size === 0) {
+          res.statusCode = 416;
+          res.setHeader('Content-Range', `bytes */${stat.size}`);
+          res.end();
+          return;
+        }
+        start = suffixLength >= stat.size ? 0 : stat.size - suffixLength;
+        end = stat.size - 1;
+      } else {
+        start = Number.parseInt(startStr, 10);
+        if (start >= stat.size) {
+          res.statusCode = 416;
+          res.setHeader('Content-Range', `bytes */${stat.size}`);
+          res.end();
+          return;
+        }
+        end = endStr === '' ? stat.size - 1 : Math.min(Number.parseInt(endStr, 10), stat.size - 1);
+        if (end < start) {
+          sendJson(res, 400, { ok: false, error: 'Malformed Range header' });
+          return;
+        }
+      }
+
       res.statusCode = 206;
       res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
       res.setHeader('Content-Length', String(end - start + 1));
@@ -798,6 +833,11 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         props: payload.props
           ? { ...(cachedStatePatch?.props ?? {}), ...payload.props }
           : cachedStatePatch?.props,
+        params: payload.params
+          ? { ...(cachedStatePatch?.params ?? {}), ...payload.params }
+          : payload.state === 'idle'
+            ? undefined
+            : cachedStatePatch?.params,
         requestId,
       };
 
