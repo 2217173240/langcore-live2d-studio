@@ -17,7 +17,7 @@ const browser = await chromium.launch({
 });
 
 // Exercise the app's own preventDefault, rebuild and drawing paths.
-async function recover(canvas) {
+async function resetContext(canvas) {
   return canvas.evaluate(async el => {
     const gl = el.getContext('webgl2'), ext = gl.getExtension('WEBGL_lose_context');
     if (!ext) throw Error('No WEBGL_lose_context extension');
@@ -33,6 +33,13 @@ async function recover(canvas) {
     const restored = wait('webglcontextrestored');
     ext.restoreContext();
     await restored;
+  });
+}
+
+async function visibleFrame(canvas) {
+  return canvas.evaluate(async el => {
+    const gl = el.getContext('webgl2');
+    const advance = () => new Promise(requestAnimationFrame);
     const out = new Uint8Array(96 * 96 * 4);
     const start = performance.now();
     for (let attempt = 0; attempt < 100; ++attempt) {
@@ -44,6 +51,29 @@ async function recover(canvas) {
     }
     return { ink: false, error: gl.getError() };
   });
+}
+
+// Losing the GPU after a failed swap also evicts the last good rig. Its metadata alone is not a frame.
+async function failedSwap(page, canvas, lose) {
+  const back = page.getByRole('button', { name: '返回 语核酱' });
+  const failed = () => page.waitForEvent('requestfailed', req => req.url().endsWith('/rig.json'));
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.context().setOffline(true);
+  try {
+    await Promise.all([failed(), page.keyboard.press('m')]);
+    await back.waitFor();
+    if (lose) {
+      await Promise.all([failed(), resetContext(canvas)]);
+      await back.waitFor();
+      await page.context().setOffline(false);
+    }
+    await back.click();
+    await back.waitFor({ state: 'hidden' });
+    const frame = await visibleFrame(canvas);
+    assert.ok(frame.ink && !frame.error, 'Missing previous character after failed swap, context reset = ' + lose);
+  } finally {
+    await page.context().setOffline(false);
+  }
 }
 
 const checks = [];
@@ -68,9 +98,13 @@ try {
       await outfit.click();
       assert.equal(await outfit.getAttribute('aria-pressed'), 'true');
     }
-    const row = await recover(page.locator(sel));
+    const canvas = page.locator(sel);
+    await resetContext(canvas);
+    const row = await visibleFrame(canvas);
     await page.waitForTimeout(150);
     if (mode === 'manual') {
+      await failedSwap(page, canvas, false);
+      await failedSwap(page, canvas, true);
       row.preset = await motion.inputValue();
       row.held = await outfit.getAttribute('aria-pressed') === 'true';
       await page.keyboard.press('Control+z');

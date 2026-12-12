@@ -739,6 +739,10 @@ export class Live2DWebGLRenderer {
     this.state = emptyDrawState();
   }
 
+  public hasRig(manifest: RigManifest | null) {
+    return manifest !== null && this.manifest === manifest;
+  }
+
   private releaseRig(entry: CachedRigEntry): void {
     for (const part of entry.parts) this.gl.deleteTexture(part.texture);
     entry.mesh.dispose();

@@ -567,7 +567,6 @@ export function App() {
 
   // Session state machine: targetCharacterId is the requested pack; shownCharacterId tracks loaded rig
   const [targetCharacterId, setTargetCharacterId] = useState(initialQuery.charId);
-  const resumeLoadedRig = useRef<CharacterId | null>(null);
   const pendingSwitch = useRef<CharacterId | null>(null);
   const [shownCharacterId, setShownCharacterId] = useState<CharacterId | null>(null);
   const [contextRestoreTick, setContextRestoreTick] = useState(0);
@@ -1248,10 +1247,8 @@ export function App() {
 
   // Load or hot-swap active Live2D character rig
   useEffect(() => {
-    // A failed swap never replaced the renderer. Keep the old rig, edits and history intact.
-    const resume = resumeLoadedRig.current;
-    resumeLoadedRig.current = null;
-    if (resume === targetCharacterId && baseManifestRef.current?.packId === resume) return;
+    // Keep the previous rig after a failed swap only while its GPU resources still exist.
+    if (manifestRef.current?.packId === targetCharacterId && rendererRef.current?.hasRig(manifestRef.current)) return;
     const foundPack = findCharacterPack(targetCharacterId);
     if (!foundPack) {
       if (targetCharacterId !== DEFAULT_CHARACTER_ID) {
@@ -1286,7 +1283,7 @@ export function App() {
           data = augmentRigManifest(baseData, wearable);
           await renderer.loadRig(data, pack.render);
         }
-        if (signal.aborted || rendererRef.current !== renderer) return;
+        if (signal.aborted || !renderer.hasRig(data)) return;
 
         // Restoring a context rebuilds GPU resources, not the user's look or editing history.
         const prior = baseManifestRef.current;
@@ -1353,7 +1350,7 @@ export function App() {
       }
       if (
         cancelled ||
-        rendererRef.current !== renderer ||
+        !renderer.hasRig(next) ||
         baseManifestRef.current !== base ||
         targetCharacterIdRef.current !== base.packId
       ) {
@@ -3838,7 +3835,6 @@ export function App() {
               <button type="button" className="md3-interactive mt-2 mr-2 min-h-11 px-3 rounded-full cursor-pointer underline"
                 onClick={() => {
                   pendingSwitch.current = null;
-                  resumeLoadedRig.current = shownCharacterId;
                   setTargetCharacterId(shownCharacterId);
                   setLoadError(null);
                 }}>

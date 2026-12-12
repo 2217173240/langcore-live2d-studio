@@ -48,7 +48,7 @@ export class GuestActorRuntime {
     const { manifest } = await loadRigManifest(pack);
     if (this.disposed || seq !== this.loadSeq) return;
     await renderer.loadRig(manifest, pack.render);
-    if (this.disposed || seq !== this.loadSeq) return;
+    if (this.disposed || seq !== this.loadSeq || !renderer.hasRig(manifest)) return;
     this.physics.setExpressive(pack.render.expressive === true);
     this.physics.reset();
     this.ready = true;
