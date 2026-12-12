@@ -1,0 +1,8 @@
+Decompose this close-up of an anime character's head into 4 separate full-canvas registered layers for Live2D rigging of the front hair. Keep every layer at the exact original position, scale, line art and colors. Do not redraw or restyle anything that is visible in the original. 
+
+Layer 0: everything that is NOT front hair or side hair: background, back hair, the face with eyes, eyebrows and mouth, ears, head accessories, neck and clothes. Paint the forehead, eyebrows and temples complete in clean skin where the bangs covered them.
+Layer 1: the front bangs only: the top of the hair and all fringe strands falling over the forehead, plus the ahoge if there is one, painted complete up to the hair parting.
+Layer 2: the side hair on the viewer's left only: the lock of hair hanging down beside the face on the viewer's left, painted complete up to its root under the bangs, down to its tip.
+Layer 3: the side hair on the viewer's right only: the lock of hair hanging down beside the face on the viewer's right, painted complete up to its root under the bangs, down to its tip.
+
+Split along natural gaps between strand groups, never through the middle of a strand. Layers 1 to 3 must be transparent RGBA PNG with clean antialiased edges, no white halo, no checkerboard, and nothing from other layers. Stacked in order 0 to 3 they must reproduce the original image.
