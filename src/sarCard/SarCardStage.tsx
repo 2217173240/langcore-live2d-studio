@@ -30,6 +30,19 @@ import {
 import { deleteItem, downloadItem, getItem, imageFileToDataUrl, importFiles, listItems, onItemsChange, saveItem } from './sarWorkshopStore';
 import { SarLibraryPanel, type InUseSlot, type LibraryRepo, type LibraryTab } from './SarLibraryPanel';
 import { MAX_REPOS, fetchRepoCards, loadFavorites, loadRepos, normalizeRepo, saveFavorites, saveRepos } from './sarLibraryStore';
+import {
+  applySarLostPointerCapture,
+  applySarPointerCancel,
+  applySarPointerDown,
+  applySarPointerLeave,
+  applySarPointerMove,
+  applySarPointerUp,
+  createSarPointerState,
+  resetSarPointerState,
+  resolveSarKeyAction,
+  runSarVideoExport,
+  shouldApplyInitialSarItem,
+} from './sarCardInteraction';
 import './sarCard.css';
 
 const { sin, cos, PI, min, max, hypot } = Math;
@@ -175,13 +188,42 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   const playingRef = useRef(playing);
   playingRef.current = playing;
   const busyRef = useRef(false);
-  busyRef.current = busy !== null || video !== null;
+  const exportingRef = useRef(false);
+  const videoRef = useRef(video);
+  videoRef.current = video;
+  busyRef.current = exportingRef.current || busy !== null || video !== null;
   const uRef = useRef(0.046);
   const sarRef = useRef<SarRenderer | null>(null);
   const layersRef = useRef<SarLayers | null>(null);
   const spring = useRef<Spring>({ yaw: 0, vYaw: 0, pitch: 0, vPitch: 0, pull: 0, vPull: 0, px: 0, vPx: 0, py: 0, vPy: 0, scale: 1, vScale: 0 });
   const goal = useRef<Pose>({ ...REST });
-  const pointer = useRef({ hovering: false, dragging: false, down: null as null | [number, number, number], pressed: -9 });
+  const pointer = useRef(createSarPointerState());
+  const mountedRef = useRef(true);
+  const videoUrlRef = useRef<string | null>(null);
+  const openItemIdRef = useRef(openItemId);
+  openItemIdRef.current = openItemId;
+  const appliedOpenItemIdRef = useRef<string | null>(null);
+  const attemptedLocalIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const onBlur = () => resetSarPointerState(pointer.current);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      mountedRef.current = false;
+      window.removeEventListener('blur', onBlur);
+      if (videoUrlRef.current) {
+        URL.revokeObjectURL(videoUrlRef.current);
+        videoUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (busy !== null || video !== null) {
+      resetSarPointerState(pointer.current);
+    }
+  }, [busy, video]);
 
   const frame = useCallback((n: number, st: Pose, wink: number, c: Cfg = cfgRef.current, eff = effectRef.current) => {
     const sar = sarRef.current, layers = layersRef.current;
@@ -344,6 +386,10 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
 
   // Face art: rebuild frame / background / character when the pictures or plate text change.
   const fd = face.data;
+  const faceFitRef = useRef(fd.fit);
+  faceFitRef.current = fd.fit;
+  const faceTitleRef = useRef(fd.title);
+  faceTitleRef.current = fd.title;
   useEffect(() => {
     if (!ready) return;
     let stale = false;
@@ -352,12 +398,15 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
       .then(([background, frameImg, character]) => {
         const layers = layersRef.current, sar = sarRef.current;
         if (stale || !layers || !sar) return;
-        layers.setFace({ title: fd.title, rarity: fd.rarity, background, frame: frameImg, character, fit: fd.fit });
+        layers.setFace({ title: fd.title, rarity: fd.rarity, background, frame: frameImg, character, fit: faceFitRef.current });
         sar.upload('u_bg', layers.bg);
         sar.upload('u_fg', layers.fg);
         sar.upload('u_spec', layers.spec);
       })
-      .catch((e: unknown) => setMsg({ text: ws.imageFailed(e instanceof Error ? e.message : String(e)), at: 'lib' }));
+      .catch((e: unknown) => {
+        if (stale) return;
+        setMsg({ text: ws.imageFailed(e instanceof Error ? e.message : String(e)), at: 'lib' });
+      });
     return () => {
       stale = true;
     };
@@ -383,6 +432,9 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   }, []);
 
   const applyItem = useCallback((it: SarItem) => {
+    if (openItemIdRef.current) {
+      appliedOpenItemIdRef.current = openItemIdRef.current;
+    }
     const tag = it.kind === 'card' ? `card:${it.id}` : it.id;
     if (it.face) setFace({ id: tag, data: it.face });
     if (it.effect) {
@@ -394,15 +446,31 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   }, []);
 
   useEffect(() => {
-    if (!ready || !openItemId) return;
-    const remote = remoteItems.find((i) => i.id === openItemId);
+    if (!shouldApplyInitialSarItem({ ready, openItemId, appliedItemId: appliedOpenItemIdRef.current })) return;
+    const targetId = openItemId!;
+    const remote = remoteItems.find((i) => i.id === targetId);
     if (remote) {
+      appliedOpenItemIdRef.current = targetId;
       applyItem(remote);
       return;
     }
-    getItem(openItemId)
-      .then((it) => it && applyItem(it))
-      .catch(() => setMsg({ text: ws.storageFailed, at: 'lib' }));
+    if (attemptedLocalIdRef.current === targetId) return;
+    let stale = false;
+    getItem(targetId)
+      .then((it) => {
+        if (stale) return;
+        attemptedLocalIdRef.current = targetId;
+        if (!it) return;
+        appliedOpenItemIdRef.current = targetId;
+        applyItem(it);
+      })
+      .catch(() => {
+        if (stale) return;
+        setMsg({ text: ws.storageFailed, at: 'lib' });
+      });
+    return () => {
+      stale = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, openItemId, applyItem, remoteItems]);
 
@@ -462,7 +530,10 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
       return next;
     });
   useEffect(() => () => {
-    if (video) URL.revokeObjectURL(video.url);
+    if (video) {
+      URL.revokeObjectURL(video.url);
+      if (videoUrlRef.current === video.url) videoUrlRef.current = null;
+    }
   }, [video]);
 
   const cancelPanel = useCallback(() => {
@@ -476,22 +547,33 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     });
   }, []);
 
-  // Escape: close the topmost thing first.
+  // Escape: close the topmost thing first; ignore IME composition and block leaks while busy.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (busy !== null || dialog.current?.querySelector('dialog[open]')) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (video) setVideo(null);
-        else if (clean) setClean(false);
-        else if (panel) cancelPanel();
-        else if (libOpen && matchMedia('(max-width: 1023px)').matches) setLibOpen(false);
-        else onClose();
-      } else if (e.code === 'Space' && (e.target === dialog.current || e.target === document.body)) {
-        e.preventDefault();
-        setPlaying((v) => !v);
-      }
+      const action = resolveSarKeyAction({
+        key: e.key,
+        code: e.code,
+        isComposing: e.isComposing,
+        keyCode: e.keyCode,
+        repeat: e.repeat,
+        hasModifier: e.altKey || e.ctrlKey || e.metaKey,
+        hasNestedDialog: Boolean(dialog.current?.querySelector('dialog[open]')),
+        busy: exportingRef.current || busy !== null,
+        hasVideo: video !== null,
+        hasPanel: panel !== null,
+        hasNarrowLibrary: libOpen && matchMedia('(max-width: 1023px)').matches,
+        isClean: clean,
+        isStageKeyTarget: e.target === dialog.current || e.target === document.body,
+      });
+      if (action === 'ignore') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (action === 'close-video') setVideo(null);
+      else if (action === 'exit-clean') setClean(false);
+      else if (action === 'cancel-panel') cancelPanel();
+      else if (action === 'close-library') setLibOpen(false);
+      else if (action === 'close-stage') onClose();
+      else if (action === 'toggle-play') setPlaying((v) => !v);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
@@ -518,83 +600,136 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     }
   };
   const p = pointer.current;
+  const releaseCapture = (el: HTMLElement, pointerId: number) => {
+    try {
+      if (el.hasPointerCapture?.(pointerId)) {
+        el.releasePointerCapture(pointerId);
+      }
+    } catch {
+      /* capture already released */
+    }
+  };
   const onPointerMove = (e: React.PointerEvent) => {
     if (busyRef.current) return;
-    if (e.pointerType !== 'touch' || p.dragging) {
-      p.hovering = true;
+    if (applySarPointerMove(p, e.pointerId, e.pointerType)) {
       point(e);
     }
   };
-  const onPointerDown = (e: React.PointerEvent) => {
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (busyRef.current) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    p.dragging = p.hovering = true;
-    p.down = [e.clientX, e.clientY, performance.now()];
+    if (!applySarPointerDown(p, e.pointerId, e.clientX, e.clientY, performance.now(), e.pointerType, e.button)) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic pointer event without active pointer */
+    }
     point(e);
   };
-  const onPointerUp = (e: React.PointerEvent) => {
-    if (!p.dragging) return;
-    p.dragging = false;
-    if (p.down && hypot(e.clientX - p.down[0], e.clientY - p.down[1]) < 8 && performance.now() - p.down[2] < 280) {
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const res = applySarPointerUp(p, e.pointerId, e.pointerType, e.clientX, e.clientY, performance.now());
+    if (!res.handled) return;
+    releaseCapture(e.currentTarget, e.pointerId);
+    if (res.isTap) {
       spring.current.vPull += 7.5;
       spring.current.vScale += 0.42;
-      p.pressed = performance.now() / 1000;
     }
-    p.down = null;
-    if (e.pointerType === 'touch') p.hovering = false;
-    else point(e);
+    if (e.pointerType !== 'touch') point(e);
+  };
+  const onPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!applySarPointerCancel(p, e.pointerId)) return;
+    releaseCapture(e.currentTarget, e.pointerId);
+  };
+  const onLostPointerCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    applySarLostPointerCapture(p, e.pointerId);
   };
   const onPointerLeave = () => {
-    if (!p.dragging) p.hovering = false;
+    applySarPointerLeave(p);
   };
 
   const exportVideo = async () => {
-    if (busy !== null || !sarRef.current || !canvasRef.current) return;
+    if (exportingRef.current || busy !== null || !sarRef.current || !canvasRef.current) return;
+    exportingRef.current = true;
+    busyRef.current = true;
+    resetSarPointerState(pointer.current);
     setMsg(null);
-    setBusy(copy.preparing);
     const c = cfgRef.current;
+    const isAborted = () => !mountedRef.current || !sarRef.current || !canvasRef.current;
     const dims = { width: 1000, height: 1400, bitrate: 10_000_000 };
-    let output: import('mediabunny').Output | null = null;
-    try {
-      const mb = await import('mediabunny');
-      const codec = (await mb.canEncodeVideo('avc', dims).catch(() => false)) ? 'avc' : 'vp9';
-      const ext = codec === 'avc' ? 'mp4' : 'webm';
-      if (!('VideoEncoder' in window) || !(await mb.canEncodeVideo(codec, dims))) throw new Error(copy.noEncoder);
-      setFormat(`${ext.toUpperCase()} · 1000×1400 · 30 FPS`);
-      output = new mb.Output({
-        target: new mb.BufferTarget(),
-        format: codec === 'avc' ? new mb.Mp4OutputFormat({ fastStart: 'in-memory' }) : new mb.WebMOutputFormat(),
-      });
-      const src = new mb.CanvasSource(canvasRef.current, { codec, bitrate: dims.bitrate });
-      output.addVideoTrack(src, { frameRate: 30 });
-      await output.start();
-      const frames = Math.round(12000 / c.speed);
-      for (let i = 0; i < frames; i++) {
-        const n = i / frames;
-        frame(n, idle(n, c.angle), 0, c);
-        await src.add(i / 30, 1 / 30);
-        if (i % 4 === 0) {
-          setBusy(copy.rendering(Math.round((i / frames) * 100)));
-          await new Promise((f) => setTimeout(f, 0));
+
+    await runSarVideoExport({
+      isAborted,
+      labels: {
+        preparing: copy.preparing,
+        rendering: copy.rendering,
+        muxing: copy.muxing,
+      },
+      startSession: async () => {
+        const mb = await import('mediabunny');
+        if (isAborted()) return null;
+        const codec = (await mb.canEncodeVideo('avc', dims).catch(() => false)) ? 'avc' : 'vp9';
+        const ext = codec === 'avc' ? 'mp4' : 'webm';
+        const canEncode = 'VideoEncoder' in window && (await mb.canEncodeVideo(codec, dims).catch(() => false));
+        if (isAborted()) return null;
+        if (!canEncode) {
+          throw new Error(copy.noEncoder);
         }
-      }
-      setBusy(copy.muxing);
-      await output.finalize();
-      const buffer = (output.target as InstanceType<typeof mb.BufferTarget>).buffer;
-      if (!buffer) throw new Error('empty output');
-      const url = URL.createObjectURL(new Blob([buffer], { type: `video/${ext}` }));
-      setVideo({ url, ext, name: `${face.data.title || 'LangCore'}-SAR.${ext}` });
-    } catch (e) {
-      console.error(e);
-      setMsg({ text: copy.failed(e instanceof Error ? e.message : String(e)) });
-      try {
-        await output?.cancel();
-      } catch {
-        /* already closed */
-      }
-    } finally {
-      setBusy(null);
-    }
+        const canvas = canvasRef.current;
+        if (!canvas) return null;
+        setFormat(`${ext.toUpperCase()} · 1000×1400 · 30 FPS`);
+        const output = new mb.Output({
+          target: new mb.BufferTarget(),
+          format: codec === 'avc' ? new mb.Mp4OutputFormat({ fastStart: 'in-memory' }) : new mb.WebMOutputFormat(),
+        });
+        const src = new mb.CanvasSource(canvas, { codec, bitrate: dims.bitrate });
+        output.addVideoTrack(src, { frameRate: 30 });
+        try {
+          await output.start();
+        } catch (err) {
+          await output.cancel().catch(() => {});
+          throw err;
+        }
+        return {
+          ext,
+          frameCount: Math.round(12000 / c.speed),
+          addFrame: (i: number) => src.add(i / 30, 1 / 30),
+          finalize: async () => {
+            await output.finalize();
+            return (output.target as InstanceType<typeof mb.BufferTarget>).buffer;
+          },
+          cancel: () => output.cancel(),
+        };
+      },
+      renderFrame: (n) => frame(n, idle(n, c.angle), 0, c),
+      createObjectUrl: (buffer, ext) => {
+        const url = URL.createObjectURL(new Blob([buffer], { type: `video/${ext}` }));
+        videoUrlRef.current = url;
+        return url;
+      },
+      onBusy: (label) => {
+        if (mountedRef.current) setBusy(label);
+      },
+      onComplete: (url, ext) => {
+        if (!mountedRef.current) {
+          URL.revokeObjectURL(url);
+          if (videoUrlRef.current === url) videoUrlRef.current = null;
+          return;
+        }
+        const nextVideo = { url, ext, name: `${faceTitleRef.current || 'LangCore'}-SAR.${ext}` };
+        videoRef.current = nextVideo;
+        setVideo(nextVideo);
+      },
+      onError: (e) => {
+        console.error(e);
+        if (mountedRef.current) {
+          setMsg({ text: copy.failed(e instanceof Error ? e.message : String(e)) });
+        }
+      },
+      onFinally: () => {
+        exportingRef.current = false;
+        busyRef.current = videoRef.current !== null;
+        if (mountedRef.current) setBusy(null);
+      },
+    });
   };
 
   // ---------- workshop actions ----------
@@ -997,7 +1132,8 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
               onPointerMove={onPointerMove}
               onPointerDown={onPointerDown}
               onPointerUp={onPointerUp}
-              onPointerCancel={onPointerLeave}
+              onPointerCancel={onPointerCancel}
+              onLostPointerCapture={onLostPointerCapture}
               onPointerLeave={onPointerLeave}
             />
             {!ready && !msg && <p className="sar-loading">{copy.loading}…</p>}

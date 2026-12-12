@@ -4142,7 +4142,7 @@ export function App() {
 
   // Global keyboard-first studio shortcuts
   useEffect(() => {
-    if (isObsMode) return;
+    if (isObsMode || sarCardOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (privacyConfirmOpen) {
         if (e.key === 'Escape') {
@@ -4241,6 +4241,7 @@ export function App() {
     isObsMode,
     outfitAccessoryIds.length,
     privacyConfirmOpen,
+    sarCardOpen,
     shortcutsOpen,
     targetCharacterId,
   ]);
