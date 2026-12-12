@@ -50,9 +50,8 @@
 - **LangCore Tech（語核科技）/ Noumi について**：本作のキャラクターは **語核科技（LangCore Tech）** のマスコット「語核ちゃん」をもとに制作されています。AI エコシステムの詳細は [langcore.cn](https://langcore.cn/?s=misaka)（中国向け）または [noumi.ai](https://noumi.ai/?s=misaka)（グローバル向け）をご覧ください。
 
 <p align="center">
-  <a href="https://qm.qq.com/q/y1q9qcWsQa">
-    <img src="./qq-group.png" alt="QQグループ langcore-live2d-studio交流群 のQRコード、1137322972" width="280" />
-  </a>
+  <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="語核科技公式 WeChat インタビュー" width="64%" /></a>
+  <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./qq-group.png" alt="QQグループ langcore-live2d-studio交流群 のQRコード、1137322972" width="33%" /></a>
 </p>
 
 ---
@@ -144,18 +143,6 @@
 - **オンラインデモ**: https://langcore-live2d-studio.togetherconsider.workers.dev/?pkg=Misakago/langcore-live2d-package-template
 
 > サードパーティ GitHub リポジトリのコンテンツは各作者が管理しており、本プロジェクトは責任を負いません。サンドボックススクリプトはユーザーの明示的な承認後にのみ実行されます。
-
----
-
-## 技術解説
-
-**[zwil Pan（@myzwilpan）](https://x.com/myzwilpan)** による、47 レイヤーとゼロ SDK WebGL2 エンジンの解説に感謝します。映像と文章の権利は作者にあります。出典: **[我用 Nano Banana 3 拆的 47 层素材和 WebGL2 复刻了 Live2D 流程视频（附实测教程）](https://x.com/myzwilpan/status/2130981360412291566)**。
-
-21 秒（1080×1440、効果音、中国語ナレーション、口パク同期）。知覚マップ、レイヤー分解、描画順、髪の物理は、このリポジトリの実ピクセルとエンジンから計算されています。
-
-https://github.com/user-attachments/assets/b52fdd87-d044-4dc9-a3d8-21dd8c1dcb71
-
-[X の原文](https://x.com/myzwilpan/status/2130981360412291566)
 
 ---
 

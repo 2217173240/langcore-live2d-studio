@@ -50,20 +50,12 @@ A zero-SDK, browser-native WebGL2 Live2D Studio featuring **LangCore (语核酱)
 - **QQ group**: Join [langcore-live2d-studio交流群](https://qm.qq.com/q/y1q9qcWsQa) (1137322972).
 - **Discord**: https://discord.gg/8xuhXXWG8
 - **Official WeChat Feature (语核科技公众号专访)**: [48h 内全网数百万次围观，GitHub拿下 2k+ Stars！做出语核酱的大佬，竟然是我的同事？](https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA)
-- **Technical walkthrough by zwil Pan**: https://x.com/myzwilpan/status/2130981360412291566
 - **About LangCore / Noumi**: Inspired by the mascot of **LangCore Tech (语核科技)** — visit [langcore.cn](https://langcore.cn/?s=misaka&utm_source=github&utm_medium=readme) (China) or [noumi.ai](https://noumi.ai/?s=misaka&utm_source=github&utm_medium=readme) (Global) to explore the AI ecosystem behind her.
 - **Remake Quick FAQ**: Stuck on 503 quota, green-outfit matting, or eye artifacts? Read [docs/FAQ_REMAKE.md](./docs/FAQ_REMAKE.md).
 
 <p align="center">
-  <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA">
-    <img src="./docs/wechat-feature.jpg" alt="语核科技官方公众号专访：48h 内全网数百万次围观，GitHub拿下 2k+ Stars！做出语核酱的大佬，竟然是我的同事？" width="460" />
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://qm.qq.com/q/y1q9qcWsQa">
-    <img src="./docs/qq-group.png" alt="QR code for QQ group langcore-live2d-studio交流群, 1137322972" width="280" />
-  </a>
+  <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./docs/wechat-feature.jpg" alt="LangCore Tech interview on WeChat" width="64%" /></a>
+  <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./docs/qq-group.png" alt="QR code for QQ group langcore-live2d-studio交流群, 1137322972" width="33%" /></a>
 </p>
 
 ---
@@ -161,28 +153,6 @@ What the official template includes out of the box (`langcore.json`, schema v1):
 4. **Sandboxed Widget Plugin (`plugins/pomodoro-buddy/`)** — interactive Pomodoro timer running inside `<iframe sandbox="allow-scripts">` with strict CSP (`default-src 'none'`), explicit user permission consent, and a rate-limited `postMessage` RPC bridge.
 
 > **Third-Party Content Notice**: Third-party GitHub repositories are hosted and maintained by their respective authors. LangCore Live2D Studio is not responsible for third-party characters, accessories, or plugins. Sandboxed script plugins never auto-run from URLs and require explicit user approval.
-
----
-
-## Technical walkthrough
-
-Thanks to **[zwil Pan (@myzwilpan)](https://x.com/myzwilpan)** for this walkthrough of the 47-layer rig and the zero-SDK WebGL2 engine. The film and the write-up are theirs. Source: **[我用 Nano Banana 3 拆的 47 层素材和 WebGL2 复刻了 Live2D 流程视频（附实测教程）](https://x.com/myzwilpan/status/2130981360412291566)**.
-
-The 21-second piece (1080×1440, procedural sound, Chinese voice, real lip sync) is built on the open 47-layer parts. Perception maps, semantic colors, the layer explode, draw order, and the hair flick are computed from the real pixels and this engine. No editor.
-
-The post walks through seven steps:
-
-1. How Nano Banana 3 splits one sheet into 47 layers
-2. Perception maps recomputed from the local pixels
-3. A draw-order graph from real overlap
-4. Zero-copy WebGL2 alignment
-5. Audio and 30 fps lip sync
-6. Capture and visual QA pitfalls
-7. How to reproduce it, and the license
-
-https://github.com/user-attachments/assets/b52fdd87-d044-4dc9-a3d8-21dd8c1dcb71
-
-[Source on X](https://x.com/myzwilpan/status/2130981360412291566)
 
 ---
 

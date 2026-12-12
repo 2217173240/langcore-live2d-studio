@@ -50,9 +50,8 @@
 - **LangCore Tech (어핵과기) / Noumi 소개**: **어핵과기(LangCore Tech)** 마스코트 캐릭터를 기반으로 제작되었습니다. AI 제품 생태계는 [langcore.cn](https://langcore.cn/?s=misaka) (중국) 또는 [noumi.ai](https://noumi.ai/?s=misaka) (글로벌)에서 확인하실 수 있습니다.
 
 <p align="center">
-  <a href="https://qm.qq.com/q/y1q9qcWsQa">
-    <img src="./qq-group.png" alt="QQ 그룹 langcore-live2d-studio交流群 QR 코드, 1137322972" width="280" />
-  </a>
+  <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="어핵과기 공식 위챗 인터뷰" width="64%" /></a>
+  <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./qq-group.png" alt="QQ 그룹 langcore-live2d-studio交流群 QR 코드, 1137322972" width="33%" /></a>
 </p>
 
 ---
@@ -144,18 +143,6 @@
 - **온라인 데모**: https://langcore-live2d-studio.togetherconsider.workers.dev/?pkg=Misakago/langcore-live2d-package-template
 
 > 서드파티 GitHub 저장소 콘텐츠는 각 작성자가 관리하며, 본 프로젝트는 책임을 지지 않습니다. 샌드박스 스크립트 플러그인은 사용자의 명시적 승인 후에만 실행됩니다.
-
----
-
-## 기술 해설
-
-47개 레이어와 Zero-SDK WebGL2 엔진을 풀어 쓴 **[zwil Pan(@myzwilpan)](https://x.com/myzwilpan)** 님께 감사합니다. 영상과 글의 권리는 작성자에게 있습니다. 출처: **[我用 Nano Banana 3 拆的 47 层素材和 WebGL2 复刻了 Live2D 流程视频（附实测教程）](https://x.com/myzwilpan/status/2130981360412291566)**.
-
-21초(1080×1440, 효과음, 중국어 내레이션, 립싱크). 인식 맵, 레이어 분해, 그리기 순서, 머리카락 물리는 이 저장소의 실제 픽셀과 엔진으로 계산되었습니다.
-
-https://github.com/user-attachments/assets/b52fdd87-d044-4dc9-a3d8-21dd8c1dcb71
-
-[X 원문](https://x.com/myzwilpan/status/2130981360412291566)
 
 ---
 

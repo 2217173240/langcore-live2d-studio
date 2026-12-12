@@ -50,20 +50,12 @@
 - **QQ 群**：点击链接加入群聊【langcore-live2d-studio交流群】：https://qm.qq.com/q/y1q9qcWsQa （群号 1137322972）
 - **Discord**：https://discord.gg/8xuhXXWG8
 - **语核科技官方公众号专访**：[48h 内全网数百万次围观，GitHub拿下 2k+ Stars！做出语核酱的大佬，竟然是我的同事？](https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA)
-- **zwil Pan 的技术解读**：https://x.com/myzwilpan/status/2130981360412291566
 - **关于语核科技 / Noumi**：角色形象基于**语核科技（LangCore）**品牌形象「语核酱」创作，欢迎访问 [语核科技官网 (langcore.cn)](https://langcore.cn/?s=misaka&utm_source=github&utm_medium=readme) 或海外站 [Noumi (noumi.ai)](https://noumi.ai/?s=misaka&utm_source=github&utm_medium=readme) 了解背后的 AI 产品生态。
 - **新角色拆件 1 分钟避坑速查**：遇到 503 限额、绿衣抠图或眼部残线？先看 [FAQ_REMAKE.md](./FAQ_REMAKE.md)。
 
 <p align="center">
-  <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA">
-    <img src="./wechat-feature.jpg" alt="语核科技官方公众号专访：48h 内全网数百万次围观，GitHub拿下 2k+ Stars！做出语核酱的大佬，竟然是我的同事？" width="460" />
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://qm.qq.com/q/y1q9qcWsQa">
-    <img src="./qq-group.png" alt="QQ群 langcore-live2d-studio交流群 二维码，群号 1137322972" width="280" />
-  </a>
+  <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="语核科技官方公众号专访" width="64%" /></a>
+  <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./qq-group.png" alt="QQ群 langcore-live2d-studio交流群 二维码，群号 1137322972" width="33%" /></a>
 </p>
 
 ---
@@ -161,28 +153,6 @@
 4. **沙箱脚本小插件（`plugins/pomodoro-buddy/`）**：专注番茄钟互动挂件，运行在禁止 `allow-same-origin` 且注入严格 CSP（`default-src 'none'`）的隔离 `iframe` 中，需用户显式点击「信任并运行」授权后通过受控 `postMessage` RPC 驱动角色。
 
 > **第三方内容免责声明**：第三方 GitHub 仓库的角色、配饰与插件均由各自作者托管与维护，本项目不对第三方仓库内容负责；沙箱脚本插件绝不随 URL 静默执行，必须经用户二次授权后运行。
-
----
-
-## 技术解读
-
-感谢 **[zwil Pan（@myzwilpan）](https://x.com/myzwilpan)** 用这套 47 层部件和零 SDK WebGL2 引擎做的流程解读。影片和文章都是作者的。出处：**[我用 Nano Banana 3 拆的 47 层素材和 WebGL2 复刻了 Live2D 流程视频（附实测教程）](https://x.com/myzwilpan/status/2130981360412291566)**。
-
-成片 21 秒，1080×1440，带程序化音效、中文配音和口型同步。感知图、语义色块、47 层爆炸拆件、前后排序和甩发物理，都从真实像素和本仓库引擎算出来，没有进剪辑软件。
-
-文中按七步写下来：
-
-1. Nano Banana 3 怎样把一张图拆成 47 层
-2. 用本地像素反推感知通道图
-3. 用真实重叠算绘制顺序
-4. 零拷贝接上 WebGL2，对齐到像素
-5. 音效和 30 帧口型同步
-6. 录屏和视觉检查里踩到的坑
-7. 本地复现命令和开源协议
-
-https://github.com/user-attachments/assets/b52fdd87-d044-4dc9-a3d8-21dd8c1dcb71
-
-[X 原文](https://x.com/myzwilpan/status/2130981360412291566)
 
 ---
 
