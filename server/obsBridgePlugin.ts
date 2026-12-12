@@ -49,7 +49,7 @@ function attachObsBridge(server: MinimalServer): void {
     const parsed = new URL(req.url || '/ws/obs-mirror', 'http://localhost');
     const role = parsed.searchParams.get('role') === 'obs' ? 'obs' : 'studio';
     wss.handleUpgrade(req, socket, head, (ws) => {
-      core.handleWsConnection(ws, role);
+      core.handleWsConnection(ws, role, parsed.searchParams.get('view') === '1');
     });
   });
 

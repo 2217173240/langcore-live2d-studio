@@ -4,6 +4,7 @@ import {
   OBS_MIRROR_STALE_MS,
   OBS_STATUS_PATH,
   OBS_WS_PATH,
+  isObsView,
   type ObsBridgeMessage,
   type ObsBridgeRole,
   type ObsBridgeStatus,
@@ -29,7 +30,7 @@ export interface ObsBridgeCoreOptions {
 export interface ObsBridgeCore {
   getStatus(): ObsBridgeStatus;
   handleHttpRequest(req: IncomingMessage, res: ServerResponse): boolean;
-  handleWsConnection(ws: ObsWsLike, role: ObsBridgeRole): void;
+  handleWsConnection(ws: ObsWsLike, role: ObsBridgeRole, viewPatch?: boolean): void;
   dispose(): void;
 }
 
@@ -127,13 +128,7 @@ function isValidStageSnapshot(value: unknown): value is ObsStageSnapshot {
   if (!value || typeof value !== 'object') return false;
   const state = value as Record<string, unknown>;
   if (typeof state.characterId !== 'string' || !state.characterId) return false;
-  if (!state.view || typeof state.view !== 'object') return false;
-  const view = state.view as Record<string, unknown>;
-  return (
-    Number.isFinite(view.zoom) &&
-    Number.isFinite(view.panX) &&
-    Number.isFinite(view.panY)
-  );
+  return isObsView(state.view);
 }
 
 export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBridgeCore {
@@ -144,9 +139,48 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
   const obsClients = new Set<ObsWsLike>();
 
   let primaryStudio: ObsWsLike | null = null;
-  let cachedState: string | null = null;
+  const viewClients = new WeakSet<ObsWsLike>();
+  const deferred = new Set<ObsWsLike>();
+  let drainTimer: ReturnType<typeof setTimeout> | undefined;
+  let cachedState: ObsStageSnapshot | null = null;
+  let full: string | undefined;
+  let view: string | undefined;
   let cachedFrame: string | null = null;
   let frameAt = 0;
+
+  function latestSnapshot() {
+    return full ??= JSON.stringify({ type: 'state:sync', state: cachedState });
+  }
+
+  function clearView() {
+    clearTimeout(drainTimer);
+    drainTimer = undefined;
+    view = undefined;
+    deferred.clear();
+  }
+
+  // Retain only the latest framing for each slow client, including the final drag position.
+  function flushView() {
+    if (!view) return;
+    for (const client of deferred) {
+      if ((client.bufferedAmount ?? 0) > OBS_FRAME_BACKLOG_BYTES) continue;
+      safeSendRaw(client, viewClients.has(client) ? view : latestSnapshot());
+      deferred.delete(client);
+    }
+    if (deferred.size && !drainTimer) {
+      drainTimer = setTimeout(() => { drainTimer = undefined; flushView(); }, 33);
+    }
+  }
+
+  function selectStudio(client: ObsWsLike | null) {
+    primaryStudio = client;
+    cachedFrame = null;
+    if (client) {
+      clearView();
+      cachedState = null;
+      full = undefined;
+    }
+  }
 
   function getStatus(): ObsBridgeStatus {
     return {
@@ -169,17 +203,17 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
     for (const client of studioClients) {
       safeSend(client, {
         type: 'obs:status',
-        status: { ...base, isPrimary: client === primaryStudio },
+        status: { ...base, isPrimary: client === primaryStudio, ...(viewClients.has(client) && { viewPatch: true }) },
       });
     }
   }
 
-  function handleWsConnection(ws: ObsWsLike, role: ObsBridgeRole): void {
+  function handleWsConnection(ws: ObsWsLike, role: ObsBridgeRole, viewPatch = false): void {
+    if (viewPatch) viewClients.add(ws);
     if (role === 'studio') {
       const wasEmpty = studioClients.size === 0;
       studioClients.add(ws);
-      primaryStudio = ws;
-      cachedFrame = null;
+      selectStudio(ws);
       broadcastStatusToStudios();
       if (wasEmpty) {
         broadcast(JSON.stringify({ type: 'studio:connection', connected: true }));
@@ -187,7 +221,7 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
     } else {
       obsClients.add(ws);
       safeSend(ws, { type: 'studio:connection', connected: studioClients.size > 0 });
-      if (cachedState) safeSendRaw(ws, cachedState);
+      if (cachedState) safeSendRaw(ws, latestSnapshot());
       if (cachedFrame && performance.now() - frameAt <= OBS_MIRROR_STALE_MS) safeSendRaw(ws, cachedFrame);
       broadcastStatusToStudios();
     }
@@ -209,12 +243,27 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
       if (msg.type === 'state:sync') {
         if (!isValidStageSnapshot(msg.state)) return;
         if (primaryStudio !== ws) {
-          primaryStudio = ws;
-          cachedFrame = null;
+          selectStudio(ws);
           broadcastStatusToStudios();
         }
-        cachedState = encoded;
+        clearView();
+        if (cachedState && cachedState.characterId !== msg.state.characterId) cachedFrame = null;
+        cachedState = msg.state;
+        full = encoded;
         broadcast(encoded);
+        return;
+      }
+
+      if (msg.type === 'view:sync') {
+        if (!viewPatch || ws !== primaryStudio || !cachedState ||
+            msg.characterId !== cachedState.characterId || !isObsView(msg.view)) return;
+        const { zoom, panX, panY } = msg.view;
+        cachedState.view = { zoom, panX, panY };
+        cachedState.updatedAt = Date.now();
+        full = undefined;
+        view = JSON.stringify({ type: msg.type, characterId: msg.characterId, view: cachedState.view });
+        for (const client of obsClients) deferred.add(client);
+        flushView();
         return;
       }
 
@@ -227,9 +276,9 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
 
     const onDisconnect = () => {
       if (!studioClients.delete(ws) && !obsClients.delete(ws)) return;
+      deferred.delete(ws);
       if (primaryStudio === ws) {
-        primaryStudio = Array.from(studioClients).at(-1) ?? null;
-        cachedFrame = null;
+        selectStudio(Array.from(studioClients).at(-1) ?? null);
         if (!primaryStudio) broadcast(JSON.stringify({ type: 'studio:connection', connected: false }));
       }
       broadcastStatusToStudios();
@@ -276,6 +325,8 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
     studioClients.clear();
     obsClients.clear();
     primaryStudio = null;
+    clearView();
+    full = undefined;
     cachedState = null;
     cachedFrame = null;
   }

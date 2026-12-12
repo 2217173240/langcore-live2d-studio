@@ -197,6 +197,7 @@ import {
   resolveObsViewLock,
   type ObsBridgeMessage,
   type ObsBridgeStatus,
+  type ObsFramingView,
   type ObsLiveFrame,
   type ObsPartStateMap,
   type ObsStageSnapshot,
@@ -719,10 +720,9 @@ export function App() {
   const obsActivePresetParamsRef = useRef<Partial<ParamValues> | null>(null);
   const obsFinal = useLazyRef(createPoseBuffer).current;
   const obsControl = useLazyRef(createPoseBuffer).current;
-  const obsStateSyncSeqRef = useRef<number>(0);
+  const preparingSnapshot = useRef<Promise<WornAccessory[]> | null>(null);
   const obsStateApplySeqRef = useRef<number>(0);
   const obsSyncBackgroundTickerRef = useRef<(() => void) | null>(null);
-  const obsViewThrottleTimerRef = useRef<number | null>(null);
   const obsLastViewPushAtRef = useRef<number>(0);
   const obsLockViewRef = useRef<boolean>(false);
   const obsLockedViewRef = useRef<{ zoom: number; panX: number; panY: number } | null>(null);
@@ -2906,9 +2906,16 @@ export function App() {
     if (isObsMode) return;
     const sock = obsSocketRef.current;
     if (!sock) return;
-    const seq = ++obsStateSyncSeqRef.current;
-    const resolvedAccessories = await prepareAccessoriesForObsSync(wornAccessoriesRef.current);
-    if (seq !== obsStateSyncSeqRef.current) return;
+    const pending = preparingSnapshot.current = prepareAccessoriesForObsSync(wornAccessoriesRef.current);
+    let resolvedAccessories: WornAccessory[];
+    try {
+      resolvedAccessories = await pending;
+    } catch (error) {
+      if (preparingSnapshot.current === pending) preparingSnapshot.current = null;
+      throw error;
+    }
+    if (preparingSnapshot.current !== pending || obsSocketRef.current !== sock) return;
+    preparingSnapshot.current = null;
     const opts = renderOptionsRef.current;
     const syncedView =
       obsLockViewRef.current && obsLockedViewRef.current
@@ -2938,9 +2945,19 @@ export function App() {
 
   const pushObsSnapshotRef = useLatest(pushObsSnapshot);
 
+  const applyObsView = useCallback((view: ObsFramingView) => {
+    if (initialQuery.obsLockView) return;
+    const zoom = clampZoom(view.zoom);
+    const panX = clampPan(view.panX, zoom), panY = clampPan(view.panY, zoom);
+    setRenderOptions(prev =>
+      Math.abs(prev.zoom - zoom) < 1e-4 && Math.abs(prev.panX - panX) < 1e-4 && Math.abs(prev.panY - panY) < 1e-4
+        ? prev : { ...prev, zoom, panX, panY }
+    );
+  }, [initialQuery]);
+
   // Apply synced Studio snapshot on the OBS browser source side
   const applyObsSnapshot = useCallback(
-    async (state: ObsStageSnapshot) => {
+    async (state: ObsStageSnapshot, framing: { view: ObsFramingView }) => {
       if (!isObsMode) return;
       const seq = ++obsStateApplySeqRef.current;
 
@@ -3036,20 +3053,9 @@ export function App() {
           setWornAccessories(restored);
         }
       }
-      if (!initialQuery.obsLockView && state.view) {
-        const nextZoom = clampZoom(state.view.zoom);
-        const nextPanX = clampPan(state.view.panX, nextZoom);
-        const nextPanY = clampPan(state.view.panY, nextZoom);
-        setRenderOptions((prev) =>
-          Math.abs(prev.zoom - nextZoom) < 1e-4 &&
-          Math.abs(prev.panX - nextPanX) < 1e-4 &&
-          Math.abs(prev.panY - nextPanY) < 1e-4
-            ? prev
-            : { ...prev, zoom: nextZoom, panX: nextPanX, panY: nextPanY }
-        );
-      }
+      if (framing.view) applyObsView(framing.view);
     },
-    [initialQuery, isObsMode, loadGitHubPackageRepo]
+    [applyObsView, isObsMode, loadGitHubPackageRepo]
   );
 
   const applyObsSnapshotRef = useLatest(applyObsSnapshot);
@@ -3058,6 +3064,7 @@ export function App() {
   useEffect(() => {
     let cancelled = false;
     let sock: ObsBridgeSocket | null = null;
+    let received: Pick<ObsStageSnapshot, 'characterId' | 'view'> | undefined;
 
     async function initObsBridge() {
       if (!isLocalBridgeHost()) {
@@ -3090,7 +3097,8 @@ export function App() {
               obsCountRef.current = msg.status.obsCount;
               obsIsPrimaryRef.current = nextPrimary;
               setObsBridgeStatus(msg.status);
-              if (nextPrimary && msg.status.obsCount && (!prevPrimary || msg.status.obsCount > prevCount)) {
+              if (!nextPrimary && prevPrimary) preparingSnapshot.current = null;
+              if (nextPrimary && (!prevPrimary || (!msg.status.viewPatch && msg.status.obsCount > prevCount))) {
                 void pushObsSnapshotRef.current();
               }
               obsSyncBackgroundTickerRef.current?.();
@@ -3108,7 +3116,12 @@ export function App() {
               clearCamera();
             }
           } else if (msg.type === 'state:sync') {
-            void applyObsSnapshotRef.current(msg.state);
+            received = { characterId: msg.state.characterId, view: msg.state.view };
+            void applyObsSnapshotRef.current(msg.state, received);
+          } else if (msg.type === 'view:sync' && received?.characterId === msg.characterId) {
+            // An older asynchronous package/attachment load must finish with this framing.
+            received.view = msg.view;
+            if (targetCharacterIdRef.current === msg.characterId) applyObsView(msg.view);
           } else if (msg.type === 'frame:params') {
             obsRemoteFrameRef.current = msg.frame;
             obsLastFrameAtRef.current = performance.now();
@@ -3116,6 +3129,11 @@ export function App() {
         },
         (connected) => {
           if (cancelled) return;
+          if (!connected) {
+            received = undefined;
+            preparingSnapshot.current = null;
+            ++obsStateApplySeqRef.current;
+          }
           if (!isObsMode) {
             if (connected) {
               void pushObsSnapshotRef.current();
@@ -3155,7 +3173,7 @@ export function App() {
         clearObsSentAccessoryCache();
       }
     };
-  }, [clearCamera, isObsMode, cameraTracker]);
+  }, [applyObsView, clearCamera, isObsMode, cameraTracker]);
 
   // Push discrete Studio stage changes to the local OBS bridge cache/clients
   useEffect(() => {
@@ -3181,52 +3199,22 @@ export function App() {
   // When `obsLockView` is enabled, live framing changes are held back so Studio inspection zoom never moves OBS.
   useEffect(() => {
     if (isObsMode || !obsBridgeStatus.available || obsLockView) return;
-    if (obsCountRef.current === 0) {
-      if (obsViewThrottleTimerRef.current !== null) {
-        window.clearTimeout(obsViewThrottleTimerRef.current);
-      }
-      obsViewThrottleTimerRef.current = window.setTimeout(() => {
-        obsViewThrottleTimerRef.current = null;
-        obsLastViewPushAtRef.current = performance.now();
-        void pushObsSnapshot();
-      }, 250);
-      return () => {
-        if (obsViewThrottleTimerRef.current !== null) {
-          window.clearTimeout(obsViewThrottleTimerRef.current);
-          obsViewThrottleTimerRef.current = null;
-        }
-      };
-    }
-    const now = performance.now();
-    const elapsed = now - obsLastViewPushAtRef.current;
-    if (elapsed >= 33) {
-      obsLastViewPushAtRef.current = now;
-      void pushObsSnapshot();
-      return;
-    }
-    if (obsViewThrottleTimerRef.current !== null) {
-      window.clearTimeout(obsViewThrottleTimerRef.current);
-    }
-    obsViewThrottleTimerRef.current = window.setTimeout(() => {
-      obsViewThrottleTimerRef.current = null;
+    const wasPrimary = obsIsPrimaryRef.current;
+    const push = () => {
+      if (obsLockViewRef.current || (wasPrimary && !obsIsPrimaryRef.current)) return;
+      // A full snapshot reads the latest view after its async accessory conversion.
+      if (preparingSnapshot.current) return;
       obsLastViewPushAtRef.current = performance.now();
-      void pushObsSnapshot();
-    }, 33 - elapsed);
-    return () => {
-      if (obsViewThrottleTimerRef.current !== null) {
-        window.clearTimeout(obsViewThrottleTimerRef.current);
-        obsViewThrottleTimerRef.current = null;
+      if (!obsSocketRef.current?.sendView(targetCharacterIdRef.current, renderOptionsRef.current)) {
+        void pushObsSnapshot();
       }
     };
-  }, [
-    isObsMode,
-    obsBridgeStatus.available,
-    obsLockView,
-    pushObsSnapshot,
-    renderOptions.panX,
-    renderOptions.panY,
-    renderOptions.zoom,
-  ]);
+    const delay = obsCountRef.current ? 33 - (performance.now() - obsLastViewPushAtRef.current) : 250;
+    if (delay <= 0) return push();
+    const timer = window.setTimeout(push, delay);
+    return () => window.clearTimeout(timer);
+  }, [isObsMode, obsBridgeStatus.available, obsLockView, pushObsSnapshot,
+    renderOptions.zoom, renderOptions.panX, renderOptions.panY]);
 
   const activePackRef = useLatest(activePack);
 

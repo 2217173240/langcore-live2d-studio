@@ -5,12 +5,15 @@ import {
   OBS_STATUS_PATH,
   OBS_WS_PATH,
   encodeParamValues,
+  isObsView,
   paramsArrayChanged,
   type ObsBridgeMessage,
   type ObsBridgeRole,
   type ObsBridgeStatus,
   type ObsLiveFrame,
   type ObsStageSnapshot,
+  type ObsFramingView,
+  type ObsViewUpdate,
 } from '../types/obsBridge.ts';
 import type { ParamValues } from '../types/live2d.ts';
 import type { WornAccessory } from '../accessories/userAccessories.ts';
@@ -50,6 +53,10 @@ export class ObsBridgeSocket {
   private reconnectTimer: number | null = null;
   private retryDelayMs = 600;
   private latestPendingState: ObsStageSnapshot | null = null;
+  private viewPatch = false;
+  private owner: string | null = null;
+  private viewTimer?: number;
+  private latestView?: ObsViewUpdate;
   private readonly frames = Array.from({ length: 2 }, () => ({ params: [] as number[], control: [] as number[] }));
   private pending = 0;
   private lastPoseAt = -Infinity;
@@ -68,7 +75,7 @@ export class ObsBridgeSocket {
 
   private getWsUrl(): string {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${window.location.host}${OBS_WS_PATH}?role=${this.role}`;
+    return `${proto}//${window.location.host}${OBS_WS_PATH}?role=${this.role}&view=1`;
   }
 
   private connect(): void {
@@ -99,14 +106,21 @@ export class ObsBridgeSocket {
         }
         if (!parsed || typeof parsed.type !== 'string') return;
         // A newly attached source or promoted Studio needs a full frame immediately.
-        if (parsed.type === 'obs:status') this.lastPoseAt = -Infinity;
+        if (parsed.type === 'obs:status') {
+          if (!parsed.status || typeof parsed.status !== 'object') return;
+          this.lastPoseAt = -Infinity;
+          this.viewPatch = parsed.status.viewPatch === true && parsed.status.isPrimary === true;
+          if (!this.viewPatch) this.resetView();
+        }
+        if (parsed.type === 'view:sync' && (typeof parsed.characterId !== 'string' || !isObsView(parsed.view))) return;
         this.onMessage(parsed);
       });
 
       ws.addEventListener('close', () => {
-        if (this.ws === ws) {
-          this.ws = null;
-        }
+        if (this.ws !== ws) return;
+        this.ws = null;
+        this.viewPatch = false;
+        this.resetView();
         if (this.disposed) return;
         this.onConnectionChange?.(false);
         this.scheduleReconnect();
@@ -140,15 +154,50 @@ export class ObsBridgeSocket {
 
   public sendState(state: ObsStageSnapshot): void {
     if (this.disposed) return;
+    this.resetView();
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       try {
         this.ws.send(JSON.stringify({ type: 'state:sync', state }));
+        this.latestPendingState = null;
+        this.owner = state.characterId;
       } catch {
         this.latestPendingState = state;
       }
       return;
     }
     this.latestPendingState = state;
+  }
+
+  private resetView(): void {
+    window.clearTimeout(this.viewTimer);
+    this.viewTimer = undefined;
+    this.latestView = undefined;
+    this.owner = null;
+  }
+
+  /** False means the caller must publish a full snapshot (old bridge or new owner). */
+  public sendView(characterId: string, { zoom, panX, panY }: ObsFramingView): boolean {
+    if (!this.viewPatch || !this.isOpen() || this.owner !== characterId) return false;
+    this.latestView = { type: 'view:sync', characterId, view: { zoom, panX, panY } };
+    if (this.viewTimer === undefined) this.flushView();
+    return true;
+  }
+
+  private flushView(): void {
+    this.viewTimer = undefined;
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN || !this.latestView) return;
+    if (ws.bufferedAmount > OBS_FRAME_BACKLOG_BYTES) {
+      this.viewTimer = window.setTimeout(() => this.flushView(), 33);
+      return;
+    }
+    try {
+      ws.send(JSON.stringify(this.latestView));
+      this.latestView = undefined;
+    } catch {
+      // A reconnected Studio publishes a fresh snapshot.
+      ws.close();
+    }
   }
 
   /** Keep the previous delivered pose intact while preparing the next one. */
@@ -194,6 +243,7 @@ export class ObsBridgeSocket {
 
   public dispose(): void {
     this.disposed = true;
+    this.resetView();
     this.latestPendingState = null;
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);

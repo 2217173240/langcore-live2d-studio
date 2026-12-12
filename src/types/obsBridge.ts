@@ -33,6 +33,17 @@ export interface ObsFramingView {
   panY: number;
 }
 
+export interface ObsViewUpdate {
+  type: 'view:sync';
+  characterId: string;
+  view: ObsFramingView;
+}
+
+export function isObsView(value: unknown): value is ObsFramingView {
+  const v = value as Partial<ObsFramingView> | null;
+  return !!v && Number.isFinite(v.zoom) && Number.isFinite(v.panX) && Number.isFinite(v.panY);
+}
+
 export interface ObsPartStateMap {
   [partId: string]: {
     visible: boolean;
@@ -73,6 +84,8 @@ export interface ObsBridgeStatus {
   obsCount: number;
   /** True when this Studio connection is the active primary mirror source. */
   isPrimary?: boolean;
+  /** Advertised only on sockets that requested framing updates in the upgrade URL. */
+  viewPatch?: boolean;
 }
 
 export type ObsBridgeRole = 'studio' | 'obs';
@@ -81,6 +94,7 @@ export type ObsBridgeMessage =
   | { type: 'obs:status'; status: ObsBridgeStatus }
   | { type: 'studio:connection'; connected: boolean }
   | { type: 'state:sync'; state: ObsStageSnapshot }
+  | ObsViewUpdate
   | { type: 'frame:params'; frame: ObsLiveFrame };
 
 export type ObsDriverTier =
