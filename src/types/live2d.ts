@@ -46,7 +46,12 @@ export type ParamId =
   | 'ParamRibbonSway'
   | 'ParamTailSway'
   | 'ParamBustX'
-  | 'ParamBustY';
+  | 'ParamBustY'
+  | 'ParamLowerBite'
+  | 'ParamTongueUp'
+  | 'ParamLipPress'
+  | 'ParamMouthSmileL'
+  | 'ParamMouthSmileR';
 
 export type ParamGroupId = 'head' | 'eyes' | 'brows' | 'mouth' | 'body' | 'physics';
 
@@ -61,6 +66,7 @@ export interface ParamDefinition {
   step: number;
   unit?: string;
   readOnlyPhysics?: boolean;
+  expressiveOnly?: boolean;
 }
 
 export type ParamValues = Record<ParamId, number>;
@@ -352,7 +358,27 @@ export const PARAM_DEFINITIONS: ParamDefinition[] = [
   { id: 'ParamTailSway', label: 'Whale Tail', labelZh: '鲸鱼尾摆', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
   { id: 'ParamBustX', label: 'Bust Sway', labelZh: '胸部左右摇', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
   { id: 'ParamBustY', label: 'Bust Bounce', labelZh: '胸部上下摇', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
+  // Append only. Older OBS senders and receivers use the first 45 positions.
+  ...([
+    ['ParamLowerBite', 'Lower lip bite', '咬下唇'],
+    ['ParamTongueUp', 'Tongue lift', '抬舌'],
+    ['ParamLipPress', 'Lip press', '抿嘴'],
+    ['ParamMouthSmileL', 'Left smile', '左嘴角上扬'],
+    ['ParamMouthSmileR', 'Right smile', '右嘴角上扬'],
+  ] as const).map(([id, label, labelZh]): ParamDefinition => ({
+    id, label, labelZh, group: 'mouth', expressiveOnly: true, min: 0, max: 1, defaultValue: 0, step: 0.01,
+  })),
 ];
+
+const allKeys = PARAM_DEFINITIONS.map(def => def.id);
+const inputKeys = PARAM_DEFINITIONS.filter(def => !def.readOnlyPhysics).map(def => def.id);
+
+/** The source is a complete pose. Extension channels absent in an older frame stay neutral. */
+export function copyParams(out: ParamValues, src: ParamValues, controlOnly = false): ParamValues {
+  const keys = controlOnly ? inputKeys : allKeys;
+  for (let i = 0; i < keys.length; i++) out[keys[i]] = src[keys[i]] ?? 0;
+  return out;
+}
 
 export function createDefaultParams(): ParamValues {
   const out = {} as ParamValues;

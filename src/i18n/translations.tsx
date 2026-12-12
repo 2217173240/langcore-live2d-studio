@@ -252,6 +252,9 @@ export interface TranslationDict {
   loadRecovery: string;
   webglRecovery: string;
   retry: string;
+  feedbackButton: string;
+  speechTab: string;
+  speechTitle: string;
   errorDetails: string;
   backToCharacter: string;
   repoInvalid: string;
@@ -612,6 +615,9 @@ const ZH_CN: TranslationDict = {
   loadRecovery: "请检查网络后重试，也可以点左上角的头像换个角色。",
   webglRecovery: "舞台无法启动 WebGL 2。请开启浏览器硬件加速后重试，或换个浏览器打开。",
   retry: '重试',
+    feedbackButton: '框选提意见',
+    speechTab: '说话',
+    speechTitle: '语音朗读',
   errorDetails: "技术详情",
   backToCharacter: "返回 {name}",
   repoInvalid: "请输入 owner/repo 或完整的 GitHub 仓库链接。",
@@ -813,6 +819,8 @@ const ZH_CN: TranslationDict = {
     ParamTailSway: '鲸鱼尾摆',
     ParamBustX: '胸部左右摇',
     ParamBustY: '胸部上下摇',
+    ParamLowerBite: '咬下唇', ParamTongueUp: '抬舌', ParamLipPress: '抿嘴',
+    ParamMouthSmileL: '左嘴角上扬', ParamMouthSmileR: '右嘴角上扬',
   },
 };
 
@@ -1024,6 +1032,9 @@ const ZH_TW: TranslationDict = {
   loadRecovery: "請檢查網路後重試，也可以點左上角的頭像換個角色。",
   webglRecovery: "舞台無法啟動 WebGL 2。請開啟瀏覽器硬體加速後重試，或改用其他瀏覽器。",
   retry: '重試',
+    feedbackButton: '框選提意見',
+    speechTab: '說話',
+    speechTitle: '語音朗讀',
   errorDetails: "技術詳情",
   backToCharacter: "回到 {name}",
   repoInvalid: "請輸入 owner/repo 或完整的 GitHub 儲存庫連結。",
@@ -1225,6 +1236,8 @@ const ZH_TW: TranslationDict = {
     ParamTailSway: '鯨魚尾擺',
     ParamBustX: '胸部左右搖',
     ParamBustY: '胸部上下搖',
+    ParamLowerBite: '咬下唇', ParamTongueUp: '抬舌', ParamLipPress: '抿嘴',
+    ParamMouthSmileL: '左嘴角上揚', ParamMouthSmileR: '右嘴角上揚',
   },
 };
 
@@ -1436,6 +1449,9 @@ const EN: TranslationDict = {
   loadRecovery: "Check your connection and retry, or use the portrait at the top left to switch characters.",
   webglRecovery: "The stage could not start WebGL 2. Enable hardware acceleration and retry, or try another browser.",
   retry: 'Retry',
+    feedbackButton: 'Box feedback',
+    speechTab: 'Speak',
+    speechTitle: 'Voice readout',
   errorDetails: "Technical details",
   backToCharacter: "Back to {name}",
   repoInvalid: "Enter owner/repo or a full GitHub repository URL.",
@@ -1637,6 +1653,8 @@ const EN: TranslationDict = {
     ParamTailSway: 'Whale Tail',
     ParamBustX: 'Bust Sway',
     ParamBustY: 'Bust Bounce',
+    ParamLowerBite: 'Lower lip bite', ParamTongueUp: 'Tongue lift', ParamLipPress: 'Lip press',
+    ParamMouthSmileL: 'Left smile', ParamMouthSmileR: 'Right smile',
   },
 };
 
@@ -1848,6 +1866,9 @@ const JA: TranslationDict = {
   loadRecovery: "接続を確認して再試行するか、左上のアイコンから別のキャラを選んでください。",
   webglRecovery: "WebGL 2 を起動できません。ハードウェア アクセラレーションを有効にして再試行するか、別のブラウザをお試しください。",
   retry: '再試行',
+    feedbackButton: '範囲フィードバック',
+    speechTab: '話す',
+    speechTitle: '音声読み上げ',
   errorDetails: "技術情報",
   backToCharacter: "{name} に戻る",
   repoInvalid: "owner/repo または GitHub リポジトリの完全な URL を入力してください。",
@@ -2049,6 +2070,8 @@ const JA: TranslationDict = {
     ParamTailSway: 'クジラ尻尾',
     ParamBustX: '胸の横揺れ',
     ParamBustY: '胸の縦揺れ',
+    ParamLowerBite: '下唇を噛む', ParamTongueUp: '舌を上げる', ParamLipPress: '唇を結ぶ',
+    ParamMouthSmileL: '左口角を上げる', ParamMouthSmileR: '右口角を上げる',
   },
 };
 
@@ -2260,6 +2283,9 @@ const KO: TranslationDict = {
   loadRecovery: "연결을 확인한 후 다시 시도하거나 왼쪽 위의 프로필에서 다른 캐릭터를 선택하세요.",
   webglRecovery: "WebGL 2를 시작하지 못했습니다. 하드웨어 가속을 켜고 다시 시도하거나 다른 브라우저로 열어 보세요.",
   retry: '다시 시도',
+    feedbackButton: '영역 피드백',
+    speechTab: '말하기',
+    speechTitle: '음성 읽기',
   errorDetails: "기술 세부정보",
   backToCharacter: "{name}(으)로 돌아가기",
   repoInvalid: "owner/repo 또는 전체 GitHub 저장소 주소를 입력하세요.",
@@ -2461,6 +2487,8 @@ const KO: TranslationDict = {
     ParamTailSway: '고래 꼬리',
     ParamBustX: '가슴 좌우 흔들림',
     ParamBustY: '가슴 상하 흔들림',
+    ParamLowerBite: '아랫입술 물기', ParamTongueUp: '혀 올리기', ParamLipPress: '입술 다물기',
+    ParamMouthSmileL: '왼쪽 입꼬리 올리기', ParamMouthSmileR: '오른쪽 입꼬리 올리기',
   },
 };
 

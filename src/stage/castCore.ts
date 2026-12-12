@@ -1,5 +1,5 @@
 import type { CharacterId } from '../characters/types.ts';
-import type { ParamId, ParamValues, RenderOptions } from '../types/live2d.ts';
+import { copyParams, type ParamId, type ParamValues, type RenderOptions } from '../types/live2d.ts';
 
 /**
  * Stage cast: the main character plus up to MAX_GUESTS guest characters that share one stage.
@@ -193,6 +193,7 @@ const NEGATE_ON_MIRROR: readonly ParamId[] = [
 const SWAP_ON_MIRROR: ReadonlyArray<readonly [ParamId, ParamId]> = [
   ['ParamEyeLOpen', 'ParamEyeROpen'],
   ['ParamEyeLSmile', 'ParamEyeRSmile'],
+  ['ParamMouthSmileL', 'ParamMouthSmileR'],
   ['ParamBrowLY', 'ParamBrowRY'],
   ['ParamBrowLAngle', 'ParamBrowRAngle'],
   ['ParamBrowLForm', 'ParamBrowRForm'],
@@ -201,7 +202,7 @@ const SWAP_ON_MIRROR: ReadonlyArray<readonly [ParamId, ParamId]> = [
 
 /** Copy `src` into `out` with left/right motion mirrored. `out` must not alias `src`. */
 export function mirrorParams(src: ParamValues, out: ParamValues): ParamValues {
-  Object.assign(out, src);
+  copyParams(out, src);
   for (const id of NEGATE_ON_MIRROR) out[id] = -src[id];
   for (const [l, r] of SWAP_ON_MIRROR) {
     out[l] = src[r];

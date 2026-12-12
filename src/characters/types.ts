@@ -35,6 +35,8 @@ export interface CharacterRenderConfig {
     offsetY: number;
   };
   eyeGaze?: EyeGazeConfig;
+  /** Enable this pack's calibrated facial and secondary motion. */
+  expressive?: boolean;
 }
 
 export interface CharacterAvatarConfig {
@@ -87,6 +89,7 @@ export interface CharacterPack {
 
 /** Capabilities derived purely from a loaded rig's parts — never hardcoded per character. */
 export interface RigCapabilities {
+  readonly expressive?: boolean;
   readonly ledGlow: boolean;
   readonly whaleTail: boolean;
   readonly headFins: boolean;

@@ -156,7 +156,7 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
     assetBase,
     rigUrl: `${assetBase}/${rigFile}`,
     avatar: { candidates, badgeStyle },
-    render: { bangsShadow, eyeGaze },
+    render: { bangsShadow, eyeGaze, expressive: raw.render.expressive === true },
     props,
     license,
     i18n,

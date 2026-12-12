@@ -1,8 +1,9 @@
-import { parseRigManifest } from '../characters/parseRig';
+import { loadRigManifest } from '../characters/loadRigManifest';
 import type { CharacterPack } from '../characters/types';
 import { Live2DPhysicsEngine } from '../engine/physics';
 import { Live2DWebGLRenderer } from '../engine/webglRenderer';
 import {
+  copyParams,
   createDefaultParams,
   type ParamValues,
   type PhysicsConfig,
@@ -44,25 +45,11 @@ export class GuestActorRuntime {
     if (!renderer) return;
     const seq = ++this.loadSeq;
     this.ready = false;
-    const res = await fetch(pack.rigUrl);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const manifest = parseRigManifest(
-      (await res.json()) as unknown,
-      pack.id,
-      pack.remoteSource
-        ? {
-            assetBaseUrl: pack.remoteSource.assetBaseUrl,
-            maxParts: 128,
-            maxCanvasDim: 4096,
-          }
-        : undefined
-    );
+    const { manifest } = await loadRigManifest(pack);
     if (this.disposed || seq !== this.loadSeq) return;
     await renderer.loadRig(manifest, pack.render);
     if (this.disposed || seq !== this.loadSeq) return;
-    const parts: Record<string, { visible: boolean; opacity: number }> = {};
-    for (const p of manifest.parts) parts[p.id] = { visible: p.visible, opacity: p.opacity };
-    renderer.updatePartState(parts);
+    this.physics.setExpressive(pack.render.expressive === true);
     this.physics.reset();
     this.ready = true;
   }
@@ -89,12 +76,12 @@ export class GuestActorRuntime {
     let autoBlink = true;
     if (actor.linked) {
       if (actor.mirror) mirrorParams(frame, this.scratch);
-      else Object.assign(this.scratch, frame);
+      else copyParams(this.scratch, frame);
       if (lookAtCursor) {
         const shift = actor.offsetX * stageView.zoom;
         applyLookShift(this.scratch, actor.mirror ? -shift : shift);
       }
-      Object.assign(this.held, this.scratch);
+      copyParams(this.held, this.scratch);
       input = this.scratch;
       autoBlink = allowAutoBlink;
     }
