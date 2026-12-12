@@ -157,6 +157,7 @@ interface LoadedPart {
   basePositions: Float32Array;
   deformedPositions: Float32Array;
   uvs: Float32Array;
+  tailWeights?: Float64Array;
   /** Grid layout for point sampling (grip bindings). */
   grid: GripGridMesh;
   // Live per-frame shader outputs stored in-place (zero object/Map allocation)
@@ -223,6 +224,19 @@ class RigMesh {
     this.gl.deleteBuffer(this.uv);
     this.gl.deleteBuffer(this.index);
   }
+}
+
+// All tail layers measure distance from the same rest-pose spine. Keep full precision for shared edges.
+function tailWeights(base: Float32Array, spine: TailSpineMetrics) {
+  const out = new Float64Array(base.length / 2 * 3);
+  for (let i = 0, j = 0; i < base.length; i += 2) {
+    const projection = (base[i] - spine.rootX) * spine.dirX + (base[i + 1] - spine.rootY) * spine.dirY;
+    const s = Math.max(0, Math.min(1, projection / spine.maxProj));
+    out[j++] = s;
+    out[j++] = Math.sin(s * Math.PI * 1.15);
+    out[j++] = Math.pow(s, 1.55);
+  }
+  return out;
 }
 
 function smoothstep01(edge0: number, edge1: number, x: number): number {
@@ -1107,6 +1121,7 @@ export class Live2DWebGLRenderer {
     if (!part) return false;
     part.meta.bounds = { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h };
     part.grid = { ...part.grid, ...part.meta.bounds };
+    part.tailWeights = undefined;
     part.meta.pivot = [pivot[0], pivot[1]];
     part.rootX = pivot[0];
     part.rootY = pivot[1];
@@ -1668,13 +1683,48 @@ export class Live2DWebGLRenderer {
     }
   }
 
+  /** Evaluate each horizontal Bezier curve just once per grid column. Panels sample the parent field. */
+  private deformSkirt(part: LoadedPart, p: ParamValues, skirt?: PartRect): void {
+    const { basePositions: base, deformedPositions: dst, uvs } = part;
+    const stride = (part.grid.cols + 1) * 2, { bounds } = part.meta;
+    const hem = skirt ? skirt.y + Math.max(1, skirt.h) : 0;
+    const mult = part.isSkirtPanel ? 1 + part.hashPhase * 0.14 * 0.35 : 1;
+    const dx = this.skirtWarpDx, dy = this.skirtWarpDy;
+    for (let c = 0; c < stride; c += 2) {
+      const u = skirt ? Math.max(0, Math.min(1, (base[c] - skirt.x) / Math.max(1, skirt.w))) : uvs[c];
+      // The waist is fixed, and the second row moves only horizontally.
+      const x1 = evalBezierPath1D(u, dx[4], dx[5], dx[6], dx[7]);
+      const x2 = evalBezierPath1D(u, dx[8], dx[9], dx[10], dx[11]);
+      const x3 = evalBezierPath1D(u, dx[12], dx[13], dx[14], dx[15]);
+      const y2 = evalBezierPath1D(u, dy[8], dy[9], dy[10], dy[11]);
+      const y3 = evalBezierPath1D(u, dy[12], dy[13], dy[14], dy[15]);
+      for (let i = c; i < base.length; i += stride) {
+        const local = uvs[i + 1];
+        const v = skirt ? Math.max(0, Math.min(1, (base[i + 1] - skirt.y) / Math.max(1, skirt.h))) : local;
+        let x = base[i] + Math.fround(evalBezierPath1D(v, 0, x1, x2, x3)) * mult;
+        let y = base[i + 1] + Math.fround(evalBezierPath1D(v, 0, 0, y2, y3));
+        if (part.isBackLayer) {
+          const extra = Math.max(0, (base[i + 1] - hem) / Math.max(1, bounds.y + bounds.h - hem));
+          x += p.ParamSkirtSway * 14 * extra;
+          y -= Math.abs(p.ParamSkirtSway) * 3.5 * extra;
+        }
+        if (part.isSkirtRibbon) {
+          const tip = local * Math.sqrt(local);
+          x += p.ParamRibbonSway * 10 * tip;
+          y -= Math.abs(p.ParamRibbonSway) * 2.5 * tip;
+        }
+        this.evalBodyPointInPlace(x, y, part.isBackLayer ? 0.94 : 1.05, true);
+        dst[i] = this.tmpX;
+        dst[i + 1] = this.tmpY;
+      }
+    }
+  }
+
   private deformPart(part: LoadedPart, p: ParamValues, anchors: UnifiedRigAnchors): void {
     const role = part.role;
     const base = part.basePositions;
     const dst = part.deformedPositions;
     const uvs = part.uvs;
-    const b = part.meta.bounds;
-
     const ax = this.fAx;
     const ay = this.fAy;
     const bx = this.fBx;
@@ -1782,9 +1832,67 @@ export class Live2DWebGLRenderer {
     const rootX = part.rootX;
     const rootY = part.rootY;
     const strandLag = part.hashPhase * 0.14;
-    const tailSpine = anchors.tailSpine;
+    if (role === PartRole.SKIRT_PLEATED || (role === PartRole.CLOTH_SWAY && anchors.skirt)) {
+      this.deformSkirt(part, p, role === PartRole.CLOTH_SWAY ? anchors.skirt : undefined);
+      return;
+    }
+    if (role === PartRole.FACE_EXTRA) {
+      for (let i = 0; i < base.length; i += 2) {
+        this.applyHeadTransformInPlace(base[i], base[i + 1], 0.45, 0.38, 0.05);
+        dst[i] = this.tmpX;
+        dst[i + 1] = this.tmpY;
+      }
+      return;
+    }
+    if (role === PartRole.WHALE_TAIL) {
+      const spine = anchors.tailSpine;
+      const weights = part.tailWeights ??= tailWeights(base, spine);
+      const sway = p.ParamTailSway;
+      const mid = sway * 22 + bx * 8, tip = sway * 40 - bx * 10;
+      const rotation = -sway * 0.14 + bx * 0.06;
+      const amplitude = 2.6 + Math.abs(sway) * 5.5;
+      for (let i = 0, j = 0; i < base.length; i += 2) {
+        const s = weights[j++], wave = weights[j++], falloff = weights[j++];
+        const travel = this.fTailTravelActive ? Math.sin(s * Math.PI * 1.75 - timeSec * 2.1) * amplitude * s : 0;
+        const across = mid * wave + tip * falloff + travel;
+        const along = -Math.abs(sway) * 6.5 * falloff + (breath - 0.5) * 3.5 * s;
+        const x = base[i] + (spine.perpX * across + spine.dirX * along);
+        const y = base[i + 1] + (spine.perpY * across + spine.dirY * along);
+        this.rotate2DInPlace(x, y, spine.rootX, spine.rootY, rotation * Math.min(1, s * 1.35));
+        this.evalBodyPointInPlace(this.tmpX, this.tmpY, 0.92, true);
+        dst[i] = this.tmpX;
+        dst[i + 1] = this.tmpY;
+      }
+      return;
+    }
 
     const side = isLeftPart ? anchors.left : anchors.right;
+    const stride = (part.grid.cols + 1) * 2;
+    // Shared row coordinates give every vertex on the strand the same flex and root weight.
+    if (role === PartRole.HAIR_BACK_STRAND || role === PartRole.HAIR_BANGS) {
+      const back = role === PartRole.HAIR_BACK_STRAND;
+      const parent = back ? anchors.back : anchors.bangs;
+      const phase = 1 + strandLag * (back ? 0.55 : 0.4);
+      const sway = p.ParamHairBack2 * 36 * phase;
+      for (let row = 0; row < base.length; row += stride) {
+        const y = base[row + 1];
+        const v = parent ? Math.max(0, Math.min(1, (y - parent.y) / Math.max(1, parent.h))) : uvs[row + 1];
+        const root = hairRootWeight(anchors.hairRoots, y, v);
+        const tip = back ? Math.pow(v, 1.6) : Math.pow(Math.max(0, (v - 0.18) / 0.82), 1.65);
+        const dx = back
+          ? p.ParamHairBack1 * 18 * phase * Math.sin(v * Math.PI * 0.88) + sway * tip
+          : p.ParamHairFront * 15 * tip * phase;
+        const lift = back ? Math.abs(sway) * 0.15 * tip : Math.abs(p.ParamHairFront) * 2.8 * tip;
+        for (let i = row; i < row + stride; i += 2) {
+          const spread = back ? (base[i] - this.fHeadBase0X) / 220 * breath * 5 * tip : 0;
+          this.applyHairTransformInPlace(base[i] + (dx + spread), y - lift, root,
+            back ? -0.45 : 0.88, back ? -0.32 : 0.82, back ? 0.04 : 0.05);
+          dst[i] = this.tmpX;
+          dst[i + 1] = this.tmpY;
+        }
+      }
+      return;
+    }
     if (role === PartRole.ARM_LIMB) {
       const arm = side.arm ?? part;
       const { rootX: sx, rootY: sy } = arm;
@@ -1796,12 +1904,15 @@ export class Live2DWebGLRenderer {
       const swing = (breath - 0.5) * 0.048 + (isLeftPart ? p.ParamArmL : p.ParamArmR) * 0.25;
       const angle = roll - p.ParamSkirtSway * 0.058 + (isLeftPart ? -swing : swing);
       const cos = Math.cos(angle), sin = Math.sin(angle);
-      for (let i = 0; i < base.length; i += 2) {
-        const v = Math.max(0, Math.min(1, (base[i + 1] - top) / Math.max(1, h)));
-        const x = base[i] + p.ParamRibbonSway * 9.5 * Math.pow(v, 1.65) - sx;
-        const y = base[i + 1] - sy;
-        dst[i] = this.tmpX + x * cos - y * sin;
-        dst[i + 1] = this.tmpY + x * sin + y * cos;
+      for (let row = 0; row < base.length; row += stride) {
+        const v = Math.max(0, Math.min(1, (base[row + 1] - top) / Math.max(1, h)));
+        const offset = p.ParamRibbonSway * 9.5 * Math.pow(v, 1.65);
+        const y = base[row + 1] - sy;
+        for (let i = row; i < row + stride; i += 2) {
+          const x = base[i] + offset - sx;
+          dst[i] = this.tmpX + x * cos - y * sin;
+          dst[i + 1] = this.tmpY + x * sin + y * cos;
+        }
       }
       return;
     }
@@ -1809,7 +1920,6 @@ export class Live2DWebGLRenderer {
     const sideParentTopY = hair.meta.bounds.y, sideParentH = Math.max(1, hair.meta.bounds.h);
     const fin = role === PartRole.HEAD_FIN && side.fin ? side.fin : part;
     const hat = !part.isBowHead && anchors.headdress ? anchors.headdress : part;
-    const skirt = anchors.skirt;
 
     const bustSoft = this.fBustActive && part.bustMode === BustMode.SOFT;
     let bustRigidDx = 0;
@@ -1859,42 +1969,11 @@ export class Live2DWebGLRenderer {
           this.evalBodyPointInPlace(x, y, 1.1, true);
           break;
         }
-        case PartRole.SKIRT_PLEATED: {
-          evalCubicWarpDeltaInto(u, v, this.skirtWarpDx, this.skirtWarpDy, this.warpOut);
-          x += this.warpOut[0];
-          y += this.warpOut[1];
-          this.evalBodyPointInPlace(x, y, 1.05, true);
-          break;
-        }
         case PartRole.CLOTH_SWAY: {
-          // Ride the EXACT unified 4x4 Bezier skirt cloth field so panels, gold trim,
-          // petticoats, apron, frills, and whale badge stay 100% locked with zero sliding!
-          if (skirt) {
-            const su = Math.max(0, Math.min(1, (bx0 - skirt.x) / Math.max(1, skirt.w)));
-            const sv = Math.max(0, Math.min(1, (by0 - skirt.y) / Math.max(1, skirt.h)));
-            evalCubicWarpDeltaInto(su, sv, this.skirtWarpDx, this.skirtWarpDy, this.warpOut);
-            const panelMult = part.isSkirtPanel ? 1 + strandLag * 0.35 : 1.0;
-            x += this.warpOut[0] * panelMult;
-            y += this.warpOut[1];
-            if (part.isBackLayer) {
-              const hem = skirt.y + Math.max(1, skirt.h);
-              const extraV = Math.max(0, (by0 - hem) / Math.max(1, b.y + b.h - hem));
-              x += p.ParamSkirtSway * 14 * extraV;
-              y -= Math.abs(p.ParamSkirtSway) * 3.5 * extraV;
-            }
-            if (part.isSkirtRibbon) {
-              const tipPow = v * Math.sqrt(v);
-              x += p.ParamRibbonSway * 10 * tipPow;
-              y -= Math.abs(p.ParamRibbonSway) * 2.5 * tipPow;
-            }
-          } else {
-            const midW = Math.sin(v * Math.PI * 0.85);
-            const tipPow = v * Math.sqrt(v);
-            x += p.ParamSkirtSway * (18 * midW + 26 * tipPow) + p.ParamRibbonSway * 8 * tipPow;
-            y -= Math.abs(p.ParamSkirtSway) * 5.2 * tipPow;
-          }
-          const depthScale = part.isBackLayer ? 0.94 : 1.05;
-          this.evalBodyPointInPlace(x, y, depthScale, true);
+          const tip = v * Math.sqrt(v);
+          x += p.ParamSkirtSway * (18 * Math.sin(v * Math.PI * 0.85) + 26 * tip) + p.ParamRibbonSway * 8 * tip;
+          y -= Math.abs(p.ParamSkirtSway) * 5.2 * tip;
+          this.evalBodyPointInPlace(x, y, part.isBackLayer ? 0.94 : 1.05, true);
           break;
         }
         case PartRole.STRAP: {
@@ -1949,37 +2028,6 @@ export class Live2DWebGLRenderer {
           this.evalBodyPointInPlace(this.tmpX, this.tmpY, 0.96, true);
           break;
         }
-        case PartRole.WHALE_TAIL: {
-          // Continuous 3-stage S-wave along the shared tail spine across base/mid_1/mid_2/fin_L/fin_R/glow
-          // (exact continuity at every overlapping pixel — zero seam, zero glow drift!)
-          const proj =
-            (x - tailSpine.rootX) * tailSpine.dirX + (y - tailSpine.rootY) * tailSpine.dirY;
-          const s = Math.max(0, Math.min(1, proj / tailSpine.maxProj));
-          const wave1 = Math.sin(s * Math.PI * 1.15);
-          const sTip = Math.pow(s, 1.55);
-          const travelingWave = this.fTailTravelActive
-            ? Math.sin(s * Math.PI * 1.75 - timeSec * 2.1) *
-              (2.6 + Math.abs(p.ParamTailSway) * 5.5) *
-              s
-            : 0;
-          const amp1 = (p.ParamTailSway * 22 + bx * 8.0) * wave1;
-          const amp2 = (p.ParamTailSway * 40 - bx * 10.0) * sTip;
-          const dispPerp = amp1 + amp2 + travelingWave;
-          const dispSpine = -Math.abs(p.ParamTailSway) * 6.5 * sTip + (breath - 0.5) * 3.5 * s;
-
-          x += tailSpine.perpX * dispPerp + tailSpine.dirX * dispSpine;
-          y += tailSpine.perpY * dispPerp + tailSpine.dirY * dispSpine;
-          const rotBase = -p.ParamTailSway * 0.14 + bx * 0.06;
-          this.rotate2DInPlace(
-            x,
-            y,
-            tailSpine.rootX,
-            tailSpine.rootY,
-            rotBase * Math.min(1, s * 1.35)
-          );
-          this.evalBodyPointInPlace(this.tmpX, this.tmpY, 0.92, true);
-          break;
-        }
         case PartRole.LOWER_BODY: {
           this.evalBodyPointInPlace(x, y, 0.98, false);
           break;
@@ -2028,23 +2076,6 @@ export class Live2DWebGLRenderer {
           this.applyHairTransformInPlace(x, y, hairRootWeight(anchors.hairRoots, by0, v), -0.45, -0.32, 0.04);
           break;
         }
-        case PartRole.HAIR_BACK_STRAND: {
-          // Unified global vertical coordinate gv across hair_back_core + _upper + _lower + sheen!
-          // Paired _upper/_lower strands share the exact same column phase -> zero horizontal tear!
-          const gv = anchors.back
-            ? Math.max(0, Math.min(1, (by0 - anchors.back.y) / Math.max(1, anchors.back.h)))
-            : v;
-          const midW = Math.sin(gv * Math.PI * 0.88);
-          const tipW = Math.pow(gv, 1.6);
-          const phaseScale = 1 + strandLag * 0.55;
-          const sway1 = p.ParamHairBack1 * 18 * phaseScale;
-          const sway2 = p.ParamHairBack2 * 36 * phaseScale;
-          const sideSpread = ((bx0 - this.fHeadBase0X) / 220) * breath * 5.0 * tipW;
-          x += sway1 * midW + sway2 * tipW + sideSpread;
-          y -= Math.abs(sway2) * 0.15 * tipW;
-          this.applyHairTransformInPlace(x, y, hairRootWeight(anchors.hairRoots, by0, gv), -0.45, -0.32, 0.04);
-          break;
-        }
         case PartRole.CAT_EAR:
         case PartRole.HEAD_FIN: {
           const sideSign = isLeftPart ? 1 : -1;
@@ -2086,10 +2117,6 @@ export class Live2DWebGLRenderer {
           this.applyHeadTransformInPlace(x, y, 0.42 * chinLock, 0.36 * chinLock, 0.055);
           break;
         }
-        case PartRole.FACE_EXTRA: {
-          this.applyHeadTransformInPlace(x, y, 0.45, 0.38, 0.05);
-          break;
-        }
         case PartRole.BLUSH: {
           x += (u - 0.5) * cheekPuff * 4.5;
           this.applyHeadTransformInPlace(x, y, 0.58, 0.52, 0.052);
@@ -2118,17 +2145,6 @@ export class Live2DWebGLRenderer {
           const parallaxX = 0.76 + ax * sideSign * 0.12;
           const rootWeight = hairRootWeight(anchors.hairRoots, by0, side.sideHair ? gv : 0);
           this.applyHairTransformInPlace(this.tmpX, this.tmpY, rootWeight, parallaxX, 0.76, 0.05);
-          break;
-        }
-        case PartRole.HAIR_BANGS: {
-          const gv = anchors.bangs
-            ? Math.max(0, Math.min(1, (by0 - anchors.bangs.y) / Math.max(1, anchors.bangs.h)))
-            : v;
-          const tipW = Math.pow(Math.max(0, (gv - 0.18) / 0.82), 1.65);
-          const phaseScale = 1 + strandLag * 0.4;
-          x += p.ParamHairFront * 15 * tipW * phaseScale;
-          y -= Math.abs(p.ParamHairFront) * 2.8 * tipW;
-          this.applyHairTransformInPlace(x, y, hairRootWeight(anchors.hairRoots, by0, gv), 0.88, 0.82, 0.05);
           break;
         }
         case PartRole.AHOGE: {
