@@ -1,6 +1,7 @@
 import { parseRigManifest } from '@studio/characters/parseRig';
 import { Live2DWebGLRenderer } from '@studio/engine/webglRenderer';
 import { Live2DPhysicsEngine } from '@studio/engine/physics';
+import * as runtimeTypes from '@studio/types/live2d';
 import { createDefaultParams, PARAM_DEFINITIONS, VOWEL_PRESETS } from '@inputs/types/live2d';
 
 const options = {
@@ -99,7 +100,9 @@ function layout(count, width, height) {
   return cells;
 }
 
-async function load({pack, rig}, {x, y, w, h}) {
+// Old engines expose normal objects, new ones also support a reusable pose buffer.
+const createRuntimeInput = Reflect.get(runtimeTypes, 'createPoseBuffer') ?? runtimeTypes.createDefaultParams;
+async function load({pack, rig}, {x, y, w, h}, runtime) {
   const el = document.createElement('canvas');
   el.style.cssText = 'position:absolute;left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px';
   document.body.append(el);
@@ -110,17 +113,17 @@ async function load({pack, rig}, {x, y, w, h}) {
   engine.setExpressive?.(pack.render?.expressive === true);
   return {
     id: pack.id, renderer, gl: el.getContext('webgl2'), w, h,
-    input: createDefaultParams(), engine,
+    input: runtime ? createRuntimeInput() : createDefaultParams(), engine,
     parts: manifest.parts.length,
   };
 }
 
 // Pin time only in the separate verification page, including tail and glint effects.
-window.verifyPoses = async ({packs, width, height}) => {
+window.verifyPoses = async ({packs, width, height, runtime}) => {
   const rows = [];
   let stamp = 1000;
   for (const pack of packs) {
-    const actor = await load(pack, {x:0, y:0, w:width, h:height});
+    const actor = await load(pack, {x:0, y:0, w:width, h:height}, runtime);
     const {renderer, input, gl} = actor;
     try {
       Object.defineProperty(performance, 'now', {value: () => stamp, configurable: true});
@@ -142,20 +145,26 @@ window.verifyPoses = async ({packs, width, height}) => {
   return rows;
 };
 
-window.runStage = async ({packs, width, height, frames, warmup, mode, profile, live}) => {
+window.runStage = async ({packs, width, height, frames, warmup, mode, profile, live, runtime, sync}) => {
   const cells = layout(packs.length, width, height);
-  const actors = await Promise.all(packs.map((p, i) => load(p, cells[i])));
+  const actors = await Promise.all(packs.map((p, i) => load(p, cells[i], runtime)));
   const context = actors[0].gl;
   const debug = context.getExtension('WEBGL_debug_renderer_info');
   const gpu = context.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : context.RENDERER);
   const active = mode === 'mixed' || mode === 'idle';
   const config = {...physics, enabled: active, breathEnabled: active, ledPulse: active};
+  const pixel = new Uint8Array(4);
   function draw(frame, step = 1 / 60) {
     for (let i = 0; i < actors.length; i++) {
       const a = actors[i];
       applyInput(a.input, frame + i * 17, mode);
       const params = a.engine.update(step, a.input, config, false);
       a.renderer.render(params, options);
+    }
+    // A callback is not a finished frame. Optionally require completion on every surface every tick.
+    if (sync) {
+      for (const { gl } of actors) gl.flush();
+      for (const { gl, w, h } of actors) gl.readPixels(w >> 1, h >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
     }
   }
   // rAF 的时间戳可能仍指向加载贴图前的帧。以回调实际执行的时刻统计主线程节奏。
@@ -195,7 +204,8 @@ window.runStage = async ({packs, width, height, frames, warmup, mode, profile, l
     if (mode === 'mixed' && before[i].sha256 === after[i].sha256) throw new Error('Frozen output: ' + id);
     return {id, parts, w, h, before: before[i], after: after[i], counts: counters?.[i]};
   });
-  const result = {gpu, frames, elapsedMs, submitMs: submitted - start, tiles};
+  const result = {gpu, frames, elapsedMs, submitMs: submitted - start, tiles,
+    inputFields: Object.keys(actors[0].input).length, poseBuffer: runtime && createRuntimeInput !== runtimeTypes.createDefaultParams};
   if (live) {
     const sorted = [...intervals].sort((a,b) => a-b);
     const percentile = p => sorted[Math.ceil(frames * p) - 1];

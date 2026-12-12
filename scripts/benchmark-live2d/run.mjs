@@ -10,7 +10,7 @@ import { parseArgs } from 'node:util';
 
 const { values: args } = parseArgs({ options: {
   base: {type:'string'}, candidate: {type:'string', default:'.'}, out: {type:'string'},
-  verify: {type:'boolean'}, uncapped: {type:'boolean'},
+  verify: {type:'boolean'}, uncapped: {type:'boolean'}, runtime: {type:'boolean'}, sync: {type:'boolean'},
   frames: {type:'string'}, pairs: {type:'string'}, quick: {type:'boolean'}, live: {type:'boolean'},
   size: {type:'string', default:'1920x1080'}, mode: {type:'string', default:'mixed'},
   parts: {type:'string'}, pack: {type:'string'}, catalog: {type:'string'},
@@ -86,7 +86,7 @@ const profiles = [];
 const system = {node:process.version, esbuild:version, platform:platform(), release:release(),
   cpu:cpus()[0]?.model, cores:cpus().length, totalmem:totalmem(), initialLoad:loadavg(), flags};
 const config = {width,height,mode:args.mode,frames,warmup,pairs,stepHz:args.live?'rAF':60,parts,packIds,inputs,
-  uncapped:!!args.uncapped,
+  uncapped:!!args.uncapped, runtime:!!args.runtime, sync:!!args.sync,
   scope:packs.length === 1 ? 'single rig' : 'distinct rigs tiled in one viewport',
   bundles:bundles.map(sha), harness:sha(Buffer.concat(['stage.js','run.mjs'].map(f=>readFileSync(join(here,f)))))};
 const errors = [];
@@ -113,13 +113,13 @@ async function measure(side, profiling) {
     await page.goto('http://127.0.0.1:' + server.address().port);
     await page.addScriptTag({content:Buffer.from(bundles[side]).toString()});
     if (args.verify) {
-      const hashes = await page.evaluate(opts => window.verifyPoses(opts), { packs, width, height });
+      const hashes = await page.evaluate(opts => window.verifyPoses(opts), { packs, width, height, runtime:!!args.runtime });
       assert.deepEqual(errors, []);
       return hashes;
     }
     const run = await page.evaluate(opts => window.runStage(opts), {
       packs,width,height,warmup,mode:args.mode,profile:profiling,frames:profiling ? 120 : frames,
-      live:!profiling && args.live,
+      live:!profiling && args.live, runtime:!!args.runtime, sync:!profiling && !!args.sync,
     });
     assert.deepEqual(errors, []);
     assert.equal(run.tiles.reduce((a,b) => a+b.w*b.h,0),width*height);
@@ -145,7 +145,7 @@ try {
     const mismatch = base.filter((r, i) => r.id !== candidate[i]?.id || r.sha256 !== candidate[i].sha256);
     const summary = { checked: base.length, mismatches: mismatch.map(r => r.id) };
     console.log(summary);
-    const verification = { width, height, inputs, packIds, parts, bundles: config.bundles, harness: config.harness };
+    const verification = { width, height, inputs, packIds, parts, runtime:!!args.runtime, bundles: config.bundles, harness: config.harness };
     writeFileSync(args.out, JSON.stringify({system, verification, summary, base, candidate}) + '\n', {flag:'wx'});
     assert.equal(candidate.length, base.length);
     assert.deepEqual(summary.mismatches, []);
@@ -168,6 +168,7 @@ try {
       const ms = runs.filter(r=>r.side===side).map(r=>r.elapsedMs).sort((a,b)=>a-b);
       const median = (ms[Math.floor((pairs-1)/2)] + ms[Math.floor(pairs/2)])/2;
       const timing = {medianMs:median,rangeMs:[ms[0],ms.at(-1)]};
+      timing.completedFramesPerSecond = frames*1000/median;
       if (args.live) {
         const samples = runs.filter(r=>r.side===side).map(r=>r.rAF);
         timing.lowestCallbacksHz = Math.min(...samples.map(s=>s.callbacksHz));
