@@ -5,11 +5,13 @@ import {
   VOWEL_PRESETS,
   type ExpressionPreset,
   type Live2DPartMeta,
+  type CharacterPack,
+  type PhysicsConfig,
   type ParamDefinition,
   type RigManifest,
 } from '../types/live2d';
 import { buildKitPrompt, buildRiggingPrompt } from './cubismPrompt';
-import { buildPoseChecks } from './poseChecks';
+import { buildPoseChecks, buildPoseGrid } from './poseChecks';
 import { writePsd, type PsdLayer } from './psdWriter';
 import { writeZip, type ZipEntry } from './zipWriter';
 
@@ -54,8 +56,14 @@ export interface ExportedPart {
   pivot: [number, number];
   /** Layer id whose alpha clips this one (Cubism clipping mask). */
   clipBy: string | null;
-  /** True for parts the studio hides by default (props). The converter gives each a show / hide parameter. */
+  /** The v0.1 converter interprets this as a request for a manual show/hide parameter. */
   hidden: boolean;
+  role: 'expression' | 'prop' | 'art';
+  sourceVisible: boolean;
+  sourceOpacity: number;
+  textureSize: [number, number];
+  attach?: CharacterPack['props'][number]['attach'];
+  grip?: Live2DPartMeta['grip'];
   suggestedMesh: { cols: number; rows: number };
 }
 
@@ -66,6 +74,28 @@ export interface CubismExportResult {
   prompt: string;
   layerCount: number;
   expressionCount: number;
+}
+
+/** The old converter uses hidden to create ParamShow switches. Eye/mouth alternates must stay parameter-driven. */
+export function describePart(
+  part: Live2DPartMeta, order: number, scale: number, textureSize: [number, number], attach?: ExportedPart['attach']
+): ExportedPart {
+  const { id, name, nameZh, group, bounds: b, pivot, clipBy, grip, visible, opacity, meshCols, meshRows } = part;
+  const expression = ALTERNATE_STATE_PART.test(id);
+  return {
+    id, name, nameZh, group, order, textureSize, attach,
+    bounds: {
+      x: Math.round(b.x * scale), y: Math.round(b.y * scale),
+      w: Math.max(1, Math.round(b.w * scale)), h: Math.max(1, Math.round(b.h * scale)),
+    },
+    pivot: [pivot[0] * scale, pivot[1] * scale],
+    clipBy: clipBy ?? null,
+    grip: grip && { part: grip.part, at: [grip.at[0] * scale, grip.at[1] * scale] },
+    sourceVisible: visible, sourceOpacity: opacity,
+    hidden: !visible && !expression,
+    role: expression ? 'expression' : attach || id.startsWith('prop_') ? 'prop' : 'art',
+    suggestedMesh: { cols: meshCols, rows: meshRows },
+  };
 }
 
 function round(v: number, digits = 4): number {
@@ -89,12 +119,19 @@ export function buildExpressionFile(preset: ExpressionPreset, defs: readonly Par
   return { Type: 'Live2D Expression', FadeInTime: 0.25, FadeOutTime: 0.25, Parameters: parameters };
 }
 
-async function decodeImage(src: string): Promise<ImageBitmap> {
+async function fetchTexture(src: string) {
   const res = await fetch(src);
   if (!res.ok) throw new Error(`Failed to load ${src} (HTTP ${res.status})`);
   const blob = await res.blob();
-  // Keep straight alpha so colour under transparent edge pixels survives into the PSD.
-  return createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  // Read only PNG's fixed-size IHDR for planning. Keep compressed blobs rather than all decoded textures.
+  const h = new DataView(await blob.slice(0, 24).arrayBuffer());
+  if (h.byteLength === 24 && h.getUint32(0) === 0x89504e47 && h.getUint32(4) === 0x0d0a1a0a && h.getUint32(12) === 0x49484452) {
+    return { blob, width: h.getUint32(16), height: h.getUint32(20) };
+  }
+  const bitmap = await createImageBitmap(blob);
+  const { width, height } = bitmap;
+  bitmap.close();
+  return { blob, width, height };
 }
 
 /** Reads texture pixels through WebGL, which (unlike a 2D canvas) does not premultiply them. */
@@ -154,7 +191,8 @@ function compositeOver(
   dst: Uint8Array,
   dstWidth: number,
   dstHeight: number,
-  layer: PsdLayer
+  layer: PsdLayer,
+  mask?: PsdLayer
 ): void {
   const src = layer.rgba;
   for (let y = 0; y < layer.height; y++) {
@@ -164,8 +202,14 @@ function compositeOver(
       const dx = layer.left + x;
       if (dx < 0 || dx >= dstWidth) continue;
       const si = (y * layer.width + x) * 4;
-      const sa = (src[si + 3] / 255) * layer.opacity;
+      let sa = (src[si + 3] / 255) * layer.opacity;
       if (sa <= 0) continue;
+      if (mask) {
+        const mx = dx - mask.left, my = dy - mask.top;
+        if (!mask.visible || mx < 0 || my < 0 || mx >= mask.width || my >= mask.height) continue;
+        sa *= mask.rgba[(my * mask.width + mx) * 4 + 3] / 255 * mask.opacity;
+        if (sa <= 0) continue;
+      }
       const di = (dy * dstWidth + dx) * 4;
       const da = dst[di + 3] / 255;
       const oa = sa + da * (1 - sa);
@@ -177,8 +221,8 @@ function compositeOver(
   }
 }
 
-function exportedParams(): ExportedParam[] {
-  return PARAM_DEFINITIONS.map((def) => ({
+function exportedParams(definitions: readonly ParamDefinition[]): ExportedParam[] {
+  return definitions.map((def) => ({
     id: def.id,
     name: def.label,
     nameZh: def.labelZh,
@@ -199,6 +243,8 @@ export interface CubismExportInput {
   manifest: RigManifest;
   characterName: string;
   locale: Locale;
+  pack?: Pick<CharacterPack, 'id' | 'props' | 'license' | 'render' | 'creator'>;
+  physics?: PhysicsConfig;
   /** Reports 0..1 while layers are being read. */
   onProgress?: (fraction: number) => void;
 }
@@ -209,18 +255,30 @@ export interface CubismExportInput {
  * script that fetches the VTube Studio conversion kit, and PROMPT.md for rigging by hand in Cubism Editor.
  */
 export async function exportCubismPackage(input: CubismExportInput): Promise<CubismExportResult> {
-  const { manifest, characterName, locale, onProgress } = input;
+  const { manifest, characterName, locale, onProgress, pack, physics } = input;
+  const render = pack?.render.expressive && physics?.expressive === false
+    ? { bangsShadow: pack.render.bangsShadow, expressive: false } : pack?.render;
+  const definitions = PARAM_DEFINITIONS.filter(d => !d.expressiveOnly || render?.expressive);
   const parts: Live2DPartMeta[] = [...manifest.parts].sort((a, b) => a.zIndex - b.zIndex);
   if (parts.length === 0) throw new Error('This rig has no parts to export');
-
-  const bitmaps = await Promise.all(parts.map((p) => decodeImage(p.src)));
+  if (pack && pack.id !== manifest.packId) throw new Error('Character metadata does not match the exported rig');
+  const props = new Map(pack?.props?.map(p => [p.id, p.attach]));
+  const index = new Map(parts.map((part, i) => [part.id, i]));
+  if (index.size !== parts.length) throw new Error('Duplicate PSD layer ID');
+  for (const { id, clipBy } of parts) {
+    if (clipBy && (id === clipBy || !index.has(clipBy))) throw new Error(`Invalid clipping mask ${clipBy} on ${id}`);
+  }
+  const textures: Awaited<ReturnType<typeof fetchTexture>>[] = [];
+  for (let i = 0; i < parts.length; i += 8) {
+    textures.push(...await Promise.all(parts.slice(i, i + 8).map(p => fetchTexture(p.src))));
+  }
 
   // Packs may ship textures at an integer multiple of the rig canvas (e.g. 3x), and a few parts at a
   // higher one (eyes at 10x). Export at the multiple that covers the most area; the rest is resampled.
   const areaByScale = new Map<number, number>();
   parts.forEach((p, i) => {
     if (p.bounds.w <= 0) return;
-    const s = Math.max(1, Math.min(8, Math.round(bitmaps[i].width / p.bounds.w)));
+    const s = Math.max(1, Math.min(8, Math.round(textures[i].width / p.bounds.w)));
     areaByScale.set(s, (areaByScale.get(s) ?? 0) + p.bounds.w * p.bounds.h);
   });
   let scale = 1;
@@ -233,67 +291,59 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
   }
   const docWidth = Math.round(manifest.canvasWidth * scale);
   const docHeight = Math.round(manifest.canvasHeight * scale);
+  if (docWidth > 30000 || docHeight > 30000) throw new Error('PSD canvas is limited to 30000 px');
 
-  const reader = new StraightAlphaReader();
   const layers: PsdLayer[] = [];
   const exportedParts: ExportedPart[] = [];
   const composite = new Uint8Array(docWidth * docHeight * 4);
+  const reader = new StraightAlphaReader();
 
   try {
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
-      const bitmap = bitmaps[i];
-      const width = Math.max(1, Math.round(part.bounds.w * scale));
-      const height = Math.max(1, Math.round(part.bounds.h * scale));
+      const bitmap = await createImageBitmap(textures[i].blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      const info = describePart(part, i, scale, [bitmap.width, bitmap.height], props.get(part.id));
+      const { x: left, y: top, w: width, h: height } = info.bounds;
       const exact = bitmap.width === width && bitmap.height === height;
-      const rgba = (exact ? reader.read(bitmap) : null) ?? readViaCanvas(bitmap, width, height);
-      bitmap.close();
+      let rgba: Uint8Array;
+      try {
+        rgba = (exact ? reader.read(bitmap) : null) ?? readViaCanvas(bitmap, width, height);
+      } finally {
+        bitmap.close();
+      }
 
-      const layer: PsdLayer = {
-        name: part.id,
-        left: Math.round(part.bounds.x * scale),
-        top: Math.round(part.bounds.y * scale),
-        width,
-        height,
-        rgba,
+      layers.push({
+        name: part.id, left, top, width, height, rgba,
+        // PSD2Live treats a hidden PSD layer as permanently disabled, even when keyed later.
+        // Keep every texture bindable. The merged preview and the state table describe rest.
         visible: true,
-        opacity: 1,
-      };
-      layers.push(layer);
-      const hidden = part.visible === false;
-      if (!hidden && !ALTERNATE_STATE_PART.test(part.id)) compositeOver(composite, docWidth, docHeight, layer);
-
-      exportedParts.push({
-        id: part.id,
-        name: part.name,
-        nameZh: part.nameZh,
-        group: part.group,
-        order: i,
-        bounds: { x: layer.left, y: layer.top, w: width, h: height },
-        pivot: [round(part.pivot[0] * scale, 1), round(part.pivot[1] * scale, 1)],
-        clipBy: part.clipBy ?? null,
-        hidden,
-        suggestedMesh: { cols: part.meshCols, rows: part.meshRows },
+        opacity: info.role === 'expression' && part.opacity === 0 ? 1 : part.opacity,
       });
+      exportedParts.push(info);
       onProgress?.((i + 1) / parts.length);
-      // Yield so the UI can repaint between large layers.
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
   } finally {
     reader.dispose();
   }
 
   const stem = safeFileStem(manifest.packId);
+  const shown = (i: number) => parts[i].visible && exportedParts[i].role !== 'expression';
+  for (const [i, layer] of layers.entries()) {
+    const mask = index.get(parts[i].clipBy ?? '');
+    if (shown(i) && (mask == null || shown(mask))) {
+      compositeOver(composite, docWidth, docHeight, layer, mask == null ? undefined : layers[mask]);
+    }
+  }
   const psd = writePsd({ width: docWidth, height: docHeight, layers, composite });
 
   const encoder = new TextEncoder();
   const json = (value: unknown) => encoder.encode(JSON.stringify(value, null, 2) + '\n');
-  const params = exportedParams();
+  const params = exportedParams(definitions);
 
   const expressions: Array<{ id: string; name: string; nameZh: string; file: string }> = [];
   const entries: ZipEntry[] = [{ path: `${stem}.psd`, data: psd }];
   for (const preset of EXPRESSION_PRESETS) {
-    const file = buildExpressionFile(preset, PARAM_DEFINITIONS);
+    const file = buildExpressionFile(preset, definitions);
     if (!file) continue;
     const path = `expressions/${preset.id}.exp3.json`;
     entries.push({ path, data: json(file) });
@@ -311,12 +361,19 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
   entries.push({
     path: 'parts.json',
     data: json({
+      schema: 2,
+      packId: manifest.packId,
+      rigVersion: manifest.version,
+      rigHash: manifest.contentHash,
+      license: pack?.license,
+      creator: pack?.creator,
       character: characterName,
       psd: `${stem}.psd`,
       canvas: { width: docWidth, height: docHeight },
       /** PSD pixels per studio rig unit; motion amounts in the prompt are in rig units. */
       scale,
       anchors,
+      rigUnits: { width: manifest.canvasWidth, height: manifest.canvasHeight, bust: manifest.bust, render, physics },
       parts: exportedParts,
     }),
   });
@@ -325,11 +382,15 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
     path: 'reference/vowels.json',
     data: json({
       note: 'Studio mouth poses per vowel, absolute parameter values (not offsets).',
-      vowels: VOWEL_PRESETS.map((v) => ({ id: v.id, kana: v.kana, params: v.params })),
+      vowels: VOWEL_PRESETS.map(({ id, kana, params }) => ({
+        id, kana, params: Object.fromEntries(definitions.filter(d => d.id in params).map(d => [d.id, params[d.id]])),
+      })),
     }),
   });
   entries.push({ path: 'reference/expressions.json', data: json({ expressions }) });
-  entries.push({ path: 'reference/pose-checks.json', data: json(buildPoseChecks(PARAM_DEFINITIONS)) });
+  entries.push({ path: 'reference/pose-checks.json', data: json(buildPoseChecks(definitions)) });
+  const grid = buildPoseGrid(definitions, [manifest.canvasWidth, manifest.canvasHeight], manifest.capabilities.ledGlow);
+  entries.push({ path: 'reference/poses-1960.json', data: encoder.encode(JSON.stringify(grid)) });
 
   const riggingPrompt = buildRiggingPrompt({
     locale,

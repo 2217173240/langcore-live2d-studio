@@ -4,7 +4,9 @@ The Studio helper source and instructions in this ZIP come from [LangCore Live2D
 
 Copyright © 2026 Misakago and LangCore Live2D Studio contributors.
 
-Keep `get-vts-kit.py`, `AGENTS.md`, `CLAUDE.md`, the Studio instructions in `PROMPT.md`, this notice and the [GNU AGPL v3 license](licenses/AGPL-3.0.txt) together when sharing the complete export. These Studio materials are supplied under AGPL-3.0-only, without warranty. Mark modifications with their dates. The [conversion kit](https://github.com/BEIzzI-awa/langcore-vts-kit) is a separate download governed by its own terms.
+Keep `get-vts-kit.py`, `check-vts.mjs`, `AGENTS.md`, `CLAUDE.md`, the Studio instructions in `PROMPT.md`, this notice and the [GNU AGPL v3 license](licenses/AGPL-3.0.txt) together when sharing the complete export. These Studio materials are supplied under AGPL-3.0-only, without warranty. Mark modifications with their dates. The [conversion kit](https://github.com/BEIzzI-awa/langcore-vts-kit) is a separate download governed by its own terms.
+
+2026-12-12: Added pose comparison inputs, attachment metadata, local PSD2Live binding (`bind-studio.py`) and the read-only VTS preflight. Retain these helper sources and this notice with the complete export. PSD2Live is a separate program and is not redistributed in this ZIP.
 
 The creator supplies the terms for original artwork and rig data separately. Check the [character credits](https://github.com/Misakago/langcore-live2d-studio/blob/main/public/characters/CREDITS.md) if the export uses a bundled character. Exporting a PSD or ZIP grants no additional rights to that artwork.
 

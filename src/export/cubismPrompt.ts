@@ -29,12 +29,12 @@ export const CUBISM_EXPORT_COPY: Record<
 > = {
   'zh-CN': {
     button: '导出到 VTS',
-    buttonTitle: '导出到 VTube Studio：分层 PSD、表情和给 AI 的规则（自动转换需要 Windows 电脑）',
+    buttonTitle: '导出 VTube Studio 建模材料与验收用例',
     working: '正在导出 PSD…',
     failed: '导出失败',
-    dialogTitle: '已导出，下一步交给你的 AI',
+    dialogTitle: '已导出建模材料',
     dialogBody: (layers, expressions) =>
-      `压缩包里有 ${layers} 层的 PSD、${expressions} 个表情文件、参数表和写给 AI 的规则（AGENTS.md）。在 Windows 电脑上解压，在那个文件夹里打开你的 AI 编程助手（Claude Code、Codex 等），把下面这段话发给它：它会下载转换工具 langcore-vts-kit、装好缺的组件，再把角色转成 VTube Studio 能加载的模型。自动转换只支持 Windows；其他系统可以用包里的 PSD 和 PROMPT.md 在 Cubism Editor 里手工绑定。`,
+      `解压后，在文件夹里打开编程助手并粘贴下方提示。包内含 ${layers} 层 PSD、${expressions} 个表情和复测用例。可用 Windows 转换工具、已有的 PSD2Live 3.8.2 或 Cubism Editor 继续绑定。成品须在 VTube Studio 实测。`,
     copy: '复制提示词',
     copied: '已复制',
     close: '关闭',
@@ -42,12 +42,12 @@ export const CUBISM_EXPORT_COPY: Record<
   },
   'zh-TW': {
     button: '匯出到 VTS',
-    buttonTitle: '匯出到 VTube Studio：分層 PSD、表情和給 AI 的規則（自動轉換需要 Windows 電腦）',
+    buttonTitle: '匯出 VTube Studio 建模素材與驗收案例',
     working: '正在匯出 PSD…',
     failed: '匯出失敗',
-    dialogTitle: '已匯出，下一步交給你的 AI',
+    dialogTitle: '已匯出建模素材',
     dialogBody: (layers, expressions) =>
-      `壓縮檔裡有 ${layers} 層的 PSD、${expressions} 個表情檔、參數表和寫給 AI 的規則（AGENTS.md）。在 Windows 電腦上解壓，在那個資料夾裡開啟你的 AI 程式助手（Claude Code、Codex 等），把下面這段話發給它：它會下載轉換工具 langcore-vts-kit、裝好缺少的元件，再把角色轉成 VTube Studio 能載入的模型。自動轉換只支援 Windows；其他系統可以用包裡的 PSD 和 PROMPT.md 在 Cubism Editor 裡手動綁定。`,
+      `解壓縮後，在資料夾裡開啟程式助手並貼上下方提示。壓縮檔含 ${layers} 層 PSD、${expressions} 個表情及測試案例。可用 Windows 轉換工具、已安裝的 PSD2Live 3.8.2 或 Cubism Editor 繼續綁定。成品須在 VTube Studio 實測。`,
     copy: '複製提示詞',
     copied: '已複製',
     close: '關閉',
@@ -55,12 +55,12 @@ export const CUBISM_EXPORT_COPY: Record<
   },
   en: {
     button: 'To VTS',
-    buttonTitle: 'Export for VTube Studio: layered PSD, expressions and rules for your AI (the automatic conversion needs a Windows PC)',
+    buttonTitle: 'Export rigging materials and pose checks for VTube Studio',
     working: 'Exporting PSD…',
     failed: 'Export failed',
-    dialogTitle: 'Exported. Hand the next step to your AI',
+    dialogTitle: 'Rigging materials exported',
     dialogBody: (layers, expressions) =>
-      `The archive holds a ${layers}-layer PSD, ${expressions} expression files, the parameter tables and the rules for your AI (AGENTS.md, written in Chinese). Unzip it on a Windows PC, open your AI coding assistant (Claude Code, Codex, ...) in that folder and send it the message below: it downloads the conversion kit (langcore-vts-kit), installs the missing components, then converts the character into a model VTube Studio can load. The automatic conversion is Windows-only; on other systems use the PSD and PROMPT.md to rig by hand in Cubism Editor.`,
+      `Unzip the folder and paste the prompt below into your coding assistant. It contains a ${layers}-layer PSD, ${expressions} expressions and pose checks. Finish rigging with the Windows kit, a local PSD2Live 3.8.2 installation or Cubism Editor, then test in VTube Studio.`,
     copy: 'Copy prompt',
     copied: 'Copied',
     close: 'Close',
@@ -68,12 +68,12 @@ export const CUBISM_EXPORT_COPY: Record<
   },
   ja: {
     button: 'VTS へ出力',
-    buttonTitle: 'VTube Studio 向けに出力：レイヤー分け PSD・表情・AI 向けルール（自動変換には Windows PC が必要）',
+    buttonTitle: 'VTube Studio 用の制作素材とポーズ確認データを書き出す',
     working: 'PSD を出力中…',
     failed: '出力に失敗しました',
-    dialogTitle: '出力しました。続きは AI に任せましょう',
+    dialogTitle: '制作素材を書き出しました',
     dialogBody: (layers, expressions) =>
-      `アーカイブには ${layers} レイヤーの PSD、${expressions} 個の表情ファイル、パラメータ表、AI 向けのルール（AGENTS.md、中国語）が入っています。Windows PC で解凍し、そのフォルダーで AI コーディングアシスタント（Claude Code、Codex など）を開いて下のメッセージを送ってください。変換キット langcore-vts-kit をダウンロードし、不足しているコンポーネントをインストールして、VTube Studio で読み込めるモデルに変換します。自動変換は Windows のみ対応です。他の OS では同梱の PSD と PROMPT.md を使って Cubism Editor で手作業でリギングできます。`,
+      `解凍したフォルダーでコードアシスタントを開き、下の指示を貼り付けてください。${layers} レイヤーの PSD、${expressions} 個の表情と確認データが入っています。Windows 版の変換ツール、導入済みの PSD2Live 3.8.2、または Cubism Editor でリギングし、VTube Studio で動作を確認してください。`,
     copy: 'プロンプトをコピー',
     copied: 'コピーしました',
     close: '閉じる',
@@ -81,12 +81,12 @@ export const CUBISM_EXPORT_COPY: Record<
   },
   ko: {
     button: 'VTS로 내보내기',
-    buttonTitle: 'VTube Studio용 내보내기: 레이어 PSD, 표정, AI용 규칙(자동 변환에는 Windows PC 필요)',
+    buttonTitle: 'VTube Studio 리깅 자료 및 자세 검사 내보내기',
     working: 'PSD 내보내는 중…',
     failed: '내보내기 실패',
-    dialogTitle: '내보냈습니다. 다음 단계는 AI에게 맡기세요',
+    dialogTitle: '리깅 자료 내보내기 완료',
     dialogBody: (layers, expressions) =>
-      `압축 파일에는 ${layers}개 레이어의 PSD, 표정 파일 ${expressions}개, 파라미터 표, AI용 규칙(AGENTS.md, 중국어)이 들어 있습니다. Windows PC에서 압축을 풀고 그 폴더에서 AI 코딩 도우미(Claude Code, Codex 등)를 열어 아래 메시지를 보내세요. 변환 키트 langcore-vts-kit을 내려받고 부족한 구성 요소를 설치한 뒤 VTube Studio에서 불러올 수 있는 모델로 변환합니다. 자동 변환은 Windows에서만 됩니다. 다른 OS에서는 함께 들어 있는 PSD와 PROMPT.md로 Cubism Editor에서 직접 리깅할 수 있습니다.`,
+      `압축을 푼 폴더에서 코딩 도우미를 열고 아래 안내문을 붙여 넣으세요. ${layers}개 레이어 PSD와 표정 ${expressions}개, 자세 검사 자료가 들어 있습니다. Windows 변환 도구, 설치된 PSD2Live 3.8.2 또는 Cubism Editor로 리깅한 뒤 VTube Studio에서 확인하세요.`,
     copy: '프롬프트 복사',
     copied: '복사됨',
     close: '닫기',
@@ -114,10 +114,10 @@ export function buildKitPrompt(locale: Locale): string {
 
 function partTable(parts: ExportedPart[], zh: boolean): string {
   const head = zh
-    ? '| 顺序 | 图层名 | 说明 | 分组 | 被谁裁剪 |\n|---:|---|---|---|---|'
-    : '| Order | Layer | Role | Group | Clipped by |\n|---:|---|---|---|---|';
+    ? '| 顺序 | 图层名 | 说明 | 分组 | 被谁裁剪 | 类型 | 挂点或抓握目标 (px) |\n|---:|---|---|---|---|---|---|'
+    : '| Order | Layer | Name | Group | Clipped by | Role | Attach or grip target (px) |\n|---:|---|---|---|---|---|---|';
   const rows = parts.map(
-    (p) => `| ${p.order} | \`${p.id}\` | ${zh ? p.nameZh : p.name} | ${p.group} | ${p.clipBy ? `\`${p.clipBy}\`` : '' } |`
+    p => `| ${p.order} | \`${p.id}\` | ${zh ? p.nameZh : p.name} | ${p.group} | ${p.clipBy ?? ''} | ${p.role} | ${p.grip ? p.grip.part + ' @ ' + p.grip.at.join(', ') : p.attach ?? ''} |`
   );
   return [head, ...rows].join('\n');
 }
@@ -156,7 +156,9 @@ function zhPrompt(input: RiggingPromptInput): string {
   lines.push('## 压缩包里有什么');
   lines.push('');
   lines.push(`- \`${stem}.psd\`：分层 PSD，画布 ${canvas.width}×${canvas.height}，共 ${parts.length} 层，一层一个部件，图层名就是部件 ID，从下到上就是绘制顺序。`);
-  lines.push('- `parts.json`：每个部件的位置、旋转中心、裁剪关系、建议网格密度，以及头、颈、眼、嘴的锚点。坐标都是 PSD 像素。');
+  lines.push('- `parts.json` 的部件与锚点按 PSD 像素记录。原生画布、胸部锚点、渲染与物理预设见 `rigUnits`。核对 `textureSize` 与图层尺寸的差异。');
+  lines.push('- PSD2Live 会禁用 PSD 的隐藏层，所以保留全部素材层可见。静态预览按初始姿态合成。按 `clipBy` 重建蒙版，expression 层由眼口参数驱动，勿作为道具。抓握时固定肩部枢轴，让手和目标的 `grip.at` 在摆臂与反向转身时始终重合。');
+  lines.push('- 复测 `reference/pose-checks.json` 的 35 项及 `reference/poses-1960.json` 的 1,960 项。缺少必要映射记为失败。用 `node check-vts.mjs <模型目录>` 检查引用和表情锁定。');
   lines.push('- `parameters.json`：全部参数的 ID、范围、默认值。');
   lines.push(`- \`expressions/*.exp3.json\`：${expressions.length} 个表情，已经是 Cubism 表情格式，数值是相对默认姿态的偏移量（Blend 为 Add）。`);
   lines.push('- `reference/vowels.json`：五个元音口型对应的参数值，做口型时对照用。');
@@ -279,7 +281,9 @@ function enPrompt(input: RiggingPromptInput): string {
   lines.push('## What is in the archive');
   lines.push('');
   lines.push(`- \`${stem}.psd\`: layered PSD, ${canvas.width}x${canvas.height}, ${parts.length} layers, one per part. Layer names are the part ids and bottom-to-top is the draw order.`);
-  lines.push('- `parts.json`: position, pivot, clipping relation and suggested mesh density of every part, plus head / neck / eye / mouth anchors. All coordinates are PSD pixels.');
+  lines.push('- In `parts.json`, parts and anchors use PSD pixels. See `rigUnits` for the native canvas, bust anchors, rendering and physics settings. Compare `textureSize` to each layer size.');
+  lines.push('- PSD2Live disables hidden PSD layers, so every source layer stays visible. The merged preview shows the rest pose. Rebuild the masks in `clipBy`. Drive expression layers with eye and mouth controls. Hold the shoulder pivot fixed and keep the hand and target together at `grip.at` through arm swings and opposite body turns.');
+  lines.push('- Run all 35 inputs in `reference/pose-checks.json` and 1,960 in `reference/poses-1960.json`. Fail on unmapped inputs. Run `node check-vts.mjs <model-folder>` to check references and locked expressions.');
   lines.push('- `parameters.json`: id, range and default of every parameter.');
   lines.push(`- \`expressions/*.exp3.json\`: ${expressions.length} expressions, already in Cubism format, stored as offsets from the neutral pose (Blend "Add").`);
   lines.push('- `reference/vowels.json`: parameter values for the five vowel mouth shapes, for checking lip sync.');
