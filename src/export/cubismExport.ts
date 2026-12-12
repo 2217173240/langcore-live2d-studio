@@ -1,6 +1,6 @@
 import type { Locale } from '../i18n/translations';
+import { expressionsFor } from '../characters/expressions';
 import {
-  EXPRESSION_PRESETS,
   PARAM_DEFINITIONS,
   VOWEL_PRESETS,
   type ExpressionPreset,
@@ -342,7 +342,7 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
 
   const expressions: Array<{ id: string; name: string; nameZh: string; file: string }> = [];
   const entries: ZipEntry[] = [{ path: `${stem}.psd`, data: psd }];
-  for (const preset of EXPRESSION_PRESETS) {
+  for (const preset of expressionsFor(render?.expressive)) {
     const file = buildExpressionFile(preset, definitions);
     if (!file) continue;
     const path = `expressions/${preset.id}.exp3.json`;

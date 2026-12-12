@@ -9,6 +9,8 @@ The browser writes a layered PSD and its rigging inputs. A VTS model needs a sep
 - Preserve `clipBy` by ID. The local binding helper uses the declared masks and welds the gripping mesh to the held mesh. Check both the baked contact location and drift during motion. The generated geometry can move a weld slightly from its authored point.
 - Changes to expressive mouth curves should update both the renderer and `bind-studio.py`. The latter samples the two-dimensional pucker and jaw curve. Mask the parent group so a funnel blend shape cannot bring back individual teeth or lips. Check the sleepy, surprised and shy expressions with and without speech.
 
+The standard set exports seven expressions. Expressive packs export 25, unless the live setting disables articulation. Keep the first seven number keys and key 8 for reset. The local helper maps the remaining presets to Right Shift or Right Control with numpad 1–9. Validate unique names, file references and keys across all three profiles. The target scales positive eye opening offsets so a blink still reaches zero. It caps the Studio jaw offset at 0.90 so laughter can still move with speech.
+
 ## Verify a change
 
 Run `node --test tests/poseChecks.test.mjs tests/vtsFidelity.test.mjs tests/vtsKitFiles.test.mjs`. Export a real pack, unzip it and run `node check-vts.mjs --source`. Compare the 35 legacy cases and 1,960 grid poses independently. Each grid pose starts at `reset`, then applies `parameters` as absolute inputs. The five extended mouth controls apply only when the pack opts in.

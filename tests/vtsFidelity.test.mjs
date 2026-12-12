@@ -6,9 +6,38 @@ import { parseRigManifest } from '../src/characters/parseRig.ts';
 import { PARAM_DEFINITIONS } from '../src/types/live2d.ts';
 import { buildPoseChecks, buildPoseGrid } from '../src/export/poseChecks.ts';
 import { checkInputs } from '../src/export/vtsKit/check-vts.mjs';
+import { expressionsFor } from '../src/characters/expressions.ts';
 
 const legacy = PARAM_DEFINITIONS.filter(p => !p.expressiveOnly);
 const load = path => JSON.parse(readFileSync(new URL('../' + path, import.meta.url), 'utf8'));
+
+test('VTS exports keep the seven classic expressions and all expressive controls on opt-in rigs', async t => {
+  const vite = await createServer({
+    configFile: false, server: { middlewareMode: true, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { buildExpressionFile } = await vite.ssrLoadModule('/src/export/cubismExport.ts');
+  const files = (enhanced, definitions) => expressionsFor(enhanced)
+    .map(p => ({ id: p.id, file: buildExpressionFile(p, definitions) })).filter(row => row.file);
+  const classic = files(false, legacy);
+  const enhanced = files(true, PARAM_DEFINITIONS);
+  assert.equal(classic.length, 7);
+  assert.deepEqual(enhanced.slice(0, 7), classic);
+  assert.equal(enhanced.length, 25);
+  assert.equal(new Set(enhanced.map(row => row.id.toLowerCase())).size, 25);
+  const used = new Set(enhanced.flatMap(({ file }) => file.Parameters.map(p => p.Id)));
+  for (const def of PARAM_DEFINITIONS.filter(p => p.expressiveOnly)) assert.ok(used.has(def.id), def.id);
+  for (const { id, file } of enhanced) {
+    assert.match(id, /^[a-zA-Z0-9_-]+$/);
+    const expected = expressionsFor(true).find(p => p.id === id).params;
+    for (const p of file.Parameters) {
+      const def = PARAM_DEFINITIONS.find(d => d.id === p.Id);
+      assert.equal(p.Blend, 'Add');
+      assert.ok(Math.abs(p.Value + def.defaultValue - expected[p.Id]) < 0.0001, id + '/' + p.Id);
+    }
+  }
+});
 
 test('the 1,960 acceptance poses use stable, absolute inputs alongside the original 35 cases', () => {
   const grid = buildPoseGrid(PARAM_DEFINITIONS, [864, 1152], true);

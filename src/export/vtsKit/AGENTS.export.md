@@ -45,7 +45,8 @@
 
 - iPhone 增加 MouthX、CheekPuff 和 TongueOut，伸舌只作为抬舌的近似输入。
 - VBridger 预设要求插件先注册 `LEyeSquint`、`REyeSquint`、`mouthSmileL`、`mouthSmileR`、`MouthFunnel`、`MouthPucker`、`MouthRollLower`、`MouthPressLipOpen`，并提供 `TongueOut`。配套设置名称区分大小写。下唇内卷近似咬唇，抿唇使用负半轴。输入缺失、方向不同或范围不符时，请校正映射或恢复标准预设。套件不含插件或第三方预设。
-- 1–7 切换表情，8 清除。五个动作依次使用 F13–F17，均为当前模型的快捷键。无对应按键时可在 VTS 热键页自行改绑。检查后台热键是否与游戏冲突。
+- 1–7 切换首组表情，8 清除。增强角色的第 8–16 个表情用右 Shift 和数字键盘 1–9，第 17–25 个用右 Ctrl 和数字键盘 1–9。五个动作依次使用 F13–F17，均为当前模型的快捷键。无对应按键时可在 VTS 热键页自行改绑。检查后台热键是否与游戏冲突。
+- 请按 `reference/expressions.json` 核对全部名称和文件。目标模型的睁眼幅度上限可能低于原生，正值偏移改用倍率，以便跟踪到闭眼时保持闭合。大笑等满开口表情将开合偏移限制到 0.90，为说话留出余量。
 
 ## 核对动作
 

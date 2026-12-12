@@ -320,15 +320,26 @@ def assemble(out, src, params):
     missing = set()
     omitted = set()
 
-    def expression(label, file, values):
+    def expression(label, file, values, is_preset=True):
         omitted.update(values.keys() - known)
-        rows = [{"Id": k, "Value": v, "Blend": "Add"} for k, v in values.items() if k in known and v]
+        rows = []
+        for pid, v in values.items():
+            if pid not in known or not v:
+                continue
+            # A positive additive offset leaves a slit during a tracked blink. Multiplication preserves zero.
+            wide = pid in ("ParamEyeLOpen", "ParamEyeROpen") and v > 0
+            if pid == "ParamMouthOpenY":
+                v = min(v, 0.90)  # Leave room for jaw motion during laughter.
+            rows.append({"Id": pid, "Value": 1 + v if wide else v, "Blend": "Multiply" if wide else "Add"})
         if not rows:
             raise ValueError("No targets for " + label)
         write(installed / file, {"Type": "Live2D Expression", "FadeInTime": 0.25, "FadeOutTime": 0.25, "Parameters": rows})
         refs["Expressions"].append({"Name": label, "File": file})
         n = len(refs["Expressions"])
-        keys.append(_hotkey(label, "ToggleExpression", file, n if n < 8 else 0))
+        key = _hotkey(label, "ToggleExpression", file, n if n < 8 else 0)
+        if is_preset and 8 <= n <= 25:
+            key["Triggers"].update(Trigger1="RightShift" if n < 17 else "RightControl", Trigger2=f"Numpad{1 + (n - 8) % 9}")
+        keys.append(key)
 
     for item in read(ROOT / "reference/expressions.json")["expressions"]:
         source = (ROOT / item["file"]).resolve()
@@ -346,7 +357,7 @@ def assemble(out, src, params):
     for tag in read(out / "tags.json"):
         if tag["variant"] and tag["variant"][1].startswith("ParamShow"):
             toggle = tag["variant"][1]
-            expression(tag["layer"], "show_" + toggle + ".exp3.json", {toggle: 1})
+            expression(tag["layer"], "show_" + toggle + ".exp3.json", {toggle: 1}, is_preset=False)
     keys.append(_hotkey("清除表情", "RemoveAllExpressions", "", 8))
     config.update(Name=src["character"], ModelID=_id(src["packId"] + src["rigHash"]), Hotkeys=keys)
     idle_motions(installed, refs, config, known)

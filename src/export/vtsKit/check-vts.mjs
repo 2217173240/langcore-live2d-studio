@@ -71,7 +71,7 @@ export function checkInputs(suite, legacy, observations, aliases = {}) {
   return { failures: Object.fromEntries(failures), blockedGrid: grid, blockedLegacy: previous };
 }
 
-function inspectTarget(dir, problems) {
+function inspectTarget(dir, problems, presets) {
   function only(ext) {
     const matches = readdirSync(dir).filter(f => f.endsWith(ext));
     if (matches.length !== 1) throw Error('Expected exactly one ' + ext);
@@ -94,6 +94,17 @@ function inspectTarget(dir, problems) {
   for (const file of [refs.Moc, ...(refs.Textures ?? []), refs.Physics, refs.DisplayInfo, refs.Pose, refs.UserData,
     ...motions.map(m => m.File)].filter(Boolean)) asset(dir, file);
   if (!refs.Moc) problems.push('Missing moc3');
+  // Local builds prefix Studio presets with "studio_". Check identities, not just the file count:
+  // a missing expression can otherwise be masked by an extra prop toggle.
+  const studio = new Map((refs.Expressions ?? []).filter(e => e.File.startsWith('studio_')).map(e => [e.File, e]));
+  if (studio.size) {
+    const keys = new Set((config.Hotkeys ?? []).filter(h => h.IsActive && h.Action === 'ToggleExpression').map(h => h.File));
+    for (const preset of presets) {
+      const file = 'studio_' + preset.id + '.exp3.json';
+      if (!studio.has(file)) problems.push('Missing expression ' + file);
+      else if (!keys.has(file)) problems.push('Missing expression action ' + file);
+    }
+  }
   for (const { File } of refs.Expressions ?? []) {
     const exp = read(dir, File);
     for (const p of exp.Parameters) {
@@ -136,7 +147,7 @@ function verify(target, aliasFile) {
   if (run && (realpathSync(run.package) !== realpathSync(root) || realpathSync(run.run) !== realpathSync(dir))) throw Error('Report belongs to another package or run');
   const modelDir = run ? join(dir, run.model_name) : dir;
   if (run && relative(realpathSync(dir), realpathSync(modelDir)) !== run.model_name) throw Error('Unexpected target location');
-  result.files = inspectTarget(modelDir, problems);
+  result.files = inspectTarget(modelDir, problems, expressions);
   if (result.files.expressions < expressions.length) problems.push('Missing exported expressions');
   if (!run) return result;
   if (run.result !== 'automatic checks passed') problems.push('Conversion failed');
