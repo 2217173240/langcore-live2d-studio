@@ -6,8 +6,8 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const PIECES_PATH = path.join(REPO_ROOT, 'src', 'workshop', 'pieces.json');
 
 const TARGETS = [
-  { file: 'README.md', locale: 'en', imgPrefix: './docs/workshop/' },
-  { file: 'docs/README.zh-CN.md', locale: 'zh-CN', imgPrefix: './workshop/' },
+  { file: 'README.md', locale: 'zh-CN', imgPrefix: './docs/workshop/' },
+  { file: 'docs/README.en.md', locale: 'en', imgPrefix: './workshop/' },
   { file: 'docs/README.ja.md', locale: 'ja', imgPrefix: './workshop/' },
   { file: 'docs/README.ko.md', locale: 'ko', imgPrefix: './workshop/' },
 ];
