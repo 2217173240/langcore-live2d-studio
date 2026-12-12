@@ -71,7 +71,7 @@ export function checkInputs(suite, legacy, observations, aliases = {}) {
   return { failures: Object.fromEntries(failures), blockedGrid: grid, blockedLegacy: previous };
 }
 
-function inspectTarget(dir, problems, presets) {
+function inspectTarget(dir, problems, presets, gestures) {
   function only(ext) {
     const matches = readdirSync(dir).filter(f => f.endsWith(ext));
     if (matches.length !== 1) throw Error('Expected exactly one ' + ext);
@@ -88,9 +88,18 @@ function inspectTarget(dir, problems, presets) {
   for (const name of idle) asset(dir, name);
   const actions = (config.Hotkeys ?? []).filter(h => h.Action === 'TriggerAnimation' && h.IsActive);
   for (const h of actions) asset(dir, h.File);
+  const chord = h => [h.Triggers.Trigger1, h.Triggers.Trigger2, h.Triggers.Trigger3].filter(Boolean).join('+');
+  const keys = (config.Hotkeys ?? []).filter(h => h.IsActive).map(chord).filter(Boolean);
+  if (new Set(keys).size !== keys.length) problems.push('Duplicate active hotkey');
   const unbound = actions.filter(h => !h.Triggers.Trigger1 && !(h.Triggers.ScreenButton > 0)).map(h => h.Name);
   if (!refs.Physics || !refs.Textures?.length) problems.push('Missing physics or textures');
   const motions = Object.values(refs.Motions ?? {}).flat();
+  for (const gesture of gestures) {
+    const file = 'gesture_' + gesture.id + '.motion3.json';
+    if (!motions.some(m => m.File === file)) problems.push('Missing gesture ' + file);
+    else if (!readFileSync(asset(dir, file)).equals(readFileSync(asset(root, gesture.file)))) problems.push('Changed gesture ' + file);
+    if (!actions.some(h => h.File === file && !h.IsGlobal && chord(h))) problems.push('Missing local gesture hotkey ' + file);
+  }
   for (const file of [refs.Moc, ...(refs.Textures ?? []), refs.Physics, refs.DisplayInfo, refs.Pose, refs.UserData,
     ...motions.map(m => m.File)].filter(Boolean)) asset(dir, file);
   if (!refs.Moc) problems.push('Missing moc3');
@@ -114,7 +123,7 @@ function inspectTarget(dir, problems, presets) {
     }
   }
   return { model, motions: motions.length, expressions: refs.Expressions?.length ?? 0,
-    idle, actionKeys: actions.map(h => h.Triggers.Trigger1), unbound, mappings: outputs.length };
+    idle, actionKeys: actions.map(chord), unbound, mappings: outputs.length };
 }
 
 function verify(target, aliasFile) {
@@ -123,6 +132,9 @@ function verify(target, aliasFile) {
   const suite = read(root, 'reference/poses-1960.json');
   const legacy = read(root, 'reference/pose-checks.json');
   const expressions = read(root, 'reference/expressions.json').expressions;
+  const gestures = source.rigUnits?.render?.expressive ? read(root, 'reference/gestures.json').gestures : [];
+  if (source.rigUnits?.render?.expressive && index(gestures).size !== 12) throw Error('Incomplete gesture suite');
+  for (const gesture of gestures) asset(root, gesture.file);
   asset(root, source.psd);
   if (index(suite.cases).size !== 1960 || index(legacy.cases).size !== 35) throw Error('Incomplete pose suite');
   const problems = [];
@@ -147,7 +159,7 @@ function verify(target, aliasFile) {
   if (run && (realpathSync(run.package) !== realpathSync(root) || realpathSync(run.run) !== realpathSync(dir))) throw Error('Report belongs to another package or run');
   const modelDir = run ? join(dir, run.model_name) : dir;
   if (run && relative(realpathSync(dir), realpathSync(modelDir)) !== run.model_name) throw Error('Unexpected target location');
-  result.files = inspectTarget(modelDir, problems, expressions);
+  result.files = inspectTarget(modelDir, problems, expressions, gestures);
   if (result.files.expressions < expressions.length) problems.push('Missing exported expressions');
   if (!run) return result;
   if (run.result !== 'automatic checks passed') problems.push('Conversion failed');

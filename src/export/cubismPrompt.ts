@@ -162,6 +162,9 @@ function zhPrompt(input: RiggingPromptInput): string {
   lines.push('- `parameters.json`：全部参数的 ID、范围、默认值。');
   lines.push(`- \`expressions/*.exp3.json\`：${expressions.length} 个表情，已经是 Cubism 表情格式，数值是相对默认姿态的偏移量（Blend 为 Add）。`);
   lines.push('- `reference/vowels.json`：五个元音口型对应的参数值，做口型时对照用。');
+  if (params.some(p => p.id === 'ParamLowerBite')) {
+    lines.push('- 按 `reference/gestures.json` 的顺序把 `gestures/*.motion3.json` 原样复制为 `gesture_<id>.motion3.json`，登记到模型动作表，绑定右 Shift 和 F1–F12。检查每个动作首尾回正，播放时仍能说话和眨眼。');
+  }
   lines.push('');
   lines.push('## 重要前提');
   lines.push('');
@@ -221,9 +224,10 @@ function zhPrompt(input: RiggingPromptInput): string {
   lines.push(`- 开合为 0 时显示 \`mouth_closed\`，嘴角随 Form 上下约 5（${px(5)} px），嘴宽随 Form 变化约 ±22%。`);
   lines.push('- 开合从约 0.04 到 0.18 之间，`mouth_closed` 淡出、`mouth_lip_open` 和 `mouth_cavity` 淡入。张口的高度随开合连续变化，不要只有“开”“闭”两档。');
   lines.push('- `mouth_teeth`、`mouth_tongue` 用 `mouth_cavity` 做剪贴蒙版。牙齿贴在上沿基本不动，舌头随张口下移。');
-  lines.push('- VTube Studio 的摄像头和麦克风口型只驱动 `ParamMouthOpenY` 和 `ParamMouthForm` 这两个。所以**只靠这两个参数就要能看出 A、I、U、E、O 的区别**，对照 `reference/vowels.json` 检查。');
+  lines.push('- 普通摄像头下先检查 `ParamMouthOpenY` 和 `ParamMouthForm`。启用麦克风元音输入后，再对照 `reference/vowels.json` 核对 A、I、U、E、O。');
   if (has(parts, 'mouth_pout')) {
-    lines.push('- `ParamMouthFunnel`（圆唇 O）和 `ParamMouthPucker`（嘟嘴 U）是自定义参数：值大时淡入 `mouth_pout` 并收窄嘴宽。它们只有 iPhone 面捕（VBridger 一类）才有输入，普通摄像头下只给表情用。');
+    lines.push('- `ParamMouthFunnel`（圆唇 O）和 `ParamMouthPucker`（嘟嘴 U）可由麦克风 VoiceO、VoiceU 或已注册的插件输入驱动。');
+    if (params.some(p => p.id === 'ParamLowerBite')) lines.push('- 增强绑定中 O 口型收窄普通口腔，保留舌齿。嘟嘴权重为 smoothstep(0.66, 0.90, Pucker) × (1 − smoothstep(0.40, 0.75, OpenY))。闭口时负嘴角应下垂，眉角为正时抬高内端。');
   }
   lines.push('- `ParamMouthX`：嘴整体横移并让一侧嘴角抬高，做歪嘴。');
   lines.push('- 微笑表情和说话口型会同时出现。两者叠加、再各自松开之后，嘴要能回到原样。');
@@ -287,6 +291,9 @@ function enPrompt(input: RiggingPromptInput): string {
   lines.push('- `parameters.json`: id, range and default of every parameter.');
   lines.push(`- \`expressions/*.exp3.json\`: ${expressions.length} expressions, already in Cubism format, stored as offsets from the neutral pose (Blend "Add").`);
   lines.push('- `reference/vowels.json`: parameter values for the five vowel mouth shapes, for checking lip sync.');
+  if (params.some(p => p.id === 'ParamLowerBite')) {
+    lines.push('- Copy `gestures/*.motion3.json` unchanged to `gesture_<id>.motion3.json` beside the model. Register the clips and bind Right Shift with F1–F12 in `reference/gestures.json` order. Verify neutral endpoints and live speech and blinks during playback.');
+  }
   lines.push('');
   lines.push('## Ground rules');
   lines.push('');
@@ -346,9 +353,10 @@ function enPrompt(input: RiggingPromptInput): string {
   lines.push(`- At open 0 show \`mouth_closed\`; the corners move about 5 (${px(5)} px) with Form and the mouth width changes about +-22%.`);
   lines.push('- Between about 0.04 and 0.18 open, fade `mouth_closed` out and `mouth_lip_open` plus `mouth_cavity` in. The open height must change continuously, not just "open" and "closed".');
   lines.push('- Clip `mouth_teeth` and `mouth_tongue` with `mouth_cavity`. Teeth stay near the top edge; the tongue moves down as the mouth opens.');
-  lines.push('- VTube Studio webcam and microphone lip sync only drive `ParamMouthOpenY` and `ParamMouthForm`. **A, I, U, E and O must be distinguishable with those two alone**; check against `reference/vowels.json`.');
+  lines.push('- Check webcam tracking with `ParamMouthOpenY` and `ParamMouthForm`. Enable microphone vowel input and check A, I, U, E and O against `reference/vowels.json`.');
   if (has(parts, 'mouth_pout')) {
-    lines.push('- `ParamMouthFunnel` (round O) and `ParamMouthPucker` (pursed U) are custom: at high values fade in `mouth_pout` and narrow the mouth. Only iPhone tracking (VBridger style) feeds them; with a webcam they are for expressions only.');
+    lines.push('- Map `ParamMouthFunnel` (round O) and `ParamMouthPucker` (pursed U) to VoiceO and VoiceU or to registered plug-in inputs.');
+    if (params.some(p => p.id === 'ParamLowerBite')) lines.push('- On enhanced rigs narrow the cavity for O and keep teeth and tongue visible. Pout weight is smoothstep(0.66, 0.90, Pucker) × (1 − smoothstep(0.40, 0.75, OpenY)). Negative mouth form should lower both closed lip corners. Positive brow angles lift the inner ends.');
   }
   lines.push('- `ParamMouthX`: shift the mouth sideways and lift one corner for a lopsided smile.');
   lines.push('- A smile expression and lip sync will run at the same time. After they stack and then release, the mouth must return to its rest shape.');

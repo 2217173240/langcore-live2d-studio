@@ -173,6 +173,18 @@ def add_controls(c, m, src):
         axis("ParamMouthSmile" + side, [
             shape(layer, lift(0.17), selection={"rect": [border, -0.5, border + 1, 1.5], "feather": 0.46})
             for layer in ["mouth_closed", "mouth_lip_open", "mouth_cavity"]])
+    # The neutral lip is already a smile. Bend only the negative forms, across the full jaw/rounding grid.
+    lip = "mesh:" + m["mouth_closed"]
+    axes = c.call("workspace_inspect", {"target": lip})[0]["axes"]
+    changes = []
+    for values in product(*axes.values()):
+        key = dict(zip(axes, values))
+        drop = -0.72 * key.get("ParamMouthForm", 0)
+        if drop > 0:
+            changes.append({"target": lip, "key": key, "operations": [
+                {"type": "curve", "axis": "y", "controls": [drop, -0.28 * drop, -0.28 * drop, drop]}]})
+    if changes:
+        c.edit("rig_deform", changes=changes)
 
 
 def build(c, src, out):
@@ -358,6 +370,33 @@ def assemble(out, src, params):
         if tag["variant"] and tag["variant"][1].startswith("ParamShow"):
             toggle = tag["variant"][1]
             expression(tag["layer"], "show_" + toggle + ".exp3.json", {toggle: 1}, is_preset=False)
+    enhanced = (src["rigUnits"].get("render") or {}).get("expressive")
+    clips = read(ROOT / "reference/gestures.json")["gestures"] if enhanced else []
+    if enhanced and (len(clips) != 12 or len({item["id"] for item in clips}) != 12):
+        raise ValueError("Expected twelve distinct Studio gestures")
+    limits = {p["id"]: (p["min"], p["max"]) for p in params}
+    for n, item in enumerate(clips, 1):
+        source = (ROOT / item["file"]).resolve()
+        if source.parent != ROOT / "gestures" or source.name != item["id"] + ".motion3.json":
+            raise ValueError("Unexpected gesture " + str(item["id"]))
+        motion = read(source)
+        if not motion["Curves"] or motion["Meta"]["Loop"] or motion["Meta"]["Duration"] != item["duration"]:
+            raise ValueError("Invalid gesture duration or curves " + item["id"])
+        for curve in motion["Curves"]:
+            pid = curve["Id"]
+            if pid not in known or not pid.startswith(("ParamAngle", "ParamBodyAngle", "ParamEyeBall", "ParamArm")):
+                raise ValueError("Unmapped gesture parameter " + pid)
+            lo, hi = limits[pid]
+            values = curve["Segments"]
+            if (values[:2] != [0, 0] or values[-2:] != [item["duration"], 0] or (len(values) - 2) % 7
+                    or any(not lo <= values[i] <= hi for i in range(1, len(values), 7))):
+                raise ValueError("Out-of-range gesture parameter " + pid)
+        file = "gesture_" + source.name
+        shutil.copyfile(source, installed / file)
+        refs["Motions"]["Gesture_" + item["id"]] = [{"File": file}]
+        key = _hotkey("动作 · " + item["nameZh"], "TriggerAnimation", file, 0)
+        key["Triggers"].update(Trigger1="RightShift", Trigger2=f"F{n}")
+        keys.append(key)
     keys.append(_hotkey("清除表情", "RemoveAllExpressions", "", 8))
     config.update(Name=src["character"], ModelID=_id(src["packId"] + src["rigHash"]), Hotkeys=keys)
     idle_motions(installed, refs, config, known)
@@ -372,7 +411,7 @@ def assemble(out, src, params):
     write(out / "binding-report.json", {
         "packId": src["packId"], "rigHash": src["rigHash"], "parameters": len(params),
         "missing": sorted(missing), "omitted": sorted(omitted), "expressions": len(refs["Expressions"]), "motions": len(names),
-        "grips": [p["id"] for p in src["parts"] if p.get("grip")], "automaticMotions": 2,
+        "grips": [p["id"] for p in src["parts"] if p.get("grip")], "automaticMotions": 2, "gestures": len(clips),
         "profiles": ["Webcam", "iPhone", "VBridger"],
         "core": "UNVERIFIED", "vts": "UNVERIFIED", "visual": "UNVERIFIED",
     })

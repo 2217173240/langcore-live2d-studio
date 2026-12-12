@@ -9,6 +9,7 @@
 | `<角色>.psd` | 分层 PSD，一个部件一层，图层名就是部件 ID |
 | `parts.json`、`parameters.json` | 部件表（位置、分组、是否默认隐藏、锚点）和参数表 |
 | `expressions/*.exp3.json`、`reference/` | 工作室的表情和对照数据 |
+| `gestures/*.motion3.json`、`reference/gestures.json` | 增强角色的 12 个动作、各语言名称、关键帧和持续时间 |
 | `get-vts-kit.py` | 下载固定版本的转换工具到 `vts-kit/` |
 | `bind-studio.py` | 用已有的 PSD2Live 3.8.2 生成可编辑工程和 VTS 候选模型 |
 | `check-vts.mjs` | 使用 Node.js 18+ 读取当前导出包及转换报告，检查缺失输入和表情锁定 |
@@ -46,6 +47,7 @@
 - iPhone 增加 MouthX、CheekPuff 和 TongueOut，伸舌只作为抬舌的近似输入。
 - VBridger 预设要求插件先注册 `LEyeSquint`、`REyeSquint`、`mouthSmileL`、`mouthSmileR`、`MouthFunnel`、`MouthPucker`、`MouthRollLower`、`MouthPressLipOpen`，并提供 `TongueOut`。配套设置名称区分大小写。下唇内卷近似咬唇，抿唇使用负半轴。输入缺失、方向不同或范围不符时，请校正映射或恢复标准预设。套件不含插件或第三方预设。
 - 1–7 切换首组表情，8 清除。增强角色的第 8–16 个表情用右 Shift 和数字键盘 1–9，第 17–25 个用右 Ctrl 和数字键盘 1–9。五个动作依次使用 F13–F17，均为当前模型的快捷键。无对应按键时可在 VTS 热键页自行改绑。检查后台热键是否与游戏冲突。
+- 增强角色另用右 Shift 和 F1–F12 依次播放工作室动作。绑定脚本把每个动作原样复制到 `model/gesture_<id>.motion3.json`。手工转换或使用原版工具后也需补齐这些模型引用和热键。动作仅控制头、身体、视线和双臂，首尾回正。检查播放期间的说话、眨眼及回到面捕时的过渡。
 - 请按 `reference/expressions.json` 核对全部名称和文件。目标模型的睁眼幅度上限可能低于原生，正值偏移改用倍率，以便跟踪到闭眼时保持闭合。大笑等满开口表情将开合偏移限制到 0.90，为说话留出余量。
 
 ## 核对动作
@@ -61,3 +63,7 @@ PSD2Live 会禁用 PSD 的隐藏层。请保留全部素材层可见，预览图
 - 不要用生成的图片冒充建模结果，不要修改 PSD 里的图层内容。
 - 要下载东西、要往 VTube Studio 里放文件之前，先问用户。
 - 没做的事不要说成做了。
+
+## 最后怎么汇报
+
+给出实际模型目录、可编辑工程、追踪预设及热键表。分别列出文件核对、离线动作回放和 VTS 实机结果，说明缺项与转换损失。播放摆臂动作时检查手指是否出画。若左右空间不足，可先给每侧预留原始画布宽度的六分之一再复测。

@@ -7,9 +7,49 @@ import { PARAM_DEFINITIONS } from '../src/types/live2d.ts';
 import { buildPoseChecks, buildPoseGrid } from '../src/export/poseChecks.ts';
 import { checkInputs } from '../src/export/vtsKit/check-vts.mjs';
 import { expressionsFor } from '../src/characters/expressions.ts';
+import { GESTURES } from '../src/characters/gestures.ts';
+import { compileAgentKeyframes } from '../src/engine/agentTimeline.ts';
+import { gestureFiles } from '../src/export/gestureMotions.ts';
 
 const legacy = PARAM_DEFINITIONS.filter(p => !p.expressiveOnly);
 const load = path => JSON.parse(readFileSync(new URL('../' + path, import.meta.url), 'utf8'));
+
+test('Studio gestures and Cubism Bézier curves agree at every key and at 120 Hz without owning the lips or eyelids', () => {
+  const clips = gestureFiles();
+  assert.equal(clips.length, 12);
+  assert.equal(new Set(clips.map(c => c.file.toLowerCase())).size, 12);
+  for (const [i, { motion, duration, frames, id }] of clips.entries()) {
+    assert.equal(id, GESTURES[i].id);
+    const sample = compileAgentKeyframes(GESTURES[i].frames);
+    const keys = new Set(frames.flatMap(f => Object.keys(f.params)));
+    assert.deepEqual(new Set(motion.Curves.map(c => c.Id)), keys);
+    const times = new Set(frames.map(k => k.t));
+    for (let n = 0; n <= duration * 120; n++) times.add(n / 120);
+    let count = 0;
+    for (const { Id, Segments: s } of motion.Curves) {
+      assert.match(Id, /^Param(Angle[XYZ]|BodyAngle[XYZ]|EyeBall[XY]|Arm[LR])$/);
+      assert.deepEqual(s.slice(0, 2), [0, 0]);
+      assert.deepEqual(s.slice(-2), [duration, 0]);
+      for (let j = 0; j < s.length - 2; j += 7) {
+        const [a, v, kind, t1, c1, t2, c2, b, w] = s.slice(j, j + 9);
+        assert.equal(kind, 1);
+        assert.ok(a < t1 && t1 < t2 && t2 < b);
+        assert.ok(Math.abs(3 * (t1 - a) - (b - a)) < 1e-9 && Math.abs(3 * (b - t2) - (b - a)) < 1e-9);
+        count++;
+        for (const t of times) {
+          if (t < a || t > b) continue;
+          const u = (t - a) / (b - a), r = 1 - u;
+          const actual = r ** 3 * v + 3 * r * r * u * c1 + 3 * r * u * u * c2 + u ** 3 * w;
+          assert.ok(Math.abs(actual - sample(t)[Id]) < 1e-8, id + '/' + Id + ' at ' + t);
+        }
+      }
+    }
+    assert.equal(motion.Meta.TotalSegmentCount, count);
+    assert.equal(motion.Meta.TotalPointCount, keys.size + 3 * count);
+    assert.equal(motion.Meta.CurveCount, keys.size);
+    assert.equal(motion.Meta.Loop, false);
+  }
+});
 
 test('VTS exports keep the seven classic expressions and all expressive controls on opt-in rigs', async t => {
   const vite = await createServer({

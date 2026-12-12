@@ -388,6 +388,14 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
     }),
   });
   entries.push({ path: 'reference/expressions.json', data: json({ expressions }) });
+  if (render?.expressive) {
+    const { gestureFiles } = await import('./gestureMotions');
+    const gestures = gestureFiles().map(({ motion, ...gesture }) => {
+      entries.push({ path: gesture.file, data: json(motion) });
+      return gesture;
+    });
+    entries.push({ path: 'reference/gestures.json', data: json({ version: 1, ease: 'easeInOut', gestures }) });
+  }
   entries.push({ path: 'reference/pose-checks.json', data: json(buildPoseChecks(definitions)) });
   const grid = buildPoseGrid(definitions, [manifest.canvasWidth, manifest.canvasHeight], manifest.capabilities.ledGlow);
   entries.push({ path: 'reference/poses-1960.json', data: encoder.encode(JSON.stringify(grid)) });
