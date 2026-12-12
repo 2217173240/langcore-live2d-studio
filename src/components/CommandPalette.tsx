@@ -16,6 +16,7 @@ import {
   Mic,
   Moon,
   MousePointer2,
+  Palette,
   PanelRight,
   Redo2,
   RotateCcw,
@@ -84,6 +85,9 @@ interface CommandPaletteProps {
   backgroundStyle: RenderOptions['backgroundStyle'];
   onChangeRenderOptions: (patch: Partial<RenderOptions>) => void;
   onUploadBackground: () => void;
+  md3BackgroundActive?: boolean;
+  onCycleMd3Background?: () => void;
+  onRestoreBackground?: () => void;
   onToggleCast?: () => void;
   onToggleAccessories?: () => void;
   musicChoice: MusicChoice;
@@ -174,6 +178,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     backgroundStyle,
     onChangeRenderOptions,
     onUploadBackground,
+    md3BackgroundActive = false,
+    onCycleMd3Background,
+    onRestoreBackground,
     onToggleCast,
     onToggleAccessories,
     musicChoice,
@@ -425,6 +432,31 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
           icon: <Layers className="w-4 h-4" />,
           run: () => onChangeRenderOptions({ backgroundStyle: 'chroma' }),
         },
+        ...(onCycleMd3Background
+          ? [
+              {
+                id: 'action-bg-md3-cycle',
+                group: 'actions' as const,
+                title: t.bgMd3Cycle,
+                keywords: 'md3 material design color colour palette cycle next background 背景 颜色 配色 纯色 轮换 切换',
+                active: md3BackgroundActive,
+                icon: <Palette className="w-4 h-4" />,
+                run: onCycleMd3Background,
+              },
+            ]
+          : []),
+        ...(md3BackgroundActive && onRestoreBackground
+          ? [
+              {
+                id: 'action-bg-restore',
+                group: 'actions' as const,
+                title: t.bgRestore,
+                keywords: 'restore reset previous original background 恢复 还原 原本 原来 背景',
+                icon: <RotateCcw className="w-4 h-4" />,
+                run: onRestoreBackground,
+              },
+            ]
+          : []),
         ...(onToggleCast
           ? [
               {
@@ -623,6 +655,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       onChangeMode,
       onChangeRenderOptions,
       onUploadBackground,
+      md3BackgroundActive,
+      onCycleMd3Background,
+      onRestoreBackground,
       musicChoice,
       hasCustomMusic,
       onChangeMusic,

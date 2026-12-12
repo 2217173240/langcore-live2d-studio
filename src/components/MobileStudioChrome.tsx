@@ -18,6 +18,7 @@ import {
   Mic,
   MicOff,
   Moon,
+  Palette,
   RotateCcw,
   Shield,
   Shirt,
@@ -63,6 +64,7 @@ import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
 import { StudioSlider } from './StudioSlider';
 import { SpeechPanel, useSpeechDict } from './SpeechPanel';
 import { useI18n } from '../i18n/translations';
+import { md3BackdropLabel, type Md3Backdrop } from '../stage/md3Backdrops';
 import { STAGE_COPY } from '../stage/stageI18n';
 import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
 import { CUBISM_EXPORT_COPY } from '../export/cubismPrompt';
@@ -111,6 +113,10 @@ interface MobileStudioChromeProps {
   gyroActive?: boolean;
   renderOptions: RenderOptions;
   onUploadBackground: () => void;
+  /** The MD3 baseline backdrop on stage right now, or null when another background is showing. */
+  md3Backdrop?: Md3Backdrop | null;
+  onCycleMd3Background?: () => void;
+  onRestoreBackground?: () => void;
   castCount?: number;
   onToggleCast?: () => void;
   accessoryCount?: number;
@@ -213,6 +219,9 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   gyroActive = false,
   renderOptions,
   onUploadBackground,
+  md3Backdrop = null,
+  onCycleMd3Background,
+  onRestoreBackground,
   castCount = 1,
   onToggleCast,
   accessoryCount = 0,
@@ -480,6 +489,56 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   highlighted={renderOptions.backgroundStyle === 'image'}
                   items={backgroundItems}
                 />
+                {onCycleMd3Background && (
+                  <button
+                    type="button"
+                    data-bg-md3-cycle=""
+                    onClick={onCycleMd3Background}
+                    aria-label={t.bgMd3Cycle}
+                    title={
+                      md3Backdrop
+                        ? `${t.bgMd3Cycle} · ${md3BackdropLabel(md3Backdrop)}`
+                        : t.bgMd3Cycle
+                    }
+                    className="md3-interactive relative w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
+                    style={{
+                      background: md3Backdrop
+                        ? 'var(--md-sys-color-primary-container)'
+                        : 'var(--md-sys-color-surface-container)',
+                      color: md3Backdrop
+                        ? 'var(--md-sys-color-on-primary-container)'
+                        : 'var(--md-sys-color-on-surface-variant)',
+                    }}
+                  >
+                    <Palette className="w-4 h-4" />
+                    {md3Backdrop && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute right-0.5 bottom-0.5 w-2.5 h-2.5 rounded-full"
+                        style={{
+                          background: md3Backdrop.color,
+                          border: '1px solid var(--md-sys-color-outline)',
+                        }}
+                      />
+                    )}
+                  </button>
+                )}
+                {md3Backdrop && onRestoreBackground && (
+                  <button
+                    type="button"
+                    data-bg-restore=""
+                    onClick={onRestoreBackground}
+                    aria-label={t.bgRestore}
+                    title={t.bgRestore}
+                    className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
+                    style={{
+                      background: 'var(--md-sys-color-surface-container)',
+                      color: 'var(--md-sys-color-on-surface-variant)',
+                    }}
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </button>
+                )}
                 {onToggleCast && (
                   <button
                     type="button"

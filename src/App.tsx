@@ -122,6 +122,11 @@ import {
 } from './stage/cast';
 import { GuestActorCanvas } from './stage/GuestActorCanvas';
 import type { GuestRuntimeRegistry } from './stage/guestRuntime';
+import {
+  findMd3Backdrop,
+  nextMd3BackdropId,
+  parseMd3BackdropParam,
+} from './stage/md3Backdrops';
 import { StageCastPanel } from './stage/StageCastPanel';
 import { evaluateAgentKeyframes, getKeyframesDurationSec } from './engine/agentTimeline';
 import type { AgentKeyframe } from './types/agentDriver';
@@ -425,6 +430,7 @@ function parseInitialQuery() {
       panX: null as number | null,
       panY: null as number | null,
       backgroundStyle: null as RenderOptions['backgroundStyle'] | null,
+      backgroundColorId: null as string | null,
       cast: null as StageCast | null,
       accessoriesRepo: null as string | null,
       packageRepos: [] as string[],
@@ -456,8 +462,12 @@ function parseInitialQuery() {
   const px = parseFloat(sp.get('panX') ?? '');
   const py = parseFloat(sp.get('panY') ?? '');
   const bg = sp.get('bg');
-  const backgroundStyle: RenderOptions['backgroundStyle'] | null =
-    bg === 'dark' || bg === 'transparent' || bg === 'chroma' || bg === 'studio' ? bg : null;
+  const backgroundColorId = parseMd3BackdropParam(bg);
+  const backgroundStyle: RenderOptions['backgroundStyle'] | null = backgroundColorId
+    ? 'md3'
+    : bg === 'dark' || bg === 'transparent' || bg === 'chroma' || bg === 'studio'
+      ? bg
+      : null;
   return {
     obsMode,
     obsLockView,
@@ -470,6 +480,7 @@ function parseInitialQuery() {
     panX: Number.isFinite(px) ? clampPan(px, Number.isFinite(z) ? clampZoom(z) : 1) : null,
     panY: Number.isFinite(py) ? clampPan(py, Number.isFinite(z) ? clampZoom(z) : 1) : null,
     backgroundStyle,
+    backgroundColorId,
     cast: decodeCast(sp.get('cast')),
     accessoriesRepo: parseGitHubRepoSpec(sp.get('accessories'))?.spec ?? null,
     packageRepos: parsePackageSpecList(sp.get('pkg')).map((r) => r.spec),
@@ -578,6 +589,7 @@ export function App() {
     backgroundStyle: initialQueryRef.current.obsMode
       ? 'transparent'
       : initialQueryRef.current.backgroundStyle ?? 'studio',
+    backgroundColorId: initialQueryRef.current.backgroundColorId,
     zoom: initialQueryRef.current.zoom ?? (getIsMobileViewport() ? MOBILE_STAGE.zoom : DESKTOP_STAGE.zoom),
     panX: initialQueryRef.current.panX ?? 0,
     panY: initialQueryRef.current.panY ?? (getIsMobileViewport() ? MOBILE_STAGE.panY : DESKTOP_STAGE.panY),
@@ -2956,6 +2968,7 @@ export function App() {
       panX: renderOptions.panX,
       panY: renderOptions.panY,
       backgroundStyle: renderOptions.backgroundStyle,
+      backgroundColorId: renderOptions.backgroundColorId,
       encodedCast: stageCast.guests.length > 0 ? encodeCast(stageCast) : null,
       loadedPackageSpecs: loadedPackages.map((p) => p.repo.spec),
       activeAccessoryRepo,
@@ -2973,6 +2986,7 @@ export function App() {
     activeAccessoryRepo,
     holoCardOpen,
     loadedPackages,
+    renderOptions.backgroundColorId,
     renderOptions.backgroundStyle,
     renderOptions.panX,
     renderOptions.panY,
@@ -3738,6 +3752,31 @@ export function App() {
     };
   }, []);
 
+  // The background that was showing before the MD3 colour cycle took over; "restore" goes back to it.
+  const backgroundBeforeMd3Ref = useRef<RenderOptions['backgroundStyle']>('studio');
+
+  const handleCycleMd3Background = useCallback(() => {
+    const current = renderOptionsRef.current;
+    if (current.backgroundStyle !== 'md3') backgroundBeforeMd3Ref.current = current.backgroundStyle;
+    // Leaving and re-entering the cycle carries on from the last colour instead of starting over.
+    setRenderOptions((prev) => ({
+      ...prev,
+      backgroundStyle: 'md3',
+      backgroundColorId: nextMd3BackdropId(prev.backgroundColorId),
+    }));
+  }, []);
+
+  const handleRestoreBackground = useCallback(() => {
+    setRenderOptions((prev) => {
+      if (prev.backgroundStyle !== 'md3') return prev;
+      const before = backgroundBeforeMd3Ref.current;
+      return {
+        ...prev,
+        backgroundStyle: before === 'image' && !prev.backgroundImageUrl ? 'studio' : before,
+      };
+    });
+  }, []);
+
   const defaultBgm = `${import.meta.env.BASE_URL}bgm/default.m4a`;
 
   const applyMusic = useCallback((choice: MusicChoice, customUrl = musicObjectUrlRef.current) => {
@@ -4008,6 +4047,10 @@ export function App() {
 
   const customBackgroundUrl =
     renderOptions.backgroundStyle === 'image' ? renderOptions.backgroundImageUrl : null;
+  const md3Backdrop =
+    renderOptions.backgroundStyle === 'md3'
+      ? findMd3Backdrop(renderOptions.backgroundColorId)
+      : null;
 
   const stageBgClass = isObsMode
     ? ''
@@ -4021,6 +4064,7 @@ export function App() {
 
   const stageBgStyle: React.CSSProperties = isObsMode
     ? { background: 'transparent' }
+    : md3Backdrop ? { background: md3Backdrop.color }
     : activeStageTheme?.backgroundImageUrl
       ? {
           backgroundColor: '#10141c',
@@ -4201,6 +4245,9 @@ export function App() {
             showMeshWireframe={renderOptions.showMeshWireframe}
             backgroundStyle={renderOptions.backgroundStyle}
             hasCustomBackground={Boolean(renderOptions.backgroundImageUrl)}
+            md3Backdrop={md3Backdrop}
+            onCycleMd3Background={handleCycleMd3Background}
+            onRestoreBackground={handleRestoreBackground}
             castOpen={castPanelOpen}
             castCount={stageCast.guests.length + 1}
             onToggleCast={handleToggleCastPanel}
@@ -4339,6 +4386,9 @@ export function App() {
           gyroActive={gyroActive}
           renderOptions={renderOptions}
           onUploadBackground={handlePickBackground}
+          md3Backdrop={md3Backdrop}
+          onCycleMd3Background={handleCycleMd3Background}
+          onRestoreBackground={handleRestoreBackground}
           castCount={stageCast.guests.length + 1}
           onToggleCast={handleToggleCastPanel}
           accessoryCount={wornAccessories.length}
@@ -5005,6 +5055,9 @@ export function App() {
           backgroundStyle={renderOptions.backgroundStyle}
           onChangeRenderOptions={handleChangeRenderOptions}
           onUploadBackground={handlePickBackground}
+          md3BackgroundActive={md3Backdrop !== null}
+          onCycleMd3Background={handleCycleMd3Background}
+          onRestoreBackground={handleRestoreBackground}
           onToggleCast={handleToggleCastPanel}
           onToggleAccessories={handleToggleAccessoryPanel}
           musicChoice={musicChoice}

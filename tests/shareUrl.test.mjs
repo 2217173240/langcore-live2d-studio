@@ -195,3 +195,14 @@ test('App handleCopyShareUrl useCallback includes loadedPackages and activeAcces
   assert.ok(deps.includes('loadedPackages'), 'handleCopyShareUrl deps must include loadedPackages');
   assert.ok(deps.includes('activeAccessoryRepo'), 'handleCopyShareUrl deps must include activeAccessoryRepo');
 });
+
+test('MD3 backdrop and package survive sharing together', () => {
+  const params = new URL(buildStudioShareUrl({
+    baseHref: 'https://studio.example.com/',
+    characterId: 'demo', trackingMode: 'cursor', zoom: 1, panX: 0, panY: 0,
+    backgroundStyle: 'md3', backgroundColorId: 'surface-light',
+    loadedPackageSpecs: ['artist/demo'],
+  })).searchParams;
+  assert.equal(params.get('bg'), 'md3-surface-light');
+  assert.equal(params.get('pkg'), 'artist/demo');
+});

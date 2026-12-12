@@ -1,3 +1,4 @@
+import { encodeMd3BackdropParam, findMd3Backdrop } from '../stage/md3Backdrops.ts';
 import type { CharacterId } from '../characters/types.ts';
 import type { RenderOptions, TrackingMode } from '../types/live2d.ts';
 
@@ -9,6 +10,7 @@ export interface StudioShareUrlInput {
   panX: number;
   panY: number;
   backgroundStyle: RenderOptions['backgroundStyle'];
+  backgroundColorId?: string | null;
   encodedCast?: string | null;
   loadedPackageSpecs?: readonly string[];
   activeAccessoryRepo?: string | null;
@@ -28,7 +30,10 @@ export function buildStudioShareUrl(input: StudioShareUrlInput): string {
   url.searchParams.set('zoom', input.zoom.toFixed(2));
   url.searchParams.set('panX', input.panX.toFixed(2));
   url.searchParams.set('panY', input.panY.toFixed(2));
-  if (input.backgroundStyle !== 'studio' && input.backgroundStyle !== 'image') {
+  if (input.backgroundStyle === 'md3') {
+    const backdrop = findMd3Backdrop(input.backgroundColorId);
+    if (backdrop) url.searchParams.set('bg', encodeMd3BackdropParam(backdrop.id));
+  } else if (input.backgroundStyle !== 'studio' && input.backgroundStyle !== 'image') {
     url.searchParams.set('bg', input.backgroundStyle);
   }
   if (input.encodedCast) {
