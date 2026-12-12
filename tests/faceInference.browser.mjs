@@ -13,20 +13,22 @@ const result = await build({
   configFile: false, publicDir: false, logLevel: 'error',
   build: {
     write: false,
-    rollupOptions: { input: 'src/engine/faceInference.ts', preserveEntrySignatures: 'strict' },
+    rollupOptions: {
+      input: { inference: 'src/engine/faceInference.ts', tracker: 'src/engine/faceTracker.ts', controls: 'src/types/live2d.ts' },
+      output: { entryFileNames: '[name].js' }, preserveEntrySignatures: 'strict',
+    },
   },
 });
-const entry = result.output.find(chunk => chunk.isEntry);
-assert.ok(entry);
+const modules = new Map(result.output.map(chunk => ['/' + chunk.fileName, chunk.code]));
 const server = createServer((req, res) => {
   const url = req.url;
   if (url === '/' || url === '/blocked') {
     if (url === '/blocked') res.setHeader('Content-Security-Policy', "worker-src 'none'");
     res.setHeader('Content-Type', 'text/html');
     res.end('<!doctype html><video muted autoplay playsinline></video>');
-  } else if (url === '/inference.js') {
+  } else if (modules.has(url)) {
     res.setHeader('Content-Type', 'application/javascript');
-    res.end(entry.code);
+    res.end(modules.get(url));
   } else if (/^\/mediapipe\/wasm\/vision_wasm_\w+\.(js|wasm)$/.test(url)
     || url === '/mediapipe/face_landmarker.task' || url === '/model/avatar.png') {
     const mime = { js: 'application/javascript', wasm: 'application/wasm', png: 'image/png' };
@@ -59,14 +61,14 @@ try {
       canvas.width = 640;
       canvas.height = 480;
       const ctx = canvas.getContext('2d');
-      const video = document.querySelector('video');
+      let video = document.querySelector('video');
       const stream = canvas.captureStream(0);
       video.srcObject = stream;
       let failed = false;
       const detector = await createFaceInference(() => { failed = true; });
       let worker = false;
       try {
-        async function detect(showFace) {
+        async function publish(showFace) {
           const displayed = new Promise(done => video.requestVideoFrameCallback(done));
           ctx.fillStyle = 'white';
           ctx.fillRect(0, 0, 640, 480);
@@ -74,10 +76,16 @@ try {
           stream.getVideoTracks()[0].requestFrame();
           await displayed;
           await video.play();
-          const direct = detector.detectForVideo(video, performance.now());
-          worker = !direct;
+        }
+        async function drain() {
           while (detector.busy && !failed) await new Promise(done => requestAnimationFrame(done));
           if (failed) throw new Error('Face inference failed');
+        }
+        async function detect(showFace) {
+          await publish(showFace);
+          const direct = detector.detectForVideo(video, performance.now());
+          worker = !direct;
+          await drain();
           return direct ?? detector.completed;
         }
         async function findFace() {
@@ -91,6 +99,49 @@ try {
         let lost = false;
         for (let i = 0; i < 10 && !lost; i++) lost = !(await detect(false)).faceLandmarks.length;
         const next = await findFace();
+        if (worker) {
+          const { WebcamFaceTracker } = await import('/tracker.js');
+          const { createDefaultTrackingConfig } = await import('/controls.js');
+          const tracker = new WebcamFaceTracker();
+          const config = createDefaultTrackingConfig();
+          // Bind the real stream and detector directly so this test never opens a physical camera.
+          tracker.stream = stream;
+          tracker.landmarker = detector;
+          await tracker.attachVideo(video);
+          async function prime() {
+            for (let i = 0; i < 24; i++) {
+              await publish(true);
+              const output = tracker.step(config);
+              await drain();
+              if (output.params && detector.completed?.faceLandmarks.length) return;
+            }
+            throw new Error('Could not prime the tracker and a pending worker result');
+          }
+          function checkLost(reason) {
+            const output = tracker.step(config);
+            if (output.params || output.telemetry.faceDetected || tracker.getLandmarks().length) throw new Error(reason);
+          }
+          await prime();
+          await new Promise(done => setTimeout(done, 1600));
+          await publish(false);
+          checkLost('Replayed a completed face after resuming the tab');
+          await drain();
+          checkLost('The blank frame did not clear the face');
+          await prime();
+          await publish(true);
+          tracker.step(config);
+          if (!detector.busy) throw new Error('Expected an in-flight sample during rebind');
+          video = video.cloneNode();
+          document.body.append(video);
+          const attached = tracker.attachVideo(video);
+          await publish(false);
+          await attached;
+          await drain();
+          checkLost('Replayed a sample from the detached video');
+          await drain();
+          await prime();
+          tracker.stop();
+        }
         return { worker, points: first.faceLandmarks[0].length, lost, channels: next.faceBlendshapes[0].categories.length };
       } finally {
         stream.getTracks().forEach(track => track.stop());

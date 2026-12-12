@@ -3,6 +3,8 @@ import type { FaceTrackingConfig } from '../types/live2d.ts';
 import { clamp, FacePose, missingFace, type TrackingFrame } from './facePose.ts';
 import { computeEyeAndGazeParams } from './petFaceCompensation.ts';
 
+const MAX_SAMPLE_AGE_MS = 1500;
+
 interface Angles { yaw: number; pitch: number; roll: number }
 
 interface CalibrationOffsets extends Angles {
@@ -88,6 +90,7 @@ export class WebcamFaceTracker extends MediaCapture {
   private landmarker: FaceInference | null = null;
   private video: HTMLVideoElement | null = null;
   private lastVideoTime = -1;
+  private submittedAt = -Infinity;
   private lastStepMs = performance.now();
   private frameCounter = 0;
   private fpsTimestamp = performance.now();
@@ -144,20 +147,27 @@ export class WebcamFaceTracker extends MediaCapture {
   }
 
   public async attachVideo(videoEl: HTMLVideoElement): Promise<void> {
-    if (this.video !== videoEl) {
-      if (this.video) this.video.srcObject = null;
-      this.video = videoEl;
-    }
-
     const stream = this.stream;
+    if (this.video === videoEl && videoEl.srcObject === stream) return;
+    if (this.video && this.video !== videoEl) this.video.srcObject = null;
+    this.video = videoEl;
+    this.invalidateSource();
     if (!stream || videoEl.srcObject === stream) return;
-    this.lastVideoTime = -1;
     videoEl.srcObject = stream;
     try {
       await videoEl.play();
     } catch (err) {
       // Detaching a video during a stop or layout switch can interrupt play().
       if (this.video === videoEl && this.stream === stream) throw err;
+    }
+  }
+
+  private invalidateSource(): void {
+    this.lastVideoTime = -1;
+    this.submittedAt = -Infinity;
+    if (this.landmarker) {
+      this.landmarker.completed = undefined;
+      this.lostFace(0);
     }
   }
 
@@ -191,18 +201,23 @@ export class WebcamFaceTracker extends MediaCapture {
     options?: { petEyeCompensation?: boolean }
   ): TrackingFrame {
     if (!this.video || !this.landmarker) return this.frame;
-    if (this.video.readyState < 2) return this.lostFace(0);
+    if (this.video.readyState < 2) {
+      this.invalidateSource();
+      return this.frame;
+    }
     const task = this.landmarker;
     const time = this.video.currentTime;
-    let result = task.completed;
-    if (result) task.completed = undefined;
-    // Never queue frames. If inference is busy, sample the newest frame when it finishes.
     const now = performance.now();
+    // Only one job can be in flight. Check its submission time before accepting a result
+    // or sampling the new frame, even when a previous tab or video has stopped updating.
+    let result = now - this.submittedAt < MAX_SAMPLE_AGE_MS ? task.completed : undefined;
+    if (task.completed) task.completed = undefined;
     if (!task.busy && time !== this.lastVideoTime) {
       result = task.detectForVideo(this.video, now) ?? result;
       this.lastVideoTime = time;
+      this.submittedAt = now;
     }
-    if (!result) return now - this.lastStepMs < 1500 ? this.frame : this.lostFace(0);
+    if (!result) return now - this.lastStepMs < MAX_SAMPLE_AGE_MS ? this.frame : this.lostFace(0);
     const dt = clamp((now - this.lastStepMs) / 1000, 0.004, 0.1);
     this.lastStepMs = now;
     this.frameCounter++;
