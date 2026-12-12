@@ -403,7 +403,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             aria-pressed={holoCardOpen}
             aria-label={t.holoCardModeTooltip}
             data-tooltip={t.holoCardModeTooltip}
-            className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
+            className="md3-interactive w-11 h-11 rounded-full flex items-center justify-center cursor-pointer"
             style={{
               background: holoCardOpen
                 ? 'var(--md-sys-color-primary)'
@@ -413,7 +413,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                 : 'var(--md-sys-color-on-surface)',
             }}
           >
-            <Gem className="w-4 h-4" />
+            <Gem className="w-5 h-5" />
           </button>
         )}
         {onToggleSarCard && (
@@ -423,13 +423,13 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             aria-pressed={sarCardOpen}
             aria-label={SAR_CARD_COPY[locale].tooltip}
             data-tooltip={SAR_CARD_COPY[locale].tooltip}
-            className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
+            className="md3-interactive w-11 h-11 rounded-full flex items-center justify-center cursor-pointer"
             style={{
               background: sarCardOpen ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-surface-container)',
               color: sarCardOpen ? 'var(--md-sys-color-on-primary)' : 'var(--md-sys-color-on-surface)',
             }}
           >
-            <WandSparkles className="w-4 h-4" />
+            <WandSparkles className="w-5 h-5" />
           </button>
         )}
         {onToggleChrome && (

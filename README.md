@@ -117,6 +117,17 @@ npm run deploy
 
 [Agent Skill](./.agents/skills/nb3-live2d-studio/SKILL.md) · [FAQ](./docs/FAQ_REMAKE.md) · [WebGL2](./src/engine/webglRenderer.ts) · [Physics3](./src/engine/physics.ts)
 
+### [四轮拆件与检查](./scripts/nb3-batch-split/README.md)
+
+1. 准备一张正面全身立绘。已有对齐的透明分层时，可跳过生成步骤。
+2. 身体 → 脸与头发并行 → 眼睛。最多生成 21 个角色部件和 1 张背景，空部件会跳过。
+3. 先看 `compare.jpg`，核对发根、肩颈和眼睫毛。左右眼以整对眼睛的中心分界，角色右眼 `_R` 在画面左侧。再按需补齐口型、闭眼和衣摆。
+
+**[全息卡](https://langcore-live2d-studio.togetherconsider.workers.dev/?card=1)** · 切换平面卡或立体砖，调整样式后导出离线 HTML。
+
+**[SAR 闪卡](./docs/SAR_CARD_PUBLISHING.md)** · 在闪卡库选择卡面与特效，在「使用中」保存整卡。视频优先导出 MP4，支持 VP9 的浏览器可回退到 WebM。继续编辑或分享用 `.sarcard.json`。
+
+
 <details>
 <summary>核心特性</summary>
 

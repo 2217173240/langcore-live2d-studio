@@ -1,7 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n, type Locale } from '../i18n/translations';
-import { CAPSULE_TERMS, SLOT_COPY, WORKSHOP_DIALOG } from '../workshop/antigravityPrompt';
+import { CAPSULE_TERMS, SPLIT_GUIDE, SLOT_COPY, WORKSHOP_DIALOG } from '../workshop/antigravityPrompt';
 import { DISCORD_URL, DiscordLogoIcon, QQ_GROUP_URL, QQLogoIcon } from './BrandLinkWithGuide';
 
 const HELP_CTA: Record<Locale, string> = {
@@ -57,6 +57,14 @@ export const AntigravityCopiedDialog: React.FC<AntigravityCopiedDialogProps> = (
           <p className="mt-1 text-[12px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
             {copy.dialogBody}
           </p>
+          <p className="mt-3 rounded-2xl p-3 text-[13px] leading-relaxed bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]">
+            {SPLIT_GUIDE[locale]}
+            <a href="https://github.com/Misakago/langcore-live2d-studio/tree/main/scripts/nb3-batch-split"
+              className="mt-1 flex min-h-11 items-center font-semibold underline underline-offset-4"
+              target="_blank" rel="noopener noreferrer">
+              Nano Banana 3 · {({ 'zh-CN': '拆件教程', 'zh-TW': '拆件教學', en: 'Layer guide', ja: 'パーツ分割ガイド', ko: '레이어 분리 가이드' })[locale]} ↗
+            </a>
+          </p>
           {variant === 'capsule' && (
             <p className="mt-2 text-[12px] font-medium leading-normal">
               {CAPSULE_TERMS[locale]}
@@ -68,7 +76,7 @@ export const AntigravityCopiedDialog: React.FC<AntigravityCopiedDialogProps> = (
             href={isChinese ? QQ_GROUP_URL : DISCORD_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="md3-interactive inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[11.5px] font-medium"
+            className="md3-interactive inline-flex items-center gap-1.5 min-h-11 px-3 rounded-full text-[11.5px] font-medium"
             style={{
               background: 'var(--md-sys-color-surface-container-high)',
               color: 'var(--md-sys-color-on-surface)',
@@ -80,7 +88,7 @@ export const AntigravityCopiedDialog: React.FC<AntigravityCopiedDialogProps> = (
           <button
             type="button"
             onClick={onClose}
-            className="md3-interactive h-8 px-3.5 rounded-full text-[12px] font-medium cursor-pointer shrink-0"
+            className="md3-interactive min-h-11 px-3.5 rounded-full text-[12px] font-medium cursor-pointer shrink-0"
             style={{
               background: 'var(--md-sys-color-primary)',
               color: 'var(--md-sys-color-on-primary)',

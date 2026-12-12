@@ -119,11 +119,12 @@ export const DiscordLogoIcon: React.FC<{ className?: string }> = ({ className })
 );
 
 interface BrandLinkWithGuideProps {
+  suppressGuide?: boolean;
   suffix?: string;
   compact?: boolean;
 }
 
-export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = React.memo(({ suffix, compact = false }) => {
+export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = React.memo(({ suffix, compact = false, suppressGuide }) => {
   const { locale, t } = useI18n();
   const [showGuide, setShowGuide] = useState(false);
   const guideTimerRef = useRef<number | undefined>(undefined);
@@ -133,14 +134,14 @@ export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = React.memo(
   const guideCtaUrl = `${baseUrl}&utm_source=live2d_studio&utm_medium=guide_cta`;
 
   useEffect(() => {
-    if (readGuideDismissed()) return;
+    if (suppressGuide || readGuideDismissed()) return;
     const timer = window.setTimeout(() => {
       guideTimerRef.current = undefined;
       setShowGuide(true);
     }, 850);
     guideTimerRef.current = timer;
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [suppressGuide]);
 
   const dismiss = () => {
     window.clearTimeout(guideTimerRef.current);
@@ -181,7 +182,7 @@ export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = React.memo(
         <h1 className="text-[14px] font-semibold tracking-[-0.015em] truncate">{suffix}</h1>
       )}
 
-      {showGuide && (
+      {showGuide && !suppressGuide && (
         <div
           role="dialog"
           aria-label={t.guideTitle}

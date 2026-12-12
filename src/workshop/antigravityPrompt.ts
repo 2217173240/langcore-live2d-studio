@@ -49,6 +49,14 @@ export const SLOT_COPY: Record<
   },
 };
 
+export const SPLIT_GUIDE: Record<Locale, string> = {
+  'zh-CN': '有透明分层就先检查对齐。只有正面全身图时，用四轮拆件生成最多 21 个角色部件和 1 张背景。先看 compare.jpg，检查左右眼和发根，再补口型与闭眼。',
+  'zh-TW': '有透明分層就先檢查對齊。只有正面全身圖時，用四輪拆件產生最多 21 個角色部件和 1 張背景。先看 compare.jpg，檢查左右眼和髮根，再補口型與閉眼。',
+  en: 'Check existing layers first. For flat front art, use four passes for up to 21 parts and one background. Check eyes and hair roots in compare.jpg before adding mouth shapes and closed eyes.',
+  ja: '既存のレイヤーを確認。正面の全身絵は4パスで最大21パーツと背景1枚に分割します。compare.jpg で左右の目と髪の根元を確認してから口形と閉じ目を追加します。',
+  ko: '기존 레이어를 먼저 확인하세요. 정면 전신 그림은 4단계로 최대 21개 부품과 배경 한 장으로 분리합니다. compare.jpg에서 양쪽 눈과 머리 뿌리를 확인한 후 입 모양과 감은 눈을 추가하세요.',
+};
+
 export const WORKSHOP_DIALOG: Record<
   Locale,
   { dialogTitle: string; dialogBody: string; dialogOk: string }
@@ -130,9 +138,9 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 export async function copyAntigravityPrompt(locale: Locale): Promise<boolean> {
-  return copyText(`${ANTIGRAVITY_PROMPT[locale]}\n${CAPSULE_TERMS[locale]}`);
+  return copyText(`${ANTIGRAVITY_PROMPT[locale]}\n${SPLIT_GUIDE[locale]}\n${CAPSULE_TERMS[locale]}`);
 }
 
 export async function copyWorkshopPrompt(locale: Locale): Promise<boolean> {
-  return copyText(WORKSHOP_PROMPT[locale]);
+  return copyText(`${WORKSHOP_PROMPT[locale]}\n${SPLIT_GUIDE[locale]}`);
 }

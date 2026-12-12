@@ -118,6 +118,17 @@ The LangCore rig starts with one sheet split into 47 layers using Nano Banana 3.
 
 [Agent Skill](../.agents/skills/nb3-live2d-studio/SKILL.md) · [FAQ](./FAQ_REMAKE.md) · [WebGL2](../src/engine/webglRenderer.ts) · [Physics3](../src/engine/physics.ts)
 
+### [Four-pass layer split](../scripts/nb3-batch-split/README.md)
+
+1. Start with a front-facing full-body image. Skip generation for aligned transparent layers.
+2. Body → face and hair in parallel → eyes. Expect up to 21 character parts and one background. Empty parts are skipped.
+3. Check hair roots, shoulders, neck and lashes in `compare.jpg`. The split uses the eye-pair center. Character right (`_R`) is viewer left. Add mouth shapes, closed eyes and clothing layers as needed.
+
+**[Holo Card](https://langcore-live2d-studio.togetherconsider.workers.dev/?card=1)** · Choose flat or slab, style the card and export offline HTML.
+
+**[SAR Card](../docs/SAR_CARD_PUBLISHING.md)** · Pick art and effects, then save under In use. Export MP4 for playback or `.sarcard.json` for editing and sharing.
+
+
 <details>
 <summary>Highlights</summary>
 

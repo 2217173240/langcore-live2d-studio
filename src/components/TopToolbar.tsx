@@ -255,7 +255,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
       >
         {/* Left: Brand Link + Character Switcher Capsule */}
         <div className="flex items-center gap-2 shrink-0 pl-1">
-          <BrandLinkWithGuide />
+          <BrandLinkWithGuide suppressGuide={holoCardOpen || sarCardOpen} />
           <CharacterSwitcher
             activeCharacterId={activeCharacterId}
             onSelectCharacter={onSelectCharacter}

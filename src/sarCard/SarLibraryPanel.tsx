@@ -151,20 +151,22 @@ export function SarLibraryPanel(props: Props) {
         <div className="sar-lib-body">{props.editor}</div>
       ) : (
         <>
-          <div className="sar-lib-tabs" role="tablist">
+          <div className="sar-lib-tabs" role="group" aria-label={ws.library}>
             {tabs.map(([id, label]) => (
-              <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => onTab(id)}>
+              <button key={id} type="button" aria-pressed={tab === id} onClick={() => onTab(id)}>
                 {label}
               </button>
             ))}
           </div>
 
-          <div className="sar-lib-body">
+          <div className="sar-lib-body" key={tab}>
             {props.message}
             {tab === 'library' && (
               <>
                 {confirming && (
-                  <div className="sar-confirm" role="alertdialog" aria-label={ws.delete}>
+                  <dialog className="sar-confirm" role="alertdialog" aria-label={ws.delete}
+                    ref={node => { if (node && !node.open) node.showModal(); }}
+                    onCancel={() => setConfirming(null)}>
                     {ws.confirmDelete(confirming.name)}
                     <span className="sar-row" style={{ justifyContent: 'flex-start', gap: 8, marginTop: 8 }}>
                       <button
@@ -177,15 +179,15 @@ export function SarLibraryPanel(props: Props) {
                       >
                         {ws.delete}
                       </button>
-                      <button type="button" className="sar-mini" onClick={() => setConfirming(null)}>
+                      <button type="button" className="sar-mini" autoFocus onClick={() => setConfirming(null)}>
                         {ws.cancel}
                       </button>
                     </span>
-                  </div>
+                  </dialog>
                 )}
                 <div className="sar-pills" role="group">
                   {(['all', 'card', 'face', 'effect', 'fav'] as const).map((k) => (
-                    <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+                    <button key={k} type="button" aria-label={k === 'fav' ? ws.favorite : undefined} aria-pressed={filter === k} onClick={() => setFilter(k)}>
                       {k === 'fav' ? <Star /> : null}
                       {k === 'fav' ? '' : ws.kinds[k]} {all.filter((it) => matches(it, k)).length}
                     </button>

@@ -6,7 +6,7 @@ SAR cards use the same GitHub package format as characters, accessories and plug
 
 ## 1. 做卡 / Make the cards
 
-在 Studio 顶栏点 **SAR 闪卡**，再点页面左上的 **闪卡库**。在 **上传** 页上传卡面（背景、边框、人物）、制作特效，或在 **使用中** 页 **存入闪卡库** 整张卡。**上传** 页下方的 **发布到 GitHub** 里点 **导出全部文件**，会下载一组 `.sarcard.json`，并给出下面第 3 步要用的 `sarCards` 片段。
+在 Studio 顶栏点 **SAR 闪卡**，再点顶部的 **闪卡库**（手机上是书架图标）。在 **上传** 页上传卡面（背景、边框、人物）、制作特效，或在 **使用中** 页 **存入闪卡库** 整张卡。**上传** 页下方的 **发布到 GitHub** 里点 **导出全部文件**，会下载一组 `.sarcard.json`，并给出下面第 3 步要用的 `sarCards` 片段。
 
 Open **SAR Card** in the top bar, then **Card library**. Under **Upload**, make card art (background, frame, character) and effects; under **In use**, **Save to card library** keeps the whole card. **Publish to GitHub** at the bottom of **Upload** has **Export all files**, which downloads the `.sarcard.json` files, and the `sarCards` snippet for step 3.
 

@@ -104,6 +104,17 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 
 [Agent Skill](../.agents/skills/nb3-live2d-studio/SKILL.md) · [FAQ](./FAQ_REMAKE.md) · [WebGL2](../src/engine/webglRenderer.ts) · [Physics3](../src/engine/physics.ts)
 
+### [4단계 레이어 분리](../scripts/nb3-batch-split/README.md)
+
+1. 정면 전신 그림을 준비하세요. 정렬된 투명 레이어가 있다면 생성을 건너뛸 수 있습니다.
+2. 몸 → 얼굴과 머리카락 병렬 처리 → 눈 순서로 최대 21개 부품과 배경 한 장을 만듭니다. 빈 부품은 건너뜁니다.
+3. `compare.jpg`에서 머리 뿌리, 어깨, 목, 속눈썹을 확인하세요. 두 눈의 중심을 기준으로 나누며 캐릭터의 오른눈(`_R`)은 화면 왼쪽입니다. 입 모양, 감은 눈, 의상을 필요에 따라 추가하세요.
+
+**[홀로 카드](https://langcore-live2d-studio.togetherconsider.workers.dev/?card=1)** · 평면 또는 입체를 고르고 스타일을 조정한 뒤 오프라인 HTML로 저장하세요.
+
+**[SAR 카드](../docs/SAR_CARD_PUBLISHING.md)** · 보관함에서 그림과 효과를 고르고 사용 중인 카드를 저장하세요. 재생용은 MP4, 편집과 공유용은 `.sarcard.json`입니다.
+
+
 <details>
 <summary>주요 기능</summary>
 

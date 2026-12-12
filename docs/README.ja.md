@@ -104,6 +104,17 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 
 [Agent Skill](../.agents/skills/nb3-live2d-studio/SKILL.md) · [FAQ](./FAQ_REMAKE.md) · [WebGL2](../src/engine/webglRenderer.ts) · [Physics3](../src/engine/physics.ts)
 
+### [4 パスのパーツ分割](../scripts/nb3-batch-split/README.md)
+
+1. 正面の全身絵を用意します。位置合わせ済みの透明レイヤーがあれば生成を省略できます。
+2. 体 → 顔と髪を並列処理 → 目。最大 21 パーツと背景 1 枚を出力し、空のパーツは省略します。
+3. `compare.jpg` で髪の根元、肩、首、まつ毛を確認します。両目の中心を基準に分割し、キャラクターの右目（`_R`）は画面左です。必要に応じて口形、閉じ目、服を追加します。
+
+**[ホロカード](https://langcore-live2d-studio.togetherconsider.workers.dev/?card=1)** · 平面または立体を選び、スタイルを調整して HTML で保存します。
+
+**[SAR カード](../docs/SAR_CARD_PUBLISHING.md)** · 絵柄と効果を選び、使用中のカードを保存します。再生用は MP4、編集・共有用は `.sarcard.json` です。
+
+
 <details>
 <summary>主な特徴</summary>
 
