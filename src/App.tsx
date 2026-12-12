@@ -162,6 +162,11 @@ import { PluginWidgetDock, type ActiveSandboxPluginInstance } from './plugins/Pl
 import { ACCESSORY_LIMITS } from './accessories/accessoryProtocol';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
+import {
+  buildStudioShareUrl,
+  clearStoredAccessoryRepoOnUnload,
+  resolveAccessoryRepoAfterUnload,
+} from './bridge/shareUrl';
 import type { PetBridgeMessage, PetCommandAction, PetRuntimeStatus, PetSyncState } from './types/petBridge';
 
 const IDLE_TELEMETRY: TrackingTelemetry = {
@@ -1368,6 +1373,13 @@ export function App() {
     (repoSpec: string) => {
       setStageCast((prev) => removeGuestsFromRepo(prev, repoSpec));
       setLoadedPackages((prev) => prev.filter((p) => p.repo.spec !== repoSpec));
+      setActiveAccessoryRepo((prev) => resolveAccessoryRepoAfterUnload(prev, repoSpec));
+      clearStoredAccessoryRepoOnUnload(
+        () => window.localStorage,
+        ACCESSORY_REPO_STORAGE_KEY,
+        repoSpec,
+        (raw) => parseGitHubRepoSpec(raw)?.spec ?? null
+      );
       setActiveSandboxPlugins((prev) => {
         const kept: ActiveSandboxPluginInstance[] = [];
         for (const inst of prev) {
@@ -2713,27 +2725,19 @@ export function App() {
   ]);
 
   const handleCopyShareUrl = useCallback(() => {
-    const url = new URL(window.location.href);
-    url.search = '';
-    url.hash = '';
-    url.searchParams.set('char', targetCharacterId);
-    url.searchParams.set('mode', trackingMode);
-    url.searchParams.set('zoom', renderOptions.zoom.toFixed(2));
-    url.searchParams.set('panX', renderOptions.panX.toFixed(2));
-    url.searchParams.set('panY', renderOptions.panY.toFixed(2));
-    if (renderOptions.backgroundStyle !== 'studio' && renderOptions.backgroundStyle !== 'image') {
-      url.searchParams.set('bg', renderOptions.backgroundStyle);
-    }
-    if (stageCast.guests.length > 0) url.searchParams.set('cast', encodeCast(stageCast));
-    if (loadedPackages.length > 0) {
-      url.searchParams.set('pkg', loadedPackages.map((p) => p.repo.spec).join(','));
-    } else if (activeAccessoryRepo) {
-      url.searchParams.set('accessories', activeAccessoryRepo);
-    }
-    if (holoCardOpen) {
-      url.searchParams.set('card', '1');
-    }
-    const shareUrl = url.toString();
+    const shareUrl = buildStudioShareUrl({
+      baseHref: window.location.href,
+      characterId: targetCharacterId,
+      trackingMode,
+      zoom: renderOptions.zoom,
+      panX: renderOptions.panX,
+      panY: renderOptions.panY,
+      backgroundStyle: renderOptions.backgroundStyle,
+      encodedCast: stageCast.guests.length > 0 ? encodeCast(stageCast) : null,
+      loadedPackageSpecs: loadedPackages.map((p) => p.repo.spec),
+      activeAccessoryRepo,
+      holoCardOpen,
+    });
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       void navigator.clipboard.writeText(shareUrl).then(
         () => showToast(t.toastShareCopied),
@@ -2743,7 +2747,9 @@ export function App() {
       showToast(shareUrl);
     }
   }, [
+    activeAccessoryRepo,
     holoCardOpen,
+    loadedPackages,
     renderOptions.backgroundStyle,
     renderOptions.panX,
     renderOptions.panY,
