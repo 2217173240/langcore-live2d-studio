@@ -133,7 +133,7 @@ import {
   findMd3Backdrop,
   parseMd3BackdropParam,
 } from './stage/md3Backdrops';
-import { stageHome } from './stage/stageLayout';
+import { isHomeView, stageHome } from './stage/stageLayout';
 import { StageCastPanel } from './stage/StageCastPanel';
 import { evaluateAgentKeyframes, getKeyframesDurationSec } from './engine/agentTimeline';
 import type { AgentKeyframe } from './types/agentDriver';
@@ -304,8 +304,8 @@ function getIsMobileViewport(): boolean {
   return window.innerWidth < 1024;
 }
 
-function homeView(guests = 0) {
-  return stageHome(window.innerWidth, window.innerHeight, guests);
+function homeView(guests = 0, rig?: RigManifest | null) {
+  return stageHome(window.innerWidth, window.innerHeight, guests, rig);
 }
 
 function isLocalBridgeHost(): boolean {
@@ -719,10 +719,9 @@ export function App() {
     if (previous === castGuestCount || isObsMode) return;
     const { zoom, panX, panY } = renderOptionsRef.current;
     if (!previous) soloViewRef.current = { zoom, panX, panY };
-    const prevHome = homeView(previous);
-    const atHome = Math.abs(zoom - prevHome.zoom) < 0.006 &&
-      Math.abs(panX - prevHome.panX) < 0.006 && Math.abs(panY - prevHome.panY) < 0.006;
-    const nextView = !castGuestCount && soloViewRef.current ? soloViewRef.current : homeView(castGuestCount);
+    const rig = baseManifestRef.current;
+    const atHome = isHomeView({ zoom, panX, panY }, homeView(previous, rig));
+    const nextView = !castGuestCount && soloViewRef.current ? soloViewRef.current : homeView(castGuestCount, rig);
     if (atHome || (!previous && zoom > nextView.zoom)) {
       setRenderOptions((opts) => ({ ...opts, ...nextView }));
     }
@@ -1190,7 +1189,7 @@ export function App() {
     const reframe = () => {
       soloViewRef.current = null;
       if (!isObsMode) setRenderOptions((prev) => ({
-        ...prev, ...homeView(stageCastRef.current.guests.length),
+        ...prev, ...homeView(stageCastRef.current.guests.length, baseManifestRef.current),
       }));
     };
     const rotate = () => {
@@ -1383,6 +1382,22 @@ export function App() {
         }
 
         if (!cancelled) {
+          // The canvas size is only known after loading. Refit an untouched stage
+          // without overwriting a shared view, an OBS view or the user's own pose framing.
+          const previous = baseManifestRef.current;
+          const query = initialQueryRef.current;
+          const linkedView = !previous && (query.zoom != null || query.panX != null || query.panY != null);
+          if (!isObsMode && !linkedView) {
+            const guests = stageCastRef.current.guests.length;
+            const before = homeView(guests, previous);
+            const after = homeView(guests, baseData);
+            if (before.zoom !== after.zoom) {
+              setRenderOptions((view) => isHomeView(view, before) ? { ...view, ...after } : view);
+            }
+            if (soloViewRef.current && isHomeView(soloViewRef.current, homeView(0, previous))) {
+              soloViewRef.current = homeView(0, baseData);
+            }
+          }
           baseManifestRef.current = baseData;
           setManifest(data);
           setPartStates(initialParts);
@@ -2799,7 +2814,7 @@ export function App() {
   const handleResetView = useCallback(() => {
     setRenderOptions((p) => ({
       ...p,
-      ...homeView(stageCastRef.current.guests.length),
+      ...homeView(stageCastRef.current.guests.length, baseManifestRef.current),
     }));
     if (trackingModeRef.current === 'gyro' && gyroTrackerRef.current.isRunning()) {
       gyroTrackerRef.current.calibrateNeutral();
