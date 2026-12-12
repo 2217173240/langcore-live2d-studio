@@ -43,6 +43,27 @@ const BLEND_OUT_SEC = 0.35;
 const MAX_RECONNECT_MS = 8000;
 const BASE_RECONNECT_MS = 1000;
 const MAX_QUEUE_LEN = 64;
+const AUDIO_RESUME_TIMEOUT_MS = 150;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+async function raceWithTimeout(promise: Promise<unknown>, timeoutMs: number): Promise<void> {
+  let timer: ReturnType<typeof globalThis.setTimeout> | null = null;
+  try {
+    await Promise.race([
+      promise.catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = globalThis.setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== null) {
+      globalThis.clearTimeout(timer);
+    }
+  }
+}
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -50,6 +71,41 @@ function clamp(v: number, lo: number, hi: number): number {
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
+}
+
+export function sanitizePositiveDurationSec(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+export function sanitizeSpeechRate(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? clamp(value, 0.25, 4)
+    : 1;
+}
+
+export function resolveClipDurationSec(
+  payload: AgentPerformRequest,
+  keyframesDurSec: number,
+  visemeDurSec: number
+): number {
+  const safeKf = sanitizePositiveDurationSec(keyframesDurSec, 0);
+  const safeViseme = sanitizePositiveDurationSec(visemeDurSec, 0);
+  const safeExplicit = Math.max(
+    sanitizePositiveDurationSec(payload.durationSec, 0),
+    sanitizePositiveDurationSec(payload.speech?.durationSec, 0)
+  );
+  return Math.max(safeKf, safeViseme, safeExplicit, 0.25);
+}
+
+export function isClipAudioStillRunning(clip: {
+  audioStarting: boolean;
+  audioEl: { ended: boolean; paused: boolean; error: unknown } | null;
+  audioEnded: boolean;
+}): boolean {
+  if (clip.audioStarting) return true;
+  if (!clip.audioEl || clip.audioEnded) return false;
+  if (clip.audioEl.ended || clip.audioEl.paused || clip.audioEl.error) return false;
+  return true;
 }
 
 function decodeBase64ToObjectUrl(base64: string, mime: string): string {
@@ -112,6 +168,7 @@ interface ActiveClip {
   analyser: AnalyserNode | null;
   analyserBuf: Uint8Array<ArrayBuffer> | null;
   audioObjectUrl: string | null;
+  audioStarting: boolean;
   audioEnded: boolean;
   recorder: MediaRecorder | null;
   recordChunks: Blob[];
@@ -127,6 +184,7 @@ export class AgentDriverEngine {
 
   private clipSeq = 0;
   private startingClip = false;
+  private paused = false;
   private queue: QueuedClip[] = [];
   private active: ActiveClip | null = null;
 
@@ -146,7 +204,7 @@ export class AgentDriverEngine {
 
   public connect(explicitWsUrl?: string): void {
     if (this.disposed) return;
-    if (!explicitWsUrl && !import.meta.env.DEV) return;
+    if (!explicitWsUrl && !import.meta.env?.DEV) return;
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
@@ -198,10 +256,11 @@ export class AgentDriverEngine {
   }
 
   public isControllingEyes(): boolean {
-    return Boolean(this.active?.hasExplicitEyeKeyframes);
+    return !this.disposed && !this.paused && Boolean(this.active?.hasExplicitEyeKeyframes);
   }
 
   public isActive(): boolean {
+    if (this.disposed || this.paused) return false;
     return (
       this.active !== null ||
       this.blendOutRemaining > 0 ||
@@ -215,8 +274,32 @@ export class AgentDriverEngine {
    * Mutates `working` in-place with active clip keyframes, lip-sync,
    * semantic state micro-motion, or smooth post-clip blend-out.
    */
+  public setPaused(paused: boolean): void {
+    const next = Boolean(paused);
+    if (this.paused === next) return;
+    this.paused = next;
+    if (!next) return;
+
+    // Drop any local active or queued performance clips while another client (e.g. Desktop Pet)
+    // owns rendering, without emitting an interrupt event that would clear the primary owner's
+    // active request on the bridge.
+    this.clipSeq += 1;
+    this.startingClip = false;
+    this.queue.length = 0;
+    this.blendOutParams = null;
+    this.blendOutRemaining = 0;
+    if (this.active) {
+      this.teardownClipResources(this.active, false);
+      this.active = null;
+    }
+  }
+
+  public isPaused(): boolean {
+    return this.paused;
+  }
+
   public sample(working: ParamValues, dt: number): boolean {
-    if (this.disposed) return false;
+    if (this.disposed || this.paused) return false;
     const safeDt = clamp(dt, 0.001, 0.1);
     const now = performance.now();
 
@@ -304,7 +387,7 @@ export class AgentDriverEngine {
     this.queue.length = 0;
 
     if (this.reconnectTimer !== null) {
-      window.clearTimeout(this.reconnectTimer);
+      globalThis.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
 
@@ -332,10 +415,10 @@ export class AgentDriverEngine {
     if (this.disposed || this.reconnectTimer !== null) return;
     const delay = Math.min(MAX_RECONNECT_MS, BASE_RECONNECT_MS * Math.pow(2, this.reconnectAttempt));
     this.reconnectAttempt += 1;
-    this.reconnectTimer = window.setTimeout(() => {
+    this.reconnectTimer = globalThis.setTimeout(() => {
       this.reconnectTimer = null;
       this.connect(explicitWsUrl);
-    }, delay);
+    }, delay) as unknown as number;
   }
 
   private sendMessage(msg: AgentDriverClientMessage): void {
@@ -395,6 +478,9 @@ export class AgentDriverEngine {
     }
 
     if (msg.type === 'perform') {
+      if (this.paused) {
+        return;
+      }
       const clip: QueuedClip = {
         requestId: msg.requestId,
         payload: msg.payload,
@@ -428,18 +514,21 @@ export class AgentDriverEngine {
     if (payload.expression) {
       this.hooks.onExpression?.(payload.expression);
     }
-    if (payload.props && Object.keys(payload.props).length > 0) {
-      this.hooks.onProps?.(payload.props);
+    if (isPlainRecord(payload.props) && Object.keys(payload.props).length > 0) {
+      this.hooks.onProps?.(payload.props as Record<string, boolean>);
       // Report updated prop visibility right after React flushes
-      window.setTimeout(() => this.notifyCapabilitiesChanged(), 60);
+      globalThis.setTimeout(() => this.notifyCapabilitiesChanged(), 60);
     }
-    if (payload.state || payload.params) {
+    const clearParams = (payload.params as unknown) === null;
+    const hasValidParams = isPlainRecord(payload.params);
+    if (payload.state || hasValidParams || clearParams) {
       const nextState = payload.state ?? this.semanticState;
-      const nextParams =
-        nextState === 'idle' && !payload.params
-          ? {}
-          : payload.params
-            ? { ...payload.params }
+      const nextParams = clearParams
+        ? {}
+        : hasValidParams
+          ? { ...(payload.params as Partial<Record<ParamId, number>>) }
+          : nextState === 'idle'
+            ? {}
             : this.persistentStateParams;
       this.setSemanticState(nextState, nextParams);
     }
@@ -473,197 +562,281 @@ export class AgentDriverEngine {
   }
 
   private async startClip(queued: QueuedClip): Promise<void> {
+    if (this.disposed || this.paused) return;
     const seq = ++this.clipSeq;
     this.startingClip = true;
     const { requestId, payload, allowAudio, allowRecord } = queued;
 
-    // Apply declarative character, expression and prop updates immediately
-    if (payload.characterId) {
-      this.hooks.onCharacter?.(payload.characterId);
-    }
-    if (payload.expression) {
-      this.hooks.onExpression?.(payload.expression);
-    }
-    if (payload.props && Object.keys(payload.props).length > 0) {
-      this.hooks.onProps?.(payload.props);
-      window.setTimeout(() => this.notifyCapabilitiesChanged(), 60);
-    }
-
-    // Build viseme timeline asynchronously if speech text is provided
-    let visemeTimeline: VisemeTimeline | null = null;
-    if (payload.speech?.text && payload.speech.text.trim().length > 0) {
-      try {
-        visemeTimeline = await buildVisemeTimeline(
-          payload.speech.text,
-          payload.speech.rate ?? 1
-        );
-      } catch {
-        visemeTimeline = null;
+    let clip: ActiveClip | null = null;
+    try {
+      // Apply declarative character, expression and prop updates immediately
+      if (typeof payload.characterId === 'string' && payload.characterId) {
+        this.hooks.onCharacter?.(payload.characterId);
       }
-      // Guard against interrupt/dispose while awaiting pinyin/viseme build
-      if (this.disposed || seq !== this.clipSeq) return;
-    }
+      if (typeof payload.expression === 'string' && payload.expression) {
+        this.hooks.onExpression?.(payload.expression);
+      }
+      if (isPlainRecord(payload.props) && Object.keys(payload.props).length > 0) {
+        this.hooks.onProps?.(payload.props as Record<string, boolean>);
+        globalThis.setTimeout(() => this.notifyCapabilitiesChanged(), 60);
+      }
 
-    const keyframes = payload.keyframes ?? [];
-    const kfDur = getKeyframesDurationSec(keyframes);
-    const visemeDur = visemeTimeline ? visemeTimeline.totalMs / 1000 : 0;
-    const explicitDur = Math.max(
-      payload.durationSec ?? 0,
-      payload.speech?.durationSec ?? 0
-    );
-    const initialDur = Math.max(kfDur, visemeDur, explicitDur, 0.25);
+      // Build viseme timeline asynchronously if speech text is provided
+      const speech = isPlainRecord(payload.speech)
+        ? (payload.speech as AgentPerformRequest['speech'])
+        : undefined;
+      let visemeTimeline: VisemeTimeline | null = null;
+      if (typeof speech?.text === 'string' && speech.text.trim().length > 0) {
+        try {
+          visemeTimeline = await buildVisemeTimeline(
+            speech.text,
+            sanitizeSpeechRate(speech.rate)
+          );
+        } catch {
+          visemeTimeline = null;
+        }
+        // Guard against interrupt/pause/dispose while awaiting pinyin/viseme build
+        if (this.disposed || this.paused || seq !== this.clipSeq) return;
+      }
 
-    const hasExplicitHeadKeyframes = keyframes.some(
-      (kf) =>
-        kf.params &&
-        ('ParamAngleX' in kf.params || 'ParamAngleY' in kf.params || 'ParamAngleZ' in kf.params)
-    );
-    const hasExplicitEyeKeyframes = keyframes.some(
-      (kf) =>
-        kf.params &&
-        ('ParamEyeLOpen' in kf.params || 'ParamEyeROpen' in kf.params)
-    );
+      const keyframes = Array.isArray(payload.keyframes) ? payload.keyframes : [];
+      const kfDur = getKeyframesDurationSec(keyframes);
+      const visemeDur = visemeTimeline ? visemeTimeline.totalMs / 1000 : 0;
+      const initialDur = resolveClipDurationSec(payload, kfDur, visemeDur);
 
-    const clip: ActiveClip = {
-      seq,
-      requestId,
-      payload,
-      allowAudio,
-      allowRecord,
-      startedAtMs: performance.now(),
-      durationSec: initialDur,
-      visemeTimeline,
-      hasExplicitHeadKeyframes,
-      hasExplicitEyeKeyframes,
-      audioEl: null,
-      audioCtx: null,
-      analyser: null,
-      analyserBuf: null,
-      audioObjectUrl: null,
-      audioEnded: false,
-      recorder: null,
-      recordChunks: [],
-      recordSpec: allowRecord && payload.record ? payload.record : null,
-    };
+      const hasExplicitHeadKeyframes = keyframes.some(
+        (kf) =>
+          kf?.params &&
+          typeof kf.params === 'object' &&
+          ('ParamAngleX' in kf.params || 'ParamAngleY' in kf.params || 'ParamAngleZ' in kf.params)
+      );
+      const hasExplicitEyeKeyframes = keyframes.some(
+        (kf) =>
+          kf?.params &&
+          typeof kf.params === 'object' &&
+          ('ParamEyeLOpen' in kf.params || 'ParamEyeROpen' in kf.params)
+      );
 
-    this.blendOutParams = null;
-    this.blendOutRemaining = 0;
-    this.smoothedMouth = { ...VISEME_SHAPES.REST };
-    this.smoothedRms = 0;
-    this.active = clip;
-    this.startingClip = false;
+      const hasAudioUrl = typeof speech?.audioUrl === 'string' && speech.audioUrl.trim().length > 0;
+      const hasAudioBase64 =
+        typeof speech?.audioBase64 === 'string' && speech.audioBase64.trim().length > 0;
+      const willStartAudio = Boolean(allowAudio && (hasAudioUrl || hasAudioBase64));
 
-    // Optional canvas recording (primary client only)
-    if (clip.recordSpec) {
-      this.startRecording(clip, clip.recordSpec);
-    }
+      clip = {
+        seq,
+        requestId,
+        payload,
+        allowAudio,
+        allowRecord,
+        startedAtMs: performance.now(),
+        durationSec: initialDur,
+        visemeTimeline,
+        hasExplicitHeadKeyframes,
+        hasExplicitEyeKeyframes,
+        audioEl: null,
+        audioCtx: null,
+        analyser: null,
+        analyserBuf: null,
+        audioObjectUrl: null,
+        audioStarting: willStartAudio,
+        audioEnded: false,
+        recorder: null,
+        recordChunks: [],
+        recordSpec: allowRecord && payload.record ? payload.record : null,
+      };
 
-    // Optional audio playback + AnalyserNode RMS (primary client only)
-    let audioWarning: string | undefined;
-    if (allowAudio && (payload.speech?.audioUrl || payload.speech?.audioBase64)) {
-      audioWarning = await this.startClipAudio(clip, seq);
-      if (this.disposed || seq !== this.clipSeq || this.active !== clip) {
-        return;
+      this.blendOutParams = null;
+      this.blendOutRemaining = 0;
+      this.smoothedMouth = { ...VISEME_SHAPES.REST };
+      this.smoothedRms = 0;
+      this.active = clip;
+      this.startingClip = false;
+
+      // Optional canvas recording (primary client only)
+      if (clip.recordSpec) {
+        this.startRecording(clip, clip.recordSpec);
+      }
+
+      // Optional audio playback + AnalyserNode RMS (primary client only)
+      let audioWarning: string | undefined;
+      if (willStartAudio) {
+        audioWarning = await this.startClipAudio(clip, seq);
+        if (this.disposed || this.paused || seq !== this.clipSeq || this.active !== clip) {
+          return;
+        }
+      }
+
+      this.emitEvent('started', {
+        requestId,
+        queueLength: this.queue.length,
+        state: speech ? 'speaking' : this.semanticState,
+        detail: audioWarning,
+      });
+    } catch (err) {
+      if (clip) {
+        clip.audioStarting = false;
+        if (this.active === clip) {
+          this.active = null;
+        }
+        this.teardownClipResources(clip, false);
+      }
+      if (!this.disposed && !this.paused && seq === this.clipSeq) {
+        this.startingClip = false;
+        this.emitEvent('error', {
+          requestId,
+          queueLength: this.queue.length,
+          detail: `Failed to start clip: ${err instanceof Error ? err.message : String(err)}`,
+        });
+        const next = this.queue.shift();
+        if (next) {
+          void this.startClip(next);
+        } else {
+          this.enterBlendOut();
+        }
+      }
+    } finally {
+      if (seq === this.clipSeq) {
+        this.startingClip = false;
       }
     }
-
-    this.emitEvent('started', {
-      requestId,
-      queueLength: this.queue.length,
-      state: payload.speech ? 'speaking' : this.semanticState,
-      detail: audioWarning,
-    });
   }
 
   private async startClipAudio(clip: ActiveClip, seq: number): Promise<string | undefined> {
-    const speech = clip.payload.speech;
-    if (!speech) return undefined;
-
-    let audioSrc = speech.audioUrl ?? '';
-    let objectUrl: string | null = null;
-
-    if (!audioSrc && speech.audioBase64) {
-      try {
-        objectUrl = decodeBase64ToObjectUrl(speech.audioBase64, speech.audioMime ?? 'audio/wav');
-        audioSrc = objectUrl;
-      } catch (err) {
-        return `Invalid audioBase64 payload: ${err instanceof Error ? err.message : String(err)}`;
-      }
-    }
-    if (!audioSrc) return undefined;
-
-    const audioEl = new Audio();
-    audioEl.crossOrigin = 'anonymous';
-    audioEl.preload = 'auto';
-    audioEl.src = audioSrc;
-
-    clip.audioEl = audioEl;
-    clip.audioObjectUrl = objectUrl;
-
-    audioEl.addEventListener('loadedmetadata', () => {
-      if (this.disposed || seq !== this.clipSeq || this.active !== clip) return;
-      if (Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
-        clip.durationSec = Math.max(clip.durationSec, audioEl.duration);
-        if (clip.visemeTimeline && clip.visemeTimeline.totalMs > 0) {
-          const factor = (audioEl.duration * 1000) / clip.visemeTimeline.totalMs;
-          clip.visemeTimeline = scaleTimeline(clip.visemeTimeline, factor);
-        }
-      }
-    });
-
-    audioEl.addEventListener('ended', () => {
-      if (this.active === clip) {
-        clip.audioEnded = true;
-      }
-    });
-
-    // Attach Web Audio AnalyserNode for real-time RMS volume lip-sync
     try {
-      const AudioCtxCtor =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtxCtor) {
-        const audioCtx = new AudioCtxCtor();
-        const source = audioCtx.createMediaElementSource(audioEl);
-        const analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 1024;
-        analyser.smoothingTimeConstant = 0.5;
-        source.connect(analyser);
-        analyser.connect(audioCtx.destination);
-        clip.audioCtx = audioCtx;
-        clip.analyser = analyser;
-        clip.analyserBuf = new Uint8Array(new ArrayBuffer(analyser.fftSize));
-        if (audioCtx.state === 'suspended') {
-          await audioCtx.resume().catch(() => undefined);
+      const speech = isPlainRecord(clip.payload.speech)
+        ? (clip.payload.speech as AgentPerformRequest['speech'])
+        : undefined;
+      if (!speech) return undefined;
+
+      let audioSrc = typeof speech.audioUrl === 'string' ? speech.audioUrl.trim() : '';
+      let objectUrl: string | null = null;
+
+      if (!audioSrc && typeof speech.audioBase64 === 'string' && speech.audioBase64.trim().length > 0) {
+        try {
+          objectUrl = decodeBase64ToObjectUrl(speech.audioBase64, speech.audioMime ?? 'audio/wav');
+          clip.audioObjectUrl = objectUrl;
+          audioSrc = objectUrl;
+        } catch (err) {
+          return `Invalid audioBase64 payload: ${err instanceof Error ? err.message : String(err)}`;
         }
       }
-    } catch {
-      // Fall back to direct <audio> playback without AnalyserNode if Web Audio fails
-      if (clip.audioCtx) {
-        void clip.audioCtx.close().catch(() => undefined);
+      if (!audioSrc) return undefined;
+
+      const audioEl = new Audio();
+      audioEl.crossOrigin = 'anonymous';
+      audioEl.preload = 'auto';
+      audioEl.src = audioSrc;
+
+      clip.audioEl = audioEl;
+
+      audioEl.addEventListener('loadedmetadata', () => {
+        if (this.disposed || seq !== this.clipSeq || this.active !== clip) return;
+        if (Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
+          clip.durationSec = Math.max(clip.durationSec, audioEl.duration);
+          if (clip.visemeTimeline && clip.visemeTimeline.totalMs > 0) {
+            const factor = (audioEl.duration * 1000) / clip.visemeTimeline.totalMs;
+            clip.visemeTimeline = scaleTimeline(clip.visemeTimeline, factor);
+          }
+        }
+      });
+
+      audioEl.addEventListener('ended', () => {
+        if (this.active === clip && clip.audioEl === audioEl) {
+          clip.audioEnded = true;
+        }
+      });
+
+      audioEl.addEventListener('error', () => {
+        if (this.active === clip && clip.audioEl === audioEl) {
+          clip.audioEnded = true;
+          this.teardownAudioOnly(clip);
+        }
+      });
+
+      // Attach Web Audio AnalyserNode for real-time RMS volume lip-sync.
+      // Resume BEFORE attaching MediaElementSource with a bounded timeout so an autoplay-locked
+      // suspended AudioContext neither hangs audioStarting indefinitely nor silences <audio>.
+      let pendingAudioCtx: AudioContext | null = null;
+      try {
+        const host = (typeof window !== 'undefined' ? window : globalThis) as unknown as {
+          AudioContext?: typeof AudioContext;
+          webkitAudioContext?: typeof AudioContext;
+        };
+        const AudioCtxCtor = host.AudioContext || host.webkitAudioContext;
+        if (AudioCtxCtor) {
+          const audioCtx = new AudioCtxCtor();
+          pendingAudioCtx = audioCtx;
+          if (audioCtx.state === 'suspended') {
+            await raceWithTimeout(audioCtx.resume(), AUDIO_RESUME_TIMEOUT_MS);
+          }
+          if (
+            this.disposed ||
+            this.paused ||
+            seq !== this.clipSeq ||
+            this.active !== clip ||
+            clip.audioEnded ||
+            audioEl.error
+          ) {
+            void audioCtx.close().catch(() => undefined);
+            pendingAudioCtx = null;
+            this.teardownAudioOnly(clip);
+            return clip.audioEnded || audioEl.error
+              ? 'Audio playback fallback (viseme-only): audio element failed to load'
+              : undefined;
+          }
+          if (audioCtx.state === 'running') {
+            const source = audioCtx.createMediaElementSource(audioEl);
+            const analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 1024;
+            analyser.smoothingTimeConstant = 0.5;
+            source.connect(analyser);
+            analyser.connect(audioCtx.destination);
+            clip.audioCtx = audioCtx;
+            clip.analyser = analyser;
+            clip.analyserBuf = new Uint8Array(new ArrayBuffer(analyser.fftSize));
+            pendingAudioCtx = null;
+          } else {
+            void audioCtx.close().catch(() => undefined);
+            pendingAudioCtx = null;
+          }
+        }
+      } catch {
+        // Fall back to direct <audio> playback without AnalyserNode if Web Audio fails
+        const ctxToClose = clip.audioCtx ?? pendingAudioCtx;
+        if (ctxToClose) {
+          void ctxToClose.close().catch(() => undefined);
+        }
         clip.audioCtx = null;
         clip.analyser = null;
         clip.analyserBuf = null;
       }
-    }
 
-    if (this.disposed || seq !== this.clipSeq || this.active !== clip) {
-      this.teardownAudioOnly(clip);
-      return undefined;
-    }
-
-    try {
-      await audioEl.play();
-      if (this.disposed || seq !== this.clipSeq || this.active !== clip) {
+      if (this.disposed || this.paused || seq !== this.clipSeq || this.active !== clip) {
         this.teardownAudioOnly(clip);
         return undefined;
       }
-      clip.startedAtMs = performance.now();
-      return undefined;
-    } catch (err) {
-      // Autoplay blocked or unreadable audio: clean up audio resources and gracefully continue viseme timeline
-      this.teardownAudioOnly(clip);
-      return `Audio playback fallback (viseme-only): ${err instanceof Error ? err.message : String(err)}`;
+      if (clip.audioEnded || audioEl.error) {
+        clip.audioEnded = true;
+        this.teardownAudioOnly(clip);
+        return 'Audio playback fallback (viseme-only): audio element failed to load';
+      }
+
+      try {
+        await audioEl.play();
+        if (this.disposed || this.paused || seq !== this.clipSeq || this.active !== clip) {
+          this.teardownAudioOnly(clip);
+          return undefined;
+        }
+        clip.startedAtMs = performance.now();
+        return undefined;
+      } catch (err) {
+        // Autoplay blocked or unreadable audio: clean up audio resources and gracefully continue viseme timeline
+        clip.audioEnded = true;
+        this.teardownAudioOnly(clip);
+        return `Audio playback fallback (viseme-only): ${err instanceof Error ? err.message : String(err)}`;
+      }
+    } finally {
+      clip.audioStarting = false;
     }
   }
 
@@ -704,7 +877,7 @@ export class AgentDriverEngine {
   }
 
   private sampleActiveClip(clip: ActiveClip, working: ParamValues, dt: number, now: number): void {
-    const audioPlaying = Boolean(clip.audioEl && !clip.audioEl.paused && !clip.audioEnded);
+    const audioPlaying = !clip.audioStarting && isClipAudioStillRunning(clip);
     const elapsedSec = audioPlaying && clip.audioEl
       ? clip.audioEl.currentTime
       : Math.max(0, (now - clip.startedAtMs) / 1000);
@@ -723,7 +896,7 @@ export class AgentDriverEngine {
     }
 
     // 2. Explicit parameter keyframes (highest authority for pose/face)
-    if (clip.payload.keyframes && clip.payload.keyframes.length > 0) {
+    if (Array.isArray(clip.payload.keyframes) && clip.payload.keyframes.length > 0) {
       const kfParams = evaluateAgentKeyframes(clip.payload.keyframes, elapsedSec);
       for (const [k, v] of Object.entries(kfParams)) {
         if (typeof v !== 'number' || !Number.isFinite(v)) continue;
@@ -798,8 +971,11 @@ export class AgentDriverEngine {
     this.lastAppliedParams = frameApplied;
 
     // 4. Completion check
-    const audioStillRunning = Boolean(clip.audioEl && !clip.audioEnded && !clip.audioEl.ended);
-    const timeFinished = elapsedSec >= clip.durationSec;
+    if (clip.audioEl && !clip.audioStarting && (clip.audioEl.error || clip.audioEl.ended)) {
+      clip.audioEnded = true;
+    }
+    const audioStillRunning = isClipAudioStillRunning(clip);
+    const timeFinished = !Number.isFinite(clip.durationSec) || elapsedSec >= clip.durationSec;
     if (timeFinished && !audioStillRunning) {
       this.finishActiveClip(clip);
     }
@@ -825,24 +1001,27 @@ export class AgentDriverEngine {
   }
 
   private teardownAudioOnly(clip: ActiveClip): void {
-    if (clip.audioEl) {
+    const audioEl = clip.audioEl;
+    clip.audioEl = null;
+    if (audioEl) {
       try {
-        clip.audioEl.pause();
-        clip.audioEl.src = '';
+        audioEl.pause();
+        audioEl.src = '';
       } catch {
         // ignore
       }
-      clip.audioEl = null;
     }
-    if (clip.audioCtx) {
-      void clip.audioCtx.close().catch(() => undefined);
-      clip.audioCtx = null;
+    const audioCtx = clip.audioCtx;
+    clip.audioCtx = null;
+    if (audioCtx) {
+      void audioCtx.close().catch(() => undefined);
     }
     clip.analyser = null;
     clip.analyserBuf = null;
-    if (clip.audioObjectUrl) {
-      URL.revokeObjectURL(clip.audioObjectUrl);
-      clip.audioObjectUrl = null;
+    const objectUrl = clip.audioObjectUrl;
+    clip.audioObjectUrl = null;
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
     }
   }
 

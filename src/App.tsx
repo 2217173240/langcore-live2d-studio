@@ -3688,6 +3688,7 @@ export function App() {
     });
 
     agentDriverRef.current = engine;
+    engine.setPaused(petOpenRef.current);
     engine.connect();
     return () => {
       engine.dispose();
@@ -3696,6 +3697,10 @@ export function App() {
       }
     };
   }, [isObsMode, manualParamsRef, obsBridgeChecked, obsStudioConnected, pushSharedControl]);
+
+  useEffect(() => {
+    agentDriverRef.current?.setPaused(petStatus.open);
+  }, [petStatus.open]);
 
   useEffect(() => {
     agentDriverRef.current?.notifyCapabilitiesChanged();

@@ -218,7 +218,94 @@ export function resolveSafeAudioPath(projectRoot: string, rawRelPath: string): s
   );
 }
 
+export type ParsedByteRange =
+  | { kind: 'ignore' }
+  | { kind: 'unsatisfiable' }
+  | { kind: 'range'; start: number; end: number };
+
+/**
+ * Parses a single HTTP `Range: bytes=...` header per RFC 9110 §14.1.2.
+ * Clamps explicit end offsets past EOF to `totalSize - 1`, and resolves suffix
+ * ranges (`bytes=-N`) to the final `N` bytes of the representation.
+ */
+export function parseByteRange(rangeHeader: string | undefined, totalSize: number): ParsedByteRange {
+  if (!rangeHeader) return { kind: 'ignore' };
+  const trimmed = rangeHeader.trim();
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(trimmed);
+  if (!match) return { kind: 'ignore' };
+
+  const [, startStr, endStr] = match;
+  if (!startStr && !endStr) return { kind: 'ignore' };
+  if (!Number.isFinite(totalSize) || totalSize <= 0) return { kind: 'unsatisfiable' };
+
+  // Suffix byte range: `bytes=-N` -> last N bytes
+  if (!startStr) {
+    const suffixLen = Number.parseInt(endStr, 10);
+    if (!Number.isFinite(suffixLen) || suffixLen <= 0) return { kind: 'unsatisfiable' };
+    const start = Math.max(0, totalSize - suffixLen);
+    return { kind: 'range', start, end: totalSize - 1 };
+  }
+
+  const start = Number.parseInt(startStr, 10);
+  if (!Number.isFinite(start) || start < 0 || start >= totalSize) {
+    return { kind: 'unsatisfiable' };
+  }
+
+  // Open-ended range: `bytes=start-`
+  if (!endStr) {
+    return { kind: 'range', start, end: totalSize - 1 };
+  }
+
+  const rawEnd = Number.parseInt(endStr, 10);
+  if (!Number.isFinite(rawEnd) || rawEnd < start) {
+    return { kind: 'unsatisfiable' };
+  }
+
+  return { kind: 'range', start, end: Math.min(rawEnd, totalSize - 1) };
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+export function mergeCachedStatePatch(
+  prev: AgentStateRequest | null,
+  payload: AgentStateRequest,
+  requestId: string
+): AgentStateRequest {
+  const next: AgentStateRequest = {
+    ...prev,
+    ...payload,
+    requestId,
+  };
+
+  if (isPlainRecord(payload.props)) {
+    next.props = { ...(prev?.props ?? {}), ...(payload.props as Record<string, boolean>) };
+  } else if (prev?.props) {
+    next.props = { ...prev.props };
+  } else {
+    delete next.props;
+  }
+
+  if ((payload.params as unknown) === null) {
+    delete next.params;
+  } else if (isPlainRecord(payload.params)) {
+    next.params = { ...(payload.params as AgentStateRequest['params']) };
+  } else if (payload.state === 'idle') {
+    delete next.params;
+  } else if (prev?.params !== undefined) {
+    next.params = { ...prev.params };
+  } else {
+    delete next.params;
+  }
+
+  return next;
+}
+
 function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
+  if (res.writableEnded || res.destroyed || Boolean((res as { ended?: boolean }).ended)) {
+    return;
+  }
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -233,8 +320,17 @@ function readJsonBody(
     const chunks: Buffer[] = [];
     let size = 0;
     let tooLarge = false;
+    let settled = false;
+    let ended = false;
+    const finish = (
+      result: { ok: true; data: Record<string, unknown> } | { ok: false; status: number; error: string }
+    ) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
     req.on('data', (chunk: Buffer | string) => {
-      if (tooLarge) return;
+      if (tooLarge || settled) return;
       const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
       size += buf.length;
       if (size > maxBytes) {
@@ -245,27 +341,36 @@ function readJsonBody(
       chunks.push(buf);
     });
     req.on('end', () => {
+      ended = true;
       if (tooLarge) {
-        resolve({ ok: false, status: 413, error: `Payload exceeds limit (${maxBytes} bytes)` });
+        finish({ ok: false, status: 413, error: `Payload exceeds limit (${maxBytes} bytes)` });
         return;
       }
       if (!chunks.length) {
-        resolve({ ok: true, data: {} });
+        finish({ ok: true, data: {} });
         return;
       }
       try {
         const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          resolve({ ok: false, status: 400, error: 'Request body must be a JSON object' });
+          finish({ ok: false, status: 400, error: 'Request body must be a JSON object' });
           return;
         }
-        resolve({ ok: true, data: parsed as Record<string, unknown> });
+        finish({ ok: true, data: parsed as Record<string, unknown> });
       } catch {
-        resolve({ ok: false, status: 400, error: 'Malformed JSON body' });
+        finish({ ok: false, status: 400, error: 'Malformed JSON body' });
+      }
+    });
+    req.on('aborted', () => {
+      finish({ ok: false, status: 400, error: 'Request aborted' });
+    });
+    req.on('close', () => {
+      if (!ended && !req.complete) {
+        finish({ ok: false, status: 400, error: 'Request closed prematurely' });
       }
     });
     req.on('error', () => {
-      resolve({ ok: false, status: 400, error: 'Failed to read request body' });
+      finish({ ok: false, status: 400, error: 'Failed to read request body' });
     });
   });
 }
@@ -528,26 +633,44 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     const tmpTarget = `${absTarget}.tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     let bytesWritten = 0;
-    let aborted = false;
+    let settled = false;
+    let reqEnded = false;
+    let finalized = false;
 
     await new Promise<void>((resolve) => {
       const wsStream = createWriteStream(tmpTarget);
 
-      const fail = async (status: number, message: string) => {
-        if (aborted) return;
-        aborted = true;
-        wsStream.destroy();
+      const closeWriteStream = () =>
+        new Promise<void>((done) => {
+          if (wsStream.destroyed || wsStream.closed) {
+            done();
+            return;
+          }
+          wsStream.once('close', () => done());
+          wsStream.destroy();
+        });
+
+      const cleanupTempFile = async () => {
         try {
           await unlink(tmpTarget);
         } catch {
           // ignore cleanup failure
         }
-        sendJson(res, status, { ok: false, error: message });
+      };
+
+      const fail = async (status: number | null, message?: string) => {
+        if (settled) return;
+        settled = true;
+        await closeWriteStream();
+        await cleanupTempFile();
+        if (status !== null) {
+          sendJson(res, status, { ok: false, error: message ?? 'Upload failed' });
+        }
         resolve();
       };
 
       req.on('data', (chunk: Buffer | string) => {
-        if (aborted) return;
+        if (settled) return;
         const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
         bytesWritten += buf.length;
         if (bytesWritten > maxExportBytes) {
@@ -558,9 +681,12 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       });
 
       req.on('end', () => {
-        if (aborted) return;
+        reqEnded = true;
+        if (settled) return;
         wsStream.end(async () => {
-          if (aborted) return;
+          if (settled) return;
+          settled = true;
+          finalized = true;
           try {
             await rename(tmpTarget, absTarget);
             const relOutput = path.relative(projectRoot, absTarget).replace(/\\/g, '/');
@@ -570,11 +696,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
               bytes: bytesWritten,
             });
           } catch (err) {
-            try {
-              await unlink(tmpTarget);
-            } catch {
-              // ignore
-            }
+            await cleanupTempFile();
             sendJson(res, 500, {
               ok: false,
               error: err instanceof Error ? err.message : 'Failed to finalize export file',
@@ -584,6 +706,20 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         });
       });
 
+      req.on('aborted', () => {
+        void fail(null);
+      });
+      req.on('close', () => {
+        if (!reqEnded && !req.complete && !finalized) {
+          void fail(null);
+        }
+      });
+      res.on('close', () => {
+        const resEnded = res.writableEnded || Boolean((res as { ended?: boolean }).ended);
+        if (!finalized && !resEnded) {
+          void fail(null);
+        }
+      });
       req.on('error', () => {
         void fail(400, 'Upload stream interrupted');
       });
@@ -636,32 +772,41 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'no-store');
 
-    if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader)) {
-      const [startStr, endStr] = rangeHeader.replace(/^bytes=/, '').split('-');
-      const start = startStr ? Number.parseInt(startStr, 10) : 0;
-      const end = endStr ? Number.parseInt(endStr, 10) : stat.size - 1;
-      if (
-        !Number.isFinite(start) ||
-        !Number.isFinite(end) ||
-        start < 0 ||
-        end >= stat.size ||
-        start > end
-      ) {
-        res.statusCode = 416;
-        res.setHeader('Content-Range', `bytes */${stat.size}`);
-        res.end();
-        return;
-      }
+    const parsedRange = parseByteRange(rangeHeader, stat.size);
+    if (parsedRange.kind === 'unsatisfiable') {
+      res.statusCode = 416;
+      res.setHeader('Content-Range', `bytes */${stat.size}`);
+      res.end();
+      return;
+    }
+
+    const pipeAudio = (stream: ReturnType<typeof createReadStream>) => {
+      res.on('close', () => {
+        if (!res.writableEnded) stream.destroy();
+      });
+      stream.on('error', () => {
+        if (!res.writableEnded && !res.destroyed) {
+          if (!res.headersSent) {
+            res.statusCode = 500;
+          }
+          res.end();
+        }
+      });
+      stream.pipe(res);
+    };
+
+    if (parsedRange.kind === 'range') {
+      const { start, end } = parsedRange;
       res.statusCode = 206;
       res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
       res.setHeader('Content-Length', String(end - start + 1));
-      createReadStream(absFile, { start, end }).pipe(res);
+      pipeAudio(createReadStream(absFile, { start, end }));
       return;
     }
 
     res.statusCode = 200;
     res.setHeader('Content-Length', String(stat.size));
-    createReadStream(absFile).pipe(res);
+    pipeAudio(createReadStream(absFile));
   }
 
   async function handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
@@ -792,14 +937,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       if (payload.state) {
         currentState = payload.state;
       }
-      cachedStatePatch = {
-        ...cachedStatePatch,
-        ...payload,
-        props: payload.props
-          ? { ...(cachedStatePatch?.props ?? {}), ...payload.props }
-          : cachedStatePatch?.props,
-        requestId,
-      };
+      cachedStatePatch = mergeCachedStatePatch(cachedStatePatch, payload, requestId);
 
       const targets = resolveTargets(target);
       let deliveredTo = 0;
