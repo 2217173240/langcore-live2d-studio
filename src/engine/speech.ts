@@ -15,7 +15,7 @@ import {
   extractLiveFormantCues,
   sampleAudioFrame,
   type AudioLipAnalysis,
-} from './audioLipSync';
+} from './audioLipSync.ts';
 import {
   buildVisemeTimeline,
   findSegmentAt,
@@ -23,7 +23,7 @@ import {
   scaleTimeline,
   type Viseme,
   type VisemeTimeline,
-} from './viseme';
+} from './viseme.ts';
 
 export type SpeechEngineId = 'browser' | 'cloud';
 export type SpeechStatus = 'idle' | 'preparing' | 'speaking' | 'error';
@@ -75,6 +75,17 @@ export interface SpeechUiState {
   browserAvailable: boolean;
 }
 
+export interface SpeechEngineOptions {
+  /** 云端 TTS 请求（含读取响应体）超时毫秒数，默认 30000 */
+  cloudTimeoutMs?: number;
+  /** AudioContext.resume() 最长等待毫秒数，默认 1500 */
+  audioResumeTimeoutMs?: number;
+  /** 可选自定义 fetch（便于单测注入） */
+  fetchImpl?: typeof fetch;
+  /** 可选自定义 AudioContext 构造器（便于单测注入） */
+  audioContextCtor?: typeof AudioContext;
+}
+
 const STORAGE_KEY = 'live2d-studio-speech';
 
 const DEFAULT_SETTINGS: SpeechSettings = {
@@ -106,6 +117,44 @@ const POLL_MS = 60;
 /** 已开始朗读后，合成器静默多久视为该分块结束 */
 const QUIET_END_MS = 700;
 const MAX_START_RETRIES = 3;
+/** 云端 TTS 网络请求与响应体读取超时上限 */
+export const CLOUD_REQUEST_TIMEOUT_MS = 30_000;
+/** Safari/iOS 脱离手势时 AudioContext.resume() 保护性等待上限 */
+export const AUDIO_RESUME_TIMEOUT_MS = 1_500;
+
+function safeResumeAudioContext(ctx: AudioContext): Promise<void> {
+  if (typeof ctx.resume !== 'function') return Promise.resolve();
+  try {
+    return Promise.resolve(ctx.resume()).catch(() => undefined);
+  } catch {
+    return Promise.resolve();
+  }
+}
+
+function waitWithTimeoutOrAbort(
+  promise: Promise<unknown>,
+  timeoutMs: number,
+  signal: AbortSignal
+): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) {
+        globalThis.clearTimeout(timer);
+        timer = null;
+      }
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    signal.addEventListener('abort', done, { once: true });
+    timer = globalThis.setTimeout(done, Math.max(0, timeoutMs));
+    promise.then(done, done);
+  });
+}
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -204,8 +253,19 @@ export class SpeechEngine {
   private freqDb: Float32Array<ArrayBuffer> | null = null;
   private audioAnalysis: AudioLipAnalysis | null = null;
   private audioStartCtxTime = 0;
+  private cloudAbortController: AbortController | null = null;
+  private cloudTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor() {
+  private readonly cloudTimeoutMs: number;
+  private readonly audioResumeTimeoutMs: number;
+  private readonly fetchImpl?: typeof fetch;
+  private readonly audioContextCtor?: typeof AudioContext;
+
+  constructor(options: SpeechEngineOptions = {}) {
+    this.cloudTimeoutMs = options.cloudTimeoutMs ?? CLOUD_REQUEST_TIMEOUT_MS;
+    this.audioResumeTimeoutMs = options.audioResumeTimeoutMs ?? AUDIO_RESUME_TIMEOUT_MS;
+    this.fetchImpl = options.fetchImpl;
+    this.audioContextCtor = options.audioContextCtor;
     this.settings = loadSettings();
     this.browserAvailable =
       typeof window !== 'undefined' &&
@@ -638,6 +698,27 @@ export class SpeechEngine {
     }, 30);
   }
 
+  private resolveAudioContextCtor(): typeof AudioContext | null {
+    if (this.audioContextCtor) return this.audioContextCtor;
+    const host = (typeof window !== 'undefined' ? window : globalThis) as unknown as {
+      AudioContext?: typeof AudioContext;
+      webkitAudioContext?: typeof AudioContext;
+    };
+    return host.AudioContext ?? host.webkitAudioContext ?? null;
+  }
+
+  private abortCloudRequest(): void {
+    if (this.cloudTimeoutTimer !== null) {
+      globalThis.clearTimeout(this.cloudTimeoutTimer);
+      this.cloudTimeoutTimer = null;
+    }
+    const controller = this.cloudAbortController;
+    this.cloudAbortController = null;
+    if (controller) {
+      controller.abort();
+    }
+  }
+
   private async speakCloud(text: string, token: number): Promise<void> {
     const { cloudBaseUrl, cloudApiKey, cloudModel, cloudVoice, rate } = this.settings;
     const base = cloudBaseUrl.trim().replace(/\/+$/, '');
@@ -645,7 +726,43 @@ export class SpeechEngine {
     if (!base) throw new SpeechError('config', 'missing endpoint');
     if (!key) throw new SpeechError('config', 'missing API key');
 
-    const res = await fetch(`${base}/audio/speech`, {
+    // 在首个 await 之前（仍处于用户点击/按键同步手势栈内）创建并预解锁 AudioContext，
+    // 并立即挂到 this.ctx，确保 Safari/iOS 不因手势过期而永久挂起，且后续任意异常都不会泄漏上下文。
+    const Ctor = this.resolveAudioContextCtor();
+    if (!Ctor) throw new SpeechError('unsupported', 'AudioContext unavailable');
+
+    const ctx = new Ctor();
+    this.ctx = ctx;
+
+    let initialResumeSettled = false;
+    let initialResumePromise: Promise<void> | null = null;
+    if (ctx.state !== 'running') {
+      initialResumePromise = safeResumeAudioContext(ctx).finally(() => {
+        initialResumeSettled = true;
+      });
+    }
+
+    const controller = new AbortController();
+    this.cloudAbortController = controller;
+    let timedOut = false;
+    let timeoutTimer: ReturnType<typeof setTimeout> | null = globalThis.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.cloudTimeoutMs);
+    this.cloudTimeoutTimer = timeoutTimer;
+
+    const clearLocalTimeout = (): void => {
+      if (timeoutTimer !== null) {
+        globalThis.clearTimeout(timeoutTimer);
+        if (this.cloudTimeoutTimer === timeoutTimer) {
+          this.cloudTimeoutTimer = null;
+        }
+        timeoutTimer = null;
+      }
+    };
+
+    const requestUrl = `${base}/audio/speech`;
+    const requestInit: RequestInit = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -658,33 +775,74 @@ export class SpeechEngine {
         response_format: 'mp3',
         speed: clamp(rate, 0.25, 4),
       }),
-    });
+      signal: controller.signal,
+    };
+    let buffer: ArrayBuffer;
+    try {
+      const res = await (this.fetchImpl
+        ? this.fetchImpl(requestUrl, requestInit)
+        : globalThis.fetch(requestUrl, requestInit));
 
-    if (!res.ok) {
-      const detail = await res.text().catch(() => '');
-      throw new SpeechError('network', `HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`);
+      if (token !== this.token || controller.signal.aborted) {
+        void res.body?.cancel?.().catch(() => undefined);
+        if (timedOut && token === this.token) {
+          throw new SpeechError('timeout', 'cloud TTS request timed out');
+        }
+        return;
+      }
+
+      if (!res.ok) {
+        const detail = await res.text().catch(() => '');
+        if (timedOut && token === this.token) throw new SpeechError('timeout', 'cloud TTS request timed out');
+        if (token !== this.token || controller.signal.aborted) return;
+        throw new SpeechError('network', `HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`);
+      }
+
+      buffer = await res.arrayBuffer();
+    } catch (err) {
+      if (err instanceof SpeechError) throw err;
+      if (timedOut && token === this.token) throw new SpeechError('timeout', 'cloud TTS request timed out');
+      if (token !== this.token || controller.signal.aborted) return;
+      throw new SpeechError('network', err instanceof Error && err.message ? err.message : String(err));
+    } finally {
+      clearLocalTimeout();
     }
 
-    const buffer = await res.arrayBuffer();
-    if (token !== this.token) return;
-
-    const Ctor =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) throw new SpeechError('unsupported', 'AudioContext unavailable');
-
-    const ctx = new Ctor();
-    const decoded = await ctx.decodeAudioData(buffer);
-    if (token !== this.token) {
-      void ctx.close().catch(() => undefined);
-      return;
+    if (timedOut) {
+      if (token !== this.token) return;
+      throw new SpeechError('timeout', 'cloud TTS request timed out');
     }
+    if (token !== this.token || controller.signal.aborted) return;
+
+    let decoded: AudioBuffer;
+    try {
+      decoded = await ctx.decodeAudioData(buffer);
+    } catch (err) {
+      if (token !== this.token || controller.signal.aborted) return;
+      const msg = err instanceof Error && err.message ? err.message : 'failed to decode cloud audio';
+      throw new SpeechError('unknown', msg);
+    }
+    if (token !== this.token || controller.signal.aborted) return;
 
     const analysis = analyzeAudioBuffer(decoded, 10);
     const baseTimeline = await buildVisemeTimeline(text, rate);
-    if (token !== this.token) {
-      void ctx.close().catch(() => undefined);
-      return;
+    if (token !== this.token || controller.signal.aborted) return;
+
+    if (ctx.state !== 'running') {
+      const pendingResume =
+        initialResumePromise && !initialResumeSettled
+          ? initialResumePromise
+          : safeResumeAudioContext(ctx);
+      await waitWithTimeoutOrAbort(pendingResume, this.audioResumeTimeoutMs, controller.signal);
+    }
+    if (token !== this.token || controller.signal.aborted) return;
+
+    if (ctx.state !== 'running') {
+      throw new SpeechError('timeout', 'AudioContext remained suspended (autoplay blocked)');
+    }
+
+    if (this.cloudAbortController === controller) {
+      this.cloudAbortController = null;
     }
 
     this.audioAnalysis = analysis;
@@ -704,7 +862,6 @@ export class SpeechEngine {
     source.connect(analyser);
     analyser.connect(ctx.destination);
 
-    this.ctx = ctx;
     this.source = source;
     this.analyser = analyser;
     this.freqDb = new Float32Array(new ArrayBuffer(analyser.frequencyBinCount * 4));
@@ -713,9 +870,6 @@ export class SpeechEngine {
       if (token !== this.token) return;
       this.finish();
     };
-
-    await ctx.resume().catch(() => undefined);
-    if (token !== this.token) return;
 
     this.audioStartCtxTime = ctx.currentTime;
     source.start(this.audioStartCtxTime);
@@ -744,6 +898,7 @@ export class SpeechEngine {
   private teardownPlayback(): void {
     this.clearStartTimer();
     this.stopWatchdog();
+    this.abortCloudRequest();
 
     if (this.browserAvailable) {
       try {
@@ -768,8 +923,15 @@ export class SpeechEngine {
     this.audioStartCtxTime = 0;
 
     if (this.ctx) {
-      void this.ctx.close().catch(() => undefined);
+      const ctx = this.ctx;
       this.ctx = null;
+      if (ctx.state !== 'closed') {
+        try {
+          void Promise.resolve(ctx.close()).catch(() => undefined);
+        } catch {
+          // 忽略
+        }
+      }
     }
 
     this.speaking = false;
