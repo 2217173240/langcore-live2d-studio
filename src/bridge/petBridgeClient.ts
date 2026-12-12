@@ -232,8 +232,9 @@ export class PetBridgeSocket {
       }
       return;
     }
-    // Keep only non-high-frequency messages queued before connection opens
-    if (msg.type !== 'frame:params' && msg.type !== 'pet:telemetry' && msg.type !== 'pet:pose' && msg.type !== 'pet:mirror') {
+    // Reconnect with durable state and pending stops. Gestures, calibration and capture starts expire.
+    if (msg.type === 'state:sync' || msg.type === 'pet:status' || msg.type === 'pet:character-changed' ||
+        (msg.type === 'tracking:command' && (msg.action === 'stop-webcam' || msg.action === 'stop-audio'))) {
       if (this.pendingQueue.length >= 16) {
         this.pendingQueue.shift();
       }
