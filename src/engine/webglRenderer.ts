@@ -10,7 +10,7 @@ import {
 } from '../types/live2d';
 import type { RigBustConfig } from '../characters/types';
 import { resolveCanvasPixelCoords } from '../types/petBridge';
-import { readPackedLayers } from './layerChunks';
+import { bindLayerTexture, readPackedLayers } from './layerChunks';
 import { evalBezierPath1D, evalCubicWarpDeltaInto } from './bezierWarp';
 import {
   CROWN_DEPTH_X, CROWN_DEPTH_Y, CROWN_PERSPECTIVE,
@@ -174,15 +174,11 @@ interface CachedRigEntry {
   key: string;
   mesh: RigMesh;
   texturePixels: number;
-  renderConfig: CharacterRenderConfig;
   parts: LoadedPart[];
   partMap: Map<string, LoadedPart>;
   allBangsParts: LoadedPart[];
-  exactBangsPart: LoadedPart | null;
   lashThroughParts: LoadedPart[];
   browParts: LoadedPart[];
-  hasIndependentPupilsL: boolean;
-  hasIndependentPupilsR: boolean;
   anchors: UnifiedRigAnchors;
 }
 
@@ -404,8 +400,9 @@ function loadImage(url: string, signal: AbortSignal): Promise<HTMLImageElement> 
     };
     signal.addEventListener('abort', stop, { once: true });
     img.crossOrigin = 'anonymous';
-    img.onload = async () => {
-      if (img.decode) await img.decode().catch(() => undefined); // Some browsers reject decode after a valid load.
+    // A hidden Chromium document may defer decode() until it paints. A loaded
+    // image is already a valid texImage2D source, even if no UI frame is scheduled.
+    img.onload = () => {
       signal.removeEventListener('abort', stop);
       if (!img.naturalWidth || !img.naturalHeight) reject(new Error(`Empty image: ${url}`));
       else resolve(img);
@@ -419,6 +416,8 @@ function loadImage(url: string, signal: AbortSignal): Promise<HTMLImageElement> 
 }
 
 function hashIdToPhase(id: string): number {
+  // Primary strands and ribbons follow the authored motion without per-strand lag.
+  if (/^(twintail_[LR]|hair_side_[LR]|hair_back_(core|sheen)|hair_bangs|waist_ribbon|ribbon_R)$/.test(id)) return 0;
   // Strip _upper / _lower suffix so paired hair strand segments share one seamless column phase
   const key = id.replace(/_(upper|lower)$/, '');
   let h = 2166136261;
@@ -447,66 +446,66 @@ const pairedParts: readonly [string, PartRole][] = [
   ['twintail', PartRole.TWINTAIL], ['hair_side', PartRole.HAIR_SIDE], ['butterfly', PartRole.BUTTERFLY],
 ];
 
+// First matching rule wins. Exact layers must precede the more general family rules.
+const namedParts: readonly [RegExp, PartRole][] = [
+  [/^face_base$/, PartRole.FACE_BASE],
+  [/^face_/, PartRole.FACE_EXTRA],
+  [/^blush/, PartRole.BLUSH],
+  [/^(maid_headdress|headdress_|bow_head_)/, PartRole.MAID_HEADDRESS],
+  [/^back_hair$/, PartRole.BACK_HAIR_WARP],
+  [/^(hair_back_|back_hair_)/, PartRole.HAIR_BACK_STRAND],
+  [/^hair_bangs/, PartRole.HAIR_BANGS],
+  [/^ahoge/, PartRole.AHOGE],
+  [/^whale_tail/, PartRole.WHALE_TAIL],
+  [/^body_inner$/, PartRole.BODY_INNER],
+  [/^neck_shadow/, PartRole.NECK_SHADOW],
+  [/^body_/, PartRole.BODY_GENERIC],
+  [/^jacket_torso/, PartRole.JACKET_TORSO],
+  [/^skirt_pleated$/, PartRole.SKIRT_PLEATED],
+  [/^(skirt_|apron_|lace_)/, PartRole.CLOTH_SWAY],
+  [/^hip_pouch_/, PartRole.HIP_POUCH],
+  [/^(waist_ribbon|bow_waist_)/, PartRole.WAIST_RIBBON],
+  [/^ribbon_/, PartRole.RIBBON],
+  [/^(leg_|shoe_)/, PartRole.LOWER_BODY],
+  [/^(bodice_|collar_|brooch|badge_|shoulder_lace_)/, PartRole.CHEST_ACCESSORY],
+];
+
 function classifyPartRole({ id, group }: Live2DPartMeta) {
   const sign = detectSideSign(id);
-  const part = (role: PartRole, isExactId = false, sideSign = sign) => ({ role, sideSign, isExactId });
+  const part = (role: PartRole, sideSign = sign) => ({ role, sideSign });
   if (id.startsWith('prop_')) {
-    if (/hat|helmet/.test(id)) return part(PartRole.PROP_HEAD, true, 0);
+    if (/hat|helmet/.test(id)) return part(PartRole.PROP_HEAD, 0);
     return part(/rice|basin|hand/.test(id) ? PartRole.PROP_HAND : PartRole.PROP_FLOAT);
   }
   if (/^eye_[LR]_/.test(id)) {
     const side = id[4] === 'L' ? 1 : -1;
     const name = id.slice(6);
-    // The pupil may be named iris_pupil. Match that before generic iris variants.
-    if (/^(iris_)?pupil(_|$)/.test(name)) {
-      return part(PartRole.EYE_PUPIL, name === 'pupil' || name === 'iris_pupil', side);
-    }
-    for (const [stem, role] of eyeParts) if (name.startsWith(stem)) return part(role, name === stem, side);
-    return part(PartRole.EYE_GENERIC, false, side);
+    if (/^(iris_)?pupil(_|$)/.test(name)) return part(PartRole.EYE_PUPIL, side);
+    for (const [stem, role] of eyeParts) if (name.startsWith(stem)) return part(role, side);
+    return part(PartRole.EYE_GENERIC, side);
   }
   if (id.startsWith('mouth_')) {
     const name = id.slice(6);
-    if (/^(closed|corner_shadow)/.test(name)) return part(PartRole.MOUTH_CLOSED, name === 'closed', 0);
-    if (/^(cavity|lip_open)/.test(name)) return part(PartRole.MOUTH_CAVITY, name === 'cavity' || name === 'lip_open', 0);
-    if (name.startsWith('pout')) return part(PartRole.MOUTH_POUT, name === 'pout', 0);
-    if (name.startsWith('teeth')) return part(PartRole.MOUTH_TEETH, name === 'teeth', 0);
-    if (name.startsWith('tongue')) return part(PartRole.MOUTH_TONGUE, name === 'tongue', 0);
-    return part(PartRole.MOUTH_GENERIC, false, 0);
+    if (/^(closed|corner_shadow)/.test(name)) return part(PartRole.MOUTH_CLOSED, 0);
+    if (/^(cavity|lip_open)/.test(name)) return part(PartRole.MOUTH_CAVITY, 0);
+    if (name.startsWith('pout')) return part(PartRole.MOUTH_POUT, 0);
+    if (name.startsWith('teeth')) return part(PartRole.MOUTH_TEETH, 0);
+    if (name.startsWith('tongue')) return part(PartRole.MOUTH_TONGUE, 0);
+    return part(PartRole.MOUTH_GENERIC, 0);
   }
   for (const [stem, role] of pairedParts) {
     if (!id.startsWith(stem + '_')) continue;
     const side = id[stem.length + 1];
-    if (side === 'L' || side === 'R') return part(role, id.length === stem.length + 2, side === 'L' ? 1 : -1);
+    if (side === 'L' || side === 'R') return part(role, side === 'L' ? 1 : -1);
   }
-  if (id.startsWith('nose')) return part(PartRole.NOSE, id === 'nose', 0);
-  if (id === 'face_base') return part(PartRole.FACE_BASE, true);
-  if (id.startsWith('face_')) return part(PartRole.FACE_EXTRA);
-  if (id.startsWith('blush')) return part(PartRole.BLUSH, id === 'blush');
-  if (/^(head_)?fin_[LR]/.test(id)) return part(PartRole.HEAD_FIN, /^head_fin_[LR]$/.test(id), id.includes('_L') ? 1 : -1);
-  if (/^glasses(_|$)/.test(id)) return part(PartRole.GLASSES, id === 'glasses', 0);
-  if (/^(maid_headdress|headdress_|bow_head_)/.test(id)) {
-    return part(PartRole.MAID_HEADDRESS, id === 'maid_headdress' || id === 'maid_headdress_base');
-  }
-  if (id === 'back_hair') return part(PartRole.BACK_HAIR_WARP, true);
-  if (/^(hair_back_|back_hair_)/.test(id)) return part(PartRole.HAIR_BACK_STRAND, /^hair_back_(core|sheen)$/.test(id));
-  if (id.startsWith('hair_bangs')) return part(PartRole.HAIR_BANGS, id === 'hair_bangs');
-  if (id.startsWith('ahoge')) return part(PartRole.AHOGE, id === 'ahoge');
-  if (id.startsWith('whale_tail')) return part(PartRole.WHALE_TAIL, id === 'whale_tail' || id === 'whale_tail_base');
-  if (id === 'body_inner') return part(PartRole.BODY_INNER, true);
-  if (id.startsWith('neck_shadow')) return part(PartRole.NECK_SHADOW, id === 'neck_shadow');
-  if (id.startsWith('body_')) return part(PartRole.BODY_GENERIC);
-  if (id.startsWith('jacket_torso')) return part(PartRole.JACKET_TORSO, id === 'jacket_torso');
-  if (id === 'skirt_pleated') return part(PartRole.SKIRT_PLEATED, true);
-  if (/^(skirt_|apron_|lace_)/.test(id)) return part(PartRole.CLOTH_SWAY);
-  if (id.startsWith('strap_')) return part(PartRole.STRAP, /^strap_[LR]$/.test(id), sign || (id.includes('_L') ? 1 : -1));
-  if (id.startsWith('hip_pouch_')) return part(PartRole.HIP_POUCH, id === 'hip_pouch_ribbon_L');
-  if (/^(waist_ribbon|bow_waist_)/.test(id)) return part(PartRole.WAIST_RIBBON, id === 'waist_ribbon');
-  if (id.startsWith('ribbon_')) return part(PartRole.RIBBON, id === 'ribbon_R');
+  if (id.startsWith('nose')) return part(PartRole.NOSE, 0);
+  if (/^(head_)?fin_[LR]/.test(id)) return part(PartRole.HEAD_FIN, id.includes('_L') ? 1 : -1);
+  if (/^glasses(_|$)/.test(id)) return part(PartRole.GLASSES, 0);
+  if (id.startsWith('strap_')) return part(PartRole.STRAP, sign || (id.includes('_L') ? 1 : -1));
   if (/^(arm_[LR]|sleeve_|hand_)/.test(id)) {
-    return part(PartRole.ARM_LIMB, /^arm_[LR]$/.test(id), sign || (!id.includes('left') && id.includes('right') ? -1 : 1));
+    return part(PartRole.ARM_LIMB, sign || (!id.includes('left') && id.includes('right') ? -1 : 1));
   }
-  if (/^(leg_|shoe_)/.test(id)) return part(PartRole.LOWER_BODY);
-  if (/^(bodice_|collar_|brooch|badge_|shoulder_lace_)/.test(id)) return part(PartRole.CHEST_ACCESSORY);
+  for (const [match, role] of namedParts) if (match.test(id)) return part(role);
   return part(group === 'head' || group === 'face' || group === 'hair' ? PartRole.FALLBACK_HEAD : PartRole.FALLBACK_BODY);
 }
 
@@ -569,51 +568,28 @@ function computeUnifiedAnchors(
   parts: LoadedPart[],
   partMap: Map<string, LoadedPart>
 ) {
-  const W = manifest.canvasWidth;
-  const H = manifest.canvasHeight;
-
-  // Unified Whale Tail Spine across all whale_tail* segments (0.00px seam!)
-  const tailParts = parts.filter((p) => p.role === PartRole.WHALE_TAIL);
-  let tailSpine: TailSpineMetrics = {
-    rootX: W * 0.5,
-    rootY: H * 0.7,
-    dirX: 0,
-    dirY: 1,
-    perpX: 1,
-    perpY: 0,
-    maxProj: 1,
-  };
-  if (tailParts.length > 0) {
-    const rootPart =
-      partMap.get('whale_tail') ??
-      partMap.get('whale_tail_base') ??
-      tailParts[0];
-    const rX = rootPart.rootX;
-    const rY = rootPart.rootY;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const tp of tailParts) {
-      const b = tp.meta.bounds;
-      if (b.x < minX) minX = b.x;
-      if (b.y < minY) minY = b.y;
-      if (b.x + b.w > maxX) maxX = b.x + b.w;
-      if (b.y + b.h > maxY) maxY = b.y + b.h;
+  // All segments follow the same root and use the full tail bounds for their phase.
+  const tails = parts.filter(p => p.role === PartRole.WHALE_TAIL);
+  let tailSpine: TailSpineMetrics | undefined;
+  if (tails.length) {
+    const { rootX, rootY } = partMap.get('whale_tail') ?? partMap.get('whale_tail_base') ?? tails[0];
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const part of tails) {
+      const { x, y, w, h } = part.meta.bounds;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x + w);
+      maxY = Math.max(maxY, y + h);
     }
-    const spX = (minX + maxX) * 0.5 - rX;
-    const spY = (minY + maxY) * 0.5 - rY;
-    const spLen = Math.hypot(spX, spY);
-    const dirX = spLen >= 4 ? spX / spLen : 0;
-    const dirY = spLen >= 4 ? spY / spLen : 1;
-    // Choose the perpendicular with +X screen-right polarity when the tail hangs downward (dirY > 0)
-    // so positive ParamTailSway moves toward +X consistently with hair, skirt, ribbons, and bust.
-    const perpX = dirY;
-    const perpY = -dirX;
+    const x = (minX + maxX) * 0.5 - rootX;
+    const y = (minY + maxY) * 0.5 - rootY;
+    const length = Math.hypot(x, y);
+    const dirX = length >= 4 ? x / length : 0;
+    const dirY = length >= 4 ? y / length : 1;
     const maxProj = Math.max(24,
-      ((dirX >= 0 ? maxX : minX) - rX) * dirX + ((dirY >= 0 ? maxY : minY) - rY) * dirY
+      ((dirX >= 0 ? maxX : minX) - rootX) * dirX + ((dirY >= 0 ? maxY : minY) - rootY) * dirY
     );
-    tailSpine = { rootX: rX, rootY: rY, dirX, dirY, perpX, perpY, maxProj };
+    tailSpine = { rootX, rootY, dirX, dirY, perpX: dirY, perpY: -dirX, maxProj };
   }
 
   const skirt = partMap.get('skirt_pleated')?.meta.bounds;
@@ -623,18 +599,31 @@ function computeUnifiedAnchors(
   const right = partMap.get('eye_R_sclera')?.meta.bounds;
   const w = ((left?.w ?? right?.w ?? 64) + (right?.w ?? left?.w ?? 64)) / 2;
   const h = ((left?.h ?? right?.h ?? 48) + (right?.h ?? left?.h ?? 48)) / 2;
-  const side = (name: string) => ({
+  const side = (name: string, sign: number) => ({
+    separatePupil: parts.some(p => p.role === PartRole.EYE_PUPIL && p.sideSign === sign),
     arm: partMap.get('arm_' + name),
     sideHair: partMap.get('hair_side_' + name),
     fin: partMap.get('head_fin_' + name),
   });
   return {
-    tailSpine, skirt, back, bangs, left: side('L'), right: side('R'),
+    tailSpine, skirt, back, bangs, left: side('L', 1), right: side('R', -1),
     headdress: partMap.get('maid_headdress_base') ?? partMap.get('maid_headdress'),
     hairRoots: hairRootBand(bangs, back, (manifest.eyeLCenter[1] + manifest.eyeRCenter[1]) / 2),
     eyeGazeScaleX: clamp(w / 64, 0.48, 1),
     eyeGazeScaleY: clamp(h / 48, 0.45, 1),
     eyeBlinkScale: clamp(h / 48, 0.55, 1),
+  };
+}
+
+// These cache entries describe one WebGL context and one active rig.
+function emptyDrawState() {
+  return {
+    boundTexture: null as WebGLTexture | null,
+    stencilTest: null as boolean | null,
+    mode: -1,
+    opacity: NaN, ledGlow: NaN, cheekBlush: NaN, sparkleBoost: NaN,
+    offsetX: NaN, offsetY: NaN, viewportW: NaN, viewportH: NaN,
+    zoom: NaN, panX: NaN, panY: NaN,
   };
 }
 
@@ -645,17 +634,13 @@ export class Live2DWebGLRenderer {
   private manifest: RigManifest | null = null;
   private renderConfig: CharacterRenderConfig = DEFAULT_RENDER_CONFIG;
   private expressive = false;
-  private hasIndependentPupilsL = false;
-  private hasIndependentPupilsR = false;
-  private parts: LoadedPart[] = [];
-  private partMap = new Map<string, LoadedPart>();
-  private allBangsParts: LoadedPart[] = [];
-  private exactBangsPart: LoadedPart | null = null;
   private readonly frameBangsPlan: BangsPassPlan = createBangsPassPlan();
-  private lashThroughParts: LoadedPart[] = [];
-  private browParts: LoadedPart[] = [];
-  private anchors: UnifiedRigAnchors | null = null;
-  private rigCache: CachedRigEntry[] = [];
+  // The front of the LRU is always the active rig, including during a pending load.
+  private readonly rigCache: CachedRigEntry[] = [];
+  private get parts() { return this.rigCache[0]?.parts ?? []; }
+  private get partMap() { return this.rigCache[0]?.partMap; }
+  private get anchors() { return this.rigCache[0]?.anchors; }
+  private get mesh() { return this.rigCache[0]?.mesh; }
   private disposed = false;
   private contextLost = false;
   private hasVisibleAnimatedProp = false;
@@ -738,39 +723,14 @@ export class Live2DWebGLRenderer {
   private fBustRx = 1;
   private fBustRy = 1;
 
-  // Only state which can vary within or across frames is cached.
-  private mesh: RigMesh | null = null;
-  private cachedBoundTexture: WebGLTexture | null = null;
-  private cachedStencilTest: boolean | null = null;
+  private state = emptyDrawState();
   private readonly masks: Array<LoadedPart | LoadedPart[]> = [];
-  private cachedMode = -1;
-  private cachedOpacity = NaN;
-  private cachedLedGlow = NaN;
-  private cachedCheekBlush = NaN;
-  private cachedSparkleBoost = NaN;
-  private cachedOffsetX = NaN;
-  private cachedOffsetY = NaN;
-  private cachedViewportW = NaN;
-  private cachedViewportH = NaN;
-  private cachedZoom = NaN;
-  private cachedPanX = NaN;
-  private cachedPanY = NaN;
 
   private readonly handleContextLost = (e: Event): void => {
     e.preventDefault();
     this.contextLost = true;
     this.loading?.abort();
-    this.rigCache = [];
-    this.mesh = null;
-    this.masks.length = 0;
-    this.parts = [];
-    this.partMap.clear();
-    this.allBangsParts = [];
-    this.exactBangsPart = null;
-    this.lashThroughParts = [];
-    this.browParts = [];
-    this.anchors = null;
-    this.resetGlStateCache();
+    this.clearRigs();
   };
 
   private readonly handleContextRestored = (): void => {
@@ -798,25 +758,10 @@ export class Live2DWebGLRenderer {
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
   }
 
-  private resetGlStateCache(): void {
-    this.cachedBoundTexture = null;
-    this.cachedStencilTest = null;
-    this.cachedMode = -1;
-    this.cachedOpacity = NaN;
-    this.cachedLedGlow = NaN;
-    this.cachedCheekBlush = NaN;
-    this.cachedSparkleBoost = NaN;
-    this.cachedOffsetX = NaN;
-    this.cachedOffsetY = NaN;
-    this.cachedViewportW = NaN;
-    this.cachedViewportH = NaN;
-    this.cachedZoom = NaN;
-    this.cachedPanX = NaN;
-    this.cachedPanY = NaN;
-  }
-
-  private getRigCacheKey(manifest: RigManifest): string {
-    return `${manifest.packId}::${manifest.contentHash}`;
+  private clearRigs(): void {
+    this.rigCache.length = this.masks.length = 0;
+    this.manifest = null;
+    this.state = emptyDrawState();
   }
 
   private releaseRig(entry: CachedRigEntry): void {
@@ -824,43 +769,20 @@ export class Live2DWebGLRenderer {
     entry.mesh.dispose();
   }
 
-  private activateRigEntry(entry: CachedRigEntry, incomingManifest: RigManifest): void {
-    const incomingMap = new Map<string, Live2DPartMeta>();
-    for (const m of incomingManifest.parts) {
-      incomingMap.set(m.id, m);
-    }
-    for (const p of entry.parts) {
-      const m = incomingMap.get(p.meta.id);
-      if (m) {
-        p.meta.visible = m.visible;
-        p.meta.opacity = m.opacity;
-      }
-    }
-    this.manifest = incomingManifest;
-    this.mesh = entry.mesh;
-    this.renderConfig = entry.renderConfig;
+  private activateRigEntry(manifest: RigManifest, config: CharacterRenderConfig): void {
+    this.manifest = manifest;
+    this.renderConfig = config;
     this.setExpressive(true);
-    this.hasIndependentPupilsL = entry.hasIndependentPupilsL;
-    this.hasIndependentPupilsR = entry.hasIndependentPupilsR;
-    this.parts = entry.parts;
-    this.partMap = entry.partMap;
-    this.allBangsParts = entry.allBangsParts;
-    this.exactBangsPart = entry.exactBangsPart;
-    this.lashThroughParts = entry.lashThroughParts;
-    this.browParts = entry.browParts;
-    this.anchors = entry.anchors;
-    this.hasVisibleAnimatedProp = entry.parts.some(
-      (p) => p.meta.visible && (p.role === PartRole.PROP_FLOAT || p.role === PartRole.PROP_HAND)
-    );
+    this.updatePartState(Object.fromEntries(manifest.parts.map(p => [p.id, p])));
     this.lastParamsValid = false;
-    this.resetGlStateCache();
+    this.state = emptyDrawState();
     const gl = this.gl;
     gl.useProgram(this.shader.program);
     gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.colorMask(true, true, true, true);
-    gl.uniform2f(this.shader.canvas, incomingManifest.canvasWidth, incomingManifest.canvasHeight);
+    gl.uniform2f(this.shader.canvas, manifest.canvasWidth, manifest.canvasHeight);
   }
 
   // Cancel immediately on a new selection, even before its manifest has arrived.
@@ -876,15 +798,14 @@ export class Live2DWebGLRenderer {
     if (this.contextLost || this.disposed) return;
     this.cancelPendingLoad();
     const gl = this.gl;
-    const cacheKey = this.getRigCacheKey(manifest);
+    const cacheKey = `${manifest.packId}::${manifest.contentHash}`;
 
     // 0ms zero-latency hot-swap when switching back to a recently cached character
     const cachedIdx = this.rigCache.findIndex((c) => c.key === cacheKey);
     if (cachedIdx >= 0) {
       const [entry] = this.rigCache.splice(cachedIdx, 1);
-      entry.renderConfig = renderConfig;
       this.rigCache.unshift(entry);
-      this.activateRigEntry(entry, manifest);
+      this.activateRigEntry(manifest, renderConfig);
       return;
     }
 
@@ -947,7 +868,7 @@ export class Live2DWebGLRenderer {
     const groups = typeof __STUDIO_LAYER_CHUNKS__ !== 'undefined' && __STUDIO_LAYER_CHUNKS__;
     const group = groups && groups[manifest.packId];
     const packed = group && group.count === sorted.length && typeof createImageBitmap === 'function'
-      ? await readPackedLayers(gl, group.urls, sorted, signal, () => { this.cachedBoundTexture = null; })
+      ? await readPackedLayers(gl, group.urls, sorted, signal, () => { this.state.boundTexture = null; })
       : undefined;
     if (signal.aborted) return packed?.release();
     let images: HTMLImageElement[] | undefined;
@@ -1006,7 +927,7 @@ export class Live2DWebGLRenderer {
           isSkirtPanel: meta.id.startsWith('skirt_panel_'),
           isSkirtRibbon: meta.id.startsWith('skirt_ribbon_'),
           isBackLayer: meta.id.endsWith('_back'),
-          hashPhase: classified.isExactId ? 0 : hashIdToPhase(meta.id),
+          hashPhase: hashIdToPhase(meta.id),
           rootX: meta.pivot[0], rootY: meta.pivot[1],
           texture, indexOffset, wireOffset, indexCount, wireIndexCount: rows * cols * 10,
           basePositions, deformedPositions, uvs,
@@ -1016,11 +937,7 @@ export class Live2DWebGLRenderer {
         if (!images) continue;
         const img = images[i];
         texturePixels += img.naturalWidth * img.naturalHeight;
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        bindLayerTexture(gl, texture);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
         gl.generateMipmap(gl.TEXTURE_2D);
       }
@@ -1031,47 +948,19 @@ export class Live2DWebGLRenderer {
       throw error;
     } finally {
       gl.bindTexture(gl.TEXTURE_2D, null);
-      this.cachedBoundTexture = null;
+      this.state.boundTexture = null;
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
     }
 
-    const newPartMap = new Map(newParts.map(part => [part.meta.id, part]));
-
-    // Track all bangs layers in z-order (plus exact `hair_bangs` when present) so Pass 1 avoids
-    // shadow alpha stacking while Pass 2 dynamically triggers after the last visible bangs layer.
-    const allBangsParts = newParts.filter((p) => p.role === PartRole.HAIR_BANGS);
-    const exactBangsPart = newPartMap.get('hair_bangs') ?? null;
-    const lashThroughParts = newParts.filter(
-      (p) =>
-        p.role === PartRole.EYE_LASHES_UPPER ||
-        p.role === PartRole.EYE_CREASE ||
-        p.role === PartRole.EYE_CLOSED
-    );
-    const browParts = newParts.filter((p) => p.role === PartRole.BROW);
-    const hasIndependentPupilsL = newParts.some(
-      (p) => p.role === PartRole.EYE_PUPIL && p.sideSign > 0
-    );
-    const hasIndependentPupilsR = newParts.some(
-      (p) => p.role === PartRole.EYE_PUPIL && p.sideSign < 0
-    );
-    const anchors = computeUnifiedAnchors(manifest, newParts, newPartMap);
-
-    const newEntry: CachedRigEntry = {
-      key: cacheKey,
-      mesh, texturePixels,
-      renderConfig,
-      parts: newParts,
-      partMap: newPartMap,
-      allBangsParts,
-      exactBangsPart,
-      lashThroughParts,
-      browParts,
-      hasIndependentPupilsL,
-      hasIndependentPupilsR,
-      anchors,
-    };
-
-    this.rigCache.unshift(newEntry);
+    const partMap = new Map(newParts.map(part => [part.meta.id, part]));
+    this.rigCache.unshift({
+      key: cacheKey, mesh, texturePixels, parts: newParts, partMap,
+      anchors: computeUnifiedAnchors(manifest, newParts, partMap),
+      allBangsParts: newParts.filter(p => p.role === PartRole.HAIR_BANGS),
+      lashThroughParts: newParts.filter(p => p.role === PartRole.EYE_LASHES_UPPER ||
+        p.role === PartRole.EYE_CREASE || p.role === PartRole.EYE_CLOSED),
+      browParts: newParts.filter(p => p.role === PartRole.BROW),
+    });
     let pixels = this.rigCache.reduce((sum, entry) => sum + entry.texturePixels, 0);
     while (this.rigCache.length > 1) {
       const count = this.rigCache.length;
@@ -1081,7 +970,7 @@ export class Live2DWebGLRenderer {
       this.releaseRig(evicted);
     }
 
-    this.activateRigEntry(newEntry, manifest);
+    this.activateRigEntry(manifest, renderConfig);
   }
 
   /**
@@ -1090,12 +979,12 @@ export class Live2DWebGLRenderer {
    */
   /** Rest and deformed mesh vertices of a loaded part, in rig pixels (read-only views, updated by render()). */
   public getPartPositions(partId: string): { base: Float32Array; deformed: Float32Array } | null {
-    const part = this.partMap.get(partId);
+    const part = this.partMap?.get(partId);
     return part ? { base: part.basePositions, deformed: part.deformedPositions } : null;
   }
 
   public updatePartGeometry(partId: string, bounds: PartRect, pivot: readonly [number, number]): boolean {
-    const part = this.partMap.get(partId);
+    const part = this.partMap?.get(partId);
     if (!part) return false;
     part.meta.bounds = { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h };
     part.grid = { ...part.grid, ...part.meta.bounds };
@@ -1451,11 +1340,10 @@ export class Live2DWebGLRenderer {
    * of the target part now is (e.g. a hand holding up a skirt follows the skirt sway).
    */
   private applyGripBindings(): void {
-    for (let i = 0; i < this.parts.length; i++) {
-      const part = this.parts[i];
+    for (const part of this.parts) {
       const grip = part.meta.grip;
       if (!grip || !part.meta.visible) continue;
-      const target = this.partMap.get(grip.part);
+      const target = this.partMap!.get(grip.part);
       if (!target || !target.meta.visible) continue;
       const [gx, gy] = grip.at;
       sampleGridInto(target.grid, gx, gy, this.gripTarget);
@@ -1479,7 +1367,7 @@ export class Live2DWebGLRenderer {
     const left = part.sideSign >= 0, side = left ? 1 : -1;
     const open = left ? this.fOpenL : this.fOpenR, smile = left ? this.fSmileL : this.fSmileR;
     const b = part.meta.bounds, cx = b.x + b.w * 0.5, cy = b.y + b.h * 0.5;
-    const separate = left ? this.hasIndependentPupilsL : this.hasIndependentPupilsR;
+    const separate = (left ? a.left : a.right).separatePupil;
     const custom = this.renderConfig.expressive && !this.expressive ? undefined : this.renderConfig.eyeGaze;
     const gaze = resolveEyeGazeConfig(custom, separate);
     const anchor = left ? this.manifest!.eyeLCenter : this.manifest!.eyeRCenter;
@@ -1727,26 +1615,16 @@ export class Live2DWebGLRenderer {
     const isLeftPart = part.sideSign >= 0;
     const eyeClosedF = isLeftPart ? this.fClosedFactorL : this.fClosedFactorR;
 
+    const eyeOpenVal = isLeftPart ? openL : openR;
     if (role === PartRole.EYE_CLOSED) {
       opacity = computeClosedEyeOpacity(part.meta.opacity, eyeClosedF);
-    } else if (
-      role === PartRole.EYE_SCLERA ||
-      role === PartRole.EYE_IRIS ||
-      role === PartRole.EYE_PUPIL ||
-      role === PartRole.EYE_HIGHLIGHT_MAIN ||
-      role === PartRole.EYE_HIGHLIGHT_SUB ||
-      role === PartRole.EYE_LASHES_UPPER ||
-      role === PartRole.EYE_LASHES_LOWER ||
-      role === PartRole.EYE_GENERIC
-    ) {
-      const eyeOpenVal = isLeftPart ? openL : openR;
-      const closeFade = eyeOpenVal < 0.16 ? Math.max(0, (eyeOpenVal - 0.04) / 0.12) : 1;
-      opacity *= Math.max(0, 1 - eyeClosedF * 1.15) * closeFade;
     } else if (role === PartRole.EYE_STARRY) {
-      const eyeOpenVal = isLeftPart ? openL : openR;
       opacity = computeStarryEyeOpacity(part.meta.opacity, starry, eyeClosedF, eyeOpenVal);
     } else if (role === PartRole.EYE_CREASE) {
       opacity *= Math.max(0.28, 1 - eyeClosedF * 0.7);
+    } else if (role >= PartRole.EYE_SCLERA && role <= PartRole.EYE_GENERIC) {
+      const closeFade = eyeOpenVal < 0.16 ? Math.max(0, (eyeOpenVal - 0.04) / 0.12) : 1;
+      opacity *= Math.max(0, 1 - eyeClosedF * 1.15) * closeFade;
     }
 
     if (role === PartRole.MOUTH_CLOSED) {
@@ -1776,7 +1654,7 @@ export class Live2DWebGLRenderer {
     }
     if (role === PartRole.FACE_BASE) {
       // Avoid double-stacking shader cheek blush on rigs that already provide dedicated blush_L/R parts
-      const hasDedicatedBlush = this.partMap.has('blush_L') || this.partMap.has('blush_R');
+      const hasDedicatedBlush = this.partMap!.has('blush_L') || this.partMap!.has('blush_R');
       cheekBlush = hasDedicatedBlush ? 0 : Math.max(0, p.ParamCheek);
     }
     if (role === PartRole.BLUSH) {
@@ -1825,7 +1703,7 @@ export class Live2DWebGLRenderer {
       return;
     }
     if (role === PartRole.WHALE_TAIL) {
-      const spine = anchors.tailSpine;
+      const spine = anchors.tailSpine!;
       const weights = part.tailWeights ??= tailWeights(base, spine);
       const sway = p.ParamTailSway;
       const mid = sway * 22 + bx * 8, tip = sway * 40 - bx * 10;
@@ -2179,10 +2057,10 @@ export class Live2DWebGLRenderer {
   }
 
   private setStencilTest(enabled: boolean): void {
-    if (this.cachedStencilTest !== enabled) {
+    if (this.state.stencilTest !== enabled) {
       if (enabled) this.gl.enable(this.gl.STENCIL_TEST);
       else this.gl.disable(this.gl.STENCIL_TEST);
-      this.cachedStencilTest = enabled;
+      this.state.stencilTest = enabled;
     }
   }
 
@@ -2224,29 +2102,29 @@ export class Live2DWebGLRenderer {
     offsetX = 0,
     offsetY = 0
   ): void {
-    const gl = this.gl;
+    const { gl, state } = this;
 
-    if (mode !== 1 && this.cachedBoundTexture !== part.texture) {
+    if (mode !== 1 && state.boundTexture !== part.texture) {
       gl.bindTexture(gl.TEXTURE_2D, part.texture);
-      this.cachedBoundTexture = part.texture;
+      state.boundTexture = part.texture;
     }
 
-    if (this.cachedOffsetX !== offsetX || this.cachedOffsetY !== offsetY) {
+    if (state.offsetX !== offsetX || state.offsetY !== offsetY) {
       gl.uniform2f(this.shader.offset, offsetX, offsetY);
-      this.cachedOffsetX = offsetX;
-      this.cachedOffsetY = offsetY;
+      state.offsetX = offsetX;
+      state.offsetY = offsetY;
     }
-    if (mode !== 1 && mode !== 2 && (this.cachedOpacity !== opacity || this.cachedLedGlow !== ledGlow ||
-        this.cachedCheekBlush !== cheekBlush || this.cachedSparkleBoost !== sparkleBoost)) {
+    if (mode !== 1 && mode !== 2 && (state.opacity !== opacity || state.ledGlow !== ledGlow ||
+        state.cheekBlush !== cheekBlush || state.sparkleBoost !== sparkleBoost)) {
       gl.uniform4f(this.shader.material, opacity, ledGlow, cheekBlush, sparkleBoost);
-      this.cachedOpacity = opacity;
-      this.cachedLedGlow = ledGlow;
-      this.cachedCheekBlush = cheekBlush;
-      this.cachedSparkleBoost = sparkleBoost;
+      state.opacity = opacity;
+      state.ledGlow = ledGlow;
+      state.cheekBlush = cheekBlush;
+      state.sparkleBoost = sparkleBoost;
     }
-    if (this.cachedMode !== mode) {
+    if (state.mode !== mode) {
       gl.uniform1i(this.shader.mode, mode);
-      this.cachedMode = mode;
+      state.mode = mode;
     }
 
     if (mode === 1) {
@@ -2258,11 +2136,12 @@ export class Live2DWebGLRenderer {
 
   public render(params: ParamValues, options: RenderOptions, forcePresent = false): void {
     if (this.contextLost) return;
-    const gl = this.gl;
+    const { gl, state } = this;
     const manifest = this.manifest;
     const anchors = this.anchors;
     const mesh = this.mesh;
-    if (!manifest || !anchors || !mesh || this.parts.length === 0) return;
+    if (!manifest || !anchors || !mesh) return;
+    const { parts, partMap, allBangsParts, browParts, lashThroughParts } = this.rigCache[0];
 
     const dpr = Math.min(this.canvas.ownerDocument.defaultView?.devicePixelRatio || window.devicePixelRatio || 1, 2);
     const displayW = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
@@ -2270,8 +2149,8 @@ export class Live2DWebGLRenderer {
     const changed = this.changedChannels(params);
     const resized = this.canvas.width !== displayW || this.canvas.height !== displayH;
     // A retained frame is valid for display. CanvasCaptureMediaStream still needs a new presentation.
-    if (!forcePresent && !changed && !resized && this.cachedViewportW === displayW && this.cachedViewportH === displayH &&
-        this.cachedZoom === options.zoom && this.cachedPanX === options.panX && this.cachedPanY === options.panY &&
+    if (!forcePresent && !changed && !resized && state.viewportW === displayW && state.viewportH === displayH &&
+        state.zoom === options.zoom && state.panX === options.panX && state.panY === options.panY &&
         this.lastWireframe === options.showMeshWireframe) return;
     this.lastWireframe = options.showMeshWireframe;
     if (resized) {
@@ -2283,27 +2162,27 @@ export class Live2DWebGLRenderer {
     this.masks.length = 0;
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
 
-    if (this.cachedViewportW !== displayW || this.cachedViewportH !== displayH) {
+    if (state.viewportW !== displayW || state.viewportH !== displayH) {
       gl.viewport(0, 0, displayW, displayH);
       gl.uniform2f(this.shader.viewport, displayW, displayH);
-      this.cachedViewportW = displayW;
-      this.cachedViewportH = displayH;
+      state.viewportW = displayW;
+      state.viewportH = displayH;
     }
-    if (this.cachedZoom !== options.zoom) {
+    if (state.zoom !== options.zoom) {
       gl.uniform1f(this.shader.zoom, options.zoom);
-      this.cachedZoom = options.zoom;
+      state.zoom = options.zoom;
     }
-    if (this.cachedPanX !== options.panX || this.cachedPanY !== options.panY) {
+    if (state.panX !== options.panX || state.panY !== options.panY) {
       gl.uniform2f(this.shader.pan, options.panX, options.panY);
-      this.cachedPanX = options.panX;
-      this.cachedPanY = options.panY;
+      state.panX = options.panX;
+      state.panY = options.panY;
     }
 
     gl.bindVertexArray(mesh.vao);
     if (changed) {
       this.prepareFrameKinematics(params, manifest, anchors, performance.now() / 1000);
       let start = mesh.positions.length, end = 0;
-      for (const part of this.parts) {
+      for (const part of parts) {
         if (part.meta.visible && (changed === Change.All || (part.changes & changed) || part.meta.grip)) {
           this.deformPart(part, params, anchors);
           const offset = part.deformedPositions.byteOffset / Float32Array.BYTES_PER_ELEMENT;
@@ -2319,14 +2198,13 @@ export class Live2DWebGLRenderer {
     }
 
     const axNorm = params.ParamAngleX / 30;
-    const bangsPlan = resolveBangsPassPlanInto(this.allBangsParts, this.frameBangsPlan);
+    const bangsPlan = resolveBangsPassPlanInto(allBangsParts, this.frameBangsPlan);
 
-    for (let i = 0; i < this.parts.length; i++) {
-      const part = this.parts[i];
+    for (const part of parts) {
       if (!isPartDrawnInMainPass(part.meta.visible, part.liveOpacity)) continue;
 
       const clip = part.meta.clipBy;
-      const mask = clip && this.partMap.get(clip);
+      const mask = clip && partMap.get(clip);
       if (!clip || (mask && mask.meta.visible && mask.liveOpacity > 0.01)) {
         if (mask) this.clipTo(mask);
         else this.setStencilTest(false);
@@ -2336,21 +2214,21 @@ export class Live2DWebGLRenderer {
       if (part.role === PartRole.FACE_BASE && bangsPlan.hasVisibleBangs && this.renderConfig.bangsShadow.alpha > 0) {
         this.clipTo(part);
         const { alpha, offsetY } = this.renderConfig.bangsShadow;
-        for (const strand of this.allBangsParts) {
-          if (bangsPlan.useExactBangsForShadow && strand !== this.exactBangsPart) continue;
+        for (const strand of allBangsParts) {
+          if (bangsPlan.useExactBangsForShadow && strand.meta.id !== 'hair_bangs') continue;
           if (isBangsEffectActive(strand.meta.visible, strand.liveOpacity)) {
             this.drawPartMesh(strand, alpha * strand.meta.opacity, 0, 0, 0, 3, -axNorm * 4.5, offsetY);
           }
         }
       }
       if (part.meta.id === bangsPlan.overBangsTriggerPartId) {
-        this.clipTo(this.allBangsParts);
-        for (const lash of this.lashThroughParts) {
+        this.clipTo(allBangsParts);
+        for (const lash of lashThroughParts) {
           if (isBangsEffectActive(lash.meta.visible, lash.liveOpacity)) {
             this.drawPartMesh(lash, lash.liveOpacity * 0.28, 0, 0, 0, 0);
           }
         }
-        for (const brow of this.browParts) {
+        for (const brow of browParts) {
           if (isBangsEffectActive(brow.meta.visible, brow.liveOpacity)) {
             this.drawPartMesh(brow, brow.liveOpacity * 0.68, 0, 0, 0, 0);
           }
@@ -2361,8 +2239,7 @@ export class Live2DWebGLRenderer {
     this.setStencilTest(false);
     if (options.showMeshWireframe) {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      for (let i = 0; i < this.parts.length; i++) {
-        const part = this.parts[i];
+      for (const part of parts) {
         if (!part.meta.visible || part.liveOpacity <= 0.05) continue;
         this.drawPartMesh(part, 0.45, 0, 0, 0, 1);
       }
@@ -2423,17 +2300,6 @@ export class Live2DWebGLRenderer {
       gl.useProgram(null);
       gl.deleteProgram(this.shader.program);
     }
-    this.rigCache = [];
-    this.parts = [];
-    this.partMap.clear();
-    this.allBangsParts = [];
-    this.exactBangsPart = null;
-    this.lashThroughParts = [];
-    this.browParts = [];
-    this.anchors = null;
-    this.manifest = null;
-    this.mesh = null;
-    this.masks.length = 0;
-    this.resetGlStateCache();
+    this.clearRigs();
   }
 }

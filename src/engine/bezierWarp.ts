@@ -30,36 +30,16 @@ export function evalCubicWarpDeltaInto(
   gridDy: Float32Array | number[],
   out: Float32Array | [number, number]
 ): void {
-  const su = 1 - u;
-  const su2 = su * su;
-  const u2 = u * u;
-  const bu0 = su2 * su;
-  const bu1 = 3 * su2 * u;
-  const bu2 = 3 * su * u2;
-  const bu3 = u2 * u;
-
-  const sv = 1 - v;
-  const sv2 = sv * sv;
-  const v2 = v * v;
-  const bv0 = sv2 * sv;
-  const bv1 = 3 * sv2 * v;
-  const bv2 = 3 * sv * v2;
-  const bv3 = v2 * v;
-
-  out[0] = evalGridAxis(gridDx, bu0, bu1, bu2, bu3, bv0, bv1, bv2, bv3);
-  out[1] = evalGridAxis(gridDy, bu0, bu1, bu2, bu3, bv0, bv1, bv2, bv3);
+  out[0] = evalGridAxis(gridDx, u, v);
+  out[1] = evalGridAxis(gridDy, u, v);
 }
 
-function evalGridAxis(
-  g: Float32Array | number[],
-  bu0: number, bu1: number, bu2: number, bu3: number,
-  bv0: number, bv1: number, bv2: number, bv3: number
-): number {
-  return (
-    bv0 * (bu0 * g[0] + bu1 * g[1] + bu2 * g[2] + bu3 * g[3]) +
-    bv1 * (bu0 * g[4] + bu1 * g[5] + bu2 * g[6] + bu3 * g[7]) +
-    bv2 * (bu0 * g[8] + bu1 * g[9] + bu2 * g[10] + bu3 * g[11]) +
-    bv3 * (bu0 * g[12] + bu1 * g[13] + bu2 * g[14] + bu3 * g[15])
+function evalGridAxis(g: Float32Array | number[], u: number, v: number): number {
+  return evalBezierPath1D(v,
+    evalBezierPath1D(u, g[0], g[1], g[2], g[3]),
+    evalBezierPath1D(u, g[4], g[5], g[6], g[7]),
+    evalBezierPath1D(u, g[8], g[9], g[10], g[11]),
+    evalBezierPath1D(u, g[12], g[13], g[14], g[15]),
   );
 }
 
