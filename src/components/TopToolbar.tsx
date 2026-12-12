@@ -294,7 +294,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               data-bg-md3-cycle=""
               onClick={onCycleMd3Background}
               aria-label={t.bgMd3Cycle}
-              title={
+              data-tooltip={
                 md3Backdrop ? `${t.bgMd3Cycle} · ${md3BackdropLabel(md3Backdrop)}` : t.bgMd3Cycle
               }
               className="md3-interactive relative w-8.5 h-8.5 rounded-full hidden min-[1100px]:flex items-center justify-center cursor-pointer shrink-0"
@@ -328,7 +328,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               data-bg-restore=""
               onClick={onRestoreBackground}
               aria-label={t.bgRestore}
-              title={t.bgRestore}
+              data-tooltip={t.bgRestore}
               className="md3-interactive w-8.5 h-8.5 rounded-full hidden min-[1100px]:flex items-center justify-center cursor-pointer shrink-0"
               style={{
                 background: 'var(--md-sys-color-surface-container)',
@@ -464,7 +464,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               color: 'var(--md-sys-color-on-surface-variant)',
               border: '1px solid var(--md-sys-color-outline-variant)',
             }}
-            title={t.exportLook}
+            aria-label={t.exportLook}
+            data-tooltip={t.exportLook}
           >
             <Download className="w-3.5 h-3.5" />
             <span className="hidden min-[1440px]:inline">{t.exportLook}</span>
@@ -479,7 +480,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
               color: 'var(--md-sys-color-on-surface-variant)',
               border: '1px solid var(--md-sys-color-outline-variant)',
             }}
-            title={t.importLook}
+            aria-label={t.importLook}
+            data-tooltip={t.importLook}
           >
             <Upload className="w-3.5 h-3.5" />
             <span className="hidden min-[1440px]:inline">{t.importLook}</span>

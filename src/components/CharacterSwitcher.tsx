@@ -89,6 +89,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
           type="button"
           className={`character-trigger md3-interactive ${compact ? 'h-9' : 'h-10'}`}
           aria-label={`${t.switchCharacter} · ${copy.name}`}
+          data-tooltip={t.switchCharacter}
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => setOpen(true)}

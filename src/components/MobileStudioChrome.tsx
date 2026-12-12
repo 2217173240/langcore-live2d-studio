@@ -495,7 +495,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     data-bg-md3-cycle=""
                     onClick={onCycleMd3Background}
                     aria-label={t.bgMd3Cycle}
-                    title={
+                    data-tooltip={
                       md3Backdrop
                         ? `${t.bgMd3Cycle} · ${md3BackdropLabel(md3Backdrop)}`
                         : t.bgMd3Cycle
@@ -529,7 +529,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     data-bg-restore=""
                     onClick={onRestoreBackground}
                     aria-label={t.bgRestore}
-                    title={t.bgRestore}
+                    data-tooltip={t.bgRestore}
                     className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
                     style={{
                       background: 'var(--md-sys-color-surface-container)',
