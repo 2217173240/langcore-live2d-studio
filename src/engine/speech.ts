@@ -10,16 +10,9 @@
  */
 
 import { clamp } from './numeric.ts';
-import {
-  analyzeAudioBuffer,
-  alignTimelineToAudio,
-  extractLiveFormantCues,
-  sampleAudioFrame,
-  type AudioLipAnalysis,
-} from './audioLipSync.ts';
+import { analyzeAudioBuffer, approachMouth, prepareRecordedMouth } from './audioLipSync.ts';
 import {
   buildVisemeTimeline,
-  blendConsonant,
   consonantAt,
   findSegmentAt,
   findSegmentByChar,
@@ -202,15 +195,10 @@ export class SpeechEngine {
   private endAt = 0;
   private speaking = false;
   private readonly shape: MouthShape = { ...VISEME_SHAPES.REST };
-  private speechEnergy = 0;
 
   private ctx: AudioContext | null = null;
   private source: AudioBufferSourceNode | null = null;
-  private analyser: AnalyserNode | null = null;
-  private freqDb: Float32Array<ArrayBuffer> | null = null;
-  private audioAnalysis: AudioLipAnalysis | null = null;
-  private readonly lookFrame = { energy: 0, sibilant: 0, voiced: false };
-  private readonly liveFrame = { energy: 0, sibilant: 0, voiced: false };
+  private recorded?: ReturnType<typeof prepareRecordedMouth>;
   private audioStartCtxTime = 0;
   private cloudAbortController: AbortController | null = null;
   private readonly options: SpeechEngineOptions;
@@ -299,104 +287,31 @@ export class SpeechEngine {
       return false;
     }
 
-    let tOpen = 0;
-    let tForm = VISEME_SHAPES.REST.form;
-    let tFunnel = 0;
-    let tPucker = 0;
-    let targetEnergy = 0;
-    let cue: Readonly<MouthShape> | undefined;
-    let isSilenceRelease = !this.speaking;
-
-    if (this.speaking) {
-      if (this.audioAnalysis && this.ctx) {
-        // 云端 TTS 真实音频时钟 + 42ms 视觉提前量（Lookahead）+ 预扫描波形 VAD + 实时 FFT 共振峰微调
-        const LOOKAHEAD_MS = 42;
-        const playMs = Math.max(0, (this.ctx.currentTime - this.audioStartCtxTime) * 1000);
-        const lookFrame = sampleAudioFrame(this.audioAnalysis, playMs + LOOKAHEAD_MS, this.lookFrame);
-        const liveFrame = sampleAudioFrame(this.audioAnalysis, playMs, this.liveFrame);
-        const voiceEnv = Math.max(lookFrame.energy, liveFrame.energy * 0.85);
-        const isAudioSilent = !lookFrame.voiced && !liveFrame.voiced && voiceEnv < 0.055;
-
-        if (isAudioSilent) {
-          isSilenceRelease = true;
-        } else {
-          const elapsed = playMs + LOOKAHEAD_MS;
-          const seg = findSegmentAt(this.timeline, elapsed);
-          if (expressive) cue = consonantAt(this.timeline, elapsed);
-          const viseme = seg?.viseme ?? 'REST';
-          const target = cue ?? VISEME_SHAPES[viseme];
-          const formant = this.readFormantCues();
-
-          // 如果文本估到短停顿但音频实际在发声（如语气词/笑声），给自然柔和的开口兜底
-          if (!cue && viseme === 'REST' && voiceEnv > 0.22) {
-            tOpen = clamp(voiceEnv * 0.62, 0, 0.72);
-            tForm = 0.25 + formant.formBias * 0.35;
-            tFunnel = formant.roundBias * 0.45;
-            tPucker = formant.roundBias * 0.22;
-          } else {
-            ({ open: tOpen, form: tForm, funnel: tFunnel, pucker: tPucker } = target);
-          }
-
-          // 真实音量包络调制（零托底，轻声收小、重音放大）+ 齿擦音（s/sh/x/f）自动收小下巴开度
-          const loudnessGain = 0.24 + 0.88 * voiceEnv;
-          const sib = Math.max(lookFrame.sibilant, formant.sibilance * formant.confidence);
-          const sibDamp = 1 - sib * 0.42;
-          tOpen = clamp(tOpen * loudnessGain * sibDamp);
-          if (cue) tOpen = Math.max(tOpen, cue.open * 0.8);
-
-          // 叠加约 18% 实时频谱共振峰微调，保留拼音口型准确度的同时增强声学灵动感
-          if (formant.confidence > 0.18) {
-            const blend = 0.18 * formant.confidence;
-            tForm = clamp(tForm + (formant.formBias * 0.55 - tForm) * blend, -1, 1);
-            tFunnel = clamp(tFunnel + (formant.roundBias * 0.65 - tFunnel) * blend * 0.7);
-            tPucker = clamp(tPucker + (formant.roundBias * 0.35 - tPucker) * blend * 0.5);
-          }
-          targetEnergy = voiceEnv;
-        }
-      } else if (!this.snapshot.browserAvailable || window.speechSynthesis.speaking) {
-        // 浏览器内置 TTS：始终按真实 1.0x 进度走（保留 boundary 校准）+ 35ms 视觉提前量
-        const elapsedRaw = Math.max(0, now - this.startedAt - this.shiftMs + 35);
-        const total = this.timeline.totalMs;
-        const elapsed = total > 0 && elapsedRaw > total ? elapsedRaw % total : elapsedRaw;
-        const seg = findSegmentAt(this.timeline, elapsed);
-        if (seg) {
-          if (expressive) cue = consonantAt(this.timeline, elapsed);
-          const target = cue ?? VISEME_SHAPES[seg.viseme];
-          ({ open: tOpen, form: tForm, funnel: tFunnel, pucker: tPucker } = target);
-          targetEnergy = seg.viseme === 'REST' ? 0 : Math.min(1, target.open * 0.85);
-          isSilenceRelease = seg.viseme === 'REST';
-        }
-      } else {
-        isSilenceRelease = true;
-      }
-    }
-
-    // 非对称肌肉动力学：开口利落（快 Attack），闭口柔和（慢 Release），静音停顿干脆收拢
-    // lipSpeed 只调肌肉响应柔和度，不再拖慢时间轴导致音画脱节
-    const lipSpeed = clamp(this.settings.lipSpeed ?? 0.75, 0.3, 1.5);
+    const speed = clamp(this.settings.lipSpeed ?? 0.75, 0.3, 1.5);
     const dt = Math.max(0.001, dtSec);
-    const kOpenUp = 13 + 15 * lipSpeed;
-    const kOpenDown = isSilenceRelease ? 14 + 10 * lipSpeed : 8 + 10 * lipSpeed;
-    const kShape = 7 + 10 * lipSpeed;
-
     const s = this.shape;
-    const aOpen = 1 - Math.exp(-(cue ? 62 : tOpen >= s.open ? kOpenUp : kOpenDown) * dt);
-    const aShape = 1 - Math.exp(-(cue ? 55 : kShape) * dt);
-    const aEnergy = 1 - Math.exp(-10 * dt);
-
-    s.open += (tOpen - s.open) * aOpen;
-    s.form += (tForm - s.form) * aShape;
-    s.funnel += (tFunnel - s.funnel) * aShape;
-    s.pucker += (tPucker - s.pucker) * aShape;
-    this.speechEnergy += (targetEnergy - this.speechEnergy) * aEnergy;
-
+    if (this.speaking && this.recorded && this.ctx) {
+      const ms = Math.max(0, (this.ctx.currentTime - this.audioStartCtxTime) * 1000);
+      this.recorded.sample(s, ms, dt, expressive, speed);
+    } else {
+      // Web Speech 不提供波形，沿用 boundary 校准和 35 ms 的口型提前量。
+      const audible = this.speaking && (!this.snapshot.browserAvailable || window.speechSynthesis.speaking);
+      const raw = Math.max(0, now - this.startedAt - this.shiftMs + 35);
+      const total = this.timeline.totalMs;
+      const ms = total > 0 && raw > total ? raw % total : raw;
+      const seg = audible ? findSegmentAt(this.timeline, ms) : undefined;
+      const cue = seg && expressive ? consonantAt(this.timeline, ms) : undefined;
+      const target = cue ?? VISEME_SHAPES[seg?.viseme ?? 'REST'];
+      const quiet = !audible || seg?.viseme === 'REST';
+      const energy = quiet ? 0 : Math.min(1, target.open * 0.85);
+      approachMouth(s, target, cue, dt, speed, expressive, quiet, !this.speaking && !this.cancelBrowserChunk, energy);
+    }
     out.open = s.open;
     out.form = s.form;
     out.funnel = s.funnel;
     out.pucker = s.pucker;
-    out.energy = this.speechEnergy;
+    out.energy = s.energy;
     if (expressive || s.lipPress !== undefined) {
-      blendConsonant(s, cue, dt);
       out.lowerBite = expressive ? s.lowerBite : 0;
       out.tongueUp = expressive ? s.tongueUp : 0;
       out.lipPress = expressive ? s.lipPress : 0;
@@ -642,13 +557,6 @@ export class SpeechEngine {
 
     this.cloudAbortController = null;
 
-    this.audioAnalysis = analysis;
-    this.timeline =
-      analysis.islands.length > 0
-        ? alignTimelineToAudio(baseTimeline, analysis)
-        : baseTimeline.totalMs > 0
-          ? scaleTimeline(baseTimeline, analysis.durationMs / baseTimeline.totalMs)
-          : baseTimeline;
     this.shiftMs = 0;
 
     const source = ctx.createBufferSource();
@@ -660,8 +568,8 @@ export class SpeechEngine {
     analyser.connect(ctx.destination);
 
     this.source = source;
-    this.analyser = analyser;
-    this.freqDb = new Float32Array(analyser.frequencyBinCount);
+    this.recorded = prepareRecordedMouth(baseTimeline, analysis, { analyser, sampleRate: ctx.sampleRate });
+    this.timeline = this.recorded.timeline;
 
     source.onended = () => {
       if (token !== this.token) return;
@@ -673,14 +581,6 @@ export class SpeechEngine {
     this.startedAt = performance.now();
     this.speaking = true;
     this.emit({ status: 'speaking', error: null });
-  }
-
-  private readFormantCues() {
-    if (!this.analyser || !this.freqDb || !this.ctx) {
-      return { sibilance: 0, formBias: 0, roundBias: 0, confidence: 0 };
-    }
-    this.analyser.getFloatFrequencyData(this.freqDb);
-    return extractLiveFormantCues(this.freqDb, this.ctx.sampleRate);
   }
 
   private finish(error: SpeechErrorInfo | null = null): void {
@@ -712,9 +612,7 @@ export class SpeechEngine {
       }
       this.source = null;
     }
-    this.analyser = null;
-    this.freqDb = null;
-    this.audioAnalysis = null;
+    this.recorded = undefined;
     this.audioStartCtxTime = 0;
 
     if (this.ctx) {
@@ -730,7 +628,7 @@ export class SpeechEngine {
     }
 
     this.speaking = false;
-    this.speechEnergy = 0;
+    this.shape.energy = 0;
   }
 }
 

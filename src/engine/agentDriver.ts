@@ -1,4 +1,5 @@
 import { clamp, lerp } from './numeric.ts';
+import { analyzeAudioBuffer, prepareRecordedMouth } from './audioLipSync.ts';
 import {
   buildVisemeTimeline,
   blendConsonant,
@@ -21,6 +22,7 @@ import type {
   AgentDriverClientMessage,
   AgentDriverServerMessage,
   AgentEventKind,
+  AgentPerformRequest,
   AgentRuntimeEvent,
   AgentSpeechSpec,
   AgentRecordSpec,
@@ -57,15 +59,36 @@ function duration(seconds = 0): number {
   return Number.isFinite(seconds) ? seconds : 0;
 }
 
-function decodeBase64ToObjectUrl(base64: string, mime: string): string {
+/** The text estimate only applies when no media clock is available. */
+export function agentClipDuration(input: AgentPerformRequest, estimateMs: number, audioSec?: number): number {
+  const media = duration(audioSec);
+  const speech = media > 0 ? media : Math.max(duration(estimateMs) / 1000, 0.25);
+  return Math.max(speech, duration(input.durationSec), duration(input.speech?.durationSec),
+    getKeyframesDurationSec(Array.isArray(input.keyframes) ? input.keyframes : []));
+}
+
+function decodeBase64Audio(base64: string, mime: string): Blob {
   const cleaned = base64.includes(',') ? base64.slice(base64.indexOf(',') + 1) : base64;
   const binary = atob(cleaned);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
-  const blob = new Blob([bytes], { type: mime || 'audio/wav' });
-  return URL.createObjectURL(blob);
+  return new Blob([bytes], { type: mime || 'audio/wav' });
+}
+
+// 只预分析本地短语音，长录音和远程音频保留流式播放。
+const MAX_ANALYSIS_BYTES = 4 * 1024 * 1024;
+async function localRecording(src: string, signal: AbortSignal): Promise<Blob | undefined> {
+  const url = new URL(src, location.href);
+  if (url.origin !== location.origin || !url.pathname.startsWith('/api/agent/audio/')) return;
+  const response = await fetch(url, { signal, redirect: 'error' });
+  const size = Number(response.headers.get('Content-Length'));
+  if (!response.ok || !(size > 0 && size <= MAX_ANALYSIS_BYTES)) {
+    void response.body?.cancel().catch(() => undefined);
+    return;
+  }
+  return response.blob();
 }
 
 function chooseRecordingMimeType(preferred?: string): string | undefined {
@@ -104,6 +127,8 @@ interface ActiveClip {
   hasExplicitHeadKeyframes: boolean;
   hasExplicitEyeKeyframes: boolean;
   audioEl: HTMLAudioElement | null;
+  loading?: AbortController;
+  recorded?: ReturnType<typeof prepareRecordedMouth>;
   audioCtx: AudioContext | null;
   analyser: AnalyserNode | null;
   analyserBuf: Uint8Array<ArrayBuffer> | null;
@@ -134,6 +159,7 @@ export class AgentDriverEngine {
   private lastAppliedParams: Pose = {};
   private blendOutParams: Pose | null = null;
   private blendOutRemaining = 0;
+  private releaseSpeech = false;
 
   constructor(hooks: AgentDriverHooks) {
     this.hooks = hooks;
@@ -230,11 +256,15 @@ export class AgentDriverEngine {
       this.blendOutRemaining = Math.max(0, this.blendOutRemaining - safeDt);
       const ratio = this.blendOutRemaining / BLEND_OUT_SEC;
       const weight = ratio * ratio * (3 - 2 * ratio);
+      // 手势保留原有收势时间，语音中断时让嘴部先平滑合拢。
+      const lip = clamp(1 - (BLEND_OUT_SEC - this.blendOutRemaining) / 0.045);
       for (const k in this.blendOutParams) {
         const paramId = k as ParamId;
         const snapVal = this.blendOutParams[paramId];
         if (snapVal === undefined || !Number.isFinite(snapVal) || !Number.isFinite(working[paramId])) continue;
-        working[paramId] = lerp(working[paramId], snapVal, weight);
+        const release = this.releaseSpeech && (paramId === 'ParamMouthOpenY' || paramId === 'ParamTongueUp' ||
+          paramId === 'ParamLipPress' || paramId === 'ParamLowerBite');
+        working[paramId] = lerp(working[paramId], snapVal, release ? lip * lip * (3 - 2 * lip) : weight);
       }
       if (this.blendOutRemaining <= 0.0001) {
         this.blendOutParams = null;
@@ -254,10 +284,14 @@ export class AgentDriverEngine {
   }
 
   public interrupt(requestId = this.active?.requestId, resetState = false): void {
-    if (this.active) this.enterBlendOut();
+    const releaseSpeech = !!this.active?.speaking;
+    if (this.active) this.enterBlendOut(releaseSpeech);
     this.clearClips();
     if (requestId) this.emitEvent('interrupted', { requestId, state: resetState ? 'idle' : this.semanticState });
-    if (resetState) this.setSemanticState('idle', null);
+    if (resetState) {
+      this.setSemanticState('idle', null);
+      if (releaseSpeech) this.releaseSpeech = true;
+    }
   }
 
   public dispose(): void {
@@ -352,8 +386,9 @@ export class AgentDriverEngine {
     }
   }
 
-  private enterBlendOut(): void {
+  private enterBlendOut(speech = false): void {
     if (Object.keys(this.lastAppliedParams).length > 0) {
+      this.releaseSpeech = speech;
       this.blendOutParams = { ...this.lastAppliedParams };
       this.blendOutRemaining = BLEND_OUT_SEC;
     }
@@ -387,13 +422,7 @@ export class AgentDriverEngine {
       samplePose,
       applied,
       startedAtMs: performance.now(),
-      durationSec: Math.max(
-        getKeyframesDurationSec(keyframes),
-        (visemeTimeline?.totalMs ?? 0) / 1000,
-        duration(payload.durationSec),
-        duration(speech?.durationSec),
-        0.25,
-      ),
+      durationSec: agentClipDuration(payload, visemeTimeline?.totalMs ?? 0),
       visemeTimeline,
       hasExplicitHeadKeyframes: 'ParamAngleX' in applied || 'ParamAngleY' in applied || 'ParamAngleZ' in applied,
       hasExplicitEyeKeyframes: 'ParamEyeLOpen' in applied || 'ParamEyeROpen' in applied,
@@ -414,18 +443,24 @@ export class AgentDriverEngine {
     this.active = clip;
     this.startingClip = false;
 
-    // Optional canvas recording (primary client only)
-    if (clip.recordSpec) {
-      this.startRecording(clip, clip.recordSpec);
-    }
-
     // Optional audio playback + AnalyserNode RMS (primary client only)
     let audioWarning: string | undefined;
     if (allowAudio && (speech?.audioUrl || speech?.audioBase64)) {
-      audioWarning = await this.startClipAudio(clip, speech);
+      const controller = clip.loading = new AbortController();
+      try {
+        audioWarning = await this.startClipAudio(clip, payload, speech, controller.signal);
+      } catch (err) {
+        this.teardownAudioOnly(clip);
+        audioWarning = `Audio playback fallback (viseme-only): ${err instanceof Error ? err.message : String(err)}`;
+      } finally {
+        clip.loading = undefined;
+      }
       if (this.active !== clip) return;
     }
 
+    // Load/decode time must not leave still frames at the start of the recording.
+    if (clip.recordSpec) this.startRecording(clip, clip.recordSpec);
+    clip.startedAtMs = performance.now();
     this.emitEvent('started', {
       requestId,
       state: clip.speaking ? 'speaking' : this.semanticState,
@@ -433,18 +468,29 @@ export class AgentDriverEngine {
     });
   }
 
-  private async startClipAudio(clip: ActiveClip, speech: AgentSpeechSpec): Promise<string | undefined> {
+  private async startClipAudio(
+    clip: ActiveClip, payload: AgentPerformRequest, speech: AgentSpeechSpec, signal: AbortSignal,
+  ): Promise<string | undefined> {
     let audioSrc = speech.audioUrl ?? '';
-    let objectUrl: string | null = null;
+    let blob: Blob | undefined;
+    let warning: string | undefined;
 
     if (!audioSrc && speech.audioBase64) {
       try {
-        objectUrl = decodeBase64ToObjectUrl(speech.audioBase64, speech.audioMime ?? 'audio/wav');
-        audioSrc = objectUrl;
+        blob = decodeBase64Audio(speech.audioBase64, speech.audioMime ?? 'audio/wav');
       } catch (err) {
         return `Invalid audioBase64 payload: ${err instanceof Error ? err.message : String(err)}`;
       }
+    } else if (audioSrc && clip.visemeTimeline) {
+      try {
+        blob = await localRecording(audioSrc, signal);
+      } catch {
+        if (this.active !== clip) return;
+        warning = 'Preload unavailable, using streaming audio';
+      }
     }
+    if (this.active !== clip || signal.aborted) return;
+    if (blob) audioSrc = clip.audioObjectUrl = URL.createObjectURL(blob);
     if (!audioSrc) return undefined;
 
     const audioEl = new Audio();
@@ -453,18 +499,6 @@ export class AgentDriverEngine {
     audioEl.src = audioSrc;
 
     clip.audioEl = audioEl;
-    clip.audioObjectUrl = objectUrl;
-
-    audioEl.addEventListener('loadedmetadata', () => {
-      if (this.active !== clip) return;
-      if (Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
-        clip.durationSec = Math.max(clip.durationSec, audioEl.duration);
-        if (clip.visemeTimeline && clip.visemeTimeline.totalMs > 0) {
-          const factor = (audioEl.duration * 1000) / clip.visemeTimeline.totalMs;
-          clip.visemeTimeline = scaleTimeline(clip.visemeTimeline, factor);
-        }
-      }
-    });
 
     // Attach Web Audio AnalyserNode for real-time RMS volume lip-sync
     try {
@@ -481,9 +515,7 @@ export class AgentDriverEngine {
         analyser.connect(audioCtx.destination);
         clip.analyser = analyser;
         clip.analyserBuf = new Uint8Array(analyser.fftSize);
-        if (audioCtx.state === 'suspended') {
-          await audioCtx.resume().catch(() => undefined);
-        }
+        if (audioCtx.state === 'suspended') void audioCtx.resume().catch(() => undefined);
       }
     } catch {
       // Fall back to direct <audio> playback without AnalyserNode if Web Audio fails
@@ -495,24 +527,37 @@ export class AgentDriverEngine {
       }
     }
 
-    if (this.active !== clip) return;
-
-    try {
-      await audioEl.play();
-      if (this.active !== clip) return;
-      // A decoding failure can also occur after play() resolves. It does not fire ended.
-      audioEl.onerror = () => {
+    const original = clip.visemeTimeline;
+    if (blob && blob.size <= MAX_ANALYSIS_BYTES && original && clip.audioCtx && clip.analyser) {
+      try {
+        const decoded = await clip.audioCtx.decodeAudioData(await blob.arrayBuffer());
         if (this.active !== clip) return;
-        this.teardownAudioOnly(clip);
-        this.emitEvent('error', { requestId: clip.requestId, detail: 'Agent audio playback interrupted' });
-      };
-      clip.startedAtMs = performance.now();
-      return undefined;
-    } catch (err) {
-      // Autoplay blocked or unreadable audio: clean up audio resources and gracefully continue viseme timeline
-      this.teardownAudioOnly(clip);
-      return `Audio playback fallback (viseme-only): ${err instanceof Error ? err.message : String(err)}`;
+        clip.recorded = prepareRecordedMouth(original, analyzeAudioBuffer(decoded),
+          { analyser: clip.analyser, sampleRate: decoded.sampleRate });
+      } catch {
+        if (this.active !== clip) return;
+        warning = 'Audio analysis unavailable, using live amplitude';
+      }
     }
+    if (this.active !== clip || signal.aborted) return;
+    await audioEl.play();
+    if (this.active !== clip) return;
+    // Only trust metadata after playback starts. Autoplay rejection keeps the text-only length.
+    const syncDuration = () => {
+      if (this.active !== clip || !Number.isFinite(audioEl.duration) || audioEl.duration <= 0) return;
+      clip.durationSec = agentClipDuration(payload, 0, audioEl.duration);
+      if (original?.totalMs) clip.visemeTimeline = clip.recorded?.timeline ??
+        scaleTimeline(original, audioEl.duration * 1000 / original.totalMs);
+    };
+    syncDuration();
+    audioEl.ondurationchange = syncDuration;
+    // A decoding failure can also occur after play() resolves. It does not fire ended.
+    audioEl.onerror = () => {
+      if (this.active !== clip) return;
+      this.teardownAudioOnly(clip);
+      this.emitEvent('error', { requestId: clip.requestId, detail: 'Agent audio playback interrupted' });
+    };
+    return warning;
   }
 
   private startRecording(clip: ActiveClip, spec: AgentRecordSpec): void {
@@ -553,12 +598,13 @@ export class AgentDriverEngine {
   }
 
   private sampleActiveClip(clip: ActiveClip, working: ParamValues, dt: number, now: number, expressive: boolean): void {
+    if (clip.loading) return;
     // 切换到普通角色后只保留当前关键帧，避免上一帧的唇齿控制残留。
     if (!expressive && this.smoothedMouth.lipPress !== undefined) {
       this.smoothedMouth = { ...VISEME_SHAPES.REST };
       clip.applied = {};
     }
-    const { audioEl, applied, visemeTimeline, analyser, analyserBuf } = clip;
+    const { audioEl, applied, visemeTimeline, analyser } = clip;
     const elapsedSec = audioEl && !audioEl.paused && !audioEl.ended
       ? audioEl.currentTime
       : Math.max(0, (now - clip.startedAtMs) / 1000);
@@ -575,41 +621,14 @@ export class AgentDriverEngine {
 
     if (visemeTimeline || analyser) {
       const ms = elapsedSec * 1000;
-      const seg = visemeTimeline && findSegmentAt(visemeTimeline, ms);
-      let cue = expressive && visemeTimeline ? consonantAt(visemeTimeline, ms) : undefined;
-      let { open, form, funnel, pucker } = cue ?? VISEME_SHAPES[seg?.viseme ?? 'REST'];
-      if (analyser && analyserBuf) {
-        analyser.getByteTimeDomainData(analyserBuf);
-        let sumSq = 0;
-        for (let i = 0; i < analyserBuf.length; i++) {
-          const norm = (analyserBuf[i] - 128) / 128;
-          sumSq += norm * norm;
-        }
-        const rms = Math.sqrt(sumSq / analyserBuf.length);
-        const energy = clamp((rms - 0.015) * 5.2);
-        const rmsAlpha = 1 - Math.exp(-(energy > this.smoothedRms ? 28 : 14) * dt);
-        const volume = this.smoothedRms = lerp(this.smoothedRms, energy, rmsAlpha);
-        if (visemeTimeline) {
-          open = clamp(open * (0.28 + 0.85 * volume));
-          if (volume < 0.04) {
-            open *= 0.25;
-            cue = undefined;
-          } else if (cue) open = Math.max(open, cue.open * 0.8);
-        } else {
-          open = volume;
-          form = 0.25 + volume * 0.25;
-          funnel = volume * 0.35;
-        }
-      }
-
-      const alpha = 1 - Math.exp(-(cue ? 62 : 20) * dt);
       const shape = this.smoothedMouth;
-      applied.ParamMouthOpenY = shape.open = lerp(shape.open, open, alpha);
-      applied.ParamMouthForm = shape.form = lerp(shape.form, form, alpha);
-      applied.ParamMouthFunnel = shape.funnel = lerp(shape.funnel, funnel, alpha);
-      applied.ParamMouthPucker = shape.pucker = lerp(shape.pucker, pucker, alpha);
+      if (clip.recorded) clip.recorded.sample(shape, ms, dt, expressive);
+      else this.sampleStream(clip, ms, dt, expressive);
+      applied.ParamMouthOpenY = shape.open;
+      applied.ParamMouthForm = shape.form;
+      applied.ParamMouthFunnel = shape.funnel;
+      applied.ParamMouthPucker = shape.pucker;
       if (expressive && visemeTimeline) {
-        blendConsonant(shape, cue, dt);
         applied.ParamLowerBite = shape.lowerBite;
         applied.ParamTongueUp = shape.tongueUp;
         applied.ParamLipPress = shape.lipPress;
@@ -619,6 +638,43 @@ export class AgentDriverEngine {
     Object.assign(working, applied);
     this.lastAppliedParams = applied;
     if (elapsedSec >= clip.durationSec && (!audioEl || audioEl.ended)) this.finishActiveClip(clip);
+  }
+
+  private sampleStream(clip: ActiveClip, ms: number, dt: number, expressive: boolean) {
+    const { visemeTimeline, analyser, analyserBuf } = clip;
+    const seg = visemeTimeline && findSegmentAt(visemeTimeline, ms);
+    let cue = expressive && visemeTimeline ? consonantAt(visemeTimeline, ms) : undefined;
+    let { open, form, funnel, pucker } = cue ?? VISEME_SHAPES[seg?.viseme ?? 'REST'];
+    if (analyser && analyserBuf) {
+      analyser.getByteTimeDomainData(analyserBuf);
+      let sumSq = 0;
+      for (let i = 0; i < analyserBuf.length; i++) {
+        const norm = (analyserBuf[i] - 128) / 128;
+        sumSq += norm * norm;
+      }
+      const rms = Math.sqrt(sumSq / analyserBuf.length);
+      const energy = clamp((rms - 0.015) * 5.2);
+      const rmsAlpha = 1 - Math.exp(-(energy > this.smoothedRms ? 28 : 14) * dt);
+      const volume = this.smoothedRms = lerp(this.smoothedRms, energy, rmsAlpha);
+      if (visemeTimeline) {
+        open = clamp(open * (0.28 + 0.85 * volume));
+        if (volume < 0.04) {
+          open *= 0.25;
+          cue = undefined;
+        } else if (cue) open = Math.max(open, cue.open * 0.8);
+      } else {
+        open = volume;
+        form = 0.25 + volume * 0.25;
+        funnel = volume * 0.35;
+      }
+    }
+    const shape = this.smoothedMouth;
+    const alpha = 1 - Math.exp(-(cue ? 62 : 20) * dt);
+    shape.open = lerp(shape.open, open, alpha);
+    shape.form = lerp(shape.form, form, alpha);
+    shape.funnel = lerp(shape.funnel, funnel, alpha);
+    shape.pucker = lerp(shape.pucker, pucker, alpha);
+    if (expressive && visemeTimeline) blendConsonant(shape, cue, dt);
   }
 
   private finishActiveClip(clip: ActiveClip): void {
@@ -635,13 +691,16 @@ export class AgentDriverEngine {
     if (next) {
       void this.startClip(next);
     } else {
-      this.enterBlendOut();
+      this.enterBlendOut(clip.speaking);
     }
   }
 
   private teardownAudioOnly(clip: ActiveClip): void {
+    clip.loading?.abort();
+    clip.recorded = undefined;
     if (clip.audioEl) {
       clip.audioEl.onerror = null;
+      clip.audioEl.ondurationchange = null;
       try {
         clip.audioEl.pause();
         clip.audioEl.src = '';

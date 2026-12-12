@@ -7,7 +7,10 @@
  */
 
 import { clamp } from './numeric.ts';
-import type { ConsonantCue, VisemeSegment, VisemeTimeline } from './viseme';
+import {
+  blendConsonant, consonantAt, findSegmentAt, scaleTimeline, VISEME_SHAPES,
+  type ConsonantCue, type MouthShape, type VisemeSegment, type VisemeTimeline,
+} from './viseme.ts';
 
 export interface SpeechIsland {
   startMs: number;
@@ -48,7 +51,6 @@ export interface LiveFormantCues {
 /** 单声道直接读取原始数据，多声道才分配混音缓冲。 */
 export function analyzeAudioBuffer(buffer: AudioBuffer, hopMs = 10): AudioLipAnalysis {
   const { sampleRate: sr, length: len, numberOfChannels } = buffer;
-  const durationMs = (len / sr) * 1000;
   const mono = numberOfChannels === 1 ? buffer.getChannelData(0) : new Float32Array(len);
   if (numberOfChannels === 2) {
     const left = buffer.getChannelData(0), right = buffer.getChannelData(1);
@@ -61,6 +63,29 @@ export function analyzeAudioBuffer(buffer: AudioBuffer, hopMs = 10): AudioLipAna
     }
   }
 
+  return analyzeMonoPcm(mono, sr, hopMs);
+}
+
+// 拼接录音的静音边界可以直接读取。仅在短窗口内找到连续 10ms 全零样本时
+// 扩展低能量声母或韵尾，普通录音仍由其自身的噪声门限决定。
+function extendToSilence(pcm: Float32Array, rate: number, ms: number, direction: -1 | 1) {
+  const quiet = Math.ceil(rate * 0.01);
+  const start = Math.round(ms * rate / 1000);
+  const limit = start + direction * Math.round(rate * 0.09);
+  let run = 0;
+  for (let i = start; i >= 0 && i < pcm.length && i !== limit; i += direction) {
+    run = pcm[i] === 0 ? run + 1 : 0;
+    if (run >= quiet) {
+      const edge = direction < 0 ? i + run : i - run + 1;
+      return direction < 0 ? Math.min(ms, edge * 1000 / rate) : Math.max(ms, edge * 1000 / rate);
+    }
+  }
+  return ms;
+}
+
+export function analyzeMonoPcm(mono: Float32Array, sr: number, hopMs = 10): AudioLipAnalysis {
+  const len = mono.length;
+  const durationMs = (len / sr) * 1000;
   const hopSamples = Math.max(1, Math.round((sr * hopMs) / 1000));
   const winSamples = Math.max(hopSamples, Math.round((sr * 25) / 1000));
   const frameCount = Math.max(1, Math.ceil(len / hopSamples));
@@ -95,7 +120,10 @@ export function analyzeAudioBuffer(buffer: AudioBuffer, hopMs = 10): AudioLipAna
   const span = Math.max(floor + 0.04, sorted[Math.floor(0.94 * (frameCount - 1))]) - floor;
   const energy = rawRms;
   const sibilant = rawZcr;
+  const earlySound = new Uint8Array(frameCount);
+  const quietFriction = Math.max(0.004, sorted[Math.floor(0.12 * (frameCount - 1))] * 2);
   for (let f = 0; f < frameCount; f++) {
+    if (rawRms[f] >= quietFriction * (rawZcr[f] >= 4000 ? 1 : 2)) earlySound[f] = 1;
     const norm = clamp((rawRms[f] - floor) / span);
     energy[f] = norm > 0.015 ? Math.pow(norm, 0.76) : 0;
     sibilant[f] = energy[f] > 0.04 ? clamp((rawZcr[f] - 2600) / 3200) : 0;
@@ -114,6 +142,13 @@ export function analyzeAudioBuffer(buffer: AudioBuffer, hopMs = 10): AudioLipAna
     if (!active) continue;
     if (lastVoice >= 0 && f > lastVoice + 1 && f - lastVoice - 1 <= maxBridgeFrames) {
       voiced.fill(1, lastVoice + 1, f);
+    } else if (f > lastVoice + 1) {
+      // 高动态语音的弱起音可能早于主元音。仅回溯相邻短停顿内连续两个窗口的证据。
+      let start = f;
+      for (let k = f - 1; k > 0 && f - k <= maxBridgeFrames; k--) {
+        if (earlySound[k] && earlySound[k - 1]) start = k - 1;
+      }
+      voiced.fill(1, start, f);
     }
     voiced[f] = 1;
     lastVoice = f;
@@ -131,7 +166,11 @@ export function analyzeAudioBuffer(buffer: AudioBuffer, hopMs = 10): AudioLipAna
       f++;
     }
     if (f - start < minIslandFrames) voiced.fill(0, start, f);
-    else islands.push({ startMs: start * hopMs, endMs: Math.min(durationMs, f * hopMs), peak });
+    else islands.push({
+      startMs: extendToSilence(mono, sr, start * hopMs, -1),
+      endMs: extendToSilence(mono, sr, Math.min(durationMs, f * hopMs), 1),
+      peak,
+    });
   }
 
   return { durationMs, hopMs, energy, sibilant, voiced, islands };
@@ -196,7 +235,8 @@ export function alignTimelineToAudio(
     while (nextCue < cues.length && cues[nextCue].startMs < sourceMs + lengthMs / scale - 1e-6) {
       const cue = cues[nextCue++];
       const startMs = destMs + Math.max(0, cue.startMs - sourceMs) * scale;
-      const durMs = Math.min(cue.durMs * scale, endMs - startMs, 110);
+      // 双唇闭合主要发生在元音起音之前。不要让较慢的语速把它拖到元音中段。
+      const durMs = Math.min(cue.durMs * scale, endMs - startMs, cue.id === 'MBP' ? 48 : 110);
       if (durMs > 0.5) consonants.push({ id: cue.id, startMs, durMs });
     }
   }
@@ -328,4 +368,84 @@ export function extractLiveFormantCues(
   const roundBias = clamp((pLow / vocalTotal - 0.36) * 2.1);
 
   return { sibilance, formBias, roundBias, confidence };
+}
+
+/** Studio 与 Agent 共用一份已解码音频的时间轴和开合包络。播放时钟由调用方提供。 */
+export function prepareRecordedMouth(
+  base: VisemeTimeline, analysis: AudioLipAnalysis, input?: { analyser: AnalyserNode; sampleRate: number },
+) {
+  const { islands } = analysis;
+  const timeline = islands.length
+    ? alignTimelineToAudio(base, analysis)
+    : base.totalMs ? scaleTimeline(base, analysis.durationMs / base.totalMs) : base;
+  const spectrum = input && new Float32Array(input.analyser.frequencyBinCount);
+  const look = { energy: 0, sibilant: 0, voiced: false };
+  const live = { ...look };
+  const target: MouthShape = { ...VISEME_SHAPES.REST };
+  let index = 0;
+  let preparedOpen = 0;
+
+  function sample(shape: MouthShape, ms: number, dt: number, expressive: boolean, speed = 0.75) {
+    // 预读用于准备唇形。下颌按真实有声区淡入和收尾，不在后一个字开始前张嘴。
+    while (index < islands.length && islands[index].endMs <= ms) index++;
+    while (index > 0 && islands[index - 1].endMs > ms) index--;
+    const island = islands[index];
+    const edge = island ? clamp(Math.min((ms - island.startMs) / 34, (island.endMs - ms - 18) / 30)) : 0;
+    const ahead = ms + 42;
+    sampleAudioFrame(analysis, ahead, look);
+    sampleAudioFrame(analysis, ms, live);
+    const energy = Math.max(look.energy, live.energy * 0.85);
+    const quiet = !look.voiced && !live.voiced && energy < 0.055;
+    const cue = expressive && !quiet ? consonantAt(timeline, ahead) : undefined;
+    const vowel = quiet ? 'REST' : findSegmentAt(timeline, ahead)?.viseme ?? 'REST';
+    const mouth = cue ?? VISEME_SHAPES[vowel];
+    let { open, form, funnel, pucker } = mouth;
+    let sibilant = look.sibilant;
+    if (!quiet && input && spectrum) {
+      input.analyser.getFloatFrequencyData(spectrum);
+      const tone = extractLiveFormantCues(spectrum, input.sampleRate);
+      sibilant = Math.max(sibilant, tone.sibilance * tone.confidence);
+      if (!cue && vowel === 'REST' && energy > 0.22) {
+        open = clamp(energy * 0.62, 0, 0.72);
+        form = 0.25 + tone.formBias * 0.35;
+        funnel = tone.roundBias * 0.45;
+        pucker = tone.roundBias * 0.22;
+      }
+      if (tone.confidence > 0.18) {
+        const blend = 0.18 * tone.confidence;
+        form = clamp(form + (tone.formBias * 0.55 - form) * blend, -1, 1);
+        funnel = clamp(funnel + (tone.roundBias * 0.65 - funnel) * blend * 0.7);
+        pucker = clamp(pucker + (tone.roundBias * 0.35 - pucker) * blend * 0.5);
+      }
+    }
+    target.open = Math.max(clamp(open * (0.24 + 0.88 * energy) * (1 - sibilant * 0.42)), cue ? cue.open * 0.8 : 0);
+    target.form = form;
+    target.funnel = funnel;
+    target.pucker = pucker;
+    target.energy = quiet ? 0 : energy;
+    // 预读状态与最终可见度分开，避免反复截断弱辅音的起音。
+    shape.open = preparedOpen;
+    approachMouth(shape, target, cue, dt, speed, expressive, quiet);
+    preparedOpen = shape.open;
+    shape.open *= edge * edge * (3 - 2 * edge);
+  }
+  return { timeline, sample };
+}
+
+/** 保留元音的非对称响应。瞬时辅音和播放中断使用更短的平滑时间。 */
+export function approachMouth(
+  shape: MouthShape, target: Readonly<MouthShape>, cue: Readonly<MouthShape> | undefined,
+  dt: number, speed: number, expressive: boolean, quiet: boolean, stopped = false, volume = target.energy ?? 0,
+) {
+  const rise = (shape.lipPress ?? 0) > 0.45 ? 44 : 13 + 15 * speed;
+  const fall = (quiet ? 14 : 8) + 10 * speed;
+  const openRate = cue || stopped ? 62 : target.open >= shape.open ? rise : fall;
+  const alpha = 1 - Math.exp(-(cue ? 55 : 7 + 10 * speed) * dt);
+  shape.open += (target.open - shape.open) * (1 - Math.exp(-openRate * dt));
+  shape.form += (target.form - shape.form) * alpha;
+  shape.funnel += (target.funnel - shape.funnel) * alpha;
+  shape.pucker += (target.pucker - shape.pucker) * alpha;
+  const energy = shape.energy ?? 0;
+  shape.energy = energy + (volume - energy) * (1 - Math.exp(-10 * dt));
+  if (expressive || shape.lipPress !== undefined) blendConsonant(shape, cue, dt);
 }
