@@ -2,6 +2,10 @@
 
 Artwork and layered assets retain the original credits and [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) terms. Studio uses local asset paths and a shared display order. PNGs are unchanged.
 
+胶囊角色可署名用于非商业宣传。商业推广及其他商用须事先取得原作者书面授权。
+
+Capsule characters may be used for non-commercial promotion with credit. Commercial promotion and other commercial uses require the original creator’s prior written permission.
+
 | Character | Contributor / credit | Submission | Source |
 | --- | --- | --- | --- |
 | [Idunn](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn) | 3106852682-stack | [#123](https://github.com/Misakago/langcore-live2d-studio/issues/123) | [a20052f5](https://github.com/3106852682-stack/idunn-live2d-pack/tree/a20052f5a671bc0a82543f3fd1b4012fb17c9cae) |

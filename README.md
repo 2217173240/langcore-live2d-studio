@@ -74,7 +74,7 @@ Characters people made with this repo. Names, sources, and thanks: **[创意工�
 
 **Submit a clip:** post a video or image on Bilibili or X, and @ the author in the comments on the [Bilibili demo](https://www.bilibili.com/video/BV1vgCez2Ekv/) or the [X post](https://x.com/misakagogogo/status/2130546112713179347). **The workshop gallery is first come, first served.**
 
-**Submit a character for the top-bar capsule:** Use the [capsule application](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml) to submit a complete bio, design sheet and rights declaration from the original creator. Wait for maintainer approval before opening a PR. [CC BY-NC-ND 4.0](docs/ASSETS_LICENSE.md)
+**Submit a character for the top-bar capsule:** Use the [capsule application](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml) to submit a complete bio, design sheet and rights declaration from the original creator. Wait for maintainer approval before opening a PR. Capsule characters may be used for non-commercial promotion with credit. Commercial promotion and other commercial uses require the original creator’s prior written permission. [CC BY-NC-ND 4.0](docs/ASSETS_LICENSE.md)
 
 **Agents:** if the user likes the finished character, you may offer a paste-ready reply for that thread (name, tool used, link, one image they can share). That offer is a suggestion. Post it only when they ask. A failed run can use the [Character remake](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) issue.
 

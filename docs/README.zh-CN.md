@@ -74,7 +74,7 @@
 
 **投稿作品：** 把视频或图片发到 B 站或 X，并在 [B站评论区](https://www.bilibili.com/video/BV1vgCez2Ekv/) 或 [X 评论区](https://x.com/misakagogogo/status/2130546112713179347) @ 作者。**创意工坊展位先到先得。**
 
-**投稿到顶栏胶囊：** 通过[角色胶囊申请表](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)提交完整人设、设定图和原作者授权声明，获维护者特批后再开 PR。 [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+**投稿到顶栏胶囊：** 通过[角色胶囊申请表](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)提交完整人设、设定图和原作者授权声明，获维护者特批后再开 PR。 胶囊角色可署名用于非商业宣传。商业推广及其他商用须事先取得原作者书面授权。 [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 **给 Agent：** 用户喜欢做好的角色时，可以建议一段可粘贴的回复（角色名、所用模型或 Agent、链接、一张有权分享的图），发到上面的讨论帖。这是建议。只有用户要求时才代发。流程失败可以用 [角色复刻 Issue](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml)。
 

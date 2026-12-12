@@ -1,5 +1,13 @@
 import type { Locale } from '../i18n/translations';
 
+export const CAPSULE_TERMS: Record<Locale, string> = {
+  'zh-CN': '胶囊角色可署名用于非商业宣传。商业推广及其他商用须事先取得原作者书面授权。',
+  'zh-TW': '膠囊角色可署名用於非商業宣傳。商業推廣及其他商用須事先取得原作者書面授權。',
+  'en': 'Capsule characters may be used for non-commercial promotion with credit. Commercial promotion and other commercial uses require the original creator’s prior written permission.',
+  'ja': '原作者を明記すれば、カプセルのキャラクターを非営利の宣伝に使用できます。商業広告を含む商用利用には、事前に原作者の書面による許諾が必要です。',
+  'ko': '원작자를 명시하면 캡슐 캐릭터를 비상업적 홍보에 사용할 수 있습니다. 상업 광고 등 영리 목적의 사용에는 원작자의 사전 서면 허가가 필요합니다.'
+};
+
 export const SLOT_COPY: Record<
   Locale,
   { label: string; title: string; dialogTitle: string; dialogBody: string; dialogOk: string }
@@ -122,7 +130,7 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 export async function copyAntigravityPrompt(locale: Locale): Promise<boolean> {
-  return copyText(ANTIGRAVITY_PROMPT[locale]);
+  return copyText(`${ANTIGRAVITY_PROMPT[locale]}\n${CAPSULE_TERMS[locale]}`);
 }
 
 export async function copyWorkshopPrompt(locale: Locale): Promise<boolean> {

@@ -63,7 +63,7 @@
 
 **작품 제출:** 영상이나 이미지를 빌리빌리 또는 X에 올리고, [빌리빌리 댓글](https://www.bilibili.com/video/BV1vgCez2Ekv/) 또는 [X 댓글](https://x.com/misakagogogo/status/2130546112713179347)에서 작성자를 @ 하세요. **공방 전시장은 선착순.**
 
-**상단 캡슐 제출:** [캡슐 신청서](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)에 상세 프로필, 설정화, 원작자의 권리 및 이용 허락 선언을 첨부하세요. 관리자의 승인 후 PR을 열어 주세요. [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+**상단 캡슐 제출:** [캡슐 신청서](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)에 상세 프로필, 설정화, 원작자의 권리 및 이용 허락 선언을 첨부하세요. 관리자의 승인 후 PR을 열어 주세요. 원작자를 명시하면 캡슐 캐릭터를 비상업적 홍보에 사용할 수 있습니다. 상업 광고 등 영리 목적의 사용에는 원작자의 사전 서면 허가가 필요합니다. [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 **Agent:** 사용자가 완성된 캐릭터를 마음에 들어 하면, 이 스레드에 붙일 글(이름, 사용한 모델, 링크, 공유 가능한 이미지 한 장)을 제안할 수 있습니다. 제안입니다. 게시 요청이 있을 때만 올립니다. 실패한 경우에는 [캐릭터 리메이크 이슈](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml)를 안내할 수 있습니다.
 

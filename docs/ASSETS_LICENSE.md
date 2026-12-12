@@ -27,7 +27,23 @@ The following visual, character, and demonstration assets are **excluded from AG
 
 **What this means / 这意味着：**
 - ✅ **Allowed / 允许**：Personal learning, non-commercial research, local testing, and sharing with attribution (个人学习、非商业研究、本地运行测试与署名展示).
-- ❌ **Not Allowed / 禁止**：Using the included character designs, layered PNGs, or brand showcase images in commercial products, paid SaaS offerings, merchandise, or redistributing modified character art without explicit written permission (未经书面授权，禁止将仓库内角色立绘、拆分层素材或演示图用于任何商业产品、收费 SaaS、周边售卖或二次分发).
+- ❌ **Not Allowed / 禁止**：Using the included character designs, layered PNGs, or brand showcase images in commercial products, paid SaaS offerings, merchandise, or redistributing modified character art without explicit written permission (未经书面授权，禁止将仓库内角色立绘、拆分层素材或演示图用于任何商业产品、收费 SaaS、周边售卖或分发修改后的角色美术).
+
+---
+
+## Character capsule promotion / 角色胶囊宣传授权
+
+**非商业宣传**可使用胶囊角色，例如在项目介绍、社交媒体帖子或演示视频中展示角色。请按角色包的许可保留原作者署名、来源和许可链接，遵守禁止分发改编作品等条款。
+
+**商业使用**须事先取得原作者针对该用途的书面授权，包括商业广告、付费推广、商业产品和周边销售。若相关权利由其他权利人持有，还须取得其许可。收录角色、批准投稿或取得代码商用许可均不代表获得角色商用授权。
+
+请通过[角色署名与投稿记录](../public/characters/CREDITS.md)查找原作者。已收录角色仍按各角色包原有授权使用。
+
+**Non-commercial promotion** may feature capsule characters in project introductions, social posts and demo videos. Credit the original creator, link to the source and license, and follow the pack terms, including the restriction on sharing adaptations.
+
+**Commercial use** requires prior written permission from the original creator for the intended use. This includes commercial advertising, paid promotions, commercial products and merchandise. Obtain permission from any other relevant rights holders as well. Inclusion in Studio, submission approval and a commercial code license do not grant commercial rights to character art.
+
+See [character credits and submissions](../public/characters/CREDITS.md) to find the creator. Existing packs retain their original permissions.
 
 ---
 

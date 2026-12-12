@@ -1,7 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n, type Locale } from '../i18n/translations';
-import { SLOT_COPY, WORKSHOP_DIALOG } from '../workshop/antigravityPrompt';
+import { CAPSULE_TERMS, SLOT_COPY, WORKSHOP_DIALOG } from '../workshop/antigravityPrompt';
 import { DISCORD_URL, DiscordLogoIcon, QQ_GROUP_URL, QQLogoIcon } from './BrandLinkWithGuide';
 
 const HELP_CTA: Record<Locale, string> = {
@@ -57,6 +57,11 @@ export const AntigravityCopiedDialog: React.FC<AntigravityCopiedDialogProps> = (
           <p className="mt-1 text-[12px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
             {copy.dialogBody}
           </p>
+          {variant === 'capsule' && (
+            <p className="mt-2 text-[12px] font-medium leading-normal">
+              {CAPSULE_TERMS[locale]}
+            </p>
+          )}
         </div>
         <div className="flex items-center justify-between gap-2">
           <a
