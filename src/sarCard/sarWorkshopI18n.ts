@@ -1,209 +1,131 @@
 import type { PackLocale } from '../characters/types';
 import type { SarColorKey, SarItemKind } from './sarPresets';
 
-export interface SarWorkshopCopy {
-  // card page
-  faces: string;
-  effects: string;
-  defaultFace: string;
-  uploadFace: string;
-  makeEffect: string;
-  edit: string;
-  save: string;
-  cancel: string;
-  name: string;
-  author: string;
-  titleText: string;
-  rarity: string;
-  background: string;
-  frame: string;
-  character: string;
-  choose: string;
-  remove: string;
-  bgHint: string;
-  frameHint: string;
-  charHint: string;
-  size: string;
-  offX: string;
-  offY: string;
-  pattern: string;
+// Keep the key list in one place. Tuple sizes follow the renderer's indexed presets.
+const zhCN = {
+  faces: '卡面',
+  effects: '特效',
+  defaultFace: '语核酱',
+  uploadFace: '上传卡面',
+  makeEffect: '制作特效',
+  edit: '编辑',
+  save: '保存',
+  cancel: '取消',
+  name: '名称',
+  author: '作者（可不填）',
+  titleText: '卡名',
+  rarity: '稀有度',
+  background: '背景',
+  frame: '边框',
+  character: '人物',
+  choose: '选图',
+  remove: '移除',
+  bgHint: '铺满整张卡，不上传就用城市背景。',
+  frameHint: 'PNG，比例约 7:10，中间挖空透明。不上传就用自带的镭射边框，卡名和稀有度印在底部名牌上。',
+  charHint: '透明背景 PNG，站在卡底。超出边框的部分会伸出卡面。不上传就用会动的语核酱。',
+  size: '人物大小',
+  offX: '左右位置',
+  offY: '上下位置',
+  pattern: '镭射纹样',
+  patterns: ['星芒', '棱格', '星河波纹', '碎冰', '斜纹箔', '钻石格'],
+  material: '材质',
+  materials: ['流沙', '亚克力', '碎冰', '蚀刻箔', '哑光 UV', '标准卡'],
+  lighting: '光照',
+  lightings: ['画廊', '轮廓光', '暖金', '月光'],
+  motif: '背景纹样',
+  colors: '颜色',
+  colorNames: { edgeSpec: '边框高光', edgeBase: '边框底色', metalTint: '金属', aura: '光晕', sand1: '流沙 1', sand2: '流沙 2', part1: '粒子 1', part2: '粒子 2' },
+  saveCard: '存入闪卡库',
+  exportFile: '导出文件',
+  importFile: '导入文件',
+  newFace: '我的卡面',
+  newEffect: '我的特效',
+  newCard: '我的闪卡',
+  saved: (n) => `已把「${n}」存入闪卡库`,
+  imported: (n) => `已导入 ${n} 项`,
+  importFailed: (f, r) => `「${f}」导入失败：${r}`,
+  badFile: '不是有效的闪卡文件',
+  tooBig: '文件太大（上限 40 MB）',
+  newer: '文件来自更新的版本，请先更新应用',
+  imageFailed: (r) => `图片读取失败：${r}`,
+  kinds: { all: '全部', card: '整卡', face: '卡面', effect: '特效' },
+  delete: '删除',
+  confirmDelete: (n) => `删除「${n}」？删除后无法恢复。`,
+  empty: '这里还没有卡片。去「上传」做一张，或者导入别人分享的 .sarcard.json 文件。',
+  localNote: '闪卡库存在这台设备的浏览器里；导出文件或发布到 GitHub 就能分享给别人。',
+  storageFailed: '浏览器存储不可用，无法保存作品。',
+  library: '闪卡库',
+  tabLibrary: '卡库',
+  tabInUse: '使用中',
+  tabUpload: '上传',
+  builtin: '内置',
+  mine: '我的',
+  favorite: '收藏',
+  unfavorite: '取消收藏',
+  repos: 'GitHub 仓库',
+  reposHint: '关注发布了闪卡的仓库（langcore.json 里写了 sarCards），它们的卡会出现在卡库里。',
+  addRepo: '关注',
+  removeRepo: '取消关注',
+  sync: '同步',
+  syncing: '同步中…',
+  syncedAt: (t) => `${t} 已同步`,
+  repoFailed: (s) => `${s} 加载失败`,
+  repoLimit: (n) => `最多关注 ${n} 个仓库`,
+  repoCount: (n) => `${n} 张`,
+  repoEmpty: '没有闪卡',
+  repoError: '加载失败',
+  repoInvalid: '请输入 owner/repo 或 GitHub 仓库链接',
+  currentFace: '当前卡面',
+  currentEffect: '当前特效',
+  saveCopy: '改一份自己的',
+  inUseHint: '在卡库里点一张卡就能换上。卡面和特效可以分开搭配。',
+  uploadHint: '用自己的图片做卡面、调一个特效，存进闪卡库；也可以导入别人分享的 .sarcard.json 文件。',
+  repoInput: 'owner/repo 或 GitHub 链接',
+  repoNoCards: (s) => `${s} 里没有闪卡（langcore.json 没写 sarCards）`,
+  publish: '发布到 GitHub',
+  publishSteps: [
+    '用官方模板建一个公开仓库（Use this template），或者用你已有的 LangCore 扩展包仓库。',
+    "点「导出全部文件」，解压 ZIP，把 sar-cards/ 文件夹放进仓库根目录。每个 .sarcard.json 都包含图片。",
+    '在仓库根目录的 langcore.json 里加上下面这段 sarCards（schema 保持 1），提交并推送。',
+    '别人打开 SAR 闪卡 → 闪卡库 → GitHub 仓库，输入 owner/repo 就能看到你的卡；也可以直接发下面的分享链接。',
+  ],
+  template: '官方模板仓库',
+  snippet: '加进 langcore.json：',
+  copy: '复制',
+  copied: '已复制',
+  exportAll: '导出全部文件',
+  shareLink: "已发布作品的分享链接",
+  unsaved: "未保存的预览",
+  deleted: "已从闪卡库删除。",
+  zipError: "打包失败，请在卡库逐张导出。",
+  publishItem: "选择作品",
+  publishBatch: "每个仓库最多 24 项。选择要添加的这一组。",
+  close: '关闭',
+  nothingToPublish: '先把作品存入闪卡库，再来发布。',
+} satisfies {
+  [key: string]: unknown;
   patterns: [string, string, string, string, string, string];
-  material: string;
   materials: [string, string, string, string, string, string];
-  lighting: string;
   lightings: [string, string, string, string];
-  motif: string;
-  colors: string;
   colorNames: Record<SarColorKey, string>;
-  saveCard: string;
-  exportFile: string;
-  importFile: string;
-  newFace: string;
-  newEffect: string;
-  newCard: string;
   saved: (name: string) => string;
   imported: (n: number) => string;
   importFailed: (file: string, reason: string) => string;
-  /** reasons for importFailed */
-  badFile: string;
-  tooBig: string;
-  newer: string;
   imageFailed: (reason: string) => string;
-  // card library (inside the card page)
   kinds: Record<SarItemKind | 'all', string>;
-  delete: string;
   confirmDelete: (name: string) => string;
-  empty: string;
-  localNote: string;
-  storageFailed: string;
-  library: string;
-  tabLibrary: string;
-  tabInUse: string;
-  tabUpload: string;
-  builtin: string;
-  mine: string;
-  favorite: string;
-  unfavorite: string;
-  repos: string;
-  reposHint: string;
-  addRepo: string;
-  removeRepo: string;
-  sync: string;
-  syncing: string;
   syncedAt: (time: string) => string;
   repoFailed: (spec: string) => string;
   repoLimit: (n: number) => string;
   repoCount: (n: number) => string;
-  repoEmpty: string;
-  repoError: string;
-  repoInvalid: string;
-  currentFace: string;
-  currentEffect: string;
-  saveCopy: string;
-  inUseHint: string;
-  uploadHint: string;
-  // GitHub publishing (same langcore.json packages as characters and accessories)
-  repoInput: string;
   repoNoCards: (spec: string) => string;
-  publish: string;
   publishSteps: [string, string, string, string];
-  template: string;
-  snippet: string;
-  copy: string;
-  copied: string;
-  exportAll: string;
-  shareLink: string;
-  unsaved: string;
-  deleted: string;
-  zipError: string;
-  publishItem: string;
-  publishBatch: string;
-  close: string;
-  nothingToPublish: string;
-}
+};
+
+export type SarWorkshopCopy = typeof zhCN;
 
 export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
-  'zh-CN': {
-    faces: '卡面',
-    effects: '特效',
-    defaultFace: '语核酱',
-    uploadFace: '上传卡面',
-    makeEffect: '制作特效',
-    edit: '编辑',
-    save: '保存',
-    cancel: '取消',
-    name: '名称',
-    author: '作者（可不填）',
-    titleText: '卡名',
-    rarity: '稀有度',
-    background: '背景',
-    frame: '边框',
-    character: '人物',
-    choose: '选图',
-    remove: '移除',
-    bgHint: '铺满整张卡，不上传就用城市背景。',
-    frameHint: 'PNG，比例约 7:10，中间挖空透明。不上传就用自带的镭射边框，卡名和稀有度印在底部名牌上。',
-    charHint: '透明背景 PNG，站在卡底。超出边框的部分会伸出卡面。不上传就用会动的语核酱。',
-    size: '人物大小',
-    offX: '左右位置',
-    offY: '上下位置',
-    pattern: '镭射纹样',
-    patterns: ['星芒', '棱格', '星河波纹', '碎冰', '斜纹箔', '钻石格'],
-    material: '材质',
-    materials: ['流沙', '亚克力', '碎冰', '蚀刻箔', '哑光 UV', '标准卡'],
-    lighting: '光照',
-    lightings: ['画廊', '轮廓光', '暖金', '月光'],
-    motif: '背景纹样',
-    colors: '颜色',
-    colorNames: { edgeSpec: '边框高光', edgeBase: '边框底色', metalTint: '金属', aura: '光晕', sand1: '流沙 1', sand2: '流沙 2', part1: '粒子 1', part2: '粒子 2' },
-    saveCard: '存入闪卡库',
-    exportFile: '导出文件',
-    importFile: '导入文件',
-    newFace: '我的卡面',
-    newEffect: '我的特效',
-    newCard: '我的闪卡',
-    saved: (n) => `已把「${n}」存入闪卡库`,
-    imported: (n) => `已导入 ${n} 项`,
-    importFailed: (f, r) => `「${f}」导入失败：${r}`,
-    badFile: '不是有效的闪卡文件',
-    tooBig: '文件太大（上限 40 MB）',
-    newer: '文件来自更新的版本，请先更新应用',
-    imageFailed: (r) => `图片读取失败：${r}`,
-    kinds: { all: '全部', card: '整卡', face: '卡面', effect: '特效' },
-    delete: '删除',
-    confirmDelete: (n) => `删除「${n}」？删除后无法恢复。`,
-    empty: '这里还没有卡片。去「上传」做一张，或者导入别人分享的 .sarcard.json 文件。',
-    localNote: '闪卡库存在这台设备的浏览器里；导出文件或发布到 GitHub 就能分享给别人。',
-    storageFailed: '浏览器存储不可用，无法保存作品。',
-    library: '闪卡库',
-    tabLibrary: '卡库',
-    tabInUse: '使用中',
-    tabUpload: '上传',
-    builtin: '内置',
-    mine: '我的',
-    favorite: '收藏',
-    unfavorite: '取消收藏',
-    repos: 'GitHub 仓库',
-    reposHint: '关注发布了闪卡的仓库（langcore.json 里写了 sarCards），它们的卡会出现在卡库里。',
-    addRepo: '关注',
-    removeRepo: '取消关注',
-    sync: '同步',
-    syncing: '同步中…',
-    syncedAt: (t) => `${t} 已同步`,
-    repoFailed: (s) => `${s} 加载失败`,
-    repoLimit: (n) => `最多关注 ${n} 个仓库`,
-    repoCount: (n) => `${n} 张`,
-    repoEmpty: '没有闪卡',
-    repoError: '加载失败',
-    repoInvalid: '请输入 owner/repo 或 GitHub 仓库链接',
-    currentFace: '当前卡面',
-    currentEffect: '当前特效',
-    saveCopy: '改一份自己的',
-    inUseHint: '在卡库里点一张卡就能换上。卡面和特效可以分开搭配。',
-    uploadHint: '用自己的图片做卡面、调一个特效，存进闪卡库；也可以导入别人分享的 .sarcard.json 文件。',
-    repoInput: 'owner/repo 或 GitHub 链接',
-    repoNoCards: (s) => `${s} 里没有闪卡（langcore.json 没写 sarCards）`,
-    publish: '发布到 GitHub',
-    publishSteps: [
-      '用官方模板建一个公开仓库（Use this template），或者用你已有的 LangCore 扩展包仓库。',
-      "点「导出全部文件」，解压 ZIP，把 sar-cards/ 文件夹放进仓库根目录。每个 .sarcard.json 都包含图片。",
-      '在仓库根目录的 langcore.json 里加上下面这段 sarCards（schema 保持 1），提交并推送。',
-      '别人打开 SAR 闪卡 → 闪卡库 → GitHub 仓库，输入 owner/repo 就能看到你的卡；也可以直接发下面的分享链接。',
-    ],
-    template: '官方模板仓库',
-    snippet: '加进 langcore.json：',
-    copy: '复制',
-    copied: '已复制',
-    exportAll: '导出全部文件',
-    shareLink: "已发布作品的分享链接",
-    unsaved: "未保存的预览",
-    deleted: "已从闪卡库删除。",
-    zipError: "打包失败，请在卡库逐张导出。",
-    publishItem: "选择作品",
-    publishBatch: "每个仓库最多 24 项。选择要添加的这一组。",
-    close: '关闭',
-    nothingToPublish: '先把作品存入闪卡库，再来发布。',
-  },
+  'zh-CN': zhCN,
   'zh-TW': {
     faces: '卡面',
     effects: '特效',

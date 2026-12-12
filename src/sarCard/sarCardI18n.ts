@@ -1,69 +1,52 @@
 import type { PackLocale } from '../characters/types';
 
-export interface SarCardCopy {
-  button: string;
-  tooltip: string;
-  title: string;
-  close: string;
-  solo: string;
-  unsolo: string;
-  controls: string;
-  reset: string;
-  craft: string;
+// Keep the key list in one place. Tuple sizes follow the renderer's indexed presets.
+const zhCN = {
+  button: 'SAR 闪卡',
+  tooltip: '语核酱 SAR 立体闪卡：3D 镭射卡面，可拖出人物，可导出 MP4',
+  title: '语核酱 · SAR 立体闪卡',
+  close: '关闭',
+  solo: '纯净预览',
+  unsolo: '返回调节',
+  controls: '动效调节',
+  reset: '重置',
+  craft: '闪卡工艺',
+  crafts: ['棱镜流沙', '星芒', '碎冰', '金箔', '水晶'],
+  backdrop: '衬底',
+  backdrops: ['影棚', '黑曜', '画廊'],
+  sliders: { holo: '镭射强度', glass: '扫光亮度', sand: '流沙星点', depth: '立体深度', angle: '倾斜幅度', motion: '人物动作', speed: '播放速度' },
+  hint: '移动指针倾斜 · 按住拖出人物 · 轻点眨眼',
+  play: '播放',
+  pause: '暂停',
+  progress: '播放进度',
+  loop: (s) => `一轮 ${s} 秒`,
+  loading: '正在载入模型',
+  exportVideo: '生成预览视频',
+  preparing: '准备渲染…',
+  rendering: (p) => `生成中 ${p}%`,
+  muxing: '正在封装视频…',
+  preview: '视频预览',
+  download: (e) => `下载 ${e}`,
+  noEncoder: '浏览器不支持本地视频编码，请使用桌面版 Chrome 或 Edge。',
+  failed: (m) => `生成失败：${m}`,
+  initFailed: (m) => `初始化失败：${m}`,
+  canvasLabel: '语核酱立体闪卡，移动指针倾斜，按住拖动把人物拉出卡面，轻点眨眼',
+} satisfies {
+  [key: string]: unknown;
   crafts: [string, string, string, string, string];
-  backdrop: string;
   backdrops: [string, string, string];
   sliders: { holo: string; glass: string; sand: string; depth: string; angle: string; motion: string; speed: string };
-  hint: string;
-  play: string;
-  pause: string;
-  progress: string;
   loop: (s: string) => string;
-  loading: string;
-  exportVideo: string;
-  preparing: string;
   rendering: (pct: number) => string;
-  muxing: string;
-  preview: string;
   download: (ext: string) => string;
-  noEncoder: string;
   failed: (msg: string) => string;
   initFailed: (msg: string) => string;
-  canvasLabel: string;
-}
+};
+
+export type SarCardCopy = typeof zhCN;
 
 export const SAR_CARD_COPY: Record<PackLocale, SarCardCopy> = {
-  'zh-CN': {
-    button: 'SAR 闪卡',
-    tooltip: '语核酱 SAR 立体闪卡：3D 镭射卡面，可拖出人物，可导出 MP4',
-    title: '语核酱 · SAR 立体闪卡',
-    close: '关闭',
-    solo: '纯净预览',
-    unsolo: '返回调节',
-    controls: '动效调节',
-    reset: '重置',
-    craft: '闪卡工艺',
-    crafts: ['棱镜流沙', '星芒', '碎冰', '金箔', '水晶'],
-    backdrop: '衬底',
-    backdrops: ['影棚', '黑曜', '画廊'],
-    sliders: { holo: '镭射强度', glass: '扫光亮度', sand: '流沙星点', depth: '立体深度', angle: '倾斜幅度', motion: '人物动作', speed: '播放速度' },
-    hint: '移动指针倾斜 · 按住拖出人物 · 轻点眨眼',
-    play: '播放',
-    pause: '暂停',
-    progress: '播放进度',
-    loop: (s) => `一轮 ${s} 秒`,
-    loading: '正在载入模型',
-    exportVideo: '生成预览视频',
-    preparing: '准备渲染…',
-    rendering: (p) => `生成中 ${p}%`,
-    muxing: '正在封装视频…',
-    preview: '视频预览',
-    download: (e) => `下载 ${e}`,
-    noEncoder: '浏览器不支持本地视频编码，请使用桌面版 Chrome 或 Edge。',
-    failed: (m) => `生成失败：${m}`,
-    initFailed: (m) => `初始化失败：${m}`,
-    canvasLabel: '语核酱立体闪卡，移动指针倾斜，按住拖动把人物拉出卡面，轻点眨眼',
-  },
+  'zh-CN': zhCN,
   'zh-TW': {
     button: 'SAR 閃卡',
     tooltip: '語核醬 SAR 立體閃卡：3D 鐳射卡面，可拖出人物，可匯出 MP4',

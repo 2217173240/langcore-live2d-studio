@@ -28,12 +28,8 @@ export function applySarPointerDown(
   pointerType = 'mouse',
   button = 0
 ): boolean {
-  if (pointerType === 'mouse' && button !== 0) {
-    return false;
-  }
-  if (state.dragging && state.pointerId !== null && state.pointerId !== pointerId) {
-    return false;
-  }
+  if (pointerType === 'mouse' && button !== 0) return false;
+  if (state.dragging && state.pointerId !== null && state.pointerId !== pointerId) return false;
   state.dragging = true;
   state.hovering = true;
   state.pointerId = pointerId;
@@ -46,14 +42,10 @@ export function applySarPointerMove(
   pointerId: number,
   pointerType: string
 ): boolean {
-  if (state.dragging && state.pointerId !== null && state.pointerId !== pointerId) {
-    return false;
-  }
-  if (pointerType !== 'touch' || state.dragging) {
-    state.hovering = true;
-    return true;
-  }
-  return false;
+  if (state.dragging && state.pointerId !== null && state.pointerId !== pointerId) return false;
+  if (pointerType === 'touch' && !state.dragging) return false;
+  state.hovering = true;
+  return true;
 }
 
 export function applySarPointerUp(
@@ -64,8 +56,7 @@ export function applySarPointerUp(
   clientY: number,
   nowMs: number
 ): { handled: boolean; isTap: boolean } {
-  if (!state.dragging) return { handled: false, isTap: false };
-  if (state.pointerId !== null && state.pointerId !== pointerId) {
+  if (!state.dragging || (state.pointerId !== null && state.pointerId !== pointerId)) {
     return { handled: false, isTap: false };
   }
   const isTap = Boolean(
@@ -76,12 +67,8 @@ export function applySarPointerUp(
   state.dragging = false;
   state.pointerId = null;
   state.down = null;
-  if (isTap) {
-    state.pressed = nowMs / 1000;
-  }
-  if (pointerType === 'touch') {
-    state.hovering = false;
-  }
+  if (isTap) state.pressed = nowMs / 1000;
+  if (pointerType === 'touch') state.hovering = false;
   return { handled: true, isTap };
 }
 
@@ -95,12 +82,7 @@ export function applySarPointerCancel(state: SarPointerState, pointerId?: number
 }
 
 export function applySarLostPointerCapture(state: SarPointerState, pointerId?: number): boolean {
-  if (!state.dragging) return false;
-  if (pointerId !== undefined && state.pointerId !== null && state.pointerId !== pointerId) {
-    return false;
-  }
-  resetSarPointerState(state);
-  return true;
+  return state.dragging && applySarPointerCancel(state, pointerId);
 }
 
 export function applySarPointerLeave(state: SarPointerState): void {
@@ -194,86 +176,53 @@ export interface RunSarVideoExportOptions {
 
 export type SarExportOutcome = 'completed' | 'aborted' | 'failed';
 
-async function safeCancel(session: SarExportSession | null): Promise<void> {
-  if (!session) return;
-  try {
-    await session.cancel();
-  } catch {
-    /* already closed */
-  }
-}
-
 /**
  * Runs a SAR card video export with full `try/finally` recovery (including dynamic module import)
  * and cooperative abort/unmount checks so failed loads never lock the overlay and unmounts never
  * leak WebCodecs encoders or multi-MB video Blob URLs.
  */
 export async function runSarVideoExport(options: RunSarVideoExportOptions): Promise<SarExportOutcome> {
-  const {
-    isAborted,
-    labels,
-    startSession,
-    renderFrame,
-    createObjectUrl,
-    onBusy,
-    onComplete,
-    onError,
-    onFinally,
-    yieldFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
-  } = options;
-
+  const { isAborted, labels, onBusy } = options;
+  const yieldFrame = options.yieldFrame ?? (() => new Promise<void>(resolve => setTimeout(resolve, 0)));
   let session: SarExportSession | null = null;
-  let finalized = false;
-
   try {
     if (isAborted()) return 'aborted';
     onBusy(labels.preparing);
-    session = await startSession();
-    if (!session || isAborted()) {
-      await safeCancel(session);
-      return 'aborted';
-    }
+    session = await options.startSession();
+    if (!session) return 'aborted';
 
     const totalFrames = Math.max(1, session.frameCount);
     for (let i = 0; i < totalFrames; i++) {
-      if (isAborted()) {
-        await safeCancel(session);
-        return 'aborted';
-      }
-      renderFrame(i / totalFrames);
+      if (isAborted()) return 'aborted';
+      options.renderFrame(i / totalFrames);
       await session.addFrame(i);
-      if (isAborted()) {
-        await safeCancel(session);
-        return 'aborted';
-      }
+      if (isAborted()) return 'aborted';
       if (i % 4 === 0) {
         onBusy(labels.rendering(Math.round((i / totalFrames) * 100)));
         await yieldFrame();
       }
     }
 
-    if (isAborted()) {
-      await safeCancel(session);
-      return 'aborted';
-    }
+    if (isAborted()) return 'aborted';
     onBusy(labels.muxing);
+    const { ext } = session;
     const buffer = await session.finalize();
-    finalized = true;
+    session = null;
     if (isAborted()) return 'aborted';
     if (!buffer) throw new Error('empty output');
 
-    const url = createObjectUrl(buffer, session.ext);
-    onComplete(url, session.ext);
+    options.onComplete(options.createObjectUrl(buffer, ext), ext);
     return 'completed';
   } catch (error) {
-    if (!finalized) {
-      await safeCancel(session);
-    }
-    if (!isAborted()) {
-      onError(error);
-    }
-    return isAborted() ? 'aborted' : 'failed';
+    if (isAborted()) return 'aborted';
+    options.onError(error);
+    return 'failed';
   } finally {
-    onFinally();
+    try {
+      await session?.cancel();
+    } catch (error) {
+      console.warn('Could not release SAR video encoder', error);
+    }
+    options.onFinally();
   }
 }

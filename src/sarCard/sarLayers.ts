@@ -3,8 +3,8 @@
 // Design space: a 1000x1400 card artwork. Card space: the card rectangle 88,110 824x1174.
 // Character texture: the design plus a margin (PX, PY) so the swinging arm never meets its border.
 import type { Live2DWebGLRenderer } from '../engine/webglRenderer';
-import { createDefaultParams, type ParamValues, type RenderOptions, type RigManifest } from '../types/live2d.ts';
-import type { SarFit } from './sarPresets';
+import { createDefaultParams, type RenderOptions, type RigManifest } from '../types/live2d.ts';
+import { DEFAULT_FACE, type SarFit } from './sarPresets.ts';
 
 const X0 = 88, Y0 = 110, CW = 824, CH = 1174;
 const PX = 100, PY = 50, AW = 1200, AH = 1500, MW = AW / 2, MH = AH / 2;
@@ -12,6 +12,7 @@ const OUTER = 'M146 110 H854 L912 168 V1226 L854 1284 H146 L88 1226 V168Z';
 const INNER = 'M158 138H842L884 180V1209L840 1254H160L116 1209V180Z';
 const { cos, sin, PI, exp, min, max } = Math;
 const T = PI * 2;
+const DEPTH = Float64Array.from({ length: 256 }, (_, a) => (a / 255) ** 0.7);
 
 type Ctx = CanvasRenderingContext2D;
 type Quad = [number, number, number, number];
@@ -128,13 +129,13 @@ export interface SarLayers {
   aspect: number;
   charRect: Quad;
   glints: Quad[];
-  /** fresh is false when the character did not change since the last call (static workshop art). */
+  /** Only changed character textures need uploading. */
   paintChar(u: number, mx: number, my: number, wink: number, motion: number): { char: HTMLCanvasElement; map: HTMLCanvasElement; fresh: boolean };
   faceBox(): Quad;
   /** True while a static workshop character replaces the live 语核酱 (no arm swing, no face lock). */
   readonly isStatic: boolean;
-  /** Rebuilds bg / fg / spec (and the character) for a face; upload all three again afterwards. */
-  setFace(face: LoadedFace): void;
+  /** Frame and background textures are independent of character motion. */
+  setFace(face: LoadedFace): { bg: boolean; frame: boolean };
   /** Moves / scales a static character without rebuilding the frame. */
   setFit(fit: SarFit): void;
 }
@@ -250,10 +251,25 @@ export function createSarLayers(opts: {
     }
   }
 
-  buildFrame(null, '语核酱', 'SSR');
+  let active: LoadedFace = { ...DEFAULT_FACE, frame: null, background: null, character: null };
+  buildFrame(null, active.title, active.rarity);
   buildBg(null);
 
-  // Character, redrawn every frame from the Live2D head and the painted body.
+  // The live head uses the same jaw vertex throughout the lifetime of a rig.
+  const mesh = r.getPartPositions('face_base');
+  let jaw = 0;
+  if (mesh) {
+    const { base } = mesh;
+    let closest = Infinity;
+    for (let i = 0; i < base.length; i += 2) {
+      const distance = (base[i] - 432) ** 2 + (base[i + 1] - 373) ** 2;
+      if (distance < closest) {
+        jaw = i;
+        closest = distance;
+      }
+    }
+  }
+
   const [ch, cc] = makeCanvas(AW, AH);
   const [mapC, mc] = makeCanvas(MW, MH);
   const [, bgx] = makeCanvas(MW, MH, true);
@@ -266,6 +282,11 @@ export function createSarLayers(opts: {
     const q = max(0, min(1, (v - e0) / (e1 - e0)));
     return q * q * (3 - 2 * q);
   };
+  // The reaching arm uses the same X/Y falloff as armWarp in sar.glsl.
+  const armX = Float64Array.from({ length: MW }, (_, x) => 1 - ss(250, 360, x * 2 - PX));
+  const armDepth = Float64Array.from({ length: MW }, (_, x) => 0.72 + 0.28 * (1 - ss(80, 330, x * 2 - PX)));
+  const headX = new Float64Array(MW);
+  const params = createDefaultParams();
   const opt: RenderOptions = {
     zoom: 2.26,
     panX: 0,
@@ -285,23 +306,18 @@ export function createSarLayers(opts: {
     c.imageSmoothingQuality = 'high';
     const dy = amp * 4 * sin(2 * t);
     const blink = 1 - exp(-(((u - 0.32) / 0.016) ** 2)) - exp(-(((u - 0.885) / 0.015) ** 2));
-    const params: ParamValues = {
-      ...createDefaultParams(),
-      ParamAngleX: 6 * sin(t) + mx * 9,
-      ParamAngleY: 3 * cos(2 * t) - my * 7,
-      ParamAngleZ: 2.8 * sin(t),
-      ParamEyeBallX: mx * 0.66 + 0.09 * sin(t),
-      ParamEyeBallY: -my * 0.6,
-      ParamMouthOpenY: 0.57 + 0.18 * cos(t * 2),
-      ParamMouthForm: 1,
-      ParamHairFront: 0.19 * sin(t),
-      ParamHairSide1: 0.25 * sin(t - 0.2),
-      ParamHairSide2: 0.24 * sin(t - 0.5),
-      ParamHairBack1: 0.22 * sin(t - 0.3),
-      ParamHairBack2: 0.32 * sin(t - 0.8),
-    };
-    for (const p of Object.keys(params) as (keyof ParamValues)[]) if (/^Param(Angle|Hair|EyeBall)/.test(p)) params[p] *= amp;
-    params.ParamMouthOpenY = 0.56 + (params.ParamMouthOpenY - 0.56) * amp;
+    params.ParamAngleX = (6 * sin(t) + mx * 9) * amp;
+    params.ParamAngleY = (3 * cos(2 * t) - my * 7) * amp;
+    params.ParamAngleZ = 2.8 * sin(t) * amp;
+    params.ParamEyeBallX = (mx * 0.66 + 0.09 * sin(t)) * amp;
+    params.ParamEyeBallY = -my * 0.6 * amp;
+    params.ParamMouthOpenY = 0.56 + (0.57 + 0.18 * cos(t * 2) - 0.56) * amp;
+    params.ParamMouthForm = 1;
+    params.ParamHairFront = 0.19 * sin(t) * amp;
+    params.ParamHairSide1 = 0.25 * sin(t - 0.2) * amp;
+    params.ParamHairSide2 = 0.24 * sin(t - 0.5) * amp;
+    params.ParamHairBack1 = 0.22 * sin(t - 0.3) * amp;
+    params.ParamHairBack2 = 0.32 * sin(t - 0.8) * amp;
     params.ParamEyeROpen = 1 - (1 - blink) * min(1, amp);
     params.ParamEyeLOpen = params.ParamEyeROpen * (1 - wink);
 
@@ -313,22 +329,12 @@ export function createSarLayers(opts: {
     }
     fc.clearRect(0, 0, actor.width, actor.height);
     fc.drawImage(actor, 0, 0);
-    // Track the deformed chin so the neck follows the face mesh.
-    const mesh = r.getPartPositions('face_base');
     let x0 = 0, y0 = 0;
     const k = (642 * opt.zoom) / manifest.canvasHeight;
     if (mesh) {
       const { base: src, deformed: def } = mesh;
-      let j = 0, dist = Infinity;
-      for (let i = 0; i < src.length; i += 2) {
-        const dd = (src[i] - 432) ** 2 + (src[i + 1] - 373) ** 2;
-        if (dd < dist) {
-          dist = dd;
-          j = i;
-        }
-      }
-      x0 = (def[j] - src[j]) * k;
-      y0 = (def[j + 1] + 373 - src[j + 1] - 576) * k + 642 * (0.5 - opt.panY / 2) - 490;
+      x0 = (def[jaw] - src[jaw]) * k;
+      y0 = (def[jaw + 1] + 373 - src[jaw + 1] - 576) * k + 642 * (0.5 - opt.panY / 2) - 490;
     }
     const rot = 0.245 + amp * 0.034 * sin(t);
     const cx = 501 + Math.tanh((x0 * cos(rot) - y0 * sin(rot)) / 15) * 8;
@@ -391,18 +397,18 @@ export function createSarLayers(opts: {
     smx.filter = 'none';
     const A = bgx.getImageData(0, 0, MW, MH).data, S = smx.getImageData(0, 0, MW, MH).data, D = mapData.data;
     const hx = (anchor.cx + PX) / 2, hy = (anchor.cy - 95 + PY) / 2;
+    if (live) for (let x = 0; x < MW; x++) headX[x] = exp(-((x - hx) ** 2) / 4200);
     for (let y = 0, i = 3; y < MH; y++) {
+      const Y = y * 2 - PY;
+      const armY = ss(540, 600, Y) * (1 - ss(880, 1010, Y));
+      const headY = live ? exp(-((y - hy) ** 2) / 4200) : 0;
       for (let x = 0; x < MW; x++, i += 4) {
-        const a = A[i] / 255, s = S[i] / 255;
+        const depth = DEPTH[A[i]], s = S[i] / 255;
         if (live) {
-          const X = x * 2 - PX, Y = y * 2 - PY, hd = exp(-((x - hx) ** 2 + (y - hy) ** 2) / 4200);
-          // The reaching arm is one smooth plate rising toward the viewer, with no per-finger falloff (a sloped
-          // depth stretches thin fingers when the card tilts). Same weight as armWarp in sar.glsl.
-          const wArm = (1 - ss(250, 360, X)) * ss(540, 600, Y) * (1 - ss(880, 1010, Y));
-          const armD = 0.72 + 0.28 * (1 - ss(80, 330, X));
-          D[i - 3] = 255 * ((1 - wArm) * min(1, a ** 0.7 * 0.74 + s * 0.16 * hd) + wArm * armD);
+          const wArm = armX[x] * armY;
+          D[i - 3] = 255 * ((1 - wArm) * min(1, depth * 0.74 + s * 0.16 * headX[x] * headY) + wArm * armDepth[x]);
         } else {
-          D[i - 3] = 255 * min(1, a ** 0.7 * 0.8 + s * 0.1);
+          D[i - 3] = 255 * min(1, depth * 0.8 + s * 0.1);
         }
         D[i - 2] = s * (255 - plateA[i]);
         D[i - 1] = 255;
@@ -413,8 +419,8 @@ export function createSarLayers(opts: {
   }
 
   // Static workshop character: contain-fitted to the card height, standing on the card bottom.
-  let still: { img: HTMLImageElement; fit: SarFit } | null = null;
-  let stillDirty = false;
+  let dirty = true;
+  let lastU = NaN, lastX = 0, lastY = 0, lastWink = 0, lastMotion = 0;
   function paintStill(img: HTMLImageElement, fit: SarFit) {
     const c = cc;
     c.setTransform(1, 0, 0, 1, 0, 0);
@@ -432,14 +438,19 @@ export function createSarLayers(opts: {
   }
 
   function paintChar(u: number, mx: number, my: number, wink: number, motion: number) {
-    if (!still) {
-      paintLive(u, mx, my, wink, motion);
-      return { char: ch, map: mapC, fresh: true };
-    }
-    const fresh = stillDirty;
-    if (stillDirty) {
-      paintStill(still.img, still.fit);
-      stillDirty = false;
+    // At zero motion only a manual wink changes the character. The shader still animates the card.
+    const poseChanged = motion !== lastMotion || wink !== lastWink ||
+      (motion !== 0 && (u !== lastU || mx !== lastX || my !== lastY));
+    const fresh = dirty || (!active.character && poseChanged);
+    if (fresh) {
+      if (active.character) paintStill(active.character, active.fit);
+      else paintLive(u, mx, my, wink, motion);
+      lastU = u;
+      lastX = mx;
+      lastY = my;
+      lastWink = wink;
+      lastMotion = motion;
+      dirty = false;
     }
     return { char: ch, map: mapC, fresh };
   }
@@ -462,22 +473,26 @@ export function createSarLayers(opts: {
     glints,
     paintChar,
     get isStatic() {
-      return still !== null;
+      return active.character !== null;
     },
     setFace(face: LoadedFace) {
-      buildFrame(face.frame, face.title, face.rarity);
-      buildBg(face.background);
-      still = face.character ? { img: face.character, fit: face.fit } : null;
-      stillDirty = true;
+      const bg = face.background !== active.background;
+      const frame = face.frame !== active.frame ||
+        (!face.frame && (face.title !== active.title || face.rarity !== active.rarity));
+      if (frame) buildFrame(face.frame, face.title, face.rarity);
+      if (bg) buildBg(face.background);
+      if (frame || face.character !== active.character || (face.character && face.fit !== active.fit)) dirty = true;
+      active = face;
+      return { bg, frame };
     },
     setFit(fit: SarFit) {
-      if (!still) return;
-      still = { img: still.img, fit };
-      stillDirty = true;
+      if (!active.character || active.fit === fit) return;
+      active = { ...active, fit };
+      dirty = true;
     },
     faceBox() {
       // Off the card: a workshop character has no known face to keep clear of the lamination.
-      if (still) return [-3, -3, -2.9, -2.9];
+      if (active.character) return [-3, -3, -2.9, -2.9];
       const [a, b] = toCard(anchor.cx - 112, anchor.cy - 215);
       const [e, f] = toCard(anchor.cx + 112, anchor.cy + 15);
       return [a, b, e, f];

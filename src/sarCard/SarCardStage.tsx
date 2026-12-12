@@ -6,7 +6,7 @@ import { CardGuide } from '../components/CardGuide';
 import { createPortal } from 'react-dom';
 import { Library, Maximize2, Minimize2, Pause, Play, RotateCcw, Save, Video, X } from 'lucide-react';
 import { Live2DWebGLRenderer } from '../engine/webglRenderer';
-import { parseRigManifest } from '../characters/parseRig';
+import { loadRigManifest } from '../characters/loadRigManifest';
 import { DEFAULT_CHARACTER_ID, findCharacterPack } from '../characters/registry';
 import { useI18n } from '../i18n/translations';
 import { createSarRenderer, type SarPalette, type SarRenderer } from './sarRenderer';
@@ -26,6 +26,7 @@ import {
   type SarFace,
   type SarFit,
   type SarItem,
+  type SarSettings,
 } from './sarPresets';
 import { deleteItem, downloadItem, getItem, imageFileToDataUrl, importFiles, listItems, onItemsChange, saveItem } from './sarWorkshopStore';
 import { SarLibraryPanel, type InUseSlot, type LibraryRepo, type LibraryTab } from './SarLibraryPanel';
@@ -49,20 +50,11 @@ const { sin, cos, PI, min, max, hypot } = Math;
 const T = PI * 2;
 const ASSET_BASE = `${import.meta.env.BASE_URL}sar-card/`;
 
-interface Cfg {
-  back: number;
-  angle: number;
-  motion: number;
-  speed: number;
-  holo: number;
-  glass: number;
-  sand: number;
-  depth: number;
-}
+const GAINS = ['holo', 'glass', 'sand', 'depth'] as const;
+type GainKey = typeof GAINS[number];
+type Cfg = SarSettings & Pick<SarEffect, GainKey>;
 const DEFAULTS: Cfg = { ...DEFAULT_SETTINGS, holo: 100, glass: 100, sand: 100, depth: 100 };
-type GainKey = 'holo' | 'glass' | 'sand' | 'depth';
 type SliderKey = GainKey | 'angle' | 'motion' | 'speed';
-const GAINS: ReadonlyArray<GainKey> = ['holo', 'glass', 'sand', 'depth'];
 const SLIDERS: Record<SliderKey, [number, number, number, string]> = {
   holo: [0, 200, 5, '%'],
   glass: [0, 200, 5, '%'],
@@ -89,14 +81,13 @@ type Panel =
   | { kind: 'effect'; prev: EffectSel; prevCfg: Cfg; editId?: string; name: string }
   | { kind: 'save'; name: string; author: string };
 
-interface Spring {
-  yaw: number; vYaw: number; pitch: number; vPitch: number;
-  pull: number; vPull: number; px: number; vPx: number; py: number; vPy: number;
-  scale: number; vScale: number;
-}
-type Pose = Pick<Spring, 'yaw' | 'pitch' | 'pull' | 'px' | 'py' | 'scale'>;
+type Pose = Record<'yaw' | 'pitch' | 'pull' | 'px' | 'py' | 'scale', number>;
 const REST: Pose = { yaw: 0, pitch: 0, pull: 0, px: 0, py: 0, scale: 1 };
-const TILT: Pose = { yaw: 17, pitch: -9, pull: 0, px: 0, py: 0, scale: 1 };
+const TILT: Pose = { ...REST, yaw: 17, pitch: -9 };
+const SPRINGS: readonly [keyof Pose, number, number][] = [
+  ['yaw', 195, 17], ['pitch', 195, 17], ['pull', 225, 16],
+  ['px', 225, 16], ['py', 225, 16], ['scale', 210, 18],
+];
 
 function loadImage(src: string) {
   const img = new Image();
@@ -121,7 +112,7 @@ function paletteOf(e: SarEffect): SarPalette {
   };
 }
 
-const idle = (n: number, angle: number): Pose => ({ yaw: angle * 0.96 * sin(T * n), pitch: -angle * 0.54 * cos(T * n), pull: 0, px: 0, py: 0, scale: 1 });
+const idle = (n: number, angle: number): Pose => ({ ...REST, yaw: angle * 0.96 * sin(T * n), pitch: -angle * 0.54 * cos(T * n) });
 
 // Reaching arm of the live 语核酱: [swing about the shoulder in radians, reach toward the viewer as a scale].
 function armPose(n: number, st: Pose, motion: number): [number, number] {
@@ -161,6 +152,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   const [playing, setPlaying] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [clean, setClean] = useState(false);
   const [ready, setReady] = useState(false);
+  const [contextVersion, setContextVersion] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const exportController = useRef<AbortController | null>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
@@ -202,7 +194,9 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   const uRef = useRef(0.046);
   const sarRef = useRef<SarRenderer | null>(null);
   const layersRef = useRef<SarLayers | null>(null);
-  const spring = useRef<Spring>({ yaw: 0, vYaw: 0, pitch: 0, vPitch: 0, pull: 0, vPull: 0, px: 0, vPx: 0, py: 0, vPy: 0, scale: 1, vScale: 0 });
+  const spring = useRef({ ...REST });
+  const velocity = useRef({ ...REST, scale: 0 });
+  const lastDraw = useRef<{ pose: Pose; time: number; cfg: Cfg; effect: SarEffect } | null>(null);
   const goal = useRef<Pose>({ ...REST });
   const pointer = useRef(createSarPointerState());
   const mountedRef = useRef(true);
@@ -243,11 +237,14 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     const sar = sarRef.current, layers = layersRef.current;
     if (!sar || !layers) return;
     const art = layers.paintChar(n, max(-1, min(1, st.yaw / 30)), max(-1, min(1, -st.pitch / 22)), wink, c.motion);
+    const e = eff.data, last = lastDraw.current;
+    if (!art.fresh && last && last.time === n && last.cfg === c && last.effect === e &&
+        SPRINGS.every(([k]) => st[k] === last.pose[k])) return;
     if (art.fresh) {
       sar.upload('u_mid', art.char);
       sar.upload('u_map', art.map);
     }
-    const e = eff.data;
+    lastDraw.current = { pose: { ...st }, time: n, cfg: c, effect: e };
     sar.draw({
       arm: layers.isStatic ? [0, 0] : armPose(n, st, c.motion),
       time: T * n,
@@ -297,7 +294,8 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
 
   const syncTime = useCallback(() => {
     const secs = seconds(cfgRef.current.speed), u = uRef.current;
-    if (timeRef.current) timeRef.current.textContent = `${(secs * u).toFixed(1)} / ${secs.toFixed(1)} s`;
+    const time = `${(secs * u).toFixed(1)} / ${secs.toFixed(1)} s`;
+    if (timeRef.current && timeRef.current.textContent !== time) timeRef.current.textContent = time;
     if (scrubRef.current) {
       scrubRef.current.value = String(Math.round(u * 1000));
       scrubRef.current.style.setProperty('--fill', `${u * 100}%`);
@@ -316,19 +314,23 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     holderRef.current?.appendChild(canvas);
     document.body.appendChild(actor);
     canvasRef.current = canvas;
+    // A lost WebGL context invalidates both the character layers and card textures.
+    const restart = () => {
+      exportController.current?.abort();
+      setReady(false);
+      setContextVersion(v => v + 1);
+    };
+    canvas.addEventListener('webglcontextlost', restart, { once: true });
+    actor.addEventListener('webglcontextlost', restart, { once: true });
     (async () => {
       const pack = findCharacterPack(DEFAULT_CHARACTER_ID);
       if (!pack) throw new Error('Default character pack missing');
-      const [raw, city, body] = await Promise.all([
-        fetch(pack.rigUrl).then((r) => {
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          return r.json() as Promise<unknown>;
-        }),
+      const [{ manifest }, city, body] = await Promise.all([
+        loadRigManifest(pack),
         loadImage(ASSET_BASE + 'city.png'),
         loadImage(ASSET_BASE + 'pose.png'),
       ]);
       if (disposed) return;
-      const manifest = parseRigManifest(raw, pack.id);
       renderer = new Live2DWebGLRenderer(actor);
       await renderer.loadRig(manifest, pack.render);
       if (disposed) return;
@@ -360,23 +362,19 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
         const dt = min(0.038, max(0.004, (now - last) / 1000));
         last = now;
         if (busyRef.current) return;
-        const c = cfgRef.current, s = spring.current, p = pointer.current;
+        const c = cfgRef.current, s = spring.current, v = velocity.current, p = pointer.current;
         if (playingRef.current) uRef.current = (uRef.current + dt / seconds(c.speed)) % 1;
         const g = p.hovering || p.dragging ? goal.current : idle(uRef.current, c.angle);
-        s.vYaw += ((g.yaw - s.yaw) * 195 - s.vYaw * 17) * dt;
-        s.vPitch += ((g.pitch - s.pitch) * 195 - s.vPitch * 17) * dt;
-        s.yaw += s.vYaw * dt;
-        s.pitch += s.vPitch * dt;
-        s.vPull += ((g.pull - s.pull) * 225 - s.vPull * 16) * dt;
-        s.vPx += ((g.px - s.px) * 225 - s.vPx * 16) * dt;
-        s.vPy += ((g.py - s.py) * 225 - s.vPy * 16) * dt;
-        s.pull += s.vPull * dt;
-        s.px += s.vPx * dt;
-        s.py += s.vPy * dt;
-        s.vScale += ((g.scale - s.scale) * 210 - s.vScale * 18) * dt;
-        s.scale += s.vScale * dt;
+        for (const [axis, stiffness, damping] of SPRINGS) {
+          v[axis] += ((g[axis] - s[axis]) * stiffness - v[axis] * damping) * dt;
+          s[axis] += v[axis] * dt;
+          if (Math.abs(g[axis] - s[axis]) < 1e-6 && Math.abs(v[axis]) < 1e-5) {
+            s[axis] = g[axis];
+            v[axis] = 0;
+          }
+        }
         frame(uRef.current, s, max(0, 1 - Math.abs(now / 1000 - p.pressed - 0.19) * 4));
-        syncTime();
+        if (playingRef.current) syncTime();
       };
       raf = requestAnimationFrame(run);
     })().catch((e: unknown) => {
@@ -386,6 +384,9 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     return () => {
       disposed = true;
       cancelAnimationFrame(raf);
+      canvas.removeEventListener('webglcontextlost', restart);
+      actor.removeEventListener('webglcontextlost', restart);
+      lastDraw.current = null;
       sarRef.current?.dispose();
       sarRef.current = null;
       layersRef.current = null;
@@ -396,26 +397,30 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     };
     // copy only feeds the error text; the card must not reload on a language switch
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [frame, syncTime, cardCover, effectCover]);
+  }, [frame, syncTime, cardCover, effectCover, contextVersion]);
 
   // Face art: rebuild frame / background / character when the pictures or plate text change.
   const fd = face.data;
   const faceFitRef = useRef(fd.fit);
   faceFitRef.current = fd.fit;
-  const faceTitleRef = useRef(fd.title);
-  faceTitleRef.current = fd.title;
+  const images = useRef(new Map<string, HTMLImageElement>());
   useEffect(() => {
     if (!ready) return;
     let stale = false;
-    const load = (u?: string) => (u ? loadImage(u) : Promise.resolve(null));
+    const load = (u?: string) => u ? images.current.get(u) ?? loadImage(u) : null;
     Promise.all([load(fd.background), load(fd.frame), load(fd.character)])
       .then(([background, frameImg, character]) => {
         const layers = layersRef.current, sar = sarRef.current;
         if (stale || !layers || !sar) return;
-        layers.setFace({ title: fd.title, rarity: fd.rarity, background, frame: frameImg, character, fit: faceFitRef.current });
-        sar.upload('u_bg', layers.bg);
-        sar.upload('u_fg', layers.fg);
-        sar.upload('u_spec', layers.spec);
+        images.current.clear();
+        for (const img of [background, frameImg, character]) if (img) images.current.set(img.src, img);
+        const update = layers.setFace({ title: fd.title, rarity: fd.rarity, background, frame: frameImg, character, fit: faceFitRef.current });
+        if (update.bg) sar.upload('u_bg', layers.bg);
+        if (update.frame) {
+          sar.upload('u_fg', layers.fg);
+          sar.upload('u_spec', layers.spec);
+        }
+        if (update.bg || update.frame) lastDraw.current = null;
       })
       .catch((e: unknown) => {
         if (stale) return;
@@ -464,7 +469,6 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     const targetId = openItemId!;
     const remote = remoteItems.find((i) => i.id === targetId);
     if (remote) {
-      appliedOpenItemIdRef.current = targetId;
       applyItem(remote);
       return;
     }
@@ -474,8 +478,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
       .then((it) => {
         if (stale) return;
         attemptedLocalIdRef.current = targetId;
-        if (!it) return;
-        appliedOpenItemIdRef.current = targetId;
+        if (!it || appliedOpenItemIdRef.current === targetId) return;
         applyItem(it);
       })
       .catch(() => {
@@ -661,8 +664,8 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     if (!res.handled) return;
     releaseCapture(e.currentTarget, e.pointerId);
     if (res.isTap) {
-      spring.current.vPull += 7.5;
-      spring.current.vScale += 0.42;
+      velocity.current.pull += 7.5;
+      velocity.current.scale += 0.42;
     }
     if (e.pointerType !== 'touch') point(e);
   };
@@ -697,15 +700,14 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
         muxing: copy.muxing,
       },
       startSession: async () => {
-        const mb = await import('mediabunny');
+        const mb = await import('./videoEncoder');
         if (isAborted()) return null;
-        const codec = (await mb.canEncodeVideo('avc', dims).catch(() => false)) ? 'avc' : 'vp9';
+        const supports = (codec: 'avc' | 'vp9') => mb.canEncodeVideo(codec, dims).catch(() => false);
+        if (!('VideoEncoder' in window)) throw new Error(copy.noEncoder);
+        const codec = await supports('avc') ? 'avc' : 'vp9';
+        if (codec === 'vp9' && !(await supports(codec))) throw new Error(copy.noEncoder);
+        if (isAborted()) return null;
         const ext = codec === 'avc' ? 'mp4' : 'webm';
-        const canEncode = 'VideoEncoder' in window && (await mb.canEncodeVideo(codec, dims).catch(() => false));
-        if (isAborted()) return null;
-        if (!canEncode) {
-          throw new Error(copy.noEncoder);
-        }
         const canvas = canvasRef.current;
         if (!canvas) return null;
         setFormat(`${ext.toUpperCase()} · 1000×1400 · 30 FPS`);
@@ -747,7 +749,7 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
           if (videoUrlRef.current === url) videoUrlRef.current = null;
           return;
         }
-        const nextVideo = { url, ext, name: `${faceTitleRef.current || 'LangCore'}-SAR.${ext}` };
+        const nextVideo = { url, ext, name: `${fd.title || 'LangCore'}-SAR.${ext}` };
         videoRef.current = nextVideo;
         setVideo(nextVideo);
       },
@@ -779,67 +781,39 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
     effect: effectNow(),
     settings: { back: cfg.back, angle: cfg.angle, motion: cfg.motion, speed: cfg.speed },
   });
-  const store = async (item: SarItem) => {
-    try {
-      await saveItem(item);
-      setRecentIds([item.id]);
-      setMsg({ text: ws.saved(item.name), ok: true, at: 'lib' });
-      return true;
-    } catch {
-      setMsg({ text: ws.storageFailed, at: 'lib' });
-      return false;
-    }
-  };
-
   const savePanel = async () => {
     if (!panel || saving || readingArt) return;
     setSaving(true);
     try {
-      await saveDraft(panel);
+      let item: SarItem;
+      if (panel.kind === 'save') {
+        item = cardItem(panel.name, panel.author);
+      } else {
+        const old = items.find(i => i.id === panel.editId);
+        const { kind } = panel;
+        item = {
+          id: old?.id ?? newId(),
+          kind,
+          name: panel.name.trim() || (kind === 'face' ? ws.newFace : ws.newEffect),
+          createdAt: old?.createdAt ?? Date.now(),
+          ...(kind === 'face'
+            ? { cover: cardCover(), face: face.data }
+            : { cover: effectCover(), effect: effectNow() }),
+        };
+      }
+      try {
+        await saveItem(item);
+      } catch {
+        setMsg({ text: ws.storageFailed, at: 'lib' });
+        return;
+      }
+      applyItem(item);
+      setRecentIds([item.id]);
+      setMsg({ text: ws.saved(item.name), ok: true, at: 'lib' });
+      setPanel(null);
+      setLibTab('library');
     } finally {
       setSaving(false);
-    }
-  };
-
-  const saveDraft = async (panel: Panel) => {
-    if (panel.kind === 'face') {
-      const old = panel.editId ? items.find((i) => i.id === panel.editId) : undefined;
-      const item: SarItem = {
-        id: old?.id ?? newId(),
-        kind: 'face',
-        name: panel.name.trim() || ws.newFace,
-        createdAt: old?.createdAt ?? Date.now(),
-        cover: cardCover(),
-        face: face.data,
-      };
-      if (await store(item)) {
-        setFace({ id: item.id, data: face.data });
-        setPanel(null);
-        setLibTab('library');
-      }
-    } else if (panel.kind === 'effect') {
-      const old = panel.editId ? items.find((i) => i.id === panel.editId) : undefined;
-      const data = effectNow();
-      const item: SarItem = {
-        id: old?.id ?? newId(),
-        kind: 'effect',
-        name: panel.name.trim() || ws.newEffect,
-        createdAt: old?.createdAt ?? Date.now(),
-        cover: effectCover(),
-        effect: data,
-      };
-      if (await store(item)) {
-        setEffect({ id: item.id, data });
-        setPanel(null);
-        setLibTab('library');
-      }
-    } else {
-      const item = cardItem(panel.name, panel.author);
-      if (await store(item)) {
-        applyItem(item);
-        setPanel(null);
-        setLibTab('library');
-      }
     }
   };
 
@@ -909,13 +883,13 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   );
   const rawRemote = useMemo(() => [...repoSpecs.flatMap((spec) => repoCards[spec]?.items ?? []), ...remoteItems], [repoSpecs, repoCards, remoteItems]);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || busy || video) return;
     const missing = [...items, ...rawRemote].filter((it) => it.kind === 'effect' && it.effect && !it.cover && !genCovers[it.id]);
     if (!missing.length) return;
     const made: Record<string, string> = {};
     for (const it of missing) if (it.effect) made[it.id] = effectCover({ data: it.effect, palette: paletteOf(it.effect) }, DEFAULTS);
     setGenCovers((prev) => ({ ...prev, ...made }));
-  }, [ready, items, rawRemote, genCovers, effectCover]);
+  }, [ready, busy, video, items, rawRemote, genCovers, effectCover]);
   const libraryRemote = useMemo(() => withCovers(rawRemote), [withCovers, rawRemote]);
   const libraryMine = useMemo(() => withCovers(items), [withCovers, items]);
   const libraryRepos: LibraryRepo[] = repoSpecs.map((spec) => ({ spec, status: repoCards[spec]?.status ?? 'loading', count: repoCards[spec]?.items.length ?? 0 }));
@@ -1025,25 +999,18 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
           {ws.cancel}
         </button>
       </div>
-      {panel.kind === 'save' ? (
-        <section className="sar-form">
-          <label>
-            {ws.name}
-            <input type="text" maxLength={LIMITS.name} value={panel.name} onChange={(e) => setPanel({ ...panel, name: e.target.value })} />
-          </label>
+      <section className="sar-form">
+        <label>
+          {ws.name}
+          <input type="text" maxLength={LIMITS.name} value={panel.name} onChange={(e) => setPanel({ ...panel, name: e.target.value })} />
+        </label>
+        {panel.kind === 'save' && (
           <label>
             {ws.author}
             <input type="text" maxLength={LIMITS.name} value={panel.author} onChange={(e) => setPanel({ ...panel, author: e.target.value })} />
           </label>
-        </section>
-      ) : (
-        <section className="sar-form">
-          <label>
-            {ws.name}
-            <input type="text" maxLength={LIMITS.name} value={panel.name} onChange={(e) => setPanel({ ...panel, name: e.target.value })} />
-          </label>
-        </section>
-      )}
+        )}
+      </section>
       {panel.kind === 'face' && (
         <>
           <section className="sar-form sar-two">
@@ -1073,22 +1040,14 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
       {panel.kind === 'effect' && (
         <>
           <section className="sar-form sar-two">
-            <label>
-              {ws.pattern}
-              <select value={effect.data.pattern} onChange={(e) => editEffect({ pattern: +e.target.value })}>
-                {ws.patterns.map((n, i) => (
-                  <option key={n} value={i}>{n}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {ws.material}
-              <select value={effect.data.material} onChange={(e) => editEffect({ material: +e.target.value })}>
-                {ws.materials.map((n, i) => (
-                  <option key={n} value={i}>{n}</option>
-                ))}
-              </select>
-            </label>
+            {(['pattern', 'material'] as const).map(key => (
+              <label key={key}>
+                {ws[key]}
+                <select value={effect.data[key]} onChange={e => editEffect({ [key]: +e.target.value })}>
+                  {ws[`${key}s`].map((name, i) => <option key={name} value={i}>{name}</option>)}
+                </select>
+              </label>
+            ))}
           </section>
           <section className="sar-form">
             <span>{ws.lighting}</span>
