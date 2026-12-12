@@ -69,6 +69,8 @@ export interface CharacterPack {
   readonly id: CharacterId;
   readonly order: number;
   readonly disabled?: boolean;
+  /** Optional picker collection (e.g. `ai-girls`); packs without one are top-bar capsules. */
+  readonly collection?: string;
   readonly accent: string;
   readonly assetBase: string;
   readonly rigUrl: string;

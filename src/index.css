@@ -643,6 +643,35 @@ html.pet-transparent-mode #root {
 .character-picker[open] { display: flex; flex-direction: column; }
 .character-picker::backdrop { background: rgb(15 23 42 / 13%); }
 
+.character-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 14px 10px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container);
+}
+.character-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface-variant);
+  cursor: pointer;
+  transition: background-color .18s ease, color .18s ease, box-shadow .18s ease;
+}
+.character-tab[aria-selected="true"] {
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-primary);
+  box-shadow: var(--hig-shadow-sm);
+}
+.character-tab:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 1px; }
+
 .character-grid {
   display: grid;
   grid-auto-rows: max-content;
@@ -655,6 +684,10 @@ html.pet-transparent-mode #root {
 }
 .character-card {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
   border-radius: 16px;
   overflow: hidden;
   border: 1px solid var(--md-sys-color-outline-variant);
@@ -665,6 +698,8 @@ html.pet-transparent-mode #root {
 }
 .character-portrait {
   display: grid;
+  width: 100%;
+  flex: none;
   place-items: center;
   aspect-ratio: 1;
   overflow: hidden;

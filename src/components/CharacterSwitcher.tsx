@@ -1,4 +1,4 @@
-import React, { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ExternalLink, LoaderCircle, X } from 'lucide-react';
 import banana from '../../docs/nano-banana.svg';
@@ -31,6 +31,18 @@ function navigateCards(event: React.KeyboardEvent<HTMLDivElement>) {
   buttons[current + step[event.key as keyof typeof step]]?.focus();
 }
 
+/** Packs without a collection are the top-bar capsules and always come first. */
+function groupByCollection(packs: readonly CharacterPack[]): [string, CharacterPack[]][] {
+  const groups = new Map<string, CharacterPack[]>([['', []]]);
+  for (const pack of packs) {
+    const key = pack.collection ?? '';
+    const list = groups.get(key);
+    if (list) list.push(pack);
+    else groups.set(key, [pack]);
+  }
+  return Array.from(groups).filter(([key, list]) => key === '' || list.length > 0);
+}
+
 function Portrait({ pack, name }: { pack: CharacterPack; name: string }) {
   const [index, setIndex] = useState(0);
   const src = pack.avatar.candidates[index];
@@ -51,9 +63,24 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
     const trigger = useRef<HTMLButtonElement>(null);
     const dialog = useRef<HTMLDialogElement>(null);
     const titleId = useId();
+    const gridId = useId();
     const allPacks = useSyncExternalStore(subscribeCharacterPacks, getAllCharacterPacks, getAllCharacterPacks);
     const selected = allPacks.find((pack) => pack.id === activeCharacterId) ?? allPacks[0];
     const copy = resolvePackCopy(selected, locale);
+    const groups = useMemo(() => groupByCollection(allPacks), [allPacks]);
+    const [tab, setTab] = useState('');
+    const activeIndex = Math.max(0, groups.findIndex(([key]) => key === tab));
+    const [activeTab, visiblePacks] = groups[activeIndex];
+    const collectionLabel = (key: string) =>
+      key === '' ? t.collectionCapsules : key === 'ai-girls' ? t.collectionAiGirls : key;
+
+    const handleTabKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      const next = (activeIndex + (event.key === 'ArrowRight' ? 1 : groups.length - 1)) % groups.length;
+      setTab(groups[next][0]);
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+    };
 
     useLayoutEffect(() => {
       const panel = dialog.current;
@@ -93,7 +120,10 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
           data-tooltip={t.switchCharacter}
           aria-haspopup="dialog"
           aria-expanded={open}
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            setTab(selected.collection ?? '');
+            setOpen(true);
+          }}
         >
           <span className="size-7 rounded-full overflow-hidden grid place-items-center shrink-0"
             style={{ backgroundColor: `color-mix(in srgb, ${selected.accent} 18%, transparent)` }}>
@@ -112,12 +142,26 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
           >
             <div className="flex items-center gap-2 px-4 pt-3 pb-2">
               <h2 id={titleId} className="text-base font-semibold">{t.switchCharacter}</h2>
-              <span className="text-sm opacity-60 tabular-nums">{allPacks.length}</span>
+              <span className="text-sm opacity-60 tabular-nums">{visiblePacks.length}</span>
               <button type="button" className="md3-interactive ml-auto grid size-9 place-items-center rounded-full cursor-pointer"
                 aria-label={t.closePanel} onClick={() => setOpen(false)}><X size={19} /></button>
             </div>
-            <div className="character-grid" onKeyDown={navigateCards}>
-              {allPacks.map((pack) => {
+            {groups.length > 1 && (
+              <div role="tablist" aria-label={t.switchCharacter} className="character-tabs" onKeyDown={handleTabKeys}>
+                {groups.map(([key, list], index) => (
+                  <button key={key} id={`${gridId}-tab-${index}`} type="button" role="tab" data-collection={key}
+                    aria-selected={activeTab === key} aria-controls={gridId} tabIndex={activeTab === key ? 0 : -1}
+                    className="character-tab md3-interactive" onClick={() => setTab(key)}>
+                    {collectionLabel(key)}
+                    <span className="tabular-nums opacity-60">{list.length}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <div key={activeTab} id={gridId} role={groups.length > 1 ? 'tabpanel' : undefined}
+              aria-labelledby={groups.length > 1 ? `${gridId}-tab-${activeIndex}` : undefined}
+              className="character-grid" onKeyDown={navigateCards}>
+              {visiblePacks.map((pack) => {
                 const active = selected.id === pack.id;
                 const { name } = resolvePackCopy(pack, locale);
                 const credit = pack.creator ?? (pack.remoteSource && {
@@ -127,7 +171,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
                 const creditLabel = credit && `${name} · ${pack.creator ? t.creator : t.packSource} · ${credit.name}`;
                 return (
                   <div key={pack.id} className="character-card" data-active={active}>
-                    <button type="button" aria-pressed={active} className="block w-full cursor-pointer"
+                    <button type="button" aria-pressed={active} className="flex w-full flex-1 flex-col cursor-pointer"
                       onClick={() => {
                         setOpen(false);
                         if (!active) onSelectCharacter(pack.id);
@@ -135,7 +179,11 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
                       <span className="character-portrait" style={{ backgroundColor: `color-mix(in srgb, ${pack.accent} 16%, transparent)` }}>
                         <Portrait pack={pack} name={name} />
                       </span>
-                      <span className="block truncate py-2 px-1">{name}</span>
+                      <span className="my-auto w-full text-balance wrap-anywhere py-2 px-1">
+                        {name.split(/(?= · )/).map((segment, i) => (
+                          <span key={i} className="inline-block whitespace-pre-wrap">{segment}</span>
+                        ))}
+                      </span>
                       {active && <span className="character-check"><Check size={15} strokeWidth={3} /></span>}
                     </button>
                     {credit && (
@@ -148,13 +196,15 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
                   </div>
                 );
               })}
-              <button type="button" className="character-card character-apply" aria-label={slot.label} aria-description={slot.title}
-                onClick={() => void handleCopySlot()}>
-                <span className="character-portrait">
-                  <img className="character-banana" src={banana} alt="" />
-                </span>
-                <span className="block truncate py-2 px-1">{slot.label}</span>
-              </button>
+              {activeTab === '' && (
+                <button type="button" className="character-card character-apply" aria-label={slot.label} aria-description={slot.title}
+                  onClick={() => void handleCopySlot()}>
+                  <span className="character-portrait">
+                    <img className="character-banana" src={banana} alt="" />
+                  </span>
+                  <span className="block truncate py-2 px-1">{slot.label}</span>
+                </button>
+              )}
             </div>
           </dialog>,
           document.body

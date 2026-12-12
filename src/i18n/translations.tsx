@@ -291,6 +291,8 @@ export interface TranslationDict {
   fitView: string;
   // Multi-character switcher
   switchCharacter: string;
+  collectionCapsules: string;
+  collectionAiGirls: string;
   characterRoster: string;
   characterActive: string;
   characterSwitched: string;
@@ -607,6 +609,8 @@ const ZH_CN: TranslationDict = {
   downloadPng: '下载 PNG',
   fitView: '适配',
   switchCharacter: '切换角色',
+  collectionCapsules: '胶囊',
+  collectionAiGirls: 'AI 娘合集',
   characterRoster: '角色列表',
   characterActive: '当前',
   characterSwitched: '已切换至',
@@ -977,6 +981,8 @@ const ZH_TW: TranslationDict = {
   downloadPng: '下載 PNG',
   fitView: '適配',
   switchCharacter: '切換角色',
+  collectionCapsules: '膠囊',
+  collectionAiGirls: 'AI 娘合集',
   characterRoster: '角色列表',
   characterActive: '目前',
   characterSwitched: '已切換至',
@@ -1347,6 +1353,8 @@ const EN: TranslationDict = {
   downloadPng: 'Download PNG',
   fitView: 'Fit',
   switchCharacter: 'Switch Character',
+  collectionCapsules: 'Capsules',
+  collectionAiGirls: 'AI Girls',
   characterRoster: 'Characters',
   characterActive: 'Active',
   characterSwitched: 'Switched to',
@@ -1717,6 +1725,8 @@ const JA: TranslationDict = {
   downloadPng: 'PNG 保存',
   fitView: '全体',
   switchCharacter: 'キャラ切替',
+  collectionCapsules: 'カプセル',
+  collectionAiGirls: 'AI娘コレクション',
   characterRoster: 'キャラクター',
   characterActive: '使用中',
   characterSwitched: '切り替えました:',
@@ -2087,6 +2097,8 @@ const KO: TranslationDict = {
   downloadPng: 'PNG 저장',
   fitView: '맞춤',
   switchCharacter: '캐릭터 전환',
+  collectionCapsules: '캡슐',
+  collectionAiGirls: 'AI 소녀 컬렉션',
   characterRoster: '캐릭터 목록',
   characterActive: '사용 중',
   characterSwitched: '전환됨:',
