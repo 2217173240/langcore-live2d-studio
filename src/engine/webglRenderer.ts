@@ -2,7 +2,6 @@ import {
   PARAM_DEFINITIONS,
   type CharacterRenderConfig,
   type Live2DPartMeta,
-  type ParamId,
   type ParamValues,
   type PartRect,
   type RenderOptions,
@@ -91,7 +90,21 @@ const enum PartRole {
   FALLBACK_BODY = 51,
 }
 
-const PARAM_KEYS: readonly ParamId[] = PARAM_DEFINITIONS.map((d) => d.id);
+// Narrow invalidation only for local controls. New or shared transforms affect the entire rig.
+const enum Change { Eyes = 1, Mouth = 2, Brows = 4, All = 15 }
+const CHANNELS = PARAM_DEFINITIONS.map(({ id, group }) => ({
+  id, mask: group === 'eyes' ? Change.Eyes : group === 'mouth' ? Change.Mouth :
+    group === 'brows' ? Change.Brows : Change.All,
+}));
+
+function localChanges(role: PartRole) {
+  if (role === PartRole.BROW) return Change.Brows;
+  if ((role >= PartRole.EYE_SCLERA && role <= PartRole.EYE_GENERIC) ||
+      role === PartRole.CAT_EAR || role === PartRole.HEAD_FIN || role === PartRole.BUTTERFLY) return Change.Eyes;
+  if ((role >= PartRole.MOUTH_CLOSED && role <= PartRole.MOUTH_GENERIC) ||
+      role === PartRole.FACE_BASE || role === PartRole.BLUSH || role === PartRole.FACE_EXTRA) return Change.Mouth;
+  return 0;
+}
 
 const DEFAULT_RENDER_CONFIG: CharacterRenderConfig = {
   bangsShadow: { alpha: 0.2, offsetY: 11 },
@@ -174,7 +187,7 @@ interface LoadedPart {
   bustAnchorX: number;
   bustAnchorY: number;
   sideSign: number; // +1 = L, -1 = R, 0 = neutral
-  isExactId: boolean;
+  changes: number;
   isBowHead: boolean;
   isNeckSubPart: boolean;
   isIrisGlow: boolean;
@@ -204,9 +217,7 @@ interface LoadedPart {
   liveLedGlow: number;
   liveCheekBlush: number;
   liveSparkleBoost: number;
-  needsDeform: boolean;
   bufferDirty: boolean;
-  lastMetaOpacity: number;
 }
 
 interface CachedRigEntry {
@@ -849,8 +860,9 @@ export class Live2DWebGLRenderer {
   private warpOut = new Float32Array(2);
   private tmpX = 0;
   private tmpY = 0;
-  private lastParams = new Float32Array(PARAM_KEYS.length);
+  private lastParams = new Float64Array(CHANNELS.length);
   private lastParamsValid = false;
+  private lastWireframe = false;
   private hitPixel = new Uint8Array(4);
 
   // Hoisted frame-constant kinematics (computed ONCE per frame — zero closures!)
@@ -937,6 +949,7 @@ export class Live2DWebGLRenderer {
   private cachedBlendSrc = -1;
   private cachedBlendDst = -1;
   private cachedStencilTest: boolean | null = null;
+  private readonly masks: Array<LoadedPart | LoadedPart[]> = [];
   private cachedColorMask: boolean | null = null;
   private cachedTexUniformBound = false;
   private cachedMode = -1;
@@ -1077,8 +1090,6 @@ export class Live2DWebGLRenderer {
         p.meta.visible = m.visible;
         p.meta.opacity = m.opacity;
       }
-      p.needsDeform = true;
-      p.bufferDirty = true;
     }
     this.manifest = incomingManifest;
     this.renderConfig = entry.renderConfig;
@@ -1120,15 +1131,6 @@ export class Live2DWebGLRenderer {
     const sorted = [...manifest.parts].sort((a, b) => a.zIndex - b.zIndex);
     const images = await Promise.all(sorted.map((p) => loadImage(p.src)));
     if (this.disposed || this.contextLost || version !== this.loadVersion) return;
-
-    const recheckIdx = this.rigCache.findIndex((c) => c.key === cacheKey);
-    if (recheckIdx >= 0) {
-      const [entry] = this.rigCache.splice(recheckIdx, 1);
-      entry.renderConfig = renderConfig;
-      this.rigCache.unshift(entry);
-      this.activateRigEntry(entry, manifest);
-      return;
-    }
 
     const newParts: LoadedPart[] = [];
     const newPartMap = new Map<string, LoadedPart>();
@@ -1297,7 +1299,7 @@ export class Live2DWebGLRenderer {
           bustAnchorX: meta.bounds.x + meta.bounds.w * 0.5,
           bustAnchorY: meta.bounds.y + meta.bounds.h * 0.75,
           sideSign: classified.sideSign,
-          isExactId: classified.isExactId,
+          changes: localChanges(classified.role),
           isBowHead: meta.id.startsWith('bow_head_'),
           isNeckSubPart: meta.id.includes('neck'),
           isIrisGlow: meta.id.includes('iris_glow'),
@@ -1325,9 +1327,7 @@ export class Live2DWebGLRenderer {
           liveLedGlow: 0,
           liveCheekBlush: 0,
           liveSparkleBoost: 0,
-          needsDeform: true,
           bufferDirty: true,
-          lastMetaOpacity: meta.opacity,
         };
         newParts.push(loaded);
         newPartMap.set(meta.id, loaded);
@@ -1413,8 +1413,6 @@ export class Live2DWebGLRenderer {
     part.bustAnchorY = bounds.y + bounds.h * 0.75;
     const bustMode = classifyBustMode(part.role, part.meta, this.manifest?.bust ?? null);
     part.bustMode = bustMode === BustMode.SOFT ? BustMode.RIGID : bustMode;
-    part.needsDeform = true;
-    part.bufferDirty = true;
     this.lastParamsValid = false;
     return true;
   }
@@ -1423,16 +1421,10 @@ export class Live2DWebGLRenderer {
     let anyAnimProp = false;
     for (const p of this.parts) {
       const st = partStates[p.meta.id];
-      if (st) {
-        if (p.meta.visible !== st.visible) {
-          p.meta.visible = st.visible;
-          if (st.visible) p.needsDeform = true;
-          else this.lastParamsValid = false;
-        }
-        if (p.meta.opacity !== st.opacity) {
-          p.meta.opacity = st.opacity;
-          p.needsDeform = true;
-        }
+      if (st && (p.meta.visible !== st.visible || p.meta.opacity !== st.opacity)) {
+        p.meta.visible = st.visible;
+        p.meta.opacity = st.opacity;
+        this.lastParamsValid = false;
       }
       if (p.meta.visible && (p.role === PartRole.PROP_FLOAT || p.role === PartRole.PROP_HAND)) {
         anyAnimProp = true;
@@ -1441,32 +1433,20 @@ export class Live2DWebGLRenderer {
     this.hasVisibleAnimatedProp = anyAnimProp;
   }
 
-  private shouldDeformFrame(p: ParamValues): boolean {
-    const lp = this.lastParams;
-    let changed = !this.lastParamsValid;
-
-    if (changed) {
-      for (let i = 0; i < PARAM_KEYS.length; i++) {
-        lp[i] = p[PARAM_KEYS[i]];
-      }
-      this.lastParamsValid = true;
-    } else {
-      const eps = 1e-5;
-      for (let i = 0; i < PARAM_KEYS.length; i++) {
-        const val = p[PARAM_KEYS[i]];
-        if (Math.abs(val - lp[i]) > eps) {
-          lp[i] = val;
-          changed = true;
-        }
+  private changedChannels(p: ParamValues): number {
+    let changed = this.lastParamsValid ? 0 : Change.All;
+    for (let i = 0; i < CHANNELS.length; i++) {
+      const { id, mask } = CHANNELS[i];
+      const value = p[id] ?? 0;
+      if (value !== this.lastParams[i]) {
+        this.lastParams[i] = value;
+        changed |= mask;
       }
     }
-
-    return (
-      changed ||
-      p.ParamEyeStarry > 0.001 ||
-      Math.abs(p.ParamTailSway) > 0.002 ||
-      this.hasVisibleAnimatedProp
-    );
+    this.lastParamsValid = true;
+    if (this.hasVisibleAnimatedProp || Math.abs(p.ParamTailSway) > 0.002) return Change.All;
+    if (p.ParamEyeStarry > 0.001) changed |= Change.Eyes;
+    return changed;
   }
 
   private eyeGazeForSide(isLeftPart: boolean): Readonly<EyeGazeConfig> {
@@ -2699,9 +2679,7 @@ export class Live2DWebGLRenderer {
     part.liveLedGlow = ledGlow;
     part.liveCheekBlush = cheekBlush;
     part.liveSparkleBoost = sparkleBoost;
-    part.needsDeform = false;
     part.bufferDirty = true;
-    part.lastMetaOpacity = part.meta.opacity;
   }
 
   private setStencilTest(enabled: boolean): void {
@@ -2717,6 +2695,34 @@ export class Live2DWebGLRenderer {
       this.gl.colorMask(writeColor, writeColor, writeColor, writeColor);
       this.cachedColorMask = writeColor;
     }
+  }
+
+  /** One stencil bit per mask, reused even when left and right eyes alternate in draw order. */
+  private clipTo(mask: LoadedPart | LoadedPart[]): void {
+    const gl = this.gl;
+    this.setStencilTest(true);
+    let index = this.masks.indexOf(mask);
+    if (index < 0) {
+      if (this.masks.length === 8) {
+        gl.clear(gl.STENCIL_BUFFER_BIT);
+        this.masks.length = 0;
+      }
+      index = this.masks.push(mask) - 1;
+      const bit = 1 << index;
+      gl.stencilMask(bit);
+      gl.stencilFunc(gl.ALWAYS, bit, bit);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+      this.setColorMask(false);
+      if (Array.isArray(mask)) {
+        for (const part of mask) {
+          if (isBangsEffectActive(part.meta.visible, part.liveOpacity)) this.drawPartMesh(part, 1, 0, 0, 0, 2);
+        }
+      } else this.drawPartMesh(mask, 1, 0, 0, 0, 2);
+      this.setColorMask(true);
+      gl.stencilMask(0xff);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    }
+    gl.stencilFunc(gl.EQUAL, 1 << index, 1 << index);
   }
 
   private setBlend(enabled: boolean, src: number, dst: number): void {
@@ -2821,13 +2827,21 @@ export class Live2DWebGLRenderer {
     const dpr = Math.min(this.canvas.ownerDocument.defaultView?.devicePixelRatio || window.devicePixelRatio || 1, 2);
     const displayW = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
     const displayH = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
-    if (this.canvas.width !== displayW || this.canvas.height !== displayH) {
+    const changed = this.changedChannels(params);
+    const resized = this.canvas.width !== displayW || this.canvas.height !== displayH;
+    // The WebGL context preserves its drawing buffer for screenshots and hit testing.
+    if (!changed && !resized && this.cachedViewportW === displayW && this.cachedViewportH === displayH &&
+        this.cachedZoom === options.zoom && this.cachedPanX === options.panX && this.cachedPanY === options.panY &&
+        this.lastWireframe === options.showMeshWireframe) return;
+    this.lastWireframe = options.showMeshWireframe;
+    if (resized) {
       this.canvas.width = displayW;
       this.canvas.height = displayH;
     }
 
     this.setStencilTest(false);
     this.setColorMask(true);
+    this.masks.length = 0;
     gl.viewport(0, 0, displayW, displayH);
     gl.clearStencil(0);
     gl.clearColor(0, 0, 0, 0);
@@ -2861,26 +2875,10 @@ export class Live2DWebGLRenderer {
 
     this.setBlend(true, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-    const timeSec = performance.now() / 1000;
-    const frameChanged = this.shouldDeformFrame(params);
-
-    let anyDirty = frameChanged;
-    if (!anyDirty) {
-      for (let i = 0; i < this.parts.length; i++) {
-        const part = this.parts[i];
-        if (part.meta.visible && part.needsDeform) {
-          anyDirty = true;
-          break;
-        }
-      }
-    }
-
-    if (anyDirty) {
-      this.prepareFrameKinematics(params, manifest, anchors, timeSec);
-      for (let i = 0; i < this.parts.length; i++) {
-        const part = this.parts[i];
-        if (!part.meta.visible) continue;
-        if (frameChanged || part.needsDeform || part.meta.grip) {
+    if (changed) {
+      this.prepareFrameKinematics(params, manifest, anchors, performance.now() / 1000);
+      for (const part of this.parts) {
+        if (part.meta.visible && (changed === Change.All || (part.changes & changed) || part.meta.grip)) {
           this.deformPart(part, params, anchors);
         }
       }
@@ -2894,113 +2892,40 @@ export class Live2DWebGLRenderer {
       const part = this.parts[i];
       if (!isPartDrawnInMainPass(part.meta.visible, part.liveOpacity)) continue;
 
-      if (part.meta.clipBy) {
-        const maskPart = this.partMap.get(part.meta.clipBy);
-        if (maskPart && maskPart.meta.visible && maskPart.liveOpacity > 0.01) {
-          this.setStencilTest(true);
-          gl.clear(gl.STENCIL_BUFFER_BIT);
-          this.setColorMask(false);
-          gl.stencilFunc(gl.ALWAYS, 1, 0xff);
-          gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-          this.drawPartMesh(maskPart, 1, 0, 0, 0, 2);
-
-          this.setColorMask(true);
-          gl.stencilFunc(gl.EQUAL, 1, 0xff);
-          gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
-          this.drawPartMesh(
-            part,
-            part.liveOpacity,
-            part.liveLedGlow,
-            part.liveCheekBlush,
-            part.liveSparkleBoost,
-            0
-          );
-          this.setStencilTest(false);
-        }
-      } else {
-        this.drawPartMesh(
-          part,
-          part.liveOpacity,
-          part.liveLedGlow,
-          part.liveCheekBlush,
-          part.liveSparkleBoost,
-          0
-        );
+      const clip = part.meta.clipBy;
+      const mask = clip && this.partMap.get(clip);
+      if (!clip || (mask && mask.meta.visible && mask.liveOpacity > 0.01)) {
+        if (mask) this.clipTo(mask);
+        else this.setStencilTest(false);
+        this.drawPartMesh(part, part.liveOpacity, part.liveLedGlow, part.liveCheekBlush, part.liveSparkleBoost, 0);
       }
 
-      // Anime Pass 1: Dynamic Forehead Cast Shadow from visible Bangs (clipped strictly inside face_base!)
       if (part.role === PartRole.FACE_BASE && bangsPlan.hasVisibleBangs) {
-        this.setStencilTest(true);
-        gl.clear(gl.STENCIL_BUFFER_BIT);
-        this.setColorMask(false);
-        gl.stencilFunc(gl.ALWAYS, 1, 0xff);
-        gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-        this.drawPartMesh(part, 1, 0, 0, 0, 2);
-
-        this.setColorMask(true);
-        gl.stencilFunc(gl.EQUAL, 1, 0xff);
-        gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
-        const bangsShadowAlpha = this.renderConfig.bangsShadow.alpha;
-        const bangsShadowOffsetY = this.renderConfig.bangsShadow.offsetY;
-        if (bangsPlan.useExactBangsForShadow && this.exactBangsPart) {
-          this.drawPartMesh(
-            this.exactBangsPart,
-            bangsShadowAlpha * this.exactBangsPart.meta.opacity,
-            0,
-            0,
-            0,
-            3,
-            -axNorm * 4.5,
-            bangsShadowOffsetY
-          );
-        } else {
-          for (let bi = 0; bi < this.allBangsParts.length; bi++) {
-            const bp = this.allBangsParts[bi];
-            if (!isBangsEffectActive(bp.meta.visible, bp.liveOpacity)) continue;
-            this.drawPartMesh(bp, bangsShadowAlpha * bp.meta.opacity, 0, 0, 0, 3, -axNorm * 4.5, bangsShadowOffsetY);
+        this.clipTo(part);
+        const { alpha, offsetY } = this.renderConfig.bangsShadow;
+        for (const strand of this.allBangsParts) {
+          if (bangsPlan.useExactBangsForShadow && strand !== this.exactBangsPart) continue;
+          if (isBangsEffectActive(strand.meta.visible, strand.liveOpacity)) {
+            this.drawPartMesh(strand, alpha * strand.meta.opacity, 0, 0, 0, 3, -axNorm * 4.5, offsetY);
           }
         }
-        this.setStencilTest(false);
       }
-
-      // Anime Pass 2: Translucent "透眉 & 透眼" Over-Bangs Pass (runs ONCE after the last drawn bangs strand!)
-      if (
-        bangsPlan.overBangsTriggerPartId !== null &&
-        part.meta.id === bangsPlan.overBangsTriggerPartId
-      ) {
-        this.setStencilTest(true);
-        gl.clear(gl.STENCIL_BUFFER_BIT);
-        this.setColorMask(false);
-        gl.stencilFunc(gl.ALWAYS, 1, 0xff);
-        gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-        for (let bi = 0; bi < this.allBangsParts.length; bi++) {
-          const bp = this.allBangsParts[bi];
-          if (!isBangsEffectActive(bp.meta.visible, bp.liveOpacity)) continue;
-          this.drawPartMesh(bp, 1, 0, 0, 0, 2);
-        }
-
-        this.setColorMask(true);
-        gl.stencilFunc(gl.EQUAL, 1, 0xff);
-        gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
-
-        for (let li = 0; li < this.lashThroughParts.length; li++) {
-          const tp = this.lashThroughParts[li];
-          if (tp.meta.visible && tp.liveOpacity > 0.02) {
-            this.drawPartMesh(tp, tp.liveOpacity * 0.28, 0, 0, 0, 0);
+      if (part.meta.id === bangsPlan.overBangsTriggerPartId) {
+        this.clipTo(this.allBangsParts);
+        for (const lash of this.lashThroughParts) {
+          if (isBangsEffectActive(lash.meta.visible, lash.liveOpacity)) {
+            this.drawPartMesh(lash, lash.liveOpacity * 0.28, 0, 0, 0, 0);
           }
         }
-
-        for (let bi = 0; bi < this.browParts.length; bi++) {
-          const bp = this.browParts[bi];
-          if (bp.meta.visible && bp.liveOpacity > 0.02) {
-            this.drawPartMesh(bp, bp.liveOpacity * 0.68, 0, 0, 0, 0);
+        for (const brow of this.browParts) {
+          if (isBangsEffectActive(brow.meta.visible, brow.liveOpacity)) {
+            this.drawPartMesh(brow, brow.liveOpacity * 0.68, 0, 0, 0, 0);
           }
         }
-
-        this.setStencilTest(false);
       }
     }
 
+    this.setStencilTest(false);
     if (options.showMeshWireframe) {
       this.setBlend(true, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       for (let i = 0; i < this.parts.length; i++) {
