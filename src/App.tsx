@@ -1422,13 +1422,13 @@ export function App() {
       opts?: { autoWear?: boolean; autoSelectCharacter?: boolean; signal?: AbortSignal }
     ) => {
       const signal = opts?.signal;
-      if (signal?.aborted) return;
+      if (signal?.aborted) return false;
       activePackageLoadsRef.current += 1;
       setLoadingPackage(true);
       setPackageError(null);
       try {
         const pkg = await fetchGitHubPackage(rawSpec, undefined, signal);
-        if (signal?.aborted) return;
+        if (signal?.aborted) return false;
         if (pkg.characters.length > 0) {
           registerRemoteCharacterPacks(pkg.characters);
           if (opts?.autoSelectCharacter) {
@@ -1450,10 +1450,10 @@ export function App() {
         if (opts?.autoWear && pkg.accessories.length > 0) {
           const resolved: WornAccessory[] = [];
           for (const item of pkg.accessories.slice(0, MAX_WORN_ACCESSORIES)) {
-            if (signal?.aborted) return;
+            if (signal?.aborted) return false;
             try {
               const { width, height } = await probeImageDimensions(item.src);
-              if (signal?.aborted) return;
+              if (signal?.aborted) return false;
               resolved.push({
                 key: item.key,
                 libraryId: null,
@@ -1468,7 +1468,7 @@ export function App() {
               // Skip unreachable individual PNG
             }
           }
-          if (signal?.aborted) return;
+          if (signal?.aborted) return false;
           if (resolved.length > 0) {
             setWornAccessories((prev) => {
               let next = prev;
@@ -1479,11 +1479,11 @@ export function App() {
             });
           }
         }
-        if (signal?.aborted) return;
+        if (signal?.aborted) return false;
         showToast(`${pkg.name} (${pkg.repo.spec})`);
         return true;
       } catch (err) {
-        if (signal?.aborted) return;
+        if (signal?.aborted) return false;
         const msg = err instanceof Error ? err.message : String(err);
         setPackageError(msg);
         showToast(msg);

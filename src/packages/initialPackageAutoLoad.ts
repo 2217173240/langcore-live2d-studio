@@ -12,7 +12,7 @@ export interface InitialPackageAutoLoadOptions {
 export type InitialPackageRepoLoader = (
   spec: string,
   opts: InitialPackageAutoLoadOptions
-) => Promise<void>;
+) => Promise<void | boolean>;
 
 export interface InitialPackageAutoLoadController {
   /**
