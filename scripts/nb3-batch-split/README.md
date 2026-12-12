@@ -1,75 +1,75 @@
-# Nano Banana 3 批量拆件模板 · Batch Split Template
+# Nano Banana 3 Batch Split Template
 
-`nb3-live2d-studio` Skill 的 Phase 1 默认先跑这一步：把母版或**已经画好的全身立绘**批量拆成 Live2D 起步部件，剩下的部件再按 47 件规范单件补。每张图调用 4 次 Nano Banana 3，最多得到 21 个角色部件和 1 张背景。先检查合成对照图，再继续补件。文件名对应本仓库的部件 ID。
+Phase 1 of the `nb3-live2d-studio` skill runs this step first by default: batch-split the master sheet or **finished full-body character art** into Live2D starter parts, then fill the remaining parts one by one per the 47-part spec. Each image takes 4 Nano Banana 3 calls and returns at most 21 character parts and 1 background. Check the composite comparison first, then continue with the missing parts. File names match this repo's part IDs.
 
-历史四轮样本中，17 张立绘的正面叠回色差为 3.9–9.8，其中 8 套在脸后仍有透明缺口。新版单独检查后发覆盖，明暗和动态接缝仍需目检。
+Across the historical four-pass samples, 17 character sheets had a front-view restack colour difference of 3.9–9.8, and 8 sets still had transparent gaps behind the face. The new version checks rear-hair coverage separately; shading and motion seams still need visual inspection.
 
-完整规则（四轮分工、裁切、自动配准、长鬓发处理、输出对照表、已知问题）见 [nb3-batch-split-template.md](../../.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md)。
+Full rules (four-pass division, cropping, auto-registration, long side-lock handling, output comparison table, known issues) are in [nb3-batch-split-template.md](../../.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md).
 
-## 怎么用
+## How to use
 
 ```bash
 python -m venv .venv
 .venv/Scripts/python -m pip install -r scripts/nb3-batch-split/requirements.txt   # macOS/Linux: .venv/bin/python
-export GEMINI_API_KEY=...        # PowerShell: $env:GEMINI_API_KEY="..."；不要提交到仓库
-.venv/Scripts/python scripts/nb3-batch-split/batch_split.py <图片或文件夹> out/split --workers 8
+export GEMINI_API_KEY=...        # PowerShell: $env:GEMINI_API_KEY="..."; do not commit it to the repo
+.venv/Scripts/python scripts/nb3-batch-split/batch_split.py <image or folder> out/split --workers 8
 ```
 
-- 传文件夹会递归处理里面所有 png/jpg/webp。`--only 名字1,名字2` 只跑指定的图，`--exclude 关键词` 跳过文件名里带这个词的图（比如 `turnaround` 跳过三视图）。
-- 每轮按输入 PNG、提示词、模型、接口、尺寸、宽高比和图层数缓存到 `raw/<轮>/<指纹>/`。这些条件都相同且文件齐全时可离线复用。旧缓存保留在原处，缺少指纹时重新生成会产生调用费用。仅检查已有图层请使用下面的离线命令。
-- 模型名默认 `gemini-nano-banana-3`，可用环境变量 `NB3_MODEL` 改。
-- 提示词在 `prompts/p1_body.txt` … `p4_eyes.txt`，照着改就行；别写 `girl`、`skull`，会被内容过滤拦下。
+- A folder input is processed recursively for every png/jpg/webp inside. `--only name1,name2` runs only the given images; `--exclude keyword` skips images whose file name contains that word (for example `turnaround` skips turnaround sheets).
+- Each pass is cached to `raw/<pass>/<hash>/` keyed by the input PNG, prompt, model, endpoint, size, aspect ratio and layer count. When all of these match and the files are complete, the cache is reused offline. Old caches stay in place; regenerating without a matching hash costs API calls. Use the offline command below to inspect existing layers only.
+- The model name defaults to `gemini-nano-banana-3`; override it with the `NB3_MODEL` environment variable.
+- Prompts are in `prompts/p1_body.txt` … `p4_eyes.txt`; edit them as needed. Do not write words like `girl` or `skull`: the content filter blocks them.
 
-## 第一次拆件怎么检查
+## Checking the first split
 
-1. 先用一张图试跑。脚本会把图像发送给模型服务，请确认素材可上传。密钥只在本地环境配置。已有透明分层可直接[检查并绑定](../../docs/FAQ_REMAKE.md)。
-2. 先检查 `rear_hair.png` 里单独显示的后发和移开脸后的区域，再看 `contact.jpg` 和 `compare.jpg`。脸后应延续邻近后颈发束的阴影色，浅发也要避开外侧高光。检查发根、肩颈、眼睑和手持物。
-3. 左右分割基于第二轮整对眼睛的中心，在中间区域寻找有效像素最少的列。角色右侧 `_R` 对应画面左侧。若只输出一边，检查原图的另一侧是否为空或整侧透明度低于 16。背景始终写出。
-4. 检查口型、闭眼和衣摆，按角色需要补件。生成角色包后运行 `npm run check:packs`，再到工作台测试转头和眨眼。
+1. Trial-run one image first. The script sends the image to the model service; confirm that the material may be uploaded. The key is configured in the local environment only. If you already have transparent layers, [check and bind them directly](../../docs/FAQ_REMAKE.md).
+2. First inspect the rear hair shown alone in `rear_hair.png` and the area after the face moves away, then look at `contact.jpg` and `compare.jpg`. Behind the face, continue the shadow colour of the neighbouring nape strands; light hair must also avoid the outer highlights. Check hair roots, shoulders and neck, eyelids and held props.
+3. The left/right split uses the centre of the full eye pair from the second pass and finds the column with the fewest valid pixels in the middle region. The character's right side `_R` maps to the viewer's left. If only one side is output, check whether the other side of the source is empty or the whole side has alpha below 16. The background is always written.
+4. Check mouth shapes, closed eyes and hem, and add parts as the character needs. After you generate a character pack, run `npm run check:packs`, then test head turns and blinks in the workbench.
 
-## 四轮分工
+## Four-pass division
 
-| 轮 | 输入 | 拆出来的层 |
+| Pass | Input | Layers split out |
 |---|---|---|
-| P1 全身 | 整张图 | 背景 · 后发（含尾巴、翅膀、背后的披风）· 身体 · 双臂和手持物 · 整个头 · 头饰 |
-| P2 五官 | 按 P1 头部层裁正方形 | 脸底 · 眉毛 · 眼睛 · 鼻嘴 |
-| P3 头发 | 同 P2 | 前发（含呆毛）、两侧鬓发、独立的脸后暗面发片 |
-| P4 眼睛 | 按 P2 眼睛层裁正方形 | 眼白 · 虹膜（完整圆，不带高光）· 高光 · 上睫毛 · 下睫毛 |
+| P1 body | Whole image | Background · back hair (with tail, wings, cape behind the body) · body · both arms and held props · whole head · headwear |
+| P2 face | Square crop of the P1 head layer | Face base · eyebrows · eyes · nose+mouth |
+| P3 hair | Same as P2 | Bangs (with ahoge), side hair on both sides, separate shadowed rear-hair insert |
+| P4 eyes | Square crop of the P2 eyes layer | Sclera · iris (full circle, no highlight) · highlight · upper lashes · lower lashes |
 
-P1 → P2、P3 同时跑 → P4；不同的图之间完全并行。
+P1 → P2 and P3 run in parallel → P4; different images run fully in parallel.
 
-## 两个必须做的后处理
+## Two mandatory post-processes
 
-1. **自动配准**：模型经常把某一层整体放大、挪位（实测 17 张里有 3 张的头部层被放大 2–3 倍），按它裁就会裁到身体上。脚本每轮都用 SIFT 特征点把每一层拉回原位，记录写进 `manifest.json`。
-2. **长鬓发补全**：垂到胸前的鬓发、麻花辫会被头部裁切截断。脚本用 P1 头部层里框外的那一截，接到两侧鬓发层下面。
+1. **Auto-registration**: the model often scales or shifts a whole layer (3 of 17 measured sheets had the head layer enlarged 2–3x), so cropping by it would cut into the body. Every pass snaps each layer back with SIFT features and writes the record to `manifest.json`.
+2. **Long side-lock completion**: side locks and braids that hang to the chest are cut off by the head crop. The script takes the part of the P1 head layer outside the box and attaches it below the side-hair layers.
 
-## 重绘（补画）规则
+## Repaint (inpaint) rules
 
-- **看得见的不重画**：每轮提示词开头都要求位置、比例、线条、颜色和原图一致，原图里看得见的部分不准重画、不准改画风。
-- **被挡住的补完整**：后发补全被头、身体和手臂挡住的部分，身体补出被头发、手臂和手里拿的东西挡住的脖子、肩膀和躯干，手臂补出被头发挡住的肩膀，脸底去掉五官和头发后把额头、太阳穴和脸颊补成干净皮肤，虹膜补成完整的圆（高光处补虹膜色），鬓发从发根补到发梢，眉毛和上睫毛补出被刘海挡住的部分。
-- **每次拆件都要保留遮挡关系**。P1 直接补足脸后、肩颈和关节，P2 补完整张脸的皮肤，P3 同轮生成脸后暗面发片。仅在 P1 缺失时将该发片衬在原后发下方。精拆替换也要重验，保留通过检查的原件直到新件验收完成。
-- **检查并恢复**。脚本在 P4 前检查脸部主体内部，发现缺口会停止该角色并返回非零状态。查看 `rear_hair.json` 的缺口数量和下颌附近亮度，再对照同一绺头发检查颜色。若需修改，使用原图大小的完整透明后发，原命令附加 `--only 角色名 --rear-hair 修正后发.png`。确实没有后发的角色才使用 `--no-rear-hair 角色名`。其余成功结果仍须检查转头、抬头和低头。
-- **已有分层离线检查**。在仓库根目录运行 `python scripts/nb3-batch-split/check_rear_hair.py 后发.png 脸底.png 检查目录`。两张图必须是相同坐标的完整 RGBA 画布。此检查不调用模型。
+- **Do not repaint what is visible**: the start of every prompt requires the same position, scale, lines and colours as the source. Visible parts of the source must not be repainted or restyled.
+- **Complete what is occluded**: back hair fills in the parts hidden by the head, body and arms; body fills in the neck, shoulders and torso hidden by hair, arms and held objects; arms fill in the shoulders hidden by hair; face base removes the features and hair and fills the forehead, temples and cheeks with clean skin; the iris becomes a full circle (iris colour under the highlight); side locks are completed from root to tip; eyebrows and upper lashes fill in the parts hidden by bangs.
+- **Every split must keep the occlusion relationships**. P1 directly completes behind the face, the shoulders/neck and the joints; P2 completes the skin of the whole face; P3 generates the shadowed rear insert in the same pass. Use that insert below the original rear hair only when P1 is missing. Re-verify after a refined replacement too: keep the original that passes checks until the new part passes acceptance.
+- **Check and recover**. Before P4 the script checks the inside of the face body and stops that character with a non-zero status when it finds a gap. Read the gap count and the jaw-adjacent luminance in `rear_hair.json`, then compare colours on the same hair lock. To fix it, use a full transparent rear hair at source size and add `--only <character> --rear-hair corrected_rear.png` to the original command. Use `--no-rear-hair <character>` only for characters that really have no rear hair. Still check head turn, tilt up and tilt down on the other successful results.
+- **Offline check of existing layers**. From the repo root run `python scripts/nb3-batch-split/check_rear_hair.py rear_hair.png face_base.png check_dir`. Both images must be full RGBA canvases with the same coordinates. This check does not call the model.
 
-详细见模板文档第 6 节。
+Details are in section 6 of the template document.
 
-## 输出
+## Output
 
-每张图四轮共返回 22 层（6 + 5 + 5 + 6）。第三轮新增的暗面发片仅用于合成后发。最终最多输出 21 个角色部件和 1 张背景。空部件按每侧独立判断，所有像素透明度低于 16 时跳过。
+Each image returns 22 layers across four passes (6 + 5 + 5 + 6). The shadowed hair insert added in the third pass is only used to composite the rear hair. Final output is at most 21 character parts and 1 background. Empty parts are judged per side independently and skipped when all pixels have alpha below 16.
 
 ```
-out/split/<图名>/
-  parts/        00_background … 15_headwear（_R = 角色右 = 画面左）
-  reference/    没细拆的整个头、两只眼
-  rear_hair.png 后发单层及脸底位移检查图
-  rear_hair.json 遮挡区覆盖和明暗参考数据
-  compare.jpg   左原图，右边所有部件叠回去
-  contact.jpg   全部部件垫洋红底的总览
-  manifest.json 裁切框、部件外接框、配准记录、叠回色差
+out/split/<image name>/
+  parts/        00_background … 15_headwear (_R = character right = viewer left)
+  reference/    whole head and both eyes, not split further
+  rear_hair.png rear hair layer and face-base displacement check
+  rear_hair.json occlusion coverage and luminance reference data
+  compare.jpg   source on the left, all parts restacked on the right
+  contact.jpg   overview of all parts on a magenta backdrop
+  manifest.json crop boxes, part bounding boxes, registration records, restack colour difference
 ```
 
-这里只生成起步件。耳朵、口型套件、闭眼、左右手臂独立图层等，按 [47 件规范](../../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md)继续完成。交给 `rigkit` 之前，对最终选中的后发和脸底再次运行离线检查。拆分不改变原图授权。
+This generates starter parts only. Ears, mouth kit, closed eyes, separate left/right arm layers and more are completed per the [47-part spec](../../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md). Before handing off to `rigkit`, run the offline check again on the final rear hair and face base. Splitting does not change the source image licence.
 
-## English
+## Summary
 
 Default first step of the skill's Phase 1. Batch-split the master sheet or finished full-body character art into ~21 registered, full-canvas Live2D starter parts (22 files with the background) with four Nano Banana 3 calls per image (body → face ∥ hair → eyes). Every layer is snapped back with SIFT because the model often returns parts zoomed or shifted; long side locks are continued from the body pass. Set `GEMINI_API_KEY`, install `requirements.txt`, run `python scripts/nb3-batch-split/batch_split.py <image-or-folder> out/split`. Rules and the part-ID mapping: [nb3-batch-split-template.md](../../.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md).

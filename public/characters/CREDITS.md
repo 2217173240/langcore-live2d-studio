@@ -2,7 +2,7 @@
 
 Artwork and layered assets retain the original credits and [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) terms. Studio uses local asset paths and a shared display order. PNGs are unchanged.
 
-胶囊角色可署名用于非商业宣传。商业推广及其他商用须事先取得原作者书面授权。
+Capsule characters may be used with credit for non-commercial promotion. Commercial promotion and other commercial uses require the original creator's prior written permission.
 
 Capsule characters may be used for non-commercial promotion with credit. Commercial promotion and other commercial uses require the original creator’s prior written permission.
 
@@ -21,26 +21,26 @@ Capsule characters may be used for non-commercial promotion with credit. Commerc
 
 ## AI 娘合集 / AI Girls collection
 
-在角色切换面板的「AI 娘合集」标签中选择。17 套社区 AI 拟人立绘由 Nano Banana 3 从原图直接拆成原生透明图层（不抠绿幕），每个包**单独沿用原作者授权**，不套用上方的 CC BY-NC-ND 4.0；详见各包 `LICENSE.md`。原图字节经 [shuaizenge/ai-girls](https://github.com/shuaizenge/ai-girls) 目录 sha256 核验。名称与商标归各自权利人所有，角色为社区拟人设计，不代表厂商官方形象。**均不可商用。**
+Pick them from the "AI Girls" tab of the character picker. The 17 community AI anthropomorphic illustrations were split by Nano Banana 3 directly from the originals into native transparent layers (no green-screen keying). Each pack **keeps its original creator's own terms** instead of the CC BY-NC-ND 4.0 above; see each pack's `LICENSE.md`. Original image bytes were verified by sha256 against the [shuaizenge/ai-girls](https://github.com/shuaizenge/ai-girls) directory. Names and trademarks belong to their respective owners; these are community fan designs, not official vendor representations. **None may be used commercially.**
 
 Pick them from the "AI Girls" tab of the character picker. Each pack keeps its original creator's own terms instead of the CC BY-NC-ND 4.0 above (see each `LICENSE.md`). Names and marks belong to their owners; these are fan designs, not official characters. **No commercial use.**
 
 | Character | Creator | Source | License |
 | --- | --- | --- | --- |
-| [Claude 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-claude) | ZipZipPipe | [Pixiv p2](https://www.pixiv.net/artworks/148186519) | 作者开放分享声明（非商用） · [LICENSE](./ai-claude/LICENSE.md) |
-| [ComfyUI 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-claude-work) | ZipZipPipe | [Pixiv p4](https://www.pixiv.net/artworks/150718881) | 作者开放分享声明（非商用） · [LICENSE](./ai-claude-work/LICENSE.md) |
-| [DeepSeek 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-deepseek) | 上善无形（原角色）· ZipZipPipe（女仆二次设计） | [Pixiv p0](https://www.pixiv.net/artworks/148186519) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) · [LICENSE](./ai-deepseek/LICENSE.md) |
-| [DeepSeek 娘 · 记事本](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-deepseek-memo) | 上善无形（原角色）· ZipZipPipe（女仆二次设计） | [Pixiv p1](https://www.pixiv.net/artworks/148186519) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) · [LICENSE](./ai-deepseek-memo/LICENSE.md) |
-| [DeepSeek 娘 · 短裙](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-deepseek-mini) | 上善无形（原角色）· ZipZipPipe（女仆二次设计） | [Bilibili p7](https://www.bilibili.com/opus/1236803362705375305) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) · [LICENSE](./ai-deepseek-mini/LICENSE.md) |
-| [Gemini 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-gemini) | ZipZipPipe | [Pixiv p4](https://www.pixiv.net/artworks/148186519) | 作者开放分享声明（非商用） · [LICENSE](./ai-gemini/LICENSE.md) |
-| [GLM 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-glm) | ZipZipPipe | [Pixiv p6](https://www.pixiv.net/artworks/148186519) | 作者开放分享声明（非商用） · [LICENSE](./ai-glm/LICENSE.md) |
-| [GPT 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-gpt) | ZipZipPipe | [Pixiv p3](https://www.pixiv.net/artworks/148186519) | 作者开放分享声明（非商用） · [LICENSE](./ai-gpt/LICENSE.md) |
-| [Grok 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-grok) | ZipZipPipe | [Pixiv p7](https://www.pixiv.net/artworks/148186519) | 作者开放分享声明（非商用） · [LICENSE](./ai-grok/LICENSE.md) |
-| [混元娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-hunyuan) | ZipZipPipe | [Pixiv p3](https://www.pixiv.net/artworks/150718881) | 作者开放分享声明（非商用） · [LICENSE](./ai-hunyuan/LICENSE.md) |
-| [Kimi 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-kimi) | ZipZipPipe | [Pixiv p5](https://www.pixiv.net/artworks/148186519) | 作者开放分享声明（非商用） · [LICENSE](./ai-kimi/LICENSE.md) |
-| [Llama 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-llama) | ZipZipPipe | [Pixiv p13](https://www.pixiv.net/artworks/148186519) | 作者开放分享声明（非商用） · [LICENSE](./ai-llama/LICENSE.md) |
-| [Llama 娘 · 插兜](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-llama-cozy) | ZipZipPipe | [Pixiv p14](https://www.pixiv.net/artworks/148186519) | 作者开放分享声明（非商用） · [LICENSE](./ai-llama-cozy/LICENSE.md) |
-| [MiMo 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-mimo) | 甶丶 | [Bilibili](https://www.bilibili.com/opus/1242097128919007239) | CC BY-NC（作者未注明版本） · [LICENSE](./ai-mimo/LICENSE.md) |
-| [MiniMax 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-minimax) | ZipZipPipe | [Pixiv p15](https://www.pixiv.net/artworks/148186519) | 作者开放分享声明（非商用） · [LICENSE](./ai-minimax/LICENSE.md) |
-| [Mistral 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-mistral) | ZipZipPipe | [Pixiv p9](https://www.pixiv.net/artworks/148186519) | 作者开放分享声明（非商用） · [LICENSE](./ai-mistral/LICENSE.md) |
-| [Seedance 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-seed) | ZipZipPipe | [Pixiv p10](https://www.pixiv.net/artworks/148186519) | 作者开放分享声明（非商用） · [LICENSE](./ai-seed/LICENSE.md) |
+| [Claude 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-claude) | ZipZipPipe | [Pixiv p2](https://www.pixiv.net/artworks/148186519) | Author's open sharing statement (non-commercial) · [LICENSE](./ai-claude/LICENSE.md) |
+| [ComfyUI 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-claude-work) | ZipZipPipe | [Pixiv p4](https://www.pixiv.net/artworks/150718881) | Author's open sharing statement (non-commercial) · [LICENSE](./ai-claude-work/LICENSE.md) |
+| [DeepSeek 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-deepseek) | 上善无形 (original character) · ZipZipPipe (maid redesign) | [Pixiv p0](https://www.pixiv.net/artworks/148186519) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) · [LICENSE](./ai-deepseek/LICENSE.md) |
+| [DeepSeek 娘 · 记事本](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-deepseek-memo) | 上善无形 (original character) · ZipZipPipe (maid redesign) | [Pixiv p1](https://www.pixiv.net/artworks/148186519) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) · [LICENSE](./ai-deepseek-memo/LICENSE.md) |
+| [DeepSeek 娘 · 短裙](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-deepseek-mini) | 上善无形 (original character) · ZipZipPipe (maid redesign) | [Bilibili p7](https://www.bilibili.com/opus/1236803362705375305) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) · [LICENSE](./ai-deepseek-mini/LICENSE.md) |
+| [Gemini 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-gemini) | ZipZipPipe | [Pixiv p4](https://www.pixiv.net/artworks/148186519) | Author's open sharing statement (non-commercial) · [LICENSE](./ai-gemini/LICENSE.md) |
+| [GLM 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-glm) | ZipZipPipe | [Pixiv p6](https://www.pixiv.net/artworks/148186519) | Author's open sharing statement (non-commercial) · [LICENSE](./ai-glm/LICENSE.md) |
+| [GPT 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-gpt) | ZipZipPipe | [Pixiv p3](https://www.pixiv.net/artworks/148186519) | Author's open sharing statement (non-commercial) · [LICENSE](./ai-gpt/LICENSE.md) |
+| [Grok 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-grok) | ZipZipPipe | [Pixiv p7](https://www.pixiv.net/artworks/148186519) | Author's open sharing statement (non-commercial) · [LICENSE](./ai-grok/LICENSE.md) |
+| [混元娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-hunyuan) | ZipZipPipe | [Pixiv p3](https://www.pixiv.net/artworks/150718881) | Author's open sharing statement (non-commercial) · [LICENSE](./ai-hunyuan/LICENSE.md) |
+| [Kimi 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-kimi) | ZipZipPipe | [Pixiv p5](https://www.pixiv.net/artworks/148186519) | Author's open sharing statement (non-commercial) · [LICENSE](./ai-kimi/LICENSE.md) |
+| [Llama 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-llama) | ZipZipPipe | [Pixiv p13](https://www.pixiv.net/artworks/148186519) | Author's open sharing statement (non-commercial) · [LICENSE](./ai-llama/LICENSE.md) |
+| [Llama 娘 · 插兜](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-llama-cozy) | ZipZipPipe | [Pixiv p14](https://www.pixiv.net/artworks/148186519) | Author's open sharing statement (non-commercial) · [LICENSE](./ai-llama-cozy/LICENSE.md) |
+| [MiMo 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-mimo) | 甶丶 | [Bilibili](https://www.bilibili.com/opus/1242097128919007239) | CC BY-NC (version not specified by the author) · [LICENSE](./ai-mimo/LICENSE.md) |
+| [MiniMax 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-minimax) | ZipZipPipe | [Pixiv p15](https://www.pixiv.net/artworks/148186519) | Author's open sharing statement (non-commercial) · [LICENSE](./ai-minimax/LICENSE.md) |
+| [Mistral 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-mistral) | ZipZipPipe | [Pixiv p9](https://www.pixiv.net/artworks/148186519) | Author's open sharing statement (non-commercial) · [LICENSE](./ai-mistral/LICENSE.md) |
+| [Seedance 娘](https://langcore-live2d-studio.togetherconsider.workers.dev/?char=ai-seed) | ZipZipPipe | [Pixiv p10](https://www.pixiv.net/artworks/148186519) | Author's open sharing statement (non-commercial) · [LICENSE](./ai-seed/LICENSE.md) |

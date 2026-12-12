@@ -27,7 +27,7 @@ jobs:
 
             if (numbers.length === 0) {
               core.setFailed(
-                'Every PR must reference an Issue with Fixes #N / Closes #N / Resolves #N. Open an issue first. 每个 PR 必须先有 Issue，并用 Fixes #编号 关联。'
+                'Every PR must reference an Issue with Fixes #N / Closes #N / Resolves #N. Open an issue first.'
               );
               return;
             }

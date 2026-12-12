@@ -323,7 +323,7 @@ export function parseRigManifest(
     return meta;
   });
 
-  // 绑定目标可以排在源部件之后，需在读取全部部件后再检查。
+  // Grip targets may come after the source part, so check them after all parts are read.
   for (const source of parts) {
     const { grip } = source;
     if (!grip) continue;

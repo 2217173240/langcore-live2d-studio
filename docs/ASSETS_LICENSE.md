@@ -1,4 +1,4 @@
-# Assets & Media License / 美术与模型资产协议
+# Assets & Media License
 
 Copyright (c) 2026 Misakago / LangCore Live2D Studio Contributors. All Rights Reserved where applicable.
 
@@ -16,9 +16,9 @@ This repository uses a **Dual-Scope Licensing Model** that separates **Source Co
 | Player or renderer, including a browser build | The Studio code is AGPL-3.0-only. Keep the license, copyright and warranty notices. For source copies follow [§§4–5](../LICENSE#L183-L232). For compiled or bundled code, provide [Corresponding Source](../LICENSE#L100-L140) for the exact build under [§6](../LICENSE#L233-L277), including the source and scripts needed to build and install it. For a download, one option is equivalent access to that source alongside the build at no extra charge. This applies to unmodified builds too. |
 | Modified runtime or hosted Studio | Distribute covered modifications under the AGPL with change notices and dates. For a modified version supporting remote interaction, prominently offer all remote users free network access to the complete corresponding source of the running version under [§13](../LICENSE#L540-L549). A link to an unrelated upstream revision cannot supply local changes. |
 
-**自己的角色可以接单或开收益直播吗？** 就本项目协议而言，如果画稿、拆件和新建绑定数据的权利都由你掌握，交付物中没有使用仓库自带美术、绑定数据或程序代码，你可以自行约定这些原创文件的许可与收费方式。在本机使用 `public/characters/<id>/` 目录不会自动改变许可。第三方素材及服务条款需单独核对。
+**Can I take commissions or run a monetized stream with my own character?** As far as this project's licenses are concerned, if you control the rights to the artwork, the parts and the new rig data, and the deliverable uses none of the repository's bundled artwork, rig data or code, you are free to set the license and pricing of these original files. Using the `public/characters/<id>/` directory on your own machine does not change the license automatically. Third-party assets and terms of service must be checked separately.
 
-独立包请自附授权。申请内置胶囊须按申请表确认署名和分发范围。交付完整导出 ZIP 时请保留辅助脚本、说明和随附的代码许可。若交付播放器或引擎，请按上表提供对应版本源码和构建脚本。修改版提供网络交互时，须向远程用户显著提供免费获取对应源码的入口。
+Independent packs should include their own license. Capsule submissions must confirm credit and distribution scope in the application form. When delivering a complete export ZIP, keep the helper scripts, instructions and bundled code license. If you deliver a player or engine, provide the source code and build scripts for that version as described in the table above. A modified version that offers network interaction must prominently offer remote users free access to the corresponding source.
 
 ---
 
@@ -38,23 +38,23 @@ The following assets **shipped in this repository** are licensed separately unde
 - `public/model/parts/**` (character layered PNG parts)
 - `public/model/rig.json` (character-specific rig configuration)
 - `public/characters/**` (standalone character pack layered PNG parts, portraits, and `rig.json` manifests, unless explicitly marked otherwise inside that character pack directory). See [community credits](../public/characters/CREDITS.md)
-  - **AI Girls collection / AI 娘合集**. The [originals](../artwork/ai-girls/README.md) and each corresponding pack in `public/characters/ai-*/` follow the creator terms in the individual `LICENSE.md` files. DeepSeek uses CC BY-NC-SA 4.0. MiMo uses the author's CC BY-NC declaration without a specified version. Other ZipZipPipe illustrations follow the author's sharing statement. See the [credits and sources](../public/characters/CREDITS.md#ai-娘合集--ai-girls-collection).
+  - **AI Girls collection**. The [originals](../artwork/ai-girls/README.md) and each corresponding pack in `public/characters/ai-*/` follow the creator terms in the individual `LICENSE.md` files. DeepSeek uses CC BY-NC-SA 4.0. MiMo uses the author's CC BY-NC declaration without a specified version. Other ZipZipPipe illustrations follow the author's sharing statement. See the [credits and sources](../public/characters/CREDITS.md#ai-娘合集--ai-girls-collection).
 - `docs/hero-banner.jpg`, `docs/demo-preview.gif`, `docs/studio-desktop.png`, `docs/studio-mobile.png`
 - Any future community/official character showcase assets placed under `presets/**` or `gallery/**` (unless explicitly marked otherwise inside that preset directory)
 
-**For CC BY-NC-ND assets / 适用于 CC BY-NC-ND 素材**
-- ✅ **Allowed / 允许**：Personal learning, non-commercial research, local testing, and sharing with attribution (个人学习、非商业研究、本地运行测试与署名展示).
-- ❌ **Not Allowed / 禁止**：Using the included character designs, layered PNGs, or brand showcase images in commercial products, paid SaaS offerings, merchandise, or redistributing modified character art without explicit written permission (未经书面授权，禁止将仓库内角色立绘、拆分层素材或演示图用于任何商业产品、收费 SaaS、周边售卖或分发修改后的角色美术).
+**For CC BY-NC-ND assets**
+- ✅ **Allowed**: Personal learning, non-commercial research, local testing, and sharing with attribution.
+- ❌ **Not Allowed**: Using the included character designs, layered PNGs, or brand showcase images in commercial products, paid SaaS offerings, merchandise, or redistributing modified character art without explicit written permission.
 
 ---
 
-## Character capsule promotion / 角色胶囊宣传授权
+## Character Capsule Promotion
 
-**非商业宣传**可使用胶囊角色，例如在项目介绍、社交媒体帖子或演示视频中展示角色。请按角色包的许可保留原作者署名、来源和许可链接，遵守禁止分发改编作品等条款。
+**Non-commercial promotion** may use capsule characters, for example showing them in project introductions, social media posts or demo videos. Keep the original creator's credit, source and license link as required by the pack license, and follow terms such as the ban on distributing adaptations.
 
-**商业使用**须事先取得原作者针对该用途的书面授权，包括商业广告、付费推广、商业产品和周边销售。若相关权利由其他权利人持有，还须取得其许可。收录角色、批准投稿或取得代码商用许可均不代表获得角色商用授权。
+**Commercial use** requires prior written authorization from the original creator for that specific use, including commercial advertising, paid promotion, commercial products and merchandise sales. If the rights are held by other rights holders, their permission is required as well. Including a character, approving a submission or obtaining a commercial code license does not grant commercial rights to the character.
 
-请通过[角色署名与投稿记录](../public/characters/CREDITS.md)查找原作者。已收录角色仍按各角色包原有授权使用。
+Use the [character credits and submission record](../public/characters/CREDITS.md) to find the original creator. Included characters are still used under the terms of their character pack.
 
 **Non-commercial promotion** may feature capsule characters in project introductions, social posts and demo videos. Credit the original creator, link to the source and license, and follow the pack terms, including the restriction on sharing adaptations.
 

@@ -31,12 +31,12 @@ const browser = await chromium.launch({
 ### Mandatory Verification Matrix
 1. **Desktop `1440×900` (`deviceScaleFactor: 1`)**:
    - Neutral idle pose (verify full framing, crisp chrome, zero logo/clutter)
-   - Expression presets (`开心`, `俏皮眨眼`, `星芒惊喜`, `鼓腮害羞`) + AIUEO vowels
+   - Expression presets (`Happy`, `Amused`, `Starry / Wow`, `Pout / Shy`) + AIUEO vowels
    - Combined head/body tilt (`AngleX ±18°, AngleY ±12°, BodyAngleZ ±10°`) — verify zero head-neck detachment and zero diagonal eye shearing
 2. **Mobile `390×844` (`deviceScaleFactor: 2, isMobile: true, hasTouch: true`)**:
    - Home view (character full body + floating mode pill + 5-tab dock)
-   - `表情` sheet open (verify ahoge & cat ears stay clear of the top bar; face sits centered above the sheet)
-   - Dark mode + `面捕` sheet idle (verify zero empty PiP card overlapping the character)
+   - `Expressions` sheet open (verify ahoge & cat ears stay clear of the top bar; face sits centered above the sheet)
+   - Dark mode + `Face tracking` sheet idle (verify zero empty PiP card overlapping the character)
    - Active mock tracking in Privacy Mode (verify compact top-right landmarks PiP + `30 FPS` + `YAW/PITCH/ROLL` telemetry)
 3. **Hard Pass Criteria**:
    - `pageerror === 0`, `console.error === 0`, failed network requests (`status >= 400`) === `0`.

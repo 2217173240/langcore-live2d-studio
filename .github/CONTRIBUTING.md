@@ -1,8 +1,8 @@
-# Contributing · 贡献指南
+# Contributing
 
-English, 中文, 한국어, and 日本語 below. PRs that skip an Issue are rejected by CI.
+English, 한국어, and 日本語 below. PRs that skip an Issue are rejected by CI.
 
-先开 Issue，再用 `Fixes #编号` 开 PR。没有 Issue 的 PR 会被 GitHub Actions 关掉检查。
+Open an Issue first, then open a PR with `Fixes #<number>`. PRs without an Issue fail the GitHub Actions check.
 
 ## 1. Talk first
 
@@ -65,7 +65,7 @@ For example, a head-direction button that sets existing X/Y parameters belongs i
 
 Review binary sizes with `git diff --cached --stat` before committing. Explain any large additions in the PR. This is a review guideline. There is no new CI size gate, Git LFS setup or history migration. A fresh checkout needs real runtime files for offline builds.
 
-中文速查：界面控件在 Studio 层处理，参数含义或变形逻辑变化才涉及引擎。离线拆件工具与网页运行时分开。新演示视频优先链接到发布附件或原帖，仓库保留小封面。角色运行素材、MediaPipe 模型与 WASM 保留在普通 Git 中。
+Quick reference: UI controls are handled in the Studio layer; only changes to parameter meaning or deformation logic involve the engine. The offline part-splitting tools are separate from the web runtime. Prefer linking new demo videos to release attachments or the original post, and keep a small poster in the repo. Character runtime assets, MediaPipe models and WASM stay in ordinary Git.
 
 ## 4. Review bar
 
@@ -154,6 +154,6 @@ npm run dev
 npm run check:packs
 ```
 
-## 行为守则
+## Code of Conduct
 
 See [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md). Security reports: [SECURITY.md](./SECURITY.md).

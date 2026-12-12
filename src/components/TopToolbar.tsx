@@ -58,7 +58,7 @@ interface TopToolbarProps {
   onCopyShareUrl: () => void;
   holoCardOpen?: boolean;
   onToggleHoloCard?: () => void;
-  /** 语核酱 SAR 3D card overlay (src/sarCard). */
+  /** LangCore SAR 3D card overlay (src/sarCard). */
   sarCardOpen?: boolean;
   onToggleSarCard?: () => void;
   petBridgeAvailable?: boolean;

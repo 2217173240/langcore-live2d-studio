@@ -1,4 +1,4 @@
-# Studio export notices / 导出包许可说明
+# Studio export notices / Export package license notice
 
 The Studio helper source and instructions in this ZIP come from [LangCore Live2D Studio](https://github.com/Misakago/langcore-live2d-studio).
 
@@ -8,4 +8,4 @@ Keep `get-vts-kit.py`, `AGENTS.md`, `CLAUDE.md`, the Studio instructions in `PRO
 
 The creator supplies the terms for original artwork and rig data separately. Check the [character credits](https://github.com/Misakago/langcore-live2d-studio/blob/main/public/characters/CREDITS.md) if the export uses a bundled character. Exporting a PSD or ZIP grants no additional rights to that artwork.
 
-完整转交此 ZIP 时，请保留辅助脚本、说明文件、此声明与随附的 AGPL 许可文本。单独下载的转换工具按其自身协议使用。原创角色的美术与绑定数据由权利人另附授权。仓库内置角色请核对各角色的许可，导出操作不会扩大原有授权范围。
+When passing this ZIP on in full, keep the helper scripts, the instruction files, this notice and the bundled AGPL license text. The separately downloaded conversion kit is governed by its own terms. The artwork and rig data of original characters are licensed separately by the rights holder. For characters bundled in the repository, check each character's license; exporting does not extend the original license.

@@ -219,7 +219,7 @@ const ENGINE_ITEMS: Array<{ id: SpeechEngineId; labelKey: 'engineBrowser' | 'eng
 
 interface CloudVoicePreset {
   name: string;
-  /** 仅中文界面展示的音色描述 */
+  /** Voice description shown in the Chinese UI only */
   labelZh?: string;
 }
 
@@ -229,13 +229,13 @@ interface CloudProvider {
   baseUrl: string;
   models: string[];
   defaultModel: string;
-  /** 音色 id 是否需要加模型名前缀（硅基流动要求 `模型名:音色名`） */
+  /** Whether the voice id needs a model-name prefix (SiliconFlow expects `model:voice`) */
   prefixWithModel?: boolean;
   englishOnly?: boolean;
   voices: CloudVoicePreset[];
 }
 
-/** 常见 OpenAI 兼容 TTS 服务商及其内置音色（2026-12 核对官方文档） */
+/** Common OpenAI-compatible TTS providers and their built-in voices (checked against official docs 2026-12) */
 const CLOUD_PROVIDERS: CloudProvider[] = [
   {
     id: 'openai',
@@ -261,7 +261,7 @@ const CLOUD_PROVIDERS: CloudProvider[] = [
   },
   {
     id: 'siliconflow',
-    label: '硅基流动',
+    label: 'SiliconFlow',
     baseUrl: 'https://api.siliconflow.cn/v1',
     models: ['FunAudioLLM/CosyVoice2-0.5B', 'fnlp/MOSS-TTSD-v0.5'],
     defaultModel: 'FunAudioLLM/CosyVoice2-0.5B',
@@ -306,7 +306,7 @@ function cloudVoiceId(provider: CloudProvider, model: string, name: string): str
   return provider.prefixWithModel ? `${model.trim() || provider.defaultModel}:${name}` : name;
 }
 
-/** 供移动端 Dock / 抽屉标题复用同一份文案 */
+/** Shares one copy of the strings with the mobile dock / sheet titles */
 export function useSpeechDict(): SpeechDict {
   const { locale } = useI18n();
   return DICT[locale];
@@ -317,7 +317,7 @@ const inputStyle: React.CSSProperties = {
   color: 'var(--md-sys-color-on-surface)',
 };
 
-/** 语音设置块：与朗读输入框一起放在「说话」页签 / 抽屉里 */
+/** Voice settings block: sits with the readout input in the Speak tab / sheet */
 export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => void }> = ({
   onPickSample,
 }) => {

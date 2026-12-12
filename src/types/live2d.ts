@@ -363,7 +363,7 @@ export function createDefaultParams(): ParamValues {
 }
 
 export const VOWEL_PRESETS: VowelPreset[] = [
-  { id: 'REST', label: '闭', kana: '–', params: { ParamMouthOpenY: 0, ParamMouthForm: 0.25, ParamMouthFunnel: 0, ParamMouthPucker: 0, ParamMouthX: 0 } },
+  { id: 'REST', label: 'Rest', kana: '–', params: { ParamMouthOpenY: 0, ParamMouthForm: 0.25, ParamMouthFunnel: 0, ParamMouthPucker: 0, ParamMouthX: 0 } },
   { id: 'A', label: 'A', kana: 'あ', params: { ParamMouthOpenY: 0.95, ParamMouthForm: 0.45, ParamMouthFunnel: 0.15, ParamMouthPucker: 0, ParamMouthX: 0 } },
   { id: 'I', label: 'I', kana: 'い', params: { ParamMouthOpenY: 0.34, ParamMouthForm: 1.0, ParamMouthFunnel: 0, ParamMouthPucker: 0, ParamMouthX: 0 } },
   { id: 'U', label: 'U', kana: 'う', params: { ParamMouthOpenY: 0.42, ParamMouthForm: -0.45, ParamMouthFunnel: 0.55, ParamMouthPucker: 0.92, ParamMouthX: 0 } },
@@ -377,7 +377,7 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
     name: 'Neutral',
     nameZh: '默认',
     accent: '#2E66E5',
-    description: '标准 Live2D 中性待机表情',
+    description: 'Standard neutral Live2D idle expression',
     params: {
       ParamEyeLOpen: 1,
       ParamEyeROpen: 1,
@@ -405,7 +405,7 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
     name: 'Happy',
     nameZh: '开心',
     accent: '#3BA0F2',
-    description: '元气开口笑 · 设定集 HAPPY',
+    description: 'Cheerful open smile · art book HAPPY',
     params: {
       ParamEyeLOpen: 0.94,
       ParamEyeROpen: 0.94,
@@ -433,7 +433,7 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
     name: 'Focused',
     nameZh: '专注',
     accent: '#1D2C59',
-    description: '冷静思索 · 设定集 FOCUSED',
+    description: 'Calm and thoughtful · art book FOCUSED',
     params: {
       ParamEyeLOpen: 0.82,
       ParamEyeROpen: 0.82,
@@ -461,7 +461,7 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
     name: 'Amused',
     nameZh: '俏皮眨眼',
     accent: '#6EF24C',
-    description: '单眼 Wink + 歪嘴俏皮笑 · AMUSED',
+    description: 'Single-eye wink + playful crooked smile · AMUSED',
     params: {
       ParamEyeLOpen: 0.0,
       ParamEyeROpen: 1.02,
@@ -489,7 +489,7 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
     name: 'Sleepy',
     nameZh: '困倦',
     accent: '#7E93BE',
-    description: '轻闭双眼微张嘴 · SLEEPY',
+    description: 'Eyes gently closed, mouth slightly open · SLEEPY',
     params: {
       ParamEyeLOpen: 0.0,
       ParamEyeROpen: 0.0,
@@ -517,7 +517,7 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
     name: 'Pout / Shy',
     nameZh: '鼓腮害羞',
     accent: '#F472B6',
-    description: '脸颊鼓起 + 泛红害羞嘟嘴',
+    description: 'Puffed cheeks + blushing shy pout',
     params: {
       ParamEyeLOpen: 0.92,
       ParamEyeROpen: 0.92,
@@ -545,7 +545,7 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
     name: 'Starry / Wow',
     nameZh: '星芒惊喜',
     accent: '#5FD3F3',
-    description: '语核四芒星亮眼 + 圆唇 O 型 + 猫耳高亮',
+    description: 'LangCore four-point star eyes + round O mouth + glowing cat ears',
     params: {
       ParamEyeLOpen: 1.22,
       ParamEyeROpen: 1.22,
@@ -573,7 +573,7 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
     name: 'Smug',
     nameZh: '得意坏笑',
     accent: '#A78BFA',
-    description: '半眯眼 + 歪嘴自信笑',
+    description: 'Half-lidded eyes + confident crooked smile',
     params: {
       ParamEyeLOpen: 0.72,
       ParamEyeROpen: 0.66,

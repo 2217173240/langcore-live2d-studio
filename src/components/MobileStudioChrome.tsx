@@ -131,21 +131,21 @@ interface MobileStudioChromeProps {
 }
 
 const MODE_ITEMS: Array<{ id: TrackingMode; label: string; icon: React.ReactNode }> = [
-  { id: 'cursor', label: '跟随', icon: <Hand className="w-3.5 h-3.5" /> },
-  { id: 'gyro', label: '重力', icon: <Compass className="w-3.5 h-3.5" /> },
-  { id: 'demo', label: '演示', icon: <Sparkles className="w-3.5 h-3.5" /> },
-  { id: 'webcam', label: '面捕', icon: <Video className="w-3.5 h-3.5" /> },
-  { id: 'manual', label: '手动', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
+  { id: 'cursor', label: 'Follow', icon: <Hand className="w-3.5 h-3.5" /> },
+  { id: 'gyro', label: 'Gyro', icon: <Compass className="w-3.5 h-3.5" /> },
+  { id: 'demo', label: 'Demo', icon: <Sparkles className="w-3.5 h-3.5" /> },
+  { id: 'webcam', label: 'Face tracking', icon: <Video className="w-3.5 h-3.5" /> },
+  { id: 'manual', label: 'Manual', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
 ];
 
 
 const PARAM_GROUPS: Array<{ id: ParamGroupId; title: string }> = [
-  { id: 'head', title: '头部' },
-  { id: 'eyes', title: '眼部' },
-  { id: 'mouth', title: '口部' },
-  { id: 'brows', title: '眉毛' },
-  { id: 'body', title: '身体' },
-  { id: 'physics', title: '物理' },
+  { id: 'head', title: 'Head' },
+  { id: 'eyes', title: 'Eyes' },
+  { id: 'mouth', title: 'Mouth' },
+  { id: 'brows', title: 'Brows' },
+  { id: 'body', title: 'Body' },
+  { id: 'physics', title: 'Physics' },
 ];
 
 const DOCK_TABS: Array<{ id: Exclude<MobileSheetId, null>; icon: React.ReactNode }> = [
@@ -875,7 +875,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
               </div>
             )}
 
-            {/* TAB: Speech (TTS 朗读 + 口型同步) */}
+            {/* TAB: Speech (TTS read-aloud + lip sync) */}
             {activeSheet === 'speech' && <SpeechPanel />}
 
             {/* TAB: Parameters (Categorized horizontal pills for fast thumb navigation) */}

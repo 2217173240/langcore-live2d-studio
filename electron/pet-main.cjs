@@ -400,23 +400,23 @@ function buildPetContextMenu() {
 
   return Menu.buildFromTemplate([
     {
-      label: trayState.visible ? '隐藏桌宠' : '显示桌宠',
+      label: trayState.visible ? 'Hide Pet' : 'Show Pet',
       click: () => setWindowVisible(!trayState.visible),
     },
     { type: 'separator' },
     {
-      label: '摄像头面捕',
+      label: 'Webcam Face Tracking',
       type: 'checkbox',
       checked: Boolean(trayState.webcamActive),
       click: () => sendMainAction({ type: 'toggle-webcam' }),
     },
     {
-      label: '校准面捕直视',
+      label: 'Calibrate Face Tracking',
       enabled: Boolean(trayState.webcamActive),
       click: () => sendMainAction({ type: 'calibrate' }),
     },
     {
-      label: '麦克风口型',
+      label: 'Microphone Lip Sync',
       type: 'checkbox',
       checked: Boolean(trayState.audioActive),
       click: () => sendMainAction({ type: 'toggle-audio' }),
@@ -425,24 +425,24 @@ function buildPetContextMenu() {
     ...(hasMultipleCharacters
       ? [
           {
-            label: '切换角色',
+            label: 'Switch Character',
             submenu: characterItems,
           },
         ]
       : []),
     {
-      label: '鼠标穿透 (Ctrl + 左键)',
+      label: 'Click-Through (Ctrl + Left Click)',
       type: 'checkbox',
       checked: Boolean(trayState.clickThroughLocked),
       click: () => setClickThroughLocked(!trayState.clickThroughLocked),
     },
     {
-      label: '重置位置与大小',
+      label: 'Reset Size & Position',
       click: () => resetWindowBounds(),
     },
     { type: 'separator' },
     {
-      label: '召回并关闭桌宠',
+      label: 'Recall and Close Pet',
       click: () => gracefulQuit(),
     },
   ]);

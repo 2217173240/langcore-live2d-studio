@@ -670,9 +670,9 @@ export function PetApp() {
         setClickThroughLocked(action.locked);
         if (action.locked) {
           setHovered(false);
-          showPetToast('已开启穿透 · Ctrl+左键解锁');
+          showPetToast('Click-through on · Ctrl+click to unlock');
         } else {
-          showPetToast('已解除穿透 · 可拖动/右键菜单');
+          showPetToast('Click-through off · drag or right-click menu');
         }
       } else if (action.type === 'visibility-changed') {
         if (!action.visible) {
@@ -964,7 +964,7 @@ export function PetApp() {
   };
 
   const showResizeGrip = hovered && !clickThroughLocked && !loading;
-  const badgeText = ctrlUnlockReady ? 'Ctrl + 左键 解锁穿透' : petToast;
+  const badgeText = ctrlUnlockReady ? 'Ctrl + click to unlock click-through' : petToast;
 
   return (
     <div

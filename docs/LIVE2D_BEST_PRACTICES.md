@@ -1,31 +1,31 @@
-# 商用级 Live2D 制作最佳实践与 Web 开源架构指南（语核酱 LangCore v2）
+# Commercial-Grade Live2D Production Best Practices and Web Open-Source Architecture Guide (LangCore v2)
 
-本文档汇总了 Live2D Cubism 官方文档、一线商用 VTuber 绑定师工作流（VBridger / 果冻眼 / AIUEO 口型图表 / Physics3 多段摆锤）以及 Web 端开源 2.5D 网格变形技术栈（Inochi2D / WebGL2 Bézier FFD）的深度调研结论，并全部落地到本工程的 **38 拆件商用级 语核酱 Live2D Studio** 中。
-
----
-
-## 一、Live2D 官方 PSD 拆件（パーツ分け）与商用级精细度标准
-
-### 1. 面部精细拆件（商用级核心竞争力）
-| 区域 | 官方/商用拆分层次 | 关键绑定原理 |
-|---|---|---|
-| **脸部与双耳** | `face_base`（无耳脸模）+ `ear_L/R`（独立左右耳）+ `nose`（独立鼻尖） | 头部左右转（`AngleX`）时，双耳做**反向景深视差**躲到脸颊后方，鼻尖做 **`+1.24` 最高正视差**，瞬间建立立体 2.5D 体积感 |
-| **果冻眼 7 层结构（每眼）** | `sclera`（眼白蒙版）→ `iris`（虹膜本体）→ `highlight_sub`（青光次高光）→ `highlight_main`（主高光）→ `lashes_lower`（下睫毛）→ `lashes_upper`（上睫毛）→ `crease`（双眼皮褶皱）+ `closed`（微笑闭眼） | 眼白作为 **WebGL2 Hardware Stencil Mask**；主/次高光绑定独立低阻尼 **Eye Jelly 液态物理**，眼球停稳后微幅回弹；上睫毛用 **三次贝塞尔路径变形** + 外眼角尾端微颤物理；双眼皮随睁大抬升、闭眼折叠 |
-| **AIUEO + VBridger 5 层口腔** | `mouth_cavity`（口腔内壁蒙版）→ `mouth_tongue`（舌头）→ `mouth_teeth`（上排牙齿）→ `mouth_lip_open`（张口唇线）+ `mouth_closed`（闭口唇线） | `mouth_cavity` 作为硬件 Stencil 蒙版裁剪牙齿与舌头；支持 `OpenY / Form / Funnel(O) / Pucker(U) / MouthX(歪笑) / CheekPuff(鼓腮)` 全套 VBridger 扩展参数 |
-| **眉毛** | `brow_L` / `brow_R` | 支持 `Y`（上下）、`Angle`（倾角）、`Form`（三次贝塞尔拱起/皱眉）三维度曲线变形 |
-
-### 2. 头发、服饰与配饰拆件
-- **头发与头饰**：`back_hair`（三段耦合摆锤 S 波浪）+ `front_hair`（前刘海 + 独立三段摆锤双侧发）+ `ahoge`（独立高弹呆毛）+ `cat_ear_L/R`（独立机械猫耳弹簧 + 着色器青绿霓虹 LED 发光）。
-- **身体与服饰**：`arm_L/R`（独立肩关节双臂与机能蓬蓬袖，自然藏于外套肩领之后）+ `body`（22×26 多区权重网格：胸腔呼吸、百褶裙摆二段布料摆动与外扩、腰包与蓝牌独立惯性）+ `ribbon_L/R`（独立垂坠机能飘带三段鞭梢物理）+ `neck_shadow`（随低头/转头动态偏移加深的颈部下颌阴影）。
+This document summarizes in-depth research from the official Live2D Cubism documentation, the workflows of professional commercial VTuber riggers (VBridger / Jelly Eye / AIUEO mouth charts / Physics3 multi-stage pendulums) and the open-source web 2.5D mesh deformation stack (Inochi2D / WebGL2 Bézier FFD), all applied to this project's **38-part commercial-grade LangCore Live2D Studio**.
 
 ---
 
-## 二、脱离 Live2D 官方 SDK 的 Web 端 2.5D 最佳实践技术栈
+## 1. Live2D Official PSD Parting (パーツ分け) and Commercial-Grade Detail Standards
 
-| 模块 | 业界开源参考方案 | 本工程实现 |
+### 1. Fine Facial Parting (the core of commercial competitiveness)
+| Area | Official/commercial layer split | Key rigging principle |
 |---|---|---|
-| **开源 2.5D 傀儡架构参考** | **Inochi2D / Inox2D** (Rust + WASM + WebGL2)、`@ikijs/engine` | 自研零闭源依赖 **TypeScript + WebGL2** 引擎（无 Cubism 商业授权限制） |
-| **曲面与路径变形数学** | Live2D Warp Deformer（Bernstein 多项式曲面 FFD）& Path Deformer | `src/engine/bezierWarp.ts`：4×4 **三次贝塞尔曲面变形器**（脸颊鼓腮、下颌微张、后发 S 波）+ 1D **三次贝塞尔路径变形器**（睫毛/眉毛/嘴唇） |
-| **硬件裁剪蒙版** | Live2D Clipping ID / Inochi2D Dynamic Masking | WebGL2 **Hardware Stencil Buffer**（眼白裁剪虹膜与高光、口腔内壁裁剪牙齿与舌头） |
-| **多段摆锤物理** | Live2D Cubism **Physics3**（多级联摆锤 ODE） | `MultiPendulumChain`（10 组耦合多段摆锤：发丝中/尾二段级联滞后、果冻眼 XY 晃动、睫毛微颤、裙摆、飘带、呆毛） |
-| **实时高精度面捕** | **VBridger** ARKit 52 + **One-Euro Filter**（CHI 2012 自适应低通滤波） | MediaPipe Face Landmarker（GPU Delegate）52 项 Blendshape + 逐通道 **One-Euro Filter**（静止零抖动、急转零延迟）+ 麦克风音频口型 |
+| **Face and both ears** | `face_base` (earless face model) + `ear_L/R` (separate left/right ears) + `nose` (separate nose tip) | When the head turns left/right (`AngleX`), both ears use **inverse depth parallax** to hide behind the cheeks, and the nose tip gets the **highest positive parallax at `+1.24`**, instantly creating a solid 2.5D sense of volume |
+| **Jelly Eye 7-layer structure (per eye)** | `sclera` (sclera mask) → `iris` (iris body) → `highlight_sub` (cyan secondary highlight) → `highlight_main` (main highlight) → `lashes_lower` (lower lashes) → `lashes_upper` (upper lashes) → `crease` (eyelid crease) + `closed` (smiling closed eye) | The sclera acts as a **WebGL2 Hardware Stencil Mask**; the main/secondary highlights are bound to independent low-damping **Eye Jelly liquid physics** that rebound slightly after the eyeball settles; the upper lashes use **cubic Bézier path deformation** plus micro-tremor physics at the outer corner; the crease lifts as the eye opens and folds when it closes |
+| **AIUEO + VBridger 5-layer mouth** | `mouth_cavity` (inner mouth mask) → `mouth_tongue` (tongue) → `mouth_teeth` (upper teeth) → `mouth_lip_open` (open lip line) + `mouth_closed` (closed lip line) | `mouth_cavity` acts as a hardware stencil mask clipping the teeth and tongue; supports the full VBridger extension set `OpenY / Form / Funnel(O) / Pucker(U) / MouthX(lopsided smile) / CheekPuff(puffed cheek)` |
+| **Eyebrows** | `brow_L` / `brow_R` | Three-dimensional curve deformation via `Y` (up/down), `Angle` (tilt) and `Form` (cubic Bézier arch/frown) |
+
+### 2. Hair, Clothing and Accessory Parting
+- **Hair and headwear**: `back_hair` (three-stage coupled pendulum S-wave) + `front_hair` (front bangs + independent three-stage pendulum side hair) + `ahoge` (independent high-elasticity ahoge) + `cat_ear_L/R` (independent mechanical cat-ear springs + shader-driven cyan-green neon LED glow).
+- **Body and clothing**: `arm_L/R` (arms with independent shoulder joints and techwear puff sleeves, naturally tucked behind the jacket's shoulder collar) + `body` (22×26 multi-region weight mesh: chest breathing, two-stage pleated skirt cloth swing and flare, independent inertia for the waist bag and blue badge) + `ribbon_L/R` (independent hanging techwear ribbons with three-stage whip-tip physics) + `neck_shadow` (neck and jaw shadow that shifts and deepens dynamically as you look down or turn your head).
+
+---
+
+## 2. Web-Side 2.5D Best-Practice Stack Without the Official Live2D SDK
+
+| Module | Industry open-source reference | Implementation in this project |
+|---|---|---|
+| **Open-source 2.5D puppet architecture reference** | **Inochi2D / Inox2D** (Rust + WASM + WebGL2), `@ikijs/engine` | In-house **TypeScript + WebGL2** engine with zero closed-source dependencies (no Cubism commercial licensing restrictions) |
+| **Surface and path deformation math** | Live2D Warp Deformer (Bernstein polynomial surface FFD) & Path Deformer | `src/engine/bezierWarp.ts`: 4×4 **cubic Bézier surface deformer** (cheek puff, slight jaw open, back-hair S-wave) + 1D **cubic Bézier path deformer** (lashes/eyebrows/lips) |
+| **Hardware clipping mask** | Live2D Clipping ID / Inochi2D Dynamic Masking | WebGL2 **Hardware Stencil Buffer** (sclera clips the iris and highlights, inner mouth clips the teeth and tongue) |
+| **Multi-stage pendulum physics** | Live2D Cubism **Physics3** (multi-cascade pendulum ODE) | `MultiPendulumChain` (10 coupled multi-stage pendulums: mid/tail hair two-stage cascade lag, jelly-eye XY sway, lash micro-tremor, skirt, ribbons, ahoge) |
+| **Real-time high-precision face capture** | **VBridger** ARKit 52 + **One-Euro Filter** (CHI 2012 adaptive low-pass filter) | MediaPipe Face Landmarker (GPU Delegate) 52 blendshapes + per-channel **One-Euro Filter** (zero jitter at rest, zero lag on fast turns) + microphone audio lip-sync |
