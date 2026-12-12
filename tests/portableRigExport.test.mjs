@@ -73,7 +73,8 @@ test('unready, expired or invalid inputs fail closed and remote validation remai
   await assert.rejects(snapshotRig(base, ready, [draftItem]));
   const invalid = URL.createObjectURL(new Blob([readFileSync(source('public/model/rig.json'))], { type: 'image/png' }));
   t.after(() => URL.revokeObjectURL(invalid));
-  for (const src of [invalid, 'file:///invalid.png', 'javascript:void(0)', 'data:text/plain,invalid', '/api/accessories/../../image']) {
+  const localFile = source('public/model/parts/cat_ear_L.png').href;
+  for (const src of [invalid, localFile, 'javascript:void(0)', 'data:text/plain,invalid', '/api/accessories/../../image']) {
     const worn = [{ ...draftItem, src }];
     await assert.rejects(snapshotRig(base, augmentRigManifest(base, worn), worn));
   }
