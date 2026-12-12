@@ -12,8 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  findCharacterPack,
   getAllCharacterPacks,
-  getCharacterPack,
   resolvePackCopy,
   subscribeCharacterPacks,
 } from '../characters/registry';
@@ -33,7 +33,6 @@ import {
   linkOnly,
   patchActor,
   removeGuest,
-  type StageActorLayout,
   type StageCast,
 } from './cast';
 import { STAGE_COPY } from './stageI18n';
@@ -84,19 +83,22 @@ export const StageCastPanel: React.FC<StageCastPanelProps> = React.memo(
     const allPacks = useSyncExternalStore(subscribeCharacterPacks, getAllCharacterPacks, getAllCharacterPacks);
     if (!open) return null;
 
-    const hasGuests = cast.guests.length > 0;
+    const rows = [
+      { key: null as string | null, characterId: mainCharacterId, layout: cast.main, front: null as boolean | null },
+      ...cast.guests.map((g) => ({
+        key: g.key as string | null,
+        characterId: g.characterId,
+        layout: g,
+        front: g.front as boolean | null,
+      })),
+    ].flatMap((row) => {
+      const pack = findCharacterPack(row.characterId);
+      return pack ? [{ ...row, pack }] : [];
+    });
+
+    const hasGuests = rows.some((row) => row.key !== null);
     const canAdd = cast.guests.length < MAX_GUESTS;
     const allLinked = isEveryoneLinked(cast);
-
-    const rows: Array<{
-      key: string | null;
-      characterId: CharacterId;
-      layout: StageActorLayout;
-      front: boolean | null;
-    }> = [
-      { key: null, characterId: mainCharacterId, layout: cast.main, front: null },
-      ...cast.guests.map((g) => ({ key: g.key, characterId: g.characterId, layout: g, front: g.front })),
-    ];
 
     return (
       <section
@@ -155,9 +157,8 @@ export const StageCastPanel: React.FC<StageCastPanelProps> = React.memo(
           )}
 
           {rows.map((row) => {
-            const pack = getCharacterPack(row.characterId);
+            const { pack, layout } = row;
             const name = resolvePackCopy(pack, locale).name;
-            const { layout } = row;
             return (
               <div
                 key={row.key ?? 'main'}
