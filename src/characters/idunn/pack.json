@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "id": "idunn",
+  "creator": { "name": "3106852682-stack", "url": "https://github.com/3106852682-stack" },
   "order": 2,
   "accent": "#5E9E6E",
   "assetBase": "./characters/idunn",
