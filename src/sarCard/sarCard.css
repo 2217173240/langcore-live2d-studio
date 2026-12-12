@@ -1,0 +1,523 @@
+/* SAR card overlay. Scoped under .sar-root; dark on purpose, like the card studio it came from. */
+.sar-root {
+  position: fixed;
+  inset: 0;
+  /* above the studio chrome (z-50 panels), below .studio-tooltip (200) */
+  z-index: 180;
+  display: flex;
+  flex-direction: column;
+  background: #0d1018;
+  color: #f4f6fc;
+  font: 14px/1.5 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --sar-a: #86f2df;
+  --sar-line: #2a303e;
+  color-scheme: dark;
+}
+.sar-root button,
+.sar-root input,
+.sar-root a {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.sar-root button,
+.sar-root a {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+  padding: 0;
+  text-decoration: none;
+}
+.sar-root button:hover,
+.sar-root a:hover {
+  color: var(--sar-a);
+}
+.sar-root button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+.sar-root svg {
+  width: 17px;
+  height: 17px;
+}
+.sar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sar-head {
+  height: 58px;
+  flex: none;
+  border-bottom: 1px solid var(--sar-line);
+  padding: 0 24px;
+  background: #10131c;
+  gap: 12px;
+}
+.sar-head h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+.sar-chip {
+  padding: 7px 13px;
+  border: 1px solid #363d50 !important;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.sar-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 30vw, 430px);
+  grid-template-rows: minmax(0, 1fr);
+}
+.sar-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: hidden;
+  background: #08090d;
+}
+.sar-stage[data-back='1'] {
+  background: #030305;
+}
+.sar-stage[data-back='2'] {
+  background: #e4e6ec;
+  color: #3c4456;
+}
+.sar-space {
+  min-height: 0;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  container-type: size;
+}
+.sar-canvas {
+  display: block;
+  width: min(98cqw, 71.42cqh);
+  aspect-ratio: 5 / 7;
+  touch-action: none;
+  cursor: grab;
+  -webkit-mask: linear-gradient(90deg, #0000, #000 10%, #000 90%, #0000), linear-gradient(#0000, #000 8%, #000 92%, #0000);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+.sar-space > * {
+  grid-area: 1 / 1;
+}
+.sar-loading {
+  margin: 0;
+  color: #8d97ad;
+  font-size: 13px;
+  letter-spacing: 1px;
+  animation: sar-pulse 1.4s ease-in-out infinite alternate;
+}
+@keyframes sar-pulse {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+.sar-canvas > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.sar-canvas:active {
+  cursor: grabbing;
+}
+.sar-hint {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #8d97ad;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+}
+.sar-stage[data-back='2'] .sar-hint {
+  color: #3c4456;
+}
+.sar-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: min(75%, 570px);
+  margin: 0 0 22px;
+}
+.sar-play {
+  height: 36px;
+  width: 36px;
+  flex: none;
+  border: 1px solid #66769777 !important;
+  border-radius: 50%;
+  background: #202b3d !important;
+  color: #dce5f9;
+}
+.sar-time,
+.sar-root output,
+.sar-spec {
+  font-family: Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.sar-time {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.sar-aside {
+  border-left: 1px solid var(--sar-line);
+  background: #141821;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 26px;
+  gap: 16px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.sar-aside h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.sar-aside h3 {
+  margin: 0 0 9px;
+  font-weight: 500;
+  font-size: 14px;
+  color: #d2d9e9;
+}
+.sar-styles {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+.sar-swatch {
+  flex-direction: column;
+  color: #b0b8cb;
+  font-size: 12px;
+  white-space: nowrap;
+  letter-spacing: -0.2px;
+  gap: 5px !important;
+}
+.sar-swatch[aria-pressed='true'] {
+  color: var(--sar-a);
+}
+.sar-swatch i {
+  border-radius: 8px;
+  display: block;
+  width: 100%;
+  height: 48px;
+  box-shadow: inset 0 0 1px #fff;
+  background: #1d2433 center / cover;
+}
+.sar-swatch[aria-pressed='true'] i {
+  outline: 2px solid var(--sar-a);
+  outline-offset: 2px;
+}
+.sar-backs {
+  width: 62%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid #363d50;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.sar-backs button {
+  padding: 6px 0;
+  font-size: 12.5px;
+  color: #b0b8cb;
+}
+.sar-backs button + button {
+  border-left: 1px solid #363d50;
+}
+.sar-backs button[aria-pressed='true'] {
+  background: #21303a;
+  color: var(--sar-a);
+}
+.sar-sliders {
+  border-top: 1px solid var(--sar-line);
+  padding-top: 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 24px;
+  row-gap: 8px;
+}
+.sar-sliders label {
+  display: block;
+  font-size: 13px;
+  color: #e2e7f4;
+}
+.sar-sliders output {
+  font-size: 13px;
+  color: var(--sar-a);
+}
+.sar-root input[type='range'] {
+  width: 100%;
+  display: block;
+  appearance: none;
+  height: 21px;
+  margin: 2px 0 0;
+  background: linear-gradient(to right, var(--sar-a) var(--fill), #353e51 var(--fill)) center / 100% 4px no-repeat;
+}
+.sar-root input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #d3fff8;
+  box-shadow: 0 0 0 3px #71edda21;
+}
+.sar-root input[type='range']::-moz-range-thumb {
+  background: #dcfff7;
+  border: 0;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+}
+.sar-bar input[type='range'] {
+  margin: 0;
+  min-width: 0;
+}
+.sar-foot {
+  margin-top: auto;
+  border-top: 1px solid var(--sar-line);
+  padding-top: 14px;
+}
+.sar-spec {
+  color: #adb8cc;
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+.sar-primary {
+  width: 100%;
+  min-height: 46px;
+  font-size: 15px;
+  font-weight: 650;
+  border-radius: 9px;
+  color: #081c24 !important;
+  background: linear-gradient(110deg, #89f4d5, #83d9fc) !important;
+}
+.sar-primary:hover {
+  filter: brightness(1.1);
+}
+.sar-msg {
+  color: #ffcaad;
+  white-space: pre-wrap;
+  margin: 8px 0 0;
+}
+.sar-msg.sar-ok {
+  color: #9ff3d9;
+}
+.sar-swatch span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sar-swatch.sar-remote i {
+  position: relative;
+}
+.sar-swatch.sar-remote i::after {
+  content: 'GitHub';
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font: 600 9px/14px 'Segoe UI', sans-serif;
+  font-style: normal;
+  background: #000b;
+  color: #fff;
+}
+.sar-swatch.sar-tall i {
+  height: 70px;
+}
+.sar-swatch.sar-add i {
+  display: grid;
+  place-items: center;
+  background: transparent;
+  box-shadow: none;
+  border: 1px dashed #4a5670;
+  color: #8d97ad;
+}
+.sar-styles {
+  row-gap: 10px;
+}
+.sar-aside section > .sar-row h3 {
+  margin-bottom: 9px;
+}
+.sar-mini {
+  font-size: 12px !important;
+  color: #9fb0cc;
+  gap: 4px !important;
+  padding: 2px 8px !important;
+  border: 1px solid #363d50 !important;
+  border-radius: 6px;
+  cursor: pointer;
+  margin-bottom: 9px;
+}
+.sar-mini svg {
+  width: 13px;
+  height: 13px;
+}
+.sar-form {
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+  color: #d2d9e9;
+}
+.sar-form.sar-two {
+  grid-template-columns: 1fr 1fr;
+  column-gap: 14px;
+}
+.sar-form label {
+  display: grid;
+  gap: 5px;
+}
+.sar-form .sar-backs {
+  width: 100%;
+}
+.sar-root input[type='text'],
+.sar-root select {
+  width: 100%;
+  min-height: 34px;
+  border-radius: 7px;
+  border: 1px solid #363d50;
+  background: #0f131b;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.sar-root input[type='text']:focus,
+.sar-root select:focus {
+  outline: 2px solid var(--sar-a);
+  outline-offset: -1px;
+}
+.sar-slots {
+  display: grid;
+  gap: 12px;
+}
+.sar-slot {
+  display: grid;
+  grid-template-columns: 54px 1fr;
+  gap: 12px;
+  align-items: start;
+}
+.sar-slot > i {
+  display: block;
+  width: 54px;
+  height: 76px;
+  border-radius: 7px;
+  border: 1px dashed #4a5670;
+  background: #0f131b center / contain no-repeat;
+}
+.sar-slot strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.sar-slot p {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #8d97ad;
+}
+.sar-slot .sar-mini {
+  margin: 0;
+}
+.sar-colors {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.sar-colors label {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: #b0b8cb;
+  text-align: center;
+}
+.sar-colors input[type='color'] {
+  width: 100%;
+  height: 30px;
+  border: 1px solid #363d50;
+  border-radius: 7px;
+  background: none;
+  padding: 2px;
+}
+.sar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.sar-actions .sar-chip {
+  flex: 1 1 auto;
+  font-size: 12.5px;
+  padding: 6px 10px;
+}
+.sar-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  background: #040611cd;
+  backdrop-filter: blur(12px);
+}
+.sar-modal > div {
+  background: #171c29;
+  border: 1px solid #3a4559;
+  border-radius: 16px;
+  width: min(94vw, 480px);
+  padding: 21px;
+}
+.sar-modal h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.sar-modal video {
+  width: 100%;
+  height: min(62vh, 590px);
+  background: #090e19;
+  display: block;
+  margin: 18px 0;
+  border-radius: 8px;
+}
+.sar-actor {
+  position: fixed;
+  left: -4000px;
+  top: 0;
+  width: 800px;
+  height: 800px;
+  pointer-events: none;
+}
+.sar-root.sar-clean .sar-aside {
+  display: none;
+}
+.sar-root.sar-clean .sar-main {
+  grid-template-columns: 1fr;
+}
+@media (max-width: 800px) {
+  .sar-head {
+    padding: 0 14px;
+  }
+  .sar-head h1 {
+    font-size: 14px;
+  }
+  .sar-main {
+    display: block;
+    overflow-y: auto;
+  }
+  .sar-stage {
+    height: clamp(330px, 58dvh, 610px);
+  }
+  .sar-sliders {
+    grid-template-columns: 1fr;
+  }
+  .sar-aside {
+    border: 0;
+    border-top: 1px solid var(--sar-line);
+    overflow: visible;
+  }
+  .sar-root.sar-clean .sar-stage {
+    height: calc(100dvh - 58px);
+  }
+}

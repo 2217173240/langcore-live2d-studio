@@ -1,0 +1,1000 @@
+// SAR 3D card: holo-card-3d's single-card renderer driven by the live LangCore Live2D head, or by
+// card art, effects and whole cards from the user's workshop (src/sarCard/sarWorkshopStore.ts).
+// Opened from the top toolbar or the Workshop shelf. Owns its own Live2D renderer, so the main stage is untouched.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Download, FolderOpen, Maximize2, Minimize2, Pause, Pencil, Play, Plus, RotateCcw, Save, Video, X } from 'lucide-react';
+import { Live2DWebGLRenderer } from '../engine/webglRenderer';
+import { parseRigManifest } from '../characters/parseRig';
+import { findCharacterPack } from '../characters/registry';
+import { useI18n } from '../i18n/translations';
+import { createSarRenderer, type SarPalette, type SarRenderer } from './sarRenderer';
+import { createSarLayers, type SarLayers } from './sarLayers';
+import { SAR_CARD_COPY } from './sarCardI18n';
+import { SAR_WORKSHOP_COPY } from './sarWorkshopI18n';
+import {
+  BUILTIN_EFFECTS,
+  COLOR_KEYS,
+  DEFAULT_FACE,
+  DEFAULT_SETTINGS,
+  FILE_SUFFIX,
+  LIMITS,
+  hexToVec,
+  newId,
+  type SarEffect,
+  type SarFace,
+  type SarFit,
+  type SarItem,
+} from './sarPresets';
+import { downloadItem, getItem, imageFileToDataUrl, importFiles, listItems, onItemsChange, saveItem } from './sarWorkshopStore';
+import './sarCard.css';
+
+const { sin, cos, PI, min, max, hypot } = Math;
+const T = PI * 2;
+const ASSET_BASE = `${import.meta.env.BASE_URL}sar-card/`;
+
+interface Cfg {
+  back: number;
+  angle: number;
+  motion: number;
+  speed: number;
+  holo: number;
+  glass: number;
+  sand: number;
+  depth: number;
+}
+const DEFAULTS: Cfg = { ...DEFAULT_SETTINGS, holo: 100, glass: 100, sand: 100, depth: 100 };
+type GainKey = 'holo' | 'glass' | 'sand' | 'depth';
+type SliderKey = GainKey | 'angle' | 'motion' | 'speed';
+const GAINS: ReadonlyArray<GainKey> = ['holo', 'glass', 'sand', 'depth'];
+const SLIDERS: Record<SliderKey, [number, number, number, string]> = {
+  holo: [0, 200, 5, '%'],
+  glass: [0, 200, 5, '%'],
+  sand: [0, 200, 5, '%'],
+  depth: [0, 200, 5, '%'],
+  angle: [0, 30, 1, '°'],
+  motion: [0, 100, 1, '%'],
+  speed: [50, 200, 25, '×'],
+};
+const fill = (v: number, lo: number, hi: number) => ({ '--fill': `${((v - lo) / (hi - lo)) * 100}%` }) as React.CSSProperties;
+const seconds = (speed: number) => Math.round(12000 / speed) / 30;
+
+/** What is on the card. id: 'builtin:N' / 'default' / a workshop item id / 'draft' while an editor is open. */
+interface EffectSel {
+  id: string;
+  data: SarEffect;
+}
+interface FaceSel {
+  id: string;
+  data: SarFace;
+}
+type Panel =
+  | { kind: 'face'; prev: FaceSel; editId?: string; name: string }
+  | { kind: 'effect'; prev: EffectSel; prevCfg: Cfg; editId?: string; name: string }
+  | { kind: 'save'; name: string; author: string };
+
+interface Spring {
+  yaw: number; vYaw: number; pitch: number; vPitch: number;
+  pull: number; vPull: number; px: number; vPx: number; py: number; vPy: number;
+  scale: number; vScale: number;
+}
+type Pose = Pick<Spring, 'yaw' | 'pitch' | 'pull' | 'px' | 'py' | 'scale'>;
+const REST: Pose = { yaw: 0, pitch: 0, pull: 0, px: 0, py: 0, scale: 1 };
+const TILT: Pose = { yaw: 17, pitch: -9, pull: 0, px: 0, py: 0, scale: 1 };
+
+function loadImage(src: string) {
+  const img = new Image();
+  // Published pictures come from GitHub CDNs (CORS *); without this the canvas would be tainted.
+  img.crossOrigin = 'anonymous';
+  img.src = src;
+  return img.decode().then(() => img);
+}
+
+function paletteOf(e: SarEffect): SarPalette {
+  const c = e.colors;
+  return {
+    edgeBase: hexToVec(c.edgeBase),
+    edgeSpec: hexToVec(c.edgeSpec),
+    metalTint: hexToVec(c.metalTint),
+    aura: hexToVec(c.aura),
+    sand1: hexToVec(c.sand1),
+    sand2: hexToVec(c.sand2),
+    part1: hexToVec(c.part1),
+    part2: hexToVec(c.part2),
+    sequins: [hexToVec(c.sequins[0]), hexToVec(c.sequins[1]), hexToVec(c.sequins[2]), hexToVec(c.sequins[3])],
+  };
+}
+
+const idle = (n: number, angle: number): Pose => ({ yaw: angle * 0.96 * sin(T * n), pitch: -angle * 0.54 * cos(T * n), pull: 0, px: 0, py: 0, scale: 1 });
+
+// Reaching arm of the live 语核酱: [swing about the shoulder in radians, reach toward the viewer as a scale].
+function armPose(n: number, st: Pose, motion: number): [number, number] {
+  const t = T * n, a = motion / 80;
+  return [
+    a * (0.072 * sin(t + 0.6) + 0.018 * sin(2 * t + 1.9)) + 0.05 * st.pull - 0.0012 * st.pitch,
+    a * (0.032 * sin(t - 0.5) + 0.008 * sin(2 * t + 1.1)) + 0.05 * st.pull,
+  ];
+}
+
+export interface SarCardStageProps {
+  onClose: () => void;
+  /** Workshop item (card, face or effect) to put on the card once it has loaded. */
+  openItemId?: string;
+  /** Read-only items from loaded GitHub packages (langcore.json `sarCards`). */
+  remoteItems?: readonly SarItem[];
+}
+
+const NO_REMOTE: readonly SarItem[] = [];
+
+export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: SarCardStageProps) {
+  const { locale } = useI18n();
+  const copy = SAR_CARD_COPY[locale];
+  const ws = SAR_WORKSHOP_COPY[locale];
+  const [cfg, setCfg] = useState<Cfg>(DEFAULTS);
+  const [effect, setEffect] = useState<EffectSel>({ id: 'builtin:0', data: BUILTIN_EFFECTS[0] });
+  const [face, setFace] = useState<FaceSel>({ id: 'default', data: DEFAULT_FACE });
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [items, setItems] = useState<SarItem[]>([]);
+  const [playing, setPlaying] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const [clean, setClean] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null);
+  const [video, setVideo] = useState<{ url: string; name: string; ext: string } | null>(null);
+  const [thumbs, setThumbs] = useState<{ effects: string[]; face: string }>({ effects: [], face: '' });
+  const [format, setFormat] = useState('MP4 · 1000×1400 · 30 FPS');
+
+  // Both canvases are created per load: a WebGL context that was released cannot be taken again on the same element.
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const holderRef = useRef<HTMLDivElement>(null);
+  const scrubRef = useRef<HTMLInputElement>(null);
+  const timeRef = useRef<HTMLSpanElement>(null);
+  const importRef = useRef<HTMLInputElement>(null);
+  const cfgRef = useRef(cfg);
+  cfgRef.current = cfg;
+  const palette = useMemo(() => paletteOf(effect.data), [effect.data]);
+  const effectRef = useRef({ data: effect.data, palette });
+  effectRef.current = { data: effect.data, palette };
+  const playingRef = useRef(playing);
+  playingRef.current = playing;
+  const busyRef = useRef(false);
+  busyRef.current = busy !== null || video !== null;
+  const uRef = useRef(0.046);
+  const sarRef = useRef<SarRenderer | null>(null);
+  const layersRef = useRef<SarLayers | null>(null);
+  const spring = useRef<Spring>({ yaw: 0, vYaw: 0, pitch: 0, vPitch: 0, pull: 0, vPull: 0, px: 0, vPx: 0, py: 0, vPy: 0, scale: 1, vScale: 0 });
+  const goal = useRef<Pose>({ ...REST });
+  const pointer = useRef({ hovering: false, dragging: false, down: null as null | [number, number, number], pressed: -9 });
+
+  const frame = useCallback((n: number, st: Pose, wink: number, c: Cfg = cfgRef.current, eff = effectRef.current) => {
+    const sar = sarRef.current, layers = layersRef.current;
+    if (!sar || !layers) return;
+    const art = layers.paintChar(n, max(-1, min(1, st.yaw / 30)), max(-1, min(1, -st.pitch / 22)), wink, c.motion);
+    if (art.fresh) {
+      sar.upload('u_mid', art.char);
+      sar.upload('u_map', art.map);
+    }
+    const e = eff.data;
+    sar.draw({
+      arm: layers.isStatic ? [0, 0] : armPose(n, st, c.motion),
+      time: T * n,
+      yaw: st.yaw,
+      pitch: st.pitch,
+      pull: st.pull,
+      pullX: st.px,
+      pullY: st.py,
+      scale: st.scale,
+      pattern: e.pattern,
+      material: e.material,
+      lighting: e.lighting,
+      motif: e.motif,
+      palette: eff.palette,
+      bgMode: c.back,
+      holo: c.holo / 100,
+      glass: c.glass / 100,
+      sand: c.sand / 100,
+      glint: c.sand / 100,
+      depth: c.depth / 100,
+      face: layers.faceBox(),
+    });
+  }, []);
+
+  /** Crop of the canvas as a small webp, for workshop covers and swatches. */
+  const snap = useCallback((sx: number, sy: number, sw: number, sh: number, w: number, h: number) => {
+    const k = document.createElement('canvas');
+    k.width = w;
+    k.height = h;
+    const q = k.getContext('2d');
+    if (!q || !canvasRef.current) return '';
+    q.drawImage(canvasRef.current, sx, sy, sw, sh, 0, 0, w, h);
+    const url = k.toDataURL('image/webp', 0.86);
+    return url.startsWith('data:image/webp') ? url : k.toDataURL('image/png');
+  }, []);
+  const cardCover = useCallback(() => {
+    frame(0.13, REST, 0);
+    return snap(150, 210, 700, 980, 240, 336);
+  }, [frame, snap]);
+  const effectCover = useCallback(
+    (eff = effectRef.current, c = cfgRef.current) => {
+      frame(0.13, TILT, 0, c, eff);
+      return snap(190, 440, 170, 170, 160, 160);
+    },
+    [frame, snap]
+  );
+
+  const syncTime = useCallback(() => {
+    const secs = seconds(cfgRef.current.speed), u = uRef.current;
+    if (timeRef.current) timeRef.current.textContent = `${(secs * u).toFixed(1)} / ${secs.toFixed(1)} s`;
+    if (scrubRef.current) {
+      scrubRef.current.value = String(Math.round(u * 1000));
+      scrubRef.current.style.setProperty('--fill', `${u * 100}%`);
+    }
+  }, []);
+
+  // Load the rig, build the layers, then run the loop.
+  useEffect(() => {
+    let disposed = false, raf = 0, renderer: Live2DWebGLRenderer | null = null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 1000;
+    canvas.height = 1400;
+    const actor = document.createElement('canvas');
+    actor.className = 'sar-actor';
+    actor.setAttribute('aria-hidden', 'true');
+    holderRef.current?.appendChild(canvas);
+    document.body.appendChild(actor);
+    canvasRef.current = canvas;
+    (async () => {
+      const pack = findCharacterPack('langcore');
+      if (!pack) throw new Error('langcore pack missing');
+      const [raw, city, body] = await Promise.all([
+        fetch(pack.rigUrl).then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json() as Promise<unknown>;
+        }),
+        loadImage(ASSET_BASE + 'city.png'),
+        loadImage(ASSET_BASE + 'pose.png'),
+      ]);
+      if (disposed) return;
+      const manifest = parseRigManifest(raw, pack.id);
+      renderer = new Live2DWebGLRenderer(actor);
+      await renderer.loadRig(manifest, pack.render);
+      if (disposed) return;
+      const layers = createSarLayers({ renderer, actor, manifest, city, body });
+      const base = paletteOf(BUILTIN_EFFECTS[0]);
+      const sar = createSarRenderer(canvas, {
+        cardWidth: 0.66,
+        aspect: layers.aspect,
+        charRect: layers.charRect,
+        glints: layers.glints,
+        motif: 1,
+        lighting: 3,
+        ...base,
+        studio: [0.05, 0.08, 0.17],
+        astro: [0.5, 0.34],
+      });
+      sar.upload('u_bg', layers.bg);
+      sar.upload('u_fg', layers.fg);
+      sar.upload('u_spec', layers.spec);
+      sarRef.current = sar;
+      layersRef.current = layers;
+      // Built-in effect swatches and the default face cover, rendered once.
+      const effects = BUILTIN_EFFECTS.map((e) => effectCover({ data: e, palette: paletteOf(e) }, DEFAULTS));
+      setThumbs({ effects, face: cardCover() });
+      setReady(true);
+      let last = performance.now();
+      const run = (now: number) => {
+        raf = requestAnimationFrame(run);
+        const dt = min(0.038, max(0.004, (now - last) / 1000));
+        last = now;
+        if (busyRef.current) return;
+        const c = cfgRef.current, s = spring.current, p = pointer.current;
+        if (playingRef.current) uRef.current = (uRef.current + dt / seconds(c.speed)) % 1;
+        const g = p.hovering || p.dragging ? goal.current : idle(uRef.current, c.angle);
+        s.vYaw += ((g.yaw - s.yaw) * 195 - s.vYaw * 17) * dt;
+        s.vPitch += ((g.pitch - s.pitch) * 195 - s.vPitch * 17) * dt;
+        s.yaw += s.vYaw * dt;
+        s.pitch += s.vPitch * dt;
+        s.vPull += ((g.pull - s.pull) * 225 - s.vPull * 16) * dt;
+        s.vPx += ((g.px - s.px) * 225 - s.vPx * 16) * dt;
+        s.vPy += ((g.py - s.py) * 225 - s.vPy * 16) * dt;
+        s.pull += s.vPull * dt;
+        s.px += s.vPx * dt;
+        s.py += s.vPy * dt;
+        s.vScale += ((g.scale - s.scale) * 210 - s.vScale * 18) * dt;
+        s.scale += s.vScale * dt;
+        frame(uRef.current, s, max(0, 1 - Math.abs(now / 1000 - p.pressed - 0.19) * 4));
+        syncTime();
+      };
+      raf = requestAnimationFrame(run);
+    })().catch((e: unknown) => {
+      console.error(e);
+      if (!disposed) setMsg({ text: copy.initFailed(e instanceof Error ? e.message : String(e)) });
+    });
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      sarRef.current?.dispose();
+      sarRef.current = null;
+      layersRef.current = null;
+      renderer?.dispose();
+      canvas.remove();
+      actor.remove();
+      if (canvasRef.current === canvas) canvasRef.current = null;
+    };
+    // copy only feeds the error text; the card must not reload on a language switch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [frame, syncTime, cardCover, effectCover]);
+
+  // Face art: rebuild frame / background / character when the pictures or plate text change.
+  const fd = face.data;
+  useEffect(() => {
+    if (!ready) return;
+    let stale = false;
+    const load = (u?: string) => (u ? loadImage(u) : Promise.resolve(null));
+    Promise.all([load(fd.background), load(fd.frame), load(fd.character)])
+      .then(([background, frameImg, character]) => {
+        const layers = layersRef.current, sar = sarRef.current;
+        if (stale || !layers || !sar) return;
+        layers.setFace({ title: fd.title, rarity: fd.rarity, background, frame: frameImg, character, fit: fd.fit });
+        sar.upload('u_bg', layers.bg);
+        sar.upload('u_fg', layers.fg);
+        sar.upload('u_spec', layers.spec);
+      })
+      .catch((e: unknown) => setMsg({ text: ws.imageFailed(e instanceof Error ? e.message : String(e)) }));
+    return () => {
+      stale = true;
+    };
+    // fit has its own cheap path below; ws only feeds the error text
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, fd.background, fd.frame, fd.character, fd.title, fd.rarity]);
+  useEffect(() => layersRef.current?.setFit(fd.fit), [fd.fit]);
+
+  // The user's workshop library.
+  useEffect(() => {
+    let live = true;
+    const refresh = () =>
+      listItems()
+        .then((all) => live && setItems(all))
+        .catch(() => live && setMsg({ text: ws.storageFailed }));
+    refresh();
+    const off = onItemsChange(refresh);
+    return () => {
+      live = false;
+      off();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const applyItem = useCallback((it: SarItem) => {
+    const tag = it.kind === 'card' ? `card:${it.id}` : it.id;
+    if (it.face) setFace({ id: tag, data: it.face });
+    if (it.effect) {
+      const e = it.effect;
+      setEffect({ id: tag, data: e });
+      setCfg((c) => ({ ...c, holo: e.holo, glass: e.glass, sand: e.sand, depth: e.depth }));
+    }
+    if (it.settings) setCfg((c) => ({ ...c, ...it.settings }));
+  }, []);
+
+  useEffect(() => {
+    if (!ready || !openItemId) return;
+    const remote = remoteItems.find((i) => i.id === openItemId);
+    if (remote) {
+      applyItem(remote);
+      return;
+    }
+    getItem(openItemId)
+      .then((it) => it && applyItem(it))
+      .catch(() => setMsg({ text: ws.storageFailed }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, openItemId, applyItem, remoteItems]);
+
+  useEffect(() => syncTime(), [cfg.speed, syncTime]);
+  useEffect(() => () => {
+    if (video) URL.revokeObjectURL(video.url);
+  }, [video]);
+
+  const cancelPanel = useCallback(() => {
+    setPanel((p) => {
+      if (p?.kind === 'face') setFace(p.prev);
+      if (p?.kind === 'effect') {
+        setEffect(p.prev);
+        setCfg(p.prevCfg);
+      }
+      return null;
+    });
+  }, []);
+
+  // Escape: close the topmost thing first.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (busy !== null) return;
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        if (video) setVideo(null);
+        else if (panel) cancelPanel();
+        else if (clean) setClean(false);
+        else onClose();
+      } else if (e.code === 'Space' && e.target === document.body) {
+        e.preventDefault();
+        setPlaying((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [busy, clean, video, panel, cancelPanel, onClose]);
+
+  const point = (e: React.PointerEvent) => {
+    const q = e.currentTarget.getBoundingClientRect();
+    const nx = max(-1, min(1, ((e.clientX - q.left) * 2) / q.width - 1));
+    const ny = max(-1, min(1, ((e.clientY - q.top) * 2) / q.height - 1));
+    const k = max(cfgRef.current.angle, 6) / 14, g = goal.current;
+    g.yaw = nx * 30 * k;
+    g.pitch = -ny * 22 * k;
+    if (pointer.current.dragging) {
+      const mag = min(1.2, hypot(nx, ny));
+      g.pull = min(1.18, 0.9 + mag * 0.26);
+      g.px = nx * 0.068;
+      g.py = ny * 0.052;
+      g.scale = 1.045;
+    } else {
+      g.pull = 0.24 * hypot(nx, ny);
+      g.px = nx * 0.022;
+      g.py = ny * 0.016;
+      g.scale = 1.015;
+    }
+  };
+  const p = pointer.current;
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (busyRef.current) return;
+    if (e.pointerType !== 'touch' || p.dragging) {
+      p.hovering = true;
+      point(e);
+    }
+  };
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (busyRef.current) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    p.dragging = p.hovering = true;
+    p.down = [e.clientX, e.clientY, performance.now()];
+    point(e);
+  };
+  const onPointerUp = (e: React.PointerEvent) => {
+    if (!p.dragging) return;
+    p.dragging = false;
+    if (p.down && hypot(e.clientX - p.down[0], e.clientY - p.down[1]) < 8 && performance.now() - p.down[2] < 280) {
+      spring.current.vPull += 7.5;
+      spring.current.vScale += 0.42;
+      p.pressed = performance.now() / 1000;
+    }
+    p.down = null;
+    if (e.pointerType === 'touch') p.hovering = false;
+    else point(e);
+  };
+  const onPointerLeave = () => {
+    if (!p.dragging) p.hovering = false;
+  };
+
+  const exportVideo = async () => {
+    if (busy !== null || !sarRef.current || !canvasRef.current) return;
+    setMsg(null);
+    setBusy(copy.preparing);
+    const c = cfgRef.current;
+    const mb = await import('mediabunny');
+    const dims = { width: 1000, height: 1400, bitrate: 10_000_000 };
+    let output: InstanceType<typeof mb.Output> | null = null;
+    try {
+      const codec = (await mb.canEncodeVideo('avc', dims).catch(() => false)) ? 'avc' : 'vp9';
+      const ext = codec === 'avc' ? 'mp4' : 'webm';
+      if (!('VideoEncoder' in window) || !(await mb.canEncodeVideo(codec, dims))) throw new Error(copy.noEncoder);
+      setFormat(`${ext.toUpperCase()} · 1000×1400 · 30 FPS`);
+      output = new mb.Output({
+        target: new mb.BufferTarget(),
+        format: codec === 'avc' ? new mb.Mp4OutputFormat({ fastStart: 'in-memory' }) : new mb.WebMOutputFormat(),
+      });
+      const src = new mb.CanvasSource(canvasRef.current, { codec, bitrate: dims.bitrate });
+      output.addVideoTrack(src, { frameRate: 30 });
+      await output.start();
+      const frames = Math.round(12000 / c.speed);
+      for (let i = 0; i < frames; i++) {
+        const n = i / frames;
+        frame(n, idle(n, c.angle), 0, c);
+        await src.add(i / 30, 1 / 30);
+        if (i % 4 === 0) {
+          setBusy(copy.rendering(Math.round((i / frames) * 100)));
+          await new Promise((f) => setTimeout(f, 0));
+        }
+      }
+      setBusy(copy.muxing);
+      await output.finalize();
+      const buffer = (output.target as InstanceType<typeof mb.BufferTarget>).buffer;
+      if (!buffer) throw new Error('empty output');
+      const url = URL.createObjectURL(new Blob([buffer], { type: `video/${ext}` }));
+      setVideo({ url, ext, name: `${face.data.title || 'LangCore'}-SAR.${ext}` });
+    } catch (e) {
+      console.error(e);
+      setMsg({ text: copy.failed(e instanceof Error ? e.message : String(e)) });
+      try {
+        await output?.cancel();
+      } catch {
+        /* already closed */
+      }
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // ---------- workshop actions ----------
+
+  const effectNow = (): SarEffect => ({ ...effect.data, holo: cfg.holo, glass: cfg.glass, sand: cfg.sand, depth: cfg.depth });
+  const cardItem = (name: string, author: string): SarItem => ({
+    id: newId(),
+    kind: 'card',
+    name: name.trim() || ws.newCard,
+    author: author.trim() || undefined,
+    createdAt: Date.now(),
+    cover: cardCover(),
+    face: face.data,
+    effect: effectNow(),
+    settings: { back: cfg.back, angle: cfg.angle, motion: cfg.motion, speed: cfg.speed },
+  });
+  const store = async (item: SarItem) => {
+    try {
+      await saveItem(item);
+      setMsg({ text: ws.saved(item.name), ok: true });
+      return true;
+    } catch {
+      setMsg({ text: ws.storageFailed });
+      return false;
+    }
+  };
+
+  const savePanel = async () => {
+    if (!panel) return;
+    if (panel.kind === 'face') {
+      const old = panel.editId ? items.find((i) => i.id === panel.editId) : undefined;
+      const item: SarItem = {
+        id: old?.id ?? newId(),
+        kind: 'face',
+        name: panel.name.trim() || ws.newFace,
+        createdAt: old?.createdAt ?? Date.now(),
+        cover: cardCover(),
+        face: face.data,
+      };
+      if (await store(item)) {
+        setFace({ id: item.id, data: face.data });
+        setPanel(null);
+      }
+    } else if (panel.kind === 'effect') {
+      const old = panel.editId ? items.find((i) => i.id === panel.editId) : undefined;
+      const data = effectNow();
+      const item: SarItem = {
+        id: old?.id ?? newId(),
+        kind: 'effect',
+        name: panel.name.trim() || ws.newEffect,
+        createdAt: old?.createdAt ?? Date.now(),
+        cover: effectCover(),
+        effect: data,
+      };
+      if (await store(item)) {
+        setEffect({ id: item.id, data });
+        setPanel(null);
+      }
+    } else if (await store(cardItem(panel.name, panel.author))) setPanel(null);
+  };
+
+  const openFaceEditor = (edit: boolean) => {
+    const own = edit ? items.find((i) => i.id === face.id && i.kind === 'face') : undefined;
+    setMsg(null);
+    setPanel({ kind: 'face', prev: face, editId: own?.id, name: own?.name ?? ws.newFace });
+    setFace({ id: 'draft', data: edit ? face.data : { ...DEFAULT_FACE, title: '', rarity: 'SR' } });
+  };
+  const openEffectEditor = (edit: boolean) => {
+    const own = edit ? items.find((i) => i.id === effect.id && i.kind === 'effect') : undefined;
+    setMsg(null);
+    setPanel({ kind: 'effect', prev: effect, prevCfg: cfg, editId: own?.id, name: own?.name ?? ws.newEffect });
+    setEffect({ id: 'draft', data: effect.data });
+  };
+  const editFace = (patch: Partial<SarFace>) => setFace((f) => ({ id: f.id, data: { ...f.data, ...patch } }));
+  const editEffect = (patch: Partial<SarEffect>) => setEffect((e) => ({ id: e.id, data: { ...e.data, ...patch } }));
+
+  const pickImage = async (slot: 'background' | 'frame' | 'character', file: File | undefined) => {
+    if (!file) return;
+    try {
+      const size = slot === 'character' ? [1600, 2000] : slot === 'frame' ? [1236, 1761] : [1200, 1700];
+      const url = await imageFileToDataUrl(file, size[0], size[1]);
+      editFace(slot === 'character' ? { character: url, fit: { scale: 1, x: 0, y: 0 } } : { [slot]: url });
+    } catch (e) {
+      setMsg({ text: ws.imageFailed(e instanceof Error ? e.message : String(e)) });
+    }
+  };
+
+  const onImport = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const res = await importFiles(Array.from(files));
+    const lines = res.failed.map((f) => ws.importFailed(f.file, f.reason === 'big' ? ws.tooBig : f.reason === 'newer' ? ws.newer : f.reason === 'storage' ? ws.storageFailed : ws.badFile));
+    if (res.items.length) lines.unshift(ws.imported(res.items.length));
+    setMsg({ text: lines.join('\n'), ok: res.failed.length === 0 });
+    if (res.items.length === 1) applyItem(res.items[0]);
+  };
+
+  const set = (patch: Partial<Cfg>) => setCfg((v) => ({ ...v, ...patch }));
+  const secs = seconds(cfg.speed);
+  const disabled = busy !== null || !ready;
+  const myFaces = items.filter((i) => i.kind === 'face');
+  const myEffects = items.filter((i) => i.kind === 'effect');
+  const ownFace = myFaces.some((i) => i.id === face.id);
+  const ownEffect = myEffects.some((i) => i.id === effect.id);
+  const repoFaces = remoteItems.filter((i) => i.kind === 'face');
+  const repoEffects = remoteItems.filter((i) => i.kind === 'effect');
+
+  const slider = (key: SliderKey) => {
+    const [lo, hi, step, unit] = SLIDERS[key];
+    return (
+      <label key={key}>
+        <span className="sar-row">
+          {copy.sliders[key]}
+          <output>{key === 'speed' ? (cfg.speed / 100).toFixed(2) : cfg[key]}{unit}</output>
+        </span>
+        <input
+          type="range"
+          min={lo}
+          max={hi}
+          step={step}
+          value={cfg[key]}
+          style={fill(cfg[key], lo, hi)}
+          aria-label={copy.sliders[key]}
+          disabled={disabled}
+          onChange={(e) => set({ [key]: +e.target.value } as Partial<Cfg>)}
+        />
+      </label>
+    );
+  };
+  const fitSlider = (key: keyof SarFit, label: string, lo: number, hi: number, step: number, show: (v: number) => string) => {
+    const v = fd.fit[key];
+    return (
+      <label key={key}>
+        <span className="sar-row">
+          {label}
+          <output>{show(v)}</output>
+        </span>
+        <input type="range" min={lo} max={hi} step={step} value={v} style={fill(v, lo, hi)} aria-label={label} onChange={(e) => editFace({ fit: { ...fd.fit, [key]: +e.target.value } })} />
+      </label>
+    );
+  };
+  const swatch = (key: string, label: string, img: string | undefined, active: boolean, onClick: () => void, tall = false, repo?: string) => (
+    <button
+      key={key}
+      type="button"
+      className={`sar-swatch${tall ? ' sar-tall' : ''}${repo ? ' sar-remote' : ''}`}
+      aria-pressed={active}
+      onClick={onClick}
+      disabled={disabled}
+      title={repo ? `${label} · ${repo}` : label}
+    >
+      <i style={img ? { backgroundImage: `url("${img}")` } : undefined} />
+      <span>{label}</span>
+    </button>
+  );
+  const addTile = (label: string, onClick: () => void, tall = false) => (
+    <button type="button" className={`sar-swatch sar-add${tall ? ' sar-tall' : ''}`} onClick={onClick} disabled={disabled} title={label}>
+      <i>
+        <Plus />
+      </i>
+      <span>{label}</span>
+    </button>
+  );
+  const imageSlot = (slot: 'background' | 'frame' | 'character', label: string, hint: string) => {
+    const url = fd[slot];
+    return (
+      <div className="sar-slot" key={slot}>
+        <i style={url ? { backgroundImage: `url("${url}")` } : undefined} />
+        <div>
+          <div className="sar-row">
+            <strong>{label}</strong>
+            <span className="sar-row" style={{ gap: 6 }}>
+              <label className="sar-mini">
+                {ws.choose}
+                <input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { void pickImage(slot, e.target.files?.[0]); e.target.value = ''; }} />
+              </label>
+              {url && (
+                <button type="button" className="sar-mini" onClick={() => editFace({ [slot]: undefined })}>
+                  {ws.remove}
+                </button>
+              )}
+            </span>
+          </div>
+          <p>{hint}</p>
+        </div>
+      </div>
+    );
+  };
+  const segmented = (labels: readonly string[], value: number, onPick: (i: number) => void, label: string) => (
+    <div className="sar-backs" role="group" aria-label={label} style={{ gridTemplateColumns: `repeat(${labels.length}, 1fr)` }}>
+      {labels.map((name, i) => (
+        <button key={name} type="button" aria-pressed={value === i} onClick={() => onPick(i)}>
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+
+  const editorPanel = panel && (
+    <>
+      <div className="sar-row">
+        <h2>{panel.kind === 'face' ? ws.faces : panel.kind === 'effect' ? ws.effects : ws.saveCard}</h2>
+        <button type="button" onClick={cancelPanel} style={{ color: '#b3bbd0', fontSize: 13 }}>
+          <X />
+          {ws.cancel}
+        </button>
+      </div>
+      {panel.kind === 'save' ? (
+        <section className="sar-form">
+          <label>
+            {ws.name}
+            <input type="text" maxLength={LIMITS.name} value={panel.name} onChange={(e) => setPanel({ ...panel, name: e.target.value })} />
+          </label>
+          <label>
+            {ws.author}
+            <input type="text" maxLength={LIMITS.name} value={panel.author} onChange={(e) => setPanel({ ...panel, author: e.target.value })} />
+          </label>
+        </section>
+      ) : (
+        <section className="sar-form">
+          <label>
+            {ws.name}
+            <input type="text" maxLength={LIMITS.name} value={panel.name} onChange={(e) => setPanel({ ...panel, name: e.target.value })} />
+          </label>
+        </section>
+      )}
+      {panel.kind === 'face' && (
+        <>
+          <section className="sar-form sar-two">
+            <label>
+              {ws.titleText}
+              <input type="text" maxLength={LIMITS.title} value={fd.title} onChange={(e) => editFace({ title: e.target.value })} />
+            </label>
+            <label>
+              {ws.rarity}
+              <input type="text" maxLength={LIMITS.rarity} value={fd.rarity} onChange={(e) => editFace({ rarity: e.target.value })} />
+            </label>
+          </section>
+          <section className="sar-slots">
+            {imageSlot('background', ws.background, ws.bgHint)}
+            {imageSlot('frame', ws.frame, ws.frameHint)}
+            {imageSlot('character', ws.character, ws.charHint)}
+          </section>
+          {fd.character && (
+            <section className="sar-sliders">
+              {fitSlider('scale', ws.size, 0.3, 2, 0.01, (v) => `${Math.round(v * 100)}%`)}
+              {fitSlider('x', ws.offX, -500, 500, 2, (v) => `${Math.round(v)}`)}
+              {fitSlider('y', ws.offY, -700, 500, 2, (v) => `${Math.round(v)}`)}
+            </section>
+          )}
+        </>
+      )}
+      {panel.kind === 'effect' && (
+        <>
+          <section className="sar-form sar-two">
+            <label>
+              {ws.pattern}
+              <select value={effect.data.pattern} onChange={(e) => editEffect({ pattern: +e.target.value })}>
+                {ws.patterns.map((n, i) => (
+                  <option key={n} value={i}>{n}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {ws.material}
+              <select value={effect.data.material} onChange={(e) => editEffect({ material: +e.target.value })}>
+                {ws.materials.map((n, i) => (
+                  <option key={n} value={i}>{n}</option>
+                ))}
+              </select>
+            </label>
+          </section>
+          <section className="sar-form">
+            <span>{ws.lighting}</span>
+            {segmented(ws.lightings, effect.data.lighting, (i) => editEffect({ lighting: i }), ws.lighting)}
+            <span>{ws.motif}</span>
+            {segmented(['1', '2', '3', '4'], effect.data.motif, (i) => editEffect({ motif: i }), ws.motif)}
+          </section>
+          <section>
+            <h3>{ws.colors}</h3>
+            <div className="sar-colors">
+              {COLOR_KEYS.map((k) => (
+                <label key={k}>
+                  <input type="color" value={effect.data.colors[k]} onChange={(e) => editEffect({ colors: { ...effect.data.colors, [k]: e.target.value } })} />
+                  {ws.colorNames[k]}
+                </label>
+              ))}
+            </div>
+          </section>
+          <section className="sar-sliders">{GAINS.map(slider)}</section>
+        </>
+      )}
+      <div className="sar-foot">
+        <button type="button" className="sar-primary" onClick={() => void savePanel()} disabled={disabled}>
+          <Save />
+          {ws.save}
+        </button>
+        {msg && <p className={`sar-msg${msg.ok ? ' sar-ok' : ''}`} role="status">{msg.text}</p>}
+      </div>
+    </>
+  );
+
+  // Portal to <body>: the studio's floating panels live in their own stacking contexts.
+  return createPortal(
+    <div className={`sar-root${clean ? ' sar-clean' : ''}`} role="dialog" aria-modal="true" aria-label={copy.title}>
+      <header className="sar-head sar-row">
+        <h1>{copy.title}</h1>
+        <div className="sar-row" style={{ gap: 10 }}>
+          <button type="button" className="sar-chip" onClick={() => setClean((v) => !v)}>
+            {clean ? <Minimize2 /> : <Maximize2 />}
+            {clean ? copy.unsolo : copy.solo}
+          </button>
+          <button type="button" className="sar-chip" onClick={onClose} disabled={busy !== null} aria-label={copy.close}>
+            <X />
+            {copy.close}
+          </button>
+        </div>
+      </header>
+      <main className="sar-main">
+        <section className="sar-stage" data-back={cfg.back}>
+          <div className="sar-space">
+            <div
+              ref={holderRef}
+              className="sar-canvas"
+              role="img"
+              aria-label={copy.canvasLabel}
+              onPointerMove={onPointerMove}
+              onPointerDown={onPointerDown}
+              onPointerUp={onPointerUp}
+              onPointerCancel={onPointerLeave}
+              onPointerLeave={onPointerLeave}
+            />
+            {!ready && !msg && <p className="sar-loading">{copy.loading}…</p>}
+          </div>
+          <p className="sar-hint">{copy.hint}</p>
+          <div className="sar-bar">
+            <button type="button" className="sar-play" onClick={() => setPlaying((v) => !v)} aria-label={playing ? copy.pause : copy.play} disabled={disabled}>
+              {playing ? <Pause /> : <Play />}
+            </button>
+            <input
+              ref={scrubRef}
+              type="range"
+              min={0}
+              max={1000}
+              aria-label={copy.progress}
+              disabled={disabled}
+              onChange={(e) => {
+                uRef.current = +e.target.value / 1000;
+                setPlaying(false);
+                syncTime();
+              }}
+            />
+            <span ref={timeRef} className="sar-time" />
+          </div>
+          {video && (
+            <div className="sar-modal" onClick={(e) => e.target === e.currentTarget && setVideo(null)}>
+              <div>
+                <div className="sar-row">
+                  <h2>{copy.preview}</h2>
+                  <button type="button" onClick={() => setVideo(null)} aria-label={copy.close}>
+                    <X />
+                  </button>
+                </div>
+                <video src={video.url} controls muted loop playsInline autoPlay />
+                <a className="sar-primary" href={video.url} download={video.name}>
+                  {copy.download(video.ext.toUpperCase())}
+                </a>
+              </div>
+            </div>
+          )}
+        </section>
+        <aside className="sar-aside">
+          {editorPanel || (
+            <>
+              <div className="sar-row">
+                <h2>{copy.controls}</h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCfg(DEFAULTS);
+                    setEffect({ id: 'builtin:0', data: BUILTIN_EFFECTS[0] });
+                  }}
+                  disabled={disabled}
+                  style={{ color: '#b3bbd0', fontSize: 13 }}
+                >
+                  <RotateCcw />
+                  {copy.reset}
+                </button>
+              </div>
+              <section>
+                <div className="sar-row">
+                  <h3>{ws.faces}</h3>
+                  {ownFace && (
+                    <button type="button" className="sar-mini" onClick={() => openFaceEditor(true)} disabled={disabled}>
+                      <Pencil />
+                      {ws.edit}
+                    </button>
+                  )}
+                </div>
+                <div className="sar-styles">
+                  {swatch('default', ws.defaultFace, thumbs.face, face.id === 'default', () => setFace({ id: 'default', data: DEFAULT_FACE }), true)}
+                  {myFaces.map((it) => swatch(it.id, it.name, it.cover, face.id === it.id, () => applyItem(it), true))}
+                  {repoFaces.map((it) => swatch(it.id, it.name, it.cover, face.id === it.id, () => applyItem(it), true, it.source?.repoSpec))}
+                  {addTile(ws.uploadFace, () => openFaceEditor(false), true)}
+                </div>
+              </section>
+              <section>
+                <div className="sar-row">
+                  <h3>{ws.effects}</h3>
+                  {ownEffect && (
+                    <button type="button" className="sar-mini" onClick={() => openEffectEditor(true)} disabled={disabled}>
+                      <Pencil />
+                      {ws.edit}
+                    </button>
+                  )}
+                </div>
+                <div className="sar-styles">
+                  {copy.crafts.map((name, i) =>
+                    swatch(`builtin:${i}`, name, thumbs.effects[i], effect.id === `builtin:${i}`, () => {
+                      setEffect({ id: `builtin:${i}`, data: BUILTIN_EFFECTS[i] });
+                    })
+                  )}
+                  {myEffects.map((it) => swatch(it.id, it.name, it.cover, effect.id === it.id, () => applyItem(it)))}
+                  {repoEffects.map((it) => swatch(it.id, it.name, it.cover, effect.id === it.id, () => applyItem(it), false, it.source?.repoSpec))}
+                  {addTile(ws.makeEffect, () => openEffectEditor(false))}
+                </div>
+              </section>
+              <section className="sar-row">
+                <h3 style={{ margin: 0 }}>{copy.backdrop}</h3>
+                <div className="sar-backs">
+                  {copy.backdrops.map((name, i) => (
+                    <button key={name} type="button" aria-pressed={cfg.back === i} onClick={() => set({ back: i })} disabled={disabled}>
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              </section>
+              <section className="sar-sliders">{(['holo', 'glass', 'sand', 'depth', 'angle', 'motion', 'speed'] as const).map(slider)}</section>
+              <div className="sar-foot">
+                <div className="sar-actions">
+                  <button type="button" className="sar-chip" onClick={() => {
+                      setMsg(null);
+                      setPanel({ kind: 'save', name: fd.title || ws.newCard, author: '' });
+                    }} disabled={disabled}>
+                    <Save />
+                    {ws.saveCard}
+                  </button>
+                  <button type="button" className="sar-chip" onClick={() => downloadItem(cardItem(fd.title || ws.newCard, ''))} disabled={disabled}>
+                    <Download />
+                    {ws.exportFile}
+                  </button>
+                  <button type="button" className="sar-chip" onClick={() => importRef.current?.click()} disabled={disabled}>
+                    <FolderOpen />
+                    {ws.importFile}
+                  </button>
+                  <input ref={importRef} type="file" accept={`${FILE_SUFFIX},application/json,.json`} multiple hidden onChange={(e) => { void onImport(e.target.files); e.target.value = ''; }} />
+                </div>
+                <div className="sar-spec sar-row">
+                  <span>{format}</span>
+                  <span>{copy.loop(secs.toFixed(2).replace(/0+$/, '').replace(/\.$/, ''))}</span>
+                </div>
+                <button type="button" className="sar-primary" onClick={() => void exportVideo()} disabled={disabled}>
+                  <Video />
+                  {busy ?? (ready ? copy.exportVideo : copy.loading)}
+                </button>
+                {msg && <p className={`sar-msg${msg.ok ? ' sar-ok' : ''}`} role="status">{msg.text}</p>}
+              </div>
+            </>
+          )}
+        </aside>
+      </main>
+    </div>,
+    document.body
+  );
+}
+
+export default SarCardStage;

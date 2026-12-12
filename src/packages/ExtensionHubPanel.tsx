@@ -16,7 +16,10 @@ import {
   Upload,
   UserRound,
   X,
+  WandSparkles,
 } from 'lucide-react';
+import { SAR_CARD_COPY } from '../sarCard/sarCardI18n';
+import { SAR_WORKSHOP_COPY } from '../sarCard/sarWorkshopI18n';
 import { useI18n } from '../i18n/translations';
 import { StudioSlider } from '../components/StudioSlider';
 import type { CharacterId, CharacterPack } from '../characters/types';
@@ -75,6 +78,8 @@ export interface ExtensionHubPanelProps {
   onRequestRunSandbox: (plugin: LoadedSandboxPlugin) => void;
   onStopSandbox: (pluginKey: string) => void;
   onNotify?: (msg: string) => void;
+  /** Opens the SAR card overlay with a published card / card art / effect from a package. */
+  onOpenSarCard?: (itemId: string) => void;
 }
 
 type HubTab = 'repo' | 'wearing' | 'installed';
@@ -104,6 +109,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     onRequestRunSandbox,
     onStopSandbox,
     onNotify,
+    onOpenSarCard,
   }) => {
     const { locale } = useI18n();
     const copy = EXTENSION_HUB_COPY[locale];
@@ -540,6 +546,35 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                     </div>
                   )}
 
+                  {/* SAR cards (langcore.json sarCards) */}
+                  {(activePkg.sarCards?.length ?? 0) > 0 && onOpenSarCard && (
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center gap-1.5 text-[11.5px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+                        <WandSparkles className="w-3.5 h-3.5" style={{ color: 'var(--md-sys-color-primary)' }} />
+                        <span>{SAR_CARD_COPY[locale].button}</span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-2">
+                        {activePkg.sarCards.map((it) => (
+                          <button
+                            key={it.id}
+                            type="button"
+                            onClick={() => onOpenSarCard(it.id)}
+                            className="md3-interactive min-w-0 rounded-[10px] overflow-hidden flex flex-col cursor-pointer text-left"
+                            style={{ background: 'var(--md-sys-color-surface-container)', border: '1px solid var(--md-sys-color-outline-variant)' }}
+                            title={`${it.name} · ${SAR_WORKSHOP_COPY[locale].kinds[it.kind]}`}
+                          >
+                            <span className="relative block w-full aspect-[5/7]" style={{ background: '#0d1018' }}>
+                              {it.cover && <img src={it.cover} alt="" crossOrigin="anonymous" className="absolute inset-0 w-full h-full object-cover" draggable={false} />}
+                            </span>
+                            <span className="block px-1.5 py-1 text-[10.5px] font-medium truncate" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+                              {it.name}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* 3. Plugins (Tier 1 Declarative + Tier 2 Sandbox) */}
                   {activePkg.plugins.length > 0 && (
                     <div className="flex flex-col gap-2">
@@ -944,7 +979,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                         {resolveLocalizedText(pkg.name, pkg.names, locale)}
                       </div>
                       <div className="text-[10.5px] truncate" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-                        {pkg.repo.spec} · {pkg.characters.length}C / {pkg.accessories.length}A / {pkg.plugins.length}P
+                        {pkg.repo.spec} · {pkg.characters.length}C / {pkg.accessories.length}A / {pkg.plugins.length}P{pkg.sarCards?.length ? ` / ${pkg.sarCards.length}S` : ''}
                       </div>
                     </button>
                     <button

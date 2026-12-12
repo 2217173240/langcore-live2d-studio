@@ -159,6 +159,8 @@ npm run deploy
 3. **声明式插件（`plugins/cyber-vibes/`）**：零代码扩展自定义表情、循环动作时间轴与舞台渐变背景主题（默认安全）。
 4. **沙箱脚本小插件（`plugins/pomodoro-buddy/`）**：专注番茄钟互动挂件，运行在禁止 `allow-same-origin` 且注入严格 CSP（`default-src 'none'`）的隔离 `iframe` 中，需用户显式点击「信任并运行」授权后通过受控 `postMessage` RPC 驱动角色。
 
+SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langcore.json` 的 `sarCards` 里列出 `.sarcard.json` 文件，再分享 `?pkg=owner/repo&sar=<卡片文件名>`。详见 [docs/SAR_CARD_PUBLISHING.md](docs/SAR_CARD_PUBLISHING.md)。
+
 > **第三方内容免责声明**：第三方 GitHub 仓库的角色、配饰与插件均由各自作者托管与维护，本项目不对第三方仓库内容负责；沙箱脚本插件绝不随 URL 静默执行，必须经用户二次授权后运行。
 
 <a name="community-workshop"></a>

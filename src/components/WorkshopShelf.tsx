@@ -5,6 +5,9 @@ import { useI18n, type Locale } from '../i18n/translations';
 import { copyWorkshopPrompt } from '../workshop/antigravityPrompt';
 import { AntigravityCopiedDialog } from './AntigravityCopiedDialog';
 import { BILIBILI_URL, X_POST_URL } from './BrandLinkWithGuide';
+import { SarWorkshopPanel } from '../sarCard/SarWorkshopPanel';
+import { SAR_WORKSHOP_COPY } from '../sarCard/sarWorkshopI18n';
+import type { SarItem } from '../sarCard/sarPresets';
 
 const COVER_MODULES = import.meta.glob<string>('../../docs/workshop/*.{jpg,jpeg,png,webp}', {
   eager: true,
@@ -111,14 +114,22 @@ const COPY: Record<Locale, Copy> = {
 interface WorkshopShelfProps {
   placement: 'desktop' | 'mobile';
   onOpenChange?: (open: boolean) => void;
+  /** Opens the SAR card overlay, optionally with one of the user's workshop items on it. */
+  onOpenSarCard?: (itemId?: string) => void;
+  /** Published SAR items from loaded GitHub packages. */
+  sarRemoteItems?: readonly SarItem[];
+  onLoadPackageRepo?: (spec: string) => Promise<boolean>;
+  loadingPackageRepo?: boolean;
 }
 
-export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenChange }) => {
+export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenChange, onOpenSarCard, sarRemoteItems, onLoadPackageRepo, loadingPackageRepo }) => {
   const { locale } = useI18n();
   const copy = COPY[locale];
   const filterLabels = FILTER_LABELS[locale];
   const [open, setOpen] = useState(false);
   const [platform, setPlatform] = useState<Platform>('all');
+  const [tab, setTab] = useState<'works' | 'mine'>('works');
+  const ws = SAR_WORKSHOP_COPY[locale];
   const [promptOpen, setPromptOpen] = useState(false);
   const pillRef = useRef<HTMLDivElement>(null);
 
@@ -277,6 +288,42 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
         </button>
       </div>
 
+      {onOpenSarCard && (
+        <div className="grid grid-cols-2 shrink-0 rounded-full p-0.5" role="tablist" style={{ background: 'var(--md-sys-color-surface-container)' }}>
+          {(['works', 'mine'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={tab === k}
+              onClick={() => setTab(k)}
+              className="md3-interactive h-7 rounded-full text-[12px] font-semibold cursor-pointer"
+              style={
+                tab === k
+                  ? { background: 'var(--md-sys-color-primary)', color: 'var(--md-sys-color-on-primary)' }
+                  : { color: 'var(--md-sys-color-on-surface-variant)' }
+              }
+            >
+              {k === 'works' ? ws.tabWorks : ws.tabMine}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {onOpenSarCard && tab === 'mine' ? (
+        <SarWorkshopPanel
+          locale={locale}
+          placement={placement}
+          remoteItems={sarRemoteItems}
+          onLoadRepo={onLoadPackageRepo}
+          loadingRepo={loadingPackageRepo}
+          onOpen={(id) => {
+            setOpen(false);
+            onOpenSarCard(id);
+          }}
+        />
+      ) : (
+      <>
       <div className="flex items-center gap-1 shrink-0 overflow-x-auto">
         {(['all', 'bilibili', 'x', 'github'] as const).map((tab) => {
           const active = platform === tab;
@@ -349,6 +396,8 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
       >
         {copy.all}
       </a>
+      </>
+      )}
     </section>
     <AntigravityCopiedDialog
       variant="workshop"

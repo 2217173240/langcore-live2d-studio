@@ -9,6 +9,7 @@ import {
   EyeOff,
   FlipHorizontal2,
   Gem,
+  WandSparkles,
   Grid3X3,
   Hand,
   Music2,
@@ -38,6 +39,8 @@ import {
   ZoomIn,
   Ribbon,
 } from 'lucide-react';
+import { SAR_CARD_COPY } from '../sarCard/sarCardI18n';
+import type { SarItem } from '../sarCard/sarPresets';
 import {
   EXPRESSION_PRESETS,
   VOWEL_PRESETS,
@@ -133,6 +136,12 @@ interface MobileStudioChromeProps {
   onCopyShareUrl: () => void;
   holoCardOpen?: boolean;
   onToggleHoloCard?: () => void;
+  sarCardOpen?: boolean;
+  onToggleSarCard?: () => void;
+  onOpenSarCard?: (itemId?: string) => void;
+  sarRemoteItems?: readonly SarItem[];
+  onLoadPackageRepo?: (spec: string) => Promise<boolean>;
+  loadingPackageRepo?: boolean;
   onlineLabel: string | null;
   // Expressions & vowels
   activeExpressionId: string;
@@ -238,6 +247,12 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   onCopyShareUrl,
   holoCardOpen = false,
   onToggleHoloCard,
+  sarCardOpen = false,
+  onToggleSarCard,
+  onOpenSarCard,
+  sarRemoteItems,
+  onLoadPackageRepo,
+  loadingPackageRepo,
   onlineLabel,
   activeExpressionId,
   onSelectExpression,
@@ -408,6 +423,22 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             }}
           >
             <Gem className="w-4 h-4" />
+          </button>
+        )}
+        {onToggleSarCard && (
+          <button
+            type="button"
+            onClick={onToggleSarCard}
+            aria-pressed={sarCardOpen}
+            aria-label={SAR_CARD_COPY[locale].tooltip}
+            data-tooltip={SAR_CARD_COPY[locale].tooltip}
+            className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
+            style={{
+              background: sarCardOpen ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-surface-container)',
+              color: sarCardOpen ? 'var(--md-sys-color-on-primary)' : 'var(--md-sys-color-on-surface)',
+            }}
+          >
+            <WandSparkles className="w-4 h-4" />
           </button>
         )}
         {onToggleChrome && (
@@ -777,7 +808,13 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
       </div>
 
       {!activeSheet && !holoCardOpen && (
-        <WorkshopShelf placement="mobile" />
+        <WorkshopShelf
+          placement="mobile"
+          onOpenSarCard={onOpenSarCard}
+          sarRemoteItems={sarRemoteItems}
+          onLoadPackageRepo={onLoadPackageRepo}
+          loadingPackageRepo={loadingPackageRepo}
+        />
       )}
 
       {/* 3. Quick Floating Mode Switcher Pill (visible when no bottom sheet is open) */}
