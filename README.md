@@ -347,12 +347,3 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
 自己做引擎可以。把这套界面和文案搬过去再假装原创，不行。
 
 </details>
-
-## Star History
-
-<a href="https://www.star-history.com/?type=date&amp;repos=Misakago%2Flangcore-live2d-studio">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://langcore-live2d-studio.togetherconsider.workers.dev/api/star-history?theme=dark" />
-    <img alt="语核酱 Live2D Studio 的 GitHub Star 增长趋势" src="https://langcore-live2d-studio.togetherconsider.workers.dev/api/star-history?theme=light" />
-  </picture>
-</a>

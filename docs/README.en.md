@@ -325,15 +325,3 @@ This notice is about **UI / UX / copy**, not a court finding that they pasted `s
 Write your own studio. Do not ship this one with the labels sanded off.
 
 </details>
-
-<details>
-<summary>Star History</summary>
-
-<a href="https://www.star-history.com/?type=date&amp;repos=Misakago%2Flangcore-live2d-studio">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://langcore-live2d-studio.togetherconsider.workers.dev/api/star-history?theme=dark" />
-    <img alt="GitHub Star History for LangCore Live2D Studio" src="https://langcore-live2d-studio.togetherconsider.workers.dev/api/star-history?theme=light" />
-  </picture>
-</a>
-
-</details>
