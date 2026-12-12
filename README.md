@@ -35,6 +35,13 @@
 
 高清截图 · [桌面端工作台](./docs/studio-desktop.png)　/　[移动端工作台](./docs/studio-mobile.png)
 
+### 语核酱 · 城市全息闪卡
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/Misakago/langcore-live2d-studio/main/docs/yuhe-city.mp4"><img src="./docs/yuhe-city.webp" alt="语核酱随鼠标转头，闪卡倾斜时泛起彩光，点击后她眨了眨眼" width="360" /></a><br />
+  <a href="https://raw.githubusercontent.com/Misakago/langcore-live2d-studio/main/docs/yuhe-city.mp4">▶ 观看完整演示（12 秒 · MP4）</a>
+</p>
+
 <details>
 <summary>桌宠模式 · 鼠标跟随</summary>
 
