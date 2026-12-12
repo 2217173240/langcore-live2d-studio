@@ -517,12 +517,7 @@ export class AgentDriverEngine {
       }
     } catch {
       // Fall back to direct <audio> playback without AnalyserNode if Web Audio fails
-      if (clip.audioCtx) {
-        void clip.audioCtx.close().catch(() => undefined);
-        clip.audioCtx = undefined;
-        clip.analyser = undefined;
-        clip.analyserBuf = undefined;
-      }
+      this.closeAnalyser(clip);
     }
 
     const original = clip.visemeTimeline;
@@ -672,6 +667,11 @@ export class AgentDriverEngine {
     }
   }
 
+  private closeAnalyser(clip: ActiveClip) {
+    void clip.audioCtx?.close().catch(() => undefined);
+    clip.audioCtx = clip.analyser = clip.analyserBuf = undefined;
+  }
+
   private teardownAudioOnly(clip: ActiveClip): void {
     clip.loading?.abort();
     clip.recorded = undefined;
@@ -686,12 +686,7 @@ export class AgentDriverEngine {
       }
       clip.audioEl = undefined;
     }
-    if (clip.audioCtx) {
-      void clip.audioCtx.close().catch(() => undefined);
-      clip.audioCtx = undefined;
-    }
-    clip.analyser = undefined;
-    clip.analyserBuf = undefined;
+    this.closeAnalyser(clip);
     if (!clip.visemeTimeline) clip.applied = {};
     if (clip.audioObjectUrl) {
       URL.revokeObjectURL(clip.audioObjectUrl);

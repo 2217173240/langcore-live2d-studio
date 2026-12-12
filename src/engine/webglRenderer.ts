@@ -781,7 +781,7 @@ export class Live2DWebGLRenderer {
     const gl = this.gl;
     const cacheKey = `${manifest.packId}::${manifest.contentHash}`;
 
-    // 0ms zero-latency hot-swap when switching back to a recently cached character
+    // A cache hit reuses the resident rig and its textures.
     const cachedIdx = this.rigCache.findIndex((c) => c.key === cacheKey);
     if (cachedIdx >= 0) {
       const [entry] = this.rigCache.splice(cachedIdx, 1);

@@ -426,14 +426,6 @@ function parseInitialQuery() {
   };
 }
 
-function loadStoredWornAccessories(): WornAccessory[] {
-  try {
-    return parseWorn(window.localStorage.getItem(WORN_STORAGE_KEY));
-  } catch {
-    return [];
-  }
-}
-
 /** Pushes each worn accessory's current position / size to the renderer without reloading the rig. */
 function applyAccessoryGeometry(
   renderer: Live2DWebGLRenderer,
@@ -685,7 +677,7 @@ export function App() {
   const accessoryPanelOpen = auxPanel === 'accessories';
   const [activeAccessoryRepo, setActiveAccessoryRepo] = useState(() =>
     initialQuery.accessoriesRepo || parseGitHubRepoSpec(stored(ACCESSORY_REPO_STORAGE_KEY))?.spec || '');
-  const [wornAccessories, setWornAccessories] = useState<WornAccessory[]>(loadStoredWornAccessories);
+  const [wornAccessories, setWornAccessories] = useState(() => parseWorn(stored(WORN_STORAGE_KEY)));
   const wornAccessoriesRef = useLatest(wornAccessories);
   const [loadedPackages, setLoadedPackages] = useState<LoadedGitHubPackage[]>([]);
   const loadedPackagesRef = useLatest(loadedPackages);
@@ -755,7 +747,7 @@ export function App() {
   }, [castGuestCount, isObsMode]);
   const [regionFeedbackOpen, setRegionFeedbackOpen] = useState(false);
   const closeRegionFeedback = useCallback(() => setRegionFeedbackOpen(false), []);
-  const regionFeedbackOpenRef = useRef(false);
+  const regionFeedbackOpenRef = useLatest(regionFeedbackOpen);
   const mobileFeedback = isMobile && regionFeedbackOpen && !chromeHidden;
   const mobileFeedbackView = useMemo(() => mobileFeedback
     ? { ...renderOptions, zoom: 0.96, panX: 0, panY: 0 }
@@ -798,13 +790,12 @@ export function App() {
   const workingPose = useLazyRef(createPoseBuffer).current;
   const targetExprRef = useRef<Partial<ParamValues> | null>(null);
   const liveParamsRef = useLazyRef(createDefaultParams);
-  const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const cursorTargetRef = useRef({ x: 0, y: 0 });
   useEffect(() => {
-    regionFeedbackOpenRef.current = regionFeedbackOpen;
     // Face front while annotating, so the box lines up with the parts' rest positions.
     if (regionFeedbackOpen) cursorTargetRef.current = { x: 0, y: 0 };
   }, [regionFeedbackOpen]);
-  const cursorSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const cursorSmoothRef = useRef({ x: 0, y: 0 });
   const mouseDrag = useRef<DragOrigin | null>(null);
   const touchDrag = useRef<DragOrigin | null>(null);
   const lastTap = useRef({ time: 0, x: 0, y: 0 });
@@ -912,15 +903,12 @@ export function App() {
       rangeEditRef.current = event.target instanceof HTMLInputElement && event.target.type === 'range' ? '' : null;
     };
     const end = () => { rangeEditRef.current = null; };
-    const endEvents = ['pointerup', 'pointercancel', 'keyup', 'blur'];
-    window.addEventListener('pointerdown', begin, true);
-    window.addEventListener('keydown', begin, true);
-    for (const event of endEvents) window.addEventListener(event, end);
-    return () => {
-      window.removeEventListener('pointerdown', begin, true);
-      window.removeEventListener('keydown', begin, true);
-      for (const event of endEvents) window.removeEventListener(event, end);
-    };
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    window.addEventListener('pointerdown', begin, { capture: true, signal });
+    window.addEventListener('keydown', begin, { capture: true, signal });
+    for (const event of ['pointerup', 'pointercancel', 'keyup', 'blur']) window.addEventListener(event, end, { signal });
+    return () => listeners.abort();
   }, []);
 
   const syncHistoryMeta = useCallback(() => {
@@ -1371,13 +1359,7 @@ export function App() {
     }
     wornBlobUrlsRef.current = live;
 
-    if (!isObsMode) {
-      try {
-        window.localStorage.setItem(WORN_STORAGE_KEY, serializeWorn(wornAccessories));
-      } catch {
-        /* storage blocked: accessories last for this visit only */
-      }
-    }
+    if (!isObsMode) remember(WORN_STORAGE_KEY, serializeWorn(wornAccessories));
   }, [isObsMode, rendererRef, wornAccessories]);
 
   const loadGitHubPackageRepo = useCallback(
