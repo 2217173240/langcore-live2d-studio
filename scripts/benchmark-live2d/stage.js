@@ -118,13 +118,38 @@ async function load({pack, rig}, {x, y, w, h}, runtime) {
   };
 }
 
+// Count native handles only on the verification page. Timed draws never use wrappers.
+function trackFences(gl) {
+  const pending = new Set();
+  const stats = { created: 0, deleted: 0, flushes: 0, frames: [] };
+  const create = gl.fenceSync.bind(gl), remove = gl.deleteSync.bind(gl);
+  const flush = gl.flush.bind(gl);
+  gl.flush = () => { stats.flushes++; flush(); };
+  gl.fenceSync = (...args) => {
+    if (pending.size) throw new Error('Overlapping GPU checkpoints');
+    const fence = create(...args);
+    if (fence) {
+      pending.add(fence);
+      stats.created++;
+    }
+    return fence;
+  };
+  gl.deleteSync = fence => {
+    if (fence && !pending.delete(fence)) throw new Error('Unknown GPU checkpoint');
+    if (fence) stats.deleted++;
+    remove(fence);
+  };
+  return stats;
+}
+
 // Pin time only in the separate verification page, including tail and glint effects.
-window.verifyPoses = async ({packs, width, height, runtime}) => {
-  const rows = [];
+window.verifyPoses = async ({packs, width, height, runtime, cadence}) => {
+  const rows = [], pacing = [];
   let stamp = 1000;
   for (const pack of packs) {
     const actor = await load(pack, {x:0, y:0, w:width, h:height}, runtime);
     const {renderer, input, gl} = actor;
+    const stats = cadence && actor.parts >= 128 ? trackFences(gl) : null;
     try {
       Object.defineProperty(performance, 'now', {value: () => stamp, configurable: true});
       for (const { id, min, max, defaultValue } of PARAM_DEFINITIONS) {
@@ -136,13 +161,28 @@ window.verifyPoses = async ({packs, width, height, runtime}) => {
           assertHealthy(actor);
         }
       }
+      if (stats) {
+        // 25 fast presentations, one intervening slow frame and a live fence on disposal.
+        for (let frame = 0; frame < 26; frame++) {
+          const dt = frame === 14 ? 17 : 8;
+          stamp += dt;
+          input.ParamAngleX = frame - 13;
+          const before = stats.flushes;
+          renderer.render(input, options);
+          stats.frames.push({dt, flushes: stats.flushes - before, ...await pixelsOf(actor)});
+          assertHealthy(actor);
+          await new Promise(requestAnimationFrame);
+        }
+        pacing.push(stats);
+      }
     } finally {
       delete performance.now;
       renderer.dispose();
       gl.canvas.remove();
+      if (stats && stats.created !== stats.deleted) throw new Error('Leaked GPU checkpoint for ' + actor.id);
     }
   }
-  return rows;
+  return { rows, pacing };
 };
 
 window.runStage = async ({packs, width, height, frames, warmup, mode, profile, live, runtime, sync}) => {

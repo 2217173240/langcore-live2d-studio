@@ -40,3 +40,40 @@ node scripts/benchmark-live2d/measure-code.mjs . candidate-size.json src/charact
 - 统计核心 `src/App.tsx`、`src/engine/` 和末尾列出的迁移文件，同时独立统计整个 `src` 下 JS 和 TS 实现文件。测试、声明、图像与构建产物不计入源码。基线用相同脚本。重构改变代码位置时，应追加承接原逻辑的路径。
 - 有效行按 TypeScript 语法树中实际包含非空标记的行去重。标记数包含标点、标识符、关键字、字面量等。删除空行和注释不会改善这些数字。代码量必须结合可读性和完整行为判断。
 - `entry` 按 Vite 清单从 `index.html` 遍历静态 JS、CSS 依赖并去重。衡量实际首屏时还要核对浏览器按需发起的语言包、界面和模型请求。`all` 包括全部 JS 与 CSS 分包。两者均按每个文件 gzip 级别 9 压缩后求和，未计 HTTP 报头与图片。
+
+## 功能复验
+
+在仓库根目录依次运行。下列浏览器测试使用回环地址和独立的 Chromium 会话。先准备本页开头列出的 Playwright 环境。
+
+```sh
+npm test
+npm run check:packs
+npm run build -- --manifest
+node tests/rigCycle.browser.mjs
+node tests/webglRecovery.browser.mjs
+node tests/studioMotion.browser.mjs
+node tests/studioTools.browser.mjs
+node tests/faceInference.browser.mjs
+node tests/micCadence.browser.mjs
+node tests/faceOcclusion.browser.mjs
+node tests/layerChunks.browser.mjs
+node tests/petReconnect.browser.mjs
+node tests/sarRuntime.browser.mjs
+```
+
+- 换角测试循环两轮，并核对画布、纹理归属和释放。重新构建可选目录时，构建和测试进程都要使用相同的 `VITE_SHOW_DAFEIYU=1`。保留停用角色的原始设置。全量画面检查由上文的 `--verify --parts all` 覆盖。
+- 设备恢复测试在主舞台、桌宠页面和 OBS 页面重建 WebGL。另测断网换角失败后返回、撤销与重做。
+- 面部检查使用语核酱原图。固定姿态后只切换眼白、虹膜或口腔层的显隐，再逐像素比较。睁眼与开口保留可见性对照，完全闭合时不应看到被遮住的部件。面捕推理测试不申请摄像头权限。
+- 麦克风口型测试用项目自带音频生成真实 Web Audio 流，支持在命令末尾传入一份本地语音 WAV。核对五档更新频率、无参数调用、暂停和停止，不启用设备。
+- 大包测试让同一角色分别从原图和分片载入。首次显示隐藏部件时只生成一次缩放过滤层。缺失、截断或中途取消时，核对回退行为和纹理释放。
+- 会话测试检查两端重连、实时表情、口型与停止采集命令。浏览器测试不包含实体设备、显示器呈现、OBS 编码或 VTube Studio 客户端。
+
+## 比较口径
+
+同时给出两版耗时中位数的比值和每一对同轮耗时比的最低值。保底目标按每一对同轮样本判断。单独列出首开、再次进入、命中清单缓存、重复提交静止姿态和持续运动。静止时可复用之前的画面，不能把跳过的绘制计为新输出帧。
+
+`--parts` 组合多个真实角色，可能会超过指定部件数。测量单个数百层模型时，应以 `--catalog` 和 `--pack` 指定同一份授权素材。记录总层数、可见层数、网格顶点、遮罩和纹理数据量。不要将测试用私有原图写入仓库。
+
+`--verify --cadence` 适用于单套含 128 个及以上部件的绑定。在各通道的静态极值检查之后，另测 25 个 8 毫秒时步及中间一次 17 毫秒的慢帧，核对像素、快速提交的当前帧限制、同步对象的创建和释放。这些时步用于功能检查，真实速度仍需单独测量。
+
+`--live` 和 `--live --uncapped --sync` 回答的问题不同。前者记录可见页回调，后者每帧等待 GPU 读回并包含同步成本。直播交付还要单独核对合成滞后、编码跳帧、连续画面的重复率、时间戳与收尾退出。

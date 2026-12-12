@@ -11,6 +11,7 @@ import { parseArgs } from 'node:util';
 const { values: args } = parseArgs({ options: {
   base: {type:'string'}, candidate: {type:'string', default:'.'}, out: {type:'string'},
   verify: {type:'boolean'}, uncapped: {type:'boolean'}, runtime: {type:'boolean'}, sync: {type:'boolean'},
+  cadence: {type:'boolean'},
   frames: {type:'string'}, pairs: {type:'string'}, quick: {type:'boolean'}, live: {type:'boolean'},
   size: {type:'string', default:'1920x1080'}, mode: {type:'string', default:'mixed'},
   parts: {type:'string'}, pack: {type:'string'}, catalog: {type:'string'},
@@ -26,6 +27,7 @@ assert.ok(['mixed','idle','blink','static'].includes(args.mode));
 assert.ok(!args.pack || !args.parts, 'Use --parts or --pack');
 assert.ok(!args.uncapped || args.live, '--uncapped requires --live');
 assert.ok(!args.verify || (args.base && !args.live), '--verify needs a baseline and a fixed clock');
+assert.ok(!args.cadence || args.verify, '--cadence requires --verify');
 assert.ok(args.out && !existsSync(args.out), 'Pass a new filename with --out');
 const frames = positive(args.frames ?? (args.quick ? 120 : 3600));
 const pairs = positive(args.pairs ?? (args.quick ? 1 : 5));
@@ -113,7 +115,9 @@ async function measure(side, profiling) {
     await page.goto('http://127.0.0.1:' + server.address().port);
     await page.addScriptTag({content:Buffer.from(bundles[side]).toString()});
     if (args.verify) {
-      const hashes = await page.evaluate(opts => window.verifyPoses(opts), { packs, width, height, runtime:!!args.runtime });
+      const hashes = await page.evaluate(opts => window.verifyPoses(opts), {
+        packs, width, height, runtime:!!args.runtime, cadence:!!args.cadence,
+      });
       assert.deepEqual(errors, []);
       return hashes;
     }
@@ -141,14 +145,26 @@ try {
   await new Promise((ok,fail) => server.once('error',fail).listen(0,'127.0.0.1',ok));
   console.log(config.scope,packIds,parts,'parts',args.size,'load',system.initialLoad);
   if (args.verify) {
-    const base = await measure(0), candidate = await measure(1);
+    const {rows:base, pacing:oldPacing} = await measure(0);
+    const {rows:candidate, pacing:newPacing} = await measure(1);
     const mismatch = base.filter((r, i) => r.id !== candidate[i]?.id || r.sha256 !== candidate[i].sha256);
     const summary = { checked: base.length, mismatches: mismatch.map(r => r.id) };
     console.log(summary);
     const verification = { width, height, inputs, packIds, parts, runtime:!!args.runtime, bundles: config.bundles, harness: config.harness };
-    writeFileSync(args.out, JSON.stringify({system, verification, summary, base, candidate}) + '\n', {flag:'wx'});
+    const cadence = args.cadence ? {base:oldPacing, candidate:newPacing} : undefined;
+    writeFileSync(args.out, JSON.stringify({system, verification, summary, base, candidate, cadence}) + '\n', {flag:'wx'});
     assert.equal(candidate.length, base.length);
     assert.deepEqual(summary.mismatches, []);
+    if (cadence) {
+      assert.ok(newPacing.length, '--cadence needs a rig with at least 128 parts');
+      for (const [index, run] of newPacing.entries()) {
+        assert.ok(run.created > 0 && run.created === run.deleted);
+        assert.deepEqual(run.frames.map(r=>r.sha256), oldPacing[index].frames.map(r=>r.sha256));
+        assert.ok(run.frames.some(frame => frame.dt === 8 && frame.flushes > 0),
+          'Fast submission was not exercised on this GPU');
+        assert.equal(run.frames[14].flushes, 0);
+      }
+    }
   } else {
     for (const side of roots.keys()) {
       const profile = await measure(side,true);
