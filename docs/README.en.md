@@ -192,9 +192,15 @@ Characters people made with this repo. Names, sources, and thanks: **[创意工�
   <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./workshop/xiaocaomiao.png" alt="Xiaocaomiao · @cyxc1124" width="28.31%" /></a>
   <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="26.08%" /></a>
 </p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./workshop/bv1fdyczpehb.jpg" alt="Seria the Vampire · 87 Layers · YOUTH_TH" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./workshop/bv1zdyczfet5.jpg" alt="Demonbane · Al Azif · Kamishiroアリス" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./workshop/bv1n8ywzieyn.jpg" alt="Three-Form Live2D Showcase · 冥花Lotus" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./workshop/bv1nzcxzrex7.jpg" alt="Miki Hakimi · Gemini Web · 狸猫戴礼帽" width="23.50%" /></a>
+</p>
 
 <details>
-<summary>Works and creators (15)</summary>
+<summary>Works and creators (19)</summary>
 
 <ol>
   <li><a href="https://x.com/YoloEster114/status/2130903344223048012">Tang Naiwa</a> · @YoloEster114</li>
@@ -212,6 +218,10 @@ Characters people made with this repo. Names, sources, and thanks: **[创意工�
   <li><a href="https://www.bilibili.com/video/BV1JJCWzfEQj/">Hand-Retouched OC</a> · 一只星立</li>
   <li><a href="https://github.com/cyxc1124/xiaocaomiao-live2d">Xiaocaomiao</a> · @cyxc1124</li>
   <li><a href="https://x.com/ChifungHui/status/2131584288466587936">Zankou</a> · @ChifungHui</li>
+  <li><a href="https://www.bilibili.com/video/BV1FDyczPEhb/">Seria the Vampire · 87 Layers</a> · YOUTH_TH</li>
+  <li><a href="https://www.bilibili.com/video/BV1ZdyczfET5/">Demonbane · Al Azif</a> · Kamishiroアリス</li>
+  <li><a href="https://www.bilibili.com/video/BV1n8ywziEYN/">Three-Form Live2D Showcase</a> · 冥花Lotus</li>
+  <li><a href="https://www.bilibili.com/video/BV1NZCxzrEx7/">Miki Hakimi · Gemini Web</a> · 狸猫戴礼帽</li>
 </ol>
 </details>
 <!-- WORKSHOP_GRID_END -->

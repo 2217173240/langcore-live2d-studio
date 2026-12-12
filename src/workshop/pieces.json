@@ -229,5 +229,65 @@
       "ja": "Zankou",
       "ko": "Zankou"
     }
+  },
+  {
+    "id": "bv1fdyczpehb",
+    "platform": "bilibili",
+    "cover": "bv1fdyczpehb.jpg",
+    "href": "https://www.bilibili.com/video/BV1FDyczPEhb/",
+    "author": "YOUTH_TH",
+    "date": "2026-12-12",
+    "title": {
+      "zh-CN": "吸血鬼小姐 Seria · 87 层",
+      "zh-TW": "吸血鬼小姐 Seria · 87 層",
+      "en": "Seria the Vampire · 87 Layers",
+      "ja": "吸血鬼セリア・87レイヤー",
+      "ko": "뱀파이어 세리아 · 87개 레이어"
+    }
+  },
+  {
+    "id": "bv1zdyczfet5",
+    "platform": "bilibili",
+    "cover": "bv1zdyczfet5.jpg",
+    "href": "https://www.bilibili.com/video/BV1ZdyczfET5/",
+    "author": "Kamishiroアリス",
+    "date": "2026-12-12",
+    "title": {
+      "zh-CN": "斩魔大圣 · 艾尔・阿吉芙",
+      "zh-TW": "斬魔大聖 · 艾爾・阿吉芙",
+      "en": "Demonbane · Al Azif",
+      "ja": "斬魔大聖デモンベイン・アル・アジフ",
+      "ko": "참마대성 데몬베인 · 알 아지프"
+    }
+  },
+  {
+    "id": "bv1n8ywzieyn",
+    "platform": "bilibili",
+    "cover": "bv1n8ywzieyn.jpg",
+    "href": "https://www.bilibili.com/video/BV1n8ywziEYN/",
+    "author": "冥花Lotus",
+    "date": "2026-12-12",
+    "title": {
+      "zh-CN": "艾比希斯 · 三形态切换",
+      "zh-TW": "艾比希斯 · 三形態切換",
+      "en": "Three-Form Live2D Showcase",
+      "ja": "Live2D・3形態切り替え",
+      "ko": "Live2D 세 가지 형태 전환"
+    }
+  },
+  {
+    "id": "bv1nzcxzrex7",
+    "platform": "bilibili",
+    "cover": "bv1nzcxzrex7.jpg",
+    "href": "https://www.bilibili.com/video/BV1NZCxzrEx7/",
+    "author": "狸猫戴礼帽",
+    "date": "2026-12-11",
+    "title": {
+      "zh-CN": "米基哈基米 · Gemini 网页版",
+      "zh-TW": "米基哈基米 · Gemini 網頁版",
+      "en": "Miki Hakimi · Gemini Web",
+      "ja": "ミキハキミ・Gemini ウェブ版",
+      "ko": "미키 하키미 · Gemini 웹"
+    }
   }
 ]

@@ -169,9 +169,15 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
   <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./workshop/xiaocaomiao.png" alt="小草喵 · @cyxc1124" width="28.31%" /></a>
   <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="26.08%" /></a>
 </p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./workshop/bv1fdyczpehb.jpg" alt="吸血鬼セリア・87レイヤー · YOUTH_TH" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./workshop/bv1zdyczfet5.jpg" alt="斬魔大聖デモンベイン・アル・アジフ · Kamishiroアリス" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./workshop/bv1n8ywzieyn.jpg" alt="Live2D・3形態切り替え · 冥花Lotus" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./workshop/bv1nzcxzrex7.jpg" alt="ミキハキミ・Gemini ウェブ版 · 狸猫戴礼帽" width="23.50%" /></a>
+</p>
 
 <details>
-<summary>作品と作者 (15)</summary>
+<summary>作品と作者 (19)</summary>
 
 <ol>
   <li><a href="https://x.com/YoloEster114/status/2130903344223048012">唐奶蛙</a> · @YoloEster114</li>
@@ -189,6 +195,10 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
   <li><a href="https://www.bilibili.com/video/BV1JJCWzfEQj/">手描き仕上げ OC</a> · 一只星立</li>
   <li><a href="https://github.com/cyxc1124/xiaocaomiao-live2d">小草喵</a> · @cyxc1124</li>
   <li><a href="https://x.com/ChifungHui/status/2131584288466587936">Zankou</a> · @ChifungHui</li>
+  <li><a href="https://www.bilibili.com/video/BV1FDyczPEhb/">吸血鬼セリア・87レイヤー</a> · YOUTH_TH</li>
+  <li><a href="https://www.bilibili.com/video/BV1ZdyczfET5/">斬魔大聖デモンベイン・アル・アジフ</a> · Kamishiroアリス</li>
+  <li><a href="https://www.bilibili.com/video/BV1n8ywziEYN/">Live2D・3形態切り替え</a> · 冥花Lotus</li>
+  <li><a href="https://www.bilibili.com/video/BV1NZCxzrEx7/">ミキハキミ・Gemini ウェブ版</a> · 狸猫戴礼帽</li>
 </ol>
 </details>
 <!-- WORKSHOP_GRID_END -->

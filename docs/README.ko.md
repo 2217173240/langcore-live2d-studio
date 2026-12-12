@@ -169,9 +169,15 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
   <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./workshop/xiaocaomiao.png" alt="샤오차오먀오 · @cyxc1124" width="28.31%" /></a>
   <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="26.08%" /></a>
 </p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./workshop/bv1fdyczpehb.jpg" alt="뱀파이어 세리아 · 87개 레이어 · YOUTH_TH" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./workshop/bv1zdyczfet5.jpg" alt="참마대성 데몬베인 · 알 아지프 · Kamishiroアリス" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./workshop/bv1n8ywzieyn.jpg" alt="Live2D 세 가지 형태 전환 · 冥花Lotus" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./workshop/bv1nzcxzrex7.jpg" alt="미키 하키미 · Gemini 웹 · 狸猫戴礼帽" width="23.50%" /></a>
+</p>
 
 <details>
-<summary>작품과 제작자 (15)</summary>
+<summary>작품과 제작자 (19)</summary>
 
 <ol>
   <li><a href="https://x.com/YoloEster114/status/2130903344223048012">탕나이와</a> · @YoloEster114</li>
@@ -189,6 +195,10 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
   <li><a href="https://www.bilibili.com/video/BV1JJCWzfEQj/">손그림 보정 OC</a> · 一只星立</li>
   <li><a href="https://github.com/cyxc1124/xiaocaomiao-live2d">샤오차오먀오</a> · @cyxc1124</li>
   <li><a href="https://x.com/ChifungHui/status/2131584288466587936">Zankou</a> · @ChifungHui</li>
+  <li><a href="https://www.bilibili.com/video/BV1FDyczPEhb/">뱀파이어 세리아 · 87개 레이어</a> · YOUTH_TH</li>
+  <li><a href="https://www.bilibili.com/video/BV1ZdyczfET5/">참마대성 데몬베인 · 알 아지프</a> · Kamishiroアリス</li>
+  <li><a href="https://www.bilibili.com/video/BV1n8ywziEYN/">Live2D 세 가지 형태 전환</a> · 冥花Lotus</li>
+  <li><a href="https://www.bilibili.com/video/BV1NZCxzrEx7/">미키 하키미 · Gemini 웹</a> · 狸猫戴礼帽</li>
 </ol>
 </details>
 <!-- WORKSHOP_GRID_END -->
