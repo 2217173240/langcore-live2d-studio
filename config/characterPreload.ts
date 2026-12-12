@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { Plugin, ResolvedConfig } from 'vite';
+import { loadEnv, type Plugin } from 'vite';
+import { packPngs } from './layerChunks';
 
 type Pack = { id: string; disabled?: boolean; order: number; assetBase: string; rig?: string };
 type Hints = Record<string, [string, string, string[]]>;
@@ -21,34 +22,51 @@ function hint(catalog: Hints, initial: string) {
   }
 }
 
-// Start the selected local rig and textures while the Studio JS loads. No extra image copies.
+// Start the selected local rig and textures while Studio JS loads.
 export function characterPreload(): Plugin {
-  let config: ResolvedConfig;
+  const catalog: Hints = Object.create(null);
+  const assets = new Map<string, Buffer>();
+  const groups: Record<string, { count: number; urls: string[] }> = Object.create(null);
+  let initial = '';
   return {
     name: 'studio-character-preload',
     apply: 'build',
-    configResolved(resolved) { config = resolved; },
-    transformIndexHtml() {
-      const root = join(config.root, 'src/characters');
-      const catalog: Hints = Object.create(null);
-      const fish = /^(1|true)$/.test(config.env.VITE_SHOW_DAFEIYU || '');
+    config(config, { mode }) {
+      const cwd = resolve(config.root || '.');
+      const root = join(cwd, 'src/characters');
+      if (config.publicDir === false) return;
+      const publicDir = resolve(cwd, config.publicDir || 'public');
+      const env = loadEnv(mode, config.envDir || cwd);
+      const fish = /^(1|true)$/.test(env.VITE_SHOW_DAFEIYU || '');
       const packs = readdirSync(root).map(id => join(root, id, 'pack.json')).filter(existsSync)
         .map(file => JSON.parse(readFileSync(file,'utf8')) as Pack)
         .filter(p => !p.disabled && (p.id !== 'dafeiyu' || fish))
         .sort((a,b) => a.order - b.order || a.id.localeCompare(b.id));
+      initial = packs[0]?.id ?? '';
       for (const pack of packs) {
         const rig = pack.assetBase + '/' + (pack.rig || 'rig.json');
         if (!/^\.\/[\w./-]+\.json$/.test(rig) || rig.includes('..')) continue;
-        const path = resolve(config.publicDir, rig);
+        const path = resolve(publicDir, rig);
         if (!existsSync(path)) continue;
         const base = pack.assetBase + '/parts/';
         const { parts }: { parts: {src:string}[] } = JSON.parse(readFileSync(path,'utf8'));
         const files = parts.filter(p => p.src.startsWith(base)).map(p => p.src.slice(base.length))
-          .filter(file => /^[\w-]+\.png$/.test(file)).slice(0,64);
-        catalog[pack.id] = [rig, base, [...new Set(files)]];
+          .filter(file => /^[\w-]+\.png$/.test(file));
+        const all = [...new Set(files)];
+        if (all.length >= 128 && all.length === parts.length) {
+          const urls = packPngs(assets, publicDir, all.map(name => base + name));
+          if (urls.length) groups[pack.id] = { count: all.length, urls };
+        }
+        catalog[pack.id] = [rig, base, groups[pack.id] ? [] : all.slice(0, 64)];
       }
-      if (!packs.length) return;
-      const args = JSON.stringify([catalog,packs[0].id]).replace(/</g,'\\u003c');
+      return { define: { __STUDIO_LAYER_CHUNKS__: JSON.stringify(assets.size ? groups : false) } };
+    },
+    buildStart() {
+      for (const [fileName, source] of assets) this.emitFile({ type: 'asset', fileName, source });
+    },
+    transformIndexHtml() {
+      if (!initial) return;
+      const args = JSON.stringify([catalog,initial]).replace(/</g,'\\u003c');
       return [{ tag:'script', children:'('+hint.toString()+')(...'+args+')', injectTo:'head' }];
     },
   };

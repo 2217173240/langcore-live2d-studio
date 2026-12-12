@@ -43,6 +43,7 @@ export class GuestActorRuntime {
   public async load(pack: CharacterPack): Promise<void> {
     const renderer = this.renderer;
     if (!renderer) return;
+    renderer.cancelPendingLoad();
     const seq = ++this.loadSeq;
     this.ready = false;
     const { manifest } = await loadRigManifest(pack);
@@ -93,6 +94,7 @@ export class GuestActorRuntime {
       autoBlink,
       actor.linked ? externalForce : undefined
     );
+    renderer.setExpressive(physicsConfig.expressive !== false);
     renderer.render(finalParams, applyActorView(stageView, actor, this.view));
   }
 

@@ -11,6 +11,13 @@
     "badgeStyle": "portrait"
   },
   "render": {
+    "expressive": true,
+    "eyeGaze": {
+      "irisX": 6, "irisUpY": 4, "irisDownY": 3.5,
+      "pupilX": 6, "pupilUpY": 4, "pupilDownY": 3.5,
+      "highlightMainX": 5, "highlightMainY": 3,
+      "highlightSubX": 4.5, "highlightSubY": 2.5
+    },
     "bangsShadow": {
       "alpha": 0.2,
       "offsetY": 11
