@@ -220,6 +220,11 @@ export interface TranslationDict {
   toastParamsReset: string;
   toastSnapshotSaved: string;
   toastExported: string;
+  exportLook: string;
+  importLook: string;
+  toastLookExported: string;
+  toastLookImported: string;
+  toastImportFailed: string;
   toastViewReset: string;
   toastGyroOn: string;
   toastGyroOff: string;
@@ -507,6 +512,11 @@ const ZH_CN: TranslationDict = {
   toastParamsReset: '参数已重置',
   toastSnapshotSaved: '快照已保存',
   toastExported: '已导出 rig.json',
+  exportLook: '导出造型',
+  importLook: '导入造型',
+  toastLookExported: '造型已导出',
+  toastLookImported: '造型已恢复',
+  toastImportFailed: '导入失败：文件格式无效',
   toastViewReset: '视角已居中',
   toastGyroOn: '陀螺仪重力感应已开启（双击居中校准）',
   toastGyroOff: '已关闭陀螺仪重力感应',
@@ -846,6 +856,11 @@ const ZH_TW: TranslationDict = {
   toastParamsReset: '參數已重設',
   toastSnapshotSaved: '快照已儲存',
   toastExported: '已匯出 rig.json',
+  exportLook: '匯出造型',
+  importLook: '匯入造型',
+  toastLookExported: '造型已匯出',
+  toastLookImported: '造型已還原',
+  toastImportFailed: '匯入失敗：檔案格式無效',
   toastViewReset: '視角已置中',
   toastGyroOn: '陀螺儀重力感應已開啟（雙擊置中校準）',
   toastGyroOff: '已關閉陀螺儀重力感應',
@@ -1185,6 +1200,11 @@ const EN: TranslationDict = {
   toastParamsReset: 'Parameters reset',
   toastSnapshotSaved: 'Snapshot saved',
   toastExported: 'Exported rig.json',
+  exportLook: 'Export look',
+  importLook: 'Import look',
+  toastLookExported: 'Look exported',
+  toastLookImported: 'Look restored',
+  toastImportFailed: 'Import failed: invalid file format',
   toastViewReset: 'View recentered',
   toastGyroOn: 'Gyroscope & gravity enabled (double-tap to recenter)',
   toastGyroOff: 'Gyroscope & gravity disabled',
@@ -1524,6 +1544,11 @@ const JA: TranslationDict = {
   toastParamsReset: 'パラメータをリセットしました',
   toastSnapshotSaved: 'スナップショットを保存しました',
   toastExported: 'rig.json を出力しました',
+  exportLook: 'ルックを書き出し',
+  importLook: 'ルックを読み込み',
+  toastLookExported: 'ルックを書き出しました',
+  toastLookImported: 'ルックを復元しました',
+  toastImportFailed: '読み込み失敗：ファイル形式が無効です',
   toastViewReset: '表示を中央に戻しました',
   toastGyroOn: 'ジャイロ・重力センサーを有効にしました（ダブルタップで再調整）',
   toastGyroOff: 'ジャイロ・重力センサーを無効にしました',
@@ -1863,6 +1888,11 @@ const KO: TranslationDict = {
   toastParamsReset: '파라미터 초기화됨',
   toastSnapshotSaved: '스냅샷 저장됨',
   toastExported: 'rig.json 내보내기 완료',
+  exportLook: '룩 내보내기',
+  importLook: '룩 가져오기',
+  toastLookExported: '룩을 내보냈습니다',
+  toastLookImported: '룩을 복원했습니다',
+  toastImportFailed: '가져오기 실패: 파일 형식이 올바르지 않습니다',
   toastViewReset: '화면 중앙 정렬됨',
   toastGyroOn: '자이로·중력 센서가 켜졌습니다 (두 번 탭하여 재보정)',
   toastGyroOff: '자이로·중력 센서가 꺼졌습니다',
