@@ -1,0 +1,473 @@
+import type { PackLocale } from '../characters/types';
+import type { SarColorKey, SarItemKind } from './sarPresets';
+
+export interface SarWorkshopCopy {
+  // card page
+  faces: string;
+  effects: string;
+  defaultFace: string;
+  uploadFace: string;
+  makeEffect: string;
+  edit: string;
+  save: string;
+  cancel: string;
+  name: string;
+  author: string;
+  titleText: string;
+  rarity: string;
+  background: string;
+  frame: string;
+  character: string;
+  choose: string;
+  remove: string;
+  bgHint: string;
+  frameHint: string;
+  charHint: string;
+  size: string;
+  offX: string;
+  offY: string;
+  pattern: string;
+  patterns: [string, string, string, string, string, string];
+  material: string;
+  materials: [string, string, string, string, string, string];
+  lighting: string;
+  lightings: [string, string, string, string];
+  motif: string;
+  colors: string;
+  colorNames: Record<SarColorKey, string>;
+  saveCard: string;
+  exportFile: string;
+  importFile: string;
+  newFace: string;
+  newEffect: string;
+  newCard: string;
+  create: string;
+  saved: (name: string) => string;
+  imported: (n: number) => string;
+  importFailed: (file: string, reason: string) => string;
+  /** reasons for importFailed */
+  badFile: string;
+  tooBig: string;
+  newer: string;
+  imageFailed: (reason: string) => string;
+  // workshop shelf
+  tabWorks: string;
+  tabMine: string;
+  kinds: Record<SarItemKind | 'all', string>;
+  open: string;
+  delete: string;
+  confirmDelete: (name: string) => string;
+  empty: string;
+  localNote: string;
+  storageFailed: string;
+  // GitHub publishing (same langcore.json packages as characters and accessories)
+  fromRepo: string;
+  repoInput: string;
+  loadRepo: string;
+  loadingRepo: string;
+  repoNoCards: (spec: string) => string;
+  publish: string;
+  publishTitle: string;
+  publishSteps: [string, string, string, string];
+  template: string;
+  snippet: string;
+  copy: string;
+  copied: string;
+  exportAll: string;
+  shareLink: string;
+  close: string;
+  nothingToPublish: string;
+}
+
+export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
+  'zh-CN': {
+    faces: '卡面',
+    effects: '特效',
+    defaultFace: '语核酱',
+    uploadFace: '上传卡面',
+    makeEffect: '制作特效',
+    edit: '编辑',
+    save: '保存',
+    cancel: '取消',
+    name: '名称',
+    author: '作者（可不填）',
+    titleText: '卡名',
+    rarity: '稀有度',
+    background: '背景',
+    frame: '边框',
+    character: '人物',
+    choose: '选图',
+    remove: '移除',
+    bgHint: '铺满整张卡，不上传就用城市背景。',
+    frameHint: 'PNG，比例约 7:10，中间挖空透明。不上传就用自带的镭射边框，卡名和稀有度印在底部名牌上。',
+    charHint: '透明背景 PNG，站在卡底。超出边框的部分会伸出卡面。不上传就用会动的语核酱。',
+    size: '人物大小',
+    offX: '左右位置',
+    offY: '上下位置',
+    pattern: '镭射纹样',
+    patterns: ['星芒', '棱格', '星河波纹', '碎冰', '斜纹箔', '钻石格'],
+    material: '材质',
+    materials: ['流沙', '亚克力', '碎冰', '蚀刻箔', '哑光 UV', '标准卡'],
+    lighting: '光照',
+    lightings: ['画廊', '轮廓光', '暖金', '月光'],
+    motif: '背景纹样',
+    colors: '颜色',
+    colorNames: { edgeSpec: '边框高光', edgeBase: '边框底色', metalTint: '金属', aura: '光晕', sand1: '流沙 1', sand2: '流沙 2', part1: '粒子 1', part2: '粒子 2' },
+    saveCard: '保存到创意工坊',
+    exportFile: '导出文件',
+    importFile: '导入文件',
+    newFace: '我的卡面',
+    newEffect: '我的特效',
+    newCard: '我的闪卡',
+    create: '新建闪卡',
+    saved: (n) => `已保存「${n}」到创意工坊`,
+    imported: (n) => `已导入 ${n} 项`,
+    importFailed: (f, r) => `「${f}」导入失败：${r}`,
+    badFile: '不是有效的闪卡文件',
+    tooBig: '文件太大（上限 40 MB）',
+    newer: '文件来自更新的版本，请先更新应用',
+    imageFailed: (r) => `图片读取失败：${r}`,
+    tabWorks: '作品墙',
+    tabMine: '我的闪卡',
+    kinds: { all: '全部', card: '整卡', face: '卡面', effect: '特效' },
+    open: '打开',
+    delete: '删除',
+    confirmDelete: (n) => `删除「${n}」？删除后无法恢复。`,
+    empty: '还没有作品。打开 SAR 闪卡，上传卡面或制作特效后保存到这里；也可以导入别人分享的 .sarcard.json 文件。',
+    localNote: '作品保存在这台设备的浏览器里，导出文件就能分享给别人。',
+    storageFailed: '浏览器存储不可用，无法保存作品。',
+    fromRepo: '来自 GitHub 仓库',
+    repoInput: 'owner/repo 或 GitHub 链接',
+    loadRepo: '加载仓库',
+    loadingRepo: '加载中…',
+    repoNoCards: (s) => `${s} 里没有闪卡（langcore.json 没写 sarCards）`,
+    publish: '发布到 GitHub',
+    publishTitle: '把闪卡发布到 GitHub',
+    publishSteps: [
+      '用官方模板建一个公开仓库（Use this template），或者用你已有的 LangCore 扩展包仓库。',
+      '点「导出全部文件」，把下载的 .sarcard.json 放进仓库的 sar-cards/ 文件夹。图片已经在文件里；也可以把图片另存成 PNG 放在旁边，文件里改写成相对路径。',
+      '在仓库根目录的 langcore.json 里加上下面这段 sarCards（schema 保持 1），提交并推送。',
+      '别人在创意工坊「我的闪卡」或扩展面板里输入 owner/repo 就能加载；也可以直接发下面的分享链接。',
+    ],
+    template: '官方模板仓库',
+    snippet: '加进 langcore.json：',
+    copy: '复制',
+    copied: '已复制',
+    exportAll: '导出全部文件',
+    shareLink: '分享链接（把 owner/repo 换成你的仓库）：',
+    close: '关闭',
+    nothingToPublish: '先在 SAR 闪卡里保存一些作品，再来发布。',
+  },
+  'zh-TW': {
+    faces: '卡面',
+    effects: '特效',
+    defaultFace: '語核醬',
+    uploadFace: '上傳卡面',
+    makeEffect: '製作特效',
+    edit: '編輯',
+    save: '儲存',
+    cancel: '取消',
+    name: '名稱',
+    author: '作者（可不填）',
+    titleText: '卡名',
+    rarity: '稀有度',
+    background: '背景',
+    frame: '邊框',
+    character: '人物',
+    choose: '選圖',
+    remove: '移除',
+    bgHint: '鋪滿整張卡，不上傳就用城市背景。',
+    frameHint: 'PNG，比例約 7:10，中間挖空透明。不上傳就用內建的鐳射邊框，卡名和稀有度印在底部名牌上。',
+    charHint: '透明背景 PNG，站在卡底。超出邊框的部分會伸出卡面。不上傳就用會動的語核醬。',
+    size: '人物大小',
+    offX: '左右位置',
+    offY: '上下位置',
+    pattern: '鐳射紋樣',
+    patterns: ['星芒', '稜格', '星河波紋', '碎冰', '斜紋箔', '鑽石格'],
+    material: '材質',
+    materials: ['流沙', '壓克力', '碎冰', '蝕刻箔', '霧面 UV', '標準卡'],
+    lighting: '光照',
+    lightings: ['畫廊', '輪廓光', '暖金', '月光'],
+    motif: '背景紋樣',
+    colors: '顏色',
+    colorNames: { edgeSpec: '邊框高光', edgeBase: '邊框底色', metalTint: '金屬', aura: '光暈', sand1: '流沙 1', sand2: '流沙 2', part1: '粒子 1', part2: '粒子 2' },
+    saveCard: '儲存到創意工坊',
+    exportFile: '匯出檔案',
+    importFile: '匯入檔案',
+    newFace: '我的卡面',
+    newEffect: '我的特效',
+    newCard: '我的閃卡',
+    create: '新建閃卡',
+    saved: (n) => `已儲存「${n}」到創意工坊`,
+    imported: (n) => `已匯入 ${n} 項`,
+    importFailed: (f, r) => `「${f}」匯入失敗：${r}`,
+    badFile: '不是有效的閃卡檔案',
+    tooBig: '檔案太大（上限 40 MB）',
+    newer: '檔案來自較新的版本，請先更新應用',
+    imageFailed: (r) => `圖片讀取失敗：${r}`,
+    tabWorks: '作品牆',
+    tabMine: '我的閃卡',
+    kinds: { all: '全部', card: '整卡', face: '卡面', effect: '特效' },
+    open: '開啟',
+    delete: '刪除',
+    confirmDelete: (n) => `刪除「${n}」？刪除後無法復原。`,
+    empty: '還沒有作品。打開 SAR 閃卡，上傳卡面或製作特效後儲存到這裡；也可以匯入別人分享的 .sarcard.json 檔案。',
+    localNote: '作品儲存在這台裝置的瀏覽器裡，匯出檔案就能分享給別人。',
+    storageFailed: '瀏覽器儲存空間無法使用，不能儲存作品。',
+    fromRepo: '來自 GitHub 倉庫',
+    repoInput: 'owner/repo 或 GitHub 連結',
+    loadRepo: '載入倉庫',
+    loadingRepo: '載入中…',
+    repoNoCards: (s) => `${s} 裡沒有閃卡（langcore.json 沒寫 sarCards）`,
+    publish: '發布到 GitHub',
+    publishTitle: '把閃卡發布到 GitHub',
+    publishSteps: [
+      '用官方模板建立一個公開倉庫（Use this template），或用你已有的 LangCore 擴充包倉庫。',
+      '點「匯出全部檔案」，把下載的 .sarcard.json 放進倉庫的 sar-cards/ 資料夾。圖片已經在檔案裡；也可以把圖片另存成 PNG 放在旁邊，檔案裡改寫成相對路徑。',
+      '在倉庫根目錄的 langcore.json 加上下面這段 sarCards（schema 保持 1），提交並推送。',
+      '別人在創意工坊「我的閃卡」或擴充面板輸入 owner/repo 就能載入；也可以直接傳下面的分享連結。',
+    ],
+    template: '官方模板倉庫',
+    snippet: '加進 langcore.json：',
+    copy: '複製',
+    copied: '已複製',
+    exportAll: '匯出全部檔案',
+    shareLink: '分享連結（把 owner/repo 換成你的倉庫）：',
+    close: '關閉',
+    nothingToPublish: '先在 SAR 閃卡裡儲存一些作品，再來發布。',
+  },
+  en: {
+    faces: 'Card art',
+    effects: 'Effects',
+    defaultFace: 'LangCore',
+    uploadFace: 'Upload art',
+    makeEffect: 'New effect',
+    edit: 'Edit',
+    save: 'Save',
+    cancel: 'Cancel',
+    name: 'Name',
+    author: 'Author (optional)',
+    titleText: 'Card title',
+    rarity: 'Rarity',
+    background: 'Background',
+    frame: 'Frame',
+    character: 'Character',
+    choose: 'Choose',
+    remove: 'Remove',
+    bgHint: 'Fills the whole card. Leave empty for the city.',
+    frameHint: 'PNG, about 7:10, with a transparent window. Leave empty for the built-in foil frame; the title and rarity go on its name plate.',
+    charHint: 'Transparent PNG standing on the card bottom. Whatever passes the frame pops out of the card. Leave empty for the live LangCore.',
+    size: 'Size',
+    offX: 'Left / right',
+    offY: 'Up / down',
+    pattern: 'Holo pattern',
+    patterns: ['Starburst', 'Prism grid', 'Cosmos waves', 'Cracked ice', 'Diagonal foil', 'Diamond lattice'],
+    material: 'Material',
+    materials: ['Quicksand', 'Acrylic', 'Cracked ice', 'Etched foil', 'Matte UV', 'Clean TCG'],
+    lighting: 'Lighting',
+    lightings: ['Gallery', 'Rim', 'Golden', 'Moonlit'],
+    motif: 'Motif',
+    colors: 'Colors',
+    colorNames: { edgeSpec: 'Edge shine', edgeBase: 'Edge base', metalTint: 'Metal', aura: 'Aura', sand1: 'Sand 1', sand2: 'Sand 2', part1: 'Sparkle 1', part2: 'Sparkle 2' },
+    saveCard: 'Save to Workshop',
+    exportFile: 'Export file',
+    importFile: 'Import files',
+    newFace: 'My card art',
+    newEffect: 'My effect',
+    newCard: 'My card',
+    create: 'New card',
+    saved: (n) => `Saved "${n}" to the Workshop`,
+    imported: (n) => `Imported ${n} item${n === 1 ? '' : 's'}`,
+    importFailed: (f, r) => `Could not import "${f}": ${r}`,
+    badFile: 'not a valid SAR card file',
+    tooBig: 'file too large (40 MB max)',
+    newer: 'made by a newer version; update the app first',
+    imageFailed: (r) => `Could not read the image: ${r}`,
+    tabWorks: 'Showcase',
+    tabMine: 'My cards',
+    kinds: { all: 'All', card: 'Cards', face: 'Card art', effect: 'Effects' },
+    open: 'Open',
+    delete: 'Delete',
+    confirmDelete: (n) => `Delete "${n}"? This cannot be undone.`,
+    empty: 'Nothing here yet. Open the SAR card, upload card art or make an effect, then save it here. You can also import .sarcard.json files others share.',
+    localNote: 'Saved in this browser on this device. Export a file to share it.',
+    storageFailed: 'Browser storage is unavailable, so nothing can be saved.',
+    fromRepo: 'From GitHub repos',
+    repoInput: 'owner/repo or GitHub link',
+    loadRepo: 'Load repo',
+    loadingRepo: 'Loading…',
+    repoNoCards: (s) => `${s} has no SAR cards (no sarCards in langcore.json)`,
+    publish: 'Publish to GitHub',
+    publishTitle: 'Publish SAR cards on GitHub',
+    publishSteps: [
+      'Create a public repo from the official template (Use this template), or use your existing LangCore package repo.',
+      'Click "Export all files" and put the downloaded .sarcard.json files in the repo\'s sar-cards/ folder. Pictures are inside the files; you can also save them as PNGs next to the file and write relative paths instead.',
+      'Add the sarCards list below to langcore.json at the repo root (keep schema 1), then commit and push.',
+      'Others load it by entering owner/repo under Workshop → My cards or in the extension hub, or straight from the share link below.',
+    ],
+    template: 'Official template repo',
+    snippet: 'Add to langcore.json:',
+    copy: 'Copy',
+    copied: 'Copied',
+    exportAll: 'Export all files',
+    shareLink: 'Share link (replace owner/repo with yours):',
+    close: 'Close',
+    nothingToPublish: 'Save something in the SAR card first, then publish it.',
+  },
+  ja: {
+    faces: 'カード絵',
+    effects: 'エフェクト',
+    defaultFace: '語核ちゃん',
+    uploadFace: '絵をアップロード',
+    makeEffect: 'エフェクトを作る',
+    edit: '編集',
+    save: '保存',
+    cancel: 'キャンセル',
+    name: '名前',
+    author: '作者（任意）',
+    titleText: 'カード名',
+    rarity: 'レア度',
+    background: '背景',
+    frame: '枠',
+    character: 'キャラ',
+    choose: '選ぶ',
+    remove: '外す',
+    bgHint: 'カード全体に敷きます。空なら街の背景。',
+    frameHint: 'PNG、約 7:10、中央を透明に。空なら内蔵のホロ枠で、カード名とレア度は下のネームプレートに入ります。',
+    charHint: '背景透過 PNG、カードの下端に立ちます。枠を越えた部分はカードから飛び出します。空なら動く語核ちゃん。',
+    size: '大きさ',
+    offX: '左右',
+    offY: '上下',
+    pattern: 'ホロ柄',
+    patterns: ['スター', 'プリズム格子', 'コスモ波', 'クラックアイス', '斜めホイル', 'ダイヤ格子'],
+    material: '素材',
+    materials: ['流砂', 'アクリル', 'クラックアイス', 'エッチング箔', 'マット UV', '標準'],
+    lighting: 'ライティング',
+    lightings: ['ギャラリー', 'リム', 'ゴールデン', '月光'],
+    motif: '背景模様',
+    colors: '色',
+    colorNames: { edgeSpec: '枠ハイライト', edgeBase: '枠ベース', metalTint: 'メタル', aura: 'オーラ', sand1: '流砂 1', sand2: '流砂 2', part1: '粒子 1', part2: '粒子 2' },
+    saveCard: '工房に保存',
+    exportFile: 'ファイルを書き出す',
+    importFile: 'ファイルを読み込む',
+    newFace: 'マイカード絵',
+    newEffect: 'マイエフェクト',
+    newCard: 'マイカード',
+    create: '新しいカード',
+    saved: (n) => `「${n}」を工房に保存しました`,
+    imported: (n) => `${n} 件読み込みました`,
+    importFailed: (f, r) => `「${f}」を読み込めません：${r}`,
+    badFile: '有効な SAR カードファイルではありません',
+    tooBig: 'ファイルが大きすぎます（上限 40 MB）',
+    newer: '新しいバージョンのファイルです。アプリを更新してください',
+    imageFailed: (r) => `画像を読み込めません：${r}`,
+    tabWorks: '作品',
+    tabMine: 'マイカード',
+    kinds: { all: 'すべて', card: 'カード', face: 'カード絵', effect: 'エフェクト' },
+    open: '開く',
+    delete: '削除',
+    confirmDelete: (n) => `「${n}」を削除しますか？元に戻せません。`,
+    empty: 'まだありません。SAR カードを開き、カード絵のアップロードやエフェクト作成をして保存してください。共有された .sarcard.json も読み込めます。',
+    localNote: 'このデバイスのブラウザーに保存されます。共有はファイルの書き出しで。',
+    storageFailed: 'ブラウザーのストレージが使えないため保存できません。',
+    fromRepo: 'GitHub リポジトリから',
+    repoInput: 'owner/repo または GitHub リンク',
+    loadRepo: '読み込む',
+    loadingRepo: '読み込み中…',
+    repoNoCards: (s) => `${s} に SAR カードはありません（langcore.json に sarCards がありません）`,
+    publish: 'GitHub で公開',
+    publishTitle: 'SAR カードを GitHub で公開',
+    publishSteps: [
+      '公式テンプレートから公開リポジトリを作るか（Use this template）、既存の LangCore パッケージリポジトリを使います。',
+      '「すべて書き出す」でダウンロードした .sarcard.json をリポジトリの sar-cards/ フォルダーに入れます。画像はファイル内に入っています。PNG として隣に置き、相対パスで書くこともできます。',
+      'リポジトリ直下の langcore.json に下の sarCards を追加し（schema は 1 のまま）、コミットしてプッシュします。',
+      '工房の「マイカード」か拡張パネルで owner/repo を入力すれば読み込めます。下の共有リンクでも開けます。',
+    ],
+    template: '公式テンプレート',
+    snippet: 'langcore.json に追加：',
+    copy: 'コピー',
+    copied: 'コピーしました',
+    exportAll: 'すべて書き出す',
+    shareLink: '共有リンク（owner/repo を自分のリポジトリに）：',
+    close: '閉じる',
+    nothingToPublish: 'まず SAR カードで作品を保存してください。',
+  },
+  ko: {
+    faces: '카드 아트',
+    effects: '효과',
+    defaultFace: '랑코어',
+    uploadFace: '아트 올리기',
+    makeEffect: '효과 만들기',
+    edit: '편집',
+    save: '저장',
+    cancel: '취소',
+    name: '이름',
+    author: '작성자 (선택)',
+    titleText: '카드 이름',
+    rarity: '등급',
+    background: '배경',
+    frame: '테두리',
+    character: '캐릭터',
+    choose: '선택',
+    remove: '빼기',
+    bgHint: '카드 전체를 채웁니다. 비우면 도시 배경.',
+    frameHint: 'PNG, 약 7:10, 가운데는 투명. 비우면 기본 홀로 테두리를 쓰고 카드 이름과 등급은 아래 명판에 들어갑니다.',
+    charHint: '배경이 투명한 PNG, 카드 아래에 섭니다. 테두리를 넘는 부분은 카드 밖으로 튀어나옵니다. 비우면 움직이는 랑코어.',
+    size: '크기',
+    offX: '좌우',
+    offY: '상하',
+    pattern: '홀로 무늬',
+    patterns: ['스타버스트', '프리즘 격자', '코스모 물결', '크랙 아이스', '사선 포일', '다이아 격자'],
+    material: '재질',
+    materials: ['퀵샌드', '아크릴', '크랙 아이스', '에칭 포일', '매트 UV', '기본'],
+    lighting: '조명',
+    lightings: ['갤러리', '림', '골든', '달빛'],
+    motif: '배경 무늬',
+    colors: '색상',
+    colorNames: { edgeSpec: '테두리 광', edgeBase: '테두리 바탕', metalTint: '메탈', aura: '오라', sand1: '모래 1', sand2: '모래 2', part1: '입자 1', part2: '입자 2' },
+    saveCard: '공방에 저장',
+    exportFile: '파일 내보내기',
+    importFile: '파일 가져오기',
+    newFace: '내 카드 아트',
+    newEffect: '내 효과',
+    newCard: '내 카드',
+    create: '새 카드',
+    saved: (n) => `"${n}"을(를) 공방에 저장했습니다`,
+    imported: (n) => `${n}개 가져왔습니다`,
+    importFailed: (f, r) => `"${f}" 가져오기 실패: ${r}`,
+    badFile: '올바른 SAR 카드 파일이 아닙니다',
+    tooBig: '파일이 너무 큽니다 (최대 40 MB)',
+    newer: '더 새로운 버전의 파일입니다. 앱을 먼저 업데이트하세요',
+    imageFailed: (r) => `이미지를 읽을 수 없음: ${r}`,
+    tabWorks: '작품',
+    tabMine: '내 카드',
+    kinds: { all: '전체', card: '카드', face: '카드 아트', effect: '효과' },
+    open: '열기',
+    delete: '삭제',
+    confirmDelete: (n) => `"${n}"을(를) 삭제할까요? 되돌릴 수 없습니다.`,
+    empty: '아직 없습니다. SAR 카드를 열고 카드 아트를 올리거나 효과를 만든 뒤 여기에 저장하세요. 공유받은 .sarcard.json 파일도 가져올 수 있습니다.',
+    localNote: '이 기기의 브라우저에 저장됩니다. 파일로 내보내면 공유할 수 있습니다.',
+    storageFailed: '브라우저 저장소를 쓸 수 없어 저장할 수 없습니다.',
+    fromRepo: 'GitHub 저장소에서',
+    repoInput: 'owner/repo 또는 GitHub 링크',
+    loadRepo: '불러오기',
+    loadingRepo: '불러오는 중…',
+    repoNoCards: (s) => `${s}에 SAR 카드가 없습니다 (langcore.json에 sarCards 없음)`,
+    publish: 'GitHub에 게시',
+    publishTitle: 'SAR 카드를 GitHub에 게시',
+    publishSteps: [
+      '공식 템플릿으로 공개 저장소를 만들거나(Use this template) 기존 LangCore 패키지 저장소를 씁니다.',
+      '"전체 내보내기"로 받은 .sarcard.json 파일을 저장소의 sar-cards/ 폴더에 넣습니다. 이미지는 파일 안에 있습니다. PNG로 옆에 두고 상대 경로로 적어도 됩니다.',
+      '저장소 루트의 langcore.json에 아래 sarCards를 추가하고(schema는 1 유지) 커밋 후 푸시합니다.',
+      '다른 사람은 공방 "내 카드"나 확장 패널에 owner/repo를 입력해 불러오거나, 아래 공유 링크로 바로 엽니다.',
+    ],
+    template: '공식 템플릿 저장소',
+    snippet: 'langcore.json에 추가:',
+    copy: '복사',
+    copied: '복사됨',
+    exportAll: '전체 내보내기',
+    shareLink: '공유 링크 (owner/repo를 내 저장소로):',
+    close: '닫기',
+    nothingToPublish: '먼저 SAR 카드에서 작품을 저장하세요.',
+  },
+};

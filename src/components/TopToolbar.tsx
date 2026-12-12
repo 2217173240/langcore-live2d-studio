@@ -22,6 +22,7 @@ import {
   Users,
   Ribbon,
   Video,
+  WandSparkles,
 } from 'lucide-react';
 import type { CharacterId, RenderOptions, TrackingMode } from '../types/live2d';
 import { useI18n } from '../i18n/translations';
@@ -44,6 +45,7 @@ import { md3BackdropLabel, type Md3Backdrop } from '../stage/md3Backdrops';
 import { STAGE_COPY } from '../stage/stageI18n';
 import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
 import { OptionMenu, type MusicChoice } from './OptionMenu';
+import { SAR_CARD_COPY } from '../sarCard/sarCardI18n';
 
 interface TopToolbarProps {
   activeCharacterId: CharacterId;
@@ -76,6 +78,9 @@ interface TopToolbarProps {
   onCopyShareUrl: () => void;
   holoCardOpen?: boolean;
   onToggleHoloCard?: () => void;
+  /** 语核酱 SAR 3D card overlay (src/sarCard). */
+  sarCardOpen?: boolean;
+  onToggleSarCard?: () => void;
   petBridgeAvailable?: boolean;
   petOpen?: boolean;
   petBusy?: boolean;
@@ -180,6 +185,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     onCopyShareUrl,
     holoCardOpen = false,
     onToggleHoloCard,
+    sarCardOpen = false,
+    onToggleSarCard,
     petBridgeAvailable = false,
     petOpen = false,
     petBusy = false,
@@ -437,6 +444,28 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             >
               <Gem className="w-3.5 h-3.5" />
               <span className="hidden min-[1440px]:inline">{t.holoCardMode}</span>
+            </button>
+          )}
+
+          {onToggleSarCard && (
+            <button
+              type="button"
+              onClick={onToggleSarCard}
+              aria-pressed={sarCardOpen}
+              className="md3-interactive flex items-center gap-1.5 h-8.5 px-3 rounded-full text-[12px] font-medium cursor-pointer whitespace-nowrap"
+              style={{
+                background: sarCardOpen ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-surface-container)',
+                color: sarCardOpen ? 'var(--md-sys-color-on-primary)' : 'var(--md-sys-color-on-surface-variant)',
+                border: sarCardOpen
+                  ? '1px solid var(--md-sys-color-primary)'
+                  : '1px solid var(--md-sys-color-outline-variant)',
+                boxShadow: sarCardOpen ? 'var(--hig-shadow-sm)' : 'none',
+              }}
+              aria-label={SAR_CARD_COPY[locale].tooltip}
+              data-tooltip={SAR_CARD_COPY[locale].tooltip}
+            >
+              <WandSparkles className="w-3.5 h-3.5" />
+              <span className="hidden min-[1440px]:inline">{SAR_CARD_COPY[locale].button}</span>
             </button>
           )}
 

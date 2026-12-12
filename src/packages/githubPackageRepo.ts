@@ -26,6 +26,7 @@ import {
   type PluginPermission,
 } from './packageProtocol.ts';
 import { parseDeclarativePluginManifest, parseLocalizedField } from '../plugins/declarativePlugins.ts';
+import { itemFromFile, type SarItem } from '../sarCard/sarPresets.ts';
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -484,6 +485,45 @@ export async function fetchGitHubPackage(
       }
     }
 
+    // Parse sarCards[]: paths to .sarcard.json files (the app's own export format). Pictures inside may be
+    // data: URLs or paths relative to the card file; paths become checked GitHub CDN URLs.
+    const sarCards: SarItem[] = [];
+    if (Array.isArray(obj.sarCards)) {
+      const seenFiles = new Set<string>();
+      for (const entry of obj.sarCards) {
+        throwIfAborted(signal);
+        if (sarCards.length >= PACKAGE_LIMITS.maxSarCardsPerRepo) break;
+        const rawPath = isRecord(entry) ? entry.file : entry;
+        if (!isSafeRepoRelativePath(rawPath, ['.json'])) continue;
+        const file = rawPath.trim().replace(/^\.\//, '');
+        if (seenFiles.has(file)) continue;
+        seenFiles.add(file);
+        const cardRes = await fetchJsonWithFallback(
+          manifestBases.map((b) => `${b}/${file}`),
+          fetchImpl,
+          signal
+        );
+        throwIfAborted(signal);
+        if (!cardRes) continue;
+        const dir = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '';
+        try {
+          const item = itemFromFile(cardRes.json, (rel) => {
+            const joined = joinSafeRepoPath(dir, rel);
+            return joined ? `${assetBaseUrl}/${joined}` : undefined;
+          });
+          sarCards.push({
+            ...item,
+            id: `${repo.spec}:sar:${file}`,
+            createdAt: 0,
+            author: item.author ?? author,
+            source: { repoSpec: repo.spec, repoUrl: repo.repoUrl, file },
+          });
+        } catch {
+          // Skip a malformed or unsafe card rather than failing the whole repo
+        }
+      }
+    }
+
     return {
       repo,
       manifestKind: 'unified',
@@ -495,6 +535,7 @@ export async function fetchGitHubPackage(
       characters,
       accessories,
       plugins,
+      sarCards,
     };
   }
 
@@ -518,6 +559,7 @@ export async function fetchGitHubPackage(
       characters: [],
       accessories: loaded.items,
       plugins: [],
+      sarCards: [],
     };
   }
 
@@ -547,6 +589,7 @@ export async function fetchGitHubPackage(
       characters: [charPack],
       accessories: [],
       plugins: [],
+      sarCards: [],
     };
   }
 

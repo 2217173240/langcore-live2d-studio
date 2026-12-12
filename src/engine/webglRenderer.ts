@@ -1364,6 +1364,12 @@ export class Live2DWebGLRenderer {
    * Moves / resizes one loaded part in place (no texture reload): rebuilds its rest-pose grid from
    * the stored UVs and re-roots its pivot. Used for live placement of user-attached accessories.
    */
+  /** Rest and deformed mesh vertices of a loaded part, in rig pixels (read-only views, updated by render()). */
+  public getPartPositions(partId: string): { base: Float32Array; deformed: Float32Array } | null {
+    const part = this.partMap.get(partId);
+    return part ? { base: part.basePositions, deformed: part.deformedPositions } : null;
+  }
+
   public updatePartGeometry(partId: string, bounds: PartRect, pivot: readonly [number, number]): boolean {
     const part = this.partMap.get(partId);
     if (!part) return false;

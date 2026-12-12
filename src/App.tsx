@@ -88,12 +88,14 @@ import type { HoloCardFrameInput } from './components/HoloCardStage';
 const LazyHoloCardStage = lazy(() =>
   import('./components/HoloCardStage').then((m) => ({ default: m.HoloCardStage }))
 );
+const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
 import type { MusicChoice } from './components/OptionMenu';
 import { TrackingDock } from './components/TrackingDock';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
 import { MiniStagePipView } from './components/MiniStagePipView';
 import { MobileStudioChrome, type MobileSheetId } from './components/MobileStudioChrome';
 import { WorkshopShelf } from './components/WorkshopShelf';
+import { itemSlug } from './sarCard/sarPresets';
 import { CommandPalette } from './components/CommandPalette';
 import { CubismExportDialog, type CubismExportSummary } from './components/CubismExportDialog';
 import { PrivacyConfirmDialog } from './components/PrivacyConfirmDialog';
@@ -436,6 +438,7 @@ function parseInitialQuery() {
       packageRepos: [] as string[],
       rawCharParam: null as string | null,
       holoCard: false,
+      sarCard: null as string | null,
     };
   }
   const sp = new URLSearchParams(window.location.search);
@@ -486,6 +489,8 @@ function parseInitialQuery() {
     packageRepos: parsePackageSpecList(sp.get('pkg')).map((r) => r.spec),
     rawCharParam,
     holoCard,
+    // ?pkg=owner/repo&sar=<card file name>: opens a published SAR card once its repo has loaded
+    sarCard: /^[A-Za-z0-9._-]{1,80}$/.test(sp.get('sar') ?? '') ? sp.get('sar') : null,
   };
 }
 
@@ -622,6 +627,8 @@ export function App() {
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
   const [miniStageBusy, setMiniStageBusy] = useState(false);
   const [holoCardOpen, setHoloCardOpen] = useState<boolean>(() => initialQueryRef.current.holoCard);
+  const [sarCardOpen, setSarCardOpen] = useState(false);
+  const [sarCardItem, setSarCardItem] = useState<string | undefined>(undefined);
   const [holoCardSettings, setHoloCardSettings] = useState<HoloCardSettings>(() => ({
     displayMode: 'flat',
     depth: 0,
@@ -1499,6 +1506,7 @@ export function App() {
   );
   const loadGitHubPackageRepoRef = useRef(loadGitHubPackageRepo);
   loadGitHubPackageRepoRef.current = loadGitHubPackageRepo;
+
 
   const handleUnloadPackageRepo = useCallback(
     (repoSpec: string) => {
@@ -3723,6 +3731,31 @@ export function App() {
       return next;
     });
   }, []);
+  const handleToggleSarCard = useCallback(() => {
+    setSarCardItem(undefined);
+    setSarCardOpen((v) => !v);
+  }, []);
+  const handleOpenSarCard = useCallback((itemId?: string) => {
+    setSarCardItem(itemId);
+    setSarCardOpen(true);
+  }, []);
+
+  // SAR cards published in GitHub packages (langcore.json `sarCards`), shared by the Workshop, hub and card page.
+  const sarRemoteItems = useMemo(() => loadedPackages.flatMap((p) => p.sarCards ?? []), [loadedPackages]);
+  const handleLoadPackageForSar = useCallback(
+    async (spec: string) => Boolean(await loadGitHubPackageRepo(spec, { autoWear: false, autoSelectCharacter: false })),
+    [loadGitHubPackageRepo]
+  );
+  const sarLinkPendingRef = useRef(initialQueryRef.current.sarCard);
+  useEffect(() => {
+    const slug = sarLinkPendingRef.current;
+    if (!slug) return;
+    const hit = sarRemoteItems.find((it) => it.source && itemSlug(it.source.file) === slug);
+    if (!hit) return;
+    sarLinkPendingRef.current = null;
+    handleOpenSarCard(hit.id);
+  }, [sarRemoteItems, handleOpenSarCard]);
+  const handleCloseSarCard = useCallback(() => setSarCardOpen(false), []);
   const handleChangeHoloCardSettings = useCallback((patch: Partial<HoloCardSettings>) => {
     setHoloCardSettings((prev) => ({ ...prev, ...patch }));
   }, []);
@@ -4268,6 +4301,8 @@ export function App() {
             onCopyShareUrl={handleCopyShareUrl}
             holoCardOpen={holoCardOpen}
             onToggleHoloCard={handleToggleHoloCard}
+            sarCardOpen={sarCardOpen}
+            onToggleSarCard={handleToggleSarCard}
             petBridgeAvailable={petStatus.available}
             petOpen={petStatus.open}
             petBusy={petBusy}
@@ -4342,7 +4377,13 @@ export function App() {
                 cubismExportBusy={cubismExportBusy}
               />
 
-              <WorkshopShelf placement="desktop" />
+              <WorkshopShelf
+                placement="desktop"
+                onOpenSarCard={handleOpenSarCard}
+                sarRemoteItems={sarRemoteItems}
+                onLoadPackageRepo={handleLoadPackageForSar}
+                loadingPackageRepo={loadingPackage}
+              />
             </>
           )}
         </>
@@ -4405,6 +4446,12 @@ export function App() {
           onCopyShareUrl={handleCopyShareUrl}
           holoCardOpen={holoCardOpen}
           onToggleHoloCard={handleToggleHoloCard}
+          sarCardOpen={sarCardOpen}
+          onToggleSarCard={handleToggleSarCard}
+          onOpenSarCard={handleOpenSarCard}
+          sarRemoteItems={sarRemoteItems}
+          onLoadPackageRepo={handleLoadPackageForSar}
+          loadingPackageRepo={loadingPackage}
           onlineLabel={onlineLabel}
           activeExpressionId={activeExpressionId}
           onSelectExpression={handleSelectExpression}
@@ -4494,6 +4541,12 @@ export function App() {
               onExit={handleExitHoloCard}
               onToast={showToast}
             />
+          </Suspense>
+        )}
+
+        {sarCardOpen && !isObsMode && (
+          <Suspense fallback={null}>
+            <LazySarCardStage key={sarCardItem ?? 'new'} openItemId={sarCardItem} remoteItems={sarRemoteItems} onClose={handleCloseSarCard} />
           </Suspense>
         )}
 
@@ -4886,6 +4939,7 @@ export function App() {
             await loadGitHubPackageRepo(spec, { autoWear: false, autoSelectCharacter: false });
           }}
           onUnloadRepo={handleUnloadPackageRepo}
+          onOpenSarCard={handleOpenSarCard}
           activeCharacterId={targetCharacterId}
           onSelectCharacter={(id) => setTargetCharacterId(id)}
           onAddCharacterToStage={(id) => {
