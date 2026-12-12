@@ -6,20 +6,32 @@ import { packPngs } from './layerChunks';
 type Pack = { id: string; disabled?: boolean; order: number; assetBase: string; rig?: string };
 type Hints = Record<string, [string, string, string[]]>;
 
+declare global {
+  interface Window { __langcorePreload?: (id: string) => void }
+}
+
 function hint(catalog: Hints, initial: string) {
   const query = new URLSearchParams(location.search);
   const key = query.get('mode') === 'pet' ? 'character' : 'char';
-  const urls = catalog[query.get(key) || initial];
-  if (!Array.isArray(urls) || (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
-  const [rig, base, files] = urls;
-  for (const file of ['', ...files]) {
-    const link = document.createElement('link');
-    link.rel = 'preload';
-    link.as = file ? 'image' : 'fetch';
-    link.crossOrigin = 'anonymous';
-    link.href = file ? base + file : rig;
-    document.head.append(link);
-  }
+  if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
+  const first = query.get(key) || initial;
+  window.__langcorePreload = id => {
+    const urls = catalog[id];
+    if (!Array.isArray(urls)) return;
+    delete catalog[id];
+    const [rig, base, files] = urls;
+    // The loader already requested the manifest when opening a subsequent character.
+    for (const file of id === first ? ['', ...files] : files) {
+      const link = document.createElement('link');
+      link.rel = 'preload';
+      link.as = file ? 'image' : 'fetch';
+      link.crossOrigin = 'anonymous';
+      link.href = file ? base + file : rig;
+      if (id !== first) link.onload = link.onerror = () => link.remove();
+      document.head.append(link);
+    }
+  };
+  window.__langcorePreload(first);
 }
 
 // Start the selected local rig and textures while Studio JS loads.

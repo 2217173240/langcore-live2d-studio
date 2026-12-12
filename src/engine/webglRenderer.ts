@@ -183,7 +183,7 @@ interface CachedRigEntry {
   anchors: UnifiedRigAnchors;
 }
 
-// Keep a second rig only within a 128 MiB budget for RGBA textures including mip levels.
+// Keep at most two large rigs (about 128 MiB with mips) or four small rigs within half that budget.
 const CACHE_PIXELS = 24 * 1024 * 1024;
 
 /** All parts of one character share a vertex stream and a single index space. */
@@ -1098,9 +1098,13 @@ export class Live2DWebGLRenderer {
     };
 
     this.rigCache.unshift(newEntry);
-    while (this.rigCache.length > 2) this.releaseRig(this.rigCache.pop()!);
-    if (this.rigCache[1] && texturePixels + this.rigCache[1].texturePixels > CACHE_PIXELS) {
-      this.releaseRig(this.rigCache.pop()!);
+    let pixels = this.rigCache.reduce((sum, entry) => sum + entry.texturePixels, 0);
+    while (this.rigCache.length > 1) {
+      const count = this.rigCache.length;
+      if (count <= 4 && pixels <= (count === 2 ? CACHE_PIXELS : CACHE_PIXELS / 2)) break;
+      const evicted = this.rigCache.pop()!;
+      pixels -= evicted.texturePixels;
+      this.releaseRig(evicted);
     }
 
     this.activateRigEntry(newEntry, manifest);

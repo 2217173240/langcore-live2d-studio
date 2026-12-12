@@ -50,6 +50,7 @@ export async function loadRigManifest(pack: CharacterPack, signal?: AbortSignal,
   if (!read) {
     const controller = new AbortController();
     const result = fetchRig(pack, url, controller.signal).then(freezeRig);
+    if (typeof window !== 'undefined') window.__langcorePreload?.(pack.id);
     read = { controller, result, readers: 0 };
     packaged.set(pack, read);
   }
