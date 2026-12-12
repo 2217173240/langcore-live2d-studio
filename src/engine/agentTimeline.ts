@@ -1,23 +1,19 @@
 import type { ParamId } from '../types/live2d.ts';
 import type { AgentEase, AgentKeyframe, AgentSemanticState } from '../types/agentDriver.ts';
 
-function clamp01(v: number): number {
-  if (!Number.isFinite(v)) return 0;
-  return v <= 0 ? 0 : v >= 1 ? 1 : v;
-}
-
 export function applyEase(t: number, ease: AgentEase = 'easeInOut'): number {
-  const x = clamp01(t);
+  const x = Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : 0;
   switch (ease) {
     case 'linear':
       return x;
     case 'easeIn':
       return x * x * (3 - 2 * x) * x;
-    case 'easeOut':
-      return 1 - (1 - x) * (1 - x) * (1 - x);
-    case 'easeInOut':
+    case 'easeOut': {
+      const remaining = 1 - x;
+      return 1 - remaining * remaining * remaining;
+    }
     default:
-      return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+      return x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
   }
 }
 
@@ -96,7 +92,7 @@ export function getKeyframesDurationSec(keyframes?: readonly AgentKeyframe[]): n
 export function sampleSemanticStateMotion(
   state: AgentSemanticState,
   tSec: number
-): Partial<Record<ParamId, number>> {
+): Pose {
   const t = Number.isFinite(tSec) ? tSec : 0;
   switch (state) {
     case 'idle':
@@ -110,18 +106,21 @@ export function sampleSemanticStateMotion(
         ParamEyeBallX: Math.sin(t * 0.7) * 0.12,
         ParamEyeBallY: 0.08 + Math.sin(t * 0.9) * 0.06,
       };
-    case 'thinking':
+    case 'thinking': {
+      const yaw = Math.sin(t * 0.55);
+      const roll = Math.cos(t * 0.6);
       return {
-        ParamAngleX: -6.5 + Math.sin(t * 0.55) * 4.5,
+        ParamAngleX: -6.5 + yaw * 4.5,
         ParamAngleY: 5.0 + Math.sin(t * 0.75) * 2.5,
-        ParamAngleZ: -7.5 + Math.cos(t * 0.6) * 2.8,
-        ParamBodyAngleX: -2.5 + Math.sin(t * 0.55) * 1.8,
-        ParamBodyAngleZ: -2.2 + Math.cos(t * 0.6) * 1.2,
+        ParamAngleZ: -7.5 + roll * 2.8,
+        ParamBodyAngleX: -2.5 + yaw * 1.8,
+        ParamBodyAngleZ: -2.2 + roll * 1.2,
         ParamEyeBallX: -0.35 + Math.sin(t * 0.45) * 0.22,
         ParamEyeBallY: 0.32 + Math.cos(t * 0.65) * 0.12,
         ParamBrowLY: 0.12,
         ParamBrowRY: -0.08,
       };
+    }
     case 'speaking':
       return {
         ParamAngleX: Math.sin(t * 1.55) * 5.2,
@@ -132,15 +131,17 @@ export function sampleSemanticStateMotion(
         ParamArmL: Math.sin(t * 1.8) * 0.12,
         ParamArmR: Math.sin(t * 1.8 + 0.7) * 0.12,
       };
-    case 'working':
+    case 'working': {
+      const yaw = Math.sin(t * 0.95);
       return {
-        ParamAngleX: 5.5 + Math.sin(t * 0.95) * 3.0,
+        ParamAngleX: 5.5 + yaw * 3.0,
         ParamAngleY: -6.5 + Math.sin(t * 2.4) * 1.8,
         ParamAngleZ: 2.5 + Math.cos(t * 0.8) * 1.6,
-        ParamBodyAngleX: 2.2 + Math.sin(t * 0.95) * 1.2,
+        ParamBodyAngleX: 2.2 + yaw * 1.2,
         ParamEyeBallX: 0.22 + Math.sin(t * 1.6) * 0.18,
         ParamEyeBallY: -0.28 + Math.sin(t * 1.1) * 0.08,
       };
+    }
     case 'error':
       return {
         ParamAngleX: Math.sin(t * 4.2) * 3.2,

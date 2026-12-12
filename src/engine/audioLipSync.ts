@@ -79,12 +79,13 @@ export function analyzeAudioBuffer(buffer: AudioBuffer, hopMs = 10): AudioLipAna
 
     let sumSq = 0;
     let crossings = 0;
-    let prev = mono[start];
+    let negative = Number(mono[start] < 0);
     for (let i = start; i < end; i++) {
       const s = mono[i];
       sumSq += s * s;
-      if ((s >= 0 && prev < 0) || (s < 0 && prev >= 0)) crossings++;
-      prev = s;
+      const sign = Number(s < 0);
+      crossings += negative ^ sign;
+      negative = sign;
     }
     rawRms[f] = Math.sqrt(sumSq / count);
     // 过零率换算为近似频率（Hz）
@@ -124,28 +125,16 @@ export function analyzeAudioBuffer(buffer: AudioBuffer, hopMs = 10): AudioLipAna
   // 过滤极短杂音点击 (< 40ms) 并提取语音岛
   const minIslandFrames = Math.max(2, Math.round(40 / hopMs));
   const islands: SpeechIsland[] = [];
-  let runStart = -1;
-  for (let f = 0; f <= frameCount; f++) {
-    const v = f < frameCount ? voiced[f] : 0;
-    if (v === 1 && runStart < 0) {
-      runStart = f;
-    } else if (v === 0 && runStart >= 0) {
-      const lenF = f - runStart;
-      if (lenF >= minIslandFrames) {
-        let peak = 0;
-        for (let k = runStart; k < f; k++) {
-          if (energy[k] > peak) peak = energy[k];
-        }
-        islands.push({
-          startMs: runStart * hopMs,
-          endMs: Math.min(durationMs, f * hopMs),
-          peak,
-        });
-      } else {
-        voiced.fill(0, runStart, f);
-      }
-      runStart = -1;
+  for (let f = 0; f < frameCount; f++) {
+    if (!voiced[f]) continue;
+    const start = f;
+    let peak = 0;
+    while (f < frameCount && voiced[f]) {
+      peak = Math.max(peak, energy[f]);
+      f++;
     }
+    if (f - start < minIslandFrames) voiced.fill(0, start, f);
+    else islands.push({ startMs: start * hopMs, endMs: Math.min(durationMs, f * hopMs), peak });
   }
 
   return { durationMs, hopMs, energy, sibilant, voiced, islands };
@@ -182,11 +171,8 @@ export function alignTimelineToAudio(
   base: VisemeTimeline,
   analysis: AudioLipAnalysis
 ): VisemeTimeline {
-  const totalMs = analysis.durationMs;
-  const islands = analysis.islands;
-  if (base.segments.length === 0 || islands.length === 0 || totalMs <= 0) {
-    return base;
-  }
+  const { durationMs: totalMs, islands } = analysis;
+  if (!base.segments.length || !islands.length || totalMs <= 0) return base;
 
   // 按长停顿切句，忽略子句首尾的空白。
   const trimmedClauses: VisemeSegment[][] = [];
@@ -217,11 +203,9 @@ export function alignTimelineToAudio(
       if (durMs > 0.5) consonants.push({ id: cue.id, startMs, durMs });
     }
   }
-  let cursorMs = 0;
-
   const pushSeg = (viseme: VisemeSegment['viseme'], startMs: number, durMs: number, charIndex: number) => {
     if (durMs <= 0.5) return;
-    const prev = out[out.length - 1];
+    const prev = out.at(-1);
     if (prev && prev.viseme === viseme && Math.abs(prev.startMs + prev.durMs - startMs) < 1) {
       prev.durMs += durMs;
     } else {
@@ -229,23 +213,26 @@ export function alignTimelineToAudio(
     }
   };
 
+  let cursorMs = 0;
+  function pauseUntil(end: number, charIndex: number) {
+    if (end > cursorMs + 1) pushSeg('REST', cursorMs, end - cursorMs, charIndex);
+    cursorMs = end;
+  }
+
   if (trimmedClauses.length === islands.length) {
     // 精确子句 ↔ 语音岛 1:1 映射
     for (let k = 0; k < islands.length; k++) {
       const isl = islands[k];
       const cl = trimmedClauses[k];
-      if (isl.startMs > cursorMs + 1) {
-        pushSeg('REST', cursorMs, isl.startMs - cursorMs, cl[0].charIndex);
-      }
+      pauseUntil(isl.startMs, cl[0].charIndex);
       const clDur = cl.reduce((acc, s) => acc + s.durMs, 0);
       const islDur = Math.max(10, isl.endMs - isl.startMs);
       const scale = clDur > 0 ? islDur / clDur : 1;
-      let t = isl.startMs;
       for (const s of cl) {
         const d = s.durMs * scale;
-        alignCues(s.startMs, t, d, scale, isl.endMs);
-        pushSeg(s.viseme, t, d, s.charIndex);
-        t += d;
+        alignCues(s.startMs, cursorMs, d, scale, isl.endMs);
+        pushSeg(s.viseme, cursorMs, d, s.charIndex);
+        cursorMs += d;
       }
       cursorMs = isl.endMs;
     }
@@ -261,28 +248,19 @@ export function alignTimelineToAudio(
     let islIdx = 0;
     let islOffset = 0; // 当前语音岛已消耗毫秒数
 
-    // 开头静音
-    if (islands[0].startMs > 1) {
-      pushSeg('REST', 0, islands[0].startMs, flatSpeech[0].charIndex);
-      cursorMs = islands[0].startMs;
-    }
+    pauseUntil(islands[0].startMs, flatSpeech[0].charIndex);
 
     for (const seg of flatSpeech) {
       let rem = seg.durMs * scale;
       while (rem > 0.5 && islIdx < islands.length) {
         const isl = islands[islIdx];
-        const islLen = isl.endMs - isl.startMs;
-        const avail = islLen - islOffset;
+        const avail = isl.endMs - isl.startMs - islOffset;
         if (avail <= 0.5) {
-          const prevEnd = isl.endMs;
           islIdx++;
           islOffset = 0;
           if (islIdx < islands.length) {
-            const nextStart = islands[islIdx].startMs;
-            if (nextStart > prevEnd + 1) {
-              pushSeg('REST', prevEnd, nextStart - prevEnd, seg.charIndex);
-            }
-            cursorMs = nextStart;
+            cursorMs = isl.endMs;
+            pauseUntil(islands[islIdx].startMs, seg.charIndex);
           }
           continue;
         }
@@ -297,11 +275,7 @@ export function alignTimelineToAudio(
     }
   }
 
-  // 结尾静音
-  if (totalMs > cursorMs + 1) {
-    const lastChar = out.length > 0 ? out[out.length - 1].charIndex : 0;
-    pushSeg('REST', cursorMs, totalMs - cursorMs, lastChar);
-  }
+  pauseUntil(totalMs, out.at(-1)?.charIndex ?? 0);
 
   return consonants.length ? { segments: out, consonants, totalMs } : { segments: out, totalMs };
 }

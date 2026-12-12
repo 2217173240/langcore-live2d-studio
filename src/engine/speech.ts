@@ -176,33 +176,22 @@ function detectLang(text: string): string {
 }
 
 /** 按句切分，规避 Chrome 长句朗读被截断的问题 */
-function splitChunks(text: string, maxLen = 110): string[] {
-  const out: string[] = [];
+function* splitChunks(text: string, maxLen = 110): Generator<string, void> {
   let buf = '';
   for (const ch of text) {
     buf += ch;
     if ('。！？!?;；\n'.includes(ch) || buf.length >= maxLen) {
-      out.push(buf);
+      if (buf.trim()) yield buf;
       buf = '';
     }
   }
-  if (buf) out.push(buf);
-  return out.filter((s) => s.trim().length > 0);
-}
-
-interface SpeechChunk {
-  text: string;
-  timeline: VisemeTimeline;
+  if (buf.trim()) yield buf;
 }
 
 export class SpeechEngine {
   // Keep unsent text across panel switches and viewport changes, in memory only.
   draft = '';
   private settings: SpeechSettings;
-  private status: SpeechStatus = 'idle';
-  private error: SpeechErrorInfo | null = null;
-  private voices: SpeechVoiceOption[] = [];
-  private readonly browserAvailable: boolean;
   private readonly listeners = new Set<() => void>();
   private snapshot: SpeechUiState;
 
@@ -210,20 +199,11 @@ export class SpeechEngine {
   private token = 0;
 
   private timeline: VisemeTimeline | null = null;
-  private chunks: SpeechChunk[] = [];
-  private chunkIndex = 0;
+  private cancelBrowserChunk?: () => void;
   private startedAt = 0;
   private shiftMs = 0;
   private endAt = 0;
   private speaking = false;
-  private startTimer = 0;
-  private startRetries = 0;
-  private pollTimer = 0;
-  /** 分块已提交给合成器、但还没出声（网络音色启动有延迟） */
-  private awaitingStart = false;
-  /** 当前分块是否收到过 boundary 事件（网络音色通常没有） */
-  private chunkHadBoundary = false;
-  private paceScale = 1;
   private readonly shape: MouthShape = { ...VISEME_SHAPES.REST };
   private speechEnergy = 0;
 
@@ -241,17 +221,17 @@ export class SpeechEngine {
   constructor(options: SpeechEngineOptions = {}) {
     this.options = { ...options };
     this.settings = loadSettings();
-    this.browserAvailable =
+    const browserAvailable =
       typeof window !== 'undefined' &&
       'speechSynthesis' in window &&
       typeof window.SpeechSynthesisUtterance !== 'undefined';
 
-    if (this.browserAvailable) {
+    this.snapshot = { status: 'idle', error: null, voices: [], settings: { ...this.settings }, browserAvailable };
+    if (browserAvailable) {
       this.refreshVoices();
       window.speechSynthesis.addEventListener?.('voiceschanged', this.refreshVoices);
     }
 
-    this.snapshot = this.buildSnapshot();
   }
 
   public readonly subscribe = (listener: () => void): (() => void) => {
@@ -278,7 +258,8 @@ export class SpeechEngine {
     } catch {
       // 隐私模式下 localStorage 不可用，忽略
     }
-    if (this.status === 'error' || ((patch.engine || endpointChanged) && this.status !== 'idle')) {
+    const { status } = this.snapshot;
+    if (status === 'error' || ((patch.engine || endpointChanged) && status !== 'idle')) {
       this.stop();
       return;
     }
@@ -291,9 +272,7 @@ export class SpeechEngine {
 
     this.stop();
     const token = ++this.token;
-    this.paceScale = 1;
-    this.chunkHadBoundary = false;
-    this.setStatus('preparing', null);
+    this.emit({ status: 'preparing', error: null });
 
     try {
       if (this.settings.engine === 'cloud') {
@@ -318,7 +297,7 @@ export class SpeechEngine {
     if (!this.timeline) return false;
     const now = performance.now();
     // 等待网络音色启动时保留时间轴。
-    if (!this.speaking && !this.awaitingStart && now > this.endAt + RELEASE_MS) {
+    if (!this.speaking && !this.cancelBrowserChunk && now > this.endAt + RELEASE_MS) {
       this.timeline = null;
       return false;
     }
@@ -377,7 +356,7 @@ export class SpeechEngine {
           }
           targetEnergy = voiceEnv;
         }
-      } else if (!this.browserAvailable || window.speechSynthesis.speaking) {
+      } else if (!this.snapshot.browserAvailable || window.speechSynthesis.speaking) {
         // 浏览器内置 TTS：始终按真实 1.0x 进度走（保留 boundary 校准）+ 35ms 视觉提前量
         const elapsedRaw = Math.max(0, now - this.startedAt - this.shiftMs + 35);
         const total = this.timeline.totalMs;
@@ -428,234 +407,135 @@ export class SpeechEngine {
     return true;
   }
 
-  private buildSnapshot(): SpeechUiState {
-    return {
-      status: this.status,
-      error: this.error,
-      settings: { ...this.settings },
-      voices: this.voices,
-      browserAvailable: this.browserAvailable,
-    };
-  }
-
-  private emit(): void {
-    this.snapshot = this.buildSnapshot();
+  private emit(patch: Partial<SpeechUiState> = {}): void {
+    this.snapshot = { ...this.snapshot, ...patch, settings: { ...this.settings } };
     for (const listener of this.listeners) listener();
   }
 
-  private setStatus(status: SpeechStatus, error: SpeechErrorInfo | null): void {
-    this.status = status;
-    this.error = error;
-    this.emit();
-  }
-
   private readonly refreshVoices = (): void => {
-    if (!this.browserAvailable) return;
-    const list = window.speechSynthesis.getVoices() ?? [];
-    this.voices = list.map((v) => ({
+    const voices = (window.speechSynthesis.getVoices() ?? []).map(v => ({
       voiceURI: v.voiceURI,
       label: `${v.name} (${v.lang})`,
       lang: v.lang,
       local: v.localService !== false,
     }));
-    this.emit();
+    this.emit({ voices });
   };
 
-  private pickVoice(text: string): SpeechSynthesisVoice | null {
+  private pickVoice(lang: string) {
     const voices = window.speechSynthesis.getVoices() ?? [];
-    if (voices.length === 0) return null;
-
     const wanted = this.settings.voiceURI;
-    if (wanted) {
-      const exact = voices.find((v) => v.voiceURI === wanted);
-      if (exact) return exact;
-    }
-
-    const lang = detectLang(text).slice(0, 2).toLowerCase();
-    return (
-      voices.find((v) => v.lang.toLowerCase().startsWith(lang) && v.localService) ??
-      voices.find((v) => v.lang.toLowerCase().startsWith(lang)) ??
-      null
-    );
-  }
-
-  private armStartTimer(token: number): void {
-    this.clearStartTimer();
-    this.startTimer = window.setTimeout(() => {
-      if (token !== this.token || this.speaking) return;
-      const synth = window.speechSynthesis;
-      // 网络音色（Chrome 的 Google 语音）启动慢，甚至不触发 onstart：合成器仍在排队就再等一轮
-      if (synth.speaking) {
-        this.markBrowserStarted(token);
-        return;
-      }
-      if (synth.pending && this.startRetries < MAX_START_RETRIES) {
-        this.startRetries += 1;
-        this.armStartTimer(token);
-        return;
-      }
-      this.finish({ code: 'timeout', message: 'speech start timeout' });
-    }, START_TIMEOUT_MS);
-  }
-
-  private clearStartTimer(): void {
-    if (this.startTimer) {
-      window.clearTimeout(this.startTimer);
-      this.startTimer = 0;
-    }
-  }
-
-  /**
-   * 标记「已经开始出声」。Chrome 的 Google 网络音色常常不触发 `onstart`，
-   * 只靠事件的话口型会完全不动，所以事件、boundary、合成器状态三条路都要认。
-   */
-  private markBrowserStarted(token: number): void {
-    if (token !== this.token) return;
-    this.clearStartTimer();
-    this.awaitingStart = false;
-    if (!this.speaking) {
-      this.startedAt = performance.now();
-      this.speaking = true;
-    }
-    if (this.status !== 'speaking') this.setStatus('speaking', null);
-  }
-
-  private advanceChunk(token: number): void {
-    if (token !== this.token) return;
-    this.stopWatchdog();
-
-    // 没有 boundary 的音色（Chrome 的 Google 语音）无法逐字对齐，
-    // 用这一块「实际时长 / 估算时长」修正后续分块的语速，避免口型越走越快
-    const chunk = this.chunks[this.chunkIndex];
-    if (chunk && this.speaking && !this.chunkHadBoundary) {
-      const actualMs = performance.now() - this.startedAt;
-      const expectedMs = chunk.timeline.totalMs;
-      if (expectedMs > 0 && actualMs > 200) {
-        this.paceScale = clamp(actualMs / expectedMs, 0.6, 2);
-      }
-    }
-    this.endAt = performance.now();
-    this.chunkIndex += 1;
-    this.speakChunk(token);
-  }
-
-  /** 轮询 speechSynthesis 状态，兜底缺失的 onstart / onend 事件 */
-  private startWatchdog(token: number): void {
-    this.stopWatchdog();
-    let quietMs = 0;
-    this.pollTimer = window.setInterval(() => {
-      if (token !== this.token) return;
-      const synth = window.speechSynthesis;
-      if (!this.speaking) {
-        if (synth.speaking) this.markBrowserStarted(token);
-        return;
-      }
-      if (synth.speaking || synth.pending) {
-        quietMs = 0;
-        return;
-      }
-      quietMs += POLL_MS;
-      if (quietMs >= QUIET_END_MS) this.advanceChunk(token);
-    }, POLL_MS);
-  }
-
-  private stopWatchdog(): void {
-    if (this.pollTimer) {
-      window.clearInterval(this.pollTimer);
-      this.pollTimer = 0;
-    }
+    const exact = wanted && voices.find(v => v.voiceURI === wanted);
+    if (exact) return exact;
+    const matches = (voice: SpeechSynthesisVoice) => voice.lang.toLowerCase().startsWith(lang.slice(0, 2));
+    return voices.find(v => v.localService && matches(v)) ?? voices.find(matches);
   }
 
   private async speakBrowser(text: string, token: number): Promise<void> {
-    if (!this.browserAvailable) {
-      throw new SpeechError('unsupported', 'speechSynthesis unavailable');
-    }
+    if (!this.snapshot.browserAvailable) throw new SpeechError('unsupported', 'speechSynthesis unavailable');
 
-    const chunks: SpeechChunk[] = [];
-    for (const piece of splitChunks(text)) {
+    const chunks = splitChunks(text);
+    const rate = this.settings.rate;
+    let pace = 1;
+    let hadBoundary = false;
+
+    // 首句准备好就启动朗读，停止后不再解析后续文本。
+    const next = async (): Promise<void> => {
+      const chunk = chunks.next();
+      if (chunk.done) return this.finish();
+      const piece = chunk.value;
+      const timeline = await buildVisemeTimeline(piece, rate, true);
       if (token !== this.token) return;
-      const timeline = await buildVisemeTimeline(piece, this.settings.rate, true);
-      chunks.push({ text: piece, timeline });
-    }
-    if (token !== this.token) return;
 
-    this.chunks = chunks;
-    this.chunkIndex = 0;
-    this.timeline = null;
-    this.shiftMs = 0;
-    this.speaking = false;
-    this.speakChunk(token);
-  }
+      this.timeline = hadBoundary ? timeline : scaleTimeline(timeline, pace);
+      this.shiftMs = 0;
+      hadBoundary = false;
 
-  private speakChunk(token: number): void {
-    const chunk = this.chunks[this.chunkIndex];
-    if (!chunk) {
-      this.finish();
-      return;
-    }
+      const synth = window.speechSynthesis;
+      const utter = new SpeechSynthesisUtterance(piece);
+      const lang = detectLang(piece);
+      const voice = this.pickVoice(lang);
+      if (voice) utter.voice = voice;
+      utter.lang = voice?.lang ?? lang;
+      utter.rate = clamp(this.settings.rate, 0.5, 2);
+      utter.pitch = clamp(this.settings.pitch, 0.5, 2);
+      utter.volume = 1;
 
-    // 每个分块独立计时：网络音色分块之间会有明显停顿，不能沿用上一块的起点
-    this.timeline = this.chunkHadBoundary
-      ? chunk.timeline
-      : scaleTimeline(chunk.timeline, this.paceScale);
-    this.shiftMs = 0;
-    this.speaking = false;
-    this.awaitingStart = true;
-    this.chunkHadBoundary = false;
-    this.startRetries = 0;
+      // 每句独立拥有事件和计时器，跳到下一句后不再响应迟到的回调。
+      const current = () => token === this.token && this.cancelBrowserChunk === cancel;
+      const start = () => {
+        if (!current() || this.speaking) return;
+        window.clearTimeout(startTimer);
+        this.startedAt = performance.now();
+        this.speaking = true;
+        if (this.snapshot.status !== 'speaking') this.emit({ status: 'speaking', error: null });
+      };
+      const advance = () => {
+        if (!current()) return;
+        cancel();
+        this.endAt = performance.now();
+        const actualMs = this.endAt - this.startedAt;
+        if (this.speaking && !hadBoundary && timeline.totalMs > 0 && actualMs > 200) {
+          pace = clamp(actualMs / timeline.totalMs, 0.6, 2);
+        }
+        this.speaking = false;
+        void next().catch(fail);
+      };
+      const fail = (err: unknown) => {
+        if (token === this.token) this.finish(toSpeechError(err));
+      };
 
-    const synth = window.speechSynthesis;
-    const utter = new SpeechSynthesisUtterance(chunk.text);
-    const voice = this.pickVoice(chunk.text);
-    if (voice) utter.voice = voice;
-    utter.lang = voice?.lang ?? detectLang(chunk.text);
-    utter.rate = clamp(this.settings.rate, 0.5, 2);
-    utter.pitch = clamp(this.settings.pitch, 0.5, 2);
-    utter.volume = 1;
+      utter.onstart = start;
+      utter.onend = advance;
+      utter.onboundary = e => {
+        if (!current() || typeof e.charIndex !== 'number') return;
+        start();
+        if (!current() || !this.timeline) return;
+        hadBoundary = true;
+        const seg = findSegmentByChar(this.timeline, e.charIndex);
+        if (seg) this.shiftMs = performance.now() - this.startedAt - seg.startMs;
+      };
+      utter.onerror = e => {
+        if (!current()) return;
+        if (e.error === 'canceled' || e.error === 'interrupted') this.finish();
+        else this.finish({ code: 'unknown', message: `speechSynthesis: ${e.error}` });
+      };
 
-    // 看门狗已切到下一句时，上一句仍可能迟到 onend 或 onboundary。
-    const current = () => token === this.token && this.chunks[this.chunkIndex] === chunk;
-    utter.onstart = () => { if (current()) this.markBrowserStarted(token); };
-
-    utter.onboundary = (e: SpeechSynthesisEvent) => {
-      if (!current() || typeof e.charIndex !== 'number') return;
-      this.markBrowserStarted(token);
-      if (!this.speaking || !this.timeline) return;
-      this.chunkHadBoundary = true;
-      const seg = findSegmentByChar(this.timeline, e.charIndex);
-      if (!seg) return;
-      const actual = performance.now() - this.startedAt;
-      this.shiftMs = actual - seg.startMs;
+      // 网络音色可能不触发 start/end。正在排队时最多延长三轮启动窗口。
+      let retries = 0;
+      const checkStart = () => {
+        if (!current() || this.speaking) return;
+        if (synth.speaking) return start();
+        if (synth.pending && retries++ < MAX_START_RETRIES) startTimer = window.setTimeout(checkStart, START_TIMEOUT_MS);
+        else this.finish({ code: 'timeout', message: 'speech start timeout' });
+      };
+      let startTimer = window.setTimeout(checkStart, START_TIMEOUT_MS);
+      let quietMs = 0;
+      const poll = window.setInterval(() => {
+        if (!current()) return;
+        if (synth.speaking) start();
+        if (!this.speaking) return;
+        quietMs = synth.speaking || synth.pending ? 0 : quietMs + POLL_MS;
+        if (quietMs >= QUIET_END_MS) advance();
+      }, POLL_MS);
+      // 等上次 cancel 生效后再提交新句。
+      const submit = window.setTimeout(() => {
+        if (!current()) return;
+        try {
+          synth.speak(utter);
+        } catch (error) {
+          fail(error);
+        }
+      }, 30);
+      const cancel = () => {
+        window.clearTimeout(submit);
+        window.clearTimeout(startTimer);
+        window.clearInterval(poll);
+        this.cancelBrowserChunk = undefined;
+      };
+      this.cancelBrowserChunk = cancel;
     };
-
-    utter.onend = () => { if (current()) this.advanceChunk(token); };
-
-    utter.onerror = (e: SpeechSynthesisErrorEvent) => {
-      if (!current()) return;
-      if (e.error === 'canceled' || e.error === 'interrupted') this.finish();
-      else this.finish({ code: 'unknown', message: `speechSynthesis: ${e.error}` });
-    };
-
-    this.armStartTimer(token);
-    this.startWatchdog(token);
-    // cancel() 之后立刻 speak() 在部分 Chromium 版本会被丢弃，延后一拍更稳
-    window.setTimeout(() => {
-      if (!current()) return;
-      try {
-        synth.speak(utter);
-      } catch (err) {
-        this.finish(toSpeechError(err));
-      }
-    }, 30);
-  }
-
-  private resolveAudioContextCtor(): typeof AudioContext | null {
-    if (this.options.audioContextCtor) return this.options.audioContextCtor;
-    const host = (typeof window !== 'undefined' ? window : globalThis) as unknown as {
-      AudioContext?: typeof AudioContext;
-      webkitAudioContext?: typeof AudioContext;
-    };
-    return host.AudioContext ?? host.webkitAudioContext ?? null;
+    await next();
   }
 
   private async speakCloud(text: string, token: number): Promise<void> {
@@ -667,7 +547,8 @@ export class SpeechEngine {
 
     // 在首个 await 之前（仍处于用户点击/按键同步手势栈内）创建并预解锁 AudioContext，
     // 并立即挂到 this.ctx，确保 Safari/iOS 不因手势过期而永久挂起，且后续任意异常都不会泄漏上下文。
-    const Ctor = this.resolveAudioContextCtor();
+    const host = globalThis as typeof globalThis & { webkitAudioContext?: typeof AudioContext };
+    const Ctor = this.options.audioContextCtor ?? host.AudioContext ?? host.webkitAudioContext;
     if (!Ctor) throw new SpeechError('unsupported', 'AudioContext unavailable');
 
     const ctx = new Ctor();
@@ -680,13 +561,15 @@ export class SpeechEngine {
 
     const controller = new AbortController();
     this.cloudAbortController = controller;
+    const { signal } = controller;
+    const stale = () => token !== this.token || signal.aborted;
     let timedOut = false;
     const timeout = globalThis.setTimeout(() => {
       timedOut = true;
       controller.abort();
     }, this.options.cloudTimeoutMs ?? CLOUD_REQUEST_TIMEOUT_MS);
     const clearRequestTimer = () => globalThis.clearTimeout(timeout);
-    controller.signal.addEventListener('abort', clearRequestTimer, { once: true });
+    signal.addEventListener('abort', clearRequestTimer, { once: true });
 
     const requestInit: RequestInit = {
       method: 'POST',
@@ -701,7 +584,7 @@ export class SpeechEngine {
         response_format: 'mp3',
         speed: clamp(rate, 0.25, 4),
       }),
-      signal: controller.signal,
+      signal,
     };
     let buffer: ArrayBuffer;
     try {
@@ -709,15 +592,7 @@ export class SpeechEngine {
         ? this.options.fetchImpl(endpoint, requestInit)
         : globalThis.fetch(endpoint, requestInit));
 
-      if (token !== this.token || controller.signal.aborted) {
-        void res.body?.cancel?.().catch(() => undefined);
-        if (timedOut && token === this.token) {
-          throw new SpeechError('timeout', 'cloud TTS request timed out');
-        }
-        return;
-      }
-
-      if (!res.ok) {
+      if (stale() || !res.ok) {
         // An error response can echo the private text or provider credential.
         void res.body?.cancel?.().catch(() => undefined);
         const code = res.status === 401 || res.status === 403 ? 'auth' : 'network';
@@ -726,40 +601,43 @@ export class SpeechEngine {
 
       buffer = await res.arrayBuffer();
     } catch (err) {
+      if (token !== this.token) return;
+      if (timedOut) throw new SpeechError('timeout', 'cloud TTS request timed out');
+      if (signal.aborted) return;
       if (err instanceof SpeechError) throw err;
-      if (timedOut && token === this.token) throw new SpeechError('timeout', 'cloud TTS request timed out');
-      if (token !== this.token || controller.signal.aborted) return;
       throw new SpeechError('network', 'Speech request failed');
     } finally {
-      controller.signal.removeEventListener('abort', clearRequestTimer);
-      if (!controller.signal.aborted) clearRequestTimer();
+      signal.removeEventListener('abort', clearRequestTimer);
+      if (!signal.aborted) clearRequestTimer();
     }
 
     if (timedOut) {
       if (token !== this.token) return;
       throw new SpeechError('timeout', 'cloud TTS request timed out');
     }
-    if (token !== this.token || controller.signal.aborted) return;
+    if (stale()) return;
 
+    // 解码和口型解析彼此独立。中文词典首次加载可与音频解码重叠。
     let decoded: AudioBuffer;
+    let baseTimeline: VisemeTimeline;
     try {
-      decoded = await ctx.decodeAudioData(buffer);
+      [decoded, baseTimeline] = await Promise.all([
+        ctx.decodeAudioData(buffer), buildVisemeTimeline(text, rate, true),
+      ]);
     } catch (err) {
-      if (token !== this.token || controller.signal.aborted) return;
+      if (stale()) return;
       const msg = err instanceof Error && err.message ? err.message : 'failed to decode cloud audio';
       throw new SpeechError('unknown', msg);
     }
-    if (token !== this.token || controller.signal.aborted) return;
+    if (stale()) return;
 
     const analysis = analyzeAudioBuffer(decoded, 10);
-    const baseTimeline = await buildVisemeTimeline(text, rate, true);
-    if (token !== this.token || controller.signal.aborted) return;
 
     if (ctx.state !== 'running') {
       const timeoutMs = this.options.audioResumeTimeoutMs ?? AUDIO_RESUME_TIMEOUT_MS;
-      await waitWithTimeoutOrAbort(initialResume ?? safeResumeAudioContext(ctx), timeoutMs, controller.signal);
+      await waitWithTimeoutOrAbort(initialResume ?? safeResumeAudioContext(ctx), timeoutMs, signal);
     }
-    if (token !== this.token || controller.signal.aborted) return;
+    if (stale()) return;
 
     if (ctx.state !== 'running') {
       throw new SpeechError('timeout', 'AudioContext remained suspended (autoplay blocked)');
@@ -797,7 +675,7 @@ export class SpeechEngine {
     source.start(this.audioStartCtxTime);
     this.startedAt = performance.now();
     this.speaking = true;
-    this.setStatus('speaking', null);
+    this.emit({ status: 'speaking', error: null });
   }
 
   private readFormantCues() {
@@ -812,18 +690,15 @@ export class SpeechEngine {
     this.token += 1;
     this.teardownPlayback();
     this.endAt = performance.now();
-    this.chunks = [];
-    this.chunkIndex = 0;
-    if (error || this.status !== 'idle') this.setStatus(error ? 'error' : 'idle', error);
+    if (error || this.snapshot.status !== 'idle') this.emit({ status: error ? 'error' : 'idle', error });
   }
 
   private teardownPlayback(): void {
-    this.clearStartTimer();
-    this.stopWatchdog();
+    this.cancelBrowserChunk?.();
     this.cloudAbortController?.abort();
     this.cloudAbortController = null;
 
-    if (this.browserAvailable) {
+    if (this.snapshot.browserAvailable) {
       try {
         window.speechSynthesis.cancel();
       } catch {
@@ -858,7 +733,6 @@ export class SpeechEngine {
     }
 
     this.speaking = false;
-    this.awaitingStart = false;
     this.speechEnergy = 0;
   }
 }

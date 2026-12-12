@@ -99,3 +99,22 @@ test('consonants follow clip duration and cannot leak into leading or trailing p
   assert.equal(consonantAt(joined, joined.totalMs), undefined)
   assert.equal(raw.consonants[0].startMs, 140)
 })
+
+test('compound finals retain their weighted transition and the next character starts on time', async () => {
+  const timeline = await buildVisemeTimeline('台球圆')
+  assert.deepEqual(timeline.segments.map(s => [s.viseme, s.startMs, s.durMs]), [
+    ['A', 0, 136], ['I', 136, 128], ['U', 264, 204], ['A', 468, 132],
+  ])
+  assert.equal(timeline.totalMs, 600)
+  assert.equal(findSegmentAt(timeline, 135.99).viseme, 'A')
+  assert.equal(findSegmentAt(timeline, 136).viseme, 'I')
+})
+
+test('Latin runs preserve initial y, consonant groups, and UTF-16 indices around other scripts', async () => {
+  const timeline = await buildVisemeTimeline('🍁yoyo6し', 1, true)
+  const vowels = timeline.segments.filter(s => s.viseme !== 'REST')
+  assert.deepEqual(vowels.map(s => s.viseme), ['O', 'I', 'O', 'I', 'U', 'I'])
+  assert.deepEqual(vowels.map(s => s.charIndex), [2, 2, 2, 6, 6, 7])
+  assert.deepEqual(timeline.consonants.map(c => c.id), ['CHSH'])
+  assert.equal(timeline.totalMs, 785)
+})
