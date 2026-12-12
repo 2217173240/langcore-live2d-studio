@@ -44,6 +44,10 @@ function colors(gradient: CanvasGradient, stops: [number, string][]) {
   return gradient;
 }
 
+function diagonal(ctx: CanvasRenderingContext2D) {
+  return ctx.createLinearGradient(0, 0, ctx.canvas.width, ctx.canvas.height);
+}
+
 function line(ctx: CanvasRenderingContext2D, x: number, y: number, endX: number, endY: number) {
   ctx.beginPath();
   ctx.moveTo(x, y);
@@ -175,7 +179,7 @@ export function buildHoloBackgroundCanvas(preset: Exclude<HoloCardBgPreset, 'cus
     ctx.fillRect(0, 0, W, H);
   };
   if (preset === 'crystal_clear') {
-    wash(ctx.createLinearGradient(0, 0, W, H), [
+    wash(diagonal(ctx), [
       [0, 'rgba(224, 244, 255, 0.10)'], [0.5, 'rgba(186, 230, 253, 0.03)'], [1, 'rgba(240, 249, 255, 0.10)'],
     ]);
     return ctx.canvas;
@@ -226,7 +230,7 @@ export function buildHoloBackgroundCanvas(preset: Exclude<HoloCardBgPreset, 'cus
 
   if (preset === 'cyber_holo') {
     const rand = seededRand(90210);
-    wash(ctx.createLinearGradient(0, 0, W, H), [
+    wash(diagonal(ctx), [
       [0, '#04091a'], [0.45, '#0b1e42'], [0.75, '#191445'], [1, '#060c1f'],
     ]);
     wash(ctx.createRadialGradient(W * 0.3, H * 0.42, 20, W * 0.3, H * 0.42, 420), [
@@ -344,7 +348,7 @@ export function buildHoloUiFrameCanvas(
   const sans = 'system-ui, -apple-system, sans-serif';
   if (style === 'minimal') {
     if (drawBorder) {
-      const g = colors(ctx.createLinearGradient(0, 0, W, H), [
+      const g = colors(diagonal(ctx), [
         [0, 'rgba(255, 255, 255, 0.78)'], [0.5, 'rgba(186, 230, 253, 0.55)'], [1, 'rgba(255, 255, 255, 0.78)'],
       ]);
       frame(ctx, 26, 34, g, 6);
@@ -358,7 +362,7 @@ export function buildHoloUiFrameCanvas(
   }
 
   if (style === 'cyber') {
-    const neon = colors(ctx.createLinearGradient(0, 0, W, H), [[0, '#5fd3f3'], [0.5, '#818cf8'], [1, '#f472b6']]);
+    const neon = colors(diagonal(ctx), [[0, '#5fd3f3'], [0.5, '#818cf8'], [1, '#f472b6']]);
     if (drawBorder) {
       frame(ctx, 22, 36, neon, 9);
       frame(ctx, 38, 26, 'rgba(255, 255, 255, 0.35)', 2);
@@ -377,7 +381,7 @@ export function buildHoloUiFrameCanvas(
     return ctx.canvas;
   }
 
-  const gold = colors(ctx.createLinearGradient(0, 0, W, H), [
+  const gold = colors(diagonal(ctx), [
     [0, '#fef08a'], [0.28, '#d4af37'], [0.55, '#fffbeb'], [0.82, '#c89b3c'], [1, '#fde68a'],
   ]);
   if (drawBorder) {
@@ -428,7 +432,7 @@ export function buildHoloCardBackDataUrl(title = 'LIVE2D STUDIO'): string {
     [0, '#182b68'], [0.55, '#0e1940'], [1, '#070c22'],
   ]);
   ctx.fillRect(0, 0, W, H);
-  const gold = colors(ctx.createLinearGradient(0, 0, W, H), [
+  const gold = colors(diagonal(ctx), [
     [0, '#fef08a'], [0.35, '#d4af37'], [0.68, '#fffbeb'], [1, '#b8860b'],
   ]);
 

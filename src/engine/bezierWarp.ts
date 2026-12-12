@@ -34,13 +34,14 @@ export function evalCubicWarpDeltaInto(
   out[1] = evalGridAxis(gridDy, u, v);
 }
 
+/** Read one row of the shared 4×4 deformation field. */
+export function bezierRow(g: Float32Array | number[], row: number, u: number) {
+  const i = row * 4;
+  return evalBezierPath1D(u, g[i], g[i + 1], g[i + 2], g[i + 3]);
+}
+
 function evalGridAxis(g: Float32Array | number[], u: number, v: number): number {
-  return evalBezierPath1D(v,
-    evalBezierPath1D(u, g[0], g[1], g[2], g[3]),
-    evalBezierPath1D(u, g[4], g[5], g[6], g[7]),
-    evalBezierPath1D(u, g[8], g[9], g[10], g[11]),
-    evalBezierPath1D(u, g[12], g[13], g[14], g[15]),
-  );
+  return evalBezierPath1D(v, bezierRow(g, 0, u), bezierRow(g, 1, u), bezierRow(g, 2, u), bezierRow(g, 3, u));
 }
 
 /**

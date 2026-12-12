@@ -7,6 +7,8 @@
  * multi-layer banana3-25d-parallax (MIT License, @maobao_ai) card backgrounds.
  */
 
+import { clamp } from './numeric.ts';
+import { bindTexture2D, linkProgram } from './glResources.ts';
 import { cardSourceSize, clampCardAspect, computeArtAspectScale, computeHoloViewVector, type CardSource } from './holoCardMath.ts';
 
 export const VERT_SRC = `#version 300 es
@@ -329,32 +331,6 @@ void main() {
 }
 `;
 
-function createProgram(gl: WebGL2RenderingContext, fragment: string): WebGLProgram {
-  const program = gl.createProgram();
-  if (!program) throw new Error('Program creation failed');
-  try {
-    for (const [type, src] of [[gl.VERTEX_SHADER, VERT_SRC], [gl.FRAGMENT_SHADER, fragment]] as const) {
-      const shader = gl.createShader(type);
-      if (!shader) throw new Error('Shader creation failed');
-      gl.shaderSource(shader, src);
-      gl.compileShader(shader);
-      gl.attachShader(program, shader);
-      gl.deleteShader(shader); // Retained by the program until it is released.
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        throw new Error(gl.getShaderInfoLog(shader) || 'Shader compile error');
-      }
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(program) || 'Program link error');
-    }
-    return program;
-  } catch (error) {
-    gl.deleteProgram(program);
-    throw error;
-  }
-}
-
 export const CARD_SAMPLERS = { art: 0, bg: 1, uiTex: 2, bloomNear: 3, bloomWide: 4, structureTex: 5 } as const;
 
 interface BloomTarget {
@@ -453,11 +429,7 @@ export class HoloCardWebGLRenderer {
   private createTexture(w = 1, h = 1): WebGLTexture {
     const gl = this.gl;
     const tex = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    bindTexture2D(gl, tex, gl.LINEAR);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     return tex;
   }
@@ -476,9 +448,9 @@ export class HoloCardWebGLRenderer {
 
   private initGpu(): void {
     const gl = this.gl;
-    const p = createProgram(gl, cardFragmentSource());
+    const p = linkProgram(gl, VERT_SRC, cardFragmentSource());
     this.cardProgram = p;
-    this.blurProgram = createProgram(gl, BLUR_FRAG_SRC);
+    this.blurProgram = linkProgram(gl, VERT_SRC, BLUR_FRAG_SRC);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
     gl.useProgram(p);
     for (const [name, unit] of Object.entries(CARD_SAMPLERS)) {
@@ -640,7 +612,7 @@ export class HoloCardWebGLRenderer {
     this.uniform('contourBrightness', opts.contourGlow);
     this.uniform('foilPower', opts.foilPower);
     this.uniform('volumetricMode', opts.volumetricMode ? 1 : 0);
-    this.uniform('extrusion', Math.max(0, Math.min(1, opts.extrusionStrength ?? 0)));
+    this.uniform('extrusion', clamp(opts.extrusionStrength ?? 0));
     this.uniform('transparentBg', opts.transparentBg ? 1 : 0);
 
     if (opts.contourGlow) {

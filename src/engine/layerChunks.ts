@@ -1,12 +1,6 @@
 import type { Live2DPartMeta } from '../types/live2d';
 
-/** Use identical edge sampling for individual PNGs and packed layer bitmaps. */
-export function bindLayerTexture(gl: WebGL2RenderingContext, texture: WebGLTexture) {
-  gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-}
+import { bindTexture2D } from './glResources.ts';
 
 export async function readPackedLayers(
   gl: WebGL2RenderingContext, files: string[], parts: Live2DPartMeta[],
@@ -38,7 +32,7 @@ export async function readPackedLayers(
       if (!tex) throw new Error('Cannot allocate texture: ' + src);
       textures[i] = tex;
       pixels += width * height;
-      bindLayerTexture(gl, tex);
+      bindTexture2D(gl, tex);
       onBind();
       gl.texStorage2D(gl.TEXTURE_2D, 1 + Math.floor(Math.log2(longest)), gl.RGBA8, width, height);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);

@@ -5,6 +5,7 @@ import {
   type PhysicsConfig,
   type PhysicsExternalForce,
 } from '../types/live2d.ts';
+import { clamp } from './numeric.ts';
 import { MultiPendulumChain, Pendulum, type PendulumNodeConfig } from './bezierWarp.ts';
 
 export const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
@@ -25,37 +26,42 @@ export const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
 };
 
 const STEP = 1 / 120;
+
+// Normalized rest length, impulse response, damping, restoring force, output multiplier.
+function joint(length: number, reaction: number, damping: number, stiffness: number, scale = 1) {
+  return { length, reaction, damping, stiffness, scale };
+}
 const chain = (...nodes: PendulumNodeConfig[]) => new MultiPendulumChain(nodes);
 
 function bounded(value: number | undefined, limit: number): number {
-  return value !== undefined && Number.isFinite(value) ? Math.max(-limit, Math.min(limit, value)) : 0;
+  return value !== undefined && Number.isFinite(value) ? clamp(value, -limit, limit) : 0;
 }
 
 export class Live2DPhysicsEngine {
   private readonly chains = {
-    front: new Pendulum({ length: 0.8, reaction: 0.95, damping: 6.4, stiffness: 52, scale: 1 }),
+    front: new Pendulum(joint(0.8, 0.95, 6.4, 52)),
     side: chain(
-      { length: 0.95, reaction: 1, damping: 5.5, stiffness: 46, scale: 0.85 },
-      { length: 1.25, reaction: 1.15, damping: 4.4, stiffness: 36, scale: 1.15 },
+      joint(0.95, 1, 5.5, 46, 0.85),
+      joint(1.25, 1.15, 4.4, 36, 1.15),
     ),
     back: chain(
-      { length: 1.15, reaction: 0.92, damping: 5, stiffness: 38, scale: 0.85 },
-      { length: 1.45, reaction: 1.1, damping: 4, stiffness: 30, scale: 1.15 },
+      joint(1.15, 0.92, 5, 38, 0.85),
+      joint(1.45, 1.1, 4, 30, 1.15),
     ),
-    ahoge: new Pendulum({ length: 0.65, reaction: 1.45, damping: 3.6, stiffness: 68, scale: 1.15 }),
-    ear: new Pendulum({ length: 0.6, reaction: 1.25, damping: 5.4, stiffness: 88, scale: 1 }),
-    eyeX: new Pendulum({ length: 0.55, reaction: 1.35, damping: 4.2, stiffness: 95, scale: 1 }),
-    eyeY: new Pendulum({ length: 0.55, reaction: 1.45, damping: 4, stiffness: 98, scale: 1 }),
-    lash: new Pendulum({ length: 0.45, reaction: 1.5, damping: 5.8, stiffness: 120, scale: 1 }),
-    skirt: new Pendulum({ length: 1.45, reaction: 0.95, damping: 4.3, stiffness: 32, scale: 1.05 }),
+    ahoge: new Pendulum(joint(0.65, 1.45, 3.6, 68, 1.15)),
+    ear: new Pendulum(joint(0.6, 1.25, 5.4, 88)),
+    eyeX: new Pendulum(joint(0.55, 1.35, 4.2, 95)),
+    eyeY: new Pendulum(joint(0.55, 1.45, 4, 98)),
+    lash: new Pendulum(joint(0.45, 1.5, 5.8, 120)),
+    skirt: new Pendulum(joint(1.45, 0.95, 4.3, 32, 1.05)),
     ribbon: chain(
-      { length: 1.1, reaction: 1.15, damping: 3.8, stiffness: 34, scale: 0.85 },
-      { length: 1.4, reaction: 1.35, damping: 3.1, stiffness: 26, scale: 1.2 },
+      joint(1.1, 1.15, 3.8, 34, 0.85),
+      joint(1.4, 1.35, 3.1, 26, 1.2),
     ),
     tail: chain(
-      { length: 1.05, reaction: 0.9, damping: 3.4, stiffness: 28, scale: 0.85 },
-      { length: 1.35, reaction: 1.15, damping: 2.8, stiffness: 22, scale: 1.05 },
-      { length: 1.65, reaction: 1.35, damping: 2.3, stiffness: 17, scale: 1.2 },
+      joint(1.05, 0.9, 3.4, 28, 0.85),
+      joint(1.35, 1.15, 2.8, 22, 1.05),
+      joint(1.65, 1.35, 2.3, 17, 1.2),
     ),
   };
   private readonly out = createPoseBuffer();
@@ -101,18 +107,18 @@ export class Live2DPhysicsEngine {
     const out = copyParams(this.out, input, config.enabled);
     this.expressive = this.expressiveRig && config.expressive !== false;
 
-    const dt = Number.isFinite(dtRaw) ? Math.max(0, Math.min(dtRaw, 0.05)) : 0;
+    const dt = Number.isFinite(dtRaw) ? clamp(dtRaw, 0, 0.05) : 0;
     this.elapsed += dt;
     // Inhale slightly faster than exhale. Vary the rate rather than displacing the chest on toggle.
     const tempo = this.expressive ? 1 + 0.18 * Math.cos(this.breathPhase) + 0.05 * Math.sin(this.elapsed * 0.65) : 1;
     this.breathPhase += dt * 1.82 * config.breathSpeed * tempo;
     if (config.breathEnabled) {
       const wave = 0.5 + 0.5 * Math.sin(this.breathPhase);
-      out.ParamBreath = Math.min(1, Math.max(0, wave * Math.min(1.4, config.breathAmp)));
+      out.ParamBreath = clamp(wave * Math.min(1.4, config.breathAmp));
     }
     if (config.ledPulse) {
       const pulse = 0.09 * Math.sin(this.elapsed * 2.55) + 0.03 * Math.sin(this.elapsed * 5.2);
-      out.ParamCatEarGlow = Math.max(0, Math.min(1.5, out.ParamCatEarGlow + pulse));
+      out.ParamCatEarGlow = clamp(out.ParamCatEarGlow + pulse, 0, 1.5);
     }
     if (config.autoBlink && allowAutoBlink) this.blink(dt, config.blinkInterval);
     else this.blinkPhase = -1;
@@ -274,7 +280,7 @@ export class Live2DPhysicsEngine {
       this.bustX = this.bustVX = this.bustY = this.bustVY = 0;
       return;
     }
-    const soft = Number.isFinite(config.bustSoftness) ? Math.max(0.4, Math.min(2, config.bustSoftness)) : 1;
+    const soft = Number.isFinite(config.bustSoftness) ? clamp(config.bustSoftness, 0.4, 2) : 1;
     const ky = 150 / (soft * soft), kx = 118 / (soft * soft);
     const decay = Math.exp(-5.2 / soft * STEP);
     this.bustVY = (this.bustVY + (bounded(fy, ky * 1.4) + (y - this.bustY) * ky) * STEP) * decay;

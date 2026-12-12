@@ -53,11 +53,15 @@ function finite(value: number, fallback = 0) {
   return Number.isFinite(value) ? value : fallback;
 }
 
-export const clampHoloDepth = (depth: number) => clamp(finite(depth), -3, 3);
-export const clampContourGlow = (glow: number) => clamp(finite(glow, 0.15), 0, 3);
-export const clampFoilPower = (power: number) => clamp(finite(power, 1), 0, 1.5);
-export const clampHoloThickness = (mm: number) => clamp(finite(mm, 28), 0, 48);
-export const clampCardAspect = (aspect: number) => clamp(finite(aspect, 1.4), 0.75, 2);
+function bounded(min: number, max: number, fallback = 0) {
+  return (value: number) => clamp(finite(value, fallback), min, max);
+}
+
+export const clampHoloDepth = bounded(-3, 3);
+export const clampContourGlow = bounded(0, 3, 0.15);
+export const clampFoilPower = bounded(0, 1.5, 1);
+export const clampHoloThickness = bounded(0, 48, 28);
+export const clampCardAspect = bounded(0.75, 2, 1.4);
 
 export interface VolumetricSlabLayout {
   volumetric: boolean;

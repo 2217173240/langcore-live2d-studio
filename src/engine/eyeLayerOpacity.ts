@@ -36,10 +36,16 @@ export function normalizeManifestPartOpacity(id: string, rawOpacity: unknown): n
   return numeric;
 }
 
-export function computeClosedEyeOpacity(baseOpacity: number, eyeClosedFactor: number): number {
-  const base = Number.isFinite(baseOpacity) ? clamp(baseOpacity) : 0;
-  const closed = Number.isFinite(eyeClosedFactor) ? clamp(eyeClosedFactor) : 0;
-  return base * closed;
+function coverage(value: number) {
+  return Number.isFinite(value) ? clamp(value) : 0;
+}
+
+export function eyeAperture(open: number) {
+  return open < 0.16 ? Math.max(0, (open - 0.04) / 0.12) : 1;
+}
+
+export function computeClosedEyeOpacity(baseOpacity: number, eyeClosedFactor: number) {
+  return coverage(baseOpacity) * coverage(eyeClosedFactor);
 }
 
 export function computeStarryEyeOpacity(
@@ -48,10 +54,7 @@ export function computeStarryEyeOpacity(
   eyeClosedFactor: number,
   eyeOpenVal: number
 ): number {
-  const base = Number.isFinite(baseOpacity) ? clamp(baseOpacity) : 0;
-  const starry = Number.isFinite(starryParam) ? clamp(starryParam) : 0;
   const closed = Number.isFinite(eyeClosedFactor) ? Math.max(0, eyeClosedFactor) : 0;
-  const open = Number.isFinite(eyeOpenVal) ? eyeOpenVal : 0;
-  const closeFade = open < 0.16 ? Math.max(0, (open - 0.04) / 0.12) : 1;
-  return base * starry * Math.max(0, 1 - closed * 1.2) * closeFade;
+  const aperture = Number.isFinite(eyeOpenVal) ? eyeAperture(eyeOpenVal) : 0;
+  return coverage(baseOpacity) * coverage(starryParam) * Math.max(0, 1 - closed * 1.2) * aperture;
 }
