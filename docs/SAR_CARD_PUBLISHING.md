@@ -18,6 +18,8 @@ Choose **Upload → Publish to GitHub → Export all files**. Unzip the archive 
 
 用 [官方模板](https://github.com/Misakago/langcore-live2d-package-template) 新建仓库（Use this template），或用你已有的 LangCore 扩展包仓库：
 
+Create a repository from the [official template](https://github.com/Misakago/langcore-live2d-package-template) or reuse an existing LangCore package repository.
+
 ```
 your-repo/
 ├─ langcore.json
@@ -34,6 +36,8 @@ your-repo/
 Exported files embed their pictures (data URLs) and work as they are. To keep the repo easier to edit, you can move pictures out as PNG / JPEG / WebP files and write paths **relative to the .sarcard.json**, e.g. `"character": "gold/char.png"`.
 
 ## 3. 写 langcore.json
+
+Add the exported `sarCards` paths to `langcore.json` at the repository root.
 
 ```json
 {
@@ -93,16 +97,16 @@ Push the files and manifest to your public repository. In **Publish to GitHub**,
 
 | 字段 / field | 说明 / meaning |
 | --- | --- |
-| `kind` | `card` 整卡（face + effect + settings）、`face` 卡面、`effect` 特效 |
+| `kind` | `card` 整卡（face + effect + settings）、`face` 卡面、`effect` 特效 / whole card, face only or effect only |
 | `face.background` | 铺满卡面；不写用城市背景 / fills the card; default is the city |
 | `face.frame` | PNG，约 7:10，中间挖空透明；不写用自带镭射边框，`title` / `rarity` 印在名牌上 / transparent window; default foil frame prints `title` / `rarity` |
 | `face.character` | 透明背景 PNG，站在卡底，超出边框的部分会伸出卡面；不写用会动的语核酱 / transparent PNG standing on the card bottom; default is the live LangCore |
 | `face.fit` | `scale` 0.3–2，`x` −500–500，`y` −700–500（卡面设计稿像素 / design pixels） |
-| `effect.pattern` | 镭射纹样 0–5：星芒、棱格、星河波纹、碎冰、斜纹箔、钻石格 |
-| `effect.material` | 材质 0–5：流沙、亚克力、碎冰、蚀刻箔、哑光 UV、标准卡 |
-| `effect.lighting` | 光照 0–3：画廊、轮廓光、暖金、月光 |
-| `effect.colors` | `#rrggbb`：`edgeSpec` `edgeBase` `metalTint` `aura` `sand1` `sand2` `part1` `part2`，以及 4 个 `sequins` |
-| `settings.back` | 衬底 0–2：影棚、黑曜、画廊 |
+| `effect.pattern` | 镭射纹样 0–5：星芒、棱格、星河波纹、碎冰、斜纹箔、钻石格 / Starburst, Prism grid, Cosmos waves, Cracked ice, Diagonal foil, Diamond lattice |
+| `effect.material` | 材质 0–5：流沙、亚克力、碎冰、蚀刻箔、哑光 UV、标准卡 / Quicksand, Acrylic, Cracked ice, Etched foil, Matte UV, Clean TCG |
+| `effect.lighting` | 光照 0–3：画廊、轮廓光、暖金、月光 / Gallery, Rim, Golden, Moonlit |
+| `effect.colors` | `#rrggbb`：`edgeSpec` `edgeBase` `metalTint` `aura` `sand1` `sand2` `part1` `part2`，以及 4 个 `sequins` / use `#rrggbb` for the named colors and four `sequins` entries |
+| `settings.back` | 衬底 0–2：影棚、黑曜、画廊 / Studio, Obsidian, Gallery |
 
 ## 安全规则 / Safety rules
 

@@ -1,21 +1,23 @@
 /**
- * 文本 → AIUEO 口型时间轴
+ * Text → AIUEO viseme timeline
  *
- * 浏览器内置 TTS（Web Speech API）拿不到音频流，无法做音量分析，
- * 因此口型由文本推导：中文走拼音（动态加载 pinyin-pro）、日文走假名行、
- * 英文按元音组切分音节，数字按中文读法兜底。
+ * The built-in browser TTS (Web Speech API) exposes no audio stream, so loudness analysis is
+ * impossible; visemes are derived from the text instead: Chinese via pinyin (pinyin-pro loaded
+ * on demand), Japanese via kana rows, English by splitting syllables on vowel groups, and digits
+ * falling back to their Chinese reading.
  *
- * 云端 TTS 能拿到真实音频，此时时间轴会按实际时长缩放，并叠加音量包络。
+ * Cloud TTS returns real audio; the timeline is then scaled to the actual duration and the
+ * loudness envelope is layered on top.
  */
 
 export type Viseme = 'REST' | 'A' | 'I' | 'U' | 'E' | 'O';
 
 export interface VisemeSegment {
   viseme: Viseme;
-  /** 相对整段语音起点的开始时间（毫秒） */
+  /** Start time relative to the beginning of the whole utterance (ms) */
   startMs: number;
   durMs: number;
-  /** 该音节对应的字符索引（UTF-16），用于 boundary 事件重新对齐 */
+  /** Character index (UTF-16) of this syllable, used to realign on boundary events */
   charIndex: number;
 }
 
@@ -129,11 +131,11 @@ const LATIN_DIGRAPHS: Record<string, Viseme[]> = {
 
 interface SyllableShape {
   visemes: Viseme[];
-  /** 每个元音占比（与 visemes 等长，和为 1；缺省时均分） */
+  /** Share of each vowel (same length as visemes, sums to 1; equal shares by default) */
   weights?: number[];
-  /** 双唇闭锁类型：b/p/m 为 full，f 为 light，其余声母连读不强行闭死 */
+  /** Bilabial closure: full for b/p/m, light for f; other initials stay connected without forcing a closed mouth */
   bilabial?: 'full' | 'light' | 'none';
-  /** 以鼻音/卷舌收尾 */
+  /** Ends with a nasal / retroflex coda */
   closed: boolean;
 }
 
@@ -168,14 +170,14 @@ function emitSyllable(
   closureMs: number
 ): void {
   const n = Math.max(1, s.visemes.length);
-  // 仅双唇音（b/p/m）与轻唇齿音（f）插入显式闭唇；其余辅音连读不强行咔哒闭嘴
+  // Only bilabials (b/p/m) and the light labiodental (f) get an explicit closure; other consonants stay connected without a forced click shut
   let leadRest = 0;
   if (s.bilabial === 'full') {
     leadRest = closureMs;
   } else if (s.bilabial === 'light') {
     leadRest = closureMs * 0.55;
   } else if (s.bilabial === undefined) {
-    // 兼容日文/英文调用方传参
+    // Keeps the call signature compatible with the Japanese / English callers
     leadRest = closureMs * 0.45;
   }
 
@@ -200,7 +202,7 @@ function pinyinToVisemes(syllable: string): SyllableShape {
   let bilabial: 'full' | 'light' | 'none' = 'none';
 
   if (s.startsWith('yu')) {
-    // yu / yue / yuan / yun 均以撮口 U 起音
+    // yu / yue / yuan / yun all start with the rounded U
     const rest = s.slice(2);
     if (rest === '' || rest === 'n') return { visemes: ['U'], bilabial: 'none', closed: rest === 'n' };
     if (rest === 'e') return { visemes: ['U', 'E'], weights: [0.32, 0.68], bilabial: 'none', closed: false };
@@ -222,12 +224,12 @@ function pinyinToVisemes(syllable: string): SyllableShape {
   if (initial === 'b' || initial === 'p' || initial === 'm') bilabial = 'full';
   else if (initial === 'f') bilabial = 'light';
 
-  // 舌尖元音 zhi / chi / shi / ri / zi / ci / si：不是展唇“衣(I)”，而是自然微收的 E
+  // Apical vowels in zhi / chi / shi / ri / zi / ci / si: not a spread "I" but a naturally relaxed E
   if (APICAL_INITIALS.has(initial) && s === 'i') {
     return { visemes: ['E'], bilabial, closed: false };
   }
 
-  // 把 y/w 介音归一为标准韵母串
+  // Normalize y/w glides into standard final strings
   if (initial === 'y') {
     s = s.slice(1);
     if (s === 'i' || s === 'in' || s === 'ing') {
@@ -243,7 +245,7 @@ function pinyinToVisemes(syllable: string): SyllableShape {
   const closed = /[ngr]$/.test(s);
   const core = s.replace(/[ngr]+$/, '');
 
-  // 汉语高频复韵母主元音加权表（每个汉字最多 2 个清晰形态，彻底消除三元音快速碎抖）
+  // Weighted main-vowel table for common Mandarin compound finals (at most 2 clear shapes per character, removing rapid triphthong jitter)
   switch (core) {
     case 'a':
       return { visemes: ['A'], bilabial, closed };
@@ -415,12 +417,12 @@ function emitLatinWord(
 }
 
 /**
- * 把一段文本推导成口型时间轴。
- * `rate` 与 TTS 语速一致（1 = 正常语速），时长按其倒数缩放。
+ * Derives a viseme timeline from a piece of text.
+ * `rate` matches the TTS speed (1 = normal), durations scale by its inverse.
  */
 export async function buildVisemeTimeline(text: string, rate = 1): Promise<VisemeTimeline> {
   const safeRate = Math.min(2.5, Math.max(0.5, rate));
-  // 含假名即视为日文：此时汉字不查拼音（否则「語」会被读成中文 yu），改用兜底口型
+  // Kana means Japanese: skip pinyin for kanji (otherwise they would be read with Chinese sounds), use fallback visemes
   const isJapanese = KANA_RE.test(text);
   const pinyin = isJapanese ? null : await loadPinyin();
   const b = new TimelineBuilder();
@@ -502,7 +504,7 @@ export function concatTimelines(list: VisemeTimeline[]): VisemeTimeline {
   return { segments, totalMs: offset };
 }
 
-/** 给定播放进度（毫秒），返回当前应处的口型段 */
+/** Returns the viseme segment active at the given playback position (ms). */
 export function findSegmentAt(tl: VisemeTimeline, ms: number): VisemeSegment | null {
   const segs = tl.segments;
   if (segs.length === 0) return null;
@@ -521,7 +523,7 @@ export function findSegmentAt(tl: VisemeTimeline, ms: number): VisemeSegment | n
   return ans >= 0 ? segs[ans] : segs[0];
 }
 
-/** boundary 事件用：返回第一个 charIndex 不小于给定值的段（用于重新对齐时间轴） */
+/** For boundary events: first segment whose charIndex is >= the given value (used to realign the timeline). */
 export function findSegmentByChar(tl: VisemeTimeline, charIndex: number): VisemeSegment | null {
   for (const s of tl.segments) {
     if (s.charIndex >= charIndex) return s;

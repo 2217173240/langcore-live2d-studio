@@ -123,7 +123,7 @@ function paletteOf(e: SarEffect): SarPalette {
 
 const idle = (n: number, angle: number): Pose => ({ yaw: angle * 0.96 * sin(T * n), pitch: -angle * 0.54 * cos(T * n), pull: 0, px: 0, py: 0, scale: 1 });
 
-// Reaching arm of the live 语核酱: [swing about the shoulder in radians, reach toward the viewer as a scale].
+// Reaching arm of the live LangCore: [swing about the shoulder in radians, reach toward the viewer as a scale].
 function armPose(n: number, st: Pose, motion: number): [number, number] {
   const t = T * n, a = motion / 80;
   return [

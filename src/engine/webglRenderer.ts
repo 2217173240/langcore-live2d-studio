@@ -2963,7 +2963,7 @@ export class Live2DWebGLRenderer {
         this.setStencilTest(false);
       }
 
-      // Anime Pass 2: Translucent "透眉 & 透眼" Over-Bangs Pass (runs ONCE after the last drawn bangs strand!)
+      // Anime Pass 2: Translucent "see-through brows & eyes" Over-Bangs Pass (runs ONCE after the last drawn bangs strand!)
       if (
         bangsPlan.overBangsTriggerPartId !== null &&
         part.meta.id === bangsPlan.overBangsTriggerPartId

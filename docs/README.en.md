@@ -70,7 +70,9 @@ Select a character to try it in Studio. [Art credits and sources](../public/char
 <details>
 <summary>Submit a character and review usage terms</summary>
 
-**Submit a character for the top-bar capsule:** Use the [capsule application](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml) to submit a complete bio, design sheet and rights declaration from the original creator. Wait for maintainer approval before opening a PR. Capsule characters may be used for non-commercial promotion with credit. Commercial promotion and other commercial uses require the original creator’s prior written permission. [CC BY-NC-ND 4.0](docs/ASSETS_LICENSE.md)
+**Submit a character for the top-bar capsule**
+
+Use the [capsule application](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml) to submit a complete bio, design sheet and rights declaration from the original creator. Wait for maintainer approval before opening a PR. Capsule characters may be used for non-commercial promotion with credit. Commercial promotion and other commercial uses require the original creator’s prior written permission. [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md#character-capsule-promotion--角色胶囊宣传授权)
 
 </details>
 
@@ -123,9 +125,9 @@ To include Dafeiyu locally, set `VITE_SHOW_DAFEIYU=true` in `.env.local` before 
 
 The LangCore rig starts with one sheet split into 47 layers using Nano Banana 3. WebGL2 deforms the layers, and MediaPipe tracks 52 facial signals locally.
 
-[Agent Skill](../.agents/skills/nb3-live2d-studio/SKILL.md) · [FAQ](./FAQ_REMAKE.md) · [WebGL2](../src/engine/webglRenderer.ts) · [Physics3](../src/engine/physics.ts)
+[Agent Skill](../.agents/skills/nb3-live2d-studio/SKILL.md) · [FAQ](./FAQ_REMAKE.en.md) · [Rigging guide](./LIVE2D_BEST_PRACTICES.en.md) · [AI Girls sources and editable layers](../artwork/ai-girls/README.en.md) · [WebGL2](../src/engine/webglRenderer.ts) · [Physics3](../src/engine/physics.ts)
 
-### [Four-pass layer split](../scripts/nb3-batch-split/README.md)
+### [Four-pass layer split](../scripts/nb3-batch-split/README.en.md)
 
 1. Start with a front-facing full-body image. Skip generation for aligned transparent layers.
 2. Body → face and hair in parallel → eyes. Expect up to 21 character parts and one background. Empty parts are skipped.
@@ -133,7 +135,7 @@ The LangCore rig starts with one sheet split into 47 layers using Nano Banana 3.
 
 **[Holo Card](https://langcore-live2d-studio.togetherconsider.workers.dev/?card=1)** · Choose flat or slab, style the card and export offline HTML.
 
-**[SAR Card](../docs/SAR_CARD_PUBLISHING.md)** · Pick art and effects, then save under In use. Export MP4 for playback or `.sarcard.json` for editing and sharing.
+**[SAR Card](./SAR_CARD_PUBLISHING.md)** · Pick art and effects, then save under In use. Export MP4 for playback or `.sarcard.json` for editing and sharing.
 
 
 <details>

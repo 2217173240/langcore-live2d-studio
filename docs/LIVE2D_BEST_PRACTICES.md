@@ -1,5 +1,7 @@
 # 商用级 Live2D 制作最佳实践与 Web 开源架构指南（语核酱 LangCore v2）
 
+**简体中文** · [English](./LIVE2D_BEST_PRACTICES.en.md)
+
 本文档汇总了 Live2D Cubism 官方文档、一线商用 VTuber 绑定师工作流（VBridger / 果冻眼 / AIUEO 口型图表 / Physics3 多段摆锤）以及 Web 端开源 2.5D 网格变形技术栈（Inochi2D / WebGL2 Bézier FFD）的深度调研结论，并全部落地到本工程的 **38 拆件商用级 语核酱 Live2D Studio** 中。
 
 ---
