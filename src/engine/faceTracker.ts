@@ -1,12 +1,11 @@
-import type { FaceLandmarker } from '@mediapipe/tasks-vision';
-import type { FaceTrackingConfig, ParamId, ParamValues, TrackingTelemetry } from '../types/live2d.ts';
-import { OneEuroFilter } from './bezierWarp.ts';
+import type { FaceInference } from './faceInference.ts';
+import type { FaceTrackingConfig } from '../types/live2d.ts';
+import { clamp, FacePose, missingFace, type TrackingFrame } from './facePose.ts';
 import { computeEyeAndGazeParams } from './petFaceCompensation.ts';
 
-interface CalibrationOffsets {
-  yaw: number;
-  pitch: number;
-  roll: number;
+interface Angles { yaw: number; pitch: number; roll: number }
+
+interface CalibrationOffsets extends Angles {
   mouthOpen: number;
   gazeX?: number;
   gazeY?: number;
@@ -14,47 +13,19 @@ interface CalibrationOffsets {
   blinkR?: number;
 }
 
-const WASM_LOCAL = './mediapipe/wasm';
-const MODEL_LOCAL = './mediapipe/face_landmarker.task';
-
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v));
-}
-
 /**
  * Extract ZYX Euler angles (in degrees) from MediaPipe's 4x4 column-major
  * facial transformation matrix (+X image-right, +Y image-up, +Z toward camera).
  */
-export function matrixToEulerDeg(
-  m: Float32Array | number[]
-): { yaw: number; pitch: number; roll: number } {
-  // Column-major 4x4 layout: element (row, col) lives at m[col * 4 + row].
-  const r00 = m[0];
-  const r10 = m[1];
-  const r20 = m[2];
-  const r11 = m[5];
-  const r21 = m[6];
-  const r12 = m[9];
-  const r22 = m[10];
-
-  const sy = Math.sqrt(r00 * r00 + r10 * r10);
+export function matrixToEulerDeg(m: Float32Array | number[]): Angles {
+  const sy = Math.sqrt(m[0] * m[0] + m[1] * m[1]);
   const singular = sy < 1e-6;
-  let pitch: number;
-  let yaw: number;
-  let roll: number;
-
-  if (!singular) {
-    pitch = Math.atan2(r21, r22);
-    yaw = Math.atan2(-r20, sy);
-    roll = Math.atan2(r10, r00);
-  } else {
-    pitch = Math.atan2(-r12, r11);
-    yaw = Math.atan2(-r20, sy);
-    roll = 0;
-  }
-
-  const rad2deg = 180 / Math.PI;
-  return { yaw: yaw * rad2deg, pitch: pitch * rad2deg, roll: roll * rad2deg };
+  const degrees = 180 / Math.PI;
+  return {
+    yaw: Math.atan2(-m[2], sy) * degrees,
+    pitch: (singular ? Math.atan2(-m[9], m[5]) : Math.atan2(m[6], m[10])) * degrees,
+    roll: singular ? 0 : Math.atan2(m[1], m[0]) * degrees,
+  };
 }
 
 export interface WebcamHeadAngles {
@@ -68,8 +39,8 @@ export interface WebcamHeadAngles {
  * to Live2D head parameters (+X screen-right, +Y up, +Z clockwise/screen-right tilt).
  */
 export function mapWebcamHeadAngles(
-  raw: { yaw: number; pitch: number; roll: number },
-  calibration: { yaw: number; pitch: number; roll: number },
+  raw: Angles,
+  calibration: Angles,
   headSensitivity: number,
   mirror: boolean
 ): WebcamHeadAngles {
@@ -84,15 +55,38 @@ export function mapWebcamHeadAngles(
   };
 }
 
-/**
- * Commercial VBridger-style ARKit 52 Blendshape Tracker powered by MediaPipe + One-Euro Filters.
- */
-export class WebcamFaceTracker {
-  private landmarker: FaceLandmarker | null = null;
+/** An ended track or cancelled permission request may belong to a previous session. */
+class MediaCapture {
+  protected stream: MediaStream | null = null;
+  protected sessionSeq = 0;
+
+  protected async acquire(constraints: MediaStreamConstraints, onEnded?: () => void) {
+    const session = this.sessionSeq;
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    if (session !== this.sessionSeq) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    this.stream = stream;
+    const end = () => {
+      if (session !== this.sessionSeq) return;
+      this.stop();
+      onEnded?.();
+    };
+    for (const track of stream.getTracks()) track.addEventListener('ended', end, { once: true });
+    return { stream, end };
+  }
+
+  stop(): void {
+    this.sessionSeq++;
+    this.stream?.getTracks().forEach(track => track.stop());
+    this.stream = null;
+  }
+}
+
+export class WebcamFaceTracker extends MediaCapture {
+  private landmarker: FaceInference | null = null;
   private video: HTMLVideoElement | null = null;
-  private stream: MediaStream | null = null;
-  private running = false;
-  private sessionSeq = 0;
   private lastVideoTime = -1;
   private lastStepMs = performance.now();
   private frameCounter = 0;
@@ -100,18 +94,9 @@ export class WebcamFaceTracker {
   private currentFps = 0;
 
   private calibration: CalibrationOffsets = { yaw: 0, pitch: 0, roll: 0, mouthOpen: 0 };
-  private lastRawPose: {
-    yaw: number;
-    pitch: number;
-    roll: number;
-    mouthOpen: number;
-    gazeX: number;
-    gazeY: number;
-    blinkL: number;
-    blinkR: number;
-  } = { yaw: 0, pitch: 0, roll: 0, mouthOpen: 0, gazeX: 0, gazeY: 0, blinkL: 0, blinkR: 0 };
-  private filters = new Map<ParamId, OneEuroFilter>();
-  private smoothed: Partial<ParamValues> = {};
+  private lastRawPose: CalibrationOffsets = this.calibration;
+  private filters = new FacePose('webcam');
+  private frame: TrackingFrame = missingFace(false, 0);
   private latestLandmarks: Array<{ x: number; y: number; z: number }> = [];
 
   public async start(
@@ -128,61 +113,25 @@ export class WebcamFaceTracker {
         throw new Error(unsupportedMessage);
       }
 
-      const stream = await navigator.mediaDevices.getUserMedia({
+      const input = await this.acquire({
         video: {
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-          facingMode: 'user',
-          frameRate: { ideal: 30 },
+          width: { ideal: 640 }, height: { ideal: 480 },
+          facingMode: 'user', frameRate: { ideal: 30 },
         },
-        audio: false,
-      });
-      if (session !== this.sessionSeq) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-
-      this.stream = stream;
-      for (const track of stream.getVideoTracks()) {
-        track.addEventListener('ended', () => {
-          if (this.sessionSeq !== session) return;
-          this.stop();
-          onEnded?.();
-        }, { once: true });
-      }
+      }, onEnded);
+      if (!input || input.stream !== this.stream) return;
       await this.attachVideo(this.video);
       if (session !== this.sessionSeq) return;
 
-      if (!this.landmarker) {
-        const { FaceLandmarker, FilesetResolver } = await import('@mediapipe/tasks-vision');
-        if (session !== this.sessionSeq) return;
-        const fileset = await FilesetResolver.forVisionTasks(WASM_LOCAL);
-        if (session !== this.sessionSeq) return;
-
-        const createLandmarker = (delegate: 'GPU' | 'CPU') =>
-          FaceLandmarker.createFromOptions(fileset, {
-            baseOptions: { modelAssetPath: MODEL_LOCAL, delegate },
-            outputFaceBlendshapes: true,
-            outputFacialTransformationMatrixes: true,
-            runningMode: 'VIDEO',
-            numFaces: 1,
-          });
-
-        let landmarker: FaceLandmarker;
-        try {
-          landmarker = await createLandmarker('GPU');
-        } catch {
-          if (session !== this.sessionSeq) return;
-          landmarker = await createLandmarker('CPU');
-        }
-        if (session !== this.sessionSeq) {
-          landmarker.close();
-          return;
-        }
-        this.landmarker = landmarker;
+      const { createFaceInference } = await import('./faceInference.ts');
+      if (session !== this.sessionSeq) return;
+      const detector = await createFaceInference(input.end);
+      if (session !== this.sessionSeq) {
+        detector.close();
+        return;
       }
-
-      this.running = true;
+      this.landmarker = detector;
+      this.frame = missingFace(true, 0);
       this.lastStepMs = performance.now();
       this.fpsTimestamp = this.lastStepMs;
       this.frameCounter = 0;
@@ -212,19 +161,17 @@ export class WebcamFaceTracker {
     }
   }
 
-  public stop(): void {
-    this.sessionSeq++;
-    this.running = false;
+  public override stop(): void {
+    super.stop();
     this.latestLandmarks = [];
+    this.lastVideoTime = -1;
+    this.currentFps = 0;
+    this.frame = missingFace(false, 0);
     this.filters.clear();
-    if (this.stream) {
-      this.stream.getTracks().forEach((t) => t.stop());
-      this.stream = null;
-    }
-    if (this.video) {
-      this.video.srcObject = null;
-      this.video = null;
-    }
+    if (this.video) this.video.srcObject = null;
+    this.video = null;
+    this.landmarker?.close();
+    this.landmarker = null;
   }
 
   public calibrateNeutral(): void {
@@ -236,53 +183,28 @@ export class WebcamFaceTracker {
   }
 
   public isRunning(): boolean {
-    return this.running;
+    return this.landmarker !== null;
   }
 
   public step(
     config: FaceTrackingConfig,
     options?: { petEyeCompensation?: boolean }
-  ): { params: Partial<ParamValues> | null; telemetry: TrackingTelemetry } {
-    if (!this.running || !this.video || !this.landmarker || this.video.readyState < 2) {
-      return {
-        params: null,
-        telemetry: {
-          active: this.running,
-          fps: this.currentFps,
-          faceDetected: false,
-          confidence: 0,
-          headYaw: 0,
-          headPitch: 0,
-          headRoll: 0,
-          jawOpen: 0,
-          eyeBlinkL: 0,
-          eyeBlinkR: 0,
-        },
-      };
-    }
-
+  ): TrackingFrame {
+    if (!this.video || !this.landmarker) return this.frame;
+    if (this.video.readyState < 2) return this.lostFace(0);
+    const task = this.landmarker;
+    const time = this.video.currentTime;
+    let result = task.completed;
+    if (result) task.completed = undefined;
+    // Never queue frames. If inference is busy, sample the newest frame when it finishes.
     const now = performance.now();
-    if (this.video.currentTime === this.lastVideoTime) {
-      return {
-        params: Object.keys(this.smoothed).length ? this.smoothed : null,
-        telemetry: {
-          active: true,
-          fps: this.currentFps,
-          faceDetected: this.latestLandmarks.length > 0,
-          confidence: this.latestLandmarks.length > 0 ? 0.96 : 0,
-          headYaw: this.smoothed.ParamAngleX ?? 0,
-          headPitch: this.smoothed.ParamAngleY ?? 0,
-          headRoll: this.smoothed.ParamAngleZ ?? 0,
-          jawOpen: this.smoothed.ParamMouthOpenY ?? 0,
-          eyeBlinkL: 1 - (this.smoothed.ParamEyeLOpen ?? 1),
-          eyeBlinkR: 1 - (this.smoothed.ParamEyeROpen ?? 1),
-        },
-      };
+    if (!task.busy && time !== this.lastVideoTime) {
+      result = task.detectForVideo(this.video, now) ?? result;
+      this.lastVideoTime = time;
     }
-
-    const dt = Math.min(Math.max((now - this.lastStepMs) / 1000, 0.004), 0.1);
+    if (!result) return now - this.lastStepMs < 1500 ? this.frame : this.lostFace(0);
+    const dt = clamp((now - this.lastStepMs) / 1000, 0.004, 0.1);
     this.lastStepMs = now;
-    this.lastVideoTime = this.video.currentTime;
     this.frameCounter++;
     if (now - this.fpsTimestamp >= 1000) {
       this.currentFps = Math.round((this.frameCounter * 1000) / (now - this.fpsTimestamp));
@@ -290,72 +212,21 @@ export class WebcamFaceTracker {
       this.fpsTimestamp = now;
     }
 
-    const result = this.landmarker.detectForVideo(this.video, now);
-    const hasFace = result.faceLandmarks && result.faceLandmarks.length > 0;
-
-    if (!hasFace) {
-      this.latestLandmarks = [];
-      return {
-        params: null,
-        telemetry: {
-          active: true,
-          fps: this.currentFps,
-          faceDetected: false,
-          confidence: 0,
-          headYaw: 0,
-          headPitch: 0,
-          headRoll: 0,
-          jawOpen: 0,
-          eyeBlinkL: 0,
-          eyeBlinkR: 0,
-        },
-      };
-    }
-
+    if (!result.faceLandmarks.length) return this.lostFace(this.currentFps);
     this.latestLandmarks = result.faceLandmarks[0];
 
     const bs: Record<string, number> = {};
-    if (result.faceBlendshapes && result.faceBlendshapes[0]) {
-      for (const cat of result.faceBlendshapes[0].categories) {
-        bs[cat.categoryName] = cat.score;
-      }
-    }
-
-    let rawYaw = 0;
-    let rawPitch = 0;
-    let rawRoll = 0;
-    if (result.facialTransformationMatrixes && result.facialTransformationMatrixes[0]) {
-      const euler = matrixToEulerDeg(result.facialTransformationMatrixes[0].data);
-      rawYaw = euler.yaw;
-      rawPitch = euler.pitch;
-      rawRoll = euler.roll;
-    }
-
+    for (const cat of result.faceBlendshapes[0]?.categories ?? []) bs[cat.categoryName] = cat.score;
+    const matrix = result.facialTransformationMatrixes[0];
+    const raw = matrix ? matrixToEulerDeg(matrix.data) : { yaw: 0, pitch: 0, roll: 0 };
     const rawJaw = bs.jawOpen ?? 0;
-
-    const screenRightSign = config.mirror ? 1 : -1;
-    const headSens = config.headSensitivity;
-    const eyeSens = config.eyeSensitivity;
-    const mouthSens = config.mouthSensitivity;
-
     const { yawDeg, pitchDeg, rollDeg } = mapWebcamHeadAngles(
-      { yaw: rawYaw, pitch: rawPitch, roll: rawRoll },
-      this.calibration,
-      headSens,
-      config.mirror
+      raw, this.calibration, config.headSensitivity, config.mirror
     );
 
-    // Eyes & Gaze (optional pet-mode downward-gaze anti-squint & centering compensation)
+    // Desktop pets compensate for downward gaze without losing intentional winks.
     const blinkL = bs.eyeBlinkLeft ?? 0;
     const blinkR = bs.eyeBlinkRight ?? 0;
-    const wideL = bs.eyeWideLeft ?? 0;
-    const wideR = bs.eyeWideRight ?? 0;
-    const squintL = bs.eyeSquintLeft ?? 0;
-    const squintR = bs.eyeSquintRight ?? 0;
-    const lookOutL = bs.eyeLookOutLeft ?? 0;
-    const lookInL = bs.eyeLookInLeft ?? 0;
-    const lookOutR = bs.eyeLookOutRight ?? 0;
-    const lookInR = bs.eyeLookInRight ?? 0;
     const lookUp = ((bs.eyeLookUpLeft ?? 0) + (bs.eyeLookUpRight ?? 0)) * 0.5;
     const lookDownL = bs.eyeLookDownLeft ?? 0;
     const lookDownR = bs.eyeLookDownRight ?? 0;
@@ -364,17 +235,14 @@ export class WebcamFaceTracker {
     const eyeGaze = computeEyeAndGazeParams({
       blinkL,
       blinkR,
-      wideL,
-      wideR,
-      lookOutL,
-      lookInL,
-      lookOutR,
-      lookInR,
+      wideL: bs.eyeWideLeft ?? 0, wideR: bs.eyeWideRight ?? 0,
+      lookOutL: bs.eyeLookOutLeft ?? 0, lookInL: bs.eyeLookInLeft ?? 0,
+      lookOutR: bs.eyeLookOutRight ?? 0, lookInR: bs.eyeLookInRight ?? 0,
       lookUp,
       lookDown,
       lookDownL,
       lookDownR,
-      eyeSensitivity: eyeSens,
+      eyeSensitivity: config.eyeSensitivity,
       mirror: config.mirror,
       petMode: Boolean(options?.petEyeCompensation),
       calibrationGazeX: this.calibration.gazeX,
@@ -384,146 +252,50 @@ export class WebcamFaceTracker {
     });
 
     this.lastRawPose = {
-      yaw: rawYaw,
-      pitch: rawPitch,
-      roll: rawRoll,
-      mouthOpen: rawJaw,
-      gazeX: eyeGaze.rawGazeX,
-      gazeY: eyeGaze.rawGazeY,
-      blinkL,
-      blinkR,
+      ...raw, mouthOpen: rawJaw, gazeX: eyeGaze.rawGazeX, gazeY: eyeGaze.rawGazeY, blinkL, blinkR,
     };
 
-    const mappedEyeLOpen = eyeGaze.eyeLOpen;
-    const mappedEyeROpen = eyeGaze.eyeROpen;
-    const gazeX = eyeGaze.gazeX;
-    const gazeY = eyeGaze.gazeY;
-
-    const smileScoreL = clamp((bs.mouthSmileLeft ?? 0) * 0.72 + squintL * 0.65, 0, 1);
-    const smileScoreR = clamp((bs.mouthSmileRight ?? 0) * 0.72 + squintR * 0.65, 0, 1);
-
-    // Eyebrows (Y + Angle + Form)
-    const browUpInner = bs.browInnerUp ?? 0;
-    const browUpL = bs.browOuterUpLeft ?? 0;
-    const browUpR = bs.browOuterUpRight ?? 0;
-    const browDownL = bs.browDownLeft ?? 0;
-    const browDownR = bs.browDownRight ?? 0;
-    const rawBrowLY = clamp((browUpL * 0.72 + browUpInner * 0.52 - browDownL * 1.15) * 1.28, -1, 1);
-    const rawBrowRY = clamp((browUpR * 0.72 + browUpInner * 0.52 - browDownR * 1.15) * 1.28, -1, 1);
-    const rawBrowLAngle = clamp((browUpInner - browDownL) * 0.95, -1, 1);
-    const rawBrowRAngle = clamp((browUpInner - browDownR) * 0.95, -1, 1);
-    const rawBrowLForm = clamp((browUpL + browUpInner * 0.5 - browDownL) * 0.85, -1, 1);
-    const rawBrowRForm = clamp((browUpR + browUpInner * 0.5 - browDownR) * 0.85, -1, 1);
-
-    // VBridger Extended Mouth & Cheek ARKit Channels
-    const mouthOpenY = clamp((rawJaw - this.calibration.mouthOpen * 0.5) * 1.78 * mouthSens, 0, 1);
-    const smileAvg = ((bs.mouthSmileLeft ?? 0) + (bs.mouthSmileRight ?? 0)) * 0.5;
-    const frownAvg = ((bs.mouthFrownLeft ?? 0) + (bs.mouthFrownRight ?? 0)) * 0.5;
-    const pucker = clamp((bs.mouthPucker ?? 0) * 1.45 * mouthSens, 0, 1);
-    const funnel = clamp((bs.mouthFunnel ?? 0) * 1.55 * mouthSens, 0, 1);
-    // ARKit mouthRight moves toward user's anatomical right (screen right); ParamMouthX > 0 shifts screen right.
-    const mouthSide = ((bs.mouthRight ?? 0) - (bs.mouthLeft ?? 0)) * 1.5 * screenRightSign;
-    const mouthForm = clamp(smileAvg * 1.4 - frownAvg * 1.15 - pucker * 0.55, -1, 1);
-    const cheekPuff = clamp((bs.cheekPuff ?? 0) * 1.5, 0, 1);
-    const cheek = clamp(0.2 + smileAvg * 0.72 + cheekPuff * 0.35 + (bs.cheekSquintLeft ?? 0) * 0.25, 0, 1);
-
-    const target: Partial<ParamValues> = {
-      ParamAngleX: yawDeg,
-      ParamAngleY: pitchDeg,
-      ParamAngleZ: rollDeg,
-      ParamBodyAngleX: clamp(yawDeg * 0.36, -15, 15),
-      ParamBodyAngleY: clamp(pitchDeg * 0.22, -10, 10),
-      ParamBodyAngleZ: clamp(rollDeg * 0.4, -12, 12),
-      ParamEyeLOpen: mappedEyeLOpen,
-      ParamEyeROpen: mappedEyeROpen,
-      ParamEyeLSmile: config.mirror ? smileScoreR : smileScoreL,
-      ParamEyeRSmile: config.mirror ? smileScoreL : smileScoreR,
-      ParamEyeBallX: gazeX,
-      ParamEyeBallY: gazeY,
-      ParamBrowLY: config.mirror ? rawBrowRY : rawBrowLY,
-      ParamBrowRY: config.mirror ? rawBrowLY : rawBrowRY,
-      ParamBrowLAngle: config.mirror ? rawBrowRAngle : rawBrowLAngle,
-      ParamBrowRAngle: config.mirror ? rawBrowLAngle : rawBrowRAngle,
-      ParamBrowLForm: config.mirror ? rawBrowRForm : rawBrowLForm,
-      ParamBrowRForm: config.mirror ? rawBrowLForm : rawBrowRForm,
-      ParamMouthOpenY: mouthOpenY,
-      ParamMouthForm: mouthForm,
-      ParamMouthFunnel: funnel,
-      ParamMouthPucker: pucker,
-      ParamMouthX: clamp(mouthSide, -1, 1),
-      ParamCheekPuff: cheekPuff,
-      ParamCheek: cheek,
-    };
-
-    // Per-channel One-Euro Adaptive Low-Pass Filtering
-    // Higher config.smoothing -> lower minCutoff (silky steady), lower smoothing -> higher minCutoff (snappy)
-    const baseMinCutoff = 0.65 + (1 - config.smoothing) * 3.8;
-    const baseBeta = 0.02 + (1 - config.smoothing) * 0.14;
-
-    for (const key of Object.keys(target) as ParamId[]) {
-      const val = target[key]!;
-      let f = this.filters.get(key);
-      const isSnappy = key.includes('Eye') || key.includes('Mouth');
-      const minC = isSnappy ? baseMinCutoff * 1.65 : baseMinCutoff;
-      const beta = isSnappy ? baseBeta * 1.8 : baseBeta;
-      if (!f) {
-        f = new OneEuroFilter(minC, beta);
-        this.filters.set(key, f);
-      } else {
-        f.setParams(minC, beta);
-      }
-      this.smoothed[key] = f.filter(val, dt);
-    }
-
-    return {
-      params: this.smoothed,
+    const jawOpen = clamp((rawJaw - this.calibration.mouthOpen * 0.5) * 1.78 * config.mouthSensitivity, 0, 1);
+    this.filters.setTarget(bs, config, yawDeg, pitchDeg, rollDeg, jawOpen, eyeGaze);
+    this.frame = {
+      params: this.filters.advance(config.smoothing, dt),
       telemetry: {
-        active: true,
-        fps: this.currentFps,
-        faceDetected: true,
-        confidence: 0.97,
-        headYaw: yawDeg,
-        headPitch: pitchDeg,
-        headRoll: rollDeg,
-        jawOpen: mouthOpenY,
-        eyeBlinkL: blinkL,
-        eyeBlinkR: blinkR,
+        active: true, fps: this.currentFps, faceDetected: true, confidence: 0.97,
+        headYaw: yawDeg, headPitch: pitchDeg, headRoll: rollDeg, jawOpen,
+        eyeBlinkL: blinkL, eyeBlinkR: blinkR,
       },
     };
+    return this.frame;
+  }
+
+  private lostFace(fps: number): TrackingFrame {
+    if (this.latestLandmarks.length) {
+      this.latestLandmarks = [];
+      this.filters.clear();
+    }
+    if (this.frame.params || !this.frame.telemetry.active || this.frame.telemetry.fps !== fps) {
+      this.frame = missingFace(true, fps);
+    }
+    return this.frame;
   }
 }
 
-export class AudioLipSyncAnalyzer {
+export class AudioLipSyncAnalyzer extends MediaCapture {
   private ctx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
-  private stream: MediaStream | null = null;
   private data: Uint8Array<ArrayBuffer> | null = null;
   private smoothVol = 0;
-  private sessionSeq = 0;
 
   public async start(onEnded?: () => void): Promise<void> {
     this.stop();
-    const seq = ++this.sessionSeq;
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-    if (seq !== this.sessionSeq) {
-      stream.getTracks().forEach((t) => t.stop());
-      return;
-    }
-    this.stream = stream;
+    const input = await this.acquire({ audio: true }, onEnded);
+    if (!input || input.stream !== this.stream) return;
     try {
-      for (const track of stream.getAudioTracks()) {
-        track.addEventListener('ended', () => {
-          if (seq !== this.sessionSeq) return;
-          this.stop();
-          onEnded?.();
-        }, { once: true });
-      }
       this.ctx = new AudioContext();
-      const src = this.ctx.createMediaStreamSource(this.stream);
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 256;
-      src.connect(this.analyser);
-      this.data = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+      this.ctx.createMediaStreamSource(input.stream).connect(this.analyser);
+      this.data = new Uint8Array(this.analyser.frequencyBinCount);
     } catch (err) {
       this.stop();
       throw err;
@@ -534,16 +306,10 @@ export class AudioLipSyncAnalyzer {
     return this.stream !== null && this.analyser !== null;
   }
 
-  public stop(): void {
-    this.sessionSeq++;
-    if (this.stream) {
-      this.stream.getTracks().forEach((t) => t.stop());
-      this.stream = null;
-    }
-    if (this.ctx) {
-      void this.ctx.close();
-      this.ctx = null;
-    }
+  public override stop(): void {
+    super.stop();
+    void this.ctx?.close();
+    this.ctx = null;
     this.analyser = null;
     this.data = null;
     this.smoothVol = 0;
