@@ -1612,20 +1612,29 @@ textarea[readonly], .sar-code {
     conic-gradient(from 30deg, #4768ff, #41e4ff, #7460ff, #ff74d1, #ffbe75, #64e4ff, #4768ff);
   box-shadow: 0 0 6px #736bff40;
 }
-.routek-entry img, .routek-entry::after {
+.routek-entry img, .routek-entry .routek-shine {
   width: var(--logo-size);
   height: var(--logo-size);
 }
+.routek-entry .routek-shine { display: none; }
 .routek-entry:hover::before { box-shadow: 0 0 9px #736bff80; }
 @media (prefers-reduced-motion: no-preference) {
   .routek-entry::before { animation: routek-orbit 4s linear infinite; }
-  .routek-entry::after {
-    content: '';
+  .routek-entry .routek-shine {
+    display: block;
     position: absolute;
     pointer-events: none;
+    overflow: hidden;
+    -webkit-mask: var(--routek-logo) center / contain no-repeat;
     mask: var(--routek-logo) center / contain no-repeat;
+  }
+  .routek-entry .routek-shine::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 260%;
     background: linear-gradient(112deg, transparent 36%, #86efff88 45%, white 50%, #e4caff99 55%, transparent 64%)
-      100% 0 / 260% 100% no-repeat;
+      0 0 / 100% 100% no-repeat;
     animation: routek-shine 3.6s linear infinite;
   }
 }
@@ -1633,9 +1642,9 @@ textarea[readonly], .sar-code {
   to { transform: rotate(1turn); }
 }
 @keyframes routek-shine {
-  0% { background-position: 100% 0; opacity: 0; }
+  0% { transform: translateX(-61.5385%); opacity: 0; }
   5%, 25% { opacity: 1; }
-  30%, 100% { background-position: 0 0; opacity: 0; }
+  30%, 100% { transform: translateX(0); opacity: 0; }
 }
 @media (min-width: 1024px) and (max-width: 1279px) {
   .studio-desktop-header:has(.routek-entry) .quick-search kbd { display: none; }
