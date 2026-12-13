@@ -10,6 +10,7 @@ import {
   mapIphoneHeadAngles,
   wrapAngleDeltaDeg,
 } from '../src/engine/iphoneTracker.ts';
+import { computeArkitMouthCheekParams } from '../src/engine/arkitMouthCheek.ts';
 import { createDefaultTrackingConfig } from '../src/types/live2d.ts';
 
 /**
@@ -430,4 +431,238 @@ test('IPhoneVtsTracker.calibrateNeutral keeps neutral centered across mirror tog
   assert.ok(movedDirect.params.ParamAngleX < 0);
   assert.ok(movedDirect.params.ParamAngleY > 0);
   assert.ok(movedDirect.params.ParamBodyAngleX < 0);
+});
+
+test('WebcamFaceTracker suppresses closed-mouth smile leakage via mouthClose and deadzone', () => {
+  function runWebcamMouth(categories) {
+    const tracker = new WebcamFaceTracker();
+    tracker.running = true;
+    tracker.video = { readyState: 4, currentTime: 1.0 };
+    tracker.landmarker = {
+      detectForVideo: () => ({
+        faceLandmarks: [[{ x: 0.5, y: 0.5, z: 0 }]],
+        faceBlendshapes: [{ categories }],
+        facialTransformationMatrixes: [{ rows: 4, columns: 4, data: buildColumnMajorTransform(0, 0, 0) }],
+      }),
+    };
+    const cfg = createDefaultTrackingConfig({ mode: 'webcam', mirror: true, mouthSensitivity: 1 });
+    return tracker.step(cfg);
+  }
+
+  // Closed-lip smile with slight MediaPipe jawOpen noise stays sealed
+  const closedSmile = runWebcamMouth([
+    { categoryName: 'jawOpen', score: 0.14 },
+    { categoryName: 'mouthClose', score: 0.25 },
+    { categoryName: 'mouthSmileLeft', score: 0.7 },
+    { categoryName: 'mouthSmileRight', score: 0.7 },
+  ]);
+  assert.equal(closedSmile.params.ParamMouthOpenY, 0);
+  assert.equal(closedSmile.telemetry.jawOpen, 0);
+
+  // Small resting jawOpen jitter below deadzone stays at 0
+  const restingJitter = runWebcamMouth([{ categoryName: 'jawOpen', score: 0.03 }]);
+  assert.equal(restingJitter.params.ParamMouthOpenY, 0);
+
+  // Clear open mouth still responds cleanly
+  const openSpeech = runWebcamMouth([
+    { categoryName: 'jawOpen', score: 0.45 },
+    { categoryName: 'mouthClose', score: 0.02 },
+  ]);
+  assert.ok(openSpeech.params.ParamMouthOpenY > 0.7, `expected open mouth > 0.7, got ${openSpeech.params.ParamMouthOpenY}`);
+
+  // Neutral calibration + mouthClose keep closed smiles sealed while wide open speech still opens
+  const calTracker = new WebcamFaceTracker();
+  let frameTime = 1.0;
+  let activeCats = [
+    { categoryName: 'jawOpen', score: 0.08 },
+    { categoryName: 'mouthClose', score: 0.05 },
+  ];
+  calTracker.running = true;
+  calTracker.video = {
+    readyState: 4,
+    get currentTime() {
+      return frameTime;
+    },
+  };
+  calTracker.landmarker = {
+    detectForVideo: () => ({
+      faceLandmarks: [[{ x: 0.5, y: 0.5, z: 0 }]],
+      faceBlendshapes: [{ categories: activeCats }],
+      facialTransformationMatrixes: [{ rows: 4, columns: 4, data: buildColumnMajorTransform(0, 0, 0) }],
+    }),
+  };
+  const cfg = createDefaultTrackingConfig({ mode: 'webcam', mirror: true, mouthSensitivity: 1 });
+  calTracker.step(cfg);
+  calTracker.calibrateNeutral();
+  calTracker.filters.clear();
+
+  frameTime = 2.0;
+  activeCats = [
+    { categoryName: 'jawOpen', score: 0.16 },
+    { categoryName: 'mouthClose', score: 0.2 },
+  ];
+  assert.equal(calTracker.step(cfg).params.ParamMouthOpenY, 0);
+
+  calTracker.filters.clear();
+  frameTime = 3.0;
+  activeCats = [
+    { categoryName: 'jawOpen', score: 0.48 },
+    { categoryName: 'mouthClose', score: 0.0 },
+  ];
+  assert.ok(calTracker.step(cfg).params.ParamMouthOpenY > 0.7);
+});
+
+test('Webcam and iPhone trackers align bilateral cheekSquint, lateral jaw, mouthStretch, and mouthDimple', () => {
+  function runWebcamShapes(blendShapes, mirror = true) {
+    const tracker = new WebcamFaceTracker();
+    tracker.running = true;
+    tracker.video = { readyState: 4, currentTime: 1.0 };
+    const categories = Object.entries(blendShapes).map(([categoryName, score]) => ({
+      categoryName,
+      score,
+    }));
+    tracker.landmarker = {
+      detectForVideo: () => ({
+        faceLandmarks: [[{ x: 0.5, y: 0.5, z: 0 }]],
+        faceBlendshapes: [{ categories }],
+        facialTransformationMatrixes: [{ rows: 4, columns: 4, data: buildColumnMajorTransform(0, 0, 0) }],
+      }),
+    };
+    const cfg = createDefaultTrackingConfig({ mode: 'webcam', mirror, mouthSensitivity: 1 });
+    return tracker.step(cfg).params;
+  }
+
+  function runIphoneShapes(blendShapes, mirror = true) {
+    const tracker = new IPhoneVtsTracker();
+    tracker.status = { ...tracker.getStatus(), connected: true, receiving: true };
+    tracker.lastPacketMs = performance.now();
+    tracker.latestPacket = {
+      timestamp: Date.now(),
+      hotkey: -1,
+      faceFound: true,
+      rotation: { x: 0, y: 0, z: 0 },
+      position: { x: 0, y: 0, z: 0 },
+      eyeLeft: { x: 0, y: 0, z: 0 },
+      eyeRight: { x: 0, y: 0, z: 0 },
+      blendShapes,
+      pps: 60,
+    };
+    const cfg = createDefaultTrackingConfig({ mode: 'webcam', mirror, mouthSensitivity: 1 });
+    return tracker.step(cfg).params;
+  }
+
+  // 1. Bilateral cheekSquint symmetry on ParamCheek & sided reinforcement on ParamEye*Smile
+  const camCheekNeutral = runWebcamShapes({});
+  const camCheekL = runWebcamShapes({ cheekSquintLeft: 0.8 }, true);
+  const camCheekR = runWebcamShapes({ cheekSquintRight: 0.8 }, true);
+  assert.ok(camCheekL.ParamCheek > camCheekNeutral.ParamCheek + 0.08);
+  assert.ok(
+    Math.abs(camCheekL.ParamCheek - camCheekR.ParamCheek) < 1e-6,
+    `webcam ParamCheek must be symmetric for L vs R cheekSquint (${camCheekL.ParamCheek} vs ${camCheekR.ParamCheek})`
+  );
+  // MediaPipe anatomical right cheek squint maps to screen-right (EyeLSmile) under mirror=true
+  assert.ok(camCheekR.ParamEyeLSmile > camCheekR.ParamEyeRSmile);
+  const camCheekRDirect = runWebcamShapes({ cheekSquintRight: 0.8 }, false);
+  assert.ok(camCheekRDirect.ParamEyeRSmile > camCheekRDirect.ParamEyeLSmile);
+
+  const iosCheekNeutral = runIphoneShapes({});
+  const iosCheekL = runIphoneShapes({ cheekSquintLeft: 0.8 }, true);
+  const iosCheekR = runIphoneShapes({ cheekSquintRight: 0.8 }, true);
+  assert.ok(iosCheekL.ParamCheek > iosCheekNeutral.ParamCheek + 0.08);
+  assert.ok(
+    Math.abs(iosCheekL.ParamCheek - iosCheekR.ParamCheek) < 1e-6,
+    `iPhone ParamCheek must be symmetric for L vs R cheekSquint (${iosCheekL.ParamCheek} vs ${iosCheekR.ParamCheek})`
+  );
+  // VTS iOS image-side cheekSquintLeft (user's screen-right) maps to EyeLSmile under mirror=true
+  assert.ok(iosCheekL.ParamEyeLSmile > iosCheekL.ParamEyeRSmile);
+  const iosCheekLDirect = runIphoneShapes({ cheekSquintLeft: 0.8 }, false);
+  assert.ok(iosCheekLDirect.ParamEyeRSmile > iosCheekLDirect.ParamEyeLSmile);
+
+  // 2. Lateral jawLeft / jawRight drives ParamMouthX with source-specific handedness & mirror parity
+  const camJawRightMirror = runWebcamShapes({ jawRight: 0.65 }, true);
+  const camJawRightDirect = runWebcamShapes({ jawRight: 0.65 }, false);
+  const camJawLeftMirror = runWebcamShapes({ jawLeft: 0.65 }, true);
+  assert.ok(camJawRightMirror.ParamMouthX > 0.25, `mirror=true webcam jawRight should shift screen-right, got ${camJawRightMirror.ParamMouthX}`);
+  assert.ok(camJawRightDirect.ParamMouthX < -0.25, `mirror=false webcam jawRight should shift screen-left, got ${camJawRightDirect.ParamMouthX}`);
+  assert.ok(camJawLeftMirror.ParamMouthX < -0.25, `mirror=true webcam jawLeft should shift screen-left, got ${camJawLeftMirror.ParamMouthX}`);
+  assert.ok(Object.is(runWebcamShapes({ jawRight: 0.03 }, false).ParamMouthX, 0), 'tiny webcam jaw noise stays +0');
+
+  // Under VTS iOS swapped naming, shifting jaw toward screen-right emits jawLeft
+  const iosJawRightMirror = runIphoneShapes({ jawLeft: 0.65 }, true);
+  const iosJawRightDirect = runIphoneShapes({ jawLeft: 0.65 }, false);
+  const iosJawLeftMirror = runIphoneShapes({ jawRight: 0.65 }, true);
+  assert.ok(iosJawRightMirror.ParamMouthX > 0.25, `mirror=true iPhone jawLeft should shift screen-right, got ${iosJawRightMirror.ParamMouthX}`);
+  assert.ok(iosJawRightDirect.ParamMouthX < -0.25, `mirror=false iPhone jawLeft should shift screen-left, got ${iosJawRightDirect.ParamMouthX}`);
+  assert.ok(iosJawLeftMirror.ParamMouthX < -0.25, `mirror=true iPhone jawRight should shift screen-left, got ${iosJawLeftMirror.ParamMouthX}`);
+  assert.ok(Object.is(runIphoneShapes({ jawLeft: 0.015 }, false).ParamMouthX, 0), 'tiny iPhone jaw noise stays +0');
+
+  // 2b. iPhone mouthClose parity stays intact
+  const iosClosedSmile = runIphoneShapes({ jawOpen: 0.16, mouthClose: 0.28, mouthSmileLeft: 0.7, mouthSmileRight: 0.7 });
+  const iosOpenSpeech = runIphoneShapes({ jawOpen: 0.5, mouthClose: 0.0 });
+  assert.equal(iosClosedSmile.ParamMouthOpenY, 0);
+  assert.ok(iosOpenSpeech.ParamMouthOpenY > 0.7);
+
+  // 3. mouthStretch* and mouthDimple* widen/lift ParamMouthForm without disturbing neutral, frowns, or non-smiling squints
+  const camStretch = runWebcamShapes({ mouthStretchLeft: 0.7, mouthStretchRight: 0.7 });
+  const camDimpleNoise = runWebcamShapes({ mouthDimpleLeft: 0.08, mouthDimpleRight: 0.08 });
+  const camDimpleClear = runWebcamShapes({ mouthDimpleLeft: 0.65, mouthDimpleRight: 0.65 });
+  assert.ok(camStretch.ParamMouthForm > 0.18, `expected webcam mouthStretch to lift ParamMouthForm, got ${camStretch.ParamMouthForm}`);
+  assert.equal(camDimpleNoise.ParamMouthForm, 0, 'low-SNR webcam dimple noise should be deadzoned');
+  assert.ok(camDimpleClear.ParamMouthForm > 0.06, `expected clear webcam dimple to lift ParamMouthForm, got ${camDimpleClear.ParamMouthForm}`);
+
+  const iosNeutral = runIphoneShapes({});
+  const iosStretch = runIphoneShapes({ mouthStretchLeft: 0.7, mouthStretchRight: 0.7 });
+  const iosDimple = runIphoneShapes({ mouthDimpleLeft: 0.65, mouthDimpleRight: 0.65 });
+  assert.ok(iosStretch.ParamMouthForm > iosNeutral.ParamMouthForm + 0.2);
+  assert.ok(iosDimple.ParamMouthForm > iosNeutral.ParamMouthForm + 0.1);
+
+  // Co-activated mouthStretch / mouthDimple must not weaken a strong sad frown
+  const camFrownPure = runWebcamShapes({ mouthFrownLeft: 0.75, mouthFrownRight: 0.75 });
+  const camFrownWithStretch = runWebcamShapes({
+    mouthFrownLeft: 0.75,
+    mouthFrownRight: 0.75,
+    mouthStretchLeft: 0.6,
+    mouthStretchRight: 0.6,
+    mouthDimpleLeft: 0.5,
+    mouthDimpleRight: 0.5,
+  });
+  assert.equal(camFrownWithStretch.ParamMouthForm, camFrownPure.ParamMouthForm);
+
+  // Non-smiling glare/squint on webcam must stay below renderer's 0.76 closed-smile threshold
+  const camGlareSquint = runWebcamShapes({
+    eyeSquintLeft: 0.9,
+    eyeSquintRight: 0.9,
+    cheekSquintLeft: 0.7,
+    cheekSquintRight: 0.7,
+  });
+  assert.ok(camGlareSquint.ParamEyeLSmile < 0.76 && camGlareSquint.ParamEyeRSmile < 0.76);
+
+  // 4. Direct helper guards against non-finite, negative, and out-of-range calibration values
+  const sanitized = computeArkitMouthCheekParams({
+    profile: 'webcam',
+    blendShapes: {
+      jawOpen: Number.NaN,
+      mouthClose: -0.4,
+      jawRight: Number.POSITIVE_INFINITY,
+      mouthStretchLeft: -1,
+      cheekSquintRight: Number.NaN,
+    },
+    calibratedJawOpen: Number.NaN,
+    mouthSensitivity: 1,
+    mirror: false,
+  });
+  for (const [k, v] of Object.entries(sanitized)) {
+    assert.ok(Number.isFinite(v), `expected finite ${k}, got ${v}`);
+  }
+  assert.ok(Object.is(sanitized.mouthX, 0));
+  assert.ok(Object.is(sanitized.mouthForm, 0));
+
+  const clampedCal = computeArkitMouthCheekParams({
+    profile: 'webcam',
+    blendShapes: { jawOpen: 0.9 },
+    calibratedJawOpen: 5.0,
+    mouthSensitivity: 1,
+    mirror: true,
+  });
+  assert.ok(clampedCal.mouthOpenY > 0.5, `out-of-range calibratedJawOpen must clamp to 1 instead of muting mouth, got ${clampedCal.mouthOpenY}`);
 });
