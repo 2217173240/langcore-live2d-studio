@@ -43,14 +43,11 @@ export function resolveBinary(envVarName, binaryName, env = process.env) {
 
   const pathEnv = env.PATH ?? '';
   const dirs = pathEnv.split(path.delimiter).filter(Boolean);
-  const exts = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
 
   for (const dir of dirs) {
-    for (const ext of exts) {
-      const candidate = path.join(dir, binaryName + ext);
-      if (isExecutableFile(candidate)) {
-        return candidate;
-      }
+    const candidate = path.join(dir, binaryName);
+    if (isExecutableFile(candidate)) {
+      return candidate;
     }
   }
 
