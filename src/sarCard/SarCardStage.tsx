@@ -138,11 +138,18 @@ export interface SarCardStageProps {
   openItemId?: string;
   /** Read-only items from packages loaded with ?pkg= (langcore.json `sarCards`). */
   remoteItems?: readonly SarItem[];
+  /** Mirrors Studio's Params -> Head 9-axis head deformation toggle. */
+  head9AxisEnabled?: boolean;
 }
 
 const NO_REMOTE: readonly SarItem[] = [];
 
-export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: SarCardStageProps) {
+export function SarCardStage({
+  onClose,
+  openItemId,
+  remoteItems = NO_REMOTE,
+  head9AxisEnabled = true,
+}: SarCardStageProps) {
   const { locale } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -195,6 +202,8 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   effectRef.current = { data: effect.data, palette };
   const playingRef = useRef(playing);
   playingRef.current = playing;
+  const head9AxisEnabledRef = useRef(head9AxisEnabled);
+  head9AxisEnabledRef.current = head9AxisEnabled;
   const busyRef = useRef(false);
   const videoRef = useRef(video);
   videoRef.current = video;
@@ -332,7 +341,14 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
       renderer = new Live2DWebGLRenderer(actor);
       await renderer.loadRig(manifest, pack.render);
       if (disposed) return;
-      const layers = createSarLayers({ renderer, actor, manifest, city, body });
+      const layers = createSarLayers({
+        renderer,
+        actor,
+        manifest,
+        city,
+        body,
+        head9AxisEnabled: head9AxisEnabledRef.current,
+      });
       const base = paletteOf(BUILTIN_EFFECTS[0]);
       const sar = createSarRenderer(canvas, {
         cardWidth: 0.66,
@@ -404,6 +420,9 @@ export function SarCardStage({ onClose, openItemId, remoteItems = NO_REMOTE }: S
   faceFitRef.current = fd.fit;
   const faceTitleRef = useRef(fd.title);
   faceTitleRef.current = fd.title;
+  useEffect(() => {
+    layersRef.current?.setHead9AxisEnabled(head9AxisEnabled);
+  }, [head9AxisEnabled]);
   useEffect(() => {
     if (!ready) return;
     let stale = false;

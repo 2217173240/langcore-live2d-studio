@@ -562,6 +562,7 @@ export function App() {
     showMeshWireframe: false,
     showPivots: false,
     showBounds: false,
+    head9AxisEnabled: true,
     backgroundStyle: initialQueryRef.current.obsMode
       ? 'transparent'
       : initialQueryRef.current.backgroundStyle ?? 'studio',
@@ -694,6 +695,7 @@ export function App() {
     showMeshWireframe: false,
     showPivots: false,
     showBounds: false,
+    head9AxisEnabled: true,
     backgroundStyle: 'studio',
     zoom: 1,
     panX: 0,
@@ -703,6 +705,7 @@ export function App() {
     showMeshWireframe: false,
     showPivots: false,
     showBounds: false,
+    head9AxisEnabled: true,
     backgroundStyle: 'studio',
     zoom: 1,
     panX: 0,
@@ -1059,6 +1062,7 @@ export function App() {
       physicsConfig,
       partStates,
       manualParams: { ...manualParamsRef.current },
+      head9AxisEnabled: renderOptions.head9AxisEnabled ?? true,
       ...overrides,
     }),
     [
@@ -1068,6 +1072,7 @@ export function App() {
       partStates,
       physicsConfig,
       activePack.id,
+      renderOptions.head9AxisEnabled,
       trackingConfig,
       trackingMode,
     ]
@@ -1153,6 +1158,7 @@ export function App() {
     partStates,
     petStatus.open,
     physicsConfig,
+    renderOptions.head9AxisEnabled,
     trackingConfig,
     trackingMode,
   ]);
@@ -1838,6 +1844,7 @@ export function App() {
               ? decodeParamValues(remoteFrame.control, obsDecodedControlRef.current)
               : mirroredFinal;
             const stageView = stageViewRef.current;
+            stageView.head9AxisEnabled = baseOpts.head9AxisEnabled;
             stageView.zoom = baseOpts.zoom;
             stageView.panX = baseOpts.panX;
             stageView.panY = baseOpts.panY;
@@ -2161,6 +2168,7 @@ export function App() {
         );
         // Guests never draw debug overlays; they share the stage zoom / pan.
         const stageView = stageViewRef.current;
+        stageView.head9AxisEnabled = effectiveOpts.head9AxisEnabled;
         stageView.zoom = effectiveOpts.zoom;
         stageView.panX = effectiveOpts.panX;
         stageView.panY = effectiveOpts.panY;
@@ -2380,6 +2388,10 @@ export function App() {
       setActiveStageTheme(null);
     }
     setRenderOptions((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleToggleHead9Axis = useCallback(() => {
+    setRenderOptions((prev) => ({ ...prev, head9AxisEnabled: !(prev.head9AxisEnabled ?? true) }));
   }, []);
 
   const handleToggleTheme = useCallback(() => {
@@ -3320,6 +3332,7 @@ export function App() {
       trackingConfig: trackingConfigRef.current,
       stageCast: stageCastRef.current,
       wornAccessories: resolvedAccessories,
+      head9AxisEnabled: opts.head9AxisEnabled ?? true,
       view: syncedView,
       updatedAt: Date.now(),
     };
@@ -3428,6 +3441,14 @@ export function App() {
           obsLastAppliedKeysRef.current.accessories = accSig;
           setWornAccessories(restored);
         }
+      }
+      if (typeof state.head9AxisEnabled === 'boolean') {
+        const nextHead9Axis = state.head9AxisEnabled;
+        setRenderOptions((prev) =>
+          prev.head9AxisEnabled === nextHead9Axis
+            ? prev
+            : { ...prev, head9AxisEnabled: nextHead9Axis }
+        );
       }
       if (!initialQueryRef.current.obsLockView && state.view) {
         const nextZoom = clampZoom(state.view.zoom);
@@ -3569,6 +3590,7 @@ export function App() {
     partStates,
     physicsConfig,
     pushObsSnapshot,
+    renderOptions.head9AxisEnabled,
     shownCharacterId,
     stageCast,
     targetCharacterId,
@@ -4546,6 +4568,8 @@ export function App() {
                 tab={inspectorTab}
                 onChangeTab={setInspectorTab}
                 capabilities={capabilities}
+                head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
+                onToggleHead9Axis={handleToggleHead9Axis}
                 params={uiParams}
                 onChangeParam={handleChangeParam}
                 onResetParamGroup={handleResetParamGroup}
@@ -4580,6 +4604,8 @@ export function App() {
           onSelectCharacter={handleSelectCharacter}
           characterLoading={isSwitchingCharacter}
           capabilities={capabilities}
+          head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
+          onToggleHead9Axis={handleToggleHead9Axis}
           characterProps={activePack.props}
           onToggleProp={handleToggleProp}
           onToggleAllProps={handleToggleAllProps}
@@ -4700,7 +4726,13 @@ export function App() {
 
         {sarCardOpen && !isObsMode && (
           <Suspense fallback={null}>
-            <LazySarCardStage key={sarCardItem ?? 'new'} openItemId={sarCardItem} remoteItems={sarRemoteItems} onClose={handleCloseSarCard} />
+            <LazySarCardStage
+              key={sarCardItem ?? 'new'}
+              openItemId={sarCardItem}
+              remoteItems={sarRemoteItems}
+              head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
+              onClose={handleCloseSarCard}
+            />
           </Suspense>
         )}
 
@@ -5426,6 +5458,7 @@ export function App() {
             renderConfig={activePack.render}
             partStates={partStates}
             showMeshWireframe={renderOptions.showMeshWireframe}
+            head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
             webcamActive={webcamActive || cameraStarting}
             cameraStarting={cameraStarting}
             faceDetected={webcamActive && telemetry.faceDetected}

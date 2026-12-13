@@ -339,6 +339,12 @@ export interface TranslationDict {
   characterActive: string;
   characterSwitched: string;
   characterNoLedHint: string;
+  head9AxisLabel: string;
+  head9AxisMode9: string;
+  head9AxisMode3: string;
+  head9AxisActiveHint: string;
+  head9AxisFallbackHint: string;
+  head9AxisOffHint: string;
   // Command palette
   commandPalette: string;
   commandSearchPlaceholder: string;
@@ -697,6 +703,12 @@ const ZH_CN: TranslationDict = {
   characterActive: '当前',
   characterSwitched: '已切换至',
   characterNoLedHint: '该角色无霓虹灯效部件',
+  head9AxisLabel: '头部九轴',
+  head9AxisMode9: '九轴',
+  head9AxisMode3: '三轴',
+  head9AxisActiveHint: '当前模型已启用九轴头部变形',
+  head9AxisFallbackHint: '当前模型未配置九轴数据，已自动回退三轴头部',
+  head9AxisOffHint: '已切换至标准三轴头部',
   commandPalette: '命令菜单',
   commandSearchPlaceholder: '搜索工具、表情或参数…',
   commandEmpty: '未找到匹配的命令',
@@ -1109,6 +1121,12 @@ const ZH_TW: TranslationDict = {
   characterActive: '目前',
   characterSwitched: '已切換至',
   characterNoLedHint: '此角色無霓虹燈效部件',
+  head9AxisLabel: '頭部九軸',
+  head9AxisMode9: '九軸',
+  head9AxisMode3: '三軸',
+  head9AxisActiveHint: '目前模型已啟用九軸頭部變形',
+  head9AxisFallbackHint: '目前模型未配置九軸資料，已自動回退三軸頭部',
+  head9AxisOffHint: '已切換至標準三軸頭部',
   commandPalette: '命令選單',
   commandSearchPlaceholder: '搜尋工具、表情或參數…',
   commandEmpty: '找不到相符的命令',
@@ -1521,6 +1539,12 @@ const EN: TranslationDict = {
   characterActive: 'Active',
   characterSwitched: 'Switched to',
   characterNoLedHint: 'This character has no LED accessory',
+  head9AxisLabel: '9-Axis Head',
+  head9AxisMode9: '9-Axis',
+  head9AxisMode3: '3-Axis',
+  head9AxisActiveHint: '9-axis head deformation active',
+  head9AxisFallbackHint: 'Model lacks 9-axis head data; using 3-axis fallback',
+  head9AxisOffHint: 'Using standard 3-axis head',
   commandPalette: 'Commands',
   commandSearchPlaceholder: 'Search tools, expressions or parameters…',
   commandEmpty: 'No matching commands found',
@@ -1933,6 +1957,12 @@ const JA: TranslationDict = {
   characterActive: '使用中',
   characterSwitched: '切り替えました:',
   characterNoLedHint: 'このキャラには発光パーツがありません',
+  head9AxisLabel: '頭部9軸',
+  head9AxisMode9: '9軸',
+  head9AxisMode3: '3軸',
+  head9AxisActiveHint: 'このモデルで9軸頭部が有効です',
+  head9AxisFallbackHint: '9軸データ未対応のため3軸へ自動フォールバック中',
+  head9AxisOffHint: '標準の3軸頭部を使用中',
   commandPalette: 'コマンド',
   commandSearchPlaceholder: 'ツール・表情・パラメータを検索…',
   commandEmpty: '一致するコマンドがありません',
@@ -2345,6 +2375,12 @@ const KO: TranslationDict = {
   characterActive: '사용 중',
   characterSwitched: '전환됨:',
   characterNoLedHint: '이 캐릭터는 발광 파츠가 없습니다',
+  head9AxisLabel: '머리 9축',
+  head9AxisMode9: '9축',
+  head9AxisMode3: '3축',
+  head9AxisActiveHint: '이 모델에서 9축 머리 변형 활성화됨',
+  head9AxisFallbackHint: '9축 데이터가 없어 3축으로 자동 폴백 중',
+  head9AxisOffHint: '표준 3축 머리 사용 중',
   commandPalette: '명령 메뉴',
   commandSearchPlaceholder: '도구, 표정, 파라미터 검색…',
   commandEmpty: '일치하는 명령이 없습니다',

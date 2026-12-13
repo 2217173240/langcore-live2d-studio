@@ -174,6 +174,7 @@ export function applyActorView(base: RenderOptions, layout: StageActorLayout, ou
   out.showMeshWireframe = base.showMeshWireframe;
   out.showPivots = base.showPivots;
   out.showBounds = base.showBounds;
+  out.head9AxisEnabled = base.head9AxisEnabled;
   out.backgroundStyle = base.backgroundStyle;
   out.zoom = base.zoom * layout.scale;
   out.panX = base.panX + layout.offsetX * base.zoom;
