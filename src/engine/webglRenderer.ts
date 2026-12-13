@@ -31,6 +31,7 @@ import {
 } from './bangsPassPlan';
 import {
   resolveEyeGazeConfig,
+  resolveSideEyeGaze,
   resolveStarryEyeGazeX,
   resolveStarryEyeGazeY,
 } from './eyeGazeConfig';
@@ -1343,6 +1344,10 @@ export class Live2DWebGLRenderer {
   private fOpenR = 1;
   private fSmileL = 0;
   private fSmileR = 0;
+  private fEyeGazeLX = 0;
+  private fEyeGazeLY = 0;
+  private fEyeGazeRX = 0;
+  private fEyeGazeRY = 0;
   private fStarry = 0;
   private fMouthOpen = 0;
   private fMouthForm = 0;
@@ -2610,6 +2615,10 @@ export class Live2DWebGLRenderer {
     this.fOpenR = Math.max(0, Math.min(1.25, p.ParamEyeROpen));
     this.fSmileL = Math.max(0, Math.min(1, p.ParamEyeLSmile));
     this.fSmileR = Math.max(0, Math.min(1, p.ParamEyeRSmile));
+    this.fEyeGazeLX = resolveSideEyeGaze(p.ParamEyeBallX, p.ParamEyeBallDiffX, true);
+    this.fEyeGazeLY = resolveSideEyeGaze(p.ParamEyeBallY, p.ParamEyeBallDiffY, true);
+    this.fEyeGazeRX = resolveSideEyeGaze(p.ParamEyeBallX, p.ParamEyeBallDiffX, false);
+    this.fEyeGazeRY = resolveSideEyeGaze(p.ParamEyeBallY, p.ParamEyeBallDiffY, false);
     this.fStarry = Math.max(0, Math.min(1, p.ParamEyeStarry));
     this.fMouthOpen = Math.max(0, Math.min(1, p.ParamMouthOpenY));
     this.fMouthForm = Math.max(-1, Math.min(1, p.ParamMouthForm));
@@ -2771,6 +2780,8 @@ export class Live2DWebGLRenderer {
     let sparkleBoost = 0;
 
     const isLeftPart = part.sideSign >= 0;
+    const eyeBallX = isLeftPart ? this.fEyeGazeLX : this.fEyeGazeRX;
+    const eyeBallY = isLeftPart ? this.fEyeGazeLY : this.fEyeGazeRY;
     // With bent lashes a blink closes the eye by itself: only a smile swaps in the closed layer.
     const lashBends = this.fLashBend && this.lidEdges(isLeftPart) !== null;
     const eyeClosedF = lashBends
@@ -3374,14 +3385,14 @@ export class Live2DWebGLRenderer {
             ? this.hasIndependentPupilsL
             : this.hasIndependentPupilsR;
           const open = isLeftPart ? openL : openR;
-          const irisScaleY = p.ParamEyeBallY >= 0 ? eg.irisUpY : eg.irisDownY;
+          const irisScaleY = eyeBallY >= 0 ? eg.irisUpY : eg.irisDownY;
           const jellyX = hasIndependentPupil ? 0.9 : 1.2;
           const jellyY = hasIndependentPupil ? 0.8 : 1.0;
           const gazeX =
-            p.ParamEyeBallX * eg.irisX * anchors.eyeGazeScaleX +
+            eyeBallX * eg.irisX * anchors.eyeGazeScaleX +
             p.ParamEyeJellyX * jellyX * Math.max(0.55, anchors.eyeGazeScaleX);
           const gazeY =
-            -p.ParamEyeBallY * irisScaleY * anchors.eyeGazeScaleY +
+            -eyeBallY * irisScaleY * anchors.eyeGazeScaleY +
             p.ParamEyeJellyY * jellyY * Math.max(0.55, anchors.eyeGazeScaleY);
           const pupilScale = open > 1.02 ? 1 - (open - 1.02) * 0.20 : 1.0;
           const jellySquashX = hasIndependentPupil
@@ -3402,16 +3413,16 @@ export class Live2DWebGLRenderer {
         case PartRole.EYE_PUPIL: {
           const eg = this.eyeGazeForSide(isLeftPart);
           const open = isLeftPart ? openL : openR;
-          const pupilScaleY = p.ParamEyeBallY >= 0 ? eg.pupilUpY : eg.pupilDownY;
+          const pupilScaleY = eyeBallY >= 0 ? eg.pupilUpY : eg.pupilDownY;
           const gazeX =
-            p.ParamEyeBallX * eg.pupilX * anchors.eyeGazeScaleX +
+            eyeBallX * eg.pupilX * anchors.eyeGazeScaleX +
             p.ParamEyeJellyX * 1.5 * Math.max(0.55, anchors.eyeGazeScaleX);
           const gazeY =
-            -p.ParamEyeBallY * pupilScaleY * anchors.eyeGazeScaleY +
+            -eyeBallY * pupilScaleY * anchors.eyeGazeScaleY +
             p.ParamEyeJellyY * 1.25 * Math.max(0.55, anchors.eyeGazeScaleY);
           const blinkScale = open > 1.02 ? 1 - (open - 1.02) * 0.24 : 1.0;
-          const gazeForeshortenX = 1 - Math.abs(p.ParamEyeBallX) * 0.08;
-          const gazeForeshortenY = 1 - Math.abs(p.ParamEyeBallY) * 0.06;
+          const gazeForeshortenX = 1 - Math.abs(eyeBallX) * 0.08;
+          const gazeForeshortenY = 1 - Math.abs(eyeBallY) * 0.06;
           const jellySquashX = 1 + p.ParamEyeJellyX * 0.042 - p.ParamEyeJellyY * 0.030;
           const jellySquashY = 1 - p.ParamEyeJellyX * 0.030 + p.ParamEyeJellyY * 0.046;
           x = boxCx + (x - boxCx) * blinkScale * gazeForeshortenX * jellySquashX + gazeX;
@@ -3427,10 +3438,10 @@ export class Live2DWebGLRenderer {
           const eg = this.eyeGazeForSide(isLeftPart);
           const open = isLeftPart ? openL : openR;
           const gazeX =
-            p.ParamEyeBallX * eg.highlightMainX * anchors.eyeGazeScaleX +
+            eyeBallX * eg.highlightMainX * anchors.eyeGazeScaleX +
             p.ParamEyeJellyX * 3.6 * Math.max(0.55, anchors.eyeGazeScaleX);
           const gazeY =
-            -p.ParamEyeBallY * eg.highlightMainY * anchors.eyeGazeScaleY +
+            -eyeBallY * eg.highlightMainY * anchors.eyeGazeScaleY +
             p.ParamEyeJellyY * 3.0 * Math.max(0.55, anchors.eyeGazeScaleY);
           const blinkSquishY = 0.68 + Math.min(1, open) * 0.32;
           const blinkSpreadX = 1 + (1 - Math.min(1, open)) * 0.18;
@@ -3446,10 +3457,10 @@ export class Live2DWebGLRenderer {
         case PartRole.EYE_HIGHLIGHT_SUB: {
           const eg = this.eyeGazeForSide(isLeftPart);
           x +=
-            p.ParamEyeBallX * eg.highlightSubX * anchors.eyeGazeScaleX -
+            eyeBallX * eg.highlightSubX * anchors.eyeGazeScaleX -
             p.ParamEyeJellyX * 1.8 * Math.max(0.55, anchors.eyeGazeScaleX);
           y +=
-            -p.ParamEyeBallY * eg.highlightSubY * anchors.eyeGazeScaleY +
+            -eyeBallY * eg.highlightSubY * anchors.eyeGazeScaleY +
             p.ParamEyeJellyY * 2.2 * Math.max(0.55, anchors.eyeGazeScaleY);
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -axParallax * sideSign) * 0.09);
@@ -3465,12 +3476,12 @@ export class Live2DWebGLRenderer {
           const twinkle = 0.62 + 0.08 * Math.sin(timeSec * 5.2 + (isLeftPart ? 0.8 : 0));
           const starRot = Math.sin(timeSec * 2.4 + (isLeftPart ? 0.5 : 0)) * 0.07;
           const gazeX =
-            p.ParamEyeBallX *
+            eyeBallX *
               resolveStarryEyeGazeX(this.renderConfig.eyeGaze, hasIndependentPupil) *
               anchors.eyeGazeScaleX +
             p.ParamEyeJellyX * 3.0 * Math.max(0.55, anchors.eyeGazeScaleX);
           const gazeY =
-            -p.ParamEyeBallY *
+            -eyeBallY *
               resolveStarryEyeGazeY(this.renderConfig.eyeGaze, hasIndependentPupil) *
               anchors.eyeGazeScaleY +
             p.ParamEyeJellyY * 2.6 * Math.max(0.55, anchors.eyeGazeScaleY);

@@ -7,11 +7,15 @@ import {
 } from '../src/engine/faceTracker.ts';
 import {
   IPhoneVtsTracker,
+  hasNonZeroEyeVector,
+  mapIphoneEyeGaze,
   mapIphoneHeadAngles,
   wrapAngleDeltaDeg,
 } from '../src/engine/iphoneTracker.ts';
 import { computeArkitMouthCheekParams } from '../src/engine/arkitMouthCheek.ts';
-import { createDefaultTrackingConfig } from '../src/types/live2d.ts';
+import { resolveSideEyeGaze } from '../src/engine/eyeGazeConfig.ts';
+import { mirrorParams } from '../src/stage/castCore.ts';
+import { createDefaultParams, createDefaultTrackingConfig } from '../src/types/live2d.ts';
 
 /**
  * Build a 4x4 column-major rotation + translation matrix R = Rz(roll) * Ry(yaw) * Rx(pitch),
@@ -665,4 +669,479 @@ test('Webcam and iPhone trackers align bilateral cheekSquint, lateral jaw, mouth
     mirror: true,
   });
   assert.ok(clampedCal.mouthOpenY > 0.5, `out-of-range calibratedJawOpen must clamp to 1 instead of muting mouth, got ${clampedCal.mouthOpenY}`);
+});
+
+test('hasNonZeroEyeVector distinguishes live TrueDepth eye angles from zero/invalid payloads', () => {
+  assert.equal(hasNonZeroEyeVector(null), false);
+  assert.equal(hasNonZeroEyeVector(undefined), false);
+  assert.equal(hasNonZeroEyeVector({ x: 0, y: 0, z: 0 }), false);
+  assert.equal(hasNonZeroEyeVector({ x: 1e-6, y: -1e-6, z: 0 }), false);
+  assert.equal(hasNonZeroEyeVector({ x: 0, y: 0, z: 0.75 }), false);
+  assert.equal(hasNonZeroEyeVector({ x: Number.NaN, y: Number.POSITIVE_INFINITY, z: 0 }), false);
+  assert.equal(hasNonZeroEyeVector({ x: 3.5, y: 9.1, z: 0.5 }), true);
+  assert.equal(hasNonZeroEyeVector({ x: 0, y: -0.5, z: 0 }), true);
+});
+
+test('mapIphoneEyeGaze maps TrueDepth EyeLeft/EyeRight across mirror modes, convergence, and bounds', () => {
+  const zeroCal = {
+    eyeLeftPitch: 0,
+    eyeLeftYaw: 0,
+    eyeRightPitch: 0,
+    eyeRightYaw: 0,
+    bsGazeLX: 0,
+    bsGazeLY: 0,
+    bsGazeRX: 0,
+    bsGazeRY: 0,
+  };
+
+  // Real VTS iOS capture pattern: glancing screen-right (y > 0) and slightly up (x < 0),
+  // with slight L/R asymmetry: EyeLeft = { x: -4.5, y: 11 }, EyeRight = { x: 0, y: 15.4 }.
+  const mirrored = mapIphoneEyeGaze({
+    eyeLeft: { x: -4.5, y: 11, z: 0 },
+    eyeRight: { x: 0, y: 15.4, z: 0 },
+    use3DEye: true,
+    blendShapes: {},
+    calibration: zeroCal,
+    eyeSensitivity: 1,
+    mirror: true,
+    lastOpenVtsL: null,
+    lastOpenVtsR: null,
+  });
+  const direct = mapIphoneEyeGaze({
+    eyeLeft: { x: -4.5, y: 11, z: 0 },
+    eyeRight: { x: 0, y: 15.4, z: 0 },
+    use3DEye: true,
+    blendShapes: {},
+    calibration: zeroCal,
+    eyeSensitivity: 1,
+    mirror: false,
+    lastOpenVtsL: null,
+    lastOpenVtsR: null,
+  });
+
+  // mirror=true: avatar _L (screen-right) = (+0.50, +0.25), avatar _R (screen-left) = (+0.70, 0)
+  assert.ok(Math.abs(mirrored.gazeX - 0.6) < 1e-6);
+  assert.ok(Math.abs(mirrored.gazeY - 0.125) < 1e-6);
+  assert.ok(Math.abs(mirrored.diffX - -0.1) < 1e-6);
+  assert.ok(Math.abs(mirrored.diffY - 0.125) < 1e-6);
+
+  // mirror=false must match mirrorParams(mirrored) bit-for-bit
+  const mirroredParams = createDefaultParams();
+  mirroredParams.ParamEyeBallX = mirrored.gazeX;
+  mirroredParams.ParamEyeBallY = mirrored.gazeY;
+  mirroredParams.ParamEyeBallDiffX = mirrored.diffX;
+  mirroredParams.ParamEyeBallDiffY = mirrored.diffY;
+  const stageMirrored = mirrorParams(mirroredParams, createDefaultParams());
+
+  assert.ok(Math.abs(direct.gazeX - stageMirrored.ParamEyeBallX) < 1e-6);
+  assert.ok(Math.abs(direct.gazeY - stageMirrored.ParamEyeBallY) < 1e-6);
+  assert.ok(Math.abs(direct.diffX - stageMirrored.ParamEyeBallDiffX) < 1e-6);
+  assert.ok(Math.abs(direct.diffY - stageMirrored.ParamEyeBallDiffY) < 1e-6);
+
+  // Inward convergence (cross-eyed close focus): EyeLeft looks inward (y < 0), EyeRight looks inward (y > 0)
+  for (const mirror of [true, false]) {
+    const conv = mapIphoneEyeGaze({
+      eyeLeft: { x: 0, y: -11, z: 0 },
+      eyeRight: { x: 0, y: 11, z: 0 },
+      use3DEye: true,
+      blendShapes: {},
+      calibration: zeroCal,
+      eyeSensitivity: 1,
+      mirror,
+      lastOpenVtsL: null,
+      lastOpenVtsR: null,
+    });
+    assert.ok(Math.abs(conv.gazeX) < 1e-6);
+    assert.ok(conv.diffX <= -0.49 && conv.diffX >= -0.5, `expected cross-eye diffX ≈ -0.5, got ${conv.diffX}`);
+    // Screen-right eye (_L) moves screen-left (<0), screen-left eye (_R) moves screen-right (>0)
+    assert.ok(resolveSideEyeGaze(conv.gazeX, conv.diffX, true) < -0.45);
+    assert.ok(resolveSideEyeGaze(conv.gazeX, conv.diffX, false) > 0.45);
+  }
+
+  // Outward wall-eye divergence and vertical asymmetry are clamped to natural anime limits
+  const extreme = mapIphoneEyeGaze({
+    eyeLeft: { x: -18, y: 20, z: 0 },
+    eyeRight: { x: 18, y: -20, z: 0 },
+    use3DEye: true,
+    blendShapes: {},
+    calibration: zeroCal,
+    eyeSensitivity: 1,
+    mirror: true,
+    lastOpenVtsL: null,
+    lastOpenVtsR: null,
+  });
+  assert.equal(extreme.diffX, 0.2);
+  assert.equal(extreme.diffY, 0.25);
+
+  // Zero-vector blendshape fallback still preserves independent per-eye convergence
+  const bsConv = mapIphoneEyeGaze({
+    eyeLeft: { x: 0, y: 0, z: 0 },
+    eyeRight: { x: 0, y: 0, z: 0 },
+    use3DEye: false,
+    blendShapes: { eyeLookInLeft: 0.3, eyeLookInRight: 0.3 },
+    calibration: zeroCal,
+    eyeSensitivity: 1,
+    mirror: true,
+    lastOpenVtsL: null,
+    lastOpenVtsR: null,
+  });
+  assert.ok(Math.abs(bsConv.gazeX) < 1e-6);
+  assert.ok(bsConv.diffX <= -0.49, `expected blendshape fallback convergence diffX <= -0.49, got ${bsConv.diffX}`);
+});
+
+test('IPhoneVtsTracker holds gaze during blinks/winks, calibrates neutral 3D eye baselines, and resets on disconnect', () => {
+  const tracker = new IPhoneVtsTracker();
+  tracker.status = { ...tracker.getStatus(), connected: true, receiving: true };
+  const cfgMirror = createDefaultTrackingConfig({
+    mode: 'webcam',
+    mirror: true,
+    eyeSensitivity: 1,
+    smoothing: 0,
+  });
+  const cfgDirect = createDefaultTrackingConfig({
+    mode: 'webcam',
+    mirror: false,
+    eyeSensitivity: 1,
+    smoothing: 0,
+  });
+
+  const makeEyePacket = (eyeLeft, eyeRight, blendShapes = {}) => ({
+    timestamp: Date.now(),
+    hotkey: -1,
+    faceFound: true,
+    rotation: { x: 0, y: 0, z: 0 },
+    position: { x: 0, y: 0, z: 0 },
+    eyeLeft,
+    eyeRight,
+    blendShapes,
+    pps: 60,
+  });
+
+  // 1. Open eyes looking up-right with mild convergence
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makeEyePacket(
+    { x: -9, y: 8.8, z: 0 },
+    { x: -9, y: 13.2, z: 0 },
+    { eyeBlinkLeft: 0.05, eyeBlinkRight: 0.05 }
+  );
+  const openRes = tracker.step(cfgMirror);
+  assert.ok(openRes.params);
+  assert.ok(openRes.params.ParamEyeBallX > 0.45);
+  assert.ok(openRes.params.ParamEyeBallY > 0.45);
+  assert.ok(openRes.params.ParamEyeBallDiffX < -0.05);
+
+  // 2. Bilateral blink accompanied by severe TrueDepth downward pitch spike (+28 deg)
+  tracker.filters.clear();
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makeEyePacket(
+    { x: 28, y: -15, z: 0 },
+    { x: 28, y: 15, z: 0 },
+    { eyeBlinkLeft: 0.9, eyeBlinkRight: 0.9 }
+  );
+  const blinkRes = tracker.step(cfgMirror);
+  assert.ok(blinkRes.params);
+  assert.ok(
+    Math.abs(blinkRes.params.ParamEyeBallX - openRes.params.ParamEyeBallX) < 1e-6,
+    `bilateral blink should hold ParamEyeBallX, got ${blinkRes.params.ParamEyeBallX} vs ${openRes.params.ParamEyeBallX}`
+  );
+  assert.ok(
+    Math.abs(blinkRes.params.ParamEyeBallY - openRes.params.ParamEyeBallY) < 1e-6,
+    `bilateral blink should suppress downward pupil dip, got ${blinkRes.params.ParamEyeBallY} vs ${openRes.params.ParamEyeBallY}`
+  );
+  assert.ok(Math.abs(blinkRes.params.ParamEyeBallDiffX - openRes.params.ParamEyeBallDiffX) < 1e-6);
+
+  // 3. Unilateral wink (VTS Left eye closing with +28 deg downward spike while VTS Right eye looks screen-left)
+  tracker.filters.clear();
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makeEyePacket(
+    { x: 28, y: 12, z: 0 },
+    { x: 0, y: -15.4, z: 0 },
+    { eyeBlinkLeft: 0.9, eyeBlinkRight: 0.0 }
+  );
+  const winkRes = tracker.step(cfgMirror);
+  assert.ok(winkRes.params);
+  assert.ok(winkRes.params.ParamEyeBallX < -0.65, `open eye should keep full horizontal range during wink, got ${winkRes.params.ParamEyeBallX}`);
+  assert.ok(Math.abs(winkRes.params.ParamEyeBallY) < 1e-6, `wink closing-eye spike should not dip gazeY, got ${winkRes.params.ParamEyeBallY}`);
+  assert.ok(Math.abs(winkRes.params.ParamEyeBallDiffX) < 1e-6);
+  assert.ok(Math.abs(winkRes.params.ParamEyeBallDiffY) < 1e-6);
+
+  // 4. Neutral gaze calibration (including 0/360 seam wrap) centers both mirror=true and mirror=false
+  tracker.filters.clear();
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makeEyePacket(
+    { x: 358, y: 4, z: 0 },
+    { x: 2, y: 357, z: 0 },
+    { eyeBlinkLeft: 0, eyeBlinkRight: 0 }
+  );
+  tracker.step(cfgMirror);
+  tracker.calibrateNeutral();
+  tracker.filters.clear();
+
+  for (const cfg of [cfgMirror, cfgDirect]) {
+    tracker.lastPacketMs = performance.now();
+    const centered = tracker.step(cfg);
+    assert.ok(Math.abs(centered.params.ParamEyeBallX) < 1e-6);
+    assert.ok(Math.abs(centered.params.ParamEyeBallY) < 1e-6);
+    assert.ok(Math.abs(centered.params.ParamEyeBallDiffX) < 1e-6);
+    assert.ok(Math.abs(centered.params.ParamEyeBallDiffY) < 1e-6);
+  }
+
+  // Look 9 deg up & 11 deg right from calibrated seam baseline
+  tracker.filters.clear();
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makeEyePacket(
+    { x: 349, y: 15, z: 0 },
+    { x: 353, y: 8, z: 0 },
+    { eyeBlinkLeft: 0, eyeBlinkRight: 0 }
+  );
+  const relMirror = tracker.step(cfgMirror);
+  assert.ok(Math.abs(relMirror.params.ParamEyeBallX - 0.5) < 1e-6);
+  assert.ok(Math.abs(relMirror.params.ParamEyeBallY - 0.5) < 1e-6);
+  assert.ok(Math.abs(relMirror.params.ParamEyeBallDiffX) < 1e-6);
+
+  // 5. unsubscribe() resets 3D eye latch so a subsequent zero-vector session uses blendshape fallback
+  tracker.unsubscribe();
+  tracker.calibration = {
+    yaw: 0, pitch: 0, roll: 0, posX: 0, jawOpen: 0,
+    eyeLeftPitch: 0, eyeLeftYaw: 0, eyeRightPitch: 0, eyeRightYaw: 0,
+    bsGazeLX: 0, bsGazeLY: 0, bsGazeRX: 0, bsGazeRY: 0,
+  };
+  tracker.status = { ...tracker.getStatus(), connected: true, receiving: true };
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makeEyePacket(
+    { x: 0, y: 0, z: 0 },
+    { x: 0, y: 0, z: 0 },
+    { eyeLookOutLeft: 0.4, eyeLookInRight: 0.4 }
+  );
+  const fallbackRes = tracker.step(cfgMirror);
+  assert.ok(fallbackRes.params.ParamEyeBallX > 0.6, `expected blendshape fallback gazeX > 0.6 after reset, got ${fallbackRes.params.ParamEyeBallX}`);
+
+  // 6. Blendshape fallback neutral calibration (non-zero resting eyeLook bias) & blink-gated freeze
+  tracker.filters.clear();
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makeEyePacket(
+    { x: 0, y: 0, z: 0 },
+    { x: 0, y: 0, z: 0 },
+    { eyeLookDownLeft: 0.2, eyeLookDownRight: 0.2, eyeBlinkLeft: 0.05, eyeBlinkRight: 0.05 }
+  );
+  tracker.step(cfgMirror);
+  tracker.calibrateNeutral();
+
+  tracker.filters.clear();
+  tracker.lastPacketMs = performance.now();
+  const bsCentered = tracker.step(cfgMirror);
+  assert.ok(Math.abs(bsCentered.params.ParamEyeBallX) < 1e-6);
+  assert.ok(Math.abs(bsCentered.params.ParamEyeBallY) < 1e-6, `blendshape fallback calibration should center gazeY, got ${bsCentered.params.ParamEyeBallY}`);
+
+  // Blinking in blendshape fallback mode with an eyeLookDown spike holds calibrated neutral (0, 0)
+  tracker.filters.clear();
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makeEyePacket(
+    { x: 0, y: 0, z: 0 },
+    { x: 0, y: 0, z: 0 },
+    { eyeLookDownLeft: 0.85, eyeLookDownRight: 0.85, eyeBlinkLeft: 0.9, eyeBlinkRight: 0.9 }
+  );
+  const bsBlink = tracker.step(cfgMirror);
+  assert.ok(Math.abs(bsBlink.params.ParamEyeBallY) < 1e-6, `blendshape fallback blink should suppress eyeLookDown dip, got ${bsBlink.params.ParamEyeBallY}`);
+  assert.ok(Math.abs(bsBlink.params.ParamEyeBallDiffX) < 1e-6);
+  assert.ok(Math.abs(bsBlink.params.ParamEyeBallDiffY) < 1e-6);
+});
+
+test('IPhoneVtsTracker avoids stale wink snaps, protects calibration during blinks, and stays NaN-safe', () => {
+  const tracker = new IPhoneVtsTracker();
+  tracker.status = { ...tracker.getStatus(), connected: true, receiving: true };
+  const cfgMirror = createDefaultTrackingConfig({
+    mode: 'webcam',
+    mirror: true,
+    eyeSensitivity: 1,
+    smoothing: 0,
+  });
+
+  const makeEyePacket = (eyeLeft, eyeRight, blendShapes = {}) => ({
+    timestamp: Date.now(),
+    hotkey: -1,
+    faceFound: true,
+    rotation: { x: 0, y: 0, z: 0 },
+    position: { x: 0, y: 0, z: 0 },
+    eyeLeft,
+    eyeRight,
+    blendShapes,
+    pps: 60,
+  });
+
+  // 1. Open eyes looking screen-right (+11 deg), then wink Left while glancing screen-left (-11 deg),
+  //    then close Right too (entering bilateral blink). Held gaze must stay at -0.5, never snapping L back to +0.5.
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makeEyePacket(
+    { x: 0, y: 11, z: 0 },
+    { x: 0, y: 11, z: 0 },
+    { eyeBlinkLeft: 0.05, eyeBlinkRight: 0.05 }
+  );
+  tracker.step(cfgMirror);
+
+  tracker.filters.clear();
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makeEyePacket(
+    { x: 25, y: 15, z: 0 },
+    { x: 0, y: -11, z: 0 },
+    { eyeBlinkLeft: 0.9, eyeBlinkRight: 0.05 }
+  );
+  const winkGlance = tracker.step(cfgMirror);
+  assert.ok(Math.abs(winkGlance.params.ParamEyeBallX - -0.5) < 1e-6);
+
+  tracker.filters.clear();
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makeEyePacket(
+    { x: 28, y: 18, z: 0 },
+    { x: 28, y: 18, z: 0 },
+    { eyeBlinkLeft: 0.92, eyeBlinkRight: 0.92 }
+  );
+  const afterWinkBlink = tracker.step(cfgMirror);
+  assert.ok(
+    Math.abs(afterWinkBlink.params.ParamEyeBallX - -0.5) < 1e-6,
+    `bilateral blink after wink should keep -0.5 gazeX, got ${afterWinkBlink.params.ParamEyeBallX}`
+  );
+  assert.ok(
+    Math.abs(afterWinkBlink.params.ParamEyeBallDiffX) < 1e-6,
+    `bilateral blink after wink should not snap to stale pre-wink diffX, got ${afterWinkBlink.params.ParamEyeBallDiffX}`
+  );
+  assert.ok(Math.abs(afterWinkBlink.params.ParamEyeBallY) < 1e-6);
+
+  // 2. Clicking calibrateNeutral() mid-blink preserves the last clean open-eye baseline
+  tracker.filters.clear();
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makeEyePacket(
+    { x: 2, y: 4, z: 0 },
+    { x: 2, y: -3, z: 0 },
+    { eyeBlinkLeft: 0.05, eyeBlinkRight: 0.05 }
+  );
+  tracker.step(cfgMirror);
+
+  // Blink frame with +26 deg occlusion spike arrives right before Calibrate click
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makeEyePacket(
+    { x: 26, y: 4, z: 0 },
+    { x: 26, y: -3, z: 0 },
+    { eyeBlinkLeft: 0.85, eyeBlinkRight: 0.85 }
+  );
+  tracker.step(cfgMirror);
+  tracker.calibrateNeutral();
+
+  // Remaining blink frame immediately after mid-blink Calibrate stays centered at (0, 0) instead of dipping
+  tracker.filters.clear();
+  tracker.lastPacketMs = performance.now();
+  const stillBlinking = tracker.step(cfgMirror);
+  assert.ok(Math.abs(stillBlinking.params.ParamEyeBallX) < 1e-6);
+  assert.ok(
+    Math.abs(stillBlinking.params.ParamEyeBallY) < 1e-6,
+    `remaining blink frame after mid-blink calibrate should stay centered at 0, got ${stillBlinking.params.ParamEyeBallY}`
+  );
+  assert.ok(Math.abs(stillBlinking.params.ParamEyeBallDiffX) < 1e-6);
+  assert.ok(Math.abs(stillBlinking.params.ParamEyeBallDiffY) < 1e-6);
+
+  // Reopen eyes at the real neutral pose -> gaze must stay centered at (0, 0), not stare upward
+  tracker.filters.clear();
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = makeEyePacket(
+    { x: 2, y: 4, z: 0 },
+    { x: 2, y: -3, z: 0 },
+    { eyeBlinkLeft: 0.05, eyeBlinkRight: 0.05 }
+  );
+  const reopened = tracker.step(cfgMirror);
+  assert.ok(Math.abs(reopened.params.ParamEyeBallX) < 1e-6);
+  assert.ok(Math.abs(reopened.params.ParamEyeBallY) < 1e-6, `mid-blink calibration must not poison gazeY, got ${reopened.params.ParamEyeBallY}`);
+  assert.ok(Math.abs(reopened.params.ParamEyeBallDiffX) < 1e-6);
+  assert.ok(Math.abs(reopened.params.ParamEyeBallDiffY) < 1e-6);
+
+  // 3. Partial blink ramp (between 0.30 and 0.55) smoothly blends live gaze toward held open gaze
+  const zeroCal = {
+    eyeLeftPitch: 0, eyeLeftYaw: 0, eyeRightPitch: 0, eyeRightYaw: 0,
+    bsGazeLX: 0, bsGazeLY: 0, bsGazeRX: 0, bsGazeRY: 0,
+  };
+  const midBlink = mapIphoneEyeGaze({
+    eyeLeft: { x: 18, y: 0, z: 0 }, // raw downward -1.0
+    eyeRight: { x: 18, y: 0, z: 0 },
+    use3DEye: true,
+    blendShapes: { eyeBlinkLeft: 0.425, eyeBlinkRight: 0.425 }, // exact midpoint -> freeze = 0.5
+    calibration: zeroCal,
+    eyeSensitivity: 1,
+    mirror: true,
+    lastOpenVtsL: { x: 0, y: 0 },
+    lastOpenVtsR: { x: 0, y: 0 },
+  });
+  assert.ok(Math.abs(midBlink.freezeL - 0.5) < 1e-6);
+  assert.ok(Math.abs(midBlink.gazeY - -0.5) < 1e-6);
+
+  // 4. Null/missing eye vectors & non-finite inputs never throw or leak NaN
+  const malformed = mapIphoneEyeGaze({
+    eyeLeft: undefined,
+    eyeRight: null,
+    use3DEye: true,
+    blendShapes: { eyeBlinkLeft: Number.NaN, eyeBlinkRight: Number.POSITIVE_INFINITY },
+    calibration: {
+      eyeLeftPitch: Number.NaN, eyeLeftYaw: Number.NaN,
+      eyeRightPitch: Number.NaN, eyeRightYaw: Number.NaN,
+      bsGazeLX: Number.NaN, bsGazeLY: Number.NaN,
+      bsGazeRX: Number.NaN, bsGazeRY: Number.NaN,
+    },
+    eyeSensitivity: Number.NaN,
+    mirror: true,
+    lastOpenVtsL: { x: Number.NaN, y: Number.POSITIVE_INFINITY },
+    lastOpenVtsR: { x: Number.NaN, y: Number.NEGATIVE_INFINITY },
+  });
+  assert.ok(Number.isFinite(malformed.gazeX));
+  assert.ok(Number.isFinite(malformed.gazeY));
+  assert.ok(Number.isFinite(malformed.diffX));
+  assert.ok(Number.isFinite(malformed.diffY));
+
+  // 5. Staggered bilateral blink onset (L partially closes 1 frame before R with a downward spike)
+  //    must NOT pollute lastOpenVtsL when both eyes finish closing on the next frame.
+  const staggeredTracker = new IPhoneVtsTracker();
+  staggeredTracker.status = { ...staggeredTracker.getStatus(), connected: true, receiving: true };
+  staggeredTracker.lastPacketMs = performance.now();
+  staggeredTracker.latestPacket = makeEyePacket(
+    { x: 0, y: 0.5, z: 0 },
+    { x: 0, y: 0.5, z: 0 },
+    { eyeBlinkLeft: 0.05, eyeBlinkRight: 0.05 }
+  );
+  const preStagger = staggeredTracker.step(cfgMirror);
+
+  // Frame 1: L partially closes (freezeL = 0.5) with severe downward spike while R is still open
+  staggeredTracker.filters.clear();
+  staggeredTracker.lastPacketMs = performance.now();
+  staggeredTracker.latestPacket = makeEyePacket(
+    { x: 24, y: 0.5, z: 0 },
+    { x: 0, y: 0.5, z: 0 },
+    { eyeBlinkLeft: 0.425, eyeBlinkRight: 0.1 }
+  );
+  staggeredTracker.step(cfgMirror);
+
+  // Frame 2: both eyes fully close -> must hold clean pre-blink gazeY (0), not polluted -0.5
+  staggeredTracker.filters.clear();
+  staggeredTracker.lastPacketMs = performance.now();
+  staggeredTracker.latestPacket = makeEyePacket(
+    { x: 28, y: 0.5, z: 0 },
+    { x: 28, y: 0.5, z: 0 },
+    { eyeBlinkLeft: 0.9, eyeBlinkRight: 0.9 }
+  );
+  const postStagger = staggeredTracker.step(cfgMirror);
+  assert.ok(
+    Math.abs(postStagger.params.ParamEyeBallY - preStagger.params.ParamEyeBallY) < 1e-6,
+    `staggered blink onset must not pollute held gazeY, got ${postStagger.params.ParamEyeBallY}`
+  );
+  assert.ok(Math.abs(postStagger.params.ParamEyeBallDiffY) < 1e-6);
+
+  // 6. Symmetric unilateral VTS Right wink (eyeBlinkRight = 0.9, eyeBlinkLeft = 0.0)
+  staggeredTracker.filters.clear();
+  staggeredTracker.lastPacketMs = performance.now();
+  staggeredTracker.latestPacket = makeEyePacket(
+    { x: -9, y: 11, z: 0 }, // VTS Left open, looking up-right (+0.5, +0.5)
+    { x: 28, y: -15, z: 0 }, // VTS Right closing with downward/left spike
+    { eyeBlinkLeft: 0.0, eyeBlinkRight: 0.9 }
+  );
+  const rightWink = staggeredTracker.step(cfgMirror);
+  assert.ok(Math.abs(rightWink.params.ParamEyeBallX - 0.5) < 1e-6);
+  assert.ok(Math.abs(rightWink.params.ParamEyeBallY - 0.5) < 1e-6);
+  assert.ok(Math.abs(rightWink.params.ParamEyeBallDiffX) < 1e-6);
+  assert.ok(Math.abs(rightWink.params.ParamEyeBallDiffY) < 1e-6);
 });
