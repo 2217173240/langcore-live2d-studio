@@ -19,6 +19,11 @@ Move your head, blink or smile. A 47-layer character follows along in your brows
 
 We plan to release a separate, closed-source commercial engine for professional production. The Community Edition will continue to evolve independently and won’t become a paid, closed-source product. We’ll gradually bring proven technologies from the commercial engine to the Community Edition where they meet community needs, and publish the corresponding source code here.
 
+> [!IMPORTANT]
+> The project maintainers independently handle paid commissions, business partnerships, sponsorships and other commercial activities. LangCore Tech (语核科技) has no involvement in these activities.
+>
+> **LangCore Tech owns the copyright to the LangCore (语核酱) character design.** Project partnerships do not grant permission to use the character commercially.
+
 **[Join our QQ group · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[WeChat · Paid Live2D and foil card commissions & business partnerships](./wechat-contact.jpg)**
 
 <p align="center">
