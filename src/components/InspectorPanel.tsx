@@ -19,6 +19,8 @@ import {
   type RigManifest,
 } from '../types/live2d';
 import { StudioSlider } from './StudioSlider';
+import { HeadDirectionPad } from './HeadDirectionPad';
+import type { HeadAngles } from './headDirections';
 import { useI18n } from '../i18n/translations';
 import { LayerEditor, PhysicsEditor } from './StudioEditors';
 import { SpeechPanel, useSpeechDict } from './SpeechPanel';
@@ -36,6 +38,7 @@ interface InspectorPanelProps {
   capabilities: RigCapabilities;
   revealGroup?: ParamGroupId;
   params: ParamValues;
+  onChangeHead?: (angles: HeadAngles) => void;
   onChangeParam: (id: ParamId, value: number) => void;
   onResetParamGroup: (groupId: ParamGroupId) => void;
   manifest: RigManifest | null;
@@ -88,6 +91,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
     capabilities,
     revealGroup,
     params,
+    onChangeHead,
     onChangeParam,
     onResetParamGroup,
     manifest,
@@ -260,6 +264,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
 
                       {!isCollapsed && (
                         <div className="px-3 py-1.5 flex flex-col gap-0.5">
+                          {groupId === 'head' && onChangeHead && (
+                            <HeadDirectionPad x={params.ParamAngleX} y={params.ParamAngleY} onChange={onChangeHead} />
+                          )}
                           {items.map((def) => (
                             <ParamSliderRow
                               key={def.id}

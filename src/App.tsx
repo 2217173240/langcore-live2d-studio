@@ -94,6 +94,7 @@ const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
 import { useStudioMusic, validateMedia } from './hooks/useStudioMusic';
 import { TrackingDock } from './components/TrackingDock';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
+import type { HeadAngles } from './components/headDirections';
 import { MiniStagePipView } from './components/MiniStagePipView';
 import { MobileStudioChrome, type MobileSheetId } from './components/MobileStudioChrome';
 import { WorkshopShelf } from './components/WorkshopShelf';
@@ -2739,24 +2740,35 @@ export function App() {
     }
   }, [manualParamsRef, pushHistory, t.vowelRest, t.vowels]);
 
-  const handleChangeParam = useCallback((id: ParamId, value: number) => {
-    pushHistory(t.paramLabels[id] ?? id, 'param/' + id);
-    Object.assign(manualParamsRef.current, targetExprRef.current);
+  const applyManualParams = useCallback((params: Partial<ParamValues>) => {
+    const expression = targetExprRef.current;
+    Object.assign(manualParamsRef.current, expression, params);
     targetExprRef.current = null;
-    if (id.startsWith('ParamMouth')) setActiveVowelId(null);
-    manualParamsRef.current[id] = value;
-    setUiParams((prev) => ({ ...prev, [id]: value }));
+    setUiParams((prev) => ({ ...prev, ...expression, ...params }));
     if (petOpenRef.current) {
       petSocketRef.current?.send({
         type: 'frame:params',
         frame: {
           source: 'manual',
           mouthOnly: false,
-          params: { [id]: value },
+          params,
           ts: Date.now(),
         },
       });
     }
+  }, [manualParamsRef]);
+
+  const handleChangeHead = useCallback((angles: HeadAngles) => {
+    const current = { ...manualParamsRef.current, ...targetExprRef.current };
+    if (current.ParamAngleX === angles.ParamAngleX && current.ParamAngleY === angles.ParamAngleY) return;
+    pushHistory(t.paramGroups.head);
+    applyManualParams(angles);
+  }, [applyManualParams, manualParamsRef, pushHistory, t.paramGroups.head]);
+
+  const handleChangeParam = useCallback((id: ParamId, value: number) => {
+    pushHistory(t.paramLabels[id] ?? id, 'param/' + id);
+    if (id.startsWith('ParamMouth')) setActiveVowelId(null);
+    applyManualParams({ [id]: value });
     if (
       (trackingModeRef.current === 'cursor' ||
         trackingModeRef.current === 'gyro' ||
@@ -2768,7 +2780,7 @@ export function App() {
     ) {
       handleChangeMode('manual');
     }
-  }, [handleChangeMode, manualParamsRef, pushHistory, t.paramLabels]);
+  }, [applyManualParams, handleChangeMode, pushHistory, t.paramLabels]);
 
   const handleResetParamGroup = useCallback((groupId: ParamGroupId) => {
     pushHistory(t.reset);
@@ -4545,6 +4557,7 @@ export function App() {
                 capabilities={capabilities}
                 params={uiParams}
                 onChangeParam={handleChangeParam}
+                onChangeHead={trackingMode === 'manual' ? handleChangeHead : undefined}
                 onResetParamGroup={handleResetParamGroup}
                 manifest={manifest}
                 partStates={partStates}
@@ -4612,6 +4625,7 @@ export function App() {
           overlayCanvasRef={overlayCanvasRef}
           params={uiParams}
           onChangeParam={handleChangeParam}
+          onChangeHead={trackingMode === 'manual' ? handleChangeHead : undefined}
           onResetParams={handleResetParams}
           onResetParts={handleResetParts}
           onTogglePartGroup={handleTogglePartGroup}
