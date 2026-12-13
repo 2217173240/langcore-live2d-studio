@@ -11,16 +11,32 @@ npm ci
 npm run check:packs
 npm test
 npm run build -- --manifest
-npm run preview -- --host 127.0.0.1 --port 5175 --strictPort
+npm run preview -- --host 127.0.0.1
 ```
 
-| 打开方式 | 操作 |
-| --- | --- |
-| [自动演示](http://127.0.0.1:5175/?char=langcore&mode=demo) | 检查转头、重心、发梢和呼吸。 |
-| [手动工作台](http://127.0.0.1:5175/?char=langcore&mode=manual) | 展开“更多表情”，调节“强度”。在“物理”中开关“细腻表演”做对照。 |
-| [透明画面](http://127.0.0.1:5175/?char=langcore&mode=demo&obs=1) | 在同机 OBS 中添加浏览器源。打开工作台时确认镜像连接和主控角色，关闭工作台后再看独立演示。 |
+浏览器打开服务输出的地址。部署到站点子目录时保留该目录，再在入口地址末尾添加以下查询参数。
 
-端口已占用时可指定其他空闲端口，所有地址使用同一个端口。单独打开静态文件缺少本机桥接服务。桌宠和 Agent 驱动使用开发服务，另起终端运行 `npm run dev -- --host 127.0.0.1 --port 5176 --strictPort`，再在该端口打开工作台。语音接入方式见 [Agent 指南](AGENT_DRIVER_GUIDE.md)。
+| 入口参数 | 操作 |
+| --- | --- |
+| `?char=langcore&mode=demo` | 自动演示。检查转头、重心、发梢和呼吸。 |
+| `?char=langcore&mode=manual` | 手动工作台。展开“更多表情”，调节“强度”。在“物理”中开关“细腻表演”做对照。 |
+| `?char=langcore&mode=demo&obs=1` | 透明画面。确认镜像连接和主控角色，关闭工作台后再看独立演示。 |
+
+静态站点支持独立演示。要同步工作台动作，请让工作台和浏览器源使用同一套带 OBS 桥接服务的入口。桌宠和 Agent 驱动使用开发服务，另起终端运行 `npm run dev -- --host 127.0.0.1`，再打开终端显示的入口。语音接入方式见 [Agent 指南](AGENT_DRIVER_GUIDE.md)。
+
+## 生成 OBS 场景
+
+把环境变量 `STUDIO_URL` 设为 OBS 所在电脑可以访问的工作台 HTTP 或 HTTPS 入口。执行以下命令，输出目录应为新目录。
+
+```sh
+node scripts/export-obs-scenes.mjs "$STUDIO_URL" exports/obs-scenes
+```
+
+脚本保留站点路径，替换原有查询参数并移除片段。解压项目后即可运行，无需额外依赖。分享生成的 JSON 前请确认入口地址适合公开。
+
+1. 在 OBS 的“场景集合”中选择“导入”，按画布大小从 `recommended` 中选择一份。半身直播版把源下移画布高度的 1/18，避免大腿下沿悬空。需要原位居中时选择 `standard`。
+2. 每个集合只有一个静音透明源。保持服务运行，在源下方添加自己的背景，检查发梢和袖口。导入场景后单独核对输出分辨率、帧率和音频配置。
+3. `experimental` 的 120 和 240 Hz 是程序化浏览器源请求。所测 OBS 浏览器插件的[桌面控件](https://github.com/obsproject/obs-browser/blob/08a0ada1d77b7003735823ff07cf1be1fb427ac1/obs-browser-plugin.cpp#L204-L211)上限为 60，使用前应复核实际生效值。
 
 ## 一轮试播
 
