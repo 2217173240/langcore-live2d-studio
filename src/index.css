@@ -698,6 +698,12 @@ html.pet-transparent-mode #root {
   white-space: nowrap;
   cursor: pointer;
 }
+.wechat-business::before { content: " + "; }
+@media (max-width: 1399px) {
+  .wechat-contact { line-height: 1.2; border-radius: 14px; }
+  .wechat-business { display: block; }
+  .wechat-business::before { content: none; }
+}
 [data-theme="dark"] .wechat-contact {
   color: #97efbd;
   background: #103d32;
@@ -1473,7 +1479,7 @@ textarea[readonly], .sar-code {
   .studio-mobile-header .quick-search span { display: none; }
   .studio-mobile-header .source-zip { font-size: 11.5px; padding-inline: 6px; }
 }
-@media (max-width: 354px), (min-width: 568px) and (max-width: 689px) {
+@media (max-width: 354px), (min-width: 568px) and (max-width: 709px) {
   .studio-mobile-header .studio-quick-actions button:not(.quick-search) svg { display: none; }
 }
 @media (max-width: 567px) {
