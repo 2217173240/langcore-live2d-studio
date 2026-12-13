@@ -155,8 +155,8 @@ export function createSarLayers(opts: {
   renderer: Live2DWebGLRenderer;
   actor: HTMLCanvasElement;
   manifest: RigManifest;
-  city: HTMLImageElement;
-  body: HTMLImageElement;
+  city: HTMLImageElement | null;
+  body: HTMLImageElement | null;
   head9AxisEnabled?: boolean;
 }): SarLayers {
   const { renderer: r, actor, manifest, city, body } = opts;
@@ -245,6 +245,11 @@ export function createSarLayers(opts: {
   function buildBg(img: HTMLImageElement | null) {
     const src = img ?? city;
     bx.clearRect(0, 0, CW, CH);
+    if (!src) {
+      bx.fillStyle = painter(bx).grad(0, 0, CW, CH, ['#142b74', '#508bd2', '#5b45a3', '#141b44']);
+      bx.fillRect(0, 0, CW, CH);
+      return;
+    }
     const sc = max(CW / src.width, CH / src.height);
     bx.drawImage(src, (CW - src.width * sc) / 2, (CH - src.height * sc) / 2, src.width * sc, src.height * sc);
     if (!img) {
@@ -309,6 +314,17 @@ export function createSarLayers(opts: {
     params.ParamEyeROpen = 1 - (1 - blink) * min(1, amp);
     params.ParamEyeLOpen = params.ParamEyeROpen * (1 - wink);
 
+    // The source edition draws the entire rig instead of compositing the separate pose.
+    if (!body) {
+      r.render(params, { ...opt, zoom: 1, panY: 0 });
+      c.save();
+      c.clip(new Path2D(OUTER));
+      c.drawImage(actor, -110, 90 + dy, 1220, 1220);
+      c.restore();
+      anchor.cy = 509 + dy;
+      computeMap(true);
+      return;
+    }
     r.updatePartState(face);
     r.render(params, opt);
     if (facelayer.width !== actor.width || facelayer.height !== actor.height) {

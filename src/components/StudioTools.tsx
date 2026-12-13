@@ -1,7 +1,5 @@
 import { copyTextToClipboard, selectCopyField } from '../utils/clipboard';
 import { useRef, useState, type ReactNode } from 'react';
-import qqGroupImage from '../../docs/qq-group.png';
-import weChatContact from '../../docs/wechat-contact.jpg';
 import { useModalDialog } from '../hooks/useModalDialog';
 import {
   Camera, Check, ChevronDown, CircleHelp, Copy, Download, ExternalLink, EyeOff, Globe, Grid3X3, Layers, Link2,
@@ -18,6 +16,12 @@ import {
   BilibiliLogoIcon, BILIBILI_URL, DiscordLogoIcon, DISCORD_URL, GitHubLogoIcon,
   GITHUB_REPO_URL, QQ_GROUP_URL, XLogoIcon, X_POST_URL,
 } from './BrandLinkWithGuide';
+
+const contacts = import.meta.glob<string>(['../../docs/qq-group.png', '../../docs/wechat-contact.jpg'], {
+  eager: true, import: 'default',
+});
+const qqGroupImage = contacts['../../docs/qq-group.png'];
+const weChatContact = contacts['../../docs/wechat-contact.jpg'];
 
 interface Props {
   mobile: boolean;
@@ -84,7 +88,7 @@ export function WeChatContactDialog({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   return (
     <Panel title={t.weChatTitle} onClose={onClose}>
-      <div className="wechat-invite">
+      {weChatContact ? <div className="wechat-invite">
         <a className="wechat-image" href={weChatContact} target="_blank" rel="noopener noreferrer"
           aria-label={t.weChatAlt}>
           <img src={weChatContact} alt={t.weChatAlt} width="1092" height="1490" />
@@ -101,7 +105,10 @@ export function WeChatContactDialog({ onClose }: { onClose: () => void }) {
             </a>
           </div>
         </div>
-      </div>
+      </div> : (
+        <a className="flex items-center gap-2 py-3 underline" href={GITHUB_REPO_URL + '/blob/main/docs/wechat-contact.jpg'}
+          target="_blank" rel="noopener noreferrer">{t.weChatOriginal}<ExternalLink size={15} /></a>
+      )}
     </Panel>
   );
 }
@@ -123,10 +130,10 @@ export function QQGroupDialog({ onClose }: { onClose: () => void }) {
   };
   return (
     <Panel title={t.qqSupportTitle} onClose={onClose}>
-      <div className="qq-invite">
-        <img src={qqGroupImage} alt={t.qqTooltip} width="1068" height="1472" />
+      <div className={qqGroupImage ? 'qq-invite' : 'text-center'}>
+        {qqGroupImage && <img src={qqGroupImage} alt={t.qqTooltip} width="1068" height="1472" />}
         <div className="flex flex-col gap-2.5">
-          <p className="text-[13px] leading-relaxed">{t.qqGuide}</p>
+          {qqGroupImage && <p className="text-[13px] leading-relaxed">{t.qqGuide}</p>}
           <textarea ref={number} rows={1} readOnly value={QQ_GROUP_NUMBER} aria-label={t.qqLabel}
             onFocus={selectCopyField} onClick={selectCopyField}
             className="w-full resize-none select-text text-center text-xl font-mono-num font-semibold tracking-wide" />
@@ -198,7 +205,7 @@ export function StudioTools(p: Props) {
               const choice = e.target.value as MusicChoice | 'upload';
               run(() => choice === 'upload' ? p.onUploadMusic() : p.onMusic(choice));
             }}>
-              <option value="default">{t.musicDefault}</option>
+              {import.meta.env.HAS_DEFAULT_MUSIC && <option value="default">{t.musicDefault}</option>}
               {p.customMusic && <option value="custom">{t.musicCustom}</option>}
               <option value="upload">{t.musicUpload}</option>
               <option value="off">{t.musicOff}</option>
@@ -239,6 +246,12 @@ export function StudioTools(p: Props) {
           </a>
         ))}
       </div>
+      {import.meta.env.VITE_SOURCE_ZIP && (
+        <a className="mt-2 flex min-h-11 items-center gap-2 text-xs text-[var(--md-sys-color-primary)] underline underline-offset-4"
+          href="./downloads/README.txt" target="_blank" rel="noopener noreferrer">
+          {t.sourceReadme}<ExternalLink size={14} aria-hidden="true" />
+        </a>
+      )}
     </Panel>
   );
 }

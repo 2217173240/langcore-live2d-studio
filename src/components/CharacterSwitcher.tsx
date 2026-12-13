@@ -2,7 +2,6 @@ import React, { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExtern
 import { createPortal } from 'react-dom';
 import { copyTextToClipboard } from '../utils/clipboard';
 import { Check, ChevronDown, ExternalLink, LoaderCircle, X } from 'lucide-react';
-import banana from '../../docs/nano-banana.svg';
 import {
   getAllCharacterPacks,
   resolvePackCopy,
@@ -13,6 +12,10 @@ import type { CharacterId, CharacterPack } from '../characters/types';
 import { useI18n } from '../i18n/translations';
 import { SLOT_COPY, getPrompt } from '../workshop/antigravityPrompt';
 import { AntigravityCopiedDialog } from './AntigravityCopiedDialog';
+
+const banana = import.meta.glob<string>('../../docs/nano-banana.svg', {
+  eager: true, import: 'default',
+})['../../docs/nano-banana.svg'];
 
 interface CharacterSwitcherProps {
   activeCharacterId: CharacterId;
@@ -186,7 +189,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
                 <button type="button" className="character-card character-apply" aria-label={slot.label} aria-description={slot.title}
                   onClick={() => void handleCopySlot()}>
                   <span className="character-portrait">
-                    <img className="character-banana" src={banana} alt="" />
+                    {banana ? <img className="character-banana" src={banana} alt="" /> : <span className="text-4xl">＋</span>}
                   </span>
                   <span className="block truncate py-2 px-1">{slot.label}</span>
                 </button>

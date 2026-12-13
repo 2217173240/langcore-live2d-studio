@@ -455,7 +455,7 @@ function rebuildTrayMenu() {
 
 function setupTray() {
   const iconPath = path.join(__dirname, 'tray-icon.png');
-  let icon = nativeImage.createFromPath(iconPath);
+  let icon = nativeImage.createFromPath(fs.existsSync(iconPath) ? iconPath : path.join(__dirname, '../public/model/avatar.png'));
   if (icon.isEmpty()) {
     icon = nativeImage.createEmpty();
   }

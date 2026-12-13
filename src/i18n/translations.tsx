@@ -319,6 +319,7 @@ export interface TranslationDict {
   biliLabel: string;
   biliTooltip: string;
   sourceZip: string;
+  sourceReadme: string;
   sourceZipHint: string;
   qqLabel: string;
   qqTooltip: string;
@@ -687,7 +688,8 @@ const ZH_CN: TranslationDict = {
   biliLabel: 'B站',
   biliTooltip: '前往 Bilibili 观看演示视频',
   sourceZip: '源码',
-  sourceZipHint: '下载最新源码 ZIP，仅含语核酱',
+  sourceReadme: '源码说明（纯文本）· 语核酱素材须署名，禁止商用',
+  sourceZipHint: '下载源码 ZIP，仅含语核酱。角色素材须署名，禁止商用',
   qqLabel: 'QQ 群',
   qqTooltip: '加入 langcore-live2d-studio 交流群',
   discordLabel: 'Discord',
@@ -1119,7 +1121,8 @@ const ZH_TW: TranslationDict = {
   biliLabel: 'B站',
   biliTooltip: '前往 Bilibili 觀看演示影片',
   sourceZip: '原始碼',
-  sourceZipHint: '下載最新原始碼 ZIP，僅含語核醬',
+  sourceReadme: '原始碼說明（純文字）· 語核醬素材須署名，禁止商用',
+  sourceZipHint: '下載原始碼 ZIP，僅含語核醬。角色素材須署名，禁止商用',
   qqLabel: 'QQ 群',
   qqTooltip: '加入 langcore-live2d-studio 交流群',
   discordLabel: 'Discord',
@@ -1551,7 +1554,8 @@ const EN: TranslationDict = {
   biliLabel: 'Bili',
   biliTooltip: 'Watch the demo on Bilibili',
   sourceZip: 'Source',
-  sourceZipHint: 'Download the latest source ZIP with LangCore only',
+  sourceReadme: 'Source README (text) · LangCore assets require credit and are non-commercial only',
+  sourceZipHint: 'Download source ZIP · LangCore only · Credit required, non-commercial assets',
   qqLabel: 'QQ group',
   qqTooltip: 'Join the langcore-live2d-studio QQ group',
   discordLabel: 'Discord',
@@ -1983,7 +1987,8 @@ const JA: TranslationDict = {
   biliLabel: 'Bili',
   biliTooltip: 'Bilibili でデモ動画を見る',
   sourceZip: 'ソース',
-  sourceZipHint: '最新のソース ZIP をダウンロード（語核ちゃんのみ）',
+  sourceReadme: 'ソースの説明（テキスト）· 語核ちゃんの素材は要クレジット・商用利用禁止',
+  sourceZipHint: 'ソース ZIP（語核ちゃんのみ）素材は要クレジット・商用利用禁止',
   qqLabel: 'QQ 群',
   qqTooltip: 'langcore-live2d-studio の QQ グループに参加',
   discordLabel: 'Discord',
@@ -2415,7 +2420,8 @@ const KO: TranslationDict = {
   biliLabel: 'Bili',
   biliTooltip: 'Bilibili에서 데모 영상 보기',
   sourceZip: '소스',
-  sourceZipHint: '최신 소스 ZIP 다운로드 (랑코어만 포함)',
+  sourceReadme: '소스 안내 (텍스트) · 랑코어 소재 출처 표기 필수, 상업적 이용 금지',
+  sourceZipHint: '소스 ZIP 다운로드 (랑코어만 포함) · 캐릭터 소재는 출처 표기 필수, 상업적 이용 금지',
   qqLabel: 'QQ 그룹',
   qqTooltip: 'langcore-live2d-studio QQ 그룹 참여',
   discordLabel: 'Discord',

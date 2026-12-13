@@ -333,8 +333,8 @@ export function SarCardStage({
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.json() as Promise<unknown>;
         }),
-        loadImage(ASSET_BASE + 'city.png'),
-        loadImage(ASSET_BASE + 'pose.png'),
+        import.meta.env.HAS_SAR_ART ? loadImage(ASSET_BASE + 'city.png') : null,
+        import.meta.env.HAS_SAR_ART ? loadImage(ASSET_BASE + 'pose.png') : null,
       ]);
       if (disposed) return;
       const manifest = parseRigManifest(raw, pack.id);

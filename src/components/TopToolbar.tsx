@@ -198,12 +198,12 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
       },
     ];
     const musicItems = [
-      {
+      ...(import.meta.env.HAS_DEFAULT_MUSIC ? [{
         id: 'default',
         label: t.musicDefault,
         active: musicChoice === 'default',
         onSelect: () => onChangeMusic('default'),
-      },
+      }] : []),
       ...(hasCustomMusic
         ? [{
             id: 'custom',

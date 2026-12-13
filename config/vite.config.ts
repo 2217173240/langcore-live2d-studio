@@ -16,6 +16,12 @@ if (!existsSync('public/mediapipe/wasm')) {
 
 export default defineConfig({
   base: './',
+  define: {
+    'import.meta.env.HAS_DEFAULT_MUSIC': JSON.stringify(existsSync('public/bgm/default.m4a')),
+    'import.meta.env.HAS_SAR_ART': JSON.stringify(
+      existsSync('public/sar-card/city.png') && existsSync('public/sar-card/pose.png')
+    ),
+  },
   plugins: [
     sourceArchive(),
     react(),

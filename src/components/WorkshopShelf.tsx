@@ -1,7 +1,6 @@
 import { copyTextToClipboard } from '../utils/clipboard';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Copy, X } from 'lucide-react';
-import fallbackCover from '../../docs/nano-banana.svg';
 import rawPieces from '../workshop/pieces.json';
 import { useI18n, type Locale } from '../i18n/translations';
 import { getPrompt, WORKSHOP_URL } from '../workshop/antigravityPrompt';
@@ -20,7 +19,7 @@ const COVER_MODULES = import.meta.glob<string>('../../docs/workshop/*.{jpg,jpeg,
 });
 
 function resolveCover(filename: string): string {
-  return COVER_MODULES[`../../docs/workshop/${filename}`] ?? fallbackCover;
+  return COVER_MODULES[`../../docs/workshop/${filename}`] ?? '';
 }
 
 type Platform = 'all' | 'bilibili' | 'x' | 'github';
@@ -274,7 +273,7 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
           }}
         >
           <span className="flex items-center shrink-0">
-            {PIECES.slice(-6).map((piece, index) => (
+            {PIECES.filter((piece) => piece.src).slice(-6).map((piece, index) => (
               <img
                 key={piece.href}
                 src={piece.src}
@@ -420,14 +419,14 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
               className="md3-interactive group min-w-0 self-start rounded-[12px] overflow-hidden flex flex-col"
               style={{ background: 'var(--md-sys-color-surface-container)' }}
             >
-              <span className="relative block w-full aspect-[16/9] overflow-hidden shrink-0">
+              {piece.src && <span className="relative block w-full aspect-[16/9] overflow-hidden shrink-0">
                 <img
                   src={piece.src}
                   alt=""
                   className="absolute inset-0 w-full h-full object-contain object-center"
                   draggable={false}
                 />
-              </span>
+              </span>}
               <span className="block px-1.5 py-1 min-w-0">
                 <span className="block text-[11px] font-medium truncate" style={{ color: 'var(--md-sys-color-on-surface)' }}>
                   {piece.title[locale]}
