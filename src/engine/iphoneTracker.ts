@@ -8,19 +8,36 @@ import type {
 } from '../types/live2d.ts';
 import { OneEuroFilter } from './bezierWarp.ts';
 
+export interface IPhoneEyeVector {
+  x: number;
+  y: number;
+  z: number;
+}
+
 export interface IPhoneRawPacket {
   timestamp: number;
   hotkey: number;
   faceFound: boolean;
   rotation: { x: number; y: number; z: number };
   position: { x: number; y: number; z: number };
-  eyeLeft: { x: number; y: number; z: number };
-  eyeRight: { x: number; y: number; z: number };
+  eyeLeft: IPhoneEyeVector;
+  eyeRight: IPhoneEyeVector;
   blendShapes: Record<string, number>;
   pps?: number;
 }
 
-interface CalibrationOffsets {
+export interface IPhoneEyeGazeCalibration {
+  eyeLeftPitch: number;
+  eyeLeftYaw: number;
+  eyeRightPitch: number;
+  eyeRightYaw: number;
+  bsGazeLX: number;
+  bsGazeLY: number;
+  bsGazeRX: number;
+  bsGazeRY: number;
+}
+
+interface CalibrationOffsets extends IPhoneEyeGazeCalibration {
   yaw: number;
   pitch: number;
   roll: number;
@@ -28,9 +45,74 @@ interface CalibrationOffsets {
   jawOpen: number;
 }
 
+const ZERO_CALIBRATION: CalibrationOffsets = {
+  yaw: 0,
+  pitch: 0,
+  roll: 0,
+  posX: 0,
+  jawOpen: 0,
+  eyeLeftPitch: 0,
+  eyeLeftYaw: 0,
+  eyeRightPitch: 0,
+  eyeRightYaw: 0,
+  bsGazeLX: 0,
+  bsGazeLY: 0,
+  bsGazeRX: 0,
+  bsGazeRY: 0,
+};
+
+/** VTS iOS eyeball Euler angle (deg) corresponding to full horizontal gaze (+/-1) at eyeSensitivity = 1. */
+const IPHONE_EYE_YAW_FULL_DEG = 22;
+/** VTS iOS eyeball Euler angle (deg) corresponding to full vertical gaze (+/-1) at eyeSensitivity = 1. */
+const IPHONE_EYE_PITCH_FULL_DEG = 18;
+/** Linear blink-freeze ramp thresholds (VTS eyeBlink* [0..1]) preventing eyelid-occlusion gaze dips. */
+const BLINK_FREEZE_START = 0.30;
+const BLINK_FREEZE_FULL = 0.55;
+/** Natural anime limits on per-eye differential gaze (negative diffX = inward convergence / cross-eye). */
+const MAX_EYE_CONVERGENCE_X = 0.5;
+const MAX_EYE_DIVERGENCE_X = 0.2;
+const MAX_EYE_DIFF_Y = 0.25;
+
 function clamp(v: number, lo: number, hi: number): number {
+  if (!Number.isFinite(v)) {
+    return lo <= 0 && hi >= 0 ? 0 : lo;
+  }
   const clamped = Math.max(lo, Math.min(hi, v));
   return clamped === 0 ? 0 : clamped;
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function finiteOrZero(v: number | undefined | null): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+}
+
+function computeBlendshapeEyeGaze(bs: Record<string, number>): {
+  lx: number;
+  ly: number;
+  rx: number;
+  ry: number;
+} {
+  return {
+    lx: (finiteOrZero(bs.eyeLookOutLeft) - finiteOrZero(bs.eyeLookInLeft)) * 1.8,
+    ly: (finiteOrZero(bs.eyeLookUpLeft) - finiteOrZero(bs.eyeLookDownLeft)) * 1.25,
+    rx: (finiteOrZero(bs.eyeLookInRight) - finiteOrZero(bs.eyeLookOutRight)) * 1.8,
+    ry: (finiteOrZero(bs.eyeLookUpRight) - finiteOrZero(bs.eyeLookDownRight)) * 1.25,
+  };
+}
+
+/**
+ * Detects whether a VTS iOS 3D eyeball rotation vector carries a live non-zero pitch/yaw signal
+ * (distinguishing real TrueDepth `EyeLeft`/`EyeRight` payloads from zero-filled or roll-only packets).
+ */
+export function hasNonZeroEyeVector(eye: IPhoneEyeVector | undefined | null): boolean {
+  if (!eye) return false;
+  return (
+    Math.abs(finiteOrZero(eye.x)) > 1e-4 ||
+    Math.abs(finiteOrZero(eye.y)) > 1e-4
+  );
 }
 
 export interface IPhoneHeadAngles {
@@ -86,6 +168,166 @@ export function mapIphoneHeadAngles(
   };
 }
 
+export interface IPhoneEyeGazePair {
+  x: number;
+  y: number;
+}
+
+export interface IPhoneEyeGazeInput {
+  eyeLeft?: IPhoneEyeVector | null;
+  eyeRight?: IPhoneEyeVector | null;
+  use3DEye: boolean;
+  blendShapes: Record<string, number>;
+  calibration: IPhoneEyeGazeCalibration;
+  eyeSensitivity: number;
+  mirror: boolean;
+  lastOpenVtsL: IPhoneEyeGazePair | null;
+  lastOpenVtsR: IPhoneEyeGazePair | null;
+}
+
+export interface IPhoneEyeGazeResult {
+  /** Binocular average horizontal gaze [-1, 1] (+X = screen-right). */
+  gazeX: number;
+  /** Binocular average vertical gaze [-1, 1] (+Y = up). */
+  gazeY: number;
+  /** Per-eye horizontal differential [-0.5, 0.2] (<0 = inward convergence / cross-eye). */
+  diffX: number;
+  /** Per-eye vertical differential [-0.25, 0.25] (+ = avatar L higher than avatar R). */
+  diffY: number;
+  /** Calibrated pre-mirror live gaze in VTS L/R space (used to update blink-freeze state). */
+  vtsLiveL: IPhoneEyeGazePair;
+  vtsLiveR: IPhoneEyeGazePair;
+  /** Per-eye blink-freeze blend weights in [0, 1]. */
+  freezeL: number;
+  freezeR: number;
+}
+
+/**
+ * Maps VTube Studio iOS per-eye 3D rotations (`EyeLeft`/`EyeRight`, degrees) — with automatic
+ * fallback to per-eye `eyeLook*` ARKit blendshapes — into backward-compatible binocular base
+ * gaze (`gazeX`, `gazeY`) plus per-eye differentials (`diffX`, `diffY`).
+ *
+ * Official VTS iOS UDP eyeball convention (verified from raw iPhone captures):
+ * - `EyeLeft` pairs with `*Left` blendshapes (screen-right eye in front-camera mirror view);
+ *   `EyeRight` pairs with `*Right` blendshapes (screen-left eye).
+ * - `.y` is horizontal yaw in degrees (`> 0` glancing screen-right; inward convergence drives
+ *   `EyeLeft.y < 0` and `EyeRight.y > 0`).
+ * - `.x` is vertical pitch in degrees (`< 0` looking up, `> 0` looking down).
+ *
+ * Blink-gated freeze:
+ * - Bilateral blink (`freezeL > 0 && freezeR > 0`): each eye holds its last open gaze so
+ *   eyelid closure spikes never dip the pupils.
+ * - Unilateral wink (one eye closing, the other open): the closing eye smoothly follows the
+ *   open eye's live gaze so single-eye winks keep full tracking range without artificial divergence.
+ */
+export function mapIphoneEyeGaze(input: IPhoneEyeGazeInput): IPhoneEyeGazeResult {
+  const {
+    eyeLeft,
+    eyeRight,
+    use3DEye,
+    blendShapes: bs,
+    calibration,
+    eyeSensitivity,
+    mirror,
+    lastOpenVtsL,
+    lastOpenVtsR,
+  } = input;
+
+  const safeEyeSens = Number.isFinite(eyeSensitivity) ? Math.max(0, eyeSensitivity) : 1;
+
+  let rawLX: number;
+  let rawLY: number;
+  let rawRX: number;
+  let rawRY: number;
+
+  if (use3DEye) {
+    rawLX =
+      (wrapAngleDeltaDeg(finiteOrZero(eyeLeft?.y) - finiteOrZero(calibration.eyeLeftYaw)) /
+        IPHONE_EYE_YAW_FULL_DEG) *
+      safeEyeSens;
+    rawLY =
+      (-wrapAngleDeltaDeg(finiteOrZero(eyeLeft?.x) - finiteOrZero(calibration.eyeLeftPitch)) /
+        IPHONE_EYE_PITCH_FULL_DEG) *
+      safeEyeSens;
+    rawRX =
+      (wrapAngleDeltaDeg(finiteOrZero(eyeRight?.y) - finiteOrZero(calibration.eyeRightYaw)) /
+        IPHONE_EYE_YAW_FULL_DEG) *
+      safeEyeSens;
+    rawRY =
+      (-wrapAngleDeltaDeg(finiteOrZero(eyeRight?.x) - finiteOrZero(calibration.eyeRightPitch)) /
+        IPHONE_EYE_PITCH_FULL_DEG) *
+      safeEyeSens;
+  } else {
+    const bsGaze = computeBlendshapeEyeGaze(bs);
+    rawLX = (bsGaze.lx - finiteOrZero(calibration.bsGazeLX)) * safeEyeSens;
+    rawLY = (bsGaze.ly - finiteOrZero(calibration.bsGazeLY)) * safeEyeSens;
+    rawRX = (bsGaze.rx - finiteOrZero(calibration.bsGazeRX)) * safeEyeSens;
+    rawRY = (bsGaze.ry - finiteOrZero(calibration.bsGazeRY)) * safeEyeSens;
+  }
+
+  const vtsLiveL: IPhoneEyeGazePair = { x: clamp(rawLX, -1, 1), y: clamp(rawLY, -1, 1) };
+  const vtsLiveR: IPhoneEyeGazePair = { x: clamp(rawRX, -1, 1), y: clamp(rawRY, -1, 1) };
+
+  const vtsBlinkL = finiteOrZero(bs.eyeBlinkLeft);
+  const vtsBlinkR = finiteOrZero(bs.eyeBlinkRight);
+  const freezeL = clamp(
+    (vtsBlinkL - BLINK_FREEZE_START) / (BLINK_FREEZE_FULL - BLINK_FREEZE_START),
+    0,
+    1
+  );
+  const freezeR = clamp(
+    (vtsBlinkR - BLINK_FREEZE_START) / (BLINK_FREEZE_FULL - BLINK_FREEZE_START),
+    0,
+    1
+  );
+
+  let gatedLX = vtsLiveL.x;
+  let gatedLY = vtsLiveL.y;
+  let gatedRX = vtsLiveR.x;
+  let gatedRY = vtsLiveR.y;
+
+  if (freezeL > 0 && freezeR > 0) {
+    const holdLX = lastOpenVtsL ? clamp(lastOpenVtsL.x, -1, 1) : vtsLiveL.x;
+    const holdLY = lastOpenVtsL ? clamp(lastOpenVtsL.y, -1, 1) : vtsLiveL.y;
+    const holdRX = lastOpenVtsR ? clamp(lastOpenVtsR.x, -1, 1) : vtsLiveR.x;
+    const holdRY = lastOpenVtsR ? clamp(lastOpenVtsR.y, -1, 1) : vtsLiveR.y;
+    gatedLX = lerp(vtsLiveL.x, holdLX, freezeL);
+    gatedLY = lerp(vtsLiveL.y, holdLY, freezeL);
+    gatedRX = lerp(vtsLiveR.x, holdRX, freezeR);
+    gatedRY = lerp(vtsLiveR.y, holdRY, freezeR);
+  } else if (freezeL > 0) {
+    gatedLX = lerp(vtsLiveL.x, vtsLiveR.x, freezeL);
+    gatedLY = lerp(vtsLiveL.y, vtsLiveR.y, freezeL);
+  } else if (freezeR > 0) {
+    gatedRX = lerp(vtsLiveR.x, vtsLiveL.x, freezeR);
+    gatedRY = lerp(vtsLiveR.y, vtsLiveL.y, freezeR);
+  }
+
+  // Studio rigs place `_L` on screen-right and `_R` on screen-left:
+  // mirror=true maps VTS Left -> avatar _L directly; mirror=false swaps L <-> R and flips X.
+  const screenRightSign = mirror ? 1 : -1;
+  const avatarLX = (mirror ? gatedLX : gatedRX) * screenRightSign;
+  const avatarLY = mirror ? gatedLY : gatedRY;
+  const avatarRX = (mirror ? gatedRX : gatedLX) * screenRightSign;
+  const avatarRY = mirror ? gatedRY : gatedLY;
+
+  const gazeX = clamp((avatarLX + avatarRX) * 0.5, -1, 1);
+  const gazeY = clamp((avatarLY + avatarRY) * 0.5, -1, 1);
+  const diffX = clamp((avatarLX - avatarRX) * 0.5, -MAX_EYE_CONVERGENCE_X, MAX_EYE_DIVERGENCE_X);
+  const diffY = clamp((avatarLY - avatarRY) * 0.5, -MAX_EYE_DIFF_Y, MAX_EYE_DIFF_Y);
+
+  return {
+    gazeX,
+    gazeY,
+    diffX,
+    diffY,
+    vtsLiveL,
+    vtsLiveR,
+    freezeL,
+    freezeR,
+  };
+}
+
 export interface IPhoneStreamCallbacks {
   onStatus?: (status: IPhoneBridgeStatus) => void;
   onControl?: (control: SharedStudioControl) => void;
@@ -105,8 +347,11 @@ export class IPhoneVtsTracker {
   private lastHotkeyMs = 0;
   private bridgeAvailable = false;
 
-  private calibration: CalibrationOffsets = { yaw: 0, pitch: 0, roll: 0, posX: 0, jawOpen: 0 };
-  private lastRawPose: CalibrationOffsets = { yaw: 0, pitch: 0, roll: 0, posX: 0, jawOpen: 0 };
+  private calibration: CalibrationOffsets = { ...ZERO_CALIBRATION };
+  private lastRawPose: CalibrationOffsets = { ...ZERO_CALIBRATION };
+  private has3DEyeSignal = false;
+  private lastOpenVtsL: IPhoneEyeGazePair | null = null;
+  private lastOpenVtsR: IPhoneEyeGazePair | null = null;
   private filters = new Map<ParamId, OneEuroFilter>();
   private smoothed: Partial<ParamValues> = {};
   private status: IPhoneBridgeStatus = {
@@ -119,6 +364,13 @@ export class IPhoneVtsTracker {
     pcIps: [],
     lastError: null,
   };
+
+  private resetEyeTrackingState(): void {
+    this.has3DEyeSignal = false;
+    this.lastOpenVtsL = null;
+    this.lastOpenVtsR = null;
+    this.lastRawPose = { ...ZERO_CALIBRATION };
+  }
 
   /**
    * Probes whether the local Vite UDP bridge middleware is active.
@@ -165,6 +417,7 @@ export class IPhoneVtsTracker {
         this.status = parsed;
         if (!parsed.connected) {
           this.latestPacket = null;
+          this.resetEyeTrackingState();
           this.filters.clear();
         }
         callbacks.onStatus?.(parsed);
@@ -212,6 +465,7 @@ export class IPhoneVtsTracker {
       this.es = null;
     }
     this.latestPacket = null;
+    this.resetEyeTrackingState();
     this.filters.clear();
   }
 
@@ -231,12 +485,15 @@ export class IPhoneVtsTracker {
     }
     this.bridgeAvailable = true;
     this.status = data.status;
+    this.resetEyeTrackingState();
+    this.filters.clear();
     return data.status;
   }
 
   public async disconnectPhone(): Promise<IPhoneBridgeStatus> {
     const res = await fetch('/api/iphone/disconnect', { method: 'POST' });
     this.latestPacket = null;
+    this.resetEyeTrackingState();
     this.filters.clear();
     const contentType = res.headers.get('content-type') || '';
     if (res.ok && contentType.includes('application/json')) {
@@ -263,6 +520,10 @@ export class IPhoneVtsTracker {
 
   public calibrateNeutral(): void {
     this.calibration = { ...this.lastRawPose };
+    // Anchor blink-freeze holds to calibrated neutral (0, 0) so remaining closed frames right after
+    // clicking Calibrate mid-blink stay centered instead of snapping to the occluded eye spike.
+    this.lastOpenVtsL = { x: 0, y: 0 };
+    this.lastOpenVtsR = { x: 0, y: 0 };
   }
 
   public isReceiving(): boolean {
@@ -318,13 +579,60 @@ export class IPhoneVtsTracker {
     const rawPosX = pkt.position.x;
     const rawJaw = bs.jawOpen ?? 0;
 
-    this.lastRawPose = { yaw: rawYaw, pitch: rawPitch, roll: rawRoll, posX: rawPosX, jawOpen: rawJaw };
+    if (hasNonZeroEyeVector(pkt.eyeLeft) || hasNonZeroEyeVector(pkt.eyeRight)) {
+      this.has3DEyeSignal = true;
+    }
 
     const mirrorSign = config.mirror ? -1 : 1;
     const screenRightSign = config.mirror ? 1 : -1;
     const headSens = config.headSensitivity;
     const eyeSens = config.eyeSensitivity;
     const mouthSens = config.mouthSensitivity;
+
+    // Independent 3D eye gaze (TrueDepth EyeLeft/EyeRight with per-eye blendshape fallback & blink freeze)
+    const eyeGaze = mapIphoneEyeGaze({
+      eyeLeft: pkt.eyeLeft,
+      eyeRight: pkt.eyeRight,
+      use3DEye: this.has3DEyeSignal,
+      blendShapes: bs,
+      calibration: this.calibration,
+      eyeSensitivity: eyeSens,
+      mirror: config.mirror,
+      lastOpenVtsL: this.lastOpenVtsL,
+      lastOpenVtsR: this.lastOpenVtsR,
+    });
+    if (eyeGaze.freezeL === 0) {
+      this.lastOpenVtsL = eyeGaze.vtsLiveL;
+    } else if (eyeGaze.freezeL >= 1 && eyeGaze.freezeR === 0) {
+      // Confirmed unilateral left wink: sync held L to the clean open R eye (never the partially
+      // occluded L eye) so a subsequent bilateral blink holds the live gaze without snapping back.
+      this.lastOpenVtsL = eyeGaze.vtsLiveR;
+    }
+    if (eyeGaze.freezeR === 0) {
+      this.lastOpenVtsR = eyeGaze.vtsLiveR;
+    } else if (eyeGaze.freezeR >= 1 && eyeGaze.freezeL === 0) {
+      this.lastOpenVtsR = eyeGaze.vtsLiveL;
+    }
+
+    // Update calibration pose snapshot; keep each eye's baseline frozen while blinking so clicking
+    // Calibrate mid-blink never captures a TrueDepth eyelid-occlusion pitch spike.
+    const rawBsGaze = computeBlendshapeEyeGaze(bs);
+    const prevPose = this.lastRawPose;
+    this.lastRawPose = {
+      yaw: rawYaw,
+      pitch: rawPitch,
+      roll: rawRoll,
+      posX: rawPosX,
+      jawOpen: rawJaw,
+      eyeLeftPitch: eyeGaze.freezeL === 0 ? finiteOrZero(pkt.eyeLeft?.x) : prevPose.eyeLeftPitch,
+      eyeLeftYaw: eyeGaze.freezeL === 0 ? finiteOrZero(pkt.eyeLeft?.y) : prevPose.eyeLeftYaw,
+      eyeRightPitch: eyeGaze.freezeR === 0 ? finiteOrZero(pkt.eyeRight?.x) : prevPose.eyeRightPitch,
+      eyeRightYaw: eyeGaze.freezeR === 0 ? finiteOrZero(pkt.eyeRight?.y) : prevPose.eyeRightYaw,
+      bsGazeLX: eyeGaze.freezeL === 0 ? rawBsGaze.lx : prevPose.bsGazeLX,
+      bsGazeLY: eyeGaze.freezeL === 0 ? rawBsGaze.ly : prevPose.bsGazeLY,
+      bsGazeRX: eyeGaze.freezeR === 0 ? rawBsGaze.rx : prevPose.bsGazeRX,
+      bsGazeRY: eyeGaze.freezeR === 0 ? rawBsGaze.ry : prevPose.bsGazeRY,
+    };
 
     const { yawDeg, pitchDeg, rollDeg } = mapIphoneHeadAngles(
       { yaw: rawYaw, pitch: rawPitch, roll: rawRoll },
@@ -353,16 +661,6 @@ export class IPhoneVtsTracker {
 
     const smileScoreL = clamp(((bs.mouthSmileLeft ?? 0) * 0.45 + squintL * 0.4) * 0.85, 0, 0.65);
     const smileScoreR = clamp(((bs.mouthSmileRight ?? 0) * 0.45 + squintR * 0.4) * 0.85, 0, 0.65);
-
-    // Gaze (under VTS iOS swapped L/R naming, glancing screen-right drives EyeLookOutLeft + EyeLookInRight)
-    const lookOutL = bs.eyeLookOutLeft ?? 0;
-    const lookInL = bs.eyeLookInLeft ?? 0;
-    const lookOutR = bs.eyeLookOutRight ?? 0;
-    const lookInR = bs.eyeLookInRight ?? 0;
-    const gazeX = clamp(((lookOutL - lookInL) + (lookInR - lookOutR)) * 0.9 * eyeSens * screenRightSign, -1, 1);
-    const lookUp = ((bs.eyeLookUpLeft ?? 0) + (bs.eyeLookUpRight ?? 0)) * 0.5;
-    const lookDown = ((bs.eyeLookDownLeft ?? 0) + (bs.eyeLookDownRight ?? 0)) * 0.5;
-    const gazeY = clamp((lookUp - lookDown) * 1.25 * eyeSens, -1, 1);
 
     // Eyebrows
     const browUpInner = bs.browInnerUp ?? 0;
@@ -402,8 +700,10 @@ export class IPhoneVtsTracker {
       ParamEyeROpen: mappedEyeROpen,
       ParamEyeLSmile: config.mirror ? smileScoreL : smileScoreR,
       ParamEyeRSmile: config.mirror ? smileScoreR : smileScoreL,
-      ParamEyeBallX: gazeX,
-      ParamEyeBallY: gazeY,
+      ParamEyeBallX: eyeGaze.gazeX,
+      ParamEyeBallY: eyeGaze.gazeY,
+      ParamEyeBallDiffX: eyeGaze.diffX,
+      ParamEyeBallDiffY: eyeGaze.diffY,
       ParamBrowLY: config.mirror ? rawBrowLY : rawBrowRY,
       ParamBrowRY: config.mirror ? rawBrowRY : rawBrowLY,
       ParamBrowLAngle: config.mirror ? rawBrowLAngle : rawBrowRAngle,
@@ -425,7 +725,8 @@ export class IPhoneVtsTracker {
     for (const key of Object.keys(target) as ParamId[]) {
       const val = target[key]!;
       let f = this.filters.get(key);
-      const isSnappy = key.includes('Eye') || key.includes('Mouth');
+      const isEyeDiff = key === 'ParamEyeBallDiffX' || key === 'ParamEyeBallDiffY';
+      const isSnappy = !isEyeDiff && (key.includes('Eye') || key.includes('Mouth'));
       const minC = isSnappy ? baseMinCutoff * 1.75 : baseMinCutoff;
       const beta = isSnappy ? baseBeta * 1.9 : baseBeta;
       if (!f) {

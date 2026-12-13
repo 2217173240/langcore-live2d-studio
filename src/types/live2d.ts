@@ -10,6 +10,8 @@ export type ParamId =
   | 'ParamEyeRSmile'
   | 'ParamEyeBallX'
   | 'ParamEyeBallY'
+  | 'ParamEyeBallDiffX'
+  | 'ParamEyeBallDiffY'
   | 'ParamEyeStarry'
   | 'ParamBrowLY'
   | 'ParamBrowRY'
@@ -308,6 +310,8 @@ export const PARAM_DEFINITIONS: ParamDefinition[] = [
   { id: 'ParamEyeRSmile', label: 'Right Eye Smile', labelZh: '右眼微笑', group: 'eyes', min: 0, max: 1, defaultValue: 0, step: 0.01 },
   { id: 'ParamEyeBallX', label: 'Gaze X', labelZh: '视线水平', group: 'eyes', min: -1, max: 1, defaultValue: 0, step: 0.01 },
   { id: 'ParamEyeBallY', label: 'Gaze Y', labelZh: '视线垂直', group: 'eyes', min: -1, max: 1, defaultValue: 0, step: 0.01 },
+  { id: 'ParamEyeBallDiffX', label: 'Gaze Vergence X', labelZh: '视线聚散 (X)', group: 'eyes', min: -1, max: 1, defaultValue: 0, step: 0.01 },
+  { id: 'ParamEyeBallDiffY', label: 'Gaze Offset Y', labelZh: '视线高低差 (Y)', group: 'eyes', min: -1, max: 1, defaultValue: 0, step: 0.01 },
   { id: 'ParamEyeStarry', label: 'Starry Eyes', labelZh: '星星眼', group: 'eyes', min: 0, max: 1, defaultValue: 0, step: 0.01 },
 
   // Brows
