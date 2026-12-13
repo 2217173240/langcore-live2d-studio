@@ -224,6 +224,7 @@ function zhPrompt(input: RiggingPromptInput): string {
     lines.push('- `ParamMouthFunnel`（圆唇 O）和 `ParamMouthPucker`（嘟嘴 U）是自定义参数：值大时淡入 `mouth_pout` 并收窄嘴宽。它们只有 iPhone 面捕（VBridger 一类）才有输入，普通摄像头下只给表情用。');
   }
   lines.push('- `ParamMouthX`：嘴整体横移并让一侧嘴角抬高，做歪嘴。');
+  lines.push('- `ParamMouthPress / Shrug / UpperUp / LowerDown`、`ParamNoseSneer` 是可选精细表情参数（抿唇压紧、耸唇撇嘴、上/下唇掀开、皱鼻），在 VTube Studio 里需配合 VBridger 或手动绑定；未绑定时保持默认 0 即可。');
   lines.push('- 微笑表情和说话口型会同时出现。两者叠加、再各自松开之后，嘴要能回到原样。');
   lines.push('- `ParamCheekPuff`：脸底的脸颊区域向外鼓。`ParamCheek`：只控制腮红的不透明度。');
   lines.push('');
@@ -347,6 +348,7 @@ function enPrompt(input: RiggingPromptInput): string {
     lines.push('- `ParamMouthFunnel` (round O) and `ParamMouthPucker` (pursed U) are custom: at high values fade in `mouth_pout` and narrow the mouth. Only iPhone tracking (VBridger style) feeds them; with a webcam they are for expressions only.');
   }
   lines.push('- `ParamMouthX`: shift the mouth sideways and lift one corner for a lopsided smile.');
+  lines.push('- `ParamMouthPress / Shrug / UpperUp / LowerDown` and `ParamNoseSneer` are optional fine-expression custom parameters (lip press/roll, lip shrug, upper/lower lip reveal, nose sneer). Bind them via VBridger or manually in VTube Studio, or leave them at their default 0.');
   lines.push('- A smile expression and lip sync will run at the same time. After they stack and then release, the mouth must return to its rest shape.');
   lines.push('- `ParamCheekPuff`: bulge the cheek area of the face base outward. `ParamCheek`: blush opacity only.');
   lines.push('');

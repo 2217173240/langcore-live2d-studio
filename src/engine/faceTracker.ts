@@ -2,6 +2,7 @@ import type { FaceLandmarker } from '@mediapipe/tasks-vision';
 import type { FaceTrackingConfig, ParamId, ParamValues, TrackingTelemetry } from '../types/live2d.ts';
 import { OneEuroFilter } from './bezierWarp.ts';
 import { computeEyeAndGazeParams } from './petFaceCompensation.ts';
+import { mapVBridgerFineMouthAndNose } from './vbridgerMouth.ts';
 import { computeArkitMouthCheekParams } from './arkitMouthCheek.ts';
 
 interface CalibrationOffsets {
@@ -559,6 +560,11 @@ export class WebcamFaceTracker {
       mirror: config.mirror,
     });
     const mouthOpenY = mouthCheek.mouthOpenY;
+    const fineMouth = mapVBridgerFineMouthAndNose(bs, {
+      source: 'webcam',
+      mouthSensitivity: mouthSens,
+      screenRightSign: config.mirror ? 1 : -1,
+    });
 
     const target: Partial<ParamValues> = {
       ParamAngleX: yawDeg,
@@ -586,9 +592,14 @@ export class WebcamFaceTracker {
       ParamMouthForm: mouthCheek.mouthForm,
       ParamMouthFunnel: mouthCheek.mouthFunnel,
       ParamMouthPucker: mouthCheek.mouthPucker,
-      ParamMouthX: mouthCheek.mouthX,
+      ParamMouthX: clamp(mouthCheek.mouthX + fineMouth.asymmetricMouthX, -1, 1),
       ParamCheekPuff: mouthCheek.cheekPuff,
       ParamCheek: mouthCheek.cheek,
+      ParamMouthPress: fineMouth.mouthPress,
+      ParamMouthShrug: fineMouth.mouthShrug,
+      ParamMouthUpperUp: fineMouth.mouthUpperUp,
+      ParamMouthLowerDown: fineMouth.mouthLowerDown,
+      ParamNoseSneer: fineMouth.noseSneer,
     };
 
     // Per-channel One-Euro Adaptive Low-Pass Filtering
@@ -599,10 +610,26 @@ export class WebcamFaceTracker {
     for (const key of Object.keys(target) as ParamId[]) {
       const val = target[key]!;
       let f = this.filters.get(key);
-      const isSnappy = key.includes('Eye') || key.includes('Mouth');
       const isPos = key.startsWith('ParamBodyPos');
-      const minC = isSnappy ? baseMinCutoff * 1.65 : isPos ? baseMinCutoff * 0.65 : baseMinCutoff;
-      const beta = isSnappy ? baseBeta * 1.8 : isPos ? baseBeta * 0.6 : baseBeta;
+      // 2D depth-ambiguous lip press/roll/shrug/jawForward need heavier smoothing to avoid jitter.
+      const isHeavySmooth = key === 'ParamMouthPress' || key === 'ParamMouthShrug';
+      const isModerateMouth = key === 'ParamMouthUpperUp' || key === 'ParamMouthLowerDown';
+      const isSnappy =
+        !isHeavySmooth && !isModerateMouth && (key.includes('Eye') || key.includes('Mouth'));
+      const minC = isHeavySmooth
+        ? baseMinCutoff * 0.78
+        : isModerateMouth
+          ? baseMinCutoff * 1.35
+          : isSnappy
+            ? baseMinCutoff * 1.65
+            : isPos ? baseMinCutoff * 0.65 : baseMinCutoff;
+      const beta = isHeavySmooth
+        ? baseBeta * 0.72
+        : isModerateMouth
+          ? baseBeta * 1.4
+          : isSnappy
+            ? baseBeta * 1.8
+            : isPos ? baseBeta * 0.6 : baseBeta;
       if (!f) {
         f = new OneEuroFilter(minC, beta);
         this.filters.set(key, f);

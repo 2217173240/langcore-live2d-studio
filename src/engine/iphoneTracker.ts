@@ -7,6 +7,7 @@ import type {
   TrackingTelemetry,
 } from '../types/live2d.ts';
 import { OneEuroFilter } from './bezierWarp.ts';
+import { mapVBridgerFineMouthAndNose } from './vbridgerMouth.ts';
 import { coupleMouthOpenWithTongueOut, mapIphoneTongueOut } from './tongueOut.ts';
 import { computeArkitMouthCheekParams } from './arkitMouthCheek.ts';
 
@@ -54,6 +55,8 @@ const ZERO_CALIBRATION: CalibrationOffsets = {
   pitch: 0,
   roll: 0,
   posX: 0,
+  posY: 0,
+  posZ: 0,
   jawOpen: 0,
   eyeLeftPitch: 0,
   eyeLeftYaw: 0,
@@ -752,6 +755,11 @@ export class IPhoneVtsTracker {
     });
     const tongueOut = mapIphoneTongueOut(bs.tongueOut ?? 0, mouthSens);
     const mouthOpenY = coupleMouthOpenWithTongueOut(mouthCheek.mouthOpenY, tongueOut);
+    const fineMouth = mapVBridgerFineMouthAndNose(bs, {
+      source: 'iphone',
+      mouthSensitivity: mouthSens,
+      screenRightSign,
+    });
 
     const target: Partial<ParamValues> = {
       ParamAngleX: yawDeg,
@@ -781,10 +789,15 @@ export class IPhoneVtsTracker {
       ParamMouthForm: mouthCheek.mouthForm,
       ParamMouthFunnel: mouthCheek.mouthFunnel,
       ParamMouthPucker: mouthCheek.mouthPucker,
-      ParamMouthX: mouthCheek.mouthX,
+      ParamMouthX: clamp(mouthCheek.mouthX + fineMouth.asymmetricMouthX, -1, 1),
       ParamCheekPuff: mouthCheek.cheekPuff,
       ParamCheek: mouthCheek.cheek,
       ParamMouthTongueOut: tongueOut,
+      ParamMouthPress: fineMouth.mouthPress,
+      ParamMouthShrug: fineMouth.mouthShrug,
+      ParamMouthUpperUp: fineMouth.mouthUpperUp,
+      ParamMouthLowerDown: fineMouth.mouthLowerDown,
+      ParamNoseSneer: fineMouth.noseSneer,
     };
 
     const baseMinCutoff = 0.85 + (1 - config.smoothing) * 4.2;
