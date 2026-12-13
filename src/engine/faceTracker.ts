@@ -2,6 +2,7 @@ import type { FaceLandmarker } from '@mediapipe/tasks-vision';
 import type { FaceTrackingConfig, ParamId, ParamValues, TrackingTelemetry } from '../types/live2d.ts';
 import { OneEuroFilter } from './bezierWarp.ts';
 import { computeEyeAndGazeParams } from './petFaceCompensation.ts';
+import { computeArkitMouthCheekParams } from './arkitMouthCheek.ts';
 
 interface CalibrationOffsets {
   yaw: number;
@@ -333,7 +334,6 @@ export class WebcamFaceTracker {
 
     const rawJaw = bs.jawOpen ?? 0;
 
-    const screenRightSign = config.mirror ? 1 : -1;
     const headSens = config.headSensitivity;
     const eyeSens = config.eyeSensitivity;
     const mouthSens = config.mouthSensitivity;
@@ -350,8 +350,6 @@ export class WebcamFaceTracker {
     const blinkR = bs.eyeBlinkRight ?? 0;
     const wideL = bs.eyeWideLeft ?? 0;
     const wideR = bs.eyeWideRight ?? 0;
-    const squintL = bs.eyeSquintLeft ?? 0;
-    const squintR = bs.eyeSquintRight ?? 0;
     const lookOutL = bs.eyeLookOutLeft ?? 0;
     const lookInL = bs.eyeLookInLeft ?? 0;
     const lookOutR = bs.eyeLookOutRight ?? 0;
@@ -399,9 +397,6 @@ export class WebcamFaceTracker {
     const gazeX = eyeGaze.gazeX;
     const gazeY = eyeGaze.gazeY;
 
-    const smileScoreL = clamp((bs.mouthSmileLeft ?? 0) * 0.72 + squintL * 0.65, 0, 1);
-    const smileScoreR = clamp((bs.mouthSmileRight ?? 0) * 0.72 + squintR * 0.65, 0, 1);
-
     // Eyebrows (Y + Angle + Form)
     const browUpInner = bs.browInnerUp ?? 0;
     const browUpL = bs.browOuterUpLeft ?? 0;
@@ -415,17 +410,15 @@ export class WebcamFaceTracker {
     const rawBrowLForm = clamp((browUpL + browUpInner * 0.5 - browDownL) * 0.85, -1, 1);
     const rawBrowRForm = clamp((browUpR + browUpInner * 0.5 - browDownR) * 0.85, -1, 1);
 
-    // VBridger Extended Mouth & Cheek ARKit Channels
-    const mouthOpenY = clamp((rawJaw - this.calibration.mouthOpen * 0.5) * 1.78 * mouthSens, 0, 1);
-    const smileAvg = ((bs.mouthSmileLeft ?? 0) + (bs.mouthSmileRight ?? 0)) * 0.5;
-    const frownAvg = ((bs.mouthFrownLeft ?? 0) + (bs.mouthFrownRight ?? 0)) * 0.5;
-    const pucker = clamp((bs.mouthPucker ?? 0) * 1.45 * mouthSens, 0, 1);
-    const funnel = clamp((bs.mouthFunnel ?? 0) * 1.55 * mouthSens, 0, 1);
-    // ARKit mouthRight moves toward user's anatomical right (screen right); ParamMouthX > 0 shifts screen right.
-    const mouthSide = ((bs.mouthRight ?? 0) - (bs.mouthLeft ?? 0)) * 1.5 * screenRightSign;
-    const mouthForm = clamp(smileAvg * 1.4 - frownAvg * 1.15 - pucker * 0.55, -1, 1);
-    const cheekPuff = clamp((bs.cheekPuff ?? 0) * 1.5, 0, 1);
-    const cheek = clamp(0.2 + smileAvg * 0.72 + cheekPuff * 0.35 + (bs.cheekSquintLeft ?? 0) * 0.25, 0, 1);
+    // Mouth, Jaw, Cheek & Eye-Smile ARKit Channels (parity-aligned with iPhone tracker)
+    const mouthCheek = computeArkitMouthCheekParams({
+      profile: 'webcam',
+      blendShapes: bs,
+      calibratedJawOpen: this.calibration.mouthOpen,
+      mouthSensitivity: mouthSens,
+      mirror: config.mirror,
+    });
+    const mouthOpenY = mouthCheek.mouthOpenY;
 
     const target: Partial<ParamValues> = {
       ParamAngleX: yawDeg,
@@ -436,8 +429,8 @@ export class WebcamFaceTracker {
       ParamBodyAngleZ: clamp(rollDeg * 0.4, -12, 12),
       ParamEyeLOpen: mappedEyeLOpen,
       ParamEyeROpen: mappedEyeROpen,
-      ParamEyeLSmile: config.mirror ? smileScoreR : smileScoreL,
-      ParamEyeRSmile: config.mirror ? smileScoreL : smileScoreR,
+      ParamEyeLSmile: mouthCheek.eyeLSmile,
+      ParamEyeRSmile: mouthCheek.eyeRSmile,
       ParamEyeBallX: gazeX,
       ParamEyeBallY: gazeY,
       ParamBrowLY: config.mirror ? rawBrowRY : rawBrowLY,
@@ -446,13 +439,13 @@ export class WebcamFaceTracker {
       ParamBrowRAngle: config.mirror ? rawBrowLAngle : rawBrowRAngle,
       ParamBrowLForm: config.mirror ? rawBrowRForm : rawBrowLForm,
       ParamBrowRForm: config.mirror ? rawBrowLForm : rawBrowRForm,
-      ParamMouthOpenY: mouthOpenY,
-      ParamMouthForm: mouthForm,
-      ParamMouthFunnel: funnel,
-      ParamMouthPucker: pucker,
-      ParamMouthX: clamp(mouthSide, -1, 1),
-      ParamCheekPuff: cheekPuff,
-      ParamCheek: cheek,
+      ParamMouthOpenY: mouthCheek.mouthOpenY,
+      ParamMouthForm: mouthCheek.mouthForm,
+      ParamMouthFunnel: mouthCheek.mouthFunnel,
+      ParamMouthPucker: mouthCheek.mouthPucker,
+      ParamMouthX: mouthCheek.mouthX,
+      ParamCheekPuff: mouthCheek.cheekPuff,
+      ParamCheek: mouthCheek.cheek,
     };
 
     // Per-channel One-Euro Adaptive Low-Pass Filtering

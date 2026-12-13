@@ -7,6 +7,7 @@ import type {
   TrackingTelemetry,
 } from '../types/live2d.ts';
 import { OneEuroFilter } from './bezierWarp.ts';
+import { computeArkitMouthCheekParams } from './arkitMouthCheek.ts';
 
 export interface IPhoneRawPacket {
   timestamp: number;
@@ -343,16 +344,11 @@ export class IPhoneVtsTracker {
     const vtsBlinkR = bs.eyeBlinkRight ?? 0;
     const wideL = bs.eyeWideLeft ?? 0;
     const wideR = bs.eyeWideRight ?? 0;
-    const squintL = bs.eyeSquintLeft ?? 0;
-    const squintR = bs.eyeSquintRight ?? 0;
 
     const rawEyeOpenL = clamp(1 - vtsBlinkL * 1.28 * eyeSens + wideL * 0.24, 0, 1.15);
     const rawEyeOpenR = clamp(1 - vtsBlinkR * 1.28 * eyeSens + wideR * 0.24, 0, 1.15);
     const mappedEyeLOpen = config.mirror ? rawEyeOpenL : rawEyeOpenR;
     const mappedEyeROpen = config.mirror ? rawEyeOpenR : rawEyeOpenL;
-
-    const smileScoreL = clamp(((bs.mouthSmileLeft ?? 0) * 0.45 + squintL * 0.4) * 0.85, 0, 0.65);
-    const smileScoreR = clamp(((bs.mouthSmileRight ?? 0) * 0.45 + squintR * 0.4) * 0.85, 0, 0.65);
 
     // Gaze (under VTS iOS swapped L/R naming, glancing screen-right drives EyeLookOutLeft + EyeLookInRight)
     const lookOutL = bs.eyeLookOutLeft ?? 0;
@@ -377,19 +373,15 @@ export class IPhoneVtsTracker {
     const rawBrowLForm = clamp((browUpL + browUpInner * 0.45 - browDownL) * 0.75, -1, 1);
     const rawBrowRForm = clamp((browUpR + browUpInner * 0.45 - browDownR) * 0.75, -1, 1);
 
-    // Mouth with clean closed-smile deadzone
-    const mouthClose = bs.mouthClose ?? 0;
-    const effectiveJaw = Math.max(0, rawJaw - this.calibration.jawOpen * 0.6 - mouthClose * 0.45);
-    const mouthOpenY = effectiveJaw < 0.055 ? 0 : clamp((effectiveJaw - 0.055) * 1.65 * mouthSens, 0, 1);
-    const smileAvg = ((bs.mouthSmileLeft ?? 0) + (bs.mouthSmileRight ?? 0)) * 0.5;
-    const frownAvg = ((bs.mouthFrownLeft ?? 0) + (bs.mouthFrownRight ?? 0)) * 0.5;
-    const pucker = clamp((bs.mouthPucker ?? 0) * 1.35 * mouthSens, 0, 1);
-    const funnel = clamp((bs.mouthFunnel ?? 0) * 1.4 * mouthSens, 0, 1);
-    // Under VTS iOS swapped L/R naming, shifting the mouth toward screen-right drives MouthLeft.
-    const mouthSide = ((bs.mouthLeft ?? 0) - (bs.mouthRight ?? 0)) * 1.1 * screenRightSign;
-    const mouthForm = clamp(0.12 + smileAvg * 1.25 - frownAvg * 1.05 - pucker * 0.5, -1, 1);
-    const cheekPuff = clamp((bs.cheekPuff ?? 0) * 1.4, 0, 1);
-    const cheek = clamp(0.2 + smileAvg * 0.45 + cheekPuff * 0.35, 0, 0.85);
+    // Mouth, Jaw, Cheek & Eye-Smile ARKit Channels (VTS iOS swapped L/R naming)
+    const mouthCheek = computeArkitMouthCheekParams({
+      profile: 'iphone',
+      blendShapes: bs,
+      calibratedJawOpen: this.calibration.jawOpen,
+      mouthSensitivity: mouthSens,
+      mirror: config.mirror,
+    });
+    const mouthOpenY = mouthCheek.mouthOpenY;
 
     const target: Partial<ParamValues> = {
       ParamAngleX: yawDeg,
@@ -400,8 +392,8 @@ export class IPhoneVtsTracker {
       ParamBodyAngleZ: clamp(rollDeg * 0.44 + posLeanX * 0.35, -12, 12),
       ParamEyeLOpen: mappedEyeLOpen,
       ParamEyeROpen: mappedEyeROpen,
-      ParamEyeLSmile: config.mirror ? smileScoreL : smileScoreR,
-      ParamEyeRSmile: config.mirror ? smileScoreR : smileScoreL,
+      ParamEyeLSmile: mouthCheek.eyeLSmile,
+      ParamEyeRSmile: mouthCheek.eyeRSmile,
       ParamEyeBallX: gazeX,
       ParamEyeBallY: gazeY,
       ParamBrowLY: config.mirror ? rawBrowLY : rawBrowRY,
@@ -410,13 +402,13 @@ export class IPhoneVtsTracker {
       ParamBrowRAngle: config.mirror ? rawBrowRAngle : rawBrowLAngle,
       ParamBrowLForm: config.mirror ? rawBrowLForm : rawBrowRForm,
       ParamBrowRForm: config.mirror ? rawBrowRForm : rawBrowLForm,
-      ParamMouthOpenY: mouthOpenY,
-      ParamMouthForm: mouthForm,
-      ParamMouthFunnel: funnel,
-      ParamMouthPucker: pucker,
-      ParamMouthX: clamp(mouthSide, -1, 1),
-      ParamCheekPuff: cheekPuff,
-      ParamCheek: cheek,
+      ParamMouthOpenY: mouthCheek.mouthOpenY,
+      ParamMouthForm: mouthCheek.mouthForm,
+      ParamMouthFunnel: mouthCheek.mouthFunnel,
+      ParamMouthPucker: mouthCheek.mouthPucker,
+      ParamMouthX: mouthCheek.mouthX,
+      ParamCheekPuff: mouthCheek.cheekPuff,
+      ParamCheek: mouthCheek.cheek,
     };
 
     const baseMinCutoff = 0.85 + (1 - config.smoothing) * 4.2;
