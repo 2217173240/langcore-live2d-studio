@@ -143,6 +143,7 @@ export interface TranslationDict {
   zoomOut: string;
   mobileToolbar: string;
   moreTools: string;
+  manageLooks: string;
   saveAndShare: string;
   lookHint: string;
   displaySettings: string;
@@ -518,6 +519,7 @@ const ZH_CN: TranslationDict = {
   zoomOut: '缩小画布',
   mobileToolbar: '移动端工具栏',
   moreTools: '更多',
+  manageLooks: '造型管理',
   saveAndShare: '保存与分享',
   lookHint: '导出造型会保存 JSON 文件。下次选择同一角色，导入文件即可恢复造型。',
   displaySettings: '显示与语言',
@@ -949,6 +951,7 @@ const ZH_TW: TranslationDict = {
   zoomOut: '縮小畫布',
   mobileToolbar: '行動版工具列',
   moreTools: '更多',
+  manageLooks: '造型管理',
   saveAndShare: '儲存與分享',
   lookHint: '匯出造型會儲存 JSON 檔。下次選擇同一角色，匯入檔案即可還原造型。',
   displaySettings: '顯示與語言',
@@ -1380,6 +1383,7 @@ const EN: TranslationDict = {
   zoomOut: 'Zoom out',
   mobileToolbar: 'Mobile toolbar',
   moreTools: 'More',
+  manageLooks: 'Manage looks',
   saveAndShare: 'Save and share',
   lookHint: 'Export a look as JSON. Select the same character and import the file to restore it.',
   displaySettings: 'Display and language',
@@ -1811,6 +1815,7 @@ const JA: TranslationDict = {
   zoomOut: '縮小',
   mobileToolbar: 'モバイルツールバー',
   moreTools: 'その他',
+  manageLooks: 'ルックの管理',
   saveAndShare: '保存と共有',
   lookHint: 'ルックを JSON で保存します。同じキャラクターを選び、ファイルを読み込むと復元できます。',
   displaySettings: '表示と言語',
@@ -2242,6 +2247,7 @@ const KO: TranslationDict = {
   zoomOut: '축소',
   mobileToolbar: '모바일 도구 모음',
   moreTools: '더보기',
+  manageLooks: '룩 관리',
   saveAndShare: '저장 및 공유',
   lookHint: '룩을 JSON 파일로 저장합니다. 같은 캐릭터를 선택한 후 파일을 불러와 복원하세요.',
   displaySettings: '화면 및 언어',

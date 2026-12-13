@@ -5322,9 +5322,7 @@ export function App() {
           onShare={handleCopyShareUrl} onSnapshot={handleSnapshot}
           onExport={handleExportLook} onImport={handleImportLook}
           onTheme={handleToggleTheme} onHide={handleToggleChrome}
-          feedbackLabel={REGION_FEEDBACK_COPY[locale].button}
-          onFeedback={canGiveFeedback ? openFeedback : undefined}
-          onSearch={handleOpenCommandPalette} onTour={handleReplayTour}
+          onTour={handleReplayTour}
           onClose={() => setToolsOpen(false)}
         />
       )}

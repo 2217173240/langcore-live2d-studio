@@ -897,8 +897,8 @@ html.pet-transparent-mode #root {
   cursor: pointer;
   background: var(--md-sys-color-surface-container);
 }
-.tool-grid:first-child { grid-template-columns: minmax(0, 1fr) auto; }
-.tool-grid > button:is(.tool-search, [aria-pressed=true]), .tool-grid > :is(button,label):hover,
+.studio-tools h3:first-child { margin-top: 0; }
+.tool-grid > button[aria-pressed=true], .tool-grid > :is(button,label):hover,
 .tool-links a:hover {
   color: var(--md-sys-color-on-primary-container);
   background: var(--md-sys-color-primary-container);
@@ -910,7 +910,7 @@ html.pet-transparent-mode #root {
 .tool-grid svg, .tool-links svg { width: 17px; height: 17px; flex: none; color: var(--md-sys-color-primary); }
 .tool-grid label > svg:last-of-type { width: 14px; margin-inline-start: auto; }
 .tool-grid select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
-.tool-links { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.tool-links { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .tool-links a { justify-content: center; flex-direction: column; gap: 4px; font-size: 11px; padding: 8px 0; }
 @media (max-width: 1023px) {
   .studio-more { height: 44px; padding: 0; }

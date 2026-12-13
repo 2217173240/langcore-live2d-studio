@@ -5,7 +5,7 @@ import weChatContact from '../../docs/wechat-contact.jpg';
 import { useModalDialog } from '../hooks/useModalDialog';
 import {
   Camera, Check, ChevronDown, CircleHelp, Copy, Download, ExternalLink, EyeOff, Globe, Grid3X3, Layers, Link2,
-  Moon, Music2, Ribbon, Search, SquareDashedMousePointer, Sun, Upload, Users, X,
+  Moon, Music2, Ribbon, Sun, Upload, Users, X,
 } from 'lucide-react';
 import { LOCALES, useI18n, type Locale } from '../i18n/translations';
 import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
@@ -16,7 +16,7 @@ import { Md3BackdropSelect } from './Md3BackdropSelect';
 import type { MusicChoice } from './OptionMenu';
 import {
   BilibiliLogoIcon, BILIBILI_URL, DiscordLogoIcon, DISCORD_URL, GitHubLogoIcon,
-  GITHUB_REPO_URL, productUrl, QQLogoIcon, QQ_GROUP_URL, XLogoIcon, X_POST_URL,
+  GITHUB_REPO_URL, QQ_GROUP_URL, XLogoIcon, X_POST_URL,
 } from './BrandLinkWithGuide';
 
 interface Props {
@@ -38,15 +38,12 @@ interface Props {
   onUploadMusic: () => void;
   onCast: () => void;
   onAccessories: () => void;
-  feedbackLabel: string;
-  onFeedback?: () => void;
   onShare: () => void;
   onSnapshot: () => void;
   onExport: () => void;
   onImport: () => void;
   onTheme: () => void;
   onHide: () => void;
-  onSearch: () => void;
   onTour: () => void;
   onClose: () => void;
 }
@@ -161,17 +158,10 @@ export function StudioTools(p: Props) {
     [GITHUB_REPO_URL, 'GitHub', t.githubTooltip, <GitHubLogoIcon />],
     [BILIBILI_URL, 'Bilibili', t.biliTooltip, <BilibiliLogoIcon />],
     [X_POST_URL, 'X', t.xPostTooltip, <XLogoIcon />],
-    [QQ_GROUP_URL, 'QQ', t.qqTooltip, <QQLogoIcon />],
     [DISCORD_URL, 'Discord', t.discordTooltip, <DiscordLogoIcon />],
   ] as const;
   return (
     <Panel title={t.moreTools} onClose={p.onClose}>
-      <div className="tool-grid">
-        <button type="button" className="tool-search" onClick={() => run(p.onSearch)}>
-          <Search />{t.commandPalette}
-        </button>
-        <button type="button" onClick={() => run(p.onTour)}><CircleHelp />{t.tourReplay}</button>
-      </div>
       {p.mobile && <>
         <h3>{t.tourStageTitle}</h3>
         <div className="tool-grid">
@@ -216,17 +206,14 @@ export function StudioTools(p: Props) {
           </label>
         </div>
       </>}
-      <h3>{t.saveAndShare}</h3>
+      <h3>{p.mobile ? t.saveAndShare : t.manageLooks}</h3>
       <div className="tool-grid">
-        <button type="button" onClick={() => run(p.onSnapshot)}><Camera />{t.snapshot} · PNG</button>
-        <button type="button" onClick={() => run(p.onShare)}><Link2 />{t.shareLink}</button>
+        {p.mobile && <>
+          <button type="button" onClick={() => run(p.onSnapshot)}><Camera />{t.snapshot} · PNG</button>
+          <button type="button" onClick={() => run(p.onShare)}><Link2 />{t.shareLink}</button>
+        </>}
         <button type="button" onClick={() => run(p.onExport)}><Download />{t.exportLook}</button>
         <button type="button" onClick={() => run(p.onImport)}><Upload />{t.importLook}</button>
-        {p.onFeedback && (
-          <button type="button" className="col-span-full" onClick={() => run(p.onFeedback!)}>
-            <SquareDashedMousePointer />{p.feedbackLabel}
-          </button>
-        )}
       </div>
       <p className="text-xs mt-2 text-[var(--md-sys-color-on-surface-variant)]">{t.lookHint}</p>
       <h3>{t.displaySettings}</h3>
@@ -242,6 +229,7 @@ export function StudioTools(p: Props) {
           <Grid3X3 />{t.wireframe}
         </button>
         <button type="button" onClick={() => run(p.onHide)}><EyeOff />{t.hideChrome}</button>
+        <button type="button" className="col-span-full" onClick={() => run(p.onTour)}><CircleHelp />{t.tourReplay}</button>
       </div>
       <h3>{t.communityLinks} {p.online && <span className="font-normal"> · {p.online}</span>}</h3>
       <div className="tool-links">
@@ -250,12 +238,6 @@ export function StudioTools(p: Props) {
             {icon}{name}
           </a>
         ))}
-      </div>
-      <div className="mt-3 flex flex-wrap justify-between gap-x-3 text-xs text-[var(--md-sys-color-primary)]">
-        <a className="py-2 underline-offset-4 hover:underline" target="_blank" rel="noopener noreferrer"
-          href={productUrl(locale, 'guide_cta')} title={t.guideDesc}>{t.guideTitle} ↗</a>
-        <a className="py-2 underline-offset-4 hover:underline" target="_blank" rel="noopener noreferrer"
-          href={QQ_GROUP_URL}>{t.qqSupportTitle} ↗</a>
       </div>
     </Panel>
   );
