@@ -278,25 +278,30 @@ async function resolveRefShaFromResponse(
           break;
         }
         if (!value || value.byteLength === 0) continue;
-        totalBytes += value.byteLength;
-        if (totalBytes > maxBytes) {
+        const remaining = maxBytes - totalBytes;
+        const exceedsBudget = value.byteLength > remaining;
+        const slice = exceedsBudget ? value.subarray(0, Math.max(0, remaining)) : value;
+        totalBytes += slice.byteLength;
+        if (slice.byteLength > 0) {
+          pending = concatBytes(pending, slice);
+          const scanned = scanGitUploadPackPktLines(pending, ref, state);
+          if (scanned.malformed) {
+            return { ok: false };
+          }
+          state = {
+            peeledTagSha: scanned.peeledTagSha,
+            tagSha: scanned.tagSha,
+            sawValidHeader: scanned.sawValidHeader,
+          };
+          if (scanned.consumedBytes > 0) {
+            pending = pending.subarray(scanned.consumedBytes);
+          }
+          if (scanned.branchSha) {
+            return scanned.sawValidHeader ? { ok: true, sha: scanned.branchSha } : { ok: false };
+          }
+        }
+        if (exceedsBudget) {
           return { ok: false };
-        }
-        pending = concatBytes(pending, value);
-        const scanned = scanGitUploadPackPktLines(pending, ref, state);
-        if (scanned.malformed) {
-          return { ok: false };
-        }
-        state = {
-          peeledTagSha: scanned.peeledTagSha,
-          tagSha: scanned.tagSha,
-          sawValidHeader: scanned.sawValidHeader,
-        };
-        if (scanned.consumedBytes > 0) {
-          pending = pending.subarray(scanned.consumedBytes);
-        }
-        if (scanned.branchSha) {
-          return scanned.sawValidHeader ? { ok: true, sha: scanned.branchSha } : { ok: false };
         }
       }
     } finally {
@@ -312,11 +317,14 @@ async function resolveRefShaFromResponse(
   }
 
   const buffer = await response.arrayBuffer();
-  if (buffer.byteLength > maxBytes) return { ok: false };
-  const scanned = scanGitUploadPackPktLines(new Uint8Array(buffer), ref);
+  const safeMaxBytes = Math.max(0, maxBytes);
+  const exceedsBudget = buffer.byteLength > safeMaxBytes;
+  const bytes = exceedsBudget ? new Uint8Array(buffer, 0, safeMaxBytes) : new Uint8Array(buffer);
+  const scanned = scanGitUploadPackPktLines(bytes, ref);
   if (scanned.malformed || !scanned.sawValidHeader) return { ok: false };
-  if (!scanned.branchSha && scanned.consumedBytes !== buffer.byteLength) return { ok: false };
-  return { ok: true, sha: scanned.branchSha ?? scanned.peeledTagSha ?? scanned.tagSha };
+  if (scanned.branchSha) return { ok: true, sha: scanned.branchSha };
+  if (exceedsBudget || scanned.consumedBytes !== bytes.byteLength) return { ok: false };
+  return { ok: true, sha: scanned.peeledTagSha ?? scanned.tagSha };
 }
 
 function hasHardenedGitHubRefHeaders(response: Response): boolean {

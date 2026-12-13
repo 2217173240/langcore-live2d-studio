@@ -146,6 +146,15 @@ export function deriveRigCapabilities(
   };
 }
 
+export interface RemoteRigRebindConfig {
+  readonly owner: string;
+  readonly repo: string;
+  /** Original floating ref from the package spec (e.g. `main`). */
+  readonly floatingRef: string;
+  /** Selected repo-root CDN URL to rebind matching absolute URLs onto (e.g. `https://cdn.jsdelivr.net/gh/o/r@<sha>`). */
+  readonly targetRepoBaseUrl: string;
+}
+
 export interface ParseRigOptions {
   /** When loading a remote GitHub character rig, resolves relative part paths against this HTTPS CDN base URL. */
   assetBaseUrl?: string;
@@ -154,16 +163,70 @@ export interface ParseRigOptions {
   /** Maximum canvas width/height allowed. */
   maxCanvasDim?: number;
   /**
-   * When true (used for floating remote git refs like `main`), tags relative part URLs with
-   * `?v=<contentHash>` so browser HTTP/memory caches never pair an updated `rig.json` with stale
-   * PNGs from an earlier commit on the same branch.
+   * When true (used for floating remote git refs like `main`), tags relative part URLs (and
+   * rebound same-repo floating URLs) with `?v=<contentHash>` so browser HTTP/memory caches never
+   * pair an updated `rig.json` with stale PNGs from an earlier commit on the same branch.
    */
   cacheTagByRigHash?: boolean;
+  /** Rebinds absolute GitHub CDN URLs targeting the same repo's current floating ref to the resolved SHA/mirror. */
+  rebindSameRepoFloatingUrls?: RemoteRigRebindConfig;
 }
 
 const REMOTE_SAFE_PART_PATH_RE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.(?:png|webp)$/i;
 
-function resolveRemotePartSrc(rawSrc: string, assetBaseUrl: string): string {
+function isAllowedGitHubCdnOriginBase(rawUrl: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  return (
+    parsed.hostname === 'raw.githubusercontent.com' ||
+    (parsed.hostname === 'cdn.jsdelivr.net' && parsed.pathname.startsWith('/gh/'))
+  );
+}
+
+function rebindSameRepoFloatingUrl(parsed: URL, cfg: RemoteRigRebindConfig): string | null {
+  const targetRoot = cfg.targetRepoBaseUrl.replace(/\/+$/, '');
+  if (!cfg.floatingRef || !isAllowedGitHubCdnOriginBase(targetRoot)) return null;
+  const ownerLower = cfg.owner.toLowerCase();
+  const repoLower = cfg.repo.toLowerCase();
+  const refPrefix = `${cfg.floatingRef}/`;
+
+  let relPath: string | null = null;
+  if (parsed.hostname === 'raw.githubusercontent.com') {
+    const repoPrefix = `/${ownerLower}/${repoLower}/`;
+    if (parsed.pathname.slice(0, repoPrefix.length).toLowerCase() === repoPrefix) {
+      const rest = parsed.pathname.slice(repoPrefix.length);
+      if (rest.startsWith(refPrefix)) {
+        relPath = rest.slice(refPrefix.length);
+      } else if (rest.startsWith(`refs/heads/${refPrefix}`)) {
+        relPath = rest.slice(`refs/heads/${refPrefix}`.length);
+      } else if (rest.startsWith(`refs/tags/${refPrefix}`)) {
+        relPath = rest.slice(`refs/tags/${refPrefix}`.length);
+      }
+    }
+  } else if (parsed.hostname === 'cdn.jsdelivr.net') {
+    const repoPrefix = `/gh/${ownerLower}/${repoLower}@`;
+    if (parsed.pathname.slice(0, repoPrefix.length).toLowerCase() === repoPrefix) {
+      const rest = parsed.pathname.slice(repoPrefix.length);
+      if (rest.startsWith(refPrefix)) {
+        relPath = rest.slice(refPrefix.length);
+      }
+    }
+  }
+
+  if (!relPath || relPath.startsWith('/') || relPath.includes('//')) return null;
+  return `${targetRoot}/${relPath}`;
+}
+
+function resolveRemotePartSrc(
+  rawSrc: string,
+  assetBaseUrl: string,
+  rebind?: RemoteRigRebindConfig
+): string {
   const trimmed = rawSrc.trim();
   if (trimmed.includes('..') || trimmed.includes('\\')) {
     throw new Error(`Unsafe remote part path: "${rawSrc}"`);
@@ -180,6 +243,10 @@ function resolveRemotePartSrc(rawSrc: string, assetBaseUrl: string): string {
       (parsed.hostname === 'cdn.jsdelivr.net' && parsed.pathname.startsWith('/gh/'));
     if (parsed.protocol !== 'https:' || !allowedHost || !/\.(?:png|webp)$/i.test(parsed.pathname)) {
       throw new Error(`Disallowed remote part URL: "${rawSrc}"`);
+    }
+    if (rebind) {
+      const rebound = rebindSameRepoFloatingUrl(parsed, rebind);
+      if (rebound) return rebound;
     }
     return trimmed;
   }
@@ -275,7 +342,7 @@ export function parseRigManifest(
     const meshRows = Math.max(1, Math.round(asNumber(entry.meshRows, `parts[${idx}].meshRows`)));
     const rawPartSrc = asString(entry.src, `parts[${idx}].src`);
     const src = options?.assetBaseUrl
-      ? resolveRemotePartSrc(rawPartSrc, options.assetBaseUrl)
+      ? resolveRemotePartSrc(rawPartSrc, options.assetBaseUrl, options.rebindSameRepoFloatingUrls)
       : rawPartSrc;
 
     if (!isRecord(entry.bounds)) {
@@ -377,8 +444,14 @@ export function parseRigManifest(
 
   if (options?.cacheTagByRigHash && options.assetBaseUrl) {
     const normalizedBase = `${options.assetBaseUrl.replace(/\/+$/, '')}/`;
+    const normalizedRepoBase = options.rebindSameRepoFloatingUrls?.targetRepoBaseUrl
+      ? `${options.rebindSameRepoFloatingUrls.targetRepoBaseUrl.replace(/\/+$/, '')}/`
+      : null;
     for (const part of parts) {
-      if (part.src.startsWith(normalizedBase) && !part.src.includes('?') && !part.src.includes('#')) {
+      const ownedByCurrentRepo =
+        part.src.startsWith(normalizedBase) ||
+        (normalizedRepoBase !== null && part.src.startsWith(normalizedRepoBase));
+      if (ownedByCurrentRepo && !part.src.includes('?') && !part.src.includes('#')) {
         part.src = `${part.src}?v=${contentHash}`;
       }
     }

@@ -366,6 +366,9 @@ export function parseRemoteCharacterPack(
       fallbackAssetBaseUrl: fullFallbackAssetBaseUrl,
       fallbackRigUrl,
       isFloatingRef: !isPinnedGitRef(opts.fetchRef ?? opts.repo.ref),
+      floatingSourceRef: !isPinnedGitRef(opts.repo.ref) ? opts.repo.ref : undefined,
+      repoBaseUrl: assetRoot,
+      fallbackRepoBaseUrl: fullFallbackAssetBaseUrl ? fallbackAssetRoot : undefined,
     },
   };
 }
@@ -403,11 +406,13 @@ async function fetchJsonWithFallback(
 
 async function fetchTextWithFallback(
   urls: readonly string[],
-  fetchImpl: typeof fetch
+  fetchImpl: typeof fetch,
+  cacheMode?: RequestCache
 ): Promise<string | null> {
   for (const url of urls) {
     try {
-      const res = await fetchImpl(url, { cache: 'no-cache' });
+      const init: RequestInit | undefined = cacheMode ? { cache: cacheMode } : undefined;
+      const res = await fetchImpl(url, init);
       if (!res.ok) continue;
       const text = await res.text();
       if (text.length <= PACKAGE_LIMITS.maxSandboxCodeBytes) return text;
@@ -440,13 +445,13 @@ function extractSameRepoCommitSha(
     const prefix = `/gh/${ownerLower}/${repoLower}@`;
     if (!basePath.toLowerCase().startsWith(prefix)) return null;
     const sha = basePath.slice(prefix.length);
-    return FULL_COMMIT_SHA_RE.test(sha) ? sha.toLowerCase() : null;
+    return FULL_COMMIT_SHA_RE.test(sha) && sha !== GIT_NULL_SHA ? sha.toLowerCase() : null;
   }
   if (parsed.hostname === 'raw.githubusercontent.com') {
     const prefix = `/${ownerLower}/${repoLower}/`;
     if (!basePath.toLowerCase().startsWith(prefix)) return null;
     const sha = basePath.slice(prefix.length);
-    return FULL_COMMIT_SHA_RE.test(sha) ? sha.toLowerCase() : null;
+    return FULL_COMMIT_SHA_RE.test(sha) && sha !== GIT_NULL_SHA ? sha.toLowerCase() : null;
   }
   return null;
 }
@@ -469,7 +474,8 @@ export async function fetchSandboxPluginSource(
   const urls = candidates.filter((u) =>
     isAllowedGitHubCdnUrl(u, ['.html', '.htm', '.js', '.mjs'])
   );
-  const source = await fetchTextWithFallback(urls, fetchImpl);
+  const cacheMode: RequestCache | undefined = isPinnedGitRef(fetchRepo.ref) ? undefined : 'no-cache';
+  const source = await fetchTextWithFallback(urls, fetchImpl, cacheMode);
   if (source === null) {
     throw new Error(`Failed to fetch sandbox plugin source (${plugin.entryPath})`);
   }

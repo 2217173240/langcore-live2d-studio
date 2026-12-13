@@ -119,7 +119,7 @@ export function scanGitUploadPackPktLines(
     offset += pktLen;
 
     const payload = textDecoder.decode(payloadBytes);
-    if (payload.startsWith('# service=git-upload-pack')) {
+    if (payload.replace(/\r?\n$/, '') === '# service=git-upload-pack') {
       sawValidHeader = true;
       continue;
     }

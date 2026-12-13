@@ -65,6 +65,12 @@ export interface CharacterRemoteSource {
   readonly fallbackRigUrl?: string;
   /** True when loaded from a floating git ref (e.g. `main`) rather than an immutable tag or commit SHA. */
   readonly isFloatingRef?: boolean;
+  /** Original floating branch/ref from the package spec (e.g. `main`), used to rebind same-repo absolute part URLs. */
+  readonly floatingSourceRef?: string;
+  /** Repo-root CDN base URL paired with `assetBaseUrl` (e.g. `https://cdn.jsdelivr.net/gh/owner/repo@<sha>`). */
+  readonly repoBaseUrl?: string;
+  /** Repo-root CDN base URL paired with `fallbackAssetBaseUrl`. */
+  readonly fallbackRepoBaseUrl?: string;
 }
 
 export interface CharacterPack {

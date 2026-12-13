@@ -312,21 +312,37 @@ test('fetchSandboxPluginSource prefers the winning langcore origin without widen
   assert.equal(src2, '<div>safe</div>');
   assert.deepEqual(tamperedSeen, [rawUrl]);
 
-  // Resolved commit SHA in entryUrl is preserved (same owner/repo/entryPath) with same-SHA fallback
+  // Resolved commit SHA in entryUrl is preserved (same owner/repo/entryPath) with same-SHA fallback and immutable caching
   const sha = 'd5506dd15d5e73f082bee0e72df55003c9ad25ee';
   const jsdShaUrl = `https://cdn.jsdelivr.net/gh/cyxc1124/p-demo@${sha}/plugins/a/index.html`;
   const rawShaUrl = `https://raw.githubusercontent.com/cyxc1124/p-demo/${sha}/plugins/a/index.html`;
   const shaSeen = [];
   const src3 = await fetchSandboxPluginSource(
     { ...basePlugin, entryUrl: jsdShaUrl },
-    async (url) => {
-      shaSeen.push(String(url));
+    async (url, init) => {
+      shaSeen.push({ url: String(url), cache: init?.cache });
       if (String(url) === rawShaUrl) return { ok: true, status: 200, text: async () => '<div>sha-fallback</div>' };
       return { ok: false, status: 503 };
     }
   );
   assert.equal(src3, '<div>sha-fallback</div>');
-  assert.deepEqual(shaSeen, [jsdShaUrl, rawShaUrl]);
+  assert.deepEqual(shaSeen, [
+    { url: jsdShaUrl, cache: undefined },
+    { url: rawShaUrl, cache: undefined },
+  ]);
+
+  // Git null OID (40 zeroes) in entryUrl is rejected and falls back to floating repoSpec with no-cache
+  const nullOidSeen = [];
+  const srcNull = await fetchSandboxPluginSource(
+    { ...basePlugin, entryUrl: `https://cdn.jsdelivr.net/gh/cyxc1124/p-demo@${'0'.repeat(40)}/plugins/a/index.html` },
+    async (url, init) => {
+      nullOidSeen.push({ url: String(url), cache: init?.cache });
+      if (String(url) === rawUrl) return { ok: true, status: 200, text: async () => '<div>null-safe</div>' };
+      return { ok: false, status: 404 };
+    }
+  );
+  assert.equal(srcNull, '<div>null-safe</div>');
+  assert.deepEqual(nullOidSeen, [{ url: rawUrl, cache: 'no-cache' }]);
 
   // A SHA entryUrl pointing to a DIFFERENT repo is rejected and falls back to plugin.repoSpec
   const otherRepoSeen = [];

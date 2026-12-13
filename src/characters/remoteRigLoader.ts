@@ -1,11 +1,32 @@
+import { parseGitHubRepoSpec } from '../accessories/githubAccessoryRepo.ts';
 import { PACKAGE_LIMITS } from '../packages/packageProtocol.ts';
-import { parseRigManifest, type ParseRigOptions } from './parseRig.ts';
+import {
+  parseRigManifest,
+  type ParseRigOptions,
+  type RemoteRigRebindConfig,
+} from './parseRig.ts';
 import type { CharacterPack, ParsedRigManifest } from './types.ts';
 
 export interface RigLoadAttemptSource {
   readonly rigUrl: string;
   readonly parseOptions?: ParseRigOptions;
   readonly fetchCache?: RequestCache;
+}
+
+function buildRebindConfig(
+  repoSpec: string,
+  floatingSourceRef: string | undefined,
+  targetRepoBaseUrl: string | undefined
+): RemoteRigRebindConfig | undefined {
+  if (!floatingSourceRef || !targetRepoBaseUrl) return undefined;
+  const parsed = parseGitHubRepoSpec(repoSpec);
+  if (!parsed) return undefined;
+  return {
+    owner: parsed.owner,
+    repo: parsed.repo,
+    floatingRef: floatingSourceRef,
+    targetRepoBaseUrl,
+  };
 }
 
 /**
@@ -20,6 +41,11 @@ export function buildRigLoadSources(pack: CharacterPack): RigLoadAttemptSource[]
   }
   const isFloating = Boolean(remote.isFloatingRef);
   const fetchCache: RequestCache | undefined = isFloating ? 'no-cache' : undefined;
+  const primaryRebind = buildRebindConfig(
+    remote.repoSpec,
+    remote.floatingSourceRef,
+    remote.repoBaseUrl
+  );
   const sources: RigLoadAttemptSource[] = [
     {
       rigUrl: pack.rigUrl,
@@ -29,6 +55,7 @@ export function buildRigLoadSources(pack: CharacterPack): RigLoadAttemptSource[]
         maxParts: PACKAGE_LIMITS.maxRemoteRigParts,
         maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
         cacheTagByRigHash: isFloating,
+        rebindSameRepoFloatingUrls: primaryRebind,
       },
     },
   ];
@@ -37,6 +64,11 @@ export function buildRigLoadSources(pack: CharacterPack): RigLoadAttemptSource[]
     Boolean(remote.fallbackAssetBaseUrl) &&
     (remote.fallbackAssetBaseUrl !== remote.assetBaseUrl || fallbackRigUrl !== pack.rigUrl);
   if (hasDistinctFallback && remote.fallbackAssetBaseUrl) {
+    const fallbackRebind = buildRebindConfig(
+      remote.repoSpec,
+      remote.floatingSourceRef,
+      remote.fallbackRepoBaseUrl
+    );
     sources.push({
       rigUrl: fallbackRigUrl,
       fetchCache,
@@ -45,6 +77,7 @@ export function buildRigLoadSources(pack: CharacterPack): RigLoadAttemptSource[]
         maxParts: PACKAGE_LIMITS.maxRemoteRigParts,
         maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
         cacheTagByRigHash: isFloating,
+        rebindSameRepoFloatingUrls: fallbackRebind,
       },
     });
   }
@@ -59,12 +92,28 @@ function isDeterministicRendererError(err: unknown): boolean {
   return err instanceof Error && /Mesh exceeds the WebGL index limit/i.test(err.message);
 }
 
+function combineLoadErrors(errors: readonly unknown[]): unknown {
+  if (errors.length === 0) {
+    return new Error('No rig load sources available');
+  }
+  if (errors.length === 1) {
+    return errors[0];
+  }
+  const primaryMsg = formatErrorMessage(errors[0]);
+  const fallbackMsg = formatErrorMessage(errors[errors.length - 1]);
+  if (fallbackMsg === primaryMsg) {
+    return errors[0];
+  }
+  return new Error(`${primaryMsg} (fallback failed: ${fallbackMsg})`);
+}
+
 /**
  * Fetches `rig.json`, parses it, optionally augments/transforms it, and uploads it into a renderer,
  * retrying the paired fallback CDN origin only on fetch/decode or texture load failures.
- * Deterministic `parseRigManifest` / `prepareManifest` / mesh-limit errors are rethrown immediately
- * so invalid manifests never silently fall back to an older cached CDN snapshot or have their
- * error overwritten by a fallback network error.
+ * Deterministic `parseRigManifest` / `prepareManifest` / mesh-limit errors on the primary source
+ * rethrow immediately so invalid manifests never silently fall back to an older cached CDN snapshot;
+ * when a fallback source hits a deterministic error after a primary failure, both errors are combined
+ * so the primary failure is preserved.
  */
 export async function loadCharacterRigWithFallback<
   TManifest extends ParsedRigManifest = ParsedRigManifest,
@@ -81,6 +130,9 @@ export async function loadCharacterRigWithFallback<
   const sources = buildRigLoadSources(pack);
   let lastRawJson: { url: string; json: unknown } | null = null;
   const errors: unknown[] = [];
+
+  const buildDeterministicError = (err: unknown): unknown =>
+    errors.length === 0 ? err : combineLoadErrors([...errors, err]);
 
   for (let i = 0; i < sources.length; i++) {
     if (isAborted()) return null;
@@ -107,8 +159,14 @@ export async function loadCharacterRigWithFallback<
     }
     if (isAborted()) return null;
 
-    // 2. Deterministic rig parsing & validation — throw immediately without switching CDNs
-    const baseData = parseRigManifest(rawJson, pack.id, source.parseOptions);
+    // 2. Deterministic rig parsing & validation — never fall back on primary, preserve primary error on fallback
+    let baseData: ParsedRigManifest;
+    try {
+      baseData = parseRigManifest(rawJson, pack.id, source.parseOptions);
+    } catch (err) {
+      throw buildDeterministicError(err);
+    }
+
     let manifest: TManifest;
     try {
       manifest = prepareManifest
@@ -116,7 +174,7 @@ export async function loadCharacterRigWithFallback<
         : (baseData as TManifest);
     } catch (err) {
       if (isAborted()) return null;
-      throw err;
+      throw buildDeterministicError(err);
     }
     if (isAborted()) return null;
 
@@ -125,7 +183,7 @@ export async function loadCharacterRigWithFallback<
       await loadIntoRenderer(manifest);
     } catch (err) {
       if (isAborted()) return null;
-      if (isDeterministicRendererError(err)) throw err;
+      if (isDeterministicRendererError(err)) throw buildDeterministicError(err);
       errors.push(err);
       continue;
     }
@@ -134,16 +192,5 @@ export async function loadCharacterRigWithFallback<
     return { baseData, manifest };
   }
 
-  if (errors.length === 0) {
-    throw new Error('No rig load sources available');
-  }
-  if (errors.length === 1) {
-    throw errors[0];
-  }
-  const primaryMsg = formatErrorMessage(errors[0]);
-  const fallbackMsg = formatErrorMessage(errors[errors.length - 1]);
-  if (fallbackMsg === primaryMsg) {
-    throw errors[0];
-  }
-  throw new Error(`${primaryMsg} (fallback failed: ${fallbackMsg})`);
+  throw combineLoadErrors(errors);
 }

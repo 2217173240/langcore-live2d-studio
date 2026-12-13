@@ -17,6 +17,7 @@ import {
   parseGitUploadPackRefSha,
 } from '../server/githubRefCore.ts';
 import { handleGitHubRef, handleStarHistory } from '../server/presence.ts';
+import { presenceDevPlugin } from '../server/presenceDevPlugin.ts';
 import {
   PRESENCE_ID_KEY,
   PRESENCE_ID_PATTERN,
@@ -517,6 +518,13 @@ test('githubRefCore validates queries, normalizes cache URLs, and parses UTF-8 G
   assert.equal(parseGitUploadPackRefSha(adv, 'light'), lightTagSha);
   assert.equal(parseGitUploadPackRefSha(adv, 'missing'), null);
   assert.equal(parseGitUploadPackRefSha('0000not-a-git-pack', 'main'), null);
+  assert.equal(
+    parseGitUploadPackRefSha(
+      concatPkts([pktLine('# service=git-upload-pack-evil\n'), '0000', pktLine(`${mainSha} refs/heads/main\n`), '0000']),
+      'main'
+    ),
+    null
+  );
 
   // Git null OID (40 zeroes) must never be treated as a valid commit SHA
   const nullAdv = concatPkts([
@@ -678,4 +686,206 @@ test('handleGitHubRef caches resolved SHAs, short-circuits large streams on bran
   });
   assert.equal(slowRes.status, 502);
   assert.equal(timedOut, true);
+});
+
+test('handleGitHubRef scans in-budget prefix of oversized single chunks before failing with 502', async () => {
+  const mainSha = 'd5506dd15d5e73f082bee0e72df55003c9ad25ee';
+  const fillerPkts = Array.from({ length: 40 }, (_, i) =>
+    pktLine(`${'b'.repeat(40)} refs/pull/${i}/head\n`)
+  );
+  const url = new URL('https://studio.workers.dev/api/github-ref?owner=cyxc1124&repo=miao&ref=main');
+
+  // 1. Single oversized chunk where refs/heads/main completes inside maxBytes -> 200 OK + cancel stream
+  const branchFirstPayload = concatPkts([
+    pktLine('# service=git-upload-pack\n'),
+    '0000',
+    pktLine(`${mainSha} HEAD\0symref=HEAD:refs/heads/main\n`),
+    pktLine(`${mainSha} refs/heads/main\n`),
+    ...fillerPkts,
+    '0000',
+  ]);
+  const maxBytes = 256;
+  assert.ok(branchFirstPayload.byteLength > maxBytes);
+
+  let canceledCoalesced = false;
+  let sentCoalesced = false;
+  const coalescedStream = new ReadableStream({
+    pull(controller) {
+      if (!sentCoalesced) {
+        sentCoalesced = true;
+        controller.enqueue(branchFirstPayload);
+      } else {
+        controller.enqueue(pktLine(`${'c'.repeat(40)} refs/pull/999/head\n`));
+      }
+    },
+    cancel() {
+      canceledCoalesced = true;
+    },
+  });
+  const coalescedRes = await handleGitHubRef(new Request(url), url, {
+    cacheStorage: null,
+    maxBytes,
+    fetchImpl: async () =>
+      new Response(coalescedStream, {
+        status: 200,
+        headers: { 'content-type': 'application/x-git-upload-pack-advertisement' },
+      }),
+  });
+  assert.equal(coalescedRes.status, 200);
+  assert.equal((await coalescedRes.json()).sha, mainSha);
+  assert.equal(canceledCoalesced, true);
+
+  // 2. Branch spanning chunk 1 + in-budget prefix of oversized chunk 2 -> 200 OK + cancel stream
+  let canceledSplit = false;
+  let splitPhase = 0;
+  const splitStream = new ReadableStream({
+    pull(controller) {
+      if (splitPhase === 0) {
+        controller.enqueue(branchFirstPayload.subarray(0, 120));
+      } else if (splitPhase === 1) {
+        controller.enqueue(branchFirstPayload.subarray(120));
+      } else {
+        controller.enqueue(pktLine(`${'d'.repeat(40)} refs/pull/1000/head\n`));
+      }
+      splitPhase += 1;
+    },
+    cancel() {
+      canceledSplit = true;
+    },
+  });
+  const splitRes = await handleGitHubRef(new Request(url), url, {
+    cacheStorage: null,
+    maxBytes,
+    fetchImpl: async () =>
+      new Response(splitStream, {
+        status: 200,
+        headers: { 'content-type': 'application/x-git-upload-pack-advertisement' },
+      }),
+  });
+  assert.equal(splitRes.status, 200);
+  assert.equal((await splitRes.json()).sha, mainSha);
+  assert.equal(canceledSplit, true);
+
+  // 3. Single oversized chunk where refs/heads/main lies AFTER maxBytes -> 502 + cancel stream
+  const branchLatePayload = concatPkts([
+    pktLine('# service=git-upload-pack\n'),
+    '0000',
+    ...fillerPkts,
+    pktLine(`${mainSha} refs/heads/main\n`),
+    '0000',
+  ]);
+  let canceledLate = false;
+  let sentLate = false;
+  const lateStream = new ReadableStream({
+    pull(controller) {
+      if (!sentLate) {
+        sentLate = true;
+        controller.enqueue(branchLatePayload);
+      } else {
+        controller.enqueue(pktLine(`${'e'.repeat(40)} refs/pull/1001/head\n`));
+      }
+    },
+    cancel() {
+      canceledLate = true;
+    },
+  });
+  const lateRes = await handleGitHubRef(new Request(url), url, {
+    cacheStorage: null,
+    maxBytes,
+    fetchImpl: async () =>
+      new Response(lateStream, {
+        status: 200,
+        headers: { 'content-type': 'application/x-git-upload-pack-advertisement' },
+      }),
+  });
+  assert.equal(lateRes.status, 502);
+  assert.equal(canceledLate, true);
+
+  // 4. Non-streaming arrayBuffer() fallback also accepts branch within maxBytes prefix and rejects late branch
+  const nonStreamOk = await handleGitHubRef(new Request(url), url, {
+    cacheStorage: null,
+    maxBytes,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/x-git-upload-pack-advertisement' }),
+      body: null,
+      arrayBuffer: async () => branchFirstPayload.buffer.slice(0),
+    }),
+  });
+  assert.equal(nonStreamOk.status, 200);
+  assert.equal((await nonStreamOk.json()).sha, mainSha);
+
+  const nonStreamLate = await handleGitHubRef(new Request(url), url, {
+    cacheStorage: null,
+    maxBytes,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/x-git-upload-pack-advertisement' }),
+      body: null,
+      arrayBuffer: async () => branchLatePayload.buffer.slice(0),
+    }),
+  });
+  assert.equal(nonStreamLate.status, 502);
+});
+
+test('presenceDevPlugin /api/github-ref middleware rejects subpaths and protocol-relative URLs', async () => {
+  const plugin = presenceDevPlugin();
+  const routes = new Map();
+  const fakeServer = {
+    middlewares: {
+      use(route, handler) {
+        routes.set(route, handler);
+      },
+    },
+  };
+  plugin.configureServer(fakeServer);
+  const handler = routes.get('/api/github-ref');
+  assert.equal(typeof handler, 'function');
+
+  // Protocol-relative URL (`GET /api/github-ref//evil.example?...`) must pass through to next()
+  let nextCalledForProtoRel = false;
+  handler(
+    { url: '//evil.example?owner=cyxc1124&repo=miao', method: 'GET' },
+    { statusCode: 200, headersSent: false, setHeader() {}, end() { assert.fail('must not handle //evil.example'); } },
+    () => {
+      nextCalledForProtoRel = true;
+    }
+  );
+  assert.equal(nextCalledForProtoRel, true);
+
+  // Subpath (`GET /api/github-ref/extra`) must pass through to next()
+  let nextCalledForSubpath = false;
+  handler(
+    { url: '/extra?owner=cyxc1124&repo=miao', method: 'GET' },
+    { statusCode: 200, headersSent: false, setHeader() {}, end() { assert.fail('must not handle subpath'); } },
+    () => {
+      nextCalledForSubpath = true;
+    }
+  );
+  assert.equal(nextCalledForSubpath, true);
+
+  // Exact root with invalid query is handled and returns 400 without calling next()
+  const handled = await new Promise((resolve) => {
+    const headers = new Map();
+    const res = {
+      statusCode: 200,
+      headersSent: false,
+      writableEnded: false,
+      destroyed: false,
+      setHeader(k, v) {
+        headers.set(k.toLowerCase(), v);
+      },
+      end(body) {
+        res.writableEnded = true;
+        resolve({ status: res.statusCode, headers, body: body ? body.toString('utf8') : '' });
+      },
+    };
+    handler({ url: '/?owner=bad/owner&repo=miao', method: 'GET' }, res, () => {
+      assert.fail('must not call next() for exact /api/github-ref root');
+    });
+  });
+  assert.equal(handled.status, 400);
+  assert.equal(handled.headers.get('cache-control'), 'no-store');
 });

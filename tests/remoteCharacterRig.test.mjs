@@ -362,4 +362,198 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
       }),
     /Failed to load arm_R\.png: HTTP 429 \(fallback failed: HTTP 404\)/
   );
+
+  // When primary fails transiently (503) and fallback hits a deterministic validation/prepare/mesh error, preserve primary 503
+  await assert.rejects(
+    () =>
+      loadCharacterRigWithFallback({
+        pack,
+        fetchImpl: async (url) => {
+          if (String(url) === `${rawBase}/characters/oc/rig.json`) {
+            return { ok: false, status: 503 };
+          }
+          return { ok: true, status: 200, json: async () => invalidRig };
+        },
+        loadIntoRenderer: async () => {},
+      }),
+    /HTTP 503 \(fallback failed: .*canvas dimensions exceed limit/i
+  );
+
+  await assert.rejects(
+    () =>
+      loadCharacterRigWithFallback({
+        pack,
+        fetchImpl: async (url) => {
+          if (String(url) === `${rawBase}/characters/oc/rig.json`) {
+            return { ok: false, status: 503 };
+          }
+          return { ok: true, status: 200, json: async () => jsdRig };
+        },
+        prepareManifest: async () => {
+          throw new Error('deterministic prepare failure');
+        },
+        loadIntoRenderer: async () => {},
+      }),
+    /HTTP 503 \(fallback failed: deterministic prepare failure\)/
+  );
+
+  await assert.rejects(
+    () =>
+      loadCharacterRigWithFallback({
+        pack,
+        fetchImpl: async (url) => {
+          if (String(url) === `${rawBase}/characters/oc/rig.json`) {
+            return { ok: false, status: 503 };
+          }
+          return { ok: true, status: 200, json: async () => jsdRig };
+        },
+        loadIntoRenderer: async () => {
+          throw new Error('Mesh exceeds the WebGL index limit for "face_base"');
+        },
+      }),
+    /HTTP 503 \(fallback failed: Mesh exceeds the WebGL index limit for "face_base"\)/
+  );
+});
+
+test('rebindSameRepoFloatingUrls rebinds same-repo current-floating-ref absolute part URLs across SHA and mirror fallback while preserving pinned and external URLs', async () => {
+  const repo = parseGitHubRepoSpec('cyxc1124/demo');
+  assert.ok(repo);
+  const sha = 'd5506dd15d5e73f082bee0e72df55003c9ad25ee';
+  const jsdShaRoot = `https://cdn.jsdelivr.net/gh/cyxc1124/demo@${sha}`;
+  const rawShaRoot = `https://raw.githubusercontent.com/cyxc1124/demo/${sha}`;
+
+  const resolvedPack = parseRemoteCharacterPack(
+    {
+      schema: 1,
+      id: 'oc',
+      assetBase: '.',
+      rig: 'rig.json',
+      i18n: { en: { name: 'OC' } },
+    },
+    {
+      repo,
+      fetchRef: sha,
+      packPath: 'characters/oc/pack.json',
+      manifestBaseUrl: jsdShaRoot,
+      assetBaseUrl: jsdShaRoot,
+      fallbackAssetBaseUrl: rawShaRoot,
+    }
+  );
+
+  const pinnedUrl = 'https://cdn.jsdelivr.net/gh/cyxc1124/demo@v1.0.0/characters/oc/parts/pinned.png';
+  const otherBranchUrl = 'https://cdn.jsdelivr.net/gh/cyxc1124/demo@main-v2/characters/oc/parts/other_branch.png';
+  const externalUrl = 'https://cdn.jsdelivr.net/gh/other-owner/shared@main/parts/external.png';
+
+  const mixedRig = {
+    ...sampleRig('parts/rel.png'),
+    parts: [
+      { ...sampleRig().parts[0], id: 'rel', src: 'parts/rel.png' },
+      {
+        ...sampleRig().parts[0],
+        id: 'abs_jsd_main',
+        src: 'https://cdn.jsdelivr.net/gh/cyxc1124/demo@main/characters/oc/parts/abs_jsd.png',
+      },
+      {
+        ...sampleRig().parts[0],
+        id: 'abs_raw_main_case',
+        src: 'https://raw.githubusercontent.com/CYXC1124/DEMO/main/shared/abs_raw.png',
+      },
+      {
+        ...sampleRig().parts[0],
+        id: 'abs_raw_refs_heads',
+        src: 'https://raw.githubusercontent.com/cyxc1124/demo/refs/heads/main/shared/abs_refs_heads.png',
+      },
+      { ...sampleRig().parts[0], id: 'pinned_tag', src: pinnedUrl },
+      { ...sampleRig().parts[0], id: 'other_branch', src: otherBranchUrl },
+      { ...sampleRig().parts[0], id: 'external_repo', src: externalUrl },
+    ],
+  };
+
+  // Primary attempt (jsDelivr @<sha>) fails texture load -> fallback attempt (raw /<sha>) succeeds
+  const seenPartsByAttempt = [];
+  const loaded = await loadCharacterRigWithFallback({
+    pack: resolvedPack,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => mixedRig }),
+    loadIntoRenderer: async (manifest) => {
+      seenPartsByAttempt.push(Object.fromEntries(manifest.parts.map((p) => [p.id, p.src])));
+      if (seenPartsByAttempt.length === 1) {
+        throw new Error('Primary jsDelivr failure');
+      }
+    },
+  });
+  assert.ok(loaded);
+  assert.equal(seenPartsByAttempt.length, 2);
+
+  assert.deepEqual(seenPartsByAttempt[0], {
+    rel: `${jsdShaRoot}/characters/oc/parts/rel.png`,
+    abs_jsd_main: `${jsdShaRoot}/characters/oc/parts/abs_jsd.png`,
+    abs_raw_main_case: `${jsdShaRoot}/shared/abs_raw.png`,
+    abs_raw_refs_heads: `${jsdShaRoot}/shared/abs_refs_heads.png`,
+    pinned_tag: pinnedUrl,
+    other_branch: otherBranchUrl,
+    external_repo: externalUrl,
+  });
+
+  assert.deepEqual(seenPartsByAttempt[1], {
+    rel: `${rawShaRoot}/characters/oc/parts/rel.png`,
+    abs_jsd_main: `${rawShaRoot}/characters/oc/parts/abs_jsd.png`,
+    abs_raw_main_case: `${rawShaRoot}/shared/abs_raw.png`,
+    abs_raw_refs_heads: `${rawShaRoot}/shared/abs_refs_heads.png`,
+    pinned_tag: pinnedUrl,
+    other_branch: otherBranchUrl,
+    external_repo: externalUrl,
+  });
+
+  // Unresolved floating static build: rebound same-repo absolute URLs also get ?v=<contentHash>, pinned/external do not
+  const rawMainRoot = 'https://raw.githubusercontent.com/cyxc1124/demo/main';
+  const jsdMainRoot = 'https://cdn.jsdelivr.net/gh/cyxc1124/demo@main';
+  const unresolvedPack = parseRemoteCharacterPack(
+    {
+      schema: 1,
+      id: 'oc',
+      assetBase: '.',
+      rig: 'rig.json',
+      i18n: { en: { name: 'OC' } },
+    },
+    {
+      repo,
+      packPath: 'characters/oc/pack.json',
+      manifestBaseUrl: rawMainRoot,
+      assetBaseUrl: rawMainRoot,
+      fallbackAssetBaseUrl: jsdMainRoot,
+    }
+  );
+  const [primarySource] = buildRigLoadSources(unresolvedPack);
+  const parsedStatic = parseRigManifest(mixedRig, unresolvedPack.id, primarySource.parseOptions);
+  const byId = Object.fromEntries(parsedStatic.parts.map((p) => [p.id, p.src]));
+  const tag = `?v=${parsedStatic.contentHash}`;
+  assert.equal(byId.rel, `${rawMainRoot}/characters/oc/parts/rel.png${tag}`);
+  assert.equal(byId.abs_jsd_main, `${rawMainRoot}/characters/oc/parts/abs_jsd.png${tag}`);
+  assert.equal(byId.abs_raw_main_case, `${rawMainRoot}/shared/abs_raw.png${tag}`);
+  assert.equal(byId.abs_raw_refs_heads, `${rawMainRoot}/shared/abs_refs_heads.png${tag}`);
+  assert.equal(byId.pinned_tag, pinnedUrl);
+  assert.equal(byId.other_branch, otherBranchUrl);
+  assert.equal(byId.external_repo, externalUrl);
+
+  // Floating non-semver tag (e.g. @latest) also rebinds raw /refs/tags/latest/ URLs onto resolved SHA
+  const tagRepo = parseGitHubRepoSpec('cyxc1124/demo@latest');
+  assert.ok(tagRepo);
+  const tagPack = parseRemoteCharacterPack(
+    { schema: 1, id: 'oc', assetBase: '.', rig: 'rig.json', i18n: { en: { name: 'OC' } } },
+    {
+      repo: tagRepo,
+      fetchRef: sha,
+      packPath: 'characters/oc/pack.json',
+      manifestBaseUrl: jsdShaRoot,
+      assetBaseUrl: jsdShaRoot,
+      fallbackAssetBaseUrl: rawShaRoot,
+    }
+  );
+  const [tagSource] = buildRigLoadSources(tagPack);
+  const tagParsed = parseRigManifest(
+    sampleRig('https://raw.githubusercontent.com/cyxc1124/demo/refs/tags/latest/parts/face.png'),
+    tagPack.id,
+    tagSource.parseOptions
+  );
+  assert.equal(tagParsed.parts[0].src, `${jsdShaRoot}/parts/face.png`);
 });

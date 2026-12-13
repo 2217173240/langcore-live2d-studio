@@ -140,9 +140,9 @@ import { evaluateAgentKeyframes, getKeyframesDurationSec } from './engine/agentT
 import type { AgentKeyframe } from './types/agentDriver';
 import {
   ACCESSORY_REPO_STORAGE_KEY,
-  filterLoadableAccessories,
+  inspectLoadableAccessories,
   parseGitHubRepoSpec,
-  probeImageDimensions,
+  probeAccessoryImageWithFallback,
   resolveRepoAccessoryName,
 } from './accessories/githubAccessoryRepo';
 import { ACCESSORY_COPY } from './accessories/accessoryI18n';
@@ -1317,11 +1317,12 @@ export function App() {
           if (resolvedWearable) return resolvedWearable;
           // A deleted / hidden community accessory must never take the whole character down with it.
           const wantedAccessories = wornAccessoriesRef.current;
-          const wearable = await filterLoadableAccessories(wantedAccessories);
+          const { wearable, expiredKeys } = await inspectLoadableAccessories(wantedAccessories, {
+            signal: controller.signal,
+          });
           if (controller.signal.aborted || !rendererRef.current) return wearable;
-          if (wearable.length !== wantedAccessories.length) {
-            const kept = new Set(wearable.map((w) => w.key));
-            const dropped = new Set(wantedAccessories.filter((w) => !kept.has(w.key)).map((w) => w.key));
+          if (expiredKeys.length > 0) {
+            const dropped = new Set(expiredKeys);
             setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
             showToast(accessoryCopyRef.current.expired);
           }
@@ -1427,11 +1428,12 @@ export function App() {
     const controller = new AbortController();
     const wanted = wornAccessoriesRef.current;
     void (async () => {
-      const wearable = await filterLoadableAccessories(wanted);
+      const { wearable, expiredKeys } = await inspectLoadableAccessories(wanted, {
+        signal: controller.signal,
+      });
       if (controller.signal.aborted) return;
-      if (wearable.length !== wanted.length) {
-        const kept = new Set(wearable.map((w) => w.key));
-        const dropped = new Set(wanted.filter((w) => !kept.has(w.key)).map((w) => w.key));
+      if (expiredKeys.length > 0) {
+        const dropped = new Set(expiredKeys);
         setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
         showToast(accessoryCopyRef.current.expired);
         return;
@@ -1529,7 +1531,7 @@ export function App() {
           for (const item of pkg.accessories.slice(0, MAX_WORN_ACCESSORIES)) {
             if (signal?.aborted) return false;
             try {
-              const { width, height } = await probeImageDimensions(item.src);
+              const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src);
               if (signal?.aborted) return false;
               resolved.push({
                 key: item.key,
@@ -1537,7 +1539,7 @@ export function App() {
                 name: resolveRepoAccessoryName(item, localeRef.current),
                 anchor: item.anchor,
                 placement: item.placement,
-                src: item.src,
+                src: resolvedSrc,
                 width: Math.min(width, ACCESSORY_LIMITS.maxDimension),
                 height: Math.min(height, ACCESSORY_LIMITS.maxDimension),
               });

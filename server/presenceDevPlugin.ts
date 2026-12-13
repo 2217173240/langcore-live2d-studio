@@ -1,7 +1,7 @@
 import type { Plugin } from 'vite';
-import { touchPresence } from './presenceCore';
-import { GITHUB_REF_CACHE_SEC } from './githubRefCore';
-import { handleGitHubRef, type StarHistoryCache } from './presence';
+import { touchPresence } from './presenceCore.ts';
+import { GITHUB_REF_CACHE_SEC } from './githubRefCore.ts';
+import { handleGitHubRef, type StarHistoryCache } from './presence.ts';
 
 const DEV_GITHUB_REF_CACHE_MAX = 256;
 
@@ -21,11 +21,12 @@ function createDevTtlCache(): StarHistoryCache {
       });
     },
     async put(request: Request, response: Response) {
+      const body = await response.arrayBuffer();
+      store.delete(request.url);
       if (store.size >= DEV_GITHUB_REF_CACHE_MAX) {
         const oldest = store.keys().next().value;
         if (oldest !== undefined) store.delete(oldest);
       }
-      const body = await response.arrayBuffer();
       store.set(request.url, {
         expiresAt: Date.now() + GITHUB_REF_CACHE_SEC * 1000,
         status: response.status,
@@ -57,8 +58,14 @@ export function presenceDevPlugin(): Plugin {
     ) => void;
   }) => {
     middlewares.use('/api/github-ref', (req, res, next) => {
-      const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
-      if (reqUrl.pathname !== '/' && reqUrl.pathname !== '') {
+      let reqUrl: URL;
+      try {
+        reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+      } catch {
+        next();
+        return;
+      }
+      if (reqUrl.origin !== 'http://127.0.0.1' || (reqUrl.pathname !== '/' && reqUrl.pathname !== '')) {
         next();
         return;
       }
