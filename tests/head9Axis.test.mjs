@@ -17,6 +17,7 @@ import {
   isHead9AxisEligiblePart,
   isHeadAttachedRole,
 } from '../src/engine/partRole.ts';
+import { computeBangsShadowOpacity } from '../src/engine/bangsPassPlan.ts';
 import { augmentRigManifest, isUserAccessoryPartId } from '../src/accessories/userAccessories.ts';
 
 function grid16(value) {
@@ -553,6 +554,22 @@ test('computeHead9AxisBounds computes tight union across bound parts only', () =
 });
 
 
+test('computeBangsShadowOpacity scales forehead cast shadow by bangs liveOpacity including angleOpacity fade', () => {
+  const bangsFade = { y: { minOpacity: 0.5, maxOpacity: 1, fadeInStart: -30, fadeInEnd: 30 } };
+  const shadowAlpha = 0.2;
+  const baseOpacity = 1.0;
+
+  const liveAtDown = baseOpacity * evaluateAngleOpacity(bangsFade, 0, -30, true);
+  const liveAtUp = baseOpacity * evaluateAngleOpacity(bangsFade, 0, 30, true);
+  assert.ok(Math.abs(liveAtDown - 0.5) < 1e-6);
+  assert.ok(Math.abs(liveAtUp - 1.0) < 1e-6);
+
+  assert.ok(Math.abs(computeBangsShadowOpacity(shadowAlpha, liveAtDown) - 0.1) < 1e-6);
+  assert.ok(Math.abs(computeBangsShadowOpacity(shadowAlpha, liveAtUp) - 0.2) < 1e-6);
+  assert.equal(computeBangsShadowOpacity(shadowAlpha, 0), 0);
+  assert.equal(computeBangsShadowOpacity(shadowAlpha, Number.NaN), 0);
+  assert.equal(computeBangsShadowOpacity(2, 1), 1);
+});
 
 test('interpolateHead9AxisGridInto performs exact 3x3 bilinear interpolation and corner synthesis', () => {
   const outDx = new Float32Array(16);
