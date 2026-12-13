@@ -19,12 +19,12 @@
 
 전문 제작자를 위한 비공개 소스 기반의 상용 엔진을 별도로 출시할 계획입니다. 커뮤니티 버전은 독립적으로 계속 개발하며, 소스가 비공개인 유료 제품으로 전환하지 않습니다. 상용 엔진에서 검증된 기술 중 커뮤니티에 유용한 기술을 단계적으로 도입하고 해당 소스 코드도 이곳에 공개하겠습니다.
 
-**[QQ 그룹 참여 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[위챗 · Live2D 및 홀로 카드 유료 제작](./wechat-contact.jpg)**
+**[QQ 그룹 참여 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[위챗 · Live2D 및 홀로 카드 유료 제작 + 비즈니스 제휴](./wechat-contact.jpg)**
 
 <p align="center">
   <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="어핵과기 공식 위챗 인터뷰" width="48%" /></a>
   <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./qq-group.png" alt="QQ 그룹 langcore-live2d-studio交流群 QR 코드, 1137322972" width="24.85%" /></a>
-  <a href="./wechat-contact.jpg"><img src="./wechat-contact.jpg" alt="Live2D 및 홀로 카드 유료 제작 문의용 위챗 QR 코드" width="25.1%" /></a>
+  <a href="./wechat-contact.jpg"><img src="./wechat-contact.jpg" alt="Live2D 및 홀로 카드 유료 제작 및 비즈니스 제휴 문의용 위챗 QR 코드" width="25.1%" /></a>
 </p>
 
 위챗으로 스캔해 绿蚁 님을 친구로 추가하세요. 휴대폰에서는 원본을 저장한 뒤 위챗 스캔에서 앨범을 열어 선택하세요.

@@ -19,12 +19,12 @@ Move your head, blink or smile. A 47-layer character follows along in your brows
 
 We plan to release a separate, closed-source commercial engine for professional production. The Community Edition will continue to evolve independently and won’t become a paid, closed-source product. We’ll gradually bring proven technologies from the commercial engine to the Community Edition where they meet community needs, and publish the corresponding source code here.
 
-**[Join our QQ group · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[WeChat · Paid Live2D and foil card commissions](./wechat-contact.jpg)**
+**[Join our QQ group · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[WeChat · Paid Live2D and foil card commissions + business partnerships](./wechat-contact.jpg)**
 
 <p align="center">
   <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="LangCore Tech interview on WeChat" width="48%" /></a>
   <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./qq-group.png" alt="QR code for QQ group langcore-live2d-studio交流群, 1137322972" width="24.85%" /></a>
-  <a href="./wechat-contact.jpg"><img src="./wechat-contact.jpg" alt="WeChat contact QR code for paid Live2D and foil card commissions" width="25.1%" /></a>
+  <a href="./wechat-contact.jpg"><img src="./wechat-contact.jpg" alt="WeChat contact QR code for paid Live2D and foil card commissions and business inquiries" width="25.1%" /></a>
 </p>
 
 Scan in WeChat to add 绿蚁. On a phone, save the full-size code and open it from your album in WeChat Scan.
