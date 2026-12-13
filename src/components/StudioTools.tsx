@@ -2,10 +2,10 @@ import { copyTextToClipboard, selectCopyField } from '../utils/clipboard';
 import { useRef, useState, type ReactNode } from 'react';
 import { useModalDialog } from '../hooks/useModalDialog';
 import {
-  Camera, Check, ChevronDown, CircleHelp, Copy, Download, ExternalLink, EyeOff, Globe, Grid3X3, Layers, Link2,
+  Camera, Check, ChevronDown, CircleHelp, Copy, Download, ExternalLink, EyeOff, Grid3X3, Layers, Link2,
   Moon, Music2, Ribbon, Sun, Upload, Users, X,
 } from 'lucide-react';
-import { LOCALES, useI18n, type Locale } from '../i18n/translations';
+import { useI18n } from '../i18n/translations';
 import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
 import { STAGE_COPY } from '../stage/stageI18n';
 import type { Md3Backdrop } from '../stage/md3Backdrops';
@@ -156,7 +156,7 @@ export function QQGroupDialog({ onClose }: { onClose: () => void }) {
 }
 
 export function StudioTools(p: Props) {
-  const { locale, setLocale, t, getBgLabel } = useI18n();
+  const { locale, t, getBgLabel } = useI18n();
   const run = (action: () => void) => {
     p.onClose();
     action();
@@ -225,18 +225,13 @@ export function StudioTools(p: Props) {
       <p className="text-xs mt-2 text-[var(--md-sys-color-on-surface-variant)]">{t.lookHint}</p>
       <h3>{t.displaySettings}</h3>
       <div className="tool-grid">
-        <label><Globe />{LOCALES.find((l) => l.id === locale)?.nativeName}<ChevronDown />
-          <select aria-label={t.switchLanguage} value={locale} onChange={(e) => setLocale(e.target.value as Locale)}>
-            {LOCALES.map((l) => <option value={l.id} key={l.id}>{l.nativeName}</option>)}
-          </select>
-        </label>
         <button type="button" onClick={p.onTheme}>{p.theme === 'dark' ? <Sun /> : <Moon />}{t.toggleTheme}</button>
         <button type="button" aria-pressed={p.render.showMeshWireframe}
           onClick={() => run(() => p.onRender({ showMeshWireframe: !p.render.showMeshWireframe }))}>
           <Grid3X3 />{t.wireframe}
         </button>
         <button type="button" onClick={() => run(p.onHide)}><EyeOff />{t.hideChrome}</button>
-        <button type="button" className="col-span-full" onClick={() => run(p.onTour)}><CircleHelp />{t.tourReplay}</button>
+        <button type="button" onClick={() => run(p.onTour)}><CircleHelp />{t.tourReplay}</button>
       </div>
       <h3>{t.communityLinks} {p.online && <span className="font-normal"> · {p.online}</span>}</h3>
       <div className="tool-links">

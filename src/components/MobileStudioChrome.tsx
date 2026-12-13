@@ -56,6 +56,7 @@ import type { HeadAngles } from './headDirections';
 import { SpeechPanel, useSpeechDict } from './SpeechPanel';
 import { useI18n } from '../i18n/translations';
 import { Head9AxisToggle, LayerEditor, PhysicsEditor } from './StudioEditors';
+import { LanguageSwitcher } from './LanguageSwitcher';
 import { BrandLink } from './BrandLinkWithGuide';
 import { WorkshopShelf } from './WorkshopShelf';
 
@@ -312,6 +313,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             <WandSparkles className="w-5 h-5" />
           </button>
         )}
+          <LanguageSwitcher />
           <button type="button" aria-label={t.moreTools} aria-haspopup="dialog" onClick={onOpenTools}
             className="studio-more md3-interactive"><Ellipsis size={20} /></button>
         </div>
