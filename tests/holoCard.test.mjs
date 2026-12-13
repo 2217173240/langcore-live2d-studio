@@ -312,3 +312,92 @@ test('offline cards inherit the UI language and escape HTML and inline script co
   const escaped = buildStandaloneHoloCardHtml({ ...payload, locale: 'ja" data-extra="value' });
   assert.doesNotMatch(escaped, /lang="ja" data-extra/);
 });
+
+test('mobile Holo Card immersive exit button is never stretched by the return-button left rule', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const cardCss = fs
+    .readFileSync(path.join(root, 'src/components/cardStudio.css'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const holoTsx = fs.readFileSync(path.join(root, 'src/components/HoloCardStage.tsx'), 'utf8');
+
+  const findJsxButtonTag = (source, pattern) => {
+    const match = typeof pattern === 'string' ? { index: source.indexOf(pattern) } : pattern.exec(source);
+    assert.ok(match && match.index >= 0, `Expected ${String(pattern)} in HoloCardStage.tsx`);
+    const start = source.lastIndexOf('<button', match.index);
+    assert.ok(start >= 0, `Expected <button> tag before ${String(pattern)}`);
+    let braceDepth = 0;
+    for (let i = start; i < source.length; i++) {
+      const ch = source[i];
+      if (ch === '{') braceDepth++;
+      else if (ch === '}') braceDepth = Math.max(0, braceDepth - 1);
+      else if (ch === '>' && braceDepth === 0) return source.slice(start, i + 1);
+    }
+    assert.fail(`Unterminated <button> opening tag for ${String(pattern)}`);
+  };
+
+  const extractMediaBlocks = (css, queryPattern) => {
+    const blocks = [];
+    for (const match of css.matchAll(queryPattern)) {
+      const openBrace = css.indexOf('{', match.index);
+      if (openBrace < 0) continue;
+      let depth = 0;
+      for (let i = openBrace; i < css.length; i++) {
+        if (css[i] === '{') depth++;
+        else if (css[i] === '}') {
+          depth--;
+          if (depth === 0) {
+            blocks.push(css.slice(openBrace + 1, i));
+            break;
+          }
+        }
+      }
+    }
+    return blocks;
+  };
+
+  // Regression guard for #241: no `.holo-nav` or `:first-of-type`/`:first-child` button rule
+  // (without `.holo-return`) may set `left` / `inset`, because when `.holo-return` unmounts in
+  // immersive mode the right-anchored immersive button becomes the first `.holo-nav` inside `.holo-studio`.
+  const leftOffsetProp = /(?:^|[;{\s])(?:left|inset|inset-inline|inset-inline-start)\s*:/;
+  for (const [, selector, body] of cardCss.matchAll(/([^{}@]+)\{([^{}]*)\}/g)) {
+    if (!leftOffsetProp.test(body)) continue;
+    for (const part of selector.split(',')) {
+      const canHitImmersiveBtn =
+        /(?:\.holo-nav\b|\bbutton:first-(?:of-type|child)\b)/.test(part) &&
+        !/\.holo-return\b/.test(part);
+      assert.equal(
+        canHitImmersiveBtn,
+        false,
+        `cardStudio.css selector "${part.trim()}" must not set a left offset on .holo-nav without .holo-return`
+      );
+    }
+  }
+
+  // Confirm the mobile safe-area left offset is scoped to `.holo-studio .holo-return` inside @media (max-width: 1023px).
+  const mobileBlocks = extractMediaBlocks(cardCss, /@media\s*\(\s*max-width:\s*1023px\s*\)\s*\{/g);
+  assert.ok(mobileBlocks.length > 0, 'Expected @media (max-width: 1023px) block in cardStudio.css');
+  assert.ok(
+    mobileBlocks.some((block) =>
+      /\.holo-studio\s+\.holo-return\s*\{[^}]*(?:^|[;{\s])left:\s*max\(12px,\s*env\(safe-area-inset-left\)\)\s*!important\s*;/.test(
+        block
+      )
+    ),
+    'Expected `.holo-studio .holo-return { left: max(12px, env(safe-area-inset-left)) !important; }` inside @media (max-width: 1023px)'
+  );
+
+  // Confirm HoloCardStage keeps `.holo-return` exclusively on the top-left return pill,
+  // while the top-right immersive toggle stays right-anchored without `.holo-return` or inline `left:`.
+  const returnBtn = findJsxButtonTag(holoTsx, /className="[^"]*\bholo-return\b/);
+  assert.match(returnBtn, /className="[^"]*\bholo-nav\b/);
+  assert.match(returnBtn, /className="[^"]*\bholo-return\b/);
+
+  const immersiveBtn = findJsxButtonTag(holoTsx, 'aria-pressed={settings.immersive}');
+  assert.match(immersiveBtn, /className="[^"]*\bholo-nav\b/);
+  assert.doesNotMatch(immersiveBtn, /\bholo-return\b/);
+  assert.match(immersiveBtn, /(?:^|[{,\s])right\s*:/);
+  assert.doesNotMatch(immersiveBtn, /(?:^|[{,\s])left\s*:/);
+});
