@@ -557,6 +557,9 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       res.on('close', () => {
         if (!req.complete) cleanupAborted();
       });
+      wsStream.on('close', () => {
+        if (aborted) void unlink(tmpTarget).catch(() => undefined);
+      });
 
       req.on('data', (chunk: Buffer | string) => {
         if (aborted) return;
@@ -650,53 +653,59 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
 
     if (rangeHeader) {
       const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
-      if (!match) {
-        sendJson(res, 400, { ok: false, error: 'Malformed Range header' });
-        return;
-      }
-      const [, startStr, endStr] = match;
-      if (startStr === '' && endStr === '') {
-        sendJson(res, 400, { ok: false, error: 'Malformed Range header' });
-        return;
-      }
+      const startStr = match?.[1] ?? '';
+      const endStr = match?.[2] ?? '';
+      if (match && (startStr !== '' || endStr !== '')) {
+        let start = -1;
+        let end = -1;
+        let validRange = true;
 
-      let start: number;
-      let end: number;
-      if (startStr === '') {
-        const suffixLength = Number.parseInt(endStr, 10);
-        if (suffixLength <= 0 || stat.size === 0) {
-          res.statusCode = 416;
-          res.setHeader('Content-Range', `bytes */${stat.size}`);
-          res.end();
-          return;
+        if (startStr === '') {
+          const suffixLength = Number.parseInt(endStr, 10);
+          if (suffixLength <= 0 || stat.size === 0) {
+            res.statusCode = 416;
+            res.setHeader('Content-Range', `bytes */${stat.size}`);
+            res.end();
+            return;
+          }
+          start = suffixLength >= stat.size ? 0 : stat.size - suffixLength;
+          end = stat.size - 1;
+        } else {
+          start = Number.parseInt(startStr, 10);
+          const rawEnd = endStr === '' ? null : Number.parseInt(endStr, 10);
+          if (rawEnd !== null && rawEnd < start) {
+            validRange = false;
+          } else if (start >= stat.size) {
+            res.statusCode = 416;
+            res.setHeader('Content-Range', `bytes */${stat.size}`);
+            res.end();
+            return;
+          } else {
+            end = rawEnd === null ? stat.size - 1 : Math.min(rawEnd, stat.size - 1);
+          }
         }
-        start = suffixLength >= stat.size ? 0 : stat.size - suffixLength;
-        end = stat.size - 1;
-      } else {
-        start = Number.parseInt(startStr, 10);
-        if (start >= stat.size) {
-          res.statusCode = 416;
-          res.setHeader('Content-Range', `bytes */${stat.size}`);
-          res.end();
-          return;
-        }
-        end = endStr === '' ? stat.size - 1 : Math.min(Number.parseInt(endStr, 10), stat.size - 1);
-        if (end < start) {
-          sendJson(res, 400, { ok: false, error: 'Malformed Range header' });
+
+        if (validRange) {
+          res.statusCode = 206;
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
+          res.setHeader('Content-Length', String(end - start + 1));
+          createReadStream(absFile, { start, end })
+            .on('error', () => {
+              res.destroy();
+            })
+            .pipe(res);
           return;
         }
       }
-
-      res.statusCode = 206;
-      res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
-      res.setHeader('Content-Length', String(end - start + 1));
-      createReadStream(absFile, { start, end }).pipe(res);
-      return;
     }
 
     res.statusCode = 200;
     res.setHeader('Content-Length', String(stat.size));
-    createReadStream(absFile).pipe(res);
+    createReadStream(absFile)
+      .on('error', () => {
+        res.destroy();
+      })
+      .pipe(res);
   }
 
   async function handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
@@ -834,7 +843,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
           ? { ...(cachedStatePatch?.props ?? {}), ...payload.props }
           : cachedStatePatch?.props,
         params: payload.params
-          ? { ...(cachedStatePatch?.params ?? {}), ...payload.params }
+          ? { ...payload.params }
           : payload.state === 'idle'
             ? undefined
             : cachedStatePatch?.params,

@@ -311,8 +311,11 @@ async function main() {
     if (sc?.interrupted) {
       pcmChunks = [];
       transcript = '';
-      await callBridge(bridgeUrl, 'POST', '/api/agent/interrupt', { resetState: false });
-      finishTurn();
+      try {
+        await callBridge(bridgeUrl, 'POST', '/api/agent/interrupt', { resetState: false });
+      } finally {
+        finishTurn();
+      }
       return;
     }
 
@@ -336,15 +339,18 @@ async function main() {
         transcript = '';
 
         console.log(`  [Avatar]: ${spokenText || '(audio clip)'}`);
-        await callBridge(bridgeUrl, 'POST', '/api/agent/perform', {
-          mode: 'queue',
-          speech: {
-            text: spokenText,
-            audioBase64: wav.toString('base64'),
-            audioMime: 'audio/wav',
-          },
-        });
-        finishTurn();
+        try {
+          await callBridge(bridgeUrl, 'POST', '/api/agent/perform', {
+            mode: 'queue',
+            speech: {
+              text: spokenText,
+              audioBase64: wav.toString('base64'),
+              audioMime: 'audio/wav',
+            },
+          });
+        } finally {
+          finishTurn();
+        }
       } else {
         pcmChunks = [];
         transcript = '';

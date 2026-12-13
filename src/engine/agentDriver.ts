@@ -53,7 +53,8 @@ function lerp(a: number, b: number, t: number): number {
 }
 
 function sanitizeDurationSec(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 function decodeBase64ToObjectUrl(base64: string, mime: string): string {
@@ -130,6 +131,7 @@ export class AgentDriverEngine {
   private disposed = false;
 
   private clipSeq = 0;
+  private startToken = 0;
   private startingClip = false;
   private queue: QueuedClip[] = [];
   private active: ActiveClip | null = null;
@@ -275,6 +277,7 @@ export class AgentDriverEngine {
 
   public interrupt(requestId?: string, resetState = false): void {
     this.clipSeq += 1;
+    this.startToken += 1;
     this.startingClip = false;
     this.queue.length = 0;
 
@@ -304,6 +307,7 @@ export class AgentDriverEngine {
   public dispose(): void {
     this.disposed = true;
     this.clipSeq += 1;
+    this.startToken += 1;
     this.startingClip = false;
     this.queue.length = 0;
 
@@ -478,6 +482,7 @@ export class AgentDriverEngine {
 
   private async startClip(queued: QueuedClip): Promise<void> {
     const seq = ++this.clipSeq;
+    const token = ++this.startToken;
     this.startingClip = true;
     const { requestId, payload, allowAudio, allowRecord } = queued;
     let clip: ActiveClip | null = null;
@@ -590,9 +595,11 @@ export class AgentDriverEngine {
         detail: `Failed to start clip: ${err instanceof Error ? err.message : String(err)}`,
       });
     } finally {
-      this.startingClip = false;
-      if (!this.disposed && !this.active && this.queue.length > 0) {
-        void this.startClip(this.queue.shift()!);
+      if (token === this.startToken && !this.disposed) {
+        this.startingClip = false;
+        if (!this.active && this.queue.length > 0) {
+          void this.startClip(this.queue.shift()!);
+        }
       }
     }
   }
@@ -641,6 +648,10 @@ export class AgentDriverEngine {
 
     audioEl.addEventListener('error', () => {
       if (this.active === clip) {
+        this.emitEvent('error', {
+          requestId: clip.requestId,
+          detail: `Audio playback failed: ${audioEl.error?.message ?? 'unknown media error'}`,
+        });
         clip.audioEnded = true;
       }
     });
