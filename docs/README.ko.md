@@ -31,6 +31,13 @@
 
 </div>
 
+## 프로젝트 후원
+
+<p align="center">
+  <a href="https://www.routek.ai/?via=32oxn3vrzrj4gfe5"><img src="./routek-banner-ko.jpg" alt="Routek.ai · 엔터프라이즈급 멀티모달 AI API" width="100%" /></a>
+  <a href="https://www.dreamto.ai/?utm_source=langcore-live2d"><img src="./dreamto-ko-1600x200.png" alt="DreamTo · AI 이미지 및 동영상 생성과 신규 가입 혜택" width="100%" /></a>
+</p>
+
 ## Studio 미리보기 (데스크톱 및 모바일)
 
 <p align="center">

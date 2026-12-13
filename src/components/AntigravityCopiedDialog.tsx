@@ -10,7 +10,7 @@ import {
   WORKSHOP_DIALOG,
   WORKSHOP_URL,
 } from '../workshop/antigravityPrompt';
-import { DISCORD_URL, DiscordLogoIcon, QQ_GROUP_URL, QQLogoIcon } from './BrandLinkWithGuide';
+import { RoutekSponsor, DISCORD_URL, DiscordLogoIcon, QQ_GROUP_URL, QQLogoIcon } from './BrandLinkWithGuide';
 
 const HELP_CTA: Record<Locale, string> = {
   'zh-CN': '进 QQ 群交流 / 求助',
@@ -39,9 +39,24 @@ export const AntigravityCopiedDialog: React.FC<AntigravityCopiedDialogProps> = (
   if (!open) return null;
 
   return (
-    <PromptDialog titleId="antigravity-copied-title" onClose={onClose}>
+    <PromptDialog titleId="antigravity-copied-title" onClose={onClose} celebrate={!manual}>
       <div className="min-w-0">
-        <h2 id="antigravity-copied-title" className="text-[14px] font-semibold leading-tight">
+        <h2
+          id="antigravity-copied-title"
+          className={manual
+            ? 'text-[14px] font-semibold leading-tight'
+            : 'mb-2 flex items-center gap-2 text-[22px] font-extrabold leading-tight text-balance'}
+        >
+          {!manual && (
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="prompt-success-mark size-7 shrink-0 rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]"
+            >
+              <path d="M6 12.5 10 16.5 18 8" pathLength="1" fill="none" stroke="currentColor"
+                strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          )}
           {manual ? t.manualPrompt : copy.dialogTitle}
         </h2>
         {manual && (
@@ -90,6 +105,7 @@ export const AntigravityCopiedDialog: React.FC<AntigravityCopiedDialogProps> = (
           <p className="mt-2 text-[12px] font-medium leading-normal">{CAPSULE_TERMS[locale]}</p>
         )}
       </div>
+      {!manual && <RoutekSponsor placement="prompt" />}
       <div className="flex items-center justify-between gap-2">
         <a
           href={isChinese ? QQ_GROUP_URL : DISCORD_URL}
