@@ -13,6 +13,7 @@ import {
   analyzeAudioBuffer,
   alignTimelineToAudio,
   extractLiveFormantCues,
+  hasAudibleEnergy,
   sampleAudioFrame,
   type AudioLipAnalysis,
 } from './audioLipSync.ts';
@@ -424,19 +425,34 @@ export class SpeechEngine {
           targetEnergy = voiceEnv;
         }
       } else if (this.isAudioAudible()) {
-        // Built-in browser TTS: always run at the real 1.0x pace (keeping boundary calibration) + 35ms visual lookahead
-        const elapsedRaw = Math.max(0, now - this.startedAt - this.shiftMs + 35);
+        // Built-in browser TTS (or cloud fallback when VAD found no islands on audible audio):
+        // run at 1.0x pace with 35ms visual lookahead.
+        const playMs = this.ctx
+          ? Math.max(0, (this.ctx.currentTime - this.audioStartCtxTime) * 1000)
+          : Math.max(0, now - this.startedAt - this.shiftMs);
         const total = this.timeline.totalMs;
-        const elapsed = total > 0 && elapsedRaw > total ? elapsedRaw % total : elapsedRaw;
-        const seg = findSegmentAt(this.timeline, elapsed);
-        if (seg) {
-          const target = VISEME_SHAPES[seg.viseme];
-          tOpen = target.open;
-          tForm = target.form;
-          tFunnel = target.funnel;
-          tPucker = target.pucker;
-          targetEnergy = seg.viseme === 'REST' ? 0 : Math.min(1, target.open * 0.85);
-          isSilenceRelease = seg.viseme === 'REST';
+        if (this.ctx && total > 0 && playMs >= total) {
+          isSilenceRelease = true;
+        } else {
+          const lookaheadMs = this.ctx && total > 0 ? Math.min(35, total * 0.2) : 35;
+          const elapsedRaw = playMs + lookaheadMs;
+          const elapsed = this.ctx
+            ? total > 0
+              ? Math.min(elapsedRaw, Math.max(0, total - 0.1))
+              : elapsedRaw
+            : total > 0 && elapsedRaw > total
+              ? elapsedRaw % total
+              : elapsedRaw;
+          const seg = findSegmentAt(this.timeline, elapsed);
+          if (seg) {
+            const target = VISEME_SHAPES[seg.viseme];
+            tOpen = target.open;
+            tForm = target.form;
+            tFunnel = target.funnel;
+            tPucker = target.pucker;
+            targetEnergy = seg.viseme === 'REST' ? 0 : Math.min(1, target.open * 0.85);
+            isSilenceRelease = seg.viseme === 'REST';
+          }
         }
       } else {
         isSilenceRelease = true;
@@ -868,7 +884,11 @@ export class SpeechEngine {
       this.cloudAbortController = null;
     }
 
-    this.audioAnalysis = analysis;
+    const hasVoicedVisemes =
+      baseTimeline.totalMs > 0 && baseTimeline.segments.some((seg) => seg.viseme !== 'REST');
+    const useScaledTimelineFallback =
+      analysis.islands.length === 0 && hasVoicedVisemes && hasAudibleEnergy(analysis);
+    this.audioAnalysis = useScaledTimelineFallback ? null : analysis;
     this.timeline =
       analysis.islands.length > 0
         ? alignTimelineToAudio(baseTimeline, analysis)
