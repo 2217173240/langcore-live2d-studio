@@ -31,6 +31,13 @@ WeChat でスキャンして「绿蚁」を友達に追加できます。スマ�
 
 </div>
 
+## スポンサー
+
+<p align="center">
+  <a href="https://www.routek.ai/?via=32oxn3vrzrj4gfe5"><img src="./routek-banner-ja.jpg" alt="Routek.ai · 商用グレードのマルチモーダル AI API" width="100%" /></a>
+  <a href="https://www.dreamto.ai/?utm_source=langcore-live2d"><img src="./dreamto-ja-1600x200.png" alt="DreamTo · AI による画像・動画生成と新規登録特典" width="100%" /></a>
+</p>
+
 ## Studio プレビュー（PC・モバイル）
 
 <p align="center">

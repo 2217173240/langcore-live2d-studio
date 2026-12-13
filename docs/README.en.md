@@ -31,6 +31,13 @@ Scan in WeChat to add 绿蚁. On a phone, save the full-size code and open it fr
 
 </div>
 
+## Sponsors
+
+<p align="center">
+  <a href="https://www.routek.ai/?via=32oxn3vrzrj4gfe5"><img src="./routek-banner-en.jpg" alt="Routek.ai · Enterprise-grade multimodal AI API" width="100%" /></a>
+  <a href="https://www.dreamto.ai/?utm_source=langcore-live2d"><img src="./dreamto-en-1600x200.png" alt="DreamTo · AI image and video generation and sign-up offers" width="100%" /></a>
+</p>
+
 ## Studio Preview (Desktop & Mobile)
 
 <p align="center">
