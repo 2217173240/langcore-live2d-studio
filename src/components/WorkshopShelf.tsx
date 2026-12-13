@@ -1,6 +1,7 @@
 import { copyTextToClipboard } from '../utils/clipboard';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Copy, X } from 'lucide-react';
+import fallbackCover from '../../docs/nano-banana.svg';
 import rawPieces from '../workshop/pieces.json';
 import { useI18n, type Locale } from '../i18n/translations';
 import { getPrompt, WORKSHOP_URL } from '../workshop/antigravityPrompt';
@@ -19,7 +20,7 @@ const COVER_MODULES = import.meta.glob<string>('../../docs/workshop/*.{jpg,jpeg,
 });
 
 function resolveCover(filename: string): string {
-  return COVER_MODULES[`../../docs/workshop/${filename}`] ?? '';
+  return COVER_MODULES[`../../docs/workshop/${filename}`] ?? fallbackCover;
 }
 
 type Platform = 'all' | 'bilibili' | 'x' | 'github';

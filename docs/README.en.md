@@ -11,7 +11,9 @@
 
 Move your head, blink or smile. A 47-layer character follows along in your browser.
 
-**[▶ Open Studio](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[Try a character](#character-gallery)　·　[Quick Start](#quick-start)　·　[Discord](https://discord.gg/8xuhXXWG8)
+**[▶ Open Studio](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[China mirror · EdgeOne](https://live2d.misakamikoto.tech/)**　·　[Try a character](#character-gallery)　·　[Quick Start](#quick-start)　·　[Discord](https://discord.gg/8xuhXXWG8)
+
+**[Latest source ZIP (LangCore only)](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/langcore-source.zip)**　·　**[China download](https://live2d.misakamikoto.tech/downloads/langcore-source.zip)**
 
 **[Join our QQ group · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[WeChat · Paid Live2D and foil card commissions](./wechat-contact.jpg)**
 

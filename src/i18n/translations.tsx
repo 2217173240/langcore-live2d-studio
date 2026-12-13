@@ -317,6 +317,8 @@ export interface TranslationDict {
   xPostTooltip: string;
   biliLabel: string;
   biliTooltip: string;
+  sourceZip: string;
+  sourceZipHint: string;
   qqLabel: string;
   qqTooltip: string;
   discordLabel: string;
@@ -676,6 +678,8 @@ const ZH_CN: TranslationDict = {
   xPostTooltip: '前往 X (Twitter) 查看讨论',
   biliLabel: 'B站',
   biliTooltip: '前往 Bilibili 观看演示视频',
+  sourceZip: '源码',
+  sourceZipHint: '下载最新源码 ZIP，仅含语核酱',
   qqLabel: 'QQ 群',
   qqTooltip: '加入 langcore-live2d-studio 交流群',
   discordLabel: 'Discord',
@@ -1088,6 +1092,8 @@ const ZH_TW: TranslationDict = {
   xPostTooltip: '前往 X (Twitter) 查看討論',
   biliLabel: 'B站',
   biliTooltip: '前往 Bilibili 觀看演示影片',
+  sourceZip: '原始碼',
+  sourceZipHint: '下載最新原始碼 ZIP，僅含語核醬',
   qqLabel: 'QQ 群',
   qqTooltip: '加入 langcore-live2d-studio 交流群',
   discordLabel: 'Discord',
@@ -1500,6 +1506,8 @@ const EN: TranslationDict = {
   xPostTooltip: 'View post on X (Twitter)',
   biliLabel: 'Bili',
   biliTooltip: 'Watch the demo on Bilibili',
+  sourceZip: 'Source',
+  sourceZipHint: 'Download the latest source ZIP with LangCore only',
   qqLabel: 'QQ group',
   qqTooltip: 'Join the langcore-live2d-studio QQ group',
   discordLabel: 'Discord',
@@ -1912,6 +1920,8 @@ const JA: TranslationDict = {
   xPostTooltip: 'X (Twitter) で投稿を見る',
   biliLabel: 'Bili',
   biliTooltip: 'Bilibili でデモ動画を見る',
+  sourceZip: 'ソース',
+  sourceZipHint: '最新のソース ZIP をダウンロード（語核ちゃんのみ）',
   qqLabel: 'QQ 群',
   qqTooltip: 'langcore-live2d-studio の QQ グループに参加',
   discordLabel: 'Discord',
@@ -2324,6 +2334,8 @@ const KO: TranslationDict = {
   xPostTooltip: 'X (Twitter) 게시물 보기',
   biliLabel: 'Bili',
   biliTooltip: 'Bilibili에서 데모 영상 보기',
+  sourceZip: '소스',
+  sourceZipHint: '최신 소스 ZIP 다운로드 (랑코어만 포함)',
   qqLabel: 'QQ 그룹',
   qqTooltip: 'langcore-live2d-studio QQ 그룹 참여',
   discordLabel: 'Discord',

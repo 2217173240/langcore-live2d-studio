@@ -759,7 +759,7 @@ html.pet-transparent-mode #root {
 @media (max-width: 1023px) {
   .wechat-contact { padding-inline: 8px; }
 }
-@media (max-width: 419px), (min-width: 568px) and (max-width: 743px) {
+@media (max-width: 419px), (min-width: 568px) and (max-width: 790px) {
   .studio-mobile-header { padding-inline: 6px; gap: 4px; }
   .studio-mobile-header > div:first-child, .studio-mobile-header > div:last-child { gap: 2px; }
   .studio-mobile-header .brand-short { display: inline; }
@@ -1418,4 +1418,43 @@ textarea[readonly], .sar-code {
     max-height: calc(100dvh - 190px - env(safe-area-inset-bottom));
     padding-block: 6px;
   }
+}
+
+.studio-quick-actions .source-zip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 4px;
+  border-radius: 24px;
+  min-height: 34px;
+  padding-inline: 11px;
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.source-zip:hover { box-shadow: var(--hig-shadow-sm); }
+@media (pointer: coarse), (max-width: 1023px) {
+  .studio-quick-actions .source-zip { min-height: 44px; }
+}
+@media (max-width: 1199px) {
+  .studio-quick-actions .source-zip { padding-inline: 8px; gap: 3px; }
+  .source-zip .zip-format { display: none; }
+}
+@media (max-width: 459px), (min-width: 568px) and (max-width: 790px) {
+  .studio-mobile-header .quick-search span { display: none; }
+  .studio-mobile-header .source-zip { font-size: 11.5px; padding-inline: 6px; }
+}
+@media (max-width: 354px), (min-width: 568px) and (max-width: 689px) {
+  .studio-mobile-header .studio-quick-actions button:not(.quick-search) svg { display: none; }
+}
+@media (max-width: 567px) {
+  .studio-mobile-header[data-camera] .source-zip { display: none; }
+}
+@media (min-width: 568px) and (max-width: 609px) {
+  .studio-mobile-header .source-zip span:first-of-type { display: none; }
+  .studio-mobile-header .source-zip .zip-format { display: inline; }
+  .studio-mobile-header .source-zip { min-width: 44px; padding-inline: 3px; }
 }

@@ -11,7 +11,9 @@
 
 顔を動かしたり、まばたきしたりすると、47 レイヤーの語核ちゃんがブラウザで動きを再現します。
 
-**[▶ Studio を開く](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[キャラを選ぶ](#キャラクター一覧)　·　[クイックスタート](#クイックスタート)　·　[Discord](https://discord.gg/8xuhXXWG8)
+**[▶ Studio を開く](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[中国向けミラー · EdgeOne](https://live2d.misakamikoto.tech/)**　·　[キャラを選ぶ](#キャラクター一覧)　·　[クイックスタート](#クイックスタート)　·　[Discord](https://discord.gg/8xuhXXWG8)
+
+**[最新ソース ZIP（語核ちゃんのみ）](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/langcore-source.zip)**　·　**[中国向けダウンロード](https://live2d.misakamikoto.tech/downloads/langcore-source.zip)**
 
 **[QQ グループに参加 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[WeChat · Live2D・ホロカードの有償制作](./wechat-contact.jpg)**
 

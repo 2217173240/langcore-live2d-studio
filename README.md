@@ -11,7 +11,9 @@
 
 转头、眨眼、微笑，浏览器里的语核酱会跟着你动。她由一张设定图拆成 47 个图层。
 
-**[▶ 打开工作台](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[选择角色](#角色胶囊)　·　[AI 娘合集](#ai-娘合集)　·　[快速开始](#快速开始)　·　[Discord](https://discord.gg/8xuhXXWG8)
+**[▶ 打开工作台](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[国内镜像 · EdgeOne](https://live2d.misakamikoto.tech/)**　·　[选择角色](#角色胶囊)　·　[AI 娘合集](#ai-娘合集)　·　[快速开始](#快速开始)　·　[Discord](https://discord.gg/8xuhXXWG8)
+
+**[最新源码 ZIP（仅语核酱）](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/langcore-source.zip)**　·　**[国内下载](https://live2d.misakamikoto.tech/downloads/langcore-source.zip)**
 
 **[点击加入 QQ 交流群 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[微信好友 · 支持 Live2D 和闪卡有偿定制](./docs/wechat-contact.jpg)**
 

@@ -1,4 +1,4 @@
-import { Search, SquareDashedMousePointer } from 'lucide-react';
+import { Download, Search, SquareDashedMousePointer } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
 import { QQLogoIcon } from './BrandLinkWithGuide';
 
@@ -33,6 +33,13 @@ export function StudioQuickActions({ onSearch, onOpenGroup, onFeedback, feedback
         <SquareDashedMousePointer size={15} />{feedbackLabel}
         {feedbackCount > 0 && <span className="quick-count">{feedbackCount}</span>}
       </button>
+      {import.meta.env.VITE_SOURCE_ZIP && (
+        <a className="md3-interactive source-zip" href={import.meta.env.VITE_SOURCE_ZIP}
+          download="langcore-source.zip" aria-label={t.sourceZipHint} data-tooltip={t.sourceZipHint}>
+          <Download size={15} aria-hidden="true" />
+          <span>{t.sourceZip}</span><span className="zip-format">ZIP</span>
+        </a>
+      )}
     </div>
   );
 }

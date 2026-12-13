@@ -11,7 +11,9 @@
 
 고개를 돌리고 눈을 깜빡여 보세요. 47개 레이어로 만든 랑코어가 브라우저에서 표정을 따라 합니다.
 
-**[▶ Studio 열기](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[캐릭터 선택](#캐릭터-갤러리)　·　[빠른 시작](#빠른-시작)　·　[Discord](https://discord.gg/8xuhXXWG8)
+**[▶ Studio 열기](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[중국 미러 · EdgeOne](https://live2d.misakamikoto.tech/)**　·　[캐릭터 선택](#캐릭터-갤러리)　·　[빠른 시작](#빠른-시작)　·　[Discord](https://discord.gg/8xuhXXWG8)
+
+**[최신 소스 ZIP (랑코어만 포함)](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/langcore-source.zip)**　·　**[중국 내 다운로드](https://live2d.misakamikoto.tech/downloads/langcore-source.zip)**
 
 **[QQ 그룹 참여 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[위챗 · Live2D 및 홀로 카드 유료 제작](./wechat-contact.jpg)**
 
