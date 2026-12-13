@@ -124,7 +124,6 @@ export interface TranslationDict {
   playbackFailed: string;
   shareLocalNote: string;
   weChatLabel: string;
-  weChatBusiness: string;
   weChatTitle: string;
   weChatAlt: string;
   weChatGuide: string;
@@ -501,8 +500,7 @@ const ZH_CN: TranslationDict = {
   invalidMusic: "无法读取音频，请选择可播放的 MP3 或 WAV 文件。",
   playbackFailed: "未能播放音乐，请在「音乐」中重新选择。",
   shareLocalNote: "链接不包含本地图片、配饰或音乐。可用快照保存画面。",
-  weChatLabel: '微信定制',
-  weChatBusiness: '商务合作',
+  weChatLabel: '定制&商务',
   weChatTitle: '支持 Live2D 和闪卡有偿定制 & 商务合作',
   weChatAlt: '绿蚁的微信好友二维码',
   weChatGuide: '用微信扫码添加「绿蚁」。Live2D 可附角色立绘和动作需求，闪卡可附卡面参考图和想要的闪光效果。商务合作请简述项目和合作意向。',
@@ -935,8 +933,7 @@ const ZH_TW: TranslationDict = {
   invalidMusic: "無法讀取音訊，請選擇可播放的 MP3 或 WAV 檔案。",
   playbackFailed: "未能播放音樂，請在「音樂」中重新選擇。",
   shareLocalNote: "連結不包含本機圖片、配飾或音樂。可用快照儲存畫面。",
-  weChatLabel: '微信訂製',
-  weChatBusiness: '商務合作',
+  weChatLabel: '訂製&商務',
   weChatTitle: '支援 Live2D 和閃卡付費訂製 & 商務合作',
   weChatAlt: '绿蚁的微信好友二維碼',
   weChatGuide: '用微信掃碼新增「绿蚁」為好友。Live2D 可附角色立繪和動作需求，閃卡可附卡面參考圖和想要的閃光效果。商務合作請簡述專案和合作意向。',
@@ -1369,8 +1366,7 @@ const EN: TranslationDict = {
   invalidMusic: "Cannot open this audio. Try an MP3 or WAV file.",
   playbackFailed: "Playback failed. Choose a track in Music to try again.",
   shareLocalNote: "The link excludes local images, accessories and music. Use Snapshot to save the scene.",
-  weChatLabel: 'Orders',
-  weChatBusiness: 'Business',
+  weChatLabel: 'Inquiries',
   weChatTitle: 'Paid Live2D and foil card commissions & business partnerships',
   weChatAlt: 'WeChat contact QR code for 绿蚁',
   weChatGuide: 'Scan in WeChat to add 绿蚁. For Live2D, share character art and the motions you need. For foil cards, share a design and the shimmer you have in mind. For partnerships, tell us about your project and how you’d like to work together.',
@@ -1803,8 +1799,7 @@ const JA: TranslationDict = {
   invalidMusic: "音声を開けません。MP3 または WAV でお試しください。",
   playbackFailed: "再生できません。「音楽」で曲を選び直してください。",
   shareLocalNote: "ローカル画像、アクセサリー、音楽はリンクに含まれません。スナップで画面を保存できます。",
-  weChatLabel: '制作依頼',
-  weChatBusiness: '業務提携',
+  weChatLabel: '制作&提携',
   weChatTitle: 'Live2D・ホロカードの有償制作 & 業務提携',
   weChatAlt: '绿蚁 の WeChat 連絡先 QR コード',
   weChatGuide: 'WeChat でスキャンして「绿蚁」を追加してください。Live2D は立ち絵と動きのご希望、ホロカードは絵柄と光り方の参考を添えてご相談ください。業務提携については、企画の概要とご希望をお知らせください。',
@@ -2237,8 +2232,7 @@ const KO: TranslationDict = {
   invalidMusic: "오디오를 열 수 없어요. MP3 또는 WAV 파일을 선택하세요.",
   playbackFailed: "음악을 재생할 수 없어요. 음악 메뉴에서 다시 선택하세요.",
   shareLocalNote: "링크에 로컬 이미지, 액세서리와 음악이 포함되지 않아요. 스냅샷으로 화면을 저장하세요.",
-  weChatLabel: '제작 의뢰',
-  weChatBusiness: '업무 제휴',
+  weChatLabel: '제작&제휴',
   weChatTitle: 'Live2D 및 홀로 카드 유료 제작 & 업무 제휴',
   weChatAlt: '绿蚁 위챗 친구 추가 QR 코드',
   weChatGuide: '위챗으로 스캔해 绿蚁 님을 친구로 추가하세요. Live2D는 캐릭터 일러스트와 원하는 동작을, 홀로 카드는 도안과 원하는 반짝임 효과를 알려 주세요. 제휴 문의 시 프로젝트와 협업 제안을 간단히 소개해 주세요.',
