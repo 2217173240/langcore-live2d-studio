@@ -2,7 +2,7 @@
 
 <p>
   <a href="../README.md">简体中文</a> ·
-  <a href="./README.en.md">English</a> ·
+  <a href="../README.en.md">English</a> ·
   <a href="./README.ja.md">日本語</a> ·
   <strong>한국어</strong>
 </p>
