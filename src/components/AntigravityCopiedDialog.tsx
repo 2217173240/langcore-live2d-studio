@@ -6,7 +6,6 @@ import {
   APPLICATION_URL,
   CAPSULE_TERMS,
   getPrompt,
-  SPLIT_GUIDE,
   SLOT_COPY,
   WORKSHOP_DIALOG,
   WORKSHOP_URL,
@@ -61,27 +60,24 @@ export const AntigravityCopiedDialog: React.FC<AntigravityCopiedDialogProps> = (
         <p className="mt-1 text-[12px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
           {copy.dialogBody}
         </p>
-        <p className="mt-3 rounded-2xl p-3 text-[13px] leading-relaxed bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]">
-          {SPLIT_GUIDE[locale]}
-          <a
-            href="https://github.com/Misakago/langcore-live2d-studio/tree/main/scripts/nb3-batch-split"
-            className="mt-1 flex min-h-11 items-center font-semibold underline underline-offset-4"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Nano Banana 3 ·{' '}
+        <a
+          href="https://github.com/Misakago/langcore-live2d-studio/tree/main/scripts/nb3-batch-split"
+          className="flex min-h-11 items-center font-semibold text-[13px] text-[var(--md-sys-color-primary)] underline underline-offset-4"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Nano Banana 3 ·{' '}
+          {
             {
-              {
-                'zh-CN': '拆件教程',
-                'zh-TW': '拆件教學',
-                en: 'Layer guide',
-                ja: 'パーツ分割ガイド',
-                ko: '레이어 분리 가이드',
-              }[locale]
-            }{' '}
-            ↗
-          </a>
-        </p>
+              'zh-CN': '拆件教程',
+              'zh-TW': '拆件教學',
+              en: 'Layer guide',
+              ja: 'パーツ分割ガイド',
+              ko: '레이어 분리 가이드',
+            }[locale]
+          }{' '}
+          ↗
+        </a>
         <a
           className="flex min-h-11 items-center font-semibold text-[13px] text-[var(--md-sys-color-primary)] underline underline-offset-4"
           href={variant === 'capsule' ? APPLICATION_URL : WORKSHOP_URL}
