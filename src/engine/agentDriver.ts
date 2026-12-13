@@ -41,6 +41,7 @@ const VISEME_SHAPES: Record<Viseme, MouthShape> = {
 
 const BLEND_OUT_SEC = 0.35;
 const FINE_MOUTH_PARAMS = [
+  'ParamMouthTongueOut',
   'ParamMouthPress',
   'ParamMouthShrug',
   'ParamMouthUpperUp',
@@ -867,6 +868,10 @@ export class AgentDriverEngine {
 
       audioEl.addEventListener('error', () => {
         if (this.active === clip && clip.audioEl === audioEl) {
+          this.emitEvent('error', {
+            requestId: clip.requestId,
+            detail: `Audio playback failed: ${audioEl.error?.message ?? 'unknown media error'}`,
+          });
           clip.audioEnded = true;
           this.teardownAudioOnly(clip);
         }
