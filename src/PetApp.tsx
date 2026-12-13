@@ -839,6 +839,9 @@ export function PetApp() {
           if (typeof remote.params.ParamMouthPucker === 'number') {
             working.ParamMouthPucker = remote.params.ParamMouthPucker;
           }
+          if (typeof remote.params.ParamMouthTongueOut === 'number') {
+            working.ParamMouthTongueOut = remote.params.ParamMouthTongueOut;
+          }
         } else {
           Object.assign(working, remote.params);
         }

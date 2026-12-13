@@ -7,6 +7,7 @@ import type {
   TrackingTelemetry,
 } from '../types/live2d.ts';
 import { OneEuroFilter } from './bezierWarp.ts';
+import { coupleMouthOpenWithTongueOut, mapIphoneTongueOut } from './tongueOut.ts';
 
 export interface IPhoneRawPacket {
   timestamp: number;
@@ -380,7 +381,9 @@ export class IPhoneVtsTracker {
     // Mouth with clean closed-smile deadzone
     const mouthClose = bs.mouthClose ?? 0;
     const effectiveJaw = Math.max(0, rawJaw - this.calibration.jawOpen * 0.6 - mouthClose * 0.45);
-    const mouthOpenY = effectiveJaw < 0.055 ? 0 : clamp((effectiveJaw - 0.055) * 1.65 * mouthSens, 0, 1);
+    const baseMouthOpenY = effectiveJaw < 0.055 ? 0 : clamp((effectiveJaw - 0.055) * 1.65 * mouthSens, 0, 1);
+    const tongueOut = mapIphoneTongueOut(bs.tongueOut ?? 0, mouthSens);
+    const mouthOpenY = coupleMouthOpenWithTongueOut(baseMouthOpenY, tongueOut);
     const smileAvg = ((bs.mouthSmileLeft ?? 0) + (bs.mouthSmileRight ?? 0)) * 0.5;
     const frownAvg = ((bs.mouthFrownLeft ?? 0) + (bs.mouthFrownRight ?? 0)) * 0.5;
     const pucker = clamp((bs.mouthPucker ?? 0) * 1.35 * mouthSens, 0, 1);
@@ -415,6 +418,7 @@ export class IPhoneVtsTracker {
       ParamMouthFunnel: funnel,
       ParamMouthPucker: pucker,
       ParamMouthX: clamp(mouthSide, -1, 1),
+      ParamMouthTongueOut: tongueOut,
       ParamCheekPuff: cheekPuff,
       ParamCheek: cheek,
     };

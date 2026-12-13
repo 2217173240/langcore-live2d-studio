@@ -27,9 +27,26 @@ import {
   createBangsPassPlan,
   isBangsEffectActive,
   isPartDrawnInMainPass,
+  MAIN_PASS_MIN_OPACITY,
   resolveBangsPassPlanInto,
   type BangsPassPlan,
 } from './bangsPassPlan';
+import {
+  applyTongueProtrusionDeltaInto,
+  computeInnerTongueOpacity,
+  computeTongueFallbackPassOpacity,
+  computeTongueMouthOpenFloor,
+  computeTongueOutPartOpacity,
+  computeTonguePoutDamping,
+  createTonguePassPlan,
+  deformTongueVertexInto,
+  hasDrawnMouthCavityPart,
+  hasVisibleDedicatedTongueOutPart,
+  isCavityTonguePartId,
+  isTongueOutPartId,
+  resolveTonguePassPlanInto,
+  type TonguePassPlan,
+} from './tongueOut';
 import {
   resolveEyeGazeConfig,
   resolveStarryEyeGazeX,
@@ -81,6 +98,7 @@ const enum PartRole {
   MOUTH_CAVITY = 40,
   MOUTH_TEETH = 41,
   MOUTH_TONGUE = 42,
+  MOUTH_TONGUE_OUT = 53,
   MOUTH_GENERIC = 43,
   HAIR_SIDE = 44,
   HAIR_BANGS = 45,
@@ -544,7 +562,9 @@ class SkullSurface {
     let z = temple;
     let curvature = 0;
     if (feature || role === PartRole.BLUSH) {
-      const lipsZ = role >= PartRole.MOUTH_CLOSED && role <= PartRole.MOUTH_GENERIC;
+      const lipsZ =
+        (role >= PartRole.MOUTH_CLOSED && role <= PartRole.MOUTH_GENERIC) ||
+        role === PartRole.MOUTH_TONGUE_OUT;
       z = 0.83 - 0.42*side*side - 0.12*jaw
         + (role === PartRole.NOSE ? 0.12 : lipsZ ? 0.07 : 0);
       curvature = 1;
@@ -579,7 +599,9 @@ class SkullSurface {
     const chinLift = depth*up*a*(1.6-0.6*a)*lower;
     if (feature || role === PartRole.BLUSH) {
       const nose = role === PartRole.NOSE;
-      const lips = role >= PartRole.MOUTH_CLOSED && role <= PartRole.MOUTH_GENERIC;
+      const lips =
+        (role >= PartRole.MOUTH_CLOSED && role <= PartRole.MOUTH_GENERIC) ||
+        role === PartRole.MOUTH_TONGUE_OUT;
       if (feature) {
         const sway = sampleTable(nose ? NOSE_SWAY : lips ? MOUTH_SWAY : EYE_SWAY, (this.pitch+1)/2);
         du += dz*this.sinX*(sway-1);
@@ -780,6 +802,9 @@ interface CachedRigEntry {
   exactBangsPart: LoadedPart | null;
   lashThroughParts: LoadedPart[];
   browParts: LoadedPart[];
+  mouthCavityParts: LoadedPart[];
+  mouthTongueParts: LoadedPart[];
+  mouthTongueOutParts: LoadedPart[];
   hasIndependentPupilsL: boolean;
   hasIndependentPupilsR: boolean;
   anchors: UnifiedRigAnchors;
@@ -848,7 +873,7 @@ uniform vec3 u_nose;     // projected nose tip (rig px), interocular span (rig p
 uniform vec2 u_noseAxis; // cos/sin of the eye line after head roll
 uniform vec2 u_faceEdge[24]; // front face outline (left, right) per row, span units
 uniform vec3 u_faceRows;     // top, bottom row, 1 when the outline is known
-uniform int u_mode; // 0 = normal, 1 = wireframe, 2 = stencil-mask, 3 = cast-shadow, 4 = clip mask
+uniform int u_mode; // 0 = normal, 1 = wireframe, 2 = stencil-mask, 3 = cast-shadow, 4 = clip mask, 5 = tongue-out fallback
 uniform sampler2D u_clipMask; // screen-sized coverage of the clipping part
 uniform int u_useClip;
 
@@ -857,6 +882,48 @@ out vec4 outColor;
 void main() {
   if (u_mode == 1) {
     outColor = vec4(0.32, 0.78, 1.0, 0.44);
+    return;
+  }
+  if (u_mode == 5) {
+    // Procedural rounded anime tongue fallback for rigs without a dedicated mouth_tongue_out layer
+    float dx = (v_uv.x - 0.5) * 2.0;
+    float halfW = mix(0.72, 0.60, smoothstep(0.18, 0.64, v_uv.y));
+    float tipY = 0.54;
+    float tipR = 0.40;
+    float shapeDist = v_uv.y <= tipY
+      ? abs(dx) / halfW
+      : length(vec2(dx / halfW, (v_uv.y - tipY) / tipR));
+    float aa = max(fwidth(shapeDist), 0.03);
+    float fillMask = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, shapeDist);
+    float topFade = smoothstep(0.18, 0.42, v_uv.y);
+    float a = fillMask * topFade * u_opacity;
+    if (a <= 0.002) discard;
+
+    // Sample safe interior probes at explicit LOD 0 (spec-safe after non-uniform discard)
+    vec4 s0 = textureLod(u_tex, vec2(0.5, 0.50), 0.0);
+    vec4 s1 = textureLod(u_tex, vec2(0.5, 0.40), 0.0);
+    vec4 s2 = textureLod(u_tex, vec2(0.5, 0.62), 0.0);
+    vec4 s3 = textureLod(u_tex, vec2(0.5, 0.72), 0.0);
+    vec3 rgbSum = vec3(0.0);
+    float wSum = 0.0;
+    if (s0.a > 0.2) { rgbSum += clamp(s0.rgb / s0.a, 0.0, 1.0) * s0.a; wSum += s0.a; }
+    if (s1.a > 0.2) { rgbSum += clamp(s1.rgb / s1.a, 0.0, 1.0) * s1.a; wSum += s1.a; }
+    if (s2.a > 0.2) { rgbSum += clamp(s2.rgb / s2.a, 0.0, 1.0) * s2.a; wSum += s2.a; }
+    if (s3.a > 0.2) { rgbSum += clamp(s3.rgb / s3.a, 0.0, 1.0) * s3.a; wSum += s3.a; }
+    vec3 baseRgb = wSum > 0.01 ? (rgbSum / wSum) : vec3(0.95, 0.58, 0.58);
+
+    float upperShadow = (1.0 - smoothstep(0.20, 0.50, v_uv.y)) * 0.20;
+    float groove = (1.0 - smoothstep(0.0, 0.14, abs(dx)))
+      * smoothstep(0.26, 0.42, v_uv.y)
+      * (1.0 - smoothstep(0.64, 0.80, v_uv.y)) * 0.10;
+    vec2 sheenPos = vec2(dx * 1.4, (v_uv.y - 0.68) * 3.4);
+    float sheen = exp(-dot(sheenPos, sheenPos)) * 0.12;
+    vec3 col = baseRgb * (1.0 - upperShadow - groove) + vec3(1.0, 0.92, 0.94) * sheen;
+    float rim = smoothstep(0.76, 0.96, shapeDist) * smoothstep(0.28, 0.44, v_uv.y);
+    vec3 rimCol = baseRgb * vec3(0.54, 0.36, 0.40);
+    col = clamp(mix(col, rimCol, rim * 0.72), 0.0, 1.0);
+
+    outColor = vec4(col * a, a);
     return;
   }
 
@@ -1115,6 +1182,7 @@ function classifyPartRole(meta: Live2DPartMeta): {
       return { role: PartRole.MOUTH_CAVITY, sideSign: 0, isExactId: id === 'mouth_cavity' || id === 'mouth_lip_open' };
     }
     if (id.startsWith('mouth_teeth')) return { role: PartRole.MOUTH_TEETH, sideSign: 0, isExactId: id === 'mouth_teeth' };
+    if (isTongueOutPartId(id)) return { role: PartRole.MOUTH_TONGUE_OUT, sideSign: 0, isExactId: id === 'mouth_tongue_out' };
     if (id.startsWith('mouth_tongue')) return { role: PartRole.MOUTH_TONGUE, sideSign: 0, isExactId: id === 'mouth_tongue' };
     return { role: PartRole.MOUTH_GENERIC, sideSign: 0, isExactId: false };
   }
@@ -1487,8 +1555,12 @@ export class Live2DWebGLRenderer {
   private allBangsParts: LoadedPart[] = [];
   private exactBangsPart: LoadedPart | null = null;
   private readonly frameBangsPlan: BangsPassPlan = createBangsPassPlan();
+  private readonly frameTonguePlan: TonguePassPlan = createTonguePassPlan();
   private lashThroughParts: LoadedPart[] = [];
   private browParts: LoadedPart[] = [];
+  private mouthCavityParts: LoadedPart[] = [];
+  private mouthTongueParts: LoadedPart[] = [];
+  private mouthTongueOutParts: LoadedPart[] = [];
   private anchors: UnifiedRigAnchors | null = null;
   private rigCache: CachedRigEntry[] = [];
   private disposed = false;
@@ -1505,6 +1577,7 @@ export class Live2DWebGLRenderer {
   private skirtWarpDx = new Float32Array(16);
   private skirtWarpDy = new Float32Array(16);
   private warpOut = new Float32Array(2);
+  private tongueScratch = new Float32Array(2);
   private tmpX = 0;
   private tmpY = 0;
   private lastParams = new Float32Array(PARAM_KEYS.length);
@@ -1562,6 +1635,9 @@ export class Live2DWebGLRenderer {
   private fMouthFunnel = 0;
   private fMouthPucker = 0;
   private fMouthX = 0;
+  private fMouthTongueOut = 0;
+  private fHasVisibleDedicatedTongueOut = false;
+  private fHasDrawnMouthCavity = false;
   private fCheekPuff = 0;
   private fClosedFactorL = 0;
   private fClosedFactorR = 0;
@@ -1661,6 +1737,13 @@ export class Live2DWebGLRenderer {
     this.exactBangsPart = null;
     this.lashThroughParts = [];
     this.browParts = [];
+    this.mouthCavityParts = [];
+    this.mouthTongueParts = [];
+    this.mouthTongueOutParts = [];
+    this.fMouthTongueOut = 0;
+    this.fHasVisibleDedicatedTongueOut = false;
+    this.fHasDrawnMouthCavity = false;
+    this.lastParamsValid = false;
     this.anchors = null;
     this.clipFbo = null;
     this.clipTex = null;
@@ -1798,6 +1881,9 @@ export class Live2DWebGLRenderer {
     this.exactBangsPart = entry.exactBangsPart;
     this.lashThroughParts = entry.lashThroughParts;
     this.browParts = entry.browParts;
+    this.mouthCavityParts = entry.mouthCavityParts;
+    this.mouthTongueParts = entry.mouthTongueParts;
+    this.mouthTongueOutParts = entry.mouthTongueOutParts;
     this.anchors = entry.anchors;
     this.hasVisibleAnimatedProp = entry.parts.some(
       (p) => p.meta.visible && (p.role === PartRole.PROP_FLOAT || p.role === PartRole.PROP_HAND)
@@ -2087,6 +2173,13 @@ export class Live2DWebGLRenderer {
         p.role === PartRole.EYE_CLOSED
     );
     const browParts = newParts.filter((p) => p.role === PartRole.BROW);
+    const mouthCavityParts = newParts.filter(
+      (p) => p.role === PartRole.MOUTH_CAVITY && !isCavityTonguePartId(p.meta.id)
+    );
+    const mouthTongueParts = newParts.filter(
+      (p) => p.role === PartRole.MOUTH_TONGUE || isCavityTonguePartId(p.meta.id)
+    );
+    const mouthTongueOutParts = newParts.filter((p) => p.role === PartRole.MOUTH_TONGUE_OUT);
     const hasIndependentPupilsL = newParts.some(
       (p) => p.role === PartRole.EYE_PUPIL && p.sideSign > 0
     );
@@ -2105,6 +2198,9 @@ export class Live2DWebGLRenderer {
       exactBangsPart,
       lashThroughParts,
       browParts,
+      mouthCavityParts,
+      mouthTongueParts,
+      mouthTongueOutParts,
       hasIndependentPupilsL,
       hasIndependentPupilsR,
       anchors,
@@ -2166,10 +2262,16 @@ export class Live2DWebGLRenderer {
           p.meta.visible = st.visible;
           if (st.visible) p.needsDeform = true;
           else this.lastParamsValid = false;
+          if (p.role === PartRole.MOUTH_TONGUE_OUT || p.role === PartRole.MOUTH_CAVITY) {
+            this.lastParamsValid = false;
+          }
         }
         if (p.meta.opacity !== st.opacity) {
           p.meta.opacity = st.opacity;
           p.needsDeform = true;
+          if (p.role === PartRole.MOUTH_TONGUE_OUT || p.role === PartRole.MOUTH_CAVITY) {
+            this.lastParamsValid = false;
+          }
         }
       }
       if (p.meta.visible && (p.role === PartRole.PROP_FLOAT || p.role === PartRole.PROP_HAND)) {
@@ -2715,12 +2817,17 @@ export class Live2DWebGLRenderer {
     this.fSmileL = Math.max(0, Math.min(1, p.ParamEyeLSmile));
     this.fSmileR = Math.max(0, Math.min(1, p.ParamEyeRSmile));
     this.fStarry = Math.max(0, Math.min(1, p.ParamEyeStarry));
-    this.fMouthOpen = Math.max(0, Math.min(1, p.ParamMouthOpenY));
+    this.fMouthTongueOut = Number.isFinite(p.ParamMouthTongueOut)
+      ? Math.max(0, Math.min(1, p.ParamMouthTongueOut))
+      : 0;
+    const tongueMouthFloor = computeTongueMouthOpenFloor(this.fMouthTongueOut);
+    this.fMouthOpen = Math.max(Math.max(0, Math.min(1, p.ParamMouthOpenY)), tongueMouthFloor);
     this.fMouthForm = Math.max(-1, Math.min(1, p.ParamMouthForm));
     this.fMouthFunnel = Math.max(0, Math.min(1, p.ParamMouthFunnel));
     this.fMouthPucker = Math.max(0, Math.min(1, p.ParamMouthPucker));
     this.fMouthX = Math.max(-1, Math.min(1, p.ParamMouthX));
     this.fCheekPuff = Math.max(0, Math.min(1, p.ParamCheekPuff));
+    this.fHasVisibleDedicatedTongueOut = hasVisibleDedicatedTongueOutPart(this.mouthTongueOutParts);
 
     this.fSmileClosedL = this.fSmileL > 0.76 && this.fOpenL < 0.45 ? (this.fSmileL - 0.76) / 0.24 : 0;
     this.fSmileClosedR = this.fSmileR > 0.76 && this.fOpenR < 0.45 ? (this.fSmileR - 0.76) / 0.24 : 0;
@@ -2731,7 +2838,13 @@ export class Live2DWebGLRenderer {
     this.fOpenAlpha = openT;
     this.fClosedMouthAlpha = 1 - openT;
     const poutDriver = Math.max(this.fMouthPucker, this.fMouthFunnel);
-    this.fPoutBlend = smoothstep01(0.36, 0.50, poutDriver);
+    this.fPoutBlend =
+      smoothstep01(0.36, 0.50, poutDriver) * computeTonguePoutDamping(this.fMouthTongueOut);
+    this.fHasDrawnMouthCavity = hasDrawnMouthCavityPart(
+      this.mouthCavityParts,
+      this.fOpenAlpha,
+      this.fPoutBlend
+    );
     this.fMouthScaleX =
       0.86 + this.fMouthForm * 0.28 - this.fMouthFunnel * 0.32 - this.fMouthPucker * 0.38;
     this.fMouthScaleY =
@@ -2912,8 +3025,36 @@ export class Live2DWebGLRenderer {
       opacity *= this.fClosedMouthAlpha;
     } else if (role === PartRole.MOUTH_POUT) {
       opacity *= this.fOpenAlpha * this.fPoutBlend;
-    } else if (role === PartRole.MOUTH_CAVITY || role === PartRole.MOUTH_TONGUE) {
-      opacity *= this.fOpenAlpha * (1 - this.fPoutBlend);
+    } else if (role === PartRole.MOUTH_CAVITY) {
+      if (isCavityTonguePartId(part.meta.id)) {
+        opacity = computeInnerTongueOpacity(
+          part.meta.opacity,
+          this.fOpenAlpha,
+          this.fPoutBlend,
+          this.fMouthTongueOut,
+          this.fHasVisibleDedicatedTongueOut,
+          Boolean(part.meta.clipBy),
+          this.fHasDrawnMouthCavity
+        );
+      } else {
+        opacity *= this.fOpenAlpha * (1 - this.fPoutBlend);
+      }
+    } else if (role === PartRole.MOUTH_TONGUE) {
+      opacity = computeInnerTongueOpacity(
+        part.meta.opacity,
+        this.fOpenAlpha,
+        this.fPoutBlend,
+        this.fMouthTongueOut,
+        this.fHasVisibleDedicatedTongueOut,
+        Boolean(part.meta.clipBy),
+        this.fHasDrawnMouthCavity
+      );
+    } else if (role === PartRole.MOUTH_TONGUE_OUT) {
+      opacity = computeTongueOutPartOpacity(
+        part.meta.opacity,
+        this.fMouthTongueOut,
+        this.fOpenAlpha
+      );
     } else if (role === PartRole.MOUTH_TEETH) {
       opacity *=
         this.fOpenAlpha *
@@ -3710,6 +3851,24 @@ export class Live2DWebGLRenderer {
           if (part.lineDist && this.fMouthLine) this.keepMouthLineInPlace(part, i, role, b, x, y);
           x = this.tmpX;
           y = this.tmpY;
+          if (
+            isCavityTonguePartId(part.meta.id) &&
+            !this.fHasVisibleDedicatedTongueOut &&
+            this.fMouthTongueOut > 0
+          ) {
+            applyTongueProtrusionDeltaInto(
+              x,
+              y,
+              v,
+              b,
+              this.fMouthShiftX,
+              mouthX,
+              this.fMouthTongueOut,
+              this.tongueScratch
+            );
+            x = this.tongueScratch[0];
+            y = this.tongueScratch[1];
+          }
           this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -3725,10 +3884,43 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.MOUTH_TONGUE: {
-          const topY = b.y + b.h * 0.15;
-          x = boxCx + (x - boxCx) * Math.max(0.5, this.fMouthScaleX * 0.95) + this.fMouthShiftX * 0.96;
-          y = topY + (y - topY) * (0.38 + mouthOpen * 0.8) + mouthOpen * 3.2 + mouthPucker * 2.2 - mouthX * (u - 0.5) * 3.6;
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
+          deformTongueVertexInto(
+            x,
+            y,
+            u,
+            v,
+            b,
+            this.fMouthScaleX,
+            this.fMouthShiftX,
+            mouthOpen,
+            mouthPucker,
+            mouthX,
+            this.fHasVisibleDedicatedTongueOut ? 0 : this.fMouthTongueOut,
+            false,
+            this.tongueScratch
+          );
+          this.applyHeadTransformInPlace(this.tongueScratch[0], this.tongueScratch[1], 0.76, 0.70, 0.05, true);
+          x = this.tmpX;
+          y = this.tmpY;
+          break;
+        }
+        case PartRole.MOUTH_TONGUE_OUT: {
+          deformTongueVertexInto(
+            x,
+            y,
+            u,
+            v,
+            b,
+            this.fMouthScaleX,
+            this.fMouthShiftX,
+            mouthOpen,
+            mouthPucker,
+            mouthX,
+            this.fMouthTongueOut,
+            true,
+            this.tongueScratch
+          );
+          this.applyHeadTransformInPlace(this.tongueScratch[0], this.tongueScratch[1], 0.77, 0.71, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -3944,7 +4136,7 @@ export class Live2DWebGLRenderer {
     ledGlow: number,
     cheekBlush: number,
     sparkleBoost: number,
-    mode: 0 | 1 | 2 | 3 | 4,
+    mode: 0 | 1 | 2 | 3 | 4 | 5,
     offsetX = 0,
     offsetY = 0
   ): void {
@@ -4121,12 +4313,19 @@ export class Live2DWebGLRenderer {
 
     const axNorm = params.ParamAngleX / 30;
     const bangsPlan = resolveBangsPassPlanInto(this.allBangsParts, this.frameBangsPlan);
+    const tonguePlan = resolveTonguePassPlanInto(
+      this.mouthCavityParts,
+      this.mouthTongueParts,
+      this.mouthTongueOutParts,
+      this.fMouthTongueOut,
+      this.frameTonguePlan
+    );
 
     for (let i = 0; i < this.parts.length; i++) {
       const part = this.parts[i];
       if (!isPartDrawnInMainPass(part.meta.visible, part.liveOpacity)) continue;
 
-      if (part.meta.clipBy) {
+      if (part.meta.clipBy && part.role !== PartRole.MOUTH_TONGUE_OUT) {
         const maskPart = this.partMap.get(part.meta.clipBy);
         if (maskPart && maskPart.meta.visible && maskPart.liveOpacity > 0.01) {
           if (!this.skull.active) {
@@ -4179,6 +4378,28 @@ export class Live2DWebGLRenderer {
           part.liveSparkleBoost,
           0
         );
+      }
+
+      // Protruding Tongue Fallback Pass: runs ONCE after the last drawn MOUTH_CAVITY part
+      // (typically mouth_lip_open) so rigs without mouth_tongue_out extend cleanly over the lower lip
+      // across both stencil-clipped and skull soft-clip rigs.
+      if (
+        tonguePlan.useFallbackOverLipPass &&
+        tonguePlan.overLipTriggerPartId !== null &&
+        part.meta.id === tonguePlan.overLipTriggerPartId
+      ) {
+        for (let ti = 0; ti < this.mouthTongueParts.length; ti++) {
+          const tp = this.mouthTongueParts[ti];
+          if (!tp.meta.visible) continue;
+          const fallbackAlpha = computeTongueFallbackPassOpacity(
+            tp.meta.opacity,
+            this.fMouthTongueOut,
+            this.fOpenAlpha
+          );
+          if (fallbackAlpha > MAIN_PASS_MIN_OPACITY) {
+            this.drawPartMesh(tp, fallbackAlpha, 0, 0, 0, 5);
+          }
+        }
       }
 
       // Anime Pass 1: Dynamic Forehead Cast Shadow from visible Bangs (clipped strictly inside face_base!)
@@ -4349,6 +4570,13 @@ export class Live2DWebGLRenderer {
     this.exactBangsPart = null;
     this.lashThroughParts = [];
     this.browParts = [];
+    this.mouthCavityParts = [];
+    this.mouthTongueParts = [];
+    this.mouthTongueOutParts = [];
+    this.fMouthTongueOut = 0;
+    this.fHasVisibleDedicatedTongueOut = false;
+    this.fHasDrawnMouthCavity = false;
+    this.lastParamsValid = false;
     this.anchors = null;
     this.manifest = null;
     this.resetGlStateCache();
