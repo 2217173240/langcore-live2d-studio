@@ -386,5 +386,54 @@ test('POST /api/pet/command toggle-capture-protection toggles status, forwards t
   await bridge.handleHttpRequest(reqClose, resClose, 'http://localhost:5173');
   await doneClose;
   assert.equal(bridge.getStatus().captureProtected, false);
+
+  // Reopen, toggle ON, then simulate unexpected process exit -> captureProtected resets to false
+  open = true;
+  const reqOn3 = createMockReq('POST', '/api/pet/command', { action: 'toggle-capture-protection' });
+  const resOn3 = createMockRes();
+  const doneOn3 = resOn3.waitDone();
+  await bridge.handleHttpRequest(reqOn3, resOn3, 'http://localhost:5173');
+  await doneOn3;
+  assert.equal(bridge.getStatus().captureProtected, true);
+
+  open = false;
+  bridge.notifyProcessExited();
+  assert.equal(bridge.getStatus().captureProtected, false);
+});
+
+test('capture protection is rejected cleanly on unsupported platforms (e.g. Linux)', async () => {
+  const { createPetBridgeCore } = await import('../server/petBridgeCore.ts');
+  const launcherCommands = [];
+  const launcher = {
+    isElectronAvailable: () => true,
+    isCaptureProtectionSupported: () => false,
+    isRunning: () => true,
+    open: async () => {},
+    close: async () => {},
+    sendCommand: (action) => {
+      launcherCommands.push(action);
+    },
+  };
+
+  const bridge = createPetBridgeCore(launcher);
+  const petWs = new MockWs();
+  bridge.handleWsConnection(petWs, 'pet');
+
+  assert.equal(bridge.getStatus().captureProtectionSupported, false);
+  assert.equal(bridge.getStatus().captureProtected, false);
+
+  const req = createMockReq('POST', '/api/pet/command', { action: 'toggle-capture-protection' });
+  const res = createMockRes();
+  const done = res.waitDone();
+  await bridge.handleHttpRequest(req, res, 'http://localhost:5173');
+  await done;
+
+  assert.equal(res.statusCode, 400);
+  const json = JSON.parse(res.body);
+  assert.equal(json.ok, false);
+  assert.equal(json.error, 'CAPTURE_PROTECTION_UNSUPPORTED');
+  assert.equal(json.status.captureProtected, false);
+  assert.equal(json.status.captureProtectionSupported, false);
+  assert.deepEqual(launcherCommands, []);
 });
 

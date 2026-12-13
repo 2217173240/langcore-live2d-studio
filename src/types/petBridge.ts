@@ -47,6 +47,7 @@ export interface PetRuntimeStatus {
   visible: boolean;
   clickThroughLocked: boolean;
   captureProtected: boolean;
+  captureProtectionSupported?: boolean;
   characterId: string;
   webcamActive: boolean;
   audioActive: boolean;
@@ -102,6 +103,13 @@ export type PetMainAction =
   | { type: 'visibility-changed'; visible: boolean }
   | { type: 'before-quit' };
 
+export interface PetMainStateSnapshot {
+  visible: boolean;
+  clickThroughLocked: boolean;
+  captureProtected: boolean;
+  captureProtectionSupported: boolean;
+}
+
 export interface PetElectronAPI {
   setMousePassthrough: (passthrough: boolean, ctrlUnlockArmed?: boolean) => void;
   startDrag: () => void;
@@ -114,7 +122,7 @@ export interface PetElectronAPI {
   resetBounds: () => void;
   setVisible: (visible: boolean) => void;
   setClickThroughLocked: (locked: boolean) => void;
-  setCaptureProtected: (captureProtected: boolean) => void;
+  getMainState?: () => Promise<PetMainStateSnapshot>;
   showContextMenu: () => void;
   closePet: () => void;
   syncTrayState: (payload: PetTraySyncPayload) => void;

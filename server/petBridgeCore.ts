@@ -17,6 +17,7 @@ export interface WsLike {
 
 export interface PetProcessLauncher {
   isElectronAvailable(): boolean;
+  isCaptureProtectionSupported?: () => boolean;
   isRunning(): boolean;
   open(devOrigin: string, characterId?: string): Promise<void>;
   close(): Promise<void>;
@@ -114,14 +115,20 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
   let webcamActive = false;
   let audioActive = false;
 
+  function isCaptureProtectionSupported(): boolean {
+    return launcher.isCaptureProtectionSupported ? launcher.isCaptureProtectionSupported() : true;
+  }
+
   function getStatus(): PetRuntimeStatus {
     const running = launcher.isRunning();
+    const captureProtectionSupported = isCaptureProtectionSupported();
     return {
       available: true,
       open: running,
       visible: running ? visible : false,
       clickThroughLocked: running ? clickThroughLocked : false,
-      captureProtected: running ? captureProtected : false,
+      captureProtected: running && captureProtectionSupported ? captureProtected : false,
+      captureProtectionSupported,
       characterId,
       webcamActive: running ? webcamActive : false,
       audioActive: running ? audioActive : false,
@@ -194,7 +201,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
         if (msg.type === 'pet:status') {
           visible = msg.status.visible;
           clickThroughLocked = msg.status.clickThroughLocked;
-          captureProtected = Boolean(msg.status.captureProtected);
+          captureProtected = isCaptureProtectionSupported() && msg.status.captureProtected;
           characterId = msg.status.characterId || characterId;
           webcamActive = msg.status.webcamActive;
           audioActive = msg.status.audioActive;
@@ -331,6 +338,14 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
       } else if (action === 'toggle-lock') {
         clickThroughLocked = !clickThroughLocked;
       } else if (action === 'toggle-capture-protection') {
+        if (!isCaptureProtectionSupported()) {
+          sendJson(res, 400, {
+            ok: false,
+            error: 'CAPTURE_PROTECTION_UNSUPPORTED',
+            status: getStatus(),
+          });
+          return true;
+        }
         captureProtected = !captureProtected;
       }
       launcher.sendCommand(action);

@@ -127,6 +127,10 @@ export function PetApp() {
   const [visible, setVisible] = useState(true);
   const [clickThroughLocked, setClickThroughLocked] = useState(false);
   const [captureProtected, setCaptureProtected] = useState(false);
+  const [captureProtectionSupported, setCaptureProtectionSupported] = useState(true);
+  const [mainStateHydrated, setMainStateHydrated] = useState<boolean>(
+    () => typeof window === 'undefined' || !window.petAPI?.getMainState
+  );
   const [ctrlUnlockReady, setCtrlUnlockReady] = useState(false);
   const [petToast, setPetToast] = useState<string | null>(null);
   const [webcamActive, setWebcamActive] = useState(false);
@@ -221,6 +225,8 @@ export function PetApp() {
         audioActive: nextAudio,
       });
 
+      if (!mainStateHydrated) return;
+
       socketRef.current?.send({
         type: 'pet:status',
         status: {
@@ -229,6 +235,7 @@ export function PetApp() {
           visible: nextVisible,
           clickThroughLocked: nextLocked,
           captureProtected: nextCaptureProtected,
+          captureProtectionSupported,
           characterId: nextChar,
           webcamActive: nextWebcam,
           audioActive: nextAudio,
@@ -239,9 +246,11 @@ export function PetApp() {
     [
       audioActive,
       captureProtected,
+      captureProtectionSupported,
       characterId,
       characters,
       clickThroughLocked,
+      mainStateHydrated,
       visible,
       webcamActive,
     ]
@@ -660,6 +669,11 @@ export function PetApp() {
       );
     });
 
+    let cancelled = false;
+    let liveVisibleReceived = false;
+    let liveLockReceived = false;
+    let liveCaptureProtectedReceived = false;
+
     const offAction = api.onMainAction((action: PetMainAction) => {
       if (action.type === 'select-character') {
         handleSelectCharacterLocal(action.characterId);
@@ -679,6 +693,7 @@ export function PetApp() {
           void startPetAudio();
         }
       } else if (action.type === 'lock-changed') {
+        liveLockReceived = true;
         cancelActiveGestures();
         ctrlPressedRef.current = false;
         lastPassthroughRef.current = true;
@@ -692,6 +707,7 @@ export function PetApp() {
           showPetToast('已解除穿透 · 可拖动/右键菜单');
         }
       } else if (action.type === 'capture-protection-changed') {
+        liveCaptureProtectedReceived = true;
         setCaptureProtected(action.captureProtected);
         showPetToast(
           action.captureProtected
@@ -699,6 +715,7 @@ export function PetApp() {
             : t.petCaptureProtectedToastOff
         );
       } else if (action.type === 'visibility-changed') {
+        liveVisibleReceived = true;
         if (!action.visible) {
           cancelActiveGestures();
           if (clickThroughLockedRef.current) {
@@ -717,7 +734,26 @@ export function PetApp() {
       }
     });
 
+    if (api.getMainState) {
+      void api
+        .getMainState()
+        .then((snapshot) => {
+          if (cancelled || !snapshot) return;
+          if (!liveVisibleReceived) setVisible(Boolean(snapshot.visible));
+          if (!liveLockReceived) setClickThroughLocked(Boolean(snapshot.clickThroughLocked));
+          if (!liveCaptureProtectedReceived) {
+            setCaptureProtected(Boolean(snapshot.captureProtected));
+          }
+          setCaptureProtectionSupported(Boolean(snapshot.captureProtectionSupported));
+          setMainStateHydrated(true);
+        })
+        .catch(() => {
+          if (!cancelled) setMainStateHydrated(true);
+        });
+    }
+
     return () => {
+      cancelled = true;
       offCursor();
       offAction();
       cancelHoverHide();
