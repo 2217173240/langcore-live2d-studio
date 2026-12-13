@@ -15,6 +15,10 @@
 
 **[최신 소스 ZIP (랑코어만 포함)](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/langcore-source.zip)**　·　**[중국 내 다운로드](https://live2d.misakamikoto.tech/downloads/langcore-source.zip)**
 
+**커뮤니티 버전은 앞으로도 영원히 오픈 소스로 유지됩니다.** 계속해서 유지보수하고 개선하겠습니다. [버그 제보, 개선 제안, 코드 기여](../.github/CONTRIBUTING.md)를 환영합니다.
+
+전문 제작자를 위한 비공개 소스 기반의 상용 엔진을 별도로 출시할 계획입니다. 커뮤니티 버전은 독립적으로 계속 개발하며, 소스가 비공개인 유료 제품으로 전환하지 않습니다. 상용 엔진에서 검증된 기술 중 커뮤니티에 유용한 기술을 단계적으로 도입하고 해당 소스 코드도 이곳에 공개하겠습니다.
+
 **[QQ 그룹 참여 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[위챗 · Live2D 및 홀로 카드 유료 제작](./wechat-contact.jpg)**
 
 <p align="center">

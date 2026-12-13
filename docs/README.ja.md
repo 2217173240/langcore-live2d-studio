@@ -15,6 +15,10 @@
 
 **[最新ソース ZIP（語核ちゃんのみ）](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/langcore-source.zip)**　·　**[中国向けダウンロード](https://live2d.misakamikoto.tech/downloads/langcore-source.zip)**
 
+**コミュニティ版は今後もずっとオープンソースです。** 継続して保守と改良に取り組みます。[不具合の報告、ご提案、コードの貢献](../.github/CONTRIBUTING.md)を歓迎します。
+
+プロの制作現場向けに、別途クローズドソースの商用エンジンを提供する予定です。コミュニティ版は独立して開発を続け、有料のクローズドソース製品に移行することはありません。商用エンジンで実績を積んだ技術のうち、コミュニティに役立つものを段階的に取り入れ、そのソースコードもここで公開します。
+
 **[QQ グループに参加 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[WeChat · Live2D・ホロカードの有償制作](./wechat-contact.jpg)**
 
 <p align="center">

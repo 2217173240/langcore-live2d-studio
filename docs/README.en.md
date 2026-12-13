@@ -15,6 +15,10 @@ Move your head, blink or smile. A 47-layer character follows along in your brows
 
 **[Latest source ZIP (LangCore only)](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/langcore-source.zip)**　·　**[China download](https://live2d.misakamikoto.tech/downloads/langcore-source.zip)**
 
+**The Community Edition will always be open source.** We’ll keep maintaining and improving it. [Bug reports, suggestions and code contributions](../.github/CONTRIBUTING.md) are welcome.
+
+We plan to release a separate, closed-source commercial engine for professional production. The Community Edition will continue to evolve independently and won’t become a paid, closed-source product. We’ll gradually bring proven technologies from the commercial engine to the Community Edition where they meet community needs, and publish the corresponding source code here.
+
 **[Join our QQ group · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[WeChat · Paid Live2D and foil card commissions](./wechat-contact.jpg)**
 
 <p align="center">
