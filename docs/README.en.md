@@ -42,6 +42,17 @@ Open the character picker, try a wink, then press **W** to see the mesh. On a ph
 
 Full-size screenshots · [Desktop Studio](./studio-desktop.png)　/　[Mobile Studio](./studio-mobile.png)
 
+### LangCore head rig update · 2026-12-13
+
+**LangCore’s new head rig is live.** Thanks to [@BEIzzI-awa](https://github.com/BEIzzI-awa) for [#253](https://github.com/Misakago/langcore-live2d-studio/pull/253). We used GPT-6.3 Astra in Persistent Mode for the full workflow, from tuning head deformation and redrawing the eyes and mouth to checking the rendered result.
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/Misakago/langcore-live2d-studio/main/docs/yuhe-head-comparison.mp4"><img src="./yuhe-head-comparison.webp" alt="LangCore turning her head, before on the left and after on the right" width="800" /></a><br />
+  <a href="https://raw.githubusercontent.com/Misakago/langcore-live2d-studio/main/docs/yuhe-head-comparison.mp4">▶ Watch the full comparison (20 s · 1080p · sound on)</a>
+</p>
+
+Both versions use the same camera and motion inputs, with turns up to **15°** in either direction. Compare the original on the left with the update on the right. Watch the far eye narrow as the nose and chin turn together. The full video also shows neck shadows during nods, lashes bending as the eyes close, and six mouth shapes (closed, A, I, U, E, O).
+
 <details>
 <summary>Desktop Pet Mode · Cursor tracking</summary>
 

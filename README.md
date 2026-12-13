@@ -44,6 +44,17 @@
 
 高清截图 · [桌面端工作台](./docs/studio-desktop.png)　/　[移动端工作台](./docs/studio-mobile.png)
 
+### 语核酱头部重做 · 2026-12-13
+
+**语核酱的新头部绑定已上线。** 感谢 [@BEIzzI-awa](https://github.com/BEIzzI-awa) 提交的 [#253](https://github.com/Misakago/langcore-live2d-studio/pull/253)。本轮使用 GPT-6.3 Astra 的持久模式，从调整头部变形、重绘眼睛和口型到渲染验证，完成了端到端优化。
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/Misakago/langcore-live2d-studio/main/docs/yuhe-head-comparison.mp4"><img src="./docs/yuhe-head-comparison.webp" alt="语核酱左右转头，左为优化前，右为优化后" width="800" /></a><br />
+  <a href="https://raw.githubusercontent.com/Misakago/langcore-live2d-studio/main/docs/yuhe-head-comparison.mp4">▶ 观看完整对比（20 秒 · 1080p · 有声）</a>
+</p>
+
+左边是优化前，右边是优化后。两边使用相同机位和动作参数，左右最多转 **15°**。先看远侧眼睛如何随转角收窄，再看鼻尖和下颌如何一起转向。完整视频还展示了抬头、低头时的颈部阴影，眨眼时睫毛的弯曲，以及闭口和 A、I、U、E、O 六种口型的切换。
+
 ### 语核酱 · 城市全息闪卡
 
 <p align="center">

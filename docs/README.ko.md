@@ -42,6 +42,17 @@
 
 원본 이미지 · [데스크톱 Studio](./studio-desktop.png)　/　[모바일 Studio](./studio-mobile.png)
 
+### 랑코어 머리 리깅 개선 · 2026-12-13
+
+**랑코어의 새 머리 리깅을 공개했습니다.** [#253](https://github.com/Misakago/langcore-live2d-studio/pull/253)을 보내 주신 [@BEIzzI-awa](https://github.com/BEIzzI-awa) 님께 감사드립니다. GPT-6.3 Astra의 지속 모드로 머리 변형 조정부터 눈과 입 모양을 다시 그리는 작업, 렌더링 검증까지 전 과정을 진행했습니다.
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/Misakago/langcore-live2d-studio/main/docs/yuhe-head-comparison.mp4"><img src="./yuhe-head-comparison.webp" alt="랑코어가 고개를 돌리는 모습. 왼쪽은 개선 전, 오른쪽은 개선 후" width="800" /></a><br />
+  <a href="https://raw.githubusercontent.com/Misakago/langcore-live2d-studio/main/docs/yuhe-head-comparison.mp4">▶ 전체 비교 영상 보기 (20초 · 1080p · 소리 포함)</a>
+</p>
+
+왼쪽은 개선 전, 오른쪽은 개선 후입니다. 카메라와 동작 입력을 동일하게 맞추고 좌우로 최대 **15°**까지 고개를 돌렸습니다. 먼 쪽 눈의 폭이 좁아지면서 코끝과 턱이 함께 돌아가는 모습을 확인해 보세요. 전체 영상에서는 고개를 들고 숙일 때의 목 그림자, 눈을 감을 때 휘어지는 속눈썹, 입을 다문 상태와 A·I·U·E·O를 포함한 여섯 가지 입 모양도 비교합니다.
+
 <details>
 <summary>데스크톱 펫 · 커서 추적</summary>
 

@@ -42,6 +42,17 @@ WeChat でスキャンして「绿蚁」を友達に追加できます。スマ�
 
 原寸画像 · [PC 版 Studio](./studio-desktop.png)　/　[モバイル版 Studio](./studio-mobile.png)
 
+### 語核ちゃんの頭部リグを刷新 · 2026-12-13
+
+**語核ちゃんの新しい頭部リグを公開しました。** [#253](https://github.com/Misakago/langcore-live2d-studio/pull/253) を投稿してくださった [@BEIzzI-awa](https://github.com/BEIzzI-awa) さんに感謝します。GPT-6.3 Astra の持続モードで、頭部の変形調整から目と口の描き直し、描画結果の確認までを一貫して行いました。
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/Misakago/langcore-live2d-studio/main/docs/yuhe-head-comparison.mp4"><img src="./yuhe-head-comparison.webp" alt="左右に顔を向ける語核ちゃん。左が改善前、右が改善後" width="800" /></a><br />
+  <a href="https://raw.githubusercontent.com/Misakago/langcore-live2d-studio/main/docs/yuhe-head-comparison.mp4">▶ 比較動画を見る（20 秒 · 1080p · 音声あり）</a>
+</p>
+
+左が改善前、右が改善後です。同じカメラと入力値で、左右に最大 **15°** まで顔を向けています。奥の目が細くなり、鼻先とあごが一緒に動く様子にご注目ください。動画では顔を上下に動かしたときの首の影、まばたきに合わせてしなるまつげ、閉じた口と A・I・U・E・O の計 6 種類の口の形も比較できます。
+
 <details>
 <summary>デスクトップペット · カーソル追従</summary>
 
