@@ -332,7 +332,7 @@ void main(){
       for(int k=1;k<=6;k++){
         float f=float(k)/6.;vec4 r=sampleArt(a+ev*f);float ha=r.a*fgMask;
         if(ha>.2){
-          float bv=exp(-pow(f-.32,2.)*18.);
+          float bd=f-.32;float bv=exp(-(bd*bd)*18.);
           vec3 ce=mix(r.rgb*.28+vec3(.58,.78,.94),spec*.55+vec3(.55,.75,.92),.5+bv*.35)+vec3(.28,.36,.48)*bv*(.55+light*.55);
           float sa=clamp(ha*(.62-f*.28),0.,.62);float rem=1.-extA;
           extRgb+=ce*sa*rem;extA+=sa*rem;if(extA>.86)break;
