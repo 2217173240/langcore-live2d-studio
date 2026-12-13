@@ -352,5 +352,37 @@
       "ja": "子クジラ · 50パーツ",
       "ko": "아기 고래 · 파츠 50개"
     }
+  },
+  {
+    "id": "bv1rwyaz8ers",
+    "platform": "bilibili",
+    "cover": "saki-beach.jpg",
+    "coverRatio": 1.77778,
+    "href": "https://www.bilibili.com/video/BV1RWyAz8ERs/",
+    "author": "小坠的小龙娘",
+    "date": "2026-12-12",
+    "title": {
+      "zh-CN": "绫濑沙季 · 盛夏海滩演示",
+      "zh-TW": "綾瀨沙季 · 盛夏海灘展示",
+      "en": "Saki Ayase · Summer beach demo",
+      "ja": "綾瀬沙季・真夏のビーチ実演",
+      "ko": "아야세 사키 · 한여름 해변 시연"
+    }
+  },
+  {
+    "id": "kana2581-kisaki",
+    "platform": "github",
+    "cover": "kana2581-kisaki.jpg",
+    "coverRatio": 1.6,
+    "href": "https://github.com/Kana2581/kisaki-uniform-live2d",
+    "author": "@Kana2581",
+    "date": "2026-12-13",
+    "title": {
+      "zh-CN": "Kisaki · 制服（33 层）",
+      "zh-TW": "Kisaki · 制服（33 層）",
+      "en": "Kisaki · School uniform (33 layers)",
+      "ja": "キサキ・制服（33レイヤー）",
+      "ko": "키사키 · 교복 (33개 레이어)"
+    }
   }
 ]
