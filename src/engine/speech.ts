@@ -192,7 +192,7 @@ function loadSettings(): SpeechSettings {
 
 function detectLang(text: string): string {
   if (/[\u3040-\u30ff]/.test(text)) return 'ja-JP';
-  if (/[\uac00-\ud7af]/.test(text)) return 'ko-KR';
+  if (/[\uac00-\ud7af\u1100-\u11ff\u3131-\u3163]/.test(text)) return 'ko-KR';
   if (/[\u3400-\u9fff\uf900-\ufaff]/.test(text)) return 'zh-CN';
   return 'en-US';
 }
@@ -241,6 +241,9 @@ export class SpeechEngine {
   private startTimer = 0;
   private startRetries = 0;
   private pollTimer = 0;
+  private speakTimer = 0;
+  /** Strong reference to the active browser utterance so Chromium GC cannot drop onboundary/onend */
+  private activeUtterance: SpeechSynthesisUtterance | null = null;
   private chunkDone = false;
   /** Chunk handed to the synthesizer but not audible yet (network voices start slowly) */
   private awaitingStart = false;
@@ -575,10 +578,29 @@ export class SpeechEngine {
     if (this.status !== 'speaking') this.setStatus('speaking', null);
   }
 
+  private clearSpeakTimer(): void {
+    if (this.speakTimer) {
+      window.clearTimeout(this.speakTimer);
+      this.speakTimer = 0;
+    }
+  }
+
+  private releaseActiveUtterance(): void {
+    const utter = this.activeUtterance;
+    if (!utter) return;
+    this.activeUtterance = null;
+    utter.onstart = null;
+    utter.onboundary = null;
+    utter.onend = null;
+    utter.onerror = null;
+  }
+
   private advanceChunk(token: number): void {
     if (token !== this.token || this.chunkDone) return;
     this.chunkDone = true;
+    this.clearSpeakTimer();
     this.stopWatchdog();
+    this.releaseActiveUtterance();
 
     // Voices without boundary (Chrome's Google voices) cannot align per character;
     // correct the pace of later chunks by this chunk's actual / estimated duration so the mouth does not drift fast
@@ -649,6 +671,8 @@ export class SpeechEngine {
   }
 
   private speakChunk(token: number): void {
+    this.clearSpeakTimer();
+    this.releaseActiveUtterance();
     const chunk = this.chunks[this.chunkIndex];
     if (!chunk) {
       this.finish();
@@ -667,7 +691,8 @@ export class SpeechEngine {
     this.startRetries = 0;
 
     const synth = window.speechSynthesis;
-    const utter = new SpeechSynthesisUtterance(chunk.text);
+    const utter = new window.SpeechSynthesisUtterance(chunk.text);
+    this.activeUtterance = utter;
     const voice = this.pickVoice(chunk.text);
     if (voice) utter.voice = voice;
     utter.lang = voice?.lang ?? detectLang(chunk.text);
@@ -676,11 +701,12 @@ export class SpeechEngine {
     utter.volume = 1;
 
     utter.onstart = () => {
+      if (this.activeUtterance !== utter) return;
       this.markBrowserStarted(token);
     };
 
     utter.onboundary = (e: SpeechSynthesisEvent) => {
-      if (token !== this.token || typeof e.charIndex !== 'number') return;
+      if (token !== this.token || this.activeUtterance !== utter || typeof e.charIndex !== 'number') return;
       this.markBrowserStarted(token);
       if (!this.speaking || !this.timeline) return;
       this.chunkHadBoundary = true;
@@ -691,11 +717,12 @@ export class SpeechEngine {
     };
 
     utter.onend = () => {
+      if (this.activeUtterance !== utter) return;
       this.advanceChunk(token);
     };
 
     utter.onerror = (e: SpeechSynthesisErrorEvent) => {
-      if (token !== this.token) return;
+      if (token !== this.token || this.activeUtterance !== utter) return;
       if (e.error === 'canceled' || e.error === 'interrupted') {
         this.finish();
         return;
@@ -709,8 +736,9 @@ export class SpeechEngine {
     this.armStartTimer(token);
     this.startWatchdog(token);
     // speak() right after cancel() is dropped on some Chromium versions; one tick later is safer
-    window.setTimeout(() => {
-      if (token !== this.token) return;
+    this.speakTimer = window.setTimeout(() => {
+      this.speakTimer = 0;
+      if (token !== this.token || this.activeUtterance !== utter) return;
       try {
         synth.speak(utter);
       } catch (err) {
@@ -920,8 +948,10 @@ export class SpeechEngine {
 
   private teardownPlayback(): void {
     this.clearStartTimer();
+    this.clearSpeakTimer();
     this.stopWatchdog();
     this.abortCloudRequest();
+    this.releaseActiveUtterance();
 
     if (this.browserAvailable) {
       try {
