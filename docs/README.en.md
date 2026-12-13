@@ -19,7 +19,7 @@ Move your head, blink or smile. A 47-layer character follows along in your brows
 
 We plan to release a separate, closed-source commercial engine for professional production. The Community Edition will continue to evolve independently and won’t become a paid, closed-source product. We’ll gradually bring proven technologies from the commercial engine to the Community Edition where they meet community needs, and publish the corresponding source code here.
 
-**[Join our QQ group · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[WeChat · Paid Live2D and foil card commissions + business partnerships](./wechat-contact.jpg)**
+**[Join our QQ group · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[WeChat · Paid Live2D and foil card commissions & business partnerships](./wechat-contact.jpg)**
 
 <p align="center">
   <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="LangCore Tech interview on WeChat" width="48%" /></a>

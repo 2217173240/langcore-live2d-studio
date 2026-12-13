@@ -698,7 +698,7 @@ html.pet-transparent-mode #root {
   white-space: nowrap;
   cursor: pointer;
 }
-.wechat-business::before { content: " + "; }
+.wechat-business::before { content: " & "; }
 @media (max-width: 1399px) {
   .wechat-contact { line-height: 1.2; border-radius: 14px; }
   .wechat-business { display: block; }

@@ -19,7 +19,7 @@
 
 전문 제작자를 위한 비공개 소스 기반의 상용 엔진을 별도로 출시할 계획입니다. 커뮤니티 버전은 독립적으로 계속 개발하며, 소스가 비공개인 유료 제품으로 전환하지 않습니다. 상용 엔진에서 검증된 기술 중 커뮤니티에 유용한 기술을 단계적으로 도입하고 해당 소스 코드도 이곳에 공개하겠습니다.
 
-**[QQ 그룹 참여 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[위챗 · Live2D 및 홀로 카드 유료 제작 + 비즈니스 제휴](./wechat-contact.jpg)**
+**[QQ 그룹 참여 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[위챗 · Live2D 및 홀로 카드 유료 제작 & 비즈니스 제휴](./wechat-contact.jpg)**
 
 <p align="center">
   <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="어핵과기 공식 위챗 인터뷰" width="48%" /></a>

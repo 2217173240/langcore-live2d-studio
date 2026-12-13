@@ -4464,7 +4464,7 @@ export function App() {
   const canGiveFeedback = !miniStageOpen && !petStatus.open && !holoCardOpen;
   const weChatButton = (
     <button type="button" className="wechat-contact md3-interactive" onClick={handleOpenWeChat}
-      aria-haspopup="dialog" data-tooltip={t.weChatTitle} aria-label={`${t.weChatLabel} + ${t.weChatBusiness} · WeChat`}>
+      aria-haspopup="dialog" data-tooltip={t.weChatTitle} aria-label={`${t.weChatLabel} & ${t.weChatBusiness} · WeChat`}>
       <MessagesSquare size={16} aria-hidden="true" />
       <span>{t.weChatLabel}<span className="wechat-business">{t.weChatBusiness}</span></span>
     </button>
