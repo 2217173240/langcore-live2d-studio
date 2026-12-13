@@ -186,6 +186,7 @@ const NEGATE_ON_MIRROR: readonly ParamId[] = [
   'ParamAngleZ',
   'ParamBodyAngleX',
   'ParamBodyAngleZ',
+  'ParamBodyPosX',
   'ParamEyeBallX',
   'ParamMouthX',
 ];

@@ -35,6 +35,12 @@ import {
   resolveStarryEyeGazeX,
   resolveStarryEyeGazeY,
 } from './eyeGazeConfig';
+import {
+  createBody6DofFrame,
+  prepareBody6DofFrame,
+  projectBody6DofPoint,
+  type Body6DofFrame,
+} from './body6Dof';
 
 const enum PartRole {
   BODY_INNER = 0,
@@ -1623,6 +1629,8 @@ export class Live2DWebGLRenderer {
   private clipH = 0;
 
   // WebGL2 state cache
+  private readonly body6Dof: Body6DofFrame = createBody6DofFrame();
+  private readonly body6DofOut = new Float32Array(2);
   private cachedProgram: WebGLProgram | null = null;
   private cachedVao: WebGLVertexArrayObject | null = null;
   private cachedTexUnit = -1;
@@ -1666,6 +1674,10 @@ export class Live2DWebGLRenderer {
     this.clipTex = null;
     this.clipW = 0;
     this.clipH = 0;
+    this.body6Dof.active = false;
+    this.body6Dof.posX = 0;
+    this.body6Dof.posY = 0;
+    this.body6Dof.posZ = 0;
     this.resetGlStateCache();
   };
 
@@ -2554,8 +2566,17 @@ export class Live2DWebGLRenderer {
     this.skullRole = PartRole.NOSE;
     this.applyHeadTransformInPlace(rest.x, rest.y, 0.88, 0.78, 0.04, true);
     this.skullRole = role;
+    let noseX = this.tmpX;
+    let noseY = this.tmpY;
+    let noseSpan = this.poseSpan;
+    if (this.body6Dof.active) {
+      const scale = projectBody6DofPoint(this.body6Dof, noseX, noseY, this.body6DofOut, 1);
+      noseX = this.body6DofOut[0];
+      noseY = this.body6DofOut[1];
+      noseSpan *= scale;
+    }
     const angle = this.skull.eyeAngle + Math.atan2(this.fSinHeadRoll, this.fCosHeadRoll);
-    gl.uniform3f(this.uNose, this.tmpX, this.tmpY, this.poseSpan);
+    gl.uniform3f(this.uNose, noseX, noseY, noseSpan);
     gl.uniform2f(this.uNoseAxis, Math.cos(angle), Math.sin(angle));
   }
 
@@ -2657,6 +2678,18 @@ export class Live2DWebGLRenderer {
     this.fHeadBase0Y = anchors.headBase0Y;
     this.fNeckSpan = Math.max(24, this.fNeckCollarY - this.fHeadBase0Y);
     this.fUpperSpan = Math.max(1, this.fBodyPivotY - this.fHeadBase0Y);
+    prepareBody6DofFrame(
+      this.body6Dof,
+      p.ParamBodyPosX,
+      p.ParamBodyPosY,
+      p.ParamBodyPosZ,
+      W,
+      H,
+      this.fBodyPivotX,
+      this.fBodyPivotY,
+      this.fNeckBase0Y,
+      this.fUpperSpan
+    );
 
     this.poseSpan = manifest.faceTurn
       ? Math.max(40, Math.min(120, Math.hypot(
@@ -3854,6 +3887,12 @@ export class Live2DWebGLRenderer {
           }
         }
       }
+      if (this.body6Dof.active) {
+        const w = role === PartRole.PROP_FLOAT ? 0.45 : 1;
+        projectBody6DofPoint(this.body6Dof, x, y, this.body6DofOut, w);
+        x = this.body6DofOut[0];
+        y = this.body6DofOut[1];
+      }
       dst[i] = x;
       dst[i + 1] = y;
     }
@@ -4194,7 +4233,9 @@ export class Live2DWebGLRenderer {
         gl.stencilFunc(gl.EQUAL, 1, 0xff);
         gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
         const bangsShadowAlpha = this.renderConfig.bangsShadow.alpha;
-        const bangsShadowOffsetY = this.renderConfig.bangsShadow.offsetY;
+        const bangsShadowScale = 1 + this.body6Dof.posZ * 0.13;
+        const bangsShadowOffsetX = -axNorm * 4.5 * bangsShadowScale;
+        const bangsShadowOffsetY = this.renderConfig.bangsShadow.offsetY * bangsShadowScale;
         if (bangsPlan.useExactBangsForShadow && this.exactBangsPart) {
           this.drawPartMesh(
             this.exactBangsPart,
@@ -4203,14 +4244,14 @@ export class Live2DWebGLRenderer {
             0,
             0,
             3,
-            -axNorm * 4.5,
+            bangsShadowOffsetX,
             bangsShadowOffsetY
           );
         } else {
           for (let bi = 0; bi < this.allBangsParts.length; bi++) {
             const bp = this.allBangsParts[bi];
             if (!isBangsEffectActive(bp.meta.visible, bp.liveOpacity)) continue;
-            this.drawPartMesh(bp, bangsShadowAlpha * bp.meta.opacity, 0, 0, 0, 3, -axNorm * 4.5, bangsShadowOffsetY);
+            this.drawPartMesh(bp, bangsShadowAlpha * bp.meta.opacity, 0, 0, 0, 3, bangsShadowOffsetX, bangsShadowOffsetY);
           }
         }
         this.setStencilTest(false);
@@ -4351,6 +4392,10 @@ export class Live2DWebGLRenderer {
     this.browParts = [];
     this.anchors = null;
     this.manifest = null;
+    this.body6Dof.active = false;
+    this.body6Dof.posX = 0;
+    this.body6Dof.posY = 0;
+    this.body6Dof.posZ = 0;
     this.resetGlStateCache();
   }
 }

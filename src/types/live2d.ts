@@ -27,6 +27,9 @@ export type ParamId =
   | 'ParamBodyAngleX'
   | 'ParamBodyAngleY'
   | 'ParamBodyAngleZ'
+  | 'ParamBodyPosX'
+  | 'ParamBodyPosY'
+  | 'ParamBodyPosZ'
   | 'ParamArmL'
   | 'ParamArmR'
   | 'ParamBreath'
@@ -331,6 +334,9 @@ export const PARAM_DEFINITIONS: ParamDefinition[] = [
   { id: 'ParamBodyAngleX', label: 'Body X', labelZh: '身体左右转', group: 'body', min: -15, max: 15, defaultValue: 0, step: 0.5, unit: '°' },
   { id: 'ParamBodyAngleY', label: 'Body Y', labelZh: '身体前后仰', group: 'body', min: -10, max: 10, defaultValue: 0, step: 0.5, unit: '°' },
   { id: 'ParamBodyAngleZ', label: 'Body Z', labelZh: '身体倾斜', group: 'body', min: -12, max: 12, defaultValue: 0, step: 0.5, unit: '°' },
+  { id: 'ParamBodyPosX', label: 'Body Pos X', labelZh: '身体左右移', group: 'body', min: -1, max: 1, defaultValue: 0, step: 0.02 },
+  { id: 'ParamBodyPosY', label: 'Body Pos Y', labelZh: '身体上下移', group: 'body', min: -1, max: 1, defaultValue: 0, step: 0.02 },
+  { id: 'ParamBodyPosZ', label: 'Body Lean Z', labelZh: '身体前后探', group: 'body', min: -1, max: 1, defaultValue: 0, step: 0.02 },
   { id: 'ParamArmL', label: 'Left Arm', labelZh: '左臂摆动', group: 'body', min: -1, max: 1, defaultValue: 0, step: 0.02 },
   { id: 'ParamArmR', label: 'Right Arm', labelZh: '右臂摆动', group: 'body', min: -1, max: 1, defaultValue: 0, step: 0.02 },
   { id: 'ParamBreath', label: 'Breath', labelZh: '呼吸', group: 'body', min: 0, max: 1, defaultValue: 0.5, step: 0.01 },
