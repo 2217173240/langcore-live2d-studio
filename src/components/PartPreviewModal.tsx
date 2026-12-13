@@ -19,6 +19,12 @@ interface PartPreviewModalProps {
   onClose: () => void;
 }
 
+const OPT_DIST_WEBP_RE = /^\.\/assets\/opt\/(.+)\.[0-9a-f]{8}\.webp$/;
+
+export function resolvePartDownloadHref(src: string): string {
+  return src.replace(OPT_DIST_WEBP_RE, './$1.png');
+}
+
 export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
   parts,
   activePartId,
@@ -352,7 +358,7 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
             </button>
 
             <a
-              href={part.src}
+              href={resolvePartDownloadHref(part.src)}
               download={`${part.id}.png`}
               className="md3-interactive h-8 px-3 rounded-full text-[11.5px] font-semibold flex items-center gap-1"
               style={{
