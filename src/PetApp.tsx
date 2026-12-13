@@ -170,6 +170,8 @@ export function PetApp() {
   clickThroughLockedRef.current = clickThroughLocked;
   const hoveredRef = useRef(false);
   hoveredRef.current = hovered;
+  const visibleRef = useRef(true);
+  visibleRef.current = visible;
   const ctrlPressedRef = useRef(false);
   const hasNativeCtrlPollingRef = useRef(true);
   const ctrlUnlockReadyRef = useRef(false);
@@ -934,7 +936,9 @@ export function PetApp() {
         physicsConfigRef.current,
         allowAutoBlink
       );
-      rendererRef.current?.render(finalParams, petRenderOptionsRef.current);
+      if (visibleRef.current) {
+        rendererRef.current?.render(finalParams, petRenderOptionsRef.current);
+      }
     };
 
     rafId = requestAnimationFrame(frame);
