@@ -234,8 +234,16 @@ test('resolvePartDownloadHref restores original .png href ONLY for anchored ./as
     resolvePartDownloadHref('./assets/opt/characters/seria/parts/face_base.00ff11aa.webp'),
     './characters/seria/parts/face_base.png',
   );
+  assert.equal(
+    resolvePartDownloadHref('./assets/opt/characters/ai-claude-work/parts/face-base.12345678.webp'),
+    './characters/ai-claude-work/parts/face-base.png',
+  );
+  assert.equal(
+    resolvePartDownloadHref('./assets/opt/a.1234abcd.webp'),
+    './a.png',
+  );
 
-  // Non-matching local/remote URLs MUST remain untouched.
+  // Non-matching, unanchored, traversal, and malformed local/remote URLs MUST remain untouched.
   const untouched = [
     './model/parts/face.png',
     './foo.webp',
@@ -245,6 +253,16 @@ test('resolvePartDownloadHref restores original .png href ONLY for anchored ./as
     './assets/opt/model/parts/face.1234abcd.webp?v=1',
     'https://raw.githubusercontent.com/org/repo/main/parts/face.webp',
     'https://cdn.jsdelivr.net/gh/org/repo@abc/assets/opt/model/parts/face.1234abcd.webp',
+    'https://cdn.example/./assets/opt/a.1234abcd.webp',
+    'prefix./assets/opt/a.1234abcd.webp',
+    './assets/opt/../etc/passwd.12345678.webp',
+    './assets/opt/model/../etc/passwd.12345678.webp',
+    './assets/opt/./model/face.12345678.webp',
+    './assets/opt/..12345678.webp',
+    './assets/opt/...12345678.webp',
+    './assets/opt//evil.com/x.12345678.webp',
+    './assets/opt/model//face.12345678.webp',
+    './assets/opt/..\\..\\secret.12345678.webp',
   ];
   for (const url of untouched) {
     assert.equal(resolvePartDownloadHref(url), url, `Must not rewrite "${url}"`);
@@ -438,6 +456,86 @@ process.stdout.write(Buffer.concat([header, decoded.data]));
       () => optimizeDist({ distDir, cwebp: mockCwebp, dwebp: mockDwebp, effort: 8, concurrency: 2 }),
       /Color profile hard gate failed[\s\S]*bad_icc\.png: iCCP/,
     );
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('optimizeDist post-condition rejects missing/0-byte local assets, rejects symlink escapes, and strips query/hash', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'opt-dist-hardening-'));
+  try {
+    const distDir = path.join(tmpRoot, 'dist');
+    const binDir = path.join(tmpRoot, 'bin');
+    fs.mkdirSync(binDir, { recursive: true });
+
+    const noopCwebp = writeExecutableMock(binDir, 'cwebp', 'process.exit(0);');
+    const noopDwebp = writeExecutableMock(binDir, 'dwebp', 'process.exit(0);');
+    const samplePng = createSyntheticRgbaPng(4, 4, () => [10, 20, 30, 255]);
+
+    writeFileEnsureDir(path.join(distDir, '_headers'), fs.readFileSync(PUBLIC_HEADERS_PATH, 'utf8'));
+
+    // 1. Missing non-PNG local asset MUST abort in post-condition (kills M4).
+    writeFileEnsureDir(
+      path.join(distDir, 'model', 'rig.json'),
+      JSON.stringify({ parts: [{ id: 'missing_webp', src: './model/parts/missing.webp' }] }),
+    );
+    await assert.rejects(
+      () => optimizeDist({ distDir, cwebp: noopCwebp, dwebp: noopDwebp }),
+      /Post-condition failed[\s\S]*missing\.webp[\s\S]*does not exist/,
+    );
+
+    // 2. 0-byte non-PNG local asset MUST abort in post-condition.
+    writeFileEnsureDir(path.join(distDir, 'model', 'parts', 'empty.webp'), Buffer.alloc(0));
+    writeFileEnsureDir(
+      path.join(distDir, 'model', 'rig.json'),
+      JSON.stringify({ parts: [{ id: 'empty_webp', src: './model/parts/empty.webp' }] }),
+    );
+    await assert.rejects(
+      () => optimizeDist({ distDir, cwebp: noopCwebp, dwebp: noopDwebp }),
+      /Post-condition failed[\s\S]*empty\.webp[\s\S]*not a non-empty file/,
+    );
+
+    // 3. Symlink inside dist/ pointing outside dist/ MUST be rejected (both PNG and non-PNG).
+    const outsidePng = path.join(tmpRoot, 'outside.png');
+    const outsideWebp = path.join(tmpRoot, 'outside.webp');
+    fs.writeFileSync(outsidePng, samplePng);
+    fs.writeFileSync(outsideWebp, Buffer.from('OUTSIDE_WEBP'));
+    fs.symlinkSync(outsidePng, path.join(distDir, 'model', 'parts', 'escape.png'));
+    fs.symlinkSync(outsideWebp, path.join(distDir, 'model', 'parts', 'escape.webp'));
+
+    writeFileEnsureDir(
+      path.join(distDir, 'model', 'rig.json'),
+      JSON.stringify({ parts: [{ id: 'escape_png', src: './model/parts/escape.png' }] }),
+    );
+    await assert.rejects(
+      () => optimizeDist({ distDir, cwebp: noopCwebp, dwebp: noopDwebp }),
+      /escapes dist root/i,
+    );
+
+    writeFileEnsureDir(
+      path.join(distDir, 'model', 'rig.json'),
+      JSON.stringify({ parts: [{ id: 'escape_webp', src: './model/parts/escape.webp' }] }),
+    );
+    await assert.rejects(
+      () => optimizeDist({ distDir, cwebp: noopCwebp, dwebp: noopDwebp }),
+      /escapes dist root/i,
+    );
+
+    // 4. Existing local asset with ?query or #hash MUST pass post-condition statSync.
+    writeFileEnsureDir(path.join(distDir, 'model', 'parts', 'q.png'), samplePng);
+    writeFileEnsureDir(
+      path.join(distDir, 'model', 'rig.json'),
+      JSON.stringify({
+        parts: [
+          { id: 'query_png', src: './model/parts/q.png?v=1' },
+          { id: 'hash_png', src: './model/parts/q.png#frag' },
+        ],
+      }),
+    );
+    const summary = await optimizeDist({ distDir, cwebp: noopCwebp, dwebp: noopDwebp });
+    assert.equal(summary.skippedNonPngOrRemote, 2);
+    assert.equal(summary.verifiedLocalRefs, 2);
+    assert.equal(summary.rigsRewritten, 0);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

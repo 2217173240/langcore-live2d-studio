@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 
 export const REPRESENTATIVE_PATHS = [
   '/',
@@ -32,6 +33,9 @@ export function parseCloudflareHeaders(content) {
 
     const isIndented = /^[ \t]+/.test(raw);
     if (!isIndented) {
+      if (/^[A-Za-z0-9-]+:(?!\/\/)/.test(trimmed)) {
+        throw new Error(`Unindented header directive on line ${i + 1}: "${trimmed}"`);
+      }
       current = { line: i + 1, pattern: trimmed, headers: [] };
       rules.push(current);
       continue;
@@ -62,22 +66,21 @@ export function parseCloudflareHeaders(content) {
   return rules;
 }
 
+function extractPatternPathname(pattern) {
+  const trimmed = pattern.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return trimmed.split(/[?#]/, 1)[0];
+  const m = /^https?:\/\/[^/\s]+(\/.*)?$/i.exec(trimmed);
+  return m ? (m[1] ?? '/').split(/[?#]/, 1)[0] : null;
+}
+
 /**
  * Match a Cloudflare `_headers` URL pattern (supporting `*` splats and `:param` path segments)
  * against a request pathname.
  */
 export function matchCloudflarePath(pattern, pathname) {
   const cleanPath = pathname.split(/[?#]/, 1)[0];
-  let cleanPattern = pattern.trim();
-
-  // Optional scheme+host prefix in CF _headers; strip if present for path-only matching.
-  if (/^https?:\/\//i.test(cleanPattern)) {
-    try {
-      cleanPattern = new URL(cleanPattern).pathname;
-    } catch {
-      return false;
-    }
-  }
+  const cleanPattern = extractPatternPathname(pattern);
+  if (!cleanPattern) return false;
 
   let regexSrc = '^';
   for (let i = 0; i < cleanPattern.length; ) {
@@ -132,19 +135,40 @@ export function resolveCloudflareHeaders(rules, pathname) {
 }
 
 function isVersionedAssetsPath(pathname) {
-  return pathname.startsWith('/assets/');
+  return path.posix.normalize(pathname).startsWith('/assets/');
 }
 
 function isVersionedAssetsPattern(pattern) {
-  return pattern === '/assets/*' || pattern.startsWith('/assets/');
+  const pathname = extractPatternPathname(pattern);
+  return pathname !== null && isVersionedAssetsPath(pathname);
 }
 
 function synthesizeSamplePathFromPattern(pattern) {
-  const clean = pattern.trim();
-  if (!clean.startsWith('/')) return null;
+  const clean = extractPatternPathname(pattern);
+  if (!clean || !clean.startsWith('/')) return null;
   return clean
     .replace(/:([A-Za-z0-9_-]+)/g, 'sample')
     .replace(/\*/g, 'sample');
+}
+
+function addCrossPatternWitnesses(rules, pathsToCheck) {
+  const ccPaths = rules
+    .filter((r) => r.headers.some((h) => h.name.toLowerCase() === 'cache-control'))
+    .map((r) => extractPatternPathname(r.pattern))
+    .filter(Boolean);
+  for (const pA of ccPaths) {
+    if (!pA.includes('*')) continue;
+    for (const pB of ccPaths) {
+      if (pA === pB) continue;
+      const tokens = new Set(pB.split('/').filter((s) => s && !s.includes('*') && !s.startsWith(':')));
+      const bSample = synthesizeSamplePathFromPattern(pB);
+      if (bSample) tokens.add(bSample.slice(1));
+      for (const tok of tokens) {
+        const w = pA.replace(/:([A-Za-z0-9_-]+)/g, 'sample').replace(/\*/g, tok);
+        if (matchCloudflarePath(pA, w) && matchCloudflarePath(pB, w)) pathsToCheck.add(w);
+      }
+    }
+  }
 }
 
 /**
@@ -166,9 +190,10 @@ export function validateCloudflareHeaders(content, options = {}) {
   // Rule-level checks
   for (const rule of rules) {
     const cacheControls = rule.headers.filter((h) => !h.detach && h.name.toLowerCase() === 'cache-control');
-    if (rule.pattern === '/*' && cacheControls.length > 0) {
+    const rulePathname = extractPatternPathname(rule.pattern);
+    if ((rulePathname === '/*' || rulePathname === '/**') && cacheControls.length > 0) {
       errors.push(
-        `Catch-all rule "/*" (line ${rule.line}) must not set Cache-Control; Cloudflare merges headers across matching blocks.`,
+        `Catch-all rule "${rule.pattern}" (line ${rule.line}) must not set Cache-Control; Cloudflare merges headers across matching blocks.`,
       );
     }
     for (const cc of cacheControls) {
@@ -185,6 +210,7 @@ export function validateCloudflareHeaders(content, options = {}) {
     const sample = synthesizeSamplePathFromPattern(rule.pattern);
     if (sample) pathsToCheck.add(sample);
   }
+  addCrossPatternWitnesses(rules, pathsToCheck);
 
   for (const pathname of pathsToCheck) {
     const headers = resolveCloudflareHeaders(rules, pathname);

@@ -39,6 +39,9 @@ test('Cloudflare path matcher handles * splats and :param segments accurately', 
   assert.equal(matchCloudflarePath('/characters/:id/rig.json', '/characters/seria/rig.json'), true);
   assert.equal(matchCloudflarePath('/characters/:id/rig.json', '/characters/seria/parts/face.png'), false);
   assert.equal(matchCloudflarePath('/characters/:id/*', '/characters/seria/parts/face.png'), true);
+  assert.equal(matchCloudflarePath('https://*.pages.dev/*', '/assets/app.js'), true);
+  assert.equal(matchCloudflarePath('https://*.pages.dev/assets/*', '/assets/app.js'), true);
+  assert.equal(matchCloudflarePath('https://*.pages.dev/assets/*', '/model/rig.json'), false);
 });
 
 test('validator rejects Cache-Control on /* and duplicate Cache-Control merge conflicts', () => {
@@ -116,4 +119,83 @@ test('resolver honors Cloudflare ! Header detach syntax', () => {
   assert.equal(res.valid, true, res.errors.join('\n'));
   const special = resolveCloudflareHeaders(res.rules, '/assets/special.js');
   assert.deepEqual(special.get('cache-control'), ['public, max-age=60']);
+});
+
+test('validator catches cross-splat overlaps, /** catch-all, unindented headers, and /assets/../ traversal', () => {
+  const crossSplat = `
+/*
+  X-Content-Type-Options: nosniff
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/a/*/b
+  Cache-Control: public, max-age=60
+
+/a/x/*
+  Cache-Control: public, max-age=120
+`;
+  const resCross = validateCloudflareHeaders(crossSplat);
+  assert.equal(resCross.valid, false);
+  assert.ok(resCross.errors.some((e) => e.includes('/a/x/b') && e.includes('2 merged Cache-Control')));
+
+  const crossSuffix = `
+/*
+  X-Content-Type-Options: nosniff
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/downloads/*
+  Cache-Control: public, max-age=3600
+
+/*.svg
+  Cache-Control: public, max-age=60
+`;
+  const resSuffix = validateCloudflareHeaders(crossSuffix);
+  assert.equal(resSuffix.valid, false);
+  assert.ok(resSuffix.errors.some((e) => e.includes('2 merged Cache-Control')));
+
+  const doubleStarCatchAll = `
+/**
+  Cache-Control: public, max-age=60
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+`;
+  const resDoubleStar = validateCloudflareHeaders(doubleStarCatchAll);
+  assert.equal(resDoubleStar.valid, false);
+  assert.ok(resDoubleStar.errors.some((e) => e.includes('Catch-all rule "/**"')));
+
+  const unindentedHeader = `
+/assets/*
+Cache-Control: public, max-age=31536000, immutable
+`;
+  const resUnindented = validateCloudflareHeaders(unindentedHeader);
+  assert.equal(resUnindented.valid, false);
+  assert.ok(resUnindented.errors.some((e) => /Unindented header/i.test(e)));
+
+  const wildcardHostAndParam = `
+https://*.pages.dev/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/:section/info.json
+  X-Custom-Param: ok
+`;
+  const resWildcard = validateCloudflareHeaders(wildcardHostAndParam);
+  assert.equal(resWildcard.valid, true, resWildcard.errors.join('\n'));
+
+  const assetsTraversal = `
+/*
+  X-Content-Type-Options: nosniff
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/../model/rig.json
+  Cache-Control: public, max-age=31536000, immutable
+`;
+  const resTraversal = validateCloudflareHeaders(assetsTraversal);
+  assert.equal(resTraversal.valid, false);
+  assert.ok(resTraversal.errors.some((e) => e.includes('immutable') && e.includes('/assets/../model/rig.json')));
 });
