@@ -15,3 +15,15 @@ export function parseCreator(value: unknown): Creator | undefined {
     // An invalid optional credit should not prevent importing a character.
   }
 }
+
+export const aiGirlsCredit: Creator = { name: 'ZipZipPipe', url: 'https://space.bilibili.com/4168597' };
+
+// Keep the original pack attribution intact for exports and the credits catalog.
+export function cardCreator(creator: Creator, sharedCreditVisible: boolean): Creator | undefined {
+  if (!sharedCreditVisible) return creator;
+  if (creator.name === aiGirlsCredit.name) return undefined;
+  if (creator.name === `上善无形 · ${aiGirlsCredit.name}`) {
+    return { name: '上善无形', url: 'https://space.bilibili.com/4456176' };
+  }
+  return creator;
+}

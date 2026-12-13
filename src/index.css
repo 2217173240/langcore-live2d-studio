@@ -937,6 +937,7 @@ html.pet-transparent-mode #root {
 
 .character-picker {
   position: fixed;
+  background: var(--md-sys-color-surface);
   margin: 0;
   width: min(584px, 100vw - 20px);
   max-width: none;
@@ -948,10 +949,29 @@ html.pet-transparent-mode #root {
 .character-picker[open] { display: flex; flex-direction: column; }
 .character-picker::backdrop { background: rgb(15 23 42 / 13%); }
 
+.character-tab-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 14px 10px;
+}
+.character-tab-credit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding-inline: 6px;
+  min-height: 44px;
+  color: var(--md-sys-color-primary);
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 16px;
+}
+.character-tab-credit:hover { background: var(--md-sys-color-surface-container); }
 .character-tabs {
   display: flex;
+  flex: 1;
   gap: 4px;
-  margin: 0 14px 10px;
   padding: 3px;
   border-radius: 999px;
   background: var(--md-sys-color-surface-container);
@@ -1083,7 +1103,7 @@ html.pet-transparent-mode #root {
 }
 @media (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .character-picker > div:first-child { padding-block: 1px; }
-  .character-tabs { margin-bottom: 3px; }
+  .character-tab-row { margin-bottom: 3px; }
   .character-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .character-card > button { flex-direction: row; align-items: center; min-height: 58px; }
   .character-card > button > .character-portrait { width: 54px; align-self: stretch; aspect-ratio: auto; }
@@ -1457,4 +1477,11 @@ textarea[readonly], .sar-code {
   .studio-mobile-header .source-zip span:first-of-type { display: none; }
   .studio-mobile-header .source-zip .zip-format { display: inline; }
   .studio-mobile-header .source-zip { min-width: 44px; padding-inline: 3px; }
+}
+
+@media (max-width: 419px) {
+  .character-tab-row { margin-inline: 9px; gap: 2px; }
+  .character-tab-credit { padding-inline: 3px; }
+  .character-tab { flex: 1 0 auto; gap: 3px; font-size: 12px; }
+  .character-tab-row:has(.character-tab-credit) .character-tab span { display: none; }
 }

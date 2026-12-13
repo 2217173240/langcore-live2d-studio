@@ -8,6 +8,7 @@ import {
   resolvePackCopy,
   subscribeCharacterPacks,
 } from '../characters/registry';
+import { aiGirlsCredit, cardCreator } from '../characters/creator';
 import type { CharacterId, CharacterPack } from '../characters/types';
 import { useI18n } from '../i18n/translations';
 import { SLOT_COPY, getPrompt } from '../workshop/antigravityPrompt';
@@ -73,6 +74,9 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
     const [tab, setTab] = useState('');
     const activeIndex = Math.max(0, groups.findIndex(([key]) => key === tab));
     const [activeTab, visiblePacks] = groups[activeIndex];
+    const showSharedCredit = activeTab === 'ai-girls' && visiblePacks.some(
+      (pack) => pack.creator?.name.split(' · ').includes(aiGirlsCredit.name)
+    );
     const collectionLabel = (key: string) =>
       key === '' ? t.collectionCapsules : key === 'ai-girls' ? t.collectionAiGirls : key;
 
@@ -99,8 +103,10 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
       panel.showModal();
       position();
       const active = panel.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
-      active?.focus({ preventScroll: true });
-      active?.scrollIntoView({ block: 'nearest' });
+      // Always open capsules at the invitation, even when the selected pack is far down.
+      const initial = panel.querySelector<HTMLButtonElement>('.character-apply') ?? active;
+      initial?.focus({ preventScroll: true });
+      initial?.scrollIntoView({ block: 'nearest' });
       window.addEventListener('resize', position);
       return () => {
         window.removeEventListener('resize', position);
@@ -153,28 +159,44 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
                 aria-label={t.closePanel} onClick={() => setOpen(false)}><X size={19} /></button>
             </div>
             {groups.length > 1 && (
-              <div role="tablist" aria-label={t.switchCharacter} className="character-tabs" onKeyDown={handleTabKeys}>
-                {groups.map(([key, list], index) => (
-                  <button key={key} id={`${gridId}-tab-${index}`} type="button" role="tab" data-collection={key}
-                    aria-label={`${collectionLabel(key)} · ${list.length}`}
-                    aria-selected={activeTab === key} aria-controls={gridId} tabIndex={activeTab === key ? 0 : -1}
-                    className="character-tab md3-interactive" onClick={() => setTab(key)}>
-                    {collectionLabel(key)}
-                    <span className="tabular-nums opacity-60">{list.length}</span>
-                  </button>
-                ))}
+              <div className="character-tab-row">
+                <div role="tablist" aria-label={t.switchCharacter} className="character-tabs" onKeyDown={handleTabKeys}>
+                  {groups.map(([key, list], index) => (
+                    <button key={key} id={`${gridId}-tab-${index}`} type="button" role="tab" data-collection={key}
+                      aria-label={`${collectionLabel(key)} · ${list.length}`}
+                      aria-selected={activeTab === key} aria-controls={gridId} tabIndex={activeTab === key ? 0 : -1}
+                      className="character-tab md3-interactive" onClick={() => setTab(key)}>
+                      {collectionLabel(key)}
+                      <span className="tabular-nums opacity-60">{list.length}</span>
+                    </button>
+                  ))}
+                </div>
+                {showSharedCredit && (
+                  <a href={aiGirlsCredit.url} target="_blank" rel="noopener noreferrer"
+                    className="character-tab-credit md3-interactive" aria-label={`${t.creator} · ${aiGirlsCredit.name}`}>
+                    {aiGirlsCredit.name} <ExternalLink size={12} aria-hidden="true" />
+                  </a>
+                )}
               </div>
             )}
             <div key={activeTab} id={gridId} role={groups.length > 1 ? 'tabpanel' : undefined}
               aria-labelledby={groups.length > 1 ? `${gridId}-tab-${activeIndex}` : undefined}
               className="character-grid" onKeyDown={navigateCards}>
+              {activeTab === '' && (
+                <button type="button" className="character-card character-apply" aria-label={slot.label} aria-description={slot.title}
+                  onClick={() => void handleCopySlot()}>
+                  <span className="character-portrait">
+                    <img className="character-banana" src={banana} alt="" />
+                  </span>
+                  <span className="block truncate py-2 px-1">{slot.label}</span>
+                </button>
+              )}
               {visiblePacks.map((pack) => {
                 const active = selected.id === pack.id;
                 const { name } = resolvePackCopy(pack, locale);
-                const credit = pack.creator ?? (pack.remoteSource && {
-                  name: pack.remoteSource.author,
-                  url: pack.remoteSource.repoUrl,
-                });
+                const credit = pack.creator
+                  ? cardCreator(pack.creator, showSharedCredit)
+                  : pack.remoteSource && { name: pack.remoteSource.author, url: pack.remoteSource.repoUrl };
                 const creditLabel = credit && `${name} · ${pack.creator ? t.creator : t.packSource} · ${credit.name}`;
                 return (
                   <div key={pack.id} className="character-card" data-active={active}>
@@ -203,15 +225,6 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
                   </div>
                 );
               })}
-              {activeTab === '' && (
-                <button type="button" className="character-card character-apply" aria-label={slot.label} aria-description={slot.title}
-                  onClick={() => void handleCopySlot()}>
-                  <span className="character-portrait">
-                    <img className="character-banana" src={banana} alt="" />
-                  </span>
-                  <span className="block truncate py-2 px-1">{slot.label}</span>
-                </button>
-              )}
             </div>
           </dialog>,
           document.body
