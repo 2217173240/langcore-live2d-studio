@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
+import { Readable, Writable } from 'node:stream';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,18 +15,29 @@ import {
   isAuthorizedLocalRequest,
   isLocalHostHeader,
   isLoopbackAddress,
+  mergeCachedStatePatch,
+  parseByteRange,
   resolveSafeAudioPath,
   resolveSafeExportPath,
 } from '../server/agentDriverCore.ts';
+import {
+  AgentDriverEngine,
+  isClipAudioStillRunning,
+  resolveClipDurationSec,
+  sanitizePositiveDurationSec,
+  sanitizeSpeechRate,
+} from '../src/engine/agentDriver.ts';
 import {
   applyEase,
   evaluateAgentKeyframes,
   getKeyframesDurationSec,
   sampleSemanticStateMotion,
 } from '../src/engine/agentTimeline.ts';
+import { createDefaultParams } from '../src/types/live2d.ts';
 import {
   buildControlAvatarTool,
   buildSystemPrompt,
+  createServerContentProcessor,
   normalizeModelName,
   pcm16ToWav,
 } from '../scripts/agent-gemini-live.mjs';
@@ -210,6 +222,14 @@ test('agentTimeline interpolates sparse multi-channel keyframes accurately and c
   const pastEnd = evaluateAgentKeyframes(keyframes, 5.0);
   assert.equal(pastEnd.ParamAngleX, 20);
   assert.equal(pastEnd.ParamArmL, 1);
+
+  // Malformed keyframes arrays containing null/non-object entries must never throw
+  assert.equal(getKeyframesDurationSec([null, undefined, { t: 1.5, params: {} }]), 1.5);
+  assert.deepEqual(evaluateAgentKeyframes([null, { t: 0, params: { ParamAngleX: 12 } }], 0), {
+    ParamAngleX: 12,
+  });
+  assert.equal(getKeyframesDurationSec('not-an-array'), 0);
+  assert.deepEqual(evaluateAgentKeyframes('not-an-array', 0), {});
 
   assert.deepEqual(sampleSemanticStateMotion('idle', 1.2), {});
   const thinking = sampleSemanticStateMotion('thinking', 0.5);
@@ -531,4 +551,982 @@ test('Gemini Live helper builds valid WAV headers, dynamic character-agnostic to
   });
   assert.equal(helpResult.code, 0);
   assert.ok(helpResult.out.includes('GEMINI_API_KEY'));
+});
+
+test('parseByteRange and /api/agent/audio clamp short-file ranges and support RFC 9110 suffix ranges', async () => {
+  assert.deepEqual(parseByteRange(undefined, 16), { kind: 'ignore' });
+  assert.deepEqual(parseByteRange('items=0-5', 16), { kind: 'ignore' });
+  assert.deepEqual(parseByteRange('bytes=0-65535', 16), { kind: 'range', start: 0, end: 15 });
+  assert.deepEqual(parseByteRange('bytes=-6', 16), { kind: 'range', start: 10, end: 15 });
+  assert.deepEqual(parseByteRange('bytes=-500', 16), { kind: 'range', start: 0, end: 15 });
+  assert.deepEqual(parseByteRange('bytes=4-', 16), { kind: 'range', start: 4, end: 15 });
+  assert.deepEqual(parseByteRange('bytes=16-20', 16), { kind: 'unsatisfiable' });
+  assert.deepEqual(parseByteRange('bytes=10-5', 16), { kind: 'unsatisfiable' });
+  assert.deepEqual(parseByteRange('bytes=-0', 16), { kind: 'unsatisfiable' });
+  assert.deepEqual(parseByteRange('bytes=-', 16), { kind: 'ignore' });
+  assert.deepEqual(parseByteRange('bytes=0-10', 0), { kind: 'unsatisfiable' });
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-range-'));
+  const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
+  try {
+    const audioDir = path.join(tmpRoot, 'exports', 'audio');
+    fs.mkdirSync(audioDir, { recursive: true });
+    fs.writeFileSync(path.join(audioDir, 'short.wav'), '0123456789ABCDEF');
+
+    // Overshoot probe (typical browser 0-65535 probe on short file) -> 206 clamped to EOF
+    const clampRes = makeMockRes();
+    const clampDone = new Promise((resolve) => clampRes.once('finish', resolve));
+    await core.handleHttpRequest(
+      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=0-65535' }),
+      clampRes
+    );
+    await clampDone;
+    assert.equal(clampRes.statusCode, 206);
+    assert.equal(clampRes.headers['content-range'], 'bytes 0-15/16');
+    assert.equal(clampRes.headers['content-length'], '16');
+    assert.equal(clampRes.getBuffer().toString('utf8'), '0123456789ABCDEF');
+
+    // Suffix range bytes=-6 -> last 6 bytes
+    const suffixRes = makeMockRes();
+    const suffixDone = new Promise((resolve) => suffixRes.once('finish', resolve));
+    await core.handleHttpRequest(
+      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=-6' }),
+      suffixRes
+    );
+    await suffixDone;
+    assert.equal(suffixRes.statusCode, 206);
+    assert.equal(suffixRes.headers['content-range'], 'bytes 10-15/16');
+    assert.equal(suffixRes.headers['content-length'], '6');
+    assert.equal(suffixRes.getBuffer().toString('utf8'), 'ABCDEF');
+
+    // Malformed syntax bytes=- is ignored per RFC 9110 -> 200 OK full body
+    const malformedRangeRes = makeMockRes();
+    const malformedRangeDone = new Promise((resolve) => malformedRangeRes.once('finish', resolve));
+    await core.handleHttpRequest(
+      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=-' }),
+      malformedRangeRes
+    );
+    await malformedRangeDone;
+    assert.equal(malformedRangeRes.statusCode, 200);
+    assert.equal(malformedRangeRes.getBuffer().toString('utf8'), '0123456789ABCDEF');
+
+    // Start past EOF -> 416
+    const oobRes = makeMockRes();
+    await core.handleHttpRequest(
+      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=16-30' }),
+      oobRes
+    );
+    assert.equal(oobRes.statusCode, 416);
+    assert.equal(oobRes.headers['content-range'], 'bytes */16');
+  } finally {
+    await core.dispose();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('aborted or prematurely closed export uploads clean up temp files and settle cleanly', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-abort-'));
+  const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
+  try {
+    // Case 1: req emits 'aborted' mid-stream
+    const req1 = new EventEmitter();
+    req1.method = 'POST';
+    req1.url = '/api/agent/upload-export?path=aborted1.webm';
+    req1.headers = { host: '127.0.0.1:5173' };
+    req1.socket = { remoteAddress: '127.0.0.1' };
+    req1.complete = false;
+    const res1 = makeMockRes();
+    const p1 = core.handleHttpRequest(req1, res1);
+    req1.emit('data', Buffer.from('PARTIAL_DATA'));
+    req1.emit('aborted');
+    await p1;
+
+    // Case 2: req emits 'close' with complete === false (Node 18+ disconnect behavior)
+    const req2 = new EventEmitter();
+    req2.method = 'POST';
+    req2.url = '/api/agent/upload-export?path=aborted2.webm';
+    req2.headers = { host: '127.0.0.1:5173' };
+    req2.socket = { remoteAddress: '127.0.0.1' };
+    req2.complete = false;
+    const res2 = makeMockRes();
+    const p2 = core.handleHttpRequest(req2, res2);
+    req2.emit('data', Buffer.from('PARTIAL_DATA_2'));
+    req2.emit('close');
+    await p2;
+
+    // Case 3: res emits 'close' before writableEnded
+    const req3 = new EventEmitter();
+    req3.method = 'POST';
+    req3.url = '/api/agent/upload-export?path=aborted3.webm';
+    req3.headers = { host: '127.0.0.1:5173' };
+    req3.socket = { remoteAddress: '127.0.0.1' };
+    req3.complete = false;
+    const res3 = makeMockRes();
+    const p3 = core.handleHttpRequest(req3, res3);
+    req3.emit('data', Buffer.from('PARTIAL_DATA_3'));
+    res3.emit('close');
+    await p3;
+
+    const leftover = fs.readdirSync(path.join(tmpRoot, 'exports'));
+    assert.deepEqual(leftover, []);
+  } finally {
+    await core.dispose();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('POST /api/agent/state clears stale cachedStatePatch.params when transitioning to idle', async () => {
+  const merged1 = mergeCachedStatePatch(
+    null,
+    { state: 'thinking', params: { ParamAngleX: 20 } },
+    'req-1'
+  );
+  assert.deepEqual(merged1.params, { ParamAngleX: 20 });
+
+  const mergedIdle = mergeCachedStatePatch(merged1, { state: 'idle' }, 'req-2');
+  assert.equal(mergedIdle.state, 'idle');
+  assert.equal('params' in mergedIdle, false);
+
+  const mergedExplicitIdle = mergeCachedStatePatch(
+    merged1,
+    { state: 'idle', params: { ParamAngleX: 5 } },
+    'req-3'
+  );
+  assert.deepEqual(mergedExplicitIdle.params, { ParamAngleX: 5 });
+
+  // Non-state patch (e.g. expression-only) while in idle must preserve explicit params, matching client
+  const mergedExprOnIdle = mergeCachedStatePatch(
+    mergedExplicitIdle,
+    { expression: 'happy' },
+    'req-3b'
+  );
+  assert.deepEqual(mergedExprOnIdle.params, { ParamAngleX: 5 });
+  assert.equal(mergedExprOnIdle.expression, 'happy');
+
+  // Malformed non-object params/props must not corrupt cached state; null params explicitly clears params
+  const mergedMalformed = mergeCachedStatePatch(
+    { state: 'thinking', params: { ParamAngleX: 20 }, props: { prop_demo: true } },
+    { params: 'bad', props: 'bad' },
+    'req-4'
+  );
+  assert.deepEqual(mergedMalformed.params, { ParamAngleX: 20 });
+  assert.deepEqual(mergedMalformed.props, { prop_demo: true });
+
+  const mergedNullParams = mergeCachedStatePatch(
+    merged1,
+    { params: null },
+    'req-5'
+  );
+  assert.equal('params' in mergedNullParams, false);
+
+  // End-to-end check: newly connected tab after idle transition must not receive old params
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-state-'));
+  const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
+  try {
+    // Aborted JSON request settles cleanly without hanging
+    const abortJsonReq = new EventEmitter();
+    abortJsonReq.method = 'POST';
+    abortJsonReq.url = '/api/agent/state';
+    abortJsonReq.headers = { host: '127.0.0.1:5173' };
+    abortJsonReq.socket = { remoteAddress: '127.0.0.1' };
+    abortJsonReq.complete = false;
+    const abortJsonRes = makeMockRes();
+    const abortPromise = core.handleHttpRequest(abortJsonReq, abortJsonRes);
+    abortJsonReq.emit('data', Buffer.from('{"state":"thin'));
+    abortJsonReq.emit('aborted');
+    await abortPromise;
+    assert.equal(abortJsonRes.statusCode, 400);
+
+    await core.handleHttpRequest(
+      makeMockReq({
+        method: 'POST',
+        url: '/api/agent/state',
+        body: { state: 'thinking', params: { ParamAngleX: 20 } },
+      }),
+      makeMockRes()
+    );
+    await core.handleHttpRequest(
+      makeMockReq({
+        method: 'POST',
+        url: '/api/agent/state',
+        body: { state: 'idle' },
+      }),
+      makeMockRes()
+    );
+
+    const lateWs = new MockWs();
+    core.handleWsConnection(lateWs, 'studio');
+    const syncMsg = lateWs.sent.find((m) => m.type === 'state');
+    assert.ok(syncMsg);
+    assert.equal(syncMsg.payload.state, 'idle');
+    assert.equal(syncMsg.payload.params, undefined);
+  } finally {
+    await core.dispose();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite durations, audio errors/pauses, and paused Studio mode', async () => {
+  assert.equal(sanitizePositiveDurationSec('bad', 0), 0);
+  assert.equal(sanitizePositiveDurationSec('', 0), 0);
+  assert.equal(sanitizePositiveDurationSec('   ', 0), 0);
+  assert.equal(sanitizePositiveDurationSec(true, 0), 0);
+  assert.equal(sanitizePositiveDurationSec(NaN, 0), 0);
+  assert.equal(sanitizePositiveDurationSec(-3, 0), 0);
+  assert.equal(sanitizePositiveDurationSec(2.5, 0), 2.5);
+  assert.equal(sanitizePositiveDurationSec('3', 0), 3);
+  assert.equal(sanitizePositiveDurationSec(' 2.5 ', 0), 2.5);
+  assert.equal(sanitizeSpeechRate('fast'), 1);
+  assert.equal(sanitizeSpeechRate('  '), 1);
+  assert.equal(sanitizeSpeechRate(true), 1);
+  assert.equal(sanitizeSpeechRate(0), 1);
+  assert.equal(sanitizeSpeechRate('1.5'), 1.5);
+  assert.equal(sanitizeSpeechRate(10), 4);
+  assert.equal(
+    resolveClipDurationSec({ durationSec: Number.NaN, speech: { durationSec: 'bad' } }, 0, 0),
+    0.25
+  );
+  assert.equal(resolveClipDurationSec({ durationSec: '3' }, 0, 0), 3);
+
+  const waitFor = async (predicate, timeoutMs = 1500) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (predicate()) return;
+      await new Promise((r) => setTimeout(r, 15));
+    }
+  };
+
+  // Audio completion helper guards audioStarting, error, paused, and ended
+  assert.equal(isClipAudioStillRunning({ audioStarting: true, audioEl: null, audioEnded: false }), true);
+  assert.equal(
+    isClipAudioStillRunning({
+      audioStarting: false,
+      audioEl: { ended: false, paused: false, error: null },
+      audioEnded: false,
+    }),
+    true
+  );
+  assert.equal(
+    isClipAudioStillRunning({
+      audioStarting: false,
+      audioEl: { ended: false, paused: true, error: null },
+      audioEnded: false,
+    }),
+    false
+  );
+  assert.equal(
+    isClipAudioStillRunning({
+      audioStarting: false,
+      audioEl: { ended: false, paused: false, error: { code: 4 } },
+      audioEnded: false,
+    }),
+    false
+  );
+
+  // Runtime engine test with mock WebSocket + mock Audio + mock AudioContext
+  const origWs = globalThis.WebSocket;
+  const origAudio = globalThis.Audio;
+  const origAudioCtx = globalThis.AudioContext;
+  const createdSockets = [];
+  const createdAudios = [];
+  const createdAudioCtxs = [];
+  let failNextAudioCtor = false;
+  let hangNextAudioResume = false;
+  let failNextAnalyser = false;
+
+  class FakeWebSocket extends EventTarget {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    constructor(url) {
+      super();
+      this.url = url;
+      this.readyState = 1;
+      this.sent = [];
+      createdSockets.push(this);
+    }
+    send(data) {
+      this.sent.push(JSON.parse(data));
+    }
+    close() {
+      this.readyState = 3;
+    }
+    deliver(msg) {
+      this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(msg) }));
+    }
+  }
+
+  class FakeAudio extends EventTarget {
+    constructor() {
+      super();
+      if (failNextAudioCtor) {
+        failNextAudioCtor = false;
+        throw new Error('audio constructor boom');
+      }
+      this.paused = true;
+      this.ended = false;
+      this.error = null;
+      this.currentTime = 0;
+      this.duration = Number.NaN;
+      this.src = '';
+      createdAudios.push(this);
+    }
+    pause() {
+      this.paused = true;
+    }
+    async play() {
+      this.paused = false;
+    }
+  }
+
+  class FakeAudioContext extends EventTarget {
+    constructor() {
+      super();
+      this.state = hangNextAudioResume ? 'suspended' : 'running';
+      this.closed = false;
+      this.createMediaElementSourceCalled = false;
+      this.sourceDisconnectCount = 0;
+      this.destination = {};
+      createdAudioCtxs.push(this);
+    }
+    resume() {
+      if (hangNextAudioResume) {
+        hangNextAudioResume = false;
+        return new Promise(() => {});
+      }
+      this.state = 'running';
+      return Promise.resolve();
+    }
+    createMediaElementSource() {
+      this.createMediaElementSourceCalled = true;
+      return {
+        connect() {},
+        disconnect: () => {
+          this.sourceDisconnectCount += 1;
+        },
+      };
+    }
+    createAnalyser() {
+      if (failNextAnalyser) {
+        failNextAnalyser = false;
+        throw new Error('analyser init failed');
+      }
+      return {
+        fftSize: 1024,
+        smoothingTimeConstant: 0.5,
+        connect() {},
+        disconnect() {},
+        getByteTimeDomainData(buf) {
+          buf.fill(200);
+        },
+      };
+    }
+    close() {
+      this.closed = true;
+      this.state = 'closed';
+      return Promise.resolve();
+    }
+  }
+
+  globalThis.WebSocket = FakeWebSocket;
+  globalThis.Audio = FakeAudio;
+  globalThis.AudioContext = FakeAudioContext;
+
+  try {
+    let throwFirst = true;
+    const expressions = [];
+    const engine = new AgentDriverEngine({
+      role: 'studio',
+      getCanvas: () => null,
+      getCapabilities: () => ({
+        role: 'studio',
+        characterId: 'test',
+        availableCharacters: ['test'],
+        expressions: ['happy'],
+        props: [],
+        canRecord: false,
+      }),
+      onExpression: (expr) => {
+        if (throwFirst) {
+          throwFirst = false;
+          throw new Error('boom in hook');
+        }
+        expressions.push(expr);
+      },
+    });
+    engine.connect('ws://127.0.0.1:5173/ws/agent-driver?role=studio');
+    const ws = createdSockets[0];
+
+    // 1. Throwing inside startClip must NOT deadlock startingClip; queued clip 2 must run
+    ws.deliver({
+      type: 'perform',
+      requestId: 'clip-throw',
+      mode: 'queue',
+      payload: { expression: 'happy', durationSec: 0.25 },
+      allowAudio: false,
+      allowRecord: false,
+    });
+    ws.deliver({
+      type: 'perform',
+      requestId: 'clip-recover',
+      mode: 'queue',
+      payload: { expression: 'happy', durationSec: 'not-a-number' },
+      allowAudio: false,
+      allowRecord: false,
+    });
+    await new Promise((r) => setTimeout(r, 15));
+
+    assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'error' && m.requestId === 'clip-throw'));
+    assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-recover'));
+    assert.deepEqual(expressions, ['happy']);
+
+    // 2. Non-finite durationSec ('not-a-number') resolves to 0.25s and finishes cleanly
+    await new Promise((r) => setTimeout(r, 280));
+    const working = createDefaultParams();
+    engine.sample(working, 0.016);
+    assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'clip-recover'));
+
+    // 2b. Async throw inside startClip (including after creating blob URL) drains already-queued clip & revokes URL
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    const revokedUrls = [];
+    URL.revokeObjectURL = (url) => {
+      revokedUrls.push(url);
+      return origRevokeObjectURL.call(URL, url);
+    };
+    try {
+      failNextAudioCtor = true;
+      ws.deliver({
+        type: 'perform',
+        requestId: 'clip-async-throw',
+        mode: 'queue',
+        payload: {
+          durationSec: 0.25,
+          speech: { text: 'hello world', audioBase64: Buffer.from('RIFF').toString('base64') },
+        },
+        allowAudio: true,
+        allowRecord: false,
+      });
+      ws.deliver({
+        type: 'perform',
+        requestId: 'clip-queued-after-async-throw',
+        mode: 'queue',
+        payload: { durationSec: 0.25, keyframes: [null, { t: 0, params: { ParamAngleX: 5 } }] },
+        allowAudio: false,
+        allowRecord: false,
+      });
+      await waitFor(() =>
+        ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-queued-after-async-throw')
+      );
+      assert.equal(revokedUrls.length, 1);
+      assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'queued' && m.requestId === 'clip-queued-after-async-throw'));
+      const asyncErrEvt = ws.sent.find(
+        (m) => m.type === 'event' && m.event === 'error' && m.requestId === 'clip-async-throw'
+      );
+      assert.ok(asyncErrEvt);
+      // Shifted next clip before emitting error, matching finishActiveClip
+      assert.equal(asyncErrEvt.queueLength, 0);
+      assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-queued-after-async-throw'));
+      await new Promise((r) => setTimeout(r, 280));
+      engine.sample(working, 0.016);
+      assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'clip-queued-after-async-throw'));
+    } finally {
+      URL.revokeObjectURL = origRevokeObjectURL;
+    }
+
+    // 2c. Slow/hanging suspended AudioContext.resume() times out without blocking playback,
+    // keeps context alive to attach RMS analyser via `statechange`, and reuses shared context.
+    hangNextAudioResume = true;
+    ws.deliver({
+      type: 'perform',
+      requestId: 'clip-hanging-ctx',
+      mode: 'queue',
+      payload: { durationSec: 0.25, speech: { audioUrl: '/api/agent/audio/ok.wav' } },
+      allowAudio: true,
+      allowRecord: false,
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-hanging-ctx')
+    );
+    const suspendedCtx = createdAudioCtxs.at(-1);
+    assert.ok(suspendedCtx);
+    assert.equal(suspendedCtx.closed, false);
+    assert.equal(suspendedCtx.createMediaElementSourceCalled, false);
+    assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-hanging-ctx'));
+    const hangingAudio = createdAudios.at(-1);
+    assert.ok(hangingAudio);
+    assert.equal(hangingAudio.paused, false);
+
+    // Simulate slow audio stack waking up mid-clip -> statechange attaches AnalyserNode and drives RMS mouth
+    suspendedCtx.state = 'running';
+    suspendedCtx.dispatchEvent(new Event('statechange'));
+    assert.equal(suspendedCtx.createMediaElementSourceCalled, true);
+    const rmsSample = createDefaultParams();
+    engine.sample(rmsSample, 0.05);
+    assert.ok(rmsSample.ParamMouthOpenY > 0.05);
+
+    hangingAudio.ended = true;
+    hangingAudio.dispatchEvent(new Event('ended'));
+    await new Promise((r) => setTimeout(r, 280));
+    engine.sample(working, 0.016);
+    assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'clip-hanging-ctx'));
+
+    // 3. Audio element 'error' finishes clip cleanly and reuses shared AudioContext
+    const ctxCountBeforeReuse = createdAudioCtxs.length;
+    ws.deliver({
+      type: 'perform',
+      requestId: 'clip-audio-err',
+      mode: 'queue',
+      payload: { durationSec: 0.25, speech: { audioUrl: '/api/agent/audio/broken.wav' } },
+      allowAudio: true,
+      allowRecord: false,
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-audio-err')
+    );
+    assert.equal(createdAudioCtxs.length, ctxCountBeforeReuse);
+    const audio1 = createdAudios.at(-1);
+    assert.ok(audio1);
+    audio1.error = { code: 4 };
+    audio1.dispatchEvent(new Event('error'));
+    await new Promise((r) => setTimeout(r, 280));
+    engine.sample(working, 0.016);
+    assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'clip-audio-err'));
+
+    // 3b. Partial Web Audio setup failure (createAnalyser throws after createMediaElementSource)
+    // disconnects the created source node cleanly and falls back to direct <audio> playback
+    const disconnectsBefore = suspendedCtx.sourceDisconnectCount;
+    failNextAnalyser = true;
+    ws.deliver({
+      type: 'perform',
+      requestId: 'clip-analyser-fail',
+      mode: 'queue',
+      payload: { durationSec: 0.25, speech: { audioUrl: '/api/agent/audio/fallback.wav' } },
+      allowAudio: true,
+      allowRecord: false,
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-analyser-fail')
+    );
+    assert.equal(suspendedCtx.sourceDisconnectCount, disconnectsBefore + 1);
+    const fallbackAudio = createdAudios.at(-1);
+    assert.ok(fallbackAudio);
+    assert.equal(fallbackAudio.paused, false);
+    fallbackAudio.ended = true;
+    fallbackAudio.dispatchEvent(new Event('ended'));
+    await new Promise((r) => setTimeout(r, 280));
+    engine.sample(working, 0.016);
+    assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'clip-analyser-fail'));
+
+    // 4. Paused Studio emits terminal events only for owned (`allowAudio`) clips, notifies bridge capabilities,
+    // and never snaps back to stale pre-pause poses on resume.
+    // 4a. Owned active + queued clips emit interrupted on pause, and owned incoming performs emit error
+    ws.deliver({
+      type: 'perform',
+      requestId: 'clip-owned-active',
+      mode: 'queue',
+      payload: { durationSec: 5, keyframes: [{ t: 0, params: { ParamAngleX: 25 } }] },
+      allowAudio: true,
+      allowRecord: false,
+    });
+    ws.deliver({
+      type: 'perform',
+      requestId: 'clip-owned-queued',
+      mode: 'queue',
+      payload: { durationSec: 5 },
+      allowAudio: true,
+      allowRecord: false,
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-owned-active')
+    );
+    const prePauseFrame = createDefaultParams();
+    engine.sample(prePauseFrame, 0.016);
+    assert.equal(prePauseFrame.ParamAngleX, 25);
+
+    engine.setPaused(true);
+    assert.equal(engine.isPaused(), true);
+    assert.equal(engine.isActive(), false);
+    assert.equal(engine.sample(working, 0.016), false);
+    assert.ok(
+      ws.sent.some(
+        (m) => m.type === 'event' && m.event === 'interrupted' && m.requestId === 'clip-owned-active' && m.queueLength === 0
+      )
+    );
+    assert.ok(
+      ws.sent.some(
+        (m) => m.type === 'event' && m.event === 'interrupted' && m.requestId === 'clip-owned-queued' && m.queueLength === 0
+      )
+    );
+    assert.equal(ws.sent.at(-1).type, 'capabilities');
+    assert.equal(ws.sent.at(-1).capabilities.paused, true);
+
+    // Incoming perform owned by Studio while paused emits terminal error; non-owned (`target: all` secondary) stays silent
+    ws.deliver({
+      type: 'perform',
+      requestId: 'clip-paused-owned-incoming',
+      mode: 'queue',
+      payload: { durationSec: 5 },
+      allowAudio: true,
+      allowRecord: false,
+    });
+    ws.deliver({
+      type: 'perform',
+      requestId: 'clip-paused-secondary-incoming',
+      mode: 'queue',
+      payload: { durationSec: 5 },
+      allowAudio: false,
+      allowRecord: false,
+    });
+    assert.ok(
+      ws.sent.some(
+        (m) => m.type === 'event' && m.event === 'error' && m.requestId === 'clip-paused-owned-incoming' && m.queueLength === 0
+      )
+    );
+    assert.equal(ws.sent.some((m) => m.requestId === 'clip-paused-secondary-incoming'), false);
+
+    // 4b. Resuming into `listening` after dropping a ParamAngleX: 25 clip must NOT snap near 25
+    ws.deliver({
+      type: 'state',
+      requestId: 'state-listening-during-pause',
+      payload: { state: 'listening' },
+    });
+    engine.setPaused(false);
+    assert.equal(engine.isActive(), true);
+    assert.equal(ws.sent.at(-1).type, 'capabilities');
+    assert.equal(ws.sent.at(-1).capabilities.paused, false);
+    const listeningResume = createDefaultParams();
+    engine.sample(listeningResume, 0.016);
+    assert.ok(Math.abs(listeningResume.ParamAngleX) < 5);
+
+    // 4c. Thinking with ParamAngleX: 25 -> pause -> idle -> resume must NOT blend from stale 25
+    ws.deliver({
+      type: 'state',
+      requestId: 'state-thinking-25',
+      payload: { state: 'thinking', params: { ParamAngleX: 25 } },
+    });
+    const thinkFrame = createDefaultParams();
+    for (let i = 0; i < 60; i++) engine.sample(thinkFrame, 0.05);
+    assert.ok(thinkFrame.ParamAngleX > 20);
+    engine.setPaused(true);
+    ws.deliver({
+      type: 'state',
+      requestId: 'state-idle-while-paused',
+      payload: { state: 'idle' },
+    });
+    engine.setPaused(false);
+    const idleResume = createDefaultParams();
+    assert.equal(engine.sample(idleResume, 0.016), false);
+    assert.equal(idleResume.ParamAngleX, 0);
+
+    // 4c-ii. Clearing explicit idle params via `params: null` smoothly blends out instead of snapping
+    ws.deliver({
+      type: 'state',
+      requestId: 'state-idle-with-params',
+      payload: { state: 'idle', params: { ParamAngleX: 12 } },
+    });
+    const idleParamFrame = createDefaultParams();
+    for (let i = 0; i < 40; i++) engine.sample(idleParamFrame, 0.05);
+    assert.ok(idleParamFrame.ParamAngleX > 10);
+    ws.deliver({
+      type: 'state',
+      requestId: 'state-idle-clear-null',
+      payload: { params: null },
+    });
+    assert.equal(engine.isActive(), true);
+    const blendFrame = createDefaultParams();
+    assert.equal(engine.sample(blendFrame, 0.05), true);
+    assert.ok(blendFrame.ParamAngleX > 0 && blendFrame.ParamAngleX < 12);
+
+    // 4d. Non-owned (`allowAudio: false`) active clip dropped by pause must NOT emit a conflicting interrupted event
+    ws.deliver({
+      type: 'perform',
+      requestId: 'clip-secondary-active',
+      mode: 'queue',
+      payload: { durationSec: 5 },
+      allowAudio: false,
+      allowRecord: false,
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-secondary-active')
+    );
+    const sentBeforeSecondaryPause = ws.sent.length;
+    engine.setPaused(true);
+    const afterSecondaryPause = ws.sent.slice(sentBeforeSecondaryPause);
+    assert.equal(afterSecondaryPause.some((m) => m.type === 'event' && m.event === 'interrupted'), false);
+    assert.equal(afterSecondaryPause.at(-1).type, 'capabilities');
+    assert.equal(afterSecondaryPause.at(-1).capabilities.paused, true);
+
+    engine.setPaused(false);
+    ws.deliver({
+      type: 'perform',
+      requestId: 'clip-after-pet',
+      mode: 'queue',
+      payload: { durationSec: 0.25 },
+      allowAudio: false,
+      allowRecord: false,
+    });
+    await waitFor(() =>
+      ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-after-pet')
+    );
+    assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-after-pet'));
+
+    engine.dispose();
+    assert.equal(suspendedCtx.closed, true);
+  } finally {
+    globalThis.WebSocket = origWs;
+    globalThis.Audio = origAudio;
+    globalThis.AudioContext = origAudioCtx;
+  }
+});
+
+test('Bridge excludes paused clients from primary routing, handles audio read errors cleanly, and fails post-body upload write errors', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-review-'));
+  const audioDir = path.join(tmpRoot, 'exports', 'audio');
+  fs.mkdirSync(audioDir, { recursive: true });
+  const bigAudioPath = path.join(audioDir, 'stream.wav');
+  fs.writeFileSync(bigAudioPath, Buffer.alloc(1024 * 256, 0x41));
+
+  // 1. Paused Studio excluded from primary routing until Pet connects or Studio resumes
+  const coreRouting = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
+  try {
+    const studioWs = new MockWs();
+    const studioId = coreRouting.handleWsConnection(studioWs, 'studio');
+    assert.equal(coreRouting.getStatus().primaryClientId, studioId);
+
+    // Studio pauses when Desktop Pet process spawns (before Pet WS connects)
+    studioWs.receive({
+      type: 'capabilities',
+      capabilities: {
+        role: 'studio',
+        characterId: 'char-a',
+        availableCharacters: ['char-a'],
+        expressions: ['neutral'],
+        props: [],
+        canRecord: true,
+        paused: true,
+      },
+    });
+    assert.equal(coreRouting.getStatus().primaryClientId, null);
+
+    // Default target: 'primary' must fail honestly with 503 instead of silently dropping on paused Studio
+    const pausedRes = makeMockRes();
+    await coreRouting.handleHttpRequest(
+      makeMockReq({ method: 'POST', url: '/api/agent/perform', body: { speech: { text: 'hi' } } }),
+      pausedRes
+    );
+    assert.equal(pausedRes.statusCode, 503);
+    assert.equal(pausedRes.getJson().error, 'NO_CONNECTED_CLIENT');
+
+    // Pet connects -> becomes primary; paused Studio state reply must not zero out Pet's queueLength
+    const petWs = new MockWs();
+    const petId = coreRouting.handleWsConnection(petWs, 'pet');
+    assert.equal(coreRouting.getStatus().primaryClientId, petId);
+    petWs.receive({ type: 'event', event: 'queued', requestId: 'pet-q', queueLength: 2, ts: Date.now() });
+    studioWs.receive({ type: 'event', event: 'state', requestId: 'st-1', queueLength: 0, ts: Date.now() });
+    assert.equal(coreRouting.getStatus().queueLength, 2);
+
+    // Pet closes and Studio resumes -> Studio becomes primary again
+    petWs.close();
+    assert.equal(coreRouting.getStatus().primaryClientId, null);
+    studioWs.receive({
+      type: 'capabilities',
+      capabilities: {
+        role: 'studio',
+        characterId: 'char-a',
+        availableCharacters: ['char-a'],
+        expressions: ['neutral'],
+        props: [],
+        canRecord: true,
+        paused: false,
+      },
+    });
+    assert.equal(coreRouting.getStatus().primaryClientId, studioId);
+  } finally {
+    await coreRouting.dispose();
+  }
+
+  // 2. Real HTTP audio read errors: pre-first-byte returns clean 500 JSON (no stale Content-Length),
+  //    mid-stream destroys response immediately so clients never hang waiting for remaining bytes.
+  let audioErrorMode = 'before-first-byte';
+  const coreAudio = createAgentDriverCore({
+    projectRoot: tmpRoot,
+    allowLan: false,
+    createReadStream: () => {
+      let pushed = false;
+      return new Readable({
+        read() {
+          if (audioErrorMode === 'before-first-byte') {
+            queueMicrotask(() => this.destroy(new Error('EIO before first byte')));
+            return;
+          }
+          if (!pushed) {
+            pushed = true;
+            this.push(Buffer.alloc(65536, 0x42));
+            setTimeout(() => this.destroy(new Error('EIO mid-stream')), 10);
+          }
+        },
+      });
+    },
+  });
+  const server = http.createServer((req, res) => {
+    void coreAudio.handleHttpRequest(req, res).then((handled) => {
+      if (!handled) {
+        res.statusCode = 404;
+        res.end();
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  try {
+    // 2a. Error before first byte -> clean 500 JSON response & immediate 'end'
+    audioErrorMode = 'before-first-byte';
+    const preErrResult = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for 500 audio error response')), 1500);
+      const req = http.get(`http://127.0.0.1:${port}/api/agent/audio/stream.wav`, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          clearTimeout(timer);
+          resolve({
+            statusCode: res.statusCode,
+            contentLength: res.headers['content-length'],
+            body: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+      });
+      req.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+    assert.equal(preErrResult.statusCode, 500);
+    assert.notEqual(preErrResult.contentLength, String(1024 * 256));
+    assert.equal(JSON.parse(preErrResult.body).ok, false);
+
+    // 2b. Error mid-stream -> connection aborted/closed immediately, never hanging for missing bytes
+    audioErrorMode = 'mid-stream';
+    const midErrResult = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for mid-stream audio abort')), 1500);
+      let bytes = 0;
+      let statusCode = 0;
+      const done = (reason) => {
+        clearTimeout(timer);
+        resolve({ statusCode, bytes, reason });
+      };
+      const req = http.get(`http://127.0.0.1:${port}/api/agent/audio/stream.wav`, (res) => {
+        statusCode = res.statusCode ?? 0;
+        res.on('data', (c) => {
+          bytes += c.length;
+        });
+        res.on('aborted', () => done('aborted'));
+        res.on('error', () => done('res-error'));
+        res.on('close', () => {
+          if (!res.complete) done('incomplete-close');
+        });
+        res.on('end', () => done('unexpected-clean-end'));
+      });
+      req.on('error', () => done('req-error'));
+    });
+    assert.equal(midErrResult.statusCode, 200);
+    assert.equal(midErrResult.bytes, 65536);
+    assert.notEqual(midErrResult.reason, 'unexpected-clean-end');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await coreAudio.dispose();
+  }
+
+  // 3. Post-body export write error (`ENOSPC` in _write after req 'end') waits for stream 'close'
+  //    (even when autoDestroy already flipped `destroyed = true`), unlinks temp file, returns 500, and never renames
+  let writeStreamClosedBeforeFinish = false;
+  const coreUploadErr = createAgentDriverCore({
+    projectRoot: tmpRoot,
+    allowLan: false,
+    createWriteStream: (tmpPath) => {
+      fs.writeFileSync(tmpPath, '');
+      const s = new Writable({
+        write(_chunk, _enc, cb) {
+          setTimeout(() => cb(new Error('ENOSPC: no space left on device')), 20);
+        },
+        destroy(err, cb) {
+          setTimeout(() => cb(err), 15);
+        },
+      });
+      s.once('close', () => {
+        writeStreamClosedBeforeFinish = true;
+      });
+      return s;
+    },
+  });
+  try {
+    const uploadRes = makeMockRes();
+    await coreUploadErr.handleHttpRequest(
+      makeMockReq({
+        method: 'POST',
+        url: '/api/agent/upload-export?path=enospc.webm',
+        body: Buffer.alloc(1024, 0x55),
+      }),
+      uploadRes
+    );
+    assert.equal(writeStreamClosedBeforeFinish, true);
+    assert.equal(uploadRes.statusCode, 500);
+    assert.equal(uploadRes.getJson().ok, false);
+    assert.match(uploadRes.getJson().error, /ENOSPC/);
+    assert.equal(fs.existsSync(path.join(tmpRoot, 'exports', 'enospc.webm')), false);
+    const leftover = fs.readdirSync(path.join(tmpRoot, 'exports')).filter((f) => f !== 'audio');
+    assert.deepEqual(leftover, []);
+  } finally {
+    await coreUploadErr.dispose();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('Gemini Live serverContent processor resolves turnComplete with zero audio chunks and on bridge error', async () => {
+  const calls = [];
+  let finished = 0;
+  const proc = createServerContentProcessor({
+    sendBridge: async (method, pathname, body) => {
+      calls.push({ method, pathname, body });
+      return { ok: true, status: 200, data: {} };
+    },
+    onFinishTurn: () => {
+      finished += 1;
+    },
+    log: () => {},
+  });
+
+  // Zero-audio turnComplete (e.g. tool-call-only turn) must still call onFinishTurn
+  await proc.handleServerContent({ turnComplete: true });
+  assert.equal(finished, 1);
+  assert.equal(calls.length, 0);
+
+  // Audio turnComplete posts WAV to /api/agent/perform and calls onFinishTurn
+  const pcm = Buffer.alloc(64, 1);
+  await proc.handleServerContent({
+    modelTurn: { parts: [{ inlineData: { data: pcm.toString('base64') } }] },
+    outputTranscription: { text: 'hello' },
+  });
+  await proc.handleServerContent({ turnComplete: true });
+  assert.equal(finished, 2);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].pathname, '/api/agent/perform');
+  assert.equal(calls[0].body.speech.text, 'hello');
+  assert.equal(calls[0].body.speech.audioMime, 'audio/wav');
+
+  // Bridge error during turnComplete still calls onFinishTurn (no hang)
+  let errFinished = 0;
+  const errProc = createServerContentProcessor({
+    sendBridge: async () => {
+      throw new Error('bridge offline');
+    },
+    onFinishTurn: () => {
+      errFinished += 1;
+    },
+    log: () => {},
+  });
+  await errProc.handleServerContent({
+    modelTurn: { parts: [{ inlineData: { data: pcm.toString('base64') } }] },
+  });
+  await assert.rejects(() => errProc.handleServerContent({ turnComplete: true }), /bridge offline/);
+  assert.equal(errFinished, 1);
 });
