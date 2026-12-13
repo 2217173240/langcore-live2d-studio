@@ -949,6 +949,12 @@ html.pet-transparent-mode #root {
 .character-picker[open] { display: flex; flex-direction: column; }
 .character-picker::backdrop { background: rgb(15 23 42 / 13%); }
 
+.character-heading { display: grid; grid-template-columns: auto 1fr auto; }
+.character-heading > button { grid-column: 3; grid-row: 1; }
+.collection-credits { display: flex; flex-wrap: wrap; align-items: center; }
+@media (max-width: 470px) {
+  .collection-credits { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; }
+}
 .character-tab-row {
   display: flex;
   align-items: center;
@@ -1483,5 +1489,4 @@ textarea[readonly], .sar-code {
   .character-tab-row { margin-inline: 9px; gap: 2px; }
   .character-tab-credit { padding-inline: 3px; }
   .character-tab { flex: 1 0 auto; gap: 3px; font-size: 12px; }
-  .character-tab-row:has(.character-tab-credit) .character-tab span { display: none; }
 }

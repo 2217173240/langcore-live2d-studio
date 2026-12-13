@@ -13,7 +13,7 @@
 
 **[▶ 打开工作台](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[国内镜像 · EdgeOne](https://live2d.misakamikoto.tech/)**　·　[选择角色](#角色胶囊)　·　[AI 娘合集](#ai-娘合集)　·　[快速开始](#快速开始)　·　[Discord](https://discord.gg/8xuhXXWG8)
 
-**[最新源码 ZIP（仅语核酱）](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/langcore-source.zip)**　·　**[国内下载](https://live2d.misakamikoto.tech/downloads/langcore-source.zip)**　·　[纯文本说明 · 角色素材须署名，禁止商用](https://live2d.misakamikoto.tech/downloads/README.txt)
+**[最新源码 ZIP（仅语核酱）](https://langcore-live2d-studio.togetherconsider.workers.dev/?download=source)**　·　**[国内下载](https://live2d.misakamikoto.tech/?download=source)**　·　[纯文本说明 · 角色素材须署名，禁止商用](https://live2d.misakamikoto.tech/downloads/README.txt)
 
 **我们承诺，社区版将永久开源。** 我们会持续维护和更新社区版，欢迎大家[反馈问题、提出建议和贡献代码](./.github/CONTRIBUTING.md)。
 

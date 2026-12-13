@@ -13,7 +13,7 @@
 
 **[▶ Studio を開く](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[中国向けミラー · EdgeOne](https://live2d.misakamikoto.tech/)**　·　[キャラを選ぶ](#キャラクター一覧)　·　[クイックスタート](#クイックスタート)　·　[Discord](https://discord.gg/8xuhXXWG8)
 
-**[最新ソース ZIP（語核ちゃんのみ）](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/langcore-source.zip)**　·　**[中国向けダウンロード](https://live2d.misakamikoto.tech/downloads/langcore-source.zip)**　·　[テキスト版 · キャラクター素材は要クレジット・商用利用禁止](https://live2d.misakamikoto.tech/downloads/README.txt)
+**[最新ソース ZIP（語核ちゃんのみ）](https://langcore-live2d-studio.togetherconsider.workers.dev/?download=source)**　·　**[中国向けダウンロード](https://live2d.misakamikoto.tech/?download=source)**　·　[テキスト版 · キャラクター素材は要クレジット・商用利用禁止](https://live2d.misakamikoto.tech/downloads/README.txt)
 
 **コミュニティ版は今後もずっとオープンソースです。** 継続して保守と改良に取り組みます。[不具合の報告、ご提案、コードの貢献](../.github/CONTRIBUTING.md)を歓迎します。
 

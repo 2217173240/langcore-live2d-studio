@@ -7,7 +7,7 @@ import {
   resolvePackCopy,
   subscribeCharacterPacks,
 } from '../characters/registry';
-import { aiGirlsCredit, cardCreator } from '../characters/creator';
+import { collectionCreators } from '../characters/creator';
 import type { CharacterId, CharacterPack } from '../characters/types';
 import { useI18n } from '../i18n/translations';
 import { SLOT_COPY, getPrompt } from '../workshop/antigravityPrompt';
@@ -77,9 +77,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
     const [tab, setTab] = useState('');
     const activeIndex = Math.max(0, groups.findIndex(([key]) => key === tab));
     const [activeTab, visiblePacks] = groups[activeIndex];
-    const showSharedCredit = activeTab === 'ai-girls' && visiblePacks.some(
-      (pack) => pack.creator?.name.split(' · ').includes(aiGirlsCredit.name)
-    );
+    const creators = activeTab === 'ai-girls' ? collectionCreators(visiblePacks.map(pack => pack.creator)) : [];
     const collectionLabel = (key: string) =>
       key === '' ? t.collectionCapsules : key === 'ai-girls' ? t.collectionAiGirls : key;
 
@@ -153,8 +151,18 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
               if (event.target === event.currentTarget) setOpen(false);
             }}
           >
-            <div className="flex items-center gap-2 px-4 pt-3 pb-2">
+            <div className="character-heading items-center gap-x-2 px-4 pt-3 pb-2">
               <h2 id={titleId} className="text-base font-semibold">{t.switchCharacter}</h2>
+              {creators.length > 0 && (
+                <div className="collection-credits">
+                  {creators.map(({ name, url }) => (
+                    <a key={url} href={url} target="_blank" rel="noopener noreferrer"
+                      className="character-tab-credit md3-interactive" aria-label={`${t.creator} · ${name}`}>
+                      {name}<ExternalLink size={12} aria-hidden="true" />
+                    </a>
+                  ))}
+                </div>
+              )}
               {groups.length === 1 && (
                 <span className="text-sm opacity-60 tabular-nums">{visiblePacks.length}</span>
               )}
@@ -174,12 +182,6 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
                     </button>
                   ))}
                 </div>
-                {showSharedCredit && (
-                  <a href={aiGirlsCredit.url} target="_blank" rel="noopener noreferrer"
-                    className="character-tab-credit md3-interactive" aria-label={`${t.creator} · ${aiGirlsCredit.name}`}>
-                    {aiGirlsCredit.name} <ExternalLink size={12} aria-hidden="true" />
-                  </a>
-                )}
               </div>
             )}
             <div key={activeTab} id={gridId} role={groups.length > 1 ? 'tabpanel' : undefined}
@@ -198,7 +200,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
                 const active = selected.id === pack.id;
                 const { name } = resolvePackCopy(pack, locale);
                 const credit = pack.creator
-                  ? cardCreator(pack.creator, showSharedCredit)
+                  ? (creators.length ? undefined : pack.creator)
                   : pack.remoteSource && { name: pack.remoteSource.author, url: pack.remoteSource.repoUrl };
                 const creditLabel = credit && `${name} · ${pack.creator ? t.creator : t.packSource} · ${credit.name}`;
                 return (

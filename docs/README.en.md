@@ -13,7 +13,7 @@ Move your head, blink or smile. A 47-layer character follows along in your brows
 
 **[▶ Open Studio](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[China mirror · EdgeOne](https://live2d.misakamikoto.tech/)**　·　[Try a character](#character-gallery)　·　[Quick Start](#quick-start)　·　[Discord](https://discord.gg/8xuhXXWG8)
 
-**[Latest source ZIP (LangCore only)](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/langcore-source.zip)**　·　**[China download](https://live2d.misakamikoto.tech/downloads/langcore-source.zip)**　·　[Plain text · Credit required, non-commercial character assets](https://live2d.misakamikoto.tech/downloads/README.txt)
+**[Latest source ZIP (LangCore only)](https://langcore-live2d-studio.togetherconsider.workers.dev/?download=source)**　·　**[China download](https://live2d.misakamikoto.tech/?download=source)**　·　[Plain text · Credit required, non-commercial character assets](https://live2d.misakamikoto.tech/downloads/README.txt)
 
 **The Community Edition will always be open source.** We’ll keep maintaining and improving it. [Bug reports, suggestions and code contributions](../.github/CONTRIBUTING.md) are welcome.
 

@@ -255,3 +255,40 @@ export function StudioTools(p: Props) {
     </Panel>
   );
 }
+
+const sourceCopy = {
+  'zh-CN': ['源码下载与版权声明', '语核酱素材禁止商用', '压缩包仅含语核酱。头像、拆分图层和绑定数据采用 CC BY-NC-ND 4.0。分享时须保留作者署名、来源和版权声明。未经另行授权，不得分发改编素材。', '程序源码另按 AGPL-3.0 授权。', '取消', '同意并下载'],
+  'zh-TW': ['原始碼下載與版權聲明', '語核醬素材禁止商用', '壓縮檔僅含語核醬。頭像、拆分圖層及綁定資料採用 CC BY-NC-ND 4.0。分享時須保留作者署名、來源及版權聲明。未經另行授權，不得散布改編素材。', '程式原始碼另依 AGPL-3.0 授權。', '取消', '同意並下載'],
+  en: ['Source download and copyright', 'LangCore assets are for non-commercial use only', 'This ZIP includes only LangCore. The avatar, layers and rig use CC BY-NC-ND 4.0. Keep the credit, source and copyright notice when sharing. Sharing adapted assets requires separate permission.', 'The code is licensed separately under AGPL-3.0.', 'Cancel', 'Agree and download'],
+  ja: ['ソースのダウンロードと著作権', '語核ちゃんの素材は商用利用禁止です', '同梱キャラクターは語核ちゃんのみです。アイコン、レイヤー、リグは CC BY-NC-ND 4.0 に従います。共有時は作者名、出典、著作権表示を残してください。改変素材の配布には別途許可が必要です。', 'ソースコードには別途 AGPL-3.0 が適用されます。', 'キャンセル', '同意してダウンロード'],
+  ko: ['소스 다운로드 및 저작권 안내', '랑코어 소재는 상업적으로 사용할 수 없습니다', '랑코어만 포함됩니다. 아바타, 레이어, 리깅 데이터에는 CC BY-NC-ND 4.0이 적용됩니다. 공유 시 저작자와 출처, 저작권 표시를 유지하세요. 수정한 소재를 배포하려면 별도 허가가 필요합니다.', '소스 코드는 별도로 AGPL-3.0을 따릅니다.', '취소', '동의하고 다운로드'],
+};
+
+export function SourceNotice({ onClose }: { onClose: () => void }) {
+  const { locale } = useI18n();
+  const [title, warning, details, code, cancel, agree] = sourceCopy[locale];
+  function download() {
+    const link = document.createElement('a');
+    link.href = import.meta.env.VITE_SOURCE_ZIP;
+    link.download = 'langcore-source.zip';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    onClose();
+  }
+  return (
+    <Panel title={title} onClose={onClose}>
+      <div className="source-notice">
+        <strong className="block text-base text-[var(--md-sys-color-primary)]">{warning}</strong>
+        <p className="mt-2 text-sm leading-relaxed">{details}</p>
+        <p className="mt-2 text-sm">{code}</p>
+        <a href="./downloads/README.txt" target="_blank" rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 py-3 text-sm underline">© 2026 Misakago · README.txt <ExternalLink size={14} /></a>
+        <div className="mt-2 flex flex-wrap justify-end gap-2">
+          <button type="button" className="min-h-11 rounded-full px-4 cursor-pointer" onClick={onClose}>{cancel}</button>
+          <button type="button" className="min-h-11 rounded-full px-5 font-semibold cursor-pointer bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]" onClick={download}>{agree}</button>
+        </div>
+      </div>
+    </Panel>
+  );
+}

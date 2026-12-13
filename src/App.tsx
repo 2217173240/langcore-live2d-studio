@@ -106,7 +106,7 @@ import { CUBISM_EXPORT_COPY } from './export/cubismPrompt';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal';
 import { REGION_FEEDBACK_COPY, RegionFeedback } from './components/RegionFeedback';
 import { StudioQuickActions } from './components/StudioQuickActions';
-import { StudioTools, QQGroupDialog, WeChatContactDialog, ShareFallback } from './components/StudioTools';
+import { SourceNotice, StudioTools, QQGroupDialog, WeChatContactDialog, ShareFallback } from './components/StudioTools';
 import { StudioTour, TourInvite, TOUR_DONE_KEY } from './components/StudioTour';
 import { filterParamDefinitionsForCapabilities } from './components/studioPanelModel';
 import { useStudioExtras } from './components/studioI18nExtras';
@@ -495,6 +495,9 @@ export function App() {
   const initialQueryRef = useLazyRef(parseInitialQuery);
   const isObsMode = initialQueryRef.current.obsMode;
   const [contact, setContact] = useState<'qq' | 'wechat' | null>(null);
+  const [sourceOpen, setSourceOpen] = useState(() =>
+    Boolean(import.meta.env.VITE_SOURCE_ZIP) && new URLSearchParams(window.location.search).get('download') === 'source'
+  );
   const [toolsOpen, setToolsOpen] = useState(false);
   const [manualShare, setManualShare] = useState<{ url: string; title: string; note?: string } | null>(null);
   const handleOpenTools = useCallback(() => {
@@ -4467,6 +4470,7 @@ export function App() {
   );
   const quickActions = (
     <StudioQuickActions
+      onSource={() => setSourceOpen(true)}
       onSearch={handleOpenCommandPalette}
       onOpenGroup={handleOpenQQ}
       onFeedback={canGiveFeedback ? (regionFeedbackOpen ? closeRegionFeedback : openFeedback) : undefined}
@@ -5310,6 +5314,7 @@ export function App() {
 
       {!isObsMode && contact === 'wechat' && <WeChatContactDialog onClose={() => setContact(null)} />}
       {!isObsMode && contact === 'qq' && <QQGroupDialog onClose={() => setContact(null)} />}
+      {sourceOpen && !isObsMode && <SourceNotice onClose={() => setSourceOpen(false)} />}
       {toolsOpen && !isObsMode && (
         <StudioTools
           mobile={isMobile} online={onlineLabel} theme={theme} render={renderOptions} stageThemeLabel={stageThemeLabel}

@@ -13,7 +13,7 @@
 
 **[▶ Studio 열기](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[중국 미러 · EdgeOne](https://live2d.misakamikoto.tech/)**　·　[캐릭터 선택](#캐릭터-갤러리)　·　[빠른 시작](#빠른-시작)　·　[Discord](https://discord.gg/8xuhXXWG8)
 
-**[최신 소스 ZIP (랑코어만 포함)](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/langcore-source.zip)**　·　**[중국 내 다운로드](https://live2d.misakamikoto.tech/downloads/langcore-source.zip)**　·　[텍스트 안내 · 캐릭터 소재 출처 표기 필수, 상업적 이용 금지](https://live2d.misakamikoto.tech/downloads/README.txt)
+**[최신 소스 ZIP (랑코어만 포함)](https://langcore-live2d-studio.togetherconsider.workers.dev/?download=source)**　·　**[중국 내 다운로드](https://live2d.misakamikoto.tech/?download=source)**　·　[텍스트 안내 · 캐릭터 소재 출처 표기 필수, 상업적 이용 금지](https://live2d.misakamikoto.tech/downloads/README.txt)
 
 **커뮤니티 버전은 앞으로도 영원히 오픈 소스로 유지됩니다.** 계속해서 유지보수하고 개선하겠습니다. [버그 제보, 개선 제안, 코드 기여](../.github/CONTRIBUTING.md)를 환영합니다.
 
