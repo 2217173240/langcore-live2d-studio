@@ -22,6 +22,11 @@ export type ParamId =
   | 'ParamMouthFunnel'
   | 'ParamMouthPucker'
   | 'ParamMouthX'
+  | 'ParamMouthPress'
+  | 'ParamMouthShrug'
+  | 'ParamMouthUpperUp'
+  | 'ParamMouthLowerDown'
+  | 'ParamNoseSneer'
   | 'ParamCheekPuff'
   | 'ParamCheek'
   | 'ParamBodyAngleX'
@@ -324,6 +329,11 @@ export const PARAM_DEFINITIONS: ParamDefinition[] = [
   { id: 'ParamMouthFunnel', label: 'Mouth Funnel', labelZh: '圆唇 (O)', group: 'mouth', min: 0, max: 1, defaultValue: 0, step: 0.01 },
   { id: 'ParamMouthPucker', label: 'Mouth Pucker', labelZh: '嘟嘴 (U)', group: 'mouth', min: 0, max: 1, defaultValue: 0, step: 0.01 },
   { id: 'ParamMouthX', label: 'Mouth X', labelZh: '嘴角偏移', group: 'mouth', min: -1, max: 1, defaultValue: 0, step: 0.01 },
+  { id: 'ParamMouthPress', label: 'Mouth Press', labelZh: '抿唇压紧', group: 'mouth', min: 0, max: 1, defaultValue: 0, step: 0.01 },
+  { id: 'ParamMouthShrug', label: 'Mouth Shrug', labelZh: '耸唇撇嘴', group: 'mouth', min: 0, max: 1, defaultValue: 0, step: 0.01 },
+  { id: 'ParamMouthUpperUp', label: 'Upper Lip Up', labelZh: '上唇掀开', group: 'mouth', min: 0, max: 1, defaultValue: 0, step: 0.01 },
+  { id: 'ParamMouthLowerDown', label: 'Lower Lip Down', labelZh: '下唇下拉', group: 'mouth', min: 0, max: 1, defaultValue: 0, step: 0.01 },
+  { id: 'ParamNoseSneer', label: 'Nose Sneer', labelZh: '皱鼻', group: 'mouth', min: 0, max: 1, defaultValue: 0, step: 0.01 },
   { id: 'ParamCheekPuff', label: 'Cheek Puff', labelZh: '鼓腮', group: 'mouth', min: 0, max: 1, defaultValue: 0, step: 0.01 },
   { id: 'ParamCheek', label: 'Cheek Blush', labelZh: '脸颊红晕', group: 'mouth', min: 0, max: 1, defaultValue: 0.22, step: 0.01 },
 
@@ -363,12 +373,12 @@ export function createDefaultParams(): ParamValues {
 }
 
 export const VOWEL_PRESETS: VowelPreset[] = [
-  { id: 'REST', label: '闭', kana: '–', params: { ParamMouthOpenY: 0, ParamMouthForm: 0.25, ParamMouthFunnel: 0, ParamMouthPucker: 0, ParamMouthX: 0 } },
-  { id: 'A', label: 'A', kana: 'あ', params: { ParamMouthOpenY: 0.95, ParamMouthForm: 0.45, ParamMouthFunnel: 0.15, ParamMouthPucker: 0, ParamMouthX: 0 } },
-  { id: 'I', label: 'I', kana: 'い', params: { ParamMouthOpenY: 0.34, ParamMouthForm: 1.0, ParamMouthFunnel: 0, ParamMouthPucker: 0, ParamMouthX: 0 } },
-  { id: 'U', label: 'U', kana: 'う', params: { ParamMouthOpenY: 0.42, ParamMouthForm: -0.45, ParamMouthFunnel: 0.55, ParamMouthPucker: 0.92, ParamMouthX: 0 } },
-  { id: 'E', label: 'E', kana: 'え', params: { ParamMouthOpenY: 0.62, ParamMouthForm: 0.65, ParamMouthFunnel: 0.05, ParamMouthPucker: 0, ParamMouthX: 0 } },
-  { id: 'O', label: 'O', kana: 'お', params: { ParamMouthOpenY: 0.82, ParamMouthForm: -0.35, ParamMouthFunnel: 0.95, ParamMouthPucker: 0.48, ParamMouthX: 0 } },
+  { id: 'REST', label: '闭', kana: '–', params: { ParamMouthOpenY: 0, ParamMouthForm: 0.25, ParamMouthFunnel: 0, ParamMouthPucker: 0, ParamMouthX: 0, ParamMouthPress: 0, ParamMouthShrug: 0, ParamMouthUpperUp: 0, ParamMouthLowerDown: 0 } },
+  { id: 'A', label: 'A', kana: 'あ', params: { ParamMouthOpenY: 0.95, ParamMouthForm: 0.45, ParamMouthFunnel: 0.15, ParamMouthPucker: 0, ParamMouthX: 0, ParamMouthPress: 0, ParamMouthShrug: 0, ParamMouthUpperUp: 0, ParamMouthLowerDown: 0 } },
+  { id: 'I', label: 'I', kana: 'い', params: { ParamMouthOpenY: 0.34, ParamMouthForm: 1.0, ParamMouthFunnel: 0, ParamMouthPucker: 0, ParamMouthX: 0, ParamMouthPress: 0, ParamMouthShrug: 0, ParamMouthUpperUp: 0, ParamMouthLowerDown: 0 } },
+  { id: 'U', label: 'U', kana: 'う', params: { ParamMouthOpenY: 0.42, ParamMouthForm: -0.45, ParamMouthFunnel: 0.55, ParamMouthPucker: 0.92, ParamMouthX: 0, ParamMouthPress: 0, ParamMouthShrug: 0, ParamMouthUpperUp: 0, ParamMouthLowerDown: 0 } },
+  { id: 'E', label: 'E', kana: 'え', params: { ParamMouthOpenY: 0.62, ParamMouthForm: 0.65, ParamMouthFunnel: 0.05, ParamMouthPucker: 0, ParamMouthX: 0, ParamMouthPress: 0, ParamMouthShrug: 0, ParamMouthUpperUp: 0, ParamMouthLowerDown: 0 } },
+  { id: 'O', label: 'O', kana: 'お', params: { ParamMouthOpenY: 0.82, ParamMouthForm: -0.35, ParamMouthFunnel: 0.95, ParamMouthPucker: 0.48, ParamMouthX: 0, ParamMouthPress: 0, ParamMouthShrug: 0, ParamMouthUpperUp: 0, ParamMouthLowerDown: 0 } },
 ];
 
 export const EXPRESSION_PRESETS: ExpressionPreset[] = [
@@ -395,6 +405,11 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
       ParamMouthFunnel: 0,
       ParamMouthPucker: 0,
       ParamMouthX: 0,
+      ParamMouthPress: 0,
+      ParamMouthShrug: 0,
+      ParamMouthUpperUp: 0,
+      ParamMouthLowerDown: 0,
+      ParamNoseSneer: 0,
       ParamCheekPuff: 0,
       ParamCheek: 0.22,
       ParamCatEarGlow: 0.9,
@@ -423,6 +438,11 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
       ParamMouthFunnel: 0.1,
       ParamMouthPucker: 0,
       ParamMouthX: 0,
+      ParamMouthPress: 0,
+      ParamMouthShrug: 0,
+      ParamMouthUpperUp: 0,
+      ParamMouthLowerDown: 0,
+      ParamNoseSneer: 0,
       ParamCheekPuff: 0,
       ParamCheek: 0.85,
       ParamCatEarGlow: 1.38,
@@ -451,6 +471,11 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
       ParamMouthFunnel: 0,
       ParamMouthPucker: 0.18,
       ParamMouthX: 0,
+      ParamMouthPress: 0,
+      ParamMouthShrug: 0,
+      ParamMouthUpperUp: 0,
+      ParamMouthLowerDown: 0,
+      ParamNoseSneer: 0,
       ParamCheekPuff: 0,
       ParamCheek: 0.1,
       ParamCatEarGlow: 1.05,
@@ -479,6 +504,11 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
       ParamMouthFunnel: 0,
       ParamMouthPucker: 0,
       ParamMouthX: 0.45,
+      ParamMouthPress: 0,
+      ParamMouthShrug: 0,
+      ParamMouthUpperUp: 0,
+      ParamMouthLowerDown: 0,
+      ParamNoseSneer: 0,
       ParamCheekPuff: 0,
       ParamCheek: 0.72,
       ParamCatEarGlow: 1.28,
@@ -507,6 +537,11 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
       ParamMouthFunnel: 0.55,
       ParamMouthPucker: 0.35,
       ParamMouthX: 0,
+      ParamMouthPress: 0,
+      ParamMouthShrug: 0,
+      ParamMouthUpperUp: 0,
+      ParamMouthLowerDown: 0,
+      ParamNoseSneer: 0,
       ParamCheekPuff: 0,
       ParamCheek: 0.52,
       ParamCatEarGlow: 0.32,
@@ -535,6 +570,11 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
       ParamMouthFunnel: 0.4,
       ParamMouthPucker: 0.95,
       ParamMouthX: -0.25,
+      ParamMouthPress: 0,
+      ParamMouthShrug: 0,
+      ParamMouthUpperUp: 0,
+      ParamMouthLowerDown: 0,
+      ParamNoseSneer: 0,
       ParamCheekPuff: 0.92,
       ParamCheek: 1.0,
       ParamCatEarGlow: 0.72,
@@ -563,6 +603,11 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
       ParamMouthFunnel: 0.92,
       ParamMouthPucker: 0.45,
       ParamMouthX: 0,
+      ParamMouthPress: 0,
+      ParamMouthShrug: 0,
+      ParamMouthUpperUp: 0,
+      ParamMouthLowerDown: 0,
+      ParamNoseSneer: 0,
       ParamCheekPuff: 0,
       ParamCheek: 0.58,
       ParamCatEarGlow: 1.5,
@@ -591,6 +636,11 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
       ParamMouthFunnel: 0,
       ParamMouthPucker: 0,
       ParamMouthX: 0.72,
+      ParamMouthPress: 0,
+      ParamMouthShrug: 0,
+      ParamMouthUpperUp: 0,
+      ParamMouthLowerDown: 0,
+      ParamNoseSneer: 0,
       ParamCheekPuff: 0,
       ParamCheek: 0.32,
       ParamCatEarGlow: 1.2,

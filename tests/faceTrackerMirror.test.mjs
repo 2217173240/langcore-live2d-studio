@@ -431,3 +431,140 @@ test('IPhoneVtsTracker.calibrateNeutral keeps neutral centered across mirror tog
   assert.ok(movedDirect.params.ParamAngleY > 0);
   assert.ok(movedDirect.params.ParamBodyAngleX < 0);
 });
+
+test('IPhoneVtsTracker.step and WebcamFaceTracker.step drive VBridger fine mouth & nose sneer params with source-appropriate filtering', () => {
+  // 1. iPhone VTS: all 5 fine params respond cleanly and asymmetric snarl respects VTS iOS handedness
+  const runIphoneFine = (mirror) => {
+    const tracker = new IPhoneVtsTracker();
+    tracker.status = { ...tracker.getStatus(), connected: true, receiving: true };
+    tracker.lastPacketMs = performance.now();
+    tracker.latestPacket = {
+      timestamp: Date.now(),
+      hotkey: -1,
+      faceFound: true,
+      rotation: { x: 0, y: 0, z: 0 },
+      position: { x: 0, y: 0, z: 0 },
+      eyeLeft: { x: 0, y: 0, z: 0 },
+      eyeRight: { x: 0, y: 0, z: 0 },
+      blendShapes: {
+        mouthPressLeft: 0.65,
+        mouthPressRight: 0.65,
+        mouthRollUpper: 0.55,
+        mouthRollLower: 0.55,
+        mouthShrugLower: 0.7,
+        jawForward: 0.5,
+        mouthUpperUpLeft: 0.85,
+        mouthUpperUpRight: 0.15,
+        mouthLowerDownLeft: 0.6,
+        mouthLowerDownRight: 0.6,
+        noseSneerLeft: 0.75,
+        noseSneerRight: 0.25,
+      },
+      pps: 60,
+    };
+    return tracker.step(
+      createDefaultTrackingConfig({ mode: 'webcam', mirror, mouthSensitivity: 1 })
+    );
+  };
+
+  const iphoneMirrored = runIphoneFine(true);
+  const iphoneDirect = runIphoneFine(false);
+  assert.ok(iphoneMirrored.params.ParamMouthPress > 0.7);
+  assert.ok(iphoneMirrored.params.ParamMouthShrug > 0.7);
+  assert.ok(iphoneMirrored.params.ParamMouthUpperUp > 0.5);
+  assert.ok(iphoneMirrored.params.ParamMouthLowerDown > 0.6);
+  assert.ok(iphoneMirrored.params.ParamNoseSneer > 0.5);
+  // Symmetric scalars stay mirror-invariant while asymmetric upper-lip snarl flips ParamMouthX
+  assert.equal(iphoneMirrored.params.ParamMouthPress, iphoneDirect.params.ParamMouthPress);
+  assert.equal(iphoneMirrored.params.ParamNoseSneer, iphoneDirect.params.ParamNoseSneer);
+  assert.ok(iphoneMirrored.params.ParamMouthX > 0.1);
+  assert.ok(iphoneDirect.params.ParamMouthX < -0.1);
+
+  // 2. Webcam MediaPipe: suppresses resting 2D noise and responds cleanly to intentional fine poses
+  const webcam = new WebcamFaceTracker();
+  let frameTime = 1.0;
+  let categories = [
+    { categoryName: 'mouthPressLeft', score: 0.11 },
+    { categoryName: 'mouthRollLower', score: 0.12 },
+    { categoryName: 'mouthShrugLower', score: 0.14 },
+    { categoryName: 'jawForward', score: 0.13 },
+    { categoryName: 'noseSneerLeft', score: 0.06 },
+  ];
+  webcam.running = true;
+  webcam.video = {
+    readyState: 4,
+    get currentTime() {
+      return frameTime;
+    },
+  };
+  webcam.landmarker = {
+    detectForVideo: () => ({
+      faceLandmarks: [[{ x: 0.5, y: 0.5, z: 0 }]],
+      faceBlendshapes: [{ categories }],
+      facialTransformationMatrixes: [{ rows: 4, columns: 4, data: buildColumnMajorTransform(0, 0, 0) }],
+    }),
+  };
+
+  const webcamCfg = createDefaultTrackingConfig({
+    mode: 'webcam',
+    mirror: true,
+    mouthSensitivity: 1,
+    smoothing: 0.65,
+  });
+
+  const noisyRes = webcam.step(webcamCfg);
+  assert.equal(noisyRes.params.ParamMouthPress, 0);
+  assert.equal(noisyRes.params.ParamMouthShrug, 0);
+  assert.equal(noisyRes.params.ParamNoseSneer, 0);
+
+  // Step to deliberate gestures at a realistic 33ms webcam interval; compare normalized step
+  // responses (transient / steadyState) to verify heavier One-Euro smoothing on ParamMouthPress
+  // and ParamMouthShrug than on snappy ParamMouthOpenY.
+  categories = [
+    { categoryName: 'jawOpen', score: 0.48 },
+    { categoryName: 'mouthPressLeft', score: 0.9 },
+    { categoryName: 'mouthPressRight', score: 0.9 },
+    { categoryName: 'mouthShrugLower', score: 0.88 },
+    { categoryName: 'mouthUpperUpRight', score: 0.85 },
+    { categoryName: 'mouthUpperUpLeft', score: 0.15 },
+    { categoryName: 'mouthLowerDownLeft', score: 0.65 },
+    { categoryName: 'mouthLowerDownRight', score: 0.65 },
+    { categoryName: 'noseSneerLeft', score: 0.7 },
+    { categoryName: 'noseSneerRight', score: 0.7 },
+  ];
+  webcam.lastStepMs -= 33;
+  frameTime = 2.0;
+  const transientRes = { ...webcam.step(webcamCfg).params };
+  assert.ok(transientRes.ParamMouthPress > 0);
+  assert.ok(transientRes.ParamMouthShrug > 0);
+  assert.ok(transientRes.ParamMouthUpperUp > 0);
+  assert.ok(transientRes.ParamMouthLowerDown > 0);
+  assert.ok(transientRes.ParamNoseSneer > 0);
+
+  // Steady-state check (after filter reset) confirms full response, asymmetric snarl sign,
+  // and strictly smaller normalized first-frame step ratio for heavy-smoothed 2D channels.
+  webcam.filters.clear();
+  frameTime = 3.0;
+  const steadyRes = webcam.step(webcamCfg);
+  assert.ok(steadyRes.params.ParamMouthPress > 0.35);
+  assert.ok(steadyRes.params.ParamMouthShrug > 0.7);
+  assert.ok(steadyRes.params.ParamMouthUpperUp > 0.45);
+  assert.ok(steadyRes.params.ParamMouthLowerDown > 0.6);
+  assert.ok(steadyRes.params.ParamNoseSneer > 0.65);
+  assert.ok(
+    steadyRes.params.ParamMouthX > 0.08,
+    `expected mirrored anatomical right snarl -> +ParamMouthX, got ${steadyRes.params.ParamMouthX}`
+  );
+
+  const openStepRatio = transientRes.ParamMouthOpenY / steadyRes.params.ParamMouthOpenY;
+  const pressStepRatio = transientRes.ParamMouthPress / steadyRes.params.ParamMouthPress;
+  const shrugStepRatio = transientRes.ParamMouthShrug / steadyRes.params.ParamMouthShrug;
+  assert.ok(
+    pressStepRatio < openStepRatio,
+    `expected heavier One-Euro smoothing ratio on ParamMouthPress (${pressStepRatio.toFixed(3)}) < ParamMouthOpenY (${openStepRatio.toFixed(3)})`
+  );
+  assert.ok(
+    shrugStepRatio < openStepRatio,
+    `expected heavier One-Euro smoothing ratio on ParamMouthShrug (${shrugStepRatio.toFixed(3)}) < ParamMouthOpenY (${openStepRatio.toFixed(3)})`
+  );
+});

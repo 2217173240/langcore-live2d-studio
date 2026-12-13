@@ -40,6 +40,12 @@ const VISEME_SHAPES: Record<Viseme, MouthShape> = {
 };
 
 const BLEND_OUT_SEC = 0.35;
+const FINE_MOUTH_PARAMS = [
+  'ParamMouthPress',
+  'ParamMouthShrug',
+  'ParamMouthUpperUp',
+  'ParamMouthLowerDown',
+] as const;
 const MAX_RECONNECT_MS = 8000;
 const BASE_RECONNECT_MS = 1000;
 const MAX_QUEUE_LEN = 64;
@@ -793,6 +799,15 @@ export class AgentDriverEngine {
       frameApplied.ParamMouthForm = working.ParamMouthForm;
       frameApplied.ParamMouthFunnel = working.ParamMouthFunnel;
       frameApplied.ParamMouthPucker = working.ParamMouthPucker;
+
+      // Clear residual tracked lip press/shrug/reveal during speech lip-sync unless explicitly keyframed.
+      for (let i = 0; i < FINE_MOUTH_PARAMS.length; i++) {
+        const fineKey = FINE_MOUTH_PARAMS[i];
+        if (frameApplied[fineKey] === undefined) {
+          working[fineKey] = 0;
+          frameApplied[fineKey] = 0;
+        }
+      }
     }
 
     this.lastAppliedParams = frameApplied;

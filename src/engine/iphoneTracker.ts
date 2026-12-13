@@ -7,6 +7,7 @@ import type {
   TrackingTelemetry,
 } from '../types/live2d.ts';
 import { OneEuroFilter } from './bezierWarp.ts';
+import { mapVBridgerFineMouthAndNose } from './vbridgerMouth.ts';
 
 export interface IPhoneRawPacket {
   timestamp: number;
@@ -386,7 +387,14 @@ export class IPhoneVtsTracker {
     const pucker = clamp((bs.mouthPucker ?? 0) * 1.35 * mouthSens, 0, 1);
     const funnel = clamp((bs.mouthFunnel ?? 0) * 1.4 * mouthSens, 0, 1);
     // Under VTS iOS swapped L/R naming, shifting the mouth toward screen-right drives MouthLeft.
-    const mouthSide = ((bs.mouthLeft ?? 0) - (bs.mouthRight ?? 0)) * 1.1 * screenRightSign;
+    const fineMouth = mapVBridgerFineMouthAndNose(bs, {
+      source: 'iphone',
+      mouthSensitivity: mouthSens,
+      screenRightSign,
+    });
+    const mouthSide =
+      ((bs.mouthLeft ?? 0) - (bs.mouthRight ?? 0)) * 1.1 * screenRightSign +
+      fineMouth.asymmetricMouthX;
     const mouthForm = clamp(0.12 + smileAvg * 1.25 - frownAvg * 1.05 - pucker * 0.5, -1, 1);
     const cheekPuff = clamp((bs.cheekPuff ?? 0) * 1.4, 0, 1);
     const cheek = clamp(0.2 + smileAvg * 0.45 + cheekPuff * 0.35, 0, 0.85);
@@ -415,6 +423,11 @@ export class IPhoneVtsTracker {
       ParamMouthFunnel: funnel,
       ParamMouthPucker: pucker,
       ParamMouthX: clamp(mouthSide, -1, 1),
+      ParamMouthPress: fineMouth.mouthPress,
+      ParamMouthShrug: fineMouth.mouthShrug,
+      ParamMouthUpperUp: fineMouth.mouthUpperUp,
+      ParamMouthLowerDown: fineMouth.mouthLowerDown,
+      ParamNoseSneer: fineMouth.noseSneer,
       ParamCheekPuff: cheekPuff,
       ParamCheek: cheek,
     };

@@ -1174,6 +1174,10 @@ export function App() {
               ParamMouthForm: petSpeechMouth.form,
               ParamMouthFunnel: petSpeechMouth.funnel,
               ParamMouthPucker: petSpeechMouth.pucker,
+              ParamMouthPress: 0,
+              ParamMouthShrug: 0,
+              ParamMouthUpperUp: 0,
+              ParamMouthLowerDown: 0,
             },
             ts: Date.now(),
           },
@@ -2002,6 +2006,10 @@ export function App() {
         working.ParamMouthForm = speechMouth.form;
         working.ParamMouthFunnel = speechMouth.funnel;
         working.ParamMouthPucker = speechMouth.pucker;
+        working.ParamMouthPress = 0;
+        working.ParamMouthShrug = 0;
+        working.ParamMouthUpperUp = 0;
+        working.ParamMouthLowerDown = 0;
       }
 
       // Autonomous AI Agent driver (keyframes, lip-sync, semantic idle motion, blend-out)

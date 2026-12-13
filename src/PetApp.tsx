@@ -839,6 +839,18 @@ export function PetApp() {
           if (typeof remote.params.ParamMouthPucker === 'number') {
             working.ParamMouthPucker = remote.params.ParamMouthPucker;
           }
+          if (typeof remote.params.ParamMouthPress === 'number') {
+            working.ParamMouthPress = remote.params.ParamMouthPress;
+          }
+          if (typeof remote.params.ParamMouthShrug === 'number') {
+            working.ParamMouthShrug = remote.params.ParamMouthShrug;
+          }
+          if (typeof remote.params.ParamMouthUpperUp === 'number') {
+            working.ParamMouthUpperUp = remote.params.ParamMouthUpperUp;
+          }
+          if (typeof remote.params.ParamMouthLowerDown === 'number') {
+            working.ParamMouthLowerDown = remote.params.ParamMouthLowerDown;
+          }
         } else {
           Object.assign(working, remote.params);
         }
