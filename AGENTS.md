@@ -22,15 +22,18 @@ Factual structural constraints for AI agents and maintainers. See `.github/CONTR
 - `/downloads/langcore-source.zip` and `/downloads/README.txt` have exact `Content-Type`, `Content-Disposition` (ZIP), and `Cache-Control: public, max-age=0, must-revalidate` rules.
 - `config/wrangler.jsonc` sets `"not_found_handling": "single-page-application"` with `"run_worker_first": ["/api/*"]`. Missing static asset URLs silently return `index.html` instead of 404 — every referenced asset URL must exist in `dist/`.
 
-## 4. Verified Rejected Ideas (Do Not Re-Propose)
-- **Service Worker / offline precache**: adds cache-invalidation risk across Worker deployments and conflicts with explicit `_headers` / `?v=` content-hash busting.
-- **103 Early Hints**: static assets are dynamic content-hashed chunks or rig-driven part lists; premature hints risk mismatched/stale preloads.
-- **i18n async splitting**: locale bundles are small and synchronous switching avoids flash-of-untranslated-text across Studio controls.
-- **KTX2 or build-time texture atlases rewriting `public/`**: breaks offline source-ZIP parity, standalone pack portability, and simple Git asset review.
+## 4. Evaluated & Deferred / Not Adopted
+### Directly constrained by repo / CONTRIBUTING
 - **`StudioSlider` `scaleX` or `contain: paint`**: clips the hover/active thumb glow ring in `src/index.css:288-305`.
-- **MediaPipe idle prefetch**: wastes multi-megabyte bandwidth/memory for users who never enable camera face tracking; load on demand from local `public/mediapipe/`.
-- **Git LFS**: fresh checkouts must contain real runtime files for offline builds (see `.github/CONTRIBUTING.md`).
-- **Fake static-frame or forced DPR=1 benchmarks**: misrepresent real animation, mipmap sampling, and Retina pixel cost.
+- **Git LFS**: `.github/CONTRIBUTING.md` requires real runtime files on a fresh checkout for offline builds.
+- **KTX2 or build-time texture atlases rewriting `public/`**: breaks standalone pack portability and offline source-ZIP parity in `config/sourceArchive.ts` (which packages `public/model/rig.json` and its referenced `.png` part files directly).
+
+### Evaluated and deferred (revisit only with fresh measurements / maintainer buy-in)
+- **Service Worker precaching**: introduces cache-invalidation risk across Cloudflare Worker deployments alongside explicit `_headers` and `?v=` busting.
+- **103 Early Hints**: static assets are dynamic content-hashed chunks or rig-driven part lists; premature hints risk mismatched or stale preloads.
+- **i18n async splitting**: small locale footprint vs. flash-of-untranslated-text risk across synchronous Studio controls.
+- **MediaPipe idle prefetch**: multi-MB bandwidth/memory cost for users who never enable camera face tracking; load on demand from local `public/mediapipe/`.
+- **Static-frame or forced `DPR=1` benchmarks**: misrepresent live animation, mipmap sampling, and Retina pixel cost.
 
 ## 5. Required Local Verification
 Run from repository root before submitting changes:
