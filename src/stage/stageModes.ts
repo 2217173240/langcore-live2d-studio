@@ -203,6 +203,11 @@ export function shouldPauseStudioAgentDriver(input: {
 /**
  * Decides what the main Studio `requestAnimationFrame` loop should execute on a given tick.
  *
+ * In OBS Browser Source mode (`isObsMode`):
+ * - The main WebGL2 stage always renders regardless of Studio overlay flags, while ~15Hz React
+ *   `setUiParams` / `setTelemetry` commits are disabled (`syncUiState: false`) because Studio
+ *   UI chrome is unmounted in OBS mode.
+ *
  * When the full-screen SAR Card modal covers Studio (`sarCardOpen && !isObsMode`):
  * - Hidden main-stage rendering and ~15Hz React `setUiParams` updates are always paused so
  *   `SarCardStage` and `SarLibraryPanel` do not re-render behind the modal.
@@ -215,7 +220,7 @@ export function resolveMainLoopPolicy(input: MainLoopPolicyInput): MainLoopPolic
       skipFrame: false,
       renderMainStage: true,
       renderMiniStage: false,
-      syncUiState: true,
+      syncUiState: false,
     };
   }
 

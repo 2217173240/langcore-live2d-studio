@@ -359,7 +359,25 @@ test('resolveMainLoopPolicy pauses hidden main-stage rendering and 15Hz UI sync 
     }
   );
 
-  // OBS browser source mode is unaffected by SAR Card state
+  // OBS browser source mode always renders the main stage, skips unused 15Hz React UI sync,
+  // and is unaffected by SAR Card state
+  assert.deepEqual(
+    resolveMainLoopPolicy({
+      isObsMode: true,
+      sarCardOpen: false,
+      petOpen: false,
+      miniStageOpen: false,
+      obsMirrorStreaming: false,
+      isBackgroundTick: false,
+      documentHidden: false,
+    }),
+    {
+      skipFrame: false,
+      renderMainStage: true,
+      renderMiniStage: false,
+      syncUiState: false,
+    }
+  );
   assert.deepEqual(
     resolveMainLoopPolicy({
       isObsMode: true,
@@ -374,7 +392,7 @@ test('resolveMainLoopPolicy pauses hidden main-stage rendering and 15Hz UI sync 
       skipFrame: false,
       renderMainStage: true,
       renderMiniStage: false,
-      syncUiState: true,
+      syncUiState: false,
     }
   );
 });
