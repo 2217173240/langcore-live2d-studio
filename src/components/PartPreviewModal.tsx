@@ -11,18 +11,13 @@ import {
 } from 'lucide-react';
 import type { Live2DPartMeta } from '../types/live2d';
 import { useI18n } from '../i18n/translations';
+import { resolvePartDownloadHref } from '../utils/optimizedPartSrc';
 
 interface PartPreviewModalProps {
   parts: Live2DPartMeta[];
   activePartId: string | null;
   onSelectPart: (id: string) => void;
   onClose: () => void;
-}
-
-const OPT_DIST_WEBP_RE = /^\.\/assets\/opt\/(.+)\.[0-9a-f]{8}\.webp$/;
-
-export function resolvePartDownloadHref(src: string): string {
-  return src.replace(OPT_DIST_WEBP_RE, './$1.png');
 }
 
 export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({

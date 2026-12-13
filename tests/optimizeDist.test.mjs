@@ -14,11 +14,11 @@ import {
   resolveBinary,
   scanPngChunks,
 } from '../scripts/deploy/optimize-dist.mjs';
-import { assertValidCloudflareHeaders } from './headers.test.mjs';
+import { assertValidCloudflareHeaders } from '../scripts/deploy/cfHeaders.mjs';
+import { resolvePartDownloadHref } from '../src/utils/optimizedPartSrc.ts';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OPTIMIZE_SCRIPT = path.join(REPO_ROOT, 'scripts', 'deploy', 'optimize-dist.mjs');
-const MODAL_PATH = path.join(REPO_ROOT, 'src', 'components', 'PartPreviewModal.tsx');
 const PUBLIC_HEADERS_PATH = path.join(REPO_ROOT, 'public', '_headers');
 
 function crc32(buf) {
@@ -100,11 +100,6 @@ function makePamBuffer(width, height, depth, pixels) {
 function writeExecutableMock(dir, baseName, jsBody) {
   const jsPath = path.join(dir, `${baseName}.mjs`);
   fs.writeFileSync(jsPath, `#!/usr/bin/env node\n${jsBody}\n`, 'utf8');
-  if (process.platform === 'win32') {
-    const cmdPath = path.join(dir, `${baseName}.cmd`);
-    fs.writeFileSync(cmdPath, `@echo off\r\n"${process.execPath}" "${jsPath}" %*\r\n`, 'utf8');
-    return cmdPath;
-  }
   fs.chmodSync(jsPath, 0o755);
   return jsPath;
 }
@@ -230,18 +225,7 @@ test('assertExactRgbaMatch catches 1-byte mismatches including RGB where alpha =
   assert.throws(() => assertExactRgbaMatch(expected, wrongDim, 'part.png'), /dimension mismatch/i);
 });
 
-test('PartPreviewModal restores original .png href ONLY for anchored ./assets/opt/<rel>.<sha8>.webp paths', () => {
-  const source = fs.readFileSync(MODAL_PATH, 'utf8');
-  const reMatch = source.match(/const\s+OPT_DIST_WEBP_RE\s*=\s*(\/[^;\n]+\/[a-z]*)\s*;/);
-  assert.ok(reMatch, 'PartPreviewModal.tsx must define anchored OPT_DIST_WEBP_RE');
-  assert.match(source, /href=\{resolvePartDownloadHref\(part\.src\)\}/, 'Download link must use resolvePartDownloadHref');
-
-  // Construct the exact RegExp literal from PartPreviewModal.tsx source so the test stays coupled to production code.
-  const regexLiteral = reMatch[1];
-  const lastSlash = regexLiteral.lastIndexOf('/');
-  const optRe = new RegExp(regexLiteral.slice(1, lastSlash), regexLiteral.slice(lastSlash + 1));
-  const resolvePartDownloadHref = (src) => src.replace(optRe, './$1.png');
-
+test('resolvePartDownloadHref restores original .png href ONLY for anchored ./assets/opt/<rel>.<sha8>.webp paths', () => {
   assert.equal(
     resolvePartDownloadHref('./assets/opt/model/parts/face.1234abcd.webp'),
     './model/parts/face.png',
