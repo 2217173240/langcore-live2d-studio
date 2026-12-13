@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   WebcamFaceTracker,
+  mapWebcamBodyPosition,
   mapWebcamHeadAngles,
   matrixToEulerDeg,
+  matrixToTranslation,
 } from '../src/engine/faceTracker.ts';
 import {
   IPhoneVtsTracker,
   hasNonZeroEyeVector,
   mapIphoneEyeGaze,
+  mapIphoneBodyPosition,
   mapIphoneHeadAngles,
   wrapAngleDeltaDeg,
 } from '../src/engine/iphoneTracker.ts';
@@ -1144,4 +1147,256 @@ test('IPhoneVtsTracker avoids stale wink snaps, protects calibration during blin
   assert.ok(Math.abs(rightWink.params.ParamEyeBallY - 0.5) < 1e-6);
   assert.ok(Math.abs(rightWink.params.ParamEyeBallDiffX) < 1e-6);
   assert.ok(Math.abs(rightWink.params.ParamEyeBallDiffY) < 1e-6);
+});
+
+test('matrixToTranslation and mapWebcamBodyPosition support 6DoF X/Y/Z, distance-invariant depth, and mirror parity', () => {
+  const mat = buildColumnMajorTransform(0, 0, 0, -6.5, 4.2, -32.0);
+  const tr = matrixToTranslation(mat);
+  assert.ok(Math.abs(tr.x - -6.5) < 1e-5);
+  assert.ok(Math.abs(tr.y - 4.2) < 1e-5);
+  assert.ok(Math.abs(tr.z - -32.0) < 1e-5);
+
+  const fallback = matrixToTranslation([]);
+  assert.deepEqual(fallback, { x: 0, y: 0, z: -40 });
+  const truncated = matrixToTranslation(new Array(15).fill(1));
+  assert.deepEqual(truncated, { x: 0, y: 0, z: -40 });
+
+  const cal = { posX: 0, posY: 0, posZ: -40 };
+  const neutral = mapWebcamBodyPosition({ x: 0, y: 0, z: -40 }, cal, 1, true);
+  assert.ok(Object.is(neutral.posX, 0));
+  assert.ok(Object.is(neutral.posY, 0));
+  assert.ok(Object.is(neutral.posZ, 0));
+
+  // Unflipped camera: screen-right user shift => tx < 0; up => ty > 0; leaning closer => |tz| shrinks (-40 -> -28)
+  const movedMirror = mapWebcamBodyPosition({ x: -8, y: 6, z: -28 }, cal, 1, true);
+  assert.ok(movedMirror.posX > 0.4, `expected mirror=true posX > 0.4, got ${movedMirror.posX}`);
+  assert.ok(movedMirror.posY > 0.4, `expected mirror=true posY > 0.4, got ${movedMirror.posY}`);
+  assert.ok(movedMirror.posZ > 0.5, `expected forward lean posZ > 0.5, got ${movedMirror.posZ}`);
+
+  const movedDirect = mapWebcamBodyPosition({ x: -8, y: 6, z: -28 }, cal, 1, false);
+  assert.ok(movedDirect.posX < -0.4, `expected mirror=false posX < -0.4, got ${movedDirect.posX}`);
+  assert.equal(movedDirect.posY, movedMirror.posY);
+  assert.equal(movedDirect.posZ, movedMirror.posZ);
+
+  // Distance invariance & symmetric log-depth ratio: 30% closer from 40cm vs 70cm match, and 1.3x farther is exact opposite
+  const closer40 = mapWebcamBodyPosition({ x: 0, y: 0, z: -40 / 1.3 }, { posX: 0, posY: 0, posZ: -40 }, 1, true);
+  const closer70 = mapWebcamBodyPosition({ x: 0, y: 0, z: -70 / 1.3 }, { posX: 0, posY: 0, posZ: -70 }, 1, true);
+  const farther40 = mapWebcamBodyPosition({ x: 0, y: 0, z: -40 * 1.3 }, { posX: 0, posY: 0, posZ: -40 }, 1, true);
+  assert.ok(Math.abs(closer40.posZ - closer70.posZ) < 1e-6, 'relative depth should be seating-distance invariant');
+  assert.ok(Math.abs(closer40.posZ + farther40.posZ) < 1e-6, 'forward and backward lean ratios should be symmetric');
+
+  // Side-turn yaw damping attenuates webcam Z drift on large head turns
+  const turnedZ = mapWebcamBodyPosition({ x: 0, y: 0, z: -28 }, cal, 1, true, 28);
+  assert.ok(turnedZ.posZ > 0 && turnedZ.posZ < movedMirror.posZ, 'large yaw should damp webcam Z gain');
+
+  // Non-finite inputs and zero depth degrade safely without NaN
+  const nonFiniteWebcam = mapWebcamBodyPosition(
+    { x: Number.NaN, y: Number.POSITIVE_INFINITY, z: 0 },
+    { posX: Number.NaN, posY: Number.NEGATIVE_INFINITY, posZ: 0 },
+    Number.NaN,
+    true,
+    Number.NaN
+  );
+  assert.deepEqual(nonFiniteWebcam, { posX: 0, posY: 0, posZ: 0 });
+});
+
+test('WebcamFaceTracker auto-baselines startup Z and calibrates 6DoF X/Y/Z cleanly', () => {
+  const tracker = new WebcamFaceTracker();
+  let frameTime = 1.0;
+  let activeMatrix = buildColumnMajorTransform(0, 0, 0, 0, 0, -55);
+  tracker.running = true;
+  tracker.video = { readyState: 4, get currentTime() { return frameTime; } };
+  tracker.landmarker = {
+    detectForVideo: () => ({
+      faceLandmarks: [[{ x: 0.5, y: 0.5, z: 0 }]],
+      faceBlendshapes: [{ categories: [] }],
+      facialTransformationMatrixes: [{ rows: 4, columns: 4, data: activeMatrix }],
+    }),
+  };
+
+  const cfg = createDefaultTrackingConfig({ mode: 'webcam', mirror: true, headSensitivity: 1 });
+  // Calling calibrateNeutral() while idle (before any face frame) must not poison startup auto-baseline
+  tracker.calibrateNeutral();
+  // Even a landmark-only frame without a 4x4 matrix followed by calibrateNeutral() must not lock posZ to -40
+  const savedLandmarker = tracker.landmarker;
+  tracker.landmarker = {
+    detectForVideo: () => ({
+      faceLandmarks: [[{ x: 0.5, y: 0.5, z: 0 }]],
+      faceBlendshapes: [{ categories: [] }],
+      facialTransformationMatrixes: [],
+    }),
+  };
+  frameTime = 0.5;
+  const noMatrix = tracker.step(cfg);
+  assert.ok(Math.abs(noMatrix.params.ParamBodyPosZ) < 1e-6);
+  tracker.calibrateNeutral();
+  // A malformed/zero-Z matrix must also not seed calibration.posZ with the -40 fallback
+  tracker.landmarker = {
+    detectForVideo: () => ({
+      faceLandmarks: [[{ x: 0.5, y: 0.5, z: 0 }]],
+      faceBlendshapes: [{ categories: [] }],
+      facialTransformationMatrixes: [{ rows: 4, columns: 4, data: new Array(16).fill(0) }],
+    }),
+  };
+  frameTime = 0.75;
+  const zeroZMatrix = tracker.step(cfg);
+  assert.ok(Math.abs(zeroZMatrix.params.ParamBodyPosZ) < 1e-6);
+  tracker.calibrateNeutral();
+  tracker.landmarker = savedLandmarker;
+  frameTime = 1.0;
+  // First real matrix frame sits at -55cm: auto-seeded neutral depth produces ParamBodyPosZ === 0 (no startup jump)
+  const first = tracker.step(cfg);
+  assert.ok(Math.abs(first.params.ParamBodyPosZ) < 1e-6, `expected auto-baselined Z=0, got ${first.params.ParamBodyPosZ}`);
+
+  // Stopping clears auto-seeded posZ, smoothed cache, and lastVideoTime so restarting at the same timestamp re-baselines cleanly
+  tracker.stop();
+  tracker.calibrateNeutral(); // must be a safe no-op while stopped
+  tracker.running = true;
+  tracker.video = { readyState: 4, get currentTime() { return frameTime; } };
+  activeMatrix = buildColumnMajorTransform(0, 0, 0, 0, 0, -70);
+  // Reuse the same frameTime=1.0 to verify lastVideoTime was reset by stop()
+  const restarted = tracker.step(cfg);
+  assert.ok(Math.abs(restarted.params.ParamBodyPosZ) < 1e-6, `expected re-baselined Z=0 after stop, got ${restarted.params.ParamBodyPosZ}`);
+
+  // Lean closer (-70 -> -48) and shift screen-right/up
+  activeMatrix = buildColumnMajorTransform(0, 0, 0, -14, 10, -48);
+  frameTime = 2.0;
+  tracker.filters.clear();
+  const leaned = tracker.step(cfg);
+  assert.ok(leaned.params.ParamBodyPosX > 0.3);
+  assert.ok(leaned.params.ParamBodyPosY > 0.3);
+  assert.ok(leaned.params.ParamBodyPosZ > 0.4);
+
+  // Calibrating at the leaned pose zeroes all 6DoF positional outputs
+  tracker.calibrateNeutral();
+  tracker.filters.clear();
+  frameTime = 3.0;
+  const zeroed = tracker.step(cfg);
+  assert.ok(Math.abs(zeroed.params.ParamBodyPosX) < 1e-6);
+  assert.ok(Math.abs(zeroed.params.ParamBodyPosY) < 1e-6);
+  assert.ok(Math.abs(zeroed.params.ParamBodyPosZ) < 1e-6);
+
+  // Leaning back from calibrated pose (-48 -> -70) drives negative ParamBodyPosZ
+  activeMatrix = buildColumnMajorTransform(0, 0, 0, -14, 10, -70);
+  frameTime = 4.0;
+  tracker.filters.clear();
+  const backed = tracker.step(cfg);
+  assert.ok(backed.params.ParamBodyPosZ < -0.4, `expected lean back ParamBodyPosZ < -0.4, got ${backed.params.ParamBodyPosZ}`);
+});
+
+test('mapIphoneBodyPosition and IPhoneVtsTracker.step align 6DoF X/Y/Z with VTS iOS conventions and calibration', () => {
+  const zeroCal = { posX: 0, posY: 0, posZ: 0 };
+  const neutral = mapIphoneBodyPosition({ x: 0, y: 0, z: 0 }, zeroCal, 1, true);
+  assert.ok(Object.is(neutral.posX, 0));
+  assert.ok(Object.is(neutral.posY, 0));
+  assert.ok(Object.is(neutral.posZ, 0));
+
+  // VTS iOS UDP: Position.x < 0 screen-right, Position.y > 0 up, Position.z < 0 closer/forward
+  const raw = { x: -3.5, y: 2.5, z: -3.2 };
+  const mirrorOn = mapIphoneBodyPosition(raw, zeroCal, 1, true);
+  assert.ok(mirrorOn.posX > 0.4, `expected mirror=true iPhone posX > 0.4, got ${mirrorOn.posX}`);
+  assert.ok(mirrorOn.posY > 0.35, `expected iPhone posY > 0.35, got ${mirrorOn.posY}`);
+  assert.ok(mirrorOn.posZ > 0.45, `expected iPhone closer lean posZ > 0.45, got ${mirrorOn.posZ}`);
+
+  const mirrorOff = mapIphoneBodyPosition(raw, zeroCal, 1, false);
+  assert.equal(mirrorOff.posX, -mirrorOn.posX);
+  assert.equal(mirrorOff.posY, mirrorOn.posY);
+  assert.equal(mirrorOff.posZ, mirrorOn.posZ);
+
+  const leanBack = mapIphoneBodyPosition({ x: 0, y: -2.5, z: 3.2 }, zeroCal, 1, true);
+  assert.ok(leanBack.posY < -0.35);
+  assert.ok(leanBack.posZ < -0.45);
+
+  // Full tracker step + calibrateNeutral across X/Y/Z
+  const tracker = new IPhoneVtsTracker();
+  // Calibrating before any live packet is received must remain a safe no-op
+  tracker.calibrateNeutral();
+  tracker.status = { ...tracker.getStatus(), connected: true, receiving: true };
+  tracker.lastPacketMs = performance.now();
+  tracker.latestPacket = {
+    timestamp: Date.now(),
+    hotkey: -1,
+    faceFound: true,
+    rotation: { x: 0, y: 0, z: 0 },
+    position: { x: -3.5, y: 2.5, z: -3.2 },
+    eyeLeft: { x: 0, y: 0, z: 0 },
+    eyeRight: { x: 0, y: 0, z: 0 },
+    blendShapes: {},
+    pps: 60,
+  };
+  const cfgOn = createDefaultTrackingConfig({ mode: 'webcam', mirror: true, headSensitivity: 1 });
+  const cfgOff = createDefaultTrackingConfig({ mode: 'webcam', mirror: false, headSensitivity: 1 });
+
+  const stepped = tracker.step(cfgOn);
+  assert.ok(stepped.params.ParamBodyPosX > 0.4);
+  assert.ok(stepped.params.ParamBodyPosY > 0.35);
+  assert.ok(stepped.params.ParamBodyPosZ > 0.45);
+
+  tracker.filters.clear();
+  tracker.lastPacketMs = performance.now();
+  const steppedDirect = tracker.step(cfgOff);
+  assert.ok(steppedDirect.params.ParamBodyPosX < -0.4);
+  assert.ok(steppedDirect.params.ParamBodyPosY > 0.35);
+  assert.ok(steppedDirect.params.ParamBodyPosZ > 0.45);
+
+  // Non-finite inputs in raw or calibration never poison outputs with NaN
+  const nonFinite = mapIphoneBodyPosition(
+    { x: Number.NaN, y: Number.POSITIVE_INFINITY, z: Number.NaN },
+    { posX: Number.NaN, posY: 0, posZ: Number.NEGATIVE_INFINITY },
+    Number.NaN,
+    true
+  );
+  assert.deepEqual(nonFinite, { posX: 0, posY: 0, posZ: 0 });
+
+  tracker.calibrateNeutral();
+  tracker.filters.clear();
+  for (const cfg of [cfgOn, cfgOff]) {
+    tracker.lastPacketMs = performance.now();
+    const zeroed = tracker.step(cfg);
+    assert.ok(Math.abs(zeroed.params.ParamBodyPosX) < 1e-6);
+    assert.ok(Math.abs(zeroed.params.ParamBodyPosY) < 1e-6);
+    assert.ok(Math.abs(zeroed.params.ParamBodyPosZ) < 1e-6);
+  }
+
+  // Malformed UDP packet with non-finite position falls back cleanly without NaN corruption
+  tracker.latestPacket = {
+    ...tracker.latestPacket,
+    position: { x: Number.NaN, y: Number.POSITIVE_INFINITY, z: Number.NaN },
+  };
+  tracker.lastPacketMs = performance.now();
+  const safeStep = tracker.step(cfgOn);
+  assert.ok(Number.isFinite(safeStep.params.ParamBodyPosX));
+  assert.ok(Number.isFinite(safeStep.params.ParamBodyPosY));
+  assert.ok(Number.isFinite(safeStep.params.ParamBodyPosZ));
+  assert.ok(Number.isFinite(safeStep.params.ParamBodyAngleX));
+
+  // Unsubscribing clears live packet/filter state so stale frames are not replayed and idle calibrate is a no-op
+  tracker.unsubscribe();
+  const afterUnsub = tracker.step(cfgOn);
+  assert.equal(afterUnsub.params, null);
+  assert.equal(afterUnsub.telemetry.faceDetected, false);
+  // A malformed first packet in a new session falls back to calibrated neutral rather than a stale prior pose
+  tracker.latestPacket = {
+    timestamp: Date.now(),
+    hotkey: -1,
+    faceFound: true,
+    rotation: { x: Number.NaN, y: Number.NaN, z: Number.NaN },
+    position: { x: Number.NaN, y: Number.NaN, z: Number.NaN },
+    eyeLeft: { x: 0, y: 0, z: 0 },
+    eyeRight: { x: 0, y: 0, z: 0 },
+    blendShapes: {},
+    pps: 60,
+  };
+  tracker.lastPacketMs = performance.now();
+  const afterReconnectMalformed = tracker.step(cfgOn);
+  assert.ok(Math.abs(afterReconnectMalformed.params.ParamBodyPosX) < 1e-6);
+  assert.ok(Math.abs(afterReconnectMalformed.params.ParamBodyPosY) < 1e-6);
+  assert.ok(Math.abs(afterReconnectMalformed.params.ParamBodyPosZ) < 1e-6);
+
+  tracker.unsubscribe();
+  tracker.lastRawPose = { yaw: 20, pitch: 20, roll: 20, posX: 9, posY: 9, posZ: 9, jawOpen: 1 };
+  tracker.calibrateNeutral();
+  assert.equal(tracker.calibration.posX, -3.5);
+  assert.equal(tracker.calibration.posY, 2.5);
+  assert.equal(tracker.calibration.posZ, -3.2);
 });

@@ -43,6 +43,8 @@ interface CalibrationOffsets extends IPhoneEyeGazeCalibration {
   pitch: number;
   roll: number;
   posX: number;
+  posY: number;
+  posZ: number;
   jawOpen: number;
 }
 
@@ -114,6 +116,57 @@ export function hasNonZeroEyeVector(eye: IPhoneEyeVector | undefined | null): bo
     Math.abs(finiteOrZero(eye.x)) > 1e-4 ||
     Math.abs(finiteOrZero(eye.y)) > 1e-4
   );
+}
+
+function applyDeadzone(delta: number, dz: number): number {
+  if (!Number.isFinite(delta)) return 0;
+  const abs = Math.abs(delta);
+  if (abs <= dz) return 0;
+  return Math.sign(delta) * (abs - dz);
+}
+
+export interface IPhoneBodyPosition {
+  posX: number;
+  posY: number;
+  posZ: number;
+}
+
+/**
+ * Maps calibrated VTube Studio iOS UDP 3D head position to normalized 6DoF body parameters
+ * (`ParamBodyPosX`: +1 screen-right, `ParamBodyPosY`: +1 up, `ParamBodyPosZ`: +1 lean forward).
+ *
+ * Official VTS iOS UDP convention (DenchiSoft VTubeStudioReceiveDataExample.cs:
+ * `new Vector3(-Position.x, Position.y, Position.z)` in Unity +Z-away camera space):
+ * - Shifting toward screen-right -> Position.x < 0
+ * - Moving up                    -> Position.y > 0
+ * - Leaning closer / forward     -> Position.z < 0
+ */
+export function mapIphoneBodyPosition(
+  raw: { x: number; y: number; z: number },
+  calibration: { posX: number; posY: number; posZ: number },
+  headSensitivity: number,
+  mirror: boolean
+): IPhoneBodyPosition {
+  const cx = Number.isFinite(calibration.posX) ? calibration.posX : 0;
+  const cy = Number.isFinite(calibration.posY) ? calibration.posY : 0;
+  const cz = Number.isFinite(calibration.posZ) ? calibration.posZ : 0;
+  const rx = Number.isFinite(raw.x) ? raw.x : cx;
+  const ry = Number.isFinite(raw.y) ? raw.y : cy;
+  const rz = Number.isFinite(raw.z) ? raw.z : cz;
+
+  const mirrorSign = mirror ? -1 : 1;
+  const sens = Number.isFinite(headSensitivity) ? clamp(headSensitivity, 0.25, 2.5) : 1;
+  const sensGain = 0.55 + 0.45 * sens;
+
+  const dx = applyDeadzone((rx - cx) * mirrorSign, 0.25);
+  const dy = applyDeadzone(ry - cy, 0.25);
+  const dz = applyDeadzone(-(rz - cz), 0.25);
+
+  return {
+    posX: clamp(Math.tanh((dx / 6.0) * sensGain), -1, 1),
+    posY: clamp(Math.tanh((dy / 5.0) * sensGain), -1, 1),
+    posZ: clamp(Math.tanh((dz / 5.0) * sensGain), -1, 1),
+  };
 }
 
 export interface IPhoneHeadAngles {
@@ -355,6 +408,7 @@ export class IPhoneVtsTracker {
   private lastOpenVtsR: IPhoneEyeGazePair | null = null;
   private filters = new Map<ParamId, OneEuroFilter>();
   private smoothed: Partial<ParamValues> = {};
+  private hasPoseSample = false;
   private status: IPhoneBridgeStatus = {
     connected: false,
     receiving: false,
@@ -417,9 +471,7 @@ export class IPhoneVtsTracker {
         this.bridgeAvailable = true;
         this.status = parsed;
         if (!parsed.connected) {
-          this.latestPacket = null;
-          this.resetEyeTrackingState();
-          this.filters.clear();
+          this.resetLiveState();
         }
         callbacks.onStatus?.(parsed);
       } catch {
@@ -460,14 +512,21 @@ export class IPhoneVtsTracker {
     });
   }
 
+  private resetLiveState(): void {
+    this.resetEyeTrackingState();
+    this.latestPacket = null;
+    this.filters.clear();
+    this.smoothed = {};
+    this.hasPoseSample = false;
+    this.lastRawPose = { ...this.calibration };
+  }
+
   public unsubscribe(): void {
     if (this.es) {
       this.es.close();
       this.es = null;
     }
-    this.latestPacket = null;
-    this.resetEyeTrackingState();
-    this.filters.clear();
+    this.resetLiveState();
   }
 
   public async connectPhone(ip: string, port = 21412): Promise<IPhoneBridgeStatus> {
@@ -484,18 +543,16 @@ export class IPhoneVtsTracker {
     if (!res.ok || !data.ok || !data.status) {
       throw new Error(data.error || 'CONNECT_FAILED');
     }
+    this.resetLiveState();
     this.bridgeAvailable = true;
     this.status = data.status;
-    this.resetEyeTrackingState();
     this.filters.clear();
     return data.status;
   }
 
   public async disconnectPhone(): Promise<IPhoneBridgeStatus> {
     const res = await fetch('/api/iphone/disconnect', { method: 'POST' });
-    this.latestPacket = null;
-    this.resetEyeTrackingState();
-    this.filters.clear();
+    this.resetLiveState();
     const contentType = res.headers.get('content-type') || '';
     if (res.ok && contentType.includes('application/json')) {
       const data = (await res.json()) as { ok: boolean; status?: IPhoneBridgeStatus };
@@ -520,6 +577,7 @@ export class IPhoneVtsTracker {
   }
 
   public calibrateNeutral(): void {
+    if (!this.hasPoseSample) return;
     this.calibration = { ...this.lastRawPose };
     // Anchor blink-freeze holds to calibrated neutral (0, 0) so remaining closed frames right after
     // clicking Calibrate mid-blink stay centered instead of snapping to the occluded eye spike.
@@ -573,16 +631,19 @@ export class IPhoneVtsTracker {
 
     // Official VTube Studio iOS UDP convention (DenchiSoft VTubeStudioReceiveDataExample.cs):
     // Rotation.x = Yaw (>0 screen-right), Rotation.y = Pitch (<0 up), Rotation.z = Roll (<0 screen-right tilt),
-    // Position.x = Horizontal shift (<0 screen-right).
-    const rawYaw = pkt.rotation.x;
-    const rawPitch = pkt.rotation.y;
-    const rawRoll = pkt.rotation.z;
-    const rawPosX = pkt.position.x;
-    const rawJaw = bs.jawOpen ?? 0;
+    // Position.x = Horizontal shift (<0 screen-right), Position.y = Vertical (>0 up), Position.z = Depth (<0 closer).
+    const rawYaw = Number.isFinite(pkt.rotation?.x) ? pkt.rotation.x : this.lastRawPose.yaw;
+    const rawPitch = Number.isFinite(pkt.rotation?.y) ? pkt.rotation.y : this.lastRawPose.pitch;
+    const rawRoll = Number.isFinite(pkt.rotation?.z) ? pkt.rotation.z : this.lastRawPose.roll;
+    const rawPosX = Number.isFinite(pkt.position?.x) ? pkt.position.x : this.lastRawPose.posX;
+    const rawPosY = Number.isFinite(pkt.position?.y) ? pkt.position.y : this.lastRawPose.posY;
+    const rawPosZ = Number.isFinite(pkt.position?.z) ? pkt.position.z : this.lastRawPose.posZ;
+    const rawJaw = Number.isFinite(bs.jawOpen) ? bs.jawOpen : 0;
 
     if (hasNonZeroEyeVector(pkt.eyeLeft) || hasNonZeroEyeVector(pkt.eyeRight)) {
       this.has3DEyeSignal = true;
     }
+    this.hasPoseSample = true;
 
     const mirrorSign = config.mirror ? -1 : 1;
     const screenRightSign = config.mirror ? 1 : -1;
@@ -624,6 +685,8 @@ export class IPhoneVtsTracker {
       pitch: rawPitch,
       roll: rawRoll,
       posX: rawPosX,
+      posY: rawPosY,
+      posZ: rawPosZ,
       jawOpen: rawJaw,
       eyeLeftPitch: eyeGaze.freezeL === 0 ? finiteOrZero(pkt.eyeLeft?.x) : prevPose.eyeLeftPitch,
       eyeLeftYaw: eyeGaze.freezeL === 0 ? finiteOrZero(pkt.eyeLeft?.y) : prevPose.eyeLeftYaw,
@@ -637,6 +700,12 @@ export class IPhoneVtsTracker {
 
     const { yawDeg, pitchDeg, rollDeg } = mapIphoneHeadAngles(
       { yaw: rawYaw, pitch: rawPitch, roll: rawRoll },
+      this.calibration,
+      headSens,
+      config.mirror
+    );
+    const { posX: bodyPosX, posY: bodyPosY, posZ: bodyPosZ } = mapIphoneBodyPosition(
+      { x: rawPosX, y: rawPosY, z: rawPosZ },
       this.calibration,
       headSens,
       config.mirror
@@ -689,6 +758,9 @@ export class IPhoneVtsTracker {
       ParamBodyAngleX: clamp(yawDeg * 0.38 + posLeanX * 0.5, -15, 15),
       ParamBodyAngleY: clamp(pitchDeg * 0.24, -10, 10),
       ParamBodyAngleZ: clamp(rollDeg * 0.44 + posLeanX * 0.35, -12, 12),
+      ParamBodyPosX: bodyPosX,
+      ParamBodyPosY: bodyPosY,
+      ParamBodyPosZ: bodyPosZ,
       ParamEyeLOpen: mappedEyeLOpen,
       ParamEyeROpen: mappedEyeROpen,
       ParamEyeLSmile: mouthCheek.eyeLSmile,
@@ -720,8 +792,9 @@ export class IPhoneVtsTracker {
       let f = this.filters.get(key);
       const isEyeDiff = key === 'ParamEyeBallDiffX' || key === 'ParamEyeBallDiffY';
       const isSnappy = !isEyeDiff && (key.includes('Eye') || key.includes('Mouth'));
-      const minC = isSnappy ? baseMinCutoff * 1.75 : baseMinCutoff;
-      const beta = isSnappy ? baseBeta * 1.9 : baseBeta;
+      const isPos = key.startsWith('ParamBodyPos');
+      const minC = isSnappy ? baseMinCutoff * 1.75 : isPos ? baseMinCutoff * 0.78 : baseMinCutoff;
+      const beta = isSnappy ? baseBeta * 1.9 : isPos ? baseBeta * 0.72 : baseBeta;
       if (!f) {
         f = new OneEuroFilter(minC, beta);
         this.filters.set(key, f);

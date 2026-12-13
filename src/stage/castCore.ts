@@ -187,6 +187,7 @@ const NEGATE_ON_MIRROR: readonly ParamId[] = [
   'ParamAngleZ',
   'ParamBodyAngleX',
   'ParamBodyAngleZ',
+  'ParamBodyPosX',
   'ParamEyeBallX',
   // Horizontal vergence (`ParamEyeBallDiffX`) stays invariant under horizontal flip (inward stays inward),
   // whereas vertical L/R offset (`ParamEyeBallDiffY`) swaps eyes and therefore negates.
