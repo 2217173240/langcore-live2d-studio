@@ -8,6 +8,8 @@ import {
   PictureInPicture2,
   Redo2,
   RotateCcw,
+  Shield,
+  ShieldOff,
   Sparkles,
   Undo2,
   Unlock,
@@ -4906,6 +4908,17 @@ export function App() {
                   {t.petLockedBadge}
                 </span>
               )}
+              {petStatus.captureProtected && (
+                <span
+                  className="px-2.5 py-0.5 rounded-full text-[11px] font-medium"
+                  style={{
+                    background: 'var(--md-sys-color-secondary-container)',
+                    color: 'var(--md-sys-color-on-secondary-container)',
+                  }}
+                >
+                  {t.petCaptureProtectedBadge}
+                </span>
+              )}
               {!petStatus.visible && (
                 <span
                   className="px-2.5 py-0.5 rounded-full text-[11px] font-medium"
@@ -4933,7 +4946,7 @@ export function App() {
                 {t.petRecall}
               </button>
 
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   onClick={() => void handlePetCommand('toggle-visible')}
@@ -4969,6 +4982,31 @@ export function App() {
                   )}
                   <span className="truncate">
                     {petStatus.clickThroughLocked ? t.petUnlock : t.petLock}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={petStatus.captureProtected}
+                  onClick={() => void handlePetCommand('toggle-capture-protection')}
+                  className="md3-interactive h-8 px-2 rounded-full text-[11.5px] font-medium flex items-center justify-center gap-1 cursor-pointer"
+                  style={{
+                    background: petStatus.captureProtected
+                      ? 'var(--md-sys-color-secondary-container)'
+                      : 'var(--md-sys-color-surface-container)',
+                    color: petStatus.captureProtected
+                      ? 'var(--md-sys-color-on-secondary-container)'
+                      : 'var(--md-sys-color-on-surface)',
+                    border: '1px solid var(--md-sys-color-outline-variant)',
+                  }}
+                >
+                  {petStatus.captureProtected ? (
+                    <ShieldOff className="w-3.5 h-3.5" />
+                  ) : (
+                    <Shield className="w-3.5 h-3.5" />
+                  )}
+                  <span className="truncate">
+                    {petStatus.captureProtected ? t.petShowInCapture : t.petHideFromCapture}
                   </span>
                 </button>
 

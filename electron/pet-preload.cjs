@@ -44,6 +44,9 @@ contextBridge.exposeInMainWorld('petAPI', {
   setClickThroughLocked(locked) {
     ipcRenderer.send('pet:set-locked', Boolean(locked));
   },
+  setCaptureProtected(protectedState) {
+    ipcRenderer.send('pet:set-capture-protected', Boolean(protectedState));
+  },
   showContextMenu() {
     ipcRenderer.send('pet:show-context-menu');
   },

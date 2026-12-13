@@ -386,6 +386,11 @@ export interface TranslationDict {
   petResizeHint: string;
   petTrackingActive: string;
   petLockedBadge: string;
+  petCaptureProtectedBadge: string;
+  petHideFromCapture: string;
+  petShowInCapture: string;
+  petCaptureProtectedToastOn: string;
+  petCaptureProtectedToastOff: string;
   petHiddenBadge: string;
   toastPetOpened: string;
   toastPetClosed: string;
@@ -750,6 +755,11 @@ const ZH_CN: TranslationDict = {
   petResizeHint: '拖动等比调整大小（也可滚轮缩放）',
   petTrackingActive: '桌宠端面捕中',
   petLockedBadge: '已锁定穿透',
+  petCaptureProtectedBadge: '录屏已隐藏',
+  petHideFromCapture: '录屏防采集',
+  petShowInCapture: '允许录屏采集',
+  petCaptureProtectedToastOn: '已开启防录屏 · 共享/录屏时隐藏桌宠',
+  petCaptureProtectedToastOff: '已关闭防录屏 · 录屏/OBS 屏幕采集可见',
   petHiddenBadge: '已隐藏',
   toastPetOpened: '桌宠已弹出到桌面',
   toastPetClosed: '桌宠已召回主舞台',
@@ -1183,6 +1193,11 @@ const ZH_TW: TranslationDict = {
   petResizeHint: '拖曳等比縮放（亦支援滾輪縮放）',
   petTrackingActive: '桌寵端面捕中',
   petLockedBadge: '已鎖定穿透',
+  petCaptureProtectedBadge: '錄影已隱藏',
+  petHideFromCapture: '錄影防擷取',
+  petShowInCapture: '允許錄影擷取',
+  petCaptureProtectedToastOn: '已開啟防錄影 · 共享/錄影時隱藏桌寵',
+  petCaptureProtectedToastOff: '已關閉防錄影 · 錄影/OBS 螢幕擷取可見',
   petHiddenBadge: '已隱藏',
   toastPetOpened: '桌寵已彈出至桌面',
   toastPetClosed: '桌寵已召回主舞台',
@@ -1616,6 +1631,11 @@ const EN: TranslationDict = {
   petResizeHint: 'Drag to resize proportionally (or scroll wheel)',
   petTrackingActive: 'Pet Face Tracking Active',
   petLockedBadge: 'Click-Through Locked',
+  petCaptureProtectedBadge: 'Hidden from Capture',
+  petHideFromCapture: 'Hide in Capture',
+  petShowInCapture: 'Allow Capture',
+  petCaptureProtectedToastOn: 'Capture protection on · Hidden from recordings & screen share',
+  petCaptureProtectedToastOff: 'Capture protection off · Visible to OBS & screen capture',
   petHiddenBadge: 'Hidden',
   toastPetOpened: 'Desktop Pet launched',
   toastPetClosed: 'Desktop Pet recalled to Studio',
@@ -2049,6 +2069,11 @@ const JA: TranslationDict = {
   petResizeHint: 'ドラッグで比率固定リサイズ（ホイールでも拡大縮小）',
   petTrackingActive: 'ペット側トラッキング中',
   petLockedBadge: '透過ロック中',
+  petCaptureProtectedBadge: '録画非表示',
+  petHideFromCapture: '録画から隠す',
+  petShowInCapture: '録画に表示',
+  petCaptureProtectedToastOn: '録画非表示オン · 画面共有・録画から隠れます',
+  petCaptureProtectedToastOff: '録画非表示オフ · OBS・画面録画に表示されます',
   petHiddenBadge: '非表示',
   toastPetOpened: 'デスクトップペットを起動しました',
   toastPetClosed: 'スタジオに戻しました',
@@ -2482,6 +2507,11 @@ const KO: TranslationDict = {
   petResizeHint: '드래그하여 비율 유지 크기 조절 (마우스 휠 지원)',
   petTrackingActive: '펫 트래킹 활성',
   petLockedBadge: '투과 잠금',
+  petCaptureProtectedBadge: '녹화 숨김',
+  petHideFromCapture: '녹화에서 숨기기',
+  petShowInCapture: '녹화에 표시',
+  petCaptureProtectedToastOn: '녹화 숨김 켜짐 · 화면 공유 및 녹화에서 숨겨집니다',
+  petCaptureProtectedToastOff: '녹화 숨김 꺼짐 · OBS 및 화면 녹화에 표시됩니다',
   petHiddenBadge: '숨김',
   toastPetOpened: '데스크톱 펫을 띄웠습니다',
   toastPetClosed: '데스크톱 펫을 스튜디오로 복귀했습니다',

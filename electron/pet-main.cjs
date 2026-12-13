@@ -111,6 +111,7 @@ let resizeState = null;
 const trayState = {
   visible: true,
   clickThroughLocked: false,
+  captureProtected: false,
   characterId: INITIAL_CHARACTER,
   characters: [],
   webcamActive: false,
@@ -282,6 +283,20 @@ function setClickThroughLocked(locked) {
   sendMainAction({ type: 'lock-changed', locked: next });
 }
 
+function setCaptureProtected(protectedState) {
+  const next = Boolean(protectedState);
+  trayState.captureProtected = next;
+  if (win && !win.isDestroyed()) {
+    try {
+      win.setContentProtection(next);
+    } catch {
+      // Ignore on platforms where setContentProtection is unavailable
+    }
+  }
+  rebuildTrayMenu();
+  sendMainAction({ type: 'capture-protection-changed', captureProtected: next });
+}
+
 function setWindowVisible(visible) {
   if (!win || win.isDestroyed()) return;
   const next = Boolean(visible);
@@ -292,6 +307,13 @@ function setWindowVisible(visible) {
     win.showInactive();
     win.setAlwaysOnTop(true, 'screen-saver');
     applyWin32FramelessFix(win, false);
+    if (trayState.captureProtected) {
+      try {
+        win.setContentProtection(true);
+      } catch {
+        // Ignore on platforms where setContentProtection is unavailable
+      }
+    }
     startCursorPolling();
   } else {
     stopGestureLoop(false);
@@ -435,6 +457,12 @@ function buildPetContextMenu() {
       type: 'checkbox',
       checked: Boolean(trayState.clickThroughLocked),
       click: () => setClickThroughLocked(!trayState.clickThroughLocked),
+    },
+    {
+      label: '录屏/共享时隐藏桌宠',
+      type: 'checkbox',
+      checked: Boolean(trayState.captureProtected),
+      click: () => setCaptureProtected(!trayState.captureProtected),
     },
     {
       label: '重置位置与大小',
@@ -582,6 +610,10 @@ function setupIpc() {
     setClickThroughLocked(locked);
   });
 
+  ipcMain.on('pet:set-capture-protected', (_event, protectedState) => {
+    setCaptureProtected(protectedState);
+  });
+
   ipcMain.on('pet:show-context-menu', () => {
     if (!win || win.isDestroyed()) return;
     stopGestureLoop(false);
@@ -616,6 +648,8 @@ function setupParentIpcBridge() {
         setWindowVisible(!trayState.visible);
       } else if (msg.action === 'toggle-lock') {
         setClickThroughLocked(!trayState.clickThroughLocked);
+      } else if (msg.action === 'toggle-capture-protection') {
+        setCaptureProtected(!trayState.captureProtected);
       } else if (msg.action === 'reset-bounds') {
         resetWindowBounds();
       } else if (msg.action === 'show') {
@@ -680,6 +714,13 @@ function createPetWindow() {
     win.showInactive();
     win.setAlwaysOnTop(true, 'screen-saver');
     applyWin32FramelessFix(win, false);
+    if (trayState.captureProtected) {
+      try {
+        win.setContentProtection(true);
+      } catch {
+        // Ignore on platforms where setContentProtection is unavailable
+      }
+    }
     startCursorPolling();
   });
 

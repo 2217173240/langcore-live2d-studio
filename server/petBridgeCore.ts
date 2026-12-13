@@ -109,6 +109,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
   let cachedState: PetSyncState | null = null;
   let visible = true;
   let clickThroughLocked = false;
+  let captureProtected = false;
   let characterId = 'langcore';
   let webcamActive = false;
   let audioActive = false;
@@ -120,6 +121,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
       open: running,
       visible: running ? visible : false,
       clickThroughLocked: running ? clickThroughLocked : false,
+      captureProtected: running ? captureProtected : false,
       characterId,
       webcamActive: running ? webcamActive : false,
       audioActive: running ? audioActive : false,
@@ -140,6 +142,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
   function notifyProcessExited(): void {
     visible = false;
     clickThroughLocked = false;
+    captureProtected = false;
     webcamActive = false;
     audioActive = false;
     broadcastStatus();
@@ -191,6 +194,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
         if (msg.type === 'pet:status') {
           visible = msg.status.visible;
           clickThroughLocked = msg.status.clickThroughLocked;
+          captureProtected = Boolean(msg.status.captureProtected);
           characterId = msg.status.characterId || characterId;
           webcamActive = msg.status.webcamActive;
           audioActive = msg.status.audioActive;
@@ -279,6 +283,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
         await launcher.open(devOrigin, characterId);
         visible = true;
         clickThroughLocked = false;
+        captureProtected = false;
         broadcastStatus();
         sendJson(res, 200, { ok: true, status: getStatus() });
       } catch (err) {
@@ -294,6 +299,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
       await launcher.close();
       visible = false;
       clickThroughLocked = false;
+      captureProtected = false;
       webcamActive = false;
       audioActive = false;
       broadcastStatus();
@@ -308,6 +314,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
         'show',
         'toggle-visible',
         'toggle-lock',
+        'toggle-capture-protection',
         'reset-bounds',
         'quit',
       ];
@@ -323,6 +330,8 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
         visible = !visible;
       } else if (action === 'toggle-lock') {
         clickThroughLocked = !clickThroughLocked;
+      } else if (action === 'toggle-capture-protection') {
+        captureProtected = !captureProtected;
       }
       launcher.sendCommand(action);
       broadcastTo(petClients, { type: 'pet:command', action });

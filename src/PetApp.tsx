@@ -126,6 +126,7 @@ export function PetApp() {
   const [trackingMode, setTrackingMode] = useState<TrackingMode>('cursor');
   const [visible, setVisible] = useState(true);
   const [clickThroughLocked, setClickThroughLocked] = useState(false);
+  const [captureProtected, setCaptureProtected] = useState(false);
   const [ctrlUnlockReady, setCtrlUnlockReady] = useState(false);
   const [petToast, setPetToast] = useState<string | null>(null);
   const [webcamActive, setWebcamActive] = useState(false);
@@ -201,12 +202,14 @@ export function PetApp() {
     (overrides?: {
       visible?: boolean;
       clickThroughLocked?: boolean;
+      captureProtected?: boolean;
       characterId?: string;
       webcamActive?: boolean;
       audioActive?: boolean;
     }) => {
       const nextVisible = overrides?.visible ?? visible;
       const nextLocked = overrides?.clickThroughLocked ?? clickThroughLocked;
+      const nextCaptureProtected = overrides?.captureProtected ?? captureProtected;
       const nextChar = overrides?.characterId ?? characterId;
       const nextWebcam = overrides?.webcamActive ?? webcamActive;
       const nextAudio = overrides?.audioActive ?? audioActive;
@@ -225,6 +228,7 @@ export function PetApp() {
           open: true,
           visible: nextVisible,
           clickThroughLocked: nextLocked,
+          captureProtected: nextCaptureProtected,
           characterId: nextChar,
           webcamActive: nextWebcam,
           audioActive: nextAudio,
@@ -232,7 +236,15 @@ export function PetApp() {
         },
       });
     },
-    [audioActive, characterId, characters, clickThroughLocked, visible, webcamActive]
+    [
+      audioActive,
+      captureProtected,
+      characterId,
+      characters,
+      clickThroughLocked,
+      visible,
+      webcamActive,
+    ]
   );
 
   publishStatusRef.current = publishStatus;
@@ -679,6 +691,13 @@ export function PetApp() {
         } else {
           showPetToast('已解除穿透 · 可拖动/右键菜单');
         }
+      } else if (action.type === 'capture-protection-changed') {
+        setCaptureProtected(action.captureProtected);
+        showPetToast(
+          action.captureProtected
+            ? t.petCaptureProtectedToastOn
+            : t.petCaptureProtectedToastOff
+        );
       } else if (action.type === 'visibility-changed') {
         if (!action.visible) {
           cancelActiveGestures();
@@ -713,6 +732,8 @@ export function PetApp() {
     startPetWebcam,
     stopPetAudio,
     stopPetWebcam,
+    t.petCaptureProtectedToastOff,
+    t.petCaptureProtectedToastOn,
     t.toastCalibrated,
   ]);
 

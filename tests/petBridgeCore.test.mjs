@@ -307,3 +307,84 @@ test('ongoing state:sync without webcamEnabled preserves initial handoff webcamE
   assert.equal(petWs.sent[0].state.audioLipSyncEnabled, true);
 });
 
+test('POST /api/pet/command toggle-capture-protection toggles status, forwards to launcher/pet, and resets on close', async () => {
+  const { createPetBridgeCore } = await import('../server/petBridgeCore.ts');
+  let open = true;
+  const launcherCommands = [];
+  const launcher = {
+    isElectronAvailable: () => true,
+    isRunning: () => open,
+    open: async () => {
+      open = true;
+    },
+    close: async () => {
+      open = false;
+    },
+    sendCommand: (action) => {
+      launcherCommands.push(action);
+    },
+  };
+
+  const bridge = createPetBridgeCore(launcher);
+  const studioWs = new MockWs();
+  const petWs = new MockWs();
+  bridge.handleWsConnection(studioWs, 'studio');
+  bridge.handleWsConnection(petWs, 'pet');
+
+  assert.equal(bridge.getStatus().captureProtected, false);
+
+  // Toggle ON via HTTP command
+  const reqOn = createMockReq('POST', '/api/pet/command', { action: 'toggle-capture-protection' });
+  const resOn = createMockRes();
+  const doneOn = resOn.waitDone();
+  await bridge.handleHttpRequest(reqOn, resOn, 'http://localhost:5173');
+  await doneOn;
+
+  assert.equal(resOn.statusCode, 200);
+  const jsonOn = JSON.parse(resOn.body);
+  assert.equal(jsonOn.ok, true);
+  assert.equal(jsonOn.status.captureProtected, true);
+  assert.deepEqual(launcherCommands, ['toggle-capture-protection']);
+  assert.ok(
+    petWs.sent.some((m) => m.type === 'pet:command' && m.action === 'toggle-capture-protection')
+  );
+  assert.equal(
+    [...studioWs.sent].reverse().find((m) => m.type === 'pet:status')?.status.captureProtected,
+    true
+  );
+
+  // Pet WS status update can sync captureProtected back to false
+  petWs.emit(
+    'message',
+    JSON.stringify({
+      type: 'pet:status',
+      status: {
+        available: true,
+        open: true,
+        visible: true,
+        clickThroughLocked: false,
+        captureProtected: false,
+        characterId: 'langcore',
+        webcamActive: false,
+        audioActive: false,
+      },
+    })
+  );
+  assert.equal(bridge.getStatus().captureProtected, false);
+
+  // Toggle ON again, then close -> captureProtected resets to false
+  const reqOn2 = createMockReq('POST', '/api/pet/command', { action: 'toggle-capture-protection' });
+  const resOn2 = createMockRes();
+  const doneOn2 = resOn2.waitDone();
+  await bridge.handleHttpRequest(reqOn2, resOn2, 'http://localhost:5173');
+  await doneOn2;
+  assert.equal(bridge.getStatus().captureProtected, true);
+
+  const reqClose = createMockReq('POST', '/api/pet/close', {});
+  const resClose = createMockRes();
+  const doneClose = resClose.waitDone();
+  await bridge.handleHttpRequest(reqClose, resClose, 'http://localhost:5173');
+  await doneClose;
+  assert.equal(bridge.getStatus().captureProtected, false);
+});
+
