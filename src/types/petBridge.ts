@@ -28,6 +28,7 @@ export interface PetSyncState {
   physicsConfig: PhysicsConfig;
   partStates: PetPartStateMap;
   manualParams: ParamValues;
+  head9AxisEnabled?: boolean;
   /** Initial handoff flags sent on /api/pet/open; omitted on ongoing state:sync updates */
   webcamEnabled?: boolean;
   audioLipSyncEnabled?: boolean;

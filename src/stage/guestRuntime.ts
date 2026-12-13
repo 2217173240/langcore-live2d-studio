@@ -26,6 +26,7 @@ export class GuestActorRuntime {
     showMeshWireframe: false,
     showPivots: false,
     showBounds: false,
+    head9AxisEnabled: true,
     backgroundStyle: 'transparent',
     zoom: 1,
     panX: 0,

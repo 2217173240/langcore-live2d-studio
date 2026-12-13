@@ -20,10 +20,9 @@ import { HAIR_KEYFORMS, hairKeyformOffset, type HairKind } from './hairKeyforms'
 import {
   computeClosedEyeOpacity,
   computeStarryEyeOpacity,
-  isClosedEyePartId,
-  isStarryEyePartId,
 } from './eyeLayerOpacity';
 import {
+  computeBangsShadowOpacity,
   createBangsPassPlan,
   isBangsEffectActive,
   isPartDrawnInMainPass,
@@ -35,62 +34,21 @@ import {
   resolveStarryEyeGazeX,
   resolveStarryEyeGazeY,
 } from './eyeGazeConfig';
-
-const enum PartRole {
-  BODY_INNER = 0,
-  BODY_GENERIC = 1,
-  JACKET_TORSO = 2,
-  SKIRT_PLEATED = 3,
-  CLOTH_SWAY = 4,
-  STRAP = 5,
-  HIP_POUCH = 6,
-  WAIST_RIBBON = 7,
-  RIBBON = 8,
-  WHALE_TAIL = 9,
-  ARM_LIMB = 10,
-  LOWER_BODY = 11,
-  CHEST_ACCESSORY = 12,
-  NECK_SHADOW = 13,
-  TWINTAIL = 14,
-  BUTTERFLY = 15,
-  BACK_HAIR_WARP = 16,
-  HAIR_BACK_STRAND = 17,
-  CAT_EAR = 18,
-  HEAD_FIN = 19,
-  MAID_HEADDRESS = 20,
-  GLASSES = 52,
-  EAR = 21,
-  FACE_BASE = 22,
-  FACE_EXTRA = 23,
-  BLUSH = 24,
-  NOSE = 25,
-  EYE_SCLERA = 26,
-  EYE_IRIS = 27,
-  EYE_PUPIL = 28,
-  EYE_HIGHLIGHT_MAIN = 29,
-  EYE_HIGHLIGHT_SUB = 30,
-  EYE_STARRY = 31,
-  EYE_LASHES_UPPER = 32,
-  EYE_LASHES_LOWER = 33,
-  EYE_CREASE = 34,
-  EYE_CLOSED = 35,
-  EYE_GENERIC = 36,
-  BROW = 37,
-  MOUTH_CLOSED = 38,
-  MOUTH_POUT = 39,
-  MOUTH_CAVITY = 40,
-  MOUTH_TEETH = 41,
-  MOUTH_TONGUE = 42,
-  MOUTH_GENERIC = 43,
-  HAIR_SIDE = 44,
-  HAIR_BANGS = 45,
-  AHOGE = 46,
-  PROP_HEAD = 47,
-  PROP_HAND = 48,
-  PROP_FLOAT = 49,
-  FALLBACK_HEAD = 50,
-  FALLBACK_BODY = 51,
-}
+import {
+  PartRole,
+  classifyPartRole,
+  isHead9AxisEligiblePart,
+} from './partRole';
+import {
+  HEAD_9_AXIS_GROUP_IDS,
+  computeHead9AxisBounds,
+  evaluateAngleOpacity,
+  interpolateHead9AxisGridInto,
+  isHead9AxisActive,
+  sortDrawOrderInPlace,
+  type Head9AxisGridSet,
+  type Head9AxisGroupId,
+} from './head9Axis';
 
 const PARAM_KEYS: readonly ParamId[] = PARAM_DEFINITIONS.map((d) => d.id);
 
@@ -721,8 +679,22 @@ const enum BustMode {
   RIGID = 2,
 }
 
+interface LoadedHead9AxisGroup {
+  group: Head9AxisGroupId;
+  bounds: PartRect;
+  invW: number;
+  invH: number;
+  gridSet: Head9AxisGridSet;
+  liveDx: Float32Array;
+  liveDy: Float32Array;
+  active: boolean;
+}
+
 interface LoadedPart {
   meta: Live2DPartMeta;
+  baseOrderIndex: number;
+  head9AxisPartGrid: Head9AxisGridSet | null;
+  head9AxisGroupIndex: number;
   role: PartRole;
   bustMode: BustMode;
   bustAnchorX: number;
@@ -780,9 +752,29 @@ interface CachedRigEntry {
   exactBangsPart: LoadedPart | null;
   lashThroughParts: LoadedPart[];
   browParts: LoadedPart[];
+  head9AxisGroups: LoadedHead9AxisGroup[];
+  hasBoundHead9AxisGrids: boolean;
+  hasDynamicZShift: boolean;
+  hasBangsZShift: boolean;
+  drawOrderParts: LoadedPart[];
+  drawOrderBangsParts: LoadedPart[];
+  drawOrderZScratch: Float64Array;
+  drawOrderBangsZScratch: Float64Array;
   hasIndependentPupilsL: boolean;
   hasIndependentPupilsR: boolean;
   anchors: UnifiedRigAnchors;
+}
+
+function getLoadedPartBaseZ(part: LoadedPart): number {
+  return part.meta.zIndex;
+}
+
+function getLoadedPartZShift(part: LoadedPart) {
+  return part.meta.zShiftByAngleX;
+}
+
+function getLoadedPartBaseOrder(part: LoadedPart): number {
+  return part.baseOrderIndex;
 }
 
 const MAX_RIG_CACHE = 2;
@@ -1033,225 +1025,6 @@ function hashIdToPhase(id: string): number {
   return ((h >>> 0) % 1000) / 500 - 1; // [-1, 1)
 }
 
-function detectSideSign(id: string): number {
-  if (/(?:^|_)L(?:_|\d|$)/.test(id)) return 1;
-  if (/(?:^|_)R(?:_|\d|$)/.test(id)) return -1;
-  return 0;
-}
-
-function classifyPartRole(meta: Live2DPartMeta): {
-  role: PartRole;
-  sideSign: number;
-  isExactId: boolean;
-} {
-  const id = meta.id;
-  let sideSign = detectSideSign(id);
-
-  // 0. Declarative interactive props (prop_*)
-  if (id.startsWith('prop_')) {
-    if (id.includes('hat') || id.includes('helmet')) {
-      return { role: PartRole.PROP_HEAD, sideSign: 0, isExactId: true };
-    }
-    if (id.includes('rice') || id.includes('basin') || id.includes('hand')) {
-      return { role: PartRole.PROP_HAND, sideSign, isExactId: false };
-    }
-    return { role: PartRole.PROP_FLOAT, sideSign, isExactId: false };
-  }
-
-  // 1. Eyes (exact + prefix sub-parts including eye_L/R_iris_glow)
-  if (id.startsWith('eye_L_') || id.startsWith('eye_R_')) {
-    sideSign = id.startsWith('eye_L_') ? 1 : -1;
-    if (isClosedEyePartId(id)) {
-      return { role: PartRole.EYE_CLOSED, sideSign, isExactId: id === 'eye_L_closed' || id === 'eye_R_closed' };
-    }
-    if (id.startsWith('eye_L_sclera') || id.startsWith('eye_R_sclera')) {
-      return { role: PartRole.EYE_SCLERA, sideSign, isExactId: id === 'eye_L_sclera' || id === 'eye_R_sclera' };
-    }
-    const pupilStem = sideSign > 0 ? 'eye_L_pupil' : 'eye_R_pupil';
-    const irisPupilStem = sideSign > 0 ? 'eye_L_iris_pupil' : 'eye_R_iris_pupil';
-    if (
-      id === pupilStem ||
-      id.startsWith(`${pupilStem}_`) ||
-      id === irisPupilStem ||
-      id.startsWith(`${irisPupilStem}_`)
-    ) {
-      return {
-        role: PartRole.EYE_PUPIL,
-        sideSign,
-        isExactId: id === pupilStem || id === irisPupilStem,
-      };
-    }
-    if (id.startsWith('eye_L_iris') || id.startsWith('eye_R_iris')) {
-      return { role: PartRole.EYE_IRIS, sideSign, isExactId: id === 'eye_L_iris' || id === 'eye_R_iris' };
-    }
-    if (id.startsWith('eye_L_highlight_main') || id.startsWith('eye_R_highlight_main')) {
-      return { role: PartRole.EYE_HIGHLIGHT_MAIN, sideSign, isExactId: id === 'eye_L_highlight_main' || id === 'eye_R_highlight_main' };
-    }
-    if (id.startsWith('eye_L_highlight_sub') || id.startsWith('eye_R_highlight_sub')) {
-      return { role: PartRole.EYE_HIGHLIGHT_SUB, sideSign, isExactId: id === 'eye_L_highlight_sub' || id === 'eye_R_highlight_sub' };
-    }
-    if (isStarryEyePartId(id)) {
-      return { role: PartRole.EYE_STARRY, sideSign, isExactId: id === 'eye_L_starry' || id === 'eye_R_starry' };
-    }
-    if (id.startsWith('eye_L_lashes_upper') || id.startsWith('eye_R_lashes_upper')) {
-      return { role: PartRole.EYE_LASHES_UPPER, sideSign, isExactId: id === 'eye_L_lashes_upper' || id === 'eye_R_lashes_upper' };
-    }
-    if (id.startsWith('eye_L_lashes_lower') || id.startsWith('eye_R_lashes_lower')) {
-      return { role: PartRole.EYE_LASHES_LOWER, sideSign, isExactId: id === 'eye_L_lashes_lower' || id === 'eye_R_lashes_lower' };
-    }
-    if (id.startsWith('eye_L_crease') || id.startsWith('eye_R_crease')) {
-      return { role: PartRole.EYE_CREASE, sideSign, isExactId: id === 'eye_L_crease' || id === 'eye_R_crease' };
-    }
-    return { role: PartRole.EYE_GENERIC, sideSign, isExactId: false };
-  }
-
-  // 2. Mouth (mouth_corner_shadow crossfades cleanly with mouth_closed!)
-  if (id.startsWith('mouth_')) {
-    if (id.startsWith('mouth_closed') || id.startsWith('mouth_corner_shadow')) {
-      return { role: PartRole.MOUTH_CLOSED, sideSign: 0, isExactId: id === 'mouth_closed' };
-    }
-    if (id.startsWith('mouth_pout')) return { role: PartRole.MOUTH_POUT, sideSign: 0, isExactId: id === 'mouth_pout' };
-    if (id.startsWith('mouth_cavity') || id.startsWith('mouth_lip_open')) {
-      return { role: PartRole.MOUTH_CAVITY, sideSign: 0, isExactId: id === 'mouth_cavity' || id === 'mouth_lip_open' };
-    }
-    if (id.startsWith('mouth_teeth')) return { role: PartRole.MOUTH_TEETH, sideSign: 0, isExactId: id === 'mouth_teeth' };
-    if (id.startsWith('mouth_tongue')) return { role: PartRole.MOUTH_TONGUE, sideSign: 0, isExactId: id === 'mouth_tongue' };
-    return { role: PartRole.MOUTH_GENERIC, sideSign: 0, isExactId: false };
-  }
-
-  // 3. Brows, Nose, Ears, Face, Blush
-  if (id.startsWith('brow_L')) {
-    return { role: PartRole.BROW, sideSign: 1, isExactId: id === 'brow_L' };
-  }
-  if (id.startsWith('brow_R')) {
-    return { role: PartRole.BROW, sideSign: -1, isExactId: id === 'brow_R' };
-  }
-  if (id.startsWith('nose')) {
-    return { role: PartRole.NOSE, sideSign: 0, isExactId: id === 'nose' };
-  }
-  if (id.startsWith('ear_L') || id.startsWith('ear_R')) {
-    sideSign = id.startsWith('ear_L') ? 1 : -1;
-    return { role: PartRole.EAR, sideSign, isExactId: id === 'ear_L' || id === 'ear_R' };
-  }
-  if (id === 'face_base') {
-    return { role: PartRole.FACE_BASE, sideSign: 0, isExactId: true };
-  }
-  if (id.startsWith('face_')) {
-    return { role: PartRole.FACE_EXTRA, sideSign, isExactId: false };
-  }
-  if (id.startsWith('blush')) {
-    return { role: PartRole.BLUSH, sideSign, isExactId: id === 'blush' };
-  }
-
-  // 4. Head Accessories, Cyber Cat Ears & Dafeiyu Head Fins
-  if (id.startsWith('cat_ear_L') || id.startsWith('cat_ear_R')) {
-    sideSign = id.startsWith('cat_ear_L') ? 1 : -1;
-    return { role: PartRole.CAT_EAR, sideSign, isExactId: id === 'cat_ear_L' || id === 'cat_ear_R' };
-  }
-  if (id.startsWith('head_fin_L') || id.startsWith('head_fin_R') || id.startsWith('fin_L') || id.startsWith('fin_R')) {
-    sideSign = id.includes('_L') ? 1 : -1;
-    return { role: PartRole.HEAD_FIN, sideSign, isExactId: id === 'head_fin_L' || id === 'head_fin_R' };
-  }
-  if (id === 'glasses' || id.startsWith('glasses_') || id.startsWith('prop_glasses')) {
-    return { role: PartRole.GLASSES, sideSign: 0, isExactId: id === 'glasses' };
-  }
-  if (id.startsWith('maid_headdress') || id.startsWith('headdress_') || id.startsWith('bow_head_')) {
-    return { role: PartRole.MAID_HEADDRESS, sideSign, isExactId: id === 'maid_headdress' || id === 'maid_headdress_base' };
-  }
-  if (id.startsWith('butterfly_L') || id.startsWith('butterfly_R')) {
-    sideSign = id.startsWith('butterfly_L') ? 1 : -1;
-    return { role: PartRole.BUTTERFLY, sideSign, isExactId: id === 'butterfly_L' || id === 'butterfly_R' };
-  }
-
-  // 5. Hair Strands
-  if (id === 'back_hair') {
-    return { role: PartRole.BACK_HAIR_WARP, sideSign: 0, isExactId: true };
-  }
-  if (id.startsWith('hair_back_') || id.startsWith('back_hair_')) {
-    return { role: PartRole.HAIR_BACK_STRAND, sideSign, isExactId: id === 'hair_back_core' || id === 'hair_back_sheen' };
-  }
-  if (id.startsWith('twintail_L') || id.startsWith('twintail_R')) {
-    sideSign = id.startsWith('twintail_L') ? 1 : -1;
-    return { role: PartRole.TWINTAIL, sideSign, isExactId: id === 'twintail_L' || id === 'twintail_R' };
-  }
-  if (id.startsWith('hair_side_L') || id.startsWith('hair_side_R')) {
-    sideSign = id.startsWith('hair_side_L') ? 1 : -1;
-    return { role: PartRole.HAIR_SIDE, sideSign, isExactId: id === 'hair_side_L' || id === 'hair_side_R' };
-  }
-  if (id.startsWith('hair_bangs')) {
-    return { role: PartRole.HAIR_BANGS, sideSign, isExactId: id === 'hair_bangs' };
-  }
-  if (id.startsWith('ahoge')) {
-    return { role: PartRole.AHOGE, sideSign, isExactId: id === 'ahoge' };
-  }
-
-  // 6. 5-Segment + Glow Whale Tail
-  if (id.startsWith('whale_tail')) {
-    return { role: PartRole.WHALE_TAIL, sideSign, isExactId: id === 'whale_tail' || id === 'whale_tail_base' };
-  }
-
-  // 7. Body, Arms, Skirts, Apron, Lace, Ribbons, Legs, Bodice, Collar
-  if (id === 'body_inner') {
-    return { role: PartRole.BODY_INNER, sideSign: 0, isExactId: true };
-  }
-  if (id.startsWith('neck_shadow')) {
-    return { role: PartRole.NECK_SHADOW, sideSign: 0, isExactId: id === 'neck_shadow' };
-  }
-  if (id.startsWith('body_')) {
-    return { role: PartRole.BODY_GENERIC, sideSign, isExactId: false };
-  }
-  if (id.startsWith('jacket_torso')) {
-    return { role: PartRole.JACKET_TORSO, sideSign, isExactId: id === 'jacket_torso' };
-  }
-  if (id === 'skirt_pleated') {
-    return { role: PartRole.SKIRT_PLEATED, sideSign: 0, isExactId: true };
-  }
-  if (id.startsWith('skirt_') || id.startsWith('apron_') || id.startsWith('lace_')) {
-    return { role: PartRole.CLOTH_SWAY, sideSign, isExactId: false };
-  }
-  if (id.startsWith('strap_')) {
-    return { role: PartRole.STRAP, sideSign: sideSign || (id.includes('_L') ? 1 : -1), isExactId: id === 'strap_L' || id === 'strap_R' };
-  }
-  if (id.startsWith('hip_pouch_')) {
-    return { role: PartRole.HIP_POUCH, sideSign, isExactId: id === 'hip_pouch_ribbon_L' };
-  }
-  if (id.startsWith('waist_ribbon') || id.startsWith('bow_waist_')) {
-    return { role: PartRole.WAIST_RIBBON, sideSign, isExactId: id === 'waist_ribbon' };
-  }
-  if (id.startsWith('ribbon_')) {
-    return { role: PartRole.RIBBON, sideSign, isExactId: id === 'ribbon_R' };
-  }
-  if (
-    id.startsWith('arm_L') ||
-    id.startsWith('arm_R') ||
-    id.startsWith('sleeve_') ||
-    id.startsWith('hand_')
-  ) {
-    if (sideSign === 0) {
-      sideSign = id.includes('left') ? 1 : id.includes('right') ? -1 : 1;
-    }
-    return { role: PartRole.ARM_LIMB, sideSign, isExactId: id === 'arm_L' || id === 'arm_R' };
-  }
-  if (id.startsWith('leg_') || id.startsWith('shoe_')) {
-    return { role: PartRole.LOWER_BODY, sideSign, isExactId: false };
-  }
-  if (
-    id.startsWith('bodice_') ||
-    id.startsWith('collar_') ||
-    id.startsWith('brooch') ||
-    id.startsWith('badge_') ||
-    id.startsWith('shoulder_lace_')
-  ) {
-    return { role: PartRole.CHEST_ACCESSORY, sideSign, isExactId: false };
-  }
-
-  // 8. Group Fallback
-  if (meta.group === 'head' || meta.group === 'face' || meta.group === 'hair') {
-    return { role: PartRole.FALLBACK_HEAD, sideSign, isExactId: false };
-  }
-  return { role: PartRole.FALLBACK_BODY, sideSign, isExactId: false };
-}
-
 /** Which torso layers ride the bust field, and how. Arms, skirts and legs never do. */
 function classifyBustMode(role: PartRole, meta: Live2DPartMeta, bust: RigBustConfig | null): BustMode {
   if (!bust || bust.amount <= 0) return BustMode.NONE;
@@ -1489,6 +1262,14 @@ export class Live2DWebGLRenderer {
   private readonly frameBangsPlan: BangsPassPlan = createBangsPassPlan();
   private lashThroughParts: LoadedPart[] = [];
   private browParts: LoadedPart[] = [];
+  private head9AxisGroups: LoadedHead9AxisGroup[] = [];
+  private hasBoundHead9AxisGrids = false;
+  private hasDynamicZShift = false;
+  private hasBangsZShift = false;
+  private drawOrderParts: LoadedPart[] = [];
+  private drawOrderBangsParts: LoadedPart[] = [];
+  private drawOrderZScratch: Float64Array = new Float64Array(0);
+  private drawOrderBangsZScratch: Float64Array = new Float64Array(0);
   private anchors: UnifiedRigAnchors | null = null;
   private rigCache: CachedRigEntry[] = [];
   private disposed = false;
@@ -1504,11 +1285,15 @@ export class Live2DWebGLRenderer {
   private backHairWarpDy = new Float32Array(16);
   private skirtWarpDx = new Float32Array(16);
   private skirtWarpDy = new Float32Array(16);
+  private h9PartDx = new Float32Array(16);
+  private h9PartDy = new Float32Array(16);
   private warpOut = new Float32Array(2);
   private tmpX = 0;
   private tmpY = 0;
   private lastParams = new Float32Array(PARAM_KEYS.length);
   private lastParamsValid = false;
+  private lastHead9AxisActive = false;
+  private drawOrderAngleX = NaN;
   private hitPixel = new Uint8Array(4);
 
   // Hoisted frame-constant kinematics (computed ONCE per frame — zero closures!)
@@ -1519,6 +1304,8 @@ export class Live2DWebGLRenderer {
   private poseSpan = 0;
   private shoulderLift = 0;
   private shoulderSlope = 0;
+  private fHead9AxisActive = false;
+  private fHead9AxisParallaxScale = 1;
   private fAx = 0;
   private fAy = 0;
   private fAzRad = 0;
@@ -1661,6 +1448,16 @@ export class Live2DWebGLRenderer {
     this.exactBangsPart = null;
     this.lashThroughParts = [];
     this.browParts = [];
+    this.head9AxisGroups = [];
+    this.hasBoundHead9AxisGrids = false;
+    this.hasDynamicZShift = false;
+    this.hasBangsZShift = false;
+    this.drawOrderParts = [];
+    this.drawOrderBangsParts = [];
+    this.drawOrderZScratch = new Float64Array(0);
+    this.drawOrderBangsZScratch = new Float64Array(0);
+    this.lastHead9AxisActive = false;
+    this.drawOrderAngleX = NaN;
     this.anchors = null;
     this.clipFbo = null;
     this.clipTex = null;
@@ -1798,11 +1595,21 @@ export class Live2DWebGLRenderer {
     this.exactBangsPart = entry.exactBangsPart;
     this.lashThroughParts = entry.lashThroughParts;
     this.browParts = entry.browParts;
+    this.head9AxisGroups = entry.head9AxisGroups;
+    this.hasBoundHead9AxisGrids = entry.hasBoundHead9AxisGrids;
+    this.hasDynamicZShift = entry.hasDynamicZShift;
+    this.hasBangsZShift = entry.hasBangsZShift;
+    this.drawOrderParts = entry.drawOrderParts;
+    this.drawOrderBangsParts = entry.drawOrderBangsParts;
+    this.drawOrderZScratch = entry.drawOrderZScratch;
+    this.drawOrderBangsZScratch = entry.drawOrderBangsZScratch;
     this.anchors = entry.anchors;
     this.hasVisibleAnimatedProp = entry.parts.some(
       (p) => p.meta.visible && (p.role === PartRole.PROP_FLOAT || p.role === PartRole.PROP_HAND)
     );
     this.lastParamsValid = false;
+    this.lastHead9AxisActive = false;
+    this.drawOrderAngleX = NaN;
     this.resetGlStateCache();
   }
 
@@ -2016,8 +1823,17 @@ export class Live2DWebGLRenderer {
 
         const rootX = meta.pivot[0];
         const rootY = meta.pivot[1];
+        const head9AxisPartGrid =
+          isHead9AxisEligiblePart(meta) &&
+          manifest.head9Axis &&
+          Object.hasOwn(manifest.head9Axis.parts, meta.id)
+            ? manifest.head9Axis.parts[meta.id]
+            : null;
         const loaded: LoadedPart = {
           meta: { ...meta },
+          baseOrderIndex: i,
+          head9AxisPartGrid,
+          head9AxisGroupIndex: -1,
           role: classified.role,
           bustMode,
           bustAnchorX: meta.bounds.x + meta.bounds.w * 0.5,
@@ -2076,6 +1892,47 @@ export class Live2DWebGLRenderer {
 
     if (renderConfig.mouthLine === true) measureMouthLines(newParts, newPartMap);
 
+    // Bind head-attached parts to declared 9-axis groups and infer omitted bounds strictly
+    // from the parts that actually bind (so mixed groups like `accessory` exclude body parts).
+    const head9AxisGroups: LoadedHead9AxisGroup[] = [];
+    if (manifest.head9Axis) {
+      for (const groupId of HEAD_9_AXIS_GROUP_IDS) {
+        const groupCfg = manifest.head9Axis.groups[groupId];
+        if (!groupCfg) continue;
+        const excludeSet =
+          groupCfg.exclude && groupCfg.exclude.length > 0 ? new Set(groupCfg.exclude) : null;
+        const boundParts: LoadedPart[] = [];
+        for (let i = 0; i < newParts.length; i++) {
+          const part = newParts[i];
+          if (
+            part.meta.group === groupId &&
+            isHead9AxisEligiblePart(part.meta) &&
+            !excludeSet?.has(part.meta.id)
+          ) {
+            boundParts.push(part);
+          }
+        }
+        if (boundParts.length === 0) continue;
+        const bounds =
+          groupCfg.bounds ?? computeHead9AxisBounds(boundParts.map((p) => p.meta.bounds));
+        if (!bounds) continue;
+        const groupIndex = head9AxisGroups.length;
+        head9AxisGroups.push({
+          group: groupId,
+          bounds,
+          invW: 1 / Math.max(1e-6, bounds.w),
+          invH: 1 / Math.max(1e-6, bounds.h),
+          gridSet: groupCfg,
+          liveDx: new Float32Array(16),
+          liveDy: new Float32Array(16),
+          active: false,
+        });
+        for (let i = 0; i < boundParts.length; i++) {
+          boundParts[i].head9AxisGroupIndex = groupIndex;
+        }
+      }
+    }
+
     // Track all bangs layers in z-order (plus exact `hair_bangs` when present) so Pass 1 avoids
     // shadow alpha stacking while Pass 2 dynamically triggers after the last visible bangs layer.
     const allBangsParts = newParts.filter((p) => p.role === PartRole.HAIR_BANGS);
@@ -2093,6 +1950,10 @@ export class Live2DWebGLRenderer {
     const hasIndependentPupilsR = newParts.some(
       (p) => p.role === PartRole.EYE_PUPIL && p.sideSign < 0
     );
+    const hasBoundHead9AxisGrids =
+      head9AxisGroups.length > 0 || newParts.some((p) => p.head9AxisPartGrid !== null);
+    const hasDynamicZShift = newParts.some((p) => p.meta.zShiftByAngleX !== undefined);
+    const hasBangsZShift = allBangsParts.some((p) => p.meta.zShiftByAngleX !== undefined);
     const anchors = computeUnifiedAnchors(manifest, newParts, newPartMap);
 
     const newEntry: CachedRigEntry = {
@@ -2105,6 +1966,14 @@ export class Live2DWebGLRenderer {
       exactBangsPart,
       lashThroughParts,
       browParts,
+      head9AxisGroups,
+      hasBoundHead9AxisGrids,
+      hasDynamicZShift,
+      hasBangsZShift,
+      drawOrderParts: [...newParts],
+      drawOrderBangsParts: [...allBangsParts],
+      drawOrderZScratch: new Float64Array(newParts.length),
+      drawOrderBangsZScratch: new Float64Array(allBangsParts.length),
       hasIndependentPupilsL,
       hasIndependentPupilsR,
       anchors,
@@ -2313,11 +2182,12 @@ export class Live2DWebGLRenderer {
       this.tmpY = this.fLiveHeadPivotY + dx * this.fSinHeadRoll + dy * this.fCosHeadRoll;
       return;
     }
-    let rx = x - this.fHeadBase0X + this.fAx * 14.5 * depthParallaxX;
-    let ry = y - this.fHeadBase0Y - this.fAy * 10.5 * depthParallaxY;
-    const shrinkX = 1 - Math.abs(this.fAx) * perspScale;
+    const ps = this.fHead9AxisParallaxScale;
+    let rx = x - this.fHeadBase0X + this.fAx * 14.5 * depthParallaxX * ps;
+    let ry = y - this.fHeadBase0Y - this.fAy * 10.5 * depthParallaxY * ps;
+    const shrinkX = 1 - Math.abs(this.fAx) * perspScale * ps;
     const rxNorm = rx / 180;
-    const symCurveY = -(rxNorm * rxNorm) * this.fAy * 2.2 * depthParallaxX;
+    const symCurveY = -(rxNorm * rxNorm) * this.fAy * 2.2 * depthParallaxX * ps;
     rx *= shrinkX;
     ry += symCurveY;
     this.tmpX = this.fLiveHeadPivotX + rx * this.fCosHeadRoll - ry * this.fSinHeadRoll;
@@ -2528,7 +2398,8 @@ export class Live2DWebGLRenderer {
     const c = this.faceProfileCache;
     if (c && c.part === part && c.span === this.poseSpan) return c.profile;
     // Traced at rest pose: the frame depends only on the manifest eye line and span.
-    const yaw = this.fAx, pitch = this.fAy;
+    const yaw = this.fAx * this.fHead9AxisParallaxScale;
+    const pitch = this.fAy * this.fHead9AxisParallaxScale;
     this.skull.prepare(manifest, this.poseSpan, 0, 0);
     const profile = this.skull.buildProfile(part.alpha, part.meta.bounds);
     this.skull.prepare(manifest, this.poseSpan, yaw, pitch);
@@ -2629,14 +2500,37 @@ export class Live2DWebGLRenderer {
     p: ParamValues,
     manifest: RigManifest,
     anchors: UnifiedRigAnchors,
-    timeSec: number
+    timeSec: number,
+    active9Axis: boolean
   ): void {
     const W = manifest.canvasWidth;
     const H = manifest.canvasHeight;
 
+    this.fHead9AxisActive = active9Axis;
+    this.fHead9AxisParallaxScale =
+      active9Axis && manifest.head9Axis && this.hasBoundHead9AxisGrids
+        ? manifest.head9Axis.parallaxScale
+        : 1;
     this.fTimeSec = timeSec;
     this.fAx = p.ParamAngleX / 30;
     this.fAy = p.ParamAngleY / 30;
+
+    if (active9Axis) {
+      for (let gi = 0; gi < this.head9AxisGroups.length; gi++) {
+        const group = this.head9AxisGroups[gi];
+        group.active = interpolateHead9AxisGridInto(
+          group.gridSet,
+          this.fAx,
+          this.fAy,
+          group.liveDx,
+          group.liveDy
+        );
+      }
+    } else {
+      for (let gi = 0; gi < this.head9AxisGroups.length; gi++) {
+        this.head9AxisGroups[gi].active = false;
+      }
+    }
     this.fAzRad = (p.ParamAngleZ * Math.PI) / 180;
     this.fBx = p.ParamBodyAngleX / 15;
     this.fBy = p.ParamBodyAngleY / 10;
@@ -2665,11 +2559,13 @@ export class Live2DWebGLRenderer {
       : 0;
     // Leave room for tracking sources that already drive the body channels.
     this.neckJoin = manifest.faceTurn?.neckJoin;
-    this.skull.prepare(manifest, this.poseSpan, this.fAx, this.fAy);
+    const skullAx = this.fAx * this.fHead9AxisParallaxScale;
+    const skullAy = this.fAy * this.fHead9AxisParallaxScale;
+    this.skull.prepare(manifest, this.poseSpan, skullAx, skullAy);
     this.skull.profile = this.faceProfileFor(manifest);
     this.shoulderLift = this.poseSpan * 0.06 * this.fAy * (1 - 0.65 * Math.min(1, Math.abs(this.fBy)));
     // The face slides toward the turn on its own; the shoulders stay where they are.
-    this.skull.pivotU = this.poseSpan ? 0.075 * this.fAx : 0;
+    this.skull.pivotU = this.poseSpan ? 0.075 * skullAx : 0;
     this.shoulderSlope = this.fAzRad * 0.135 * (1 - Math.min(1, Math.abs(this.fBzRad) * 4));
 
     // 1. Live Neck Base & Body Roll
@@ -2767,7 +2663,7 @@ export class Live2DWebGLRenderer {
     this.faceWarpDy.fill(0);
     const puffX = this.fCheekPuff * 12.0;
     const jawDrop = this.fMouthOpen * 5.8;
-    const turnCheek = this.skull.active ? 0 : this.fAx * 6.2;
+    const turnCheek = this.skull.active ? 0 : this.fAx * 6.2 * this.fHead9AxisParallaxScale;
     this.faceWarpDx[8] = -puffX + turnCheek * 0.65;
     this.faceWarpDx[9] = -puffX * 0.3 + turnCheek;
     this.faceWarpDx[10] = puffX * 0.3 + turnCheek;
@@ -2851,6 +2747,7 @@ export class Live2DWebGLRenderer {
 
     this.skullRole = role;
     const ax = this.skull.active ? 0 : this.fAx;
+    const axParallax = ax * this.fHead9AxisParallaxScale;
     const ay = this.fAy;
     const bx = this.fBx;
     const bzRad = this.fBzRad;
@@ -2952,6 +2849,14 @@ export class Live2DWebGLRenderer {
     if (role === PartRole.NECK_SHADOW && !this.fCollarPinned) {
       opacity *= Math.max(0.35, Math.min(1.0, 0.72 - ay * 0.35));
     }
+    if (part.meta.angleOpacity) {
+      opacity *= evaluateAngleOpacity(
+        part.meta.angleOpacity,
+        p.ParamAngleX,
+        p.ParamAngleY,
+        this.fHead9AxisActive
+      );
+    }
 
     const rootX = part.rootX;
     const rootY = part.rootY;
@@ -3013,6 +2918,23 @@ export class Live2DWebGLRenderer {
       bustRigidDx = (this.tmpX - part.bustAnchorX) * 0.8;
       bustRigidDy = (this.tmpY - part.bustAnchorY) * 0.8;
     }
+
+    const h9Group =
+      this.fHead9AxisActive && part.head9AxisGroupIndex >= 0
+        ? this.head9AxisGroups[part.head9AxisGroupIndex]
+        : null;
+    const h9GroupActive = h9Group !== null && h9Group.active;
+    const h9PartActive =
+      this.fHead9AxisActive &&
+      part.head9AxisPartGrid !== null &&
+      interpolateHead9AxisGridInto(
+        part.head9AxisPartGrid,
+        this.fAx,
+        this.fAy,
+        this.h9PartDx,
+        this.h9PartDy
+      );
+    const hasH9Warp = h9GroupActive || h9PartActive;
 
     for (let i = 0; i < base.length; i += 2) {
       const bx0 = base[i];
@@ -3283,7 +3205,7 @@ export class Live2DWebGLRenderer {
           x += sway1 * midW + sway2 * tipW + outwardBreath;
           y -= Math.abs(sway2) * 0.14 * tipW;
           this.rotate2DInPlace(x, y, rootX, rootY, -p.ParamHairBack1 * 0.11);
-          const parallaxX = -0.34 + ax * sideSign * 0.08 + part.hashPhase * 0.03;
+          const parallaxX = -0.34 + axParallax * sideSign * 0.08 + part.hashPhase * 0.03;
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, parallaxX, -0.22, 0.045);
           x = this.tmpX;
           y = this.tmpY;
@@ -3354,12 +3276,12 @@ export class Live2DWebGLRenderer {
           y = by0 + (y - by0) * flex;
           if (this.skull.active && role === PartRole.CAT_EAR) {
             // Pin the base, taper only the free tip of the receding ear.
-            const near = -this.fAx * sideSign * flex;
+            const near = -this.fAx * this.fHead9AxisParallaxScale * sideSign * flex;
             x += (x-finRootX)*near*0.14;
             y += (y-finRootY)*near*0.085;
           }
           this.rotate2DInPlace(x, y, finRootX, finRootY, perk * flex);
-          x = finRootX + (this.tmpX - finRootX) * (1 + ax * sideSign * 0.09);
+          x = finRootX + (this.tmpX - finRootX) * (1 + axParallax * sideSign * 0.09);
           y = this.tmpY;
           // A headband ear is stiff: it moves as one piece with the hair it stands on, at
           // the crown just above its root, instead of shearing across the turning fringe.
@@ -3388,7 +3310,7 @@ export class Live2DWebGLRenderer {
         }
         case PartRole.EAR: {
           const sideSign = isLeftPart ? 1 : -1;
-          x = rootX + (x - rootX) * Math.max(0.62, 1 + ax * sideSign * 0.2);
+          x = rootX + (x - rootX) * Math.max(0.62, 1 + axParallax * sideSign * 0.2);
           this.applyHeadTransformInPlace(x, y, -0.32, -0.18, 0.04);
           x = this.tmpX;
           y = this.tmpY;
@@ -3440,7 +3362,7 @@ export class Live2DWebGLRenderer {
             y -= smile * 4.2 * arch * ((v - 0.50) / 0.50);
           }
           const sideSign = isLeftPart ? 1 : -1;
-          x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
+          x = boxCx + (x - boxCx) * (1 - Math.max(0, -axParallax * sideSign) * 0.10);
           this.applyHeadTransformInPlace(x, y, 0.72, 0.68, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -3471,7 +3393,7 @@ export class Live2DWebGLRenderer {
           x = boxCx + (x - boxCx) * pupilScale * jellySquashX + gazeX;
           y = boxCy + (y - boxCy) * pupilScale * jellySquashY + gazeY;
           const sideSign = isLeftPart ? 1 : -1;
-          x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
+          x = boxCx + (x - boxCx) * (1 - Math.max(0, -axParallax * sideSign) * 0.09);
           this.applyHeadTransformInPlace(x, y, 0.74, 0.69, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -3495,7 +3417,7 @@ export class Live2DWebGLRenderer {
           x = boxCx + (x - boxCx) * blinkScale * gazeForeshortenX * jellySquashX + gazeX;
           y = boxCy + (y - boxCy) * blinkScale * gazeForeshortenY * jellySquashY + gazeY;
           const sideSign = isLeftPart ? 1 : -1;
-          x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
+          x = boxCx + (x - boxCx) * (1 - Math.max(0, -axParallax * sideSign) * 0.09);
           this.applyHeadTransformInPlace(x, y, 0.74, 0.69, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -3515,7 +3437,7 @@ export class Live2DWebGLRenderer {
           x = boxCx + (x - boxCx) * blinkSpreadX + gazeX;
           y = boxCy + (y - boxCy) * blinkSquishY + gazeY;
           const sideSign = isLeftPart ? 1 : -1;
-          x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
+          x = boxCx + (x - boxCx) * (1 - Math.max(0, -axParallax * sideSign) * 0.09);
           this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -3530,7 +3452,7 @@ export class Live2DWebGLRenderer {
             -p.ParamEyeBallY * eg.highlightSubY * anchors.eyeGazeScaleY +
             p.ParamEyeJellyY * 2.2 * Math.max(0.55, anchors.eyeGazeScaleY);
           const sideSign = isLeftPart ? 1 : -1;
-          x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
+          x = boxCx + (x - boxCx) * (1 - Math.max(0, -axParallax * sideSign) * 0.09);
           this.applyHeadTransformInPlace(x, y, 0.75, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -3558,7 +3480,7 @@ export class Live2DWebGLRenderer {
           x = this.tmpX + gazeX;
           y = this.tmpY + gazeY;
           const sideSign = isLeftPart ? 1 : -1;
-          x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
+          x = boxCx + (x - boxCx) * (1 - Math.max(0, -axParallax * sideSign) * 0.09);
           this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -3597,7 +3519,7 @@ export class Live2DWebGLRenderer {
           y += p.ParamLashWiggle * 3.0 * wingWeight;
           x += p.ParamLashWiggle * 1.1 * wingWeight * (isLeftPart ? 1 : -1);
           const sideSign = isLeftPart ? 1 : -1;
-          x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
+          x = boxCx + (x - boxCx) * (1 - Math.max(0, -axParallax * sideSign) * 0.10);
           this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -3627,7 +3549,7 @@ export class Live2DWebGLRenderer {
             y -= smile * 4.2 * arch;
           }
           const sideSign = isLeftPart ? 1 : -1;
-          x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
+          x = boxCx + (x - boxCx) * (1 - Math.max(0, -axParallax * sideSign) * 0.10);
           this.applyHeadTransformInPlace(x, y, 0.72, 0.68, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -3641,7 +3563,7 @@ export class Live2DWebGLRenderer {
           const curve = evalBezierPath1D(u, 0.5, 1.08, 1.08, 0.5);
           y += (closeAmt * 11.0 * curve - wideAmt * 5.0 * curve) * anchors.eyeBlinkScale - smile * 1.8 * curve;
           const sideSign = isLeftPart ? 1 : -1;
-          x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
+          x = boxCx + (x - boxCx) * (1 - Math.max(0, -axParallax * sideSign) * 0.10);
           this.applyHeadTransformInPlace(x, y, 0.74, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -3652,7 +3574,7 @@ export class Live2DWebGLRenderer {
           const arch = evalBezierPath1D(u, 0.1, 1.1, 1.1, 0.1);
           y += (0.55 - smile) * 6.0 * arch;
           const sideSign = isLeftPart ? 1 : -1;
-          x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
+          x = boxCx + (x - boxCx) * (1 - Math.max(0, -axParallax * sideSign) * 0.10);
           this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -3663,7 +3585,7 @@ export class Live2DWebGLRenderer {
           const lidScaleY = 0.25 + Math.max(0.05, open) * 0.75;
           y = boxCy + (y - boxCy) * lidScaleY;
           const sideSign = isLeftPart ? 1 : -1;
-          x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
+          x = boxCx + (x - boxCx) * (1 - Math.max(0, -axParallax * sideSign) * 0.10);
           this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -3754,7 +3676,7 @@ export class Live2DWebGLRenderer {
           y += liftY * free;
           this.rotate2DInPlace(x, y, sideParentRootX, sideParentRootY, -p.ParamHairSide1 * 0.05 * free);
           const sideSign = isLeftPart ? 1 : -1;
-          const parallaxX = 0.76 + ax * sideSign * 0.12;
+          const parallaxX = 0.76 + axParallax * sideSign * 0.12;
           const rootWeight = hairRootWeight(anchors.hairRoots, by0, hasSideParent ? gv : 0);
           this.applyHairTransformInPlace(this.tmpX, this.tmpY, rootWeight, parallaxX, 0.76, 0.05);
           this.relaxHairInPlace(by0);
@@ -3853,6 +3775,30 @@ export class Live2DWebGLRenderer {
             y -= blend*this.poseSpan*(0.095*Math.abs(this.fAy)+0.03*Math.abs(this.fAx));
           }
         }
+      }
+
+      if (hasH9Warp) {
+        let h9dx = 0;
+        let h9dy = 0;
+        if (h9GroupActive) {
+          const gb = h9Group!.bounds;
+          let gu = (bx0 - gb.x) * h9Group!.invW;
+          if (gu < 0) gu = 0;
+          else if (gu > 1) gu = 1;
+          let gv = (by0 - gb.y) * h9Group!.invH;
+          if (gv < 0) gv = 0;
+          else if (gv > 1) gv = 1;
+          evalCubicWarpDeltaInto(gu, gv, h9Group!.liveDx, h9Group!.liveDy, this.warpOut);
+          h9dx += this.warpOut[0];
+          h9dy += this.warpOut[1];
+        }
+        if (h9PartActive) {
+          evalCubicWarpDeltaInto(u, v, this.h9PartDx, this.h9PartDy, this.warpOut);
+          h9dx += this.warpOut[0];
+          h9dy += this.warpOut[1];
+        }
+        x += h9dx * this.fCosHeadRoll - h9dy * this.fSinHeadRoll;
+        y += h9dx * this.fSinHeadRoll + h9dy * this.fCosHeadRoll;
       }
       dst[i] = x;
       dst[i + 1] = y;
@@ -3953,7 +3899,11 @@ export class Live2DWebGLRenderer {
     if (mode === 0 && part.role === PartRole.FACE_BASE && this.skull.active && this.manifest) {
       const {eyeLCenter:l, eyeRCenter:r} = this.manifest;
       const b = part.meta.bounds, unit = this.poseSpan;
-      gl.uniform2f(this.uHeadAngles,this.fAx,this.fAy);
+      gl.uniform2f(
+        this.uHeadAngles,
+        this.fAx * this.fHead9AxisParallaxScale,
+        this.fAy * this.fHead9AxisParallaxScale
+      );
       gl.uniform3f(this.uFaceAxis,b.w/unit,b.h/unit,this.skull.eyeAngle);
       gl.uniform2f(this.uFaceOrigin,(b.x-(l[0]+r[0])/2)/unit,(b.y-(l[1]+r[1])/2)/unit);
       this.setNoseUniforms(this.manifest);
@@ -4094,7 +4044,12 @@ export class Live2DWebGLRenderer {
     this.setBlend(true, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
     const timeSec = performance.now() / 1000;
-    const frameChanged = this.shouldDeformFrame(params);
+    const active9Axis = isHead9AxisActive(options.head9AxisEnabled, manifest.capabilities);
+    const head9AxisChanged = active9Axis !== this.lastHead9AxisActive;
+    if (head9AxisChanged) {
+      this.lastHead9AxisActive = active9Axis;
+    }
+    const frameChanged = this.shouldDeformFrame(params) || head9AxisChanged;
 
     let anyDirty = frameChanged;
     if (!anyDirty) {
@@ -4108,7 +4063,7 @@ export class Live2DWebGLRenderer {
     }
 
     if (anyDirty) {
-      this.prepareFrameKinematics(params, manifest, anchors, timeSec);
+      this.prepareFrameKinematics(params, manifest, anchors, timeSec, active9Axis);
       for (let i = 0; i < this.parts.length; i++) {
         const part = this.parts[i];
         if (!part.meta.visible) continue;
@@ -4119,11 +4074,48 @@ export class Live2DWebGLRenderer {
       this.applyGripBindings();
     }
 
-    const axNorm = params.ParamAngleX / 30;
-    const bangsPlan = resolveBangsPassPlanInto(this.allBangsParts, this.frameBangsPlan);
+    let drawList = this.parts;
+    let activeBangsList = this.allBangsParts;
+    if (active9Axis && this.hasDynamicZShift) {
+      const safeAngleX = Number.isFinite(params.ParamAngleX) ? params.ParamAngleX : 0;
+      if (head9AxisChanged || safeAngleX !== this.drawOrderAngleX) {
+        sortDrawOrderInPlace(
+          this.parts,
+          this.drawOrderParts,
+          this.drawOrderZScratch,
+          getLoadedPartBaseZ,
+          getLoadedPartZShift,
+          getLoadedPartBaseOrder,
+          safeAngleX,
+          true
+        );
+        if (this.hasBangsZShift) {
+          sortDrawOrderInPlace(
+            this.allBangsParts,
+            this.drawOrderBangsParts,
+            this.drawOrderBangsZScratch,
+            getLoadedPartBaseZ,
+            getLoadedPartZShift,
+            getLoadedPartBaseOrder,
+            safeAngleX,
+            true
+          );
+        }
+        this.drawOrderAngleX = safeAngleX;
+      }
+      drawList = this.drawOrderParts;
+      if (this.hasBangsZShift) {
+        activeBangsList = this.drawOrderBangsParts;
+      }
+    } else if (head9AxisChanged) {
+      this.drawOrderAngleX = NaN;
+    }
 
-    for (let i = 0; i < this.parts.length; i++) {
-      const part = this.parts[i];
+    const axNorm = params.ParamAngleX / 30;
+    const bangsPlan = resolveBangsPassPlanInto(activeBangsList, this.frameBangsPlan);
+
+    for (let i = 0; i < drawList.length; i++) {
+      const part = drawList[i];
       if (!isPartDrawnInMainPass(part.meta.visible, part.liveOpacity)) continue;
 
       if (part.meta.clipBy) {
@@ -4198,7 +4190,7 @@ export class Live2DWebGLRenderer {
         if (bangsPlan.useExactBangsForShadow && this.exactBangsPart) {
           this.drawPartMesh(
             this.exactBangsPart,
-            bangsShadowAlpha * this.exactBangsPart.meta.opacity,
+            computeBangsShadowOpacity(bangsShadowAlpha, this.exactBangsPart.liveOpacity),
             0,
             0,
             0,
@@ -4207,10 +4199,19 @@ export class Live2DWebGLRenderer {
             bangsShadowOffsetY
           );
         } else {
-          for (let bi = 0; bi < this.allBangsParts.length; bi++) {
-            const bp = this.allBangsParts[bi];
+          for (let bi = 0; bi < activeBangsList.length; bi++) {
+            const bp = activeBangsList[bi];
             if (!isBangsEffectActive(bp.meta.visible, bp.liveOpacity)) continue;
-            this.drawPartMesh(bp, bangsShadowAlpha * bp.meta.opacity, 0, 0, 0, 3, -axNorm * 4.5, bangsShadowOffsetY);
+            this.drawPartMesh(
+              bp,
+              computeBangsShadowOpacity(bangsShadowAlpha, bp.liveOpacity),
+              0,
+              0,
+              0,
+              3,
+              -axNorm * 4.5,
+              bangsShadowOffsetY
+            );
           }
         }
         this.setStencilTest(false);
@@ -4226,8 +4227,8 @@ export class Live2DWebGLRenderer {
         this.setColorMask(false);
         gl.stencilFunc(gl.ALWAYS, 1, 0xff);
         gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-        for (let bi = 0; bi < this.allBangsParts.length; bi++) {
-          const bp = this.allBangsParts[bi];
+        for (let bi = 0; bi < activeBangsList.length; bi++) {
+          const bp = activeBangsList[bi];
           if (!isBangsEffectActive(bp.meta.visible, bp.liveOpacity)) continue;
           this.drawPartMesh(bp, 1, 0, 0, 0, 2);
         }
@@ -4256,8 +4257,8 @@ export class Live2DWebGLRenderer {
 
     if (options.showMeshWireframe) {
       this.setBlend(true, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      for (let i = 0; i < this.parts.length; i++) {
-        const part = this.parts[i];
+      for (let i = 0; i < drawList.length; i++) {
+        const part = drawList[i];
         if (!part.meta.visible || part.liveOpacity <= 0.05) continue;
         this.drawPartMesh(part, 0.45, 0, 0, 0, 1);
       }
@@ -4349,6 +4350,16 @@ export class Live2DWebGLRenderer {
     this.exactBangsPart = null;
     this.lashThroughParts = [];
     this.browParts = [];
+    this.head9AxisGroups = [];
+    this.hasBoundHead9AxisGrids = false;
+    this.hasDynamicZShift = false;
+    this.hasBangsZShift = false;
+    this.drawOrderParts = [];
+    this.drawOrderBangsParts = [];
+    this.drawOrderZScratch = new Float64Array(0);
+    this.drawOrderBangsZScratch = new Float64Array(0);
+    this.lastHead9AxisActive = false;
+    this.drawOrderAngleX = NaN;
     this.anchors = null;
     this.manifest = null;
     this.resetGlStateCache();

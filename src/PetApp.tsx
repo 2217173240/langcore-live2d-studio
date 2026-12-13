@@ -61,6 +61,7 @@ const PET_RENDER_OPTIONS: RenderOptions = {
   showMeshWireframe: false,
   showPivots: false,
   showBounds: false,
+  head9AxisEnabled: true,
   backgroundStyle: 'transparent',
   zoom: 1.06,
   panX: 0,
@@ -150,6 +151,7 @@ export function PetApp() {
   const trackingModeRef = useRef<TrackingMode>('cursor');
   const trackingConfigRef = useRef<FaceTrackingConfig>(DEFAULT_TRACKING_CONFIG);
   const physicsConfigRef = useRef<PhysicsConfig>(DEFAULT_PHYSICS);
+  const petRenderOptionsRef = useRef<RenderOptions>({ ...PET_RENDER_OPTIONS });
   const partStatesRef = useRef<PetPartStateMap>({});
   const remoteFrameRef = useRef<PetLiveFrame | null>(null);
   const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -391,6 +393,9 @@ export function PetApp() {
       }
       if (state.manualParams) {
         targetParamsRef.current = { ...createDefaultParams(), ...state.manualParams };
+      }
+      if (typeof state.head9AxisEnabled === 'boolean') {
+        petRenderOptionsRef.current.head9AxisEnabled = state.head9AxisEnabled;
       }
       // Only honor explicit handoff booleans (initial boot/reconnect); runtime toggles use tracking:command
       if (typeof state.webcamEnabled === 'boolean') {
@@ -857,7 +862,7 @@ export function PetApp() {
         physicsConfigRef.current,
         allowAutoBlink
       );
-      rendererRef.current?.render(finalParams, PET_RENDER_OPTIONS);
+      rendererRef.current?.render(finalParams, petRenderOptionsRef.current);
     };
 
     rafId = requestAnimationFrame(frame);

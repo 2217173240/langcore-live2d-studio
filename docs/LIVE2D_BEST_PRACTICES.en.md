@@ -36,3 +36,57 @@ Studio uses TypeScript and WebGL2 without a Cubism SDK dependency. The table lin
 | Face tracking | ARKit blendshapes and One Euro filtering | The [face tracker](../src/engine/faceTracker.ts) maps MediaPipe signals to rig parameters. [Audio lip sync](../src/engine/audioLipSync.ts) can drive the mouth from sound. |
 
 For a quick review, compare the neutral pose with turns in both directions. Blink, open the mouth and tilt the torso at each angle. Check the neck seam, hair roots, far eye and edges of the mouth before tuning motion.
+
+---
+
+## 3. Optional data-driven 9-axis head schema
+
+A `rig.json` manifest can opt into data-driven 3×3 head warp grids, angle-driven opacity ramps, and yaw-driven draw-order shifts. Legacy rigs that omit these fields stay on the standard 3-axis procedural path; the **Params → Head** 9-axis toggle retains the user's preference across character switches and displays a 3-axis fallback hint when the active rig lacks 9-axis data.
+
+### Root `head9Axis` object
+
+- `version`: optional, must be `1` (defaults to `1`).
+- `parallaxScale`: optional number in `[0, 1]` (defaults to `1`). Scales procedural head parallax, perspective shrink, cheek yaw warp, and per-role `ax * sideSign` yaw foreshortening while 9-axis is active. Neck-joint follow and head roll (`ParamAngleZ`) remain active so the neck stays welded and 9-axis deltas rotate with head tilt. Set `0` to avoid stacking procedural yaw on top of authored grids.
+- `groups`: keyed by `'hair' | 'head' | 'face' | 'accessory'`, binding only to head-attached roles in that group; parser validation requires at least one eligible non-excluded head-attached part in the group (excluding collars/body accessories and user-worn props).
+  - `bounds`: optional `{ x, y, w, h }` canvas-pixel reference box. When omitted, `loadRig` infers the union box strictly from the head-attached parts that actually bind (so mixed groups such as `accessory` exclude collars, straps, waist ribbons, and tails).
+  - `exclude`: optional list of part IDs to skip for the shared group grid.
+- `parts`: keyed by part ID, evaluated in each part's local `[0, 1] × [0, 1]` UV space and validated against the same head-attached part eligibility in both the parser and renderer.
+- Each group or part grid set accepts up to nine keyform poses — `center`, `left`, `right`, `up`, `down`, `upLeft`, `upRight`, `downLeft`, `downRight` — where each pose provides `{ dx: number[16], dy: number[16] }` (row-major 4×4 cubic Bézier control-point deltas in canvas pixels). Omitted diagonal corners are synthesized as `gx + gy - g0`.
+
+### Per-part `angleOpacity` and `zShiftByAngleX`
+
+- `angleOpacity`: `{ x?: AxisRule, y?: AxisRule }`, where each axis rule accepts `minOpacity` (default `0`), `maxOpacity` (default `1`), `fadeInStart`/`fadeInEnd`, and `fadeOutStart`/`fadeOutEnd` in degrees (typically within `[-30, 30]`). When 9-axis is toggled off, `angleOpacity` evaluates at neutral `(0°, 0°)` so profile overlays stay hidden.
+- `zShiftByAngleX`: `{ neg?: number, pos?: number, threshold?: number }` (`threshold` defaults to `12` in `[0, 30]`). Offsets draw-order `zIndex` by `neg` when `ParamAngleX <= -threshold` and by `pos` when `ParamAngleX >= +threshold`, reverting to base `zIndex` in 3-axis mode.
+
+```json
+{
+  "head9Axis": {
+    "version": 1,
+    "parallaxScale": 0.4,
+    "groups": {
+      "face": {
+        "exclude": ["nose"],
+        "left":  { "dx": [0, 0, "...16 values"], "dy": [0, 0, "...16 values"] },
+        "right": { "dx": [0, 0, "...16 values"], "dy": [0, 0, "...16 values"] },
+        "up":    { "dx": [0, 0, "...16 values"], "dy": [0, 0, "...16 values"] },
+        "down":  { "dx": [0, 0, "...16 values"], "dy": [0, 0, "...16 values"] }
+      }
+    },
+    "parts": {
+      "nose": {
+        "left":  { "dx": [-4, "...16 values"], "dy": [0, "...16 values"] },
+        "right": { "dx": [4, "...16 values"],  "dy": [0, "...16 values"] }
+      }
+    }
+  },
+  "parts": [
+    {
+      "id": "ear_L",
+      "zShiftByAngleX": { "neg": 0, "pos": -20, "threshold": 12 },
+      "angleOpacity": {
+        "x": { "minOpacity": 0.2, "maxOpacity": 1, "fadeOutStart": 10, "fadeOutEnd": 28 }
+      }
+    }
+  ]
+}
+```
