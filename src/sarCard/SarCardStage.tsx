@@ -1,7 +1,7 @@
 // SAR 3D card: holo-card-3d's single-card renderer driven by the live LangCore Live2D head, or by card art,
 // effects and whole cards from the card library (SarLibraryPanel: built-in, saved in this browser, or followed
 // GitHub repos). Opened from the top toolbar. Owns its own Live2D renderer, so the main stage is untouched.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CardGuide } from '../components/CardGuide';
 import { createPortal } from 'react-dom';
 import { Library, Maximize2, Minimize2, Pause, Play, RotateCcw, Save, Video, X } from 'lucide-react';
@@ -144,7 +144,7 @@ export interface SarCardStageProps {
 
 const NO_REMOTE: readonly SarItem[] = [];
 
-export function SarCardStage({
+export const SarCardStage = memo(function SarCardStage({
   onClose,
   openItemId,
   remoteItems = NO_REMOTE,
@@ -1322,6 +1322,6 @@ export function SarCardStage({
     </dialog>,
     document.body
   );
-}
+});
 
 export default SarCardStage;
