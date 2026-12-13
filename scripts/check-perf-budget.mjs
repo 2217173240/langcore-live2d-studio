@@ -56,6 +56,29 @@ export function computePartVramMipBytes(width, height) {
   return Math.round((width * height * 4 * 4) / 3);
 }
 
+function isLexicallyWithinDir(parentAbs, childAbs) {
+  const rel = path.relative(parentAbs, childAbs);
+  return rel.length > 0 && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+function isContainedInPublicDir(publicDirAbs, publicDirReal, targetAbs) {
+  if (!isLexicallyWithinDir(publicDirAbs, targetAbs)) {
+    return false;
+  }
+  if (fs.existsSync(targetAbs)) {
+    try {
+      const baseReal = publicDirReal ?? fs.realpathSync(publicDirAbs);
+      const targetReal = fs.realpathSync(targetAbs);
+      if (!isLexicallyWithinDir(baseReal, targetReal)) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Evaluate pack texture dimensions, mipmapped VRAM, and baseline growth budgets.
  *
@@ -66,7 +89,8 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
   const cfg = { ...DEFAULT_PERF_BUDGET_CONFIG, ...config };
   const baselines = cfg.PACK_BASELINES ?? {};
   const charsDir = path.join(rootDir, 'src', 'characters');
-  const publicDir = path.join(rootDir, 'public');
+  const publicDir = path.resolve(rootDir, 'public');
+  const publicDirReal = fs.existsSync(publicDir) ? fs.realpathSync(publicDir) : null;
   const publicCharactersDir = path.join(publicDir, 'characters');
   const hasPublicCharacters = fs.existsSync(publicCharactersDir);
 
@@ -140,8 +164,17 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
       .replace(/^\.\//, '')
       .replace(/\/+$/, '');
     const rigFile = typeof pack.rig === 'string' && pack.rig.length > 0 ? pack.rig : 'rig.json';
-    const rigPath = path.join(publicDir, assetBaseRel, rigFile);
+    const rigPath = path.resolve(publicDir, assetBaseRel, rigFile);
     const rigRelPath = path.relative(rootDir, rigPath).replaceAll('\\', '/');
+
+    if (!isContainedInPublicDir(publicDir, publicDirReal, rigPath)) {
+      errors.push({
+        code: 'RIG_PATH_OUTSIDE_PUBLIC',
+        packId: id,
+        message: `Rig path for pack "${id}" escapes public/: ${rigRelPath}`,
+      });
+      continue;
+    }
 
     if (!fs.existsSync(rigPath)) {
       if (assetBaseRel.startsWith('characters/') && !hasPublicCharacters) {
@@ -204,7 +237,15 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
       if (seenSrc.has(cleanSrc)) continue;
       seenSrc.add(cleanSrc);
 
-      const assetPath = path.join(publicDir, cleanSrc.replace(/^\.\//, ''));
+      const assetPath = path.resolve(publicDir, cleanSrc.replace(/^\.\//, ''));
+      if (!isContainedInPublicDir(publicDir, publicDirReal, assetPath)) {
+        errors.push({
+          code: 'PART_PATH_OUTSIDE_PUBLIC',
+          packId: id,
+          message: `Part path in pack "${id}" escapes public/: ${rawSrc}`,
+        });
+        continue;
+      }
       if (!fs.existsSync(assetPath)) {
         errors.push({
           code: 'MISSING_PART_FILE',

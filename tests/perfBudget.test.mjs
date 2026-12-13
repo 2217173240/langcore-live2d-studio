@@ -144,6 +144,22 @@ test('part exceeding 2048px (2049x100) causes hard fail', () => {
   });
 });
 
+test('tall part exceeding 2048px (100x2049) causes hard fail', () => {
+  withTempFixture((rootDir) => {
+    addPack(rootDir, 'oversized-tall', {
+      assetBase: './model',
+      parts: [{ name: 'tall.png', width: 100, height: 2049 }],
+    });
+
+    const result = evaluatePerfBudget(rootDir, {
+      ...DEFAULT_PERF_BUDGET_CONFIG,
+      PACK_BASELINES: {},
+    });
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((e) => e.code === 'PART_DIM_EXCEEDED'));
+  });
+});
+
 test('pack VRAM > 48 MiB and <= 128 MiB warns without failing', () => {
   withTempFixture((rootDir) => {
     // 3 parts of 2048x2048 => 3 * 21.33 MiB = 64.00 MiB (> 48 MiB, <= 128 MiB)
@@ -286,5 +302,80 @@ test('valid .webp part in rig.json is not banned and passes cleanly', () => {
     assert.equal(result.errors.length, 0);
     assert.equal(result.warnings.length, 0);
     assert.equal(result.packs[0].skippedNonPngCount, 1);
+  });
+});
+
+test('escaping part.src (../outside.png) causes hard fail', () => {
+  withTempFixture((rootDir) => {
+    writeFile(rootDir, 'outside.png', makePngHeader(128, 128));
+    addPack(rootDir, 'escape-part', {
+      assetBase: './model',
+      parts: [{ id: 'escape', src: '../outside.png', missing: true }],
+    });
+
+    const result = evaluatePerfBudget(rootDir, {
+      ...DEFAULT_PERF_BUDGET_CONFIG,
+      PACK_BASELINES: {},
+    });
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((e) => e.code === 'PART_PATH_OUTSIDE_PUBLIC'));
+  });
+});
+
+test('escaping assetBase (../outside) causes hard fail', () => {
+  withTempFixture((rootDir) => {
+    writeFile(
+      rootDir,
+      'outside/rig.json',
+      JSON.stringify({ schema: 2, parts: [] }, null, 2)
+    );
+    writeFile(
+      rootDir,
+      'src/characters/escape-base/pack.json',
+      JSON.stringify({ id: 'escape-base', assetBase: '../outside', license: 'MIT' }, null, 2)
+    );
+
+    const result = evaluatePerfBudget(rootDir, {
+      ...DEFAULT_PERF_BUDGET_CONFIG,
+      PACK_BASELINES: {},
+    });
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((e) => e.code === 'RIG_PATH_OUTSIDE_PUBLIC'));
+  });
+});
+
+test('symlinked part or rig escaping public/ causes hard fail via realpath containment', () => {
+  withTempFixture((rootDir) => {
+    writeFile(rootDir, 'outside.png', makePngHeader(128, 128));
+    writeFile(
+      rootDir,
+      'outside-rig/rig.json',
+      JSON.stringify({ schema: 2, parts: [] }, null, 2)
+    );
+
+    addPack(rootDir, 'symlink-part', {
+      assetBase: './model',
+      parts: [{ name: 'link.png', missing: true }],
+    });
+    const partLinkPath = path.join(rootDir, 'public', 'model', 'parts', 'link.png');
+    fs.mkdirSync(path.dirname(partLinkPath), { recursive: true });
+    fs.symlinkSync(path.join(rootDir, 'outside.png'), partLinkPath);
+
+    writeFile(
+      rootDir,
+      'src/characters/symlink-rig/pack.json',
+      JSON.stringify({ id: 'symlink-rig', assetBase: './characters/symlink-rig', license: 'MIT' }, null, 2)
+    );
+    const rigLinkPath = path.join(rootDir, 'public', 'characters', 'symlink-rig', 'rig.json');
+    fs.mkdirSync(path.dirname(rigLinkPath), { recursive: true });
+    fs.symlinkSync(path.join(rootDir, 'outside-rig', 'rig.json'), rigLinkPath);
+
+    const result = evaluatePerfBudget(rootDir, {
+      ...DEFAULT_PERF_BUDGET_CONFIG,
+      PACK_BASELINES: {},
+    });
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((e) => e.code === 'PART_PATH_OUTSIDE_PUBLIC' && e.packId === 'symlink-part'));
+    assert.ok(result.errors.some((e) => e.code === 'RIG_PATH_OUTSIDE_PUBLIC' && e.packId === 'symlink-rig'));
   });
 });
