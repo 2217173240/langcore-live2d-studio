@@ -243,6 +243,13 @@ function resolveInsideDist(distDirAbs, relSrc) {
   if (absPath !== distDirAbs && !absPath.startsWith(distDirAbs + path.sep)) {
     throw new Error(`Asset path escapes dist root: "${relSrc}"`);
   }
+  if (fs.existsSync(absPath)) {
+    const distReal = fs.realpathSync(distDirAbs);
+    const targetReal = fs.realpathSync(absPath);
+    if (targetReal !== distReal && !targetReal.startsWith(distReal + path.sep)) {
+      throw new Error(`Asset path escapes dist root via symlink: "${relSrc}"`);
+    }
+  }
   return { relPath: cleaned.split(path.sep).join('/'), absPath };
 }
 
@@ -545,7 +552,8 @@ export async function optimizeDist(options = {}) {
       const parts = Array.isArray(diskRig.parts) ? diskRig.parts : [];
       for (const part of parts) {
         if (!isLocalAssetSrc(part?.src)) continue;
-        const { absPath } = resolveInsideDist(distDirAbs, part.src);
+        const cleanSrc = part.src.trim().split(/[?#]/, 1)[0];
+        const { absPath } = resolveInsideDist(distDirAbs, cleanSrc);
         let st;
         try {
           st = fs.statSync(absPath);
