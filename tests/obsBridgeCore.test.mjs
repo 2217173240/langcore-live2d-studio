@@ -351,7 +351,10 @@ test('encodeParamValues / decodeParamValues round-trip cleanly with quantization
   src.ParamEyeBallDiffX = -0.34567;
   src.ParamEyeBallDiffY = 0.12344;
   src.ParamMouthOpenY = 0.88888;
+  src.ParamMouthTongueOut = 0.65432;
   src.ParamHairFront = -0.45678;
+
+  assert.ok(OBS_PARAM_ORDER.includes('ParamMouthTongueOut'));
 
   const buf = [];
   const encoded = encodeParamValues(src, buf);
@@ -366,6 +369,7 @@ test('encodeParamValues / decodeParamValues round-trip cleanly with quantization
   assert.equal(decoded.ParamEyeBallDiffX, -0.3457);
   assert.equal(decoded.ParamEyeBallDiffY, 0.1234);
   assert.equal(decoded.ParamMouthOpenY, 0.8889);
+  assert.equal(decoded.ParamMouthTongueOut, 0.6543);
   assert.equal(decoded.ParamHairFront, -0.4568);
 
   // Dirty check detects subtle changes & skips identical frames
@@ -381,6 +385,7 @@ test('encodeParamValues / decodeParamValues round-trip cleanly with quantization
   assert.equal(partial.ParamEyeLOpen, 1);
   assert.equal(partial.ParamEyeBallDiffX, 0);
   assert.equal(partial.ParamEyeBallDiffY, 0);
+  assert.equal(partial.ParamMouthTongueOut, 0);
 });
 
 test('resolveObsViewLock and buildObsTransparentUrl support live follow & explicit lock', async () => {

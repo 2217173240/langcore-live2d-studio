@@ -1400,3 +1400,59 @@ test('mapIphoneBodyPosition and IPhoneVtsTracker.step align 6DoF X/Y/Z with VTS 
   assert.equal(tracker.calibration.posY, 2.5);
   assert.equal(tracker.calibration.posZ, -3.2);
 });
+
+test('IPhoneVtsTracker maps ARKit tongueOut with deadzone, mouth-open coupling, and mirror invariance while WebcamFaceTracker leaves it untouched', () => {
+  function runIphoneTongue(tongueOut, mirror, jawOpen = 0) {
+    const tracker = new IPhoneVtsTracker();
+    tracker.status = { ...tracker.getStatus(), connected: true, receiving: true };
+    tracker.lastPacketMs = performance.now();
+    tracker.latestPacket = {
+      timestamp: Date.now(),
+      hotkey: -1,
+      faceFound: true,
+      rotation: { x: 0, y: 0, z: 0 },
+      position: { x: 0, y: 0, z: 0 },
+      eyeLeft: { x: 0, y: 0, z: 0 },
+      eyeRight: { x: 0, y: 0, z: 0 },
+      blendShapes: { jawOpen, tongueOut },
+      pps: 60,
+    };
+    const cfg = createDefaultTrackingConfig({
+      mode: 'webcam',
+      mirror,
+      mouthSensitivity: 1,
+    });
+    return tracker.step(cfg);
+  }
+
+  // Below deadzone: stays 0 with no mouth-open coupling
+  const quiet = runIphoneTongue(0.05, true);
+  assert.equal(quiet.params.ParamMouthTongueOut, 0);
+  assert.equal(quiet.params.ParamMouthOpenY, 0);
+
+  // Active tongueOut: drives ParamMouthTongueOut symmetrically across mirror toggle and opens mouth slightly
+  const mirrored = runIphoneTongue(0.85, true, 0);
+  const direct = runIphoneTongue(0.85, false, 0);
+  assert.ok(mirrored.params.ParamMouthTongueOut > 0.9, `expected strong tongueOut, got ${mirrored.params.ParamMouthTongueOut}`);
+  assert.equal(mirrored.params.ParamMouthTongueOut, direct.params.ParamMouthTongueOut);
+  assert.ok(mirrored.params.ParamMouthOpenY >= 0.28, `expected subtle mouth-open coupling, got ${mirrored.params.ParamMouthOpenY}`);
+
+  // Wide jawOpen is never reduced by tongue coupling
+  const wideOpen = runIphoneTongue(0.85, true, 0.8);
+  assert.ok(wideOpen.params.ParamMouthOpenY > 0.9);
+
+  // WebcamFaceTracker does not clobber ParamMouthTongueOut (MediaPipe omits tongueOut)
+  const webcam = new WebcamFaceTracker();
+  webcam.running = true;
+  webcam.video = { readyState: 4, currentTime: 2.0 };
+  webcam.landmarker = {
+    detectForVideo: () => ({
+      faceLandmarks: [[{ x: 0.5, y: 0.5, z: 0 }]],
+      faceBlendshapes: [{ categories: [{ categoryName: 'jawOpen', score: 0.2 }] }],
+      facialTransformationMatrixes: [{ rows: 4, columns: 4, data: buildColumnMajorTransform(0, 0, 0) }],
+    }),
+  };
+  const webcamFrame = webcam.step(createDefaultTrackingConfig({ mode: 'webcam', mirror: true }));
+  assert.ok(webcamFrame.params);
+  assert.equal('ParamMouthTongueOut' in webcamFrame.params, false);
+});

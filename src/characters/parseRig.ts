@@ -15,6 +15,7 @@ import {
   type PartZShiftByAngleX,
   type RigHead9AxisConfig,
 } from '../engine/head9Axis.ts';
+import { normalizeTongueManifestOpacity } from '../engine/tongueOut.ts';
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -754,7 +755,7 @@ export function parseRigManifest(
       src,
       bounds,
       visible: entry.visible !== false,
-      opacity: normalizeManifestPartOpacity(id, entry.opacity),
+      opacity: normalizeTongueManifestOpacity(id, normalizeManifestPartOpacity(id, entry.opacity)),
     };
     if (typeof entry.clipBy === 'string' && entry.clipBy.length > 0) {
       meta.clipBy = entry.clipBy;

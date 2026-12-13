@@ -7,6 +7,7 @@ import type {
   TrackingTelemetry,
 } from '../types/live2d.ts';
 import { OneEuroFilter } from './bezierWarp.ts';
+import { coupleMouthOpenWithTongueOut, mapIphoneTongueOut } from './tongueOut.ts';
 import { computeArkitMouthCheekParams } from './arkitMouthCheek.ts';
 
 export interface IPhoneEyeVector {
@@ -749,7 +750,8 @@ export class IPhoneVtsTracker {
       mouthSensitivity: mouthSens,
       mirror: config.mirror,
     });
-    const mouthOpenY = mouthCheek.mouthOpenY;
+    const tongueOut = mapIphoneTongueOut(bs.tongueOut ?? 0, mouthSens);
+    const mouthOpenY = coupleMouthOpenWithTongueOut(mouthCheek.mouthOpenY, tongueOut);
 
     const target: Partial<ParamValues> = {
       ParamAngleX: yawDeg,
@@ -775,13 +777,14 @@ export class IPhoneVtsTracker {
       ParamBrowRAngle: config.mirror ? rawBrowRAngle : rawBrowLAngle,
       ParamBrowLForm: config.mirror ? rawBrowLForm : rawBrowRForm,
       ParamBrowRForm: config.mirror ? rawBrowRForm : rawBrowLForm,
-      ParamMouthOpenY: mouthCheek.mouthOpenY,
+      ParamMouthOpenY: mouthOpenY,
       ParamMouthForm: mouthCheek.mouthForm,
       ParamMouthFunnel: mouthCheek.mouthFunnel,
       ParamMouthPucker: mouthCheek.mouthPucker,
       ParamMouthX: mouthCheek.mouthX,
       ParamCheekPuff: mouthCheek.cheekPuff,
       ParamCheek: mouthCheek.cheek,
+      ParamMouthTongueOut: tongueOut,
     };
 
     const baseMinCutoff = 0.85 + (1 - config.smoothing) * 4.2;

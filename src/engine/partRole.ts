@@ -1,3 +1,5 @@
+import { isTongueOutPartId } from './tongueOut.ts';
+
 /**
  * Pure part-role classification and head-attachment eligibility shared by the manifest parser
  * (`parseRig.ts`) and the WebGL2 renderer (`webglRenderer.ts`).
@@ -54,6 +56,7 @@ export const PartRole = {
   MOUTH_CAVITY: 40,
   MOUTH_TEETH: 41,
   MOUTH_TONGUE: 42,
+  MOUTH_TONGUE_OUT: 53,
   MOUTH_GENERIC: 43,
   HAIR_SIDE: 44,
   HAIR_BANGS: 45,
@@ -194,6 +197,7 @@ export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group'>): {
     if (id.startsWith('mouth_teeth')) {
       return { role: PartRole.MOUTH_TEETH, sideSign: 0, isExactId: id === 'mouth_teeth' };
     }
+    if (isTongueOutPartId(id)) return { role: PartRole.MOUTH_TONGUE_OUT, sideSign: 0, isExactId: id === 'mouth_tongue_out' };
     if (id.startsWith('mouth_tongue')) {
       return { role: PartRole.MOUTH_TONGUE, sideSign: 0, isExactId: id === 'mouth_tongue' };
     }
@@ -409,6 +413,7 @@ export function isHeadAttachedRole(role: PartRole): boolean {
     case PartRole.MOUTH_POUT:
     case PartRole.MOUTH_CAVITY:
     case PartRole.MOUTH_TEETH:
+    case PartRole.MOUTH_TONGUE_OUT:
     case PartRole.MOUTH_TONGUE:
     case PartRole.MOUTH_GENERIC:
     case PartRole.HAIR_SIDE:
