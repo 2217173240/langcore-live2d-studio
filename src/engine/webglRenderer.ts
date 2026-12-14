@@ -961,7 +961,7 @@ void main() {
   if (u_ledGlow > 0.001 || u_sparkleBoost > 0.001 || u_cheekBlush > 0.001) {
     vec3 rgb = clamp(c.rgb / c.a, 0.0, 1.0);
 
-    // Cybernetic cat-ear cyan/neon-lime LED emissive glow
+    // Optional emissive ear/headgear cyan/neon-lime LED glow
     if (u_ledGlow > 0.001) {
       float cyanMask = smoothstep(0.34, 0.85, rgb.b) * smoothstep(0.24, 0.75, rgb.g);
       float limeMask = smoothstep(0.42, 0.85, rgb.g) * (1.0 - smoothstep(0.35, 0.75, rgb.r * 0.5));
@@ -970,7 +970,7 @@ void main() {
       rgb = min(rgb, vec3(1.0));
     }
 
-    // Glossy Eye Jelly, Iris Glow & LangCore Starry specular boost
+    // Glossy eye jelly, iris glow & starry highlight specular boost
     if (u_sparkleBoost > 0.001) {
       rgb = min(vec3(1.0), rgb * (1.0 + u_sparkleBoost * 0.32));
     }
@@ -1193,8 +1193,8 @@ function computeUnifiedAnchors(
   const neckBase0X = manifest.neckPivot[0];
   const neckBase0Y = manifest.neckPivot[1];
 
-  // Unified Whale Tail Spine across all whale_tail* segments (0.00px seam!)
-  const tailParts = parts.filter((p) => p.role === PartRole.WHALE_TAIL);
+  // Unified articulated tail spine across all tail* / legacy whale_tail* segments
+  const tailParts = parts.filter((p) => p.role === PartRole.TAIL);
   let tailSpine: TailSpineMetrics = {
     rootX: W * 0.5,
     rootY: H * 0.7,
@@ -1206,6 +1206,8 @@ function computeUnifiedAnchors(
   };
   if (tailParts.length > 0) {
     const rootPart =
+      partMap.get('tail') ??
+      partMap.get('tail_base') ??
       partMap.get('whale_tail') ??
       partMap.get('whale_tail_base') ??
       tailParts[0];
@@ -1384,7 +1386,7 @@ export class Live2DWebGLRenderer {
   private hitPixel = new Uint8Array(4);
 
   // Hoisted frame-constant kinematics (computed ONCE per frame — zero closures!)
-  // Only the bundled LangCore and AI Girls rigs use this shoulder model.
+  // Activated only for rigs that opt into `faceTurn` shoulder kinematics.
   private neckJoin?: readonly [number,number];
   private readonly skull = new SkullSurface();
   private skullRole = PartRole.FACE_BASE as PartRole;
@@ -1959,7 +1961,7 @@ export class Live2DWebGLRenderer {
           isBowHead: meta.id.startsWith('bow_head_'),
           isNeckSubPart: meta.id.includes('neck'),
           isIrisGlow: meta.id.includes('iris_glow'),
-          isTailGlow: meta.id.includes('whale_tail_glow'),
+          isTailGlow: classified.role === PartRole.TAIL && meta.id.includes('glow'),
           isSkirtPanel: meta.id.startsWith('skirt_panel_'),
           isSkirtRibbon: meta.id.startsWith('skirt_ribbon_'),
           isBackLayer: meta.id.endsWith('_back'),
@@ -3094,7 +3096,7 @@ export class Live2DWebGLRenderer {
       opacity *= Math.max(0.15, this.fOpenAlpha) * computeMouthPressOpacityScale(mouthPress);
     }
 
-    // STRICT: Only LangCore's cybernetic cat ears trigger LED glow (Dafeiyu head_fin_L/R never do)
+    // Only `PartRole.CAT_EAR` triggers LED glow (`PartRole.HEAD_FIN` stays untinted).
     if (role === PartRole.CAT_EAR) {
       ledGlow = Math.max(0, (p.ParamCatEarGlow - 0.45) * 0.95);
     }
@@ -3284,8 +3286,8 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.CLOTH_SWAY: {
-          // Ride the EXACT unified 4x4 Bezier skirt cloth field so panels, gold trim,
-          // petticoats, apron, frills, and whale badge stay 100% locked with zero sliding!
+          // Ride the EXACT unified 4x4 Bezier skirt cloth field so panels, trim,
+          // petticoats, apron, frills, and skirt badges stay 100% locked with zero sliding!
           if (anchors.hasSkirtBounds) {
             const su = Math.max(0, Math.min(1, (bx0 - anchors.skirtX) / anchors.skirtW));
             const sv = Math.max(0, Math.min(1, (by0 - anchors.skirtY) / anchors.skirtH));
@@ -3376,7 +3378,7 @@ export class Live2DWebGLRenderer {
           y = this.tmpY;
           break;
         }
-        case PartRole.WHALE_TAIL: {
+        case PartRole.TAIL: {
           // Continuous 3-stage S-wave along the shared tail spine across base/mid_1/mid_2/fin_L/fin_R/glow
           // (exact continuity at every overlapping pixel — zero seam, zero glow drift!)
           const proj =
@@ -4068,7 +4070,7 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.PROP_HEAD: {
-          // Head-mounted props (e.g. defensive-coding iron basin helmet) follow head tilt & bounce cleanly
+          // Head-mounted props follow head tilt & bounce cleanly
           y -= p.ParamCatEarBounce * 5.2;
           this.rotate2DInPlace(x, y, rootX, rootY, p.ParamAhoge * 0.045);
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, 0.92, 0.94, 0.06);
@@ -4077,7 +4079,7 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.PROP_HAND: {
-          // Held props (steaming rice bowl, stainless-steel rice basin) follow arm sway + breathing bob
+          // Hand-held props follow arm sway + breathing bob
           const isRightHand = rootX < this.fHeadBase0X;
           const armSwing = isRightHand ? p.ParamArmR : p.ParamArmL;
           const bob = Math.sin(timeSec * 2.2 + part.hashPhase * 3.1) * 3.4 - this.fBreath * 3.2;
@@ -4089,7 +4091,7 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.PROP_FLOAT: {
-          // Floating meme badges & plushie (Server Busy, DeepThink, Blue Whale plushie)
+          // Floating props/badges gently bob and drift with head angle
           const bob = Math.sin(timeSec * 2.4 + part.hashPhase * 4.2) * 5.2;
           const drift = Math.cos(timeSec * 1.6 + part.hashPhase * 2.8) * 2.4;
           const tilt = Math.sin(timeSec * 1.9 + part.hashPhase * 3.5) * 0.042 + (this.fAzRad * 0.25);
