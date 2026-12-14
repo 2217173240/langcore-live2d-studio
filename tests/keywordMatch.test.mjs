@@ -24,6 +24,9 @@ test('matchesKeywordQuery matches unspaced CJK+Latin/digit and symbolic-edge spe
   assert.equal(matchesKeywordQuery('这是2.5D模型', ['2.5D']), true);
   assert.equal(matchesKeywordQuery('看看v2版本', ['v2']), true);
   assert.equal(matchesKeywordQuery('学习C++代码', ['c++']), true);
+  assert.equal(matchesKeywordQuery('천사가 왔어', ['천사']), true);
+  assert.equal(matchesKeywordQuery('윙크해줘', ['윙크']), true);
+  assert.equal(matchesKeywordQuery('Ame로 변신', ['ame']), true);
 });
 
 test('matchesKeywordQuery matches standalone Latin/ASCII tokens case-insensitively and after NFKC normalization', () => {

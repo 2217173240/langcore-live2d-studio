@@ -37,6 +37,9 @@ interface SpeechDict {
   idle: string;
   unsupported: string;
   configMissing: string;
+  voiceCommand: string;
+  voiceListening: string;
+  voiceCommandTitle: string;
 }
 
 const DICT: Record<Locale, SpeechDict> = {
@@ -73,6 +76,9 @@ const DICT: Record<Locale, SpeechDict> = {
     idle: '待命',
     unsupported: '当前浏览器不支持语音合成',
     configMissing: '请先填写云端接口地址与 API Key',
+    voiceCommand: '语音指令',
+    voiceListening: '正在听语音指令…',
+    voiceCommandTitle: '可选浏览器语音指令（开启后由浏览器语音服务识别关键词触发动作/变身）',
   },
   'zh-TW': {
     tab: '說話',
@@ -107,6 +113,9 @@ const DICT: Record<Locale, SpeechDict> = {
     idle: '待命',
     unsupported: '目前瀏覽器不支援語音合成',
     configMissing: '請先填寫雲端介面位址與 API Key',
+    voiceCommand: '語音指令',
+    voiceListening: '正在聆聽語音指令…',
+    voiceCommandTitle: '可選瀏覽器語音指令（開啟後由瀏覽器語音服務辨識關鍵詞觸發動作／變身）',
   },
   en: {
     tab: 'Speak',
@@ -141,6 +150,9 @@ const DICT: Record<Locale, SpeechDict> = {
     idle: 'Idle',
     unsupported: 'Speech synthesis is not supported in this browser',
     configMissing: 'Fill in the cloud endpoint and API key first',
+    voiceCommand: 'Voice',
+    voiceListening: 'Listening…',
+    voiceCommandTitle: 'Opt-in browser voice command (may send audio to browser speech service)',
   },
   ja: {
     tab: '話す',
@@ -175,6 +187,9 @@ const DICT: Record<Locale, SpeechDict> = {
     idle: '待機中',
     unsupported: 'このブラウザは音声合成に対応していません',
     configMissing: '先にエンドポイントと API キーを入力してください',
+    voiceCommand: '音声コマンド',
+    voiceListening: '音声コマンドを聞き取り中…',
+    voiceCommandTitle: '任意のブラウザ音声コマンド（有効時はブラウザの音声認識サービスへ音声が送信される場合があります）',
   },
   ko: {
     tab: '말하기',
@@ -209,6 +224,9 @@ const DICT: Record<Locale, SpeechDict> = {
     idle: '대기 중',
     unsupported: '이 브라우저는 음성 합성을 지원하지 않습니다',
     configMissing: '먼저 클라우드 엔드포인트와 API 키를 입력하세요',
+    voiceCommand: '음성 명령',
+    voiceListening: '음성 명령 듣는 중…',
+    voiceCommandTitle: '선택형 브라우저 음성 명령(활성화 시 브라우저 음성 인식 서비스로 오디오가 전송될 수 있습니다)',
   },
 };
 
@@ -632,7 +650,16 @@ export const SpeechPanel: React.FC = () => {
       | undefined;
     if (!Ctor) return;
     const rec = new Ctor();
-    rec.lang = locale === 'ja' ? 'ja-JP' : locale === 'ko' ? 'ko-KR' : locale === 'en' ? 'en-US' : 'zh-CN';
+    rec.lang =
+      locale === 'ja'
+        ? 'ja-JP'
+        : locale === 'ko'
+          ? 'ko-KR'
+          : locale === 'en'
+            ? 'en-US'
+            : locale === 'zh-TW'
+              ? 'zh-TW'
+              : 'zh-CN';
     rec.continuous = true;
     rec.interimResults = false;
     rec.onresult = (ev) => {
@@ -653,7 +680,12 @@ export const SpeechPanel: React.FC = () => {
     };
     recognitionRef.current = rec;
     setVoiceListening(true);
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      recognitionRef.current = null;
+      setVoiceListening(false);
+    }
   };
 
   const speechRecAvailable =
@@ -731,18 +763,14 @@ export const SpeechPanel: React.FC = () => {
               style={{ color: 'var(--md-sys-color-primary)' }}
               aria-live="polite"
             >
-              {lastHeard || (locale === 'en' ? 'Listening…' : '正在听语音指令…')}
+              {lastHeard || d.voiceListening}
             </p>
           ) : null}
           {speechRecAvailable && (
             <button
               type="button"
               onClick={handleToggleVoiceCommand}
-              title={
-                locale === 'en'
-                  ? 'Opt-in browser voice command (may send audio to browser speech service)'
-                  : '可选浏览器语音指令（开启后由浏览器语音服务识别关键词触发动作/变身）'
-              }
+              title={d.voiceCommandTitle}
               className="md3-interactive h-8 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 cursor-pointer shrink-0"
               style={{
                 background: voiceListening
@@ -755,7 +783,7 @@ export const SpeechPanel: React.FC = () => {
               }}
             >
               {voiceListening ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-              <span>{locale === 'en' ? 'Voice' : '语音指令'}</span>
+              <span>{d.voiceCommand}</span>
             </button>
           )}
           <button
