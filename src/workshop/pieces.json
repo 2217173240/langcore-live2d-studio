@@ -496,5 +496,37 @@
       "ja": "43 パーツ・iPhone 顔トラッキング",
       "ko": "43개 파츠 · iPhone 얼굴 추적"
     }
+  },
+  {
+    "id": "chenxiang256-ayanami",
+    "platform": "github",
+    "cover": "chenxiang256-ayanami.png",
+    "coverRatio": 1.6,
+    "href": "https://github.com/chenxiang256/ayanami-live2d-pkg",
+    "author": "@chenxiang256",
+    "date": "2026-12-14",
+    "title": {
+      "zh-CN": "凌波丽 · 粗花呢短外套（39 层）",
+      "zh-TW": "綾波零 · 粗花呢短外套（39 層）",
+      "en": "Rei Ayanami · Tweed jacket (39 layers)",
+      "ja": "綾波レイ・ツイードジャケット（39レイヤー）",
+      "ko": "아야나미 레이 · 트위드 재킷 (39개 레이어)"
+    }
+  },
+  {
+    "id": "vivianhaydon-lily",
+    "platform": "github",
+    "cover": "vivianhaydon-lily.png",
+    "coverRatio": 2,
+    "href": "https://github.com/vivianhaydon/lily-live2d",
+    "author": "@vivianhaydon",
+    "date": "2026-12-14",
+    "title": {
+      "zh-CN": "莉莉 · 柯基调酒师（38 层）",
+      "zh-TW": "莉莉 · 柯基調酒師（38 層）",
+      "en": "Lily · Corgi bartender (38 layers)",
+      "ja": "リリー・コーギーのバーテンダー（38レイヤー）",
+      "ko": "릴리 · 코기 바텐더 (38개 레이어)"
+    }
   }
 ]
