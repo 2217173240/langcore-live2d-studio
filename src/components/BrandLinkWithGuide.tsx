@@ -11,6 +11,9 @@ export function useOnlineCount(): number | null {
   const [count, setCount] = useState<number | null>(null);
 
   useEffect(() => {
+    const obs = new URLSearchParams(window.location.search).get('obs');
+    if (obs === '1' || obs === 'true') return;
+
     const id = getOrCreatePresenceId();
     const HEARTBEAT_MS = 90_000;
     const MIN_RESUME_GAP_MS = 20_000;
