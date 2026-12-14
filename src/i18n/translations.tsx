@@ -404,6 +404,7 @@ export interface TranslationDict {
   miniStageStageDesc: string;
   miniStageLimitNote: string;
   miniStageRecall: string;
+  miniStageBgStage: string;
   miniStageBgTheme: string;
   miniStageBgDark: string;
   miniStageBgChroma: string;
@@ -772,6 +773,7 @@ const ZH_CN: TranslationDict = {
   miniStageStageDesc: '主画布已暂停渲染以节省显卡占用，左侧表情、面捕、语音和右侧参数面板仍可实时同步控制小窗。',
   miniStageLimitNote: '浏览器置顶小窗带系统标题栏、矩形不透明，不支持鼠标穿透或预设屏幕坐标；关闭当前标签页会同时关闭小窗。',
   miniStageRecall: '召回主舞台',
+  miniStageBgStage: '同步舞台',
   miniStageBgTheme: '随主题',
   miniStageBgDark: '暗夜',
   miniStageBgChroma: '绿幕',
@@ -1210,6 +1212,7 @@ const ZH_TW: TranslationDict = {
   miniStageStageDesc: '主畫布已暫停算圖以節省顯示卡資源，左側表情、面捕、語音與右側參數面板仍可即時同步控制小窗。',
   miniStageLimitNote: '瀏覽器置頂小窗帶有系統標題列、矩形不透明，不支援滑鼠穿透或指定螢幕座標；關閉目前分頁將同時關閉小窗。',
   miniStageRecall: '召回主舞台',
+  miniStageBgStage: '同步舞台',
   miniStageBgTheme: '隨主題',
   miniStageBgDark: '暗夜',
   miniStageBgChroma: '綠幕',
@@ -1648,6 +1651,7 @@ const EN: TranslationDict = {
   miniStageStageDesc: 'Main stage rendering is paused to save GPU. Expressions, face tracking, speech, and sliders still sync to the Mini Stage live.',
   miniStageLimitNote: 'Browser PiP windows use a standard opaque title bar and do not support click-through or preset screen coordinates. Closing this tab will also close the Mini Stage.',
   miniStageRecall: 'Recall to Studio',
+  miniStageBgStage: 'Stage',
   miniStageBgTheme: 'Theme',
   miniStageBgDark: 'Dark',
   miniStageBgChroma: 'Chroma',
@@ -2086,6 +2090,7 @@ const JA: TranslationDict = {
   miniStageStageDesc: 'GPU 負荷軽減のためメイン描画を一時停止しています。表情・トラッキング・音声・パラメータは小窓へリアルタイム同期されます。',
   miniStageLimitNote: 'ブラウザ仕様により標準タイトルバー付きの不透明な矩形ウィンドウとなり、クリックスルーや座標指定には非対応です。このタブを閉じると小窓も閉じます。',
   miniStageRecall: 'スタジオに戻す',
+  miniStageBgStage: 'ステージ',
   miniStageBgTheme: 'テーマ',
   miniStageBgDark: 'ダーク',
   miniStageBgChroma: 'クロマ',
@@ -2524,6 +2529,7 @@ const KO: TranslationDict = {
   miniStageStageDesc: 'GPU 절약을 위해 메인 캔버스 렌더링이 일시 중지되었습니다. 표정·트래킹·음성·슬라이더가 소창에 실시간 동기화됩니다.',
   miniStageLimitNote: '브라우저 PiP 창은 시스템 제목 표시줄이 있는 불투명 사각형이며 클릭 투과나 초기 좌표 지정이 불가합니다. 현재 탭을 닫으면 소창도 함께 닫힙니다.',
   miniStageRecall: '스튜디오로 복귀',
+  miniStageBgStage: '스테이지',
   miniStageBgTheme: '테마',
   miniStageBgDark: '다크',
   miniStageBgChroma: '크로마',
