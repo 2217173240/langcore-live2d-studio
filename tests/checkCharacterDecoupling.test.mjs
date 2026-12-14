@@ -4,8 +4,6 @@ import test from 'node:test';
 import {
   checkPackReferentialIntegrity,
   checkSourceText,
-  isTypeOnlyImportClause,
-  stripCommentsPreservingLines,
 } from '../scripts/check-character-decoupling.mjs';
 
 const REPO_ROOT = '/virtual-repo';
@@ -35,28 +33,6 @@ function checkSrc(src, relPath = 'src/components/sample.ts') {
   });
 }
 
-test('stripCommentsPreservingLines strips // and /* */ while preserving strings and exact line numbers', () => {
-  const src = [
-    "const url = 'https://example.com/*not-a-comment*/'; // trailing comment",
-    'const escaped = "quote \\" // still string";',
-    'const tpl = `line1 // keep',
-    '/* also keep */ \\` still tpl`;',
-    '/* block comment',
-    "   import '../characters/registry';",
-    '*/',
-    'const ok = 1;',
-  ].join('\n');
-
-  const clean = stripCommentsPreservingLines(src);
-  assert.equal(clean.split('\n').length, src.split('\n').length);
-  assert.match(clean, /https:\/\/example\.com\/\*not-a-comment\*\//);
-  assert.match(clean, /still string/);
-  assert.match(clean, /\/\* also keep \*\//);
-  assert.doesNotMatch(clean, /trailing comment/);
-  assert.doesNotMatch(clean, /\.\.\/characters\/registry/);
-  assert.equal(clean.split('\n')[7], 'const ok = 1;');
-});
-
 test('comments mentioning character packs or ../characters/ never false-positive', () => {
   const src = [
     "// Example: import { findCharacterPack } from '../characters/registry';",
@@ -70,7 +46,47 @@ test('comments mentioning character packs or ../characters/ never false-positive
   assert.deepEqual(checkSrc(src), []);
 });
 
-test('engine allows strictly type-only imports from characters/types across single and multiple lines', () => {
+test('regex literals and nested template backticks neither bypass nor false-positive', () => {
+  // Regex ending in \// must not swallow the rest of the line as a // comment
+  const slashSlashBypass = "const u = /^https?:\\/\\//.test(x) ? 'langcore' : '';";
+  assert.ok(checkSrc(slashSlashBypass).length > 0);
+  assert.ok(checkEngine(slashSlashBypass).length > 0);
+
+  // Regex containing /* must not swallow the rest of the file as a /* comment
+  const slashStarBypass = [
+    'const re = /^\\/*/;',
+    "const leaked = 'dafeiyu';",
+  ].join('\n');
+  assert.ok(checkSrc(slashStarBypass).length > 0);
+  assert.ok(checkEngine(slashStarBypass).length > 0);
+
+  // Regex containing quotes/backticks must not invert string-vs-comment state
+  const quoteInRegexClean = [
+    'const q = /[`\']/;',
+    "// comment mentioning 'langcore' and '../characters/registry'",
+    'export const ok = q.test("hello");',
+  ].join('\n');
+  assert.deepEqual(checkSrc(quoteInRegexClean), []);
+  assert.deepEqual(checkEngine(quoteInRegexClean), []);
+
+  // Nested template backticks with // inside interpolation must not invert state or bypass
+  const nestedTemplateClean = [
+    "const s = `a ${cond ? `//` : 'x'}`;",
+    "// comment mentioning 'sori' and '../characters/registry'",
+  ].join('\n');
+  assert.deepEqual(checkSrc(nestedTemplateClean), []);
+  assert.deepEqual(checkEngine(nestedTemplateClean), []);
+
+  const nestedTemplateViolation = "const s = `a ${cond ? `//` : 'langcore'}`;";
+  assert.ok(checkSrc(nestedTemplateViolation).length > 0);
+  assert.ok(checkEngine(nestedTemplateViolation).length > 0);
+
+  // Mismatched quotes inside strings/prose must not false-positive
+  const mismatchedQuotes = 'const s = "\'sori\\"";';
+  assert.deepEqual(checkSrc(mismatchedQuotes), []);
+});
+
+test('engine allows strictly type-only imports and import() type references from characters/types', () => {
   const validCases = [
     "import type { RigCapabilities } from '../characters/types';",
     "import type { RigCapabilities, EyeGazeConfig } from '../characters/types.ts';",
@@ -80,6 +96,8 @@ test('engine allows strictly type-only imports from characters/types across sing
     "import type * as CharacterTypes from '../characters/types';",
     "import { foo } from './foo';\nimport type { RigCapabilities } from '../characters/types';",
     "export const version = 1\nimport type { RigCapabilities } from '../characters/types'",
+    "type Caps = import('../characters/types').RigCapabilities;",
+    "type Caps2 = import('../characters/types.ts').RigCapabilities;",
   ];
 
   for (const src of validCases) {
@@ -93,9 +111,16 @@ test('engine allows strictly type-only imports from characters/types across sing
     ),
     []
   );
+  assert.deepEqual(
+    checkEngine(
+      "type Caps = import('../../characters/types').RigCapabilities;",
+      'src/engine/sub/deep.ts'
+    ),
+    []
+  );
 });
 
-test('engine rejects multi-line runtime imports, deep relative paths, bare imports, dynamic import(), require(), exports, and value imports of types', () => {
+test('engine rejects runtime imports, normalized traversal paths, globs, import=, dynamic import(), require(), exports, and value imports of types', () => {
   const invalidCases = [
     [
       'multi-line runtime import from registry',
@@ -106,6 +131,21 @@ test('engine rejects multi-line runtime imports, deep relative paths, bare impor
       'nested subdir ../../characters/registry',
       "import { findCharacterPack } from '../../characters/registry';",
       'src/engine/sub/deep.ts',
+    ],
+    [
+      'normalized traversal ../engine/../characters/registry',
+      "import { findCharacterPack } from '../engine/../characters/registry';",
+      'src/engine/sample.ts',
+    ],
+    [
+      'import.meta.glob targeting characters/**',
+      "const mods = import.meta.glob('../characters/**');",
+      'src/engine/sample.ts',
+    ],
+    [
+      'import.meta.glob array targeting characters',
+      "const mods = import.meta.glob(['./ok/*.ts', '../characters/*/pack.json']);",
+      'src/engine/sample.ts',
     ],
     [
       'bare side-effect import of registry',
@@ -138,6 +178,16 @@ test('engine rejects multi-line runtime imports, deep relative paths, bare impor
       'src/engine/sample.ts',
     ],
     [
+      'import = require() of registry',
+      "import reg = require('../characters/registry');",
+      'src/engine/sample.ts',
+    ],
+    [
+      'import() type pointing at registry instead of types',
+      "type Reg = import('../characters/registry').CharacterPack;",
+      'src/engine/sample.ts',
+    ],
+    [
       'value import from types',
       "import { RigCapabilities } from '../characters/types';",
       'src/engine/sample.ts',
@@ -153,6 +203,21 @@ test('engine rejects multi-line runtime imports, deep relative paths, bare impor
       'src/engine/sample.ts',
     ],
     [
+      'default value import named type from types',
+      "import type from '../characters/types';",
+      'src/engine/sample.ts',
+    ],
+    [
+      'named value import literally named type',
+      "import { type } from '../characters/types';",
+      'src/engine/sample.ts',
+    ],
+    [
+      'named value import type as Foo',
+      "import { type as Foo } from '../characters/types';",
+      'src/engine/sample.ts',
+    ],
+    [
       'namespace value import from types',
       "import * as Types from '../characters/types';",
       'src/engine/sample.ts',
@@ -160,6 +225,11 @@ test('engine rejects multi-line runtime imports, deep relative paths, bare impor
     [
       'empty specifier runtime import from types',
       "import {} from '../characters/types';",
+      'src/engine/sample.ts',
+    ],
+    [
+      'query-suffixed type import from types?raw',
+      "import type Raw from '../characters/types?raw';",
       'src/engine/sample.ts',
     ],
     [
@@ -172,6 +242,16 @@ test('engine rejects multi-line runtime imports, deep relative paths, bare impor
       "export * from '../characters/types';",
       'src/engine/sample.ts',
     ],
+    [
+      'engine string literal referencing characters/<packId>',
+      "const url = './characters/dafeiyu/rig.json';",
+      'src/engine/sample.ts',
+    ],
+    [
+      'engine template literal referencing characters/<packId>',
+      'const url = `./characters/sori/${part}.png`;',
+      'src/engine/sample.ts',
+    ],
   ];
 
   for (const [label, src, relPath] of invalidCases) {
@@ -180,32 +260,30 @@ test('engine rejects multi-line runtime imports, deep relative paths, bare impor
   }
 });
 
-test('isTypeOnlyImportClause distinguishes type-only clauses from value imports', () => {
-  assert.equal(isTypeOnlyImportClause('type { A, B }'), true);
-  assert.equal(isTypeOnlyImportClause('type * as T'), true);
-  assert.equal(isTypeOnlyImportClause('{ type A, type B as C, }'), true);
-  assert.equal(isTypeOnlyImportClause('{ A }'), false);
-  assert.equal(isTypeOnlyImportClause('{ type A, B }'), false);
-  assert.equal(isTypeOnlyImportClause('{ type }'), false);
-  assert.equal(isTypeOnlyImportClause('{ type as Foo }'), false);
-  assert.equal(isTypeOnlyImportClause('type'), false);
-  assert.equal(isTypeOnlyImportClause('{}'), false);
-});
-
-test('packPathRegex catches hardcoded character pack paths at arbitrary relative depths', () => {
+test('catches hardcoded character pack paths at arbitrary relative depths and normalized traversals', () => {
   assert.ok(checkSrc("const p = '../characters/dafeiyu/pack.json';").length > 0);
   assert.ok(checkSrc("const p = '../../characters/dafeiyu/pack.json';", 'src/a/b/c.ts').length > 0);
   assert.ok(checkSrc("const p = '../../../characters/langcore';", 'src/a/b/c/d.ts').length > 0);
+  assert.ok(checkSrc("const p = '../engine/../characters/sori/pack.json';").length > 0);
+  assert.ok(checkSrc('const p = `../characters/dafeiyu/${file}`;').length > 0);
 });
 
-test('checkPackReferentialIntegrity validates prop.id, prop.hidesParts, and expression.partVisibility', () => {
+test('checkPackReferentialIntegrity validates prop.id, prop.hidesParts, expression.params, and expression.partVisibility', () => {
   const rig = {
     parts: [{ id: 'face_base' }, { id: 'prop_hat' }, { id: 'hair_bangs' }, { id: 'blush' }],
   };
 
   const validPack = {
-    props: [{ id: 'prop_hat', hidesParts: ['hair_bangs'] }],
-    expressions: [{ id: 'shy', partVisibility: { blush: true } }],
+    extraFutureField: { enabled: true },
+    props: [{ id: 'prop_hat', hidesParts: ['hair_bangs'], extraPropMeta: 1 }],
+    expressions: [
+      {
+        id: 'shy',
+        params: { ParamMouthSmile: 0.75, ParamCheek: 1 },
+        partVisibility: { blush: true },
+        unknownFutureField: 'ignored',
+      },
+    ],
   };
   assert.deepEqual(
     checkPackReferentialIntegrity({
@@ -219,7 +297,18 @@ test('checkPackReferentialIntegrity validates prop.id, prop.hidesParts, and expr
 
   const brokenPack = {
     props: [{ id: 'prop_missing', hidesParts: ['hair_bangs', 'ghost_part'] }],
-    expressions: [{ id: 'shy', partVisibility: { blush: true, missing_expr_part: false } }],
+    expressions: [
+      {
+        id: 'shy',
+        params: { ParamMouthSmile: '0.8', ParamCheek: Number.NaN },
+        partVisibility: { blush: 'yes', missing_expr_part: false },
+      },
+      {
+        id: 'bad_shapes',
+        params: [1, 2],
+        partVisibility: ['blush'],
+      },
+    ],
   };
   const violations = checkPackReferentialIntegrity({
     pack: brokenPack,
@@ -227,8 +316,13 @@ test('checkPackReferentialIntegrity validates prop.id, prop.hidesParts, and expr
     packRelPath: 'src/characters/demo/pack.json',
     rigRelPath: 'public/characters/demo/rig.json',
   });
-  assert.equal(violations.length, 3);
+  assert.equal(violations.length, 8);
   assert.match(violations[0], /prop_missing/);
   assert.match(violations[1], /ghost_part/);
-  assert.match(violations[2], /missing_expr_part/);
+  assert.match(violations[2], /params\["ParamMouthSmile"\]/);
+  assert.match(violations[3], /params\["ParamCheek"\]/);
+  assert.match(violations[4], /partVisibility\["blush"\]/);
+  assert.match(violations[5], /missing_expr_part/);
+  assert.match(violations[6], /bad_shapes.*params must be a plain object/);
+  assert.match(violations[7], /bad_shapes.*partVisibility must be a plain object/);
 });

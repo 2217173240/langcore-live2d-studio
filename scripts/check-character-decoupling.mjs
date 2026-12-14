@@ -1,115 +1,142 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import ts from 'typescript';
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const REPO_ROOT = path.resolve(path.dirname(SCRIPT_PATH), '..');
 
-/**
- * Strips JS/TS `//` and `/* ... *\/` comments while preserving `'...'`, `"..."`, and `` `...` ``
- * string literals (respecting `\` escapes). Every stripped non-newline character is replaced
- * with a space so line numbers and character offsets stay 1:1 with the original source.
- */
-export function stripCommentsPreservingLines(src) {
-  let out = '';
-  let i = 0;
-  const n = src.length;
-  while (i < n) {
-    const ch = src[i];
-    const next = src[i + 1];
-
-    if (ch === "'" || ch === '"' || ch === '`') {
-      const quote = ch;
-      const allowMultiline = quote === '`';
-      out += ch;
-      i++;
-      while (i < n) {
-        const c = src[i];
-        out += c;
-        i++;
-        if (c === '\\' && i < n) {
-          out += src[i];
-          i++;
-        } else if (c === quote) {
-          break;
-        } else if (!allowMultiline && c === '\n') {
-          break;
-        }
-      }
-      continue;
-    }
-
-    if (ch === '/' && next === '/') {
-      while (i < n && src[i] !== '\n') {
-        out += src[i] === '\r' ? '\r' : ' ';
-        i++;
-      }
-      continue;
-    }
-
-    if (ch === '/' && next === '*') {
-      out += '  ';
-      i += 2;
-      while (i < n) {
-        if (src[i] === '*' && src[i + 1] === '/') {
-          out += '  ';
-          i += 2;
-          break;
-        }
-        out += src[i] === '\n' || src[i] === '\r' ? src[i] : ' ';
-        i++;
-      }
-      continue;
-    }
-
-    out += ch;
-    i++;
-  }
-  return out;
+function isPlainObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function lineNumberAt(text, index) {
-  let line = 1;
-  for (let i = 0; i < index; i++) {
-    if (text.charCodeAt(i) === 10) line++;
+function getScriptKind(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  switch (ext) {
+    case '.tsx':
+      return ts.ScriptKind.TSX;
+    case '.ts':
+    case '.mts':
+    case '.cts':
+      return ts.ScriptKind.TS;
+    case '.jsx':
+      return ts.ScriptKind.JSX;
+    case '.js':
+    case '.mjs':
+    case '.cjs':
+      return ts.ScriptKind.JS;
+    default:
+      return ts.ScriptKind.TS;
   }
-  return line;
+}
+
+function isInsideDir(targetPath, dirPath) {
+  const rel = path.relative(dirPath, targetPath);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function parseSpecifierTarget(spec, absFile, absRepoRoot) {
+  if (typeof spec !== 'string' || spec.length === 0) return null;
+  const normalized = spec.replace(/\\/g, '/');
+  const queryIndex = normalized.search(/[?#]/);
+  const hasQueryOrHash = queryIndex !== -1;
+  const cleanSpec = hasQueryOrHash ? normalized.slice(0, queryIndex) : normalized;
+
+  let resolved = null;
+  if (
+    cleanSpec === '.' ||
+    cleanSpec === '..' ||
+    cleanSpec.startsWith('./') ||
+    cleanSpec.startsWith('../')
+  ) {
+    resolved = path.resolve(path.dirname(absFile), cleanSpec);
+  } else if (cleanSpec.startsWith('/src/')) {
+    resolved = path.resolve(absRepoRoot, cleanSpec.slice(1));
+  }
+
+  if (!resolved) return null;
+  const withoutExt = resolved.replace(/(?:\.d)?\.[cm]?[jt]sx?$/i, '');
+  return { resolved, withoutExt, hasQueryOrHash };
+}
+
+function getStringLiteralText(node) {
+  if (!node) return null;
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    return node.text;
+  }
+  return null;
 }
 
 /**
- * Returns true iff an `import <clause> from '...'` clause imports exclusively TypeScript types
+ * Returns true iff an AST `ts.ImportClause` imports exclusively TypeScript types
  * (`import type ...` or `import { type A, type B } from ...`), never runtime values.
  */
-export function isTypeOnlyImportClause(clause) {
-  const trimmed = clause.trim();
-  if (/^type(?:\s*(?:\{|\*)|\s+(?!as\b)[$\w]+)/.test(trimmed)) {
-    return true;
-  }
-  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
+function isTypeOnlyImportClauseNode(importClause) {
+  if (!importClause) return false;
+  if (importClause.isTypeOnly) return true;
+  if (importClause.name) return false;
+  const bindings = importClause.namedBindings;
+  if (!bindings || !ts.isNamedImports(bindings) || bindings.elements.length === 0) {
     return false;
   }
-  const inner = trimmed.slice(1, -1).trim();
-  if (inner.length === 0) return false;
-  const parts = inner.split(',');
-  if (parts[parts.length - 1].trim() === '') {
-    parts.pop();
-  }
-  if (parts.length === 0) return false;
-  return parts.every((item) => /^type\s+(?!as\b)[$\w]+(?:\s+as\s+[$\w]+)?$/.test(item.trim()));
+  return bindings.elements.every((el) => el.isTypeOnly);
 }
 
-const IMPORT_EXPORT_FROM_RE =
-  /\b(import|export)\s+((?:type(?:\s*(?=\{|\*)|\s+))?(?:\*(?:\s+as\s+[$\w]+)?|\{[^;'"`()=]*\}|[$\w]+(?:\s*,\s*(?:\*\s+as\s+[$\w]+|\{[^;'"`()=]*\}))?))\s+from\s*(['"`])((?:\.\.?\/)+characters(?:\/[^'"`]*)?)\3/g;
+function extractCallSpecifiers(callNode) {
+  const specs = [];
+  const expr = callNode.expression;
+  let kind = null;
+  let allowGlobNegation = false;
 
-const BARE_IMPORT_RE =
-  /\bimport\s*(['"`])((?:\.\.?\/)+characters(?:\/[^'"`]*)?)\1/g;
+  if (expr.kind === ts.SyntaxKind.ImportKeyword) {
+    kind = 'dynamic-import';
+  } else if (
+    (ts.isIdentifier(expr) && expr.text === 'require') ||
+    (ts.isPropertyAccessExpression(expr) &&
+      ts.isIdentifier(expr.expression) &&
+      expr.expression.text === 'require' &&
+      expr.name.text === 'resolve')
+  ) {
+    kind = 'require';
+  } else if (
+    ts.isPropertyAccessExpression(expr) &&
+    (expr.name.text === 'glob' || expr.name.text === 'globEager') &&
+    ts.isMetaProperty(expr.expression) &&
+    expr.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
+    expr.expression.name.text === 'meta'
+  ) {
+    kind = 'import-meta-glob';
+    allowGlobNegation = true;
+  }
 
-const DYNAMIC_IMPORT_OR_REQUIRE_RE =
-  /\b(?:import|require)\s*\(\s*(['"`])((?:\.\.?\/)+characters(?:\/[^'"`]*)?)\1\s*\)/g;
+  if (!kind || callNode.arguments.length === 0) {
+    return { kind: null, specs };
+  }
+
+  const collectFromArg = (arg) => {
+    if (ts.isParenthesizedExpression(arg)) {
+      collectFromArg(arg.expression);
+    } else if (ts.isConditionalExpression(arg)) {
+      collectFromArg(arg.whenTrue);
+      collectFromArg(arg.whenFalse);
+    } else if (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) {
+      specs.push(allowGlobNegation ? arg.text.replace(/^!+/, '') : arg.text);
+    } else if (ts.isTemplateExpression(arg)) {
+      specs.push(allowGlobNegation ? arg.head.text.replace(/^!+/, '') : arg.head.text);
+    } else if (allowGlobNegation && ts.isArrayLiteralExpression(arg)) {
+      for (const el of arg.elements) {
+        collectFromArg(el);
+      }
+    }
+  };
+
+  collectFromArg(callNode.arguments[0]);
+  return { kind, specs };
+}
 
 /**
- * Scans a single source file (comment-stripped across newlines) for character decoupling and
- * structural engine import boundary violations.
+ * Parses a single JS/TS source file with the TypeScript compiler AST and checks
+ * character decoupling and structural engine import boundary invariants.
  */
 export function checkSourceText({
   src,
@@ -120,95 +147,165 @@ export function checkSourceText({
   packIds,
 }) {
   const violations = [];
-  const relPath = path.relative(repoRoot, filePath);
+  const absRepoRoot = path.resolve(repoRoot);
   const absFile = path.resolve(filePath);
+  const relPath = path.relative(absRepoRoot, absFile);
   const absCharsDir = path.resolve(charsDir);
   const absEngineDir = path.resolve(engineDir);
-  const inEngine = absFile.startsWith(`${absEngineDir}${path.sep}`);
+  const inEngine = isInsideDir(absFile, absEngineDir);
+  const allowedTypesTarget = path.join(absCharsDir, 'types');
 
-  const cleanSrc = stripCommentsPreservingLines(src);
+  const sf = ts.createSourceFile(
+    absFile,
+    src,
+    ts.ScriptTarget.Latest,
+    true,
+    getScriptKind(absFile)
+  );
   const rawLines = src.split('\n');
-  const lineText = (idx) => (rawLines[idx - 1] ?? '').trim();
+  const lineOf = (node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+  const lineText = (line) => (rawLines[line - 1] ?? '').trim();
 
-  if (packIds.length > 0) {
-    const escapedPackIds = packIds.map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    const packAlternation = escapedPackIds.join('|');
-    const forbiddenRegex = new RegExp(`['"\`](${packAlternation})['"\`]`, 'g');
-    const packPathRegex = new RegExp(
-      `['"\`](?:\\.\\.?\\/)+characters\\/(?:${packAlternation})(?=[/'"\`])`,
-      'g'
-    );
-    const enginePackPathRegex = new RegExp(
-      `characters\\/(?:${packAlternation})(?![a-zA-Z0-9_-])`,
-      'gi'
-    );
+  const packSet = new Set(packIds);
+  const enginePackPathRegex =
+    packIds.length > 0
+      ? new RegExp(
+          `(?<![a-zA-Z0-9_-])characters\\/(?:${packIds
+            .map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+            .join('|')})(?![a-zA-Z0-9_-])`,
+          'i'
+        )
+      : null;
 
-    const reportedLines = new Set();
-    for (const match of cleanSrc.matchAll(forbiddenRegex)) {
-      const line = lineNumberAt(cleanSrc, match.index);
-      if (!reportedLines.has(line)) {
-        reportedLines.add(line);
-        violations.push(`${relPath}:${line}: ${lineText(line)}`);
+  const reportedLiteralLines = new Set();
+
+  function checkLiteralToken(node, text, isWholeLiteral) {
+    if (packIds.length === 0) return;
+
+    const line = lineOf(node);
+    let flaggedGeneral = false;
+
+    if (isWholeLiteral && packSet.has(text)) {
+      flaggedGeneral = true;
+    } else {
+      const target = parseSpecifierTarget(text, absFile, absRepoRoot);
+      if (target && isInsideDir(target.resolved, absCharsDir)) {
+        const relToChars = path.relative(absCharsDir, target.resolved);
+        const firstSegment = relToChars ? relToChars.split(path.sep)[0] : '';
+        if (firstSegment && packSet.has(firstSegment)) {
+          flaggedGeneral = true;
+        }
       }
     }
 
-    for (const match of cleanSrc.matchAll(packPathRegex)) {
-      const line = lineNumberAt(cleanSrc, match.index);
-      if (!reportedLines.has(line)) {
-        reportedLines.add(line);
-        violations.push(`${relPath}:${line}: ${lineText(line)}`);
-      }
+    if (flaggedGeneral && !reportedLiteralLines.has(line)) {
+      reportedLiteralLines.add(line);
+      violations.push(`${relPath}:${line}: ${lineText(line)}`);
+    }
+
+    if (inEngine && enginePackPathRegex && enginePackPathRegex.test(text)) {
+      violations.push(`${relPath}:${line}: character pack path in engine (${lineText(line)})`);
+    }
+  }
+
+  function checkEngineModuleTarget(node, spec, checkFn) {
+    const target = parseSpecifierTarget(spec, absFile, absRepoRoot);
+    if (!target || !isInsideDir(target.resolved, absCharsDir)) return;
+    const isAllowedTypes = !target.hasQueryOrHash && target.withoutExt === allowedTypesTarget;
+    checkFn(lineOf(node), isAllowedTypes);
+  }
+
+  function visit(node) {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      checkLiteralToken(node, node.text, true);
+    } else if (
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node)
+    ) {
+      checkLiteralToken(node, node.text, false);
     }
 
     if (inEngine) {
-      for (const match of cleanSrc.matchAll(enginePackPathRegex)) {
-        const line = lineNumberAt(cleanSrc, match.index);
-        violations.push(`${relPath}:${line}: character pack path in engine (${lineText(line)})`);
+      if (ts.isImportDeclaration(node)) {
+        const spec = getStringLiteralText(node.moduleSpecifier);
+        if (spec !== null) {
+          checkEngineModuleTarget(node, spec, (line, isAllowedTypes) => {
+            if (!node.importClause) {
+              violations.push(
+                `${relPath}:${line}: engine must not use bare side-effect import from characters (${lineText(line)})`
+              );
+            } else if (!isAllowedTypes) {
+              violations.push(
+                `${relPath}:${line}: engine must not import character runtime modules (${lineText(line)})`
+              );
+            } else if (!isTypeOnlyImportClauseNode(node.importClause)) {
+              violations.push(
+                `${relPath}:${line}: engine may only use type-only imports from characters/types (${lineText(line)})`
+              );
+            }
+          });
+        }
+      } else if (ts.isExportDeclaration(node)) {
+        const spec = getStringLiteralText(node.moduleSpecifier);
+        if (spec !== null) {
+          checkEngineModuleTarget(node, spec, (line) => {
+            violations.push(
+              `${relPath}:${line}: engine must not re-export from characters (${lineText(line)})`
+            );
+          });
+        }
+      } else if (ts.isImportEqualsDeclaration(node)) {
+        if (ts.isExternalModuleReference(node.moduleReference)) {
+          const spec = getStringLiteralText(node.moduleReference.expression);
+          if (spec !== null) {
+            checkEngineModuleTarget(node, spec, (line) => {
+              violations.push(
+                `${relPath}:${line}: engine must not import characters via import = require() (${lineText(line)})`
+              );
+            });
+          }
+        }
+      } else if (ts.isCallExpression(node)) {
+        const { kind, specs } = extractCallSpecifiers(node);
+        if (kind) {
+          for (const spec of specs) {
+            checkEngineModuleTarget(node, spec, (line) => {
+              violations.push(
+                `${relPath}:${line}: engine must not dynamically import, require, or glob characters modules (${lineText(line)})`
+              );
+            });
+          }
+        }
+      } else if (ts.isImportTypeNode(node)) {
+        if (ts.isLiteralTypeNode(node.argument)) {
+          const spec = getStringLiteralText(node.argument.literal);
+          if (spec !== null) {
+            checkEngineModuleTarget(node, spec, (line, isAllowedTypes) => {
+              if (!isAllowedTypes) {
+                violations.push(
+                  `${relPath}:${line}: engine may only reference characters/types in import() type (${lineText(line)})`
+                );
+              }
+            });
+          }
+        }
       }
     }
+
+    ts.forEachChild(node, visit);
   }
 
-  if (inEngine) {
-    const allowedTypesTarget = path.join(absCharsDir, 'types');
-    const resolveSpec = (spec) =>
-      path.resolve(path.dirname(absFile), spec.replace(/\.(?:[cm]?[jt]sx?)$/, ''));
-
-    for (const match of cleanSrc.matchAll(IMPORT_EXPORT_FROM_RE)) {
-      const [, kind, clause, , spec] = match;
-      const line = lineNumberAt(cleanSrc, match.index);
-      const resolved = resolveSpec(spec);
-      if (resolved !== allowedTypesTarget) {
-        violations.push(
-          `${relPath}:${line}: engine must not import character runtime modules (${lineText(line)})`
-        );
-      } else if (kind !== 'import' || !isTypeOnlyImportClause(clause)) {
-        violations.push(
-          `${relPath}:${line}: engine may only use type-only imports from characters/types (${lineText(line)})`
-        );
-      }
-    }
-
-    for (const match of cleanSrc.matchAll(BARE_IMPORT_RE)) {
-      const line = lineNumberAt(cleanSrc, match.index);
-      violations.push(
-        `${relPath}:${line}: engine must not use bare side-effect import from characters (${lineText(line)})`
-      );
-    }
-
-    for (const match of cleanSrc.matchAll(DYNAMIC_IMPORT_OR_REQUIRE_RE)) {
-      const line = lineNumberAt(cleanSrc, match.index);
-      violations.push(
-        `${relPath}:${line}: engine must not dynamically import or require characters modules (${lineText(line)})`
-      );
-    }
-  }
+  visit(sf);
 
   return violations;
 }
 
 /**
  * Verifies pack-to-rig referential integrity: every declared `prop.id`, `prop.hidesParts[*]`,
- * and `expression.partVisibility` key must exist in the pack's `rig.json` `parts`.
+ * and `expression.partVisibility` key must exist in the pack's `rig.json` `parts`. Also
+ * validates `expression.params` (plain object of finite numbers) and `expression.partVisibility`
+ * (plain object of booleans) when present, while ignoring unknown extra fields.
  */
 export function checkPackReferentialIntegrity({
   pack,
@@ -238,18 +335,42 @@ export function checkPackReferentialIntegrity({
 
   const exprEntries = Array.isArray(pack?.expressions)
     ? pack.expressions.map((expr, idx) => [expr?.id ?? `#${idx}`, expr])
-    : pack?.expressions && typeof pack.expressions === 'object'
+    : isPlainObject(pack?.expressions)
       ? Object.entries(pack.expressions)
       : [];
 
   for (const [exprLabel, expr] of exprEntries) {
-    const partVisibility = expr?.partVisibility;
-    if (partVisibility && typeof partVisibility === 'object' && !Array.isArray(partVisibility)) {
-      for (const partId of Object.keys(partVisibility)) {
-        if (!partIds.has(partId)) {
-          violations.push(
-            `${packRelPath}: expression "${exprLabel}" partVisibility "${partId}" does not exist in ${rigRelPath}`
-          );
+    if (expr?.params !== undefined) {
+      if (!isPlainObject(expr.params)) {
+        violations.push(`${packRelPath}: expression "${exprLabel}" params must be a plain object`);
+      } else {
+        for (const [paramKey, paramVal] of Object.entries(expr.params)) {
+          if (typeof paramVal !== 'number' || !Number.isFinite(paramVal)) {
+            violations.push(
+              `${packRelPath}: expression "${exprLabel}" params["${paramKey}"] must be a finite number`
+            );
+          }
+        }
+      }
+    }
+
+    if (expr?.partVisibility !== undefined) {
+      if (!isPlainObject(expr.partVisibility)) {
+        violations.push(
+          `${packRelPath}: expression "${exprLabel}" partVisibility must be a plain object`
+        );
+      } else {
+        for (const [partId, visible] of Object.entries(expr.partVisibility)) {
+          if (typeof visible !== 'boolean') {
+            violations.push(
+              `${packRelPath}: expression "${exprLabel}" partVisibility["${partId}"] must be a boolean`
+            );
+          }
+          if (!partIds.has(partId)) {
+            violations.push(
+              `${packRelPath}: expression "${exprLabel}" partVisibility "${partId}" does not exist in ${rigRelPath}`
+            );
+          }
         }
       }
     }
