@@ -42,7 +42,6 @@ import {
   Ribbon,
 } from 'lucide-react';
 import {
-  EXPRESSION_PRESETS,
   type RigCapabilities,
   type ParamDefinition,
   type RenderOptions,
@@ -53,7 +52,8 @@ import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
 import type { InspectorTab } from './InspectorPanel';
 import { useSpeechDict } from './SpeechPanel';
 import { resolvePropLabel } from '../characters/registry';
-import type { CharacterPropSpec } from '../characters/types';
+import { formatExpressionLabel, listExpressionPresets } from '../characters/expressions';
+import type { CharacterExpressionSpec, CharacterPropSpec } from '../characters/types';
 import { countWornOutfitAccessories } from '../characters/outfitAccessories';
 import { useI18n } from '../i18n/translations';
 import { CUBISM_EXPORT_COPY } from '../export/cubismPrompt';
@@ -78,6 +78,7 @@ interface CommandPaletteProps {
   onFeedback?: () => void;
   activeExpressionId: string;
   onSelectExpression: (id: string) => void;
+  extraExpressions?: readonly CharacterExpressionSpec[];
   characterProps: readonly CharacterPropSpec[];
   partStates: Record<string, { visible: boolean; opacity: number }>;
   onToggleProp: (propId: string) => void;
@@ -151,6 +152,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     onOpenEditor,
     activeExpressionId,
     onSelectExpression,
+    extraExpressions,
     characterProps,
     partStates,
     onToggleProp,
@@ -257,14 +259,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       });
 
       // Expressions
-      EXPRESSION_PRESETS.forEach((expr, idx) => {
-        const label = t.exprNames[expr.id] ?? expr.nameZh;
+      listExpressionPresets(
+        extraExpressions ? { expressions: extraExpressions } : null
+      ).forEach((expr, idx) => {
+        const label = formatExpressionLabel(expr, locale, t.exprNames);
         items.push({
           id: `expr-${expr.id}`,
           group: 'expressions',
           title: `${t.expressions}: ${label}`,
           subtitle: expr.name,
-          keywords: `${label} ${expr.name} ${expr.nameZh} ${EXPR_INTENT_KEYWORDS[expr.id] ?? ''}`,
+          keywords: `${label} ${expr.name} ${expr.nameZh} ${EXPR_INTENT_KEYWORDS[expr.id] ?? ''} ${expr.keywords ?? ''}`,
           shortcut: idx < 9 ? String(idx + 1) : undefined,
           active: activeExpressionId === expr.id,
           icon: <Smile className="w-4 h-4" style={{ color: expr.accent }} />,
@@ -657,6 +661,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       canRedo,
       canUndo,
       characterProps,
+      extraExpressions,
       extras,
       getBgLabel,
       getModeLabel,

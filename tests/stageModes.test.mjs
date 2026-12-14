@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  canAcceptStageInteractiveCommand,
   canCommitEnterHoloCard,
   planExternalPetOpened,
   planHoloCardToggle,
@@ -422,4 +423,25 @@ test('App routes every Holo Card exit through handleExitHoloCard, guards async P
     /export const SarCardStage = memo\(/,
     'SarCardStage should be wrapped in React.memo'
   );
+});
+
+test('canAcceptStageInteractiveCommand allows commands only when Studio owns the stage (not OBS/Holo/SAR/Pet)', () => {
+  for (const isObsMode of [false, true]) {
+    for (const holoCardOpen of [false, true]) {
+      for (const sarCardOpen of [false, true]) {
+        for (const petOpen of [false, true]) {
+          const allowed = canAcceptStageInteractiveCommand({
+            isObsMode,
+            holoCardOpen,
+            sarCardOpen,
+            petOpen,
+          });
+          assert.equal(
+            allowed,
+            !isObsMode && !holoCardOpen && !sarCardOpen && !petOpen
+          );
+        }
+      }
+    }
+  }
 });

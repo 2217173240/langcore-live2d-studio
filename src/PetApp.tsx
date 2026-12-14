@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   createDefaultParams,
   createDefaultTrackingConfig,
-  EXPRESSION_PRESETS,
   mergeTrackingConfig,
   type FaceTrackingConfig,
   type ParamId,
@@ -19,7 +18,10 @@ import {
   getCharacterPack,
   resolvePackCopy,
 } from './characters/registry';
+import { listExpressionPresets, resolveExpressionPreset } from './characters/expressions';
+import { composePartStates, resolveEffectivePartVisibility } from './characters/partVisibility';
 import { parseRigManifest } from './characters/parseRig';
+import type { CharacterPack } from './characters/types';
 import {
   shouldSuppressPetContextMenu,
   type PetBridgeMessage,
@@ -158,6 +160,10 @@ export function PetApp() {
   const physicsConfigRef = useRef<PhysicsConfig>(DEFAULT_PHYSICS);
   const petRenderOptionsRef = useRef<RenderOptions>({ ...PET_RENDER_OPTIONS });
   const partStatesRef = useRef<PetPartStateMap>({});
+  const exprPartOverridesRef = useRef<Record<string, boolean>>({});
+  const rigDefaultsRef = useRef<Record<string, boolean>>({});
+  const rigOpacitiesRef = useRef<Record<string, number>>({});
+  const activeExpressionIdRef = useRef<string>('default');
   const remoteFrameRef = useRef<PetLiveFrame | null>(null);
   const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const cursorSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -325,7 +331,50 @@ export function PetApp() {
     }
   }, []);
 
+  const computeEffectivePetParts = useCallback((packOverride?: CharacterPack): PetPartStateMap => {
+    const pack =
+      packOverride ??
+      findCharacterPack(characterIdRef.current) ??
+      getCharacterPack(DEFAULT_CHARACTER_ID);
+    const baseVisibility: Record<string, boolean> = {};
+    for (const [id, st] of Object.entries(partStatesRef.current)) {
+      baseVisibility[id] = st.visible;
+    }
+    const activePreset = resolveExpressionPreset(activeExpressionIdRef.current, pack);
+    const effectiveVis = resolveEffectivePartVisibility({
+      rigDefaults: rigDefaultsRef.current,
+      baseVisibility,
+      expressionVisibility: activePreset?.partVisibility,
+      exprPartOverrides: exprPartOverridesRef.current,
+      props: pack.props,
+    });
+    return composePartStates(partStatesRef.current, effectiveVis, rigOpacitiesRef.current);
+  }, []);
+
+  const syncEffectivePetParts = useCallback(
+    (packOverride?: CharacterPack): PetPartStateMap => {
+      const composed = computeEffectivePetParts(packOverride);
+      rendererRef.current?.updatePartState(composed);
+      return composed;
+    },
+    [computeEffectivePetParts]
+  );
+
   const handleSelectCharacterLocal = useCallback((nextId: string) => {
+    if (nextId !== characterIdRef.current) {
+      const prevPack =
+        findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
+      const nextPack = findCharacterPack(nextId) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
+      const resetFacialParams = {
+        ...resolveExpressionPreset('default', prevPack)?.params,
+        ...resolveExpressionPreset('default', nextPack)?.params,
+      };
+      Object.assign(manualParamsRef.current, resetFacialParams);
+      targetParamsRef.current = null;
+      activeExpressionIdRef.current = 'default';
+      exprPartOverridesRef.current = {};
+      partStatesRef.current = {};
+    }
     setCharacterId(nextId);
     socketRef.current?.send({ type: 'pet:character-changed', characterId: nextId });
   }, []);
@@ -368,11 +417,19 @@ export function PetApp() {
         const rawJson: unknown = await res.json();
         const data = parseRigManifest(rawJson, pack.id);
         if (cancelled) return;
+        const defaults: Record<string, boolean> = {};
+        const opacities: Record<string, number> = {};
+        for (const p of data.parts) {
+          defaults[p.id] = p.visible;
+          opacities[p.id] = p.opacity;
+        }
+        rigDefaultsRef.current = defaults;
+        rigOpacitiesRef.current = opacities;
         physicsRef.current.reset();
         if (rendererRef.current) {
           await rendererRef.current.loadRig(data, pack.render);
-          if (!cancelled && Object.keys(partStatesRef.current).length > 0) {
-            rendererRef.current.updatePartState(partStatesRef.current);
+          if (!cancelled) {
+            syncEffectivePetParts(pack);
           }
         }
       } catch {
@@ -386,7 +443,7 @@ export function PetApp() {
     return () => {
       cancelled = true;
     };
-  }, [activeRigUrl, characterId]);
+  }, [activeRigUrl, characterId, syncEffectivePetParts]);
 
   // Apply synced state from Studio WebUI
   const applySyncState = useCallback(
@@ -394,8 +451,28 @@ export function PetApp() {
       if (Array.isArray(state.characters) && state.characters.length > 0) {
         setCharacters((prev) => (charactersEqual(prev, state.characters) ? prev : state.characters));
       }
+      const charChanged = Boolean(state.characterId && state.characterId !== characterIdRef.current);
       if (state.characterId) {
         setCharacterId((prev) => (prev === state.characterId ? prev : state.characterId));
+      }
+      let shouldSyncParts = false;
+      if (charChanged) {
+        exprPartOverridesRef.current = {};
+        if (!state.partStates) {
+          partStatesRef.current = {};
+        }
+      }
+      if (state.activeExpressionId) {
+        const exprChanged = state.activeExpressionId !== activeExpressionIdRef.current;
+        activeExpressionIdRef.current = state.activeExpressionId;
+        if (exprChanged && !state.exprPartOverrides) {
+          exprPartOverridesRef.current = {};
+        }
+        shouldSyncParts = true;
+      }
+      if (state.exprPartOverrides && typeof state.exprPartOverrides === 'object') {
+        exprPartOverridesRef.current = { ...state.exprPartOverrides };
+        shouldSyncParts = true;
       }
       if (state.trackingMode) {
         trackingModeRef.current = state.trackingMode;
@@ -412,7 +489,11 @@ export function PetApp() {
       }
       if (state.partStates) {
         partStatesRef.current = state.partStates;
-        rendererRef.current?.updatePartState(state.partStates);
+        shouldSyncParts = true;
+      }
+      if (shouldSyncParts) {
+        const targetPack = state.characterId ? findCharacterPack(state.characterId) : undefined;
+        syncEffectivePetParts(targetPack);
       }
       if (state.manualParams) {
         targetParamsRef.current = { ...createDefaultParams(), ...state.manualParams };
@@ -436,7 +517,7 @@ export function PetApp() {
         }
       }
     },
-    [startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam]
+    [startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam, syncEffectivePetParts]
   );
 
   // Connect to local Vite bridge WebSocket (role=pet)
@@ -501,33 +582,46 @@ export function PetApp() {
       getCapabilities: () => {
         const pack =
           findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
-        const states = partStatesRef.current;
+        const effectiveStates = computeEffectivePetParts(pack);
         return {
           role: 'pet',
           characterId: pack.id,
           availableCharacters: CHARACTER_PACKS.map((p) => p.id),
-          expressions: EXPRESSION_PRESETS.map((e) => e.id),
+          expressions: listExpressionPresets(pack).map((e) => e.id),
           props: pack.props.map((prop) => ({
             id: prop.id,
             label: prop.label.en,
             labelZh: prop.label['zh-CN'],
-            visible: Boolean(states[prop.id]?.visible),
+            visible: Boolean(effectiveStates[prop.id]?.visible),
           })),
           canRecord: typeof MediaRecorder !== 'undefined',
         };
       },
       onExpression: (expressionId) => {
-        const preset = EXPRESSION_PRESETS.find((e) => e.id === expressionId);
+        const pack =
+          findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
+        const preset = resolveExpressionPreset(expressionId, pack);
         if (!preset) return;
+        activeExpressionIdRef.current = preset.id;
+        exprPartOverridesRef.current = {};
         targetParamsRef.current = { ...manualParamsRef.current, ...preset.params };
+        syncEffectivePetParts(pack);
       },
       onProps: (propsPatch) => {
+        const pack =
+          findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
         const next: PetPartStateMap = { ...partStatesRef.current };
+        const activePreset = resolveExpressionPreset(activeExpressionIdRef.current, pack);
+        const nextOverrides: Record<string, boolean> = { ...exprPartOverridesRef.current };
         for (const [partId, isVisible] of Object.entries(propsPatch)) {
           next[partId] = { ...(next[partId] ?? { visible: false, opacity: 1 }), visible: isVisible };
+          if (activePreset?.partVisibility && partId in activePreset.partVisibility) {
+            nextOverrides[partId] = isVisible;
+          }
         }
         partStatesRef.current = next;
-        rendererRef.current?.updatePartState(next);
+        exprPartOverridesRef.current = nextOverrides;
+        syncEffectivePetParts(pack);
       },
       onCharacter: (charId) => {
         const matched = findCharacterPack(charId);
@@ -544,7 +638,7 @@ export function PetApp() {
         agentDriverRef.current = null;
       }
     };
-  }, [handleSelectCharacterLocal]);
+  }, [computeEffectivePetParts, handleSelectCharacterLocal, syncEffectivePetParts]);
 
   useEffect(() => {
     agentDriverRef.current?.notifyCapabilitiesChanged();
