@@ -19,8 +19,8 @@
     254.9
   ],
   "mouthCenter": [
-    575.5,
-    294.5
+    575.6,
+    292.3
   ],
   "bust": false,
   "canvasWidth": 1152,
@@ -546,10 +546,10 @@
       "meshRows": 4,
       "src": "./characters/ame/parts/neck_shadow.png",
       "bounds": {
-        "x": 542,
-        "y": 306,
-        "w": 68,
-        "h": 55
+        "x": 549,
+        "y": 308,
+        "w": 53,
+        "h": 27
       },
       "visible": true,
       "opacity": 1,
@@ -1207,10 +1207,10 @@
       "meshRows": 4,
       "src": "./characters/ame/parts/face_chin_shadow.png",
       "bounds": {
-        "x": 558,
-        "y": 312,
-        "w": 36,
-        "h": 12
+        "x": 586,
+        "y": 270,
+        "w": 44,
+        "h": 46
       },
       "visible": true,
       "opacity": 1
@@ -1222,17 +1222,17 @@
       "group": "face",
       "zIndex": 54,
       "pivot": [
-        533.8,
-        279.5
+        540.6,
+        277.9
       ],
       "meshCols": 6,
       "meshRows": 4,
       "src": "./characters/ame/parts/blush_R.png",
       "bounds": {
-        "x": 519,
-        "y": 264,
-        "w": 27,
-        "h": 32
+        "x": 518,
+        "y": 261,
+        "w": 46,
+        "h": 35
       },
       "visible": true,
       "opacity": 1
@@ -1244,17 +1244,17 @@
       "group": "face",
       "zIndex": 55,
       "pivot": [
-        616.9,
-        279.5
+        609.6,
+        278.2
       ],
       "meshCols": 6,
       "meshRows": 4,
       "src": "./characters/ame/parts/blush_L.png",
       "bounds": {
-        "x": 606,
-        "y": 264,
-        "w": 27,
-        "h": 32
+        "x": 587,
+        "y": 261,
+        "w": 46,
+        "h": 35
       },
       "visible": true,
       "opacity": 1
@@ -1569,10 +1569,10 @@
       "meshRows": 6,
       "src": "./characters/ame/parts/eye_R_starry.png",
       "bounds": {
-        "x": 524,
-        "y": 236,
-        "w": 37,
-        "h": 37
+        "x": 527,
+        "y": 239,
+        "w": 30,
+        "h": 32
       },
       "visible": true,
       "opacity": 1,
@@ -1592,10 +1592,10 @@
       "meshRows": 6,
       "src": "./characters/ame/parts/eye_L_starry.png",
       "bounds": {
-        "x": 591,
-        "y": 236,
-        "w": 37,
-        "h": 37
+        "x": 594,
+        "y": 239,
+        "w": 31,
+        "h": 32
       },
       "visible": true,
       "opacity": 1,
@@ -1794,10 +1794,10 @@
       "meshRows": 4,
       "src": "./characters/ame/parts/face_tears_R.png",
       "bounds": {
-        "x": 521,
-        "y": 256,
-        "w": 43,
-        "h": 44
+        "x": 530,
+        "y": 253,
+        "w": 28,
+        "h": 51
       },
       "visible": false,
       "opacity": 1
@@ -1816,10 +1816,10 @@
       "meshRows": 4,
       "src": "./characters/ame/parts/face_tears_L.png",
       "bounds": {
-        "x": 588,
-        "y": 256,
-        "w": 43,
-        "h": 44
+        "x": 592,
+        "y": 254,
+        "w": 30,
+        "h": 49
       },
       "visible": false,
       "opacity": 1
@@ -1831,8 +1831,8 @@
       "group": "face",
       "zIndex": 81,
       "pivot": [
-        575.5,
-        294.5
+        575.6,
+        292.3
       ],
       "meshCols": 8,
       "meshRows": 6,
@@ -1853,8 +1853,8 @@
       "group": "face",
       "zIndex": 82,
       "pivot": [
-        575.5,
-        294.5
+        575.6,
+        292.3
       ],
       "meshCols": 6,
       "meshRows": 4,
@@ -1876,8 +1876,8 @@
       "group": "face",
       "zIndex": 83,
       "pivot": [
-        575.5,
-        294.5
+        575.6,
+        292.3
       ],
       "meshCols": 6,
       "meshRows": 2,
@@ -1899,8 +1899,8 @@
       "group": "face",
       "zIndex": 84,
       "pivot": [
-        575.5,
-        294.5
+        575.6,
+        292.3
       ],
       "meshCols": 8,
       "meshRows": 6,
@@ -1921,8 +1921,8 @@
       "group": "face",
       "zIndex": 85,
       "pivot": [
-        575.5,
-        294.5
+        575.6,
+        292.3
       ],
       "meshCols": 8,
       "meshRows": 6,
@@ -1943,16 +1943,16 @@
       "group": "face",
       "zIndex": 86,
       "pivot": [
-        575.5,
-        294.5
+        575.6,
+        292.3
       ],
       "meshCols": 8,
       "meshRows": 4,
       "src": "./characters/ame/parts/mouth_closed.png",
       "bounds": {
         "x": 564,
-        "y": 290,
-        "w": 25,
+        "y": 288,
+        "w": 24,
         "h": 10
       },
       "visible": true,
@@ -1965,16 +1965,16 @@
       "group": "face",
       "zIndex": 87,
       "pivot": [
-        575.5,
-        294.5
+        575.6,
+        292.3
       ],
       "meshCols": 6,
       "meshRows": 2,
       "src": "./characters/ame/parts/mouth_corner_shadow.png",
       "bounds": {
-        "x": 571,
-        "y": 298,
-        "w": 11,
+        "x": 568,
+        "y": 291,
+        "w": 17,
         "h": 7
       },
       "visible": true,
@@ -2303,10 +2303,10 @@
       "meshRows": 6,
       "src": "./characters/ame/parts/prop_hand_gamepad_R.png",
       "bounds": {
-        "x": 249,
-        "y": 713,
-        "w": 159,
-        "h": 175
+        "x": 234,
+        "y": 659,
+        "w": 165,
+        "h": 225
       },
       "visible": false,
       "opacity": 1
