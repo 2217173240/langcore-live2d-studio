@@ -229,6 +229,7 @@ import {
   type ObsPartStateMap,
   type ObsStageSnapshot,
 } from './types/obsBridge';
+import { resolvePartDownloadHref } from './utils/optimizedPartSrc';
 
 const IDLE_TELEMETRY: TrackingTelemetry = {
   active: false,
@@ -4049,6 +4050,10 @@ export function App() {
     if (!manifest) return;
     const payload = {
       ...manifest,
+      parts: manifest.parts.map((part) => {
+        const restoredSrc = resolvePartDownloadHref(part.src);
+        return restoredSrc === part.src ? part : { ...part, src: restoredSrc };
+      }),
       currentParams: liveParamsRef.current,
       physicsConfig,
     };
