@@ -25,7 +25,7 @@
 
 https://github.com/user-attachments/assets/7b9a1ef7-35cb-4ea9-81a6-19f6e0a2acc9
 
-56 秒 · 视频制作 [Young-skyyy](https://github.com/Young-skyyy) · 配乐 [しゃろう（Sharou）《しゅわしゅわハニーレモン350ml》](https://opentracks.com/bgm/detail/14621) · [完整署名与素材说明](https://github.com/banana-live2d/banana-live2d-studio/issues/267#issuecomment-7687360149)
+56 秒 · 视频制作 [Young-skyyy](https://github.com/Young-skyyy) · 配乐 [しゃろう（Sharou）《しゅわしゅわハニーレモン350ml》](https://opentracks.com/bgm/detail/14621) · [完整署名与素材说明](https://github.com/Misakago/banana-live2d-studio/issues/267#issuecomment-7687360149)
 
 本片以语核酱为主角。运镜、视线跟随节奏、深蓝压印卡背和点云均为演示定制，不代表工作台默认效果。面捕段使用预先录制的动作数据回放。配乐经节选、拼接和淡入淡出，以 1.0368 倍速播放，保持原音高。[配乐使用许可](https://opentracks.com/help/articles/license/)
 
