@@ -1,8 +1,8 @@
-# Banana转头：从“图层平移”到按头部曲面投影
+# 语核酱转头：从“图层平移”到按头部曲面投影
 
 **简体中文** · [English](./FACE_TURN.en.md)
 
-本文说明引擎怎样让转头、抬头、低头看起来像在转一个有体积的头，而不是几张平面图层在互相滑动。代码在 [`src/engine/webglRenderer.ts`](../src/engine/webglRenderer.ts)，最初随 [#253](https://github.com/Misakago/banana-live2d-studio/pull/253) 合入。
+本文说明引擎怎样让转头、抬头、低头看起来像在转一个有体积的头，而不是几张平面图层在互相滑动。代码在 [`src/engine/webglRenderer.ts`](../src/engine/webglRenderer.ts)，最初随 [#253](https://github.com/Misakago/langcore-live2d-studio/pull/253) 合入。
 
 ## 原来的问题
 
@@ -15,13 +15,13 @@
 
 ## 现在的做法
 
-`rig.json` 里写了 `faceTurn` 的角色，头部的**每个顶点**都改为通过一个头部曲面来投影（`SkullSurface`），不再按图层整体偏移。
+`rig.json` 里写了 `faceTurn` 的角色，头部的**每个顶点**都改为通过一个头部曲面来投影（`SkullSurface`），不再按图层整体偏移。目前只有语核酱（`public/model/rig.json`）写了 `faceTurn`，其他角色仍走原来的图层平移。
 
 ```json
 "faceTurn": { "chinHeight": 0.98 }
 ```
 
-`chinHeight` 用来把脸的高度模板对到这张脸上：模板里的高度会除以它，眼线到下巴越长的脸取值越大。允许范围 0.5–1.5，Banana用 0.98。另有一个可选的 `neckJoin`（画布坐标点），会改变脖子和头的衔接方式，Banana没有用它。
+`chinHeight` 用来把脸的高度模板对到这张脸上：模板里的高度会除以它，眼线到下巴越长的脸取值越大。允许范围 0.5–1.5，语核酱用 0.98。另有一个可选的 `neckJoin`（画布坐标点），会改变脖子和头的衔接方式，语核酱没有用它。
 
 ### 1. 每个顶点有自己的深度
 
@@ -60,7 +60,7 @@
 
 30° 转头时，数字是在这项工作的中间版本（V5.1，提交 1539320）上测的。之后 #253 里的提交又改了轮廓和远侧眼睛的缩短，所以现在的渲染会有一些出入：
 
-| | Banana | 参考模型 |
+| | 语核酱 | 参考模型 |
 |---|---|---|
 | 远侧眼宽 | 53% | 46% |
 | 近侧眼宽 | 105% | 104% |
@@ -71,7 +71,7 @@
 
 15° 转头时两眼间距为 0.86（参考 0.85，投影的早期版本是 0.95）。在 5×5 的转头 × 抬头网格上，眼线角度和参考平均相差 0.66°，之前的刚体球耦合是 3.29°。原来的图层平移没有用同样的方法测过。
 
-对比视频：[`docs/banana-head-comparison.mp4`](./banana-head-comparison.mp4)。
+对比视频：[`docs/yuhe-head-comparison.mp4`](./yuhe-head-comparison.mp4)。
 
 ## 给其他角色启用
 

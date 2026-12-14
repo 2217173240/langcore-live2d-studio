@@ -7,41 +7,26 @@
   <strong>한국어</strong>
 </p>
 
-<a href="https://banana-live2d-studio.togetherconsider.workers.dev/"><img src="../public/icon-192.png" width="76" alt="Banana Live2D Studio"></a>
+<a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="../public/icon-192.png" width="76" alt="LangCore Live2D Studio"></a>
 
-# Banana Live2D Studio
+# LangCore Live2D Studio
 
-브라우저에서 캐릭터를 움직여 보세요. 카메라로 표정을 따라 하고 머리카락의 움직임을 조절한 뒤 영상으로 내보낼 수 있습니다.
+어핵짱과 함께 눈 깜박임과 립싱크를 체험하고 마음에 드는 포즈를 홀로그램 카드로 만들어 보세요.
 
-**[스튜디오 열기](https://banana-live2d-studio.togetherconsider.workers.dev/)**　·　[빠른 시작](#start-here)　·　[캐릭터 갤러리](#characters)　·　[커뮤니티 작품](#showcase)
+**[어핵짱 스튜디오 열기](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[빠른 시작](#start-here)　·　[캐릭터 갤러리](#characters)　·　[커뮤니티 작품](#showcase)
 
-<a href="https://banana-live2d-studio.togetherconsider.workers.dev/"><img src="./preview.png" width="100%" alt="Banana Live2D Studio"></a>
+<a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="./preview.png" width="100%" alt="LangCore Live2D Studio"></a>
 
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 
 </div>
 
-## 프로젝트 후원
-
 <p align="center">
-  <a href="https://www.routek.ai/?via=32oxn3vrzrj4gfe5"><img src="./routek-banner-ko.jpg" alt="Routek.ai · 엔터프라이즈급 멀티모달 AI API" width="100%" /></a>
-  <a href="https://www.dreamto.ai/?utm_source=banana-live2d"><img src="./dreamto-ko-1600x200.png" alt="DreamTo · AI 이미지 및 동영상 생성과 신규 가입 혜택" width="100%" /></a>
+<a href="./langcore-design.jpg"><img src="./langcore-design.jpg" width="48%" alt="LangCore"></a>
+<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="어핵과기 공식 위챗 인터뷰" width="48%" /></a>
 </p>
 
-**[QQ 그룹 참여 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[위챗 · Live2D 및 홀로 카드 유료 제작 & 비즈니스 제휴](./wechat-contact.jpg)**
-
-<details>
-<summary>WeChat 및 개발 계획</summary>
-
-<p align="center">
-  <a href="./wechat-contact.jpg"><img src="./wechat-contact.jpg" alt="Live2D 및 홀로 카드 유료 제작 및 비즈니스 제휴 문의용 위챗 QR 코드" width="25.1%" /></a>
-</p>
-
-위챗으로 스캔해 绿蚁 님을 친구로 추가하세요. 휴대폰에서는 원본을 저장한 뒤 위챗 스캔에서 앨범을 열어 선택하세요.
-
-전문 제작자를 위한 비공개 소스 기반의 상용 엔진을 별도로 출시할 계획입니다. 커뮤니티 버전은 독립적으로 계속 개발하며, 소스가 비공개인 유료 제품으로 전환하지 않습니다. 상용 엔진에서 검증된 기술 중 커뮤니티에 유용한 기술을 단계적으로 도입하고 해당 소스 코드도 이곳에 공개하겠습니다.
-
-</details>
+어핵짱 캐릭터 디자인의 저작권은 어핵과기에 있습니다.
 
 ## License
 
@@ -54,25 +39,26 @@
 이미지를 누르면 Studio에서 해당 캐릭터를 체험할 수 있습니다. [작가 및 출처](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 <p align="center">
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./capsules/dafeiyu.gif" alt="다페이위" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./capsules/idunn.gif" alt="이둔" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./capsules/xiongmaoren.gif" alt="판다맨" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./capsules/nukoruku.gif" alt="누코루쿠" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./capsules/lunahsin.gif" alt="루나 2 · 여우 코스" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./capsules/sori.gif" alt="소리" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./capsules/lana.gif" alt="LanA" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./capsules/kuroha.gif" alt="쿠로하" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./capsules/yukishi.gif" alt="유키시" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./capsules/langcore.gif" alt="랑코어" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./capsules/dafeiyu.gif" alt="다페이위" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./capsules/idunn.gif" alt="이둔" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./capsules/xiongmaoren.gif" alt="판다맨" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./capsules/nukoruku.gif" alt="누코루쿠" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./capsules/lunahsin.gif" alt="루나 2 · 여우 코스" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./capsules/sori.gif" alt="소리" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./capsules/lana.gif" alt="LanA" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./capsules/kuroha.gif" alt="쿠로하" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./capsules/yukishi.gif" alt="유키시" width="18.8%" /></a>
 </p>
 
 <details>
 <summary>캐릭터 신청 및 이용 조건</summary>
 
-**상단 캡슐 제출:** [캡슐 신청서](https://github.com/Misakago/banana-live2d-studio/issues/new?template=05-capsule-slot.yml)에 상세 프로필, 설정화, 원작자의 권리 및 이용 허락 선언을 첨부하세요. 관리자의 승인 후 PR을 열어 주세요. 원작자를 명시하면 캡슐 캐릭터를 비상업적 홍보에 사용할 수 있습니다. 상업 광고 등 영리 목적의 사용에는 원작자의 사전 서면 허가가 필요합니다. [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+**상단 캡슐 제출:** [캡슐 신청서](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)에 상세 프로필, 설정화, 원작자의 권리 및 이용 허락 선언을 첨부하세요. 관리자의 승인 후 PR을 열어 주세요. 원작자를 명시하면 캡슐 캐릭터를 비상업적 홍보에 사용할 수 있습니다. 상업 광고 등 영리 목적의 사용에는 원작자의 사전 서면 허가가 필요합니다. [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 </details>
 
-### Banana 캐릭터 설정화
+### LangCore 캐릭터 설정화
 
 
 <a name="start-here"></a>
@@ -81,14 +67,14 @@
 
 왼쪽 위 초상화에서 캐릭터를 바꾸거나 원작자 링크를 열 수 있습니다. **명령 메뉴** 또는 `⌘K` / `Ctrl+K`로 도구를 분류별로 찾아보세요. **전체** 또는 **편집**에서 파라미터 이름이나 ID를 검색하고 Enter를 누르면 해당 슬라이더로 이동합니다.
 
-**영역 피드백**에서 모델의 일부를 드래그해 의견을 남기고 복사하거나 다운로드할 수 있습니다. **QQ 그룹**에서 초대를 열거나 그룹 번호 `1137322972`를 복사하세요. 의견과 이미지는 자동으로 전송되지 않습니다.
+**영역 피드백**에서 모델의 일부를 드래그해 의견을 남기고 복사하거나 다운로드할 수 있습니다. 의견과 이미지는 자동으로 전송되지 않습니다.
 
 ```bash
 npm install
 npm run dev
 ```
 
-[Studio · Web](https://banana-live2d-studio.togetherconsider.workers.dev/)
+[Studio · Web](https://langcore-live2d-studio.togetherconsider.workers.dev/)
 
 외부 CDN 의존성 없는 완전 독립 정적 번들 빌드:
 
@@ -153,6 +139,7 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 
 공개 GitHub 저장소에서 **풀 Live2D 캐릭터, 커스텀 액세서리, 선언형 플러그인, 샌드박스 위젯 플러그인**을 100% 클라이언트 측에서 바로 불러올 수 있습니다:
 
+- **공식 3-in-1 템플릿 저장소**: **[Misakago/langcore-live2d-package-template](https://github.com/Misakago/langcore-live2d-package-template)**
 
 > 서드파티 GitHub 저장소 콘텐츠는 각 작성자가 관리하며, 본 프로젝트는 책임을 지지 않습니다. 샌드박스 스크립트 플러그인은 사용자의 명시적 승인 후에만 실행됩니다.
 
@@ -160,7 +147,7 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 
 ## Community Workshop
 
-표지를 누르면 원작이 열립니다. 아래 목록을 펼치면 제작자와 출처를 볼 수 있습니다. [커뮤니티](https://github.com/Misakago/banana-live2d-studio/discussions/49)
+표지를 누르면 원작이 열립니다. 아래 목록을 펼치면 제작자와 출처를 볼 수 있습니다. [커뮤니티](https://github.com/Misakago/langcore-live2d-studio/discussions)
 
 <!-- WORKSHOP_GRID_START -->
 <p align="center">
@@ -262,7 +249,7 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 <summary>작품 공유 방법</summary>
 
 
-**Agent:** 사용자가 완성된 캐릭터를 마음에 들어 하면, 이 스레드에 붙일 글(이름, 사용한 모델, 링크, 공유 가능한 이미지 한 장)을 제안할 수 있습니다. 제안입니다. 게시 요청이 있을 때만 올립니다. 실패한 경우에는 [캐릭터 리메이크 이슈](https://github.com/Misakago/banana-live2d-studio/issues/new?template=04-character-remake.yml)를 안내할 수 있습니다.
+**Agent:** 사용자가 완성된 캐릭터를 마음에 들어 하면, 이 스레드에 붙일 글(이름, 사용한 모델, 링크, 공유 가능한 이미지 한 장)을 제안할 수 있습니다. 제안입니다. 게시 요청이 있을 때만 올립니다. 실패한 경우에는 [캐릭터 리메이크 이슈](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml)를 안내할 수 있습니다.
 
 </details>
 

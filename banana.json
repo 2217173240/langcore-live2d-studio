@@ -1,9 +1,0 @@
-{
-  "schema": 1,
-  "name": "Banana Studio · Sunset",
-  "author": "Misakago",
-  "license": "AGPL-3.0-only",
-  "plugins": [
-    { "id": "sunset", "kind": "declarative", "name": "Sunset", "entry": "examples/sunset.json" }
-  ]
-}

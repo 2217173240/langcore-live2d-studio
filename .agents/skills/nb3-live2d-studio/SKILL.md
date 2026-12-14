@@ -1,7 +1,7 @@
 ---
 name: nb3-live2d-studio
 description: >-
-  End-to-end production workflow for creating a commercial-grade, zero-SDK WebGL2
+  End-to-end production workflow for creating a zero-SDK WebGL2
   Live2D character and interactive Studio (desktop + mobile) from a character
   reference sheet using Nano Banana 3 layer decomposition, Bézier FFD & Stencil
   masking, Physics3 coupled pendulums, local MediaPipe ARKit 52 face tracking,
@@ -13,7 +13,7 @@ description: >-
   suggestion. Post it only when they ask.
 ---
 
-# Nano Banana 3 → Commercial Web Live2D Studio Workflow
+# Nano Banana 3 → Web Live2D Studio Workflow
 
 Build a zero-SDK, commercial-grade Web Live2D character and responsive Studio (MD3 + Apple HIG) from a single character concept sheet, verified visually on desktop & mobile and shipped as a 100% self-contained static bundle on Cloudflare Workers Static Assets.
 
@@ -65,13 +65,13 @@ Follow these 6 phases in order. Read the linked reference file before executing 
 
 ### Phase 5: Automated Visual QA & Showcase Verification
 1. Build with Vite (`base: './'`) and launch Playwright with WebGL enabled (`--use-gl=angle --use-angle=metal --enable-webgl --ignore-gpu-blocklist`).
-2. Open `?char=<id>` (or `?pkg=owner/repo`), pre-set first-visit `localStorage` keys (`live2d-studio-tour-done`, `live2d-studio-bgm-consent`, `live2d-studio-qq-support-seen`) so onboarding modals do not block clicks, stub optional `/api/presence` & `/api/iphone/status` routes on bare static servers, and capture + **visually inspect** screenshots (`read_file`) across:
+2. Open `?char=<id>` (or `?pkg=owner/repo`), pre-set first-visit `localStorage` keys (`live2d-studio-tour-done`, `live2d-studio-bgm-consent`) so onboarding modals do not block clicks, stub optional `/api/presence` & `/api/iphone/status` routes on bare static servers, and capture + **visually inspect** screenshots (`read_file`) across:
    - Desktop `1440×900` (neutral, expressions, extreme head/body poses, wireframe)
    - Mobile `390×844` @ 2x touch (home, expression sheet open, dark mode tracking idle, active privacy PiP)
 3. **Test each character separately.** Hold the torso still. Check neutral and yaw, pitch and roll independently at both limits. Isolate both arm sliders at ±0.5 and ±1. Then combine head motion, body lean and opposite arm movements. Inspect close-ups of the jaw and shoulder joins as well as the full silhouette. Check that tails stay attached to the waist, garments stay with the torso, hands keep contact and no second sleeve or prop appears. Repeat after any asset replacement. Require zero console errors, page errors and failed asset requests. Recheck eye shear, toolbar clearance and idle PiP.
 
 ### Phase 6: Self-Contained Packaging, Zero-Deploy `?pkg=` & Cloudflare Deployment
-1. **Zero-deploy sharing (recommended for new characters)**: Publish a public GitHub repo using `Misakago/banana-live2d-studio` (`banana.json` schema 1, `characters/<id>/pack.json` with `assetBase: "."`, `rig.json` with `parts/<id>.png`, `avatar.png`, `LICENSE.md`) and share `https://banana-live2d-studio.togetherconsider.workers.dev/?pkg=<owner>/<repo>` (tracks `main`, or pin `@v1.0.0` for immutable jsDelivr caching).
+1. **Zero-deploy sharing (recommended for new characters)**: Publish a public GitHub repo using `Misakago/langcore-live2d-package-template` (`langcore.json` schema 1, `characters/<id>/pack.json` with `assetBase: "."`, `rig.json` with `parts/<id>.png`, `avatar.png`, `LICENSE.md`) and share `https://langcore-live2d-studio.togetherconsider.workers.dev/?pkg=<owner>/<repo>` (tracks `main`, or pin `@v1.0.0` for immutable jsDelivr caching).
 2. **Self-contained bundle**: Delete `.DS_Store` inside `dist/`, refresh static handoff archive (`zip -qr`), and verify zero external CDN/font URLs.
 3. **Cloudflare Workers Static Assets** (if self-hosting the full Studio): Configure `config/wrangler.jsonc` (`assets.directory` pointing at `dist/`, `not_found_handling: "single-page-application"`, current `compatibility_date`), run `npm run deploy`, then smoke-test the live URL (`/` + `rig.json` + a part PNG + `mediapipe/face_landmarker.task`) for `HTTP 200`.
 - Packaging, QA scripts, demo recording & Cloudflare deploy commands: [references/packaging-qa-cloudflare.md](./references/packaging-qa-cloudflare.md)
@@ -80,11 +80,11 @@ Follow these 6 phases in order. Read the linked reference file before executing 
 
 The six phases above are the production workflow. Offering a workshop reply is a suggestion you can make after the user likes the result.
 
-The workshop indexes characters made with this repo: https://github.com/Misakago/banana-live2d-studio/discussions/49
+The workshop indexes characters made with this repo: https://github.com/Misakago/langcore-live2d-studio/discussions
 
 When the user likes a running character (local demo or deployed URL), you may include a reply they can paste. Useful fields: character name, model or agent used, one link (demo, repo, or post), one still they have rights to share, and their name or handle for credit. One sentence pointing at the thread is enough. Post that reply only when they explicitly ask.
 
-If a phase failed, suggest a Character remake issue: https://github.com/Misakago/banana-live2d-studio/issues/new?template=04-character-remake.yml
+If a phase failed, suggest a Character remake issue: https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml
 
 ## Non-Negotiable Quality Gates
 

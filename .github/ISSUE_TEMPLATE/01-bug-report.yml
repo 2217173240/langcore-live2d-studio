@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! Please search [existing issues](https://github.com/Misakago/banana-live2d-studio/issues) first.
+        Thanks for reporting! Please search [existing issues](https://github.com/Misakago/langcore-live2d-studio/issues) first.
         A follow-up PR must say `Fixes #<this issue>`.
         Reports in English, Chinese, Japanese or Korean are welcome.
         感谢反馈！提交前请先搜索已有 issue。后续 PR 必须写 `Fixes #本issue`。中文 / English / 日本語 / 한국어 均可。

@@ -19,10 +19,10 @@ test('parseGitHubRepoSpec accepts owner/repo, owner/repo@ref, and GitHub URLs', 
   const short = parseGitHubRepoSpec(TEMPLATE_REPO_SPEC);
   assert.deepEqual(short, {
     owner: 'Misakago',
-    repo: 'banana-live2d-accessories-template',
+    repo: 'langcore-live2d-accessories-template',
     ref: 'main',
-    spec: 'Misakago/banana-live2d-accessories-template',
-    repoUrl: 'https://github.com/Misakago/banana-live2d-accessories-template',
+    spec: 'Misakago/langcore-live2d-accessories-template',
+    repoUrl: 'https://github.com/Misakago/langcore-live2d-accessories-template',
   });
 
   const withRef = parseGitHubRepoSpec('Misakago/my-pack@v1.2.0');
@@ -76,7 +76,7 @@ test('parseAccessoriesManifest validates schema v1, filters unsafe items, and re
   const loaded = parseAccessoriesManifest(
     {
       schema: 1,
-      name: 'Banana Template Pack',
+      name: 'LangCore Template Pack',
       author: 'Misakago',
       license: 'CC-BY-NC-ND-4.0',
       items: [
@@ -111,7 +111,7 @@ test('parseAccessoriesManifest validates schema v1, filters unsafe items, and re
   assert.equal(loaded.items[0].id, 'octocat-headband');
   assert.equal(
     loaded.items[0].src,
-    'https://raw.githubusercontent.com/Misakago/banana-live2d-accessories-template/main/assets/octocat-headband.png'
+    'https://raw.githubusercontent.com/Misakago/langcore-live2d-accessories-template/main/assets/octocat-headband.png'
   );
   assert.equal(resolveRepoAccessoryName(loaded.items[0], 'zh-CN'), '章鱼猫头饰');
   assert.equal(resolveRepoAccessoryName(loaded.items[0], 'en'), 'GitHub Octocat Headband');
@@ -120,7 +120,7 @@ test('parseAccessoriesManifest validates schema v1, filters unsafe items, and re
 
 test('serializeWorn and parseWorn round-trip remote GitHub PNG accessories and drop blob drafts', () => {
   const remoteSrc =
-    'https://raw.githubusercontent.com/Misakago/banana-live2d-accessories-template/main/assets/octocat-headband.png';
+    'https://raw.githubusercontent.com/Misakago/langcore-live2d-accessories-template/main/assets/octocat-headband.png';
   const serialized = serializeWorn([
     {
       key: '0123456789abcdef',

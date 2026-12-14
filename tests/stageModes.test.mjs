@@ -145,7 +145,7 @@ test('planExternalPetOpened exits Holo Card when active and always dismisses con
 });
 
 test('resolvePetCloseResult keeps status synchronized even when ok response omits status payload', () => {
-  const prev = { open: true, visible: true, characterId: 'banana' };
+  const prev = { open: true, visible: true, characterId: 'langcore' };
 
   const withClosedStatus = resolvePetCloseResult(
     { ok: true, status: { ...prev, open: false, visible: false } },
@@ -159,7 +159,7 @@ test('resolvePetCloseResult keeps status synchronized even when ok response omit
   assert.deepEqual(withoutStatusPayload.nextStatus, {
     open: false,
     visible: false,
-    characterId: 'banana',
+    characterId: 'langcore',
   });
 
   const stillOpen = resolvePetCloseResult({ ok: true, status: { ...prev, open: true } }, prev);

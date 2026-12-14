@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
-  "name": "banana-live2d-studio",
+  "name": "langcore-live2d-studio",
   "compatibility_date": "2026-12-09",
   "main": "../server/presence.ts",
   "assets": {

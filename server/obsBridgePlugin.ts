@@ -61,7 +61,7 @@ function attachObsBridge(server: MinimalServer): void {
 
 export function obsBridgePlugin(): Plugin {
   return {
-    name: 'banana-obs-mirror-bridge',
+    name: 'langcore-obs-mirror-bridge',
     configureServer(server) {
       attachObsBridge(server);
     },

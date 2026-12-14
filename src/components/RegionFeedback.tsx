@@ -231,7 +231,7 @@ interface SidebarCopy {
 
 const SIDEBAR_COPY: Record<Locale, SidebarCopy> = {
   'zh-CN': {
-    empty: '在模型上拖框，写下修改意见，再复制图文给 AI 或群友。不会自动发送。',
+    empty: '在模型上拖框，写下修改意见，再复制图文给 AI。不会自动发送。',
     save: '保存图片',
     toolBox: '框选',
     toolPen: '红笔',
@@ -242,7 +242,7 @@ const SIDEBAR_COPY: Record<Locale, SidebarCopy> = {
     clearStrokes: '擦掉全部笔迹',
   },
   'zh-TW': {
-    empty: '在模型上拖框，寫下修改意見，再複製圖文給 AI 或群友。不會自動傳送。',
+    empty: '在模型上拖框，寫下修改意見，再複製圖文給 AI。不會自動傳送。',
     save: '儲存圖片',
     toolBox: '框選',
     toolPen: '紅筆',
@@ -253,7 +253,7 @@ const SIDEBAR_COPY: Record<Locale, SidebarCopy> = {
     clearStrokes: '擦掉全部筆跡',
   },
   en: {
-    empty: 'Drag a box on the model and write a note. Copy it with the image to an AI chat or QQ group. Nothing is sent automatically.',
+    empty: 'Drag a box on the model and write a note. Copy it with the image to an AI chat. Nothing is sent automatically.',
     save: 'Save image',
     toolBox: 'Box',
     toolPen: 'Red pen',
@@ -264,7 +264,7 @@ const SIDEBAR_COPY: Record<Locale, SidebarCopy> = {
     clearStrokes: 'Erase all strokes',
   },
   ja: {
-    empty: 'モデル上をドラッグで囲み、コメントを書いて画像と一緒にコピーします。AI や QQ には自動送信されません。',
+    empty: 'モデル上をドラッグで囲み、コメントを書いて画像と一緒にコピーします。外部には自動送信されません。',
     save: '画像を保存',
     toolBox: '範囲',
     toolPen: '赤ペン',
@@ -275,7 +275,7 @@ const SIDEBAR_COPY: Record<Locale, SidebarCopy> = {
     clearStrokes: '線をすべて消す',
   },
   ko: {
-    empty: '모델 위를 드래그해 영역을 선택하고 의견을 적으세요. 이미지와 함께 복사해 AI나 QQ에 직접 전달할 수 있어요.',
+    empty: '모델 위를 드래그해 영역을 선택하고 의견을 적으세요. 이미지와 함께 복사해 AI에 직접 전달할 수 있어요.',
     save: '이미지 저장',
     toolBox: '영역',
     toolPen: '빨간 펜',
@@ -528,7 +528,7 @@ function buildFeedbackPrompt(input: {
     lines.push(
       `# Live2D 模型修改意见：${characterName}（共 ${n} 处）`,
       '',
-      `我在 Banana Live2D Studio 的预览里框出了 ${n} 处有问题的地方，请逐处修改，只改框里的部分。`,
+      `我在 LangCore Live2D Studio 的预览里框出了 ${n} 处有问题的地方，请逐处修改，只改框里的部分。`,
       '',
       `- 模型：${manifest.modelName}（\`${manifest.packId}\`），画布 ${manifest.canvasWidth}×${manifest.canvasHeight}，原点在左上角，下面的坐标都是画布像素。`,
       '- 随附一张拼图：每一处的截图里用红框标出了位置，编号和下面一一对应。如果你没有收到图，先找我要，不要凭文字猜。',
@@ -574,7 +574,7 @@ function buildFeedbackPrompt(input: {
   lines.push(
     `# Live2D model feedback: ${characterName} (${n} region${n === 1 ? '' : 's'})`,
     '',
-    `I boxed ${n} spot${n === 1 ? '' : 's'} that look wrong in the Banana Live2D Studio preview. Please fix them one by one and change only what is inside each box.`,
+    `I boxed ${n} spot${n === 1 ? '' : 's'} that look wrong in the LangCore Live2D Studio preview. Please fix them one by one and change only what is inside each box.`,
     '',
     `- Model: ${manifest.modelName} (\`${manifest.packId}\`), canvas ${manifest.canvasWidth}×${manifest.canvasHeight}, origin at the top left. All coordinates below are canvas pixels.`,
     '- One contact sheet comes with this text: each crop marks its spot with a red box, numbered like the sections below. If you did not receive the image, ask me for it instead of guessing from the text.',

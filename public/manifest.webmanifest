@@ -1,6 +1,6 @@
 {
-  "name": "Banana Studio",
-  "short_name": "Banana",
+  "name": "语核酱 Studio",
+  "short_name": "语核酱",
   "description": "Zero-SDK WebGL2 Live2D studio with Physics3, local ARKit 52 face tracking, and Nano Banana 3 character packs",
   "start_url": "./",
   "scope": "./",

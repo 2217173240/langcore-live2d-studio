@@ -252,7 +252,7 @@ test('renderPlateMask restores clipping state after custom frames so default nam
   const fakeFrame2 = {};
 
   // 1. Initial default face: emblem, upper nameplate chevron, and lower plate are masked; window stays open.
-  const initialMask = renderPlateMask(mock.ctx, null, 'Banana', 'SSR');
+  const initialMask = renderPlateMask(mock.ctx, null, '语核酱', 'SSR');
   assert.equal(mock.getState().clip, null);
   assert.equal(mock.getState().stackDepth, 0);
   assert.equal(channelAtDesign(initialMask, ...EMBLEM_PT, 3), 255);
@@ -282,7 +282,7 @@ test('renderPlateMask restores clipping state after custom frames so default nam
 
   // 3. Switching back to default face: full nameplate and top-left LC emblem render unclipped.
   mock.drawEvents.length = 0;
-  const restoredMask = renderPlateMask(mock.ctx, null, 'Banana', 'SSR');
+  const restoredMask = renderPlateMask(mock.ctx, null, '语核酱', 'SSR');
   assert.equal(mock.getState().clip, null);
   assert.equal(mock.getState().stackDepth, 0);
   assert.ok(
@@ -308,7 +308,7 @@ test('renderPlateMask restores pc clipping state even if custom frame drawImage 
   assert.equal(mock.getState().clip, null, 'clip must be restored in finally on drawImage error');
   assert.equal(mock.getState().stackDepth, 0);
 
-  const fallbackMask = renderPlateMask(mock.ctx, null, 'Banana', 'SSR');
+  const fallbackMask = renderPlateMask(mock.ctx, null, '语核酱', 'SSR');
   assert.equal(channelAtDesign(fallbackMask, ...EMBLEM_PT, 3), 255);
   assert.equal(channelAtDesign(fallbackMask, ...UPPER_PLATE_PT, 3), 255);
 });
@@ -339,7 +339,7 @@ test('createSarLayers.setFace preserves default emblem and upper-nameplate break
   });
 
   // 1. Default frame + full-card static character: map.g (breakout) is 0 behind emblem/plate and 255 in open window.
-  layers.setFace({ title: 'Banana', rarity: 'SSR', background: null, frame: null, character: fakeImg, fit: fakeFit });
+  layers.setFace({ title: '语核酱', rarity: 'SSR', background: null, frame: null, character: fakeImg, fit: fakeFit });
   const initialMap = layers.paintChar(0, 0, 0, 0, 80).map.__getData();
   assert.equal(channelAtDesign(initialMap, ...OPEN_WINDOW_PT, 1), 255);
   assert.equal(channelAtDesign(initialMap, ...EMBLEM_PT, 1), 0);
@@ -355,7 +355,7 @@ test('createSarLayers.setFace preserves default emblem and upper-nameplate break
   assert.equal(channelAtDesign(customMap, ...LOWER_PLATE_PT, 1), 0);
 
   // 3. Switch back to default frame: emblem & upper nameplate occlusion (map.g === 0) must be fully restored.
-  layers.setFace({ title: 'Banana', rarity: 'SSR', background: null, frame: null, character: fakeImg, fit: fakeFit });
+  layers.setFace({ title: '语核酱', rarity: 'SSR', background: null, frame: null, character: fakeImg, fit: fakeFit });
   const restoredMap = layers.paintChar(0, 0, 0, 0, 80).map.__getData();
   assert.equal(channelAtDesign(restoredMap, ...OPEN_WINDOW_PT, 1), 255);
   assert.equal(channelAtDesign(restoredMap, ...EMBLEM_PT, 1), 0, 'LC emblem must occlude breakout after custom frame');

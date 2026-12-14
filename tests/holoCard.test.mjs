@@ -271,7 +271,7 @@ test('buildStandaloneHoloCardHtml preserves background, frame/UI, and card back 
 
   // 1) Non-transparent 3D slab (Studio opaque background + frame + card back)
   const opaqueHtml = buildStandaloneHoloCardHtml({
-    name: 'Banana SSR',
+    name: 'LangCore SSR',
     aspect: 1.4,
     displayMode: 'slab',
     depth: 0.5,

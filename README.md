@@ -7,41 +7,26 @@
   <a href="./docs/README.ko.md">한국어</a>
 </p>
 
-<a href="https://banana-live2d-studio.togetherconsider.workers.dev/"><img src="./public/icon-192.png" width="76" alt="Banana Live2D Studio"></a>
+<a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="./public/icon-192.png" width="76" alt="LangCore Live2D Studio"></a>
 
-# Banana Live2D Studio
+# LangCore Live2D Studio
 
-在浏览器里制作会动的角色。用摄像头驱动表情，调整发丝物理，导出自己的动画。
+打开语核酱的互动工作台，试试眨眼、转头和口型同步，再把喜欢的瞬间做成全息卡。
 
-**[打开工作台](https://banana-live2d-studio.togetherconsider.workers.dev/)**　·　[快速开始](#start-here)　·　[角色胶囊](#characters)　·　[创意工坊](#showcase)
+**[打开语核酱公益站](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[快速开始](#start-here)　·　[角色胶囊](#characters)　·　[创意工坊](#showcase)
 
-<a href="https://banana-live2d-studio.togetherconsider.workers.dev/"><img src="./docs/preview.png" width="100%" alt="Banana Live2D Studio"></a>
+<a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="./docs/preview.png" width="100%" alt="LangCore Live2D Studio"></a>
 
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 
 </div>
 
-## 项目赞助
-
 <p align="center">
-  <a href="https://www.routek.ai/?via=32oxn3vrzrj4gfe5"><img src="./docs/routek-banner.jpg" alt="Routek.ai · 企业级全模态 AI 供应，更稳、更便宜、更好用" width="100%" /></a>
-  <a href="https://www.dreamto.ai/?utm_source=banana-live2d"><img src="./docs/dreamto-zh-1600x200.png" alt="DreamTo · AI 图像与视频生成平台，查看注册优惠" width="100%" /></a>
+<a href="./docs/langcore-design.jpg"><img src="./docs/langcore-design.jpg" width="48%" alt="LangCore"></a>
+<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./docs/wechat-feature.jpg" alt="语核科技官方公众号专访" width="48%" /></a>
 </p>
 
-**[点击加入 QQ 交流群 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[微信 · Live2D 和闪卡有偿定制 & 商务合作](./docs/wechat-contact.jpg)**
-
-<details>
-<summary>微信联系方式与产品计划</summary>
-
-<p align="center">
-  <a href="./docs/wechat-contact.jpg"><img src="./docs/wechat-contact.jpg" alt="绿蚁的微信好友码，用于咨询 Live2D 和闪卡有偿定制或洽谈商务合作" width="25.1%" /></a>
-</p>
-
-用微信扫码添加「绿蚁」。手机可点开好友码保存原图，再从微信「扫一扫」的相册中选取。
-
-我们计划另行推出面向专业制作的闭源商业引擎。社区版会继续独立发展，不会转为闭源收费产品。我们也会将商业引擎中适合社区使用的成熟技术逐步引入社区版，并在这里公开相应源码。
-
-</details>
+语核酱的角色形象版权归语核科技所有。
 
 ## License
 
@@ -54,21 +39,22 @@
 点击动图，在 Studio 中试玩对应角色。 [作者署名与素材来源](./public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
 
 <p align="center">
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./docs/capsules/dafeiyu.gif" alt="大肥鱼" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./docs/capsules/idunn.gif" alt="伊登" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./docs/capsules/xiongmaoren.gif" alt="熊猫人" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./docs/capsules/nukoruku.gif" alt="ぬこるく" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./docs/capsules/lunahsin.gif" alt="Luna 2 · 狐仙" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./docs/capsules/sori.gif" alt="索莉" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./docs/capsules/lana.gif" alt="LanA" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./docs/capsules/kuroha.gif" alt="黑羽" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./docs/capsules/yukishi.gif" alt="雪汐" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./docs/capsules/langcore.gif" alt="语核酱" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./docs/capsules/dafeiyu.gif" alt="大肥鱼" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./docs/capsules/idunn.gif" alt="伊登" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./docs/capsules/xiongmaoren.gif" alt="熊猫人" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./docs/capsules/nukoruku.gif" alt="ぬこるく" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./docs/capsules/lunahsin.gif" alt="Luna 2 · 狐仙" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./docs/capsules/sori.gif" alt="索莉" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./docs/capsules/lana.gif" alt="LanA" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./docs/capsules/kuroha.gif" alt="黑羽" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./docs/capsules/yukishi.gif" alt="雪汐" width="18.8%" /></a>
 </p>
 
 <details>
 <summary>角色投稿与宣传授权</summary>
 
-**投稿到顶栏胶囊：** 通过[角色胶囊申请表](https://github.com/Misakago/banana-live2d-studio/issues/new?template=05-capsule-slot.yml)提交完整人设、设定图和原作者授权声明，获维护者特批后再开 PR。 胶囊角色可署名用于非商业宣传。商业推广及其他商用须事先取得原作者书面授权。 [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
+**投稿到顶栏胶囊：** 通过[角色胶囊申请表](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)提交完整人设、设定图和原作者授权声明，获维护者特批后再开 PR。 胶囊角色可署名用于非商业宣传。商业推广及其他商用须事先取得原作者书面授权。 [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
 
 </details>
 
@@ -100,7 +86,7 @@
 2. **调画面**。电脑上拖动画面、滚轮缩放，手机用双指缩放和平移，切到 **手动** 后也能单指拖动。双击舞台或按 `0` 居中。按 `R` 重置参数，按 `Ctrl/⌘ + Z` 撤销。点顶部的 **命令菜单**，或按 `⌘K` / `Ctrl+K`，按分类浏览工具。在「全部」或「编辑」输入参数名或 ID，按回车直达滑杆。
 3. **试面捕或说话**。首次开启相机或麦克风时按浏览器提示授权。隐私模式会遮住预览，停止采集请关闭相应设备。选用云端朗读前请核对接口地址，文本和密钥会发送给选定的服务。
 4. **保存作品**。用 **快照** 保存 PNG，用 **更多 → 导出造型** 留下可再次导入的编辑数据。分享链接能还原角色、视角和内置卡片样式，本机上传的图片、音乐和配饰需另存。全息卡可以导出离线 HTML，SAR 闪卡可以[导出、发布与分享](./docs/SAR_CARD_PUBLISHING.md)。
-5. **提意见或求助**。点顶部的 **框选提意见**，在模型上拖框、写下建议，复制图文或下载标注图。点旁边的 **QQ 群** 可扫码进群、打开邀请或复制群号 `1137322972`。标注由你手动分享，不会自动发到群里。
+5. **提意见或求助**。点顶部的 **框选提意见**，在模型上拖框、写下建议，复制图文或下载标注图。标注不会自动发送。
 
 ### 本地运行
 
@@ -108,8 +94,6 @@
 npm install
 npm run dev
 ```
-
-[Studio · Web](https://banana-live2d-studio.togetherconsider.workers.dev/)
 
 构建 100% 离线自包含静态产物（`base: './'`，零外部 CDN 依赖）：
 
@@ -128,6 +112,7 @@ npm run deploy
 
 ## 制作角色
 
+语核酱的 47 个图层由 Nano Banana 3 从一张设定图拆出。WebGL2 负责网格变形，MediaPipe 在本地追踪 52 项面部信号。
 
 [Agent Skill](./.agents/skills/nb3-live2d-studio/SKILL.md) · [FAQ](./docs/FAQ_REMAKE.md) · [转头原理](./docs/FACE_TURN.md) · [WebGL2](./src/engine/webglRenderer.ts) · [Physics3](./src/engine/physics.ts)
 
@@ -159,7 +144,7 @@ npm run deploy
 
 本仓库内置了一套完整封装、经过实战验证的 **Agent Skill**：[`.agents/skills/nb3-live2d-studio/SKILL.md`](./.agents/skills/nb3-live2d-studio/SKILL.md)。任何支持 Skill 的 AI Coding Agent（如 Antigravity、Claude Code、Cursor 等）都可以直接读取它，将**任意一张角色设定图**端到端复现为商用级 Web Live2D Studio：
 
-- **主流程入口**：[`.agents/skills/nb3-live2d-studio/SKILL.md`](./.agents/skills/nb3-live2d-studio/SKILL.md) — 6 阶段。用户喜欢结果之后，可以建议一段 [创意工坊](https://github.com/Misakago/banana-live2d-studio/discussions/49) 回复。
+- **主流程入口**：[`.agents/skills/nb3-live2d-studio/SKILL.md`](./.agents/skills/nb3-live2d-studio/SKILL.md) — 6 阶段。用户喜欢结果之后，可以建议一段 [创意工坊](https://github.com/Misakago/langcore-live2d-studio/discussions) 回复。
 - **4 份模块化技术参考（按需渐进式加载）**：
   - [`nb3-part-decomposition.md`](./.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md) — 商用 47 层拆件 `zIndex` 规范、Nano Banana 3 提示词策略与 `pngjs` 像素对齐提取。
   - [`webgl2-rig-physics-anime.md`](./.agents/skills/nb3-live2d-studio/references/webgl2-rig-physics-anime.md) — 零 SDK WebGL2 贝塞尔曲面变形、硬件 Stencil 蒙版、`Body → Neck → Head` 防头颈错位、防斜眼畸变与二次元透眉/透眼/刘海投影。
@@ -174,10 +159,15 @@ npm run deploy
 
 无需提 PR、无需 Fork 重新部署，任何公开 GitHub 仓库都可以作为纯前端扩展源，通过一条链接一键分享 **全量 Live2D 角色、自定义配饰、声明式表情/动作/背景主题包，以及沙箱交互小插件**：
 
+- **官方三合一模板仓库**：**[Misakago/langcore-live2d-package-template](https://github.com/Misakago/langcore-live2d-package-template)**（点击 **Use this template** 即可创建自己的仓库）
 
-在扩展面板加载 `Misakago/banana-live2d-studio`，即可试用微笑表情与夕照渐变背景。新建扩展包时，将 [banana.json](./banana.json) 和 [示例插件](./examples/sunset.json) 按原路径复制到自己的仓库。
+官方模板仓库开箱内置完整 `langcore.json`（schema v1）示例：
+1. **全量 Live2D 角色（`characters/`）**：47 层完整角色直接通过 jsDelivr / GitHub Raw 远程加载，支持切换为主角或加入多角色舞台。
+2. **自定义配饰挂件（`assets/octocat-headband.png`）**：512×320 透明 RGBA 章鱼猫头饰，同时向后兼容 `?accessories=owner/repo` 链接与本地 PNG 试戴。
+3. **声明式插件（`plugins/cyber-vibes/`）**：零代码扩展自定义表情、循环动作时间轴与舞台渐变背景主题（默认安全）。
+4. **沙箱脚本小插件（`plugins/pomodoro-buddy/`）**：专注番茄钟互动挂件，运行在禁止 `allow-same-origin` 且注入严格 CSP（`default-src 'none'`）的隔离 `iframe` 中，需用户显式点击「信任并运行」授权后通过受控 `postMessage` RPC 驱动角色。
 
-SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `banana.json` 的 `sarCards` 里列出 `.sarcard.json` 文件，再分享 `?pkg=owner/repo&sar=<卡片文件名>`。详见 [docs/SAR_CARD_PUBLISHING.md](docs/SAR_CARD_PUBLISHING.md)。
+SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langcore.json` 的 `sarCards` 里列出 `.sarcard.json` 文件，再分享 `?pkg=owner/repo&sar=<卡片文件名>`。详见 [docs/SAR_CARD_PUBLISHING.md](docs/SAR_CARD_PUBLISHING.md)。
 
 > **第三方内容免责声明**：第三方 GitHub 仓库的角色、配饰与插件均由各自作者托管与维护，本项目不对第三方仓库内容负责；沙箱脚本插件绝不随 URL 静默执行，必须经用户二次授权后运行。
 
@@ -187,7 +177,7 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `banan
 
 ## 创意工坊
 
-点击封面查看原作，展开下方列表查看作者与出处。 [社区讨论](https://github.com/Misakago/banana-live2d-studio/discussions/49)
+点击封面查看原作，展开下方列表查看作者与出处。 [社区讨论](https://github.com/Misakago/langcore-live2d-studio/discussions)
 
 <!-- WORKSHOP_GRID_START -->
 <p align="center">
@@ -289,7 +279,7 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `banan
 <summary>如何投稿</summary>
 
 
-**给 Agent：** 用户喜欢做好的角色时，可以建议一段可粘贴的回复（角色名、所用模型或 Agent、链接、一张有权分享的图），发到上面的讨论帖。这是建议。只有用户要求时才代发。流程失败可以用 [角色复刻 Issue](https://github.com/Misakago/banana-live2d-studio/issues/new?template=04-character-remake.yml)。
+**给 Agent：** 用户喜欢做好的角色时，可以建议一段可粘贴的回复（角色名、所用模型或 Agent、链接、一张有权分享的图），发到上面的讨论帖。这是建议。只有用户要求时才代发。流程失败可以用 [角色复刻 Issue](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml)。
 
 </details>
 
@@ -317,8 +307,8 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `banan
 
 ## 开源协议
 
-自己绘制并独立绑定的角色可以接单吗？请按[原创模型、完整导出 ZIP、播放器和在线服务](./docs/ASSETS_LICENSE.md#original-characters)核对交付内容与授权。
+请按[原创模型、完整导出 ZIP、播放器和在线服务](./docs/ASSETS_LICENSE.md#original-characters)核对交付内容与授权。
 
-- **源代码（`src/`、`scripts/`、`.agents/` 与工程配置）**采用 **[GNU AGPL-3.0](./LICENSE)**。分发构建产物时须按协议提供对应源码。修改版向远程用户提供网络交互时，须显著提供免费获取该版本完整对应源码的入口。其他商业授权请联系维护者。
+- **源代码（`src/`、`scripts/`、`.agents/` 与工程配置）**采用 **[GNU AGPL-3.0](./LICENSE)**。分发构建产物时须按协议提供对应源码。修改版向远程用户提供网络交互时，须显著提供免费获取该版本完整对应源码的入口。
 - **角色立绘、拆分层模型与演示素材**默认采用 **[CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)**。AI 娘合集的美术资产按各自角色目录内的 [LICENSE.md](./public/characters/CREDITS.md#ai-娘合集--ai-girls-collection) 执行。
 - **第三方依赖资产（`public/mediapipe/`）**：沿用上游 Apache-2.0 协议。

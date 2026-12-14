@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        For open-ended ideas, start in [Discussions › Ideas](https://github.com/Misakago/banana-live2d-studio/discussions/categories/ideas).
+        For open-ended ideas, start in [Discussions › Ideas](https://github.com/Misakago/langcore-live2d-studio/discussions/categories/ideas).
         A PR for this feature **must** say `Fixes #<this issue>`.
         还不成熟的想法请先发讨论区 Ideas。实现该功能的 PR 必须写 `Fixes #本issue`。
   - type: textarea

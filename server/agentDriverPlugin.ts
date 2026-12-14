@@ -13,7 +13,7 @@ const PROJECT_ROOT = path.resolve(__dirname, '..');
 
 export function agentDriverPlugin(): Plugin {
   return {
-    name: 'banana-agent-driver-bridge',
+    name: 'langcore-agent-driver-bridge',
     apply: 'serve',
     configureServer(server) {
       const allowLan = process.env.AGENT_DRIVER_ALLOW_LAN === '1';

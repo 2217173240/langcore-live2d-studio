@@ -7,7 +7,7 @@ import {
 } from '../packages/packageProtocol.ts';
 import { sanitizeLive2DParamPatch } from './declarativePlugins.ts';
 
-export const PLUGIN_RPC_PROTOCOL = 'banana-plugin-rpc/v1';
+export const PLUGIN_RPC_PROTOCOL = 'langcore-plugin-rpc/v1';
 
 export type PluginRpcMethod =
   | 'params.get'
@@ -122,7 +122,7 @@ function buildSdkBootstrapScript(sessionId: string): string {
     }
   });
 
-  window.Banana = Object.freeze({
+  window.LangCore = Object.freeze({
     getParams: () => call('params.get'),
     setParams: (patch) => call('params.set', { patch }),
     clearParams: () => call('params.clear'),
@@ -266,7 +266,7 @@ function stripDisallowedHtmlTags(rawHtml: string): string {
 }
 
 /**
- * Wraps raw plugin HTML or JS into an isolated srcdoc document with strict CSP + window.Banana SDK.
+ * Wraps raw plugin HTML or JS into an isolated srcdoc document with strict CSP + window.LangCore SDK.
  * Always prepends our `<head>` preamble unconditionally at byte 0 so comments, `<script>`, `<title>`,
  * `<body>`, or attribute values in untrusted plugin HTML can never bypass or displace the CSP `<meta>`.
  */
@@ -360,7 +360,7 @@ export function createSandboxNavigationGuard(
   };
 }
 
-export const PLUGIN_STORAGE_NAMESPACE = 'banana:plugin:';
+export const PLUGIN_STORAGE_NAMESPACE = 'langcore:plugin:';
 
 export function getPluginStoragePrefix(repoSpec: string, pluginId: string): string {
   return `${PLUGIN_STORAGE_NAMESPACE}${repoSpec}:${pluginId}:`;
@@ -481,7 +481,7 @@ export function writeScopedPluginStorage(
   }
 }
 
-/** Removes all persisted `banana:plugin:<repoSpec>:*` keys when a repository is unloaded. */
+/** Removes all persisted `langcore:plugin:<repoSpec>:*` keys when a repository is unloaded. */
 export function clearRepoPluginStorage(
   source: PluginStorageSource,
   repoSpec: string

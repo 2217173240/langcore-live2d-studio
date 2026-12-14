@@ -108,7 +108,7 @@ import { CUBISM_EXPORT_COPY } from './export/cubismPrompt';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal';
 import { REGION_FEEDBACK_COPY, RegionFeedback } from './components/RegionFeedback';
 import { StudioQuickActions } from './components/StudioQuickActions';
-import { SourceNotice, StudioTools, QQGroupDialog, WeChatContactDialog, ShareFallback } from './components/StudioTools';
+import { SourceNotice, StudioTools, ShareFallback } from './components/StudioTools';
 import { StudioTour, TourInvite, TOUR_DONE_KEY } from './components/StudioTour';
 import { filterParamDefinitionsForCapabilities } from './components/studioPanelModel';
 import { useStudioExtras } from './components/studioI18nExtras';
@@ -509,7 +509,6 @@ export function App() {
   const extras = useStudioExtras(locale);
   const initialQueryRef = useLazyRef(parseInitialQuery);
   const isObsMode = initialQueryRef.current.obsMode;
-  const [contact, setContact] = useState<'qq' | 'wechat' | null>(null);
   const [sourceOpen, setSourceOpen] = useState(() =>
     Boolean(import.meta.env.VITE_SOURCE_ZIP) && new URLSearchParams(window.location.search).get('download') === 'source'
   );
@@ -1336,7 +1335,7 @@ export function App() {
 
   // Keep browser document.title (and open Mini Stage title/lang) synced with active character pack & locale
   useEffect(() => {
-    document.title = `Banana Live2D Studio · ${activeCopy.name}`;
+    document.title = `LangCore Live2D Studio · ${activeCopy.name}`;
     if (pipWindow && !pipWindow.closed) {
       pipWindow.document.title = `${activeCopy.studioTitle} · ${t.miniStageMode}`;
       syncMiniStageTheme(pipWindow, theme, document.documentElement.lang);
@@ -4221,7 +4220,7 @@ export function App() {
     setSarCardOpen(true);
   }, [dismissStageOverlays, handleExitHoloCard]);
 
-  // SAR cards from packages loaded with ?pkg= (banana.json `sarCards`); the card library inside the card page
+  // SAR cards from packages loaded with ?pkg= (langcore.json `sarCards`); the card library inside the card page
   // shows them next to its own repos.
   const sarRemoteItems = useMemo(() => loadedPackages.flatMap((p) => p.sarCards ?? []), [loadedPackages]);
   const sarLinkPendingRef = useRef(initialQueryRef.current.sarCard);
@@ -4327,8 +4326,6 @@ export function App() {
   }, [parameterTarget]);
 
   const handleOpenCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
-  const handleOpenQQ = useCallback(() => setContact('qq'), []);
-  const handleOpenWeChat = useCallback(() => setContact('wechat'), []);
   const handleCloseCommandPalette = useCallback(() => setCommandPaletteOpen(false), []);
   const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const handleCloseShortcuts = useCallback(() => setShortcutsOpen(false), []);
@@ -4755,17 +4752,10 @@ export function App() {
   const desktopChromeOff = chromeHidden || (holoCardOpen && holoCardSettings.immersive);
   const mobileChromeOff = chromeHidden || mobileFeedback;
   const canGiveFeedback = !miniStageOpen && !petStatus.open && !holoCardOpen;
-  const weChatButton = (
-    <button type="button" className="wechat-contact md3-interactive" onClick={handleOpenWeChat}
-      aria-haspopup="dialog" data-tooltip={t.weChatTitle} aria-label={`${t.weChatLabel} · WeChat`}>
-      {t.weChatLabel}
-    </button>
-  );
   const quickActions = (
     <StudioQuickActions
       onSource={() => setSourceOpen(true)}
       onSearch={handleOpenCommandPalette}
-      onOpenGroup={handleOpenQQ}
       onFeedback={canGiveFeedback ? (regionFeedbackOpen ? closeRegionFeedback : openFeedback) : undefined}
       feedbackLabel={REGION_FEEDBACK_COPY[locale].button}
       feedbackOpen={regionFeedbackOpen}
@@ -4798,7 +4788,6 @@ export function App() {
         <>
           <TopToolbar
             quickActions={quickActions}
-            weChatButton={weChatButton}
             activeCharacterId={activePack.id}
             onSelectCharacter={handleSelectCharacter}
             characterLoading={isSwitchingCharacter}
@@ -4916,7 +4905,6 @@ export function App() {
         <div inert={mobileChromeOff} aria-hidden={mobileChromeOff} className={mobileChromeOff ? 'chrome-off' : 'contents'}>
         <MobileStudioChrome
           quickActions={quickActions}
-          weChatButton={weChatButton}
           revealGroup={parameterTarget?.group}
           activeCharacterId={activePack.id}
           onSelectCharacter={handleSelectCharacter}
@@ -5648,8 +5636,6 @@ export function App() {
         </>
       )}
 
-      {!isObsMode && contact === 'wechat' && <WeChatContactDialog onClose={() => setContact(null)} />}
-      {!isObsMode && contact === 'qq' && <QQGroupDialog onClose={() => setContact(null)} />}
       {sourceOpen && !isObsMode && <SourceNotice onClose={() => setSourceOpen(false)} />}
       {toolsOpen && !isObsMode && (
         <StudioTools
@@ -5675,8 +5661,6 @@ export function App() {
           capabilities={capabilities}
           onOpenEditor={handleOpenEditor}
           onClose={handleCloseCommandPalette}
-          onOpenGroup={handleOpenQQ}
-          onOpenWeChat={handleOpenWeChat}
           feedbackLabel={REGION_FEEDBACK_COPY[locale].button}
           onFeedback={canGiveFeedback ? openFeedback : undefined}
           activeExpressionId={activeExpressionId}

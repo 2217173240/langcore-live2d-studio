@@ -20,11 +20,10 @@ const browser = await chromium.launch({
 
 ### Headless QA Setup Notes (Current Studio)
 1. **Target character URL**: Open `/?char=<id>` for built-in packs (or `/?pkg=<owner>/<repo>` for decentralized GitHub packages).
-2. **Suppress first-visit modals**: Pre-populate `localStorage` via `context.addInitScript` before `page.goto()` so onboarding dialogs (`music-prompt-title`, `qq-support-title`, `studio-tour-title`) do not intercept Playwright clicks:
+2. **Suppress first-visit modals**: Pre-populate `localStorage` via `context.addInitScript` before `page.goto()` so onboarding dialogs (`music-prompt-title`, `studio-tour-title`) do not intercept Playwright clicks:
    ```js
    localStorage.setItem('live2d-studio-tour-done', '1');
    localStorage.setItem('live2d-studio-bgm-consent', 'off');
-   localStorage.setItem('live2d-studio-qq-support-seen', '1');
    ```
 3. **Optional runtime API routes on static `dist/`**: When serving `dist/` from a bare static HTTP server (without Cloudflare Worker / Vite dev bridge), stub `/api/presence` (`200 {"online":1}`) and `/api/iphone/status` + `/api/iphone/stream` (or exclude those optional endpoints from the static asset failure check) so business-asset errors (`status >= 400`) remain strictly `0`.
 
@@ -95,12 +94,12 @@ Always use **Cloudflare Workers Static Assets** with current `compatibility_date
 4. Confirm every critical asset returns `HTTP 200` and the live HTML references the latest Vite asset hash.
 
 ## 5. Zero-Deploy Decentralized GitHub Package (`?pkg=owner/repo`)
-For sharing a new character without forking the Studio or deploying a Cloudflare Worker, publish a **public** GitHub repository based on `Misakago/banana-live2d-studio`:
+For sharing a new character without forking the Studio or deploying a Cloudflare Worker, publish a **public** GitHub repository based on `Misakago/langcore-live2d-package-template`:
 1. **Layout**:
-   - `banana.json` (`schema: 1`) declaring `characters: [{ id: "<id>", pack: "characters/<id>/pack.json" }]` (remove template sample accessories/plugins if unused, since `?pkg=` auto-wears declared accessories).
+   - `langcore.json` (`schema: 1`) declaring `characters: [{ id: "<id>", pack: "characters/<id>/pack.json" }]` (remove template sample accessories/plugins if unused, since `?pkg=` auto-wears declared accessories).
    - `characters/<id>/pack.json` with `"assetBase": "."`, `"rig": "rig.json"`, and `"order": 100`.
    - `characters/<id>/rig.json` (`schema: 2`, `parts[].src` normalized to `"parts/<partId>.png"`), `avatar.png`, `LICENSE.md`, and `parts/*.png` (all ASCII filenames, `<= 128` parts, canvas `<= 4096×4096`).
 2. **Live share URL**:
-   - Track `main` automatically (recommended for ongoing updates): `https://banana-live2d-studio.togetherconsider.workers.dev/?pkg=<owner>/<repo>` (Cloudflare Workers / local dev resolves the floating branch to an immutable commit SHA via `/api/github-ref` with a 60s edge cache so both manifests and PNGs load coherently from `cdn.jsdelivr.net/gh/.../@<sha>`; static deployments without `/api/github-ref` fall back to same-origin `raw.githubusercontent.com` with `?v=<contentHash>` cache tagging — if you repaint PNGs without changing `rig.json` bounds on a static deployment, bump `rig.json`'s `version` field).
+   - Track `main` automatically (recommended for ongoing updates): `https://langcore-live2d-studio.togetherconsider.workers.dev/?pkg=<owner>/<repo>` (Cloudflare Workers / local dev resolves the floating branch to an immutable commit SHA via `/api/github-ref` with a 60s edge cache so both manifests and PNGs load coherently from `cdn.jsdelivr.net/gh/.../@<sha>`; static deployments without `/api/github-ref` fall back to same-origin `raw.githubusercontent.com` with `?v=<contentHash>` cache tagging — if you repaint PNGs without changing `rig.json` bounds on a static deployment, bump `rig.json`'s `version` field).
    - Pin an immutable release tag: append `@v1.0.0` (skips branch resolution and loads both manifests and PNGs directly from jsDelivr's immutable cache).
-3. **Smoke test**: Verify `HTTP 200` on `banana.json`, `characters/<id>/pack.json`, `characters/<id>/rig.json`, `avatar.png`, and a part PNG via GitHub Raw / jsDelivr before sharing.
+3. **Smoke test**: Verify `HTTP 200` on `langcore.json`, `characters/<id>/pack.json`, `characters/<id>/rig.json`, `avatar.png`, and a part PNG via GitHub Raw / jsDelivr before sharing.

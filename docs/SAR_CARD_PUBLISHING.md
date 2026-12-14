@@ -2,7 +2,7 @@
 
 **简体中文** · [English](./SAR_CARD_PUBLISHING.en.md)
 
-SAR 闪卡和角色、配饰、插件走同一套 GitHub 扩展包：在你的公开仓库根目录的 `banana.json` 里列出闪卡文件，别人输入 `owner/repo` 或打开分享链接就能用。不需要提 PR，也不需要重新部署。
+SAR 闪卡和角色、配饰、插件走同一套 GitHub 扩展包：在你的公开仓库根目录的 `langcore.json` 里列出闪卡文件，别人输入 `owner/repo` 或打开分享链接就能用。不需要提 PR，也不需要重新部署。
 
 ## 1. 做卡
 
@@ -12,11 +12,11 @@ SAR 闪卡和角色、配饰、插件走同一套 GitHub 扩展包：在你的�
 
 ## 2. 放进仓库
 
-将 [banana.json](../banana.json) 复制到自己的仓库并填写闪卡条目。
+用 [官方模板](https://github.com/Misakago/langcore-live2d-package-template) 新建仓库（Use this template），或用你已有的 LangCore 扩展包仓库：
 
 ```
 your-repo/
-├─ banana.json
+├─ langcore.json
 └─ sar-cards/
    ├─ card-1a2b3c4d.sarcard.json
    ├─ face-5e6f7a8b.sarcard.json
@@ -27,9 +27,9 @@ your-repo/
 
 导出的文件里图片是内嵌的（data URL），直接放进去就能用。想让仓库更好改，也可以把图片拆成 PNG / JPEG / WebP 放在旁边，文件里写**相对于这个 .sarcard.json** 的路径，例如 `"character": "gold/char.png"`。
 
-## 3. 写 banana.json
+## 3. 写 langcore.json
 
-把导出的 `sarCards` 路径写进仓库根目录的 `banana.json`。
+把导出的 `sarCards` 路径写进仓库根目录的 `langcore.json`。
 
 ```json
 {
@@ -51,7 +51,7 @@ your-repo/
 把文件和清单推送到公开仓库后，回到 **发布到 GitHub**，填入实际的 `owner/repo` 或仓库地址，选择该仓库已发布的作品，复制生成的链接。分享前用新窗口打开链接，确认它能加载目标作品。生成链接不会自动上传文件。
 
 - 在 **SAR 闪卡 → 闪卡库 → 卡库 → GitHub 仓库** 里关注 `owner/repo`，它的卡就会出现在卡库里，每次打开闪卡页会自动同步。
-- 或者发链接：`https://banana-live2d-studio.togetherconsider.workers.dev/?pkg=owner/repo&sar=card-1a2b3c4d`
+- 或者发链接：`https://langcore-live2d-studio.togetherconsider.workers.dev/?pkg=owner/repo&sar=card-1a2b3c4d`
   - `sar=` 是闪卡文件名去掉 `.sarcard.json`，打开后直接进入那张卡。
 - 想固定版本，用 tag 或 commit：`?pkg=owner/repo@v1.0.0`（走 jsDelivr 缓存）。
 
@@ -59,7 +59,7 @@ your-repo/
 
 ```json
 {
-  "format": "banana-sar-card",
+  "format": "langcore-sar-card",
   "version": 1,
   "kind": "card",
   "name": "暖金测试卡",
@@ -87,7 +87,7 @@ your-repo/
 | `kind` | `card` 整卡（face + effect + settings）、`face` 卡面、`effect` 特效 |
 | `face.background` | 铺满卡面；不写用城市背景 |
 | `face.frame` | PNG，约 7:10，中间挖空透明；不写用自带镭射边框，`title` / `rarity` 印在名牌上 |
-| `face.character` | 透明背景 PNG，站在卡底，超出边框的部分会伸出卡面；不写用会动的Banana |
+| `face.character` | 透明背景 PNG，站在卡底，超出边框的部分会伸出卡面；不写用会动的语核酱 |
 | `face.fit` | `scale` 0.3–2，`x` −500–500，`y` −700–500（卡面设计稿像素） |
 | `effect.pattern` | 镭射纹样 0–5：星芒、棱格、星河波纹、碎冰、斜纹箔、钻石格 |
 | `effect.material` | 材质 0–5：流沙、亚克力、碎冰、蚀刻箔、哑光 UV、标准卡 |

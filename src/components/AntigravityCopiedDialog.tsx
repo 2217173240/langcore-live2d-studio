@@ -10,11 +10,11 @@ import {
   WORKSHOP_DIALOG,
   WORKSHOP_URL,
 } from '../workshop/antigravityPrompt';
-import { RoutekSponsor, DISCORD_URL, DiscordLogoIcon, QQ_GROUP_URL, QQLogoIcon } from './BrandLinkWithGuide';
+import { DISCORD_URL, DiscordLogoIcon } from './BrandLinkWithGuide';
 
 const HELP_CTA: Record<Locale, string> = {
-  'zh-CN': '进 QQ 群交流 / 求助',
-  'zh-TW': '進 QQ 群交流 / 求助',
+  'zh-CN': '到 Discord 交流 / 求助',
+  'zh-TW': '到 Discord 交流 / 求助',
   en: 'Join Discord for help',
   ja: 'Discord で相談する',
   ko: 'Discord에서 질문하기',
@@ -35,7 +35,6 @@ export const AntigravityCopiedDialog: React.FC<AntigravityCopiedDialogProps> = (
 }) => {
   const { locale, t } = useI18n();
   const copy = variant === 'workshop' ? WORKSHOP_DIALOG[locale] : SLOT_COPY[locale];
-  const isChinese = locale === 'zh-CN' || locale === 'zh-TW';
   if (!open) return null;
 
   return (
@@ -76,7 +75,7 @@ export const AntigravityCopiedDialog: React.FC<AntigravityCopiedDialogProps> = (
           {copy.dialogBody}
         </p>
         <a
-          href="https://github.com/Misakago/banana-live2d-studio/tree/main/scripts/nb3-batch-split"
+          href="https://github.com/Misakago/langcore-live2d-studio/tree/main/scripts/nb3-batch-split"
           className="flex min-h-11 items-center font-semibold text-[13px] text-[var(--md-sys-color-primary)] underline underline-offset-4"
           target="_blank"
           rel="noopener noreferrer"
@@ -105,10 +104,9 @@ export const AntigravityCopiedDialog: React.FC<AntigravityCopiedDialogProps> = (
           <p className="mt-2 text-[12px] font-medium leading-normal">{CAPSULE_TERMS[locale]}</p>
         )}
       </div>
-      {!manual && <RoutekSponsor placement="prompt" />}
       <div className="flex items-center justify-between gap-2">
         <a
-          href={isChinese ? QQ_GROUP_URL : DISCORD_URL}
+          href={DISCORD_URL}
           target="_blank"
           rel="noopener noreferrer"
           className="md3-interactive inline-flex items-center gap-1.5 min-h-11 px-3 rounded-full text-[11.5px] font-medium"
@@ -117,11 +115,7 @@ export const AntigravityCopiedDialog: React.FC<AntigravityCopiedDialogProps> = (
             color: 'var(--md-sys-color-on-surface)',
           }}
         >
-          {isChinese ? (
-            <QQLogoIcon className="w-3.5 h-3.5 shrink-0" />
-          ) : (
             <DiscordLogoIcon className="w-3.5 h-3.5 shrink-0" />
-          )}
           <span>{HELP_CTA[locale]}</span>
         </a>
         <button

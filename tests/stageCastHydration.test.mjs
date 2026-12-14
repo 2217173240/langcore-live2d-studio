@@ -43,7 +43,7 @@ test('isRemoteCharacterId validates canonical gh: remote namespaces and rejects 
   assert.equal(isRemoteCharacterId('gh:invalid'), false);
   assert.equal(isRemoteCharacterId('gh:Misakago/pkg-a:'), false);
   assert.equal(isRemoteCharacterId('gh:Misakago/pkg-a:bad/id'), false);
-  assert.equal(isRemoteCharacterId('banana'), false);
+  assert.equal(isRemoteCharacterId('langcore'), false);
   assert.equal(isRemoteCharacterId(''), false);
 });
 
@@ -55,7 +55,7 @@ test('parseRawCast preserves remote gh: guests, order, layouts, flags, and rejec
   assert.equal(parseRawCast('_~0.00~0.00~1.00~l,broken'), null);
 
   const raw =
-    '_~-0.60~0.05~0.92~m,gh:Misakago/pkg-a:alice~0.60~-0.10~0.88~lmf,banana~0.00~0.00~0.92~l';
+    '_~-0.60~0.05~0.92~m,gh:Misakago/pkg-a:alice~0.60~-0.10~0.88~lmf,langcore~0.00~0.00~0.92~l';
   const parsed = parseRawCast(raw);
   assert.ok(parsed);
   assert.deepEqual(parsed.main, {
@@ -70,7 +70,7 @@ test('parseRawCast preserves remote gh: guests, order, layouts, flags, and rejec
   assert.equal(parsed.guests[0].front, true);
   assert.equal(parsed.guests[0].mirror, true);
   assert.equal(parsed.guests[0].linked, true);
-  assert.equal(parsed.guests[1].characterId, 'banana');
+  assert.equal(parsed.guests[1].characterId, 'langcore');
   assert.equal(parsed.guests[1].front, false);
 
   // Pathological oversized cast strings are bounded by MAX_PARSED_GUESTS
@@ -84,7 +84,7 @@ test('parseRawCast preserves remote gh: guests, order, layouts, flags, and rejec
 });
 
 test('URL share link with ?pkg= and remote-only ?cast= hydrates exact main + remote guest layout', () => {
-  const remoteId = 'gh:Misakago/banana-live2d-package-template:octocat-banana';
+  const remoteId = 'gh:Misakago/langcore-live2d-package-template:octocat-langcore';
   const original = {
     main: { offsetX: -0.34, offsetY: 0.04, scale: 0.96, mirror: false, linked: false },
     guests: [
@@ -103,18 +103,18 @@ test('URL share link with ?pkg= and remote-only ?cast= hydrates exact main + rem
 
   const shareUrl = buildStudioShareUrl({
     baseHref: 'https://studio.example.com/',
-    characterId: 'banana',
+    characterId: 'langcore',
     trackingMode: 'cursor',
     zoom: 0.88,
     panX: 0,
     panY: -0.06,
     backgroundStyle: 'studio',
     encodedCast: encodeCast(original),
-    loadedPackageSpecs: ['Misakago/banana-live2d-package-template'],
+    loadedPackageSpecs: ['Misakago/langcore-live2d-package-template'],
   });
   const sp = new URL(shareUrl).searchParams;
 
-  const reg = makeRegistry(['banana']);
+  const reg = makeRegistry(['langcore']);
   const plan = createInitialCastHydrationPlan({
     rawUrlCast: sp.get('cast'),
     rawStoredCast: null,
@@ -155,12 +155,12 @@ test('mixed built-in + multi-repo remote cast hydrates progressively in exact or
     main: { offsetX: 0, offsetY: 0, scale: 0.82, mirror: false, linked: false },
     guests: [
       { key: 'k1', characterId: remoteA, offsetX: 0.28, offsetY: 0, scale: 0.82, mirror: true, linked: true, front: false },
-      { key: 'k2', characterId: 'banana', offsetX: -0.28, offsetY: 0, scale: 0.82, mirror: false, linked: false, front: false },
+      { key: 'k2', characterId: 'langcore', offsetX: -0.28, offsetY: 0, scale: 0.82, mirror: false, linked: false, front: false },
       { key: 'k3', characterId: remoteB, offsetX: 0.84, offsetY: 0.05, scale: 0.82, mirror: false, linked: false, front: true },
     ],
   });
 
-  const reg = makeRegistry(['banana']);
+  const reg = makeRegistry(['langcore']);
   const plan = createInitialCastHydrationPlan({
     rawUrlCast: raw,
     rawStoredCast: null,
@@ -171,7 +171,7 @@ test('mixed built-in + multi-repo remote cast hydrates progressively in exact or
 
   // Startup: built-in guest resolves immediately; dead-stage recovery temporarily links everyone while solo-linked remoteA is pending
   assert.equal(plan.initialCast.guests.length, 1);
-  assert.equal(plan.initialCast.guests[0].characterId, 'banana');
+  assert.equal(plan.initialCast.guests[0].characterId, 'langcore');
   assert.equal(plan.initialCast.main.linked, true);
   assert.equal(plan.initialCast.guests[0].linked, true);
   const builtInKey = plan.initialCast.guests[0].key;
@@ -192,7 +192,7 @@ test('mixed built-in + multi-repo remote cast hydrates progressively in exact or
   assert.equal(step1.nextPending.hydratedAny, true);
   assert.deepEqual(
     step1.cast.guests.map((g) => g.characterId),
-    [remoteA, 'banana']
+    [remoteA, 'langcore']
   );
   assert.equal(step1.cast.guests[1].key, builtInKey);
   assert.equal(step1.cast.main.linked, false);
@@ -207,7 +207,7 @@ test('mixed built-in + multi-repo remote cast hydrates progressively in exact or
   assert.equal(step2.nextPending, null);
   assert.deepEqual(
     step2.cast.guests.map((g) => g.characterId),
-    [remoteA, 'banana', remoteB]
+    [remoteA, 'langcore', remoteB]
   );
   assert.equal(step2.cast.guests[0].key, aliceKey);
   assert.equal(step2.cast.guests[1].key, builtInKey);
@@ -225,7 +225,7 @@ test('duplicate remote character guests (twins) both hydrate with distinct keys 
     ],
   });
 
-  const reg = makeRegistry(['banana']);
+  const reg = makeRegistry(['langcore']);
   const plan = createInitialCastHydrationPlan({
     rawUrlCast: raw,
     rawStoredCast: null,
@@ -248,7 +248,7 @@ test('duplicate remote character guests (twins) both hydrate with distinct keys 
 test('refresh with stored remote cast defers localStorage flush and OBS never reads localStorage', () => {
   const remoteId = 'gh:Misakago/pkg-a:alice';
   const storedRaw = `_~-0.34~0.00~1.00~l,${remoteId}~0.34~0.00~1.00~lm`;
-  const reg = makeRegistry(['banana']);
+  const reg = makeRegistry(['langcore']);
 
   // Non-OBS refresh with ?pkg= retains pending storage plan so mount does not wipe localStorage
   const refreshPlan = createInitialCastHydrationPlan({
@@ -366,7 +366,7 @@ test('end-to-end auto-load controller + pending cast hydration + user cancellati
   const remoteA = 'gh:Misakago/pkg-a:alice';
   const remoteB = 'gh:Misakago/pkg-b:bob';
   const raw = `_~-0.60~0.00~0.92~l,${remoteA}~0.00~0.00~0.92~l,${remoteB}~0.60~0.00~0.92~lm`;
-  const reg = makeRegistry(['banana']);
+  const reg = makeRegistry(['langcore']);
 
   // 1. Partial completion when pkg-b fails (returns false): alice hydrates and onComplete reports hadError=true
   let liveCast;
@@ -416,7 +416,7 @@ test('end-to-end auto-load controller + pending cast hydration + user cancellati
   assert.equal(persisted, raw);
 
   // 2. Manual user edit before packages finish cancels pending hydration cleanly
-  const reg2 = makeRegistry(['banana']);
+  const reg2 = makeRegistry(['langcore']);
   const plan2 = createInitialCastHydrationPlan({
     rawUrlCast: raw,
     rawStoredCast: null,
@@ -425,7 +425,7 @@ test('end-to-end auto-load controller + pending cast hydration + user cancellati
     resolvePackId: reg2.resolve,
   });
   let pending2 = plan2.pending;
-  const userCast = decodeCastWithResolver('_~-0.34~0.00~1.00~l,banana~0.34~0.00~1.00~l', reg2.resolve);
+  const userCast = decodeCastWithResolver('_~-0.34~0.00~1.00~l,langcore~0.34~0.00~1.00~l', reg2.resolve);
   assert.ok(userCast);
   // User manually edits cast -> cancel pending
   pending2 = null;

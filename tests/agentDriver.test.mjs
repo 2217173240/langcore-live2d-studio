@@ -475,7 +475,7 @@ test('MCP stdio server lists standard tools and calls live agent driver HTTP bri
 
   try {
     const init = await rpc(1, 'initialize', {});
-    assert.equal(init.result.serverInfo.name, 'banana-live2d-agent-driver');
+    assert.equal(init.result.serverInfo.name, 'langcore-live2d-agent-driver');
 
     const list = await rpc(2, 'tools/list', {});
     const toolNames = list.result.tools.map((t) => t.name);

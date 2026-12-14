@@ -2,7 +2,7 @@
 // Nothing is uploaded anywhere; sharing happens through exported files.
 import { FILE_SUFFIX, LIMITS, NEWER_VERSION, itemFromFile, itemToFile, type SarItem } from './sarPresets';
 
-const DB_NAME = 'banana-sar-workshop';
+const DB_NAME = 'langcore-sar-workshop';
 const STORE = 'items';
 const CHANGE = 'sar-workshop-change';
 const events = new EventTarget();
