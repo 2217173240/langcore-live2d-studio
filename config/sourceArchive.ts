@@ -68,7 +68,7 @@ export function sourceArchive(): Plugin {
       entries[prefix + 'index.html'] = Buffer.from(readFileSync('index.html', 'utf8')
         .replace('./apple-touch-icon.png', './model/avatar.png')
         .replace('./icon-192.png', './model/avatar.png')
-        .replaceAll('og-cover.jpg', 'model/avatar.png'));
+        .replaceAll('icon-512.png', 'model/avatar.png'));
       const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8'));
       manifest.icons = [{ src: './model/avatar.png', type: 'image/png' }];
       entries[prefix + 'public/manifest.webmanifest'] = Buffer.from(JSON.stringify(manifest, null, 2));

@@ -30,7 +30,6 @@ import {
 } from 'lucide-react';
 import { SAR_CARD_COPY } from '../sarCard/sarCardI18n';
 import {
-  EXPRESSION_PRESETS,
   VOWEL_PRESETS,
   type CharacterId,
   type FaceTrackingConfig,
@@ -44,8 +43,13 @@ import {
   type TrackingTelemetry,
   type VowelPreset,
 } from '../types/live2d';
-import type { CharacterPropSpec } from '../characters/types';
-import { resolvePropLabel } from '../characters/registry';
+import type {
+  CharacterExpressionSpec,
+  CharacterPropSpec,
+  CharacterTransformSpec,
+} from '../characters/types';
+import { resolvePropLabel, resolveTransformLabel } from '../characters/registry';
+import { formatExpressionLabel, listExpressionPresets } from '../characters/expressions';
 import { countWornOutfitAccessories } from '../characters/outfitAccessories';
 import { CharacterSwitcher } from './CharacterSwitcher';
 import { useStudioExtras } from './studioI18nExtras';
@@ -57,7 +61,7 @@ import { SpeechPanel, useSpeechDict } from './SpeechPanel';
 import { useI18n } from '../i18n/translations';
 import { Head9AxisToggle, LayerEditor, PhysicsEditor } from './StudioEditors';
 import { LanguageSwitcher } from './LanguageSwitcher';
-import { BrandLink, RoutekSponsor } from './BrandLinkWithGuide';
+import { BrandLink } from './BrandLinkWithGuide';
 import { WorkshopShelf } from './WorkshopShelf';
 
 export type MobileSheetId =
@@ -90,7 +94,6 @@ interface MobileStudioChromeProps {
   gyroActive?: boolean;
   onResetView: () => void;
   quickActions: React.ReactNode;
-  weChatButton: React.ReactNode;
   onOpenTools: () => void;
   holoCardOpen?: boolean;
   onToggleHoloCard?: () => void;
@@ -99,6 +102,9 @@ interface MobileStudioChromeProps {
   // Expressions & vowels
   activeExpressionId: string;
   onSelectExpression: (id: string) => void;
+  extraExpressions?: readonly CharacterExpressionSpec[];
+  transformSpec?: CharacterTransformSpec;
+  onTransform?: () => void;
   activeVowelId: VowelPreset['id'] | null;
   onSelectVowel: (vowel: VowelPreset) => void;
   // Face tracking
@@ -184,7 +190,6 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   gyroActive = false,
   onResetView,
   quickActions,
-  weChatButton,
   onOpenTools,
   holoCardOpen = false,
   onToggleHoloCard,
@@ -192,6 +197,9 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   onToggleSarCard,
   activeExpressionId,
   onSelectExpression,
+  extraExpressions,
+  transformSpec,
+  onTransform,
   activeVowelId,
   onSelectVowel,
   trackingConfig,
@@ -273,9 +281,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             loading={characterLoading}
           />
         </div>
-        <RoutekSponsor placement="header" />
 
-        {weChatButton}
         {quickActions}
         <div className="flex items-center gap-1 shrink-0">
         {onToggleHoloCard && (
@@ -557,14 +563,33 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             {/* TAB: Expressions & AIUEO */}
             {activeSheet === 'expr' && (
               <div className="flex flex-col gap-3">
+                {transformSpec && onTransform && (
+                  <button
+                    type="button"
+                    data-testid="mobile-character-transform-btn"
+                    onClick={onTransform}
+                    className="md3-interactive h-10 px-3 rounded-[12px] text-[12.5px] font-semibold cursor-pointer flex items-center justify-center gap-1.5 truncate"
+                    style={{
+                      background: 'var(--md-sys-color-primary-container)',
+                      color: 'var(--md-sys-color-on-primary-container)',
+                      border: '1px solid var(--md-sys-color-primary)',
+                    }}
+                  >
+                    <span>{transformSpec.icon}</span>
+                    <span className="truncate">{resolveTransformLabel(transformSpec, locale)}</span>
+                  </button>
+                )}
                 <div className="grid grid-cols-4 gap-1.5">
-                  {EXPRESSION_PRESETS.map((preset) => {
+                  {listExpressionPresets(
+                    extraExpressions ? { expressions: extraExpressions } : null
+                  ).map((preset) => {
                     const active = activeExpressionId === preset.id;
                     return (
                       <button
                         key={preset.id}
                         type="button"
                         aria-pressed={active}
+                        data-expr-id={preset.id}
                         onClick={() => onSelectExpression(preset.id)}
                         className="md3-interactive h-10 px-1.5 rounded-[12px] text-[12px] font-medium cursor-pointer flex items-center justify-center truncate"
                         style={{
@@ -579,7 +604,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                             : '1px solid var(--md-sys-color-outline-variant)',
                         }}
                       >
-                        {t.exprNames[preset.id] ?? preset.nameZh}
+                        {formatExpressionLabel(preset, locale, t.exprNames)}
                       </button>
                     );
                   })}

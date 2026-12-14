@@ -20,7 +20,7 @@ import {
 import type { CharacterId, RenderOptions, TrackingMode } from '../types/live2d';
 import { useI18n } from '../i18n/translations';
 import { LanguageSwitcher } from './LanguageSwitcher';
-import { BrandLink, RoutekSponsor } from './BrandLinkWithGuide';
+import { BrandLink } from './BrandLinkWithGuide';
 import { CharacterSwitcher } from './CharacterSwitcher';
 import { Md3BackdropSelect } from './Md3BackdropSelect';
 import type { Md3Backdrop } from '../stage/md3Backdrops';
@@ -34,7 +34,6 @@ interface TopToolbarProps {
   onSelectCharacter: (id: CharacterId) => void;
   characterLoading?: boolean;
   quickActions: React.ReactNode;
-  weChatButton: React.ReactNode;
   onOpenTools: () => void;
   backgroundStyle: RenderOptions['backgroundStyle'];
   stageThemeLabel?: string;
@@ -140,7 +139,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     onSelectCharacter,
     characterLoading = false,
     quickActions,
-    weChatButton,
     onOpenTools,
     backgroundStyle,
     stageThemeLabel,
@@ -239,10 +237,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             loading={characterLoading}
           />
         </div>
-        <RoutekSponsor placement="header" />
 
         {!holoCardOpen && quickActions}
-        {weChatButton}
 
         {/* Right: Stage Actions + Utilities */}
         <div className="toolbar-actions flex items-center justify-end gap-1.5 flex-1 min-w-0">

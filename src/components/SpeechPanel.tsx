@@ -1,5 +1,5 @@
-import React, { useState, useSyncExternalStore } from 'react';
-import { Loader2, Square } from 'lucide-react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Loader2, Mic, MicOff, Square } from 'lucide-react';
 import { getSpeechEngine, type SpeechEngineId } from '../engine/speech';
 import { useI18n, type Locale } from '../i18n/translations';
 import { StudioSlider } from './StudioSlider';
@@ -37,6 +37,9 @@ interface SpeechDict {
   idle: string;
   unsupported: string;
   configMissing: string;
+  voiceCommand: string;
+  voiceListening: string;
+  voiceCommandTitle: string;
 }
 
 const DICT: Record<Locale, SpeechDict> = {
@@ -73,6 +76,9 @@ const DICT: Record<Locale, SpeechDict> = {
     idle: '待命',
     unsupported: '当前浏览器不支持语音合成',
     configMissing: '请先填写云端接口地址与 API Key',
+    voiceCommand: '语音指令',
+    voiceListening: '正在听语音指令…',
+    voiceCommandTitle: '可选浏览器语音指令（开启后由浏览器语音服务识别关键词触发动作/变身）',
   },
   'zh-TW': {
     tab: '說話',
@@ -107,6 +113,9 @@ const DICT: Record<Locale, SpeechDict> = {
     idle: '待命',
     unsupported: '目前瀏覽器不支援語音合成',
     configMissing: '請先填寫雲端介面位址與 API Key',
+    voiceCommand: '語音指令',
+    voiceListening: '正在聆聽語音指令…',
+    voiceCommandTitle: '可選瀏覽器語音指令（開啟後由瀏覽器語音服務辨識關鍵詞觸發動作／變身）',
   },
   en: {
     tab: 'Speak',
@@ -141,6 +150,9 @@ const DICT: Record<Locale, SpeechDict> = {
     idle: 'Idle',
     unsupported: 'Speech synthesis is not supported in this browser',
     configMissing: 'Fill in the cloud endpoint and API key first',
+    voiceCommand: 'Voice',
+    voiceListening: 'Listening…',
+    voiceCommandTitle: 'Opt-in browser voice command (may send audio to browser speech service)',
   },
   ja: {
     tab: '話す',
@@ -175,6 +187,9 @@ const DICT: Record<Locale, SpeechDict> = {
     idle: '待機中',
     unsupported: 'このブラウザは音声合成に対応していません',
     configMissing: '先にエンドポイントと API キーを入力してください',
+    voiceCommand: '音声コマンド',
+    voiceListening: '音声コマンドを聞き取り中…',
+    voiceCommandTitle: '任意のブラウザ音声コマンド（有効時はブラウザの音声認識サービスへ音声が送信される場合があります）',
   },
   ko: {
     tab: '말하기',
@@ -209,6 +224,9 @@ const DICT: Record<Locale, SpeechDict> = {
     idle: '대기 중',
     unsupported: '이 브라우저는 음성 합성을 지원하지 않습니다',
     configMissing: '먼저 클라우드 엔드포인트와 API 키를 입력하세요',
+    voiceCommand: '음성 명령',
+    voiceListening: '음성 명령 듣는 중…',
+    voiceCommandTitle: '선택형 브라우저 음성 명령(활성화 시 브라우저 음성 인식 서비스로 오디오가 전송될 수 있습니다)',
   },
 };
 
@@ -572,6 +590,7 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
 
 export const SpeechPanel: React.FC = () => {
   const d = useSpeechDict();
+  const { locale } = useI18n();
   const engine = getSpeechEngine();
   const state = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
   const [text, setDraft] = useState(() => engine.draft);
@@ -579,10 +598,102 @@ export const SpeechPanel: React.FC = () => {
     engine.draft = next;
     setDraft(next);
   };
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [lastHeard, setLastHeard] = useState('');
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
   const { settings, status, error, browserAvailable } = state;
   const busy = status === 'preparing' || status === 'speaking';
   const isCloud = settings.engine === 'cloud';
+
+  useEffect(() => {
+    const stopVoice = () => {
+      if (!recognitionRef.current) return;
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      recognitionRef.current = null;
+      setVoiceListening(false);
+    };
+    window.addEventListener('studio:stop-voice-command', stopVoice);
+    return () => {
+      window.removeEventListener('studio:stop-voice-command', stopVoice);
+      stopVoice();
+    };
+  }, []);
+
+  const handleToggleVoiceCommand = (): void => {
+    if (voiceListening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      recognitionRef.current = null;
+      setVoiceListening(false);
+      return;
+    }
+    const w = window as unknown as Record<string, unknown>;
+    const Ctor = (w.SpeechRecognition ?? w.webkitSpeechRecognition) as
+      | (new () => {
+          lang: string;
+          continuous: boolean;
+          interimResults: boolean;
+          onresult: ((ev: { results: ArrayLike<{ 0?: { transcript?: string }; isFinal?: boolean }> }) => void) | null;
+          onerror: (() => void) | null;
+          onend: (() => void) | null;
+          start: () => void;
+          stop: () => void;
+        })
+      | undefined;
+    if (!Ctor) return;
+    const rec = new Ctor();
+    rec.lang =
+      locale === 'ja'
+        ? 'ja-JP'
+        : locale === 'ko'
+          ? 'ko-KR'
+          : locale === 'en'
+            ? 'en-US'
+            : locale === 'zh-TW'
+              ? 'zh-TW'
+              : 'zh-CN';
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.onresult = (ev) => {
+      const idx = ev.results.length - 1;
+      const transcript = ev.results[idx]?.[0]?.transcript?.trim() ?? '';
+      if (transcript) {
+        setLastHeard(transcript);
+        window.dispatchEvent(new CustomEvent('studio:keyword-text', { detail: { text: transcript } }));
+      }
+    };
+    rec.onerror = () => {
+      setVoiceListening(false);
+      recognitionRef.current = null;
+    };
+    rec.onend = () => {
+      setVoiceListening(false);
+      recognitionRef.current = null;
+    };
+    recognitionRef.current = rec;
+    setVoiceListening(true);
+    try {
+      rec.start();
+    } catch {
+      recognitionRef.current = null;
+      setVoiceListening(false);
+    }
+  };
+
+  const speechRecAvailable =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as Record<string, unknown>).SpeechRecognition ??
+        (window as unknown as Record<string, unknown>).webkitSpeechRecognition
+    );
 
   const handleSpeak = (): void => {
     if (!text.trim() || busy) return;
@@ -638,7 +749,7 @@ export const SpeechPanel: React.FC = () => {
         </div>
 
         <div className="flex items-center justify-between gap-2">
-          {statusText !== d.idle && (
+          {statusText !== d.idle ? (
             <p
               className="min-w-0 flex-1 px-1 text-[12px] font-medium [overflow-wrap:anywhere]" role="status"
               style={{ color: statusColor }}
@@ -646,6 +757,34 @@ export const SpeechPanel: React.FC = () => {
             >
               {statusText}
             </p>
+          ) : voiceListening ? (
+            <p
+              className="min-w-0 flex-1 px-1 text-[10.5px] font-medium truncate"
+              style={{ color: 'var(--md-sys-color-primary)' }}
+              aria-live="polite"
+            >
+              {lastHeard || d.voiceListening}
+            </p>
+          ) : null}
+          {speechRecAvailable && (
+            <button
+              type="button"
+              onClick={handleToggleVoiceCommand}
+              title={d.voiceCommandTitle}
+              className="md3-interactive h-8 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 cursor-pointer shrink-0"
+              style={{
+                background: voiceListening
+                  ? 'var(--md-sys-color-secondary-container)'
+                  : 'var(--md-sys-color-surface-container)',
+                color: voiceListening
+                  ? 'var(--md-sys-color-on-secondary-container)'
+                  : 'var(--md-sys-color-on-surface-variant)',
+                border: '1px solid var(--md-sys-color-outline-variant)',
+              }}
+            >
+              {voiceListening ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+              <span>{d.voiceCommand}</span>
+            </button>
           )}
           <button
             type="button"

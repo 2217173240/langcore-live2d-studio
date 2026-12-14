@@ -3,7 +3,7 @@
     "id": "yoloester114",
     "platform": "x",
     "cover": "yoloester114.jpg",
-    "coverRatio": 1.83767,
+    "coverRatio": 1.425287,
     "href": "https://x.com/YoloEster114/status/2130903344223048012",
     "author": "@YoloEster114",
     "date": "2026-12-10",
@@ -19,7 +19,7 @@
     "id": "zhu12588768",
     "platform": "x",
     "cover": "zhu12588768.jpg",
-    "coverRatio": 1.08519,
+    "coverRatio": 0.714597,
     "href": "https://x.com/zhu12588768/status/2130926710745079858",
     "author": "@zhu12588768",
     "date": "2026-12-10",
@@ -44,7 +44,8 @@
       "en": "Local Qwen",
       "ja": "ローカル Qwen",
       "ko": "로컬 Qwen"
-    }
+    },
+    "coverRatio": 1.308348
   },
   {
     "id": "bv1gnczzsenb",
@@ -59,7 +60,8 @@
       "en": "Walkthrough",
       "ja": "制作過程",
       "ko": "제작 과정"
-    }
+    },
+    "coverRatio": 1.252632
   },
   {
     "id": "bv19ucezeecp",
@@ -74,7 +76,8 @@
       "en": "Dafeiyu rig",
       "ja": "大肥魚",
       "ko": "다페이위"
-    }
+    },
+    "coverRatio": 1.102128
   },
   {
     "id": "bv1jechzqejp",
@@ -165,13 +168,14 @@
       "en": "Seira 360° Rig",
       "ja": "清原星羅 360°",
       "ko": "세이라 360°"
-    }
+    },
+    "coverRatio": 1.239243
   },
   {
     "id": "yukidaruma05329",
     "platform": "x",
     "cover": "yukidaruma05329.jpg",
-    "coverRatio": 0.46,
+    "coverRatio": 1.069767,
     "href": "https://x.com/yukidaruma05329/status/2131211812389757137",
     "author": "@yukidaruma05329",
     "date": "2026-12-11",
@@ -196,13 +200,14 @@
       "en": "Hand-Retouched OC",
       "ja": "手描き仕上げ OC",
       "ko": "손그림 보정 OC"
-    }
+    },
+    "coverRatio": 1.196774
   },
   {
     "id": "xiaocaomiao",
     "platform": "github",
     "cover": "xiaocaomiao.png",
-    "coverRatio": 1.6,
+    "coverRatio": 1.116279,
     "href": "https://github.com/cyxc1124/xiaocaomiao-live2d",
     "author": "@cyxc1124",
     "date": "2026-12-12",
@@ -218,7 +223,7 @@
     "id": "chifunghui",
     "platform": "x",
     "cover": "chifunghui.png",
-    "coverRatio": 1.474,
+    "coverRatio": 1.028571,
     "href": "https://x.com/ChifungHui/status/2131584288466587936",
     "author": "@ChifungHui",
     "date": "2026-12-12",
@@ -325,7 +330,7 @@
     "id": "marisa1130-elysia",
     "platform": "bilibili",
     "cover": "marisa1130-elysia.jpg",
-    "coverRatio": 1.6,
+    "coverRatio": 1.129412,
     "href": "https://t.bilibili.com/1280860815074787381",
     "author": "marisa1130",
     "date": "2026-12-12",
@@ -373,7 +378,7 @@
     "id": "kana2581-kisaki",
     "platform": "github",
     "cover": "kana2581-kisaki.jpg",
-    "coverRatio": 1.6,
+    "coverRatio": 1.022005,
     "href": "https://github.com/Kana2581/kisaki-uniform-live2d",
     "author": "@Kana2581",
     "date": "2026-12-13",
@@ -389,7 +394,7 @@
     "id": "shuangxian",
     "platform": "github",
     "cover": "shuangxian.jpg",
-    "coverRatio": 1.511111111111111,
+    "coverRatio": 0.973913,
     "href": "https://github.com/zhangsan-feng/shuangxian-live2d",
     "author": "流年 (@zhangsan-feng)",
     "date": "2026-12-14",
@@ -437,7 +442,7 @@
     "id": "qingshiyan",
     "platform": "x",
     "cover": "qingshiyan-x-embed.jpg",
-    "coverRatio": 0.66667,
+    "coverRatio": 0.977035,
     "href": "https://x.com/qingshiyan/status/2132141546275561938",
     "author": "仙知 (@qingshiyan)",
     "date": "2026-12-13",
@@ -453,7 +458,7 @@
     "id": "ruben-geek",
     "platform": "x",
     "cover": "ruben-geek-x-embed.jpg",
-    "coverRatio": 0.47079,
+    "coverRatio": 0.996753,
     "href": "https://x.com/Ruben_Victorey/status/2132115459122319647",
     "author": "ゆずඊ (@Ruben_Victorey)",
     "date": "2026-12-13",
@@ -469,7 +474,7 @@
     "id": "neneko-studio",
     "platform": "x",
     "cover": "neneko-studio-x-embed.jpg",
-    "coverRatio": 0.53359,
+    "coverRatio": 1.563177,
     "href": "https://x.com/sis_feliscatus/status/2132070920554729762",
     "author": "家猫ねねこ (@sis_feliscatus)",
     "date": "2026-12-13",
@@ -485,7 +490,7 @@
     "id": "parumezan-iphone",
     "platform": "x",
     "cover": "parumezan-iphone-x-embed.jpg",
-    "coverRatio": 0.59565,
+    "coverRatio": 1.364217,
     "href": "https://x.com/parumezan6/status/2131893469820150244",
     "author": "パルメザン (@parumezan6)",
     "date": "2026-12-13",
@@ -501,7 +506,7 @@
     "id": "chenxiang256-ayanami",
     "platform": "github",
     "cover": "chenxiang256-ayanami.png",
-    "coverRatio": 1.6,
+    "coverRatio": 1.091503,
     "href": "https://github.com/chenxiang256/ayanami-live2d-pkg",
     "author": "@chenxiang256",
     "date": "2026-12-14",
@@ -517,7 +522,7 @@
     "id": "vivianhaydon-lily",
     "platform": "github",
     "cover": "vivianhaydon-lily.png",
-    "coverRatio": 2,
+    "coverRatio": 0.579688,
     "href": "https://github.com/vivianhaydon/lily-live2d",
     "author": "@vivianhaydon",
     "date": "2026-12-14",
@@ -527,6 +532,22 @@
       "en": "Lily · Corgi bartender (38 layers)",
       "ja": "リリー・コーギーのバーテンダー（38レイヤー）",
       "ko": "릴리 · 코기 바텐더 (38개 레이어)"
+    }
+  },
+  {
+    "id": "2217173240-nso-duo",
+    "platform": "github",
+    "cover": "2217173240-nso-duo.jpg",
+    "coverRatio": 1.5,
+    "href": "https://github.com/2217173240/nso-duo-live2d",
+    "author": "@2217173240",
+    "date": "2026-12-14",
+    "title": {
+      "zh-CN": "超天酱 & 糖糖 · 双形态（111 / 103 层）",
+      "zh-TW": "超天醬 & 糖糖 · 雙形態（111 / 103 層）",
+      "en": "KAngel & Ame · Dual form (111 / 103 layers)",
+      "ja": "超てんちゃん＆あめちゃん・二形態（111 / 103レイヤー）",
+      "ko": "초텐짱 & 아메 · 이중 형태 (111 / 103개 레이어)"
     }
   }
 ]

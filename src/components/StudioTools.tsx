@@ -1,8 +1,8 @@
-import { copyTextToClipboard, selectCopyField } from '../utils/clipboard';
-import { useRef, useState, type ReactNode } from 'react';
+import { selectCopyField } from '../utils/clipboard';
+import { type ReactNode } from 'react';
 import { useModalDialog } from '../hooks/useModalDialog';
 import {
-  Camera, Check, ChevronDown, CircleHelp, Copy, Download, ExternalLink, EyeOff, Grid3X3, Layers, Link2,
+  Camera, ChevronDown, CircleHelp, Download, ExternalLink, EyeOff, Grid3X3, Layers, Link2,
   Moon, Music2, Ribbon, Sun, Upload, Users, X,
 } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
@@ -14,14 +14,9 @@ import { Md3BackdropSelect } from './Md3BackdropSelect';
 import type { MusicChoice } from './OptionMenu';
 import {
   BilibiliLogoIcon, BILIBILI_URL, DiscordLogoIcon, DISCORD_URL, GitHubLogoIcon,
-  GITHUB_REPO_URL, QQ_GROUP_URL, XLogoIcon, X_POST_URL,
+  GITHUB_REPO_URL, XLogoIcon, X_POST_URL,
 } from './BrandLinkWithGuide';
 
-const contacts = import.meta.glob<string>(['../../docs/qq-group.png', '../../docs/wechat-contact.jpg'], {
-  eager: true, import: 'default',
-});
-const qqGroupImage = contacts['../../docs/qq-group.png'];
-const weChatContact = contacts['../../docs/wechat-contact.jpg'];
 
 interface Props {
   mobile: boolean;
@@ -80,77 +75,6 @@ export function ShareFallback({ url, title, note, onClose }: { url: string; titl
           onClick={selectCopyField}
           className="mt-3 w-full rounded-xl bg-[var(--md-sys-color-surface-container)] p-3 text-base" />
       </label>
-    </Panel>
-  );
-}
-
-export function WeChatContactDialog({ onClose }: { onClose: () => void }) {
-  const { t } = useI18n();
-  return (
-    <Panel title={t.weChatTitle} onClose={onClose}>
-      {weChatContact ? <div className="wechat-invite">
-        <a className="wechat-image" href={weChatContact} target="_blank" rel="noopener noreferrer"
-          aria-label={t.weChatAlt}>
-          <img src={weChatContact} alt={t.weChatAlt} width="1092" height="1490" />
-        </a>
-        <div className="flex flex-col gap-3">
-          <p className="text-sm leading-relaxed">{t.weChatGuide}</p>
-          <p className="text-xs leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">{t.weChatPhone}</p>
-          <div className="wechat-actions">
-            <a className="md3-interactive" href={weChatContact} download="langcore-wechat.jpg">
-              <Download size={16} />{t.weChatSave}
-            </a>
-            <a className="md3-interactive" href={weChatContact} target="_blank" rel="noopener noreferrer">
-              {t.weChatOriginal}<ExternalLink size={15} />
-            </a>
-          </div>
-        </div>
-      </div> : (
-        <a className="flex items-center gap-2 py-3 underline" href={GITHUB_REPO_URL + '/blob/main/docs/wechat-contact.jpg'}
-          target="_blank" rel="noopener noreferrer">{t.weChatOriginal}<ExternalLink size={15} /></a>
-      )}
-    </Panel>
-  );
-}
-
-const QQ_GROUP_NUMBER = '1137322972';
-
-export function QQGroupDialog({ onClose }: { onClose: () => void }) {
-  const { t } = useI18n();
-  const [result, setResult] = useState<'copied' | 'manual' | null>(null);
-  const number = useRef<HTMLTextAreaElement>(null);
-  const copy = async () => {
-    if (await copyTextToClipboard(QQ_GROUP_NUMBER)) {
-      setResult('copied');
-    } else if (number.current) {
-      number.current.focus();
-      selectCopyField({ currentTarget: number.current });
-      setResult('manual');
-    }
-  };
-  return (
-    <Panel title={t.qqSupportTitle} onClose={onClose}>
-      <div className={qqGroupImage ? 'qq-invite' : 'text-center'}>
-        {qqGroupImage && <img src={qqGroupImage} alt={t.qqTooltip} width="1068" height="1472" />}
-        <div className="flex flex-col gap-2.5">
-          {qqGroupImage && <p className="text-[13px] leading-relaxed">{t.qqGuide}</p>}
-          <textarea ref={number} rows={1} readOnly value={QQ_GROUP_NUMBER} aria-label={t.qqLabel}
-            onFocus={selectCopyField} onClick={selectCopyField}
-            className="w-full resize-none select-text text-center text-xl font-mono-num font-semibold tracking-wide" />
-          <a className="md3-interactive" href={QQ_GROUP_URL} target="_blank" rel="noopener noreferrer">
-            {t.qqJoin}<ExternalLink size={15} />
-          </a>
-          <button type="button" className="md3-interactive" onClick={() => void copy()}>
-            {result === 'copied' ? <Check size={16} /> : <Copy size={16} />}{t.qqCopy}
-          </button>
-          <p role="status" className="text-xs text-[var(--md-sys-color-primary)]">
-            {result === 'copied' ? t.qqCopied : result === 'manual' ? t.qqManual : ''}
-          </p>
-        </div>
-      </div>
-      <p className="mt-2 text-xs leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
-        {t.feedbackGuide}
-      </p>
     </Panel>
   );
 }

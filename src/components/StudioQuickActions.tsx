@@ -1,18 +1,16 @@
 import { Download, Search, SquareDashedMousePointer } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
-import { QQLogoIcon } from './BrandLinkWithGuide';
 
 interface Props {
   onSource: () => void;
   onSearch: () => void;
-  onOpenGroup: () => void;
   onFeedback?: () => void;
   feedbackLabel: string;
   feedbackOpen: boolean;
   feedbackCount: number;
 }
 
-export function StudioQuickActions({ onSource, onSearch, onOpenGroup, onFeedback, feedbackLabel, feedbackOpen, feedbackCount }: Props) {
+export function StudioQuickActions({ onSource, onSearch, onFeedback, feedbackLabel, feedbackOpen, feedbackCount }: Props) {
   const { t } = useI18n();
   const apple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
   return (
@@ -23,10 +21,6 @@ export function StudioQuickActions({ onSource, onSearch, onOpenGroup, onFeedback
         <Search size={15} />
         <span>{t.commandPalette}</span>
         <kbd className="studio-kbd">{apple ? '⌘K' : 'Ctrl+K'}</kbd>
-      </button>
-      <button type="button" className="md3-interactive" onClick={onOpenGroup}
-        aria-haspopup="dialog" data-tooltip={t.qqTooltip}>
-        <QQLogoIcon className="size-4" />{t.qqLabel}
       </button>
       <button type="button" className="md3-interactive" disabled={!onFeedback}
         aria-pressed={feedbackOpen} onClick={onFeedback} aria-label={feedbackLabel}
