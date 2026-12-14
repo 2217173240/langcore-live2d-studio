@@ -17,6 +17,7 @@ import {
 } from './hairRoots';
 import { applyGripOffsetInPlace, gripAxisBreaks, sampleGridInto, type GripGridMesh } from './gripBinding';
 import { HAIR_KEYFORMS, hairKeyformOffset, type HairKind } from './hairKeyforms';
+import { expressionFrame, scaleExpressionPoint } from './expressionFrame';
 import {
   computeClosedEyeOpacity,
   computeStarryEyeOpacity,
@@ -1334,6 +1335,8 @@ export class Live2DWebGLRenderer {
   private gl: WebGL2RenderingContext;
   private program: WebGLProgram;
   private manifest: RigManifest | null = null;
+  private expression: ReturnType<typeof expressionFrame> = null;
+  private readonly expressionPoint = new Float64Array(2);
   private renderConfig: CharacterRenderConfig = DEFAULT_RENDER_CONFIG;
   private hasIndependentPupilsL = false;
   private hasIndependentPupilsR = false;
@@ -1699,6 +1702,7 @@ export class Live2DWebGLRenderer {
       p.bufferDirty = true;
     }
     this.manifest = incomingManifest;
+    this.expression = expressionFrame(incomingManifest);
     this.renderConfig = entry.renderConfig;
     this.hasIndependentPupilsL = entry.hasIndependentPupilsL;
     this.hasIndependentPupilsR = entry.hasIndependentPupilsR;
@@ -3021,6 +3025,11 @@ export class Live2DWebGLRenderer {
     const eyeClosedF = lashBends
       ? (isLeftPart ? this.fSmileClosedL : this.fSmileClosedR)
       : (isLeftPart ? this.fClosedFactorL : this.fClosedFactorR);
+    const frame = this.expression;
+    const mouthLayer = role === PartRole.MOUTH_CAVITY || role === PartRole.MOUTH_TEETH ||
+      role === PartRole.MOUTH_TONGUE || role === PartRole.MOUTH_CLOSED || role === PartRole.MOUTH_POUT;
+    const lidLayer = role === PartRole.EYE_SCLERA || role === PartRole.EYE_LASHES_LOWER ||
+      role === PartRole.EYE_LASHES_UPPER || role === PartRole.EYE_CREASE;
 
     if (role === PartRole.EYE_CLOSED) {
       opacity = computeClosedEyeOpacity(part.meta.opacity, eyeClosedF);
@@ -3227,7 +3236,34 @@ export class Live2DWebGLRenderer {
         y += bustRigidDy;
       }
 
-      switch (role) {
+      if (frame && mouthLayer) {
+        const closed = role === PartRole.MOUTH_CLOSED;
+        const pout = role === PartRole.MOUTH_POUT;
+        const source = closed ? frame.closed : pout ? frame.face : frame.open;
+        const width = closed ? Math.max(0.45, 0.92 + mouthForm * 0.22 - mouthPucker * 0.36)
+          : pout ? 0.72 + mouthFunnel * 0.4 - mouthPucker * 0.2 : Math.max(0.42, this.fMouthScaleX);
+        const height = closed ? 1 : pout ? 0.52 + mouthOpen * 0.68 + mouthFunnel * 0.16 : this.fMouthScaleY;
+        const lift = pout ? 0 : mouthForm * evalBezierPath1D(u, 1, 0, 0, 1) * (closed ? 3.2 : 2.3);
+        const tongue = role === PartRole.MOUTH_TONGUE ? 1.3 * mouthOpen * mouthOpen : 0;
+        scaleExpressionPoint(this.expressionPoint, source, frame.face, frame.mouth,
+          x, y, width, height, this.fMouthShiftX, tongue - lift - mouthX * (u - 0.5) * 4.8);
+        this.applyHeadTransformInPlace(this.expressionPoint[0], this.expressionPoint[1], 0.76, 0.70, 0.05, true);
+        x = this.tmpX;
+        y = this.tmpY;
+      } else if (frame && lidLayer) {
+        const center = isLeftPart ? frame.left : frame.right;
+        const open = isLeftPart ? openL : openR;
+        const smile = isLeftPart ? smileL : smileR;
+        const height = 0.05 + Math.max(0.04, open) * 0.95;
+        const width = 1 - Math.max(0, isLeftPart ? -ax : ax) * 0.10;
+        const drop = (1 - height) * 3.0 * anchors.eyeBlinkScale;
+        const wing = role === PartRole.EYE_LASHES_UPPER ? p.ParamLashWiggle * (isLeftPart ? u : 1 - u) : 0;
+        scaleExpressionPoint(this.expressionPoint, frame.face, frame.face, center,
+          x, y, width, height, 0, drop + wing - smile * 1.6);
+        this.applyHeadTransformInPlace(this.expressionPoint[0], this.expressionPoint[1], 0.73, 0.69, 0.05, true);
+        x = this.tmpX;
+        y = this.tmpY;
+      } else switch (role) {
         case PartRole.BODY_INNER: {
           if (by0 < this.fNeckCollarY) {
             this.applyNeckDeformInPlace(x, y);
@@ -4766,6 +4802,7 @@ export class Live2DWebGLRenderer {
     this.lastParamsValid = false;
     this.anchors = null;
     this.manifest = null;
+    this.expression = null;
     this.body6Dof.active = false;
     this.body6Dof.posX = 0;
     this.body6Dof.posY = 0;
