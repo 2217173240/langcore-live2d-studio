@@ -95,11 +95,20 @@ function normalizeTrackingPayload(raw) {
   };
 }
 
-function createBridgeController() {
+export function createBridgeController(deps = {}) {
+  const createSocket = deps.createSocket ?? ((type) => dgram.createSocket(type));
+  const setIntervalImpl = deps.setInterval ?? setInterval;
+  const clearIntervalImpl = deps.clearInterval ?? clearInterval;
+  const now = deps.now ?? (() => Date.now());
+  const getLanIps = deps.getLocalLanIps ?? getLocalLanIps;
+
   let udpSocket = null;
+  let pendingSocketPromise = null;
   let listenPort = 0;
   let keepaliveTimer = null;
   let statusTimer = null;
+  let connectionSeq = 0;
+  let closed = false;
 
   let connected = false;
   let iphoneIp = '';
@@ -109,7 +118,7 @@ function createBridgeController() {
   let pps = 0;
   let lastError = null;
 
-  const sseClients = new Set();
+  const sseClients = new Map();
 
   let controlState = {
     characterId: 'langcore',
@@ -120,8 +129,8 @@ function createBridgeController() {
   };
 
   function getStatus() {
-    const now = Date.now();
-    const receiving = connected && lastPacketAt > 0 && now - lastPacketAt < 1800;
+    const ts = now();
+    const receiving = connected && lastPacketAt > 0 && ts - lastPacketAt < 1800;
     return {
       connected,
       receiving,
@@ -129,39 +138,53 @@ function createBridgeController() {
       iphonePort,
       listenPort,
       pps: receiving ? pps : 0,
-      pcIps: getLocalLanIps(),
+      pcIps: getLanIps(),
       lastError,
       controlState,
     };
   }
 
+  function removeSseClient(res) {
+    const heartbeat = sseClients.get(res);
+    if (heartbeat) {
+      clearIntervalImpl(heartbeat);
+    }
+    sseClients.delete(res);
+  }
+
   function broadcastEvent(eventName, payload) {
     if (sseClients.size === 0) return;
     const msg = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
-    for (const res of sseClients) {
+    for (const res of [...sseClients.keys()]) {
       try {
         res.write(msg);
       } catch {
-        sseClients.delete(res);
+        removeSseClient(res);
       }
     }
   }
 
   function ensureUdpSocket() {
-    return new Promise((resolve, reject) => {
-      if (udpSocket && listenPort > 0) {
-        resolve(listenPort);
-        return;
-      }
+    if (closed) {
+      return Promise.reject(new Error('BRIDGE_CLOSED'));
+    }
+    if (udpSocket && listenPort > 0) {
+      return Promise.resolve(listenPort);
+    }
+    if (pendingSocketPromise) {
+      return pendingSocketPromise;
+    }
+    pendingSocketPromise = new Promise((resolve, reject) => {
       const tryBind = (portToBind, allowFallback) => {
-        const sock = dgram.createSocket('udp4');
+        const sock = createSocket('udp4');
         let bound = false;
 
         sock.on('message', (msg) => {
+          if (!connected || sock !== udpSocket) return;
           try {
             const parsed = JSON.parse(msg.toString('utf8'));
             const normalized = normalizeTrackingPayload(parsed);
-            lastPacketAt = Date.now();
+            lastPacketAt = now();
             packetsInWindow++;
             lastError = null;
             broadcastEvent('tracking', { ...normalized, pps });
@@ -177,16 +200,46 @@ function createBridgeController() {
             } catch {
               // ignore
             }
+            if (closed) {
+              pendingSocketPromise = null;
+              reject(new Error('BRIDGE_CLOSED'));
+              return;
+            }
             tryBind(0, false);
             return;
           }
-          lastError = err.message;
-          broadcastEvent('status', getStatus());
-          if (!bound) reject(err);
+          if (!bound) {
+            try {
+              sock.close();
+            } catch {
+              // ignore
+            }
+            pendingSocketPromise = null;
+            reject(err);
+            if (!closed) {
+              lastError = err.message;
+              broadcastEvent('status', getStatus());
+            }
+            return;
+          }
+          if (!closed && sock === udpSocket) {
+            lastError = err.message;
+            broadcastEvent('status', getStatus());
+          }
         });
 
         sock.bind(portToBind, '0.0.0.0', () => {
           bound = true;
+          pendingSocketPromise = null;
+          if (closed) {
+            try {
+              sock.close();
+            } catch {
+              // ignore
+            }
+            reject(new Error('BRIDGE_CLOSED'));
+            return;
+          }
           udpSocket = sock;
           listenPort = sock.address().port;
           resolve(listenPort);
@@ -195,10 +248,12 @@ function createBridgeController() {
 
       tryBind(PREFERRED_LISTEN_PORT, true);
     });
+    return pendingSocketPromise;
   }
 
   function sendKeepalive() {
     if (!connected || !udpSocket || !iphoneIp || listenPort <= 0) return;
+    const sendSeq = connectionSeq;
     const reqPayload = JSON.stringify({
       messageType: 'iOSTrackingDataRequest',
       time: 4.5,
@@ -207,7 +262,7 @@ function createBridgeController() {
     });
     const buf = Buffer.from(reqPayload, 'ascii');
     udpSocket.send(buf, 0, buf.length, iphonePort, iphoneIp, (err) => {
-      if (err) {
+      if (err && connected && sendSeq === connectionSeq) {
         lastError = err.message;
       }
     });
@@ -223,7 +278,11 @@ function createBridgeController() {
       throw new Error('INVALID_IPV4');
     }
     const cleanPort = Number(port) || DEFAULT_IPHONE_PORT;
+    const seq = ++connectionSeq;
     await ensureUdpSocket();
+    if (closed || seq !== connectionSeq) {
+      return getStatus();
+    }
 
     iphoneIp = cleanIp;
     iphonePort = Math.max(1, Math.min(65535, cleanPort));
@@ -233,17 +292,17 @@ function createBridgeController() {
     pps = 0;
     lastError = null;
 
-    if (keepaliveTimer) clearInterval(keepaliveTimer);
+    if (keepaliveTimer) clearIntervalImpl(keepaliveTimer);
     sendKeepalive();
-    keepaliveTimer = setInterval(sendKeepalive, 1000);
+    keepaliveTimer = setIntervalImpl(sendKeepalive, 1000);
 
-    if (!statusTimer) {
-      statusTimer = setInterval(() => {
-        pps = packetsInWindow;
-        packetsInWindow = 0;
-        broadcastEvent('status', getStatus());
-      }, 1000);
-    }
+    if (statusTimer) clearIntervalImpl(statusTimer);
+    statusTimer = setIntervalImpl(() => {
+      if (!connected) return;
+      pps = packetsInWindow;
+      packetsInWindow = 0;
+      broadcastEvent('status', getStatus());
+    }, 1000);
 
     const st = getStatus();
     broadcastEvent('status', st);
@@ -251,14 +310,20 @@ function createBridgeController() {
   }
 
   function disconnect() {
+    connectionSeq++;
     connected = false;
     if (keepaliveTimer) {
-      clearInterval(keepaliveTimer);
+      clearIntervalImpl(keepaliveTimer);
       keepaliveTimer = null;
+    }
+    if (statusTimer) {
+      clearIntervalImpl(statusTimer);
+      statusTimer = null;
     }
     lastPacketAt = 0;
     pps = 0;
     packetsInWindow = 0;
+    lastError = null;
     const st = getStatus();
     broadcastEvent('status', st);
     return st;
@@ -327,6 +392,11 @@ function createBridgeController() {
     }
 
     if (urlPath === '/api/iphone/stream' && req.method === 'GET') {
+      if (closed) {
+        res.statusCode = 503;
+        res.end('Bridge closed');
+        return;
+      }
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
@@ -339,23 +409,27 @@ function createBridgeController() {
       if (typeof res.flushHeaders === 'function') {
         res.flushHeaders();
       }
-      sseClients.add(res);
-      res.write(`event: status\ndata: ${JSON.stringify(getStatus())}\n\n`);
-      res.write(`event: control\ndata: ${JSON.stringify(controlState)}\n\n`);
-
-      const heartbeat = setInterval(() => {
+      const heartbeat = setIntervalImpl(() => {
         try {
           res.write(': ping\n\n');
         } catch {
-          clearInterval(heartbeat);
-          sseClients.delete(res);
+          removeSseClient(res);
         }
       }, 15000);
+      sseClients.set(res, heartbeat);
+      try {
+        res.write(`event: status\ndata: ${JSON.stringify(getStatus())}\n\n`);
+        res.write(`event: control\ndata: ${JSON.stringify(controlState)}\n\n`);
+      } catch {
+        removeSseClient(res);
+        return;
+      }
 
-      req.on('close', () => {
-        clearInterval(heartbeat);
-        sseClients.delete(res);
-      });
+      const cleanup = () => removeSseClient(res);
+      req.on('close', cleanup);
+      if (typeof res.on === 'function') {
+        res.on('close', cleanup);
+      }
       return;
     }
 
@@ -364,11 +438,9 @@ function createBridgeController() {
   }
 
   function close() {
+    closed = true;
+    pendingSocketPromise = null;
     disconnect();
-    if (statusTimer) {
-      clearInterval(statusTimer);
-      statusTimer = null;
-    }
     if (udpSocket) {
       try {
         udpSocket.close();
@@ -378,7 +450,8 @@ function createBridgeController() {
       udpSocket = null;
       listenPort = 0;
     }
-    for (const res of sseClients) {
+    for (const res of [...sseClients.keys()]) {
+      removeSseClient(res);
       try {
         res.end();
       } catch {
@@ -388,7 +461,7 @@ function createBridgeController() {
     sseClients.clear();
   }
 
-  return { middleware, close };
+  return { middleware, close, connect, disconnect, getStatus };
 }
 
 export function vtsIphoneBridgePlugin() {

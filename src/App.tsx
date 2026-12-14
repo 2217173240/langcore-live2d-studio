@@ -2357,7 +2357,9 @@ export function App() {
           } else if (hadLiveTelemetry) {
             hadLiveTelemetry = false;
             lastDetectedState = false;
-            setTelemetry((prev) => (prev.error ? prev : IDLE_TELEMETRY));
+            setTelemetry((prev) =>
+              prev.error ? { ...IDLE_TELEMETRY, error: prev.error } : IDLE_TELEMETRY
+            );
           }
         }
       }
@@ -3249,6 +3251,11 @@ export function App() {
         setIphoneStatus(st);
         setTelemetry(IDLE_TELEMETRY);
         showToast(t.toastIphoneDisconnected);
+      } catch {
+        const fallback = iphoneTrackerRef.current.getStatus();
+        setIphoneStatus({ ...fallback, connected: false, receiving: false, pps: 0 });
+        setTelemetry(IDLE_TELEMETRY);
+        showToast(t.toastIphoneDisconnected);
       } finally {
         setIphoneConnecting(false);
       }
@@ -3449,7 +3456,9 @@ export function App() {
             effectiveSource === 'iphone' &&
             !trackerRef.current.isRunning()
           ) {
-            setTelemetry((prev) => (prev.error ? prev : IDLE_TELEMETRY));
+            setTelemetry((prev) =>
+              prev.error ? { ...IDLE_TELEMETRY, error: prev.error } : IDLE_TELEMETRY
+            );
           }
         },
         onControl: (ctrl) => {

@@ -398,12 +398,14 @@ export interface IPhoneStreamCallbacks {
  */
 export class IPhoneVtsTracker {
   private es: EventSource | null = null;
+  private streamCallbacks: IPhoneStreamCallbacks | null = null;
   private latestPacket: IPhoneRawPacket | null = null;
   private lastPacketMs = 0;
   private lastStepMs = performance.now();
   private lastHotkey = -1;
   private lastHotkeyMs = 0;
   private bridgeAvailable = false;
+  private pendingDisconnects = 0;
 
   private calibration: CalibrationOffsets = { ...ZERO_CALIBRATION };
   private lastRawPose: CalibrationOffsets = { ...ZERO_CALIBRATION };
@@ -464,15 +466,20 @@ export class IPhoneVtsTracker {
 
   public subscribe(callbacks: IPhoneStreamCallbacks): void {
     this.unsubscribe();
+    this.streamCallbacks = callbacks;
     if (typeof window === 'undefined' || typeof EventSource === 'undefined') return;
 
     const es = new EventSource('/api/iphone/stream');
     this.es = es;
 
     es.addEventListener('status', (ev) => {
+      if (this.es !== es) return;
       try {
         const parsed = JSON.parse((ev as MessageEvent).data) as IPhoneBridgeStatus;
         this.bridgeAvailable = true;
+        if (this.pendingDisconnects > 0 && parsed.connected) {
+          return;
+        }
         this.status = parsed;
         if (!parsed.connected) {
           this.resetLiveState();
@@ -484,6 +491,7 @@ export class IPhoneVtsTracker {
     });
 
     es.addEventListener('control', (ev) => {
+      if (this.es !== es) return;
       try {
         const parsed = JSON.parse((ev as MessageEvent).data) as SharedStudioControl;
         callbacks.onControl?.(parsed);
@@ -493,12 +501,13 @@ export class IPhoneVtsTracker {
     });
 
     es.addEventListener('tracking', (ev) => {
+      if (this.es !== es || !this.status.connected) return;
       try {
         const pkt = JSON.parse((ev as MessageEvent).data) as IPhoneRawPacket;
         this.latestPacket = pkt;
         this.lastPacketMs = performance.now();
-        if (!this.status.connected) {
-          this.status = { ...this.status, connected: true, receiving: true };
+        if (!this.status.receiving) {
+          this.status = { ...this.status, receiving: true };
         }
         if (pkt.hotkey >= 1 && pkt.hotkey <= 8) {
           const now = performance.now();
@@ -514,11 +523,37 @@ export class IPhoneVtsTracker {
         // ignore parse errors
       }
     });
+
+    es.addEventListener('error', () => {
+      if (this.es !== es) return;
+      const wasActive =
+        this.status.connected ||
+        this.status.receiving ||
+        this.status.pps !== 0 ||
+        this.status.lastError !== null ||
+        this.latestPacket !== null;
+      this.resetLiveState();
+      if (es.readyState === 2) {
+        this.bridgeAvailable = false;
+      }
+      if (wasActive) {
+        this.status = {
+          ...this.status,
+          connected: false,
+          receiving: false,
+          pps: 0,
+          lastError: null,
+        };
+        callbacks.onStatus?.(this.status);
+      }
+    });
   }
 
   private resetLiveState(): void {
     this.resetEyeTrackingState();
     this.latestPacket = null;
+    this.lastPacketMs = 0;
+    this.lastHotkey = -1;
     this.filters.clear();
     this.smoothed = {};
     this.hasPoseSample = false;
@@ -526,6 +561,7 @@ export class IPhoneVtsTracker {
   }
 
   public unsubscribe(): void {
+    this.streamCallbacks = null;
     if (this.es) {
       this.es.close();
       this.es = null;
@@ -550,19 +586,41 @@ export class IPhoneVtsTracker {
     this.resetLiveState();
     this.bridgeAvailable = true;
     this.status = data.status;
-    this.filters.clear();
+    if (this.streamCallbacks && (!this.es || this.es.readyState === 2)) {
+      this.subscribe(this.streamCallbacks);
+    }
     return data.status;
   }
 
   public async disconnectPhone(): Promise<IPhoneBridgeStatus> {
-    const res = await fetch('/api/iphone/disconnect', { method: 'POST' });
+    const disconnectedStatus: IPhoneBridgeStatus = {
+      ...this.status,
+      connected: false,
+      receiving: false,
+      pps: 0,
+      lastError: null,
+    };
+    this.pendingDisconnects++;
     this.resetLiveState();
-    const contentType = res.headers.get('content-type') || '';
-    if (res.ok && contentType.includes('application/json')) {
-      const data = (await res.json()) as { ok: boolean; status?: IPhoneBridgeStatus };
-      if (data.status) {
-        this.status = data.status;
+    this.status = disconnectedStatus;
+    try {
+      const res = await fetch('/api/iphone/disconnect', { method: 'POST' });
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        const data = (await res.json()) as { ok: boolean; status?: IPhoneBridgeStatus };
+        if (data.ok && data.status) {
+          this.status = {
+            ...data.status,
+            connected: false,
+            receiving: false,
+            pps: 0,
+          };
+        }
       }
+    } catch {
+      this.bridgeAvailable = false;
+    } finally {
+      this.pendingDisconnects--;
     }
     return this.status;
   }
@@ -605,8 +663,11 @@ export class IPhoneVtsTracker {
     config: FaceTrackingConfig
   ): { params: Partial<ParamValues> | null; telemetry: TrackingTelemetry } {
     const now = performance.now();
-    const fresh = this.latestPacket !== null && now - this.lastPacketMs < 1500;
-    const active = this.status.connected || fresh;
+    const fresh =
+      this.status.connected &&
+      this.latestPacket !== null &&
+      now - this.lastPacketMs < 1500;
+    const active = this.status.connected;
 
     if (!fresh || !this.latestPacket || !this.latestPacket.faceFound) {
       return {
