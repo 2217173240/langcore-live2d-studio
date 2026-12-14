@@ -54,12 +54,12 @@ test('buildStudioShareUrl includes loaded GitHub packages in pkg= and prefers pk
     panY: -0.06,
     backgroundStyle: 'dark',
     encodedCast: '_~-0.30~0.00~1.00~l,guest~0.30~0.00~1.00~l',
-    loadedPackageSpecs: ['Misakago/langcore-live2d-package-template'],
-    activeAccessoryRepo: 'Misakago/langcore-live2d-package-template',
+    loadedPackageSpecs: ['Misakago/banana-live2d-package-template'],
+    activeAccessoryRepo: 'Misakago/banana-live2d-package-template',
     holoCardOpen: true,
   });
   const singleUrl = new URL(single);
-  assert.equal(singleUrl.searchParams.get('pkg'), 'Misakago/langcore-live2d-package-template');
+  assert.equal(singleUrl.searchParams.get('pkg'), 'Misakago/banana-live2d-package-template');
   assert.equal(singleUrl.searchParams.get('accessories'), null);
   assert.equal(singleUrl.searchParams.get('bg'), 'dark');
   assert.equal(singleUrl.searchParams.get('cast'), '_~-0.30~0.00~1.00~l,guest~0.30~0.00~1.00~l');
@@ -101,12 +101,12 @@ test('buildStudioShareUrl falls back to accessories= when no packages are loaded
 
   // Unloading the matching repo clears activeAccessoryRepo so the share link omits both params
   const nextAccessoryRepo = resolveAccessoryRepoAfterUnload(
-    'Misakago/langcore-live2d-package-template',
-    'Misakago/langcore-live2d-package-template'
+    'Misakago/banana-live2d-package-template',
+    'Misakago/banana-live2d-package-template'
   );
   assert.equal(nextAccessoryRepo, '');
   assert.equal(
-    resolveAccessoryRepoAfterUnload('alice/other-repo', 'Misakago/langcore-live2d-package-template'),
+    resolveAccessoryRepoAfterUnload('alice/other-repo', 'Misakago/banana-live2d-package-template'),
     'alice/other-repo'
   );
 
@@ -127,7 +127,7 @@ test('buildStudioShareUrl falls back to accessories= when no packages are loaded
 });
 
 test('clearStoredAccessoryRepoOnUnload removes matching legacy repo and ignores others or storage errors', () => {
-  const store = new Map([[ACCESSORY_REPO_STORAGE_KEY, 'https://github.com/Misakago/langcore-live2d-package-template']]);
+  const store = new Map([[ACCESSORY_REPO_STORAGE_KEY, 'https://github.com/Misakago/banana-live2d-package-template']]);
   const storage = {
     getItem: (k) => store.get(k) ?? null,
     removeItem: (k) => {
@@ -146,7 +146,7 @@ test('clearStoredAccessoryRepoOnUnload removes matching legacy repo and ignores 
     clearStoredAccessoryRepoOnUnload(
       storage,
       ACCESSORY_REPO_STORAGE_KEY,
-      'Misakago/langcore-live2d-package-template',
+      'Misakago/banana-live2d-package-template',
       normalize
     ),
     true
@@ -165,7 +165,7 @@ test('clearStoredAccessoryRepoOnUnload removes matching legacy repo and ignores 
     clearStoredAccessoryRepoOnUnload(
       throwingStorage,
       ACCESSORY_REPO_STORAGE_KEY,
-      'Misakago/langcore-live2d-package-template',
+      'Misakago/banana-live2d-package-template',
       normalize
     ),
     false
@@ -178,7 +178,7 @@ test('clearStoredAccessoryRepoOnUnload removes matching legacy repo and ignores 
         throw new Error('SecurityError');
       },
       ACCESSORY_REPO_STORAGE_KEY,
-      'Misakago/langcore-live2d-package-template',
+      'Misakago/banana-live2d-package-template',
       normalize
     ),
     false
@@ -234,7 +234,7 @@ test('invalid and out-of-range shared card values fall back to safe editor value
 
 test('sharing a repository theme preserves the exact key, while an MD3 override takes priority', () => {
   const settings = {
-    baseHref: 'https://studio.example/?stageTheme=old', characterId: 'yuhe', trackingMode: 'manual',
+    baseHref: 'https://studio.example/?stageTheme=old', characterId: 'banana', trackingMode: 'manual',
     zoom: 0.88, panX: 0, panY: 0, backgroundStyle: 'dark',
     loadedPackageSpecs: ['Sample/Studio'], stageThemeKey: 'Sample/Studio:colors:theme:sunset',
   };

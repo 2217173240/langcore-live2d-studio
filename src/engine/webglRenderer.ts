@@ -970,7 +970,7 @@ void main() {
       rgb = min(rgb, vec3(1.0));
     }
 
-    // Glossy Eye Jelly, Iris Glow & LangCore Starry specular boost
+    // Glossy Eye Jelly, Iris Glow & Banana Starry specular boost
     if (u_sparkleBoost > 0.001) {
       rgb = min(vec3(1.0), rgb * (1.0 + u_sparkleBoost * 0.32));
     }
@@ -1384,7 +1384,7 @@ export class Live2DWebGLRenderer {
   private hitPixel = new Uint8Array(4);
 
   // Hoisted frame-constant kinematics (computed ONCE per frame — zero closures!)
-  // Only the bundled LangCore and AI Girls rigs use this shoulder model.
+  // Only the bundled Banana and AI Girls rigs use this shoulder model.
   private neckJoin?: readonly [number,number];
   private readonly skull = new SkullSurface();
   private skullRole = PartRole.FACE_BASE as PartRole;
@@ -3094,7 +3094,7 @@ export class Live2DWebGLRenderer {
       opacity *= Math.max(0.15, this.fOpenAlpha) * computeMouthPressOpacityScale(mouthPress);
     }
 
-    // STRICT: Only LangCore's cybernetic cat ears trigger LED glow (Dafeiyu head_fin_L/R never do)
+    // STRICT: Only Banana's cybernetic cat ears trigger LED glow (Dafeiyu head_fin_L/R never do)
     if (role === PartRole.CAT_EAR) {
       ledGlow = Math.max(0, (p.ParamCatEarGlow - 0.45) * 0.95);
     }

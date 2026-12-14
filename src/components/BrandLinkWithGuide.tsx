@@ -3,13 +3,11 @@ import { ArrowUpRight } from 'lucide-react';
 import { getOrCreatePresenceId } from '../bridge/presenceId';
 import { useI18n } from '../i18n/translations';
 
-export const LANGCORE_CN_URL = 'https://langcore.cn/?s=misaka';
-export const NOUMI_GLOBAL_URL = 'https://noumi.ai/?s=misaka';
-export const X_POST_URL = 'https://x.com/misakagogogo/status/2130546112713179347';
-export const BILIBILI_URL = 'https://www.bilibili.com/video/BV1vgCez2Ekv/';
+export const X_POST_URL = 'https://x.com/misakagogogo';
+export const BILIBILI_URL = 'https://www.bilibili.com/video/BV19UCEzeEcp/';
 export const QQ_GROUP_URL = 'https://qm.qq.com/q/y1q9qcWsQa';
 export const DISCORD_URL = 'https://discord.gg/8xuhXXWG8';
-export const GITHUB_REPO_URL = 'https://github.com/Misakago/langcore-live2d-studio';
+export const GITHUB_REPO_URL = 'https://github.com/Misakago/banana-live2d-studio';
 
 export function useOnlineCount(): number | null {
   const [count, setCount] = useState<number | null>(null);
@@ -108,26 +106,20 @@ export const DiscordLogoIcon: React.FC<{ className?: string }> = ({ className })
   />
 );
 
-export function productUrl(locale: string, source: 'top_bar' | 'guide_cta') {
-  const url = locale === 'zh-CN' || locale === 'zh-TW' ? LANGCORE_CN_URL : NOUMI_GLOBAL_URL;
-  return `${url}&utm_source=live2d_studio&utm_medium=${source}`;
-}
-
 export const BrandLink: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
-  const { locale, t } = useI18n();
   return (
     <a
-      href={productUrl(locale, 'top_bar')}
+      href={GITHUB_REPO_URL}
       target="_blank"
       rel="noopener noreferrer"
       className={`inline-flex items-center gap-0.5 font-bold tracking-[-0.015em] hover:underline shrink-0 rounded-full text-[var(--md-sys-color-primary)] ${
         compact ? 'text-[13px] px-1 h-11 -ml-0.5' : 'text-[14px] px-1.5 h-10 -ml-1.5'
       }`}
-      aria-label="LangCore"
-      data-tooltip={t.guideTitle}
+      aria-label="Banana"
+      data-tooltip="Banana Live2D Studio"
     >
-      <span>LangCore</span>
-      {compact && <span aria-hidden="true" className="brand-short">LC</span>}
+      <span>Banana</span>
+      {compact && <span aria-hidden="true" className="brand-short">B</span>}
       {!compact && <ArrowUpRight className="w-3.5 h-3.5 opacity-80" />}
     </a>
   );

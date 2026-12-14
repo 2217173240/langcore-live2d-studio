@@ -55,13 +55,13 @@ class CollectAndCliTests(unittest.TestCase):
     def test_cjk_and_unicode_filenames_do_not_collide(self):
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
-            for fname in ("墨铃.png", "语核酱.png", "モーリン.png", "모링.png"):
+            for fname in ("墨铃.png", "香蕉.png", "モーリン.png", "모링.png"):
                 (root / fname).write_bytes(b"fake")
             items = batch_split.collect(root)
             names = [n for _, n in items]
             self.assertEqual(len(names), 4)
             self.assertEqual(len(set(names)), 4)
-            self.assertEqual(set(names), {"墨铃", "语核酱", "モーリン", "모링"})
+            self.assertEqual(set(names), {"墨铃", "香蕉", "モーリン", "모링"})
 
     def test_colliding_extensions_subpaths_and_punctuation_deduplicate(self):
         with tempfile.TemporaryDirectory() as td:
@@ -246,7 +246,7 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
             chars = root / "chars"
             out_root = root / "out"
             chars.mkdir()
-            for fname in ("墨铃.png", "语核酱.png"):
+            for fname in ("墨铃.png", "香蕉.png"):
                 batch_split.Image.new("RGB", (8, 8), (10, 20, 30)).save(chars / fname)
 
             seen = []
@@ -260,7 +260,7 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
                 batch_split.main([str(chars), str(out_root), "--workers", "2"])
 
             summary = json.loads((out_root / "summary.json").read_text(encoding="utf-8"))
-            self.assertEqual({entry["name"] for entry in summary}, {"墨铃", "语核酱"})
+            self.assertEqual({entry["name"] for entry in summary}, {"墨铃", "香蕉"})
             self.assertEqual(len(seen), 2)
 
     def test_call_api_cache_ignores_stray_files_slices_exact_indices_and_heals_corrupt_cache(self):

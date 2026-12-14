@@ -36,7 +36,7 @@ Every translated document has one line after the title:
 ## 5. Content rules
 
 - A mirror is the full document, not a summary. No section may exist in one language only.
-- Proper nouns: on first mention a character name may read `LangCore (语核酱)`.
+- Proper nouns: on first mention a character name may read `Banana (Banana)`.
 - Do not translate: code identifiers, URLs, anchors, parameter IDs, protocol names, creator credits.
 - JSON / YAML examples: translate human-readable values only (for example a sample `"name"`), never keys.
 - Copyright and license notices (`LICENSE.md`, rights statements) are not translated without the rights holder's approval.

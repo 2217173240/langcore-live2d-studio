@@ -1,6 +1,6 @@
 # Agent Driver Bridge (`Fixes #54`)
 
-Drive any character in **LangCore Live2D Studio** (Web Studio, OBS browser source, or Electron Desktop Pet) programmatically from an AI Agent — whether a Neuro-sama-style streaming VTuber brain or a Coding Agent companion (Claude Code, Codex, Cursor, OpenClaw).
+Drive any character in **Banana Live2D Studio** (Web Studio, OBS browser source, or Electron Desktop Pet) programmatically from an AI Agent — whether a Neuro-sama-style streaming VTuber brain or a Coding Agent companion (Claude Code, Codex, Cursor, OpenClaw).
 
 The bridge is **TTS-agnostic** and **character-pack-agnostic**: bring any TTS provider (Edge-TTS, CosyVoice, GPT-SoVITS, ElevenLabs, OpenAI) or drive text-only AIUEO visemes, and discover the active character's expressions and declarative props dynamically at runtime.
 

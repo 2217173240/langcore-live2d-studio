@@ -481,7 +481,7 @@ export async function fetchSandboxPluginSource(
   const [primary, fallback] = buildSmartRepoBaseUrls(fetchRepo, 'manifest');
   const candidates = [`${primary}/${plugin.entryPath}`, `${fallback}/${plugin.entryPath}`];
   if (plugin.entryUrl && candidates.includes(plugin.entryUrl)) {
-    // Prefer the origin that already succeeded for langcore.json without expanding the allowlist
+    // Prefer the origin that already succeeded for banana.json without expanding the allowlist
     candidates.sort((a, b) => (a === plugin.entryUrl ? -1 : b === plugin.entryUrl ? 1 : 0));
   }
   const urls = candidates.filter((u) =>
@@ -496,9 +496,9 @@ export async function fetchSandboxPluginSource(
 }
 
 /**
- * Fetches and parses a GitHub repository as a unified LangCore package.
+ * Fetches and parses a GitHub repository as a unified Banana package.
  * Discovery order:
- * 1. `langcore.json` (unified manifest: characters + accessories + plugins)
+ * 1. `banana.json` (unified manifest: characters + accessories + plugins)
  * 2. `accessories.json` (backward-compatible accessories-only repo)
  * 3. `pack.json` (standalone remote character pack repo)
  */
@@ -520,22 +520,22 @@ export async function fetchGitHubPackage(
   const repoBases = buildSmartRepoBaseUrls(fetchRepo, 'manifest');
   const manifestCacheMode: RequestCache | undefined = isPinnedGitRef(fetchRepo.ref) ? undefined : 'no-cache';
 
-  // 1. Try langcore.json
-  const langcoreRes = await fetchJsonWithFallback(
-    repoBases.map((b) => `${b}/langcore.json`),
+  // 1. Try banana.json
+  const bananaRes = await fetchJsonWithFallback(
+    repoBases.map((b) => `${b}/banana.json`),
     fetchImpl,
     signal,
     manifestCacheMode
   );
   throwIfAborted(signal);
 
-  if (langcoreRes && isRecord(langcoreRes.json)) {
-    const obj = langcoreRes.json;
+  if (bananaRes && isRecord(bananaRes.json)) {
+    const obj = bananaRes.json;
     if (obj.schema !== 1) {
-      throw new Error('Unsupported langcore.json schema (expected schema: 1)');
+      throw new Error('Unsupported banana.json schema (expected schema: 1)');
     }
-    const langcoreOrigin = selectOriginPair(repoBases, langcoreRes.baseIndex);
-    const preferredBases: [string, string] = [langcoreOrigin.primary, langcoreOrigin.fallback];
+    const bananaOrigin = selectOriginPair(repoBases, bananaRes.baseIndex);
+    const preferredBases: [string, string] = [bananaOrigin.primary, bananaOrigin.fallback];
 
     const parsedName = parseLocalizedField(obj.name, 48) ?? { fallback: repo.repo, localized: {} };
     const description = cleanText(obj.description, 180);
@@ -583,7 +583,7 @@ export async function fetchGitHubPackage(
       const parsedAcc = parseAccessoriesManifest(
         { schema: 1, name: parsedName.fallback, author, license, items: obj.accessories },
         repo,
-        langcoreOrigin.primary
+        bananaOrigin.primary
       );
       accessories = parsedAcc.items;
     }
@@ -633,7 +633,7 @@ export async function fetchGitHubPackage(
         } else {
           if (!isSafeRepoRelativePath(entry.entry, ['.html', '.htm', '.js', '.mjs'])) continue;
           const entryPath = entry.entry.trim().replace(/^\.\//, '');
-          const entryUrl = `${langcoreOrigin.primary}/${entryPath}`;
+          const entryUrl = `${bananaOrigin.primary}/${entryPath}`;
           if (!isAllowedGitHubCdnUrl(entryUrl, ['.html', '.htm', '.js', '.mjs'])) continue;
 
           const perms: PluginPermission[] = [];
@@ -794,6 +794,6 @@ export async function fetchGitHubPackage(
   }
 
   throw new Error(
-    `Could not find langcore.json, accessories.json, or pack.json in ${repo.spec}. Ensure the repository is public.`
+    `Could not find banana.json, accessories.json, or pack.json in ${repo.spec}. Ensure the repository is public.`
   );
 }

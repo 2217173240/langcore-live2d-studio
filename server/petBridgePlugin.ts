@@ -42,7 +42,7 @@ function resolveDevOrigin(server: ViteDevServer, hostHeader?: string): string {
 
 export function petBridgePlugin(): Plugin {
   return {
-    name: 'langcore-desktop-pet-bridge',
+    name: 'banana-desktop-pet-bridge',
     apply: 'serve',
     configureServer(server) {
       let child: ChildProcess | null = null;
@@ -98,7 +98,7 @@ export function petBridgePlugin(): Plugin {
               ELECTRON_ENTRY,
               `--url=${petUrl.toString()}`,
               `--origin=${devOrigin}`,
-              `--character=${characterId || 'langcore'}`,
+              `--character=${characterId || 'banana'}`,
             ],
             {
               cwd: PROJECT_ROOT,

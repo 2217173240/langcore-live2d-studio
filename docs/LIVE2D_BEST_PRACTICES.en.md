@@ -1,8 +1,8 @@
-# Live2D layers and web rigging in LangCore v2
+# Live2D layers and web rigging in Banana v2
 
 [简体中文](./LIVE2D_BEST_PRACTICES.md) · **English**
 
-This guide describes the original 38-part LangCore v2 rig. For a new pack, start with the [current layer specification](../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md) and [four-pass split](../scripts/nb3-batch-split/README.en.md). Use the groupings below to decide which details need independent movement.
+This guide describes the original 38-part Banana v2 rig. For a new pack, start with the [current layer specification](../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md) and [four-pass split](../scripts/nb3-batch-split/README.en.md). Use the groupings below to decide which details need independent movement.
 
 ---
 

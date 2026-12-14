@@ -2,7 +2,7 @@
 
 [简体中文](./SAR_CARD_PUBLISHING.md) · **English**
 
-SAR cards use the same GitHub package format as characters, accessories and plugins: list the card files in `langcore.json` at the root of your public repo, and anyone can load them with `owner/repo` or a share link. No PR, no redeploy.
+SAR cards use the same GitHub package format as characters, accessories and plugins: list the card files in `banana.json` at the root of your public repo, and anyone can load them with `owner/repo` or a share link. No PR, no redeploy.
 
 ## 1. Make the cards
 
@@ -12,11 +12,11 @@ Choose **Upload → Publish to GitHub → Export all files**. Unzip the archive 
 
 ## 2. Put them in a repo
 
-Create a repository from the [official template](https://github.com/Misakago/langcore-live2d-package-template) or reuse an existing LangCore package repository:
+Create a repository from the [official template](https://github.com/Misakago/banana-live2d-package-template) or reuse an existing Banana package repository:
 
 ```
 your-repo/
-├─ langcore.json
+├─ banana.json
 └─ sar-cards/
    ├─ card-1a2b3c4d.sarcard.json
    ├─ face-5e6f7a8b.sarcard.json
@@ -27,9 +27,9 @@ your-repo/
 
 Exported files embed their pictures (data URLs) and work as they are. To keep the repo easier to edit, you can move pictures out as PNG / JPEG / WebP files and write paths **relative to the .sarcard.json**, e.g. `"character": "gold/char.png"`.
 
-## 3. Write langcore.json
+## 3. Write banana.json
 
-Add the exported `sarCards` paths to `langcore.json` at the repository root.
+Add the exported `sarCards` paths to `banana.json` at the repository root.
 
 ```json
 {
@@ -51,7 +51,7 @@ Add the exported `sarCards` paths to `langcore.json` at the repository root.
 Push the files and manifest to your public repository. In **Publish to GitHub**, enter your actual `owner/repo` or GitHub repository URL, select a published item and copy its generated link. Open the link in a fresh window to check the result before sharing. Generating a link does not upload files.
 
 - Follow `owner/repo` under **SAR Card → Card library → Library → GitHub repos**; its cards join the library and sync each time the card page opens.
-- Or share a link: `https://langcore-live2d-studio.togetherconsider.workers.dev/?pkg=owner/repo&sar=card-1a2b3c4d`
+- Or share a link: `http://127.0.0.1:5178/?pkg=owner/repo&sar=card-1a2b3c4d`
   - `sar=` is the card's file name without `.sarcard.json`; the link opens straight into that card.
 - Pin a version with a tag or commit for jsDelivr caching: `?pkg=owner/repo@v1.0.0`.
 
@@ -59,7 +59,7 @@ Push the files and manifest to your public repository. In **Publish to GitHub**,
 
 ```json
 {
-  "format": "langcore-sar-card",
+  "format": "banana-sar-card",
   "version": 1,
   "kind": "card",
   "name": "Warm gold test card",
@@ -87,7 +87,7 @@ Push the files and manifest to your public repository. In **Publish to GitHub**,
 | `kind` | `card` for a whole card (face + effect + settings), `face` for the art, `effect` for effects only |
 | `face.background` | Fills the card; defaults to the city background |
 | `face.frame` | PNG, about 7:10, transparent window; defaults to the built-in foil frame, `title` / `rarity` print on the name plate |
-| `face.character` | Transparent PNG standing on the card bottom; parts beyond the frame stick out; defaults to the live LangCore |
+| `face.character` | Transparent PNG standing on the card bottom; parts beyond the frame stick out; defaults to the live Banana |
 | `face.fit` | `scale` 0.3–2, `x` −500–500, `y` −700–500 (card design pixels) |
 | `effect.pattern` | Foil pattern 0–5: Starburst, Prism grid, Cosmos waves, Cracked ice, Diagonal foil, Diamond lattice |
 | `effect.material` | Material 0–5: Quicksand, Acrylic, Cracked ice, Etched foil, Matte UV, Clean TCG |

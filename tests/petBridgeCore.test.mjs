@@ -86,8 +86,8 @@ test('POST /api/pet/open caches initial state and replays state:sync when pet co
 
   const bridge = createPetBridgeCore(launcher);
   const initialState = {
-    characterId: 'langcore',
-    characters: [{ id: 'langcore', name: '语核酱', rigUrl: './model/rig.json' }],
+    characterId: 'banana',
+    characters: [{ id: 'banana', name: 'Banana', rigUrl: './model/rig.json' }],
     trackingMode: 'cursor',
     activeExpressionId: 'happy',
     trackingConfig: {
@@ -135,7 +135,7 @@ test('POST /api/pet/open caches initial state and replays state:sync when pet co
   const petWs = new MockWs();
   bridge.handleWsConnection(petWs, 'pet');
   assert.equal(petWs.sent[0].type, 'state:sync');
-  assert.equal(petWs.sent[0].state.characterId, 'langcore');
+  assert.equal(petWs.sent[0].state.characterId, 'banana');
   assert.equal(petWs.sent[0].state.webcamEnabled, true);
   assert.equal(petWs.sent[0].state.trackingConfig.privacyMode, true);
 });
@@ -263,8 +263,8 @@ test('ongoing state:sync without webcamEnabled preserves initial handoff webcamE
   // Open pet with initial webcamEnabled handoff = true
   const req = createMockReq('POST', '/api/pet/open', {
     state: {
-      characterId: 'langcore',
-      characters: [{ id: 'langcore', name: '语核酱', rigUrl: './model/rig.json' }],
+      characterId: 'banana',
+      characters: [{ id: 'banana', name: 'Banana', rigUrl: './model/rig.json' }],
       trackingMode: 'webcam',
       activeExpressionId: 'default',
       trackingConfig: {},
@@ -286,8 +286,8 @@ test('ongoing state:sync without webcamEnabled preserves initial handoff webcamE
     JSON.stringify({
       type: 'state:sync',
       state: {
-        characterId: 'langcore',
-        characters: [{ id: 'langcore', name: '语核酱', rigUrl: './model/rig.json' }],
+        characterId: 'banana',
+        characters: [{ id: 'banana', name: 'Banana', rigUrl: './model/rig.json' }],
         trackingMode: 'webcam',
         activeExpressionId: 'happy',
         trackingConfig: {},
@@ -364,7 +364,7 @@ test('POST /api/pet/command toggle-capture-protection toggles status, forwards t
         visible: true,
         clickThroughLocked: false,
         captureProtected: false,
-        characterId: 'langcore',
+        characterId: 'banana',
         webcamActive: false,
         audioActive: false,
       },

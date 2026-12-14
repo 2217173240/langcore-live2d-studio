@@ -1336,7 +1336,7 @@ export function App() {
 
   // Keep browser document.title (and open Mini Stage title/lang) synced with active character pack & locale
   useEffect(() => {
-    document.title = activeCopy.studioTitle;
+    document.title = `Banana Live2D Studio · ${activeCopy.name}`;
     if (pipWindow && !pipWindow.closed) {
       pipWindow.document.title = `${activeCopy.studioTitle} · ${t.miniStageMode}`;
       syncMiniStageTheme(pipWindow, theme, document.documentElement.lang);
@@ -4221,7 +4221,7 @@ export function App() {
     setSarCardOpen(true);
   }, [dismissStageOverlays, handleExitHoloCard]);
 
-  // SAR cards from packages loaded with ?pkg= (langcore.json `sarCards`); the card library inside the card page
+  // SAR cards from packages loaded with ?pkg= (banana.json `sarCards`); the card library inside the card page
   // shows them next to its own repos.
   const sarRemoteItems = useMemo(() => loadedPackages.flatMap((p) => p.sarCards ?? []), [loadedPackages]);
   const sarLinkPendingRef = useRef(initialQueryRef.current.sarCard);

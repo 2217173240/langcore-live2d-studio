@@ -312,8 +312,8 @@ test('AgentDriverEngine clears unkeyframed fine mouth params during speech lip-s
     getCanvas: () => null,
     getCapabilities: () => ({
       role: 'studio',
-      characterId: 'langcore',
-      availableCharacters: ['langcore'],
+      characterId: 'banana',
+      availableCharacters: ['banana'],
       expressions: ['default'],
       props: [],
       canRecord: false,
@@ -368,8 +368,8 @@ test('AgentDriverEngine clears unkeyframed fine mouth params during speech lip-s
 
 test('buildRiggingPrompt documents the 5 fine mouth and nose-sneer parameters in zh-CN and en', () => {
   const baseInput = {
-    characterName: 'LangCore',
-    stem: 'langcore',
+    characterName: 'Banana',
+    stem: 'banana',
     canvas: { width: 864, height: 1152 },
     scale: 1,
     parts: [],

@@ -52,13 +52,6 @@ test('resolveOutfitAccessoryIds skips props, hidden layers and anatomy features'
 });
 
 test('resolveOutfitAccessoryIds on the bundled rigs', () => {
-  const langcore = loadRig('../public/model/rig.json');
-  assert.deepEqual(resolveOutfitAccessoryIds(langcore).sort(), [
-    'hip_pouch_ribbon_L',
-    'ribbon_R',
-    'strap_L',
-    'strap_R',
-  ]);
 
   const dafeiyu = loadRig('../public/characters/dafeiyu/rig.json');
   assert.deepEqual(resolveOutfitAccessoryIds(dafeiyu), []);

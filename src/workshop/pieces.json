@@ -2,8 +2,8 @@
   {
     "id": "yoloester114",
     "platform": "x",
-    "cover": "yoloester114.jpg",
-    "coverRatio": 1.83767,
+    "cover": "yoloester114.svg",
+    "coverRatio": 1.7777777777777777,
     "href": "https://x.com/YoloEster114/status/2130903344223048012",
     "author": "@YoloEster114",
     "date": "2026-12-10",
@@ -18,8 +18,8 @@
   {
     "id": "zhu12588768",
     "platform": "x",
-    "cover": "zhu12588768.jpg",
-    "coverRatio": 1.08519,
+    "cover": "zhu12588768.svg",
+    "coverRatio": 1.7777777777777777,
     "href": "https://x.com/zhu12588768/status/2130926710745079858",
     "author": "@zhu12588768",
     "date": "2026-12-10",
@@ -34,7 +34,7 @@
   {
     "id": "bei351009016",
     "platform": "x",
-    "cover": "bei351009016.jpg",
+    "cover": "bei351009016.svg",
     "href": "https://x.com/bei351009016/status/2130868098966380893",
     "author": "@bei351009016",
     "date": "2026-12-10",
@@ -44,7 +44,8 @@
       "en": "Local Qwen",
       "ja": "ローカル Qwen",
       "ko": "로컬 Qwen"
-    }
+    },
+    "coverRatio": 1.7777777777777777
   },
   {
     "id": "bv1gnczzsenb",
@@ -64,7 +65,7 @@
   {
     "id": "bv19ucezeecp",
     "platform": "bilibili",
-    "cover": "bv19ucezeecp.jpg",
+    "cover": "bv19ucezeecp.svg",
     "href": "https://www.bilibili.com/video/BV19UCEzeEcp/",
     "author": "银河系第三旋臂交通委",
     "date": "2026-12-10",
@@ -74,12 +75,13 @@
       "en": "Dafeiyu rig",
       "ja": "大肥魚",
       "ko": "다페이위"
-    }
+    },
+    "coverRatio": 1.7777777777777777
   },
   {
     "id": "bv1jechzqejp",
     "platform": "bilibili",
-    "cover": "bv1jechzqejp.jpg",
+    "cover": "bv1jechzqejp.svg",
     "href": "https://www.bilibili.com/video/BV1JECHzQEjp/",
     "author": "Viderkiher1124",
     "date": "2026-12-11",
@@ -89,14 +91,15 @@
       "en": "Gemini",
       "ja": "ふたご座",
       "ko": "쌍둥이자리"
-    }
+    },
+    "coverRatio": 1.7777777777777777
   },
   {
     "id": "molinzzj-sunconure",
     "platform": "github",
-    "cover": "molinzzj-sunconure.jpg",
-    "coverRatio": 1.93159,
-    "href": "https://github.com/Molinzzj/langcore-live2d-studio",
+    "cover": "molinzzj-sunconure.svg",
+    "coverRatio": 1.7777777777777777,
+    "href": "https://github.com/Molinzzj",
     "author": "@Molinzzj",
     "date": "2026-12-10",
     "title": {
@@ -110,7 +113,7 @@
   {
     "id": "bv193cpzleaz",
     "platform": "bilibili",
-    "cover": "bv193cpzleaz.jpg",
+    "cover": "bv193cpzleaz.svg",
     "href": "https://www.bilibili.com/video/BV193CpzLEaZ/",
     "author": "刀鸽",
     "date": "2026-12-11",
@@ -120,7 +123,8 @@
       "en": "Sion (42-part)",
       "ja": "詩音 Sion",
       "ko": "시온 Sion"
-    }
+    },
+    "coverRatio": 1.7777777777777777
   },
   {
     "id": "bv1z7chzpee9",
@@ -140,7 +144,7 @@
   {
     "id": "bv1hmcjzdeyg",
     "platform": "bilibili",
-    "cover": "bv1hmcjzdeyg.jpg",
+    "cover": "bv1hmcjzdeyg.svg",
     "href": "https://www.bilibili.com/video/BV1HMCJzDEyG/",
     "author": "奶茶味的香草",
     "date": "2026-12-10",
@@ -150,12 +154,13 @@
       "en": "Dafeiyu WebGL2",
       "ja": "大肥魚 WebGL2",
       "ko": "다페이위 WebGL2"
-    }
+    },
+    "coverRatio": 1.7777777777777777
   },
   {
     "id": "rascal8023",
     "platform": "x",
-    "cover": "rascal8023.jpg",
+    "cover": "rascal8023.svg",
     "href": "https://x.com/rascal8023/status/2131203467033403740",
     "author": "@rascal8023",
     "date": "2026-12-11",
@@ -165,13 +170,14 @@
       "en": "Seira 360° Rig",
       "ja": "清原星羅 360°",
       "ko": "세이라 360°"
-    }
+    },
+    "coverRatio": 1.7777777777777777
   },
   {
     "id": "yukidaruma05329",
     "platform": "x",
-    "cover": "yukidaruma05329.jpg",
-    "coverRatio": 0.46,
+    "cover": "yukidaruma05329.svg",
+    "coverRatio": 1.7777777777777777,
     "href": "https://x.com/yukidaruma05329/status/2131211812389757137",
     "author": "@yukidaruma05329",
     "date": "2026-12-11",
@@ -186,7 +192,7 @@
   {
     "id": "bv1jjcwzfeqj",
     "platform": "bilibili",
-    "cover": "bv1jjcwzfeqj.jpg",
+    "cover": "bv1jjcwzfeqj.svg",
     "href": "https://www.bilibili.com/video/BV1JJCWzfEQj/",
     "author": "一只星立",
     "date": "2026-12-11",
@@ -196,13 +202,14 @@
       "en": "Hand-Retouched OC",
       "ja": "手描き仕上げ OC",
       "ko": "손그림 보정 OC"
-    }
+    },
+    "coverRatio": 1.7777777777777777
   },
   {
     "id": "xiaocaomiao",
     "platform": "github",
-    "cover": "xiaocaomiao.png",
-    "coverRatio": 1.6,
+    "cover": "xiaocaomiao.svg",
+    "coverRatio": 1.7777777777777777,
     "href": "https://github.com/cyxc1124/xiaocaomiao-live2d",
     "author": "@cyxc1124",
     "date": "2026-12-12",
@@ -217,8 +224,8 @@
   {
     "id": "chifunghui",
     "platform": "x",
-    "cover": "chifunghui.png",
-    "coverRatio": 1.474,
+    "cover": "chifunghui.svg",
+    "coverRatio": 1.7777777777777777,
     "href": "https://x.com/ChifungHui/status/2131584288466587936",
     "author": "@ChifungHui",
     "date": "2026-12-12",
@@ -248,7 +255,7 @@
   {
     "id": "bv1zdyczfet5",
     "platform": "bilibili",
-    "cover": "bv1zdyczfet5.jpg",
+    "cover": "bv1zdyczfet5.svg",
     "href": "https://www.bilibili.com/video/BV1ZdyczfET5/",
     "author": "Kamishiroアリス",
     "date": "2026-12-12",
@@ -258,12 +265,13 @@
       "en": "Demonbane · Al Azif",
       "ja": "斬魔大聖デモンベイン・アル・アジフ",
       "ko": "참마대성 데몬베인 · 알 아지프"
-    }
+    },
+    "coverRatio": 1.7777777777777777
   },
   {
     "id": "bv1n8ywzieyn",
     "platform": "bilibili",
-    "cover": "bv1n8ywzieyn.jpg",
+    "cover": "bv1n8ywzieyn.svg",
     "href": "https://www.bilibili.com/video/BV1n8ywziEYN/",
     "author": "冥花Lotus",
     "date": "2026-12-12",
@@ -273,12 +281,13 @@
       "en": "Three-Form Live2D Showcase",
       "ja": "Live2D・3形態切り替え",
       "ko": "Live2D 세 가지 형태 전환"
-    }
+    },
+    "coverRatio": 1.7777777777777777
   },
   {
     "id": "bv1nzcxzrex7",
     "platform": "bilibili",
-    "cover": "bv1nzcxzrex7.jpg",
+    "cover": "bv1nzcxzrex7.svg",
     "href": "https://www.bilibili.com/video/BV1NZCxzrEx7/",
     "author": "狸猫戴礼帽",
     "date": "2026-12-11",
@@ -288,14 +297,15 @@
       "en": "Miki Hakimi · Gemini Web",
       "ja": "ミキハキミ・Gemini ウェブ版",
       "ko": "미키 하키미 · Gemini 웹"
-    }
+    },
+    "coverRatio": 1.7777777777777777
   },
   {
     "id": "liuzi226308-ai",
     "platform": "github",
     "cover": "liuzi226308-ai.jpg",
     "coverRatio": 2.795,
-    "href": "https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack",
+    "href": "https://github.com/liuzi226308-ai",
     "author": "@liuzi226308-ai",
     "date": "2026-12-12",
     "title": {
@@ -388,8 +398,8 @@
   {
     "id": "shuangxian",
     "platform": "github",
-    "cover": "shuangxian.jpg",
-    "coverRatio": 1.511111111111111,
+    "cover": "shuangxian.svg",
+    "coverRatio": 1.7777777777777777,
     "href": "https://github.com/zhangsan-feng/shuangxian-live2d",
     "author": "流年 (@zhangsan-feng)",
     "date": "2026-12-14",
@@ -500,8 +510,8 @@
   {
     "id": "chenxiang256-ayanami",
     "platform": "github",
-    "cover": "chenxiang256-ayanami.png",
-    "coverRatio": 1.6,
+    "cover": "chenxiang256-ayanami.svg",
+    "coverRatio": 1.7777777777777777,
     "href": "https://github.com/chenxiang256/ayanami-live2d-pkg",
     "author": "@chenxiang256",
     "date": "2026-12-14",

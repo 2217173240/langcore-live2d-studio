@@ -158,7 +158,7 @@ test('buildStarHistoryUpstreamUrl normalizes theme and rolls cache bucket every 
   const t0 = 1_800_000 * 1000; // exact bucket 1000
   const lightUrl = new URL(buildStarHistoryUpstreamUrl('light', t0));
   assert.equal(lightUrl.origin + lightUrl.pathname, 'https://api.star-history.com/chart');
-  assert.equal(lightUrl.searchParams.get('repos'), 'misakago/langcore-live2d-studio');
+  assert.equal(lightUrl.searchParams.get('repos'), 'misakago/banana-live2d-studio');
   assert.equal(lightUrl.searchParams.get('type'), 'date');
   assert.equal(lightUrl.searchParams.get('theme'), null);
   assert.equal(lightUrl.searchParams.get('v'), '1000');
@@ -172,7 +172,7 @@ test('buildStarHistoryUpstreamUrl normalizes theme and rolls cache bucket every 
 });
 
 test('buildStarHistoryCacheUrl normalizes query params to prevent cache-busting', () => {
-  const base = 'https://langcore-live2d-studio.togetherconsider.workers.dev/api/star-history';
+  const base = 'http://127.0.0.1:5178/api/star-history';
   assert.equal(
     buildStarHistoryCacheUrl(new URL(`${base}?theme=light&bust=123&foo=bar`)),
     `${base}?theme=light`
@@ -236,7 +236,7 @@ test('handleStarHistory sets sandbox CSP & framing headers and reuses normalized
   };
 
   const url1 = new URL(
-    'https://langcore-live2d-studio.togetherconsider.workers.dev/api/star-history?theme=light&bust=1'
+    'http://127.0.0.1:5178/api/star-history?theme=light&bust=1'
   );
   const res1 = await handleStarHistory(new Request(url1, { method: 'GET' }), url1, {
     fetchImpl,
@@ -254,7 +254,7 @@ test('handleStarHistory sets sandbox CSP & framing headers and reuses normalized
 
   // Different arbitrary query param must hit the exact same normalized cache key
   const url2 = new URL(
-    'https://langcore-live2d-studio.togetherconsider.workers.dev/api/star-history?theme=light&bust=2&extra=abc'
+    'http://127.0.0.1:5178/api/star-history?theme=light&bust=2&extra=abc'
   );
   const res2 = await handleStarHistory(new Request(url2, { method: 'GET' }), url2, {
     fetchImpl,
@@ -287,7 +287,7 @@ test('handleStarHistory sets sandbox CSP & framing headers and reuses normalized
 
   // HEAD on cold cache fetches upstream, populates cache, and returns empty body with headers
   const darkUrl = new URL(
-    'https://langcore-live2d-studio.togetherconsider.workers.dev/api/star-history?theme=dark'
+    'http://127.0.0.1:5178/api/star-history?theme=dark'
   );
   const coldHeadRes = await handleStarHistory(new Request(darkUrl, { method: 'HEAD' }), darkUrl, {
     fetchImpl,
@@ -311,7 +311,7 @@ test('handleStarHistory sets sandbox CSP & framing headers and reuses normalized
 test('handleStarHistory bypasses legacy or partially hardened cached entries', async () => {
   const cache = createMemoryCache();
   const normalizedUrl =
-    'https://langcore-live2d-studio.togetherconsider.workers.dev/api/star-history?theme=dark';
+    'http://127.0.0.1:5178/api/star-history?theme=dark';
   cache.store.set(normalizedUrl, {
     status: 200,
     headers: [
@@ -342,7 +342,7 @@ test('handleStarHistory bypasses legacy or partially hardened cached entries', a
 
 test('handleStarHistory cancels error bodies, enforces size cap and timeout, and rejects non-SVG payloads', async () => {
   const url = new URL(
-    'https://langcore-live2d-studio.togetherconsider.workers.dev/api/star-history?theme=light'
+    'http://127.0.0.1:5178/api/star-history?theme=light'
   );
 
   // 1. Non-OK / non-SVG response cancels upstream body and returns 502

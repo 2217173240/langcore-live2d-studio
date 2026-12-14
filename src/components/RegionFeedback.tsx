@@ -528,7 +528,7 @@ function buildFeedbackPrompt(input: {
     lines.push(
       `# Live2D 模型修改意见：${characterName}（共 ${n} 处）`,
       '',
-      `我在 LangCore Live2D Studio 的预览里框出了 ${n} 处有问题的地方，请逐处修改，只改框里的部分。`,
+      `我在 Banana Live2D Studio 的预览里框出了 ${n} 处有问题的地方，请逐处修改，只改框里的部分。`,
       '',
       `- 模型：${manifest.modelName}（\`${manifest.packId}\`），画布 ${manifest.canvasWidth}×${manifest.canvasHeight}，原点在左上角，下面的坐标都是画布像素。`,
       '- 随附一张拼图：每一处的截图里用红框标出了位置，编号和下面一一对应。如果你没有收到图，先找我要，不要凭文字猜。',
@@ -574,7 +574,7 @@ function buildFeedbackPrompt(input: {
   lines.push(
     `# Live2D model feedback: ${characterName} (${n} region${n === 1 ? '' : 's'})`,
     '',
-    `I boxed ${n} spot${n === 1 ? '' : 's'} that look wrong in the LangCore Live2D Studio preview. Please fix them one by one and change only what is inside each box.`,
+    `I boxed ${n} spot${n === 1 ? '' : 's'} that look wrong in the Banana Live2D Studio preview. Please fix them one by one and change only what is inside each box.`,
     '',
     `- Model: ${manifest.modelName} (\`${manifest.packId}\`), canvas ${manifest.canvasWidth}×${manifest.canvasHeight}, origin at the top left. All coordinates below are canvas pixels.`,
     '- One contact sheet comes with this text: each crop marks its spot with a red box, numbered like the sections below. If you did not receive the image, ask me for it instead of guessing from the text.',

@@ -11,23 +11,23 @@ import {
 } from '../src/stage/castCore.ts';
 
 test('isRemoteCharacterFromRepo matches exact repo namespace without prefix collisions', () => {
-  const repoSpec = 'Misakago/langcore-live2d-package-template';
-  const pinnedSpec = 'Misakago/langcore-live2d-package-template@v1.0.0';
+  const repoSpec = 'Misakago/banana-live2d-package-template';
+  const pinnedSpec = 'Misakago/banana-live2d-package-template@v1.0.0';
 
-  assert.equal(isRemoteCharacterFromRepo(`gh:${repoSpec}:octocat-langcore`, repoSpec), true);
-  assert.equal(isRemoteCharacterFromRepo(`gh:${pinnedSpec}:octocat-langcore`, pinnedSpec), true);
+  assert.equal(isRemoteCharacterFromRepo(`gh:${repoSpec}:octocat-banana`, repoSpec), true);
+  assert.equal(isRemoteCharacterFromRepo(`gh:${pinnedSpec}:octocat-banana`, pinnedSpec), true);
 
   // Must not collide across refs, suffix repo names, built-in packs, or blank specs
-  assert.equal(isRemoteCharacterFromRepo(`gh:${pinnedSpec}:octocat-langcore`, repoSpec), false);
-  assert.equal(isRemoteCharacterFromRepo(`gh:${repoSpec}-extra:octocat-langcore`, repoSpec), false);
-  assert.equal(isRemoteCharacterFromRepo('langcore', repoSpec), false);
-  assert.equal(isRemoteCharacterFromRepo(`gh:${repoSpec}:octocat-langcore`, ''), false);
-  assert.equal(isRemoteCharacterFromRepo(`gh:${repoSpec}:octocat-langcore`, '   '), false);
+  assert.equal(isRemoteCharacterFromRepo(`gh:${pinnedSpec}:octocat-banana`, repoSpec), false);
+  assert.equal(isRemoteCharacterFromRepo(`gh:${repoSpec}-extra:octocat-banana`, repoSpec), false);
+  assert.equal(isRemoteCharacterFromRepo('banana', repoSpec), false);
+  assert.equal(isRemoteCharacterFromRepo(`gh:${repoSpec}:octocat-banana`, ''), false);
+  assert.equal(isRemoteCharacterFromRepo(`gh:${repoSpec}:octocat-banana`, '   '), false);
 });
 
 test('removeGuestsFromRepo returns solo cast when all guests belong to the unloaded repo', () => {
-  const repoSpec = 'Misakago/langcore-live2d-package-template';
-  const remoteId = `gh:${repoSpec}:octocat-langcore`;
+  const repoSpec = 'Misakago/banana-live2d-package-template';
+  const remoteId = `gh:${repoSpec}:octocat-banana`;
 
   let cast = createSoloCast();
   cast = addGuest(cast, remoteId);
@@ -48,7 +48,7 @@ test('removeGuestsFromRepo preserves unrelated guests and re-arranges stage slot
 
   let cast = createSoloCast();
   cast = addGuest(cast, `gh:${unloadedRepo}:oc-1`);
-  cast = addGuest(cast, 'langcore');
+  cast = addGuest(cast, 'banana');
   cast = addGuest(cast, `gh:${keptRepo}:oc-2`);
   cast = patchActor(cast, cast.guests[2].key, { mirror: true, front: true });
   assert.equal(cast.guests.length, 3);
@@ -56,7 +56,7 @@ test('removeGuestsFromRepo preserves unrelated guests and re-arranges stage slot
   const cleaned = removeGuestsFromRepo(cast, `  ${unloadedRepo}  `);
   assert.deepEqual(
     cleaned.guests.map((g) => g.characterId),
-    ['langcore', `gh:${keptRepo}:oc-2`]
+    ['banana', `gh:${keptRepo}:oc-2`]
   );
   // 3 actors total (main + 2 guests): arranged at [-0.6, 0, 0.6] with scale 0.92
   assert.equal(cleaned.main.offsetX, 0);
@@ -71,7 +71,7 @@ test('removeGuestsFromRepo preserves unrelated guests and re-arranges stage slot
 
 test('removeGuestsFromRepo returns original cast reference when no guests match', () => {
   let cast = createSoloCast();
-  cast = addGuest(cast, 'langcore');
+  cast = addGuest(cast, 'banana');
 
   const unchanged = removeGuestsFromRepo(cast, 'Misakago/other-repo');
   assert.equal(unchanged, cast);
@@ -84,7 +84,7 @@ test('removeGuestsFromRepo and removeGuest recover linked state when solo-linked
   const repoSpec = 'Misakago/pkg-a';
   let cast = createSoloCast();
   cast = addGuest(cast, `gh:${repoSpec}:oc-1`);
-  cast = addGuest(cast, 'langcore');
+  cast = addGuest(cast, 'banana');
 
   // Solo-link only the remote guest so main and the other guest are unlinked
   const remoteGuestKey = cast.guests[0].key;

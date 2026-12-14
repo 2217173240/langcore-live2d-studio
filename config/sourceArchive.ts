@@ -4,16 +4,16 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { zipSync, type Zippable } from 'fflate';
 import type { Plugin } from 'vite';
 
-const archive = 'downloads/langcore-source.zip';
+const archive = 'downloads/banana-source.zip';
 const readme = 'docs/SOURCE_ZIP.txt';
 const rootFiles = new Set([
   'LICENSE', 'package.json', 'package-lock.json', 'index.html', 'tsconfig.json', '.gitignore',
   'config/vite.config.ts', 'config/sourceArchive.ts', 'config/wrangler.jsonc', 'config/env.example',
   'docs/ASSETS_LICENSE.md', 'public/_headers', 'public/manifest.webmanifest',
-  'public/model/NOTICE.txt', 'public/model/rig.json', 'public/model/avatar.png',
+  'public/characters/dafeiyu/LICENSE.md', 'public/characters/dafeiyu/NOTICE.txt', 'public/characters/dafeiyu/rig.json', 'public/characters/dafeiyu/avatar.png',
   'public/mediapipe/face_landmarker.task',
   'src/workshop/pieces.json', 'src/sarCard/HOLO_CARD_3D_LICENSE.txt', 'src/export/vtsKit/get-vts-kit.py',
-  'src/characters/langcore/pack.json',
+  'src/characters/dafeiyu/pack.json',
 ]);
 
 function include(path: string): boolean {
@@ -41,19 +41,19 @@ export function sourceArchive(): Plugin {
   let source: Uint8Array | undefined;
   let instructions: string;
   return {
-    name: 'langcore-source-archive',
+    name: 'banana-source-archive',
     apply: 'build',
     config() {
       // A downloaded single-character project must not publish its user's source.
       if (!existsSync(readme)) return;
       instructions = readFileSync(readme, 'utf8');
       const entries: Zippable = {};
-      const prefix = 'langcore-live2d-studio/';
+      const prefix = 'banana-live2d-studio/';
       // Only include textures referenced by this rig, never every image in the directory.
-      const rig = JSON.parse(readFileSync('public/model/rig.json', 'utf8'));
+      const rig = JSON.parse(readFileSync('public/characters/dafeiyu/rig.json', 'utf8'));
       const paths = new Set(files());
       for (const part of rig.parts) {
-        if (!/^\.\/model\/parts\/\w+\.png$/.test(part.src)) throw new Error('Invalid model texture: ' + part.src);
+        if (!/^\.\/characters\/dafeiyu\/parts\/\w+\.png$/.test(part.src)) throw new Error('Invalid model texture: ' + part.src);
         paths.add('public/' + part.src.slice(2));
       }
       for (const path of rootFiles) {
@@ -66,11 +66,11 @@ export function sourceArchive(): Plugin {
       entries[prefix + 'README.txt'] = Buffer.from(instructions);
       // The compact edition uses the bundled portrait instead of separate app icons.
       entries[prefix + 'index.html'] = Buffer.from(readFileSync('index.html', 'utf8')
-        .replace('./apple-touch-icon.png', './model/avatar.png')
-        .replace('./icon-192.png', './model/avatar.png')
-        .replaceAll('og-cover.jpg', 'model/avatar.png'));
+        .replace('./apple-touch-icon.png', './characters/dafeiyu/avatar.png')
+        .replace('./icon-192.png', './characters/dafeiyu/avatar.png')
+        .replaceAll('icon-512.png', 'characters/dafeiyu/avatar.png'));
       const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8'));
-      manifest.icons = [{ src: './model/avatar.png', type: 'image/png' }];
+      manifest.icons = [{ src: './characters/dafeiyu/avatar.png', type: 'image/png' }];
       entries[prefix + 'public/manifest.webmanifest'] = Buffer.from(JSON.stringify(manifest, null, 2));
       source = zipSync(entries, { level: 6, mtime: new Date(2020, 0, 1) });
       if (source.length > 25 * 1024 * 1024) throw new Error('Source ZIP exceeds 25 MiB');

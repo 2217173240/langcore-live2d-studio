@@ -111,7 +111,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
   let visible = true;
   let clickThroughLocked = false;
   let captureProtected = false;
-  let characterId = 'langcore';
+  let characterId = 'banana';
   let webcamActive = false;
   let audioActive = false;
 

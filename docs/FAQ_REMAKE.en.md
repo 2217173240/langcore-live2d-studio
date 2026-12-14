@@ -8,7 +8,7 @@ Use this guide to recover a failed split, clean up layers and prepare a characte
 
 ## 1. Nano Banana 3 returns `503` / Antigravity image quota exceeded?
 
-Generate the 2K or 4K part sheets in **Google AI Studio** or **Google Flow**. Save them to your working folder, then resume extraction, alignment and rigging in Antigravity or Codex. You can also use an image tool that produces transparent layers. See the local Qwen + Astra setup in [Workshop entry 3](https://github.com/Misakago/langcore-live2d-studio/discussions/49).
+Generate the 2K or 4K part sheets in **Google AI Studio** or **Google Flow**. Save them to your working folder, then resume extraction, alignment and rigging in Antigravity or Codex. You can also use an image tool that produces transparent layers. See the local Qwen + Astra setup in [Workshop entry 3](https://github.com/Misakago/banana-live2d-studio/discussions/49).
 
 ### No image tool or API key?
 
@@ -30,7 +30,7 @@ If the artwork, layered PNGs and rig data are all original and you own the right
 
 ## 5. How do I submit a character for the top bar?
 
-1. First open a [character capsule application](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml) and wait for a maintainer to confirm before submitting the PR.
+1. First open a [character capsule application](https://github.com/Misakago/banana-live2d-studio/issues/new?template=05-capsule-slot.yml) and wait for a maintainer to confirm before submitting the PR.
 2. The PR body must contain `Fixes #<issue number>`.
 3. Keep the pack self-contained in `src/characters/<id>/` and `public/characters/<id>/`. Include five locales, a creator name and link, a portrait, the rig, all its textures and a `LICENSE.md` consistent with the [capsule terms](./ASSETS_LICENSE.md#character-capsule-promotion--角色胶囊宣传授权). Keep engine changes separate and avoid hard-coded character IDs.
 4. Run the checks locally.
@@ -44,7 +44,7 @@ If the artwork, layered PNGs and rig data are all original and you own the right
 
 ## Help and submissions
 
-- 💬 QQ group · [langcore-live2d-studio community](https://qm.qq.com/q/y1q9qcWsQa) (`1137322972`)
+- 💬 QQ group · [banana-live2d-studio community](https://qm.qq.com/q/y1q9qcWsQa) (`1137322972`)
 - 🌐 [Discord](https://discord.gg/8xuhXXWG8)
-- 🛠️ Splitting Q&A · [Discussions #15](https://github.com/Misakago/langcore-live2d-studio/discussions/15)
-- 🎨 Workshop submissions · [Discussions #49](https://github.com/Misakago/langcore-live2d-studio/discussions/49)
+- 🛠️ Splitting Q&A · [Discussions #15](https://github.com/Misakago/banana-live2d-studio/discussions/15)
+- 🎨 Workshop submissions · [Discussions #49](https://github.com/Misakago/banana-live2d-studio/discussions/49)

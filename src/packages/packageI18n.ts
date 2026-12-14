@@ -157,7 +157,7 @@ const EN: ExtensionHubCopy = {
   tabInstalled: 'Installed',
   disclaimerTitle: 'Third-Party Content Notice',
   disclaimerBody:
-    'Third-party GitHub characters, accessories, and plugins are hosted and maintained by their authors. LangCore Live2D Studio is not responsible for third-party content. Sandboxed script plugins stay paused until you explicitly approve them.',
+    'Third-party GitHub characters, accessories, and plugins are hosted and maintained by their authors. Banana Live2D Studio is not responsible for third-party content. Sandboxed script plugins stay paused until you explicitly approve them.',
   repoPlaceholder: 'owner/repo or GitHub repository URL',
   repoLoad: 'Load',
   repoLoading: 'Loading…',

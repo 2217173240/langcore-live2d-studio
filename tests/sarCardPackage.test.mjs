@@ -9,7 +9,7 @@ const CDN = 'https://cdn.jsdelivr.net/gh/Fan/sar-cards@main';
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 
 const card = (face, extra = {}) => ({
-  format: 'langcore-sar-card',
+  format: 'banana-sar-card',
   version: 1,
   kind: 'card',
   name: 'Gold',
@@ -30,9 +30,9 @@ function mockFetch(files) {
   return { impl, seen };
 }
 
-test('langcore.json sarCards: relative pictures stay on the winning origin (raw for floating, jsDelivr for pinned/fallback)', async () => {
+test('banana.json sarCards: relative pictures stay on the winning origin (raw for floating, jsDelivr for pinned/fallback)', async () => {
   const { impl } = mockFetch({
-    [`${RAW}/langcore.json`]: {
+    [`${RAW}/banana.json`]: {
       schema: 1,
       name: 'Fan cards',
       author: 'Fan',
@@ -68,7 +68,7 @@ test('langcore.json sarCards: relative pictures stay on the winning origin (raw 
 
   // Fallback on floating branch when raw fails: card JSON and images stay coherent on jsDelivr
   const { impl: cdnFallback } = mockFetch({
-    [`${CDN}/langcore.json`]: { schema: 1, name: 'Fan cards', sarCards: ['sar-cards/gold.sarcard.json'] },
+    [`${CDN}/banana.json`]: { schema: 1, name: 'Fan cards', sarCards: ['sar-cards/gold.sarcard.json'] },
     [`${CDN}/sar-cards/gold.sarcard.json`]: card({ character: 'gold/char.png' }),
   });
   const fallbackPkg = await fetchGitHubPackage('Fan/sar-cards', cdnFallback);
@@ -77,7 +77,7 @@ test('langcore.json sarCards: relative pictures stay on the winning origin (raw 
   // Pinned tag: both manifests and images resolve via jsDelivr
   const pinnedCdn = 'https://cdn.jsdelivr.net/gh/Fan/sar-cards@v1.0.0';
   const { impl: pinnedFetch } = mockFetch({
-    [`${pinnedCdn}/langcore.json`]: { schema: 1, name: 'Fan cards', sarCards: ['sar-cards/gold.sarcard.json'] },
+    [`${pinnedCdn}/banana.json`]: { schema: 1, name: 'Fan cards', sarCards: ['sar-cards/gold.sarcard.json'] },
     [`${pinnedCdn}/sar-cards/gold.sarcard.json`]: card({ character: 'gold/char.png' }),
   });
   const pinnedPkg = await fetchGitHubPackage('Fan/sar-cards@v1.0.0', pinnedFetch);
@@ -85,7 +85,7 @@ test('langcore.json sarCards: relative pictures stay on the winning origin (raw 
 });
 
 test('repos without sarCards still load and report an empty list', async () => {
-  const { impl } = mockFetch({ [`${RAW}/langcore.json`]: { schema: 1, name: 'Plain' } });
+  const { impl } = mockFetch({ [`${RAW}/banana.json`]: { schema: 1, name: 'Plain' } });
   const pkg = await fetchGitHubPackage('Fan/sar-cards', impl);
   assert.deepEqual(pkg.sarCards, []);
 });

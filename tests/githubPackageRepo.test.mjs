@@ -84,10 +84,10 @@ test('path, CDN URL, and CSS gradient validators block traversal and injection',
   assert.equal(isSafeCssGradient('linear-gradient(#000,#fff); background: url(x)'), false);
 });
 
-test('fetchGitHubPackage loads unified langcore.json and falls back to accessories.json', async () => {
+test('fetchGitHubPackage loads unified banana.json and falls back to accessories.json', async () => {
   const responses = new Map([
     [
-      'https://raw.githubusercontent.com/Misakago/unified-demo/main/langcore.json',
+      'https://raw.githubusercontent.com/Misakago/unified-demo/main/banana.json',
       {
         schema: 1,
         name: { en: 'Unified Demo', 'zh-CN': '统一示例' },
@@ -175,7 +175,7 @@ test('fetchGitHubPackage keeps manifests, rigUrl, and assets on the same origin 
       en: { name: 'Miao', studioTitle: 'Miao', tagline: 'Test', featureHint: '', keywords: 'miao' },
     },
   };
-  const sampleLangcore = {
+  const sampleBanana = {
     schema: 1,
     name: 'Miao Pack',
     author: 'cyxc1124',
@@ -188,7 +188,7 @@ test('fetchGitHubPackage keeps manifests, rigUrl, and assets on the same origin 
   const floatingJsd = 'https://cdn.jsdelivr.net/gh/cyxc1124/miao-live2d@main';
   const floatingPkg = await fetchGitHubPackage('cyxc1124/miao-live2d', async (url) => {
     const u = String(url);
-    if (u === `${floatingRaw}/langcore.json`) return { ok: true, status: 200, json: async () => sampleLangcore };
+    if (u === `${floatingRaw}/banana.json`) return { ok: true, status: 200, json: async () => sampleBanana };
     if (u === `${floatingRaw}/characters/miao/pack.json`) return { ok: true, status: 200, json: async () => samplePackJson };
     return { ok: false, status: 404 };
   });
@@ -209,7 +209,7 @@ test('fetchGitHubPackage keeps manifests, rigUrl, and assets on the same origin 
   // 2. Floating ref when raw.githubusercontent.com is blocked/unavailable -> jsDelivr wins coherently
   const blockedRawPkg = await fetchGitHubPackage('cyxc1124/miao-live2d', async (url) => {
     const u = String(url);
-    if (u === `${floatingJsd}/langcore.json`) return { ok: true, status: 200, json: async () => sampleLangcore };
+    if (u === `${floatingJsd}/banana.json`) return { ok: true, status: 200, json: async () => sampleBanana };
     if (u === `${floatingJsd}/characters/miao/pack.json`) return { ok: true, status: 200, json: async () => samplePackJson };
     return { ok: false, status: 503 };
   });
@@ -225,7 +225,7 @@ test('fetchGitHubPackage keeps manifests, rigUrl, and assets on the same origin 
   const pinnedRaw = 'https://raw.githubusercontent.com/cyxc1124/miao-live2d/v2.0.0';
   const pinnedPkg = await fetchGitHubPackage('cyxc1124/miao-live2d@v2.0.0', async (url) => {
     const u = String(url);
-    if (u === `${pinnedJsd}/langcore.json`) return { ok: true, status: 200, json: async () => sampleLangcore };
+    if (u === `${pinnedJsd}/banana.json`) return { ok: true, status: 200, json: async () => sampleBanana };
     if (u === `${pinnedJsd}/characters/miao/pack.json`) return { ok: true, status: 200, json: async () => samplePackJson };
     return { ok: false, status: 404 };
   });
@@ -269,7 +269,7 @@ test('fetchGitHubPackage keeps manifests, rigUrl, and assets on the same origin 
   assert.equal(soloAcc.accessories[0].src, `${accJsd}/assets/pin.png`);
 });
 
-test('fetchSandboxPluginSource prefers the winning langcore origin without widening host allowlist', async () => {
+test('fetchSandboxPluginSource prefers the winning banana origin without widening host allowlist', async () => {
   const seen = [];
   const rawUrl = 'https://raw.githubusercontent.com/cyxc1124/p-demo/main/plugins/a/index.html';
   const jsdUrl = 'https://cdn.jsdelivr.net/gh/cyxc1124/p-demo@main/plugins/a/index.html';
@@ -370,7 +370,7 @@ test('fetchGitHubPackage resolves floating refs to commit SHA via /api/github-re
     avatar: { candidates: ['avatar.png'], badgeStyle: 'portrait' },
     i18n: { en: { name: 'Xiaocaomiao' } },
   };
-  const sampleLangcore = {
+  const sampleBanana = {
     schema: 1,
     name: 'Miao Pack',
     characters: [{ pack: 'characters/xiaocaomiao/pack.json' }],
@@ -392,7 +392,7 @@ test('fetchGitHubPackage resolves floating refs to commit SHA via /api/github-re
           json: async () => ({ owner: 'cyxc1124', repo: 'miao-live2d', ref: 'main', sha }),
         };
       }
-      if (u === `${jsdSha}/langcore.json`) return { ok: true, status: 200, json: async () => sampleLangcore };
+      if (u === `${jsdSha}/banana.json`) return { ok: true, status: 200, json: async () => sampleBanana };
       if (u === `${jsdSha}/characters/xiaocaomiao/pack.json`) return { ok: true, status: 200, json: async () => samplePack };
       return { ok: false, status: 404 };
     },
@@ -400,7 +400,7 @@ test('fetchGitHubPackage resolves floating refs to commit SHA via /api/github-re
     { refResolverBaseUrl: 'https://studio.workers.dev' }
   );
   // Immutable @<sha> manifest fetches omit `no-cache` so browser HTTP cache can serve them cleanly
-  assert.equal(fetchedCalls.find((c) => c.url === `${jsdSha}/langcore.json`)?.cache, undefined);
+  assert.equal(fetchedCalls.find((c) => c.url === `${jsdSha}/banana.json`)?.cache, undefined);
 
   // Canonical identifiers stay on user spec (`main`), while all CDN fetches pin to immutable @<sha> on jsDelivr
   assert.equal(pkg.repo.spec, 'cyxc1124/miao-live2d');
@@ -438,14 +438,14 @@ test('fetchGitHubPackage resolves floating refs to commit SHA via /api/github-re
           },
         };
       }
-      if (u === `${rawMain}/langcore.json`) return { ok: true, status: 200, json: async () => sampleLangcore };
+      if (u === `${rawMain}/banana.json`) return { ok: true, status: 200, json: async () => sampleBanana };
       if (u === `${rawMain}/characters/xiaocaomiao/pack.json`) return { ok: true, status: 200, json: async () => samplePack };
       return { ok: false, status: 404 };
     },
     undefined,
     { refResolverBaseUrl: 'https://static-host.example' }
   );
-  assert.equal(staticCalls.find((c) => c.url === `${rawMain}/langcore.json`)?.cache, 'no-cache');
+  assert.equal(staticCalls.find((c) => c.url === `${rawMain}/banana.json`)?.cache, 'no-cache');
   assert.equal(staticPkg.characters[0].rigUrl, `${rawMain}/characters/xiaocaomiao/rig.json`);
   assert.equal(staticPkg.characters[0].remoteSource?.isFloatingRef, true);
 
