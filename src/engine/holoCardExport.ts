@@ -376,7 +376,7 @@ void main(){
       for(int k=1;k<=6;k++){
         float f=float(k)/6.;vec4 r=sampleArt(a+ev*f);float ha=r.a*fgMask;
         if(ha>.2){
-          float bv=exp(-pow(f-.32,2.)*18.);
+          float bd=f-.32;float bv=exp(-(bd*bd)*18.);
           vec3 de=mix(r.rgb*.42+vec3(.10,.16,.28),spec*.85+vec3(.24,.34,.48),.55+bv*.30);
           vec3 le=mix(r.rgb*.28+vec3(.58,.78,.94),spec*.55+vec3(.55,.75,.92),.50+bv*.35);
           vec3 ce=mix(de,le,u_clear)+vec3(.28,.36,.48)*bv*(.55+light*.55);

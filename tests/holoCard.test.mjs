@@ -879,3 +879,226 @@ test('mobile Holo Card immersive exit button is never stretched by the return-bu
   assert.match(immersiveBtn, /(?:^|[{,\s])right\s*:/);
   assert.doesNotMatch(immersiveBtn, /(?:^|[{,\s])left\s*:/);
 });
+
+test('Holo Card GLSL ES 3.00 shaders never call pow() with negative bases or quadratic exponents', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { buildStandaloneHoloCardHtml } = await import('../src/engine/holoCardExport.ts');
+
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const rendererTs = fs.readFileSync(path.join(root, 'src/engine/holoCardRenderer.ts'), 'utf8');
+
+  const stripGlslComments = (src) =>
+    src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => (m.startsWith('/*') ? m.replace(/[^\n]/g, ' ') : ''));
+
+  const splitTopLevelArgs = (argList) => {
+    const args = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < argList.length; i++) {
+      const ch = argList[i];
+      if (ch === '(') depth++;
+      else if (ch === ')') {
+        depth--;
+        if (depth < 0) return null;
+      } else if (ch === ',' && depth === 0) {
+        args.push(argList.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+    if (depth !== 0) return null;
+    const tail = argList.slice(start).trim();
+    if (tail.length > 0 || args.length > 0) args.push(tail);
+    return args;
+  };
+
+  const parseSingleCall = (expr) => {
+    const trimmed = expr.trim();
+    const header = /^([A-Za-z_]\w*)\s*\(/.exec(trimmed);
+    if (!header) return null;
+    const openIdx = header[0].length - 1;
+    let depth = 0;
+    for (let i = openIdx; i < trimmed.length; i++) {
+      if (trimmed[i] === '(') depth++;
+      else if (trimmed[i] === ')') {
+        depth--;
+        if (depth === 0) {
+          if (i !== trimmed.length - 1) return null;
+          const args = splitTopLevelArgs(trimmed.slice(openIdx + 1, i));
+          return args ? { name: header[1], args } : null;
+        }
+      }
+    }
+    return null;
+  };
+
+  const parsePositiveScalar = (expr) => {
+    const trimmed = expr.trim();
+    const ratio = /^(\d+(?:\.\d*)?|\.\d+)\s*\/\s*(\d+(?:\.\d*)?|\.\d+)$/.exec(trimmed);
+    if (ratio) {
+      const n = Number(ratio[1]) / Number(ratio[2]);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    }
+    if (!/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+
+  const isNonNegativeLiteral = (expr) => {
+    const trimmed = expr.trim();
+    if (!/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) return false;
+    const n = Number(trimmed);
+    return Number.isFinite(n) && n >= 0;
+  };
+
+  const isPositiveExponent = (expr) => {
+    if (parsePositiveScalar(expr) !== null) return true;
+    const call = parseSingleCall(expr);
+    if (!call || !/^vec[234]$/.test(call.name)) return false;
+    return call.args.length >= 1 && call.args.every((arg) => parsePositiveScalar(arg) !== null);
+  };
+
+  const isQuadraticExponent = (expr) => {
+    if (parsePositiveScalar(expr) === 2) return true;
+    const call = parseSingleCall(expr);
+    if (!call || !/^vec[234]$/.test(call.name)) return false;
+    return call.args.some((arg) => parsePositiveScalar(arg) === 2);
+  };
+
+  const collectFractReturningFns = (cleanGlsl) => {
+    const fns = new Set();
+    for (const m of cleanGlsl.matchAll(/\bfloat\s+([A-Za-z_]\w*)\s*\([^)]*\)\s*\{([^{}]*)\}/g)) {
+      const body = m[2].trim();
+      const ret = /^return\s+([^;]+);$/.exec(body);
+      if (!ret) continue;
+      const call = parseSingleCall(ret[1]);
+      if (call && call.name === 'fract' && call.args.length === 1) {
+        fns.add(m[1]);
+      }
+    }
+    return fns;
+  };
+
+  const isProvablyNonNegativeBase = (base, fractReturningFns) => {
+    const call = parseSingleCall(base);
+    if (!call) return false;
+    if (fractReturningFns.has(call.name)) return true;
+    if (call.name === 'fract' || call.name === 'length' || call.name === 'abs') {
+      return call.args.length === 1;
+    }
+    if (call.name === 'max' && call.args.length === 2) {
+      return isNonNegativeLiteral(call.args[0]) || isNonNegativeLiteral(call.args[1]);
+    }
+    if (call.name === 'clamp' && call.args.length === 3) {
+      return (
+        isNonNegativeLiteral(call.args[1]) &&
+        isNonNegativeLiteral(call.args[2]) &&
+        Number(call.args[1]) <= Number(call.args[2])
+      );
+    }
+    return false;
+  };
+
+  const extractPowCalls = (glsl) => {
+    const clean = stripGlslComments(glsl);
+    const calls = [];
+    const re = /\bpow\s*\(/g;
+    let match;
+    while ((match = re.exec(clean)) !== null) {
+      const start = match.index + match[0].length;
+      let depth = 1;
+      let i = start;
+      for (; i < clean.length && depth > 0; i++) {
+        if (clean[i] === '(') depth++;
+        else if (clean[i] === ')') depth--;
+      }
+      assert.equal(depth, 0, `Unbalanced pow() near offset ${match.index}`);
+      const args = splitTopLevelArgs(clean.slice(start, i - 1));
+      assert.ok(args && args.length === 2, `Expected 2 args in pow() near offset ${match.index}`);
+      const line = clean.slice(0, match.index).split('\n').length;
+      calls.push({ line, base: args[0], exponent: args[1], raw: clean.slice(match.index, i) });
+    }
+    return calls;
+  };
+
+  const extractShaderTemplate = (source, constName) => {
+    const match = new RegExp(`const\\s+${constName}\\s*=\\s*\`([\\s\\S]*?)\`;`).exec(source);
+    assert.ok(match, `Expected GLSL template literal const ${constName}`);
+    assert.ok(match[1].trimStart().startsWith('#version 300 es'), `${constName} must be GLSL ES 3.00`);
+    return match[1];
+  };
+
+  // Sanity-check that the analyzer rejects the exact pre-fix negative-base expressions,
+  // quadratic scalar/vector exponents, and signed fract()-based helper functions.
+  assert.equal(isProvablyNonNegativeBase('frac - 0.32', new Set(['hash'])), false);
+  assert.equal(isProvablyNonNegativeBase('f-.32', new Set(['hash'])), false);
+  assert.equal(isProvablyNonNegativeBase('max(0.0, x) - 1.0', new Set(['hash'])), false);
+  assert.equal(isQuadraticExponent('2.0'), true);
+  assert.equal(isQuadraticExponent('2.'), true);
+  assert.equal(isQuadraticExponent('2.0e0'), true);
+  assert.equal(isQuadraticExponent('vec3(2.0)'), true);
+  assert.equal(isQuadraticExponent('vec3(2.2)'), false);
+  assert.deepEqual(
+    [...collectFractReturningFns('float ok(vec2 p){return fract(sin(p.x));} float bad(vec2 p){return fract(p.x) - 0.5;}')],
+    ['ok']
+  );
+
+  const exportedHtml = buildStandaloneHoloCardHtml({
+    name: 'Shader Check',
+    aspect: 1.4,
+    displayMode: 'slab',
+    depth: 0,
+    thickness: 28,
+    contourGlow: 0.6,
+    foilPower: 1.0,
+    characterDataUrl: 'data:image/png;base64,AAAA',
+  });
+
+  // Ensure no newly added GLSL ES 3.00 shader escapes static scanning.
+  assert.equal((rendererTs.match(/#version 300 es/g) ?? []).length, 3);
+  assert.equal((exportedHtml.match(/#version 300 es/g) ?? []).length, 3);
+
+  const shaders = [
+    { label: 'holoCardRenderer.ts VERT_SRC', glsl: extractShaderTemplate(rendererTs, 'VERT_SRC'), expectPow: false },
+    { label: 'holoCardRenderer.ts CARD_FRAG_SRC', glsl: extractShaderTemplate(rendererTs, 'CARD_FRAG_SRC'), expectPow: true },
+    { label: 'holoCardRenderer.ts BLUR_FRAG_SRC', glsl: extractShaderTemplate(rendererTs, 'BLUR_FRAG_SRC'), expectPow: false },
+    { label: 'holoCardExport.ts VERT', glsl: extractShaderTemplate(exportedHtml, 'VERT'), expectPow: false },
+    { label: 'holoCardExport.ts FRAG', glsl: extractShaderTemplate(exportedHtml, 'FRAG'), expectPow: true },
+    { label: 'holoCardExport.ts BLUR', glsl: extractShaderTemplate(exportedHtml, 'BLUR'), expectPow: false },
+  ];
+
+  for (const { label, glsl, expectPow } of shaders) {
+    const clean = stripGlslComments(glsl);
+    const fractFns = collectFractReturningFns(clean);
+    const calls = extractPowCalls(clean);
+    if (expectPow) {
+      assert.ok(calls.length > 0, `Expected pow() calls in ${label}`);
+    }
+    for (const call of calls) {
+      assert.equal(
+        isQuadraticExponent(call.exponent),
+        false,
+        `${label}:${call.line}: avoid pow(..., 2.0) — square explicitly instead (${call.raw})`
+      );
+      assert.ok(
+        isPositiveExponent(call.exponent),
+        `${label}:${call.line}: pow() exponent must be positive (${call.raw})`
+      );
+      assert.ok(
+        isProvablyNonNegativeBase(call.base, fractFns),
+        `${label}:${call.line}: pow() base is not provably non-negative (${call.raw})`
+      );
+    }
+  }
+
+  // Confirm both 3D slab bevel sites square their offset explicitly rather than calling pow().
+  assert.match(
+    shaders[1].glsl,
+    /float\s+bevelDist\s*=\s*frac\s*-\s*0?\.32\s*;\s*float\s+bevel\s*=\s*exp\(-\(?bevelDist\s*\*\s*bevelDist\)?\s*\*\s*18\.0?\)\s*;/
+  );
+  assert.match(
+    shaders[4].glsl,
+    /float\s+bd\s*=\s*f\s*-\s*0?\.32\s*;\s*float\s+bv\s*=\s*exp\(-\(?bd\s*\*\s*bd\)?\s*\*\s*18\.0?\)\s*;/
+  );
+});
