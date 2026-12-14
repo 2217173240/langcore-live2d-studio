@@ -2,7 +2,7 @@
 
 [简体中文](./FACE_TURN.md) · **English**
 
-This page explains how the engine makes head turns and pitches read as a head with volume rather than flat layers sliding over each other. The code is in [`src/engine/webglRenderer.ts`](../src/engine/webglRenderer.ts); it first landed in [#253](https://github.com/Misakago/langcore-live2d-studio/pull/253).
+This page explains how the engine makes head turns and pitches read as a head with volume rather than flat layers sliding over each other. The code is in [`src/engine/webglRenderer.ts`](../src/engine/webglRenderer.ts); it first landed in [#253](https://github.com/Misakago/banana-live2d-studio/pull/253).
 
 ## The problem
 

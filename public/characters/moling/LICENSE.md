@@ -4,4 +4,4 @@
 - Production / 制作 — Qwen-assisted front-view artwork, with separate art layers and rigging for LangCore Live2D Studio.
 - License / 许可 — [Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International (CC BY-NC-ND 4.0)](https://creativecommons.org/licenses/by-nc-nd/4.0/).
 
-[Submission #178](https://github.com/Misakago/langcore-live2d-studio/issues/178)
+[Submission #178](https://github.com/Misakago/banana-live2d-studio/issues/178)

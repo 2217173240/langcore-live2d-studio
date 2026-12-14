@@ -2,7 +2,7 @@
 
 **简体中文** · [English](./FACE_TURN.en.md)
 
-本文说明引擎怎样让转头、抬头、低头看起来像在转一个有体积的头，而不是几张平面图层在互相滑动。代码在 [`src/engine/webglRenderer.ts`](../src/engine/webglRenderer.ts)，最初随 [#253](https://github.com/Misakago/langcore-live2d-studio/pull/253) 合入。
+本文说明引擎怎样让转头、抬头、低头看起来像在转一个有体积的头，而不是几张平面图层在互相滑动。代码在 [`src/engine/webglRenderer.ts`](../src/engine/webglRenderer.ts)，最初随 [#253](https://github.com/Misakago/banana-live2d-studio/pull/253) 合入。
 
 ## 原来的问题
 

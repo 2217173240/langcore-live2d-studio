@@ -9,14 +9,14 @@
 
 # LangCore Live2D Studio
 
+**[打开语核酱公益站](https://langcore-live2d-studio.togetherconsider.workers.dev/)** · 免费在线体验，无商业推广。
+
 WebGL2 · Physics3 · MediaPipe · ARKit 52
 
 ```sh
 npm ci
 npm run dev
 ```
-
-[Studio · Web](https://langcore-live2d-studio.togetherconsider.workers.dev/)
 
 **语核酱的角色形象版权归语核科技所有。**
 
@@ -91,8 +91,6 @@ npm run dev
 npm install
 npm run dev
 ```
-
-[Studio · Web](https://langcore-live2d-studio.togetherconsider.workers.dev/)
 
 构建 100% 离线自包含静态产物（`base: './'`，零外部 CDN 依赖）：
 
