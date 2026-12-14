@@ -1,12 +1,17 @@
 import { parseCreator } from './creator';
+import { PARAM_DEFINITIONS, type ParamValues } from '../types/live2d';
 import type {
+  CharacterExpressionSpec,
   CharacterId,
   CharacterPack,
   CharacterPackCopy,
   CharacterPropSpec,
+  CharacterTransformSpec,
   PackLocale,
   PropAttachAnchor,
 } from './types';
+
+const VALID_PARAM_IDS = new Set<string>(PARAM_DEFINITIONS.map((d) => d.id));
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -46,6 +51,18 @@ const VALID_PROP_ANCHORS = new Set<PropAttachAnchor>([
   'shoulder_L',
 ]);
 
+function parseKeywords(raw: unknown, fallback: string): string {
+  if (typeof raw === 'string') return raw;
+  if (Array.isArray(raw)) {
+    const tokens = raw
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+    if (tokens.length > 0) return tokens.join(' ');
+  }
+  return fallback;
+}
+
 function parsePropSpec(raw: unknown, field: string): CharacterPropSpec {
   if (!isRecord(raw)) throw new Error(`Invalid prop spec "${field}"`);
   const id = asNonEmptyString(raw.id, `${field}.id`);
@@ -64,8 +81,99 @@ function parsePropSpec(raw: unknown, field: string): CharacterPropSpec {
       label[loc] = raw.label[loc];
     }
   }
-  const keywords = typeof raw.keywords === 'string' ? raw.keywords : id;
-  return { id, icon, attach: attachRaw, label, keywords };
+  const keywords = parseKeywords(raw.keywords, id);
+  let hidesParts: string[] | undefined;
+  if (raw.hidesParts !== undefined) {
+    if (!Array.isArray(raw.hidesParts)) {
+      throw new Error(`Invalid prop hidesParts in ${field}: expected string array`);
+    }
+    hidesParts = raw.hidesParts.map((s, idx) => asNonEmptyString(s, `${field}.hidesParts[${idx}]`));
+  }
+  return {
+    id,
+    icon,
+    attach: attachRaw,
+    label,
+    keywords,
+    ...(hidesParts && hidesParts.length > 0 ? { hidesParts } : {}),
+  };
+}
+
+function parseTransformSpec(raw: unknown, field: string): CharacterTransformSpec {
+  if (!isRecord(raw)) throw new Error(`Invalid transform spec "${field}"`);
+  const rawTarget = raw.target !== undefined ? raw.target : raw.targetId;
+  const target = asNonEmptyString(rawTarget, `${field}.target`);
+  const icon = typeof raw.icon === 'string' && raw.icon.trim() ? raw.icon : '✨';
+  if (!isRecord(raw.label)) throw new Error(`Missing transform label in ${field}`);
+  const label: Partial<Record<PackLocale, string>> & { 'zh-CN': string; en: string } = {
+    'zh-CN': asNonEmptyString(raw.label['zh-CN'], `${field}.label.zh-CN`),
+    en: asNonEmptyString(raw.label.en, `${field}.label.en`),
+  };
+  for (const loc of ['zh-TW', 'ja', 'ko'] as const) {
+    if (typeof raw.label[loc] === 'string' && raw.label[loc].trim().length > 0) {
+      label[loc] = raw.label[loc];
+    }
+  }
+  const keywords = parseKeywords(raw.keywords, target);
+  const accent = typeof raw.accent === 'string' && raw.accent.trim() ? raw.accent.trim() : undefined;
+  const flashColor =
+    typeof raw.flashColor === 'string' && raw.flashColor.trim() ? raw.flashColor.trim() : undefined;
+  return {
+    target,
+    icon,
+    label,
+    keywords,
+    ...(accent ? { accent } : {}),
+    ...(flashColor ? { flashColor } : {}),
+  };
+}
+
+function parseExpressionSpec(raw: unknown, field: string): CharacterExpressionSpec {
+  if (!isRecord(raw)) throw new Error(`Invalid expression spec "${field}"`);
+  const id = asNonEmptyString(raw.id, `${field}.id`);
+  const name = asNonEmptyString(raw.name, `${field}.name`);
+  const nameZh = typeof raw.nameZh === 'string' && raw.nameZh.trim() ? raw.nameZh : name;
+  const accent = typeof raw.accent === 'string' && raw.accent.trim() ? raw.accent.trim() : '#EC4899';
+  const description = typeof raw.description === 'string' ? raw.description : nameZh;
+  const params: Partial<ParamValues> = {};
+  if (raw.params !== undefined) {
+    if (!isRecord(raw.params)) {
+      throw new Error(`Invalid expression params in ${field}`);
+    }
+    for (const [k, v] of Object.entries(raw.params)) {
+      if (!VALID_PARAM_IDS.has(k)) {
+        throw new Error(`Unknown ParamId "${k}" in ${field}.params`);
+      }
+      if (typeof v !== 'number' || !Number.isFinite(v)) {
+        throw new Error(`Invalid numeric param "${k}" in ${field}.params`);
+      }
+      (params as Record<string, number>)[k] = v;
+    }
+  }
+  let partVisibility: Record<string, boolean> | undefined;
+  if (raw.partVisibility !== undefined) {
+    if (!isRecord(raw.partVisibility)) {
+      throw new Error(`Invalid expression partVisibility in ${field}`);
+    }
+    partVisibility = {};
+    for (const [k, v] of Object.entries(raw.partVisibility)) {
+      if (typeof v !== 'boolean') {
+        throw new Error(`Invalid boolean partVisibility "${k}" in ${field}`);
+      }
+      partVisibility[k] = v;
+    }
+  }
+  const keywords = raw.keywords !== undefined ? parseKeywords(raw.keywords, '') : undefined;
+  return {
+    id,
+    name,
+    nameZh,
+    accent,
+    description,
+    params,
+    ...(partVisibility && Object.keys(partVisibility).length > 0 ? { partVisibility } : {}),
+    ...(keywords && keywords.length > 0 ? { keywords } : {}),
+  };
 }
 
 function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
@@ -154,6 +262,27 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
   const props: CharacterPropSpec[] = Array.isArray(raw.props)
     ? raw.props.map((item, idx) => parsePropSpec(item, `${sourcePath}.props[${idx}]`))
     : [];
+  const transform =
+    raw.transform !== undefined
+      ? parseTransformSpec(raw.transform, `${sourcePath}.transform`)
+      : undefined;
+  const expressions: CharacterExpressionSpec[] | undefined =
+    raw.expressions !== undefined
+      ? (() => {
+          if (!Array.isArray(raw.expressions)) {
+            throw new Error(`Invalid expressions list in ${sourcePath}`);
+          }
+          const seenIds = new Set<string>();
+          return raw.expressions.map((item, idx) => {
+            const spec = parseExpressionSpec(item, `${sourcePath}.expressions[${idx}]`);
+            if (seenIds.has(spec.id)) {
+              throw new Error(`Duplicate expression id "${spec.id}" in ${sourcePath}`);
+            }
+            seenIds.add(spec.id);
+            return spec;
+          });
+        })()
+      : undefined;
 
   return {
     schema: 1,
@@ -174,6 +303,8 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
       ...(mouthLine ? { mouthLine } : {}),
     },
     props,
+    ...(transform ? { transform } : {}),
+    ...(expressions && expressions.length > 0 ? { expressions } : {}),
     license,
     i18n,
   };
@@ -296,4 +427,11 @@ export function resolvePackCopy(pack: CharacterPack, locale: PackLocale): Charac
 
 export function resolvePropLabel(prop: CharacterPropSpec, locale: PackLocale): string {
   return prop.label[locale] ?? prop.label.en ?? prop.label['zh-CN'];
+}
+
+export function resolveTransformLabel(
+  transform: CharacterTransformSpec,
+  locale: PackLocale
+): string {
+  return transform.label[locale] ?? transform.label.en ?? transform.label['zh-CN'];
 }

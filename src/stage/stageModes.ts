@@ -187,6 +187,20 @@ export function resolvePetCloseResult<T extends PetStatusLike>(
 }
 
 /**
+ * Decides whether Studio may execute interactive voice/keyword stage commands (character
+ * transform, expression switch, prop toggle). Blocked in OBS mode and whenever a mutually
+ * exclusive full-stage mode (Holo Card, SAR Card, Desktop Pet) owns the stage.
+ */
+export function canAcceptStageInteractiveCommand(input: {
+  isObsMode: boolean;
+  holoCardOpen: boolean;
+  sarCardOpen: boolean;
+  petOpen: boolean;
+}): boolean {
+  return !input.isObsMode && !input.holoCardOpen && !input.sarCardOpen && !input.petOpen;
+}
+
+/**
  * Decides whether the Studio Agent Driver client should report itself paused to the bridge.
  * Matches every non-OBS condition where Studio skips `agentDriver.sample(...)` (Desktop Pet
  * active, or SAR Card modal pausing the hidden main loop without PiP / OBS streaming).

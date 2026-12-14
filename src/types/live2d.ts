@@ -1,4 +1,4 @@
-import type { CharacterId } from '../characters/types';
+import type { CharacterId, PropAttachAnchor } from '../characters/types';
 
 export type ParamId =
   | 'ParamAngleX'
@@ -125,6 +125,12 @@ export interface Live2DPartMeta {
   angleOpacity?: PartAngleOpacity;
   /** Optional yaw-driven zIndex offset so far-side ears/hair tuck behind the face on large turns. */
   zShiftByAngleX?: PartZShiftByAngleX;
+  /** Optional per-part secondary physics amplitude multiplier in [0, 2] (defaults to 1 when omitted). */
+  physicsScale?: number;
+  /** Optional declarative attachment anchor overriding legacy prop ID heuristics. */
+  attach?: PropAttachAnchor;
+  /** Set false on covered-eye lashes/brows so they do not draw over bangs in the anime through-bangs pass. */
+  overBangs?: boolean;
 }
 
 export interface PartGrip {
@@ -139,6 +145,8 @@ export interface ExpressionPreset {
   accent: string;
   description: string;
   params: Partial<ParamValues>;
+  partVisibility?: Record<string, boolean>;
+  keywords?: string;
 }
 
 export interface VowelPreset {
