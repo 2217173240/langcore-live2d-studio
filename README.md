@@ -16,7 +16,7 @@ npm ci
 npm run dev
 ```
 
-[Studio · localhost](http://127.0.0.1:5178/)
+[Studio · Web](https://banana-live2d-studio.togetherconsider.workers.dev/)
 
 我们计划另行推出面向专业制作的闭源商业引擎。社区版会继续独立发展，不会转为闭源收费产品。我们也会将商业引擎中适合社区使用的成熟技术逐步引入社区版，并在这里公开相应源码。
 
@@ -50,15 +50,15 @@ npm run dev
 点击动图，在 Studio 中试玩对应角色。 [作者署名与素材来源](./public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
 
 <p align="center">
-  <a href="http://127.0.0.1:5178/?char=dafeiyu"><img src="./docs/capsules/dafeiyu.gif" alt="大肥鱼" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=idunn"><img src="./docs/capsules/idunn.gif" alt="伊登" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=xiongmaoren"><img src="./docs/capsules/xiongmaoren.gif" alt="熊猫人" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=nukoruku"><img src="./docs/capsules/nukoruku.gif" alt="ぬこるく" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=lunahsin"><img src="./docs/capsules/lunahsin.gif" alt="Luna 2 · 狐仙" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=sori"><img src="./docs/capsules/sori.gif" alt="索莉" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=lana"><img src="./docs/capsules/lana.gif" alt="LanA" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=kuroha"><img src="./docs/capsules/kuroha.gif" alt="黑羽" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=yukishi"><img src="./docs/capsules/yukishi.gif" alt="雪汐" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./docs/capsules/dafeiyu.gif" alt="大肥鱼" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./docs/capsules/idunn.gif" alt="伊登" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./docs/capsules/xiongmaoren.gif" alt="熊猫人" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./docs/capsules/nukoruku.gif" alt="ぬこるく" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./docs/capsules/lunahsin.gif" alt="Luna 2 · 狐仙" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./docs/capsules/sori.gif" alt="索莉" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./docs/capsules/lana.gif" alt="LanA" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./docs/capsules/kuroha.gif" alt="黑羽" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./docs/capsules/yukishi.gif" alt="雪汐" width="18.8%" /></a>
 </p>
 
 <details>
@@ -103,7 +103,7 @@ npm install
 npm run dev
 ```
 
-[Studio · localhost](http://127.0.0.1:5178/)
+[Studio · Web](https://banana-live2d-studio.togetherconsider.workers.dev/)
 
 构建 100% 离线自包含静态产物（`base: './'`，零外部 CDN 依赖）：
 
@@ -227,8 +227,8 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `banan
   <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./docs/workshop/shuangxian.svg" alt="霜弦 · 银发女剑士（59 层） · 流年 (@zhangsan-feng)" width="32.41%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./docs/workshop/solar1ss.svg" alt="四时小路 Live2D 测试 · Solar1SS" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1eaCyz3ECe/"><img src="./docs/workshop/idunn-video.svg" alt="伊登 · 闪亮登场 · 奶块余途" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./docs/workshop/bv1mpcyz8ez3.jpg" alt="四时小路 Live2D 测试 · Solar1SS" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1eaCyz3ECe/"><img src="./docs/workshop/bv1eacyz3ece.jpg" alt="伊登 · 闪亮登场 · 奶块余途" width="23.50%" /></a>
   <a href="https://x.com/qingshiyan/status/2132141546275561938"><img src="./docs/workshop/qingshiyan.svg" alt="仙知的 Live2D 模型演示 · 仙知 (@qingshiyan)" width="23.50%" /></a>
   <a href="https://x.com/Ruben_Victorey/status/2132115459122319647"><img src="./docs/workshop/ruben-geek.svg" alt="ギーク · 71 部件与手绘修复 · ゆずඊ (@Ruben_Victorey)" width="23.50%" /></a>
 </p>

@@ -51,7 +51,7 @@ Add the exported `sarCards` paths to `banana.json` at the repository root.
 Push the files and manifest to your public repository. In **Publish to GitHub**, enter your actual `owner/repo` or GitHub repository URL, select a published item and copy its generated link. Open the link in a fresh window to check the result before sharing. Generating a link does not upload files.
 
 - Follow `owner/repo` under **SAR Card → Card library → Library → GitHub repos**; its cards join the library and sync each time the card page opens.
-- Or share a link: `http://127.0.0.1:5178/?pkg=owner/repo&sar=card-1a2b3c4d`
+- Or share a link: `https://banana-live2d-studio.togetherconsider.workers.dev/?pkg=owner/repo&sar=card-1a2b3c4d`
   - `sar=` is the card's file name without `.sarcard.json`; the link opens straight into that card.
 - Pin a version with a tag or commit for jsDelivr caching: `?pkg=owner/repo@v1.0.0`.
 

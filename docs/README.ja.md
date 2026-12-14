@@ -16,7 +16,7 @@ npm ci
 npm run dev
 ```
 
-[Studio · localhost](http://127.0.0.1:5178/)
+[Studio · Web](https://banana-live2d-studio.togetherconsider.workers.dev/)
 
 プロの制作現場向けに、別途クローズドソースの商用エンジンを提供する予定です。コミュニティ版は独立して開発を続け、有料のクローズドソース製品に移行することはありません。商用エンジンで実績を積んだ技術のうち、コミュニティに役立つものを段階的に取り入れ、そのソースコードもここで公開します。
 
@@ -50,15 +50,15 @@ WeChat でスキャンして「绿蚁」を友達に追加できます。スマ�
 画像をクリックすると Studio でキャラクターを試せます。 [作者と出典](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 <p align="center">
-  <a href="http://127.0.0.1:5178/?char=dafeiyu"><img src="./capsules/dafeiyu.gif" alt="ディーシーちゃん" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=idunn"><img src="./capsules/idunn.gif" alt="イドゥン" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=xiongmaoren"><img src="./capsules/xiongmaoren.gif" alt="パンダマン" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=nukoruku"><img src="./capsules/nukoruku.gif" alt="ぬこるく" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=lunahsin"><img src="./capsules/lunahsin.gif" alt="ルナ2・狐仙" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=sori"><img src="./capsules/sori.gif" alt="ソリ" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=lana"><img src="./capsules/lana.gif" alt="LanA" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=kuroha"><img src="./capsules/kuroha.gif" alt="黒羽" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5178/?char=yukishi"><img src="./capsules/yukishi.gif" alt="雪汐" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./capsules/dafeiyu.gif" alt="ディーシーちゃん" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./capsules/idunn.gif" alt="イドゥン" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./capsules/xiongmaoren.gif" alt="パンダマン" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./capsules/nukoruku.gif" alt="ぬこるく" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./capsules/lunahsin.gif" alt="ルナ2・狐仙" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./capsules/sori.gif" alt="ソリ" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./capsules/lana.gif" alt="LanA" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./capsules/kuroha.gif" alt="黒羽" width="18.8%" /></a>
+  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./capsules/yukishi.gif" alt="雪汐" width="18.8%" /></a>
 </p>
 
 <details>
@@ -82,7 +82,7 @@ npm install
 npm run dev
 ```
 
-[Studio · localhost](http://127.0.0.1:5178/)
+[Studio · Web](https://banana-live2d-studio.togetherconsider.workers.dev/)
 
 外部 CDN 依存ゼロの静的バンドルをビルド：
 
@@ -196,8 +196,8 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
   <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./workshop/shuangxian.svg" alt="霜弦・銀髪の女剣士（59レイヤー） · 流年 (@zhangsan-feng)" width="32.41%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./workshop/solar1ss.svg" alt="四時小路・Live2D テスト · Solar1SS" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1eaCyz3ECe/"><img src="./workshop/idunn-video.svg" alt="伊登・初登場 · 奶块余途" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./workshop/bv1mpcyz8ez3.jpg" alt="四時小路・Live2D テスト · Solar1SS" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1eaCyz3ECe/"><img src="./workshop/bv1eacyz3ece.jpg" alt="伊登・初登場 · 奶块余途" width="23.50%" /></a>
   <a href="https://x.com/qingshiyan/status/2132141546275561938"><img src="./workshop/qingshiyan.svg" alt="仙知の Live2D モデル実演 · 仙知 (@qingshiyan)" width="23.50%" /></a>
   <a href="https://x.com/Ruben_Victorey/status/2132115459122319647"><img src="./workshop/ruben-geek.svg" alt="ギーク・71 パーツと手描き修正 · ゆずඊ (@Ruben_Victorey)" width="23.50%" /></a>
 </p>

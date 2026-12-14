@@ -51,7 +51,7 @@ your-repo/
 把文件和清单推送到公开仓库后，回到 **发布到 GitHub**，填入实际的 `owner/repo` 或仓库地址，选择该仓库已发布的作品，复制生成的链接。分享前用新窗口打开链接，确认它能加载目标作品。生成链接不会自动上传文件。
 
 - 在 **SAR 闪卡 → 闪卡库 → 卡库 → GitHub 仓库** 里关注 `owner/repo`，它的卡就会出现在卡库里，每次打开闪卡页会自动同步。
-- 或者发链接：`http://127.0.0.1:5178/?pkg=owner/repo&sar=card-1a2b3c4d`
+- 或者发链接：`https://banana-live2d-studio.togetherconsider.workers.dev/?pkg=owner/repo&sar=card-1a2b3c4d`
   - `sar=` 是闪卡文件名去掉 `.sarcard.json`，打开后直接进入那张卡。
 - 想固定版本，用 tag 或 commit：`?pkg=owner/repo@v1.0.0`（走 jsDelivr 缓存）。
 
