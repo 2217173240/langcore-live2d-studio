@@ -103,6 +103,7 @@
       "params": {
         "ParamEyeLOpen": 0.88,
         "ParamEyeROpen": 0.88,
+        "ParamEyeStarry": 0,
         "ParamBrowLY": 0.35,
         "ParamBrowRY": 0.35,
         "ParamBrowLAngle": 0.85,
@@ -127,6 +128,7 @@
       "params": {
         "ParamEyeLOpen": 0.72,
         "ParamEyeROpen": 0.72,
+        "ParamEyeStarry": 0,
         "ParamBrowLY": -0.35,
         "ParamBrowRY": -0.35,
         "ParamMouthOpenY": 0,

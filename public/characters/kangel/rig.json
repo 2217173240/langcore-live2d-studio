@@ -854,10 +854,10 @@
       "meshRows": 4,
       "src": "./characters/kangel/parts/neck_shadow.png",
       "bounds": {
-        "x": 544,
-        "y": 303,
-        "w": 65,
-        "h": 55
+        "x": 545,
+        "y": 304,
+        "w": 59,
+        "h": 52
       },
       "visible": true,
       "opacity": 1,
@@ -1251,10 +1251,10 @@
       "meshRows": 4,
       "src": "./characters/kangel/parts/face_chin_shadow.png",
       "bounds": {
-        "x": 557,
-        "y": 309,
-        "w": 37,
-        "h": 12
+        "x": 513,
+        "y": 259,
+        "w": 125,
+        "h": 62
       },
       "visible": true,
       "opacity": 1
@@ -1266,17 +1266,17 @@
       "group": "face",
       "zIndex": 56,
       "pivot": [
-        534.8,
-        266.3
+        534.2,
+        260.2
       ],
       "meshCols": 6,
       "meshRows": 4,
       "src": "./characters/kangel/parts/blush_R.png",
       "bounds": {
-        "x": 509,
-        "y": 245,
-        "w": 52,
-        "h": 45
+        "x": 507,
+        "y": 239,
+        "w": 56,
+        "h": 46
       },
       "visible": true,
       "opacity": 1
@@ -1288,17 +1288,17 @@
       "group": "face",
       "zIndex": 57,
       "pivot": [
-        615.5,
-        266.4
+        617.1,
+        260.1
       ],
       "meshCols": 6,
       "meshRows": 4,
       "src": "./characters/kangel/parts/blush_L.png",
       "bounds": {
         "x": 590,
-        "y": 245,
-        "w": 52,
-        "h": 45
+        "y": 239,
+        "w": 55,
+        "h": 46
       },
       "visible": true,
       "opacity": 1
@@ -1613,10 +1613,10 @@
       "meshRows": 6,
       "src": "./characters/kangel/parts/eye_R_starry.png",
       "bounds": {
-        "x": 522,
-        "y": 220,
-        "w": 30,
-        "h": 32
+        "x": 525,
+        "y": 221,
+        "w": 23,
+        "h": 29
       },
       "visible": true,
       "opacity": 1,
@@ -1636,10 +1636,10 @@
       "meshRows": 6,
       "src": "./characters/kangel/parts/eye_L_starry.png",
       "bounds": {
-        "x": 599,
-        "y": 220,
-        "w": 30,
-        "h": 32
+        "x": 602,
+        "y": 221,
+        "w": 23,
+        "h": 29
       },
       "visible": true,
       "opacity": 1,
@@ -1659,10 +1659,10 @@
       "meshRows": 6,
       "src": "./characters/kangel/parts/eye_R_starry_heart.png",
       "bounds": {
-        "x": 525,
-        "y": 228,
-        "w": 24,
-        "h": 21
+        "x": 523,
+        "y": 224,
+        "w": 27,
+        "h": 24
       },
       "visible": false,
       "opacity": 1,
@@ -1682,10 +1682,10 @@
       "meshRows": 6,
       "src": "./characters/kangel/parts/eye_L_starry_heart.png",
       "bounds": {
-        "x": 602,
-        "y": 228,
-        "w": 24,
-        "h": 21
+        "x": 600,
+        "y": 224,
+        "w": 27,
+        "h": 24
       },
       "visible": false,
       "opacity": 1,
@@ -2015,10 +2015,10 @@
       "meshRows": 2,
       "src": "./characters/kangel/parts/mouth_corner_shadow.png",
       "bounds": {
-        "x": 571,
-        "y": 293,
-        "w": 11,
-        "h": 7
+        "x": 567,
+        "y": 291,
+        "w": 17,
+        "h": 9
       },
       "visible": true,
       "opacity": 1
