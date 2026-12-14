@@ -1,0 +1,256 @@
+<div align="center">
+
+<p>
+  <a href="../README.md">简体中文</a> ·
+  <a href="../README.en.md">English</a> ·
+  <strong>日本語</strong> ·
+  <a href="./README.ko.md">한국어</a>
+</p>
+
+# LangCore Live2D Studio
+
+WebGL2 · Physics3 · MediaPipe · ARKit 52
+
+```sh
+npm ci
+npm run dev
+```
+
+[Studio · localhost](http://127.0.0.1:5179/)
+
+**语核酱的角色形象版权归语核科技所有。**
+
+  <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="語核科技公式 WeChat インタビュー" width="48%" /></a>
+</div>
+
+## Studio
+
+![Studio](./preview.png)
+
+![LangCore](./langcore-design.jpg)
+
+## License
+
+[AGPL-3.0-only](../LICENSE) · [Artwork & credits](./ASSETS_LICENSE.md)
+
+## キャラクター一覧
+
+画像をクリックすると Studio でキャラクターを試せます。 [作者と出典](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+
+<p align="center">
+  <a href="http://127.0.0.1:5179/?char=langcore"><img src="./capsules/langcore.gif" alt="語核ちゃん" width="18.8%" /></a>
+  <a href="http://127.0.0.1:5179/?char=dafeiyu"><img src="./capsules/dafeiyu.gif" alt="ディーシーちゃん" width="18.8%" /></a>
+  <a href="http://127.0.0.1:5179/?char=idunn"><img src="./capsules/idunn.gif" alt="イドゥン" width="18.8%" /></a>
+  <a href="http://127.0.0.1:5179/?char=xiongmaoren"><img src="./capsules/xiongmaoren.gif" alt="パンダマン" width="18.8%" /></a>
+  <a href="http://127.0.0.1:5179/?char=nukoruku"><img src="./capsules/nukoruku.gif" alt="ぬこるく" width="18.8%" /></a>
+  <a href="http://127.0.0.1:5179/?char=lunahsin"><img src="./capsules/lunahsin.gif" alt="ルナ2・狐仙" width="18.8%" /></a>
+  <a href="http://127.0.0.1:5179/?char=sori"><img src="./capsules/sori.gif" alt="ソリ" width="18.8%" /></a>
+  <a href="http://127.0.0.1:5179/?char=lana"><img src="./capsules/lana.gif" alt="LanA" width="18.8%" /></a>
+  <a href="http://127.0.0.1:5179/?char=kuroha"><img src="./capsules/kuroha.gif" alt="黒羽" width="18.8%" /></a>
+  <a href="http://127.0.0.1:5179/?char=yukishi"><img src="./capsules/yukishi.gif" alt="雪汐" width="18.8%" /></a>
+</p>
+
+<details>
+<summary>キャラの応募と利用条件</summary>
+
+**上部カプセルへの投稿：** [カプセル申請フォーム](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)に詳しいプロフィール、設定画、原作者の権利・許諾声明を添えてください。メンテナの承認後に PR を出してください。 原作者を明記すれば、カプセルのキャラクターを非営利の宣伝に使用できます。商業広告を含む商用利用には、事前に原作者の書面による許諾が必要です。 [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+
+</details>
+
+### LangCore キャラクター設定画
+
+
+## クイックスタート
+
+キャラの切り替えと作者のリンクは左上のアイコンから開けます。**コマンド** または `⌘K` / `Ctrl+K` でツールを分類別に表示します。「すべて」または「編集」でパラメータ名や ID を入力して Enter を押すと、該当のスライダーに移動します。
+
+**範囲フィードバック** でモデルの一部を囲み、コメントを添えてコピーまたはダウンロードできます。**QQ 群** から招待を開いたり、番号 `1137322972` をコピーしたりできます。コメントや画像は自動送信されません。
+
+```bash
+npm install
+npm run dev
+```
+
+[Studio · localhost](http://127.0.0.1:5179/)
+
+外部 CDN 依存ゼロの静的バンドルをビルド：
+
+```bash
+npm run build
+```
+
+Cloudflare Workers Static Assets へデプロイ：
+
+```bash
+npm run deploy
+```
+
+GitHub **Release** 公開時も `.github/workflows/deploy.yml` が自動デプロイする。Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`。
+
+
+## キャラクター制作
+
+Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、MediaPipe が 52 種類の表情信号をローカルで追跡します。
+
+[Agent Skill](../.agents/skills/nb3-live2d-studio/SKILL.md) · [FAQ](./FAQ_REMAKE.md) · [Head turns](./FACE_TURN.en.md) · [WebGL2](../src/engine/webglRenderer.ts) · [Physics3](../src/engine/physics.ts)
+
+### [4 パスのパーツ分割](../scripts/nb3-batch-split/README.md)
+
+1. 正面の全身絵を用意します。位置合わせ済みの透明レイヤーがあれば生成を省略できます。
+2. 体 → 顔と髪を並列処理 → 目。最大 21 パーツと背景 1 枚を出力し、空のパーツは省略します。
+3. `compare.jpg` で髪の根元、肩、首、まつ毛を確認します。両目の中心を基準に分割し、キャラクターの右目（`_R`）は画面左です。必要に応じて口形、閉じ目、服を追加します。
+
+
+**[SAR カード](../docs/SAR_CARD_PUBLISHING.md)** · 絵柄と効果を選び、使用中のカードを保存します。再生用は MP4、編集・共有用は `.sarcard.json` です。
+
+
+<details>
+<summary>主な特徴</summary>
+
+- **Nano Banana 3 による 47 レイヤー精密パーツ分け**：片目 7 層のぷるぷる瞳構造（白目ステンシルマスク・虹彩・二重ハイライト・星目・上下まつ毛・二重線・笑顔閉じ目）、6 層 AIUEO＋VBridger 口構造、耳なし顔ベース＋逆視差の耳＋高視差の鼻、多層ヘア、発光サイバー猫耳、独立した両腕、プリーツスカート、揺れるリボン。
+- **ゼロ SDK の WebGL2 2.5D エンジン**（`src/engine/`）：クローズドな Cubism SDK を使わず、4×4 三次ベジェ曲面変形（FFD）、1D ベジェパス変形、統一された `Body → Neck → Head` 順運動学（首ズレ防止）、そしてアニメ特有の**透け眉・透けまつ毛・前髪ダイナミック影**を実装。
+- **Physics3 連結多段振り子物理**（`src/engine/physics.ts`）：前髪、3 段横髪・後髪、アホ毛、猫耳、瞳ハイライトの 2D 揺れ、目尻まつ毛、スカート、リボンを 10 系統の連成振り子で自然に制御。
+- **完全ローカル＆プライバシー配慮の顔認識**（`src/engine/faceTracker.ts`）：MediaPipe Face Landmarker（ARKit 52）をローカル同梱＋One-Euro 適応フィルタ＋音声リップシンク＋カメラ映像を隠して点群のみ表示する**プライバシーモード**（デフォルトで有効）搭載。
+- **PC / モバイル完全対応＆ 5 言語 UI**：Material Design 3 ＋ Apple HIG のすりガラス UI、**简体中文 / 繁體中文 / English / 日本語 / 한국어** 切替、ライト/ダークテーマ、マルチタッチ操作に対応。
+- **再利用可能な Agent Skill 同梱**：制作パイプライン全体を [`.agents/skills/nb3-live2d-studio/SKILL.md`](../.agents/skills/nb3-live2d-studio/SKILL.md) にパッケージ化しています。
+
+</details>
+
+<details>
+<summary>再利用可能な Agent Skill（`nb3-live2d-studio`）</summary>
+
+本リポジトリには、実戦検証済みの **Agent Skill**（[`.agents/skills/nb3-live2d-studio/SKILL.md`](../.agents/skills/nb3-live2d-studio/SKILL.md)）を同梱しています。Antigravity・Claude Code・Cursor などの AI エージェントに読み込ませることで、**任意のキャラクター設定画 1 枚**から同じ品質の Web Live2D Studio を再現できます。
+
+- **メイン手順**：[`.agents/skills/nb3-live2d-studio/SKILL.md`](../.agents/skills/nb3-live2d-studio/SKILL.md) — 6 段階の制作パイプラインと品質ゲート。
+- **リファレンス資料**：
+  - [`nb3-part-decomposition.md`](../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md) — 47 パーツ階層設計・Nano Banana 3 拆層プロンプト・`pngjs` 抽出。
+  - [`webgl2-rig-physics-anime.md`](../.agents/skills/nb3-live2d-studio/references/webgl2-rig-physics-anime.md) — ゼロ SDK WebGL2 ベジェ変形・ステンシルマスク・首ズレ／目の歪み防止・透け眉／透けまつ毛。
+  - [`studio-ui-tracking-mobile.md`](../.agents/skills/nb3-live2d-studio/references/studio-ui-tracking-mobile.md) — MD3 + Apple HIG UI・ローカル ARKit 52 顔認識・プライバシーモード・モバイル最適化。
+  - [`packaging-qa-cloudflare.md`](../.agents/skills/nb3-live2d-studio/references/packaging-qa-cloudflare.md) — 完全オフラインビルド・Playwright WebGL 視覚 QA・Cloudflare Workers デプロイ。
+
+**使い方**：`.agents/skills/nb3-live2d-studio/` を自分のプロジェクトの `.agents/skills/`（または `~/.gemini/config/skills/`）にコピーし、キャラクター設定画を渡して `nb3-live2d-studio` に沿って制作するよう指示してください。
+
+</details>
+
+## GitHub 拡張パッケージ & プラグイン（`?pkg=owner/repo`）
+
+任意の公開 GitHub リポジトリから **フル Live2D キャラクター・カスタムアクセサリー・宣言的プラグイン・サンドボックスウィジェット** を 100% クライアント側で読み込めます：
+
+- **公式 3-in-1 テンプレート**: **[Misakago/langcore-live2d-package-template](https://github.com/Misakago/langcore-live2d-package-template)**
+
+> サードパーティ GitHub リポジトリのコンテンツは各作者が管理しており、本プロジェクトは責任を負いません。サンドボックススクリプトはユーザーの明示的な承認後にのみ実行されます。
+
+## Community Workshop
+
+このリポジトリで作られたキャラクター。出典と謝辞は **[创意工坊](https://github.com/Misakago/langcore-live2d-studio/discussions/49)**。
+
+<!-- WORKSHOP_GRID_START -->
+<p align="center">
+  <a href="https://x.com/YoloEster114/status/2130903344223048012"><img src="./workshop/yoloester114.svg" alt="唐奶蛙 · @YoloEster114" width="23.50%" /></a>
+  <a href="https://x.com/zhu12588768/status/2130926710745079858"><img src="./workshop/zhu12588768.svg" alt="一枚絵リグ · @zhu12588768" width="23.50%" /></a>
+  <a href="https://x.com/bei351009016/status/2130868098966380893"><img src="./workshop/bei351009016.svg" alt="ローカル Qwen · @bei351009016" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./workshop/bv1gnczzsenb.jpg" alt="制作過程 · 叫她小仙女以冬" width="23.50%" /></a>
+</p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./workshop/bv19ucezeecp.svg" alt="大肥魚 · 银河系第三旋臂交通委" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./workshop/bv1jechzqejp.svg" alt="ふたご座 · Viderkiher1124" width="23.50%" /></a>
+  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./workshop/molinzzj-sunconure.svg" alt="サンコニュア 2K · @Molinzzj" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./workshop/bv193cpzleaz.svg" alt="詩音 Sion · 刀鸽" width="23.50%" /></a>
+</p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./workshop/bv1z7chzpee9.jpg" alt="星月魔女 · 梦凛Estrella" width="31.33%" /></a>
+  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./workshop/bv1hmcjzdeyg.svg" alt="大肥魚 WebGL2 · 奶茶味的香草" width="31.33%" /></a>
+  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./workshop/rascal8023.svg" alt="清原星羅 360° · @rascal8023" width="31.33%" /></a>
+</p>
+<p align="center">
+  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./workshop/yukidaruma05329.svg" alt="龍角シスター · @yukidaruma05329" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./workshop/bv1jjcwzfeqj.svg" alt="手描き仕上げ OC · 一只星立" width="23.50%" /></a>
+  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./workshop/xiaocaomiao.svg" alt="小草喵 · @cyxc1124" width="23.50%" /></a>
+  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./workshop/chifunghui.svg" alt="Zankou · @ChifungHui" width="23.50%" /></a>
+</p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./workshop/bv1fdyczpehb.jpg" alt="吸血鬼セリア・87レイヤー · YOUTH_TH" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./workshop/bv1zdyczfet5.svg" alt="斬魔大聖デモンベイン・アル・アジフ · Kamishiroアリス" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./workshop/bv1n8ywzieyn.svg" alt="Live2D・3形態切り替え · 冥花Lotus" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./workshop/bv1nzcxzrex7.svg" alt="ミキハキミ・Gemini ウェブ版 · 狸猫戴礼帽" width="23.50%" /></a>
+</p>
+<p align="center">
+  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./workshop/liuzi226308-ai.jpg" alt="4キャラクターパック · @liuzi226308-ai" width="36.63%" /></a>
+  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./workshop/layer-study-48.svg" alt="綾瀬沙季・48レイヤーの制作記録 · @zhuiyingzi" width="23.30%" /></a>
+  <a href="https://t.bilibili.com/1280860815074787381"><img src="./workshop/marisa1130-elysia.jpg" alt="エリシア · 42レイヤー · marisa1130" width="20.97%" /></a>
+  <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./workshop/sutiessss-whale.jpg" alt="子クジラ · 50パーツ · @SUTIESSSS" width="13.11%" /></a>
+</p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./workshop/saki-beach.jpg" alt="綾瀬沙季・真夏のビーチ実演 · 小坠的小龙娘" width="32.41%" /></a>
+  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./workshop/kana2581-kisaki.jpg" alt="キサキ・制服（33レイヤー） · @Kana2581" width="29.17%" /></a>
+  <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./workshop/shuangxian.svg" alt="霜弦・銀髪の女剣士（59レイヤー） · 流年 (@zhangsan-feng)" width="32.41%" /></a>
+</p>
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./workshop/solar1ss.svg" alt="四時小路・Live2D テスト · Solar1SS" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1eaCyz3ECe/"><img src="./workshop/idunn-video.svg" alt="伊登・初登場 · 奶块余途" width="23.50%" /></a>
+  <a href="https://x.com/qingshiyan/status/2132141546275561938"><img src="./workshop/qingshiyan.svg" alt="仙知の Live2D モデル実演 · 仙知 (@qingshiyan)" width="23.50%" /></a>
+  <a href="https://x.com/Ruben_Victorey/status/2132115459122319647"><img src="./workshop/ruben-geek.svg" alt="ギーク・71 パーツと手描き修正 · ゆずඊ (@Ruben_Victorey)" width="23.50%" /></a>
+</p>
+<p align="center">
+  <a href="https://x.com/sis_feliscatus/status/2132070920554729762"><img src="./workshop/neneko-studio.svg" alt="家猫ねねこ・モデル更新 · 家猫ねねこ (@sis_feliscatus)" width="22.79%" /></a>
+  <a href="https://x.com/parumezan6/status/2131893469820150244"><img src="./workshop/parumezan-iphone.svg" alt="43 パーツ・iPhone 顔トラッキング · パルメザン (@parumezan6)" width="22.79%" /></a>
+  <a href="https://github.com/chenxiang256/ayanami-live2d-pkg"><img src="./workshop/chenxiang256-ayanami.svg" alt="綾波レイ・ツイードジャケット（39レイヤー） · @chenxiang256" width="22.79%" /></a>
+  <a href="https://github.com/vivianhaydon/lily-live2d"><img src="./workshop/vivianhaydon-lily.png" alt="リリー・コーギーのバーテンダー（38レイヤー） · @vivianhaydon" width="25.64%" /></a>
+</p>
+
+<details>
+<summary>作品と作者 (34)</summary>
+
+<ol>
+  <li><a href="https://x.com/YoloEster114/status/2130903344223048012">唐奶蛙</a> · @YoloEster114</li>
+  <li><a href="https://x.com/zhu12588768/status/2130926710745079858">一枚絵リグ</a> · @zhu12588768</li>
+  <li><a href="https://x.com/bei351009016/status/2130868098966380893">ローカル Qwen</a> · @bei351009016</li>
+  <li><a href="https://www.bilibili.com/video/BV1GNCzzsEnb/">制作過程</a> · 叫她小仙女以冬</li>
+  <li><a href="https://www.bilibili.com/video/BV19UCEzeEcp/">大肥魚</a> · 银河系第三旋臂交通委</li>
+  <li><a href="https://www.bilibili.com/video/BV1JECHzQEjp/">ふたご座</a> · Viderkiher1124</li>
+  <li><a href="https://github.com/Molinzzj/langcore-live2d-studio">サンコニュア 2K</a> · @Molinzzj</li>
+  <li><a href="https://www.bilibili.com/video/BV193CpzLEaZ/">詩音 Sion</a> · 刀鸽</li>
+  <li><a href="https://www.bilibili.com/video/BV1z7CHzpEe9/">星月魔女</a> · 梦凛Estrella</li>
+  <li><a href="https://www.bilibili.com/video/BV1HMCJzDEyG/">大肥魚 WebGL2</a> · 奶茶味的香草</li>
+  <li><a href="https://x.com/rascal8023/status/2131203467033403740">清原星羅 360°</a> · @rascal8023</li>
+  <li><a href="https://x.com/yukidaruma05329/status/2131211812389757137">龍角シスター</a> · @yukidaruma05329</li>
+  <li><a href="https://www.bilibili.com/video/BV1JJCWzfEQj/">手描き仕上げ OC</a> · 一只星立</li>
+  <li><a href="https://github.com/cyxc1124/xiaocaomiao-live2d">小草喵</a> · @cyxc1124</li>
+  <li><a href="https://x.com/ChifungHui/status/2131584288466587936">Zankou</a> · @ChifungHui</li>
+  <li><a href="https://www.bilibili.com/video/BV1FDyczPEhb/">吸血鬼セリア・87レイヤー</a> · YOUTH_TH</li>
+  <li><a href="https://www.bilibili.com/video/BV1ZdyczfET5/">斬魔大聖デモンベイン・アル・アジフ</a> · Kamishiroアリス</li>
+  <li><a href="https://www.bilibili.com/video/BV1n8ywziEYN/">Live2D・3形態切り替え</a> · 冥花Lotus</li>
+  <li><a href="https://www.bilibili.com/video/BV1NZCxzrEx7/">ミキハキミ・Gemini ウェブ版</a> · 狸猫戴礼帽</li>
+  <li><a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack">4キャラクターパック</a> · @liuzi226308-ai</li>
+  <li><a href="https://github.com/zhuiyingzi/saki-Live2d">綾瀬沙季・48レイヤーの制作記録</a> · @zhuiyingzi</li>
+  <li><a href="https://t.bilibili.com/1280860815074787381">エリシア · 42レイヤー</a> · marisa1130</li>
+  <li><a href="https://x.com/SUTIESSSS/status/2131750677089300694">子クジラ · 50パーツ</a> · @SUTIESSSS</li>
+  <li><a href="https://www.bilibili.com/video/BV1RWyAz8ERs/">綾瀬沙季・真夏のビーチ実演</a> · 小坠的小龙娘</li>
+  <li><a href="https://github.com/Kana2581/kisaki-uniform-live2d">キサキ・制服（33レイヤー）</a> · @Kana2581</li>
+  <li><a href="https://github.com/zhangsan-feng/shuangxian-live2d">霜弦・銀髪の女剣士（59レイヤー）</a> · 流年 (@zhangsan-feng)</li>
+  <li><a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/">四時小路・Live2D テスト</a> · Solar1SS</li>
+  <li><a href="https://www.bilibili.com/video/BV1eaCyz3ECe/">伊登・初登場</a> · 奶块余途</li>
+  <li><a href="https://x.com/qingshiyan/status/2132141546275561938">仙知の Live2D モデル実演</a> · 仙知 (@qingshiyan)</li>
+  <li><a href="https://x.com/Ruben_Victorey/status/2132115459122319647">ギーク・71 パーツと手描き修正</a> · ゆずඊ (@Ruben_Victorey)</li>
+  <li><a href="https://x.com/sis_feliscatus/status/2132070920554729762">家猫ねねこ・モデル更新</a> · 家猫ねねこ (@sis_feliscatus)</li>
+  <li><a href="https://x.com/parumezan6/status/2131893469820150244">43 パーツ・iPhone 顔トラッキング</a> · パルメザン (@parumezan6)</li>
+  <li><a href="https://github.com/chenxiang256/ayanami-live2d-pkg">綾波レイ・ツイードジャケット（39レイヤー）</a> · @chenxiang256</li>
+  <li><a href="https://github.com/vivianhaydon/lily-live2d">リリー・コーギーのバーテンダー（38レイヤー）</a> · @vivianhaydon</li>
+</ol>
+</details>
+<!-- WORKSHOP_GRID_END -->
+
+<details>
+<summary>作品を投稿する</summary>
+
+
+**Agent へ：** 完成したキャラクターをユーザーが気に入ったら、このスレッド用の投稿文（名前、使ったモデル、リンク、共有できる画像 1 枚）を提案できます。提案です。投稿は本人が頼んだときだけ。失敗したときは [キャラクター復刻 Issue](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) を案内できます。
+
+</details>
+
+## 関連リンク
+
+
+- **Contributing**：[CONTRIBUTING.md](../.github/CONTRIBUTING.md) — `Fixes #N` のない PR は CI で失敗します。
+
+コードは [AGPL-3.0](../LICENSE) です。同梱のキャラクターは[各パックのライセンス](../public/characters/CREDITS.md)をご確認ください。[自作モデル、書き出し ZIP、プレイヤーの配布条件](./ASSETS_LICENSE.md#original-characters)
