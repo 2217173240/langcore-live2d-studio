@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  checkPackMetadataCompleteness,
   checkPackReferentialIntegrity,
   checkSourceText,
 } from '../scripts/check-character-decoupling.mjs';
@@ -325,4 +326,62 @@ test('checkPackReferentialIntegrity validates prop.id, prop.hidesParts, expressi
   assert.match(violations[5], /missing_expr_part/);
   assert.match(violations[6], /bad_shapes.*params must be a plain object/);
   assert.match(violations[7], /bad_shapes.*partVisibility must be a plain object/);
+});
+
+test('checkPackMetadataCompleteness enforces license, assetBase, avatar, 5 locales, and relative ./ rig part paths', () => {
+  const validPack = {
+    license: 'CC-BY-NC-ND-4.0',
+    assetBase: './characters/demo',
+    avatar: { candidates: ['avatar.png'], badgeStyle: 'portrait' },
+    i18n: {
+      'zh-CN': { name: '示例' },
+      'zh-TW': { name: '範例' },
+      en: { name: 'Demo' },
+      ja: { name: 'デモ' },
+      ko: { name: '데모' },
+    },
+  };
+  const validRig = {
+    parts: [{ id: 'face_base', src: './characters/demo/parts/face_base.png' }],
+  };
+  assert.deepEqual(
+    checkPackMetadataCompleteness({
+      pack: validPack,
+      rig: validRig,
+      packRelPath: 'src/characters/demo/pack.json',
+      rigRelPath: 'public/characters/demo/rig.json',
+    }),
+    []
+  );
+
+  const brokenPack = {
+    license: '  ',
+    assetBase: '',
+    avatar: { candidates: [] },
+    i18n: {
+      'zh-CN': { name: '示例' },
+      en: { name: '' },
+    },
+  };
+  const brokenRig = {
+    parts: [
+      { id: 'abs_part', src: '/characters/demo/parts/abs.png' },
+      { id: 'trav_part', src: './characters/../secret.png' },
+    ],
+  };
+  const violations = checkPackMetadataCompleteness({
+    pack: brokenPack,
+    rig: brokenRig,
+    packRelPath: 'src/characters/demo/pack.json',
+    rigRelPath: 'public/characters/demo/rig.json',
+  });
+  assert.ok(violations.some((v) => v.includes('license')));
+  assert.ok(violations.some((v) => v.includes('assetBase')));
+  assert.ok(violations.some((v) => v.includes('avatar.candidates')));
+  assert.ok(violations.some((v) => v.includes('i18n["zh-TW"].name')));
+  assert.ok(violations.some((v) => v.includes('i18n["en"].name')));
+  assert.ok(violations.some((v) => v.includes('i18n["ja"].name')));
+  assert.ok(violations.some((v) => v.includes('i18n["ko"].name')));
+  assert.ok(violations.some((v) => v.includes('abs_part')));
+  assert.ok(violations.some((v) => v.includes('trav_part')));
 });
