@@ -1,6 +1,6 @@
 # New Character Compatibility Checklist
 
-[简体中文](./CHARACTER_COMPATIBILITY_CHECKLIST.md) · **English**
+[简体中文](./CHARACTER_COMPATIBILITY_CHECKLIST.md) · **English** · [日本語](./CHARACTER_COMPATIBILITY_CHECKLIST.ja.md) · [한국어](./CHARACTER_COMPATIBILITY_CHECKLIST.ko.md)
 
 Run through this checklist before shipping a new character pack. Linked source files are the authority for exact fields, part roles, and limits.
 

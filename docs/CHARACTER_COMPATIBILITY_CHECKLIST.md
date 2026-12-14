@@ -1,6 +1,6 @@
 # 新角色兼容适配清单
 
-**简体中文** · [English](./CHARACTER_COMPATIBILITY_CHECKLIST.en.md)
+**简体中文** · [English](./CHARACTER_COMPATIBILITY_CHECKLIST.en.md) · [日本語](./CHARACTER_COMPATIBILITY_CHECKLIST.ja.md) · [한국어](./CHARACTER_COMPATIBILITY_CHECKLIST.ko.md)
 
 发布新角色包前逐项核对以下内容。具体字段、部位角色与阈值以链接的源码为准。
 
