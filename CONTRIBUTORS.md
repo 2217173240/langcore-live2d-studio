@@ -1,6 +1,6 @@
 # LangCore Live2D Studio
 
-Local edition based on 3fd72a7. Project sponsorships, paid services and promotional media removed on 2026-12-14. Original contributors by commit count at the split
+Contributors through 3fd72a7, listed by commit count
 
 - Misaka
 - cyxc1124

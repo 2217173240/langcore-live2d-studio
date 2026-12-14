@@ -296,7 +296,7 @@ Huge thanks to the community contributors shipping features, fixes, and docs to 
 
 ## License
 
-Can I accept commissions for my own work? Check the [delivery guide for original characters, export ZIPs, the player and hosted builds](./docs/ASSETS_LICENSE.md#original-characters).
+See the [delivery guide for original characters, export ZIPs, the player and hosted builds](./docs/ASSETS_LICENSE.md#original-characters).
 
 - **Studio source and engine** use [GNU AGPL-3.0](./LICENSE). Provide corresponding source when distributing builds. A modified network service must prominently offer its complete corresponding source to remote users at no charge.
 - **Bundled character art** uses [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md) by default. Check [individual pack terms](./public/characters/CREDITS.md), including the AI Girls collection.

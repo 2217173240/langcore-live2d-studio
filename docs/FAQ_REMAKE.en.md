@@ -24,9 +24,9 @@ Use native RGBA transparent PNGs when available. Green-screen keying can erase g
 
 Look at the boundary between the sclera and lashes on overlapping sheets. Open the affected layer in `public/characters/<your_pack>/parts/` (for example `eye_L_sclera.png` or `face_base.png`). Remove stray marks or repair the edge, keep the canvas size and save. Refresh the browser to check the result.
 
-## 4. Can I take paid commissions with my own character?
+## 4. Which terms apply to my original character?
 
-If the artwork, layered PNGs and rig data are all original and you own the rights, you can price these files yourself, set your own license and use them in monetized streams. Putting your work in the local `public/characters/<id>/` directory does not automatically apply the official capsule terms. When you deliver a whole ZIP, a player or a modified service, check the included files against the [deliverable types and source notes](./ASSETS_LICENSE.md#original-characters).
+If the artwork, layered PNGs and rig data are all original and you own the rights, you can set the license for those files. Putting your work in the local `public/characters/<id>/` directory does not automatically apply the official capsule terms. When you deliver a whole ZIP, a player or a modified service, check the included files against the [deliverable types and source notes](./ASSETS_LICENSE.md#original-characters).
 
 ## 5. How do I submit a character for the top bar?
 

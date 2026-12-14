@@ -9,7 +9,7 @@
 
 # LangCore Live2D Studio
 
-**[打开语核酱公益站](https://langcore-live2d-studio.togetherconsider.workers.dev/)** · 免费在线体验，无商业推广。
+**[打开语核酱公益站](https://langcore-live2d-studio.togetherconsider.workers.dev/)**
 
 WebGL2 · Physics3 · MediaPipe · ARKit 52
 
@@ -302,8 +302,8 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
 
 ## 开源协议
 
-自己绘制并独立绑定的角色可以接单吗？请按[原创模型、完整导出 ZIP、播放器和在线服务](./docs/ASSETS_LICENSE.md#original-characters)核对交付内容与授权。
+请按[原创模型、完整导出 ZIP、播放器和在线服务](./docs/ASSETS_LICENSE.md#original-characters)核对交付内容与授权。
 
-- **源代码（`src/`、`scripts/`、`.agents/` 与工程配置）**采用 **[GNU AGPL-3.0](./LICENSE)**。分发构建产物时须按协议提供对应源码。修改版向远程用户提供网络交互时，须显著提供免费获取该版本完整对应源码的入口。其他商业授权请联系维护者。
+- **源代码（`src/`、`scripts/`、`.agents/` 与工程配置）**采用 **[GNU AGPL-3.0](./LICENSE)**。分发构建产物时须按协议提供对应源码。修改版向远程用户提供网络交互时，须显著提供免费获取该版本完整对应源码的入口。
 - **角色立绘、拆分层模型与演示素材**默认采用 **[CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)**。AI 娘合集的美术资产按各自角色目录内的 [LICENSE.md](./public/characters/CREDITS.md#ai-娘合集--ai-girls-collection) 执行。
 - **第三方依赖资产（`public/mediapipe/`）**：沿用上游 Apache-2.0 协议。
