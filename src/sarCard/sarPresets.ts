@@ -1,6 +1,6 @@
 // Data model for SAR card workshop items: card faces (artwork), effects (holo finish) and whole cards.
 // Everything a user uploads lives in one JSON shape, so the same file can be saved, exported, imported,
-// and published in a GitHub repo through langcore.json `sarCards` (see docs/SAR_CARD_PUBLISHING.md).
+// and published in a GitHub repo through banana.json `sarCards` (see docs/SAR_CARD_PUBLISHING.md).
 import { isAllowedGitHubCdnUrl } from '../packages/packageProtocol.ts';
 
 export type Vec3 = readonly [number, number, number];
@@ -35,7 +35,7 @@ export interface SarFit {
 export interface SarFace {
   title: string;
   rarity: string;
-  /** data: URLs (png / jpeg / webp). Missing background = the city, missing frame = the foil frame, missing character = live LangCore. */
+  /** data: URLs (png / jpeg / webp). Missing background = the city, missing frame = the foil frame, missing character = live Banana. */
   background?: string;
   frame?: string;
   character?: string;
@@ -51,7 +51,7 @@ export interface SarSettings {
 
 export type SarItemKind = 'card' | 'face' | 'effect';
 
-/** Where a published item came from: a GitHub repo loaded like any other LangCore package. */
+/** Where a published item came from: a GitHub repo loaded like any other Banana package. */
 export interface SarSource {
   repoSpec: string;
   repoUrl: string;
@@ -73,14 +73,14 @@ export interface SarItem {
   source?: SarSource;
 }
 
-export const FILE_FORMAT = 'langcore-sar-card';
+export const FILE_FORMAT = 'banana-sar-card';
 export const FILE_VERSION = 1;
 export const FILE_SUFFIX = '.sarcard.json';
 export const NEWER_VERSION = 'made by a newer version';
 
 export const DEFAULT_SETTINGS: SarSettings = { back: 0, angle: 14, motion: 80, speed: 100 };
 export const DEFAULT_FIT: SarFit = { scale: 1, x: 0, y: 0 };
-export const DEFAULT_FACE: SarFace = { title: '语核酱', rarity: 'SSR', fit: DEFAULT_FIT };
+export const DEFAULT_FACE: SarFace = { title: 'Banana', rarity: 'SSR', fit: DEFAULT_FIT };
 
 const BASE_COLORS: SarColors = {
   edgeSpec: '#c7f5ff',

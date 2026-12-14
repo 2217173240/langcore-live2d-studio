@@ -1,21 +1,12 @@
-"""Download the VTube Studio conversion kit for this export package into ./vts-kit/.
-
-    python get-vts-kit.py
-
-The kit is a separate project: https://github.com/BEIzzI-awa/langcore-vts-kit (MIT licence).
-This script fetches one fixed release of it (about 50 KB), checks its SHA-256 and unpacks it next
-to this file. It needs Python 3.9+ and nothing else, and changes nothing outside this folder.
-The kit itself runs on Windows only.
-"""
+"""Verify and unpack the local VTS conversion kit ZIP."""
 import hashlib
 import io
 import sys
-import urllib.request
 import zipfile
 from pathlib import Path
 
 KIT_VERSION = "0.1.0"
-KIT_URL = f"https://github.com/BEIzzI-awa/langcore-vts-kit/releases/download/v{KIT_VERSION}/langcore-vts-kit-{KIT_VERSION}.zip"
+KIT_FILE = "vts-kit-0.1.0.zip"
 KIT_SHA256 = "bd0c6ae40d25957ae33357b913bdd1d3b89e5ab1a29bb35215b274f5db371a8f"
 
 for stream in (sys.stdout, sys.stderr):
@@ -34,14 +25,7 @@ if kit.exists():
     sys.exit(f"vts-kit/ already exists (version {have}); this package expects {KIT_VERSION}. "
              "Rename or remove that folder, then run this script again.")
 
-print(f"downloading {KIT_URL}")
-request = urllib.request.Request(KIT_URL, headers={"User-Agent": "get-vts-kit"})
-try:
-    with urllib.request.urlopen(request, timeout=60) as response:
-        data = response.read()
-except Exception as exc:
-    sys.exit(f"download failed: {exc}\nCheck the network connection, or download the file by hand from\n"
-             f"https://github.com/BEIzzI-awa/langcore-vts-kit/releases/tag/v{KIT_VERSION} and unzip it here.")
+data = (here / KIT_FILE).read_bytes()
 digest = hashlib.sha256(data).hexdigest()
 if digest != KIT_SHA256:
     sys.exit(f"SHA-256 mismatch, nothing was unpacked.\n  expected {KIT_SHA256}\n  got      {digest}")

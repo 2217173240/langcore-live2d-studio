@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Optional zero-hardcoding example bridge connecting a Gemini Live (`bidiGenerateContent`)
- * full-duplex audio + function-calling session to LangCore Live2D Studio's Agent Driver Bridge.
+ * full-duplex audio + function-calling session to Banana Live2D Studio's Agent Driver Bridge.
  *
  * All credentials, endpoints, models, voices, and personas come from environment variables;
  * available characters, expressions, and props are discovered dynamically at runtime from
@@ -124,7 +124,7 @@ export function buildSystemPrompt(capabilities, customPrompt) {
 }
 
 function printHelp() {
-  console.log(`LangCore Live2D Studio — Gemini Live Example Bridge
+  console.log(`Banana Live2D Studio — Gemini Live Example Bridge
 
 Usage:
   GEMINI_API_KEY="<your-key>" npm run agent:gemini-live

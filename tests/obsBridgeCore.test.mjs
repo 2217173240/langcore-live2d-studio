@@ -46,7 +46,7 @@ function createMockRes() {
 
 function makeSnapshot(overrides = {}) {
   return {
-    characterId: 'langcore',
+    characterId: 'banana',
     packageRepos: [],
     activeExpressionId: 'happy',
     partStates: {
@@ -302,7 +302,7 @@ test('primary Studio arbitration prevents frame flicker across multiple Studio t
   assert.deepEqual(obs.sent.at(-1), { type: 'frame:params', frame: { params: [2], ts: 20 } });
 
   // Interacting with Studio A (sending state:sync) promotes A to primary & updates status on both tabs
-  studioA.emit('message', JSON.stringify({ type: 'state:sync', state: makeSnapshot({ characterId: 'langcore' }) }));
+  studioA.emit('message', JSON.stringify({ type: 'state:sync', state: makeSnapshot({ characterId: 'banana' }) }));
   assert.equal(studioA.sent.at(-1).status.isPrimary, true);
   assert.equal(studioB.sent.at(-1).status.isPrimary, false);
   studioB.emit('message', JSON.stringify({ type: 'frame:params', frame: { params: [99], ts: 30 } }));
@@ -408,14 +408,14 @@ test('resolveObsViewLock and buildObsTransparentUrl support live follow & explic
 
   // Bare ?obs=1 follows Studio framing
   assert.equal(resolveObsViewLock('?obs=1'), false);
-  assert.equal(resolveObsViewLock('?obs=1&char=langcore'), false);
+  assert.equal(resolveObsViewLock('?obs=1&char=banana'), false);
 
   // Explicit lockView=1 locks framing
-  assert.equal(resolveObsViewLock('?obs=1&char=langcore&lockView=1'), true);
+  assert.equal(resolveObsViewLock('?obs=1&char=banana&lockView=1'), true);
   assert.equal(resolveObsViewLock('?obs=1&lockView=true'), true);
 
   // Legacy URLs with explicit zoom/pan stay locked for backward compatibility
-  assert.equal(resolveObsViewLock('?obs=1&char=langcore&zoom=1.25&panY=-0.18'), true);
+  assert.equal(resolveObsViewLock('?obs=1&char=banana&zoom=1.25&panY=-0.18'), true);
   assert.equal(resolveObsViewLock('?obs=1&panX=0.10'), true);
 
   // Explicit lockView=0 overrides zoom/pan lock
@@ -425,19 +425,19 @@ test('resolveObsViewLock and buildObsTransparentUrl support live follow & explic
   const cleanUrl = buildObsTransparentUrl({
     origin: 'http://localhost:5173',
     pathname: '/',
-    characterId: 'langcore',
+    characterId: 'banana',
   });
-  assert.equal(cleanUrl, 'http://localhost:5173/?obs=1&char=langcore');
+  assert.equal(cleanUrl, 'http://localhost:5173/?obs=1&char=banana');
   assert.equal(resolveObsViewLock(new URL(cleanUrl).search), false);
 
   const followUrl = buildObsTransparentUrl({
     origin: 'http://localhost:5173',
     pathname: '/',
-    characterId: 'langcore',
+    characterId: 'banana',
     lockView: false,
     view: { zoom: 1.2, panX: 0.1, panY: -0.05 },
   });
-  assert.equal(followUrl, 'http://localhost:5173/?obs=1&char=langcore');
+  assert.equal(followUrl, 'http://localhost:5173/?obs=1&char=banana');
   assert.equal(resolveObsViewLock(new URL(followUrl).search), false);
 
   const lockedUrl = buildObsTransparentUrl({

@@ -293,5 +293,5 @@ test('fetchGitHubPackage aborts immediately when signal is aborted without falli
 
   // Must stop after the first aborted request and never fall back to jsDelivr, accessories.json, or pack.json
   assert.equal(requestedUrls.length, 1);
-  assert.ok(requestedUrls[0].endsWith('/langcore.json'));
+  assert.ok(requestedUrls[0].endsWith('/banana.json'));
 });

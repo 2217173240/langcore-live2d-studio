@@ -112,7 +112,7 @@ function createBridgeController() {
   const sseClients = new Set();
 
   let controlState = {
-    characterId: 'langcore',
+    characterId: 'banana',
     expressionId: 'default',
     partVisibility: {},
     calibrateSeq: 0,
@@ -202,7 +202,7 @@ function createBridgeController() {
     const reqPayload = JSON.stringify({
       messageType: 'iOSTrackingDataRequest',
       time: 4.5,
-      sentBy: 'LangCoreLive2DStudio',
+      sentBy: 'BananaLive2DStudio',
       ports: [listenPort],
     });
     const buf = Buffer.from(reqPayload, 'ascii');

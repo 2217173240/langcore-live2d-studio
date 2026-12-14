@@ -8,13 +8,13 @@ English · [中文](#中文) · [한국어](#한국어) · [日本語](#日本�
 
 | You want to… | Use |
 |---|---|
-| Report a bug | [Bug report](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=01-bug-report.yml) |
-| Propose a concrete feature | [Feature request](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=02-feature-request.yml) |
-| Fix docs / the Agent Skill | [Docs](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=03-docs.yml) |
-| Track a character remake | [Character remake](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) |
-| Submit a character for the top bar | [Character capsule application](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml) · [Submission checklist](../docs/FAQ_REMAKE.en.md) |
-| Ask how to run it | [Discussions › Q&A](https://github.com/Misakago/langcore-live2d-studio/discussions/categories/q-a) |
-| Show a finished rig | [Discussions › Show and tell](https://github.com/Misakago/langcore-live2d-studio/discussions/categories/show-and-tell) |
+| Report a bug | [Bug report](https://github.com/Misakago/banana-live2d-studio/issues/new?template=01-bug-report.yml) |
+| Propose a concrete feature | [Feature request](https://github.com/Misakago/banana-live2d-studio/issues/new?template=02-feature-request.yml) |
+| Fix docs / the Agent Skill | [Docs](https://github.com/Misakago/banana-live2d-studio/issues/new?template=03-docs.yml) |
+| Track a character remake | [Character remake](https://github.com/Misakago/banana-live2d-studio/issues/new?template=04-character-remake.yml) |
+| Submit a character for the top bar | [Character capsule application](https://github.com/Misakago/banana-live2d-studio/issues/new?template=05-capsule-slot.yml) · [Submission checklist](../docs/FAQ_REMAKE.en.md) |
+| Ask how to run it | [Discussions › Q&A](https://github.com/Misakago/banana-live2d-studio/discussions/categories/q-a) |
+| Show a finished rig | [Discussions › Show and tell](https://github.com/Misakago/banana-live2d-studio/discussions/categories/show-and-tell) |
 
 Search existing issues before opening a new one.
 
@@ -51,7 +51,7 @@ Keep a single checkout and build. These are responsibility boundaries within the
 | Renderer and tracking | [Parameter definitions](../src/types/live2d.ts) and [parsed rigs](../src/characters/parseRig.ts) feed [WebGL2](../src/engine/webglRenderer.ts) and [physics](../src/engine/physics.ts). [Face tracking](../src/engine/faceTracker.ts) and [cast](../src/stage/cast.ts) supply motion. Keep UI, files and character-specific choices out of the deformation math. | `node --test tests/eyeGazeConfig.test.mjs tests/physicsGravity.test.mjs tests/remoteCharacterRig.test.mjs`. Compare neutral and ±30° poses on two rigs. |
 | Character packs and offline tools | [Registry](../src/characters/registry.ts) reads pack metadata. [Rigkit](../scripts/rigkit/index.mjs) writes independent assets. [Batch split](../scripts/nb3-batch-split/README.en.md) prepares layers outside the Studio runtime. Keep its Python dependencies outside the Studio bundle. | `node --test tests/rigkit.test.mjs tests/batchSplit.test.mjs`, `npm run check:packs`. Switch to the pack and back on desktop and mobile. |
 | Exports and cards | [Cubism export](../src/export/cubismExport.ts), [Holo Card](../src/engine/holoCardExport.ts) and [SAR](../src/sarCard/SarCardStage.tsx) own their respective output formats. | `node --test tests/poseChecks.test.mjs tests/holoCard.test.mjs tests/sarCard*.test.mjs`. Open a real export and verify cancel and retry. |
-| Community Workshop | [pieces.json](../src/workshop/pieces.json) drives [Studio](../src/components/WorkshopShelf.tsx) and all four README grids. Keep its order aligned with [discussion #49](https://github.com/Misakago/langcore-live2d-studio/discussions/49). | `npm run workshop:sync`, then `node --test tests/workshop*.test.mjs`. Check the author, source and cover. |
+| Community Workshop | [pieces.json](../src/workshop/pieces.json) drives [Studio](../src/components/WorkshopShelf.tsx) and all four README grids. Keep its order aligned with [discussion #49](https://github.com/Misakago/banana-live2d-studio/discussions/49). | `npm run workshop:sync`, then `node --test tests/workshop*.test.mjs`. Check the author, source and cover. |
 
 For example, a head-direction button that sets existing X/Y parameters belongs in Studio. Send both values in one undo step. Change the engine only when a parameter's meaning or deformation changes. Before submitting, run `npm run check:packs`, `npm test` and `npm run build` from the root.
 
@@ -60,7 +60,7 @@ For example, a head-direction button that sets existing X/Y parameters belongs i
 | File | Where it goes |
 |---|---|
 | New walkthrough or large animation | Prefer a release attachment or a stable original post. Link it from a small still in `docs/`. Aim for a poster under 1 MiB. New `.mp4` files are ignored. Avoid force-adding them. |
-| Replacing a tracked demo | Existing files such as `docs/yuhe-city.mp4` are tracked even though new videos are ignored. Update a necessary replacement in place with `git add -- docs/yuhe-city.mp4`, or update the link and poster when moving a frequently revised clip to a release. Note the size change in the PR. |
+| Replacing a tracked demo | Existing files such as `docs/banana-city.mp4` are tracked even though new videos are ignored. Update a necessary replacement in place with `git add -- docs/banana-city.mp4`, or update the link and poster when moving a frequently revised clip to a release. Note the size change in the PR. |
 | Character or extension | Commit the cropped RGBA layers, portrait, rig and license under `public/characters/<id>/` and metadata under `src/characters/<id>/` in ordinary Git. Keep working PSDs, intermediate sheets and generated ZIPs outside the runtime tree. |
 | MediaPipe | Keep the matching model, WASM and JS files in `public/mediapipe/` in ordinary Git. Document the upstream version, source, license and size changes. Check a production build with external network access blocked so local tracking stays usable. |
 
@@ -74,7 +74,7 @@ Review binary sizes with `git diff --cached --stat` before committing. Explain a
 
 ## 5. Newcomers
 
-Filter issues by [`good first issue`](https://github.com/Misakago/langcore-live2d-studio/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [`help wanted`](https://github.com/Misakago/langcore-live2d-studio/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
+Filter issues by [`good first issue`](https://github.com/Misakago/banana-live2d-studio/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [`help wanted`](https://github.com/Misakago/banana-live2d-studio/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
 
 ## 中文
 
@@ -88,12 +88,12 @@ Filter issues by [`good first issue`](https://github.com/Misakago/langcore-live2
 
 | 하고 싶은 일 | 사용 |
 |---|---|
-| 버그 신고 | [Bug report](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=01-bug-report.yml) |
-| 기능 제안 | [Feature request](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=02-feature-request.yml) |
-| 문서 / Agent Skill 수정 | [Docs](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=03-docs.yml) |
-| 캐릭터 리메이크 추적 | [Character remake](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) |
-| 실행 방법 질문 | [Discussions › Q&A](https://github.com/Misakago/langcore-live2d-studio/discussions/categories/q-a) |
-| 완성된 리그 공유 | [Discussions › Show and tell](https://github.com/Misakago/langcore-live2d-studio/discussions/categories/show-and-tell) |
+| 버그 신고 | [Bug report](https://github.com/Misakago/banana-live2d-studio/issues/new?template=01-bug-report.yml) |
+| 기능 제안 | [Feature request](https://github.com/Misakago/banana-live2d-studio/issues/new?template=02-feature-request.yml) |
+| 문서 / Agent Skill 수정 | [Docs](https://github.com/Misakago/banana-live2d-studio/issues/new?template=03-docs.yml) |
+| 캐릭터 리메이크 추적 | [Character remake](https://github.com/Misakago/banana-live2d-studio/issues/new?template=04-character-remake.yml) |
+| 실행 방법 질문 | [Discussions › Q&A](https://github.com/Misakago/banana-live2d-studio/discussions/categories/q-a) |
+| 완성된 리그 공유 | [Discussions › Show and tell](https://github.com/Misakago/banana-live2d-studio/discussions/categories/show-and-tell) |
 
 기존 이슈를 먼저 검색하세요.
 
@@ -128,12 +128,12 @@ Issue を先に作成し、PR では `Fixes #番号` でその Issue を参照�
 
 | やりたいこと | 使うもの |
 |---|---|
-| バグ報告 | [Bug report](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=01-bug-report.yml) |
-| 機能の提案 | [Feature request](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=02-feature-request.yml) |
-| ドキュメント / Agent Skill の修正 | [Docs](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=03-docs.yml) |
-| キャラクターのリメイク追跡 | [Character remake](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) |
-| 実行方法の質問 | [Discussions › Q&A](https://github.com/Misakago/langcore-live2d-studio/discussions/categories/q-a) |
-| 完成したリグの共有 | [Discussions › Show and tell](https://github.com/Misakago/langcore-live2d-studio/discussions/categories/show-and-tell) |
+| バグ報告 | [Bug report](https://github.com/Misakago/banana-live2d-studio/issues/new?template=01-bug-report.yml) |
+| 機能の提案 | [Feature request](https://github.com/Misakago/banana-live2d-studio/issues/new?template=02-feature-request.yml) |
+| ドキュメント / Agent Skill の修正 | [Docs](https://github.com/Misakago/banana-live2d-studio/issues/new?template=03-docs.yml) |
+| キャラクターのリメイク追跡 | [Character remake](https://github.com/Misakago/banana-live2d-studio/issues/new?template=04-character-remake.yml) |
+| 実行方法の質問 | [Discussions › Q&A](https://github.com/Misakago/banana-live2d-studio/discussions/categories/q-a) |
+| 完成したリグの共有 | [Discussions › Show and tell](https://github.com/Misakago/banana-live2d-studio/discussions/categories/show-and-tell) |
 
 既存の Issue を先に検索してください。
 

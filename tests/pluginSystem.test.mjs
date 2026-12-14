@@ -97,7 +97,7 @@ test('buildSandboxedPluginSrcdoc injects strict CSP and strips competing CSP/bas
   assert.ok(!srcdoc.includes('https://evil.com'));
   assert.ok(!/http-equiv\s*=\s*["']?refresh/i.test(srcdoc));
   assert.ok(srcdoc.includes('<meta name="viewport" content="width=device-width">'));
-  assert.ok(srcdoc.includes('window.LangCore'));
+  assert.ok(srcdoc.includes('window.Banana'));
 });
 
 test('buildSandboxedPluginSrcdoc blocks HTML <head> regex bypasses and nested tag mutations', () => {

@@ -76,7 +76,7 @@ export const AntigravityCopiedDialog: React.FC<AntigravityCopiedDialogProps> = (
           {copy.dialogBody}
         </p>
         <a
-          href="https://github.com/Misakago/langcore-live2d-studio/tree/main/scripts/nb3-batch-split"
+          href="https://github.com/Misakago/banana-live2d-studio/tree/main/scripts/nb3-batch-split"
           className="flex min-h-11 items-center font-semibold text-[13px] text-[var(--md-sys-color-primary)] underline underline-offset-4"
           target="_blank"
           rel="noopener noreferrer"

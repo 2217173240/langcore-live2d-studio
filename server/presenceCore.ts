@@ -5,7 +5,7 @@ export const STAR_HISTORY_FETCH_TIMEOUT_MS = 8_000;
 export const STAR_HISTORY_MAX_SVG_BYTES = 512 * 1024; // 512 KiB
 export const STAR_HISTORY_CSP =
   "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'none'";
-const STAR_HISTORY_REPO = 'misakago/langcore-live2d-studio';
+const STAR_HISTORY_REPO = 'misakago/banana-live2d-studio';
 const SESSION_ID = /^[a-zA-Z0-9-]{8,64}$/;
 
 export type StarHistoryTheme = 'light' | 'dark';

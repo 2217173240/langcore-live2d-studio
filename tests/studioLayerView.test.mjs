@@ -5,12 +5,12 @@ import {
   INITIAL_LAYER_VIEW, PART_GROUP_ORDER, filterAndGroupParts, filterLayerView, toggleLayerGroup,
 } from '../src/components/studioPanelModel.ts';
 
-const { parts } = JSON.parse(readFileSync(new URL('../public/model/rig.json', import.meta.url), 'utf8'));
+const { parts } = JSON.parse(readFileSync(new URL('../public/characters/dafeiyu/rig.json', import.meta.url), 'utf8'));
 const results = ({ filter, query }) => filterAndGroupParts(parts, filter, query, p => p.name).groupedParts;
 
 test('iris matches start open and can be collapsed and reopened without changing the full list', () => {
   const matches = filterLayerView(INITIAL_LAYER_VIEW, 'all', 'iris');
-  assert.deepEqual(results(matches).map(g => [g.group, g.items.length]), [['face', 2]]);
+  assert.deepEqual(results(matches).map(g => [g.group, g.items.length]), [['face', 4]]);
   assert.ok(matches.expanded.includes('face'));
   const collapsed = toggleLayerGroup(matches, 'face');
   assert.ok(!collapsed.expanded.includes('face'));

@@ -5,9 +5,9 @@ import type { CharacterPack } from '../characters/types.ts';
 import type { ParsedGitHubRepo, RepoAccessoryItem } from '../accessories/githubAccessoryRepo.ts';
 import type { SarItem } from '../sarCard/sarPresets.ts';
 
-export const PACKAGE_TEMPLATE_REPO_SPEC = 'Misakago/langcore-live2d-package-template';
-export const PACKAGE_TEMPLATE_REPO_URL = `https://github.com/${PACKAGE_TEMPLATE_REPO_SPEC}`;
-export const PACKAGE_REPOS_STORAGE_KEY = 'langcore:github-packages:v1';
+export const PACKAGE_TEMPLATE_REPO_SPEC = 'Misakago/banana-live2d-studio';
+export const PACKAGE_TEMPLATE_REPO_URL = `https://github.com/${PACKAGE_TEMPLATE_REPO_SPEC}/blob/main/banana.json`;
+export const PACKAGE_REPOS_STORAGE_KEY = 'banana:github-packages:v1';
 
 export const PACKAGE_LIMITS = {
   maxRepos: 8,

@@ -1,4 +1,4 @@
-// SAR 3D card: holo-card-3d's single-card renderer driven by the live LangCore Live2D head, or by card art,
+// SAR 3D card: holo-card-3d's single-card renderer driven by the live Banana Live2D head, or by card art,
 // effects and whole cards from the card library (SarLibraryPanel: built-in, saved in this browser, or followed
 // GitHub repos). Opened from the top toolbar. Owns its own Live2D renderer, so the main stage is untouched.
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -123,7 +123,7 @@ function paletteOf(e: SarEffect): SarPalette {
 
 const idle = (n: number, angle: number): Pose => ({ yaw: angle * 0.96 * sin(T * n), pitch: -angle * 0.54 * cos(T * n), pull: 0, px: 0, py: 0, scale: 1 });
 
-// Reaching arm of the live LangCore: [swing about the shoulder in radians, reach toward the viewer as a scale].
+// Reaching arm of the live Banana: [swing about the shoulder in radians, reach toward the viewer as a scale].
 function armPose(n: number, st: Pose, motion: number): [number, number] {
   const t = T * n, a = motion / 80;
   return [
@@ -136,7 +136,7 @@ export interface SarCardStageProps {
   onClose: () => void;
   /** Library item (card, face or effect) to put on the card once it has loaded. */
   openItemId?: string;
-  /** Read-only items from packages loaded with ?pkg= (langcore.json `sarCards`). */
+  /** Read-only items from packages loaded with ?pkg= (banana.json `sarCards`). */
   remoteItems?: readonly SarItem[];
   /** Mirrors Studio's Params -> Head 9-axis head deformation toggle. */
   head9AxisEnabled?: boolean;
@@ -766,7 +766,7 @@ export const SarCardStage = memo(function SarCardStage({
           if (videoUrlRef.current === url) videoUrlRef.current = null;
           return;
         }
-        const nextVideo = { url, ext, name: `${faceTitleRef.current || 'LangCore'}-SAR.${ext}` };
+        const nextVideo = { url, ext, name: `${faceTitleRef.current || 'Banana'}-SAR.${ext}` };
         videoRef.current = nextVideo;
         setVideo(nextVideo);
       },

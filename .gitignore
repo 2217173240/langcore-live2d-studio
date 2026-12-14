@@ -15,7 +15,7 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Local agent session logs, packaging, demos & standalone scratch assets (keep repo focused on LangCore + Skill)
+# Local agent session logs, packaging, demos & standalone scratch assets (keep repo focused on Banana + Skill)
 agy-session-*.md
 *.zip
 *.mp4
