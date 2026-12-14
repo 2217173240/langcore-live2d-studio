@@ -48,7 +48,7 @@ Follow these 6 phases in order. Read the linked reference file before executing 
    - **Translucent Brows Over Bangs** at `~68%` alpha
    - **Translucent Upper Lashes Over Bangs** at `~28%` alpha
    - **Dynamic Bangs Cast Shadow** on forehead (`u_mode == 3`)
-5. Wire `physics.ts` with coupled Physics3 pendulum chains (hair mid/tip cascades, ahoge, cat ears/headgear, 2D eye jelly X/Y, outer lash micro-wiggle, skirt, dangling ribbons, sleeves, and optional `whale_tail` S-wave tail). For organic/white animal ears, use `head_fin_L/R` instead of `cat_ear_L/R` to get identical bounce without cyber LED cyan tinting; set `"bust": false` in `rig.json` for petite/flat-chested/loose-uniform rigs.
+5. Wire `physics.ts` with coupled Physics3 pendulum chains (hair mid/tip cascades, ahoge, articulated ears/headgear, 2D eye jelly X/Y, outer lash micro-wiggle, skirt, dangling ribbons, sleeves, and optional `tail` / `tail_*` S-wave tail, with legacy `whale_tail*` aliases still supported). For organic/white animal ears, use `head_fin_L/R` instead of `cat_ear_L/R` to get identical bounce without cyber LED cyan tinting; set `"bust": false` in `rig.json` for petite/flat-chested/loose-uniform rigs.
 - Complete math, shader passes, and distortion pitfall fixes: [references/webgl2-rig-physics-anime.md](./references/webgl2-rig-physics-anime.md)
 
 ### Phase 3: Local ARKit 52 Face Tracking & Privacy Mode
@@ -95,4 +95,5 @@ If a phase failed, suggest a Character remake issue: https://github.com/Misakago
 | **Anime fidelity** | translucent brows (~68% alpha over bangs), translucent upper lashes (~28% alpha over bangs), dynamic bangs forehead shadow |
 | **Studio minimalism** | Zero redundant top-left logo, zero verbose subtitles/badges, zero decorative dots in buttons |
 | **Mobile ergonomics** | `100dvh`, `viewport-fit=cover`, non-blocking `42dvh` sheet, gentle `0.08–0.10` lift, idle PiP hidden (`1×1 opacity: 0`) |
+| **Engine neutrality** | Keep `src/engine/` character-agnostic; put character behavior in `rig.json` and canonical roles from `partRole.ts` ([checklist](../../../docs/CHARACTER_COMPATIBILITY_CHECKLIST.en.md)) |
 | **Security & hygiene** | Never store API keys in repo/scripts; scrub `.DS_Store` before zip/deploy |
