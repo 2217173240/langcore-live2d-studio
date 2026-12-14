@@ -1,6 +1,6 @@
 # 商用级 Live2D 制作最佳实践与 Web 开源架构指南（语核酱 LangCore v2）
 
-**简体中文** · [English](./LIVE2D_BEST_PRACTICES.en.md)
+**简体中文** · [English](./LIVE2D_BEST_PRACTICES.en.md) · [日本語](./LIVE2D_BEST_PRACTICES.ja.md) · [한국어](./LIVE2D_BEST_PRACTICES.ko.md)
 
 本文档记录初始 **38 拆件（语核酱 LangCore v2）** 的拆件分层、绑定工作流与 WebGL2 2.5D 实现。制作新角色包请先看 [新角色兼容适配清单](./CHARACTER_COMPATIBILITY_CHECKLIST.md)、[拆件规范](../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md) 与 [四轮拆件指南](../scripts/nb3-batch-split/README.md)。
 
