@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
 import { sourceArchive } from '../config/sourceArchive.ts';
 
@@ -43,13 +44,18 @@ test('demo ZIP ships only LangCore art, preserves notices and publishes the same
       mkdirSync(dirname(outPath), { recursive: true });
       writeFileSync(outPath, data);
     }
-    if (existsSync('node_modules')) {
-      symlinkSync(realpathSync('node_modules'), join(tmp, 'node_modules'), 'dir');
+    const nodeModulesPath = fileURLToPath(new URL('../node_modules', import.meta.url));
+    if (existsSync(nodeModulesPath)) {
+      symlinkSync(
+        realpathSync(nodeModulesPath),
+        join(tmp, 'node_modules'),
+        process.platform === 'win32' ? 'junction' : 'dir'
+      );
     }
     execFileSync(process.execPath, ['scripts/check-character-decoupling.mjs'], { cwd: tmp, stdio: 'pipe' });
-    const testFiles = paths.filter((p) => /^tests\/[^/]+\.test\.mjs$/.test(p)).sort();
+    const testFiles = paths.filter((p) => /^tests\/.+\.test\.mjs$/.test(p)).sort();
     assert.ok(testFiles.length > 0, 'extracted ZIP must ship runnable tests');
-    execFileSync(process.execPath, ['--test', ...testFiles], { cwd: tmp, stdio: 'pipe' });
+    execFileSync(process.execPath, ['--test', '--test-concurrency=2', ...testFiles], { cwd: tmp, stdio: 'pipe' });
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
