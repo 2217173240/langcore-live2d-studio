@@ -1,0 +1,206 @@
+{
+  "schema": 1,
+  "id": "ame",
+  "creator": {
+    "name": "Community Fan Rig (NSO)",
+    "url": "https://github.com/Misakago/langcore-live2d-studio"
+  },
+  "order": 0.6,
+  "accent": "#9F1239",
+  "assetBase": "./characters/ame",
+  "rig": "rig.json",
+  "avatar": {
+    "candidates": [
+      "avatar.png",
+      "parts/face_base.png"
+    ],
+    "badgeStyle": "portrait"
+  },
+  "render": {
+    "bangsShadow": {
+      "alpha": 0.11,
+      "offsetY": 6
+    }
+  },
+  "props": [
+    {
+      "id": "prop_jine_bubble",
+      "icon": "💬",
+      "attach": "head_float",
+      "label": {
+        "zh-CN": "JINE 气泡",
+        "zh-TW": "JINE 氣泡",
+        "en": "JINE Bubble",
+        "ja": "JINE通知",
+        "ko": "JINE 알림"
+      },
+      "keywords": "jine 聊天 消息 阿P"
+    },
+    {
+      "id": "prop_pien_plush",
+      "icon": "🐈‍⬛",
+      "attach": "shoulder_R",
+      "label": {
+        "zh-CN": "黑猫ぴえん",
+        "zh-TW": "黑貓ぴえん",
+        "en": "Black Pien Cat",
+        "ja": "黒ぴえん猫",
+        "ko": "검은 피엔냥"
+      },
+      "keywords": "黑猫 ぴえん cat pien"
+    },
+    {
+      "id": "prop_stat_gauge",
+      "icon": "📊",
+      "attach": "head_float",
+      "label": {
+        "zh-CN": "三项数值栏",
+        "zh-TW": "三項數值欄",
+        "en": "Status Bars",
+        "ja": "ステータス",
+        "ko": "상태 바"
+      },
+      "keywords": "数值 状态 好感 压力 status"
+    },
+    {
+      "id": "prop_hand_gamepad_R",
+      "icon": "🎮",
+      "attach": "hand_R",
+      "hidesParts": [
+        "hand_R",
+        "hand_R_nails"
+      ],
+      "label": {
+        "zh-CN": "糖糖挂件掌机",
+        "zh-TW": "糖糖掛件掌機",
+        "en": "Handheld Console",
+        "ja": "携帯ゲーム機",
+        "ko": "휴대용 게임기"
+      },
+      "keywords": "游戏 掌机 手柄 game console"
+    }
+  ],
+  "transform": {
+    "target": "kangel",
+    "icon": "✨",
+    "label": {
+      "zh-CN": "配信開始 · 变身超天酱",
+      "zh-TW": "配信開始 · 變身超天醬",
+      "en": "Start Stream · KAngel",
+      "ja": "配信開始 · 超てんちゃん",
+      "ko": "방송 시작 · 초텐짱"
+    },
+    "keywords": "配信開始 配信开始 开播 变身 超天酱 超てんちゃん kangel 升天",
+    "accent": "#F472B6"
+  },
+  "expressions": [
+    {
+      "id": "ame_pien_cry",
+      "name": "Pien Cry",
+      "nameZh": "ぴえん哭哭",
+      "accent": "#60A5FA",
+      "description": "眼角泪珠 + 委屈八字眉 + ぴえん黑猫",
+      "params": {
+        "ParamEyeLOpen": 0.88,
+        "ParamEyeROpen": 0.88,
+        "ParamEyeStarry": 0,
+        "ParamBrowLY": 0.35,
+        "ParamBrowRY": 0.35,
+        "ParamBrowLAngle": 0.85,
+        "ParamBrowRAngle": 0.85,
+        "ParamMouthOpenY": 0.28,
+        "ParamMouthForm": -0.65,
+        "ParamCheek": 0.72
+      },
+      "partVisibility": {
+        "face_tears_R": true,
+        "face_tears_L": true,
+        "prop_pien_plush": true
+      },
+      "keywords": "委屈 ぴえん pien cry tear"
+    },
+    {
+      "id": "ame_dull_eyes",
+      "name": "Dull Eyes",
+      "nameZh": "无光低气压",
+      "accent": "#475569",
+      "description": "隐去高光 · 真实宅女低电量状态",
+      "params": {
+        "ParamEyeLOpen": 0.72,
+        "ParamEyeROpen": 0.72,
+        "ParamEyeStarry": 0,
+        "ParamBrowLY": -0.35,
+        "ParamBrowRY": -0.35,
+        "ParamMouthOpenY": 0,
+        "ParamMouthForm": -0.45,
+        "ParamCheek": 0.05
+      },
+      "partVisibility": {
+        "eye_R_highlight_main": false,
+        "eye_L_highlight_main": false,
+        "eye_R_highlight_sub": false,
+        "eye_L_highlight_sub": false
+      },
+      "keywords": "无光 低气压 压力 dull tired"
+    },
+    {
+      "id": "ame_guruguru",
+      "name": "Dizzy Swirl",
+      "nameZh": "ぐるぐる眼",
+      "accent": "#A855F7",
+      "description": "地雷系晕眩漩涡眼 + 嘟嘴",
+      "params": {
+        "ParamEyeLOpen": 1.15,
+        "ParamEyeROpen": 1.15,
+        "ParamEyeStarry": 1,
+        "ParamMouthOpenY": 0.42,
+        "ParamMouthFunnel": 0.75,
+        "ParamMouthPucker": 0.5,
+        "ParamCheek": 0.55
+      },
+      "partVisibility": {
+        "eye_R_starry": true,
+        "eye_L_starry": true
+      },
+      "keywords": "漩涡 ぐるぐる dizzy swirl 混乱"
+    }
+  ],
+  "license": "Non-Commercial Fan Derivative — NEEDY GIRL OVERDOSE © WSS playground",
+  "i18n": {
+    "zh-CN": {
+      "name": "糖糖",
+      "studioTitle": "糖糖 Live2D Studio",
+      "tagline": "地雷系少女 · 103 层遮眼防透与荷叶肩精拆",
+      "featureHint": "遮眼刘海防透保护、翼状荷叶肩随臂翻飞、ぴえん哭哭与一键「配信開始」变身超天酱",
+      "keywords": "糖糖 あめちゃん ame amechan 地雷系 主播女孩 变身"
+    },
+    "zh-TW": {
+      "name": "糖糖",
+      "studioTitle": "糖糖 Live2D Studio",
+      "tagline": "地雷系少女 · 103 層遮眼防透與荷葉肩精拆",
+      "featureHint": "遮眼瀏海防透保護、翼狀荷葉肩隨臂翻飛、ぴえん哭哭與一鍵「配信開始」變身超天醬",
+      "keywords": "糖糖 あめちゃん ame 地雷系"
+    },
+    "en": {
+      "name": "Ame-chan",
+      "studioTitle": "Ame-chan Live2D Studio",
+      "tagline": "Jirai-kei Girl · 103-Layer Mekakure & Frill Rig",
+      "featureHint": "Mekakure bangs protection, articulated wing frills, Pien tears & 1-click KAngel transform",
+      "keywords": "ame ame-chan needy streamer overload jirai-kei"
+    },
+    "ja": {
+      "name": "あめちゃん",
+      "studioTitle": "あめちゃん Studio",
+      "tagline": "地雷系少女 · 103レイヤー目隠れ仕様",
+      "featureHint": "目隠れ透け防止・フリル肩連動・ぴえん涙・ワンクリック「配信開始」変身",
+      "keywords": "あめちゃん 糖糖 地雷系 配信開始"
+    },
+    "ko": {
+      "name": "아메짱",
+      "studioTitle": "아메짱 Studio",
+      "tagline": "지뢰계 소녀 · 103레이어 메카쿠레 모델",
+      "featureHint": "앞머리 가림 보호·프릴 어깨 연동·피엔 눈물·원클릭 초텐짱 변신",
+      "keywords": "아메짱 ame 니디걸"
+    }
+  }
+}

@@ -1,0 +1,2331 @@
+{
+  "schema": 2,
+  "modelName": "ame-chan-nso-92-native-rgba",
+  "version": "1.0.0",
+  "headPivot": [
+    576,
+    336
+  ],
+  "neckPivot": [
+    576,
+    366
+  ],
+  "eyeLCenter": [
+    609.3,
+    254.9
+  ],
+  "eyeRCenter": [
+    542.3,
+    254.9
+  ],
+  "mouthCenter": [
+    575.6,
+    292.3
+  ],
+  "bust": false,
+  "canvasWidth": 1152,
+  "canvasHeight": 1536,
+  "parts": [
+    {
+      "id": "back_hair",
+      "name": "Back Hair Cap",
+      "nameZh": "内层后发底帽",
+      "group": "hair",
+      "zIndex": 0,
+      "pivot": [
+        576,
+        169
+      ],
+      "meshCols": 16,
+      "meshRows": 14,
+      "src": "./characters/ame/parts/back_hair.png",
+      "bounds": {
+        "x": 481,
+        "y": 107,
+        "w": 190,
+        "h": 219
+      },
+      "visible": true,
+      "opacity": 1,
+      "physicsScale": 0
+    },
+    {
+      "id": "hair_back_nape_shadow",
+      "name": "Back Hair Nape Shadow",
+      "nameZh": "后颈暗发层",
+      "group": "hair",
+      "zIndex": 1,
+      "pivot": [
+        576,
+        219
+      ],
+      "meshCols": 12,
+      "meshRows": 10,
+      "src": "./characters/ame/parts/hair_back_nape_shadow.png",
+      "bounds": {
+        "x": 484,
+        "y": 231,
+        "w": 183,
+        "h": 95
+      },
+      "visible": true,
+      "opacity": 1,
+      "physicsScale": 0
+    },
+    {
+      "id": "twintail_R_tip_lower",
+      "name": "Pigtail R Tip",
+      "nameZh": "右马尾翘梢",
+      "group": "hair",
+      "zIndex": 2,
+      "pivot": [
+        497,
+        155.6
+      ],
+      "meshCols": 10,
+      "meshRows": 16,
+      "src": "./characters/ame/parts/twintail_R_tip_lower.png",
+      "bounds": {
+        "x": 423,
+        "y": 269,
+        "w": 75,
+        "h": 112
+      },
+      "visible": true,
+      "opacity": 1,
+      "physicsScale": 0.36
+    },
+    {
+      "id": "twintail_R_lower",
+      "name": "Pigtail R Mid",
+      "nameZh": "右马尾中段",
+      "group": "hair",
+      "zIndex": 3,
+      "pivot": [
+        497,
+        155.6
+      ],
+      "meshCols": 10,
+      "meshRows": 16,
+      "src": "./characters/ame/parts/twintail_R_lower.png",
+      "bounds": {
+        "x": 427,
+        "y": 192,
+        "w": 66,
+        "h": 115
+      },
+      "visible": true,
+      "opacity": 1,
+      "physicsScale": 0.36
+    },
+    {
+      "id": "twintail_R_upper",
+      "name": "Pigtail R Upper",
+      "nameZh": "右马尾上段",
+      "group": "hair",
+      "zIndex": 4,
+      "pivot": [
+        497,
+        155.6
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/ame/parts/twintail_R_upper.png",
+      "bounds": {
+        "x": 423,
+        "y": 98,
+        "w": 84,
+        "h": 163
+      },
+      "visible": true,
+      "opacity": 1,
+      "physicsScale": 0.36
+    },
+    {
+      "id": "twintail_L_tip_lower",
+      "name": "Pigtail L Tip",
+      "nameZh": "左马尾翘梢",
+      "group": "hair",
+      "zIndex": 5,
+      "pivot": [
+        652.3,
+        153.6
+      ],
+      "meshCols": 10,
+      "meshRows": 16,
+      "src": "./characters/ame/parts/twintail_L_tip_lower.png",
+      "bounds": {
+        "x": 652,
+        "y": 254,
+        "w": 79,
+        "h": 120
+      },
+      "visible": true,
+      "opacity": 1,
+      "physicsScale": 0.36
+    },
+    {
+      "id": "twintail_L_lower",
+      "name": "Pigtail L Mid",
+      "nameZh": "左马尾中段",
+      "group": "hair",
+      "zIndex": 6,
+      "pivot": [
+        652.3,
+        153.6
+      ],
+      "meshCols": 10,
+      "meshRows": 16,
+      "src": "./characters/ame/parts/twintail_L_lower.png",
+      "bounds": {
+        "x": 664,
+        "y": 166,
+        "w": 62,
+        "h": 126
+      },
+      "visible": true,
+      "opacity": 1,
+      "physicsScale": 0.36
+    },
+    {
+      "id": "twintail_L_upper",
+      "name": "Pigtail L Upper",
+      "nameZh": "左马尾上段",
+      "group": "hair",
+      "zIndex": 7,
+      "pivot": [
+        652.3,
+        153.6
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/ame/parts/twintail_L_upper.png",
+      "bounds": {
+        "x": 645,
+        "y": 93,
+        "w": 81,
+        "h": 173
+      },
+      "visible": true,
+      "opacity": 1,
+      "physicsScale": 0.36
+    },
+    {
+      "id": "headdress_tie_R",
+      "name": "Red Hair Tie R",
+      "nameZh": "右红发圈",
+      "group": "accessory",
+      "zIndex": 8,
+      "pivot": [
+        497,
+        155.6
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/headdress_tie_R.png",
+      "bounds": {
+        "x": 486,
+        "y": 140,
+        "w": 27,
+        "h": 36
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "headdress_tie_L",
+      "name": "Red Hair Tie L",
+      "nameZh": "左红发圈",
+      "group": "accessory",
+      "zIndex": 9,
+      "pivot": [
+        652.3,
+        153.6
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/headdress_tie_L.png",
+      "bounds": {
+        "x": 639,
+        "y": 140,
+        "w": 24,
+        "h": 33
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "skirt_back",
+      "name": "Skirt Back Lining",
+      "nameZh": "黑裙后里层",
+      "group": "body",
+      "zIndex": 10,
+      "pivot": [
+        576,
+        565
+      ],
+      "meshCols": 12,
+      "meshRows": 10,
+      "src": "./characters/ame/parts/skirt_back.png",
+      "bounds": {
+        "x": 337,
+        "y": 579,
+        "w": 478,
+        "h": 302
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "leg_R_thigh",
+      "name": "Right Thigh",
+      "nameZh": "右大腿",
+      "group": "body",
+      "zIndex": 11,
+      "pivot": [
+        536,
+        872
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/ame/parts/leg_R_thigh.png",
+      "bounds": {
+        "x": 450,
+        "y": 694,
+        "w": 123,
+        "h": 364
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "leg_L_thigh",
+      "name": "Left Thigh",
+      "nameZh": "左大腿",
+      "group": "body",
+      "zIndex": 12,
+      "pivot": [
+        616,
+        872
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/ame/parts/leg_L_thigh.png",
+      "bounds": {
+        "x": 579,
+        "y": 694,
+        "w": 123,
+        "h": 364
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "leg_R_calf",
+      "name": "Right Calf",
+      "nameZh": "右小腿",
+      "group": "body",
+      "zIndex": 13,
+      "pivot": [
+        534,
+        1044
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/ame/parts/leg_R_calf.png",
+      "bounds": {
+        "x": 474,
+        "y": 1028,
+        "w": 87,
+        "h": 463
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "leg_L_calf",
+      "name": "Left Calf",
+      "nameZh": "左小腿",
+      "group": "body",
+      "zIndex": 14,
+      "pivot": [
+        618,
+        1044
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/ame/parts/leg_L_calf.png",
+      "bounds": {
+        "x": 591,
+        "y": 1028,
+        "w": 87,
+        "h": 463
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "leg_R_sock",
+      "name": "Right Knee Sock",
+      "nameZh": "右及膝黑袜",
+      "group": "body",
+      "zIndex": 15,
+      "pivot": [
+        534,
+        1084
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/ame/parts/leg_R_sock.png",
+      "bounds": {
+        "x": 474,
+        "y": 1070,
+        "w": 80,
+        "h": 399
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "leg_L_sock",
+      "name": "Left Knee Sock",
+      "nameZh": "左及膝黑袜",
+      "group": "body",
+      "zIndex": 16,
+      "pivot": [
+        618,
+        1084
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/ame/parts/leg_L_sock.png",
+      "bounds": {
+        "x": 598,
+        "y": 1071,
+        "w": 80,
+        "h": 398
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "shoe_R",
+      "name": "Platform Boot R",
+      "nameZh": "右厚底短靴",
+      "group": "body",
+      "zIndex": 17,
+      "pivot": [
+        517.2,
+        1409.4
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "./characters/ame/parts/shoe_R.png",
+      "bounds": {
+        "x": 469,
+        "y": 1299,
+        "w": 92,
+        "h": 213
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "shoe_L",
+      "name": "Platform Boot L",
+      "nameZh": "左厚底短靴",
+      "group": "body",
+      "zIndex": 18,
+      "pivot": [
+        633.6,
+        1409.5
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "./characters/ame/parts/shoe_L.png",
+      "bounds": {
+        "x": 591,
+        "y": 1299,
+        "w": 91,
+        "h": 213
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "shoe_R_laces",
+      "name": "Red Boot Laces R",
+      "nameZh": "右靴红鞋带",
+      "group": "accessory",
+      "zIndex": 19,
+      "pivot": [
+        514.4,
+        1382.6
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/shoe_R_laces.png",
+      "bounds": {
+        "x": 470,
+        "y": 1349,
+        "w": 87,
+        "h": 88
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "shoe_L_laces",
+      "name": "Red Boot Laces L",
+      "nameZh": "左靴红鞋带",
+      "group": "accessory",
+      "zIndex": 20,
+      "pivot": [
+        636.2,
+        1382.8
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/shoe_L_laces.png",
+      "bounds": {
+        "x": 595,
+        "y": 1349,
+        "w": 87,
+        "h": 88
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "collar_back",
+      "name": "Collar Back Lining",
+      "nameZh": "立领后里衬",
+      "group": "body",
+      "zIndex": 21,
+      "pivot": [
+        576,
+        366
+      ],
+      "meshCols": 10,
+      "meshRows": 8,
+      "src": "./characters/ame/parts/collar_back.png",
+      "bounds": {
+        "x": 545,
+        "y": 316,
+        "w": 61,
+        "h": 46
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "body_inner",
+      "name": "Neck & Inner Base",
+      "nameZh": "延伸颈与内层基底",
+      "group": "body",
+      "zIndex": 22,
+      "pivot": [
+        576,
+        366
+      ],
+      "meshCols": 16,
+      "meshRows": 36,
+      "src": "./characters/ame/parts/body_inner.png",
+      "bounds": {
+        "x": 487,
+        "y": 279,
+        "w": 177,
+        "h": 162
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "neck_shadow",
+      "name": "Neck Cast Shadow",
+      "nameZh": "下颌颈部阴影",
+      "group": "body",
+      "zIndex": 23,
+      "pivot": [
+        576,
+        366
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/neck_shadow.png",
+      "bounds": {
+        "x": 549,
+        "y": 308,
+        "w": 53,
+        "h": 27
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "body_inner"
+    },
+    {
+      "id": "skirt_pleated",
+      "name": "Scalloped Black Skirt Base",
+      "nameZh": "扇贝黑裙基底",
+      "group": "body",
+      "zIndex": 24,
+      "pivot": [
+        576,
+        565
+      ],
+      "meshCols": 16,
+      "meshRows": 14,
+      "src": "./characters/ame/parts/skirt_pleated.png",
+      "bounds": {
+        "x": 337,
+        "y": 555,
+        "w": 478,
+        "h": 344
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "skirt_panel_R",
+      "name": "Skirt Panel Right",
+      "nameZh": "裙摆右褶片",
+      "group": "body",
+      "zIndex": 25,
+      "pivot": [
+        576,
+        565
+      ],
+      "meshCols": 10,
+      "meshRows": 12,
+      "src": "./characters/ame/parts/skirt_panel_R.png",
+      "bounds": {
+        "x": 337,
+        "y": 555,
+        "w": 221,
+        "h": 330
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "skirt_panel_C",
+      "name": "Skirt Panel Center",
+      "nameZh": "裙摆中褶片",
+      "group": "body",
+      "zIndex": 26,
+      "pivot": [
+        576,
+        565
+      ],
+      "meshCols": 10,
+      "meshRows": 12,
+      "src": "./characters/ame/parts/skirt_panel_C.png",
+      "bounds": {
+        "x": 438,
+        "y": 555,
+        "w": 276,
+        "h": 344
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "skirt_panel_L",
+      "name": "Skirt Panel Left",
+      "nameZh": "裙摆左褶片",
+      "group": "body",
+      "zIndex": 27,
+      "pivot": [
+        576,
+        565
+      ],
+      "meshCols": 10,
+      "meshRows": 12,
+      "src": "./characters/ame/parts/skirt_panel_L.png",
+      "bounds": {
+        "x": 605,
+        "y": 555,
+        "w": 210,
+        "h": 330
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "skirt_print_gold",
+      "name": "Gold Bow Hem Print",
+      "nameZh": "裙边金色蝴蝶结印花",
+      "group": "body",
+      "zIndex": 28,
+      "pivot": [
+        576,
+        565
+      ],
+      "meshCols": 14,
+      "meshRows": 8,
+      "src": "./characters/ame/parts/skirt_print_gold.png",
+      "bounds": {
+        "x": 343,
+        "y": 782,
+        "w": 463,
+        "h": 93
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "arm_R",
+      "name": "Right Upper Arm",
+      "nameZh": "右上臂",
+      "group": "body",
+      "zIndex": 29,
+      "pivot": [
+        503,
+        379
+      ],
+      "meshCols": 10,
+      "meshRows": 12,
+      "src": "./characters/ame/parts/arm_R.png",
+      "bounds": {
+        "x": 348,
+        "y": 353,
+        "w": 181,
+        "h": 369
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "sleeve_R_forearm",
+      "name": "Right Forearm",
+      "nameZh": "右前臂",
+      "group": "body",
+      "zIndex": 30,
+      "pivot": [
+        503,
+        379
+      ],
+      "meshCols": 10,
+      "meshRows": 12,
+      "src": "./characters/ame/parts/sleeve_R_forearm.png",
+      "bounds": {
+        "x": 315,
+        "y": 534,
+        "w": 151,
+        "h": 202
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hand_R",
+      "name": "Right Hand",
+      "nameZh": "右手",
+      "group": "body",
+      "zIndex": 31,
+      "pivot": [
+        503,
+        379
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "./characters/ame/parts/hand_R.png",
+      "bounds": {
+        "x": 282,
+        "y": 713,
+        "w": 94,
+        "h": 95
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hand_R_nails",
+      "name": "Right Red Nails",
+      "nameZh": "右手红美甲",
+      "group": "body",
+      "zIndex": 32,
+      "pivot": [
+        503,
+        379
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/hand_R_nails.png",
+      "bounds": {
+        "x": 282,
+        "y": 771,
+        "w": 61,
+        "h": 37
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "arm_L",
+      "name": "Left Upper Arm",
+      "nameZh": "左上臂",
+      "group": "body",
+      "zIndex": 33,
+      "pivot": [
+        659,
+        379
+      ],
+      "meshCols": 10,
+      "meshRows": 12,
+      "src": "./characters/ame/parts/arm_L.png",
+      "bounds": {
+        "x": 633,
+        "y": 353,
+        "w": 170,
+        "h": 369
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "sleeve_L_forearm",
+      "name": "Left Forearm",
+      "nameZh": "左前臂",
+      "group": "body",
+      "zIndex": 34,
+      "pivot": [
+        659,
+        379
+      ],
+      "meshCols": 10,
+      "meshRows": 12,
+      "src": "./characters/ame/parts/sleeve_L_forearm.png",
+      "bounds": {
+        "x": 686,
+        "y": 533,
+        "w": 150,
+        "h": 202
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hand_L",
+      "name": "Left Hand",
+      "nameZh": "左手",
+      "group": "body",
+      "zIndex": 35,
+      "pivot": [
+        659,
+        379
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "./characters/ame/parts/hand_L.png",
+      "bounds": {
+        "x": 775,
+        "y": 712,
+        "w": 95,
+        "h": 96
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hand_L_nails",
+      "name": "Left Red Nails",
+      "nameZh": "左手红美甲",
+      "group": "body",
+      "zIndex": 36,
+      "pivot": [
+        659,
+        379
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/hand_L_nails.png",
+      "bounds": {
+        "x": 809,
+        "y": 771,
+        "w": 61,
+        "h": 37
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "jacket_torso",
+      "name": "Burgundy Bodice",
+      "nameZh": "酒红修身胸衣",
+      "group": "body",
+      "zIndex": 37,
+      "pivot": [
+        576,
+        351
+      ],
+      "meshCols": 14,
+      "meshRows": 14,
+      "src": "./characters/ame/parts/jacket_torso.png",
+      "bounds": {
+        "x": 475,
+        "y": 324,
+        "w": 202,
+        "h": 213
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "body_suspender_R",
+      "name": "Right Suspender Strap",
+      "nameZh": "右黑背带与金环",
+      "group": "body",
+      "zIndex": 38,
+      "pivot": [
+        540,
+        346
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/ame/parts/body_suspender_R.png",
+      "bounds": {
+        "x": 493,
+        "y": 345,
+        "w": 42,
+        "h": 174
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "body_suspender_L",
+      "name": "Left Suspender Strap",
+      "nameZh": "左黑背带与金环",
+      "group": "body",
+      "zIndex": 39,
+      "pivot": [
+        612,
+        346
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/ame/parts/body_suspender_L.png",
+      "bounds": {
+        "x": 617,
+        "y": 345,
+        "w": 41,
+        "h": 174
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "body_belt",
+      "name": "Studded Waist Belt",
+      "nameZh": "金钉高腰束带",
+      "group": "body",
+      "zIndex": 40,
+      "pivot": [
+        576,
+        517
+      ],
+      "meshCols": 10,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/body_belt.png",
+      "bounds": {
+        "x": 499,
+        "y": 501,
+        "w": 154,
+        "h": 91
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ribbon_charm_R",
+      "name": "Gold Heart Charm R",
+      "nameZh": "右金环爱心吊坠",
+      "group": "accessory",
+      "zIndex": 41,
+      "pivot": [
+        517.5,
+        505
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/ribbon_charm_R.png",
+      "bounds": {
+        "x": 499,
+        "y": 501,
+        "w": 39,
+        "h": 78
+      },
+      "visible": true,
+      "opacity": 1,
+      "physicsScale": 0.36
+    },
+    {
+      "id": "ribbon_charm_L",
+      "name": "Gold Heart Charm L",
+      "nameZh": "左金环爱心吊坠",
+      "group": "accessory",
+      "zIndex": 42,
+      "pivot": [
+        609.7,
+        515
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/ribbon_charm_L.png",
+      "bounds": {
+        "x": 541,
+        "y": 511,
+        "w": 105,
+        "h": 80
+      },
+      "visible": true,
+      "opacity": 1,
+      "physicsScale": 0.36
+    },
+    {
+      "id": "sleeve_R_frill",
+      "name": "Right Wing Shoulder Frill",
+      "nameZh": "右白色翼状荷叶肩",
+      "group": "body",
+      "zIndex": 43,
+      "pivot": [
+        503,
+        379
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "./characters/ame/parts/sleeve_R_frill.png",
+      "bounds": {
+        "x": 403,
+        "y": 357,
+        "w": 91,
+        "h": 92
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "sleeve_L_frill",
+      "name": "Left Wing Shoulder Frill",
+      "nameZh": "左白色翼状荷叶肩",
+      "group": "body",
+      "zIndex": 44,
+      "pivot": [
+        659,
+        379
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "./characters/ame/parts/sleeve_L_frill.png",
+      "bounds": {
+        "x": 658,
+        "y": 356,
+        "w": 91,
+        "h": 93
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "collar_front_R",
+      "name": "White Pointed Collar R",
+      "nameZh": "白色尖领右片",
+      "group": "body",
+      "zIndex": 45,
+      "pivot": [
+        548,
+        341
+      ],
+      "meshCols": 10,
+      "meshRows": 10,
+      "src": "./characters/ame/parts/collar_front_R.png",
+      "bounds": {
+        "x": 488,
+        "y": 320,
+        "w": 96,
+        "h": 156
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "collar_front_L",
+      "name": "White Pointed Collar L",
+      "nameZh": "白色尖领左片",
+      "group": "body",
+      "zIndex": 46,
+      "pivot": [
+        604,
+        341
+      ],
+      "meshCols": 10,
+      "meshRows": 10,
+      "src": "./characters/ame/parts/collar_front_L.png",
+      "bounds": {
+        "x": 568,
+        "y": 320,
+        "w": 96,
+        "h": 148
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ribbon_neck_tail_R",
+      "name": "Black Neck Ribbon Tail R",
+      "nameZh": "黑丝带右垂尾",
+      "group": "accessory",
+      "zIndex": 47,
+      "pivot": [
+        575.3,
+        381.7
+      ],
+      "meshCols": 6,
+      "meshRows": 10,
+      "src": "./characters/ame/parts/ribbon_neck_tail_R.png",
+      "bounds": {
+        "x": 517,
+        "y": 386,
+        "w": 55,
+        "h": 62
+      },
+      "visible": true,
+      "opacity": 1,
+      "physicsScale": 0.28
+    },
+    {
+      "id": "ribbon_neck_tail_L",
+      "name": "Black Neck Ribbon Tail L",
+      "nameZh": "黑丝带左垂尾",
+      "group": "accessory",
+      "zIndex": 48,
+      "pivot": [
+        575.3,
+        381.7
+      ],
+      "meshCols": 6,
+      "meshRows": 10,
+      "src": "./characters/ame/parts/ribbon_neck_tail_L.png",
+      "bounds": {
+        "x": 580,
+        "y": 386,
+        "w": 55,
+        "h": 63
+      },
+      "visible": true,
+      "opacity": 1,
+      "physicsScale": 0.28
+    },
+    {
+      "id": "brooch_neck_bow",
+      "name": "Black Neck Bow",
+      "nameZh": "领口黑色蝴蝶结",
+      "group": "accessory",
+      "zIndex": 49,
+      "pivot": [
+        575.3,
+        381.7
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/brooch_neck_bow.png",
+      "bounds": {
+        "x": 516,
+        "y": 358,
+        "w": 119,
+        "h": 47
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ear_R",
+      "name": "Right Ear",
+      "nameZh": "右耳",
+      "group": "head",
+      "zIndex": 50,
+      "pivot": [
+        510.4,
+        263.4
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/ear_R.png",
+      "bounds": {
+        "x": 498,
+        "y": 243,
+        "w": 29,
+        "h": 43
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ear_L",
+      "name": "Left Ear",
+      "nameZh": "左耳",
+      "group": "head",
+      "zIndex": 51,
+      "pivot": [
+        640.4,
+        263.2
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/ear_L.png",
+      "bounds": {
+        "x": 625,
+        "y": 243,
+        "w": 29,
+        "h": 43
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "face_base",
+      "name": "Face Base",
+      "nameZh": "纯净苍白脸底",
+      "group": "head",
+      "zIndex": 52,
+      "pivot": [
+        576,
+        336
+      ],
+      "meshCols": 14,
+      "meshRows": 14,
+      "src": "./characters/ame/parts/face_base.png",
+      "bounds": {
+        "x": 498,
+        "y": 126,
+        "w": 156,
+        "h": 198
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "face_chin_shadow",
+      "name": "Chin Contour Shadow",
+      "nameZh": "下颌轮廓柔影",
+      "group": "face",
+      "zIndex": 53,
+      "pivot": [
+        576,
+        336
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/face_chin_shadow.png",
+      "bounds": {
+        "x": 586,
+        "y": 270,
+        "w": 44,
+        "h": 46
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "blush_R",
+      "name": "Cheek Blush R",
+      "nameZh": "右脸颊红晕",
+      "group": "face",
+      "zIndex": 54,
+      "pivot": [
+        540.6,
+        277.9
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/blush_R.png",
+      "bounds": {
+        "x": 518,
+        "y": 261,
+        "w": 46,
+        "h": 35
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "blush_L",
+      "name": "Cheek Blush L",
+      "nameZh": "左脸颊红晕",
+      "group": "face",
+      "zIndex": 55,
+      "pivot": [
+        609.6,
+        278.2
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/blush_L.png",
+      "bounds": {
+        "x": 587,
+        "y": 261,
+        "w": 46,
+        "h": 35
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "nose",
+      "name": "Nose",
+      "nameZh": "鼻尖",
+      "group": "face",
+      "zIndex": 56,
+      "pivot": [
+        575.4,
+        277.8
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/nose.png",
+      "bounds": {
+        "x": 570,
+        "y": 271,
+        "w": 12,
+        "h": 17
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_sclera",
+      "name": "Right Sclera",
+      "nameZh": "右眼白（遮罩）",
+      "group": "face",
+      "zIndex": 57,
+      "pivot": [
+        542.3,
+        254.9
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/eye_R_sclera.png",
+      "bounds": {
+        "x": 521,
+        "y": 242,
+        "w": 40,
+        "h": 29
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_sclera",
+      "name": "Left Sclera",
+      "nameZh": "左眼白（遮罩）",
+      "group": "face",
+      "zIndex": 58,
+      "pivot": [
+        609.3,
+        254.9
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/eye_L_sclera.png",
+      "bounds": {
+        "x": 592,
+        "y": 242,
+        "w": 40,
+        "h": 29
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_iris",
+      "name": "Right Iris Base",
+      "nameZh": "右暗紫灰虹膜",
+      "group": "face",
+      "zIndex": 59,
+      "pivot": [
+        542.3,
+        254.9
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "./characters/ame/parts/eye_R_iris.png",
+      "bounds": {
+        "x": 529,
+        "y": 242,
+        "w": 28,
+        "h": 27
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_iris",
+      "name": "Left Iris Base",
+      "nameZh": "左暗紫灰虹膜",
+      "group": "face",
+      "zIndex": 60,
+      "pivot": [
+        609.3,
+        254.9
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "./characters/ame/parts/eye_L_iris.png",
+      "bounds": {
+        "x": 596,
+        "y": 242,
+        "w": 28,
+        "h": 27
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_iris_glow",
+      "name": "Right Iris Glow",
+      "nameZh": "右虹膜底光",
+      "group": "face",
+      "zIndex": 61,
+      "pivot": [
+        542.3,
+        254.9
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/eye_R_iris_glow.png",
+      "bounds": {
+        "x": 533,
+        "y": 252,
+        "w": 20,
+        "h": 17
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_iris_glow",
+      "name": "Left Iris Glow",
+      "nameZh": "左虹膜底光",
+      "group": "face",
+      "zIndex": 62,
+      "pivot": [
+        609.3,
+        254.9
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/eye_L_iris_glow.png",
+      "bounds": {
+        "x": 600,
+        "y": 256,
+        "w": 19,
+        "h": 13
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_pupil",
+      "name": "Right Pupil",
+      "nameZh": "右瞳孔",
+      "group": "face",
+      "zIndex": 63,
+      "pivot": [
+        542.3,
+        254.9
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/eye_R_pupil.png",
+      "bounds": {
+        "x": 535,
+        "y": 247,
+        "w": 17,
+        "h": 17
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_pupil",
+      "name": "Left Pupil",
+      "nameZh": "左瞳孔",
+      "group": "face",
+      "zIndex": 64,
+      "pivot": [
+        609.3,
+        254.9
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/eye_L_pupil.png",
+      "bounds": {
+        "x": 602,
+        "y": 247,
+        "w": 17,
+        "h": 17
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_highlight_sub",
+      "name": "Right Sub Highlight",
+      "nameZh": "右眼副高光",
+      "group": "face",
+      "zIndex": 65,
+      "pivot": [
+        542.3,
+        254.9
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/eye_R_highlight_sub.png",
+      "bounds": {
+        "x": 536,
+        "y": 248,
+        "w": 10,
+        "h": 10
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_highlight_sub",
+      "name": "Left Sub Highlight",
+      "nameZh": "左眼副高光",
+      "group": "face",
+      "zIndex": 66,
+      "pivot": [
+        609.3,
+        254.9
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/eye_L_highlight_sub.png",
+      "bounds": {
+        "x": 602,
+        "y": 248,
+        "w": 10,
+        "h": 10
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_highlight_main",
+      "name": "Right Main Highlight",
+      "nameZh": "右眼主高光",
+      "group": "face",
+      "zIndex": 67,
+      "pivot": [
+        542.3,
+        254.9
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/eye_R_highlight_main.png",
+      "bounds": {
+        "x": 535,
+        "y": 257,
+        "w": 16,
+        "h": 11
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_highlight_main",
+      "name": "Left Main Highlight",
+      "nameZh": "左眼主高光",
+      "group": "face",
+      "zIndex": 68,
+      "pivot": [
+        609.3,
+        254.9
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/eye_L_highlight_main.png",
+      "bounds": {
+        "x": 602,
+        "y": 257,
+        "w": 15,
+        "h": 11
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_starry",
+      "name": "Right Swirl Eye Overlay",
+      "nameZh": "右ぐるぐる漩涡眼",
+      "group": "face",
+      "zIndex": 69,
+      "pivot": [
+        542.3,
+        254.9
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/eye_R_starry.png",
+      "bounds": {
+        "x": 527,
+        "y": 239,
+        "w": 30,
+        "h": 32
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_starry",
+      "name": "Left Swirl Eye Overlay",
+      "nameZh": "左ぐるぐる漩涡眼",
+      "group": "face",
+      "zIndex": 70,
+      "pivot": [
+        609.3,
+        254.9
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/eye_L_starry.png",
+      "bounds": {
+        "x": 594,
+        "y": 239,
+        "w": 31,
+        "h": 32
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_lashes_lower",
+      "name": "Right Lower Lashes",
+      "nameZh": "右下睫毛与卧蚕",
+      "group": "face",
+      "zIndex": 71,
+      "pivot": [
+        542.3,
+        254.9
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/eye_R_lashes_lower.png",
+      "bounds": {
+        "x": 522,
+        "y": 257,
+        "w": 34,
+        "h": 19
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_lashes_lower",
+      "name": "Left Lower Lashes",
+      "nameZh": "左下睫毛与卧蚕",
+      "group": "face",
+      "zIndex": 72,
+      "pivot": [
+        609.3,
+        254.9
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/eye_L_lashes_lower.png",
+      "bounds": {
+        "x": 596,
+        "y": 257,
+        "w": 35,
+        "h": 19
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_lashes_upper",
+      "name": "Right Upper Lashes",
+      "nameZh": "右上睫毛",
+      "group": "face",
+      "zIndex": 73,
+      "pivot": [
+        542.3,
+        254.9
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/eye_R_lashes_upper.png",
+      "bounds": {
+        "x": 508,
+        "y": 237,
+        "w": 55,
+        "h": 27
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_lashes_upper",
+      "name": "Left Upper Lashes",
+      "nameZh": "左上睫毛（遮眼防透）",
+      "group": "face",
+      "zIndex": 74,
+      "pivot": [
+        609.3,
+        254.9
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/eye_L_lashes_upper.png",
+      "bounds": {
+        "x": 589,
+        "y": 237,
+        "w": 56,
+        "h": 27
+      },
+      "visible": true,
+      "opacity": 1,
+      "overBangs": false
+    },
+    {
+      "id": "eye_R_crease",
+      "name": "Right Eyelid Crease",
+      "nameZh": "右双眼皮线",
+      "group": "face",
+      "zIndex": 75,
+      "pivot": [
+        542.3,
+        254.9
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/eye_R_crease.png",
+      "bounds": {
+        "x": 514,
+        "y": 232,
+        "w": 43,
+        "h": 13
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_crease",
+      "name": "Left Eyelid Crease",
+      "nameZh": "左双眼皮线（遮眼防透）",
+      "group": "face",
+      "zIndex": 76,
+      "pivot": [
+        609.3,
+        254.9
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/eye_L_crease.png",
+      "bounds": {
+        "x": 595,
+        "y": 232,
+        "w": 44,
+        "h": 13
+      },
+      "visible": true,
+      "opacity": 1,
+      "overBangs": false
+    },
+    {
+      "id": "eye_R_closed",
+      "name": "Right Closed Eye",
+      "nameZh": "右困倦闭眼",
+      "group": "face",
+      "zIndex": 77,
+      "pivot": [
+        542.3,
+        254.9
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/eye_R_closed.png",
+      "bounds": {
+        "x": 513,
+        "y": 252,
+        "w": 48,
+        "h": 18
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_closed",
+      "name": "Left Closed Eye",
+      "nameZh": "左困倦闭眼（遮眼防透）",
+      "group": "face",
+      "zIndex": 78,
+      "pivot": [
+        609.3,
+        254.9
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/eye_L_closed.png",
+      "bounds": {
+        "x": 591,
+        "y": 252,
+        "w": 48,
+        "h": 18
+      },
+      "visible": true,
+      "opacity": 1,
+      "overBangs": false
+    },
+    {
+      "id": "face_tears_R",
+      "name": "Right Anime Tears",
+      "nameZh": "右眼泪珠",
+      "group": "face",
+      "zIndex": 79,
+      "pivot": [
+        542.3,
+        254.9
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/face_tears_R.png",
+      "bounds": {
+        "x": 530,
+        "y": 253,
+        "w": 28,
+        "h": 51
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "face_tears_L",
+      "name": "Left Anime Tears",
+      "nameZh": "左眼泪珠",
+      "group": "face",
+      "zIndex": 80,
+      "pivot": [
+        609.3,
+        254.9
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/face_tears_L.png",
+      "bounds": {
+        "x": 592,
+        "y": 254,
+        "w": 30,
+        "h": 49
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_cavity",
+      "name": "Mouth Cavity",
+      "nameZh": "口腔内部（遮罩）",
+      "group": "face",
+      "zIndex": 81,
+      "pivot": [
+        575.6,
+        292.3
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/mouth_cavity.png",
+      "bounds": {
+        "x": 565,
+        "y": 294,
+        "w": 23,
+        "h": 17
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_tongue",
+      "name": "Mouth Tongue",
+      "nameZh": "舌头",
+      "group": "face",
+      "zIndex": 82,
+      "pivot": [
+        575.6,
+        292.3
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/mouth_tongue.png",
+      "bounds": {
+        "x": 567,
+        "y": 299,
+        "w": 19,
+        "h": 12
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "mouth_cavity"
+    },
+    {
+      "id": "mouth_teeth",
+      "name": "Mouth Upper Teeth",
+      "nameZh": "上排牙齿",
+      "group": "face",
+      "zIndex": 83,
+      "pivot": [
+        575.6,
+        292.3
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/ame/parts/mouth_teeth.png",
+      "bounds": {
+        "x": 570,
+        "y": 294,
+        "w": 13,
+        "h": 5
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "mouth_cavity"
+    },
+    {
+      "id": "mouth_lip_open",
+      "name": "Open Lip Line",
+      "nameZh": "张口唇线",
+      "group": "face",
+      "zIndex": 84,
+      "pivot": [
+        575.6,
+        292.3
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/mouth_lip_open.png",
+      "bounds": {
+        "x": 564,
+        "y": 293,
+        "w": 25,
+        "h": 19
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_pout",
+      "name": "Pout O/U Mouth",
+      "nameZh": "O/U 嘟嘴口型",
+      "group": "face",
+      "zIndex": 85,
+      "pivot": [
+        575.6,
+        292.3
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/mouth_pout.png",
+      "bounds": {
+        "x": 542,
+        "y": 264,
+        "w": 68,
+        "h": 43
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_closed",
+      "name": "Closed Neutral Mouth",
+      "nameZh": "中性微抿嘴",
+      "group": "face",
+      "zIndex": 86,
+      "pivot": [
+        575.6,
+        292.3
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/ame/parts/mouth_closed.png",
+      "bounds": {
+        "x": 564,
+        "y": 288,
+        "w": 24,
+        "h": 10
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_corner_shadow",
+      "name": "Lower Lip Shadow",
+      "nameZh": "下唇柔影",
+      "group": "face",
+      "zIndex": 87,
+      "pivot": [
+        575.6,
+        292.3
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/ame/parts/mouth_corner_shadow.png",
+      "bounds": {
+        "x": 568,
+        "y": 291,
+        "w": 17,
+        "h": 7
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "brow_R",
+      "name": "Right Brow",
+      "nameZh": "右眉",
+      "group": "face",
+      "zIndex": 88,
+      "pivot": [
+        536.4,
+        225.9
+      ],
+      "meshCols": 8,
+      "meshRows": 2,
+      "src": "./characters/ame/parts/brow_R.png",
+      "bounds": {
+        "x": 513,
+        "y": 222,
+        "w": 46,
+        "h": 11
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "brow_L",
+      "name": "Left Brow",
+      "nameZh": "左眉（遮眼防透）",
+      "group": "face",
+      "zIndex": 89,
+      "pivot": [
+        614.6,
+        225.8
+      ],
+      "meshCols": 8,
+      "meshRows": 2,
+      "src": "./characters/ame/parts/brow_L.png",
+      "bounds": {
+        "x": 594,
+        "y": 222,
+        "w": 46,
+        "h": 11
+      },
+      "visible": true,
+      "opacity": 1,
+      "overBangs": false
+    },
+    {
+      "id": "hair_side_R_tip",
+      "name": "Side Hair R Tip",
+      "nameZh": "右侧发发梢",
+      "group": "hair",
+      "zIndex": 90,
+      "pivot": [
+        511,
+        151
+      ],
+      "meshCols": 8,
+      "meshRows": 10,
+      "src": "./characters/ame/parts/hair_side_R_tip.png",
+      "bounds": {
+        "x": 489,
+        "y": 227,
+        "w": 58,
+        "h": 111
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_side_R",
+      "name": "Side Hair R Main",
+      "nameZh": "右侧发主缕",
+      "group": "hair",
+      "zIndex": 91,
+      "pivot": [
+        511,
+        151
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/ame/parts/hair_side_R.png",
+      "bounds": {
+        "x": 489,
+        "y": 129,
+        "w": 66,
+        "h": 132
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_side_L_tip",
+      "name": "Side Hair L Tip",
+      "nameZh": "左侧发发梢",
+      "group": "hair",
+      "zIndex": 92,
+      "pivot": [
+        642,
+        132
+      ],
+      "meshCols": 8,
+      "meshRows": 10,
+      "src": "./characters/ame/parts/hair_side_L_tip.png",
+      "bounds": {
+        "x": 599,
+        "y": 227,
+        "w": 65,
+        "h": 125
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_side_L",
+      "name": "Side Hair L Main",
+      "nameZh": "左侧发主缕",
+      "group": "hair",
+      "zIndex": 93,
+      "pivot": [
+        642,
+        132
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/ame/parts/hair_side_L.png",
+      "bounds": {
+        "x": 543,
+        "y": 110,
+        "w": 121,
+        "h": 151
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_bangs",
+      "name": "Mekakure Dark Bangs",
+      "nameZh": "遮眼暗色主刘海",
+      "group": "hair",
+      "zIndex": 94,
+      "pivot": [
+        576,
+        126
+      ],
+      "meshCols": 14,
+      "meshRows": 14,
+      "src": "./characters/ame/parts/hair_bangs.png",
+      "bounds": {
+        "x": 489,
+        "y": 110,
+        "w": 175,
+        "h": 242
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_bangs_R",
+      "name": "Outer Bangs Right",
+      "nameZh": "右侧碎发刘海",
+      "group": "hair",
+      "zIndex": 95,
+      "pivot": [
+        540,
+        132
+      ],
+      "meshCols": 8,
+      "meshRows": 10,
+      "src": "./characters/ame/parts/hair_bangs_R.png",
+      "bounds": {
+        "x": 463,
+        "y": 123,
+        "w": 115,
+        "h": 168
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_bangs_L",
+      "name": "Outer Bangs Left",
+      "nameZh": "左侧碎发刘海",
+      "group": "hair",
+      "zIndex": 96,
+      "pivot": [
+        612,
+        132
+      ],
+      "meshCols": 8,
+      "meshRows": 10,
+      "src": "./characters/ame/parts/hair_bangs_L.png",
+      "bounds": {
+        "x": 574,
+        "y": 126,
+        "w": 110,
+        "h": 164
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_bangs_highlight",
+      "name": "Bangs Dark Sheen",
+      "nameZh": "刘海幽暗发泽",
+      "group": "hair",
+      "zIndex": 97,
+      "pivot": [
+        576,
+        147
+      ],
+      "meshCols": 10,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/hair_bangs_highlight.png",
+      "bounds": {
+        "x": 495,
+        "y": 152,
+        "w": 164,
+        "h": 65
+      },
+      "visible": true,
+      "opacity": 0.35
+    },
+    {
+      "id": "hair_bangs_clip",
+      "name": "Golden X Hairpin",
+      "nameZh": "金色 X 字发夹",
+      "group": "accessory",
+      "zIndex": 98,
+      "pivot": [
+        562.6,
+        216.1
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/hair_bangs_clip.png",
+      "bounds": {
+        "x": 540,
+        "y": 201,
+        "w": 45,
+        "h": 32
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "prop_jine_bubble",
+      "name": "JINE Chat Bubble",
+      "nameZh": "JINE 像素气泡",
+      "group": "accessory",
+      "zIndex": 99,
+      "pivot": [
+        897.6,
+        224.5
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/prop_jine_bubble.png",
+      "bounds": {
+        "x": 759,
+        "y": 148,
+        "w": 282,
+        "h": 180
+      },
+      "visible": false,
+      "opacity": 1,
+      "attach": "head_float"
+    },
+    {
+      "id": "prop_pien_plush",
+      "name": "Black Pien Cat",
+      "nameZh": "黑猫ぴえん玩偶",
+      "group": "accessory",
+      "zIndex": 100,
+      "pivot": [
+        296.4,
+        370.1
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/prop_pien_plush.png",
+      "bounds": {
+        "x": 209,
+        "y": 268,
+        "w": 175,
+        "h": 202
+      },
+      "visible": false,
+      "opacity": 1,
+      "attach": "shoulder_R"
+    },
+    {
+      "id": "prop_stat_gauge",
+      "name": "NSO Status Window",
+      "nameZh": "三项数值状态栏",
+      "group": "accessory",
+      "zIndex": 101,
+      "pivot": [
+        299,
+        987.5
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/prop_stat_gauge.png",
+      "bounds": {
+        "x": 185,
+        "y": 898,
+        "w": 229,
+        "h": 180
+      },
+      "visible": false,
+      "opacity": 1,
+      "attach": "head_float"
+    },
+    {
+      "id": "prop_hand_gamepad_R",
+      "name": "Retro Handheld Console",
+      "nameZh": "糖糖挂件掌机",
+      "group": "accessory",
+      "zIndex": 102,
+      "pivot": [
+        503,
+        379
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/ame/parts/prop_hand_gamepad_R.png",
+      "bounds": {
+        "x": 234,
+        "y": 659,
+        "w": 165,
+        "h": 225
+      },
+      "visible": false,
+      "opacity": 1,
+      "attach": "hand_R"
+    }
+  ]
+}
