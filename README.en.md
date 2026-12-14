@@ -236,30 +236,31 @@ Characters people made with this repo. Names, sources, and thanks: **[创意工�
   <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./docs/workshop/rascal8023.jpg" alt="Seira 360° Rig · @rascal8023" width="23.50%" /></a>
 </p>
 <p align="center">
-  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./docs/workshop/yukidaruma05329.jpg" alt="Dragon Horn Mobile · @yukidaruma05329" width="11.27%" /></a>
-  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./docs/workshop/bv1jjcwzfeqj.jpg" alt="Hand-Retouched OC · 一只星立" width="43.54%" /></a>
-  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./docs/workshop/xiaocaomiao.png" alt="Xiaocaomiao · @cyxc1124" width="39.19%" /></a>
+  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./docs/workshop/yukidaruma05329.jpg" alt="Dragon Horn Mobile · @yukidaruma05329" width="8.14%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./docs/workshop/bv1jjcwzfeqj.jpg" alt="Hand-Retouched OC · 一只星立" width="31.46%" /></a>
+  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./docs/workshop/xiaocaomiao.png" alt="Xiaocaomiao · @cyxc1124" width="28.31%" /></a>
+  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./docs/workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="26.08%" /></a>
 </p>
 <p align="center">
-  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./docs/workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="20.35%" /></a>
-  <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./docs/workshop/bv1fdyczpehb.jpg" alt="Seria the Vampire · 87 Layers · YOUTH_TH" width="24.55%" /></a>
-  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./docs/workshop/bv1zdyczfet5.jpg" alt="Demonbane · Al Azif · Kamishiroアリス" width="24.55%" /></a>
-  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./docs/workshop/bv1n8ywzieyn.jpg" alt="Three-Form Live2D Showcase · 冥花Lotus" width="24.55%" /></a>
+  <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./docs/workshop/bv1fdyczpehb.jpg" alt="Seria the Vampire · 87 Layers · YOUTH_TH" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./docs/workshop/bv1zdyczfet5.jpg" alt="Demonbane · Al Azif · Kamishiroアリス" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./docs/workshop/bv1n8ywzieyn.jpg" alt="Three-Form Live2D Showcase · 冥花Lotus" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./docs/workshop/bv1nzcxzrex7.jpg" alt="Miki Hakimi · Gemini Web · 狸猫戴礼帽" width="23.50%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./docs/workshop/bv1nzcxzrex7.jpg" alt="Miki Hakimi · Gemini Web · 狸猫戴礼帽" width="26.31%" /></a>
-  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./docs/workshop/liuzi226308-ai.jpg" alt="4-Character Pack · @liuzi226308-ai" width="41.37%" /></a>
-  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./docs/workshop/layer-study-48.svg" alt="Saki Ayase · 48-layer study · @zhuiyingzi" width="26.31%" /></a>
+  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./docs/workshop/liuzi226308-ai.jpg" alt="4-Character Pack · @liuzi226308-ai" width="42.56%" /></a>
+  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./docs/workshop/layer-study-48.svg" alt="Saki Ayase · 48-layer study · @zhuiyingzi" width="27.07%" /></a>
+  <a href="https://t.bilibili.com/1280860815074787381"><img src="./docs/workshop/marisa1130-elysia.jpg" alt="Elysia · 42 Layers · marisa1130" width="24.37%" /></a>
 </p>
 <p align="center">
-  <a href="https://t.bilibili.com/1280860815074787381"><img src="./docs/workshop/marisa1130-elysia.jpg" alt="Elysia · 42 Layers · marisa1130" width="25.16%" /></a>
-  <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./docs/workshop/sutiessss-whale.jpg" alt="Little Whale · 50 Parts · @SUTIESSSS" width="15.72%" /></a>
-  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./docs/workshop/saki-beach.jpg" alt="Saki Ayase · Summer beach demo · 小坠的小龙娘" width="27.96%" /></a>
-  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./docs/workshop/kana2581-kisaki.jpg" alt="Kisaki · School uniform (33 layers) · @Kana2581" width="25.16%" /></a>
+  <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./docs/workshop/sutiessss-whale.jpg" alt="Little Whale · 50 Parts · @SUTIESSSS" width="15.96%" /></a>
+  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./docs/workshop/saki-beach.jpg" alt="Saki Ayase · Summer beach demo · 小坠的小龙娘" width="28.38%" /></a>
+  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./docs/workshop/kana2581-kisaki.jpg" alt="Kisaki · School uniform (33 layers) · @Kana2581" width="25.54%" /></a>
+  <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./docs/workshop/shuangxian.jpg" alt="Shuangxian · Silver-haired swordswoman (59 layers) · 流年 (@zhangsan-feng)" width="24.12%" /></a>
 </p>
 
 <details>
-<summary>Works and creators (25)</summary>
+<summary>Works and creators (26)</summary>
 
 <ol>
   <li><a href="https://x.com/YoloEster114/status/2130903344223048012">Tang Naiwa</a> · @YoloEster114</li>
@@ -287,6 +288,7 @@ Characters people made with this repo. Names, sources, and thanks: **[创意工�
   <li><a href="https://x.com/SUTIESSSS/status/2131750677089300694">Little Whale · 50 Parts</a> · @SUTIESSSS</li>
   <li><a href="https://www.bilibili.com/video/BV1RWyAz8ERs/">Saki Ayase · Summer beach demo</a> · 小坠的小龙娘</li>
   <li><a href="https://github.com/Kana2581/kisaki-uniform-live2d">Kisaki · School uniform (33 layers)</a> · @Kana2581</li>
+  <li><a href="https://github.com/zhangsan-feng/shuangxian-live2d">Shuangxian · Silver-haired swordswoman (59 layers)</a> · 流年 (@zhangsan-feng)</li>
 </ol>
 </details>
 <!-- WORKSHOP_GRID_END -->

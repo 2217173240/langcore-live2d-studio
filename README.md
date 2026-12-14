@@ -2,7 +2,7 @@
 
 <p>
   <strong>简体中文</strong> ·
-  <a href="./docs/README.en.md">English</a> ·
+  <a href="./README.en.md">English</a> ·
   <a href="./docs/README.ja.md">日本語</a> ·
   <a href="./docs/README.ko.md">한국어</a>
 </p>
@@ -256,30 +256,31 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
   <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./docs/workshop/rascal8023.jpg" alt="清原星罗 360° · @rascal8023" width="23.50%" /></a>
 </p>
 <p align="center">
-  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./docs/workshop/yukidaruma05329.jpg" alt="龙角修女（移动端） · @yukidaruma05329" width="11.27%" /></a>
-  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./docs/workshop/bv1jjcwzfeqj.jpg" alt="手绘精修 OC · 一只星立" width="43.54%" /></a>
-  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./docs/workshop/xiaocaomiao.png" alt="小草喵 · @cyxc1124" width="39.19%" /></a>
+  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./docs/workshop/yukidaruma05329.jpg" alt="龙角修女（移动端） · @yukidaruma05329" width="8.14%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./docs/workshop/bv1jjcwzfeqj.jpg" alt="手绘精修 OC · 一只星立" width="31.46%" /></a>
+  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./docs/workshop/xiaocaomiao.png" alt="小草喵 · @cyxc1124" width="28.31%" /></a>
+  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./docs/workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="26.08%" /></a>
 </p>
 <p align="center">
-  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./docs/workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="20.35%" /></a>
-  <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./docs/workshop/bv1fdyczpehb.jpg" alt="吸血鬼小姐 Seria · 87 层 · YOUTH_TH" width="24.55%" /></a>
-  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./docs/workshop/bv1zdyczfet5.jpg" alt="斩魔大圣 · 艾尔・阿吉芙 · Kamishiroアリス" width="24.55%" /></a>
-  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./docs/workshop/bv1n8ywzieyn.jpg" alt="艾比希斯 · 三形态切换 · 冥花Lotus" width="24.55%" /></a>
+  <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./docs/workshop/bv1fdyczpehb.jpg" alt="吸血鬼小姐 Seria · 87 层 · YOUTH_TH" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./docs/workshop/bv1zdyczfet5.jpg" alt="斩魔大圣 · 艾尔・阿吉芙 · Kamishiroアリス" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./docs/workshop/bv1n8ywzieyn.jpg" alt="艾比希斯 · 三形态切换 · 冥花Lotus" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./docs/workshop/bv1nzcxzrex7.jpg" alt="米基哈基米 · Gemini 网页版 · 狸猫戴礼帽" width="23.50%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./docs/workshop/bv1nzcxzrex7.jpg" alt="米基哈基米 · Gemini 网页版 · 狸猫戴礼帽" width="26.31%" /></a>
-  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./docs/workshop/liuzi226308-ai.jpg" alt="四角色精选包 · @liuzi226308-ai" width="41.37%" /></a>
-  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./docs/workshop/layer-study-48.svg" alt="绫濑沙季 · 48 层拆件记录 · @zhuiyingzi" width="26.31%" /></a>
+  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./docs/workshop/liuzi226308-ai.jpg" alt="四角色精选包 · @liuzi226308-ai" width="42.56%" /></a>
+  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./docs/workshop/layer-study-48.svg" alt="绫濑沙季 · 48 层拆件记录 · @zhuiyingzi" width="27.07%" /></a>
+  <a href="https://t.bilibili.com/1280860815074787381"><img src="./docs/workshop/marisa1130-elysia.jpg" alt="爱莉希雅 · 42 层 · marisa1130" width="24.37%" /></a>
 </p>
 <p align="center">
-  <a href="https://t.bilibili.com/1280860815074787381"><img src="./docs/workshop/marisa1130-elysia.jpg" alt="爱莉希雅 · 42 层 · marisa1130" width="25.16%" /></a>
-  <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./docs/workshop/sutiessss-whale.jpg" alt="小鲸鱼 · 50 个部件 · @SUTIESSSS" width="15.72%" /></a>
-  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./docs/workshop/saki-beach.jpg" alt="绫濑沙季 · 盛夏海滩演示 · 小坠的小龙娘" width="27.96%" /></a>
-  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./docs/workshop/kana2581-kisaki.jpg" alt="Kisaki · 制服（33 层） · @Kana2581" width="25.16%" /></a>
+  <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./docs/workshop/sutiessss-whale.jpg" alt="小鲸鱼 · 50 个部件 · @SUTIESSSS" width="15.96%" /></a>
+  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./docs/workshop/saki-beach.jpg" alt="绫濑沙季 · 盛夏海滩演示 · 小坠的小龙娘" width="28.38%" /></a>
+  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./docs/workshop/kana2581-kisaki.jpg" alt="Kisaki · 制服（33 层） · @Kana2581" width="25.54%" /></a>
+  <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./docs/workshop/shuangxian.jpg" alt="霜弦 · 银发女剑士（59 层） · 流年 (@zhangsan-feng)" width="24.12%" /></a>
 </p>
 
 <details>
-<summary>作品与创作者 (25)</summary>
+<summary>作品与创作者 (26)</summary>
 
 <ol>
   <li><a href="https://x.com/YoloEster114/status/2130903344223048012">唐奶蛙</a> · @YoloEster114</li>
@@ -307,6 +308,7 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
   <li><a href="https://x.com/SUTIESSSS/status/2131750677089300694">小鲸鱼 · 50 个部件</a> · @SUTIESSSS</li>
   <li><a href="https://www.bilibili.com/video/BV1RWyAz8ERs/">绫濑沙季 · 盛夏海滩演示</a> · 小坠的小龙娘</li>
   <li><a href="https://github.com/Kana2581/kisaki-uniform-live2d">Kisaki · 制服（33 层）</a> · @Kana2581</li>
+  <li><a href="https://github.com/zhangsan-feng/shuangxian-live2d">霜弦 · 银发女剑士（59 层）</a> · 流年 (@zhangsan-feng)</li>
 </ol>
 </details>
 <!-- WORKSHOP_GRID_END -->

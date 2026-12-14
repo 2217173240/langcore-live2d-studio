@@ -384,5 +384,21 @@
       "ja": "キサキ・制服（33レイヤー）",
       "ko": "키사키 · 교복 (33개 레이어)"
     }
+  },
+  {
+    "id": "shuangxian",
+    "platform": "github",
+    "cover": "shuangxian.jpg",
+    "coverRatio": 1.511111111111111,
+    "href": "https://github.com/zhangsan-feng/shuangxian-live2d",
+    "author": "流年 (@zhangsan-feng)",
+    "date": "2026-12-14",
+    "title": {
+      "zh-CN": "霜弦 · 银发女剑士（59 层）",
+      "zh-TW": "霜弦 · 銀髮女劍士（59 層）",
+      "en": "Shuangxian · Silver-haired swordswoman (59 layers)",
+      "ja": "霜弦・銀髪の女剣士（59レイヤー）",
+      "ko": "霜弦 · 은발의 여검사 (59개 레이어)"
+    }
   }
 ]
