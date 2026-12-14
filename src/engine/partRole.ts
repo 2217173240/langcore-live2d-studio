@@ -22,7 +22,7 @@ export const PartRole = {
   HIP_POUCH: 6,
   WAIST_RIBBON: 7,
   RIBBON: 8,
-  WHALE_TAIL: 9,
+  TAIL: 9,
   ARM_LIMB: 10,
   LOWER_BODY: 11,
   CHEST_ACCESSORY: 12,
@@ -71,6 +71,22 @@ export const PartRole = {
 
 export type PartRole = (typeof PartRole)[keyof typeof PartRole];
 
+/**
+ * Backward-compatibility aliases retained solely for existing bundled character packs.
+ * Do not add new character-specific aliases here; express new behavior declaratively in `rig.json`.
+ */
+const LEGACY_TAIL_PREFIXES = ['whale_tail'] as const;
+const LEGACY_PROP_HAND_TOKENS = ['rice', 'basin'] as const;
+
+/** True for canonical `tail` / `tail_*` parts and legacy tail aliases. */
+export function isTailPartId(id: string): boolean {
+  return (
+    id === 'tail' ||
+    id.startsWith('tail_') ||
+    LEGACY_TAIL_PREFIXES.some((prefix) => id.startsWith(prefix))
+  );
+}
+
 function detectSideSign(id: string): number {
   if (/(?:^|_)L(?:_|\d|$)/.test(id)) return 1;
   if (/(?:^|_)R(?:_|\d|$)/.test(id)) return -1;
@@ -90,7 +106,7 @@ export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group'>): {
     if (id.includes('hat') || id.includes('helmet')) {
       return { role: PartRole.PROP_HEAD, sideSign: 0, isExactId: true };
     }
-    if (id.includes('rice') || id.includes('basin') || id.includes('hand')) {
+    if (id.includes('hand') || LEGACY_PROP_HAND_TOKENS.some((tok) => id.includes(tok))) {
       return { role: PartRole.PROP_HAND, sideSign, isExactId: false };
     }
     return { role: PartRole.PROP_FLOAT, sideSign, isExactId: false };
@@ -228,7 +244,7 @@ export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group'>): {
     return { role: PartRole.BLUSH, sideSign, isExactId: id === 'blush' };
   }
 
-  // 4. Head Accessories, Cyber Cat Ears & Dafeiyu Head Fins
+  // 4. Head Accessories & Articulated Head Ears/Fins
   if (id.startsWith('cat_ear_L') || id.startsWith('cat_ear_R')) {
     sideSign = id.startsWith('cat_ear_L') ? 1 : -1;
     return { role: PartRole.CAT_EAR, sideSign, isExactId: id === 'cat_ear_L' || id === 'cat_ear_R' };
@@ -303,12 +319,16 @@ export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group'>): {
     return { role: PartRole.AHOGE, sideSign, isExactId: id === 'ahoge' };
   }
 
-  // 6. 5-Segment + Glow Whale Tail
-  if (id.startsWith('whale_tail')) {
+  // 6. Articulated Tail (canonical `tail` / `tail_*` + legacy `whale_tail*` alias)
+  if (isTailPartId(id)) {
     return {
-      role: PartRole.WHALE_TAIL,
+      role: PartRole.TAIL,
       sideSign,
-      isExactId: id === 'whale_tail' || id === 'whale_tail_base',
+      isExactId:
+        id === 'tail' ||
+        id === 'tail_base' ||
+        id === 'whale_tail' ||
+        id === 'whale_tail_base',
     };
   }
 
