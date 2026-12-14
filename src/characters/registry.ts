@@ -4,9 +4,11 @@ import type {
   CharacterPack,
   CharacterPackCopy,
   CharacterPropSpec,
+  CharacterTransformSpec,
   PackLocale,
   PropAttachAnchor,
 } from './types';
+import type { ExpressionPreset, ParamValues } from '../types/live2d';
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -65,7 +67,62 @@ function parsePropSpec(raw: unknown, field: string): CharacterPropSpec {
     }
   }
   const keywords = typeof raw.keywords === 'string' ? raw.keywords : id;
-  return { id, icon, attach: attachRaw, label, keywords };
+  const hidesParts = Array.isArray(raw.hidesParts)
+    ? raw.hidesParts.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+    : undefined;
+  return {
+    id,
+    icon,
+    attach: attachRaw,
+    label,
+    keywords,
+    ...(hidesParts && hidesParts.length > 0 ? { hidesParts } : {}),
+  };
+}
+
+function parseTransformSpec(raw: unknown, field: string): CharacterTransformSpec {
+  if (!isRecord(raw)) throw new Error(`Invalid transform spec "${field}"`);
+  const target = asNonEmptyString(raw.target, `${field}.target`);
+  const icon = typeof raw.icon === 'string' && raw.icon.trim() ? raw.icon : '✨';
+  if (!isRecord(raw.label)) throw new Error(`Missing transform label in ${field}`);
+  const label: Partial<Record<PackLocale, string>> & { 'zh-CN': string; en: string } = {
+    'zh-CN': asNonEmptyString(raw.label['zh-CN'], `${field}.label.zh-CN`),
+    en: asNonEmptyString(raw.label.en, `${field}.label.en`),
+  };
+  for (const loc of ['zh-TW', 'ja', 'ko'] as const) {
+    if (typeof raw.label[loc] === 'string' && raw.label[loc].trim().length > 0) {
+      label[loc] = raw.label[loc];
+    }
+  }
+  const keywords = typeof raw.keywords === 'string' ? raw.keywords : target;
+  const accent = typeof raw.accent === 'string' && raw.accent.trim() ? raw.accent : undefined;
+  return { target, icon, label, keywords, accent };
+}
+
+function parseExpressionSpec(raw: unknown, field: string): ExpressionPreset {
+  if (!isRecord(raw)) throw new Error(`Invalid expression spec "${field}"`);
+  const id = asNonEmptyString(raw.id, `${field}.id`);
+  const name = asNonEmptyString(raw.name, `${field}.name`);
+  const nameZh = typeof raw.nameZh === 'string' && raw.nameZh.trim() ? raw.nameZh : name;
+  const accent = typeof raw.accent === 'string' && raw.accent.trim() ? raw.accent : '#EC4899';
+  const description = typeof raw.description === 'string' ? raw.description : nameZh;
+  const params: Partial<ParamValues> = {};
+  if (isRecord(raw.params)) {
+    for (const [k, v] of Object.entries(raw.params)) {
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        (params as Record<string, number>)[k] = v;
+      }
+    }
+  }
+  let partVisibility: Record<string, boolean> | undefined;
+  if (isRecord(raw.partVisibility)) {
+    partVisibility = {};
+    for (const [k, v] of Object.entries(raw.partVisibility)) {
+      if (typeof v === 'boolean') partVisibility[k] = v;
+    }
+  }
+  const keywords = typeof raw.keywords === 'string' ? raw.keywords : undefined;
+  return { id, name, nameZh, accent, description, params, partVisibility, keywords };
 }
 
 function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
@@ -154,6 +211,11 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
   const props: CharacterPropSpec[] = Array.isArray(raw.props)
     ? raw.props.map((item, idx) => parsePropSpec(item, `${sourcePath}.props[${idx}]`))
     : [];
+  const transform =
+    raw.transform !== undefined ? parseTransformSpec(raw.transform, `${sourcePath}.transform`) : undefined;
+  const expressions: ExpressionPreset[] | undefined = Array.isArray(raw.expressions)
+    ? raw.expressions.map((item, idx) => parseExpressionSpec(item, `${sourcePath}.expressions[${idx}]`))
+    : undefined;
 
   return {
     schema: 1,
@@ -174,6 +236,8 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
       ...(mouthLine ? { mouthLine } : {}),
     },
     props,
+    transform,
+    expressions,
     license,
     i18n,
   };
@@ -296,4 +360,11 @@ export function resolvePackCopy(pack: CharacterPack, locale: PackLocale): Charac
 
 export function resolvePropLabel(prop: CharacterPropSpec, locale: PackLocale): string {
   return prop.label[locale] ?? prop.label.en ?? prop.label['zh-CN'];
+}
+
+export function resolveTransformLabel(
+  transform: CharacterTransformSpec,
+  locale: PackLocale
+): string {
+  return transform.label[locale] ?? transform.label.en ?? transform.label['zh-CN'];
 }

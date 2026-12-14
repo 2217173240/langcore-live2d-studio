@@ -1,0 +1,2489 @@
+{
+  "schema": 2,
+  "modelName": "kangel-omgkawaiiangel-101-native-rgba",
+  "version": "1.0.0",
+  "headPivot": [
+    576,
+    333
+  ],
+  "neckPivot": [
+    576,
+    363
+  ],
+  "eyeLCenter": [
+    613.5,
+    236.1
+  ],
+  "eyeRCenter": [
+    537.3,
+    236.2
+  ],
+  "mouthCenter": [
+    575.4,
+    288.4
+  ],
+  "bust": false,
+  "canvasWidth": 1152,
+  "canvasHeight": 1536,
+  "parts": [
+    {
+      "id": "back_hair",
+      "name": "Back Hair Cap",
+      "nameZh": "内层后发底帽",
+      "group": "hair",
+      "zIndex": 0,
+      "pivot": [
+        576,
+        157
+      ],
+      "meshCols": 16,
+      "meshRows": 14,
+      "src": "./characters/kangel/parts/back_hair.png",
+      "bounds": {
+        "x": 475,
+        "y": 89,
+        "w": 201,
+        "h": 231
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_back_nape_shadow",
+      "name": "Back Hair Nape Shadow",
+      "nameZh": "后颈发影",
+      "group": "hair",
+      "zIndex": 1,
+      "pivot": [
+        576,
+        207
+      ],
+      "meshCols": 12,
+      "meshRows": 10,
+      "src": "./characters/kangel/parts/hair_back_nape_shadow.png",
+      "bounds": {
+        "x": 481,
+        "y": 227,
+        "w": 191,
+        "h": 93
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "twintail_R_pink_lower",
+      "name": "Twintail R Pink Helix",
+      "nameZh": "右螺旋双马尾·粉底层",
+      "group": "hair",
+      "zIndex": 2,
+      "pivot": [
+        487,
+        165
+      ],
+      "meshCols": 10,
+      "meshRows": 32,
+      "src": "./characters/kangel/parts/twintail_R_pink_lower.png",
+      "bounds": {
+        "x": 153,
+        "y": 81,
+        "w": 345,
+        "h": 1099
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "twintail_R_cyan_lower",
+      "name": "Twintail R Cyan Helix",
+      "nameZh": "右螺旋双马尾·青底层",
+      "group": "hair",
+      "zIndex": 3,
+      "pivot": [
+        487,
+        165
+      ],
+      "meshCols": 10,
+      "meshRows": 32,
+      "src": "./characters/kangel/parts/twintail_R_cyan_lower.png",
+      "bounds": {
+        "x": 147,
+        "y": 106,
+        "w": 343,
+        "h": 1062
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "twintail_R_pink_upper",
+      "name": "Twintail R Pink Cross",
+      "nameZh": "右螺旋双马尾·粉前景交错",
+      "group": "hair",
+      "zIndex": 4,
+      "pivot": [
+        487,
+        165
+      ],
+      "meshCols": 10,
+      "meshRows": 32,
+      "src": "./characters/kangel/parts/twintail_R_pink_upper.png",
+      "bounds": {
+        "x": 228,
+        "y": 101,
+        "w": 267,
+        "h": 920
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "twintail_R_cyan_upper",
+      "name": "Twintail R Cyan Cross",
+      "nameZh": "右螺旋双马尾·青前景交错",
+      "group": "hair",
+      "zIndex": 5,
+      "pivot": [
+        487,
+        165
+      ],
+      "meshCols": 10,
+      "meshRows": 32,
+      "src": "./characters/kangel/parts/twintail_R_cyan_upper.png",
+      "bounds": {
+        "x": 228,
+        "y": 106,
+        "w": 260,
+        "h": 915
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "twintail_R_loop_upper",
+      "name": "Twintail R High Loop",
+      "nameZh": "右马尾顶部发环",
+      "group": "hair",
+      "zIndex": 6,
+      "pivot": [
+        487,
+        165
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/twintail_R_loop_upper.png",
+      "bounds": {
+        "x": 390,
+        "y": 81,
+        "w": 108,
+        "h": 166
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "twintail_L_pink_lower",
+      "name": "Twintail L Pink Helix",
+      "nameZh": "左螺旋双马尾·粉底层",
+      "group": "hair",
+      "zIndex": 7,
+      "pivot": [
+        665,
+        165
+      ],
+      "meshCols": 10,
+      "meshRows": 32,
+      "src": "./characters/kangel/parts/twintail_L_pink_lower.png",
+      "bounds": {
+        "x": 653,
+        "y": 81,
+        "w": 338,
+        "h": 1099
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "twintail_L_cyan_lower",
+      "name": "Twintail L Cyan Helix",
+      "nameZh": "左螺旋双马尾·青底层",
+      "group": "hair",
+      "zIndex": 8,
+      "pivot": [
+        665,
+        165
+      ],
+      "meshCols": 10,
+      "meshRows": 32,
+      "src": "./characters/kangel/parts/twintail_L_cyan_lower.png",
+      "bounds": {
+        "x": 663,
+        "y": 106,
+        "w": 342,
+        "h": 1062
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "twintail_L_pink_upper",
+      "name": "Twintail L Pink Cross",
+      "nameZh": "左螺旋双马尾·粉前景交错",
+      "group": "hair",
+      "zIndex": 9,
+      "pivot": [
+        665,
+        165
+      ],
+      "meshCols": 10,
+      "meshRows": 32,
+      "src": "./characters/kangel/parts/twintail_L_pink_upper.png",
+      "bounds": {
+        "x": 656,
+        "y": 101,
+        "w": 268,
+        "h": 920
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "twintail_L_cyan_upper",
+      "name": "Twintail L Cyan Cross",
+      "nameZh": "左螺旋双马尾·青前景交错",
+      "group": "hair",
+      "zIndex": 10,
+      "pivot": [
+        665,
+        165
+      ],
+      "meshCols": 10,
+      "meshRows": 32,
+      "src": "./characters/kangel/parts/twintail_L_cyan_upper.png",
+      "bounds": {
+        "x": 663,
+        "y": 106,
+        "w": 261,
+        "h": 914
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "twintail_L_loop_upper",
+      "name": "Twintail L High Loop",
+      "nameZh": "左马尾顶部发环",
+      "group": "hair",
+      "zIndex": 11,
+      "pivot": [
+        665,
+        165
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/twintail_L_loop_upper.png",
+      "bounds": {
+        "x": 654,
+        "y": 81,
+        "w": 107,
+        "h": 159
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "skirt_back",
+      "name": "Skirt Back Lining",
+      "nameZh": "百褶裙后里层",
+      "group": "body",
+      "zIndex": 12,
+      "pivot": [
+        576,
+        599
+      ],
+      "meshCols": 12,
+      "meshRows": 10,
+      "src": "./characters/kangel/parts/skirt_back.png",
+      "bounds": {
+        "x": 419,
+        "y": 671,
+        "w": 313,
+        "h": 129
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "leg_R_thigh",
+      "name": "Right Thigh",
+      "nameZh": "右大腿",
+      "group": "body",
+      "zIndex": 13,
+      "pivot": [
+        534,
+        796
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/leg_R_thigh.png",
+      "bounds": {
+        "x": 451,
+        "y": 680,
+        "w": 123,
+        "h": 360
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "leg_L_thigh",
+      "name": "Left Thigh",
+      "nameZh": "左大腿",
+      "group": "body",
+      "zIndex": 14,
+      "pivot": [
+        618,
+        796
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/leg_L_thigh.png",
+      "bounds": {
+        "x": 578,
+        "y": 680,
+        "w": 123,
+        "h": 360
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "leg_R_calf",
+      "name": "Right Calf",
+      "nameZh": "右小腿",
+      "group": "body",
+      "zIndex": 15,
+      "pivot": [
+        530,
+        1026
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/leg_R_calf.png",
+      "bounds": {
+        "x": 455,
+        "y": 1010,
+        "w": 99,
+        "h": 457
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "leg_L_calf",
+      "name": "Left Calf",
+      "nameZh": "左小腿",
+      "group": "body",
+      "zIndex": 16,
+      "pivot": [
+        622,
+        1026
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/leg_L_calf.png",
+      "bounds": {
+        "x": 598,
+        "y": 1010,
+        "w": 100,
+        "h": 457
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "leg_L_heart_pink",
+      "name": "Shin Heart Pink",
+      "nameZh": "左小腿粉爱心贴纸",
+      "group": "accessory",
+      "zIndex": 17,
+      "pivot": [
+        679.9,
+        1115.7
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/leg_L_heart_pink.png",
+      "bounds": {
+        "x": 664,
+        "y": 1098,
+        "w": 31,
+        "h": 36
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "leg_L_heart_cyan",
+      "name": "Shin Heart Cyan",
+      "nameZh": "左小腿青爱心贴纸",
+      "group": "accessory",
+      "zIndex": 18,
+      "pivot": [
+        669.7,
+        1167.5
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/leg_L_heart_cyan.png",
+      "bounds": {
+        "x": 652,
+        "y": 1153,
+        "w": 36,
+        "h": 33
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "leg_L_heart_yellow",
+      "name": "Shin Heart Yellow",
+      "nameZh": "左小腿黄爱心贴纸",
+      "group": "accessory",
+      "zIndex": 19,
+      "pivot": [
+        683.6,
+        1210.2
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/leg_L_heart_yellow.png",
+      "bounds": {
+        "x": 672,
+        "y": 1195,
+        "w": 23,
+        "h": 34
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "shoe_R_straps",
+      "name": "Ankle Straps R",
+      "nameZh": "右脚踝双扣带",
+      "group": "accessory",
+      "zIndex": 20,
+      "pivot": [
+        483.8,
+        1302.5
+      ],
+      "meshCols": 6,
+      "meshRows": 8,
+      "src": "./characters/kangel/parts/shoe_R_straps.png",
+      "bounds": {
+        "x": 450,
+        "y": 1267,
+        "w": 68,
+        "h": 72
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "shoe_L_straps",
+      "name": "Ankle Straps L",
+      "nameZh": "左脚踝双扣带",
+      "group": "accessory",
+      "zIndex": 21,
+      "pivot": [
+        667.6,
+        1302.5
+      ],
+      "meshCols": 6,
+      "meshRows": 8,
+      "src": "./characters/kangel/parts/shoe_L_straps.png",
+      "bounds": {
+        "x": 634,
+        "y": 1266,
+        "w": 68,
+        "h": 73
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "shoe_R",
+      "name": "Platform Shoe R",
+      "nameZh": "右全息厚底鞋",
+      "group": "body",
+      "zIndex": 22,
+      "pivot": [
+        487.6,
+        1459.9
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "./characters/kangel/parts/shoe_R.png",
+      "bounds": {
+        "x": 449,
+        "y": 1365,
+        "w": 79,
+        "h": 160
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "shoe_L",
+      "name": "Platform Shoe L",
+      "nameZh": "左全息厚底鞋",
+      "group": "body",
+      "zIndex": 23,
+      "pivot": [
+        663.9,
+        1460
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "./characters/kangel/parts/shoe_L.png",
+      "bounds": {
+        "x": 624,
+        "y": 1365,
+        "w": 80,
+        "h": 160
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "arm_R",
+      "name": "Right Upper Sleeve",
+      "nameZh": "右上臂袖",
+      "group": "body",
+      "zIndex": 24,
+      "pivot": [
+        480,
+        394
+      ],
+      "meshCols": 10,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/arm_R.png",
+      "bounds": {
+        "x": 394,
+        "y": 358,
+        "w": 116,
+        "h": 194
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hand_R",
+      "name": "Right Hand",
+      "nameZh": "右手",
+      "group": "body",
+      "zIndex": 25,
+      "pivot": [
+        480,
+        394
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "./characters/kangel/parts/hand_R.png",
+      "bounds": {
+        "x": 271,
+        "y": 706,
+        "w": 112,
+        "h": 118
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hand_R_nails",
+      "name": "Right Pastel Nails",
+      "nameZh": "右手马卡龙美甲",
+      "group": "accessory",
+      "zIndex": 26,
+      "pivot": [
+        480,
+        394
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/hand_R_nails.png",
+      "bounds": {
+        "x": 272,
+        "y": 792,
+        "w": 76,
+        "h": 31
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "prop_hand_smartphone_R",
+      "name": "Heart Streaming Phone",
+      "nameZh": "爱心直播手机",
+      "group": "accessory",
+      "zIndex": 27,
+      "pivot": [
+        480,
+        394
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/prop_hand_smartphone_R.png",
+      "bounds": {
+        "x": 236,
+        "y": 715,
+        "w": 153,
+        "h": 198
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "sleeve_R_forearm",
+      "name": "Right Forearm Sleeve",
+      "nameZh": "右前臂泡泡袖",
+      "group": "body",
+      "zIndex": 28,
+      "pivot": [
+        480,
+        394
+      ],
+      "meshCols": 10,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/sleeve_R_forearm.png",
+      "bounds": {
+        "x": 330,
+        "y": 518,
+        "w": 157,
+        "h": 211
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "sleeve_R_cuff",
+      "name": "Right Sailor Cuff",
+      "nameZh": "右条纹袖口",
+      "group": "body",
+      "zIndex": 29,
+      "pivot": [
+        480,
+        394
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/sleeve_R_cuff.png",
+      "bounds": {
+        "x": 318,
+        "y": 694,
+        "w": 77,
+        "h": 70
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "arm_L",
+      "name": "Left Upper Sleeve",
+      "nameZh": "左上臂袖",
+      "group": "body",
+      "zIndex": 30,
+      "pivot": [
+        672,
+        394
+      ],
+      "meshCols": 10,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/arm_L.png",
+      "bounds": {
+        "x": 642,
+        "y": 358,
+        "w": 116,
+        "h": 193
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hand_L",
+      "name": "Left Hand",
+      "nameZh": "左手",
+      "group": "body",
+      "zIndex": 31,
+      "pivot": [
+        672,
+        394
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "./characters/kangel/parts/hand_L.png",
+      "bounds": {
+        "x": 786,
+        "y": 737,
+        "w": 95,
+        "h": 87
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hand_L_nails",
+      "name": "Left Pastel Nails",
+      "nameZh": "左手马卡龙美甲",
+      "group": "accessory",
+      "zIndex": 32,
+      "pivot": [
+        672,
+        394
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/hand_L_nails.png",
+      "bounds": {
+        "x": 805,
+        "y": 795,
+        "w": 76,
+        "h": 28
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "sleeve_L_forearm",
+      "name": "Left Forearm Sleeve",
+      "nameZh": "左前臂泡泡袖",
+      "group": "body",
+      "zIndex": 33,
+      "pivot": [
+        672,
+        394
+      ],
+      "meshCols": 10,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/sleeve_L_forearm.png",
+      "bounds": {
+        "x": 665,
+        "y": 517,
+        "w": 157,
+        "h": 211
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "sleeve_L_cuff",
+      "name": "Left Sailor Cuff",
+      "nameZh": "左条纹袖口",
+      "group": "body",
+      "zIndex": 34,
+      "pivot": [
+        672,
+        394
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/sleeve_L_cuff.png",
+      "bounds": {
+        "x": 757,
+        "y": 693,
+        "w": 76,
+        "h": 71
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "collar_back",
+      "name": "Sailor Collar Back",
+      "nameZh": "水手领后里衬",
+      "group": "body",
+      "zIndex": 35,
+      "pivot": [
+        576,
+        363
+      ],
+      "meshCols": 10,
+      "meshRows": 8,
+      "src": "./characters/kangel/parts/collar_back.png",
+      "bounds": {
+        "x": 520,
+        "y": 327,
+        "w": 112,
+        "h": 42
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "body_inner",
+      "name": "Neck & Inner Torso",
+      "nameZh": "延伸颈与内搭躯干",
+      "group": "body",
+      "zIndex": 36,
+      "pivot": [
+        576,
+        363
+      ],
+      "meshCols": 16,
+      "meshRows": 36,
+      "src": "./characters/kangel/parts/body_inner.png",
+      "bounds": {
+        "x": 536,
+        "y": 293,
+        "w": 80,
+        "h": 170
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "neck_shadow",
+      "name": "Neck Cast Shadow",
+      "nameZh": "下颌颈部阴影",
+      "group": "body",
+      "zIndex": 37,
+      "pivot": [
+        576,
+        363
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/neck_shadow.png",
+      "bounds": {
+        "x": 544,
+        "y": 303,
+        "w": 65,
+        "h": 55
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "body_inner"
+    },
+    {
+      "id": "skirt_pleated",
+      "name": "Pleated Skirt Base",
+      "nameZh": "全息百褶裙基底",
+      "group": "body",
+      "zIndex": 38,
+      "pivot": [
+        576,
+        599
+      ],
+      "meshCols": 16,
+      "meshRows": 14,
+      "src": "./characters/kangel/parts/skirt_pleated.png",
+      "bounds": {
+        "x": 419,
+        "y": 589,
+        "w": 313,
+        "h": 229
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "skirt_panel_R",
+      "name": "Skirt Pleats Right",
+      "nameZh": "百褶裙右侧褶片",
+      "group": "body",
+      "zIndex": 39,
+      "pivot": [
+        576,
+        599
+      ],
+      "meshCols": 10,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/skirt_panel_R.png",
+      "bounds": {
+        "x": 419,
+        "y": 589,
+        "w": 147,
+        "h": 228
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "skirt_panel_C",
+      "name": "Skirt Pleats Center",
+      "nameZh": "百褶裙中前褶片",
+      "group": "body",
+      "zIndex": 40,
+      "pivot": [
+        576,
+        599
+      ],
+      "meshCols": 10,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/skirt_panel_C.png",
+      "bounds": {
+        "x": 504,
+        "y": 594,
+        "w": 152,
+        "h": 224
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "skirt_panel_L",
+      "name": "Skirt Pleats Left",
+      "nameZh": "百褶裙左侧褶片",
+      "group": "body",
+      "zIndex": 41,
+      "pivot": [
+        576,
+        599
+      ],
+      "meshCols": 10,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/skirt_panel_L.png",
+      "bounds": {
+        "x": 589,
+        "y": 589,
+        "w": 143,
+        "h": 224
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "skirt_stripe_trim",
+      "name": "Skirt Hem Stripe",
+      "nameZh": "裙摆暗灰边条",
+      "group": "body",
+      "zIndex": 42,
+      "pivot": [
+        576,
+        599
+      ],
+      "meshCols": 14,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/skirt_stripe_trim.png",
+      "bounds": {
+        "x": 424,
+        "y": 754,
+        "w": 303,
+        "h": 49
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "jacket_torso",
+      "name": "Iridescent Sailor Blouse",
+      "nameZh": "全息水手服上衣与斜拉链",
+      "group": "body",
+      "zIndex": 43,
+      "pivot": [
+        576,
+        363
+      ],
+      "meshCols": 14,
+      "meshRows": 14,
+      "src": "./characters/kangel/parts/jacket_torso.png",
+      "bounds": {
+        "x": 428,
+        "y": 331,
+        "w": 297,
+        "h": 365
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "collar_front_R",
+      "name": "Sailor Collar Right",
+      "nameZh": "水手领右前片",
+      "group": "body",
+      "zIndex": 44,
+      "pivot": [
+        540,
+        355
+      ],
+      "meshCols": 10,
+      "meshRows": 10,
+      "src": "./characters/kangel/parts/collar_front_R.png",
+      "bounds": {
+        "x": 463,
+        "y": 327,
+        "w": 121,
+        "h": 137
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "collar_front_L",
+      "name": "Sailor Collar Left",
+      "nameZh": "水手领左前片",
+      "group": "body",
+      "zIndex": 45,
+      "pivot": [
+        612,
+        355
+      ],
+      "meshCols": 10,
+      "meshRows": 10,
+      "src": "./characters/kangel/parts/collar_front_L.png",
+      "bounds": {
+        "x": 568,
+        "y": 327,
+        "w": 121,
+        "h": 137
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ribbon_zip_pull",
+      "name": "Heart Zipper Pull",
+      "nameZh": "银色爱心拉链头",
+      "group": "accessory",
+      "zIndex": 46,
+      "pivot": [
+        488,
+        681
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/ribbon_zip_pull.png",
+      "bounds": {
+        "x": 475,
+        "y": 677,
+        "w": 27,
+        "h": 32
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ribbon_bow_tail_R",
+      "name": "Chest Bow Tail R",
+      "nameZh": "胸结右飘带",
+      "group": "accessory",
+      "zIndex": 47,
+      "pivot": [
+        575.6,
+        472.2
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/ribbon_bow_tail_R.png",
+      "bounds": {
+        "x": 489,
+        "y": 462,
+        "w": 83,
+        "h": 107
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ribbon_bow_tail_L",
+      "name": "Chest Bow Tail L",
+      "nameZh": "胸结左飘带",
+      "group": "accessory",
+      "zIndex": 48,
+      "pivot": [
+        575.6,
+        472.2
+      ],
+      "meshCols": 8,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/ribbon_bow_tail_L.png",
+      "bounds": {
+        "x": 578,
+        "y": 463,
+        "w": 85,
+        "h": 106
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "brooch_bow",
+      "name": "Yellow Chest Bow",
+      "nameZh": "淡黄胸前大蝴蝶结",
+      "group": "accessory",
+      "zIndex": 49,
+      "pivot": [
+        575.6,
+        472.2
+      ],
+      "meshCols": 10,
+      "meshRows": 8,
+      "src": "./characters/kangel/parts/brooch_bow.png",
+      "bounds": {
+        "x": 500,
+        "y": 437,
+        "w": 152,
+        "h": 77
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "badge_star_pin",
+      "name": "Pink Star Pin",
+      "nameZh": "粉色五角星领徽",
+      "group": "accessory",
+      "zIndex": 50,
+      "pivot": [
+        630.8,
+        417.6
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/badge_star_pin.png",
+      "bounds": {
+        "x": 611,
+        "y": 399,
+        "w": 40,
+        "h": 40
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "badge_collar_clips",
+      "name": "Twin Collar Hairclips",
+      "nameZh": "青黄双色领口发卡",
+      "group": "accessory",
+      "zIndex": 51,
+      "pivot": [
+        654.1,
+        392.2
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/badge_collar_clips.png",
+      "bounds": {
+        "x": 637,
+        "y": 376,
+        "w": 35,
+        "h": 33
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ear_R",
+      "name": "Right Ear",
+      "nameZh": "右耳",
+      "group": "head",
+      "zIndex": 52,
+      "pivot": [
+        499.8,
+        246.7
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/ear_R.png",
+      "bounds": {
+        "x": 483,
+        "y": 220,
+        "w": 39,
+        "h": 56
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "ear_L",
+      "name": "Left Ear",
+      "nameZh": "左耳",
+      "group": "head",
+      "zIndex": 53,
+      "pivot": [
+        651.1,
+        246.6
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/ear_L.png",
+      "bounds": {
+        "x": 630,
+        "y": 220,
+        "w": 39,
+        "h": 56
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "face_base",
+      "name": "Face Base",
+      "nameZh": "纯净无五官脸底",
+      "group": "head",
+      "zIndex": 54,
+      "pivot": [
+        576,
+        333
+      ],
+      "meshCols": 14,
+      "meshRows": 14,
+      "src": "./characters/kangel/parts/face_base.png",
+      "bounds": {
+        "x": 494,
+        "y": 115,
+        "w": 164,
+        "h": 206
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "face_chin_shadow",
+      "name": "Chin Contour Shadow",
+      "nameZh": "下颌轮廓柔影",
+      "group": "face",
+      "zIndex": 55,
+      "pivot": [
+        576,
+        333
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/face_chin_shadow.png",
+      "bounds": {
+        "x": 557,
+        "y": 309,
+        "w": 37,
+        "h": 12
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "blush_R",
+      "name": "Cheek Blush R",
+      "nameZh": "右脸颊红晕",
+      "group": "face",
+      "zIndex": 56,
+      "pivot": [
+        534.8,
+        266.3
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/blush_R.png",
+      "bounds": {
+        "x": 509,
+        "y": 245,
+        "w": 52,
+        "h": 45
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "blush_L",
+      "name": "Cheek Blush L",
+      "nameZh": "左脸颊红晕",
+      "group": "face",
+      "zIndex": 57,
+      "pivot": [
+        615.5,
+        266.4
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/blush_L.png",
+      "bounds": {
+        "x": 590,
+        "y": 245,
+        "w": 52,
+        "h": 45
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "nose",
+      "name": "Nose",
+      "nameZh": "鼻尖",
+      "group": "face",
+      "zIndex": 58,
+      "pivot": [
+        575.2,
+        261.2
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/nose.png",
+      "bounds": {
+        "x": 570,
+        "y": 254,
+        "w": 12,
+        "h": 17
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_sclera",
+      "name": "Right Sclera",
+      "nameZh": "右眼白（遮罩）",
+      "group": "face",
+      "zIndex": 59,
+      "pivot": [
+        537.3,
+        236.2
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/eye_R_sclera.png",
+      "bounds": {
+        "x": 515,
+        "y": 223,
+        "w": 42,
+        "h": 30
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_sclera",
+      "name": "Left Sclera",
+      "nameZh": "左眼白（遮罩）",
+      "group": "face",
+      "zIndex": 60,
+      "pivot": [
+        613.5,
+        236.1
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/eye_L_sclera.png",
+      "bounds": {
+        "x": 595,
+        "y": 223,
+        "w": 42,
+        "h": 30
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_iris",
+      "name": "Right Iris Base",
+      "nameZh": "右虹膜基底",
+      "group": "face",
+      "zIndex": 61,
+      "pivot": [
+        537.3,
+        236.2
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "./characters/kangel/parts/eye_R_iris.png",
+      "bounds": {
+        "x": 523,
+        "y": 221,
+        "w": 30,
+        "h": 32
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_iris",
+      "name": "Left Iris Base",
+      "nameZh": "左虹膜基底",
+      "group": "face",
+      "zIndex": 62,
+      "pivot": [
+        613.5,
+        236.1
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "./characters/kangel/parts/eye_L_iris.png",
+      "bounds": {
+        "x": 599,
+        "y": 221,
+        "w": 30,
+        "h": 32
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_iris_glow",
+      "name": "Right Iris Glow",
+      "nameZh": "右眼底青光月牙",
+      "group": "face",
+      "zIndex": 63,
+      "pivot": [
+        537.3,
+        236.2
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/eye_R_iris_glow.png",
+      "bounds": {
+        "x": 526,
+        "y": 234,
+        "w": 23,
+        "h": 18
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_iris_glow",
+      "name": "Left Iris Glow",
+      "nameZh": "左眼底青光月牙",
+      "group": "face",
+      "zIndex": 64,
+      "pivot": [
+        613.5,
+        236.1
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/eye_L_iris_glow.png",
+      "bounds": {
+        "x": 603,
+        "y": 236,
+        "w": 23,
+        "h": 16
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_pupil",
+      "name": "Right Pupil",
+      "nameZh": "右瞳孔",
+      "group": "face",
+      "zIndex": 65,
+      "pivot": [
+        537.3,
+        236.2
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/eye_R_pupil.png",
+      "bounds": {
+        "x": 532,
+        "y": 229,
+        "w": 14,
+        "h": 15
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_pupil",
+      "name": "Left Pupil",
+      "nameZh": "左瞳孔",
+      "group": "face",
+      "zIndex": 66,
+      "pivot": [
+        613.5,
+        236.1
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/eye_L_pupil.png",
+      "bounds": {
+        "x": 606,
+        "y": 229,
+        "w": 15,
+        "h": 15
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_highlight_sub",
+      "name": "Right Sub Highlight",
+      "nameZh": "右眼副高光",
+      "group": "face",
+      "zIndex": 67,
+      "pivot": [
+        537.3,
+        236.2
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/eye_R_highlight_sub.png",
+      "bounds": {
+        "x": 524,
+        "y": 238,
+        "w": 10,
+        "h": 8
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_highlight_sub",
+      "name": "Left Sub Highlight",
+      "nameZh": "左眼副高光",
+      "group": "face",
+      "zIndex": 68,
+      "pivot": [
+        613.5,
+        236.1
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/eye_L_highlight_sub.png",
+      "bounds": {
+        "x": 599,
+        "y": 238,
+        "w": 10,
+        "h": 9
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_highlight_main",
+      "name": "Right Main Highlight",
+      "nameZh": "右眼主高光",
+      "group": "face",
+      "zIndex": 69,
+      "pivot": [
+        537.3,
+        236.2
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/eye_R_highlight_main.png",
+      "bounds": {
+        "x": 535,
+        "y": 225,
+        "w": 15,
+        "h": 13
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_highlight_main",
+      "name": "Left Main Highlight",
+      "nameZh": "左眼主高光",
+      "group": "face",
+      "zIndex": 70,
+      "pivot": [
+        613.5,
+        236.1
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/eye_L_highlight_main.png",
+      "bounds": {
+        "x": 611,
+        "y": 224,
+        "w": 15,
+        "h": 14
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_starry",
+      "name": "Right Starry Overlay",
+      "nameZh": "右星星眼叠层",
+      "group": "face",
+      "zIndex": 71,
+      "pivot": [
+        537.3,
+        236.2
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/eye_R_starry.png",
+      "bounds": {
+        "x": 522,
+        "y": 220,
+        "w": 30,
+        "h": 32
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_starry",
+      "name": "Left Starry Overlay",
+      "nameZh": "左星星眼叠层",
+      "group": "face",
+      "zIndex": 72,
+      "pivot": [
+        613.5,
+        236.1
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/eye_L_starry.png",
+      "bounds": {
+        "x": 599,
+        "y": 220,
+        "w": 30,
+        "h": 32
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_starry_heart",
+      "name": "Right Heart Eye Overlay",
+      "nameZh": "右爱心眼叠层",
+      "group": "face",
+      "zIndex": 73,
+      "pivot": [
+        537.3,
+        236.2
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/eye_R_starry_heart.png",
+      "bounds": {
+        "x": 525,
+        "y": 228,
+        "w": 24,
+        "h": 21
+      },
+      "visible": false,
+      "opacity": 1,
+      "clipBy": "eye_R_sclera"
+    },
+    {
+      "id": "eye_L_starry_heart",
+      "name": "Left Heart Eye Overlay",
+      "nameZh": "左爱心眼叠层",
+      "group": "face",
+      "zIndex": 74,
+      "pivot": [
+        613.5,
+        236.1
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/eye_L_starry_heart.png",
+      "bounds": {
+        "x": 602,
+        "y": 228,
+        "w": 24,
+        "h": 21
+      },
+      "visible": false,
+      "opacity": 1,
+      "clipBy": "eye_L_sclera"
+    },
+    {
+      "id": "eye_R_lashes_lower",
+      "name": "Right Lower Lashes",
+      "nameZh": "右下睫毛",
+      "group": "face",
+      "zIndex": 75,
+      "pivot": [
+        537.3,
+        236.2
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/eye_R_lashes_lower.png",
+      "bounds": {
+        "x": 518,
+        "y": 239,
+        "w": 31,
+        "h": 16
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_lashes_lower",
+      "name": "Left Lower Lashes",
+      "nameZh": "左下睫毛",
+      "group": "face",
+      "zIndex": 76,
+      "pivot": [
+        613.5,
+        236.1
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/eye_L_lashes_lower.png",
+      "bounds": {
+        "x": 602,
+        "y": 239,
+        "w": 33,
+        "h": 17
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_lashes_upper",
+      "name": "Right Upper Lashes",
+      "nameZh": "右上睫毛",
+      "group": "face",
+      "zIndex": 77,
+      "pivot": [
+        537.3,
+        236.2
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/eye_R_lashes_upper.png",
+      "bounds": {
+        "x": 504,
+        "y": 215,
+        "w": 55,
+        "h": 33
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_lashes_upper",
+      "name": "Left Upper Lashes",
+      "nameZh": "左上睫毛",
+      "group": "face",
+      "zIndex": 78,
+      "pivot": [
+        613.5,
+        236.1
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/eye_L_lashes_upper.png",
+      "bounds": {
+        "x": 592,
+        "y": 216,
+        "w": 56,
+        "h": 32
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_crease",
+      "name": "Right Eyelid Crease & Shadow",
+      "nameZh": "右双眼皮与蜜桃眼影",
+      "group": "face",
+      "zIndex": 79,
+      "pivot": [
+        537.3,
+        236.2
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/eye_R_crease.png",
+      "bounds": {
+        "x": 508,
+        "y": 215,
+        "w": 51,
+        "h": 14
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_crease",
+      "name": "Left Eyelid Crease & Shadow",
+      "nameZh": "左双眼皮与蜜桃眼影",
+      "group": "face",
+      "zIndex": 80,
+      "pivot": [
+        613.5,
+        236.1
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/eye_L_crease.png",
+      "bounds": {
+        "x": 592,
+        "y": 215,
+        "w": 52,
+        "h": 14
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_R_closed",
+      "name": "Right Closed Eye",
+      "nameZh": "右微笑闭眼",
+      "group": "face",
+      "zIndex": 81,
+      "pivot": [
+        537.3,
+        236.2
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/eye_R_closed.png",
+      "bounds": {
+        "x": 505,
+        "y": 219,
+        "w": 55,
+        "h": 21
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "eye_L_closed",
+      "name": "Left Closed Eye",
+      "nameZh": "左微笑闭眼",
+      "group": "face",
+      "zIndex": 82,
+      "pivot": [
+        613.5,
+        236.1
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/eye_L_closed.png",
+      "bounds": {
+        "x": 592,
+        "y": 219,
+        "w": 55,
+        "h": 21
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_cavity",
+      "name": "Mouth Cavity",
+      "nameZh": "口腔内部（遮罩）",
+      "group": "face",
+      "zIndex": 83,
+      "pivot": [
+        575.4,
+        288.4
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/mouth_cavity.png",
+      "bounds": {
+        "x": 559,
+        "y": 278,
+        "w": 34,
+        "h": 20
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_tongue",
+      "name": "Mouth Tongue",
+      "nameZh": "舌头",
+      "group": "face",
+      "zIndex": 84,
+      "pivot": [
+        575.4,
+        288.4
+      ],
+      "meshCols": 6,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/mouth_tongue.png",
+      "bounds": {
+        "x": 563,
+        "y": 284,
+        "w": 26,
+        "h": 14
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "mouth_cavity"
+    },
+    {
+      "id": "mouth_teeth",
+      "name": "Mouth Upper Teeth",
+      "nameZh": "上排牙齿",
+      "group": "face",
+      "zIndex": 85,
+      "pivot": [
+        575.4,
+        288.4
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/kangel/parts/mouth_teeth.png",
+      "bounds": {
+        "x": 567,
+        "y": 278,
+        "w": 18,
+        "h": 6
+      },
+      "visible": true,
+      "opacity": 1,
+      "clipBy": "mouth_cavity"
+    },
+    {
+      "id": "mouth_lip_open",
+      "name": "Open Lip Line",
+      "nameZh": "张口唇线",
+      "group": "face",
+      "zIndex": 86,
+      "pivot": [
+        575.4,
+        288.4
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/mouth_lip_open.png",
+      "bounds": {
+        "x": 558,
+        "y": 277,
+        "w": 36,
+        "h": 22
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_pout",
+      "name": "Pout O/U Mouth",
+      "nameZh": "O/U 嘟嘴口型",
+      "group": "face",
+      "zIndex": 87,
+      "pivot": [
+        575.4,
+        288.4
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/mouth_pout.png",
+      "bounds": {
+        "x": 542,
+        "y": 242,
+        "w": 68,
+        "h": 54
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_closed",
+      "name": "Closed Smile Mouth",
+      "nameZh": "中性闭口微笑",
+      "group": "face",
+      "zIndex": 88,
+      "pivot": [
+        575.4,
+        288.4
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "./characters/kangel/parts/mouth_closed.png",
+      "bounds": {
+        "x": 560,
+        "y": 282,
+        "w": 32,
+        "h": 13
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "mouth_corner_shadow",
+      "name": "Lower Lip Shadow",
+      "nameZh": "下唇柔影",
+      "group": "face",
+      "zIndex": 89,
+      "pivot": [
+        575.4,
+        288.4
+      ],
+      "meshCols": 6,
+      "meshRows": 2,
+      "src": "./characters/kangel/parts/mouth_corner_shadow.png",
+      "bounds": {
+        "x": 571,
+        "y": 293,
+        "w": 11,
+        "h": 7
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "face_gloom",
+      "name": "Dark KAngel Gloom",
+      "nameZh": "闇天酱黑化额影",
+      "group": "face",
+      "zIndex": 90,
+      "pivot": [
+        576,
+        333
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/face_gloom.png",
+      "bounds": {
+        "x": 500,
+        "y": 158,
+        "w": 152,
+        "h": 88
+      },
+      "visible": false,
+      "opacity": 0.78
+    },
+    {
+      "id": "brow_R",
+      "name": "Right Brow",
+      "nameZh": "右眉",
+      "group": "face",
+      "zIndex": 91,
+      "pivot": [
+        534.3,
+        199.4
+      ],
+      "meshCols": 8,
+      "meshRows": 2,
+      "src": "./characters/kangel/parts/brow_R.png",
+      "bounds": {
+        "x": 506,
+        "y": 195,
+        "w": 52,
+        "h": 12
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "brow_L",
+      "name": "Left Brow",
+      "nameZh": "左眉",
+      "group": "face",
+      "zIndex": 92,
+      "pivot": [
+        615,
+        199.4
+      ],
+      "meshCols": 8,
+      "meshRows": 2,
+      "src": "./characters/kangel/parts/brow_L.png",
+      "bounds": {
+        "x": 592,
+        "y": 195,
+        "w": 53,
+        "h": 12
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_side_R_tip",
+      "name": "Side Hair R Lilac Tip",
+      "nameZh": "右侧发紫渐变发梢",
+      "group": "hair",
+      "zIndex": 93,
+      "pivot": [
+        501,
+        133
+      ],
+      "meshCols": 8,
+      "meshRows": 10,
+      "src": "./characters/kangel/parts/hair_side_R_tip.png",
+      "bounds": {
+        "x": 475,
+        "y": 234,
+        "w": 65,
+        "h": 121
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_side_R",
+      "name": "Side Hair R Main",
+      "nameZh": "右侧发主缕",
+      "group": "hair",
+      "zIndex": 94,
+      "pivot": [
+        501,
+        133
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/kangel/parts/hair_side_R.png",
+      "bounds": {
+        "x": 476,
+        "y": 111,
+        "w": 77,
+        "h": 157
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_side_L_tip",
+      "name": "Side Hair L Lilac Tip",
+      "nameZh": "左侧发紫渐变发梢",
+      "group": "hair",
+      "zIndex": 95,
+      "pivot": [
+        641,
+        106
+      ],
+      "meshCols": 8,
+      "meshRows": 10,
+      "src": "./characters/kangel/parts/hair_side_L_tip.png",
+      "bounds": {
+        "x": 605,
+        "y": 222,
+        "w": 62,
+        "h": 133
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_side_L",
+      "name": "Side Hair L Main",
+      "nameZh": "左侧发主缕",
+      "group": "hair",
+      "zIndex": 96,
+      "pivot": [
+        641,
+        106
+      ],
+      "meshCols": 10,
+      "meshRows": 14,
+      "src": "./characters/kangel/parts/hair_side_L.png",
+      "bounds": {
+        "x": 542,
+        "y": 84,
+        "w": 125,
+        "h": 172
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_bangs",
+      "name": "Front Bangs Base",
+      "nameZh": "前刘海主层",
+      "group": "hair",
+      "zIndex": 97,
+      "pivot": [
+        576,
+        100
+      ],
+      "meshCols": 14,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/hair_bangs.png",
+      "bounds": {
+        "x": 487,
+        "y": 84,
+        "w": 176,
+        "h": 194
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_bangs_R",
+      "name": "Outer Bangs Right",
+      "nameZh": "右侧外缘刘海",
+      "group": "hair",
+      "zIndex": 98,
+      "pivot": [
+        540,
+        106
+      ],
+      "meshCols": 8,
+      "meshRows": 10,
+      "src": "./characters/kangel/parts/hair_bangs_R.png",
+      "bounds": {
+        "x": 493,
+        "y": 127,
+        "w": 85,
+        "h": 148
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_bangs_L",
+      "name": "Outer Bangs Left",
+      "nameZh": "左侧外缘刘海",
+      "group": "hair",
+      "zIndex": 99,
+      "pivot": [
+        612,
+        106
+      ],
+      "meshCols": 8,
+      "meshRows": 10,
+      "src": "./characters/kangel/parts/hair_bangs_L.png",
+      "bounds": {
+        "x": 574,
+        "y": 120,
+        "w": 81,
+        "h": 158
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hair_bangs_highlight",
+      "name": "Bangs Angel Ring Highlight",
+      "nameZh": "刘海天使环高光",
+      "group": "hair",
+      "zIndex": 100,
+      "pivot": [
+        576,
+        126
+      ],
+      "meshCols": 10,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/hair_bangs_highlight.png",
+      "bounds": {
+        "x": 487,
+        "y": 127,
+        "w": 176,
+        "h": 74
+      },
+      "visible": true,
+      "opacity": 0.34
+    },
+    {
+      "id": "bow_head_L_cyan",
+      "name": "Cyan Heart Hair Bow",
+      "nameZh": "青色爱心发结",
+      "group": "accessory",
+      "zIndex": 101,
+      "pivot": [
+        608,
+        125
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/bow_head_L_cyan.png",
+      "bounds": {
+        "x": 578,
+        "y": 101,
+        "w": 59,
+        "h": 49
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "bow_head_L_purple",
+      "name": "Lavender Heart Hair Bow",
+      "nameZh": "紫色爱心发结",
+      "group": "accessory",
+      "zIndex": 102,
+      "pivot": [
+        636,
+        160.4
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/bow_head_L_purple.png",
+      "bounds": {
+        "x": 608,
+        "y": 139,
+        "w": 56,
+        "h": 44
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "bow_head_L_pink",
+      "name": "Pink Heart Hair Bow",
+      "nameZh": "粉色爱心发结",
+      "group": "accessory",
+      "zIndex": 103,
+      "pivot": [
+        651.6,
+        202.1
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/bow_head_L_pink.png",
+      "bounds": {
+        "x": 626,
+        "y": 184,
+        "w": 51,
+        "h": 38
+      },
+      "visible": true,
+      "opacity": 1
+    },
+    {
+      "id": "hand_R_peace",
+      "name": "Peace Pose Right Hand",
+      "nameZh": "招牌✌剪刀手",
+      "group": "body",
+      "zIndex": 104,
+      "pivot": [
+        480,
+        394
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "./characters/kangel/parts/hand_R_peace.png",
+      "bounds": {
+        "x": 305,
+        "y": 220,
+        "w": 234,
+        "h": 210
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "sleeve_R_pose_peace",
+      "name": "Peace Pose Right Sleeve",
+      "nameZh": "招牌✌举手右袖",
+      "group": "body",
+      "zIndex": 105,
+      "pivot": [
+        480,
+        394
+      ],
+      "meshCols": 10,
+      "meshRows": 12,
+      "src": "./characters/kangel/parts/sleeve_R_pose_peace.png",
+      "bounds": {
+        "x": 294,
+        "y": 296,
+        "w": 187,
+        "h": 205
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "prop_angel_halo",
+      "name": "Cyber Angel Halo",
+      "nameZh": "互联网天使光环",
+      "group": "accessory",
+      "zIndex": 106,
+      "pivot": [
+        576,
+        130
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/prop_angel_halo.png",
+      "bounds": {
+        "x": 427,
+        "y": 21,
+        "w": 297,
+        "h": 111
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "prop_bless_bubble",
+      "name": "BLESS Pixel Popup",
+      "nameZh": "†BLESS† 升天弹窗",
+      "group": "accessory",
+      "zIndex": 107,
+      "pivot": [
+        209.5,
+        179.5
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/prop_bless_bubble.png",
+      "bounds": {
+        "x": 43,
+        "y": 67,
+        "w": 334,
+        "h": 226
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "prop_pien_plush",
+      "name": "Angel Pien Cat",
+      "nameZh": "天使ぴえん猫",
+      "group": "accessory",
+      "zIndex": 108,
+      "pivot": [
+        947.6,
+        260.5
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/prop_pien_plush.png",
+      "bounds": {
+        "x": 797,
+        "y": 113,
+        "w": 299,
+        "h": 291
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "prop_jine_bubble",
+      "name": "JINE Message Bubble",
+      "nameZh": "JINE 消息气泡",
+      "group": "accessory",
+      "zIndex": 109,
+      "pivot": [
+        947.8,
+        869.2
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/prop_jine_bubble.png",
+      "bounds": {
+        "x": 737,
+        "y": 722,
+        "w": 415,
+        "h": 325
+      },
+      "visible": false,
+      "opacity": 1
+    },
+    {
+      "id": "prop_stream_hud",
+      "name": "LIVE Follower Counter",
+      "nameZh": "百万粉直播浮标",
+      "group": "accessory",
+      "zIndex": 110,
+      "pivot": [
+        225.9,
+        1359.6
+      ],
+      "meshCols": 6,
+      "meshRows": 6,
+      "src": "./characters/kangel/parts/prop_stream_hud.png",
+      "bounds": {
+        "x": 47,
+        "y": 1235,
+        "w": 358,
+        "h": 248
+      },
+      "visible": false,
+      "opacity": 1
+    }
+  ]
+}

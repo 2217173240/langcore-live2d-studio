@@ -2369,6 +2369,10 @@ export function App() {
     else window.location.reload();
   }, []);
 
+  const [transformFlash, setTransformFlash] = useState(false);
+  const transformTimerRef = useRef<number | null>(null);
+  const exprVisDefaultsRef = useRef<Record<string, boolean>>({});
+
   const handleSelectCharacter = useCallback(
     (id: CharacterId) => {
       if (id === targetCharacterId) {
@@ -2383,11 +2387,42 @@ export function App() {
       const resume = nextPack.id === shownCharacterId;
       resumeLoadedRig.current = resume ? nextPack.id : null;
       pendingSwitch.current = resume ? null : nextPack.id;
+      if (!resume) {
+        exprVisDefaultsRef.current = {};
+        setActiveExpressionId('default');
+      }
       setTargetCharacterId(nextPack.id);
       setLoadError(null);
     },
     [targetCharacterId, shownCharacterId, loadError, retryCharacterLoad]
   );
+
+  const handleTransformCharacter = useCallback(() => {
+    const spec = activePackRef.current.transform;
+    if (!spec) return;
+    const targetPack = findCharacterPack(spec.target);
+    if (!targetPack) return;
+    if (transformTimerRef.current !== null) {
+      window.clearTimeout(transformTimerRef.current);
+    }
+    setTransformFlash(true);
+    transformTimerRef.current = window.setTimeout(() => {
+      exprVisDefaultsRef.current = {};
+      setActiveExpressionId('default');
+      const resume = targetPack.id === shownCharacterId;
+      resumeLoadedRig.current = resume ? targetPack.id : null;
+      pendingSwitch.current = null;
+      setTargetCharacterId(targetPack.id);
+      setLoadError(null);
+      pushSharedControl({ characterId: targetPack.id });
+      const nextCopy = resolvePackCopy(targetPack, locale);
+      showToast(`${spec.icon} ${nextCopy.name}`);
+      transformTimerRef.current = window.setTimeout(() => {
+        setTransformFlash(false);
+        transformTimerRef.current = null;
+      }, 220);
+    }, 140);
+  }, [locale, pushSharedControl, showToast, shownCharacterId]);
 
   const handleChangeRenderOptions = useCallback((patch: Partial<RenderOptions>) => {
     if (patch.backgroundStyle) {
@@ -2474,11 +2509,32 @@ export function App() {
       const curVisible = !!partStatesRef.current[propId]?.visible;
       const nextVisible = !curVisible;
       pushHistory(label);
-      setPartStates((prev) => ({
-        ...prev,
-        [propId]: { ...(prev[propId] ?? { visible: false, opacity: 1 }), visible: nextVisible },
-      }));
-      pushSharedControl({ partVisibility: { [propId]: nextVisible } });
+      const visPatch: Record<string, boolean> = { [propId]: nextVisible };
+      setPartStates((prev) => {
+        const next = {
+          ...prev,
+          [propId]: { ...(prev[propId] ?? { visible: false, opacity: 1 }), visible: nextVisible },
+        };
+        if (prop?.hidesParts?.length) {
+          for (const hid of prop.hidesParts) {
+            if (!next[hid]) continue;
+            if (nextVisible) {
+              next[hid] = { ...next[hid], visible: false };
+              visPatch[hid] = false;
+            } else {
+              const stillHidden = activePack.props.some(
+                (other) => other.id !== propId && next[other.id]?.visible && other.hidesParts?.includes(hid)
+              );
+              if (!stillHidden) {
+                next[hid] = { ...next[hid], visible: true };
+                visPatch[hid] = true;
+              }
+            }
+          }
+        }
+        return next;
+      });
+      pushSharedControl({ partVisibility: visPatch });
       showToast(
         `${nextVisible ? extras.toastPropEnabled : extras.toastPropDisabled}: ${prop ? `${prop.icon} ` : ''}${label}`,
         { canUndo: true }
@@ -2497,6 +2553,13 @@ export function App() {
         for (const prop of activePack.props) {
           next[prop.id] = { ...(next[prop.id] ?? { visible: false, opacity: 1 }), visible };
           visPatch[prop.id] = visible;
+          if (prop.hidesParts?.length) {
+            for (const hid of prop.hidesParts) {
+              if (!next[hid]) continue;
+              next[hid] = { ...next[hid], visible: !visible };
+              visPatch[hid] = !visible;
+            }
+          }
         }
         return next;
       });
@@ -2738,7 +2801,9 @@ export function App() {
 
   const handleSelectExpression = useCallback(
     (id: string) => {
-      const preset = EXPRESSION_PRESETS.find((e) => e.id === id);
+      const packExprs = activePackRef.current.expressions ?? [];
+      const preset =
+        EXPRESSION_PRESETS.find((e) => e.id === id) ?? packExprs.find((e) => e.id === id);
       pushHistory(t.exprNames[id] ?? preset?.nameZh ?? id);
       Object.assign(manualParamsRef.current, targetExprRef.current);
       setActiveExpressionId(id);
@@ -2751,10 +2816,71 @@ export function App() {
           }
         }
       }
-      pushSharedControl({ expressionId: id });
+      const prevDefaults = exprVisDefaultsRef.current;
+      const nextVis = preset?.partVisibility;
+      if (Object.keys(prevDefaults).length > 0 || (nextVis && Object.keys(nextVis).length > 0)) {
+        const visPatch: Record<string, boolean> = {};
+        setPartStates((prev) => {
+          const next = { ...prev };
+          for (const [partId, defVis] of Object.entries(prevDefaults)) {
+            if (next[partId]) {
+              next[partId] = { ...next[partId], visible: defVis };
+              visPatch[partId] = defVis;
+            }
+          }
+          const savedDefaults: Record<string, boolean> = {};
+          if (nextVis) {
+            for (const [partId, vis] of Object.entries(nextVis)) {
+              if (next[partId]) {
+                savedDefaults[partId] = prevDefaults[partId] ?? prev[partId]?.visible ?? !vis;
+                next[partId] = { ...next[partId], visible: vis };
+                visPatch[partId] = vis;
+              }
+            }
+          }
+          exprVisDefaultsRef.current = savedDefaults;
+          return next;
+        });
+        pushSharedControl({ expressionId: id, partVisibility: visPatch });
+      } else {
+        pushSharedControl({ expressionId: id });
+      }
     },
     [manualParamsRef, pushHistory, pushSharedControl, t.exprNames]
   );
+
+  useEffect(() => {
+    const onKeywordText = (ev: Event) => {
+      const text = ((ev as CustomEvent<{ text?: string }>).detail?.text ?? '').toLowerCase();
+      if (!text) return;
+      const pack = activePackRef.current;
+      const matchKeywords = (kw?: string): boolean => {
+        if (!kw) return false;
+        return kw
+          .toLowerCase()
+          .split(/\s+/)
+          .some((tok) => tok.length >= 2 && text.includes(tok));
+      };
+      if (pack.transform && matchKeywords(pack.transform.keywords)) {
+        handleTransformCharacter();
+        return;
+      }
+      if (pack.expressions) {
+        const hitExpr = pack.expressions.find((e) => matchKeywords(e.keywords));
+        if (hitExpr) {
+          handleSelectExpression(hitExpr.id);
+        }
+      }
+      if (pack.props.length > 0) {
+        const hitProp = pack.props.find((p) => matchKeywords(p.keywords));
+        if (hitProp) {
+          handleToggleProp(hitProp.id);
+        }
+      }
+    };
+    window.addEventListener('studio:keyword-text', onKeywordText);
+    return () => window.removeEventListener('studio:keyword-text', onKeywordText);
+  }, [handleSelectExpression, handleToggleProp, handleTransformCharacter]);
 
   const handleSelectVowel = useCallback((vowel: VowelPreset) => {
     pushHistory(t.vowels + ' · ' + (vowel.id === 'REST' ? t.vowelRest : vowel.id));
@@ -4550,6 +4676,9 @@ export function App() {
               <TrackingDock
                 activeExpressionId={activeExpressionId}
                 onSelectExpression={handleSelectExpression}
+                extraExpressions={activePack.expressions}
+                transformSpec={activePack.transform && findCharacterPack(activePack.transform.target) ? activePack.transform : undefined}
+                onTransform={handleTransformCharacter}
                 activeVowelId={activeVowelId}
                 onSelectVowel={handleSelectVowel}
                 characterProps={activePack.props}
@@ -4651,6 +4780,9 @@ export function App() {
           onToggleSarCard={handleToggleSarCard}
           activeExpressionId={activeExpressionId}
           onSelectExpression={handleSelectExpression}
+          extraExpressions={activePack.expressions}
+          transformSpec={activePack.transform && findCharacterPack(activePack.transform.target) ? activePack.transform : undefined}
+          onTransform={handleTransformCharacter}
           activeVowelId={activeVowelId}
           onSelectVowel={handleSelectVowel}
           trackingConfig={trackingConfig}
@@ -4730,6 +4862,18 @@ export function App() {
             transform: isSwitchingCharacter ? 'scale(0.985)' : 'scale(1)',
           }}
         />
+
+        {transformFlash && (
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 z-40 pointer-events-none transition-opacity duration-200"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 45%, rgba(255,255,255,0.92) 0%, rgba(244,114,182,0.52) 45%, rgba(56,189,248,0.45) 100%)',
+              mixBlendMode: 'screen',
+            }}
+          />
+        )}
 
         {holoCardOpen && !isObsMode && !petStatus.open && !miniStageOpen && (
           <Suspense fallback={null}>

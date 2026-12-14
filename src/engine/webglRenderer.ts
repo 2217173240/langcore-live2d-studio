@@ -17,6 +17,7 @@ import {
 } from './hairRoots';
 import { applyGripOffsetInPlace, gripAxisBreaks, sampleGridInto, type GripGridMesh } from './gripBinding';
 import { HAIR_KEYFORMS, hairKeyformOffset, type HairKind } from './hairKeyforms';
+import { expressionFrame, scaleExpressionPoint } from './expressionFrame';
 import {
   computeClosedEyeOpacity,
   computeStarryEyeOpacity,
@@ -684,6 +685,14 @@ interface UnifiedRigAnchors {
   sideHairRRootY: number;
   sideHairRTopY: number;
   sideHairRH: number;
+  hasTwintailL: boolean;
+  twintailLRootX: number;
+  twintailLRootY: number;
+  twintailLBottomY: number;
+  hasTwintailR: boolean;
+  twintailRRootX: number;
+  twintailRRootY: number;
+  twintailRBottomY: number;
   hasArmL: boolean;
   armLRootX: number;
   armLRootY: number;
@@ -1097,8 +1106,8 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 }
 
 function hashIdToPhase(id: string): number {
-  // Strip _upper / _lower suffix so paired hair strand segments share one seamless column phase
-  const key = id.replace(/_(upper|lower)$/, '');
+  // Strip _(tip_)?(upper|lower) suffix so multi-segment hair strands share one seamless phase
+  const key = id.replace(/_(?:tip_)?(?:upper|lower)$/, '');
   let h = 2166136261;
   for (let i = 0; i < key.length; i++) {
     h ^= key.charCodeAt(i);
@@ -1248,6 +1257,20 @@ function computeUnifiedAnchors(
   const bangsMain = partMap.get('hair_bangs');
   const sideHairL = partMap.get('hair_side_L');
   const sideHairR = partMap.get('hair_side_R');
+  const twinPartsL = parts.filter((p) => p.role === PartRole.TWINTAIL && p.sideSign > 0);
+  const twinPartsR = parts.filter((p) => p.role === PartRole.TWINTAIL && p.sideSign < 0);
+  const twinAnchorL = partMap.get('twintail_L') ?? twinPartsL[0];
+  const twinAnchorR = partMap.get('twintail_R') ?? twinPartsR[0];
+  let twinLBottomY = 0;
+  for (const tp of twinPartsL) {
+    const bot = tp.meta.bounds.y + tp.meta.bounds.h;
+    if (bot > twinLBottomY) twinLBottomY = bot;
+  }
+  let twinRBottomY = 0;
+  for (const tp of twinPartsR) {
+    const bot = tp.meta.bounds.y + tp.meta.bounds.h;
+    if (bot > twinRBottomY) twinRBottomY = bot;
+  }
   const armL = partMap.get('arm_L');
   const armR = partMap.get('arm_R');
   const finL = partMap.get('head_fin_L');
@@ -1304,6 +1327,14 @@ function computeUnifiedAnchors(
     sideHairRRootY: sideHairR ? sideHairR.rootY : 0,
     sideHairRTopY: sideHairR ? sideHairR.meta.bounds.y : 0,
     sideHairRH: sideHairR ? Math.max(1, sideHairR.meta.bounds.h) : 1,
+    hasTwintailL: Boolean(twinAnchorL),
+    twintailLRootX: twinAnchorL ? twinAnchorL.rootX : 0,
+    twintailLRootY: twinAnchorL ? twinAnchorL.rootY : 0,
+    twintailLBottomY: twinLBottomY,
+    hasTwintailR: Boolean(twinAnchorR),
+    twintailRRootX: twinAnchorR ? twinAnchorR.rootX : 0,
+    twintailRRootY: twinAnchorR ? twinAnchorR.rootY : 0,
+    twintailRBottomY: twinRBottomY,
     hasArmL: Boolean(armL),
     armLRootX: armL ? armL.rootX : 0,
     armLRootY: armL ? armL.rootY : 0,
@@ -1334,6 +1365,8 @@ export class Live2DWebGLRenderer {
   private gl: WebGL2RenderingContext;
   private program: WebGLProgram;
   private manifest: RigManifest | null = null;
+  private expression: ReturnType<typeof expressionFrame> = null;
+  private readonly expressionPoint = new Float64Array(2);
   private renderConfig: CharacterRenderConfig = DEFAULT_RENDER_CONFIG;
   private hasIndependentPupilsL = false;
   private hasIndependentPupilsR = false;
@@ -1699,6 +1732,7 @@ export class Live2DWebGLRenderer {
       p.bufferDirty = true;
     }
     this.manifest = incomingManifest;
+    this.expression = expressionFrame(incomingManifest);
     this.renderConfig = entry.renderConfig;
     this.hasIndependentPupilsL = entry.hasIndependentPupilsL;
     this.hasIndependentPupilsR = entry.hasIndependentPupilsR;
@@ -2055,11 +2089,14 @@ export class Live2DWebGLRenderer {
     const exactBangsPart = newPartMap.get('hair_bangs') ?? null;
     const lashThroughParts = newParts.filter(
       (p) =>
-        p.role === PartRole.EYE_LASHES_UPPER ||
-        p.role === PartRole.EYE_CREASE ||
-        p.role === PartRole.EYE_CLOSED
+        p.meta.overBangs !== false &&
+        (p.role === PartRole.EYE_LASHES_UPPER ||
+          p.role === PartRole.EYE_CREASE ||
+          p.role === PartRole.EYE_CLOSED)
     );
-    const browParts = newParts.filter((p) => p.role === PartRole.BROW);
+    const browParts = newParts.filter(
+      (p) => p.meta.overBangs !== false && p.role === PartRole.BROW
+    );
     const mouthCavityParts = newParts.filter(
       (p) => p.role === PartRole.MOUTH_CAVITY && !isCavityTonguePartId(p.meta.id)
     );
@@ -3021,6 +3058,11 @@ export class Live2DWebGLRenderer {
     const eyeClosedF = lashBends
       ? (isLeftPart ? this.fSmileClosedL : this.fSmileClosedR)
       : (isLeftPart ? this.fClosedFactorL : this.fClosedFactorR);
+    const frame = this.expression;
+    const mouthLayer = role === PartRole.MOUTH_CAVITY || role === PartRole.MOUTH_TEETH ||
+      role === PartRole.MOUTH_TONGUE || role === PartRole.MOUTH_CLOSED || role === PartRole.MOUTH_POUT;
+    const lidLayer = role === PartRole.EYE_SCLERA || role === PartRole.EYE_LASHES_LOWER ||
+      role === PartRole.EYE_LASHES_UPPER || role === PartRole.EYE_CREASE;
 
     if (role === PartRole.EYE_CLOSED) {
       opacity = computeClosedEyeOpacity(part.meta.opacity, eyeClosedF);
@@ -3227,7 +3269,34 @@ export class Live2DWebGLRenderer {
         y += bustRigidDy;
       }
 
-      switch (role) {
+      if (frame && mouthLayer) {
+        const closed = role === PartRole.MOUTH_CLOSED;
+        const pout = role === PartRole.MOUTH_POUT;
+        const source = closed ? frame.closed : pout ? frame.face : frame.open;
+        const width = closed ? Math.max(0.45, 0.92 + mouthForm * 0.22 - mouthPucker * 0.36)
+          : pout ? 0.72 + mouthFunnel * 0.4 - mouthPucker * 0.2 : Math.max(0.42, this.fMouthScaleX);
+        const height = closed ? 1 : pout ? 0.52 + mouthOpen * 0.68 + mouthFunnel * 0.16 : this.fMouthScaleY;
+        const lift = pout ? 0 : mouthForm * evalBezierPath1D(u, 1, 0, 0, 1) * (closed ? 3.2 : 2.3);
+        const tongue = role === PartRole.MOUTH_TONGUE ? 1.3 * mouthOpen * mouthOpen : 0;
+        scaleExpressionPoint(this.expressionPoint, source, frame.face, frame.mouth,
+          x, y, width, height, this.fMouthShiftX, tongue - lift - mouthX * (u - 0.5) * 4.8);
+        this.applyHeadTransformInPlace(this.expressionPoint[0], this.expressionPoint[1], 0.76, 0.70, 0.05, true);
+        x = this.tmpX;
+        y = this.tmpY;
+      } else if (frame && lidLayer) {
+        const center = isLeftPart ? frame.left : frame.right;
+        const open = isLeftPart ? openL : openR;
+        const smile = isLeftPart ? smileL : smileR;
+        const height = 0.05 + Math.max(0.04, open) * 0.95;
+        const width = 1 - Math.max(0, isLeftPart ? -ax : ax) * 0.10;
+        const drop = (1 - height) * 3.0 * anchors.eyeBlinkScale;
+        const wing = role === PartRole.EYE_LASHES_UPPER ? p.ParamLashWiggle * (isLeftPart ? u : 1 - u) : 0;
+        scaleExpressionPoint(this.expressionPoint, frame.face, frame.face, center,
+          x, y, width, height, 0, drop + wing - smile * 1.6);
+        this.applyHeadTransformInPlace(this.expressionPoint[0], this.expressionPoint[1], 0.73, 0.69, 0.05, true);
+        x = this.tmpX;
+        y = this.tmpY;
+      } else switch (role) {
         case PartRole.BODY_INNER: {
           if (by0 < this.fNeckCollarY) {
             this.applyNeckDeformInPlace(x, y);
@@ -3365,12 +3434,14 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.RIBBON: {
+          const lenScale = Math.max(0.15, Math.min(1.0, b.h / 220));
           const tipPow = Math.pow(v, 1.35);
           x +=
             (Math.sin(v * Math.PI) * p.ParamSkirtSway * 10 + p.ParamRibbonSway * 34 * tipPow) *
+            lenScale *
             (1 + strandLag * 0.25);
-          y -= Math.abs(p.ParamRibbonSway) * 6.5 * tipPow;
-          this.rotate2DInPlace(x, y, rootX, rootY, -p.ParamRibbonSway * 0.06);
+          y -= Math.abs(p.ParamRibbonSway) * 6.5 * tipPow * lenScale;
+          this.rotate2DInPlace(x, y, rootX, rootY, -p.ParamRibbonSway * 0.06 * lenScale);
           this.evalBodyPointInPlace(this.tmpX, this.tmpY, 0.96, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -3469,16 +3540,30 @@ export class Live2DWebGLRenderer {
         }
         case PartRole.TWINTAIL: {
           const sideSign = isLeftPart ? 1 : -1;
-          const midW = Math.sin(v * Math.PI * 0.9);
-          const tipW = Math.pow(v, 1.65);
+          const twinRootX = isLeftPart
+            ? anchors.hasTwintailL ? anchors.twintailLRootX : rootX
+            : anchors.hasTwintailR ? anchors.twintailRRootX : rootX;
+          const twinRootY = isLeftPart
+            ? anchors.hasTwintailL ? anchors.twintailLRootY : rootY
+            : anchors.hasTwintailR ? anchors.twintailRRootY : rootY;
+          const twinBottomY = isLeftPart
+            ? anchors.hasTwintailL ? anchors.twintailLBottomY : b.y + b.h
+            : anchors.hasTwintailR ? anchors.twintailRBottomY : b.y + b.h;
+          const twinSpan = Math.max(1, twinBottomY - twinRootY);
+          // Scale horizontal sway proportionally for short pigtails (<= 620px) so they never over-shear/collapse
+          const lenScale = Math.max(0.24, Math.min(1.0, twinSpan / 620));
+          const gv = Math.max(0, Math.min(1, (by0 - twinRootY) / twinSpan));
+          const midW = Math.sin(gv * Math.PI * 0.9);
+          const tipW = Math.pow(gv, 1.65);
           const asym = (isLeftPart ? 1.06 : 0.94) * (1 + strandLag * 0.25);
-          const sway1 = (p.ParamHairBack1 * 22 + p.ParamHairSide1 * 10) * asym;
-          const sway2 = (p.ParamHairBack2 * 48 + p.ParamHairSide2 * 18) * asym;
+          const sway1 = (p.ParamHairBack1 * 22 + p.ParamHairSide1 * 10) * asym * lenScale;
+          const sway2 = (p.ParamHairBack2 * 48 + p.ParamHairSide2 * 18) * asym * lenScale;
           const outwardBreath =
-            sideSign * (breath * 5.5 + Math.abs(p.ParamHairBack2) * 8.0) * tipW;
+            sideSign * (breath * 5.5 + Math.abs(p.ParamHairBack2) * 8.0) * tipW * lenScale;
           x += sway1 * midW + sway2 * tipW + outwardBreath;
           y -= Math.abs(sway2) * 0.14 * tipW;
-          this.rotate2DInPlace(x, y, rootX, rootY, -p.ParamHairBack1 * 0.11);
+          const gravityCounterRoll = -this.fAzRad * 0.42 * tipW * lenScale;
+          this.rotate2DInPlace(x, y, twinRootX, twinRootY, -p.ParamHairBack1 * 0.11 * lenScale + gravityCounterRoll);
           const parallaxX = -0.34 + axParallax * sideSign * 0.08 + part.hashPhase * 0.03;
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, parallaxX, -0.22, 0.045);
           x = this.tmpX;
@@ -3499,13 +3584,17 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.BACK_HAIR_WARP: {
-          evalCubicWarpDeltaInto(u, v, this.backHairWarpDx, this.backHairWarpDy, this.warpOut);
-          x += this.warpOut[0];
-          y += this.warpOut[1];
-          if (this.skull.active) {
-            const free = 1 - (1-this.skull.strandWeight(bx0, by0)) * Math.min(1, 4*(Math.abs(p.ParamHairBack1)+Math.abs(p.ParamHairBack2)));
-            x = bx0 + (x - bx0) * free;
-            y = by0 + (y - by0) * free;
+          // Short tied-up head caps (h <= 280px) stay anchored to skull; long flowing back hair keeps full sway
+          const bhScale = Math.max(0, Math.min(1, (b.h - 280) / 280));
+          if (bhScale > 0.001) {
+            evalCubicWarpDeltaInto(u, v, this.backHairWarpDx, this.backHairWarpDy, this.warpOut);
+            x += this.warpOut[0] * bhScale;
+            y += this.warpOut[1] * bhScale;
+            if (this.skull.active) {
+              const free = 1 - (1-this.skull.strandWeight(bx0, by0)) * Math.min(1, 4*(Math.abs(p.ParamHairBack1)+Math.abs(p.ParamHairBack2)));
+              x = bx0 + (x - bx0) * free;
+              y = by0 + (y - by0) * free;
+            }
           }
           this.applyHairTransformInPlace(x, y, hairRootWeight(anchors.hairRoots, by0, v), -0.45, -0.32, 0.04);
           this.relaxHairInPlace(by0);
@@ -3516,15 +3605,17 @@ export class Live2DWebGLRenderer {
         case PartRole.HAIR_BACK_STRAND: {
           // Unified global vertical coordinate gv across hair_back_core + _upper + _lower + sheen!
           // Paired _upper/_lower strands share the exact same column phase -> zero horizontal tear!
+          const bhRefH = anchors.hasBackHairBounds ? anchors.backHairH : b.h;
+          const bhScale = Math.max(0, Math.min(1, (bhRefH - 280) / 280));
           const gv = anchors.hasBackHairBounds
             ? Math.max(0, Math.min(1, (by0 - anchors.backHairTopY) / anchors.backHairH))
             : v;
           const midW = Math.sin(gv * Math.PI * 0.88);
           const tipW = Math.pow(gv, 1.6);
           const phaseScale = 1 + strandLag * 0.55;
-          const sway1 = p.ParamHairBack1 * 18 * phaseScale;
-          const sway2 = p.ParamHairBack2 * 36 * phaseScale;
-          const sideSpread = ((bx0 - this.fHeadBase0X) / 220) * breath * 5.0 * tipW;
+          const sway1 = p.ParamHairBack1 * 18 * phaseScale * bhScale;
+          const sway2 = p.ParamHairBack2 * 36 * phaseScale * bhScale;
+          const sideSpread = ((bx0 - this.fHeadBase0X) / 220) * breath * 5.0 * tipW * bhScale;
           x += sway1 * midW + sway2 * tipW + sideSpread;
           y -= Math.abs(sway2) * 0.15 * tipW;
           if (this.skull.active) {
@@ -4077,15 +4168,40 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.PROP_HAND: {
-          // Held props (steaming rice bowl, stainless-steel rice basin) follow arm sway + breathing bob
-          const isRightHand = rootX < this.fHeadBase0X;
-          const armSwing = isRightHand ? p.ParamArmR : p.ParamArmL;
-          const bob = Math.sin(timeSec * 2.2 + part.hashPhase * 3.1) * 3.4 - this.fBreath * 3.2;
-          const sway = Math.cos(timeSec * 1.5 + part.hashPhase * 2.4) * 2.2 + p.ParamRibbonSway * 5.0;
-          this.rotate2DInPlace(x, y, rootX, rootY, armSwing * 0.14 + Math.sin(timeSec * 1.8 + part.hashPhase * 3.0) * 0.028);
-          this.evalBodyPointInPlace(this.tmpX + sway + armSwing * 10, this.tmpY + bob - Math.abs(armSwing) * 4, 0.45, true);
-          x = this.tmpX;
-          y = this.tmpY;
+          // Held props follow the exact ARM_LIMB shoulder pivot + rotation when an arm anchor exists
+          // so handheld objects stay rigidly locked in the hand with zero mesh stretching!
+          const isRightHand = part.sideSign < 0 || (part.sideSign === 0 && rootX < this.fHeadBase0X);
+          const hasAnchor = isRightHand ? anchors.hasArmR : anchors.hasArmL;
+          if (hasAnchor) {
+            const pShX = isRightHand ? anchors.armRRootX : anchors.armLRootX;
+            const pShY = isRightHand ? anchors.armRRootY : anchors.armLRootY;
+            const pArmParam = isRightHand ? p.ParamArmR : p.ParamArmL;
+            const pBreathSwing = (breath - 0.5) * 0.048 * (isRightHand ? 1 : -1);
+            const pPhysicsSwing = -p.ParamSkirtSway * 0.058;
+            const pManualSwing = pArmParam * 0.25 * (isRightHand ? 1 : -1);
+            x += p.ParamRibbonSway * 9.5;
+            this.rotate2DInPlace(x, y, pShX, pShY, pBreathSwing + pPhysicsSwing + pManualSwing);
+            const localX = this.tmpX - pShX;
+            const localY = this.tmpY - pShY;
+            this.evalBodyPointInPlace(pShX, pShY, 1.0, true);
+            const liveShX = this.tmpX;
+            const liveShY = this.tmpY;
+            const shUwRaw = (this.fBodyPivotY - pShY) / this.fUpperSpan;
+            const shUw = shUwRaw < 0 ? 0 : shUwRaw > 1.05 ? 1.05 : shUwRaw;
+            const shRollW = 0.32 + 0.68 * shUw;
+            const shRoll = bzRad * 0.52 * (shRollW < 1 ? shRollW : 1);
+            this.rotate2DInPlace(localX, localY, 0, 0, shRoll);
+            x = liveShX + this.tmpX;
+            y = liveShY + this.tmpY;
+          } else {
+            const armSwing = isRightHand ? p.ParamArmR : p.ParamArmL;
+            const bob = Math.sin(timeSec * 2.2 + part.hashPhase * 3.1) * 3.4 - this.fBreath * 3.2;
+            const sway = Math.cos(timeSec * 1.5 + part.hashPhase * 2.4) * 2.2 + p.ParamRibbonSway * 5.0;
+            this.rotate2DInPlace(x, y, rootX, rootY, armSwing * 0.14 + Math.sin(timeSec * 1.8 + part.hashPhase * 3.0) * 0.028);
+            this.evalBodyPointInPlace(this.tmpX + sway + armSwing * 10, this.tmpY + bob - Math.abs(armSwing) * 4, 0.45, true);
+            x = this.tmpX;
+            y = this.tmpY;
+          }
           break;
         }
         case PartRole.PROP_FLOAT: {

@@ -1,5 +1,5 @@
 import type { Creator } from './creator';
-import type { Live2DPartMeta } from '../types/live2d';
+import type { ExpressionPreset, Live2DPartMeta } from '../types/live2d';
 import type { RigHead9AxisConfig } from '../engine/head9Axis';
 
 declare const CHARACTER_ID_BRAND: unique symbol;
@@ -72,6 +72,8 @@ export interface CharacterPropSpec {
     readonly en: string;
   };
   readonly keywords: string;
+  /** Optional part IDs hidden while this prop is equipped (e.g. swap a holding hand cleanly). */
+  readonly hidesParts?: readonly string[];
 }
 
 export interface CharacterRemoteSource {
@@ -92,6 +94,17 @@ export interface CharacterRemoteSource {
   readonly fallbackRepoBaseUrl?: string;
 }
 
+export interface CharacterTransformSpec {
+  readonly target: string;
+  readonly icon: string;
+  readonly label: Partial<Record<PackLocale, string>> & {
+    readonly 'zh-CN': string;
+    readonly en: string;
+  };
+  readonly keywords: string;
+  readonly accent?: string;
+}
+
 export interface CharacterPack {
   readonly schema: 1;
   readonly creator?: Creator;
@@ -106,6 +119,8 @@ export interface CharacterPack {
   readonly avatar: CharacterAvatarConfig;
   readonly render: CharacterRenderConfig;
   readonly props: readonly CharacterPropSpec[];
+  readonly transform?: CharacterTransformSpec;
+  readonly expressions?: readonly ExpressionPreset[];
   readonly license: string;
   readonly i18n: Partial<Record<PackLocale, CharacterPackCopy>> & {
     readonly 'zh-CN': CharacterPackCopy;
@@ -160,6 +175,8 @@ export interface ParsedRigManifest {
   readonly eyeLCenter: readonly [number, number];
   readonly eyeRCenter: readonly [number, number];
   readonly mouthCenter: readonly [number, number];
+  /** 原画唇线在画布上的顺时针角度。启用后，口型和眼睑沿角色自身的坐标轴开合。 */
+  readonly expressionAxes?: { readonly openMouth: number; readonly closedMouth: number };
   readonly parts: Live2DPartMeta[];
   readonly bust: RigBustConfig | null;
   readonly head9Axis: RigHead9AxisConfig | null;
