@@ -1,0 +1,267 @@
+{
+  "schema": 1,
+  "id": "kangel",
+  "creator": {
+    "name": "Community Fan Rig (NSO)",
+    "url": "https://github.com/Misakago/langcore-live2d-studio"
+  },
+  "order": 0.5,
+  "accent": "#F472B6",
+  "assetBase": "./characters/kangel",
+  "rig": "rig.json",
+  "avatar": {
+    "candidates": [
+      "avatar.png",
+      "parts/face_base.png"
+    ],
+    "badgeStyle": "portrait"
+  },
+  "render": {
+    "bangsShadow": {
+      "alpha": 0.14,
+      "offsetY": 7
+    }
+  },
+  "props": [
+    {
+      "id": "prop_angel_halo",
+      "icon": "😇",
+      "attach": "head",
+      "label": {
+        "zh-CN": "天使光环",
+        "zh-TW": "天使光環",
+        "en": "Angel Halo",
+        "ja": "天使の輪",
+        "ko": "천사 링"
+      },
+      "keywords": "光环 天使 halo"
+    },
+    {
+      "id": "prop_bless_bubble",
+      "icon": "✝️",
+      "attach": "head_float",
+      "label": {
+        "zh-CN": "†BLESS†弹窗",
+        "zh-TW": "†BLESS†彈窗",
+        "en": "†BLESS† Popup",
+        "ja": "†昇天†ウィンドウ",
+        "ko": "†BLESS† 팝업"
+      },
+      "keywords": "升天 昇天 bless 弹窗"
+    },
+    {
+      "id": "prop_pien_plush",
+      "icon": "🥺",
+      "attach": "shoulder_L",
+      "label": {
+        "zh-CN": "天使ぴえん猫",
+        "zh-TW": "天使ぴえん貓",
+        "en": "Angel Pien Cat",
+        "ja": "ぴえん猫",
+        "ko": "피엔 고양이"
+      },
+      "keywords": "ぴえん 哭哭猫 pien cat"
+    },
+    {
+      "id": "prop_jine_bubble",
+      "icon": "💬",
+      "attach": "head_float",
+      "label": {
+        "zh-CN": "JINE 气泡",
+        "zh-TW": "JINE 氣泡",
+        "en": "JINE Bubble",
+        "ja": "JINE通知",
+        "ko": "JINE 알림"
+      },
+      "keywords": "jine 聊天 消息 气泡"
+    },
+    {
+      "id": "prop_stream_hud",
+      "icon": "📺",
+      "attach": "head_float",
+      "label": {
+        "zh-CN": "百万直播浮标",
+        "zh-TW": "百萬直播浮標",
+        "en": "LIVE Counter",
+        "ja": "LIVE 登録者",
+        "ko": "라이브 배지"
+      },
+      "keywords": "直播 粉丝 live stream"
+    },
+    {
+      "id": "prop_hand_smartphone_R",
+      "icon": "📱",
+      "attach": "hand_R",
+      "hidesParts": [
+        "hand_R",
+        "hand_R_nails"
+      ],
+      "label": {
+        "zh-CN": "爱心直播手机",
+        "zh-TW": "愛心直播手機",
+        "en": "Stream Phone",
+        "ja": "配信スマホ",
+        "ko": "방송 폰"
+      },
+      "keywords": "手机 直播手机 phone smartphone"
+    }
+  ],
+  "transform": {
+    "target": "ame",
+    "icon": "🖤",
+    "label": {
+      "zh-CN": "配信終了 · 切回糖糖",
+      "zh-TW": "配信終了 · 切回糖糖",
+      "en": "End Stream · Ame",
+      "ja": "配信終了 · あめちゃん",
+      "ko": "방송 종료 · 아메"
+    },
+    "keywords": "配信終了 配信结束 下播 糖糖 变回糖糖 ame amechan おつかれ",
+    "accent": "#9F1239"
+  },
+  "expressions": [
+    {
+      "id": "kangel_wink_peace",
+      "name": "Wink + Peace",
+      "nameZh": "招牌 Wink+✌",
+      "accent": "#F472B6",
+      "description": "超天酱招牌单眼 Wink 举手剪刀手",
+      "params": {
+        "ParamEyeROpen": 0,
+        "ParamEyeLOpen": 1.08,
+        "ParamEyeStarry": 0,
+        "ParamEyeRSmile": 1,
+        "ParamEyeLSmile": 0.35,
+        "ParamMouthOpenY": 0.72,
+        "ParamMouthForm": 1,
+        "ParamCheek": 0.78,
+        "ParamAngleZ": 6.5
+      },
+      "partVisibility": {
+        "arm_R": false,
+        "sleeve_R_forearm": false,
+        "sleeve_R_cuff": false,
+        "hand_R": false,
+        "hand_R_nails": false,
+        "sleeve_R_pose_peace": true,
+        "hand_R_peace": true
+      },
+      "keywords": "wink 剪刀手 招牌 比耶 peace"
+    },
+    {
+      "id": "kangel_bless",
+      "name": "†BLESS†",
+      "nameZh": "†昇天† 星眼",
+      "accent": "#38BDF8",
+      "description": "互联网天使降临 · 星星眼 + 光环 + 升天弹窗",
+      "params": {
+        "ParamEyeLOpen": 1.18,
+        "ParamEyeROpen": 1.18,
+        "ParamEyeStarry": 1,
+        "ParamBrowLY": 0.65,
+        "ParamBrowRY": 0.65,
+        "ParamMouthOpenY": 0.85,
+        "ParamMouthForm": 1,
+        "ParamCheek": 0.65
+      },
+      "partVisibility": {
+        "eye_R_starry": true,
+        "eye_L_starry": true,
+        "eye_R_starry_heart": false,
+        "eye_L_starry_heart": false,
+        "prop_angel_halo": true,
+        "prop_bless_bubble": true
+      },
+      "keywords": "升天 昇天 bless 降临 天使 星星眼"
+    },
+    {
+      "id": "kangel_heart_eyes",
+      "name": "Heart Eyes",
+      "nameZh": "♥ 爱心眼",
+      "accent": "#EC4899",
+      "description": "阿宅直呼最爱 · 专属爱心高光眼",
+      "params": {
+        "ParamEyeLOpen": 1.12,
+        "ParamEyeROpen": 1.12,
+        "ParamEyeStarry": 1,
+        "ParamEyeLSmile": 0.45,
+        "ParamEyeRSmile": 0.45,
+        "ParamMouthOpenY": 0.55,
+        "ParamMouthForm": 1,
+        "ParamCheek": 0.92
+      },
+      "partVisibility": {
+        "eye_R_starry": false,
+        "eye_L_starry": false,
+        "eye_R_starry_heart": true,
+        "eye_L_starry_heart": true
+      },
+      "keywords": "爱心 爱心眼 喜欢 爱你 heart love 阿P"
+    },
+    {
+      "id": "kangel_yami",
+      "name": "Dark KAngel",
+      "nameZh": "闇てんちゃん",
+      "accent": "#6D28D9",
+      "description": "隐去高光 + 黑化额影 · 病娇暗面模式",
+      "params": {
+        "ParamEyeLOpen": 0.78,
+        "ParamEyeROpen": 0.78,
+        "ParamEyeStarry": 0,
+        "ParamBrowLY": -0.4,
+        "ParamBrowRY": -0.4,
+        "ParamBrowLAngle": -0.45,
+        "ParamBrowRAngle": -0.45,
+        "ParamMouthOpenY": 0,
+        "ParamMouthForm": 0.68,
+        "ParamCheek": 0.08
+      },
+      "partVisibility": {
+        "eye_R_highlight_main": false,
+        "eye_L_highlight_main": false,
+        "eye_R_highlight_sub": false,
+        "eye_L_highlight_sub": false,
+        "face_gloom": true
+      },
+      "keywords": "黑化 病娇 坏笑 无光 dark yami"
+    }
+  ],
+  "license": "Non-Commercial Fan Derivative — NEEDY GIRL OVERDOSE © WSS playground",
+  "i18n": {
+    "zh-CN": {
+      "name": "超天酱",
+      "studioTitle": "超天酱 Live2D Studio",
+      "tagline": "互联网天使 · 111 层 DNA 双螺旋旗舰皮套",
+      "featureHint": "Wink+✌ 招牌换臂、DNA 双螺旋双马尾、†BLESS† 互动道具与一键切回糖糖",
+      "keywords": "超天酱 超绝最可爱天使酱 kangel omgkawaiiangel 升天 直播 变身"
+    },
+    "zh-TW": {
+      "name": "超天醬",
+      "studioTitle": "超天醬 Live2D Studio",
+      "tagline": "網際網路天使 · 111 層 DNA 雙螺旋旗艦皮套",
+      "featureHint": "Wink+✌ 招牌換臂、DNA 雙螺旋雙馬尾、†BLESS† 互動道具與一鍵切回糖糖",
+      "keywords": "超天醬 kangel omgkawaiiangel 昇天 直播"
+    },
+    "en": {
+      "name": "KAngel",
+      "studioTitle": "KAngel Live2D Studio",
+      "tagline": "Internet Angel · 111-Layer DNA Helix Flagship Rig",
+      "featureHint": "Wink+✌ arm swap, DNA double-helix twintails, †BLESS† props & 1-click Ame transform",
+      "keywords": "kangel omgkawaiiangel needy streamer overload bless internet angel"
+    },
+    "ja": {
+      "name": "超てんちゃん",
+      "studioTitle": "超てんちゃん Studio",
+      "tagline": "インターネット・エンジェル · 111レイヤー仕様",
+      "featureHint": "Wink+✌ポーズ切替・DNA二重らせんツインテ・†昇天†小物・あめちゃん変身",
+      "keywords": "超てんちゃん 超絶最かわてんしちゃん 昇天 配信"
+    },
+    "ko": {
+      "name": "초텐짱",
+      "studioTitle": "초텐짱 Studio",
+      "tagline": "인터넷 천사 · 111레이어 DNA 트윈테일 모델",
+      "featureHint": "Wink+✌ 포즈·DNA 트윈테일·†BLESS† 소품·아메 원클릭 변신",
+      "keywords": "초텐짱 kangel 니디걸"
+    }
+  }
+}
