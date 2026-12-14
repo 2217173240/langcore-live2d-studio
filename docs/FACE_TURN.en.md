@@ -1,8 +1,8 @@
-# Banana head turns: from sliding layers to a projected head surface
+# LangCore head turns: from sliding layers to a projected head surface
 
 [简体中文](./FACE_TURN.md) · **English**
 
-This page explains how the engine makes head turns and pitches read as a head with volume rather than flat layers sliding over each other. The code is in [`src/engine/webglRenderer.ts`](../src/engine/webglRenderer.ts); it first landed in [#253](https://github.com/Misakago/banana-live2d-studio/pull/253).
+This page explains how the engine makes head turns and pitches read as a head with volume rather than flat layers sliding over each other. The code is in [`src/engine/webglRenderer.ts`](../src/engine/webglRenderer.ts); it first landed in [#253](https://github.com/Misakago/langcore-live2d-studio/pull/253).
 
 ## The problem
 
@@ -15,13 +15,13 @@ Every head part went through the same transform, `applyHeadTransformInPlace`. On
 
 ## How it works now
 
-For a character whose `rig.json` has `faceTurn`, **every vertex** of the head is projected through a head surface (`SkullSurface`) instead of offsetting whole layers.
+For a character whose `rig.json` has `faceTurn`, **every vertex** of the head is projected through a head surface (`SkullSurface`) instead of offsetting whole layers. Today only LangCore (`public/model/rig.json`) has `faceTurn`; every other character keeps the old layer offsets.
 
 ```json
 "faceTurn": { "chinHeight": 0.98 }
 ```
 
-`chinHeight` fits the face's height template to this face: the template's heights are divided by it, so a face with a longer eye-to-chin distance takes a larger value. It must be 0.5–1.5; Banana uses 0.98. An optional `neckJoin` (a canvas point) changes how the neck joins the head; Banana does not use it.
+`chinHeight` fits the face's height template to this face: the template's heights are divided by it, so a face with a longer eye-to-chin distance takes a larger value. It must be 0.5–1.5; LangCore uses 0.98. An optional `neckJoin` (a canvas point) changes how the neck joins the head; LangCore does not use it.
 
 ### 1. A depth for every vertex
 
@@ -60,7 +60,7 @@ Rotation alone still only slides a front-view face sideways. So:
 
 At a 30° turn, measured at an intermediate version of this work (V5.1, commit 1539320). Later commits in #253 reshaped the outline and the far-eye foreshortening, so current renders differ somewhat:
 
-| | Banana | Reference |
+| | LangCore | Reference |
 |---|---|---|
 | Far eye width | 53% | 46% |
 | Near eye width | 105% | 104% |
@@ -71,7 +71,7 @@ At a 30° turn, measured at an intermediate version of this work (V5.1, commit 1
 
 At a 15° turn the eye spacing is 0.86 (reference 0.85; an earlier version of the projection gave 0.95). Over a 5×5 turn × pitch grid, the eye line is within 0.66° of the reference on average; the earlier rigid-ball coupling was 3.29° off. The legacy layer offsets were not measured the same way.
 
-Comparison video: [`docs/banana-head-comparison.mp4`](./banana-head-comparison.mp4).
+Comparison video: [`docs/yuhe-head-comparison.mp4`](./yuhe-head-comparison.mp4).
 
 ## Turning it on for another character
 

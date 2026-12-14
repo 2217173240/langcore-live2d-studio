@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://banana-live2d-studio.togetherconsider.workers.dev/sitemap.xml
+Sitemap: https://langcore-live2d-studio.togetherconsider.workers.dev/sitemap.xml

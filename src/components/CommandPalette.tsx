@@ -2,7 +2,6 @@ import { SAR_CARD_COPY } from '../sarCard/sarCardI18n';
 import { MD3_BACKDROPS, md3BackdropLabel } from '../stage/md3Backdrops';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { COMMAND_TABS, findCommands, nextCommandTab, type CommandTab, type SearchableCommand } from './commandMenu';
-import { QQLogoIcon } from './BrandLinkWithGuide';
 import {
   Camera,
   WandSparkles,
@@ -21,7 +20,6 @@ import {
   Layers,
   Maximize2,
   Mic,
-  MessagesSquare,
   Moon,
   MousePointer2,
   Palette,
@@ -76,8 +74,6 @@ interface CommandPaletteProps {
   onClose: () => void;
   capabilities: RigCapabilities;
   onOpenEditor: (tab: InspectorTab, parameter?: ParamDefinition) => void;
-  onOpenGroup: () => void;
-  onOpenWeChat: () => void;
   feedbackLabel: string;
   onFeedback?: () => void;
   activeExpressionId: string;
@@ -149,8 +145,6 @@ const EXPR_INTENT_KEYWORDS: Record<string, string> = {
 export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
   ({
     onClose,
-    onOpenGroup,
-    onOpenWeChat,
     feedbackLabel,
     onFeedback,
     capabilities,
@@ -610,23 +604,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
           icon: <HelpCircle className="w-4 h-4" />,
           run: onOpenShortcuts,
         },
-        {
-          id: 'action-qq',
-          group: 'help',
-          title: t.qqSupportTitle,
-          subtitle: t.qqTooltip,
-          keywords: 'QQ 群 交流群 加群 社区 帮助 支持 chat community help support',
-          icon: <QQLogoIcon className="size-4" />,
-          run: onOpenGroup,
-        },
-        {
-          id: 'action-wechat',
-          group: 'help',
-          title: t.weChatTitle,
-          keywords: 'wechat weixin contact commissions paid custom Live2D SAR 闪卡 微信 好友码 二维码 付费 有偿 定制',
-          icon: <MessagesSquare size={16} />,
-          run: onOpenWeChat,
-        },
         ...(onFeedback ? [{
           id: 'action-feedback',
           group: 'help' as const,
@@ -671,8 +648,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
         (canUndo || item.id !== 'action-undo') && (canRedo || item.id !== 'action-redo')
       );
     }, [
-      onOpenGroup,
-      onOpenWeChat,
       feedbackLabel,
       onFeedback,
       speech.tab,

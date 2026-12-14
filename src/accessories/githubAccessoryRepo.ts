@@ -8,8 +8,8 @@ import {
 } from './accessoryProtocol.ts';
 import type { WornAccessory } from './userAccessories.ts';
 
-export const TEMPLATE_REPO_SPEC = 'Misakago/banana-live2d-accessories-template';
-export const TEMPLATE_REPO_URL = 'https://github.com/Misakago/banana-live2d-accessories-template';
+export const TEMPLATE_REPO_SPEC = 'Misakago/langcore-live2d-accessories-template';
+export const TEMPLATE_REPO_URL = 'https://github.com/Misakago/langcore-live2d-accessories-template';
 export const ACCESSORY_REPO_STORAGE_KEY = 'live2d-studio-accessory-repo';
 export const MAX_REPO_ITEMS = 60;
 

@@ -1,22 +1,22 @@
 # Assets & Media License / 美术与模型资产协议
 
-Copyright (c) 2026 Misakago / Banana Live2D Studio Contributors. All Rights Reserved where applicable.
+Copyright (c) 2026 Misakago / LangCore Live2D Studio Contributors. All Rights Reserved where applicable.
 
 This repository uses a **Dual-Scope Licensing Model** that separates **Source Code** from **Character Artwork, Model Assets, and Brand Media**.
 
 ## Original characters
 
-**Can I sell my own model or use it in a monetized stream?** Yes, as far as Studio's licenses are concerned, if you control the rights to the art and new rig data and have used no bundled artwork, rig data or code in that deliverable. You can take commissions and choose your own terms for those files. Using Studio or saving a pack in your local `public/characters/<id>/` does not change its license. [AGPL §2](../LICENSE#L142-L151) looks at what the output contains. Check any third-party inputs and agreements separately.
+**Which terms apply to original models?** If you control the rights to the art and new rig data and have used no bundled artwork, rig data or code in that deliverable, you can choose your own terms for those files. Using Studio or saving a pack in your local `public/characters/<id>/` does not change its license. [AGPL §2](../LICENSE#L142-L151) looks at what the output contains. Check any third-party inputs and agreements separately.
 
 | Deliverable | What to include |
 |---|---|
 | Independent model | Your original PNGs and newly created rig data, your own `LICENSE.md` and any required credits. Match the license field in `pack.json` to your terms. |
 | Official capsule submission | Follow the [application](../.github/ISSUE_TEMPLATE/05-capsule-slot.yml) and wait for approval. The standard submission includes CC BY-NC-ND 4.0 distribution, original creator credit and permission for credited non-commercial promotion. Check [individual terms](../public/characters/CREDITS.md) for exceptions. Workshop attribution is separate. |
-| Complete VTube Studio export ZIP | Keep the Studio helpers and instructions in source form, including `get-vts-kit.py`, `AGENTS.md`, `CLAUDE.md` and `PROMPT.md`, with `STUDIO-NOTICE.md` and `licenses/AGPL-3.0.txt`. Add the model's own terms. Preserve applicable notices and identify changes and dates if you modify the helpers. The separately downloaded [conversion kit](https://github.com/BEIzzI-awa) has its own license. |
+| Complete VTube Studio export ZIP | Keep the Studio helpers and instructions in source form, including `get-vts-kit.py`, `AGENTS.md`, `CLAUDE.md` and `PROMPT.md`, with `STUDIO-NOTICE.md` and `licenses/AGPL-3.0.txt`. Add the model's own terms. Preserve applicable notices and identify changes and dates if you modify the helpers. The separately downloaded [conversion kit](https://github.com/BEIzzI-awa/langcore-vts-kit) has its own license. |
 | Player or renderer, including a browser build | The Studio code is AGPL-3.0-only. Keep the license, copyright and warranty notices. For source copies follow [§§4–5](../LICENSE#L183-L232). For compiled or bundled code, provide [Corresponding Source](../LICENSE#L100-L140) for the exact build under [§6](../LICENSE#L233-L277), including the source and scripts needed to build and install it. For a download, one option is equivalent access to that source alongside the build at no extra charge. This applies to unmodified builds too. |
 | Modified runtime or hosted Studio | Distribute covered modifications under the AGPL with change notices and dates. For a modified version supporting remote interaction, prominently offer all remote users free network access to the complete corresponding source of the running version under [§13](../LICENSE#L540-L549). A link to an unrelated upstream revision cannot supply local changes. |
 
-**自己的角色可以接单或开收益直播吗？** 就本项目协议而言，如果画稿、拆件和新建绑定数据的权利都由你掌握，交付物中没有使用仓库自带美术、绑定数据或程序代码，你可以自行约定这些原创文件的许可与收费方式。在本机使用 `public/characters/<id>/` 目录不会自动改变许可。第三方素材及服务条款需单独核对。
+**原创角色适用什么许可？** 就本项目协议而言，如果画稿、拆件和新建绑定数据的权利都由你掌握，交付物中没有使用仓库自带美术、绑定数据或程序代码，你可以自行约定这些原创文件的许可条款。在本机使用 `public/characters/<id>/` 目录不会自动改变许可。第三方素材及服务条款需单独核对。
 
 独立包请自附授权。申请内置胶囊须按申请表确认署名和分发范围。交付完整导出 ZIP 时请保留辅助脚本、说明和随附的代码许可。若交付播放器或引擎，请按上表提供对应版本源码和构建脚本。修改版提供网络交互时，须向远程用户显著提供免费获取对应源码的入口。
 
@@ -27,7 +27,6 @@ This repository uses a **Dual-Scope Licensing Model** that separates **Source Co
 All source code, WebGL2 rendering engine, physics simulation, face-tracking integration, build scripts, and Agent Skills (including but not limited to `src/`, `scripts/`, `.agents/`, `index.html`, and configuration files) are licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [`../LICENSE`](../LICENSE) for the full text.
 
 - For distribution and network use, see the [delivery checklist](#original-characters) and the full [AGPL text](../LICENSE).
-- **Commercial Dual License**: If you wish to embed this software into a closed-source commercial product or operate a proprietary SaaS without open-sourcing your modifications under AGPL-3.0, please contact the maintainers to obtain a commercial license.
 
 ---
 
@@ -35,8 +34,11 @@ All source code, WebGL2 rendering engine, physics simulation, face-tracking inte
 
 The following assets **shipped in this repository** are licensed separately under [Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International (CC BY-NC-ND 4.0)](https://creativecommons.org/licenses/by-nc-nd/4.0/) unless the individual pack specifies other terms.
 
+- `public/model/parts/**` (character layered PNG parts)
+- `public/model/rig.json` (character-specific rig configuration)
 - `public/characters/**` (standalone character pack layered PNG parts, portraits, and `rig.json` manifests, unless explicitly marked otherwise inside that character pack directory). See [community credits](../public/characters/CREDITS.md)
   - **AI Girls collection / AI 娘合集**. The [originals](../artwork/ai-girls/README.md) and each corresponding pack in `public/characters/ai-*/` follow the creator terms in the individual `LICENSE.md` files. DeepSeek uses CC BY-NC-SA 4.0. MiMo uses the author's CC BY-NC declaration without a specified version. Other ZipZipPipe illustrations follow the author's sharing statement. See the [credits and sources](../public/characters/CREDITS.md#ai-娘合集--ai-girls-collection).
+- `docs/hero-banner.jpg`, `docs/demo-preview.gif`, `docs/studio-desktop.png`, `docs/studio-mobile.png`
 - Any future community/official character showcase assets placed under `presets/**` or `gallery/**` (unless explicitly marked otherwise inside that preset directory)
 
 **For CC BY-NC-ND assets / 适用于 CC BY-NC-ND 素材**
@@ -63,7 +65,7 @@ See [character credits and submissions](../public/characters/CREDITS.md) to find
 
 ## 3. Trademarks & Brand Identity
 
-All trademarks remain the property of their respective owners.
+Names, logos, and brand marks of **LangCore (语核科技)** and **Noumi** remain the exclusive property of their respective owners (**All Rights Reserved**). Neither the AGPL-3.0 code license nor the CC BY-NC-ND 4.0 asset license grants any trademark rights.
 
 ---
 

@@ -18,7 +18,7 @@ Copyright (c) 2026 Jake-wide7god (@Jake-wide7god). Character concept, lore and a
 
 ## Provenance / 素材来源
 
-- Sori is an original character created for Banana Live2D Studio (capsule slot application: Misakago/banana-live2d-studio#155).
-- The front A-pose master and the layer sheets were generated as native transparent RGBA PNGs with OpenAI Codex (`image_gen`) from text-only prompts written for this character; no third-party artwork, Banana / Dafeiyu art or other existing character was used as an input or reference image.
+- Sori is an original character created for LangCore Live2D Studio (capsule slot application: Misakago/langcore-live2d-studio#155).
+- The front A-pose master and the layer sheets were generated as native transparent RGBA PNGs with OpenAI Codex (`image_gen`) from text-only prompts written for this character; no third-party artwork, LangCore / Dafeiyu art or other existing character was used as an input or reference image.
 - The 46 parts were split and validated with the `nb3-live2d-studio` workflow (`scripts/recipes/sori.recipe.mjs` + `scripts/rigkit`); the open-mouth kit, closed eyes, starry eyes and brows are drawn procedurally.
 - No Cubism `.moc3` binaries, `.model3.json` packages or PSD source files are included.

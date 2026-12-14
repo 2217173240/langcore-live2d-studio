@@ -623,7 +623,7 @@ export const EXPRESSION_PRESETS: ExpressionPreset[] = [
     name: 'Starry / Wow',
     nameZh: '星芒惊喜',
     accent: '#5FD3F3',
-    description: 'Banana四芒星亮眼 + 圆唇 O 型 + 猫耳高亮',
+    description: '语核四芒星亮眼 + 圆唇 O 型 + 猫耳高亮',
     params: {
       ParamEyeLOpen: 1.22,
       ParamEyeROpen: 1.22,

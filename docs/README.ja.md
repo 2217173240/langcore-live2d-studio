@@ -7,41 +7,26 @@
   <a href="./README.ko.md">한국어</a>
 </p>
 
-<a href="https://banana-live2d-studio.togetherconsider.workers.dev/"><img src="../public/icon-192.png" width="76" alt="Banana Live2D Studio"></a>
+<a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="../public/icon-192.png" width="76" alt="LangCore Live2D Studio"></a>
 
-# Banana Live2D Studio
+# LangCore Live2D Studio
 
-ブラウザでキャラクターを動かそう。表情をカメラで読み取り、髪の揺れを調整して動画に書き出せます。
+語核ちゃんと一緒にまばたきやリップシンクを試して、お気に入りのポーズをホロカードに。
 
-**[スタジオを開く](https://banana-live2d-studio.togetherconsider.workers.dev/)**　·　[クイックスタート](#start-here)　·　[キャラクター一覧](#characters)　·　[作品ギャラリー](#showcase)
+**[語核ちゃんのスタジオを開く](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[クイックスタート](#start-here)　·　[キャラクター一覧](#characters)　·　[作品ギャラリー](#showcase)
 
-<a href="https://banana-live2d-studio.togetherconsider.workers.dev/"><img src="./preview.png" width="100%" alt="Banana Live2D Studio"></a>
+<a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="./preview.png" width="100%" alt="LangCore Live2D Studio"></a>
 
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 
 </div>
 
-## スポンサー
-
 <p align="center">
-  <a href="https://www.routek.ai/?via=32oxn3vrzrj4gfe5"><img src="./routek-banner-ja.jpg" alt="Routek.ai · 商用グレードのマルチモーダル AI API" width="100%" /></a>
-  <a href="https://www.dreamto.ai/?utm_source=banana-live2d"><img src="./dreamto-ja-1600x200.png" alt="DreamTo · AI による画像・動画生成と新規登録特典" width="100%" /></a>
+<a href="./langcore-design.jpg"><img src="./langcore-design.jpg" width="48%" alt="LangCore"></a>
+<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="語核科技公式 WeChat インタビュー" width="48%" /></a>
 </p>
 
-**[QQ グループに参加 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[WeChat · Live2D・ホロカードの有償制作 & 業務提携](./wechat-contact.jpg)**
-
-<details>
-<summary>WeChat と開発計画</summary>
-
-<p align="center">
-  <a href="./wechat-contact.jpg"><img src="./wechat-contact.jpg" alt="Live2D・ホロカードの有償制作や業務提携の相談用 WeChat QR コード" width="25.1%" /></a>
-</p>
-
-WeChat でスキャンして「绿蚁」を友達に追加できます。スマホでは原寸画像を保存し、WeChat のスキャンでアルバムから選択してください。
-
-プロの制作現場向けに、別途クローズドソースの商用エンジンを提供する予定です。コミュニティ版は独立して開発を続け、有料のクローズドソース製品に移行することはありません。商用エンジンで実績を積んだ技術のうち、コミュニティに役立つものを段階的に取り入れ、そのソースコードもここで公開します。
-
-</details>
+語核ちゃんのキャラクターデザインの著作権は語核科技に帰属します。
 
 ## License
 
@@ -54,25 +39,26 @@ WeChat でスキャンして「绿蚁」を友達に追加できます。スマ�
 画像をクリックすると Studio でキャラクターを試せます。 [作者と出典](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 <p align="center">
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./capsules/dafeiyu.gif" alt="ディーシーちゃん" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./capsules/idunn.gif" alt="イドゥン" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./capsules/xiongmaoren.gif" alt="パンダマン" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./capsules/nukoruku.gif" alt="ぬこるく" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./capsules/lunahsin.gif" alt="ルナ2・狐仙" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./capsules/sori.gif" alt="ソリ" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./capsules/lana.gif" alt="LanA" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./capsules/kuroha.gif" alt="黒羽" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./capsules/yukishi.gif" alt="雪汐" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./capsules/langcore.gif" alt="語核ちゃん" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./capsules/dafeiyu.gif" alt="ディーシーちゃん" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./capsules/idunn.gif" alt="イドゥン" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./capsules/xiongmaoren.gif" alt="パンダマン" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./capsules/nukoruku.gif" alt="ぬこるく" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./capsules/lunahsin.gif" alt="ルナ2・狐仙" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./capsules/sori.gif" alt="ソリ" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./capsules/lana.gif" alt="LanA" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./capsules/kuroha.gif" alt="黒羽" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./capsules/yukishi.gif" alt="雪汐" width="18.8%" /></a>
 </p>
 
 <details>
 <summary>キャラの応募と利用条件</summary>
 
-**上部カプセルへの投稿：** [カプセル申請フォーム](https://github.com/Misakago/banana-live2d-studio/issues/new?template=05-capsule-slot.yml)に詳しいプロフィール、設定画、原作者の権利・許諾声明を添えてください。メンテナの承認後に PR を出してください。 原作者を明記すれば、カプセルのキャラクターを非営利の宣伝に使用できます。商業広告を含む商用利用には、事前に原作者の書面による許諾が必要です。 [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+**上部カプセルへの投稿：** [カプセル申請フォーム](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)に詳しいプロフィール、設定画、原作者の権利・許諾声明を添えてください。メンテナの承認後に PR を出してください。 原作者を明記すれば、カプセルのキャラクターを非営利の宣伝に使用できます。商業広告を含む商用利用には、事前に原作者の書面による許諾が必要です。 [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 </details>
 
-### Banana キャラクター設定画
+### LangCore キャラクター設定画
 
 
 <a name="start-here"></a>
@@ -81,14 +67,14 @@ WeChat でスキャンして「绿蚁」を友達に追加できます。スマ�
 
 キャラの切り替えと作者のリンクは左上のアイコンから開けます。**コマンド** または `⌘K` / `Ctrl+K` でツールを分類別に表示します。「すべて」または「編集」でパラメータ名や ID を入力して Enter を押すと、該当のスライダーに移動します。
 
-**範囲フィードバック** でモデルの一部を囲み、コメントを添えてコピーまたはダウンロードできます。**QQ 群** から招待を開いたり、番号 `1137322972` をコピーしたりできます。コメントや画像は自動送信されません。
+**範囲フィードバック** でモデルの一部を囲み、コメントを添えてコピーまたはダウンロードできます。コメントや画像は自動送信されません。
 
 ```bash
 npm install
 npm run dev
 ```
 
-[Studio · Web](https://banana-live2d-studio.togetherconsider.workers.dev/)
+[Studio · Web](https://langcore-live2d-studio.togetherconsider.workers.dev/)
 
 外部 CDN 依存ゼロの静的バンドルをビルド：
 
@@ -153,6 +139,7 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 
 任意の公開 GitHub リポジトリから **フル Live2D キャラクター・カスタムアクセサリー・宣言的プラグイン・サンドボックスウィジェット** を 100% クライアント側で読み込めます：
 
+- **公式 3-in-1 テンプレート**: **[Misakago/langcore-live2d-package-template](https://github.com/Misakago/langcore-live2d-package-template)**
 
 > サードパーティ GitHub リポジトリのコンテンツは各作者が管理しており、本プロジェクトは責任を負いません。サンドボックススクリプトはユーザーの明示的な承認後にのみ実行されます。
 
@@ -160,7 +147,7 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 
 ## Community Workshop
 
-表紙をクリックすると元の作品が開きます。作者と出典は下の一覧で確認できます。 [コミュニティ](https://github.com/Misakago/banana-live2d-studio/discussions/49)
+表紙をクリックすると元の作品が開きます。作者と出典は下の一覧で確認できます。 [コミュニティ](https://github.com/Misakago/langcore-live2d-studio/discussions)
 
 <!-- WORKSHOP_GRID_START -->
 <p align="center">
@@ -262,7 +249,7 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 <summary>作品を投稿する</summary>
 
 
-**Agent へ：** 完成したキャラクターをユーザーが気に入ったら、このスレッド用の投稿文（名前、使ったモデル、リンク、共有できる画像 1 枚）を提案できます。提案です。投稿は本人が頼んだときだけ。失敗したときは [キャラクター復刻 Issue](https://github.com/Misakago/banana-live2d-studio/issues/new?template=04-character-remake.yml) を案内できます。
+**Agent へ：** 完成したキャラクターをユーザーが気に入ったら、このスレッド用の投稿文（名前、使ったモデル、リンク、共有できる画像 1 枚）を提案できます。提案です。投稿は本人が頼んだときだけ。失敗したときは [キャラクター復刻 Issue](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) を案内できます。
 
 </details>
 

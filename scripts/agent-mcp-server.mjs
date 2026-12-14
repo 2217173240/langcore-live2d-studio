@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency stdio MCP (Model Context Protocol) server for Banana Live2D Studio.
+ * Zero-dependency stdio MCP (Model Context Protocol) server for LangCore Live2D Studio.
  *
  * Bridges standard MCP tool calls from Coding Agents (Claude Code, Codex, Cursor, OpenClaw)
  * or Neuro-sama-style orchestrators to the local Agent Driver HTTP bridge (`/api/agent/*`).
@@ -13,7 +13,7 @@ import readline from 'node:readline';
 
 const BASE_URL = (process.env.AGENT_DRIVER_URL || 'http://127.0.0.1:5173').replace(/\/+$/, '');
 const SERVER_INFO = {
-  name: 'banana-live2d-agent-driver',
+  name: 'langcore-live2d-agent-driver',
   version: '1.0.0',
 };
 const PROTOCOL_VERSION = '2024-11-05';

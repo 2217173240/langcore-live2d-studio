@@ -8,7 +8,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const PIECES_PATH = path.join(REPO_ROOT, 'src', 'workshop', 'pieces.json');
 const BILI_BVID = 'BV1vgCez2Ekv';
 const REPO_OWNER = 'Misakago';
-const REPO_NAME = 'banana-live2d-studio';
+const REPO_NAME = 'langcore-live2d-studio';
 const DISCUSSION_NUM = 49;
 
 const MIXIN_TAB = [

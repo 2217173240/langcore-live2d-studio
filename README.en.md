@@ -7,41 +7,26 @@
   <a href="./docs/README.ko.md">한국어</a>
 </p>
 
-<a href="https://banana-live2d-studio.togetherconsider.workers.dev/"><img src="./public/icon-192.png" width="76" alt="Banana Live2D Studio"></a>
+<a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="./public/icon-192.png" width="76" alt="LangCore Live2D Studio"></a>
 
-# Banana Live2D Studio
+# LangCore Live2D Studio
 
-Bring a character to life in your browser. Track expressions, tune hair physics and export an animation.
+Try face tracking and lip sync with LangCore, then save a favorite pose as a holographic card.
 
-**[Open Studio](https://banana-live2d-studio.togetherconsider.workers.dev/)**　·　[Quick Start](#start-here)　·　[Character gallery](#characters)　·　[Community Workshop](#showcase)
+**[Open LangCore Studio](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[Quick Start](#start-here)　·　[Character gallery](#characters)　·　[Community Workshop](#showcase)
 
-<a href="https://banana-live2d-studio.togetherconsider.workers.dev/"><img src="./docs/preview.png" width="100%" alt="Banana Live2D Studio"></a>
+<a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="./docs/preview.png" width="100%" alt="LangCore Live2D Studio"></a>
 
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 
 </div>
 
-## Sponsors
-
 <p align="center">
-  <a href="https://www.routek.ai/?via=32oxn3vrzrj4gfe5"><img src="./docs/routek-banner-en.jpg" alt="Routek.ai · Enterprise-grade multimodal AI API" width="100%" /></a>
-  <a href="https://www.dreamto.ai/?utm_source=banana-live2d"><img src="./docs/dreamto-en-1600x200.png" alt="DreamTo · AI image and video generation and sign-up offers" width="100%" /></a>
+<a href="./docs/langcore-design.jpg"><img src="./docs/langcore-design.jpg" width="48%" alt="LangCore"></a>
+<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./docs/wechat-feature.jpg" alt="LangCore Tech interview on WeChat" width="48%" /></a>
 </p>
 
-**[Join our QQ group · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[WeChat · Paid Live2D and foil card commissions & business partnerships](./docs/wechat-contact.jpg)**
-
-<details>
-<summary>WeChat and product plans</summary>
-
-<p align="center">
-  <a href="./docs/wechat-contact.jpg"><img src="./docs/wechat-contact.jpg" alt="WeChat contact QR code for paid Live2D and foil card commissions and business inquiries" width="25.1%" /></a>
-</p>
-
-Scan in WeChat to add 绿蚁. On a phone, save the full-size code and open it from your album in WeChat Scan.
-
-We plan to release a separate, closed-source commercial engine for professional production. The Community Edition will continue to evolve independently and won’t become a paid, closed-source product. We’ll gradually bring proven technologies from the commercial engine to the Community Edition where they meet community needs, and publish the corresponding source code here.
-
-</details>
+The LangCore character design belongs to LangCore Technology.
 
 ## License
 
@@ -54,15 +39,16 @@ We plan to release a separate, closed-source commercial engine for professional 
 Select a character to try it in Studio. [Art credits and sources](./public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
 
 <p align="center">
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./docs/capsules/dafeiyu.gif" alt="Dafeiyu" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./docs/capsules/idunn.gif" alt="Idunn" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./docs/capsules/xiongmaoren.gif" alt="Pandaman" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./docs/capsules/nukoruku.gif" alt="Nukoruku" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./docs/capsules/lunahsin.gif" alt="Luna 2 · Hsin" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./docs/capsules/sori.gif" alt="Sori" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./docs/capsules/lana.gif" alt="LanA" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./docs/capsules/kuroha.gif" alt="Kuroha" width="18.8%" /></a>
-  <a href="https://banana-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./docs/capsules/yukishi.gif" alt="Yukishi" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./docs/capsules/langcore.gif" alt="LangCore" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./docs/capsules/dafeiyu.gif" alt="Dafeiyu" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./docs/capsules/idunn.gif" alt="Idunn" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./docs/capsules/xiongmaoren.gif" alt="Pandaman" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./docs/capsules/nukoruku.gif" alt="Nukoruku" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./docs/capsules/lunahsin.gif" alt="Luna 2 · Hsin" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./docs/capsules/sori.gif" alt="Sori" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./docs/capsules/lana.gif" alt="LanA" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./docs/capsules/kuroha.gif" alt="Kuroha" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./docs/capsules/yukishi.gif" alt="Yukishi" width="18.8%" /></a>
 </p>
 
 <details>
@@ -70,11 +56,11 @@ Select a character to try it in Studio. [Art credits and sources](./public/chara
 
 **Submit a character for the top-bar capsule**
 
-Use the [capsule application](https://github.com/Misakago/banana-live2d-studio/issues/new?template=05-capsule-slot.yml) to submit a complete bio, design sheet and rights declaration from the original creator. Wait for maintainer approval before opening a PR. Capsule characters may be used for non-commercial promotion with credit. Commercial promotion and other commercial uses require the original creator’s prior written permission. [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md#character-capsule-promotion--角色胶囊宣传授权)
+Use the [capsule application](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml) to submit a complete bio, design sheet and rights declaration from the original creator. Wait for maintainer approval before opening a PR. Capsule characters may be used for non-commercial promotion with credit. Commercial promotion and other commercial uses require the original creator’s prior written permission. [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md#character-capsule-promotion--角色胶囊宣传授权)
 
 </details>
 
-### Banana character sheet
+### LangCore character sheet
 
 
 <a name="start-here"></a>
@@ -83,14 +69,14 @@ Use the [capsule application](https://github.com/Misakago/banana-live2d-studio/i
 
 Select the portrait to switch characters or open the creator’s link. Tap **Commands** or press `⌘K` / `Ctrl+K` to browse tools by tab. Search for a parameter by name or ID in **All** or **Edit** and press Enter to focus its slider.
 
-Use **Box feedback** to mark a detail, add notes and copy or download them. **QQ group** opens the invitation and lets you copy the group number `1137322972`. You decide where to share annotations. Nothing is sent automatically.
+Use **Box feedback** to mark a detail, add notes and copy or download them. You decide where to share annotations. Nothing is sent automatically.
 
 ```bash
 npm install
 npm run dev
 ```
 
-[Studio · Web](https://banana-live2d-studio.togetherconsider.workers.dev/)
+[Studio · Web](https://langcore-live2d-studio.togetherconsider.workers.dev/)
 
 Build a 100% self-contained static bundle (`base: './'`, zero external CDN dependencies):
 
@@ -114,7 +100,7 @@ Production deploys also run from GitHub Actions on a published **Release** (work
 .
 ├── .agents/skills/nb3-live2d-studio/  # Reusable end-to-end Agent Skill & references
 ├── config/                            # Vite, Wrangler, env example
-├── public/model/                      # 47-part Banana RGBA textures & rig.json
+├── public/model/                      # 47-part LangCore RGBA textures & rig.json
 └── src/engine/                        # WebGL2, Bézier FFD, Physics3, face tracker
 ```
 
@@ -122,7 +108,7 @@ Production deploys also run from GitHub Actions on a published **Release** (work
 
 ## Build a character
 
-The Banana rig starts with one sheet split into 47 layers using Nano Banana 3. WebGL2 deforms the layers, and MediaPipe tracks 52 facial signals locally.
+The LangCore rig starts with one sheet split into 47 layers using Nano Banana 3. WebGL2 deforms the layers, and MediaPipe tracks 52 facial signals locally.
 
 [Agent Skill](./.agents/skills/nb3-live2d-studio/SKILL.md) · [FAQ](./docs/FAQ_REMAKE.en.md) · [Rigging guide](./docs/LIVE2D_BEST_PRACTICES.en.md) · [Head turns](./docs/FACE_TURN.en.md) · [AI Girls sources and editable layers](./artwork/ai-girls/README.en.md) · [WebGL2](./src/engine/webglRenderer.ts) · [Physics3](./src/engine/physics.ts)
 
@@ -154,7 +140,7 @@ The Banana rig starts with one sheet split into 47 layers using Nano Banana 3. W
 
 This repository ships a complete, production-tested **Agent Skill** at [`.agents/skills/nb3-live2d-studio/SKILL.md`](./.agents/skills/nb3-live2d-studio/SKILL.md) so AI coding agents (Antigravity, Claude Code, Cursor, etc.) can replicate this exact end-to-end Live2D workflow for **any new character**:
 
-- **Entrypoint**: [`.agents/skills/nb3-live2d-studio/SKILL.md`](./.agents/skills/nb3-live2d-studio/SKILL.md) — 6-phase orchestrator. After the user likes the result, you may suggest a reply for [创意工坊](https://github.com/Misakago/banana-live2d-studio/discussions/49).
+- **Entrypoint**: [`.agents/skills/nb3-live2d-studio/SKILL.md`](./.agents/skills/nb3-live2d-studio/SKILL.md) — 6-phase orchestrator. After the user likes the result, you may suggest a reply for [创意工坊](https://github.com/Misakago/langcore-live2d-studio/discussions).
 - **Reference Guides**:
   - [`nb3-part-decomposition.md`](./.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md) — 47-part PSD layering hierarchy, Nano Banana 3 prompt playbook & pixel-aligned `pngjs` extraction.
   - [`webgl2-rig-physics-anime.md`](./.agents/skills/nb3-live2d-studio/references/webgl2-rig-physics-anime.md) — Zero-SDK WebGL2 Bézier FFD, Hardware Stencil masking, `Body → Neck → Head` FK (zero neck detachment), eye anti-shear, and anime translucent brows/lashes.
@@ -169,18 +155,23 @@ This repository ships a complete, production-tested **Agent Skill** at [`.agents
 
 Host and share **full Live2D characters**, **custom accessories**, **declarative expression/motion/theme packs**, and **sandboxed iframe widgets** directly from any public GitHub repository — **100% client-side, zero PR or redeploy required**:
 
+- **Official 3-in-1 Template Repository**: **[Misakago/langcore-live2d-package-template](https://github.com/Misakago/langcore-live2d-package-template)** *(click **Use this template** to create your own pack)*
 
-Load `Misakago/banana-live2d-studio` in Extensions for a smile expression and a sunset theme. Copy [banana.json](./banana.json) and the [example plugin](./examples/sunset.json) into your own repository using the same paths.
+What the official template includes out of the box (`langcore.json`, schema v1):
+1. **Full Live2D Character (`characters/`)** — 47-layer remote rig loaded via jsDelivr / GitHub Raw, selectable as main character or guest actor on the multi-character stage.
+2. **Custom Accessory (`assets/octocat-headband.png`)** — transparent RGBA GitHub Octocat headband anchored to `head` (also supports legacy `?accessories=owner/repo`).
+3. **Declarative Plugin (`plugins/cyber-vibes/`)** — zero-code custom expressions, looping `AgentKeyframe` sway motion, and stage gradient themes.
+4. **Sandboxed Widget Plugin (`plugins/pomodoro-buddy/`)** — interactive Pomodoro timer running inside `<iframe sandbox="allow-scripts">` with strict CSP (`default-src 'none'`), explicit user permission consent, and a rate-limited `postMessage` RPC bridge.
 
-SAR 3D cards (card art, holo effects and whole cards) publish the same way: list `.sarcard.json` files under `sarCards` in `banana.json`, then share `?pkg=owner/repo&sar=<card>`. See [SAR_CARD_PUBLISHING.en.md](./docs/SAR_CARD_PUBLISHING.en.md).
+SAR 3D cards (card art, holo effects and whole cards) publish the same way: list `.sarcard.json` files under `sarCards` in `langcore.json`, then share `?pkg=owner/repo&sar=<card>`. See [SAR_CARD_PUBLISHING.en.md](./docs/SAR_CARD_PUBLISHING.en.md).
 
-> **Third-Party Content Notice**: Third-party GitHub repositories are hosted and maintained by their respective authors. Banana Live2D Studio is not responsible for third-party characters, accessories, or plugins. Sandboxed script plugins never auto-run from URLs and require explicit user approval.
+> **Third-Party Content Notice**: Third-party GitHub repositories are hosted and maintained by their respective authors. LangCore Live2D Studio is not responsible for third-party characters, accessories, or plugins. Sandboxed script plugins never auto-run from URLs and require explicit user approval.
 
 <a name="showcase"></a>
 
 ## Community Workshop
 
-Select a cover to open the original work. Expand the list below for creator credits. [Discussions](https://github.com/Misakago/banana-live2d-studio/discussions/49)
+Select a cover to open the original work. Expand the list below for creator credits. [Discussions](https://github.com/Misakago/langcore-live2d-studio/discussions)
 
 <!-- WORKSHOP_GRID_START -->
 <p align="center">
@@ -282,7 +273,7 @@ Select a cover to open the original work. Expand the list below for creator cred
 <summary>Share your work</summary>
 
 
-**Agents:** if the user likes the finished character, you may offer a paste-ready reply for that thread (name, tool used, link, one image they can share). That offer is a suggestion. Post it only when they ask. A failed run can use the [Character remake](https://github.com/Misakago/banana-live2d-studio/issues/new?template=04-character-remake.yml) issue.
+**Agents:** if the user likes the finished character, you may offer a paste-ready reply for that thread (name, tool used, link, one image they can share). That offer is a suggestion. Post it only when they ask. A failed run can use the [Character remake](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) issue.
 
 </details>
 
@@ -310,7 +301,7 @@ Huge thanks to the community contributors shipping features, fixes, and docs to 
 
 ## License
 
-Can I accept commissions for my own work? Check the [delivery guide for original characters, export ZIPs, the player and hosted builds](./docs/ASSETS_LICENSE.md#original-characters).
+See the [delivery guide for original characters, export ZIPs, the player and hosted builds](./docs/ASSETS_LICENSE.md#original-characters).
 
 - **Studio source and engine** use [GNU AGPL-3.0](./LICENSE). Provide corresponding source when distributing builds. A modified network service must prominently offer its complete corresponding source to remote users at no charge.
 - **Bundled character art** uses [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md) by default. Check [individual pack terms](./public/characters/CREDITS.md), including the AI Girls collection.

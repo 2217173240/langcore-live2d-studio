@@ -4,8 +4,8 @@ import { parseGitHubRepoSpec } from '../accessories/githubAccessoryRepo.ts';
 import { fetchGitHubPackage } from '../packages/githubPackageRepo.ts';
 import type { SarItem } from './sarPresets.ts';
 
-const REPOS_KEY = 'banana-sar-repos';
-const FAVORITES_KEY = 'banana-sar-favorites';
+const REPOS_KEY = 'langcore-sar-repos';
+const FAVORITES_KEY = 'langcore-sar-favorites';
 export const MAX_REPOS = 8;
 const MAX_FAVORITES = 300;
 
@@ -45,7 +45,7 @@ export const saveFavorites = (set: ReadonlySet<string>) => writeList(FAVORITES_K
 
 export interface RepoCards {
   spec: string;
-  /** Package name from banana.json. */
+  /** Package name from langcore.json. */
   name: string;
   items: SarItem[];
 }

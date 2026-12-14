@@ -1,4 +1,4 @@
-// Splits a SAR card into the five holo-card-3d layers. The default face is Banana (live Live2D head);
+// Splits a SAR card into the five holo-card-3d layers. The default face is LangCore (live Live2D head);
 // a workshop face can swap in its own background, frame, static character and plate text.
 // Design space: a 1000x1400 card artwork. Card space: the card rectangle 88,110 824x1174.
 // Character texture: the design plus a margin (PX, PY) so the swinging arm never meets its border.
@@ -131,7 +131,7 @@ export interface SarLayers {
   /** fresh is false when the character did not change since the last call (static workshop art). */
   paintChar(u: number, mx: number, my: number, wink: number, motion: number): { char: HTMLCanvasElement; map: HTMLCanvasElement; fresh: boolean };
   faceBox(): Quad;
-  /** True while a static workshop character replaces the live Banana (no arm swing, no face lock). */
+  /** True while a static workshop character replaces the live LangCore (no arm swing, no face lock). */
   readonly isStatic: boolean;
   /** Rebuilds bg / fg / spec (and the character) for a face; upload all three again afterwards. */
   setFace(face: LoadedFace): void;
@@ -258,7 +258,7 @@ export function createSarLayers(opts: {
     }
   }
 
-  buildFrame(null, 'Banana', 'SSR');
+  buildFrame(null, '语核酱', 'SSR');
   buildBg(null);
 
   // Character, redrawn every frame from the Live2D head and the painted body.

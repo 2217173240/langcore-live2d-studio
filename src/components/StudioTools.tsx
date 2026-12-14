@@ -1,8 +1,8 @@
-import { copyTextToClipboard, selectCopyField } from '../utils/clipboard';
-import { useRef, useState, type ReactNode } from 'react';
+import { selectCopyField } from '../utils/clipboard';
+import { type ReactNode } from 'react';
 import { useModalDialog } from '../hooks/useModalDialog';
 import {
-  Camera, Check, ChevronDown, CircleHelp, Copy, Download, ExternalLink, EyeOff, Grid3X3, Layers, Link2,
+  Camera, ChevronDown, CircleHelp, Download, ExternalLink, EyeOff, Grid3X3, Layers, Link2,
   Moon, Music2, Ribbon, Sun, Upload, Users, X,
 } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
@@ -14,14 +14,9 @@ import { Md3BackdropSelect } from './Md3BackdropSelect';
 import type { MusicChoice } from './OptionMenu';
 import {
   BilibiliLogoIcon, BILIBILI_URL, DiscordLogoIcon, DISCORD_URL, GitHubLogoIcon,
-  GITHUB_REPO_URL, QQ_GROUP_URL, XLogoIcon, X_POST_URL,
+  GITHUB_REPO_URL, XLogoIcon, X_POST_URL,
 } from './BrandLinkWithGuide';
 
-const contacts = import.meta.glob<string>(['../../docs/qq-group.png', '../../docs/wechat-contact.jpg'], {
-  eager: true, import: 'default',
-});
-const qqGroupImage = contacts['../../docs/qq-group.png'];
-const weChatContact = contacts['../../docs/wechat-contact.jpg'];
 
 interface Props {
   mobile: boolean;
@@ -80,77 +75,6 @@ export function ShareFallback({ url, title, note, onClose }: { url: string; titl
           onClick={selectCopyField}
           className="mt-3 w-full rounded-xl bg-[var(--md-sys-color-surface-container)] p-3 text-base" />
       </label>
-    </Panel>
-  );
-}
-
-export function WeChatContactDialog({ onClose }: { onClose: () => void }) {
-  const { t } = useI18n();
-  return (
-    <Panel title={t.weChatTitle} onClose={onClose}>
-      {weChatContact ? <div className="wechat-invite">
-        <a className="wechat-image" href={weChatContact} target="_blank" rel="noopener noreferrer"
-          aria-label={t.weChatAlt}>
-          <img src={weChatContact} alt={t.weChatAlt} width="1092" height="1490" />
-        </a>
-        <div className="flex flex-col gap-3">
-          <p className="text-sm leading-relaxed">{t.weChatGuide}</p>
-          <p className="text-xs leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">{t.weChatPhone}</p>
-          <div className="wechat-actions">
-            <a className="md3-interactive" href={weChatContact} download="banana-wechat.jpg">
-              <Download size={16} />{t.weChatSave}
-            </a>
-            <a className="md3-interactive" href={weChatContact} target="_blank" rel="noopener noreferrer">
-              {t.weChatOriginal}<ExternalLink size={15} />
-            </a>
-          </div>
-        </div>
-      </div> : (
-        <a className="flex items-center gap-2 py-3 underline" href={GITHUB_REPO_URL + '/blob/main/docs/wechat-contact.jpg'}
-          target="_blank" rel="noopener noreferrer">{t.weChatOriginal}<ExternalLink size={15} /></a>
-      )}
-    </Panel>
-  );
-}
-
-const QQ_GROUP_NUMBER = '1137322972';
-
-export function QQGroupDialog({ onClose }: { onClose: () => void }) {
-  const { t } = useI18n();
-  const [result, setResult] = useState<'copied' | 'manual' | null>(null);
-  const number = useRef<HTMLTextAreaElement>(null);
-  const copy = async () => {
-    if (await copyTextToClipboard(QQ_GROUP_NUMBER)) {
-      setResult('copied');
-    } else if (number.current) {
-      number.current.focus();
-      selectCopyField({ currentTarget: number.current });
-      setResult('manual');
-    }
-  };
-  return (
-    <Panel title={t.qqSupportTitle} onClose={onClose}>
-      <div className={qqGroupImage ? 'qq-invite' : 'text-center'}>
-        {qqGroupImage && <img src={qqGroupImage} alt={t.qqTooltip} width="1068" height="1472" />}
-        <div className="flex flex-col gap-2.5">
-          {qqGroupImage && <p className="text-[13px] leading-relaxed">{t.qqGuide}</p>}
-          <textarea ref={number} rows={1} readOnly value={QQ_GROUP_NUMBER} aria-label={t.qqLabel}
-            onFocus={selectCopyField} onClick={selectCopyField}
-            className="w-full resize-none select-text text-center text-xl font-mono-num font-semibold tracking-wide" />
-          <a className="md3-interactive" href={QQ_GROUP_URL} target="_blank" rel="noopener noreferrer">
-            {t.qqJoin}<ExternalLink size={15} />
-          </a>
-          <button type="button" className="md3-interactive" onClick={() => void copy()}>
-            {result === 'copied' ? <Check size={16} /> : <Copy size={16} />}{t.qqCopy}
-          </button>
-          <p role="status" className="text-xs text-[var(--md-sys-color-primary)]">
-            {result === 'copied' ? t.qqCopied : result === 'manual' ? t.qqManual : ''}
-          </p>
-        </div>
-      </div>
-      <p className="mt-2 text-xs leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
-        {t.feedbackGuide}
-      </p>
     </Panel>
   );
 }
@@ -252,11 +176,11 @@ export function StudioTools(p: Props) {
 }
 
 const sourceCopy = {
-  'zh-CN': ['源码下载与版权声明', '大肥鱼素材禁止商用', '压缩包仅含大肥鱼。头像、拆分图层和绑定数据采用 CC BY-NC-ND 4.0。分享时须保留作者署名、来源和版权声明。未经另行授权，不得分发改编素材。', '程序源码另按 AGPL-3.0 授权。', '取消', '同意并下载'],
-  'zh-TW': ['原始碼下載與版權聲明', '大肥魚素材禁止商用', '壓縮檔僅含大肥魚。頭像、拆分圖層及綁定資料採用 CC BY-NC-ND 4.0。分享時須保留作者署名、來源及版權聲明。未經另行授權，不得散布改編素材。', '程式原始碼另依 AGPL-3.0 授權。', '取消', '同意並下載'],
-  en: ['Source download and copyright', 'Dafeiyu assets are for non-commercial use only', 'This ZIP includes only Dafeiyu. The avatar, layers and rig use CC BY-NC-ND 4.0. Keep the credit, source and copyright notice when sharing. Sharing adapted assets requires separate permission.', 'The code is licensed separately under AGPL-3.0.', 'Cancel', 'Agree and download'],
-  ja: ['ソースのダウンロードと著作権', 'ディーシーちゃんの素材は商用利用禁止です', '同梱キャラクターはディーシーちゃんのみです。アイコン、レイヤー、リグは CC BY-NC-ND 4.0 に従います。共有時は作者名、出典、著作権表示を残してください。改変素材の配布には別途許可が必要です。', 'ソースコードには別途 AGPL-3.0 が適用されます。', 'キャンセル', '同意してダウンロード'],
-  ko: ['소스 다운로드 및 저작권 안내', '다페이위 소재는 상업적으로 사용할 수 없습니다', '다페이위만 포함됩니다. 아바타, 레이어, 리깅 데이터에는 CC BY-NC-ND 4.0이 적용됩니다. 공유 시 저작자와 출처, 저작권 표시를 유지하세요. 수정한 소재를 배포하려면 별도 허가가 필요합니다.', '소스 코드는 별도로 AGPL-3.0을 따릅니다.', '취소', '동의하고 다운로드'],
+  'zh-CN': ['源码下载与版权声明', '语核酱素材禁止商用', '压缩包仅含语核酱。头像、拆分图层和绑定数据采用 CC BY-NC-ND 4.0。分享时须保留作者署名、来源和版权声明。未经另行授权，不得分发改编素材。', '程序源码另按 AGPL-3.0 授权。', '取消', '同意并下载'],
+  'zh-TW': ['原始碼下載與版權聲明', '語核醬素材禁止商用', '壓縮檔僅含語核醬。頭像、拆分圖層及綁定資料採用 CC BY-NC-ND 4.0。分享時須保留作者署名、來源及版權聲明。未經另行授權，不得散布改編素材。', '程式原始碼另依 AGPL-3.0 授權。', '取消', '同意並下載'],
+  en: ['Source download and copyright', 'LangCore assets are for non-commercial use only', 'This ZIP includes only LangCore. The avatar, layers and rig use CC BY-NC-ND 4.0. Keep the credit, source and copyright notice when sharing. Sharing adapted assets requires separate permission.', 'The code is licensed separately under AGPL-3.0.', 'Cancel', 'Agree and download'],
+  ja: ['ソースのダウンロードと著作権', '語核ちゃんの素材は商用利用禁止です', '同梱キャラクターは語核ちゃんのみです。アイコン、レイヤー、リグは CC BY-NC-ND 4.0 に従います。共有時は作者名、出典、著作権表示を残してください。改変素材の配布には別途許可が必要です。', 'ソースコードには別途 AGPL-3.0 が適用されます。', 'キャンセル', '同意してダウンロード'],
+  ko: ['소스 다운로드 및 저작권 안내', '랑코어 소재는 상업적으로 사용할 수 없습니다', '랑코어만 포함됩니다. 아바타, 레이어, 리깅 데이터에는 CC BY-NC-ND 4.0이 적용됩니다. 공유 시 저작자와 출처, 저작권 표시를 유지하세요. 수정한 소재를 배포하려면 별도 허가가 필요합니다.', '소스 코드는 별도로 AGPL-3.0을 따릅니다.', '취소', '동의하고 다운로드'],
 };
 
 export function SourceNotice({ onClose }: { onClose: () => void }) {
@@ -265,7 +189,7 @@ export function SourceNotice({ onClose }: { onClose: () => void }) {
   function download() {
     const link = document.createElement('a');
     link.href = import.meta.env.VITE_SOURCE_ZIP;
-    link.download = 'banana-source.zip';
+    link.download = 'langcore-source.zip';
     document.body.appendChild(link);
     link.click();
     link.remove();
