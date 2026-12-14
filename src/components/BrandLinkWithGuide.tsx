@@ -15,6 +15,9 @@ export function useOnlineCount(): number | null {
   const [count, setCount] = useState<number | null>(null);
 
   useEffect(() => {
+    const obs = new URLSearchParams(window.location.search).get('obs');
+    if (obs === '1' || obs === 'true') return;
+
     const id = getOrCreatePresenceId();
     const HEARTBEAT_MS = 90_000;
     const MIN_RESUME_GAP_MS = 20_000;
@@ -164,6 +167,7 @@ export function RoutekSponsor({ placement }: { placement: 'header' | 'prompt' })
         : 'md3-interactive flex min-h-11 items-center gap-2.5 rounded-2xl px-3 py-2.5 bg-[var(--md-sys-color-surface-container-high)]'}
     >
       <img src={routekLogo} alt="" className={header ? undefined : 'size-7 shrink-0'} />
+      {header && <span className="routek-shine" aria-hidden="true" />}
       {!header && (
         <>
           <span className="flex-1 text-balance text-[12px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
