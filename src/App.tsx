@@ -56,6 +56,7 @@ import { loadCharacterRigWithFallback } from './characters/remoteRigLoader';
 import { resolveCharacterSelection } from './characters/selection';
 import { countWornOutfitAccessories, resolveOutfitAccessoryIds } from './characters/outfitAccessories';
 import {
+  buildMiniStageCustomBackground,
   closeMiniStageWindow,
   isDocumentPipSupported,
   openMiniStageWindow,
@@ -4582,6 +4583,24 @@ export function App() {
     pipSupported,
   });
 
+  const miniStageCustomBackground = useMemo(
+    () =>
+      buildMiniStageCustomBackground({
+        backgroundStyle: renderOptions.backgroundStyle,
+        backgroundImageUrl: renderOptions.backgroundImageUrl,
+        md3Color: md3Backdrop?.color,
+        stageThemeImageUrl: activeStageTheme?.backgroundImageUrl,
+        stageThemeCss: activeStageTheme?.backgroundCss,
+      }),
+    [
+      activeStageTheme?.backgroundCss,
+      activeStageTheme?.backgroundImageUrl,
+      md3Backdrop?.color,
+      renderOptions.backgroundImageUrl,
+      renderOptions.backgroundStyle,
+    ]
+  );
+
   // Auto-start webcam face tracking in OBS mode only when explicitly requested via
   // ?obs=1&mode=webcam&source=webcam AND no Studio tab is actively mirroring to OBS.
   useEffect(() => {
@@ -5801,6 +5820,7 @@ export function App() {
             partStates={partStates}
             showMeshWireframe={renderOptions.showMeshWireframe}
             head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
+            customBackground={miniStageCustomBackground}
             webcamActive={webcamActive || cameraStarting}
             cameraStarting={cameraStarting}
             faceDetected={webcamActive && telemetry.faceDetected}
