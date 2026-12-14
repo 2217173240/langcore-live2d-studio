@@ -160,6 +160,8 @@ export interface ParsedRigManifest {
   readonly eyeLCenter: readonly [number, number];
   readonly eyeRCenter: readonly [number, number];
   readonly mouthCenter: readonly [number, number];
+  /** 原画唇线在画布上的顺时针角度。启用后，口型和眼睑沿角色自身的坐标轴开合。 */
+  readonly expressionAxes?: { readonly openMouth: number; readonly closedMouth: number };
   readonly parts: Live2DPartMeta[];
   readonly bust: RigBustConfig | null;
   readonly head9Axis: RigHead9AxisConfig | null;
