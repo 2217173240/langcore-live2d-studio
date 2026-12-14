@@ -256,7 +256,7 @@ const INITIAL_IPHONE_STATUS: IPhoneBridgeStatus = {
 
 const EMPTY_CAPABILITIES: RigCapabilities = {
   ledGlow: false,
-  whaleTail: false,
+  tail: false,
   headFins: false,
   catEars: false,
   starryEyes: false,

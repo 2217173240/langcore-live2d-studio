@@ -1,7 +1,7 @@
 import type { Live2DPartMeta, PartRect } from '../types/live2d';
 import type { CharacterId, ParsedRigManifest, RigBustConfig, RigCapabilities } from './types';
 import { normalizeManifestPartOpacity } from '../engine/eyeLayerOpacity.ts';
-import { isHead9AxisEligiblePart } from '../engine/partRole.ts';
+import { isHead9AxisEligiblePart, isTailPartId } from '../engine/partRole.ts';
 import {
   HEAD_9_AXIS_GROUP_IDS,
   HEAD_9_AXIS_POSE_KEYS,
@@ -489,7 +489,7 @@ export function deriveRigCapabilities(
   head9Axis: RigHead9AxisConfig | null = null
 ): RigCapabilities {
   let catEars = false;
-  let whaleTail = false;
+  let tail = false;
   let headFins = false;
   let starryEyes = false;
   let hasPartHead9Axis = false;
@@ -497,7 +497,7 @@ export function deriveRigCapabilities(
   for (const p of parts) {
     const id = p.id;
     if (id.startsWith('cat_ear')) catEars = true;
-    if (id.startsWith('whale_tail')) whaleTail = true;
+    if (isTailPartId(id)) tail = true;
     if (id.startsWith('head_fin')) headFins = true;
     if (id.endsWith('_starry')) starryEyes = true;
     if (p.angleOpacity || p.zShiftByAngleX) hasPartHead9Axis = true;
@@ -505,7 +505,7 @@ export function deriveRigCapabilities(
 
   return {
     ledGlow: catEars,
-    whaleTail,
+    tail,
     headFins,
     catEars,
     starryEyes,
