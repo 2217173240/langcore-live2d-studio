@@ -1,5 +1,5 @@
 const WORD_CHAR_SRC =
-  '(?![\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Bopomofo}])[\\p{L}\\p{N}_]';
+  '(?![\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}\\p{Script=Bopomofo}])[\\p{L}\\p{N}_]';
 const WORD_CHAR_RE = new RegExp(`^${WORD_CHAR_SRC}`, 'u');
 const MAX_PATTERN_CACHE_SIZE = 512;
 const patternCache = new Map<string, RegExp>();
