@@ -28,26 +28,48 @@ function isExecutableFile(filePath) {
   }
 }
 
+function execBinary(binPath, args, options) {
+  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(binPath)) {
+    const comspec = options.env?.ComSpec || process.env.ComSpec || 'cmd.exe';
+    const quoteCmd = (value) => `"${String(value).replace(/"/g, '""')}"`;
+    const commandLine = [binPath, ...args].map(quoteCmd).join(' ');
+    return execFileAsync(comspec, ['/d', '/s', '/c', `"${commandLine}"`], {
+      ...options,
+      windowsVerbatimArguments: true,
+    });
+  }
+  return execFileAsync(binPath, args, options);
+}
+
 export function resolveBinary(envVarName, binaryName, env = process.env) {
+  const isWin = process.platform === 'win32';
+  const hasExeExt = (name) => /\.(exe|cmd|bat)$/i.test(name);
   const override = env[envVarName];
   if (override !== undefined && override.trim() !== '') {
     const candidate = override.trim();
-    if (!isExecutableFile(candidate)) {
+    const candidates = isWin && !hasExeExt(candidate) ? [candidate, `${candidate}.exe`] : [candidate];
+    const matched = candidates.find((p) => isExecutableFile(p));
+    if (!matched) {
       throw new Error(
         `Configured ${envVarName}="${candidate}" does not point to an executable binary. ` +
           `Install libwebp (e.g. apt-get install webp / brew install webp) or fix ${envVarName}.`,
       );
     }
-    return candidate;
+    return matched;
   }
 
-  const pathEnv = env.PATH ?? '';
+  const pathEnv = env.PATH ?? (isWin ? env.Path : undefined) ?? '';
   const dirs = pathEnv.split(path.delimiter).filter(Boolean);
+  const names = isWin && !hasExeExt(binaryName)
+    ? [`${binaryName}.exe`, `${binaryName}.cmd`, binaryName]
+    : [binaryName];
 
   for (const dir of dirs) {
-    const candidate = path.join(dir, binaryName);
-    if (isExecutableFile(candidate)) {
-      return candidate;
+    for (const name of names) {
+      const candidate = path.join(dir, name);
+      if (isExecutableFile(candidate)) {
+        return candidate;
+      }
     }
   }
 
@@ -432,7 +454,7 @@ export async function optimizeDist(options = {}) {
       const tmpWebp = path.join(tmpDir, `part-${index}.webp`);
       const pngBuffer = fs.readFileSync(item.absPath);
 
-      await execFileAsync(
+      await execBinary(
         cwebpBin,
         [
           '-lossless',
@@ -450,7 +472,7 @@ export async function optimizeDist(options = {}) {
       );
 
       const webpBuffer = fs.readFileSync(tmpWebp);
-      const { stdout: pamBuffer } = await execFileAsync(dwebpBin, [tmpWebp, '-pam', '-o', '-'], {
+      const { stdout: pamBuffer } = await execBinary(dwebpBin, [tmpWebp, '-pam', '-o', '-'], {
         encoding: 'buffer',
         maxBuffer: MAX_DWEBP_BUFFER_BYTES,
         env,

@@ -100,6 +100,11 @@ function makePamBuffer(width, height, depth, pixels) {
 function writeExecutableMock(dir, baseName, jsBody) {
   const jsPath = path.join(dir, `${baseName}.mjs`);
   fs.writeFileSync(jsPath, `#!/usr/bin/env node\n${jsBody}\n`, 'utf8');
+  if (process.platform === 'win32') {
+    const cmdPath = path.join(dir, `${baseName}.cmd`);
+    fs.writeFileSync(cmdPath, `@echo off\r\n"${process.execPath}" "${jsPath}" %*\r\n`, 'utf8');
+    return cmdPath;
+  }
   fs.chmodSync(jsPath, 0o755);
   return jsPath;
 }
@@ -500,26 +505,34 @@ test('optimizeDist post-condition rejects missing/0-byte local assets, rejects s
     const outsideWebp = path.join(tmpRoot, 'outside.webp');
     fs.writeFileSync(outsidePng, samplePng);
     fs.writeFileSync(outsideWebp, Buffer.from('OUTSIDE_WEBP'));
-    fs.symlinkSync(outsidePng, path.join(distDir, 'model', 'parts', 'escape.png'));
-    fs.symlinkSync(outsideWebp, path.join(distDir, 'model', 'parts', 'escape.webp'));
+    let symlinksCreated = false;
+    try {
+      fs.symlinkSync(outsidePng, path.join(distDir, 'model', 'parts', 'escape.png'));
+      fs.symlinkSync(outsideWebp, path.join(distDir, 'model', 'parts', 'escape.webp'));
+      symlinksCreated = true;
+    } catch (err) {
+      if (!(err?.code === 'EPERM' && process.platform === 'win32')) throw err;
+    }
 
-    writeFileEnsureDir(
-      path.join(distDir, 'model', 'rig.json'),
-      JSON.stringify({ parts: [{ id: 'escape_png', src: './model/parts/escape.png' }] }),
-    );
-    await assert.rejects(
-      () => optimizeDist({ distDir, cwebp: noopCwebp, dwebp: noopDwebp }),
-      /escapes dist root/i,
-    );
+    if (symlinksCreated) {
+      writeFileEnsureDir(
+        path.join(distDir, 'model', 'rig.json'),
+        JSON.stringify({ parts: [{ id: 'escape_png', src: './model/parts/escape.png' }] }),
+      );
+      await assert.rejects(
+        () => optimizeDist({ distDir, cwebp: noopCwebp, dwebp: noopDwebp }),
+        /escapes dist root/i,
+      );
 
-    writeFileEnsureDir(
-      path.join(distDir, 'model', 'rig.json'),
-      JSON.stringify({ parts: [{ id: 'escape_webp', src: './model/parts/escape.webp' }] }),
-    );
-    await assert.rejects(
-      () => optimizeDist({ distDir, cwebp: noopCwebp, dwebp: noopDwebp }),
-      /escapes dist root/i,
-    );
+      writeFileEnsureDir(
+        path.join(distDir, 'model', 'rig.json'),
+        JSON.stringify({ parts: [{ id: 'escape_webp', src: './model/parts/escape.webp' }] }),
+      );
+      await assert.rejects(
+        () => optimizeDist({ distDir, cwebp: noopCwebp, dwebp: noopDwebp }),
+        /escapes dist root/i,
+      );
+    }
 
     // 4. Existing local asset with ?query or #hash MUST pass post-condition statSync.
     writeFileEnsureDir(path.join(distDir, 'model', 'parts', 'q.png'), samplePng);
