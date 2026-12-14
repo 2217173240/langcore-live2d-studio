@@ -8,7 +8,7 @@ import {
   type ParamDefinition,
   type RigManifest,
 } from '../types/live2d';
-import { buildKitPrompt, buildRiggingPrompt } from './cubismPrompt';
+import { buildKitPrompt, buildRiggingPrompt } from './cubismRiggingPrompt';
 import { buildPoseChecks } from './poseChecks';
 import { writePsd, type PsdLayer } from './psdWriter';
 import { writeZip, type ZipEntry } from './zipWriter';
