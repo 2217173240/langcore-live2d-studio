@@ -120,14 +120,17 @@ import {
   addGuest,
   applyActorView,
   applyLookShift,
+  createInitialCastHydrationPlan,
   createSoloCast,
-  decodeCast,
   encodeCast,
+  hydratePendingCastStep,
   isRemoteCharacterFromRepo,
-  loadStoredCast,
   mirrorParams,
+  readRawStoredCast,
   removeGuestsFromRepo,
+  shouldFlushCastStorageOnAutoLoadComplete,
   storeCast,
+  type PendingCastHydration,
   type StageCast,
 } from './stage/cast';
 import { GuestActorCanvas } from './stage/GuestActorCanvas';
@@ -468,7 +471,7 @@ function parseInitialQuery() {
     panY: Number.isFinite(py) ? clampPan(py, Number.isFinite(z) ? clampZoom(z) : 1) : null,
     backgroundStyle,
     backgroundColorId,
-    cast: decodeCast(sp.get('cast')),
+    rawCastParam: sp.get('cast'),
     accessoriesRepo: parseGitHubRepoSpec(sp.get('accessories'))?.spec ?? null,
     packageRepos: parsePackageSpecList(sp.get('pkg')).map((r) => r.spec),
     rawCharParam,
@@ -647,16 +650,27 @@ export function App() {
 
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
 
+  const initialPackageSpecsRef = useLazyRef(() =>
+    resolveInitialPackageSpecs(initialQueryRef.current)
+  );
   // Stage cast: the main character plus guest characters sharing the stage (see src/stage/cast.ts).
   // A cast in the URL wins (share links, OBS browser sources); OBS never reads local storage.
+  // Remote `gh:` guests are retained in `pendingCastRef` until initial `?pkg=` loads finish.
+  const initialCastPlanRef = useLazyRef(() =>
+    createInitialCastHydrationPlan({
+      rawUrlCast: initialQueryRef.current.rawCastParam,
+      rawStoredCast: initialQueryRef.current.obsMode ? null : readRawStoredCast(),
+      isObsMode: initialQueryRef.current.obsMode,
+      hasInitialPackages: initialPackageSpecsRef.current.length > 0,
+      resolvePackId: (rawId) => findCharacterPack(rawId)?.id,
+    })
+  );
   const [stageCast, setStageCast] = useState<StageCast>(
-    () =>
-      initialQueryRef.current.cast ??
-      (initialQueryRef.current.obsMode ? null : loadStoredCast()) ??
-      createSoloCast()
+    () => initialCastPlanRef.current.initialCast
   );
   const stageCastRef = useRef(stageCast);
   stageCastRef.current = stageCast;
+  const pendingCastRef = useRef<PendingCastHydration | null>(initialCastPlanRef.current.pending);
   const [guestFailures, setGuestFailures] = useState<ReadonlySet<string>>(() => new Set());
   const [guestRetries, setGuestRetries] = useState<Record<string, number>>({});
   const [castPanelOpen, setCastPanelOpen] = useState(false);
@@ -707,7 +721,7 @@ export function App() {
   accessoryCopyRef.current = ACCESSORY_COPY[locale];
   const activePackageLoadsRef = useRef(0);
   const initialPackageAutoLoadRef = useLazyRef(() =>
-    createInitialPackageAutoLoadController(resolveInitialPackageSpecs(initialQueryRef.current))
+    createInitialPackageAutoLoadController(initialPackageSpecsRef.current)
   );
   const wornBlobUrlsRef = useRef<Set<string>>(new Set());
   const guestRuntimesRef = useLazyRef<GuestRuntimeRegistry>(() => new Map());
@@ -734,11 +748,15 @@ export function App() {
     panY: 0,
   }));
   useEffect(() => {
-    if (!isObsMode) storeCast(stageCast);
+    if (!isObsMode && !pendingCastRef.current) storeCast(stageCast);
   }, [isObsMode, stageCast]);
   // Fit newly arranged groups, but leave custom framing and explicit link coordinates alone.
   const castGuestCount = stageCast.guests.length;
-  const prevCastGuestCountRef = useRef(initialQueryRef.current.zoom !== null ? castGuestCount : 0);
+  const hasExplicitLinkView =
+    initialQueryRef.current.zoom !== null ||
+    initialQueryRef.current.panX !== null ||
+    initialQueryRef.current.panY !== null;
+  const prevCastGuestCountRef = useRef(hasExplicitLinkView ? castGuestCount : 0);
   const soloViewRef = useRef<ReturnType<typeof homeView> | null>(null);
   useEffect(() => {
     const previous = prevCastGuestCountRef.current;
@@ -1591,6 +1609,24 @@ export function App() {
               setTargetCharacterId(matched.id);
             }
           }
+          if (pendingCastRef.current && !opts?.fromPanel) {
+            const hydrated = hydratePendingCastStep(
+              pendingCastRef.current,
+              stageCastRef.current,
+              (rawId) => findCharacterPack(rawId)?.id
+            );
+            pendingCastRef.current = hydrated.nextPending;
+            if (hydrated.changed) {
+              const query = initialQueryRef.current;
+              if (query.zoom !== null || query.panX !== null || query.panY !== null) {
+                prevCastGuestCountRef.current = hydrated.cast.guests.length;
+              }
+              stageCastRef.current = hydrated.cast;
+              setStageCast(hydrated.cast);
+            } else if (!hydrated.nextPending && !isObsMode) {
+              storeCast(stageCastRef.current);
+            }
+          }
         }
         setLoadedPackages((prev) => {
           const filtered = prev.filter((p) => p.repo.spec !== pkg.repo.spec);
@@ -1657,7 +1693,7 @@ export function App() {
         }
       }
     },
-    [initialQueryRef, pendingStageTheme, showToast]
+    [initialQueryRef, isObsMode, pendingStageTheme, showToast]
   );
   const loadGitHubPackageRepoRef = useRef(loadGitHubPackageRepo);
   loadGitHubPackageRepoRef.current = loadGitHubPackageRepo;
@@ -1669,7 +1705,15 @@ export function App() {
         const keys = new Set(pkg.accessories.map((item) => item.key));
         setWornAccessories((prev) => prev.filter((item) => !keys.has(item.key)));
       }
+      const hadPendingCast = pendingCastRef.current !== null;
+      pendingCastRef.current = null;
+      const hasMatchingGuest = stageCastRef.current.guests.some((g) =>
+        isRemoteCharacterFromRepo(g.characterId, repoSpec)
+      );
       setStageCast((prev) => removeGuestsFromRepo(prev, repoSpec));
+      if (hadPendingCast && !hasMatchingGuest && !isObsMode) {
+        storeCast(stageCastRef.current);
+      }
       setLoadedPackages((prev) => prev.filter((p) => p.repo.spec !== repoSpec));
       setActiveAccessoryRepo((prev) => resolveAccessoryRepoAfterUnload(prev, repoSpec));
       clearStoredAccessoryRepoOnUnload(
@@ -1701,16 +1745,27 @@ export function App() {
       );
       unregisterRemoteCharacterPacks(repoSpec);
     },
-    []
+    [isObsMode]
   );
 
   // Auto-load GitHub packages from `?pkg=owner/repo` and legacy `?accessories=owner/repo` once on mount.
   // One-shot + localeRef ensures switching UI language never re-fetches repos, switches character, or resets accessories.
   useEffect(() => {
-    return initialPackageAutoLoadRef.current.start((spec, opts) =>
-      loadGitHubPackageRepoRef.current(spec, opts)
+    return initialPackageAutoLoadRef.current.start(
+      (spec, opts) => loadGitHubPackageRepoRef.current(spec, opts),
+      ({ hadError }) => {
+        const pending = pendingCastRef.current;
+        if (!pending) return;
+        pendingCastRef.current = null;
+        if (
+          !isObsMode &&
+          shouldFlushCastStorageOnAutoLoadComplete(pending.source, hadError, pending.hydratedAny)
+        ) {
+          storeCast(stageCastRef.current);
+        }
+      }
     );
-  }, [initialPackageAutoLoadRef]);
+  }, [initialPackageAutoLoadRef, isObsMode]);
 
   // The OBS / stream window mirrors what the studio tab is wearing (localStorage fallback when WS mirror is offline).
   useEffect(() => {
@@ -3568,6 +3623,7 @@ export function App() {
         }
       }
       if (state.stageCast && typeof state.stageCast === 'object') {
+        pendingCastRef.current = null;
         const safeGuests = Array.isArray(state.stageCast.guests)
           ? state.stageCast.guests.filter((g) => Boolean(findCharacterPack(g.characterId)))
           : [];
@@ -4432,6 +4488,7 @@ export function App() {
 
   const stageCopy = STAGE_COPY[locale];
   const handleChangeCast = useCallback((updater: (prev: StageCast) => StageCast) => {
+    pendingCastRef.current = null;
     setStageCast(updater);
   }, []);
   const handleToggleCastPanel = useCallback(() => {
@@ -5423,6 +5480,7 @@ export function App() {
               showToast(stageCopy.castFull.replace('{n}', String(MAX_GUESTS + 1)));
               return;
             }
+            pendingCastRef.current = null;
             setStageCast((prev) => addGuest(prev, id));
             setAccessoryPanelOpen(false);
             setCastPanelOpen(true);
