@@ -69,6 +69,7 @@ Review binary sizes with `git diff --cached --stat` before committing. Explain a
 ## 4. Review bar
 
 - Keep the WebGL2 engine **zero Cubism SDK**.
+- Keep `src/engine/` character-agnostic: put character behavior in `rig.json` and canonical roles from `src/engine/partRole.ts`, and follow the [new character compatibility checklist](../docs/CHARACTER_COMPATIBILITY_CHECKLIST.en.md).
 - Match existing i18n keys if you add UI copy (zh-CN / zh-TW / en / ja / ko).
 - One concern per PR.
 
@@ -78,7 +79,7 @@ Filter issues by [`good first issue`](https://github.com/Misakago/langcore-live2
 
 ## 中文
 
-中文速查：界面控件在 Studio 层处理，参数含义或变形逻辑变化才涉及引擎。离线拆件工具与网页运行时分开。新演示视频优先链接到发布附件或原帖，仓库保留小封面。角色运行素材、MediaPipe 模型与 WASM 保留在普通 Git 中。
+中文速查：界面控件在 Studio 层处理，参数含义或变形逻辑变化才涉及引擎。离线拆件工具与网页运行时分开。新演示视频优先链接到发布附件或原帖，仓库保留小封面。角色运行素材、MediaPipe 模型与 WASM 保留在普通 Git 中。引擎层（`src/engine/`）保持角色无关，角色行为写入 `rig.json` 与标准部位角色；新增角色包请对照 [新角色兼容适配清单](../docs/CHARACTER_COMPATIBILITY_CHECKLIST.md)。
 
 ## 한국어
 
