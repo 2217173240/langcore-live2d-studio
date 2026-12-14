@@ -344,7 +344,20 @@ test('escaping assetBase (../outside) causes hard fail', () => {
   });
 });
 
-test('symlinked part or rig escaping public/ causes hard fail via realpath containment', () => {
+function trySymlinkFile(target, linkPath, t) {
+  try {
+    fs.symlinkSync(target, linkPath);
+    return true;
+  } catch (err) {
+    if (err?.code === 'EPERM' && process.platform === 'win32') {
+      t.skip('Creating file symlinks requires Developer Mode or administrator privileges on Windows');
+      return false;
+    }
+    throw err;
+  }
+}
+
+test('symlinked part or rig escaping public/ causes hard fail via realpath containment', (t) => {
   withTempFixture((rootDir) => {
     writeFile(rootDir, 'outside.png', makePngHeader(128, 128));
     writeFile(
@@ -359,7 +372,7 @@ test('symlinked part or rig escaping public/ causes hard fail via realpath conta
     });
     const partLinkPath = path.join(rootDir, 'public', 'model', 'parts', 'link.png');
     fs.mkdirSync(path.dirname(partLinkPath), { recursive: true });
-    fs.symlinkSync(path.join(rootDir, 'outside.png'), partLinkPath);
+    if (!trySymlinkFile(path.join(rootDir, 'outside.png'), partLinkPath, t)) return;
 
     writeFile(
       rootDir,
@@ -368,7 +381,7 @@ test('symlinked part or rig escaping public/ causes hard fail via realpath conta
     );
     const rigLinkPath = path.join(rootDir, 'public', 'characters', 'symlink-rig', 'rig.json');
     fs.mkdirSync(path.dirname(rigLinkPath), { recursive: true });
-    fs.symlinkSync(path.join(rootDir, 'outside-rig', 'rig.json'), rigLinkPath);
+    if (!trySymlinkFile(path.join(rootDir, 'outside-rig', 'rig.json'), rigLinkPath, t)) return;
 
     const result = evaluatePerfBudget(rootDir, {
       ...DEFAULT_PERF_BUDGET_CONFIG,
