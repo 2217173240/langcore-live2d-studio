@@ -7,26 +7,17 @@
   <a href="./docs/README.ko.md">한국어</a>
 </p>
 
+<a href="https://banana-live2d-studio.togetherconsider.workers.dev/"><img src="./public/icon-192.png" width="76" alt="Banana Live2D Studio"></a>
+
 # Banana Live2D Studio
 
-WebGL2 · Physics3 · MediaPipe · ARKit 52
+Bring a character to life in your browser. Track expressions, tune hair physics and export an animation.
 
-```sh
-npm ci
-npm run dev
-```
+**[Open Studio](https://banana-live2d-studio.togetherconsider.workers.dev/)**　·　[Quick Start](#start-here)　·　[Character gallery](#characters)　·　[Community Workshop](#showcase)
 
-[Studio · Web](https://banana-live2d-studio.togetherconsider.workers.dev/)
+<a href="https://banana-live2d-studio.togetherconsider.workers.dev/"><img src="./docs/preview.png" width="100%" alt="Banana Live2D Studio"></a>
 
-We plan to release a separate, closed-source commercial engine for professional production. The Community Edition will continue to evolve independently and won’t become a paid, closed-source product. We’ll gradually bring proven technologies from the commercial engine to the Community Edition where they meet community needs, and publish the corresponding source code here.
-
-**[Join our QQ group · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[WeChat · Paid Live2D and foil card commissions & business partnerships](./docs/wechat-contact.jpg)**
-
-<p align="center">
-  <a href="./docs/wechat-contact.jpg"><img src="./docs/wechat-contact.jpg" alt="WeChat contact QR code for paid Live2D and foil card commissions and business inquiries" width="25.1%" /></a>
-</p>
-
-Scan in WeChat to add 绿蚁. On a phone, save the full-size code and open it from your album in WeChat Scan.
+`WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 
 </div>
 
@@ -37,13 +28,26 @@ Scan in WeChat to add 绿蚁. On a phone, save the full-size code and open it fr
   <a href="https://www.dreamto.ai/?utm_source=banana-live2d"><img src="./docs/dreamto-en-1600x200.png" alt="DreamTo · AI image and video generation and sign-up offers" width="100%" /></a>
 </p>
 
-## Studio
+**[Join our QQ group · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[WeChat · Paid Live2D and foil card commissions & business partnerships](./docs/wechat-contact.jpg)**
 
-![Studio](./docs/preview.png)
+<details>
+<summary>WeChat and product plans</summary>
+
+<p align="center">
+  <a href="./docs/wechat-contact.jpg"><img src="./docs/wechat-contact.jpg" alt="WeChat contact QR code for paid Live2D and foil card commissions and business inquiries" width="25.1%" /></a>
+</p>
+
+Scan in WeChat to add 绿蚁. On a phone, save the full-size code and open it from your album in WeChat Scan.
+
+We plan to release a separate, closed-source commercial engine for professional production. The Community Edition will continue to evolve independently and won’t become a paid, closed-source product. We’ll gradually bring proven technologies from the commercial engine to the Community Edition where they meet community needs, and publish the corresponding source code here.
+
+</details>
 
 ## License
 
 [AGPL-3.0-only](./LICENSE) · [Artwork & credits](./docs/ASSETS_LICENSE.md)
+
+<a name="characters"></a>
 
 ## Character gallery
 
@@ -72,6 +76,8 @@ Use the [capsule application](https://github.com/Misakago/banana-live2d-studio/i
 
 ### Banana character sheet
 
+
+<a name="start-here"></a>
 
 ## Quick Start
 
@@ -170,62 +176,64 @@ SAR 3D cards (card art, holo effects and whole cards) publish the same way: list
 
 > **Third-Party Content Notice**: Third-party GitHub repositories are hosted and maintained by their respective authors. Banana Live2D Studio is not responsible for third-party characters, accessories, or plugins. Sandboxed script plugins never auto-run from URLs and require explicit user approval.
 
+<a name="showcase"></a>
+
 ## Community Workshop
 
-Characters people made with this repo. Names, sources, and thanks: **[创意工坊](https://github.com/Misakago/banana-live2d-studio/discussions/49)**.
+Select a cover to open the original work. Expand the list below for creator credits. [Discussions](https://github.com/Misakago/banana-live2d-studio/discussions/49)
 
 <!-- WORKSHOP_GRID_START -->
 <p align="center">
-  <a href="https://x.com/YoloEster114/status/2130903344223048012"><img src="./docs/workshop/yoloester114.svg" alt="Tang Naiwa · @YoloEster114" width="23.50%" /></a>
-  <a href="https://x.com/zhu12588768/status/2130926710745079858"><img src="./docs/workshop/zhu12588768.svg" alt="One-sheet rig · @zhu12588768" width="23.50%" /></a>
-  <a href="https://x.com/bei351009016/status/2130868098966380893"><img src="./docs/workshop/bei351009016.svg" alt="Local Qwen · @bei351009016" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./docs/workshop/bv1gnczzsenb.jpg" alt="Walkthrough · 叫她小仙女以冬" width="23.50%" /></a>
+  <a href="https://x.com/YoloEster114/status/2130903344223048012"><img src="./docs/workshop/yoloester114.jpg" alt="Tang Naiwa · @YoloEster114" width="28.50%" /></a>
+  <a href="https://x.com/zhu12588768/status/2130926710745079858"><img src="./docs/workshop/zhu12588768.jpg" alt="One-sheet rig · @zhu12588768" width="14.29%" /></a>
+  <a href="https://x.com/bei351009016/status/2130868098966380893"><img src="./docs/workshop/bei351009016.jpg" alt="Local Qwen · @bei351009016" width="26.16%" /></a>
+  <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./docs/workshop/bv1gnczzsenb.jpg" alt="Walkthrough · 叫她小仙女以冬" width="25.05%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./docs/workshop/bv19ucezeecp.svg" alt="Dafeiyu rig · 银河系第三旋臂交通委" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./docs/workshop/bv1jechzqejp.svg" alt="Gemini · Viderkiher1124" width="23.50%" /></a>
-  <a href="https://github.com/Molinzzj"><img src="./docs/workshop/molinzzj-sunconure.svg" alt="Sun Conure 2K · @Molinzzj" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./docs/workshop/bv193cpzleaz.svg" alt="Sion (42-part) · 刀鸽" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./docs/workshop/bv19ucezeecp.jpg" alt="Dafeiyu rig · 银河系第三旋臂交通委" width="15.72%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./docs/workshop/bv1jechzqejp.jpg" alt="Gemini · Viderkiher1124" width="25.36%" /></a>
+  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./docs/workshop/molinzzj-sunconure.jpg" alt="Sun Conure 2K · @Molinzzj" width="27.56%" /></a>
+  <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./docs/workshop/bv193cpzleaz.jpg" alt="Sion (42-part) · 刀鸽" width="25.36%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./docs/workshop/bv1z7chzpee9.jpg" alt="Starlight Witch · 梦凛Estrella" width="31.33%" /></a>
-  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./docs/workshop/bv1hmcjzdeyg.svg" alt="Dafeiyu WebGL2 · 奶茶味的香草" width="31.33%" /></a>
-  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./docs/workshop/rascal8023.svg" alt="Seira 360° Rig · @rascal8023" width="31.33%" /></a>
+  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./docs/workshop/bv1z7chzpee9.jpg" alt="Starlight Witch · 梦凛Estrella" width="34.85%" /></a>
+  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./docs/workshop/bv1hmcjzdeyg.jpg" alt="Dafeiyu WebGL2 · 奶茶味的香草" width="34.85%" /></a>
+  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./docs/workshop/rascal8023.jpg" alt="Seira 360° Rig · @rascal8023" width="24.29%" /></a>
 </p>
 <p align="center">
-  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./docs/workshop/yukidaruma05329.svg" alt="Dragon Horn Mobile · @yukidaruma05329" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./docs/workshop/bv1jjcwzfeqj.svg" alt="Hand-Retouched OC · 一只星立" width="23.50%" /></a>
-  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./docs/workshop/xiaocaomiao.svg" alt="Xiaocaomiao · @cyxc1124" width="23.50%" /></a>
-  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./docs/workshop/chifunghui.svg" alt="Zankou · @ChifungHui" width="23.50%" /></a>
+  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./docs/workshop/yukidaruma05329.jpg" alt="Dragon Horn Mobile · @yukidaruma05329" width="22.80%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./docs/workshop/bv1jjcwzfeqj.jpg" alt="Hand-Retouched OC · 一只星立" width="25.50%" /></a>
+  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./docs/workshop/xiaocaomiao.png" alt="Xiaocaomiao · @cyxc1124" width="23.79%" /></a>
+  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./docs/workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="21.92%" /></a>
 </p>
 <p align="center">
   <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./docs/workshop/bv1fdyczpehb.jpg" alt="Seria the Vampire · 87 Layers · YOUTH_TH" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./docs/workshop/bv1zdyczfet5.svg" alt="Demonbane · Al Azif · Kamishiroアリス" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./docs/workshop/bv1n8ywzieyn.svg" alt="Three-Form Live2D Showcase · 冥花Lotus" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./docs/workshop/bv1nzcxzrex7.svg" alt="Miki Hakimi · Gemini Web · 狸猫戴礼帽" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./docs/workshop/bv1zdyczfet5.jpg" alt="Demonbane · Al Azif · Kamishiroアリス" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./docs/workshop/bv1n8ywzieyn.jpg" alt="Three-Form Live2D Showcase · 冥花Lotus" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./docs/workshop/bv1nzcxzrex7.jpg" alt="Miki Hakimi · Gemini Web · 狸猫戴礼帽" width="23.50%" /></a>
 </p>
 <p align="center">
-  <a href="https://github.com/liuzi226308-ai"><img src="./docs/workshop/liuzi226308-ai.jpg" alt="4-Character Pack · @liuzi226308-ai" width="36.63%" /></a>
-  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./docs/workshop/layer-study-48.svg" alt="Saki Ayase · 48-layer study · @zhuiyingzi" width="23.30%" /></a>
-  <a href="https://t.bilibili.com/1280860815074787381"><img src="./docs/workshop/marisa1130-elysia.jpg" alt="Elysia · 42 Layers · marisa1130" width="20.97%" /></a>
-  <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./docs/workshop/sutiessss-whale.jpg" alt="Little Whale · 50 Parts · @SUTIESSSS" width="13.11%" /></a>
+  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./docs/workshop/liuzi226308-ai.jpg" alt="4-Character Pack · @liuzi226308-ai" width="39.20%" /></a>
+  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./docs/workshop/layer-study-48.svg" alt="Saki Ayase · 48-layer study · @zhuiyingzi" width="24.93%" /></a>
+  <a href="https://t.bilibili.com/1280860815074787381"><img src="./docs/workshop/marisa1130-elysia.jpg" alt="Elysia · 42 Layers · marisa1130" width="15.84%" /></a>
+  <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./docs/workshop/sutiessss-whale.jpg" alt="Little Whale · 50 Parts · @SUTIESSSS" width="14.03%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./docs/workshop/saki-beach.jpg" alt="Saki Ayase · Summer beach demo · 小坠的小龙娘" width="32.41%" /></a>
-  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./docs/workshop/kana2581-kisaki.jpg" alt="Kisaki · School uniform (33 layers) · @Kana2581" width="29.17%" /></a>
-  <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./docs/workshop/shuangxian.svg" alt="Shuangxian · Silver-haired swordswoman (59 layers) · 流年 (@zhangsan-feng)" width="32.41%" /></a>
+  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./docs/workshop/saki-beach.jpg" alt="Saki Ayase · Summer beach demo · 小坠的小龙娘" width="44.28%" /></a>
+  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./docs/workshop/kana2581-kisaki.jpg" alt="Kisaki · School uniform (33 layers) · @Kana2581" width="25.46%" /></a>
+  <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./docs/workshop/shuangxian.jpg" alt="Shuangxian · Silver-haired swordswoman (59 layers) · 流年 (@zhangsan-feng)" width="24.26%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./docs/workshop/bv1mpcyz8ez3.jpg" alt="Shisi Xiaolu · Live2D test · Solar1SS" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1eaCyz3ECe/"><img src="./docs/workshop/bv1eacyz3ece.jpg" alt="Idunn · Debut · 奶块余途" width="23.50%" /></a>
-  <a href="https://x.com/qingshiyan/status/2132141546275561938"><img src="./docs/workshop/qingshiyan.svg" alt="Qingshiyan · Model demo · 仙知 (@qingshiyan)" width="23.50%" /></a>
-  <a href="https://x.com/Ruben_Victorey/status/2132115459122319647"><img src="./docs/workshop/ruben-geek.svg" alt="Geek · 71 parts and hand retouching · ゆずඊ (@Ruben_Victorey)" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./docs/workshop/bv1mpcyz8ez3.jpg" alt="Shisi Xiaolu · Live2D test · Solar1SS" width="30.22%" /></a>
+  <a href="https://www.bilibili.com/video/BV1eaCyz3ECe/"><img src="./docs/workshop/bv1eacyz3ece.jpg" alt="Idunn · Debut · 奶块余途" width="30.22%" /></a>
+  <a href="https://x.com/qingshiyan/status/2132141546275561938"><img src="./docs/workshop/qingshiyan-x-embed.jpg" alt="Qingshiyan · Model demo · 仙知 (@qingshiyan)" width="16.61%" /></a>
+  <a href="https://x.com/Ruben_Victorey/status/2132115459122319647"><img src="./docs/workshop/ruben-geek-x-embed.jpg" alt="Geek · 71 parts and hand retouching · ゆずඊ (@Ruben_Victorey)" width="16.94%" /></a>
 </p>
 <p align="center">
-  <a href="https://x.com/sis_feliscatus/status/2132070920554729762"><img src="./docs/workshop/neneko-studio.svg" alt="Neneko · Model update · 家猫ねねこ (@sis_feliscatus)" width="22.79%" /></a>
-  <a href="https://x.com/parumezan6/status/2131893469820150244"><img src="./docs/workshop/parumezan-iphone.svg" alt="43 parts · iPhone face tracking · パルメザン (@parumezan6)" width="22.79%" /></a>
-  <a href="https://github.com/chenxiang256/ayanami-live2d-pkg"><img src="./docs/workshop/chenxiang256-ayanami.svg" alt="Rei Ayanami · Tweed jacket (39 layers) · @chenxiang256" width="22.79%" /></a>
-  <a href="https://github.com/vivianhaydon/lily-live2d"><img src="./docs/workshop/vivianhaydon-lily.png" alt="Lily · Corgi bartender (38 layers) · @vivianhaydon" width="25.64%" /></a>
+  <a href="https://x.com/sis_feliscatus/status/2132070920554729762"><img src="./docs/workshop/neneko-studio-x-embed.jpg" alt="Neneko · Model update · 家猫ねねこ (@sis_feliscatus)" width="31.95%" /></a>
+  <a href="https://x.com/parumezan6/status/2131893469820150244"><img src="./docs/workshop/parumezan-iphone-x-embed.jpg" alt="43 parts · iPhone face tracking · パルメザン (@parumezan6)" width="27.89%" /></a>
+  <a href="https://github.com/chenxiang256/ayanami-live2d-pkg"><img src="./docs/workshop/chenxiang256-ayanami.png" alt="Rei Ayanami · Tweed jacket (39 layers) · @chenxiang256" width="22.31%" /></a>
+  <a href="https://github.com/vivianhaydon/lily-live2d"><img src="./docs/workshop/vivianhaydon-lily.png" alt="Lily · Corgi bartender (38 layers) · @vivianhaydon" width="11.85%" /></a>
 </p>
 
 <details>
@@ -238,7 +246,7 @@ Characters people made with this repo. Names, sources, and thanks: **[创意工�
   <li><a href="https://www.bilibili.com/video/BV1GNCzzsEnb/">Walkthrough</a> · 叫她小仙女以冬</li>
   <li><a href="https://www.bilibili.com/video/BV19UCEzeEcp/">Dafeiyu rig</a> · 银河系第三旋臂交通委</li>
   <li><a href="https://www.bilibili.com/video/BV1JECHzQEjp/">Gemini</a> · Viderkiher1124</li>
-  <li><a href="https://github.com/Molinzzj">Sun Conure 2K</a> · @Molinzzj</li>
+  <li><a href="https://github.com/Molinzzj/langcore-live2d-studio">Sun Conure 2K</a> · @Molinzzj</li>
   <li><a href="https://www.bilibili.com/video/BV193CpzLEaZ/">Sion (42-part)</a> · 刀鸽</li>
   <li><a href="https://www.bilibili.com/video/BV1z7CHzpEe9/">Starlight Witch</a> · 梦凛Estrella</li>
   <li><a href="https://www.bilibili.com/video/BV1HMCJzDEyG/">Dafeiyu WebGL2</a> · 奶茶味的香草</li>
@@ -251,7 +259,7 @@ Characters people made with this repo. Names, sources, and thanks: **[创意工�
   <li><a href="https://www.bilibili.com/video/BV1ZdyczfET5/">Demonbane · Al Azif</a> · Kamishiroアリス</li>
   <li><a href="https://www.bilibili.com/video/BV1n8ywziEYN/">Three-Form Live2D Showcase</a> · 冥花Lotus</li>
   <li><a href="https://www.bilibili.com/video/BV1NZCxzrEx7/">Miki Hakimi · Gemini Web</a> · 狸猫戴礼帽</li>
-  <li><a href="https://github.com/liuzi226308-ai">4-Character Pack</a> · @liuzi226308-ai</li>
+  <li><a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack">4-Character Pack</a> · @liuzi226308-ai</li>
   <li><a href="https://github.com/zhuiyingzi/saki-Live2d">Saki Ayase · 48-layer study</a> · @zhuiyingzi</li>
   <li><a href="https://t.bilibili.com/1280860815074787381">Elysia · 42 Layers</a> · marisa1130</li>
   <li><a href="https://x.com/SUTIESSSS/status/2131750677089300694">Little Whale · 50 Parts</a> · @SUTIESSSS</li>
