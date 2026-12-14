@@ -25,12 +25,12 @@ For a character whose `rig.json` has `faceTurn`, **every vertex** of the head is
 
 ### 1. A depth for every vertex
 
-- Each point is placed in an eye-line frame: the origin is the midpoint between the eyes, the unit is the eye span, and the axes follow the eye line, so a slightly tilted drawing works too.
+- Each point is placed in an eye-line frame: the origin is the midpoint between the eyes, the unit is the eye span (clamped to 40–120 px), and the axes follow the eye line, so a slightly tilted drawing works too.
 - It gets a depth `z` from its role and its place on the head:
   - the features sit in front, the nose `0.12` and the lips `0.07` ahead of the eyes;
   - the cheeks fall back toward the outline;
   - the crown blends into a shell.
-- A turn rotates around the skull, 0.66 rad at full `ParamAngleX`. A pitch lifts and foreshortens by height.
+- A turn rotates around the skull, 0.66 rad at full `ParamAngleX` (scaled by `head9Axis.parallaxScale` when a rig also has bound nine-axis grids and that mode is on). A pitch lifts and foreshortens by height.
 - Painted features foreshorten as a whole, so the far eye drops to about half its width; only the face outline keeps its volume at the rim.
 - Code: `SkullSurface.offset()`.
 
@@ -38,7 +38,7 @@ For a character whose `rig.json` has `faceTurn`, **every vertex** of the head is
 
 Rotation alone still only slides a front-view face sideways. So:
 
-- At load, the front-view outline of `face_base` is traced row by row (`SkullSurface.buildProfile()`).
+- At load, the front-view outline of `face_base` is traced row by row from its alpha (`SkullSurface.buildProfile()`). Without a `face_base` part this step is skipped silently and the face only rotates.
 - On a turn, each row's near and far edge moves by offsets measured on a hand-rigged Cubism reference model. The tables `TURN_NEAR` / `TURN_FAR` cover AngleX 15/30 × AngleY −30…30, so turned-and-pitched poses come from the same 2-D template.
 - The near side flattens into the side of the head, the jaw becomes one diagonal, and the chin tip swings about 27% of the face width.
 - The points inside a row are carried with its two edges. Narrow rows near the chin move as one piece and may narrow but never fold, so the chin line does not pinch into a notch.
@@ -58,7 +58,7 @@ Rotation alone still only slides a front-view face sideways. So:
 
 ## Against the reference model
 
-At a 30° turn (measured when the changes landed):
+At a 30° turn, measured at an intermediate version of this work (V5.1, commit 1539320). Later commits in #253 reshaped the outline and the far-eye foreshortening, so current renders differ somewhat:
 
 | | LangCore | Reference |
 |---|---|---|
@@ -69,12 +69,22 @@ At a 30° turn (measured when the changes landed):
 | Chin shift | 107 px | 111 px |
 | Mouth-to-chin span, looking up | +35.7% | +35.6% |
 
-At a 15° turn the eye spacing is 0.86 (reference 0.85; the old layer offsets gave 0.95). Over a 5×5 turn × pitch grid, the eye line is within 0.66° of the reference on average; it was 3.29° before.
+At a 15° turn the eye spacing is 0.86 (reference 0.85; an earlier version of the projection gave 0.95). Over a 5×5 turn × pitch grid, the eye line is within 0.66° of the reference on average; the earlier rigid-ball coupling was 3.29° off. The legacy layer offsets were not measured the same way.
 
 Comparison video: [`docs/yuhe-head-comparison.mp4`](./yuhe-head-comparison.mp4).
 
 ## Turning it on for another character
 
-1. Add `faceTurn` to the character's `rig.json`, with `chinHeight` measured on that face.
+`faceTurn` switches on more than the face projection. The same flag also changes:
+
+- body and shoulders: shoulder lift with pitch, body roll swing, the forward/back lean;
+- the neck: how it follows and bends with the head;
+- hair and headwear: keyforms measured on the reference, strand weights, cat-ear anchoring;
+- rendering: soft clip masks instead of the stencil, the face-base shading and the nose profile.
+
+To enable it:
+
+1. Add `faceTurn` to the character's `rig.json`, with `chinHeight` measured on that face. The rig needs a `face_base` part.
 2. The turn and pitch tables were measured on one reference model. For a different face shape, check the same poses again: far and near eye width, chin position, eye-line angle.
-3. Characters without `faceTurn` are not affected at all.
+3. Also check body leans, the neck, hair sway and the eye/mouth clip edges, since those change too.
+4. Characters without `faceTurn` are not affected at all.

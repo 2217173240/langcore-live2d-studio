@@ -154,7 +154,7 @@ To include Dafeiyu locally, set `VITE_SHOW_DAFEIYU=true` in `.env.local` before 
 
 The LangCore rig starts with one sheet split into 47 layers using Nano Banana 3. WebGL2 deforms the layers, and MediaPipe tracks 52 facial signals locally.
 
-[Agent Skill](../.agents/skills/nb3-live2d-studio/SKILL.md) · [FAQ](./FAQ_REMAKE.en.md) · [Rigging guide](./LIVE2D_BEST_PRACTICES.en.md) · [AI Girls sources and editable layers](../artwork/ai-girls/README.en.md) · [WebGL2](../src/engine/webglRenderer.ts) · [Physics3](../src/engine/physics.ts)
+[Agent Skill](../.agents/skills/nb3-live2d-studio/SKILL.md) · [FAQ](./FAQ_REMAKE.en.md) · [Rigging guide](./LIVE2D_BEST_PRACTICES.en.md) · [Head turns](./FACE_TURN.en.md) · [AI Girls sources and editable layers](../artwork/ai-girls/README.en.md) · [WebGL2](../src/engine/webglRenderer.ts) · [Physics3](../src/engine/physics.ts)
 
 ### [Four-pass layer split](../scripts/nb3-batch-split/README.en.md)
 
