@@ -405,7 +405,9 @@ export class IPhoneVtsTracker {
   private lastHotkey = -1;
   private lastHotkeyMs = 0;
   private bridgeAvailable = false;
+  private requestSeq = 0;
   private pendingDisconnects = 0;
+  private latestDisconnectSeq = 0;
 
   private calibration: CalibrationOffsets = { ...ZERO_CALIBRATION };
   private lastRawPose: CalibrationOffsets = { ...ZERO_CALIBRATION };
@@ -439,23 +441,33 @@ export class IPhoneVtsTracker {
    */
   public async probeBridge(): Promise<IPhoneBridgeStatus | null> {
     if (typeof window === 'undefined' || typeof fetch === 'undefined') return null;
+    const seq = this.requestSeq;
     try {
       const res = await fetch('/api/iphone/status', { cache: 'no-store' });
       const contentType = res.headers.get('content-type') || '';
       if (!res.ok || !contentType.includes('application/json')) {
-        this.bridgeAvailable = false;
+        if (seq === this.requestSeq) {
+          this.bridgeAvailable = false;
+        }
         return null;
       }
       const data = (await res.json()) as IPhoneBridgeStatus;
       if (typeof data.connected !== 'boolean') {
-        this.bridgeAvailable = false;
+        if (seq === this.requestSeq) {
+          this.bridgeAvailable = false;
+        }
         return null;
+      }
+      if (seq !== this.requestSeq) {
+        return this.status;
       }
       this.bridgeAvailable = true;
       this.status = data;
       return data;
     } catch {
-      this.bridgeAvailable = false;
+      if (seq === this.requestSeq) {
+        this.bridgeAvailable = false;
+      }
       return null;
     }
   }
@@ -477,7 +489,11 @@ export class IPhoneVtsTracker {
       try {
         const parsed = JSON.parse((ev as MessageEvent).data) as IPhoneBridgeStatus;
         this.bridgeAvailable = true;
-        if (this.pendingDisconnects > 0 && parsed.connected) {
+        if (
+          this.pendingDisconnects > 0 &&
+          this.latestDisconnectSeq === this.requestSeq &&
+          parsed.connected
+        ) {
           return;
         }
         this.status = parsed;
@@ -570,6 +586,7 @@ export class IPhoneVtsTracker {
   }
 
   public async connectPhone(ip: string, port = 21412): Promise<IPhoneBridgeStatus> {
+    const seq = ++this.requestSeq;
     const res = await fetch('/api/iphone/connect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -583,6 +600,9 @@ export class IPhoneVtsTracker {
     if (!res.ok || !data.ok || !data.status) {
       throw new Error(data.error || 'CONNECT_FAILED');
     }
+    if (seq !== this.requestSeq) {
+      return this.status;
+    }
     this.resetLiveState();
     this.bridgeAvailable = true;
     this.status = data.status;
@@ -593,6 +613,7 @@ export class IPhoneVtsTracker {
   }
 
   public async disconnectPhone(): Promise<IPhoneBridgeStatus> {
+    const seq = ++this.requestSeq;
     const disconnectedStatus: IPhoneBridgeStatus = {
       ...this.status,
       connected: false,
@@ -600,6 +621,7 @@ export class IPhoneVtsTracker {
       pps: 0,
       lastError: null,
     };
+    this.latestDisconnectSeq = seq;
     this.pendingDisconnects++;
     this.resetLiveState();
     this.status = disconnectedStatus;
@@ -608,7 +630,7 @@ export class IPhoneVtsTracker {
       const contentType = res.headers.get('content-type') || '';
       if (res.ok && contentType.includes('application/json')) {
         const data = (await res.json()) as { ok: boolean; status?: IPhoneBridgeStatus };
-        if (data.ok && data.status) {
+        if (seq === this.requestSeq && data.ok && data.status) {
           this.status = {
             ...data.status,
             connected: false,
@@ -618,7 +640,9 @@ export class IPhoneVtsTracker {
         }
       }
     } catch {
-      this.bridgeAvailable = false;
+      if (seq === this.requestSeq) {
+        this.bridgeAvailable = false;
+      }
     } finally {
       this.pendingDisconnects--;
     }

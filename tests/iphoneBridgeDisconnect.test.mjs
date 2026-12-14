@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { createBridgeController } from '../scripts/vtsIphoneBridgePlugin.mjs';
+import {
+  createBridgeController,
+  isAllowedBridgeOrigin,
+  sanitizeControlPatch,
+} from '../scripts/vtsIphoneBridgePlugin.mjs';
 import { IPhoneVtsTracker } from '../src/engine/iphoneTracker.ts';
 import { DEFAULT_FACE_TRACKING_CONFIG } from '../src/types/live2d.ts';
 
@@ -272,7 +276,7 @@ test('bridge controller drops in-flight UDP packets and stops status/keepalive t
   assert.equal(timers.active.size, 0);
 });
 
-test('bridge controller prevents an in-flight connect() from activating after disconnect()', async () => {
+test('bridge controller rejects an in-flight connect() with 409 CONNECT_CANCELLED after disconnect()', async () => {
   const timers = createFakeTimers();
   const sock = createMockUdpSocket({ deferBind: true });
   const bridge = createBridgeController({
@@ -286,8 +290,11 @@ test('bridge controller prevents an in-flight connect() from activating after di
   bridge.disconnect();
   sock.completeBind();
 
-  const status = await connectPromise;
-  assert.equal(status.connected, false);
+  await assert.rejects(
+    connectPromise,
+    (err) => err instanceof Error && err.message === 'CONNECT_CANCELLED' && err.statusCode === 409
+  );
+  assert.equal(bridge.getStatus().connected, false);
   assert.equal(timers.active.size, 0);
   assert.equal(sock.sent.length, 0);
 
@@ -642,4 +649,421 @@ test('connectPhone() re-subscribes SSE automatically after a prior EventSource r
 
     tracker.unsubscribe();
   });
+});
+
+test('fast disconnect -> immediate reconnect race: late disconnect response cannot overwrite newer connectPhone() status', async () => {
+  let resolveDisconnect;
+  let resolveConnect;
+  const mockFetch = (url) =>
+    new Promise((resolve) => {
+      if (url === '/api/iphone/disconnect') {
+        resolveDisconnect = resolve;
+      } else if (url === '/api/iphone/connect') {
+        resolveConnect = resolve;
+      }
+    });
+
+  await withMockBrowserGlobals(mockFetch, async () => {
+    const tracker = new IPhoneVtsTracker();
+    const statuses = [];
+    tracker.subscribe({ onStatus: (st) => statuses.push(st) });
+    const es = MockEventSource.instances[0];
+
+    es.emit('status', makeStatus({ connected: true, receiving: true, pps: 60 }));
+    assert.equal(tracker.getStatus().connected, true);
+
+    // 1. User clicks Disconnect, then immediately clicks Connect before disconnect POST settles
+    const disconnectPromise = tracker.disconnectPhone();
+    const connectPromise = tracker.connectPhone('192.168.1.42', 21412);
+
+    // 2. SSE status { connected: true } for the new connection must NOT be dropped while old disconnect is still in flight
+    es.emit('status', makeStatus({ connected: true, receiving: false, pps: 0 }));
+    assert.equal(tracker.getStatus().connected, true);
+
+    // 3. New connect POST settles first
+    resolveConnect({
+      ok: true,
+      headers: { get: () => 'application/json; charset=utf-8' },
+      json: async () => ({ ok: true, status: makeStatus({ connected: true, receiving: false, pps: 0 }) }),
+    });
+    const connectStatus = await connectPromise;
+    assert.equal(connectStatus.connected, true);
+    assert.equal(tracker.getStatus().connected, true);
+
+    // 4. Stale disconnect POST settles LATE (200 { connected: false }) -> must NOT clobber connected: true
+    resolveDisconnect({
+      ok: true,
+      headers: { get: () => 'application/json; charset=utf-8' },
+      json: async () => ({ ok: true, status: makeStatus({ connected: false, receiving: false, pps: 0 }) }),
+    });
+    await disconnectPromise;
+
+    assert.equal(tracker.getStatus().connected, true);
+    assert.equal(tracker.isBridgeAvailable(), true);
+
+    // 4b. Stale disconnect POST rejects LATE after another reconnect -> must NOT clear bridgeAvailable
+    let rejectStaleDisconnect;
+    let resolveReconnect;
+    globalThis.fetch = (url) =>
+      new Promise((resolve, reject) => {
+        if (url === '/api/iphone/disconnect') rejectStaleDisconnect = reject;
+        else if (url === '/api/iphone/connect') resolveReconnect = resolve;
+      });
+    const failingDisconnect = tracker.disconnectPhone();
+    const reconnectPromise = tracker.connectPhone('192.168.1.42', 21412);
+    resolveReconnect({
+      ok: true,
+      headers: { get: () => 'application/json; charset=utf-8' },
+      json: async () => ({ ok: true, status: makeStatus({ connected: true, receiving: false, pps: 0 }) }),
+    });
+    await reconnectPromise;
+    rejectStaleDisconnect(new TypeError('Failed to fetch'));
+    await failingDisconnect;
+    assert.equal(tracker.getStatus().connected, true);
+    assert.equal(tracker.isBridgeAvailable(), true);
+
+    // 5. Reverse race: late connectPhone() resolving after a newer disconnectPhone() must NOT flip connected back to true
+    let resolveLateConnect;
+    let resolveSecondDisconnect;
+    globalThis.fetch = (url) =>
+      new Promise((resolve) => {
+        if (url === '/api/iphone/connect') resolveLateConnect = resolve;
+        else if (url === '/api/iphone/disconnect') resolveSecondDisconnect = resolve;
+      });
+
+    const lateConnectPromise = tracker.connectPhone('192.168.1.42', 21412);
+    const secondDisconnectPromise = tracker.disconnectPhone();
+    assert.equal(tracker.getStatus().connected, false);
+
+    resolveLateConnect({
+      ok: true,
+      headers: { get: () => 'application/json; charset=utf-8' },
+      json: async () => ({ ok: true, status: makeStatus({ connected: true, receiving: false, pps: 0 }) }),
+    });
+    await lateConnectPromise;
+    assert.equal(tracker.getStatus().connected, false);
+
+    resolveSecondDisconnect({
+      ok: true,
+      headers: { get: () => 'application/json; charset=utf-8' },
+      json: async () => ({ ok: true, status: makeStatus({ connected: false, receiving: false, pps: 0 }) }),
+    });
+    await secondDisconnectPromise;
+    assert.equal(tracker.getStatus().connected, false);
+
+    tracker.unsubscribe();
+  });
+});
+
+test('POST /api/iphone/connect returns HTTP 409 { ok: false } when interrupted by disconnect during socket bind', async () => {
+  const timers = createFakeTimers();
+  const sock = createMockUdpSocket({ deferBind: true });
+  const bridge = createBridgeController({
+    createSocket: () => sock,
+    setInterval: timers.setInterval,
+    clearInterval: timers.clearInterval,
+    getLocalLanIps: () => ['192.168.1.10'],
+  });
+
+  function invokeHttp(method, url, body, headers = {}) {
+    return new Promise((resolve) => {
+      const req = new EventEmitter();
+      req.method = method;
+      req.url = url;
+      req.headers = headers;
+      const res = {
+        statusCode: 200,
+        headers: {},
+        setHeader(k, v) {
+          this.headers[k] = v;
+        },
+        end(chunk = '') {
+          resolve({ statusCode: this.statusCode, body: String(chunk) });
+        },
+      };
+      bridge.middleware(req, res, () => resolve({ statusCode: 404, body: 'next' }));
+      if (body !== undefined) {
+        queueMicrotask(() => {
+          req.emit('data', JSON.stringify(body));
+          req.emit('end');
+        });
+      }
+    });
+  }
+
+  const connectReq = invokeHttp(
+    'POST',
+    '/api/iphone/connect',
+    { ip: '192.168.1.42', port: 21412 },
+    { origin: 'http://localhost:5173', host: 'localhost:5173' }
+  );
+  // Wait a microtask for readJsonBody to enter connect() and await sock.bind()
+  await new Promise((r) => setTimeout(r, 0));
+
+  const discRes = await invokeHttp(
+    'POST',
+    '/api/iphone/disconnect',
+    undefined,
+    { origin: 'http://localhost:5173', host: 'localhost:5173' }
+  );
+  assert.equal(discRes.statusCode, 200);
+
+  sock.completeBind();
+  const connRes = await connectReq;
+  assert.equal(connRes.statusCode, 409);
+  const connJson = JSON.parse(connRes.body);
+  assert.equal(connJson.ok, false);
+  assert.equal(connJson.error, 'CONNECT_CANCELLED');
+  assert.equal(connJson.status.connected, false);
+
+  bridge.close();
+});
+
+test('mutating bridge endpoints enforce local Origin checks and whitelist control fields', async () => {
+  const timers = createFakeTimers();
+  const sock = createMockUdpSocket();
+  const bridge = createBridgeController({
+    createSocket: () => sock,
+    setInterval: timers.setInterval,
+    clearInterval: timers.clearInterval,
+    getLocalLanIps: () => ['192.168.1.10'],
+  });
+  const sse = createMockSseClient(bridge);
+  sse.events.length = 0;
+
+  // Direct helper checks for Origin validation
+  assert.equal(isAllowedBridgeOrigin({ headers: { origin: 'http://localhost:5173' } }, ['192.168.1.10']), true);
+  assert.equal(isAllowedBridgeOrigin({ headers: { origin: 'http://127.0.0.1:5173' } }, ['192.168.1.10']), true);
+  assert.equal(isAllowedBridgeOrigin({ headers: { origin: 'http://127.0.0.2:5173' } }, []), true);
+  assert.equal(isAllowedBridgeOrigin({ headers: { origin: 'http://[::1]:5173' } }, ['192.168.1.10']), true);
+  assert.equal(
+    isAllowedBridgeOrigin(
+      { headers: { origin: 'http://192.168.1.10:5173', host: '192.168.1.10:5173' } },
+      ['192.168.1.10']
+    ),
+    true
+  );
+  // Same-origin private IP literals (RFC 1918, CGNAT/Tailscale, link-local, IPv6 ULA/link-local, IPv4-mapped IPv6)
+  // are allowed even when not present in localLanIps (e.g. Docker / WSL2 / VM port-forwarding)
+  for (const [origin, host] of [
+    ['http://10.0.0.5:5173', '10.0.0.5:5173'],
+    ['http://172.16.0.1:5173', '172.16.0.1:5173'],
+    ['http://172.31.255.10:5173', '172.31.255.10:5173'],
+    ['http://192.168.88.20:5173', '192.168.88.20:5173'],
+    ['http://192.168.88.20', '192.168.88.20:80'],
+    ['http://100.64.12.34:5173', '100.64.12.34:5173'],
+    ['http://169.254.10.20:5173', '169.254.10.20:5173'],
+    ['http://[fc00::1]:5173', '[fc00::1]:5173'],
+    ['http://[FD12:0000::1]:5173', '[fd12::1]:5173'],
+    ['http://[fe80::1]:5173', '[fe80::1]:5173'],
+    ['http://[febf::1]:5173', '[febf::1]:5173'],
+    ['http://[::ffff:192.168.1.20]:5173', '[::ffff:192.168.1.20]:5173'],
+  ]) {
+    assert.equal(isAllowedBridgeOrigin({ headers: { origin, host } }, []), true, `expected allowed: ${origin}`);
+  }
+  assert.equal(isAllowedBridgeOrigin({ headers: {} }, ['192.168.1.10']), true);
+  assert.equal(isAllowedBridgeOrigin({ headers: { 'sec-fetch-site': 'cross-site' } }, ['192.168.1.10']), false);
+  assert.equal(
+    isAllowedBridgeOrigin({ headers: { 'sec-fetch-site': ['same-origin', 'cross-site'] } }, ['192.168.1.10']),
+    false
+  );
+  assert.equal(
+    isAllowedBridgeOrigin({ headers: { 'sec-fetch-site': 'same-origin, cross-site' } }, ['192.168.1.10']),
+    false
+  );
+  assert.equal(
+    isAllowedBridgeOrigin(
+      { headers: { origin: ['http://localhost:5173', 'https://evil.example'], host: 'localhost:5173' } },
+      ['192.168.1.10']
+    ),
+    false
+  );
+  assert.equal(
+    isAllowedBridgeOrigin(
+      { headers: { origin: 'http://192.168.1.10:5173', host: ['192.168.1.10:5173', 'evil.example'] } },
+      ['192.168.1.10']
+    ),
+    false
+  );
+  assert.equal(isAllowedBridgeOrigin({ headers: { origin: 'https://evil.example' } }, ['192.168.1.10']), false);
+  assert.equal(isAllowedBridgeOrigin({ headers: { origin: 'null' } }, ['192.168.1.10']), false);
+  assert.equal(isAllowedBridgeOrigin({ headers: { origin: 'http://user:pass@localhost:5173' } }, ['192.168.1.10']), false);
+  assert.equal(isAllowedBridgeOrigin({ headers: { origin: 'http://localhost:5173/path' } }, ['192.168.1.10']), false);
+  assert.equal(isAllowedBridgeOrigin({ headers: { origin: 'http://evil.localhost:5173' } }, ['192.168.1.10']), false);
+  // Public IPs, out-of-range private boundaries, non-private IPv6, DNS-rebinding domains, malformed Host, and cross-origin LAN CSRF must be rejected
+  for (const [origin, host] of [
+    ['http://192.168.1.99:5173', '192.168.1.10:5173'],
+    ['http://192.168.1.10:9999', '192.168.1.10:5173'],
+    ['http://10.0.0.2:8080', 'localhost:5173'],
+    ['http://192.168.1.10:5173', undefined],
+    ['http://192.168.1.10:5173', '192.168.1.10:5173/evil'],
+    ['http://172.15.255.255:5173', '172.15.255.255:5173'],
+    ['http://172.32.0.1:5173', '172.32.0.1:5173'],
+    ['http://100.63.255.255:5173', '100.63.255.255:5173'],
+    ['http://100.128.0.1:5173', '100.128.0.1:5173'],
+    ['http://8.8.8.8:5173', '8.8.8.8:5173'],
+    ['http://[fe8::1]:5173', '[fe8::1]:5173'],
+    ['http://[fec0::1]:5173', '[fec0::1]:5173'],
+    ['http://[2001:db8::1]:5173', '[2001:db8::1]:5173'],
+    ['http://[::ffff:8.8.8.8]:5173', '[::ffff:8.8.8.8]:5173'],
+    ['http://evil.example:5173', 'evil.example:5173'],
+  ]) {
+    assert.equal(
+      isAllowedBridgeOrigin({ headers: host === undefined ? { origin } : { origin, host } }, ['192.168.1.10']),
+      false,
+      `expected rejected: origin=${origin} host=${host}`
+    );
+  }
+
+  function invokeHttp(method, url, rawBody, headers = {}) {
+    return new Promise((resolve) => {
+      const req = new EventEmitter();
+      req.method = method;
+      req.url = url;
+      req.headers = headers;
+      const res = {
+        statusCode: 200,
+        headers: {},
+        setHeader(k, v) {
+          this.headers[k] = v;
+        },
+        end(chunk = '') {
+          resolve({ statusCode: this.statusCode, body: String(chunk) });
+        },
+      };
+      bridge.middleware(req, res, () => resolve({ statusCode: 404, body: 'next' }));
+      if (rawBody !== undefined) {
+        queueMicrotask(() => {
+          req.emit('data', rawBody);
+          req.emit('end');
+        });
+      }
+    });
+  }
+
+  // Cross-origin POSTs must be rejected with 403 on connect, disconnect, and control
+  for (const [url, rawBody] of [
+    ['/api/iphone/connect', JSON.stringify({ ip: '192.168.1.42', port: 21412 })],
+    ['/api/iphone/disconnect', undefined],
+    ['/api/iphone/control', JSON.stringify({ expressionId: 'happy' })],
+  ]) {
+    const forbidden = await invokeHttp('POST', url, rawBody, {
+      origin: 'https://evil.example',
+      host: 'localhost:5173',
+    });
+    assert.equal(forbidden.statusCode, 403);
+    assert.equal(JSON.parse(forbidden.body).error, 'FORBIDDEN_ORIGIN');
+  }
+  assert.equal(bridge.getStatus().connected, false);
+  assert.equal(sse.events.length, 0);
+
+  // JSON null connect body returns clean INVALID_IPV4 (not raw TypeError)
+  const nullBodyRes = await invokeHttp('POST', '/api/iphone/connect', 'null', {
+    origin: 'http://localhost:5173',
+    host: 'localhost:5173',
+  });
+  assert.equal(nullBodyRes.statusCode, 400);
+  assert.equal(JSON.parse(nullBodyRes.body).error, 'INVALID_IPV4');
+
+  // Control patch strips unknown fields, invalid types, and prototype-pollution keys
+  const maliciousPayload =
+    '{"characterId":"moling","expressionId":"happy","calibrateSeq":12345,"evilField":"injected","__proto__":{"polluted":true},"partVisibility":{"hat":false,"__proto__":true,"constructor":false,"badType":"yes"},"basePartVisibility":{"hat":true,"__proto__":false,"badVal":42},"exprPartOverrides":{"glasses":false,"prototype":true,"bad":"no"},"trackingConfig":{"mode":"webcam","mirror":false,"smoothing":0.5,"badKey":123,"headSensitivity":"nope"}}';
+  const ctrlRes = await invokeHttp('POST', '/api/iphone/control', maliciousPayload, {
+    origin: 'http://localhost:5173',
+    host: 'localhost:5173',
+  });
+  assert.equal(ctrlRes.statusCode, 200);
+  const { controlState } = JSON.parse(ctrlRes.body);
+  assert.deepEqual(controlState, {
+    characterId: 'moling',
+    expressionId: 'happy',
+    calibrateSeq: 12345,
+    partVisibility: { hat: false },
+    basePartVisibility: { hat: true },
+    exprPartOverrides: { glasses: false },
+    trackingConfig: { mode: 'webcam', mirror: false, smoothing: 0.5 },
+  });
+  assert.equal(({}).polluted, undefined);
+  assert.equal(sse.events.filter((e) => e.event === 'control').length, 1);
+
+  // Explicit empty exprPartOverrides clears overrides, while invalid-only exprPartOverrides is ignored
+  const invalidOverrideRes = await invokeHttp(
+    'POST',
+    '/api/iphone/control',
+    JSON.stringify({ exprPartOverrides: { bad: 'nope' } }),
+    { origin: 'http://localhost:5173', host: 'localhost:5173' }
+  );
+  assert.deepEqual(JSON.parse(invalidOverrideRes.body).controlState.exprPartOverrides, { glasses: false });
+  assert.equal(sse.events.filter((e) => e.event === 'control').length, 1);
+
+  const clearOverrideRes = await invokeHttp(
+    'POST',
+    '/api/iphone/control',
+    JSON.stringify({ exprPartOverrides: {} }),
+    { origin: 'http://localhost:5173', host: 'localhost:5173' }
+  );
+  assert.deepEqual(JSON.parse(clearOverrideRes.body).controlState.exprPartOverrides, {});
+
+  // Changing expression resets exprPartOverrides (preserving visibility); changing character resets all three visibility maps
+  await invokeHttp(
+    'POST',
+    '/api/iphone/control',
+    JSON.stringify({ exprPartOverrides: { glasses: true } }),
+    { origin: 'http://localhost:5173', host: 'localhost:5173' }
+  );
+  const exprChangeRes = await invokeHttp(
+    'POST',
+    '/api/iphone/control',
+    JSON.stringify({ expressionId: 'shy' }),
+    { origin: 'http://localhost:5173', host: 'localhost:5173' }
+  );
+  const afterExpr = JSON.parse(exprChangeRes.body).controlState;
+  assert.deepEqual(afterExpr.exprPartOverrides, {});
+  assert.deepEqual(afterExpr.partVisibility, { hat: false });
+  assert.deepEqual(afterExpr.basePartVisibility, { hat: true });
+
+  const charChangeRes = await invokeHttp(
+    'POST',
+    '/api/iphone/control',
+    JSON.stringify({ characterId: 'langcore' }),
+    { origin: 'http://localhost:5173', host: 'localhost:5173' }
+  );
+  const afterChar = JSON.parse(charChangeRes.body).controlState;
+  assert.deepEqual(afterChar.partVisibility, {});
+  assert.deepEqual(afterChar.basePartVisibility, {});
+  assert.deepEqual(afterChar.exprPartOverrides, {});
+
+  const controlEventsBeforeNoop = sse.events.filter((e) => e.event === 'control').length;
+
+  // Empty / invalid-only control patches do not mutate or broadcast spurious control events
+  assert.equal(sanitizeControlPatch({ unknown: 1, calibrateSeq: Number.NaN, trackingConfig: { mode: 'invalid' } }), null);
+  const noopRes = await invokeHttp('POST', '/api/iphone/control', JSON.stringify({ unknown: 1 }), {
+    origin: 'http://localhost:5173',
+    host: 'localhost:5173',
+  });
+  assert.equal(noopRes.statusCode, 200);
+  assert.equal(sse.events.filter((e) => e.event === 'control').length, controlEventsBeforeNoop);
+
+  // Repeated partVisibility and basePartVisibility merges stay bounded at 512 keys
+  const batchA = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`part_a_${i}`, true]));
+  const batchB = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`part_b_${i}`, false]));
+  await invokeHttp(
+    'POST',
+    '/api/iphone/control',
+    JSON.stringify({ partVisibility: batchA, basePartVisibility: batchA }),
+    { origin: 'http://localhost:5173', host: 'localhost:5173' }
+  );
+  const boundedRes = await invokeHttp(
+    'POST',
+    '/api/iphone/control',
+    JSON.stringify({ partVisibility: batchB, basePartVisibility: batchB }),
+    { origin: 'http://localhost:5173', host: 'localhost:5173' }
+  );
+  const boundedState = JSON.parse(boundedRes.body).controlState;
+  assert.equal(Object.keys(boundedState.partVisibility).length, 512);
+  assert.equal(boundedState.partVisibility.part_b_299, false);
+  assert.equal(Object.keys(boundedState.basePartVisibility).length, 512);
+  assert.equal(boundedState.basePartVisibility.part_b_299, false);
+
+  bridge.close();
 });
