@@ -86,6 +86,16 @@
 
 </details>
 
+### 《IRIS · Silk》｜社区创作演示
+
+<p align="center">
+  <a href="https://github.com/Misakago/langcore-live2d-studio/issues/267#issuecomment-7687360149"><img src="https://github.com/user-attachments/assets/0d822ed6-87f3-407d-a4fa-492fbf78c452" alt="语核酱《IRIS · Silk》社区创作演示，点击观看 56 秒视频并查看署名" width="480" /></a>
+</p>
+
+[观看完整演示与署名（56 秒）](https://github.com/Misakago/langcore-live2d-studio/issues/267#issuecomment-7687360149) · 视频制作 [Young-skyyy](https://github.com/Young-skyyy) · 配乐 [しゃろう（Sharou）《しゅわしゅわハニーレモン350ml》](https://opentracks.com/bgm/detail/14621)
+
+运镜、视线跟随节奏、深蓝压印卡背和点云均为本片定制。面捕段回放了预先录制的动作数据。配乐经节选、拼接和淡入淡出，以 1.0368 倍速播放，保持原音高。[配乐使用许可](https://opentracks.com/help/articles/license/)
+
 <a name="character-gallery"></a>
 
 ## 角色胶囊
