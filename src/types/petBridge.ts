@@ -27,6 +27,7 @@ export interface PetSyncState {
   trackingConfig: FaceTrackingConfig;
   physicsConfig: PhysicsConfig;
   partStates: PetPartStateMap;
+  exprPartOverrides?: Record<string, boolean>;
   manualParams: ParamValues;
   head9AxisEnabled?: boolean;
   /** Initial handoff flags sent on /api/pet/open; omitted on ongoing state:sync updates */

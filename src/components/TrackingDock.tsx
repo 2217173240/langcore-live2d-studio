@@ -23,7 +23,6 @@ import {
 } from 'lucide-react';
 import type { ObsBridgeStatus } from '../types/obsBridge';
 import {
-  EXPRESSION_PRESETS,
   VOWEL_PRESETS,
   type FaceTrackingConfig,
   type IPhoneBridgeStatus,
@@ -33,8 +32,13 @@ import {
 } from '../types/live2d';
 import { StudioSlider } from './StudioSlider';
 import { useI18n } from '../i18n/translations';
-import type { CharacterPropSpec } from '../characters/types';
-import { resolvePropLabel } from '../characters/registry';
+import type {
+  CharacterExpressionSpec,
+  CharacterPropSpec,
+  CharacterTransformSpec,
+} from '../characters/types';
+import { resolvePropLabel, resolveTransformLabel } from '../characters/registry';
+import { formatExpressionLabel, listExpressionPresets } from '../characters/expressions';
 import { useStudioExtras } from './studioI18nExtras';
 import { isDockSourceTelemetryActive } from '../engine/trackingSourceState';
 import { countWornOutfitAccessories } from '../characters/outfitAccessories';
@@ -42,6 +46,9 @@ import { countWornOutfitAccessories } from '../characters/outfitAccessories';
 interface TrackingDockProps {
   activeExpressionId: string;
   onSelectExpression: (id: string) => void;
+  extraExpressions?: readonly CharacterExpressionSpec[];
+  transformSpec?: CharacterTransformSpec;
+  onTransform?: () => void;
   activeVowelId: VowelPreset['id'] | null;
   onSelectVowel: (vowel: VowelPreset) => void;
   characterProps: readonly CharacterPropSpec[];
@@ -81,6 +88,9 @@ interface TrackingDockProps {
 export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
   activeExpressionId,
   onSelectExpression,
+  extraExpressions,
+  transformSpec,
+  onTransform,
   activeVowelId,
   onSelectVowel,
   characterProps,
@@ -120,7 +130,13 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
   const extras = useStudioExtras(locale);
   const [expressionsOpen, setExpressionsOpen] = useState(true);
   const [trackingOpen, setTrackingOpen] = useState(true);
-  const expressionName = t.exprNames[activeExpressionId] ?? activeExpressionId;
+  const expressionPresets = listExpressionPresets(
+    extraExpressions ? { expressions: extraExpressions } : null
+  );
+  const activePreset = expressionPresets.find((e) => e.id === activeExpressionId);
+  const expressionName = activePreset
+    ? formatExpressionLabel(activePreset, locale, t.exprNames)
+    : (t.exprNames[activeExpressionId] ?? activeExpressionId);
   const cameraActive = webcamActive ?? telemetry.active;
   const trackingOn = isDockSourceTelemetryActive({
     trackingSource,
@@ -154,14 +170,32 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
           </button>
         </div>
 
+        {transformSpec && onTransform && (
+          <button
+            type="button"
+            data-testid="character-transform-btn"
+            onClick={onTransform}
+            className="md3-interactive h-8 px-3 rounded-[12px] text-[12px] font-semibold cursor-pointer flex items-center justify-center gap-1.5 truncate"
+            style={{
+              background: 'var(--md-sys-color-primary-container)',
+              color: 'var(--md-sys-color-on-primary-container)',
+              border: '1px solid var(--md-sys-color-primary)',
+            }}
+          >
+            <span>{transformSpec.icon}</span>
+            <span className="truncate">{resolveTransformLabel(transformSpec, locale)}</span>
+          </button>
+        )}
+
         <div className="grid grid-cols-2 gap-1.5">
-          {EXPRESSION_PRESETS.map((preset) => {
+          {expressionPresets.map((preset) => {
             const active = activeExpressionId === preset.id;
             return (
               <button
                 key={preset.id}
                 type="button"
                 aria-pressed={active}
+                data-expr-id={preset.id}
                 onClick={() => onSelectExpression(preset.id)}
                 className="md3-interactive h-8 px-2.5 rounded-[11px] text-[12px] font-medium cursor-pointer flex items-center justify-center truncate"
                 style={{
@@ -176,7 +210,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
                     : '1px solid var(--md-sys-color-outline-variant)',
                 }}
               >
-                {t.exprNames[preset.id] ?? preset.nameZh}
+                {formatExpressionLabel(preset, locale, t.exprNames)}
               </button>
             );
           })}

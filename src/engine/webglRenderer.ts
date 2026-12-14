@@ -684,6 +684,14 @@ interface UnifiedRigAnchors {
   sideHairRRootY: number;
   sideHairRTopY: number;
   sideHairRH: number;
+  hasMultiTwintailL: boolean;
+  twintailLRootX: number;
+  twintailLRootY: number;
+  twintailLBottomY: number;
+  hasMultiTwintailR: boolean;
+  twintailRRootX: number;
+  twintailRRootY: number;
+  twintailRBottomY: number;
   hasArmL: boolean;
   armLRootX: number;
   armLRootY: number;
@@ -961,7 +969,7 @@ void main() {
   if (u_ledGlow > 0.001 || u_sparkleBoost > 0.001 || u_cheekBlush > 0.001) {
     vec3 rgb = clamp(c.rgb / c.a, 0.0, 1.0);
 
-    // Cybernetic cat-ear cyan/neon-lime LED emissive glow
+    // Optional emissive ear/headgear cyan/neon-lime LED glow
     if (u_ledGlow > 0.001) {
       float cyanMask = smoothstep(0.34, 0.85, rgb.b) * smoothstep(0.24, 0.75, rgb.g);
       float limeMask = smoothstep(0.42, 0.85, rgb.g) * (1.0 - smoothstep(0.35, 0.75, rgb.r * 0.5));
@@ -970,7 +978,7 @@ void main() {
       rgb = min(rgb, vec3(1.0));
     }
 
-    // Glossy Eye Jelly, Iris Glow & LangCore Starry specular boost
+    // Glossy eye jelly, iris glow & starry highlight specular boost
     if (u_sparkleBoost > 0.001) {
       rgb = min(vec3(1.0), rgb * (1.0 + u_sparkleBoost * 0.32));
     }
@@ -1097,8 +1105,8 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 }
 
 function hashIdToPhase(id: string): number {
-  // Strip _upper / _lower suffix so paired hair strand segments share one seamless column phase
-  const key = id.replace(/_(upper|lower)$/, '');
+  // Strip _(tip_)?(upper|lower) suffix so paired hair strand segments share one seamless column phase
+  const key = id.replace(/_(?:tip_)?(?:upper|lower)$/, '');
   let h = 2166136261;
   for (let i = 0; i < key.length; i++) {
     h ^= key.charCodeAt(i);
@@ -1193,8 +1201,8 @@ function computeUnifiedAnchors(
   const neckBase0X = manifest.neckPivot[0];
   const neckBase0Y = manifest.neckPivot[1];
 
-  // Unified Whale Tail Spine across all whale_tail* segments (0.00px seam!)
-  const tailParts = parts.filter((p) => p.role === PartRole.WHALE_TAIL);
+  // Unified articulated tail spine across all tail* / legacy whale_tail* segments
+  const tailParts = parts.filter((p) => p.role === PartRole.TAIL);
   let tailSpine: TailSpineMetrics = {
     rootX: W * 0.5,
     rootY: H * 0.7,
@@ -1206,6 +1214,8 @@ function computeUnifiedAnchors(
   };
   if (tailParts.length > 0) {
     const rootPart =
+      partMap.get('tail') ??
+      partMap.get('tail_base') ??
       partMap.get('whale_tail') ??
       partMap.get('whale_tail_base') ??
       tailParts[0];
@@ -1248,6 +1258,30 @@ function computeUnifiedAnchors(
   const bangsMain = partMap.get('hair_bangs');
   const sideHairL = partMap.get('hair_side_L');
   const sideHairR = partMap.get('hair_side_R');
+  const twinPartsL = parts.filter((p) => p.role === PartRole.TWINTAIL && p.sideSign > 0);
+  const twinPartsR = parts.filter((p) => p.role === PartRole.TWINTAIL && p.sideSign < 0);
+  const hasMultiTwintailL = twinPartsL.length > 1;
+  const hasMultiTwintailR = twinPartsR.length > 1;
+  const twinAnchorL = hasMultiTwintailL
+    ? (partMap.get('twintail_L') ?? twinPartsL.reduce((a, b) => (b.rootY < a.rootY ? b : a)))
+    : undefined;
+  const twinAnchorR = hasMultiTwintailR
+    ? (partMap.get('twintail_R') ?? twinPartsR.reduce((a, b) => (b.rootY < a.rootY ? b : a)))
+    : undefined;
+  let twinLBottomY = 0;
+  if (hasMultiTwintailL) {
+    for (const tp of twinPartsL) {
+      const bot = tp.meta.bounds.y + tp.meta.bounds.h;
+      if (bot > twinLBottomY) twinLBottomY = bot;
+    }
+  }
+  let twinRBottomY = 0;
+  if (hasMultiTwintailR) {
+    for (const tp of twinPartsR) {
+      const bot = tp.meta.bounds.y + tp.meta.bounds.h;
+      if (bot > twinRBottomY) twinRBottomY = bot;
+    }
+  }
   const armL = partMap.get('arm_L');
   const armR = partMap.get('arm_R');
   const finL = partMap.get('head_fin_L');
@@ -1304,6 +1338,14 @@ function computeUnifiedAnchors(
     sideHairRRootY: sideHairR ? sideHairR.rootY : 0,
     sideHairRTopY: sideHairR ? sideHairR.meta.bounds.y : 0,
     sideHairRH: sideHairR ? Math.max(1, sideHairR.meta.bounds.h) : 1,
+    hasMultiTwintailL,
+    twintailLRootX: twinAnchorL ? twinAnchorL.rootX : 0,
+    twintailLRootY: twinAnchorL ? twinAnchorL.rootY : 0,
+    twintailLBottomY: twinLBottomY,
+    hasMultiTwintailR,
+    twintailRRootX: twinAnchorR ? twinAnchorR.rootX : 0,
+    twintailRRootY: twinAnchorR ? twinAnchorR.rootY : 0,
+    twintailRBottomY: twinRBottomY,
     hasArmL: Boolean(armL),
     armLRootX: armL ? armL.rootX : 0,
     armLRootY: armL ? armL.rootY : 0,
@@ -1384,7 +1426,7 @@ export class Live2DWebGLRenderer {
   private hitPixel = new Uint8Array(4);
 
   // Hoisted frame-constant kinematics (computed ONCE per frame — zero closures!)
-  // Only the bundled LangCore and AI Girls rigs use this shoulder model.
+  // Activated only for rigs that opt into `faceTurn` shoulder kinematics.
   private neckJoin?: readonly [number,number];
   private readonly skull = new SkullSurface();
   private skullRole = PartRole.FACE_BASE as PartRole;
@@ -1721,7 +1763,11 @@ export class Live2DWebGLRenderer {
     this.mouthTongueOutParts = entry.mouthTongueOutParts;
     this.anchors = entry.anchors;
     this.hasVisibleAnimatedProp = entry.parts.some(
-      (p) => p.meta.visible && (p.role === PartRole.PROP_FLOAT || p.role === PartRole.PROP_HAND)
+      (p) =>
+        p.meta.visible &&
+        (p.role === PartRole.PROP_FLOAT ||
+          p.role === PartRole.PROP_HAND ||
+          p.role === PartRole.PROP_SHOULDER)
     );
     this.lastParamsValid = false;
     this.lastHead9AxisActive = false;
@@ -1959,7 +2005,7 @@ export class Live2DWebGLRenderer {
           isBowHead: meta.id.startsWith('bow_head_'),
           isNeckSubPart: meta.id.includes('neck'),
           isIrisGlow: meta.id.includes('iris_glow'),
-          isTailGlow: meta.id.includes('whale_tail_glow'),
+          isTailGlow: classified.role === PartRole.TAIL && meta.id.includes('glow'),
           isSkirtPanel: meta.id.startsWith('skirt_panel_'),
           isSkirtRibbon: meta.id.startsWith('skirt_ribbon_'),
           isBackLayer: meta.id.endsWith('_back'),
@@ -2055,11 +2101,14 @@ export class Live2DWebGLRenderer {
     const exactBangsPart = newPartMap.get('hair_bangs') ?? null;
     const lashThroughParts = newParts.filter(
       (p) =>
-        p.role === PartRole.EYE_LASHES_UPPER ||
-        p.role === PartRole.EYE_CREASE ||
-        p.role === PartRole.EYE_CLOSED
+        p.meta.overBangs !== false &&
+        (p.role === PartRole.EYE_LASHES_UPPER ||
+          p.role === PartRole.EYE_CREASE ||
+          p.role === PartRole.EYE_CLOSED)
     );
-    const browParts = newParts.filter((p) => p.role === PartRole.BROW);
+    const browParts = newParts.filter(
+      (p) => p.meta.overBangs !== false && p.role === PartRole.BROW
+    );
     const mouthCavityParts = newParts.filter(
       (p) => p.role === PartRole.MOUTH_CAVITY && !isCavityTonguePartId(p.meta.id)
     );
@@ -2173,7 +2222,12 @@ export class Live2DWebGLRenderer {
           }
         }
       }
-      if (p.meta.visible && (p.role === PartRole.PROP_FLOAT || p.role === PartRole.PROP_HAND)) {
+      if (
+        p.meta.visible &&
+        (p.role === PartRole.PROP_FLOAT ||
+          p.role === PartRole.PROP_HAND ||
+          p.role === PartRole.PROP_SHOULDER)
+      ) {
         anyAnimProp = true;
       }
     }
@@ -3094,7 +3148,7 @@ export class Live2DWebGLRenderer {
       opacity *= Math.max(0.15, this.fOpenAlpha) * computeMouthPressOpacityScale(mouthPress);
     }
 
-    // STRICT: Only LangCore's cybernetic cat ears trigger LED glow (Dafeiyu head_fin_L/R never do)
+    // Only `PartRole.CAT_EAR` triggers LED glow (`PartRole.HEAD_FIN` stays untinted).
     if (role === PartRole.CAT_EAR) {
       ledGlow = Math.max(0, (p.ParamCatEarGlow - 0.45) * 0.95);
     }
@@ -3137,6 +3191,7 @@ export class Live2DWebGLRenderer {
     const boxCx = b.x + b.w * 0.5;
     const boxCy = b.y + b.h * 0.5;
     const strandLag = part.hashPhase * 0.14;
+    const pScale = part.meta.physicsScale ?? 1;
     const tailSpine = anchors.tailSpine;
 
     // Precompute unified shoulder/fin/headdress/hair parent anchors for zero-seam sub-parts
@@ -3284,31 +3339,33 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.CLOTH_SWAY: {
-          // Ride the EXACT unified 4x4 Bezier skirt cloth field so panels, gold trim,
-          // petticoats, apron, frills, and whale badge stay 100% locked with zero sliding!
+          // Ride the EXACT unified 4x4 Bezier skirt cloth field so panels, trim,
+          // petticoats, apron, frills, and skirt badges stay 100% locked with zero sliding!
           if (anchors.hasSkirtBounds) {
             const su = Math.max(0, Math.min(1, (bx0 - anchors.skirtX) / anchors.skirtW));
             const sv = Math.max(0, Math.min(1, (by0 - anchors.skirtY) / anchors.skirtH));
             evalCubicWarpDeltaInto(su, sv, this.skirtWarpDx, this.skirtWarpDy, this.warpOut);
             const panelMult = part.isSkirtPanel ? 1 + strandLag * 0.35 : 1.0;
-            x += this.warpOut[0] * panelMult;
-            y += this.warpOut[1];
+            x += this.warpOut[0] * panelMult * pScale;
+            y += this.warpOut[1] * pScale;
             if (part.isBackLayer) {
               const tailSpan = Math.max(1, b.y + b.h - (anchors.skirtY + anchors.skirtH));
               const extraV = Math.max(0, (by0 - (anchors.skirtY + anchors.skirtH)) / tailSpan);
-              x += p.ParamSkirtSway * 14 * extraV;
-              y -= Math.abs(p.ParamSkirtSway) * 3.5 * extraV;
+              x += p.ParamSkirtSway * 14 * extraV * pScale;
+              y -= Math.abs(p.ParamSkirtSway) * 3.5 * extraV * pScale;
             }
             if (part.isSkirtRibbon) {
               const tipPow = v * Math.sqrt(v);
-              x += p.ParamRibbonSway * 10 * tipPow;
-              y -= Math.abs(p.ParamRibbonSway) * 2.5 * tipPow;
+              x += p.ParamRibbonSway * 10 * tipPow * pScale;
+              y -= Math.abs(p.ParamRibbonSway) * 2.5 * tipPow * pScale;
             }
           } else {
             const midW = Math.sin(v * Math.PI * 0.85);
             const tipPow = v * Math.sqrt(v);
-            x += p.ParamSkirtSway * (18 * midW + 26 * tipPow) + p.ParamRibbonSway * 8 * tipPow;
-            y -= Math.abs(p.ParamSkirtSway) * 5.2 * tipPow;
+            x +=
+              (p.ParamSkirtSway * (18 * midW + 26 * tipPow) + p.ParamRibbonSway * 8 * tipPow) *
+              pScale;
+            y -= Math.abs(p.ParamSkirtSway) * 5.2 * tipPow * pScale;
           }
           const depthScale = part.isBackLayer ? 0.94 : 1.05;
           this.evalBodyPointInPlace(x, y, depthScale, true);
@@ -3319,10 +3376,10 @@ export class Live2DWebGLRenderer {
         case PartRole.STRAP: {
           const isLeft = part.sideSign >= 0;
           const tipPow = Math.pow(v, 1.55);
-          x += p.ParamRibbonSway * 22 * tipPow + (isLeft ? 1 : -1) * breath * 2.2 * tipPow;
-          y -= Math.abs(p.ParamRibbonSway) * 4.5 * tipPow;
+          x += (p.ParamRibbonSway * 22 * tipPow + (isLeft ? 1 : -1) * breath * 2.2 * tipPow) * pScale;
+          y -= Math.abs(p.ParamRibbonSway) * 4.5 * tipPow * pScale;
           // Negative angle rotates downward-hanging tips (dy > 0) toward +X in +Y-down canvas space.
-          this.rotate2DInPlace(x, y, rootX, rootY, -p.ParamRibbonSway * 0.05);
+          this.rotate2DInPlace(x, y, rootX, rootY, -p.ParamRibbonSway * 0.05 * pScale);
           this.evalBodyPointInPlace(this.tmpX, this.tmpY, 1.14, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -3368,15 +3425,16 @@ export class Live2DWebGLRenderer {
           const tipPow = Math.pow(v, 1.35);
           x +=
             (Math.sin(v * Math.PI) * p.ParamSkirtSway * 10 + p.ParamRibbonSway * 34 * tipPow) *
+            pScale *
             (1 + strandLag * 0.25);
-          y -= Math.abs(p.ParamRibbonSway) * 6.5 * tipPow;
-          this.rotate2DInPlace(x, y, rootX, rootY, -p.ParamRibbonSway * 0.06);
+          y -= Math.abs(p.ParamRibbonSway) * 6.5 * tipPow * pScale;
+          this.rotate2DInPlace(x, y, rootX, rootY, -p.ParamRibbonSway * 0.06 * pScale);
           this.evalBodyPointInPlace(this.tmpX, this.tmpY, 0.96, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
         }
-        case PartRole.WHALE_TAIL: {
+        case PartRole.TAIL: {
           // Continuous 3-stage S-wave along the shared tail spine across base/mid_1/mid_2/fin_L/fin_R/glow
           // (exact continuity at every overlapping pixel — zero seam, zero glow drift!)
           const proj =
@@ -3469,16 +3527,43 @@ export class Live2DWebGLRenderer {
         }
         case PartRole.TWINTAIL: {
           const sideSign = isLeftPart ? 1 : -1;
-          const midW = Math.sin(v * Math.PI * 0.9);
-          const tipW = Math.pow(v, 1.65);
+          const useMultiTwin = isLeftPart ? anchors.hasMultiTwintailL : anchors.hasMultiTwintailR;
+          const twinRootX = useMultiTwin
+            ? (isLeftPart ? anchors.twintailLRootX : anchors.twintailRRootX)
+            : rootX;
+          const twinRootY = useMultiTwin
+            ? (isLeftPart ? anchors.twintailLRootY : anchors.twintailRRootY)
+            : rootY;
+          const gv = useMultiTwin
+            ? Math.max(
+                0,
+                Math.min(
+                  1,
+                  (by0 - twinRootY) /
+                    Math.max(
+                      1,
+                      (isLeftPart ? anchors.twintailLBottomY : anchors.twintailRBottomY) - twinRootY
+                    )
+                )
+              )
+            : v;
+          const midW = Math.sin(gv * Math.PI * 0.9);
+          const tipW = Math.pow(gv, 1.65);
           const asym = (isLeftPart ? 1.06 : 0.94) * (1 + strandLag * 0.25);
-          const sway1 = (p.ParamHairBack1 * 22 + p.ParamHairSide1 * 10) * asym;
-          const sway2 = (p.ParamHairBack2 * 48 + p.ParamHairSide2 * 18) * asym;
+          const sway1 = (p.ParamHairBack1 * 22 + p.ParamHairSide1 * 10) * asym * pScale;
+          const sway2 = (p.ParamHairBack2 * 48 + p.ParamHairSide2 * 18) * asym * pScale;
           const outwardBreath =
-            sideSign * (breath * 5.5 + Math.abs(p.ParamHairBack2) * 8.0) * tipW;
+            sideSign * (breath * 5.5 + Math.abs(p.ParamHairBack2) * 8.0) * tipW * pScale;
           x += sway1 * midW + sway2 * tipW + outwardBreath;
           y -= Math.abs(sway2) * 0.14 * tipW;
-          this.rotate2DInPlace(x, y, rootX, rootY, -p.ParamHairBack1 * 0.11);
+          const gravityCounterRoll = useMultiTwin ? -this.fAzRad * 0.42 * tipW * pScale : 0;
+          this.rotate2DInPlace(
+            x,
+            y,
+            twinRootX,
+            twinRootY,
+            -p.ParamHairBack1 * 0.11 * pScale + gravityCounterRoll
+          );
           const parallaxX = -0.34 + axParallax * sideSign * 0.08 + part.hashPhase * 0.03;
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, parallaxX, -0.22, 0.045);
           x = this.tmpX;
@@ -3499,13 +3584,15 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.BACK_HAIR_WARP: {
-          evalCubicWarpDeltaInto(u, v, this.backHairWarpDx, this.backHairWarpDy, this.warpOut);
-          x += this.warpOut[0];
-          y += this.warpOut[1];
-          if (this.skull.active) {
-            const free = 1 - (1-this.skull.strandWeight(bx0, by0)) * Math.min(1, 4*(Math.abs(p.ParamHairBack1)+Math.abs(p.ParamHairBack2)));
-            x = bx0 + (x - bx0) * free;
-            y = by0 + (y - by0) * free;
+          if (pScale > 0) {
+            evalCubicWarpDeltaInto(u, v, this.backHairWarpDx, this.backHairWarpDy, this.warpOut);
+            x += this.warpOut[0] * pScale;
+            y += this.warpOut[1] * pScale;
+            if (this.skull.active) {
+              const free = 1 - (1-this.skull.strandWeight(bx0, by0)) * Math.min(1, 4*(Math.abs(p.ParamHairBack1)+Math.abs(p.ParamHairBack2)));
+              x = bx0 + (x - bx0) * free;
+              y = by0 + (y - by0) * free;
+            }
           }
           this.applyHairTransformInPlace(x, y, hairRootWeight(anchors.hairRoots, by0, v), -0.45, -0.32, 0.04);
           this.relaxHairInPlace(by0);
@@ -3522,9 +3609,9 @@ export class Live2DWebGLRenderer {
           const midW = Math.sin(gv * Math.PI * 0.88);
           const tipW = Math.pow(gv, 1.6);
           const phaseScale = 1 + strandLag * 0.55;
-          const sway1 = p.ParamHairBack1 * 18 * phaseScale;
-          const sway2 = p.ParamHairBack2 * 36 * phaseScale;
-          const sideSpread = ((bx0 - this.fHeadBase0X) / 220) * breath * 5.0 * tipW;
+          const sway1 = p.ParamHairBack1 * 18 * phaseScale * pScale;
+          const sway2 = p.ParamHairBack2 * 36 * phaseScale * pScale;
+          const sideSpread = ((bx0 - this.fHeadBase0X) / 220) * breath * 5.0 * tipW * pScale;
           x += sway1 * midW + sway2 * tipW + sideSpread;
           y -= Math.abs(sway2) * 0.15 * tipW;
           if (this.skull.active) {
@@ -4029,12 +4116,12 @@ export class Live2DWebGLRenderer {
           const midW = Math.sin(gv * Math.PI * 0.85);
           const tipW = Math.pow(gv, 1.75);
           const asym = (isLeftPart ? 1.05 : 0.95) * (1 + strandLag * 0.35);
-          const swayX = (p.ParamHairSide1 * 15 * midW + p.ParamHairSide2 * 30 * tipW) * asym;
-          const liftY = -Math.abs(p.ParamHairSide2) * 6.0 * tipW;
+          const swayX = (p.ParamHairSide1 * 15 * midW + p.ParamHairSide2 * 30 * tipW) * asym * pScale;
+          const liftY = -Math.abs(p.ParamHairSide2) * 6.0 * tipW * pScale;
           const free = this.skull.active ? this.skull.strandWeight(bx0, by0) : 1;
           x += swayX * free;
           y += liftY * free;
-          this.rotate2DInPlace(x, y, sideParentRootX, sideParentRootY, -p.ParamHairSide1 * 0.05 * free);
+          this.rotate2DInPlace(x, y, sideParentRootX, sideParentRootY, -p.ParamHairSide1 * 0.05 * free * pScale);
           const sideSign = isLeftPart ? 1 : -1;
           const parallaxX = 0.76 + axParallax * sideSign * 0.12;
           const rootWeight = hairRootWeight(anchors.hairRoots, by0, hasSideParent ? gv : 0);
@@ -4050,8 +4137,8 @@ export class Live2DWebGLRenderer {
             : v;
           const tipW = Math.pow(Math.max(0, (gv - 0.18) / 0.82), 1.65);
           const phaseScale = 1 + strandLag * 0.4;
-          x += p.ParamHairFront * 15 * tipW * phaseScale * (this.skull.active ? this.skull.strandWeight(bx0, by0) : 1);
-          y -= Math.abs(p.ParamHairFront) * 2.8 * tipW;
+          x += p.ParamHairFront * 15 * tipW * phaseScale * pScale * (this.skull.active ? this.skull.strandWeight(bx0, by0) : 1);
+          y -= Math.abs(p.ParamHairFront) * 2.8 * tipW * pScale;
           this.applyHairTransformInPlace(x, y, hairRootWeight(anchors.hairRoots, by0, gv), 0.88, 0.82, 0.05);
           x = this.tmpX;
           y = this.tmpY;
@@ -4059,16 +4146,16 @@ export class Live2DWebGLRenderer {
         }
         case PartRole.AHOGE: {
           const tipFlex = 1 - v;
-          y = rootY + (y - rootY) * (1 + p.ParamCatEarBounce * 0.085);
-          x += p.ParamAhoge * 11 * tipFlex * tipFlex;
-          this.rotate2DInPlace(x, y, rootX, rootY, p.ParamAhoge * 0.36);
+          y = rootY + (y - rootY) * (1 + p.ParamCatEarBounce * 0.085 * pScale);
+          x += p.ParamAhoge * 11 * tipFlex * tipFlex * pScale;
+          this.rotate2DInPlace(x, y, rootX, rootY, p.ParamAhoge * 0.36 * pScale);
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, 0.72, 0.88, 0.04);
           x = this.tmpX;
           y = this.tmpY;
           break;
         }
         case PartRole.PROP_HEAD: {
-          // Head-mounted props (e.g. defensive-coding iron basin helmet) follow head tilt & bounce cleanly
+          // Head-mounted props follow head tilt & bounce cleanly
           y -= p.ParamCatEarBounce * 5.2;
           this.rotate2DInPlace(x, y, rootX, rootY, p.ParamAhoge * 0.045);
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, 0.92, 0.94, 0.06);
@@ -4076,8 +4163,18 @@ export class Live2DWebGLRenderer {
           y = this.tmpY;
           break;
         }
+        case PartRole.PROP_SHOULDER: {
+          // Shoulder-mounted props ride the upper torso with a gentle breathing bob
+          const bob = Math.sin(timeSec * 2.0 + part.hashPhase * 3.1) * 2.2 - this.fBreath * 2.4;
+          const tilt = Math.sin(timeSec * 1.6 + part.hashPhase * 2.6) * 0.024 * (part.sideSign || 1);
+          this.rotate2DInPlace(x, y, rootX, rootY, tilt);
+          this.evalBodyPointInPlace(this.tmpX, this.tmpY + bob, 1.02, true);
+          x = this.tmpX;
+          y = this.tmpY;
+          break;
+        }
         case PartRole.PROP_HAND: {
-          // Held props (steaming rice bowl, stainless-steel rice basin) follow arm sway + breathing bob
+          // Hand-held props follow arm sway + breathing bob
           const isRightHand = rootX < this.fHeadBase0X;
           const armSwing = isRightHand ? p.ParamArmR : p.ParamArmL;
           const bob = Math.sin(timeSec * 2.2 + part.hashPhase * 3.1) * 3.4 - this.fBreath * 3.2;
@@ -4089,7 +4186,7 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.PROP_FLOAT: {
-          // Floating meme badges & plushie (Server Busy, DeepThink, Blue Whale plushie)
+          // Floating props/badges gently bob and drift with head angle
           const bob = Math.sin(timeSec * 2.4 + part.hashPhase * 4.2) * 5.2;
           const drift = Math.cos(timeSec * 1.6 + part.hashPhase * 2.8) * 2.4;
           const tilt = Math.sin(timeSec * 1.9 + part.hashPhase * 3.5) * 0.042 + (this.fAzRad * 0.25);
