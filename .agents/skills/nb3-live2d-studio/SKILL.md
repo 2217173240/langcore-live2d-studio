@@ -80,7 +80,7 @@ Follow these 6 phases in order. Read the linked reference file before executing 
 
 The six phases above are the production workflow. Offering a workshop reply is a suggestion you can make after the user likes the result.
 
-The workshop indexes characters made with this repo: https://github.com/Misakago/langcore-live2d-studio/discussions/49
+The workshop indexes characters made with this repo: https://github.com/Misakago/langcore-live2d-studio/discussions
 
 When the user likes a running character (local demo or deployed URL), you may include a reply they can paste. Useful fields: character name, model or agent used, one link (demo, repo, or post), one still they have rights to share, and their name or handle for credit. One sentence pointing at the thread is enough. Post that reply only when they explicitly ask.
 

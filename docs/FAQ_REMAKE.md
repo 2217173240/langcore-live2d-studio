@@ -8,7 +8,7 @@
 
 ## 1. Nano Banana 3 返回 `503` / Antigravity 生图限额怎么办？
 - **备选渠道**：可以在 **Google AI Studio** 或 **Google Flow** 中生成 2K/4K 拆分原图，再把下载好的图片放回本地目录交给 Antigravity / Codex 继续走后续自动提取、对齐与绑定流程。
-- **社区验证**：你也可以换用其他支持高质量透明图层的生图模型（例如社区已验证的本地 Qwen + Astra 方案，见 [创意工坊 #3](https://github.com/Misakago/langcore-live2d-studio/discussions/49)）。
+- **社区验证**：你也可以换用其他支持高质量透明图层的生图模型（例如社区已验证的本地 Qwen + Astra 方案，见 [创意工坊 #3](https://github.com/Misakago/langcore-live2d-studio/discussions)）。
 
 ### 没有生图工具或 API 密钥怎么办？
 保留母图。已有分层时，可以直接使用画师提供的透明 PNG，或在绘图软件里手动分层并补齐遮挡区。每层按母图原尺寸导出，保留透明边距和相同坐标。用 `scripts/rigkit` 检查每层的透明通道、透明棋盘格和边界，再裁切、绑定。只有一张扁平母图时，先记录缺少的图层，等拿到分层或配置好[批量拆件工具](../scripts/nb3-batch-split/README.md)再继续。请勿在 Issue 上传密钥。
@@ -54,4 +54,4 @@
 - 💬 QQ 交流群：[langcore-live2d-studio 交流群](https://qm.qq.com/q/y1q9qcWsQa)（`1137322972`）
 - 🌐 Discord：https://discord.gg/8xuhXXWG8
 - 🛠️ 拆件问答：[Discussions #15](https://github.com/Misakago/langcore-live2d-studio/discussions/15)
-- 🎨 创意工坊投稿：[Discussions #49](https://github.com/Misakago/langcore-live2d-studio/discussions/49)
+- 🎨 创意工坊投稿：[Discussions #49](https://github.com/Misakago/langcore-live2d-studio/discussions)

@@ -16,7 +16,7 @@ npm ci
 npm run dev
 ```
 
-[Studio · localhost](http://127.0.0.1:5179/)
+[Studio · Web](https://langcore-live2d-studio.togetherconsider.workers.dev/)
 
 **语核酱的角色形象版权归语核科技所有。**
 
@@ -38,16 +38,16 @@ npm run dev
 画像をクリックすると Studio でキャラクターを試せます。 [作者と出典](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 <p align="center">
-  <a href="http://127.0.0.1:5179/?char=langcore"><img src="./capsules/langcore.gif" alt="語核ちゃん" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=dafeiyu"><img src="./capsules/dafeiyu.gif" alt="ディーシーちゃん" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=idunn"><img src="./capsules/idunn.gif" alt="イドゥン" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=xiongmaoren"><img src="./capsules/xiongmaoren.gif" alt="パンダマン" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=nukoruku"><img src="./capsules/nukoruku.gif" alt="ぬこるく" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=lunahsin"><img src="./capsules/lunahsin.gif" alt="ルナ2・狐仙" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=sori"><img src="./capsules/sori.gif" alt="ソリ" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=lana"><img src="./capsules/lana.gif" alt="LanA" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=kuroha"><img src="./capsules/kuroha.gif" alt="黒羽" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=yukishi"><img src="./capsules/yukishi.gif" alt="雪汐" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./capsules/langcore.gif" alt="語核ちゃん" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./capsules/dafeiyu.gif" alt="ディーシーちゃん" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./capsules/idunn.gif" alt="イドゥン" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./capsules/xiongmaoren.gif" alt="パンダマン" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./capsules/nukoruku.gif" alt="ぬこるく" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./capsules/lunahsin.gif" alt="ルナ2・狐仙" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./capsules/sori.gif" alt="ソリ" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./capsules/lana.gif" alt="LanA" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./capsules/kuroha.gif" alt="黒羽" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./capsules/yukishi.gif" alt="雪汐" width="18.8%" /></a>
 </p>
 
 <details>
@@ -71,7 +71,7 @@ npm install
 npm run dev
 ```
 
-[Studio · localhost](http://127.0.0.1:5179/)
+[Studio · Web](https://langcore-live2d-studio.togetherconsider.workers.dev/)
 
 外部 CDN 依存ゼロの静的バンドルをビルド：
 
@@ -142,7 +142,7 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 
 ## Community Workshop
 
-このリポジトリで作られたキャラクター。出典と謝辞は **[创意工坊](https://github.com/Misakago/langcore-live2d-studio/discussions/49)**。
+このリポジトリで作られたキャラクター。出典と謝辞は **[创意工坊](https://github.com/Misakago/langcore-live2d-studio/discussions)**。
 
 <!-- WORKSHOP_GRID_START -->
 <p align="center">
@@ -186,16 +186,16 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
   <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./workshop/shuangxian.svg" alt="霜弦・銀髪の女剣士（59レイヤー） · 流年 (@zhangsan-feng)" width="32.41%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./workshop/solar1ss.svg" alt="四時小路・Live2D テスト · Solar1SS" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1eaCyz3ECe/"><img src="./workshop/idunn-video.svg" alt="伊登・初登場 · 奶块余途" width="23.50%" /></a>
-  <a href="https://x.com/qingshiyan/status/2132141546275561938"><img src="./workshop/qingshiyan.svg" alt="仙知の Live2D モデル実演 · 仙知 (@qingshiyan)" width="23.50%" /></a>
-  <a href="https://x.com/Ruben_Victorey/status/2132115459122319647"><img src="./workshop/ruben-geek.svg" alt="ギーク・71 パーツと手描き修正 · ゆずඊ (@Ruben_Victorey)" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./workshop/bv1mpcyz8ez3.jpg" alt="四時小路・Live2D テスト · Solar1SS" width="35.61%" /></a>
+  <a href="https://www.bilibili.com/video/BV1eaCyz3ECe/"><img src="./workshop/bv1eacyz3ece.jpg" alt="伊登・初登場 · 奶块余途" width="35.61%" /></a>
+  <a href="https://x.com/qingshiyan/status/2132141546275561938"><img src="./workshop/qingshiyan-x-embed.jpg" alt="仙知の Live2D モデル実演 · 仙知 (@qingshiyan)" width="13.35%" /></a>
+  <a href="https://x.com/Ruben_Victorey/status/2132115459122319647"><img src="./workshop/ruben-geek-x-embed.jpg" alt="ギーク・71 パーツと手描き修正 · ゆずඊ (@Ruben_Victorey)" width="9.43%" /></a>
 </p>
 <p align="center">
-  <a href="https://x.com/sis_feliscatus/status/2132070920554729762"><img src="./workshop/neneko-studio.svg" alt="家猫ねねこ・モデル更新 · 家猫ねねこ (@sis_feliscatus)" width="22.79%" /></a>
-  <a href="https://x.com/parumezan6/status/2131893469820150244"><img src="./workshop/parumezan-iphone.svg" alt="43 パーツ・iPhone 顔トラッキング · パルメザン (@parumezan6)" width="22.79%" /></a>
-  <a href="https://github.com/chenxiang256/ayanami-live2d-pkg"><img src="./workshop/chenxiang256-ayanami.svg" alt="綾波レイ・ツイードジャケット（39レイヤー） · @chenxiang256" width="22.79%" /></a>
-  <a href="https://github.com/vivianhaydon/lily-live2d"><img src="./workshop/vivianhaydon-lily.png" alt="リリー・コーギーのバーテンダー（38レイヤー） · @vivianhaydon" width="25.64%" /></a>
+  <a href="https://x.com/sis_feliscatus/status/2132070920554729762"><img src="./workshop/neneko-studio-x-embed.jpg" alt="家猫ねねこ・モデル更新 · 家猫ねねこ (@sis_feliscatus)" width="10.22%" /></a>
+  <a href="https://x.com/parumezan6/status/2131893469820150244"><img src="./workshop/parumezan-iphone-x-embed.jpg" alt="43 パーツ・iPhone 顔トラッキング · パルメザン (@parumezan6)" width="11.41%" /></a>
+  <a href="https://github.com/chenxiang256/ayanami-live2d-pkg"><img src="./workshop/chenxiang256-ayanami.svg" alt="綾波レイ・ツイードジャケット（39レイヤー） · @chenxiang256" width="34.06%" /></a>
+  <a href="https://github.com/vivianhaydon/lily-live2d"><img src="./workshop/vivianhaydon-lily.png" alt="リリー・コーギーのバーテンダー（38レイヤー） · @vivianhaydon" width="38.31%" /></a>
 </p>
 
 <details>

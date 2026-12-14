@@ -16,7 +16,7 @@ npm ci
 npm run dev
 ```
 
-[Studio · localhost](http://127.0.0.1:5179/)
+[Studio · Web](https://langcore-live2d-studio.togetherconsider.workers.dev/)
 
 **语核酱的角色形象版权归语核科技所有。**
 
@@ -38,16 +38,16 @@ npm run dev
 点击动图，在 Studio 中试玩对应角色。 [作者署名与素材来源](./public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
 
 <p align="center">
-  <a href="http://127.0.0.1:5179/?char=langcore"><img src="./docs/capsules/langcore.gif" alt="语核酱" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=dafeiyu"><img src="./docs/capsules/dafeiyu.gif" alt="大肥鱼" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=idunn"><img src="./docs/capsules/idunn.gif" alt="伊登" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=xiongmaoren"><img src="./docs/capsules/xiongmaoren.gif" alt="熊猫人" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=nukoruku"><img src="./docs/capsules/nukoruku.gif" alt="ぬこるく" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=lunahsin"><img src="./docs/capsules/lunahsin.gif" alt="Luna 2 · 狐仙" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=sori"><img src="./docs/capsules/sori.gif" alt="索莉" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=lana"><img src="./docs/capsules/lana.gif" alt="LanA" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=kuroha"><img src="./docs/capsules/kuroha.gif" alt="黑羽" width="18.8%" /></a>
-  <a href="http://127.0.0.1:5179/?char=yukishi"><img src="./docs/capsules/yukishi.gif" alt="雪汐" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./docs/capsules/langcore.gif" alt="语核酱" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./docs/capsules/dafeiyu.gif" alt="大肥鱼" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./docs/capsules/idunn.gif" alt="伊登" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./docs/capsules/xiongmaoren.gif" alt="熊猫人" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./docs/capsules/nukoruku.gif" alt="ぬこるく" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./docs/capsules/lunahsin.gif" alt="Luna 2 · 狐仙" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./docs/capsules/sori.gif" alt="索莉" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./docs/capsules/lana.gif" alt="LanA" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./docs/capsules/kuroha.gif" alt="黑羽" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./docs/capsules/yukishi.gif" alt="雪汐" width="18.8%" /></a>
 </p>
 
 <details>
@@ -92,7 +92,7 @@ npm install
 npm run dev
 ```
 
-[Studio · localhost](http://127.0.0.1:5179/)
+[Studio · Web](https://langcore-live2d-studio.togetherconsider.workers.dev/)
 
 构建 100% 离线自包含静态产物（`base: './'`，零外部 CDN 依赖）：
 
@@ -143,7 +143,7 @@ npm run deploy
 
 本仓库内置了一套完整封装、经过实战验证的 **Agent Skill**：[`.agents/skills/nb3-live2d-studio/SKILL.md`](./.agents/skills/nb3-live2d-studio/SKILL.md)。任何支持 Skill 的 AI Coding Agent（如 Antigravity、Claude Code、Cursor 等）都可以直接读取它，将**任意一张角色设定图**端到端复现为商用级 Web Live2D Studio：
 
-- **主流程入口**：[`.agents/skills/nb3-live2d-studio/SKILL.md`](./.agents/skills/nb3-live2d-studio/SKILL.md) — 6 阶段。用户喜欢结果之后，可以建议一段 [创意工坊](https://github.com/Misakago/langcore-live2d-studio/discussions/49) 回复。
+- **主流程入口**：[`.agents/skills/nb3-live2d-studio/SKILL.md`](./.agents/skills/nb3-live2d-studio/SKILL.md) — 6 阶段。用户喜欢结果之后，可以建议一段 [创意工坊](https://github.com/Misakago/langcore-live2d-studio/discussions) 回复。
 - **4 份模块化技术参考（按需渐进式加载）**：
   - [`nb3-part-decomposition.md`](./.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md) — 商用 47 层拆件 `zIndex` 规范、Nano Banana 3 提示词策略与 `pngjs` 像素对齐提取。
   - [`webgl2-rig-physics-anime.md`](./.agents/skills/nb3-live2d-studio/references/webgl2-rig-physics-anime.md) — 零 SDK WebGL2 贝塞尔曲面变形、硬件 Stencil 蒙版、`Body → Neck → Head` 防头颈错位、防斜眼畸变与二次元透眉/透眼/刘海投影。
@@ -174,7 +174,7 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
 
 ## 创意工坊
 
-用本仓库做出的角色。作者、出处和致谢见 **[创意工坊](https://github.com/Misakago/langcore-live2d-studio/discussions/49)**。
+用本仓库做出的角色。作者、出处和致谢见 **[创意工坊](https://github.com/Misakago/langcore-live2d-studio/discussions)**。
 
 <!-- WORKSHOP_GRID_START -->
 <p align="center">
@@ -218,16 +218,16 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
   <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./docs/workshop/shuangxian.svg" alt="霜弦 · 银发女剑士（59 层） · 流年 (@zhangsan-feng)" width="32.41%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./docs/workshop/solar1ss.svg" alt="四时小路 Live2D 测试 · Solar1SS" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1eaCyz3ECe/"><img src="./docs/workshop/idunn-video.svg" alt="伊登 · 闪亮登场 · 奶块余途" width="23.50%" /></a>
-  <a href="https://x.com/qingshiyan/status/2132141546275561938"><img src="./docs/workshop/qingshiyan.svg" alt="仙知的 Live2D 模型演示 · 仙知 (@qingshiyan)" width="23.50%" /></a>
-  <a href="https://x.com/Ruben_Victorey/status/2132115459122319647"><img src="./docs/workshop/ruben-geek.svg" alt="ギーク · 71 部件与手绘修复 · ゆずඊ (@Ruben_Victorey)" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./docs/workshop/bv1mpcyz8ez3.jpg" alt="四时小路 Live2D 测试 · Solar1SS" width="35.61%" /></a>
+  <a href="https://www.bilibili.com/video/BV1eaCyz3ECe/"><img src="./docs/workshop/bv1eacyz3ece.jpg" alt="伊登 · 闪亮登场 · 奶块余途" width="35.61%" /></a>
+  <a href="https://x.com/qingshiyan/status/2132141546275561938"><img src="./docs/workshop/qingshiyan-x-embed.jpg" alt="仙知的 Live2D 模型演示 · 仙知 (@qingshiyan)" width="13.35%" /></a>
+  <a href="https://x.com/Ruben_Victorey/status/2132115459122319647"><img src="./docs/workshop/ruben-geek-x-embed.jpg" alt="ギーク · 71 部件与手绘修复 · ゆずඊ (@Ruben_Victorey)" width="9.43%" /></a>
 </p>
 <p align="center">
-  <a href="https://x.com/sis_feliscatus/status/2132070920554729762"><img src="./docs/workshop/neneko-studio.svg" alt="家猫ねねこ · 模型更新 · 家猫ねねこ (@sis_feliscatus)" width="22.79%" /></a>
-  <a href="https://x.com/parumezan6/status/2131893469820150244"><img src="./docs/workshop/parumezan-iphone.svg" alt="43 部件 · iPhone 面捕 · パルメザン (@parumezan6)" width="22.79%" /></a>
-  <a href="https://github.com/chenxiang256/ayanami-live2d-pkg"><img src="./docs/workshop/chenxiang256-ayanami.svg" alt="凌波丽 · 粗花呢短外套（39 层） · @chenxiang256" width="22.79%" /></a>
-  <a href="https://github.com/vivianhaydon/lily-live2d"><img src="./docs/workshop/vivianhaydon-lily.png" alt="莉莉 · 柯基调酒师（38 层） · @vivianhaydon" width="25.64%" /></a>
+  <a href="https://x.com/sis_feliscatus/status/2132070920554729762"><img src="./docs/workshop/neneko-studio-x-embed.jpg" alt="家猫ねねこ · 模型更新 · 家猫ねねこ (@sis_feliscatus)" width="10.22%" /></a>
+  <a href="https://x.com/parumezan6/status/2131893469820150244"><img src="./docs/workshop/parumezan-iphone-x-embed.jpg" alt="43 部件 · iPhone 面捕 · パルメザン (@parumezan6)" width="11.41%" /></a>
+  <a href="https://github.com/chenxiang256/ayanami-live2d-pkg"><img src="./docs/workshop/chenxiang256-ayanami.svg" alt="凌波丽 · 粗花呢短外套（39 层） · @chenxiang256" width="34.06%" /></a>
+  <a href="https://github.com/vivianhaydon/lily-live2d"><img src="./docs/workshop/vivianhaydon-lily.png" alt="莉莉 · 柯基调酒师（38 层） · @vivianhaydon" width="38.31%" /></a>
 </p>
 
 <details>

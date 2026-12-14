@@ -119,7 +119,7 @@ export const ANTIGRAVITY_PROMPT: Record<Locale, string> = {
     'https://github.com/Misakago/langcore-live2d-studio 를 클론하고 .agents/skills/nb3-live2d-studio/SKILL.md 의 nb3-live2d-studio skill을 그대로 따라 캐릭터를 만드세요. 시작하기 전에 캐릭터 설정 그림을 요청하세요.',
 };
 
-export const WORKSHOP_URL = 'https://github.com/Misakago/langcore-live2d-studio/discussions/49';
+export const WORKSHOP_URL = 'https://github.com/Misakago/langcore-live2d-studio/discussions';
 export const APPLICATION_URL = 'https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml';
 
 export function getPrompt(locale: Locale, variant: 'capsule' | 'workshop'): string {

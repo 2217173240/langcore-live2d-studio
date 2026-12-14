@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: http://127.0.0.1:5179/sitemap.xml
+Sitemap: https://langcore-live2d-studio.togetherconsider.workers.dev/sitemap.xml

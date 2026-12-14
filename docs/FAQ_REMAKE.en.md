@@ -8,7 +8,7 @@ Use this guide to recover a failed split, clean up layers and prepare a characte
 
 ## 1. Nano Banana 3 returns `503` / Antigravity image quota exceeded?
 
-Generate the 2K or 4K part sheets in **Google AI Studio** or **Google Flow**. Save them to your working folder, then resume extraction, alignment and rigging in Antigravity or Codex. You can also use an image tool that produces transparent layers. See the local Qwen + Astra setup in [Workshop entry 3](https://github.com/Misakago/langcore-live2d-studio/discussions/49).
+Generate the 2K or 4K part sheets in **Google AI Studio** or **Google Flow**. Save them to your working folder, then resume extraction, alignment and rigging in Antigravity or Codex. You can also use an image tool that produces transparent layers. See the local Qwen + Astra setup in [Workshop entry 3](https://github.com/Misakago/langcore-live2d-studio/discussions).
 
 ### No image tool or API key?
 
@@ -47,4 +47,4 @@ If the artwork, layered PNGs and rig data are all original and you own the right
 - 💬 QQ group · [langcore-live2d-studio community](https://qm.qq.com/q/y1q9qcWsQa) (`1137322972`)
 - 🌐 [Discord](https://discord.gg/8xuhXXWG8)
 - 🛠️ Splitting Q&A · [Discussions #15](https://github.com/Misakago/langcore-live2d-studio/discussions/15)
-- 🎨 Workshop submissions · [Discussions #49](https://github.com/Misakago/langcore-live2d-studio/discussions/49)
+- 🎨 Workshop submissions · [Discussions #49](https://github.com/Misakago/langcore-live2d-studio/discussions)
