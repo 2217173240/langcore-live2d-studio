@@ -12,7 +12,7 @@ SAR 闪卡和角色、配饰、插件走同一套 GitHub 扩展包：在你的�
 
 ## 2. 放进仓库
 
-用 [官方模板](https://github.com/Misakago/banana-live2d-package-template) 新建仓库（Use this template），或用你已有的 Banana 扩展包仓库：
+将 [banana.json](../banana.json) 复制到自己的仓库并填写闪卡条目。
 
 ```
 your-repo/

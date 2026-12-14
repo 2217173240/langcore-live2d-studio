@@ -12,7 +12,7 @@ Choose **Upload → Publish to GitHub → Export all files**. Unzip the archive 
 
 ## 2. Put them in a repo
 
-Create a repository from the [official template](https://github.com/Misakago/banana-live2d-package-template) or reuse an existing Banana package repository:
+Copy [banana.json](../banana.json) to your repository and add your own card entries.
 
 ```
 your-repo/

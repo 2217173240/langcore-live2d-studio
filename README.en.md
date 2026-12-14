@@ -164,11 +164,7 @@ This repository ships a complete, production-tested **Agent Skill** at [`.agents
 Host and share **full Live2D characters**, **custom accessories**, **declarative expression/motion/theme packs**, and **sandboxed iframe widgets** directly from any public GitHub repository — **100% client-side, zero PR or redeploy required**:
 
 
-What the official template includes out of the box (`banana.json`, schema v1):
-1. **Full Live2D Character (`characters/`)** — 47-layer remote rig loaded via jsDelivr / GitHub Raw, selectable as main character or guest actor on the multi-character stage.
-2. **Custom Accessory (`assets/octocat-headband.png`)** — transparent RGBA GitHub Octocat headband anchored to `head` (also supports legacy `?accessories=owner/repo`).
-3. **Declarative Plugin (`plugins/cyber-vibes/`)** — zero-code custom expressions, looping `AgentKeyframe` sway motion, and stage gradient themes.
-4. **Sandboxed Widget Plugin (`plugins/pomodoro-buddy/`)** — interactive Pomodoro timer running inside `<iframe sandbox="allow-scripts">` with strict CSP (`default-src 'none'`), explicit user permission consent, and a rate-limited `postMessage` RPC bridge.
+Load `Misakago/banana-live2d-studio` in Extensions for a smile expression and a sunset theme. Copy [banana.json](./banana.json) and the [example plugin](./examples/sunset.json) into your own repository using the same paths.
 
 SAR 3D cards (card art, holo effects and whole cards) publish the same way: list `.sarcard.json` files under `sarCards` in `banana.json`, then share `?pkg=owner/repo&sar=<card>`. See [SAR_CARD_PUBLISHING.en.md](./docs/SAR_CARD_PUBLISHING.en.md).
 

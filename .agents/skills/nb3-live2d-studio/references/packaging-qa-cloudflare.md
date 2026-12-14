@@ -95,7 +95,7 @@ Always use **Cloudflare Workers Static Assets** with current `compatibility_date
 4. Confirm every critical asset returns `HTTP 200` and the live HTML references the latest Vite asset hash.
 
 ## 5. Zero-Deploy Decentralized GitHub Package (`?pkg=owner/repo`)
-For sharing a new character without forking the Studio or deploying a Cloudflare Worker, publish a **public** GitHub repository based on `Misakago/banana-live2d-package-template`:
+For sharing a new character without forking the Studio or deploying a Cloudflare Worker, publish a **public** GitHub repository based on `Misakago/banana-live2d-studio`:
 1. **Layout**:
    - `banana.json` (`schema: 1`) declaring `characters: [{ id: "<id>", pack: "characters/<id>/pack.json" }]` (remove template sample accessories/plugins if unused, since `?pkg=` auto-wears declared accessories).
    - `characters/<id>/pack.json` with `"assetBase": "."`, `"rig": "rig.json"`, and `"order": 100`.
