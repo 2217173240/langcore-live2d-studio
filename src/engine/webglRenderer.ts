@@ -18,6 +18,13 @@ import {
 import { applyGripOffsetInPlace, gripAxisBreaks, sampleGridInto, type GripGridMesh } from './gripBinding';
 import { HAIR_KEYFORMS, hairKeyformOffset, type HairKind } from './hairKeyforms';
 import {
+  deformExpressionLidPoint,
+  deformExpressionMouthPoint,
+  expressionFrame,
+  isExpressionLidRole,
+  isExpressionMouthRole,
+} from './expressionFrame';
+import {
   computeClosedEyeOpacity,
   computeStarryEyeOpacity,
 } from './eyeLayerOpacity';
@@ -1336,6 +1343,8 @@ export class Live2DWebGLRenderer {
   private gl: WebGL2RenderingContext;
   private program: WebGLProgram;
   private manifest: RigManifest | null = null;
+  private expression: ReturnType<typeof expressionFrame> = null;
+  private readonly expressionPoint = new Float64Array(2);
   private renderConfig: CharacterRenderConfig = DEFAULT_RENDER_CONFIG;
   private hasIndependentPupilsL = false;
   private hasIndependentPupilsR = false;
@@ -1701,6 +1710,7 @@ export class Live2DWebGLRenderer {
       p.bufferDirty = true;
     }
     this.manifest = incomingManifest;
+    this.expression = expressionFrame(incomingManifest);
     this.renderConfig = entry.renderConfig;
     this.hasIndependentPupilsL = entry.hasIndependentPupilsL;
     this.hasIndependentPupilsR = entry.hasIndependentPupilsR;
@@ -3023,6 +3033,13 @@ export class Live2DWebGLRenderer {
     const eyeClosedF = lashBends
       ? (isLeftPart ? this.fSmileClosedL : this.fSmileClosedR)
       : (isLeftPart ? this.fClosedFactorL : this.fClosedFactorR);
+    const frame = this.expression;
+    const mouthLayer = isExpressionMouthRole(role);
+    const lidLayer = isExpressionLidRole(role, lashBends);
+    const isFallbackTongue =
+      !this.fHasVisibleDedicatedTongueOut &&
+      (role === PartRole.MOUTH_TONGUE ||
+        (role === PartRole.MOUTH_CAVITY && isCavityTonguePartId(part.meta.id)));
 
     if (role === PartRole.EYE_CLOSED) {
       opacity = computeClosedEyeOpacity(part.meta.opacity, eyeClosedF);
@@ -3229,7 +3246,50 @@ export class Live2DWebGLRenderer {
         y += bustRigidDy;
       }
 
-      switch (role) {
+      if (frame && mouthLayer) {
+        deformExpressionMouthPoint(
+          this.expressionPoint,
+          frame,
+          role,
+          x,
+          y,
+          u,
+          v,
+          b.h,
+          mouthOpen,
+          mouthForm,
+          mouthFunnel,
+          mouthPucker,
+          mouthX,
+          mouthPress,
+          this.fMouthScaleX,
+          this.fMouthScaleY,
+          this.fMouthShiftX,
+          this.fMouthTongueOut,
+          isFallbackTongue
+        );
+        this.applyHeadTransformInPlace(this.expressionPoint[0], this.expressionPoint[1], 0.76, 0.70, 0.05, true);
+        x = this.tmpX;
+        y = this.tmpY;
+      } else if (frame && lidLayer) {
+        deformExpressionLidPoint(
+          this.expressionPoint,
+          frame,
+          role,
+          isLeftPart,
+          x,
+          y,
+          u,
+          isLeftPart ? openL : openR,
+          isLeftPart ? smileL : smileR,
+          axParallax,
+          anchors.eyeBlinkScale,
+          p.ParamLashWiggle
+        );
+        this.applyHeadTransformInPlace(this.expressionPoint[0], this.expressionPoint[1], 0.73, 0.69, 0.05, true);
+        x = this.tmpX;
+        y = this.tmpY;
+      } else switch (role) {
         case PartRole.BODY_INNER: {
           if (by0 < this.fNeckCollarY) {
             this.applyNeckDeformInPlace(x, y);
@@ -4768,6 +4828,7 @@ export class Live2DWebGLRenderer {
     this.lastParamsValid = false;
     this.anchors = null;
     this.manifest = null;
+    this.expression = null;
     this.body6Dof.active = false;
     this.body6Dof.posX = 0;
     this.body6Dof.posY = 0;
