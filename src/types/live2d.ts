@@ -200,6 +200,8 @@ export interface SharedStudioControl {
   characterId?: CharacterId;
   expressionId?: string;
   partVisibility?: Record<string, boolean>;
+  basePartVisibility?: Record<string, boolean>;
+  exprPartOverrides?: Record<string, boolean>;
   calibrateSeq?: number;
   trackingConfig?: Partial<FaceTrackingConfig>;
 }

@@ -5,13 +5,25 @@ import {
   parseKeywordTokens,
 } from '../src/characters/keywordMatch.ts';
 
-test('matchesKeywordQuery prevents Latin/ASCII substring false triggers via Unicode word boundaries', () => {
+test('matchesKeywordQuery prevents Latin/ASCII and Cyrillic substring false triggers via per-edge non-CJK word boundaries', () => {
   assert.equal(matchesKeywordQuery('I am a streamer today', ['ame']), false);
   assert.equal(matchesKeywordQuery('let us play a game', ['ame']), false);
   assert.equal(matchesKeywordQuery('check the camera feed', ['ame']), false);
   assert.equal(matchesKeywordQuery('staying alive on stream', ['live']), false);
   assert.equal(matchesKeywordQuery('pick a category', ['cat']), false);
   assert.equal(matchesKeywordQuery('super_ame_mode', ['ame']), false);
+  assert.equal(matchesKeywordQuery('милый котик', ['кот']), false);
+  assert.equal(matchesKeywordQuery('милый кот!', ['кот']), true);
+});
+
+test('matchesKeywordQuery matches unspaced CJK+Latin/digit and symbolic-edge speech transcripts', () => {
+  assert.equal(matchesKeywordQuery('切换到Ame', ['ame']), true);
+  assert.equal(matchesKeywordQuery('Ameちゃん', ['ame']), true);
+  assert.equal(matchesKeywordQuery('来个wink吧', ['wink']), true);
+  assert.equal(matchesKeywordQuery('我喜欢AI娘直播', ['AI娘']), true);
+  assert.equal(matchesKeywordQuery('这是2.5D模型', ['2.5D']), true);
+  assert.equal(matchesKeywordQuery('看看v2版本', ['v2']), true);
+  assert.equal(matchesKeywordQuery('学习C++代码', ['c++']), true);
 });
 
 test('matchesKeywordQuery matches standalone Latin/ASCII tokens case-insensitively and after NFKC normalization', () => {

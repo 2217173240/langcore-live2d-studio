@@ -115,6 +115,8 @@ function createBridgeController() {
     characterId: 'langcore',
     expressionId: 'default',
     partVisibility: {},
+    basePartVisibility: {},
+    exprPartOverrides: {},
     calibrateSeq: 0,
     trackingConfig: null,
   };
@@ -266,14 +268,32 @@ function createBridgeController() {
 
   function updateControl(patch) {
     if (patch && typeof patch === 'object') {
+      const charChanged =
+        typeof patch.characterId === 'string' && patch.characterId !== controlState.characterId;
+      const prevPartVis = charChanged ? {} : controlState.partVisibility;
+      const prevBaseVis = charChanged ? {} : controlState.basePartVisibility;
       const mergedPartVisibility =
         patch.partVisibility && typeof patch.partVisibility === 'object'
-          ? { ...controlState.partVisibility, ...patch.partVisibility }
-          : controlState.partVisibility;
+          ? { ...prevPartVis, ...patch.partVisibility }
+          : prevPartVis;
+      const mergedBasePartVisibility =
+        patch.basePartVisibility && typeof patch.basePartVisibility === 'object'
+          ? { ...prevBaseVis, ...patch.basePartVisibility }
+          : prevBaseVis;
+      const nextExprPartOverrides =
+        patch.exprPartOverrides && typeof patch.exprPartOverrides === 'object'
+          ? { ...patch.exprPartOverrides }
+          : charChanged ||
+              (typeof patch.expressionId === 'string' &&
+                patch.expressionId !== controlState.expressionId)
+            ? {}
+            : controlState.exprPartOverrides;
       controlState = {
         ...controlState,
         ...patch,
         partVisibility: mergedPartVisibility,
+        basePartVisibility: mergedBasePartVisibility,
+        exprPartOverrides: nextExprPartOverrides,
       };
       broadcastEvent('control', controlState);
     }
