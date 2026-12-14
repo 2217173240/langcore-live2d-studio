@@ -67,6 +67,7 @@ export const PartRole = {
   FALLBACK_HEAD: 50,
   FALLBACK_BODY: 51,
   GLASSES: 52,
+  PROP_SHOULDER: 54,
 } as const;
 
 export type PartRole = (typeof PartRole)[keyof typeof PartRole];
@@ -93,11 +94,28 @@ function detectSideSign(id: string): number {
   return 0;
 }
 
-export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group'>): {
+export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group' | 'attach'>): {
   role: PartRole;
   sideSign: number;
   isExactId: boolean;
 } {
+  if (meta.attach !== undefined) {
+    switch (meta.attach) {
+      case 'head':
+        return { role: PartRole.PROP_HEAD, sideSign: 0, isExactId: true };
+      case 'head_float':
+        return { role: PartRole.PROP_FLOAT, sideSign: 0, isExactId: false };
+      case 'shoulder_L':
+        return { role: PartRole.PROP_SHOULDER, sideSign: 1, isExactId: false };
+      case 'shoulder_R':
+        return { role: PartRole.PROP_SHOULDER, sideSign: -1, isExactId: false };
+      case 'hand_L':
+        return { role: PartRole.ARM_LIMB, sideSign: 1, isExactId: false };
+      case 'hand_R':
+        return { role: PartRole.ARM_LIMB, sideSign: -1, isExactId: false };
+    }
+  }
+
   const id = meta.id;
   let sideSign = detectSideSign(id);
 
@@ -451,7 +469,9 @@ export function isHeadAttachedRole(role: PartRole): boolean {
  * True iff a rig part is eligible to bind to `head9Axis.parts` or `head9Axis.groups`.
  * Excludes body/chest/torso/prop-hand/prop-float roles and dynamically worn user accessories.
  */
-export function isHead9AxisEligiblePart(meta: Pick<Live2DPartMeta, 'id' | 'group'>): boolean {
+export function isHead9AxisEligiblePart(
+  meta: Pick<Live2DPartMeta, 'id' | 'group' | 'attach'>
+): boolean {
   if (isUserAccessoryPartId(meta.id)) return false;
   return isHeadAttachedRole(classifyPartRole(meta).role);
 }

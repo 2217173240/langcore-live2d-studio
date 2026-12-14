@@ -1,5 +1,11 @@
 import type { Live2DPartMeta, PartRect } from '../types/live2d';
-import type { CharacterId, ParsedRigManifest, RigBustConfig, RigCapabilities } from './types';
+import type {
+  CharacterId,
+  ParsedRigManifest,
+  PropAttachAnchor,
+  RigBustConfig,
+  RigCapabilities,
+} from './types';
 import { normalizeManifestPartOpacity } from '../engine/eyeLayerOpacity.ts';
 import { isHead9AxisEligiblePart, isTailPartId } from '../engine/partRole.ts';
 import {
@@ -50,6 +56,14 @@ function toCanvasPixels(pair: [number, number], width: number, height: number): 
 }
 
 const VALID_GROUPS = new Set<Live2DPartMeta['group']>(['hair', 'head', 'face', 'accessory', 'body']);
+const VALID_PART_ATTACH = new Set<PropAttachAnchor>([
+  'head',
+  'head_float',
+  'shoulder_L',
+  'shoulder_R',
+  'hand_L',
+  'hand_R',
+]);
 
 function fnv1aHash(str: string): string {
   let h = 0x811c9dc5;
@@ -789,6 +803,27 @@ export function parseRigManifest(
     if (entry.zShiftByAngleX !== undefined) {
       meta.zShiftByAngleX = parsePartZShiftByAngleX(entry.zShiftByAngleX, `parts[${idx}].zShiftByAngleX`);
     }
+    if (entry.physicsScale !== undefined) {
+      const physicsScale = asNumber(entry.physicsScale, `parts[${idx}].physicsScale`);
+      if (physicsScale < 0 || physicsScale > 2) {
+        throw new Error(`Invalid physicsScale on part "${id}": expected number in [0, 2]`);
+      }
+      meta.physicsScale = physicsScale;
+    }
+    if (entry.attach !== undefined) {
+      if (typeof entry.attach !== 'string' || !VALID_PART_ATTACH.has(entry.attach as PropAttachAnchor)) {
+        throw new Error(`Invalid attach "${String(entry.attach)}" on part "${id}"`);
+      }
+      meta.attach = entry.attach as PropAttachAnchor;
+    }
+    if (entry.overBangs !== undefined) {
+      if (typeof entry.overBangs !== 'boolean') {
+        throw new Error(`Invalid overBangs on part "${id}": expected boolean`);
+      }
+      if (entry.overBangs === false) {
+        meta.overBangs = false;
+      }
+    }
     return meta;
   });
 
@@ -842,7 +877,7 @@ export function parseRigManifest(
     parts
       .map(
         (p) =>
-          `${p.id}:${p.group}:${p.zIndex}:${p.bounds.x},${p.bounds.y},${p.bounds.w},${p.bounds.h}:${p.pivot[0].toFixed(1)},${p.pivot[1].toFixed(1)}:${p.meshCols}x${p.meshRows}:${p.src}:${p.clipBy ?? ''}${p.grip ? `:${p.grip.part}@${p.grip.at.join(',')}` : ''}${p.angleOpacity ? `:ao(${fingerprintPartAngleOpacity(p.angleOpacity)})` : ''}${p.zShiftByAngleX ? `:zs(${p.zShiftByAngleX.neg},${p.zShiftByAngleX.pos},${p.zShiftByAngleX.threshold})` : ''}`
+          `${p.id}:${p.group}:${p.zIndex}:${p.bounds.x},${p.bounds.y},${p.bounds.w},${p.bounds.h}:${p.pivot[0].toFixed(1)},${p.pivot[1].toFixed(1)}:${p.meshCols}x${p.meshRows}:${p.src}:${p.clipBy ?? ''}${p.grip ? `:${p.grip.part}@${p.grip.at.join(',')}` : ''}${p.angleOpacity ? `:ao(${fingerprintPartAngleOpacity(p.angleOpacity)})` : ''}${p.zShiftByAngleX ? `:zs(${p.zShiftByAngleX.neg},${p.zShiftByAngleX.pos},${p.zShiftByAngleX.threshold})` : ''}${p.physicsScale !== undefined ? `:ps(${p.physicsScale})` : ''}${p.attach ? `:att(${p.attach})` : ''}${p.overBangs === false ? ':ob(0)' : ''}`
       )
       .join('|'),
   ].join('#');

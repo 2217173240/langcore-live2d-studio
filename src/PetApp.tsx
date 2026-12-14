@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   createDefaultParams,
   createDefaultTrackingConfig,
-  EXPRESSION_PRESETS,
   mergeTrackingConfig,
   type FaceTrackingConfig,
   type ParamId,
@@ -19,6 +18,8 @@ import {
   getCharacterPack,
   resolvePackCopy,
 } from './characters/registry';
+import { listExpressionPresets, resolveExpressionPreset } from './characters/expressions';
+import { composePartStates, resolveEffectivePartVisibility } from './characters/partVisibility';
 import { parseRigManifest } from './characters/parseRig';
 import {
   shouldSuppressPetContextMenu,
@@ -158,6 +159,9 @@ export function PetApp() {
   const physicsConfigRef = useRef<PhysicsConfig>(DEFAULT_PHYSICS);
   const petRenderOptionsRef = useRef<RenderOptions>({ ...PET_RENDER_OPTIONS });
   const partStatesRef = useRef<PetPartStateMap>({});
+  const rigDefaultsRef = useRef<Record<string, boolean>>({});
+  const rigOpacitiesRef = useRef<Record<string, number>>({});
+  const activeExpressionIdRef = useRef<string>('default');
   const remoteFrameRef = useRef<PetLiveFrame | null>(null);
   const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const cursorSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -368,6 +372,14 @@ export function PetApp() {
         const rawJson: unknown = await res.json();
         const data = parseRigManifest(rawJson, pack.id);
         if (cancelled) return;
+        const defaults: Record<string, boolean> = {};
+        const opacities: Record<string, number> = {};
+        for (const p of data.parts) {
+          defaults[p.id] = p.visible;
+          opacities[p.id] = p.opacity;
+        }
+        rigDefaultsRef.current = defaults;
+        rigOpacitiesRef.current = opacities;
         physicsRef.current.reset();
         if (rendererRef.current) {
           await rendererRef.current.loadRig(data, pack.render);
@@ -396,6 +408,9 @@ export function PetApp() {
       }
       if (state.characterId) {
         setCharacterId((prev) => (prev === state.characterId ? prev : state.characterId));
+      }
+      if (state.activeExpressionId) {
+        activeExpressionIdRef.current = state.activeExpressionId;
       }
       if (state.trackingMode) {
         trackingModeRef.current = state.trackingMode;
@@ -506,7 +521,7 @@ export function PetApp() {
           role: 'pet',
           characterId: pack.id,
           availableCharacters: CHARACTER_PACKS.map((p) => p.id),
-          expressions: EXPRESSION_PRESETS.map((e) => e.id),
+          expressions: listExpressionPresets(pack).map((e) => e.id),
           props: pack.props.map((prop) => ({
             id: prop.id,
             label: prop.label.en,
@@ -517,21 +532,55 @@ export function PetApp() {
         };
       },
       onExpression: (expressionId) => {
-        const preset = EXPRESSION_PRESETS.find((e) => e.id === expressionId);
+        const pack =
+          findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
+        const preset = resolveExpressionPreset(expressionId, pack);
         if (!preset) return;
+        activeExpressionIdRef.current = preset.id;
         targetParamsRef.current = { ...manualParamsRef.current, ...preset.params };
+        const baseVisibility: Record<string, boolean> = {};
+        for (const [id, st] of Object.entries(partStatesRef.current)) {
+          baseVisibility[id] = st.visible;
+        }
+        const effectiveVis = resolveEffectivePartVisibility({
+          rigDefaults: rigDefaultsRef.current,
+          baseVisibility,
+          expressionVisibility: preset.partVisibility,
+          props: pack.props,
+        });
+        const composed = composePartStates(
+          partStatesRef.current,
+          effectiveVis,
+          rigOpacitiesRef.current
+        );
+        rendererRef.current?.updatePartState(composed);
       },
       onProps: (propsPatch) => {
+        const pack =
+          findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
         const next: PetPartStateMap = { ...partStatesRef.current };
         for (const [partId, isVisible] of Object.entries(propsPatch)) {
           next[partId] = { ...(next[partId] ?? { visible: false, opacity: 1 }), visible: isVisible };
         }
         partStatesRef.current = next;
-        rendererRef.current?.updatePartState(next);
+        const baseVisibility: Record<string, boolean> = {};
+        for (const [id, st] of Object.entries(next)) {
+          baseVisibility[id] = st.visible;
+        }
+        const activePreset = resolveExpressionPreset(activeExpressionIdRef.current, pack);
+        const effectiveVis = resolveEffectivePartVisibility({
+          rigDefaults: rigDefaultsRef.current,
+          baseVisibility,
+          expressionVisibility: activePreset?.partVisibility,
+          props: pack.props,
+        });
+        const composed = composePartStates(next, effectiveVis, rigOpacitiesRef.current);
+        rendererRef.current?.updatePartState(composed);
       },
       onCharacter: (charId) => {
         const matched = findCharacterPack(charId);
         if (!matched) return;
+        activeExpressionIdRef.current = 'default';
         handleSelectCharacterLocal(matched.id);
       },
     });

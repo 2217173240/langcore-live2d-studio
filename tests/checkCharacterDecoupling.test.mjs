@@ -279,7 +279,7 @@ test('checkPackReferentialIntegrity validates prop.id, prop.hidesParts, expressi
     expressions: [
       {
         id: 'shy',
-        params: { ParamMouthSmile: 0.75, ParamCheek: 1 },
+        params: { ParamMouthForm: 0.75, ParamCheek: 1 },
         partVisibility: { blush: true },
         unknownFutureField: 'ignored',
       },
@@ -300,7 +300,7 @@ test('checkPackReferentialIntegrity validates prop.id, prop.hidesParts, expressi
     expressions: [
       {
         id: 'shy',
-        params: { ParamMouthSmile: '0.8', ParamCheek: Number.NaN },
+        params: { ParamMouthForm: '0.8', ParamCheek: Number.NaN },
         partVisibility: { blush: 'yes', missing_expr_part: false },
       },
       {
@@ -319,10 +319,65 @@ test('checkPackReferentialIntegrity validates prop.id, prop.hidesParts, expressi
   assert.equal(violations.length, 8);
   assert.match(violations[0], /prop_missing/);
   assert.match(violations[1], /ghost_part/);
-  assert.match(violations[2], /params\["ParamMouthSmile"\]/);
+  assert.match(violations[2], /params\["ParamMouthForm"\]/);
   assert.match(violations[3], /params\["ParamCheek"\]/);
   assert.match(violations[4], /partVisibility\["blush"\]/);
   assert.match(violations[5], /missing_expr_part/);
   assert.match(violations[6], /bad_shapes.*params must be a plain object/);
   assert.match(violations[7], /bad_shapes.*partVisibility must be a plain object/);
+});
+
+test('checkPackReferentialIntegrity rejects unknown ParamIds in expression.params', () => {
+  const rig = { parts: [{ id: 'face_base' }, { id: 'blush' }] };
+  const validPack = {
+    expressions: [
+      {
+        id: 'sparkle',
+        params: { ParamEyeLOpen: 1.1, ParamEyeStarry: 1, ParamCheek: 0.7 },
+        partVisibility: { blush: true },
+      },
+    ],
+  };
+  assert.deepEqual(
+    checkPackReferentialIntegrity({
+      pack: validPack,
+      rig,
+      packRelPath: 'src/characters/demo/pack.json',
+      rigRelPath: 'public/characters/demo/rig.json',
+    }),
+    []
+  );
+
+  const invalidPack = {
+    expressions: [
+      {
+        id: 'typo_expr',
+        params: { ParamEyeLOpen: 1.0, ParamNotARealParam: 0.5 },
+      },
+    ],
+  };
+  const violations = checkPackReferentialIntegrity({
+    pack: invalidPack,
+    rig,
+    packRelPath: 'src/characters/demo/pack.json',
+    rigRelPath: 'public/characters/demo/rig.json',
+  });
+  assert.equal(violations.length, 1);
+  assert.match(violations[0], /ParamNotARealParam/);
+});
+
+test('single-gateway enforcement forbids importing EXPRESSION_PRESETS outside types/live2d.ts and characters/expressions.ts', () => {
+  const directImport = "import { EXPRESSION_PRESETS } from '../types/live2d';";
+  const multiLineImport = "import {\n  VOWEL_PRESETS,\n  EXPRESSION_PRESETS,\n} from '../types/live2d';";
+  const reExport = "export { EXPRESSION_PRESETS } from '../types/live2d';";
+  const commented = "// import { EXPRESSION_PRESETS } from '../types/live2d';\nexport const ok = true;";
+
+  assert.ok(checkSrc(directImport, 'src/App.tsx').length > 0);
+  assert.ok(checkSrc(multiLineImport, 'src/components/TrackingDock.tsx').length > 0);
+  assert.ok(checkSrc(reExport, 'src/export/cubismExport.ts').length > 0);
+  assert.ok(checkSrc(directImport, 'src/characters/registry.ts').length > 0);
+
+  assert.deepEqual(checkSrc(directImport, 'src/characters/expressions.ts'), []);
+  assert.deepEqual(checkSrc('export const EXPRESSION_PRESETS = [];', 'src/types/live2d.ts'), []);
+  assert.deepEqual(checkSrc(commented, 'src/App.tsx'), []);
 });
