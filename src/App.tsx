@@ -137,6 +137,16 @@ import {
   parseMd3BackdropParam,
 } from './stage/md3Backdrops';
 import { isHomeView, stageHome } from './stage/stageLayout';
+import {
+  canCommitEnterHoloCard,
+  planExternalPetOpened,
+  planHoloCardToggle,
+  planSarCardTransition,
+  resetHoloCardExitSettings,
+  resolveMainLoopPolicy,
+  resolvePetCloseResult,
+  shouldPauseStudioAgentDriver,
+} from './stage/stageModes';
 import { StageCastPanel } from './stage/StageCastPanel';
 import { evaluateAgentKeyframes, getKeyframesDurationSec } from './engine/agentTimeline';
 import type { AgentKeyframe } from './types/agentDriver';
@@ -598,6 +608,7 @@ export function App() {
   const [petStatus, setPetStatus] = useState<PetRuntimeStatus>(UNAVAILABLE_PET_STATUS);
   const [petBridgeChecked, setPetBridgeChecked] = useState(false);
   const [petBusy, setPetBusy] = useState(false);
+  const petBusyRef = useRef(false);
   const [obsBridgeStatus, setObsBridgeStatus] = useState<ObsBridgeStatus>(UNAVAILABLE_OBS_STATUS);
   const [obsBridgeChecked, setObsBridgeChecked] = useState(false);
   const [obsLockView, setObsLockView] = useState<boolean>(false);
@@ -626,7 +637,13 @@ export function App() {
   const miniStageCleanupRef = useRef<(() => void) | null>(null);
   const holoCardOpenRef = useRef(holoCardOpen);
   holoCardOpenRef.current = holoCardOpen;
+  const sarCardOpenRef = useRef(sarCardOpen);
+  sarCardOpenRef.current = sarCardOpen;
+  const modeTransitionSeqRef = useRef(0);
   const holoCardRenderRef = useRef<((input: HoloCardFrameInput) => void) | null>(null);
+  useEffect(() => () => {
+    modeTransitionSeqRef.current++;
+  }, []);
 
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
 
@@ -738,8 +755,12 @@ export function App() {
     if (!castGuestCount) soloViewRef.current = null;
   }, [castGuestCount, isObsMode]);
   const [regionFeedbackOpen, setRegionFeedbackOpen] = useState(false);
-  const closeRegionFeedback = useCallback(() => setRegionFeedbackOpen(false), []);
-  const regionFeedbackOpenRef = useRef(false);
+  const closeRegionFeedback = useCallback(() => {
+    regionFeedbackOpenRef.current = false;
+    setRegionFeedbackOpen(false);
+  }, []);
+  const regionFeedbackOpenRef = useRef(regionFeedbackOpen);
+  regionFeedbackOpenRef.current = regionFeedbackOpen;
   const mobileFeedback = isMobile && regionFeedbackOpen && !chromeHidden;
   const mobileFeedbackView = useMemo(() => mobileFeedback
     ? { ...renderOptions, zoom: 0.96, panX: 0, panY: 0 }
@@ -748,11 +769,35 @@ export function App() {
   mobileFeedbackViewRef.current = mobileFeedbackView;
 
   const openFeedback = useCallback(() => {
+    if (
+      miniStageOpenRef.current ||
+      petOpenRef.current ||
+      holoCardOpenRef.current ||
+      sarCardOpenRef.current
+    ) {
+      return;
+    }
     setMobileSheet(null);
     setCastPanelOpen(false);
     setAccessoryPanelOpen(false);
     setChromeHidden(false);
+    regionFeedbackOpenRef.current = true;
     setRegionFeedbackOpen(true);
+  }, []);
+  const dismissStageOverlays = useCallback(() => {
+    setCastPanelOpen(false);
+    setAccessoryPanelOpen(false);
+    regionFeedbackOpenRef.current = false;
+    setRegionFeedbackOpen(false);
+    setMobileSheet(null);
+    setToolsOpen(false);
+  }, []);
+  const handleExitHoloCard = useCallback(() => {
+    modeTransitionSeqRef.current++;
+    holoCardOpenRef.current = false;
+    setHoloCardOpen(false);
+    // Imported blobs are released when the card unmounts.
+    setHoloCardSettings(resetHoloCardExitSettings);
   }, []);
   const [regionFeedbackCount, setRegionFeedbackCount] = useState(0);
   const physicsRef = useLazyRef(() => new Live2DPhysicsEngine());
@@ -1089,8 +1134,16 @@ export function App() {
 
     void fetchPetStatus().then((status) => {
       if (cancelled || !status.available) return;
+      petStatusRef.current = status;
+      petOpenRef.current = status.open;
       setPetStatus(status);
       if (status.open) {
+        modeTransitionSeqRef.current++;
+        const cleanup = planExternalPetOpened({
+          holoCardOpen: holoCardOpenRef.current,
+        });
+        if (cleanup.exitHoloCard) handleExitHoloCard();
+        if (cleanup.dismissOverlays) dismissStageOverlays();
         const matched = findCharacterPack(status.characterId);
         if (matched && matched.id !== targetCharacterIdRef.current) {
           suppressNextCharSyncRef.current = true;
@@ -1104,7 +1157,17 @@ export function App() {
       const sock = new PetBridgeSocket('studio', (msg: PetBridgeMessage) => {
         if (msg.type === 'pet:status') {
           const prev = petStatusRef.current;
+          petStatusRef.current = msg.status;
+          petOpenRef.current = msg.status.open;
           setPetStatus(msg.status);
+          if (!prev.open && msg.status.open) {
+            modeTransitionSeqRef.current++;
+            const cleanup = planExternalPetOpened({
+              holoCardOpen: holoCardOpenRef.current,
+            });
+            if (cleanup.exitHoloCard) handleExitHoloCard();
+            if (cleanup.dismissOverlays) dismissStageOverlays();
+          }
           if (prev.open && !msg.status.open) {
             setTelemetry(IDLE_TELEMETRY);
             restorePrivacyMode();
@@ -1143,7 +1206,7 @@ export function App() {
       petSocketRef.current?.dispose();
       petSocketRef.current = null;
     };
-  }, [isObsMode, restorePrivacyMode]);
+  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, restorePrivacyMode]);
 
   useEffect(() => {
     const wasOpen = prevPetOpenForSyncRef.current;
@@ -1820,6 +1883,24 @@ export function App() {
       const dt = Math.max(0, Math.min((now - lastTime) / 1000, 0.05));
       lastTime = Math.max(lastTime, now);
 
+      const obsMirrorStreaming =
+        !isObsMode &&
+        obsCountRef.current > 0 &&
+        obsIsPrimaryRef.current &&
+        Boolean(obsSocketRef.current?.isOpen());
+      const loopPolicy = resolveMainLoopPolicy({
+        isObsMode,
+        sarCardOpen: sarCardOpenRef.current,
+        petOpen: petOpenRef.current,
+        miniStageOpen: miniStageOpenRef.current,
+        obsMirrorStreaming,
+        isBackgroundTick,
+        documentHidden: document.hidden,
+      });
+      if (loopPolicy.skipFrame) {
+        return;
+      }
+
       if (isObsMode) {
         const obsNow = performance.now();
         const obsTier = resolveObsDriverTier({
@@ -2054,10 +2135,12 @@ export function App() {
       }
 
       if (isPetOpen) {
-        uiSyncAccum += dt;
-        if (uiSyncAccum >= 0.08) {
-          uiSyncAccum = 0;
-          setUiParams({ ...manualParamsRef.current });
+        if (loopPolicy.syncUiState) {
+          uiSyncAccum += dt;
+          if (uiSyncAccum >= 0.08) {
+            uiSyncAccum = 0;
+            setUiParams({ ...manualParamsRef.current });
+          }
         }
         return;
       }
@@ -2120,7 +2203,7 @@ export function App() {
         }
       }
 
-      if (isBackgroundTick && document.hidden && !miniStageOpenRef.current) {
+      if (!loopPolicy.renderMiniStage && !loopPolicy.renderMainStage && !loopPolicy.syncUiState) {
         return;
       }
 
@@ -2143,79 +2226,83 @@ export function App() {
             }
           : baseOpts;
 
-      if (miniStageOpenRef.current) {
+      if (loopPolicy.renderMiniStage) {
         miniStageRenderRef.current?.(finalParams);
-      } else if (holoCardOpenRef.current) {
-        // Always fit 100% of the Live2D rig cleanly inside clip space across every viewport size
-        // (desktop, split-screen <1024px, tablet, and mobile) so tall hair/ears/ahoge are never clipped;
-        // HoloCardStage's alpha-bbox normalizer then frames the tight silhouette isotropically to 5:7.
-        const cardLiveOpts: RenderOptions = {
-          ...effectiveOpts,
-          backgroundStyle: 'transparent',
-          zoom: 0.94,
-          panX: 0,
-          panY: 0,
-        };
-        rendererRef.current?.render(finalParams, cardLiveOpts);
-        holoCardRenderRef.current?.({
-          dtSec: dt,
-          timeSec: now / 1000,
-          mode,
-          params: finalParams,
-          pointerNormX: cursorSmoothRef.current.x,
-          pointerNormY: cursorSmoothRef.current.y,
-          live2dCanvas: canvasRef.current,
-        });
-      } else if (mobileFeedbackViewRef.current) {
-        // Keep the annotated character clear of the mobile note sheet without moving the shared stage.
-        rendererRef.current?.render(finalParams, mobileFeedbackViewRef.current);
-      } else if (castActive) {
-        rendererRef.current?.render(
-          finalParams,
-          applyActorView(effectiveOpts, cast.main, mainViewRef.current)
-        );
-        // Guests never draw debug overlays; they share the stage zoom / pan.
-        const stageView = stageViewRef.current;
-        stageView.head9AxisEnabled = effectiveOpts.head9AxisEnabled;
-        stageView.zoom = effectiveOpts.zoom;
-        stageView.panX = effectiveOpts.panX;
-        stageView.panY = effectiveOpts.panY;
-        for (let i = 0; i < cast.guests.length; i++) {
-          const guest = cast.guests[i];
-          guestRuntimesRef.current.get(guest.key)?.step(
-            dt,
-            working,
-            guest,
-            stageView,
-            physicsConfigRef.current,
-            allowAutoBlink,
-            externalForce,
-            lookAtCursor
+      } else if (loopPolicy.renderMainStage) {
+        if (holoCardOpenRef.current) {
+          // Always fit 100% of the Live2D rig cleanly inside clip space across every viewport size
+          // (desktop, split-screen <1024px, tablet, and mobile) so tall hair/ears/ahoge are never clipped;
+          // HoloCardStage's alpha-bbox normalizer then frames the tight silhouette isotropically to 5:7.
+          const cardLiveOpts: RenderOptions = {
+            ...effectiveOpts,
+            backgroundStyle: 'transparent',
+            zoom: 0.94,
+            panX: 0,
+            panY: 0,
+          };
+          rendererRef.current?.render(finalParams, cardLiveOpts);
+          holoCardRenderRef.current?.({
+            dtSec: dt,
+            timeSec: now / 1000,
+            mode,
+            params: finalParams,
+            pointerNormX: cursorSmoothRef.current.x,
+            pointerNormY: cursorSmoothRef.current.y,
+            live2dCanvas: canvasRef.current,
+          });
+        } else if (mobileFeedbackViewRef.current) {
+          // Keep the annotated character clear of the mobile note sheet without moving the shared stage.
+          rendererRef.current?.render(finalParams, mobileFeedbackViewRef.current);
+        } else if (castActive) {
+          rendererRef.current?.render(
+            finalParams,
+            applyActorView(effectiveOpts, cast.main, mainViewRef.current)
           );
+          // Guests never draw debug overlays; they share the stage zoom / pan.
+          const stageView = stageViewRef.current;
+          stageView.head9AxisEnabled = effectiveOpts.head9AxisEnabled;
+          stageView.zoom = effectiveOpts.zoom;
+          stageView.panX = effectiveOpts.panX;
+          stageView.panY = effectiveOpts.panY;
+          for (let i = 0; i < cast.guests.length; i++) {
+            const guest = cast.guests[i];
+            guestRuntimesRef.current.get(guest.key)?.step(
+              dt,
+              working,
+              guest,
+              stageView,
+              physicsConfigRef.current,
+              allowAutoBlink,
+              externalForce,
+              lookAtCursor
+            );
+          }
+        } else {
+          rendererRef.current?.render(finalParams, effectiveOpts);
         }
-      } else {
-        rendererRef.current?.render(finalParams, effectiveOpts);
       }
 
-      uiSyncAccum += dt;
-      const detectedChanged =
-        latestTelemetry !== null && latestTelemetry.faceDetected !== lastDetectedState;
-      const telemetryDropped = latestTelemetry === null && hadLiveTelemetry;
-      if (uiSyncAccum >= 0.066 || detectedChanged || telemetryDropped) {
-        if (uiSyncAccum >= 0.066) {
-          uiSyncAccum = 0;
-          // While the main character holds its pose, the panel must keep showing the frame
-          // that is still being edited (it drives the linked guests).
-          setUiParams(castActive && !cast.main.linked ? { ...working } : { ...finalParams });
-        }
-        if (latestTelemetry) {
-          hadLiveTelemetry = true;
-          lastDetectedState = latestTelemetry.faceDetected;
-          setTelemetry(latestTelemetry);
-        } else if (hadLiveTelemetry) {
-          hadLiveTelemetry = false;
-          lastDetectedState = false;
-          setTelemetry((prev) => (prev.error ? prev : IDLE_TELEMETRY));
+      if (loopPolicy.syncUiState) {
+        uiSyncAccum += dt;
+        const detectedChanged =
+          latestTelemetry !== null && latestTelemetry.faceDetected !== lastDetectedState;
+        const telemetryDropped = latestTelemetry === null && hadLiveTelemetry;
+        if (uiSyncAccum >= 0.066 || detectedChanged || telemetryDropped) {
+          if (uiSyncAccum >= 0.066) {
+            uiSyncAccum = 0;
+            // While the main character holds its pose, the panel must keep showing the frame
+            // that is still being edited (it drives the linked guests).
+            setUiParams(castActive && !cast.main.linked ? { ...working } : { ...finalParams });
+          }
+          if (latestTelemetry) {
+            hadLiveTelemetry = true;
+            lastDetectedState = latestTelemetry.faceDetected;
+            setTelemetry(latestTelemetry);
+          } else if (hadLiveTelemetry) {
+            hadLiveTelemetry = false;
+            lastDetectedState = false;
+            setTelemetry((prev) => (prev.error ? prev : IDLE_TELEMETRY));
+          }
         }
       }
     };
@@ -2909,61 +2996,95 @@ export function App() {
     showToast(t.toastCalibrated);
   }, [gyroTrackerRef, iphoneTrackerRef, pushSharedControl, showToast, t.toastCalibrated, trackerRef]);
 
-  const handleTogglePet = useCallback(async () => {
-    if (petBusy || !petStatusRef.current.available) return;
+  const closeDesktopPet = useCallback(async (): Promise<boolean> => {
+    if (!petStatusRef.current.open) return true;
+    if (petBusyRef.current || !petStatusRef.current.available) return false;
+    petBusyRef.current = true;
     setPetBusy(true);
     try {
-      if (petStatusRef.current.open) {
-        const res = await requestClosePet();
-        if (res.status) setPetStatus(res.status);
+      const res = await requestClosePet();
+      const { closed, nextStatus } = resolvePetCloseResult(res, petStatusRef.current);
+      if (nextStatus) {
+        petStatusRef.current = nextStatus;
+        petOpenRef.current = nextStatus.open;
+        setPetStatus(nextStatus);
+      }
+      if (closed) {
         setTelemetry(IDLE_TELEMETRY);
         restorePrivacyMode();
         showToast(t.toastPetClosed);
       } else {
-        const hadWebcam = trackerRef.current.isRunning() || Boolean(cameraStartRef.current);
-        const hadAudio = audioActiveRef.current;
-        if (hadWebcam) {
-          clearCamera();
+        showToast(t.toastPetFailed);
+      }
+      return closed;
+    } catch {
+      showToast(t.toastPetFailed);
+      return false;
+    } finally {
+      petBusyRef.current = false;
+      setPetBusy(false);
+    }
+  }, [restorePrivacyMode, showToast, t.toastPetClosed, t.toastPetFailed]);
+
+  const handleTogglePet = useCallback(async () => {
+    if (petBusyRef.current || !petStatusRef.current.available) return;
+    modeTransitionSeqRef.current++;
+    if (petStatusRef.current.open) {
+      await closeDesktopPet();
+      return;
+    }
+    petBusyRef.current = true;
+    setPetBusy(true);
+    try {
+      const hadWebcam = trackerRef.current.isRunning() || Boolean(cameraStartRef.current);
+      const hadAudio = audioActiveRef.current;
+      if (hadWebcam) {
+        clearCamera();
+      }
+      if (gyroTrackerRef.current.isRunning()) {
+        stopGyro(false);
+      }
+      if (hadAudio) {
+        audioRef.current.stop();
+        setAudioActive(false);
+      }
+      const initialState = buildPetSyncState({
+        webcamEnabled: hadWebcam,
+        audioLipSyncEnabled: hadAudio,
+        ...(hadWebcam
+          ? { trackingConfig: restorePrivacyModeConfig(trackingConfigRef.current) }
+          : {}),
+      });
+      const res = await requestOpenPet(initialState);
+      if (res.ok && res.status) {
+        if (res.status.open) {
+          handleExitHoloCard();
+          dismissStageOverlays();
         }
-        if (gyroTrackerRef.current.isRunning()) {
-          stopGyro(false);
-        }
-        if (hadAudio) {
-          audioRef.current.stop();
-          setAudioActive(false);
-        }
-        const initialState = buildPetSyncState({
-          webcamEnabled: hadWebcam,
-          audioLipSyncEnabled: hadAudio,
-          ...(hadWebcam
-            ? { trackingConfig: restorePrivacyModeConfig(trackingConfigRef.current) }
-            : {}),
-        });
-        const res = await requestOpenPet(initialState);
-        if (res.ok && res.status) {
-          setHoloCardOpen(false);
-          setPetStatus(res.status);
-          showToast(t.toastPetOpened);
+        petStatusRef.current = res.status;
+        petOpenRef.current = res.status.open;
+        setPetStatus(res.status);
+        showToast(res.status.open ? t.toastPetOpened : t.toastPetFailed);
+      } else {
+        if (hadWebcam) setTelemetry(IDLE_TELEMETRY);
+        if (res.error?.includes('ELECTRON_NOT_INSTALLED')) {
+          showToast(t.toastPetElectronMissing);
         } else {
-          if (hadWebcam) setTelemetry(IDLE_TELEMETRY);
-          if (res.error?.includes('ELECTRON_NOT_INSTALLED')) {
-            showToast(t.toastPetElectronMissing);
-          } else {
-            showToast(t.toastPetFailed);
-          }
+          showToast(t.toastPetFailed);
         }
       }
     } finally {
+      petBusyRef.current = false;
       setPetBusy(false);
     }
   }, [
     audioRef,
     buildPetSyncState,
     clearCamera,
-    petBusy,
-    restorePrivacyMode,
+    closeDesktopPet,
+    dismissStageOverlays,
+    handleExitHoloCard,
     showToast,
-    t.toastPetClosed,
     t.toastPetElectronMissing,
     t.toastPetFailed,
     t.toastPetOpened,
@@ -2975,6 +3096,8 @@ export function App() {
   const handlePetCommand = useCallback(async (action: PetCommandAction) => {
     const res = await requestPetCommand(action);
     if (res.status) {
+      petStatusRef.current = res.status;
+      petOpenRef.current = res.status.open;
       setPetStatus(res.status);
     }
   }, []);
@@ -2984,6 +3107,8 @@ export function App() {
       miniStageCleanupRef.current();
     } else if (pipWindowRef.current) {
       closeMiniStageWindow(pipWindowRef.current);
+      pipWindowRef.current = null;
+      miniStageOpenRef.current = false;
       setPipWindow(null);
       showToast(t.toastMiniStageClosed);
     }
@@ -3013,6 +3138,10 @@ export function App() {
         if (miniStageCleanupRef.current === closeAndNotify) {
           miniStageCleanupRef.current = null;
         }
+        if (pipWindowRef.current === win) {
+          pipWindowRef.current = null;
+          miniStageOpenRef.current = false;
+        }
         setPipWindow((cur) => (cur === win ? null : cur));
         if (notify) {
           showToast(t.toastMiniStageClosed);
@@ -3026,8 +3155,12 @@ export function App() {
 
       win.addEventListener('pagehide', onPageHide);
       miniStageCleanupRef.current = closeAndNotify;
-      setHoloCardOpen(false);
+      modeTransitionSeqRef.current++;
+      handleExitHoloCard();
+      regionFeedbackOpenRef.current = false;
       setRegionFeedbackOpen(false);
+      pipWindowRef.current = win;
+      miniStageOpenRef.current = true;
       setPipWindow(win);
       showToast(t.toastMiniStageOpened);
     } catch {
@@ -3037,6 +3170,7 @@ export function App() {
     }
   }, [
     activeCopy.studioTitle,
+    handleExitHoloCard,
     handleRecallMiniStage,
     miniStageBusy,
     showToast,
@@ -3730,7 +3864,17 @@ export function App() {
     });
 
     agentDriverRef.current = engine;
-    engine.setPaused(petOpenRef.current);
+    engine.setPaused(
+      shouldPauseStudioAgentDriver({
+        petOpen: petOpenRef.current,
+        sarCardOpen: sarCardOpenRef.current,
+        miniStageOpen: miniStageOpenRef.current,
+        obsMirrorStreaming:
+          obsCountRef.current > 0 &&
+          obsIsPrimaryRef.current &&
+          Boolean(obsSocketRef.current?.isOpen()),
+      })
+    );
     engine.connect();
     return () => {
       engine.dispose();
@@ -3741,8 +3885,28 @@ export function App() {
   }, [isObsMode, manualParamsRef, obsBridgeChecked, obsStudioConnected, pushSharedControl]);
 
   useEffect(() => {
-    agentDriverRef.current?.setPaused(petStatus.open);
-  }, [petStatus.open]);
+    const obsMirrorStreaming =
+      !isObsMode &&
+      obsBridgeStatus.available &&
+      obsBridgeStatus.obsCount > 0 &&
+      obsBridgeStatus.isPrimary !== false;
+    agentDriverRef.current?.setPaused(
+      shouldPauseStudioAgentDriver({
+        petOpen: petStatus.open,
+        sarCardOpen,
+        miniStageOpen,
+        obsMirrorStreaming,
+      })
+    );
+  }, [
+    isObsMode,
+    miniStageOpen,
+    obsBridgeStatus.available,
+    obsBridgeStatus.isPrimary,
+    obsBridgeStatus.obsCount,
+    petStatus.open,
+    sarCardOpen,
+  ]);
 
   useEffect(() => {
     agentDriverRef.current?.notifyCapabilitiesChanged();
@@ -3924,32 +4088,81 @@ export function App() {
     setToast(null);
     setChromeHidden((v) => !v);
   }, []);
-  const handleExitHoloCard = useCallback(() => {
-    setHoloCardOpen(false);
-    // Imported blobs are released when the card unmounts.
-    setHoloCardSettings((prev) => ({
-      ...prev, immersive: false, subjectMode: 'live2d',
-      bgPreset: prev.bgPreset === 'custom' ? 'prism_cosmos' : prev.bgPreset,
-    }));
-  }, []);
   const handleToggleHoloCard = useCallback(() => {
-    if (holoCardOpenRef.current) return handleExitHoloCard();
-    setCastPanelOpen(false);
-    setAccessoryPanelOpen(false);
-    setRegionFeedbackOpen(false);
-    setMobileSheet(null);
-    setHoloCardOpen(true);
-  }, [handleExitHoloCard]);
+    const plan = planHoloCardToggle({
+      holoCardOpen: holoCardOpenRef.current,
+      sarCardOpen: sarCardOpenRef.current,
+      petOpen: petOpenRef.current,
+      miniStageOpen: miniStageOpenRef.current,
+    });
+    if (plan.action === 'exit') {
+      handleExitHoloCard();
+      return;
+    }
+
+    if (plan.closePet && petBusyRef.current) {
+      return;
+    }
+
+    const enterSeq = ++modeTransitionSeqRef.current;
+    const commitEnter = () => {
+      if (modeTransitionSeqRef.current !== enterSeq) return;
+      if (!canCommitEnterHoloCard({ petOpen: petOpenRef.current, miniStageOpen: miniStageOpenRef.current })) {
+        return;
+      }
+      if (sarCardOpenRef.current) {
+        sarCardOpenRef.current = false;
+        setSarCardOpen(false);
+      }
+      if (plan.dismissOverlays) {
+        dismissStageOverlays();
+      }
+      holoCardOpenRef.current = true;
+      setHoloCardOpen(true);
+    };
+
+    if (plan.closeMiniStage) {
+      handleRecallMiniStage();
+    }
+    if (plan.closePet) {
+      void closeDesktopPet().then((closed) => {
+        if (closed) commitEnter();
+      });
+      return;
+    }
+    commitEnter();
+  }, [closeDesktopPet, dismissStageOverlays, handleExitHoloCard, handleRecallMiniStage]);
+
   const handleToggleSarCard = useCallback(() => {
-    setCastPanelOpen(false);
-    setAccessoryPanelOpen(false);
+    modeTransitionSeqRef.current++;
+    const plan = planSarCardTransition(
+      { sarCardOpen: sarCardOpenRef.current, holoCardOpen: holoCardOpenRef.current },
+      'toggle'
+    );
+    if (plan.action === 'close') {
+      sarCardOpenRef.current = false;
+      setSarCardOpen(false);
+      return;
+    }
+    if (plan.exitHoloCard) handleExitHoloCard();
+    if (plan.dismissOverlays) dismissStageOverlays();
     setSarCardItem(undefined);
-    setSarCardOpen((v) => !v);
-  }, []);
-  const handleOpenSarCard = useCallback((itemId?: string) => {
-    setSarCardItem(itemId);
+    sarCardOpenRef.current = true;
     setSarCardOpen(true);
-  }, []);
+  }, [dismissStageOverlays, handleExitHoloCard]);
+
+  const handleOpenSarCard = useCallback((itemId?: string) => {
+    modeTransitionSeqRef.current++;
+    const plan = planSarCardTransition(
+      { sarCardOpen: sarCardOpenRef.current, holoCardOpen: holoCardOpenRef.current },
+      'open'
+    );
+    if (plan.exitHoloCard) handleExitHoloCard();
+    if (plan.dismissOverlays) dismissStageOverlays();
+    setSarCardItem(itemId);
+    sarCardOpenRef.current = true;
+    setSarCardOpen(true);
+  }, [dismissStageOverlays, handleExitHoloCard]);
 
   // SAR cards from packages loaded with ?pkg= (langcore.json `sarCards`); the card library inside the card page
   // shows them next to its own repos.
@@ -3963,7 +4176,10 @@ export function App() {
     sarLinkPendingRef.current = null;
     handleOpenSarCard(hit.id);
   }, [sarRemoteItems, handleOpenSarCard]);
-  const handleCloseSarCard = useCallback(() => setSarCardOpen(false), []);
+  const handleCloseSarCard = useCallback(() => {
+    sarCardOpenRef.current = false;
+    setSarCardOpen(false);
+  }, []);
   const handleChangeHoloCardSettings = useCallback((patch: Partial<HoloCardSettings>) => {
     setHoloCardSettings((prev) => ({ ...prev, ...patch }));
   }, []);
@@ -4060,14 +4276,14 @@ export function App() {
   const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const handleCloseShortcuts = useCallback(() => setShortcutsOpen(false), []);
   const handleReplayTour = useCallback(() => {
-    setMobileSheet(null);
-    setCastPanelOpen(false);
-    setAccessoryPanelOpen(false);
-    setRegionFeedbackOpen(false);
-    setHoloCardOpen(false);
+    modeTransitionSeqRef.current++;
+    dismissStageOverlays();
+    handleExitHoloCard();
+    sarCardOpenRef.current = false;
+    setSarCardOpen(false);
     setChromeHidden(false);
     setTourOpen(true);
-  }, []);
+  }, [dismissStageOverlays, handleExitHoloCard]);
   const handleCloseTour = useCallback((markDone: boolean) => {
     setTourOpen(false);
     if (!markDone) return;
