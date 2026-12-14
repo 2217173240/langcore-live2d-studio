@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
   checkPackReferentialIntegrity,
   checkSourceText,
+  runDecouplingCheck,
 } from '../scripts/check-character-decoupling.mjs';
 
 const REPO_ROOT = '/virtual-repo';
@@ -364,20 +367,94 @@ test('checkPackReferentialIntegrity rejects unknown ParamIds in expression.param
   });
   assert.equal(violations.length, 1);
   assert.match(violations[0], /ParamNotARealParam/);
+
+  const malformedTypes = checkPackReferentialIntegrity({
+    pack: {
+      expressions: [
+        { id: 'arr_params', params: [1, 2], partVisibility: ['blush'] },
+        { id: 'bad_values', params: { ParamEyeLOpen: Number.NaN, ParamMouthOpenY: '1' }, partVisibility: { blush: 1 } },
+      ],
+    },
+    rig,
+    packRelPath: 'src/characters/demo/pack.json',
+    rigRelPath: 'public/characters/demo/rig.json',
+  });
+  assert.equal(malformedTypes.length, 5);
+  assert.ok(malformedTypes.some((v) => /arr_params.*params must be a plain object/.test(v)));
+  assert.ok(malformedTypes.some((v) => /arr_params.*partVisibility must be a plain object/.test(v)));
+  assert.ok(malformedTypes.some((v) => /ParamEyeLOpen.*finite number/.test(v)));
+  assert.ok(malformedTypes.some((v) => /ParamMouthOpenY.*finite number/.test(v)));
+  assert.ok(malformedTypes.some((v) => /partVisibility\["blush"\].*boolean/.test(v)));
 });
 
-test('single-gateway enforcement forbids importing EXPRESSION_PRESETS outside types/live2d.ts and characters/expressions.ts', () => {
+test('single-gateway enforcement forbids importing EXPRESSION_PRESETS outside types/live2d.ts and characters/expressions.ts via AST', () => {
   const directImport = "import { EXPRESSION_PRESETS } from '../types/live2d';";
+  const defaultAndNamed = "import Foo, { EXPRESSION_PRESETS } from '../types/live2d';";
+  const aliasedImport = "import { EXPRESSION_PRESETS as PRESETS } from '../types/live2d';";
   const multiLineImport = "import {\n  VOWEL_PRESETS,\n  EXPRESSION_PRESETS,\n} from '../types/live2d';";
   const reExport = "export { EXPRESSION_PRESETS } from '../types/live2d';";
+  const starReExport = "export * from '../types/live2d';";
+  const nsImportUsed = "import * as T from '../types/live2d';\nexport const x = T.EXPRESSION_PRESETS;";
+  const nsImportBracketUsed = "import * as T from '../types/live2d';\nexport const x = T['EXPRESSION_PRESETS'];";
+  const nsImportDestructured = "import * as T from '../types/live2d';\nconst { EXPRESSION_PRESETS } = T;\nexport const x = EXPRESSION_PRESETS;";
+  const nsImportUnused = "import * as T from '../types/live2d';\nexport const x = T.VOWEL_PRESETS;";
+  const dynamicImport = "const mod = await import('../types/live2d');\nexport const x = mod;";
+  const inlineTypeOnly = "import { type EXPRESSION_PRESETS } from '../types/live2d';";
+  const fullTypeOnly = "import type { EXPRESSION_PRESETS } from '../types/live2d';";
+  const stringLiteral = "const doc = \"import { EXPRESSION_PRESETS } from '../types/live2d';\";";
   const commented = "// import { EXPRESSION_PRESETS } from '../types/live2d';\nexport const ok = true;";
 
   assert.ok(checkSrc(directImport, 'src/App.tsx').length > 0);
+  assert.ok(checkSrc(defaultAndNamed, 'src/App.tsx').length > 0);
+  assert.ok(checkSrc(aliasedImport, 'src/App.tsx').length > 0);
   assert.ok(checkSrc(multiLineImport, 'src/components/TrackingDock.tsx').length > 0);
   assert.ok(checkSrc(reExport, 'src/export/cubismExport.ts').length > 0);
+  assert.ok(checkSrc(starReExport, 'src/export/cubismExport.ts').length > 0);
+  assert.ok(checkSrc(nsImportUsed, 'src/components/sample.ts').length > 0);
+  assert.ok(checkSrc(nsImportBracketUsed, 'src/components/sample.ts').length > 0);
+  assert.ok(checkSrc(nsImportDestructured, 'src/components/sample.ts').length > 0);
+  assert.ok(checkSrc(dynamicImport, 'src/components/sample.ts').length > 0);
   assert.ok(checkSrc(directImport, 'src/characters/registry.ts').length > 0);
+  assert.ok(checkSrc("import { EXPRESSION_PRESETS } from '../../types/live2d';", 'src/characters/helpers/sub.ts').length > 0);
 
+  assert.deepEqual(checkSrc(inlineTypeOnly, 'src/App.tsx'), []);
+  assert.deepEqual(checkSrc(fullTypeOnly, 'src/App.tsx'), []);
+  assert.deepEqual(checkSrc(nsImportUnused, 'src/components/sample.ts'), []);
+  assert.deepEqual(checkSrc(stringLiteral, 'src/App.tsx'), []);
   assert.deepEqual(checkSrc(directImport, 'src/characters/expressions.ts'), []);
   assert.deepEqual(checkSrc('export const EXPRESSION_PRESETS = [];', 'src/types/live2d.ts'), []);
   assert.deepEqual(checkSrc(commented, 'src/App.tsx'), []);
+});
+
+test('runDecouplingCheck scans nested non-pack directories under src/characters/ for EXPRESSION_PRESETS violations', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'live2d-decoupling-'));
+  try {
+    const packDir = path.join(tmpRoot, 'src', 'characters', 'demo');
+    const helperDir = path.join(tmpRoot, 'src', 'characters', 'helpers');
+    const publicPackDir = path.join(tmpRoot, 'public', 'characters', 'demo');
+    fs.mkdirSync(packDir, { recursive: true });
+    fs.mkdirSync(helperDir, { recursive: true });
+    fs.mkdirSync(publicPackDir, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(packDir, 'pack.json'),
+      JSON.stringify({ schema: 1, id: 'demo', license: 'MIT', assetBase: './characters/demo' })
+    );
+    fs.writeFileSync(
+      path.join(publicPackDir, 'rig.json'),
+      JSON.stringify({ schema: 2, parts: [] })
+    );
+    fs.writeFileSync(
+      path.join(helperDir, 'leak.ts'),
+      "import { EXPRESSION_PRESETS } from '../../types/live2d';\nexport const n = EXPRESSION_PRESETS.length;\n"
+    );
+
+    const { packDirs, violations } = runDecouplingCheck(tmpRoot);
+    assert.deepEqual(packDirs, ['demo']);
+    assert.equal(violations.length, 1);
+    assert.match(violations[0], /helpers[\\/]leak\.ts/);
+    assert.match(violations[0], /EXPRESSION_PRESETS/);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
 });

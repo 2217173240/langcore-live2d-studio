@@ -306,7 +306,16 @@ interface HistorySnapshot {
   activeExpressionId: string;
   activeVowelId: VowelPreset['id'] | null;
   partStates: Record<string, { visible: boolean; opacity: number }>;
+  exprPartOverrides: Record<string, boolean>;
   physicsConfig: PhysicsConfig;
+}
+
+function extractBaseVisibility(baseMap: Readonly<PartStateMap>): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const [id, st] of Object.entries(baseMap)) {
+    out[id] = st.visible;
+  }
+  return out;
 }
 
 interface ToastState {
@@ -611,6 +620,7 @@ export function App() {
   );
 
   const [partStates, setPartStates] = useState<Record<string, { visible: boolean; opacity: number }>>({});
+  const [exprPartOverrides, setExprPartOverrides] = useState<Record<string, boolean>>({});
   const [uiParams, setUiParams] = useState<ParamValues>(() => createDefaultParams());
   const [cameraStarting, setCameraStarting] = useState(false);
   const [gyroActive, setGyroActive] = useState(false);
@@ -956,6 +966,8 @@ export function App() {
   const prevPetOpenForSyncRef = useRef(false);
   const partStatesRef = useRef(partStates);
   partStatesRef.current = partStates;
+  const exprPartOverridesRef = useRef(exprPartOverrides);
+  exprPartOverridesRef.current = exprPartOverrides;
   const activeExpressionRef = useRef(activeExpressionId);
   activeExpressionRef.current = activeExpressionId;
   const activeVowelRef = useRef(activeVowelId);
@@ -989,19 +1001,17 @@ export function App() {
   const rigOpacitiesRef = useRef(rigOpacities);
   rigOpacitiesRef.current = rigOpacities;
   const effectivePartStates = useMemo(() => {
-    const baseVisibility: Record<string, boolean> = {};
-    for (const [id, st] of Object.entries(partStates)) {
-      baseVisibility[id] = st.visible;
-    }
+    const baseVisibility = extractBaseVisibility(partStates);
     const activeExpr = resolveExpressionPreset(activeExpressionId, activePack);
     const effectiveVisibility = resolveEffectivePartVisibility({
       rigDefaults,
       baseVisibility,
       expressionVisibility: activeExpr?.partVisibility,
+      exprPartOverrides,
       props: activePack.props,
     });
     return composePartStates(partStates, effectiveVisibility, rigOpacities);
-  }, [activeExpressionId, activePack, partStates, rigDefaults, rigOpacities]);
+  }, [activeExpressionId, activePack, exprPartOverrides, partStates, rigDefaults, rigOpacities]);
   const effectivePartStatesRef = useRef(effectivePartStates);
   effectivePartStatesRef.current = effectivePartStates;
   const computeEffectiveVisibility = useCallback(
@@ -1009,17 +1019,16 @@ export function App() {
       baseMap: Readonly<PartStateMap>,
       exprId: string,
       pack = activePackRef.current,
-      defaults = rigDefaultsRef.current
+      defaults = rigDefaultsRef.current,
+      overrides: Readonly<Record<string, boolean>> = exprPartOverridesRef.current
     ): Record<string, boolean> => {
-      const baseVisibility: Record<string, boolean> = {};
-      for (const [id, st] of Object.entries(baseMap)) {
-        baseVisibility[id] = st.visible;
-      }
+      const baseVisibility = extractBaseVisibility(baseMap);
       const preset = resolveExpressionPreset(exprId, pack);
       return resolveEffectivePartVisibility({
         rigDefaults: defaults,
         baseVisibility,
         expressionVisibility: preset?.partVisibility,
+        exprPartOverrides: overrides,
         props: pack.props,
       });
     },
@@ -1121,6 +1130,7 @@ export function App() {
       activeExpressionId: activeExpressionRef.current,
       activeVowelId: activeVowelRef.current,
       partStates: clonePartStates(partStatesRef.current),
+      exprPartOverrides: { ...exprPartOverridesRef.current },
       physicsConfig: { ...physicsConfigRef.current },
     };
   }, [manualParamsRef]);
@@ -1149,16 +1159,23 @@ export function App() {
     setUiParams({ ...snap.params });
     setActiveExpressionId(snap.activeExpressionId);
     setActiveVowelId(snap.activeVowelId);
+    const nextOverrides = snap.exprPartOverrides ? { ...snap.exprPartOverrides } : {};
+    exprPartOverridesRef.current = nextOverrides;
+    setExprPartOverrides(nextOverrides);
     setPartStates(clonePartStates(snap.partStates));
     setPhysicsConfig({ ...snap.physicsConfig });
     rangeEditRef.current = null;
     physicsRef.current.reset();
     pushSharedControl({
       expressionId: snap.activeExpressionId,
+      basePartVisibility: extractBaseVisibility(snap.partStates),
+      exprPartOverrides: nextOverrides,
       partVisibility: computeEffectiveVisibility(
         snap.partStates,
         snap.activeExpressionId,
-        activePackRef.current
+        activePackRef.current,
+        rigDefaultsRef.current,
+        nextOverrides
       ),
     });
   }, [computeEffectiveVisibility, manualParamsRef, physicsRef, pushSharedControl]);
@@ -1199,14 +1216,14 @@ export function App() {
       activeExpressionId,
       trackingConfig,
       physicsConfig,
-      partStates: effectivePartStates,
+      partStates: partStatesRef.current,
+      exprPartOverrides: exprPartOverridesRef.current,
       manualParams: { ...manualParamsRef.current },
       head9AxisEnabled: renderOptions.head9AxisEnabled ?? true,
       ...overrides,
     }),
     [
       activeExpressionId,
-      effectivePartStates,
       locale,
       manualParamsRef,
       physicsConfig,
@@ -1312,6 +1329,7 @@ export function App() {
   }, [
     activeExpressionId,
     buildPetSyncState,
+    exprPartOverrides,
     partStates,
     petStatus.open,
     physicsConfig,
@@ -1515,11 +1533,17 @@ export function App() {
         const { baseData, manifest: data } = loaded;
         const wearable = resolvedWearable ?? [];
         const initialParts: Record<string, { visible: boolean; opacity: number }> = {};
+        const initialDefaults: Record<string, boolean> = {};
+        const initialOpacities: Record<string, number> = {};
         for (const p of data.parts) {
           initialParts[p.id] = { visible: p.visible, opacity: p.opacity };
+          initialDefaults[p.id] = p.visible;
+          initialOpacities[p.id] = p.opacity;
         }
-        if (isObsMode && syncedControlRef.current?.partVisibility) {
-          for (const [partId, visible] of Object.entries(syncedControlRef.current.partVisibility)) {
+        const obsBaseVis =
+          syncedControlRef.current?.basePartVisibility ?? syncedControlRef.current?.partVisibility;
+        if (isObsMode && obsBaseVis) {
+          for (const [partId, visible] of Object.entries(obsBaseVis)) {
             if (initialParts[partId]) {
               initialParts[partId] = { ...initialParts[partId], visible };
             }
@@ -1539,7 +1563,16 @@ export function App() {
         }
 
         if (rendererRef.current) {
-          rendererRef.current.updatePartState(initialParts);
+          const initialEffectiveVis = computeEffectiveVisibility(
+            initialParts,
+            activeExpressionRef.current,
+            pack,
+            initialDefaults,
+            exprPartOverridesRef.current
+          );
+          rendererRef.current.updatePartState(
+            composePartStates(initialParts, initialEffectiveVis, initialOpacities)
+          );
           applyAccessoryGeometry(rendererRef.current, baseData, wearable);
         }
 
@@ -2619,13 +2652,22 @@ export function App() {
       resumeLoadedRig.current = resume ? nextPack.id : null;
       pendingSwitch.current = resume ? null : nextPack.id;
       if (!resume) {
+        const resetFacialParams = {
+          ...resolveExpressionPreset('default', activePackRef.current)?.params,
+          ...resolveExpressionPreset('default', nextPack)?.params,
+        };
+        targetExprRef.current = null;
+        Object.assign(manualParamsRef.current, resetFacialParams);
+        setUiParams((prev) => ({ ...prev, ...resetFacialParams }));
+        exprPartOverridesRef.current = {};
+        setExprPartOverrides({});
         setActiveExpressionId('default');
         setActiveVowelId(null);
       }
       setTargetCharacterId(nextPack.id);
       setLoadError(null);
     },
-    [targetCharacterId, shownCharacterId, loadError, retryCharacterLoad]
+    [targetCharacterId, shownCharacterId, loadError, manualParamsRef, retryCharacterLoad]
   );
 
   const handleTransformCharacter = useCallback(() => {
@@ -2703,11 +2745,22 @@ export function App() {
       const nextPart = { ...(partStatesRef.current[id] ?? { visible: true, opacity: 1 }), ...patch };
       const nextBase = { ...partStatesRef.current, [id]: nextPart };
       if (typeof patch.visible === 'boolean') {
+        const activePreset = resolveExpressionPreset(activeExpressionRef.current, activePackRef.current);
+        let nextOverrides = exprPartOverridesRef.current;
+        if (activePreset?.partVisibility && id in activePreset.partVisibility) {
+          nextOverrides = { ...nextOverrides, [id]: patch.visible };
+          exprPartOverridesRef.current = nextOverrides;
+          setExprPartOverrides(nextOverrides);
+        }
         pushSharedControl({
+          basePartVisibility: extractBaseVisibility(nextBase),
+          exprPartOverrides: nextOverrides,
           partVisibility: computeEffectiveVisibility(
             nextBase,
             activeExpressionRef.current,
-            activePackRef.current
+            activePackRef.current,
+            rigDefaultsRef.current,
+            nextOverrides
           ),
         });
       }
@@ -2720,15 +2773,33 @@ export function App() {
     (groupLabel: string, partIds: string[], visible: boolean) => {
       pushHistory(groupLabel);
       const nextBase: PartStateMap = { ...partStatesRef.current };
+      const activePreset = resolveExpressionPreset(activeExpressionRef.current, activePackRef.current);
+      let nextOverrides = exprPartOverridesRef.current;
+      let overridesChanged = false;
       for (const id of partIds) {
         nextBase[id] = { ...(nextBase[id] ?? { visible: true, opacity: 1 }), visible };
+        if (activePreset?.partVisibility && id in activePreset.partVisibility) {
+          if (!overridesChanged) {
+            nextOverrides = { ...nextOverrides };
+            overridesChanged = true;
+          }
+          nextOverrides[id] = visible;
+        }
+      }
+      if (overridesChanged) {
+        exprPartOverridesRef.current = nextOverrides;
+        setExprPartOverrides(nextOverrides);
       }
       setPartStates(nextBase);
       pushSharedControl({
+        basePartVisibility: extractBaseVisibility(nextBase),
+        exprPartOverrides: nextOverrides,
         partVisibility: computeEffectiveVisibility(
           nextBase,
           activeExpressionRef.current,
-          activePackRef.current
+          activePackRef.current,
+          rigDefaultsRef.current,
+          nextOverrides
         ),
       });
       showToast(`${visible ? extras.toastGroupShown : extras.toastGroupHidden}: ${groupLabel}`, { canUndo: true });
@@ -2740,19 +2811,30 @@ export function App() {
     (propId: string) => {
       const prop = activePack.props.find((p) => p.id === propId);
       const label = prop ? resolvePropLabel(prop, locale) : propId;
-      const curVisible = !!partStatesRef.current[propId]?.visible;
+      const curVisible = !!effectivePartStatesRef.current[propId]?.visible;
       const nextVisible = !curVisible;
       pushHistory(label);
       const nextBase: PartStateMap = {
         ...partStatesRef.current,
         [propId]: { ...(partStatesRef.current[propId] ?? { visible: false, opacity: 1 }), visible: nextVisible },
       };
+      const activePreset = resolveExpressionPreset(activeExpressionRef.current, activePackRef.current);
+      let nextOverrides = exprPartOverridesRef.current;
+      if (activePreset?.partVisibility && propId in activePreset.partVisibility) {
+        nextOverrides = { ...nextOverrides, [propId]: nextVisible };
+        exprPartOverridesRef.current = nextOverrides;
+        setExprPartOverrides(nextOverrides);
+      }
       setPartStates(nextBase);
       pushSharedControl({
+        basePartVisibility: extractBaseVisibility(nextBase),
+        exprPartOverrides: nextOverrides,
         partVisibility: computeEffectiveVisibility(
           nextBase,
           activeExpressionRef.current,
-          activePackRef.current
+          activePackRef.current,
+          rigDefaultsRef.current,
+          nextOverrides
         ),
       });
       showToast(
@@ -2768,15 +2850,33 @@ export function App() {
       if (activePack.props.length === 0) return;
       pushHistory(extras.propsTitle);
       const nextBase: PartStateMap = { ...partStatesRef.current };
+      const activePreset = resolveExpressionPreset(activeExpressionRef.current, activePackRef.current);
+      let nextOverrides = exprPartOverridesRef.current;
+      let overridesChanged = false;
       for (const prop of activePack.props) {
         nextBase[prop.id] = { ...(nextBase[prop.id] ?? { visible: false, opacity: 1 }), visible };
+        if (activePreset?.partVisibility && prop.id in activePreset.partVisibility) {
+          if (!overridesChanged) {
+            nextOverrides = { ...nextOverrides };
+            overridesChanged = true;
+          }
+          nextOverrides[prop.id] = visible;
+        }
+      }
+      if (overridesChanged) {
+        exprPartOverridesRef.current = nextOverrides;
+        setExprPartOverrides(nextOverrides);
       }
       setPartStates(nextBase);
       pushSharedControl({
+        basePartVisibility: extractBaseVisibility(nextBase),
+        exprPartOverrides: nextOverrides,
         partVisibility: computeEffectiveVisibility(
           nextBase,
           activeExpressionRef.current,
-          activePackRef.current
+          activePackRef.current,
+          rigDefaultsRef.current,
+          nextOverrides
         ),
       });
       showToast(visible ? extras.toastPropsAllOn : extras.toastPropsAllOff, { canUndo: true });
@@ -2795,6 +2895,8 @@ export function App() {
     }
     setPartStates(nextBase);
     pushSharedControl({
+      basePartVisibility: extractBaseVisibility(nextBase),
+      exprPartOverrides: exprPartOverridesRef.current,
       partVisibility: computeEffectiveVisibility(
         nextBase,
         activeExpressionRef.current,
@@ -2820,12 +2922,18 @@ export function App() {
     for (const p of manifest.parts) {
       resetMap[p.id] = { visible: p.visible, opacity: p.opacity };
     }
+    exprPartOverridesRef.current = {};
+    setExprPartOverrides({});
     setPartStates(resetMap);
     pushSharedControl({
+      basePartVisibility: extractBaseVisibility(resetMap),
+      exprPartOverrides: {},
       partVisibility: computeEffectiveVisibility(
         resetMap,
         activeExpressionRef.current,
-        activePackRef.current
+        activePackRef.current,
+        rigDefaultsRef.current,
+        {}
       ),
     });
     showToast(extras.toastLayersReset, { canUndo: true });
@@ -3030,6 +3138,8 @@ export function App() {
         : (t.exprNames[id] ?? id);
       pushHistory(label);
       Object.assign(manualParamsRef.current, targetExprRef.current);
+      exprPartOverridesRef.current = {};
+      setExprPartOverrides({});
       setActiveExpressionId(id);
       setActiveVowelId(null);
       if (preset) {
@@ -3040,9 +3150,17 @@ export function App() {
           }
         }
       }
-      const nextEffectiveVis = computeEffectiveVisibility(partStatesRef.current, id, pack);
+      const nextEffectiveVis = computeEffectiveVisibility(
+        partStatesRef.current,
+        id,
+        pack,
+        rigDefaultsRef.current,
+        {}
+      );
       pushSharedControl({
         expressionId: id,
+        basePartVisibility: extractBaseVisibility(partStatesRef.current),
+        exprPartOverrides: {},
         ...(Object.keys(nextEffectiveVis).length > 0 ? { partVisibility: nextEffectiveVis } : {}),
       });
     },
@@ -3086,6 +3204,7 @@ export function App() {
         );
         if (hitExpr) {
           handleSelectExpression(hitExpr.id);
+          return;
         }
       }
       if (pack.props.length > 0) {
@@ -3180,6 +3299,8 @@ export function App() {
     manualParamsRef.current = def;
     targetExprRef.current = null;
     physicsRef.current.reset();
+    exprPartOverridesRef.current = {};
+    setExprPartOverrides({});
     setActiveExpressionId('default');
     setActiveVowelId('REST');
     setUiParams(def);
@@ -3188,6 +3309,7 @@ export function App() {
         type: 'state:sync',
         state: buildPetSyncState({
           activeExpressionId: 'default',
+          exprPartOverrides: {},
           manualParams: def,
         }),
       });
@@ -3480,14 +3602,17 @@ export function App() {
       setTrackingSource('iphone');
       trackingModeRef.current = 'webcam';
       setTrackingMode('webcam');
-      const partVis: Record<string, boolean> = {};
-      for (const [id, ps] of Object.entries(partStatesRef.current)) {
-        partVis[id] = ps.visible;
-      }
+      const effectiveVis = computeEffectiveVisibility(
+        partStatesRef.current,
+        activeExpressionRef.current,
+        activePackRef.current
+      );
       pushSharedControl({
-        characterId: activePack.id,
+        characterId: activePackRef.current.id,
         expressionId: activeExpressionRef.current,
-        partVisibility: partVis,
+        partVisibility: effectiveVis,
+        basePartVisibility: extractBaseVisibility(partStatesRef.current),
+        exprPartOverrides: exprPartOverridesRef.current,
         trackingConfig: trackingConfigRef.current,
       });
       showToast(t.toastIphoneRequested);
@@ -3511,6 +3636,7 @@ export function App() {
     }
   }, [
     clearCamera,
+    computeEffectiveVisibility,
     iphoneIpInput,
     iphonePortInput,
     iphoneTrackerRef,
@@ -3658,12 +3784,28 @@ export function App() {
           syncedControlRef.current = ctrl;
           if (!isObsMode || obsStudioConnectedRef.current) return;
           const syncedPack = findCharacterPack(ctrl.characterId);
+          const charChanged = Boolean(syncedPack && syncedPack.id !== targetCharacterIdRef.current);
           if (syncedPack) {
             setTargetCharacterId(syncedPack.id);
           }
+          if (charChanged) {
+            const resetFacialParams = {
+              ...resolveExpressionPreset('default', activePackRef.current)?.params,
+              ...resolveExpressionPreset('default', syncedPack)?.params,
+            };
+            targetExprRef.current = null;
+            Object.assign(manualParamsRef.current, resetFacialParams);
+            exprPartOverridesRef.current = {};
+            setExprPartOverrides({});
+          }
           if (ctrl.expressionId) {
+            const exprChanged = ctrl.expressionId !== activeExpressionRef.current;
             setActiveExpressionId(ctrl.expressionId);
             setActiveVowelId(null);
+            if (exprChanged && !ctrl.exprPartOverrides) {
+              exprPartOverridesRef.current = {};
+              setExprPartOverrides({});
+            }
             const preset = resolveExpressionPreset(
               ctrl.expressionId,
               syncedPack ?? activePackRef.current
@@ -3672,11 +3814,21 @@ export function App() {
               targetExprRef.current = { ...preset.params };
             }
           }
-          if (ctrl.partVisibility && typeof ctrl.partVisibility === 'object') {
-            const visPatch = ctrl.partVisibility;
+          if (ctrl.exprPartOverrides && typeof ctrl.exprPartOverrides === 'object') {
+            const nextOverrides = { ...ctrl.exprPartOverrides };
+            exprPartOverridesRef.current = nextOverrides;
+            setExprPartOverrides(nextOverrides);
+          }
+          const baseVisPatch =
+            ctrl.basePartVisibility && typeof ctrl.basePartVisibility === 'object'
+              ? ctrl.basePartVisibility
+              : ctrl.partVisibility && typeof ctrl.partVisibility === 'object'
+                ? ctrl.partVisibility
+                : null;
+          if (baseVisPatch) {
             setPartStates((prev) => {
               const next = { ...prev };
-              for (const [partId, visible] of Object.entries(visPatch)) {
+              for (const [partId, visible] of Object.entries(baseVisPatch)) {
                 next[partId] = { ...(next[partId] ?? { visible: true, opacity: 1 }), visible };
               }
               return next;
@@ -3700,6 +3852,8 @@ export function App() {
               if (!isObsMode) {
                 handleSelectExpressionRef.current(preset.id);
               } else {
+                exprPartOverridesRef.current = {};
+                setExprPartOverrides({});
                 setActiveExpressionId(preset.id);
                 setActiveVowelId(null);
                 targetExprRef.current = { ...preset.params };
@@ -3743,7 +3897,12 @@ export function App() {
       characterId: charId,
       packageRepos: loadedPackagesRef.current.map((p) => p.repo.spec),
       activeExpressionId: activeExpressionRef.current,
-      ...(partStatesReady ? { partStates: partStatesRef.current } : {}),
+      ...(partStatesReady
+        ? {
+            partStates: partStatesRef.current,
+            exprPartOverrides: exprPartOverridesRef.current,
+          }
+        : {}),
       physicsConfig: physicsConfigRef.current,
       trackingConfig: trackingConfigRef.current,
       stageCast: stageCastRef.current,
@@ -3794,12 +3953,21 @@ export function App() {
       if (characterChanged) {
         obsSyncedPartStatesRef.current = null;
         obsLastAppliedKeysRef.current.partStates = null;
+        if (!state.exprPartOverrides) {
+          exprPartOverridesRef.current = {};
+          setExprPartOverrides({});
+        }
       }
       if (syncedPack) {
         setTargetCharacterId(syncedPack.id);
       }
       if (state.activeExpressionId) {
+        const exprChanged = state.activeExpressionId !== activeExpressionRef.current;
         setActiveExpressionId(state.activeExpressionId);
+        if (exprChanged && !state.exprPartOverrides) {
+          exprPartOverridesRef.current = {};
+          setExprPartOverrides({});
+        }
         const preset = resolveExpressionPreset(
           state.activeExpressionId,
           syncedPack ?? activePackRef.current
@@ -3808,6 +3976,11 @@ export function App() {
         if (!obsWasMirroringRef.current && preset) {
           targetExprRef.current = { ...preset.params };
         }
+      }
+      if (state.exprPartOverrides && typeof state.exprPartOverrides === 'object') {
+        const nextOverrides = { ...state.exprPartOverrides };
+        exprPartOverridesRef.current = nextOverrides;
+        setExprPartOverrides(nextOverrides);
       }
       if (state.partStates && typeof state.partStates === 'object') {
         const partsKey = JSON.stringify(state.partStates);
@@ -4004,6 +4177,7 @@ export function App() {
     void pushObsSnapshot();
   }, [
     activeExpressionId,
+    exprPartOverrides,
     isObsMode,
     loadedPackages,
     obsBridgeStatus.available,
@@ -4103,24 +4277,52 @@ export function App() {
       },
       onProps: (propsPatch) => {
         const nextBase: PartStateMap = { ...partStatesRef.current };
+        const activePreset = resolveExpressionPreset(activeExpressionRef.current, activePackRef.current);
+        let nextOverrides = exprPartOverridesRef.current;
+        let overridesChanged = false;
         for (const [partId, visible] of Object.entries(propsPatch)) {
           nextBase[partId] = { ...(nextBase[partId] ?? { visible: false, opacity: 1 }), visible };
+          if (activePreset?.partVisibility && partId in activePreset.partVisibility) {
+            if (!overridesChanged) {
+              nextOverrides = { ...nextOverrides };
+              overridesChanged = true;
+            }
+            nextOverrides[partId] = visible;
+          }
+        }
+        if (overridesChanged) {
+          exprPartOverridesRef.current = nextOverrides;
+          setExprPartOverrides(nextOverrides);
         }
         setPartStates(nextBase);
         pushSharedControl({
+          basePartVisibility: extractBaseVisibility(nextBase),
+          exprPartOverrides: nextOverrides,
           partVisibility: computeEffectiveVisibility(
             nextBase,
             activeExpressionRef.current,
-            activePackRef.current
+            activePackRef.current,
+            rigDefaultsRef.current,
+            nextOverrides
           ),
         });
       },
       onCharacter: (charId) => {
         const matched = findCharacterPack(charId);
         if (!matched) return;
+        const resetFacialParams = {
+          ...resolveExpressionPreset('default', activePackRef.current)?.params,
+          ...resolveExpressionPreset('default', matched)?.params,
+        };
+        targetExprRef.current = null;
+        Object.assign(manualParamsRef.current, resetFacialParams);
+        setUiParams((prev) => ({ ...prev, ...resetFacialParams }));
+        exprPartOverridesRef.current = {};
+        setExprPartOverrides({});
         setActiveExpressionId('default');
+        setActiveVowelId(null);
         setTargetCharacterId(matched.id);
-        pushSharedControl({ characterId: matched.id });
+        pushSharedControl({ characterId: matched.id, expressionId: 'default', exprPartOverrides: {} });
       },
     });
 
@@ -4296,7 +4498,7 @@ export function App() {
         const current = captureHistorySnapshot(t.importLook);
         const { preset, adapted } = fitLookToRig(look, current, PARAM_DEFINITIONS);
         pushHistory(t.importLook);
-        applyHistorySnapshot(preset);
+        applyHistorySnapshot({ ...preset, exprPartOverrides: {} });
         showToast(adapted ? t.lookAdapted : t.toastLookImported, { canUndo: true });
       } catch {
         showToast(t.toastImportFailed);

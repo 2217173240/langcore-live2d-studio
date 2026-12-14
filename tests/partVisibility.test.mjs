@@ -219,3 +219,37 @@ test('composePartStates preserves per-part opacity while projecting effective vi
     extra_part: { visible: false, opacity: 0.6 },
   });
 });
+
+test('exprPartOverrides allows toggling off an expression-forced prop while still enforcing kinematic arm suppression', () => {
+  // Expression forces prop_head_halo: true while base has prop_head_halo: false
+  const withExprOnly = resolveEffectivePartVisibility({
+    rigDefaults: RIG_DEFAULTS,
+    baseVisibility: RIG_DEFAULTS,
+    expressionVisibility: EXPRESSIONS.left_pose,
+    props: PROPS,
+  });
+  assert.equal(withExprOnly.prop_head_halo, true);
+
+  // User clicks the Halo chip to toggle it OFF while expression stays active -> exprPartOverrides wins over expressionVisibility
+  const toggledOff = resolveEffectivePartVisibility({
+    rigDefaults: RIG_DEFAULTS,
+    baseVisibility: RIG_DEFAULTS,
+    expressionVisibility: EXPRESSIONS.left_pose,
+    exprPartOverrides: { prop_head_halo: false },
+    props: PROPS,
+  });
+  assert.equal(toggledOff.prop_head_halo, false);
+  assert.equal(toggledOff.arm_L, false);
+
+  // Even if exprPartOverrides tries to force a hand_R prop ON while arm_R is hidden, Pass 4 still suppresses floating hand props
+  const attemptedFloatingPhone = resolveEffectivePartVisibility({
+    rigDefaults: RIG_DEFAULTS,
+    baseVisibility: RIG_DEFAULTS,
+    expressionVisibility: EXPRESSIONS.wink_peace,
+    exprPartOverrides: { prop_hand_phone_R: true },
+    props: PROPS,
+  });
+  assert.equal(attemptedFloatingPhone.arm_R, false);
+  assert.equal(attemptedFloatingPhone.prop_hand_phone_R, false);
+  assertRightHandInvariant(attemptedFloatingPhone, 'exprPartOverrides phone ON + wink_peace');
+});

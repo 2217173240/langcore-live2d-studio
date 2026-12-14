@@ -339,3 +339,38 @@ test('expression gateway lists, resolves, and formats built-in + pack expression
   assert.equal(formatExpressionLabel(packExpr, 'zh-CN', {}), '招牌 Wink');
   assert.equal(formatExpressionLabel(packExpr, 'en', { pack_wink_peace: 'Custom' }), 'Custom');
 });
+
+test('expression gateway normalizes sparse pack expression params onto neutral defaults and resets pack-touched pose channels', () => {
+  const syntheticPack = {
+    expressions: [
+      {
+        id: 'pack_wink_tilt',
+        name: 'Wink Tilt',
+        nameZh: '歪头 Wink',
+        accent: '#F472B6',
+        description: 'Sparse wink expression with head roll',
+        params: { ParamEyeROpen: 0, ParamMouthOpenY: 0.72, ParamAngleZ: 6.5 },
+      },
+    ],
+  };
+
+  const wink = resolveExpressionPreset('pack_wink_tilt', syntheticPack);
+  assert.ok(wink);
+  // Sparse pack expression must include full neutral facial channels so prior shy/pout channels never leak
+  assert.equal(wink.params.ParamEyeLOpen, 1);
+  assert.equal(wink.params.ParamEyeROpen, 0);
+  assert.equal(wink.params.ParamMouthOpenY, 0.72);
+  assert.equal(wink.params.ParamCheekPuff, 0);
+  assert.equal(wink.params.ParamMouthPucker, 0);
+  assert.equal(wink.params.ParamAngleZ, 6.5);
+
+  // Neutral 'default' (and other presets) for this pack must reset ParamAngleZ back to 0
+  const neutralForPack = resolveExpressionPreset('default', syntheticPack);
+  assert.equal(neutralForPack?.params.ParamAngleZ, 0);
+  const happyForPack = resolveExpressionPreset('happy', syntheticPack);
+  assert.equal(happyForPack?.params.ParamAngleZ, 0);
+
+  // Packs without pose-channel expressions do not inject ParamAngleZ into neutral
+  const plainNeutral = resolveExpressionPreset('default', null);
+  assert.equal(plainNeutral?.params.ParamAngleZ, undefined);
+});

@@ -1,7 +1,23 @@
-const HAS_ASCII_ALNUM_RE = /[a-z0-9]/i;
+const WORD_CHAR_SRC =
+  '(?![\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Bopomofo}])[\\p{L}\\p{N}_]';
+const WORD_CHAR_RE = new RegExp(`^${WORD_CHAR_SRC}`, 'u');
+const MAX_PATTERN_CACHE_SIZE = 512;
+const patternCache = new Map<string, RegExp>();
 
 function escapeRegExp(literal: string): string {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function getBoundaryPattern(tok: string, needStartBoundary: boolean, needEndBoundary: boolean): RegExp {
+  const cached = patternCache.get(tok);
+  if (cached) return cached;
+  const src = `${needStartBoundary ? `(?<!${WORD_CHAR_SRC})` : ''}${escapeRegExp(tok)}${needEndBoundary ? `(?!${WORD_CHAR_SRC})` : ''}`;
+  const re = new RegExp(src, 'u');
+  if (patternCache.size >= MAX_PATTERN_CACHE_SIZE) {
+    patternCache.clear();
+  }
+  patternCache.set(tok, re);
+  return re;
 }
 
 /**
@@ -24,11 +40,14 @@ export function parseKeywordTokens(raw?: string | readonly string[] | null): str
  * Generic Unicode-aware keyword matcher for voice/text triggers.
  *
  * - Normalizes both query and tokens with NFKC + lowercase.
- * - Tokens containing Latin/ASCII letters or digits require Unicode word boundaries
- *   `(?<![\p{L}\p{N}_])tok(?![\p{L}\p{N}_])` so substrings inside longer words (e.g.
- *   `"streamer"`/`"game"`/`"camera"` vs `"ame"`, `"alive"` vs `"live"`, `"category"` vs `"cat"`)
- *   never false-trigger.
- * - CJK / Kana / non-ASCII tokens require length >= 2 substring match.
+ * - Requires at least 2 code points per token so single-character noise never false-triggers.
+ * - Evaluates per-edge non-CJK/Kana word boundaries (`WORD_CHAR_SRC`) on the first and last
+ *   code points of each token:
+ *   - Prevents substring collisions inside Latin/Cyrillic/digit words (`"streamer"`/`"game"`/
+ *     `"camera"` vs `"ame"`, `"alive"` vs `"live"`, `"category"` vs `"cat"`, `"котик"` vs `"кот"`).
+ *   - Allows unspaced CJK+Latin/digit transcripts (`"切换到Ame"`, `"Ameちゃん"`, `"来个wink吧"`,
+ *     `"我喜欢AI娘直播"`, `"这是2.5D模型"`, `"看看v2版本"`, `"学习C++代码"`).
+ * - Falls back to substring `.includes(tok)` when neither edge is a non-CJK word character.
  */
 export function matchesKeywordQuery(query: string, keywords: readonly string[]): boolean {
   const normalizedQuery = query.normalize('NFKC').toLowerCase().trim();
@@ -37,13 +56,16 @@ export function matchesKeywordQuery(query: string, keywords: readonly string[]):
   for (const rawTok of keywords) {
     if (typeof rawTok !== 'string') continue;
     const tok = rawTok.normalize('NFKC').toLowerCase().trim();
-    if (tok.length < 2) continue;
+    const chars = Array.from(tok);
+    if (chars.length < 2) continue;
 
-    if (HAS_ASCII_ALNUM_RE.test(tok)) {
-      const pattern = new RegExp(
-        `(?<![\\p{L}\\p{N}_])${escapeRegExp(tok)}(?![\\p{L}\\p{N}_])`,
-        'u'
-      );
+    const firstChar = chars[0];
+    const lastChar = chars[chars.length - 1];
+    const needStartBoundary = WORD_CHAR_RE.test(firstChar);
+    const needEndBoundary = WORD_CHAR_RE.test(lastChar);
+
+    if (needStartBoundary || needEndBoundary) {
+      const pattern = getBoundaryPattern(tok, needStartBoundary, needEndBoundary);
       if (pattern.test(normalizedQuery)) return true;
     } else if (normalizedQuery.includes(tok)) {
       return true;

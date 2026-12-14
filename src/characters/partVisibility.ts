@@ -7,6 +7,11 @@ export interface ResolveEffectivePartVisibilityInput {
   baseVisibility: Readonly<Record<string, boolean>>;
   /** Active expression's declarative `partVisibility` map, if any. */
   expressionVisibility?: Readonly<Record<string, boolean>> | null;
+  /**
+   * Post-expression manual visibility overrides (e.g. toggling off an expression-forced prop
+   * while that expression remains active). Cleared whenever `activeExpressionId` changes.
+   */
+  exprPartOverrides?: Readonly<Record<string, boolean>> | null;
   /** Active character pack's prop declarations (`attach` and `hidesParts`). */
   props?: readonly Pick<CharacterPropSpec, 'id' | 'attach' | 'hidesParts'>[];
 }
@@ -19,15 +24,17 @@ export type PartStateMap = Record<string, { visible: boolean; opacity: number }>
  * Evaluation order:
  * 1. Start from `baseVisibility[id] ?? rigDefaults[id] ?? true`.
  * 2. Overlay active `expressionVisibility` for known rig parts.
- * 3. Kinematic parent suppression: if an active prop has `attach: 'hand_R'` (`'hand_L'`) and its
+ * 3. Overlay `exprPartOverrides` (post-expression manual toggles) for known rig parts.
+ * 4. Kinematic parent suppression: if an active prop has `attach: 'hand_R'` (`'hand_L'`) and its
  *    anchor limb `arm_R` (`arm_L`) exists in `rigDefaults` and is currently hidden, hide the prop
  *    so a held prop never floats detached from a hidden arm.
- * 4. For every effectively visible prop declaring `hidesParts`, hide each referenced part.
+ * 5. For every effectively visible prop declaring `hidesParts`, hide each referenced part.
  */
 export function resolveEffectivePartVisibility({
   rigDefaults,
   baseVisibility,
   expressionVisibility,
+  exprPartOverrides,
   props,
 }: ResolveEffectivePartVisibilityInput): Record<string, boolean> {
   const effective: Record<string, boolean> = {};
@@ -48,8 +55,16 @@ export function resolveEffectivePartVisibility({
     }
   }
 
+  if (exprPartOverrides) {
+    for (const [id, vis] of Object.entries(exprPartOverrides)) {
+      if (knownIds.has(id)) {
+        effective[id] = vis;
+      }
+    }
+  }
+
   if (props && props.length > 0) {
-    // Pass 3: kinematic parent suppression for hand-held props
+    // Pass 4: kinematic parent suppression for hand-held props
     for (const prop of props) {
       if (effective[prop.id] !== true) continue;
       const anchorLimb =
@@ -63,7 +78,7 @@ export function resolveEffectivePartVisibility({
       }
     }
 
-    // Pass 4: hidesParts suppression for every prop that remains effectively visible
+    // Pass 5: hidesParts suppression for every prop that remains effectively visible
     for (const prop of props) {
       if (effective[prop.id] !== true || !prop.hidesParts?.length) continue;
       for (const hiddenId of prop.hidesParts) {

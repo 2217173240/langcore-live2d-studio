@@ -1262,8 +1262,12 @@ function computeUnifiedAnchors(
   const twinPartsR = parts.filter((p) => p.role === PartRole.TWINTAIL && p.sideSign < 0);
   const hasMultiTwintailL = twinPartsL.length > 1;
   const hasMultiTwintailR = twinPartsR.length > 1;
-  const twinAnchorL = hasMultiTwintailL ? (partMap.get('twintail_L') ?? twinPartsL[0]) : undefined;
-  const twinAnchorR = hasMultiTwintailR ? (partMap.get('twintail_R') ?? twinPartsR[0]) : undefined;
+  const twinAnchorL = hasMultiTwintailL
+    ? (partMap.get('twintail_L') ?? twinPartsL.reduce((a, b) => (b.rootY < a.rootY ? b : a)))
+    : undefined;
+  const twinAnchorR = hasMultiTwintailR
+    ? (partMap.get('twintail_R') ?? twinPartsR.reduce((a, b) => (b.rootY < a.rootY ? b : a)))
+    : undefined;
   let twinLBottomY = 0;
   if (hasMultiTwintailL) {
     for (const tp of twinPartsL) {
@@ -1759,7 +1763,11 @@ export class Live2DWebGLRenderer {
     this.mouthTongueOutParts = entry.mouthTongueOutParts;
     this.anchors = entry.anchors;
     this.hasVisibleAnimatedProp = entry.parts.some(
-      (p) => p.meta.visible && (p.role === PartRole.PROP_FLOAT || p.role === PartRole.PROP_HAND)
+      (p) =>
+        p.meta.visible &&
+        (p.role === PartRole.PROP_FLOAT ||
+          p.role === PartRole.PROP_HAND ||
+          p.role === PartRole.PROP_SHOULDER)
     );
     this.lastParamsValid = false;
     this.lastHead9AxisActive = false;
@@ -2214,7 +2222,12 @@ export class Live2DWebGLRenderer {
           }
         }
       }
-      if (p.meta.visible && (p.role === PartRole.PROP_FLOAT || p.role === PartRole.PROP_HAND)) {
+      if (
+        p.meta.visible &&
+        (p.role === PartRole.PROP_FLOAT ||
+          p.role === PartRole.PROP_HAND ||
+          p.role === PartRole.PROP_SHOULDER)
+      ) {
         anyAnimProp = true;
       }
     }
