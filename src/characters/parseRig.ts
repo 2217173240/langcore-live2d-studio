@@ -708,6 +708,17 @@ export function parseRigManifest(
   const mouthCenter: [number, number] =
     schema === 2 ? rawMouth : toCanvasPixels(rawMouth, canvasWidth, canvasHeight);
 
+  let expressionAxes: ParsedRigManifest['expressionAxes'];
+  if (raw.expressionAxes !== undefined) {
+    if (!isRecord(raw.expressionAxes)) throw new Error('Invalid expressionAxes in rig.json');
+    const openMouth = asNumber(raw.expressionAxes.openMouth, 'expressionAxes.openMouth');
+    const closedMouth = asNumber(raw.expressionAxes.closedMouth, 'expressionAxes.closedMouth');
+    if (Math.abs(openMouth) > 90 || Math.abs(closedMouth) > 90 || eyeLCenter[0] <= eyeRCenter[0]) {
+      throw new Error('Invalid expressionAxes angles or eye centers in rig.json');
+    }
+    expressionAxes = { openMouth, closedMouth };
+  }
+
   if (!Array.isArray(raw.parts) || raw.parts.length === 0) {
     throw new Error('rig.json must include a non-empty parts array');
   }
@@ -862,6 +873,7 @@ export function parseRigManifest(
     eyeLCenter.join(','),
     eyeRCenter.join(','),
     mouthCenter.join(','),
+    ...(expressionAxes ? [String(expressionAxes.openMouth), String(expressionAxes.closedMouth)] : []),
     bust ? `${bust.left.join(',')}|${bust.right.join(',')}|${bust.radius.join(',')}|${bust.amount}` : 'nobust',
     fingerprintHead9Axis(head9Axis),
     parts
@@ -903,6 +915,7 @@ export function parseRigManifest(
     eyeLCenter,
     eyeRCenter,
     mouthCenter,
+    ...(expressionAxes ? { expressionAxes } : {}),
     parts,
     bust,
     head9Axis,
