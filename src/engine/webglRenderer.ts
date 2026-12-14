@@ -10,6 +10,7 @@ import {
 } from '../types/live2d';
 import type { RigBustConfig, EyeGazeConfig } from '../characters/types';
 import { resolveCanvasPixelCoords } from '../types/petBridge';
+import type { EyeGazeAnchor } from './cursorGaze';
 import { evalBezierPath1D, evalCubicWarpDeltaInto } from './bezierWarp';
 import {
   CROWN_DEPTH_X, CROWN_DEPTH_Y, CROWN_PERSPECTIVE,
@@ -1589,6 +1590,11 @@ export class Live2DWebGLRenderer {
   private cachedZoom = NaN;
   private cachedPanX = NaN;
   private cachedPanY = NaN;
+  private cachedClientRect: { left: number; top: number; width: number; height: number } | null = null;
+  private canvasResizeObserver: ResizeObserver | null = null;
+  private readonly handleViewportLayoutChange = (): void => {
+    this.cachedClientRect = null;
+  };
 
   private readonly handleContextLost = (e: Event): void => {
     e.preventDefault();
@@ -1655,6 +1661,15 @@ export class Live2DWebGLRenderer {
 
     canvas.addEventListener('webglcontextlost', this.handleContextLost);
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.canvasResizeObserver = new ResizeObserver(this.handleViewportLayoutChange);
+      this.canvasResizeObserver.observe(canvas);
+    }
+    const win = canvas.ownerDocument.defaultView;
+    if (win) {
+      win.addEventListener('resize', this.handleViewportLayoutChange, { passive: true });
+      win.addEventListener('scroll', this.handleViewportLayoutChange, { passive: true, capture: true });
+    }
   }
 
   private initProgramAndUniforms(): void {
@@ -4527,6 +4542,7 @@ export class Live2DWebGLRenderer {
     if (this.canvas.width !== displayW || this.canvas.height !== displayH) {
       this.canvas.width = displayW;
       this.canvas.height = displayH;
+      this.cachedClientRect = null;
     }
 
     this.setStencilTest(false);
@@ -4851,12 +4867,27 @@ export class Live2DWebGLRenderer {
     return this.hitPixel[3] >= alphaThreshold;
   }
 
-  /** Midpoint of the eyes at rest, in client pixels, in the view last drawn. */
-  public faceClientPoint(): { x: number; y: number } | null {
+  private getCachedClientRect(): { left: number; top: number; width: number; height: number } | null {
+    if (!this.cachedClientRect) {
+      const r = this.canvas.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return null;
+      this.cachedClientRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+    return this.cachedClientRect;
+  }
+
+  private computeEyeClientGeometry(): {
+    x: number;
+    y: number;
+    rectWidth: number;
+    rectHeight: number;
+    modelWpx: number;
+    modelHpx: number;
+  } | null {
     const m = this.manifest;
     if (!m || this.disposed) return null;
-    const r = this.canvas.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return null;
+    const r = this.getCachedClientRect();
+    if (!r) return null;
     // Same fit, zoom and pan as the vertex shader.
     const modelAspect = m.canvasWidth / m.canvasHeight;
     const viewAspect = r.width / r.height;
@@ -4869,7 +4900,32 @@ export class Live2DWebGLRenderer {
     const ey = (m.eyeLCenter[1] + m.eyeRCenter[1]) / 2;
     const clipX = ((ex / m.canvasWidth) * 2 - 1) * sx * zoom + panX;
     const clipY = -((ey / m.canvasHeight) * 2 - 1) * sy * zoom + panY;
-    return { x: r.left + ((clipX + 1) / 2) * r.width, y: r.top + ((1 - clipY) / 2) * r.height };
+    return {
+      x: r.left + ((clipX + 1) / 2) * r.width,
+      y: r.top + ((1 - clipY) / 2) * r.height,
+      rectWidth: r.width,
+      rectHeight: r.height,
+      modelWpx: sx * zoom * r.width,
+      modelHpx: sy * zoom * r.height,
+    };
+  }
+
+  /** Midpoint of the eyes at rest, in client pixels, in the view last drawn. */
+  public faceClientPoint(): { x: number; y: number } | null {
+    const geom = this.computeEyeClientGeometry();
+    return geom ? { x: geom.x, y: geom.y } : null;
+  }
+
+  /** Eye midpoint and normalization radii in client pixels for pointer gaze anchoring. */
+  public getEyeGazeAnchor(): EyeGazeAnchor | null {
+    const geom = this.computeEyeClientGeometry();
+    if (!geom || geom.rectWidth <= 1 || geom.rectHeight <= 1) return null;
+    return {
+      x: geom.x,
+      y: geom.y,
+      radiusX: Math.max(160, Math.min(geom.rectWidth * 0.34, geom.modelWpx * 0.55)),
+      radiusY: Math.max(140, Math.min(geom.rectHeight * 0.32, geom.modelHpx * 0.35)),
+    };
   }
 
   public captureSnapshot(): string {
@@ -4881,6 +4937,14 @@ export class Live2DWebGLRenderer {
     this.disposed = true;
     this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
     this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
+    this.canvasResizeObserver?.disconnect();
+    this.canvasResizeObserver = null;
+    const win = this.canvas.ownerDocument.defaultView;
+    if (win) {
+      win.removeEventListener('resize', this.handleViewportLayoutChange);
+      win.removeEventListener('scroll', this.handleViewportLayoutChange, { capture: true });
+    }
+    this.cachedClientRect = null;
     const gl = this.gl;
 
     if (!this.contextLost) {

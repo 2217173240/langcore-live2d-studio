@@ -3,6 +3,7 @@ import {
   Compass,
   Crosshair,
   Ellipsis,
+  Eye,
   FlipHorizontal2,
   Gem,
   WandSparkles,
@@ -91,6 +92,8 @@ interface MobileStudioChromeProps {
   onChangeSheet: (sheet: MobileSheetId) => void;
   trackingMode: TrackingMode;
   onChangeMode: (mode: TrackingMode) => void;
+  cursorEyesOnly?: boolean;
+  onToggleCursorEyesOnly?: () => void;
   gyroActive?: boolean;
   onResetView: () => void;
   quickActions: React.ReactNode;
@@ -187,6 +190,8 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   onChangeSheet,
   trackingMode,
   onChangeMode,
+  cursorEyesOnly = false,
+  onToggleCursorEyesOnly,
   gyroActive = false,
   onResetView,
   quickActions,
@@ -451,6 +456,26 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
               );
             })}
           </div>
+
+          {trackingMode === 'cursor' && onToggleCursorEyesOnly && (
+            <button
+              type="button"
+              aria-pressed={cursorEyesOnly}
+              onClick={onToggleCursorEyesOnly}
+              title={extras.cursorEyesOnlyTitle}
+              aria-label={extras.cursorEyesOnly}
+              className="md3-interactive h-10 px-2.5 rounded-full hig-material flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer shrink-0 whitespace-nowrap"
+              style={{
+                background: cursorEyesOnly ? 'var(--md-sys-color-tertiary-container)' : undefined,
+                color: cursorEyesOnly
+                  ? 'var(--md-sys-color-on-tertiary-container)'
+                  : 'var(--md-sys-color-on-surface)',
+              }}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>{extras.cursorEyesOnly}</span>
+            </button>
+          )}
 
           <button
             type="button"

@@ -23,6 +23,7 @@ export interface PetSyncState {
   characterId: string;
   characters: PetCharacterOption[];
   trackingMode: TrackingMode;
+  cursorEyesOnly?: boolean;
   activeExpressionId: string;
   trackingConfig: FaceTrackingConfig;
   physicsConfig: PhysicsConfig;
