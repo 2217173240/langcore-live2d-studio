@@ -412,6 +412,82 @@ def place(layer, box, size):
     return full
 
 
+def extract_native_part(
+    layer,
+    box,
+    src_size,
+    canvas_size,
+    alpha_thresh=16,
+    pad_px=2,
+    max_dim=2048,
+    src_x_clip=None,
+):
+    """Crop a tight RGBA sprite directly from an un-downscaled pass layer and return
+    `(native_im, logical_bounds)` in `canvas_size=(CW, CH)` rig.json coordinates.
+
+    `box` is `(x0, y0, box_w, box_h)` (or 3-tuple `(x0, y0, side)`) in `src_size=(W, H)` pixels.
+    Preserves the full native resolution of local passes (e.g. 1536x1536 face/eye crops)
+    without ever resizing down through full-canvas `place()` or `MAX_H`.
+    """
+    if len(box) == 3:
+        bx0, by0, bw = box
+        bh = bw
+    else:
+        bx0, by0, bw, bh = box
+    lw, lh = layer.size
+    if lw <= 0 or lh <= 0 or bw <= 0 or bh <= 0:
+        return None, None
+    arr = np.asarray(layer.convert("RGBA")).copy()
+    if src_x_clip is not None:
+        clip_x0, clip_x1 = src_x_clip
+        if clip_x0 is not None:
+            lx0 = int(round((clip_x0 - bx0) * lw / bw))
+            arr[:, : max(0, min(lw, lx0)), 3] = 0
+        if clip_x1 is not None:
+            lx1 = int(round((clip_x1 - bx0) * lw / bw))
+            arr[:, max(0, min(lw, lx1)) :, 3] = 0
+    # Clip to source image frame [0..W, 0..H] so padded margins never leak into bounds
+    W, H = src_size
+    CW, CH = canvas_size
+    vx0 = max(0, int(np.floor((0 - bx0) * lw / bw)))
+    vy0 = max(0, int(np.floor((0 - by0) * lh / bh)))
+    vx1 = min(lw, int(np.ceil((W - bx0) * lw / bw)))
+    vy1 = min(lh, int(np.ceil((H - by0) * lh / bh)))
+    if vx1 <= vx0 or vy1 <= vy0:
+        return None, None
+    sub_a = arr[vy0:vy1, vx0:vx1, 3]
+    ys, xs = np.nonzero(sub_a >= alpha_thresh)
+    if len(xs) == 0:
+        return None, None
+    x0 = max(vx0, vx0 + int(xs.min()) - pad_px)
+    y0 = max(vy0, vy0 + int(ys.min()) - pad_px)
+    x1 = min(vx1, vx0 + int(xs.max()) + 1 + pad_px)
+    y1 = min(vy1, vy0 + int(ys.max()) + 1 + pad_px)
+    crop = arr[y0:y1, x0:x1].copy()
+    if crop.shape[0] > 4 and crop.shape[1] > 4:
+        crop[0, :, 3] = 0
+        crop[-1, :, 3] = 0
+        crop[:, 0, 3] = 0
+        crop[:, -1, 3] = 0
+    im = Image.fromarray(crop, "RGBA")
+    if max(im.width, im.height) > max_dim:
+        s = max_dim / max(im.width, im.height)
+        im = im.resize((max(1, round(im.width * s)), max(1, round(im.height * s))), Image.LANCZOS)
+    # Map native pixel rectangle [x0..x1, y0..y1] -> src pixels -> logical CWxCH bounds
+    sx0 = bx0 + x0 * (bw / lw)
+    sy0 = by0 + y0 * (bh / lh)
+    sx1 = bx0 + x1 * (bw / lw)
+    sy1 = by0 + y1 * (bh / lh)
+    kx, ky = CW / W, CH / H
+    bounds = {
+        "x": round(sx0 * kx, 2),
+        "y": round(sy0 * ky, 2),
+        "w": round((sx1 - sx0) * kx, 2),
+        "h": round((sy1 - sy0) * ky, 2),
+    }
+    return im, bounds
+
+
 def split_lr(layer, cx, half_window):
     """Split a two-eye layer at the emptiest column within cx ± half_window, where cx is the centre of the
     eye pair (P2 eyes layer). Returns (character-R = viewer-left, character-L).
@@ -554,33 +630,66 @@ def process(src_path, name, out_root, sem, key, rear_required=True, corrected=No
         status["side_hair_extended"] = True
     p4_full = [place(l, eye_box, (W, H)) for l in p4]
     by_pass = {"p1_body": p1_full, "p2_face": p2_full, "p3_hair": p3_full, "p4_eyes": p4_full}
+    # Native un-downscaled sources + their (x0, y0, bw, bh) boxes in src (W, H) space
+    p1_native = [(p1_full[1] if i == 1 else p1[i], (0, 0, W, H) if i == 1 else (-ox, -oy, PW, PH)) for i in range(len(p1))]
+    side_ext = bool(status.get("side_hair_extended"))
+    p3_native = [
+        (p3_full[i], (0, 0, W, H)) if (side_ext and i in (2, 3)) else (p3[i], head_box)
+        for i in range(len(p3))
+    ]
+    native_by_pass = {
+        "p1_body": p1_native,
+        "p2_face": [(l, head_box) for l in p2],
+        "p3_hair": p3_native,
+        "p4_eyes": [(l, eye_box) for l in p4],
+    }
 
-    # ---- assemble final parts at canvas <= MAX_H tall
+    # ---- assemble final parts at canvas <= MAX_H tall + native-resolution tight components in parts_native/
     k = min(1.0, MAX_H / H)
     CW, CH = max(1, round(W * k)), max(1, round(H * k))
-    parts_dir, ref_dir = out / "parts", out / "reference"
+    parts_dir, native_dir, ref_dir = out / "parts", out / "parts_native", out / "reference"
     parts_dir.mkdir(parents=True, exist_ok=True)
+    native_dir.mkdir(parents=True, exist_ok=True)
     ref_dir.mkdir(parents=True, exist_ok=True)
     finals, manifest = [], []
     for fname, ps, idx, lr in PARTS:
         lay = by_pass[ps][idx]
+        nat_lay, nat_box = native_by_pass[ps][idx]
         if fname == "00_background":
             lay = lay.copy()
             lay.putalpha(255)
         if lr:
-            half_r, half_l = split_lr(lay, (ex0 + ex1) / 2, 0.2 * (ex1 - ex0))   # viewer-left half is the character's right
+            a_lr = np.asarray(lay)[..., 3]
+            cx_lr, hw_lr = (ex0 + ex1) / 2, 0.2 * (ex1 - ex0)
+            lo_lr, hi_lr = max(0, int(cx_lr - hw_lr)), min(a_lr.shape[1], int(cx_lr + hw_lr) + 1)
+            if hi_lr > lo_lr:
+                cols_lr = (a_lr[:, lo_lr:hi_lr] >= 16).sum(axis=0)
+                best_lr = lo_lr + np.flatnonzero(cols_lr == cols_lr.min())
+                cut_src = int(best_lr[np.argmin(np.abs(best_lr - cx_lr))])
+            else:
+                cut_src = int(cx_lr)
+            half_r, half_l = split_lr(lay, cx_lr, hw_lr)   # viewer-left half is the character's right
             side = lambda s: fname.replace("eye_", f"eye_{s}_", 1) if "eye_" in fname else f"{fname}_{s}"
-            outs = [(side("R"), half_r), (side("L"), half_l)]   # e.g. 06_eye_R_sclera, 11_brow_R
+            outs = [(side("R"), half_r, (None, cut_src)), (side("L"), half_l, (cut_src, None))]   # e.g. 06_eye_R_sclera, 11_brow_R
         else:
-            outs = [(fname, lay)]
-        for fn, im in outs:
+            outs = [(fname, lay, None)]
+        for fn, im, x_clip in outs:
             im = im.resize((CW, CH), Image.LANCZOS) if k < 1 else im
             if fn != "00_background" and np.asarray(im)[..., 3].max() < 16:
                 manifest.append({"file": None, "part": fn, "note": "empty"})
                 continue
             im.save(parts_dir / f"{fn}.png", optimize=True)
             finals.append((fn, im))
-            manifest.append({"file": f"parts/{fn}.png", "part": fn, "pass": ps, "layer": idx, "bbox": robust_bbox(im) if fn != "00_background" else None})
+            entry = {"file": f"parts/{fn}.png", "part": fn, "pass": ps, "layer": idx, "bbox": robust_bbox(im) if fn != "00_background" else None}
+            if fn != "00_background":
+                nat_im, nat_bounds = extract_native_part(nat_lay, nat_box, (W, H), (CW, CH), src_x_clip=x_clip)
+                if nat_im is not None and nat_bounds is not None:
+                    nat_im.save(native_dir / f"{fn}.png", optimize=True)
+                    entry["native_file"] = f"parts_native/{fn}.png"
+                    entry["native_size"] = [nat_im.width, nat_im.height]
+                    entry["native_scale"] = round(nat_im.width / max(1.0, nat_bounds["w"]), 2)
+                    entry["bounds"] = nat_bounds
+            manifest.append(entry)
     for fname, ps, idx in REFS:
         im = by_pass[ps][idx]
         im = im.resize((CW, CH), Image.LANCZOS) if k < 1 else im

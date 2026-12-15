@@ -623,6 +623,102 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
             self.assertTrue((out_root / "tiny" / "contact.jpg").is_file())
             self.assertTrue((out_root / "tiny" / "manifest.json").is_file())
 
+    def test_extract_native_part_preserves_high_res_crop_and_logical_bounds(self):
+        # Simulate a 1536x1536 local eye pass covering a 300x300 box on a 1752x2336 master -> 1152x1536 canvas
+        layer = batch_split.Image.new("RGBA", (1536, 1536), (0, 0, 0, 0))
+        arr = batch_split.np.asarray(layer).copy()
+        arr[512:896, 256:640] = (120, 180, 255, 255)
+        arr[512:896, 896:1280] = (255, 120, 180, 255)
+        layer = batch_split.Image.fromarray(arr, "RGBA")
+
+        eye_box = (726, 300, 300)  # center x = 876 in 1752x2336 master
+        im_r, b_r = batch_split.extract_native_part(
+            layer, eye_box, (1752, 2336), (1152, 1536), src_x_clip=(None, 876)
+        )
+        im_l, b_l = batch_split.extract_native_part(
+            layer, eye_box, (1752, 2336), (1152, 1536), src_x_clip=(876, None)
+        )
+        self.assertIsNotNone(im_r)
+        self.assertIsNotNone(im_l)
+        self.assertGreaterEqual(im_r.width, 380)
+        self.assertGreaterEqual(im_l.width, 380)
+        self.assertGreater(im_r.width / b_r["w"], 6.0)
+        self.assertAlmostEqual(b_r["x"], 510.2, delta=1.5)
+        self.assertAlmostEqual(b_l["x"], 592.3, delta=1.5)
+        self.assertEqual(int(batch_split.np.asarray(im_r)[0, :, 3].max()), 0)
+
+        # Empty layer returns (None, None) cleanly
+        empty = batch_split.Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        self.assertEqual(batch_split.extract_native_part(empty, (0, 0, 64), (64, 64), (64, 64)), (None, None))
+
+    def test_extract_native_part_caps_oversized_texture_at_max_dim(self):
+        layer = batch_split.Image.new("RGBA", (3000, 1200), (80, 90, 100, 255))
+        im, b = batch_split.extract_native_part(layer, (0, 0, 1752, 2336), (1752, 2336), (1152, 1536), max_dim=2048)
+        self.assertIsNotNone(im)
+        self.assertLessEqual(max(im.width, im.height), 2048)
+        self.assertAlmostEqual(b["w"], 1152.0, delta=1.0)
+
+    def test_process_exports_parts_native_and_manifest_bounds_without_breaking_legacy_parts(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            src_path = root / "hero.png"
+            out_root = root / "out"
+            batch_split.Image.new("RGB", (600, 800), (245, 245, 245)).save(src_path)
+
+            def solid_box(size, rect, rgba):
+                im = batch_split.Image.new("RGBA", size, (0, 0, 0, 0))
+                arr = batch_split.np.asarray(im).copy()
+                x0, y0, x1, y1 = rect
+                arr[y0:y1, x0:x1] = rgba
+                return batch_split.Image.fromarray(arr, "RGBA")
+
+            def fake_split(img, tag, aspect, raw, n_layers, name, sem, key):
+                w, h = img.size
+                bg = batch_split.Image.new("RGBA", (w, h), (245, 245, 245, 255))
+                if tag == "p1_body":
+                    head = solid_box((w, h), (int(w * 0.30), int(h * 0.10), int(w * 0.70), int(h * 0.42)), (220, 190, 170, 255))
+                    body = solid_box((w, h), (int(w * 0.25), int(h * 0.40), int(w * 0.75), int(h * 0.90)), (90, 100, 140, 255))
+                    empty = batch_split.Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                    return [bg, empty, body, empty, head, empty]
+                if tag == "p2_face":
+                    eyes = solid_box((w, h), (int(w * 0.25), int(h * 0.35), int(w * 0.75), int(h * 0.55)), (30, 120, 240, 255))
+                    face = solid_box((w, h), (int(w * 0.20), int(h * 0.20), int(w * 0.80), int(h * 0.80)), (235, 210, 195, 255))
+                    empty = batch_split.Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                    return [bg, face, empty, eyes, empty]
+                if tag == "p3_hair":
+                    bangs = solid_box((w, h), (int(w * 0.22), int(h * 0.12), int(w * 0.78), int(h * 0.40)), (80, 90, 110, 255))
+                    empty = batch_split.Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                    return [bg, bangs, empty, empty, empty]
+                if tag == "p4_eyes":
+                    # Two separated iris blobs on native 1536x1536 P4 canvas
+                    iris = batch_split.Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                    arr = batch_split.np.asarray(iris).copy()
+                    arr[650:880, 320:560] = (10, 130, 250, 255)
+                    arr[650:880, 976:1216] = (10, 130, 250, 255)
+                    iris_im = batch_split.Image.fromarray(arr, "RGBA")
+                    empty = batch_split.Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                    return [bg, empty, iris_im, empty, empty, empty]
+                raise AssertionError(f"Unexpected tag {tag}")
+
+            with mock.patch.object(batch_split, "split_pass", side_effect=fake_split), \
+                 mock.patch.object(batch_split, "register_layers", side_effect=lambda layers, *a, **kw: (layers, [])):
+                status = batch_split.process(
+                    src_path, "hero", out_root, threading.Semaphore(1), "fake-key", rear_required=False
+                )
+
+            by_part = {p["part"]: p for p in status["parts"]}
+            self.assertIn("07_eye_R_iris", by_part)
+            self.assertIn("07_eye_L_iris", by_part)
+            iris_r = by_part["07_eye_R_iris"]
+            # Legacy full-canvas part still exists at 600x800
+            self.assertTrue((out_root / "hero" / iris_r["file"]).is_file())
+            # Native Retina tight crop exists with >4x scale and exact bounds metadata
+            self.assertTrue((out_root / "hero" / iris_r["native_file"]).is_file())
+            self.assertGreater(iris_r["native_scale"], 4.0)
+            self.assertIn("bounds", iris_r)
+            with batch_split.Image.open(out_root / "hero" / iris_r["native_file"]) as nat_im:
+                self.assertEqual(iris_r["native_size"], [nat_im.width, nat_im.height])
+
 
 @unittest.skipUnless(HAS_IMAGING and HAS_CV2, "OpenCV, Pillow, and NumPy are required for warp tests")
 class RegistrationAndWarpTests(unittest.TestCase):
