@@ -40,7 +40,7 @@ py -3 -m venv .venv
 1. Start with one image. If you already have transparent layers, [check and bind them directly](../../docs/FAQ_REMAKE.en.md).
 2. First inspect the rear hair shown alone in `rear_hair.png` and the area after the face moves away, then look at `contact.jpg` and `compare.jpg`. Behind the face, continue the shadow colour of the neighbouring nape strands. Light hair must also avoid the outer highlights. Check hair roots, shoulders and neck, eyelids and held props.
 3. The left/right split uses the centre of the full eye pair from the second pass and finds the column with the fewest valid pixels in the middle region. The character's right side `_R` maps to the viewer's left. If only one side is output, check whether the other side of the source is empty or the whole side has alpha below 16. The background is always written.
-4. Check mouth shapes, closed eyes and hem, and add parts as the character needs. After you generate a character pack, run `npm run check:packs`, then test head turns and blinks in the workbench.
+4. Check mouth shapes, closed eyes and hem, and add parts as the character needs. Use the [copyable prompts](../../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts) for mouth shapes and closed eyes. After you generate a character pack, run `npm run check:packs`, then test head turns and blinks in the workbench.
 
 ## Four-pass division
 

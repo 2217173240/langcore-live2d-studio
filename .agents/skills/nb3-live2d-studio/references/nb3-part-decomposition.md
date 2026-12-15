@@ -99,6 +99,85 @@ Output as a lossless PNG.
 
 Keep the canvas lock block. If the tool still saves a `.jpg`, convert it to PNG first (`loadRequiredPng` rejects JPEG data so this cannot happen by accident); `chromaKeyGreen` unmixes the JPEG fringe (dark olive next to black lineart, dark teal next to blue lineart), but edges stay softer than a native RGBA sheet. Never use the green key on characters with green hair or clothing: pick another chroma color or go back to §3.1.
 
+### 3.3 Mouth kit and closed eyes (copyable prompts)
+
+The four-pass split stops at `05_nose_mouth` and the open eyes. Use these prompts for the parts it does not produce. They are starting points: check every result against the list at the end of this section.
+
+**Prepare the reference.** On an `864×1152` canvas a mouth is only about 35 px wide, too small for an image model to draw cleanly. Crop a square around the head from the master, including the neck down to the collar, upscale it to at least 1024×1024 and write down the crop box. Attach that crop to every prompt below. Afterwards scale each result back to the crop size and paste it at the same box on an empty full-size canvas, so that every part shares the master's coordinates. Append the transparent block from §3.1 to each layer prompt. Because the reference is now a square crop, start each prompt with this canvas lock instead of the 3:4 one:
+
+```text
+Canvas lock: keep the exact square framing of the reference image, with the same pixel
+coordinates, scale and empty margins. Do not crop, zoom, rotate or recenter anything.
+```
+
+**If the mouth in the artwork is open,** make a closed-mouth version of the crop first, and use it as the "head crop" in every step below:
+
+```text
+Using the attached head crop as the exact reference, change ONLY the mouth: close it into one
+gentle, relaxed smile line at the same position, with clean skin where the open mouth was.
+Same line art, colors and shading. Keep everything else unchanged.
+```
+
+Skip the transparent block for this image too.
+
+**Step 1: draw the open mouth on the face.** Generate one opaque reference first. Taking all four open-mouth layers from the same drawing keeps their outlines aligned.
+
+```text
+Using the attached head crop as the exact reference, change ONLY the mouth: open it in a
+relaxed "ah" shape, about three quarters as tall as it is wide and about as wide as the closed
+mouth, with its upper edge where the closed mouth line was. Show the dark mouth interior, a thin
+band of upper teeth and the tongue. Same line art, colors and shading. Keep the chin, nose, eyes
+and hair unchanged.
+```
+
+Skip the transparent block here. Attach the result as the reference for the four layers in step 2.
+
+**Step 2: separate the open mouth.** One call per layer:
+
+| Part ID | Prompt |
+|---|---|
+| `mouth_cavity` | `Draw ONLY the mouth interior as one solid filled shape in the dark interior color, filled edge to edge. Remove the teeth, the tongue and the outline, and paint the interior color where they were. No holes.` |
+| `mouth_teeth` | `Draw ONLY the upper teeth as one clean white band, without lines between the teeth. Extend it slightly above and past both sides of the mouth opening.` |
+| `mouth_tongue` | `Draw ONLY the tongue, as a complete rounded shape with its own shading. Extend it slightly below the lower edge of the mouth opening. No teeth, no outline of the mouth.` |
+| `mouth_lip_open` | `Draw ONLY the outline of the open mouth: the lip line art, same thickness and color as in the reference. Leave the inside of the mouth fully transparent.` |
+
+`mouth_teeth` and `mouth_tongue` need `"clipBy": "mouth_cavity"` in `rig.json`. The cavity hides whatever extends past it, which is why those two layers may be larger than the opening and the cavity may not have holes.
+
+**Step 3: the other mouths.** Go back to the original head crop as the reference:
+
+| Part ID | Prompt |
+|---|---|
+| `mouth_pout` | `Draw ONLY a small rounded "oo" mouth, centered on the original mouth and about half as wide. Include its outline and its dark interior in this one layer. No skin around it.` |
+| `mouth_closed` | `Draw ONLY the closed mouth line exactly as it is in the reference. Remove the nose, the skin and everything else.` |
+
+If `05_nose_mouth` is already clean and its mouth is closed, do not regenerate it. Erase the mouth to get `nose`, and erase the nose to get `mouth_closed`.
+
+**Step 4: closed eyes.** One call per eye. `_R` is the character's right eye, on the **viewer's left**:
+
+```text
+Using the attached head crop as the exact reference, draw ONLY the closed eye on the viewer's
+left: the upper lashes lowered into one gentle curve where the two lids meet, near the middle
+height of the open eye and slightly wider than the eye white, with the same lash color, thickness
+and outer lash tips as the open eye. No eye white, no iris, no highlight, no eyebrow and no skin.
+```
+
+Save it as `eye_R_closed`. Repeat with "viewer's right" for `eye_L_closed`. The same layer is used for blinks and for smiling eyes, so choose a curve that suits both. Mirror one side only when the character's eyes really are symmetrical.
+
+**Optional layers**
+
+| Part ID | Prompt |
+|---|---|
+| `ear_R`, `ear_L` | `Draw ONLY the human ear on the viewer's left, completed where the hair and cheek cover it.` Repeat for the viewer's right. Then remove the ears from `face_base`, otherwise each ear shows twice. |
+| `neck_shadow` | `Draw ONLY the soft shadow that the jaw casts on the neck, in the shadow color of this skin. No neck outline, no skin, no clothes.` Set `"clipBy": "body_inner"`. |
+
+**Check before packing**
+
+1. Stack `mouth_cavity`, `mouth_tongue`, `mouth_teeth` and `mouth_lip_open` in that order over `face_base`, with the tongue and teeth clipped to the cavity. The result must match step 1, with no gap between the outline and the fill.
+2. Hide all mouth and eye layers. `face_base` must show clean skin there. A leftover mouth line will show through every expression.
+3. Place each closed eye over `face_base` with that eye's open layers hidden. It must sit at the height of the open eye, with no trace of eye white or skin around it.
+
+After packing, check each mouth layer's alpha edges with `npm run texture-viewer`, then test blinks, a smile and A/I/U/E/O in the Studio.
+
 ## 4. Automated Rig Extraction (`scripts/recipes/<id>.recipe.mjs` & `rigkit`)
 Write a deterministic Node + `pngjs` recipe script using `scripts/rigkit/index.mjs` that:
 1. Validate inputs using `assertSourcesExist` and `loadRequiredPng`. Use `extractLayerAlpha(png, { mode: 'native', label })` for native sheets and reject painted checkerboards.

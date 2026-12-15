@@ -40,6 +40,21 @@ If the artwork, layered PNGs and rig data are all original and you own the right
    npm run build
    ```
 
+## 6. The agent says layers are still missing before packing?
+
+The split is unfinished. Find the missing file in this table and generate only that part:
+
+| Missing | Where the prompt is |
+|---|---|
+| `01_back_hair` has a hole behind the face | Layer 4 of [p3_hair.txt](../scripts/nb3-batch-split/prompts/p3_hair.txt). Place the result under the existing back hair, then run the [rear-hair check](../scripts/nb3-batch-split/README.en.md) |
+| `14_hair_bangs`, `12_hair_side_R`, `13_hair_side_L` | Layers 1, 2 and 3 of [p3_hair.txt](../scripts/nb3-batch-split/prompts/p3_hair.txt) |
+| `05_nose_mouth` | Layer 4 of [p2_face.txt](../scripts/nb3-batch-split/prompts/p2_face.txt) |
+| `mouth_*`, `eye_R_closed`, `eye_L_closed`, `ear_*`, `neck_shadow` | The four passes do not produce these. Use the [copyable prompts](../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts). Ears and neck shadow are optional |
+
+Each prompt file describes a whole pass and expects a head crop as its input. To get one layer by hand, attach the head crop, copy that layer's paragraph and ask for that layer only. Then paste the result back at the crop box. [§3.3](../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts) explains the crop, the canvas lock and the transparent background.
+
+With an API key, [batch_split.py](../scripts/nb3-batch-split/README.en.md) generates and aligns everything in the first three rows. `npm run check:packs` needs [Node.js](https://nodejs.org/).
+
 ---
 
 ## Help and submissions
