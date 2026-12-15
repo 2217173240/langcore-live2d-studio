@@ -1471,6 +1471,7 @@ export function App() {
       rendererRef.current = null;
       cameraStartRef.current = null;
       trackerRef.current.stop();
+      gyroStartSeqRef.current += 1;
       gyroTrackerRef.current.stop();
       ++audioStartId.current;
       audioRef.current.stop();
@@ -2573,6 +2574,9 @@ export function App() {
         trackingSourceRef.current = 'webcam';
         setTrackingSource('webcam');
       }
+      gyroStartSeqRef.current += 1;
+      gyroTrackerRef.current.stop();
+      setGyroActive(false);
       trackingModeRef.current = 'webcam';
       setWebcamRunning(true);
       setTrackingMode('webcam');
@@ -2586,7 +2590,7 @@ export function App() {
         setCameraStarting(false);
       }
     }
-  }, [isObsMode, showCameraError, showToast, t.cameraUnsupported, t.toastTrackingOn, trackerRef]);
+  }, [gyroTrackerRef, isObsMode, showCameraError, showToast, t.cameraUnsupported, t.toastTrackingOn, trackerRef]);
 
   const stopWebcam = useCallback((nextMode: TrackingMode = 'cursor') => {
     clearCamera();
@@ -3038,10 +3042,10 @@ export function App() {
           })
           .then((res) => {
             if (gyroStartSeqRef.current !== seq) {
-              if (res.ok) gyroTrackerRef.current.stop();
               return;
             }
             if (!res.ok) {
+              if (res.reason === 'cancelled') return;
               setGyroActive(false);
               if (res.reason === 'insecure_context') {
                 showToast(t.toastGyroHttpsRequired);
@@ -3421,9 +3425,7 @@ export function App() {
       if (hadWebcam) {
         clearCamera();
       }
-      if (gyroTrackerRef.current.isRunning()) {
-        stopGyro(false);
-      }
+      stopGyro(false);
       if (hadAudio) {
         audioRef.current.stop();
         setAudioActive(false);
