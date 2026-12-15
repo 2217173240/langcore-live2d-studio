@@ -73,9 +73,17 @@ Every part is a full-canvas RGBA PNG at the source resolution (height capped at 
 | `14_hair_bangs` | `hair_bangs` | ahoge included |
 | `15_headwear` | `cat_ear_*` / `head_fin_*` / accessories | all head accessories together |
 
-Not produced by this template (do them with the per-part prompts of [nb3-part-decomposition.md](./nb3-part-decomposition.md)): independent ears, `neck_shadow`, the AIUEO mouth kit, closed/starry eyes, `eye_*_highlight_sub`, `eye_*_crease`, separate skirt and jacket, arms split per side. Downscale the parts onto the `864×1152` (or headroom-padded `3:4`) master canvas before feeding a `rigkit` recipe.
+Not produced by this template (do them with the per-part prompts of [nb3-part-decomposition.md](./nb3-part-decomposition.md)): independent ears, `neck_shadow`, the AIUEO mouth kit, closed/starry eyes, `eye_*_highlight_sub`, `eye_*_crease`, separate skirt and jacket, arms split per side.
 
-Each image folder also gets `compare.jpg` (original | restacked parts), `contact.jpg` (all parts on magenta) and `manifest.json` (crop boxes, part bounds, registration log, restack difference).
+### Native-resolution preservation (do not blanket-downsample to 1×)
+
+Do not flatten every part onto an `864×1152` 1× sheet before packing. `scripts/nb3-batch-split/batch_split.py` calls `extract_native_part` to export tight native-resolution crops under `parts_native/<file>.png` and records each part's logical canvas `bounds` (`{ x, y, w, h }`) and `native_scale` inside `manifest.json`.
+
+- Feed `parts_native/` crops directly into `scripts/rigkit/index.mjs` using `registerPart({ nativePng, bounds, cleanDust: true })` (add `autoCropNative: true` if you further edit or clean the crop).
+- Keep eyes, lashes, mouth parts, and hero accessories at 2× to 4× native pixel density so close-up zooms and high-DPI displays stay sharp.
+- Cap oversized backdrop, full-body, or wide-cape textures so every pack stays within `scripts/check-perf-budget.mjs` limits (`<= 2048px` hard maximum texture dimension, `< 48 MiB` advisory and `< 128 MiB` hard mipmapped VRAM per pack). Verify the packed rig with `node scripts/rigkit/audit-layers.mjs <rigDir>` and `node scripts/check-perf-budget.mjs`.
+
+Each image folder also gets `compare.jpg` (original | restacked parts), `contact.jpg` (all parts on magenta), `parts_native/` (tight native-resolution crops), and `manifest.json` (crop boxes, logical part bounds, `native_file`, `native_scale`, registration log, restack difference).
 
 ## 5. Known limits
 

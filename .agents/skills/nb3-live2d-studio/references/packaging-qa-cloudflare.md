@@ -7,7 +7,16 @@ Ensure the built `dist/` folder works on any static host or subpath with zero ex
 3. **MediaPipe**: Keep `public/mediapipe/` (`face_landmarker.task` + WASM files) bundled inside `public/` so Vite copies them verbatim into `dist/mediapipe/`.
 4. **Rig Manifest**: Every `src` in `public/model/rig.json` must be relative (`./model/parts/<id>.png`).
 
-## 2. Playwright Visual QA Protocol
+## 2. Automated Layer Audit & Playwright Visual QA Protocol
+Run static rig verification before launching a browser:
+```bash
+npm run check:packs
+node scripts/rigkit/audit-layers.mjs <rigDir>
+node scripts/check-perf-budget.mjs
+```
+- `audit-layers.mjs` flags duplicate overlapping layers (ghosting risk during sway), stray `alpha <= 7` dust inflating bounds, enclosed `sclera` alpha pinholes, `teeth_upper` clipped by `mouth_cavity`, non-word-boundary `prop_*hat*` naming collisions, eye vertical framing drift, hard `> 2048px` texture dimensions, and mipmapped VRAM thresholds (`> 48 MiB` warn, `> 128 MiB` hard).
+- **Offline private QA without editing `public/characters/`**: open **ExtensionHubPanel** in the Studio and import a local character ZIP or folder (`src/packages/localCharacterPack.ts`). This tests unreleased or private packs in-memory without touching tracked repo folders.
+
 Never ship without inspecting rendered WebGL screenshots on both desktop and mobile viewports.
 
 Launch Playwright Chromium with hardware/ANGLE WebGL flags (use `channel: 'chrome'` if the bundled headless shell binary is missing or mismatched):
