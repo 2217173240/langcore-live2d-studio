@@ -111,6 +111,16 @@ export interface CharacterRemoteSource {
   readonly fallbackRepoBaseUrl?: string;
 }
 
+export interface CharacterLocalSource {
+  readonly sourceId: string;
+  readonly label: string;
+  readonly rigJson: unknown;
+  /** Maps normalized part paths (e.g. `parts/tail_base.png` or `tail_base.png`) to client-side `blob:` URLs. */
+  readonly assetUrls: ReadonlyMap<string, string>;
+  /** Revokes all allocated `blob:` URLs when the local pack is unloaded. */
+  readonly revoke: () => void;
+}
+
 export interface CharacterPack {
   readonly schema: 1;
   readonly creator?: Creator;
@@ -133,6 +143,7 @@ export interface CharacterPack {
     readonly en: CharacterPackCopy;
   };
   readonly remoteSource?: CharacterRemoteSource;
+  readonly localSource?: CharacterLocalSource;
 }
 
 /** Capabilities derived purely from a loaded rig's parts — never hardcoded per character. */
