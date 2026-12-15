@@ -770,6 +770,14 @@ export function parseRigManifest(
       pivotPx = [rawPivot[0] * canvasWidth, rawPivot[1] * canvasHeight];
     }
 
+    let hairMode: Live2DPartMeta['hairMode'];
+    if (entry.hairMode !== undefined) {
+      if (entry.hairMode !== 'tuft') {
+        throw new Error(`Invalid hairMode "${String(entry.hairMode)}" on part "${id}": expected "tuft"`);
+      }
+      hairMode = 'tuft';
+    }
+
     const meta: Live2DPartMeta = {
       id,
       name,
@@ -783,6 +791,7 @@ export function parseRigManifest(
       bounds,
       visible: entry.visible !== false,
       opacity: normalizeTongueManifestOpacity(id, normalizeManifestPartOpacity(id, entry.opacity)),
+      ...(hairMode ? { hairMode } : {}),
     };
     if (typeof entry.clipBy === 'string' && entry.clipBy.length > 0) {
       meta.clipBy = entry.clipBy;
@@ -891,7 +900,7 @@ export function parseRigManifest(
     parts
       .map(
         (p) =>
-          `${p.id}:${p.group}:${p.zIndex}:${p.bounds.x},${p.bounds.y},${p.bounds.w},${p.bounds.h}:${p.pivot[0].toFixed(1)},${p.pivot[1].toFixed(1)}:${p.meshCols}x${p.meshRows}:${p.src}:${p.clipBy ?? ''}${p.grip ? `:${p.grip.part}@${p.grip.at.join(',')}` : ''}${p.angleOpacity ? `:ao(${fingerprintPartAngleOpacity(p.angleOpacity)})` : ''}${p.zShiftByAngleX ? `:zs(${p.zShiftByAngleX.neg},${p.zShiftByAngleX.pos},${p.zShiftByAngleX.threshold})` : ''}${p.physicsScale !== undefined ? `:ps(${p.physicsScale})` : ''}${p.attach ? `:att(${p.attach})` : ''}${p.overBangs === false ? ':ob(0)' : ''}${p.glowOverlay ? ':go(1)' : ''}${p.glowPhase !== undefined ? `:gp(${p.glowPhase})` : ''}`
+          `${p.id}:${p.group}:${p.zIndex}:${p.bounds.x},${p.bounds.y},${p.bounds.w},${p.bounds.h}:${p.pivot[0].toFixed(1)},${p.pivot[1].toFixed(1)}:${p.meshCols}x${p.meshRows}:${p.src}:${p.clipBy ?? ''}${p.grip ? `:${p.grip.part}@${p.grip.at.join(',')}` : ''}${p.angleOpacity ? `:ao(${fingerprintPartAngleOpacity(p.angleOpacity)})` : ''}${p.zShiftByAngleX ? `:zs(${p.zShiftByAngleX.neg},${p.zShiftByAngleX.pos},${p.zShiftByAngleX.threshold})` : ''}${p.physicsScale !== undefined ? `:ps(${p.physicsScale})` : ''}${p.attach ? `:att(${p.attach})` : ''}${p.overBangs === false ? ':ob(0)' : ''}${p.glowOverlay ? ':go(1)' : ''}${p.glowPhase !== undefined ? `:gp(${p.glowPhase})` : ''}${p.hairMode ? `:hm(${p.hairMode})` : ''}`
       )
       .join('|'),
   ].join('#');
