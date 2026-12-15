@@ -12,6 +12,15 @@ import type { RigBustConfig, EyeGazeConfig } from '../characters/types';
 import { resolveCanvasPixelCoords } from '../types/petBridge';
 import type { EyeGazeAnchor } from './cursorGaze';
 import { evalBezierPath1D, evalCubicWarpDeltaInto } from './bezierWarp';
+import { evalArticulatedArmInto, resolveUpperArmWorldAngle } from './armKinematics';
+import {
+  computeUnifiedSkirtBounds,
+  evalHangingSleeveInto,
+  evalSkirtClothDeltaInto,
+  fillSkirtBezierGrid,
+  type SkirtClothFrame,
+  type SkirtLayerClothOpts,
+} from './clothPhysics';
 import {
   CROWN_DEPTH_X, CROWN_DEPTH_Y, CROWN_PERSPECTIVE,
   hairRootBand, hairRootWeight, type HairRootBand,
@@ -662,6 +671,8 @@ interface TailSpineMetrics {
   perpX: number;
   perpY: number;
   maxProj: number;
+  bilateral: boolean;
+  maxRadius: number;
 }
 
 interface UnifiedRigAnchors {
@@ -705,11 +716,13 @@ interface UnifiedRigAnchors {
   armLRootY: number;
   armLTopY: number;
   armLH: number;
+  armLCenterX: number;
   hasArmR: boolean;
   armRRootX: number;
   armRRootY: number;
   armRTopY: number;
   armRH: number;
+  armRCenterX: number;
   hasHeadFinL: boolean;
   headFinLRootX: number;
   headFinLRootY: number;
@@ -767,6 +780,7 @@ interface LoadedPart {
   isSkirtPanel: boolean;
   isSkirtRibbon: boolean;
   isBackLayer: boolean;
+  isHangingSleeve: boolean;
   hashPhase: number; // [-1, 1] deterministic phase offset for multi-strand hair/panels
   rootX: number; // Resolved canvas-pixel pivot X
   rootY: number; // Resolved canvas-pixel pivot Y
@@ -1230,27 +1244,40 @@ function computeUnifiedAnchors(
     perpX: 1,
     perpY: 0,
     maxProj: 1,
+    bilateral: false,
+    maxRadius: 1,
   };
   if (tailParts.length > 0) {
+    const visibleTailParts = tailParts.filter((p) => p.meta.visible);
+    const spineParts = visibleTailParts.length > 0 ? visibleTailParts : tailParts;
     const rootPart =
       partMap.get('tail') ??
       partMap.get('tail_base') ??
       partMap.get('whale_tail') ??
       partMap.get('whale_tail_base') ??
-      tailParts[0];
+      spineParts[0];
     const rX = rootPart.rootX;
     const rY = rootPart.rootY;
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
-    for (const tp of tailParts) {
+    for (const tp of spineParts) {
       const b = tp.meta.bounds;
       if (b.x < minX) minX = b.x;
       if (b.y < minY) minY = b.y;
       if (b.x + b.w > maxX) maxX = b.x + b.w;
       if (b.y + b.h > maxY) maxY = b.y + b.h;
     }
+    const spanW = Math.max(1, maxX - minX);
+    const bilateral = rX - minX > 0.25 * spanW && maxX - rX > 0.25 * spanW;
+    const maxRadius = Math.max(
+      24,
+      Math.hypot(minX - rX, minY - rY),
+      Math.hypot(maxX - rX, minY - rY),
+      Math.hypot(minX - rX, maxY - rY),
+      Math.hypot(maxX - rX, maxY - rY)
+    );
     const spX = (minX + maxX) * 0.5 - rX;
     const spY = (minY + maxY) * 0.5 - rY;
     const spLen = Math.hypot(spX, spY);
@@ -1269,10 +1296,17 @@ function computeUnifiedAnchors(
     if (cX1 > maxProj) maxProj = cX1;
     if (cX2 > maxProj) maxProj = cX2;
     if (cX3 > maxProj) maxProj = cX3;
-    tailSpine = { rootX: rX, rootY: rY, dirX, dirY, perpX, perpY, maxProj };
+    tailSpine = { rootX: rX, rootY: rY, dirX, dirY, perpX, perpY, maxProj, bilateral, maxRadius };
   }
 
-  const skirtPart = partMap.get('skirt_pleated');
+  const skirtBounds = computeUnifiedSkirtBounds(
+    parts.map((p) => ({
+      id: p.meta.id,
+      role: p.role,
+      isSkirtRibbon: p.isSkirtRibbon,
+      bounds: p.meta.bounds,
+    }))
+  );
   const backHairCore = partMap.get('hair_back_core') ?? partMap.get('back_hair');
   const bangsMain = partMap.get('hair_bangs');
   const sideHairL = partMap.get('hair_side_L');
@@ -1331,11 +1365,11 @@ function computeUnifiedAnchors(
     neckBase0X,
     neckBase0Y,
     tailSpine,
-    hasSkirtBounds: Boolean(skirtPart),
-    skirtX: skirtPart ? skirtPart.meta.bounds.x : 0,
-    skirtY: skirtPart ? skirtPart.meta.bounds.y : 0,
-    skirtW: skirtPart ? Math.max(1, skirtPart.meta.bounds.w) : 1,
-    skirtH: skirtPart ? Math.max(1, skirtPart.meta.bounds.h) : 1,
+    hasSkirtBounds: skirtBounds.hasSkirtBounds,
+    skirtX: skirtBounds.x,
+    skirtY: skirtBounds.y,
+    skirtW: skirtBounds.w,
+    skirtH: skirtBounds.h,
     hairRoots: hairRootBand(
       bangsMain?.meta.bounds,
       backHairCore?.meta.bounds,
@@ -1370,11 +1404,13 @@ function computeUnifiedAnchors(
     armLRootY: armL ? armL.rootY : 0,
     armLTopY: armL ? armL.meta.bounds.y : 0,
     armLH: armL ? Math.max(1, armL.meta.bounds.h) : 1,
+    armLCenterX: armL ? armL.meta.bounds.x + armL.meta.bounds.w * 0.5 : 0,
     hasArmR: Boolean(armR),
     armRRootX: armR ? armR.rootX : 0,
     armRRootY: armR ? armR.rootY : 0,
     armRTopY: armR ? armR.meta.bounds.y : 0,
     armRH: armR ? Math.max(1, armR.meta.bounds.h) : 1,
+    armRCenterX: armR ? armR.meta.bounds.x + armR.meta.bounds.w * 0.5 : 0,
     hasHeadFinL: Boolean(finL),
     headFinLRootX: finL ? finL.rootX : 0,
     headFinLRootY: finL ? finL.rootY : 0,
@@ -1451,6 +1487,23 @@ export class Live2DWebGLRenderer {
   private backHairWarpDy = new Float32Array(16);
   private skirtWarpDx = new Float32Array(16);
   private skirtWarpDy = new Float32Array(16);
+  private skirtClothFrame: SkirtClothFrame = {
+    sway1: 0,
+    sway2: 0,
+    breath: 0,
+    timeSec: 0,
+    skirtH: 300,
+    warpDx: this.skirtWarpDx,
+    warpDy: this.skirtWarpDy,
+  };
+  private skirtLayerOpts: SkirtLayerClothOpts = {
+    isBackLayer: false,
+    isSkirtPanel: false,
+    isSkirtRibbon: false,
+    strandLag: 0,
+    physicsScale: 1,
+    localV: 0,
+  };
   private h9PartDx = new Float32Array(16);
   private h9PartDy = new Float32Array(16);
   private warpOut = new Float32Array(2);
@@ -2076,6 +2129,7 @@ export class Live2DWebGLRenderer {
           isSkirtPanel: meta.id.startsWith('skirt_panel_'),
           isSkirtRibbon: meta.id.startsWith('skirt_ribbon_'),
           isBackLayer: meta.id.endsWith('_back'),
+          isHangingSleeve: meta.id.startsWith('sleeve_') && meta.id.endsWith('_back'),
           hashPhase: classified.isExactId ? 0 : hashIdToPhase(meta.id),
           rootX,
           rootY,
@@ -3154,19 +3208,12 @@ export class Live2DWebGLRenderer {
       this.backHairWarpDy[12 + c] = -Math.abs(s2) * 0.19;
     }
 
-    this.skirtWarpDx.fill(0);
-    this.skirtWarpDy.fill(0);
-    const sway1 = p.ParamSkirtSway * 16;
-    const sway2 = p.ParamSkirtSway * 34;
-    const flare = Math.abs(p.ParamSkirtSway) * 15 + this.fBreath * 4.0;
-    for (let c = 0; c < 4; c++) {
-      const side = (c - 1.5) / 1.5;
-      this.skirtWarpDx[4 + c] = sway1 * 0.45 + side * flare * 0.25;
-      this.skirtWarpDx[8 + c] = sway1 * 0.95 + side * flare * 0.65;
-      this.skirtWarpDx[12 + c] = sway2 + side * flare;
-      this.skirtWarpDy[8 + c] = -Math.abs(sway1) * 0.12 - side * p.ParamSkirtSway * 3.5;
-      this.skirtWarpDy[12 + c] = -Math.abs(sway2) * 0.18 - side * p.ParamSkirtSway * 6.0;
-    }
+    this.skirtClothFrame.sway1 = p.ParamSkirtSway;
+    this.skirtClothFrame.sway2 = p.ParamRibbonSway;
+    this.skirtClothFrame.breath = this.fBreath;
+    this.skirtClothFrame.timeSec = this.fTimeSec;
+    this.skirtClothFrame.skirtH = anchors.skirtH;
+    fillSkirtBezierGrid(this.skirtClothFrame);
   }
 
   private readonly gripTarget = new Float32Array(2);
@@ -3394,6 +3441,9 @@ export class Live2DWebGLRenderer {
     const armH = isLeftArm
       ? anchors.hasArmL ? anchors.armLH : Math.max(1, b.h)
       : anchors.hasArmR ? anchors.armRH : Math.max(1, b.h);
+    const armCenterX = isLeftArm
+      ? anchors.hasArmL ? anchors.armLCenterX : boxCx
+      : anchors.hasArmR ? anchors.armRCenterX : boxCx;
 
     const sideParentRootX = isLeftPart
       ? anchors.hasSideHairL ? anchors.sideHairLRootX : rootX
@@ -3559,7 +3609,20 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.SKIRT_PLEATED: {
-          evalCubicWarpDeltaInto(u, v, this.skirtWarpDx, this.skirtWarpDy, this.warpOut);
+          const su = anchors.hasSkirtBounds
+            ? Math.max(0, Math.min(1, (bx0 - anchors.skirtX) / anchors.skirtW))
+            : u;
+          const sv = anchors.hasSkirtBounds
+            ? Math.max(0, Math.min(1, (by0 - anchors.skirtY) / anchors.skirtH))
+            : v;
+          const opts = this.skirtLayerOpts;
+          opts.isBackLayer = false;
+          opts.isSkirtPanel = false;
+          opts.isSkirtRibbon = false;
+          opts.strandLag = 0;
+          opts.physicsScale = pScale;
+          opts.localV = v;
+          evalSkirtClothDeltaInto(su, sv, this.skirtClothFrame, opts, this.warpOut);
           x += this.warpOut[0];
           y += this.warpOut[1];
           this.evalBodyPointInPlace(x, y, 1.05, true);
@@ -3568,26 +3631,21 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.CLOTH_SWAY: {
-          // Ride the EXACT unified 4x4 Bezier skirt cloth field so panels, trim,
-          // petticoats, apron, frills, and skirt badges stay 100% locked with zero sliding!
+          // Ride the unified non-clamped multi-wave cloth field across all skirt tiers so
+          // overskirts, petticoats, aprons, lace trim, and floor trains flow together without sliding.
           if (anchors.hasSkirtBounds) {
             const su = Math.max(0, Math.min(1, (bx0 - anchors.skirtX) / anchors.skirtW));
             const sv = Math.max(0, Math.min(1, (by0 - anchors.skirtY) / anchors.skirtH));
-            evalCubicWarpDeltaInto(su, sv, this.skirtWarpDx, this.skirtWarpDy, this.warpOut);
-            const panelMult = part.isSkirtPanel ? 1 + strandLag * 0.35 : 1.0;
-            x += this.warpOut[0] * panelMult * pScale;
-            y += this.warpOut[1] * pScale;
-            if (part.isBackLayer) {
-              const tailSpan = Math.max(1, b.y + b.h - (anchors.skirtY + anchors.skirtH));
-              const extraV = Math.max(0, (by0 - (anchors.skirtY + anchors.skirtH)) / tailSpan);
-              x += p.ParamSkirtSway * 14 * extraV * pScale;
-              y -= Math.abs(p.ParamSkirtSway) * 3.5 * extraV * pScale;
-            }
-            if (part.isSkirtRibbon) {
-              const tipPow = v * Math.sqrt(v);
-              x += p.ParamRibbonSway * 10 * tipPow * pScale;
-              y -= Math.abs(p.ParamRibbonSway) * 2.5 * tipPow * pScale;
-            }
+            const opts = this.skirtLayerOpts;
+            opts.isBackLayer = part.isBackLayer;
+            opts.isSkirtPanel = part.isSkirtPanel;
+            opts.isSkirtRibbon = part.isSkirtRibbon;
+            opts.strandLag = strandLag;
+            opts.physicsScale = pScale;
+            opts.localV = v;
+            evalSkirtClothDeltaInto(su, sv, this.skirtClothFrame, opts, this.warpOut);
+            x += this.warpOut[0];
+            y += this.warpOut[1];
           } else {
             const midW = Math.sin(v * Math.PI * 0.85);
             const tipPow = v * Math.sqrt(v);
@@ -3664,6 +3722,34 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.TAIL: {
+          if (tailSpine.bilateral) {
+            // Bilateral / wrap-around tail anchored at an interior sacrum root behind the pelvis:
+            // keep the core attachment zone welded (0px slip), and bend outward radially toward both tips.
+            const dx = x - tailSpine.rootX;
+            const dy = y - tailSpine.rootY;
+            const r = Math.hypot(dx, dy);
+            const rNorm = r / tailSpine.maxRadius;
+            const s = Math.max(0, Math.min(1, (rNorm - 0.16) / 0.84));
+            const sTip = s * s;
+            const invR = r > 1e-4 ? 1 / r : 0;
+            const ux = dx * invR;
+            const uy = dy * invR;
+            const travel = this.fTailTravelActive
+              ? Math.sin(s * Math.PI * 1.4 - timeSec * 2.1) *
+                (2.2 + Math.abs(p.ParamTailSway) * 4.5) *
+                sTip
+              : 0;
+            const tipWhip = ((-p.ParamTailSway * 16 + bx * 4.5) * sTip + travel) * pScale;
+            x += -uy * tipWhip;
+            y += ux * tipWhip - (breath - 0.5) * 3.2 * s * pScale;
+            const rotAngle =
+              (-p.ParamTailSway * 0.13 + bx * 0.04) * pScale * (0.35 * s + 0.65 * sTip);
+            this.rotate2DInPlace(x, y, tailSpine.rootX, tailSpine.rootY, rotAngle);
+            this.evalBodyPointInPlace(this.tmpX, this.tmpY, 0.98, true);
+            x = this.tmpX;
+            y = this.tmpY;
+            break;
+          }
           // Continuous 3-stage S-wave along the shared tail spine across base/mid_1/mid_2/fin_L/fin_R/glow
           // (exact continuity at every overlapping pixel — zero seam, zero glow drift!)
           const proj =
@@ -3697,18 +3783,11 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.ARM_LIMB: {
-          // All arm sub-parts (arm, puff, cuff, hand) share the exact shoulder pivot & armV!
+          // Articulated 3-link human arm (shoulder -> elbow -> wrist) with torso-roll gravity
+          // stabilization and 2-stage inertial forearm/wrist lag; hanging back-sleeves lock their
+          // top cuff to the exact upper-arm world angle while draping vertically below the elbow.
           const armParam = isLeftArm ? p.ParamArmL : p.ParamArmR;
-          const breathSwing = (breath - 0.5) * 0.048 * (isLeftArm ? -1 : 1);
-          const physicsSwing = -p.ParamSkirtSway * 0.058;
-          const manualSwing = armParam * 0.25 * (isLeftArm ? -1 : 1);
-          const armV = Math.max(0, Math.min(1, (by0 - armTopY) / armH));
-          const cuffWeight = Math.pow(armV, 1.65);
-          x += p.ParamRibbonSway * 9.5 * cuffWeight;
-
-          this.rotate2DInPlace(x, y, armShX, armShY, breathSwing + physicsSwing + manualSwing);
-          const armLocalX = this.tmpX - armShX;
-          const armLocalY = this.tmpY - armShY;
+          const armSideSign = isLeftArm ? 1 : -1;
 
           this.evalBodyPointInPlace(armShX, armShY, 1.0, true);
           const liveShX = this.tmpX;
@@ -3717,9 +3796,61 @@ export class Live2DWebGLRenderer {
           const shUw = shUwRaw < 0 ? 0 : shUwRaw > 1.05 ? 1.05 : shUwRaw;
           const shRollW = 0.32 + 0.68 * shUw;
           const shRoll = bzRad * 0.52 * (shRollW < 1 ? shRollW : 1) * (this.poseSpan ? BODY_ROLL_SWING : 1);
-          this.rotate2DInPlace(armLocalX, armLocalY, 0, 0, shRoll);
-          x = liveShX + this.tmpX;
-          y = liveShY + this.tmpY;
+
+          if (part.isHangingSleeve) {
+            const upperWorldAngle = resolveUpperArmWorldAngle(
+              shRoll,
+              armParam,
+              armSideSign,
+              breath,
+              p.ParamSkirtSway,
+              pScale
+            );
+            evalHangingSleeveInto(
+              bx0,
+              by0,
+              b,
+              armShX,
+              armShY,
+              upperWorldAngle - shRoll,
+              shRoll,
+              liveShX,
+              liveShY,
+              p.ParamSkirtSway,
+              p.ParamRibbonSway,
+              armParam,
+              armSideSign,
+              breath,
+              timeSec,
+              pScale,
+              this.warpOut
+            );
+            x = this.warpOut[0];
+            y = this.warpOut[1];
+            break;
+          }
+
+          evalArticulatedArmInto(
+            bx0,
+            by0,
+            armShX,
+            armShY,
+            armTopY,
+            armH,
+            armCenterX,
+            liveShX,
+            liveShY,
+            shRoll,
+            armParam,
+            armSideSign,
+            breath,
+            p.ParamSkirtSway,
+            p.ParamRibbonSway,
+            pScale,
+            this.warpOut
+          );
+          x = this.warpOut[0];
+          y = this.warpOut[1];
           break;
         }
         case PartRole.LOWER_BODY: {
