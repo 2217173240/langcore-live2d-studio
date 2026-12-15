@@ -140,10 +140,10 @@ export class Live2DPhysicsEngine {
       out.ParamBreath = Math.min(1, Math.max(0, wave * Math.min(1.4, config.breathAmp)));
     }
 
-    // 2. Optional emissive ear / headgear glow pulse
-    if (config.ledPulse) {
-      const pulse = 0.09 * Math.sin(this.elapsed * 2.55) + 0.03 * Math.sin(this.elapsed * 5.2);
-      out.ParamCatEarGlow = Math.max(0, Math.min(1.5, out.ParamCatEarGlow + pulse));
+    // 2. Optional emissive ear / headgear glow pulse (stays off when glow slider is at 0)
+    if (config.ledPulse && out.ParamCatEarGlow > 0.01) {
+      const pulse = 0.16 * Math.sin(this.elapsed * 2.4) + 0.06 * Math.sin(this.elapsed * 5.3);
+      out.ParamCatEarGlow = Math.max(0.05, Math.min(1.5, out.ParamCatEarGlow + pulse));
     }
 
     // 3. Natural Asymmetric Anime Auto-Blink (occasional double-blink!)

@@ -374,3 +374,46 @@ test('expression gateway normalizes sparse pack expression params onto neutral d
   const plainNeutral = resolveExpressionPreset('default', null);
   assert.equal(plainNeutral?.params.ParamAngleZ, undefined);
 });
+
+test('parseRigManifest parses declarative glowOverlay and glowPhase fields, updates contentHash, and enables ledGlow capability', () => {
+  const baseRig = createSyntheticRig();
+  const baseParsed = parseRigManifest(baseRig, 'synthetic');
+  assert.equal(baseParsed.capabilities.ledGlow, false);
+
+  const glowRig = createSyntheticRig();
+  glowRig.parts.push({
+    id: 'accessory_neon_overlay',
+    name: 'Neon Overlay',
+    nameZh: '霓虹灯层',
+    group: 'accessory',
+    src: './parts/accessory_neon_overlay.png',
+    zIndex: 60,
+    pivot: [512, 320],
+    bounds: { x: 420, y: 260, w: 184, h: 120 },
+    meshCols: 4,
+    meshRows: 4,
+    visible: true,
+    opacity: 1,
+    glowOverlay: true,
+    glowPhase: 0.55,
+  });
+
+  const glowParsed = parseRigManifest(glowRig, 'synthetic');
+  const overlay = glowParsed.parts.find((p) => p.id === 'accessory_neon_overlay');
+  assert.equal(overlay?.glowOverlay, true);
+  assert.equal(overlay?.glowPhase, 0.55);
+  assert.equal(glowParsed.capabilities.ledGlow, true);
+
+  const shiftedRig = structuredClone(glowRig);
+  shiftedRig.parts[shiftedRig.parts.length - 1].glowPhase = 1.15;
+  const shiftedParsed = parseRigManifest(shiftedRig, 'synthetic');
+  assert.notEqual(shiftedParsed.contentHash, glowParsed.contentHash);
+
+  const badOverlay = structuredClone(glowRig);
+  badOverlay.parts[badOverlay.parts.length - 1].glowOverlay = 'yes';
+  assert.throws(() => parseRigManifest(badOverlay, 'synthetic'), /Invalid glowOverlay/);
+
+  const badPhase = structuredClone(glowRig);
+  badPhase.parts[badPhase.parts.length - 1].glowPhase = 'fast';
+  assert.throws(() => parseRigManifest(badPhase, 'synthetic'), /Invalid numeric field "parts\[\d+\]\.glowPhase"/);
+});
