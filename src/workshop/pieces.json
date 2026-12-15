@@ -549,5 +549,53 @@
       "ja": "超てんちゃん＆あめちゃん・二形態（111 / 103レイヤー）",
       "ko": "초텐짱 & 아메 · 이중 형태 (111 / 103개 레이어)"
     }
+  },
+  {
+    "id": "bv1fwufziegz",
+    "platform": "bilibili",
+    "cover": "bv1fwufziegz.jpg",
+    "coverRatio": 1.77778,
+    "href": "https://www.bilibili.com/video/BV1fWUFziEGz/",
+    "author": "-聖園ミカOfficial-",
+    "date": "2026-12-15",
+    "title": {
+      "zh-CN": "星茶初梦 · 圣园未花",
+      "zh-TW": "星茶初夢 · 聖園未花",
+      "en": "Misono Mika · A Dream of Star Tea",
+      "ja": "星茶初夢・聖園ミカ",
+      "ko": "별빛 차의 첫 꿈 · 미소노 미카"
+    }
+  },
+  {
+    "id": "bv1vkukzve5y",
+    "platform": "bilibili",
+    "cover": "bv1vkukzve5y.jpg",
+    "coverRatio": 1.33333,
+    "href": "https://www.bilibili.com/video/BV1VKUKzVE5Y/",
+    "author": "异托思Sensrey",
+    "date": "2026-12-15",
+    "title": {
+      "zh-CN": "相关演示 · Codex Live2D 端到端直出",
+      "zh-TW": "相關演示 · Codex Live2D 端到端直出",
+      "en": "Related demo · End-to-end Live2D with Codex",
+      "ja": "関連デモ・Codex で Live2D 制作",
+      "ko": "관련 시연 · Codex로 Live2D 제작"
+    }
+  },
+  {
+    "id": "bv12oupz8eqv",
+    "platform": "bilibili",
+    "cover": "bv12oupz8eqv.jpg",
+    "coverRatio": 1.77778,
+    "href": "https://www.bilibili.com/video/BV12oUPz8Eqv/",
+    "author": "Hidcote",
+    "date": "2026-12-15",
+    "title": {
+      "zh-CN": "鲸鲸 · Q 版鲸鱼女仆（48 层）",
+      "zh-TW": "鯨鯨 · Q 版鯨魚女僕（48 層）",
+      "en": "Jingjing · Chibi whale maid (48 layers)",
+      "ja": "ジンジン・ミニクジラメイド（48レイヤー）",
+      "ko": "징징 · SD 고래 메이드 (48개 레이어)"
+    }
   }
 ]
