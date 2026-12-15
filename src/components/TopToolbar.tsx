@@ -4,6 +4,7 @@ import {
   Ellipsis,
   Compass,
   ArrowLeft,
+  Eye,
   Gem,
   Link2,
   Layers,
@@ -28,6 +29,7 @@ import { STAGE_COPY } from '../stage/stageI18n';
 import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
 import { OptionMenu, type MusicChoice } from './OptionMenu';
 import { SAR_CARD_COPY } from '../sarCard/sarCardI18n';
+import { useStudioExtras } from './studioI18nExtras';
 
 interface TopToolbarProps {
   activeCharacterId: CharacterId;
@@ -82,13 +84,24 @@ const MODE_ITEMS: Array<{ id: TrackingMode; icon: React.ReactNode }> = [
 interface DesktopModeCapsuleProps {
   trackingMode: TrackingMode;
   onChangeMode: (mode: TrackingMode) => void;
+  cursorEyesOnly?: boolean;
+  onToggleCursorEyesOnly?: () => void;
   faceDetected: boolean;
   gyroActive?: boolean;
 }
 
 export const DesktopModeCapsule: React.FC<DesktopModeCapsuleProps> = React.memo(
-  ({ trackingMode, onChangeMode, faceDetected, gyroActive = false }) => {
-    const { getModeLabel, t } = useI18n();
+  ({
+    trackingMode,
+    onChangeMode,
+    cursorEyesOnly = false,
+    onToggleCursorEyesOnly,
+    faceDetected,
+    gyroActive = false,
+  }) => {
+    const { getModeLabel, t, locale } = useI18n();
+    const extras = useStudioExtras(locale);
+    const eyesOnlyActive = trackingMode === 'cursor' && cursorEyesOnly;
     return (
       <nav
         aria-label={t.trackingMode}
@@ -126,6 +139,33 @@ export const DesktopModeCapsule: React.FC<DesktopModeCapsuleProps> = React.memo(
             </button>
           );
         })}
+        {onToggleCursorEyesOnly && (
+          <>
+            <span
+              aria-hidden="true"
+              className="w-px h-4 mx-0.5 shrink-0"
+              style={{ background: 'var(--md-sys-color-outline-variant)' }}
+            />
+            <button
+              type="button"
+              onClick={onToggleCursorEyesOnly}
+              aria-pressed={eyesOnlyActive}
+              aria-label={extras.cursorEyesOnly}
+              data-tooltip={extras.cursorEyesOnlyTitle}
+              className="md3-interactive relative flex items-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-medium cursor-pointer whitespace-nowrap"
+              style={{
+                background: eyesOnlyActive ? 'var(--md-sys-color-tertiary-container)' : 'transparent',
+                color: eyesOnlyActive
+                  ? 'var(--md-sys-color-on-tertiary-container)'
+                  : 'var(--md-sys-color-on-surface-variant)',
+                boxShadow: eyesOnlyActive ? 'var(--hig-shadow-sm)' : 'none',
+              }}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>{extras.cursorEyesOnly}</span>
+            </button>
+          </>
+        )}
       </nav>
     );
   },

@@ -75,6 +75,11 @@ import {
 } from './bridge/miniStagePip';
 import { Live2DPhysicsEngine } from './engine/physics';
 import { Live2DWebGLRenderer } from './engine/webglRenderer';
+import {
+  applyCursorGazeParams,
+  computeCursorGazeTargets,
+  stepCursorGaze,
+} from './engine/cursorGaze';
 import { AudioLipSyncAnalyzer, WebcamFaceTracker } from './engine/faceTracker';
 import { DeviceGyroTracker } from './engine/gyroTracker';
 import { IPhoneVtsTracker } from './engine/iphoneTracker';
@@ -568,6 +573,7 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [trackingMode, setTrackingMode] = useState<TrackingMode>(initialQueryRef.current.mode);
+  const [cursorEyesOnly, setCursorEyesOnly] = useState<boolean>(false);
   const [trackingSource, setTrackingSource] = useState<TrackingSource>(() => {
     let savedSource: string | null = null;
     try {
@@ -895,12 +901,21 @@ export function App() {
   const targetExprRef = useRef<Partial<ParamValues> | null>(null);
   const liveParamsRef = useLazyRef(createDefaultParams);
   const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const pointerClientRef = useRef<{ x: number; y: number; active: boolean }>({
+    x: 0,
+    y: 0,
+    active: false,
+  });
   useEffect(() => {
     regionFeedbackOpenRef.current = regionFeedbackOpen;
     // Face front while annotating, so the box lines up with the parts' rest positions.
-    if (regionFeedbackOpen) cursorTargetRef.current = { x: 0, y: 0 };
+    if (regionFeedbackOpen) {
+      pointerClientRef.current.active = false;
+      cursorTargetRef.current = { x: 0, y: 0 };
+    }
   }, [regionFeedbackOpen]);
   const cursorSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const cursorEyeSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const isDraggingRef = useRef(false);
   const dragStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
   const touchGestureRef = useRef<{
@@ -942,6 +957,8 @@ export function App() {
   mobileSheetRef.current = mobileSheet;
   const trackingModeRef = useRef(trackingMode);
   trackingModeRef.current = trackingMode;
+  const cursorEyesOnlyRef = useRef(cursorEyesOnly);
+  cursorEyesOnlyRef.current = cursorEyesOnly;
   const targetCharacterIdRef = useRef(targetCharacterId);
   targetCharacterIdRef.current = targetCharacterId;
   const trackingSourceRef = useRef(trackingSource);
@@ -1213,6 +1230,7 @@ export function App() {
         rigUrl: c.rigUrl,
       })),
       trackingMode,
+      cursorEyesOnly,
       activeExpressionId,
       trackingConfig,
       physicsConfig,
@@ -1224,6 +1242,7 @@ export function App() {
     }),
     [
       activeExpressionId,
+      cursorEyesOnly,
       locale,
       manualParamsRef,
       physicsConfig,
@@ -1329,6 +1348,7 @@ export function App() {
   }, [
     activeExpressionId,
     buildPetSyncState,
+    cursorEyesOnly,
     exprPartOverrides,
     partStates,
     petStatus.open,
@@ -1903,6 +1923,7 @@ export function App() {
       if (e.pointerType === 'touch') return;
       // While a feedback box is being drawn the model must hold still under it.
       if (regionFeedbackOpenRef.current) return;
+      pointerClientRef.current = { x: e.clientX, y: e.clientY, active: true };
       const nx = (e.clientX / window.innerWidth) * 2 - 1;
       const ny = -((e.clientY / window.innerHeight) * 2 - 1);
       cursorTargetRef.current = {
@@ -1963,6 +1984,7 @@ export function App() {
         setRenderOptions((p) => ({ ...p, zoom, panX, panY }));
       },
       setCursorTarget: (x: number, y: number) => {
+        pointerClientRef.current.active = false;
         cursorTargetRef.current = { x, y };
       },
     };
@@ -2159,22 +2181,15 @@ export function App() {
       let externalForce: PhysicsExternalForce | undefined;
 
       if (mode === 'cursor') {
-        const cAlpha = 1 - Math.exp(-8.5 * dt);
-        cursorSmoothRef.current.x = lerp(cursorSmoothRef.current.x, cursorTargetRef.current.x, cAlpha);
-        cursorSmoothRef.current.y = lerp(cursorSmoothRef.current.y, cursorTargetRef.current.y, cAlpha);
-        const cx = cursorSmoothRef.current.x;
-        const cy = cursorSmoothRef.current.y;
-
-        working.ParamAngleX = cx * 24;
-        working.ParamAngleY = cy * 18;
-        working.ParamAngleZ = cx * -7.5;
-        working.ParamBodyAngleX = cx * 9.5;
-        working.ParamBodyAngleY = cy * 4.5;
-        working.ParamBodyAngleZ = cx * -5.5;
-        working.ParamEyeBallX = cx * 0.88;
-        working.ParamEyeBallY = cy * 0.75;
-        working.ParamArmL = -cx * 0.14 + cy * 0.08;
-        working.ParamArmR = cx * 0.14 + cy * 0.08;
+        const ptr = pointerClientRef.current;
+        const targets = computeCursorGazeTargets({
+          cursorTarget: cursorTargetRef.current,
+          pointerClient: ptr.active ? { x: ptr.x, y: ptr.y } : null,
+          eyeAnchor: ptr.active ? (rendererRef.current?.getEyeGazeAnchor() ?? null) : null,
+          eyesOnly: cursorEyesOnlyRef.current,
+        });
+        stepCursorGaze(cursorEyeSmoothRef.current, cursorSmoothRef.current, targets, dt);
+        applyCursorGazeParams(working, cursorEyeSmoothRef.current, cursorSmoothRef.current);
       } else if (mode === 'gyro' && gyroTrackerRef.current.isRunning()) {
         const gyroSample = gyroTrackerRef.current.step(
           dt,
@@ -3129,6 +3144,18 @@ export function App() {
     ]
   );
 
+  const handleToggleCursorEyesOnly = useCallback(() => {
+    if (trackingModeRef.current !== 'cursor') {
+      handleChangeMode('cursor');
+      setCursorEyesOnly(true);
+      showToast(extras.toastEyesOnlyOn);
+      return;
+    }
+    const next = !cursorEyesOnlyRef.current;
+    setCursorEyesOnly(next);
+    showToast(next ? extras.toastEyesOnlyOn : extras.toastEyesOnlyOff);
+  }, [extras.toastEyesOnlyOff, extras.toastEyesOnlyOn, handleChangeMode, showToast]);
+
   const handleStartPrivacyTracking = useCallback(() => {
     handleChangeTrackingSource('webcam');
     applyTrackingConfigPatch({ privacyMode: true });
@@ -3566,6 +3593,7 @@ export function App() {
   ]);
 
   const handleMiniStageLookAt = useCallback((nx: number, ny: number) => {
+    pointerClientRef.current.active = false;
     cursorTargetRef.current = { x: nx, y: ny };
   }, []);
 
@@ -4844,6 +4872,7 @@ export function App() {
       g.startPanY = renderOptionsRef.current.panY;
 
       if (trackingModeRef.current === 'cursor') {
+        pointerClientRef.current = { x: touch.clientX, y: touch.clientY, active: true };
         const nx = (touch.clientX / window.innerWidth) * 2 - 1;
         const ny = -((touch.clientY / window.innerHeight) * 2 - 1);
         cursorTargetRef.current = {
@@ -4871,6 +4900,7 @@ export function App() {
       const touch = e.touches[0];
       if (Math.hypot(touch.clientX - g.startX, touch.clientY - g.startY) > 12) g.lastTapTime = 0;
       if (trackingModeRef.current === 'cursor') {
+        pointerClientRef.current = { x: touch.clientX, y: touch.clientY, active: true };
         const nx = (touch.clientX / window.innerWidth) * 2 - 1;
         const ny = -((touch.clientY / window.innerHeight) * 2 - 1);
         cursorTargetRef.current = {
@@ -5122,6 +5152,9 @@ export function App() {
       } else if (lower === 'w') {
         e.preventDefault();
         setRenderOptions((p) => ({ ...p, showMeshWireframe: !p.showMeshWireframe }));
+      } else if (lower === 'e') {
+        e.preventDefault();
+        handleToggleCursorEyesOnly();
       } else if (lower === 'd') {
         e.preventDefault();
         handleToggleTheme();
@@ -5165,6 +5198,7 @@ export function App() {
     handleSelectCharacter,
     handleSelectExpression,
     handleToggleChrome,
+    handleToggleCursorEyesOnly,
     handleToggleInspector,
     handleToggleOutfitAccessories,
     handleToggleTheme,
@@ -5357,6 +5391,8 @@ export function App() {
           onChangeSheet={setMobileSheet}
           trackingMode={trackingMode}
           onChangeMode={handleChangeMode}
+          cursorEyesOnly={cursorEyesOnly}
+          onToggleCursorEyesOnly={handleToggleCursorEyesOnly}
           gyroActive={gyroActive}
           onResetView={handleResetView}
           onOpenTools={handleOpenTools}
@@ -5823,6 +5859,8 @@ export function App() {
           <DesktopModeCapsule
             trackingMode={trackingMode}
             onChangeMode={handleChangeMode}
+            cursorEyesOnly={cursorEyesOnly}
+            onToggleCursorEyesOnly={handleToggleCursorEyesOnly}
             faceDetected={telemetry.faceDetected}
             gyroActive={gyroActive}
           />

@@ -33,6 +33,11 @@ import {
 } from './types/petBridge';
 import { Live2DPhysicsEngine } from './engine/physics';
 import { Live2DWebGLRenderer } from './engine/webglRenderer';
+import {
+  applyCursorGazeParams,
+  computeCursorGazeTargets,
+  stepCursorGaze,
+} from './engine/cursorGaze';
 import { AudioLipSyncAnalyzer, WebcamFaceTracker } from './engine/faceTracker';
 import { AgentDriverEngine } from './engine/agentDriver';
 import { PetBridgeSocket } from './bridge/petBridgeClient';
@@ -156,6 +161,7 @@ export function PetApp() {
   const manualParamsRef = useRef<ParamValues>(createDefaultParams());
   const targetParamsRef = useRef<ParamValues | null>(null);
   const trackingModeRef = useRef<TrackingMode>('cursor');
+  const cursorEyesOnlyRef = useRef<boolean>(false);
   const trackingConfigRef = useRef<FaceTrackingConfig>(DEFAULT_TRACKING_CONFIG);
   const physicsConfigRef = useRef<PhysicsConfig>(DEFAULT_PHYSICS);
   const petRenderOptionsRef = useRef<RenderOptions>({ ...PET_RENDER_OPTIONS });
@@ -167,6 +173,7 @@ export function PetApp() {
   const remoteFrameRef = useRef<PetLiveFrame | null>(null);
   const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const cursorSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const cursorEyeSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const webcamActiveRef = useRef(false);
   webcamActiveRef.current = webcamActive;
@@ -477,6 +484,9 @@ export function PetApp() {
       if (state.trackingMode) {
         trackingModeRef.current = state.trackingMode;
         setTrackingMode(state.trackingMode);
+      }
+      if (typeof state.cursorEyesOnly === 'boolean') {
+        cursorEyesOnlyRef.current = state.cursorEyesOnly;
       }
       if (state.trackingConfig) {
         trackingConfigRef.current = mergeTrackingConfig(
@@ -946,30 +956,14 @@ export function PetApp() {
             talkGate * 0.6
           );
         } else if (mode !== 'manual') {
-          const cAlpha = 1 - Math.exp(-8.5 * dt);
-          cursorSmoothRef.current.x = lerp(
-            cursorSmoothRef.current.x,
-            cursorTargetRef.current.x,
-            cAlpha
-          );
-          cursorSmoothRef.current.y = lerp(
-            cursorSmoothRef.current.y,
-            cursorTargetRef.current.y,
-            cAlpha
-          );
-          const cx = cursorSmoothRef.current.x;
-          const cy = cursorSmoothRef.current.y;
-
-          working.ParamAngleX = cx * 24;
-          working.ParamAngleY = cy * 18;
-          working.ParamAngleZ = cx * -7.5;
-          working.ParamBodyAngleX = cx * 9.5;
-          working.ParamBodyAngleY = cy * 4.5;
-          working.ParamBodyAngleZ = cx * -5.5;
-          working.ParamEyeBallX = cx * 0.88;
-          working.ParamEyeBallY = cy * 0.75;
-          working.ParamArmL = -cx * 0.14 + cy * 0.08;
-          working.ParamArmR = cx * 0.14 + cy * 0.08;
+          const targets = computeCursorGazeTargets({
+            cursorTarget: cursorTargetRef.current,
+            pointerClient: null,
+            eyeAnchor: null,
+            eyesOnly: cursorEyesOnlyRef.current,
+          });
+          stepCursorGaze(cursorEyeSmoothRef.current, cursorSmoothRef.current, targets, dt);
+          applyCursorGazeParams(working, cursorEyeSmoothRef.current, cursorSmoothRef.current);
         }
       }
 
