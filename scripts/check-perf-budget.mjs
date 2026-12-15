@@ -61,6 +61,20 @@ function isLexicallyWithinDir(parentAbs, childAbs) {
   return rel.length > 0 && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
+function resolvePublicRelativePath(publicDir, rawPath) {
+  const normalized = String(rawPath).replaceAll('\\', '/');
+  const stripped = normalized.replace(/^(?:\.\/)+/, '').replace(/^\/+/, '');
+  const rawSegments = stripped.split('/');
+  if (rawSegments.some((seg) => seg === '..')) {
+    return null;
+  }
+  const segments = rawSegments.filter((seg) => seg.length > 0 && seg !== '.');
+  if (segments.length === 0) {
+    return null;
+  }
+  return path.resolve(publicDir, ...segments);
+}
+
 function isContainedInPublicDir(publicDirAbs, publicDirReal, targetAbs) {
   if (!isLexicallyWithinDir(publicDirAbs, targetAbs)) {
     return false;
@@ -161,13 +175,16 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
     }
 
     const assetBaseRel = String(pack.assetBase || `./characters/${id}`)
-      .replace(/^\.\//, '')
+      .replaceAll('\\', '/')
+      .replace(/^(?:\.\/)+/, '')
+      .replace(/^\/+/, '')
       .replace(/\/+$/, '');
     const rigFile = typeof pack.rig === 'string' && pack.rig.length > 0 ? pack.rig : 'rig.json';
-    const rigPath = path.resolve(publicDir, assetBaseRel, rigFile);
-    const rigRelPath = path.relative(rootDir, rigPath).replaceAll('\\', '/');
+    const rawRigRel = `${assetBaseRel}/${rigFile}`;
+    const rigPath = resolvePublicRelativePath(publicDir, rawRigRel);
+    const rigRelPath = rigPath ? path.relative(rootDir, rigPath).replaceAll('\\', '/') : rawRigRel;
 
-    if (!isContainedInPublicDir(publicDir, publicDirReal, rigPath)) {
+    if (!rigPath || !isContainedInPublicDir(publicDir, publicDirReal, rigPath)) {
       errors.push({
         code: 'RIG_PATH_OUTSIDE_PUBLIC',
         packId: id,
@@ -237,8 +254,8 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
       if (seenSrc.has(cleanSrc)) continue;
       seenSrc.add(cleanSrc);
 
-      const assetPath = path.resolve(publicDir, cleanSrc.replace(/^\.\//, ''));
-      if (!isContainedInPublicDir(publicDir, publicDirReal, assetPath)) {
+      const assetPath = resolvePublicRelativePath(publicDir, cleanSrc);
+      if (!assetPath || !isContainedInPublicDir(publicDir, publicDirReal, assetPath)) {
         errors.push({
           code: 'PART_PATH_OUTSIDE_PUBLIC',
           packId: id,

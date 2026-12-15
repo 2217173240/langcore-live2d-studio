@@ -200,6 +200,8 @@ export interface ParsedRigManifest {
   };
   readonly headRange?: RigHeadRangeConfig;
   readonly jawMesh?: RigJawMeshConfig;
+  /** Opt-in: lets dedicated `mouth_tongue_out` blep over a closed mouth without forcing `ParamMouthOpenY` open. */
+  readonly mouthBlepClosed?: boolean;
   readonly schema: 2;
   readonly packId: CharacterId;
   readonly contentHash: string;

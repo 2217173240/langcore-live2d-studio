@@ -82,25 +82,31 @@ export function computeTonguePoutDamping(tongueOut: number): number {
 }
 
 /** Raises `mouthOpenY` to at least the subtle tongue-out mouth floor without reducing wider openings. */
-export function coupleMouthOpenWithTongueOut(mouthOpenY: number, tongueOut: number): number {
+export function coupleMouthOpenWithTongueOut(
+  mouthOpenY: number,
+  tongueOut: number,
+  allowClosedBlep = false
+): number {
   const base = Number.isFinite(mouthOpenY) ? clamp(mouthOpenY, 0, 1) : 0;
+  if (allowClosedBlep) return base;
   const floor = computeTongueMouthOpenFloor(tongueOut);
   return floor > 0 ? Math.max(base, floor) : base;
 }
 
 /**
  * Opacity for dedicated unclipped `mouth_tongue_out*` artwork.
- * Strictly `0` when `tongueOut <= TONGUE_PROTRUDE_MIN` or `openAlpha <= 0` so it never draws
- * over a closed mouth line.
+ * Strictly `0` when `tongueOut <= TONGUE_PROTRUDE_MIN`, or when `openAlpha <= 0` unless
+ * `allowClosedBlep` is opted in so it never draws over a closed mouth line by default.
  */
 export function computeTongueOutPartOpacity(
   baseOpacity: number,
   tongueOut: number,
-  openAlpha: number
+  openAlpha: number,
+  allowClosedBlep = false
 ): number {
   const base = Number.isFinite(baseOpacity) ? clamp(baseOpacity, 0, 1) : 0;
   const t = Number.isFinite(tongueOut) ? clamp(tongueOut, 0, 1) : 0;
-  const open = Number.isFinite(openAlpha) ? clamp(openAlpha, 0, 1) : 0;
+  const open = allowClosedBlep ? 1 : Number.isFinite(openAlpha) ? clamp(openAlpha, 0, 1) : 0;
   if (base <= 0 || t <= TONGUE_PROTRUDE_MIN || open <= 0) return 0;
   return base * smoothstep01(TONGUE_PROTRUDE_MIN, 0.28, t) * open;
 }

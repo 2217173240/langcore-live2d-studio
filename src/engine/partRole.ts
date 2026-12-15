@@ -121,7 +121,7 @@ export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group' | 'at
 
   // 0. Declarative interactive props (prop_*)
   if (id.startsWith('prop_')) {
-    if (id.includes('hat') || id.includes('helmet')) {
+    if (/(?:^|_)hat(?:_|$)/.test(id) || /(?:^|_)helmet(?:_|$)/.test(id)) {
       return { role: PartRole.PROP_HEAD, sideSign: 0, isExactId: true };
     }
     if (id.includes('hand') || LEGACY_PROP_HAND_TOKENS.some((tok) => id.includes(tok))) {

@@ -49,9 +49,9 @@ import {
   applyTongueProtrusionDeltaInto,
   computeInnerTongueOpacity,
   computeTongueFallbackPassOpacity,
-  computeTongueMouthOpenFloor,
   computeTongueOutPartOpacity,
   computeTonguePoutDamping,
+  coupleMouthOpenWithTongueOut,
   createTonguePassPlan,
   deformTongueVertexInto,
   hasDrawnMouthCavityPart,
@@ -218,9 +218,41 @@ interface CachedRigEntry {
   mouthTongueParts: LoadedPart[];
   mouthTongueOutParts: LoadedPart[];
   mouthPoutParts: LoadedPart[];
+  gripParts: LoadedPart[];
   hasIndependentPupilsL: boolean;
   hasIndependentPupilsR: boolean;
   anchors: UnifiedRigAnchors;
+}
+
+/**
+ * Orders gripped parts topologically (target before dependent) so acyclic multi-hop chains
+ * `A -> B -> C` evaluate `B` against `A` before `C` samples `B`'s post-grip live mesh.
+ */
+function sortGrippedPartsTopologically(
+  parts: readonly LoadedPart[],
+  partMap: ReadonlyMap<string, LoadedPart>
+): LoadedPart[] {
+  const ordered: LoadedPart[] = [];
+  const state = new Map<string, 1 | 2>();
+  const visit = (part: LoadedPart): void => {
+    const id = part.meta.id;
+    if (state.get(id) !== undefined) return;
+    state.set(id, 1);
+    const targetId = part.meta.grip?.part;
+    if (targetId) {
+      const target = partMap.get(targetId);
+      if (target?.meta.grip) {
+        visit(target);
+      }
+    }
+    state.set(id, 2);
+    ordered.push(part);
+  };
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (part.meta.grip) visit(part);
+  }
+  return ordered;
 }
 
 function getLoadedPartBaseZ(part: LoadedPart): number {
@@ -281,6 +313,7 @@ export class Live2DWebGLRenderer {
   private hasIndependentPupilsR = false;
   private parts: LoadedPart[] = [];
   private partMap = new Map<string, LoadedPart>();
+  private gripParts: LoadedPart[] = [];
   private allBangsParts: LoadedPart[] = [];
   private exactBangsPart: LoadedPart | null = null;
   private readonly frameBangsPlan: BangsPassPlan = createBangsPassPlan();
@@ -349,6 +382,7 @@ export class Live2DWebGLRenderer {
   private readonly skull = new SkullSurface();
   private skullRole = PartRole.FACE_BASE as PartRole;
   private poseSpan = 0;
+  private hairGravitySpan = 0;
   private shoulderLift = 0;
   private shoulderSlope = 0;
   private fHead9AxisActive = false;
@@ -402,6 +436,7 @@ export class Live2DWebGLRenderer {
   private fMouthX = 0;
   private fMouthTongueOut = 0;
   private fHasVisibleDedicatedTongueOut = false;
+  private fAllowClosedBlep = false;
   private fHasDrawnMouthCavity = false;
   private fMouthPress = 0;
   private fMouthShrug = 0;
@@ -521,6 +556,7 @@ export class Live2DWebGLRenderer {
     this.rigCache = [];
     this.parts = [];
     this.partMap.clear();
+    this.gripParts = [];
     this.allBangsParts = [];
     this.exactBangsPart = null;
     this.lashThroughParts = [];
@@ -541,6 +577,7 @@ export class Live2DWebGLRenderer {
     this.mouthPoutParts = [];
     this.fMouthTongueOut = 0;
     this.fHasVisibleDedicatedTongueOut = false;
+    this.fAllowClosedBlep = false;
     this.fHasDrawnMouthCavity = false;
     this.lastParamsValid = false;
     this.anchors = null;
@@ -690,6 +727,7 @@ export class Live2DWebGLRenderer {
     this.hasIndependentPupilsR = entry.hasIndependentPupilsR;
     this.parts = entry.parts;
     this.partMap = entry.partMap;
+    this.gripParts = entry.gripParts;
     this.allBangsParts = entry.allBangsParts;
     this.exactBangsPart = entry.exactBangsPart;
     this.lashThroughParts = entry.lashThroughParts;
@@ -1073,6 +1111,7 @@ export class Live2DWebGLRenderer {
     );
     const mouthTongueOutParts = newParts.filter((p) => p.role === PartRole.MOUTH_TONGUE_OUT);
     const mouthPoutParts = newParts.filter((p) => p.role === PartRole.MOUTH_POUT);
+    const gripParts = sortGrippedPartsTopologically(newParts, newPartMap);
     const hasIndependentPupilsL = newParts.some(
       (p) => p.role === PartRole.EYE_PUPIL && p.sideSign > 0
     );
@@ -1107,6 +1146,7 @@ export class Live2DWebGLRenderer {
       mouthTongueParts,
       mouthTongueOutParts,
       mouthPoutParts,
+      gripParts,
       hasIndependentPupilsL,
       hasIndependentPupilsR,
       anchors,
@@ -1650,10 +1690,10 @@ export class Live2DWebGLRenderer {
   }
 
   private relaxHairInPlace(restY: number): void {
-    if (!this.poseSpan) return;
+    if (!this.hairGravitySpan) return;
     // Long lengths hang down; the portion attached to the skull stays rigid.
     const below = Math.max(0, restY - this.fNeckBase0Y);
-    const weight = Math.min(1, below / (2 * this.poseSpan));
+    const weight = Math.min(1, below / (2 * this.hairGravitySpan));
     this.tmpX += below * this.fSinHeadRoll * weight * 0.58;
     this.tmpY += below * (1 - this.fCosHeadRoll) * weight * 0.58;
   }
@@ -1784,11 +1824,16 @@ export class Live2DWebGLRenderer {
       this.fUpperSpan
     );
 
+    const eyeDist = Math.hypot(
+      manifest.eyeRCenter[0] - manifest.eyeLCenter[0],
+      manifest.eyeRCenter[1] - manifest.eyeLCenter[1]
+    );
     this.poseSpan = manifest.faceTurn
-      ? Math.max(40, Math.min(120, Math.hypot(
-          manifest.eyeLCenter[0] - manifest.eyeRCenter[0],
-          manifest.eyeLCenter[1] - manifest.eyeRCenter[1])))
+      ? Math.max(40, Math.min(120, eyeDist))
       : 0;
+    this.hairGravitySpan = manifest.faceTurn
+      ? this.poseSpan
+      : Math.max(40, Number.isFinite(eyeDist) ? eyeDist : 40);
     // Leave room for tracking sources that already drive the body channels.
     this.neckJoin = manifest.faceTurn?.neckJoin;
     const skullAx = this.fAx * this.fHead9AxisParallaxScale;
@@ -1850,8 +1895,13 @@ export class Live2DWebGLRenderer {
     this.fMouthTongueOut = Number.isFinite(p.ParamMouthTongueOut)
       ? Math.max(0, Math.min(1, p.ParamMouthTongueOut))
       : 0;
-    const tongueMouthFloor = computeTongueMouthOpenFloor(this.fMouthTongueOut);
-    this.fMouthOpen = Math.max(Math.max(0, Math.min(1, p.ParamMouthOpenY)), tongueMouthFloor);
+    this.fHasVisibleDedicatedTongueOut = hasVisibleDedicatedTongueOutPart(this.mouthTongueOutParts);
+    this.fAllowClosedBlep = manifest.mouthBlepClosed === true && this.fHasVisibleDedicatedTongueOut;
+    this.fMouthOpen = coupleMouthOpenWithTongueOut(
+      p.ParamMouthOpenY,
+      this.fMouthTongueOut,
+      this.fAllowClosedBlep
+    );
     this.fMouthForm = Math.max(-1, Math.min(1, p.ParamMouthForm));
     this.fMouthFunnel = Math.max(0, Math.min(1, p.ParamMouthFunnel));
     this.fMouthPucker = Math.max(0, Math.min(1, p.ParamMouthPucker));
@@ -1872,7 +1922,6 @@ export class Live2DWebGLRenderer {
       ? Math.max(0, Math.min(1, p.ParamNoseSneer))
       : 0;
     this.fCheekPuff = Math.max(0, Math.min(1, p.ParamCheekPuff));
-    this.fHasVisibleDedicatedTongueOut = hasVisibleDedicatedTongueOutPart(this.mouthTongueOutParts);
 
     this.fSmileClosedL = this.fSmileL > 0.76 && this.fOpenL < 0.45 ? (this.fSmileL - 0.76) / 0.24 : 0;
     this.fSmileClosedR = this.fSmileR > 0.76 && this.fOpenR < 0.45 ? (this.fSmileR - 0.76) / 0.24 : 0;
@@ -1895,9 +1944,10 @@ export class Live2DWebGLRenderer {
       ? smoothstep01(0.10, 0.16, this.fMouthOpen)
       : smoothstep01(0.03, 0.14, this.fMouthOpen);
     this.fOpenAlpha = openT;
-    const tongueClosedFade = this.fHasVisibleDedicatedTongueOut
-      ? 1 - smoothstep01(0.15, 0.45, this.fMouthTongueOut)
-      : 1;
+    const tongueClosedFade =
+      this.fHasVisibleDedicatedTongueOut && !this.fAllowClosedBlep
+        ? 1 - smoothstep01(0.15, 0.45, this.fMouthTongueOut)
+        : 1;
     this.fClosedMouthAlpha = (1 - openT) * tongueClosedFade;
     const poutDriver = Math.max(this.fMouthPucker, this.fMouthFunnel);
     this.fSingleTopoMouth = !hasVisibleMouthPout;
@@ -2052,8 +2102,8 @@ export class Live2DWebGLRenderer {
    * of the target part now is (e.g. a hand holding up a skirt follows the skirt sway).
    */
   private applyGripBindings(): void {
-    for (let i = 0; i < this.parts.length; i++) {
-      const part = this.parts[i];
+    for (let i = 0; i < this.gripParts.length; i++) {
+      const part = this.gripParts[i];
       const grip = part.meta.grip;
       if (!grip || !part.meta.visible) continue;
       const target = this.partMap.get(grip.part);
@@ -2189,7 +2239,8 @@ export class Live2DWebGLRenderer {
       opacity = computeTongueOutPartOpacity(
         part.meta.opacity,
         this.fMouthTongueOut,
-        this.fOpenAlpha
+        this.fOpenAlpha,
+        this.fAllowClosedBlep
       );
     } else if (role === PartRole.MOUTH_TEETH) {
       opacity *=
@@ -2209,7 +2260,10 @@ export class Live2DWebGLRenderer {
       ledGlow = Math.max(0, (g - 0.35) * 1.1 + shimmer);
     } else if (role === PartRole.CAT_EAR) {
       const hasPairedGlow = Boolean(this.partMap.get(`${part.meta.id}_glow`)?.isGlowOverlay);
-      ledGlow = hasPairedGlow ? 0 : Math.max(0, (p.ParamCatEarGlow - 0.45) * 0.95);
+      ledGlow =
+        part.meta.glowOverlay === false || hasPairedGlow
+          ? 0
+          : Math.max(0, (p.ParamCatEarGlow - 0.45) * 0.95);
     }
     if (role === PartRole.BUTTERFLY) {
       sparkleBoost = 0.25 + (smileL + smileR) * 0.2 + Math.abs(p.ParamCatEarBounce) * 0.35;
@@ -2743,7 +2797,7 @@ export class Live2DWebGLRenderer {
             sideSign * (breath * 5.5 + Math.abs(p.ParamHairBack2) * 8.0) * tipW * pScale;
           x += sway1 * midW + sway2 * tipW + outwardBreath;
           y -= Math.abs(sway2) * 0.14 * tipW;
-          const gravityCounterRoll = useMultiTwin ? -this.fAzRad * 0.42 * tipW * pScale : 0;
+          const gravityCounterRoll = -this.fAzRad * 0.42 * tipW * pScale;
           this.rotate2DInPlace(
             x,
             y,
@@ -2753,6 +2807,7 @@ export class Live2DWebGLRenderer {
           );
           const parallaxX = -0.34 + axParallax * sideSign * 0.08 + part.hashPhase * 0.03;
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, parallaxX, -0.22, 0.045);
+          this.relaxHairInPlace(by0);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -4146,6 +4201,7 @@ export class Live2DWebGLRenderer {
     this.rigCache = [];
     this.parts = [];
     this.partMap.clear();
+    this.gripParts = [];
     this.allBangsParts = [];
     this.exactBangsPart = null;
     this.lashThroughParts = [];
@@ -4166,6 +4222,7 @@ export class Live2DWebGLRenderer {
     this.mouthPoutParts = [];
     this.fMouthTongueOut = 0;
     this.fHasVisibleDedicatedTongueOut = false;
+    this.fAllowClosedBlep = false;
     this.fHasDrawnMouthCavity = false;
     this.lastParamsValid = false;
     this.anchors = null;
