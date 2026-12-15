@@ -757,6 +757,8 @@ interface LoadedPart {
   isNeckSubPart: boolean;
   isIrisGlow: boolean;
   isTailGlow: boolean;
+  isGlowOverlay: boolean;
+  glowPhase: number;
   isSkirtPanel: boolean;
   isSkirtRibbon: boolean;
   isBackLayer: boolean;
@@ -976,11 +978,13 @@ void main() {
   if (u_ledGlow > 0.001 || u_sparkleBoost > 0.001 || u_cheekBlush > 0.001) {
     vec3 rgb = clamp(c.rgb / c.a, 0.0, 1.0);
 
-    // Optional emissive ear/headgear cyan/neon-lime LED glow
+    // Optional emissive ear/headgear cyan / magenta / neon-lime LED glow
     if (u_ledGlow > 0.001) {
-      float cyanMask = smoothstep(0.34, 0.85, rgb.b) * smoothstep(0.24, 0.75, rgb.g);
-      float limeMask = smoothstep(0.42, 0.85, rgb.g) * (1.0 - smoothstep(0.35, 0.75, rgb.r * 0.5));
-      rgb += vec3(0.08, 0.30, 0.45) * cyanMask * u_ledGlow * 0.7;
+      float cyanMask = smoothstep(0.32, 0.85, rgb.b) * smoothstep(0.24, 0.78, rgb.g);
+      float magentaMask = smoothstep(0.42, 0.90, rgb.r) * smoothstep(0.42, 0.90, rgb.b) * (1.0 - smoothstep(0.35, 0.82, rgb.g));
+      float limeMask = smoothstep(0.42, 0.85, rgb.g) * (1.0 - smoothstep(0.35, 0.75, rgb.r * 0.5)) * (1.0 - smoothstep(0.45, 0.85, rgb.b));
+      rgb += vec3(0.08, 0.36, 0.54) * cyanMask * u_ledGlow * 0.85;
+      rgb += vec3(0.50, 0.12, 0.48) * magentaMask * u_ledGlow * 0.85;
       rgb += vec3(0.20, 0.46, 0.09) * limeMask * u_ledGlow * 0.7;
       rgb = min(rgb, vec3(1.0));
     }
@@ -2016,6 +2020,8 @@ export class Live2DWebGLRenderer {
           isNeckSubPart: meta.id.includes('neck'),
           isIrisGlow: meta.id.includes('iris_glow'),
           isTailGlow: classified.role === PartRole.TAIL && meta.id.includes('glow'),
+          isGlowOverlay: meta.glowOverlay === true,
+          glowPhase: meta.glowPhase ?? 0,
           isSkirtPanel: meta.id.startsWith('skirt_panel_'),
           isSkirtRibbon: meta.id.startsWith('skirt_ribbon_'),
           isBackLayer: meta.id.endsWith('_back'),
@@ -3165,9 +3171,16 @@ export class Live2DWebGLRenderer {
       opacity *= Math.max(0.15, this.fOpenAlpha) * computeMouthPressOpacityScale(mouthPress);
     }
 
-    // Only `PartRole.CAT_EAR` triggers LED glow (`PartRole.HEAD_FIN` stays untinted).
-    if (role === PartRole.CAT_EAR) {
-      ledGlow = Math.max(0, (p.ParamCatEarGlow - 0.45) * 0.95);
+    // Declarative emissive overlay parts crossfade smoothly with ParamCatEarGlow;
+    // otherwise legacy `PartRole.CAT_EAR` triggers LED glow (`PartRole.HEAD_FIN` stays untinted).
+    if (part.isGlowOverlay) {
+      const g = Math.max(0, p.ParamCatEarGlow);
+      const shimmer = g > 0.12 ? 0.07 * Math.sin(timeSec * 3.1 + part.glowPhase) : 0;
+      opacity *= Math.max(0, Math.min(1, g + shimmer * 0.5));
+      ledGlow = Math.max(0, (g - 0.35) * 1.1 + shimmer);
+    } else if (role === PartRole.CAT_EAR) {
+      const hasPairedGlow = Boolean(this.partMap.get(`${part.meta.id}_glow`)?.isGlowOverlay);
+      ledGlow = hasPairedGlow ? 0 : Math.max(0, (p.ParamCatEarGlow - 0.45) * 0.95);
     }
     if (role === PartRole.BUTTERFLY) {
       sparkleBoost = 0.25 + (smileL + smileR) * 0.2 + Math.abs(p.ParamCatEarBounce) * 0.35;

@@ -131,6 +131,10 @@ export interface Live2DPartMeta {
   attach?: PropAttachAnchor;
   /** Set false on covered-eye lashes/brows so they do not draw over bangs in the anime through-bangs pass. */
   overBangs?: boolean;
+  /** Marks a paired emissive overlay part that crossfades in with ParamCatEarGlow (0 = off, >0 = lit). */
+  glowOverlay?: boolean;
+  /** Optional phase offset in radians for breathing shimmer on a glowOverlay part (defaults to 0). */
+  glowPhase?: number;
 }
 
 export interface PartGrip {

@@ -507,6 +507,7 @@ export function deriveRigCapabilities(
   let headFins = false;
   let starryEyes = false;
   let hasPartHead9Axis = false;
+  let hasGlowOverlay = false;
 
   for (const p of parts) {
     const id = p.id;
@@ -515,10 +516,11 @@ export function deriveRigCapabilities(
     if (id.startsWith('head_fin')) headFins = true;
     if (id.endsWith('_starry')) starryEyes = true;
     if (p.angleOpacity || p.zShiftByAngleX) hasPartHead9Axis = true;
+    if (p.glowOverlay) hasGlowOverlay = true;
   }
 
   return {
-    ledGlow: catEars,
+    ledGlow: catEars || hasGlowOverlay,
     tail,
     headFins,
     catEars,
@@ -824,6 +826,18 @@ export function parseRigManifest(
         meta.overBangs = false;
       }
     }
+    if (entry.glowOverlay !== undefined) {
+      if (typeof entry.glowOverlay !== 'boolean') {
+        throw new Error(`Invalid glowOverlay on part "${id}": expected boolean`);
+      }
+      if (entry.glowOverlay) {
+        meta.glowOverlay = true;
+      }
+    }
+    if (entry.glowPhase !== undefined) {
+      const glowPhase = asNumber(entry.glowPhase, `parts[${idx}].glowPhase`);
+      meta.glowPhase = glowPhase;
+    }
     return meta;
   });
 
@@ -877,7 +891,7 @@ export function parseRigManifest(
     parts
       .map(
         (p) =>
-          `${p.id}:${p.group}:${p.zIndex}:${p.bounds.x},${p.bounds.y},${p.bounds.w},${p.bounds.h}:${p.pivot[0].toFixed(1)},${p.pivot[1].toFixed(1)}:${p.meshCols}x${p.meshRows}:${p.src}:${p.clipBy ?? ''}${p.grip ? `:${p.grip.part}@${p.grip.at.join(',')}` : ''}${p.angleOpacity ? `:ao(${fingerprintPartAngleOpacity(p.angleOpacity)})` : ''}${p.zShiftByAngleX ? `:zs(${p.zShiftByAngleX.neg},${p.zShiftByAngleX.pos},${p.zShiftByAngleX.threshold})` : ''}${p.physicsScale !== undefined ? `:ps(${p.physicsScale})` : ''}${p.attach ? `:att(${p.attach})` : ''}${p.overBangs === false ? ':ob(0)' : ''}`
+          `${p.id}:${p.group}:${p.zIndex}:${p.bounds.x},${p.bounds.y},${p.bounds.w},${p.bounds.h}:${p.pivot[0].toFixed(1)},${p.pivot[1].toFixed(1)}:${p.meshCols}x${p.meshRows}:${p.src}:${p.clipBy ?? ''}${p.grip ? `:${p.grip.part}@${p.grip.at.join(',')}` : ''}${p.angleOpacity ? `:ao(${fingerprintPartAngleOpacity(p.angleOpacity)})` : ''}${p.zShiftByAngleX ? `:zs(${p.zShiftByAngleX.neg},${p.zShiftByAngleX.pos},${p.zShiftByAngleX.threshold})` : ''}${p.physicsScale !== undefined ? `:ps(${p.physicsScale})` : ''}${p.attach ? `:att(${p.attach})` : ''}${p.overBangs === false ? ':ob(0)' : ''}${p.glowOverlay ? ':go(1)' : ''}${p.glowPhase !== undefined ? `:gp(${p.glowPhase})` : ''}`
       )
       .join('|'),
   ].join('#');
