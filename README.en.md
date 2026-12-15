@@ -15,6 +15,8 @@ Try face tracking and lip sync with LangCore, then save a favorite pose as a hol
 
 **[Open LangCore Studio](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[Quick Start](#start-here)　·　[Character gallery](#characters)　·　[Community Workshop](#showcase)
 
+**[QQ group · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)** ([QR code](./docs/qq-group.png))　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
+
 <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="./docs/preview.png" width="100%" alt="LangCore Live2D Studio"></a>
 
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`

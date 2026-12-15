@@ -1,16 +1,18 @@
 import { Download, Search, SquareDashedMousePointer } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
+import { QQLogoIcon, DISCORD_URL, DiscordLogoIcon, BILIBILI_URL, BilibiliLogoIcon, X_POST_URL, XLogoIcon } from './BrandLinkWithGuide';
 
 interface Props {
   onSource: () => void;
   onSearch: () => void;
+  onOpenGroup: () => void;
   onFeedback?: () => void;
   feedbackLabel: string;
   feedbackOpen: boolean;
   feedbackCount: number;
 }
 
-export function StudioQuickActions({ onSource, onSearch, onFeedback, feedbackLabel, feedbackOpen, feedbackCount }: Props) {
+export function StudioQuickActions({ onSource, onSearch, onOpenGroup, onFeedback, feedbackLabel, feedbackOpen, feedbackCount }: Props) {
   const { t } = useI18n();
   const apple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
   return (
@@ -22,6 +24,19 @@ export function StudioQuickActions({ onSource, onSearch, onFeedback, feedbackLab
         <span>{t.commandPalette}</span>
         <kbd className="studio-kbd">{apple ? '⌘K' : 'Ctrl+K'}</kbd>
       </button>
+      <button type="button" className="md3-interactive" onClick={onOpenGroup}
+        aria-haspopup="dialog" aria-label={t.qqSupportTitle} data-tooltip={t.qqTooltip}>
+        <QQLogoIcon className="size-4" /><span className="quick-qq">{t.qqLabel}</span>
+      </button>
+      {([
+        [DISCORD_URL, t.discordTooltip, DiscordLogoIcon],
+        [BILIBILI_URL, t.biliTooltip, BilibiliLogoIcon],
+        [X_POST_URL, t.xPostTooltip, XLogoIcon],
+      ] as const).map(([href, label, Icon]) => (
+        <a key={href} href={href} target="_blank" rel="noopener noreferrer"
+          className={`quick-social md3-interactive${href === DISCORD_URL ? '' : ' quick-social-wide'}`}
+          aria-label={label} data-tooltip={label}><Icon /></a>
+      ))}
       <button type="button" className="md3-interactive" disabled={!onFeedback}
         aria-pressed={feedbackOpen} onClick={onFeedback} aria-label={feedbackLabel}
         data-tooltip={onFeedback ? t.feedbackGuide : t.feedbackUnavailable}>

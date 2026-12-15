@@ -4,6 +4,7 @@ import { getOrCreatePresenceId } from '../bridge/presenceId';
 
 export const X_POST_URL = 'https://x.com/misakagogogo/status/2130546112713179347';
 export const BILIBILI_URL = 'https://www.bilibili.com/video/BV1vgCez2Ekv/';
+export const QQ_GROUP_URL = 'https://qm.qq.com/q/y1q9qcWsQa';
 export const DISCORD_URL = 'https://discord.gg/8xuhXXWG8';
 export const GITHUB_REPO_URL = 'https://github.com/Misakago/langcore-live2d-studio';
 
@@ -88,6 +89,14 @@ export const XLogoIcon: React.FC<{ className?: string }> = ({ className }) => (
   <BrandIcon
     className={className}
     path="M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z"
+  />
+);
+
+export const QQLogoIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <BrandIcon
+    className={className}
+    color="#12B7F5"
+    path="M21.395 15.035a40 40 0 0 0-.803-2.264l-1.079-2.695c.001-.032.014-.562.014-.836C19.526 4.632 17.351 0 12 0S4.474 4.632 4.474 9.241c0 .274.013.804.014.836l-1.08 2.695a39 39 0 0 0-.802 2.264c-1.021 3.283-.69 4.643-.438 4.673.54.065 2.103-2.472 2.103-2.472 0 1.469.756 3.387 2.394 4.771-.612.188-1.363.479-1.845.835-.434.32-.379.646-.301.778.343.578 5.883.369 7.482.189 1.6.18 7.14.389 7.483-.189.078-.132.132-.458-.301-.778-.483-.356-1.233-.646-1.846-.836 1.637-1.384 2.393-3.302 2.393-4.771 0 0 1.563 2.537 2.103 2.472.251-.03.581-1.39-.438-4.673"
   />
 );
 

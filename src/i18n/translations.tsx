@@ -318,6 +318,14 @@ export interface TranslationDict {
   sourceZip: string;
   sourceReadme: string;
   sourceZipHint: string;
+  qqSupportTitle: string;
+  qqGuide: string;
+  qqJoin: string;
+  qqCopy: string;
+  qqCopied: string;
+  qqManual: string;
+  qqLabel: string;
+  qqTooltip: string;
   discordLabel: string;
   discordTooltip: string;
   githubTooltip: string;
@@ -688,6 +696,14 @@ const ZH_CN: TranslationDict = {
   sourceZip: '源码',
   sourceReadme: '源码说明（纯文本）· 语核酱素材须署名，禁止商用',
   sourceZipHint: '下载源码 ZIP，仅含语核酱。角色素材须署名，禁止商用',
+  qqSupportTitle: '加入 QQ 交流群',
+  qqGuide: '用 QQ 扫码或点击下方按钮加群。打不开时，复制群号，在 QQ 里搜索群聊。',
+  qqJoin: '打开 QQ 加群',
+  qqCopy: '复制群号',
+  qqCopied: '已复制群号，可粘贴到 QQ 搜索。',
+  qqManual: '已选中群号，长按或用快捷键复制。',
+  qqLabel: 'QQ 群',
+  qqTooltip: '加入 langcore-live2d-studio 交流群',
   discordLabel: 'Discord',
   discordTooltip: '加入 Discord',
   githubTooltip: '查看 GitHub 开源仓库',
@@ -1122,6 +1138,14 @@ const ZH_TW: TranslationDict = {
   sourceZip: '原始碼',
   sourceReadme: '原始碼說明（純文字）· 語核醬素材須署名，禁止商用',
   sourceZipHint: '下載原始碼 ZIP，僅含語核醬。角色素材須署名，禁止商用',
+  qqSupportTitle: '加入 QQ 交流群',
+  qqGuide: '用 QQ 掃碼或點擊下方按鈕加群。無法開啟時，複製群號，在 QQ 搜尋群組。',
+  qqJoin: '開啟 QQ 加群',
+  qqCopy: '複製群號',
+  qqCopied: '已複製群號，可貼到 QQ 搜尋。',
+  qqManual: '已選取群號，長按或用快速鍵複製。',
+  qqLabel: 'QQ 群',
+  qqTooltip: '加入 langcore-live2d-studio 交流群',
   discordLabel: 'Discord',
   discordTooltip: '加入 Discord',
   githubTooltip: '查看 GitHub 開源倉庫',
@@ -1556,6 +1580,14 @@ const EN: TranslationDict = {
   sourceZip: 'Source',
   sourceReadme: 'Source README (text) · LangCore assets require credit and are non-commercial only',
   sourceZipHint: 'Download source ZIP · LangCore only · Credit required, non-commercial assets',
+  qqSupportTitle: 'Join the QQ group',
+  qqGuide: 'Scan with QQ or open the invite. If it doesn’t open, copy the number and search for the group in QQ.',
+  qqJoin: 'Open invite in QQ',
+  qqCopy: 'Copy group number',
+  qqCopied: 'Number copied. Paste it into QQ search.',
+  qqManual: 'Number selected. Long press or use the copy shortcut.',
+  qqLabel: 'QQ group',
+  qqTooltip: 'Join the langcore-live2d-studio QQ group',
   discordLabel: 'Discord',
   discordTooltip: 'Join the Discord server',
   githubTooltip: 'View GitHub Repository',
@@ -1990,6 +2022,14 @@ const JA: TranslationDict = {
   sourceZip: 'ソース',
   sourceReadme: 'ソースの説明（テキスト）· 語核ちゃんの素材は要クレジット・商用利用禁止',
   sourceZipHint: 'ソース ZIP（語核ちゃんのみ）素材は要クレジット・商用利用禁止',
+  qqSupportTitle: 'QQ グループに参加',
+  qqGuide: 'QQ でコードを読み取るか、招待を開いてください。開けない場合は番号をコピーして QQ でグループを検索できます。',
+  qqJoin: 'QQ で招待を開く',
+  qqCopy: 'グループ番号をコピー',
+  qqCopied: '番号をコピーしました。QQ の検索欄に貼り付けてください。',
+  qqManual: '選択した番号を長押しするか、ショートカットでコピーしてください。',
+  qqLabel: 'QQ 群',
+  qqTooltip: 'langcore-live2d-studio の QQ グループに参加',
   discordLabel: 'Discord',
   discordTooltip: 'Discord サーバーに参加',
   githubTooltip: 'GitHub リポジトリを見る',
@@ -2424,6 +2464,14 @@ const KO: TranslationDict = {
   sourceZip: '소스',
   sourceReadme: '소스 안내 (텍스트) · 랑코어 소재 출처 표기 필수, 상업적 이용 금지',
   sourceZipHint: '소스 ZIP 다운로드 (랑코어만 포함) · 캐릭터 소재는 출처 표기 필수, 상업적 이용 금지',
+  qqSupportTitle: 'QQ 그룹 참여',
+  qqGuide: 'QQ에서 코드를 스캔하거나 초대를 여세요. 열리지 않으면 번호를 복사해 QQ에서 그룹을 검색하세요.',
+  qqJoin: 'QQ에서 초대 열기',
+  qqCopy: '그룹 번호 복사',
+  qqCopied: '번호를 복사했어요. QQ 검색창에 붙여 넣으세요.',
+  qqManual: '선택된 번호를 길게 누르거나 단축키로 복사하세요.',
+  qqLabel: 'QQ 그룹',
+  qqTooltip: 'langcore-live2d-studio QQ 그룹 참여',
   discordLabel: 'Discord',
   discordTooltip: 'Discord 서버 참여',
   githubTooltip: 'GitHub 저장소 보기',

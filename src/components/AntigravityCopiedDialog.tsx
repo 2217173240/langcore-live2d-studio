@@ -10,7 +10,7 @@ import {
   WORKSHOP_DIALOG,
   WORKSHOP_URL,
 } from '../workshop/antigravityPrompt';
-import { DISCORD_URL, DiscordLogoIcon } from './BrandLinkWithGuide';
+import { QQ_GROUP_URL, QQLogoIcon, DISCORD_URL, DiscordLogoIcon } from './BrandLinkWithGuide';
 
 const HELP_CTA: Record<Locale, string> = {
   'zh-CN': '到 Discord 交流 / 求助',
@@ -104,7 +104,11 @@ export const AntigravityCopiedDialog: React.FC<AntigravityCopiedDialogProps> = (
           <p className="mt-2 text-[12px] font-medium leading-normal">{CAPSULE_TERMS[locale]}</p>
         )}
       </div>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <a href={QQ_GROUP_URL} target="_blank" rel="noopener noreferrer" aria-label={t.qqSupportTitle}
+          className="md3-interactive inline-flex items-center gap-1.5 min-h-11 px-3 rounded-full text-xs bg-[var(--md-sys-color-surface-container-high)]">
+          <QQLogoIcon />{t.qqLabel}
+        </a>
         <a
           href={DISCORD_URL}
           target="_blank"

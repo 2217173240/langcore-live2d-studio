@@ -15,6 +15,8 @@
 
 **[打开语核酱公益站](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[快速开始](#start-here)　·　[角色胶囊](#characters)　·　[创意工坊](#showcase)
 
+**[QQ 交流群 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)** ([群二维码](./docs/qq-group.png))　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[B 站](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
+
 <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="./docs/preview.png" width="100%" alt="LangCore Live2D Studio"></a>
 
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`

@@ -129,7 +129,7 @@ import { CUBISM_EXPORT_COPY } from './export/cubismPrompt';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal';
 import { REGION_FEEDBACK_COPY, RegionFeedback } from './components/RegionFeedback';
 import { StudioQuickActions } from './components/StudioQuickActions';
-import { SourceNotice, StudioTools, ShareFallback } from './components/StudioTools';
+import { QQGroupDialog, SourceNotice, StudioTools, ShareFallback } from './components/StudioTools';
 import { StudioTour, TourInvite, TOUR_DONE_KEY } from './components/StudioTour';
 import { filterParamDefinitionsForCapabilities } from './components/studioPanelModel';
 import { useStudioExtras } from './components/studioI18nExtras';
@@ -544,6 +544,8 @@ export function App() {
   const [sourceOpen, setSourceOpen] = useState(() =>
     Boolean(import.meta.env.VITE_SOURCE_ZIP) && new URLSearchParams(window.location.search).get('download') === 'source'
   );
+  const [groupOpen, setGroupOpen] = useState(false);
+  const handleOpenGroup = useCallback(() => setGroupOpen(true), []);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [manualShare, setManualShare] = useState<{ url: string; title: string; note?: string } | null>(null);
   const handleOpenTools = useCallback(() => {
@@ -843,6 +845,7 @@ export function App() {
     setRegionFeedbackOpen(false);
     setMobileSheet(null);
     setToolsOpen(false);
+    setGroupOpen(false);
   }, []);
   const handleExitHoloCard = useCallback(() => {
     modeTransitionSeqRef.current++;
@@ -5284,6 +5287,7 @@ export function App() {
     <StudioQuickActions
       onSource={() => setSourceOpen(true)}
       onSearch={handleOpenCommandPalette}
+      onOpenGroup={handleOpenGroup}
       onFeedback={canGiveFeedback ? (regionFeedbackOpen ? closeRegionFeedback : openFeedback) : undefined}
       feedbackLabel={REGION_FEEDBACK_COPY[locale].button}
       feedbackOpen={regionFeedbackOpen}
@@ -6235,6 +6239,7 @@ export function App() {
         </>
       )}
 
+      {groupOpen && !isObsMode && <QQGroupDialog onClose={() => setGroupOpen(false)} />}
       {sourceOpen && !isObsMode && <SourceNotice onClose={() => setSourceOpen(false)} />}
       {toolsOpen && !isObsMode && (
         <StudioTools
@@ -6257,6 +6262,7 @@ export function App() {
       {/* Command Palette (⌘K / Ctrl+K) */}
       {!isObsMode && commandPaletteOpen && (
         <CommandPalette
+          onOpenGroup={handleOpenGroup}
           capabilities={capabilities}
           onOpenEditor={handleOpenEditor}
           onClose={handleCloseCommandPalette}

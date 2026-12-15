@@ -1,8 +1,8 @@
-import { selectCopyField } from '../utils/clipboard';
-import { type ReactNode } from 'react';
+import { copyTextToClipboard, selectCopyField } from '../utils/clipboard';
+import { useRef, useState, type ReactNode } from 'react';
 import { useModalDialog } from '../hooks/useModalDialog';
 import {
-  Camera, ChevronDown, CircleHelp, Download, ExternalLink, EyeOff, Grid3X3, Layers, Link2,
+  Check, Copy, Camera, ChevronDown, CircleHelp, Download, ExternalLink, EyeOff, Grid3X3, Layers, Link2,
   Moon, Music2, Ribbon, Sun, Upload, Users, X,
 } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
@@ -14,7 +14,7 @@ import { Md3BackdropSelect } from './Md3BackdropSelect';
 import type { MusicChoice } from './OptionMenu';
 import {
   BilibiliLogoIcon, BILIBILI_URL, DiscordLogoIcon, DISCORD_URL, GitHubLogoIcon,
-  GITHUB_REPO_URL, XLogoIcon, X_POST_URL,
+  GITHUB_REPO_URL, QQ_GROUP_URL, QQLogoIcon, XLogoIcon, X_POST_URL,
 } from './BrandLinkWithGuide';
 
 
@@ -79,6 +79,50 @@ export function ShareFallback({ url, title, note, onClose }: { url: string; titl
   );
 }
 
+// The single-character source ZIP omits community artwork.
+const qqGroupImage = import.meta.glob<string>('../../docs/qq-group.png', {
+  eager: true, import: 'default',
+})['../../docs/qq-group.png'];
+
+const QQ_GROUP_NUMBER = '1137322972';
+
+export function QQGroupDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n();
+  const [result, setResult] = useState<'copied' | 'manual' | null>(null);
+  const number = useRef<HTMLTextAreaElement>(null);
+  const copy = async () => {
+    if (await copyTextToClipboard(QQ_GROUP_NUMBER)) {
+      setResult('copied');
+    } else if (number.current) {
+      number.current.focus();
+      selectCopyField({ currentTarget: number.current });
+      setResult('manual');
+    }
+  };
+  return (
+    <Panel title={t.qqSupportTitle} onClose={onClose}>
+      <div className={qqGroupImage ? 'qq-invite' : 'text-center'}>
+        {qqGroupImage && <img src={qqGroupImage} alt={t.qqTooltip} width="1068" height="1472" />}
+        <div className="flex flex-col gap-2.5">
+          {qqGroupImage && <p className="text-[13px] leading-relaxed">{t.qqGuide}</p>}
+          <textarea ref={number} rows={1} readOnly value={QQ_GROUP_NUMBER} aria-label={t.qqLabel}
+            onFocus={selectCopyField} onClick={selectCopyField}
+            className="w-full resize-none select-text text-center text-xl font-mono-num font-semibold tracking-wide" />
+          <a className="md3-interactive" href={QQ_GROUP_URL} target="_blank" rel="noopener noreferrer">
+            {t.qqJoin}<ExternalLink size={15} />
+          </a>
+          <button type="button" className="md3-interactive" onClick={() => void copy()}>
+            {result === 'copied' ? <Check size={16} /> : <Copy size={16} />}{t.qqCopy}
+          </button>
+          <p role="status" className="text-xs text-[var(--md-sys-color-primary)]">
+            {result === 'copied' ? t.qqCopied : result === 'manual' ? t.qqManual : ''}
+          </p>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
 export function StudioTools(p: Props) {
   const { locale, t, getBgLabel } = useI18n();
   const run = (action: () => void) => {
@@ -86,6 +130,7 @@ export function StudioTools(p: Props) {
     action();
   };
   const sources = [
+    [QQ_GROUP_URL, t.qqLabel, t.qqTooltip, <QQLogoIcon />],
     [GITHUB_REPO_URL, 'GitHub', t.githubTooltip, <GitHubLogoIcon />],
     [BILIBILI_URL, 'Bilibili', t.biliTooltip, <BilibiliLogoIcon />],
     [X_POST_URL, 'X', t.xPostTooltip, <XLogoIcon />],
