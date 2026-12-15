@@ -1849,14 +1849,16 @@ export function App() {
           }
         }
         if (signal?.aborted) return false;
-        showToast(`${pkg.name} (${pkg.repo.spec})`);
+        if (!isObsMode) {
+          showToast(`${pkg.name} (${pkg.repo.spec})`);
+        }
         return true;
       } catch (err) {
         if (signal?.aborted) return false;
         const valid = !!parseGitHubRepoSpec(rawSpec);
         if (opts?.fromPanel) {
           setPackageError({ spec: rawSpec, detail: valid ? String(err) : undefined });
-        } else {
+        } else if (!isObsMode) {
           showToast(valid ? messagesRef.current.repoFailed : messagesRef.current.repoInvalid);
         }
         return false;
