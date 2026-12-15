@@ -29,6 +29,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
+  '.webp': 'image/webp',
 };
 
 /** Strict directory containment check (immune to sibling prefix collisions). */
@@ -306,10 +307,11 @@ export function createTextureViewerServer({
         const parts = drawPlan.map((entry) => {
           const rel = String(entry.src || '').replace(/^\.\//, '');
           const full = path.resolve(publicDir, rel);
-          const stats = isInsideDir(publicDir, full) && fs.existsSync(full)
+          const canSavePng = path.extname(full).toLowerCase() === '.png';
+          const stats = canSavePng && isInsideDir(publicDir, full) && fs.existsSync(full)
             ? { ...readPngStats(full), relPath: rel }
             : null;
-          return { ...entry, stats };
+          return { ...entry, stats, canSavePng };
         });
         sendJson(res, 200, {
           pack: { id: pack.id, name: pack.name, assetBaseRel: pack.assetBaseRel },
@@ -329,6 +331,10 @@ export function createTextureViewerServer({
         const rig = JSON.parse(fs.readFileSync(pack.rigPath, 'utf-8'));
         const { full } = resolveMouthPartFile(rig, partId);
 
+        if (path.extname(full).toLowerCase() !== '.png') {
+          sendJson(res, 415, { error: 'Preview only. Saving a PNG would change the texture format.' });
+          return;
+        }
         const pngBuf = await readBody(req);
         const validation = validatePngBuffer(pngBuf);
         if (!validation.ok) {

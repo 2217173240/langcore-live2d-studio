@@ -574,7 +574,11 @@ function renderPartList() {
 function renderMetaAndControls() {
   const p = getSelectedPart();
   const staged = p ? staging.get(p.id) : null;
-  document.getElementById('savePartBtn').disabled = !staged;
+  for (const id of ['savePartBtn', 'bannerSaveBtn']) {
+    const button = document.getElementById(id);
+    button.disabled = !staged || !p?.canSavePng;
+    button.title = p && !p.canSavePng ? 'Preview only. Download the PNG separately to preserve the original format.' : '';
+  }
   document.getElementById('discardPartBtn').disabled = !staged;
   document.getElementById('compareWrap').style.display = staged ? 'inline-flex' : 'none';
   document.getElementById('stagedBanner').classList.toggle('show', Boolean(staged));

@@ -261,6 +261,23 @@ test('server: mouth-only scope, bad-PNG safety, hi-res save preserving rig.json 
     });
     assert.equal(csrfRes.status, 403);
 
+    // A mixed-format rig must remain viewable without overwriting WebP with PNG bytes.
+    const webp = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
+    const webpPath = path.join(fx.partsDir, 'mouth_pout.webp');
+    fs.writeFileSync(webpPath, webp);
+    rigAfter.parts.find(p => p.id === 'mouth_pout').src = './model/parts/mouth_pout.webp';
+    fs.writeFileSync(fx.rigPath, JSON.stringify(rigAfter));
+    const mixed = await (await fetch(`${base}/api/mouth?char=demo`)).json();
+    assert.equal(mixed.parts.find(p => p.id === 'mouth_pout').canSavePng, false);
+    assert.equal(mixed.parts.find(p => p.id === 'mouth_teeth').canSavePng, true);
+    const preview = await fetch(`${base}/assets/model/parts/mouth_pout.webp`);
+    assert.equal(preview.headers.get('content-type'), 'image/webp');
+    const overwrite = await fetch(`${base}/api/save-part?char=demo&part=mouth_pout`, {
+      method: 'POST', body: hiResPng,
+    });
+    assert.equal(overwrite.status, 415);
+    assert.deepEqual(fs.readFileSync(webpPath), webp);
+
     // Security: asset path traversal blocked with 404
     const travRes = await fetch(`${base}/assets/..%2F..%2Fpackage.json`);
     assert.equal(travRes.status, 404);
