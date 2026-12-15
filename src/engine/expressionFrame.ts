@@ -104,18 +104,21 @@ export function deformExpressionMouthPoint(
     ? Math.max(0.45, 0.92 + mouthForm * 0.22 - mouthPucker * 0.36 - press * 0.14)
     : pout
       ? Math.max(0.42, 0.72 + mouthFunnel * 0.4 - mouthPucker * 0.2 - press * 0.14)
-      : Math.max(0.42, mouthScaleX);
+      : Math.max(0.45, mouthScaleX);
   const height = closed
     ? 1 - press * 0.42
     : pout
       ? (0.52 + mouthOpen * 0.68 + mouthFunnel * 0.16) * (1 - press * 0.30)
-      : mouthScaleY;
+      : mouthScaleY * (1 - mouthFunnel * 0.18);
+  const cornerArc = evalBezierPath1D(u, 1, 0, 0, 1);
   const lift = pout
     ? 0
-    : mouthForm * evalBezierPath1D(u, 1, 0, 0, 1) * (closed ? 3.2 * (1 - press * 0.35) : 2.3);
+    : mouthForm * cornerArc * (closed ? 3.2 * (1 - press * 0.35) : 2.3);
+  const poutRound =
+    !closed && !pout ? Math.max(mouthFunnel, mouthPucker) * cornerArc * 4.2 : 0;
   const tongue = role === PartRole.MOUTH_TONGUE ? 1.3 * mouthOpen * mouthOpen : 0;
   let offsetX = mouthShiftX;
-  let offsetY = tongue - lift - mouthX * (u - 0.5) * 4.8;
+  let offsetY = tongue - lift + poutRound - mouthX * (u - 0.5) * 4.8;
 
   if (isFallbackTongue) {
     const t = clamp01(tongueOut);
