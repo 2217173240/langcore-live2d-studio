@@ -65,14 +65,6 @@ export function sourceArchive(): Plugin {
         entries[prefix + path] = readFileSync(path);
       }
       entries[prefix + 'README.txt'] = Buffer.from(instructions);
-      // The compact edition uses the bundled portrait instead of separate app icons.
-      entries[prefix + 'index.html'] = Buffer.from(readFileSync('index.html', 'utf8')
-        .replace('./apple-touch-icon.png', './model/avatar.png')
-        .replace('./icon-192.png', './model/avatar.png')
-        .replaceAll('icon-512.png', 'model/avatar.png'));
-      const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8'));
-      manifest.icons = [{ src: './model/avatar.png', type: 'image/png' }];
-      entries[prefix + 'public/manifest.webmanifest'] = Buffer.from(JSON.stringify(manifest, null, 2));
       source = zipSync(entries, { level: 6, mtime: new Date(2020, 0, 1) });
       if (source.length > 25 * 1024 * 1024) throw new Error('Source ZIP exceeds 25 MiB');
       const version = createHash('sha256').update(source).digest('hex').slice(0, 12);

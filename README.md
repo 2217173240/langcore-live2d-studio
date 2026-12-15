@@ -7,13 +7,11 @@
   <a href="./docs/README.ko.md">한국어</a>
 </p>
 
-<a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="./public/icon-192.png" width="76" alt="LangCore Live2D Studio"></a>
-
 # LangCore Live2D Studio
 
 打开语核酱的互动工作台，试试眨眼、转头和口型同步，再把喜欢的瞬间做成全息卡。
 
-**[打开语核酱公益站](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[快速开始](#start-here)　·　[角色胶囊](#characters)　·　[创意工坊](#showcase)
+**[打开语核酱公益站](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[国内站](https://live2d.misakamikoto.tech/)**　·　[快速开始](#start-here)　·　[角色胶囊](#characters)　·　[创意工坊](#showcase)
 
 **[QQ 交流群 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)** ([群二维码](./docs/qq-group.png))　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[B 站](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
 
@@ -221,7 +219,7 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
 </p>
 <p align="center">
   <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./docs/workshop/liuzi226308-ai.jpg" alt="四角色精选包 · @liuzi226308-ai" width="39.20%" /></a>
-  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./docs/workshop/layer-study-48.svg" alt="绫濑沙季 · 48 层拆件记录 · @zhuiyingzi" width="24.93%" /></a>
+  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./docs/workshop/saki-wireframe.jpg" alt="绫濑沙季 · 48 层拆件记录 · @zhuiyingzi" width="24.93%" /></a>
   <a href="https://t.bilibili.com/1280860815074787381"><img src="./docs/workshop/marisa1130-elysia.jpg" alt="爱莉希雅 · 42 层 · marisa1130" width="15.84%" /></a>
   <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./docs/workshop/sutiessss-whale.jpg" alt="小鲸鱼 · 50 个部件 · @SUTIESSSS" width="14.03%" /></a>
 </p>

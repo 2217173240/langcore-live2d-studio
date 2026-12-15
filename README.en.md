@@ -7,13 +7,11 @@
   <a href="./docs/README.ko.md">한국어</a>
 </p>
 
-<a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="./public/icon-192.png" width="76" alt="LangCore Live2D Studio"></a>
-
 # LangCore Live2D Studio
 
 Try face tracking and lip sync with LangCore, then save a favorite pose as a holographic card.
 
-**[Open LangCore Studio](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[Quick Start](#start-here)　·　[Character gallery](#characters)　·　[Community Workshop](#showcase)
+**[Open LangCore Studio](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[Mainland China site](https://live2d.misakamikoto.tech/)**　·　[Quick Start](#start-here)　·　[Character gallery](#characters)　·　[Community Workshop](#showcase)
 
 **[QQ group · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)** ([QR code](./docs/qq-group.png))　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
 
@@ -207,7 +205,7 @@ Select a cover to open the original work. Expand the list below for creator cred
 </p>
 <p align="center">
   <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./docs/workshop/liuzi226308-ai.jpg" alt="4-Character Pack · @liuzi226308-ai" width="39.20%" /></a>
-  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./docs/workshop/layer-study-48.svg" alt="Saki Ayase · 48-layer study · @zhuiyingzi" width="24.93%" /></a>
+  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./docs/workshop/saki-wireframe.jpg" alt="Saki Ayase · 48-layer study · @zhuiyingzi" width="24.93%" /></a>
   <a href="https://t.bilibili.com/1280860815074787381"><img src="./docs/workshop/marisa1130-elysia.jpg" alt="Elysia · 42 Layers · marisa1130" width="15.84%" /></a>
   <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./docs/workshop/sutiessss-whale.jpg" alt="Little Whale · 50 Parts · @SUTIESSSS" width="14.03%" /></a>
 </p>
