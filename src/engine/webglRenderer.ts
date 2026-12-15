@@ -713,9 +713,13 @@ interface UnifiedRigAnchors {
   hasHeadFinL: boolean;
   headFinLRootX: number;
   headFinLRootY: number;
+  headFinLSpan: number;
+  headFinLPScale: number;
   hasHeadFinR: boolean;
   headFinRRootX: number;
   headFinRRootY: number;
+  headFinRSpan: number;
+  headFinRPScale: number;
   hasHeaddressBase: boolean;
   headdressRootX: number;
   headdressRootY: number;
@@ -766,6 +770,8 @@ interface LoadedPart {
   hashPhase: number; // [-1, 1] deterministic phase offset for multi-strand hair/panels
   rootX: number; // Resolved canvas-pixel pivot X
   rootY: number; // Resolved canvas-pixel pivot Y
+  maxRootDist: number; // Max radial distance from pivot to part corners (cantilever tuft / ear flex)
+  tuftRotSign: number; // +1 for upward-pointing tufts, -1 for downward-pointing tufts (+sway -> +X tip arc)
   texture: WebGLTexture;
   vertexBuffer: WebGLBuffer;
   uvBuffer: WebGLBuffer;
@@ -1372,9 +1378,25 @@ function computeUnifiedAnchors(
     hasHeadFinL: Boolean(finL),
     headFinLRootX: finL ? finL.rootX : 0,
     headFinLRootY: finL ? finL.rootY : 0,
+    headFinLSpan: finL ? Math.max(40, ...parts.filter((p) => p.role === PartRole.HEAD_FIN && p.sideSign >= 0).map((p) => {
+      const b = p.meta.bounds;
+      return Math.max(
+        Math.hypot(b.x - finL.rootX, Math.max(0, finL.rootY - b.y)),
+        Math.hypot(b.x + b.w - finL.rootX, Math.max(0, finL.rootY - b.y))
+      );
+    })) : 120,
+    headFinLPScale: finL?.meta.physicsScale ?? 1,
     hasHeadFinR: Boolean(finR),
     headFinRRootX: finR ? finR.rootX : 0,
     headFinRRootY: finR ? finR.rootY : 0,
+    headFinRSpan: finR ? Math.max(40, ...parts.filter((p) => p.role === PartRole.HEAD_FIN && p.sideSign < 0).map((p) => {
+      const b = p.meta.bounds;
+      return Math.max(
+        Math.hypot(b.x - finR.rootX, Math.max(0, finR.rootY - b.y)),
+        Math.hypot(b.x + b.w - finR.rootX, Math.max(0, finR.rootY - b.y))
+      );
+    })) : 120,
+    headFinRPScale: finR?.meta.physicsScale ?? 1,
     hasHeaddressBase: Boolean(headdressBase),
     headdressRootX: headdressBase ? headdressBase.rootX : 0,
     headdressRootY: headdressBase ? headdressBase.rootY : 0,
@@ -2057,6 +2079,14 @@ export class Live2DWebGLRenderer {
           hashPhase: classified.isExactId ? 0 : hashIdToPhase(meta.id),
           rootX,
           rootY,
+          maxRootDist: Math.max(
+            12,
+            Math.hypot(meta.bounds.x - rootX, meta.bounds.y - rootY),
+            Math.hypot(meta.bounds.x + meta.bounds.w - rootX, meta.bounds.y - rootY),
+            Math.hypot(meta.bounds.x - rootX, meta.bounds.y + meta.bounds.h - rootY),
+            Math.hypot(meta.bounds.x + meta.bounds.w - rootX, meta.bounds.y + meta.bounds.h - rootY)
+          ),
+          tuftRotSign: meta.bounds.y + meta.bounds.h * 0.5 <= rootY ? 1 : -1,
           texture: tex,
           vertexBuffer,
           uvBuffer,
@@ -3347,6 +3377,7 @@ export class Live2DWebGLRenderer {
     const boxCy = b.y + b.h * 0.5;
     const strandLag = part.hashPhase * 0.14;
     const pScale = part.meta.physicsScale ?? 1;
+    const isTuft = part.meta.hairMode === 'tuft';
     const tailSpine = anchors.tailSpine;
 
     // Precompute unified shoulder/fin/headdress/hair parent anchors for zero-seam sub-parts
@@ -3826,13 +3857,28 @@ export class Live2DWebGLRenderer {
         case PartRole.CAT_EAR:
         case PartRole.HEAD_FIN: {
           const sideSign = isLeftPart ? 1 : -1;
+          const earScale = role === PartRole.HEAD_FIN
+            ? (isLeftPart ? anchors.headFinLPScale : anchors.headFinRPScale)
+            : 1;
           const perk =
-            ((smileL + smileR) * 0.5 * 0.12 + p.ParamCatEarBounce * 0.17) * sideSign;
-          const squash = 1 + p.ParamCatEarBounce * 0.055;
-          y = finRootY + (y - finRootY) * squash;
-          const flex = this.skull.active && role === PartRole.CAT_EAR
-            ? Math.max(0, Math.min(1, (finRootY - by0) / this.poseSpan)) : 1;
-          y = by0 + (y - by0) * flex;
+            ((smileL + smileR) * 0.5 * 0.12 + p.ParamCatEarBounce * 0.17) * sideSign * earScale;
+          const squash = 1 + p.ParamCatEarBounce * 0.055 * earScale;
+          let flex = 1;
+          if (role === PartRole.HEAD_FIN) {
+            // Ear base at/below finRootY stays 100% pinned inside the skull (flex = 0);
+            // above finRootY, cartilage flex grows smoothly outward toward the ear tip!
+            if (by0 >= finRootY) {
+              flex = 0;
+            } else {
+              const earSpan = isLeftPart ? anchors.headFinLSpan : anchors.headFinRSpan;
+              const earS = Math.min(1, Math.hypot(bx0 - finRootX, finRootY - by0) / earSpan);
+              const sBase = Math.max(0, (earS - 0.08) / 0.92);
+              flex = 0.22 * sBase + 0.78 * Math.pow(sBase, 1.65);
+            }
+          } else if (this.skull.active) {
+            flex = Math.max(0, Math.min(1, (finRootY - by0) / this.poseSpan));
+          }
+          y = finRootY + (y - finRootY) * (1 + (squash - 1) * flex);
           if (this.skull.active && role === PartRole.CAT_EAR) {
             // Pin the base, taper only the free tip of the receding ear.
             const near = -this.fAx * this.fHead9AxisParallaxScale * sideSign * flex;
@@ -4323,6 +4369,25 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.HAIR_SIDE: {
+          if (isTuft) {
+            // Elastic cantilever fur tuft rooted at (rootX, rootY): 0 slip at scalp root,
+            // accelerating angular velocity & traveling phase lag outward toward free tips!
+            const s = Math.min(1, Math.hypot(bx0 - rootX, by0 - rootY) / part.maxRootDist);
+            const sRoot = Math.max(0, (s - 0.14) / 0.86);
+            const midFlex = sRoot * sRoot;
+            const tipFlex = midFlex * Math.sqrt(sRoot);
+            const theta =
+              part.tuftRotSign *
+              (p.ParamHairSide1 * 0.095 * midFlex + p.ParamHairSide2 * 0.14 * tipFlex) *
+              pScale;
+            const breathLift = (breath - 0.5) * 1.8 * midFlex * pScale;
+            this.rotate2DInPlace(x, y - breathLift, rootX, rootY, theta);
+            const sideSign = isLeftPart ? 1 : -1;
+            this.applyHeadTransformInPlace(this.tmpX, this.tmpY, 0.72 + axParallax * sideSign * 0.10, 0.72, 0.05);
+            x = this.tmpX;
+            y = this.tmpY;
+            break;
+          }
           // Sub-segments (_mid / _tip) share parent hair_side_L/R root & continuous gv -> zero seam!
           const gv = Math.max(0, Math.min(1, (by0 - sideParentTopY) / sideParentH));
           const midW = Math.sin(gv * Math.PI * 0.85);
@@ -4344,6 +4409,26 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.HAIR_BANGS: {
+          if (isTuft) {
+            // Elastic cantilever crown/forelock fur tuft rooted at (rootX, rootY):
+            // root initiates motion with 0 scalp slip; angular velocity increases nonlinearly outward to tips!
+            const s = Math.min(1, Math.hypot(bx0 - rootX, by0 - rootY) / part.maxRootDist);
+            const sRoot = Math.max(0, (s - 0.14) / 0.86);
+            const midFlex = sRoot * sRoot;
+            const tipFlex = midFlex * Math.sqrt(sRoot);
+            const stage1 = p.ParamHairFront;
+            const stage2 = p.ParamHairSide2 * 0.55 + p.ParamHairFront * 0.45;
+            const theta =
+              part.tuftRotSign *
+              (stage1 * 0.095 * midFlex + stage2 * 0.145 * tipFlex) *
+              pScale;
+            const breathLift = (breath - 0.5) * 2.0 * midFlex * pScale;
+            this.rotate2DInPlace(x, y - breathLift, rootX, rootY, theta);
+            this.applyHeadTransformInPlace(this.tmpX, this.tmpY, 0.84, 0.80, 0.05);
+            x = this.tmpX;
+            y = this.tmpY;
+            break;
+          }
           const gv = anchors.hasBangsBounds
             ? Math.max(0, Math.min(1, (by0 - anchors.bangsTopY) / anchors.bangsH))
             : v;

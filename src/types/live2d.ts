@@ -135,6 +135,8 @@ export interface Live2DPartMeta {
   glowOverlay?: boolean;
   /** Optional phase offset in radians for breathing shimmer on a glowOverlay part (defaults to 0). */
   glowPhase?: number;
+  /** Optional fur/hair bending mode: `'tuft'` bends radially outward from `pivot` with increasing tip angular speed. */
+  readonly hairMode?: 'tuft';
 }
 
 export interface PartGrip {
