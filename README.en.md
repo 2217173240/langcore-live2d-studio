@@ -16,16 +16,18 @@ One character sheet, 47 layers. Turn on your camera and watch LangCore follow yo
 **[QQ group · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
 
 <p align="center">
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./docs/studio-desktop.gif" alt="Desktop Studio · LangCore · Character picker, expressions and mesh view" width="76%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./docs/studio-mobile.gif" alt="Mobile Studio · Sori · Expression sheet" width="22%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./docs/previews/studio-desktop.webp" alt="Desktop Studio · LangCore · Character picker, expressions and mesh view" width="76.04%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./docs/previews/studio-mobile.webp" alt="Mobile Studio · Sori · Expression sheet" width="21.96%" /></a>
 </p>
+
+[Desktop GIF](./docs/studio-desktop.gif) · [Mobile GIF](./docs/studio-mobile.gif)
 
 **[LangCore source ZIP](https://langcore-live2d-studio.togetherconsider.workers.dev/?download=source)**　·　[Download in mainland China](https://live2d.misakamikoto.tech/?download=source)　·　[Asset terms](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/README.txt)
 
 <p align="center">
-<a href="./docs/langcore-design.jpg"><img src="./docs/langcore-design.jpg" width="36%" alt="LangCore"></a>
-<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./docs/wechat-feature.jpg" alt="LangCore Tech interview on WeChat" width="37%" /></a>
-<a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./docs/qq-group.png" alt="QQ · 1137322972" width="24%" /></a>
+<a href="./docs/langcore-design.jpg"><img src="./docs/previews/langcore-design.webp" width="40.11%" alt="LangCore"></a>
+<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./docs/wechat-feature.jpg" alt="LangCore Tech interview on WeChat" width="37.48%" /></a>
+<a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./docs/previews/qq-group.webp" alt="QQ · 1137322972" width="19.40%" /></a>
 </p>
 
 [**QQ · 1137322972**](https://qm.qq.com/q/y1q9qcWsQa)　Scan the code on the right with QQ or click it to join the group.
@@ -65,7 +67,7 @@ Both models follow the same motion. Compare the far eye, nose and jaw on the lef
 
 <p align="center">
   <a href="./docs/desktop-pet-preview.png"><img src="./docs/desktop-pet-preview.png" alt="Desktop Pet Mode · Frameless Windows overlay with click-through and proportional resizing" width="71.3%" /></a>
-  <a href="./docs/desktop-pet.gif"><img src="./docs/desktop-pet.gif" alt="Cursor tracking · Simulated pointer input" width="26.7%" /></a>
+  <a href="./docs/desktop-pet.gif"><img src="./docs/previews/desktop-pet.webp" alt="Cursor tracking · Simulated pointer input" width="26.7%" /></a>
 </p>
 
 Desktop Pet Mode · Frameless Windows overlay with click-through and proportional resizing · Cursor tracking · Simulated pointer input
@@ -79,16 +81,16 @@ Desktop Pet Mode · Frameless Windows overlay with click-through and proportiona
 Select a character to try it in Studio. [Art credits and sources](./public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
 
 <p align="center">
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./docs/capsules/langcore.gif" alt="LangCore" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./docs/capsules/dafeiyu.gif" alt="Dafeiyu" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./docs/capsules/idunn.gif" alt="Idunn" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./docs/capsules/xiongmaoren.gif" alt="Pandaman" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./docs/capsules/nukoruku.gif" alt="Nukoruku" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./docs/capsules/lunahsin.gif" alt="Luna 2 · Hsin" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./docs/capsules/sori.gif" alt="Sori" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./docs/capsules/lana.gif" alt="LanA" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./docs/capsules/kuroha.gif" alt="Kuroha" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./docs/capsules/yukishi.gif" alt="Yukishi" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./docs/previews/langcore.webp" alt="LangCore" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./docs/previews/dafeiyu.webp" alt="Dafeiyu" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./docs/previews/idunn.webp" alt="Idunn" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./docs/previews/xiongmaoren.webp" alt="Pandaman" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./docs/previews/nukoruku.webp" alt="Nukoruku" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./docs/previews/lunahsin.webp" alt="Luna 2 · Hsin" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./docs/previews/sori.webp" alt="Sori" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./docs/previews/lana.webp" alt="LanA" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./docs/previews/kuroha.webp" alt="Kuroha" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./docs/previews/yukishi.webp" alt="Yukishi" width="18.8%" /></a>
 </p>
 
 <details>

@@ -16,16 +16,18 @@
 **[QQ 交流群 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[B 站](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
 
 <p align="center">
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./docs/studio-desktop.gif" alt="桌面端工作台 · 语核酱 · 角色选择、表情切换与线框预览" width="76%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./docs/studio-mobile.gif" alt="移动端工作台 · 索莉 · 表情抽屉" width="22%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./docs/previews/studio-desktop.webp" alt="桌面端工作台 · 语核酱 · 角色选择、表情切换与线框预览" width="76.04%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./docs/previews/studio-mobile.webp" alt="移动端工作台 · 索莉 · 表情抽屉" width="21.96%" /></a>
 </p>
+
+[桌面端 GIF](./docs/studio-desktop.gif) · [移动端 GIF](./docs/studio-mobile.gif)
 
 **[语核酱源码 ZIP](https://langcore-live2d-studio.togetherconsider.workers.dev/?download=source)**　·　[国内下载](https://live2d.misakamikoto.tech/?download=source)　·　[素材使用说明](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/README.txt)
 
 <p align="center">
-<a href="./docs/langcore-design.jpg"><img src="./docs/langcore-design.jpg" width="36%" alt="LangCore"></a>
-<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./docs/wechat-feature.jpg" alt="语核科技官方公众号专访" width="37%" /></a>
-<a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./docs/qq-group.png" alt="QQ · 1137322972" width="24%" /></a>
+<a href="./docs/langcore-design.jpg"><img src="./docs/previews/langcore-design.webp" width="40.11%" alt="LangCore"></a>
+<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./docs/wechat-feature.jpg" alt="语核科技官方公众号专访" width="37.48%" /></a>
+<a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./docs/previews/qq-group.webp" alt="QQ · 1137322972" width="19.40%" /></a>
 </p>
 
 [**QQ · 1137322972**](https://qm.qq.com/q/y1q9qcWsQa)　用 QQ 扫描右侧二维码，或点击图片加入交流群。
@@ -65,7 +67,7 @@
 
 <p align="center">
   <a href="./docs/desktop-pet-preview.png"><img src="./docs/desktop-pet-preview.png" alt="桌宠模式 · Windows 无边框透明浮窗，支持鼠标穿透和等比缩放" width="71.3%" /></a>
-  <a href="./docs/desktop-pet.gif"><img src="./docs/desktop-pet.gif" alt="鼠标跟随 · 模拟指针输入" width="26.7%" /></a>
+  <a href="./docs/desktop-pet.gif"><img src="./docs/previews/desktop-pet.webp" alt="鼠标跟随 · 模拟指针输入" width="26.7%" /></a>
 </p>
 
 桌宠模式 · Windows 无边框透明浮窗，支持鼠标穿透和等比缩放 · 鼠标跟随 · 模拟指针输入
@@ -87,16 +89,16 @@ https://github.com/user-attachments/assets/7b9a1ef7-35cb-4ea9-81a6-19f6e0a2acc9
 点击动图，在 Studio 中试玩对应角色。 [作者署名与素材来源](./public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
 
 <p align="center">
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./docs/capsules/langcore.gif" alt="语核酱" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./docs/capsules/dafeiyu.gif" alt="大肥鱼" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./docs/capsules/idunn.gif" alt="伊登" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./docs/capsules/xiongmaoren.gif" alt="熊猫人" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./docs/capsules/nukoruku.gif" alt="ぬこるく" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./docs/capsules/lunahsin.gif" alt="Luna 2 · 狐仙" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./docs/capsules/sori.gif" alt="索莉" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./docs/capsules/lana.gif" alt="LanA" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./docs/capsules/kuroha.gif" alt="黑羽" width="18.8%" /></a>
-  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./docs/capsules/yukishi.gif" alt="雪汐" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./docs/previews/langcore.webp" alt="语核酱" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=dafeiyu"><img src="./docs/previews/dafeiyu.webp" alt="大肥鱼" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=idunn"><img src="./docs/previews/idunn.webp" alt="伊登" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=xiongmaoren"><img src="./docs/previews/xiongmaoren.webp" alt="熊猫人" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=nukoruku"><img src="./docs/previews/nukoruku.webp" alt="ぬこるく" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lunahsin"><img src="./docs/previews/lunahsin.webp" alt="Luna 2 · 狐仙" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori"><img src="./docs/previews/sori.webp" alt="索莉" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=lana"><img src="./docs/previews/lana.webp" alt="LanA" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=kuroha"><img src="./docs/previews/kuroha.webp" alt="黑羽" width="18.8%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=yukishi"><img src="./docs/previews/yukishi.webp" alt="雪汐" width="18.8%" /></a>
 </p>
 
 <details>
@@ -111,12 +113,12 @@ https://github.com/user-attachments/assets/7b9a1ef7-35cb-4ea9-81a6-19f6e0a2acc9
 点击工作台顶部头像，切换到「AI 娘合集」，即可选择 17 套角色造型。选中角色后，可以在「表情」里试试眨眼、星芒惊喜和不同口型。要直接打开某套造型，在工作台地址后加上 `?char=ai-deepseek` 等角色参数。
 
 <p align="center">
-  <img src="./public/characters/ai-claude/avatar.png" alt="Claude 娘" width="15%" />
-  <img src="./public/characters/ai-deepseek/avatar.png" alt="DeepSeek 娘" width="15%" />
-  <img src="./public/characters/ai-gemini/avatar.png" alt="Gemini 娘" width="15%" />
-  <img src="./public/characters/ai-gpt/avatar.png" alt="GPT 娘" width="15%" />
-  <img src="./public/characters/ai-mimo/avatar.png" alt="MiMo 娘" width="15%" />
-  <img src="./public/characters/ai-llama-cozy/avatar.png" alt="Llama 娘 · 插兜" width="15%" />
+  <img src="./docs/previews/ai-claude.webp" alt="Claude 娘" width="15%" />
+  <img src="./docs/previews/ai-deepseek.webp" alt="DeepSeek 娘" width="15%" />
+  <img src="./docs/previews/ai-gemini.webp" alt="Gemini 娘" width="15%" />
+  <img src="./docs/previews/ai-gpt.webp" alt="GPT 娘" width="15%" />
+  <img src="./docs/previews/ai-mimo.webp" alt="MiMo 娘" width="15%" />
+  <img src="./docs/previews/ai-llama-cozy.webp" alt="Llama 娘 · 插兜" width="15%" />
 </p>
 
 合集使用社区作者创作的拟人立绘。各角色沿用原作者的授权，详见[署名与逐包许可](./public/characters/CREDITS.md#ai-娘合集--ai-girls-collection)。仓库包含 [17 张原图及离线还原完整图层的说明](./artwork/ai-girls/README.md)。
