@@ -50,6 +50,13 @@ export interface ExtensionHubCopy {
   widgetMinimize: string;
   widgetExpand: string;
   widgetStop: string;
+  localPackTitle: string;
+  localPackHint: string;
+  localPackPickZip: string;
+  localPackPickFolder: string;
+  localPackLoading: string;
+  localPackUnload: string;
+  localPackLoadedToast: (names: string) => string;
   permissions: Record<PluginPermission, string>;
 }
 
@@ -104,6 +111,13 @@ const ZH_CN: ExtensionHubCopy = {
   widgetMinimize: '收起',
   widgetExpand: '展开',
   widgetStop: '停止插件',
+  localPackTitle: '本地私有角色包（零上传离线渲染）',
+  localPackHint: '直接导入本地 .zip 交付包或角色文件夹，全程浏览器本地解码渲染，不上传任何素材。',
+  localPackPickZip: '导入角色包 (.zip)',
+  localPackPickFolder: '导入角色文件夹',
+  localPackLoading: '正在解析本地角色包…',
+  localPackUnload: '卸载',
+  localPackLoadedToast: (names) => `已本地加载角色：${names}`,
   permissions: {
     'params:read': '读取 Live2D 参数快照（不含摄像头画面）',
     'params:write': '写入受限范围内的 Live2D 姿态/表情参数',
@@ -147,6 +161,13 @@ const ZH_TW: ExtensionHubCopy = {
   consentTitle: '授權執行第三方沙箱外掛',
   consentConfirm: '我了解風險，信任並執行',
   widgetBadge: '第三方沙箱外掛',
+  localPackTitle: '本地私有角色包（零上傳離線渲染）',
+  localPackHint: '直接匯入本地 .zip 交付包或角色資料夾，全程瀏覽器本地解碼渲染，不上傳任何素材。',
+  localPackPickZip: '匯入角色包 (.zip)',
+  localPackPickFolder: '匯入角色資料夾',
+  localPackLoading: '正在解析本地角色包…',
+  localPackUnload: '卸載',
+  localPackLoadedToast: (names) => `已本地載入角色：${names}`,
 };
 
 const EN: ExtensionHubCopy = {
@@ -200,6 +221,13 @@ const EN: ExtensionHubCopy = {
   widgetMinimize: 'Minimize',
   widgetExpand: 'Expand',
   widgetStop: 'Stop plugin',
+  localPackTitle: 'Local Private Character Pack (Zero Upload)',
+  localPackHint: 'Import a local .zip archive or character folder. Decoded and rendered 100% locally in your browser without uploading assets.',
+  localPackPickZip: 'Import Pack (.zip)',
+  localPackPickFolder: 'Import Folder',
+  localPackLoading: 'Parsing local character pack…',
+  localPackUnload: 'Unload',
+  localPackLoadedToast: (names) => `Loaded local character: ${names}`,
   permissions: {
     'params:read': 'Read Live2D parameter snapshots (never webcam video)',
     'params:write': 'Write bounded Live2D pose/expression parameters',
@@ -231,6 +259,13 @@ const JA: ExtensionHubCopy = {
   consentTitle: 'サードパーティプラグインの実行承認',
   consentCancel: 'キャンセル',
   consentConfirm: '理解しました・信頼して実行',
+  localPackTitle: 'ローカル非公開キャラパック（アップロードなし）',
+  localPackHint: 'ローカルの .zip またはフォルダを直接読み込みます。ブラウザ内で完結し、素材は外部送信されません。',
+  localPackPickZip: 'パック読込 (.zip)',
+  localPackPickFolder: 'フォルダ読込',
+  localPackLoading: 'ローカルパックを解析中…',
+  localPackUnload: '解除',
+  localPackLoadedToast: (names) => `ローカルキャラを読み込みました: ${names}`,
 };
 
 const KO: ExtensionHubCopy = {
@@ -254,6 +289,13 @@ const KO: ExtensionHubCopy = {
   consentTitle: '서드파티 샌드박스 플러그인 실행 승인',
   consentCancel: '취소',
   consentConfirm: '이해했습니다 · 신뢰 및 실행',
+  localPackTitle: '로컬 비공개 캐릭터 팩 (업로드 없음)',
+  localPackHint: '로컬 .zip 파일이나 폴더를 직접 불러옵니다. 브라우저 내부에서만 처리되며 에셋이 외부로 전송되지 않습니다.',
+  localPackPickZip: '팩 불러오기 (.zip)',
+  localPackPickFolder: '폴더 불러오기',
+  localPackLoading: '로컬 캐릭터 팩 분석 중…',
+  localPackUnload: '해제',
+  localPackLoadedToast: (names) => `로컬 캐릭터 로드됨: ${names}`,
 };
 
 export const EXTENSION_HUB_COPY: Record<Locale, ExtensionHubCopy> = {

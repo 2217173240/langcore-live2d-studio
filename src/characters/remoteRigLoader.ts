@@ -127,6 +127,23 @@ export async function loadCharacterRigWithFallback<
 }): Promise<{ baseData: ParsedRigManifest; manifest: TManifest } | null> {
   const { pack, signal, fetchImpl = fetch, prepareManifest, loadIntoRenderer, shouldAbort } = opts;
   const isAborted = () => Boolean(signal?.aborted || shouldAbort?.());
+
+  if (pack.localSource) {
+    if (isAborted()) return null;
+    const baseData = parseRigManifest(pack.localSource.rigJson, pack.id, {
+      localAssetUrls: pack.localSource.assetUrls,
+      maxParts: PACKAGE_LIMITS.maxRemoteRigParts,
+      maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
+    });
+    const manifest = prepareManifest
+      ? await prepareManifest(baseData)
+      : (baseData as TManifest);
+    if (isAborted()) return null;
+    await loadIntoRenderer(manifest);
+    if (isAborted()) return null;
+    return { baseData, manifest };
+  }
+
   const sources = buildRigLoadSources(pack);
   let lastRawJson: { url: string; json: unknown } | null = null;
   const errors: unknown[] = [];

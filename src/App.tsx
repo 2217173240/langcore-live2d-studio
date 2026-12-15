@@ -22,6 +22,7 @@ import {
   PARAM_DEFINITIONS,
   mergeTrackingConfig,
   type CharacterId,
+  type CharacterPack,
   type FaceTrackingConfig,
   type HoloCardSettings,
   type IPhoneBridgeStatus,
@@ -44,11 +45,14 @@ import {
   CHARACTER_PACKS,
   DEFAULT_CHARACTER_ID,
   findCharacterPack,
+  getAllCharacterPacks,
   getCharacterPack,
+  getLocalCharacterPacks,
   getNextCharacterId,
   registerRemoteCharacterPacks,
   resolvePackCopy,
   resolvePropLabel,
+  unregisterLocalCharacterPack,
   unregisterRemoteCharacterPacks,
 } from './characters/registry';
 import { loadCharacterRigWithFallback } from './characters/remoteRigLoader';
@@ -196,6 +200,8 @@ import {
   type WornAccessory,
 } from './accessories/userAccessories';
 import { ExtensionHubPanel } from './packages/ExtensionHubPanel';
+import { loadLocalCharacterFolder, loadLocalCharacterZip } from './packages/localCharacterPack';
+import { EXTENSION_HUB_COPY } from './packages/packageI18n';
 import {
   fetchGitHubPackage,
   fetchSandboxPluginSource,
@@ -1923,6 +1929,47 @@ export function App() {
     },
     [isObsMode]
   );
+
+  const [localCharacterPacks, setLocalCharacterPacks] = useState<readonly CharacterPack[]>(() =>
+    getLocalCharacterPacks()
+  );
+
+  const commitImportedLocalPacks = useCallback(
+    (packs: readonly CharacterPack[]) => {
+      registerRemoteCharacterPacks(packs);
+      setLocalCharacterPacks(getLocalCharacterPacks());
+      if (packs.length > 0) {
+        setTargetCharacterId(packs[0].id);
+        const names = packs.map((p) => resolvePackCopy(p, localeRef.current).name).join(' / ');
+        showToast(EXTENSION_HUB_COPY[localeRef.current].localPackLoadedToast(names));
+      }
+    },
+    [showToast]
+  );
+
+  const handleImportLocalCharacterZip = useCallback(
+    async (file: File) => {
+      const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
+      const packs = await loadLocalCharacterZip(file, reserved);
+      commitImportedLocalPacks(packs);
+    },
+    [commitImportedLocalPacks]
+  );
+
+  const handleImportLocalCharacterFolder = useCallback(
+    async (files: FileList) => {
+      const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
+      const packs = await loadLocalCharacterFolder(files, reserved);
+      commitImportedLocalPacks(packs);
+    },
+    [commitImportedLocalPacks]
+  );
+
+  const handleUnloadLocalCharacterPack = useCallback((packId: CharacterId) => {
+    setTargetCharacterId((prev) => (prev === packId ? DEFAULT_CHARACTER_ID : prev));
+    unregisterLocalCharacterPack(packId);
+    setLocalCharacterPacks(getLocalCharacterPacks());
+  }, []);
 
   // Auto-load GitHub packages from `?pkg=owner/repo` and legacy `?accessories=owner/repo` once on mount.
   // One-shot + localeRef ensures switching UI language never re-fetches repos, switches character, or resets accessories.
@@ -6042,6 +6089,10 @@ export function App() {
             await loadGitHubPackageRepo(spec, { autoWear: false, autoSelectCharacter: false, fromPanel: true });
           }}
           onUnloadRepo={handleUnloadPackageRepo}
+          localCharacterPacks={localCharacterPacks}
+          onImportLocalCharacterZip={handleImportLocalCharacterZip}
+          onImportLocalCharacterFolder={handleImportLocalCharacterFolder}
+          onUnloadLocalCharacterPack={handleUnloadLocalCharacterPack}
           activeCharacterId={activePack.id}
           onSelectCharacter={handleSelectCharacter}
           onAddCharacterToStage={(id) => {

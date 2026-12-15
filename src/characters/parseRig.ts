@@ -554,6 +554,8 @@ export interface ParseRigOptions {
   cacheTagByRigHash?: boolean;
   /** Rebinds absolute GitHub CDN URLs targeting the same repo's current floating ref to the resolved SHA/mirror. */
   rebindSameRepoFloatingUrls?: RemoteRigRebindConfig;
+  /** Maps local/in-memory part paths (from an imported local `.zip` or folder) to `blob:` URLs. */
+  localAssetUrls?: ReadonlyMap<string, string>;
 }
 
 const REMOTE_SAFE_PART_PATH_RE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.(?:png|webp)$/i;
@@ -648,6 +650,33 @@ function resolveRemotePartSrc(
     throw new Error(`Invalid remote part asset path: "${rawSrc}"`);
   }
   return `${assetBaseUrl.replace(/\/+$/, '')}/${rel}`;
+}
+
+function resolveLocalPartSrc(rawSrc: string, localAssetUrls: ReadonlyMap<string, string>): string {
+  const trimmed = rawSrc.trim();
+  if (trimmed.includes('..') || trimmed.includes('\\')) {
+    throw new Error(`Unsafe local part path: "${rawSrc}"`);
+  }
+  const direct = localAssetUrls.get(trimmed);
+  if (direct) return direct;
+  let rel = trimmed.replace(/^\.\//, '');
+  if (rel.startsWith('/')) {
+    throw new Error(`Absolute path not allowed in local rig: "${rawSrc}"`);
+  }
+  const partsIdx = rel.indexOf('parts/');
+  if (partsIdx > 0 && !rel.startsWith('parts/')) {
+    rel = rel.slice(partsIdx);
+  }
+  if (!REMOTE_SAFE_PART_PATH_RE.test(rel)) {
+    throw new Error(`Invalid local part asset path: "${rawSrc}"`);
+  }
+  const byRel = localAssetUrls.get(rel) ?? localAssetUrls.get(rel.toLowerCase());
+  if (byRel) return byRel;
+  const slashIdx = rel.lastIndexOf('/');
+  const baseName = slashIdx >= 0 ? rel.slice(slashIdx + 1) : rel;
+  const byName = localAssetUrls.get(baseName) ?? localAssetUrls.get(baseName.toLowerCase());
+  if (byName) return byName;
+  throw new Error(`Missing local part texture for "${rawSrc}"`);
 }
 
 /**
@@ -783,9 +812,11 @@ export function parseRigManifest(
     const meshCols = Math.max(1, Math.round(asNumber(entry.meshCols, `parts[${idx}].meshCols`)));
     const meshRows = Math.max(1, Math.round(asNumber(entry.meshRows, `parts[${idx}].meshRows`)));
     const rawPartSrc = asString(entry.src, `parts[${idx}].src`);
-    const src = options?.assetBaseUrl
-      ? resolveRemotePartSrc(rawPartSrc, options.assetBaseUrl, options.rebindSameRepoFloatingUrls)
-      : rawPartSrc;
+    const src = options?.localAssetUrls
+      ? resolveLocalPartSrc(rawPartSrc, options.localAssetUrls)
+      : options?.assetBaseUrl
+        ? resolveRemotePartSrc(rawPartSrc, options.assetBaseUrl, options.rebindSameRepoFloatingUrls)
+        : rawPartSrc;
 
     if (!isRecord(entry.bounds)) {
       throw new Error(`Invalid bounds on part "${id}"`);
