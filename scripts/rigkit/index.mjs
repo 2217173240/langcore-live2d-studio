@@ -88,6 +88,121 @@ export function alphaBounds(png, threshold = 6) {
 }
 
 /**
+ * Zero RGBA of pixels whose alpha is at or below `threshold` so stray faint dust
+ * does not inflate tight bounding boxes. Returns the number of dust pixels cleared
+ * (pixels with 1 <= alpha <= threshold).
+ */
+export function cleanAlphaDust(png, threshold = 7) {
+  const { data } = png;
+  let cleaned = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3];
+    if (a <= threshold) {
+      if (a > 0) cleaned++;
+      data[i] = 0;
+      data[i + 1] = 0;
+      data[i + 2] = 0;
+      data[i + 3] = 0;
+    }
+  }
+  return cleaned;
+}
+
+function clonePng(src) {
+  const copy = new PNG({ width: src.width, height: src.height });
+  src.data.copy(copy.data);
+  return copy;
+}
+
+function validateLogicalBounds(bounds, id) {
+  if (
+    !bounds ||
+    typeof bounds !== 'object' ||
+    !Number.isFinite(bounds.x) ||
+    !Number.isFinite(bounds.y) ||
+    !Number.isFinite(bounds.w) ||
+    !Number.isFinite(bounds.h) ||
+    bounds.w <= 0 ||
+    bounds.h <= 0
+  ) {
+    throw new Error(`Invalid logical bounds for part "${id}": expected finite { x, y, w > 0, h > 0 }`);
+  }
+}
+
+/**
+ * Save a native-resolution part crop to `stagePartsDir/<id>.png` without downsampling to logical canvas resolution.
+ * When `autoCropNative` is true, tight-crops native pixels and maps the cropped rectangle proportionally onto `logicalBounds`.
+ */
+export function saveNativePart(
+  stagePartsDir,
+  id,
+  nativePng,
+  logicalBounds,
+  { cleanDust = false, dustThreshold = 7, autoCropNative = false, pad = 2 } = {}
+) {
+  if (!nativePng || !nativePng.data || nativePng.width <= 0 || nativePng.height <= 0) {
+    throw new Error(`Invalid nativePng for part "${id}"`);
+  }
+  validateLogicalBounds(logicalBounds, id);
+
+  let workPng = nativePng;
+  let cleanedPixels = 0;
+  if (cleanDust) {
+    workPng = clonePng(nativePng);
+    cleanedPixels = cleanAlphaDust(workPng, dustThreshold);
+  }
+
+  let outPng = workPng;
+  let outBounds = {
+    x: Number(logicalBounds.x),
+    y: Number(logicalBounds.y),
+    w: Number(logicalBounds.w),
+    h: Number(logicalBounds.h),
+  };
+
+  if (autoCropNative) {
+    const ab = alphaBounds(workPng, cleanDust ? dustThreshold : 6);
+    if (ab) {
+      const nx0 = Math.max(0, ab.minX - pad);
+      const ny0 = Math.max(0, ab.minY - pad);
+      const nx1 = Math.min(workPng.width - 1, ab.maxX + pad);
+      const ny1 = Math.min(workPng.height - 1, ab.maxY + pad);
+      const ncw = Math.max(2, nx1 - nx0 + 1);
+      const nch = Math.max(2, ny1 - ny0 + 1);
+      const cropped = new PNG({ width: ncw, height: nch });
+      for (let y = 0; y < nch; y++) {
+        for (let x = 0; x < ncw; x++) {
+          const si = ((ny0 + y) * workPng.width + (nx0 + x)) * 4;
+          const di = (y * ncw + x) * 4;
+          cropped.data[di] = workPng.data[si];
+          cropped.data[di + 1] = workPng.data[si + 1];
+          cropped.data[di + 2] = workPng.data[si + 2];
+          cropped.data[di + 3] = workPng.data[si + 3];
+        }
+      }
+      const scaleX = logicalBounds.w / workPng.width;
+      const scaleY = logicalBounds.h / workPng.height;
+      outPng = cropped;
+      outBounds = {
+        x: Number((logicalBounds.x + nx0 * scaleX).toFixed(2)),
+        y: Number((logicalBounds.y + ny0 * scaleY).toFixed(2)),
+        w: Number(Math.max(1, ncw * scaleX).toFixed(2)),
+        h: Number(Math.max(1, nch * scaleY).toFixed(2)),
+      };
+    }
+  }
+
+  fs.mkdirSync(stagePartsDir, { recursive: true });
+  fs.writeFileSync(path.join(stagePartsDir, `${id}.png`), PNG.sync.write(outPng));
+  return {
+    bounds: outBounds,
+    width: outPng.width,
+    height: outPng.height,
+    cleanedPixels,
+  };
+}
+
+/**
  * True when the sheet carries real transparency: at least `minTransparentRatio` of its pixels
  * have alpha 0. pngjs decodes RGB PNGs with alpha 255 everywhere, so those return false.
  */
@@ -372,11 +487,92 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
     return { x: x0, y: y0, w: cw, h: ch };
   }
 
+  function compositeBounded(srcPng, dstBounds, opacity) {
+    const x0 = Math.max(0, Math.floor(dstBounds.x));
+    const y0 = Math.max(0, Math.floor(dstBounds.y));
+    const x1 = Math.min(width - 1, Math.ceil(dstBounds.x + dstBounds.w) - 1);
+    const y1 = Math.min(height - 1, Math.ceil(dstBounds.y + dstBounds.h) - 1);
+    for (let y = y0; y <= y1; y++) {
+      const v = (y + 0.5 - dstBounds.y) / dstBounds.h;
+      if (v < 0 || v >= 1) continue;
+      const sy = Math.min(srcPng.height - 1, Math.floor(v * srcPng.height));
+      for (let x = x0; x <= x1; x++) {
+        const u = (x + 0.5 - dstBounds.x) / dstBounds.w;
+        if (u < 0 || u >= 1) continue;
+        const sx = Math.min(srcPng.width - 1, Math.floor(u * srcPng.width));
+        const si = (sy * srcPng.width + sx) * 4;
+        const sa = (srcPng.data[si + 3] / 255) * opacity;
+        if (sa <= 0.001) continue;
+        const di = (y * width + x) * 4;
+        const da = compositePng.data[di + 3] / 255;
+        const oa = sa + da * (1 - sa);
+        compositePng.data[di] = Math.round((srcPng.data[si] * sa + compositePng.data[di] * da * (1 - sa)) / oa);
+        compositePng.data[di + 1] = Math.round((srcPng.data[si + 1] * sa + compositePng.data[di + 1] * da * (1 - sa)) / oa);
+        compositePng.data[di + 2] = Math.round((srcPng.data[si + 2] * sa + compositePng.data[di + 2] * da * (1 - sa)) / oa);
+        compositePng.data[di + 3] = Math.round(oa * 255);
+      }
+    }
+  }
+
   function registerPart({
-    id, name, nameZh, group, png, pivotPx, meshCols = 8, meshRows = 8,
-    clipBy, grip, opacity = 1, visible = true, includeInSanity = true,
+    id,
+    name,
+    nameZh,
+    group,
+    png,
+    nativePng,
+    bounds: logicalBounds,
+    pivotPx,
+    meshCols = 8,
+    meshRows = 8,
+    clipBy,
+    grip,
+    opacity = 1,
+    visible = true,
+    includeInSanity = true,
+    cleanDust = false,
+    dustThreshold = 7,
+    autoCropNative = false,
+    physicsScale,
+    attach,
+    overBangs,
+    hairMode,
+    angleOpacity,
+    zShiftByAngleX,
+    glowOverlay,
+    glowPhase,
   }) {
-    const bounds = cropAndSave(png, id, 2);
+    let bounds;
+    let sanitySheet = null;
+    let sanityNative = null;
+
+    if (nativePng !== undefined) {
+      if (logicalBounds === undefined) {
+        throw new Error(`registerPart("${id}"): nativePng requires logical bounds { x, y, w, h }`);
+      }
+      const saved = saveNativePart(stagePartsDir, id, nativePng, logicalBounds, {
+        cleanDust,
+        dustThreshold,
+        autoCropNative,
+      });
+      bounds = saved.bounds;
+      if (png !== undefined) {
+        sanitySheet = png;
+      } else {
+        sanityNative = nativePng;
+      }
+    } else if (png !== undefined) {
+      let workPng = png;
+      if (cleanDust) {
+        workPng = clonePng(png);
+        cleanAlphaDust(workPng, dustThreshold);
+      }
+      bounds = cropAndSave(workPng, id, 2);
+      sanitySheet = workPng;
+    } else {
+      throw new Error(`registerPart("${id}"): expected either png or nativePng + bounds`);
+    }
+
     const meta = {
       id,
       name,
@@ -393,17 +589,30 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
     };
     if (clipBy) meta.clipBy = clipBy;
     if (grip) meta.grip = { part: grip.part, at: [Number(grip.at[0].toFixed(2)), Number(grip.at[1].toFixed(2))] };
+    if (physicsScale !== undefined) meta.physicsScale = physicsScale;
+    if (attach !== undefined) meta.attach = attach;
+    if (overBangs !== undefined) meta.overBangs = overBangs;
+    if (hairMode !== undefined) meta.hairMode = hairMode;
+    if (angleOpacity !== undefined) meta.angleOpacity = angleOpacity;
+    if (zShiftByAngleX !== undefined) meta.zShiftByAngleX = zShiftByAngleX;
+    if (glowOverlay !== undefined) meta.glowOverlay = glowOverlay;
+    if (glowPhase !== undefined) meta.glowPhase = glowPhase;
+
     partsMeta.push(meta);
     if (includeInSanity && visible && opacity > 0) {
-      for (let i = 0; i < width * height * 4; i += 4) {
-        const sa = (png.data[i + 3] / 255) * opacity;
-        if (sa <= 0.001) continue;
-        const da = compositePng.data[i + 3] / 255;
-        const oa = sa + da * (1 - sa);
-        compositePng.data[i] = Math.round((png.data[i] * sa + compositePng.data[i] * da * (1 - sa)) / oa);
-        compositePng.data[i + 1] = Math.round((png.data[i + 1] * sa + compositePng.data[i + 1] * da * (1 - sa)) / oa);
-        compositePng.data[i + 2] = Math.round((png.data[i + 2] * sa + compositePng.data[i + 2] * da * (1 - sa)) / oa);
-        compositePng.data[i + 3] = Math.round(oa * 255);
+      if (sanitySheet) {
+        for (let i = 0; i < width * height * 4; i += 4) {
+          const sa = (sanitySheet.data[i + 3] / 255) * opacity;
+          if (sa <= 0.001) continue;
+          const da = compositePng.data[i + 3] / 255;
+          const oa = sa + da * (1 - sa);
+          compositePng.data[i] = Math.round((sanitySheet.data[i] * sa + compositePng.data[i] * da * (1 - sa)) / oa);
+          compositePng.data[i + 1] = Math.round((sanitySheet.data[i + 1] * sa + compositePng.data[i + 1] * da * (1 - sa)) / oa);
+          compositePng.data[i + 2] = Math.round((sanitySheet.data[i + 2] * sa + compositePng.data[i + 2] * da * (1 - sa)) / oa);
+          compositePng.data[i + 3] = Math.round(oa * 255);
+        }
+      } else if (sanityNative) {
+        compositeBounded(sanityNative, logicalBounds, opacity);
       }
     }
   }
