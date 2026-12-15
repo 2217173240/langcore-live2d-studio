@@ -9,24 +9,68 @@
 
 # LangCore Live2D Studio
 
-打开语核酱的互动工作台，试试眨眼、转头和口型同步，再把喜欢的瞬间做成全息卡。
+一张设定图，47 个图层。打开摄像头，试试转头、眨眼和微笑，让语核酱跟着你动。
 
 **[打开语核酱公益站](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[国内站](https://live2d.misakamikoto.tech/)**　·　[快速开始](#start-here)　·　[角色胶囊](#characters)　·　[创意工坊](#showcase)
 
-**[QQ 交流群 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)** ([群二维码](./docs/qq-group.png))　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[B 站](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
+**[QQ 交流群 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[B 站](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
 
-<a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="./docs/preview.png" width="100%" alt="LangCore Live2D Studio"></a>
+<p align="center">
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./docs/studio-desktop.gif" alt="桌面端工作台 · 语核酱 · 角色选择、表情切换与线框预览" width="76%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./docs/studio-mobile.gif" alt="移动端工作台 · 索莉 · 表情抽屉" width="22%" /></a>
+</p>
+
+**[语核酱源码 ZIP](https://langcore-live2d-studio.togetherconsider.workers.dev/?download=source)**　·　[国内下载](https://live2d.misakamikoto.tech/?download=source)　·　[素材使用说明](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/README.txt)
+
+<p align="center">
+<a href="./docs/langcore-design.jpg"><img src="./docs/langcore-design.jpg" width="36%" alt="LangCore"></a>
+<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./docs/wechat-feature.jpg" alt="语核科技官方公众号专访" width="37%" /></a>
+<a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./docs/qq-group.png" alt="QQ · 1137322972" width="24%" /></a>
+</p>
+
+[**QQ · 1137322972**](https://qm.qq.com/q/y1q9qcWsQa)　用 QQ 扫描右侧二维码，或点击图片加入交流群。
+
+语核酱的角色形象版权归语核科技所有。
 
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 
+[AGPL-3.0-only](./LICENSE) · [Artwork & credits](./docs/ASSETS_LICENSE.md)
+
 </div>
 
+<a name="studio-preview-desktop--mobile"></a>
+
+## 实机预览 · 桌面端与移动端
+
+桌面端点左上角头像选角色，试试眨眼，再按 **W** 查看线框。手机端点底部的「表情」，可以边切换口型边看效果。
+
+高清截图 · [桌面端工作台](./docs/studio-desktop.png)　/　[移动端工作台](./docs/studio-mobile.png)　/　[工作台全景](./docs/preview.png)
+
+### 头部转动对比
+
+同一组动作，左边是原版，右边是新版。留意转头时远侧眼睛的宽度，以及鼻尖和下颌的位置。 [@BEIzzI-awa · #253](https://github.com/Misakago/langcore-live2d-studio/pull/253)
+
 <p align="center">
-<a href="./docs/langcore-design.jpg"><img src="./docs/langcore-design.jpg" width="48%" alt="LangCore"></a>
-<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./docs/wechat-feature.jpg" alt="语核科技官方公众号专访" width="48%" /></a>
+  <a href="./docs/yuhe-head-comparison.webp"><img src="./docs/yuhe-head-comparison.webp" alt="头部转动对比" width="100%" /></a>
 </p>
 
-语核酱的角色形象版权归语核科技所有。
+### 语核酱 · 城市全息闪卡
+
+<p align="center">
+  <a href="./docs/yuhe-city.webp"><img src="./docs/yuhe-city.webp" alt="语核酱 · 城市全息闪卡" width="100%" /></a>
+</p>
+
+<details>
+<summary>桌宠模式 · 鼠标跟随</summary>
+
+<p align="center">
+  <a href="./docs/desktop-pet-preview.png"><img src="./docs/desktop-pet-preview.png" alt="桌宠模式 · Windows 无边框透明浮窗，支持鼠标穿透和等比缩放" width="71.3%" /></a>
+  <a href="./docs/desktop-pet.gif"><img src="./docs/desktop-pet.gif" alt="鼠标跟随 · 模拟指针输入" width="26.7%" /></a>
+</p>
+
+桌宠模式 · Windows 无边框透明浮窗，支持鼠标穿透和等比缩放 · 鼠标跟随 · 模拟指针输入
+
+</details>
 
 ## 《IRIS · Silk》｜社区创作演示
 
@@ -35,10 +79,6 @@ https://github.com/user-attachments/assets/7b9a1ef7-35cb-4ea9-81a6-19f6e0a2acc9
 56 秒 · 视频制作 [Young-skyyy](https://github.com/Young-skyyy) · 配乐 [しゃろう（Sharou）《しゅわしゅわハニーレモン350ml》](https://opentracks.com/bgm/detail/14621) · [完整署名与素材说明](https://github.com/Misakago/langcore-live2d-studio/issues/267#issuecomment-7687360149)
 
 本片以语核酱为主角。运镜、视线跟随节奏、深蓝压印卡背和点云均为演示定制，不代表工作台默认效果。面捕段使用预先录制的动作数据回放。配乐经节选、拼接和淡入淡出，以 1.0368 倍速播放，保持原音高。[配乐使用许可](https://opentracks.com/help/articles/license/)
-
-## License
-
-[AGPL-3.0-only](./LICENSE) · [Artwork & credits](./docs/ASSETS_LICENSE.md)
 
 <a name="characters"></a>
 

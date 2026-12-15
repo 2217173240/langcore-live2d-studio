@@ -9,28 +9,68 @@
 
 # LangCore Live2D Studio
 
-語核ちゃんと一緒にまばたきやリップシンクを試して、お気に入りのポーズをホロカードに。
+1 枚の設定画から 47 レイヤーへ。カメラをオンにすると、語核ちゃんが顔の向きやまばたき、笑顔に合わせて動きます。
 
 **[語核ちゃんのスタジオを開く](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[中国本土向けサイト](https://live2d.misakamikoto.tech/)**　·　[クイックスタート](#start-here)　·　[キャラクター一覧](#characters)　·　[作品ギャラリー](#showcase)
 
-**[QQ グループ · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)** ([QR コード](./qq-group.png))　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
-
-<a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="./preview.png" width="100%" alt="LangCore Live2D Studio"></a>
-
-`WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
-
-</div>
+**[QQ グループ · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
 
 <p align="center">
-<a href="./langcore-design.jpg"><img src="./langcore-design.jpg" width="48%" alt="LangCore"></a>
-<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="語核科技公式 WeChat インタビュー" width="48%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./studio-desktop.gif" alt="PC 版 Studio · 語核ちゃん · キャラクター選択、表情切り替え、メッシュ表示" width="76%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./studio-mobile.gif" alt="モバイル版 Studio · ソリ · 表情パネル" width="22%" /></a>
 </p>
+
+**[語核ちゃんのソース ZIP](https://langcore-live2d-studio.togetherconsider.workers.dev/?download=source)**　·　[中国本土向けダウンロード](https://live2d.misakamikoto.tech/?download=source)　·　[素材の利用条件](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/README.txt)
+
+<p align="center">
+<a href="./langcore-design.jpg"><img src="./langcore-design.jpg" width="36%" alt="LangCore"></a>
+<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="語核科技公式 WeChat インタビュー" width="37%" /></a>
+<a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./qq-group.png" alt="QQ · 1137322972" width="24%" /></a>
+</p>
+
+[**QQ · 1137322972**](https://qm.qq.com/q/y1q9qcWsQa)　右の QR コードを QQ で読み取るか、画像をクリックしてグループに参加できます。
 
 語核ちゃんのキャラクターデザインの著作権は語核科技に帰属します。
 
-## License
+`WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 
 [AGPL-3.0-only](../LICENSE) · [Artwork & credits](./ASSETS_LICENSE.md)
+
+</div>
+
+<a name="studio-preview-desktop--mobile"></a>
+
+## 実機プレビュー · PC とモバイル
+
+左上の顔アイコンでキャラを選び、ウィンクを試したら **W** でメッシュを表示。スマホでは下部の「表情」をタップします。
+
+原寸画像 · [PC 版 Studio](./studio-desktop.png)　/　[モバイル版 Studio](./studio-mobile.png)　/　[スタジオ全体](./preview.png)
+
+### 顔の向きによる変化
+
+左が旧版、右が新版です。同じ動きで、奥の目の幅や鼻先とあごの位置を比べてみてください。 [@BEIzzI-awa · #253](https://github.com/Misakago/langcore-live2d-studio/pull/253)
+
+<p align="center">
+  <a href="./yuhe-head-comparison.webp"><img src="./yuhe-head-comparison.webp" alt="顔の向きによる変化" width="100%" /></a>
+</p>
+
+### 語核ちゃん・街のホロカード
+
+<p align="center">
+  <a href="./yuhe-city.webp"><img src="./yuhe-city.webp" alt="語核ちゃん・街のホロカード" width="100%" /></a>
+</p>
+
+<details>
+<summary>デスクトップペット · カーソル追従</summary>
+
+<p align="center">
+  <a href="./desktop-pet-preview.png"><img src="./desktop-pet-preview.png" alt="デスクトップペット · Windows の透明な枠なしウィンドウ。クリック透過と縦横比を維持したサイズ変更に対応" width="71.3%" /></a>
+  <a href="./desktop-pet.gif"><img src="./desktop-pet.gif" alt="カーソル追従 · ポインター入力のシミュレーション" width="26.7%" /></a>
+</p>
+
+デスクトップペット · Windows の透明な枠なしウィンドウ。クリック透過と縦横比を維持したサイズ変更に対応 · カーソル追従 · ポインター入力のシミュレーション
+
+</details>
 
 <a name="characters"></a>
 

@@ -9,28 +9,68 @@
 
 # LangCore Live2D Studio
 
-어핵짱과 함께 눈 깜박임과 립싱크를 체험하고 마음에 드는 포즈를 홀로그램 카드로 만들어 보세요.
+설정화 한 장을 47개 레이어로 나눴습니다. 카메라를 켜고 고개를 돌리거나 눈을 깜빡이면 어핵짱이 따라 움직여요.
 
 **[어핵짱 스튜디오 열기](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[중국 본토 사이트](https://live2d.misakamikoto.tech/)**　·　[빠른 시작](#start-here)　·　[캐릭터 갤러리](#characters)　·　[커뮤니티 작품](#showcase)
 
-**[QQ 그룹 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)** ([QR 코드](./qq-group.png))　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
-
-<a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="./preview.png" width="100%" alt="LangCore Live2D Studio"></a>
-
-`WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
-
-</div>
+**[QQ 그룹 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[Discord](https://discord.gg/8xuhXXWG8)**　·　[Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/)　·　[X](https://x.com/misakagogogo/status/2130546112713179347)
 
 <p align="center">
-<a href="./langcore-design.jpg"><img src="./langcore-design.jpg" width="48%" alt="LangCore"></a>
-<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="어핵과기 공식 위챗 인터뷰" width="48%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore&amp;mode=demo"><img src="./studio-desktop.gif" alt="데스크톱 Studio · 랑코어 · 캐릭터 선택, 표정 전환 및 메시 보기" width="76%" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=sori&amp;mode=demo"><img src="./studio-mobile.gif" alt="모바일 Studio · 소리 · 표정 패널" width="22%" /></a>
 </p>
+
+**[어핵짱 소스 ZIP](https://langcore-live2d-studio.togetherconsider.workers.dev/?download=source)**　·　[중국 본토 다운로드](https://live2d.misakamikoto.tech/?download=source)　·　[소재 이용 조건](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/README.txt)
+
+<p align="center">
+<a href="./langcore-design.jpg"><img src="./langcore-design.jpg" width="36%" alt="LangCore"></a>
+<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="어핵과기 공식 위챗 인터뷰" width="37%" /></a>
+<a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./qq-group.png" alt="QQ · 1137322972" width="24%" /></a>
+</p>
+
+[**QQ · 1137322972**](https://qm.qq.com/q/y1q9qcWsQa)　오른쪽 QR 코드를 QQ로 스캔하거나 이미지를 눌러 그룹에 참여하세요.
 
 어핵짱 캐릭터 디자인의 저작권은 어핵과기에 있습니다.
 
-## License
+`WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 
 [AGPL-3.0-only](../LICENSE) · [Artwork & credits](./ASSETS_LICENSE.md)
+
+</div>
+
+<a name="studio-preview-desktop--mobile"></a>
+
+## 실행 화면 · 데스크톱과 모바일
+
+왼쪽 위 초상화에서 캐릭터를 고른 뒤 윙크를 해 보고 **W** 키로 메시를 확인하세요. 휴대폰에서는 하단의 표정 탭을 누르세요.
+
+원본 이미지 · [데스크톱 Studio](./studio-desktop.png)　/　[모바일 Studio](./studio-mobile.png)　/　[스튜디오 전체 화면](./preview.png)
+
+### 고개 돌리기 전후 비교
+
+왼쪽은 기존 모델, 오른쪽은 개선된 모델입니다. 같은 동작에서 먼 쪽 눈의 너비와 코끝, 턱의 위치를 비교해 보세요. [@BEIzzI-awa · #253](https://github.com/Misakago/langcore-live2d-studio/pull/253)
+
+<p align="center">
+  <a href="./yuhe-head-comparison.webp"><img src="./yuhe-head-comparison.webp" alt="고개 돌리기 전후 비교" width="100%" /></a>
+</p>
+
+### 어핵짱 · 도시 홀로 카드
+
+<p align="center">
+  <a href="./yuhe-city.webp"><img src="./yuhe-city.webp" alt="어핵짱 · 도시 홀로 카드" width="100%" /></a>
+</p>
+
+<details>
+<summary>데스크톱 펫 · 커서 추적</summary>
+
+<p align="center">
+  <a href="./desktop-pet-preview.png"><img src="./desktop-pet-preview.png" alt="데스크톱 펫 · 클릭 통과 및 비율 유지 크기 조절을 지원하는 Windows 투명 오버레이" width="71.3%" /></a>
+  <a href="./desktop-pet.gif"><img src="./desktop-pet.gif" alt="커서 추적 · 마우스 입력 시뮬레이션" width="26.7%" /></a>
+</p>
+
+데스크톱 펫 · 클릭 통과 및 비율 유지 크기 조절을 지원하는 Windows 투명 오버레이 · 커서 추적 · 마우스 입력 시뮬레이션
+
+</details>
 
 <a name="characters"></a>
 
