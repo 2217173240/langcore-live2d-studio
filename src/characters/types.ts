@@ -163,12 +163,32 @@ export interface RigBustConfig {
   readonly explicit: boolean;
 }
 
+/** Optional per-rig multiplier for head yaw/pitch/roll range (e.g. Q-chibi proportions). */
+export interface RigHeadRangeConfig {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+/**
+ * Optional localized chin/jaw mesh pull driven by `ParamMouthOpenY` across both `FACE_BASE`
+ * and `FACE_EXTRA` (e.g. muzzle/chin layers), keeping vertices above `pivotY` rock-solid.
+ */
+export interface RigJawMeshConfig {
+  readonly dropPx: number;
+  readonly pivotY: number;
+  readonly width: number;
+  readonly bottomY?: number;
+}
+
 /** Normalized schema-2 RigManifest with guaranteed pixel-space anchors and part pivots. */
 export interface ParsedRigManifest {
   readonly faceTurn?: {
     readonly chinHeight: number;
     readonly neckJoin?: readonly [number, number];
   };
+  readonly headRange?: RigHeadRangeConfig;
+  readonly jawMesh?: RigJawMeshConfig;
   readonly schema: 2;
   readonly packId: CharacterId;
   readonly contentHash: string;

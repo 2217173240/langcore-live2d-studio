@@ -688,6 +688,42 @@ export function parseRigManifest(
       }
     : undefined;
 
+  let headRange: ParsedRigManifest['headRange'];
+  if (raw.headRange !== undefined) {
+    if (!isRecord(raw.headRange)) throw new Error('Invalid headRange in rig.json');
+    const rx = raw.headRange.x === undefined ? 1 : asNumber(raw.headRange.x, 'headRange.x');
+    const ry = raw.headRange.y === undefined ? 1 : asNumber(raw.headRange.y, 'headRange.y');
+    const rz = raw.headRange.z === undefined ? 1 : asNumber(raw.headRange.z, 'headRange.z');
+    if (rx <= 0.1 || rx > 1.5 || ry <= 0.1 || ry > 1.5 || rz <= 0.1 || rz > 1.5) {
+      throw new Error('Invalid headRange scale values in rig.json (expected 0.1..1.5)');
+    }
+    headRange = { x: rx, y: ry, z: rz };
+  }
+
+  let jawMesh: ParsedRigManifest['jawMesh'];
+  if (raw.jawMesh !== undefined) {
+    if (!isRecord(raw.jawMesh)) throw new Error('Invalid jawMesh in rig.json');
+    const dropPx = asNumber(raw.jawMesh.dropPx, 'jawMesh.dropPx');
+    const pivotY = asNumber(raw.jawMesh.pivotY, 'jawMesh.pivotY');
+    const width = asNumber(raw.jawMesh.width, 'jawMesh.width');
+    const bottomY =
+      raw.jawMesh.bottomY === undefined
+        ? undefined
+        : asNumber(raw.jawMesh.bottomY, 'jawMesh.bottomY');
+    if (
+      dropPx < 0 ||
+      dropPx > 80 ||
+      pivotY < 0 ||
+      pivotY > canvasHeight ||
+      width < 20 ||
+      width > canvasWidth ||
+      (bottomY !== undefined && (bottomY <= pivotY || bottomY > canvasHeight))
+    ) {
+      throw new Error('Invalid jawMesh bounds in rig.json');
+    }
+    jawMesh = { dropPx, pivotY, width, ...(bottomY !== undefined ? { bottomY } : {}) };
+  }
+
   const rawHead = asPair(raw.headPivot, 'headPivot');
   const headPivot: [number, number] =
     schema === 2 ? rawHead : toCanvasPixels(rawHead, canvasWidth, canvasHeight);
@@ -883,6 +919,8 @@ export function parseRigManifest(
     `${canvasWidth}x${canvasHeight}`,
     headPivot.join(','),
     ...(faceTurn ? [JSON.stringify(faceTurn)] : []),
+    ...(headRange ? [JSON.stringify(headRange)] : []),
+    ...(jawMesh ? [JSON.stringify(jawMesh)] : []),
     neckPivot.join(','),
     ...(expressionAxes ? [eyeLCenter.join(','), eyeRCenter.join(','), mouthCenter.join(','),
       String(expressionAxes.openMouth), String(expressionAxes.closedMouth)] : []),
@@ -923,6 +961,8 @@ export function parseRigManifest(
     canvasHeight,
     headPivot,
     faceTurn,
+    ...(headRange ? { headRange } : {}),
+    ...(jawMesh ? { jawMesh } : {}),
     neckPivot,
     eyeLCenter,
     eyeRCenter,
