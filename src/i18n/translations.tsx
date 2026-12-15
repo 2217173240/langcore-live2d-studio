@@ -119,6 +119,18 @@ export interface TranslationDict {
   musicCustom: string;
   musicUpload: string;
   musicOff: string;
+  musicPlay: string;
+  musicPause: string;
+  musicReplace: string;
+  musicStop: string;
+  musicSeek: string;
+  musicBeatGroove: string;
+  musicBeatTune: string;
+  musicBeatReset: string;
+  musicBeatIntensity: string;
+  musicBeatFaceOverlay: string;
+  musicBeatFaceOverlayHint: string;
+  musicBeatFaceMutedTag: string;
   invalidBackground: string;
   invalidMusic: string;
   playbackFailed: string;
@@ -485,6 +497,18 @@ const ZH_CN: TranslationDict = {
   musicCustom: '自定义音乐',
   musicUpload: '上传音乐',
   musicOff: '关闭',
+  musicPlay: '播放',
+  musicPause: '暂停',
+  musicReplace: '更换曲目',
+  musicStop: '停止',
+  musicSeek: '拖动音乐进度',
+  musicBeatGroove: '律动',
+  musicBeatTune: '律动设置',
+  musicBeatReset: '恢复默认',
+  musicBeatIntensity: '律动强度',
+  musicBeatFaceOverlay: '面捕时叠加律动',
+  musicBeatFaceOverlayHint: '关闭后，面捕期间仅播放音乐，不叠加角色动作。',
+  musicBeatFaceMutedTag: '面捕',
   invalidBackground: "无法读取背景，请选择有效的 PNG、JPEG 或 WebP 图片。",
   invalidMusic: "无法读取音频，请选择可播放的 MP3 或 WAV 文件。",
   playbackFailed: "未能播放音乐，请在「音乐」中重新选择。",
@@ -907,6 +931,18 @@ const ZH_TW: TranslationDict = {
   musicCustom: '自訂音樂',
   musicUpload: '上傳音樂',
   musicOff: '關閉',
+  musicPlay: '播放',
+  musicPause: '暫停',
+  musicReplace: '更換曲目',
+  musicStop: '停止',
+  musicSeek: '拖曳音樂進度',
+  musicBeatGroove: '律動',
+  musicBeatTune: '律動設定',
+  musicBeatReset: '恢復預設',
+  musicBeatIntensity: '律動強度',
+  musicBeatFaceOverlay: '面捕時疊加律動',
+  musicBeatFaceOverlayHint: '關閉後，面捕期間僅播放音樂，不疊加角色動作。',
+  musicBeatFaceMutedTag: '面捕',
   invalidBackground: "無法讀取背景，請選擇有效的 PNG、JPEG 或 WebP 圖片。",
   invalidMusic: "無法讀取音訊，請選擇可播放的 MP3 或 WAV 檔案。",
   playbackFailed: "未能播放音樂，請在「音樂」中重新選擇。",
@@ -1329,6 +1365,18 @@ const EN: TranslationDict = {
   musicCustom: 'Custom music',
   musicUpload: 'Upload music',
   musicOff: 'Off',
+  musicPlay: 'Play',
+  musicPause: 'Pause',
+  musicReplace: 'Replace track',
+  musicStop: 'Stop',
+  musicSeek: 'Seek track position',
+  musicBeatGroove: 'Groove',
+  musicBeatTune: 'Groove settings',
+  musicBeatReset: 'Reset',
+  musicBeatIntensity: 'Groove intensity',
+  musicBeatFaceOverlay: 'Blend during face tracking',
+  musicBeatFaceOverlayHint: 'When off, music keeps playing without adding character motion during face tracking.',
+  musicBeatFaceMutedTag: 'Face',
   invalidBackground: "Cannot open this image. Try a PNG, JPEG or WebP file.",
   invalidMusic: "Cannot open this audio. Try an MP3 or WAV file.",
   playbackFailed: "Playback failed. Choose a track in Music to try again.",
@@ -1751,6 +1799,18 @@ const JA: TranslationDict = {
   musicCustom: 'カスタム',
   musicUpload: '音楽をアップロード',
   musicOff: 'オフ',
+  musicPlay: '再生',
+  musicPause: '一時停止',
+  musicReplace: '曲を変更',
+  musicStop: '停止',
+  musicSeek: '再生位置を移動',
+  musicBeatGroove: 'リズム',
+  musicBeatTune: 'リズム設定',
+  musicBeatReset: 'リセット',
+  musicBeatIntensity: 'リズム強度',
+  musicBeatFaceOverlay: 'フェイストラッキング中も重ねる',
+  musicBeatFaceOverlayHint: 'オフにするとフェイストラッキング中は音楽のみ再生し、動きを重ねません。',
+  musicBeatFaceMutedTag: '顔優先',
   invalidBackground: "画像を開けません。PNG、JPEG、WebP でお試しください。",
   invalidMusic: "音声を開けません。MP3 または WAV でお試しください。",
   playbackFailed: "再生できません。「音楽」で曲を選び直してください。",
@@ -2173,6 +2233,18 @@ const KO: TranslationDict = {
   musicCustom: '사용자 음악',
   musicUpload: '음악 업로드',
   musicOff: '끄기',
+  musicPlay: '재생',
+  musicPause: '일시정지',
+  musicReplace: '트랙 변경',
+  musicStop: '정지',
+  musicSeek: '재생 위치 이동',
+  musicBeatGroove: '리듬',
+  musicBeatTune: '리듬 설정',
+  musicBeatReset: '초기화',
+  musicBeatIntensity: '리듬 강도',
+  musicBeatFaceOverlay: '얼굴 추적 중 함께 적용',
+  musicBeatFaceOverlayHint: '끄면 얼굴 추적 중에는 음악만 재생되고 캐릭터 움직임은 더해지지 않습니다.',
+  musicBeatFaceMutedTag: '얼굴 우선',
   invalidBackground: "이미지를 열 수 없어요. PNG, JPEG 또는 WebP 파일을 선택하세요.",
   invalidMusic: "오디오를 열 수 없어요. MP3 또는 WAV 파일을 선택하세요.",
   playbackFailed: "음악을 재생할 수 없어요. 음악 메뉴에서 다시 선택하세요.",
