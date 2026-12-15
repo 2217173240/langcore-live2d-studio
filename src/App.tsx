@@ -104,6 +104,12 @@ const LazyHoloCardStage = lazy(() =>
 );
 const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
 import { useStudioMusic, validateMedia } from './hooks/useStudioMusic';
+import {
+  applyBeatGrooveToParams,
+  resolveFaceTrackingActive,
+  resolveModeGrooveScale,
+} from './engine/musicBeatGroove';
+import { MusicPlayerBar } from './components/MusicPlayerBar';
 import { TrackingDock } from './components/TrackingDock';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
 import type { HeadAngles } from './components/headDirections';
@@ -1060,7 +1066,37 @@ export function App() {
   }, []);
 
   const {
-    bgmRef, musicFileRef, musicChoice, customMusicUrl, handleChangeMusic, handlePickMusic, handleMusicFile,
+    bgmRef,
+    musicFileRef,
+    beatGrooveRef,
+    musicChoice,
+    customMusicUrl,
+    musicTitle,
+    musicTrackKey,
+    musicPlaying,
+    musicTime,
+    musicDuration,
+    beatGrooveEnabled,
+    beatGrooveEnabledRef,
+    beatGrooveSettings,
+    beatGrooveSettingsRef,
+    beatGrooveBpm,
+    syncDetectedBpm,
+    handleChangeMusic,
+    handlePickMusic,
+    handleMusicFile,
+    handleToggleMusicPlay,
+    handleSeekMusic,
+    handleStopMusic,
+    handleToggleBeatGroove,
+    handleUpdateBeatGrooveSettings,
+    handleResetBeatGrooveSettings,
+    handleAudioPlay,
+    handleAudioPause,
+    handleAudioEnded,
+    handleAudioError,
+    handleAudioTimeUpdate,
+    handleAudioLoadedMetadata,
   } = useStudioMusic(isObsMode, showToast);
 
   const pushSharedControl = useCallback(
@@ -1964,6 +2000,17 @@ export function App() {
       setCursorTarget: (x: number, y: number) => {
         cursorTargetRef.current = { x, y };
       },
+      getMusicStats: () => ({
+        ...beatGrooveRef.current.getAnalysisStats(),
+        detectedBpm: beatGrooveRef.current.getDetectedBpm(),
+        paused: Boolean(bgmRef.current?.paused ?? true),
+        ended: Boolean(bgmRef.current?.ended ?? false),
+        currentTime: bgmRef.current?.currentTime ?? 0,
+        duration: Number.isFinite(bgmRef.current?.duration ?? NaN) ? bgmRef.current!.duration : 0,
+        angleY: liveParamsRef.current.ParamAngleY,
+        angleZ: liveParamsRef.current.ParamAngleZ,
+        bodyAngleX: liveParamsRef.current.ParamBodyAngleX,
+      }),
     };
     return () => {
       delete win.__studioDemo;
@@ -2256,6 +2303,25 @@ export function App() {
       }
 
       const isPetOpen = petOpenRef.current;
+
+      // Optional music beat/energy-adaptive groove (strictly off & zero-read when idle or face-blocked)
+      const faceTrackingActive = resolveFaceTrackingActive({
+        trackingMode: mode,
+        mockTrackingActive: Boolean(mockTrackingRef.current?.enabled),
+        webcamRunning: trackerRef.current.isRunning(),
+        iphoneReceiving: useIphoneNow,
+      });
+      const grooveSettings = beatGrooveSettingsRef.current;
+      if (faceTrackingActive && !grooveSettings.allowDuringFaceTracking) {
+        beatGrooveRef.current.suppressImmediate();
+        syncDetectedBpm(0);
+      } else if (!isObsMode && !isPetOpen) {
+        const grooveAllowed = beatGrooveEnabledRef.current;
+        const grooveScale = resolveModeGrooveScale(mode, faceTrackingActive, grooveSettings);
+        const groove = beatGrooveRef.current.sample(dt, grooveAllowed, grooveScale);
+        applyBeatGrooveToParams(working, groove, { faceTrackingActive, settings: grooveSettings });
+        syncDetectedBpm(grooveAllowed ? groove.detectedBpm : 0);
+      }
 
       // Speech synthesis viseme override takes priority over face/audio/manual mouth values
       if (!isPetOpen && speechEngine.sampleMouth(speechMouth, dt)) {
@@ -6064,7 +6130,17 @@ export function App() {
       />
       {!isObsMode && (
         <>
-          <audio ref={bgmRef} preload="auto" loop />
+          <audio
+            ref={bgmRef}
+            preload="auto"
+            loop
+            onPlay={(e) => handleAudioPlay(e.currentTarget)}
+            onPause={(e) => handleAudioPause(e.currentTarget)}
+            onEnded={(e) => handleAudioEnded(e.currentTarget)}
+            onError={(e) => handleAudioError(e.currentTarget)}
+            onTimeUpdate={(e) => handleAudioTimeUpdate(e.currentTarget)}
+            onLoadedMetadata={(e) => handleAudioLoadedMetadata(e.currentTarget)}
+          />
           <input
             ref={musicFileRef}
             type="file"
@@ -6075,6 +6151,38 @@ export function App() {
               e.target.value = '';
             }}
           />
+          {!petStatus.open &&
+            !holoCardOpen &&
+            !sarCardOpen &&
+            musicChoice !== 'off' &&
+            !(isMobile ? mobileChromeOff : desktopChromeOff) && (
+              <MusicPlayerBar
+                title={musicTitle}
+                trackKey={musicTrackKey}
+                playing={musicPlaying}
+                currentTime={musicTime}
+                duration={musicDuration}
+                beatGrooveEnabled={beatGrooveEnabled}
+                beatGrooveBpm={beatGrooveBpm}
+                beatGrooveSettings={beatGrooveSettings}
+                faceTrackingActive={resolveFaceTrackingActive({
+                  trackingMode,
+                  mockTrackingActive,
+                  webcamRunning,
+                  iphoneReceiving: iphoneStatus.receiving,
+                })}
+                isMobile={isMobile}
+                inspectorOpen={inspectorOpen}
+                mobileSheetOpen={mobileSheet !== null}
+                onTogglePlay={handleToggleMusicPlay}
+                onSeek={handleSeekMusic}
+                onReplaceTrack={handlePickMusic}
+                onToggleBeatGroove={handleToggleBeatGroove}
+                onUpdateBeatGrooveSettings={handleUpdateBeatGrooveSettings}
+                onResetBeatGrooveSettings={handleResetBeatGrooveSettings}
+                onStop={handleStopMusic}
+              />
+            )}
         </>
       )}
 
