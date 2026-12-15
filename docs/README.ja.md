@@ -56,12 +56,6 @@
   <a href="./yuhe-head-comparison.webp"><img src="./yuhe-head-comparison.webp" alt="顔の向きによる変化" width="100%" /></a>
 </p>
 
-### 語核ちゃん・街のホロカード
-
-<p align="center">
-  <a href="./yuhe-city.webp"><img src="./yuhe-city.webp" alt="語核ちゃん・街のホロカード" width="100%" /></a>
-</p>
-
 <details>
 <summary>デスクトップペット · カーソル追従</summary>
 

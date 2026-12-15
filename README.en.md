@@ -56,12 +56,6 @@ Both models follow the same motion. Compare the far eye, nose and jaw on the lef
   <a href="./docs/yuhe-head-comparison.webp"><img src="./docs/yuhe-head-comparison.webp" alt="Head turns, before and after" width="100%" /></a>
 </p>
 
-### LangCore · City Holo Card
-
-<p align="center">
-  <a href="./docs/yuhe-city.webp"><img src="./docs/yuhe-city.webp" alt="LangCore · City Holo Card" width="100%" /></a>
-</p>
-
 <details>
 <summary>Desktop Pet Mode · Cursor tracking</summary>
 

@@ -56,12 +56,6 @@
   <a href="./docs/yuhe-head-comparison.webp"><img src="./docs/yuhe-head-comparison.webp" alt="头部转动对比" width="100%" /></a>
 </p>
 
-### 语核酱 · 城市全息闪卡
-
-<p align="center">
-  <a href="./docs/yuhe-city.webp"><img src="./docs/yuhe-city.webp" alt="语核酱 · 城市全息闪卡" width="100%" /></a>
-</p>
-
 <details>
 <summary>桌宠模式 · 鼠标跟随</summary>
 

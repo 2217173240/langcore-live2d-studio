@@ -56,12 +56,6 @@
   <a href="./yuhe-head-comparison.webp"><img src="./yuhe-head-comparison.webp" alt="고개 돌리기 전후 비교" width="100%" /></a>
 </p>
 
-### 어핵짱 · 도시 홀로 카드
-
-<p align="center">
-  <a href="./yuhe-city.webp"><img src="./yuhe-city.webp" alt="어핵짱 · 도시 홀로 카드" width="100%" /></a>
-</p>
-
 <details>
 <summary>데스크톱 펫 · 커서 추적</summary>
 
