@@ -12,6 +12,7 @@ const rootFiles = new Set([
   'docs/ASSETS_LICENSE.md', 'public/_headers', 'public/manifest.webmanifest',
   'public/model/NOTICE.txt', 'public/model/rig.json', 'public/model/avatar.png',
   'public/mediapipe/face_landmarker.task',
+  'scripts/texture-viewer/index.html',
   'src/workshop/pieces.json', 'src/sarCard/HOLO_CARD_3D_LICENSE.txt', 'src/export/vtsKit/get-vts-kit.py',
   'src/characters/langcore/pack.json',
 ]);

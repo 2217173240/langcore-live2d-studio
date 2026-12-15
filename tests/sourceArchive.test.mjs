@@ -26,7 +26,7 @@ test('demo ZIP ships only LangCore art, preserves notices and publishes the same
   assert.deepEqual(new Set(images), new Set(['public/model/avatar.png', ...textures]));
   assert.deepEqual(paths.filter(path => path.endsWith('/pack.json')), ['src/characters/langcore/pack.json']);
   assert.equal(paths.some(path => path.startsWith('public/characters/')), false);
-  for (const path of ['LICENSE', 'docs/ASSETS_LICENSE.md', 'public/model/NOTICE.txt', 'public/model/rig.json', ...images]) {
+  for (const path of ['scripts/texture-viewer/index.html', 'LICENSE', 'docs/ASSETS_LICENSE.md', 'public/model/NOTICE.txt', 'public/model/rig.json', ...images]) {
     assert.ok(read(path).equals(readFileSync(path)), path);
   }
   const instructions = read('README.txt').toString();
