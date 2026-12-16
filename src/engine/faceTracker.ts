@@ -740,13 +740,25 @@ export interface AudioLipSyncAnalyzerOptions {
   resumeRetryCooldownMs?: number;
 }
 
+export interface AudioLipSyncSampleOptions {
+  /** Frame delta in seconds so lip envelope stays identical across 60Hz/120Hz/144Hz displays. */
+  dtSec?: number;
+  /** Tracking smoothing slider [0.05..0.85] (default 0.35). Higher = softer/slower lip motion. */
+  smoothing?: number;
+  /** Expression/mouth sensitivity multiplier [0.5..2.0] (default 1.0). */
+  sensitivity?: number;
+}
+
 export class AudioLipSyncAnalyzer {
   private ctx: AudioContext | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
   private analyser: AnalyserNode | null = null;
   private stream: MediaStream | null = null;
   private data: Uint8Array<ArrayBuffer> | null = null;
+  private envVol = 0;
   private smoothVol = 0;
+  private holdTimer = 0;
+  private noiseFloor = 0.018;
   private sessionSeq = 0;
   private resumeToken = 0;
   private resumeInFlight = false;
@@ -907,9 +919,12 @@ export class AudioLipSyncAnalyzer {
       const src = ctx.createMediaStreamSource(this.stream);
       this.sourceNode = src;
       this.analyser = ctx.createAnalyser();
-      this.analyser.fftSize = 256;
+      // 1024 samples (~21.3ms at 48kHz) spans 2+ full fundamental voice cycles, eliminating
+      // sub-cycle RMS beat aliasing that caused rapid mouth jitter on low-pitched voices.
+      this.analyser.fftSize = 1024;
       src.connect(this.analyser);
-      this.data = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+      const sampleCount = this.analyser.fftSize || this.analyser.frequencyBinCount || 1024;
+      this.data = new Uint8Array(new ArrayBuffer(sampleCount));
 
       if (ctx.state !== 'closed' && !isAudioContextRunning(ctx)) {
         // Retry once after getUserMedia() granted microphone capture (even if the
@@ -979,11 +994,18 @@ export class AudioLipSyncAnalyzer {
       safeCloseAudioContext(ctx);
     }
     this.data = null;
+    this.envVol = 0;
     this.smoothVol = 0;
+    this.holdTimer = 0;
+    this.noiseFloor = 0.018;
   }
 
-  public getMouthOpen(): number {
+  public getMouthOpen(options?: AudioLipSyncSampleOptions): number {
     if (!this.analyser || !this.data) return 0;
+    const dt =
+      options?.dtSec !== undefined && Number.isFinite(options.dtSec) && options.dtSec > 0
+        ? clamp(options.dtSec, 1 / 300, 0.1)
+        : 1 / 30;
     if (this.ctx && this.ctx.state !== 'running') {
       if (this.ctx.state !== 'closed') {
         this.attachGestureUnlock(this.ctx, this.sessionSeq);
@@ -997,8 +1019,12 @@ export class AudioLipSyncAnalyzer {
       } else {
         this.detachGestureUnlock();
       }
-      this.smoothVol *= 0.62;
+      const decay = Math.exp(-dt / 0.06);
+      this.envVol *= decay;
+      this.smoothVol *= decay;
+      this.holdTimer = 0;
       if (this.smoothVol < 1e-3) {
+        this.envVol = 0;
         this.smoothVol = 0;
         return 0;
       }
@@ -1011,14 +1037,68 @@ export class AudioLipSyncAnalyzer {
       this.detachGestureUnlock();
     }
     this.analyser.getByteTimeDomainData(this.data);
-    let sum = 0;
-    for (let i = 0; i < this.data.length; i++) {
-      const n = (this.data[i] - 128) / 128;
-      sum += n * n;
+    const len = this.data.length;
+    if (len === 0) return this.smoothVol;
+
+    // Remove per-window DC offset so inexpensive USB mics with static bias never trigger idle opening
+    let mean = 0;
+    for (let i = 0; i < len; i++) {
+      mean += (this.data[i] - 128) / 128;
     }
-    const rms = Math.sqrt(sum / this.data.length);
-    const raw = clamp((rms - 0.018) * 6.5, 0, 1);
-    this.smoothVol += (raw - this.smoothVol) * 0.38;
+    mean /= len;
+
+    let sumSq = 0;
+    for (let i = 0; i < len; i++) {
+      const centered = (this.data[i] - 128) / 128 - mean;
+      sumSq += centered * centered;
+    }
+    const rms = Math.sqrt(sumSq / len);
+
+    // Slow adaptive noise floor (tracks down quickly, adapts up gently only during quiet room hum)
+    if (rms < this.noiseFloor) {
+      this.noiseFloor += (rms - this.noiseFloor) * (1 - Math.exp(-dt / 0.25));
+    } else if (rms < this.noiseFloor + 0.025) {
+      this.noiseFloor = Math.min(
+        0.06,
+        this.noiseFloor + (rms - this.noiseFloor) * (1 - Math.exp(-dt / 2.5)),
+      );
+    }
+
+    const smoothing = clamp(options?.smoothing ?? 0.35, 0.05, 0.85);
+    const sensitivity = clamp(options?.sensitivity ?? 1.0, 0.35, 2.0);
+    const gateLow = Math.max(0.022, this.noiseFloor * 1.45 + 0.008);
+    const gateSpan = 0.18 / sensitivity;
+
+    // Soft-knee noise gate + natural voice compression (avoids binary 0/1 clipping on normal speech)
+    const x = clamp((rms - gateLow) / gateSpan, 0, 1);
+    const knee = x < 0.2 ? x * x * (3 - 2 * x) : 1;
+    const target = x > 0 ? clamp(Math.pow(x, 0.72) * (0.25 + 0.75 * knee), 0, 1) : 0;
+
+    // Two-stage dt-invariant vocal muscle envelope:
+    // Stage 1: fast attack, brief soft syllable hold, smooth release (prevents rapid closed/open flicker between syllables)
+    // Stage 2: jaw/lip inertial follow to round sharp peaks across 60Hz/144Hz/240Hz refresh rates
+    const smScale = 0.55 + (smoothing / 0.35) * 0.45;
+    const tauAttack = 0.042 * smScale;
+    const tauRelease = 0.118 * smScale;
+    const tauMuscle = 0.04 * smScale;
+    const holdDur = 0.038 * smScale;
+
+    if (target >= this.envVol) {
+      this.envVol += (target - this.envVol) * (1 - Math.exp(-dt / tauAttack));
+      if (this.envVol > 0.08) {
+        this.holdTimer = holdDur;
+      }
+    } else if (this.holdTimer > 0) {
+      this.holdTimer = Math.max(0, this.holdTimer - dt);
+      this.envVol += (target - this.envVol) * (1 - Math.exp(-dt / (tauRelease * 2.2)));
+    } else {
+      this.envVol += (target - this.envVol) * (1 - Math.exp(-dt / tauRelease));
+    }
+
+    this.smoothVol += (this.envVol - this.smoothVol) * (1 - Math.exp(-dt / tauMuscle));
+    if (this.smoothVol < 0.002 && target === 0) {
+      this.smoothVol = 0;
+    }
     return this.smoothVol;
   }
 }
