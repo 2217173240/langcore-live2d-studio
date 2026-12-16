@@ -62,7 +62,7 @@ Every part is a full-canvas RGBA PNG at the source resolution (height capped at 
 | `02_body_inner` | `body_inner` | neck, torso, skirt, legs and shoes in one layer |
 | `03_arms` | `arm_R` + `arm_L` | both arms and held props; cut into `arm_R` / `arm_L` by hand |
 | `04_face_base` | `face_base` | ears are still attached |
-| `05_nose_mouth` | `nose` + `mouth_closed` | no mouth kit yet |
+| `05_nose_mouth` | `nose` + `mouth_closed` | no mouth kit yet; prompts in [§3.3](./nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts) |
 | `06_eye_{R,L}_sclera` | `eye_*_sclera` | |
 | `07_eye_{R,L}_iris` | `eye_*_iris` | |
 | `08_eye_{R,L}_highlight_main` | `eye_*_highlight_main` | main and sub highlights together |
@@ -73,7 +73,7 @@ Every part is a full-canvas RGBA PNG at the source resolution (height capped at 
 | `14_hair_bangs` | `hair_bangs` | ahoge included |
 | `15_headwear` | `cat_ear_*` / `head_fin_*` / accessories | all head accessories together |
 
-Not produced by this template (do them with the per-part prompts of [nb3-part-decomposition.md](./nb3-part-decomposition.md)): independent ears, `neck_shadow`, the AIUEO mouth kit, closed/starry eyes, `eye_*_highlight_sub`, `eye_*_crease`, separate skirt and jacket, arms split per side.
+Not produced by this template (do them with the per-part prompts of [nb3-part-decomposition.md](./nb3-part-decomposition.md)): independent ears, `neck_shadow`, the AIUEO mouth kit, closed/starry eyes, `eye_*_highlight_sub`, `eye_*_crease`, separate skirt and jacket, arms split per side. Copyable prompts for the mouth kit, closed eyes, ears and `neck_shadow` are in [§3.3](./nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts).
 
 ### Native-resolution preservation (do not blanket-downsample to 1×)
 
