@@ -6,6 +6,7 @@ import test from 'node:test';
 import { parseRigManifest } from '../src/characters/parseRig.ts';
 import { PartRole, classifyPartRole } from '../src/engine/partRole.ts';
 import {
+  computeInnerTongueOpacity,
   computeTongueOutPartOpacity,
   coupleMouthOpenWithTongueOut,
 } from '../src/engine/tongueOut.ts';
@@ -164,11 +165,15 @@ test('mouthBlepClosed opt-in parses cleanly, preserves omitted hash identity, an
   assert.ok(coupleMouthOpenWithTongueOut(0, 0.8) >= 0.25);
   assert.equal(computeTongueOutPartOpacity(1, 0.8, 0), 0);
 
-  // Opted-in closed-mouth blep keeps mouth closed while showing dedicated mouth_tongue_out.
+  // Opted-in closed-mouth blep keeps mouth closed while showing dedicated mouth_tongue_out,
+  // and cleanly retracts the closed blep when the mouth opens to speak while keeping inner mouth_tongue visible.
   assert.equal(coupleMouthOpenWithTongueOut(0, 0.8, true), 0);
   assert.equal(coupleMouthOpenWithTongueOut(0.6, 0.8, true), 0.6);
   assert.equal(computeTongueOutPartOpacity(1, 0.8, 0, true), 1);
+  assert.equal(computeTongueOutPartOpacity(1, 0.8, 1, true), 0);
   assert.equal(computeTongueOutPartOpacity(1, 0, 0, true), 0);
+  assert.equal(computeInnerTongueOpacity(1, 1, 0, 0.8, true, true, true, true), 1);
+  assert.equal(computeInnerTongueOpacity(1, 1, 0, 0.8, true, true, true, false), 0);
 });
 
 test('check-perf-budget resolves web-root leading / paths while rejecting .. traversal segments', () => {

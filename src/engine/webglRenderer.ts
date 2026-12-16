@@ -2219,7 +2219,8 @@ export class Live2DWebGLRenderer {
           this.fMouthTongueOut,
           this.fHasVisibleDedicatedTongueOut,
           Boolean(part.meta.clipBy),
-          this.fHasDrawnMouthCavity
+          this.fHasDrawnMouthCavity,
+          this.fAllowClosedBlep
         );
       } else {
         const pressAlpha = part.meta.id.startsWith('mouth_lip_open') ? 1 : computeMouthPressOpacityScale(mouthPress);
@@ -2233,7 +2234,8 @@ export class Live2DWebGLRenderer {
         this.fMouthTongueOut,
         this.fHasVisibleDedicatedTongueOut,
         Boolean(part.meta.clipBy),
-        this.fHasDrawnMouthCavity
+        this.fHasDrawnMouthCavity,
+        this.fAllowClosedBlep
       );
     } else if (role === PartRole.MOUTH_TONGUE_OUT) {
       opacity = computeTongueOutPartOpacity(

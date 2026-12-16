@@ -95,8 +95,10 @@ export function coupleMouthOpenWithTongueOut(
 
 /**
  * Opacity for dedicated unclipped `mouth_tongue_out*` artwork.
- * Strictly `0` when `tongueOut <= TONGUE_PROTRUDE_MIN`, or when `openAlpha <= 0` unless
- * `allowClosedBlep` is opted in so it never draws over a closed mouth line by default.
+ * Strictly `0` when `tongueOut <= TONGUE_PROTRUDE_MIN`.
+ * - Default (`allowClosedBlep === false`): gated by `openAlpha` so it never draws over a closed mouth line.
+ * - Closed-mouth blep (`allowClosedBlep === true`): gated by `1 - openAlpha` so the blep sits on the
+ *   closed lip line and cleanly retracts whenever the character opens their mouth to speak.
  */
 export function computeTongueOutPartOpacity(
   baseOpacity: number,
@@ -106,15 +108,18 @@ export function computeTongueOutPartOpacity(
 ): number {
   const base = Number.isFinite(baseOpacity) ? clamp(baseOpacity, 0, 1) : 0;
   const t = Number.isFinite(tongueOut) ? clamp(tongueOut, 0, 1) : 0;
-  const open = allowClosedBlep ? 1 : Number.isFinite(openAlpha) ? clamp(openAlpha, 0, 1) : 0;
-  if (base <= 0 || t <= TONGUE_PROTRUDE_MIN || open <= 0) return 0;
-  return base * smoothstep01(TONGUE_PROTRUDE_MIN, 0.28, t) * open;
+  const clampedOpen = Number.isFinite(openAlpha) ? clamp(openAlpha, 0, 1) : 0;
+  const gate = allowClosedBlep ? 1 - clampedOpen : clampedOpen;
+  if (base <= 0 || t <= TONGUE_PROTRUDE_MIN || gate <= 0) return 0;
+  return base * smoothstep01(TONGUE_PROTRUDE_MIN, 0.28, t) * gate;
 }
 
 /**
  * Opacity for inner `mouth_tongue` parts in the main pass.
  * - Strictly identical to `base * open * (1 - pout)` when `tongueOut === 0`.
- * - Fades smoothly out when a dedicated `mouth_tongue_out` layer takes over.
+ * - Fades smoothly out when an open-mouth dedicated `mouth_tongue_out` layer takes over,
+ *   unless `allowClosedBlep === true` (where `mouth_tongue_out` retracts as the mouth opens so
+ *   the inner tongue remains visible inside the open mouth while speaking).
  * - In fallback mode, stays opaque when clipped to `mouth_cavity` (filling behind upper teeth)
  *   or when no over-lip fallback trigger is drawn, and crossfades out when unclipped
  *   (`isClipped === false && hasOverLipFallback === true`) so raw PNG edges do not double-draw
@@ -127,7 +132,8 @@ export function computeInnerTongueOpacity(
   tongueOut: number,
   hasDedicatedTongueOut: boolean,
   isClipped = true,
-  hasOverLipFallback = true
+  hasOverLipFallback = true,
+  allowClosedBlep = false
 ): number {
   const base = Number.isFinite(baseOpacity) ? clamp(baseOpacity, 0, 1) : 0;
   const open = Number.isFinite(openAlpha) ? clamp(openAlpha, 0, 1) : 0;
@@ -136,6 +142,7 @@ export function computeInnerTongueOpacity(
   const t = Number.isFinite(tongueOut) ? clamp(tongueOut, 0, 1) : 0;
   if (t <= 0.001) return normalOpacity;
   if (hasDedicatedTongueOut) {
+    if (allowClosedBlep) return normalOpacity;
     return normalOpacity * (1 - smoothstep01(0.12, 0.38, t));
   }
   if (!isClipped && hasOverLipFallback) {
