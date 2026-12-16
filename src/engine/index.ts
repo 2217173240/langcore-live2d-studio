@@ -12,6 +12,8 @@
  * - `tongueOut`: Dedicated and procedural tongue-out opacity, pass planning, and protrusion.
  * - `clothPhysics`: Unified skirt cloth domain, S-wave Bézier drape, and hanging sleeve physics.
  * - `armKinematics`: Articulated upper/lower arm FK solver.
+ * - `gripBinding`: Acyclic multi-hop prop/hand grip binding grid sampling and offsets.
+ * - `hairRoots`: Crown depth constants and hair root weight bands.
  * - `physics`: Coupled multi-pendulum Physics3 engine (hair, skirt, ribbons, accessories).
  * - `hairKeyforms`: Reference head-turn/pitch hair keyform grids and dome fringe solver.
  * - `bezierWarp`: Cubic Bézier warp evaluation, 1D Bézier paths, pendulum chain, OneEuroFilter.
@@ -33,6 +35,8 @@ export * from './vbridgerMouth';
 export * from './tongueOut';
 export * from './clothPhysics';
 export * from './armKinematics';
+export * from './gripBinding';
+export * from './hairRoots';
 export * from './physics';
 export * from './hairKeyforms';
 export * from './bezierWarp';

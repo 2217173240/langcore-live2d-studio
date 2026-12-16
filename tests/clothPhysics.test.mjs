@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeUnifiedSkirtBounds,
+  createHangingSleeveFrame,
+  evalHangingSleeveFromFrameInto,
   evalHangingSleeveInto,
   evalSkirtClothDeltaInto,
   fillSkirtBezierGrid,
+  prepareHangingSleeveFrameInto,
 } from '../src/engine/clothPhysics.ts';
 import { PartRole } from '../src/engine/partRole.ts';
 
@@ -120,4 +123,41 @@ test('hanging back-sleeve locks top cuff to arm rotation while draping lower vei
   );
   // And bottom hem hangs vertically below cuff (positive Y drop)
   assert.ok(out[1] > rigidTopY + 340, `expected hem to hang vertically downward below cuff, got dy=${out[1] - rigidTopY}`);
+});
+
+test('precomputed HangingSleeveFrame produces bit-identical vertices to evalHangingSleeveInto', () => {
+  const bounds = { x: 250, y: 550, w: 220, h: 400 };
+  const shX = 506;
+  const shY = 489;
+  const frame = createHangingSleeveFrame();
+  const outDirect = new Float32Array(2);
+  const outFrame = new Float32Array(2);
+  const poses = [
+    [0, 0, 0, 0, 0, -1, 0.5, 0, 1],
+    [0.28, -0.11, 0.32, -0.48, 0.85, -1, 0.7, 2.4, 0.9],
+    [-0.22, 0.14, -0.4, 0.35, -0.6, 1, 0.25, 5.1, 1.1],
+  ];
+  const verts = [
+    [420, 550],
+    [390, 620],
+    [360, 780],
+    [280, 950],
+  ];
+  for (const [armAngle, bodyRoll, sway1, sway2, armParam, sideSign, breath, timeSec, pScale] of poses) {
+    prepareHangingSleeveFrameInto(
+      bounds, shX, shY, armAngle, bodyRoll, shX + 4.2, shY - 2.1,
+      sway1, sway2, armParam, sideSign, breath, timeSec, pScale,
+      frame
+    );
+    for (const [bx, by] of verts) {
+      evalHangingSleeveInto(
+        bx, by, bounds, shX, shY, armAngle, bodyRoll, shX + 4.2, shY - 2.1,
+        sway1, sway2, armParam, sideSign, breath, timeSec, pScale,
+        outDirect
+      );
+      evalHangingSleeveFromFrameInto(bx, by, frame, outFrame);
+      assert.equal(outFrame[0], outDirect[0]);
+      assert.equal(outFrame[1], outDirect[1]);
+    }
+  }
 });

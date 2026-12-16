@@ -199,6 +199,151 @@ export function evalSkirtClothDeltaInto(
   out[1] = dy;
 }
 
+export interface HangingSleeveFrame {
+  boundsX: number;
+  boundsY: number;
+  boundsW: number;
+  cuffBandH: number;
+  hangSpan: number;
+  armShX: number;
+  armShY: number;
+  liveShX: number;
+  liveShY: number;
+  totalArmRot: number;
+  cosA: number;
+  sinA: number;
+  sway1: number;
+  sway2: number;
+  armParam: number;
+  sideSign: number;
+  breath: number;
+  pScale: number;
+  motion: number;
+  ripplePhase: number;
+}
+
+export function createHangingSleeveFrame(): HangingSleeveFrame {
+  return {
+    boundsX: 0,
+    boundsY: 0,
+    boundsW: 1,
+    cuffBandH: 0,
+    hangSpan: 1,
+    armShX: 0,
+    armShY: 0,
+    liveShX: 0,
+    liveShY: 0,
+    totalArmRot: 0,
+    cosA: 1,
+    sinA: 0,
+    sway1: 0,
+    sway2: 0,
+    armParam: 0,
+    sideSign: 1,
+    breath: 0,
+    pScale: 1,
+    motion: 0.14,
+    ripplePhase: 0,
+  };
+}
+
+/**
+ * Precomputes per-part hanging-sleeve cuff rotation trig and cloth ripple constants
+ * once per part draw so `evalHangingSleeveFromFrameInto` skips redundant per-vertex work.
+ */
+export function prepareHangingSleeveFrameInto(
+  bounds: ClothRect,
+  armShX: number,
+  armShY: number,
+  armAngle: number,
+  bodyRollAtSh: number,
+  liveShX: number,
+  liveShY: number,
+  sway1: number,
+  sway2: number,
+  armParam: number,
+  sideSign: number,
+  breath: number,
+  timeSec: number,
+  pScale: number,
+  frame: HangingSleeveFrame
+): void {
+  const cuffBandH = bounds.h * 0.22;
+  const totalArmRot = armAngle + bodyRollAtSh;
+  frame.boundsX = bounds.x;
+  frame.boundsY = bounds.y;
+  frame.boundsW = Math.max(1, bounds.w);
+  frame.cuffBandH = cuffBandH;
+  frame.hangSpan = Math.max(1, bounds.h - cuffBandH);
+  frame.armShX = armShX;
+  frame.armShY = armShY;
+  frame.liveShX = liveShX;
+  frame.liveShY = liveShY;
+  frame.totalArmRot = totalArmRot;
+  frame.cosA = Math.cos(totalArmRot);
+  frame.sinA = Math.sin(totalArmRot);
+  frame.sway1 = sway1;
+  frame.sway2 = sway2;
+  frame.armParam = armParam;
+  frame.sideSign = sideSign;
+  frame.breath = breath;
+  frame.pScale = pScale;
+  frame.motion = Math.min(1.5, Math.abs(armParam) * 0.8 + Math.abs(sway2) + 0.14);
+  frame.ripplePhase = timeSec * 2.35 + (sideSign > 0 ? 0.6 : -0.6);
+}
+
+export function evalHangingSleeveFromFrameInto(
+  bx0: number,
+  by0: number,
+  frame: Readonly<HangingSleeveFrame>,
+  out: Float32Array
+): void {
+  const u = Math.max(0, Math.min(1, (bx0 - frame.boundsX) / frame.boundsW));
+
+  const anchorY = frame.boundsY + Math.min(Math.max(0, by0 - frame.boundsY), frame.cuffBandH);
+  const hangDy = Math.max(0, by0 - anchorY);
+  const hv = hangDy / frame.hangSpan;
+
+  // 1. Rotate the cuff/upper-arm attachment point rigidly with the arm + shoulder body roll
+  const ax = bx0 - frame.armShX;
+  const ay = anchorY - frame.armShY;
+  const liveAnchorX = frame.liveShX + ax * frame.cosA - ay * frame.sinA;
+  const liveAnchorY = frame.liveShY + ax * frame.sinA + ay * frame.cosA;
+
+  if (hangDy <= 0.0001) {
+    out[0] = liveAnchorX;
+    out[1] = liveAnchorY;
+    return;
+  }
+
+  // 2. Gravity counter-rotation: upper sleeve retains slight shoulder angle; lower veil hangs vertical
+  const carryFactor = 0.22 * (1 - 0.78 * hv) * frame.pScale + (1 - frame.pScale);
+  const drapeAngle = frame.totalArmRot * carryFactor;
+  const cosD = Math.cos(drapeAngle);
+  const sinD = Math.sin(drapeAngle);
+  let dx = -hangDy * sinD;
+  let dy = hangDy * cosD;
+
+  // 3. Soft aerodynamic trail opposing outward arm lift + 2-stage cloth pendulum + hem chiffon ripple
+  const midW = Math.sin(hv * Math.PI * 0.85);
+  const tipW = Math.pow(hv, 1.5);
+  const armTrailX = -frame.armParam * frame.sideSign * 14 * tipW * frame.pScale;
+  const clothSwayX = (frame.sway1 * 13 * midW + frame.sway2 * 26 * tipW) * frame.pScale;
+  const hemRippleX = Math.sin(u * Math.PI * 2.5 - frame.ripplePhase) * (2.6 * frame.motion + 0.8 * frame.breath) * tipW * frame.pScale;
+  const hemRippleY = Math.cos(u * Math.PI * 3.0 - frame.ripplePhase) * (2.2 * frame.motion + 0.7 * frame.breath) * tipW * frame.pScale;
+
+  const extraX = armTrailX + clothSwayX + hemRippleX;
+  const arcLiftY = -(extraX * extraX) / (2 * Math.max(120, hangDy + 80));
+
+  dx += extraX;
+  dy += arcLiftY + hemRippleY;
+
+  out[0] = liveAnchorX + dx;
+  out[1] = liveAnchorY + dy;
+}
+
+const scratchSleeveFrame = createHangingSleeveFrame();
+
 /**
  * Deforms a hanging sheer back-sleeve (`sleeve_*_back`) as gravity-draped fabric suspended from
  * the rotating arm cuff:
@@ -226,52 +371,22 @@ export function evalHangingSleeveInto(
   pScale: number,
   out: Float32Array
 ): void {
-  const u = Math.max(0, Math.min(1, (bx0 - bounds.x) / Math.max(1, bounds.w)));
-
-  const cuffBandH = bounds.h * 0.22;
-  const anchorY = bounds.y + Math.min(Math.max(0, by0 - bounds.y), cuffBandH);
-  const hangDy = Math.max(0, by0 - anchorY);
-  const hv = hangDy / Math.max(1, bounds.h - cuffBandH);
-
-  // 1. Rotate the cuff/upper-arm attachment point rigidly with the arm + shoulder body roll
-  const totalArmRot = armAngle + bodyRollAtSh;
-  const cosA = Math.cos(totalArmRot);
-  const sinA = Math.sin(totalArmRot);
-  const ax = bx0 - armShX;
-  const ay = anchorY - armShY;
-  const liveAnchorX = liveShX + ax * cosA - ay * sinA;
-  const liveAnchorY = liveShY + ax * sinA + ay * cosA;
-
-  if (hangDy <= 0.0001) {
-    out[0] = liveAnchorX;
-    out[1] = liveAnchorY;
-    return;
-  }
-
-  // 2. Gravity counter-rotation: upper sleeve retains slight shoulder angle; lower veil hangs vertical
-  const carryFactor = 0.22 * (1 - 0.78 * hv) * pScale + (1 - pScale);
-  const drapeAngle = totalArmRot * carryFactor;
-  const cosD = Math.cos(drapeAngle);
-  const sinD = Math.sin(drapeAngle);
-  let dx = -hangDy * sinD;
-  let dy = hangDy * cosD;
-
-  // 3. Soft aerodynamic trail opposing outward arm lift + 2-stage cloth pendulum + hem chiffon ripple
-  const midW = Math.sin(hv * Math.PI * 0.85);
-  const tipW = Math.pow(hv, 1.5);
-  const armTrailX = -armParam * sideSign * 14 * tipW * pScale;
-  const clothSwayX = (sway1 * 13 * midW + sway2 * 26 * tipW) * pScale;
-  const motion = Math.min(1.5, Math.abs(armParam) * 0.8 + Math.abs(sway2) + 0.14);
-  const ripplePhase = timeSec * 2.35 + (sideSign > 0 ? 0.6 : -0.6);
-  const hemRippleX = Math.sin(u * Math.PI * 2.5 - ripplePhase) * (2.6 * motion + 0.8 * breath) * tipW * pScale;
-  const hemRippleY = Math.cos(u * Math.PI * 3.0 - ripplePhase) * (2.2 * motion + 0.7 * breath) * tipW * pScale;
-
-  const extraX = armTrailX + clothSwayX + hemRippleX;
-  const arcLiftY = -(extraX * extraX) / (2 * Math.max(120, hangDy + 80));
-
-  dx += extraX;
-  dy += arcLiftY + hemRippleY;
-
-  out[0] = liveAnchorX + dx;
-  out[1] = liveAnchorY + dy;
+  prepareHangingSleeveFrameInto(
+    bounds,
+    armShX,
+    armShY,
+    armAngle,
+    bodyRollAtSh,
+    liveShX,
+    liveShY,
+    sway1,
+    sway2,
+    armParam,
+    sideSign,
+    breath,
+    timeSec,
+    pScale,
+    scratchSleeveFrame
+  );
+  evalHangingSleeveFromFrameInto(bx0, by0, scratchSleeveFrame, out);
 }

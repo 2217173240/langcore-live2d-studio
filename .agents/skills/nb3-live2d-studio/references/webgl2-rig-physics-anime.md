@@ -12,7 +12,7 @@ Check these existing modules before adding deformation, rigging, or physics logi
 | Semantic part routing | `partRole.ts` | Semantic ID classification, word-boundary `hat` and `helmet` matching (avoids accidental `PROP_HEAD` on substrings), `glowOverlay: false` opt-out for non-emissive `cat_ear_*`, and `head_fin_*` for multi-layer organic animal ears. |
 | Cloth & hanging sleeves | `clothPhysics.ts` | Unified untruncated 4×4 S-wave skirt field and below-elbow gravity drape for `sleeve_*_back`. |
 | Arm kinematics | `armKinematics.ts` | 3-segment shoulder-elbow-wrist FK chain plus `ARM_LIMB` `physicsScale` scaling. |
-| Multi-hop prop/hand grips | `gripBinding.ts` (in `src/engine/`) | Acyclic multi-hop `grip` binding chains, topologically sorted in `webglRenderer.ts`. |
+| Multi-hop prop/hand grips | `gripBinding.ts` | Acyclic multi-hop `grip` binding chains, topologically sorted in `webglRenderer.ts`. |
 | Expressions, mouth & jaw | `expressionFrame.ts`, `vbridgerMouth.ts`, `tongueOut.ts` | Eye-line `expressionAxes`, continuous single-topology mouth when `mouth_pout` is absent, localized `jawMesh` chin pull, and opt-in `mouthBlepClosed: true` for closed-mouth blep. |
 | Bangs, eyes, hair roots & body | `bangsPassPlan.ts`, `eyeGazeConfig.ts`, `eyeLayerOpacity.ts`, `hairRoots.ts`, `body6Dof.ts`, `physics.ts` | `overBangs: false` opt-out on brows/lashes, `hairMode: "tuft"` for floating tufts, single and multi `TWINTAIL` gravity counter-roll, 6-DoF upper body, and `bust: false` opt-out. |
 

@@ -12,11 +12,20 @@ import type { EyeGazeConfig } from '../characters/types';
 import { resolveCanvasPixelCoords } from '../types/petBridge';
 import type { EyeGazeAnchor } from './cursorGaze';
 import { evalBezierPath1D, evalCubicWarpDeltaInto } from './bezierWarp';
-import { evalArticulatedArmInto, resolveUpperArmWorldAngle } from './armKinematics';
 import {
-  evalHangingSleeveInto,
+  createArticulatedArmFrame,
+  evalArticulatedArmFromFrameInto,
+  prepareArticulatedArmFrameInto,
+  resolveUpperArmWorldAngle,
+  type ArticulatedArmFrame,
+} from './armKinematics';
+import {
+  createHangingSleeveFrame,
+  evalHangingSleeveFromFrameInto,
   evalSkirtClothDeltaInto,
   fillSkirtBezierGrid,
+  prepareHangingSleeveFrameInto,
+  type HangingSleeveFrame,
   type SkirtClothFrame,
   type SkirtLayerClothOpts,
 } from './clothPhysics';
@@ -517,6 +526,8 @@ export class Live2DWebGLRenderer {
   // WebGL2 state cache
   private readonly body6Dof: Body6DofFrame = createBody6DofFrame();
   private readonly body6DofOut = new Float32Array(2);
+  private readonly armFrame: ArticulatedArmFrame = createArticulatedArmFrame();
+  private readonly sleeveFrame: HangingSleeveFrame = createHangingSleeveFrame();
   private cachedProgram: WebGLProgram | null = null;
   private cachedVao: WebGLVertexArrayObject | null = null;
   private cachedTexUnit = -1;
@@ -1272,6 +1283,20 @@ export class Live2DWebGLRenderer {
     const dy = y - py;
     const c = Math.cos(rad);
     const s = Math.sin(rad);
+    this.tmpX = px + dx * c - dy * s;
+    this.tmpY = py + dx * s + dy * c;
+  }
+
+  private rotate2DCosSinInPlace(
+    x: number,
+    y: number,
+    px: number,
+    py: number,
+    c: number,
+    s: number
+  ): void {
+    const dx = x - px;
+    const dy = y - py;
     this.tmpX = px + dx * c - dy * s;
     this.tmpY = py + dx * s + dy * c;
   }
@@ -2384,6 +2409,110 @@ export class Live2DWebGLRenderer {
       );
     const hasH9Warp = h9GroupActive || h9PartActive;
 
+    // Hoist per-part invariant kinematics and trig out of the per-vertex deformation loop
+    let partRotCos = 1;
+    let partRotSin = 0;
+    let partScaleX = 1;
+    let partScaleY = 1;
+    let partShiftX = 0;
+    let partShiftY = 0;
+    if (role === PartRole.ARM_LIMB) {
+      const armParam = isLeftArm ? p.ParamArmL : p.ParamArmR;
+      const armSideSign = isLeftArm ? 1 : -1;
+      this.evalBodyPointInPlace(armShX, armShY, 1.0, true);
+      const liveShX = this.tmpX;
+      const liveShY = this.tmpY;
+      const shUwRaw = (this.fBodyPivotY - armShY) / this.fUpperSpan;
+      const shUw = shUwRaw < 0 ? 0 : shUwRaw > 1.05 ? 1.05 : shUwRaw;
+      const shRollW = 0.32 + 0.68 * shUw;
+      const shRoll = bzRad * 0.52 * (shRollW < 1 ? shRollW : 1) * (this.poseSpan ? BODY_ROLL_SWING : 1);
+      if (part.isHangingSleeve) {
+        const upperWorldAngle = resolveUpperArmWorldAngle(
+          shRoll,
+          armParam,
+          armSideSign,
+          breath,
+          p.ParamSkirtSway,
+          pScale
+        );
+        prepareHangingSleeveFrameInto(
+          b,
+          armShX,
+          armShY,
+          upperWorldAngle - shRoll,
+          shRoll,
+          liveShX,
+          liveShY,
+          p.ParamSkirtSway,
+          p.ParamRibbonSway,
+          armParam,
+          armSideSign,
+          breath,
+          timeSec,
+          pScale,
+          this.sleeveFrame
+        );
+      } else {
+        prepareArticulatedArmFrameInto(
+          armShX,
+          armShY,
+          armTopY,
+          armH,
+          armCenterX,
+          liveShX,
+          liveShY,
+          shRoll,
+          armParam,
+          armSideSign,
+          breath,
+          p.ParamSkirtSway,
+          p.ParamRibbonSway,
+          pScale,
+          this.armFrame
+        );
+      }
+    } else if (role === PartRole.BUTTERFLY) {
+      const sideSign = isLeftPart ? 1 : -1;
+      const flutter = ((smileL + smileR) * 0.5 * 0.1 + p.ParamCatEarBounce * 0.19) * sideSign;
+      partRotCos = Math.cos(flutter);
+      partRotSin = Math.sin(flutter);
+      partScaleX = 1 + p.ParamCatEarBounce * 0.06;
+      partScaleY = 1 + Math.abs(p.ParamCatEarBounce) * 0.04;
+    } else if (role === PartRole.AHOGE) {
+      const ahogeRad = p.ParamAhoge * 0.36 * pScale;
+      partRotCos = Math.cos(ahogeRad);
+      partRotSin = Math.sin(ahogeRad);
+      partScaleY = 1 + p.ParamCatEarBounce * 0.085 * pScale;
+    } else if (role === PartRole.PROP_HEAD) {
+      const headPropRad = p.ParamAhoge * 0.045;
+      partRotCos = Math.cos(headPropRad);
+      partRotSin = Math.sin(headPropRad);
+      partShiftY = -p.ParamCatEarBounce * 5.2;
+    } else if (role === PartRole.PROP_SHOULDER) {
+      const tilt = Math.sin(timeSec * 1.6 + part.hashPhase * 2.6) * 0.024 * (part.sideSign || 1);
+      partRotCos = Math.cos(tilt);
+      partRotSin = Math.sin(tilt);
+      partShiftY = Math.sin(timeSec * 2.0 + part.hashPhase * 3.1) * 2.2 - this.fBreath * 2.4;
+    } else if (role === PartRole.PROP_HAND) {
+      const isRightHand = rootX < this.fHeadBase0X;
+      const armSwing = isRightHand ? p.ParamArmR : p.ParamArmL;
+      const bob = Math.sin(timeSec * 2.2 + part.hashPhase * 3.1) * 3.4 - this.fBreath * 3.2;
+      const sway = Math.cos(timeSec * 1.5 + part.hashPhase * 2.4) * 2.2 + p.ParamRibbonSway * 5.0;
+      const handRad = armSwing * 0.14 + Math.sin(timeSec * 1.8 + part.hashPhase * 3.0) * 0.028;
+      partRotCos = Math.cos(handRad);
+      partRotSin = Math.sin(handRad);
+      partShiftX = sway + armSwing * 10;
+      partShiftY = bob - Math.abs(armSwing) * 4;
+    } else if (role === PartRole.PROP_FLOAT) {
+      const bob = Math.sin(timeSec * 2.4 + part.hashPhase * 4.2) * 5.2;
+      const drift = Math.cos(timeSec * 1.6 + part.hashPhase * 2.8) * 2.4;
+      const tilt = Math.sin(timeSec * 1.9 + part.hashPhase * 3.5) * 0.042 + (this.fAzRad * 0.25);
+      partRotCos = Math.cos(tilt);
+      partRotSin = Math.sin(tilt);
+      partShiftX = drift + this.fAx * 0.26;
+      partShiftY = bob + this.fAy * 0.16;
+    }
+
     for (let i = 0; i < base.length; i += 2) {
       const bx0 = base[i];
       const by0 = base[i + 1];
@@ -2669,69 +2798,11 @@ export class Live2DWebGLRenderer {
           // Articulated 3-link human arm (shoulder -> elbow -> wrist) with torso-roll gravity
           // stabilization and 2-stage inertial forearm/wrist lag; hanging back-sleeves lock their
           // top cuff to the exact upper-arm world angle while draping vertically below the elbow.
-          const armParam = isLeftArm ? p.ParamArmL : p.ParamArmR;
-          const armSideSign = isLeftArm ? 1 : -1;
-
-          this.evalBodyPointInPlace(armShX, armShY, 1.0, true);
-          const liveShX = this.tmpX;
-          const liveShY = this.tmpY;
-          const shUwRaw = (this.fBodyPivotY - armShY) / this.fUpperSpan;
-          const shUw = shUwRaw < 0 ? 0 : shUwRaw > 1.05 ? 1.05 : shUwRaw;
-          const shRollW = 0.32 + 0.68 * shUw;
-          const shRoll = bzRad * 0.52 * (shRollW < 1 ? shRollW : 1) * (this.poseSpan ? BODY_ROLL_SWING : 1);
-
           if (part.isHangingSleeve) {
-            const upperWorldAngle = resolveUpperArmWorldAngle(
-              shRoll,
-              armParam,
-              armSideSign,
-              breath,
-              p.ParamSkirtSway,
-              pScale
-            );
-            evalHangingSleeveInto(
-              bx0,
-              by0,
-              b,
-              armShX,
-              armShY,
-              upperWorldAngle - shRoll,
-              shRoll,
-              liveShX,
-              liveShY,
-              p.ParamSkirtSway,
-              p.ParamRibbonSway,
-              armParam,
-              armSideSign,
-              breath,
-              timeSec,
-              pScale,
-              this.warpOut
-            );
-            x = this.warpOut[0];
-            y = this.warpOut[1];
-            break;
+            evalHangingSleeveFromFrameInto(bx0, by0, this.sleeveFrame, this.warpOut);
+          } else {
+            evalArticulatedArmFromFrameInto(bx0, by0, this.armFrame, this.warpOut);
           }
-
-          evalArticulatedArmInto(
-            bx0,
-            by0,
-            armShX,
-            armShY,
-            armTopY,
-            armH,
-            armCenterX,
-            liveShX,
-            liveShY,
-            shRoll,
-            armParam,
-            armSideSign,
-            breath,
-            p.ParamSkirtSway,
-            p.ParamRibbonSway,
-            pScale,
-            this.warpOut
-          );
           x = this.warpOut[0];
           y = this.warpOut[1];
           break;
@@ -2815,13 +2886,9 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.BUTTERFLY: {
-          const sideSign = isLeftPart ? 1 : -1;
-          const flutter =
-            ((smileL + smileR) * 0.5 * 0.1 + p.ParamCatEarBounce * 0.19) * sideSign;
-          const wingStretch = 1 + p.ParamCatEarBounce * 0.06;
-          x = rootX + (x - rootX) * wingStretch;
-          y = rootY + (y - rootY) * (1 + Math.abs(p.ParamCatEarBounce) * 0.04);
-          this.rotate2DInPlace(x, y, rootX, rootY, flutter);
+          x = rootX + (x - rootX) * partScaleX;
+          y = rootY + (y - rootY) * partScaleY;
+          this.rotate2DCosSinInPlace(x, y, rootX, rootY, partRotCos, partRotSin);
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, -0.22, 0.06, 0.05);
           x = this.tmpX;
           y = this.tmpY;
@@ -3458,9 +3525,9 @@ export class Live2DWebGLRenderer {
         }
         case PartRole.AHOGE: {
           const tipFlex = 1 - v;
-          y = rootY + (y - rootY) * (1 + p.ParamCatEarBounce * 0.085 * pScale);
+          y = rootY + (y - rootY) * partScaleY;
           x += p.ParamAhoge * 11 * tipFlex * tipFlex * pScale;
-          this.rotate2DInPlace(x, y, rootX, rootY, p.ParamAhoge * 0.36 * pScale);
+          this.rotate2DCosSinInPlace(x, y, rootX, rootY, partRotCos, partRotSin);
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, 0.72, 0.88, 0.04);
           x = this.tmpX;
           y = this.tmpY;
@@ -3468,8 +3535,8 @@ export class Live2DWebGLRenderer {
         }
         case PartRole.PROP_HEAD: {
           // Head-mounted props follow head tilt & bounce cleanly
-          y -= p.ParamCatEarBounce * 5.2;
-          this.rotate2DInPlace(x, y, rootX, rootY, p.ParamAhoge * 0.045);
+          y += partShiftY;
+          this.rotate2DCosSinInPlace(x, y, rootX, rootY, partRotCos, partRotSin);
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, 0.92, 0.94, 0.06);
           x = this.tmpX;
           y = this.tmpY;
@@ -3477,34 +3544,25 @@ export class Live2DWebGLRenderer {
         }
         case PartRole.PROP_SHOULDER: {
           // Shoulder-mounted props ride the upper torso with a gentle breathing bob
-          const bob = Math.sin(timeSec * 2.0 + part.hashPhase * 3.1) * 2.2 - this.fBreath * 2.4;
-          const tilt = Math.sin(timeSec * 1.6 + part.hashPhase * 2.6) * 0.024 * (part.sideSign || 1);
-          this.rotate2DInPlace(x, y, rootX, rootY, tilt);
-          this.evalBodyPointInPlace(this.tmpX, this.tmpY + bob, 1.02, true);
+          this.rotate2DCosSinInPlace(x, y, rootX, rootY, partRotCos, partRotSin);
+          this.evalBodyPointInPlace(this.tmpX, this.tmpY + partShiftY, 1.02, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
         }
         case PartRole.PROP_HAND: {
           // Hand-held props follow arm sway + breathing bob
-          const isRightHand = rootX < this.fHeadBase0X;
-          const armSwing = isRightHand ? p.ParamArmR : p.ParamArmL;
-          const bob = Math.sin(timeSec * 2.2 + part.hashPhase * 3.1) * 3.4 - this.fBreath * 3.2;
-          const sway = Math.cos(timeSec * 1.5 + part.hashPhase * 2.4) * 2.2 + p.ParamRibbonSway * 5.0;
-          this.rotate2DInPlace(x, y, rootX, rootY, armSwing * 0.14 + Math.sin(timeSec * 1.8 + part.hashPhase * 3.0) * 0.028);
-          this.evalBodyPointInPlace(this.tmpX + sway + armSwing * 10, this.tmpY + bob - Math.abs(armSwing) * 4, 0.45, true);
+          this.rotate2DCosSinInPlace(x, y, rootX, rootY, partRotCos, partRotSin);
+          this.evalBodyPointInPlace(this.tmpX + partShiftX, this.tmpY + partShiftY, 0.45, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
         }
         case PartRole.PROP_FLOAT: {
           // Floating props/badges gently bob and drift with head angle
-          const bob = Math.sin(timeSec * 2.4 + part.hashPhase * 4.2) * 5.2;
-          const drift = Math.cos(timeSec * 1.6 + part.hashPhase * 2.8) * 2.4;
-          const tilt = Math.sin(timeSec * 1.9 + part.hashPhase * 3.5) * 0.042 + (this.fAzRad * 0.25);
-          this.rotate2DInPlace(x, y, rootX, rootY, tilt);
-          x = this.tmpX + drift + this.fAx * 0.26;
-          y = this.tmpY + bob + this.fAy * 0.16;
+          this.rotate2DCosSinInPlace(x, y, rootX, rootY, partRotCos, partRotSin);
+          x = this.tmpX + partShiftX;
+          y = this.tmpY + partShiftY;
           break;
         }
         case PartRole.FALLBACK_HEAD: {

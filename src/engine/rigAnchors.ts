@@ -334,6 +334,26 @@ export function computeUnifiedAnchors(
     eyeBlinkScale = Math.max(0.55, Math.min(1.0, avgH / 48));
   }
 
+  let headFinLSpan = 120;
+  let headFinRSpan = 120;
+  if (finL || finR) {
+    if (finL) headFinLSpan = 40;
+    if (finR) headFinRSpan = 40;
+    for (const p of parts) {
+      if (p.role !== PartRole.HEAD_FIN) continue;
+      const b = p.meta.bounds;
+      if (finL && p.sideSign >= 0) {
+        const dy = Math.max(0, finL.rootY - b.y);
+        const span = Math.max(Math.hypot(b.x - finL.rootX, dy), Math.hypot(b.x + b.w - finL.rootX, dy));
+        if (span > headFinLSpan) headFinLSpan = span;
+      } else if (finR && p.sideSign < 0) {
+        const dy = Math.max(0, finR.rootY - b.y);
+        const span = Math.max(Math.hypot(b.x - finR.rootX, dy), Math.hypot(b.x + b.w - finR.rootX, dy));
+        if (span > headFinRSpan) headFinRSpan = span;
+      }
+    }
+  }
+
   return {
     headBase0X,
     headBase0Y,
@@ -389,24 +409,12 @@ export function computeUnifiedAnchors(
     hasHeadFinL: Boolean(finL),
     headFinLRootX: finL ? finL.rootX : 0,
     headFinLRootY: finL ? finL.rootY : 0,
-    headFinLSpan: finL ? Math.max(40, ...parts.filter((p) => p.role === PartRole.HEAD_FIN && p.sideSign >= 0).map((p) => {
-      const b = p.meta.bounds;
-      return Math.max(
-        Math.hypot(b.x - finL.rootX, Math.max(0, finL.rootY - b.y)),
-        Math.hypot(b.x + b.w - finL.rootX, Math.max(0, finL.rootY - b.y))
-      );
-    })) : 120,
+    headFinLSpan,
     headFinLPScale: finL?.meta.physicsScale ?? 1,
     hasHeadFinR: Boolean(finR),
     headFinRRootX: finR ? finR.rootX : 0,
     headFinRRootY: finR ? finR.rootY : 0,
-    headFinRSpan: finR ? Math.max(40, ...parts.filter((p) => p.role === PartRole.HEAD_FIN && p.sideSign < 0).map((p) => {
-      const b = p.meta.bounds;
-      return Math.max(
-        Math.hypot(b.x - finR.rootX, Math.max(0, finR.rootY - b.y)),
-        Math.hypot(b.x + b.w - finR.rootX, Math.max(0, finR.rootY - b.y))
-      );
-    })) : 120,
+    headFinRSpan,
     headFinRPScale: finR?.meta.physicsScale ?? 1,
     hasHeaddressBase: Boolean(headdressBase),
     headdressRootX: headdressBase ? headdressBase.rootX : 0,

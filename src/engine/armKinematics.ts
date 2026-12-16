@@ -35,9 +35,47 @@ export function resolveUpperArmWorldAngle(
   return shRoll + gravityCounter + pendulumUpper + breathSwing + manualUpper;
 }
 
-export function evalArticulatedArmInto(
-  bx0: number,
-  by0: number,
+export interface ArticulatedArmFrame {
+  armShX: number;
+  armShY: number;
+  armTopY: number;
+  safeH: number;
+  liveShX: number;
+  liveShY: number;
+  elbow0X: number;
+  elbow0Y: number;
+  wrist0X: number;
+  wrist0Y: number;
+  elbowAngle: number;
+  wristAngle: number;
+  cu: number;
+  su: number;
+}
+
+export function createArticulatedArmFrame(): ArticulatedArmFrame {
+  return {
+    armShX: 0,
+    armShY: 0,
+    armTopY: 0,
+    safeH: 1,
+    liveShX: 0,
+    liveShY: 0,
+    elbow0X: 0,
+    elbow0Y: 0,
+    wrist0X: 0,
+    wrist0Y: 0,
+    elbowAngle: 0,
+    wristAngle: 0,
+    cu: 1,
+    su: 0,
+  };
+}
+
+/**
+ * Precomputes all per-part invariant arm joint coordinates, joint angles, and shoulder trig
+ * once per part draw so `evalArticulatedArmFromFrameInto` avoids redundant per-vertex work.
+ */
+export function prepareArticulatedArmFrameInto(
   armShX: number,
   armShY: number,
   armTopY: number,
@@ -52,11 +90,9 @@ export function evalArticulatedArmInto(
   skirtSway: number,
   ribbonSway: number,
   pScale: number,
-  out: Float32Array
+  frame: ArticulatedArmFrame
 ): void {
   const safeH = Math.max(1, armH);
-  const armV = Math.max(0, Math.min(1, (by0 - armTopY) / safeH));
-
   // Derive the arm's medial rest-pose axis from shoulder pivot to bounding-box mid-center.
   const midY = armTopY + safeH * 0.5;
   const slopeX = Math.max(-1.2, Math.min(1.2, (armCenterX - armShX) / Math.max(24, midY - armShY)));
@@ -84,38 +120,101 @@ export function evalArticulatedArmInto(
   const wristBreath = -breathC * 0.028 * -sideSign * pScale;
   const wristAngle = wristRelax + wristTrail + wristBreath;
 
+  frame.armShX = armShX;
+  frame.armShY = armShY;
+  frame.armTopY = armTopY;
+  frame.safeH = safeH;
+  frame.liveShX = liveShX;
+  frame.liveShY = liveShY;
+  frame.elbow0X = elbow0X;
+  frame.elbow0Y = elbow0Y;
+  frame.wrist0X = wrist0X;
+  frame.wrist0Y = wrist0Y;
+  frame.elbowAngle = elbowAngle;
+  frame.wristAngle = wristAngle;
+  frame.cu = Math.cos(upperTotal);
+  frame.su = Math.sin(upperTotal);
+}
+
+export function evalArticulatedArmFromFrameInto(
+  bx0: number,
+  by0: number,
+  frame: Readonly<ArticulatedArmFrame>,
+  out: Float32Array
+): void {
+  const armV = Math.max(0, Math.min(1, (by0 - frame.armTopY) / frame.safeH));
+
   let px = bx0;
   let py = by0;
 
   // Step 1: C1 smooth wrist articulation (active across hand/wrist band 0.68..0.86)
   const wWrist = smoothstep01(0.68, 0.86, armV);
-  if (wWrist > 0.0001 && Math.abs(wristAngle) > 1e-5) {
-    const a = wristAngle * wWrist;
+  if (wWrist > 0.0001 && Math.abs(frame.wristAngle) > 1e-5) {
+    const a = frame.wristAngle * wWrist;
     const c = Math.cos(a);
     const s = Math.sin(a);
-    const dx = px - wrist0X;
-    const dy = py - wrist0Y;
-    px = wrist0X + dx * c - dy * s;
-    py = wrist0Y + dx * s + dy * c;
+    const dx = px - frame.wrist0X;
+    const dy = py - frame.wrist0Y;
+    px = frame.wrist0X + dx * c - dy * s;
+    py = frame.wrist0Y + dx * s + dy * c;
   }
 
   // Step 2: C1 smooth elbow articulation (active across forearm/hand band 0.32..0.58)
   const wElbow = smoothstep01(0.32, 0.58, armV);
-  if (wElbow > 0.0001 && Math.abs(elbowAngle) > 1e-5) {
-    const a = elbowAngle * wElbow;
+  if (wElbow > 0.0001 && Math.abs(frame.elbowAngle) > 1e-5) {
+    const a = frame.elbowAngle * wElbow;
     const c = Math.cos(a);
     const s = Math.sin(a);
-    const dx = px - elbow0X;
-    const dy = py - elbow0Y;
-    px = elbow0X + dx * c - dy * s;
-    py = elbow0Y + dx * s + dy * c;
+    const dx = px - frame.elbow0X;
+    const dy = py - frame.elbow0Y;
+    px = frame.elbow0X + dx * c - dy * s;
+    py = frame.elbow0Y + dx * s + dy * c;
   }
 
   // Step 3: Upper-arm shoulder rotation + live body shoulder translation
-  const cu = Math.cos(upperTotal);
-  const su = Math.sin(upperTotal);
-  const sdx = px - armShX;
-  const sdy = py - armShY;
-  out[0] = liveShX + sdx * cu - sdy * su;
-  out[1] = liveShY + sdx * su + sdy * cu;
+  const sdx = px - frame.armShX;
+  const sdy = py - frame.armShY;
+  out[0] = frame.liveShX + sdx * frame.cu - sdy * frame.su;
+  out[1] = frame.liveShY + sdx * frame.su + sdy * frame.cu;
+}
+
+const scratchArmFrame = createArticulatedArmFrame();
+
+export function evalArticulatedArmInto(
+  bx0: number,
+  by0: number,
+  armShX: number,
+  armShY: number,
+  armTopY: number,
+  armH: number,
+  armCenterX: number,
+  liveShX: number,
+  liveShY: number,
+  shRoll: number,
+  armParam: number,
+  sideSign: number,
+  breath: number,
+  skirtSway: number,
+  ribbonSway: number,
+  pScale: number,
+  out: Float32Array
+): void {
+  prepareArticulatedArmFrameInto(
+    armShX,
+    armShY,
+    armTopY,
+    armH,
+    armCenterX,
+    liveShX,
+    liveShY,
+    shRoll,
+    armParam,
+    sideSign,
+    breath,
+    skirtSway,
+    ribbonSway,
+    pScale,
+    scratchArmFrame
+  );
+  evalArticulatedArmFromFrameInto(bx0, by0, scratchArmFrame, out);
 }

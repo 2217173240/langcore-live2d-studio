@@ -11,7 +11,7 @@ Workflow, PR issue-linking, and asset guidelines live in `.github/CONTRIBUTING.m
   - New `scripts/*.mjs` and `tests/*.test.mjs` must pass in single-pack mode (use `os.tmpdir()` fixtures or skip gracefully when `public/characters/` is absent).
 
 ## Engine & Tooling Reuse
-- **Check `src/engine/index.ts` first**: reuse existing deformation, anchor, mouth, cloth, arm, and physics modules (plus `src/engine/gripBinding.ts`, `src/engine/hairRoots.ts`, and `src/stage/stageLayout.ts`) before writing new engine code.
+- **Check `src/engine/index.ts` first**: reuse existing deformation, anchor, mouth, cloth, arm, grip, hair-root, and physics modules (plus `src/stage/stageLayout.ts`) before writing new engine code.
 - **Prefer declarative `rig.json` controls**: configure `physicsScale`, `attach`, `overBangs`, `hairMode`, `glowOverlay`, `jawMesh`, `headRange`, `mouthBlepClosed`, `expressionAxes`, `grip`, `clipBy`, and `bust` instead of hardcoding character logic.
 - **Preserve native-resolution parts**: extract tight native crops with `scripts/nb3-batch-split/batch_split.py` (`extract_native_part` -> `parts_native/`) and register them through `scripts/rigkit/index.mjs` (`registerPart({ nativePng, bounds, cleanDust: true })`).
 - **Audit character packs during QA**: run `node scripts/rigkit/audit-layers.mjs <rigDir>` alongside `node scripts/check-perf-budget.mjs` to catch duplicate overlaps, alpha dust, sclera pinholes, semantic naming pitfalls, and VRAM spikes.
