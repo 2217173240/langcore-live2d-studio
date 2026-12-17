@@ -12,10 +12,12 @@
 import {
   analyzeAudioBuffer,
   alignTimelineToAudio,
-  extractLiveFormantCues,
+  createLiveFormantCues,
+  extractLiveFormantCuesInto,
   hasAudibleEnergy,
   sampleAudioFrame,
   type AudioLipAnalysis,
+  type LiveFormantCues,
 } from './audioLipSync.ts';
 import {
   buildVisemeTimeline,
@@ -279,6 +281,7 @@ export class SpeechEngine {
   private source: AudioBufferSourceNode | null = null;
   private analyser: AnalyserNode | null = null;
   private freqDb: Float32Array<ArrayBuffer> | null = null;
+  private readonly formantScratch = createLiveFormantCues();
   private audioAnalysis: AudioLipAnalysis | null = null;
   private audioStartCtxTime = 0;
   private cloudAbortController: AbortController | null = null;
@@ -991,12 +994,17 @@ export class SpeechEngine {
     this.setStatus('speaking', null);
   }
 
-  private readFormantCues() {
+  private readFormantCues(): LiveFormantCues {
+    const out = this.formantScratch;
     if (!this.analyser || !this.freqDb || !this.ctx) {
-      return { sibilance: 0, formBias: 0, roundBias: 0, confidence: 0 };
+      out.sibilance = 0;
+      out.formBias = 0;
+      out.roundBias = 0;
+      out.confidence = 0;
+      return out;
     }
     this.analyser.getFloatFrequencyData(this.freqDb);
-    return extractLiveFormantCues(this.freqDb, this.ctx.sampleRate);
+    return extractLiveFormantCuesInto(out, this.freqDb, this.ctx.sampleRate);
   }
 
   private finish(): void {
