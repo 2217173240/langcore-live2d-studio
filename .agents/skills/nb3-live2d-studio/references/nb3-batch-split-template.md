@@ -73,7 +73,7 @@ Every part is a full-canvas RGBA PNG at the source resolution (height capped at 
 | `14_hair_bangs` | `hair_bangs` | ahoge included |
 | `15_headwear` | `cat_ear_*` / `head_fin_*` / accessories | all head accessories together |
 
-Not produced by the 4-pass split: independent ears, `neck_shadow`, the AIUEO mouth kit, closed/starry eyes, `eye_*_highlight_sub`, `eye_*_crease`, separate skirt and jacket, and occluded arm roots. Generate them with `batch_split.py <master> --out <dir> --part <id> --prompt "<prompt>" --box x,y,w,h` using the copyable prompts in [§3.3](./nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts).
+Not produced by the 4-pass split: independent ears, `neck_shadow`, the AIUEO mouth kit, closed/starry eyes, `eye_*_highlight_sub`, `eye_*_crease`, separate skirt and jacket, and occluded arm roots. Generate them with `batch_split.py <master> --out <dir> --part <id> --prompt "<prompt>" --box x,y,w,h [--ref ref.png]` (copy `bounds`, not `bbox`, from `manifest.json`) using the copyable prompts in [§3.3](./nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts).
 
 ### Native-resolution preservation (do not blanket-downsample to 1×)
 

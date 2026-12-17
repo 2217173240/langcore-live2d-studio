@@ -204,7 +204,10 @@ test('capture-motion syncPackToDist updates dist/ on part change and changes pac
     mkdirSync(join(repo, 'dist', 'characters', 'demo', 'parts'), { recursive: true });
 
     writeFileSync(join(repo, 'dist', 'index.html'), '<!doctype html>');
-    writeFileSync(join(repo, 'dist', 'assets', 'index-123.js'), 'const p={id:"demo",assetBase:"./characters/demo"};');
+    writeFileSync(
+      join(repo, 'dist', 'assets', 'index-123.js'),
+      'const p=[{id:"demo",assetBase:"./characters/demo"},{id:"seria",assetBase:"./characters/seria"}];'
+    );
     writeFileSync(join(repo, 'src', 'characters', 'langcore', 'pack.json'), JSON.stringify({ id: 'langcore', assetBase: './model', rig: 'rig.json' }));
     writeFileSync(join(repo, 'src', 'characters', 'demo', 'pack.json'), JSON.stringify({ id: 'demo', assetBase: './characters/demo', rig: 'rig.json' }));
 
@@ -244,6 +247,8 @@ test('capture-motion syncPackToDist updates dist/ on part change and changes pac
     assert.equal(resolvePackAssetPaths(repo, 'demo').relAssetDir, 'characters/demo');
     assert.equal(isPackRegisteredInDist(repo, 'langcore'), true);
     assert.equal(isPackRegisteredInDist(repo, 'demo'), true);
+    assert.equal(isPackRegisteredInDist(repo, 'seria'), true);
+    assert.equal(isPackRegisteredInDist(repo, 'seri'), false);
     assert.equal(isPackRegisteredInDist(repo, 'brand-new-pack'), false);
 
     // Sync demo pack -> dist updated, orphan removed, deterministic hash

@@ -303,10 +303,12 @@ export function isPackRegisteredInDist(repo, pack) {
   if (info.packId === 'langcore') return true;
   const assetsDir = join(repo, 'dist', 'assets');
   if (!existsSync(assetsDir)) return false;
+  const escaped = info.relAssetDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const exactAssetRe = new RegExp(`["'](?:\\./|/)?${escaped}["']`);
   for (const name of readdirSync(assetsDir)) {
     if (!name.endsWith('.js')) continue;
     const text = readFileSync(join(assetsDir, name), 'utf8');
-    if (text.includes(`./${info.relAssetDir}`) || text.includes(`"${info.relAssetDir}"`)) return true;
+    if (exactAssetRe.test(text)) return true;
   }
   return false;
 }

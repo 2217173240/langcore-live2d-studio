@@ -2,7 +2,7 @@
 
 Usage:
     python batch_split.py <image or folder> <out_dir> [--workers 8] [--only name1,name2] [--exclude word1,word2]
-    python batch_split.py <image> --out <out_dir> --part <id> --prompt "<instruction>" [--box x,y,w,h] [--layer gen.png]
+    python batch_split.py <image> --out <out_dir> --part <id> --prompt "<instruction>" [--box x,y,w,h] [--ref ref.png] [--layer gen.png]
 
 Template (see .agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md). Per image, 4 calls:
     P1 body   (whole image)          -> back hair / body / arms+props / head / headwear
@@ -110,10 +110,16 @@ def _pass_label(raw_dir):
     return raw_path.name
 
 
-def request_dir(raw_dir, png, prompt, aspect, n_layers):
-    # Keep old versions when the input, model or prompt changes: stale splits must never pass as new results.
+def request_dir(raw_dir, png, prompt, aspect, n_layers, extra_bytes=()):
+    # Keep old versions when the input, model, prompt, or extra references change: stale splits must never pass as new results.
     settings = json.dumps([MODEL, URL, "2K", aspect, n_layers, prompt]).encode()
-    return raw_dir / hashlib.sha256(settings + png).hexdigest()
+    h = hashlib.sha256(settings + png)
+    if extra_bytes:
+        h.update(f"\0refs:{len(extra_bytes)}\0".encode())
+        for blob in extra_bytes:
+            h.update(f"{len(blob)}\0".encode())
+            h.update(blob)
+    return raw_dir / h.hexdigest()
 
 
 def split_pass(img, tag, aspect, raw, n_layers, name, sem, key):
@@ -158,7 +164,7 @@ def _atomic_write_bytes(path, payload):
         raise
 
 
-def call_api(img, prompt, aspect, raw_dir, n_layers, name, sem, key):
+def call_api(img, prompt, aspect, raw_dir, n_layers, name, sem, key, ref_images=()):
     """Return list of PIL layers; cached in raw_dir."""
     _require_imaging_deps()
     pass_label = _pass_label(raw_dir)
@@ -185,10 +191,17 @@ def call_api(img, prompt, aspect, raw_dir, n_layers, name, sem, key):
     input_png = buf.getvalue()
     _atomic_write_bytes(raw_dir / "input.png", input_png)
     _atomic_write_bytes(raw_dir / "prompt.txt", prompt.encode("utf-8"))
+    input_items = [{"type": "image", "mime_type": "image/png", "data": base64.b64encode(input_png).decode()}]
+    for idx, ref_im in enumerate(ref_images):
+        rbuf = io.BytesIO()
+        ref_im.save(rbuf, "PNG")
+        rpng = rbuf.getvalue()
+        _atomic_write_bytes(raw_dir / f"ref_{idx}.png", rpng)
+        input_items.append({"type": "image", "mime_type": "image/png", "data": base64.b64encode(rpng).decode()})
+    input_items.append({"type": "text", "text": prompt})
     body = {
         "model": MODEL,
-        "input": [{"type": "image", "mime_type": "image/png", "data": base64.b64encode(input_png).decode()},
-                  {"type": "text", "text": prompt}],
+        "input": input_items,
         "generation_config": {"thinking_level": "high"},
         "response_format": {"type": "image", "aspect_ratio": aspect, "mime_type": "image/png", "image_size": "2K"},
     }
@@ -634,18 +647,23 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
                       f"(behind jaw {check['behind_jaw_luma']}, nearby {check['nearby_luma']}).")
         else:
             status["rear_hair"] = {"status": "not_applicable"}
-        # ---- eye crop from the P2 eyes layer
+        rear_needs_repair = status["rear_hair"].get("status") == "repair"
         eb = robust_bbox(p2_full[3])
-        if eb is None:
-            raise RuntimeError("P2 eyes layer is empty")
-        ex0, ey0, ex1, ey1 = eb
-        eside = max(1.0, max(ex1 - ex0, ey1 - ey0) * 1.4)
-        eyes_in, eye_box = crop_square(src, (ex0 + ex1) / 2, (ey0 + ey1) / 2, eside, 1536, fill)
-        status["eye_box"] = eye_box
-        status["eye_width_px_in_input"] = round((ex1 - ex0) / eside * 1536)
-        p4 = split_pass(eyes_in, "p4_eyes", "1:1", raw, 6, name, sem, key)
-        p4, rep = register_layers(p4, eyes_in, name, "p4_eyes", use_layer0=True)
-        status["passes"]["p4_eyes"] = {"registration": rep}
+        if not rear_needs_repair:
+            # ---- eye crop from the P2 eyes layer
+            if eb is None:
+                raise RuntimeError("P2 eyes layer is empty")
+            ex0, ey0, ex1, ey1 = eb
+            eside = max(1.0, max(ex1 - ex0, ey1 - ey0) * 1.4)
+            eyes_in, eye_box = crop_square(src, (ex0 + ex1) / 2, (ey0 + ey1) / 2, eside, 1536, fill)
+            status["eye_box"] = eye_box
+            status["eye_width_px_in_input"] = round((ex1 - ex0) / eside * 1536)
+            p4 = split_pass(eyes_in, "p4_eyes", "1:1", raw, 6, name, sem, key)
+            p4, rep = register_layers(p4, eyes_in, name, "p4_eyes", use_layer0=True)
+            status["passes"]["p4_eyes"] = {"registration": rep}
+        else:
+            ex0, ey0, ex1, ey1 = eb if eb is not None else (hx0, hy0, hx1, hy1)
+            p4, eye_box = None, None
     # long side locks / braids run past the head crop: continue them with the P1 head layer outside the box
     bx0, by0, bs = head_box
     tail = np.asarray(p1_full[4]).copy()
@@ -663,8 +681,7 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
             ext.alpha_composite(p3_full[idx])
             p3_full[idx] = ext
         status["side_hair_extended"] = True
-    p4_full = [place(l, eye_box, (W, H)) for l in p4]
-    by_pass = {"p1_body": p1_full, "p2_face": p2_full, "p3_hair": p3_full, "p4_eyes": p4_full}
+    by_pass = {"p1_body": p1_full, "p2_face": p2_full, "p3_hair": p3_full}
     # Native un-downscaled sources + their (x0, y0, bw, bh) boxes in src (W, H) space
     p1_native = [(p1_full[1] if i == 1 else p1[i], (0, 0, W, H) if i == 1 else (-ox, -oy, PW, PH)) for i in range(len(p1))]
     side_ext = bool(status.get("side_hair_extended"))
@@ -676,8 +693,10 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
         "p1_body": p1_native,
         "p2_face": [(l, head_box) for l in p2],
         "p3_hair": p3_native,
-        "p4_eyes": [(l, eye_box) for l in p4],
     }
+    if p4 is not None:
+        by_pass["p4_eyes"] = [place(l, eye_box, (W, H)) for l in p4]
+        native_by_pass["p4_eyes"] = [(l, eye_box) for l in p4]
 
     # ---- assemble final parts at canvas <= MAX_H tall + native-resolution tight components in parts_native/
     k = min(1.0, MAX_H / H)
@@ -688,6 +707,8 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
     ref_dir.mkdir(parents=True, exist_ok=True)
     finals, manifest = [], []
     for fname, ps, idx, lr in PARTS:
+        if ps not in by_pass:
+            continue
         lay = by_pass[ps][idx]
         nat_lay, nat_box = native_by_pass[ps][idx]
         if fname == "00_background":
@@ -767,7 +788,7 @@ def _square_box_for_part(logical_box, src_size, canvas_size, margin=1.4):
     return sx + sw / 2, sy + sh / 2, side
 
 
-def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=None, layer_path=None):
+def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=None, layer_path=None, ref_paths=None):
     """Repaint an existing part or generate a missing part via NB3 (--prompt) or an external RGBA PNG (--layer)."""
     _require_imaging_deps()
     out = out_root if ((out_root / "manifest.json").is_file() or (out_root / "parts").is_dir()) else (out_root / name)
@@ -800,20 +821,24 @@ def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=N
     pass_tag = f"part_{norm_id}"
     if layer_path is not None:
         ext_layer = read_layer(layer_path, 1)
+        layer_ar = ext_layer.width / ext_layer.height
         if box is not None:
-            nat_box = (box[0] * (W / CW), box[1] * (H / CH), box[2] * (W / CW), box[3] * (H / CH))
-        elif abs((ext_layer.width / ext_layer.height) - (W / H)) <= 0.08:
+            target_w, target_h = box[2] * (W / CW), box[3] * (H / CH)
+            box_ar = target_w / target_h
+            if abs(layer_ar - box_ar) / max(layer_ar, box_ar) > 0.15:
+                raise ValueError(
+                    f"Part {part_id!r} layer aspect ({ext_layer.width}x{ext_layer.height}) does not match "
+                    f"--box aspect ({box[2]:g}x{box[3]:g}); pass a --box matching the layer's aspect ratio"
+                )
+            nat_box = (box[0] * (W / CW), box[1] * (H / CH), target_w, target_h)
+        elif abs(layer_ar - (W / H)) <= 0.08:
             nat_box = (0.0, 0.0, float(W), float(H))
-        elif logical_box is not None:
-            cx, cy, side = _square_box_for_part(logical_box, (W, H), (CW, CH))
-            side_i = max(1, int(round(side)))
-            nat_box = (int(round(cx - side_i / 2)), int(round(cy - side_i / 2)), side_i)
         else:
             raise ValueError(
                 f"Part {part_id!r} layer aspect ({ext_layer.width}x{ext_layer.height}) does not match "
-                f"source ({W}x{H}) and has no manifest bounds; pass --box x,y,w,h"
+                f"source canvas ({W}x{H}); pass explicit --box x,y,w,h matching the layer's placement rectangle"
             )
-        bx0, by0, bw, bh = nat_box if len(nat_box) == 4 else (nat_box[0], nat_box[1], nat_box[2], nat_box[2])
+        bx0, by0, bw, bh = nat_box
         ref_crop = Image.new("RGB", (max(1, int(round(bw))), max(1, int(round(bh)))), fill)
         ref_crop.paste(src, (-int(round(bx0)), -int(round(by0))))
         if ref_crop.size != ext_layer.size:
@@ -827,11 +852,24 @@ def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=N
             raise ValueError(f"--prompt is required when generating part {part_id!r}")
         cx, cy, side = _square_box_for_part(logical_box, (W, H), (CW, CH))
         crop_im, nat_box = crop_square(src, cx, cy, side, 1536, fill)
+        ref_ims, ref_blobs = [], []
+        for rp in (ref_paths or ()):
+            with Image.open(rp) as raw_ref:
+                ref_im = raw_ref.convert("RGBA" if "A" in raw_ref.getbands() else "RGB")
+            rbuf = io.BytesIO()
+            ref_im.save(rbuf, "PNG")
+            ref_ims.append(ref_im)
+            ref_blobs.append(rbuf.getvalue())
         full_prompt = PROMPTS["part"].replace("{part_id}", norm_id).replace("{instruction}", prompt.strip())
+        if ref_ims:
+            full_prompt += (
+                "\nAdditional attached reference image(s) show the target shape/appearance to match "
+                "while keeping exact canvas alignment with image 1."
+            )
         encoded = io.BytesIO()
         crop_im.save(encoded, "PNG")
-        folder = request_dir(out / "raw" / pass_tag, encoded.getvalue(), full_prompt, "1:1", 2)
-        layers = call_api(crop_im, full_prompt, "1:1", folder, 2, name, sem, key)
+        folder = request_dir(out / "raw" / pass_tag, encoded.getvalue(), full_prompt, "1:1", 2, extra_bytes=ref_blobs)
+        layers = call_api(crop_im, full_prompt, "1:1", folder, 2, name, sem, key, ref_images=ref_ims)
         layers, reg_report = register_layers(layers, crop_im, name, pass_tag, use_layer0=True)
         target_layer = layers[1]
 
@@ -884,6 +922,16 @@ def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=N
                 finals.append((item["part"], part_im.convert("RGBA")))
     _write_review_sheets(src, finals, out, CW, CH, status)
     _atomic_write_bytes(manifest_path, json.dumps(status, ensure_ascii=False, indent=1).encode("utf-8"))
+    if norm_id == "back_hair" and status.get("rear_hair", {}).get("status") == "repair":
+        check = status["rear_hair"]
+        cmd = (
+            f"python3 scripts/nb3-batch-split/batch_split.py {shlex.quote(str(src_path))} "
+            f"--out {shlex.quote(str(out))} --part back_hair --prompt {shlex.quote(REAR_HAIR_PROMPT)}"
+        )
+        raise ValueError(
+            f"Rear hair still needs repair ({check['missing_pixels']} missing pixels). "
+            f"See {out / 'rear_hair.png'}\nRun: {cmd}"
+        )
     log(name, f"PART {fn} updated ({nat_im.width}x{nat_im.height} native, bounds {nat_bounds})")
     return status
 
@@ -1021,7 +1069,19 @@ def parse_args(argv=None):
     parser.add_argument("--no-rear-hair", default="", help="Comma-separated names with intentionally visible background behind the face")
     parser.add_argument("--part", default=None, help="Single part ID to repaint or generate (e.g. back_hair, mouth_cavity)")
     parser.add_argument("--prompt", default=None, help="Painting instruction for --part")
-    parser.add_argument("--box", type=_parse_box, default=None, help="Crop box x,y,w,h in canvas coordinates for --part")
+    parser.add_argument(
+        "--box",
+        type=_parse_box,
+        default=None,
+        help="Target canvas rect x,y,w,h (from manifest 'bounds', not 'bbox'). With --prompt, expands to a 1.4x square crop; with --layer, defines the exact placement rect",
+    )
+    parser.add_argument(
+        "--ref",
+        action="append",
+        type=pathlib.Path,
+        default=None,
+        help="Extra reference image for --part (repeatable; e.g. step-1 open-mouth reference)",
+    )
     parser.add_argument("--layer", type=pathlib.Path, default=None, help="Externally generated RGBA PNG for --part")
     ns = parser.parse_args(argv)
     if ns.out_flag is not None:
@@ -1036,8 +1096,10 @@ def parse_args(argv=None):
             parser.error(f"invalid --part id: {ns.part!r}")
         if (not ns.prompt or not ns.prompt.strip()) and ns.layer is None:
             parser.error("--part requires --prompt (or --layer)")
-    elif ns.prompt is not None or ns.box is not None or ns.layer is not None:
-        parser.error("--prompt, --box, and --layer require --part")
+        if ns.layer is not None and ns.ref:
+            parser.error("--ref cannot be combined with --layer")
+    elif ns.prompt is not None or ns.box is not None or ns.layer is not None or ns.ref:
+        parser.error("--prompt, --box, --ref, and --layer require --part")
     only_tokens = _split_csv(ns.only)
     ns.only = (
         {unicodedata.normalize("NFC", t).lower() for t in only_tokens}
@@ -1076,11 +1138,14 @@ def main(argv=None):
             sys.exit("--part requires a single character image (pass a file or narrow with --only)")
         if args.layer is not None and not args.layer.is_file():
             sys.exit(f"Layer file not found: {args.layer}")
+        for rp in (args.ref or ()):
+            if not rp.is_file():
+                sys.exit(f"Reference image not found: {rp}")
         p, n = items[0]
         try:
             repaint_part(
                 p, n, out_root, args.part, sem, key,
-                prompt=args.prompt, box=args.box, layer_path=args.layer,
+                prompt=args.prompt, box=args.box, layer_path=args.layer, ref_paths=args.ref,
             )
         except Exception as e:
             log(n, f"FAILED: {e}")

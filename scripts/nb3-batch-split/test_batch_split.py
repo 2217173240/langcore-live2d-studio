@@ -1009,7 +1009,10 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
                 arr[y0:y1, x0:x1] = rgba
                 return batch_split.Image.fromarray(arr, "RGBA")
 
+            called_passes = []
+
             def fake_split(img, tag, aspect, raw, n_layers, name, sem, key):
+                called_passes.append(tag)
                 w, h = img.size
                 bg = batch_split.Image.new("RGBA", (w, h), (245, 245, 245, 255))
                 empty = batch_split.Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -1024,7 +1027,7 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
                 if tag == "p3_hair":
                     return [bg, empty, empty, empty, empty]
                 if tag == "p4_eyes":
-                    return [bg, empty, empty, empty, empty, empty]
+                    raise AssertionError("p4_eyes must not run when rear-hair check reports repair")
                 raise AssertionError(tag)
 
             def fail_rear(back, face, out, insert=None):
@@ -1035,6 +1038,12 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
                  mock.patch.object(batch_split, "_inspect_rear_hair", side_effect=fail_rear):
                 with self.assertRaises(ValueError) as ctx:
                     batch_split.process(src_path, "hero", out_root, threading.Semaphore(1), "fake-key", rear_required=True)
+
+            # P4 was skipped, while P1-P3 parts + manifest were written so --part back_hair can run immediately
+            self.assertNotIn("p4_eyes", called_passes)
+            self.assertTrue((out_root / "hero" / "parts" / "01_back_hair.png").is_file())
+            self.assertTrue((out_root / "hero" / "parts" / "04_face_base.png").is_file())
+            self.assertTrue((out_root / "hero" / "manifest.json").is_file())
 
             msg = str(ctx.exception)
             self.assertIn("--part back_hair", msg)
@@ -1047,7 +1056,7 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
             self.assertEqual(parsed.out_root, out_root / "hero")
             self.assertEqual(parsed.prompt, batch_split.REAR_HAIR_PROMPT)
 
-            # Executing the printed command directly succeeds and flips rear_hair status to review
+            # If --part back_hair recheck still returns repair, CLI must exit non-zero
             repaired_back = batch_split.Image.new("RGBA", (128, 128), (0, 0, 0, 0))
             rb_arr = batch_split.np.asarray(repaired_back).copy()
             rb_arr[12:116, 16:112] = (35, 42, 68, 255)
@@ -1062,6 +1071,18 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
                     ]
                 })
 
+            with mock.patch.dict("os.environ", {"GEMINI_API_KEY": "fake-key"}), \
+                 mock.patch.object(batch_split.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                 mock.patch.object(batch_split, "register_layers", side_effect=lambda layers, *a, **kw: (layers, [])), \
+                 mock.patch.object(batch_split, "_inspect_rear_hair", side_effect=fail_rear):
+                with self.assertRaises(SystemExit) as fail_exit:
+                    batch_split.main(argv[2:])
+                self.assertEqual(fail_exit.exception.code, 1)
+
+            still_bad = json.loads((out_root / "hero" / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(still_bad["rear_hair"]["status"], "repair")
+
+            # Executing the printed command when coverage passes exits 0 and flips rear_hair status to review
             def pass_rear(back, face, out, insert=None):
                 return back, {"status": "review", "missing_pixels": 0, "behind_jaw_luma": 45.0, "nearby_luma": 47.0}
 
@@ -1073,6 +1094,123 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
 
             final_manifest = json.loads((out_root / "hero" / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(final_manifest["rear_hair"]["status"], "review")
+
+    def test_part_layer_rejects_mismatched_aspect_without_mutating_files(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            src_path = root / "hero.png"
+            out_root = root / "out"
+            char_dir = out_root / "hero"
+            (char_dir / "parts").mkdir(parents=True)
+            batch_split.Image.new("RGB", (600, 800), (245, 245, 245)).save(src_path)
+
+            orig_part_path = char_dir / "parts" / "02_body_inner.png"
+            orig_part = batch_split.Image.new("RGBA", (600, 800), (0, 0, 0, 0))
+            orig_part.save(orig_part_path)
+            orig_part_bytes = orig_part_path.read_bytes()
+            manifest_path = char_dir / "manifest.json"
+            manifest_text = json.dumps({
+                "name": "hero",
+                "size": [600, 800],
+                "passes": {},
+                "parts": [{
+                    "file": "parts/02_body_inner.png",
+                    "part": "02_body_inner",
+                    "bounds": {"x": 150.0, "y": 300.0, "w": 300.0, "h": 400.0},
+                }],
+            })
+            manifest_path.write_text(manifest_text, encoding="utf-8")
+
+            # 1:1 external layer on 3:4 master without --box must raise (never silently fall back to 1.4x square)
+            square_layer = batch_split.Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+            sq_arr = batch_split.np.asarray(square_layer).copy()
+            sq_arr[64:448, 128:384] = (100, 120, 180, 255)
+            sq_path = root / "gen_square.png"
+            batch_split.Image.fromarray(sq_arr, "RGBA").save(sq_path)
+
+            with self.assertRaises(ValueError) as no_box_err:
+                batch_split.repaint_part(
+                    src_path, "hero", char_dir, "body_inner", threading.Semaphore(1), None, layer_path=sq_path,
+                )
+            self.assertIn("--box", str(no_box_err.exception))
+            self.assertEqual(orig_part_path.read_bytes(), orig_part_bytes)
+            self.assertEqual(manifest_path.read_text(encoding="utf-8"), manifest_text)
+
+            # Explicit --box whose aspect ratio disagrees with --layer must also raise without mutating files
+            with self.assertRaises(ValueError) as bad_box_err:
+                batch_split.repaint_part(
+                    src_path, "hero", char_dir, "body_inner", threading.Semaphore(1), None,
+                    box=(100.0, 200.0, 400.0, 100.0), layer_path=sq_path,
+                )
+            self.assertIn("--box", str(bad_box_err.exception))
+            self.assertEqual(orig_part_path.read_bytes(), orig_part_bytes)
+            self.assertEqual(manifest_path.read_text(encoding="utf-8"), manifest_text)
+
+    def test_part_ref_attaches_reference_images_and_updates_cache_key(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            src_path = root / "hero.png"
+            out_root = root / "out"
+            batch_split.Image.new("RGB", (600, 800), (245, 245, 245)).save(src_path)
+
+            ref_a = root / "open_mouth_v1.png"
+            ref_b = root / "open_mouth_v2.png"
+            batch_split.Image.new("RGB", (128, 128), (180, 70, 90)).save(ref_a)
+            batch_split.Image.new("RGB", (128, 128), (120, 30, 50)).save(ref_b)
+
+            # Cache key must differ when extra reference bytes differ (and stay unchanged when omitted)
+            raw_root = root / "raw"
+            key_plain = batch_split.request_dir(raw_root, b"in", "p", "1:1", 2)
+            key_a = batch_split.request_dir(raw_root, b"in", "p", "1:1", 2, extra_bytes=[ref_a.read_bytes()])
+            key_b = batch_split.request_dir(raw_root, b"in", "p", "1:1", 2, extra_bytes=[ref_b.read_bytes()])
+            self.assertNotEqual(key_plain, key_a)
+            self.assertNotEqual(key_a, key_b)
+
+            mouth_layer = batch_split.Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+            m_arr = batch_split.np.asarray(mouth_layer).copy()
+            m_arr[40:88, 36:92] = (150, 40, 60, 255)
+            buf = io.BytesIO()
+            batch_split.Image.fromarray(m_arr, "RGBA").save(buf, "PNG")
+            seen_bodies = []
+
+            def fake_urlopen(req, timeout=1200):
+                seen_bodies.append(json.loads(req.data.decode("utf-8")))
+                return FakeResponse({
+                    "outputs": [
+                        {"type": "image", "data": _png_b64((128, 128), (245, 245, 245, 255))},
+                        {"type": "image", "data": base64.b64encode(buf.getvalue()).decode("ascii")},
+                    ]
+                })
+
+            with mock.patch.dict("os.environ", {"GEMINI_API_KEY": "fake-key"}), \
+                 mock.patch.object(batch_split.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                 mock.patch.object(batch_split, "register_layers", side_effect=lambda layers, *a, **kw: (layers, [])):
+                batch_split.main([
+                    str(src_path), "--out", str(out_root), "--part", "mouth_cavity",
+                    "--box", "240,300,120,80", "--ref", str(ref_a), "--prompt", "open mouth cavity",
+                ])
+                batch_split.main([
+                    str(src_path), "--out", str(out_root), "--part", "mouth_cavity",
+                    "--box", "240,300,120,80", "--ref", str(ref_b), "--prompt", "open mouth cavity",
+                ])
+
+            # Two distinct API calls (cache did not collide between ref_a and ref_b), each with 2 images + text
+            self.assertEqual(len(seen_bodies), 2)
+            for body in seen_bodies:
+                self.assertEqual([item["type"] for item in body["input"]], ["image", "image", "text"])
+                self.assertIn("Additional attached reference image", body["input"][2]["text"])
+            raw_dirs = list((out_root / "hero" / "raw" / "part_mouth_cavity").iterdir())
+            self.assertEqual(len(raw_dirs), 2)
+            self.assertTrue(all((d / "ref_0.png").is_file() for d in raw_dirs))
+
+            # --ref requires --part and cannot be combined with --layer
+            with self.assertRaises(SystemExit):
+                batch_split.parse_args([str(src_path), str(out_root), "--ref", str(ref_a)])
+            with self.assertRaises(SystemExit):
+                batch_split.parse_args([
+                    str(src_path), "--out", str(out_root), "--part", "mouth_cavity",
+                    "--layer", str(ref_a), "--ref", str(ref_b),
+                ])
 
 
 @unittest.skipUnless(HAS_IMAGING and HAS_CV2, "OpenCV, Pillow, and NumPy are required for warp tests")
@@ -1140,6 +1278,45 @@ class RegistrationAndWarpTests(unittest.TestCase):
         # Shifted foreground should be snapped back to [56:200, 56:200] -> center ~ (127.5, 127.5)
         self.assertAlmostEqual(float(xs.mean()), 127.5, delta=3.0)
         self.assertAlmostEqual(float(ys.mean()), 127.5, delta=3.0)
+
+    def test_part_back_hair_unmocked_rear_hair_check_raises_on_hole_and_passes_when_solid(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            src_path = root / "hero.png"
+            char_dir = root / "out" / "hero"
+            (char_dir / "parts").mkdir(parents=True)
+            batch_split.Image.new("RGB", (300, 400), (245, 245, 245)).save(src_path)
+
+            face = batch_split.Image.new("RGBA", (300, 400), (0, 0, 0, 0))
+            f_arr = batch_split.np.asarray(face).copy()
+            f_arr[80:200, 100:200] = (240, 215, 200, 255)
+            batch_split.Image.fromarray(f_arr, "RGBA").save(char_dir / "parts" / "04_face_base.png")
+            (char_dir / "manifest.json").write_text(json.dumps({
+                "name": "hero",
+                "size": [300, 400],
+                "passes": {},
+                "parts": [{"file": "parts/04_face_base.png", "part": "04_face_base", "bounds": {"x": 100, "y": 80, "w": 100, "h": 120}}],
+            }), encoding="utf-8")
+
+            # Layer with a face-sized hole -> real inspect_rear_hair returns repair -> repaint_part raises ValueError
+            hole_layer = batch_split.Image.new("RGBA", (300, 400), (0, 0, 0, 0))
+            h_arr = batch_split.np.asarray(hole_layer).copy()
+            h_arr[40:320, 60:240] = (40, 48, 70, 255)
+            h_arr[95:185, 115:185] = (0, 0, 0, 0)
+            hole_path = root / "hole.png"
+            batch_split.Image.fromarray(h_arr, "RGBA").save(hole_path)
+            with self.assertRaises(ValueError):
+                batch_split.repaint_part(src_path, "hero", char_dir, "back_hair", threading.Semaphore(1), None, layer_path=hole_path)
+
+            # Solid layer covering the face -> real inspect_rear_hair returns review
+            solid_layer = batch_split.Image.new("RGBA", (300, 400), (0, 0, 0, 0))
+            s_arr = batch_split.np.asarray(solid_layer).copy()
+            s_arr[40:320, 60:240] = (40, 48, 70, 255)
+            solid_path = root / "solid.png"
+            batch_split.Image.fromarray(s_arr, "RGBA").save(solid_path)
+            status = batch_split.repaint_part(src_path, "hero", char_dir, "back_hair", threading.Semaphore(1), None, layer_path=solid_path)
+            self.assertEqual(status["rear_hair"]["status"], "review")
+            self.assertEqual(status["rear_hair"]["missing_pixels"], 0)
 
 
 if __name__ == "__main__":
