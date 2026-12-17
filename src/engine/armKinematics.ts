@@ -143,12 +143,35 @@ export function evalArticulatedArmFromFrameInto(
   out: Float32Array
 ): void {
   const armV = Math.max(0, Math.min(1, (by0 - frame.armTopY) / frame.safeH));
+  // C1 smooth wrist band 0.68..0.86 and elbow band 0.32..0.58
+  applyArmFrameInto(bx0, by0, smoothstep01(0.68, 0.86, armV), smoothstep01(0.32, 0.58, armV), frame, out);
+}
 
+/**
+ * Moves a point rigidly with the hand, exactly as the arm's own pixels below the wrist band move,
+ * so a held prop stays on the hand wherever it extends.
+ */
+export function evalHandFromFrameInto(
+  bx0: number,
+  by0: number,
+  frame: Readonly<ArticulatedArmFrame>,
+  out: Float32Array
+): void {
+  applyArmFrameInto(bx0, by0, 1, 1, frame, out);
+}
+
+function applyArmFrameInto(
+  bx0: number,
+  by0: number,
+  wWrist: number,
+  wElbow: number,
+  frame: Readonly<ArticulatedArmFrame>,
+  out: Float32Array
+): void {
   let px = bx0;
   let py = by0;
 
-  // Step 1: C1 smooth wrist articulation (active across hand/wrist band 0.68..0.86)
-  const wWrist = smoothstep01(0.68, 0.86, armV);
+  // Step 1: wrist articulation
   if (wWrist > 0.0001 && Math.abs(frame.wristAngle) > 1e-5) {
     const a = frame.wristAngle * wWrist;
     const c = Math.cos(a);
@@ -159,8 +182,7 @@ export function evalArticulatedArmFromFrameInto(
     py = frame.wrist0Y + dx * s + dy * c;
   }
 
-  // Step 2: C1 smooth elbow articulation (active across forearm/hand band 0.32..0.58)
-  const wElbow = smoothstep01(0.32, 0.58, armV);
+  // Step 2: elbow articulation
   if (wElbow > 0.0001 && Math.abs(frame.elbowAngle) > 1e-5) {
     const a = frame.elbowAngle * wElbow;
     const c = Math.cos(a);

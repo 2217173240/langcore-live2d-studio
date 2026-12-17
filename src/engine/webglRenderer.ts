@@ -15,6 +15,7 @@ import { evalBezierPath1D, evalCubicWarpDeltaInto } from './bezierWarp';
 import {
   createArticulatedArmFrame,
   evalArticulatedArmFromFrameInto,
+  evalHandFromFrameInto,
   prepareArticulatedArmFrameInto,
   resolveUpperArmWorldAngle,
   type ArticulatedArmFrame,
@@ -802,7 +803,6 @@ export class Live2DWebGLRenderer {
       (p) =>
         p.meta.visible &&
         (p.role === PartRole.PROP_FLOAT ||
-          p.role === PartRole.PROP_HAND ||
           p.role === PartRole.PROP_SHOULDER)
     );
     this.lastParamsValid = false;
@@ -1293,7 +1293,6 @@ export class Live2DWebGLRenderer {
       if (
         p.meta.visible &&
         (p.role === PartRole.PROP_FLOAT ||
-          p.role === PartRole.PROP_HAND ||
           p.role === PartRole.PROP_SHOULDER)
       ) {
         anyAnimProp = true;
@@ -2448,7 +2447,11 @@ export class Live2DWebGLRenderer {
     const tailSpine = anchors.tailSpine;
 
     // Precompute unified shoulder/fin/headdress/hair parent anchors for zero-seam sub-parts
-    const isLeftArm = part.sideSign >= 0;
+    // A held prop rides the arm its id names, else the arm on its side of the head.
+    const isLeftArm =
+      role === PartRole.PROP_HAND && part.sideSign === 0 ? rootX >= this.fHeadBase0X : part.sideSign >= 0;
+    const propHandArm =
+      role === PartRole.PROP_HAND && (isLeftArm ? anchors.hasArmL : anchors.hasArmR);
     const armShX = isLeftArm
       ? anchors.hasArmL ? anchors.armLRootX : rootX
       : anchors.hasArmR ? anchors.armRRootX : rootX;
@@ -2546,7 +2549,7 @@ export class Live2DWebGLRenderer {
     let partPivotY = rootY;
     let partRotCosAlt = 1;
     let partRotSinAlt = 0;
-    if (role === PartRole.ARM_LIMB) {
+    if (role === PartRole.ARM_LIMB || propHandArm) {
       const armParam = isLeftArm ? p.ParamArmL : p.ParamArmR;
       const armSideSign = isLeftArm ? 1 : -1;
       this.evalBodyPointInPlace(armShX, armShY, 1.0, true);
@@ -2599,7 +2602,7 @@ export class Live2DWebGLRenderer {
           breath,
           p.ParamSkirtSway,
           p.ParamRibbonSway,
-          pScale,
+          propHandArm ? (isLeftArm ? anchors.armLPScale : anchors.armRPScale) : pScale,
           this.armFrame
         );
       }
@@ -2625,16 +2628,6 @@ export class Live2DWebGLRenderer {
       partRotCos = Math.cos(tilt);
       partRotSin = Math.sin(tilt);
       partShiftY = Math.sin(timeSec * 2.0 + part.hashPhase * 3.1) * 2.2 - this.fBreath * 2.4;
-    } else if (role === PartRole.PROP_HAND) {
-      const isRightHand = rootX < this.fHeadBase0X;
-      const armSwing = isRightHand ? p.ParamArmR : p.ParamArmL;
-      const bob = Math.sin(timeSec * 2.2 + part.hashPhase * 3.1) * 3.4 - this.fBreath * 3.2;
-      const sway = Math.cos(timeSec * 1.5 + part.hashPhase * 2.4) * 2.2 + p.ParamRibbonSway * 5.0;
-      const handRad = armSwing * 0.14 + Math.sin(timeSec * 1.8 + part.hashPhase * 3.0) * 0.028;
-      partRotCos = Math.cos(handRad);
-      partRotSin = Math.sin(handRad);
-      partShiftX = sway + armSwing * 10;
-      partShiftY = bob - Math.abs(armSwing) * 4;
     } else if (role === PartRole.PROP_FLOAT) {
       const bob = Math.sin(timeSec * 2.4 + part.hashPhase * 4.2) * 5.2;
       const drift = Math.cos(timeSec * 1.6 + part.hashPhase * 2.8) * 2.4;
@@ -3704,11 +3697,16 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.PROP_HAND: {
-          // Hand-held props follow arm sway + breathing bob
-          this.rotate2DCosSinInPlace(x, y, rootX, rootY, partRotCos, partRotSin);
-          this.evalBodyPointInPlace(this.tmpX + partShiftX, this.tmpY + partShiftY, 0.45, true);
-          x = this.tmpX;
-          y = this.tmpY;
+          // Hand-held props move rigidly with the holding hand; without an arm part they ride the body
+          if (propHandArm) {
+            evalHandFromFrameInto(bx0, by0, this.armFrame, this.warpOut);
+            x = this.warpOut[0];
+            y = this.warpOut[1];
+          } else {
+            this.evalBodyPointInPlace(x, y, 1.0, true);
+            x = this.tmpX;
+            y = this.tmpY;
+          }
           break;
         }
         case PartRole.PROP_FLOAT: {
