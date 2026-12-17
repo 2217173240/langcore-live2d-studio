@@ -2,7 +2,9 @@ import { PARAM_DEFINITIONS, type ParamValues } from '../types/live2d.ts';
 import type {
   CharacterExpressionSpec,
   CharacterPropSpec,
+  CharacterRenderConfig,
   CharacterTransformSpec,
+  EyeGazeConfig,
   PackLocale,
   PropAttachAnchor,
 } from './types.ts';
@@ -99,6 +101,68 @@ function sanitizeLocalizedLabel(
     }
   }
   return label;
+}
+
+const EYE_GAZE_KEYS: readonly (keyof EyeGazeConfig)[] = [
+  'irisX',
+  'irisUpY',
+  'irisDownY',
+  'pupilX',
+  'pupilUpY',
+  'pupilDownY',
+  'highlightMainX',
+  'highlightMainY',
+  'highlightSubX',
+  'highlightSubY',
+];
+
+function renderError(context: string, field: string, expected: string): Error {
+  return new Error(`Invalid render.${field} in ${context}: expected ${expected}`);
+}
+
+function renderNumber(v: unknown, context: string, field: string): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw renderError(context, field, 'a finite number');
+  return v;
+}
+
+function renderFlag(v: unknown, context: string, field: string): boolean {
+  if (v !== undefined && typeof v !== 'boolean') throw renderError(context, field, 'a boolean');
+  return v === true;
+}
+
+/**
+ * The one parser for pack.json `render`, shared by bundled, GitHub and local packs.
+ * Malformed values throw; omitted fields stay omitted so the renderer's defaults apply.
+ */
+export function parseRenderConfig(raw: unknown, context: string): CharacterRenderConfig {
+  if (raw === undefined) return {};
+  if (!isRecord(raw)) throw new Error(`Invalid render in ${context}: expected an object`);
+  const config: CharacterRenderConfig = {};
+  if (raw.bangsShadow !== undefined) {
+    const shadow = raw.bangsShadow;
+    if (!isRecord(shadow)) throw renderError(context, 'bangsShadow', 'an object');
+    config.bangsShadow = {
+      alpha: renderNumber(shadow.alpha, context, 'bangsShadow.alpha'),
+      offsetY: renderNumber(shadow.offsetY, context, 'bangsShadow.offsetY'),
+    };
+  }
+  if (raw.eyeGaze !== undefined) {
+    const gaze = raw.eyeGaze;
+    if (!isRecord(gaze)) throw renderError(context, 'eyeGaze', 'an object');
+    const eyeGaze = {} as EyeGazeConfig;
+    for (const key of EYE_GAZE_KEYS) eyeGaze[key] = renderNumber(gaze[key], context, `eyeGaze.${key}`);
+    config.eyeGaze = eyeGaze;
+  }
+  if (raw.collarTop !== undefined) {
+    const collarTop = renderNumber(raw.collarTop, context, 'collarTop');
+    if (!(collarTop > 0 && collarTop < 1)) {
+      throw renderError(context, 'collarTop', 'a canvas fraction between 0 and 1');
+    }
+    config.collarTop = collarTop;
+  }
+  if (renderFlag(raw.lashBend, context, 'lashBend')) config.lashBend = true;
+  if (renderFlag(raw.mouthLine, context, 'mouthLine')) config.mouthLine = true;
+  return config;
 }
 
 export function parsePropSpec(raw: unknown, field: string): CharacterPropSpec {

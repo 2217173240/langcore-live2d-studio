@@ -2,6 +2,7 @@ import { parseRigManifest } from '../characters/parseRig.ts';
 import {
   parseExpressionSpec,
   parsePropSpec,
+  parseRenderConfig,
   parseTransformSpec,
 } from '../characters/packSpecParsers.ts';
 import type {
@@ -46,13 +47,6 @@ function asNonEmptyString(v: unknown, field: string): string {
 
 function asOptionalString(v: unknown): string | undefined {
   return typeof v === 'string' && v.trim().length > 0 ? v.trim() : undefined;
-}
-
-function asNumber(v: unknown, field: string): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) {
-    throw new Error(`Invalid character pack numeric field "${field}"`);
-  }
-  return v;
 }
 
 function asSafeId(v: string, field: string): string {
@@ -129,47 +123,6 @@ function parseLocalPackSpec(
 
   const rawAvatar = isRecord(raw.avatar) ? raw.avatar : {};
   const badgeStyle = rawAvatar.badgeStyle === 'icon' ? 'icon' : 'portrait';
-  const rawRender = isRecord(raw.render) ? raw.render : {};
-  const rawShadow = isRecord(rawRender.bangsShadow) ? rawRender.bangsShadow : {};
-  const bangsShadow = {
-    alpha:
-      typeof rawShadow.alpha === 'number' && Number.isFinite(rawShadow.alpha)
-        ? Math.max(0, Math.min(1, rawShadow.alpha))
-        : 0.2,
-    offsetY:
-      typeof rawShadow.offsetY === 'number' && Number.isFinite(rawShadow.offsetY)
-        ? rawShadow.offsetY
-        : 11,
-  };
-  let eyeGaze: CharacterPack['render']['eyeGaze'];
-  if (rawRender.eyeGaze !== undefined) {
-    if (!isRecord(rawRender.eyeGaze)) {
-      throw new Error(`Invalid render.eyeGaze config in ${sourcePath}`);
-    }
-    const gaze = rawRender.eyeGaze;
-    eyeGaze = {
-      irisX: asNumber(gaze.irisX, `${sourcePath}.render.eyeGaze.irisX`),
-      irisUpY: asNumber(gaze.irisUpY, `${sourcePath}.render.eyeGaze.irisUpY`),
-      irisDownY: asNumber(gaze.irisDownY, `${sourcePath}.render.eyeGaze.irisDownY`),
-      pupilX: asNumber(gaze.pupilX, `${sourcePath}.render.eyeGaze.pupilX`),
-      pupilUpY: asNumber(gaze.pupilUpY, `${sourcePath}.render.eyeGaze.pupilUpY`),
-      pupilDownY: asNumber(gaze.pupilDownY, `${sourcePath}.render.eyeGaze.pupilDownY`),
-      highlightMainX: asNumber(gaze.highlightMainX, `${sourcePath}.render.eyeGaze.highlightMainX`),
-      highlightMainY: asNumber(gaze.highlightMainY, `${sourcePath}.render.eyeGaze.highlightMainY`),
-      highlightSubX: asNumber(gaze.highlightSubX, `${sourcePath}.render.eyeGaze.highlightSubX`),
-      highlightSubY: asNumber(gaze.highlightSubY, `${sourcePath}.render.eyeGaze.highlightSubY`),
-    };
-  }
-  const collarTop =
-    typeof rawRender.collarTop === 'number' &&
-    Number.isFinite(rawRender.collarTop) &&
-    rawRender.collarTop > 0 &&
-    rawRender.collarTop < 1
-      ? rawRender.collarTop
-      : undefined;
-  const lashBend = rawRender.lashBend === true;
-  const mouthLine = rawRender.mouthLine === true;
-
   const props: CharacterPropSpec[] = Array.isArray(raw.props)
     ? raw.props.map((item, idx) => parsePropSpec(item, `${sourcePath}.props[${idx}]`))
     : [];
@@ -207,13 +160,7 @@ function parseLocalPackSpec(
       candidates: avatarUrls,
       badgeStyle,
     },
-    render: {
-      bangsShadow,
-      eyeGaze,
-      ...(collarTop !== undefined ? { collarTop } : {}),
-      ...(lashBend ? { lashBend } : {}),
-      ...(mouthLine ? { mouthLine } : {}),
-    },
+    render: parseRenderConfig(raw.render, sourcePath),
     props,
     ...(transform ? { transform } : {}),
     ...(expressions && expressions.length > 0 ? { expressions } : {}),
