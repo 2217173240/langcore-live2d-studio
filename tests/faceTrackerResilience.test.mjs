@@ -868,6 +868,62 @@ test('AudioLipSyncAnalyzer falls back to global webkitAudioContext when AudioCon
   }
 });
 
+test('AudioLipSyncAnalyzer uses a full 1024-sample voice window, stays frame-rate invariant across 60Hz/144Hz, and responds to smoothing/sensitivity', async () => {
+  const sampleRate = 48000;
+  let simTimeSec = 0;
+  let capturedBufLen = 0;
+
+  const makeAnalyzer = async () => {
+    const { MockAudioContext } = createMockAudioContextHarness({
+      initialState: 'running',
+      fillSamples(buf) {
+        capturedBufLen = buf.length;
+        // 120Hz male-voice fundamental with 3Hz syllable modulation + slight DC bias
+        const endIdx = Math.floor(simTimeSec * sampleRate);
+        for (let i = 0; i < buf.length; i++) {
+          const t = (endIdx - buf.length + i) / sampleRate;
+          const syllable = Math.max(0, Math.sin(2 * Math.PI * 3 * t));
+          const wave = 0.04 + 0.16 * syllable * Math.sin(2 * Math.PI * 120 * t);
+          buf[i] = Math.max(0, Math.min(255, Math.round(128 + wave * 128)));
+        }
+      },
+    });
+    const fake = createFakeStream();
+    const analyzer = new AudioLipSyncAnalyzer({
+      audioContextCtor: MockAudioContext,
+      getUserMedia: async () => fake.stream,
+    });
+    await analyzer.start();
+    return analyzer;
+  };
+
+  const runAtFps = async (fps, opts = {}) => {
+    const analyzer = await makeAnalyzer();
+    const dt = 1 / fps;
+    const samples = [];
+    for (let step = 1; step <= Math.round(1.0 * fps); step++) {
+      simTimeSec = step * dt;
+      samples.push(analyzer.getMouthOpen({ dtSec: dt, ...opts }));
+    }
+    analyzer.stop();
+    let tv = 0;
+    for (let i = 1; i < samples.length; i++) tv += Math.abs(samples[i] - samples[i - 1]);
+    const mean = samples.reduce((a, b) => a + b, 0) / samples.length;
+    const max = Math.max(...samples);
+    return { tv, mean, max };
+  };
+
+  const r60 = await runAtFps(60, { smoothing: 0.35, sensitivity: 1.0 });
+  const r144 = await runAtFps(144, { smoothing: 0.35, sensitivity: 1.0 });
+  const rSoft = await runAtFps(60, { smoothing: 0.75, sensitivity: 0.65 });
+
+  assert.equal(capturedBufLen, 1024, 'must sample full 1024-sample (~21.3ms) time-domain window');
+  assert.ok(r60.max > 0.35 && r60.max < 0.95, `expected smooth voice opening range, got max=${r60.max}`);
+  assert.ok(Math.abs(r60.mean - r144.mean) < 0.03, `60Hz (${r60.mean}) vs 144Hz (${r144.mean}) drifted`);
+  assert.ok(Math.abs(r60.tv - r144.tv) < 0.25, `60Hz TV (${r60.tv}) vs 144Hz TV (${r144.tv}) should match`);
+  assert.ok(rSoft.tv < r60.tv * 0.72, `higher smoothing + lower sensitivity must soften motion (${rSoft.tv} vs ${r60.tv})`);
+});
+
 test('AudioLipSyncAnalyzer rejects static DC offset on idle USB mics and responds to real speech oscillation', async () => {
   let mode = 'dc_bias';
   const { MockAudioContext } = createMockAudioContextHarness({

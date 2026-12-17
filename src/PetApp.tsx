@@ -969,13 +969,22 @@ export function PetApp() {
 
       // 3. Pet-side microphone audio lip-sync
       if (audioActiveRef.current) {
-        const lip = audioRef.current.getMouthOpen({
+        const lip = audioRef.current.getMouthState({
           dtSec: dt,
           smoothing: trackingConfigRef.current.smoothing,
           sensitivity: trackingConfigRef.current.mouthSensitivity,
         });
-        if (lip > 0.001) {
-          working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, lip);
+        if (lip.open > 0.001) {
+          working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, lip.open);
+        }
+        if (lip.activity > 0.01) {
+          const blend = lip.activity * 0.82;
+          working.ParamMouthForm = Math.max(
+            -1,
+            Math.min(1, working.ParamMouthForm + (lip.form - working.ParamMouthForm * 0.32) * blend)
+          );
+          working.ParamMouthFunnel = Math.max(working.ParamMouthFunnel, lip.funnel);
+          working.ParamMouthPucker = Math.max(working.ParamMouthPucker, lip.pucker);
         }
       }
 

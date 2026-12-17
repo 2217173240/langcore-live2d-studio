@@ -4,6 +4,7 @@ import { OneEuroFilter } from './bezierWarp.ts';
 import { computeEyeAndGazeParams } from './petFaceCompensation.ts';
 import { mapVBridgerFineMouthAndNose } from './vbridgerMouth.ts';
 import { computeArkitMouthCheekParams } from './arkitMouthCheek.ts';
+import { extractLiveFormantCues } from './audioLipSync.ts';
 
 interface CalibrationOffsets {
   yaw: number;
@@ -749,14 +750,31 @@ export interface AudioLipSyncSampleOptions {
   sensitivity?: number;
 }
 
+export interface AudioLipSyncFrame {
+  /** Smoothed mouth openness [0..1] (`ParamMouthOpenY`). */
+  open: number;
+  /** Gentle vowel spread/narrow cue [-1..1] from F1/F2 formants (`ParamMouthForm`). */
+  form: number;
+  /** Gentle lip rounding cue [0..1] for O/U vowels (`ParamMouthFunnel`). */
+  funnel: number;
+  /** Subtle lip pucker cue [0..1] for U vowels (`ParamMouthPucker`). */
+  pucker: number;
+  /** Normalized voice activity [0..1] for blending vowel cues without disturbing resting expressions. */
+  activity: number;
+}
+
 export class AudioLipSyncAnalyzer {
   private ctx: AudioContext | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
   private analyser: AnalyserNode | null = null;
   private stream: MediaStream | null = null;
   private data: Uint8Array<ArrayBuffer> | null = null;
+  private freqDb: Float32Array<ArrayBuffer> | null = null;
   private envVol = 0;
   private smoothVol = 0;
+  private smoothForm = 0;
+  private smoothFunnel = 0;
+  private smoothPucker = 0;
   private holdTimer = 0;
   private noiseFloor = 0.018;
   private sessionSeq = 0;
@@ -922,9 +940,17 @@ export class AudioLipSyncAnalyzer {
       // 1024 samples (~21.3ms at 48kHz) spans 2+ full fundamental voice cycles, eliminating
       // sub-cycle RMS beat aliasing that caused rapid mouth jitter on low-pitched voices.
       this.analyser.fftSize = 1024;
+      if ('smoothingTimeConstant' in this.analyser) {
+        this.analyser.smoothingTimeConstant = 0.65;
+      }
       src.connect(this.analyser);
       const sampleCount = this.analyser.fftSize || this.analyser.frequencyBinCount || 1024;
       this.data = new Uint8Array(new ArrayBuffer(sampleCount));
+      const binCount = this.analyser.frequencyBinCount || Math.floor(sampleCount / 2);
+      this.freqDb =
+        typeof this.analyser.getFloatFrequencyData === 'function' && binCount > 0
+          ? new Float32Array(new ArrayBuffer(binCount * 4))
+          : null;
 
       if (ctx.state !== 'closed' && !isAudioContextRunning(ctx)) {
         // Retry once after getUserMedia() granted microphone capture (even if the
@@ -994,14 +1020,24 @@ export class AudioLipSyncAnalyzer {
       safeCloseAudioContext(ctx);
     }
     this.data = null;
+    this.freqDb = null;
     this.envVol = 0;
     this.smoothVol = 0;
+    this.smoothForm = 0;
+    this.smoothFunnel = 0;
+    this.smoothPucker = 0;
     this.holdTimer = 0;
     this.noiseFloor = 0.018;
   }
 
   public getMouthOpen(options?: AudioLipSyncSampleOptions): number {
-    if (!this.analyser || !this.data) return 0;
+    return this.getMouthState(options).open;
+  }
+
+  public getMouthState(options?: AudioLipSyncSampleOptions): AudioLipSyncFrame {
+    if (!this.analyser || !this.data) {
+      return { open: 0, form: 0, funnel: 0, pucker: 0, activity: 0 };
+    }
     const dt =
       options?.dtSec !== undefined && Number.isFinite(options.dtSec) && options.dtSec > 0
         ? clamp(options.dtSec, 1 / 300, 0.1)
@@ -1022,13 +1058,26 @@ export class AudioLipSyncAnalyzer {
       const decay = Math.exp(-dt / 0.06);
       this.envVol *= decay;
       this.smoothVol *= decay;
+      this.smoothForm *= decay;
+      this.smoothFunnel *= decay;
+      this.smoothPucker *= decay;
       this.holdTimer = 0;
       if (this.smoothVol < 1e-3) {
         this.envVol = 0;
         this.smoothVol = 0;
-        return 0;
+        this.smoothForm = 0;
+        this.smoothFunnel = 0;
+        this.smoothPucker = 0;
+        return { open: 0, form: 0, funnel: 0, pucker: 0, activity: 0 };
       }
-      return this.smoothVol;
+      const act = clamp((this.smoothVol - 0.06) / 0.24, 0, 1);
+      return {
+        open: this.smoothVol,
+        form: this.smoothForm * act,
+        funnel: this.smoothFunnel * act,
+        pucker: this.smoothPucker * act,
+        activity: act,
+      };
     }
     if (this.ctx && isAudioContextRunning(this.ctx)) {
       this.resumeInFlight = false;
@@ -1038,7 +1087,9 @@ export class AudioLipSyncAnalyzer {
     }
     this.analyser.getByteTimeDomainData(this.data);
     const len = this.data.length;
-    if (len === 0) return this.smoothVol;
+    if (len === 0) {
+      return { open: this.smoothVol, form: 0, funnel: 0, pucker: 0, activity: 0 };
+    }
 
     // Remove per-window DC offset so inexpensive USB mics with static bias never trigger idle opening
     let mean = 0;
@@ -1064,24 +1115,45 @@ export class AudioLipSyncAnalyzer {
       );
     }
 
+    // Reuse repository FFT formant cues (F1/F2 spread/roundness + voiceless sibilant damping)
+    let sibDamp = 1;
+    let targetForm = 0;
+    let targetFunnel = 0;
+    let targetPucker = 0;
+    if (this.freqDb && typeof this.analyser.getFloatFrequencyData === 'function') {
+      this.analyser.getFloatFrequencyData(this.freqDb);
+      const sampleRate = this.ctx && Number.isFinite(this.ctx.sampleRate) && this.ctx.sampleRate > 0
+        ? this.ctx.sampleRate
+        : 48000;
+      const formant = extractLiveFormantCues(this.freqDb, sampleRate);
+      if (formant.confidence > 0.12) {
+        const conf = formant.confidence;
+        sibDamp = 1 - formant.sibilance * conf * 0.36;
+        targetForm = clamp(formant.formBias * 0.62 * conf, -0.55, 0.65);
+        targetFunnel = clamp(formant.roundBias * 0.72 * conf, 0, 0.75);
+        targetPucker = clamp(formant.roundBias * 0.34 * conf, 0, 0.38);
+      }
+    }
+
     const smoothing = clamp(options?.smoothing ?? 0.35, 0.05, 0.85);
     const sensitivity = clamp(options?.sensitivity ?? 1.0, 0.35, 2.0);
     const gateLow = Math.max(0.022, this.noiseFloor * 1.45 + 0.008);
     const gateSpan = 0.18 / sensitivity;
 
-    // Soft-knee noise gate + natural voice compression (avoids binary 0/1 clipping on normal speech)
+    // Soft-knee noise gate + natural voice dynamics (clear contrast between light & accented syllables)
     const x = clamp((rms - gateLow) / gateSpan, 0, 1);
     const knee = x < 0.2 ? x * x * (3 - 2 * x) : 1;
-    const target = x > 0 ? clamp(Math.pow(x, 0.72) * (0.25 + 0.75 * knee), 0, 1) : 0;
+    const target = x > 0 ? clamp(Math.pow(x, 0.88) * (0.25 + 0.75 * knee) * sibDamp, 0, 1) : 0;
 
     // Two-stage dt-invariant vocal muscle envelope:
-    // Stage 1: fast attack, brief soft syllable hold, smooth release (prevents rapid closed/open flicker between syllables)
+    // Stage 1: crisp attack, short soft syllable hold, natural release (clear syllable rhythm without closed/open flicker)
     // Stage 2: jaw/lip inertial follow to round sharp peaks across 60Hz/144Hz/240Hz refresh rates
     const smScale = 0.55 + (smoothing / 0.35) * 0.45;
-    const tauAttack = 0.042 * smScale;
-    const tauRelease = 0.118 * smScale;
-    const tauMuscle = 0.04 * smScale;
-    const holdDur = 0.038 * smScale;
+    const tauAttack = 0.036 * smScale;
+    const tauRelease = 0.088 * smScale;
+    const tauMuscle = 0.032 * smScale;
+    const tauShape = 0.095 * smScale;
+    const holdDur = 0.022 * smScale;
 
     if (target >= this.envVol) {
       this.envVol += (target - this.envVol) * (1 - Math.exp(-dt / tauAttack));
@@ -1096,9 +1168,23 @@ export class AudioLipSyncAnalyzer {
     }
 
     this.smoothVol += (this.envVol - this.smoothVol) * (1 - Math.exp(-dt / tauMuscle));
+    const aShape = 1 - Math.exp(-dt / tauShape);
+    this.smoothForm += (targetForm - this.smoothForm) * aShape;
+    this.smoothFunnel += (targetFunnel - this.smoothFunnel) * aShape;
+    this.smoothPucker += (targetPucker - this.smoothPucker) * aShape;
+
     if (this.smoothVol < 0.002 && target === 0) {
       this.smoothVol = 0;
     }
-    return this.smoothVol;
+
+    const actT = clamp((this.smoothVol - 0.06) / 0.24, 0, 1);
+    const activity = actT * actT * (3 - 2 * actT);
+    return {
+      open: this.smoothVol,
+      form: this.smoothForm * activity,
+      funnel: this.smoothFunnel * activity,
+      pucker: this.smoothPucker * activity,
+      activity,
+    };
   }
 }
