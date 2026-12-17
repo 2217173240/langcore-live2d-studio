@@ -312,6 +312,68 @@ test('hingeV moves the cavity row that stays fixed while the mouth opens', async
   assert.ok(await rowDrift(undefined) > 1);
 });
 
+function span(xy, axis) {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = axis; i < xy.length; i += 2) {
+    if (xy[i] < lo) lo = xy[i];
+    if (xy[i] > hi) hi = xy[i];
+  }
+  return hi - lo;
+}
+
+test('gains above 1 scale mouth_cavity, mouth_teeth, and mouth_closed beyond default 1.0 without clipping', async () => {
+  const cavitySpan = async (mouth, p) => {
+    const r = await load(rig({ mouth, layers: ['mouth_cavity', 'mouth_teeth', 'mouth_closed'] }));
+    const s = snapshot(r, params(p), ['mouth_cavity', 'mouth_teeth', 'mouth_closed']);
+    return {
+      cavityY: span(s.mouth_cavity.xy, 1),
+      cavityX: span(s.mouth_cavity.xy, 0),
+      cavityOpacity: s.mouth_cavity.opacity,
+      teethY: span(s.mouth_teeth.xy, 1),
+      teethOpacity: s.mouth_teeth.opacity,
+      closedX: span(s.mouth_closed.xy, 0),
+      cavityMinY: Math.min(...s.mouth_cavity.xy.filter((_, i) => i % 2 === 1)),
+    };
+  };
+
+  // openGain > 1 expands mouth_cavity Y-span at ParamMouthOpenY = 1 (not clipped to 1.0)
+  const open10 = await cavitySpan({ openGain: 1.0 }, { ParamMouthOpenY: 1.0 });
+  const open13 = await cavitySpan({ openGain: 1.3 }, { ParamMouthOpenY: 1.0 });
+  const open20 = await cavitySpan({ openGain: 2.0 }, { ParamMouthOpenY: 1.0 });
+  assert.ok(open13.cavityY > open10.cavityY + 3, `openGain 1.3 cavityY ${open13.cavityY} <= 1.0 ${open10.cavityY}`);
+  assert.ok(open20.cavityY > open13.cavityY + 6, `openGain 2.0 cavityY ${open20.cavityY} <= 1.3 ${open13.cavityY}`);
+  assert.ok(open13.teethY > open10.teethY && open20.teethY > open13.teethY);
+
+  // roundGain > 1 amplifies funnel expansion and pucker compression while staying non-inverted at pucker=2
+  const funnel10 = await cavitySpan({ roundGain: 1.0 }, { ParamMouthOpenY: 0.25, ParamMouthFunnel: 1.0 });
+  const funnel15 = await cavitySpan({ roundGain: 1.5 }, { ParamMouthOpenY: 0.25, ParamMouthFunnel: 1.0 });
+  assert.ok(funnel15.cavityY > funnel10.cavityY + 0.1, `roundGain 1.5 funnel cavityY ${funnel15.cavityY} vs ${funnel10.cavityY}`);
+  const pucker10 = await cavitySpan({ roundGain: 1.0 }, { ParamMouthOpenY: 0.6, ParamMouthPucker: 1.0 });
+  const pucker15 = await cavitySpan({ roundGain: 1.5 }, { ParamMouthOpenY: 0.6, ParamMouthPucker: 1.0 });
+  assert.ok(pucker15.cavityY < pucker10.cavityY - 0.5, `roundGain 1.5 pucker cavityY ${pucker15.cavityY} vs ${pucker10.cavityY}`);
+  const pucker20Closed = await cavitySpan({ roundGain: 2.0 }, { ParamMouthOpenY: 0, ParamMouthPucker: 1.0 });
+  assert.ok(pucker20Closed.cavityY > 0, `roundGain 2.0 pucker at open=0 must stay positive, got ${pucker20Closed.cavityY}`);
+
+  // pressGain > 1 strengthens press compression/opacity damping and shrug lift while keeping valid opacity
+  const press10 = await cavitySpan({ pressGain: 1.0 }, { ParamMouthOpenY: 0.8, ParamMouthPress: 1.0 });
+  const press15 = await cavitySpan({ pressGain: 1.5 }, { ParamMouthOpenY: 0.8, ParamMouthPress: 1.0 });
+  const press20 = await cavitySpan({ pressGain: 2.0 }, { ParamMouthOpenY: 0.8, ParamMouthPress: 1.0 });
+  assert.ok(press15.cavityY < press10.cavityY - 1, `pressGain 1.5 cavityY ${press15.cavityY} vs ${press10.cavityY}`);
+  assert.ok(press20.cavityY > 0 && press20.cavityY < press15.cavityY);
+  assert.ok(press15.cavityOpacity < press10.cavityOpacity && press20.cavityOpacity > 0 && press20.cavityOpacity < press15.cavityOpacity);
+  assert.ok(press15.teethOpacity < press10.teethOpacity && press20.teethOpacity >= 0.08 && press20.teethOpacity <= 1);
+  const shrug10 = await cavitySpan({ pressGain: 1.0 }, { ParamMouthOpenY: 0.8, ParamMouthShrug: 1.0 });
+  const shrug15 = await cavitySpan({ pressGain: 1.5 }, { ParamMouthOpenY: 0.8, ParamMouthShrug: 1.0 });
+  assert.ok(shrug15.cavityMinY < shrug10.cavityMinY - 0.5, `pressGain 1.5 shrug should lift cavity higher`);
+
+  // formGain > 1 widens mouth_cavity and mouth_closed beyond 1.0 at ParamMouthForm = 1
+  const form10 = await cavitySpan({ formGain: 1.0 }, { ParamMouthOpenY: 0.6, ParamMouthForm: 1.0 });
+  const form15 = await cavitySpan({ formGain: 1.5 }, { ParamMouthOpenY: 0.6, ParamMouthForm: 1.0 });
+  assert.ok(form15.cavityX > form10.cavityX + 2, `formGain 1.5 cavityX ${form15.cavityX} vs ${form10.cavityX}`);
+  assert.ok(form15.closedX > form10.closedX + 2, `formGain 1.5 closedX ${form15.closedX} vs ${form10.closedX}`);
+});
+
 const ARCHETYPES = [
   { name: 'flat humanoid', mouth: { hingeV: 0.24, openGain: 1, formGain: 1, roundGain: 1, pressGain: 1, fallbackJawGain: 1 } },
   {
