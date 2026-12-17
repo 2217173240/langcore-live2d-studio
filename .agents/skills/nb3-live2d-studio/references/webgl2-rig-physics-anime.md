@@ -9,7 +9,7 @@ Check these existing modules before adding deformation, rigging, or physics logi
 | 3D head turn & long-hair gravity | `skullSurface.ts`, `hairKeyforms.ts` | Orthographic 3D skull projection, long-hair attenuation beyond the short-hair grid, per-rig `headRange: { x, y, z }`, and `hairGravitySpan` decoupled from `faceTurn`. |
 | 9-axis head warp & Z-swap | `head9Axis.ts` | 9-axis head warp grids, angle-driven `angleOpacity`, and dynamic Z-order swap via `zShiftByAngleX`. |
 | Rig anchors & tail spines | `rigAnchors.ts` | `computeUnifiedAnchors`, bilateral visible-only `tailSpine`, unified `HEAD_FIN` spans, bust classification, and `hashIdToPhase` for phase asymmetry. |
-| Semantic part routing | `partRole.ts` | Semantic ID classification, word-boundary `hat` and `helmet` matching (avoids accidental `PROP_HEAD` on substrings), `glowOverlay: false` opt-out for non-emissive `cat_ear_*`, and `head_fin_*` for multi-layer organic animal ears. |
+| Semantic part routing | `partRole.ts` | Semantic ID classification, word-boundary `hat` and `helmet` matching (avoids accidental `PROP_HEAD` on substrings), `ledGlow: false` opt-out for non-emissive `cat_ear_*`, and `head_fin_*` for multi-layer organic animal ears. |
 | Cloth & hanging sleeves | `clothPhysics.ts` | Unified untruncated 4×4 S-wave skirt field and below-elbow gravity drape for `sleeve_*_back`. |
 | Arm kinematics | `armKinematics.ts` | 3-segment shoulder-elbow-wrist FK chain plus `ARM_LIMB` `physicsScale` scaling. |
 | Multi-hop prop/hand grips | `gripBinding.ts` | Acyclic multi-hop `grip` binding chains, topologically sorted in `webglRenderer.ts`. |
@@ -51,7 +51,7 @@ Initialize WebGL2 with `{ alpha: true, antialias: true, stencil: true, premultip
 ### Pitfall C: Cyan LED Wash on White/Light Organic Animal Ears
 **Symptom**: White or pastel fluffy ears named `cat_ear_L` / `cat_ear_R` pick up a cyan tint and expose a mismatched "LED Glow" toggle in the UI.
 **Root Cause**: `PartRole.CAT_EAR` sets `u_ledGlow` in `webglRenderer.ts`, whose `cyanMask` activates on any high-green/high-blue pixel (including pure white fur), and `deriveRigCapabilities` sets `capabilities.ledGlow = true`.
-**Fix**: Name non-cyber organic animal ears `head_fin_L` / `head_fin_R` (`PartRole.HEAD_FIN`) so they share the same `ParamCatEarBounce` spring and smile-perk motion with zero LED tinting, or set `"glowOverlay": false` on a `cat_ear_*` part to opt out explicitly.
+**Fix**: Name non-cyber organic animal ears `head_fin_L` / `head_fin_R` (`PartRole.HEAD_FIN`) — they share the exact same `ParamCatEarBounce` spring & smile-perk math with zero LED tinting. To keep existing `cat_ear_*` IDs, set `"ledGlow": false` on each ear part in `rig.json` instead; once no emissive `cat_ear_*` or `glowOverlay` part remains, `capabilities.ledGlow` turns off and the LED toggle disappears.
 
 ### Pitfall D: Unintended Bust Warp & V-Neck / Sailor Back-Collar Occlusion
 1. **Bust auto-estimation**: `resolveRigBust()` in `src/characters/parseRig.ts` estimates a default chest deform field whenever `bust` is omitted from `rig.json`. Set `"bust": false` explicitly for petite, flat-chested, male, or loose-uniform characters.

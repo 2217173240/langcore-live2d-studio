@@ -137,6 +137,8 @@ export interface Live2DPartMeta {
   glowPhase?: number;
   /** Optional fur/hair bending mode: `'tuft'` bends radially outward from `pivot` with increasing tip angular speed. */
   readonly hairMode?: 'tuft';
+  /** Set false on non-emissive `cat_ear_*` parts to opt out of procedural ParamCatEarGlow LED tinting. */
+  ledGlow?: boolean;
 }
 
 export interface PartGrip {

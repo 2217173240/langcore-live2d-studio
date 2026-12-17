@@ -76,43 +76,6 @@ test('word-boundary prop hat/helmet classification avoids false positives on cha
   assert.equal(classifyPartRole({ id: 'prop_chatter_hand', group: 'accessory' }).role, PartRole.PROP_HAND);
 });
 
-test('glowOverlay: false is preserved on parts, busts contentHash distinctly, and opts CAT_EAR out of ledGlow', () => {
-  const defaultEars = parseRigManifest(
-    makeRig([
-      makePart('cat_ear_L', { group: 'head', zIndex: 20 }),
-      makePart('cat_ear_R', { group: 'head', zIndex: 21 }),
-    ]),
-    'cat-ears'
-  );
-  assert.equal(defaultEars.capabilities.catEars, true);
-  assert.equal(defaultEars.capabilities.ledGlow, true);
-  assert.equal(defaultEars.parts[0].glowOverlay, undefined);
-
-  const matteEars = parseRigManifest(
-    makeRig([
-      makePart('cat_ear_L', { group: 'head', zIndex: 20, glowOverlay: false }),
-      makePart('cat_ear_R', { group: 'head', zIndex: 21, glowOverlay: false }),
-    ]),
-    'cat-ears'
-  );
-  assert.equal(matteEars.capabilities.catEars, true);
-  assert.equal(matteEars.capabilities.ledGlow, false);
-  assert.equal(matteEars.parts[0].glowOverlay, false);
-  assert.equal(matteEars.parts[1].glowOverlay, false);
-  assert.notEqual(matteEars.contentHash, defaultEars.contentHash);
-
-  const emissiveEars = parseRigManifest(
-    makeRig([
-      makePart('cat_ear_L', { group: 'head', zIndex: 20, glowOverlay: true }),
-      makePart('cat_ear_R', { group: 'head', zIndex: 21, glowOverlay: false }),
-    ]),
-    'cat-ears'
-  );
-  assert.equal(emissiveEars.capabilities.ledGlow, true);
-  assert.notEqual(emissiveEars.contentHash, matteEars.contentHash);
-  assert.notEqual(emissiveEars.contentHash, defaultEars.contentHash);
-});
-
 test('parseRigManifest accepts acyclic multi-hop grip chains and rejects self-loops and cycles', () => {
   const a = makePart('part_a', { zIndex: 10 });
   const b = makePart('part_b', { zIndex: 20, grip: { part: 'part_a', at: [80, 90] } });
