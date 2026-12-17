@@ -1768,11 +1768,15 @@ export class Live2DWebGLRenderer {
     gl.uniform2f(this.uNoseAxis, Math.cos(angle), Math.sin(angle));
   }
 
-  private relaxHairInPlace(restY: number): void {
+  private relaxHairInPlace(
+    restY: number,
+    originY = this.fNeckBase0Y,
+    fullWeightAt = 2 * this.hairGravitySpan,
+  ): void {
     if (!this.hairGravitySpan) return;
     // Long lengths hang down; the portion attached to the skull stays rigid.
-    const below = Math.max(0, restY - this.fNeckBase0Y);
-    const weight = Math.min(1, below / (2 * this.hairGravitySpan));
+    const below = Math.max(0, restY - originY);
+    const weight = Math.min(1, below / fullWeightAt);
     this.tmpX += below * this.fSinHeadRoll * weight * 0.58;
     this.tmpY += below * (1 - this.fCosHeadRoll) * weight * 0.58;
   }
@@ -2442,6 +2446,20 @@ export class Live2DWebGLRenderer {
           : anchors.hasHeadFinR ? anchors.headFinRRootY : rootY
         : rootY;
 
+    const useMultiTwin = isLeftPart ? anchors.hasMultiTwintailL : anchors.hasMultiTwintailR;
+    const twinRootX = useMultiTwin
+      ? (isLeftPart ? anchors.twintailLRootX : anchors.twintailRRootX)
+      : rootX;
+    const twinRootY = useMultiTwin
+      ? (isLeftPart ? anchors.twintailLRootY : anchors.twintailRRootY)
+      : rootY;
+    const twinLen = Math.max(
+      1,
+      (useMultiTwin
+        ? (isLeftPart ? anchors.twintailLBottomY : anchors.twintailRBottomY)
+        : b.y + b.h) - twinRootY
+    );
+
     const hdRootX = !part.isBowHead && anchors.hasHeaddressBase ? anchors.headdressRootX : rootX;
     const hdRootY = !part.isBowHead && anchors.hasHeaddressBase ? anchors.headdressRootY : rootY;
 
@@ -2499,6 +2517,7 @@ export class Live2DWebGLRenderer {
           p.ParamSkirtSway,
           pScale
         );
+        const elbowRestY = armTopY + Math.max(1, armH) * 0.46;
         prepareHangingSleeveFrameInto(
           b,
           armShX,
@@ -2514,7 +2533,8 @@ export class Live2DWebGLRenderer {
           breath,
           timeSec,
           pScale,
-          this.sleeveFrame
+          this.sleeveFrame,
+          elbowRestY
         );
       } else {
         prepareArticulatedArmFrameInto(
@@ -2780,15 +2800,18 @@ export class Live2DWebGLRenderer {
           const midW = Math.sin(v * Math.PI * 0.85);
           const tipPow = Math.pow(Math.max(0, (v - 0.16) / 0.84), 1.45);
           x +=
-            (p.ParamSkirtSway * 16 * midW + p.ParamRibbonSway * 38 * tipPow + breath * 3.0 * tipPow) *
+            (p.ParamSkirtSway * 16 * midW +
+              p.ParamRibbonSway * 38 * tipPow +
+              (u - 0.5) * 3.0 * breath * tipPow) *
+            pScale *
             (1 + strandLag * 0.25);
-          y -= Math.abs(p.ParamRibbonSway) * 7.5 * tipPow;
+          y -= Math.abs(p.ParamRibbonSway) * 7.5 * tipPow * pScale;
           this.rotate2DInPlace(
             x,
             y,
             rootX,
             rootY,
-            -(p.ParamSkirtSway * 0.03 + p.ParamRibbonSway * 0.05)
+            -(p.ParamSkirtSway * 0.03 + p.ParamRibbonSway * 0.05) * pScale
           );
           this.evalBodyPointInPlace(this.tmpX, this.tmpY, 1.09, true);
           x = this.tmpX;
@@ -2916,26 +2939,7 @@ export class Live2DWebGLRenderer {
         }
         case PartRole.TWINTAIL: {
           const sideSign = isLeftPart ? 1 : -1;
-          const useMultiTwin = isLeftPart ? anchors.hasMultiTwintailL : anchors.hasMultiTwintailR;
-          const twinRootX = useMultiTwin
-            ? (isLeftPart ? anchors.twintailLRootX : anchors.twintailRRootX)
-            : rootX;
-          const twinRootY = useMultiTwin
-            ? (isLeftPart ? anchors.twintailLRootY : anchors.twintailRRootY)
-            : rootY;
-          const gv = useMultiTwin
-            ? Math.max(
-                0,
-                Math.min(
-                  1,
-                  (by0 - twinRootY) /
-                    Math.max(
-                      1,
-                      (isLeftPart ? anchors.twintailLBottomY : anchors.twintailRBottomY) - twinRootY
-                    )
-                )
-              )
-            : v;
+          const gv = useMultiTwin ? Math.max(0, Math.min(1, (by0 - twinRootY) / twinLen)) : v;
           const midW = Math.sin(gv * Math.PI * 0.9);
           const tipW = Math.pow(gv, 1.65);
           const asym = (isLeftPart ? 1.06 : 0.94) * (1 + strandLag * 0.25);
@@ -2945,17 +2949,10 @@ export class Live2DWebGLRenderer {
             sideSign * (breath * 5.5 + Math.abs(p.ParamHairBack2) * 8.0) * tipW * pScale;
           x += sway1 * midW + sway2 * tipW + outwardBreath;
           y -= Math.abs(sway2) * 0.14 * tipW;
-          const gravityCounterRoll = -this.fAzRad * 0.42 * tipW * pScale;
-          this.rotate2DInPlace(
-            x,
-            y,
-            twinRootX,
-            twinRootY,
-            -p.ParamHairBack1 * 0.11 * pScale + gravityCounterRoll
-          );
+          this.rotate2DInPlace(x, y, twinRootX, twinRootY, -p.ParamHairBack1 * 0.11 * pScale);
           const parallaxX = -0.34 + axParallax * sideSign * 0.08 + part.hashPhase * 0.03;
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, parallaxX, -0.22, 0.045);
-          this.relaxHairInPlace(by0);
+          this.relaxHairInPlace(by0, twinRootY, twinLen);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -3072,7 +3069,7 @@ export class Live2DWebGLRenderer {
         }
         case PartRole.EAR: {
           const sideSign = isLeftPart ? 1 : -1;
-          x = rootX + (x - rootX) * Math.max(0.62, 1 + axParallax * sideSign * 0.2);
+          x = rootX + (x - rootX) * Math.max(0.62, 1 - axParallax * sideSign * 0.2);
           this.applyHeadTransformInPlace(x, y, -0.32, -0.18, 0.04);
           x = this.tmpX;
           y = this.tmpY;
