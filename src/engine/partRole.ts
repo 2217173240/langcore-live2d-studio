@@ -68,6 +68,7 @@ export const PartRole = {
   FALLBACK_BODY: 51,
   GLASSES: 52,
   PROP_SHOULDER: 54,
+  PENDANT: 55,
 } as const;
 
 export type PartRole = (typeof PartRole)[keyof typeof PartRole];
@@ -348,6 +349,11 @@ export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group' | 'at
         id === 'whale_tail' ||
         id === 'whale_tail_base',
     };
+  }
+
+  // 6.5. Gravity-plumb hanging pendants (`pendant_*`), anchored strictly via `grip`
+  if (id.startsWith('pendant_')) {
+    return { role: PartRole.PENDANT, sideSign, isExactId: false };
   }
 
   // 7. Body, Arms, Skirts, Apron, Lace, Ribbons, Legs, Bodice, Collar
