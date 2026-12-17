@@ -368,3 +368,53 @@ These defects become PRs in the stack. D1 and D2 are one physics PR. D6 joins PR
 A capture script renders the real Studio in headless Chrome with a fixed virtual clock. It records five scenarios: idle, head turn with a sharp snap, speech at 5 syllables per second, mouth extremes, and body sway. The output is a frame-accurate MP4, and a PR clip is placed side by side with `main`. Two captures of one commit give identical frames.
 
 A local vision model reviews each clip against a JSON schema. The schema lists pops, jitter, flicker, tearing, interpenetration, vertex explosions, implausible frequencies, and wrong phase order, each with timestamps. A `fail` verdict or a high-severity issue blocks the PR until the issue is fixed or shown to be a false positive. The capture and review scripts are review tools, not repository code, and are not committed.
+
+## 8. Final Before vs After Convergence Report
+
+Program completion snapshot: fork `main` at `73622bb` (41 PRs merged from baseline `66c66bd`, plus this report PR; PR `#24` closed without merge after `#28` measured 0 px toolbar overlap). Closed program milestones: fork `#1`–`#6`, external review `#59`, and its follow-ups `#64`, `#65`, and `#66` (including independent pre-merge reviews, Node `22.24.0` CI motion checks, and retroactive real-browser CDP verification of `#18`, `#20`, `#21`, `#23`, and `#26`).
+
+### 8.1 Gates, code size, and bundle comparison
+
+All numbers measured on Node `v24.15.0` comparing baseline `66c66bd` against `73622bb`. Gzip sizes use `gzip -c` (default level 6) for continuity with section 5.2.
+
+| Metric | Before (`66c66bd`) | After (`73622bb`) | Delta |
+| --- | --- | --- | --- |
+| `npm run check:packs` | PASS (31 packs, 0 hardcoded literals) | PASS (31 packs, 0 hardcoded literals) | unchanged |
+| `npm test` | 576 pass / 0 fail / 1 skip (577) | 764 pass / 0 fail / 1 skip (765) | +188 passing tests |
+| Single-pack `langcore-source.zip` tests | 539 pass / 0 fail / 2 skip (541) | 727 pass / 0 fail / 2 skip (729) | +188 passing tests |
+| `scripts/qa/check-physics.mjs` (60 vs 144 Hz, 5% tol) | FAIL (161/180 pass, 19 fail) | PASS (186/186 pass, 0 fail) | −19 failures (all fixed) |
+| `scripts/check-perf-budget.mjs` | PASS (0 hard errors, 1 advisory) | PASS (0 hard errors, 1 advisory) | unchanged (31 packs, 383.70 MiB VRAM) |
+| `src/App.tsx` (LOC) | 6,496 | 6,032 | −464 (−7.1%) |
+| `src/PetApp.tsx` (LOC) | 1,214 | 1,181 | −33 (−2.7%) |
+| `src/engine/webglRenderer.ts` (LOC) | 4,297 | 4,548 | +251 (+5.8%; `deformPart` kept intact per §2.2) |
+| `src/engine/*.ts` total (LOC / files) | 20,704 (41 files) | 22,454 (45 files) | +1,750 (+4 cohesive modules) |
+| `dist/assets/index-*.js` (raw / gzip) | 1,302,219 B / 394,437 B | 1,339,817 B / 406,354 B | +11,917 B gzip (+3.02%) |
+| `dist/assets/PetApp-*.js` lazy chunk (raw / gzip) | 17,925 B / 6,459 B | 17,267 B / 6,373 B | −86 B gzip (−1.33%) |
+
+Notes:
+- At `66c66bd`, `check-physics.mjs` failed 3 bust amplitude checks (−57.4% at 144 Hz vs 60 Hz) and 16 tracker-RMS checks (−13.7% to −76.3% across bust, hair, skirt, tail, and eye jelly). PR `#37` and `#47` resolved all 19 failures; `#62` added declarative `physics.chains` with 0 regressions.
+- `PetApp-*.js` remained strictly isolated from Studio-only modules after extracting `useStudioRenderLoop` (`#80`).
+
+### 8.2 Unclamped CPU deformation benchmark (Before vs After)
+
+Measured with 3 interleaved runs (`base`, `head`, `base`, `head`, `base`, `head`) of `node scripts/bench-deform.mjs --runs 1 --rigs kuroha,langcore,seria --json` on Node `v24.15.0` using the same harness on both `66c66bd` and `73622bb`. Load averages during runs: base `3.05 / 3.04 / 6.54`, head `3.13 / 7.35 / 6.07` (10-core host). Medians are reported with min–max p50 ranges in brackets.
+
+| Rig | Frame p50 ms (base -> head) | Frame p95 ms (base -> head) | Deform p50 ms (base -> head) | Minor GC / 1k (base -> head) | Retained KiB (base -> head) |
+| --- | --- | --- | --- | --- | --- |
+| `kuroha` (38 parts, 4,285 verts) | 0.132 [0.131–0.132] -> 0.131 [0.129–0.154] (−0.8%) | 0.163 -> 0.158 (−3.1%) | 0.128 -> 0.129 (+0.8%) | 92.3 -> 53.6 (−41.9%) | 124.9 -> 138.4 |
+| `langcore` (47 parts, 9,056 verts) | 1.119 [1.114–1.138] -> 0.963 [0.956–0.975] (−13.9%) | 1.240 -> 1.014 (−18.2%) | 1.099 -> 0.942 (−14.3%) | 568.5 -> 382.1 (−32.8%) | 177.1 -> 124.7 (−29.6%) |
+| `seria` (84 parts, 23,215 verts) | 0.937 [0.930–0.954] -> 0.963 [0.946–0.974] (+2.8%) | 0.997 -> 1.004 (+0.7%) | 0.938 -> 0.953 (+1.6%) | 272.0 -> 273.8 (+0.7%) | 123.4 -> 136.2 |
+| `synthetic` (29 parts, 3,871 verts) | 0.122 [0.120–0.124] -> 0.125 [0.122–0.129] (+2.5%) | 0.149 -> 0.154 (+3.4%) | 0.125 -> 0.124 (−0.8%) | 94.6 -> 101.8 (+7.6%) | 131.3 -> 141.2 |
+
+The default pack (`langcore`, which exercises `faceTurn` and `lashBend`) improved by **−13.9%** in median frame time, **−18.2%** in p95 frame time, **−32.8%** in minor GC frequency, and **−29.6%** in retained heap, driven primarily by closure-free `SkullSurface` + trig hoists (`#42`) and load-time sclera lid-edge precomputation (`#74`). `seria` and `synthetic` stayed within the ~4% single-host noise floor.
+
+### 8.3 Next-Wave Roadmap (deferred optional items)
+
+The following structural improvements are intentionally deferred outside this program so each can be evaluated with dedicated measurements or product review:
+
+1. **Data-driven physics groups**: generalize the fixed 11-chain physics array into a declarative `{ inputs, stages, outputs }` table building on `#62`'s `physicsChains.ts`, allowing pendants and secondary props to swing independently rather than sharing the side-hair chain signal.
+2. **Per-part `blend` field and single soft clip path**: replace hardcoded multiply blending on neck shadows and the hard-edged stencil clip branch with an explicit per-part `blend` field and one soft coverage clip path decoupled from `faceTurn` (visual change across 30 packs; requires real-browser capture verification per `#66`).
+3. **Head-follow constants table**: replace ~15 `deformPart` role switch cases that differ only in `applyHeadTransformInPlace` multipliers with a constant lookup table, gated on 32/32 bit-identical pose hashes and non-regressing deform benchmarks.
+4. **Unified mouth/lid algorithm (proposal only)**: converging the legacy and `expressionAxes` mouth/lid code paths changes rendering on ~25 bundled packs; treat as an explicit product proposal rather than an unasked refactor.
+5. **Singing lip-sync (`upstream#287`)**: evaluate how `#52`'s tilt-normalized log-band formant features behave on real music tracks before designing any dedicated singing mode.
+
