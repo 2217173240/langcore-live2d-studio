@@ -110,8 +110,10 @@ const prompt = [
     `triangles), unnatural oscillation frequency, wrong phase order (secondary motion before its driver, e.g. hair ` +
     `moving before the head), and stiffness (parts that should follow the driver but stay rigid or move as one block).`,
   `Judge against real-world physics: hair, ears' soft parts, ribbons and cloth lag behind the head/body and settle ` +
-    `with damped decay (amplitude shrinking each cycle). Secondary-motion frequency scales with strand length: roughly ` +
-    `1-3 Hz for long hair and skirts, faster for short tufts. Nothing moves before its driver. No part pops between ` +
+    `with damped decay (amplitude shrinking each cycle). Secondary-motion frequency follows a hanging strand, ` +
+    `f = 1.2 * sqrt(9.8 / L) / (2 * pi) for length L in metres: on a 1.6 m figure a 0.2 m bob swings about 1.3 Hz, ` +
+    `0.5 m hair or a skirt about 0.85 Hz, 1.2 m hair about 0.55 Hz, and short tufts 1.5-2.5 Hz. Slower than this for ` +
+    `its length is too floaty, faster is too stiff. Nothing moves before its driver. No part pops between ` +
     `frames. Breathing is ~0.2-0.35 Hz. A blink lasts 100-400 ms. Apply stylized-anime tolerance: exaggerated but ` +
     `smooth and plausible motion is fine; flat 2D layering tricks are fine if they do not visibly break.`,
   `Report only what you can actually see in the video, each with t_start_s/t_end_s from the HUD and concrete ` +
