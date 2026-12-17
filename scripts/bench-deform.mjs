@@ -2,7 +2,7 @@
 // Unclamped CPU benchmark of the real per-frame deformation path in src/engine/webglRenderer.ts.
 // Bundles the shipping TS with esbuild, drives Live2DPhysicsEngine.update -> Live2DWebGLRenderer.render
 // against a no-op WebGL2 stub (so GPU/driver time is excluded), and times deformPart per call.
-// Usage: node scripts/bench-deform.mjs [--json] [--runs 3] [--frames 1680] [--warmup 560] [--rigs kuroha,langcore,seria,./path/to/package]
+// Usage: node scripts/bench-deform.mjs [--json] [--hashes-only] [--runs 3] [--frames 1680] [--warmup 560] [--rigs kuroha,langcore,seria,./path/to/package]
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,6 +17,7 @@ const argv = process.argv.slice(2);
 const opt = (k, d) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : d; };
 const FRAMES = Number(opt('frames', 1680));
 const WARMUP = Number(opt('warmup', 560));
+const HASHES_ONLY = argv.includes('--hashes-only');
 const POSE_FRAMES = 40;
 
 // ---------- rig sources ----------
@@ -155,12 +156,12 @@ async function child(rigSpec, bundlePath) {
   const advance = () => { setFrame(frame++); simMs += 1000 / 60; };
   const step = () => { const fp = physics.update(1 / 60, work, physCfg, false); r.render(fp, opts); };
   const gcLog = []; // gc entries share realNow's clock; filter to the timed window afterwards
-  const obs = new PerformanceObserver((l) => { for (const e of l.getEntries()) gcLog.push([e.startTime, e.detail?.kind]); });
-  obs.observe({ entryTypes: ['gc'] });
+  const obs = HASHES_ONLY ? null : new PerformanceObserver((l) => { for (const e of l.getEntries()) gcLog.push([e.startTime, e.detail?.kind]); });
+  obs?.observe({ entryTypes: ['gc'] });
 
   // Pass A: uninstrumented frame time (physics.update + render with no-op GL).
   for (let i = 0; i < WARMUP; i++) { advance(); step(); }
-  globalThis.gc?.();
+  if (!HASHES_ONLY) globalThis.gc?.();
   const h0 = process.memoryUsage().heapUsed, g0 = glCalls, frameMs = new Float64Array(FRAMES), tA = realNow();
   // FNV-1a over the Float32 bits of every deformed vertex, taken on the first frame that lands exactly on each pose.
   const poseHashes = new Array(poses.length).fill(null);
@@ -179,6 +180,9 @@ async function child(rigSpec, bundlePath) {
   }
   const tB = realNow(), h1 = process.memoryUsage().heapUsed, glPerFrame = (glCalls - g0) / FRAMES;
   const checksum = poseHashes.join('');
+  if (HASHES_ONLY) {
+    return { rig: rigSpec.id, parts: r.parts.length, verts, frames: FRAMES, checksum, glCallsPerFrame: glPerFrame, frame: stats(frameMs) };
+  }
   globalThis.gc?.(); const hRetained = process.memoryUsage().heapUsed - h0;
   await new Promise((res) => setTimeout(res, 20));
   const inA = gcLog.filter(([t]) => t >= tA && t <= tB), gcA = { minor: inA.filter(([, k]) => k === 1).length, major: inA.filter(([, k]) => k !== 1).length };
@@ -190,7 +194,7 @@ async function child(rigSpec, bundlePath) {
   r.deformPart = function (...a) { const t = realNow(); origDeform.apply(this, a); const d = realNow() - t; callMs[nCalls++] = d; cur += d; };
   r.prepareFrameKinematics = function (...a) { const t = realNow(); origPrep.apply(this, a); prepMs[fi] += realNow() - t; };
   for (fi = 0; fi < FRAMES; fi++) { advance(); cur = 0; step(); deformSum[fi] = cur; }
-  obs.disconnect();
+  obs?.disconnect();
   return { rig: rigSpec.id, parts: r.parts.length, verts, frames: FRAMES, checksum, gc: globalThis.gc ? 'exposed' : 'unavailable',
     frame: stats(frameMs), deformCall: stats(callMs.subarray(0, nCalls)), deformPerFrame: stats(deformSum), prepPerFrame: stats(prepMs),
     callsPerFrame: nCalls / FRAMES, glCallsPerFrame: glPerFrame, heapDeltaPer1k: ((h1 - h0) / FRAMES) * 1000, retainedBytes: hRetained,
@@ -215,25 +219,31 @@ async function parent() {
     }
   } finally { fs.rmSync(bundlePath, { force: true }); }
   const med = (xs) => xs.slice().sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+  const timingKeys = HASHES_ONLY ? ['frame'] : ['frame', 'deformPerFrame', 'deformCall', 'prepPerFrame'];
   const summary = Object.entries(results).map(([rig, rs]) => ({
-    rig, parts: rs[0].parts, verts: rs[0].verts, runs: rs.length, framesPerRun: rs[0].frames, callsPerFrame: rs[0].callsPerFrame,
-    glCallsPerFrame: rs[0].glCallsPerFrame, gc: rs[0].gc,
+    rig, parts: rs[0].parts, verts: rs[0].verts, runs: rs.length, framesPerRun: rs[0].frames,
+    ...(HASHES_ONLY ? {} : { callsPerFrame: rs[0].callsPerFrame, gc: rs[0].gc }),
+    glCallsPerFrame: rs[0].glCallsPerFrame,
     poseHashes: rs[0].checksum.match(/.{8}/g), deterministic: rs.every((x) => x.checksum === rs[0].checksum) && !rs[0].checksum.includes('null'),
-    ...Object.fromEntries(['frame', 'deformPerFrame', 'deformCall', 'prepPerFrame'].map((k) => [k, {
+    ...Object.fromEntries(timingKeys.map((k) => [k, {
       avg: med(rs.map((x) => x[k].avg)), p50: med(rs.map((x) => x[k].p50)), p95: med(rs.map((x) => x[k].p95)), p99: med(rs.map((x) => x[k].p99)),
       p50Min: Math.min(...rs.map((x) => x[k].p50)), p50Max: Math.max(...rs.map((x) => x[k].p50)) }])),
-    heapDeltaPer1k: med(rs.map((x) => x.heapDeltaPer1k)), retainedBytes: med(rs.map((x) => x.retainedBytes)),
-    gcMinorPer1k: med(rs.map((x) => x.gcPer1k.minor)), gcMajorPer1k: med(rs.map((x) => x.gcPer1k.major)),
+    ...(HASHES_ONLY ? {} : {
+      heapDeltaPer1k: med(rs.map((x) => x.heapDeltaPer1k)), retainedBytes: med(rs.map((x) => x.retainedBytes)),
+      gcMinorPer1k: med(rs.map((x) => x.gcPer1k.minor)), gcMajorPer1k: med(rs.map((x) => x.gcPer1k.major)),
+    }),
   }));
   if (argv.includes('--json')) { console.log(JSON.stringify({ node: process.version, cpus: os.cpus().length, load: os.loadavg(), summary }, null, 2)); return; }
   const f = (x) => x.toFixed(3);
   console.log(`node ${process.version} | load ${os.loadavg().map((x) => x.toFixed(2)).join(' ')} | ${runs} runs x ${FRAMES} frames (warmup ${WARMUP}) | median of runs, [min-max p50]`);
   for (const s of summary) {
-    console.log(`\n${s.rig}: ${s.parts} parts, ${s.verts} verts, ${s.callsPerFrame.toFixed(1)} deformPart/frame, ${s.glCallsPerFrame.toFixed(0)} GL calls/frame, output ${s.deterministic ? 'identical' : 'DIFFERS'} across runs`);
+    const callsPart = HASHES_ONLY ? '' : `, ${s.callsPerFrame.toFixed(1)} deformPart/frame`;
+    console.log(`\n${s.rig}: ${s.parts} parts, ${s.verts} verts${callsPart}, ${s.glCallsPerFrame.toFixed(0)} GL calls/frame, output ${s.deterministic ? 'identical' : 'DIFFERS'} across runs`);
     console.log(`  pose hashes     ${s.poseHashes.join(' ')}`);
-    for (const k of ['frame', 'prepPerFrame', 'deformPerFrame', 'deformCall'])
+    for (const k of timingKeys)
       console.log(`  ${k.padEnd(15)} avg ${f(s[k].avg)} p50 ${f(s[k].p50)} p95 ${f(s[k].p95)} p99 ${f(s[k].p99)} ms  [${f(s[k].p50Min)}-${f(s[k].p50Max)}]`);
-    console.log(`  heap +${(s.heapDeltaPer1k / 1024).toFixed(0)} KiB/1k frames, retained ${(s.retainedBytes / 1024).toFixed(0)} KiB, GC/1k frames minor ${s.gcMinorPer1k.toFixed(1)} major ${s.gcMajorPer1k.toFixed(1)} (gc ${s.gc})`);
+    if (!HASHES_ONLY)
+      console.log(`  heap +${(s.heapDeltaPer1k / 1024).toFixed(0)} KiB/1k frames, retained ${(s.retainedBytes / 1024).toFixed(0)} KiB, GC/1k frames minor ${s.gcMinorPer1k.toFixed(1)} major ${s.gcMajorPer1k.toFixed(1)} (gc ${s.gc})`);
   }
 }
 
