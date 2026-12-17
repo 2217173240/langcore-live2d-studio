@@ -43,7 +43,11 @@ import {
   applySarPointerLeave,
   applySarPointerMove,
   applySarPointerUp,
+  buildEffectCoverConfig,
+  canGenerateSarCovers,
+  collectMissingEffectCovers,
   createSarPointerState,
+  effectCoverKey,
   resetSarPointerState,
   resolveSarKeyAction,
   runSarVideoExport,
@@ -301,16 +305,27 @@ export const SarCardStage = memo(function SarCardStage({
     const url = k.toDataURL('image/webp', 0.86);
     return url.startsWith('data:image/webp') ? url : k.toDataURL('image/png');
   }, []);
+  const restoreActiveFrame = useCallback(() => {
+    frame(uRef.current, spring.current, 0);
+  }, [frame]);
   const cardCover = useCallback(() => {
     frame(0.13, REST, 0);
-    return snap(150, 210, 700, 980, 240, 336);
-  }, [frame, snap]);
+    try {
+      return snap(150, 210, 700, 980, 240, 336);
+    } finally {
+      restoreActiveFrame();
+    }
+  }, [frame, restoreActiveFrame, snap]);
   const effectCover = useCallback(
-    (eff = effectRef.current, c = cfgRef.current) => {
+    (eff = effectRef.current, c = cfgRef.current, restore = true) => {
       frame(0.13, TILT, 0, c, eff);
-      return snap(190, 440, 170, 170, 160, 160);
+      try {
+        return snap(190, 440, 170, 170, 160, 160);
+      } finally {
+        if (restore) restoreActiveFrame();
+      }
     },
-    [frame, snap]
+    [frame, restoreActiveFrame, snap]
   );
 
   const syncTime = useCallback(() => {
@@ -401,7 +416,9 @@ export const SarCardStage = memo(function SarCardStage({
       sar.upload('u_fg', layers.fg);
       sar.upload('u_spec', layers.spec);
       // Built-in effect swatches and the default face cover, rendered once.
-      const effects = BUILTIN_EFFECTS.map((e) => effectCover({ data: e, palette: paletteOf(e) }, DEFAULTS));
+      const effects = BUILTIN_EFFECTS.map((e) =>
+        effectCover({ data: e, palette: paletteOf(e) }, buildEffectCoverConfig(DEFAULTS, e), false)
+      );
       setThumbs({ effects, face: cardCover() });
       setReady(true);
       let last = performance.now();
@@ -974,21 +991,52 @@ export const SarCardStage = memo(function SarCardStage({
     ],
     [thumbs, ws.defaultFace, copy.crafts]
   );
-  // Effects shared without a cover get one rendered here, once per item.
+  // Effects shared without a cover get one rendered here, keyed by id + effect signature.
   const [genCovers, setGenCovers] = useState<Record<string, string>>({});
   const withCovers = useCallback(
-    (list: SarItem[]) => list.map((it) => (it.cover || !genCovers[it.id] ? it : { ...it, cover: genCovers[it.id] })),
+    (list: SarItem[]) =>
+      list.map((it) => {
+        if (it.cover || it.kind !== 'effect' || !it.effect) return it;
+        const url = genCovers[effectCoverKey(it.id, it.effect)];
+        return url ? { ...it, cover: url } : it;
+      }),
     [genCovers]
   );
   const rawRemote = useMemo(() => [...repoSpecs.flatMap((spec) => repoCards[spec]?.items ?? []), ...remoteItems], [repoSpecs, repoCards, remoteItems]);
   useEffect(() => {
-    if (!ready) return;
-    const missing = [...items, ...rawRemote].filter((it) => it.kind === 'effect' && it.effect && !it.cover && !genCovers[it.id]);
+    if (
+      !canGenerateSarCovers({
+        ready,
+        busy: busy !== null,
+        hasVideo: video !== null,
+        exporting: exportController.current !== null,
+      })
+    ) {
+      return;
+    }
+    const missing = collectMissingEffectCovers([...items, ...rawRemote], genCovers);
     if (!missing.length) return;
     const made: Record<string, string> = {};
-    for (const it of missing) if (it.effect) made[it.id] = effectCover({ data: it.effect, palette: paletteOf(it.effect) }, DEFAULTS);
-    setGenCovers((prev) => ({ ...prev, ...made }));
-  }, [ready, items, rawRemote, genCovers, effectCover]);
+    try {
+      for (const it of missing) {
+        try {
+          const url = effectCover(
+            { data: it.effect, palette: paletteOf(it.effect) },
+            buildEffectCoverConfig(DEFAULTS, it.effect),
+            false
+          );
+          if (url) made[it.key] = url;
+        } catch {
+          // Leave tile icon fallback if a single cover capture fails.
+        }
+      }
+    } finally {
+      restoreActiveFrame();
+    }
+    if (Object.keys(made).length > 0) {
+      setGenCovers((prev) => ({ ...prev, ...made }));
+    }
+  }, [ready, busy, video, items, rawRemote, genCovers, effectCover, restoreActiveFrame]);
   const libraryRemote = useMemo(() => withCovers(rawRemote), [withCovers, rawRemote]);
   const libraryMine = useMemo(() => withCovers(items), [withCovers, items]);
   const libraryRepos: LibraryRepo[] = repoSpecs.map((spec) => ({ spec, status: repoCards[spec]?.status ?? 'loading', count: repoCards[spec]?.items.length ?? 0 }));
