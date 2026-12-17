@@ -5,9 +5,11 @@ import type {
   PartAttachAnchor,
   RigBustConfig,
   RigCapabilities,
+  RigMouthProfile,
 } from './types';
 import { normalizeManifestPartOpacity } from '../engine/eyeLayerOpacity.ts';
 import { resolveGripOrder } from '../engine/gripBinding.ts';
+import { MOUTH_PROFILE_RANGES } from '../engine/mouthProfile.ts';
 import { PartRole, classifyPartRole, isHead9AxisEligiblePart, isTailPartId } from '../engine/partRole.ts';
 import {
   HEAD_9_AXIS_GROUP_IDS,
@@ -162,6 +164,29 @@ const VALID_ANGLE_OPACITY_AXIS_KEYS = new Set([
   'fadeOutEnd',
 ]);
 const VALID_BOUNDS_KEYS = new Set(['x', 'y', 'w', 'h']);
+
+function parseMouthProfile(raw: unknown): RigMouthProfile {
+  if (!isRecord(raw)) throw new Error('Invalid "mouth" in rig.json: expected an object');
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!Object.hasOwn(MOUTH_PROFILE_RANGES, key)) throw new Error(`Unknown key "${key}" in "mouth"`);
+    const r = MOUTH_PROFILE_RANGES[key as keyof typeof MOUTH_PROFILE_RANGES];
+    const v = asNumber(value, `mouth.${key}`);
+    if ((r.minExclusive ? v <= r.min : v < r.min) || (r.maxExclusive ? v >= r.max : v > r.max)) {
+      throw new Error(
+        `Invalid "mouth.${key}" in rig.json: expected a number in ${r.minExclusive ? '(' : '['}${r.min}, ${r.max}${r.maxExclusive ? ')' : ']'}`
+      );
+    }
+    out[key] = v;
+  }
+  return out;
+}
+
+function fingerprintMouthProfile(mouth: RigMouthProfile): string {
+  return (Object.keys(MOUTH_PROFILE_RANGES) as (keyof RigMouthProfile)[])
+    .map((k) => mouth[k] ?? '')
+    .join(',');
+}
 
 function parseAngleOpacityAxisRule(raw: unknown, field: string): AngleOpacityAxisRule {
   if (!isRecord(raw)) {
@@ -760,6 +785,8 @@ export function parseRigManifest(
     jawMesh = { dropPx, pivotY, width, ...(bottomY !== undefined ? { bottomY } : {}) };
   }
 
+  const mouth = raw.mouth === undefined ? undefined : parseMouthProfile(raw.mouth);
+
   let mouthBlepClosed: true | undefined;
   if (raw.mouthBlepClosed !== undefined) {
     if (typeof raw.mouthBlepClosed !== 'boolean') {
@@ -997,6 +1024,7 @@ export function parseRigManifest(
     ...(faceTurn ? [JSON.stringify(faceTurn)] : []),
     ...(headRange ? [JSON.stringify(headRange)] : []),
     ...(jawMesh ? [JSON.stringify(jawMesh)] : []),
+    ...(mouth ? [`:mp(${fingerprintMouthProfile(mouth)})`] : []),
     ...(mouthBlepClosed ? ['mouthBlepClosed:1'] : []),
     neckPivot.join(','),
     ...(expressionAxes ? [eyeLCenter.join(','), eyeRCenter.join(','), mouthCenter.join(','),
@@ -1041,6 +1069,7 @@ export function parseRigManifest(
     faceTurn,
     ...(headRange ? { headRange } : {}),
     ...(jawMesh ? { jawMesh } : {}),
+    ...(mouth ? { mouth } : {}),
     ...(mouthBlepClosed ? { mouthBlepClosed } : {}),
     neckPivot,
     eyeLCenter,

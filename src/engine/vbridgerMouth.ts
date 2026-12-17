@@ -24,6 +24,11 @@ function clamp01(v: number): number {
   return v >= 1 ? 1 : v;
 }
 
+function clampGain(v: number): number {
+  if (!Number.isFinite(v) || v <= 0) return 0;
+  return v >= 2 ? 2 : v;
+}
+
 function readBs(bs: Record<string, number>, key: string): number {
   const v = bs[key];
   return typeof v === 'number' ? clamp01(v) : 0;
@@ -130,7 +135,7 @@ export function mapVBridgerFineMouthAndNose(
 
 /** Cavity/tongue opacity multiplier under tucked/pressed lips (strictly 1 when mouthPress === 0). */
 export function computeMouthPressOpacityScale(mouthPress: number): number {
-  const press = clamp01(mouthPress);
+  const press = clampGain(mouthPress);
   return 1 - press * 0.35;
 }
 
@@ -144,11 +149,11 @@ export function computeMouthTeethOpacityFactor(
   mouthPress: number,
   mouthUpperUp: number
 ): number {
-  const pucker = clamp01(mouthPucker);
-  const funnel = clamp01(mouthFunnel);
+  const pucker = clampGain(mouthPucker);
+  const funnel = clampGain(mouthFunnel);
   const legacy = Math.max(0.18, 1 - pucker * 0.65 - funnel * 0.35);
-  const press = clamp01(mouthPress);
-  const upperUp = clamp01(mouthUpperUp);
+  const press = clampGain(mouthPress);
+  const upperUp = clampGain(mouthUpperUp);
   if (press === 0 && upperUp === 0) return legacy;
   const revealed = Math.min(1, legacy + upperUp * 0.45);
   return Math.max(0.08, revealed * (1 - press * 0.55));
@@ -167,19 +172,20 @@ export function computeFineMouthScaleY(
   mouthUpperUp: number,
   mouthLowerDown: number
 ): number {
-  const open = clamp01(mouthOpen);
-  const funnel = clamp01(mouthFunnel);
-  const pucker = clamp01(mouthPucker);
-  const baseScaleY = 0.24 + open * 0.92 + funnel * 0.24 - pucker * 0.16;
-  const press = clamp01(mouthPress);
-  const upperUp = clamp01(mouthUpperUp);
-  const lowerDown = clamp01(mouthLowerDown);
+  const open = clampGain(mouthOpen);
+  const funnel = clampGain(mouthFunnel);
+  const pucker = clampGain(mouthPucker);
+  const baseScaleY = Math.max(0.05, 0.24 + open * 0.92 + funnel * 0.24 - pucker * 0.16);
+  const press = clampGain(mouthPress);
+  const upperUp = clampGain(mouthUpperUp);
+  const lowerDown = clampGain(mouthLowerDown);
   if (press === 0 && upperUp === 0 && lowerDown === 0) return baseScaleY;
   return (baseScaleY + upperUp * 0.12 + lowerDown * 0.16) * (1 - press * 0.28);
 }
 
 /**
- * Vertical offset delta for open mouth cavity vertices driven by lip shrug and upper/lower parting.
+ * Vertical offset delta for open mouth cavity vertices driven by lip shrug and upper/lower parting,
+ * with each pixel amount multiplied by the rig's `pxScale`.
  * Every v-dependent term has non-negative derivative (dy/dv >= 0) so meshes and outline normals
  * can never invert; strictly 0 when all fine mouth parameters are 0.
  */
@@ -188,20 +194,21 @@ export function computeFineMouthCavityDeltaY(
   v: number,
   mouthShrug: number,
   mouthUpperUp: number,
-  mouthLowerDown: number
+  mouthLowerDown: number,
+  pxScale: number
 ): number {
   if (!Number.isFinite(u) || !Number.isFinite(v)) return 0;
-  const shrug = clamp01(mouthShrug);
-  const upperUp = clamp01(mouthUpperUp);
-  const lowerDown = clamp01(mouthLowerDown);
+  const shrug = clampGain(mouthShrug);
+  const upperUp = clampGain(mouthUpperUp);
+  const lowerDown = clampGain(mouthLowerDown);
   if (shrug === 0 && upperUp === 0 && lowerDown === 0) {
     return 0;
   }
   const centerDome = evalBezierPath1D(u, 0.15, 1.0, 1.0, 0.15);
   return (
-    -upperUp * 4.6 * centerDome * (1 - v) +
-    lowerDown * 5.0 * centerDome * v -
-    shrug * 3.2 * (0.4 + 0.6 * centerDome)
+    -upperUp * (4.6 * pxScale) * centerDome * (1 - v) +
+    lowerDown * (5.0 * pxScale) * centerDome * v -
+    shrug * (3.2 * pxScale) * (0.4 + 0.6 * centerDome)
   );
 }
 
