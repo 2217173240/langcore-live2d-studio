@@ -802,22 +802,15 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
   return { registerPart, writeAvatar, commit, abort };
 }
 
-// Fundamental of a uniform flexible chain hanging from a fixed point: ω = (j₀,₁ / 2)·√(g/L), where
-// j₀,₁ ≈ 2.4048 is the first zero of the Bessel function J₀ (Bernoulli/Euler). A strand's mass is spread
-// along its length, so it swings faster than a point-mass pendulum of the same length (factor 1 there).
-const HANGING_CHAIN_MODE_FACTOR = 2.404825557695773 / 2;
-const GRAVITY_M_S2 = 9.81;
-
-/**
- * Suggested rig.json `physics.chains.<name>.frequencyHz` for a strand of the given drawn length, by
- * scaling the drawing to a real figure height and treating the strand as a hanging chain.
- */
-export function suggestChainFrequency({ strandLengthPx, figureHeightPx, figureHeightM = 1.6 }) {
-  for (const [name, v] of [['strandLengthPx', strandLengthPx], ['figureHeightPx', figureHeightPx], ['figureHeightM', figureHeightM]]) {
-    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
-      throw new Error(`suggestChainFrequency: ${name} must be a positive number`);
-    }
-  }
-  const lengthM = (strandLengthPx / figureHeightPx) * figureHeightM;
-  return (HANGING_CHAIN_MODE_FACTOR * Math.sqrt(GRAVITY_M_S2 / lengthM)) / (2 * Math.PI);
-}
+export {
+  MOUTH_ARCHETYPES,
+  MOUTH_ARCHETYPE_META,
+  PROPORTION_PRESETS,
+  deriveHeadRange,
+  deriveJawMeshFromLandmarks,
+  deriveMouthProfile,
+  derivePhase0RigPatch,
+  getMouthArchetypeMeta,
+  suggestChainFrequency,
+  validatePhase0Anatomy,
+} from './anatomy.mjs';

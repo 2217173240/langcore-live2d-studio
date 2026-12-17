@@ -7,9 +7,18 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import {
+  MOUTH_ARCHETYPES,
+  PROPORTION_PRESETS,
   cleanAlphaDust,
   createAtomicPackWriter,
+  deriveHeadRange,
+  deriveJawMeshFromLandmarks,
+  deriveMouthProfile,
+  derivePhase0RigPatch,
+  getMouthArchetypeMeta,
   saveNativePart,
+  suggestChainFrequency,
+  validatePhase0Anatomy,
 } from '../scripts/rigkit/index.mjs';
 import { auditRigDirectory } from '../scripts/rigkit/audit-layers.mjs';
 
@@ -798,4 +807,277 @@ test('every audit finding uses one JSON shape with a severity and remediation pe
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('auditRigDirectory enforces mouth-profile and Phase 0 anatomy contracts in unified JSON shape', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-audit-phase4-'));
+  try {
+    const solid = makePng(16, 16, () => [220, 180, 160, 255]);
+    const mkPack = (name, rigOverrides, extraFiles = {}) => {
+      const dir = path.join(root, name);
+      const baseRig = {
+        schema: 2,
+        modelName: name,
+        version: '1.0.0',
+        canvasWidth: 256,
+        canvasHeight: 320,
+        headPivot: [128, 100],
+        neckPivot: [128, 120],
+        eyeLCenter: [148, 86],
+        eyeRCenter: [108, 86],
+        mouthCenter: [128, 108],
+        parts: [
+          {
+            id: 'face_base',
+            group: 'head',
+            zIndex: 0,
+            pivot: [128, 92],
+            meshCols: 4,
+            meshRows: 4,
+            src: './parts/face_base.png',
+            bounds: { x: 88, y: 52, w: 80, h: 80 },
+            visible: true,
+            opacity: 1,
+          },
+          {
+            id: 'mouth_cavity',
+            group: 'face',
+            zIndex: 1,
+            pivot: [128, 108],
+            meshCols: 4,
+            meshRows: 4,
+            src: './parts/mouth_cavity.png',
+            bounds: { x: 118, y: 102, w: 20, h: 12 },
+            visible: true,
+            opacity: 1,
+          },
+          {
+            id: 'mouth_pout',
+            group: 'face',
+            zIndex: 2,
+            pivot: [128, 108],
+            meshCols: 4,
+            meshRows: 4,
+            src: './parts/mouth_pout.png',
+            bounds: { x: 120, y: 104, w: 16, h: 10 },
+            visible: true,
+            opacity: 1,
+          },
+          {
+            id: 'mouth_closed',
+            group: 'face',
+            zIndex: 3,
+            pivot: [128, 108],
+            meshCols: 4,
+            meshRows: 4,
+            src: './parts/mouth_closed.png',
+            bounds: { x: 118, y: 106, w: 20, h: 6 },
+            visible: true,
+            opacity: 1,
+          },
+        ],
+        ...rigOverrides,
+      };
+      writeSyntheticRig(dir, baseRig, {
+        'face_base.png': solid,
+        'mouth_cavity.png': solid,
+        'mouth_pout.png': solid,
+        'mouth_closed.png': solid,
+      });
+      for (const [rel, content] of Object.entries(extraFiles)) {
+        fs.writeFileSync(path.join(dir, rel), typeof content === 'string' ? content : JSON.stringify(content, null, 2));
+      }
+      return dir;
+    };
+
+    // 1. Out-of-range mouth profile fields & unknown key -> error
+    const outOfRangeDir = mkPack('out-of-range', {
+      mouth: { hingeV: 0, openGain: 2.5, pxScale: 0, extraKey: 1 },
+    });
+    const outOfRange = auditRigDirectory(outOfRangeDir);
+    assertReportShape(outOfRange);
+    assert.equal(outOfRange.ok, false);
+    const rangeFindings = outOfRange.findings.filter((f) => f.ruleId === 'MOUTH_PROFILE_OUT_OF_RANGE');
+    assert.equal(rangeFindings.length, 4);
+    assert.ok(rangeFindings.every((f) => f.severity === 'error'));
+
+    // 2. MOUTH_POUT_WITH_ZERO_ROUND_GAIN + MOUTH_OPEN_ZERO_WITH_ACTIVE_CAVITY + MOUTH_FALLBACK_JAW_WITH_JAW_MESH
+    const contractWarnDir = mkPack('mouth-contracts', {
+      jawMesh: { dropPx: 12, pivotY: 104, width: 52, bottomY: 132 },
+      mouth: { openGain: 0, roundGain: 0, fallbackJawGain: 0 },
+    });
+    const contractWarn = auditRigDirectory(contractWarnDir);
+    assertReportShape(contractWarn);
+    assert.equal(contractWarn.ok, true);
+    const warnIds = new Set(contractWarn.findings.filter((f) => f.severity === 'warning').map((f) => f.ruleId));
+    assert.ok(warnIds.has('MOUTH_FALLBACK_JAW_WITH_JAW_MESH'));
+    assert.ok(warnIds.has('MOUTH_POUT_WITH_ZERO_ROUND_GAIN'));
+    assert.ok(warnIds.has('MOUTH_OPEN_ZERO_WITH_ACTIVE_CAVITY'));
+
+    // Hidden pout/cavity should NOT trigger warnings
+    const hiddenDir = mkPack('hidden-mouth', {
+      mouth: { openGain: 0, roundGain: 0 },
+      parts: [
+        {
+          id: 'face_base',
+          group: 'head',
+          zIndex: 0,
+          pivot: [128, 92],
+          meshCols: 4,
+          meshRows: 4,
+          src: './parts/face_base.png',
+          bounds: { x: 88, y: 52, w: 80, h: 80 },
+          visible: true,
+          opacity: 1,
+        },
+        {
+          id: 'mouth_cavity',
+          group: 'face',
+          zIndex: 1,
+          pivot: [128, 108],
+          meshCols: 4,
+          meshRows: 4,
+          src: './parts/mouth_cavity.png',
+          bounds: { x: 118, y: 102, w: 20, h: 12 },
+          visible: false,
+          opacity: 0,
+        },
+        {
+          id: 'mouth_pout',
+          group: 'face',
+          zIndex: 2,
+          pivot: [128, 108],
+          meshCols: 4,
+          meshRows: 4,
+          src: './parts/mouth_pout.png',
+          bounds: { x: 120, y: 104, w: 16, h: 10 },
+          visible: false,
+          opacity: 0,
+        },
+      ],
+    });
+    const hiddenRes = auditRigDirectory(hiddenDir);
+    assertReportShape(hiddenRes);
+    assert.equal(hiddenRes.findings.length, 0);
+
+    // 3. Invalid anatomy.json -> INVALID_ANATOMY_JSON error
+    const badAnatomyDir = mkPack('bad-anatomy', {}, {
+      'anatomy.json': { schema: 2, mouthArchetype: 'dragon', unknownField: true },
+    });
+    const badAnatomy = auditRigDirectory(badAnatomyDir);
+    assertReportShape(badAnatomy);
+    assert.equal(badAnatomy.ok, false);
+    assert.ok(badAnatomy.findings.some((f) => f.ruleId === 'INVALID_ANATOMY_JSON' && f.severity === 'error'));
+
+    // 4. Valid anatomy.json mismatch + non-humanoid note + CLI --anatomy flag
+    const mismatchDir = mkPack('anatomy-mismatch', {
+      mouth: deriveMouthProfile('muzzle'),
+    });
+    const externalAnatomyPath = path.join(root, 'muzzle-anatomy.json');
+    fs.writeFileSync(
+      externalAnatomyPath,
+      JSON.stringify({
+        schema: 1,
+        proportion: 'standard',
+        mouthArchetype: 'muzzle',
+        jawDriven: true,
+        expectedParts: ['face_base', 'missing_jaw_extra'],
+      })
+    );
+    const auditCliPath = fileURLToPath(new URL('../scripts/rigkit/audit-layers.mjs', import.meta.url));
+    const cliOut = execFileSync(
+      process.execPath,
+      [auditCliPath, mismatchDir, '--json', '--anatomy', externalAnatomyPath],
+      { encoding: 'utf-8' }
+    );
+    const cliReport = JSON.parse(cliOut);
+    assertReportShape(cliReport);
+    assert.equal(cliReport.ok, true);
+    assert.ok(cliReport.findings.some((f) => f.ruleId === 'ANATOMY_CONTRACT_MISMATCH' && f.severity === 'warning'));
+    assert.ok(cliReport.findings.some((f) => f.ruleId === 'UNVALIDATED_MOUTH_ARCHETYPE' && f.severity === 'note'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('rigkit anatomy helpers emit pure numeric rig patches without species enums', () => {
+  // All 5 archetypes emit pure finite numeric RigMouthProfile values
+  for (const archetype of MOUTH_ARCHETYPES) {
+    const profile = deriveMouthProfile(archetype, { mouthWidthPx: 40 });
+    for (const [k, v] of Object.entries(profile)) {
+      assert.equal(typeof v, 'number', `${archetype}.${k} must be numeric`);
+      assert.ok(Number.isFinite(v), `${archetype}.${k} must be finite`);
+    }
+    const meta = getMouthArchetypeMeta(archetype);
+    if (archetype === 'humanoid') {
+      assert.equal(meta.validated, true);
+    } else {
+      assert.equal(meta.validated, false);
+      assert.match(meta.note, /unvalidated starting point; verify with capture-motion/);
+    }
+  }
+  assert.throws(() => deriveMouthProfile('unknown'), /Unknown mouth archetype/);
+
+  // hasJawMesh omits fallbackJawGain
+  const muzzleWithJaw = deriveMouthProfile('muzzle', { hasJawMesh: true });
+  assert.equal('fallbackJawGain' in muzzleWithJaw, false);
+  assert.equal(muzzleWithJaw.hingeV, 0.05);
+  assert.equal(muzzleWithJaw.openGain, 1.3);
+
+  // Head range presets + headToBodyRatio
+  for (const preset of PROPORTION_PRESETS) {
+    const hr = deriveHeadRange({ proportion: preset });
+    assert.ok(hr.x > 0.1 && hr.x <= 1.5 && hr.y > 0.1 && hr.y <= 1.5 && hr.z > 0.1 && hr.z <= 1.5);
+  }
+  assert.ok(deriveHeadRange({ proportion: 'chibi' }).x < deriveHeadRange({ proportion: 'standard' }).x);
+  assert.ok(deriveHeadRange({ headToBodyRatio: 0.36 }).x < deriveHeadRange({ headToBodyRatio: 0.16 }).x);
+
+  // Jaw mesh geometry derivation
+  const jaw = deriveJawMeshFromLandmarks({
+    faceBounds: { x: 350, y: 210, w: 164, h: 170 },
+    mouthCenter: [432, 348],
+    anatomy: { mouthArchetype: 'muzzle' },
+    canvasWidth: 864,
+    canvasHeight: 1152,
+  });
+  assert.ok(jaw.dropPx >= 10 && jaw.dropPx <= 80);
+  assert.ok(jaw.pivotY >= 210 && jaw.pivotY < jaw.bottomY && jaw.bottomY <= 1152);
+  assert.ok(jaw.width >= 20 && jaw.width <= 864);
+
+  // Phase 0 rig patch combines geometry, mouth, and physics hints without leaking species enums
+  const validation = validatePhase0Anatomy({
+    schema: 1,
+    proportion: 'chibi',
+    mouthArchetype: 'muzzle',
+    jawDriven: true,
+    bust: false,
+    figureHeightM: 1.5,
+  });
+  assert.equal(validation.ok, true);
+
+  const { rigPatch, metadata } = derivePhase0RigPatch(validation.normalized, {
+    canvasWidth: 864,
+    canvasHeight: 1152,
+    figureHeightPx: 1000,
+    faceBounds: { x: 350, y: 210, w: 164, h: 170 },
+    mouthCenter: [432, 348],
+    mouthBounds: { x: 410, y: 338, w: 44, h: 22 },
+    strands: { hairBack: 420, tail: { lengthPx: 300, dampingRatio: 0.35 } },
+  });
+
+  const serializedPatch = JSON.stringify(rigPatch);
+  for (const speciesToken of ['humanoid', 'muzzle', 'beak', 'slit', 'visor', 'chibi']) {
+    assert.equal(serializedPatch.includes(speciesToken), false, `rigPatch must not contain "${speciesToken}"`);
+  }
+  assert.ok(rigPatch.jawMesh && rigPatch.headRange && rigPatch.mouth && rigPatch.physics?.chains?.hairBack);
+  assert.equal('fallbackJawGain' in rigPatch.mouth, false);
+  assert.equal(rigPatch.bust, false);
+  assert.ok(
+    Math.abs(
+      rigPatch.physics.chains.hairBack.frequencyHz -
+        suggestChainFrequency({ strandLengthPx: 420, figureHeightPx: 1000, figureHeightM: 1.5 })
+    ) < 0.002
+  );
+  assert.equal(rigPatch.physics.chains.tail.dampingRatio, 0.35);
+  assert.equal(metadata.mouthArchetype.validated, false);
 });
