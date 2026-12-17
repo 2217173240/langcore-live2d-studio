@@ -57,6 +57,7 @@ export interface ExtensionHubCopy {
   localPackLoading: string;
   localPackUnload: string;
   localPackLoadedToast: (names: string) => string;
+  localAvatarsFailedToast: (names: string) => string;
   permissions: Record<PluginPermission, string>;
 }
 
@@ -118,6 +119,7 @@ const ZH_CN: ExtensionHubCopy = {
   localPackLoading: '正在解析本地角色包…',
   localPackUnload: '卸载',
   localPackLoadedToast: (names) => `已本地加载角色：${names}`,
+  localAvatarsFailedToast: (names) => `avatars/ 中有角色包未能加载：${names}`,
   permissions: {
     'params:read': '读取 Live2D 参数快照（不含摄像头画面）',
     'params:write': '写入受限范围内的 Live2D 姿态/表情参数',
@@ -168,6 +170,7 @@ const ZH_TW: ExtensionHubCopy = {
   localPackLoading: '正在解析本地角色包…',
   localPackUnload: '卸載',
   localPackLoadedToast: (names) => `已本地載入角色：${names}`,
+  localAvatarsFailedToast: (names) => `avatars/ 中有角色包未能載入：${names}`,
 };
 
 const EN: ExtensionHubCopy = {
@@ -228,6 +231,7 @@ const EN: ExtensionHubCopy = {
   localPackLoading: 'Parsing local character pack…',
   localPackUnload: 'Unload',
   localPackLoadedToast: (names) => `Loaded local character: ${names}`,
+  localAvatarsFailedToast: (names) => `Some avatars/ packs failed to load: ${names}`,
   permissions: {
     'params:read': 'Read Live2D parameter snapshots (never webcam video)',
     'params:write': 'Write bounded Live2D pose/expression parameters',
@@ -266,6 +270,7 @@ const JA: ExtensionHubCopy = {
   localPackLoading: 'ローカルパックを解析中…',
   localPackUnload: '解除',
   localPackLoadedToast: (names) => `ローカルキャラを読み込みました: ${names}`,
+  localAvatarsFailedToast: (names) => `avatars/ の一部のパックを読み込めませんでした: ${names}`,
 };
 
 const KO: ExtensionHubCopy = {
@@ -296,6 +301,7 @@ const KO: ExtensionHubCopy = {
   localPackLoading: '로컬 캐릭터 팩 분석 중…',
   localPackUnload: '해제',
   localPackLoadedToast: (names) => `로컬 캐릭터 로드됨: ${names}`,
+  localAvatarsFailedToast: (names) => `avatars/ 의 일부 팩을 불러오지 못했습니다: ${names}`,
 };
 
 export const EXTENSION_HUB_COPY: Record<Locale, ExtensionHubCopy> = {

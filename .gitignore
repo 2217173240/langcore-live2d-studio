@@ -7,6 +7,7 @@ exports/
 .env
 .env.*
 *.local
+public/avatars/
 
 # OS & editor files
 .DS_Store
