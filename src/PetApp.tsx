@@ -4,7 +4,6 @@ import {
   createDefaultTrackingConfig,
   mergeTrackingConfig,
   type FaceTrackingConfig,
-  type ParamId,
   type ParamValues,
   type PhysicsConfig,
   type RenderOptions,
@@ -35,20 +34,25 @@ import { Live2DPhysicsEngine } from './engine/physics';
 import { CHAIN_REFERENCE_SLIDERS } from './engine/physicsChains';
 import { Live2DWebGLRenderer } from './engine/webglRenderer';
 import {
-  applyCursorGazeParams,
-  computeCursorGazeTargets,
-  stepCursorGaze,
-} from './engine/cursorGaze';
-import {
   AudioLipSyncAnalyzer,
   WebcamFaceTracker,
-  applyAudioLipSyncToParams,
-  createAudioLipSyncFrame,
-  type AudioLipSyncSampleOptions,
 } from './engine/faceTracker';
 import { AgentDriverEngine } from './engine/agentDriver';
 import { PetBridgeSocket } from './bridge/petBridgeClient';
-import { applyPetManualPatch, buildPetExpressionTarget, switchPetCharacterPose } from './bridge/petPlayback';
+import {
+  applyPetManualPatch,
+  applyPetRemoteLiveFrame,
+  buildPetExpressionTarget,
+  switchPetCharacterPose,
+} from './bridge/petPlayback';
+import {
+  applyDemoMotionParams,
+  stepAgentDriverInto,
+  stepAudioLipSyncInto,
+  stepCursorGazeInto,
+  stepExpressionTarget,
+} from './hooks/renderLoopCore';
+import { useStudioRenderLoop } from './hooks/useStudioRenderLoop';
 import { useI18n } from './i18n/translations';
 
 const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -96,10 +100,6 @@ const IDLE_TELEMETRY: TrackingTelemetry = {
   eyeBlinkL: 0,
   eyeBlinkR: 0,
 };
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
 
 function getInitialCharacterId(): string {
   const param = new URLSearchParams(window.location.search).get('character');
@@ -163,8 +163,6 @@ export function PetApp() {
   const physicsRef = useRef<Live2DPhysicsEngine>(new Live2DPhysicsEngine());
   const trackerRef = useRef<WebcamFaceTracker>(new WebcamFaceTracker());
   const audioRef = useRef<AudioLipSyncAnalyzer>(new AudioLipSyncAnalyzer());
-  const audioLipFrameRef = useRef(createAudioLipSyncFrame());
-  const audioLipOptionsRef = useRef<AudioLipSyncSampleOptions>({});
   const socketRef = useRef<PetBridgeSocket | null>(null);
   const agentDriverRef = useRef<AgentDriverEngine | null>(null);
   const characterIdRef = useRef(characterId);
@@ -184,8 +182,7 @@ export function PetApp() {
   const activeExpressionIdRef = useRef<string>('default');
   const remoteFrameRef = useRef<PetLiveFrame | null>(null);
   const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const cursorSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const cursorEyeSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const petTelemetryAccumRef = useRef<number>(0);
 
   const webcamActiveRef = useRef(false);
   webcamActiveRef.current = webcamActive;
@@ -919,43 +916,30 @@ export function PetApp() {
   }, [rendering, webcamActive]);
 
   // Chromium can still schedule frames if the tray hid the window before ready-to-show.
-  useEffect(() => {
-    agentDriverRef.current?.setFrameLoopSuspended(!rendering);
-    if (!rendering) {
+  useStudioRenderLoop({
+    enabled: rendering,
+    onSuspend: () => {
+      agentDriverRef.current?.setFrameLoopSuspended(true);
       trackerRef.current.discardCachedFrame();
-      return;
-    }
-    // Hidden edits would already have settled had the frame loop kept running.
-    if (targetParamsRef.current) {
-      manualParamsRef.current = targetParamsRef.current;
-      targetParamsRef.current = null;
-    }
-    let rafId = 0;
-    let lastTime = performance.now();
-    let telemetryAccum = 0;
-
-    const frame = (now: number) => {
-      rafId = requestAnimationFrame(frame);
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
-      lastTime = now;
-
+    },
+    onResume: () => {
+      agentDriverRef.current?.setFrameLoopSuspended(false);
+      petTelemetryAccumRef.current = 0;
+      // Hidden edits would already have settled had the frame loop kept running.
       if (targetParamsRef.current) {
-        const alpha = 1 - Math.exp(-11 * dt);
-        let maxDiff = 0;
-        for (const [k, targetVal] of Object.entries(targetParamsRef.current)) {
-          const id = k as ParamId;
-          const cur = manualParamsRef.current[id];
-          const next = lerp(cur, targetVal, alpha);
-          manualParamsRef.current[id] = next;
-          maxDiff = Math.max(maxDiff, Math.abs(next - targetVal));
-        }
-        if (maxDiff < 0.004) {
-          manualParamsRef.current = { ...targetParamsRef.current };
+        manualParamsRef.current = targetParamsRef.current;
+        targetParamsRef.current = null;
+      }
+    },
+    onFrame: (now, dt, _isBackgroundTick, scratch) => {
+      if (targetParamsRef.current) {
+        if (stepExpressionTarget(manualParamsRef.current, targetParamsRef.current, dt)) {
           targetParamsRef.current = null;
         }
       }
 
-      const working: ParamValues = { ...manualParamsRef.current };
+      const working = scratch.workingParams;
+      Object.assign(working, manualParamsRef.current);
       const mode = trackingModeRef.current;
       let allowAutoBlink = true;
 
@@ -971,9 +955,9 @@ export function PetApp() {
           faceApplied = true;
           Object.assign(working, tracked);
         }
-        telemetryAccum += dt;
-        if (telemetryAccum >= 0.066) {
-          telemetryAccum = 0;
+        petTelemetryAccumRef.current += dt;
+        if (petTelemetryAccumRef.current >= 0.066) {
+          petTelemetryAccumRef.current = 0;
           socketRef.current?.send({ type: 'pet:telemetry', telemetry: tel });
         }
       }
@@ -981,95 +965,42 @@ export function PetApp() {
       // 2. Global cursor follow or demo curve when webcam isn't actively driving head
       if (!faceApplied) {
         if (mode === 'demo') {
-          const tSec = now / 1000;
-          working.ParamAngleX = Math.sin(tSec * 0.92) * 16 + Math.sin(tSec * 0.37) * 4;
-          working.ParamAngleY = Math.sin(tSec * 1.2) * 8;
-          working.ParamAngleZ = Math.cos(tSec * 0.78) * 7.5;
-          working.ParamBodyAngleX = Math.sin(tSec * 0.92 - 0.35) * 7.5;
-          working.ParamBodyAngleY = Math.sin(tSec * 1.2 - 0.4) * 3.5;
-          working.ParamBodyAngleZ = Math.cos(tSec * 0.78 - 0.32) * 5.2;
-          working.ParamArmL = Math.sin(tSec * 1.15) * 0.2;
-          working.ParamArmR = Math.sin(tSec * 1.15 + 0.6) * 0.2;
-          working.ParamEyeBallX = Math.sin(tSec * 1.35) * 0.7;
-          working.ParamEyeBallY = Math.sin(tSec * 0.85) * 0.32;
-          const talkGate = Math.max(0, Math.sin(tSec * 0.85));
-          // 5 Hz: conversational syllable rate (~4-5 per second); 5.2 rad/s was only 0.83 Hz.
-          const syllable = Math.max(0, Math.sin(tSec * Math.PI * 10) * 0.5 + 0.5) * talkGate;
-          working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, syllable * 0.68);
-          working.ParamMouthFunnel = Math.max(
-            working.ParamMouthFunnel,
-            Math.max(0, Math.cos(tSec * 2.1)) * 0.4 * talkGate
-          );
-          working.ParamMouthForm = lerp(
-            working.ParamMouthForm,
-            0.35 + Math.sin(tSec * 1.7) * 0.5,
-            talkGate * 0.6
-          );
+          applyDemoMotionParams(working, now);
         } else if (mode !== 'manual') {
-          const targets = computeCursorGazeTargets({
-            cursorTarget: cursorTargetRef.current,
-            pointerClient: null,
-            eyeAnchor: null,
-            eyesOnly: cursorEyesOnlyRef.current,
-          });
-          stepCursorGaze(cursorEyeSmoothRef.current, cursorSmoothRef.current, targets, dt);
-          applyCursorGazeParams(working, cursorEyeSmoothRef.current, cursorSmoothRef.current);
+          stepCursorGazeInto(
+            working,
+            {
+              cursorTarget: cursorTargetRef.current,
+              pointerClient: null,
+              eyeAnchor: null,
+              eyesOnly: cursorEyesOnlyRef.current,
+            },
+            scratch.cursorEyeSmooth,
+            scratch.cursorSmooth,
+            dt
+          );
         }
       }
 
       // 3. Pet-side microphone audio lip-sync
       if (audioActiveRef.current) {
-        const lipOptions = audioLipOptionsRef.current;
-        lipOptions.dtSec = dt;
-        lipOptions.smoothing = trackingConfigRef.current.smoothing;
-        lipOptions.sensitivity = trackingConfigRef.current.mouthSensitivity;
-        applyAudioLipSyncToParams(
+        stepAudioLipSyncInto(
           working,
-          audioRef.current.getMouthStateInto(audioLipFrameRef.current, lipOptions)
+          audioRef.current,
+          scratch.audioLipFrame,
+          scratch.audioLipOptions,
+          dt,
+          trackingConfigRef.current.smoothing,
+          trackingConfigRef.current.mouthSensitivity
         );
       }
 
       // 4. Remote live frame from WebUI (TTS mouth highest priority; TTL 250ms)
-      const remote = remoteFrameRef.current;
-      if (remote && Date.now() - remote.ts <= 250) {
-        if (remote.mouthOnly) {
-          if (typeof remote.params.ParamMouthOpenY === 'number') {
-            working.ParamMouthOpenY = remote.params.ParamMouthOpenY;
-          }
-          if (typeof remote.params.ParamMouthForm === 'number') {
-            working.ParamMouthForm = remote.params.ParamMouthForm;
-          }
-          if (typeof remote.params.ParamMouthFunnel === 'number') {
-            working.ParamMouthFunnel = remote.params.ParamMouthFunnel;
-          }
-          if (typeof remote.params.ParamMouthPucker === 'number') {
-            working.ParamMouthPucker = remote.params.ParamMouthPucker;
-          }
-          if (typeof remote.params.ParamMouthTongueOut === 'number') {
-            working.ParamMouthTongueOut = remote.params.ParamMouthTongueOut;
-          }
-          if (typeof remote.params.ParamMouthPress === 'number') {
-            working.ParamMouthPress = remote.params.ParamMouthPress;
-          }
-          if (typeof remote.params.ParamMouthShrug === 'number') {
-            working.ParamMouthShrug = remote.params.ParamMouthShrug;
-          }
-          if (typeof remote.params.ParamMouthUpperUp === 'number') {
-            working.ParamMouthUpperUp = remote.params.ParamMouthUpperUp;
-          }
-          if (typeof remote.params.ParamMouthLowerDown === 'number') {
-            working.ParamMouthLowerDown = remote.params.ParamMouthLowerDown;
-          }
-        } else {
-          Object.assign(working, remote.params);
-        }
-      }
+      applyPetRemoteLiveFrame(working, remoteFrameRef.current, Date.now());
 
       // 5. Autonomous AI Agent driver (keyframes, lip-sync, semantic idle motion, blend-out)
-      if (agentDriverRef.current?.sample(working, dt)) {
-        if (agentDriverRef.current.isControllingEyes()) {
-          allowAutoBlink = false;
-        }
+      if (stepAgentDriverInto(working, agentDriverRef.current, dt)) {
+        allowAutoBlink = false;
       }
 
       const finalParams = physicsRef.current.update(
@@ -1079,11 +1010,8 @@ export function PetApp() {
         allowAutoBlink
       );
       rendererRef.current?.render(finalParams, petRenderOptionsRef.current);
-    };
-
-    rafId = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(rafId);
-  }, [rendering]);
+    },
+  });
 
   // Pointer drag, Ctrl+Left-Click passthrough toggle, right-click menu & wheel zoom
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {

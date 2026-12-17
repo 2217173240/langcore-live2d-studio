@@ -1,0 +1,682 @@
+import type React from 'react';
+import { useRef } from 'react';
+import {
+  createDefaultParams,
+  type FaceTrackingConfig,
+  type IPhoneBridgeStatus,
+  type ParamId,
+  type ParamValues,
+  type PhysicsConfig,
+  type PhysicsExternalForce,
+  type RenderOptions,
+  type TrackingMode,
+  type TrackingSource,
+  type TrackingTelemetry,
+} from '../types/live2d';
+import type { Live2DPhysicsEngine } from '../engine/physics';
+import type { Live2DWebGLRenderer } from '../engine/webglRenderer';
+import type { LiveParamStore } from '../engine/liveParamStore';
+import type { AudioLipSyncAnalyzer, WebcamFaceTracker } from '../engine/faceTracker';
+import type { DeviceGyroTracker } from '../engine/gyroTracker';
+import type { IPhoneVtsTracker } from '../engine/iphoneTracker';
+import { resolveEffectiveTrackingSource } from '../engine/trackingSourceState';
+import type { MouthShape, SpeechEngine } from '../engine/speech';
+import type { AgentDriverEngine } from '../engine/agentDriver';
+import {
+  applyBeatGrooveToParams,
+  resolveFaceTrackingActive,
+  resolveModeGrooveScale,
+  type BeatGrooveSettings,
+  type MusicBeatGrooveController,
+} from '../engine/musicBeatGroove';
+import type { HoloCardFrameInput } from '../components/HoloCardStage';
+import type { MobileSheetId } from '../components/MobileStudioChrome';
+import { applyActorView, applyLookShift, mirrorParams, type StageCast } from '../stage/cast';
+import type { GuestRuntimeRegistry } from '../stage/guestRuntime';
+import { resolveMainLoopPolicy } from '../stage/stageModes';
+import { createBackgroundTicker, type ObsBridgeSocket } from '../bridge/obsBridgeClient';
+import {
+  OBS_FRAME_HEARTBEAT_MS,
+  decodeParamValues,
+  encodeParamValues,
+  paramsArrayChanged,
+  resolveObsDriverTier,
+  type ObsLiveFrame,
+} from '../types/obsBridge';
+import {
+  applyDemoMotionParams,
+  applySandboxParamOverrides,
+  applySpeechMouthOverride,
+  createDefaultRenderOptions,
+  fillHoloCardRenderOptions,
+  stepAgentDriverInto,
+  stepAudioLipSyncInto,
+  stepCursorGazeInto,
+  stepExpressionTarget,
+  stepMobileSheetRenderOptions,
+  stepPluginMotionInto,
+  stepStudioUiSyncState,
+  type ActivePluginMotionState,
+  type StudioUiSyncAction,
+  type StudioUiSyncState,
+} from './renderLoopCore';
+import { useStudioRenderLoop } from './useStudioRenderLoop';
+
+export interface MockTrackingState {
+  enabled: boolean;
+  params: Partial<ParamValues>;
+  telemetry: TrackingTelemetry;
+  landmarks: Array<{ x: number; y: number; z: number }>;
+}
+
+export interface UseMainStageRenderLoopOptions {
+  isObsMode: boolean;
+  pipWindow: Window | null;
+  idleTelemetry: TrackingTelemetry;
+  speechEngine: SpeechEngine;
+  canvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
+  rendererRef: React.MutableRefObject<Live2DWebGLRenderer | null>;
+  physicsRef: React.MutableRefObject<Live2DPhysicsEngine>;
+  trackerRef: React.MutableRefObject<WebcamFaceTracker>;
+  gyroTrackerRef: React.MutableRefObject<DeviceGyroTracker>;
+  iphoneTrackerRef: React.MutableRefObject<IPhoneVtsTracker>;
+  audioRef: React.MutableRefObject<AudioLipSyncAnalyzer>;
+  agentDriverRef: React.MutableRefObject<AgentDriverEngine | null>;
+  beatGrooveRef: React.MutableRefObject<MusicBeatGrooveController>;
+  liveParamStoreRef: React.MutableRefObject<LiveParamStore>;
+  guestRuntimesRef: React.MutableRefObject<GuestRuntimeRegistry>;
+  initialQueryRef: React.MutableRefObject<{ explicitWebcam: boolean; explicitDemo: boolean }>;
+  manualParamsRef: React.MutableRefObject<ParamValues>;
+  targetExprRef: React.MutableRefObject<Partial<ParamValues> | null>;
+  liveParamsRef: React.MutableRefObject<ParamValues>;
+  mainHeldParamsRef: React.MutableRefObject<ParamValues>;
+  trackingModeRef: React.MutableRefObject<TrackingMode>;
+  trackingSourceRef: React.MutableRefObject<TrackingSource>;
+  trackingConfigRef: React.MutableRefObject<FaceTrackingConfig>;
+  physicsConfigRef: React.MutableRefObject<PhysicsConfig>;
+  renderOptionsRef: React.MutableRefObject<RenderOptions>;
+  stageCastRef: React.MutableRefObject<StageCast>;
+  pointerClientRef: React.MutableRefObject<{ x: number; y: number; active: boolean }>;
+  cursorTargetRef: React.MutableRefObject<{ x: number; y: number }>;
+  cursorEyesOnlyRef: React.MutableRefObject<boolean>;
+  isMobileRef: React.MutableRefObject<boolean>;
+  mobileSheetRef: React.MutableRefObject<MobileSheetId | null>;
+  iphoneStatusRef: React.MutableRefObject<IPhoneBridgeStatus>;
+  mockTrackingRef: React.MutableRefObject<MockTrackingState | null>;
+  audioActiveRef: React.MutableRefObject<boolean>;
+  beatGrooveEnabledRef: React.MutableRefObject<boolean>;
+  beatGrooveSettingsRef: React.MutableRefObject<BeatGrooveSettings>;
+  sarCardOpenRef: React.MutableRefObject<boolean>;
+  petOpenRef: React.MutableRefObject<boolean>;
+  miniStageOpenRef: React.MutableRefObject<boolean>;
+  miniStageRenderRef: React.MutableRefObject<((params: ParamValues) => void) | null>;
+  holoCardOpenRef: React.MutableRefObject<boolean>;
+  holoCardRenderRef: React.MutableRefObject<((input: HoloCardFrameInput) => void) | null>;
+  mobileFeedbackViewRef: React.MutableRefObject<RenderOptions | null>;
+  activePluginMotionRef: React.MutableRefObject<ActivePluginMotionState | null>;
+  sandboxParamOverridesRef: React.MutableRefObject<Map<string, Partial<Record<ParamId, number>>>>;
+  obsSocketRef: React.MutableRefObject<ObsBridgeSocket | null>;
+  obsCountRef: React.MutableRefObject<number>;
+  obsIsPrimaryRef: React.MutableRefObject<boolean>;
+  obsStudioConnectedRef: React.MutableRefObject<boolean>;
+  obsRemoteFrameRef: React.MutableRefObject<ObsLiveFrame | null>;
+  obsLastFrameAtRef: React.MutableRefObject<number>;
+  obsWasMirroringRef: React.MutableRefObject<boolean>;
+  obsActivePresetParamsRef: React.MutableRefObject<Partial<ParamValues> | null>;
+  obsLastSentFinalRef: React.MutableRefObject<number[] | null>;
+  obsLastSentControlRef: React.MutableRefObject<number[] | null>;
+  obsSyncBackgroundTickerRef: React.MutableRefObject<(() => void) | null>;
+  drawLandmarksOverlay: (
+    landmarks: Array<{ x: number; y: number; z: number }>,
+    privacyMode: boolean
+  ) => void;
+  syncDetectedBpm: (bpm: number) => void;
+  setActiveMotionKey: (key: string | null) => void;
+  setTelemetry: React.Dispatch<React.SetStateAction<TrackingTelemetry>>;
+}
+
+interface MainStageScratch {
+  readonly obsDecodedFinal: ParamValues;
+  readonly obsDecodedControl: ParamValues;
+  readonly obsEncodeFinalBuf: number[];
+  readonly obsEncodeControlBuf: number[];
+  obsLastSentAt: number;
+  readonly mainScratchParams: ParamValues;
+  readonly mainView: RenderOptions;
+  readonly stageView: RenderOptions;
+  readonly effectiveOptsScratch: RenderOptions;
+  readonly holoCardOptsScratch: RenderOptions;
+  readonly sheetAutoOffset: { panY: number; zoomAdd: number };
+  readonly speechMouth: MouthShape;
+  readonly uiSyncState: StudioUiSyncState;
+  readonly uiSyncAction: StudioUiSyncAction;
+}
+
+const UNINIT = Symbol('uninitialized');
+
+/**
+ * Main Studio 60-120 FPS animation loop (App-only wrapper around `useStudioRenderLoop`).
+ * Keeps all OBS/Cast/HoloCard/BeatGroove/Speech/Plugin orchestration out of `App.tsx`
+ * and strictly isolated from the lazy `PetApp` chunk.
+ */
+export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): void {
+  const scratchRef = useRef<MainStageScratch | typeof UNINIT>(UNINIT);
+  if (scratchRef.current === UNINIT) {
+    scratchRef.current = {
+      obsDecodedFinal: createDefaultParams(),
+      obsDecodedControl: createDefaultParams(),
+      obsEncodeFinalBuf: [],
+      obsEncodeControlBuf: [],
+      obsLastSentAt: 0,
+      mainScratchParams: createDefaultParams(),
+      mainView: createDefaultRenderOptions('studio'),
+      stageView: createDefaultRenderOptions('studio'),
+      effectiveOptsScratch: createDefaultRenderOptions('studio'),
+      holoCardOptsScratch: createDefaultRenderOptions('transparent'),
+      sheetAutoOffset: { panY: 0, zoomAdd: 0 },
+      speechMouth: { open: 0, form: 0.25, funnel: 0, pucker: 0 },
+      uiSyncState: { accum: 0, lastDetected: false, hadLiveTelemetry: false },
+      uiSyncAction: { syncLiveParams: false, telemetryAction: 'none' },
+    };
+  }
+  const stageScratch = scratchRef.current;
+
+  const targetWindow = opts.pipWindow && !opts.pipWindow.closed ? opts.pipWindow : null;
+
+  useStudioRenderLoop({
+    enabled: true,
+    targetWindow,
+    onResume: () => {
+      stageScratch.uiSyncState.accum = 0;
+      stageScratch.uiSyncState.lastDetected = false;
+      stageScratch.uiSyncState.hadLiveTelemetry = false;
+    },
+    setupBackground: (triggerBackgroundFrame) => {
+      const bgTicker = !opts.isObsMode
+        ? createBackgroundTicker(() => {
+            if (document.hidden && opts.obsCountRef.current > 0 && opts.obsIsPrimaryRef.current) {
+              triggerBackgroundFrame();
+            }
+          }, 20)
+        : null;
+
+      const syncBackgroundTicker = () => {
+        if (!bgTicker) return;
+        if (document.hidden && opts.obsCountRef.current > 0 && opts.obsIsPrimaryRef.current) {
+          bgTicker.start();
+        } else {
+          bgTicker.stop();
+        }
+      };
+
+      opts.obsSyncBackgroundTickerRef.current = syncBackgroundTicker;
+      document.addEventListener('visibilitychange', syncBackgroundTicker);
+      syncBackgroundTicker();
+
+      return () => {
+        document.removeEventListener('visibilitychange', syncBackgroundTicker);
+        if (opts.obsSyncBackgroundTickerRef.current === syncBackgroundTicker) {
+          opts.obsSyncBackgroundTickerRef.current = null;
+        }
+        bgTicker?.dispose();
+      };
+    },
+    onFrame: (now, dt, isBackgroundTick, sharedScratch) => {
+      const {
+        isObsMode,
+        idleTelemetry,
+        speechEngine,
+        canvasRef,
+        rendererRef,
+        physicsRef,
+        trackerRef,
+        gyroTrackerRef,
+        iphoneTrackerRef,
+        audioRef,
+        agentDriverRef,
+        beatGrooveRef,
+        liveParamStoreRef,
+        guestRuntimesRef,
+        initialQueryRef,
+        manualParamsRef,
+        targetExprRef,
+        liveParamsRef,
+        mainHeldParamsRef,
+        trackingModeRef,
+        trackingSourceRef,
+        trackingConfigRef,
+        physicsConfigRef,
+        renderOptionsRef,
+        stageCastRef,
+        pointerClientRef,
+        cursorTargetRef,
+        cursorEyesOnlyRef,
+        isMobileRef,
+        mobileSheetRef,
+        iphoneStatusRef,
+        mockTrackingRef,
+        audioActiveRef,
+        beatGrooveEnabledRef,
+        beatGrooveSettingsRef,
+        sarCardOpenRef,
+        petOpenRef,
+        miniStageOpenRef,
+        miniStageRenderRef,
+        holoCardOpenRef,
+        holoCardRenderRef,
+        mobileFeedbackViewRef,
+        activePluginMotionRef,
+        sandboxParamOverridesRef,
+        obsSocketRef,
+        obsCountRef,
+        obsIsPrimaryRef,
+        obsStudioConnectedRef,
+        obsRemoteFrameRef,
+        obsLastFrameAtRef,
+        obsWasMirroringRef,
+        obsActivePresetParamsRef,
+        obsLastSentFinalRef,
+        obsLastSentControlRef,
+        drawLandmarksOverlay,
+        syncDetectedBpm,
+        setActiveMotionKey,
+        setTelemetry,
+      } = opts;
+
+      const obsMirrorStreaming =
+        !isObsMode &&
+        obsCountRef.current > 0 &&
+        obsIsPrimaryRef.current &&
+        Boolean(obsSocketRef.current?.isOpen());
+      const loopPolicy = resolveMainLoopPolicy({
+        isObsMode,
+        sarCardOpen: sarCardOpenRef.current,
+        petOpen: petOpenRef.current,
+        miniStageOpen: miniStageOpenRef.current,
+        obsMirrorStreaming,
+        isBackgroundTick,
+        documentHidden: document.hidden,
+      });
+      if (loopPolicy.skipFrame) {
+        return;
+      }
+
+      if (isObsMode) {
+        const obsNow = performance.now();
+        const obsTier = resolveObsDriverTier({
+          studioConnected: obsStudioConnectedRef.current,
+          lastStudioFrameAgeMs:
+            obsLastFrameAtRef.current > 0 ? obsNow - obsLastFrameAtRef.current : Infinity,
+          iphoneReceiving: iphoneTrackerRef.current.isReceiving(),
+          explicitWebcam: initialQueryRef.current.explicitWebcam,
+          explicitDemo: initialQueryRef.current.explicitDemo,
+        });
+        if (obsTier === 'studio-mirror' && obsRemoteFrameRef.current) {
+          obsWasMirroringRef.current = true;
+          const remoteFrame = obsRemoteFrameRef.current;
+          const mirroredFinal = decodeParamValues(remoteFrame.params, stageScratch.obsDecodedFinal);
+          liveParamsRef.current = mirroredFinal;
+
+          const baseOpts = renderOptionsRef.current;
+          const cast = stageCastRef.current;
+          if (cast.guests.length > 0) {
+            rendererRef.current?.render(
+              mirroredFinal,
+              applyActorView(baseOpts, cast.main, stageScratch.mainView)
+            );
+            const guestControl = remoteFrame.control
+              ? decodeParamValues(remoteFrame.control, stageScratch.obsDecodedControl)
+              : mirroredFinal;
+            const stageView = stageScratch.stageView;
+            stageView.head9AxisEnabled = baseOpts.head9AxisEnabled;
+            stageView.zoom = baseOpts.zoom;
+            stageView.panX = baseOpts.panX;
+            stageView.panY = baseOpts.panY;
+            const guestBlink = remoteFrame.allowAutoBlink ?? true;
+            const guestLookAtCursor = remoteFrame.lookAtCursor ?? false;
+            for (let i = 0; i < cast.guests.length; i++) {
+              const guest = cast.guests[i];
+              guestRuntimesRef.current.get(guest.key)?.step(
+                dt,
+                guestControl,
+                guest,
+                stageView,
+                physicsConfigRef.current,
+                guestBlink,
+                undefined,
+                guestLookAtCursor
+              );
+            }
+          } else {
+            rendererRef.current?.render(mirroredFinal, baseOpts);
+          }
+          return;
+        }
+        if (obsWasMirroringRef.current) {
+          obsWasMirroringRef.current = false;
+          // Smoothly blend from the last mirrored pose into the active expression idle pose
+          // instead of snapping abruptly to neutral defaults when Studio disconnects.
+          Object.assign(manualParamsRef.current, stageScratch.obsDecodedFinal);
+          targetExprRef.current = {
+            ...createDefaultParams(),
+            ...(obsActivePresetParamsRef.current ?? {}),
+          };
+        }
+      }
+
+      if (targetExprRef.current) {
+        if (stepExpressionTarget(manualParamsRef.current, targetExprRef.current, dt)) {
+          targetExprRef.current = null;
+        }
+      }
+
+      const mode = trackingModeRef.current;
+      const working = sharedScratch.workingParams;
+      Object.assign(working, manualParamsRef.current);
+      let allowAutoBlink = true;
+      let externalForce: PhysicsExternalForce | undefined;
+
+      if (mode === 'cursor') {
+        const ptr = pointerClientRef.current;
+        stepCursorGazeInto(
+          working,
+          {
+            cursorTarget: cursorTargetRef.current,
+            pointerClient: ptr.active ? ptr : null,
+            eyeAnchor: ptr.active ? (rendererRef.current?.getEyeGazeAnchor() ?? null) : null,
+            eyesOnly: cursorEyesOnlyRef.current,
+          },
+          sharedScratch.cursorEyeSmooth,
+          sharedScratch.cursorSmooth,
+          dt
+        );
+      } else if (mode === 'gyro' && gyroTrackerRef.current.isRunning()) {
+        const gyroSample = gyroTrackerRef.current.step(
+          dt,
+          trackingConfigRef.current.headSensitivity
+        );
+        Object.assign(working, gyroSample.params);
+        externalForce = gyroSample.externalForce;
+      } else if (mode === 'demo') {
+        applyDemoMotionParams(working, now);
+      }
+
+      let latestTelemetry: TrackingTelemetry | null = null;
+      const effectiveSource = resolveEffectiveTrackingSource({
+        trackingSource: trackingSourceRef.current,
+        isMobile: isMobileRef.current,
+        isObsMode,
+      });
+      const useIphoneNow =
+        iphoneTrackerRef.current.isReceiving() &&
+        (isObsMode || (mode === 'webcam' && effectiveSource === 'iphone'));
+      const iphoneWaiting =
+        !isObsMode &&
+        mode === 'webcam' &&
+        effectiveSource === 'iphone' &&
+        iphoneStatusRef.current.connected;
+
+      if (mode === 'webcam' && mockTrackingRef.current?.enabled) {
+        const mock = mockTrackingRef.current;
+        latestTelemetry = mock.telemetry;
+        allowAutoBlink = false;
+        Object.assign(working, mock.params);
+        drawLandmarksOverlay(mock.landmarks, trackingConfigRef.current.privacyMode);
+      } else if (useIphoneNow || iphoneWaiting) {
+        const { params: tracked, telemetry: tel } = iphoneTrackerRef.current.step(
+          trackingConfigRef.current
+        );
+        latestTelemetry = tel;
+        if (tracked && tel.faceDetected) {
+          allowAutoBlink = false;
+          const baseCheek = working.ParamCheek;
+          Object.assign(working, tracked);
+          working.ParamCheek = Math.max(baseCheek, tracked.ParamCheek ?? 0);
+        }
+      } else if (mode === 'webcam' && trackerRef.current.isRunning()) {
+        const { params: tracked, telemetry: tel } = trackerRef.current.step(
+          trackingConfigRef.current,
+          miniStageOpenRef.current ? { petEyeCompensation: true } : undefined
+        );
+        latestTelemetry = tel;
+        if (tracked && tel.faceDetected) {
+          allowAutoBlink = false;
+          Object.assign(working, tracked);
+        }
+        drawLandmarksOverlay(
+          trackerRef.current.getLandmarks(),
+          trackingConfigRef.current.privacyMode
+        );
+      }
+
+      if (audioActiveRef.current) {
+        stepAudioLipSyncInto(
+          working,
+          audioRef.current,
+          sharedScratch.audioLipFrame,
+          sharedScratch.audioLipOptions,
+          dt,
+          trackingConfigRef.current.smoothing,
+          trackingConfigRef.current.mouthSensitivity
+        );
+      }
+
+      const isPetOpen = petOpenRef.current;
+
+      // Optional music beat/energy-adaptive groove (strictly off & zero-read when idle or face-blocked)
+      const faceTrackingActive = resolveFaceTrackingActive({
+        trackingMode: mode,
+        mockTrackingActive: Boolean(mockTrackingRef.current?.enabled),
+        webcamRunning: trackerRef.current.isRunning(),
+        iphoneReceiving: useIphoneNow,
+      });
+      const grooveSettings = beatGrooveSettingsRef.current;
+      if (faceTrackingActive && !grooveSettings.allowDuringFaceTracking) {
+        beatGrooveRef.current.suppressImmediate();
+        syncDetectedBpm(0);
+      } else if (!isObsMode && !isPetOpen) {
+        const grooveAllowed = beatGrooveEnabledRef.current;
+        const grooveScale = resolveModeGrooveScale(mode, faceTrackingActive, grooveSettings);
+        const groove = beatGrooveRef.current.sample(dt, grooveAllowed, grooveScale);
+        applyBeatGrooveToParams(working, groove, { faceTrackingActive, settings: grooveSettings });
+        syncDetectedBpm(grooveAllowed ? groove.detectedBpm : 0);
+      }
+
+      // Speech synthesis viseme override takes priority over face/audio/manual mouth values
+      if (!isPetOpen && speechEngine.sampleMouth(stageScratch.speechMouth, dt)) {
+        applySpeechMouthOverride(working, stageScratch.speechMouth);
+      }
+
+      // Autonomous AI Agent driver (keyframes, lip-sync, semantic idle motion, blend-out)
+      if (!isPetOpen && stepAgentDriverInto(working, agentDriverRef.current, dt)) {
+        allowAutoBlink = false;
+      }
+
+      // Active declarative / sandbox plugin motion timeline
+      const pluginMotion = activePluginMotionRef.current;
+      if (!isPetOpen && pluginMotion) {
+        if (stepPluginMotionInto(working, pluginMotion, dt)) {
+          activePluginMotionRef.current = null;
+          setActiveMotionKey(null);
+        }
+      }
+
+      // Active approved sandbox plugin parameter overrides (bounded & auto-cleared on stop)
+      if (!isPetOpen) {
+        applySandboxParamOverrides(working, sandboxParamOverridesRef.current);
+      }
+
+      if (isPetOpen) {
+        if (loopPolicy.syncUiState) {
+          stageScratch.uiSyncState.accum += dt;
+          if (stageScratch.uiSyncState.accum >= 0.08) {
+            stageScratch.uiSyncState.accum = 0;
+            liveParamStoreRef.current.syncLive(manualParamsRef.current);
+          }
+        }
+        return;
+      }
+
+      // Stage cast: `working` is the one live control frame. Linked actors follow it together;
+      // an unlinked actor replays the frame it last followed and keeps its own idle blink.
+      const cast = stageCastRef.current;
+      const castActive = cast.guests.length > 0;
+      const lookAtCursor = mode === 'cursor';
+      let mainInput = working;
+      let mainAutoBlink = allowAutoBlink;
+      if (castActive) {
+        if (cast.main.linked) {
+          const scratch = stageScratch.mainScratchParams;
+          if (cast.main.mirror) mirrorParams(working, scratch);
+          else Object.assign(scratch, working);
+          if (lookAtCursor) {
+            const shift = cast.main.offsetX * renderOptionsRef.current.zoom;
+            applyLookShift(scratch, cast.main.mirror ? -shift : shift);
+          }
+          Object.assign(mainHeldParamsRef.current, scratch);
+          mainInput = scratch;
+        } else {
+          mainInput = mainHeldParamsRef.current;
+          mainAutoBlink = true;
+        }
+      }
+
+      const finalParams = physicsRef.current.update(
+        dt,
+        mainInput,
+        physicsConfigRef.current,
+        mainAutoBlink,
+        castActive && !cast.main.linked ? undefined : externalForce
+      );
+      liveParamsRef.current = finalParams;
+
+      if (
+        !isObsMode &&
+        obsCountRef.current > 0 &&
+        obsIsPrimaryRef.current &&
+        obsSocketRef.current?.isOpen()
+      ) {
+        const encodedFinal = encodeParamValues(finalParams, stageScratch.obsEncodeFinalBuf);
+        const encodedControl = castActive
+          ? encodeParamValues(working, stageScratch.obsEncodeControlBuf)
+          : undefined;
+        const changed =
+          paramsArrayChanged(obsLastSentFinalRef.current, encodedFinal) ||
+          (castActive &&
+            encodedControl !== undefined &&
+            paramsArrayChanged(obsLastSentControlRef.current, encodedControl)) ||
+          (!castActive && obsLastSentControlRef.current !== null);
+        if (changed || now - stageScratch.obsLastSentAt >= OBS_FRAME_HEARTBEAT_MS) {
+          stageScratch.obsLastSentAt = now;
+          obsLastSentFinalRef.current = encodedFinal.slice();
+          obsLastSentControlRef.current = encodedControl ? encodedControl.slice() : null;
+          obsSocketRef.current.sendFrame({
+            params: encodedFinal,
+            ...(encodedControl
+              ? { control: encodedControl, allowAutoBlink, lookAtCursor }
+              : {}),
+            ts: Date.now(),
+          });
+        }
+      }
+
+      if (!loopPolicy.renderMiniStage && !loopPolicy.renderMainStage && !loopPolicy.syncUiState) {
+        return;
+      }
+
+      const sheetOpen =
+        isMobileRef.current &&
+        mobileSheetRef.current !== null &&
+        window.innerHeight >= window.innerWidth;
+      const targetPanYOffset = sheetOpen
+        ? mobileSheetRef.current === 'expr' || mobileSheetRef.current === 'params'
+          ? 0.1
+          : 0.08
+        : 0;
+      const effectiveOpts = stepMobileSheetRenderOptions(
+        renderOptionsRef.current,
+        sheetOpen,
+        targetPanYOffset,
+        stageScratch.sheetAutoOffset,
+        dt,
+        stageScratch.effectiveOptsScratch
+      );
+
+      if (loopPolicy.renderMiniStage) {
+        miniStageRenderRef.current?.(finalParams);
+      } else if (loopPolicy.renderMainStage) {
+        if (holoCardOpenRef.current) {
+          // Always fit 100% of the Live2D rig cleanly inside clip space across every viewport size
+          // (desktop, split-screen <1024px, tablet, and mobile) so tall hair/ears/ahoge are never clipped;
+          // HoloCardStage's alpha-bbox normalizer then frames the tight silhouette isotropically to 5:7.
+          const cardLiveOpts = fillHoloCardRenderOptions(
+            effectiveOpts,
+            stageScratch.holoCardOptsScratch
+          );
+          rendererRef.current?.render(finalParams, cardLiveOpts);
+          holoCardRenderRef.current?.({
+            dtSec: dt,
+            timeSec: now / 1000,
+            mode,
+            params: finalParams,
+            pointerNormX: sharedScratch.cursorSmooth.x,
+            pointerNormY: sharedScratch.cursorSmooth.y,
+            live2dCanvas: canvasRef.current,
+          });
+        } else if (mobileFeedbackViewRef.current) {
+          // Keep the annotated character clear of the mobile note sheet without moving the shared stage.
+          rendererRef.current?.render(finalParams, mobileFeedbackViewRef.current);
+        } else if (castActive) {
+          rendererRef.current?.render(
+            finalParams,
+            applyActorView(effectiveOpts, cast.main, stageScratch.mainView)
+          );
+          // Guests never draw debug overlays; they share the stage zoom / pan.
+          const stageView = stageScratch.stageView;
+          stageView.head9AxisEnabled = effectiveOpts.head9AxisEnabled;
+          stageView.zoom = effectiveOpts.zoom;
+          stageView.panX = effectiveOpts.panX;
+          stageView.panY = effectiveOpts.panY;
+          for (let i = 0; i < cast.guests.length; i++) {
+            const guest = cast.guests[i];
+            guestRuntimesRef.current.get(guest.key)?.step(
+              dt,
+              working,
+              guest,
+              stageView,
+              physicsConfigRef.current,
+              allowAutoBlink,
+              externalForce,
+              lookAtCursor
+            );
+          }
+        } else {
+          rendererRef.current?.render(finalParams, effectiveOpts);
+        }
+      }
+
+      if (loopPolicy.syncUiState) {
+        const uiAction = stepStudioUiSyncState(
+          stageScratch.uiSyncState,
+          dt,
+          latestTelemetry,
+          stageScratch.uiSyncAction
+        );
+        if (uiAction.syncLiveParams) {
+          // While the main character holds its pose, the panel must keep showing the frame
+          // that is still being edited (it drives the linked guests).
+          liveParamStoreRef.current.syncLive(
+            castActive && !cast.main.linked ? working : finalParams
+          );
+        }
+        if (uiAction.telemetryAction === 'set' && latestTelemetry) {
+          setTelemetry(latestTelemetry);
+        } else if (uiAction.telemetryAction === 'clear') {
+          setTelemetry((prev) =>
+            prev.error ? { ...idleTelemetry, error: prev.error } : idleTelemetry
+          );
+        }
+      }
+    },
+  });
+}
