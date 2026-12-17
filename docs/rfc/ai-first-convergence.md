@@ -29,7 +29,7 @@ Verdicts: `keep-fork`, `adopt-upstream-pr`, `merge-best-of-both`, `implement-new
 | #364 | #361 | adopt-upstream-pr | The card guide padding moves to an inner wrapper. Applies cleanly, 576 pass (measured). Take it as-is. |
 | #366 | #353 | adopt-upstream-pr | One OBS check inside `showToast`, cursor and camera input validation, wrapping mobile expression labels, and advertised bridge discovery. It is a superset of fork `2f1d0bb`, 587 pass after one import merge (measured). Delete the fork's two `!isObsMode` guards. |
 | #367 | #352 | merge-best-of-both | Code outside the renderer (`liveParamStore`, pet throttling, SAR keyboard fixes) applies cleanly, 594 pass (measured). Port the renderer trig hoists and the cat-ear anchor `try/finally` into the fork's split modules. Regenerate the PR's golden numbers from fork output. |
-| #368 | #348 | merge-best-of-both | Split into two PRs. PR 13a takes upstream's continuous `mouth_pout` coverage blend, which counts angle fade and clip masks. PR 13b takes the default jaw on `FACE_EXTRA`, which changes all 31 packs and needs its own pose hashes and video review. Keep the fork's `jawMesh` parser, because upstream's `asNumber(raw.bottomY)` throws when the optional `bottomY` is missing (`parseRig.ts:742`). Keep the fork's `headRange` and `tongueClosedFade`. Upstream rewrites the fallback jaw as `5.8 * (o + l * (2.4 / 5.8) - ...)`, which differs from today's `o * 5.8 + l * 2.4 - ...` at 6,996 of 12,100 grid points (measured), so 13b keeps today's term order. |
+| #368 | #348 | merge-best-of-both | Split into two PRs. PR 13a takes upstream's continuous `mouth_pout` coverage blend, which counts angle fade and clip masks. PR 13b would take the default jaw on `FACE_EXTRA`. It is deferred: no bundled pack has a `FACE_EXTRA` layer (measured), and rigs that declare `jawMesh` already move it with the jaw. Keep the fork's `jawMesh` parser, because upstream's `asNumber(raw.bottomY)` throws when the optional `bottomY` is missing (`parseRig.ts:742`). Keep the fork's `headRange` and `tongueClosedFade`. Upstream rewrites the fallback jaw as `5.8 * (o + l * (2.4 / 5.8) - ...)`, which differs from today's `o * 5.8 + l * 2.4 - ...` at 6,996 of 12,100 grid points (measured), so 13b keeps today's term order. |
 | #370 | #346 | merge-best-of-both | Take upstream's token-boundary prop matching, the separate `ledGlow` flag, and the single `resolveGripOrder`. Delete the fork's `glowOverlay: false` overload and the fork's second grip-ordering walk. Verified fork bugs that this fixes: `prop_chandelier` and `prop_price_tag` classify as `PROP_HAND`, `prop_glasses` is unreachable at `partRole.ts:283`, and the renderer accepts cyclic grips. |
 | #377 | #376 | adopt-upstream-pr | Texture viewer gains eye and all-part scopes. Applies cleanly, 5 of 5 viewer tests pass, and its fixtures live in `os.tmpdir()` (measured). Dev tool only. |
 | #119 | #118 | defer-with-reason | The diff targets a stale base and conflicts in 10 files. A worker that closes on any single-frame error is a defect (verified). Take only the HoloCard context-restore slice now (about 35 lines). Defer worker inference until it has its own measurements. |
@@ -110,7 +110,7 @@ Trustworthy enough to warn, not enough to block (measured counts, inferred preci
 - Across all 31 packs the auditor reports 42 `DUPLICATE_OVERLAP_PAIR` warnings. Of 15 classified by eye, 10 are genuine ghost duplicates. Weighted by pair type, about 80 percent of the 42 are genuine.
 - The current gate divides by the smaller part's area and compares mean RGB. Neither signal separates the classes.
 - Pixel-wise luminance correlation over the overlap does separate them. Correlation of 0.85 or more was genuine in 9 of 10 pairs, and correlation under 0.3 was intentional in 4 of 4.
-- Phase 4 adds the correlation signal and an ESLint-style result shape.
+- Measured after the change (PR #48): labelling all 42 findings put every intentional pair below 0.25 and every genuine pair at or above 0.67. A threshold of 0.8 would hide two genuine ghosts, so the gate uses 0.5 and reports 36 of 36 genuine pairs and 0 of 6 intentional ones.
 
 ### 2.5 Assumption E: 60 FPS means no regression
 
@@ -294,6 +294,8 @@ PRs that edit the same file merge in lane order, so each one rebases onto the la
 
 Any PR that changes motion or rendering also passes the motion gate in section 7.
 
+Every PR gets an independent review before merge, by another person or another agent (#66). UI and WebGL PRs carry real-browser evidence. CI runs `check-physics` against the PR base and reports pose-hash changes, on a pinned Node version.
+
 The upstream column has three values. `fork-original` means the change can be proposed upstream as written. `upstream-pr` means upstream should merge its own PR, with the fixes noted in section 1. `n/a` means the change exists only in the fork.
 
 | # | Phase | Change | Depends on | Upstream |
@@ -343,7 +345,7 @@ A Node script drives the same step input at 30, 60, 120, 144, and 240 Hz. For ea
 - No channel goes unstable at 30 Hz.
 - No secondary motion moves before its driver. Hair, ears, cloth, and tail follow the head or body, and never lead it.
 
-Real-world references set the plausible ranges. A pendulum of length L has frequency `sqrt(g / L) / (2 * pi)`, applied at the rig's pixel scale. Breathing runs at 12 to 20 cycles per minute, a blink lasts 100 to 400 ms, and speech runs at 4 to 6 syllables per second. Per-rig physics constants become declarative only where a measured defect needs them. They are then declared in physical units, frequency in Hz and damping ratio, and they resolve to today's constants when omitted.
+Real-world references set the plausible ranges. A hanging strand of length L swings in its first mode at `f = 1.2025 * sqrt(g / L) / (2 * pi)`, applied at the rig's pixel scale. The factor 1.2025 is half the first zero of the Bessel function J0, for a uniform chain hanging from one end. A simple pendulum, with no factor, is the lower bound. Breathing runs at 12 to 20 cycles per minute, a blink lasts 100 to 400 ms, and speech runs at 4 to 6 syllables per second. Per-rig physics constants become declarative only where a measured defect needs them. They are then declared in physical units, frequency in Hz and damping ratio, and they resolve to today's constants when omitted.
 
 ### 7.2 Measured physics findings at 66c66bd
 
@@ -356,7 +358,7 @@ The audit stepped head and body inputs at 30, 60, 120, 144, and 240 Hz (measured
 - Defect D2: the body velocity is clamped once per frame (`physics.ts:204-206`). Webcam input arrives at 30 Hz and is held between frames. At 144 to 240 Hz, the clamps then remove 33 to 64 percent of skirt, side hair, and bust motion. A dt-correct low-pass with a 25 ms time constant before both clamps gives the same amplitude at every frame rate from 60 Hz up. This was tested on a copy.
 - Defect D6: Web Audio applies `smoothingTimeConstant` on every read, so lip-sync and beat smoothing get faster at higher frame rates. Set it to 0 and smooth in JavaScript with a dt-correct time constant.
 - The demo-mode syllable wave is `sin(t * 5.2)`, which is 0.83 Hz. Speech is 4 to 6 Hz.
-- Every rig uses one set of chain frequencies. The rigs' back hair spans 0.21 to 1.19 m at a 1.6 m figure height, so pendulum physics predicts 0.46 to 1.3 Hz (inferred). An optional `physics.chains.<name>: { frequencyHz?, dampingRatio? }` in `rig.json` fixes this in physical units. When omitted, today's constants stay on the code path. Rigkit suggests values from part bounds.
+- Every rig uses one set of chain frequencies. The rigs' back hair spans 0.21 to 1.19 m at a 1.6 m figure height. The hanging-strand formula in section 7.1 then predicts 0.55 Hz at 1.19 m and 1.31 Hz at 0.21 m, and a simple pendulum gives 0.46 to 1.09 Hz (inferred, assuming the canvas shows the full figure). An optional `physics.chains.<name>: { frequencyHz?, dampingRatio? }` in `rig.json` fixes this in physical units. When omitted, today's constants stay on the code path. Rigkit suggests values from part bounds.
 - Not scheduled without a video evaluation: replacing the hard chain clamps with soft saturation, and acceleration-driven forcing. Both change the look of every pack.
 
 These defects become PRs in the stack. D1 and D2 are one physics PR. D6 joins PR 21. The demo wave is a one-line fix. The chain fields join Phase 3 after PR 18.
