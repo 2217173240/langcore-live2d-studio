@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../scripts/qa/pose-hash-diff.mjs', import.meta.url));
+const benchScript = fileURLToPath(new URL('../scripts/bench-deform.mjs', import.meta.url));
 const bench = (rigs) => JSON.stringify({ node: 'v22.0.0', summary: Object.entries(rigs)
   .map(([rig, poseHashes]) => ({ rig, poseHashes, deterministic: true })) });
 
@@ -43,4 +44,44 @@ test('pose-hash-diff reports identical runs and unreadable inputs without failin
   assert.equal(missing.status, 0);
   assert.match(missing.stdout, /Could not compare pose hashes: .*head\.json/);
   assert.equal(spawnSync(process.execPath, [script], { encoding: 'utf8' }).status, 2);
+});
+
+test('bench-deform --hashes-only skips Pass B while keeping poseHashes bit-identical', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bench-hashes-only-'));
+  try {
+    const runBench = (extra) => {
+      const subTmp = mkdtempSync(join(dir, 'run-'));
+      return spawnSync(
+        process.execPath,
+        [benchScript, '--runs', '1', '--frames', '280', '--warmup', '140', '--rigs', '__none__', '--json', ...extra],
+        { encoding: 'utf8', env: { ...process.env, TMPDIR: subTmp } }
+      );
+    };
+    const full = runBench([]);
+    assert.equal(full.status, 0, full.stderr);
+    const fast = runBench(['--hashes-only']);
+    assert.equal(fast.status, 0, fast.stderr);
+
+    const fullData = JSON.parse(full.stdout);
+    const fastData = JSON.parse(fast.stdout);
+    assert.equal(fullData.summary.length, 1);
+    assert.equal(fastData.summary.length, 1);
+    const [a] = fullData.summary;
+    const [b] = fastData.summary;
+    assert.equal(a.rig, 'synthetic');
+    assert.equal(b.rig, 'synthetic');
+    assert.equal(b.deterministic, true);
+    assert.deepEqual(b.poseHashes, a.poseHashes);
+    assert.ok(a.deformPerFrame && a.deformCall && a.prepPerFrame);
+    assert.equal(b.deformPerFrame, undefined);
+    assert.equal(b.deformCall, undefined);
+    assert.equal(b.prepPerFrame, undefined);
+    assert.equal(b.callsPerFrame, undefined);
+
+    const diffRes = diff(full.stdout, fast.stdout);
+    assert.equal(diffRes.status, 0, diffRes.stderr);
+    assert.match(diffRes.stdout, /All 1 rigs have identical pose hashes/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
