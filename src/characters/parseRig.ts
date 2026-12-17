@@ -78,6 +78,34 @@ const VALID_PART_ATTACH = new Set<PartAttachAnchor>([
   'hand_R',
 ]);
 
+/** Every `parts[]` entry key parsed by `parseRigManifest` (single source of truth for rig auditing). */
+export const KNOWN_RIG_PART_KEYS: ReadonlySet<string> = new Set([
+  'id',
+  'name',
+  'nameZh',
+  'group',
+  'role',
+  'zIndex',
+  'pivot',
+  'meshCols',
+  'meshRows',
+  'src',
+  'bounds',
+  'visible',
+  'opacity',
+  'clipBy',
+  'grip',
+  'angleOpacity',
+  'zShiftByAngleX',
+  'physicsScale',
+  'attach',
+  'overBangs',
+  'glowOverlay',
+  'glowPhase',
+  'hairMode',
+  'ledGlow',
+]);
+
 function fnv1aHash(str: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) {

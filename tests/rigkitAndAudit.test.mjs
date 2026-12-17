@@ -21,6 +21,7 @@ import {
   validatePhase0Anatomy,
 } from '../scripts/rigkit/index.mjs';
 import { auditRigDirectory } from '../scripts/rigkit/audit-layers.mjs';
+import { KNOWN_RIG_PART_KEYS } from '../src/characters/parseRig.ts';
 
 function makePng(w, h, paint) {
   const png = new PNG({ width: w, height: h });
@@ -1080,4 +1081,60 @@ test('rigkit anatomy helpers emit pure numeric rig patches without species enums
   );
   assert.equal(rigPatch.physics.chains.tail.dampingRatio, 0.35);
   assert.equal(metadata.mouthArchetype.validated, false);
+});
+
+test('auditRigDirectory flags UNKNOWN_PART_KEY warnings and stays clean on valid fixtures', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-audit-unknown-keys-'));
+  try {
+    const cleanDir = path.join(root, 'clean');
+    makeCleanSyntheticRigFixture(cleanDir);
+    const cleanReport = auditRigDirectory(cleanDir);
+    assertReportShape(cleanReport);
+    assert.deepEqual(
+      cleanReport.findings.filter((f) => f.ruleId === 'UNKNOWN_PART_KEY'),
+      []
+    );
+
+    const dirtyDir = path.join(root, 'dirty');
+    makeCleanSyntheticRigFixture(dirtyDir);
+    const dirtyRigPath = path.join(dirtyDir, 'rig.json');
+    const dirtyRig = JSON.parse(fs.readFileSync(dirtyRigPath, 'utf-8'));
+    dirtyRig.parts[0].tipSwing = 0.2;
+    dirtyRig.parts[0].bogusKey = true;
+    fs.writeFileSync(dirtyRigPath, JSON.stringify(dirtyRig, null, 2));
+
+    const dirtyReport = auditRigDirectory(dirtyDir);
+    assertReportShape(dirtyReport);
+    assert.equal(dirtyReport.ok, true);
+    const unknownFindings = dirtyReport.findings.filter((f) => f.ruleId === 'UNKNOWN_PART_KEY');
+    assert.equal(unknownFindings.length, 1);
+    assert.equal(unknownFindings[0].severity, 'warning');
+    assert.deepEqual(unknownFindings[0].partIds, ['body_inner']);
+    assert.deepEqual(unknownFindings[0].measured.unknownKeys, ['tipSwing', 'bogusKey']);
+    assert.deepEqual(unknownFindings[0].expected.allowedKeys, [...KNOWN_RIG_PART_KEYS]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('all bundled character rigs have zero UNKNOWN_PART_KEY warnings', () => {
+  const modelDir = fileURLToPath(new URL('../public/model', import.meta.url));
+  const modelReport = auditRigDirectory(modelDir);
+  assert.deepEqual(
+    modelReport.findings.filter((f) => f.ruleId === 'UNKNOWN_PART_KEY'),
+    [],
+    'public/model/rig.json has unknown part keys'
+  );
+
+  const charsDir = fileURLToPath(new URL('../public/characters', import.meta.url));
+  if (!fs.existsSync(charsDir)) return;
+
+  for (const entry of fs.readdirSync(charsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const packDir = path.join(charsDir, entry.name);
+    if (!fs.existsSync(path.join(packDir, 'rig.json'))) continue;
+    const report = auditRigDirectory(packDir);
+    const unknown = report.findings.filter((f) => f.ruleId === 'UNKNOWN_PART_KEY');
+    assert.deepEqual(unknown, [], `public/characters/${entry.name}/rig.json has unknown part keys`);
+  }
 });

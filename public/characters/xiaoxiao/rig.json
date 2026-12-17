@@ -1160,6 +1160,7 @@
       "name": "Cyber Headphones (Unlit Base)",
       "nameZh": "独立赛博耳机（不发光底壳）",
       "group": "accessory",
+      "role": "fallback_head",
       "zIndex": 50,
       "pivot": [
         432.0,
@@ -1182,6 +1183,7 @@
       "name": "Cyber Headphones Neon Glow",
       "nameZh": "赛博耳机霓虹灯效",
       "group": "accessory",
+      "role": "fallback_head",
       "zIndex": 51,
       "pivot": [
         432.0,
