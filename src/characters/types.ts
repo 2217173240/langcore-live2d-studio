@@ -180,7 +180,7 @@ export interface RigBustConfig {
   readonly radius: readonly [number, number];
   /** Per-rig motion multiplier (flat chest ≈ 0.4, full ≈ 1.0). */
   readonly amount: number;
-  /** True when the rig author placed the anchors; false when estimated from face landmarks. */
+  /** Always true; bust physics is explicit-only in rig.json. */
   readonly explicit: boolean;
 }
 
