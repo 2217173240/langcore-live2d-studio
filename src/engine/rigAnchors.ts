@@ -1,6 +1,6 @@
 import type { Live2DPartMeta, RigManifest } from '../types/live2d.ts';
 import type { RigBustConfig } from '../characters/types.ts';
-import { PartRole } from './partRole.ts';
+import { PartRole, resolvePartClassification } from './partRole.ts';
 import { computeUnifiedSkirtBounds } from './clothPhysics.ts';
 import { hairRootBand, type HairRootBand } from './hairRoots.ts';
 
@@ -98,9 +98,13 @@ export interface AnchorInputPart {
   readonly role: PartRole;
   readonly sideSign: number;
   readonly isSkirtRibbon: boolean;
+  readonly isPrimarySkirt?: boolean;
+  readonly isHangingSleeve?: boolean;
+  readonly isBowHead?: boolean;
   readonly rootX: number;
   readonly rootY: number;
   readonly meta: Pick<Live2DPartMeta, 'id' | 'visible' | 'bounds'> & {
+    readonly role?: Live2DPartMeta['role'];
     readonly physicsScale?: number;
   };
 }
@@ -124,8 +128,9 @@ export function hashIdToPhase(id: string): number {
 /** Which torso layers ride the bust field, and how. Arms, skirts and legs never do. */
 export function classifyBustMode(
   role: PartRole,
-  meta: Pick<Live2DPartMeta, 'id' | 'group' | 'bounds'>,
+  meta: Pick<Live2DPartMeta, 'id' | 'group' | 'bounds' | 'role' | 'attach' | 'grip'>,
   bust: RigBustConfig | null,
+  isSoftChestAccessory?: boolean,
 ): BustMode {
   if (!bust || bust.amount <= 0) return BustMode.NONE;
   const b = meta.bounds;
@@ -141,8 +146,8 @@ export function classifyBustMode(
     case PartRole.STRAP:
       return BustMode.SOFT;
     case PartRole.CHEST_ACCESSORY: {
-      const id = meta.id;
-      return id.startsWith('bodice_') || id.startsWith('shoulder_lace_') ? BustMode.SOFT : BustMode.RIGID;
+      const isSoft = isSoftChestAccessory ?? resolvePartClassification(meta).isSoftChestAccessory;
+      return isSoft ? BustMode.SOFT : BustMode.RIGID;
     }
     case PartRole.FALLBACK_BODY:
       return meta.group === 'body' ? BustMode.SOFT : BustMode.RIGID;
@@ -276,18 +281,30 @@ export function computeUnifiedAnchors(
     tailSpine = { rootX: rX, rootY: rY, dirX, dirY, perpX, perpY, maxProj, bilateral, maxRadius };
   }
 
+  const findDeclared = (predicate: (p: AnchorInputPart) => boolean): AnchorInputPart | undefined =>
+    parts.find((p) => p.meta.role !== undefined && predicate(p));
+
   const skirtBounds = computeUnifiedSkirtBounds(
     parts.map((p) => ({
       id: p.meta.id,
       role: p.role,
       isSkirtRibbon: p.isSkirtRibbon,
+      isPrimarySkirt: p.isPrimarySkirt,
       bounds: p.meta.bounds,
     }))
   );
-  const backHairCore = partMap.get('hair_back_core') ?? partMap.get('back_hair');
-  const bangsMain = partMap.get('hair_bangs');
-  const sideHairL = partMap.get('hair_side_L');
-  const sideHairR = partMap.get('hair_side_R');
+  const backHairCore =
+    partMap.get('hair_back_core') ??
+    partMap.get('back_hair') ??
+    findDeclared((p) => p.role === PartRole.BACK_HAIR_WARP || p.role === PartRole.HAIR_BACK_STRAND);
+  const bangsMain =
+    partMap.get('hair_bangs') ?? findDeclared((p) => p.role === PartRole.HAIR_BANGS);
+  const sideHairL =
+    partMap.get('hair_side_L') ??
+    findDeclared((p) => p.role === PartRole.HAIR_SIDE && p.sideSign > 0);
+  const sideHairR =
+    partMap.get('hair_side_R') ??
+    findDeclared((p) => p.role === PartRole.HAIR_SIDE && p.sideSign < 0);
   const twinPartsL = parts.filter((p) => p.role === PartRole.TWINTAIL && p.sideSign > 0);
   const twinPartsR = parts.filter((p) => p.role === PartRole.TWINTAIL && p.sideSign < 0);
   const hasMultiTwintailL = twinPartsL.length > 1;
@@ -312,13 +329,28 @@ export function computeUnifiedAnchors(
       if (bot > twinRBottomY) twinRBottomY = bot;
     }
   }
-  const armL = partMap.get('arm_L');
-  const armR = partMap.get('arm_R');
-  const finL = partMap.get('head_fin_L');
-  const finR = partMap.get('head_fin_R');
-  const headdressBase = partMap.get('maid_headdress_base') ?? partMap.get('maid_headdress');
-  const scleraL = partMap.get('eye_L_sclera');
-  const scleraR = partMap.get('eye_R_sclera');
+  const armL =
+    partMap.get('arm_L') ??
+    findDeclared((p) => p.role === PartRole.ARM_LIMB && !p.isHangingSleeve && p.sideSign > 0);
+  const armR =
+    partMap.get('arm_R') ??
+    findDeclared((p) => p.role === PartRole.ARM_LIMB && !p.isHangingSleeve && p.sideSign < 0);
+  const finL =
+    partMap.get('head_fin_L') ??
+    findDeclared((p) => p.role === PartRole.HEAD_FIN && p.sideSign > 0);
+  const finR =
+    partMap.get('head_fin_R') ??
+    findDeclared((p) => p.role === PartRole.HEAD_FIN && p.sideSign < 0);
+  const headdressBase =
+    partMap.get('maid_headdress_base') ??
+    partMap.get('maid_headdress') ??
+    findDeclared((p) => p.role === PartRole.MAID_HEADDRESS && !p.isBowHead);
+  const scleraL =
+    partMap.get('eye_L_sclera') ??
+    findDeclared((p) => p.role === PartRole.EYE_SCLERA && p.sideSign > 0);
+  const scleraR =
+    partMap.get('eye_R_sclera') ??
+    findDeclared((p) => p.role === PartRole.EYE_SCLERA && p.sideSign < 0);
   let eyeGazeScaleX = 1.0;
   let eyeGazeScaleY = 1.0;
   let eyeBlinkScale = 1.0;

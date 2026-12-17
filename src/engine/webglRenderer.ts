@@ -86,9 +86,9 @@ import {
 } from './eyeGazeConfig';
 import {
   PartRole,
-  classifyPartRole,
   isHead9AxisEligiblePart,
   isHeadAttachedRole,
+  resolvePartClassification,
 } from './partRole';
 import {
   HEAD_9_AXIS_GROUP_IDS,
@@ -207,6 +207,7 @@ interface LoadedPart {
   glowPhase: number;
   isSkirtPanel: boolean;
   isSkirtRibbon: boolean;
+  isPrimarySkirt: boolean;
   isBackLayer: boolean;
   isHangingSleeve: boolean;
   pendantTargetIsHead: boolean;
@@ -254,6 +255,8 @@ interface CachedRigEntry {
   partMap: Map<string, LoadedPart>;
   allBangsParts: LoadedPart[];
   exactBangsPart: LoadedPart | null;
+  faceBasePart: LoadedPart | null;
+  hasDeclaredBlush: boolean;
   lashThroughParts: LoadedPart[];
   browParts: LoadedPart[];
   head9AxisGroups: LoadedHead9AxisGroup[];
@@ -307,7 +310,7 @@ function smoothstep01(edge0: number, edge1: number, x: number): number {
 /** Fills lineDist for the mouth layers whose outline keeps its width (render.mouthLine). */
 function measureMouthLines(parts: readonly LoadedPart[], partMap: ReadonlyMap<string, LoadedPart>): void {
   // The open mouth's layers share the cavity's outline; the rounded mouth has its own.
-  const cavity = partMap.get('mouth_cavity');
+  const cavity = partMap.get('mouth_cavity') ?? parts.find((p) => p.meta.role === 'mouth_cavity');
   for (const part of parts) {
     const ref = part.role === PartRole.MOUTH_POUT ? part
       : part.role === PartRole.MOUTH_CAVITY ? cavity : undefined;
@@ -353,6 +356,8 @@ export class Live2DWebGLRenderer {
   private exactBangsPart: LoadedPart | null = null;
   private lidEdgesL: LidEdges | null = null;
   private lidEdgesR: LidEdges | null = null;
+  private faceBasePart: LoadedPart | null = null;
+  private hasDeclaredBlush = false;
   private readonly frameBangsPlan: BangsPassPlan = createBangsPassPlan();
   private readonly frameTonguePlan: TonguePassPlan = createTonguePassPlan();
   private lashThroughParts: LoadedPart[] = [];
@@ -609,6 +614,8 @@ export class Live2DWebGLRenderer {
     this.gripParts = [];
     this.allBangsParts = [];
     this.exactBangsPart = null;
+    this.faceBasePart = null;
+    this.hasDeclaredBlush = false;
     this.lidEdgesL = null;
     this.lidEdgesR = null;
     this.lashThroughParts = [];
@@ -801,6 +808,8 @@ export class Live2DWebGLRenderer {
     this.gripParts = entry.gripParts;
     this.allBangsParts = entry.allBangsParts;
     this.exactBangsPart = entry.exactBangsPart;
+    this.faceBasePart = entry.faceBasePart;
+    this.hasDeclaredBlush = entry.hasDeclaredBlush;
     this.lidEdgesL = entry.lidEdgesL;
     this.lidEdgesR = entry.lidEdgesR;
     this.lashThroughParts = entry.lashThroughParts;
@@ -879,7 +888,7 @@ export class Live2DWebGLRenderer {
         const meta = sorted[i];
         const img = images[i];
 
-        const classified = classifyPartRole(meta);
+        const classified = resolvePartClassification(meta);
         // The turned face outline is reshaped per row; give the face enough rows for the jaw.
         const faceMesh = classified.role === PartRole.FACE_BASE && manifest.faceTurn ? 28 : 0;
         // A mouth outline that keeps its width needs a vertex every pixel across the line.
@@ -890,7 +899,12 @@ export class Live2DWebGLRenderer {
         if ((baseCols + 1) * (baseRows + 1) > 65535) {
           throw new Error(`Mesh exceeds the WebGL index limit for "${meta.id}"`);
         }
-        const bustMode = classifyBustMode(classified.role, meta, manifest.bust);
+        const bustMode = classifyBustMode(
+          classified.role,
+          meta,
+          manifest.bust,
+          classified.isSoftChestAccessory
+        );
         let uBreaks: number[] | null = null;
         let vBreaks: number[] | null = null;
         if (bustMode === BustMode.SOFT && manifest.bust) {
@@ -1062,16 +1076,17 @@ export class Live2DWebGLRenderer {
           bustAnchorY: meta.bounds.y + meta.bounds.h * 0.75,
           sideSign: classified.sideSign,
           isExactId: classified.isExactId,
-          isBowHead: meta.id.startsWith('bow_head_'),
-          isNeckSubPart: meta.id.includes('neck'),
-          isIrisGlow: meta.id.includes('iris_glow'),
-          isTailGlow: classified.role === PartRole.TAIL && meta.id.includes('glow'),
+          isBowHead: classified.isBowHead,
+          isNeckSubPart: classified.isNeckSubPart,
+          isIrisGlow: classified.isIrisGlow,
+          isTailGlow: classified.isTailGlow,
           isGlowOverlay: meta.glowOverlay === true,
           glowPhase: meta.glowPhase ?? 0,
-          isSkirtPanel: meta.id.startsWith('skirt_panel_'),
-          isSkirtRibbon: meta.id.startsWith('skirt_ribbon_'),
-          isBackLayer: meta.id.endsWith('_back'),
-          isHangingSleeve: meta.id.startsWith('sleeve_') && meta.id.endsWith('_back'),
+          isSkirtPanel: classified.isSkirtPanel,
+          isSkirtRibbon: classified.isSkirtRibbon,
+          isPrimarySkirt: classified.isPrimarySkirt,
+          isBackLayer: classified.isBackLayer,
+          isHangingSleeve: classified.isHangingSleeve,
           pendantTargetIsHead: false,
           hashPhase: classified.isExactId ? 0 : hashIdToPhase(meta.id),
           rootX,
@@ -1099,7 +1114,7 @@ export class Live2DWebGLRenderer {
           grid: { positions: deformedPositions, cols, rows, uBreaks, vBreaks, ...meta.bounds },
           alpha:
             faceMesh || (renderConfig.lashBend === true && classified.role === PartRole.EYE_SCLERA) ||
-            (lineMesh && (meta.id === 'mouth_cavity' || classified.role === PartRole.MOUTH_POUT))
+            (lineMesh && (meta.id === 'mouth_cavity' || meta.role === 'mouth_cavity' || classified.role === PartRole.MOUTH_POUT))
               ? readAlpha(img)
               : null,
           lineDist: null,
@@ -1170,7 +1185,13 @@ export class Live2DWebGLRenderer {
     // Track all bangs layers in z-order (plus exact `hair_bangs` when present) so Pass 1 avoids
     // shadow alpha stacking while Pass 2 dynamically triggers after the last visible bangs layer.
     const allBangsParts = newParts.filter((p) => p.role === PartRole.HAIR_BANGS);
-    const exactBangsPart = newPartMap.get('hair_bangs') ?? null;
+    const exactBangsPart =
+      newPartMap.get('hair_bangs') ?? allBangsParts.find((p) => p.meta.role === 'hair_bangs') ?? null;
+    const faceBasePart =
+      newPartMap.get('face_base') ??
+      newParts.find((p) => p.meta.role !== undefined && p.role === PartRole.FACE_BASE) ??
+      null;
+    const hasDeclaredBlush = newParts.some((p) => p.meta.role === 'blush');
     const lashThroughParts = newParts.filter(
       (p) =>
         p.meta.overBangs !== false &&
@@ -1182,10 +1203,14 @@ export class Live2DWebGLRenderer {
       (p) => p.meta.overBangs !== false && p.role === PartRole.BROW
     );
     const mouthCavityParts = newParts.filter(
-      (p) => p.role === PartRole.MOUTH_CAVITY && !isCavityTonguePartId(p.meta.id)
+      (p) =>
+        p.role === PartRole.MOUTH_CAVITY &&
+        (p.meta.role !== undefined || !isCavityTonguePartId(p.meta.id))
     );
     const mouthTongueParts = newParts.filter(
-      (p) => p.role === PartRole.MOUTH_TONGUE || isCavityTonguePartId(p.meta.id)
+      (p) =>
+        p.role === PartRole.MOUTH_TONGUE ||
+        (p.meta.role === undefined && isCavityTonguePartId(p.meta.id))
     );
     const mouthTongueOutParts = newParts.filter((p) => p.role === PartRole.MOUTH_TONGUE_OUT);
     const mouthPoutParts = newParts.filter((p) => p.role === PartRole.MOUTH_POUT);
@@ -1221,6 +1246,8 @@ export class Live2DWebGLRenderer {
       partMap: newPartMap,
       allBangsParts,
       exactBangsPart,
+      faceBasePart,
+      hasDeclaredBlush,
       lashThroughParts,
       browParts,
       head9AxisGroups,
@@ -1238,8 +1265,14 @@ export class Live2DWebGLRenderer {
       gripParts,
       hasIndependentPupilsL,
       hasIndependentPupilsR,
-      lidEdgesL: this.measureLidEdges(newPartMap.get('eye_L_sclera')),
-      lidEdgesR: this.measureLidEdges(newPartMap.get('eye_R_sclera')),
+      lidEdgesL: this.measureLidEdges(
+        newPartMap.get('eye_L_sclera') ??
+          newParts.find((p) => p.meta.role !== undefined && p.role === PartRole.EYE_SCLERA && p.sideSign > 0)
+      ),
+      lidEdgesR: this.measureLidEdges(
+        newPartMap.get('eye_R_sclera') ??
+          newParts.find((p) => p.meta.role !== undefined && p.role === PartRole.EYE_SCLERA && p.sideSign < 0)
+      ),
       anchors,
     };
 
@@ -1505,7 +1538,7 @@ export class Live2DWebGLRenderer {
   /** Canvas y of the face's lower edge at canvas x (rest pose), NaN past the face. */
   private jawYAt(x: number): number {
     let c = this.jawCache;
-    const part = this.partMap.get('face_base');
+    const part = this.faceBasePart ?? this.partMap.get('face_base');
     if (!part?.alpha) return NaN;
     if (!c || c.part !== part) {
       const { w, h, data } = part.alpha;
@@ -1722,7 +1755,7 @@ export class Live2DWebGLRenderer {
 
   /** Where face_base draws its rest point (x, y) this frame (the FACE_BASE deform). */
   private faceRestToLiveInPlace(x: number, y: number): void {
-    const face = this.partMap.get('face_base');
+    const face = this.faceBasePart ?? this.partMap.get('face_base');
     const b = face ? face.meta.bounds : { x: 0, y: 0, w: 1, h: 1 };
     const u = (x - b.x) / b.w, v = (y - b.y) / b.h;
     evalCubicWarpDeltaInto(u, v, this.faceWarpDx, this.faceWarpDy, this.warpOut);
@@ -1756,7 +1789,9 @@ export class Live2DWebGLRenderer {
   private setNoseUniforms(manifest: RigManifest): void {
     const gl = this.gl;
     if (this.noseRest?.manifest !== manifest) {
-      const nose = manifest.parts.find((p) => p.id === 'nose');
+      const nose =
+        manifest.parts.find((p) => p.id === 'nose') ??
+        manifest.parts.find((p) => p.role === 'nose');
       this.noseRest = nose
         ? { manifest, x: nose.bounds.x + nose.bounds.w / 2, y: nose.bounds.y + nose.bounds.h * 0.6 }
         : { manifest, x: NaN, y: NaN };
@@ -2157,7 +2192,7 @@ export class Live2DWebGLRenderer {
     this.faceWarpDx.fill(0);
     this.faceWarpDy.fill(0);
     const jm = manifest.jawMesh;
-    const faceBasePart = this.partMap.get('face_base');
+    const faceBasePart = this.faceBasePart ?? this.partMap.get('face_base');
     if (faceBasePart) {
       this.fFaceBaseY = faceBasePart.meta.bounds.y;
       this.fFaceBaseInvH = 1 / Math.max(1, faceBasePart.meta.bounds.h);
@@ -2327,7 +2362,9 @@ export class Live2DWebGLRenderer {
     const isFallbackTongue =
       !this.fHasVisibleDedicatedTongueOut &&
       (role === PartRole.MOUTH_TONGUE ||
-        (role === PartRole.MOUTH_CAVITY && isCavityTonguePartId(part.meta.id)));
+        (role === PartRole.MOUTH_CAVITY &&
+          part.meta.role === undefined &&
+          isCavityTonguePartId(part.meta.id)));
 
     if (role === PartRole.EYE_CLOSED) {
       opacity = computeClosedEyeOpacity(part.meta.opacity, eyeClosedF);
@@ -2362,7 +2399,7 @@ export class Live2DWebGLRenderer {
     } else if (role === PartRole.MOUTH_POUT) {
       opacity *= this.fOpenAlpha * this.fPoutDrive;
     } else if (role === PartRole.MOUTH_CAVITY) {
-      if (isCavityTonguePartId(part.meta.id)) {
+      if (part.meta.role === undefined && isCavityTonguePartId(part.meta.id)) {
         opacity = computeInnerTongueOpacity(
           part.meta.opacity * computeMouthPressOpacityScale(mouthPress),
           this.fOpenAlpha,
@@ -2374,7 +2411,10 @@ export class Live2DWebGLRenderer {
           this.fAllowClosedBlep
         );
       } else {
-        const pressAlpha = part.meta.id.startsWith('mouth_lip_open') ? 1 : computeMouthPressOpacityScale(mouthPress);
+        const pressAlpha =
+          part.meta.role === undefined && part.meta.id.startsWith('mouth_lip_open')
+            ? 1
+            : computeMouthPressOpacityScale(mouthPress);
         opacity *= this.fOpenAlpha * (1 - this.fPoutBlend) * pressAlpha;
       }
     } else if (role === PartRole.MOUTH_TONGUE) {
@@ -2423,7 +2463,8 @@ export class Live2DWebGLRenderer {
     }
     if (role === PartRole.FACE_BASE) {
       // Avoid double-stacking shader cheek blush on rigs that already provide dedicated blush_L/R parts
-      const hasDedicatedBlush = this.partMap.has('blush_L') || this.partMap.has('blush_R');
+      const hasDedicatedBlush =
+        this.partMap.has('blush_L') || this.partMap.has('blush_R') || this.hasDeclaredBlush;
       cheekBlush = hasDedicatedBlush ? 0 : Math.max(0, p.ParamCheek);
     }
     if (role === PartRole.BLUSH) {
@@ -3515,6 +3556,7 @@ export class Live2DWebGLRenderer {
           x = this.tmpX;
           y = this.tmpY;
           if (
+            part.meta.role === undefined &&
             isCavityTonguePartId(part.meta.id) &&
             !this.fHasVisibleDedicatedTongueOut &&
             this.fMouthTongueOut > 0
@@ -4469,6 +4511,8 @@ export class Live2DWebGLRenderer {
     this.gripParts = [];
     this.allBangsParts = [];
     this.exactBangsPart = null;
+    this.faceBasePart = null;
+    this.hasDeclaredBlush = false;
     this.lidEdgesL = null;
     this.lidEdgesR = null;
     this.lashThroughParts = [];
