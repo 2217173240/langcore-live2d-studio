@@ -1,6 +1,6 @@
 import type { PartRect, RigManifest } from '../types/live2d.ts';
 import { PartRole } from './partRole.ts';
-import { HAIR_KEYFORMS, hairKeyformOffset, type HairKind } from './hairKeyforms.ts';
+import { HAIR_GRID, HAIR_KEYFORMS, hairKeyformOffset, type HairKind } from './hairKeyforms.ts';
 
 // Orthographic head in the illustration's eye-line coordinate frame.
 // The shared cap is the rest surface for ear sockets, crown and hair roots.
@@ -108,10 +108,12 @@ export const CAT_EAR_SEAT = 0.5;
 // Bounds of the reference short-hair keyform grid in eye-span coordinates (see hairKeyforms.ts).
 // Back and side hair extending past this envelope attenuates smoothly toward zero so long hair
 // below the chin never suffers hard-clamped shear distortion while short hair stays bit-identical.
+// Below the chin the hair has left the skull: over one skull radius (half the grid's height) it
+// hands off from the keyform to the neck's carry alone, the head's rigid motion.
 export const HAIR_GRID_MAX_ABS_U = 2.4;
 export const HAIR_GRID_MAX_V = 1.6;
 export const HAIR_ATTEN_END_ABS_U = 4.2;
-export const HAIR_ATTEN_END_V = 3.6;
+export const HAIR_ATTEN_END_V = HAIR_GRID_MAX_V + HAIR_GRID.height / 2;
 
 /**
  * Hair and headwear move by the reference rig's hair keyforms. Cat ears stand on the
@@ -461,12 +463,18 @@ export class SkullSurface {
         const uAtten = absU > HAIR_GRID_MAX_ABS_U
           ? 1 - this.smooth((absU - HAIR_GRID_MAX_ABS_U) / (HAIR_ATTEN_END_ABS_U - HAIR_GRID_MAX_ABS_U))
           : 1;
-        const vAtten = v > HAIR_GRID_MAX_V
-          ? 1 - this.smooth((v - HAIR_GRID_MAX_V) / (HAIR_ATTEN_END_V - HAIR_GRID_MAX_V))
-          : 1;
-        const atten = uAtten * vAtten;
-        du *= atten;
-        dv *= atten;
+        if (v > HAIR_GRID_MAX_V) {
+          // Cubic Hermite from the edge row, keeping its slope, so the strand bends without a crease.
+          hairKeyformOffset(HAIR_KEYFORMS[kind], u, HAIR_GRID_MAX_V - HAIR_GRID.step, this.yaw, this.pitch,
+            this.hair, anchored);
+          const len = HAIR_ATTEN_END_V - HAIR_GRID_MAX_V;
+          const t = Math.min(1, (v - HAIR_GRID_MAX_V) / len);
+          const keep = 1 - this.smooth(t), lean = len * t * (1 - t) * (1 - t) / HAIR_GRID.step;
+          du = du * keep + (du - this.hair.du + this.neckU) * lean;
+          dv = dv * keep + (dv - this.hair.dv + this.neckV) * lean;
+        }
+        du *= uAtten;
+        dv *= uAtten;
       }
       this.du = du;
       this.dv = dv;

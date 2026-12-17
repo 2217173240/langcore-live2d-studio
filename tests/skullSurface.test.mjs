@@ -132,16 +132,6 @@ test('long-hair back and side points smoothly attenuate beyond the short-hair gr
     const baseDisp = Math.hypot(skull.x - cx, skull.y - baseY);
     assert.ok(baseDisp > 5, `expected non-trivial displacement at grid boundary for role=${role}`);
 
-    // Mid-band at v = 2.6 should be cleanly attenuated to ~50% of boundary displacement
-    const midV = (HAIR_GRID_MAX_V + HAIR_ATTEN_END_V) * 0.5;
-    const midY = cy + midV * span;
-    skull.project(cx, midY, role, false);
-    const midDisp = Math.hypot(skull.x - cx, skull.y - midY);
-    assert.ok(
-      Math.abs(midDisp - baseDisp * 0.5) < 1e-6,
-      `expected 50% smoothstep attenuation at midpoint v=${midV}, got ${midDisp} vs ${baseDisp * 0.5}`
-    );
-
     // Deep long-hair point below chin (v > 3.6) must reach zero residual displacement
     const farY = cy + (HAIR_ATTEN_END_V + 0.5) * span;
     skull.project(cx, farY, role, false);
@@ -153,5 +143,65 @@ test('long-hair back and side points smoothly attenuate beyond the short-hair gr
     skull.project(farX, cy, role, false);
     assert.equal(skull.x, farX, `expected zero X displacement at |u|=${HAIR_ATTEN_END_ABS_U + 0.4}`);
     assert.equal(skull.y, cy, `expected zero Y displacement at |u|=${HAIR_ATTEN_END_ABS_U + 0.4}`);
+  }
+});
+
+test('long hair leaves the keyform grid without a crease: offset and its slope along v stay continuous at the edge', () => {
+  const skull = new SkullSurface();
+  const span = 100;
+  const cx = 500;
+  const cy = 400;
+  const h = 1e-3;
+  const offsetAt = (role, u, v) => {
+    skull.project(cx + u * span, cy + v * span, role, false);
+    return [(skull.x - cx) / span - u, (skull.y - cy) / span - v];
+  };
+  let worst = 0;
+  for (const yaw of [-1, 1]) {
+    for (const pitch of [-0.5, 0, 0.5]) {
+      skull.prepare(makeManifest(), span, yaw, pitch);
+      skull.neckU = 0.03;
+      skull.neckV = -0.01;
+      for (const role of [PartRole.BACK_HAIR_WARP, PartRole.HAIR_SIDE]) {
+        for (const u of [-2, -1.2, 0, 0.8, 2]) {
+          const v = HAIR_GRID_MAX_V;
+          const l2 = offsetAt(role, u, v - 2 * h), l1 = offsetAt(role, u, v - h);
+          const r1 = offsetAt(role, u, v + h), r2 = offsetAt(role, u, v + 2 * h);
+          for (const c of [0, 1]) {
+            const left = (l1[c] - l2[c]) / h, right = (r2[c] - r1[c]) / h;
+            assert.ok(Math.abs(r1[c] - l1[c]) < 4 * h, `offset jumps at the edge: yaw=${yaw} u=${u}`);
+            worst = Math.max(worst, Math.abs(right - left));
+          }
+        }
+      }
+    }
+  }
+  // A crease would jump by the slope of the edge row, up to ~0.36 spans per span on the reference keyforms.
+  assert.ok(worst < 0.01, `slope along v jumps by ${worst} spans per span at the grid edge`);
+});
+
+test('inside the keyform grid long-hair falloff leaves back and side hair bit-identical to the keyforms', () => {
+  const skull = new SkullSurface();
+  const span = 100;
+  const cx = 500;
+  const cy = 400;
+  const expected = { du: 0, dv: 0 };
+  for (const yaw of [-1, 0.6]) {
+    skull.prepare(makeManifest(), span, yaw, 0.3);
+    skull.neckU = 0.02;
+    skull.neckV = 0.01;
+    for (const [role, kind] of [[PartRole.BACK_HAIR_WARP, 'back'], [PartRole.HAIR_SIDE, 'side']]) {
+      // Eighths keep the canvas round trip exact.
+      for (let v = -2.375; v < HAIR_GRID_MAX_V; v += 0.125) {
+        for (const u of [-2.25, -0.75, 0.5, 1.875]) {
+          const px = cx + u * span;
+          const py = cy + v * span;
+          skull.project(px, py, role, false);
+          hairKeyformOffset(HAIR_KEYFORMS[kind], u, v, yaw, 0.3, expected, false);
+          assert.equal(skull.x, px + (expected.du - skull.neckU) * span, `${kind} x at u=${u}, v=${v}`);
+          assert.equal(skull.y, py + (expected.dv - skull.neckV) * span, `${kind} y at u=${u}, v=${v}`);
+        }
+      }
+    }
   }
 });

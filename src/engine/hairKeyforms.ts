@@ -52,6 +52,8 @@ const STEP = 0.4;
 const NU = 13;
 const NV = 11;
 const HALF = 7;
+/** Row spacing and height of the grid, crown to chin, in spans. */
+export const HAIR_GRID = { step: STEP, height: (NV - 1) * STEP } as const;
 
 function sample(f: readonly number[], cols: number, x: number, y: number): number {
   const fx = Math.max(0, Math.min(cols - 1.0001, x));
