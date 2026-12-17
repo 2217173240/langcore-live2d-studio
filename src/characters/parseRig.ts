@@ -877,15 +877,6 @@ export function parseRigManifest(
     if (typeof entry.clipBy === 'string' && entry.clipBy.length > 0) {
       meta.clipBy = entry.clipBy;
     }
-    const isPendant =
-      classifyPartRole({
-        id,
-        group: groupRaw,
-        attach: typeof entry.attach === 'string' ? (entry.attach as PropAttachAnchor) : undefined,
-      }).role === PartRole.PENDANT;
-    if (isPendant && entry.grip === undefined) {
-      throw new Error(`Invalid grip on part "${id}": pendant_* parts must declare a grip binding`);
-    }
     if (entry.grip !== undefined) {
       const grip = entry.grip;
       if (!isRecord(grip) || !Array.isArray(grip.at) || grip.at.length !== 2) {
@@ -893,6 +884,13 @@ export function parseRigManifest(
       }
       const part = asString(grip.part, `parts[${idx}].grip.part`);
       const at = asPair(grip.at, `parts[${idx}].grip.at`);
+      const isPendant =
+        classifyPartRole({
+          id,
+          group: groupRaw,
+          attach: typeof entry.attach === 'string' ? (entry.attach as PropAttachAnchor) : undefined,
+          grip: { part, at },
+        }).role === PartRole.PENDANT;
       if (part === id || (!isPendant && Math.hypot(at[0] - pivotPx[0], at[1] - pivotPx[1]) < 1e-3)) {
         throw new Error(`Invalid grip on part "${id}": target and anchor must be distinct from the part and pivot`);
       }

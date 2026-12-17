@@ -421,6 +421,16 @@ export function auditRigDirectory(rigDir, opts = {}) {
       });
     }
 
+    if (partId.startsWith('pendant_') && part.grip === undefined && part.attach === undefined) {
+      errors.push({
+        code: 'PENDANT_WITHOUT_GRIP',
+        partId,
+        message:
+          `Part "${partId}" uses the pendant_* prefix without a grip, so it loads as a regular part instead of a hanging pendant; ` +
+          'add "grip": { "part": "<target part id>", "at": [x, y] } with the hinge point in canvas px, or rename the part',
+      });
+    }
+
     if (partId.startsWith('cat_ear') && part.glowOverlay === undefined) {
       notes.push(
         `Part "${partId}" omits glowOverlay and will trigger procedural cat-ear LED glow unless glowOverlay: false or head_fin_* ID is used.`

@@ -95,7 +95,7 @@ function detectSideSign(id: string): number {
   return 0;
 }
 
-export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group' | 'attach'>): {
+export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group' | 'attach' | 'grip'>): {
   role: PartRole;
   sideSign: number;
   isExactId: boolean;
@@ -351,8 +351,8 @@ export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group' | 'at
     };
   }
 
-  // 6.5. Gravity-plumb hanging pendants (`pendant_*`), anchored strictly via `grip`
-  if (id.startsWith('pendant_')) {
+  // 6.5. Gravity-plumb hanging pendants (`pendant_*`), only when anchored via `grip`
+  if (id.startsWith('pendant_') && meta.grip !== undefined) {
     return { role: PartRole.PENDANT, sideSign, isExactId: false };
   }
 
@@ -476,7 +476,7 @@ export function isHeadAttachedRole(role: PartRole): boolean {
  * Excludes body/chest/torso/prop-hand/prop-float roles and dynamically worn user accessories.
  */
 export function isHead9AxisEligiblePart(
-  meta: Pick<Live2DPartMeta, 'id' | 'group' | 'attach'>
+  meta: Pick<Live2DPartMeta, 'id' | 'group' | 'attach' | 'grip'>
 ): boolean {
   if (isUserAccessoryPartId(meta.id)) return false;
   return isHeadAttachedRole(classifyPartRole(meta).role);

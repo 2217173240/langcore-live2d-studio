@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { PNG } from 'pngjs';
 import {
   PartRole,
   classifyPartRole,
@@ -15,6 +19,7 @@ import {
   sampleGridInto,
 } from '../src/engine/gripBinding.ts';
 import { parseRigManifest } from '../src/characters/parseRig.ts';
+import { auditRigDirectory } from '../scripts/rigkit/audit-layers.mjs';
 
 function makePart(id, extra = {}) {
   return {
@@ -87,32 +92,55 @@ function buildGrid(bounds, cols, rows, gripAt = null) {
   };
 }
 
-test('classifyPartRole maps pendant_* to PartRole.PENDANT and excludes it from head9Axis', () => {
-  const earPendant = classifyPartRole({ id: 'pendant_ear_R', group: 'head' });
+test('classifyPartRole maps pendant_* to PartRole.PENDANT only with a grip and excludes it from head9Axis', () => {
+  const grip = { part: 'ear_R', at: [55, 92] };
+  const earPendant = classifyPartRole({ id: 'pendant_ear_R', group: 'head', grip });
   assert.equal(earPendant.role, PartRole.PENDANT);
   assert.equal(earPendant.sideSign, -1);
 
-  const butterflyPendant = classifyPartRole({ id: 'pendant_butterfly_L', group: 'accessory' });
+  const butterflyPendant = classifyPartRole({ id: 'pendant_butterfly_L', group: 'accessory', grip });
   assert.equal(butterflyPendant.role, PartRole.PENDANT);
   assert.equal(butterflyPendant.sideSign, 1);
 
   // Even when a pendant id contains body/ribbon/ear keywords, pendant_ prefix wins before body branch
-  assert.equal(classifyPartRole({ id: 'pendant_ribbon_gem', group: 'body' }).role, PartRole.PENDANT);
+  assert.equal(classifyPartRole({ id: 'pendant_ribbon_gem', group: 'body', grip }).role, PartRole.PENDANT);
+
+  // An explicit attach anchor still takes precedence over the pendant_ prefix
+  assert.equal(
+    classifyPartRole({ id: 'pendant_ear_R', group: 'accessory', attach: 'head', grip }).role,
+    PartRole.PROP_HEAD
+  );
 
   // PENDANT must never enter isHeadAttachedRole or head9Axis eligibility
   assert.equal(isHeadAttachedRole(PartRole.PENDANT), false);
-  assert.equal(isHead9AxisEligiblePart({ id: 'pendant_ear_R', group: 'head' }), false);
-  assert.equal(isHead9AxisEligiblePart({ id: 'pendant_butterfly_L', group: 'accessory' }), false);
+  assert.equal(isHead9AxisEligiblePart({ id: 'pendant_ear_R', group: 'head', grip }), false);
+  assert.equal(isHead9AxisEligiblePart({ id: 'pendant_butterfly_L', group: 'accessory', grip }), false);
 });
 
-test('parseRigManifest requires grip on pendant_*, allows pivot === grip.at, and rejects head9Axis binding', () => {
+test('pendant_* without grip keeps its legacy group-fallback role', () => {
+  for (const [group, legacyRole] of [
+    ['accessory', PartRole.FALLBACK_BODY],
+    ['body', PartRole.FALLBACK_BODY],
+    ['hair', PartRole.FALLBACK_HEAD],
+    ['face', PartRole.FALLBACK_HEAD],
+  ]) {
+    assert.equal(classifyPartRole({ id: 'pendant_charm', group }).role, legacyRole, group);
+  }
+  assert.equal(classifyPartRole({ id: 'pendant_charm', group: 'body', attach: 'head' }).role, PartRole.PROP_HEAD);
+  assert.equal(isHead9AxisEligiblePart({ id: 'pendant_charm', group: 'hair' }), true);
+});
+
+test('parseRigManifest loads pendant_* without grip, allows pivot === grip.at for pendants, and rejects head9Axis binding', () => {
   const ear = makePart('ear_R', { group: 'head', bounds: { x: 40, y: 60, w: 30, h: 40 }, pivot: [55, 80] });
 
-  // Missing grip on pendant_* must throw
-  assert.throws(
-    () => parseRigManifest(makeRig([ear, makePart('pendant_ear_R', { bounds: { x: 40, y: 80, w: 30, h: 90 } })]), 'pack'),
-    /grip/i
+  // External packs with a grip-less pendant_* part still load, as a regular part
+  const legacy = parseRigManifest(
+    makeRig([ear, makePart('pendant_ear_R', { group: 'hair', bounds: { x: 40, y: 80, w: 30, h: 90 } })]),
+    'pack'
   );
+  const legacyPendant = legacy.parts.find((p) => p.id === 'pendant_ear_R');
+  assert.equal(legacyPendant.grip, undefined);
+  assert.equal(classifyPartRole(legacyPendant).role, PartRole.FALLBACK_HEAD);
 
   // Valid pendant_* with pivot identical to grip.at succeeds without altering rig schema
   const gripAt = [55, 92];
@@ -127,6 +155,17 @@ test('parseRigManifest requires grip on pendant_*, allows pivot === grip.at, and
   const parsedPendant = parsed.parts.find((p) => p.id === 'pendant_ear_R');
   assert.deepEqual(parsedPendant.grip, { part: 'ear_R', at: gripAt });
   assert.equal(parsedPendant.physicsScale, 0.85);
+  assert.equal(classifyPartRole(parsedPendant).role, PartRole.PENDANT);
+
+  // Non-pendant grip parts still reject an anchor that coincides with the pivot
+  assert.throws(
+    () =>
+      parseRigManifest(
+        makeRig([ear, makePart('charm_ear_R', { pivot: gripAt, grip: { part: 'ear_R', at: gripAt } })]),
+        'pack'
+      ),
+    /grip/i
+  );
 
   // Binding pendant_* to head9Axis.parts must be rejected
   const zeroGrid = { dx: new Array(16).fill(0), dy: new Array(16).fill(0) };
@@ -144,6 +183,36 @@ test('parseRigManifest requires grip on pendant_*, allows pivot === grip.at, and
       ),
     /head9Axis|pendant_ear_R/i
   );
+});
+
+test('auditRigDirectory reports PENDANT_WITHOUT_GRIP only for grip-less pendant_* parts', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pendant-audit-'));
+  try {
+    const partsDir = path.join(dir, 'parts');
+    fs.mkdirSync(partsDir);
+    const png = new PNG({ width: 8, height: 8 });
+    png.data.fill(255);
+    for (const id of ['ear_R', 'pendant_loose', 'pendant_gripped']) {
+      fs.writeFileSync(path.join(partsDir, `${id}.png`), PNG.sync.write(png));
+    }
+    const rig = makeRig([
+      makePart('ear_R', { bounds: { x: 0, y: 0, w: 8, h: 8 } }),
+      makePart('pendant_loose', { bounds: { x: 100, y: 0, w: 8, h: 8 } }),
+      makePart('pendant_gripped', {
+        bounds: { x: 0, y: 100, w: 8, h: 8 },
+        grip: { part: 'ear_R', at: [4, 104] },
+      }),
+    ]);
+    fs.writeFileSync(path.join(dir, 'rig.json'), JSON.stringify(rig));
+
+    const result = auditRigDirectory(dir);
+    const findings = result.errors.filter((e) => e.code === 'PENDANT_WITHOUT_GRIP');
+    assert.equal(result.ok, false);
+    assert.deepEqual(findings.map((e) => e.partId), ['pendant_loose']);
+    assert.match(findings[0].message, /grip/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('PENDANT rest pose is bit-identical at zero params and stays world-plumb with 0px gap under ±14° head roll', () => {
