@@ -204,7 +204,7 @@ export interface RigJawMeshConfig {
 
 /** Gains on mouth inputs and geometry for the mouth shaping code. Omitted fields keep the schema-2 behavior. */
 export interface RigMouthProfile {
-  /** Fraction of mouth_cavity height, from the top, that stays fixed while the mouth opens. Range (0, 1). Default 0.24. */
+  /** Fraction of mouth_cavity and mouth_teeth height, from the top, that stays fixed while the mouth opens. Range (0, 1). Default 0.24. */
   readonly hingeV?: number;
   /** Scales ParamMouthOpenY, ParamMouthUpperUp, and ParamMouthLowerDown. 0 keeps the cavity hidden. Range [0, 2]. Default 1. */
   readonly openGain?: number;

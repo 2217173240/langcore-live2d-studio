@@ -3538,7 +3538,7 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.MOUTH_TEETH: {
-          const topY = b.y + b.h * 0.22;
+          const topY = b.y + b.h * this.mouthProfile.hingeV;
           const teethScaleY = (0.55 + mouthOpen * 0.45 + mouthUpperUp * 0.18) * (1 - mouthPress * 0.26);
           x = boxCx + (x - boxCx) * Math.max(0.55, this.fMouthScaleX * 0.94) + this.fMouthShiftX * 0.96;
           y =
