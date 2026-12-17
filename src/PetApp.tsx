@@ -66,6 +66,7 @@ const DEFAULT_TRACKING_CONFIG: FaceTrackingConfig = createDefaultTrackingConfig(
 
 const PET_RENDER_OPTIONS: RenderOptions = {
   showMeshWireframe: false,
+  wireframeColor: '#52c7ff',
   showPivots: false,
   showBounds: false,
   head9AxisEnabled: true,

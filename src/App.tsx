@@ -963,8 +963,22 @@ export function App() {
   physicsConfigRef.current = physicsConfig;
   const trackingConfigRef = useRef(trackingConfig);
   trackingConfigRef.current = trackingConfig;
-  const renderOptionsRef = useRef(renderOptions);
-  renderOptionsRef.current = renderOptions;
+  const isDarkStageCanvas =
+    renderOptions.backgroundStyle === 'dark' ||
+    (renderOptions.backgroundStyle === 'md3'
+      ? findMd3Backdrop(renderOptions.backgroundColorId)?.tone === 'dark'
+      : renderOptions.backgroundStyle === 'chroma'
+        ? false
+        : theme === 'dark');
+  const themedRenderOptions = useMemo<RenderOptions>(
+    () =>
+      renderOptions.wireframeColor !== undefined
+        ? renderOptions
+        : { ...renderOptions, wireframeColor: isDarkStageCanvas ? '#52c7ff' : '#1d4ed8' },
+    [renderOptions, isDarkStageCanvas]
+  );
+  const renderOptionsRef = useRef(themedRenderOptions);
+  renderOptionsRef.current = themedRenderOptions;
   const audioActiveRef = useRef(audioActive);
   audioActiveRef.current = audioActive;
   const petStatusRef = useRef(petStatus);

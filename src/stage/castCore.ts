@@ -442,6 +442,7 @@ export function isEveryoneLinked(cast: StageCast): boolean {
  */
 export function applyActorView(base: RenderOptions, layout: StageActorLayout, out: RenderOptions): RenderOptions {
   out.showMeshWireframe = base.showMeshWireframe;
+  out.wireframeColor = base.wireframeColor;
   out.showPivots = base.showPivots;
   out.showBounds = base.showBounds;
   out.head9AxisEnabled = base.head9AxisEnabled;

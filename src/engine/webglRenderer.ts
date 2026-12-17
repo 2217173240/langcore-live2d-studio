@@ -137,6 +137,35 @@ const DEFAULT_RENDER_CONFIG: CharacterRenderConfig = {
   bangsShadow: { alpha: 0.2, offsetY: 11 },
 };
 
+const DEFAULT_WIREFRAME_DARK = '#52c7ff';
+const DEFAULT_WIREFRAME_LIGHT = '#1d4ed8';
+
+function parseHexRgbInto(hex: string, out: Float32Array): void {
+  const s = hex.startsWith('#') ? hex.slice(1) : hex;
+  if (s.length === 6) {
+    const n = Number.parseInt(s, 16);
+    if (Number.isFinite(n)) {
+      out[0] = ((n >> 16) & 0xff) / 255;
+      out[1] = ((n >> 8) & 0xff) / 255;
+      out[2] = (n & 0xff) / 255;
+      return;
+    }
+  } else if (s.length === 3) {
+    const r = Number.parseInt(s[0], 16);
+    const g = Number.parseInt(s[1], 16);
+    const b = Number.parseInt(s[2], 16);
+    if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+      out[0] = (r * 17) / 255;
+      out[1] = (g * 17) / 255;
+      out[2] = (b * 17) / 255;
+      return;
+    }
+  }
+  out[0] = 0x52 / 255;
+  out[1] = 0xc7 / 255;
+  out[2] = 0xff / 255;
+}
+
 interface LoadedHead9AxisGroup {
   group: Head9AxisGroupId;
   bounds: PartRect;
@@ -520,8 +549,14 @@ export class Live2DWebGLRenderer {
   private noseRest: { manifest: RigManifest; x: number; y: number } | null = null;
   private facePass = false;
   private uMode: WebGLUniformLocation | null = null;
+  private uWireColor: WebGLUniformLocation | null = null;
   private uClipMask: WebGLUniformLocation | null = null;
   private uUseClip: WebGLUniformLocation | null = null;
+  private readonly wireColorRgb = new Float32Array(3);
+  private wireColorHex: string | null = null;
+  private cachedWireR = NaN;
+  private cachedWireG = NaN;
+  private cachedWireB = NaN;
   // Screen-sized coverage of the part that clips the next draw (see drawClipMask).
   private clipFbo: WebGLFramebuffer | null = null;
   private clipTex: WebGLTexture | null = null;
@@ -685,6 +720,7 @@ export class Live2DWebGLRenderer {
     this.uFaceRows = gl.getUniformLocation(this.program, 'u_faceRows');
     this.uFaceAxis = gl.getUniformLocation(this.program, 'u_faceAxis');
     this.uMode = gl.getUniformLocation(this.program, 'u_mode');
+    this.uWireColor = gl.getUniformLocation(this.program, 'u_wireColor');
     this.uClipMask = gl.getUniformLocation(this.program, 'u_clipMask');
     this.uUseClip = gl.getUniformLocation(this.program, 'u_useClip');
   }
@@ -702,6 +738,9 @@ export class Live2DWebGLRenderer {
     this.cachedColorMask = null;
     this.cachedTexUniformBound = false;
     this.cachedMode = -1;
+    this.cachedWireR = NaN;
+    this.cachedWireG = NaN;
+    this.cachedWireB = NaN;
     this.cachedOpacity = NaN;
     this.cachedAlphaCutoff = NaN;
     this.cachedLedGlow = NaN;
@@ -3793,19 +3832,17 @@ export class Live2DWebGLRenderer {
       this.cachedVao = targetVao;
     }
 
-    if (mode !== 1) {
-      if (this.cachedTexUnit !== 0) {
-        gl.activeTexture(gl.TEXTURE0);
-        this.cachedTexUnit = 0;
-      }
-      if (this.cachedBoundTexture !== part.texture) {
-        gl.bindTexture(gl.TEXTURE_2D, part.texture);
-        this.cachedBoundTexture = part.texture;
-      }
-      if (!this.cachedTexUniformBound) {
-        gl.uniform1i(this.uTex, 0);
-        this.cachedTexUniformBound = true;
-      }
+    if (this.cachedTexUnit !== 0) {
+      gl.activeTexture(gl.TEXTURE0);
+      this.cachedTexUnit = 0;
+    }
+    if (this.cachedBoundTexture !== part.texture) {
+      gl.bindTexture(gl.TEXTURE_2D, part.texture);
+      this.cachedBoundTexture = part.texture;
+    }
+    if (!this.cachedTexUniformBound) {
+      gl.uniform1i(this.uTex, 0);
+      this.cachedTexUniformBound = true;
     }
 
     if (this.cachedOffsetX !== offsetX || this.cachedOffsetY !== offsetY) {
@@ -4142,7 +4179,26 @@ export class Live2DWebGLRenderer {
     }
 
     if (options.showMeshWireframe) {
-      this.setBlend(true, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      const wireHex =
+        options.wireframeColor ??
+        (options.backgroundStyle === 'dark' || options.backgroundStyle === 'image'
+          ? DEFAULT_WIREFRAME_DARK
+          : DEFAULT_WIREFRAME_LIGHT);
+      if (wireHex !== this.wireColorHex) {
+        parseHexRgbInto(wireHex, this.wireColorRgb);
+        this.wireColorHex = wireHex;
+      }
+      if (
+        this.cachedWireR !== this.wireColorRgb[0] ||
+        this.cachedWireG !== this.wireColorRgb[1] ||
+        this.cachedWireB !== this.wireColorRgb[2]
+      ) {
+        gl.uniform3f(this.uWireColor, this.wireColorRgb[0], this.wireColorRgb[1], this.wireColorRgb[2]);
+        this.cachedWireR = this.wireColorRgb[0];
+        this.cachedWireG = this.wireColorRgb[1];
+        this.cachedWireB = this.wireColorRgb[2];
+      }
+      this.setBlend(true, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       for (let i = 0; i < drawList.length; i++) {
         const part = drawList[i];
         if (!part.meta.visible || part.liveOpacity <= 0.05) continue;

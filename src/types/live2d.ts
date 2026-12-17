@@ -329,6 +329,8 @@ export interface HoloCardSettings {
 
 export interface RenderOptions {
   showMeshWireframe: boolean;
+  /** Optional CSS hex color for mesh wireframe overlay (e.g. '#1d4ed8' on light canvas, '#52c7ff' on dark canvas). */
+  wireframeColor?: string;
   showPivots: boolean;
   showBounds: boolean;
   /** Enables opt-in 9-axis head deformation when supported by the loaded rig (defaults to true; falls back to 3-axis on legacy rigs). */
