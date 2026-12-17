@@ -206,10 +206,10 @@ test('auditRigDirectory reports PENDANT_WITHOUT_GRIP only for grip-less pendant_
     fs.writeFileSync(path.join(dir, 'rig.json'), JSON.stringify(rig));
 
     const result = auditRigDirectory(dir);
-    const findings = result.errors.filter((e) => e.code === 'PENDANT_WITHOUT_GRIP');
+    const findings = result.findings.filter((f) => f.ruleId === 'PENDANT_WITHOUT_GRIP');
     assert.equal(result.ok, false);
-    assert.deepEqual(findings.map((e) => e.partId), ['pendant_loose']);
-    assert.match(findings[0].message, /grip/);
+    assert.deepEqual(findings.map((f) => [f.severity, f.partIds]), [['error', ['pendant_loose']]]);
+    assert.match(findings[0].remediation, /grip/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
