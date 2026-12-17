@@ -104,12 +104,17 @@ export type {
 } from '../engine/head9Axis';
 
 import type { PartAngleOpacity, PartZShiftByAngleX } from '../engine/head9Axis';
+import type { DeclaredPartRole } from '../engine/partRole';
+
+export type { DeclaredPartRole } from '../engine/partRole';
 
 export interface Live2DPartMeta {
   id: string;
   name: string;
   nameZh: string;
   group: 'hair' | 'head' | 'face' | 'accessory' | 'body';
+  /** Optional explicit semantic role overriding legacy ID/attach heuristics (supports `_L`/`_R` on sided roles). */
+  role?: DeclaredPartRole;
   src: string;
   zIndex: number;
   pivot: [number, number];

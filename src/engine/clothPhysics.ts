@@ -46,6 +46,7 @@ export function computeUnifiedSkirtBounds(
     id: string;
     role: PartRole;
     isSkirtRibbon: boolean;
+    isPrimarySkirt?: boolean;
     bounds: ClothRect;
   }[]
 ): SkirtFieldBounds {
@@ -58,8 +59,9 @@ export function computeUnifiedSkirtBounds(
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
     const isPrimarySkirt =
-      p.role === PartRole.SKIRT_PLEATED ||
-      (p.role === PartRole.CLOTH_SWAY && p.id.startsWith('skirt_') && !p.isSkirtRibbon);
+      p.isPrimarySkirt ??
+      (p.role === PartRole.SKIRT_PLEATED ||
+        (p.role === PartRole.CLOTH_SWAY && p.id.startsWith('skirt_') && !p.isSkirtRibbon));
     if (!isPrimarySkirt) continue;
     const b = p.bounds;
     if (b.w <= 0 || b.h <= 0) continue;

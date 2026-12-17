@@ -74,6 +74,185 @@ export const PartRole = {
 export type PartRole = (typeof PartRole)[keyof typeof PartRole];
 
 /**
+ * Resolved semantic classification for a rig part.
+ *
+ * When a part declares `role` in `rig.json`, every field below is derived solely from that
+ * declared role (zero ID-string heuristics). When `role` is omitted, legacy `attach` and ID
+ * inference populate the exact same structure once so downstream renderer/anchor code never
+ * re-parses `meta.id`.
+ */
+export interface ResolvedPartClassification {
+  role: PartRole;
+  sideSign: number;
+  isExactId: boolean;
+  isBowHead: boolean;
+  isNeckSubPart: boolean;
+  isIrisGlow: boolean;
+  isTailGlow: boolean;
+  isSkirtPanel: boolean;
+  isSkirtRibbon: boolean;
+  isBackLayer: boolean;
+  isHangingSleeve: boolean;
+  isSoftChestAccessory: boolean;
+  isPrimarySkirt: boolean;
+}
+
+type DeclaredRoleFlags = Partial<
+  Pick<
+    ResolvedPartClassification,
+    | 'isExactId'
+    | 'isBowHead'
+    | 'isNeckSubPart'
+    | 'isIrisGlow'
+    | 'isTailGlow'
+    | 'isSkirtPanel'
+    | 'isSkirtRibbon'
+    | 'isBackLayer'
+    | 'isHangingSleeve'
+    | 'isSoftChestAccessory'
+    | 'isPrimarySkirt'
+  >
+>;
+
+interface DeclaredRoleSpec extends DeclaredRoleFlags {
+  readonly role: PartRole;
+  readonly sided?: boolean;
+}
+
+const DECLARED_ROLE_SPECS = {
+  // Body, torso, cloth, limbs, and accessories
+  body_inner: { role: PartRole.BODY_INNER, isExactId: true },
+  body_generic: { role: PartRole.BODY_GENERIC },
+  body_neck: { role: PartRole.BODY_GENERIC, isNeckSubPart: true },
+  jacket_torso: { role: PartRole.JACKET_TORSO, isExactId: true },
+  skirt_pleated: { role: PartRole.SKIRT_PLEATED, isExactId: true, isPrimarySkirt: true },
+  cloth_sway: { role: PartRole.CLOTH_SWAY },
+  cloth_sway_back: { role: PartRole.CLOTH_SWAY, isBackLayer: true },
+  skirt_panel: { role: PartRole.CLOTH_SWAY, isSkirtPanel: true, isPrimarySkirt: true },
+  skirt_ribbon: { role: PartRole.CLOTH_SWAY, isSkirtRibbon: true },
+  skirt_back: { role: PartRole.CLOTH_SWAY, isBackLayer: true, isPrimarySkirt: true },
+  strap: { role: PartRole.STRAP, sided: true, isExactId: true },
+  hip_pouch: { role: PartRole.HIP_POUCH },
+  waist_ribbon: { role: PartRole.WAIST_RIBBON, isExactId: true },
+  ribbon: { role: PartRole.RIBBON },
+  tail: { role: PartRole.TAIL, isExactId: true },
+  tail_glow: { role: PartRole.TAIL, isTailGlow: true },
+  arm_limb: { role: PartRole.ARM_LIMB, sided: true, isExactId: true },
+  hanging_sleeve: { role: PartRole.ARM_LIMB, sided: true, isHangingSleeve: true, isBackLayer: true },
+  lower_body: { role: PartRole.LOWER_BODY },
+  chest_accessory: { role: PartRole.CHEST_ACCESSORY },
+  chest_accessory_soft: { role: PartRole.CHEST_ACCESSORY, isSoftChestAccessory: true },
+  chest_accessory_back: { role: PartRole.CHEST_ACCESSORY, isBackLayer: true },
+  neck_shadow: { role: PartRole.NECK_SHADOW, isExactId: true, isNeckSubPart: true },
+  pendant: { role: PartRole.PENDANT },
+
+  // Hair, head, ears, and headgear
+  twintail: { role: PartRole.TWINTAIL, sided: true, isExactId: true },
+  butterfly: { role: PartRole.BUTTERFLY, sided: true, isExactId: true },
+  back_hair_warp: { role: PartRole.BACK_HAIR_WARP, isExactId: true },
+  hair_back_strand: { role: PartRole.HAIR_BACK_STRAND },
+  cat_ear: { role: PartRole.CAT_EAR, sided: true, isExactId: true },
+  head_fin: { role: PartRole.HEAD_FIN, sided: true, isExactId: true },
+  maid_headdress: { role: PartRole.MAID_HEADDRESS, isExactId: true },
+  bow_head: { role: PartRole.MAID_HEADDRESS, sided: true, isBowHead: true },
+  glasses: { role: PartRole.GLASSES, isExactId: true },
+  ear: { role: PartRole.EAR, sided: true, isExactId: true },
+  face_base: { role: PartRole.FACE_BASE, isExactId: true },
+  face_extra: { role: PartRole.FACE_EXTRA },
+  blush: { role: PartRole.BLUSH, isExactId: true },
+  nose: { role: PartRole.NOSE, isExactId: true },
+  hair_side: { role: PartRole.HAIR_SIDE, sided: true, isExactId: true },
+  hair_bangs: { role: PartRole.HAIR_BANGS, isExactId: true },
+  ahoge: { role: PartRole.AHOGE, isExactId: true },
+
+  // Eyes and brows
+  eye_sclera: { role: PartRole.EYE_SCLERA, sided: true, isExactId: true },
+  eye_iris: { role: PartRole.EYE_IRIS, sided: true, isExactId: true },
+  eye_iris_glow: { role: PartRole.EYE_IRIS, sided: true, isIrisGlow: true },
+  eye_pupil: { role: PartRole.EYE_PUPIL, sided: true, isExactId: true },
+  eye_highlight_main: { role: PartRole.EYE_HIGHLIGHT_MAIN, sided: true, isExactId: true },
+  eye_highlight_sub: { role: PartRole.EYE_HIGHLIGHT_SUB, sided: true, isExactId: true },
+  eye_starry: { role: PartRole.EYE_STARRY, sided: true, isExactId: true },
+  eye_lashes_upper: { role: PartRole.EYE_LASHES_UPPER, sided: true, isExactId: true },
+  eye_lashes_lower: { role: PartRole.EYE_LASHES_LOWER, sided: true, isExactId: true },
+  eye_crease: { role: PartRole.EYE_CREASE, sided: true, isExactId: true },
+  eye_closed: { role: PartRole.EYE_CLOSED, sided: true, isExactId: true },
+  eye_generic: { role: PartRole.EYE_GENERIC, sided: true },
+  brow: { role: PartRole.BROW, sided: true, isExactId: true },
+
+  // Mouth
+  mouth_closed: { role: PartRole.MOUTH_CLOSED, isExactId: true },
+  mouth_pout: { role: PartRole.MOUTH_POUT, isExactId: true },
+  mouth_cavity: { role: PartRole.MOUTH_CAVITY, isExactId: true },
+  mouth_teeth: { role: PartRole.MOUTH_TEETH, isExactId: true },
+  mouth_tongue: { role: PartRole.MOUTH_TONGUE, isExactId: true },
+  mouth_tongue_out: { role: PartRole.MOUTH_TONGUE_OUT, isExactId: true },
+  mouth_generic: { role: PartRole.MOUTH_GENERIC },
+
+  // Props and fallbacks
+  prop_head: { role: PartRole.PROP_HEAD, isExactId: true },
+  prop_hand: { role: PartRole.PROP_HAND, sided: true },
+  prop_float: { role: PartRole.PROP_FLOAT },
+  prop_shoulder: { role: PartRole.PROP_SHOULDER, sided: true },
+  fallback_head: { role: PartRole.FALLBACK_HEAD },
+  fallback_body: { role: PartRole.FALLBACK_BODY },
+} as const satisfies Record<string, DeclaredRoleSpec>;
+
+export type BaseDeclaredPartRole = keyof typeof DECLARED_ROLE_SPECS;
+
+type SidedDeclaredPartRole = {
+  [K in BaseDeclaredPartRole]: (typeof DECLARED_ROLE_SPECS)[K] extends { readonly sided: true }
+    ? K
+    : never;
+}[BaseDeclaredPartRole];
+
+/** Valid string values accepted for an explicit part `role` in `rig.json`. */
+export type DeclaredPartRole =
+  | BaseDeclaredPartRole
+  | `${SidedDeclaredPartRole}_L`
+  | `${SidedDeclaredPartRole}_R`;
+
+function makeResolvedClassification(
+  role: PartRole,
+  sideSign: number,
+  flags: DeclaredRoleFlags = {}
+): ResolvedPartClassification {
+  return {
+    role,
+    sideSign,
+    isExactId: flags.isExactId === true,
+    isBowHead: flags.isBowHead === true,
+    isNeckSubPart: flags.isNeckSubPart === true,
+    isIrisGlow: flags.isIrisGlow === true,
+    isTailGlow: flags.isTailGlow === true,
+    isSkirtPanel: flags.isSkirtPanel === true,
+    isSkirtRibbon: flags.isSkirtRibbon === true,
+    isBackLayer: flags.isBackLayer === true,
+    isHangingSleeve: flags.isHangingSleeve === true,
+    isSoftChestAccessory: flags.isSoftChestAccessory === true,
+    isPrimarySkirt: flags.isPrimarySkirt === true,
+  };
+}
+
+const DECLARED_ROLE_LOOKUP = new Map<string, ResolvedPartClassification>();
+for (const [key, spec] of Object.entries(DECLARED_ROLE_SPECS) as [BaseDeclaredPartRole, DeclaredRoleSpec][]) {
+  DECLARED_ROLE_LOOKUP.set(key, makeResolvedClassification(spec.role, 0, spec));
+  if (spec.sided) {
+    DECLARED_ROLE_LOOKUP.set(`${key}_L`, makeResolvedClassification(spec.role, 1, spec));
+    DECLARED_ROLE_LOOKUP.set(`${key}_R`, makeResolvedClassification(spec.role, -1, spec));
+  }
+}
+
+export const DECLARED_PART_ROLES: readonly DeclaredPartRole[] = Object.freeze(
+  Array.from(DECLARED_ROLE_LOOKUP.keys()) as DeclaredPartRole[]
+);
+
+/** Type guard for validated `part.role` strings in `rig.json`. */
+export function isDeclaredPartRole(value: unknown): value is DeclaredPartRole {
+  return typeof value === 'string' && DECLARED_ROLE_LOOKUP.has(value);
+}
+
+/**
  * Backward-compatibility aliases retained solely for existing bundled character packs.
  * Do not add new character-specific aliases here; express new behavior declaratively in `rig.json`.
  */
@@ -97,7 +276,7 @@ function detectSideSign(id: string): number {
   return 0;
 }
 
-export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group' | 'attach' | 'grip'>): {
+function inferLegacyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group' | 'attach' | 'grip'>): {
   role: PartRole;
   sideSign: number;
   isExactId: boolean;
@@ -430,6 +609,60 @@ export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group' | 'at
 }
 
 /**
+ * Single authoritative part classifier resolving canonical `PartRole`, side polarity, exactness,
+ * and sub-role flags (`isBowHead`, `isNeckSubPart`, `isIrisGlow`, `isTailGlow`, `isSkirtPanel`,
+ * `isSkirtRibbon`, `isBackLayer`, `isHangingSleeve`, `isSoftChestAccessory`, `isPrimarySkirt`).
+ *
+ * When `meta.role` is explicitly declared in `rig.json`, classification is derived purely from
+ * that declared role and no ID-string heuristics run. When omitted, legacy `attach`/ID inference
+ * fills the exact same structure.
+ */
+export function resolvePartClassification(
+  meta: Pick<Live2DPartMeta, 'id' | 'group' | 'role' | 'attach' | 'grip'>
+): ResolvedPartClassification {
+  if (meta.role !== undefined) {
+    const resolved = DECLARED_ROLE_LOOKUP.get(meta.role);
+    if (!resolved) {
+      throw new Error(`Invalid part role "${String(meta.role)}" on "${meta.id}"`);
+    }
+    return { ...resolved };
+  }
+  const base = inferLegacyPartRole(meta);
+  const id = meta.id;
+  const isSkirtRibbon = id.startsWith('skirt_ribbon_');
+  return {
+    role: base.role,
+    sideSign: base.sideSign,
+    isExactId: base.isExactId,
+    isBowHead: id.startsWith('bow_head_'),
+    isNeckSubPart: id.includes('neck'),
+    isIrisGlow: id.includes('iris_glow'),
+    isTailGlow: base.role === PartRole.TAIL && id.includes('glow'),
+    isSkirtPanel: id.startsWith('skirt_panel_'),
+    isSkirtRibbon,
+    isBackLayer: id.endsWith('_back'),
+    isHangingSleeve: id.startsWith('sleeve_') && id.endsWith('_back'),
+    isSoftChestAccessory:
+      base.role === PartRole.CHEST_ACCESSORY &&
+      (id.startsWith('bodice_') || id.startsWith('shoulder_lace_')),
+    isPrimarySkirt:
+      base.role === PartRole.SKIRT_PLEATED ||
+      (base.role === PartRole.CLOTH_SWAY && id.startsWith('skirt_') && !isSkirtRibbon),
+  };
+}
+
+export function classifyPartRole(
+  meta: Pick<Live2DPartMeta, 'id' | 'group' | 'role' | 'attach' | 'grip'>
+): {
+  role: PartRole;
+  sideSign: number;
+  isExactId: boolean;
+} {
+  const { role, sideSign, isExactId } = resolvePartClassification(meta);
+  return { role, sideSign, isExactId };
+}
+
+/**
  * Explicit list of roles deformed in the head's local roll frame (via `applyHeadTransformInPlace`
  * or `applyHairTransformInPlace`). Used to gate both `head9Axis.groups` and `head9Axis.parts`.
  */
@@ -483,8 +716,8 @@ export function isHeadAttachedRole(role: PartRole): boolean {
  * Excludes body/chest/torso/prop-hand/prop-float roles and dynamically worn user accessories.
  */
 export function isHead9AxisEligiblePart(
-  meta: Pick<Live2DPartMeta, 'id' | 'group' | 'attach' | 'grip'>
+  meta: Pick<Live2DPartMeta, 'id' | 'group' | 'role' | 'attach' | 'grip'>
 ): boolean {
   if (isUserAccessoryPartId(meta.id)) return false;
-  return isHeadAttachedRole(classifyPartRole(meta).role);
+  return isHeadAttachedRole(resolvePartClassification(meta).role);
 }

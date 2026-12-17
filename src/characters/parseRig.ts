@@ -10,7 +10,15 @@ import type {
 import { normalizeManifestPartOpacity } from '../engine/eyeLayerOpacity.ts';
 import { resolveGripOrder } from '../engine/gripBinding.ts';
 import { MOUTH_PROFILE_RANGES } from '../engine/mouthProfile.ts';
-import { PartRole, classifyPartRole, isHead9AxisEligiblePart, isTailPartId } from '../engine/partRole.ts';
+import {
+  PartRole,
+  classifyPartRole,
+  isDeclaredPartRole,
+  isHead9AxisEligiblePart,
+  isTailPartId,
+  resolvePartClassification,
+  type DeclaredPartRole,
+} from '../engine/partRole.ts';
 import {
   HEAD_9_AXIS_GROUP_IDS,
   HEAD_9_AXIS_POSE_KEYS,
@@ -504,13 +512,14 @@ export function deriveRigCapabilities(
 
   for (const p of parts) {
     const id = p.id;
-    if (id.startsWith('cat_ear')) catEars = true;
-    if (p.ledGlow !== false && !p.glowOverlay && classifyPartRole(p).role === PartRole.CAT_EAR) {
+    const role = resolvePartClassification(p).role;
+    if (role === PartRole.CAT_EAR || (p.role === undefined && id.startsWith('cat_ear'))) catEars = true;
+    if (p.ledGlow !== false && !p.glowOverlay && role === PartRole.CAT_EAR) {
       hasEmissiveCatEar = true;
     }
-    if (isTailPartId(id)) tail = true;
-    if (id.startsWith('head_fin')) headFins = true;
-    if (id.endsWith('_starry')) starryEyes = true;
+    if (role === PartRole.TAIL || (p.role === undefined && isTailPartId(id))) tail = true;
+    if (role === PartRole.HEAD_FIN || (p.role === undefined && id.startsWith('head_fin'))) headFins = true;
+    if (role === PartRole.EYE_STARRY || (p.role === undefined && id.endsWith('_starry'))) starryEyes = true;
     if (p.angleOpacity || p.zShiftByAngleX) hasPartHead9Axis = true;
     if (p.glowOverlay === true) hasGlowOverlay = true;
   }
@@ -845,6 +854,14 @@ export function parseRigManifest(
       pivotPx = [rawPivot[0] * canvasWidth, rawPivot[1] * canvasHeight];
     }
 
+    let declaredRole: DeclaredPartRole | undefined;
+    if (entry.role !== undefined) {
+      if (!isDeclaredPartRole(entry.role)) {
+        throw new Error(`Invalid part role "${String(entry.role)}" on part "${id}"`);
+      }
+      declaredRole = entry.role;
+    }
+
     let hairMode: Live2DPartMeta['hairMode'];
     if (entry.hairMode !== undefined) {
       if (entry.hairMode !== 'tuft') {
@@ -853,11 +870,30 @@ export function parseRigManifest(
       hairMode = 'tuft';
     }
 
+    let opacity: number;
+    if (declaredRole !== undefined) {
+      const resolvedRole = resolvePartClassification({ id, group: groupRaw, role: declaredRole }).role;
+      const numeric =
+        typeof entry.opacity === 'number' && Number.isFinite(entry.opacity)
+          ? Math.max(0, Math.min(1, entry.opacity))
+          : 1;
+      opacity =
+        numeric <= 0.001 &&
+        (resolvedRole === PartRole.EYE_CLOSED ||
+          resolvedRole === PartRole.EYE_STARRY ||
+          resolvedRole === PartRole.MOUTH_TONGUE_OUT)
+          ? 1
+          : numeric;
+    } else {
+      opacity = normalizeTongueManifestOpacity(id, normalizeManifestPartOpacity(id, entry.opacity));
+    }
+
     const meta: Live2DPartMeta = {
       id,
       name,
       nameZh,
       group: groupRaw,
+      ...(declaredRole !== undefined ? { role: declaredRole } : {}),
       zIndex,
       pivot: pivotPx,
       meshCols,
@@ -865,7 +901,7 @@ export function parseRigManifest(
       src,
       bounds,
       visible: entry.visible !== false,
-      opacity: normalizeTongueManifestOpacity(id, normalizeManifestPartOpacity(id, entry.opacity)),
+      opacity,
       ...(hairMode ? { hairMode } : {}),
     };
     if (typeof entry.clipBy === 'string' && entry.clipBy.length > 0) {
@@ -882,6 +918,7 @@ export function parseRigManifest(
         classifyPartRole({
           id,
           group: groupRaw,
+          role: declaredRole,
           attach: typeof entry.attach === 'string' ? (entry.attach as PartAttachAnchor) : undefined,
           grip: { part, at },
         }).role === PartRole.PENDANT;
@@ -992,7 +1029,7 @@ export function parseRigManifest(
     parts
       .map(
         (p) =>
-          `${p.id}:${p.group}:${p.zIndex}:${p.bounds.x},${p.bounds.y},${p.bounds.w},${p.bounds.h}:${p.pivot[0].toFixed(1)},${p.pivot[1].toFixed(1)}:${p.meshCols}x${p.meshRows}:${p.src}:${p.clipBy ?? ''}${p.grip ? `:${p.grip.part}@${p.grip.at.join(',')}` : ''}${p.angleOpacity ? `:ao(${fingerprintPartAngleOpacity(p.angleOpacity)})` : ''}${p.zShiftByAngleX ? `:zs(${p.zShiftByAngleX.neg},${p.zShiftByAngleX.pos},${p.zShiftByAngleX.threshold})` : ''}${p.physicsScale !== undefined ? `:ps(${p.physicsScale})` : ''}${p.attach ? `:att(${p.attach})` : ''}${p.overBangs === false ? ':ob(0)' : ''}${p.glowOverlay ? ':go(1)' : ''}${p.glowPhase !== undefined ? `:gp(${p.glowPhase})` : ''}${p.hairMode ? `:hm(${p.hairMode})` : ''}${p.ledGlow === false ? ':lg(0)' : ''}`
+          `${p.id}:${p.group}:${p.zIndex}:${p.bounds.x},${p.bounds.y},${p.bounds.w},${p.bounds.h}:${p.pivot[0].toFixed(1)},${p.pivot[1].toFixed(1)}:${p.meshCols}x${p.meshRows}:${p.src}:${p.clipBy ?? ''}${p.grip ? `:${p.grip.part}@${p.grip.at.join(',')}` : ''}${p.angleOpacity ? `:ao(${fingerprintPartAngleOpacity(p.angleOpacity)})` : ''}${p.zShiftByAngleX ? `:zs(${p.zShiftByAngleX.neg},${p.zShiftByAngleX.pos},${p.zShiftByAngleX.threshold})` : ''}${p.physicsScale !== undefined ? `:ps(${p.physicsScale})` : ''}${p.attach ? `:att(${p.attach})` : ''}${p.overBangs === false ? ':ob(0)' : ''}${p.glowOverlay ? ':go(1)' : ''}${p.glowPhase !== undefined ? `:gp(${p.glowPhase})` : ''}${p.hairMode ? `:hm(${p.hairMode})` : ''}${p.ledGlow === false ? ':lg(0)' : ''}${p.role !== undefined ? `:role(${p.role})` : ''}`
       )
       .join('|'),
   ].join('#');
