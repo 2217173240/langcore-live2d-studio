@@ -423,14 +423,54 @@ export function createLiveFormantCues(): LiveFormantCues {
   return { sibilance: 0, formBias: 0, roundBias: 0, confidence: 0 };
 }
 
-// Formant band edges in Hz as [lo, hi] pairs:
-// F1 low (U / I / nasal), F1 high (A / O open resonance), F2 mid (A / E),
-// F2 high (I / E spread lips), voiceless fricatives (s / sh / x / f).
-const FORMANT_BAND_HZ = [220, 580, 580, 1150, 1150, 2200, 2200, 3800, 4200, 8200] as const;
+/**
+ * Slow per-voice state for `extractLiveFormantCuesInto`: running means of the two band-difference
+ * features over confidently voiced frames, which absorb the speaker's spectral tilt.
+ */
+export interface LiveFormantTracker {
+  /** Running mean of the front-F2 level minus the 450-1700 Hz level (dB), over voiced frames. */
+  spreadMeanDb: number;
+  /** Running mean of the F1 peak minus the 1000-1700 Hz level (dB), over voiced non-front frames. */
+  roundMeanDb: number;
+  /** Voiced time folded into the means so far (s); short histories adapt faster. */
+  voicedSec: number;
+}
+
+// Priors for the running means before any voiced frame, between the averages of a synthetic
+// five-formant voice and of macOS Japanese TTS voices.
+const SPREAD_PRIOR_DB = -12;
+const ROUND_PRIOR_DB = 20;
+// The priors count as this much voiced time; the means then settle to a time constant of
+// FORMANT_MEAN_TAU_SEC, long enough that a held vowel keeps most of its contrast for a second.
+const FORMANT_PRIOR_SEC = 0.5;
+const FORMANT_MEAN_TAU_SEC = 4;
+// dB of feature deviation that saturates a cue.
+const SPREAD_SCALE_DB = 8;
+const ROUND_SCALE_DB = 8;
+// Spectral flatness (dB) across the vocal bands: white noise reads about -1 dB, -6 dB/oct noise
+// -2.5 to -5 dB, voiced vowels from TTS voices -6.2 dB or lower. Voicing ramps from 0 to 1.
+const FLATNESS_NOISE_DB = -3.5;
+const FLATNESS_VOICED_DB = -6;
+// A vowel has F2 energy within this many dB of its F1 peak; hum and rumble do not.
+const F2_PRESENCE_FLOOR_DB = -50;
+const F2_PRESENCE_RAMP_DB = 6;
+// Below this total band level the spectrum is the analyser floor: no cues at all.
+const SILENT_LEVEL_DB = -100;
+
+/** Allocates a tracker at the priors; keep one per audio source. */
+export function createLiveFormantTracker(): LiveFormantTracker {
+  return { spreadMeanDb: SPREAD_PRIOR_DB, roundMeanDb: ROUND_PRIOR_DB, voicedSec: 0 };
+}
+
+// Contiguous vocal band edges in Hz: F1 low (I / U), F1 high (A / E / O, and F2 of O / U),
+// F2 back (A), F2 front (I / E). Then voiceless fricatives (s / sh / x / f).
+const VOCAL_BAND_HZ = [200, 450, 1000, 1700, 3200] as const;
+const SIBILANT_BAND_HZ = [4200, 8200] as const;
 /** Highest frequency `extractLiveFormantCuesInto` reads; bins above it can stay unsmoothed. */
-export const LIVE_FORMANT_MAX_HZ = FORMANT_BAND_HZ[FORMANT_BAND_HZ.length - 1];
-// Mean linear power per band, filled in place each call (a returned double would box per call).
-const bandPowerScratch = new Float64Array(5);
+export const LIVE_FORMANT_MAX_HZ = SIBILANT_BAND_HZ[1];
+// Mean linear power per vocal band, filled in place each call (a returned double would box per call).
+const bandPowerScratch = new Float64Array(4);
+const DB_TO_POWER = Math.LN10 / 10;
 
 function writeSilentCues(out: LiveFormantCues): LiveFormantCues {
   out.sibilance = 0;
@@ -440,15 +480,23 @@ function writeSilentCues(out: LiveFormantCues): LiveFormantCues {
   return out;
 }
 
+function edgeBin(hz: number, hzPerBin: number, binCount: number): number {
+  return clamp(Math.round(hz / hzPerBin), 1, binCount);
+}
+
 /**
- * Real-time formant analysis for any fftSize (approximate F1/F2 and voiceless-fricative energy ratio):
- * applies a light acoustic correction to cloud TTS audio (e.g. close the mouth on s/sh/x/f, add rounding on low, mellow sounds).
- * Writes into `out` and returns it, so per-frame callers allocate nothing.
+ * Real-time vowel and fricative cues for any fftSize. Compares log band levels, so a cue does not
+ * depend on loudness; subtracts the voice's running mean of each level difference, so it does not
+ * depend on the speaker's spectral tilt; and gates on spectral flatness, so noise gives no vowel.
+ * `dtMicros` (whole microseconds since the last frame) advances the running means. Writes into
+ * `out` and returns it; allocates nothing.
  */
 export function extractLiveFormantCuesInto(
   out: LiveFormantCues,
   freqDb: Float32Array,
-  sampleRate: number
+  sampleRate: number,
+  tracker: LiveFormantTracker,
+  dtMicros: number
 ): LiveFormantCues {
   const binCount = freqDb.length;
   if (binCount === 0 || sampleRate <= 0) {
@@ -456,40 +504,79 @@ export function extractLiveFormantCuesInto(
   }
   const hzPerBin = (sampleRate * 0.5) / binCount;
 
-  for (let band = 0; band < 5; band++) {
-    const b0 = clamp(Math.floor(FORMANT_BAND_HZ[band * 2] / hzPerBin), 1, binCount - 1);
-    const b1 = clamp(Math.ceil(FORMANT_BAND_HZ[band * 2 + 1] / hzPerBin), b0, binCount - 1);
+  // One pass over the vocal bins: band powers plus the mean dB for the flatness measure.
+  let dbSum = 0;
+  let vocalBins = 0;
+  let vocalPowerSum = 0;
+  let lo = edgeBin(VOCAL_BAND_HZ[0], hzPerBin, binCount);
+  for (let band = 0; band < 4; band++) {
+    const hi = edgeBin(VOCAL_BAND_HZ[band + 1], hzPerBin, binCount);
     let sum = 0;
-    for (let i = b0; i <= b1; i++) {
-      const db = freqDb[i];
-      if (db > -95) {
-        sum += Math.pow(10, db / 10);
-      }
+    for (let i = lo; i < hi; i++) {
+      const db = freqDb[i] > -200 ? freqDb[i] : -200;
+      dbSum += db;
+      sum += Math.exp(db * DB_TO_POWER);
     }
-    bandPowerScratch[band] = sum / Math.max(1, b1 - b0 + 1);
+    vocalBins += hi - lo;
+    vocalPowerSum += sum;
+    bandPowerScratch[band] = hi > lo ? sum / (hi - lo) : 0;
+    lo = hi;
   }
-  const pLow = bandPowerScratch[0];
-  const pF1Hi = bandPowerScratch[1];
-  const pF2Mid = bandPowerScratch[2];
-  const pF2Hi = bandPowerScratch[3];
-  const pSib = bandPowerScratch[4];
+  const sibLo = edgeBin(SIBILANT_BAND_HZ[0], hzPerBin, binCount);
+  const sibHi = edgeBin(SIBILANT_BAND_HZ[1], hzPerBin, binCount);
+  let sibSum = 0;
+  for (let i = sibLo; i < sibHi; i++) {
+    const db = freqDb[i];
+    if (db > -200) sibSum += Math.exp(db * DB_TO_POWER);
+  }
+  const pSib = sibHi > sibLo ? sibSum / (sibHi - sibLo) : 0;
+  const pF1Low = bandPowerScratch[0];
+  const pF1High = bandPowerScratch[1];
+  const pF2Back = bandPowerScratch[2];
+  const pF2Front = bandPowerScratch[3];
 
-  const vocalTotal = pLow + pF1Hi + pF2Mid + pF2Hi + 1e-10;
+  const vocalTotal = pF1Low + pF1High + pF2Back + pF2Front + 1e-10;
   const total = vocalTotal + pSib;
-  // Only emit useful acoustic tendencies when total power is above the ambient floor
-  const totalDb = 10 * Math.log10(total + 1e-12);
-  const confidence = clamp((totalDb + 64) / 26, 0, 1);
-  if (confidence <= 0.02) {
+  const totalDb = 10 * Math.log10(total + 1e-30);
+  if (totalDb < SILENT_LEVEL_DB || vocalBins === 0) {
     return writeSilentCues(out);
   }
+  // Loudness confidence: only emit useful acoustic tendencies above the ambient floor
+  const level = clamp((totalDb + 64) / 26, 0, 1);
 
-  out.sibilance = clamp((pSib / total) * 2.4, 0, 1);
-  const hiRatio = (pF2Hi + pF2Mid * 0.45) / vocalTotal;
-  const loRatio = (pLow + pF1Hi * 0.55) / vocalTotal;
+  const l1Low = 10 * Math.log10(pF1Low + 1e-30);
+  const l1High = 10 * Math.log10(pF1High + 1e-30);
+  const l2Back = 10 * Math.log10(pF2Back + 1e-30);
+  const l2Front = 10 * Math.log10(pF2Front + 1e-30);
+  const f1Db = Math.max(l1Low, l1High);
+  const spreadDb = l2Front - 0.5 * (l1High + l2Back);
+  const roundDb = f1Db - l2Back;
 
-  // High-frequency energy favours spread lips (I/E); low-frequency concentration favours rounding (O/U)
-  out.formBias = clamp((hiRatio - loRatio) * 1.4, -1, 1);
-  out.roundBias = clamp((pLow / vocalTotal - 0.36) * 2.1, 0, 1);
-  out.confidence = confidence;
+  const flatnessDb = dbSum / vocalBins - 10 * Math.log10(vocalPowerSum / vocalBins + 1e-30);
+  const f2Presence = clamp((Math.max(l2Back, l2Front) - f1Db - F2_PRESENCE_FLOOR_DB) / F2_PRESENCE_RAMP_DB, 0, 1);
+  const voicing =
+    clamp((FLATNESS_NOISE_DB - flatnessDb) / (FLATNESS_NOISE_DB - FLATNESS_VOICED_DB), 0, 1) * f2Presence;
+  const sibShare = pSib / total;
+
+  if (voicing >= 0.9 && sibShare < 0.2 && dtMicros > 0) {
+    const dtSec = dtMicros * 1e-6;
+    const tau = Math.min(FORMANT_MEAN_TAU_SEC, FORMANT_PRIOR_SEC + tracker.voicedSec);
+    const a = 1 - Math.exp(-dtSec / tau);
+    if (spreadDb < tracker.spreadMeanDb) {
+      tracker.roundMeanDb += (roundDb - tracker.roundMeanDb) * a;
+    }
+    tracker.spreadMeanDb += (spreadDb - tracker.spreadMeanDb) * a;
+    tracker.voicedSec = Math.min(FORMANT_MEAN_TAU_SEC, tracker.voicedSec + dtSec);
+  }
+
+  // I/E: front F2 above the voice's average. O/U: front F2 below it while F1 dominates the
+  // 1000-1700 Hz region as much as in the voice's other non-front vowels; A puts its F2 there, so
+  // it reads as neither.
+  const spread = (spreadDb - tracker.spreadMeanDb) / SPREAD_SCALE_DB;
+  const round = clamp(-spread, 0, 1) * clamp(1 + (roundDb - tracker.roundMeanDb) / ROUND_SCALE_DB, 0, 1);
+  out.sibilance = clamp(sibShare * 2.4, 0, 1) * voicing;
+  out.formBias = (clamp(spread, 0, 1) - round) * voicing;
+  out.roundBias = round * voicing;
+  out.confidence = level * voicing;
   return out;
 }

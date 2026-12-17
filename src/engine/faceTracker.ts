@@ -7,6 +7,7 @@ import { computeArkitMouthCheekParams } from './arkitMouthCheek.ts';
 import {
   analyserSmoothingTauSec,
   createLiveFormantCues,
+  createLiveFormantTracker,
   extractLiveFormantCuesInto,
   LIVE_FORMANT_MAX_HZ,
   smoothSpectrumDbInPlace,
@@ -953,6 +954,7 @@ export class AudioLipSyncAnalyzer {
   private freqDb: Float32Array<ArrayBuffer> | null = null;
   private freqMag: Float32Array<ArrayBuffer> | null = null;
   private readonly formantScratch = createLiveFormantCues();
+  private formantTracker = createLiveFormantTracker();
   private readonly frameScratch = createAudioLipSyncFrame();
   private envVol = 0;
   private smoothVol = 0;
@@ -1210,6 +1212,7 @@ export class AudioLipSyncAnalyzer {
     this.data = null;
     this.freqDb = null;
     this.freqMag = null;
+    this.formantTracker = createLiveFormantTracker();
     this.envVol = 0;
     this.smoothVol = 0;
     this.smoothForm = 0;
@@ -1317,12 +1320,19 @@ export class AudioLipSyncAnalyzer {
     let targetFunnel = 0;
     let targetPucker = 0;
     if (this.freqDb && this.freqMag && typeof this.analyser.getFloatFrequencyData === 'function') {
+      const dtMicros = Math.round(dt * 1e6);
       this.analyser.getFloatFrequencyData(this.freqDb);
-      smoothSpectrumDbInPlace(this.freqDb, this.freqMag, Math.round(dt * 1e6), MIC_SPECTRUM_TAU_SEC);
+      smoothSpectrumDbInPlace(this.freqDb, this.freqMag, dtMicros, MIC_SPECTRUM_TAU_SEC);
       const sampleRate = this.ctx && Number.isFinite(this.ctx.sampleRate) && this.ctx.sampleRate > 0
         ? this.ctx.sampleRate
         : 48000;
-      const formant = extractLiveFormantCuesInto(this.formantScratch, this.freqDb, sampleRate);
+      const formant = extractLiveFormantCuesInto(
+        this.formantScratch,
+        this.freqDb,
+        sampleRate,
+        this.formantTracker,
+        dtMicros,
+      );
       if (formant.confidence > 0.12) {
         const conf = formant.confidence;
         sibDamp = 1 - formant.sibilance * conf * 0.36;

@@ -14,6 +14,7 @@ import {
   alignTimelineToAudio,
   analyserSmoothingTauSec,
   createLiveFormantCues,
+  createLiveFormantTracker,
   extractLiveFormantCuesInto,
   hasAudibleEnergy,
   LIVE_FORMANT_MAX_HZ,
@@ -289,6 +290,7 @@ export class SpeechEngine {
   private freqDb: Float32Array<ArrayBuffer> | null = null;
   private freqMag: Float32Array<ArrayBuffer> | null = null;
   private readonly formantScratch = createLiveFormantCues();
+  private readonly formantTracker = createLiveFormantTracker();
   private audioAnalysis: AudioLipAnalysis | null = null;
   private audioStartCtxTime = 0;
   private cloudAbortController: AbortController | null = null;
@@ -1016,7 +1018,7 @@ export class SpeechEngine {
     }
     this.analyser.getFloatFrequencyData(this.freqDb);
     smoothSpectrumDbInPlace(this.freqDb, this.freqMag, dtMicros, TTS_SPECTRUM_TAU_SEC);
-    return extractLiveFormantCuesInto(out, this.freqDb, this.ctx.sampleRate);
+    return extractLiveFormantCuesInto(out, this.freqDb, this.ctx.sampleRate, this.formantTracker, dtMicros);
   }
 
   private finish(): void {
