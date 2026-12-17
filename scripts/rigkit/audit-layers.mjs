@@ -534,7 +534,7 @@ function auditAnatomyContract(rig, rigDirAbs, rigPartIds, opts, add) {
       'note',
       [],
       `Phase 0 mouthArchetype "${anatomy.mouthArchetype}" uses unvalidated starting gains (${meta.note})`,
-      'Run node scripts/qa/capture-motion.mjs --scenario speech,mouth and inspect the rendered mouth frames to confirm or tune rig.mouth gains.',
+      'Run node scripts/qa/capture-motion.mjs --scenario speech,mouth-extremes and inspect the rendered mouth frames to confirm or tune rig.mouth gains.',
       { mouthArchetype: anatomy.mouthArchetype, validated: false }
     );
   }

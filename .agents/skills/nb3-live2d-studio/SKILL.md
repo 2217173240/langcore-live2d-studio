@@ -53,7 +53,7 @@ Run this phase autonomously before splitting layers. The engine never reads spec
    - `jawDriven`: boolean (`true` derives `jawMesh` and omits `mouth.fallbackJawGain`)
 2. **Derive numeric `rig.json` controls through `scripts/rigkit/anatomy.mjs`**:
    - `derivePhase0RigPatch(declaration, landmarks)` combines `deriveHeadRange`, `deriveJawMeshFromLandmarks`, `deriveMouthProfile`, and `suggestChainFrequency` (from `landmarks.strands`) into `{ rigPatch, metadata }`.
-   - Merge only `rigPatch` into `rig.json`; keep `metadata` out of `rig.json`. Only `humanoid` gains are measured across bundled packs — non-humanoid archetypes carry `validated: false` (`"unvalidated starting point; verify with capture-motion"`) and must be checked visually with `node scripts/qa/capture-motion.mjs --scenario speech,mouth`.
+   - Merge only `rigPatch` into `rig.json`; keep `metadata` out of `rig.json`. Only `humanoid` gains are measured across bundled packs — non-humanoid archetypes carry `validated: false` (`"unvalidated starting point; verify with capture-motion"`) and must be checked visually with `node scripts/qa/capture-motion.mjs --scenario speech,mouth-extremes`.
 3. **Split, register, and verify machine contracts**:
    - Split and register parts through `createAtomicPackWriter` + `registerPart({ nativePng, bounds, cleanDust: true })`.
    - Run `node scripts/rigkit/audit-layers.mjs <rigDir> --json` (validates `anatomy.json` automatically when present in `<rigDir>`, enforcing mouth-profile ranges, `MOUTH_POUT_WITH_ZERO_ROUND_GAIN`, `MOUTH_OPEN_ZERO_WITH_ACTIVE_CAVITY`, `MOUTH_FALLBACK_JAW_WITH_JAW_MESH`, and anatomy contract parity with 0 errors).

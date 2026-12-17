@@ -79,7 +79,7 @@ Initialize WebGL2 with `{ alpha: true, antialias: true, stencil: true, premultip
 **Fix**: Name non-cyber organic animal ears `head_fin_L` / `head_fin_R` (`PartRole.HEAD_FIN`) — they share the exact same `ParamCatEarBounce` spring & smile-perk math with zero LED tinting. To keep existing `cat_ear_*` IDs, set `"ledGlow": false` on each ear part in `rig.json` instead; once no emissive `cat_ear_*` or `glowOverlay` part remains, `capabilities.ledGlow` turns off and the LED toggle disappears.
 
 ### Pitfall D: Unintended Bust Warp & V-Neck / Sailor Back-Collar Occlusion
-1. **Bust auto-estimation**: `resolveRigBust()` in `src/characters/parseRig.ts` estimates a default chest deform field whenever `bust` is omitted from `rig.json`. Set `"bust": false` explicitly for petite, flat-chested, male, or loose-uniform characters.
+1. **Explicit bust opt-in**: `resolveRigBust()` in `src/characters/parseRig.ts` leaves bust physics off (`null`) whenever `bust` is omitted or `false` in `rig.json`. Declare an explicit `bust` object (`{ left, right, radius, amount }`) only for characters that should deform a chest region.
 2. **Back-collar neck seam**: For V-neck or sailor uniforms with a visible back-collar lining, keeping the lining on `jacket_torso` (`zIndex 7`) draws it in front of the bare neck (`body_inner`, `zIndex 4`). Split that inner back-collar region into `collar_back` placed behind `body_inner` so the extended neck sits naturally inside the collar.
 
 ## 4. Authentic Anime Rendering Conventions (anime visual harmony)
