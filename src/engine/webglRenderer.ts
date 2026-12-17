@@ -2498,6 +2498,8 @@ export class Live2DWebGLRenderer {
     let partShiftY = 0;
     let partPivotX = rootX;
     let partPivotY = rootY;
+    let partRotCosAlt = 1;
+    let partRotSinAlt = 0;
     if (role === PartRole.ARM_LIMB) {
       const armParam = isLeftArm ? p.ParamArmL : p.ParamArmR;
       const armSideSign = isLeftArm ? 1 : -1;
@@ -2606,8 +2608,54 @@ export class Live2DWebGLRenderer {
         partPivotX = part.meta.grip.at[0];
         partPivotY = part.meta.grip.at[1];
       }
+    } else if (role === PartRole.STRAP) {
+      const strapRad = -p.ParamRibbonSway * 0.05 * pScale;
+      partRotCos = Math.cos(strapRad);
+      partRotSin = Math.sin(strapRad);
+    } else if (role === PartRole.HIP_POUCH) {
+      const pouchRad = -(p.ParamSkirtSway * 0.03 + p.ParamRibbonSway * 0.04);
+      partRotCos = Math.cos(pouchRad);
+      partRotSin = Math.sin(pouchRad);
+    } else if (role === PartRole.WAIST_RIBBON) {
+      const waistRad = -(p.ParamSkirtSway * 0.03 + p.ParamRibbonSway * 0.05) * pScale;
+      partRotCos = Math.cos(waistRad);
+      partRotSin = Math.sin(waistRad);
+    } else if (role === PartRole.RIBBON) {
+      const ribbonRad = -p.ParamRibbonSway * 0.06 * pScale;
+      partRotCos = Math.cos(ribbonRad);
+      partRotSin = Math.sin(ribbonRad);
+    } else if (role === PartRole.MAID_HEADDRESS) {
+      if (part.isBowHead) {
+        // A centered bow (sideSign 0) splits its wings at u = 0.5: Alt holds the left wing.
+        const bowRad = p.ParamCatEarBounce * 0.08 * (part.sideSign !== 0 ? part.sideSign : 1);
+        partRotCos = Math.cos(bowRad);
+        partRotSin = Math.sin(bowRad);
+        if (part.sideSign === 0) {
+          const bowRadL = p.ParamCatEarBounce * 0.08 * -1;
+          partRotCosAlt = Math.cos(bowRadL);
+          partRotSinAlt = Math.sin(bowRadL);
+        }
+      } else {
+        const hdRad = p.ParamCatEarBounce * 0.025;
+        partRotCos = Math.cos(hdRad);
+        partRotSin = Math.sin(hdRad);
+      }
+    } else if (role === PartRole.EYE_STARRY) {
+      partScaleX = 0.62 + 0.08 * Math.sin(timeSec * 5.2 + (isLeftPart ? 0.8 : 0));
+      const starRot = Math.sin(timeSec * 2.4 + (isLeftPart ? 0.5 : 0)) * 0.07;
+      partRotCos = Math.cos(starRot);
+      partRotSin = Math.sin(starRot);
+    } else if (role === PartRole.BROW) {
+      const browAngle = isLeftPart ? p.ParamBrowLAngle : p.ParamBrowRAngle;
+      const angleRad = browAngle * 0.22 * (isLeftPart ? -1 : 1);
+      partRotCos = Math.cos(angleRad);
+      partRotSin = Math.sin(angleRad);
     }
 
+    // A headband ear is stiff: it moves as one piece with the hair it stands on, at
+    // the crown just above its root, instead of shearing across the turning fringe.
+    if (this.skull.active && role === PartRole.CAT_EAR) this.skull.anchorAt(finRootX, finRootY, CAT_EAR_SEAT);
+    try {
     for (let i = 0; i < base.length; i += 2) {
       const bx0 = base[i];
       const by0 = base[i + 1];
@@ -2773,7 +2821,7 @@ export class Live2DWebGLRenderer {
           x += (p.ParamRibbonSway * 22 * tipPow + (isLeft ? 1 : -1) * breath * 2.2 * tipPow) * pScale;
           y -= Math.abs(p.ParamRibbonSway) * 4.5 * tipPow * pScale;
           // Negative angle rotates downward-hanging tips (dy > 0) toward +X in +Y-down canvas space.
-          this.rotate2DInPlace(x, y, rootX, rootY, -p.ParamRibbonSway * 0.05 * pScale);
+          this.rotate2DCosSinInPlace(x, y, rootX, rootY, partRotCos, partRotSin);
           this.evalBodyPointInPlace(this.tmpX, this.tmpY, 1.14, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -2784,13 +2832,7 @@ export class Live2DWebGLRenderer {
           const ribbonExtra = Math.pow(Math.max(0, (v - 0.32) / 0.68), 1.45);
           x += p.ParamSkirtSway * 14 * pouchWeight + p.ParamRibbonSway * 32 * ribbonExtra;
           y -= Math.abs(p.ParamRibbonSway) * 5.5 * ribbonExtra;
-          this.rotate2DInPlace(
-            x,
-            y,
-            rootX,
-            rootY,
-            -(p.ParamSkirtSway * 0.03 + p.ParamRibbonSway * 0.04)
-          );
+          this.rotate2DCosSinInPlace(x, y, rootX, rootY, partRotCos, partRotSin);
           this.evalBodyPointInPlace(this.tmpX, this.tmpY, 1.12, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -2806,13 +2848,7 @@ export class Live2DWebGLRenderer {
             pScale *
             (1 + strandLag * 0.25);
           y -= Math.abs(p.ParamRibbonSway) * 7.5 * tipPow * pScale;
-          this.rotate2DInPlace(
-            x,
-            y,
-            rootX,
-            rootY,
-            -(p.ParamSkirtSway * 0.03 + p.ParamRibbonSway * 0.05) * pScale
-          );
+          this.rotate2DCosSinInPlace(x, y, rootX, rootY, partRotCos, partRotSin);
           this.evalBodyPointInPlace(this.tmpX, this.tmpY, 1.09, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -2825,7 +2861,7 @@ export class Live2DWebGLRenderer {
             pScale *
             (1 + strandLag * 0.25);
           y -= Math.abs(p.ParamRibbonSway) * 6.5 * tipPow * pScale;
-          this.rotate2DInPlace(x, y, rootX, rootY, -p.ParamRibbonSway * 0.06 * pScale);
+          this.rotate2DCosSinInPlace(x, y, rootX, rootY, partRotCos, partRotSin);
           this.evalBodyPointInPlace(this.tmpX, this.tmpY, 0.96, true);
           x = this.tmpX;
           y = this.tmpY;
@@ -3042,11 +3078,7 @@ export class Live2DWebGLRenderer {
           this.rotate2DInPlace(x, y, finRootX, finRootY, perk * flex);
           x = finRootX + (this.tmpX - finRootX) * (1 + axParallax * sideSign * 0.09);
           y = this.tmpY;
-          // A headband ear is stiff: it moves as one piece with the hair it stands on, at
-          // the crown just above its root, instead of shearing across the turning fringe.
-          if (this.skull.active && role === PartRole.CAT_EAR) this.skull.anchorAt(finRootX, finRootY, CAT_EAR_SEAT);
           this.applyHeadTransformInPlace(x, y, -0.14, 0.1, 0.05);
-          this.skull.clearAnchor();
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -3054,13 +3086,20 @@ export class Live2DWebGLRenderer {
         case PartRole.MAID_HEADDRESS: {
           const edgeFlex = Math.pow(Math.abs(u - 0.5) * 2, 1.4);
           if (part.isBowHead) {
-            const wingSide = part.sideSign !== 0 ? part.sideSign : u < 0.5 ? -1 : 1;
+            const leftWing = part.sideSign === 0 && u < 0.5;
             x = rootX + (x - rootX) * (1 + p.ParamCatEarBounce * 0.045);
             y += p.ParamCatEarBounce * 2.6 * edgeFlex;
-            this.rotate2DInPlace(x, y, rootX, rootY, p.ParamCatEarBounce * 0.08 * wingSide);
+            this.rotate2DCosSinInPlace(
+              x,
+              y,
+              rootX,
+              rootY,
+              leftWing ? partRotCosAlt : partRotCos,
+              leftWing ? partRotSinAlt : partRotSin
+            );
           } else {
             y += p.ParamCatEarBounce * 2.0 * edgeFlex - breath * 1.0 * (1 - v);
-            this.rotate2DInPlace(x, y, hdRootX, hdRootY, p.ParamCatEarBounce * 0.025);
+            this.rotate2DCosSinInPlace(x, y, hdRootX, hdRootY, partRotCos, partRotSin);
           }
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, CROWN_DEPTH_X, CROWN_DEPTH_Y, CROWN_PERSPECTIVE);
           x = this.tmpX;
@@ -3237,8 +3276,6 @@ export class Live2DWebGLRenderer {
           const hasIndependentPupil = isLeftPart
             ? this.hasIndependentPupilsL
             : this.hasIndependentPupilsR;
-          const twinkle = 0.62 + 0.08 * Math.sin(timeSec * 5.2 + (isLeftPart ? 0.8 : 0));
-          const starRot = Math.sin(timeSec * 2.4 + (isLeftPart ? 0.5 : 0)) * 0.07;
           const gazeX =
             eyeBallX *
               resolveStarryEyeGazeX(this.renderConfig.eyeGaze, hasIndependentPupil) *
@@ -3249,9 +3286,9 @@ export class Live2DWebGLRenderer {
               resolveStarryEyeGazeY(this.renderConfig.eyeGaze, hasIndependentPupil) *
               anchors.eyeGazeScaleY +
             p.ParamEyeJellyY * 2.6 * Math.max(0.55, anchors.eyeGazeScaleY);
-          x = boxCx + (x - boxCx) * twinkle;
-          y = boxCy + (y - boxCy) * twinkle;
-          this.rotate2DInPlace(x, y, boxCx, boxCy, starRot);
+          x = boxCx + (x - boxCx) * partScaleX;
+          y = boxCy + (y - boxCy) * partScaleX;
+          this.rotate2DCosSinInPlace(x, y, boxCx, boxCy, partRotCos, partRotSin);
           x = this.tmpX + gazeX;
           y = this.tmpY + gazeY;
           const sideSign = isLeftPart ? 1 : -1;
@@ -3368,12 +3405,10 @@ export class Live2DWebGLRenderer {
         }
         case PartRole.BROW: {
           const browY = isLeftPart ? p.ParamBrowLY : p.ParamBrowRY;
-          const browAngle = isLeftPart ? p.ParamBrowLAngle : p.ParamBrowRAngle;
           const browForm = isLeftPart ? p.ParamBrowLForm : p.ParamBrowRForm;
           const archCurve = evalBezierPath1D(u, -0.3, 1.0, 1.0, -0.3);
           y -= browForm * 3.8 * archCurve;
-          const angleRad = browAngle * 0.22 * (isLeftPart ? -1 : 1);
-          this.rotate2DInPlace(x, y, boxCx, boxCy, angleRad);
+          this.rotate2DCosSinInPlace(x, y, boxCx, boxCy, partRotCos, partRotSin);
           x = this.tmpX;
           y = this.tmpY - browY * 10.5;
           this.applyHeadTransformInPlace(x, y, 0.76, 0.74, 0.05, true);
@@ -3664,7 +3699,7 @@ export class Live2DWebGLRenderer {
 
       if (this.neckJoin && (role === PartRole.BODY_INNER || role === PartRole.NECK_SHADOW ||
           role === PartRole.FACE_BASE)) {
-        const [jx,jy] = this.neckJoin;
+        const jx = this.neckJoin[0], jy = this.neckJoin[1];
         const d = Math.hypot((bx0-jx)*0.76, by0-jy) / this.poseSpan;
         if (d < 1.22) {
           // Same projected patch on both sides of an illustrated jaw/neck seam.
@@ -3717,6 +3752,9 @@ export class Live2DWebGLRenderer {
       }
       dst[i] = x;
       dst[i + 1] = y;
+    }
+    } finally {
+      this.skull.clearAnchor();
     }
 
     part.liveOpacity = opacity;
