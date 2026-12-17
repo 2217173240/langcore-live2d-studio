@@ -3,7 +3,7 @@
  *
  * Replaces rigid single-stick shoulder rotation with smooth C1-continuous articulation:
  * 1. Upper arm stabilizes under gravity when the torso rolls (`shRoll`) instead of sticking out rigidly.
- * 2. Elbow bends softly inward on outward raises and lags behind torso sway via 2-stage cloth inertia.
+ * 2. Elbow bends softly inward on outward raises and lags behind arm/torso motion via 2-stage arm inertia.
  * 3. Wrist relaxes downward and trails smoothly so hands float naturally rather than swinging like boards.
  * Preserves exact 0.00px identity at rest (`armParam=0, shRoll=0, sway=0, breath=0.5`).
  */
@@ -23,13 +23,13 @@ export function resolveUpperArmWorldAngle(
   armParam: number,
   sideSign: number,
   breath: number,
-  skirtSway: number,
+  armSway1: number,
   pScale: number
 ): number {
   const breathC = breath - 0.5;
   // Relaxed human arms resist tilting sideways with the ribcage; gravity pulls them back toward vertical.
   const gravityCounter = -shRoll * 0.58 * pScale;
-  const pendulumUpper = -skirtSway * 0.055 * pScale;
+  const pendulumUpper = -armSway1 * 0.055 * pScale;
   const breathSwing = breathC * 0.036 * -sideSign * pScale;
   const manualUpper = armParam * 0.19 * -sideSign * pScale;
   return shRoll + gravityCounter + pendulumUpper + breathSwing + manualUpper;
@@ -87,8 +87,8 @@ export function prepareArticulatedArmFrameInto(
   armParam: number,
   sideSign: number,
   breath: number,
-  skirtSway: number,
-  ribbonSway: number,
+  armSway1: number,
+  armSway2: number,
   pScale: number,
   frame: ArticulatedArmFrame
 ): void {
@@ -103,20 +103,20 @@ export function prepareArticulatedArmFrameInto(
   const wrist0X = armShX + (wrist0Y - armShY) * slopeX;
 
   const breathC = breath - 0.5;
-  const upperTotal = resolveUpperArmWorldAngle(shRoll, armParam, sideSign, breath, skirtSway, pScale);
+  const upperTotal = resolveUpperArmWorldAngle(shRoll, armParam, sideSign, breath, armSway1, pScale);
 
   // 2nd link (elbow -> forearm): graceful inward flexion when arm lifts + 2-stage inertial phase lag + gravity
   const outLift = Math.max(0, armParam);
   const inDrop = Math.min(0, armParam);
-  const lagDiff = ribbonSway - skirtSway;
-  const elbowFlex = (outLift * 0.16 + inDrop * 0.06) * sideSign * pScale;
-  const elbowLag = (-lagDiff * 0.14 - ribbonSway * 0.045) * pScale;
+  const lagDiff = armSway2 - armSway1;
+  const elbowFlex = (outLift * 0.11 + inDrop * 0.06) * sideSign * pScale;
+  const elbowLag = (-lagDiff * 0.14 - armSway2 * 0.045) * pScale;
   const elbowGravity = -shRoll * 0.24 * pScale;
   const elbowAngle = elbowFlex + elbowLag + elbowGravity;
 
-  // 3rd link (wrist -> hand): relaxed downward wrist drop on raise + soft finger follow-through
-  const wristRelax = outLift * 0.17 * sideSign * pScale;
-  const wristTrail = -ribbonSway * 0.105 * pScale;
+  // 3rd link (wrist -> hand): relaxed downward wrist drop on raise + soft inward & finger follow-through
+  const wristRelax = (outLift * 0.17 + inDrop * 0.08) * sideSign * pScale;
+  const wristTrail = -armSway2 * 0.105 * pScale;
   const wristBreath = -breathC * 0.028 * -sideSign * pScale;
   const wristAngle = wristRelax + wristTrail + wristBreath;
 
@@ -216,8 +216,8 @@ export function evalArticulatedArmInto(
   armParam: number,
   sideSign: number,
   breath: number,
-  skirtSway: number,
-  ribbonSway: number,
+  armSway1: number,
+  armSway2: number,
   pScale: number,
   out: Float32Array
 ): void {
@@ -233,8 +233,8 @@ export function evalArticulatedArmInto(
     armParam,
     sideSign,
     breath,
-    skirtSway,
-    ribbonSway,
+    armSway1,
+    armSway2,
     pScale,
     scratchArmFrame
   );

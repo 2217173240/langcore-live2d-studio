@@ -56,6 +56,10 @@ export type ParamId =
   | 'ParamSkirtSway'
   | 'ParamRibbonSway'
   | 'ParamTailSway'
+  | 'ParamArmLSway1'
+  | 'ParamArmLSway2'
+  | 'ParamArmRSway1'
+  | 'ParamArmRSway2'
   | 'ParamBustX'
   | 'ParamBustY';
 
@@ -428,6 +432,10 @@ export const PARAM_DEFINITIONS: ParamDefinition[] = [
   { id: 'ParamSkirtSway', label: 'Skirt', labelZh: '裙摆', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
   { id: 'ParamRibbonSway', label: 'Ribbon', labelZh: '飘带与挂饰', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
   { id: 'ParamTailSway', label: 'Tail Sway', labelZh: '尾摆', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
+  { id: 'ParamArmLSway1', label: 'Left Arm Mid', labelZh: '左臂前臂惯性', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
+  { id: 'ParamArmLSway2', label: 'Left Wrist Sway', labelZh: '左腕随动', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
+  { id: 'ParamArmRSway1', label: 'Right Arm Mid', labelZh: '右臂前臂惯性', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
+  { id: 'ParamArmRSway2', label: 'Right Wrist Sway', labelZh: '右腕随动', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
   { id: 'ParamBustX', label: 'Bust Sway', labelZh: '胸部左右摇', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
   { id: 'ParamBustY', label: 'Bust Bounce', labelZh: '胸部上下摇', group: 'physics', min: -1.2, max: 1.2, defaultValue: 0, step: 0.01, readOnlyPhysics: true },
 ];

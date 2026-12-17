@@ -13,6 +13,7 @@ export const PHYSICS_CHAIN_NAMES = [
   'skirt',
   'ribbon',
   'tail',
+  'arm',
 ] as const;
 export type PhysicsChainName = (typeof PHYSICS_CHAIN_NAMES)[number];
 
@@ -102,6 +103,15 @@ export const PHYSICS_CHAIN_SPECS: Readonly<Record<PhysicsChainName, PhysicsChain
       { length: 1.65, reaction: 1.35, damping: 2.3, stiffness: 17, scale: 1.2 },
     ],
     stiffness: 0.78, damping: 0.82, sliders: true,
+  },
+  // Forearm (~1.42 Hz, zeta ~0.40) and wrist/hand (~2.18 Hz, zeta ~0.35) follow-through;
+  // independent of hair stiffness/damping sliders so hair tuning never breaks arm feel.
+  arm: {
+    stages: [
+      { length: 1.0, reaction: 1.0, damping: 7.2, stiffness: 80, scale: 1.0 },
+      { length: 0.8, reaction: 1.2, damping: 9.6, stiffness: 150, scale: 1.0 },
+    ],
+    stiffness: 1, damping: 1, sliders: false,
   },
 };
 

@@ -35,13 +35,13 @@ const CFG = { enabled: true, hairStiffness: 1.0, hairDamping: 0.72, eyeJellyInte
   autoBlink: false, blinkInterval: 3.4, ledPulse: false };
 const CHANNELS = ['ParamHairFront', 'ParamHairSide1', 'ParamHairSide2', 'ParamHairBack1', 'ParamHairBack2', 'ParamAhoge',
   'ParamCatEarBounce', 'ParamEyeJellyX', 'ParamEyeJellyY', 'ParamLashWiggle', 'ParamSkirtSway', 'ParamRibbonSway',
-  'ParamTailSway', 'ParamBustX', 'ParamBustY'];
+  'ParamTailSway', 'ParamArmLSway1', 'ParamArmLSway2', 'ParamArmRSway1', 'ParamArmRSway2', 'ParamBustX', 'ParamBustY'];
 const RATES = [30, 60, 120, 144, 240];
 const REF_HZ = 60, CMP_HZ = 144, LOW_HZ = 30;
 const MIN_AMP = 0.01; // channels whose 60 Hz response is below this are not driven by the probe
 const T0 = 0.5, T = 3.0; // settle at rest, step at T0, record T seconds
 const STEPS = { angleX: { ParamAngleX: 30 }, angleY: { ParamAngleY: 30 }, angleZ: { ParamAngleZ: 30 },
-  bodyX: { ParamBodyAngleX: 10 } };
+  bodyX: { ParamBodyAngleX: 10 }, armL: { ParamArmL: 1 }, armR: { ParamArmR: 1 } };
 const TRACKER_HZ = 30, TRACKER_SEC = 8, TRACKER_SKIP = 2, TRACKER_RATES = [60, 144, 240];
 const DRIVES = {
   bodyAngleX: { ParamBodyAngleX: (t) => 10 * Math.sin(2 * Math.PI * t) },
@@ -49,6 +49,8 @@ const DRIVES = {
     ParamBodyAngleX: (t) => 8 * Math.sin(2 * Math.PI * 0.8 * t - 0.4) },
   bodyPosX: { ParamBodyPosX: (t) => 0.5 * Math.sin(2 * Math.PI * t) },
   bodyAngleY: { ParamBodyAngleY: (t) => 5 * Math.sin(2 * Math.PI * 2 * t) },
+  armWave: { ParamArmL: (t) => 0.8 * Math.sin(2 * Math.PI * 1.1 * t),
+    ParamArmR: (t) => -0.8 * Math.sin(2 * Math.PI * 1.1 * t + 0.5) },
 };
 
 // Step response minus the no-step run, so gravity settling cancels. Rows: [t - T0, ...channels].
@@ -263,4 +265,4 @@ if (args.json) {
   const r = report.reference;
   console.log(`  reference: ${r.breathsPerMin.toFixed(1)} breaths/min, blink ${r.blinkHalfClosedMs?.toFixed(0)} ms half-closed`);
 }
-process.exit(report.pass ? 0 : 1);
+process.exitCode = report.pass ? 0 : 1;
