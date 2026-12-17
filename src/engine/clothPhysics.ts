@@ -266,9 +266,14 @@ export function prepareHangingSleeveFrameInto(
   breath: number,
   timeSec: number,
   pScale: number,
-  frame: HangingSleeveFrame
+  frame: HangingSleeveFrame,
+  elbowRestY?: number
 ): void {
-  const cuffBandH = bounds.h * 0.22;
+  const defaultCuffBandH = bounds.h * 0.22;
+  const cuffBandH =
+    elbowRestY !== undefined && Number.isFinite(elbowRestY)
+      ? Math.min(defaultCuffBandH, Math.max(0, elbowRestY - bounds.y))
+      : defaultCuffBandH;
   const totalArmRot = armAngle + bodyRollAtSh;
   frame.boundsX = bounds.x;
   frame.boundsY = bounds.y;
@@ -316,8 +321,13 @@ export function evalHangingSleeveFromFrameInto(
     return;
   }
 
-  // 2. Gravity counter-rotation: upper sleeve retains slight shoulder angle; lower veil hangs vertical
-  const carryFactor = 0.22 * (1 - 0.78 * hv) * frame.pScale + (1 - frame.pScale);
+  // 2. Gravity counter-rotation: smoothly ease carry from 1.0 at the locked cuff boundary (hv = 0)
+  //    down to the gravity-draped carry curve over hv in [0, 0.12] for C1 tangent continuity.
+  const baseCarry = 0.22 * (1 - 0.78 * hv);
+  const tEase = hv < 0.12 ? hv / 0.12 : 1;
+  const smoothEase = tEase * tEase * (3 - 2 * tEase);
+  const effectiveCarry = 1 + (baseCarry - 1) * smoothEase;
+  const carryFactor = effectiveCarry * frame.pScale + (1 - frame.pScale);
   const drapeAngle = frame.totalArmRot * carryFactor;
   const cosD = Math.cos(drapeAngle);
   const sinD = Math.sin(drapeAngle);
@@ -369,7 +379,8 @@ export function evalHangingSleeveInto(
   breath: number,
   timeSec: number,
   pScale: number,
-  out: Float32Array
+  out: Float32Array,
+  elbowRestY?: number
 ): void {
   prepareHangingSleeveFrameInto(
     bounds,
@@ -386,7 +397,8 @@ export function evalHangingSleeveInto(
     breath,
     timeSec,
     pScale,
-    scratchSleeveFrame
+    scratchSleeveFrame,
+    elbowRestY
   );
   evalHangingSleeveFromFrameInto(bx0, by0, scratchSleeveFrame, out);
 }

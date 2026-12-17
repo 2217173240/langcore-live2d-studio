@@ -161,3 +161,58 @@ test('precomputed HangingSleeveFrame produces bit-identical vertices to evalHang
     }
   }
 });
+
+test('hanging sleeve caps cuff band at elbowRestY and keeps cuff boundary tangent jump < 0.02 rad', () => {
+  // Representative hanging back-sleeve where default 0.22 * h extends below the elbow rest Y
+  const bounds = { x: 250, y: 563.59, w: 220, h: 475.38 };
+  const shX = 506;
+  const shY = 489;
+  const elbowRestY = 639.5; // 75.91px below bounds.y (< 0.22 * 475.38 = 104.58px)
+  const frame = createHangingSleeveFrame();
+
+  const armAngle = 0.28;
+  prepareHangingSleeveFrameInto(
+    bounds, shX, shY, armAngle, 0, shX, shY,
+    0, 0, 1.0, -1, 0, 0, 1.0,
+    frame,
+    elbowRestY
+  );
+
+  // Cuff band must be capped at elbowRestY - bounds.y instead of overshooting past the elbow
+  assert.ok(
+    Math.abs(frame.cuffBandH - (elbowRestY - bounds.y)) < 1e-6,
+    `expected cuffBandH capped at ${(elbowRestY - bounds.y).toFixed(2)}, got ${frame.cuffBandH}`
+  );
+
+  // Measure tangent direction just above and just below the locked cuff boundary
+  const boundaryY = bounds.y + frame.cuffBandH;
+  const bx = 360;
+  const eps = 2.0; // 2 canvas px either side of the cuff boundary
+  const pAbove = new Float32Array(2);
+  const pMid = new Float32Array(2);
+  const pBelow = new Float32Array(2);
+
+  evalHangingSleeveFromFrameInto(bx, boundaryY - eps, frame, pAbove);
+  evalHangingSleeveFromFrameInto(bx, boundaryY, frame, pMid);
+  evalHangingSleeveFromFrameInto(bx, boundaryY + eps, frame, pBelow);
+
+  const angleAbove = Math.atan2(-(pMid[0] - pAbove[0]), pMid[1] - pAbove[1]);
+  const angleBelow = Math.atan2(-(pBelow[0] - pMid[0]), pBelow[1] - pMid[1]);
+  const tangentJump = Math.abs(angleBelow - angleAbove);
+
+  assert.ok(
+    tangentJump < 0.02,
+    `expected tangent jump across cuff boundary < 0.02 rad, got ${tangentJump.toFixed(5)} rad (above=${angleAbove.toFixed(4)}, below=${angleBelow.toFixed(4)})`
+  );
+
+  // Also verify bit-identical parity between evalHangingSleeveInto and frame with elbowRestY
+  const direct = new Float32Array(2);
+  evalHangingSleeveInto(
+    bx, boundaryY + eps, bounds, shX, shY, armAngle, 0, shX, shY,
+    0, 0, 1.0, -1, 0, 0, 1.0,
+    direct,
+    elbowRestY
+  );
+  assert.equal(direct[0], pBelow[0]);
+  assert.equal(direct[1], pBelow[1]);
+});

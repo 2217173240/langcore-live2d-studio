@@ -2524,6 +2524,7 @@ export class Live2DWebGLRenderer {
           p.ParamSkirtSway,
           pScale
         );
+        const elbowRestY = armTopY + Math.max(1, armH) * 0.46;
         prepareHangingSleeveFrameInto(
           b,
           armShX,
@@ -2539,7 +2540,8 @@ export class Live2DWebGLRenderer {
           breath,
           timeSec,
           pScale,
-          this.sleeveFrame
+          this.sleeveFrame,
+          elbowRestY
         );
       } else {
         prepareArticulatedArmFrameInto(
@@ -2805,15 +2807,18 @@ export class Live2DWebGLRenderer {
           const midW = Math.sin(v * Math.PI * 0.85);
           const tipPow = Math.pow(Math.max(0, (v - 0.16) / 0.84), 1.45);
           x +=
-            (p.ParamSkirtSway * 16 * midW + p.ParamRibbonSway * 38 * tipPow + breath * 3.0 * tipPow) *
+            (p.ParamSkirtSway * 16 * midW +
+              p.ParamRibbonSway * 38 * tipPow +
+              (u - 0.5) * 3.0 * breath * tipPow) *
+            pScale *
             (1 + strandLag * 0.25);
-          y -= Math.abs(p.ParamRibbonSway) * 7.5 * tipPow;
+          y -= Math.abs(p.ParamRibbonSway) * 7.5 * tipPow * pScale;
           this.rotate2DInPlace(
             x,
             y,
             rootX,
             rootY,
-            -(p.ParamSkirtSway * 0.03 + p.ParamRibbonSway * 0.05)
+            -(p.ParamSkirtSway * 0.03 + p.ParamRibbonSway * 0.05) * pScale
           );
           this.evalBodyPointInPlace(this.tmpX, this.tmpY, 1.09, true);
           x = this.tmpX;
@@ -2980,7 +2985,6 @@ export class Live2DWebGLRenderer {
           );
           const parallaxX = -0.34 + axParallax * sideSign * 0.08 + part.hashPhase * 0.03;
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, parallaxX, -0.22, 0.045);
-          this.relaxHairInPlace(by0);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -3097,7 +3101,7 @@ export class Live2DWebGLRenderer {
         }
         case PartRole.EAR: {
           const sideSign = isLeftPart ? 1 : -1;
-          x = rootX + (x - rootX) * Math.max(0.62, 1 + axParallax * sideSign * 0.2);
+          x = rootX + (x - rootX) * Math.max(0.62, 1 - axParallax * sideSign * 0.2);
           this.applyHeadTransformInPlace(x, y, -0.32, -0.18, 0.04);
           x = this.tmpX;
           y = this.tmpY;
