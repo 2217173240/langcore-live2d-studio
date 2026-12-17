@@ -9,11 +9,12 @@
 // --compare: A and B clips plus <scenario>.compare.mp4 (A | B | diff heat) and <scenario>.diff.csv.
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { delimiter, join, relative, resolve, isAbsolute } from 'node:path';
+import { delimiter, dirname, join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolvePartFile } from '../packPaths.mjs';
 import { SCENARIOS } from './motion-scenarios.mjs';
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url));
@@ -129,8 +130,6 @@ function killAllSync() {
     if (p.exitCode === null && p.signalCode === null) { try { killTree(p, 'SIGKILL'); } catch {} }
   }
 }
-process.on('exit', killAllSync);
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { killAllSync(); process.exit(130); });
 
 async function waitHttp(url, ms) {
   const t0 = Date.now();
@@ -243,10 +242,99 @@ function vclockSource(fps) {
 })();`;
 }
 
-function ensureDist(repo) {
-  if (existsSync(join(repo, 'dist', 'index.html'))) return;
-  log(`building ${repo} (dist missing)`);
-  execFileSync('npm', ['run', 'build'], { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'], shell: WIN });
+export function resolvePackAssetPaths(repo, pack) {
+  const packId = !pack || pack === 'default' ? 'langcore' : pack;
+  let assetBase = packId === 'langcore' ? './model' : `./characters/${packId}`;
+  let rigFile = 'rig.json';
+  const packJsonPath = join(repo, 'src', 'characters', packId, 'pack.json');
+  if (existsSync(packJsonPath)) {
+    try {
+      const spec = JSON.parse(readFileSync(packJsonPath, 'utf8'));
+      if (typeof spec.assetBase === 'string' && spec.assetBase.trim()) assetBase = spec.assetBase.trim();
+      if (typeof spec.rig === 'string' && spec.rig.trim()) rigFile = spec.rig.trim();
+    } catch {}
+  }
+  const relAssetDir = assetBase.replace(/\\/g, '/').replace(/^(?:\.\/|\/)+/, '').replace(/\/+$/, '');
+  if (!relAssetDir || relAssetDir.split('/').includes('..')) {
+    throw new Error(`unsafe pack assetBase for "${packId}": ${assetBase}`);
+  }
+  return {
+    packId,
+    relAssetDir,
+    rigFile,
+    publicDir: join(repo, 'public', relAssetDir),
+    distDir: join(repo, 'dist', relAssetDir),
+  };
+}
+
+export function computePackHash(rigDir, { rigFile = 'rig.json', rootDir } = {}) {
+  const rigPath = join(rigDir, rigFile);
+  if (!existsSync(rigPath)) return null;
+  const rigBytes = readFileSync(rigPath);
+  const hash = createHash('sha256');
+  hash.update('rig.json\0');
+  hash.update(rigBytes);
+  hash.update('\0');
+  const rig = JSON.parse(rigBytes.toString('utf8'));
+  const files = new Map();
+  for (const part of Array.isArray(rig.parts) ? rig.parts : []) {
+    if (!part?.src) continue;
+    const res = resolvePartFile({ rigFile: rigPath, src: part.src, publicDir: rootDir });
+    if (res.kind === 'local') {
+      const key = relative(rigDir, res.filePath).replaceAll('\\', '/');
+      files.set(key, { missing: false, filePath: res.filePath });
+    } else if (res.kind === 'missing') {
+      files.set(`missing:${res.cleanSrc}`, { missing: true });
+    }
+  }
+  for (const key of [...files.keys()].sort()) {
+    const entry = files.get(key);
+    hash.update(key);
+    hash.update('\0');
+    if (!entry.missing) hash.update(readFileSync(entry.filePath));
+    hash.update('\0');
+  }
+  return hash.digest('hex');
+}
+
+export function isPackRegisteredInDist(repo, pack) {
+  if (!existsSync(join(repo, 'dist', 'index.html'))) return false;
+  const info = resolvePackAssetPaths(repo, pack);
+  if (info.packId === 'langcore') return true;
+  const assetsDir = join(repo, 'dist', 'assets');
+  if (!existsSync(assetsDir)) return false;
+  const escaped = info.relAssetDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const exactAssetRe = new RegExp(`["'](?:\\./|/)?${escaped}["']`);
+  for (const name of readdirSync(assetsDir)) {
+    if (!name.endsWith('.js')) continue;
+    const text = readFileSync(join(assetsDir, name), 'utf8');
+    if (exactAssetRe.test(text)) return true;
+  }
+  return false;
+}
+
+export function syncPackToDist(repo, pack) {
+  const info = resolvePackAssetPaths(repo, pack);
+  if (!existsSync(info.publicDir)) throw new Error(`pack asset directory not found: ${info.publicDir}`);
+  mkdirSync(dirname(info.distDir), { recursive: true });
+  rmSync(info.distDir, { recursive: true, force: true });
+  cpSync(info.publicDir, info.distDir, { recursive: true });
+  const packHash = computePackHash(info.distDir, { rigFile: info.rigFile, rootDir: join(repo, 'dist') });
+  return { ...info, rigPath: join(info.distDir, info.rigFile), packHash };
+}
+
+function ensureDist(repo, pack) {
+  const distExists = existsSync(join(repo, 'dist', 'index.html'));
+  if (!distExists || !isPackRegisteredInDist(repo, pack)) {
+    log(`building ${repo} (${distExists ? `pack "${pack}" not in dist` : 'dist missing'})`);
+    execFileSync('npm', ['run', 'build'], { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'], shell: WIN });
+    const info = resolvePackAssetPaths(repo, pack);
+    const packHash = computePackHash(info.distDir, { rigFile: info.rigFile, rootDir: join(repo, 'dist') });
+    return { ...info, rigPath: join(info.distDir, info.rigFile), packHash };
+  }
+  const synced = syncPackToDist(repo, pack);
+  log(`synced ${synced.relAssetDir} -> dist (packHash=${synced.packHash?.slice(0, 12) ?? 'none'})`);
+  return synced;
 }
 
 function gitHead(repo) {
@@ -255,7 +343,7 @@ function gitHead(repo) {
 
 // One server + one Chrome per repo, reused across scenarios. Fresh page load per scenario.
 async function openSession(repo, args) {
-  ensureDist(repo);
+  const synced = ensureDist(repo, args.pack);
   const port = await freePort();
   const vite = join(repo, 'node_modules', 'vite', 'bin', 'vite.js');
   if (!existsSync(vite)) throw new Error(`vite not installed in ${repo} (run npm ci there)`);
@@ -276,7 +364,7 @@ async function openSession(repo, args) {
     'about:blank'], {});
   const ver = JSON.parse(await waitHttp(`http://127.0.0.1:${dport}/json/version`, 20000));
   log(`chrome ${ver.Browser} pid=${chrome.pid}; vite preview pid=${server.pid} ${base}`);
-  return { repo, base, server, chrome, dport, profile, head: gitHead(repo) };
+  return { repo, base, server, chrome, dport, profile, head: gitHead(repo), packHash: synced.packHash };
 }
 
 async function closeSession(s) {
@@ -375,7 +463,7 @@ async function captureScenario(s, args, name, outDir, label) {
   execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-framerate', String(args.fps), '-i', join(framesDir, 'f%05d.png'),
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', '-movflags', '+faststart', mp4]);
   const meta = {
-    head: s.head, pack: args.pack ?? 'default', scenario: name, fps: args.fps, size: args.size, frames: n,
+    head: s.head, pack: args.pack ?? 'default', packHash: s.packHash, scenario: name, fps: args.fps, size: args.size, frames: n,
     durationSec: duration, warmupSec: args.warmup, url, glInfo,
     drive: duration < sc.duration ? `${sc.script} This clip stops at ${duration} s.` : sc.script,
     driveCheck: { live, lastDrive }, consoleErrors, mp4,
@@ -430,6 +518,8 @@ function compose(args, name, outA, outB, out) {
 }
 
 async function main() {
+  process.on('exit', killAllSync);
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { killAllSync(); process.exit(130); });
   const args = parseArgs(process.argv.slice(2));
   CHROME = findChrome();
   FFMPEG = findFfmpeg();
@@ -463,4 +553,12 @@ async function main() {
   console.log(JSON.stringify({ out: args.out, compare: res, A: outA, B: outB }, null, 2));
 }
 
-main().catch((e) => { console.error(e.stack ?? String(e)); killAllSync(); process.exit(1); });
+function isDirectRun() {
+  if (!process.argv[1]) return false;
+  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url)); }
+}
+
+if (isDirectRun()) {
+  main().catch((e) => { console.error(e.stack ?? String(e)); killAllSync(); process.exit(1); });
+}

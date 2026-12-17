@@ -841,7 +841,9 @@ export function auditRigDirectory(rigDir, opts = {}) {
           [partId],
           `Sclera part "${partId}" has ${pinholeCount} enclosed interior transparent pixel(s) ` +
             `(alpha < ${cfg.scleraAlphaThreshold}) that can punch holes through clipBy iris/highlight layers`,
-          `Fill the enclosed transparent pixels of "${partId}" with opaque sclera color (alpha >= ${cfg.scleraAlphaThreshold}).`,
+          `Regenerate "${partId}" via NB3 so the sclera interior stays opaque with no pinholes (alpha >= ${cfg.scleraAlphaThreshold}): ` +
+            `python3 scripts/nb3-batch-split/batch_split.py <master> --out <dir> --part ${partId} ` +
+            `--prompt "Complete solid opaque sclera with no interior holes; match original shading."`,
           { pinholeCount, alphaMin: cfg.scleraAlphaThreshold },
           { pinholeCount: 0 }
         );
@@ -902,7 +904,9 @@ export function auditRigDirectory(rigDir, opts = {}) {
           `High-overlap similar layer pair "${a.part.id}" <-> "${b.part.id}": ` +
             `${(overlap.overlapRatio * 100).toFixed(1)}% overlap, mean RGB diff ${overlap.meanRgbDiff.toFixed(1)}, ` +
             `luminance correlation ${corrText} (possible unseparated duplicate causing ghosting during sway)`,
-          `Erase the pixels copied from "${upper}" out of "${lower}" and inpaint that region with "${lower}"'s own texture, or delete one part if both are the same element.`,
+          `Regenerate "${lower}" via NB3 with "${upper}" removed (or delete one part if both are the same element): ` +
+            `python3 scripts/nb3-batch-split/batch_split.py <master> --out <dir> --part ${lower} ` +
+            `--prompt "Remove ${upper} completely and paint continuous ${lower} texture underneath."`,
           {
             overlapRatio: Number(overlap.overlapRatio.toFixed(4)),
             largeOverlapRatio: Number(overlap.largeOverlapRatio.toFixed(4)),

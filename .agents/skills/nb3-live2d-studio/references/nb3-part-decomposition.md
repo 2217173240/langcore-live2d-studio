@@ -49,7 +49,7 @@ Use this exact layering hierarchy when rigging an anime character (adapt charact
 2. **Inpaint Under-Layers Generously**:
    - `body_inner` neck must extend upward well into the jawline (`+24px` past chin line) so tilting the head never exposes a gap.
    - `face_base` must have clean skin behind bangs, eyes, brows, and mouth.
-   - `back_hair` must include the hidden interior from crown through both cheeks and behind the jaw down to the nape. Preserve visible silhouette, original length and natural openings outside the hair. The interior belongs to the shadowed underside. Use the following instruction for the first split, manual prompts and every later re-split of that layer.
+   - `back_hair` must cover the hidden interior from crown through both cheeks and jaw to the nape, matching the local nape shadow. Use this canonical prompt for `--part back_hair` whenever coverage or shading fails:
 
 > Imagine the face lifted off. Paint a solid continuous opaque interior behind the entire face and a movement margin around both cheeks. Carry the neighboring nape hair's shadow value, hue and strand direction through the hidden region. On white or silver hair use its local lavender or gray shadow. Keep exposed highlights on the outside. No face-shaped opening, bright crown inside the hair, face outline, skin, duplicated fringe or black disk. Preserve all visible hair and its original length.
 
@@ -101,38 +101,25 @@ Keep the canvas lock block. If the tool still saves a `.jpg`, convert it to PNG 
 
 ### 3.3 Mouth kit and closed eyes (copyable prompts)
 
-The four-pass split stops at `05_nose_mouth` and the open eyes. Use these prompts for the parts it does not produce. They are starting points: check every result against the list at the end of this section.
+The four-pass split stops at `05_nose_mouth` and the open eyes. Pass the prompts below to `python3 scripts/nb3-batch-split/batch_split.py <master> --out <dir> --part <id> --prompt "<prompt>" [--box x,y,w,h] [--ref ref.png]`—it handles square cropping, 1536 upscaling, registration, placement, and `parts_native/` extraction automatically. For new parts not yet in `manifest.json`, copy `bounds` (`x,y,w,h`, not `bbox`) from an adjacent part such as `05_nose_mouth` (or pass `--layer <png>` when using a keyless image tool; `--box` in `--layer` mode is the exact placement rect). Check every result against the list at the end of this section.
 
-**Prepare the reference.** On an `864×1152` canvas a mouth is only about 35 px wide, too small for an image model to draw cleanly. Crop a square around the head from the master, including the neck down to the collar, upscale it to at least 1024×1024 and write down the crop box. Attach that crop to every prompt below. Afterwards scale each result back to the crop size and paste it at the same box on an empty full-size canvas, so that every part shares the master's coordinates. Append the transparent block from §3.1 to each layer prompt. Because the reference is now a square crop, start each prompt with this canvas lock instead of the 3:4 one:
-
-```text
-Canvas lock: keep the exact square framing of the reference image, with the same pixel
-coordinates, scale and empty margins. Do not crop, zoom, rotate or recenter anything.
-```
-
-**If the mouth in the artwork is open,** make a closed-mouth version of the crop first, and use it as the "head crop" in every step below:
+**If the mouth in the artwork is open,** generate a closed-mouth reference first (`--part mouth_closed_ref --box <05_nose_mouth bounds>`) and pass `--ref <dir>/parts_native/mouth_closed_ref.png` to `mouth_closed` / `mouth_pout`:
 
 ```text
-Using the attached head crop as the exact reference, change ONLY the mouth: close it into one
-gentle, relaxed smile line at the same position, with clean skin where the open mouth was.
-Same line art, colors and shading. Keep everything else unchanged.
+Change ONLY the mouth: close it into one gentle, relaxed smile line at the same position, with
+clean skin where the open mouth was. Same line art, colors and shading. Keep everything else unchanged.
 ```
 
-Skip the transparent block for this image too.
-
-**Step 1: draw the open mouth on the face.** Generate one opaque reference first. Taking all four open-mouth layers from the same drawing keeps their outlines aligned.
+**Step 1: draw the open mouth on the face.** Generate one aligned open-mouth reference first (`--part mouth_open_ref --box <05_nose_mouth bounds>`), then pass `--ref <dir>/parts_native/mouth_open_ref.png` to all four Step 2 calls so their outlines stay aligned:
 
 ```text
-Using the attached head crop as the exact reference, change ONLY the mouth: open it in a
-relaxed "ah" shape, about three quarters as tall as it is wide and about as wide as the closed
-mouth, with its upper edge where the closed mouth line was. Show the dark mouth interior, a thin
-band of upper teeth and the tongue. Same line art, colors and shading. Keep the chin, nose, eyes
-and hair unchanged.
+Change ONLY the mouth: open it in a relaxed "ah" shape, about three quarters as tall as it is wide
+and about as wide as the closed mouth, with its upper edge where the closed mouth line was. Show the
+dark mouth interior, a thin band of upper teeth and the tongue. Same line art, colors and shading.
+Keep the chin, nose, eyes and hair unchanged.
 ```
 
-Skip the transparent block here. Attach the result as the reference for the four layers in step 2.
-
-**Step 2: separate the open mouth.** One call per layer:
+**Step 2: separate the open mouth.** One `--part` call per layer with `--box <05_nose_mouth bounds> --ref <dir>/parts_native/mouth_open_ref.png`:
 
 | Part ID | Prompt |
 |---|---|
@@ -143,7 +130,7 @@ Skip the transparent block here. Attach the result as the reference for the four
 
 `mouth_teeth` and `mouth_tongue` need `"clipBy": "mouth_cavity"` in `rig.json`. The cavity hides whatever extends past it, which is why those two layers may be larger than the opening and the cavity may not have holes.
 
-**Step 3: the other mouths.** Go back to the original head crop as the reference:
+**Step 3: the other mouths.** Omit `--ref` (or pass `--ref` from the closed-mouth ref if the master mouth was open):
 
 | Part ID | Prompt |
 |---|---|
@@ -152,13 +139,13 @@ Skip the transparent block here. Attach the result as the reference for the four
 
 If `05_nose_mouth` is already clean and its mouth is closed, do not regenerate it. Erase the mouth to get `nose`, and erase the nose to get `mouth_closed`.
 
-**Step 4: closed eyes.** One call per eye. `_R` is the character's right eye, on the **viewer's left**:
+**Step 4: closed eyes.** One `--part` call per eye (`--box` from `06_eye_R_sclera` / `06_eye_L_sclera` `bounds`). `_R` is the character's right eye, on the **viewer's left**:
 
 ```text
-Using the attached head crop as the exact reference, draw ONLY the closed eye on the viewer's
-left: the upper lashes lowered into one gentle curve where the two lids meet, near the middle
-height of the open eye and slightly wider than the eye white, with the same lash color, thickness
-and outer lash tips as the open eye. No eye white, no iris, no highlight, no eyebrow and no skin.
+Draw ONLY the closed eye on the viewer's left: the upper lashes lowered into one gentle curve where
+the two lids meet, near the middle height of the open eye and slightly wider than the eye white,
+with the same lash color, thickness and outer lash tips as the open eye. No eye white, no iris, no
+highlight, no eyebrow and no skin.
 ```
 
 Save it as `eye_R_closed`. Repeat with "viewer's right" for `eye_L_closed`. The same layer is used for blinks and for smiling eyes, so choose a curve that suits both. Mirror one side only when the character's eyes really are symmetrical.
