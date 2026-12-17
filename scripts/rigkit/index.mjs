@@ -255,6 +255,181 @@ export function detectFakeCheckerboard(src) {
   );
 }
 
+function computeEdgeDistanceMap(rgba, width, height, edgeRing, transparentThreshold) {
+  const NPX = width * height;
+  const dist = new Uint8Array(NPX).fill(255);
+  let frontier = [];
+  for (let p = 0; p < NPX; p++) {
+    if (rgba[p * 4 + 3] <= transparentThreshold) {
+      dist[p] = 0;
+      frontier.push(p);
+    }
+  }
+  for (let d = 1; d <= edgeRing && frontier.length; d++) {
+    const next = [];
+    for (const p of frontier) {
+      const x = p % width;
+      const y = (p - x) / width;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= height) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= width) continue;
+          const q = yy * width + xx;
+          if (dist[q] === 255) {
+            dist[q] = d;
+            next.push(q);
+          }
+        }
+      }
+    }
+    frontier = next;
+  }
+  return dist;
+}
+
+/**
+ * Generalized edge color decontamination (foreground color estimation + matte unmixing).
+ *
+ * Estimates the local interior foreground color `F` from nearby opaque interior pixels, projects
+ * each edge pixel `C` onto the `keyRgb -> F` segment, and removes key-color bleed (e.g. white-matte
+ * halos `[255, 255, 255]` around dark contours or chroma-key JPEG fringes `[0, 255, 0]`).
+ *
+ * By default (`updateAlpha: false`, `maxAlpha: 250`), only semi-transparent edge pixels within
+ * `edgeRing` of transparent pixels have their straight RGB unmixed, leaving interior opaque pixels
+ * bit-for-bit untouched. Pass `updateAlpha: true` and `maxAlpha: 255` for opaque chroma-key fringes.
+ */
+export function decontaminateEdges(
+  rgba,
+  width,
+  height,
+  {
+    keyRgb = [255, 255, 255],
+    edgeRing = 3,
+    fgRadius = edgeRing + 2,
+    transparentThreshold = 4,
+    minAlpha = 1,
+    maxAlpha = 250,
+    interiorAlpha = 250,
+    minKeyDist = 60,
+    maxProjection = 0.97,
+    residualRatio = 0.35,
+    residualBias = 12,
+    minUnmixDenom = 0.35,
+    updateAlpha = false,
+    inPlace = true,
+    dist: precomputedDist = null,
+  } = {}
+) {
+  const NPX = width * height;
+  if (!rgba || rgba.length < NPX * 4) {
+    throw new Error(`decontaminateEdges: expected rgba buffer of at least ${NPX * 4} bytes`);
+  }
+  const out = inPlace ? rgba : new Uint8Array(rgba);
+  const dist =
+    precomputedDist ?? computeEdgeDistanceMap(out, width, height, edgeRing, transparentThreshold);
+  const kR = keyRgb[0];
+  const kG = keyRgb[1];
+  const kB = keyRgb[2];
+  const minKeyDistSq = minKeyDist * minKeyDist;
+
+  for (let p = 0; p < NPX; p++) {
+    const d = dist[p];
+    if (d === 0 || d > edgeRing) continue;
+    const i = p * 4;
+    let a = out[i + 3];
+    if (a < minAlpha || a > maxAlpha) continue;
+    let r = out[i];
+    let g = out[i + 1];
+    let b = out[i + 2];
+
+    const x = p % width;
+    const y = (p - x) / width;
+    let fr = 0, fg = 0, fb = 0, fn = 0;
+    let fbR = 0, fbG = 0, fbB = 0, fbN = 0;
+
+    for (let dy = -fgRadius; dy <= fgRadius; dy++) {
+      const yy = y + dy;
+      if (yy < 0 || yy >= height) continue;
+      for (let dx = -fgRadius; dx <= fgRadius; dx++) {
+        const xx = x + dx;
+        if (xx < 0 || xx >= width) continue;
+        const q = yy * width + xx;
+        const qa = out[q * 4 + 3];
+        if (qa < interiorAlpha) continue;
+        if (dist[q] === 255) {
+          fr += out[q * 4];
+          fg += out[q * 4 + 1];
+          fb += out[q * 4 + 2];
+          fn++;
+        } else if (!updateAlpha && dist[q] > d) {
+          fbR += out[q * 4];
+          fbG += out[q * 4 + 1];
+          fbB += out[q * 4 + 2];
+          fbN++;
+        }
+      }
+    }
+
+    if (fn === 0 && fbN > 0) {
+      fr = fbR;
+      fg = fbG;
+      fb = fbB;
+      fn = fbN;
+    }
+    if (!fn) continue;
+
+    fr /= fn;
+    fg /= fn;
+    fb /= fn;
+    const vr = fr - kR;
+    const vg = fg - kG;
+    const vb = fb - kB;
+    const len2 = vr * vr + vg * vg + vb * vb;
+    if (len2 <= minKeyDistSq) continue;
+
+    const cr = r - kR;
+    const cg = g - kG;
+    const cb = b - kB;
+    const t = (cr * vr + cg * vg + cb * vb) / len2;
+    const er = cr - t * vr;
+    const eg = cg - t * vg;
+    const eb = cb - t * vb;
+    const residual = Math.sqrt(er * er + eg * eg + eb * eb);
+
+    // Only trust the projection when C really lies near the K->F segment.
+    if (t >= maxProjection || residual >= residualRatio * Math.sqrt(len2) + residualBias) {
+      continue;
+    }
+
+    const af = clamp(t, 0, 1);
+    if (updateAlpha) {
+      const na = Math.round(255 * af);
+      if (na < a) {
+        a = na;
+        if (af > 0.02) {
+          r = clamp(Math.round((r - (1 - af) * kR) / af), 0, 255);
+          g = clamp(Math.round((g - (1 - af) * kG) / af), 0, 255);
+          b = clamp(Math.round((b - (1 - af) * kB) / af), 0, 255);
+        }
+      }
+    } else {
+      const denom = Math.max(af, minUnmixDenom);
+      r = clamp(Math.round(fr + er / denom), 0, 255);
+      g = clamp(Math.round(fg + eg / denom), 0, 255);
+      b = clamp(Math.round(fb + eb / denom), 0, 255);
+    }
+
+    out[i] = r;
+    out[i + 1] = g;
+    out[i + 2] = b;
+    out[i + 3] = a;
+  }
+
+  return out;
+}
+
 /**
  * Pure Chroma-Green Key (#00FF00) with smooth anti-aliased alpha, green despill, and
  * edge decontamination for JPEG 4:2:0 sheets.
@@ -343,74 +518,32 @@ export function chromaKeyGreen(src) {
   const kG = keyN ? keyG / keyN : 255;
   const kB = keyN ? keyB / keyN : 0;
   const DESPILL_KEEP = [0, 0.25, 0.5, 0.75];
-  const FG_RADIUS = EDGE_RING + 2;
+
+  decontaminateEdges(out.data, W, H, {
+    keyRgb: [kR, kG, kB],
+    edgeRing: 2,
+    fgRadius: EDGE_RING + 2,
+    minAlpha: 1,
+    maxAlpha: 255,
+    interiorAlpha: 255,
+    updateAlpha: true,
+    inPlace: true,
+    dist,
+  });
 
   for (let p = 0; p < NPX; p++) {
     const d = dist[p];
     if (d === 0 || d > EDGE_RING) continue;
     const i = p * 4;
-    let a = out.data[i + 3];
-    if (a === 0) continue;
-    let r = out.data[i];
+    if (out.data[i + 3] === 0) continue;
+    const r = out.data[i];
     let g = out.data[i + 1];
-    let b = out.data[i + 2];
-
-    // JPEG fringe: the edge pixel is a mix of the local foreground F and the key K.
-    // Estimate F from untouched pixels further inside, project C onto the K→F line to get
-    // the green share, and turn that share into transparency. This catches mixes the
-    // greenness test misses, such as blue lineart + green = dark teal (g < b).
-    if (d <= 2) {
-      const x = p % W;
-      const y = (p - x) / W;
-      let fr = 0, fg = 0, fb = 0, fn = 0;
-      for (let dy = -FG_RADIUS; dy <= FG_RADIUS; dy++) {
-        const yy = y + dy;
-        if (yy < 0 || yy >= H) continue;
-        for (let dx = -FG_RADIUS; dx <= FG_RADIUS; dx++) {
-          const xx = x + dx;
-          if (xx < 0 || xx >= W) continue;
-          const q = yy * W + xx;
-          if (dist[q] !== 255 || out.data[q * 4 + 3] !== 255) continue;
-          fr += out.data[q * 4];
-          fg += out.data[q * 4 + 1];
-          fb += out.data[q * 4 + 2];
-          fn++;
-        }
-      }
-      if (fn) {
-        fr /= fn; fg /= fn; fb /= fn;
-        const vr = fr - kR, vg = fg - kG, vb = fb - kB;
-        const len2 = vr * vr + vg * vg + vb * vb;
-        if (len2 > 60 * 60) {
-          const cr = r - kR, cg = g - kG, cb = b - kB;
-          const t = (cr * vr + cg * vg + cb * vb) / len2;
-          const er = cr - t * vr, eg = cg - t * vg, eb = cb - t * vb;
-          const residual = Math.sqrt(er * er + eg * eg + eb * eb);
-          // Only trust the projection when C really lies near the K→F line.
-          if (t < 0.97 && residual < 0.35 * Math.sqrt(len2) + 12) {
-            const af = clamp(t, 0, 1);
-            const na = Math.round(255 * af);
-            if (na < a) {
-              a = na;
-              if (af > 0.02) {
-                r = clamp(Math.round((r - (1 - af) * kR) / af), 0, 255);
-                g = clamp(Math.round((g - (1 - af) * kG) / af), 0, 255);
-                b = clamp(Math.round((b - (1 - af) * kB) / af), 0, 255);
-              }
-            }
-          }
-        }
-      }
-    }
-
+    const b = out.data[i + 2];
     const maxRB = r > b ? r : b;
     if (g > maxRB + 4) {
       g = Math.round(maxRB + (g - maxRB) * DESPILL_KEEP[d]);
+      out.data[i + 1] = g;
     }
-    out.data[i] = r;
-    out.data[i + 1] = g;
-    out.data[i + 2] = b;
-    out.data[i + 3] = a;
   }
   return out;
 }
