@@ -7,7 +7,7 @@ import type {
   RigCapabilities,
 } from './types';
 import { normalizeManifestPartOpacity } from '../engine/eyeLayerOpacity.ts';
-import { isHead9AxisEligiblePart, isTailPartId } from '../engine/partRole.ts';
+import { PartRole, classifyPartRole, isHead9AxisEligiblePart, isTailPartId } from '../engine/partRole.ts';
 import {
   HEAD_9_AXIS_GROUP_IDS,
   HEAD_9_AXIS_POSE_KEYS,
@@ -884,7 +884,14 @@ export function parseRigManifest(
       }
       const part = asString(grip.part, `parts[${idx}].grip.part`);
       const at = asPair(grip.at, `parts[${idx}].grip.at`);
-      if (part === id || Math.hypot(at[0] - pivotPx[0], at[1] - pivotPx[1]) < 1e-3) {
+      const isPendant =
+        classifyPartRole({
+          id,
+          group: groupRaw,
+          attach: typeof entry.attach === 'string' ? (entry.attach as PropAttachAnchor) : undefined,
+          grip: { part, at },
+        }).role === PartRole.PENDANT;
+      if (part === id || (!isPendant && Math.hypot(at[0] - pivotPx[0], at[1] - pivotPx[1]) < 1e-3)) {
         throw new Error(`Invalid grip on part "${id}": target and anchor must be distinct from the part and pivot`);
       }
       meta.grip = { part, at };

@@ -33,7 +33,14 @@ import {
   CROWN_DEPTH_X, CROWN_DEPTH_Y, CROWN_PERSPECTIVE,
   hairRootWeight,
 } from './hairRoots';
-import { applyGripOffsetInPlace, gripAxisBreaks, sampleGridInto, type GripGridMesh } from './gripBinding';
+import {
+  applyGripOffsetInPlace,
+  applyRigidGripOffsetInPlace,
+  evalPendantSwingAngle,
+  gripAxisBreaks,
+  sampleGridInto,
+  type GripGridMesh,
+} from './gripBinding';
 import {
   deformExpressionLidPoint,
   deformExpressionMouthPoint,
@@ -79,6 +86,7 @@ import {
   PartRole,
   classifyPartRole,
   isHead9AxisEligiblePart,
+  isHeadAttachedRole,
 } from './partRole';
 import {
   HEAD_9_AXIS_GROUP_IDS,
@@ -198,6 +206,7 @@ interface LoadedPart {
   isSkirtRibbon: boolean;
   isBackLayer: boolean;
   isHangingSleeve: boolean;
+  pendantTargetIsHead: boolean;
   hashPhase: number; // [-1, 1] deterministic phase offset for multi-strand hair/panels
   rootX: number; // Resolved canvas-pixel pivot X
   rootY: number; // Resolved canvas-pixel pivot Y
@@ -1064,6 +1073,7 @@ export class Live2DWebGLRenderer {
           isSkirtRibbon: meta.id.startsWith('skirt_ribbon_'),
           isBackLayer: meta.id.endsWith('_back'),
           isHangingSleeve: meta.id.startsWith('sleeve_') && meta.id.endsWith('_back'),
+          pendantTargetIsHead: false,
           hashPhase: classified.isExactId ? 0 : hashIdToPhase(meta.id),
           rootX,
           rootY,
@@ -1181,6 +1191,17 @@ export class Live2DWebGLRenderer {
     const mouthTongueOutParts = newParts.filter((p) => p.role === PartRole.MOUTH_TONGUE_OUT);
     const mouthPoutParts = newParts.filter((p) => p.role === PartRole.MOUTH_POUT);
     const gripParts = sortGrippedPartsTopologically(newParts, newPartMap);
+    for (let i = 0; i < newParts.length; i++) {
+      const part = newParts[i];
+      if (part.role !== PartRole.PENDANT || !part.meta.grip) continue;
+      let ancestor = newPartMap.get(part.meta.grip.part);
+      let hops = 0;
+      while (ancestor && ancestor.role === PartRole.PENDANT && ancestor.meta.grip && hops < newParts.length) {
+        ancestor = newPartMap.get(ancestor.meta.grip.part);
+        hops++;
+      }
+      part.pendantTargetIsHead = ancestor ? isHeadAttachedRole(ancestor.role) : false;
+    }
     const hasIndependentPupilsL = newParts.some(
       (p) => p.role === PartRole.EYE_PUPIL && p.sideSign > 0
     );
@@ -2194,16 +2215,24 @@ export class Live2DWebGLRenderer {
       const [gx, gy] = grip.at;
       sampleGridInto(target.grid, gx, gy, this.gripTarget);
       sampleGridInto(part.grid, gx, gy, this.gripSelf);
-      applyGripOffsetInPlace(
-        part.deformedPositions,
-        part.basePositions,
-        part.rootX,
-        part.rootY,
-        gx,
-        gy,
-        this.gripTarget[0] - this.gripSelf[0],
-        this.gripTarget[1] - this.gripSelf[1]
-      );
+      if (part.role === PartRole.PENDANT) {
+        applyRigidGripOffsetInPlace(
+          part.deformedPositions,
+          this.gripTarget[0] - this.gripSelf[0],
+          this.gripTarget[1] - this.gripSelf[1]
+        );
+      } else {
+        applyGripOffsetInPlace(
+          part.deformedPositions,
+          part.basePositions,
+          part.rootX,
+          part.rootY,
+          gx,
+          gy,
+          this.gripTarget[0] - this.gripSelf[0],
+          this.gripTarget[1] - this.gripSelf[1]
+        );
+      }
       part.bufferDirty = true;
     }
   }
@@ -2474,6 +2503,8 @@ export class Live2DWebGLRenderer {
     let partScaleY = 1;
     let partShiftX = 0;
     let partShiftY = 0;
+    let partPivotX = rootX;
+    let partPivotY = rootY;
     if (role === PartRole.ARM_LIMB) {
       const armParam = isLeftArm ? p.ParamArmL : p.ParamArmR;
       const armSideSign = isLeftArm ? 1 : -1;
@@ -2569,6 +2600,17 @@ export class Live2DWebGLRenderer {
       partRotSin = Math.sin(tilt);
       partShiftX = drift + this.fAx * 0.26;
       partShiftY = bob + this.fAy * 0.16;
+    } else if (role === PartRole.PENDANT) {
+      const delta = part.pendantTargetIsHead
+        ? p.ParamHairSide2 - p.ParamHairSide1
+        : p.ParamRibbonSway - p.ParamSkirtSway;
+      const theta = evalPendantSwingAngle(delta, pScale);
+      partRotCos = Math.cos(theta);
+      partRotSin = Math.sin(theta);
+      if (part.meta.grip) {
+        partPivotX = part.meta.grip.at[0];
+        partPivotY = part.meta.grip.at[1];
+      }
     }
 
     for (let i = 0; i < base.length; i += 2) {
@@ -3621,6 +3663,16 @@ export class Live2DWebGLRenderer {
           this.rotate2DCosSinInPlace(x, y, rootX, rootY, partRotCos, partRotSin);
           x = this.tmpX + partShiftX;
           y = this.tmpY + partShiftY;
+          break;
+        }
+        case PartRole.PENDANT: {
+          // Gravity-plumb rigid pendulum rotated in rest space around `grip.at`;
+          // `applyGripBindings` then rigidly translates it onto the target's live attachment point.
+          if (partRotSin !== 0 || partRotCos !== 1) {
+            this.rotate2DCosSinInPlace(x, y, partPivotX, partPivotY, partRotCos, partRotSin);
+            x = this.tmpX;
+            y = this.tmpY;
+          }
           break;
         }
         case PartRole.FALLBACK_HEAD: {

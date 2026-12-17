@@ -116,3 +116,71 @@ export function applyGripOffsetInPlace(
     deformed[i + 1] += dy * w;
   }
 }
+
+/**
+ * Rigidly translates every deformed vertex by `(dx, dy)` with uniform weight 1.0, decoupled from
+ * `gripWeight` gradient binding. Used by gravity-plumb `PartRole.PENDANT` parts so rotating in
+ * rest space around `grip.at` and then translating rigidly equals rotating around the live
+ * attachment point with zero stretch and zero gap.
+ */
+export function applyRigidGripOffsetInPlace(
+  deformed: Float32Array,
+  dx: number,
+  dy: number
+): void {
+  if (dx === 0 && dy === 0) return;
+  for (let i = 0; i < deformed.length; i += 2) {
+    deformed[i] += dx;
+    deformed[i + 1] += dy;
+  }
+}
+
+/**
+ * Pure non-mutating rigid grip translation (constant weight 1.0 across all vertices).
+ */
+export function evalRigidGripOffset(
+  deformed: Readonly<Float32Array>,
+  dx: number,
+  dy: number
+): Float32Array {
+  const out = new Float32Array(deformed);
+  applyRigidGripOffsetInPlace(out, dx, dy);
+  return out;
+}
+
+/**
+ * Evaluates the per-part world-space pendulum swing angle `theta` (radians, clamped to [-0.35, 0.35])
+ * for a `PartRole.PENDANT` part from its target chain's dynamic lag delta.
+ * Strictly returns 0 when `delta === 0` or `physicsScale === 0`.
+ */
+export function evalPendantSwingAngle(delta: number, physicsScale: number): number {
+  if (delta === 0 || physicsScale === 0) return 0;
+  const theta = -0.3 * physicsScale * delta;
+  return theta < -0.35 ? -0.35 : theta > 0.35 ? 0.35 : theta;
+}
+
+/**
+ * Rotates a pendant mesh rigidly in rest space around `(pivotX, pivotY)` by `theta` radians
+ * without applying any head or body roll, preserving world-plumb orientation.
+ * Copies `base` bit-for-bit when `theta === 0`.
+ */
+export function deformPendantRestInPlace(
+  base: Readonly<Float32Array>,
+  deformed: Float32Array,
+  pivotX: number,
+  pivotY: number,
+  theta: number
+): void {
+  if (theta === 0) {
+    deformed.set(base);
+    return;
+  }
+  const cosT = Math.cos(theta);
+  const sinT = Math.sin(theta);
+  for (let i = 0; i < base.length; i += 2) {
+    const rx = base[i] - pivotX;
+    const ry = base[i + 1] - pivotY;
+    deformed[i] = pivotX + rx * cosT - ry * sinT;
+    deformed[i + 1] = pivotY + rx * sinT + ry * cosT;
+  }
+}
