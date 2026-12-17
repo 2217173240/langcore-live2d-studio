@@ -38,6 +38,7 @@ import {
   applyRigidGripOffsetInPlace,
   evalPendantSwingAngle,
   gripAxisBreaks,
+  resolveGripOrder,
   sampleGridInto,
   type GripGridMesh,
 } from './gripBinding';
@@ -269,37 +270,6 @@ interface CachedRigEntry {
   hasIndependentPupilsL: boolean;
   hasIndependentPupilsR: boolean;
   anchors: UnifiedRigAnchors;
-}
-
-/**
- * Orders gripped parts topologically (target before dependent) so acyclic multi-hop chains
- * `A -> B -> C` evaluate `B` against `A` before `C` samples `B`'s post-grip live mesh.
- */
-function sortGrippedPartsTopologically(
-  parts: readonly LoadedPart[],
-  partMap: ReadonlyMap<string, LoadedPart>
-): LoadedPart[] {
-  const ordered: LoadedPart[] = [];
-  const state = new Map<string, 1 | 2>();
-  const visit = (part: LoadedPart): void => {
-    const id = part.meta.id;
-    if (state.get(id) !== undefined) return;
-    state.set(id, 1);
-    const targetId = part.meta.grip?.part;
-    if (targetId) {
-      const target = partMap.get(targetId);
-      if (target?.meta.grip) {
-        visit(target);
-      }
-    }
-    state.set(id, 2);
-    ordered.push(part);
-  };
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-    if (part.meta.grip) visit(part);
-  }
-  return ordered;
 }
 
 function getLoadedPartBaseZ(part: LoadedPart): number {
@@ -857,6 +827,11 @@ export class Live2DWebGLRenderer {
     }
 
     const sorted = [...manifest.parts].sort((a, b) => a.zIndex - b.zIndex);
+    const orderedGripIndices = sorted.some((p) => p.grip !== undefined)
+      ? resolveGripOrder(
+          sorted.map((meta, index) => ({ id: meta.id, grip: meta.grip, index }))
+        ).map((node) => node.index)
+      : [];
     const images = await Promise.all(sorted.map((p) => loadImage(p.src)));
     // A newer selection can still be fetching its manifest. In that window
     // loadVersion alone cannot tell that this image batch was cancelled.
@@ -1190,7 +1165,7 @@ export class Live2DWebGLRenderer {
     );
     const mouthTongueOutParts = newParts.filter((p) => p.role === PartRole.MOUTH_TONGUE_OUT);
     const mouthPoutParts = newParts.filter((p) => p.role === PartRole.MOUTH_POUT);
-    const gripParts = sortGrippedPartsTopologically(newParts, newPartMap);
+    const gripParts = orderedGripIndices.map((idx) => newParts[idx]);
     for (let i = 0; i < newParts.length; i++) {
       const part = newParts[i];
       if (part.role !== PartRole.PENDANT || !part.meta.grip) continue;
@@ -2375,7 +2350,7 @@ export class Live2DWebGLRenderer {
     } else if (role === PartRole.CAT_EAR) {
       const hasPairedGlow = Boolean(this.partMap.get(`${part.meta.id}_glow`)?.isGlowOverlay);
       ledGlow =
-        part.meta.glowOverlay === false || hasPairedGlow
+        part.meta.ledGlow === false || hasPairedGlow
           ? 0
           : Math.max(0, (p.ParamCatEarGlow - 0.45) * 0.95);
     }

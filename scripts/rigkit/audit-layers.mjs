@@ -411,7 +411,7 @@ export function auditRigDirectory(rigDir, opts = {}) {
     if (
       partId.startsWith('prop_') &&
       partId.includes('hat') &&
-      !/(?:^|_)hat(?:$|_)/.test(partId) &&
+      !/(?:^|[_-])hat(?:[_-]|\d|$)/.test(partId) &&
       !part.attach
     ) {
       warnings.push({
@@ -431,9 +431,9 @@ export function auditRigDirectory(rigDir, opts = {}) {
       });
     }
 
-    if (partId.startsWith('cat_ear') && part.glowOverlay === undefined) {
+    if (partId.startsWith('cat_ear') && part.glowOverlay !== true && part.ledGlow !== false) {
       notes.push(
-        `Part "${partId}" omits glowOverlay and will trigger procedural cat-ear LED glow unless glowOverlay: false or head_fin_* ID is used.`
+        `Part "${partId}" will trigger procedural cat-ear LED glow unless ledGlow: false or a head_fin_* ID is used.`
       );
     }
 

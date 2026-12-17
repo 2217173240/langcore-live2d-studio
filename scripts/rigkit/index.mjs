@@ -674,6 +674,7 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
     zShiftByAngleX,
     glowOverlay,
     glowPhase,
+    ledGlow,
   }) {
     let bounds;
     let sanitySheet = null;
@@ -730,6 +731,7 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
     if (zShiftByAngleX !== undefined) meta.zShiftByAngleX = zShiftByAngleX;
     if (glowOverlay !== undefined) meta.glowOverlay = glowOverlay;
     if (glowPhase !== undefined) meta.glowPhase = glowPhase;
+    if (ledGlow === false) meta.ledGlow = false;
 
     partsMeta.push(meta);
     if (includeInSanity && visible && opacity > 0) {

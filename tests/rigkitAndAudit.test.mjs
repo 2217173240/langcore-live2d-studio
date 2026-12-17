@@ -238,6 +238,7 @@ test('createAtomicPackWriter preserves native resolution, logical bounds, and de
       zShiftByAngleX,
       glowOverlay: true,
       glowPhase: 1.5,
+      ledGlow: false,
     });
 
     // Legacy full-canvas part without declarative extras keeps minimal schema
@@ -296,6 +297,7 @@ test('createAtomicPackWriter preserves native resolution, logical bounds, and de
     assert.deepEqual(irisMeta.zShiftByAngleX, zShiftByAngleX);
     assert.equal(irisMeta.glowOverlay, true);
     assert.equal(irisMeta.glowPhase, 1.5);
+    assert.equal(irisMeta.ledGlow, false);
 
     // Written PNG stays at full 128x96 native resolution
     const writtenIris = PNG.sync.read(fs.readFileSync(path.join(targetDir, 'parts', 'eye_L_iris.png')));
@@ -310,6 +312,7 @@ test('createAtomicPackWriter preserves native resolution, logical bounds, and de
     assert.equal('overBangs' in ribbonMeta, false);
     assert.equal('hairMode' in ribbonMeta, false);
     assert.equal('glowOverlay' in ribbonMeta, false);
+    assert.equal('ledGlow' in ribbonMeta, false);
 
     // autoCropNative + cleanDust removed corner dust and mapped bounds proportionally
     const tuftMeta = rig.parts.find((p) => p.id === 'hair_tuft_L');
@@ -532,7 +535,7 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
     assert.equal(pinhole.details.pinholeCount, 9);
 
     assert.ok(
-      result.notes.some((n) => n.includes('cat_ear_L') && n.includes('glowOverlay')),
+      result.notes.some((n) => n.includes('cat_ear_L') && n.includes('ledGlow')),
       'expected cat_ear_L procedural glow note'
     );
 

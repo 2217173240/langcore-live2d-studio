@@ -2,11 +2,12 @@ import type { Live2DPartMeta, PartRect } from '../types/live2d';
 import type {
   CharacterId,
   ParsedRigManifest,
-  PropAttachAnchor,
+  PartAttachAnchor,
   RigBustConfig,
   RigCapabilities,
 } from './types';
 import { normalizeManifestPartOpacity } from '../engine/eyeLayerOpacity.ts';
+import { resolveGripOrder } from '../engine/gripBinding.ts';
 import { PartRole, classifyPartRole, isHead9AxisEligiblePart, isTailPartId } from '../engine/partRole.ts';
 import {
   HEAD_9_AXIS_GROUP_IDS,
@@ -56,9 +57,10 @@ function toCanvasPixels(pair: [number, number], width: number, height: number): 
 }
 
 const VALID_GROUPS = new Set<Live2DPartMeta['group']>(['hair', 'head', 'face', 'accessory', 'body']);
-const VALID_PART_ATTACH = new Set<PropAttachAnchor>([
+const VALID_PART_ATTACH = new Set<PartAttachAnchor>([
   'head',
   'head_float',
+  'hand',
   'shoulder_L',
   'shoulder_R',
   'hand_L',
@@ -512,9 +514,9 @@ export function deriveRigCapabilities(
 
   for (const p of parts) {
     const id = p.id;
-    if (id.startsWith('cat_ear')) {
-      catEars = true;
-      if (p.glowOverlay !== false) hasEmissiveCatEar = true;
+    if (id.startsWith('cat_ear')) catEars = true;
+    if (p.ledGlow !== false && !p.glowOverlay && classifyPartRole(p).role === PartRole.CAT_EAR) {
+      hasEmissiveCatEar = true;
     }
     if (isTailPartId(id)) tail = true;
     if (id.startsWith('head_fin')) headFins = true;
@@ -888,7 +890,7 @@ export function parseRigManifest(
         classifyPartRole({
           id,
           group: groupRaw,
-          attach: typeof entry.attach === 'string' ? (entry.attach as PropAttachAnchor) : undefined,
+          attach: typeof entry.attach === 'string' ? (entry.attach as PartAttachAnchor) : undefined,
           grip: { part, at },
         }).role === PartRole.PENDANT;
       if (part === id || (!isPendant && Math.hypot(at[0] - pivotPx[0], at[1] - pivotPx[1]) < 1e-3)) {
@@ -910,10 +912,10 @@ export function parseRigManifest(
       meta.physicsScale = physicsScale;
     }
     if (entry.attach !== undefined) {
-      if (typeof entry.attach !== 'string' || !VALID_PART_ATTACH.has(entry.attach as PropAttachAnchor)) {
+      if (typeof entry.attach !== 'string' || !VALID_PART_ATTACH.has(entry.attach as PartAttachAnchor)) {
         throw new Error(`Invalid attach "${String(entry.attach)}" on part "${id}"`);
       }
-      meta.attach = entry.attach as PropAttachAnchor;
+      meta.attach = entry.attach as PartAttachAnchor;
     }
     if (entry.overBangs !== undefined) {
       if (typeof entry.overBangs !== 'boolean') {
@@ -927,60 +929,45 @@ export function parseRigManifest(
       if (typeof entry.glowOverlay !== 'boolean') {
         throw new Error(`Invalid glowOverlay on part "${id}": expected boolean`);
       }
-      meta.glowOverlay = entry.glowOverlay;
+      if (entry.glowOverlay) {
+        meta.glowOverlay = true;
+      }
     }
     if (entry.glowPhase !== undefined) {
       const glowPhase = asNumber(entry.glowPhase, `parts[${idx}].glowPhase`);
       meta.glowPhase = glowPhase;
     }
+    if (entry.ledGlow !== undefined) {
+      if (typeof entry.ledGlow !== 'boolean') {
+        throw new Error(`Invalid ledGlow on part "${id}": expected boolean`);
+      }
+      if (entry.ledGlow === false) {
+        meta.ledGlow = false;
+      }
+    }
     return meta;
   });
 
-  // Grip targets may come after the source part, so check them after all parts are read.
-  const partsById = new Map<string, Live2DPartMeta[]>();
-  for (const p of parts) {
-    const bucket = partsById.get(p.id);
-    if (bucket) bucket.push(p);
-    else partsById.set(p.id, [p]);
-  }
-  for (const source of parts) {
-    const { grip } = source;
-    if (!grip) continue;
-    const targets = partsById.get(grip.part);
-    if (!targets || targets.length !== 1) {
-      throw new Error(`Invalid grip on "${source.id}": expected one unique target "${grip.part}"`);
+  // Grip targets may come after the source part or form multi-hop chains, so validate the DAG after all parts are read.
+  const gripOrderedParts = resolveGripOrder(parts);
+  if (gripOrderedParts.length > 0) {
+    const partById = new Map<string, Live2DPartMeta>();
+    for (const part of parts) {
+      if (!partById.has(part.id)) partById.set(part.id, part);
     }
-    const target = targets[0];
-    const [gx, gy] = grip.at;
-    if (gx < 0 || gy < 0 || gx > canvasWidth || gy > canvasHeight) {
-      throw new Error(`Invalid grip on "${source.id}": point outside canvas`);
-    }
-    for (const part of [source, target]) {
-      const { x, y, w, h } = part.bounds;
-      if (gx < x || gy < y || gx > x + w || gy > y + h) {
-        throw new Error(`Invalid grip on "${source.id}": point outside "${part.id}" bounds`);
+    for (const source of gripOrderedParts) {
+      const grip = source.grip!;
+      const target = partById.get(grip.part)!;
+      const [gx, gy] = grip.at;
+      if (gx < 0 || gy < 0 || gx > canvasWidth || gy > canvasHeight) {
+        throw new Error(`Invalid grip on "${source.id}": point outside canvas`);
       }
-    }
-  }
-  // Reject cycles across multi-hop grip chains (A -> B -> ... -> A) while allowing acyclic chains (A -> B -> C).
-  const gripState = new Map<string, 1 | 2>();
-  for (const source of parts) {
-    if (!source.grip || gripState.get(source.id) === 2) continue;
-    const visited: string[] = [];
-    let curr: Live2DPartMeta | undefined = source;
-    while (curr?.grip) {
-      const st = gripState.get(curr.id);
-      if (st === 2) break;
-      if (st === 1) {
-        throw new Error(`Invalid grip on "${source.id}": cycle detected involving "${curr.id}"`);
+      for (const part of [source, target]) {
+        const { x, y, w, h } = part.bounds;
+        if (gx < x || gy < y || gx > x + w || gy > y + h) {
+          throw new Error(`Invalid grip on "${source.id}": point outside "${part.id}" bounds`);
+        }
       }
-      gripState.set(curr.id, 1);
-      visited.push(curr.id);
-      const nextTargets = partsById.get(curr.grip.part);
-      curr = nextTargets && nextTargets.length === 1 ? nextTargets[0] : undefined;
-    }
-    for (const id of visited) {
-      gripState.set(id, 2);
     }
   }
 
@@ -1017,7 +1004,7 @@ export function parseRigManifest(
     parts
       .map(
         (p) =>
-          `${p.id}:${p.group}:${p.zIndex}:${p.bounds.x},${p.bounds.y},${p.bounds.w},${p.bounds.h}:${p.pivot[0].toFixed(1)},${p.pivot[1].toFixed(1)}:${p.meshCols}x${p.meshRows}:${p.src}:${p.clipBy ?? ''}${p.grip ? `:${p.grip.part}@${p.grip.at.join(',')}` : ''}${p.angleOpacity ? `:ao(${fingerprintPartAngleOpacity(p.angleOpacity)})` : ''}${p.zShiftByAngleX ? `:zs(${p.zShiftByAngleX.neg},${p.zShiftByAngleX.pos},${p.zShiftByAngleX.threshold})` : ''}${p.physicsScale !== undefined ? `:ps(${p.physicsScale})` : ''}${p.attach ? `:att(${p.attach})` : ''}${p.overBangs === false ? ':ob(0)' : ''}${p.glowOverlay === true ? ':go(1)' : p.glowOverlay === false ? ':go(0)' : ''}${p.glowPhase !== undefined ? `:gp(${p.glowPhase})` : ''}${p.hairMode ? `:hm(${p.hairMode})` : ''}`
+          `${p.id}:${p.group}:${p.zIndex}:${p.bounds.x},${p.bounds.y},${p.bounds.w},${p.bounds.h}:${p.pivot[0].toFixed(1)},${p.pivot[1].toFixed(1)}:${p.meshCols}x${p.meshRows}:${p.src}:${p.clipBy ?? ''}${p.grip ? `:${p.grip.part}@${p.grip.at.join(',')}` : ''}${p.angleOpacity ? `:ao(${fingerprintPartAngleOpacity(p.angleOpacity)})` : ''}${p.zShiftByAngleX ? `:zs(${p.zShiftByAngleX.neg},${p.zShiftByAngleX.pos},${p.zShiftByAngleX.threshold})` : ''}${p.physicsScale !== undefined ? `:ps(${p.physicsScale})` : ''}${p.attach ? `:att(${p.attach})` : ''}${p.overBangs === false ? ':ob(0)' : ''}${p.glowOverlay ? ':go(1)' : ''}${p.glowPhase !== undefined ? `:gp(${p.glowPhase})` : ''}${p.hairMode ? `:hm(${p.hairMode})` : ''}${p.ledGlow === false ? ':lg(0)' : ''}`
       )
       .join('|'),
   ].join('#');

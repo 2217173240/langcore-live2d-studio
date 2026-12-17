@@ -1,4 +1,4 @@
-import type { CharacterId, PropAttachAnchor } from '../characters/types';
+import type { CharacterId, PartAttachAnchor } from '../characters/types';
 
 export type ParamId =
   | 'ParamAngleX'
@@ -128,7 +128,7 @@ export interface Live2DPartMeta {
   /** Optional per-part secondary physics amplitude multiplier in [0, 2] (defaults to 1 when omitted). */
   physicsScale?: number;
   /** Optional declarative attachment anchor overriding legacy prop ID heuristics. */
-  attach?: PropAttachAnchor;
+  attach?: PartAttachAnchor;
   /** Set false on covered-eye lashes/brows so they do not draw over bangs in the anime through-bangs pass. */
   overBangs?: boolean;
   /** Marks a paired emissive overlay part that crossfades in with ParamCatEarGlow (0 = off, >0 = lit). */
@@ -137,6 +137,8 @@ export interface Live2DPartMeta {
   glowPhase?: number;
   /** Optional fur/hair bending mode: `'tuft'` bends radially outward from `pivot` with increasing tip angular speed. */
   readonly hairMode?: 'tuft';
+  /** Set false on non-emissive `cat_ear_*` parts to opt out of procedural ParamCatEarGlow LED tinting. */
+  ledGlow?: boolean;
 }
 
 export interface PartGrip {

@@ -78,7 +78,9 @@ export type PartRole = (typeof PartRole)[keyof typeof PartRole];
  * Do not add new character-specific aliases here; express new behavior declaratively in `rig.json`.
  */
 const LEGACY_TAIL_PREFIXES = ['whale_tail'] as const;
-const LEGACY_PROP_HAND_TOKENS = ['rice', 'basin'] as const;
+const PROP_GLASSES_RE = /^prop_glasses(?:[_-]|\d|$)/;
+const PROP_HEAD_TOKEN_RE = /(?:^|[_-])(?:hat|helmet)(?:[_-]|\d|$)/;
+const PROP_HAND_TOKEN_RE = /(?:^|[_-])hand(?:[_-]|\d|$)/;
 
 /** True for canonical `tail` / `tail_*` parts and legacy tail aliases. */
 export function isTailPartId(id: string): boolean {
@@ -110,6 +112,8 @@ export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group' | 'at
         return { role: PartRole.PROP_SHOULDER, sideSign: 1, isExactId: false };
       case 'shoulder_R':
         return { role: PartRole.PROP_SHOULDER, sideSign: -1, isExactId: false };
+      case 'hand':
+        return { role: PartRole.PROP_HAND, sideSign: detectSideSign(meta.id), isExactId: false };
       case 'hand_L':
         return { role: PartRole.ARM_LIMB, sideSign: 1, isExactId: false };
       case 'hand_R':
@@ -122,10 +126,13 @@ export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group' | 'at
 
   // 0. Declarative interactive props (prop_*)
   if (id.startsWith('prop_')) {
-    if (/(?:^|_)hat(?:_|$)/.test(id) || /(?:^|_)helmet(?:_|$)/.test(id)) {
+    if (PROP_GLASSES_RE.test(id)) {
+      return { role: PartRole.GLASSES, sideSign: 0, isExactId: false };
+    }
+    if (PROP_HEAD_TOKEN_RE.test(id)) {
       return { role: PartRole.PROP_HEAD, sideSign: 0, isExactId: true };
     }
-    if (id.includes('hand') || LEGACY_PROP_HAND_TOKENS.some((tok) => id.includes(tok))) {
+    if (PROP_HAND_TOKEN_RE.test(id)) {
       return { role: PartRole.PROP_HAND, sideSign, isExactId: false };
     }
     return { role: PartRole.PROP_FLOAT, sideSign, isExactId: false };
@@ -281,7 +288,7 @@ export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group' | 'at
       isExactId: id === 'head_fin_L' || id === 'head_fin_R',
     };
   }
-  if (id === 'glasses' || id.startsWith('glasses_') || id.startsWith('prop_glasses')) {
+  if (id === 'glasses' || id.startsWith('glasses_')) {
     return { role: PartRole.GLASSES, sideSign: 0, isExactId: id === 'glasses' };
   }
   if (
