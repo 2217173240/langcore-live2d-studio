@@ -224,6 +224,15 @@ export interface FaceTrackingConfig {
   mouthSensitivity: number;
   showLandmarks: boolean;
   audioLipSync: boolean;
+  /** Webcam inference ceiling in Hz; 0 runs on every new camera frame. Rendering is never capped. */
+  faceTrackingFpsCap: FaceTrackingFpsCap;
+}
+
+export const FACE_TRACKING_FPS_CAPS = [30, 60, 0] as const;
+export type FaceTrackingFpsCap = (typeof FACE_TRACKING_FPS_CAPS)[number];
+
+function isFaceTrackingFpsCap(value: unknown): value is FaceTrackingFpsCap {
+  return (FACE_TRACKING_FPS_CAPS as readonly unknown[]).includes(value);
 }
 
 export const DEFAULT_FACE_TRACKING_CONFIG: Readonly<FaceTrackingConfig> = Object.freeze({
@@ -236,6 +245,7 @@ export const DEFAULT_FACE_TRACKING_CONFIG: Readonly<FaceTrackingConfig> = Object
   mouthSensitivity: 1.15,
   showLandmarks: true,
   audioLipSync: false,
+  faceTrackingFpsCap: 0,
 });
 
 const VALID_TRACKING_MODES: ReadonlySet<string> = new Set<TrackingMode>([
@@ -277,6 +287,7 @@ export function mergeTrackingConfig(
   }
   if (typeof patch.showLandmarks === 'boolean') next.showLandmarks = patch.showLandmarks;
   if (typeof patch.audioLipSync === 'boolean') next.audioLipSync = patch.audioLipSync;
+  if (isFaceTrackingFpsCap(patch.faceTrackingFpsCap)) next.faceTrackingFpsCap = patch.faceTrackingFpsCap;
   return next;
 }
 

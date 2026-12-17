@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import type { ObsBridgeStatus } from '../types/obsBridge';
 import {
+  FACE_TRACKING_FPS_CAPS,
   VOWEL_PRESETS,
   type FaceTrackingConfig,
   type IPhoneBridgeStatus,
@@ -686,6 +687,42 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
               {cameraStarting ? t.cancelTracking : cameraActive ? t.stopTracking : t.startTracking}
             </span>
           </button>
+        )}
+
+        {trackingSource === 'webcam' && (
+          <div className="flex items-center justify-between gap-2 shrink-0">
+            <span className="text-[10.5px] font-medium text-[var(--md-sys-color-on-surface-variant)] truncate">
+              {t.faceTrackingFpsCap}
+            </span>
+            <div
+              className="grid grid-cols-3 p-0.5 rounded-full gap-0.5 shrink-0"
+              style={{
+                background: 'var(--md-sys-color-surface-container-high)',
+                border: '1px solid var(--md-sys-color-outline-variant)',
+              }}
+            >
+              {FACE_TRACKING_FPS_CAPS.map((cap) => {
+                const selected = trackingConfig.faceTrackingFpsCap === cap;
+                return (
+                  <button
+                    key={cap}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => onChangeTrackingConfig({ faceTrackingFpsCap: cap })}
+                    className="md3-interactive h-6 min-w-[38px] px-2 rounded-full text-[10.5px] font-medium font-mono-num cursor-pointer"
+                    style={{
+                      background: selected ? 'var(--md-sys-color-primary-container)' : 'transparent',
+                      color: selected
+                        ? 'var(--md-sys-color-on-primary-container)'
+                        : 'var(--md-sys-color-on-surface-variant)',
+                    }}
+                  >
+                    {cap === 0 ? t.faceTrackingFpsUnlimited : cap}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         )}
 
         {/* 4-Button Utility Row: Privacy / Calibrate / Mirror / Audio */}
