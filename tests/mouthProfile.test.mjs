@@ -291,13 +291,13 @@ test('pxScale 2 doubles the corner lift of the closed, open, and teeth layers', 
   }
 });
 
-test('hingeV moves the cavity row that stays fixed while the mouth opens', async () => {
-  const rowY = CAVITY.y + CAVITY.h * 0.5;
-  const rowDrift = async (mouth) => {
-    const r = await load(rig({ mouth, layers: ['mouth_cavity', 'mouth_closed'] }));
-    const base = r.getPartPositions('mouth_cavity').base;
-    const a = snapshot(r, params({ ParamMouthOpenY: 0.2 }), ['mouth_cavity']).mouth_cavity.xy;
-    const b = snapshot(r, params({ ParamMouthOpenY: 1 }), ['mouth_cavity']).mouth_cavity.xy;
+test('hingeV moves the cavity and teeth rows that stay fixed while the mouth opens', async () => {
+  const rowDrift = async (mouth, partId, box) => {
+    const rowY = box.y + box.h * 0.5;
+    const r = await load(rig({ mouth, layers: ['mouth_cavity', 'mouth_teeth', 'mouth_closed'] }));
+    const base = r.getPartPositions(partId).base;
+    const a = snapshot(r, params({ ParamMouthOpenY: 0.2 }), [partId])[partId].xy;
+    const b = snapshot(r, params({ ParamMouthOpenY: 1 }), [partId])[partId].xy;
     let rows = 0;
     let drift = 0;
     for (let i = 1; i < base.length; i += 2) {
@@ -305,11 +305,14 @@ test('hingeV moves the cavity row that stays fixed while the mouth opens', async
       rows++;
       drift = Math.max(drift, Math.abs(b[i] - a[i]));
     }
-    assert.ok(rows > 0, 'mesh has a row at v = 0.5');
+    assert.ok(rows > 0, `${partId} mesh has a row at v = 0.5`);
     return drift;
   };
-  assert.ok(await rowDrift({ hingeV: 0.5 }) < 1e-3);
-  assert.ok(await rowDrift(undefined) > 1);
+  assert.ok(await rowDrift({ hingeV: 0.5 }, 'mouth_cavity', CAVITY) < 1e-3);
+  assert.ok(await rowDrift(undefined, 'mouth_cavity', CAVITY) > 1);
+  const TEETH = { x: 418, y: 338, w: 28, h: 8 };
+  assert.ok(await rowDrift({ hingeV: 0.5 }, 'mouth_teeth', TEETH) < 1e-3);
+  assert.ok(await rowDrift(undefined, 'mouth_teeth', TEETH) > 0.5);
 });
 
 function span(xy, axis) {

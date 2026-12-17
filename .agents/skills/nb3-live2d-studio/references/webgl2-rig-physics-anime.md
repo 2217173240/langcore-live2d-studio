@@ -22,7 +22,7 @@ Numeric gains for a muzzle, beak, slit, or visor. The engine has no species name
 
 | Field | Range | Default | Effect |
 |---|---|---|---|
-| `hingeV` | (0, 1) | 0.24 | Fraction of `mouth_cavity` height, from the top, that stays fixed while the mouth opens. The teeth hinge stays at 0.22. |
+| `hingeV` | (0, 1) | 0.24 | Fraction of `mouth_cavity` and `mouth_teeth` height, from the top, that stays fixed while the mouth opens. |
 | `openGain` | [0, 2] | 1 | Scales open, upper lip up, and lower lip down for mouth shaping. 0 keeps the cavity hidden. |
 | `formGain` | [0, 2] | 1 | Scales smile and frown (`ParamMouthForm`). |
 | `roundGain` | [0, 2] | 1 | Scales funnel and pucker (O and U rounding, and the `mouth_pout` crossfade). |
