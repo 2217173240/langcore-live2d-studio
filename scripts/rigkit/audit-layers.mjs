@@ -442,9 +442,20 @@ export function auditRigDirectory(rigDir, opts = {}) {
   const decodedCache = new Map();
   const projectedParts = [];
   let rawVramMipBytes = 0;
+  const rigPartIds = new Set(rig.parts.map((part) => part?.id));
 
   for (const part of rig.parts) {
     const partId = typeof part?.id === 'string' && part.id ? part.id : '<unknown>';
+
+    if (typeof part?.clipBy === 'string' && !rigPartIds.has(part.clipBy)) {
+      add(
+        'CLIPBY_TARGET_MISSING',
+        'error',
+        [partId, part.clipBy],
+        `Part "${partId}" is clipped by "${part.clipBy}", which is not a part in this rig, so "${partId}" is never drawn`,
+        `Set "clipBy" on "${partId}" to the id of an existing mask part, or remove "clipBy" to draw it unclipped.`
+      );
+    }
 
     // Semantic checks on metadata (independent of texture format)
     if (partId.includes('teeth_upper') && typeof part.clipBy === 'string' && part.clipBy.includes('mouth_cavity')) {
