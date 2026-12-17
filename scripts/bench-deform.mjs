@@ -2,13 +2,14 @@
 // Unclamped CPU benchmark of the real per-frame deformation path in src/engine/webglRenderer.ts.
 // Bundles the shipping TS with esbuild, drives Live2DPhysicsEngine.update -> Live2DWebGLRenderer.render
 // against a no-op WebGL2 stub (so GPU/driver time is excluded), and times deformPart per call.
-// Usage: node scripts/bench-deform.mjs [--json] [--runs 3] [--frames 1680] [--warmup 560] [--rigs kuroha,langcore,seria]
+// Usage: node scripts/bench-deform.mjs [--json] [--runs 3] [--frames 1680] [--warmup 560] [--rigs kuroha,langcore,seria,./path/to/package]
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PerformanceObserver } from 'node:perf_hooks';
+import { resolvePartFile, resolveRigFile } from './packPaths.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
@@ -19,12 +20,14 @@ const WARMUP = Number(opt('warmup', 560));
 const POSE_FRAMES = 40;
 
 // ---------- rig sources ----------
+// A --rigs entry with a slash is a package-format pack folder; anything else is a bundled pack id.
 function packRig(id) {
-  const packFile = path.join(ROOT, 'src/characters', id, 'pack.json');
+  const pkgDir = /[\\/]/.test(id) ? path.resolve(id) : null;
+  const packFile = pkgDir ? path.join(pkgDir, 'pack.json') : path.join(ROOT, 'src/characters', id, 'pack.json');
   if (!fs.existsSync(packFile)) return null;
   const pack = JSON.parse(fs.readFileSync(packFile, 'utf8'));
-  const rigFile = path.join(PUBLIC, pack.assetBase ?? '', pack.rig ?? 'rig.json');
-  return fs.existsSync(rigFile) ? { id, rigFile, render: pack.render } : null;
+  const rigFile = resolveRigFile({ pack, baseDir: pkgDir ?? PUBLIC });
+  return rigFile && fs.existsSync(rigFile) ? { id: pkgDir ? path.basename(pkgDir) : id, rigFile, render: pack.render } : null;
 }
 
 // Pack-independent rig so the bench still runs in single-pack source-ZIP mode.
@@ -57,7 +60,7 @@ async function syntheticRig() {
 
 // ---------- browser stubs (no GPU work; GL calls are counted no-ops) ----------
 let glCalls = 0;
-function installStubs(rigDir) {
+function installStubs(rigFile) {
   // Proxy sits on the prototype: first access defines a plain own property, later accesses never hit the trap.
   // Draw/state calls return undefined like real GL; only create*/get* yield objects. No per-call allocation.
   let nConst = 0;
@@ -71,9 +74,9 @@ function installStubs(rigDir) {
     return v;
   } }));
   const resolveAsset = (src) => {
-    const rel = src.replace(/^\.?\//, '').split('?')[0];
-    const pub = path.join(PUBLIC, rel);
-    return fs.existsSync(pub) ? pub : path.join(rigDir, rel);
+    const resolved = resolvePartFile({ rigFile, src, publicDir: PUBLIC });
+    if (resolved.kind !== 'local') throw new Error(`part ${src} is ${resolved.kind}`);
+    return resolved.filePath;
   };
   const decodeAlpha = (file) => {
     if (!file.endsWith('.png')) return null; // .webp alpha cannot be decoded here; readAlpha then gets an opaque map
@@ -124,7 +127,7 @@ async function child(rigSpec, bundlePath) {
   let simMs = 0;
   performance.now = () => simMs; // deterministic 60 Hz clock for render() physics/time terms
   globalThis.__PNG = (await import('pngjs')).PNG;
-  const canvas = installStubs(path.dirname(rigSpec.rigFile));
+  const canvas = installStubs(rigSpec.rigFile);
   const m = await import(pathToFileURL(bundlePath).href);
   const manifest = m.parseRigManifest(JSON.parse(fs.readFileSync(rigSpec.rigFile, 'utf8')), rigSpec.id);
   const r = new m.Live2DWebGLRenderer(canvas);

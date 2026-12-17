@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_PERF_BUDGET_CONFIG } from './perf-budget-config.mjs';
+import { resolvePartFile, resolveRigFile } from './packPaths.mjs';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const IHDR_TAG = Buffer.from('IHDR', 'ascii');
@@ -56,57 +57,23 @@ export function computePartVramMipBytes(width, height) {
   return Math.round((width * height * 4 * 4) / 3);
 }
 
-function isLexicallyWithinDir(parentAbs, childAbs) {
-  const rel = path.relative(parentAbs, childAbs);
-  return rel.length > 0 && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
-
-function resolvePublicRelativePath(publicDir, rawPath) {
-  const normalized = String(rawPath).replaceAll('\\', '/');
-  const stripped = normalized.replace(/^(?:\.\/)+/, '').replace(/^\/+/, '');
-  const rawSegments = stripped.split('/');
-  if (rawSegments.some((seg) => seg === '..')) {
-    return null;
-  }
-  const segments = rawSegments.filter((seg) => seg.length > 0 && seg !== '.');
-  if (segments.length === 0) {
-    return null;
-  }
-  return path.resolve(publicDir, ...segments);
-}
-
-function isContainedInPublicDir(publicDirAbs, publicDirReal, targetAbs) {
-  if (!isLexicallyWithinDir(publicDirAbs, targetAbs)) {
-    return false;
-  }
-  if (fs.existsSync(targetAbs)) {
-    try {
-      const baseReal = publicDirReal ?? fs.realpathSync(publicDirAbs);
-      const targetReal = fs.realpathSync(targetAbs);
-      if (!isLexicallyWithinDir(baseReal, targetReal)) {
-        return false;
-      }
-    } catch {
-      return false;
-    }
-  }
-  return true;
-}
-
 /**
  * Evaluate pack texture dimensions, mipmapped VRAM, and baseline growth budgets.
+ * Checks every bundled pack under `rootDir`, or only the package-format pack in `packDir`
+ * (pack.json whose assetBase is relative to its own folder, as loaded by ?pkg= and local folders).
  *
  * @param {string} rootDir
  * @param {typeof DEFAULT_PERF_BUDGET_CONFIG} [config]
+ * @param {{ packDir?: string }} [options]
  */
-export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG) {
+export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG, { packDir } = {}) {
   const cfg = { ...DEFAULT_PERF_BUDGET_CONFIG, ...config };
   const baselines = cfg.PACK_BASELINES ?? {};
   const charsDir = path.join(rootDir, 'src', 'characters');
   const publicDir = path.resolve(rootDir, 'public');
-  const publicDirReal = fs.existsSync(publicDir) ? fs.realpathSync(publicDir) : null;
   const publicCharactersDir = path.join(publicDir, 'characters');
-  const hasPublicCharacters = fs.existsSync(publicCharactersDir);
+  const singlePackMode = !packDir && !fs.existsSync(publicCharactersDir);
+  const displayRoot = packDir ? path.dirname(path.resolve(packDir)) : rootDir;
 
   const errors = [];
   const warnings = [];
@@ -114,14 +81,14 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
   const packs = [];
   const skippedPacks = [];
 
-  if (!fs.existsSync(charsDir)) {
+  if (!packDir && !fs.existsSync(charsDir)) {
     errors.push({
       code: 'MISSING_CHARS_DIR',
       message: 'Missing src/characters/ directory',
     });
     return {
       ok: false,
-      singlePackMode: !hasPublicCharacters,
+      singlePackMode,
       packCount: 0,
       skippedPacks,
       packs,
@@ -138,26 +105,28 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
     };
   }
 
-  const packDirs = fs
-    .readdirSync(charsDir, { withFileTypes: true })
-    .filter((d) => d.isDirectory())
-    .map((d) => d.name)
-    .sort();
+  const entries = packDir
+    ? [{ id: path.basename(path.resolve(packDir)), packJsonPath: path.resolve(packDir, 'pack.json'), baseDir: path.resolve(packDir), baseLabel: 'its package directory', defaultAssetBase: '.' }]
+    : fs
+        .readdirSync(charsDir, { withFileTypes: true })
+        .filter((d) => d.isDirectory())
+        .map((d) => d.name)
+        .sort()
+        .map((id) => ({ id, packJsonPath: path.join(charsDir, id, 'pack.json'), baseDir: publicDir, baseLabel: 'public/', defaultAssetBase: `./characters/${id}`, partsPublicDir: publicDir }));
 
-  if (packDirs.length === 0) {
+  if (entries.length === 0) {
     errors.push({
       code: 'NO_PACKS',
       message: 'No character packs found in src/characters/',
     });
   }
 
-  for (const id of packDirs) {
-    const packJsonPath = path.join(charsDir, id, 'pack.json');
+  for (const { id, packJsonPath, baseDir, baseLabel, defaultAssetBase, partsPublicDir } of entries) {
     if (!fs.existsSync(packJsonPath)) {
       errors.push({
         code: 'MISSING_PACK_JSON',
         packId: id,
-        message: `Missing ${path.relative(rootDir, packJsonPath)}`,
+        message: `Missing ${path.relative(displayRoot, packJsonPath)}`,
       });
       continue;
     }
@@ -169,32 +138,31 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
       errors.push({
         code: 'INVALID_PACK_JSON',
         packId: id,
-        message: `Invalid JSON in ${path.relative(rootDir, packJsonPath)}: ${err.message}`,
+        message: `Invalid JSON in ${path.relative(displayRoot, packJsonPath)}: ${err.message}`,
       });
       continue;
     }
 
-    const assetBaseRel = String(pack.assetBase || `./characters/${id}`)
+    const assetBaseRel = String(pack.assetBase || defaultAssetBase)
       .replaceAll('\\', '/')
       .replace(/^(?:\.\/)+/, '')
       .replace(/^\/+/, '')
       .replace(/\/+$/, '');
-    const rigFile = typeof pack.rig === 'string' && pack.rig.length > 0 ? pack.rig : 'rig.json';
-    const rawRigRel = `${assetBaseRel}/${rigFile}`;
-    const rigPath = resolvePublicRelativePath(publicDir, rawRigRel);
-    const rigRelPath = rigPath ? path.relative(rootDir, rigPath).replaceAll('\\', '/') : rawRigRel;
+    const rawRigRel = `${assetBaseRel}/${typeof pack.rig === 'string' && pack.rig.length > 0 ? pack.rig : 'rig.json'}`;
+    const rigPath = resolveRigFile({ pack, baseDir, defaultAssetBase });
+    const rigRelPath = rigPath ? path.relative(displayRoot, rigPath).replaceAll('\\', '/') : rawRigRel;
 
-    if (!rigPath || !isContainedInPublicDir(publicDir, publicDirReal, rigPath)) {
+    if (!rigPath) {
       errors.push({
         code: 'RIG_PATH_OUTSIDE_PUBLIC',
         packId: id,
-        message: `Rig path for pack "${id}" escapes public/: ${rigRelPath}`,
+        message: `Rig path for pack "${id}" escapes ${baseLabel}: ${rigRelPath}`,
       });
       continue;
     }
 
     if (!fs.existsSync(rigPath)) {
-      if (assetBaseRel.startsWith('characters/') && !hasPublicCharacters) {
+      if (singlePackMode && assetBaseRel.startsWith('characters/')) {
         skippedPacks.push(id);
         notes.push(
           `Skipped pack "${id}" (${rigRelPath}): public/characters/ is absent (single-character source ZIP mode)`
@@ -246,24 +214,20 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
         });
         continue;
       }
-      if (/^https?:\/\//i.test(rawSrc)) {
-        continue;
-      }
+      const resolved = resolvePartFile({ rigFile: rigPath, src: rawSrc, publicDir: partsPublicDir });
+      if (resolved.kind === 'remote') continue;
+      if (seenSrc.has(resolved.cleanSrc)) continue;
+      seenSrc.add(resolved.cleanSrc);
 
-      const cleanSrc = rawSrc.split(/[?#]/, 1)[0];
-      if (seenSrc.has(cleanSrc)) continue;
-      seenSrc.add(cleanSrc);
-
-      const assetPath = resolvePublicRelativePath(publicDir, cleanSrc);
-      if (!assetPath || !isContainedInPublicDir(publicDir, publicDirReal, assetPath)) {
+      if (resolved.kind === 'unsafe') {
         errors.push({
           code: 'PART_PATH_OUTSIDE_PUBLIC',
           packId: id,
-          message: `Part path in pack "${id}" escapes public/: ${rawSrc}`,
+          message: `Part path in pack "${id}" escapes ${baseLabel}: ${rawSrc}`,
         });
         continue;
       }
-      if (!fs.existsSync(assetPath)) {
+      if (resolved.kind === 'missing') {
         errors.push({
           code: 'MISSING_PART_FILE',
           packId: id,
@@ -271,8 +235,9 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
         });
         continue;
       }
+      const assetPath = resolved.filePath;
 
-      const ext = path.extname(cleanSrc).toLowerCase();
+      const ext = path.extname(assetPath).toLowerCase();
       if (ext !== '.png') {
         // Non-PNG local textures (such as .webp) are intentionally supported by parseRig.ts.
         skippedNonPngCount += 1;
@@ -372,13 +337,13 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
     });
   }
 
-  if (!hasPublicCharacters && skippedPacks.length === 0) {
+  if (singlePackMode && skippedPacks.length === 0) {
     notes.push('Single-character source ZIP mode detected (public/characters/ absent)');
   }
 
   return {
     ok: errors.length === 0,
-    singlePackMode: !hasPublicCharacters,
+    singlePackMode,
     packCount: packs.length,
     skippedPacks,
     packs,
@@ -398,7 +363,13 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
 function runCli() {
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const jsonMode = process.argv.includes('--json');
-  const result = evaluatePerfBudget(repoRoot);
+  const packFlag = process.argv.indexOf('--pack');
+  const packDir = packFlag >= 0 ? process.argv[packFlag + 1] : undefined;
+  if (packFlag >= 0 && !packDir) {
+    console.error('Usage: node scripts/check-perf-budget.mjs [--json] [--pack <package dir with pack.json>]');
+    process.exit(2);
+  }
+  const result = evaluatePerfBudget(repoRoot, DEFAULT_PERF_BUDGET_CONFIG, { packDir });
 
   if (jsonMode) {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

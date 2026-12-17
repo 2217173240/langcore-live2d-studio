@@ -1,12 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PNG } from 'pngjs';
 import {
   MAX_PART_DIM_HARD,
   PACK_VRAM_HARD_BYTES,
   PACK_VRAM_WARN_BYTES,
 } from '../perf-budget-config.mjs';
+import { resolvePartFile } from '../packPaths.mjs';
+
+const REPO_PUBLIC_DIR = fileURLToPath(new URL('../../public', import.meta.url));
 
 const MiB = 1024 * 1024;
 
@@ -30,37 +33,6 @@ export const DEFAULT_AUDIT_OPTIONS = {
 
 function formatMiB(bytes) {
   return `${(bytes / MiB).toFixed(2)} MiB`;
-}
-
-function isWithinDir(parentAbs, childAbs) {
-  const rel = path.relative(parentAbs, childAbs);
-  return rel.length > 0 && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
-
-function resolvePartFilePath(rigDirAbs, rawSrc) {
-  const cleanSrc = String(rawSrc || '').split(/[?#]/, 1)[0].trim();
-  if (!cleanSrc) return { kind: 'invalid', cleanSrc };
-  if (/^https?:\/\//i.test(cleanSrc)) return { kind: 'remote', cleanSrc };
-  if (cleanSrc.includes('..') || cleanSrc.includes('\\') || path.isAbsolute(cleanSrc)) {
-    return { kind: 'unsafe', cleanSrc };
-  }
-
-  const stripped = cleanSrc.replace(/^\.\//, '');
-  const candidates = [];
-  const partsIdx = stripped.indexOf('parts/');
-  if (partsIdx >= 0) {
-    candidates.push(path.resolve(rigDirAbs, stripped.slice(partsIdx)));
-  }
-  candidates.push(path.resolve(rigDirAbs, stripped));
-  candidates.push(path.resolve(rigDirAbs, 'parts', path.basename(stripped)));
-
-  for (const candidate of candidates) {
-    if (!isWithinDir(rigDirAbs, candidate)) continue;
-    if (fs.existsSync(candidate)) {
-      return { kind: 'local', cleanSrc, filePath: candidate, ext: path.extname(candidate).toLowerCase() };
-    }
-  }
-  return { kind: 'missing', cleanSrc, ext: path.extname(cleanSrc).toLowerCase() };
 }
 
 function resolveCanvasY(pair, schema, canvasHeight) {
@@ -337,6 +309,8 @@ function makeFinding(ruleId, severity, partIds, message, remediation, measured, 
  * alpha dust, sclera interior pinholes, semantic naming/clipping pitfalls, framing, and VRAM/dimension budgets.
  * Returns `{ rigDir, ok, findings, metrics }`; each finding is
  * `{ ruleId, severity: 'error'|'warning'|'note', partIds, message, measured?, expected?, remediation }`.
+ * Part paths resolve like the app's: web-root URLs for a rig inside `opts.publicDir` (default: the repo's
+ * public/), rig-relative paths for a package-format rig anywhere else.
  */
 export function auditRigDirectory(rigDir, opts = {}) {
   const cfg = { ...DEFAULT_AUDIT_OPTIONS, ...opts };
@@ -503,12 +477,12 @@ export function auditRigDirectory(rigDir, opts = {}) {
       );
     }
 
-    const resolved = resolvePartFilePath(rigDirAbs, part.src);
+    const resolved = resolvePartFile({ rigFile: rigJsonPath, src: part.src, publicDir: opts.publicDir ?? REPO_PUBLIC_DIR });
     if (resolved.kind === 'remote') {
       metrics.remotePartCount++;
       continue;
     }
-    if (resolved.kind === 'invalid' || resolved.kind === 'unsafe') {
+    if (resolved.kind === 'unsafe') {
       add(
         'INVALID_PART_SRC',
         'error',
@@ -531,19 +505,20 @@ export function auditRigDirectory(rigDir, opts = {}) {
       continue;
     }
 
-    if (resolved.ext === '.webp') {
+    const ext = path.extname(resolved.filePath).toLowerCase();
+    if (ext === '.webp') {
       metrics.webpPartCount++;
       continue;
     }
 
-    if (resolved.ext !== '.png') {
+    if (ext !== '.png') {
       add(
         'NON_PNG_SKIPPED',
         'note',
         [partId],
-        `Skipped pixel inspection for non-PNG part "${partId}" (${resolved.ext || 'no extension'}).`,
+        `Skipped pixel inspection for non-PNG part "${partId}" (${ext || 'no extension'}).`,
         `Export "${partId}" as .png or .webp so the loader and the pixel checks accept it.`,
-        { ext: resolved.ext || null }
+        { ext: ext || null }
       );
       continue;
     }
