@@ -548,6 +548,7 @@ export class Live2DWebGLRenderer {
   private uClipMask: WebGLUniformLocation | null = null;
   private uUseClip: WebGLUniformLocation | null = null;
   private readonly wireColorRgb = new Float32Array(3);
+  private wireColorHex: string | null = null;
   private cachedWireR = NaN;
   private cachedWireG = NaN;
   private cachedWireB = NaN;
@@ -4164,7 +4165,10 @@ export class Live2DWebGLRenderer {
         (options.backgroundStyle === 'dark' || options.backgroundStyle === 'image'
           ? DEFAULT_WIREFRAME_DARK
           : DEFAULT_WIREFRAME_LIGHT);
-      parseHexRgbInto(wireHex, this.wireColorRgb);
+      if (wireHex !== this.wireColorHex) {
+        parseHexRgbInto(wireHex, this.wireColorRgb);
+        this.wireColorHex = wireHex;
+      }
       if (
         this.cachedWireR !== this.wireColorRgb[0] ||
         this.cachedWireG !== this.wireColorRgb[1] ||
