@@ -61,6 +61,7 @@ export class GuestActorRuntime {
       const parts: Record<string, { visible: boolean; opacity: number }> = {};
       for (const p of manifest.parts) parts[p.id] = { visible: p.visible, opacity: p.opacity };
       renderer.updatePartState(parts);
+      this.physics.setChainTuning(manifest.physics?.chains);
       this.physics.reset();
       this.ready = true;
     } finally {

@@ -147,13 +147,13 @@ interface PendulumNodeState {
 
 export class MultiPendulumChain {
   private nodes: PendulumNodeState[];
-  private configs: PendulumNodeConfig[];
+  private configs: readonly PendulumNodeConfig[];
   // Time not yet integrated (in fixed steps, 0..1) and the inputs integrated over it.
   private pending = 0;
   private pendingTarget = 0;
   private pendingImpulse = 0;
 
-  constructor(configs: PendulumNodeConfig[]) {
+  constructor(configs: readonly PendulumNodeConfig[]) {
     this.configs = configs;
     this.nodes = configs.map(() => ({ angle: 0, vel: 0, prevAngle: 0 }));
   }

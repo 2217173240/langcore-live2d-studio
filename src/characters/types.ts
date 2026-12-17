@@ -1,6 +1,7 @@
 import type { Creator } from './creator';
 import type { ExpressionPreset, Live2DPartMeta } from '../types/live2d';
 import type { RigHead9AxisConfig } from '../engine/head9Axis';
+import type { RigPhysicsConfig } from '../engine/physicsChains';
 
 declare const CHARACTER_ID_BRAND: unique symbol;
 
@@ -211,6 +212,8 @@ export interface ParsedRigManifest {
   readonly jawMesh?: RigJawMeshConfig;
   /** Opt-in: lets dedicated `mouth_tongue_out` blep over a closed mouth without forcing `ParamMouthOpenY` open. */
   readonly mouthBlepClosed?: boolean;
+  /** Declared pendulum chain frequencies and damping ratios; absent when the rig declares none. */
+  readonly physics?: RigPhysicsConfig;
   readonly schema: 2;
   readonly packId: CharacterId;
   readonly contentHash: string;

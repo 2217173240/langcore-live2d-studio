@@ -32,6 +32,7 @@ import {
   type PetSyncState,
 } from './types/petBridge';
 import { Live2DPhysicsEngine } from './engine/physics';
+import { CHAIN_REFERENCE_SLIDERS } from './engine/physicsChains';
 import { Live2DWebGLRenderer } from './engine/webglRenderer';
 import {
   applyCursorGazeParams,
@@ -52,8 +53,8 @@ import { useI18n } from './i18n/translations';
 
 const DEFAULT_PHYSICS: PhysicsConfig = {
   enabled: true,
-  hairStiffness: 1.0,
-  hairDamping: 0.72,
+  hairStiffness: CHAIN_REFERENCE_SLIDERS.hairStiffness,
+  hairDamping: CHAIN_REFERENCE_SLIDERS.hairDamping,
   eyeJellyIntensity: 1.15,
   clothIntensity: 1.15,
   earBounce: 1.1,
@@ -452,6 +453,7 @@ export function PetApp() {
         }
         rigDefaultsRef.current = defaults;
         rigOpacitiesRef.current = opacities;
+        physicsRef.current.setChainTuning(data.physics?.chains);
         physicsRef.current.reset();
         if (rendererRef.current) {
           await rendererRef.current.loadRig(data, pack.render);

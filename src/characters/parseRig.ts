@@ -23,6 +23,7 @@ import {
   type RigHead9AxisConfig,
 } from '../engine/head9Axis.ts';
 import { normalizeTongueManifestOpacity } from '../engine/tongueOut.ts';
+import { fingerprintRigPhysics, parseRigPhysics } from '../engine/physicsChains.ts';
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -985,6 +986,7 @@ export function parseRigManifest(
   );
 
   const head9Axis = resolveRigHead9Axis(raw.head9Axis, parts, canvasWidth, canvasHeight);
+  const physics = parseRigPhysics(raw.physics);
 
   const hashPayload = [
     packId,
@@ -1001,6 +1003,7 @@ export function parseRigManifest(
       String(expressionAxes.openMouth), String(expressionAxes.closedMouth)] : []),
     bust ? `${bust.left.join(',')}|${bust.right.join(',')}|${bust.radius.join(',')}|${bust.amount}` : 'nobust',
     fingerprintHead9Axis(head9Axis),
+    ...(physics ? [`physics:${fingerprintRigPhysics(physics)}`] : []),
     parts
       .map(
         (p) =>
@@ -1047,6 +1050,7 @@ export function parseRigManifest(
     parts,
     bust,
     head9Axis,
+    ...(physics ? { physics } : {}),
     capabilities: deriveRigCapabilities(parts, bust, head9Axis),
   };
 }
