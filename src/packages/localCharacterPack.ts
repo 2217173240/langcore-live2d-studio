@@ -14,11 +14,16 @@ import type {
   PackLocale,
 } from '../characters/types.ts';
 import { PACKAGE_LIMITS } from './packageProtocol.ts';
+import {
+  extractLocalZipEntries,
+  isRuntimeAssetPath,
+  LOCAL_PACK_LIMITS,
+  LocalPackLimitError,
+  normalizeEntryPath,
+  type LocalPackageFileEntry,
+} from './localZipEntries.ts';
 
-export interface LocalPackageFileEntry {
-  readonly path: string;
-  readonly bytes: Uint8Array;
-}
+export type { LocalPackageFileEntry } from './localZipEntries.ts';
 
 export interface LocalCharacterParseOptions {
   readonly sourceId: string;
@@ -28,7 +33,6 @@ export interface LocalCharacterParseOptions {
   readonly revokeObjectUrl?: (url: string) => void;
 }
 
-const MAX_LOCAL_PACK_FILE_BYTES = 24 * 1024 * 1024;
 const MAX_LOCAL_CHARACTERS_PER_IMPORT = PACKAGE_LIMITS.maxCharactersPerRepo;
 const SAFE_PACK_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/i;
 const OPTIONAL_LOCALES: readonly PackLocale[] = ['zh-TW', 'ja', 'ko'];
@@ -71,19 +75,6 @@ function parseCopy(raw: unknown, field: string): CharacterPackCopy {
     featureHint: asNonEmptyString(raw.featureHint, `${field}.featureHint`),
     keywords: asNonEmptyString(raw.keywords, `${field}.keywords`),
   };
-}
-
-function normalizeEntryPath(rawPath: string): string | null {
-  const cleaned = rawPath.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '');
-  if (!cleaned || cleaned.endsWith('/')) return null;
-  const segments = cleaned.split('/');
-  if (segments.some((s) => s === '' || s === '.' || s === '..')) return null;
-  if (segments[0] === '__MACOSX' || segments[segments.length - 1].startsWith('._')) return null;
-  return segments.join('/');
-}
-
-function isRuntimeAssetPath(path: string): boolean {
-  return /\.(?:json|png|webp)$/i.test(path);
 }
 
 function mimeForImagePath(path: string): string {
@@ -236,7 +227,7 @@ export function parseLocalCharacterFiles(
   for (const entry of entries) {
     const norm = normalizeEntryPath(entry.path);
     if (!norm || !isRuntimeAssetPath(norm)) continue;
-    if (entry.bytes.byteLength > MAX_LOCAL_PACK_FILE_BYTES) continue;
+    if (entry.bytes.byteLength > LOCAL_PACK_LIMITS.fileBytes) continue;
     byPath.set(norm, entry.bytes);
   }
 
@@ -365,27 +356,43 @@ function browserRevokeObjectUrl(url: string): void {
   URL.revokeObjectURL(url);
 }
 
+interface LocalZipWorkerReply {
+  readonly entries?: LocalPackageFileEntry[];
+  readonly limit?: { kind: LocalPackLimitError['kind']; limit: number; path?: string };
+  readonly message?: string;
+}
+
+/** Inflates the archive in a dedicated worker so a hostile ZIP cannot block the page. */
+function extractLocalZipEntriesInWorker(file: Blob): Promise<LocalPackageFileEntry[]> {
+  const worker = new Worker(new URL('./localZipWorker.ts', import.meta.url), { type: 'module' });
+  return new Promise<LocalPackageFileEntry[]>((resolve, reject) => {
+    worker.onmessage = (e: MessageEvent<LocalZipWorkerReply>) => {
+      const { entries, limit, message } = e.data;
+      if (entries) resolve(entries);
+      else if (limit) reject(new LocalPackLimitError(limit.kind, limit.limit, limit.path));
+      else reject(new Error(message ?? 'Failed to read local character ZIP'));
+    };
+    worker.onerror = (e) => {
+      e.preventDefault();
+      reject(new Error(e.message || 'Failed to read local character ZIP'));
+    };
+    worker.postMessage(file);
+  }).finally(() => worker.terminate());
+}
+
 /**
  * Loads one or more character packs from a local `.zip` file completely client-side (zero upload).
- * Lazily imports `fflate` and filters out non-runtime files (e.g. `.psd`, `.mp4`, `__MACOSX`)
- * before decompression so large delivery ZIPs load in milliseconds.
+ * Only runtime files (`.json` / `.png` / `.webp`) are inflated, off the main thread, under
+ * `LOCAL_PACK_LIMITS`; non-runtime files (e.g. `.psd`, `.mp4`, `__MACOSX`) are skipped.
  */
 export async function loadLocalCharacterZip(
   file: Blob & { name?: string },
   reservedIds?: ReadonlySet<string>
 ): Promise<CharacterPack[]> {
-  const { unzipSync } = await import('fflate');
-  const rawBytes = new Uint8Array(await file.arrayBuffer());
-  const unzipped = unzipSync(rawBytes, {
-    filter(info) {
-      const norm = normalizeEntryPath(info.name);
-      return Boolean(norm && isRuntimeAssetPath(norm));
-    },
-  });
-  const entries: LocalPackageFileEntry[] = Object.entries(unzipped).map(([path, bytes]) => ({
-    path,
-    bytes,
-  }));
+  const entries =
+    typeof Worker === 'undefined'
+      ? await extractLocalZipEntries(file)
+      : await extractLocalZipEntriesInWorker(file);
   const label = file.name || 'local-character.zip';
   return parseLocalCharacterFiles(entries, {
     sourceId: `zip:${label}:${Date.now()}`,
@@ -404,18 +411,29 @@ export async function loadLocalCharacterFolder(
   files: FileList | readonly File[],
   reservedIds?: ReadonlySet<string>
 ): Promise<CharacterPack[]> {
-  const list = Array.from(files);
-  const entries: LocalPackageFileEntry[] = [];
+  const picked: { path: string; file: File }[] = [];
+  let totalBytes = 0;
   let label = 'local-folder';
-  for (const f of list) {
+  for (const f of Array.from(files)) {
     const relPath = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
     if (label === 'local-folder' && relPath.includes('/')) {
       label = relPath.split('/')[0] || label;
     }
     const norm = normalizeEntryPath(relPath);
     if (!norm || !isRuntimeAssetPath(norm)) continue;
-    if (f.size > MAX_LOCAL_PACK_FILE_BYTES) continue;
-    entries.push({ path: norm, bytes: new Uint8Array(await f.arrayBuffer()) });
+    if (f.size > LOCAL_PACK_LIMITS.fileBytes) continue;
+    if (picked.length >= LOCAL_PACK_LIMITS.entries) {
+      throw new LocalPackLimitError('entries', LOCAL_PACK_LIMITS.entries);
+    }
+    totalBytes += f.size;
+    if (totalBytes > LOCAL_PACK_LIMITS.totalBytes) {
+      throw new LocalPackLimitError('totalBytes', LOCAL_PACK_LIMITS.totalBytes);
+    }
+    picked.push({ path: norm, file: f });
+  }
+  const entries: LocalPackageFileEntry[] = [];
+  for (const { path, file } of picked) {
+    entries.push({ path, bytes: new Uint8Array(await file.arrayBuffer()) });
   }
   return parseLocalCharacterFiles(entries, {
     sourceId: `folder:${label}:${Date.now()}`,

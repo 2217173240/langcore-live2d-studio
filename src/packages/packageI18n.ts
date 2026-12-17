@@ -58,6 +58,10 @@ export interface ExtensionHubCopy {
   localPackUnload: string;
   localPackLoadedToast: (names: string) => string;
   localAvatarsFailedToast: (names: string) => string;
+  localPackArchiveTooLarge: (mb: number) => string;
+  localPackFileTooLarge: (path: string, mb: number) => string;
+  localPackTotalTooLarge: (mb: number) => string;
+  localPackTooManyFiles: (count: number) => string;
   permissions: Record<PluginPermission, string>;
 }
 
@@ -120,6 +124,10 @@ const ZH_CN: ExtensionHubCopy = {
   localPackUnload: '卸载',
   localPackLoadedToast: (names) => `已本地加载角色：${names}`,
   localAvatarsFailedToast: (names) => `avatars/ 中有角色包未能加载：${names}`,
+  localPackArchiveTooLarge: (mb) => `ZIP 文件超过 ${mb} MB 上限，已拒绝导入。`,
+  localPackFileTooLarge: (path, mb) => `「${path}」解压后超过单文件 ${mb} MB 上限，已拒绝导入。`,
+  localPackTotalTooLarge: (mb) => `角色素材解压后总计超过 ${mb} MB 上限，已拒绝导入。`,
+  localPackTooManyFiles: (count) => `文件数量超过 ${count} 个上限，已拒绝导入。`,
   permissions: {
     'params:read': '读取 Live2D 参数快照（不含摄像头画面）',
     'params:write': '写入受限范围内的 Live2D 姿态/表情参数',
@@ -171,6 +179,10 @@ const ZH_TW: ExtensionHubCopy = {
   localPackUnload: '卸載',
   localPackLoadedToast: (names) => `已本地載入角色：${names}`,
   localAvatarsFailedToast: (names) => `avatars/ 中有角色包未能載入：${names}`,
+  localPackArchiveTooLarge: (mb) => `ZIP 檔案超過 ${mb} MB 上限，已拒絕匯入。`,
+  localPackFileTooLarge: (path, mb) => `「${path}」解壓後超過單檔 ${mb} MB 上限，已拒絕匯入。`,
+  localPackTotalTooLarge: (mb) => `角色素材解壓後總計超過 ${mb} MB 上限，已拒絕匯入。`,
+  localPackTooManyFiles: (count) => `檔案數量超過 ${count} 個上限，已拒絕匯入。`,
 };
 
 const EN: ExtensionHubCopy = {
@@ -232,6 +244,10 @@ const EN: ExtensionHubCopy = {
   localPackUnload: 'Unload',
   localPackLoadedToast: (names) => `Loaded local character: ${names}`,
   localAvatarsFailedToast: (names) => `Some avatars/ packs failed to load: ${names}`,
+  localPackArchiveTooLarge: (mb) => `The ZIP file is larger than the ${mb} MB limit. Import rejected.`,
+  localPackFileTooLarge: (path, mb) => `"${path}" is larger than ${mb} MB when unpacked. Import rejected.`,
+  localPackTotalTooLarge: (mb) => `The character files are larger than ${mb} MB in total when unpacked. Import rejected.`,
+  localPackTooManyFiles: (count) => `The package has more than ${count} files. Import rejected.`,
   permissions: {
     'params:read': 'Read Live2D parameter snapshots (never webcam video)',
     'params:write': 'Write bounded Live2D pose/expression parameters',
@@ -271,6 +287,10 @@ const JA: ExtensionHubCopy = {
   localPackUnload: '解除',
   localPackLoadedToast: (names) => `ローカルキャラを読み込みました: ${names}`,
   localAvatarsFailedToast: (names) => `avatars/ の一部のパックを読み込めませんでした: ${names}`,
+  localPackArchiveTooLarge: (mb) => `ZIP ファイルが上限の ${mb} MB を超えているため、読み込みを中止しました。`,
+  localPackFileTooLarge: (path, mb) => `「${path}」は展開後に上限の ${mb} MB を超えるため、読み込みを中止しました。`,
+  localPackTotalTooLarge: (mb) => `キャラ素材の展開後の合計が上限の ${mb} MB を超えるため、読み込みを中止しました。`,
+  localPackTooManyFiles: (count) => `ファイル数が上限の ${count} 個を超えるため、読み込みを中止しました。`,
 };
 
 const KO: ExtensionHubCopy = {
@@ -302,6 +322,10 @@ const KO: ExtensionHubCopy = {
   localPackUnload: '해제',
   localPackLoadedToast: (names) => `로컬 캐릭터 로드됨: ${names}`,
   localAvatarsFailedToast: (names) => `avatars/ 의 일부 팩을 불러오지 못했습니다: ${names}`,
+  localPackArchiveTooLarge: (mb) => `ZIP 파일이 ${mb} MB 제한을 초과하여 불러오지 않았습니다.`,
+  localPackFileTooLarge: (path, mb) => `"${path}" 파일이 압축 해제 후 ${mb} MB 제한을 초과하여 불러오지 않았습니다.`,
+  localPackTotalTooLarge: (mb) => `캐릭터 파일의 압축 해제 후 총 크기가 ${mb} MB 제한을 초과하여 불러오지 않았습니다.`,
+  localPackTooManyFiles: (count) => `파일 수가 ${count}개 제한을 초과하여 불러오지 않았습니다.`,
 };
 
 export const EXTENSION_HUB_COPY: Record<Locale, ExtensionHubCopy> = {

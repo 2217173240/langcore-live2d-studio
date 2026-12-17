@@ -50,7 +50,25 @@ import {
   type LoadedGitHubPackage,
   type LoadedSandboxPlugin,
 } from './packageProtocol';
-import { EXTENSION_HUB_COPY } from './packageI18n';
+import { EXTENSION_HUB_COPY, type ExtensionHubCopy } from './packageI18n';
+import { LocalPackLimitError } from './localZipEntries';
+
+function localPackErrorMessage(err: unknown, copy: ExtensionHubCopy): string {
+  if (err instanceof LocalPackLimitError) {
+    const mb = Math.round(err.limit / (1024 * 1024));
+    switch (err.kind) {
+      case 'archiveBytes':
+        return copy.localPackArchiveTooLarge(mb);
+      case 'fileBytes':
+        return copy.localPackFileTooLarge(err.path ?? '', mb);
+      case 'totalBytes':
+        return copy.localPackTotalTooLarge(mb);
+      case 'entries':
+        return copy.localPackTooManyFiles(err.limit);
+    }
+  }
+  return err instanceof Error ? err.message : String(err);
+}
 
 export interface ExtensionHubPanelProps {
   open: boolean;
@@ -141,12 +159,12 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
         try {
           await onImportLocalCharacterZip(file);
         } catch (err) {
-          setLocalPackError(err instanceof Error ? err.message : String(err));
+          setLocalPackError(localPackErrorMessage(err, copy));
         } finally {
           setImportingLocalPack(false);
         }
       },
-      [onImportLocalCharacterZip]
+      [onImportLocalCharacterZip, copy]
     );
 
     const handlePickLocalFolder = useCallback(
@@ -158,13 +176,13 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
         try {
           await onImportLocalCharacterFolder(files);
         } catch (err) {
-          setLocalPackError(err instanceof Error ? err.message : String(err));
+          setLocalPackError(localPackErrorMessage(err, copy));
         } finally {
           e.target.value = '';
           setImportingLocalPack(false);
         }
       },
-      [onImportLocalCharacterFolder]
+      [onImportLocalCharacterFolder, copy]
     );
 
     const activePkg =
