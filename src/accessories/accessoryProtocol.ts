@@ -3,6 +3,9 @@
  * Pure data and validation only, so both sides (and the unit tests) agree on every limit.
  */
 
+import type { DeclaredPartRole, PartZAnchor, PartZShiftByAngleX } from '../types/live2d.ts';
+import { isDeclaredPartRole } from '../engine/partRole.ts';
+
 export const ACCESSORY_API_PREFIX = '/api/accessories';
 
 export const ACCESSORY_LIMITS = {
@@ -24,6 +27,58 @@ export const ACCESSORY_LIMITS = {
 
 export type AccessoryAnchor = 'head' | 'body' | 'float';
 export const ACCESSORY_ANCHORS: readonly AccessoryAnchor[] = ['head', 'body', 'float'];
+
+export type AccessoryLandmarkId =
+  | 'eye_L'
+  | 'eye_R'
+  | 'ear_L'
+  | 'ear_R'
+  | 'crown'
+  | 'temple_L'
+  | 'temple_R'
+  | 'neck'
+  | 'chest';
+
+export const ACCESSORY_LANDMARKS: readonly AccessoryLandmarkId[] = [
+  'eye_L',
+  'eye_R',
+  'ear_L',
+  'ear_R',
+  'crown',
+  'temple_L',
+  'temple_R',
+  'neck',
+  'chest',
+];
+
+export const MAX_LAYERS_PER_ACCESSORY = 6;
+export const ACCESSORY_LAYER_ID_PATTERN = /^[a-z0-9_-]{1,24}$/;
+
+export interface AccessoryCalibrationPoint {
+  /** Normalized [0..1] image UV point on this layer. */
+  uv: [number, number];
+  /** Target semantic rig landmark. */
+  landmark: AccessoryLandmarkId;
+}
+
+export type AccessoryGripMode = 'rigid' | 'pendulum';
+
+export interface AccessoryLayerSpec {
+  id: string;
+  src: string;
+  width: number;
+  height: number;
+  anchor?: AccessoryAnchor;
+  role?: DeclaredPartRole;
+  depth?: number;
+  zAnchor?: PartZAnchor;
+  zShiftByAngleX?: PartZShiftByAngleX;
+  physicsScale?: number;
+  calibrate?:
+    | readonly [AccessoryCalibrationPoint]
+    | readonly [AccessoryCalibrationPoint, AccessoryCalibrationPoint];
+  gripMode?: AccessoryGripMode;
+}
 
 /**
  * Placement relative to the anchor origin. All three values are in "eye units" (the distance
@@ -53,6 +108,16 @@ export interface AccessoryItem {
   bytes: number;
   createdAt: number;
   likes: number;
+  role?: DeclaredPartRole;
+  depth?: number;
+  zAnchor?: PartZAnchor;
+  zShiftByAngleX?: PartZShiftByAngleX;
+  physicsScale?: number;
+  calibrate?:
+    | readonly [AccessoryCalibrationPoint]
+    | readonly [AccessoryCalibrationPoint, AccessoryCalibrationPoint];
+  gripMode?: AccessoryGripMode;
+  layers?: readonly AccessoryLayerSpec[];
 }
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -101,6 +166,113 @@ export function sanitizeAccessoryName(raw: unknown): string | null {
 
 export function parseAccessoryAnchor(raw: unknown): AccessoryAnchor | null {
   return ACCESSORY_ANCHORS.includes(raw as AccessoryAnchor) ? (raw as AccessoryAnchor) : null;
+}
+
+export function isAccessoryLandmarkId(raw: unknown): raw is AccessoryLandmarkId {
+  return typeof raw === 'string' && ACCESSORY_LANDMARKS.includes(raw as AccessoryLandmarkId);
+}
+
+export function parseAccessoryDepth(raw: unknown): number | null {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < -1 || raw > 1.5) return null;
+  return raw;
+}
+
+export function parseAccessoryPhysicsScale(raw: unknown): number | null {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0 || raw > 2) return null;
+  return raw;
+}
+
+export function parseAccessoryGripMode(raw: unknown): AccessoryGripMode | null {
+  return raw === 'rigid' || raw === 'pendulum' ? raw : null;
+}
+
+export function parseAccessoryRole(raw: unknown): DeclaredPartRole | null {
+  return isDeclaredPartRole(raw) ? raw : null;
+}
+
+const Z_ANCHOR_TOKEN_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function parseAccessoryZAnchor(raw: unknown): PartZAnchor | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  for (const key of Object.keys(rec)) {
+    if (key !== 'above' && key !== 'below') return null;
+  }
+  const above = rec.above;
+  const below = rec.below;
+  if (above !== undefined && (typeof above !== 'string' || !Z_ANCHOR_TOKEN_RE.test(above))) {
+    return null;
+  }
+  if (below !== undefined && (typeof below !== 'string' || !Z_ANCHOR_TOKEN_RE.test(below))) {
+    return null;
+  }
+  if (above === undefined && below === undefined) return null;
+  return {
+    ...(above !== undefined ? { above } : {}),
+    ...(below !== undefined ? { below } : {}),
+  };
+}
+
+export function parseAccessoryZShiftByAngleX(raw: unknown): PartZShiftByAngleX | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  for (const key of Object.keys(rec)) {
+    if (key !== 'neg' && key !== 'pos' && key !== 'threshold') return null;
+  }
+  const neg = rec.neg === undefined ? 0 : rec.neg;
+  const pos = rec.pos === undefined ? 0 : rec.pos;
+  const threshold = rec.threshold === undefined ? 5 : rec.threshold;
+  if (
+    typeof neg !== 'number' ||
+    !Number.isFinite(neg) ||
+    Math.abs(neg) > 500 ||
+    typeof pos !== 'number' ||
+    !Number.isFinite(pos) ||
+    Math.abs(pos) > 500 ||
+    typeof threshold !== 'number' ||
+    !Number.isFinite(threshold) ||
+    threshold <= 0 ||
+    threshold > 30
+  ) {
+    return null;
+  }
+  return { neg, pos, threshold };
+}
+
+export function parseAccessoryCalibration(
+  raw: unknown
+): AccessoryLayerSpec['calibrate'] | null {
+  if (!Array.isArray(raw) || (raw.length !== 1 && raw.length !== 2)) return null;
+  const pts: AccessoryCalibrationPoint[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return null;
+    const rec = entry as Record<string, unknown>;
+    for (const key of Object.keys(rec)) {
+      if (key !== 'uv' && key !== 'landmark') return null;
+    }
+    if (!isAccessoryLandmarkId(rec.landmark)) return null;
+    if (!Array.isArray(rec.uv) || rec.uv.length !== 2) return null;
+    const u = rec.uv[0];
+    const v = rec.uv[1];
+    if (
+      typeof u !== 'number' ||
+      !Number.isFinite(u) ||
+      u < 0 ||
+      u > 1 ||
+      typeof v !== 'number' ||
+      !Number.isFinite(v) ||
+      v < 0 ||
+      v > 1
+    ) {
+      return null;
+    }
+    pts.push({ uv: [u, v], landmark: rec.landmark });
+  }
+  if (pts.length === 1) return [pts[0]];
+  if (Math.hypot(pts[1].uv[0] - pts[0].uv[0], pts[1].uv[1] - pts[0].uv[1]) < 1e-4) {
+    return null;
+  }
+  return [pts[0], pts[1]];
 }
 
 function clampNumber(raw: unknown, min: number, max: number, fallback: number): number {

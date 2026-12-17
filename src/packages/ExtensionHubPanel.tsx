@@ -29,9 +29,9 @@ import {
 } from '../accessories/accessoryProtocol';
 import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
 import {
-  probeAccessoryImageWithFallback,
   probeImageDimensions,
   resolveRepoAccessoryName,
+  resolveRepoAccessoryToWorn,
   type RepoAccessoryItem,
 } from '../accessories/githubAccessoryRepo';
 import {
@@ -209,17 +209,11 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
         }
         setWearingKey(item.key);
         try {
-          const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src);
-          const next = wearAccessory(worn, {
-            key: item.key,
-            libraryId: null,
-            name: resolveRepoAccessoryName(item, locale),
-            src: resolvedSrc,
-            width: Math.min(width, ACCESSORY_LIMITS.maxDimension),
-            height: Math.min(height, ACCESSORY_LIMITS.maxDimension),
-            anchor: item.anchor,
-            placement: { ...item.placement },
-          });
+          const wornItem = await resolveRepoAccessoryToWorn(
+            item,
+            resolveRepoAccessoryName(item, locale)
+          );
+          const next = wearAccessory(worn, wornItem);
           if (!next) {
             onNotify?.(accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES)));
           } else {

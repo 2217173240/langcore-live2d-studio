@@ -1,9 +1,22 @@
 import type { Locale } from '../i18n/translations.tsx';
+import type { DeclaredPartRole, PartZAnchor, PartZShiftByAngleX } from '../types/live2d.ts';
 import {
+  ACCESSORY_LAYER_ID_PATTERN,
+  ACCESSORY_LIMITS,
+  MAX_LAYERS_PER_ACCESSORY,
   normalizePlacement,
   parseAccessoryAnchor,
+  parseAccessoryCalibration,
+  parseAccessoryDepth,
+  parseAccessoryGripMode,
+  parseAccessoryPhysicsScale,
+  parseAccessoryRole,
+  parseAccessoryZAnchor,
+  parseAccessoryZShiftByAngleX,
   sanitizeAccessoryName,
   type AccessoryAnchor,
+  type AccessoryGripMode,
+  type AccessoryLayerSpec,
   type AccessoryPlacement,
 } from './accessoryProtocol.ts';
 import type { WornAccessory } from './userAccessories.ts';
@@ -27,6 +40,21 @@ export interface ParsedGitHubRepo {
   repoUrl: string;
 }
 
+export interface RepoAccessoryLayerSpec {
+  id: string;
+  src: string;
+  width?: number;
+  height?: number;
+  anchor?: AccessoryAnchor;
+  role?: DeclaredPartRole;
+  depth?: number;
+  zAnchor?: PartZAnchor;
+  zShiftByAngleX?: PartZShiftByAngleX;
+  physicsScale?: number;
+  calibrate?: AccessoryLayerSpec['calibrate'];
+  gripMode?: AccessoryGripMode;
+}
+
 export interface RepoAccessoryItem {
   /** Deterministic 16-char lowercase hex key derived from repo + item id. */
   key: string;
@@ -37,6 +65,14 @@ export interface RepoAccessoryItem {
   placement: AccessoryPlacement;
   src: string;
   repoSpec: string;
+  role?: DeclaredPartRole;
+  depth?: number;
+  zAnchor?: PartZAnchor;
+  zShiftByAngleX?: PartZShiftByAngleX;
+  physicsScale?: number;
+  calibrate?: AccessoryLayerSpec['calibrate'];
+  gripMode?: AccessoryGripMode;
+  layers?: readonly RepoAccessoryLayerSpec[];
 }
 
 export interface LoadedAccessoryRepo {
@@ -183,6 +219,123 @@ export function resolveRepoAccessoryName(item: Pick<RepoAccessoryItem, 'name' | 
   return item.names[locale] || item.name;
 }
 
+interface ParsedAccessoryOptionals {
+  role?: DeclaredPartRole;
+  depth?: number;
+  zAnchor?: PartZAnchor;
+  zShiftByAngleX?: PartZShiftByAngleX;
+  physicsScale?: number;
+  calibrate?: AccessoryLayerSpec['calibrate'];
+  gripMode?: AccessoryGripMode;
+}
+
+function parseOptionalAccessoryFields(rec: Record<string, unknown>): ParsedAccessoryOptionals | null {
+  const out: ParsedAccessoryOptionals = {};
+  if (rec.role !== undefined) {
+    const role = parseAccessoryRole(rec.role);
+    if (role === null) return null;
+    out.role = role;
+  }
+  if (rec.depth !== undefined) {
+    const depth = parseAccessoryDepth(rec.depth);
+    if (depth === null) return null;
+    out.depth = depth;
+  }
+  if (rec.zAnchor !== undefined) {
+    const zAnchor = parseAccessoryZAnchor(rec.zAnchor);
+    if (zAnchor === null) return null;
+    out.zAnchor = zAnchor;
+  }
+  if (rec.zShiftByAngleX !== undefined) {
+    const zShiftByAngleX = parseAccessoryZShiftByAngleX(rec.zShiftByAngleX);
+    if (zShiftByAngleX === null) return null;
+    out.zShiftByAngleX = zShiftByAngleX;
+  }
+  if (rec.physicsScale !== undefined) {
+    const physicsScale = parseAccessoryPhysicsScale(rec.physicsScale);
+    if (physicsScale === null) return null;
+    out.physicsScale = physicsScale;
+  }
+  if (rec.calibrate !== undefined) {
+    const calibrate = parseAccessoryCalibration(rec.calibrate);
+    if (calibrate === null) return null;
+    out.calibrate = calibrate;
+  }
+  if (rec.gripMode !== undefined) {
+    const gripMode = parseAccessoryGripMode(rec.gripMode);
+    if (gripMode === null) return null;
+    out.gripMode = gripMode;
+  }
+  return out;
+}
+
+function parseRepoAccessoryLayers(
+  rawLayers: unknown,
+  base: string
+): RepoAccessoryLayerSpec[] | null {
+  if (!Array.isArray(rawLayers) || rawLayers.length === 0 || rawLayers.length > MAX_LAYERS_PER_ACCESSORY) {
+    return null;
+  }
+  const seenLayerIds = new Set<string>();
+  const layers: RepoAccessoryLayerSpec[] = [];
+  for (const rawLayer of rawLayers) {
+    if (typeof rawLayer !== 'object' || rawLayer === null || Array.isArray(rawLayer)) return null;
+    const rec = rawLayer as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+    if (!ACCESSORY_LAYER_ID_PATTERN.test(id) || seenLayerIds.has(id)) return null;
+    if (!isSafeAccessoryAssetPath(rec.file)) return null;
+    const src = `${base}/${rec.file.trim()}`;
+    if (!isAllowedRemoteAccessoryUrl(src)) return null;
+
+    let anchor: AccessoryAnchor | undefined;
+    if (rec.anchor !== undefined) {
+      const parsedAnchor = parseAccessoryAnchor(rec.anchor);
+      if (parsedAnchor === null) return null;
+      anchor = parsedAnchor;
+    }
+
+    let width: number | undefined;
+    if (rec.width !== undefined) {
+      if (
+        typeof rec.width !== 'number' ||
+        !Number.isInteger(rec.width) ||
+        rec.width < ACCESSORY_LIMITS.minDimension ||
+        rec.width > ACCESSORY_LIMITS.maxDimension
+      ) {
+        return null;
+      }
+      width = rec.width;
+    }
+
+    let height: number | undefined;
+    if (rec.height !== undefined) {
+      if (
+        typeof rec.height !== 'number' ||
+        !Number.isInteger(rec.height) ||
+        rec.height < ACCESSORY_LIMITS.minDimension ||
+        rec.height > ACCESSORY_LIMITS.maxDimension
+      ) {
+        return null;
+      }
+      height = rec.height;
+    }
+
+    const opt = parseOptionalAccessoryFields(rec);
+    if (!opt) return null;
+
+    seenLayerIds.add(id);
+    layers.push({
+      id,
+      src,
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+      ...(anchor !== undefined ? { anchor } : {}),
+      ...opt,
+    });
+  }
+  return layers;
+}
+
 export function parseAccessoriesManifest(
   raw: unknown,
   repo: ParsedGitHubRepo,
@@ -209,7 +362,28 @@ export function parseAccessoriesManifest(
     const rec = entry as Record<string, unknown>;
     const rawId = typeof rec.id === 'string' ? rec.id.trim() : '';
     if (!rawId || !/^[A-Za-z0-9._-]{1,64}$/.test(rawId)) continue;
-    if (!isSafeAccessoryAssetPath(rec.file)) continue;
+
+    let layers: RepoAccessoryLayerSpec[] | undefined;
+    if (rec.layers !== undefined) {
+      const parsedLayers = parseRepoAccessoryLayers(rec.layers, base);
+      if (!parsedLayers) continue;
+      layers = parsedLayers;
+    }
+
+    let src: string;
+    if (rec.file !== undefined) {
+      if (!isSafeAccessoryAssetPath(rec.file)) continue;
+      src = `${base}/${rec.file.trim()}`;
+      if (!isAllowedRemoteAccessoryUrl(src)) continue;
+    } else if (layers && layers.length > 0) {
+      src = layers[0].src;
+    } else {
+      continue;
+    }
+
+    const opt = parseOptionalAccessoryFields(rec);
+    if (!opt) continue;
+
     const anchor: AccessoryAnchor = parseAccessoryAnchor(rec.anchor) ?? 'head';
     const parsedName = parseLocalizedNames(rec.name) ?? { fallback: rawId, names: {} };
 
@@ -218,9 +392,6 @@ export function parseAccessoriesManifest(
       y: typeof rec.y === 'number' ? rec.y : 0,
       size: typeof rec.scale === 'number' ? rec.scale : typeof rec.size === 'number' ? rec.size : 1.0,
     });
-
-    const src = `${base}/${rec.file.trim()}`;
-    if (!isAllowedRemoteAccessoryUrl(src)) continue;
 
     const key = fnv1aHex64(`${repo.spec}:${rawId}`);
     if (seenKeys.has(key)) continue;
@@ -235,6 +406,8 @@ export function parseAccessoriesManifest(
       placement,
       src,
       repoSpec: repo.spec,
+      ...opt,
+      ...(layers ? { layers } : {}),
     });
   }
 
@@ -388,6 +561,77 @@ export async function probeAccessoryImageWithFallback(
   }
 }
 
+/**
+ * Probes a repository accessory item (including every layer PNG when multi-layer) and returns a
+ * ready-to-wear `WornAccessory` with calibrated/layered metadata intact.
+ */
+export async function resolveRepoAccessoryToWorn(
+  item: RepoAccessoryItem,
+  name: string,
+  deps?: {
+    probeImpl?: (url: string) => Promise<{ width: number; height: number }>;
+  }
+): Promise<WornAccessory> {
+  const clampDim = (n: number) => Math.min(n, ACCESSORY_LIMITS.maxDimension);
+  if (item.layers && item.layers.length > 0) {
+    const resolvedLayers: AccessoryLayerSpec[] = [];
+    for (const layer of item.layers) {
+      const probed = await probeAccessoryImageWithFallback(layer.src, deps);
+      resolvedLayers.push({
+        id: layer.id,
+        src: probed.src,
+        width: clampDim(layer.width ?? probed.width),
+        height: clampDim(layer.height ?? probed.height),
+        ...(layer.anchor !== undefined ? { anchor: layer.anchor } : {}),
+        ...(layer.role !== undefined ? { role: layer.role } : {}),
+        ...(layer.depth !== undefined ? { depth: layer.depth } : {}),
+        ...(layer.zAnchor !== undefined ? { zAnchor: layer.zAnchor } : {}),
+        ...(layer.zShiftByAngleX !== undefined ? { zShiftByAngleX: layer.zShiftByAngleX } : {}),
+        ...(layer.physicsScale !== undefined ? { physicsScale: layer.physicsScale } : {}),
+        ...(layer.calibrate !== undefined ? { calibrate: layer.calibrate } : {}),
+        ...(layer.gripMode !== undefined ? { gripMode: layer.gripMode } : {}),
+      });
+    }
+    const primary = resolvedLayers[0];
+    return {
+      key: item.key,
+      libraryId: null,
+      name,
+      anchor: item.anchor,
+      placement: { ...item.placement },
+      src: primary.src,
+      width: primary.width,
+      height: primary.height,
+      ...(item.role !== undefined ? { role: item.role } : {}),
+      ...(item.depth !== undefined ? { depth: item.depth } : {}),
+      ...(item.zAnchor !== undefined ? { zAnchor: item.zAnchor } : {}),
+      ...(item.zShiftByAngleX !== undefined ? { zShiftByAngleX: item.zShiftByAngleX } : {}),
+      ...(item.physicsScale !== undefined ? { physicsScale: item.physicsScale } : {}),
+      ...(item.calibrate !== undefined ? { calibrate: item.calibrate } : {}),
+      ...(item.gripMode !== undefined ? { gripMode: item.gripMode } : {}),
+      layers: resolvedLayers,
+    };
+  }
+  const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src, deps);
+  return {
+    key: item.key,
+    libraryId: null,
+    name,
+    anchor: item.anchor,
+    placement: { ...item.placement },
+    src: resolvedSrc,
+    width: clampDim(width),
+    height: clampDim(height),
+    ...(item.role !== undefined ? { role: item.role } : {}),
+    ...(item.depth !== undefined ? { depth: item.depth } : {}),
+    ...(item.zAnchor !== undefined ? { zAnchor: item.zAnchor } : {}),
+    ...(item.zShiftByAngleX !== undefined ? { zShiftByAngleX: item.zShiftByAngleX } : {}),
+    ...(item.physicsScale !== undefined ? { physicsScale: item.physicsScale } : {}),
+    ...(item.calibrate !== undefined ? { calibrate: item.calibrate } : {}),
+    ...(item.gripMode !== undefined ? { gripMode: item.gripMode } : {}),
+  };
+}
+
 type AccessoryReachability = 'ok' | 'transient' | 'expired';
 
 async function checkAccessoryUrlReachability(
@@ -437,6 +681,34 @@ export interface AccessoryLoadCheckResult {
   readonly transientKeys: string[];
 }
 
+async function resolveReachableUrl(
+  src: string,
+  fetchImpl: typeof fetch,
+  probeImpl: (url: string) => Promise<{ width: number; height: number }>,
+  signal?: AbortSignal
+): Promise<{ status: AccessoryReachability; src: string }> {
+  if (src.startsWith('blob:')) return { status: 'ok', src };
+  if (!isAllowedRemoteAccessoryUrl(src)) return { status: 'expired', src };
+  if (signal?.aborted) return { status: 'transient', src };
+  const primaryStatus = await checkAccessoryUrlReachability(src, fetchImpl, probeImpl, signal);
+  if (primaryStatus === 'ok') {
+    return { status: 'ok', src };
+  }
+  if (signal?.aborted) return { status: 'transient', src };
+  const mirror = getAlternateGitHubAccessoryUrl(src);
+  if (mirror) {
+    const mirrorStatus = await checkAccessoryUrlReachability(mirror, fetchImpl, probeImpl, signal);
+    if (mirrorStatus === 'ok') {
+      return { status: 'ok', src: mirror };
+    }
+    if (primaryStatus === 'transient' || mirrorStatus === 'transient') {
+      return { status: 'transient', src };
+    }
+    return { status: 'expired', src };
+  }
+  return { status: primaryStatus, src };
+}
+
 /**
  * Probes worn accessories and separates confirmed missing/invalid items (`expiredKeys`) from
  * transient CDN/rate-limit outages (`transientKeys`) so a temporary 429 on both CDNs never wipes
@@ -458,26 +730,31 @@ export async function inspectLoadableAccessories(
   const signal = deps?.signal;
   const outcomes = await Promise.all(
     worn.map(async (item): Promise<{ status: AccessoryReachability; item: WornAccessory }> => {
-      if (item.src.startsWith('blob:')) return { status: 'ok', item };
-      if (!isAllowedRemoteAccessoryUrl(item.src)) return { status: 'expired', item };
-      if (signal?.aborted) return { status: 'transient', item };
-      const primaryStatus = await checkAccessoryUrlReachability(item.src, fetchImpl, probeImpl, signal);
-      if (primaryStatus === 'ok') {
-        return { status: 'ok', item };
-      }
-      if (signal?.aborted) return { status: 'transient', item };
-      const mirror = getAlternateGitHubAccessoryUrl(item.src);
-      if (mirror) {
-        const mirrorStatus = await checkAccessoryUrlReachability(mirror, fetchImpl, probeImpl, signal);
-        if (mirrorStatus === 'ok') {
-          return { status: 'ok', item: { ...item, src: mirror } };
+      if (item.layers && item.layers.length > 0) {
+        const layerResults = await Promise.all(
+          item.layers.map((layer) => resolveReachableUrl(layer.src, fetchImpl, probeImpl, signal))
+        );
+        if (layerResults.some((r) => r.status === 'expired')) {
+          return { status: 'expired', item };
         }
-        if (primaryStatus === 'transient' || mirrorStatus === 'transient') {
+        if (layerResults.some((r) => r.status === 'transient')) {
           return { status: 'transient', item };
         }
-        return { status: 'expired', item };
+        const updatedLayers = item.layers.map((layer, idx) =>
+          layerResults[idx].src === layer.src ? layer : { ...layer, src: layerResults[idx].src }
+        );
+        const primarySrc = updatedLayers[0]?.src ?? item.src;
+        return {
+          status: 'ok',
+          item: { ...item, src: primarySrc, layers: updatedLayers },
+        };
       }
-      return { status: primaryStatus, item };
+      const res = await resolveReachableUrl(item.src, fetchImpl, probeImpl, signal);
+      if (res.status !== 'ok') return { status: res.status, item };
+      return {
+        status: 'ok',
+        item: res.src === item.src ? item : { ...item, src: res.src },
+      };
     })
   );
 
