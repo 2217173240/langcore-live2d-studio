@@ -38,7 +38,13 @@ import {
   computeCursorGazeTargets,
   stepCursorGaze,
 } from './engine/cursorGaze';
-import { AudioLipSyncAnalyzer, WebcamFaceTracker } from './engine/faceTracker';
+import {
+  AudioLipSyncAnalyzer,
+  WebcamFaceTracker,
+  applyAudioLipSyncToParams,
+  createAudioLipSyncFrame,
+  type AudioLipSyncSampleOptions,
+} from './engine/faceTracker';
 import { AgentDriverEngine } from './engine/agentDriver';
 import { PetBridgeSocket } from './bridge/petBridgeClient';
 import { useI18n } from './i18n/translations';
@@ -154,6 +160,8 @@ export function PetApp() {
   const physicsRef = useRef<Live2DPhysicsEngine>(new Live2DPhysicsEngine());
   const trackerRef = useRef<WebcamFaceTracker>(new WebcamFaceTracker());
   const audioRef = useRef<AudioLipSyncAnalyzer>(new AudioLipSyncAnalyzer());
+  const audioLipFrameRef = useRef(createAudioLipSyncFrame());
+  const audioLipOptionsRef = useRef<AudioLipSyncSampleOptions>({});
   const socketRef = useRef<PetBridgeSocket | null>(null);
   const agentDriverRef = useRef<AgentDriverEngine | null>(null);
   const characterIdRef = useRef(characterId);
@@ -970,23 +978,14 @@ export function PetApp() {
 
       // 3. Pet-side microphone audio lip-sync
       if (audioActiveRef.current) {
-        const lip = audioRef.current.getMouthState({
-          dtSec: dt,
-          smoothing: trackingConfigRef.current.smoothing,
-          sensitivity: trackingConfigRef.current.mouthSensitivity,
-        });
-        if (lip.open > 0.001) {
-          working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, lip.open);
-        }
-        if (lip.activity > 0.01) {
-          const blend = lip.activity * 0.82;
-          working.ParamMouthForm = Math.max(
-            -1,
-            Math.min(1, working.ParamMouthForm + (lip.form - working.ParamMouthForm * 0.32) * blend)
-          );
-          working.ParamMouthFunnel = Math.max(working.ParamMouthFunnel, lip.funnel);
-          working.ParamMouthPucker = Math.max(working.ParamMouthPucker, lip.pucker);
-        }
+        const lipOptions = audioLipOptionsRef.current;
+        lipOptions.dtSec = dt;
+        lipOptions.smoothing = trackingConfigRef.current.smoothing;
+        lipOptions.sensitivity = trackingConfigRef.current.mouthSensitivity;
+        applyAudioLipSyncToParams(
+          working,
+          audioRef.current.getMouthStateInto(audioLipFrameRef.current, lipOptions)
+        );
       }
 
       // 4. Remote live frame from WebUI (TTS mouth highest priority; TTL 250ms)

@@ -4,7 +4,7 @@ import { OneEuroFilter } from './bezierWarp.ts';
 import { computeEyeAndGazeParams } from './petFaceCompensation.ts';
 import { mapVBridgerFineMouthAndNose } from './vbridgerMouth.ts';
 import { computeArkitMouthCheekParams } from './arkitMouthCheek.ts';
-import { extractLiveFormantCues } from './audioLipSync.ts';
+import { createLiveFormantCues, extractLiveFormantCuesInto } from './audioLipSync.ts';
 
 interface CalibrationOffsets {
   yaw: number;
@@ -763,6 +763,45 @@ export interface AudioLipSyncFrame {
   activity: number;
 }
 
+export function createAudioLipSyncFrame(): AudioLipSyncFrame {
+  return { open: 0, form: 0, funnel: 0, pucker: 0, activity: 0 };
+}
+
+function writeAudioLipSyncFrame(
+  out: AudioLipSyncFrame,
+  open: number,
+  form: number,
+  funnel: number,
+  pucker: number,
+  activity: number,
+): AudioLipSyncFrame {
+  out.open = open;
+  out.form = form;
+  out.funnel = funnel;
+  out.pucker = pucker;
+  out.activity = activity;
+  return out;
+}
+
+/**
+ * Blends a microphone lip-sync frame onto `working` mouth params: open takes the max, vowel form
+ * merges in proportion to voice activity, and funnel/pucker take the max.
+ */
+export function applyAudioLipSyncToParams(working: ParamValues, lip: AudioLipSyncFrame): void {
+  if (lip.open > 0.001) {
+    working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, lip.open);
+  }
+  if (lip.activity > 0.01) {
+    const blend = lip.activity * 0.82;
+    working.ParamMouthForm = Math.max(
+      -1,
+      Math.min(1, working.ParamMouthForm + (lip.form - working.ParamMouthForm * 0.32) * blend)
+    );
+    working.ParamMouthFunnel = Math.max(working.ParamMouthFunnel, lip.funnel);
+    working.ParamMouthPucker = Math.max(working.ParamMouthPucker, lip.pucker);
+  }
+}
+
 export class AudioLipSyncAnalyzer {
   private ctx: AudioContext | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
@@ -770,6 +809,8 @@ export class AudioLipSyncAnalyzer {
   private stream: MediaStream | null = null;
   private data: Uint8Array<ArrayBuffer> | null = null;
   private freqDb: Float32Array<ArrayBuffer> | null = null;
+  private readonly formantScratch = createLiveFormantCues();
+  private readonly frameScratch = createAudioLipSyncFrame();
   private envVol = 0;
   private smoothVol = 0;
   private smoothForm = 0;
@@ -1031,15 +1072,21 @@ export class AudioLipSyncAnalyzer {
   }
 
   public getMouthOpen(options?: AudioLipSyncSampleOptions): number {
-    return this.getMouthState(options).open;
+    return this.getMouthStateInto(this.frameScratch, options).open;
   }
 
-  public getMouthState(options?: AudioLipSyncSampleOptions): AudioLipSyncFrame {
+  /** Samples the current mouth state into `out` and returns it; allocates nothing per call. */
+  public getMouthStateInto(out: AudioLipSyncFrame, options?: AudioLipSyncSampleOptions): AudioLipSyncFrame {
     if (!this.analyser || !this.data) {
-      return { open: 0, form: 0, funnel: 0, pucker: 0, activity: 0 };
+      return writeAudioLipSyncFrame(out, 0, 0, 0, 0, 0);
     }
+    // Explicit `options != null` instead of `options?.x`: merging `undefined` with a double
+    // option boxes a HeapNumber on every frame.
     const dt =
-      options?.dtSec !== undefined && Number.isFinite(options.dtSec) && options.dtSec > 0
+      options != null &&
+      options.dtSec !== undefined &&
+      Number.isFinite(options.dtSec) &&
+      options.dtSec > 0
         ? clamp(options.dtSec, 1 / 300, 0.1)
         : 1 / 30;
     if (this.ctx && this.ctx.state !== 'running') {
@@ -1068,16 +1115,17 @@ export class AudioLipSyncAnalyzer {
         this.smoothForm = 0;
         this.smoothFunnel = 0;
         this.smoothPucker = 0;
-        return { open: 0, form: 0, funnel: 0, pucker: 0, activity: 0 };
+        return writeAudioLipSyncFrame(out, 0, 0, 0, 0, 0);
       }
       const act = clamp((this.smoothVol - 0.06) / 0.24, 0, 1);
-      return {
-        open: this.smoothVol,
-        form: this.smoothForm * act,
-        funnel: this.smoothFunnel * act,
-        pucker: this.smoothPucker * act,
-        activity: act,
-      };
+      return writeAudioLipSyncFrame(
+        out,
+        this.smoothVol,
+        this.smoothForm * act,
+        this.smoothFunnel * act,
+        this.smoothPucker * act,
+        act,
+      );
     }
     if (this.ctx && isAudioContextRunning(this.ctx)) {
       this.resumeInFlight = false;
@@ -1088,7 +1136,7 @@ export class AudioLipSyncAnalyzer {
     this.analyser.getByteTimeDomainData(this.data);
     const len = this.data.length;
     if (len === 0) {
-      return { open: this.smoothVol, form: 0, funnel: 0, pucker: 0, activity: 0 };
+      return writeAudioLipSyncFrame(out, this.smoothVol, 0, 0, 0, 0);
     }
 
     // Remove per-window DC offset so inexpensive USB mics with static bias never trigger idle opening
@@ -1125,7 +1173,7 @@ export class AudioLipSyncAnalyzer {
       const sampleRate = this.ctx && Number.isFinite(this.ctx.sampleRate) && this.ctx.sampleRate > 0
         ? this.ctx.sampleRate
         : 48000;
-      const formant = extractLiveFormantCues(this.freqDb, sampleRate);
+      const formant = extractLiveFormantCuesInto(this.formantScratch, this.freqDb, sampleRate);
       if (formant.confidence > 0.12) {
         const conf = formant.confidence;
         sibDamp = 1 - formant.sibilance * conf * 0.36;
@@ -1135,8 +1183,16 @@ export class AudioLipSyncAnalyzer {
       }
     }
 
-    const smoothing = clamp(options?.smoothing ?? 0.35, 0.05, 0.85);
-    const sensitivity = clamp(options?.sensitivity ?? 1.0, 0.35, 2.0);
+    const smoothing = clamp(
+      options != null && options.smoothing != null ? options.smoothing : 0.35,
+      0.05,
+      0.85,
+    );
+    const sensitivity = clamp(
+      options != null && options.sensitivity != null ? options.sensitivity : 1.0,
+      0.35,
+      2.0,
+    );
     const gateLow = Math.max(0.022, this.noiseFloor * 1.45 + 0.008);
     const gateSpan = 0.18 / sensitivity;
 
@@ -1179,12 +1235,13 @@ export class AudioLipSyncAnalyzer {
 
     const actT = clamp((this.smoothVol - 0.06) / 0.24, 0, 1);
     const activity = actT * actT * (3 - 2 * actT);
-    return {
-      open: this.smoothVol,
-      form: this.smoothForm * activity,
-      funnel: this.smoothFunnel * activity,
-      pucker: this.smoothPucker * activity,
+    return writeAudioLipSyncFrame(
+      out,
+      this.smoothVol,
+      this.smoothForm * activity,
+      this.smoothFunnel * activity,
+      this.smoothPucker * activity,
       activity,
-    };
+    );
   }
 }

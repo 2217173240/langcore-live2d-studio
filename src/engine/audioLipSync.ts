@@ -3,7 +3,7 @@
  *
  * 1. Whole-waveform analysis before playback (AudioBuffer → 10ms frame envelope + zero-crossing rate + adaptive noise gate + speech-island VAD)
  * 2. Text phoneme timeline → precise alignment to real speech islands (leading / mid-sentence breath / trailing silence keep the mouth 100% closed, no drift)
- * 3. Real-time 2048-pt FFT formant extraction (detects sibilants s/sh/x/f and low / mid / high vowel tendencies)
+ * 3. Real-time FFT formant extraction for any fftSize (detects sibilants s/sh/x/f and low / mid / high vowel tendencies)
  */
 
 import type { VisemeSegment, VisemeTimeline } from './viseme';
@@ -378,23 +378,45 @@ export function alignTimelineToAudio(
   return { segments: out, totalMs };
 }
 
+/** Allocates a zeroed cue record for `extractLiveFormantCuesInto` scratch use. */
+export function createLiveFormantCues(): LiveFormantCues {
+  return { sibilance: 0, formBias: 0, roundBias: 0, confidence: 0 };
+}
+
+// Formant band edges in Hz as [lo, hi] pairs:
+// F1 low (U / I / nasal), F1 high (A / O open resonance), F2 mid (A / E),
+// F2 high (I / E spread lips), voiceless fricatives (s / sh / x / f).
+const FORMANT_BAND_HZ = [220, 580, 580, 1150, 1150, 2200, 2200, 3800, 4200, 8200] as const;
+// Mean linear power per band, filled in place each call (a returned double would box per call).
+const bandPowerScratch = new Float64Array(5);
+
+function writeSilentCues(out: LiveFormantCues): LiveFormantCues {
+  out.sibilance = 0;
+  out.formBias = 0;
+  out.roundBias = 0;
+  out.confidence = 0;
+  return out;
+}
+
 /**
- * Real-time 2048-pt FFT formant analysis (approximate F1/F2 and voiceless-fricative energy ratio):
+ * Real-time formant analysis for any fftSize (approximate F1/F2 and voiceless-fricative energy ratio):
  * applies a light acoustic correction to cloud TTS audio (e.g. close the mouth on s/sh/x/f, add rounding on low, mellow sounds).
+ * Writes into `out` and returns it, so per-frame callers allocate nothing.
  */
-export function extractLiveFormantCues(
+export function extractLiveFormantCuesInto(
+  out: LiveFormantCues,
   freqDb: Float32Array,
   sampleRate: number
 ): LiveFormantCues {
   const binCount = freqDb.length;
   if (binCount === 0 || sampleRate <= 0) {
-    return { sibilance: 0, formBias: 0, roundBias: 0, confidence: 0 };
+    return writeSilentCues(out);
   }
   const hzPerBin = (sampleRate * 0.5) / binCount;
 
-  const bandPower = (loHz: number, hiHz: number): number => {
-    const b0 = clamp(Math.floor(loHz / hzPerBin), 1, binCount - 1);
-    const b1 = clamp(Math.ceil(hiHz / hzPerBin), b0, binCount - 1);
+  for (let band = 0; band < 5; band++) {
+    const b0 = clamp(Math.floor(FORMANT_BAND_HZ[band * 2] / hzPerBin), 1, binCount - 1);
+    const b1 = clamp(Math.ceil(FORMANT_BAND_HZ[band * 2 + 1] / hzPerBin), b0, binCount - 1);
     let sum = 0;
     for (let i = b0; i <= b1; i++) {
       const db = freqDb[i];
@@ -402,14 +424,13 @@ export function extractLiveFormantCues(
         sum += Math.pow(10, db / 10);
       }
     }
-    return sum / Math.max(1, b1 - b0 + 1);
-  };
-
-  const pLow = bandPower(220, 580);      // F1 low band (U / I / nasal)
-  const pF1Hi = bandPower(580, 1150);    // F1 high band (A / O open resonance)
-  const pF2Mid = bandPower(1150, 2200);  // F2 mid band (A / E)
-  const pF2Hi = bandPower(2200, 3800);   // F2 high band (I / E spread lips)
-  const pSib = bandPower(4200, 8200);    // Voiceless fricatives (s / sh / x / f)
+    bandPowerScratch[band] = sum / Math.max(1, b1 - b0 + 1);
+  }
+  const pLow = bandPowerScratch[0];
+  const pF1Hi = bandPowerScratch[1];
+  const pF2Mid = bandPowerScratch[2];
+  const pF2Hi = bandPowerScratch[3];
+  const pSib = bandPowerScratch[4];
 
   const vocalTotal = pLow + pF1Hi + pF2Mid + pF2Hi + 1e-10;
   const total = vocalTotal + pSib;
@@ -417,16 +438,16 @@ export function extractLiveFormantCues(
   const totalDb = 10 * Math.log10(total + 1e-12);
   const confidence = clamp((totalDb + 64) / 26, 0, 1);
   if (confidence <= 0.02) {
-    return { sibilance: 0, formBias: 0, roundBias: 0, confidence: 0 };
+    return writeSilentCues(out);
   }
 
-  const sibilance = clamp((pSib / total) * 2.4, 0, 1);
+  out.sibilance = clamp((pSib / total) * 2.4, 0, 1);
   const hiRatio = (pF2Hi + pF2Mid * 0.45) / vocalTotal;
   const loRatio = (pLow + pF1Hi * 0.55) / vocalTotal;
 
   // High-frequency energy favours spread lips (I/E); low-frequency concentration favours rounding (O/U)
-  const formBias = clamp((hiRatio - loRatio) * 1.4, -1, 1);
-  const roundBias = clamp((pLow / vocalTotal - 0.36) * 2.1, 0, 1);
-
-  return { sibilance, formBias, roundBias, confidence };
+  out.formBias = clamp((hiRatio - loRatio) * 1.4, -1, 1);
+  out.roundBias = clamp((pLow / vocalTotal - 0.36) * 2.1, 0, 1);
+  out.confidence = confidence;
+  return out;
 }

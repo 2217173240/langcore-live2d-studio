@@ -85,7 +85,13 @@ import {
   normalizeCursorTarget,
   stepCursorGaze,
 } from './engine/cursorGaze';
-import { AudioLipSyncAnalyzer, WebcamFaceTracker } from './engine/faceTracker';
+import {
+  AudioLipSyncAnalyzer,
+  WebcamFaceTracker,
+  applyAudioLipSyncToParams,
+  createAudioLipSyncFrame,
+  type AudioLipSyncSampleOptions,
+} from './engine/faceTracker';
 import { DeviceGyroTracker } from './engine/gyroTracker';
 import { IPhoneVtsTracker } from './engine/iphoneTracker';
 import {
@@ -847,6 +853,8 @@ export function App() {
   const lastAppliedCalibrateSeqRef = useRef<number>(0);
   const cameraStartRef = useRef<Promise<void> | null>(null);
   const audioRef = useLazyRef(() => new AudioLipSyncAnalyzer());
+  const audioLipFrameRef = useLazyRef(createAudioLipSyncFrame);
+  const audioLipOptionsRef = useRef<AudioLipSyncSampleOptions>({});
   const petSocketRef = useRef<PetBridgeSocket | null>(null);
   const obsSocketRef = useRef<ObsBridgeSocket | null>(null);
   const obsCountRef = useRef<number>(0);
@@ -2351,23 +2359,14 @@ export function App() {
       }
 
       if (audioActiveRef.current) {
-        const lip = audioRef.current.getMouthState({
-          dtSec: dt,
-          smoothing: trackingConfigRef.current.smoothing,
-          sensitivity: trackingConfigRef.current.mouthSensitivity,
-        });
-        if (lip.open > 0.001) {
-          working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, lip.open);
-        }
-        if (lip.activity > 0.01) {
-          const blend = lip.activity * 0.82;
-          working.ParamMouthForm = Math.max(
-            -1,
-            Math.min(1, working.ParamMouthForm + (lip.form - working.ParamMouthForm * 0.32) * blend)
-          );
-          working.ParamMouthFunnel = Math.max(working.ParamMouthFunnel, lip.funnel);
-          working.ParamMouthPucker = Math.max(working.ParamMouthPucker, lip.pucker);
-        }
+        const lipOptions = audioLipOptionsRef.current;
+        lipOptions.dtSec = dt;
+        lipOptions.smoothing = trackingConfigRef.current.smoothing;
+        lipOptions.sensitivity = trackingConfigRef.current.mouthSensitivity;
+        applyAudioLipSyncToParams(
+          working,
+          audioRef.current.getMouthStateInto(audioLipFrameRef.current, lipOptions)
+        );
       }
 
       const isPetOpen = petOpenRef.current;
