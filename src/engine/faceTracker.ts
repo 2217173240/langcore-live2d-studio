@@ -4,7 +4,14 @@ import { OneEuroFilter } from './bezierWarp.ts';
 import { computeEyeAndGazeParams } from './petFaceCompensation.ts';
 import { mapVBridgerFineMouthAndNose } from './vbridgerMouth.ts';
 import { computeArkitMouthCheekParams } from './arkitMouthCheek.ts';
-import { createLiveFormantCues, extractLiveFormantCuesInto } from './audioLipSync.ts';
+import {
+  analyserSmoothingTauSec,
+  createLiveFormantCues,
+  extractLiveFormantCuesInto,
+  LIVE_FORMANT_MAX_HZ,
+  smoothSpectrumDbInPlace,
+  spectrumBinsThroughHz,
+} from './audioLipSync.ts';
 
 interface CalibrationOffsets {
   yaw: number;
@@ -934,6 +941,9 @@ export function applyAudioLipSyncToParams(working: ParamValues, lip: AudioLipSyn
   }
 }
 
+// Matches the former AnalyserNode smoothingTimeConstant 0.65 at 60 Hz.
+const MIC_SPECTRUM_TAU_SEC = analyserSmoothingTauSec(0.65);
+
 export class AudioLipSyncAnalyzer {
   private ctx: AudioContext | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
@@ -941,6 +951,7 @@ export class AudioLipSyncAnalyzer {
   private stream: MediaStream | null = null;
   private data: Uint8Array<ArrayBuffer> | null = null;
   private freqDb: Float32Array<ArrayBuffer> | null = null;
+  private freqMag: Float32Array<ArrayBuffer> | null = null;
   private readonly formantScratch = createLiveFormantCues();
   private readonly frameScratch = createAudioLipSyncFrame();
   private envVol = 0;
@@ -1113,8 +1124,9 @@ export class AudioLipSyncAnalyzer {
       // 1024 samples (~21.3ms at 48kHz) spans 2+ full fundamental voice cycles, eliminating
       // sub-cycle RMS beat aliasing that caused rapid mouth jitter on low-pitched voices.
       this.analyser.fftSize = 1024;
+      // Spectrum smoothing runs in getMouthStateInto with the frame dt, so it is frame-rate independent.
       if ('smoothingTimeConstant' in this.analyser) {
-        this.analyser.smoothingTimeConstant = 0.65;
+        this.analyser.smoothingTimeConstant = 0;
       }
       src.connect(this.analyser);
       const sampleCount = this.analyser.fftSize || this.analyser.frequencyBinCount || 1024;
@@ -1124,6 +1136,9 @@ export class AudioLipSyncAnalyzer {
         typeof this.analyser.getFloatFrequencyData === 'function' && binCount > 0
           ? new Float32Array(new ArrayBuffer(binCount * 4))
           : null;
+      this.freqMag = this.freqDb
+        ? new Float32Array(new ArrayBuffer(spectrumBinsThroughHz(LIVE_FORMANT_MAX_HZ, binCount, ctx.sampleRate || 48000) * 4))
+        : null;
 
       if (ctx.state !== 'closed' && !isAudioContextRunning(ctx)) {
         // Retry once after getUserMedia() granted microphone capture (even if the
@@ -1194,6 +1209,7 @@ export class AudioLipSyncAnalyzer {
     }
     this.data = null;
     this.freqDb = null;
+    this.freqMag = null;
     this.envVol = 0;
     this.smoothVol = 0;
     this.smoothForm = 0;
@@ -1300,8 +1316,9 @@ export class AudioLipSyncAnalyzer {
     let targetForm = 0;
     let targetFunnel = 0;
     let targetPucker = 0;
-    if (this.freqDb && typeof this.analyser.getFloatFrequencyData === 'function') {
+    if (this.freqDb && this.freqMag && typeof this.analyser.getFloatFrequencyData === 'function') {
       this.analyser.getFloatFrequencyData(this.freqDb);
+      smoothSpectrumDbInPlace(this.freqDb, this.freqMag, Math.round(dt * 1e6), MIC_SPECTRUM_TAU_SEC);
       const sampleRate = this.ctx && Number.isFinite(this.ctx.sampleRate) && this.ctx.sampleRate > 0
         ? this.ctx.sampleRate
         : 48000;

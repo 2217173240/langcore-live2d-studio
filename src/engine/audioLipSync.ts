@@ -378,6 +378,46 @@ export function alignTimelineToAudio(
   return { segments: out, totalMs };
 }
 
+/**
+ * Time constant (s) that reproduces an AnalyserNode `smoothingTimeConstant` read once per 60 Hz frame.
+ * The node applies that factor on every read, so its smoothing speeds up at higher frame rates.
+ */
+export function analyserSmoothingTauSec(smoothingTimeConstant: number): number {
+  return -(1 / 60) / Math.log(smoothingTimeConstant);
+}
+
+// exp/log are cheaper than pow(10, x) / log10 in V8.
+const DB_TO_MAGNITUDE = Math.LN10 / 20;
+
+/** Number of leading bins (of `binCount`) that cover 0..`hz`. */
+export function spectrumBinsThroughHz(hz: number, binCount: number, sampleRate: number): number {
+  return Math.min(binCount, Math.ceil(hz / ((sampleRate * 0.5) / binCount)) + 1);
+}
+
+/**
+ * AnalyserNode-style smoothing of linear bin magnitudes with a time constant instead of a per-read
+ * factor. Read `freqDb` with `smoothingTimeConstant = 0`; the first `magState.length` bins are
+ * overwritten with the smoothed dB spectrum (size `magState` to the bins the consumer reads).
+ * `dtMicros` is the frame time in whole microseconds: an integer argument does not box a
+ * HeapNumber per call the way a computed double does.
+ */
+export function smoothSpectrumDbInPlace(
+  freqDb: Float32Array,
+  magState: Float32Array,
+  dtMicros: number,
+  tauSec: number
+): void {
+  const alpha = 1 - Math.exp(-(dtMicros * 1e-6) / tauSec);
+  const n = Math.min(freqDb.length, magState.length);
+  for (let i = 0; i < n; i++) {
+    const db = freqDb[i];
+    const mag = db > -1000 ? Math.exp(db * DB_TO_MAGNITUDE) : 0;
+    const s = magState[i] + (mag - magState[i]) * alpha;
+    magState[i] = s;
+    freqDb[i] = s > 0 ? Math.log(s) / DB_TO_MAGNITUDE : -Infinity;
+  }
+}
+
 /** Allocates a zeroed cue record for `extractLiveFormantCuesInto` scratch use. */
 export function createLiveFormantCues(): LiveFormantCues {
   return { sibilance: 0, formBias: 0, roundBias: 0, confidence: 0 };
@@ -387,6 +427,8 @@ export function createLiveFormantCues(): LiveFormantCues {
 // F1 low (U / I / nasal), F1 high (A / O open resonance), F2 mid (A / E),
 // F2 high (I / E spread lips), voiceless fricatives (s / sh / x / f).
 const FORMANT_BAND_HZ = [220, 580, 580, 1150, 1150, 2200, 2200, 3800, 4200, 8200] as const;
+/** Highest frequency `extractLiveFormantCuesInto` reads; bins above it can stay unsmoothed. */
+export const LIVE_FORMANT_MAX_HZ = FORMANT_BAND_HZ[FORMANT_BAND_HZ.length - 1];
 // Mean linear power per band, filled in place each call (a returned double would box per call).
 const bandPowerScratch = new Float64Array(5);
 
