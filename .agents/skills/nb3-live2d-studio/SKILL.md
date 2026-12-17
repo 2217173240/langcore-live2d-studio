@@ -21,8 +21,8 @@ Build a zero-SDK, commercial-grade Web Live2D character and responsive Studio (M
 
 **Agree on the deliverable.** For independent original PNGs and rig data the creator controls, keep their chosen terms with the files. The local pack path does not set a license. For an official capsule, follow the [application](../../../.github/ISSUE_TEMPLATE/05-capsule-slot.yml). For a complete export or a build with the player, check [the files and notices to include](../../../docs/ASSETS_LICENSE.md#original-characters). Technical quality alone does not establish commercial rights.
 
-- **Adding a new character to this Studio repository**: Complete **Phase 1** (master sheet, 4-pass batch split, remaining NB3 parts, `rigkit` `schema: 2` pack extraction), wire a decoupled pack (`src/characters/<id>/pack.json` + `public/characters/<id>/` + `npm run check:packs`) or package a zero-deploy GitHub repo (`?pkg=owner/repo`), then verify with **Phase 5** (layer audit, perf budget, and Playwright QA). Do not rebuild core Phases 2–4 or hardcode character IDs in `src/`.
-- **Building a standalone Studio from scratch**: Follow all 6 phases in order.
+- **Adding a new character to this Studio repository**: Start with **Phase 0** (`anatomy.json` + `scripts/rigkit/anatomy.mjs` geometry derivation), complete **Phase 1** (master sheet, 4-pass batch split, remaining NB3 parts, `rigkit` `schema: 2` pack extraction), wire a decoupled pack (`src/characters/<id>/pack.json` + `public/characters/<id>/` + `npm run check:packs`) or package a zero-deploy GitHub repo (`?pkg=owner/repo`), then verify with **Phase 5** (layer audit, perf budget, and Playwright QA). Do not rebuild core Phases 2–4 or hardcode character IDs in `src/`.
+- **Building a standalone Studio from scratch**: Follow Phases 0–6 in order.
 
 ## Reuse Engine Algorithms First
 
@@ -30,7 +30,34 @@ Before writing deformation, physics, mouth, or framing code, inspect `src/engine
 
 ## End-to-End Pipeline
 
-Follow these 6 phases in order. Read the linked reference file before executing each phase so exact technical constraints and battle-tested fixes are applied from the start.
+Follow these phases in order, starting with Phase 0 for zero-human anatomy declaration. Read the linked reference file before executing each phase so exact technical constraints and battle-tested fixes are applied from the start.
+
+### Phase 0: Machine-Checkable Anatomy Declaration
+
+Run this phase autonomously before splitting layers. The engine never reads species or archetype names; `scripts/rigkit/anatomy.mjs` (re-exported from `scripts/rigkit/index.mjs`) turns a Phase 0 declaration plus measured canvas landmarks into pure numeric `rig.json` controls.
+
+1. **Inspect the reference sheet and emit `anatomy.json`** alongside the rig (or pass it via `--anatomy <path>`):
+   ```json
+   {
+     "schema": 1,
+     "proportion": "standard",
+     "mouthArchetype": "humanoid",
+     "jawDriven": false,
+     "bust": true,
+     "figureHeightM": 1.6,
+     "expectedParts": ["face_base", "mouth_cavity", "mouth_closed"]
+   }
+   ```
+   - `proportion`: `standard` | `compact` | `chibi` | `expressive`
+   - `mouthArchetype`: `humanoid` | `muzzle` | `beak` | `slit` | `visor`
+   - `jawDriven`: boolean (`true` derives `jawMesh` and omits `mouth.fallbackJawGain`)
+2. **Derive numeric `rig.json` controls through `scripts/rigkit/anatomy.mjs`**:
+   - `derivePhase0RigPatch(declaration, landmarks)` combines `deriveHeadRange`, `deriveJawMeshFromLandmarks`, `deriveMouthProfile`, and `suggestChainFrequency` (from `landmarks.strands`) into `{ rigPatch, metadata }`.
+   - Merge only `rigPatch` into `rig.json`; keep `metadata` out of `rig.json`. Only `humanoid` gains are measured across bundled packs — non-humanoid archetypes carry `validated: false` (`"unvalidated starting point; verify with capture-motion"`) and must be checked visually with `node scripts/qa/capture-motion.mjs --scenario speech,mouth`.
+3. **Split, register, and verify machine contracts**:
+   - Split and register parts through `createAtomicPackWriter` + `registerPart({ nativePng, bounds, cleanDust: true })`.
+   - Run `node scripts/rigkit/audit-layers.mjs <rigDir> --json` (validates `anatomy.json` automatically when present in `<rigDir>`, enforcing mouth-profile ranges, `MOUTH_POUT_WITH_ZERO_ROUND_GAIN`, `MOUTH_OPEN_ZERO_WITH_ACTIVE_CAVITY`, `MOUTH_FALLBACK_JAW_WITH_JAW_MESH`, and anatomy contract parity with 0 errors).
+   - Run `node scripts/qa/check-physics.mjs` and `node --test tests/liveFormantCues.test.mjs tests/aiFirstPhase0E2E.test.mjs` to confirm physics invariance and lip-sync contrast.
 
 ### Phase 1: Master Front Sheet, 4-Pass Batch Split & 47-Part Completion
 

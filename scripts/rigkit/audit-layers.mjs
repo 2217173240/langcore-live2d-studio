@@ -8,6 +8,8 @@ import {
   PACK_VRAM_WARN_BYTES,
 } from '../perf-budget-config.mjs';
 import { resolvePartFile } from '../packPaths.mjs';
+import { MOUTH_PROFILE_RANGES } from '../../src/engine/mouthProfile.ts';
+import { getMouthArchetypeMeta, validatePhase0Anatomy } from './anatomy.mjs';
 
 const REPO_PUBLIC_DIR = fileURLToPath(new URL('../../public', import.meta.url));
 
@@ -296,6 +298,248 @@ function countEnclosedScleraPinholes(png, alphaThreshold) {
   return transparentTotal - tail;
 }
 
+function isPartVisible(part) {
+  return part?.visible !== false && (part?.opacity === undefined || Number(part.opacity) > 0);
+}
+
+function isOpenMouthLayerId(id) {
+  return id === 'mouth_cavity' || id.startsWith('mouth_teeth') || id === 'mouth_tongue' || id === 'mouth_lip_open';
+}
+
+function formatRange(range) {
+  return `${range.minExclusive ? '(' : '['}${range.min}, ${range.max}${range.maxExclusive ? ')' : ']'}`;
+}
+
+function auditMouthProfile(rig, add) {
+  const rawMouth = rig.mouth;
+  if (rawMouth === undefined) return;
+  if (typeof rawMouth !== 'object' || rawMouth === null || Array.isArray(rawMouth)) {
+    add(
+      'MOUTH_PROFILE_OUT_OF_RANGE',
+      'error',
+      [],
+      'Invalid "mouth" block in rig.json: expected an object of numeric gains',
+      `Set "mouth" to an object using keys from: ${Object.keys(MOUTH_PROFILE_RANGES).join(', ')} (or remove "mouth" to use defaults).`,
+      { type: Array.isArray(rawMouth) ? 'array' : rawMouth === null ? 'null' : typeof rawMouth }
+    );
+    return;
+  }
+
+  for (const key of Object.keys(rawMouth)) {
+    if (!(key in MOUTH_PROFILE_RANGES)) {
+      add(
+        'MOUTH_PROFILE_OUT_OF_RANGE',
+        'error',
+        [],
+        `Unknown key "mouth.${key}" in rig.json`,
+        `Remove "mouth.${key}" or use one of: ${Object.keys(MOUTH_PROFILE_RANGES).join(', ')}.`,
+        { field: key },
+        { allowedKeys: Object.keys(MOUTH_PROFILE_RANGES) }
+      );
+      continue;
+    }
+    const val = rawMouth[key];
+    const range = MOUTH_PROFILE_RANGES[key];
+    const invalid =
+      typeof val !== 'number' ||
+      !Number.isFinite(val) ||
+      (range.minExclusive ? val <= range.min : val < range.min) ||
+      (range.maxExclusive ? val >= range.max : val > range.max);
+    if (invalid) {
+      add(
+        'MOUTH_PROFILE_OUT_OF_RANGE',
+        'error',
+        [],
+        `Invalid mouth.${key} (${String(val)}) in rig.json: expected a finite number in ${formatRange(range)}`,
+        `Set mouth.${key} to a finite number in ${formatRange(range)}, or omit it to use the schema-2 default.`,
+        { field: key, value: typeof val === 'number' && !Number.isFinite(val) ? String(val) : (val ?? null) },
+        {
+          min: range.min,
+          max: range.max,
+          minExclusive: range.minExclusive,
+          maxExclusive: range.maxExclusive,
+        }
+      );
+    }
+  }
+
+  if (rig.jawMesh !== undefined && rawMouth.fallbackJawGain !== undefined) {
+    add(
+      'MOUTH_FALLBACK_JAW_WITH_JAW_MESH',
+      'warning',
+      [],
+      'rig.json declares mouth.fallbackJawGain together with jawMesh; the fallback chin pull only runs without jawMesh, so the gain has no effect',
+      'Remove mouth.fallbackJawGain, or remove jawMesh if the rig should use the fixed fallback chin pull instead.',
+      { fallbackJawGain: rawMouth.fallbackJawGain }
+    );
+  }
+
+  const visiblePoutIds = rig.parts
+    .filter((p) => p?.id === 'mouth_pout' && isPartVisible(p))
+    .map((p) => p.id);
+  if (rawMouth.roundGain === 0 && visiblePoutIds.length > 0) {
+    add(
+      'MOUTH_POUT_WITH_ZERO_ROUND_GAIN',
+      'warning',
+      visiblePoutIds,
+      'rig.json sets mouth.roundGain to 0 while mouth_pout is visible; funnel and pucker are zeroed so mouth_pout can never fade in',
+      'Set mouth.roundGain > 0 so O/U rounding drives mouth_pout, or remove/hide mouth_pout for a non-rounding rig.',
+      { roundGain: 0 },
+      { roundGain: { minExclusive: 0 } }
+    );
+  }
+
+  const activeOpenIds = rig.parts
+    .filter((p) => typeof p?.id === 'string' && isOpenMouthLayerId(p.id) && isPartVisible(p))
+    .map((p) => p.id);
+  if (rawMouth.openGain === 0 && activeOpenIds.length > 0) {
+    add(
+      'MOUTH_OPEN_ZERO_WITH_ACTIVE_CAVITY',
+      'warning',
+      activeOpenIds,
+      `rig.json sets mouth.openGain to 0 while ${activeOpenIds.length} open-mouth layer(s) are visible (${activeOpenIds.join(', ')}); they stay permanently hidden and waste texture VRAM`,
+      'Set mouth.openGain > 0 so the mouth can open, or remove/hide open-mouth cavity/teeth/tongue layers for a slit or visor rig.',
+      { openGain: 0, activeOpenParts: activeOpenIds.length },
+      { activeOpenParts: 0 }
+    );
+  }
+}
+
+function auditAnatomyContract(rig, rigDirAbs, rigPartIds, opts, add) {
+  let rawAnatomy;
+  if (opts.anatomy !== undefined) {
+    rawAnatomy = opts.anatomy;
+  } else {
+    const explicitPath = opts.anatomyPath ? path.resolve(opts.anatomyPath) : null;
+    const candidatePath = explicitPath ?? path.join(rigDirAbs, 'anatomy.json');
+    if (!fs.existsSync(candidatePath)) {
+      if (explicitPath) {
+        add(
+          'INVALID_ANATOMY_JSON',
+          'error',
+          [],
+          `Missing Phase 0 anatomy file: ${opts.anatomyPath}`,
+          'Pass a valid --anatomy <path> pointing to a Phase 0 anatomy.json file, or remove the flag.'
+        );
+      }
+      return;
+    }
+    try {
+      rawAnatomy = JSON.parse(fs.readFileSync(candidatePath, 'utf-8'));
+    } catch (err) {
+      add(
+        'INVALID_ANATOMY_JSON',
+        'error',
+        [],
+        `Invalid JSON in anatomy declaration: ${err.message}`,
+        'Fix the JSON syntax error in anatomy.json so it parses cleanly.'
+      );
+      return;
+    }
+  }
+
+  const validation = validatePhase0Anatomy(rawAnatomy);
+  if (!validation.ok) {
+    for (const err of validation.errors) {
+      add(
+        'INVALID_ANATOMY_JSON',
+        'error',
+        [],
+        `Invalid Phase 0 anatomy declaration (${err.field}): ${err.message}`,
+        'Update anatomy.json to match Phase 0 schema 1 (schema: 1, mouthArchetype, optional proportion/jawDriven/bust/mouthBlepClosed/figureHeightM/expectedParts).',
+        { field: err.field }
+      );
+    }
+    return;
+  }
+
+  const anatomy = validation.normalized;
+  if (anatomy.jawDriven === true && rig.jawMesh === undefined) {
+    add(
+      'ANATOMY_CONTRACT_MISMATCH',
+      'warning',
+      [],
+      'Phase 0 anatomy declares jawDriven: true, but rig.json omits jawMesh',
+      'Derive jawMesh with deriveJawMeshFromLandmarks(...) in scripts/rigkit/anatomy.mjs and write it to rig.json, or set jawDriven: false.',
+      { jawDriven: true, hasJawMesh: false },
+      { hasJawMesh: true }
+    );
+  }
+
+  const visibleMouthIds = rig.parts
+    .filter((p) => typeof p?.id === 'string' && p.id.startsWith('mouth_') && isPartVisible(p))
+    .map((p) => p.id);
+
+  if (anatomy.mouthArchetype === 'visor') {
+    if (visibleMouthIds.length > 0) {
+      add(
+        'ANATOMY_CONTRACT_MISMATCH',
+        'warning',
+        visibleMouthIds,
+        `Phase 0 anatomy declares mouthArchetype "visor", but rig.json has ${visibleMouthIds.length} visible mouth layer(s)`,
+        'Remove or hide mouth_* layers for a visor rig, or update anatomy.mouthArchetype.',
+        { mouthArchetype: 'visor', visibleMouthParts: visibleMouthIds.length },
+        { visibleMouthParts: 0 }
+      );
+    }
+    const openGain = rig.mouth?.openGain ?? 1;
+    const formGain = rig.mouth?.formGain ?? 1;
+    if (openGain > 0 || formGain > 0) {
+      add(
+        'ANATOMY_CONTRACT_MISMATCH',
+        'warning',
+        [],
+        'Phase 0 anatomy declares mouthArchetype "visor", but rig.json leaves mouth openGain or formGain non-zero',
+        'Derive rig.mouth via deriveMouthProfile("visor") so all mouth gains are 0.',
+        { openGain, formGain },
+        { openGain: 0, formGain: 0 }
+      );
+    }
+  } else if (anatomy.mouthArchetype === 'slit') {
+    const activeOpenIds = rig.parts
+      .filter((p) => typeof p?.id === 'string' && isOpenMouthLayerId(p.id) && isPartVisible(p))
+      .map((p) => p.id);
+    if (activeOpenIds.length > 0) {
+      add(
+        'ANATOMY_CONTRACT_MISMATCH',
+        'warning',
+        activeOpenIds,
+        `Phase 0 anatomy declares mouthArchetype "slit", but rig.json has visible open-mouth layer(s): ${activeOpenIds.join(', ')}`,
+        'Remove or hide open-mouth cavity/teeth/tongue layers for a slit rig, or change anatomy.mouthArchetype.',
+        { mouthArchetype: 'slit', activeOpenParts: activeOpenIds.length },
+        { activeOpenParts: 0 }
+      );
+    }
+  }
+
+  if (anatomy.expectedParts) {
+    const missing = anatomy.expectedParts.filter((id) => !rigPartIds.has(id));
+    if (missing.length > 0) {
+      add(
+        'ANATOMY_CONTRACT_MISMATCH',
+        'warning',
+        missing,
+        `Phase 0 anatomy expects ${missing.length} part(s) missing from rig.json: ${missing.join(', ')}`,
+        'Register the missing parts in rig.json or remove them from anatomy.expectedParts.',
+        { missingCount: missing.length },
+        { missingCount: 0 }
+      );
+    }
+  }
+
+  const meta = getMouthArchetypeMeta(anatomy.mouthArchetype);
+  if (!meta.validated) {
+    add(
+      'UNVALIDATED_MOUTH_ARCHETYPE',
+      'note',
+      [],
+      `Phase 0 mouthArchetype "${anatomy.mouthArchetype}" uses unvalidated starting gains (${meta.note})`,
+      'Run node scripts/qa/capture-motion.mjs --scenario speech,mouth and inspect the rendered mouth frames to confirm or tune rig.mouth gains.',
+      { mouthArchetype: anatomy.mouthArchetype, validated: false }
+    );
+  }
+}
+
 function makeFinding(ruleId, severity, partIds, message, remediation, measured, expected) {
   const finding = { ruleId, severity, partIds, message };
   if (measured) finding.measured = measured;
@@ -408,16 +652,10 @@ export function auditRigDirectory(rigDir, opts = {}) {
     }
   }
 
-  if (rig.jawMesh !== undefined && rig.mouth?.fallbackJawGain !== undefined) {
-    add(
-      'MOUTH_FALLBACK_JAW_WITH_JAW_MESH',
-      'warning',
-      [],
-      'rig.json declares mouth.fallbackJawGain together with jawMesh; the fallback chin pull only runs without jawMesh, so the gain has no effect',
-      'Remove mouth.fallbackJawGain, or remove jawMesh if the rig should use the fixed fallback chin pull instead.',
-      { fallbackJawGain: rig.mouth.fallbackJawGain }
-    );
-  }
+  const rigPartIds = new Set(rig.parts.map((part) => part?.id));
+
+  auditMouthProfile(rig, add);
+  auditAnatomyContract(rig, rigDirAbs, rigPartIds, opts, add);
 
   const gridW = Math.max(16, Math.min(cfg.gridWidth, Math.round(canvasWidth)));
   const gridH = Math.max(16, Math.round((canvasHeight / canvasWidth) * gridW));
@@ -427,7 +665,6 @@ export function auditRigDirectory(rigDir, opts = {}) {
   const decodedCache = new Map();
   const projectedParts = [];
   let rawVramMipBytes = 0;
-  const rigPartIds = new Set(rig.parts.map((part) => part?.id));
 
   for (const part of rig.parts) {
     const partId = typeof part?.id === 'string' && part.id ? part.id : '<unknown>';
@@ -711,6 +948,7 @@ function parseCliArgs(argv) {
   let rigDir = null;
   let jsonMode = false;
   let overlapWarn;
+  let anatomyPath;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -723,6 +961,12 @@ function parseCliArgs(argv) {
         throw new Error(`Invalid --overlap-warn value "${next}": expected number in (0, 1]`);
       }
       overlapWarn = val;
+    } else if (arg === '--anatomy') {
+      const next = argv[++i];
+      if (!next) {
+        throw new Error('Missing path after --anatomy');
+      }
+      anatomyPath = next;
     } else if (!arg.startsWith('-') && !rigDir) {
       rigDir = arg;
     } else {
@@ -731,9 +975,9 @@ function parseCliArgs(argv) {
   }
 
   if (!rigDir) {
-    throw new Error('Usage: node scripts/rigkit/audit-layers.mjs <rigDir> [--json] [--overlap-warn 0.35]');
+    throw new Error('Usage: node scripts/rigkit/audit-layers.mjs <rigDir> [--json] [--overlap-warn 0.35] [--anatomy <path>]');
   }
-  return { rigDir, jsonMode, overlapWarn };
+  return { rigDir, jsonMode, overlapWarn, anatomyPath };
 }
 
 function runCli() {
@@ -745,7 +989,9 @@ function runCli() {
     process.exit(1);
   }
 
-  const opts = parsed.overlapWarn !== undefined ? { overlapWarn: parsed.overlapWarn } : {};
+  const opts = {};
+  if (parsed.overlapWarn !== undefined) opts.overlapWarn = parsed.overlapWarn;
+  if (parsed.anatomyPath !== undefined) opts.anatomyPath = parsed.anatomyPath;
   const result = auditRigDirectory(parsed.rigDir, opts);
 
   if (parsed.jsonMode) {
