@@ -4,6 +4,7 @@ import {
   type Live2DPartMeta,
   type ParamId,
   type ParamValues,
+  type PartGripMode,
   type PartRect,
   type RenderOptions,
   type RigManifest,
@@ -37,8 +38,10 @@ import {
 import {
   applyGripOffsetInPlace,
   applyRigidGripOffsetInPlace,
+  applySimilarityGripFromRestInPlace,
   evalPendantSwingAngle,
   gripAxisBreaks,
+  resolveEffectiveGripMode,
   resolveGripOrder,
   sampleGridInto,
   type GripGridMesh,
@@ -210,6 +213,7 @@ interface LoadedPart {
   isPrimarySkirt: boolean;
   isBackLayer: boolean;
   isHangingSleeve: boolean;
+  gripMode: PartGripMode | null;
   pendantTargetIsHead: boolean;
   hashPhase: number; // [-1, 1] deterministic phase offset for multi-strand hair/panels
   rootX: number; // Resolved canvas-pixel pivot X
@@ -423,6 +427,7 @@ export class Live2DWebGLRenderer {
   private neckJoin?: readonly [number,number];
   private readonly skull = new SkullSurface();
   private skullRole = PartRole.FACE_BASE as PartRole;
+  private skullDepthOverride = NaN;
   private poseSpan = 0;
   private hairGravitySpan = 0;
   private shoulderLift = 0;
@@ -948,7 +953,7 @@ export class Live2DWebGLRenderer {
             vBreaks ?? Array.from({ length: baseRows + 1 }, (_, i) => i / baseRows),
             meta.bounds.y, meta.bounds.h, cy - 48, cy + 8, 3);
         }
-        if (meta.grip) {
+        if (meta.grip && !meta.grip.at2) {
           const { x, y, w, h } = meta.bounds;
           uBreaks = gripAxisBreaks(uBreaks, baseCols, x, w, meta.pivot[0], meta.grip.at[0]);
           vBreaks = gripAxisBreaks(vBreaks, baseRows, y, h, meta.pivot[1], meta.grip.at[1]);
@@ -1091,6 +1096,7 @@ export class Live2DWebGLRenderer {
           isPrimarySkirt: classified.isPrimarySkirt,
           isBackLayer: classified.isBackLayer,
           isHangingSleeve: classified.isHangingSleeve,
+          gripMode: meta.grip ? resolveEffectiveGripMode(meta.grip, classified.role === PartRole.PENDANT) : null,
           pendantTargetIsHead: false,
           hashPhase: classified.isExactId ? 0 : hashIdToPhase(meta.id),
           rootX,
@@ -1221,10 +1227,10 @@ export class Live2DWebGLRenderer {
     const gripParts = orderedGripIndices.map((idx) => newParts[idx]);
     for (let i = 0; i < newParts.length; i++) {
       const part = newParts[i];
-      if (part.role !== PartRole.PENDANT || !part.meta.grip) continue;
+      if (part.gripMode !== 'pendulum' || !part.meta.grip) continue;
       let ancestor = newPartMap.get(part.meta.grip.part);
       let hops = 0;
-      while (ancestor && ancestor.role === PartRole.PENDANT && ancestor.meta.grip && hops < newParts.length) {
+      while (ancestor && ancestor.gripMode === 'pendulum' && ancestor.meta.grip && hops < newParts.length) {
         ancestor = newPartMap.get(ancestor.meta.grip.part);
         hops++;
       }
@@ -1518,7 +1524,7 @@ export class Live2DWebGLRenderer {
     facialFeature = false
   ): void {
     if (this.skull.active) {
-      this.skull.project(x, y, this.skullRole, facialFeature);
+      this.skull.project(x, y, this.skullRole, facialFeature, this.skullDepthOverride);
       const dx = this.skull.x - this.fHeadBase0X;
       const dy = this.skull.y - this.fHeadBase0Y;
       this.tmpX = this.fLiveHeadPivotX + dx * this.fCosHeadRoll - dy * this.fSinHeadRoll;
@@ -1526,11 +1532,13 @@ export class Live2DWebGLRenderer {
       return;
     }
     const ps = this.fHead9AxisParallaxScale;
-    let rx = x - this.fHeadBase0X + this.fAx * 14.5 * depthParallaxX * ps;
-    let ry = y - this.fHeadBase0Y - this.fAy * 10.5 * depthParallaxY * ps;
+    const dpx = Number.isNaN(this.skullDepthOverride) ? depthParallaxX : this.skullDepthOverride;
+    const dpy = Number.isNaN(this.skullDepthOverride) ? depthParallaxY : this.skullDepthOverride * 0.9;
+    let rx = x - this.fHeadBase0X + this.fAx * 14.5 * dpx * ps;
+    let ry = y - this.fHeadBase0Y - this.fAy * 10.5 * dpy * ps;
     const shrinkX = 1 - Math.abs(this.fAx) * perspScale * ps;
     const rxNorm = rx / 180;
-    const symCurveY = -(rxNorm * rxNorm) * this.fAy * 2.2 * depthParallaxX * ps;
+    const symCurveY = -(rxNorm * rxNorm) * this.fAy * 2.2 * dpx * ps;
     rx *= shrinkX;
     ry += symCurveY;
     this.tmpX = this.fLiveHeadPivotX + rx * this.fCosHeadRoll - ry * this.fSinHeadRoll;
@@ -1769,9 +1777,12 @@ export class Live2DWebGLRenderer {
     const jy = this.tmpY;
     const chinLock = 1 - Math.pow(Math.max(0, (v - 0.58) / 0.42), 1.5) * 0.68;
     const role = this.skullRole;
+    const depthOverride = this.skullDepthOverride;
     this.skullRole = PartRole.FACE_BASE;
+    this.skullDepthOverride = NaN;
     this.applyHeadTransformInPlace(jx, jy, 0.42 * chinLock, 0.36 * chinLock, 0.055);
     this.skullRole = role;
+    this.skullDepthOverride = depthOverride;
   }
 
   private faceProfileFor(manifest: RigManifest): FaceProfile | null {
@@ -1807,7 +1818,9 @@ export class Live2DWebGLRenderer {
       return;
     }
     const role = this.skullRole;
+    const depthOverride = this.skullDepthOverride;
     this.skullRole = PartRole.NOSE;
+    this.skullDepthOverride = NaN;
     this.applyHeadTransformInPlace(
       rest.x,
       rest.y + computeNoseSneerTipLiftY(this.fNoseSneer),
@@ -1817,6 +1830,7 @@ export class Live2DWebGLRenderer {
       true
     );
     this.skullRole = role;
+    this.skullDepthOverride = depthOverride;
     let noseX = this.tmpX;
     let noseY = this.tmpY;
     let noseSpan = this.poseSpan;
@@ -2278,12 +2292,12 @@ export class Live2DWebGLRenderer {
   }
 
   private readonly gripTarget = new Float32Array(2);
+  private readonly gripTarget2 = new Float32Array(2);
   private readonly gripSelf = new Float32Array(2);
 
   /**
-   * Rig-declared grip bindings (`grip: { part, at }`): after every part has been deformed this
-   * frame, pull each gripping part so its `at` point lands exactly where the same rest-pose point
-   * of the target part now is (e.g. a hand holding up a skirt follows the skirt sway).
+   * Rig-declared grip bindings (`grip: { part, at, at2?, part2?, mode? }`): after every part has
+   * been deformed this frame, pull each gripping part onto its target(s) in topological order.
    */
   private applyGripBindings(): void {
     for (let i = 0; i < this.gripParts.length; i++) {
@@ -2294,14 +2308,40 @@ export class Live2DWebGLRenderer {
       if (!target || !target.meta.visible) continue;
       const [gx, gy] = grip.at;
       sampleGridInto(target.grid, gx, gy, this.gripTarget);
-      sampleGridInto(part.grid, gx, gy, this.gripSelf);
-      if (part.role === PartRole.PENDANT) {
+      if (part.gripMode === 'rigid' && grip.at2) {
+        const target2 = this.partMap.get(grip.part2 ?? grip.part);
+        if (target2 && target2.meta.visible) {
+          const [gx2, gy2] = grip.at2;
+          sampleGridInto(target2.grid, gx2, gy2, this.gripTarget2);
+          applySimilarityGripFromRestInPlace(
+            part.deformedPositions,
+            part.basePositions,
+            gx,
+            gy,
+            gx2,
+            gy2,
+            this.gripTarget[0],
+            this.gripTarget[1],
+            this.gripTarget2[0],
+            this.gripTarget2[1]
+          );
+        } else {
+          part.deformedPositions.set(part.basePositions);
+          applyRigidGripOffsetInPlace(
+            part.deformedPositions,
+            this.gripTarget[0] - gx,
+            this.gripTarget[1] - gy
+          );
+        }
+      } else if (part.gripMode === 'rigid' || part.gripMode === 'pendulum') {
+        sampleGridInto(part.grid, gx, gy, this.gripSelf);
         applyRigidGripOffsetInPlace(
           part.deformedPositions,
           this.gripTarget[0] - this.gripSelf[0],
           this.gripTarget[1] - this.gripSelf[1]
         );
       } else {
+        sampleGridInto(part.grid, gx, gy, this.gripSelf);
         applyGripOffsetInPlace(
           part.deformedPositions,
           part.basePositions,
@@ -2501,6 +2541,24 @@ export class Live2DWebGLRenderer {
       );
     }
 
+    // 2-point rigid similarity grip inherits its target(s)' exact SkullSurface + head9Axis + body6Dof
+    // transform in `applyGripBindings()`, so rest vertices pass through untouched without double-transform.
+    if (part.gripMode === 'rigid' && part.meta.grip?.at2) {
+      dst.set(base);
+      part.liveOpacity = opacity;
+      part.liveLedGlow = ledGlow;
+      part.liveCheekBlush = cheekBlush;
+      part.liveSparkleBoost = sparkleBoost;
+      part.needsDeform = false;
+      part.bufferDirty = true;
+      part.lastMetaOpacity = part.meta.opacity;
+      return;
+    }
+
+    const isPendulumGrip =
+      part.gripMode === 'pendulum' ||
+      (role === PartRole.PENDANT && part.gripMode !== 'rigid' && part.gripMode !== 'blend');
+
     const rootX = part.rootX;
     const rootY = part.rootY;
     const boxCx = b.x + b.w * 0.5;
@@ -2613,7 +2671,18 @@ export class Live2DWebGLRenderer {
     let partPivotY = rootY;
     let partRotCosAlt = 1;
     let partRotSinAlt = 0;
-    if (role === PartRole.ARM_LIMB || propHandArm) {
+    if (isPendulumGrip) {
+      const delta = part.pendantTargetIsHead
+        ? p.ParamHairSide2 - p.ParamHairSide1
+        : p.ParamRibbonSway - p.ParamSkirtSway;
+      const theta = evalPendantSwingAngle(delta, pScale);
+      partRotCos = Math.cos(theta);
+      partRotSin = Math.sin(theta);
+      if (part.meta.grip) {
+        partPivotX = part.meta.grip.at[0];
+        partPivotY = part.meta.grip.at[1];
+      }
+    } else if (role === PartRole.ARM_LIMB || propHandArm) {
       const armParam = isLeftArm ? p.ParamArmL : p.ParamArmR;
       const armSideSign = isLeftArm ? 1 : -1;
       const armSway1 = isLeftArm ? p.ParamArmLSway1 : p.ParamArmRSway1;
@@ -2702,17 +2771,6 @@ export class Live2DWebGLRenderer {
       partRotSin = Math.sin(tilt);
       partShiftX = drift + this.fAx * 0.26;
       partShiftY = bob + this.fAy * 0.16;
-    } else if (role === PartRole.PENDANT) {
-      const delta = part.pendantTargetIsHead
-        ? p.ParamHairSide2 - p.ParamHairSide1
-        : p.ParamRibbonSway - p.ParamSkirtSway;
-      const theta = evalPendantSwingAngle(delta, pScale);
-      partRotCos = Math.cos(theta);
-      partRotSin = Math.sin(theta);
-      if (part.meta.grip) {
-        partPivotX = part.meta.grip.at[0];
-        partPivotY = part.meta.grip.at[1];
-      }
     } else if (role === PartRole.STRAP) {
       const strapRad = -p.ParamRibbonSway * 0.05 * pScale;
       partRotCos = Math.cos(strapRad);
@@ -2760,6 +2818,7 @@ export class Live2DWebGLRenderer {
     // A headband ear is stiff: it moves as one piece with the hair it stands on, at
     // the crown just above its root, instead of shearing across the turning fringe.
     if (this.skull.active && role === PartRole.CAT_EAR) this.skull.anchorAt(finRootX, finRootY, CAT_EAR_SEAT);
+    this.skullDepthOverride = part.meta.depth ?? NaN;
     try {
     for (let i = 0; i < base.length; i += 2) {
       const bx0 = base[i];
@@ -2778,7 +2837,13 @@ export class Live2DWebGLRenderer {
         y += bustRigidDy;
       }
 
-      if (frame && mouthLayer) {
+      if (isPendulumGrip) {
+        if (partRotSin !== 0 || partRotCos !== 1) {
+          this.rotate2DCosSinInPlace(x, y, partPivotX, partPivotY, partRotCos, partRotSin);
+          x = this.tmpX;
+          y = this.tmpY;
+        }
+      } else if (frame && mouthLayer) {
         deformExpressionMouthPoint(
           this.expressionPoint,
           frame,
@@ -3882,6 +3947,7 @@ export class Live2DWebGLRenderer {
     }
     } finally {
       this.skull.clearAnchor();
+      this.skullDepthOverride = NaN;
     }
 
     part.liveOpacity = opacity;

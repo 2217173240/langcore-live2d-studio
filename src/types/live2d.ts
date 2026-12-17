@@ -134,6 +134,10 @@ export interface Live2DPartMeta {
   angleOpacity?: PartAngleOpacity;
   /** Optional yaw-driven zIndex offset so far-side ears/hair tuck behind the face on large turns. */
   zShiftByAngleX?: PartZShiftByAngleX;
+  /** Optional relative draw-order anchor resolved against exact part IDs or semantic layer tokens. */
+  zAnchor?: PartZAnchor;
+  /** Optional per-part head-turn depth override in [-1, 1.5] (negative recedes behind skull pivot, positive sits forward). */
+  depth?: number;
   /** Optional per-part secondary physics amplitude multiplier in [0, 2] (defaults to 1 when omitted). */
   physicsScale?: number;
   /** Optional declarative attachment anchor overriding legacy prop ID heuristics. */
@@ -150,9 +154,28 @@ export interface Live2DPartMeta {
   ledGlow?: boolean;
 }
 
+export type PartGripMode = 'blend' | 'rigid' | 'pendulum';
+
 export interface PartGrip {
   part: string;
   at: [number, number];
+  /** Optional second anchor point (canvas px) for 2-point similarity fit (translation + rotation + isotropic scale). */
+  at2?: [number, number];
+  /** Optional second target part ID for `at2` (e.g. headband gripping `ear_R` + `ear_L`). Defaults to `part`. */
+  part2?: string;
+  /**
+   * Coupling mode:
+   * - `'blend'` (default for 1-point non-PENDANT): smooth root->at gradient (arm gripping skirt).
+   * - `'rigid'` (default when `at2` is present): uniform rigid translation (1-pt) or similarity transform (2-pt).
+   * - `'pendulum'` (default for `PartRole.PENDANT`): world-plumb pendulum around `at` + rigid translation.
+   */
+  mode?: PartGripMode;
+}
+
+export interface PartZAnchor {
+  /** Exact part ID or semantic layer token ('back_hair'|'body'|'ear'|'face'|'eyes'|'hair_side'|'hair_bangs'|'headdress'). */
+  above?: string;
+  below?: string;
 }
 
 export interface ExpressionPreset {

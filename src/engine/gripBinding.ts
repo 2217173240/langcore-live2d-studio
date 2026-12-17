@@ -7,6 +7,17 @@
  * row-major with (cols + 1) * (rows + 1) vertices.
  */
 
+import type { PartGrip, PartGripMode } from '../types/live2d.ts';
+
+export function resolveEffectiveGripMode(
+  grip: Readonly<PartGrip>,
+  isPendantRole: boolean
+): PartGripMode {
+  if (grip.mode) return grip.mode;
+  if (grip.at2) return 'rigid';
+  return isPendantRole ? 'pendulum' : 'blend';
+}
+
 export interface GripGridMesh {
   readonly positions: Float32Array;
   readonly cols: number;
@@ -99,7 +110,7 @@ export function gripWeight(px: number, py: number, rootX: number, rootY: number,
 
 export interface GripOrderNode {
   readonly id: string;
-  readonly grip?: { readonly part: string };
+  readonly grip?: { readonly part: string; readonly part2?: string };
 }
 
 /**
@@ -123,6 +134,10 @@ export function resolveGripOrder<T extends GripOrderNode>(parts: readonly T[]): 
     if (duplicateIds.has(targetId) || !byId.has(targetId)) {
       throw new Error(`Invalid grip on "${part.id}": expected one unique target "${targetId}"`);
     }
+    const target2Id = part.grip.part2;
+    if (target2Id !== undefined && (duplicateIds.has(target2Id) || !byId.has(target2Id))) {
+      throw new Error(`Invalid grip on "${part.id}": expected one unique target "${target2Id}"`);
+    }
   }
 
   // 0 = unvisited, 1 = visiting (active stack), 2 = visited
@@ -139,6 +154,10 @@ export function resolveGripOrder<T extends GripOrderNode>(parts: readonly T[]): 
     if (node.grip) {
       const target = byId.get(node.grip.part)!;
       visit(target);
+      if (node.grip.part2 !== undefined && node.grip.part2 !== node.grip.part) {
+        const target2 = byId.get(node.grip.part2)!;
+        visit(target2);
+      }
       ordered.push(node);
     }
     state.set(node, 2);
@@ -238,5 +257,64 @@ export function deformPendantRestInPlace(
     const ry = base[i + 1] - pivotY;
     deformed[i] = pivotX + rx * cosT - ry * sinT;
     deformed[i + 1] = pivotY + rx * sinT + ry * cosT;
+  }
+}
+
+/**
+ * Maps rest-pose vertices `base` into `deformed` via the unique 2D similarity transform
+ * carrying rest anchors `(ax1, ay1), (ax2, ay2)` onto live target points `(tx1, ty1), (tx2, ty2)`.
+ * Exact bit-identical copy when targets equal rest anchors; scale clamped to [0.45, 2.2] for safety.
+ */
+export function applySimilarityGripFromRestInPlace(
+  deformed: Float32Array,
+  base: Readonly<Float32Array>,
+  ax1: number,
+  ay1: number,
+  ax2: number,
+  ay2: number,
+  tx1: number,
+  ty1: number,
+  tx2: number,
+  ty2: number
+): void {
+  const sx = ax2 - ax1;
+  const sy = ay2 - ay1;
+  const s2 = sx * sx + sy * sy;
+  if (s2 < 1e-4) {
+    const dx = tx1 - ax1;
+    const dy = ty1 - ay1;
+    if (dx === 0 && dy === 0) {
+      deformed.set(base);
+      return;
+    }
+    for (let i = 0; i < base.length; i += 2) {
+      deformed[i] = base[i] + dx;
+      deformed[i + 1] = base[i + 1] + dy;
+    }
+    return;
+  }
+  const tx = tx2 - tx1;
+  const ty = ty2 - ty1;
+  if (tx === sx && ty === sy && tx1 === ax1 && ty1 === ay1) {
+    deformed.set(base);
+    return;
+  }
+  let a = (tx * sx + ty * sy) / s2;
+  let b = (ty * sx - tx * sy) / s2;
+  const scale = Math.hypot(a, b);
+  if (scale < 0.45 && scale > 1e-6) {
+    const f = 0.45 / scale;
+    a *= f;
+    b *= f;
+  } else if (scale > 2.2) {
+    const f = 2.2 / scale;
+    a *= f;
+    b *= f;
+  }
+  for (let i = 0; i < base.length; i += 2) {
+    const rx = base[i] - ax1;
+    const ry = base[i + 1] - ay1;
+    deformed[i] = tx1 + a * rx - b * ry;
+    deformed[i + 1] = ty1 + b * rx + a * ry;
   }
 }

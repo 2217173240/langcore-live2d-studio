@@ -13,6 +13,7 @@
  * - `clothPhysics`: Unified skirt cloth domain, S-wave Bézier drape, and hanging sleeve physics.
  * - `armKinematics`: Articulated upper/lower arm FK solver.
  * - `gripBinding`: Acyclic multi-hop prop/hand grip binding grid sampling and offsets.
+ * - `zAnchor`: Declarative relative draw-order (`zAnchor`) fractional `zIndex` resolver.
  * - `hairRoots`: Crown depth constants and hair root weight bands.
  * - `physics`: Coupled multi-pendulum Physics3 engine (hair, skirt, ribbons, accessories).
  * - `physicsChains`: Pendulum chain constants and rig.json `physics.chains` frequency / damping-ratio tuning.
@@ -37,6 +38,7 @@ export * from './tongueOut';
 export * from './clothPhysics';
 export * from './armKinematics';
 export * from './gripBinding';
+export * from './zAnchor';
 export * from './hairRoots';
 export * from './physics';
 export * from './physicsChains';

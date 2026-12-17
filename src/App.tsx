@@ -185,16 +185,16 @@ import {
   ACCESSORY_REPO_STORAGE_KEY,
   inspectLoadableAccessories,
   parseGitHubRepoSpec,
-  probeAccessoryImageWithFallback,
   resolveRepoAccessoryName,
+  resolveRepoAccessoryToWorn,
 } from './accessories/githubAccessoryRepo';
 import { ACCESSORY_COPY } from './accessories/accessoryI18n';
 import {
   MAX_WORN_ACCESSORIES,
   WORN_STORAGE_KEY,
-  accessoryPartGeometry,
-  accessoryPartId,
+  accessoryStructureSignature,
   augmentRigManifest,
+  buildAccessoryLayerGeometries,
   parseWorn,
   serializeWorn,
   wearAccessory,
@@ -224,7 +224,6 @@ import {
 import { PluginConsentModal } from './plugins/PluginConsentModal';
 import { PluginWidgetDock, type ActiveSandboxPluginInstance } from './plugins/PluginWidgetDock';
 import { clearRepoPluginStorage } from './plugins/pluginSandboxBridge';
-import { ACCESSORY_LIMITS } from './accessories/accessoryProtocol';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
 import {
@@ -494,8 +493,9 @@ function applyAccessoryGeometry(
   worn: readonly WornAccessory[]
 ): void {
   for (const item of worn) {
-    const { bounds, pivot } = accessoryPartGeometry(base, item);
-    renderer.updatePartGeometry(accessoryPartId(item.anchor, item.key), bounds, pivot);
+    for (const layer of buildAccessoryLayerGeometries(base, item)) {
+      renderer.updatePartGeometry(layer.partId, layer.bounds, layer.pivot);
+    }
   }
 }
 
@@ -1623,9 +1623,9 @@ export function App() {
     showToast(`${t.characterSwitched} ${activeCopy.name}`);
   }, [activeCopy.name, loadError, pushSharedControl, showToast, shownCharacterId, t.characterSwitched, targetCharacterId]);
 
-  // Wear / take off user accessories on the loaded rig. Only a change of pictures rebuilds parts;
-  // moving or resizing is applied in place by the effect below.
-  const wornStructureKey = wornAccessories.map((w) => `${accessoryPartId(w.anchor, w.key)}@${w.src}`).join(',');
+  // Wear / take off user accessories on the loaded rig. Only a change of pictures or rig metadata
+  // rebuilds parts; moving or resizing is applied in place by the effect below.
+  const wornStructureKey = wornAccessories.map(accessoryStructureSignature).join(',');
   useEffect(() => {
     const base = baseManifestRef.current;
     const renderer = rendererRef.current;
@@ -1687,7 +1687,15 @@ export function App() {
     if (base && rendererRef.current) applyAccessoryGeometry(rendererRef.current, base, wornAccessories);
 
     // Local try-on drafts are blob URLs: free each one as soon as nothing wears it any more.
-    const live = new Set(wornAccessories.map((w) => w.src).filter((src) => src.startsWith('blob:')));
+    const live = new Set<string>();
+    for (const w of wornAccessories) {
+      if (w.src.startsWith('blob:')) live.add(w.src);
+      if (w.layers) {
+        for (const layer of w.layers) {
+          if (layer.src.startsWith('blob:')) live.add(layer.src);
+        }
+      }
+    }
     for (const url of wornBlobUrlsRef.current) {
       if (!live.has(url)) URL.revokeObjectURL(url);
     }
@@ -1764,18 +1772,12 @@ export function App() {
           for (const item of pkg.accessories.slice(0, MAX_WORN_ACCESSORIES)) {
             if (signal?.aborted) return false;
             try {
-              const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src);
+              const wornItem = await resolveRepoAccessoryToWorn(
+                item,
+                resolveRepoAccessoryName(item, localeRef.current)
+              );
               if (signal?.aborted) return false;
-              resolved.push({
-                key: item.key,
-                libraryId: null,
-                name: resolveRepoAccessoryName(item, localeRef.current),
-                anchor: item.anchor,
-                placement: item.placement,
-                src: resolvedSrc,
-                width: Math.min(width, ACCESSORY_LIMITS.maxDimension),
-                height: Math.min(height, ACCESSORY_LIMITS.maxDimension),
-              });
+              resolved.push(wornItem);
             } catch {
               // Skip unreachable individual PNG
             }

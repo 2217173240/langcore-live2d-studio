@@ -376,17 +376,17 @@ export class SkullSurface {
     return this.smooth(((-(x - this.cx) * this.s + (y - this.cy) * this.c) / this.size + 0.55) / 1.4);
   }
 
-  project(x: number, y: number, role: PartRole, feature: boolean): void {
+  project(x: number, y: number, role: PartRole, feature: boolean, depthOverride = NaN): void {
     if (!this.yaw && !this.pitch) { this.x = x; this.y = y; return; }
     const u = ((x - this.cx) * this.c + (y - this.cy) * this.s) / this.size;
     const v = (-(x - this.cx) * this.s + (y - this.cy) * this.c) / this.size;
-    this.offset(u, v, role, feature);
+    this.offset(u, v, role, feature, depthOverride);
     let du = this.du;
     const dv = this.dv;
     const p = this.profile;
     // Blush is paint on the cheek: it narrows with the face instead of spilling past it.
     const faceRole = role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA || role === PartRole.BLUSH;
-    if (p && this.yaw && (faceRole || role === PartRole.EAR)) {
+    if (Number.isNaN(depthOverride) && p && this.yaw && (faceRole || role === PartRole.EAR)) {
       // Rotation alone slides a front-view face sideways. Reshape its outline row by
       // row into the turned silhouette and carry the interior along with each edge.
       this.edgesAtInto(v, this.edgeBuf);
@@ -446,8 +446,9 @@ export class SkullSurface {
     this.yaw = yaw;
   }
 
-  private offset(u: number, v: number, role: PartRole, feature: boolean): void {
-    const kind = hairKindOf(role);
+  private offset(u: number, v: number, role: PartRole, feature: boolean, depthOverride = NaN): void {
+    const hasDepthOverride = !Number.isNaN(depthOverride);
+    const kind = hasDepthOverride ? null : hairKindOf(role);
     if (kind) {
       const anchored = !Number.isNaN(this.anchorU);
       if (anchored) {
@@ -491,33 +492,38 @@ export class SkullSurface {
     const cheek = temple + (1 - rim) * (0.43 - 0.28 * jaw);
     let z = temple;
     let curvature = 0;
-    if (feature || role === PartRole.BLUSH) {
-      const lipsZ =
-        (role >= PartRole.MOUTH_CLOSED && role <= PartRole.MOUTH_GENERIC) ||
-        role === PartRole.MOUTH_TONGUE_OUT;
-      z = 0.83 - 0.42 * side * side - 0.12 * jaw
-        + (role === PartRole.NOSE ? 0.12 : lipsZ ? 0.07 : 0);
-      curvature = 1;
-    } else if (role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA) {
-      z = cheek;
-      curvature = 0.6;
-    } else if (role === PartRole.EAR) {
-      z = cheek;
+    if (hasDepthOverride) {
+      z = depthOverride;
     } else {
-      z = 0.39;
+      if (feature || role === PartRole.BLUSH) {
+        const lipsZ =
+          (role >= PartRole.MOUTH_CLOSED && role <= PartRole.MOUTH_GENERIC) ||
+          role === PartRole.MOUTH_TONGUE_OUT;
+        z = 0.83 - 0.42 * side * side - 0.12 * jaw
+          + (role === PartRole.NOSE ? 0.12 : lipsZ ? 0.07 : 0);
+        curvature = 1;
+      } else if (role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA) {
+        z = cheek;
+        curvature = 0.6;
+      } else if (role === PartRole.EAR) {
+        z = cheek;
+      } else {
+        z = 0.39;
+      }
+      z += (shell - z) * cap;
     }
-    z += (shell - z) * cap;
     // Rotate around the skull, retaining volume at the silhouette.
     const h = v + 0.34;
     const dz = z * this.cosY + h * this.sinY * 0.24;
     // Painted features foreshorten as a whole; only the face silhouette keeps its rim.
-    const flatten = feature || role === PartRole.BLUSH ? 1
+    const flatten = !hasDepthOverride && (feature || role === PartRole.BLUSH) ? 1
       : 0.42 + 0.58 * curvature * (1 - rim) * (1 - cap);
     let du = u * (this.cosX - 1) * flatten + dz * this.sinX + this.pivotU;
     // Lean of the face's horizontal lines; positive lowers the side toward +u.
     const tilt = -this.sinX * (TILT_UP * Math.max(0, this.sinY) + TILT_DOWN * Math.max(0, -this.sinY));
     let dv = h * (this.cosY - 1) * 0.65 - z * this.sinY + tilt * u * 0.74;
     // Correct the silhouette separately from the rotation of the visible features.
+    if (!hasDepthOverride) {
     const up = Math.max(0, this.pitch), down = Math.max(0, -this.pitch);
     const depth = this.chin;
     const lower = this.smooth((v / depth - 0.25) / 0.73);
@@ -588,6 +594,7 @@ export class SkullSurface {
         du += (this.hair.du - this.neckU - du) * under;
         dv += (this.hair.dv - this.neckV - dv) * under;
       }
+    }
     }
     this.du = du;
     this.dv = dv;
