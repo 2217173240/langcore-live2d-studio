@@ -1,5 +1,19 @@
-// Pure interaction, keyboard, initial-load, cover-generation, and video-export lifecycle helpers for SarCardStage.
+// Interaction, keyboard, initial-load, cover-generation, and video-export lifecycle helpers for SarCardStage.
 import { COLOR_KEYS, LIMITS, type SarEffect, type SarItem } from './sarPresets.ts';
+
+/** Only pause controls behind SAR once the dialog blocks interaction. */
+export function mountSarDialog(
+  dialog: HTMLDialogElement,
+  onModalChange: (open: boolean) => void
+): () => void {
+  dialog.showModal();
+  dialog.focus({ preventScroll: true });
+  onModalChange(true);
+  return () => {
+    dialog.close();
+    onModalChange(false);
+  };
+}
 
 function clampGain(value: number, fallback: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
