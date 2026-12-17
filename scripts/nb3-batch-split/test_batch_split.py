@@ -1,9 +1,11 @@
 """Unit tests for scripts/nb3-batch-split/batch_split.py (Issue #221)."""
 
 import base64
+import inspect
 import io
 import json
 import pathlib
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -172,6 +174,47 @@ class CollectAndCliTests(unittest.TestCase):
         self.assertEqual(batch_split._pass_label(pathlib.Path("/tmp/test/p2_face")), "p2_face")
         self.assertEqual(batch_split._pass_label(pathlib.Path("/") / sha), sha)
         self.assertEqual(batch_split._pass_label(pathlib.Path(sha)), sha)
+
+    def test_parse_args_supports_out_alias_part_flags_and_rejects_removed_rear_hair(self):
+        ns = batch_split.parse_args(
+            ["master.png", "--out", "out_dir", "--part", "back_hair", "--prompt", "fill hidden nape"]
+        )
+        self.assertEqual(ns.chars, pathlib.Path("master.png"))
+        self.assertEqual(ns.out_root, pathlib.Path("out_dir"))
+        self.assertEqual(ns.part, "back_hair")
+        self.assertEqual(ns.prompt, "fill hidden nape")
+        self.assertIsNone(ns.box)
+        self.assertIsNone(ns.layer)
+
+        ns2 = batch_split.parse_args(
+            ["master.png", "out_dir", "--part", "mouth_cavity", "--box", "10,20,30,40", "--layer", "gen.png"]
+        )
+        self.assertEqual(ns2.box, (10.0, 20.0, 30.0, 40.0))
+        self.assertEqual(ns2.layer, pathlib.Path("gen.png"))
+
+        self.assertNotIn("corrected", inspect.signature(batch_split.process).parameters)
+        self.assertIn("part", batch_split.PROMPTS)
+        self.assertIn("{part_id}", batch_split.PROMPTS["part"])
+        self.assertIn("{instruction}", batch_split.PROMPTS["part"])
+
+        bad_argvs = [
+            ["master.png", "out_dir", "--rear-hair", "corrected.png"],
+            ["master.png", "out_dir", "--out", "out_dir2"],
+            ["master.png", "out_dir", "--prompt", "orphan"],
+            ["master.png", "out_dir", "--box", "1,2,3,4"],
+            ["master.png", "out_dir", "--layer", "gen.png"],
+            ["master.png", "out_dir", "--part", "back_hair"],
+            ["master.png", "out_dir", "--part", "back_hair", "--prompt", "   "],
+            ["master.png", "out_dir", "--part", "../escape", "--prompt", "x"],
+            ["master.png", "out_dir", "--part", "mouth", "--box", "1,2,0,4", "--prompt", "x"],
+            ["master.png", "out_dir", "--part", "mouth", "--box", "1,2,3", "--prompt", "x"],
+        ]
+        for bad in bad_argvs:
+            with self.subTest(bad=bad):
+                with self.assertRaises(SystemExit) as ctx:
+                    with mock.patch("sys.stderr", new_callable=io.StringIO):
+                        batch_split.parse_args(bad)
+                self.assertEqual(ctx.exception.code, 2)
 
 
 @unittest.skipUnless(HAS_IMAGING, "Pillow and NumPy are required for imaging tests")
@@ -718,6 +761,318 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
             self.assertIn("bounds", iris_r)
             with batch_split.Image.open(out_root / "hero" / iris_r["native_file"]) as nat_im:
                 self.assertEqual(iris_r["native_size"], [nat_im.width, nat_im.height])
+
+    def test_part_repaint_uses_manifest_bounds_preserves_raw_cache_and_rechecks_back_hair(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            src_path = root / "hero.png"
+            out_root = root / "out"
+            char_dir = out_root / "hero"
+            (char_dir / "parts").mkdir(parents=True)
+            (char_dir / "parts_native").mkdir(parents=True)
+            prior_raw = char_dir / "raw" / "p1_body" / ("0" * 64)
+            prior_raw.mkdir(parents=True)
+            (prior_raw / "layer_0.png").write_bytes(b"keep-old-raw")
+
+            batch_split.Image.new("RGB", (600, 800), (240, 240, 245)).save(src_path)
+            old_back = batch_split.Image.new("RGBA", (600, 800), (0, 0, 0, 0))
+            old_arr = batch_split.np.asarray(old_back).copy()
+            old_arr[80:520, 120:480] = (40, 50, 70, 255)
+            batch_split.Image.fromarray(old_arr, "RGBA").save(char_dir / "parts" / "01_back_hair.png")
+            batch_split.Image.new("RGBA", (360, 440), (40, 50, 70, 255)).save(char_dir / "parts_native" / "01_back_hair.png")
+
+            face = batch_split.Image.new("RGBA", (600, 800), (0, 0, 0, 0))
+            f_arr = batch_split.np.asarray(face).copy()
+            f_arr[140:340, 220:380] = (240, 215, 200, 255)
+            batch_split.Image.fromarray(f_arr, "RGBA").save(char_dir / "parts" / "04_face_base.png")
+
+            manifest = {
+                "name": "hero",
+                "source": str(src_path),
+                "size": [600, 800],
+                "passes": {},
+                "parts": [
+                    {
+                        "file": "parts/01_back_hair.png",
+                        "part": "01_back_hair",
+                        "pass": "p1_body",
+                        "layer": 1,
+                        "bounds": {"x": 120.0, "y": 80.0, "w": 360.0, "h": 440.0},
+                    },
+                    {
+                        "file": "parts/04_face_base.png",
+                        "part": "04_face_base",
+                        "pass": "p2_face",
+                        "layer": 1,
+                        "bounds": {"x": 220.0, "y": 140.0, "w": 160.0, "h": 200.0},
+                    },
+                ],
+            }
+            (char_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+            # 1) Pre-populate cache for prompt v1 -> must run completely offline without API key
+            prompt_v1 = "fill shadowed nape hair"
+            src_rgb = batch_split._load_src(src_path)
+            cx, cy, side = batch_split._square_box_for_part((120.0, 80.0, 360.0, 440.0), (600, 800), (600, 800))
+            crop_im, _ = batch_split.crop_square(src_rgb, cx, cy, side, 1536, batch_split.bg_color(src_rgb))
+            enc = io.BytesIO()
+            crop_im.save(enc, "PNG")
+            full_p1 = batch_split.PROMPTS["part"].replace("{part_id}", "back_hair").replace("{instruction}", prompt_v1)
+            cache_dir_1 = batch_split.request_dir(char_dir / "raw" / "part_back_hair", enc.getvalue(), full_p1, "1:1", 2)
+            cache_dir_1.mkdir(parents=True)
+            batch_split.Image.new("RGBA", (128, 128), (240, 240, 245, 255)).save(cache_dir_1 / "layer_0.png")
+            cached_back = batch_split.Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+            c_arr = batch_split.np.asarray(cached_back).copy()
+            c_arr[16:112, 24:104] = (30, 40, 90, 255)
+            batch_split.Image.fromarray(c_arr, "RGBA").save(cache_dir_1 / "layer_1.png")
+
+            recheck_calls = []
+
+            def fake_inspect(back, face_im, out_dir, insert=None):
+                recheck_calls.append((back.size, face_im.size, out_dir))
+                return back, {"status": "review", "missing_pixels": 0, "behind_jaw_luma": 42.0, "nearby_luma": 44.0}
+
+            reg_calls = []
+
+            def fake_register(layers, ref_img, name, tag, use_layer0):
+                reg_calls.append((tag, use_layer0, len(layers)))
+                return layers, [{"layer": 1, "fix": "aligned", "inliers": 20}]
+
+            with mock.patch.dict("os.environ", {}, clear=True), \
+                 mock.patch.object(batch_split.urllib.request, "urlopen", side_effect=AssertionError("should hit cache")), \
+                 mock.patch.object(batch_split, "register_layers", side_effect=fake_register), \
+                 mock.patch.object(batch_split, "_inspect_rear_hair", side_effect=fake_inspect):
+                batch_split.main([str(src_path), "--out", str(out_root), "--part", "back_hair", "--prompt", prompt_v1])
+
+            self.assertEqual(reg_calls[-1], ("part_back_hair", True, 2))
+            self.assertEqual(len(recheck_calls), 1)
+            self.assertEqual(recheck_calls[0][2], char_dir)
+            self.assertTrue((char_dir / "compare.jpg").is_file())
+            self.assertTrue((char_dir / "contact.jpg").is_file())
+            updated = json.loads((char_dir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(updated["rear_hair"]["status"], "review")
+            self.assertEqual(len(updated["parts"]), 2)
+            with batch_split.Image.open(char_dir / "parts" / "01_back_hair.png") as p_im:
+                self.assertEqual(p_im.size, (600, 800))
+                self.assertEqual(p_im.getpixel((300, 300)), (30, 40, 90, 255))
+
+            # 2) Repaint with a new prompt via mocked API -> writes second raw hash dir, preserves first & p1_body
+            new_layer = batch_split.Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+            n_arr = batch_split.np.asarray(new_layer).copy()
+            n_arr[20:108, 28:100] = (90, 45, 130, 255)
+            buf = io.BytesIO()
+            batch_split.Image.fromarray(n_arr, "RGBA").save(buf, "PNG")
+            seen_prompts = []
+
+            def fake_urlopen(req, timeout=1200):
+                body = json.loads(req.data.decode("utf-8"))
+                seen_prompts.append(body["input"][1]["text"])
+                return FakeResponse({
+                    "outputs": [
+                        {"type": "image", "data": _png_b64((128, 128), (240, 240, 245, 255))},
+                        {"type": "image", "data": base64.b64encode(buf.getvalue()).decode("ascii")},
+                    ]
+                })
+
+            with mock.patch.dict("os.environ", {"GEMINI_API_KEY": "fake-key"}), \
+                 mock.patch.object(batch_split.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                 mock.patch.object(batch_split, "register_layers", side_effect=fake_register), \
+                 mock.patch.object(batch_split, "_inspect_rear_hair", side_effect=fake_inspect):
+                batch_split.main([str(src_path), "--out", str(char_dir), "--part", "back_hair", "--prompt", "darker purple nape"])
+
+            self.assertEqual(len(seen_prompts), 1)
+            self.assertIn("Target part: back_hair", seen_prompts[0])
+            self.assertIn("Instruction: darker purple nape", seen_prompts[0])
+            self.assertTrue((prior_raw / "layer_0.png").is_file())
+            self.assertTrue((cache_dir_1 / "layer_1.png").is_file())
+            self.assertEqual(len(list((char_dir / "raw" / "part_back_hair").iterdir())), 2)
+            with batch_split.Image.open(char_dir / "parts" / "01_back_hair.png") as p_im:
+                self.assertEqual(p_im.getpixel((300, 300)), (90, 45, 130, 255))
+            self.assertEqual(len(recheck_calls), 2)
+
+    def test_part_new_part_with_box_and_clear_error_without_box(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            src_path = root / "hero.png"
+            out_root = root / "out"
+            batch_split.Image.new("RGB", (600, 800), (245, 245, 245)).save(src_path)
+
+            with self.assertRaises(ValueError) as err:
+                batch_split.repaint_part(
+                    src_path, "hero", out_root, "mouth_cavity", threading.Semaphore(1), "fake-key",
+                    prompt="dark red open mouth interior",
+                )
+            self.assertIn("--box", str(err.exception))
+
+            mouth_layer = batch_split.Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+            m_arr = batch_split.np.asarray(mouth_layer).copy()
+            m_arr[96:160, 80:176] = (150, 40, 60, 255)
+            buf = io.BytesIO()
+            batch_split.Image.fromarray(m_arr, "RGBA").save(buf, "PNG")
+
+            def fake_urlopen(req, timeout=1200):
+                return FakeResponse({
+                    "outputs": [
+                        {"type": "image", "data": _png_b64((256, 256), (245, 245, 245, 255))},
+                        {"type": "image", "data": base64.b64encode(buf.getvalue()).decode("ascii")},
+                    ]
+                })
+
+            with mock.patch.dict("os.environ", {"GEMINI_API_KEY": "fake-key"}), \
+                 mock.patch.object(batch_split.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                 mock.patch.object(batch_split, "register_layers", side_effect=lambda layers, *a, **kw: (layers, [])):
+                batch_split.main([
+                    str(src_path), "--out", str(out_root),
+                    "--part", "mouth_cavity", "--box", "240,300,120,80", "--prompt", "dark red open mouth interior",
+                ])
+
+            char_dir = out_root / "hero"
+            self.assertTrue((char_dir / "parts" / "mouth_cavity.png").is_file())
+            self.assertTrue((char_dir / "parts_native" / "mouth_cavity.png").is_file())
+            self.assertTrue((char_dir / "compare.jpg").is_file())
+            self.assertTrue((char_dir / "contact.jpg").is_file())
+            manifest = json.loads((char_dir / "manifest.json").read_text(encoding="utf-8"))
+            entry = next(p for p in manifest["parts"] if p["part"] == "mouth_cavity")
+            self.assertGreater(entry["bounds"]["w"], 40.0)
+            self.assertAlmostEqual(entry["bounds"]["x"] + entry["bounds"]["w"] / 2, 300.0, delta=6.0)
+            self.assertAlmostEqual(entry["bounds"]["y"] + entry["bounds"]["h"] / 2, 340.0, delta=6.0)
+
+    def test_part_external_layer_full_canvas_and_boxed_offline(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            src_path = root / "hero.png"
+            out_root = root / "out"
+            batch_split.Image.new("RGB", (600, 800), (245, 245, 245)).save(src_path)
+
+            # Full-canvas external PNG (matches 600x800 aspect, no --box needed, no API key needed)
+            full_layer = batch_split.Image.new("RGBA", (600, 800), (0, 0, 0, 0))
+            fl_arr = batch_split.np.asarray(full_layer).copy()
+            fl_arr[280:340, 250:350] = (170, 50, 70, 255)
+            full_layer_path = root / "gen_mouth.png"
+            batch_split.Image.fromarray(fl_arr, "RGBA").save(full_layer_path)
+
+            with mock.patch.dict("os.environ", {}, clear=True), \
+                 mock.patch.object(batch_split.urllib.request, "urlopen", side_effect=AssertionError("offline --layer")), \
+                 mock.patch.object(batch_split, "register_layers", side_effect=lambda layers, *a, **kw: (layers, [])):
+                batch_split.main([
+                    str(src_path), "--out", str(out_root), "--part", "mouth_cavity", "--layer", str(full_layer_path),
+                ])
+
+            char_dir = out_root / "hero"
+            manifest = json.loads((char_dir / "manifest.json").read_text(encoding="utf-8"))
+            mouth = next(p for p in manifest["parts"] if p["part"] == "mouth_cavity")
+            self.assertEqual(mouth["layer_source"], "gen_mouth.png")
+            self.assertAlmostEqual(mouth["bounds"]["x"], 248.0, delta=4.0)
+            self.assertAlmostEqual(mouth["bounds"]["y"], 278.0, delta=4.0)
+            self.assertAlmostEqual(mouth["bounds"]["w"], 104.0, delta=6.0)
+
+            # Cropped 2x native-res external PNG with explicit --box
+            box_layer = batch_split.Image.new("RGBA", (320, 240), (0, 0, 0, 0))
+            bl_arr = batch_split.np.asarray(box_layer).copy()
+            bl_arr[40:200, 60:260] = (90, 70, 80, 200)
+            box_layer_path = root / "gen_shadow.png"
+            batch_split.Image.fromarray(bl_arr, "RGBA").save(box_layer_path)
+
+            with mock.patch.dict("os.environ", {}, clear=True), \
+                 mock.patch.object(batch_split.urllib.request, "urlopen", side_effect=AssertionError("offline --layer")), \
+                 mock.patch.object(batch_split, "register_layers", side_effect=lambda layers, *a, **kw: (layers, [])):
+                batch_split.main([
+                    str(src_path), "--out", str(char_dir),
+                    "--part", "neck_shadow", "--box", "200,360,160,120", "--layer", str(box_layer_path),
+                ])
+
+            manifest = json.loads((char_dir / "manifest.json").read_text(encoding="utf-8"))
+            shadow = next(p for p in manifest["parts"] if p["part"] == "neck_shadow")
+            self.assertGreaterEqual(shadow["native_scale"], 1.9)
+            self.assertAlmostEqual(shadow["bounds"]["x"], 230.0, delta=4.0)
+            self.assertAlmostEqual(shadow["bounds"]["y"], 380.0, delta=4.0)
+
+            # Opaque external PNG without alpha transparency is rejected
+            opaque_path = root / "opaque.png"
+            batch_split.Image.new("RGBA", (600, 800), (200, 200, 200, 255)).save(opaque_path)
+            with self.assertRaises(ValueError):
+                batch_split.repaint_part(
+                    src_path, "hero", char_dir, "neck_shadow", threading.Semaphore(1), None, layer_path=opaque_path,
+                )
+
+    def test_rear_hair_failure_prints_runnable_part_back_hair_command(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            src_path = root / "hero.png"
+            out_root = root / "out"
+            batch_split.Image.new("RGB", (600, 800), (245, 245, 245)).save(src_path)
+
+            def solid_box(size, rect, rgba):
+                im = batch_split.Image.new("RGBA", size, (0, 0, 0, 0))
+                arr = batch_split.np.asarray(im).copy()
+                x0, y0, x1, y1 = rect
+                arr[y0:y1, x0:x1] = rgba
+                return batch_split.Image.fromarray(arr, "RGBA")
+
+            def fake_split(img, tag, aspect, raw, n_layers, name, sem, key):
+                w, h = img.size
+                bg = batch_split.Image.new("RGBA", (w, h), (245, 245, 245, 255))
+                empty = batch_split.Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                if tag == "p1_body":
+                    back = solid_box((w, h), (int(w * 0.2), int(h * 0.1), int(w * 0.8), int(h * 0.7)), (40, 45, 65, 255))
+                    head = solid_box((w, h), (int(w * 0.3), int(h * 0.1), int(w * 0.7), int(h * 0.4)), (220, 190, 170, 255))
+                    return [bg, back, empty, empty, head, empty]
+                if tag == "p2_face":
+                    face = solid_box((w, h), (int(w * 0.2), int(h * 0.2), int(w * 0.8), int(h * 0.8)), (235, 210, 195, 255))
+                    eyes = solid_box((w, h), (int(w * 0.25), int(h * 0.35), int(w * 0.75), int(h * 0.55)), (30, 120, 240, 255))
+                    return [bg, face, empty, eyes, empty]
+                if tag == "p3_hair":
+                    return [bg, empty, empty, empty, empty]
+                if tag == "p4_eyes":
+                    return [bg, empty, empty, empty, empty, empty]
+                raise AssertionError(tag)
+
+            def fail_rear(back, face, out, insert=None):
+                return back, {"status": "repair", "missing_pixels": 512, "behind_jaw_luma": None, "nearby_luma": 50.0}
+
+            with mock.patch.object(batch_split, "split_pass", side_effect=fake_split), \
+                 mock.patch.object(batch_split, "register_layers", side_effect=lambda layers, *a, **kw: (layers, [])), \
+                 mock.patch.object(batch_split, "_inspect_rear_hair", side_effect=fail_rear):
+                with self.assertRaises(ValueError) as ctx:
+                    batch_split.process(src_path, "hero", out_root, threading.Semaphore(1), "fake-key", rear_required=True)
+
+            msg = str(ctx.exception)
+            self.assertIn("--part back_hair", msg)
+            self.assertIn("Imagine the face lifted off", msg)
+            run_line = next(line.split("Run: ", 1)[1] for line in msg.splitlines() if line.startswith("Run: "))
+            argv = shlex.split(run_line)
+            self.assertEqual(argv[:2], ["python3", "scripts/nb3-batch-split/batch_split.py"])
+            parsed = batch_split.parse_args(argv[2:])
+            self.assertEqual(parsed.part, "back_hair")
+            self.assertEqual(parsed.out_root, out_root / "hero")
+            self.assertEqual(parsed.prompt, batch_split.REAR_HAIR_PROMPT)
+
+            # Executing the printed command directly succeeds and flips rear_hair status to review
+            repaired_back = batch_split.Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+            rb_arr = batch_split.np.asarray(repaired_back).copy()
+            rb_arr[12:116, 16:112] = (35, 42, 68, 255)
+            buf = io.BytesIO()
+            batch_split.Image.fromarray(rb_arr, "RGBA").save(buf, "PNG")
+
+            def fake_urlopen(req, timeout=1200):
+                return FakeResponse({
+                    "outputs": [
+                        {"type": "image", "data": _png_b64((128, 128), (245, 245, 245, 255))},
+                        {"type": "image", "data": base64.b64encode(buf.getvalue()).decode("ascii")},
+                    ]
+                })
+
+            def pass_rear(back, face, out, insert=None):
+                return back, {"status": "review", "missing_pixels": 0, "behind_jaw_luma": 45.0, "nearby_luma": 47.0}
+
+            with mock.patch.dict("os.environ", {"GEMINI_API_KEY": "fake-key"}), \
+                 mock.patch.object(batch_split.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                 mock.patch.object(batch_split, "register_layers", side_effect=lambda layers, *a, **kw: (layers, [])), \
+                 mock.patch.object(batch_split, "_inspect_rear_hair", side_effect=pass_rear):
+                batch_split.main(argv[2:])
+
+            final_manifest = json.loads((out_root / "hero" / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(final_manifest["rear_hair"]["status"], "review")
 
 
 @unittest.skipUnless(HAS_IMAGING and HAS_CV2, "OpenCV, Pillow, and NumPy are required for warp tests")
