@@ -41,7 +41,7 @@ const browser = await chromium.launch({
 1. **Desktop `1440×900` (`deviceScaleFactor: 1`)**:
    - Neutral idle pose (verify full framing, crisp chrome, zero logo/clutter)
    - Expression presets (`Happy`, `Wink`, `Starry`, `Shy Pout`) + AIUEO vowels
-   - Combined head/body tilt (`AngleX ±18°, AngleY ±12°, BodyAngleZ ±10°`) — verify zero head-neck detachment and zero diagonal eye shearing
+   - Isolated yaw/pitch/roll limits, arm sliders (`±0.5`, `±1`), and combined head/body tilt (`AngleX ±18°, AngleY ±12°, BodyAngleZ ±10°`) — verify zero head-neck detachment, zero diagonal eye shearing, connected jaw/shoulder/tail/garment/hand joins, and no duplicate sleeve or prop
 2. **Mobile `390×844` (`deviceScaleFactor: 2, isMobile: true, hasTouch: true`)**:
    - Home view (character full body + floating mode pill + 6-tab dock)
    - `Emotes` sheet open (verify ahoge & cat ears stay clear of the top bar; face sits centered above the sheet)
