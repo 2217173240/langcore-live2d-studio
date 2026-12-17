@@ -120,7 +120,7 @@ Nano Banana 3 repaints every hidden area; these rules say what it may change and
 
 ### 6.2 Rear-hair check & targeted `--part` repaint
 
-Before P4, `batch_split.py` checks `rear_hair.png` over the face mask (with P3 layer 4 composited behind P1 if needed; pass `--no-rear-hair name1,name2` only for intentionally hairless designs). If coverage fails, it stops before P4 and prints a runnable `--part back_hair` command using the canonical prompt in [nb3-part-decomposition.md](./nb3-part-decomposition.md). Never patch holes with flat color or mirrored bangs.
+`batch_split.py` checks `rear_hair.png` over the face mask (with P3 layer 4 composited behind P1 if needed; pass `--no-rear-hair name1,name2` only for intentionally hairless designs). If coverage fails, it writes all 4 passes' parts and `manifest.json`, exits non-zero, and prints a runnable `--part back_hair` command using the canonical prompt in [nb3-part-decomposition.md](./nb3-part-decomposition.md) so a single `--part back_hair` call finishes recovery in place. Never patch holes with flat color or mirrored bangs.
 
 For supplied sheets or custom splits, run the offline checker directly:
 ```bash

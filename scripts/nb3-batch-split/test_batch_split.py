@@ -1027,7 +1027,22 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
                 if tag == "p3_hair":
                     return [bg, empty, empty, empty, empty]
                 if tag == "p4_eyes":
-                    raise AssertionError("p4_eyes must not run when rear-hair check reports repair")
+                    sclera = batch_split.Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                    s_arr = batch_split.np.asarray(sclera).copy()
+                    s_arr[int(h * 0.42):int(h * 0.58), int(w * 0.20):int(w * 0.36)] = (250, 250, 255, 255)
+                    s_arr[int(h * 0.42):int(h * 0.58), int(w * 0.64):int(w * 0.80)] = (250, 250, 255, 255)
+                    iris = batch_split.Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                    i_arr = batch_split.np.asarray(iris).copy()
+                    i_arr[int(h * 0.44):int(h * 0.56), int(w * 0.24):int(w * 0.32)] = (30, 120, 240, 255)
+                    i_arr[int(h * 0.44):int(h * 0.56), int(w * 0.68):int(w * 0.76)] = (30, 120, 240, 255)
+                    return [
+                        bg,
+                        batch_split.Image.fromarray(s_arr, "RGBA"),
+                        batch_split.Image.fromarray(i_arr, "RGBA"),
+                        empty,
+                        empty,
+                        empty,
+                    ]
                 raise AssertionError(tag)
 
             def fail_rear(back, face, out, insert=None):
@@ -1039,10 +1054,10 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError) as ctx:
                     batch_split.process(src_path, "hero", out_root, threading.Semaphore(1), "fake-key", rear_required=True)
 
-            # P4 was skipped, while P1-P3 parts + manifest were written so --part back_hair can run immediately
-            self.assertNotIn("p4_eyes", called_passes)
-            self.assertTrue((out_root / "hero" / "parts" / "01_back_hair.png").is_file())
-            self.assertTrue((out_root / "hero" / "parts" / "04_face_base.png").is_file())
+            # All 4 passes (including p4_eyes) wrote their parts + manifest before raising, so --part back_hair finishes recovery in place
+            self.assertIn("p4_eyes", called_passes)
+            for req_part in ("01_back_hair.png", "04_face_base.png", "06_eye_R_sclera.png", "06_eye_L_sclera.png", "07_eye_R_iris.png", "07_eye_L_iris.png"):
+                self.assertTrue((out_root / "hero" / "parts" / req_part).is_file(), f"missing {req_part}")
             self.assertTrue((out_root / "hero" / "manifest.json").is_file())
 
             msg = str(ctx.exception)
@@ -1082,7 +1097,7 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
             still_bad = json.loads((out_root / "hero" / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(still_bad["rear_hair"]["status"], "repair")
 
-            # Executing the printed command when coverage passes exits 0 and flips rear_hair status to review
+            # Executing the printed command when coverage passes exits 0, flips rear_hair to review, and preserves all P4 eye parts
             def pass_rear(back, face, out, insert=None):
                 return back, {"status": "review", "missing_pixels": 0, "behind_jaw_luma": 45.0, "nearby_luma": 47.0}
 
@@ -1094,6 +1109,10 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
 
             final_manifest = json.loads((out_root / "hero" / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(final_manifest["rear_hair"]["status"], "review")
+            final_parts = {p["part"]: p for p in final_manifest["parts"] if p.get("file")}
+            for expected_id in ("01_back_hair", "04_face_base", "06_eye_R_sclera", "06_eye_L_sclera", "07_eye_R_iris", "07_eye_L_iris"):
+                self.assertIn(expected_id, final_parts)
+                self.assertTrue((out_root / "hero" / final_parts[expected_id]["file"]).is_file())
 
     def test_part_layer_rejects_mismatched_aspect_without_mutating_files(self):
         with tempfile.TemporaryDirectory() as td:

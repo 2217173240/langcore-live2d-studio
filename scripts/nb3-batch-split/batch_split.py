@@ -647,23 +647,18 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
                       f"(behind jaw {check['behind_jaw_luma']}, nearby {check['nearby_luma']}).")
         else:
             status["rear_hair"] = {"status": "not_applicable"}
-        rear_needs_repair = status["rear_hair"].get("status") == "repair"
+        # ---- eye crop from the P2 eyes layer
         eb = robust_bbox(p2_full[3])
-        if not rear_needs_repair:
-            # ---- eye crop from the P2 eyes layer
-            if eb is None:
-                raise RuntimeError("P2 eyes layer is empty")
-            ex0, ey0, ex1, ey1 = eb
-            eside = max(1.0, max(ex1 - ex0, ey1 - ey0) * 1.4)
-            eyes_in, eye_box = crop_square(src, (ex0 + ex1) / 2, (ey0 + ey1) / 2, eside, 1536, fill)
-            status["eye_box"] = eye_box
-            status["eye_width_px_in_input"] = round((ex1 - ex0) / eside * 1536)
-            p4 = split_pass(eyes_in, "p4_eyes", "1:1", raw, 6, name, sem, key)
-            p4, rep = register_layers(p4, eyes_in, name, "p4_eyes", use_layer0=True)
-            status["passes"]["p4_eyes"] = {"registration": rep}
-        else:
-            ex0, ey0, ex1, ey1 = eb if eb is not None else (hx0, hy0, hx1, hy1)
-            p4, eye_box = None, None
+        if eb is None:
+            raise RuntimeError("P2 eyes layer is empty")
+        ex0, ey0, ex1, ey1 = eb
+        eside = max(1.0, max(ex1 - ex0, ey1 - ey0) * 1.4)
+        eyes_in, eye_box = crop_square(src, (ex0 + ex1) / 2, (ey0 + ey1) / 2, eside, 1536, fill)
+        status["eye_box"] = eye_box
+        status["eye_width_px_in_input"] = round((ex1 - ex0) / eside * 1536)
+        p4 = split_pass(eyes_in, "p4_eyes", "1:1", raw, 6, name, sem, key)
+        p4, rep = register_layers(p4, eyes_in, name, "p4_eyes", use_layer0=True)
+        status["passes"]["p4_eyes"] = {"registration": rep}
     # long side locks / braids run past the head crop: continue them with the P1 head layer outside the box
     bx0, by0, bs = head_box
     tail = np.asarray(p1_full[4]).copy()
@@ -681,7 +676,8 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
             ext.alpha_composite(p3_full[idx])
             p3_full[idx] = ext
         status["side_hair_extended"] = True
-    by_pass = {"p1_body": p1_full, "p2_face": p2_full, "p3_hair": p3_full}
+    p4_full = [place(l, eye_box, (W, H)) for l in p4]
+    by_pass = {"p1_body": p1_full, "p2_face": p2_full, "p3_hair": p3_full, "p4_eyes": p4_full}
     # Native un-downscaled sources + their (x0, y0, bw, bh) boxes in src (W, H) space
     p1_native = [(p1_full[1] if i == 1 else p1[i], (0, 0, W, H) if i == 1 else (-ox, -oy, PW, PH)) for i in range(len(p1))]
     side_ext = bool(status.get("side_hair_extended"))
@@ -693,10 +689,8 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
         "p1_body": p1_native,
         "p2_face": [(l, head_box) for l in p2],
         "p3_hair": p3_native,
+        "p4_eyes": [(l, eye_box) for l in p4],
     }
-    if p4 is not None:
-        by_pass["p4_eyes"] = [place(l, eye_box, (W, H)) for l in p4]
-        native_by_pass["p4_eyes"] = [(l, eye_box) for l in p4]
 
     # ---- assemble final parts at canvas <= MAX_H tall + native-resolution tight components in parts_native/
     k = min(1.0, MAX_H / H)
@@ -707,8 +701,6 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
     ref_dir.mkdir(parents=True, exist_ok=True)
     finals, manifest = [], []
     for fname, ps, idx, lr in PARTS:
-        if ps not in by_pass:
-            continue
         lay = by_pass[ps][idx]
         nat_lay, nat_box = native_by_pass[ps][idx]
         if fname == "00_background":
