@@ -6,6 +6,11 @@ import {
 } from '../types/live2d.ts';
 import { MultiPendulumChain } from './bezierWarp.ts';
 
+// Time constant (s) of the low-pass applied to clamped drive signals. ~3/4 of a 30 Hz tracker
+// frame: long enough to spread a held pose update over its sample period at any render rate,
+// short enough to sit well above the chains' 0.5-2.6 Hz modes.
+const DRIVE_LOWPASS_TAU = 0.025;
+
 /**
  * WebGL2 Coupled Pendulum Physics Engine
  *
@@ -93,6 +98,12 @@ export class Live2DPhysicsEngine {
   private prevGazeY = 0;
   private prevEyeOpen = 1;
   private prevInitialized = false;
+  // Low-passed drive signals that get clamped (body translation velocity, bust force).
+  private vpxLp = 0;
+  private vpyLp = 0;
+  private vpzLp = 0;
+  private bustFxLp = 0;
+  private bustFyLp = 0;
 
   private elapsed = 0;
   private blinkTimer = 2.4;
@@ -195,15 +206,23 @@ export class Live2DPhysicsEngine {
         this.prevGazeY = out.ParamEyeBallY;
         this.prevEyeOpen = avgEyeOpen;
         this.prevInitialized = true;
+        this.vpxLp = this.vpyLp = this.vpzLp = this.bustFxLp = this.bustFyLp = 0;
       }
       const vx = (out.ParamAngleX - this.prevAngleX) / dt;
       const vy = (out.ParamAngleY - this.prevAngleY) / dt;
       const vz = (out.ParamAngleZ - this.prevAngleZ) / dt;
       const vbx = (out.ParamBodyAngleX - this.prevBodyX) / dt;
       const vbz = (out.ParamBodyAngleZ - this.prevBodyZ) / dt;
-      const vpx = Math.max(-8, Math.min(8, (curPosX - this.prevPosX) / dt));
-      const vpy = Math.max(-8, Math.min(8, (curPosY - this.prevPosY) / dt));
-      const vpz = Math.max(-8, Math.min(8, (curPosZ - this.prevPosZ) / dt));
+      // Tracker poses arrive held (~30 Hz), so the frame that carries an update spikes to Δ/dt.
+      // Low-pass with a fixed time constant before clamping so the clamp limits velocity per unit
+      // time; otherwise the same held update is clipped harder the higher the frame rate.
+      const lp = 1 - Math.exp(-dt / DRIVE_LOWPASS_TAU);
+      this.vpxLp += ((curPosX - this.prevPosX) / dt - this.vpxLp) * lp;
+      this.vpyLp += ((curPosY - this.prevPosY) / dt - this.vpyLp) * lp;
+      this.vpzLp += ((curPosZ - this.prevPosZ) / dt - this.vpzLp) * lp;
+      const vpx = Math.max(-8, Math.min(8, this.vpxLp));
+      const vpy = Math.max(-8, Math.min(8, this.vpyLp));
+      const vpz = Math.max(-8, Math.min(8, this.vpzLp));
       const vgx = (out.ParamEyeBallX - this.prevGazeX) / dt;
       const vgy = (out.ParamEyeBallY - this.prevGazeY) / dt;
       const vEyeOpen = (avgEyeOpen - this.prevEyeOpen) / dt;
@@ -364,6 +383,7 @@ export class Live2DPhysicsEngine {
     } else {
       // Drop the spring state too, so re-enabling starts from rest instead of a frozen jolt.
       this.bustX = this.bustVX = this.bustY = this.bustVY = 0;
+      this.vpxLp = this.vpyLp = this.vpzLp = this.bustFxLp = this.bustFyLp = 0;
       out.ParamBustX = 0;
       out.ParamBustY = 0;
     }
@@ -430,7 +450,13 @@ export class Live2DPhysicsEngine {
     let fy = vby * 2.7 + vBreath * 13 + vy * 0.3 + vpy * 18 + vpz * 11 + extImpY * 22;
     // Chest swings toward +X with BodyAngleX / BodyPosX / +roll → tissue lags toward −X.
     let fx = -vbx * 1.45 - vbz * 1.8 - vx * 0.25 - vpx * 16 - extImpX * 18;
-    // Clamp tracker spikes so a single noisy frame can't fling the mesh.
+    // Clamp tracker spikes so a single noisy frame can't fling the mesh. Low-pass first so the
+    // clamp acts per unit time, not per render frame.
+    const lp = 1 - Math.exp(-dt / DRIVE_LOWPASS_TAU);
+    this.bustFyLp += (fy - this.bustFyLp) * lp;
+    this.bustFxLp += (fx - this.bustFxLp) * lp;
+    fy = this.bustFyLp;
+    fx = this.bustFxLp;
     const fyMax = kY * 1.4;
     const fxMax = kX * 1.4;
     fy = fy > fyMax ? fyMax : fy < -fyMax ? -fyMax : fy;
