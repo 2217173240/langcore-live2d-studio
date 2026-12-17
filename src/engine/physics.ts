@@ -5,11 +5,26 @@ import {
   type PhysicsExternalForce,
 } from '../types/live2d.ts';
 import { MultiPendulumChain } from './bezierWarp.ts';
+import {
+  PHYSICS_CHAIN_NAMES,
+  PHYSICS_CHAIN_SPECS as SPEC,
+  resolveChainStages,
+  type PhysicsChainName,
+  type RigPhysicsChains,
+} from './physicsChains.ts';
 
 // Time constant (s) of the low-pass applied to clamped drive signals. ~3/4 of a 30 Hz tracker
 // frame: long enough to spread a held pose update over its sample period at any render rate,
 // short enough to sit well above the chains' 0.5-2.6 Hz modes.
 const DRIVE_LOWPASS_TAU = 0.025;
+
+function buildChains(tuning: RigPhysicsChains | undefined): Record<PhysicsChainName, MultiPendulumChain> {
+  const chains = {} as Record<PhysicsChainName, MultiPendulumChain>;
+  for (const name of PHYSICS_CHAIN_NAMES) {
+    chains[name] = new MultiPendulumChain(resolveChainStages(name, tuning?.[name]));
+  }
+  return chains;
+}
 
 /**
  * WebGL2 Coupled Pendulum Physics Engine
@@ -29,54 +44,7 @@ const DRIVE_LOWPASS_TAU = 0.025;
  * - 2D under-damped bust spring (drives the renderer's local chest mesh-deform field)
  */
 export class Live2DPhysicsEngine {
-  private hairFrontChain = new MultiPendulumChain([
-    { length: 0.8, reaction: 0.95, damping: 6.4, stiffness: 52, scale: 1.0 },
-  ]);
-
-  private hairSideChain = new MultiPendulumChain([
-    { length: 0.95, reaction: 1.0, damping: 5.5, stiffness: 46, scale: 0.85 },
-    { length: 1.25, reaction: 1.15, damping: 4.4, stiffness: 36, scale: 1.15 },
-  ]);
-
-  private hairBackChain = new MultiPendulumChain([
-    { length: 1.15, reaction: 0.92, damping: 5.0, stiffness: 38, scale: 0.85 },
-    { length: 1.45, reaction: 1.1, damping: 4.0, stiffness: 30, scale: 1.15 },
-  ]);
-
-  private ahogeChain = new MultiPendulumChain([
-    { length: 0.65, reaction: 1.45, damping: 3.6, stiffness: 68, scale: 1.15 },
-  ]);
-
-  private catEarChain = new MultiPendulumChain([
-    { length: 0.6, reaction: 1.25, damping: 5.4, stiffness: 88, scale: 1.0 },
-  ]);
-
-  private eyeJellyXChain = new MultiPendulumChain([
-    { length: 0.55, reaction: 1.35, damping: 4.2, stiffness: 95, scale: 1.0 },
-  ]);
-
-  private eyeJellyYChain = new MultiPendulumChain([
-    { length: 0.55, reaction: 1.45, damping: 4.0, stiffness: 98, scale: 1.0 },
-  ]);
-
-  private lashWiggleChain = new MultiPendulumChain([
-    { length: 0.45, reaction: 1.5, damping: 5.8, stiffness: 120, scale: 1.0 },
-  ]);
-
-  private skirtChain = new MultiPendulumChain([
-    { length: 1.45, reaction: 0.95, damping: 4.3, stiffness: 32, scale: 1.05 },
-  ]);
-
-  private ribbonChain = new MultiPendulumChain([
-    { length: 1.1, reaction: 1.15, damping: 3.8, stiffness: 34, scale: 0.85 },
-    { length: 1.4, reaction: 1.35, damping: 3.1, stiffness: 26, scale: 1.2 },
-  ]);
-
-  private tailChain = new MultiPendulumChain([
-    { length: 1.05, reaction: 0.9, damping: 3.4, stiffness: 28, scale: 0.85 },
-    { length: 1.35, reaction: 1.15, damping: 2.8, stiffness: 22, scale: 1.05 },
-    { length: 1.65, reaction: 1.35, damping: 2.3, stiffness: 17, scale: 1.2 },
-  ]);
+  private chains = buildChains(undefined);
 
   // Bust 2D spring state (normalized offsets; +Y = sag down in canvas space)
   private bustX = 0;
@@ -111,18 +79,13 @@ export class Live2DPhysicsEngine {
   private stageScratch = new Float32Array(4);
   private outParams: ParamValues = createDefaultParams();
 
+  /** Applies a rig's `physics.chains` (or the engine defaults when undefined) and restarts every chain at rest. */
+  public setChainTuning(tuning: RigPhysicsChains | undefined): void {
+    this.chains = buildChains(tuning);
+  }
+
   public reset(): void {
-    this.hairFrontChain.reset();
-    this.hairSideChain.reset();
-    this.hairBackChain.reset();
-    this.ahogeChain.reset();
-    this.catEarChain.reset();
-    this.eyeJellyXChain.reset();
-    this.eyeJellyYChain.reset();
-    this.lashWiggleChain.reset();
-    this.skirtChain.reset();
-    this.ribbonChain.reset();
-    this.tailChain.reset();
+    for (const name of PHYSICS_CHAIN_NAMES) this.chains[name].reset();
     this.bustX = 0;
     this.bustVX = 0;
     this.bustY = 0;
@@ -261,7 +224,7 @@ export class Live2DPhysicsEngine {
       const hairImpulse = (-vx * 0.017 - vz * 0.025 - vbz * 0.032) * 16 - vpx * 7.5 - extImpX * 14;
 
       // Front Bangs
-      this.hairFrontChain.stepInto(
+      this.chains.hairFront.stepInto(
         dt,
         headGravityTilt * 0.68 + breeze1 * 0.75,
         hairImpulse * 0.85,
@@ -272,7 +235,7 @@ export class Live2DPhysicsEngine {
       out.ParamHairFront = this.stageScratch[0];
 
       // Side Hair 2-Stage Coupled Chain (mid -> tips cascading lag)
-      this.hairSideChain.stepInto(
+      this.chains.hairSide.stepInto(
         dt,
         headGravityTilt + breeze1,
         hairImpulse * 1.15,
@@ -284,7 +247,7 @@ export class Live2DPhysicsEngine {
       out.ParamHairSide2 = this.stageScratch[1];
 
       // Back Hair 2-Stage Coupled Chain
-      this.hairBackChain.stepInto(
+      this.chains.hairBack.stepInto(
         dt,
         headGravityTilt * 0.92 - (out.ParamAngleX / 30) * 0.25 + breeze2,
         hairImpulse * 0.95,
@@ -304,7 +267,7 @@ export class Live2DPhysicsEngine {
         vpz * 3.2 -
         extImpX * 16 +
         extImpY * 14;
-      this.ahogeChain.stepInto(
+      this.chains.ahoge.stepInto(
         dt,
         headGravityTilt * 0.85 + breeze1 * 1.6 + happyPerk,
         ahogeImpulse,
@@ -318,44 +281,50 @@ export class Live2DPhysicsEngine {
       const earImpulse =
         ((-vy * 0.036 + Math.abs(vz) * 0.014) * 20 + vpy * 7.5 + vpz * 3.8 + extImpY * 14) * config.earBounce;
       const earTarget = (out.ParamBreath - 0.5) * 0.14 * config.earBounce + extGravY * 0.16 * config.earBounce;
-      this.catEarChain.stepInto(dt, earTarget, earImpulse, kMult, dMult, this.stageScratch);
+      this.chains.catEar.stepInto(dt, earTarget, earImpulse, kMult, dMult, this.stageScratch);
       out.ParamCatEarBounce = this.stageScratch[0];
 
       // Eye Jelly 2D Liquid Wobble (driven by gaze flicks, head movement, and blink bounce!)
       const jellyImpulseX = ((-vgx * 0.95 - vx * 0.016 - vz * 0.018) * 18 - vpx * 5.0 - extImpX * 12) * jellyMult;
       const jellyImpulseY =
         ((-vgy * 0.95 + vy * 0.018 + vEyeOpen * 0.55) * 18 + vpy * 4.5 + vpz * 2.2 + extImpY * 12) * jellyMult;
-      this.eyeJellyXChain.stepInto(dt, 0, jellyImpulseX, 1.0, 0.85, this.stageScratch);
+      this.chains.eyeJellyX.stepInto(
+        dt, 0, jellyImpulseX, SPEC.eyeJellyX.stiffness, SPEC.eyeJellyX.damping, this.stageScratch
+      );
       out.ParamEyeJellyX = this.stageScratch[0];
-      this.eyeJellyYChain.stepInto(dt, 0, jellyImpulseY, 1.0, 0.85, this.stageScratch);
+      this.chains.eyeJellyY.stepInto(
+        dt, 0, jellyImpulseY, SPEC.eyeJellyY.stiffness, SPEC.eyeJellyY.damping, this.stageScratch
+      );
       out.ParamEyeJellyY = this.stageScratch[0];
 
       // Outer Eyelash Tip Micro-Wiggle (reacts crisply to blinks & head snaps)
       const lashImpulse = (vEyeOpen * 0.72 - vz * 0.018) * 16 * jellyMult;
-      this.lashWiggleChain.stepInto(dt, 0, lashImpulse, 1.0, 1.0, this.stageScratch);
+      this.chains.lashWiggle.stepInto(
+        dt, 0, lashImpulse, SPEC.lashWiggle.stiffness, SPEC.lashWiggle.damping, this.stageScratch
+      );
       out.ParamLashWiggle = this.stageScratch[0];
 
       // Pleated Skirt Heavy Cloth Sway (driven by body turn, lean, and head follow-through)
       const bodyGravityTilt =
         (out.ParamBodyAngleZ / 12) * 0.52 + (-out.ParamBodyAngleX / 15) * 0.25 + extGravX * 0.68;
       const clothImpulse = ((-vbx * 0.042 - vbz * 0.055 - vx * 0.008) * 18 - vpx * 9.5 - extImpX * 16) * clothMult;
-      this.skirtChain.stepInto(
+      this.chains.skirt.stepInto(
         dt,
         (bodyGravityTilt + breeze2 * 0.65) * clothMult,
         clothImpulse,
-        kMult * 0.9,
-        dMult,
+        kMult * SPEC.skirt.stiffness,
+        dMult * SPEC.skirt.damping,
         this.stageScratch
       );
       out.ParamSkirtSway = this.stageScratch[0];
 
       // Dangling Ribbons & Accessories 2-Stage Chain
-      this.ribbonChain.stepInto(
+      this.chains.ribbon.stepInto(
         dt,
         (bodyGravityTilt * 1.15 + breeze1 * 1.25) * clothMult,
         clothImpulse * 1.32,
-        kMult * 0.85,
-        dMult * 0.92,
+        kMult * SPEC.ribbon.stiffness,
+        dMult * SPEC.ribbon.damping,
         this.stageScratch
       );
       out.ParamRibbonSway = this.stageScratch[1];
@@ -369,12 +338,12 @@ export class Live2DPhysicsEngine {
         ((out.ParamBodyAngleZ / 12) * 0.48 + (-out.ParamBodyAngleX / 15) * 0.25 + extGravX * 0.65) * clothMult +
         tailWave * (0.65 + 0.35 * clothMult);
       const tailImpulse = ((-vbx * 0.048 - vbz * 0.052) * 16 - vpx * 8.5 - extImpX * 14) * clothMult;
-      this.tailChain.stepInto(
+      this.chains.tail.stepInto(
         dt,
         tailGravityTarget,
         tailImpulse,
-        kMult * 0.78,
-        dMult * 0.82,
+        kMult * SPEC.tail.stiffness,
+        dMult * SPEC.tail.damping,
         this.stageScratch
       );
       out.ParamTailSway = this.stageScratch[2];

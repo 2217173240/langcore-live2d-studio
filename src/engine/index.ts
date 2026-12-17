@@ -15,6 +15,7 @@
  * - `gripBinding`: Acyclic multi-hop prop/hand grip binding grid sampling and offsets.
  * - `hairRoots`: Crown depth constants and hair root weight bands.
  * - `physics`: Coupled multi-pendulum Physics3 engine (hair, skirt, ribbons, accessories).
+ * - `physicsChains`: Pendulum chain constants and rig.json `physics.chains` frequency / damping-ratio tuning.
  * - `hairKeyforms`: Reference head-turn/pitch hair keyform grids and dome fringe solver.
  * - `bezierWarp`: Cubic Bézier warp evaluation, 1D Bézier paths, pendulum chain, OneEuroFilter.
  * - `bangsPassPlan`: Multi-layer bangs pass planning and cast-shadow opacity helpers.
@@ -38,6 +39,7 @@ export * from './armKinematics';
 export * from './gripBinding';
 export * from './hairRoots';
 export * from './physics';
+export * from './physicsChains';
 export * from './hairKeyforms';
 export * from './bezierWarp';
 export * from './bangsPassPlan';

@@ -64,12 +64,13 @@ Real anime & commercial VTuber models intentionally break strict 3D occlusion to
 3. **Dynamic Bangs Cast Shadow (`u_mode == 3`)**: Immediately after `face_base` (and before eyes/brows), render `hair_bangs` in a tinted multiply/shadow shader mode (`u_mode == 3`, soft cool-indigo tint, low opacity, offset horizontally by `AngleX` and vertically by `offsetY * (1 + body6Dof.posZ * 0.13)`) clipped onto `face_base` to cast realistic forehead shadows.
 
 ## 5. Physics3 Coupled Pendulum Tuning (`src/engine/physics.ts`)
-Run 11 independent `MultiPendulumChain` instances plus a 2D under-damped bust spring (`stepBust` → `ParamBustX` / `ParamBustY`) updated with clamped `dt = clamp(dtRaw, 0.001, 0.05)`:
-- `hairFrontChain` (1-stage bangs), `hairSideChain` (2-stage mid+tip cascade), `hairBackChain` (2-stage S-wave)
-- `ahogeChain` (1-stage, low damping `3.6`, high reaction `1.45` for springy bounce)
-- `catEarChain` (1-stage stiff spring `stiffness: 88` for articulated ears/headgear)
-- `eyeJellyXChain` / `eyeJellyYChain` (two 1-stage chains driven by gaze velocity + head acceleration; drives glossy iris highlights)
-- `lashWiggleChain` (1-stage high-frequency `stiffness: 120` outer lash micro-wiggle on blink)
-- `skirtChain` (1-stage heavy cloth `length: 1.45, stiffness: 32`), `ribbonChain` (2-stage whip `damping: 3.1`), and a 3-stage tail S-wave chain along `pivot → bounds center` (`tail` / `tail_*` and legacy `whale_tail*`)
+Run 11 independent `MultiPendulumChain` instances (`PHYSICS_CHAIN_SPECS` in `physicsChains.ts`) plus a 2D under-damped bust spring (`stepBust` → `ParamBustX` / `ParamBustY`) updated with clamped `dt = clamp(dtRaw, 0.001, 0.05)`:
+- `hairFront` (1-stage bangs), `hairSide` (2-stage mid+tip cascade), `hairBack` (2-stage S-wave)
+- `ahoge` (1-stage, low damping `3.6`, high reaction `1.45` for springy bounce)
+- `catEar` (1-stage stiff spring `stiffness: 88` for articulated ears/headgear)
+- `eyeJellyX` / `eyeJellyY` (two 1-stage chains driven by gaze velocity + head acceleration; drives glossy iris highlights)
+- `lashWiggle` (1-stage high-frequency `stiffness: 120` outer lash micro-wiggle on blink)
+- `skirt` (1-stage heavy cloth `length: 1.45, stiffness: 32`), `ribbon` (2-stage whip `damping: 3.1`), and a 3-stage `tail` S-wave chain along `pivot → bounds center` (`tail` / `tail_*` and legacy `whale_tail*`)
 - `stepBust` (2D under-damped chest spring outputting `ParamBustX` / `ParamBustY` for local torso mesh deformation)
 - Plus organic auto-blink timer (`2.2–5.0s` randomized interval) and chest breathing (`sin(t)`).
+- Per-rig chain tuning in physical units: `"physics": { "chains": { "hairBack": { "frequencyHz": 0.55, "dampingRatio": 0.25 } } }` (chain names `hairFront`, `hairSide`, `hairBack`, `ahoge`, `catEar`, `eyeJellyX`, `eyeJellyY`, `lashWiggle`, `skirt`, `ribbon`, `tail`; 0.2–5 Hz, ζ 0.02–2). The value is the slowest stage's natural frequency at the default sliders; the other stages keep their ratios and the sliders still multiply. Omit it to keep the engine defaults (`src/engine/physicsChains.ts`). `suggestChainFrequency({ strandLengthPx, figureHeightPx })` in `scripts/rigkit/index.mjs` estimates a strand's frequency as a hanging chain.

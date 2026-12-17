@@ -160,6 +160,12 @@ test('mutating every optional rig.json root and Live2DPartMeta field changes con
       },
     ],
     [
+      'root.physics.chains',
+      (r) => {
+        r.physics = { chains: { hairBack: { frequencyHz: 0.55 } } };
+      },
+    ],
+    [
       'root.faceTurn',
       (r) => {
         r.faceTurn = { chinHeight: 0.85, neckJoin: [512, 580] };

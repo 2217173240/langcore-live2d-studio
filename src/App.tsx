@@ -78,6 +78,7 @@ import {
   syncMiniStageTheme,
 } from './bridge/miniStagePip';
 import { Live2DPhysicsEngine } from './engine/physics';
+import { CHAIN_REFERENCE_SLIDERS } from './engine/physicsChains';
 import { Live2DWebGLRenderer } from './engine/webglRenderer';
 import { createLiveParamStore } from './engine/liveParamStore';
 import {
@@ -311,8 +312,8 @@ const EMPTY_CAPABILITIES: RigCapabilities = {
 
 const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
   enabled: true,
-  hairStiffness: 1.0,
-  hairDamping: 0.72,
+  hairStiffness: CHAIN_REFERENCE_SLIDERS.hairStiffness,
+  hairDamping: CHAIN_REFERENCE_SLIDERS.hairDamping,
   eyeJellyIntensity: 1.15,
   clothIntensity: 1.15,
   earBounce: 1.1,
@@ -1666,6 +1667,7 @@ export function App() {
           baseManifestRef.current = baseData;
           setManifest(data);
           setPartStates(initialParts);
+          physicsRef.current.setChainTuning(data.physics?.chains);
           physicsRef.current.reset();
           rangeEditRef.current = null;
           undoStackRef.current = [];
