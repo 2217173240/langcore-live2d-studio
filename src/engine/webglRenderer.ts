@@ -453,6 +453,7 @@ export class Live2DWebGLRenderer {
   /** Height of the head over the chest that a forward or back lean adds, in px. */
   private fNeckPitchY = 0;
   private fNeckRoll = 0;
+  private fHeadRollRel = 0;
   private fNeckFollowX = 0;
   /** The collar's top edge comes from the pack: below it the body, not the neck, moves it. */
   private fCollarPinned = false;
@@ -935,8 +936,11 @@ export class Live2DWebGLRenderer {
           }
         }
         const collarTop = renderConfig.collarTop;
-        if (collarTop !== undefined &&
-            classified.role === PartRole.BODY_INNER) {
+        if (
+          collarTop !== undefined &&
+          (classified.role === PartRole.BODY_INNER ||
+            (classified.role === PartRole.BODY_GENERIC && classified.isNeckSubPart))
+        ) {
           // Rows every 3px through the neck, so the skin bends smoothly between the jaw
           // and the collar, whose edge stays on the line it is pinned to.
           const cy = collarTop * manifest.canvasHeight;
@@ -1471,7 +1475,8 @@ export class Live2DWebGLRenderer {
     xIn: number,
     yIn: number,
     depthParallax: number,
-    applyBreathLift: boolean
+    applyBreathLift: boolean,
+    floorRoll = 0.32
   ): void {
     const uwRaw = (this.fBodyPivotY - yIn) / this.fUpperSpan;
     const uw = uwRaw < 0 ? 0 : uwRaw > 1.05 ? 1.05 : uwRaw;
@@ -1499,7 +1504,7 @@ export class Live2DWebGLRenderer {
       nx += chest * lateral * this.shoulderLift * 0.14 / this.poseSpan;
       ny += chest * (this.shoulderSlope * lateral - this.shoulderLift);
     }
-    const uwRoll = 0.32 + 0.68 * uw;
+    const uwRoll = floorRoll + (1 - floorRoll) * uw;
     const rollTheta = this.fBzRad * 0.52 * (uwRoll < 1 ? uwRoll : 1) * (this.poseSpan ? BODY_ROLL_SWING : 1);
     this.rotate2DInPlace(nx, ny, this.fBodyPivotX, this.fBodyPivotY, rollTheta);
   }
@@ -1865,12 +1870,14 @@ export class Live2DWebGLRenderer {
     let ly = yIn - this.fNeckBase0Y;
     lx *= 1 - overTab * (0.14 + Math.abs(this.fAx) * 0.16);
     ly *= 1 + this.fAy * 0.14 * clampedT;
-    lx += this.fNeckFollowX * smoothW;
 
     const localBend = this.fNeckRoll * smoothW + this.fAzRad * 0.36 * overTab;
-    this.rotate2DInPlace(lx, ly, 0, 0, localBend);
-    const bxLocal = this.tmpX;
-    const byLocal = this.tmpY;
+    this.rotate2DInPlace(this.fNeckFollowX * smoothW, ly, 0, 0, localBend);
+    const cxL = this.tmpX;
+    const cyL = this.tmpY;
+    this.rotate2DInPlace(lx, 0, 0, 0, localBend + (this.fHeadRollRel - this.fNeckRoll) * smoothW);
+    const bxLocal = cxL + this.tmpX;
+    const byLocal = cyL + this.tmpY;
 
     this.rotate2DInPlace(bxLocal, byLocal, 0, 0, this.fLiveBodyRollAtNeck * (1 - this.fNeckUpright * smoothW));
     this.tmpX += this.fLiveNeckBaseX;
@@ -2039,7 +2046,8 @@ export class Live2DWebGLRenderer {
     this.fNeckPitchY = this.poseSpan * BODY_PITCH_NECK * this.fBy;
     this.fLiveHeadPivotX = this.tmpX;
     this.fLiveHeadPivotY = this.tmpY + this.fNeckPitchY;
-    const totalHeadRoll = bodyRollAtHead + this.fAzRad * (this.poseSpan ? 0.65 : 0.78);
+    this.fHeadRollRel = this.fAzRad * (this.poseSpan ? 0.65 : 0.78);
+    const totalHeadRoll = bodyRollAtHead + this.fHeadRollRel;
     this.fCosHeadRoll = Math.cos(totalHeadRoll);
     this.fSinHeadRoll = Math.sin(totalHeadRoll);
 
@@ -2608,6 +2616,8 @@ export class Live2DWebGLRenderer {
     if (role === PartRole.ARM_LIMB || propHandArm) {
       const armParam = isLeftArm ? p.ParamArmL : p.ParamArmR;
       const armSideSign = isLeftArm ? 1 : -1;
+      const armSway1 = isLeftArm ? p.ParamArmLSway1 : p.ParamArmRSway1;
+      const armSway2 = isLeftArm ? p.ParamArmLSway2 : p.ParamArmRSway2;
       this.evalBodyPointInPlace(armShX, armShY, 1.0, true);
       const liveShX = this.tmpX;
       const liveShY = this.tmpY;
@@ -2621,7 +2631,7 @@ export class Live2DWebGLRenderer {
           armParam,
           armSideSign,
           breath,
-          p.ParamSkirtSway,
+          armSway1,
           pScale
         );
         const elbowRestY = armTopY + Math.max(1, armH) * 0.46;
@@ -2633,8 +2643,8 @@ export class Live2DWebGLRenderer {
           shRoll,
           liveShX,
           liveShY,
-          p.ParamSkirtSway,
-          p.ParamRibbonSway,
+          armSway1 * 0.55 + p.ParamSkirtSway * 0.45,
+          armSway2 * 0.55 + p.ParamRibbonSway * 0.45,
           armParam,
           armSideSign,
           breath,
@@ -2656,8 +2666,8 @@ export class Live2DWebGLRenderer {
           armParam,
           armSideSign,
           breath,
-          p.ParamSkirtSway,
-          p.ParamRibbonSway,
+          armSway1,
+          armSway2,
           propHandArm ? (isLeftArm ? anchors.armLPScale : anchors.armRPScale) : pScale,
           this.armFrame
         );
@@ -3037,7 +3047,7 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.LOWER_BODY: {
-          this.evalBodyPointInPlace(x, y, 0.98, false);
+          this.evalBodyPointInPlace(x, y, 0.98, false, 0);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -3063,9 +3073,18 @@ export class Live2DWebGLRenderer {
             y = this.tmpY + below * this.fCosHeadRoll;
             break;
           }
-          this.applyNeckDeformInPlace(x + ax * 4.5, y - ay * 4.5);
-          x = this.tmpX;
-          y = this.tmpY;
+          const topY = b.y;
+          this.faceRestToLiveInPlace(x, topY);
+          const fx = this.tmpX;
+          const fy = this.tmpY;
+          this.applyNeckDeformInPlace(x, topY);
+          const gx = fx - this.tmpX;
+          const gy = fy - this.tmpY;
+          this.applyNeckDeformInPlace(x, y);
+          const tv = v < 0 ? 0 : v > 1 ? 1 : v;
+          const w = 1 - tv * tv * (3 - 2 * tv);
+          x = this.tmpX + gx * w;
+          y = this.tmpY + gy * w;
           break;
         }
         case PartRole.TWINTAIL: {
@@ -3846,7 +3865,14 @@ export class Live2DWebGLRenderer {
         y += h9dx * this.fSinHeadRoll + h9dy * this.fCosHeadRoll;
       }
       if (this.body6Dof.active) {
-        const w = role === PartRole.PROP_FLOAT ? 0.45 : 1;
+        let w = 1;
+        if (role === PartRole.PROP_FLOAT) {
+          w = 0.45;
+        } else if (role === PartRole.LOWER_BODY) {
+          const tRaw = (this.fBodyPivotY - by0) / (this.fUpperSpan * 1.15);
+          const t = tRaw <= 0 ? 0 : tRaw >= 1 ? 1 : tRaw;
+          w = t * t * (3 - 2 * t);
+        }
         projectBody6DofPoint(this.body6Dof, x, y, this.body6DofOut, w);
         x = this.body6DofOut[0];
         y = this.body6DofOut[1];

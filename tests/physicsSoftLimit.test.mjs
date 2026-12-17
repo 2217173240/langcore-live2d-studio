@@ -103,23 +103,31 @@ const near = (a, b, tol, label) =>
 
 test('motion inside the range keeps its frequency and damping at every amplitude', () => {
   // Roots stay inside the range even for a full 30 deg head turn; tips reach the limit past ~20 deg.
+  // Ribbon is driven by torso turn (ParamBodyAngleX) rather than pure head yaw.
   const cases = [
-    ['ParamHairFront', 30], ['ParamHairSide1', 30], ['ParamHairBack1', 30],
-    ['ParamHairSide2', 20], ['ParamHairBack2', 20], ['ParamAhoge', 20], ['ParamRibbonSway', 20],
+    ['ParamHairFront', 'ParamAngleX', 6, 30], ['ParamHairSide1', 'ParamAngleX', 6, 30], ['ParamHairBack1', 'ParamAngleX', 6, 30],
+    ['ParamHairSide2', 'ParamAngleX', 6, 20], ['ParamHairBack2', 'ParamAngleX', 6, 20], ['ParamAhoge', 'ParamAngleX', 6, 20],
+    ['ParamRibbonSway', 'ParamBodyAngleX', 1.2, 4],
   ];
-  for (const [channel, big] of cases) {
-    const small = ringing(stepResponse(240, 'ParamAngleX', 6, channel), 240);
-    const large = ringing(stepResponse(240, 'ParamAngleX', big, channel), 240);
-    near(large.f, small.f, 0.05, `${channel} frequency 6 vs ${big} deg`);
-    near(large.zeta, small.zeta, 0.05, `${channel} damping ratio 6 vs ${big} deg`);
+  for (const [channel, driver, smallDeg, bigDeg] of cases) {
+    const small = ringing(stepResponse(240, driver, smallDeg, channel), 240);
+    const large = ringing(stepResponse(240, driver, bigDeg, channel), 240);
+    near(large.f, small.f, 0.05, `${channel} frequency ${smallDeg} vs ${bigDeg} deg`);
+    near(large.zeta, small.zeta, 0.05, `${channel} damping ratio ${smallDeg} vs ${bigDeg} deg`);
   }
 });
 
-test('a head snap past the range swings the same at 30, 60, 144 and 240 Hz', () => {
-  for (const channel of ['ParamHairSide2', 'ParamHairBack2', 'ParamAhoge', 'ParamRibbonSway']) {
-    const ref = ringing(stepResponse(240, 'ParamAngleX', 30, channel), 240);
+test('a head or torso snap past the range swings the same at 30, 60, 144 and 240 Hz', () => {
+  const cases = [
+    ['ParamHairSide2', 'ParamAngleX', 30],
+    ['ParamHairBack2', 'ParamAngleX', 30],
+    ['ParamAhoge', 'ParamAngleX', 30],
+    ['ParamRibbonSway', 'ParamBodyAngleX', 6],
+  ];
+  for (const [channel, driver, snapDeg] of cases) {
+    const ref = ringing(stepResponse(240, driver, snapDeg, channel), 240);
     for (const hz of [30, 60, 144]) {
-      const r = ringing(stepResponse(hz, 'ParamAngleX', 30, channel), hz);
+      const r = ringing(stepResponse(hz, driver, snapDeg, channel), hz);
       near(r.amp, ref.amp, 0.05, `${channel} peak at ${hz} Hz`);
       near(r.f, ref.f, 0.05, `${channel} frequency at ${hz} Hz`);
     }

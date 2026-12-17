@@ -29,7 +29,7 @@ function buildChains(tuning: RigPhysicsChains | undefined): Record<PhysicsChainN
 /**
  * WebGL2 Coupled Pendulum Physics Engine
  *
- * Implements 11 coupled damped spring-pendulum chains plus a 2D bust spring:
+ * Implements 12 coupled damped spring-pendulum chains (with symmetric L/R arm instances) plus a 2D bust spring:
  * - 1-stage front bangs chain
  * - 2-stage side hair chain (mid + trailing tips)
  * - 2-stage back hair chain (mid + trailing tips)
@@ -45,6 +45,7 @@ function buildChains(tuning: RigPhysicsChains | undefined): Record<PhysicsChainN
  */
 export class Live2DPhysicsEngine {
   private chains = buildChains(undefined);
+  private armR = new MultiPendulumChain(resolveChainStages('arm', undefined));
 
   // Bust 2D spring state (normalized offsets; +Y = sag down in canvas space)
   private bustX = 0;
@@ -65,6 +66,8 @@ export class Live2DPhysicsEngine {
   private prevGazeX = 0;
   private prevGazeY = 0;
   private prevEyeOpen = 1;
+  private prevArmL = 0;
+  private prevArmR = 0;
   private prevInitialized = false;
   // Low-passed drive signals that get clamped (body translation velocity, bust force).
   private vpxLp = 0;
@@ -82,10 +85,12 @@ export class Live2DPhysicsEngine {
   /** Applies a rig's `physics.chains` (or the engine defaults when undefined) and restarts every chain at rest. */
   public setChainTuning(tuning: RigPhysicsChains | undefined): void {
     this.chains = buildChains(tuning);
+    this.armR = new MultiPendulumChain(resolveChainStages('arm', tuning?.arm));
   }
 
   public reset(): void {
     for (const name of PHYSICS_CHAIN_NAMES) this.chains[name].reset();
+    this.armR.reset();
     this.bustX = 0;
     this.bustVX = 0;
     this.bustY = 0;
@@ -168,6 +173,8 @@ export class Live2DPhysicsEngine {
         this.prevGazeX = out.ParamEyeBallX;
         this.prevGazeY = out.ParamEyeBallY;
         this.prevEyeOpen = avgEyeOpen;
+        this.prevArmL = out.ParamArmL;
+        this.prevArmR = out.ParamArmR;
         this.prevInitialized = true;
         this.vpxLp = this.vpyLp = this.vpzLp = this.bustFxLp = this.bustFyLp = 0;
       }
@@ -221,7 +228,8 @@ export class Live2DPhysicsEngine {
       // in +Y-down canvas space, so world gravity (0, +1) projects onto +X — matching stepBust).
       const headGravityTilt =
         (out.ParamAngleZ / 30) * 0.72 + (out.ParamBodyAngleZ / 15) * 0.35 + extGravX * 0.72;
-      const hairImpulse = (-vx * 0.017 - vz * 0.025 - vbz * 0.032) * 16 - vpx * 7.5 - extImpX * 14;
+      const hairImpulse =
+        (-vx * 0.017 - vz * 0.025 - vbz * 0.032 - vbx * 0.0058) * 16 - vpx * 7.5 - extImpX * 14;
 
       // Front Bangs
       this.chains.hairFront.stepInto(
@@ -304,10 +312,10 @@ export class Live2DPhysicsEngine {
       );
       out.ParamLashWiggle = this.stageScratch[0];
 
-      // Pleated Skirt Heavy Cloth Sway (driven by body turn, lean, and head follow-through)
+      // Pleated Skirt Heavy Cloth Sway (driven by body turn and lean; isolated from pure head yaw)
       const bodyGravityTilt =
         (out.ParamBodyAngleZ / 12) * 0.52 + (-out.ParamBodyAngleX / 15) * 0.25 + extGravX * 0.68;
-      const clothImpulse = ((-vbx * 0.042 - vbz * 0.055 - vx * 0.008) * 18 - vpx * 9.5 - extImpX * 16) * clothMult;
+      const clothImpulse = ((-vbx * 0.042 - vbz * 0.055) * 18 - vpx * 9.5 - extImpX * 16) * clothMult;
       this.chains.skirt.stepInto(
         dt,
         (bodyGravityTilt + breeze2 * 0.65) * clothMult,
@@ -348,11 +356,44 @@ export class Live2DPhysicsEngine {
       );
       out.ParamTailSway = this.stageScratch[2];
 
+      // 2-Stage Coupled Arm Follow-Through (independent L/R forearm & wrist lag, zero head-yaw crosstalk)
+      const armBody = ((-vbx * 0.042 - vbz * 0.055) * 18 - vpx * 9.5 - extImpX * 16) * 0.8;
+      const vArmL = (out.ParamArmL - this.prevArmL) / dt;
+      const vArmR = (out.ParamArmR - this.prevArmR) / dt;
+      // Left arm (sideSign +1): +vArmL swings arm toward +X (angle < 0) -> negative sway lags toward -X.
+      this.chains.arm.stepInto(
+        dt,
+        0,
+        -vArmL * 6.5 + armBody,
+        SPEC.arm.stiffness,
+        SPEC.arm.damping,
+        this.stageScratch
+      );
+      out.ParamArmLSway1 = this.stageScratch[0];
+      out.ParamArmLSway2 = this.stageScratch[1];
+      // Right arm (sideSign -1): +vArmR swings arm toward -X (angle > 0) -> positive sway lags toward +X.
+      this.armR.stepInto(
+        dt,
+        0,
+        vArmR * 6.5 + armBody,
+        SPEC.arm.stiffness,
+        SPEC.arm.damping,
+        this.stageScratch
+      );
+      out.ParamArmRSway1 = this.stageScratch[0];
+      out.ParamArmRSway2 = this.stageScratch[1];
+
       this.stepBust(dt, out, config, vx, vy, vbx, vbz, vpx, vpy, vpz, extGravX, extGravY, extImpX, extImpY);
     } else {
       // Drop the spring state too, so re-enabling starts from rest instead of a frozen jolt.
+      this.chains.arm.reset();
+      this.armR.reset();
       this.bustX = this.bustVX = this.bustY = this.bustVY = 0;
       this.vpxLp = this.vpyLp = this.vpzLp = this.bustFxLp = this.bustFyLp = 0;
+      out.ParamArmLSway1 = 0;
+      out.ParamArmLSway2 = 0;
+      out.ParamArmRSway1 = 0;
+      out.ParamArmRSway2 = 0;
       out.ParamBustX = 0;
       out.ParamBustY = 0;
     }
@@ -370,6 +411,8 @@ export class Live2DPhysicsEngine {
     this.prevGazeX = out.ParamEyeBallX;
     this.prevGazeY = out.ParamEyeBallY;
     this.prevEyeOpen = (out.ParamEyeLOpen + out.ParamEyeROpen) * 0.5;
+    this.prevArmL = out.ParamArmL;
+    this.prevArmR = out.ParamArmR;
 
     return out;
   }
