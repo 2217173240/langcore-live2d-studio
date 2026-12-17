@@ -2,6 +2,7 @@ import { parseCreator } from './creator';
 import {
   parseExpressionSpec,
   parsePropSpec,
+  parseRenderConfig,
   parseTransformSpec,
 } from './packSpecParsers';
 import type {
@@ -73,43 +74,6 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
   });
   const badgeStyle = raw.avatar.badgeStyle === 'icon' ? 'icon' : 'portrait';
 
-  if (!isRecord(raw.render) || !isRecord(raw.render.bangsShadow)) {
-    throw new Error(`Invalid render.bangsShadow config in ${sourcePath}`);
-  }
-  const bangsShadow = {
-    alpha: asNumber(raw.render.bangsShadow.alpha, `${sourcePath}.render.bangsShadow.alpha`),
-    offsetY: asNumber(raw.render.bangsShadow.offsetY, `${sourcePath}.render.bangsShadow.offsetY`),
-  };
-  let eyeGaze: CharacterPack['render']['eyeGaze'];
-  if (raw.render.eyeGaze !== undefined) {
-    if (!isRecord(raw.render.eyeGaze)) {
-      throw new Error(`Invalid render.eyeGaze config in ${sourcePath}`);
-    }
-    const gaze = raw.render.eyeGaze;
-    eyeGaze = {
-      irisX: asNumber(gaze.irisX, `${sourcePath}.render.eyeGaze.irisX`),
-      irisUpY: asNumber(gaze.irisUpY, `${sourcePath}.render.eyeGaze.irisUpY`),
-      irisDownY: asNumber(gaze.irisDownY, `${sourcePath}.render.eyeGaze.irisDownY`),
-      pupilX: asNumber(gaze.pupilX, `${sourcePath}.render.eyeGaze.pupilX`),
-      pupilUpY: asNumber(gaze.pupilUpY, `${sourcePath}.render.eyeGaze.pupilUpY`),
-      pupilDownY: asNumber(gaze.pupilDownY, `${sourcePath}.render.eyeGaze.pupilDownY`),
-      highlightMainX: asNumber(gaze.highlightMainX, `${sourcePath}.render.eyeGaze.highlightMainX`),
-      highlightMainY: asNumber(gaze.highlightMainY, `${sourcePath}.render.eyeGaze.highlightMainY`),
-      highlightSubX: asNumber(gaze.highlightSubX, `${sourcePath}.render.eyeGaze.highlightSubX`),
-      highlightSubY: asNumber(gaze.highlightSubY, `${sourcePath}.render.eyeGaze.highlightSubY`),
-    };
-  }
-
-  const collarTop =
-    raw.render.collarTop === undefined
-      ? undefined
-      : asNumber(raw.render.collarTop, `${sourcePath}.render.collarTop`);
-  const lashBend = raw.render.lashBend === true;
-  const mouthLine = raw.render.mouthLine === true;
-  if (collarTop !== undefined && !(collarTop > 0 && collarTop < 1)) {
-    throw new Error(`Invalid render.collarTop in ${sourcePath}: expected a canvas fraction between 0 and 1`);
-  }
-
   if (!isRecord(raw.i18n)) {
     throw new Error(`Missing i18n map in ${sourcePath}`);
   }
@@ -162,13 +126,7 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
     assetBase,
     rigUrl: `${assetBase}/${rigFile}`,
     avatar: { candidates, badgeStyle },
-    render: {
-      bangsShadow,
-      eyeGaze,
-      ...(collarTop !== undefined ? { collarTop } : {}),
-      ...(lashBend ? { lashBend } : {}),
-      ...(mouthLine ? { mouthLine } : {}),
-    },
+    render: parseRenderConfig(raw.render, sourcePath),
     props,
     ...(transform ? { transform } : {}),
     ...(expressions && expressions.length > 0 ? { expressions } : {}),

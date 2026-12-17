@@ -144,9 +144,8 @@ import {
 const PARAM_KEYS: readonly ParamId[] = PARAM_DEFINITIONS.map((d) => d.id);
 const PARAM_DEFAULTS = new Float32Array(PARAM_DEFINITIONS.map((d) => d.defaultValue));
 
-const DEFAULT_RENDER_CONFIG: CharacterRenderConfig = {
-  bangsShadow: { alpha: 0.2, offsetY: 11 },
-};
+const DEFAULT_RENDER_CONFIG: CharacterRenderConfig = {};
+const DEFAULT_BANGS_SHADOW = { alpha: 0.2, offsetY: 11 };
 
 const DEFAULT_WIREFRAME_DARK = '#52c7ff';
 const DEFAULT_WIREFRAME_LIGHT = '#1d4ed8';
@@ -4213,10 +4212,11 @@ export class Live2DWebGLRenderer {
         this.setColorMask(true);
         gl.stencilFunc(gl.EQUAL, 1, 0xff);
         gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
-        const bangsShadowAlpha = this.renderConfig.bangsShadow.alpha;
+        const bangsShadow = this.renderConfig.bangsShadow ?? DEFAULT_BANGS_SHADOW;
+        const bangsShadowAlpha = bangsShadow.alpha;
         const bangsShadowScale = 1 + this.body6Dof.posZ * 0.13;
         const bangsShadowOffsetX = -axNorm * 4.5 * bangsShadowScale;
-        const bangsShadowOffsetY = this.renderConfig.bangsShadow.offsetY * bangsShadowScale;
+        const bangsShadowOffsetY = bangsShadow.offsetY * bangsShadowScale;
         if (bangsPlan.useExactBangsForShadow && this.exactBangsPart) {
           this.drawPartMesh(
             this.exactBangsPart,

@@ -32,7 +32,7 @@ export interface EyeGazeConfig {
 }
 
 export interface CharacterRenderConfig {
-  bangsShadow: {
+  bangsShadow?: {
     alpha: number;
     offsetY: number;
   };

@@ -1,5 +1,6 @@
 import { parseCreator } from '../characters/creator.ts';
 import {
+  parseRenderConfig,
   sanitizeExpressionList,
   sanitizePropSpec,
   sanitizeTransformSpec,
@@ -277,38 +278,6 @@ export function parseRemoteCharacterPack(
   }
   const badgeStyle = rawAvatar.badgeStyle === 'icon' ? 'icon' : 'portrait';
 
-  const rawRender = isRecord(raw.render) ? raw.render : {};
-  const rawShadow = isRecord(rawRender.bangsShadow) ? rawRender.bangsShadow : {};
-  const bangsShadow = {
-    alpha: typeof rawShadow.alpha === 'number' && Number.isFinite(rawShadow.alpha) ? rawShadow.alpha : 0.18,
-    offsetY: typeof rawShadow.offsetY === 'number' && Number.isFinite(rawShadow.offsetY) ? rawShadow.offsetY : 10,
-  };
-
-  let eyeGaze: CharacterPack['render']['eyeGaze'];
-  if (isRecord(rawRender.eyeGaze)) {
-    const g = rawRender.eyeGaze;
-    const num = (k: string, fb: number) => (typeof g[k] === 'number' && Number.isFinite(g[k] as number) ? (g[k] as number) : fb);
-    eyeGaze = {
-      irisX: num('irisX', 12),
-      irisUpY: num('irisUpY', 9),
-      irisDownY: num('irisDownY', 9),
-      pupilX: num('pupilX', 14),
-      pupilUpY: num('pupilUpY', 10),
-      pupilDownY: num('pupilDownY', 10),
-      highlightMainX: num('highlightMainX', 7),
-      highlightMainY: num('highlightMainY', 5),
-      highlightSubX: num('highlightSubX', 5),
-      highlightSubY: num('highlightSubY', 4),
-    };
-  }
-
-  const collarTop =
-    typeof rawRender.collarTop === 'number' && rawRender.collarTop > 0 && rawRender.collarTop < 1
-      ? rawRender.collarTop
-      : undefined;
-  const lashBend = rawRender.lashBend === true;
-  const mouthLine = rawRender.mouthLine === true;
-
   const rawI18n = isRecord(raw.i18n) ? raw.i18n : {};
   const enCopy = parseRemoteCopy(rawI18n.en ?? rawI18n['zh-CN'], rawCharId);
   const zhCopy = parseRemoteCopy(rawI18n['zh-CN'] ?? rawI18n.en, enCopy.name);
@@ -370,13 +339,7 @@ export function parseRemoteCharacterPack(
     assetBase: fullAssetBaseUrl,
     rigUrl,
     avatar: { candidates, badgeStyle },
-    render: {
-      bangsShadow,
-      eyeGaze,
-      ...(collarTop !== undefined ? { collarTop } : {}),
-      ...(lashBend ? { lashBend } : {}),
-      ...(mouthLine ? { mouthLine } : {}),
-    },
+    render: parseRenderConfig(raw.render, opts.packPath),
     props,
     ...(transform ? { transform } : {}),
     ...(expressions ? { expressions } : {}),
