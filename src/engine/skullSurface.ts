@@ -53,16 +53,18 @@ export function sampleRows(t: readonly number[], f: number): number {
   return t[i] + (t[i + 1] - t[i]) * (f - g0) / (g1 - g0);
 }
 
+function turnRow(t: readonly (readonly number[])[], row: number, a: number, f: number): number {
+  const half = sampleRows(t[row * 2], f);
+  return a <= 0.5 ? half * a * 2 : half + (sampleRows(t[row * 2 + 1], f) - half) * (a * 2 - 1);
+}
+
 /** Edge shift toward the turn at height f, for |yaw| and pitch in [-1, 1]. */
 export function turnShift(t: readonly (readonly number[])[], yaw: number, pitch: number, f: number): number {
   const a = Math.min(1, Math.abs(yaw));
   const pt = (Math.max(-1, Math.min(1, pitch)) + 1) * 2;
   const pi = Math.min(3, Math.floor(pt)), pf = pt - pi;
-  const at = (row: number) => {
-    const half = sampleRows(t[row * 2], f);
-    return a <= 0.5 ? half * a * 2 : half + (sampleRows(t[row * 2 + 1], f) - half) * (a * 2 - 1);
-  };
-  return at(pi) + (at(pi + 1) - at(pi)) * pf;
+  const lo = turnRow(t, pi, a, f);
+  return lo + (turnRow(t, pi + 1, a, f) - lo) * pf;
 }
 
 // How far painted features swing with the turn, by pitch (AngleY -30 ... 30),
