@@ -451,13 +451,13 @@ export function PetApp() {
           defaults[p.id] = p.visible;
           opacities[p.id] = p.opacity;
         }
-        rigDefaultsRef.current = defaults;
-        rigOpacitiesRef.current = opacities;
-        physicsRef.current.setChainTuning(data.physics?.chains);
-        physicsRef.current.reset();
         if (rendererRef.current) {
           await rendererRef.current.loadRig(data, pack.render);
           if (!cancelled) {
+            rigDefaultsRef.current = defaults;
+            rigOpacitiesRef.current = opacities;
+            physicsRef.current.setChainTuning(data.physics?.chains);
+            physicsRef.current.reset();
             syncEffectivePetParts(pack);
           }
         }
