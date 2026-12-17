@@ -479,6 +479,20 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
           opacity: 1,
         },
         {
+          id: 'mouth_cavity',
+          name: 'Mouth Cavity',
+          nameZh: 'Mouth Cavity',
+          group: 'face',
+          zIndex: 3,
+          pivot: [128, 108],
+          meshCols: 4,
+          meshRows: 2,
+          src: './parts/mouth_cavity.png',
+          bounds: { x: 120, y: 100, w: 16, h: 16 },
+          visible: true,
+          opacity: 1,
+        },
+        {
           id: 'prop_chat_bubble',
           name: 'Chat Bubble',
           nameZh: 'Chat Bubble',
@@ -515,6 +529,7 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
       'hair_dusty_tuft.png': dustyPart,
       'eye_L_sclera.png': pinholeSclera,
       'mouth_teeth_upper.png': tinySolid,
+      'mouth_cavity.png': tinySolid,
       'prop_chat_bubble.png': tinySolid,
       'cat_ear_L.png': tinySolid,
     });
@@ -700,6 +715,7 @@ test('every audit finding uses one JSON shape with a severity and remediation pe
           { id: 'corrupt_png', group: 'body', src: './parts/corrupt_png.png', bounds: at(40) },
           { id: 'gif_part', group: 'body', src: './parts/gif_part.gif', bounds: at(60) },
           { id: 'pendant_loose', group: 'accessory', src: './parts/solid.png', bounds: at(80) },
+          { id: 'clip_orphan', group: 'body', clipBy: 'clip_mask_typo', src: './parts/solid.png', bounds: at(100) },
         ],
       },
       {
@@ -738,6 +754,7 @@ test('every audit finding uses one JSON shape with a severity and remediation pe
         parts: [
           { id: 'hair_dusty', group: 'hair', src: './parts/dusty.png', bounds: { x: 10, y: 10, w: 48, h: 48 } },
           { id: 'eye_L_sclera', group: 'face', src: './parts/sclera.png', bounds: { x: 128, y: 72, w: 40, h: 28 } },
+          { id: 'mouth_cavity', group: 'face', src: './parts/solid.png', bounds: at(100) },
           { id: 'mouth_teeth_upper', group: 'face', clipBy: 'mouth_cavity', src: './parts/solid.png', bounds: at(100) },
           { id: 'prop_chat', group: 'accessory', src: './parts/solid.png', bounds: at(120) },
           { id: 'cat_ear_L', group: 'accessory', src: './parts/solid.png', bounds: at(140) },
@@ -756,6 +773,7 @@ test('every audit finding uses one JSON shape with a severity and remediation pe
     assert.deepEqual(Object.fromEntries([...seen].sort()), {
       ALPHA_DUST: 'warning',
       CAT_EAR_LED_GLOW: 'note',
+      CLIPBY_TARGET_MISSING: 'error',
       CORRUPT_PNG: 'error',
       DUPLICATE_OVERLAP_PAIR: 'warning',
       EYE_FRAMING_OUT_OF_RANGE: 'warning',
