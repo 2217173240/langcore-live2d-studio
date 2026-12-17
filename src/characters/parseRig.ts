@@ -60,6 +60,7 @@ const VALID_GROUPS = new Set<Live2DPartMeta['group']>(['hair', 'head', 'face', '
 const VALID_PART_ATTACH = new Set<PropAttachAnchor>([
   'head',
   'head_float',
+  'hand',
   'shoulder_L',
   'shoulder_R',
   'hand_L',

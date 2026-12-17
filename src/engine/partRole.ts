@@ -78,10 +78,9 @@ export type PartRole = (typeof PartRole)[keyof typeof PartRole];
  * Do not add new character-specific aliases here; express new behavior declaratively in `rig.json`.
  */
 const LEGACY_TAIL_PREFIXES = ['whale_tail'] as const;
-const LEGACY_PROP_HAND_TOKENS = ['rice', 'basin'] as const;
 const PROP_GLASSES_RE = /^prop_glasses(?:[_-]|\d|$)/;
 const PROP_HEAD_TOKEN_RE = /(?:^|[_-])(?:hat|helmet)(?:[_-]|\d|$)/;
-const PROP_HAND_TOKEN_RE = new RegExp(`(?:^|[_-])(?:hand|${LEGACY_PROP_HAND_TOKENS.join('|')})(?:[_-]|\\d|$)`);
+const PROP_HAND_TOKEN_RE = /(?:^|[_-])hand(?:[_-]|\d|$)/;
 
 /** True for canonical `tail` / `tail_*` parts and legacy tail aliases. */
 export function isTailPartId(id: string): boolean {
@@ -113,6 +112,8 @@ export function classifyPartRole(meta: Pick<Live2DPartMeta, 'id' | 'group' | 'at
         return { role: PartRole.PROP_SHOULDER, sideSign: 1, isExactId: false };
       case 'shoulder_R':
         return { role: PartRole.PROP_SHOULDER, sideSign: -1, isExactId: false };
+      case 'hand':
+        return { role: PartRole.PROP_HAND, sideSign: detectSideSign(meta.id), isExactId: false };
       case 'hand_L':
         return { role: PartRole.ARM_LIMB, sideSign: 1, isExactId: false };
       case 'hand_R':

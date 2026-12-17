@@ -59,6 +59,8 @@ Studio は Cubism SDK を使わず TypeScript + WebGL2 で動作します。
 
 元の ID と格子を維持するには、`rig.json` の `parts` 配列で該当する頭飾りに `"attach": "head"` を追加します。`pack.json` の `props` だけを変更してもバインドは復元されません。`prop_sunhat` を `prop_sun_hat` に変更し、その ID への参照をすべて更新する方法もあります。
 
+手持ち小物も同じ規則です。`prop_*` は独立した `hand` を含む場合だけ手持ちの動きになります。`prop_rice_bowl` のような ID で手持ちの動きを保つには `"attach": "hand"` を追加します。
+
 ### パーツ単位の `angleOpacity` と `zShiftByAngleX`
 
 - `angleOpacity`：`{ x?: AxisRule, y?: AxisRule }`。各軸で `minOpacity`（既定 `0`）、`maxOpacity`（既定 `1`）、度数区間 `fadeInStart`/`fadeInEnd`、`fadeOutStart`/`fadeOutEnd`（目安 `[-30, 30]`）を指定します。9 軸オフ時は `(0°, 0°)` で評価されます。

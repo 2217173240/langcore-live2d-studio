@@ -61,7 +61,14 @@ export interface CharacterAvatarConfig {
   badgeStyle: 'icon' | 'portrait';
 }
 
-export type PropAttachAnchor = 'head' | 'head_float' | 'hand_R' | 'hand_L' | 'shoulder_R' | 'shoulder_L';
+export type PropAttachAnchor =
+  | 'head'
+  | 'head_float'
+  | 'hand'
+  | 'hand_R'
+  | 'hand_L'
+  | 'shoulder_R'
+  | 'shoulder_L';
 
 export interface CharacterPropSpec {
   readonly id: string;

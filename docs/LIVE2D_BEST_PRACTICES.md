@@ -54,6 +54,8 @@
 
 在 `rig.json` 的 `parts` 数组中找到对应头饰，添加 `"attach": "head"` 即可保留原 ID 和九轴网格。只改 `pack.json` 的 `props` 无法恢复绑定。也可以将 `prop_sunhat` 改为 `prop_sun_hat`，并同步更新所有引用该 ID 的地方。
 
+手持道具同理：`prop_*` 只有包含独立的 `hand` 词段时才会按手持道具运动。`prop_rice_bowl` 这类 ID 需要添加 `"attach": "hand"` 才能保留手持运动。
+
 ### 2. 部件级 `angleOpacity` 与 `zShiftByAngleX`
 
 - `angleOpacity`：`{ x?: AxisRule, y?: AxisRule }`，每个轴向规则支持 `minOpacity`（默认 `0`）、`maxOpacity`（默认 `1`）以及度数区间 `fadeInStart`/`fadeInEnd`、`fadeOutStart`/`fadeOutEnd`（常用范围 `[-30, 30]`）。关闭九轴开关时会在中性姿态 `(0°, 0°)` 求值，防止侧脸阴影等覆盖层突兀显现。

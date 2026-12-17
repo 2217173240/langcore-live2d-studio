@@ -59,6 +59,8 @@ The [`prop_*` classifier](../src/engine/partRole.ts) now matches `hat` and `helm
 
 To keep the ID and grid, add `"attach": "head"` to the headwear entry in the `parts` array of `rig.json`. Changing only `props` in `pack.json` leaves the binding unresolved. Alternatively, rename `prop_sunhat` to `prop_sun_hat` and update every reference to that ID.
 
+Handheld props follow the same rule. A `prop_*` ID selects hand-held motion only through a separate `hand` token, so add `"attach": "hand"` to keep that motion for IDs such as `prop_rice_bowl`.
+
 ### Per-part `angleOpacity` and `zShiftByAngleX`
 
 - `angleOpacity`: `{ x?: AxisRule, y?: AxisRule }`, where each axis rule accepts `minOpacity` (default `0`), `maxOpacity` (default `1`), `fadeInStart`/`fadeInEnd`, and `fadeOutStart`/`fadeOutEnd` in degrees (typically within `[-30, 30]`). When 9-axis is toggled off, `angleOpacity` evaluates at neutral `(0°, 0°)` so profile overlays stay hidden.

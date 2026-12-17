@@ -59,6 +59,8 @@ Studio는 Cubism SDK 없이 TypeScript + WebGL2로 동작합니다.
 
 기존 ID와 그리드를 유지하려면 `rig.json`의 `parts` 배열에서 해당 머리 장식에 `"attach": "head"`를 추가하세요. `pack.json`의 `props`만 변경하면 바인딩이 복원되지 않습니다. `prop_sunhat`을 `prop_sun_hat`으로 바꾸고 해당 ID를 참조하는 곳을 모두 수정해도 됩니다.
 
+손에 드는 소품도 같은 규칙을 따릅니다. `prop_*`는 독립된 `hand` 단어가 있을 때만 손에 든 움직임을 사용합니다. `prop_rice_bowl` 같은 ID에서 이 움직임을 유지하려면 `"attach": "hand"`를 추가하세요.
+
 ### 파츠별 `angleOpacity`와 `zShiftByAngleX`
 
 - `angleOpacity`: `{ x?: AxisRule, y?: AxisRule }`. 각 축에서 `minOpacity`(기본 `0`), `maxOpacity`(기본 `1`), 도(degree) 구간 `fadeInStart`/`fadeInEnd`, `fadeOutStart`/`fadeOutEnd`(일반 범위 `[-30, 30]`)를 지정합니다. 9축이 꺼지면 `(0°, 0°)`에서 평가됩니다.

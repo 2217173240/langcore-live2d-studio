@@ -265,7 +265,7 @@ test('parseRigManifest validates physicsScale range, attach enum, and overBangs 
   assert.throws(() => parseRigManifest(badOverBangs, 'synthetic'), /overBangs/);
 });
 
-test('classifyPartRole honors declarative attach and preserves legacy PROP_HAND when omitted', () => {
+test('classifyPartRole honors declarative attach, including attach: hand for PROP_HAND', () => {
   assert.deepEqual(
     classifyPartRole({ id: 'prop_hand_phone', group: 'accessory', attach: 'hand_R' }),
     { role: PartRole.ARM_LIMB, sideSign: -1, isExactId: false }
@@ -296,14 +296,25 @@ test('classifyPartRole honors declarative attach and preserves legacy PROP_HAND 
   assert.equal(isHead9AxisEligiblePart({ id: 'prop_plush', group: 'accessory', attach: 'shoulder_L' }), false);
   assert.equal(isHead9AxisEligiblePart({ id: 'prop_hand_phone', group: 'accessory', attach: 'hand_R' }), false);
 
-  // Omitted attach preserves legacy PROP_HAND behavior and has zero character-specific 'halo' heuristics
+  // attach: 'hand' requests PROP_HAND motion explicitly; the side comes from the part ID
+  assert.deepEqual(
+    classifyPartRole({ id: 'prop_white_rice_bowl', group: 'accessory', attach: 'hand' }),
+    { role: PartRole.PROP_HAND, sideSign: 0, isExactId: false }
+  );
+  assert.deepEqual(
+    classifyPartRole({ id: 'prop_fan_L', group: 'accessory', attach: 'hand' }),
+    { role: PartRole.PROP_HAND, sideSign: 1, isExactId: false }
+  );
+  assert.equal(isHead9AxisEligiblePart({ id: 'prop_fan', group: 'accessory', attach: 'hand' }), false);
+
+  // Without attach, only a bounded `hand` token selects PROP_HAND; there are no per-character keywords
   assert.equal(
     classifyPartRole({ id: 'prop_white_rice_bowl', group: 'accessory' }).role,
-    PartRole.PROP_HAND
+    PartRole.PROP_FLOAT
   );
   assert.equal(
     classifyPartRole({ id: 'prop_begging_basin', group: 'accessory' }).role,
-    PartRole.PROP_HAND
+    PartRole.PROP_FLOAT
   );
   assert.equal(
     classifyPartRole({ id: 'prop_hand_item', group: 'accessory' }).role,
@@ -313,6 +324,12 @@ test('classifyPartRole honors declarative attach and preserves legacy PROP_HAND 
     classifyPartRole({ id: 'prop_halo_ring', group: 'accessory' }).role,
     PartRole.PROP_FLOAT
   );
+
+  const handRig = createSyntheticRig();
+  handRig.parts[handRig.parts.length - 1].attach = 'hand';
+  const handParsed = parseRigManifest(handRig, 'synthetic');
+  assert.equal(handParsed.parts.find((p) => p.attach === 'hand')?.attach, 'hand');
+  assert.notEqual(handParsed.contentHash, parseRigManifest(createSyntheticRig(), 'synthetic').contentHash);
 });
 
 test('expression gateway lists, resolves, and formats built-in + pack expressions cleanly', () => {
@@ -424,7 +441,7 @@ test('parseRigManifest parses declarative glowOverlay and glowPhase fields, upda
   assert.throws(() => parseRigManifest(badPhase, 'synthetic'), /Invalid numeric field "parts\[\d+\]\.glowPhase"/);
 });
 
-test('classifyPartRole matches prop hat/helmet/hand/legacy tokens on token boundaries and supports prop_glasses', () => {
+test('classifyPartRole matches prop hat/helmet/hand tokens on token boundaries and supports prop_glasses', () => {
   // Token-bounded head props stay PROP_HEAD
   for (const id of [
     'prop_hat',
@@ -456,6 +473,10 @@ test('classifyPartRole matches prop hat/helmet/hand/legacy tokens on token bound
     'prop_price-tag',
     'prop_chandelier',
     'prop_subbasin',
+    'prop_white_rice_bowl',
+    'prop_begging_basin',
+    'prop_rice_cooker',
+    'prop_basin_decoration',
   ]) {
     assert.equal(
       classifyPartRole({ id, group: 'accessory' }).role,
@@ -464,7 +485,7 @@ test('classifyPartRole matches prop hat/helmet/hand/legacy tokens on token bound
     );
   }
 
-  // Token-bounded hand & legacy compatibility tokens stay PROP_HAND
+  // Token-bounded hand stays PROP_HAND
   for (const id of [
     'prop_hand',
     'prop_hand_item',
@@ -472,9 +493,6 @@ test('classifyPartRole matches prop hat/helmet/hand/legacy tokens on token bound
     'prop_left_hand',
     'prop_left-hand',
     'prop_hand2',
-    'prop_white_rice_bowl',
-    'prop_begging_basin',
-    'prop_rice_bowl',
   ]) {
     assert.equal(
       classifyPartRole({ id, group: 'accessory' }).role,
