@@ -192,9 +192,9 @@ test('mapVBridgerFineMouthAndNose and renderer helpers clamp malformed, non-fini
     computeFineMouthScaleY(0, 0, 10, 0, 0, 0),
     computeFineMouthScaleY(0, 0, 1, 0, 0, 0)
   );
-  assert.equal(computeFineMouthCavityDeltaY(0.5, 0.5, Number.NaN, -1, Number.POSITIVE_INFINITY), 0);
-  assert.equal(computeFineMouthCavityDeltaY(Number.NaN, 0.5, 1, 1, 1), 0);
-  assert.equal(computeFineMouthCavityDeltaY(0.5, Number.POSITIVE_INFINITY, 1, 1, 1), 0);
+  assert.equal(computeFineMouthCavityDeltaY(0.5, 0.5, Number.NaN, -1, Number.POSITIVE_INFINITY, 1), 0);
+  assert.equal(computeFineMouthCavityDeltaY(Number.NaN, 0.5, 1, 1, 1, 1), 0);
+  assert.equal(computeFineMouthCavityDeltaY(0.5, Number.POSITIVE_INFINITY, 1, 1, 1, 1), 0);
   assert.equal(computeNoseSneerTipLiftY(Number.NaN), 0);
   assert.equal(computeNoseSneerTipLiftY(10), computeNoseSneerTipLiftY(1));
 
@@ -209,7 +209,7 @@ test('renderer fine-mouth and nose-sneer helpers preserve exact zero-identity, m
   assert.equal(computeMouthPressOpacityScale(0), 1);
   assert.equal(computeMouthTeethOpacityFactor(0.4, 0.2, 0, 0), Math.max(0.18, 1 - 0.4 * 0.65 - 0.2 * 0.35));
   assert.equal(computeFineMouthScaleY(0.5, 0.2, 0.3, 0, 0, 0), 0.24 + 0.5 * 0.92 + 0.2 * 0.24 - 0.3 * 0.16);
-  assert.equal(computeFineMouthCavityDeltaY(0.5, 0.2, 0, 0, 0), 0);
+  assert.equal(computeFineMouthCavityDeltaY(0.5, 0.2, 0, 0, 0, 1), 0);
   assert.equal(computeNoseSneerTipLiftY(0), 0);
 
   const out = new Float32Array(2);
@@ -232,9 +232,9 @@ test('renderer fine-mouth and nose-sneer helpers preserve exact zero-identity, m
   assert.ok(pressedTeeth < 0.6, `expected lip press to damp teeth opacity (${pressedTeeth})`);
 
   // Upper lip lifts top edge (-y), lower lip drops bottom edge (+y), shrug lifts center (-y)
-  assert.ok(computeFineMouthCavityDeltaY(0.5, 0.0, 0, 1, 0) < -3);
-  assert.ok(computeFineMouthCavityDeltaY(0.5, 1.0, 0, 0, 1) > 3);
-  assert.ok(computeFineMouthCavityDeltaY(0.5, 0.5, 1, 0, 0) < -2);
+  assert.ok(computeFineMouthCavityDeltaY(0.5, 0.0, 0, 1, 0, 1) < -3);
+  assert.ok(computeFineMouthCavityDeltaY(0.5, 1.0, 0, 0, 1, 1) > 3);
+  assert.ok(computeFineMouthCavityDeltaY(0.5, 0.5, 1, 0, 0, 1) < -2);
 
   // Non-inversion regression test: even on a tiny 12px mouth at max mouthPress/pucker, y(v=1) > y(v=0)
   const smallMouthH = 12;
@@ -247,8 +247,8 @@ test('renderer fine-mouth and nose-sneer helpers preserve exact zero-identity, m
             for (const lowerDown of [0, 1]) {
               const scaleY = computeFineMouthScaleY(open, 0, pucker, press, upperUp, lowerDown);
               assert.ok(scaleY > 0, `expected strictly positive scaleY, got ${scaleY}`);
-              const yTop = topY + (300 - topY) * scaleY + computeFineMouthCavityDeltaY(0.5, 0, shrug, upperUp, lowerDown);
-              const yBot = topY + (300 + smallMouthH - topY) * scaleY + computeFineMouthCavityDeltaY(0.5, 1, shrug, upperUp, lowerDown);
+              const yTop = topY + (300 - topY) * scaleY + computeFineMouthCavityDeltaY(0.5, 0, shrug, upperUp, lowerDown, 1);
+              const yBot = topY + (300 + smallMouthH - topY) * scaleY + computeFineMouthCavityDeltaY(0.5, 1, shrug, upperUp, lowerDown, 1);
               assert.ok(
                 yBot > yTop,
                 `mouth cavity inverted at open=${open}, pucker=${pucker}, press=${press}, shrug=${shrug}, up=${upperUp}, down=${lowerDown}: yTop=${yTop}, yBot=${yBot}`

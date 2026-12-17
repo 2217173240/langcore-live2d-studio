@@ -107,6 +107,7 @@ import {
   type Body6DofFrame,
 } from './body6Dof';
 import { blendPoutCoverage, mouthPoutCoverage } from './mouthJawDeform';
+import { resolveMouthProfile, type ResolvedMouthProfile } from './mouthProfile';
 import {
   computeFineMouthCavityDeltaY,
   computeFineMouthScaleY,
@@ -465,6 +466,7 @@ export class Live2DWebGLRenderer {
   private fEyeGazeRX = 0;
   private fEyeGazeRY = 0;
   private fStarry = 0;
+  private mouthProfile: ResolvedMouthProfile = resolveMouthProfile(undefined);
   private fMouthOpen = 0;
   private fMouthForm = 0;
   private fMouthFunnel = 0;
@@ -789,6 +791,7 @@ export class Live2DWebGLRenderer {
       p.bufferDirty = true;
     }
     this.manifest = incomingManifest;
+    this.mouthProfile = resolveMouthProfile(incomingManifest.mouth);
     this.expression = expressionFrame(incomingManifest);
     this.renderConfig = entry.renderConfig;
     this.hasIndependentPupilsL = entry.hasIndependentPupilsL;
@@ -1545,6 +1548,7 @@ export class Live2DWebGLRenderer {
   private mouthShapeInPlace(role: PartRole, b: PartRect, px: number, py: number,
     u = (px - b.x) / b.w, v = (py - b.y) / b.h): void {
     const cx = b.x + b.w * 0.5;
+    const px1 = this.mouthProfile.pxScale;
     if (role === PartRole.MOUTH_POUT) {
       const sx = Math.max(
         0.42,
@@ -1563,32 +1567,33 @@ export class Live2DWebGLRenderer {
       this.tmpY =
         cy +
         (py - cy) * sy -
-        this.fMouthShrug * 3.0 -
-        this.fMouthUpperUp * 1.6 * (1 - v) +
-        this.fMouthLowerDown * 1.8 * v;
+        this.fMouthShrug * (3.0 * px1) -
+        this.fMouthUpperUp * (1.6 * px1) * (1 - v) +
+        this.fMouthLowerDown * (1.8 * px1) * v;
       return;
     }
-    const topY = b.y + b.h * 0.24;
+    const topY = b.y + b.h * this.mouthProfile.hingeV;
     const cornerLift = evalBezierPath1D(u, 1.0, 0.0, 0.0, 1.0) * (1 - v * 0.65);
     const fineDeltaY = computeFineMouthCavityDeltaY(
       u,
       v,
       this.fMouthShrug,
       this.fMouthUpperUp,
-      this.fMouthLowerDown
+      this.fMouthLowerDown,
+      px1
     );
     const cornerForm =
       this.fSingleTopoMouth && this.fMouthForm < 0
         ? this.fMouthForm * (1 - this.fSingleTopoRound * 0.78)
         : this.fMouthForm;
-    const poutRoundY = this.fSingleTopoMouth ? this.fSingleTopoRound * cornerLift * 3.2 : 0;
+    const poutRoundY = this.fSingleTopoMouth ? this.fSingleTopoRound * cornerLift * (3.2 * px1) : 0;
     this.tmpX = cx + (px - cx) * Math.max(0.45, this.fMouthScaleX) + this.fMouthShiftX;
     this.tmpY =
       topY +
       (py - topY) * this.fMouthScaleY -
-      cornerForm * 4.2 * cornerLift +
+      cornerForm * (4.2 * px1) * cornerLift +
       poutRoundY -
-      this.fMouthX * (u - 0.5) * 4.8 +
+      this.fMouthX * (u - 0.5) * (4.8 * px1) +
       fineDeltaY;
   }
 
@@ -2018,27 +2023,34 @@ export class Live2DWebGLRenderer {
       : 0;
     this.fHasVisibleDedicatedTongueOut = hasVisibleDedicatedTongueOutPart(this.mouthTongueOutParts);
     this.fAllowClosedBlep = manifest.mouthBlepClosed === true && this.fHasVisibleDedicatedTongueOut;
-    this.fMouthOpen = coupleMouthOpenWithTongueOut(
+    // The jaw drive, chin pull, and mid-face lift read the plain inputs; mouth shaping reads them times the rig's gains.
+    const mp = this.mouthProfile;
+    const mouthOpenIn = coupleMouthOpenWithTongueOut(
       p.ParamMouthOpenY,
       this.fMouthTongueOut,
       this.fAllowClosedBlep
     );
-    this.fMouthForm = Math.max(-1, Math.min(1, p.ParamMouthForm));
-    this.fMouthFunnel = Math.max(0, Math.min(1, p.ParamMouthFunnel));
-    this.fMouthPucker = Math.max(0, Math.min(1, p.ParamMouthPucker));
-    this.fMouthX = Math.max(-1, Math.min(1, p.ParamMouthX));
-    this.fMouthPress = Number.isFinite(p.ParamMouthPress)
-      ? Math.max(0, Math.min(1, p.ParamMouthPress))
-      : 0;
-    this.fMouthShrug = Number.isFinite(p.ParamMouthShrug)
+    const mouthFunnelIn = Math.max(0, Math.min(1, p.ParamMouthFunnel));
+    const mouthShrugIn = Number.isFinite(p.ParamMouthShrug)
       ? Math.max(0, Math.min(1, p.ParamMouthShrug))
       : 0;
-    this.fMouthUpperUp = Number.isFinite(p.ParamMouthUpperUp)
+    const mouthUpperUpIn = Number.isFinite(p.ParamMouthUpperUp)
       ? Math.max(0, Math.min(1, p.ParamMouthUpperUp))
       : 0;
-    this.fMouthLowerDown = Number.isFinite(p.ParamMouthLowerDown)
+    const mouthLowerDownIn = Number.isFinite(p.ParamMouthLowerDown)
       ? Math.max(0, Math.min(1, p.ParamMouthLowerDown))
       : 0;
+    this.fMouthOpen = mouthOpenIn * mp.openGain;
+    this.fMouthForm = Math.max(-1, Math.min(1, p.ParamMouthForm)) * mp.formGain;
+    this.fMouthFunnel = mouthFunnelIn * mp.roundGain;
+    this.fMouthPucker = Math.max(0, Math.min(1, p.ParamMouthPucker)) * mp.roundGain;
+    this.fMouthX = Math.max(-1, Math.min(1, p.ParamMouthX)) * mp.shiftGain;
+    this.fMouthPress = (Number.isFinite(p.ParamMouthPress)
+      ? Math.max(0, Math.min(1, p.ParamMouthPress))
+      : 0) * mp.pressGain;
+    this.fMouthShrug = mouthShrugIn * mp.pressGain;
+    this.fMouthUpperUp = mouthUpperUpIn * mp.openGain;
+    this.fMouthLowerDown = mouthLowerDownIn * mp.openGain;
     this.fNoseSneer = Number.isFinite(p.ParamNoseSneer)
       ? Math.max(0, Math.min(1, p.ParamNoseSneer))
       : 0;
@@ -2115,7 +2127,7 @@ export class Live2DWebGLRenderer {
           (1 - this.fMouthFunnel * 0.20),
         coverage
       );
-    this.fMouthShiftX = this.fMouthX * 7.5;
+    this.fMouthShiftX = this.fMouthX * (7.5 * mp.pxScale);
     this.fTailTravelActive = Math.abs(p.ParamTailSway) > 0.002;
 
     // Bust field (amplitudes in px, scaled by the rig's own amount)
@@ -2158,10 +2170,10 @@ export class Live2DWebGLRenderer {
         0,
         Math.min(
           1.18,
-          this.fMouthOpen +
-            this.fMouthFunnel * 0.08 +
-            this.fMouthLowerDown * 0.35 -
-            this.fMouthShrug * 0.25
+          mouthOpenIn +
+            mouthFunnelIn * 0.08 +
+            mouthLowerDownIn * 0.35 -
+            mouthShrugIn * 0.25
         )
       );
       this.fJawDropPx = openDrive > 0.001 ? jm.dropPx * Math.pow(openDrive, 0.82) : 0;
@@ -2177,10 +2189,12 @@ export class Live2DWebGLRenderer {
     const puffX = this.fCheekPuff * 12.0;
     const jawDrop = jm
       ? 0
-      : this.fMouthOpen * 5.8 + this.fMouthLowerDown * 2.4 - this.fMouthShrug * 2.2;
+      : mouthOpenIn * (5.8 * mp.fallbackJawGain) +
+        mouthLowerDownIn * (2.4 * mp.fallbackJawGain) -
+        mouthShrugIn * (2.2 * mp.fallbackJawGain);
     const midFaceLift =
-      this.fNoseSneer > 0 || this.fMouthUpperUp > 0
-        ? -(this.fNoseSneer * 2.0 + this.fMouthUpperUp * 1.1)
+      this.fNoseSneer > 0 || mouthUpperUpIn > 0
+        ? -(this.fNoseSneer * 2.0 + mouthUpperUpIn * 1.1)
         : 0;
     const turnCheek = this.skull.active ? 0 : this.fAx * 6.2 * this.fHead9AxisParallaxScale;
     this.faceWarpDx[8] = -puffX + turnCheek * 0.65;
@@ -2288,6 +2302,7 @@ export class Live2DWebGLRenderer {
     const mouthShrug = this.fMouthShrug;
     const mouthUpperUp = this.fMouthUpperUp;
     const mouthLowerDown = this.fMouthLowerDown;
+    const mouthPx = this.mouthProfile.pxScale;
     const noseSneer = this.fNoseSneer;
     const cheekPuff = this.fCheekPuff;
     const timeSec = this.fTimeSec;
@@ -3470,14 +3485,14 @@ export class Live2DWebGLRenderer {
           if (mouthPress > 0) {
             y = boxCy + (y - boxCy) * (1 - mouthPress * 0.42);
           }
-          y -= mouthForm * 5.0 * cornerCurve * (1 - mouthPress * 0.35);
-          y -= mouthX * (u - 0.5) * 6.0;
+          y -= mouthForm * (5.0 * mouthPx) * cornerCurve * (1 - mouthPress * 0.35);
+          y -= mouthX * (u - 0.5) * (6.0 * mouthPx);
           if (mouthShrug > 0) {
             const centerArch = evalBezierPath1D(u, -0.35, 1.0, 1.0, -0.35);
-            y -= mouthShrug * 4.4 * centerArch;
+            y -= mouthShrug * (4.4 * mouthPx) * centerArch;
           }
           if (mouthUpperUp > 0 || mouthLowerDown > 0) {
-            y += -mouthUpperUp * 1.8 * (1 - v) + mouthLowerDown * 1.8 * v;
+            y += -mouthUpperUp * (1.8 * mouthPx) * (1 - v) + mouthLowerDown * (1.8 * mouthPx) * v;
           }
           this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
@@ -3529,10 +3544,10 @@ export class Live2DWebGLRenderer {
           y =
             topY +
             (y - topY) * teethScaleY -
-            mouthForm * 1.5 -
-            mouthX * (u - 0.5) * 3.6 -
-            mouthUpperUp * 2.2 -
-            mouthShrug * 2.2;
+            mouthForm * (1.5 * mouthPx) -
+            mouthX * (u - 0.5) * (3.6 * mouthPx) -
+            mouthUpperUp * (2.2 * mouthPx) -
+            mouthShrug * (2.2 * mouthPx);
           this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;

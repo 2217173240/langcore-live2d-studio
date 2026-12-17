@@ -13,8 +13,33 @@ Check these existing modules before adding deformation, rigging, or physics logi
 | Cloth & hanging sleeves | `clothPhysics.ts` | Unified untruncated 4×4 S-wave skirt field and below-elbow gravity drape for `sleeve_*_back`. |
 | Arm kinematics | `armKinematics.ts` | 3-segment shoulder-elbow-wrist FK chain plus `ARM_LIMB` `physicsScale` scaling. |
 | Multi-hop prop/hand grips | `gripBinding.ts` | Acyclic multi-hop `grip` binding chains, topologically sorted in `webglRenderer.ts`. |
-| Expressions, mouth & jaw | `expressionFrame.ts`, `vbridgerMouth.ts`, `tongueOut.ts` | Eye-line `expressionAxes`, continuous single-topology mouth when `mouth_pout` is absent, localized `jawMesh` chin pull, and opt-in `mouthBlepClosed: true` for closed-mouth blep. |
+| Expressions, mouth & jaw | `expressionFrame.ts`, `vbridgerMouth.ts`, `tongueOut.ts` | Eye-line `expressionAxes`, continuous single-topology mouth when `mouth_pout` is absent, localized `jawMesh` chin pull, opt-in `mouthBlepClosed: true` for closed-mouth blep, and numeric `mouth` gains for non-humanoid mouths (`mouthProfile.ts`). |
 | Bangs, eyes, hair roots & body | `bangsPassPlan.ts`, `eyeGazeConfig.ts`, `eyeLayerOpacity.ts`, `hairRoots.ts`, `body6Dof.ts`, `physics.ts` | `overBangs: false` opt-out on brows/lashes, `hairMode: "tuft"` for floating tufts, single and multi `TWINTAIL` gravity counter-roll, 6-DoF upper body, and `bust: false` opt-out. |
+
+### `mouth` profile (optional, top level of `rig.json`)
+
+Numeric gains for a muzzle, beak, slit, or visor. The engine has no species names: mouth topology still comes from which `mouth_*` layers exist, and these numbers only scale the humanoid mouth code. Omit the block or any field to keep the default, which renders bit-identically to a rig without it. `parseRig.ts` rejects unknown keys and out-of-range values and names the field.
+
+| Field | Range | Default | Effect |
+|---|---|---|---|
+| `hingeV` | (0, 1) | 0.24 | Fraction of `mouth_cavity` height, from the top, that stays fixed while the mouth opens. The teeth hinge stays at 0.22. |
+| `openGain` | [0, 2] | 1 | Scales open, upper lip up, and lower lip down for mouth shaping. 0 keeps the cavity hidden. |
+| `formGain` | [0, 2] | 1 | Scales smile and frown (`ParamMouthForm`). |
+| `roundGain` | [0, 2] | 1 | Scales funnel and pucker (O and U rounding, and the `mouth_pout` crossfade). |
+| `pressGain` | [0, 2] | 1 | Scales press and shrug. |
+| `shiftGain` | [0, 2] | 1 | Scales `ParamMouthX`. |
+| `pxScale` | (0, 4] | 1 | Multiplies each fixed pixel offset of the cavity, pout, closed, and teeth layers (corner lift, lip shifts). Use it for a mouth much larger or smaller than the humanoid packs. |
+| `fallbackJawGain` | [0, 2] | 1 | Scales the fixed `face_base` chin pull used when `jawMesh` is absent. 0 for a rigid face or visor. Has no effect with `jawMesh`, and `audit-layers.mjs` warns about it (`MOUTH_FALLBACK_JAW_WITH_JAW_MESH`). |
+
+The gains do not change the shared parameters, the `jawMesh` drive, or other systems. Starting values (only the humanoid row is measured; tune the rest by eye):
+
+| Archetype | `hingeV` | `openGain` | `formGain` | `roundGain` | `pressGain` | `fallbackJawGain` | Layers |
+|---|---|---|---|---|---|---|---|
+| Flat humanoid | 0.24 | 1 | 1 | 1 | 1 | 1 | all six |
+| Wide muzzle, jaw-driven | 0.05 | 1.3 | 0.6 | 0.3 | 0.5 | omit, use `jawMesh` | no pout |
+| Narrow beak, front view | 0.5 | 0.6 | 0 | 0 | 0 | 0.3 | cavity and closed |
+| Slit or line | 0.24 | 0 | 0.6 | 0 | 0.5 | 0 | closed only |
+| Masked or visor | any | 0 | 0 | 0 | 0 | 0 | none |
 
 ## 1. Core Math (`src/engine/bezierWarp.ts`)
 Avoid closed-source Live2D Cubism SDK lock-in by implementing pure TypeScript + WebGL2 ArtMesh deformation:

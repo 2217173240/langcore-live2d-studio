@@ -408,6 +408,17 @@ export function auditRigDirectory(rigDir, opts = {}) {
     }
   }
 
+  if (rig.jawMesh !== undefined && rig.mouth?.fallbackJawGain !== undefined) {
+    add(
+      'MOUTH_FALLBACK_JAW_WITH_JAW_MESH',
+      'warning',
+      [],
+      'rig.json declares mouth.fallbackJawGain together with jawMesh; the fallback chin pull only runs without jawMesh, so the gain has no effect',
+      'Remove mouth.fallbackJawGain, or remove jawMesh if the rig should use the fixed fallback chin pull instead.',
+      { fallbackJawGain: rig.mouth.fallbackJawGain }
+    );
+  }
+
   const gridW = Math.max(16, Math.min(cfg.gridWidth, Math.round(canvasWidth)));
   const gridH = Math.max(16, Math.round((canvasHeight / canvasWidth) * gridW));
   const minOverlapArea = Math.max(4, Math.floor(gridW * gridH * 0.0002));

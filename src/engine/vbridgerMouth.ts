@@ -179,7 +179,8 @@ export function computeFineMouthScaleY(
 }
 
 /**
- * Vertical offset delta for open mouth cavity vertices driven by lip shrug and upper/lower parting.
+ * Vertical offset delta for open mouth cavity vertices driven by lip shrug and upper/lower parting,
+ * with each pixel amount multiplied by the rig's `pxScale`.
  * Every v-dependent term has non-negative derivative (dy/dv >= 0) so meshes and outline normals
  * can never invert; strictly 0 when all fine mouth parameters are 0.
  */
@@ -188,7 +189,8 @@ export function computeFineMouthCavityDeltaY(
   v: number,
   mouthShrug: number,
   mouthUpperUp: number,
-  mouthLowerDown: number
+  mouthLowerDown: number,
+  pxScale: number
 ): number {
   if (!Number.isFinite(u) || !Number.isFinite(v)) return 0;
   const shrug = clamp01(mouthShrug);
@@ -199,9 +201,9 @@ export function computeFineMouthCavityDeltaY(
   }
   const centerDome = evalBezierPath1D(u, 0.15, 1.0, 1.0, 0.15);
   return (
-    -upperUp * 4.6 * centerDome * (1 - v) +
-    lowerDown * 5.0 * centerDome * v -
-    shrug * 3.2 * (0.4 + 0.6 * centerDome)
+    -upperUp * (4.6 * pxScale) * centerDome * (1 - v) +
+    lowerDown * (5.0 * pxScale) * centerDome * v -
+    shrug * (3.2 * pxScale) * (0.4 + 0.6 * centerDome)
   );
 }
 
