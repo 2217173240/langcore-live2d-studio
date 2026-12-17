@@ -16,6 +16,7 @@ node scripts/check-perf-budget.mjs
 ```
 - `audit-layers.mjs` flags duplicate overlapping layers (ghosting risk during sway), stray `alpha <= 7` dust inflating bounds, enclosed `sclera` alpha pinholes, `teeth_upper` clipped by `mouth_cavity`, non-word-boundary `prop_*hat*` naming collisions, eye vertical framing drift, hard `> 2048px` texture dimensions, and mipmapped VRAM thresholds (`> 48 MiB` warn, `> 128 MiB` hard).
 - **Offline private QA without editing `public/characters/`**: open **ExtensionHubPanel** in the Studio and import a local character ZIP or folder (`src/packages/localCharacterPack.ts`). This tests unreleased or private packs in-memory without touching tracked repo folders.
+- **Startup packs for self-hosted builds**: build with `VITE_LOCAL_AVATARS=1` and put each pack folder (the same `pack.json` + `rig.json` + textures layout as a local ZIP) under `public/avatars/` before building, or `avatars/` next to `index.html` in `dist/`. List the folders in `avatars/index.json` as `{ "packs": ["my-pack"] }`; a static host cannot list directories. Entries must be relative folders inside `avatars/` (no `..`, absolute paths or URLs), the index must be served as JSON, and each pack goes through the local pack validation. Broken packs show one toast and never block startup. Without the flag the build never requests `avatars/` (`src/packages/localAvatarsFolder.ts`).
 
 Never ship without inspecting rendered WebGL screenshots on both desktop and mobile viewports.
 
