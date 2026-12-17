@@ -1,6 +1,6 @@
 # Nano Banana 3 Batch Split Template (4 passes, any finished artwork)
 
-This is the **default first step of Phase 1**: run it on the master image (or on finished full-body art used as the master) before any per-part prompt. It gets the first ~21 registered parts (22 files with the background) out of one image with four API calls, so a batch of 10–20 characters is practical. The 47-part hierarchy in [nb3-part-decomposition.md](./nb3-part-decomposition.md) is still the target: generate the parts this template does not produce (§4) with the per-part prompts there. When no API key is available for the script, fall back to per-part prompts for everything.
+This is the **default first step of Phase 1**: run it on the master image (or on finished full-body art used as the master) before any per-part prompt. It gets the first ~21 registered parts (22 files with the background) out of one image with four API calls, so a batch of 10–20 characters is practical. The 47-part baseline hierarchy in [nb3-part-decomposition.md](./nb3-part-decomposition.md) is the standard starting point rather than an engine cap (real limits: `<= 128` imported parts in `src/packages/packageProtocol.ts`, `<= 2048px` per texture, `< 48 MiB` advisory / `<= 128 MiB` hard mipmapped VRAM in `scripts/perf-budget-config.mjs`): generate the parts this template does not produce (§4) with the per-part prompts there. When no API key is available for the script, fall back to per-part prompts for everything.
 
 Script: [`scripts/nb3-batch-split/batch_split.py`](../../../../scripts/nb3-batch-split/batch_split.py). Prompts: `scripts/nb3-batch-split/prompts/p1_body.txt` … `p4_eyes.txt` (edit them there, the script reads them at start).
 
@@ -81,7 +81,7 @@ Do not flatten every part onto an `864×1152` 1× sheet before packing. `scripts
 
 - Feed `parts_native/` crops directly into `scripts/rigkit/index.mjs` using `registerPart({ nativePng, bounds, cleanDust: true })` (add `autoCropNative: true` if you further edit or clean the crop).
 - Keep eyes, lashes, mouth parts, and hero accessories at 2× to 4× native pixel density so close-up zooms and high-DPI displays stay sharp.
-- Cap oversized backdrop, full-body, or wide-cape textures so every pack stays within `scripts/check-perf-budget.mjs` limits (`<= 2048px` hard maximum texture dimension, `< 48 MiB` advisory and `< 128 MiB` hard mipmapped VRAM per pack). Verify the packed rig with `node scripts/rigkit/audit-layers.mjs <rigDir>` and `node scripts/check-perf-budget.mjs`.
+- Cap oversized backdrop, full-body, or wide-cape textures so every pack stays within `scripts/check-perf-budget.mjs` limits (`<= 2048px` hard maximum texture dimension, `< 48 MiB` advisory and `<= 128 MiB` hard mipmapped VRAM per pack). Verify the packed rig with `node scripts/rigkit/audit-layers.mjs <rigDir>` and `node scripts/check-perf-budget.mjs`.
 
 Each image folder also gets `compare.jpg` (original | restacked parts), `contact.jpg` (all parts on magenta), `parts_native/` (tight native-resolution crops), and `manifest.json` (crop boxes, logical part bounds, `native_file`, `native_scale`, registration log, restack difference).
 

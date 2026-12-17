@@ -9,6 +9,7 @@ import {
 } from '../perf-budget-config.mjs';
 import { resolvePartFile } from '../packPaths.mjs';
 import { MOUTH_PROFILE_RANGES } from '../../src/engine/mouthProfile.ts';
+import { KNOWN_RIG_PART_KEYS } from '../../src/characters/parseRig.ts';
 import { getMouthArchetypeMeta, validatePhase0Anatomy } from './anatomy.mjs';
 
 const REPO_PUBLIC_DIR = fileURLToPath(new URL('../../public', import.meta.url));
@@ -668,6 +669,21 @@ export function auditRigDirectory(rigDir, opts = {}) {
 
   for (const part of rig.parts) {
     const partId = typeof part?.id === 'string' && part.id ? part.id : '<unknown>';
+
+    if (part && typeof part === 'object') {
+      const unknownKeys = Object.keys(part).filter((k) => !KNOWN_RIG_PART_KEYS.has(k));
+      if (unknownKeys.length > 0) {
+        add(
+          'UNKNOWN_PART_KEY',
+          'warning',
+          [partId],
+          `Part "${partId}" has unknown rig.json key(s) ignored by parseRig: ${unknownKeys.join(', ')}`,
+          `Remove dead/typo key(s) (${unknownKeys.join(', ')}) from "${partId}" or replace them with supported declarative fields.`,
+          { unknownKeys },
+          { allowedKeys: [...KNOWN_RIG_PART_KEYS] }
+        );
+      }
+    }
 
     if (typeof part?.clipBy === 'string' && !rigPartIds.has(part.clipBy)) {
       add(

@@ -59,7 +59,7 @@ Run this phase autonomously before splitting layers. The engine never reads spec
    - Run `node scripts/rigkit/audit-layers.mjs <rigDir> --json` (validates `anatomy.json` automatically when present in `<rigDir>`, enforcing mouth-profile ranges, `MOUTH_POUT_WITH_ZERO_ROUND_GAIN`, `MOUTH_OPEN_ZERO_WITH_ACTIVE_CAVITY`, `MOUTH_FALLBACK_JAW_WITH_JAW_MESH`, and anatomy contract parity with 0 errors).
    - Run `node scripts/qa/check-physics.mjs` and `node --test tests/liveFormantCues.test.mjs tests/aiFirstPhase0E2E.test.mjs` to confirm physics invariance and lip-sync contrast.
 
-### Phase 1: Master Front Sheet, 4-Pass Batch Split & 47-Part Completion
+### Phase 1: Master Front Sheet, 4-Pass Batch Split & 47-Part Baseline
 
 **Check inputs first.** If the user already has aligned RGBA layers, validate them in step 4 and generate only missing parts. For a flat master, check whether the batch environment or an image tool is actually available. With neither, keep the master and report which layers are missing. Resume with aligned transparent sheets supplied by the artist or a configured generation backend. A successful master PNG check does not verify any generated parts. Never request credentials in a public issue.
 
@@ -69,7 +69,8 @@ Run this phase autonomously before splitting layers. The engine never reads spec
 4. Inspect native alpha, canvas alignment, `compare.jpg`, and `rear_hair.png` before packing (reject fake checkerboards and hidden-region gaps; for supplied sheets run `python3 scripts/nb3-batch-split/check_rear_hair.py BACK.png FACE.png QA_DIR`).
 5. Validate and pack with `scripts/rigkit/index.mjs`: `extractLayerAlpha(..., { mode: 'native' })` and `registerPart({ nativePng, bounds, cleanDust: true })` via `createAtomicPackWriter`, keeping large layers within `scripts/check-perf-budget.mjs` limits. Write `LICENSE.md` after commit, place contact-pose grips on shared opaque points with separate shoulder pivots, and verify with `npm run check:packs`, `node scripts/rigkit/audit-layers.mjs <rigDir>`, and `node scripts/check-perf-budget.mjs`.
 - 4-pass batch split (default first step): passes, crop rules, registration, part-ID table, known limits: [references/nb3-batch-split-template.md](./references/nb3-batch-split-template.md)
-- Detailed 47-part spec, prompt rules & extraction pipeline: [references/nb3-part-decomposition.md](./references/nb3-part-decomposition.md)
+- Detailed 47-part baseline spec (starting hierarchy, not an engine cap; real limits: `<= 128` imported parts in `src/packages/packageProtocol.ts`, `<= 2048px` textures, `< 48 MiB` advisory / `<= 128 MiB` hard VRAM in `scripts/perf-budget-config.mjs`), prompt rules & extraction pipeline: [references/nb3-part-decomposition.md](./references/nb3-part-decomposition.md)
+- XY coordinate grounding for landmarks and custom parts (deterministic landmarks → semantic UV points → render residuals → on-demand grid only on failure): [references/nb3-part-decomposition.md §3.4](./references/nb3-part-decomposition.md#34-xy-coordinate-grounding-workflow)
 
 ### Phase 2: Zero-SDK WebGL2 Rig, Physics3 & Anime Rendering
 1. Implement `bezierWarp.ts` (4×4 Cubic Bézier surface FFD + 1D Cubic Bézier path deformer + `MultiPendulumChain`).

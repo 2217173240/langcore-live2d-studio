@@ -1,4 +1,4 @@
-# Nano Banana 3 Character & 47-Part Live2D Decomposition
+# Nano Banana 3 Character & 47-Part Baseline Live2D Decomposition
 
 > Default order: lock the master sheet (§1), run the 4-pass batch split template ([nb3-batch-split-template.md](./nb3-batch-split-template.md)) for the first ~21 registered parts, then use the per-part prompts below (§3) only for the parts it does not produce. Without an API key for the script, use §3 for every part.
 
@@ -10,9 +10,9 @@ Before splitting any layer, generate or lock a single canonical **front neutral 
 - **Background: native transparent RGBA PNG** (see §3.1). Do not ask for a solid `#FFFFFF` or `#00FF00` background first: with Nano Banana 3 (`image-generator` / `generate_image`), a solid background prompt makes the tool save a lossy `.jpg` with no alpha, and JPEG 4:2:0 chroma subsampling smears dark lineart into dark-olive edge pixels that no chroma key fully removes.
 - Native-alpha jobs, including the batch workflow and AI Girls collection, must stay native. Reject opaque or fake transparency and retry the affected part with a capable backend. The legacy import path in §3.2 is only for explicitly requested chroma-key sources.
 
-## 2. Commercial 47-Part Hierarchy (`zIndex 0..46`)
+## 2. Commercial 47-Part Baseline Hierarchy (`zIndex 0..46`)
 
-Use this exact layering hierarchy when rigging an anime character (adapt character-specific accessories such as cat ears, straps, ribbons, or pouches as needed):
+47 parts (`zIndex 0..46`) is the standard starting hierarchy, **not** an engine cap. Add or split character-specific layers (ears, headgear, straps, ribbons, props) as needed within the real bounds: `<= 128` parts for imported packages (`PACKAGE_LIMITS.maxRemoteRigParts` in `src/packages/packageProtocol.ts`), `<= 2048px` per single texture (`MAX_PART_DIM_HARD`), and `< 48 MiB` advisory / `<= 128 MiB` hard mipmapped VRAM per pack (`scripts/perf-budget-config.mjs`):
 
 | zIndex | Part ID | Group | Mesh (`cols×rows`) | Purpose & Rigging Role |
 |---:|---|---|---|---|
@@ -164,6 +164,15 @@ Save it as `eye_R_closed`. Repeat with "viewer's right" for `eye_L_closed`. The 
 3. Place each closed eye over `face_base` with that eye's open layers hidden. It must sit at the height of the open eye, with no trace of eye white or skin around it.
 
 After packing, check each mouth layer's alpha edges with `npm run texture-viewer`, then test blinks, a smile and A/I/U/E/O in the Studio.
+
+### 3.4 XY Coordinate Grounding Workflow
+
+Use deterministic geometry first and fall back to visual overlays only when verification fails:
+
+1. **Deterministic landmarks first**: Compute rig landmarks (`eyeLCenter`, `eyeRCenter`, `headPivot`, `neckPivot`, ear/face bounds, and SIFT registration via `batch_split.py`) programmatically — never ask the model to guess pixel coordinates.
+2. **Semantic UV points for new parts**: For parts or accessories absent from the master sheet, ask the model only for normalized semantic correspondence points on that part's own cropped image (structured JSON), then fit the similarity transform in code.
+3. **Verify via render residuals**: Measure layer drift across `AngleX`/`AngleY ±30°` with `sampleGridInto` or `scripts/qa/capture-motion.mjs`.
+4. **Diagnostic XY grid only on failure**: Overlay an XY coordinate grid strictly as an on-demand fallback when verification fails — never as a mandatory per-part step.
 
 ## 4. Automated Rig Extraction (`scripts/recipes/<id>.recipe.mjs` & `rigkit`)
 Write a deterministic Node + `pngjs` recipe script using `scripts/rigkit/index.mjs` that:
