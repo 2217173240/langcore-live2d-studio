@@ -14,6 +14,7 @@ export const DEFAULT_AUDIT_OPTIONS = {
   gridWidth: 256,
   overlapWarn: 0.45,
   rgbDiffMax: 28,
+  lumCorrWarn: 0.5,
   alphaMaskThreshold: 48,
   dustThreshold: 7,
   dustPixelWarn: 32,
@@ -182,6 +183,11 @@ function measureGridOverlap(projA, projB) {
 
   let intersection = 0;
   let sumDiff = 0;
+  let sumA = 0;
+  let sumB = 0;
+  let sumAA = 0;
+  let sumBB = 0;
+  let sumAB = 0;
 
   for (let gy = iy0; gy <= iy1; gy++) {
     const rowA = (gy - projA.gy0) * projA.gw;
@@ -199,16 +205,31 @@ function measureGridOverlap(projA, projB) {
           Math.abs(projA.rgb[cA + 1] - projB.rgb[cB + 1]) +
           Math.abs(projA.rgb[cA + 2] - projB.rgb[cB + 2])) /
         3;
+      const lumA = 0.299 * projA.rgb[cA] + 0.587 * projA.rgb[cA + 1] + 0.114 * projA.rgb[cA + 2];
+      const lumB = 0.299 * projB.rgb[cB] + 0.587 * projB.rgb[cB + 1] + 0.114 * projB.rgb[cB + 2];
+      sumA += lumA;
+      sumB += lumB;
+      sumAA += lumA * lumA;
+      sumBB += lumB * lumB;
+      sumAB += lumA * lumB;
     }
   }
 
   if (intersection === 0) return null;
   const minArea = Math.min(projA.area, projB.area);
+  const maxArea = Math.max(projA.area, projB.area);
+  const varA = sumAA / intersection - (sumA / intersection) ** 2;
+  const varB = sumBB / intersection - (sumB / intersection) ** 2;
+  // Below one luminance level of spread a flat fill has no texture to correlate, so lumCorr stays null.
+  const lumCorr =
+    varA >= 1 && varB >= 1 ? (sumAB / intersection - (sumA / intersection) * (sumB / intersection)) / Math.sqrt(varA * varB) : null;
   return {
     intersection,
     minArea,
     overlapRatio: intersection / minArea,
+    largeOverlapRatio: intersection / maxArea,
     meanRgbDiff: sumDiff / intersection,
+    lumCorr,
   };
 }
 
@@ -303,18 +324,28 @@ function countEnclosedScleraPinholes(png, alphaThreshold) {
   return transparentTotal - tail;
 }
 
+function makeFinding(ruleId, severity, partIds, message, remediation, measured, expected) {
+  const finding = { ruleId, severity, partIds, message };
+  if (measured) finding.measured = measured;
+  if (expected) finding.expected = expected;
+  finding.remediation = remediation;
+  return finding;
+}
+
 /**
  * Audit a Live2D rig directory (`rig.json` + referenced part textures) for layer overlap,
  * alpha dust, sclera interior pinholes, semantic naming/clipping pitfalls, framing, and VRAM/dimension budgets.
+ * Returns `{ rigDir, ok, findings, metrics }`; each finding is
+ * `{ ruleId, severity: 'error'|'warning'|'note', partIds, message, measured?, expected?, remediation }`.
  */
 export function auditRigDirectory(rigDir, opts = {}) {
   const cfg = { ...DEFAULT_AUDIT_OPTIONS, ...opts };
   const rigDirAbs = path.resolve(rigDir);
   const rigJsonPath = path.join(rigDirAbs, 'rig.json');
 
-  const errors = [];
-  const warnings = [];
-  const notes = [];
+  const findings = [];
+  const add = (...args) => findings.push(makeFinding(...args));
+  const result = () => ({ rigDir, ok: !findings.some((f) => f.severity === 'error'), findings, metrics });
   const metrics = {
     canvasWidth: 0,
     canvasHeight: 0,
@@ -329,41 +360,54 @@ export function auditRigDirectory(rigDir, opts = {}) {
   };
 
   if (!fs.existsSync(rigJsonPath)) {
-    errors.push({
-      code: 'MISSING_RIG_JSON',
-      message: 'Missing rig.json in target directory',
-    });
-    return { ok: false, errors, warnings, notes, metrics };
+    add(
+      'MISSING_RIG_JSON',
+      'error',
+      [],
+      'Missing rig.json in target directory',
+      'Point the auditor at the directory that contains rig.json, or write rig.json there.'
+    );
+    return result();
   }
 
   let rig;
   try {
     rig = JSON.parse(fs.readFileSync(rigJsonPath, 'utf-8'));
   } catch (err) {
-    errors.push({
-      code: 'INVALID_RIG_JSON',
-      message: `Invalid JSON in rig.json: ${err.message}`,
-    });
-    return { ok: false, errors, warnings, notes, metrics };
+    add(
+      'INVALID_RIG_JSON',
+      'error',
+      [],
+      `Invalid JSON in rig.json: ${err.message}`,
+      'Fix the JSON syntax error at the reported position so rig.json parses.'
+    );
+    return result();
   }
 
   const schema = rig.schema === 2 ? 2 : 1;
   const canvasWidth = Number(rig.canvasWidth);
   const canvasHeight = Number(rig.canvasHeight);
   if (!Number.isFinite(canvasWidth) || canvasWidth <= 0 || !Number.isFinite(canvasHeight) || canvasHeight <= 0) {
-    errors.push({
-      code: 'INVALID_CANVAS_DIMENSIONS',
-      message: `Invalid canvas dimensions in rig.json (${rig.canvasWidth}x${rig.canvasHeight})`,
-    });
-    return { ok: false, errors, warnings, notes, metrics };
+    add(
+      'INVALID_CANVAS_DIMENSIONS',
+      'error',
+      [],
+      `Invalid canvas dimensions in rig.json (${rig.canvasWidth}x${rig.canvasHeight})`,
+      'Set canvasWidth and canvasHeight in rig.json to the positive pixel size of the source canvas.',
+      { canvasWidth: rig.canvasWidth ?? null, canvasHeight: rig.canvasHeight ?? null }
+    );
+    return result();
   }
 
   if (!Array.isArray(rig.parts)) {
-    errors.push({
-      code: 'INVALID_RIG_PARTS',
-      message: 'rig.json is missing a parts array',
-    });
-    return { ok: false, errors, warnings, notes, metrics };
+    add(
+      'INVALID_RIG_PARTS',
+      'error',
+      [],
+      'rig.json is missing a parts array',
+      'Add a "parts" array to rig.json with one entry per layer.'
+    );
+    return result();
   }
 
   metrics.canvasWidth = canvasWidth;
@@ -377,13 +421,16 @@ export function auditRigDirectory(rigDir, opts = {}) {
     const eyeYRatio = ((eyeLY + eyeRY) * 0.5) / canvasHeight;
     metrics.eyeYRatio = Number(eyeYRatio.toFixed(4));
     if (eyeYRatio < cfg.eyeYMinRatio || eyeYRatio > cfg.eyeYMaxRatio) {
-      warnings.push({
-        code: 'EYE_FRAMING_OUT_OF_RANGE',
-        message:
-          `Eye vertical framing ratio ${eyeYRatio.toFixed(3)} is outside [${cfg.eyeYMinRatio.toFixed(2)}, ${cfg.eyeYMaxRatio.toFixed(2)}] ` +
+      add(
+        'EYE_FRAMING_OUT_OF_RANGE',
+        'warning',
+        [],
+        `Eye vertical framing ratio ${eyeYRatio.toFixed(3)} is outside [${cfg.eyeYMinRatio.toFixed(2)}, ${cfg.eyeYMaxRatio.toFixed(2)}] ` +
           '(may clip head or sink behind mobile drawer)',
-        details: { eyeYRatio: metrics.eyeYRatio, min: cfg.eyeYMinRatio, max: cfg.eyeYMaxRatio },
-      });
+        'Pad or crop the canvas vertically so the eye centers land inside the expected ratio of canvasHeight, then shift every bounds, pivot, and center by the same offset.',
+        { eyeYRatio: metrics.eyeYRatio },
+        { eyeYRatio: { min: cfg.eyeYMinRatio, max: cfg.eyeYMaxRatio } }
+      );
     }
   }
 
@@ -401,11 +448,13 @@ export function auditRigDirectory(rigDir, opts = {}) {
 
     // Semantic checks on metadata (independent of texture format)
     if (partId.includes('teeth_upper') && typeof part.clipBy === 'string' && part.clipBy.includes('mouth_cavity')) {
-      warnings.push({
-        code: 'TEETH_UPPER_CLIPPED',
-        partId,
-        message: `Part "${partId}" is clipped by "${part.clipBy}"; overhanging upper teeth tips will get clipped`,
-      });
+      add(
+        'TEETH_UPPER_CLIPPED',
+        'warning',
+        [partId],
+        `Part "${partId}" is clipped by "${part.clipBy}"; overhanging upper teeth tips will get clipped`,
+        `Remove "clipBy" from "${partId}" so the tooth tips can overhang the mouth cavity.`
+      );
     }
 
     if (
@@ -414,26 +463,32 @@ export function auditRigDirectory(rigDir, opts = {}) {
       !/(?:^|[_-])hat(?:[_-]|\d|$)/.test(partId) &&
       !part.attach
     ) {
-      warnings.push({
-        code: 'PROP_HAT_SUBSTRING',
-        partId,
-        message: `Prop "${partId}" contains non-word-boundary "hat" substring (matches PROP_HEAD in partRole.ts); rename or set explicit "attach"`,
-      });
+      add(
+        'PROP_HAT_SUBSTRING',
+        'warning',
+        [partId],
+        `Prop "${partId}" contains non-word-boundary "hat" substring (matches PROP_HEAD in partRole.ts); rename or set explicit "attach"`,
+        `Rename "${partId}" so "hat" is not a substring of another word, or set an explicit "attach" on the part.`
+      );
     }
 
     if (partId.startsWith('pendant_') && part.grip === undefined && part.attach === undefined) {
-      errors.push({
-        code: 'PENDANT_WITHOUT_GRIP',
-        partId,
-        message:
-          `Part "${partId}" uses the pendant_* prefix without a grip, so it loads as a regular part instead of a hanging pendant; ` +
-          'add "grip": { "part": "<target part id>", "at": [x, y] } with the hinge point in canvas px, or rename the part',
-      });
+      add(
+        'PENDANT_WITHOUT_GRIP',
+        'error',
+        [partId],
+        `Part "${partId}" uses the pendant_* prefix without a grip, so it loads as a regular part instead of a hanging pendant`,
+        `Add "grip": { "part": "<target part id>", "at": [x, y] } to "${partId}" with the hinge point in canvas px, or rename the part without the pendant_ prefix.`
+      );
     }
 
     if (partId.startsWith('cat_ear') && part.glowOverlay !== true && part.ledGlow !== false) {
-      notes.push(
-        `Part "${partId}" will trigger procedural cat-ear LED glow unless ledGlow: false or a head_fin_* ID is used.`
+      add(
+        'CAT_EAR_LED_GLOW',
+        'note',
+        [partId],
+        `Part "${partId}" will trigger procedural cat-ear LED glow unless ledGlow: false or a head_fin_* ID is used.`,
+        `Set "ledGlow": false on "${partId}" if the LED glow is not wanted.`
       );
     }
 
@@ -443,19 +498,25 @@ export function auditRigDirectory(rigDir, opts = {}) {
       continue;
     }
     if (resolved.kind === 'invalid' || resolved.kind === 'unsafe') {
-      errors.push({
-        code: 'INVALID_PART_SRC',
-        partId,
-        message: `Invalid or unsafe part src on "${partId}": ${String(part.src)}`,
-      });
+      add(
+        'INVALID_PART_SRC',
+        'error',
+        [partId],
+        `Invalid or unsafe part src on "${partId}": ${String(part.src)}`,
+        `Set "src" on "${partId}" to a relative path inside the rig directory such as ./parts/${partId}.png, without "..", backslashes, or an absolute path.`,
+        { src: part.src ?? null }
+      );
       continue;
     }
     if (resolved.kind === 'missing') {
-      errors.push({
-        code: 'MISSING_PART_FILE',
-        partId,
-        message: `Missing texture file for part "${partId}": ${resolved.cleanSrc}`,
-      });
+      add(
+        'MISSING_PART_FILE',
+        'error',
+        [partId],
+        `Missing texture file for part "${partId}": ${resolved.cleanSrc}`,
+        `Write the texture for "${partId}" to ${resolved.cleanSrc} or point "src" at an existing file under parts/.`,
+        { src: resolved.cleanSrc }
+      );
       continue;
     }
 
@@ -465,7 +526,14 @@ export function auditRigDirectory(rigDir, opts = {}) {
     }
 
     if (resolved.ext !== '.png') {
-      notes.push(`Skipped pixel inspection for non-PNG part "${partId}" (${resolved.ext || 'no extension'}).`);
+      add(
+        'NON_PNG_SKIPPED',
+        'note',
+        [partId],
+        `Skipped pixel inspection for non-PNG part "${partId}" (${resolved.ext || 'no extension'}).`,
+        `Export "${partId}" as .png or .webp so the loader and the pixel checks accept it.`,
+        { ext: resolved.ext || null }
+      );
       continue;
     }
 
@@ -475,11 +543,13 @@ export function auditRigDirectory(rigDir, opts = {}) {
         png = PNG.sync.read(fs.readFileSync(resolved.filePath));
         decodedCache.set(resolved.filePath, png);
       } catch (err) {
-        errors.push({
-          code: 'CORRUPT_PNG',
-          partId,
-          message: `Failed to decode PNG for part "${partId}": ${err.message}`,
-        });
+        add(
+          'CORRUPT_PNG',
+          'error',
+          [partId],
+          `Failed to decode PNG for part "${partId}": ${err.message}`,
+          `Re-export the texture of "${partId}" as a valid RGBA PNG.`
+        );
         continue;
       }
     }
@@ -492,12 +562,15 @@ export function auditRigDirectory(rigDir, opts = {}) {
       if (partMaxDim > metrics.maxDim) metrics.maxDim = partMaxDim;
 
       if (png.width > cfg.maxPartDimHard || png.height > cfg.maxPartDimHard) {
-        errors.push({
-          code: 'PART_DIM_EXCEEDED',
-          partId,
-          message: `Part "${partId}" texture is ${png.width}x${png.height} (hard limit: ${cfg.maxPartDimHard}px)`,
-          details: { width: png.width, height: png.height, limit: cfg.maxPartDimHard },
-        });
+        add(
+          'PART_DIM_EXCEEDED',
+          'error',
+          [partId],
+          `Part "${partId}" texture is ${png.width}x${png.height} (hard limit: ${cfg.maxPartDimHard}px)`,
+          `Downscale the texture of "${partId}" so neither side exceeds ${cfg.maxPartDimHard}px and keep its "bounds" unchanged.`,
+          { width: png.width, height: png.height },
+          { width: { max: cfg.maxPartDimHard }, height: { max: cfg.maxPartDimHard } }
+        );
       }
 
       rawVramMipBytes += (png.width * png.height * 4 * 4) / 3;
@@ -507,33 +580,37 @@ export function auditRigDirectory(rigDir, opts = {}) {
     const dust = inspectAlphaDust(png, cfg.dustThreshold);
     const hasDenseDust = dust.dustCount >= cfg.dustPixelWarn && dust.dustRatio >= cfg.dustRatioWarn;
     if ((dust.dustCount > 0 && !dust.hasClean) || dust.inflatePx >= cfg.dustInflateWarnPx || hasDenseDust) {
-      warnings.push({
-        code: 'ALPHA_DUST',
-        partId,
-        message:
-          `Part "${partId}" has ${dust.dustCount} stray alpha-dust pixel(s) (${(dust.dustRatio * 100).toFixed(1)}%, alpha 1..${cfg.dustThreshold})` +
+      add(
+        'ALPHA_DUST',
+        'warning',
+        [partId],
+        `Part "${partId}" has ${dust.dustCount} stray alpha-dust pixel(s) (${(dust.dustRatio * 100).toFixed(1)}%, alpha 1..${cfg.dustThreshold})` +
           (dust.inflatePx > 0 ? ` inflating bounds by ${dust.inflatePx}px` : ''),
-        details: {
+        `Re-register "${partId}" with registerPart({ ..., cleanDust: true }) (or zero every pixel with alpha 1..${cfg.dustThreshold}) and re-crop to the remaining opaque pixels.`,
+        {
           dustCount: dust.dustCount,
           dustRatio: Number(dust.dustRatio.toFixed(4)),
           inflatePx: dust.inflatePx,
-          threshold: cfg.dustThreshold,
+          dustAlphaMax: cfg.dustThreshold,
         },
-      });
+        { dustCount: 0, inflatePx: 0 }
+      );
     }
 
     // Sclera interior pinhole check
     if (/(?:^|_)sclera(?:$|_)/i.test(partId)) {
       const pinholeCount = countEnclosedScleraPinholes(png, cfg.scleraAlphaThreshold);
       if (pinholeCount > 0) {
-        warnings.push({
-          code: 'SCLERA_PINHOLE',
-          partId,
-          message:
-            `Sclera part "${partId}" has ${pinholeCount} enclosed interior transparent pixel(s) ` +
+        add(
+          'SCLERA_PINHOLE',
+          'warning',
+          [partId],
+          `Sclera part "${partId}" has ${pinholeCount} enclosed interior transparent pixel(s) ` +
             `(alpha < ${cfg.scleraAlphaThreshold}) that can punch holes through clipBy iris/highlight layers`,
-          details: { pinholeCount, threshold: cfg.scleraAlphaThreshold },
-        });
+          `Fill the enclosed transparent pixels of "${partId}" with opaque sclera color (alpha >= ${cfg.scleraAlphaThreshold}).`,
+          { pinholeCount, alphaMin: cfg.scleraAlphaThreshold },
+          { pinholeCount: 0 }
+        );
       }
     }
 
@@ -574,21 +651,34 @@ export function auditRigDirectory(rigDir, opts = {}) {
 
       const overlap = measureGridOverlap(a.proj, b.proj);
       if (!overlap) continue;
-      if (overlap.overlapRatio >= cfg.overlapWarn && overlap.meanRgbDiff < cfg.rgbDiffMax) {
-        warnings.push({
-          code: 'DUPLICATE_OVERLAP_PAIR',
-          pair: [a.part.id, b.part.id],
-          message:
-            `High-overlap similar layer pair "${a.part.id}" <-> "${b.part.id}": ` +
-            `${(overlap.overlapRatio * 100).toFixed(1)}% overlap, mean RGB diff ${overlap.meanRgbDiff.toFixed(1)} ` +
-            '(possible unseparated duplicate causing ghosting during sway)',
-          details: {
+      if (
+        overlap.overlapRatio >= cfg.overlapWarn &&
+        overlap.meanRgbDiff < cfg.rgbDiffMax &&
+        (overlap.lumCorr === null || overlap.lumCorr >= cfg.lumCorrWarn)
+      ) {
+        const zA = Number(a.part.zIndex) || 0;
+        const zB = Number(b.part.zIndex) || 0;
+        const lower = zA <= zB ? a.part.id : b.part.id;
+        const upper = lower === a.part.id ? b.part.id : a.part.id;
+        const corrText = overlap.lumCorr === null ? 'n/a (flat fill)' : overlap.lumCorr.toFixed(2);
+        add(
+          'DUPLICATE_OVERLAP_PAIR',
+          'warning',
+          [a.part.id, b.part.id],
+          `High-overlap similar layer pair "${a.part.id}" <-> "${b.part.id}": ` +
+            `${(overlap.overlapRatio * 100).toFixed(1)}% overlap, mean RGB diff ${overlap.meanRgbDiff.toFixed(1)}, ` +
+            `luminance correlation ${corrText} (possible unseparated duplicate causing ghosting during sway)`,
+          `Erase the pixels copied from "${upper}" out of "${lower}" and inpaint that region with "${lower}"'s own texture, or delete one part if both are the same element.`,
+          {
             overlapRatio: Number(overlap.overlapRatio.toFixed(4)),
+            largeOverlapRatio: Number(overlap.largeOverlapRatio.toFixed(4)),
             meanRgbDiff: Number(overlap.meanRgbDiff.toFixed(2)),
+            lumCorr: overlap.lumCorr === null ? null : Number(overlap.lumCorr.toFixed(4)),
             intersection: overlap.intersection,
             minArea: overlap.minArea,
           },
-        });
+          { lumCorr: { max: cfg.lumCorrWarn }, overlapRatio: { max: cfg.overlapWarn } }
+        );
       }
     }
   }
@@ -596,26 +686,28 @@ export function auditRigDirectory(rigDir, opts = {}) {
   // Pack VRAM budget check
   metrics.vramMipBytes = Math.round(rawVramMipBytes);
   if (metrics.vramMipBytes > cfg.packVramHardBytes) {
-    errors.push({
-      code: 'PACK_VRAM_HARD',
-      message: `Estimated mipmapped VRAM ${formatMiB(metrics.vramMipBytes)} exceeds hard limit ${formatMiB(cfg.packVramHardBytes)}`,
-      details: { vramMipBytes: metrics.vramMipBytes, limit: cfg.packVramHardBytes },
-    });
+    add(
+      'PACK_VRAM_HARD',
+      'error',
+      [],
+      `Estimated mipmapped VRAM ${formatMiB(metrics.vramMipBytes)} exceeds hard limit ${formatMiB(cfg.packVramHardBytes)}`,
+      `Downscale the largest part textures or crop their transparent margins until estimated VRAM is under ${formatMiB(cfg.packVramHardBytes)}.`,
+      { vramMipBytes: metrics.vramMipBytes },
+      { vramMipBytes: { max: cfg.packVramHardBytes } }
+    );
   } else if (metrics.vramMipBytes > cfg.packVramWarnBytes) {
-    warnings.push({
-      code: 'PACK_VRAM_WARN',
-      message: `Estimated mipmapped VRAM ${formatMiB(metrics.vramMipBytes)} exceeds advisory threshold ${formatMiB(cfg.packVramWarnBytes)}`,
-      details: { vramMipBytes: metrics.vramMipBytes, threshold: cfg.packVramWarnBytes },
-    });
+    add(
+      'PACK_VRAM_WARN',
+      'warning',
+      [],
+      `Estimated mipmapped VRAM ${formatMiB(metrics.vramMipBytes)} exceeds advisory threshold ${formatMiB(cfg.packVramWarnBytes)}`,
+      `Downscale the largest part textures or crop their transparent margins until estimated VRAM is under ${formatMiB(cfg.packVramWarnBytes)}.`,
+      { vramMipBytes: metrics.vramMipBytes },
+      { vramMipBytes: { max: cfg.packVramWarnBytes } }
+    );
   }
 
-  return {
-    ok: errors.length === 0,
-    errors,
-    warnings,
-    notes,
-    metrics,
-  };
+  return result();
 }
 
 function parseCliArgs(argv) {
@@ -672,20 +764,21 @@ function runCli() {
       `maxDim ${metrics.maxDim}px, VRAM(mip) ${formatMiB(metrics.vramMipBytes)}, ` +
       `eyeYRatio ${metrics.eyeYRatio ?? 'n/a'}.`
   );
-  for (const note of result.notes) {
-    console.log(`NOTE: ${note}`);
-  }
-  for (const w of result.warnings) {
-    console.warn(`WARN [${w.code}]: ${w.message}`);
-  }
-  for (const e of result.errors) {
-    console.error(`FAIL [${e.code}]: ${e.message}`);
+  const counts = { error: 0, warning: 0, note: 0 };
+  const label = { error: 'FAIL', warning: 'WARN', note: 'NOTE' };
+  const stream = { error: console.error, warning: console.warn, note: console.log };
+  for (const severity of ['note', 'warning', 'error']) {
+    for (const f of result.findings) {
+      if (f.severity !== severity) continue;
+      counts[severity]++;
+      stream[severity](`${label[severity]} [${f.ruleId}]: ${f.message}\n  fix: ${f.remediation}`);
+    }
   }
   if (!result.ok) {
-    console.error(`Layer audit FAILED (${result.errors.length} error(s), ${result.warnings.length} warning(s)).`);
+    console.error(`Layer audit FAILED (${counts.error} error(s), ${counts.warning} warning(s)).`);
     process.exit(1);
   }
-  console.log(`PASS: Layer audit passed (0 errors, ${result.warnings.length} warning(s), ${result.notes.length} note(s)).`);
+  console.log(`PASS: Layer audit passed (0 errors, ${counts.warning} warning(s), ${counts.note} note(s)).`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

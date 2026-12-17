@@ -359,8 +359,7 @@ test('auditRigDirectory returns 0 errors and 0 warnings on a clean synthetic rig
     makeCleanSyntheticRigFixture(dir);
     const result = auditRigDirectory(dir);
     assert.equal(result.ok, true);
-    assert.deepEqual(result.errors, []);
-    assert.deepEqual(result.warnings, []);
+    assert.deepEqual(result.findings, []);
     assert.equal(result.metrics.webpPartCount, 1);
     assert.equal(result.metrics.pngPartCount, 5);
   } finally {
@@ -523,7 +522,7 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
     const result = auditRigDirectory(dir);
     assert.equal(result.ok, true);
 
-    const warnCodes = new Set(result.warnings.map((w) => w.code));
+    const warnCodes = new Set(result.findings.filter((f) => f.severity === 'warning').map((f) => f.ruleId));
     assert.ok(warnCodes.has('DUPLICATE_OVERLAP_PAIR'), 'expected DUPLICATE_OVERLAP_PAIR warning');
     assert.ok(warnCodes.has('ALPHA_DUST'), 'expected ALPHA_DUST warning');
     assert.ok(warnCodes.has('SCLERA_PINHOLE'), 'expected SCLERA_PINHOLE warning');
@@ -531,13 +530,13 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
     assert.ok(warnCodes.has('PROP_HAT_SUBSTRING'), 'expected PROP_HAT_SUBSTRING warning');
     assert.ok(warnCodes.has('EYE_FRAMING_OUT_OF_RANGE'), 'expected EYE_FRAMING_OUT_OF_RANGE warning');
 
-    const pinhole = result.warnings.find((w) => w.code === 'SCLERA_PINHOLE');
-    assert.equal(pinhole.details.pinholeCount, 9);
+    const pinhole = result.findings.find((f) => f.ruleId === 'SCLERA_PINHOLE');
+    assert.equal(pinhole.measured.pinholeCount, 9);
+    assert.deepEqual(pinhole.partIds, ['eye_L_sclera']);
 
-    assert.ok(
-      result.notes.some((n) => n.includes('cat_ear_L') && n.includes('ledGlow')),
-      'expected cat_ear_L procedural glow note'
-    );
+    const glow = result.findings.find((f) => f.ruleId === 'CAT_EAR_LED_GLOW');
+    assert.equal(glow.severity, 'note');
+    assert.deepEqual(glow.partIds, ['cat_ear_L']);
 
     // CLI --json & --overlap-warn smoke test (CWD-independent path)
     const auditCliPath = fileURLToPath(new URL('../scripts/rigkit/audit-layers.mjs', import.meta.url));
@@ -548,19 +547,237 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
     );
     const cliReport = JSON.parse(stdout);
     assert.equal(cliReport.ok, true);
-    assert.ok(cliReport.warnings.some((w) => w.code === 'DUPLICATE_OVERLAP_PAIR'));
+    assert.ok(cliReport.findings.some((f) => f.ruleId === 'DUPLICATE_OVERLAP_PAIR'));
 
     // Dimension hard limit and VRAM budget hard/warn thresholds
     const budgetFail = auditRigDirectory(dir, { maxPartDimHard: 60, packVramHardBytes: 1024 });
     assert.equal(budgetFail.ok, false);
-    const errCodes = new Set(budgetFail.errors.map((e) => e.code));
+    const errCodes = new Set(budgetFail.findings.filter((f) => f.severity === 'error').map((f) => f.ruleId));
     assert.ok(errCodes.has('PART_DIM_EXCEEDED'));
     assert.ok(errCodes.has('PACK_VRAM_HARD'));
 
     const budgetWarn = auditRigDirectory(dir, { packVramWarnBytes: 1024, packVramHardBytes: 1024 * 1024 * 64 });
     assert.equal(budgetWarn.ok, true);
-    assert.ok(budgetWarn.warnings.some((w) => w.code === 'PACK_VRAM_WARN'));
+    assert.ok(budgetWarn.findings.some((f) => f.ruleId === 'PACK_VRAM_WARN' && f.severity === 'warning'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function writeOverlapPairRig(dir, sideTexture, bangsTexture) {
+  const side = { x: 60, y: 60, w: 120, h: 160 };
+  const bangs = { x: 70, y: 70, w: 120, h: 160 };
+  const paint = (bounds, texture) =>
+    makePng(bounds.w, bounds.h, (x, y) => {
+      const l = texture(bounds.x + x, bounds.y + y);
+      return [l, Math.round(l * 0.8), Math.round(l * 0.6), 255];
+    });
+  const part = (id, zIndex, bounds) => ({
+    id,
+    name: id,
+    nameZh: id,
+    group: 'hair',
+    zIndex,
+    pivot: [bounds.x + bounds.w / 2, bounds.y],
+    meshCols: 4,
+    meshRows: 4,
+    src: `./parts/${id}.png`,
+    bounds,
+  });
+  writeSyntheticRig(
+    dir,
+    {
+      schema: 2,
+      modelName: 'Overlap Pair',
+      version: '1.0.0',
+      canvasWidth: 256,
+      canvasHeight: 320,
+      headPivot: [128, 100],
+      neckPivot: [128, 120],
+      eyeLCenter: [148, 80],
+      eyeRCenter: [108, 80],
+      mouthCenter: [128, 108],
+      parts: [part('hair_side_R', 1, side), part('hair_bangs', 2, bangs)],
+    },
+    { 'hair_side_R.png': paint(side, sideTexture), 'hair_bangs.png': paint(bangs, bangsTexture) }
+  );
+}
+
+const strandTexture = (x, y) => Math.round(128 + 30 * Math.sin(x * 0.7) * Math.cos(y * 0.4));
+const otherTexture = (x, y) => Math.round(128 + 30 * Math.sin(y * 0.9 + 1.3) * Math.cos(x * 0.23));
+
+test('auditRigDirectory reports a pixel-copied ghost layer as DUPLICATE_OVERLAP_PAIR', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-audit-ghost-'));
+  try {
+    writeOverlapPairRig(dir, strandTexture, strandTexture);
+    const result = auditRigDirectory(dir);
+    const dup = result.findings.filter((f) => f.ruleId === 'DUPLICATE_OVERLAP_PAIR');
+    assert.equal(dup.length, 1);
+    assert.equal(dup[0].severity, 'warning');
+    assert.deepEqual(dup[0].partIds, ['hair_side_R', 'hair_bangs']);
+    assert.ok(dup[0].measured.lumCorr > 0.99, `lumCorr ${dup[0].measured.lumCorr}`);
+    assert.ok(dup[0].measured.overlapRatio >= dup[0].expected.overlapRatio.max);
+    assert.ok(dup[0].measured.largeOverlapRatio > 0 && dup[0].measured.largeOverlapRatio <= 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('auditRigDirectory does not report an underlayer with its own texture as DUPLICATE_OVERLAP_PAIR', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-audit-underlayer-'));
+  try {
+    writeOverlapPairRig(dir, otherTexture, strandTexture);
+    const result = auditRigDirectory(dir);
+    assert.deepEqual(
+      result.findings.filter((f) => f.ruleId === 'DUPLICATE_OVERLAP_PAIR'),
+      []
+    );
+
+    // The pair passes the overlap and colour gates; only the luminance correlation clears it.
+    const ungated = auditRigDirectory(dir, { lumCorrWarn: -1 });
+    const dup = ungated.findings.find((f) => f.ruleId === 'DUPLICATE_OVERLAP_PAIR');
+    assert.ok(dup, 'expected the pair to report with the correlation gate disabled');
+    assert.ok(Math.abs(dup.measured.lumCorr) < 0.2, `lumCorr ${dup.measured.lumCorr}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const FINDING_KEYS = new Set(['ruleId', 'severity', 'partIds', 'message', 'measured', 'expected', 'remediation']);
+
+function assertReportShape(report) {
+  assert.deepEqual(Object.keys(report).sort(), ['findings', 'metrics', 'ok', 'rigDir']);
+  assert.equal(typeof report.rigDir, 'string');
+  assert.equal(report.ok, !report.findings.some((f) => f.severity === 'error'));
+  for (const f of report.findings) {
+    for (const key of Object.keys(f)) assert.ok(FINDING_KEYS.has(key), `${f.ruleId}: unexpected key ${key}`);
+    assert.match(f.ruleId, /^[A-Z][A-Z0-9_]+$/);
+    assert.ok(['error', 'warning', 'note'].includes(f.severity), `${f.ruleId}: severity ${f.severity}`);
+    assert.ok(Array.isArray(f.partIds) && f.partIds.every((id) => typeof id === 'string'), `${f.ruleId}: partIds`);
+    assert.ok(typeof f.message === 'string' && f.message.length > 0, `${f.ruleId}: message`);
+    assert.ok(typeof f.remediation === 'string' && f.remediation.length > 0, `${f.ruleId}: remediation`);
+    for (const key of ['measured', 'expected']) {
+      if (key in f) assert.ok(f[key] && typeof f[key] === 'object' && !Array.isArray(f[key]), `${f.ruleId}: ${key}`);
+    }
+  }
+}
+
+test('every audit finding uses one JSON shape with a severity and remediation per rule', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-audit-shape-'));
+  try {
+    const reports = [];
+    const mk = (name) => {
+      const d = path.join(root, name);
+      fs.mkdirSync(d, { recursive: true });
+      return d;
+    };
+
+    reports.push(auditRigDirectory(mk('no-rig')));
+    const badJson = mk('bad-json');
+    fs.writeFileSync(path.join(badJson, 'rig.json'), '{');
+    reports.push(auditRigDirectory(badJson));
+    const badCanvas = mk('bad-canvas');
+    fs.writeFileSync(path.join(badCanvas, 'rig.json'), JSON.stringify({ canvasWidth: 0, canvasHeight: 10, parts: [] }));
+    reports.push(auditRigDirectory(badCanvas));
+    const noParts = mk('no-parts');
+    fs.writeFileSync(path.join(noParts, 'rig.json'), JSON.stringify({ canvasWidth: 10, canvasHeight: 10 }));
+    reports.push(auditRigDirectory(noParts));
+
+    const broken = mk('broken-parts');
+    const solid = makePng(8, 8, () => [200, 200, 200, 255]);
+    const at = (x) => ({ x, y: 200, w: 8, h: 8 });
+    writeSyntheticRig(
+      broken,
+      {
+        schema: 2,
+        canvasWidth: 256,
+        canvasHeight: 320,
+        eyeLCenter: [148, 80],
+        eyeRCenter: [108, 80],
+        parts: [
+          { id: 'unsafe_src', group: 'body', src: '../escape.png', bounds: at(0) },
+          { id: 'missing_src', group: 'body', src: './parts/nope.png', bounds: at(20) },
+          { id: 'corrupt_png', group: 'body', src: './parts/corrupt_png.png', bounds: at(40) },
+          { id: 'gif_part', group: 'body', src: './parts/gif_part.gif', bounds: at(60) },
+          { id: 'pendant_loose', group: 'accessory', src: './parts/solid.png', bounds: at(80) },
+        ],
+      },
+      {
+        'corrupt_png.png': Buffer.from('not a png'),
+        'gif_part.gif': Buffer.from('GIF89a'),
+        'solid.png': solid,
+      }
+    );
+    reports.push(auditRigDirectory(broken));
+
+    const ghost = mk('ghost');
+    writeOverlapPairRig(ghost, strandTexture, strandTexture);
+    reports.push(auditRigDirectory(ghost, { maxPartDimHard: 60, packVramHardBytes: 1024 }));
+    reports.push(auditRigDirectory(ghost, { packVramWarnBytes: 1024 }));
+
+    const auditCliPath = fileURLToPath(new URL('../scripts/rigkit/audit-layers.mjs', import.meta.url));
+    const issues = mk('issues');
+    const dusty = makePng(48, 48, (x, y) => {
+      if (x === 0 && y === 0) return [180, 180, 180, 4];
+      return x >= 12 && x < 36 && y >= 12 && y < 36 ? [100, 160, 200, 255] : [0, 0, 0, 0];
+    });
+    const pinholeSclera = makePng(40, 28, (x, y) => {
+      if (x >= 18 && x <= 20 && y >= 12 && y <= 14) return [0, 0, 0, 0];
+      const dx = (x - 20) / 16;
+      const dy = (y - 14) / 10;
+      return dx * dx + dy * dy <= 1 ? [252, 252, 255, 255] : [0, 0, 0, 0];
+    });
+    writeSyntheticRig(
+      issues,
+      {
+        schema: 2,
+        canvasWidth: 256,
+        canvasHeight: 320,
+        eyeLCenter: [148, 20],
+        eyeRCenter: [108, 20],
+        parts: [
+          { id: 'hair_dusty', group: 'hair', src: './parts/dusty.png', bounds: { x: 10, y: 10, w: 48, h: 48 } },
+          { id: 'eye_L_sclera', group: 'face', src: './parts/sclera.png', bounds: { x: 128, y: 72, w: 40, h: 28 } },
+          { id: 'mouth_teeth_upper', group: 'face', clipBy: 'mouth_cavity', src: './parts/solid.png', bounds: at(100) },
+          { id: 'prop_chat', group: 'accessory', src: './parts/solid.png', bounds: at(120) },
+          { id: 'cat_ear_L', group: 'accessory', src: './parts/solid.png', bounds: at(140) },
+        ],
+      },
+      { 'dusty.png': dusty, 'sclera.png': pinholeSclera, 'solid.png': solid }
+    );
+    const cliReport = JSON.parse(execFileSync(process.execPath, [auditCliPath, issues, '--json'], { encoding: 'utf-8' }));
+    reports.push(cliReport);
+
+    const seen = new Map();
+    for (const report of reports) {
+      assertReportShape(report);
+      for (const f of report.findings) seen.set(f.ruleId, f.severity);
+    }
+    assert.deepEqual(Object.fromEntries([...seen].sort()), {
+      ALPHA_DUST: 'warning',
+      CAT_EAR_LED_GLOW: 'note',
+      CORRUPT_PNG: 'error',
+      DUPLICATE_OVERLAP_PAIR: 'warning',
+      EYE_FRAMING_OUT_OF_RANGE: 'warning',
+      INVALID_CANVAS_DIMENSIONS: 'error',
+      INVALID_PART_SRC: 'error',
+      INVALID_RIG_JSON: 'error',
+      INVALID_RIG_PARTS: 'error',
+      MISSING_PART_FILE: 'error',
+      MISSING_RIG_JSON: 'error',
+      NON_PNG_SKIPPED: 'note',
+      PACK_VRAM_HARD: 'error',
+      PACK_VRAM_WARN: 'warning',
+      PART_DIM_EXCEEDED: 'error',
+      PENDANT_WITHOUT_GRIP: 'error',
+      PROP_HAT_SUBSTRING: 'warning',
+      SCLERA_PINHOLE: 'warning',
+      TEETH_UPPER_CLIPPED: 'warning',
+    });
+
+    const text = execFileSync(process.execPath, [auditCliPath, issues], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] });
+    assert.match(text, /PASS: Layer audit passed \(0 errors, 5 warning\(s\), 1 note\(s\)\)/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
