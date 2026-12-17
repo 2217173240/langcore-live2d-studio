@@ -48,6 +48,7 @@ import {
   collectMissingEffectCovers,
   createSarPointerState,
   effectCoverKey,
+  mountSarDialog,
   resetSarPointerState,
   resolveSarKeyAction,
   runSarVideoExport,
@@ -144,6 +145,7 @@ function armPose(n: number, st: Pose, motion: number): [number, number] {
 
 export interface SarCardStageProps {
   onClose: () => void;
+  onModalChange: (open: boolean) => void;
   /** Library item (card, face or effect) to put on the card once it has loaded. */
   openItemId?: string;
   /** Read-only items from packages loaded with ?pkg= (langcore.json `sarCards`). */
@@ -156,18 +158,14 @@ const NO_REMOTE: readonly SarItem[] = [];
 
 export const SarCardStage = memo(function SarCardStage({
   onClose,
+  onModalChange,
   openItemId,
   remoteItems = NO_REMOTE,
   head9AxisEnabled = true,
 }: SarCardStageProps) {
   const { locale } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
-    node.focus({ preventScroll: true });
-    return () => node.close();
-  }, []);
+  useEffect(() => mountSarDialog(dialog.current!, onModalChange), [onModalChange]);
   const copy = SAR_CARD_COPY[locale];
   const ws = SAR_WORKSHOP_COPY[locale];
   const [cfg, setCfg] = useState<Cfg>(DEFAULTS);

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { headDirections, stepHead } from '../src/components/headDirections.ts';
 import { createLiveParamStore, LIVE_PARAM_EPS } from '../src/engine/liveParamStore.ts';
+import { mountSarDialog } from '../src/sarCard/sarCardInteraction.ts';
 import { createDefaultParams } from '../src/types/live2d.ts';
 
 test('live snapshots isolate mutable frames and notify only changed controls', () => {
@@ -62,4 +63,32 @@ test('head pad publishes exact stops and departures once, even within epsilon', 
       assert.deepEqual(seen, [stop, stop + delta, stop], `${id} at ${stop}°`);
     }
   }
+});
+
+test('head pad accepts repeated keys during SAR loading and refreshes on close', () => {
+  const store = createLiveParamStore(createDefaultParams());
+  let x = 0;
+  const read = () => { x = store.get('ParamAngleX'); };
+  let unsubscribe = store.subscribe('ParamAngleX', read);
+  const right = () => store.patch(stepHead('ArrowRight', x, 0));
+  for (let i = 0; i < 4; i++) right();
+  assert.equal(x, 2);
+
+  const dialog = {
+    showModal() { this.open = true; },
+    focus() {},
+    close() { this.open = false; },
+  };
+  const close = mountSarDialog(dialog, open => {
+    assert.equal(open, dialog.open);
+    if (open) return unsubscribe();
+    read();
+    unsubscribe = store.subscribe('ParamAngleX', read);
+  });
+  store.patch({ ParamAngleX: 7 });
+  assert.equal(x, 2);
+  close();
+  right();
+  assert.equal(x, 7.5);
+  unsubscribe();
 });

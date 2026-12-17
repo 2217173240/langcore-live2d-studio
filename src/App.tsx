@@ -647,6 +647,8 @@ export function App() {
   const [miniStageBusy, setMiniStageBusy] = useState(false);
   const [holoCardOpen, setHoloCardOpen] = useState<boolean>(() => initialQueryRef.current.holoCard);
   const [sarCardOpen, setSarCardOpen] = useState(false);
+  // The inspector is still interactive while the SAR module is downloading.
+  const [sarModalOpen, setSarModalOpen] = useState(false);
   const [sarCardItem, setSarCardItem] = useState<string | undefined>(undefined);
   const [holoCardSettings, setHoloCardSettings] = useState<HoloCardSettings>(() =>
     readCardSettings(initialQueryRef.current.holoCard ? new URLSearchParams(window.location.search) : undefined)
@@ -5476,7 +5478,7 @@ export function App() {
                 head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
                 onToggleHead9Axis={handleToggleHead9Axis}
                 paramStore={liveParamStoreRef.current}
-                paramsActive={!desktopChromeOff}
+                paramsActive={!desktopChromeOff && !sarModalOpen}
                 onChangeParam={handleChangeParam}
                 onChangeHead={trackingMode === 'manual' ? handleChangeHead : undefined}
                 onResetParamGroup={handleResetParamGroup}
@@ -5555,7 +5557,7 @@ export function App() {
           videoRef={videoRef}
           overlayCanvasRef={overlayCanvasRef}
           paramStore={liveParamStoreRef.current}
-          paramsActive={!mobileChromeOff}
+          paramsActive={!mobileChromeOff && !sarModalOpen}
           onChangeParam={handleChangeParam}
           onChangeHead={trackingMode === 'manual' ? handleChangeHead : undefined}
           onResetParams={handleResetParams}
@@ -5660,6 +5662,7 @@ export function App() {
               remoteItems={sarRemoteItems}
               head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
               onClose={handleCloseSarCard}
+              onModalChange={setSarModalOpen}
             />
           </Suspense>
         )}
