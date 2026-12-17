@@ -16,6 +16,16 @@ const SHAPES = {
   quiet: { floor: -98, peaks: [[700, 14, 300]] },
 };
 
+// Recorded on one V8 build. Math.pow/exp/log may differ in the last bits across V8 versions,
+// so compare within a few ulps instead of exact bits.
+function assertClose(actual, expected, msg) {
+  assert.equal(actual.length, expected.length, msg);
+  for (let i = 0; i < expected.length; i++) {
+    const tol = 1e-12 * Math.max(1, Math.abs(expected[i]));
+    assert.ok(Math.abs(actual[i] - expected[i]) <= tol, `${msg} [${i}]: ${actual[i]} vs ${expected[i]}`);
+  }
+}
+
 function makeSpectrum(bins, sampleRate, shape, seed) {
   let s = seed >>> 0;
   const rnd = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -175,7 +185,7 @@ test('extractLiveFormantCuesInto reproduces recorded cues at 512 and 1024 bins a
     Object.assign(out, { sibilance: NaN, formBias: NaN, roundBias: NaN, confidence: NaN });
     const result = extractLiveFormantCuesInto(out, spectrum, Number(sampleRate));
     assert.equal(result, out, key);
-    assert.deepEqual([out.sibilance, out.formBias, out.roundBias, out.confidence], expected, key);
+    assertClose([out.sibilance, out.formBias, out.roundBias, out.confidence], expected, key);
   }
   for (const [freqDb, sampleRate] of [[new Float32Array(0), 48000], [makeSpectrum(512, 48000, 'a', 1), 0]]) {
     Object.assign(out, { sibilance: 1, formBias: 1, roundBias: 1, confidence: 1 });
@@ -200,11 +210,7 @@ test('getMouthStateInto reproduces the recorded mic frame sequence through a sin
     options.smoothing = 0.35;
     options.sensitivity = 1.2;
     assert.equal(analyzer.getMouthStateInto(out, options), out);
-    assert.deepEqual(
-      [out.open, out.form, out.funnel, out.pucker, out.activity],
-      BASE_MIC_FRAMES[mic.frame],
-      `frame ${mic.frame}`
-    );
+    assertClose([out.open, out.form, out.funnel, out.pucker, out.activity], BASE_MIC_FRAMES[mic.frame], `frame ${mic.frame}`);
   }
   analyzer.stop();
 });
