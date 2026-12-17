@@ -64,11 +64,13 @@ export interface CharacterAvatarConfig {
 export type PropAttachAnchor =
   | 'head'
   | 'head_float'
-  | 'hand'
   | 'hand_R'
   | 'hand_L'
   | 'shoulder_R'
   | 'shoulder_L';
+
+/** Rig parts may also follow whichever hand holds them; pack props always name a side. */
+export type PartAttachAnchor = PropAttachAnchor | 'hand';
 
 export interface CharacterPropSpec {
   readonly id: string;

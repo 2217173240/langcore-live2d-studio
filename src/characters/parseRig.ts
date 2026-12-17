@@ -2,7 +2,7 @@ import type { Live2DPartMeta, PartRect } from '../types/live2d';
 import type {
   CharacterId,
   ParsedRigManifest,
-  PropAttachAnchor,
+  PartAttachAnchor,
   RigBustConfig,
   RigCapabilities,
 } from './types';
@@ -57,7 +57,7 @@ function toCanvasPixels(pair: [number, number], width: number, height: number): 
 }
 
 const VALID_GROUPS = new Set<Live2DPartMeta['group']>(['hair', 'head', 'face', 'accessory', 'body']);
-const VALID_PART_ATTACH = new Set<PropAttachAnchor>([
+const VALID_PART_ATTACH = new Set<PartAttachAnchor>([
   'head',
   'head_float',
   'hand',
@@ -890,7 +890,7 @@ export function parseRigManifest(
         classifyPartRole({
           id,
           group: groupRaw,
-          attach: typeof entry.attach === 'string' ? (entry.attach as PropAttachAnchor) : undefined,
+          attach: typeof entry.attach === 'string' ? (entry.attach as PartAttachAnchor) : undefined,
           grip: { part, at },
         }).role === PartRole.PENDANT;
       if (part === id || (!isPendant && Math.hypot(at[0] - pivotPx[0], at[1] - pivotPx[1]) < 1e-3)) {
@@ -912,10 +912,10 @@ export function parseRigManifest(
       meta.physicsScale = physicsScale;
     }
     if (entry.attach !== undefined) {
-      if (typeof entry.attach !== 'string' || !VALID_PART_ATTACH.has(entry.attach as PropAttachAnchor)) {
+      if (typeof entry.attach !== 'string' || !VALID_PART_ATTACH.has(entry.attach as PartAttachAnchor)) {
         throw new Error(`Invalid attach "${String(entry.attach)}" on part "${id}"`);
       }
-      meta.attach = entry.attach as PropAttachAnchor;
+      meta.attach = entry.attach as PartAttachAnchor;
     }
     if (entry.overBangs !== undefined) {
       if (typeof entry.overBangs !== 'boolean') {
