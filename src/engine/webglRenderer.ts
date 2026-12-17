@@ -2975,16 +2975,10 @@ export class Live2DWebGLRenderer {
             sideSign * (breath * 5.5 + Math.abs(p.ParamHairBack2) * 8.0) * tipW * pScale;
           x += sway1 * midW + sway2 * tipW + outwardBreath;
           y -= Math.abs(sway2) * 0.14 * tipW;
-          const gravityCounterRoll = -this.fAzRad * 0.42 * tipW * pScale;
-          this.rotate2DInPlace(
-            x,
-            y,
-            twinRootX,
-            twinRootY,
-            -p.ParamHairBack1 * 0.11 * pScale + gravityCounterRoll
-          );
+          this.rotate2DInPlace(x, y, twinRootX, twinRootY, -p.ParamHairBack1 * 0.11 * pScale);
           const parallaxX = -0.34 + axParallax * sideSign * 0.08 + part.hashPhase * 0.03;
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, parallaxX, -0.22, 0.045);
+          this.relaxHairInPlace(by0);
           x = this.tmpX;
           y = this.tmpY;
           break;
