@@ -377,7 +377,7 @@ export class Live2DPhysicsEngine {
         dMult * 0.82,
         this.stageScratch
       );
-      out.ParamTailSway = Math.max(-1.2, Math.min(1.2, this.stageScratch[2]));
+      out.ParamTailSway = this.stageScratch[2];
 
       this.stepBust(dt, out, config, vx, vy, vbx, vbz, vpx, vpy, vpz, extGravX, extGravY, extImpX, extImpY);
     } else {

@@ -120,15 +120,38 @@ export interface PendulumNodeConfig {
   scale: number;        // output multiplier
 }
 
+// Strand limit, in output units (stage deflection * scale). Past STRAND_KNEE a strand meets its bend
+// limit: stiffness rises to k*(1+STRAND_LIMIT_STIFFNESS) and damping to the critical value for that
+// stiffness, like a strand pressed into the hair around it. The swing turns around without sticking
+// and without bouncing back off the limit. The output eases into STRAND_OUTPUT_LIMIT instead of being clipped.
+const STRAND_KNEE = 1.0;
+const STRAND_OUTPUT_LIMIT = 1.25;
+const STRAND_LIMIT_STIFFNESS = 20;
+// Fixed integration step: the chain advances in exact 1/480 s steps at every frame rate, carries the
+// remainder to the next frame, and outputs the state interpolated between its last two steps.
+const STRAND_SUBSTEP = 1 / 480;
+
+function strandOutput(y: number): number {
+  const ay = Math.abs(y);
+  if (ay <= STRAND_KNEE) return y;
+  const span = STRAND_OUTPUT_LIMIT - STRAND_KNEE;
+  const s = STRAND_KNEE + span * Math.tanh((ay - STRAND_KNEE) / span);
+  return y < 0 ? -s : s;
+}
+
 interface PendulumNodeState {
   angle: number;        // current normalized deflection (-1..1)
   vel: number;          // angular velocity
-  prevAngle: number;
+  prevAngle: number;    // deflection one fixed step before `angle`
 }
 
 export class MultiPendulumChain {
   private nodes: PendulumNodeState[];
   private configs: PendulumNodeConfig[];
+  // Time not yet integrated (in fixed steps, 0..1) and the inputs integrated over it.
+  private pending = 0;
+  private pendingTarget = 0;
+  private pendingImpulse = 0;
 
   constructor(configs: PendulumNodeConfig[]) {
     this.configs = configs;
@@ -136,6 +159,7 @@ export class MultiPendulumChain {
   }
 
   public reset(): void {
+    this.pending = this.pendingTarget = this.pendingImpulse = 0;
     for (const n of this.nodes) {
       n.angle = 0;
       n.vel = 0;
@@ -175,43 +199,60 @@ export class MultiPendulumChain {
     dampingMult = 1,
     out: Float32Array | number[]
   ): void {
-    let parentAccel = rootImpulse;
-    let parentAngle = targetAngle;
+    const frameSteps = dt / STRAND_SUBSTEP;
+    const total = this.pending + frameSteps;
+    const steps = Math.floor(total + 1e-9);
+    const h = STRAND_SUBSTEP;
 
-    for (let i = 0; i < this.nodes.length; i++) {
-      const cfg = this.configs[i];
-      const st = this.nodes[i];
-      st.prevAngle = st.angle;
+    for (let s = 0; s < steps; s++) {
+      // Each step sees the frame inputs averaged over its own fixed step, so a one-frame impulse
+      // delivers the same push whatever the frame rate.
+      const fresh = s === 0 ? 1 - this.pending : 1;
+      const target = s === 0 ? this.pendingTarget + targetAngle * fresh : targetAngle;
+      let parentAccel = s === 0 ? this.pendingImpulse + rootImpulse * fresh : rootImpulse;
+      let parentAngle = target;
 
-      // Coupled restoring force toward parent + inertial lag from parent acceleration
-      const k = (cfg.stiffness * stiffnessMult) / Math.max(0.35, cfg.length);
-      const c = cfg.damping * dampingMult;
-      const force = (parentAngle - st.angle) * k + parentAccel * cfg.reaction;
+      for (let i = 0; i < this.nodes.length; i++) {
+        const cfg = this.configs[i];
+        const st = this.nodes[i];
+        st.prevAngle = st.angle;
 
-      st.vel += force * dt;
-      st.vel *= Math.exp(-c * dt);
-      st.angle += st.vel * dt;
+        // Coupled restoring force toward parent + inertial lag from parent acceleration
+        const k = (cfg.stiffness * stiffnessMult) / Math.max(0.35, cfg.length);
+        const c = cfg.damping * dampingMult;
+        const limitK = k * STRAND_LIMIT_STIFFNESS;
+        const knee = STRAND_KNEE / cfg.scale;
+        const over = st.angle > knee ? st.angle - knee : st.angle < -knee ? st.angle + knee : 0;
+        st.vel += ((parentAngle - st.angle) * k + parentAccel * cfg.reaction - over * limitK) * h;
+        st.vel *= Math.exp(-(over === 0 ? c : Math.max(c, 2 * Math.sqrt(k + limitK))) * h);
+        st.angle += st.vel * h;
 
-      // Soft physical saturation clamp
-      if (st.angle > 1.35) {
-        st.angle = 1.35;
-        st.vel *= -0.2;
-      } else if (st.angle < -1.35) {
-        st.angle = -1.35;
-        st.vel *= -0.2;
+        // Pass cascading parent motion + lag down to child segment (i + 1)
+        const segVel = (st.angle - st.prevAngle) / h;
+        parentAccel = parentAccel * 0.45 + segVel * 0.95;
+        parentAngle = st.angle * 0.85 + target * 0.15;
       }
+    }
 
-      // Pass cascading parent motion + lag down to child segment (i + 1)
-      const segVel = (st.angle - st.prevAngle) / Math.max(0.001, dt);
-      parentAccel = parentAccel * 0.45 + segVel * 0.95;
-      parentAngle = st.angle * 0.85 + targetAngle * 0.15;
-
-      out[i] = Math.max(-1.25, Math.min(1.25, st.angle * cfg.scale));
+    if (steps > 0) {
+      this.pending = Math.max(0, total - steps);
+      this.pendingTarget = targetAngle * this.pending;
+      this.pendingImpulse = rootImpulse * this.pending;
+    } else {
+      this.pending = total;
+      this.pendingTarget += targetAngle * frameSteps;
+      this.pendingImpulse += rootImpulse * frameSteps;
+    }
+    for (let i = 0; i < this.nodes.length; i++) {
+      const st = this.nodes[i];
+      out[i] = strandOutput((st.prevAngle + (st.angle - st.prevAngle) * this.pending) * this.configs[i].scale);
     }
   }
 
   public getOutputs(): number[] {
-    return this.nodes.map((n, i) => Math.max(-1.25, Math.min(1.25, n.angle * this.configs[i].scale)));
+    return this.nodes.map((n, i) =>
+      strandOutput((n.prevAngle + (n.angle - n.prevAngle) * this.pending) * this.configs[i].scale)
+    );
   }
 }
 
