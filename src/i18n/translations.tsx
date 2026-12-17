@@ -190,6 +190,8 @@ export interface TranslationDict {
   smoothing: string;
   headGain: string;
   exprGain: string;
+  faceTrackingFpsCap: string;
+  faceTrackingFpsUnlimited: string;
   // iPhone VTS & OBS sync
   sourceWebcam: string;
   sourceIphoneVts: string;
@@ -573,6 +575,8 @@ const ZH_CN: TranslationDict = {
   smoothing: '平滑度',
   headGain: '头部增益',
   exprGain: '表情增益',
+  faceTrackingFpsCap: '面捕帧率上限',
+  faceTrackingFpsUnlimited: '不限',
   sourceWebcam: '摄像头',
   sourceIphoneVts: 'iPhone VTS',
   iphoneIpLabel: 'iPhone 局域网 IP',
@@ -1015,6 +1019,8 @@ const ZH_TW: TranslationDict = {
   smoothing: '平滑度',
   headGain: '頭部增益',
   exprGain: '表情增益',
+  faceTrackingFpsCap: '面捕幀率上限',
+  faceTrackingFpsUnlimited: '不限',
   sourceWebcam: '攝影機',
   sourceIphoneVts: 'iPhone VTS',
   iphoneIpLabel: 'iPhone 區域網路 IP',
@@ -1457,6 +1463,8 @@ const EN: TranslationDict = {
   smoothing: 'Smoothing',
   headGain: 'Head Gain',
   exprGain: 'Expr Gain',
+  faceTrackingFpsCap: 'Tracking FPS cap',
+  faceTrackingFpsUnlimited: 'No cap',
   sourceWebcam: 'Webcam',
   sourceIphoneVts: 'iPhone VTS',
   iphoneIpLabel: 'iPhone LAN IP',
@@ -1899,6 +1907,8 @@ const JA: TranslationDict = {
   smoothing: 'スムージング',
   headGain: '頭部ゲイン',
   exprGain: '表情ゲイン',
+  faceTrackingFpsCap: 'トラッキング上限',
+  faceTrackingFpsUnlimited: '無制限',
   sourceWebcam: 'カメラ',
   sourceIphoneVts: 'iPhone VTS',
   iphoneIpLabel: 'iPhone LAN IP',
@@ -2341,6 +2351,8 @@ const KO: TranslationDict = {
   smoothing: '부드러움',
   headGain: '머리 감도',
   exprGain: '표정 감도',
+  faceTrackingFpsCap: '트래킹 FPS 제한',
+  faceTrackingFpsUnlimited: '무제한',
   sourceWebcam: '웹캠',
   sourceIphoneVts: 'iPhone VTS',
   iphoneIpLabel: 'iPhone 로컬 IP',

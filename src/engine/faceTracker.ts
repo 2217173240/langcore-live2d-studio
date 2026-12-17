@@ -25,6 +25,8 @@ const MODEL_LOCAL = './mediapipe/face_landmarker.task';
 const DEFAULT_WEBCAM_DEPTH_Z = -40;
 export const AUDIO_LIPSYNC_RESUME_TIMEOUT_MS = 1_500;
 export const AUDIO_LIPSYNC_RESUME_RETRY_COOLDOWN_MS = 1_000;
+// Chromium pauses requestVideoFrameCallback in background tabs while the OBS ticker still steps.
+const VIDEO_FRAME_CALLBACK_STALE_MS = 500;
 
 function clamp(v: number, lo: number, hi: number): number {
   if (!Number.isFinite(v)) return lo <= 0 && hi >= 0 ? 0 : lo;
@@ -249,6 +251,13 @@ export class WebcamFaceTracker {
   private running = false;
   private sessionSeq = 0;
   private lastVideoTime = -1;
+  private lastPlaybackFrames = -1;
+  private observedPlaybackFrames = -1;
+  private videoFramePending = true;
+  private frameCallbackVideo: HTMLVideoElement | null = null;
+  private frameCallbackHandle = 0;
+  private lastVideoFrameCallbackMs = -Infinity;
+  private nextInferenceMs = -Infinity;
   private discardedThrough = -1;
   private pendingCalibration: {
     after: number;
@@ -292,6 +301,61 @@ export class WebcamFaceTracker {
   private latestLandmarks: Array<{ x: number; y: number; z: number }> = [];
   private hasPoseSample = false;
   private posZAutoSeeded = false;
+
+  private readonly onVideoFrame = (): void => {
+    const video = this.frameCallbackVideo;
+    if (!video) return;
+    this.videoFramePending = true;
+    this.lastVideoFrameCallbackMs = performance.now();
+    this.frameCallbackHandle = video.requestVideoFrameCallback(this.onVideoFrame);
+  };
+
+  private watchVideoFrames(video: HTMLVideoElement | null): void {
+    if (this.frameCallbackVideo === video) return;
+    const previous = this.frameCallbackVideo;
+    if (previous && typeof previous.cancelVideoFrameCallback === 'function') {
+      previous.cancelVideoFrameCallback(this.frameCallbackHandle);
+    }
+    this.frameCallbackVideo = null;
+    this.lastVideoFrameCallbackMs = -Infinity;
+    if (video && typeof video.requestVideoFrameCallback === 'function') {
+      this.frameCallbackVideo = video;
+      this.frameCallbackHandle = video.requestVideoFrameCallback(this.onVideoFrame);
+    }
+  }
+
+  private resetFrameGate(): void {
+    this.lastVideoTime = -1;
+    this.lastPlaybackFrames = -1;
+    this.videoFramePending = true;
+    this.nextInferenceMs = -Infinity;
+  }
+
+  /** Prefers requestVideoFrameCallback, then decoded-frame counts, then the playback clock. */
+  private hasNewVideoFrame(video: HTMLVideoElement, now: number): boolean {
+    this.observedPlaybackFrames = -1;
+    if (now - this.lastVideoFrameCallbackMs <= VIDEO_FRAME_CALLBACK_STALE_MS) {
+      return this.videoFramePending;
+    }
+    if (!this.frameCallbackVideo && typeof video.getVideoPlaybackQuality === 'function') {
+      const frames = video.getVideoPlaybackQuality().totalVideoFrames;
+      if (frames > 0) {
+        this.observedPlaybackFrames = frames;
+        return frames !== this.lastPlaybackFrames;
+      }
+    }
+    return video.currentTime !== this.lastVideoTime;
+  }
+
+  /** Accumulates the schedule so camera/display beat jitter cannot push the average above the cap. */
+  private isInferenceCapped(now: number, capHz: number): boolean {
+    if (!(capHz > 0)) return false;
+    const intervalMs = 1000 / capHz;
+    if (now < this.nextInferenceMs - intervalMs * 0.25) return true;
+    const scheduled = now - this.nextInferenceMs > intervalMs * 0.5 ? now : this.nextInferenceMs;
+    this.nextInferenceMs = scheduled + intervalMs;
+    return false;
+  }
 
   public async start(
     videoEl: HTMLVideoElement,
@@ -378,10 +442,11 @@ export class WebcamFaceTracker {
       if (this.video) this.video.srcObject = null;
       this.video = videoEl;
     }
+    this.watchVideoFrames(videoEl);
 
     const stream = this.stream;
     if (!stream || videoEl.srcObject === stream) return;
-    this.lastVideoTime = -1;
+    this.resetFrameGate();
     this.discardedThrough = -1;
     videoEl.srcObject = stream;
     try {
@@ -414,7 +479,8 @@ export class WebcamFaceTracker {
     this.sessionSeq++;
     this.running = false;
     this.pendingCalibration = null;
-    this.lastVideoTime = -1;
+    this.resetFrameGate();
+    this.watchVideoFrames(null);
     this.discardedThrough = -1;
     this.clearFrameHistory();
     this.lastRawPose.posZ = undefined;
@@ -472,7 +538,7 @@ export class WebcamFaceTracker {
       this.fpsTimestamp = performance.now();
     }
     if (!this.running || !this.video || !this.landmarker || !isVideoFrameReady(this.video)) {
-      this.lastVideoTime = -1;
+      this.resetFrameGate();
       this.latestLandmarks = [];
       this.lastTelemetry = null;
       this.smoothed = {};
@@ -483,7 +549,10 @@ export class WebcamFaceTracker {
     }
 
     const now = performance.now();
-    if (this.video.currentTime === this.lastVideoTime) {
+    if (
+      !this.hasNewVideoFrame(this.video, now) ||
+      this.isInferenceCapped(now, config.faceTrackingFpsCap)
+    ) {
       if (this.latestLandmarks.length === 0 || !this.lastTelemetry) {
         return {
           params: null,
@@ -503,6 +572,8 @@ export class WebcamFaceTracker {
     const dt = Math.min(Math.max((now - this.lastStepMs) / 1000, 0.004), 0.1);
     this.lastStepMs = now;
     this.lastVideoTime = this.video.currentTime;
+    this.lastPlaybackFrames = this.observedPlaybackFrames;
+    this.videoFramePending = false;
 
     const detectTimestampMs = computeMonotonicVideoTimestampMs(now, this.lastDetectTimestampMs);
     this.lastDetectTimestampMs = detectTimestampMs;

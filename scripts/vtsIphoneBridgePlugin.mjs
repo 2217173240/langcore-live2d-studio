@@ -13,6 +13,7 @@ const NUMERIC_TRACKING_CONFIG_KEYS = [
   'headSensitivity',
   'eyeSensitivity',
   'mouthSensitivity',
+  'faceTrackingFpsCap',
 ];
 
 function isPlainObject(value) {

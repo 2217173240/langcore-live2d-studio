@@ -986,7 +986,8 @@ export function PetApp() {
           working.ParamEyeBallX = Math.sin(tSec * 1.35) * 0.7;
           working.ParamEyeBallY = Math.sin(tSec * 0.85) * 0.32;
           const talkGate = Math.max(0, Math.sin(tSec * 0.85));
-          const syllable = Math.max(0, Math.sin(tSec * 5.2) * 0.5 + 0.5) * talkGate;
+          // 5 Hz: conversational syllable rate (~4-5 per second); 5.2 rad/s was only 0.83 Hz.
+          const syllable = Math.max(0, Math.sin(tSec * Math.PI * 10) * 0.5 + 0.5) * talkGate;
           working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, syllable * 0.68);
           working.ParamMouthFunnel = Math.max(
             working.ParamMouthFunnel,
