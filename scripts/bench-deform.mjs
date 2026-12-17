@@ -53,7 +53,8 @@ async function syntheticRig() {
     fs.writeFileSync(path.join(dir, 'parts', `${p.id}.png`), PNG.sync.write(png));
   }
   const rig = { schema: 2, modelName: 'synthetic', version: '1.0.0', canvasWidth: 864, canvasHeight: 1152, headPivot: [432, 346],
-    neckPivot: [432, 369], eyeLCenter: [454, 302], eyeRCenter: [411, 302], mouthCenter: [434, 332], parts };
+    neckPivot: [432, 369], eyeLCenter: [454, 302], eyeRCenter: [411, 302], mouthCenter: [434, 332],
+    bust: { left: [457.8, 439.35], right: [406.2, 439.35], radius: [24.51, 22.5492], amount: 0.6 }, parts };
   const rigFile = path.join(dir, 'rig.json');
   fs.writeFileSync(rigFile, JSON.stringify(rig));
   return { id: 'synthetic', rigFile, render: null };

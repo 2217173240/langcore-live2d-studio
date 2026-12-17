@@ -79,77 +79,41 @@ function fnv1aHash(str: string): string {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
-/** Torso layers that can host a chest region (the parts the bust field deforms). */
-export function isBustTorsoPartId(id: string): boolean {
-  return (
-    id === 'body_inner' ||
-    id.startsWith('body_') ||
-    id.startsWith('jacket_torso') ||
-    id.startsWith('bodice_')
-  );
-}
-
 /**
  * Resolves the chest region for the local bust mesh-deformation field.
  *
- * Explicit `bust` blocks in rig.json win. They follow the same unit convention as the pivots:
+ * Bust physics is explicit-only: omitting `bust` (or setting `false` / `null`) disables it.
+ * Explicit `bust` objects follow the same unit convention as the pivots:
  * schema 2 = canvas pixels; schema 1 = normalized (points by W/H, radius by W/H).
- * Without one, the region is estimated from the face landmarks (one "eye-to-neck" unit below
- * the neck, slightly wider than the eyes) at a conservative amount, so community rigs still
- * work. Rigs without any torso layer get null and the feature stays off.
- * `"bust": false` or `null` turns it off explicitly; any other non-object value throws.
+ * Any other non-object value throws.
  */
 export function resolveRigBust(
   raw: unknown,
   schema: 1 | 2,
   canvasWidth: number,
-  canvasHeight: number,
-  neckPivot: readonly [number, number],
-  eyeLCenter: readonly [number, number],
-  eyeRCenter: readonly [number, number],
-  parts: readonly Live2DPartMeta[]
+  canvasHeight: number
 ): RigBustConfig | null {
-  // Explicit opt-out; anything else that isn't an object is an authoring error, not "estimate".
-  if (raw === false || raw === null) return null;
-  if (raw !== undefined && !isRecord(raw)) {
+  if (raw === undefined || raw === false || raw === null) return null;
+  if (!isRecord(raw)) {
     throw new Error('Invalid "bust" in rig.json: expected an object, false, or null');
   }
-  if (!parts.some((p) => isBustTorsoPartId(p.id))) return null;
-
-  if (isRecord(raw)) {
-    const left = asPair(raw.left, 'bust.left');
-    const right = asPair(raw.right, 'bust.right');
-    const radius = asPair(raw.radius, 'bust.radius');
-    const normalized = schema === 1 && left[0] <= 1.5 && left[1] <= 1.5 && right[0] <= 1.5 && right[1] <= 1.5;
-    const sx = normalized ? canvasWidth : 1;
-    const sy = normalized ? canvasHeight : 1;
-    const rNorm = normalized && radius[0] <= 1.5 && radius[1] <= 1.5;
-    const amountRaw = raw.amount === undefined ? 1 : asNumber(raw.amount, 'bust.amount');
-    return {
-      left: [left[0] * sx, left[1] * sy],
-      right: [right[0] * sx, right[1] * sy],
-      radius: [
-        Math.max(4, radius[0] * (rNorm ? canvasWidth : 1)),
-        Math.max(4, radius[1] * (rNorm ? canvasHeight : 1)),
-      ],
-      amount: Math.max(0, Math.min(2, amountRaw)),
-      explicit: true,
-    };
-  }
-
-  const eyeY = (eyeLCenter[1] + eyeRCenter[1]) * 0.5;
-  const headUnit = Math.max(24, neckPivot[1] - eyeY);
-  const eyeHalf = Math.max(12, Math.abs(eyeLCenter[0] - eyeRCenter[0]) * 0.5);
-  const leftSign = eyeLCenter[0] >= eyeRCenter[0] ? 1 : -1;
-  const halfSep = eyeHalf * 1.2;
-  const cy = neckPivot[1] + headUnit * 1.05;
-  const rx = halfSep * 0.95;
+  const left = asPair(raw.left, 'bust.left');
+  const right = asPair(raw.right, 'bust.right');
+  const radius = asPair(raw.radius, 'bust.radius');
+  const normalized = schema === 1 && left[0] <= 1.5 && left[1] <= 1.5 && right[0] <= 1.5 && right[1] <= 1.5;
+  const sx = normalized ? canvasWidth : 1;
+  const sy = normalized ? canvasHeight : 1;
+  const rNorm = normalized && radius[0] <= 1.5 && radius[1] <= 1.5;
+  const amountRaw = raw.amount === undefined ? 1 : asNumber(raw.amount, 'bust.amount');
   return {
-    left: [neckPivot[0] + leftSign * halfSep, cy],
-    right: [neckPivot[0] - leftSign * halfSep, cy],
-    radius: [rx, rx * 0.92],
-    amount: 0.6,
-    explicit: false,
+    left: [left[0] * sx, left[1] * sy],
+    right: [right[0] * sx, right[1] * sy],
+    radius: [
+      Math.max(4, radius[0] * (rNorm ? canvasWidth : 1)),
+      Math.max(4, radius[1] * (rNorm ? canvasHeight : 1)),
+    ],
+    amount: Math.max(0, Math.min(2, amountRaw)),
+    explicit: true,
   };
 }
 
@@ -1001,16 +965,7 @@ export function parseRigManifest(
 
   parts.sort((a, b) => a.zIndex - b.zIndex);
 
-  const bust = resolveRigBust(
-    raw.bust,
-    schema,
-    canvasWidth,
-    canvasHeight,
-    neckPivot,
-    eyeLCenter,
-    eyeRCenter,
-    parts
-  );
+  const bust = resolveRigBust(raw.bust, schema, canvasWidth, canvasHeight);
 
   const head9Axis = resolveRigHead9Axis(raw.head9Axis, parts, canvasWidth, canvasHeight);
   const physics = parseRigPhysics(raw.physics);
@@ -1027,8 +982,10 @@ export function parseRigManifest(
     ...(mouth ? [`:mp(${fingerprintMouthProfile(mouth)})`] : []),
     ...(mouthBlepClosed ? ['mouthBlepClosed:1'] : []),
     neckPivot.join(','),
-    ...(expressionAxes ? [eyeLCenter.join(','), eyeRCenter.join(','), mouthCenter.join(','),
-      String(expressionAxes.openMouth), String(expressionAxes.closedMouth)] : []),
+    eyeLCenter.join(','),
+    eyeRCenter.join(','),
+    mouthCenter.join(','),
+    ...(expressionAxes ? [String(expressionAxes.openMouth), String(expressionAxes.closedMouth)] : []),
     bust ? `${bust.left.join(',')}|${bust.right.join(',')}|${bust.radius.join(',')}|${bust.amount}` : 'nobust',
     fingerprintHead9Axis(head9Axis),
     ...(physics ? [`physics:${fingerprintRigPhysics(physics)}`] : []),
