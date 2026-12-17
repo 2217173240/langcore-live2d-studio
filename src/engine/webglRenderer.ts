@@ -105,6 +105,7 @@ import {
   projectBody6DofPoint,
   type Body6DofFrame,
 } from './body6Dof';
+import { blendPoutCoverage, mouthPoutCoverage } from './mouthJawDeform';
 import {
   computeFineMouthCavityDeltaY,
   computeFineMouthScaleY,
@@ -475,6 +476,10 @@ export class Live2DWebGLRenderer {
   private fLashBend = false;
   private fMouthLine = false;
   private fPoutBlend = 0;
+  private fPoutDrive = 0;
+  private fPoutOpenAlpha = 0;
+  private fPoutAngleX = 0;
+  private fPoutAngleY = 0;
   private fOpenAlpha = 0;
   private fClosedMouthAlpha = 1;
   private fMouthScaleX = 1;
@@ -1273,14 +1278,14 @@ export class Live2DWebGLRenderer {
           p.meta.visible = st.visible;
           if (st.visible) p.needsDeform = true;
           else this.lastParamsValid = false;
-          if (p.role === PartRole.MOUTH_TONGUE_OUT || p.role === PartRole.MOUTH_CAVITY) {
+          if (this.changesMouthFrame(p)) {
             this.lastParamsValid = false;
           }
         }
         if (p.meta.opacity !== st.opacity) {
           p.meta.opacity = st.opacity;
           p.needsDeform = true;
-          if (p.role === PartRole.MOUTH_TONGUE_OUT || p.role === PartRole.MOUTH_CAVITY) {
+          if (this.changesMouthFrame(p)) {
             this.lastParamsValid = false;
           }
         }
@@ -1295,6 +1300,21 @@ export class Live2DWebGLRenderer {
       }
     }
     this.hasVisibleAnimatedProp = anyAnimProp;
+  }
+
+  /** Parts whose visibility or opacity feeds the per-frame mouth scalars. */
+  private changesMouthFrame(p: LoadedPart): boolean {
+    if (
+      p.role === PartRole.MOUTH_TONGUE_OUT ||
+      p.role === PartRole.MOUTH_CAVITY ||
+      p.role === PartRole.MOUTH_POUT
+    ) {
+      return true;
+    }
+    for (let i = 0; i < this.mouthPoutParts.length; i++) {
+      if (this.mouthPoutParts[i].meta.clipBy === p.meta.id) return true;
+    }
+    return false;
   }
 
   private shouldDeformFrame(p: ParamValues): boolean {
@@ -1835,6 +1855,26 @@ export class Live2DWebGLRenderer {
   }
 
   /**
+   * Whether a pout's clip mask is drawn this frame, judged before any part is deformed. A mouth
+   * opening cannot clip the pout that replaces it; a generic mouth mask is checked with the
+   * pout-mode opening, the lower bound of the blended one.
+   */
+  private readonly canClipPout = (id: string): boolean => {
+    const mask = this.partMap.get(id);
+    if (!mask?.meta.visible) return false;
+    const { opacity, angleOpacity } = mask.meta;
+    const fade = angleOpacity
+      ? evaluateAngleOpacity(angleOpacity, this.fPoutAngleX, this.fPoutAngleY, this.fHead9AxisActive)
+      : 1;
+    if (mask.role === PartRole.MOUTH_GENERIC) {
+      return opacity * fade * Math.max(0.15, this.fPoutOpenAlpha) *
+        computeMouthPressOpacityScale(this.fMouthPress) > 0.01;
+    }
+    if (isExpressionMouthRole(mask.role)) return false;
+    return opacity * fade > 0.01;
+  };
+
+  /**
    * Computes all frame-constant FK pivots, expression scalars, and shared 4x4 Bezier warp grids
    * ONCE per frame instead of 117x per frame — zero closures, zero allocations.
    */
@@ -2011,21 +2051,22 @@ export class Live2DWebGLRenderer {
     this.fClosedFactorL = Math.max(this.fOpenL < 0.32 ? (0.32 - this.fOpenL) / 0.32 : 0, this.fSmileClosedL);
     this.fClosedFactorR = Math.max(this.fOpenR < 0.32 ? (0.32 - this.fOpenR) / 0.32 : 0, this.fSmileClosedR);
 
-    let hasVisibleMouthPout = false;
-    for (let i = 0; i < this.mouthPoutParts.length; i++) {
-      const mp = this.mouthPoutParts[i];
-      if (mp.meta.visible && mp.meta.opacity > 0.001) {
-        hasVisibleMouthPout = true;
-        break;
-      }
-    }
-
     // Continuous single-topology mouth mode (when no visible mouth_pout layer exists):
     // smoothly zip open from 0.03..0.14 with collapsed initial height instead of popping open at 0.10,
     // and keep fPoutBlend=0 so A/I/U/E/O all morph continuously on one single mesh with zero crossfade ghosting!
-    const openT = hasVisibleMouthPout
-      ? smoothstep01(0.10, 0.16, this.fMouthOpen)
-      : smoothstep01(0.03, 0.14, this.fMouthOpen);
+    // A partly drawn pout (opacity, angle fade, clip mask) mixes the two modes by its coverage.
+    const poutOpenT = smoothstep01(0.10, 0.16, this.fMouthOpen);
+    this.fPoutOpenAlpha = poutOpenT;
+    this.fPoutAngleX = p.ParamAngleX;
+    this.fPoutAngleY = p.ParamAngleY;
+    const coverage = mouthPoutCoverage(
+      this.mouthPoutParts,
+      p.ParamAngleX,
+      p.ParamAngleY,
+      this.fHead9AxisActive,
+      this.canClipPout
+    );
+    const openT = blendPoutCoverage(poutOpenT, smoothstep01(0.03, 0.14, this.fMouthOpen), coverage);
     this.fOpenAlpha = openT;
     const tongueClosedFade =
       this.fHasVisibleDedicatedTongueOut && !this.fAllowClosedBlep
@@ -2033,22 +2074,23 @@ export class Live2DWebGLRenderer {
         : 1;
     this.fClosedMouthAlpha = (1 - openT) * tongueClosedFade;
     const poutDriver = Math.max(this.fMouthPucker, this.fMouthFunnel);
-    this.fSingleTopoMouth = !hasVisibleMouthPout;
-    this.fSingleTopoRound = !hasVisibleMouthPout ? smoothstep01(0.22, 0.72, poutDriver) : 0;
-    this.fPoutBlend = hasVisibleMouthPout
+    this.fSingleTopoMouth = coverage < 1;
+    this.fSingleTopoRound = coverage < 1 ? smoothstep01(0.22, 0.72, poutDriver) * (1 - coverage) : 0;
+    this.fPoutDrive = coverage > 0
       ? smoothstep01(0.36, 0.50, poutDriver) * computeTonguePoutDamping(this.fMouthTongueOut)
       : 0;
+    this.fPoutBlend = coverage >= 1 ? this.fPoutDrive : this.fPoutDrive * coverage;
     this.fHasDrawnMouthCavity = hasDrawnMouthCavityPart(
       this.mouthCavityParts,
       this.fOpenAlpha,
       this.fPoutBlend
     );
     const effectiveMouthForm =
-      !hasVisibleMouthPout && this.fMouthForm < 0
+      this.fSingleTopoMouth && this.fMouthForm < 0
         ? this.fMouthForm * (1 - this.fSingleTopoRound * 0.78)
         : this.fMouthForm;
-    const funnelScaleX = hasVisibleMouthPout ? 0.32 : 0.08;
-    const puckerScaleX = hasVisibleMouthPout ? 0.38 : 0.28;
+    const funnelScaleX = blendPoutCoverage(0.32, 0.08, coverage);
+    const puckerScaleX = blendPoutCoverage(0.38, 0.28, coverage);
     this.fMouthScaleX =
       0.86 +
       effectiveMouthForm * 0.28 -
@@ -2066,11 +2108,15 @@ export class Live2DWebGLRenderer {
       this.fMouthUpperUp,
       this.fMouthLowerDown
     );
-    this.fMouthScaleY = hasVisibleMouthPout
+    this.fMouthScaleY = coverage >= 1
       ? rawScaleY
-      : rawScaleY *
-        (0.22 + 0.78 * smoothstep01(0.0, 0.24, this.fMouthOpen)) *
-        (1 - this.fMouthFunnel * 0.20);
+      : blendPoutCoverage(
+        rawScaleY,
+        rawScaleY *
+          (0.22 + 0.78 * smoothstep01(0.0, 0.24, this.fMouthOpen)) *
+          (1 - this.fMouthFunnel * 0.20),
+        coverage
+      );
     this.fMouthShiftX = this.fMouthX * 7.5;
     this.fTailTravelActive = Math.abs(p.ParamTailSway) > 0.002;
 
@@ -2300,7 +2346,7 @@ export class Live2DWebGLRenderer {
     if (role === PartRole.MOUTH_CLOSED) {
       opacity *= this.fClosedMouthAlpha;
     } else if (role === PartRole.MOUTH_POUT) {
-      opacity *= this.fOpenAlpha * this.fPoutBlend;
+      opacity *= this.fOpenAlpha * this.fPoutDrive;
     } else if (role === PartRole.MOUTH_CAVITY) {
       if (isCavityTonguePartId(part.meta.id)) {
         opacity = computeInnerTongueOpacity(
