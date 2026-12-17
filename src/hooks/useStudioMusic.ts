@@ -10,6 +10,7 @@ import {
   type BeatGrooveSettings,
 } from '../engine/musicBeatGroove';
 import { useI18n } from '../i18n/translations';
+import { validateMedia } from './validateMedia';
 
 const MUSIC_CONSENT_KEY = 'live2d-studio-bgm-consent';
 const BEAT_GROOVE_ENABLED_KEY = 'live2d-studio-music-beat-groove';
@@ -68,34 +69,6 @@ function writeBeatGrooveSettings(settings: BeatGrooveSettings): void {
 
 function formatTrackTitle(fileName: string): string {
   return fileName.replace(/\.[^.]+$/, '').trim() || fileName;
-}
-
-// Probe a candidate separately so bad files never replace working media.
-export function validateMedia(url: string, type: 'image' | 'audio'): Promise<boolean> {
-  return new Promise((resolve) => {
-    const media = type === 'image' ? new Image() : new Audio();
-    const timer = window.setTimeout(() => finish(false), 12_000);
-    function finish(valid: boolean) {
-      window.clearTimeout(timer);
-      media.onerror = null;
-      if (media instanceof HTMLAudioElement) {
-        media.oncanplay = null;
-        media.removeAttribute('src');
-        media.load();
-      } else {
-        media.onload = null;
-      }
-      resolve(valid);
-    }
-    media.onerror = () => finish(false);
-    if (media instanceof HTMLAudioElement) {
-      media.preload = 'auto';
-      media.oncanplay = () => finish(true);
-    } else {
-      media.onload = () => finish(media.naturalWidth > 0 && media.naturalHeight > 0);
-    }
-    media.src = url;
-  });
 }
 
 const defaultBgm = `${import.meta.env.BASE_URL}bgm/default.m4a`;

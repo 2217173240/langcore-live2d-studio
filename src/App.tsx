@@ -112,7 +112,8 @@ const LazyHoloCardStage = lazy(() =>
   import('./components/HoloCardStage').then((m) => ({ default: m.HoloCardStage }))
 );
 const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
-import { useStudioMusic, validateMedia } from './hooks/useStudioMusic';
+import { useStudioMusic } from './hooks/useStudioMusic';
+import { validateMedia } from './hooks/validateMedia';
 import {
   applyBeatGrooveToParams,
   resolveFaceTrackingActive,
