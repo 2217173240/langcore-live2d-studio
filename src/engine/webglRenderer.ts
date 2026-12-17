@@ -271,7 +271,18 @@ interface CachedRigEntry {
   gripParts: LoadedPart[];
   hasIndependentPupilsL: boolean;
   hasIndependentPupilsR: boolean;
+  lidEdgesL: LidEdges | null;
+  lidEdgesR: LidEdges | null;
   anchors: UnifiedRigAnchors;
+}
+
+/** An eye white's smoothed top and bottom alpha edges, per texture column (render.lashBend). */
+interface LidEdges {
+  part: LoadedPart;
+  top: Float32Array;
+  bot: Float32Array;
+  i0: number;
+  i1: number;
 }
 
 function getLoadedPartBaseZ(part: LoadedPart): number {
@@ -340,6 +351,8 @@ export class Live2DWebGLRenderer {
   private gripParts: LoadedPart[] = [];
   private allBangsParts: LoadedPart[] = [];
   private exactBangsPart: LoadedPart | null = null;
+  private lidEdgesL: LidEdges | null = null;
+  private lidEdgesR: LidEdges | null = null;
   private readonly frameBangsPlan: BangsPassPlan = createBangsPassPlan();
   private readonly frameTonguePlan: TonguePassPlan = createTonguePassPlan();
   private lashThroughParts: LoadedPart[] = [];
@@ -595,6 +608,8 @@ export class Live2DWebGLRenderer {
     this.gripParts = [];
     this.allBangsParts = [];
     this.exactBangsPart = null;
+    this.lidEdgesL = null;
+    this.lidEdgesR = null;
     this.lashThroughParts = [];
     this.browParts = [];
     this.head9AxisGroups = [];
@@ -784,6 +799,8 @@ export class Live2DWebGLRenderer {
     this.gripParts = entry.gripParts;
     this.allBangsParts = entry.allBangsParts;
     this.exactBangsPart = entry.exactBangsPart;
+    this.lidEdgesL = entry.lidEdgesL;
+    this.lidEdgesR = entry.lidEdgesR;
     this.lashThroughParts = entry.lashThroughParts;
     this.browParts = entry.browParts;
     this.head9AxisGroups = entry.head9AxisGroups;
@@ -1219,6 +1236,8 @@ export class Live2DWebGLRenderer {
       gripParts,
       hasIndependentPupilsL,
       hasIndependentPupilsR,
+      lidEdgesL: this.measureLidEdges(newPartMap.get('eye_L_sclera')),
+      lidEdgesR: this.measureLidEdges(newPartMap.get('eye_R_sclera')),
       anchors,
     };
 
@@ -1520,14 +1539,6 @@ export class Live2DWebGLRenderer {
     return b.y + ((c.ys[i0] * (1 - t) + c.ys[i0 + 1] * t) / part.alpha.h) * b.h;
   }
 
-  private lidCache: {
-    part: LoadedPart;
-    top: Float32Array;
-    bot: Float32Array;
-    i0: number;
-    i1: number;
-  }[] = [];
-
   /**
    * The open (MOUTH_CAVITY) or rounded (MOUTH_POUT) mouth's own shape change for a rest point,
    * before the head transform, into tmpX/tmpY. u and v default to the point's place in b.
@@ -1616,12 +1627,9 @@ export class Live2DWebGLRenderer {
 
   /**
    * Canvas y of an eye white's top (or bottom) edge at canvas x (rest pose), smoothed over a
-   * few pixels and held at its end values past the white's sides; NaN without the white's
-   * alpha.
+   * few pixels and held at its end values past the white's sides.
    */
-  private lidYAt(left: boolean, x: number, bottom = false): number {
-    const c = this.lidEdges(left);
-    if (!c) return NaN;
+  private lidYAt(c: LidEdges, x: number, bottom = false): number {
     const ys = bottom ? c.bot : c.top;
     const b = c.part.meta.bounds, n = ys.length;
     const f = Math.max(c.i0, Math.min(c.i1, ((x - b.x) / b.w) * n - 0.5));
@@ -1632,66 +1640,58 @@ export class Live2DWebGLRenderer {
   }
 
   /** How far canvas x lies past the sides of the eye white's drawn part (0 inside). */
-  private lidOutside(left: boolean, x: number): number {
-    const c = this.lidEdges(left);
-    if (!c) return 0;
+  private lidOutside(c: LidEdges, x: number): number {
     const b = c.part.meta.bounds, n = c.top.length;
     const xa = b.x + ((c.i0 + 0.5) / n) * b.w, xb = b.x + ((c.i1 + 0.5) / n) * b.w;
     return Math.max(0, xa - x, x - xb);
   }
 
-  private lidEdges(left: boolean) {
-    const part = this.partMap.get(left ? 'eye_L_sclera' : 'eye_R_sclera');
+  private measureLidEdges(part: LoadedPart | undefined): LidEdges | null {
     if (!part?.alpha) return null;
-    let c = this.lidCache.find((e) => e.part === part);
-    if (!c) {
-      const { w, h, data } = part.alpha;
-      const top = new Float32Array(w).fill(NaN);
-      const bot = new Float32Array(w).fill(NaN);
-      let i0 = -1, i1 = -1;
-      for (let i = 0; i < w; i++) {
-        // Where the column's alpha crosses one half, to a fraction of a pixel.
-        for (let j = 0; j < h; j++) {
-          const a1 = data[j * w + i];
-          if (a1 > 127) {
-            const a0 = j > 0 ? data[(j - 1) * w + i] : 0;
-            top[i] = j + 0.5 - (a1 - 127.5) / Math.max(1, a1 - a0);
-            if (i0 < 0) i0 = i;
-            i1 = i;
-            break;
-          }
-        }
-        for (let j = h - 1; j >= 0; j--) {
-          const a0 = data[j * w + i];
-          if (a0 > 127) {
-            const a1 = j + 1 < h ? data[(j + 1) * w + i] : 0;
-            bot[i] = j + 0.5 + (a0 - 127.5) / Math.max(1, a0 - a1);
-            break;
-          }
+    const { w, h, data } = part.alpha;
+    const top = new Float32Array(w).fill(NaN);
+    const bot = new Float32Array(w).fill(NaN);
+    let i0 = -1, i1 = -1;
+    for (let i = 0; i < w; i++) {
+      // Where the column's alpha crosses one half, to a fraction of a pixel.
+      for (let j = 0; j < h; j++) {
+        const a1 = data[j * w + i];
+        if (a1 > 127) {
+          const a0 = j > 0 ? data[(j - 1) * w + i] : 0;
+          top[i] = j + 0.5 - (a1 - 127.5) / Math.max(1, a1 - a0);
+          if (i0 < 0) i0 = i;
+          i1 = i;
+          break;
         }
       }
-      if (i0 < 0) return null;
-      // Box passes about 2.5 canvas px wide: the white's corners fall steeply, and a lash
-      // that follows every column there buckles.
-      const r = Math.max(1, Math.round((2.5 * w) / part.meta.bounds.w));
-      const smooth = (ys: Float32Array) => {
-        for (let i = i0 + 1; i <= i1; i++) if (ys[i] !== ys[i]) ys[i] = ys[i - 1];
-        for (let pass = 0; pass < 2; pass++) {
-          const sm = new Float32Array(ys);
-          for (let i = i0; i <= i1; i++) {
-            let sum = 0;
-            for (let k = -r; k <= r; k++) sum += ys[Math.max(i0, Math.min(i1, i + k))];
-            sm[i] = sum / (2 * r + 1);
-          }
-          ys.set(sm);
+      for (let j = h - 1; j >= 0; j--) {
+        const a0 = data[j * w + i];
+        if (a0 > 127) {
+          const a1 = j + 1 < h ? data[(j + 1) * w + i] : 0;
+          bot[i] = j + 0.5 + (a0 - 127.5) / Math.max(1, a0 - a1);
+          break;
         }
-      };
-      smooth(top);
-      smooth(bot);
-      c = { part, top, bot, i0, i1 };
-      this.lidCache = [...this.lidCache.filter((e) => this.parts.includes(e.part)), c];
+      }
     }
-    return c;
+    if (i0 < 0) return null;
+    // Box passes about 2.5 canvas px wide: the white's corners fall steeply, and a lash
+    // that follows every column there buckles.
+    const r = Math.max(1, Math.round((2.5 * w) / part.meta.bounds.w));
+    const smooth = (ys: Float32Array) => {
+      for (let i = i0 + 1; i <= i1; i++) if (ys[i] !== ys[i]) ys[i] = ys[i - 1];
+      for (let pass = 0; pass < 2; pass++) {
+        const sm = new Float32Array(ys);
+        for (let i = i0; i <= i1; i++) {
+          let sum = 0;
+          for (let k = -r; k <= r; k++) sum += ys[Math.max(i0, Math.min(i1, i + k))];
+          sm[i] = sum / (2 * r + 1);
+        }
+        ys.set(sm);
+      }
+    };
+    smooth(top);
+    smooth(bot);
+    return { part, top, bot, i0, i1 };
   }
 
   /** Localized smooth chin/jaw mesh pull below `jawMesh.pivotY` driven by mouth opening. */
@@ -2302,7 +2302,8 @@ export class Live2DWebGLRenderer {
     const eyeBallX = isLeftPart ? this.fEyeGazeLX : this.fEyeGazeRX;
     const eyeBallY = isLeftPart ? this.fEyeGazeLY : this.fEyeGazeRY;
     // With bent lashes a blink closes the eye by itself: only a smile swaps in the closed layer.
-    const lashBends = this.fLashBend && this.lidEdges(isLeftPart) !== null;
+    const lid = this.fLashBend ? (isLeftPart ? this.lidEdgesL : this.lidEdgesR) : null;
+    const lashBends = lid !== null;
     const eyeClosedF = lashBends
       ? (isLeftPart ? this.fSmileClosedL : this.fSmileClosedR)
       : (isLeftPart ? this.fClosedFactorL : this.fClosedFactorR);
@@ -3342,20 +3343,20 @@ export class Live2DWebGLRenderer {
           const smile = isLeftPart ? smileL : smileR;
           const closeAmt = Math.max(0, 1 - open);
           const wideAmt = Math.max(0, open - 1);
-          const lid0 = this.fLashBend ? this.lidYAt(isLeftPart, x) : NaN;
-          if (lid0 === lid0) {
+          const lid0 = lid ? this.lidYAt(lid, x) : NaN;
+          if (lid && lid0 === lid0) {
             // Ride the eye white's top edge as EYE_SCLERA squashes it, column by column, so
             // the lash's arc flattens into the shut lid; the band thins as it closes, and the
             // strands hanging below the lid shorten most.
-            const sc = this.partMap.get(isLeftPart ? 'eye_L_sclera' : 'eye_R_sclera')!.meta.bounds;
+            const sc = lid.part.meta.bounds;
             const eyeCy = sc.y + sc.h * 0.58;
             const lidScaleY = 0.05 + Math.max(0.04, open) * 0.95;
             // Past the white's corners the lid does not move: the wing stays as drawn.
-            const reach = Math.max(0, 1 - this.lidOutside(isLeftPart, x) / 10);
+            const reach = Math.max(0, 1 - this.lidOutside(lid, x) / 10);
             const c = Math.min(1, closeAmt) * reach;
             const thin = y < lid0 ? 1 - 0.4 * c : 1 - 0.62 * c;
             // Near shut, reach on down over what is left of the white, so none shows under it.
-            const whiteLeft = (this.lidYAt(isLeftPart, x, true) - lid0) * lidScaleY;
+            const whiteLeft = (this.lidYAt(lid, x, true) - lid0) * lidScaleY;
             const cover = whiteLeft * smoothstep01(0.6, 1, c);
             y = lid0 + ((lid0 - eyeCy) * (lidScaleY - 1) + cover) * reach + (y - lid0) * thin;
           } else {
@@ -3379,13 +3380,13 @@ export class Live2DWebGLRenderer {
         case PartRole.EYE_LASHES_LOWER: {
           const smile = isLeftPart ? smileL : smileR;
           const arch = evalBezierPath1D(u, 0.1, 1.0, 1.0, 0.1);
-          const bot0 = this.fLashBend ? this.lidYAt(isLeftPart, x, true) : NaN;
-          if (bot0 === bot0) {
+          const bot0 = lid ? this.lidYAt(lid, x, true) : NaN;
+          if (lid && bot0 === bot0) {
             // Move with the eye white's bottom edge exactly as EYE_SCLERA squashes and lifts
             // it, so no band of skin opens between the white and the lower lid when the eye
             // narrows or smiles.
             const open = isLeftPart ? openL : openR;
-            const sc = this.partMap.get(isLeftPart ? 'eye_L_sclera' : 'eye_R_sclera')!.meta.bounds;
+            const sc = lid.part.meta.bounds;
             const eyeCy = sc.y + sc.h * 0.58;
             const lidScaleY = 0.05 + Math.max(0.04, open) * 0.95;
             let dy = (bot0 - eyeCy) * (lidScaleY - 1);
@@ -3394,7 +3395,7 @@ export class Live2DWebGLRenderer {
               const us = Math.max(0, Math.min(1, (x - sc.x) / sc.w));
               dy -= smile * 4.2 * evalBezierPath1D(us, 0, 1.0, 1.0, 0) * ((vs - 0.5) / 0.5);
             }
-            const reach = Math.max(0, 1 - this.lidOutside(isLeftPart, x) / 10);
+            const reach = Math.max(0, 1 - this.lidOutside(lid, x) / 10);
             y += dy * reach - smile * 4.2 * arch * (1 - reach);
           } else {
             y -= smile * 4.2 * arch;
@@ -4453,6 +4454,8 @@ export class Live2DWebGLRenderer {
     this.gripParts = [];
     this.allBangsParts = [];
     this.exactBangsPart = null;
+    this.lidEdgesL = null;
+    this.lidEdgesR = null;
     this.lashThroughParts = [];
     this.browParts = [];
     this.head9AxisGroups = [];
