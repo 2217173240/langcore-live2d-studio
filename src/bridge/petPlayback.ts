@@ -35,3 +35,50 @@ export function buildPetExpressionTarget(
 ): ParamValues {
   return { ...(pending ?? current), ...params };
 }
+
+export const PET_REMOTE_FRAME_TTL_MS = 250;
+
+const PET_MOUTH_OVERRIDE_PARAM_IDS: readonly ParamId[] = [
+  'ParamMouthOpenY',
+  'ParamMouthForm',
+  'ParamMouthFunnel',
+  'ParamMouthPucker',
+  'ParamMouthTongueOut',
+  'ParamMouthPress',
+  'ParamMouthShrug',
+  'ParamMouthUpperUp',
+  'ParamMouthLowerDown',
+];
+
+export interface PetRemoteFrameLike {
+  ts: number;
+  mouthOnly?: boolean;
+  params: Partial<ParamValues>;
+}
+
+/**
+ * Apply a remote live frame from the Studio WebUI bridge when still within TTL.
+ * In `mouthOnly` mode, only numeric mouth channels overwrite `working`.
+ */
+export function applyPetRemoteLiveFrame(
+  working: ParamValues,
+  remote: PetRemoteFrameLike | null,
+  nowWallMs: number,
+  ttlMs = PET_REMOTE_FRAME_TTL_MS
+): boolean {
+  if (!remote || nowWallMs - remote.ts > ttlMs) {
+    return false;
+  }
+  if (remote.mouthOnly) {
+    for (let i = 0; i < PET_MOUTH_OVERRIDE_PARAM_IDS.length; i++) {
+      const id = PET_MOUTH_OVERRIDE_PARAM_IDS[i];
+      const val = remote.params[id];
+      if (typeof val === 'number') {
+        working[id] = val;
+      }
+    }
+  } else {
+    Object.assign(working, remote.params);
+  }
+  return true;
+}
