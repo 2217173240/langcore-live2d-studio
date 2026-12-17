@@ -58,12 +58,14 @@ export interface UnifiedRigAnchors {
   armLTopY: number;
   armLH: number;
   armLCenterX: number;
+  armLPScale: number;
   hasArmR: boolean;
   armRRootX: number;
   armRRootY: number;
   armRTopY: number;
   armRH: number;
   armRCenterX: number;
+  armRPScale: number;
   hasHeadFinL: boolean;
   headFinLRootX: number;
   headFinLRootY: number;
@@ -400,12 +402,14 @@ export function computeUnifiedAnchors(
     armLTopY: armL ? armL.meta.bounds.y : 0,
     armLH: armL ? Math.max(1, armL.meta.bounds.h) : 1,
     armLCenterX: armL ? armL.meta.bounds.x + armL.meta.bounds.w * 0.5 : 0,
+    armLPScale: armL?.meta.physicsScale ?? 1,
     hasArmR: Boolean(armR),
     armRRootX: armR ? armR.rootX : 0,
     armRRootY: armR ? armR.rootY : 0,
     armRTopY: armR ? armR.meta.bounds.y : 0,
     armRH: armR ? Math.max(1, armR.meta.bounds.h) : 1,
     armRCenterX: armR ? armR.meta.bounds.x + armR.meta.bounds.w * 0.5 : 0,
+    armRPScale: armR?.meta.physicsScale ?? 1,
     hasHeadFinL: Boolean(finL),
     headFinLRootX: finL ? finL.rootX : 0,
     headFinLRootY: finL ? finL.rootY : 0,
