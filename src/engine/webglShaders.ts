@@ -55,6 +55,7 @@ uniform vec2 u_noseAxis; // cos/sin of the eye line after head roll
 uniform vec2 u_faceEdge[24]; // front face outline (left, right) per row, span units
 uniform vec3 u_faceRows;     // top, bottom row, 1 when the outline is known
 uniform int u_mode; // 0 = normal, 1 = wireframe, 2 = stencil-mask, 3 = cast-shadow, 4 = clip mask, 5 = tongue-out fallback
+uniform vec3 u_wireColor;
 uniform sampler2D u_clipMask; // screen-sized coverage of the clipping part
 uniform int u_useClip;
 
@@ -62,7 +63,10 @@ out vec4 outColor;
 
 void main() {
   if (u_mode == 1) {
-    outColor = vec4(0.32, 0.78, 1.0, 0.44);
+    float alpha = texture(u_tex, v_uv).a;
+    if (alpha < 0.08) discard;
+    float wa = 0.44 * u_opacity;
+    outColor = vec4(u_wireColor * wa, wa);
     return;
   }
   if (u_mode == 5) {
