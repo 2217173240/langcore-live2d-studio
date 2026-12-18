@@ -244,7 +244,9 @@ import {
 } from './bridge/obsBridgeClient';
 import {
   UNAVAILABLE_OBS_STATUS,
+  bankMirrorImpulse,
   buildObsTransparentUrl,
+  resolveObsLocalPhysics,
   resolveObsViewLock,
   type ObsBridgeMessage,
   type ObsBridgeStatus,
@@ -407,6 +409,7 @@ function parseInitialQuery() {
     return {
       obsMode: false,
       obsLockView: false,
+      obsLocalPhysics: false,
       explicitWebcam: false,
       explicitDemo: false,
       charId: DEFAULT_CHARACTER_ID,
@@ -428,6 +431,7 @@ function parseInitialQuery() {
   const sp = new URLSearchParams(window.location.search);
   const obsMode = sp.get('obs') === '1' || sp.get('obs') === 'true';
   const obsLockView = resolveObsViewLock(window.location.search);
+  const obsLocalPhysics = obsMode && resolveObsLocalPhysics(window.location.search);
   const holoCard =
     !obsMode && (sp.get('card') === '1' || sp.get('card') === 'true' || sp.get('holo') === '1');
   const rawCharParam = sp.get('char');
@@ -458,6 +462,7 @@ function parseInitialQuery() {
   return {
     obsMode,
     obsLockView,
+    obsLocalPhysics,
     explicitWebcam,
     explicitDemo,
     charId,
@@ -616,6 +621,7 @@ export function App() {
   const [obsBridgeStatus, setObsBridgeStatus] = useState<ObsBridgeStatus>(UNAVAILABLE_OBS_STATUS);
   const [obsBridgeChecked, setObsBridgeChecked] = useState(false);
   const [obsLockView, setObsLockView] = useState<boolean>(false);
+  const [obsPauseRender, setObsPauseRender] = useState<boolean>(false);
   const [obsStudioConnected, setObsStudioConnected] = useState<boolean>(false);
   const [pipSupported] = useState<boolean>(() => isDocumentPipSupported());
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
@@ -810,6 +816,7 @@ export function App() {
   const obsIsPrimaryRef = useRef<boolean>(true);
   const obsStudioConnectedRef = useRef<boolean>(false);
   const obsRemoteFrameRef = useRef<ObsLiveFrame | null>(null);
+  const obsMirrorImpulseRef = useRef({ x: 0, y: 0 });
   const obsLastFrameAtRef = useRef<number>(0);
   const obsSyncedPartStatesRef = useRef<ObsPartStateMap | null>(null);
   const obsLastAppliedKeysRef = useRef<{
@@ -830,6 +837,13 @@ export function App() {
   const obsWasMirroringRef = useRef<boolean>(false);
   const obsActivePresetParamsRef = useRef<Partial<ParamValues> | null>(null);
   const obsLastSentFinalRef = useRef<number[] | null>(null);
+  const obsPhysicsResetSeqRef = useRef<number>(0);
+  // Resets physics here and tells OBS sources that step their own physics to do the same.
+  const resetStagePhysics = useCallback(() => {
+    physicsRef.current.reset();
+    obsPhysicsResetSeqRef.current = Date.now();
+    obsLastSentFinalRef.current = null;
+  }, [physicsRef]);
   const obsLastSentControlRef = useRef<number[] | null>(null);
   const obsStateSyncSeqRef = useRef<number>(0);
   const obsStateApplySeqRef = useRef<number>(0);
@@ -837,6 +851,7 @@ export function App() {
   const obsViewThrottleTimerRef = useRef<number | null>(null);
   const obsLastViewPushAtRef = useRef<number>(0);
   const obsLockViewRef = useRef<boolean>(false);
+  const obsPauseRenderRef = useRef<boolean>(false);
   const obsLockedViewRef = useRef<{ zoom: number; panX: number; panY: number } | null>(null);
   const agentDriverRef = useRef<AgentDriverEngine | null>(null);
 
@@ -1158,7 +1173,7 @@ export function App() {
     setPartStates(clonePartStates(snap.partStates));
     setPhysicsConfig({ ...snap.physicsConfig });
     rangeEditRef.current = null;
-    physicsRef.current.reset();
+    resetStagePhysics();
     pushSharedControl({
       expressionId: snap.activeExpressionId,
       basePartVisibility: extractBaseVisibility(snap.partStates),
@@ -1599,7 +1614,7 @@ export function App() {
           setManifest(data);
           setPartStates(initialParts);
           physicsRef.current.setChainTuning(data.physics?.chains);
-          physicsRef.current.reset();
+          resetStagePhysics();
           rangeEditRef.current = null;
           undoStackRef.current = [];
           redoStackRef.current = [];
@@ -2185,11 +2200,14 @@ export function App() {
     obsIsPrimaryRef,
     obsStudioConnectedRef,
     obsRemoteFrameRef,
+    obsMirrorImpulseRef,
     obsLastFrameAtRef,
     obsWasMirroringRef,
     obsActivePresetParamsRef,
     obsLastSentFinalRef,
+    obsPhysicsResetSeqRef,
     obsLastSentControlRef,
+    obsPauseRenderRef,
     obsSyncBackgroundTickerRef,
     drawLandmarksOverlay,
     syncDetectedBpm,
@@ -2632,7 +2650,7 @@ export function App() {
   const handleResetPhysics = useCallback(() => {
     pushHistory(extras.resetPhysics);
     setPhysicsConfig({ ...DEFAULT_PHYSICS_CONFIG });
-    physicsRef.current.reset();
+    resetStagePhysics();
     showToast(extras.toastPhysicsReset, { canUndo: true });
   }, [extras.resetPhysics, extras.toastPhysicsReset, physicsRef, pushHistory, showToast]);
 
@@ -2980,19 +2998,19 @@ export function App() {
       for (const def of defs) delete target[def.id];
       targetExprRef.current = Object.keys(target).length > 0 ? target : null;
     }
-    if (groupId === 'physics') physicsRef.current.reset();
+    if (groupId === 'physics') resetStagePhysics();
     const resetPatch: Partial<ParamValues> = {};
     for (const def of defs) resetPatch[def.id] = def.defaultValue;
     liveParamStoreRef.current.patch(resetPatch);
     showToast(t.toastParamsReset, { canUndo: true });
-  }, [capabilities, liveParamStoreRef, manualParamsRef, physicsRef, pushHistory, showToast, t.reset, t.toastParamsReset]);
+  }, [capabilities, liveParamStoreRef, manualParamsRef, pushHistory, resetStagePhysics, showToast, t.reset, t.toastParamsReset]);
 
   const handleResetParams = useCallback(() => {
     pushHistory(t.reset);
     const def = createDefaultParams();
     manualParamsRef.current = def;
     targetExprRef.current = null;
-    physicsRef.current.reset();
+    resetStagePhysics();
     exprPartOverridesRef.current = {};
     setExprPartOverrides({});
     setActiveExpressionId('default');
@@ -3417,6 +3435,25 @@ export function App() {
     setObsLockView(next);
   }, []);
 
+  const handleToggleObsPauseRender = useCallback(() => {
+    const next = !obsPauseRenderRef.current;
+    obsPauseRenderRef.current = next;
+    setObsPauseRender(next);
+  }, []);
+
+  // Mirrors the main-loop policy: the stage is frozen only while an OBS source receives frames.
+  const obsRenderPaused =
+    obsPauseRender &&
+    !isObsMode &&
+    obsBridgeStatus.available &&
+    obsBridgeStatus.obsCount > 0 &&
+    obsBridgeStatus.isPrimary !== false &&
+    !petStatus.open &&
+    !sarCardOpen &&
+    !miniStageOpen &&
+    !holoCardOpen &&
+    !mobileFeedback;
+
   const handleCopyObsUrl = useCallback(() => {
     const obsUrl = buildObsTransparentUrl({
       origin: window.location.origin,
@@ -3829,6 +3866,9 @@ export function App() {
             void applyObsSnapshotRef.current(msg.state);
           } else if (msg.type === 'frame:params') {
             obsRemoteFrameRef.current = msg.frame;
+            if (initialQueryRef.current.obsLocalPhysics) {
+              bankMirrorImpulse(obsMirrorImpulseRef.current, msg.frame);
+            }
             obsLastFrameAtRef.current = performance.now();
           }
         },
@@ -5001,6 +5041,8 @@ export function App() {
                 obsBridgeStatus={obsBridgeStatus}
                 obsLockView={obsLockView}
                 onToggleObsLockView={handleToggleObsLockView}
+                obsPauseRender={obsPauseRender}
+                onToggleObsPauseRender={handleToggleObsPauseRender}
               />
 
               <InspectorPanel
@@ -5153,10 +5195,32 @@ export function App() {
                 ? 0
                 : isSwitchingCharacter
                   ? 0.65
-                  : 1,
+                  : obsRenderPaused
+                    ? 0.35
+                    : 1,
             transform: isSwitchingCharacter ? 'scale(0.985)' : 'scale(1)',
           }}
         />
+
+        {obsRenderPaused && (
+          <button
+            type="button"
+            onClick={handleToggleObsPauseRender}
+            className="md3-interactive pointer-events-auto z-30 px-3 py-1.5 rounded-full text-[12px] font-medium cursor-pointer whitespace-nowrap"
+            style={{
+              position: 'fixed',
+              left: '50%',
+              top: 84,
+              transform: 'translateX(-50%)',
+              background: 'var(--md-sys-color-surface-container-high)',
+              color: 'var(--md-sys-color-on-surface)',
+              border: '1px solid var(--md-sys-color-outline-variant)',
+              boxShadow: 'var(--hig-shadow-md)',
+            }}
+          >
+            {t.obsRenderPausedBadge}
+          </button>
+        )}
 
         {transformFlashColor && (
           <div

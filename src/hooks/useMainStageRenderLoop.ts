@@ -40,7 +40,10 @@ import {
   decodeParamValues,
   encodeParamValues,
   paramsArrayChanged,
+  resolveMirrorExternalForce,
   resolveObsDriverTier,
+  shouldResetMirrorPhysics,
+  toMirrorPhysicsConfig,
   type ObsLiveFrame,
 } from '../types/obsBridge';
 import {
@@ -85,7 +88,11 @@ export interface UseMainStageRenderLoopOptions {
   beatGrooveRef: React.MutableRefObject<MusicBeatGrooveController>;
   liveParamStoreRef: React.MutableRefObject<LiveParamStore>;
   guestRuntimesRef: React.MutableRefObject<GuestRuntimeRegistry>;
-  initialQueryRef: React.MutableRefObject<{ explicitWebcam: boolean; explicitDemo: boolean }>;
+  initialQueryRef: React.MutableRefObject<{
+    explicitWebcam: boolean;
+    explicitDemo: boolean;
+    obsLocalPhysics: boolean;
+  }>;
   manualParamsRef: React.MutableRefObject<ParamValues>;
   targetExprRef: React.MutableRefObject<Partial<ParamValues> | null>;
   liveParamsRef: React.MutableRefObject<ParamValues>;
@@ -120,11 +127,14 @@ export interface UseMainStageRenderLoopOptions {
   obsIsPrimaryRef: React.MutableRefObject<boolean>;
   obsStudioConnectedRef: React.MutableRefObject<boolean>;
   obsRemoteFrameRef: React.MutableRefObject<ObsLiveFrame | null>;
+  obsMirrorImpulseRef: React.MutableRefObject<{ x: number; y: number }>;
   obsLastFrameAtRef: React.MutableRefObject<number>;
   obsWasMirroringRef: React.MutableRefObject<boolean>;
   obsActivePresetParamsRef: React.MutableRefObject<Partial<ParamValues> | null>;
   obsLastSentFinalRef: React.MutableRefObject<number[] | null>;
+  obsPhysicsResetSeqRef: React.MutableRefObject<number>;
   obsLastSentControlRef: React.MutableRefObject<number[] | null>;
+  obsPauseRenderRef: React.MutableRefObject<boolean>;
   obsSyncBackgroundTickerRef: React.MutableRefObject<(() => void) | null>;
   drawLandmarksOverlay: (
     landmarks: Array<{ x: number; y: number; z: number }>,
@@ -141,6 +151,12 @@ interface MainStageScratch {
   readonly obsEncodeFinalBuf: number[];
   readonly obsEncodeControlBuf: number[];
   obsLastSentAt: number;
+  mirrorStepAt: number;
+  mirrorPrevGapMs: number;
+  mirrorResetSeq: number;
+  readonly mirrorForce: PhysicsExternalForce;
+  mirrorConfigSource: PhysicsConfig | null;
+  mirrorConfig: PhysicsConfig | null;
   readonly mainScratchParams: ParamValues;
   readonly mainView: RenderOptions;
   readonly stageView: RenderOptions;
@@ -168,6 +184,12 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       obsEncodeFinalBuf: [],
       obsEncodeControlBuf: [],
       obsLastSentAt: 0,
+      mirrorStepAt: -Infinity,
+      mirrorPrevGapMs: 0,
+      mirrorResetSeq: 0,
+      mirrorForce: { gravityX: 0, gravityY: 0, impulseX: 0, impulseY: 0 },
+      mirrorConfigSource: null,
+      mirrorConfig: null,
       mainScratchParams: createDefaultParams(),
       mainView: createDefaultRenderOptions('studio'),
       stageView: createDefaultRenderOptions('studio'),
@@ -190,6 +212,8 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       stageScratch.uiSyncState.accum = 0;
       stageScratch.uiSyncState.lastDetected = false;
       stageScratch.uiSyncState.hadLiveTelemetry = false;
+      stageScratch.mirrorStepAt = -Infinity;
+      stageScratch.mirrorPrevGapMs = 0;
     },
     setupBackground: (triggerBackgroundFrame) => {
       const bgTicker = !opts.isObsMode
@@ -272,11 +296,14 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         obsIsPrimaryRef,
         obsStudioConnectedRef,
         obsRemoteFrameRef,
+        obsMirrorImpulseRef,
         obsLastFrameAtRef,
         obsWasMirroringRef,
         obsActivePresetParamsRef,
         obsLastSentFinalRef,
+        obsPhysicsResetSeqRef,
         obsLastSentControlRef,
+        obsPauseRenderRef,
         drawLandmarksOverlay,
         syncDetectedBpm,
         setActiveMotionKey,
@@ -296,6 +323,9 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         obsMirrorStreaming,
         isBackgroundTick,
         documentHidden: document.hidden,
+        // Holo Card and the mobile feedback view read the stage canvas, so they keep it drawn.
+        pauseMainRender:
+          obsPauseRenderRef.current && !holoCardOpenRef.current && !mobileFeedbackViewRef.current,
       });
       if (loopPolicy.skipFrame) {
         return;
@@ -312,9 +342,51 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           explicitDemo: initialQueryRef.current.explicitDemo,
         });
         if (obsTier === 'studio-mirror' && obsRemoteFrameRef.current) {
-          obsWasMirroringRef.current = true;
           const remoteFrame = obsRemoteFrameRef.current;
-          const mirroredFinal = decodeParamValues(remoteFrame.params, stageScratch.obsDecodedFinal);
+          let mirroredFinal = decodeParamValues(remoteFrame.params, stageScratch.obsDecodedFinal);
+          if (initialQueryRef.current.obsLocalPhysics) {
+            // Studio's pose already holds blink, breath and its own physics. Recompute only the
+            // physics outputs here, so they advance every OBS frame instead of every Studio frame.
+            const resetSeq = remoteFrame.physicsResetSeq;
+            const frameGapMs = now - stageScratch.mirrorStepAt;
+            if (
+              shouldResetMirrorPhysics({
+                wasMirroring: obsWasMirroringRef.current,
+                frameGapMs,
+                prevFrameGapMs: stageScratch.mirrorPrevGapMs,
+                resetSeq,
+                appliedResetSeq: stageScratch.mirrorResetSeq,
+              })
+            ) {
+              physicsRef.current.reset();
+              obsMirrorImpulseRef.current.x = obsMirrorImpulseRef.current.y = 0;
+            }
+            if (Number.isFinite(resetSeq)) {
+              stageScratch.mirrorResetSeq = Math.max(stageScratch.mirrorResetSeq, resetSeq as number);
+            }
+            stageScratch.mirrorPrevGapMs = frameGapMs;
+            stageScratch.mirrorStepAt = now;
+            if (
+              stageScratch.mirrorConfigSource !== physicsConfigRef.current ||
+              !stageScratch.mirrorConfig
+            ) {
+              stageScratch.mirrorConfigSource = physicsConfigRef.current;
+              stageScratch.mirrorConfig = toMirrorPhysicsConfig(stageScratch.mirrorConfigSource);
+            }
+            mirroredFinal = physicsRef.current.update(
+              dt,
+              mirroredFinal,
+              stageScratch.mirrorConfig,
+              false,
+              resolveMirrorExternalForce(
+                remoteFrame.externalForce,
+                dt,
+                obsMirrorImpulseRef.current,
+                stageScratch.mirrorForce
+              )
+            );
+          }
+          obsWasMirroringRef.current = true;
           liveParamsRef.current = mirroredFinal;
 
           const baseOpts = renderOptionsRef.current;
@@ -541,12 +613,13 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         }
       }
 
+      const mainForce = castActive && !cast.main.linked ? undefined : externalForce;
       const finalParams = physicsRef.current.update(
         dt,
         mainInput,
         physicsConfigRef.current,
         mainAutoBlink,
-        castActive && !cast.main.linked ? undefined : externalForce
+        mainForce
       );
       liveParamsRef.current = finalParams;
 
@@ -574,6 +647,12 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
             params: encodedFinal,
             ...(encodedControl
               ? { control: encodedControl, allowAutoBlink, lookAtCursor }
+              : {}),
+            ...(obsPhysicsResetSeqRef.current > 0
+              ? { physicsResetSeq: obsPhysicsResetSeqRef.current }
+              : {}),
+            ...(mainForce
+              ? { externalForce: mainForce, externalForceDt: Math.round(dt * 1e5) / 1e5 }
               : {}),
             ts: Date.now(),
           });
