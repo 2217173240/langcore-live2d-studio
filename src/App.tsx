@@ -108,7 +108,8 @@ const LazyHoloCardStage = lazy(() =>
   import('./components/HoloCardStage').then((m) => ({ default: m.HoloCardStage }))
 );
 const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
-import { useStudioMusic, validateMedia } from './hooks/useStudioMusic';
+import { useStudioMusic } from './hooks/useStudioMusic';
+import { validateMedia } from './hooks/validateMedia';
 import {
   applyBeatGrooveToParams,
   resolveFaceTrackingActive,
@@ -2315,8 +2316,12 @@ export function App() {
       }
 
       if (audioActiveRef.current) {
-        const lip = audioRef.current.getMouthOpen();
-        if (lip > 0.03) {
+        const lip = audioRef.current.getMouthOpen({
+          dtSec: dt,
+          smoothing: trackingConfigRef.current.smoothing,
+          sensitivity: trackingConfigRef.current.mouthSensitivity,
+        });
+        if (lip > 0.001) {
           working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, lip);
         }
       }

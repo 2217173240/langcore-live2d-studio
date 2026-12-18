@@ -25,3 +25,7 @@ Workflow, PR issue-linking, and asset guidelines live in `.github/CONTRIBUTING.m
 
 ## Checks
 Run `npm run check:packs && npm test && npm run build` (plus `node scripts/check-perf-budget.mjs` for VRAM/dimension budget warnings; exits non-zero only on hard limits or broken textures).
+
+Motion gate for PRs that change motion or rendering (scripts in `scripts/qa/`, usage in each file header):
+- `node scripts/qa/check-physics.mjs` (Node only): fails on a >=5 % frequency/damping/amplitude shift between 60 and 144 Hz, instability at 30 Hz, or a channel moving before its driver. Run it with `--json > base.json` on the base commit, then with `--baseline base.json` on the branch.
+- `node scripts/qa/capture-motion.mjs --scenario all --compare <branch checkout>` renders frame-exact A/B clips (Chrome via `CHROME_PATH` or auto-detect, ffmpeg on PATH). `node scripts/qa/review-motion.mjs --clip <clip.mp4>` builds a review bundle and asks `MOTION_REVIEW_CMD` (default `agy`) for a verdict when that CLI is installed.

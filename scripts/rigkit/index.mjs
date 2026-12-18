@@ -88,6 +88,121 @@ export function alphaBounds(png, threshold = 6) {
 }
 
 /**
+ * Zero RGBA of pixels whose alpha is at or below `threshold` so stray faint dust
+ * does not inflate tight bounding boxes. Returns the number of dust pixels cleared
+ * (pixels with 1 <= alpha <= threshold).
+ */
+export function cleanAlphaDust(png, threshold = 7) {
+  const { data } = png;
+  let cleaned = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3];
+    if (a <= threshold) {
+      if (a > 0) cleaned++;
+      data[i] = 0;
+      data[i + 1] = 0;
+      data[i + 2] = 0;
+      data[i + 3] = 0;
+    }
+  }
+  return cleaned;
+}
+
+function clonePng(src) {
+  const copy = new PNG({ width: src.width, height: src.height });
+  src.data.copy(copy.data);
+  return copy;
+}
+
+function validateLogicalBounds(bounds, id) {
+  if (
+    !bounds ||
+    typeof bounds !== 'object' ||
+    !Number.isFinite(bounds.x) ||
+    !Number.isFinite(bounds.y) ||
+    !Number.isFinite(bounds.w) ||
+    !Number.isFinite(bounds.h) ||
+    bounds.w <= 0 ||
+    bounds.h <= 0
+  ) {
+    throw new Error(`Invalid logical bounds for part "${id}": expected finite { x, y, w > 0, h > 0 }`);
+  }
+}
+
+/**
+ * Save a native-resolution part crop to `stagePartsDir/<id>.png` without downsampling to logical canvas resolution.
+ * When `autoCropNative` is true, tight-crops native pixels and maps the cropped rectangle proportionally onto `logicalBounds`.
+ */
+export function saveNativePart(
+  stagePartsDir,
+  id,
+  nativePng,
+  logicalBounds,
+  { cleanDust = false, dustThreshold = 7, autoCropNative = false, pad = 2 } = {}
+) {
+  if (!nativePng || !nativePng.data || nativePng.width <= 0 || nativePng.height <= 0) {
+    throw new Error(`Invalid nativePng for part "${id}"`);
+  }
+  validateLogicalBounds(logicalBounds, id);
+
+  let workPng = nativePng;
+  let cleanedPixels = 0;
+  if (cleanDust) {
+    workPng = clonePng(nativePng);
+    cleanedPixels = cleanAlphaDust(workPng, dustThreshold);
+  }
+
+  let outPng = workPng;
+  let outBounds = {
+    x: Number(logicalBounds.x),
+    y: Number(logicalBounds.y),
+    w: Number(logicalBounds.w),
+    h: Number(logicalBounds.h),
+  };
+
+  if (autoCropNative) {
+    const ab = alphaBounds(workPng, cleanDust ? dustThreshold : 6);
+    if (ab) {
+      const nx0 = Math.max(0, ab.minX - pad);
+      const ny0 = Math.max(0, ab.minY - pad);
+      const nx1 = Math.min(workPng.width - 1, ab.maxX + pad);
+      const ny1 = Math.min(workPng.height - 1, ab.maxY + pad);
+      const ncw = Math.max(2, nx1 - nx0 + 1);
+      const nch = Math.max(2, ny1 - ny0 + 1);
+      const cropped = new PNG({ width: ncw, height: nch });
+      for (let y = 0; y < nch; y++) {
+        for (let x = 0; x < ncw; x++) {
+          const si = ((ny0 + y) * workPng.width + (nx0 + x)) * 4;
+          const di = (y * ncw + x) * 4;
+          cropped.data[di] = workPng.data[si];
+          cropped.data[di + 1] = workPng.data[si + 1];
+          cropped.data[di + 2] = workPng.data[si + 2];
+          cropped.data[di + 3] = workPng.data[si + 3];
+        }
+      }
+      const scaleX = logicalBounds.w / workPng.width;
+      const scaleY = logicalBounds.h / workPng.height;
+      outPng = cropped;
+      outBounds = {
+        x: Number((logicalBounds.x + nx0 * scaleX).toFixed(2)),
+        y: Number((logicalBounds.y + ny0 * scaleY).toFixed(2)),
+        w: Number(Math.max(1, ncw * scaleX).toFixed(2)),
+        h: Number(Math.max(1, nch * scaleY).toFixed(2)),
+      };
+    }
+  }
+
+  fs.mkdirSync(stagePartsDir, { recursive: true });
+  fs.writeFileSync(path.join(stagePartsDir, `${id}.png`), PNG.sync.write(outPng));
+  return {
+    bounds: outBounds,
+    width: outPng.width,
+    height: outPng.height,
+    cleanedPixels,
+  };
+}
+
+/**
  * True when the sheet carries real transparency: at least `minTransparentRatio` of its pixels
  * have alpha 0. pngjs decodes RGB PNGs with alpha 255 everywhere, so those return false.
  */
@@ -138,6 +253,181 @@ export function detectFakeCheckerboard(src) {
     mid / total >= 0.2 &&
     transitions >= 8
   );
+}
+
+function computeEdgeDistanceMap(rgba, width, height, edgeRing, transparentThreshold) {
+  const NPX = width * height;
+  const dist = new Uint8Array(NPX).fill(255);
+  let frontier = [];
+  for (let p = 0; p < NPX; p++) {
+    if (rgba[p * 4 + 3] <= transparentThreshold) {
+      dist[p] = 0;
+      frontier.push(p);
+    }
+  }
+  for (let d = 1; d <= edgeRing && frontier.length; d++) {
+    const next = [];
+    for (const p of frontier) {
+      const x = p % width;
+      const y = (p - x) / width;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= height) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= width) continue;
+          const q = yy * width + xx;
+          if (dist[q] === 255) {
+            dist[q] = d;
+            next.push(q);
+          }
+        }
+      }
+    }
+    frontier = next;
+  }
+  return dist;
+}
+
+/**
+ * Generalized edge color decontamination (foreground color estimation + matte unmixing).
+ *
+ * Estimates the local interior foreground color `F` from nearby opaque interior pixels, projects
+ * each edge pixel `C` onto the `keyRgb -> F` segment, and removes key-color bleed (e.g. white-matte
+ * halos `[255, 255, 255]` around dark contours or chroma-key JPEG fringes `[0, 255, 0]`).
+ *
+ * By default (`updateAlpha: false`, `maxAlpha: 250`), only semi-transparent edge pixels within
+ * `edgeRing` of transparent pixels have their straight RGB unmixed, leaving interior opaque pixels
+ * bit-for-bit untouched. Pass `updateAlpha: true` and `maxAlpha: 255` for opaque chroma-key fringes.
+ */
+export function decontaminateEdges(
+  rgba,
+  width,
+  height,
+  {
+    keyRgb = [255, 255, 255],
+    edgeRing = 3,
+    fgRadius = edgeRing + 2,
+    transparentThreshold = 4,
+    minAlpha = 1,
+    maxAlpha = 250,
+    interiorAlpha = 250,
+    minKeyDist = 60,
+    maxProjection = 0.97,
+    residualRatio = 0.35,
+    residualBias = 12,
+    minUnmixDenom = 0.35,
+    updateAlpha = false,
+    inPlace = true,
+    dist: precomputedDist = null,
+  } = {}
+) {
+  const NPX = width * height;
+  if (!rgba || rgba.length < NPX * 4) {
+    throw new Error(`decontaminateEdges: expected rgba buffer of at least ${NPX * 4} bytes`);
+  }
+  const out = inPlace ? rgba : new Uint8Array(rgba);
+  const dist =
+    precomputedDist ?? computeEdgeDistanceMap(out, width, height, edgeRing, transparentThreshold);
+  const kR = keyRgb[0];
+  const kG = keyRgb[1];
+  const kB = keyRgb[2];
+  const minKeyDistSq = minKeyDist * minKeyDist;
+
+  for (let p = 0; p < NPX; p++) {
+    const d = dist[p];
+    if (d === 0 || d > edgeRing) continue;
+    const i = p * 4;
+    let a = out[i + 3];
+    if (a < minAlpha || a > maxAlpha) continue;
+    let r = out[i];
+    let g = out[i + 1];
+    let b = out[i + 2];
+
+    const x = p % width;
+    const y = (p - x) / width;
+    let fr = 0, fg = 0, fb = 0, fn = 0;
+    let fbR = 0, fbG = 0, fbB = 0, fbN = 0;
+
+    for (let dy = -fgRadius; dy <= fgRadius; dy++) {
+      const yy = y + dy;
+      if (yy < 0 || yy >= height) continue;
+      for (let dx = -fgRadius; dx <= fgRadius; dx++) {
+        const xx = x + dx;
+        if (xx < 0 || xx >= width) continue;
+        const q = yy * width + xx;
+        const qa = out[q * 4 + 3];
+        if (qa < interiorAlpha) continue;
+        if (dist[q] === 255) {
+          fr += out[q * 4];
+          fg += out[q * 4 + 1];
+          fb += out[q * 4 + 2];
+          fn++;
+        } else if (!updateAlpha && dist[q] > d) {
+          fbR += out[q * 4];
+          fbG += out[q * 4 + 1];
+          fbB += out[q * 4 + 2];
+          fbN++;
+        }
+      }
+    }
+
+    if (fn === 0 && fbN > 0) {
+      fr = fbR;
+      fg = fbG;
+      fb = fbB;
+      fn = fbN;
+    }
+    if (!fn) continue;
+
+    fr /= fn;
+    fg /= fn;
+    fb /= fn;
+    const vr = fr - kR;
+    const vg = fg - kG;
+    const vb = fb - kB;
+    const len2 = vr * vr + vg * vg + vb * vb;
+    if (len2 <= minKeyDistSq) continue;
+
+    const cr = r - kR;
+    const cg = g - kG;
+    const cb = b - kB;
+    const t = (cr * vr + cg * vg + cb * vb) / len2;
+    const er = cr - t * vr;
+    const eg = cg - t * vg;
+    const eb = cb - t * vb;
+    const residual = Math.sqrt(er * er + eg * eg + eb * eb);
+
+    // Only trust the projection when C really lies near the K->F segment.
+    if (t >= maxProjection || residual >= residualRatio * Math.sqrt(len2) + residualBias) {
+      continue;
+    }
+
+    const af = clamp(t, 0, 1);
+    if (updateAlpha) {
+      const na = Math.round(255 * af);
+      if (na < a) {
+        a = na;
+        if (af > 0.02) {
+          r = clamp(Math.round((r - (1 - af) * kR) / af), 0, 255);
+          g = clamp(Math.round((g - (1 - af) * kG) / af), 0, 255);
+          b = clamp(Math.round((b - (1 - af) * kB) / af), 0, 255);
+        }
+      }
+    } else {
+      const denom = Math.max(af, minUnmixDenom);
+      r = clamp(Math.round(fr + er / denom), 0, 255);
+      g = clamp(Math.round(fg + eg / denom), 0, 255);
+      b = clamp(Math.round(fb + eb / denom), 0, 255);
+    }
+
+    out[i] = r;
+    out[i + 1] = g;
+    out[i + 2] = b;
+    out[i + 3] = a;
+  }
+
+  return out;
 }
 
 /**
@@ -228,74 +518,32 @@ export function chromaKeyGreen(src) {
   const kG = keyN ? keyG / keyN : 255;
   const kB = keyN ? keyB / keyN : 0;
   const DESPILL_KEEP = [0, 0.25, 0.5, 0.75];
-  const FG_RADIUS = EDGE_RING + 2;
+
+  decontaminateEdges(out.data, W, H, {
+    keyRgb: [kR, kG, kB],
+    edgeRing: 2,
+    fgRadius: EDGE_RING + 2,
+    minAlpha: 1,
+    maxAlpha: 255,
+    interiorAlpha: 255,
+    updateAlpha: true,
+    inPlace: true,
+    dist,
+  });
 
   for (let p = 0; p < NPX; p++) {
     const d = dist[p];
     if (d === 0 || d > EDGE_RING) continue;
     const i = p * 4;
-    let a = out.data[i + 3];
-    if (a === 0) continue;
-    let r = out.data[i];
+    if (out.data[i + 3] === 0) continue;
+    const r = out.data[i];
     let g = out.data[i + 1];
-    let b = out.data[i + 2];
-
-    // JPEG fringe: the edge pixel is a mix of the local foreground F and the key K.
-    // Estimate F from untouched pixels further inside, project C onto the K→F line to get
-    // the green share, and turn that share into transparency. This catches mixes the
-    // greenness test misses, such as blue lineart + green = dark teal (g < b).
-    if (d <= 2) {
-      const x = p % W;
-      const y = (p - x) / W;
-      let fr = 0, fg = 0, fb = 0, fn = 0;
-      for (let dy = -FG_RADIUS; dy <= FG_RADIUS; dy++) {
-        const yy = y + dy;
-        if (yy < 0 || yy >= H) continue;
-        for (let dx = -FG_RADIUS; dx <= FG_RADIUS; dx++) {
-          const xx = x + dx;
-          if (xx < 0 || xx >= W) continue;
-          const q = yy * W + xx;
-          if (dist[q] !== 255 || out.data[q * 4 + 3] !== 255) continue;
-          fr += out.data[q * 4];
-          fg += out.data[q * 4 + 1];
-          fb += out.data[q * 4 + 2];
-          fn++;
-        }
-      }
-      if (fn) {
-        fr /= fn; fg /= fn; fb /= fn;
-        const vr = fr - kR, vg = fg - kG, vb = fb - kB;
-        const len2 = vr * vr + vg * vg + vb * vb;
-        if (len2 > 60 * 60) {
-          const cr = r - kR, cg = g - kG, cb = b - kB;
-          const t = (cr * vr + cg * vg + cb * vb) / len2;
-          const er = cr - t * vr, eg = cg - t * vg, eb = cb - t * vb;
-          const residual = Math.sqrt(er * er + eg * eg + eb * eb);
-          // Only trust the projection when C really lies near the K→F line.
-          if (t < 0.97 && residual < 0.35 * Math.sqrt(len2) + 12) {
-            const af = clamp(t, 0, 1);
-            const na = Math.round(255 * af);
-            if (na < a) {
-              a = na;
-              if (af > 0.02) {
-                r = clamp(Math.round((r - (1 - af) * kR) / af), 0, 255);
-                g = clamp(Math.round((g - (1 - af) * kG) / af), 0, 255);
-                b = clamp(Math.round((b - (1 - af) * kB) / af), 0, 255);
-              }
-            }
-          }
-        }
-      }
-    }
-
+    const b = out.data[i + 2];
     const maxRB = r > b ? r : b;
     if (g > maxRB + 4) {
       g = Math.round(maxRB + (g - maxRB) * DESPILL_KEEP[d]);
+      out.data[i + 1] = g;
     }
-    out.data[i] = r;
-    out.data[i + 1] = g;
-    out.data[i + 2] = b;
-    out.data[i + 3] = a;
   }
   return out;
 }
@@ -372,11 +620,92 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
     return { x: x0, y: y0, w: cw, h: ch };
   }
 
+  function compositeBounded(srcPng, dstBounds, opacity) {
+    const x0 = Math.max(0, Math.floor(dstBounds.x));
+    const y0 = Math.max(0, Math.floor(dstBounds.y));
+    const x1 = Math.min(width - 1, Math.ceil(dstBounds.x + dstBounds.w) - 1);
+    const y1 = Math.min(height - 1, Math.ceil(dstBounds.y + dstBounds.h) - 1);
+    for (let y = y0; y <= y1; y++) {
+      const v = (y + 0.5 - dstBounds.y) / dstBounds.h;
+      if (v < 0 || v >= 1) continue;
+      const sy = Math.min(srcPng.height - 1, Math.floor(v * srcPng.height));
+      for (let x = x0; x <= x1; x++) {
+        const u = (x + 0.5 - dstBounds.x) / dstBounds.w;
+        if (u < 0 || u >= 1) continue;
+        const sx = Math.min(srcPng.width - 1, Math.floor(u * srcPng.width));
+        const si = (sy * srcPng.width + sx) * 4;
+        const sa = (srcPng.data[si + 3] / 255) * opacity;
+        if (sa <= 0.001) continue;
+        const di = (y * width + x) * 4;
+        const da = compositePng.data[di + 3] / 255;
+        const oa = sa + da * (1 - sa);
+        compositePng.data[di] = Math.round((srcPng.data[si] * sa + compositePng.data[di] * da * (1 - sa)) / oa);
+        compositePng.data[di + 1] = Math.round((srcPng.data[si + 1] * sa + compositePng.data[di + 1] * da * (1 - sa)) / oa);
+        compositePng.data[di + 2] = Math.round((srcPng.data[si + 2] * sa + compositePng.data[di + 2] * da * (1 - sa)) / oa);
+        compositePng.data[di + 3] = Math.round(oa * 255);
+      }
+    }
+  }
+
   function registerPart({
-    id, name, nameZh, group, png, pivotPx, meshCols = 8, meshRows = 8,
-    clipBy, grip, opacity = 1, visible = true, includeInSanity = true,
+    id,
+    name,
+    nameZh,
+    group,
+    png,
+    nativePng,
+    bounds: logicalBounds,
+    pivotPx,
+    meshCols = 8,
+    meshRows = 8,
+    clipBy,
+    grip,
+    opacity = 1,
+    visible = true,
+    includeInSanity = true,
+    cleanDust = false,
+    dustThreshold = 7,
+    autoCropNative = false,
+    physicsScale,
+    attach,
+    overBangs,
+    hairMode,
+    angleOpacity,
+    zShiftByAngleX,
+    glowOverlay,
+    glowPhase,
   }) {
-    const bounds = cropAndSave(png, id, 2);
+    let bounds;
+    let sanitySheet = null;
+    let sanityNative = null;
+
+    if (nativePng !== undefined) {
+      if (logicalBounds === undefined) {
+        throw new Error(`registerPart("${id}"): nativePng requires logical bounds { x, y, w, h }`);
+      }
+      const saved = saveNativePart(stagePartsDir, id, nativePng, logicalBounds, {
+        cleanDust,
+        dustThreshold,
+        autoCropNative,
+      });
+      bounds = saved.bounds;
+      if (png !== undefined) {
+        sanitySheet = png;
+      } else {
+        sanityNative = nativePng;
+      }
+    } else if (png !== undefined) {
+      let workPng = png;
+      if (cleanDust) {
+        workPng = clonePng(png);
+        cleanAlphaDust(workPng, dustThreshold);
+      }
+      bounds = cropAndSave(workPng, id, 2);
+      sanitySheet = workPng;
+    } else {
+      throw new Error(`registerPart("${id}"): expected either png or nativePng + bounds`);
+    }
+
     const meta = {
       id,
       name,
@@ -393,17 +722,30 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
     };
     if (clipBy) meta.clipBy = clipBy;
     if (grip) meta.grip = { part: grip.part, at: [Number(grip.at[0].toFixed(2)), Number(grip.at[1].toFixed(2))] };
+    if (physicsScale !== undefined) meta.physicsScale = physicsScale;
+    if (attach !== undefined) meta.attach = attach;
+    if (overBangs !== undefined) meta.overBangs = overBangs;
+    if (hairMode !== undefined) meta.hairMode = hairMode;
+    if (angleOpacity !== undefined) meta.angleOpacity = angleOpacity;
+    if (zShiftByAngleX !== undefined) meta.zShiftByAngleX = zShiftByAngleX;
+    if (glowOverlay !== undefined) meta.glowOverlay = glowOverlay;
+    if (glowPhase !== undefined) meta.glowPhase = glowPhase;
+
     partsMeta.push(meta);
     if (includeInSanity && visible && opacity > 0) {
-      for (let i = 0; i < width * height * 4; i += 4) {
-        const sa = (png.data[i + 3] / 255) * opacity;
-        if (sa <= 0.001) continue;
-        const da = compositePng.data[i + 3] / 255;
-        const oa = sa + da * (1 - sa);
-        compositePng.data[i] = Math.round((png.data[i] * sa + compositePng.data[i] * da * (1 - sa)) / oa);
-        compositePng.data[i + 1] = Math.round((png.data[i + 1] * sa + compositePng.data[i + 1] * da * (1 - sa)) / oa);
-        compositePng.data[i + 2] = Math.round((png.data[i + 2] * sa + compositePng.data[i + 2] * da * (1 - sa)) / oa);
-        compositePng.data[i + 3] = Math.round(oa * 255);
+      if (sanitySheet) {
+        for (let i = 0; i < width * height * 4; i += 4) {
+          const sa = (sanitySheet.data[i + 3] / 255) * opacity;
+          if (sa <= 0.001) continue;
+          const da = compositePng.data[i + 3] / 255;
+          const oa = sa + da * (1 - sa);
+          compositePng.data[i] = Math.round((sanitySheet.data[i] * sa + compositePng.data[i] * da * (1 - sa)) / oa);
+          compositePng.data[i + 1] = Math.round((sanitySheet.data[i + 1] * sa + compositePng.data[i + 1] * da * (1 - sa)) / oa);
+          compositePng.data[i + 2] = Math.round((sanitySheet.data[i + 2] * sa + compositePng.data[i + 2] * da * (1 - sa)) / oa);
+          compositePng.data[i + 3] = Math.round(oa * 255);
+        }
+      } else if (sanityNative) {
+        compositeBounded(sanityNative, logicalBounds, opacity);
       }
     }
   }
