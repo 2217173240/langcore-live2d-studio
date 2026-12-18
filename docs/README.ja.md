@@ -1,3 +1,8 @@
+> [!WARNING]
+> **セキュリティ警告：公式を装う Windows インストーラーにご注意ください。** 第三者が配布している `LangCore-Live2D-Studio-x64.7z` と、その中の `LangCore-Live2D-Studio-x64.exe` は、本プロジェクトが公開したものではなく、マルウェアを含む疑いがあります。ダウンロードや実行はしないでください。
+>
+> 入手先は [公式リポジトリ](https://github.com/Misakago/langcore-live2d-studio)、[公式リリース](https://github.com/Misakago/langcore-live2d-studio/releases)、またはこの README に記載のサイトに限ってください。すでに実行した場合は、その端末をネットワークから切断し、信頼できるセキュリティソフトでフルスキャンしてください。
+
 <div align="center">
 
 <p>
@@ -8,6 +13,13 @@
 </p>
 
 # LangCore Live2D Studio
+
+<p align="center">
+  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily?language=JavaScript" alt="Trendshift · JavaScript 日間1位" width="250" height="55" /></a>
+  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily" alt="Trendshift · 全言語総合 日間6位" width="250" height="55" /></a>
+  <br>
+  <sub>2026年12月10日・11日 JavaScript で2日連続1位 · 12月10日 全言語総合6位</sub>
+</p>
 
 1 枚の設定画から 47 レイヤーへ。カメラをオンにすると、語核ちゃんが顔の向きやまばたき、笑顔に合わせて動きます。
 

@@ -21,6 +21,15 @@ const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const WIN = process.platform === 'win32';
 const HUD_H = 28; // bottom band holding the HUD; excluded from compare diffs
 
+// Localized display names of an enabled pack. The app falls back to the default character for any other id.
+function packNames(repo, id) {
+  const file = join(repo, 'src', 'characters', id, 'pack.json');
+  if (!existsSync(file)) throw new Error(`unknown pack "${id}" in ${repo}`);
+  const pack = JSON.parse(readFileSync(file, 'utf8'));
+  if (pack.disabled) throw new Error(`pack "${id}" is disabled in ${repo}`);
+  return Object.values(pack.i18n ?? {}).map((copy) => copy?.name).filter(Boolean);
+}
+
 function parseArgs(argv) {
   const a = { repo: REPO, fps: 60, size: '720x960', warmup: 1, query: '', hud: true, gl: 'gpu' };
   for (let i = 0; i < argv.length; i++) {
@@ -48,6 +57,7 @@ function parseArgs(argv) {
     const rel = relative(r, a.out);
     if (!rel || (!rel.startsWith('..') && !isAbsolute(rel))) throw new Error(`--out must be outside the checkout ${r}`);
   }
+  if (a.pack) for (const r of [a.repo, a.compare].filter(Boolean)) packNames(r, a.pack);
   if (a.duration != null && !(a.duration > 0)) throw new Error('--duration must be > 0 seconds');
   const [w, h] = a.size.split('x').map(Number);
   a.width = w;
@@ -410,6 +420,13 @@ async function captureScenario(s, args, name, outDir, label) {
   q.set('obs', '1');
   q.set('mode', 'manual');
   if (args.pack) q.set('char', args.pack);
+  // OBS mode follows the server's shared control state, which overrides ?char=. Seed it with the pack.
+  if (args.pack) {
+    const res = await fetch(new URL('/api/iphone/control', s.base), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ characterId: args.pack }),
+    });
+    if (!res.ok) throw new Error(`could not select pack "${args.pack}" (HTTP ${res.status})`);
+  }
   const url = `${s.base}?${q.toString()}`;
   await cdp.send('Page.navigate', { url });
 
@@ -425,6 +442,12 @@ async function captureScenario(s, args, name, outDir, label) {
     if (st && st.rs === 'complete' && st.demo && netIdle && st.tex > 0 && st.texIdle > 1000) break;
     if (Date.now() - t0 > (Number(process.env.VIS_READY_MS) || 60000)) throw new Error(`page not ready: ${JSON.stringify(st)} inflight=${JSON.stringify([...inflight.values()])}`);
     await sleep(250);
+  }
+  if (args.pack) {
+    const title = await cdp.eval('document.title');
+    if (!packNames(s.repo, args.pack).some((packName) => title.endsWith(` \u00b7 ${packName}`))) {
+      throw new Error(`pack "${args.pack}" was not loaded; the page shows "${title}"`);
+    }
   }
   const glInfo = await cdp.eval('window.__vis.glInfo()');
   const hasDriver = typeof sc.params === 'function';
@@ -480,14 +503,13 @@ function compose(args, name, outA, outB, out) {
   const W = args.width, H = args.height, Hc = H - HUD_H;
   const fa = join(outA, 'frames', name, 'f%05d.png');
   const fb = join(outB, 'frames', name, 'f%05d.png');
-  const statsFile = join(out, `${name}.diffstats.txt`);
-  execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-framerate', String(args.fps), '-i', fa, '-framerate', String(args.fps), '-i', fb,
-    '-lavfi', `[0]crop=${W}:${Hc}:0:0,format=gbrp[a];[1]crop=${W}:${Hc}:0:0,format=gbrp[b];[a][b]blend=all_mode=difference,format=gray,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=${statsFile}`,
-    '-f', 'null', '-']);
-  const yavg = readFileSync(statsFile, 'utf8').split('\n').filter((l) => l.includes('YAVG')).map((l) => Number(l.split('=')[1]));
+  // Print stats to stdout: a Windows path inside a filtergraph needs its own escaping.
+  const stats = execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-framerate', String(args.fps), '-i', fa, '-framerate', String(args.fps), '-i', fb,
+    '-lavfi', `[0]crop=${W}:${Hc}:0:0,format=gbrp[a];[1]crop=${W}:${Hc}:0:0,format=gbrp[b];[a][b]blend=all_mode=difference,format=gray,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-`,
+    '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const yavg = stats.split('\n').filter((l) => l.includes('YAVG')).map((l) => Number(l.split('=')[1]));
   writeFileSync(join(out, `${name}.diff.csv`), 'frame,t_s,mean_abs_luma_diff\n' +
     yavg.map((v, i) => `${i},${(i / args.fps).toFixed(3)},${v.toFixed(4)}`).join('\n') + '\n');
-  rmSync(statsFile, { force: true });
   const SW = 3 * W, SH = 32;
   const maxV = Math.max(1e-6, ...yavg);
   const px = Buffer.alloc(SW * SH * 3);

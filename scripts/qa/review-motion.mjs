@@ -155,11 +155,11 @@ function main() {
   // Frame-to-frame motion energy on the exact capture frames (HUD band excluded): mean |f[k]-f[k-1]| luma, 0-255.
   const framesDir = join(dirname(a.clip), 'frames', scenario);
   const src = existsSync(framesDir) ? ['-framerate', String(fps), '-i', join(framesDir, 'f%05d.png')] : ['-i', a.clip];
-  const statsFile = join(dir, 'motion.txt');
-  execFileSync(FFMPEG, ['-y', '-loglevel', 'error', ...src, '-vf',
-    `crop=${W}:${H - HUD_H}:0:0,format=gray,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=${statsFile}`,
-    '-f', 'null', '-']);
-  const energy = readFileSync(statsFile, 'utf8').split('\n').filter((l) => l.includes('YAVG')).map((l) => Number(l.split('=')[1]));
+  // Print stats to stdout: a Windows path inside a filtergraph needs its own escaping.
+  const stats = execFileSync(FFMPEG, ['-y', '-loglevel', 'error', ...src, '-vf',
+    `crop=${W}:${H - HUD_H}:0:0,format=gray,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-`,
+    '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const energy = stats.split('\n').filter((l) => l.includes('YAVG')).map((l) => Number(l.split('=')[1]));
   const median = (xs) => { const s = [...xs].sort((p, q) => p - q); return s[s.length >> 1] ?? 0; };
   const spikes = [];
   for (let k = 0; k < energy.length; k++) {
