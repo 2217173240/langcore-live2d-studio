@@ -3,8 +3,11 @@ export type MediaFactory = (type: MediaKind) => HTMLImageElement | HTMLAudioElem
 
 const createMedia: MediaFactory = (type) => (type === 'image' ? new Image() : new Audio());
 
-// Some browsers never fire canplay on a detached Audio, so valid metadata is enough.
-// Infinity (e.g. MediaRecorder WebM) or 0 is not proof; keep waiting for canplay/error.
+// Some browsers never fire canplay on a detached Audio, so valid metadata is accepted once the
+// decoder has had METADATA_GRACE_MS to report an error (a container can parse while its codec
+// cannot be decoded). Infinity (e.g. MediaRecorder WebM) or 0 is not proof; keep waiting for canplay/error.
+const METADATA_GRACE_MS = 1500;
+
 function hasPlayableDuration(audio: HTMLAudioElement): boolean {
   return !audio.error && Number.isFinite(audio.duration) && audio.duration > 0;
 }
@@ -19,8 +22,10 @@ export function validateMedia(
     const media = create(type);
     const audio = type === 'audio' ? (media as HTMLAudioElement) : null;
     const timer = setTimeout(() => finish(false), 12_000);
+    let grace: ReturnType<typeof setTimeout> | undefined;
     function finish(valid: boolean) {
       clearTimeout(timer);
+      clearTimeout(grace);
       media.onerror = null;
       if (audio) {
         audio.oncanplay = null;
@@ -37,7 +42,8 @@ export function validateMedia(
       audio.preload = 'auto';
       audio.oncanplay = () => finish(true);
       audio.onloadedmetadata = () => {
-        if (hasPlayableDuration(audio)) finish(true);
+        if (!hasPlayableDuration(audio) || grace !== undefined) return;
+        grace = setTimeout(() => finish(hasPlayableDuration(audio)), METADATA_GRACE_MS);
       };
     } else {
       const image = media as HTMLImageElement;

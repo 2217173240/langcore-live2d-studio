@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const captureScript = fileURLToPath(new URL('../scripts/qa/capture-motion.mjs', import.meta.url));
 const script = fileURLToPath(new URL('../scripts/qa/check-physics.mjs', import.meta.url));
 const run = (...args) => {
   const r = spawnSync(process.execPath, [script, '--json', ...args], { encoding: 'utf8' });
@@ -43,5 +44,22 @@ test('check-physics is deterministic and --baseline turns known failures into a 
     assert.deepEqual(c.report.newFailures, []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('capture-motion refuses a pack the app would replace with the default character', () => {
+  const root = mkdtempSync(join(tmpdir(), 'qa-capture-'));
+  try {
+    const dir = join(root, 'repo', 'src', 'characters', 'off');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'pack.json'), JSON.stringify({ id: 'off', disabled: true }));
+    for (const [pack, message] of [['missing', /unknown pack "missing"/], ['off', /pack "off" is disabled/]]) {
+      const r = spawnSync(process.execPath, [captureScript, '--scenario', 'idle', '--pack', pack,
+        '--repo', join(root, 'repo'), '--out', join(root, 'out')], { encoding: 'utf8' });
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, message);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

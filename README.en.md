@@ -1,3 +1,8 @@
+> [!WARNING]
+> **Security warning: beware of fake Windows installers.** The third-party `LangCore-Live2D-Studio-x64.7z` archive and the `LangCore-Live2D-Studio-x64.exe` inside it were not published by this project and are suspected to contain malware. Do not download or run them.
+>
+> Get LangCore only from the [official repository](https://github.com/Misakago/langcore-live2d-studio), [official Releases](https://github.com/Misakago/langcore-live2d-studio/releases), or the sites listed in this README. If you ran the suspicious executable, disconnect that device from the network and run a full scan with a trusted security tool.
+
 <div align="center">
 
 <p>
@@ -8,6 +13,13 @@
 </p>
 
 # LangCore Live2D Studio
+
+<p align="center">
+  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily?language=JavaScript" alt="Trendshift · #1 on the daily JavaScript chart" width="250" height="55" /></a>
+  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily" alt="Trendshift · #6 overall on the daily chart" width="250" height="55" /></a>
+  <br>
+  <sub>Dec 10–11, 2026 · #1 in JavaScript two days in a row · #6 overall on Dec 10</sub>
+</p>
 
 One character sheet, 47 layers. Turn on your camera and watch LangCore follow your head turns, blinks and smiles.
 
