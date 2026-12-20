@@ -2,7 +2,7 @@
  * Speech playback engine (pluggable provider)
  *
  * - `browser`: the built-in Web Speech API. Zero setup, no key, but no audio stream, so
- *   visemes come from the text timeline in `viseme.ts` and are realigned by `boundary` events.
+ *   visemes come from the text timeline in banana-live2d-player's `viseme.ts` and are realigned by `boundary` events.
  * - `cloud`: an OpenAI-compatible `/audio/speech` endpoint. Real audio lets the timeline scale
  *   to the actual duration and the AnalyserNode loudness envelope gives the most accurate mouth.
  *
@@ -12,26 +12,19 @@
 import {
   analyzeAudioBuffer,
   alignTimelineToAudio,
-  analyserSmoothingTauSec,
-  createLiveFormantCues,
-  createLiveFormantTracker,
-  extractLiveFormantCuesInto,
-  hasAudibleEnergy,
-  LIVE_FORMANT_MAX_HZ,
-  sampleAudioFrame,
-  smoothSpectrumDbInPlace,
-  spectrumBinsThroughHz,
-  type AudioLipAnalysis,
-  type LiveFormantCues,
-} from './audioLipSync.ts';
-import {
   buildVisemeTimeline,
+  extractLiveFormantCues,
   findSegmentAt,
   findSegmentByChar,
+  hasAudibleEnergy,
+  sampleAudioFrame,
   scaleTimeline,
+  type AudioLipAnalysis,
   type Viseme,
   type VisemeTimeline,
-} from './viseme.ts';
+} from 'banana-live2d-player/lipsync';
+
+export { hasAudibleEnergy };
 
 import {
   normalizePrefixedCloudVoice,
@@ -127,8 +120,6 @@ const VISEME_SHAPES: Record<Viseme, MouthShape> = {
 
 const START_TIMEOUT_MS = 6000;
 const RELEASE_MS = 180;
-// Matches the former AnalyserNode smoothingTimeConstant 0.45 at 60 Hz.
-const TTS_SPECTRUM_TAU_SEC = analyserSmoothingTauSec(0.45);
 /** Synthesizer poll interval, a fallback for network voices that never fire onstart / onend */
 const POLL_MS = 60;
 /** After speech starts, how long the synthesizer may stay quiet before the chunk counts as done */
@@ -288,9 +279,6 @@ export class SpeechEngine {
   private source: AudioBufferSourceNode | null = null;
   private analyser: AnalyserNode | null = null;
   private freqDb: Float32Array<ArrayBuffer> | null = null;
-  private freqMag: Float32Array<ArrayBuffer> | null = null;
-  private readonly formantScratch = createLiveFormantCues();
-  private readonly formantTracker = createLiveFormantTracker();
   private audioAnalysis: AudioLipAnalysis | null = null;
   private audioStartCtxTime = 0;
   private cloudAbortController: AbortController | null = null;
@@ -446,7 +434,7 @@ export class SpeechEngine {
           const seg = findSegmentAt(this.timeline, playMs + LOOKAHEAD_MS);
           const viseme = seg?.viseme ?? 'REST';
           const target = VISEME_SHAPES[viseme];
-          const formant = this.readFormantCues(Math.round(Math.max(0.001, dtSec) * 1e6));
+          const formant = this.readFormantCues();
 
           // If the text expected a short pause but the audio is still voiced (interjections, laughter), fall back to a natural soft opening
           if (viseme === 'REST' && voiceEnv > 0.22) {
@@ -983,17 +971,13 @@ export class SpeechEngine {
     source.buffer = decoded;
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
-    // Spectrum smoothing runs in readFormantCues with the frame dt, so it is frame-rate independent.
-    analyser.smoothingTimeConstant = 0;
+    analyser.smoothingTimeConstant = 0.45;
     source.connect(analyser);
     analyser.connect(ctx.destination);
 
     this.source = source;
     this.analyser = analyser;
     this.freqDb = new Float32Array(new ArrayBuffer(analyser.frequencyBinCount * 4));
-    this.freqMag = new Float32Array(
-      new ArrayBuffer(spectrumBinsThroughHz(LIVE_FORMANT_MAX_HZ, analyser.frequencyBinCount, ctx.sampleRate) * 4)
-    );
 
     source.onended = () => {
       if (token !== this.token) return;
@@ -1007,18 +991,12 @@ export class SpeechEngine {
     this.setStatus('speaking', null);
   }
 
-  private readFormantCues(dtMicros: number): LiveFormantCues {
-    const out = this.formantScratch;
-    if (!this.analyser || !this.freqDb || !this.freqMag || !this.ctx) {
-      out.sibilance = 0;
-      out.formBias = 0;
-      out.roundBias = 0;
-      out.confidence = 0;
-      return out;
+  private readFormantCues() {
+    if (!this.analyser || !this.freqDb || !this.ctx) {
+      return { sibilance: 0, formBias: 0, roundBias: 0, confidence: 0 };
     }
     this.analyser.getFloatFrequencyData(this.freqDb);
-    smoothSpectrumDbInPlace(this.freqDb, this.freqMag, dtMicros, TTS_SPECTRUM_TAU_SEC);
-    return extractLiveFormantCuesInto(out, this.freqDb, this.ctx.sampleRate, this.formantTracker, dtMicros);
+    return extractLiveFormantCues(this.freqDb, this.ctx.sampleRate);
   }
 
   private finish(): void {
@@ -1056,7 +1034,6 @@ export class SpeechEngine {
     }
     this.analyser = null;
     this.freqDb = null;
-    this.freqMag = null;
     this.audioAnalysis = null;
     this.audioStartCtxTime = 0;
 

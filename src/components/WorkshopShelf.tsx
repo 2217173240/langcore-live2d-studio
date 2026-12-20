@@ -13,7 +13,7 @@ import {
   shouldDismissWorkshopOnOutsidePointerDown,
 } from '../workshop/workshopShelfLayout';
 
-const COVER_MODULES = import.meta.glob<string>('../../docs/workshop/*.{jpg,jpeg,png,webp,svg}', {
+const COVER_MODULES = import.meta.glob<string>('../../docs/workshop/*.{jpg,jpeg,png,webp}', {
   eager: true,
   import: 'default',
 });

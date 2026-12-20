@@ -1,4 +1,4 @@
-# Nano Banana 3 Character & 47-Part Baseline Live2D Decomposition
+# Nano Banana 3 Character & 47-Part Live2D Decomposition
 
 > Default order: lock the master sheet (§1), run the 4-pass batch split template ([nb3-batch-split-template.md](./nb3-batch-split-template.md)) for the first ~21 registered parts, then use the per-part prompts below (§3) only for the parts it does not produce. Without an API key for the script, use §3 for every part.
 
@@ -10,9 +10,9 @@ Before splitting any layer, generate or lock a single canonical **front neutral 
 - **Background: native transparent RGBA PNG** (see §3.1). Do not ask for a solid `#FFFFFF` or `#00FF00` background first: with Nano Banana 3 (`image-generator` / `generate_image`), a solid background prompt makes the tool save a lossy `.jpg` with no alpha, and JPEG 4:2:0 chroma subsampling smears dark lineart into dark-olive edge pixels that no chroma key fully removes.
 - Native-alpha jobs, including the batch workflow and AI Girls collection, must stay native. Reject opaque or fake transparency and retry the affected part with a capable backend. The legacy import path in §3.2 is only for explicitly requested chroma-key sources.
 
-## 2. Commercial 47-Part Baseline Hierarchy (`zIndex 0..46`)
+## 2. Commercial 47-Part Hierarchy (`zIndex 0..46`)
 
-47 parts (`zIndex 0..46`) is the standard starting hierarchy, **not** an engine cap. Add or split character-specific layers (ears, headgear, straps, ribbons, props) as needed within the real bounds: `<= 128` parts for imported packages (`PACKAGE_LIMITS.maxRemoteRigParts` in `src/packages/packageProtocol.ts`), `<= 2048px` per single texture (`MAX_PART_DIM_HARD`), and `< 48 MiB` advisory / `<= 128 MiB` hard mipmapped VRAM per pack (`scripts/perf-budget-config.mjs`):
+Use this exact layering hierarchy when rigging an anime character (adapt character-specific accessories such as cat ears, straps, ribbons, or pouches as needed):
 
 | zIndex | Part ID | Group | Mesh (`cols×rows`) | Purpose & Rigging Role |
 |---:|---|---|---|---|
@@ -49,7 +49,7 @@ Before splitting any layer, generate or lock a single canonical **front neutral 
 2. **Inpaint Under-Layers Generously**:
    - `body_inner` neck must extend upward well into the jawline (`+24px` past chin line) so tilting the head never exposes a gap.
    - `face_base` must have clean skin behind bangs, eyes, brows, and mouth.
-   - `back_hair` must cover the hidden interior from crown through both cheeks and jaw to the nape, matching the local nape shadow. Use this canonical prompt for `--part back_hair` whenever coverage or shading fails:
+   - `back_hair` must include the hidden interior from crown through both cheeks and behind the jaw down to the nape. Preserve visible silhouette, original length and natural openings outside the hair. The interior belongs to the shadowed underside. Use the following instruction for the first split, manual prompts and every later re-split of that layer.
 
 > Imagine the face lifted off. Paint a solid continuous opaque interior behind the entire face and a movement margin around both cheeks. Carry the neighboring nape hair's shadow value, hue and strand direction through the hidden region. On white or silver hair use its local lavender or gray shadow. Keep exposed highlights on the outside. No face-shaped opening, bright crown inside the hair, face outline, skin, duplicated fringe or black disk. Preserve all visible hair and its original length.
 
@@ -101,25 +101,38 @@ Keep the canvas lock block. If the tool still saves a `.jpg`, convert it to PNG 
 
 ### 3.3 Mouth kit and closed eyes (copyable prompts)
 
-The four-pass split stops at `05_nose_mouth` and the open eyes. Pass the prompts below to `python3 scripts/nb3-batch-split/batch_split.py <master> --out <dir> --part <id> --prompt "<prompt>" [--box x,y,w,h] [--ref ref.png]`—it handles square cropping, 1536 upscaling, registration, placement, and `parts_native/` extraction automatically. For new parts not yet in `manifest.json`, copy `bounds` (`x,y,w,h`, not `bbox`) from an adjacent part such as `05_nose_mouth` (or pass `--layer <png>` when using a keyless image tool; `--box` in `--layer` mode is the exact placement rect). Check every result against the list at the end of this section.
+The four-pass split stops at `05_nose_mouth` and the open eyes. Use these prompts for the parts it does not produce. They are starting points: check every result against the list at the end of this section.
 
-**If the mouth in the artwork is open,** generate a closed-mouth reference first (`--part mouth_closed_ref --box <05_nose_mouth bounds>`) and pass `--ref <dir>/parts_native/mouth_closed_ref.png` to `mouth_closed` / `mouth_pout`:
-
-```text
-Change ONLY the mouth: close it into one gentle, relaxed smile line at the same position, with
-clean skin where the open mouth was. Same line art, colors and shading. Keep everything else unchanged.
-```
-
-**Step 1: draw the open mouth on the face.** Generate one aligned open-mouth reference first (`--part mouth_open_ref --box <05_nose_mouth bounds>`), then pass `--ref <dir>/parts_native/mouth_open_ref.png` to all four Step 2 calls so their outlines stay aligned:
+**Prepare the reference.** On an `864×1152` canvas a mouth is only about 35 px wide, too small for an image model to draw cleanly. Crop a square around the head from the master, including the neck down to the collar, upscale it to at least 1024×1024 and write down the crop box. Attach that crop to every prompt below. Afterwards scale each result back to the crop size and paste it at the same box on an empty full-size canvas, so that every part shares the master's coordinates. Append the transparent block from §3.1 to each layer prompt. Because the reference is now a square crop, start each prompt with this canvas lock instead of the 3:4 one:
 
 ```text
-Change ONLY the mouth: open it in a relaxed "ah" shape, about three quarters as tall as it is wide
-and about as wide as the closed mouth, with its upper edge where the closed mouth line was. Show the
-dark mouth interior, a thin band of upper teeth and the tongue. Same line art, colors and shading.
-Keep the chin, nose, eyes and hair unchanged.
+Canvas lock: keep the exact square framing of the reference image, with the same pixel
+coordinates, scale and empty margins. Do not crop, zoom, rotate or recenter anything.
 ```
 
-**Step 2: separate the open mouth.** One `--part` call per layer with `--box <05_nose_mouth bounds> --ref <dir>/parts_native/mouth_open_ref.png`:
+**If the mouth in the artwork is open,** make a closed-mouth version of the crop first, and use it as the "head crop" in every step below:
+
+```text
+Using the attached head crop as the exact reference, change ONLY the mouth: close it into one
+gentle, relaxed smile line at the same position, with clean skin where the open mouth was.
+Same line art, colors and shading. Keep everything else unchanged.
+```
+
+Skip the transparent block for this image too.
+
+**Step 1: draw the open mouth on the face.** Generate one opaque reference first. Taking all four open-mouth layers from the same drawing keeps their outlines aligned.
+
+```text
+Using the attached head crop as the exact reference, change ONLY the mouth: open it in a
+relaxed "ah" shape, about three quarters as tall as it is wide and about as wide as the closed
+mouth, with its upper edge where the closed mouth line was. Show the dark mouth interior, a thin
+band of upper teeth and the tongue. Same line art, colors and shading. Keep the chin, nose, eyes
+and hair unchanged.
+```
+
+Skip the transparent block here. Attach the result as the reference for the four layers in step 2.
+
+**Step 2: separate the open mouth.** One call per layer:
 
 | Part ID | Prompt |
 |---|---|
@@ -130,7 +143,7 @@ Keep the chin, nose, eyes and hair unchanged.
 
 `mouth_teeth` and `mouth_tongue` need `"clipBy": "mouth_cavity"` in `rig.json`. The cavity hides whatever extends past it, which is why those two layers may be larger than the opening and the cavity may not have holes.
 
-**Step 3: the other mouths.** Omit `--ref` (or pass `--ref` from the closed-mouth ref if the master mouth was open):
+**Step 3: the other mouths.** Go back to the original head crop as the reference:
 
 | Part ID | Prompt |
 |---|---|
@@ -139,13 +152,13 @@ Keep the chin, nose, eyes and hair unchanged.
 
 If `05_nose_mouth` is already clean and its mouth is closed, do not regenerate it. Erase the mouth to get `nose`, and erase the nose to get `mouth_closed`.
 
-**Step 4: closed eyes.** One `--part` call per eye (`--box` from `06_eye_R_sclera` / `06_eye_L_sclera` `bounds`). `_R` is the character's right eye, on the **viewer's left**:
+**Step 4: closed eyes.** One call per eye. `_R` is the character's right eye, on the **viewer's left**:
 
 ```text
-Draw ONLY the closed eye on the viewer's left: the upper lashes lowered into one gentle curve where
-the two lids meet, near the middle height of the open eye and slightly wider than the eye white,
-with the same lash color, thickness and outer lash tips as the open eye. No eye white, no iris, no
-highlight, no eyebrow and no skin.
+Using the attached head crop as the exact reference, draw ONLY the closed eye on the viewer's
+left: the upper lashes lowered into one gentle curve where the two lids meet, near the middle
+height of the open eye and slightly wider than the eye white, with the same lash color, thickness
+and outer lash tips as the open eye. No eye white, no iris, no highlight, no eyebrow and no skin.
 ```
 
 Save it as `eye_R_closed`. Repeat with "viewer's right" for `eye_L_closed`. The same layer is used for blinks and for smiling eyes, so choose a curve that suits both. Mirror one side only when the character's eyes really are symmetrical.
@@ -163,24 +176,15 @@ Save it as `eye_R_closed`. Repeat with "viewer's right" for `eye_L_closed`. The 
 2. Hide all mouth and eye layers. `face_base` must show clean skin there. A leftover mouth line will show through every expression.
 3. Place each closed eye over `face_base` with that eye's open layers hidden. It must sit at the height of the open eye, with no trace of eye white or skin around it.
 
-After packing, check each mouth layer's alpha edges with `npm run texture-viewer`, then test blinks, a smile and A/I/U/E/O in the Studio.
-
-### 3.4 XY Coordinate Grounding Workflow
-
-Use deterministic geometry first and fall back to visual overlays only when verification fails:
-
-1. **Deterministic landmarks first**: Compute rig landmarks (`eyeLCenter`, `eyeRCenter`, `headPivot`, `neckPivot`, ear/face bounds, and SIFT registration via `batch_split.py`) programmatically — never ask the model to guess pixel coordinates.
-2. **Semantic UV points for new parts**: For parts or accessories absent from the master sheet, ask the model only for normalized semantic correspondence points on that part's own cropped image (structured JSON), then fit the similarity transform in code.
-3. **Verify via render residuals**: Measure layer drift across `AngleX`/`AngleY ±30°` with `sampleGridInto` or `scripts/qa/capture-motion.mjs`.
-4. **Diagnostic XY grid only on failure**: Overlay an XY coordinate grid strictly as an on-demand fallback when verification fails — never as a mandatory per-part step.
+After packing, check each mouth layer's alpha edges with `pnpm run texture-viewer`, then test blinks, a smile and A/I/U/E/O in the Studio.
 
 ## 4. Automated Rig Extraction (`scripts/recipes/<id>.recipe.mjs` & `rigkit`)
 Write a deterministic Node + `pngjs` recipe script using `scripts/rigkit/index.mjs` that:
 1. Validate inputs using `assertSourcesExist` and `loadRequiredPng`. Use `extractLayerAlpha(png, { mode: 'native', label })` for native sheets and reject painted checkerboards.
 2. Aligns generated sub-sheets onto the canonical `864×1152` coordinate space (or a headroom-padded `3:4` logical canvas like `996×1328` without resampling part textures).
 3. Extracts facial micro-layers cleanly (separating sclera, iris, dual highlights, upper/lower lashes, crease, closed lids, mouth cavity/teeth/tongue/lips). **Avoid hardcoding blue-eye heuristics** (`b - r > 32` in legacy `scripts/process_rig.mjs` misses purple, red, green, or amber irises): match the character's dominant iris channel, clamp the sclera top edge strictly below the upper lash arch with 3-tap median smoothing (eliminates upward spikes and white pinholes inside thick lashes), and fill iris color behind separated highlights so Eye Jelly bounce leaves no holes.
-4. Crop every part with padding and commit via `createAtomicPackWriter(targetDir, packId, width, height)` to `public/characters/<id>/parts/<id>.png`, `avatar.png`, and `public/characters/<id>/rig.json` (`schema: 2` pixel-coordinate pivots, relative `./characters/<id>/parts/<id>.png` paths). Pass `{ nativePng, bounds, cleanDust: true }` to `registerPart` when preserving native-resolution crops from `extract_native_part`, or `{ png, cleanDust: true }` on full-canvas layers so `cleanAlphaDust` zeroes stray `alpha <= 7` specks before tight cropping. Bust physics is off when `bust` is omitted (or `false`); declare an explicit `bust` object (`{ left, right, radius, amount }`) in `rig.json` only when chest deformation is desired.
-5. Write `public/characters/<id>/LICENSE.md` **after** `writer.commit()` (since `commit()` atomically swaps the target directory), add `src/characters/<id>/pack.json` with 5-language `i18n`, and run `npm run check:packs`, `node scripts/rigkit/audit-layers.mjs public/characters/<id>`, and `node scripts/check-perf-budget.mjs`.
+4. Crops every part with padding and commits via `createAtomicPackWriter(targetDir, packId, width, height)` to `public/characters/<id>/parts/<id>.png`, `avatar.png`, and `public/characters/<id>/rig.json` (`schema: 2` pixel-coordinate pivots, relative `./characters/<id>/parts/<id>.png` paths; set `"bust": false` for petite/flat-chested/loose-uniform designs so `resolveRigBust()` does not auto-estimate a chest warp).
+5. Writes `public/characters/<id>/LICENSE.md` **after** `writer.commit()` (since `commit()` atomically swaps the target directory), adds `src/characters/<id>/pack.json` with 5-language `i18n`, and verifies with `pnpm run check:packs`.
 6. Inspect the actual final rear hair with the face hidden, then check the full restack, zoomed eyes and mouth, and live head motion. When re-splitting a group such as hair and clothing, verify the selected replacement again before overwriting a working pack.
 
 ## 5. Compatibility Checklist

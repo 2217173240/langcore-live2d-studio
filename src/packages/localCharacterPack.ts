@@ -1,8 +1,7 @@
-import { parseRigManifest } from '../characters/parseRig.ts';
+import { parseRigManifest } from 'banana-live2d-player';
 import {
   parseExpressionSpec,
   parsePropSpec,
-  parseRenderConfig,
   parseTransformSpec,
 } from '../characters/packSpecParsers.ts';
 import type {
@@ -42,6 +41,54 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+const LOCAL_SAFE_PART_PATH_RE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.(?:png|webp)$/i;
+
+function resolveLocalPartSrc(rawSrc: string, localAssetUrls: ReadonlyMap<string, string>): string {
+  const trimmed = rawSrc.trim();
+  if (trimmed.includes('..') || trimmed.includes('\\')) {
+    throw new Error(`Unsafe local part path: "${rawSrc}"`);
+  }
+  const direct = localAssetUrls.get(trimmed);
+  if (direct) return direct;
+  let rel = trimmed.replace(/^\.\//, '');
+  if (rel.startsWith('/')) {
+    throw new Error(`Absolute path not allowed in local rig: "${rawSrc}"`);
+  }
+  const partsIdx = rel.indexOf('parts/');
+  if (partsIdx > 0 && !rel.startsWith('parts/')) {
+    rel = rel.slice(partsIdx);
+  }
+  if (!LOCAL_SAFE_PART_PATH_RE.test(rel)) {
+    throw new Error(`Invalid local part asset path: "${rawSrc}"`);
+  }
+  const byRel = localAssetUrls.get(rel) ?? localAssetUrls.get(rel.toLowerCase());
+  if (byRel) return byRel;
+  const slashIdx = rel.lastIndexOf('/');
+  const baseName = slashIdx >= 0 ? rel.slice(slashIdx + 1) : rel;
+  const byName = localAssetUrls.get(baseName) ?? localAssetUrls.get(baseName.toLowerCase());
+  if (byName) return byName;
+  throw new Error(`Missing local part texture for "${rawSrc}"`);
+}
+
+/**
+ * Rewrites part `src` paths in a raw rig.json object to client-side `blob:` URLs
+ * before handing the payload to `banana-live2d-player`'s `parseRigManifest`.
+ */
+export function resolveLocalRigAssets(
+  rawRig: unknown,
+  localAssetUrls: ReadonlyMap<string, string>
+): unknown {
+  if (!isRecord(rawRig) || !Array.isArray(rawRig.parts)) return rawRig;
+  const parts = rawRig.parts.map((entry) => {
+    if (!isRecord(entry) || typeof entry.src !== 'string') return entry;
+    return {
+      ...entry,
+      src: resolveLocalPartSrc(entry.src, localAssetUrls),
+    };
+  });
+  return { ...rawRig, parts };
+}
+
 function asNonEmptyString(v: unknown, field: string): string {
   if (typeof v !== 'string' || v.trim().length === 0) {
     throw new Error(`Invalid character pack field "${field}"`);
@@ -51,6 +98,13 @@ function asNonEmptyString(v: unknown, field: string): string {
 
 function asOptionalString(v: unknown): string | undefined {
   return typeof v === 'string' && v.trim().length > 0 ? v.trim() : undefined;
+}
+
+function asNumber(v: unknown, field: string): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) {
+    throw new Error(`Invalid character pack numeric field "${field}"`);
+  }
+  return v;
 }
 
 function asSafeId(v: string, field: string): string {
@@ -114,6 +168,47 @@ function parseLocalPackSpec(
 
   const rawAvatar = isRecord(raw.avatar) ? raw.avatar : {};
   const badgeStyle = rawAvatar.badgeStyle === 'icon' ? 'icon' : 'portrait';
+  const rawRender = isRecord(raw.render) ? raw.render : {};
+  const rawShadow = isRecord(rawRender.bangsShadow) ? rawRender.bangsShadow : {};
+  const bangsShadow = {
+    alpha:
+      typeof rawShadow.alpha === 'number' && Number.isFinite(rawShadow.alpha)
+        ? Math.max(0, Math.min(1, rawShadow.alpha))
+        : 0.2,
+    offsetY:
+      typeof rawShadow.offsetY === 'number' && Number.isFinite(rawShadow.offsetY)
+        ? rawShadow.offsetY
+        : 11,
+  };
+  let eyeGaze: CharacterPack['render']['eyeGaze'];
+  if (rawRender.eyeGaze !== undefined) {
+    if (!isRecord(rawRender.eyeGaze)) {
+      throw new Error(`Invalid render.eyeGaze config in ${sourcePath}`);
+    }
+    const gaze = rawRender.eyeGaze;
+    eyeGaze = {
+      irisX: asNumber(gaze.irisX, `${sourcePath}.render.eyeGaze.irisX`),
+      irisUpY: asNumber(gaze.irisUpY, `${sourcePath}.render.eyeGaze.irisUpY`),
+      irisDownY: asNumber(gaze.irisDownY, `${sourcePath}.render.eyeGaze.irisDownY`),
+      pupilX: asNumber(gaze.pupilX, `${sourcePath}.render.eyeGaze.pupilX`),
+      pupilUpY: asNumber(gaze.pupilUpY, `${sourcePath}.render.eyeGaze.pupilUpY`),
+      pupilDownY: asNumber(gaze.pupilDownY, `${sourcePath}.render.eyeGaze.pupilDownY`),
+      highlightMainX: asNumber(gaze.highlightMainX, `${sourcePath}.render.eyeGaze.highlightMainX`),
+      highlightMainY: asNumber(gaze.highlightMainY, `${sourcePath}.render.eyeGaze.highlightMainY`),
+      highlightSubX: asNumber(gaze.highlightSubX, `${sourcePath}.render.eyeGaze.highlightSubX`),
+      highlightSubY: asNumber(gaze.highlightSubY, `${sourcePath}.render.eyeGaze.highlightSubY`),
+    };
+  }
+  const collarTop =
+    typeof rawRender.collarTop === 'number' &&
+    Number.isFinite(rawRender.collarTop) &&
+    rawRender.collarTop > 0 &&
+    rawRender.collarTop < 1
+      ? rawRender.collarTop
+      : undefined;
+  const lashBend = rawRender.lashBend === true;
+  const mouthLine = rawRender.mouthLine === true;
+
   const props: CharacterPropSpec[] = Array.isArray(raw.props)
     ? raw.props.map((item, idx) => parsePropSpec(item, `${sourcePath}.props[${idx}]`))
     : [];
@@ -151,7 +246,13 @@ function parseLocalPackSpec(
       candidates: avatarUrls,
       badgeStyle,
     },
-    render: parseRenderConfig(raw.render, sourcePath),
+    render: {
+      bangsShadow,
+      eyeGaze,
+      ...(collarTop !== undefined ? { collarTop } : {}),
+      ...(lashBend ? { lashBend } : {}),
+      ...(mouthLine ? { mouthLine } : {}),
+    },
     props,
     ...(transform ? { transform } : {}),
     ...(expressions && expressions.length > 0 ? { expressions } : {}),
@@ -259,8 +360,7 @@ export function parseLocalCharacterFiles(
       }
 
       // Eager boundary validation of rig.json against local asset map so broken archives fail fast.
-      parseRigManifest(rawRig, packId, {
-        localAssetUrls: assetUrls,
+      parseRigManifest(resolveLocalRigAssets(rawRig, assetUrls), packId, {
         maxParts: PACKAGE_LIMITS.maxRemoteRigParts,
         maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
       });

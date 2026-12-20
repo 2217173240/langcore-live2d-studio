@@ -337,7 +337,8 @@ function ensureDist(repo, pack) {
   const distExists = existsSync(join(repo, 'dist', 'index.html'));
   if (!distExists || !isPackRegisteredInDist(repo, pack)) {
     log(`building ${repo} (${distExists ? `pack "${pack}" not in dist` : 'dist missing'})`);
-    execFileSync('npm', ['run', 'build'], { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'], shell: WIN });
+    const pm = existsSync(join(repo, 'pnpm-lock.yaml')) ? 'pnpm' : 'npm';
+  execFileSync(pm, ['run', 'build'], { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'], shell: WIN });
     const info = resolvePackAssetPaths(repo, pack);
     const packHash = computePackHash(info.distDir, { rigFile: info.rigFile, rootDir: join(repo, 'dist') });
     return { ...info, rigPath: join(info.distDir, info.rigFile), packHash };
@@ -356,7 +357,8 @@ async function openSession(repo, args) {
   const synced = ensureDist(repo, args.pack);
   const port = await freePort();
   const vite = join(repo, 'node_modules', 'vite', 'bin', 'vite.js');
-  if (!existsSync(vite)) throw new Error(`vite not installed in ${repo} (run npm ci there)`);
+  const installHint = existsSync(join(repo, 'pnpm-lock.yaml')) ? 'pnpm install --frozen-lockfile' : 'npm ci';
+  if (!existsSync(vite)) throw new Error(`vite not installed in ${repo} (run ${installHint} there)`);
   const server = startProc(process.execPath, [vite, 'preview', '--config', 'config/vite.config.ts', '--port', String(port),
     '--strictPort', '--host', '127.0.0.1'], { cwd: repo });
   const base = `http://127.0.0.1:${port}/`;

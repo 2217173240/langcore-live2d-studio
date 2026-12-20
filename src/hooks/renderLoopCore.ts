@@ -12,12 +12,41 @@ import {
   type EyeGazeAnchor,
   type Point2D,
 } from '../engine/cursorGaze.ts';
-import {
-  applyAudioLipSyncToParams,
-  type AudioLipSyncFrame,
-  type AudioLipSyncSampleOptions,
-} from '../engine/faceTracker.ts';
 import { evaluateAgentKeyframes } from '../engine/agentTimeline.ts';
+
+export interface AudioLipSyncFrame {
+  open: number;
+  form: number;
+  funnel: number;
+  pucker: number;
+}
+
+export interface AudioLipSyncSampleOptions {
+  dtSec?: number;
+  smoothing?: number;
+  sensitivity?: number;
+}
+
+export function createAudioLipSyncFrame(): AudioLipSyncFrame {
+  return { open: 0, form: 0, funnel: 0, pucker: 0 };
+}
+
+export function applyAudioLipSyncToParams(
+  working: ParamValues,
+  frame: AudioLipSyncFrame
+): void {
+  if (frame.open <= 0.001) return;
+  working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, frame.open);
+  if (Math.abs(frame.form) > 0.001) {
+    working.ParamMouthForm = frame.form;
+  }
+  if (frame.funnel > 0.001) {
+    working.ParamMouthFunnel = Math.max(working.ParamMouthFunnel, frame.funnel);
+  }
+  if (frame.pucker > 0.001) {
+    working.ParamMouthPucker = Math.max(working.ParamMouthPucker, frame.pucker);
+  }
+}
 
 export const MAX_FRAME_DT_SEC = 0.05;
 export const EXPRESSION_BLEND_RATE = 11;
@@ -116,10 +145,11 @@ export function stepCursorGazeInto(
 }
 
 export interface AudioLipSyncSource {
-  getMouthStateInto(
+  getMouthOpen(): number;
+  getMouthStateInto?: (
     out: AudioLipSyncFrame,
     options: AudioLipSyncSampleOptions
-  ): AudioLipSyncFrame;
+  ) => AudioLipSyncFrame;
 }
 
 /** Sample microphone audio lip-sync into reusable buffers and blend onto `working` in-place. */
@@ -132,10 +162,17 @@ export function stepAudioLipSyncInto(
   smoothing: number,
   sensitivity: number
 ): void {
-  optsBuf.dtSec = dt;
-  optsBuf.smoothing = smoothing;
-  optsBuf.sensitivity = sensitivity;
-  applyAudioLipSyncToParams(working, audio.getMouthStateInto(frameBuf, optsBuf));
+  if (audio.getMouthStateInto) {
+    optsBuf.dtSec = dt;
+    optsBuf.smoothing = smoothing;
+    optsBuf.sensitivity = sensitivity;
+    applyAudioLipSyncToParams(working, audio.getMouthStateInto(frameBuf, optsBuf));
+    return;
+  }
+  const lip = Math.min(1, audio.getMouthOpen() * sensitivity);
+  if (lip > 0.001) {
+    working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, lip);
+  }
 }
 
 export interface SpeechMouthSnapshot {
@@ -294,7 +331,6 @@ export function createDefaultRenderOptions(
 
 function copyRenderOptionsInto(src: RenderOptions, dst: RenderOptions): void {
   dst.showMeshWireframe = src.showMeshWireframe;
-  dst.wireframeColor = src.wireframeColor;
   dst.showPivots = src.showPivots;
   dst.showBounds = src.showBounds;
   dst.head9AxisEnabled = src.head9AxisEnabled;

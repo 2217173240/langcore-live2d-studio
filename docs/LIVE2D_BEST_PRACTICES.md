@@ -27,9 +27,9 @@
 | 模块 | 业界开源参考方案 | 本工程实现 |
 |---|---|---|
 | **开源 2.5D 傀儡架构参考** | **Inochi2D / Inox2D** (Rust + WASM + WebGL2)、`@ikijs/engine` | 自研零闭源依赖 **TypeScript + WebGL2** 引擎（无 Cubism 商业授权限制） |
-| **曲面与路径变形数学** | Live2D Warp Deformer（Bernstein 多项式曲面 FFD）& Path Deformer | `src/engine/bezierWarp.ts`：4×4 **三次贝塞尔曲面变形器**（脸颊鼓腮、下颌微张、后发 S 波）+ 1D **三次贝塞尔路径变形器**（睫毛/眉毛/嘴唇） |
+| **曲面与路径变形数学** | Live2D Warp Deformer（Bernstein 多项式曲面 FFD）& Path Deformer | [`bezierWarp.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/bezierWarp.ts)：4×4 **三次贝塞尔曲面变形器**（脸颊鼓腮、下颌微张、后发 S 波）+ 1D **三次贝塞尔路径变形器**（睫毛/眉毛/嘴唇） |
 | **硬件裁剪蒙版** | Live2D Clipping ID / Inochi2D Dynamic Masking | WebGL2 **Hardware Stencil Buffer**（眼白裁剪虹膜与高光、口腔内壁裁剪牙齿与舌头） |
-| **多段摆锤物理** | Live2D Cubism **Physics3**（多级联摆锤 ODE） | [`physics.ts`](../src/engine/physics.ts)：`MultiPendulumChain` 耦合摆锤（发丝、果冻眼高光、睫毛、裙摆、飘带、呆毛、可选尾摆）与 2D 胸部弹簧 |
+| **多段摆锤物理** | Live2D Cubism **Physics3**（多级联摆锤 ODE） | [`physics.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)：`MultiPendulumChain` 耦合摆锤（发丝、果冻眼高光、睫毛、裙摆、飘带、呆毛、可选尾摆）与 2D 胸部弹簧 |
 | **实时高精度面捕** | **VBridger** ARKit 52 + **One-Euro Filter**（CHI 2012 自适应低通滤波） | MediaPipe Face Landmarker（GPU Delegate）52 项 Blendshape + 逐通道 **One-Euro Filter**（静止零抖动、急转零延迟）+ 麦克风音频口型 |
 
 ---
@@ -47,14 +47,6 @@
   - `exclude`：可选，跳过该组共享网格的部件 ID 列表。
 - `parts`：按部件 ID 覆盖局部 `[0, 1] × [0, 1]` UV 空间的 4×4 网格，同样在解析与渲染阶段均要求目标属于头部附属角色部件。
 - 每个组或部件可配置最多 9 个关键姿态：`center`、`left`、`right`、`up`、`down`、`upLeft`、`upRight`、`downLeft`、`downRight`，每个姿态为 `{ dx: number[16], dy: number[16] }`（行优先 4×4 控制点画布像素增量）。省略四角时自动按 `gx + gy - g0` 双线性合成。
-
-#### 迁移旧角色包的头饰
-
-[`prop_*` 分类规则](../src/engine/partRole.ts)现在按独立词段识别 `hat` 和 `helmet`。`prop_tophat`、`prop_sunhat` 默认变为悬浮道具。如果 `head9Axis.parts` 直接引用了这些部件，或某个 `head9Axis.groups` 分组因此没有可绑定的头部部件，整个角色包都会加载失败。
-
-在 `rig.json` 的 `parts` 数组中找到对应头饰，添加 `"attach": "head"` 即可保留原 ID 和九轴网格。只改 `pack.json` 的 `props` 无法恢复绑定。也可以将 `prop_sunhat` 改为 `prop_sun_hat`，并同步更新所有引用该 ID 的地方。
-
-手持道具同理：`prop_*` 只有包含独立的 `hand` 词段时才会按手持道具运动。`prop_rice_bowl` 这类 ID 需要添加 `"attach": "hand"` 才能保留手持运动。
 
 ### 2. 部件级 `angleOpacity` 与 `zShiftByAngleX`
 

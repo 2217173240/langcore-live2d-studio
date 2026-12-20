@@ -116,6 +116,8 @@ const EYE_GAZE_KEYS: readonly (keyof EyeGazeConfig)[] = [
   'highlightSubY',
 ];
 
+const DEFAULT_BANGS_SHADOW = Object.freeze({ alpha: 0.2, offsetY: 11 });
+
 function renderError(context: string, field: string, expected: string): Error {
   return new Error(`Invalid render.${field} in ${context}: expected ${expected}`);
 }
@@ -131,38 +133,117 @@ function renderFlag(v: unknown, context: string, field: string): boolean {
 }
 
 /**
- * The one parser for pack.json `render`, shared by bundled, GitHub and local packs.
- * Malformed values throw; omitted fields stay omitted so the renderer's defaults apply.
+ * Unified parser for pack.json `render`, shared by bundled and remote packs.
+ * Malformed values throw; omitted fields keep renderer defaults, and advanced
+ * player fields are validated and preserved through `banana-live2d-player`'s `refineRender`.
  */
 export function parseRenderConfig(raw: unknown, context: string): CharacterRenderConfig {
-  if (raw === undefined) return {};
-  if (!isRecord(raw)) throw new Error(`Invalid render in ${context}: expected an object`);
-  const config: CharacterRenderConfig = {};
-  if (raw.bangsShadow !== undefined) {
-    const shadow = raw.bangsShadow;
-    if (!isRecord(shadow)) throw renderError(context, 'bangsShadow', 'an object');
-    config.bangsShadow = {
-      alpha: renderNumber(shadow.alpha, context, 'bangsShadow.alpha'),
-      offsetY: renderNumber(shadow.offsetY, context, 'bangsShadow.offsetY'),
+  if (raw === undefined) {
+    return { bangsShadow: { ...DEFAULT_BANGS_SHADOW } };
+  }
+  if (!isRecord(raw)) {
+    throw new Error(`Invalid render in ${context}: expected an object`);
+  }
+
+  let bangsShadow: CharacterRenderConfig['bangsShadow'];
+  if (raw.bangsShadow === undefined) {
+    bangsShadow = { ...DEFAULT_BANGS_SHADOW };
+  } else {
+    if (!isRecord(raw.bangsShadow)) throw renderError(context, 'bangsShadow', 'an object');
+    bangsShadow = {
+      ...(raw.bangsShadow as CharacterRenderConfig['bangsShadow']),
+      alpha: renderNumber(raw.bangsShadow.alpha, context, 'bangsShadow.alpha'),
+      offsetY: renderNumber(raw.bangsShadow.offsetY, context, 'bangsShadow.offsetY'),
     };
   }
+
+  const base: CharacterRenderConfig = { bangsShadow };
+
   if (raw.eyeGaze !== undefined) {
-    const gaze = raw.eyeGaze;
-    if (!isRecord(gaze)) throw renderError(context, 'eyeGaze', 'an object');
-    const eyeGaze = {} as EyeGazeConfig;
-    for (const key of EYE_GAZE_KEYS) eyeGaze[key] = renderNumber(gaze[key], context, `eyeGaze.${key}`);
-    config.eyeGaze = eyeGaze;
+    if (!isRecord(raw.eyeGaze)) throw renderError(context, 'eyeGaze', 'an object');
+    const gaze = {} as Record<keyof EyeGazeConfig, number>;
+    for (const k of EYE_GAZE_KEYS) {
+      gaze[k] = renderNumber(raw.eyeGaze[k], context, `eyeGaze.${k}`);
+    }
+    base.eyeGaze = gaze;
   }
+
   if (raw.collarTop !== undefined) {
     const collarTop = renderNumber(raw.collarTop, context, 'collarTop');
     if (!(collarTop > 0 && collarTop < 1)) {
       throw renderError(context, 'collarTop', 'a canvas fraction between 0 and 1');
     }
-    config.collarTop = collarTop;
+    base.collarTop = collarTop;
   }
-  if (renderFlag(raw.lashBend, context, 'lashBend')) config.lashBend = true;
-  if (renderFlag(raw.mouthLine, context, 'mouthLine')) config.mouthLine = true;
-  return config;
+
+  if (renderFlag(raw.lashBend, context, 'lashBend')) base.lashBend = true;
+  if (renderFlag(raw.smileBend, context, 'smileBend') && base.lashBend) base.smileBend = true;
+  if (renderFlag(raw.mouthLine, context, 'mouthLine')) base.mouthLine = true;
+  if (renderFlag(raw.frontHairUnified, context, 'frontHairUnified')) base.frontHairUnified = true;
+
+  if (raw.hairPhysics !== undefined) {
+    if (!isRecord(raw.hairPhysics)) throw renderError(context, 'hairPhysics', 'an object');
+    const damping = renderNumber(raw.hairPhysics.damping, context, 'hairPhysics.damping');
+    const impulse = renderNumber(raw.hairPhysics.impulse, context, 'hairPhysics.impulse');
+    if (!(damping > 0 && impulse >= 0)) {
+      throw renderError(context, 'hairPhysics', 'positive damping and non-negative impulse');
+    }
+    base.hairPhysics = { damping, impulse };
+  }
+
+  if (raw.hairHang !== undefined) {
+    const hairHang = renderNumber(raw.hairHang, context, 'hairHang');
+    if (!(hairHang >= 0 && hairHang <= 1)) {
+      throw renderError(context, 'hairHang', 'a number between 0 and 1');
+    }
+    base.hairHang = hairHang;
+  }
+
+  if (raw.sideHairThrough !== undefined) {
+    const sideHairThrough = renderNumber(raw.sideHairThrough, context, 'sideHairThrough');
+    if (!(sideHairThrough >= 0 && sideHairThrough <= 1)) {
+      throw renderError(context, 'sideHairThrough', 'a number between 0 and 1');
+    }
+    base.sideHairThrough = sideHairThrough;
+  }
+
+  if (raw.cheekCurve !== undefined) {
+    const cheekCurve = renderNumber(raw.cheekCurve, context, 'cheekCurve');
+    if (!(cheekCurve >= 0.5 && cheekCurve <= 4)) {
+      throw renderError(context, 'cheekCurve', 'a number between 0.5 and 4');
+    }
+    base.cheekCurve = cheekCurve;
+  }
+
+  if (raw.torsoTurn !== undefined) {
+    if (!isRecord(raw.torsoTurn)) throw renderError(context, 'torsoTurn', 'an object');
+    base.torsoTurn = {
+      front: renderNumber(raw.torsoTurn.front, context, 'torsoTurn.front'),
+      clavicle: renderNumber(raw.torsoTurn.clavicle, context, 'torsoTurn.clavicle'),
+    };
+  }
+
+  for (const key of [
+    'light',
+    'hairRootPin',
+    'headSolid',
+    'backHairGlobe',
+    'neckShadow',
+    'backHairShadow',
+    'sampling',
+    'lipSeam',
+    'cordBridge',
+    'skirtDrape',
+    'bodice',
+  ] as const) {
+    const val = raw[key];
+    if (val !== undefined) {
+      if (!isRecord(val)) throw renderError(context, key, 'an object');
+      (base as unknown as Record<string, unknown>)[key] = val;
+    }
+  }
+
+  return base;
 }
 
 export function parsePropSpec(raw: unknown, field: string): CharacterPropSpec {

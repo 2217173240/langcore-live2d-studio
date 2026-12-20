@@ -76,6 +76,8 @@ function createMockAudioContextClass({ initialState = 'suspended', failCreateSou
       this.sampleRate = SAMPLE_RATE;
       this.destination = { id: 'dest' };
       this.resumeCalls = 0;
+      this.getByteFrequencyDataCalls = 0;
+      this.fillSpectrum = null;
       instances.push(this);
     }
     createAnalyser() {
@@ -87,8 +89,13 @@ function createMockAudioContextClass({ initialState = 'suspended', failCreateSou
         minDecibels: -85,
         maxDecibels: -18,
         connect() {},
-        getFloatFrequencyData(arr) {
-          arr.fill(-40);
+        getByteFrequencyData(arr) {
+          ctx.getByteFrequencyDataCalls++;
+          if (ctx.fillSpectrum) {
+            ctx.fillSpectrum(arr);
+          } else {
+            arr.fill(180);
+          }
         },
       };
     }

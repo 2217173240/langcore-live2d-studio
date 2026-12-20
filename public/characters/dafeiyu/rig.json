@@ -1180,7 +1180,6 @@
         "w": 179,
         "h": 196
       },
-      "attach": "hand",
       "visible": false,
       "opacity": 1
     },
@@ -1203,7 +1202,6 @@
         "w": 196,
         "h": 160
       },
-      "attach": "hand",
       "visible": false,
       "opacity": 1
     },

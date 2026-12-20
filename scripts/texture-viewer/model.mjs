@@ -9,8 +9,6 @@ export const MOUTH_LAYER_IDS = Object.freeze([
 
 export const MOUTH_LAYER_SET = new Set(MOUTH_LAYER_IDS);
 
-export const VIEWER_SCOPES = Object.freeze(['all', 'eyes', 'mouth']);
-
 export const MAX_TEXTURE_DIM = 4096;
 export const MAX_PNG_BYTES = 25 * 1024 * 1024;
 export const ASPECT_WARN_TOLERANCE = 0.02;
@@ -19,10 +17,6 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 export function isMouthLayerId(partId) {
   return typeof partId === 'string' && MOUTH_LAYER_SET.has(partId);
-}
-
-export function isEyeLayerId(partId) {
-  return typeof partId === 'string' && /^eye_[LR]_/.test(partId);
 }
 
 /**
@@ -38,40 +32,25 @@ export function hasPngSignature(bytes) {
 }
 
 /**
- * Filter a rig's parts by scope ('all' | 'eyes' | 'mouth'), ordered by zIndex ascending.
+ * Filter a rig's parts strictly to the 6 mouth layers, ordered by zIndex ascending.
  */
-export function filterPartsByScope(rig, scope = 'all') {
+export function filterMouthParts(rig) {
   if (!rig || !Array.isArray(rig.parts)) return [];
-  const normScope = VIEWER_SCOPES.includes(scope) ? scope : 'all';
   return rig.parts
-    .filter((p) => {
-      if (!p || typeof p.id !== 'string' || !p.id) return false;
-      if (normScope === 'mouth') return isMouthLayerId(p.id);
-      if (normScope === 'eyes') return isEyeLayerId(p.id);
-      return true;
-    })
+    .filter((p) => p && isMouthLayerId(p.id))
     .map((p, idx) => ({ p, idx }))
     .sort((a, b) => (Number(a.p.zIndex) || 0) - (Number(b.p.zIndex) || 0) || a.idx - b.idx)
     .map(({ p }) => p);
 }
 
 /**
- * Filter a rig's parts strictly to the 6 mouth layers, ordered by zIndex ascending.
+ * Build the deterministic mouth draw plan preserving logical bounds, zIndex draw order,
+ * and cavity stencil clipping (`clipBy`) independent of backing PNG pixel resolution.
  */
-export function filterMouthParts(rig) {
-  return filterPartsByScope(rig, 'mouth');
-}
-
-/**
- * Build a deterministic draw plan preserving logical bounds, zIndex draw order,
- * and stencil clipping (`clipBy`, e.g. mouth_cavity or eye_*_sclera) independent of
- * backing PNG pixel resolution.
- */
-export function planPartsDraw(rig, scope = 'all') {
-  return filterPartsByScope(rig, scope).map((p) => ({
+export function planMouthDraw(rig) {
+  return filterMouthParts(rig).map((p) => ({
     id: p.id,
     name: p.name || p.id,
-    group: p.group || 'other',
     zIndex: Number(p.zIndex) || 0,
     clipBy: p.clipBy || null,
     bounds: p.bounds
@@ -87,14 +66,6 @@ export function planPartsDraw(rig, scope = 'all') {
     opacity: typeof p.opacity === 'number' ? p.opacity : 1,
     src: p.src || '',
   }));
-}
-
-/**
- * Build the deterministic mouth draw plan preserving logical bounds, zIndex draw order,
- * and cavity stencil clipping (`clipBy`) independent of backing PNG pixel resolution.
- */
-export function planMouthDraw(rig) {
-  return planPartsDraw(rig, 'mouth');
 }
 
 /**
@@ -121,9 +92,8 @@ export function checkAspectAndScale(imgWidth, imgHeight, bounds) {
  * Pure in-memory staging store for mouth-layer PNG replacements.
  * Nothing touches disk until an explicit Save request is issued by the caller.
  */
-export function createStagingStore({ onRevoke = null, allowedIds = null } = {}) {
+export function createStagingStore({ onRevoke = null } = {}) {
   const staged = new Map();
-  const allowSet = allowedIds ? new Set(allowedIds) : null;
 
   function revoke(entry) {
     if (entry && entry.url && typeof onRevoke === 'function') {
@@ -133,11 +103,8 @@ export function createStagingStore({ onRevoke = null, allowedIds = null } = {}) 
 
   return {
     stage(partId, entry) {
-      if (typeof partId !== 'string' || !partId.trim()) {
-        throw new Error('Part ID must be a non-empty string.');
-      }
-      if (allowSet && !allowSet.has(partId)) {
-        throw new Error(`Part "${partId}" is not in the allowed layer set.`);
+      if (!isMouthLayerId(partId)) {
+        throw new Error(`Part "${partId}" is not one of the 6 mouth layers.`);
       }
       if (!entry || !(entry.width > 0) || !(entry.height > 0)) {
         throw new Error('Staged image must have positive dimensions.');

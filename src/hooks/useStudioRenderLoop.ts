@@ -3,11 +3,9 @@ import { createDefaultParams, type ParamValues } from '../types/live2d.ts';
 import type { Point2D } from '../engine/cursorGaze.ts';
 import {
   createAudioLipSyncFrame,
+  createLoopScheduler,
   type AudioLipSyncFrame,
   type AudioLipSyncSampleOptions,
-} from '../engine/faceTracker.ts';
-import {
-  createLoopScheduler,
   type FrameLoopWindow,
 } from './renderLoopCore.ts';
 

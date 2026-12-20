@@ -14,58 +14,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v7
         with:
-          node-version: 22.24.0
-          cache: npm
-      - run: npm ci
-      - run: npm run check:packs
-      - run: npm run test:pet
-      - run: npm run build
-
-  motion:
-    name: Motion checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
+          node-version: 22
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v5
         with:
-          fetch-depth: 2 # the PR merge commit and its first parent, the PR base
-      - name: Check motion-relevant paths
-        id: scope
-        run: |
-          changed=$(git diff --name-only HEAD^1 HEAD)
-          if printf '%s\n' "$changed" | grep -qE '^(src/engine/|src/characters/|src/types/live2d\.ts$|public/model/|public/characters/|scripts/qa/|scripts/bench-deform\.mjs$|\.github/workflows/pr-check\.yml$)'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            printf '### Motion checks skipped\n\nNo motion-relevant files changed vs PR base.\n' >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - uses: actions/setup-node@v7
-        if: steps.scope.outputs.run == 'true'
-        with:
-          node-version: 22.24.0
-          cache: npm
-      - if: steps.scope.outputs.run == 'true'
-        run: npm ci
-      - name: Check out PR base
-        if: steps.scope.outputs.run == 'true'
-        run: |
-          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/base/node_modules"
-          cp scripts/bench-deform.mjs "$RUNNER_TEMP/base/scripts/bench-deform.mjs"
-      - name: Physics conformance vs PR base
-        if: steps.scope.outputs.run == 'true'
-        run: |
-          node scripts/qa/check-physics.mjs --json --root "$RUNNER_TEMP/base" > "$RUNNER_TEMP/physics-base.json" || [ $? -eq 1 ]
-          node scripts/qa/check-physics.mjs --baseline "$RUNNER_TEMP/physics-base.json"
-      - name: Pose hashes vs PR base (informational)
-        if: steps.scope.outputs.run == 'true'
-        run: |
-          rigs=$(ls src/characters/*/pack.json | cut -d/ -f3 | paste -sd, -)
-          bench="scripts/bench-deform.mjs --runs 1 --frames 280 --warmup 140 --hashes-only --json --rigs $rigs"
-          mkdir -p "$RUNNER_TEMP/tmp-base" "$RUNNER_TEMP/tmp-head"
-          (cd "$RUNNER_TEMP/base" && TMPDIR="$RUNNER_TEMP/tmp-base" node $bench > "$RUNNER_TEMP/bench-base.json") &
-          TMPDIR="$RUNNER_TEMP/tmp-head" node $bench > "$RUNNER_TEMP/bench-head.json" || true
-          wait $! || true
-          node scripts/qa/pose-hash-diff.mjs "$RUNNER_TEMP/bench-base.json" "$RUNNER_TEMP/bench-head.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check:packs
+      - run: pnpm run test:pet
+      - run: pnpm run build

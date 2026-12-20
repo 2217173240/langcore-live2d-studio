@@ -277,6 +277,7 @@ export function parseRemoteCharacterPack(
     }
   }
   const badgeStyle = rawAvatar.badgeStyle === 'icon' ? 'icon' : 'portrait';
+  const render = parseRenderConfig(raw.render, opts.packPath);
 
   const rawI18n = isRecord(raw.i18n) ? raw.i18n : {};
   const enCopy = parseRemoteCopy(rawI18n.en ?? rawI18n['zh-CN'], rawCharId);
@@ -339,7 +340,7 @@ export function parseRemoteCharacterPack(
     assetBase: fullAssetBaseUrl,
     rigUrl,
     avatar: { candidates, badgeStyle },
-    render: parseRenderConfig(raw.render, opts.packPath),
+    render,
     props,
     ...(transform ? { transform } : {}),
     ...(expressions ? { expressions } : {}),

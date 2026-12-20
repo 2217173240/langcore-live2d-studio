@@ -73,6 +73,7 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
     return rel.startsWith('./') || rel.startsWith('/') ? rel : `${assetBase}/${rel}`;
   });
   const badgeStyle = raw.avatar.badgeStyle === 'icon' ? 'icon' : 'portrait';
+  const render = parseRenderConfig(raw.render, sourcePath);
 
   if (!isRecord(raw.i18n)) {
     throw new Error(`Missing i18n map in ${sourcePath}`);
@@ -126,7 +127,7 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
     assetBase,
     rigUrl: `${assetBase}/${rigFile}`,
     avatar: { candidates, badgeStyle },
-    render: parseRenderConfig(raw.render, sourcePath),
+    render,
     props,
     ...(transform ? { transform } : {}),
     ...(expressions && expressions.length > 0 ? { expressions } : {}),
