@@ -170,7 +170,7 @@ function renderFlag(v: unknown, context: string, field: string): boolean {
 }
 
 /**
- * Unified parser for pack.json `render`, shared by bundled and remote packs.
+ * Unified parser for pack.json `render`, shared by bundled, remote, and local packs.
  * Validates base fields (`bangsShadow`, `eyeGaze`, `collarTop`, `shoulderLift`,
  * flags, `hairPhysics`, `hairHang`, `torsoTurn`, and base shapes of `light`,
  * `hairRootPin`, `neckShadow`, `backHairShadow`), then delegates extended fields

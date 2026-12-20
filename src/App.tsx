@@ -962,20 +962,6 @@ export function App() {
   rigDefaultsRef.current = rigDefaults;
   const rigOpacitiesRef = useRef(rigOpacities);
   rigOpacitiesRef.current = rigOpacities;
-  const effectivePartStates = useMemo(() => {
-    const baseVisibility = extractBaseVisibility(partStates);
-    const activeExpr = resolveExpressionPreset(activeExpressionId, activePack);
-    const effectiveVisibility = resolveEffectivePartVisibility({
-      rigDefaults,
-      baseVisibility,
-      expressionVisibility: activeExpr?.partVisibility,
-      exprPartOverrides,
-      props: activePack.props,
-    });
-    return composePartStates(partStates, effectiveVisibility, rigOpacities);
-  }, [activeExpressionId, activePack, exprPartOverrides, partStates, rigDefaults, rigOpacities]);
-  const effectivePartStatesRef = useRef(effectivePartStates);
-  effectivePartStatesRef.current = effectivePartStates;
   const computeEffectiveVisibility = useCallback(
     (
       baseMap: Readonly<PartStateMap>,
@@ -996,6 +982,17 @@ export function App() {
     },
     []
   );
+  const effectivePartStates = useMemo(
+    () =>
+      composePartStates(
+        partStates,
+        computeEffectiveVisibility(partStates, activeExpressionId, activePack, rigDefaults, exprPartOverrides),
+        rigOpacities
+      ),
+    [activeExpressionId, activePack, computeEffectiveVisibility, exprPartOverrides, partStates, rigDefaults, rigOpacities]
+  );
+  const effectivePartStatesRef = useRef(effectivePartStates);
+  effectivePartStatesRef.current = effectivePartStates;
   const outfitAccessoryIds = useMemo(
     () => (manifest ? resolveOutfitAccessoryIds(manifest, activePack.props.map((p) => p.id)) : []),
     [activePack.props, manifest]
@@ -1167,7 +1164,7 @@ export function App() {
         nextOverrides
       ),
     });
-  }, [computeEffectiveVisibility, liveParamStoreRef, manualParamsRef, physicsRef, pushSharedControl]);
+  }, [computeEffectiveVisibility, liveParamStoreRef, manualParamsRef, pushSharedControl, resetStagePhysics]);
 
   const handleUndo = useCallback(() => {
     const prev = undoStackRef.current.pop();
@@ -2318,14 +2315,19 @@ export function App() {
     const flag = import.meta.env.VITE_LOCAL_AVATARS;
     if (flag !== '1' && flag !== 'true') return;
     let cancelled = false;
+    const controller = new AbortController();
     void import('./packages/localAvatarsFolder')
-      .then(({ loadLocalAvatarPacks }) =>
-        loadLocalAvatarPacks({
+      .then(({ loadLocalAvatarPacks }) => {
+        if (cancelled) return null;
+        return loadLocalAvatarPacks({
           indexUrl: new URL('avatars/index.json', document.baseURI).href,
           reservedIds: new Set(getAllCharacterPacks().map((p) => p.id)),
-        })
-      )
-      .then(({ packs, failures }) => {
+          signal: controller.signal,
+        });
+      })
+      .then((result) => {
+        if (!result) return;
+        const { packs, failures } = result;
         if (cancelled) {
           for (const pack of packs) pack.localSource?.revoke();
           return;
@@ -2340,9 +2342,13 @@ export function App() {
           showToast(EXTENSION_HUB_COPY[localeRef.current].localAvatarsFailedToast(names));
         }
       })
-      .catch((err: unknown) => console.warn('[avatars] loader unavailable', err));
+      .catch((err: unknown) => {
+        if (cancelled || controller.signal.aborted) return;
+        console.warn('[avatars] loader unavailable', err);
+      });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [showToast]);
 
@@ -4658,10 +4664,6 @@ export function App() {
     setAccessoryPanelOpen((v) => !v);
   }, []);
   const handleCloseAccessoryPanel = useCallback(() => setAccessoryPanelOpen(false), []);
-  const handleChangeWornAccessories = useCallback(
-    (updater: (prev: WornAccessory[]) => WornAccessory[]) => setWornAccessories(updater),
-    []
-  );
   const handleGuestLoadError = useCallback((key: string, id: CharacterId) => {
     const pack = findCharacterPack(id);
     const name = pack ? resolvePackCopy(pack, locale).name : id;
@@ -5715,7 +5717,7 @@ export function App() {
             setCastPanelOpen(true);
           }}
           worn={wornAccessories}
-          onChangeWorn={handleChangeWornAccessories}
+          onChangeWorn={setWornAccessories}
           activeMotionKey={activeMotionKey}
           onPlayMotion={(motion: DeclarativeMotionPreset) => {
             activePluginMotionRef.current = {

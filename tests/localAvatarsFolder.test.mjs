@@ -277,3 +277,87 @@ test('empty index loads cleanly, and pack.rig takes precedence over rigFile and 
   assert.match(result.failures[0].reason, /unsafe path/);
   assert.ok(!host.requests.some((u) => u.includes('ignored.json') || u.includes('/secret/')));
 });
+
+test('caller AbortSignal cancels in-flight fetch, skips remaining folders, and revokes partial blobs', async () => {
+  const b = blobs();
+  const controller = new AbortController();
+  const secondPackUrl = `${ORIGIN}/app/avatars/second/pack.json`;
+  const baseHost = makeHost(
+    {
+      [INDEX_URL]: json({ packs: ['first', 'second', 'third'] }),
+      ...packFiles('first', 'first'),
+      ...packFiles('second', 'second'),
+      ...packFiles('third', 'third'),
+    },
+    { delayMs: { [secondPackUrl]: 60_000 } }
+  );
+  const fetch = (url, init) => {
+    const p = baseHost.fetch(url, init);
+    if (url === secondPackUrl) {
+      queueMicrotask(() => controller.abort());
+    }
+    return p;
+  };
+
+  const started = Date.now();
+  const result = await loadLocalAvatarPacks({
+    indexUrl: INDEX_URL,
+    reservedIds: new Set(),
+    fetch,
+    signal: controller.signal,
+    createObjectUrl: b.createObjectUrl,
+    revokeObjectUrl: b.revokeObjectUrl,
+  });
+
+  assert.ok(Date.now() - started < 2_000);
+  assert.deepEqual(result, { packs: [], failures: [] });
+  assert.equal(b.live.size, 0, 'already-loaded folder blobs must be revoked on abort');
+  assert.ok(!baseHost.requests.some((u) => u.includes('/third/')), 'remaining folders must not be fetched');
+});
+
+test('pre-fetch ID collision skips rig.json and textures, and textureRel blocks prefix bypasses while preserving my_parts/', async () => {
+  const b = blobs();
+  const makeRigWithSrc = (id, src) => ({
+    ...rigJson(id),
+    parts: [part('body', src, 0)],
+  });
+  const baseMyParts = `${ORIGIN}/app/avatars/custom-dir`;
+  const host = makeHost({
+    [INDEX_URL]: json({
+      packs: ['dup-builtin', 'abs-bypass', 'scheme-bypass', 'bslash-bypass', 'ctrl-bypass', 'custom-dir'],
+    }),
+    ...packFiles('dup-builtin', 'LANGCORE'),
+    [`${ORIGIN}/app/avatars/abs-bypass/pack.json`]: json(packJson('abs_bypass')),
+    [`${ORIGIN}/app/avatars/abs-bypass/rig.json`]: json(makeRigWithSrc('abs_bypass', '/abs/parts/body.png')),
+    [`${ORIGIN}/app/avatars/scheme-bypass/pack.json`]: json(packJson('scheme_bypass')),
+    [`${ORIGIN}/app/avatars/scheme-bypass/rig.json`]: json(makeRigWithSrc('scheme_bypass', 'https://evil/parts/body.png')),
+    [`${ORIGIN}/app/avatars/bslash-bypass/pack.json`]: json(packJson('bslash_bypass')),
+    [`${ORIGIN}/app/avatars/bslash-bypass/rig.json`]: json(makeRigWithSrc('bslash_bypass', 'a\\parts/body.png')),
+    [`${ORIGIN}/app/avatars/ctrl-bypass/pack.json`]: json(packJson('ctrl_bypass')),
+    [`${ORIGIN}/app/avatars/ctrl-bypass/rig.json`]: json(makeRigWithSrc('ctrl_bypass', 'a\u0000/parts/body.png')),
+    [`${baseMyParts}/pack.json`]: json(packJson('custom_dir')),
+    [`${baseMyParts}/rig.json`]: json(makeRigWithSrc('custom_dir', 'my_parts/body.png')),
+    [`${baseMyParts}/my_parts/body.png`]: { status: 200, type: 'image/png', body: PNG },
+  });
+
+  const result = await loadLocalAvatarPacks({
+    indexUrl: INDEX_URL,
+    reservedIds: new Set(['langcore']),
+    fetch: host.fetch,
+    createObjectUrl: b.createObjectUrl,
+    revokeObjectUrl: b.revokeObjectUrl,
+  });
+
+  assert.deepEqual(
+    result.packs.map((p) => p.id),
+    ['custom_dir']
+  );
+  assert.ok(result.packs[0].localSource.assetUrls.has('my_parts/body.png'));
+  assert.ok(!host.requests.includes(`${ORIGIN}/app/avatars/dup-builtin/rig.json`), 'colliding id must fail before rig.json');
+  assert.ok(!host.requests.includes(`${ORIGIN}/app/avatars/dup-builtin/parts/body.png`), 'colliding id must not fetch textures');
+  assert.ok(!host.requests.includes(`${baseMyParts}/parts/body.png`), 'my_parts/ must not be mangled into parts/');
+  assert.deepEqual(
+    result.failures.map((f) => f.folder).sort(),
+    ['abs-bypass', 'bslash-bypass', 'ctrl-bypass', 'dup-builtin', 'scheme-bypass']
+  );
+});

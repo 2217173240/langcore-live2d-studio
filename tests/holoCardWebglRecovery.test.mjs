@@ -62,9 +62,11 @@ function createMockGl() {
     generation: 0,
     nextId: 0,
     programsCreated: 0,
+    framebuffersCreated: 0,
     sourceUploads: [],
     draws: [],
     boundTextures: new Map(),
+    uniform1f: new Map(),
     activeUnit: 0,
     activeProgram: null,
   };
@@ -81,7 +83,14 @@ function createMockGl() {
     createBuffer: () => make('buffer'),
     createVertexArray: () => make('vao'),
     createTexture: () => make('texture'),
-    createFramebuffer: () => make('fbo'),
+    createFramebuffer: () => {
+      const fbo = make('fbo');
+      if (fbo) state.framebuffersCreated++;
+      return fbo;
+    },
+    uniform1f: (loc, value) => {
+      if (loc && typeof loc.name === 'string') state.uniform1f.set(loc.name, value);
+    },
     getShaderParameter: () => !state.lost,
     getProgramParameter: () => !state.lost,
     getUniformLocation: (program, name) => (state.lost || !program ? null : { program, name }),
@@ -192,4 +201,39 @@ test('HoloCardWebGLRenderer rebuilds GPU state and re-uploads card textures afte
   renderer.dispose();
   assert.equal(canvas.listenerCount('webglcontextlost'), 0);
   assert.equal(canvas.listenerCount('webglcontextrestored'), 0);
+});
+
+test('HoloCardWebGLRenderer resets hasCustomStructure on restore and guards setCardAspect during context loss and disposal', () => {
+  const mock = createMockGl();
+  const canvas = createCanvas(mock.gl);
+  const structureImg = { width: 512, height: 512 };
+  const renderer = new HoloCardWebGLRenderer(canvas, 1.4);
+
+  renderer.setStructureSource(structureImg);
+  renderer.draw(DRAW);
+  assert.equal(mock.state.uniform1f.get('u_hasStructure'), 1, 'custom structure is active before context loss');
+
+  canvas.dispatchEvent('webglcontextlost');
+  mock.lose();
+  const fbosBeforeAspect = mock.state.framebuffersCreated;
+  const heightBeforeAspect = canvas.height;
+  renderer.setCardAspect(1.6);
+  assert.notEqual(canvas.height, heightBeforeAspect, 'canvas backing buffer updates while context is lost');
+  assert.equal(mock.state.framebuffersCreated, fbosBeforeAspect, 'bloom FBOs are not rebuilt while context is lost');
+
+  mock.restore();
+  canvas.dispatchEvent('webglcontextrestored');
+  renderer.draw(DRAW);
+  assert.equal(
+    mock.state.uniform1f.get('u_hasStructure'),
+    0,
+    'hasCustomStructure resets to false after restore so blank 1x1 structureTex is not sampled'
+  );
+
+  renderer.dispose();
+  const fbosAfterDispose = mock.state.framebuffersCreated;
+  const heightAfterDispose = canvas.height;
+  renderer.setCardAspect(1.2);
+  assert.equal(canvas.height, heightAfterDispose, 'setCardAspect is a no-op after dispose');
+  assert.equal(mock.state.framebuffersCreated, fbosAfterDispose, 'no FBOs created after dispose');
 });

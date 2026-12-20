@@ -40,15 +40,22 @@ function resolvePartFilePath(rigDirAbs, rawSrc) {
   const cleanSrc = String(rawSrc || '').split(/[?#]/, 1)[0].trim();
   if (!cleanSrc) return { kind: 'invalid', cleanSrc };
   if (/^https?:\/\//i.test(cleanSrc)) return { kind: 'remote', cleanSrc };
-  if (cleanSrc.includes('..') || cleanSrc.includes('\\') || path.isAbsolute(cleanSrc)) {
+  if (
+    cleanSrc.includes('..') ||
+    cleanSrc.includes('\\') ||
+    cleanSrc.includes(':') ||
+    /[\u0000-\u001f\u007f]/.test(cleanSrc) ||
+    path.isAbsolute(cleanSrc)
+  ) {
     return { kind: 'unsafe', cleanSrc };
   }
 
-  const stripped = cleanSrc.replace(/^\.\//, '');
+  const stripped = cleanSrc.replace(/^(?:\.\/)+/, '');
+  if (stripped.startsWith('/')) return { kind: 'unsafe', cleanSrc };
   const candidates = [];
-  const partsIdx = stripped.indexOf('parts/');
+  const partsIdx = stripped.indexOf('/parts/');
   if (partsIdx >= 0) {
-    candidates.push(path.resolve(rigDirAbs, stripped.slice(partsIdx)));
+    candidates.push(path.resolve(rigDirAbs, stripped.slice(partsIdx + 1)));
   }
   candidates.push(path.resolve(rigDirAbs, stripped));
   candidates.push(path.resolve(rigDirAbs, 'parts', path.basename(stripped)));

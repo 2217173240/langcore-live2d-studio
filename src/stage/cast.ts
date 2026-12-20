@@ -1,7 +1,4 @@
-import { findCharacterPack } from '../characters/registry';
-import type { CharacterId } from '../characters/types';
 import {
-  decodeCastWithResolver,
   encodeCast,
   type StageCast,
 } from './castCore';
@@ -55,24 +52,12 @@ export {
 
 const CAST_STORAGE_KEY = 'live2d-studio-stage-cast';
 
-const resolveRegisteredPackId = (rawId: string): CharacterId | undefined =>
-  findCharacterPack(rawId)?.id;
-
-/** Returns null for anything malformed, so callers fall back to a solo cast. */
-export function decodeCast(raw: string | null | undefined): StageCast | null {
-  return decodeCastWithResolver(raw, resolveRegisteredPackId);
-}
-
 export function readRawStoredCast(): string | null {
   try {
     return window.localStorage.getItem(CAST_STORAGE_KEY);
   } catch {
     return null;
   }
-}
-
-export function loadStoredCast(): StageCast | null {
-  return decodeCast(readRawStoredCast());
 }
 
 export function storeCast(cast: StageCast): void {

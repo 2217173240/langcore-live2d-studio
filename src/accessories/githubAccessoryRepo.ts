@@ -9,7 +9,6 @@ import {
 import type { WornAccessory } from './userAccessories.ts';
 
 export const TEMPLATE_REPO_SPEC = 'Misakago/langcore-live2d-accessories-template';
-export const TEMPLATE_REPO_URL = 'https://github.com/Misakago/langcore-live2d-accessories-template';
 export const ACCESSORY_REPO_STORAGE_KEY = 'live2d-studio-accessory-repo';
 export const MAX_REPO_ITEMS = 60;
 
@@ -246,39 +245,6 @@ export function parseAccessoriesManifest(
     license: typeof obj.license === 'string' ? obj.license.trim().slice(0, 48) : '',
     items,
   };
-}
-
-export async function fetchGitHubAccessoryRepo(
-  rawSpec: string,
-  signal?: AbortSignal
-): Promise<LoadedAccessoryRepo> {
-  const repo = parseGitHubRepoSpec(rawSpec);
-  if (!repo) {
-    throw new Error('Invalid GitHub repository (use owner/repo or https://github.com/owner/repo)');
-  }
-
-  const bases = buildRepoBaseUrls(repo);
-  let lastError: Error | null = null;
-
-  for (const base of bases) {
-    try {
-      const res = await fetch(`${base}/accessories.json`, {
-        signal,
-        headers: { accept: 'application/json' },
-      });
-      if (!res.ok) {
-        lastError = new Error(`HTTP ${res.status} loading accessories.json`);
-        continue;
-      }
-      const data: unknown = await res.json();
-      return parseAccessoriesManifest(data, repo, base);
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      lastError = err instanceof Error ? err : new Error(String(err));
-    }
-  }
-
-  throw lastError ?? new Error('Failed to load accessories.json from GitHub');
 }
 
 export function probeImageDimensions(url: string): Promise<{ width: number; height: number }> {
