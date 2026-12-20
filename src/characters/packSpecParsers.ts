@@ -1,3 +1,4 @@
+import { refineRender } from 'banana-live2d-player';
 import { PARAM_DEFINITIONS, type ParamValues } from '../types/live2d.ts';
 import type {
   CharacterExpressionSpec,
@@ -117,6 +118,9 @@ const EYE_GAZE_KEYS: readonly (keyof EyeGazeConfig)[] = [
 ];
 
 const DEFAULT_BANGS_SHADOW = Object.freeze({ alpha: 0.2, offsetY: 11 });
+const VALID_HAIR_ROOT_PIN_KINDS = new Set<
+  NonNullable<CharacterRenderConfig['hairRootPin']>['kind']
+>(['bangs', 'side', 'back', 'headwear']);
 
 function renderError(context: string, field: string, expected: string): Error {
   return new Error(`Invalid render.${field} in ${context}: expected ${expected}`);
@@ -127,6 +131,39 @@ function renderNumber(v: unknown, context: string, field: string): number {
   return v;
 }
 
+function renderUnitInterval(v: unknown, context: string, field: string): number {
+  const n = renderNumber(v, context, field);
+  if (!(n >= 0 && n <= 1)) throw renderError(context, field, 'a number between 0 and 1');
+  return n;
+}
+
+function renderNonNegative(v: unknown, context: string, field: string): number {
+  const n = renderNumber(v, context, field);
+  if (!(n >= 0)) throw renderError(context, field, 'a non-negative finite number');
+  return n;
+}
+
+function renderFinitePair(v: unknown, context: string, field: string): [number, number] {
+  if (!Array.isArray(v) || v.length !== 2) {
+    throw renderError(context, field, 'a [x, y] pair of finite numbers');
+  }
+  return [
+    renderNumber(v[0], context, `${field}[0]`),
+    renderNumber(v[1], context, `${field}[1]`),
+  ];
+}
+
+function renderFiniteTriple(v: unknown, context: string, field: string): [number, number, number] {
+  if (!Array.isArray(v) || v.length !== 3) {
+    throw renderError(context, field, 'a [x, y, z] triple of finite numbers');
+  }
+  return [
+    renderNumber(v[0], context, `${field}[0]`),
+    renderNumber(v[1], context, `${field}[1]`),
+    renderNumber(v[2], context, `${field}[2]`),
+  ];
+}
+
 function renderFlag(v: unknown, context: string, field: string): boolean {
   if (v !== undefined && typeof v !== 'boolean') throw renderError(context, field, 'a boolean');
   return v === true;
@@ -134,8 +171,13 @@ function renderFlag(v: unknown, context: string, field: string): boolean {
 
 /**
  * Unified parser for pack.json `render`, shared by bundled and remote packs.
- * Malformed values throw; omitted fields keep renderer defaults, and advanced
- * player fields are validated and preserved through `banana-live2d-player`'s `refineRender`.
+ * Validates base fields (`bangsShadow`, `eyeGaze`, `collarTop`, `shoulderLift`,
+ * flags, `hairPhysics`, `hairHang`, `torsoTurn`, and base shapes of `light`,
+ * `hairRootPin`, `neckShadow`, `backHairShadow`), then delegates extended fields
+ * (`bangsShadow` tint/soft/inset, `light`/`hairRootPin`/shadow extensions,
+ * `headSolid`, `backHairGlobe`, `sampling`, `lipSeam`, `bodice`, `skirtDrape`,
+ * `cordBridge`, `cheekCurve`, `sideHairThrough`) to `banana-live2d-player`'s
+ * `refineRender`. Malformed values throw; omitted fields keep renderer defaults.
  */
 export function parseRenderConfig(raw: unknown, context: string): CharacterRenderConfig {
   if (raw === undefined) {
@@ -150,10 +192,17 @@ export function parseRenderConfig(raw: unknown, context: string): CharacterRende
     bangsShadow = { ...DEFAULT_BANGS_SHADOW };
   } else {
     if (!isRecord(raw.bangsShadow)) throw renderError(context, 'bangsShadow', 'an object');
+    renderFlag(raw.bangsShadow.singleLayer, context, 'bangsShadow.singleLayer');
+    const alpha = renderUnitInterval(raw.bangsShadow.alpha, context, 'bangsShadow.alpha');
+    const offsetY = renderNumber(raw.bangsShadow.offsetY, context, 'bangsShadow.offsetY');
+    const depth =
+      raw.bangsShadow.depth === undefined
+        ? undefined
+        : renderNonNegative(raw.bangsShadow.depth, context, 'bangsShadow.depth');
     bangsShadow = {
-      ...(raw.bangsShadow as CharacterRenderConfig['bangsShadow']),
-      alpha: renderNumber(raw.bangsShadow.alpha, context, 'bangsShadow.alpha'),
-      offsetY: renderNumber(raw.bangsShadow.offsetY, context, 'bangsShadow.offsetY'),
+      alpha,
+      offsetY,
+      ...(depth !== undefined ? { depth } : {}),
     };
   }
 
@@ -176,6 +225,14 @@ export function parseRenderConfig(raw: unknown, context: string): CharacterRende
     base.collarTop = collarTop;
   }
 
+  if (raw.shoulderLift !== undefined) {
+    const shoulderLift = renderNumber(raw.shoulderLift, context, 'shoulderLift');
+    if (!(shoulderLift >= 0 && shoulderLift <= 2)) {
+      throw renderError(context, 'shoulderLift', 'a multiplier between 0 and 2');
+    }
+    base.shoulderLift = shoulderLift;
+  }
+
   if (renderFlag(raw.lashBend, context, 'lashBend')) base.lashBend = true;
   if (renderFlag(raw.smileBend, context, 'smileBend') && base.lashBend) base.smileBend = true;
   if (renderFlag(raw.mouthLine, context, 'mouthLine')) base.mouthLine = true;
@@ -192,19 +249,11 @@ export function parseRenderConfig(raw: unknown, context: string): CharacterRende
   }
 
   if (raw.hairHang !== undefined) {
-    const hairHang = renderNumber(raw.hairHang, context, 'hairHang');
-    if (!(hairHang >= 0 && hairHang <= 1)) {
-      throw renderError(context, 'hairHang', 'a number between 0 and 1');
-    }
-    base.hairHang = hairHang;
+    base.hairHang = renderUnitInterval(raw.hairHang, context, 'hairHang');
   }
 
   if (raw.sideHairThrough !== undefined) {
-    const sideHairThrough = renderNumber(raw.sideHairThrough, context, 'sideHairThrough');
-    if (!(sideHairThrough >= 0 && sideHairThrough <= 1)) {
-      throw renderError(context, 'sideHairThrough', 'a number between 0 and 1');
-    }
-    base.sideHairThrough = sideHairThrough;
+    base.sideHairThrough = renderUnitInterval(raw.sideHairThrough, context, 'sideHairThrough');
   }
 
   if (raw.cheekCurve !== undefined) {
@@ -223,27 +272,71 @@ export function parseRenderConfig(raw: unknown, context: string): CharacterRende
     };
   }
 
-  for (const key of [
-    'light',
-    'hairRootPin',
-    'headSolid',
-    'backHairGlobe',
-    'neckShadow',
-    'backHairShadow',
-    'sampling',
-    'lipSeam',
-    'cordBridge',
-    'skirtDrape',
-    'bodice',
-  ] as const) {
-    const val = raw[key];
-    if (val !== undefined) {
-      if (!isRecord(val)) throw renderError(context, key, 'an object');
-      (base as unknown as Record<string, unknown>)[key] = val;
+  if (raw.light !== undefined) {
+    if (!isRecord(raw.light)) throw renderError(context, 'light', 'an object');
+    const dir = renderFiniteTriple(raw.light.dir, context, 'light.dir');
+    const len = Math.hypot(dir[0], dir[1], dir[2]);
+    if (!(dir[2] > 0 && len > 0 && dir[2] / len > 0.05)) {
+      throw renderError(context, 'light.dir', 'a front-facing direction vector with positive z');
     }
+    base.light = { dir };
   }
 
-  return base;
+  if (raw.hairRootPin !== undefined) {
+    if (!isRecord(raw.hairRootPin)) throw renderError(context, 'hairRootPin', 'an object');
+    const at = renderFinitePair(raw.hairRootPin.at, context, 'hairRootPin.at');
+    const kind = raw.hairRootPin.kind as NonNullable<CharacterRenderConfig['hairRootPin']>['kind'];
+    if (typeof kind !== 'string' || !VALID_HAIR_ROOT_PIN_KINDS.has(kind)) {
+      throw renderError(context, 'hairRootPin.kind', 'one of bangs, side, back, headwear');
+    }
+    const band = renderNumber(raw.hairRootPin.band, context, 'hairRootPin.band');
+    if (!(band > 0)) {
+      throw renderError(context, 'hairRootPin.band', 'a positive finite number');
+    }
+    base.hairRootPin = { at, kind, band };
+  }
+
+  if (raw.neckShadow !== undefined) {
+    if (!isRecord(raw.neckShadow)) throw renderError(context, 'neckShadow', 'an object');
+    const alpha = renderUnitInterval(raw.neckShadow.alpha, context, 'neckShadow.alpha');
+    const soft = renderNonNegative(raw.neckShadow.soft, context, 'neckShadow.soft');
+    if (!isRecord(raw.neckShadow.depth)) throw renderError(context, 'neckShadow.depth', 'an object');
+    const depth = {
+      face: renderNonNegative(raw.neckShadow.depth.face, context, 'neckShadow.depth.face'),
+      side: renderNonNegative(raw.neckShadow.depth.side, context, 'neckShadow.depth.side'),
+    };
+    base.neckShadow = { alpha, soft, depth };
+  }
+
+  if (raw.backHairShadow !== undefined) {
+    if (!isRecord(raw.backHairShadow)) throw renderError(context, 'backHairShadow', 'an object');
+    const alpha = renderUnitInterval(raw.backHairShadow.alpha, context, 'backHairShadow.alpha');
+    const offsetX = renderNumber(raw.backHairShadow.offsetX, context, 'backHairShadow.offsetX');
+    const offsetY = renderNumber(raw.backHairShadow.offsetY, context, 'backHairShadow.offsetY');
+    const soft = renderNonNegative(raw.backHairShadow.soft, context, 'backHairShadow.soft');
+    let depth: NonNullable<CharacterRenderConfig['backHairShadow']>['depth'];
+    if (raw.backHairShadow.depth !== undefined) {
+      if (!isRecord(raw.backHairShadow.depth)) {
+        throw renderError(context, 'backHairShadow.depth', 'an object');
+      }
+      depth = {
+        face: renderNonNegative(raw.backHairShadow.depth.face, context, 'backHairShadow.depth.face'),
+        side: renderNonNegative(raw.backHairShadow.depth.side, context, 'backHairShadow.depth.side'),
+        bangs: renderNonNegative(raw.backHairShadow.depth.bangs, context, 'backHairShadow.depth.bangs'),
+      };
+    }
+    base.backHairShadow = {
+      alpha,
+      offsetX,
+      offsetY,
+      soft,
+      ...(depth ? { depth } : {}),
+    };
+  }
+
+  const refineInput: Record<string, unknown> =
+    raw.bangsShadow === undefined ? { ...raw, bangsShadow: base.bangsShadow } : raw;
+  return refineRender(base, refineInput, context);
 }
 
 export function parsePropSpec(raw: unknown, field: string): CharacterPropSpec {
