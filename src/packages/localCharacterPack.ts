@@ -279,7 +279,7 @@ export function parseLocalCharacterFiles(
     byPath.set(norm, entry.bytes);
   }
 
-  // Discover candidate character directories containing pack.json + rig.json (or rigFile from pack.json).
+  // Discover candidate character directories containing pack.json + rig.json (or `rig` / `rigFile` from pack.json).
   const packPaths = Array.from(byPath.keys())
     .filter((p) => p === 'pack.json' || p.endsWith('/pack.json'))
     .sort();
@@ -313,7 +313,7 @@ export function parseLocalCharacterFiles(
       }
 
       const rawId = asSafeId(asNonEmptyString(rawPack.id, 'id'), `${packPath}:id`);
-      const rigFile = asOptionalString(rawPack.rigFile) ?? 'rig.json';
+      const rigFile = asOptionalString(rawPack.rig) ?? asOptionalString(rawPack.rigFile) ?? 'rig.json';
       const rigPath = joinDir(baseDir, rigFile.replace(/^\.\//, ''));
       const rigBytes = byPath.get(rigPath);
       if (!rigBytes) continue;
@@ -414,7 +414,7 @@ function extractLocalZipEntriesInWorker(file: Blob): Promise<LocalPackageFileEnt
   const worker = new Worker(new URL('./localZipWorker.ts', import.meta.url), { type: 'module' });
   return new Promise<LocalPackageFileEntry[]>((resolve, reject) => {
     worker.onmessage = (e: MessageEvent<LocalZipWorkerReply>) => {
-      const { entries, limit, message } = e.data;
+      const { entries, limit, message } = e.data ?? {};
       if (entries) resolve(entries);
       else if (limit) reject(new LocalPackLimitError(limit.kind, limit.limit, limit.path));
       else reject(new Error(message ?? 'Failed to read local character ZIP'));
@@ -422,6 +422,9 @@ function extractLocalZipEntriesInWorker(file: Blob): Promise<LocalPackageFileEnt
     worker.onerror = (e) => {
       e.preventDefault();
       reject(new Error(e.message || 'Failed to read local character ZIP'));
+    };
+    worker.onmessageerror = () => {
+      reject(new Error('Failed to decode local character ZIP worker response'));
     };
     worker.postMessage(file);
   }).finally(() => worker.terminate());

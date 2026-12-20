@@ -144,10 +144,13 @@ async function fetchFolderEntries(
   const pack = decodeJson(packBytes, packUrl);
   if (!isRecord(pack)) throw new Error(`invalid ${packUrl}`);
 
-  const rigRel = (typeof pack.rigFile === 'string' && pack.rigFile.trim() ? pack.rigFile.trim() : 'rig.json').replace(
-    /^\.\//,
-    ''
-  );
+  const rawRigRef =
+    typeof pack.rig === 'string' && pack.rig.trim()
+      ? pack.rig.trim()
+      : typeof pack.rigFile === 'string' && pack.rigFile.trim()
+        ? pack.rigFile.trim()
+        : 'rig.json';
+  const rigRel = rawRigRef.replace(/^\.\//, '');
   const rigUrl = inside(rigRel);
   const rigBytes = await fetchBytes(fetchFn, rigUrl, 'json', timeoutMs);
   const rig = decodeJson(rigBytes, rigUrl);

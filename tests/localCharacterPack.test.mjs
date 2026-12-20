@@ -214,3 +214,85 @@ test('loadLocalCharacterZip unzips real ZIP buffer skipping oversized PSD files'
     packs.forEach((p) => p.localSource?.revoke());
   }
 });
+
+test('parseLocalCharacterFiles supports standard pack.json "rig" field with precedence over "rigFile"', () => {
+  let seq = 1;
+  const studioPack = makeMinimalPackJson('studio_cat', 'Studio Cat');
+  delete studioPack.rigFile;
+  studioPack.rig = 'custom-rig.json';
+
+  const studioPacks = parseLocalCharacterFiles(
+    [
+      { path: 'studio_cat/pack.json', bytes: utf8(studioPack) },
+      { path: 'studio_cat/custom-rig.json', bytes: utf8(makeMinimalRigJson('studio_cat')) },
+      { path: 'studio_cat/parts/tail_base.png', bytes: FAKE_PNG },
+      { path: 'studio_cat/parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+    ],
+    {
+      sourceId: 'zip:studio',
+      label: 'studio.zip',
+      createObjectUrl: () => `blob:studio/${seq++}`,
+      revokeObjectUrl: () => {},
+    }
+  );
+  assert.equal(studioPacks.length, 1);
+  assert.equal(studioPacks[0].id, 'studio_cat');
+
+  const bothPack = makeMinimalPackJson('both_cat', 'Both Cat');
+  bothPack.rig = 'preferred-rig.json';
+  bothPack.rigFile = 'missing-rig.json';
+
+  const bothPacks = parseLocalCharacterFiles(
+    [
+      { path: 'both_cat/pack.json', bytes: utf8(bothPack) },
+      { path: 'both_cat/preferred-rig.json', bytes: utf8(makeMinimalRigJson('both_cat')) },
+      { path: 'both_cat/parts/tail_base.png', bytes: FAKE_PNG },
+      { path: 'both_cat/parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+    ],
+    {
+      sourceId: 'zip:both',
+      label: 'both.zip',
+      createObjectUrl: () => `blob:both/${seq++}`,
+      revokeObjectUrl: () => {},
+    }
+  );
+  assert.equal(bothPacks.length, 1);
+  assert.equal(bothPacks[0].id, 'both_cat');
+});
+
+test('loadLocalCharacterZip rejects and terminates worker on worker.onmessageerror', async () => {
+  const OriginalWorker = globalThis.Worker;
+  let terminated = false;
+
+  class MockMessageErrorWorker {
+    onmessage = null;
+    onerror = null;
+    onmessageerror = null;
+    postMessage() {
+      queueMicrotask(() => {
+        this.onmessageerror?.(new MessageEvent('messageerror'));
+      });
+    }
+    terminate() {
+      terminated = true;
+    }
+  }
+
+  globalThis.Worker = MockMessageErrorWorker;
+  try {
+    const blob = new Blob([new Uint8Array([0x50, 0x4b, 0x05, 0x06])], { type: 'application/zip' });
+    Object.defineProperty(blob, 'name', { value: 'corrupt-reply.zip' });
+    const result = Promise.race([
+      loadLocalCharacterZip(blob),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('worker.onmessageerror hung')), 200)),
+    ]);
+    await assert.rejects(result, /Failed to decode local character ZIP worker response/);
+    assert.equal(terminated, true);
+  } finally {
+    if (OriginalWorker === undefined) {
+      delete globalThis.Worker;
+    } else {
+      globalThis.Worker = OriginalWorker;
+    }
+  }
+});

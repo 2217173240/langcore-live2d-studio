@@ -50,7 +50,10 @@ export class LocalPackLimitError extends Error {
   }
 }
 
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+
 export function normalizeEntryPath(rawPath: string): string | null {
+  if (CONTROL_CHAR_RE.test(rawPath)) return null;
   const cleaned = rawPath.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '');
   if (!cleaned || cleaned.endsWith('/')) return null;
   const segments = cleaned.split('/');
