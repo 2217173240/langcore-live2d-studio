@@ -161,6 +161,7 @@ import {
   isRemoteCharacterFromRepo,
   mirrorParams,
   readRawStoredCast,
+  removeGuestsByCharacterId,
   removeGuestsFromRepo,
   shouldFlushCastStorageOnAutoLoadComplete,
   storeCast,
@@ -1957,47 +1958,6 @@ export function App() {
     [isObsMode]
   );
 
-  const [localCharacterPacks, setLocalCharacterPacks] = useState<readonly CharacterPack[]>(() =>
-    getLocalCharacterPacks()
-  );
-
-  const commitImportedLocalPacks = useCallback(
-    (packs: readonly CharacterPack[]) => {
-      registerRemoteCharacterPacks(packs);
-      setLocalCharacterPacks(getLocalCharacterPacks());
-      if (packs.length > 0) {
-        setTargetCharacterId(packs[0].id);
-        const names = packs.map((p) => resolvePackCopy(p, localeRef.current).name).join(' / ');
-        showToast(EXTENSION_HUB_COPY[localeRef.current].localPackLoadedToast(names));
-      }
-    },
-    [showToast]
-  );
-
-  const handleImportLocalCharacterZip = useCallback(
-    async (file: File) => {
-      const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
-      const packs = await loadLocalCharacterZip(file, reserved);
-      commitImportedLocalPacks(packs);
-    },
-    [commitImportedLocalPacks]
-  );
-
-  const handleImportLocalCharacterFolder = useCallback(
-    async (files: FileList) => {
-      const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
-      const packs = await loadLocalCharacterFolder(files, reserved);
-      commitImportedLocalPacks(packs);
-    },
-    [commitImportedLocalPacks]
-  );
-
-  const handleUnloadLocalCharacterPack = useCallback((packId: CharacterId) => {
-    setTargetCharacterId((prev) => (prev === packId ? DEFAULT_CHARACTER_ID : prev));
-    unregisterLocalCharacterPack(packId);
-    setLocalCharacterPacks(getLocalCharacterPacks());
-  }, []);
-
   // Auto-load GitHub packages from `?pkg=owner/repo` and legacy `?accessories=owner/repo` once on mount.
   // One-shot + localeRef ensures switching UI language never re-fetches repos, switches character, or resets accessories.
   useEffect(() => {
@@ -2920,6 +2880,53 @@ export function App() {
       setLoadError(null);
     },
     [targetCharacterId, shownCharacterId, loadError, manualParamsRef, retryCharacterLoad]
+  );
+
+  const [localCharacterPacks, setLocalCharacterPacks] = useState<readonly CharacterPack[]>(() =>
+    getLocalCharacterPacks()
+  );
+
+  const commitImportedLocalPacks = useCallback(
+    (packs: readonly CharacterPack[]) => {
+      registerRemoteCharacterPacks(packs);
+      setLocalCharacterPacks(getLocalCharacterPacks());
+      if (packs.length > 0) {
+        handleSelectCharacter(packs[0].id);
+        const names = packs.map((p) => resolvePackCopy(p, localeRef.current).name).join(' / ');
+        showToast(EXTENSION_HUB_COPY[localeRef.current].localPackLoadedToast(names));
+      }
+    },
+    [handleSelectCharacter, showToast]
+  );
+
+  const handleImportLocalCharacterZip = useCallback(
+    async (file: File) => {
+      const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
+      const packs = await loadLocalCharacterZip(file, reserved);
+      commitImportedLocalPacks(packs);
+    },
+    [commitImportedLocalPacks]
+  );
+
+  const handleImportLocalCharacterFolder = useCallback(
+    async (files: FileList) => {
+      const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
+      const packs = await loadLocalCharacterFolder(files, reserved);
+      commitImportedLocalPacks(packs);
+    },
+    [commitImportedLocalPacks]
+  );
+
+  const handleUnloadLocalCharacterPack = useCallback(
+    (packId: CharacterId) => {
+      setStageCast((prev) => removeGuestsByCharacterId(prev, packId));
+      if (targetCharacterIdRef.current === packId) {
+        handleSelectCharacter(DEFAULT_CHARACTER_ID);
+      }
+      unregisterLocalCharacterPack(packId);
+      setLocalCharacterPacks(getLocalCharacterPacks());
+    },
+    [handleSelectCharacter]
   );
 
   const handleTransformCharacter = useCallback(() => {

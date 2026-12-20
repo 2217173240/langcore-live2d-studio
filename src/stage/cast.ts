@@ -31,6 +31,7 @@ export {
   parseRawCast,
   patchActor,
   removeGuest,
+  removeGuestsByCharacterId,
   removeGuestsFromRepo,
   resolveParsedCast,
   shouldFlushCastStorageOnAutoLoadComplete,
