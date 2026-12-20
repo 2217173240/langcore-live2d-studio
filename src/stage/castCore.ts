@@ -143,11 +143,15 @@ function recoverIfUnlinked(cast: StageCast): StageCast {
   return cast;
 }
 
-export function removeGuest(cast: StageCast, key: string): StageCast {
-  const guests = cast.guests.filter((g) => g.key !== key);
+function filterGuests(cast: StageCast, keep: (guest: GuestActor) => boolean): StageCast {
+  const guests = cast.guests.filter(keep);
   if (guests.length === cast.guests.length) return cast;
   if (guests.length === 0) return createSoloCast();
   return recoverIfUnlinked(arrangeCast({ main: cast.main, guests }));
+}
+
+export function removeGuest(cast: StageCast, key: string): StageCast {
+  return filterGuests(cast, (g) => g.key !== key);
 }
 
 const REMOTE_CHARACTER_ID_RE = /^gh:[^/:\s]+\/[^:\s]+:[^/:\s]+$/;
@@ -393,10 +397,16 @@ export function shouldFlushCastStorageOnAutoLoadComplete(
 export function removeGuestsFromRepo(cast: StageCast, repoSpec: string): StageCast {
   const trimmed = repoSpec.trim();
   if (!trimmed || cast.guests.length === 0) return cast;
-  const guests = cast.guests.filter((g) => !isRemoteCharacterFromRepo(g.characterId, trimmed));
-  if (guests.length === cast.guests.length) return cast;
-  if (guests.length === 0) return createSoloCast();
-  return recoverIfUnlinked(arrangeCast({ main: cast.main, guests }));
+  return filterGuests(cast, (g) => !isRemoteCharacterFromRepo(g.characterId, trimmed));
+}
+
+/**
+ * Removes every guest actor matching an unloaded character pack ID (e.g. a local ZIP/folder pack),
+ * re-spacing remaining actors (or falling back to a solo cast when none remain).
+ */
+export function removeGuestsByCharacterId(cast: StageCast, characterId: CharacterId): StageCast {
+  if (cast.guests.length === 0) return cast;
+  return filterGuests(cast, (g) => g.characterId !== characterId);
 }
 
 /** `key === null` addresses the main character. */

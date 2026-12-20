@@ -221,6 +221,25 @@ export function unregisterRemoteCharacterPacks(repoSpec: string): void {
   if (changed) rebuildAllPacksCache();
 }
 
+export function unregisterLocalCharacterPack(packId: CharacterId): boolean {
+  const existing = remotePackById.get(packId);
+  if (!existing?.localSource) return false;
+  remotePackById.delete(packId);
+  try {
+    existing.localSource.revoke();
+  } catch {
+    // Ignore revoke errors during teardown
+  }
+  rebuildAllPacksCache();
+  return true;
+}
+
+export function getLocalCharacterPacks(): readonly CharacterPack[] {
+  return Array.from(remotePackById.values())
+    .filter((p) => Boolean(p.localSource))
+    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+}
+
 export function subscribeCharacterPacks(listener: () => void): () => void {
   registryListeners.add(listener);
   return () => {
