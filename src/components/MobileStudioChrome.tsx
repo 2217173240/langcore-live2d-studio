@@ -36,7 +36,6 @@ import {
   type FaceTrackingConfig,
   type ParamGroupId,
   type ParamId,
-  type ParamValues,
   type PhysicsConfig,
   type RigCapabilities,
   type RigManifest,
@@ -57,11 +56,17 @@ import { useStudioExtras } from './studioI18nExtras';
 import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
 import { StudioSlider } from './StudioSlider';
 import { WebcamFpsCapControl } from './WebcamFpsCapControl';
-import { HeadDirectionPad } from './HeadDirectionPad';
+import type { LiveParamStore } from '../engine/liveParamStore';
 import type { HeadAngles } from './headDirections';
 import { SpeechPanel, useSpeechDict } from './SpeechPanel';
 import { useI18n } from '../i18n/translations';
-import { Head9AxisToggle, LayerEditor, PhysicsEditor } from './StudioEditors';
+import {
+  Head9AxisToggle,
+  LayerEditor,
+  LiveHeadDirectionPad,
+  LiveParamSliderRow,
+  PhysicsEditor,
+} from './StudioEditors';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { BrandLink } from './BrandLinkWithGuide';
 import { WorkshopShelf } from './WorkshopShelf';
@@ -125,7 +130,8 @@ interface MobileStudioChromeProps {
   videoRef: React.RefObject<HTMLVideoElement | null>;
   overlayCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   // Inspector (params / parts / physics)
-  params: ParamValues;
+  paramStore: LiveParamStore;
+  paramsActive?: boolean;
   onChangeHead?: (angles: HeadAngles) => void;
   onChangeParam: (id: ParamId, value: number) => void;
   onResetParams: () => void;
@@ -220,7 +226,8 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   audioStarting,
   videoRef,
   overlayCanvasRef,
-  params,
+  paramStore,
+  paramsActive = true,
   onChangeHead,
   onChangeParam,
   onResetParams,
@@ -979,7 +986,11 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
 
                 <div className="flex flex-col gap-0.5">
                   {paramGroup === 'head' && onChangeHead && (
-                    <HeadDirectionPad x={params.ParamAngleX} y={params.ParamAngleY} onChange={onChangeHead} />
+                    <LiveHeadDirectionPad
+                      paramStore={paramStore}
+                      active={paramsActive}
+                      onChange={onChangeHead}
+                    />
                   )}
                   {paramGroup === 'head' && (
                     <Head9AxisToggle
@@ -989,18 +1000,13 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     />
                   )}
                   {activeParams.map((def) => (
-                    <StudioSlider
+                    <LiveParamSliderRow
                       key={def.id}
-                      parameterId={def.id}
+                      def={def}
                       label={t.paramLabels[def.id] ?? def.labelZh}
-                      value={params[def.id]}
-                      min={def.min}
-                      max={def.max}
-                      step={def.step}
-                      defaultValue={def.defaultValue}
-                      unit={def.unit}
-                      readOnly={def.readOnlyPhysics}
-                      onChange={(v) => onChangeParam(def.id, v)}
+                      paramStore={paramStore}
+                      active={paramsActive}
+                      onChangeParam={onChangeParam}
                     />
                   ))}
                 </div>
