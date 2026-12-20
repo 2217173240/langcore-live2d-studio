@@ -44,8 +44,6 @@ One character sheet, 47 layers. Turn on your camera and watch LangCore follow yo
 
 [**QQ · 1137322972**](https://qm.qq.com/q/y1q9qcWsQa)　Scan the code on the right with QQ or click it to join the group.
 
-The LangCore character design belongs to LangCore Technology.
-
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 
 [AGPL-3.0-only](./LICENSE) · [Artwork & credits](./docs/ASSETS_LICENSE.md)
@@ -229,15 +227,15 @@ Select a cover to open the original work. Expand the list below for creator cred
   <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./docs/workshop/bv1gnczzsenb.jpg" alt="Walkthrough · 叫她小仙女以冬" width="33.38%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./docs/workshop/bv19ucezeecp.jpg" alt="Dafeiyu rig · 银河系第三旋臂交通委" width="30.46%" /></a>
-  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./docs/workshop/bv1jechzqejp.jpg" alt="Gemini · Viderkiher1124" width="30.46%" /></a>
-  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./docs/workshop/molinzzj-sunconure.jpg" alt="Sun Conure 2K · @Molinzzj" width="33.09%" /></a>
+  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./docs/workshop/bv19ucezeecp.jpg" alt="Dafeiyu rig · 银河系第三旋臂交通委" width="23.00%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./docs/workshop/bv1jechzqejp.jpg" alt="Gemini · Viderkiher1124" width="23.00%" /></a>
+  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./docs/workshop/molinzzj-sunconure.jpg" alt="Sun Conure 2K · @Molinzzj" width="24.99%" /></a>
+  <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./docs/workshop/bv193cpzleaz.jpg" alt="Sion (42-part) · 刀鸽" width="23.00%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./docs/workshop/bv193cpzleaz.jpg" alt="Sion (42-part) · 刀鸽" width="25.43%" /></a>
-  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./docs/workshop/bv1z7chzpee9.jpg" alt="Starlight Witch · 梦凛Estrella" width="25.43%" /></a>
-  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./docs/workshop/bv1hmcjzdeyg.jpg" alt="Dafeiyu WebGL2 · 奶茶味的香草" width="25.43%" /></a>
-  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./docs/workshop/rascal8023.jpg" alt="Seira 360° Rig · @rascal8023" width="17.72%" /></a>
+  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./docs/workshop/bv1z7chzpee9.jpg" alt="Starlight Witch · 梦凛Estrella" width="34.85%" /></a>
+  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./docs/workshop/bv1hmcjzdeyg.jpg" alt="Dafeiyu WebGL2 · 奶茶味的香草" width="34.85%" /></a>
+  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./docs/workshop/rascal8023.jpg" alt="Seira 360° Rig · @rascal8023" width="24.29%" /></a>
 </p>
 <p align="center">
   <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./docs/workshop/yukidaruma05329.jpg" alt="Dragon Horn Mobile · @yukidaruma05329" width="20.89%" /></a>
@@ -252,15 +250,15 @@ Select a cover to open the original work. Expand the list below for creator cred
   <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./docs/workshop/bv1nzcxzrex7.jpg" alt="Miki Hakimi · Gemini Web · 狸猫戴礼帽" width="23.50%" /></a>
 </p>
 <p align="center">
-  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./docs/workshop/liuzi226308-ai.jpg" alt="4-Character Pack · @liuzi226308-ai" width="46.08%" /></a>
-  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./docs/workshop/saki-wireframe.jpg" alt="Saki Ayase · 48-layer study · @zhuiyingzi" width="29.31%" /></a>
-  <a href="https://t.bilibili.com/1280860815074787381"><img src="./docs/workshop/marisa1130-elysia.jpg" alt="Elysia · 42 Layers · marisa1130" width="18.62%" /></a>
+  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./docs/workshop/liuzi226308-ai.jpg" alt="4-Character Pack · @liuzi226308-ai" width="39.20%" /></a>
+  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./docs/workshop/saki-wireframe.jpg" alt="Saki Ayase · 48-layer study · @zhuiyingzi" width="24.93%" /></a>
+  <a href="https://t.bilibili.com/1280860815074787381"><img src="./docs/workshop/marisa1130-elysia.jpg" alt="Elysia · 42 Layers · marisa1130" width="15.84%" /></a>
+  <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./docs/workshop/sutiessss-whale.jpg" alt="Little Whale · 50 Parts · @SUTIESSSS" width="14.03%" /></a>
 </p>
 <p align="center">
-  <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./docs/workshop/sutiessss-whale.jpg" alt="Little Whale · 50 Parts · @SUTIESSSS" width="19.69%" /></a>
-  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./docs/workshop/saki-beach.jpg" alt="Saki Ayase · Summer beach demo · 小坠的小龙娘" width="35.01%" /></a>
-  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./docs/workshop/kana2581-kisaki.jpg" alt="Kisaki · School uniform (33 layers) · @Kana2581" width="20.12%" /></a>
-  <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./docs/workshop/shuangxian.jpg" alt="Shuangxian · Silver-haired swordswoman (59 layers) · 流年 (@zhangsan-feng)" width="19.18%" /></a>
+  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./docs/workshop/saki-beach.jpg" alt="Saki Ayase · Summer beach demo · 小坠的小龙娘" width="44.28%" /></a>
+  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./docs/workshop/kana2581-kisaki.jpg" alt="Kisaki · School uniform (33 layers) · @Kana2581" width="25.46%" /></a>
+  <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./docs/workshop/shuangxian.jpg" alt="Shuangxian · Silver-haired swordswoman (59 layers) · 流年 (@zhangsan-feng)" width="24.26%" /></a>
 </p>
 <p align="center">
   <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./docs/workshop/bv1mpcyz8ez3.jpg" alt="Shisi Xiaolu · Live2D test · Solar1SS" width="29.83%" /></a>
@@ -275,19 +273,25 @@ Select a cover to open the original work. Expand the list below for creator cred
   <a href="https://github.com/vivianhaydon/lily-live2d"><img src="./docs/workshop/vivianhaydon-lily.png" alt="Lily · Corgi bartender (38 layers) · @vivianhaydon" width="11.85%" /></a>
 </p>
 <p align="center">
-  <a href="https://github.com/2217173240/nso-duo-live2d"><img src="./docs/workshop/2217173240-nso-duo.jpg" alt="KAngel &amp; Ame · Dual form (111 / 103 layers) · @2217173240" width="27.48%" /></a>
-  <a href="https://www.bilibili.com/video/BV1fWUFziEGz/"><img src="./docs/workshop/bv1fwufziegz.jpg" alt="Misono Mika · A Dream of Star Tea · -聖園ミカOfficial-" width="29.31%" /></a>
-  <a href="https://www.bilibili.com/video/BV12oUPz8Eqv/"><img src="./docs/workshop/bv12oupz8eqv.jpg" alt="Jingjing · Chibi whale maid (48 layers) · Hidcote" width="37.22%" /></a>
+  <a href="https://github.com/2217173240/nso-duo-live2d"><img src="./docs/workshop/2217173240-nso-duo.jpg" alt="KAngel &amp; Ame · Dual form (111 / 103 layers) · @2217173240" width="20.24%" /></a>
+  <a href="https://www.bilibili.com/video/BV1fWUFziEGz/"><img src="./docs/workshop/bv1fwufziegz.jpg" alt="Misono Mika · A Dream of Star Tea · -聖園ミカOfficial-" width="21.59%" /></a>
+  <a href="https://www.bilibili.com/video/BV12oUPz8Eqv/"><img src="./docs/workshop/bv12oupz8eqv.jpg" alt="Jingjing · Chibi whale maid (48 layers) · Hidcote" width="27.42%" /></a>
+  <a href="https://www.bilibili.com/video/BV1obUezcEGp/"><img src="./docs/workshop/bv1obuezcegp.jpg" alt="An Easy Live2D Rig · GPT Dragon Girl · AlwaysAhhhhh" width="24.75%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1obUezcEGp/"><img src="./docs/workshop/bv1obuezcegp.jpg" alt="An Easy Live2D Rig · GPT Dragon Girl · AlwaysAhhhhh" width="24.05%" /></a>
-  <a href="https://www.bilibili.com/video/BV1QvUazEEE3/"><img src="./docs/workshop/bv1qvuazeee3.jpg" alt="Related Reference · Gemini Model Showcase · 会飞的萌新6" width="23.32%" /></a>
-  <a href="https://www.bilibili.com/video/BV1CeUHzuER3/"><img src="./docs/workshop/bv1ceuhzuer3.jpg" alt="Femme Soule · Live2D showcase · 蔡蔡泥豪菜" width="23.32%" /></a>
-  <a href="https://www.bilibili.com/video/BV1KCUEziEAi/"><img src="./docs/workshop/bv1kcuezieai.jpg" alt="Related demo · “But she doesn’t move!” · 麻雀旅馆营业中" width="23.32%" /></a>
+  <a href="https://www.bilibili.com/video/BV1QvUazEEE3/"><img src="./docs/workshop/bv1qvuazeee3.jpg" alt="Related Reference · Gemini Model Showcase · 会飞的萌新6" width="31.33%" /></a>
+  <a href="https://www.bilibili.com/video/BV1CeUHzuER3/"><img src="./docs/workshop/bv1ceuhzuer3.jpg" alt="Femme Soule · Live2D showcase · 蔡蔡泥豪菜" width="31.33%" /></a>
+  <a href="https://www.bilibili.com/video/BV1KCUEziEAi/"><img src="./docs/workshop/bv1kcuezieai.jpg" alt="Related demo · “But she doesn’t move!” · 麻雀旅馆营业中" width="31.33%" /></a>
+</p>
+<p align="center">
+  <a href="https://github.com/DarkTama/mahiro-live2d-pkg"><img src="./docs/workshop/darktama-mahiro.jpg" alt="Mahiro · 35-part character pack · @DarkTama" width="18.65%" /></a>
+  <a href="https://github.com/zhouyu-source/Hakimi-live2d"><img src="./docs/workshop/zhouyu-hakimi.jpg" alt="Hakimi · Gemini personified · @zhouyu-source" width="18.65%" /></a>
+  <a href="https://github.com/Sonata1015/aigirls-live2d-usmodels"><img src="./docs/workshop/sonata1015-us.jpg" alt="AI Girls · GPT, Claude, Gemini, Grok · @Sonata1015" width="25.20%" /></a>
+  <a href="https://github.com/Sonata1015/aigirls-live2d-cnmodels"><img src="./docs/workshop/sonata1015-cn.jpg" alt="AI Girls · DeepSeek, GLM, Kimi, MiniMax, Qwen · @Sonata1015" width="31.50%" /></a>
 </p>
 
 <details>
-<summary>Works and creators (41)</summary>
+<summary>Works and creators (45)</summary>
 
 <ol>
   <li><a href="https://x.com/YoloEster114/status/2130903344223048012">Tang Naiwa</a> · @YoloEster114</li>
@@ -331,6 +335,10 @@ Select a cover to open the original work. Expand the list below for creator cred
   <li><a href="https://www.bilibili.com/video/BV1QvUazEEE3/">Related Reference · Gemini Model Showcase</a> · 会飞的萌新6</li>
   <li><a href="https://www.bilibili.com/video/BV1CeUHzuER3/">Femme Soule · Live2D showcase</a> · 蔡蔡泥豪菜</li>
   <li><a href="https://www.bilibili.com/video/BV1KCUEziEAi/">Related demo · “But she doesn’t move!”</a> · 麻雀旅馆营业中</li>
+  <li><a href="https://github.com/DarkTama/mahiro-live2d-pkg">Mahiro · 35-part character pack</a> · @DarkTama</li>
+  <li><a href="https://github.com/zhouyu-source/Hakimi-live2d">Hakimi · Gemini personified</a> · @zhouyu-source</li>
+  <li><a href="https://github.com/Sonata1015/aigirls-live2d-usmodels">AI Girls · GPT, Claude, Gemini, Grok</a> · @Sonata1015</li>
+  <li><a href="https://github.com/Sonata1015/aigirls-live2d-cnmodels">AI Girls · DeepSeek, GLM, Kimi, MiniMax, Qwen</a> · @Sonata1015</li>
 </ol>
 </details>
 <!-- WORKSHOP_GRID_END -->
