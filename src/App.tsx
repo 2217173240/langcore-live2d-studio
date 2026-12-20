@@ -31,7 +31,6 @@ import {
   type ParamId,
   type ParamValues,
   type PhysicsConfig,
-  type PhysicsExternalForce,
   type RenderOptions,
   type RigCapabilities,
   type RigManifest,
@@ -79,16 +78,11 @@ import {
 } from './bridge/miniStagePip';
 import { Live2DPhysicsEngine, Live2DWebGLRenderer } from 'banana-live2d-player';
 import { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
-import {
-  createMicLipEnvelopeState,
-  resetMicLipEnvelopeState,
-  stepMicLipSpeed,
-} from './engine/micLipEnvelope';
+import { createLiveParamStore } from './engine/liveParamStore';
 import {
   DeviceGyroTracker,
   IPhoneVtsTracker,
   WebcamFaceTracker,
-  createWebcamFramePacer,
   evaluateIphoneStatusAutoMode,
   planTrackingSourceSwitch,
   readPrivacyWarnDismissed,
@@ -96,17 +90,11 @@ import {
   resolveInitialTrackingSource,
   resolveWebcamUiActive,
   restorePrivacyModeConfig,
-  shouldPaceWebcamFrame,
   shouldPromptBeforeDisablingPrivacy,
   shouldResetTelemetryOnModeChange,
   shouldRestorePrivacyOnModeChange,
   writePrivacyWarnDismissed,
 } from 'banana-live2d-player/tracking';
-import {
-  applyCursorGazeParams,
-  computeCursorGazeTargets,
-  stepCursorGaze,
-} from './engine/cursorGaze';
 import { getSpeechEngine, type MouthShape } from './engine/speech';
 import { AgentDriverEngine } from './engine/agentDriver';
 import { fitLookToRig, MAX_LOOK_BYTES, parsePreset, serializePreset } from './engine/lookPresetIo';
@@ -120,12 +108,10 @@ const LazyHoloCardStage = lazy(() =>
 );
 const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
 import { useStudioMusic } from './hooks/useStudioMusic';
+import { useMainStageRenderLoop, type MockTrackingState } from './hooks/useMainStageRenderLoop';
+import type { ActivePluginMotionState } from './hooks/renderLoopCore';
 import { validateMedia } from './hooks/validateMedia';
-import {
-  applyBeatGrooveToParams,
-  resolveFaceTrackingActive,
-  resolveModeGrooveScale,
-} from './engine/musicBeatGroove';
+import { resolveFaceTrackingActive } from './engine/musicBeatGroove';
 import { MusicPlayerBar } from './components/MusicPlayerBar';
 import { TrackingDock } from './components/TrackingDock';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
@@ -153,13 +139,11 @@ import {
   MAX_GUESTS,
   addGuest,
   applyActorView,
-  applyLookShift,
   createInitialCastHydrationPlan,
   createSoloCast,
   encodeCast,
   hydratePendingCastStep,
   isRemoteCharacterFromRepo,
-  mirrorParams,
   readRawStoredCast,
   removeGuestsByCharacterId,
   removeGuestsFromRepo,
@@ -182,13 +166,11 @@ import {
   planHoloCardToggle,
   planSarCardTransition,
   resetHoloCardExitSettings,
-  resolveMainLoopPolicy,
   resolvePetCloseResult,
   shouldPauseStudioAgentDriver,
 } from './stage/stageModes';
 import { StageCastPanel } from './stage/StageCastPanel';
-import { evaluateAgentKeyframes, getKeyframesDurationSec } from './engine/agentTimeline';
-import type { AgentKeyframe } from './types/agentDriver';
+import { getKeyframesDurationSec } from './engine/agentTimeline';
 import {
   ACCESSORY_REPO_STORAGE_KEY,
   inspectLoadableAccessories,
@@ -246,25 +228,16 @@ import {
   ObsBridgeSocket,
   clearObsReceivedAccessoryCache,
   clearObsSentAccessoryCache,
-  createBackgroundTicker,
   prepareAccessoriesForObsSync,
   probeObsBridge,
   restoreAccessoriesFromObsSync,
 } from './bridge/obsBridgeClient';
 import {
-  OBS_FRAME_HEARTBEAT_MS,
   UNAVAILABLE_OBS_STATUS,
-  buildObsTransparentUrl,
-  decodeParamValues,
-  encodeParamValues,
-  paramsArrayChanged,
-  resolveObsDriverTier,
   bankMirrorImpulse,
-  resolveMirrorExternalForce,
+  buildObsTransparentUrl,
   resolveObsLocalPhysics,
   resolveObsViewLock,
-  shouldResetMirrorPhysics,
-  toMirrorPhysicsConfig,
   type ObsBridgeMessage,
   type ObsBridgeStatus,
   type ObsLiveFrame,
@@ -329,7 +302,6 @@ const TRACKING_SOURCE_STORAGE_KEY = 'live2d-studio-tracking-source';
 const MAX_HISTORY = 30;
 
 const speechEngine = getSpeechEngine();
-const speechMouth: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0 };
 const petSpeechMouth: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0 };
 
 interface HistorySnapshot {
@@ -363,10 +335,6 @@ function useLazyRef<T>(factory: () => T): React.MutableRefObject<T> {
     ref.current = factory();
   }
   return ref as React.MutableRefObject<T>;
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
 }
 
 function getIsMobileViewport(): boolean {
@@ -657,7 +625,7 @@ export function App() {
 
   const [partStates, setPartStates] = useState<Record<string, { visible: boolean; opacity: number }>>({});
   const [exprPartOverrides, setExprPartOverrides] = useState<Record<string, boolean>>({});
-  const [uiParams, setUiParams] = useState<ParamValues>(() => createDefaultParams());
+  const liveParamStoreRef = useLazyRef(() => createLiveParamStore(createDefaultParams()));
   const [cameraStarting, setCameraStarting] = useState(false);
   const [gyroActive, setGyroActive] = useState(false);
   const [audioActive, setAudioActive] = useState(false);
@@ -758,13 +726,7 @@ export function App() {
     : undefined;
   const pendingStageTheme = useLazyRef(() => new URLSearchParams(window.location.search).get('stageTheme'));
   const [activeMotionKey, setActiveMotionKey] = useState<string | null>(null);
-  const activePluginMotionRef = useRef<{
-    key: string;
-    keyframes: AgentKeyframe[];
-    durationSec: number;
-    loop: boolean;
-    elapsed: number;
-  } | null>(null);
+  const activePluginMotionRef = useRef<ActivePluginMotionState | null>(null);
   const sandboxParamOverridesRef = useRef<Map<string, Partial<Record<ParamId, number>>>>(new Map());
   const [pendingConsentPlugin, setPendingConsentPlugin] = useState<LoadedSandboxPlugin | null>(null);
   const [activeSandboxPlugins, setActiveSandboxPlugins] = useState<ActiveSandboxPluginInstance[]>([]);
@@ -785,27 +747,6 @@ export function App() {
   const wornBlobUrlsRef = useRef<Set<string>>(new Set());
   const guestRuntimesRef = useLazyRef<GuestRuntimeRegistry>(() => new Map());
   const mainHeldParamsRef = useLazyRef(createDefaultParams);
-  const mainScratchParamsRef = useLazyRef(createDefaultParams);
-  const mainViewRef = useLazyRef<RenderOptions>(() => ({
-    showMeshWireframe: false,
-    showPivots: false,
-    showBounds: false,
-    head9AxisEnabled: true,
-    backgroundStyle: 'studio',
-    zoom: 1,
-    panX: 0,
-    panY: 0,
-  }));
-  const stageViewRef = useLazyRef<RenderOptions>(() => ({
-    showMeshWireframe: false,
-    showPivots: false,
-    showBounds: false,
-    head9AxisEnabled: true,
-    backgroundStyle: 'studio',
-    zoom: 1,
-    panX: 0,
-    panY: 0,
-  }));
   useEffect(() => {
     if (!isObsMode && !pendingCastRef.current) storeCast(stageCast);
   }, [isObsMode, stageCast]);
@@ -887,7 +828,6 @@ export function App() {
   const lastAppliedCalibrateSeqRef = useRef<number>(0);
   const cameraStartRef = useRef<Promise<void> | null>(null);
   const audioRef = useLazyRef(() => new AudioLipSyncAnalyzer());
-  const micLipStateRef = useLazyRef(() => createMicLipEnvelopeState());
   const petSocketRef = useRef<PetBridgeSocket | null>(null);
   const obsSocketRef = useRef<ObsBridgeSocket | null>(null);
   const obsCountRef = useRef<number>(0);
@@ -914,10 +854,6 @@ export function App() {
   const obsPackageLoadPromisesRef = useRef<Map<string, Promise<boolean>>>(new Map());
   const obsWasMirroringRef = useRef<boolean>(false);
   const obsActivePresetParamsRef = useRef<Partial<ParamValues> | null>(null);
-  const obsDecodedFinalRef = useLazyRef(createDefaultParams);
-  const obsDecodedControlRef = useLazyRef(createDefaultParams);
-  const obsEncodeFinalBufRef = useRef<number[]>([]);
-  const obsEncodeControlBufRef = useRef<number[]>([]);
   const obsLastSentFinalRef = useRef<number[] | null>(null);
   const obsPhysicsResetSeqRef = useRef<number>(0);
   // Resets physics here and tells OBS sources that step their own physics to do the same.
@@ -927,7 +863,6 @@ export function App() {
     obsLastSentFinalRef.current = null;
   }, [physicsRef]);
   const obsLastSentControlRef = useRef<number[] | null>(null);
-  const obsLastSentAtRef = useRef<number>(0);
   const obsStateSyncSeqRef = useRef<number>(0);
   const obsStateApplySeqRef = useRef<number>(0);
   const obsSyncBackgroundTickerRef = useRef<(() => void) | null>(null);
@@ -939,7 +874,6 @@ export function App() {
   const agentDriverRef = useRef<AgentDriverEngine | null>(null);
 
   const manualParamsRef = useLazyRef(createDefaultParams);
-  const workingParamsRef = useLazyRef(createDefaultParams);
   const targetExprRef = useRef<Partial<ParamValues> | null>(null);
   const liveParamsRef = useLazyRef(createDefaultParams);
   const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -956,8 +890,6 @@ export function App() {
       cursorTargetRef.current = { x: 0, y: 0 };
     }
   }, [regionFeedbackOpen]);
-  const cursorSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const cursorEyeSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const isDraggingRef = useRef(false);
   const dragStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
   const touchGestureRef = useRef<{
@@ -980,13 +912,7 @@ export function App() {
     lastTapTime: 0,
   });
 
-  const sheetAutoOffsetRef = useRef({ panY: 0, zoomAdd: 0 });
-  const mockTrackingRef = useRef<{
-    enabled: boolean;
-    params: Partial<ParamValues>;
-    telemetry: TrackingTelemetry;
-    landmarks: Array<{ x: number; y: number; z: number }>;
-  } | null>(null);
+  const mockTrackingRef = useRef<MockTrackingState | null>(null);
 
   const undoStackRef = useRef<HistorySnapshot[]>([]);
   const redoStackRef = useRef<HistorySnapshot[]>([]);
@@ -1021,6 +947,7 @@ export function App() {
   petStatusRef.current = petStatus;
   const petOpenRef = useRef(petStatus.open);
   petOpenRef.current = petStatus.open;
+  const petCalibrationRef = useRef<string | null>(null);
   const suppressNextCharSyncRef = useRef(false);
   const prevPetOpenForSyncRef = useRef(false);
   const partStatesRef = useRef(partStates);
@@ -1246,7 +1173,7 @@ export function App() {
   const applyHistorySnapshot = useCallback((snap: HistorySnapshot) => {
     targetExprRef.current = null;
     manualParamsRef.current = { ...snap.params };
-    setUiParams({ ...snap.params });
+    liveParamStoreRef.current.replace(snap.params);
     setActiveExpressionId(snap.activeExpressionId);
     setActiveVowelId(snap.activeVowelId);
     const nextOverrides = snap.exprPartOverrides ? { ...snap.exprPartOverrides } : {};
@@ -1268,7 +1195,7 @@ export function App() {
         nextOverrides
       ),
     });
-  }, [computeEffectiveVisibility, manualParamsRef, physicsRef, pushSharedControl]);
+  }, [computeEffectiveVisibility, liveParamStoreRef, manualParamsRef, physicsRef, pushSharedControl]);
 
   const handleUndo = useCallback(() => {
     const prev = undoStackRef.current.pop();
@@ -1355,6 +1282,7 @@ export function App() {
       const sock = new PetBridgeSocket('studio', (msg: PetBridgeMessage) => {
         if (msg.type === 'pet:status') {
           const prev = petStatusRef.current;
+          if (!msg.status.open || !msg.status.webcamActive) petCalibrationRef.current = null;
           petStatusRef.current = msg.status;
           petOpenRef.current = msg.status.open;
           setPetStatus(msg.status);
@@ -1389,6 +1317,10 @@ export function App() {
         } else if (msg.type === 'pet:telemetry') {
           if (petOpenRef.current) {
             setTelemetry(msg.telemetry);
+            if (msg.calibrationId && msg.calibrationId === petCalibrationRef.current) {
+              petCalibrationRef.current = null;
+              showToast(messagesRef.current.toastCalibrated);
+            }
           }
         }
       });
@@ -1404,7 +1336,7 @@ export function App() {
       petSocketRef.current?.dispose();
       petSocketRef.current = null;
     };
-  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, restorePrivacyMode]);
+  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, restorePrivacyMode, showToast]);
 
   useEffect(() => {
     const wasOpen = prevPetOpenForSyncRef.current;
@@ -2149,581 +2081,71 @@ export function App() {
   );
 
   // Main 60-120 FPS animation loop (zero per-frame React FPS state re-renders, zero working-object alloc)
-  useEffect(() => {
-    const activeWin = pipWindow && !pipWindow.closed ? pipWindow : window;
-    let rafId = 0;
-    let lastTime = activeWin.performance.now();
-    let uiSyncAccum = 0;
-    let lastDetectedState = false;
-    let hadLiveTelemetry = false;
-    let mirrorStepAt = -Infinity;
-    let mirrorPrevGapMs = 0;
-    let mirrorResetSeq = 0;
-    const mirrorForce: PhysicsExternalForce = { gravityX: 0, gravityY: 0, impulseX: 0, impulseY: 0 };
-    let mirrorConfigSource: PhysicsConfig | null = null;
-    let mirrorConfig: PhysicsConfig | null = null;
-    const webcamFramePacer = createWebcamFramePacer();
-
-    const stepFrame = (now: number, isBackgroundTick = false) => {
-      const webcamFpsLimit = trackingConfigRef.current.webcamFpsLimit;
-      const webcamPacingActive =
-        webcamFpsLimit > 0 &&
-        trackingModeRef.current === 'webcam' &&
-        trackerRef.current.isRunning() &&
-        resolveEffectiveTrackingSource({
-          trackingSource: trackingSourceRef.current,
-          isMobile: isMobileRef.current,
-          isObsMode,
-        }) === 'webcam';
-      if (!shouldPaceWebcamFrame(webcamFramePacer, now, webcamPacingActive ? webcamFpsLimit : 0)) {
-        return;
-      }
-
-      const dt = Math.max(0, Math.min((now - lastTime) / 1000, 0.05));
-      lastTime = Math.max(lastTime, now);
-
-      const obsMirrorStreaming =
-        !isObsMode &&
-        obsCountRef.current > 0 &&
-        obsIsPrimaryRef.current &&
-        Boolean(obsSocketRef.current?.isOpen());
-      const loopPolicy = resolveMainLoopPolicy({
-        isObsMode,
-        sarCardOpen: sarCardOpenRef.current,
-        petOpen: petOpenRef.current,
-        miniStageOpen: miniStageOpenRef.current,
-        obsMirrorStreaming,
-        isBackgroundTick,
-        documentHidden: document.hidden,
-        // Holo Card and the mobile feedback view read the stage canvas, so they keep it drawn.
-        pauseMainRender:
-          obsPauseRenderRef.current && !holoCardOpenRef.current && !mobileFeedbackViewRef.current,
-      });
-      if (loopPolicy.skipFrame) {
-        return;
-      }
-
-      if (isObsMode) {
-        const obsNow = performance.now();
-        const obsTier = resolveObsDriverTier({
-          studioConnected: obsStudioConnectedRef.current,
-          lastStudioFrameAgeMs:
-            obsLastFrameAtRef.current > 0 ? obsNow - obsLastFrameAtRef.current : Infinity,
-          iphoneReceiving: iphoneTrackerRef.current.isReceiving(),
-          explicitWebcam: initialQueryRef.current.explicitWebcam,
-          explicitDemo: initialQueryRef.current.explicitDemo,
-        });
-        if (obsTier === 'studio-mirror' && obsRemoteFrameRef.current) {
-          const remoteFrame = obsRemoteFrameRef.current;
-          let mirroredFinal = decodeParamValues(remoteFrame.params, obsDecodedFinalRef.current);
-          if (initialQueryRef.current.obsLocalPhysics) {
-            // Studio's pose already holds blink, breath and its own physics. Recompute only the
-            // physics outputs here, so they advance every OBS frame instead of every Studio frame.
-            const resetSeq = remoteFrame.physicsResetSeq;
-            const frameGapMs = now - mirrorStepAt;
-            if (
-              shouldResetMirrorPhysics({
-                wasMirroring: obsWasMirroringRef.current,
-                frameGapMs,
-                prevFrameGapMs: mirrorPrevGapMs,
-                resetSeq,
-                appliedResetSeq: mirrorResetSeq,
-              })
-            ) {
-              physicsRef.current.reset();
-              obsMirrorImpulseRef.current.x = obsMirrorImpulseRef.current.y = 0;
-            }
-            if (Number.isFinite(resetSeq)) mirrorResetSeq = Math.max(mirrorResetSeq, resetSeq as number);
-            mirrorPrevGapMs = frameGapMs;
-            mirrorStepAt = now;
-            if (mirrorConfigSource !== physicsConfigRef.current || !mirrorConfig) {
-              mirrorConfigSource = physicsConfigRef.current;
-              mirrorConfig = toMirrorPhysicsConfig(mirrorConfigSource);
-            }
-            mirroredFinal = physicsRef.current.update(
-              dt,
-              mirroredFinal,
-              mirrorConfig,
-              false,
-              resolveMirrorExternalForce(
-                remoteFrame.externalForce,
-                dt,
-                obsMirrorImpulseRef.current,
-                mirrorForce
-              )
-            );
-          }
-          obsWasMirroringRef.current = true;
-          liveParamsRef.current = mirroredFinal;
-
-          const baseOpts = renderOptionsRef.current;
-          const cast = stageCastRef.current;
-          if (cast.guests.length > 0) {
-            rendererRef.current?.render(
-              mirroredFinal,
-              applyActorView(baseOpts, cast.main, mainViewRef.current)
-            );
-            const guestControl = remoteFrame.control
-              ? decodeParamValues(remoteFrame.control, obsDecodedControlRef.current)
-              : mirroredFinal;
-            const stageView = stageViewRef.current;
-            stageView.head9AxisEnabled = baseOpts.head9AxisEnabled;
-            stageView.zoom = baseOpts.zoom;
-            stageView.panX = baseOpts.panX;
-            stageView.panY = baseOpts.panY;
-            const guestBlink = remoteFrame.allowAutoBlink ?? true;
-            const guestLookAtCursor = remoteFrame.lookAtCursor ?? false;
-            for (let i = 0; i < cast.guests.length; i++) {
-              const guest = cast.guests[i];
-              guestRuntimesRef.current.get(guest.key)?.step(
-                dt,
-                guestControl,
-                guest,
-                stageView,
-                physicsConfigRef.current,
-                guestBlink,
-                undefined,
-                guestLookAtCursor
-              );
-            }
-          } else {
-            rendererRef.current?.render(mirroredFinal, baseOpts);
-          }
-          return;
-        }
-        if (obsWasMirroringRef.current) {
-          obsWasMirroringRef.current = false;
-          // Smoothly blend from the last mirrored pose into the active expression idle pose
-          // instead of snapping abruptly to neutral defaults when Studio disconnects.
-          Object.assign(manualParamsRef.current, obsDecodedFinalRef.current);
-          targetExprRef.current = {
-            ...createDefaultParams(),
-            ...(obsActivePresetParamsRef.current ?? {}),
-          };
-        }
-      }
-
-      if (targetExprRef.current) {
-        const alpha = 1 - Math.exp(-11 * dt);
-        let maxDiff = 0;
-        for (const [k, targetVal] of Object.entries(targetExprRef.current)) {
-          const id = k as ParamId;
-          const cur = manualParamsRef.current[id];
-          const next = lerp(cur, targetVal as number, alpha);
-          manualParamsRef.current[id] = next;
-          maxDiff = Math.max(maxDiff, Math.abs(next - (targetVal as number)));
-        }
-        if (maxDiff < 0.004) {
-          for (const [k, targetVal] of Object.entries(targetExprRef.current)) {
-            manualParamsRef.current[k as ParamId] = targetVal as number;
-          }
-          targetExprRef.current = null;
-        }
-      }
-
-      const mode = trackingModeRef.current;
-      const working = workingParamsRef.current;
-      Object.assign(working, manualParamsRef.current);
-      let allowAutoBlink = true;
-      let externalForce: PhysicsExternalForce | undefined;
-
-      if (mode === 'cursor') {
-        const ptr = pointerClientRef.current;
-        const facePt = ptr.active ? (rendererRef.current?.faceClientPoint() ?? null) : null;
-        const stageRect = facePt ? canvasRef.current?.getBoundingClientRect() : null;
-        const eyeAnchor =
-          facePt && stageRect
-            ? {
-                x: facePt.x,
-                y: facePt.y,
-                radiusX: Math.max(120, stageRect.width * 0.45),
-                radiusY: Math.max(120, stageRect.height * 0.45),
-              }
-            : null;
-        const targets = computeCursorGazeTargets({
-          cursorTarget: cursorTargetRef.current,
-          pointerClient: ptr.active ? { x: ptr.x, y: ptr.y } : null,
-          eyeAnchor,
-          eyesOnly: cursorEyesOnlyRef.current,
-        });
-        stepCursorGaze(cursorEyeSmoothRef.current, cursorSmoothRef.current, targets, dt);
-        applyCursorGazeParams(working, cursorEyeSmoothRef.current, cursorSmoothRef.current);
-      } else if (mode === 'gyro' && gyroTrackerRef.current.isRunning()) {
-        const gyroSample = gyroTrackerRef.current.step(
-          dt,
-          trackingConfigRef.current.headSensitivity
-        );
-        Object.assign(working, gyroSample.params);
-        externalForce = gyroSample.externalForce;
-      } else if (mode === 'demo') {
-        const tSec = now / 1000;
-        working.ParamAngleX = Math.sin(tSec * 0.92) * 16 + Math.sin(tSec * 0.37) * 4;
-        working.ParamAngleY = Math.sin(tSec * 1.2) * 8;
-        working.ParamAngleZ = Math.cos(tSec * 0.78) * 7.5;
-        working.ParamBodyAngleX = Math.sin(tSec * 0.92 - 0.35) * 7.5;
-        working.ParamBodyAngleY = Math.sin(tSec * 1.2 - 0.4) * 3.5;
-        working.ParamBodyAngleZ = Math.cos(tSec * 0.78 - 0.32) * 5.2;
-        working.ParamArmL = Math.sin(tSec * 1.15) * 0.2;
-        working.ParamArmR = Math.sin(tSec * 1.15 + 0.6) * 0.2;
-        working.ParamEyeBallX = Math.sin(tSec * 1.35) * 0.7;
-        working.ParamEyeBallY = Math.sin(tSec * 0.85) * 0.32;
-        const talkGate = Math.max(0, Math.sin(tSec * 0.85));
-        const syllable = Math.max(0, Math.sin(tSec * 5.2) * 0.5 + 0.5) * talkGate;
-        working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, syllable * 0.68);
-        working.ParamMouthFunnel = Math.max(working.ParamMouthFunnel, Math.max(0, Math.cos(tSec * 2.1)) * 0.4 * talkGate);
-        working.ParamMouthForm = lerp(working.ParamMouthForm, 0.35 + Math.sin(tSec * 1.7) * 0.5, talkGate * 0.6);
-      }
-
-      let latestTelemetry: TrackingTelemetry | null = null;
-      const effectiveSource = resolveEffectiveTrackingSource({
-        trackingSource: trackingSourceRef.current,
-        isMobile: isMobileRef.current,
-        isObsMode,
-      });
-      const useIphoneNow =
-        iphoneTrackerRef.current.isReceiving() &&
-        (isObsMode || (mode === 'webcam' && effectiveSource === 'iphone'));
-      const iphoneWaiting =
-        !isObsMode &&
-        mode === 'webcam' &&
-        effectiveSource === 'iphone' &&
-        iphoneStatusRef.current.connected;
-
-      if (mode === 'webcam' && mockTrackingRef.current?.enabled) {
-        const mock = mockTrackingRef.current;
-        latestTelemetry = mock.telemetry;
-        allowAutoBlink = false;
-        Object.assign(working, mock.params);
-        drawLandmarksOverlay(mock.landmarks, trackingConfigRef.current.privacyMode);
-      } else if (useIphoneNow || iphoneWaiting) {
-        const { params: tracked, telemetry: tel } = iphoneTrackerRef.current.step(
-          trackingConfigRef.current
-        );
-        latestTelemetry = tel;
-        if (tracked && tel.faceDetected) {
-          allowAutoBlink = false;
-          const baseCheek = working.ParamCheek;
-          Object.assign(working, tracked);
-          working.ParamCheek = Math.max(baseCheek, tracked.ParamCheek ?? 0);
-        }
-      } else if (mode === 'webcam' && trackerRef.current.isRunning()) {
-        const { params: tracked, telemetry: tel } = trackerRef.current.step(
-          trackingConfigRef.current,
-          miniStageOpenRef.current ? { petEyeCompensation: true } : undefined
-        );
-        latestTelemetry = tel;
-        if (tracked && tel.faceDetected) {
-          allowAutoBlink = false;
-          Object.assign(working, tracked);
-        }
-        drawLandmarksOverlay(
-          trackerRef.current.getLandmarks(),
-          trackingConfigRef.current.privacyMode
-        );
-      }
-
-      if (audioActiveRef.current) {
-        stepMicLipSpeed(
-          working,
-          audioRef.current,
-          micLipStateRef.current,
-          dt,
-          trackingConfigRef.current.smoothing,
-          trackingConfigRef.current.mouthSensitivity,
-          trackingConfigRef.current.micLipSpeed
-        );
-      } else {
-        resetMicLipEnvelopeState(micLipStateRef.current);
-      }
-
-      const isPetOpen = petOpenRef.current;
-
-      // Optional music beat/energy-adaptive groove (strictly off & zero-read when idle or face-blocked)
-      const faceTrackingActive = resolveFaceTrackingActive({
-        trackingMode: mode,
-        mockTrackingActive: Boolean(mockTrackingRef.current?.enabled),
-        webcamRunning: trackerRef.current.isRunning(),
-        iphoneReceiving: useIphoneNow,
-      });
-      const grooveSettings = beatGrooveSettingsRef.current;
-      if (faceTrackingActive && !grooveSettings.allowDuringFaceTracking) {
-        beatGrooveRef.current.suppressImmediate();
-        syncDetectedBpm(0);
-      } else if (!isObsMode && !isPetOpen) {
-        const grooveAllowed = beatGrooveEnabledRef.current;
-        const grooveScale = resolveModeGrooveScale(mode, faceTrackingActive, grooveSettings);
-        const groove = beatGrooveRef.current.sample(dt, grooveAllowed, grooveScale);
-        applyBeatGrooveToParams(working, groove, { faceTrackingActive, settings: grooveSettings });
-        syncDetectedBpm(grooveAllowed ? groove.detectedBpm : 0);
-      }
-
-      // Speech synthesis viseme override takes priority over face/audio/manual mouth values
-      if (!isPetOpen && speechEngine.sampleMouth(speechMouth, dt)) {
-        working.ParamMouthOpenY = speechMouth.open;
-        working.ParamMouthForm = speechMouth.form;
-        working.ParamMouthFunnel = speechMouth.funnel;
-        working.ParamMouthPucker = speechMouth.pucker;
-        working.ParamMouthTongueOut = 0;
-        working.ParamMouthPress = 0;
-        working.ParamMouthShrug = 0;
-        working.ParamMouthUpperUp = 0;
-        working.ParamMouthLowerDown = 0;
-      }
-
-      // Autonomous AI Agent driver (keyframes, lip-sync, semantic idle motion, blend-out)
-      if (!isPetOpen && agentDriverRef.current?.sample(working, dt)) {
-        if (agentDriverRef.current.isControllingEyes()) {
-          allowAutoBlink = false;
-        }
-      }
-
-      // Active declarative / sandbox plugin motion timeline
-      const pluginMotion = activePluginMotionRef.current;
-      if (!isPetOpen && pluginMotion) {
-        pluginMotion.elapsed += dt;
-        const tSample = pluginMotion.loop
-          ? pluginMotion.elapsed % Math.max(0.05, pluginMotion.durationSec)
-          : pluginMotion.elapsed;
-        const sampled = evaluateAgentKeyframes(pluginMotion.keyframes, tSample);
-        for (const [k, v] of Object.entries(sampled)) {
-          if (typeof v === 'number') working[k as ParamId] = v;
-        }
-        if (!pluginMotion.loop && pluginMotion.elapsed >= pluginMotion.durationSec) {
-          activePluginMotionRef.current = null;
-          setActiveMotionKey(null);
-        }
-      }
-
-      // Active approved sandbox plugin parameter overrides (bounded & auto-cleared on stop)
-      if (!isPetOpen && sandboxParamOverridesRef.current.size > 0) {
-        for (const patch of sandboxParamOverridesRef.current.values()) {
-          for (const [k, v] of Object.entries(patch)) {
-            if (typeof v === 'number') working[k as ParamId] = v;
-          }
-        }
-      }
-
-      if (isPetOpen) {
-        if (loopPolicy.syncUiState) {
-          uiSyncAccum += dt;
-          if (uiSyncAccum >= 0.08) {
-            uiSyncAccum = 0;
-            setUiParams({ ...manualParamsRef.current });
-          }
-        }
-        return;
-      }
-
-      // Stage cast: `working` is the one live control frame. Linked actors follow it together;
-      // an unlinked actor replays the frame it last followed and keeps its own idle blink.
-      const cast = stageCastRef.current;
-      const castActive = cast.guests.length > 0;
-      const lookAtCursor = mode === 'cursor';
-      let mainInput = working;
-      let mainAutoBlink = allowAutoBlink;
-      if (castActive) {
-        if (cast.main.linked) {
-          const scratch = mainScratchParamsRef.current;
-          if (cast.main.mirror) mirrorParams(working, scratch);
-          else Object.assign(scratch, working);
-          if (lookAtCursor) {
-            const shift = cast.main.offsetX * renderOptionsRef.current.zoom;
-            applyLookShift(scratch, cast.main.mirror ? -shift : shift);
-          }
-          Object.assign(mainHeldParamsRef.current, scratch);
-          mainInput = scratch;
-        } else {
-          mainInput = mainHeldParamsRef.current;
-          mainAutoBlink = true;
-        }
-      }
-
-      const mainForce = castActive && !cast.main.linked ? undefined : externalForce;
-      const finalParams = physicsRef.current.update(
-        dt,
-        mainInput,
-        physicsConfigRef.current,
-        mainAutoBlink,
-        mainForce
-      );
-      liveParamsRef.current = finalParams;
-
-      if (!isObsMode && obsCountRef.current > 0 && obsIsPrimaryRef.current && obsSocketRef.current?.isOpen()) {
-        const encodedFinal = encodeParamValues(finalParams, obsEncodeFinalBufRef.current);
-        const encodedControl = castActive
-          ? encodeParamValues(working, obsEncodeControlBufRef.current)
-          : undefined;
-        const changed =
-          paramsArrayChanged(obsLastSentFinalRef.current, encodedFinal) ||
-          (castActive &&
-            encodedControl !== undefined &&
-            paramsArrayChanged(obsLastSentControlRef.current, encodedControl)) ||
-          (!castActive && obsLastSentControlRef.current !== null);
-        if (changed || now - obsLastSentAtRef.current >= OBS_FRAME_HEARTBEAT_MS) {
-          obsLastSentAtRef.current = now;
-          obsLastSentFinalRef.current = encodedFinal.slice();
-          obsLastSentControlRef.current = encodedControl ? encodedControl.slice() : null;
-          obsSocketRef.current.sendFrame({
-            params: encodedFinal,
-            ...(encodedControl
-              ? { control: encodedControl, allowAutoBlink, lookAtCursor }
-              : {}),
-            ...(obsPhysicsResetSeqRef.current > 0
-              ? { physicsResetSeq: obsPhysicsResetSeqRef.current }
-              : {}),
-            ...(mainForce
-              ? { externalForce: mainForce, externalForceDt: Math.round(dt * 1e5) / 1e5 }
-              : {}),
-            ts: Date.now(),
-          });
-        }
-      }
-
-      if (!loopPolicy.renderMiniStage && !loopPolicy.renderMainStage && !loopPolicy.syncUiState) {
-        return;
-      }
-
-      const sheetOpen = isMobileRef.current && mobileSheetRef.current !== null && window.innerHeight >= window.innerWidth;
-      const targetPanYOffset = sheetOpen
-        ? mobileSheetRef.current === 'expr' || mobileSheetRef.current === 'params'
-          ? 0.1
-          : 0.08
-        : 0;
-      const camAlpha = 1 - Math.exp(-9 * dt);
-      sheetAutoOffsetRef.current.panY = lerp(sheetAutoOffsetRef.current.panY, targetPanYOffset, camAlpha);
-
-      const baseOpts = renderOptionsRef.current;
-      const effectiveOpts: RenderOptions =
-        sheetOpen || Math.abs(sheetAutoOffsetRef.current.panY) > 0.002
-          ? {
-              ...baseOpts,
-              zoom: baseOpts.zoom + sheetAutoOffsetRef.current.zoomAdd,
-              panY: baseOpts.panY + sheetAutoOffsetRef.current.panY,
-            }
-          : baseOpts;
-
-      if (loopPolicy.renderMiniStage) {
-        miniStageRenderRef.current?.(finalParams);
-      } else if (loopPolicy.renderMainStage) {
-        if (holoCardOpenRef.current) {
-          // Always fit 100% of the Live2D rig cleanly inside clip space across every viewport size
-          // (desktop, split-screen <1024px, tablet, and mobile) so tall hair/ears/ahoge are never clipped;
-          // HoloCardStage's alpha-bbox normalizer then frames the tight silhouette isotropically to 5:7.
-          const cardLiveOpts: RenderOptions = {
-            ...effectiveOpts,
-            backgroundStyle: 'transparent',
-            zoom: 0.94,
-            panX: 0,
-            panY: 0,
-          };
-          rendererRef.current?.render(finalParams, cardLiveOpts);
-          holoCardRenderRef.current?.({
-            dtSec: dt,
-            timeSec: now / 1000,
-            mode,
-            params: finalParams,
-            pointerNormX: cursorSmoothRef.current.x,
-            pointerNormY: cursorSmoothRef.current.y,
-            live2dCanvas: canvasRef.current,
-          });
-        } else if (mobileFeedbackViewRef.current) {
-          // Keep the annotated character clear of the mobile note sheet without moving the shared stage.
-          rendererRef.current?.render(finalParams, mobileFeedbackViewRef.current);
-        } else if (castActive) {
-          rendererRef.current?.render(
-            finalParams,
-            applyActorView(effectiveOpts, cast.main, mainViewRef.current)
-          );
-          // Guests never draw debug overlays; they share the stage zoom / pan.
-          const stageView = stageViewRef.current;
-          stageView.head9AxisEnabled = effectiveOpts.head9AxisEnabled;
-          stageView.zoom = effectiveOpts.zoom;
-          stageView.panX = effectiveOpts.panX;
-          stageView.panY = effectiveOpts.panY;
-          for (let i = 0; i < cast.guests.length; i++) {
-            const guest = cast.guests[i];
-            guestRuntimesRef.current.get(guest.key)?.step(
-              dt,
-              working,
-              guest,
-              stageView,
-              physicsConfigRef.current,
-              allowAutoBlink,
-              externalForce,
-              lookAtCursor
-            );
-          }
-        } else {
-          rendererRef.current?.render(finalParams, effectiveOpts);
-        }
-      }
-
-      if (loopPolicy.syncUiState) {
-        uiSyncAccum += dt;
-        const detectedChanged =
-          latestTelemetry !== null && latestTelemetry.faceDetected !== lastDetectedState;
-        const telemetryDropped = latestTelemetry === null && hadLiveTelemetry;
-        if (uiSyncAccum >= 0.066 || detectedChanged || telemetryDropped) {
-          if (uiSyncAccum >= 0.066) {
-            uiSyncAccum = 0;
-            // While the main character holds its pose, the panel must keep showing the frame
-            // that is still being edited (it drives the linked guests).
-            setUiParams(castActive && !cast.main.linked ? { ...working } : { ...finalParams });
-          }
-          if (latestTelemetry) {
-            hadLiveTelemetry = true;
-            lastDetectedState = latestTelemetry.faceDetected;
-            setTelemetry(latestTelemetry);
-          } else if (hadLiveTelemetry) {
-            hadLiveTelemetry = false;
-            lastDetectedState = false;
-            setTelemetry((prev) =>
-              prev.error ? { ...IDLE_TELEMETRY, error: prev.error } : IDLE_TELEMETRY
-            );
-          }
-        }
-      }
-    };
-
-    const rafTick = (now: number) => {
-      rafId = activeWin.requestAnimationFrame(rafTick);
-      stepFrame(now, false);
-    };
-
-    const bgTicker = !isObsMode
-      ? createBackgroundTicker(() => {
-          if (document.hidden && obsCountRef.current > 0 && obsIsPrimaryRef.current) {
-            stepFrame(activeWin.performance.now(), true);
-          }
-        }, 20)
-      : null;
-
-    const syncBackgroundTicker = () => {
-      if (!bgTicker) return;
-      if (document.hidden && obsCountRef.current > 0 && obsIsPrimaryRef.current) {
-        bgTicker.start();
-      } else {
-        bgTicker.stop();
-      }
-    };
-    obsSyncBackgroundTickerRef.current = syncBackgroundTicker;
-    document.addEventListener('visibilitychange', syncBackgroundTicker);
-    syncBackgroundTicker();
-
-    rafId = activeWin.requestAnimationFrame(rafTick);
-    return () => {
-      document.removeEventListener('visibilitychange', syncBackgroundTicker);
-      if (obsSyncBackgroundTickerRef.current === syncBackgroundTicker) {
-        obsSyncBackgroundTickerRef.current = null;
-      }
-      bgTicker?.dispose();
-      try {
-        activeWin.cancelAnimationFrame(rafId);
-      } catch {
-        // Ignore if PiP window was already torn down
-      }
-    };
-  }, [audioRef, drawLandmarksOverlay, guestRuntimesRef, gyroTrackerRef, initialQueryRef, iphoneTrackerRef, isObsMode, liveParamsRef, mainHeldParamsRef, mainScratchParamsRef, mainViewRef, manualParamsRef, obsDecodedControlRef, obsDecodedFinalRef, physicsRef, pipWindow, stageViewRef, trackerRef, workingParamsRef]);
+  useMainStageRenderLoop({
+    isObsMode,
+    pipWindow,
+    idleTelemetry: IDLE_TELEMETRY,
+    speechEngine,
+    canvasRef,
+    rendererRef,
+    physicsRef,
+    trackerRef,
+    gyroTrackerRef,
+    iphoneTrackerRef,
+    audioRef,
+    agentDriverRef,
+    beatGrooveRef,
+    liveParamStoreRef,
+    guestRuntimesRef,
+    initialQueryRef,
+    manualParamsRef,
+    targetExprRef,
+    liveParamsRef,
+    mainHeldParamsRef,
+    trackingModeRef,
+    trackingSourceRef,
+    trackingConfigRef,
+    physicsConfigRef,
+    renderOptionsRef,
+    stageCastRef,
+    pointerClientRef,
+    cursorTargetRef,
+    cursorEyesOnlyRef,
+    isMobileRef,
+    mobileSheetRef,
+    iphoneStatusRef,
+    mockTrackingRef,
+    audioActiveRef,
+    beatGrooveEnabledRef,
+    beatGrooveSettingsRef,
+    sarCardOpenRef,
+    petOpenRef,
+    miniStageOpenRef,
+    miniStageRenderRef,
+    holoCardOpenRef,
+    holoCardRenderRef,
+    mobileFeedbackViewRef,
+    activePluginMotionRef,
+    sandboxParamOverridesRef,
+    obsSocketRef,
+    obsCountRef,
+    obsIsPrimaryRef,
+    obsStudioConnectedRef,
+    obsRemoteFrameRef,
+    obsMirrorImpulseRef,
+    obsLastFrameAtRef,
+    obsWasMirroringRef,
+    obsActivePresetParamsRef,
+    obsLastSentFinalRef,
+    obsPhysicsResetSeqRef,
+    obsLastSentControlRef,
+    obsPauseRenderRef,
+    obsSyncBackgroundTickerRef,
+    drawLandmarksOverlay,
+    syncDetectedBpm,
+    setActiveMotionKey,
+    setTelemetry,
+  });
 
   const clearCamera = useCallback(() => {
     cameraStartRef.current = null;
@@ -2870,7 +2292,7 @@ export function App() {
         };
         targetExprRef.current = null;
         Object.assign(manualParamsRef.current, resetFacialParams);
-        setUiParams((prev) => ({ ...prev, ...resetFacialParams }));
+        liveParamStoreRef.current.patch(resetFacialParams);
         exprPartOverridesRef.current = {};
         setExprPartOverrides({});
         setActiveExpressionId('default');
@@ -2879,7 +2301,7 @@ export function App() {
       setTargetCharacterId(nextPack.id);
       setLoadError(null);
     },
-    [targetCharacterId, shownCharacterId, loadError, manualParamsRef, retryCharacterLoad]
+    [targetCharacterId, shownCharacterId, loadError, manualParamsRef, liveParamStoreRef, retryCharacterLoad]
   );
 
   const [localCharacterPacks, setLocalCharacterPacks] = useState<readonly CharacterPack[]>(() =>
@@ -3506,7 +2928,7 @@ export function App() {
     const expression = targetExprRef.current;
     Object.assign(manualParamsRef.current, expression, params);
     targetExprRef.current = null;
-    setUiParams((prev) => ({ ...prev, ...expression, ...params }));
+    liveParamStoreRef.current.patch(expression ? { ...expression, ...params } : params);
     if (petOpenRef.current) {
       petSocketRef.current?.send({
         type: 'frame:params',
@@ -3518,7 +2940,7 @@ export function App() {
         },
       });
     }
-  }, [manualParamsRef]);
+  }, [liveParamStoreRef, manualParamsRef]);
 
   const handleChangeHead = useCallback((angles: HeadAngles) => {
     const current = { ...manualParamsRef.current, ...targetExprRef.current };
@@ -3556,13 +2978,11 @@ export function App() {
       targetExprRef.current = Object.keys(target).length > 0 ? target : null;
     }
     if (groupId === 'physics') resetStagePhysics();
-    setUiParams((prev) => {
-      const next = { ...prev };
-      for (const def of defs) next[def.id] = def.defaultValue;
-      return next;
-    });
+    const resetPatch: Partial<ParamValues> = {};
+    for (const def of defs) resetPatch[def.id] = def.defaultValue;
+    liveParamStoreRef.current.patch(resetPatch);
     showToast(t.toastParamsReset, { canUndo: true });
-  }, [capabilities, manualParamsRef, physicsRef, pushHistory, showToast, t.reset, t.toastParamsReset]);
+  }, [capabilities, liveParamStoreRef, manualParamsRef, pushHistory, resetStagePhysics, showToast, t.reset, t.toastParamsReset]);
 
   const handleResetParams = useCallback(() => {
     pushHistory(t.reset);
@@ -3574,7 +2994,7 @@ export function App() {
     setExprPartOverrides({});
     setActiveExpressionId('default');
     setActiveVowelId('REST');
-    setUiParams(def);
+    liveParamStoreRef.current.replace(def);
     if (petOpenRef.current) {
       petSocketRef.current?.send({
         type: 'state:sync',
@@ -3586,7 +3006,7 @@ export function App() {
       });
     }
     showToast(t.toastParamsReset, { canUndo: true });
-  }, [buildPetSyncState, manualParamsRef, physicsRef, pushHistory, showToast, t.reset, t.toastParamsReset]);
+  }, [buildPetSyncState, liveParamStoreRef, manualParamsRef, physicsRef, pushHistory, showToast, t.reset, t.toastParamsReset]);
 
   const handleResetView = useCallback(() => {
     setRenderOptions((p) => ({
@@ -3636,8 +3056,10 @@ export function App() {
 
   const handleCalibrate = useCallback(() => {
     if (petOpenRef.current) {
-      petSocketRef.current?.send({ type: 'tracking:command', action: 'calibrate' });
-      showToast(t.toastCalibrated);
+      // Telemetry is broadcast to every Studio. Only confirm our latest request.
+      const calibrationId = crypto.getRandomValues(new Uint32Array(4)).join('-');
+      petCalibrationRef.current = calibrationId;
+      petSocketRef.current?.send({ type: 'tracking:command', action: 'calibrate', calibrationId });
       return;
     }
     trackerRef.current.calibrateNeutral();
@@ -4623,7 +4045,7 @@ export function App() {
         };
         targetExprRef.current = null;
         Object.assign(manualParamsRef.current, resetFacialParams);
-        setUiParams((prev) => ({ ...prev, ...resetFacialParams }));
+        liveParamStoreRef.current.patch(resetFacialParams);
         exprPartOverridesRef.current = {};
         setExprPartOverrides({});
         setActiveExpressionId('default');
@@ -4652,7 +4074,7 @@ export function App() {
         agentDriverRef.current = null;
       }
     };
-  }, [computeEffectiveVisibility, isObsMode, obsBridgeChecked, obsStudioConnected, pushSharedControl]);
+  }, [computeEffectiveVisibility, isObsMode, liveParamStoreRef, obsBridgeChecked, obsStudioConnected, pushSharedControl]);
 
   useEffect(() => {
     const obsMirrorStreaming =
@@ -5616,7 +5038,8 @@ export function App() {
                 capabilities={capabilities}
                 head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
                 onToggleHead9Axis={handleToggleHead9Axis}
-                params={uiParams}
+                paramStore={liveParamStoreRef.current}
+                paramsActive={!desktopChromeOff}
                 onChangeParam={handleChangeParam}
                 onChangeHead={trackingMode === 'manual' ? handleChangeHead : undefined}
                 onResetParamGroup={handleResetParamGroup}
@@ -5694,7 +5117,8 @@ export function App() {
           audioStarting={audioStarting}
           videoRef={videoRef}
           overlayCanvasRef={overlayCanvasRef}
-          params={uiParams}
+          paramStore={liveParamStoreRef.current}
+          paramsActive={!mobileChromeOff}
           onChangeParam={handleChangeParam}
           onChangeHead={trackingMode === 'manual' ? handleChangeHead : undefined}
           onResetParams={handleResetParams}
