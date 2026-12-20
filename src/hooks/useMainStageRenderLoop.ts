@@ -731,23 +731,32 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         miniStageRenderRef.current?.(finalParams);
       } else if (loopPolicy.renderMainStage) {
         if (holoCardOpenRef.current) {
-          // Always fit 100% of the Live2D rig cleanly inside clip space across every viewport size
-          // (desktop, split-screen <1024px, tablet, and mobile) so tall hair/ears/ahoge are never clipped;
-          // HoloCardStage's alpha-bbox normalizer then frames the tight silhouette isotropically to 5:7.
-          const cardLiveOpts = fillHoloCardRenderOptions(
-            effectiveOpts,
-            stageScratch.holoCardOptsScratch
-          );
-          rendererRef.current?.render(finalParams, cardLiveOpts);
-          holoCardRenderRef.current?.({
-            dtSec: dt,
-            timeSec: now / 1000,
-            mode,
-            params: finalParams,
-            pointerNormX: sharedScratch.cursorSmooth.x,
-            pointerNormY: sharedScratch.cursorSmooth.y,
-            live2dCanvas: canvasRef.current,
-          });
+          const holoRender = holoCardRenderRef.current;
+          if (holoRender) {
+            let renderedLive2d = false;
+            const renderLive2d = () => {
+              if (renderedLive2d) return;
+              renderedLive2d = true;
+              // Always fit 100% of the Live2D rig cleanly inside clip space across every viewport size
+              // (desktop, split-screen <1024px, tablet, and mobile) so tall hair/ears/ahoge are never clipped;
+              // HoloCardStage's alpha-bbox normalizer then frames the tight silhouette isotropically to 5:7.
+              const cardLiveOpts = fillHoloCardRenderOptions(
+                effectiveOpts,
+                stageScratch.holoCardOptsScratch
+              );
+              rendererRef.current?.render(finalParams, cardLiveOpts);
+            };
+            holoRender({
+              dtSec: dt,
+              timeSec: now / 1000,
+              mode,
+              params: finalParams,
+              pointerNormX: sharedScratch.cursorSmooth.x,
+              pointerNormY: sharedScratch.cursorSmooth.y,
+              live2dCanvas: canvasRef.current,
+              renderLive2d,
+            });
+          }
         } else if (mobileFeedbackViewRef.current) {
           // Keep the annotated character clear of the mobile note sheet without moving the shared stage.
           rendererRef.current?.render(finalParams, mobileFeedbackViewRef.current);

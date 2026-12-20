@@ -1,6 +1,6 @@
 import { resolveExpressionPreset } from '../characters/expressions.ts';
 import type { CharacterPack } from '../characters/types';
-import type { ParamId, ParamValues } from '../types/live2d';
+import type { ParamId, ParamValues, TrackingMode } from '../types/live2d';
 
 /** Immediate edits consume the latest target, even if no frame has run since the last sync. */
 export function applyPetManualPatch(
@@ -81,4 +81,25 @@ export function applyPetRemoteLiveFrame(
     Object.assign(working, remote.params);
   }
   return true;
+}
+
+export interface PetCameraEndedState {
+  webcamActive: false;
+  trackingMode: TrackingMode;
+  error: string;
+}
+
+/**
+ * Resolves the state transition when Desktop Pet's webcam MediaStreamTrack ends
+ * unexpectedly (unplugged device or revoked permission).
+ */
+export function resolvePetCameraEndedState(
+  currentTrackingMode: TrackingMode,
+  interruptedMessage: string
+): PetCameraEndedState {
+  return {
+    webcamActive: false,
+    trackingMode: currentTrackingMode === 'webcam' ? 'cursor' : currentTrackingMode,
+    error: interruptedMessage,
+  };
 }

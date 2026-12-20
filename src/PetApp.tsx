@@ -43,6 +43,7 @@ import {
   applyPetManualPatch,
   applyPetRemoteLiveFrame,
   buildPetExpressionTarget,
+  resolvePetCameraEndedState,
   switchPetCharacterPose,
 } from './bridge/petPlayback';
 import {
@@ -214,7 +215,18 @@ export function PetApp() {
   const lastPointerHitCheckRef = useRef<number>(0);
   const webcamStartPromiseRef = useRef<Promise<void> | null>(null);
   const audioStartPromiseRef = useRef<Promise<void> | null>(null);
-  const publishStatusRef = useRef<() => void>(() => {});
+  const publishStatusRef = useRef<
+    (overrides?: {
+      visible?: boolean;
+      clickThroughLocked?: boolean;
+      captureProtected?: boolean;
+      characterId?: string;
+      webcamActive?: boolean;
+      audioActive?: boolean;
+    }) => void
+  >(() => {});
+  const cameraInterruptedRef = useRef(t.cameraInterrupted);
+  cameraInterruptedRef.current = t.cameraInterrupted;
 
   useEffect(() => {
     document.title = '';
@@ -298,10 +310,30 @@ export function PetApp() {
     socketRef.current?.send({ type: 'pet:telemetry', telemetry: IDLE_TELEMETRY });
   }, []);
 
+  const handlePetCameraEnded = useCallback(() => {
+    const next = resolvePetCameraEndedState(
+      trackingModeRef.current,
+      cameraInterruptedRef.current
+    );
+    webcamStartPromiseRef.current = null;
+    trackerRef.current.stop();
+    setWebcamActive(next.webcamActive);
+    if (next.trackingMode !== trackingModeRef.current) {
+      trackingModeRef.current = next.trackingMode;
+      setTrackingMode(next.trackingMode);
+    }
+    publishStatusRef.current({ webcamActive: next.webcamActive });
+    socketRef.current?.send({
+      type: 'pet:telemetry',
+      telemetry: { ...IDLE_TELEMETRY, error: next.error },
+    });
+    showPetToast(next.error);
+  }, [showPetToast]);
+
   const startPetWebcam = useCallback(async () => {
     const video = videoRef.current;
     if (!video || trackerRef.current.isRunning() || webcamStartPromiseRef.current) return;
-    const start = trackerRef.current.start(video, t.cameraUnsupported);
+    const start = trackerRef.current.start(video, t.cameraUnsupported, handlePetCameraEnded);
     webcamStartPromiseRef.current = start;
     try {
       await start;
@@ -325,7 +357,7 @@ export function PetApp() {
         webcamStartPromiseRef.current = null;
       }
     }
-  }, [t.cameraUnsupported, t.toastCameraFailed]);
+  }, [handlePetCameraEnded, t.cameraUnsupported, t.toastCameraFailed]);
 
   const stopPetAudio = useCallback(() => {
     audioStartPromiseRef.current = null;
