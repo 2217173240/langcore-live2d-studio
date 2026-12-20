@@ -522,6 +522,10 @@ export function auditRigDirectory(rigDir, opts = {}) {
           message:
             `Sclera part "${partId}" has ${pinholeCount} enclosed interior transparent pixel(s) ` +
             `(alpha < ${cfg.scleraAlphaThreshold}) that can punch holes through clipBy iris/highlight layers`,
+          remediation:
+            `Regenerate "${partId}" via NB3 so the sclera interior stays opaque with no pinholes (alpha >= ${cfg.scleraAlphaThreshold}): ` +
+            `uv run scripts/nb3-batch-split/batch_split.py <master> --out <dir> --part ${partId} ` +
+            '--prompt "Complete solid opaque sclera with no interior holes; match original shading."',
           details: { pinholeCount, threshold: cfg.scleraAlphaThreshold },
         });
       }
@@ -565,6 +569,8 @@ export function auditRigDirectory(rigDir, opts = {}) {
       const overlap = measureGridOverlap(a.proj, b.proj);
       if (!overlap) continue;
       if (overlap.overlapRatio >= cfg.overlapWarn && overlap.meanRgbDiff < cfg.rgbDiffMax) {
+        const lower = (Number(a.part.zIndex) || 0) <= (Number(b.part.zIndex) || 0) ? a.part.id : b.part.id;
+        const upper = lower === a.part.id ? b.part.id : a.part.id;
         warnings.push({
           code: 'DUPLICATE_OVERLAP_PAIR',
           pair: [a.part.id, b.part.id],
@@ -572,6 +578,10 @@ export function auditRigDirectory(rigDir, opts = {}) {
             `High-overlap similar layer pair "${a.part.id}" <-> "${b.part.id}": ` +
             `${(overlap.overlapRatio * 100).toFixed(1)}% overlap, mean RGB diff ${overlap.meanRgbDiff.toFixed(1)} ` +
             '(possible unseparated duplicate causing ghosting during sway)',
+          remediation:
+            `Regenerate "${lower}" via NB3 with "${upper}" removed (or delete one part if both are the same element): ` +
+            `uv run scripts/nb3-batch-split/batch_split.py <master> --out <dir> --part ${lower} ` +
+            `--prompt "Remove ${upper} completely and paint continuous ${lower} texture underneath."`,
           details: {
             overlapRatio: Number(overlap.overlapRatio.toFixed(4)),
             meanRgbDiff: Number(overlap.meanRgbDiff.toFixed(2)),

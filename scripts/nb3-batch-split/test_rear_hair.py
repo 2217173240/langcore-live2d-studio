@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PACK = ROOT / 'public/characters/ai-gpt'
 
 
+@unittest.skipUnless((PACK / 'rig.json').is_file(), 'requires bundled ai-gpt pack (omitted in single-pack source archive)')
 class RearHairTests(unittest.TestCase):
     def test_registered_sheets(self):
         rig = json.loads((PACK/'rig.json').read_text(encoding='utf-8'))
