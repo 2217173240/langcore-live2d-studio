@@ -80,13 +80,27 @@ export function isAllowedObsOrigin(origin: string | undefined, allowLan = false)
   }
 }
 
+// HTTP/2 normally supplies only :authority. Never choose between conflicting headers.
+function resolveObsAuthority(headers: IncomingMessage['headers'] | undefined): string | null {
+  if (!headers) return null;
+  const host =
+    Array.isArray(headers.host) && headers.host.length === 1 ? headers.host[0] : headers.host;
+  const authority = headers[':authority'];
+  if (authority !== undefined && host !== undefined && authority !== host) return null;
+  const value = authority ?? host;
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed && !/[\s/\\@?#]/.test(trimmed) ? trimmed : null;
+}
+
 export function isAuthorizedObsRequest(
   req: Pick<IncomingMessage, 'headers' | 'socket'>,
   allowLan = false
 ): boolean {
   if (allowLan) return true;
   if (!isLoopbackAddress(req.socket?.remoteAddress)) return false;
-  if (!isLocalHostHeader(req.headers.host)) return false;
+  const authority = resolveObsAuthority(req.headers);
+  if (!authority || !isLocalHostHeader(authority)) return false;
   const originHeader = Array.isArray(req.headers.origin)
     ? req.headers.origin[0]
     : req.headers.origin;
