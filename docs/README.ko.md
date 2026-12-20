@@ -205,15 +205,15 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
   <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./workshop/bv1gnczzsenb.jpg" alt="제작 과정 · 叫她小仙女以冬" width="33.38%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./workshop/bv19ucezeecp.jpg" alt="다페이위 · 银河系第三旋臂交通委" width="30.46%" /></a>
-  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./workshop/bv1jechzqejp.jpg" alt="쌍둥이자리 · Viderkiher1124" width="30.46%" /></a>
-  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./workshop/molinzzj-sunconure.jpg" alt="썬코뉴어 2K · @Molinzzj" width="33.09%" /></a>
+  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./workshop/bv19ucezeecp.jpg" alt="다페이위 · 银河系第三旋臂交通委" width="23.00%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./workshop/bv1jechzqejp.jpg" alt="쌍둥이자리 · Viderkiher1124" width="23.00%" /></a>
+  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./workshop/molinzzj-sunconure.jpg" alt="썬코뉴어 2K · @Molinzzj" width="24.99%" /></a>
+  <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./workshop/bv193cpzleaz.jpg" alt="시온 Sion · 刀鸽" width="23.00%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./workshop/bv193cpzleaz.jpg" alt="시온 Sion · 刀鸽" width="25.43%" /></a>
-  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./workshop/bv1z7chzpee9.jpg" alt="별달 마녀 · 梦凛Estrella" width="25.43%" /></a>
-  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./workshop/bv1hmcjzdeyg.jpg" alt="다페이위 WebGL2 · 奶茶味的香草" width="25.43%" /></a>
-  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./workshop/rascal8023.jpg" alt="세이라 360° · @rascal8023" width="17.72%" /></a>
+  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./workshop/bv1z7chzpee9.jpg" alt="별달 마녀 · 梦凛Estrella" width="34.85%" /></a>
+  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./workshop/bv1hmcjzdeyg.jpg" alt="다페이위 WebGL2 · 奶茶味的香草" width="34.85%" /></a>
+  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./workshop/rascal8023.jpg" alt="세이라 360° · @rascal8023" width="24.29%" /></a>
 </p>
 <p align="center">
   <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./workshop/yukidaruma05329.jpg" alt="용뿔 수녀 · @yukidaruma05329" width="20.89%" /></a>
@@ -228,15 +228,15 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
   <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./workshop/bv1nzcxzrex7.jpg" alt="미키 하키미 · Gemini 웹 · 狸猫戴礼帽" width="23.50%" /></a>
 </p>
 <p align="center">
-  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./workshop/liuzi226308-ai.jpg" alt="4캐릭터 팩 · @liuzi226308-ai" width="46.08%" /></a>
-  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./workshop/saki-wireframe.jpg" alt="아야세 사키 · 48개 레이어 제작기 · @zhuiyingzi" width="29.31%" /></a>
-  <a href="https://t.bilibili.com/1280860815074787381"><img src="./workshop/marisa1130-elysia.jpg" alt="엘리시아 · 레이어 42개 · marisa1130" width="18.62%" /></a>
+  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./workshop/liuzi226308-ai.jpg" alt="4캐릭터 팩 · @liuzi226308-ai" width="39.20%" /></a>
+  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./workshop/saki-wireframe.jpg" alt="아야세 사키 · 48개 레이어 제작기 · @zhuiyingzi" width="24.93%" /></a>
+  <a href="https://t.bilibili.com/1280860815074787381"><img src="./workshop/marisa1130-elysia.jpg" alt="엘리시아 · 레이어 42개 · marisa1130" width="15.84%" /></a>
+  <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./workshop/sutiessss-whale.jpg" alt="아기 고래 · 파츠 50개 · @SUTIESSSS" width="14.03%" /></a>
 </p>
 <p align="center">
-  <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./workshop/sutiessss-whale.jpg" alt="아기 고래 · 파츠 50개 · @SUTIESSSS" width="19.69%" /></a>
-  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./workshop/saki-beach.jpg" alt="아야세 사키 · 한여름 해변 시연 · 小坠的小龙娘" width="35.01%" /></a>
-  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./workshop/kana2581-kisaki.jpg" alt="키사키 · 교복 (33개 레이어) · @Kana2581" width="20.12%" /></a>
-  <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./workshop/shuangxian.jpg" alt="霜弦 · 은발의 여검사 (59개 레이어) · 流年 (@zhangsan-feng)" width="19.18%" /></a>
+  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./workshop/saki-beach.jpg" alt="아야세 사키 · 한여름 해변 시연 · 小坠的小龙娘" width="44.28%" /></a>
+  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./workshop/kana2581-kisaki.jpg" alt="키사키 · 교복 (33개 레이어) · @Kana2581" width="25.46%" /></a>
+  <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./workshop/shuangxian.jpg" alt="霜弦 · 은발의 여검사 (59개 레이어) · 流年 (@zhangsan-feng)" width="24.26%" /></a>
 </p>
 <p align="center">
   <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./workshop/bv1mpcyz8ez3.jpg" alt="四时小路 · Live2D 테스트 · Solar1SS" width="29.83%" /></a>
@@ -251,19 +251,25 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
   <a href="https://github.com/vivianhaydon/lily-live2d"><img src="./workshop/vivianhaydon-lily.png" alt="릴리 · 코기 바텐더 (38개 레이어) · @vivianhaydon" width="11.85%" /></a>
 </p>
 <p align="center">
-  <a href="https://github.com/2217173240/nso-duo-live2d"><img src="./workshop/2217173240-nso-duo.jpg" alt="초텐짱 &amp; 아메 · 이중 형태 (111 / 103개 레이어) · @2217173240" width="27.48%" /></a>
-  <a href="https://www.bilibili.com/video/BV1fWUFziEGz/"><img src="./workshop/bv1fwufziegz.jpg" alt="별빛 차의 첫 꿈 · 미소노 미카 · -聖園ミカOfficial-" width="29.31%" /></a>
-  <a href="https://www.bilibili.com/video/BV12oUPz8Eqv/"><img src="./workshop/bv12oupz8eqv.jpg" alt="징징 · SD 고래 메이드 (48개 레이어) · Hidcote" width="37.22%" /></a>
+  <a href="https://github.com/2217173240/nso-duo-live2d"><img src="./workshop/2217173240-nso-duo.jpg" alt="초텐짱 &amp; 아메 · 이중 형태 (111 / 103개 레이어) · @2217173240" width="20.24%" /></a>
+  <a href="https://www.bilibili.com/video/BV1fWUFziEGz/"><img src="./workshop/bv1fwufziegz.jpg" alt="별빛 차의 첫 꿈 · 미소노 미카 · -聖園ミカOfficial-" width="21.59%" /></a>
+  <a href="https://www.bilibili.com/video/BV12oUPz8Eqv/"><img src="./workshop/bv12oupz8eqv.jpg" alt="징징 · SD 고래 메이드 (48개 레이어) · Hidcote" width="27.42%" /></a>
+  <a href="https://www.bilibili.com/video/BV1obUezcEGp/"><img src="./workshop/bv1obuezcegp.jpg" alt="쉬운 Live2D 모델 제작 · GPT 용 소녀 · AlwaysAhhhhh" width="24.75%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1obUezcEGp/"><img src="./workshop/bv1obuezcegp.jpg" alt="쉬운 Live2D 모델 제작 · GPT 용 소녀 · AlwaysAhhhhh" width="24.05%" /></a>
-  <a href="https://www.bilibili.com/video/BV1QvUazEEE3/"><img src="./workshop/bv1qvuazeee3.jpg" alt="관련 참고 · Gemini 모델 쇼케이스 · 会飞的萌新6" width="23.32%" /></a>
-  <a href="https://www.bilibili.com/video/BV1CeUHzuER3/"><img src="./workshop/bv1ceuhzuer3.jpg" alt="Femme Soule · Live2D 모델 소개 · 蔡蔡泥豪菜" width="23.32%" /></a>
-  <a href="https://www.bilibili.com/video/BV1KCUEziEAi/"><img src="./workshop/bv1kcuezieai.jpg" alt="관련 시연 · “그런데 움직이지 않잖아!” · 麻雀旅馆营业中" width="23.32%" /></a>
+  <a href="https://www.bilibili.com/video/BV1QvUazEEE3/"><img src="./workshop/bv1qvuazeee3.jpg" alt="관련 참고 · Gemini 모델 쇼케이스 · 会飞的萌新6" width="31.33%" /></a>
+  <a href="https://www.bilibili.com/video/BV1CeUHzuER3/"><img src="./workshop/bv1ceuhzuer3.jpg" alt="Femme Soule · Live2D 모델 소개 · 蔡蔡泥豪菜" width="31.33%" /></a>
+  <a href="https://www.bilibili.com/video/BV1KCUEziEAi/"><img src="./workshop/bv1kcuezieai.jpg" alt="관련 시연 · “그런데 움직이지 않잖아!” · 麻雀旅馆营业中" width="31.33%" /></a>
+</p>
+<p align="center">
+  <a href="https://github.com/DarkTama/mahiro-live2d-pkg"><img src="./workshop/darktama-mahiro.jpg" alt="마히로 · 35개 파츠 캐릭터 팩 · @DarkTama" width="18.65%" /></a>
+  <a href="https://github.com/zhouyu-source/Hakimi-live2d"><img src="./workshop/zhouyu-hakimi.jpg" alt="하키미 · Gemini 의인화 · @zhouyu-source" width="18.65%" /></a>
+  <a href="https://github.com/Sonata1015/aigirls-live2d-usmodels"><img src="./workshop/sonata1015-us.jpg" alt="AI 소녀 · GPT, Claude, Gemini, Grok · @Sonata1015" width="25.20%" /></a>
+  <a href="https://github.com/Sonata1015/aigirls-live2d-cnmodels"><img src="./workshop/sonata1015-cn.jpg" alt="AI 소녀 · DeepSeek, GLM, Kimi, MiniMax, Qwen · @Sonata1015" width="31.50%" /></a>
 </p>
 
 <details>
-<summary>작품과 제작자 (41)</summary>
+<summary>작품과 제작자 (45)</summary>
 
 <ol>
   <li><a href="https://x.com/YoloEster114/status/2130903344223048012">탕나이와</a> · @YoloEster114</li>
@@ -307,6 +313,10 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
   <li><a href="https://www.bilibili.com/video/BV1QvUazEEE3/">관련 참고 · Gemini 모델 쇼케이스</a> · 会飞的萌新6</li>
   <li><a href="https://www.bilibili.com/video/BV1CeUHzuER3/">Femme Soule · Live2D 모델 소개</a> · 蔡蔡泥豪菜</li>
   <li><a href="https://www.bilibili.com/video/BV1KCUEziEAi/">관련 시연 · “그런데 움직이지 않잖아!”</a> · 麻雀旅馆营业中</li>
+  <li><a href="https://github.com/DarkTama/mahiro-live2d-pkg">마히로 · 35개 파츠 캐릭터 팩</a> · @DarkTama</li>
+  <li><a href="https://github.com/zhouyu-source/Hakimi-live2d">하키미 · Gemini 의인화</a> · @zhouyu-source</li>
+  <li><a href="https://github.com/Sonata1015/aigirls-live2d-usmodels">AI 소녀 · GPT, Claude, Gemini, Grok</a> · @Sonata1015</li>
+  <li><a href="https://github.com/Sonata1015/aigirls-live2d-cnmodels">AI 소녀 · DeepSeek, GLM, Kimi, MiniMax, Qwen</a> · @Sonata1015</li>
 </ol>
 </details>
 <!-- WORKSHOP_GRID_END -->
