@@ -58,7 +58,6 @@ import {
   createDefaultRenderOptions,
   fillHoloCardRenderOptions,
   stepAgentDriverInto,
-  stepAudioLipSyncInto,
   stepCursorGazeInto,
   stepExpressionTarget,
   stepMobileSheetRenderOptions,
@@ -68,6 +67,12 @@ import {
   type StudioUiSyncAction,
   type StudioUiSyncState,
 } from './renderLoopCore';
+import {
+  createMicLipEnvelopeState,
+  resetMicLipEnvelopeState,
+  stepMicLipSpeed,
+  type MicLipEnvelopeState,
+} from '../engine/micLipEnvelope';
 import { useStudioRenderLoop } from './useStudioRenderLoop';
 
 export interface MockTrackingState {
@@ -172,6 +177,7 @@ interface MainStageScratch {
   readonly uiSyncState: StudioUiSyncState;
   readonly uiSyncAction: StudioUiSyncAction;
   readonly webcamFramePacer: WebcamFramePacer;
+  readonly micLipState: MicLipEnvelopeState;
 }
 
 const UNINIT = Symbol('uninitialized');
@@ -206,6 +212,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       uiSyncState: { accum: 0, lastDetected: false, hadLiveTelemetry: false },
       uiSyncAction: { syncLiveParams: false, telemetryAction: 'none' },
       webcamFramePacer: createWebcamFramePacer(),
+      micLipState: createMicLipEnvelopeState(),
     };
   }
   const stageScratch = scratchRef.current;
@@ -560,15 +567,17 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       }
 
       if (audioActiveRef.current) {
-        stepAudioLipSyncInto(
+        stepMicLipSpeed(
           working,
           audioRef.current,
-          sharedScratch.audioLipFrame,
-          sharedScratch.audioLipOptions,
+          stageScratch.micLipState,
           dt,
           trackingConfigRef.current.smoothing,
-          trackingConfigRef.current.mouthSensitivity
+          trackingConfigRef.current.mouthSensitivity,
+          trackingConfigRef.current.micLipSpeed
         );
+      } else {
+        resetMicLipEnvelopeState(stageScratch.micLipState);
       }
 
       const isPetOpen = petOpenRef.current;
