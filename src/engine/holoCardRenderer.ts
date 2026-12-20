@@ -436,6 +436,7 @@ export class HoloCardWebGLRenderer {
     }
     this.artW = 1;
     this.artH = 1;
+    this.hasCustomStructure = false;
     this.lastStaticChar = null;
     this.contextLost = false;
     this.onContextRestored?.();
@@ -581,6 +582,7 @@ export class HoloCardWebGLRenderer {
   }
 
   public setCardAspect(aspect: number): void {
+    if (this.disposed) return;
     const clamped = Math.max(0.75, Math.min(2.0, aspect));
     if (Math.abs(clamped - this.cardAspect) < 0.01) return;
     this.cardAspect = clamped;

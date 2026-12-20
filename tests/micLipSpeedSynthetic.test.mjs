@@ -9,6 +9,7 @@ import {
   mergeTrackingConfig,
 } from '../src/types/live2d.ts';
 import {
+  DEFAULT_MIC_LIP_SPEED,
   createMicLipEnvelopeState,
   resetMicLipEnvelopeState,
   stepMicLipSpeed,
@@ -113,6 +114,11 @@ test('stepMicLipSpeed delegates directly to native getMouthStateInto when provid
   assert.equal(state.smoothVol, 0);
   assert.equal(state.envVol, 0);
   assert.equal(state.holdTimer, 0);
+
+  // Non-finite lipSpeed falls back to DEFAULT_MIC_LIP_SPEED (0.75), not 1.0
+  stepMicLipSpeed(working, audio, state, 1 / 60, 0.35, 1.15, Number.NaN);
+  assert.equal(calls[calls.length - 1].lipSpeed, DEFAULT_MIC_LIP_SPEED);
+  assert.deepEqual(runSyntheticSpeech(60, Number.NaN), runSyntheticSpeech(60, DEFAULT_MIC_LIP_SPEED));
 });
 
 test('micLipSpeed UI label is defined across all 5 locales', () => {

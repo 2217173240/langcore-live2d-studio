@@ -81,7 +81,7 @@ export function stepMicLipSpeed(
   const dt = clamp(dtSec, 0.001, 0.08);
   const sm = clamp(smoothing, 0.05, 0.85);
   const sens = clamp(sensitivity, 0.35, 2.0);
-  const speed = clampMicLipSpeed(lipSpeed, 1.0);
+  const speed = clampMicLipSpeed(lipSpeed);
 
   if (typeof audio.getMouthStateInto === 'function') {
     const opts = state.optionsScratch;

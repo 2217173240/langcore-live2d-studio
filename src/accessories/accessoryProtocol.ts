@@ -1,25 +1,12 @@
 /**
- * Community accessory library — wire protocol shared by the studio UI and the server core.
- * Pure data and validation only, so both sides (and the unit tests) agree on every limit.
+ * Accessory protocol — shared pure data types and validation helpers.
  */
 
-export const ACCESSORY_API_PREFIX = '/api/accessories';
-
 export const ACCESSORY_LIMITS = {
-  /** Hard cap per image; the studio downsizes before uploading. */
-  maxImageBytes: 300_000,
   /** Longest side in pixels. */
   maxDimension: 512,
   minDimension: 8,
   maxNameLength: 24,
-  /** Library-wide cap so a single Durable Object stays far below its storage limit. */
-  maxItems: 2_000,
-  uploadsPerClientPerDay: 10,
-  reportsPerClientPerDay: 20,
-  likesPerClientPerDay: 200,
-  /** Distinct reporters needed before an item disappears from the public list. */
-  reportsToHide: 3,
-  pageSize: 48,
 } as const;
 
 export type AccessoryAnchor = 'head' | 'body' | 'float';
@@ -53,23 +40,6 @@ export interface AccessoryItem {
   bytes: number;
   createdAt: number;
   likes: number;
-}
-
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-
-/** Reads width/height from a PNG's IHDR chunk; null when the bytes are not a PNG. */
-export function readPngSize(bytes: Uint8Array): { width: number; height: number } | null {
-  if (bytes.length < 33) return null;
-  for (let i = 0; i < PNG_SIGNATURE.length; i++) {
-    if (bytes[i] !== PNG_SIGNATURE[i]) return null;
-  }
-  // First chunk must be IHDR: length(4) "IHDR"(4) width(4) height(4)
-  if (bytes[12] !== 0x49 || bytes[13] !== 0x48 || bytes[14] !== 0x44 || bytes[15] !== 0x52) return null;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const width = view.getUint32(16);
-  const height = view.getUint32(20);
-  if (width === 0 || height === 0) return null;
-  return { width, height };
 }
 
 /** Control, zero-width, bidi-override and markup characters that must never reach a public name. */

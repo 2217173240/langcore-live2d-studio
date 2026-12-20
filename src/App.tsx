@@ -78,6 +78,7 @@ import {
 } from './bridge/miniStagePip';
 import { Live2DPhysicsEngine, Live2DWebGLRenderer } from 'banana-live2d-player';
 import { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
+import { normalizeCursorTarget } from './engine/cursorGaze';
 import { createLiveParamStore } from './engine/liveParamStore';
 import {
   DeviceGyroTracker,
@@ -109,7 +110,11 @@ const LazyHoloCardStage = lazy(() =>
 const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
 import { useStudioMusic } from './hooks/useStudioMusic';
 import { useMainStageRenderLoop, type MockTrackingState } from './hooks/useMainStageRenderLoop';
-import type { ActivePluginMotionState } from './hooks/renderLoopCore';
+import {
+  createLandmarksOverlayDrawState,
+  shouldRedrawLandmarksOverlay,
+  type ActivePluginMotionState,
+} from './hooks/renderLoopCore';
 import { validateMedia } from './hooks/validateMedia';
 import { resolveFaceTrackingActive } from './engine/musicBeatGroove';
 import { MusicPlayerBar } from './components/MusicPlayerBar';
@@ -158,7 +163,13 @@ import {
   findMd3Backdrop,
   parseMd3BackdropParam,
 } from './stage/md3Backdrops';
-import { isHomeView, stageHome } from './stage/stageLayout';
+import {
+  clampStudioPan as clampPan,
+  clampStudioZoom as clampZoom,
+  isHomeView,
+  sanitizeRenderView,
+  stageHome,
+} from './stage/stageLayout';
 import {
   canAcceptStageInteractiveCommand,
   canCommitEnterHoloCard,
@@ -224,6 +235,7 @@ import {
   resolveAccessoryRepoAfterUnload,
 } from './bridge/shareUrl';
 import type { PetBridgeMessage, PetCommandAction, PetRuntimeStatus, PetSyncState } from './types/petBridge';
+import { discoverBridges, type BridgeAvailability } from './bridge/bridgeDiscovery';
 import {
   ObsBridgeSocket,
   clearObsReceivedAccessoryCache,
@@ -346,19 +358,6 @@ function homeView(guests = 0, rig?: RigManifest | null) {
   return stageHome(window.innerWidth, window.innerHeight, guests, rig);
 }
 
-function isLocalBridgeHost(): boolean {
-  if (typeof window === 'undefined') return false;
-  const host = window.location.hostname;
-  return (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host === '::1' ||
-    host.startsWith('192.168.') ||
-    host.startsWith('10.') ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
-  );
-}
-
 function clonePartStates(
   src: Record<string, { visible: boolean; opacity: number }>
 ): Record<string, { visible: boolean; opacity: number }> {
@@ -369,26 +368,7 @@ function clonePartStates(
   return out;
 }
 
-const MIN_ZOOM = 0.3;
-// No practical ceiling: 50x is only a guard against runaway wheel input and float precision loss.
-const MAX_ZOOM = 50;
 const ZOOM_BUTTON_STEP = 1.15;
-
-// Pan lives in clip space while the model spans roughly +-zoom there, so the
-// reachable range has to grow with zoom or the edges (face, feet) can never be
-// dragged to the middle of the stage once zoomed in.
-function panLimitFor(zoom: number): number {
-  return Math.max(0.85, zoom);
-}
-
-function clampPan(value: number, zoom: number): number {
-  const limit = panLimitFor(zoom);
-  return Math.max(-limit, Math.min(limit, value));
-}
-
-function clampZoom(zoom: number): number {
-  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
-}
 
 // Zoom around the stage center: whatever sits in the middle stays there.
 function zoomView<T extends { zoom: number; panX: number; panY: number }>(prev: T, rawZoom: number): T {
@@ -658,6 +638,7 @@ export function App() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayDrawStateRef = useRef(createLandmarksOverlayDrawState());
   const pipWindowRef = useRef<Window | null>(null);
   pipWindowRef.current = pipWindow;
   const miniStageOpen = pipWindow !== null;
@@ -986,20 +967,6 @@ export function App() {
   rigDefaultsRef.current = rigDefaults;
   const rigOpacitiesRef = useRef(rigOpacities);
   rigOpacitiesRef.current = rigOpacities;
-  const effectivePartStates = useMemo(() => {
-    const baseVisibility = extractBaseVisibility(partStates);
-    const activeExpr = resolveExpressionPreset(activeExpressionId, activePack);
-    const effectiveVisibility = resolveEffectivePartVisibility({
-      rigDefaults,
-      baseVisibility,
-      expressionVisibility: activeExpr?.partVisibility,
-      exprPartOverrides,
-      props: activePack.props,
-    });
-    return composePartStates(partStates, effectiveVisibility, rigOpacities);
-  }, [activeExpressionId, activePack, exprPartOverrides, partStates, rigDefaults, rigOpacities]);
-  const effectivePartStatesRef = useRef(effectivePartStates);
-  effectivePartStatesRef.current = effectivePartStates;
   const computeEffectiveVisibility = useCallback(
     (
       baseMap: Readonly<PartStateMap>,
@@ -1020,15 +987,21 @@ export function App() {
     },
     []
   );
+  const effectivePartStates = useMemo(
+    () =>
+      composePartStates(
+        partStates,
+        computeEffectiveVisibility(partStates, activeExpressionId, activePack, rigDefaults, exprPartOverrides),
+        rigOpacities
+      ),
+    [activeExpressionId, activePack, computeEffectiveVisibility, exprPartOverrides, partStates, rigDefaults, rigOpacities]
+  );
+  const effectivePartStatesRef = useRef(effectivePartStates);
+  effectivePartStatesRef.current = effectivePartStates;
   const outfitAccessoryIds = useMemo(
     () => (manifest ? resolveOutfitAccessoryIds(manifest, activePack.props.map((p) => p.id)) : []),
     [activePack.props, manifest]
   );
-  const effectiveTrackingSource = resolveEffectiveTrackingSource({
-    trackingSource,
-    isMobile,
-    isObsMode,
-  });
   const webcamActive = resolveWebcamUiActive({
     petOpen: petStatus.open,
     petWebcamActive: petStatus.webcamActive,
@@ -1037,13 +1010,14 @@ export function App() {
   });
 
   const showToast = useCallback((message: string, opts?: { canUndo?: boolean }) => {
+    if (isObsMode) return;
     window.clearTimeout(toastTimerRef.current);
     const id = ++toastIdRef.current;
     setToast({ id, message, canUndo: opts?.canUndo });
     toastTimerRef.current = window.setTimeout(() => {
       setToast((cur) => (cur?.id === id ? null : cur));
     }, opts?.canUndo || message.length > 30 ? 4800 : 2600);
-  }, []);
+  }, [isObsMode]);
 
   const {
     bgmRef,
@@ -1195,7 +1169,7 @@ export function App() {
         nextOverrides
       ),
     });
-  }, [computeEffectiveVisibility, liveParamStoreRef, manualParamsRef, physicsRef, pushSharedControl]);
+  }, [computeEffectiveVisibility, liveParamStoreRef, manualParamsRef, pushSharedControl, resetStagePhysics]);
 
   const handleUndo = useCallback(() => {
     const prev = undoStackRef.current.pop();
@@ -1987,12 +1961,14 @@ export function App() {
         trackingConfigRef.current = nextMockCfg;
         setTrackingConfig(nextMockCfg);
       },
-      setRenderView: (zoom: number, panX = 0, panY = -0.06) => {
-        setRenderOptions((p) => ({ ...p, zoom, panX, panY }));
+      // Clip-space offsets move the model. Positive panY moves it up.
+      setRenderView: (zoom: number, panX?: number, panY?: number) => {
+        setRenderOptions((p) => ({ ...p, ...sanitizeRenderView(p, zoom, panX, panY) }));
       },
+      // Normalized coordinates in [-1, 1], with the origin at the center.
       setCursorTarget: (x: number, y: number) => {
         pointerClientRef.current.active = false;
-        cursorTargetRef.current = { x, y };
+        cursorTargetRef.current = normalizeCursorTarget(x, y);
       },
       getMusicStats: () => ({
         ...beatGrooveRef.current.getAnalysisStats(),
@@ -2014,9 +1990,24 @@ export function App() {
   const drawLandmarksOverlay = useCallback(
     (landmarks: Array<{ x: number; y: number; z: number }>, privacyMode: boolean) => {
       const cv = overlayCanvasRef.current;
-      if (!cv) return;
+      if (!cv) {
+        overlayDrawStateRef.current.canvas = null;
+        return;
+      }
       const ctx = cv.getContext('2d');
       if (!ctx) return;
+      if (
+        !shouldRedrawLandmarksOverlay(
+          overlayDrawStateRef.current,
+          cv,
+          cv.width,
+          cv.height,
+          landmarks,
+          privacyMode
+        )
+      ) {
+        return;
+      }
       ctx.clearRect(0, 0, cv.width, cv.height);
       if (!landmarks.length) return;
 
@@ -2344,14 +2335,19 @@ export function App() {
     const flag = import.meta.env.VITE_LOCAL_AVATARS;
     if (flag !== '1' && flag !== 'true') return;
     let cancelled = false;
+    const controller = new AbortController();
     void import('./packages/localAvatarsFolder')
-      .then(({ loadLocalAvatarPacks }) =>
-        loadLocalAvatarPacks({
+      .then(({ loadLocalAvatarPacks }) => {
+        if (cancelled) return null;
+        return loadLocalAvatarPacks({
           indexUrl: new URL('avatars/index.json', document.baseURI).href,
           reservedIds: new Set(getAllCharacterPacks().map((p) => p.id)),
-        })
-      )
-      .then(({ packs, failures }) => {
+          signal: controller.signal,
+        });
+      })
+      .then((result) => {
+        if (!result) return;
+        const { packs, failures } = result;
         if (cancelled) {
           for (const pack of packs) pack.localSource?.revoke();
           return;
@@ -2366,9 +2362,13 @@ export function App() {
           showToast(EXTENSION_HUB_COPY[localeRef.current].localAvatarsFailedToast(names));
         }
       })
-      .catch((err: unknown) => console.warn('[avatars] loader unavailable', err));
+      .catch((err: unknown) => {
+        if (cancelled || controller.signal.aborted) return;
+        console.warn('[avatars] loader unavailable', err);
+      });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [showToast]);
 
@@ -3482,10 +3482,17 @@ export function App() {
     void copyStudioLink(obsUrl, t.copyObsUrl, t.toastObsUrlCopied);
   }, [copyStudioLink, t.copyObsUrl, t.toastObsUrlCopied, activePack.id, activeCharacterRepoSpec]);
 
-  // Probe & subscribe to the local Vite iPhone UDP -> SSE bridge (gracefully skipped on static hosts)
-  const shouldProbeBridge = isObsMode || effectiveTrackingSource === 'iphone' || isLocalBridgeHost();
+  // A static build can be served on the same hostname as Vite dev or preview.
+  const [bridges, setBridges] = useState<BridgeAvailability | null>(null);
+  useEffect(() => discoverBridges(setBridges), []);
+
+  // Probe & subscribe to the iPhone UDP -> SSE bridge advertised by Vite.
   useEffect(() => {
-    if (!shouldProbeBridge) return;
+    if (bridges?.iphone === undefined) return;
+    if (!bridges.iphone) {
+      setIphoneBridgeAvailable(false);
+      return;
+    }
     let cancelled = false;
     let prevIphoneReceiving = false;
     const tracker = iphoneTrackerRef.current;
@@ -3628,7 +3635,7 @@ export function App() {
       cancelled = true;
       tracker.unsubscribe();
     };
-  }, [iphoneTrackerRef, isObsMode, pushSharedControl, shouldProbeBridge, trackerRef]);
+  }, [bridges?.iphone, iphoneTrackerRef, isObsMode, trackerRef]);
 
   const shownCharacterIdRef = useRef(shownCharacterId);
   shownCharacterIdRef.current = shownCharacterId;
@@ -3823,16 +3830,13 @@ export function App() {
 
   // Probe & connect to the local Vite OBS live mirror WebSocket bridge (skipped silently on static hosts)
   useEffect(() => {
+    if (bridges?.obs === undefined) return;
+    const advertised = bridges.obs;
     let cancelled = false;
     let sock: ObsBridgeSocket | null = null;
 
     async function initObsBridge() {
-      if (!isLocalBridgeHost()) {
-        setObsBridgeStatus(UNAVAILABLE_OBS_STATUS);
-        setObsBridgeChecked(true);
-        return;
-      }
-      const status = await probeObsBridge();
+      const status = advertised ? await probeObsBridge() : null;
       if (cancelled) return;
       if (!status) {
         setObsBridgeStatus(UNAVAILABLE_OBS_STATUS);
@@ -3931,7 +3935,7 @@ export function App() {
         clearObsSentAccessoryCache();
       }
     };
-  }, [clearCamera, isObsMode, trackerRef]);
+  }, [bridges?.obs, clearCamera, isObsMode, trackerRef]);
 
   // Push discrete Studio stage changes to the local OBS bridge cache/clients
   useEffect(() => {
@@ -4008,10 +4012,9 @@ export function App() {
   // Local dev Agent Driver WebSocket bridge (Issue #54: AI Agent as Live2D Nakanohito).
   // When OBS is actively mirrored by Studio (or still probing the OBS bridge), let Studio be
   // the sole Agent Driver client so speech/audio never double-plays across both pages.
+  const shouldConnectAgent = !isObsMode || (obsBridgeChecked && !obsStudioConnected);
   useEffect(() => {
-    if (isObsMode && (!obsBridgeChecked || obsStudioConnected)) {
-      return;
-    }
+    if (!shouldConnectAgent) return;
     const engine = new AgentDriverEngine({
       role: 'studio',
       getCanvas: () => canvasRef.current,
@@ -4107,7 +4110,7 @@ export function App() {
         agentDriverRef.current = null;
       }
     };
-  }, [computeEffectiveVisibility, isObsMode, liveParamStoreRef, obsBridgeChecked, obsStudioConnected, pushSharedControl]);
+  }, [computeEffectiveVisibility, liveParamStoreRef, pushSharedControl, shouldConnectAgent]);
 
   useEffect(() => {
     const obsMirrorStreaming =
@@ -4681,10 +4684,6 @@ export function App() {
     setAccessoryPanelOpen((v) => !v);
   }, []);
   const handleCloseAccessoryPanel = useCallback(() => setAccessoryPanelOpen(false), []);
-  const handleChangeWornAccessories = useCallback(
-    (updater: (prev: WornAccessory[]) => WornAccessory[]) => setWornAccessories(updater),
-    []
-  );
   const handleGuestLoadError = useCallback((key: string, id: CharacterId) => {
     const pack = findCharacterPack(id);
     const name = pack ? resolvePackCopy(pack, locale).name : id;
@@ -5738,7 +5737,7 @@ export function App() {
             setCastPanelOpen(true);
           }}
           worn={wornAccessories}
-          onChangeWorn={handleChangeWornAccessories}
+          onChangeWorn={setWornAccessories}
           activeMotionKey={activeMotionKey}
           onPlayMotion={(motion: DeclarativeMotionPreset) => {
             activePluginMotionRef.current = {

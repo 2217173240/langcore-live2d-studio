@@ -8,7 +8,7 @@ Combine **Material Design 3** semantic surface/tonal elevation tokens with **App
   - Do **not** add marketing/tech-stack subtitles, pill badges (`Commercial grade · 47 parts`, `VBridger`, `5-layer masked mouth`), or redundant status clutter.
   - Do **not** add decorative colored dots inside expression preset buttons.
 
-## 2. Local MediaPipe ARKit 52 Face Tracking (`src/engine/faceTracker.ts`)
+## 2. Local MediaPipe ARKit 52 Face Tracking (`banana-live2d-player/tracking` — `WebcamFaceTracker`)
 1. **100% Local Assets**: Copy `@mediapipe/tasks-vision` WASM runtime (`vision_wasm_internal.js`, `vision_wasm_internal.wasm`, `vision_wasm_nosimd_internal.*`) and `face_landmarker.task` into `public/mediapipe/`. Point `FilesetResolver.forVisionTasks('./mediapipe')` and `modelAssetPath: './mediapipe/face_landmarker.task'`.
 2. **One-Euro Adaptive Filter**: Filter every ARKit 52 blendshape & Euler head angle (`AngleX`, `AngleY`, `AngleZ`) with a per-channel One-Euro Filter (`minCutoff`, `beta`, `dCutoff`) scaled by the user's smoothing slider — eliminates idle micro-jitter while keeping fast head turns snappy.
 3. **Neutral Calibration**: Support one-tap neutral offset calibration (`calibrationOffset`) so users at any seating angle can zero their neutral pose.
@@ -41,7 +41,7 @@ Design specifically for one-handed thumb reach and full-screen character visibil
 4. **Non-Blocking Bottom Sheet + 6-Tab MD3 Dock**:
    - Dock tabs: `Emotes | Camera | Speak | Params | Layers | Physics` (with green active dot on `Camera` when tracking is running).
    - Sheet: translucent frosted glass, `max-height: 42dvh`, **no dark backdrop dim** (character remains live and touch-interactive above), grab handle supporting **swipe-down to dismiss**, horizontal category filter chips for `Params` and `Layers`.
-5. **Smart Auto-Framing Lift (`sheetAutoOffsetRef` in `App.tsx`)**:
+5. **Smart Auto-Framing Lift (`stageScratch.sheetAutoOffset` in `src/hooks/useMainStageRenderLoop.ts` / `src/hooks/renderLoopCore.ts`)**:
    - When a mobile sheet opens, smoothly interpolate `panY` upward so the face sits centered above the sheet — keep the lift **conservative** (`targetPanYOffset = 0.10` for `expr`/`params`, `0.08` for others, `targetZoomAdd = 0`) so tall head accessories (ahoge, cat ears) never clip behind the top bar!
 6. **Persistent `<video>` PiP Rule**:
    - Keep the `<video>` + landmarks `<canvas>` container **always mounted** in `MobileStudioChrome` so switching sheets never kills the camera stream.

@@ -2,7 +2,7 @@
 
 Usage:
     uv run scripts/nb3-batch-split/batch_split.py <image or folder> <out_dir> [--workers 8] [--only name1,name2] [--exclude word1,word2]
-    python batch_split.py <image> --out <out_dir> --part <id> --prompt "<instruction>" [--box x,y,w,h] [--ref ref.png] [--layer gen.png]
+    uv run scripts/nb3-batch-split/batch_split.py <image> --out <out_dir> --part <id> --prompt "<instruction>" [--box x,y,w,h] [--ref ref.png] [--layer gen.png]
 
 Template (see .agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md). Per image, 4 calls:
     P1 body   (whole image)          -> back hair / body / arms+props / head / headwear
@@ -753,7 +753,7 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
     )
     if status["rear_hair"].get("status") == "repair":
         cmd = (
-            f"python3 scripts/nb3-batch-split/batch_split.py {shlex.quote(str(src_path))} "
+            f"uv run scripts/nb3-batch-split/batch_split.py {shlex.quote(str(src_path))} "
             f"--out {shlex.quote(str(out))} --part back_hair --prompt {shlex.quote(REAR_HAIR_PROMPT)}"
         )
         log(name, f"Rear hair needs repair. Run:\n  {cmd}")
@@ -917,7 +917,7 @@ def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=N
     if norm_id == "back_hair" and status.get("rear_hair", {}).get("status") == "repair":
         check = status["rear_hair"]
         cmd = (
-            f"python3 scripts/nb3-batch-split/batch_split.py {shlex.quote(str(src_path))} "
+            f"uv run scripts/nb3-batch-split/batch_split.py {shlex.quote(str(src_path))} "
             f"--out {shlex.quote(str(out))} --part back_hair --prompt {shlex.quote(REAR_HAIR_PROMPT)}"
         )
         raise ValueError(

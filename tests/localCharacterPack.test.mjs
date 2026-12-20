@@ -296,3 +296,56 @@ test('loadLocalCharacterZip rejects and terminates worker on worker.onmessageerr
     }
   }
 });
+
+test('parseLocalCharacterFiles rejects scheme/control/absolute prefix bypasses and preserves my_parts/ segments', () => {
+  for (const badSrc of [
+    'https://evil.example/parts/tail_base.png',
+    '/abs/parts/tail_base.png',
+    './/parts/tail_base.png',
+    'a\\parts/tail_base.png',
+    'a\u0000/parts/tail_base.png',
+  ]) {
+    const rig = makeMinimalRigJson('bad_src');
+    rig.parts = [{ ...rig.parts[0], src: badSrc }];
+    assert.throws(
+      () =>
+        parseLocalCharacterFiles(
+          [
+            { path: 'pack.json', bytes: utf8(makeMinimalPackJson('bad_src')) },
+            { path: 'rig.json', bytes: utf8(rig) },
+            { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+          ],
+          {
+            sourceId: 'zip:bad-src',
+            label: 'bad-src.zip',
+            createObjectUrl: () => 'blob:bad/0',
+            revokeObjectUrl: () => {},
+          }
+        ),
+      /Unsafe local part path|Absolute path not allowed/,
+      `expected "${badSrc}" to be rejected`
+    );
+  }
+
+  const myPartsRig = makeMinimalRigJson('my_parts_char');
+  myPartsRig.parts = [{ ...myPartsRig.parts[0], src: 'my_parts/tail_base.png' }];
+  let seq = 1;
+  const [pack] = parseLocalCharacterFiles(
+    [
+      { path: 'pack.json', bytes: utf8(makeMinimalPackJson('my_parts_char')) },
+      { path: 'rig.json', bytes: utf8(myPartsRig) },
+      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+      { path: 'my_parts/tail_base.png', bytes: FAKE_PNG },
+    ],
+    {
+      sourceId: 'zip:my-parts',
+      label: 'my-parts.zip',
+      createObjectUrl: () => `blob:my-parts/${seq++}`,
+      revokeObjectUrl: () => {},
+    }
+  );
+  assert.notEqual(
+    pack.localSource.assetUrls.get('my_parts/tail_base.png'),
+    pack.localSource.assetUrls.get('parts/tail_base.png')
+  );
+});
