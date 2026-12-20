@@ -18,6 +18,8 @@ English · [中文](#中文) · [한국어](#한국어) · [日本語](#日本�
 
 Search existing issues before opening a new one.
 
+For the Community Workshop, use screenshots of the running model or frames from the linked video. Verify the creator and inspect the image before publishing. Record the capture time in seconds as `frameSeconds` for Bilibili videos. Do not use promotional artwork or placeholder cards.
+
 ## 2. Issue before PR
 
 1. Open an issue and wait for a maintainer label (`status: confirmed` or a short “go ahead”).
