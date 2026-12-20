@@ -412,6 +412,36 @@ test('parseRenderConfig rejects empty and malformed partial nested blocks at the
   }
 });
 
+test('parseRenderConfig validates and preserves eyeJelly, lashWiggle, and noseProfile', () => {
+  const parsed = parseRenderConfig(
+    {
+      bangsShadow: BASE_SHADOW,
+      eyeJelly: { gain: 2.5 },
+      lashWiggle: 0,
+      noseProfile: false,
+    },
+    'v010.json'
+  );
+  assert.deepEqual(parsed.eyeJelly, { gain: 2.5 });
+  assert.equal(parsed.lashWiggle, 0);
+  assert.equal(parsed.noseProfile, false);
+
+  for (const bad of [
+    { eyeJelly: {} },
+    { eyeJelly: { gain: -0.1 } },
+    { eyeJelly: { gain: 5 } },
+    { lashWiggle: -0.1 },
+    { lashWiggle: 1.5 },
+    { noseProfile: 'no' },
+  ]) {
+    assert.throws(
+      () => parseRenderConfig({ bangsShadow: BASE_SHADOW, ...bad }, 'bad-v010.json'),
+      Error,
+      `expected malformed ${JSON.stringify(bad)} to throw`
+    );
+  }
+});
+
 test('bundled and GitHub pack loaders produce identical render configs for all present packs', () => {
   const charsDir = path.resolve('src/characters');
   const packDirs = readdirSync(charsDir, { withFileTypes: true }).filter((d) => d.isDirectory());
