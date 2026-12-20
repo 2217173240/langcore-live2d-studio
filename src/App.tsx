@@ -76,6 +76,11 @@ import {
 import { Live2DPhysicsEngine, Live2DWebGLRenderer } from 'banana-live2d-player';
 import { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
 import {
+  createMicLipEnvelopeState,
+  resetMicLipEnvelopeState,
+  stepMicLipSpeed,
+} from './engine/micLipEnvelope';
+import {
   DeviceGyroTracker,
   IPhoneVtsTracker,
   WebcamFaceTracker,
@@ -875,6 +880,7 @@ export function App() {
   const lastAppliedCalibrateSeqRef = useRef<number>(0);
   const cameraStartRef = useRef<Promise<void> | null>(null);
   const audioRef = useLazyRef(() => new AudioLipSyncAnalyzer());
+  const micLipStateRef = useLazyRef(() => createMicLipEnvelopeState());
   const petSocketRef = useRef<PetBridgeSocket | null>(null);
   const obsSocketRef = useRef<ObsBridgeSocket | null>(null);
   const obsCountRef = useRef<number>(0);
@@ -1160,8 +1166,9 @@ export function App() {
   const restorePrivacyMode = useCallback(() => {
     setPrivacyConfirmOpen(false);
     const cur = trackingConfigRef.current;
-    const next = restorePrivacyModeConfig(cur);
-    if (next === cur) return;
+    const restored = restorePrivacyModeConfig(cur);
+    if (restored === cur) return;
+    const next = mergeTrackingConfig(cur, restored);
     trackingConfigRef.current = next;
     setTrackingConfig(next);
     pushSharedControl({ trackingConfig: next });
@@ -2409,10 +2416,17 @@ export function App() {
       }
 
       if (audioActiveRef.current) {
-        const lip = Math.min(1, audioRef.current.getMouthOpen() * trackingConfigRef.current.mouthSensitivity);
-        if (lip > 0.001) {
-          working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, lip);
-        }
+        stepMicLipSpeed(
+          working,
+          audioRef.current,
+          micLipStateRef.current,
+          dt,
+          trackingConfigRef.current.smoothing,
+          trackingConfigRef.current.mouthSensitivity,
+          trackingConfigRef.current.micLipSpeed
+        );
+      } else {
+        resetMicLipEnvelopeState(micLipStateRef.current);
       }
 
       const isPetOpen = petOpenRef.current;
@@ -3633,7 +3647,12 @@ export function App() {
         webcamEnabled: hadWebcam,
         audioLipSyncEnabled: hadAudio,
         ...(hadWebcam
-          ? { trackingConfig: restorePrivacyModeConfig(trackingConfigRef.current) }
+          ? {
+              trackingConfig: mergeTrackingConfig(
+                trackingConfigRef.current,
+                restorePrivacyModeConfig(trackingConfigRef.current)
+              ),
+            }
           : {}),
       });
       const res = await requestOpenPet(initialState);
