@@ -1,5 +1,11 @@
 import type { ExpressionPreset as PlayerExpressionPreset } from 'banana-live2d-player';
-import type { SharedStudioControl as PlayerSharedStudioControl } from 'banana-live2d-player/tracking';
+import {
+  DEFAULT_FACE_TRACKING_CONFIG as PLAYER_DEFAULT_FACE_TRACKING_CONFIG,
+  mergeTrackingConfig as playerMergeTrackingConfig,
+  type FaceTrackingConfig as PlayerFaceTrackingConfig,
+  type SharedStudioControl as PlayerSharedStudioControl,
+} from 'banana-live2d-player/tracking';
+import { clampMicLipSpeed, DEFAULT_MIC_LIP_SPEED } from '../engine/micLipEnvelope.ts';
 
 export {
   EXPRESSION_PRESETS,
@@ -31,16 +37,37 @@ export {
 } from 'banana-live2d-player';
 
 export {
-  DEFAULT_FACE_TRACKING_CONFIG,
-  createDefaultTrackingConfig,
-  mergeTrackingConfig,
-  type FaceTrackingConfig,
   type IPhoneBridgeStatus,
   type TrackingMode,
   type TrackingSource,
   type TrackingTelemetry,
   type WebcamFpsLimit,
 } from 'banana-live2d-player/tracking';
+
+export interface FaceTrackingConfig extends PlayerFaceTrackingConfig {
+  /** Microphone audio lip-sync transition speed multiplier [0.3..1.5] (default 0.75). */
+  micLipSpeed: number;
+}
+
+export const DEFAULT_FACE_TRACKING_CONFIG: Readonly<FaceTrackingConfig> = Object.freeze({
+  ...PLAYER_DEFAULT_FACE_TRACKING_CONFIG,
+  micLipSpeed: DEFAULT_MIC_LIP_SPEED,
+});
+
+export function mergeTrackingConfig(
+  base: FaceTrackingConfig,
+  patch?: Partial<FaceTrackingConfig> | null
+): FaceTrackingConfig {
+  const merged = playerMergeTrackingConfig(base, patch) as FaceTrackingConfig;
+  const fallback = clampMicLipSpeed(base.micLipSpeed, DEFAULT_MIC_LIP_SPEED);
+  merged.micLipSpeed =
+    patch && 'micLipSpeed' in patch ? clampMicLipSpeed(patch.micLipSpeed, fallback) : fallback;
+  return merged;
+}
+
+export const createDefaultTrackingConfig = (
+  overrides?: Partial<FaceTrackingConfig> | null
+): FaceTrackingConfig => mergeTrackingConfig(DEFAULT_FACE_TRACKING_CONFIG, overrides);
 
 export type { CharacterPack, RigHead9AxisConfig } from '../characters/types.ts';
 

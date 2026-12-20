@@ -919,6 +919,18 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                 )}
 
                 <div className="flex flex-col gap-0.5">
+                  {audioActive && (
+                    <StudioSlider
+                      label={t.micLipSpeed}
+                      value={trackingConfig.micLipSpeed}
+                      min={0.3}
+                      max={1.5}
+                      step={0.05}
+                      defaultValue={0.75}
+                      unit="×"
+                      onChange={(v) => onChangeTrackingConfig({ micLipSpeed: v })}
+                    />
+                  )}
                   <StudioSlider
                     label={t.smoothing}
                     value={trackingConfig.smoothing}
