@@ -3,16 +3,18 @@ import assert from 'node:assert/strict';
 
 import { createDefaultParams } from '../src/types/live2d.ts';
 import {
+  createWebcamFramePacer,
+  shouldPaceWebcamFrame,
+} from 'banana-live2d-player/tracking';
+import {
   applyDemoMotionParams,
   applySandboxParamOverrides,
   applySpeechMouthOverride,
   clampFrameDt,
-  createAudioLipSyncFrame,
   createDefaultRenderOptions,
   createLoopScheduler,
   fillHoloCardRenderOptions,
   stepAgentDriverInto,
-  stepAudioLipSyncInto,
   stepCursorGazeInto,
   stepExpressionTarget,
   stepMobileSheetRenderOptions,
@@ -144,6 +146,44 @@ test('createLoopScheduler tolerates cancelAnimationFrame throwing on torn-down P
   assert.doesNotThrow(() => scheduledCb(516));
 });
 
+test('createLoopScheduler evaluates shouldSkipFrame before advancing lastTime so 30 FPS webcam cap on 120 Hz preserves real dt', () => {
+  const tickMs = 1000 / 120; // 8.3333... ms
+  const mock = makeMockWindow(1000);
+  const pacer = createWebcamFramePacer();
+  const accepted = [];
+
+  const scheduler = createLoopScheduler({
+    targetWindow: mock.win,
+    shouldSkipFrame: (now) => !shouldPaceWebcamFrame(pacer, now, 30),
+    onFrame: (now, dt) => accepted.push({ now, dt }),
+  });
+
+  scheduler.start();
+
+  // Feed 1 second of 120 Hz ticks (120 ticks)
+  let now = 1000;
+  for (let i = 0; i < 120; i++) {
+    now += tickMs;
+    mock.flushNext(now);
+  }
+  scheduler.stop();
+
+  // ~30 frames should be accepted across 1 second
+  assert.ok(
+    accepted.length >= 29 && accepted.length <= 31,
+    `expected ~30 accepted frames, got ${accepted.length}`
+  );
+  // Every steady-state accepted frame (after initial frame 0) must receive ~1/30s (33.33ms),
+  // NOT one monitor tick (~8.33ms).
+  for (let i = 1; i < accepted.length; i++) {
+    const dt = accepted[i].dt;
+    assert.ok(
+      Math.abs(dt - 1 / 30) < 0.002,
+      `frame ${i} received dt=${dt.toFixed(5)}s instead of ~0.03333s`
+    );
+  }
+});
+
 test('stepExpressionTarget exponentially blends targeted keys and snaps once settled', () => {
   const manual = createDefaultParams();
   manual.ParamAngleX = 12;
@@ -229,35 +269,6 @@ test('stepCursorGazeInto updates smoothers in-place and respects eyesOnly', () =
   );
   assert.ok(working.ParamAngleX > 1);
   assert.ok(working.ParamBodyAngleX > 0.5);
-});
-
-test('stepAudioLipSyncInto reuses frame/options buffers and blends mouth params', () => {
-  const working = createDefaultParams();
-  const frameBuf = createAudioLipSyncFrame();
-  const optsBuf = {};
-  let receivedOut = null;
-  let receivedOpts = null;
-
-  const mockAudio = {
-    getMouthStateInto(out, opts) {
-      receivedOut = out;
-      receivedOpts = opts;
-      out.open = 0.65;
-      out.form = 0.3;
-      out.funnel = 0.25;
-      out.pucker = 0.1;
-      out.activity = 0.7;
-      return out;
-    },
-  };
-
-  stepAudioLipSyncInto(working, mockAudio, frameBuf, optsBuf, 0.016, 0.4, 1.25);
-
-  assert.equal(receivedOut, frameBuf);
-  assert.equal(receivedOpts, optsBuf);
-  assert.deepEqual(optsBuf, { dtSec: 0.016, smoothing: 0.4, sensitivity: 1.25 });
-  assert.ok(working.ParamMouthOpenY >= 0.65);
-  assert.ok(working.ParamMouthFunnel >= 0.25);
 });
 
 test('applySpeechMouthOverride writes viseme channels and clears fine mouth params', () => {
@@ -425,7 +436,7 @@ test('stepMobileSheetRenderOptions and fillHoloCardRenderOptions reuse scratch b
   const scratch = createDefaultRenderOptions('studio');
   const baseWithOptionals = {
     ...createDefaultRenderOptions('md3'),
-    wireframeColor: '#ff00aa',
+    timeSec: 12.5,
     backgroundColorId: 'mint',
     backgroundImageUrl: 'blob:bg',
     zoom: 1.2,
@@ -445,7 +456,7 @@ test('stepMobileSheetRenderOptions and fillHoloCardRenderOptions reuse scratch b
   );
   assert.equal(settled, baseWithOptionals);
 
-  // Open sheet fills scratch with smoothed panY offset
+  // Open sheet fills scratch with smoothed panY offset and copies optional fields including timeSec
   const openOpts = stepMobileSheetRenderOptions(
     baseWithOptionals,
     true,
@@ -457,16 +468,17 @@ test('stepMobileSheetRenderOptions and fillHoloCardRenderOptions reuse scratch b
   assert.equal(openOpts, scratch);
   assert.ok(openOpts.panY > baseWithOptionals.panY);
   assert.equal(openOpts.backgroundColorId, 'mint');
+  assert.equal(openOpts.timeSec, 12.5);
 
   // Next frame with omitted optional fields clears stale values on scratch
   const plainBase = createDefaultRenderOptions('dark');
   const openPlain = stepMobileSheetRenderOptions(plainBase, true, 0.1, sheetOffset, 0.05, scratch);
   assert.equal(openPlain, scratch);
   assert.equal(openPlain.backgroundColorId, undefined);
-  assert.equal(openPlain.wireframeColor, undefined);
+  assert.equal(openPlain.timeSec, undefined);
   assert.equal(openPlain.backgroundImageUrl, undefined);
 
-  // Holo Card framing overrides background/zoom/pan in-place while preserving wireframe/head9Axis
+  // Holo Card framing overrides background/zoom/pan in-place while preserving wireframe/head9Axis/timeSec
   const holoScratch = createDefaultRenderOptions('transparent');
   const cardOpts = fillHoloCardRenderOptions(
     { ...baseWithOptionals, showMeshWireframe: true, head9AxisEnabled: false },
@@ -479,4 +491,5 @@ test('stepMobileSheetRenderOptions and fillHoloCardRenderOptions reuse scratch b
   assert.equal(cardOpts.panY, 0);
   assert.equal(cardOpts.showMeshWireframe, true);
   assert.equal(cardOpts.head9AxisEnabled, false);
+  assert.equal(cardOpts.timeSec, 12.5);
 });

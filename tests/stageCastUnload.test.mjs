@@ -7,6 +7,7 @@ import {
   linkOnly,
   patchActor,
   removeGuest,
+  removeGuestsByCharacterId,
   removeGuestsFromRepo,
 } from '../src/stage/castCore.ts';
 
@@ -102,4 +103,36 @@ test('removeGuestsFromRepo and removeGuest recover linked state when solo-linked
   assert.equal(afterRemove.guests.length, 1);
   assert.equal(afterRemove.main.linked, true);
   assert.equal(afterRemove.guests[0].linked, true);
+});
+
+test('removeGuestsByCharacterId cleans unloaded local pack guests without leaving zombies', () => {
+  const localId = 'local:custom_wolf';
+
+  let soloAfterUnload = createSoloCast();
+  soloAfterUnload = addGuest(soloAfterUnload, localId);
+  soloAfterUnload = addGuest(soloAfterUnload, localId);
+  const cleanedSolo = removeGuestsByCharacterId(soloAfterUnload, localId);
+  assert.equal(cleanedSolo.guests.length, 0);
+  assert.equal(cleanedSolo.main.offsetX, 0);
+  assert.equal(cleanedSolo.main.scale, 1);
+  assert.equal(cleanedSolo.main.linked, true);
+
+  let mixed = createSoloCast();
+  mixed = addGuest(mixed, localId);
+  mixed = addGuest(mixed, 'langcore');
+  mixed = patchActor(mixed, mixed.guests[1].key, { mirror: true, front: true });
+  const soloLinkedLocal = linkOnly(mixed, mixed.guests[0].key);
+
+  const cleanedMixed = removeGuestsByCharacterId(soloLinkedLocal, localId);
+  assert.deepEqual(
+    cleanedMixed.guests.map((g) => g.characterId),
+    ['langcore']
+  );
+  assert.equal(cleanedMixed.main.linked, true);
+  assert.equal(cleanedMixed.guests[0].linked, true);
+  assert.equal(cleanedMixed.guests[0].mirror, true);
+  assert.equal(cleanedMixed.guests[0].front, true);
+
+  // Unrelated characterId keeps the exact reference
+  assert.equal(removeGuestsByCharacterId(cleanedMixed, 'local:other'), cleanedMixed);
 });

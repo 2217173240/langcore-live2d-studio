@@ -14,40 +14,6 @@ import {
 } from '../engine/cursorGaze.ts';
 import { evaluateAgentKeyframes } from '../engine/agentTimeline.ts';
 
-export interface AudioLipSyncFrame {
-  open: number;
-  form: number;
-  funnel: number;
-  pucker: number;
-}
-
-export interface AudioLipSyncSampleOptions {
-  dtSec?: number;
-  smoothing?: number;
-  sensitivity?: number;
-}
-
-export function createAudioLipSyncFrame(): AudioLipSyncFrame {
-  return { open: 0, form: 0, funnel: 0, pucker: 0 };
-}
-
-export function applyAudioLipSyncToParams(
-  working: ParamValues,
-  frame: AudioLipSyncFrame
-): void {
-  if (frame.open <= 0.001) return;
-  working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, frame.open);
-  if (Math.abs(frame.form) > 0.001) {
-    working.ParamMouthForm = frame.form;
-  }
-  if (frame.funnel > 0.001) {
-    working.ParamMouthFunnel = Math.max(working.ParamMouthFunnel, frame.funnel);
-  }
-  if (frame.pucker > 0.001) {
-    working.ParamMouthPucker = Math.max(working.ParamMouthPucker, frame.pucker);
-  }
-}
-
 export const MAX_FRAME_DT_SEC = 0.05;
 export const EXPRESSION_BLEND_RATE = 11;
 export const EXPRESSION_SETTLE_EPSILON = 0.004;
@@ -142,37 +108,6 @@ export function stepCursorGazeInto(
   const targets = computeCursorGazeTargets(input);
   stepCursorGaze(eyeSmooth, headSmooth, targets, dt);
   applyCursorGazeParams(working, eyeSmooth, headSmooth);
-}
-
-export interface AudioLipSyncSource {
-  getMouthOpen(): number;
-  getMouthStateInto?: (
-    out: AudioLipSyncFrame,
-    options: AudioLipSyncSampleOptions
-  ) => AudioLipSyncFrame;
-}
-
-/** Sample microphone audio lip-sync into reusable buffers and blend onto `working` in-place. */
-export function stepAudioLipSyncInto(
-  working: ParamValues,
-  audio: AudioLipSyncSource,
-  frameBuf: AudioLipSyncFrame,
-  optsBuf: AudioLipSyncSampleOptions,
-  dt: number,
-  smoothing: number,
-  sensitivity: number
-): void {
-  if (audio.getMouthStateInto) {
-    optsBuf.dtSec = dt;
-    optsBuf.smoothing = smoothing;
-    optsBuf.sensitivity = sensitivity;
-    applyAudioLipSyncToParams(working, audio.getMouthStateInto(frameBuf, optsBuf));
-    return;
-  }
-  const lip = Math.min(1, audio.getMouthOpen() * sensitivity);
-  if (lip > 0.001) {
-    working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, lip);
-  }
 }
 
 export interface SpeechMouthSnapshot {
@@ -340,6 +275,7 @@ function copyRenderOptionsInto(src: RenderOptions, dst: RenderOptions): void {
   dst.zoom = src.zoom;
   dst.panX = src.panX;
   dst.panY = src.panY;
+  dst.timeSec = src.timeSec;
 }
 
 /**
@@ -387,6 +323,12 @@ export interface FrameLoopWindow {
 export interface LoopSchedulerOptions {
   targetWindow: FrameLoopWindow;
   maxDtSec?: number;
+  /**
+   * Optional pacing gate evaluated BEFORE `dt` computation and `lastTime` advancement.
+   * Returning `true` skips the tick without advancing the frame clock so the next accepted
+   * frame receives the true elapsed interval (clamped to `maxDtSec`).
+   */
+  shouldSkipFrame?: (now: number, isBackgroundTick: boolean) => boolean;
   onFrame: (now: number, dt: number, isBackgroundTick: boolean) => void;
   setupBackground?: (triggerBackgroundFrame: () => void) => (() => void) | void;
 }
@@ -402,13 +344,22 @@ export interface LoopScheduler {
  * Maintains a monotonic frame clock and clamped dt without relying on React or DOM globals.
  */
 export function createLoopScheduler(options: LoopSchedulerOptions): LoopScheduler {
-  const { targetWindow, onFrame, setupBackground, maxDtSec = MAX_FRAME_DT_SEC } = options;
+  const {
+    targetWindow,
+    shouldSkipFrame,
+    onFrame,
+    setupBackground,
+    maxDtSec = MAX_FRAME_DT_SEC,
+  } = options;
   let running = false;
   let rafId = 0;
   let lastTime = 0;
   let bgCleanup: (() => void) | null = null;
 
   const step = (now: number, isBackgroundTick: boolean) => {
+    if (shouldSkipFrame?.(now, isBackgroundTick)) {
+      return;
+    }
     const dt = clampFrameDt(now, lastTime, maxDtSec);
     lastTime = Math.max(lastTime, now);
     onFrame(now, dt, isBackgroundTick);

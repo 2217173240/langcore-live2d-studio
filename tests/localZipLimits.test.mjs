@@ -5,6 +5,7 @@ import {
   extractLocalZipEntries,
   LOCAL_PACK_LIMITS,
   LocalPackLimitError,
+  normalizeEntryPath,
 } from '../src/packages/localZipEntries.ts';
 import {
   loadLocalCharacterFolder,
@@ -170,4 +171,15 @@ test('folder import applies the entry and total caps before reading any file', a
     fakeFile(`demo/parts/${i}.png`, perFile)
   );
   await rejectsWithLimit(loadLocalCharacterFolder(heavy), 'totalBytes');
+});
+
+test('normalizeEntryPath rejects NUL and ASCII control characters', () => {
+  assert.equal(normalizeEntryPath('demo/pack.json'), 'demo/pack.json');
+  assert.equal(normalizeEntryPath('demo/parts/face_01.png'), 'demo/parts/face_01.png');
+  assert.equal(normalizeEntryPath('demo/pack\0.json'), null);
+  assert.equal(normalizeEntryPath('demo/parts/a\n.png'), null);
+  assert.equal(normalizeEntryPath('demo/parts/a\r.png'), null);
+  assert.equal(normalizeEntryPath('demo/parts/\tface.png'), null);
+  assert.equal(normalizeEntryPath('demo/parts/\x1fbody.png'), null);
+  assert.equal(normalizeEntryPath('demo/parts/\x7fhair.png'), null);
 });

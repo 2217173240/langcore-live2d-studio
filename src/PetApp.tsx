@@ -330,6 +330,7 @@ export function PetApp() {
   const stopPetAudio = useCallback(() => {
     audioStartPromiseRef.current = null;
     audioRef.current.stop();
+    resetMicLipEnvelopeState(micLipStateRef.current);
     setAudioActive(false);
   }, []);
 

@@ -226,3 +226,54 @@ test('loads a valid PNG + WebP pack next to broken, duplicate and slow packs, fe
   // The missing avatar.png got the HTML fallback and was skipped; only wolf's two textures stay allocated.
   assert.equal(b.live.size, 2);
 });
+
+test('empty index loads cleanly, and pack.rig takes precedence over rigFile and default rig.json while rejecting traversal', async () => {
+  const emptyHost = makeHost({ [INDEX_URL]: json({ packs: [] }) });
+  assert.deepEqual(
+    await loadLocalAvatarPacks({ indexUrl: INDEX_URL, reservedIds: new Set(), fetch: emptyHost.fetch }),
+    { packs: [], failures: [] }
+  );
+
+  const b = blobs();
+  const baseCustom = `${ORIGIN}/app/avatars/custom-rig`;
+  const baseDefault = `${ORIGIN}/app/avatars/default-rig`;
+  const baseBadRig = `${ORIGIN}/app/avatars/bad-rig`;
+  const defaultPack = packJson('defchar');
+  delete defaultPack.rigFile;
+
+  const host = makeHost({
+    [INDEX_URL]: json({ packs: ['custom-rig', 'default-rig', 'bad-rig'] }),
+    [`${baseCustom}/pack.json`]: json({
+      ...packJson('fox'),
+      rig: './alt/custom-rig.json',
+      rigFile: 'ignored.json',
+    }),
+    [`${baseCustom}/alt/custom-rig.json`]: json(rigJson('fox')),
+    [`${baseCustom}/parts/body.png`]: { status: 200, type: 'image/png', body: PNG },
+    [`${baseCustom}/parts/hair_front.webp`]: { status: 200, type: 'image/webp', body: WEBP },
+    [`${baseDefault}/pack.json`]: json(defaultPack),
+    [`${baseDefault}/rig.json`]: json(rigJson('defchar')),
+    [`${baseDefault}/parts/body.png`]: { status: 200, type: 'image/png', body: PNG },
+    [`${baseDefault}/parts/hair_front.webp`]: { status: 200, type: 'image/webp', body: WEBP },
+    [`${baseBadRig}/pack.json`]: json({ ...packJson('badrig'), rig: '../secret/rig.json' }),
+  });
+
+  const result = await loadLocalAvatarPacks({
+    indexUrl: INDEX_URL,
+    reservedIds: new Set(),
+    fetch: host.fetch,
+    createObjectUrl: b.createObjectUrl,
+    revokeObjectUrl: b.revokeObjectUrl,
+  });
+
+  assert.deepEqual(
+    result.packs.map((p) => p.id),
+    ['fox', 'defchar']
+  );
+  assert.deepEqual(
+    result.failures.map((f) => f.folder),
+    ['bad-rig']
+  );
+  assert.match(result.failures[0].reason, /unsafe path/);
+  assert.ok(!host.requests.some((u) => u.includes('ignored.json') || u.includes('/secret/')));
+});

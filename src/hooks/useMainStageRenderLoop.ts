@@ -25,6 +25,12 @@ import {
   type WebcamFramePacer,
 } from 'banana-live2d-player/tracking';
 import type { LiveParamStore } from '../engine/liveParamStore';
+import {
+  createMicLipEnvelopeState,
+  resetMicLipEnvelopeState,
+  stepMicLipSpeed,
+  type MicLipEnvelopeState,
+} from '../engine/micLipEnvelope';
 import type { MouthShape, SpeechEngine } from '../engine/speech';
 import type { AgentDriverEngine } from '../engine/agentDriver';
 import {
@@ -67,12 +73,6 @@ import {
   type StudioUiSyncAction,
   type StudioUiSyncState,
 } from './renderLoopCore';
-import {
-  createMicLipEnvelopeState,
-  resetMicLipEnvelopeState,
-  stepMicLipSpeed,
-  type MicLipEnvelopeState,
-} from '../engine/micLipEnvelope';
 import { useStudioRenderLoop } from './useStudioRenderLoop';
 
 export interface MockTrackingState {
@@ -226,8 +226,27 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       stageScratch.uiSyncState.accum = 0;
       stageScratch.uiSyncState.lastDetected = false;
       stageScratch.uiSyncState.hadLiveTelemetry = false;
+      stageScratch.obsLastSentAt = 0;
       stageScratch.mirrorStepAt = -Infinity;
       stageScratch.mirrorPrevGapMs = 0;
+      shouldPaceWebcamFrame(stageScratch.webcamFramePacer, 0, 0);
+    },
+    shouldSkipFrame: (now) => {
+      const webcamFpsLimit = opts.trackingConfigRef.current.webcamFpsLimit;
+      const webcamPacingActive =
+        webcamFpsLimit > 0 &&
+        opts.trackingModeRef.current === 'webcam' &&
+        opts.trackerRef.current.isRunning() &&
+        resolveEffectiveTrackingSource({
+          trackingSource: opts.trackingSourceRef.current,
+          isMobile: opts.isMobileRef.current,
+          isObsMode: opts.isObsMode,
+        }) === 'webcam';
+      return !shouldPaceWebcamFrame(
+        stageScratch.webcamFramePacer,
+        now,
+        webcamPacingActive ? webcamFpsLimit : 0
+      );
     },
     setupBackground: (triggerBackgroundFrame) => {
       const bgTicker = !opts.isObsMode
@@ -323,26 +342,6 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         setActiveMotionKey,
         setTelemetry,
       } = opts;
-
-      const webcamFpsLimit = trackingConfigRef.current.webcamFpsLimit;
-      const webcamPacingActive =
-        webcamFpsLimit > 0 &&
-        trackingModeRef.current === 'webcam' &&
-        trackerRef.current.isRunning() &&
-        resolveEffectiveTrackingSource({
-          trackingSource: trackingSourceRef.current,
-          isMobile: isMobileRef.current,
-          isObsMode,
-        }) === 'webcam';
-      if (
-        !shouldPaceWebcamFrame(
-          stageScratch.webcamFramePacer,
-          now,
-          webcamPacingActive ? webcamFpsLimit : 0
-        )
-      ) {
-        return;
-      }
 
       const obsMirrorStreaming =
         !isObsMode &&

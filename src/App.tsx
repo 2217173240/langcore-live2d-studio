@@ -145,6 +145,7 @@ import {
   hydratePendingCastStep,
   isRemoteCharacterFromRepo,
   readRawStoredCast,
+  removeGuestsByCharacterId,
   removeGuestsFromRepo,
   shouldFlushCastStorageOnAutoLoadComplete,
   storeCast,
@@ -1889,80 +1890,6 @@ export function App() {
     [isObsMode]
   );
 
-  const [localCharacterPacks, setLocalCharacterPacks] = useState<readonly CharacterPack[]>(() =>
-    getLocalCharacterPacks()
-  );
-
-  const commitImportedLocalPacks = useCallback(
-    (packs: readonly CharacterPack[]) => {
-      registerRemoteCharacterPacks(packs);
-      setLocalCharacterPacks(getLocalCharacterPacks());
-      if (packs.length > 0) {
-        setTargetCharacterId(packs[0].id);
-        const names = packs.map((p) => resolvePackCopy(p, localeRef.current).name).join(' / ');
-        showToast(EXTENSION_HUB_COPY[localeRef.current].localPackLoadedToast(names));
-      }
-    },
-    [showToast]
-  );
-
-  const handleImportLocalCharacterZip = useCallback(
-    async (file: File) => {
-      const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
-      const packs = await loadLocalCharacterZip(file, reserved);
-      commitImportedLocalPacks(packs);
-    },
-    [commitImportedLocalPacks]
-  );
-
-  const handleImportLocalCharacterFolder = useCallback(
-    async (files: FileList) => {
-      const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
-      const packs = await loadLocalCharacterFolder(files, reserved);
-      commitImportedLocalPacks(packs);
-    },
-    [commitImportedLocalPacks]
-  );
-
-  // Opt-in for self-hosted builds; with the flag unset this branch and its chunk are compiled out.
-  useEffect(() => {
-    const flag = import.meta.env.VITE_LOCAL_AVATARS;
-    if (flag !== '1' && flag !== 'true') return;
-    let cancelled = false;
-    void import('./packages/localAvatarsFolder')
-      .then(({ loadLocalAvatarPacks }) =>
-        loadLocalAvatarPacks({
-          indexUrl: new URL('avatars/index.json', document.baseURI).href,
-          reservedIds: new Set(getAllCharacterPacks().map((p) => p.id)),
-        })
-      )
-      .then(({ packs, failures }) => {
-        if (cancelled) {
-          for (const pack of packs) pack.localSource?.revoke();
-          return;
-        }
-        if (packs.length > 0) {
-          registerRemoteCharacterPacks(packs);
-          setLocalCharacterPacks(getLocalCharacterPacks());
-        }
-        if (failures.length > 0) {
-          console.warn('[avatars] some packs failed to load', failures);
-          const names = failures.map((f) => f.folder).join(' / ');
-          showToast(EXTENSION_HUB_COPY[localeRef.current].localAvatarsFailedToast(names));
-        }
-      })
-      .catch((err: unknown) => console.warn('[avatars] loader unavailable', err));
-    return () => {
-      cancelled = true;
-    };
-  }, [showToast]);
-
-  const handleUnloadLocalCharacterPack = useCallback((packId: CharacterId) => {
-    setTargetCharacterId((prev) => (prev === packId ? DEFAULT_CHARACTER_ID : prev));
-    unregisterLocalCharacterPack(packId);
-    setLocalCharacterPacks(getLocalCharacterPacks());
-  }, []);
-
   // Auto-load GitHub packages from `?pkg=owner/repo` and legacy `?accessories=owner/repo` once on mount.
   // One-shot + localeRef ensures switching UI language never re-fetches repos, switches character, or resets accessories.
   useEffect(() => {
@@ -2375,6 +2302,86 @@ export function App() {
       setLoadError(null);
     },
     [targetCharacterId, shownCharacterId, loadError, manualParamsRef, liveParamStoreRef, retryCharacterLoad]
+  );
+
+  const [localCharacterPacks, setLocalCharacterPacks] = useState<readonly CharacterPack[]>(() =>
+    getLocalCharacterPacks()
+  );
+
+  const commitImportedLocalPacks = useCallback(
+    (packs: readonly CharacterPack[]) => {
+      registerRemoteCharacterPacks(packs);
+      setLocalCharacterPacks(getLocalCharacterPacks());
+      if (packs.length > 0) {
+        handleSelectCharacter(packs[0].id);
+        const names = packs.map((p) => resolvePackCopy(p, localeRef.current).name).join(' / ');
+        showToast(EXTENSION_HUB_COPY[localeRef.current].localPackLoadedToast(names));
+      }
+    },
+    [handleSelectCharacter, showToast]
+  );
+
+  const handleImportLocalCharacterZip = useCallback(
+    async (file: File) => {
+      const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
+      const packs = await loadLocalCharacterZip(file, reserved);
+      commitImportedLocalPacks(packs);
+    },
+    [commitImportedLocalPacks]
+  );
+
+  const handleImportLocalCharacterFolder = useCallback(
+    async (files: FileList) => {
+      const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
+      const packs = await loadLocalCharacterFolder(files, reserved);
+      commitImportedLocalPacks(packs);
+    },
+    [commitImportedLocalPacks]
+  );
+
+  // Opt-in for self-hosted builds; with the flag unset this branch and its chunk are compiled out.
+  useEffect(() => {
+    const flag = import.meta.env.VITE_LOCAL_AVATARS;
+    if (flag !== '1' && flag !== 'true') return;
+    let cancelled = false;
+    void import('./packages/localAvatarsFolder')
+      .then(({ loadLocalAvatarPacks }) =>
+        loadLocalAvatarPacks({
+          indexUrl: new URL('avatars/index.json', document.baseURI).href,
+          reservedIds: new Set(getAllCharacterPacks().map((p) => p.id)),
+        })
+      )
+      .then(({ packs, failures }) => {
+        if (cancelled) {
+          for (const pack of packs) pack.localSource?.revoke();
+          return;
+        }
+        if (packs.length > 0) {
+          registerRemoteCharacterPacks(packs);
+          setLocalCharacterPacks(getLocalCharacterPacks());
+        }
+        if (failures.length > 0) {
+          console.warn('[avatars] some packs failed to load', failures);
+          const names = failures.map((f) => f.folder).join(' / ');
+          showToast(EXTENSION_HUB_COPY[localeRef.current].localAvatarsFailedToast(names));
+        }
+      })
+      .catch((err: unknown) => console.warn('[avatars] loader unavailable', err));
+    return () => {
+      cancelled = true;
+    };
+  }, [showToast]);
+
+  const handleUnloadLocalCharacterPack = useCallback(
+    (packId: CharacterId) => {
+      setStageCast((prev) => removeGuestsByCharacterId(prev, packId));
+      if (targetCharacterIdRef.current === packId) {
+        handleSelectCharacter(DEFAULT_CHARACTER_ID);
+      }
+      unregisterLocalCharacterPack(packId);
+      setLocalCharacterPacks(getLocalCharacterPacks());
+    },
+    [handleSelectCharacter]
   );
 
   const handleTransformCharacter = useCallback(() => {

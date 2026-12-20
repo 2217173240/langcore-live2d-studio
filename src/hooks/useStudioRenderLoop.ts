@@ -2,10 +2,7 @@ import { useEffect, useRef } from 'react';
 import { createDefaultParams, type ParamValues } from '../types/live2d.ts';
 import type { Point2D } from '../engine/cursorGaze.ts';
 import {
-  createAudioLipSyncFrame,
   createLoopScheduler,
-  type AudioLipSyncFrame,
-  type AudioLipSyncSampleOptions,
   type FrameLoopWindow,
 } from './renderLoopCore.ts';
 
@@ -13,8 +10,6 @@ export interface StudioLoopScratch {
   readonly workingParams: ParamValues;
   readonly cursorSmooth: Point2D;
   readonly cursorEyeSmooth: Point2D;
-  readonly audioLipFrame: AudioLipSyncFrame;
-  readonly audioLipOptions: AudioLipSyncSampleOptions;
 }
 
 export interface UseStudioRenderLoopOptions {
@@ -26,6 +21,8 @@ export interface UseStudioRenderLoopOptions {
   onSuspend?: () => void;
   /** Called right before starting the loop when `enabled` becomes true or `targetWindow` changes. */
   onResume?: () => void;
+  /** Optional pacing gate checked before advancing the frame clock (`lastTime`). */
+  shouldSkipFrame?: (now: number, isBackgroundTick: boolean) => boolean;
   /** Optional installer for a background fallback ticker; receives a background-tick callback and returns cleanup. */
   setupBackground?: (
     triggerBackgroundFrame: () => void,
@@ -60,8 +57,6 @@ export function useStudioRenderLoop(options: UseStudioRenderLoopOptions): void {
       workingParams: createDefaultParams(),
       cursorSmooth: { x: 0, y: 0 },
       cursorEyeSmooth: { x: 0, y: 0 },
-      audioLipFrame: createAudioLipSyncFrame(),
-      audioLipOptions: {},
     };
   }
 
@@ -76,6 +71,8 @@ export function useStudioRenderLoop(options: UseStudioRenderLoopOptions): void {
     const activeWin: FrameLoopWindow = targetWindow ?? window;
     const scheduler = createLoopScheduler({
       targetWindow: activeWin,
+      shouldSkipFrame: (now, isBackgroundTick) =>
+        optionsRef.current.shouldSkipFrame?.(now, isBackgroundTick) === true,
       onFrame: (now, dt, isBackgroundTick) => {
         optionsRef.current.onFrame(now, dt, isBackgroundTick, scratch);
       },
