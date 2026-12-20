@@ -44,8 +44,6 @@
 
 [**QQ · 1137322972**](https://qm.qq.com/q/y1q9qcWsQa)　用 QQ 扫描右侧二维码，或点击图片加入交流群。
 
-语核酱的角色形象版权归语核科技所有。
-
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 
 [AGPL-3.0-only](./LICENSE) · [Artwork & credits](./docs/ASSETS_LICENSE.md)

@@ -44,8 +44,6 @@ One character sheet, 47 layers. Turn on your camera and watch LangCore follow yo
 
 [**QQ · 1137322972**](https://qm.qq.com/q/y1q9qcWsQa)　Scan the code on the right with QQ or click it to join the group.
 
-The LangCore character design belongs to LangCore Technology.
-
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 
 [AGPL-3.0-only](./LICENSE) · [Artwork & credits](./docs/ASSETS_LICENSE.md)
