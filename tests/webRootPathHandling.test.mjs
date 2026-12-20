@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { evaluatePerfBudget } from '../scripts/check-perf-budget.mjs';
+import { resolvePartFile } from '../scripts/packPaths.mjs';
+import { auditRigDirectory } from '../scripts/rigkit/audit-layers.mjs';
 import { resolvePartDownloadHref } from '../src/utils/optimizedPartSrc.ts';
 import { DEFAULT_PERF_BUDGET_CONFIG } from '../scripts/perf-budget-config.mjs';
 
@@ -154,4 +156,43 @@ test('resolvePartDownloadHref still refuses traversal, dot, and empty segments i
   for (const url of untouched) {
     assert.equal(resolvePartDownloadHref(url), url, `Must not rewrite "${url}"`);
   }
+});
+
+test('resolvePartFile and auditRigDirectory enforce /parts/ segment boundary and reject scheme/control/absolute bypasses', () => {
+  withTempFixture((rootDir) => {
+    const pkgDir = path.join(rootDir, 'pkg');
+    const rigFile = path.join(pkgDir, 'rig.json');
+    writeFile(rootDir, 'pkg/parts/a.png', makePngHeader(16, 16));
+    writeFile(rootDir, 'pkg/my_parts/a.png', makePngHeader(16, 16));
+
+    assert.equal(
+      resolvePartFile({ rigFile, src: 'my_parts/a.png' }).filePath,
+      path.join(pkgDir, 'my_parts', 'a.png')
+    );
+    assert.equal(
+      resolvePartFile({ rigFile, src: './characters/demo/parts/a.png' }).filePath,
+      path.join(pkgDir, 'parts', 'a.png')
+    );
+    for (const bad of ['/abs/parts/a.png', './/parts/a.png', 'file:///parts/a.png', 'a\\parts/a.png', 'a\u0000/parts/a.png']) {
+      assert.equal(resolvePartFile({ rigFile, src: bad }).kind, 'unsafe', `resolvePartFile must reject "${bad}"`);
+    }
+
+    writeFile(
+      rootDir,
+      'pkg/rig.json',
+      JSON.stringify({
+        schema: 2,
+        canvasWidth: 64,
+        canvasHeight: 64,
+        parts: [
+          { id: 'bad_scheme', group: 'body', src: 'file:///parts/a.png', bounds: { x: 0, y: 0, w: 16, h: 16 } },
+          { id: 'bad_ctrl', group: 'body', src: 'a\u0000/parts/a.png', bounds: { x: 0, y: 0, w: 16, h: 16 } },
+          { id: 'bad_dot_abs', group: 'body', src: './/parts/a.png', bounds: { x: 0, y: 0, w: 16, h: 16 } },
+        ],
+      })
+    );
+    const report = auditRigDirectory(pkgDir);
+    const unsafeIds = report.errors.filter((e) => e.code === 'INVALID_PART_SRC').map((e) => e.partId).sort();
+    assert.deepEqual(unsafeIds, ['bad_ctrl', 'bad_dot_abs', 'bad_scheme']);
+  });
 });

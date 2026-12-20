@@ -11,6 +11,7 @@ import type { CharacterRenderConfig } from '../characters/types';
 import type { ParamValues, RenderOptions, RigManifest } from '../types/live2d';
 import { Live2DWebGLRenderer } from 'banana-live2d-player';
 import {
+  canSyncMiniStagePartStates,
   clampMiniStagePan,
   clampMiniStageZoom,
   cycleMiniStageBackground,
@@ -18,6 +19,7 @@ import {
   MINI_STAGE_DEFAULT_PAN_Y,
   MINI_STAGE_DEFAULT_ZOOM,
   resolveMiniStageBackground,
+  resolveMiniStageRetryTarget,
   type MiniStageBackground,
   type MiniStageCustomBackground,
 } from '../bridge/miniStagePip';
@@ -89,8 +91,10 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
     y: MINI_STAGE_DEFAULT_PAN_Y,
   });
   const [rigLoading, setRigLoading] = useState<boolean>(true);
-  const [retry, setRetry] = useState(0);
+  const [rendererRetry, setRendererRetry] = useState(0);
+  const [rigRetry, setRigRetry] = useState(0);
   const [renderError, setRenderError] = useState<string | null>(null);
+  const loadedManifestRef = useRef<RigManifest | null>(null);
 
   const viewRef = useRef<{
     zoom: number;
@@ -137,8 +141,11 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
 
     let renderer: Live2DWebGLRenderer;
     try {
-      renderer = new Live2DWebGLRenderer(canvas, { onContextRestored: () => setRetry((v) => v + 1) });
+      renderer = new Live2DWebGLRenderer(canvas, {
+        onContextRestored: () => setRigRetry((v) => v + 1),
+      });
       rendererRef.current = renderer;
+      loadedManifestRef.current = null;
       setRenderError(null);
     } catch (err) {
       setRenderError(err instanceof Error ? err.message : String(err));
@@ -162,42 +169,64 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
     };
 
     return () => {
+      loadedManifestRef.current = null;
       renderHookRef.current = null;
       rendererRef.current = null;
       renderer.dispose();
     };
-  }, [pipWindow, renderHookRef, retry]);
+  }, [pipWindow, renderHookRef, rendererRetry]);
 
   // Load or hot-swap character rig whenever manifest changes
   useEffect(() => {
-    let cancelled = false;
     const renderer = rendererRef.current;
+    loadedManifestRef.current = null;
     if (!manifest || !renderer) return;
 
+    const controller = new AbortController();
+    const { signal } = controller;
     setRenderError(null);
     setRigLoading(true);
     void renderer
-      .loadRig(manifest, renderConfig)
+      .loadRig(manifest, renderConfig, signal)
       .then(() => {
-        if (cancelled) return;
+        if (signal.aborted || rendererRef.current !== renderer) return;
+        loadedManifestRef.current = manifest;
         renderer.updatePartState(partStatesRef.current);
         setRigLoading(false);
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (signal.aborted || rendererRef.current !== renderer) return;
         setRenderError(err instanceof Error ? err.message : String(err));
         setRigLoading(false);
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [manifest, renderConfig, retry]);
+  }, [manifest, pipWindow, renderConfig, rendererRetry, rigRetry]);
 
-  // Sync part visibility/opacity changes in real time
+  // Sync part visibility/opacity changes in real time once the active manifest is loaded
   useEffect(() => {
+    if (
+      !canSyncMiniStagePartStates({
+        hasRenderer: Boolean(rendererRef.current),
+        rigLoading,
+        loadedManifest: loadedManifestRef.current,
+        activeManifest: manifest,
+      })
+    ) {
+      return;
+    }
     rendererRef.current?.updatePartState(partStates);
-  }, [partStates]);
+  }, [manifest, partStates, rigLoading]);
+
+  const handleRetry = useCallback(() => {
+    if (resolveMiniStageRetryTarget(Boolean(rendererRef.current)) === 'renderer') {
+      setRendererRetry((v) => v + 1);
+    } else {
+      setRigRetry((v) => v + 1);
+    }
+  }, []);
 
   // Wheel zoom inside PiP window
   useEffect(() => {
@@ -326,7 +355,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
             {renderError}
           </details>
           <button type="button" className="rounded-full px-4 min-h-10 underline cursor-pointer"
-            onClick={() => setRetry((v) => v + 1)}>{t.retry}</button>
+            onClick={handleRetry}>{t.retry}</button>
           <button type="button" className="rounded-full px-4 min-h-10 underline cursor-pointer"
             onClick={onRecall}>{t.miniStageRecall}</button>
         </div>

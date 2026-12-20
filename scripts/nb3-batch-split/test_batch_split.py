@@ -1065,8 +1065,8 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
             self.assertIn("Imagine the face lifted off", msg)
             run_line = next(line.split("Run: ", 1)[1] for line in msg.splitlines() if line.startswith("Run: "))
             argv = shlex.split(run_line)
-            self.assertEqual(argv[:2], ["python3", "scripts/nb3-batch-split/batch_split.py"])
-            parsed = batch_split.parse_args(argv[2:])
+            self.assertEqual(argv[:3], ["uv", "run", "scripts/nb3-batch-split/batch_split.py"])
+            parsed = batch_split.parse_args(argv[3:])
             self.assertEqual(parsed.part, "back_hair")
             self.assertEqual(parsed.out_root, out_root / "hero")
             self.assertEqual(parsed.prompt, batch_split.REAR_HAIR_PROMPT)
@@ -1091,7 +1091,7 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
                  mock.patch.object(batch_split, "register_layers", side_effect=lambda layers, *a, **kw: (layers, [])), \
                  mock.patch.object(batch_split, "_inspect_rear_hair", side_effect=fail_rear):
                 with self.assertRaises(SystemExit) as fail_exit:
-                    batch_split.main(argv[2:])
+                    batch_split.main(argv[3:])
                 self.assertEqual(fail_exit.exception.code, 1)
 
             still_bad = json.loads((out_root / "hero" / "manifest.json").read_text(encoding="utf-8"))
@@ -1105,7 +1105,7 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
                  mock.patch.object(batch_split.urllib.request, "urlopen", side_effect=fake_urlopen), \
                  mock.patch.object(batch_split, "register_layers", side_effect=lambda layers, *a, **kw: (layers, [])), \
                  mock.patch.object(batch_split, "_inspect_rear_hair", side_effect=pass_rear):
-                batch_split.main(argv[2:])
+                batch_split.main(argv[3:])
 
             final_manifest = json.loads((out_root / "hero" / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(final_manifest["rear_hair"]["status"], "review")

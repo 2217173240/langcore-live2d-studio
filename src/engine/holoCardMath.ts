@@ -250,6 +250,36 @@ export function isHoloCardFrontVisible(rotXDeg: number, rotYDeg: number): boolea
   return Math.cos((rotYDeg * Math.PI) / 180) * Math.cos((rotXDeg * Math.PI) / 180) > 0.001;
 }
 
+export interface HoloCardRenderPlanInput {
+  frontVisible: boolean;
+  clearCrystalSlab: boolean;
+  useLive2d: boolean;
+  usingFrozen: boolean;
+  dirty: boolean;
+  poseChanged: boolean;
+}
+
+/**
+ * Decides whether the hidden Live2D stage must render a fresh WebGL frame for
+ * HoloCard this tick. Frozen snapshots, imported subjects, and hidden opaque backs
+ * skip the Live2D render pass completely.
+ */
+export function shouldRenderHoloLive2dInput(
+  input: Pick<HoloCardRenderPlanInput, 'frontVisible' | 'clearCrystalSlab' | 'useLive2d' | 'usingFrozen'>
+): boolean {
+  return (input.frontVisible || input.clearCrystalSlab) && input.useLive2d && !input.usingFrozen;
+}
+
+/**
+ * Decides whether HoloCard's HDR shader needs to redraw this frame.
+ * Live (unfrozen) Live2D animates every visible frame; frozen Live2D snapshots
+ * and imported static subjects redraw only on pose tilt/drag or dirty state.
+ */
+export function shouldDrawHoloCardFrame(input: HoloCardRenderPlanInput): boolean {
+  if (!input.frontVisible && !input.clearCrystalSlab) return false;
+  return (input.useLive2d && !input.usingFrozen) || input.dirty || input.poseChanged;
+}
+
 /**
  * Snaps an arbitrary dragged Y rotation angle to the nearest 180° flip face (`0, 180, -180, 360...`).
  */

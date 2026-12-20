@@ -164,6 +164,39 @@ test('isAuthorizedObsRequest enforces loopback host/ip/origin unless allowLan is
   );
 });
 
+test('isAuthorizedObsRequest honors HTTP/2 :authority fallback and rejects malformed or conflicting authorities', async () => {
+  const { isAuthorizedObsRequest } = await import('../server/obsBridgeCore.ts');
+
+  const reqWith = (headers, remoteAddress = '127.0.0.1') => ({
+    headers,
+    socket: { remoteAddress },
+  });
+
+  // HTTP/2 requests supply :authority without Host
+  assert.equal(isAuthorizedObsRequest(reqWith({ ':authority': 'localhost:5173' }), false), true);
+  assert.equal(isAuthorizedObsRequest(reqWith({ ':authority': '127.0.0.1:4173' }), false), true);
+  assert.equal(isAuthorizedObsRequest(reqWith({ ':authority': '[::1]:5173' }), false), true);
+  assert.equal(
+    isAuthorizedObsRequest(reqWith({ host: 'localhost:5173', ':authority': 'localhost:5173' }), false),
+    true
+  );
+
+  // Reject non-loopback, malformed, duplicate, or conflicting authorities
+  for (const headers of [
+    {},
+    { ':authority': '192.168.1.10:5173' },
+    { ':authority': 'example.org' },
+    { ':authority': 'localhost:5173/path' },
+    { ':authority': 'localhost:5173@evil.example' },
+    { ':authority': ['localhost:5173', 'example.org'] },
+    { host: 'localhost:5173', ':authority': 'example.org' },
+    { host: 'example.org', ':authority': 'localhost:5173' },
+    { host: ['localhost:5173', 'example.org'] },
+  ]) {
+    assert.equal(isAuthorizedObsRequest(reqWith(headers), false), false);
+  }
+});
+
 test('HTTP /api/obs/status responds cleanly and enforces localhost & GET', async () => {
   const { createObsBridgeCore } = await import('../server/obsBridgeCore.ts');
   const core = createObsBridgeCore();

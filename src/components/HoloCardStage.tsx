@@ -29,6 +29,8 @@ import {
   computeSlabFaceLighting,
   computeVolumetricSlabLayout,
   isHoloCardFrontVisible,
+  shouldDrawHoloCardFrame,
+  shouldRenderHoloLive2dInput,
   snapCardFlipBase,
   stepCardOrientation,
   type HoloCardPose,
@@ -52,6 +54,7 @@ export interface HoloCardFrameInput {
   pointerNormX: number;
   pointerNormY: number;
   live2dCanvas: HTMLCanvasElement | null;
+  renderLive2d?: () => void;
 }
 
 interface HoloCardStageProps {
@@ -474,11 +477,22 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
           // Capture & auto-normalize a crisp, rock-solid frozen snapshot once the Live2D character finishes rendering
           let activeSubjectCanvas: HTMLCanvasElement | null = frame.live2dCanvas;
-          let usingFrozen = false;
+          let usingFrozen = Boolean(
+            useLive2d && cfg.freezeSubject && frozenCanvasRef.current && !characterLoadingRef.current
+          );
+          if (
+            shouldRenderHoloLive2dInput({
+              frontVisible,
+              clearCrystalSlab,
+              useLive2d,
+              usingFrozen,
+            })
+          ) {
+            frame.renderLive2d?.();
+          }
           if (useLive2d && cfg.freezeSubject) {
-            if (frozenCanvasRef.current && !characterLoadingRef.current) {
+            if (usingFrozen && frozenCanvasRef.current) {
               activeSubjectCanvas = frozenCanvasRef.current;
-              usingFrozen = true;
             } else if (
               !characterLoadingRef.current &&
               frame.live2dCanvas &&
@@ -524,15 +538,16 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
             }
           }
 
-          // Update soft projected depth shadow on recessed back wall (once when frozen; 30fps when live)
+          // Update soft projected depth shadow on recessed back wall (once when frozen/imported; 30fps when live)
+          const staticSubject = !useLive2d || usingFrozen;
           if (curSlab.volumetric && shadowCanvasRef.current) {
             const shCanvas = shadowCanvasRef.current;
             const mirrorX = clearCrystalSlab ? -1 : 1;
             shCanvas.style.transform = `scaleX(${mirrorX}) translate3d(${(lighting.shadowOffsetX * mirrorX).toFixed(1)}px, ${lighting.shadowOffsetY.toFixed(1)}px, 0) scale(1.03)`;
             shadowFrameCounterRef.current = (shadowFrameCounterRef.current + 1) & 1;
             const needShadowRepaint =
-              !usingFrozen || !frozenShadowDrawnRef.current || shadowCtxRef.current?.canvas !== shCanvas;
-            if (needShadowRepaint && (usingFrozen || shadowFrameCounterRef.current === 0)) {
+              !staticSubject || !frozenShadowDrawnRef.current || shadowCtxRef.current?.canvas !== shCanvas;
+            if (needShadowRepaint && (staticSubject || shadowFrameCounterRef.current === 0)) {
               if (!shadowCtxRef.current || shadowCtxRef.current.canvas !== shCanvas) {
                 shadowCtxRef.current = shCanvas.getContext('2d');
               }
@@ -562,7 +577,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
                   sctx.fillStyle = 'rgba(3, 6, 20, 0.84)';
                   sctx.fillRect(0, 0, shCanvas.width, shCanvas.height);
                   sctx.globalCompositeOperation = 'source-over';
-                  if (usingFrozen) frozenShadowDrawnRef.current = true;
+                  if (staticSubject) frozenShadowDrawnRef.current = true;
                 }
               }
             }
@@ -571,7 +586,16 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           const poseChanged =
             Math.abs(pose.x - lastDrawPoseRef.current.x) > 0.015 ||
             Math.abs(pose.y - lastDrawPoseRef.current.y) > 0.015;
-          if (!usingFrozen || renderDirtyRef.current || poseChanged) {
+          if (
+            shouldDrawHoloCardFrame({
+              frontVisible,
+              clearCrystalSlab,
+              useLive2d,
+              usingFrozen,
+              dirty: renderDirtyRef.current,
+              poseChanged,
+            })
+          ) {
             renderer.draw({
               rotXDeg: pose.x,
               rotYDeg: pose.y,
@@ -619,12 +643,15 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
     useEffect(() => {
       rendererRef.current?.setStructureSource(importedBundle?.structure ?? null);
+      frozenShadowDrawnRef.current = false;
       renderDirtyRef.current = true;
     }, [importedBundle]);
 
     useEffect(() => {
+      frozenShadowDrawnRef.current = false;
       renderDirtyRef.current = true;
     }, [
+      cardWidthPx,
       settings.depth,
       settings.thickness,
       settings.contourGlow,

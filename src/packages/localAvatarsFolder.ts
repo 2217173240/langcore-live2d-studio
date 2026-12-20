@@ -1,5 +1,9 @@
 import type { CharacterPack } from '../characters/types.ts';
-import { parseLocalCharacterFiles, type LocalPackageFileEntry } from './localCharacterPack.ts';
+import {
+  browserCreateObjectUrl,
+  parseLocalCharacterFiles,
+  type LocalPackageFileEntry,
+} from './localCharacterPack.ts';
 import { PACKAGE_LIMITS } from './packageProtocol.ts';
 
 export interface LocalAvatarFolder {
@@ -33,6 +37,7 @@ export interface LoadLocalAvatarsOptions {
   readonly fetch?: LocalAvatarsFetch;
   readonly indexTimeoutMs?: number;
   readonly fileTimeoutMs?: number;
+  readonly signal?: AbortSignal;
   readonly createObjectUrl?: (bytes: Uint8Array, mime: string) => string;
   readonly revokeObjectUrl?: (url: string) => void;
 }
@@ -59,10 +64,18 @@ function resolveInside(baseUrl: string, rel: string): string | null {
 /** Same `./` stripping and `parts/` re-rooting as the local rig parser applies to `parts[].src`. */
 function textureRel(rawSrc: string): string | null {
   const trimmed = rawSrc.trim();
-  if (trimmed.includes('..')) return null;
-  let rel = trimmed.replace(/^\.\//, '');
-  const partsIdx = rel.indexOf('parts/');
-  if (partsIdx > 0) rel = rel.slice(partsIdx);
+  if (
+    !trimmed ||
+    trimmed.includes('..') ||
+    trimmed.startsWith('/') ||
+    /[\\:?#%\u0000-\u001f\u007f]/.test(trimmed)
+  ) {
+    return null;
+  }
+  let rel = trimmed.replace(/^(?:\.\/)+/, '');
+  if (rel.startsWith('/')) return null;
+  const partsIdx = rel.indexOf('/parts/');
+  if (partsIdx >= 0) rel = rel.slice(partsIdx + 1);
   return TEXTURE_RE.test(rel) ? rel : null;
 }
 
@@ -93,27 +106,40 @@ export function parseLocalAvatarsIndex(raw: unknown, indexUrl: string): LocalAva
 }
 
 class AbsentFile extends Error {}
+class AbortedFetch extends Error {}
 
 async function fetchBytes(
   fetchFn: LocalAvatarsFetch,
   url: string,
   kind: 'json' | 'image',
-  timeoutMs: number
+  timeoutMs: number,
+  signal?: AbortSignal
 ): Promise<Uint8Array> {
+  if (signal?.aborted) throw new AbortedFetch();
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  let timedOut = false;
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, timeoutMs);
   try {
     const res = await fetchFn(url, { signal: ctrl.signal, redirect: 'error', credentials: 'same-origin' });
     const type = (res.headers.get('content-type') ?? '').toLowerCase();
     // Static hosts answer missing paths with the SPA's index.html and a 200 status.
     if (!res.ok || type.includes('text/html')) throw new AbsentFile(`missing ${url}`);
     if (kind === 'json' && !type.includes('json')) throw new Error(`${url} is not served as JSON`);
-    return new Uint8Array(await res.arrayBuffer());
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (signal?.aborted) throw new AbortedFetch();
+    return bytes;
   } catch (err) {
-    if (ctrl.signal.aborted) throw new Error(`timed out after ${timeoutMs} ms: ${url}`);
+    if (signal?.aborted || err instanceof AbortedFetch) throw new AbortedFetch();
+    if (timedOut || ctrl.signal.aborted) throw new Error(`timed out after ${timeoutMs} ms: ${url}`);
     throw err;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
   }
 }
 
@@ -132,7 +158,9 @@ function errorReason(err: unknown): string {
 async function fetchFolderEntries(
   folder: LocalAvatarFolder,
   fetchFn: LocalAvatarsFetch,
-  timeoutMs: number
+  timeoutMs: number,
+  usedIds: ReadonlySet<string>,
+  signal?: AbortSignal
 ): Promise<LocalPackageFileEntry[]> {
   const inside = (rel: string): string => {
     const url = resolveInside(folder.url, rel);
@@ -140,9 +168,13 @@ async function fetchFolderEntries(
     return url;
   };
   const packUrl = inside('pack.json');
-  const packBytes = await fetchBytes(fetchFn, packUrl, 'json', timeoutMs);
+  const packBytes = await fetchBytes(fetchFn, packUrl, 'json', timeoutMs, signal);
   const pack = decodeJson(packBytes, packUrl);
   if (!isRecord(pack)) throw new Error(`invalid ${packUrl}`);
+  const normalizedId = typeof pack.id === 'string' ? pack.id.trim().toLowerCase() : '';
+  if (normalizedId && usedIds.has(normalizedId)) {
+    throw new Error(`duplicate character id "${normalizedId}"`);
+  }
 
   const rawRigRef =
     typeof pack.rig === 'string' && pack.rig.trim()
@@ -152,7 +184,7 @@ async function fetchFolderEntries(
         : 'rig.json';
   const rigRel = rawRigRef.replace(/^\.\//, '');
   const rigUrl = inside(rigRel);
-  const rigBytes = await fetchBytes(fetchFn, rigUrl, 'json', timeoutMs);
+  const rigBytes = await fetchBytes(fetchFn, rigUrl, 'json', timeoutMs, signal);
   const rig = decodeJson(rigBytes, rigUrl);
   if (!isRecord(rig) || !Array.isArray(rig.parts)) throw new Error(`invalid ${rigUrl}`);
   if (rig.parts.length > PACKAGE_LIMITS.maxRemoteRigParts) {
@@ -174,13 +206,19 @@ async function fetchFolderEntries(
     .filter((c) => AVATAR_FILES.has(c) && !textures.has(c));
 
   const required = Promise.all(
-    [...textures].map(async (rel) => ({ path: rel, bytes: await fetchBytes(fetchFn, inside(rel), 'image', timeoutMs) }))
+    [...textures].map(async (rel) => ({
+      path: rel,
+      bytes: await fetchBytes(fetchFn, inside(rel), 'image', timeoutMs, signal),
+    }))
   );
   const optional = Promise.all(
     [...new Set(avatars)].map((rel) =>
-      fetchBytes(fetchFn, inside(rel), 'image', timeoutMs).then(
+      fetchBytes(fetchFn, inside(rel), 'image', timeoutMs, signal).then(
         (bytes) => ({ path: rel, bytes }),
-        () => null
+        (err) => {
+          if (err instanceof AbortedFetch || signal?.aborted) throw new AbortedFetch();
+          return null;
+        }
       )
     )
   );
@@ -193,17 +231,12 @@ async function fetchFolderEntries(
   ];
 }
 
-function browserCreateObjectUrl(bytes: Uint8Array, mime: string): string {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  return URL.createObjectURL(new Blob([copy], { type: mime }));
-}
-
 /**
  * Loads the character packs listed in a same-origin `avatars/index.json`. Never throws: an absent
  * index yields no packs, and every other problem is returned as a failure next to the packs that loaded.
  */
 export async function loadLocalAvatarPacks(opts: LoadLocalAvatarsOptions): Promise<LocalAvatarsResult> {
+  if (opts.signal?.aborted) return { packs: [], failures: [] };
   const fetchFn = opts.fetch ?? ((url, init) => globalThis.fetch(url, init));
   const fileTimeoutMs = opts.fileTimeoutMs ?? 15_000;
   const createObjectUrl = opts.createObjectUrl ?? browserCreateObjectUrl;
@@ -211,10 +244,12 @@ export async function loadLocalAvatarPacks(opts: LoadLocalAvatarsOptions): Promi
 
   let index: LocalAvatarsIndex;
   try {
-    const bytes = await fetchBytes(fetchFn, opts.indexUrl, 'json', opts.indexTimeoutMs ?? 3_000);
+    const bytes = await fetchBytes(fetchFn, opts.indexUrl, 'json', opts.indexTimeoutMs ?? 3_000, opts.signal);
     index = parseLocalAvatarsIndex(decodeJson(bytes, opts.indexUrl), opts.indexUrl);
   } catch (err) {
-    if (err instanceof AbsentFile) return { packs: [], failures: [] };
+    if (err instanceof AbsentFile || err instanceof AbortedFetch || opts.signal?.aborted) {
+      return { packs: [], failures: [] };
+    }
     return { packs: [], failures: [{ folder: INDEX_FILE, reason: errorReason(err) }] };
   }
 
@@ -222,8 +257,10 @@ export async function loadLocalAvatarPacks(opts: LoadLocalAvatarsOptions): Promi
   const packs: CharacterPack[] = [];
   const usedIds = new Set(opts.reservedIds);
   for (const folder of index.folders) {
+    if (opts.signal?.aborted) break;
     try {
-      const entries = await fetchFolderEntries(folder, fetchFn, fileTimeoutMs);
+      const entries = await fetchFolderEntries(folder, fetchFn, fileTimeoutMs, usedIds, opts.signal);
+      if (opts.signal?.aborted) break;
       const [pack] = parseLocalCharacterFiles(entries, {
         sourceId: `avatars:${folder.name}`,
         label: `avatars/${folder.name}`,
@@ -237,8 +274,13 @@ export async function loadLocalAvatarPacks(opts: LoadLocalAvatarsOptions): Promi
       usedIds.add(pack.id);
       packs.push(pack);
     } catch (err) {
+      if (err instanceof AbortedFetch || opts.signal?.aborted) break;
       failures.push({ folder: folder.name, reason: errorReason(err) });
     }
+  }
+  if (opts.signal?.aborted) {
+    for (const pack of packs) pack.localSource?.revoke();
+    return { packs: [], failures: [] };
   }
   return { packs, failures };
 }

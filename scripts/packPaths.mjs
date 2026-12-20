@@ -29,17 +29,6 @@ function resolveWithinDir(baseDir, rawPath) {
 }
 
 /**
- * Rig file of a pack: `<baseDir>/<pack.assetBase ?? defaultAssetBase>/<pack.rig ?? 'rig.json'>`.
- * `baseDir` is public/ for bundled packs and the folder holding pack.json for package-format packs.
- * Returns null when the path escapes `baseDir`.
- */
-export function resolveRigFile({ pack, baseDir, defaultAssetBase = '.' }) {
-  const assetBase = typeof pack?.assetBase === 'string' && pack.assetBase ? pack.assetBase : defaultAssetBase;
-  const rig = typeof pack?.rig === 'string' && pack.rig.length > 0 ? pack.rig : 'rig.json';
-  return resolveWithinDir(baseDir, `${assetBase}/${rig}`);
-}
-
-/**
  * Locate the file behind a rig part `src`, the way the app loads it.
  * A rig inside `publicDir` is bundled: `src` is a web-root URL ("/x", "./x" or "x" all mean public/x).
  * Any other rig is a package (?pkg= or local folder): `src` is relative to the rig file, a leading "/"
@@ -56,9 +45,15 @@ export function resolvePartFile({ rigFile, src, publicDir }) {
     filePath = resolveWithinDir(publicDir, cleanSrc);
   } else {
     const rel = cleanSrc.replace(/^(?:\.\/)+/, '');
-    const partsIdx = rel.indexOf('parts/');
-    const unsafe = rel.startsWith('/') || rel.includes('\\') || rel.split('/').includes('..');
-    filePath = unsafe ? null : resolveWithinDir(rigDir, partsIdx > 0 ? rel.slice(partsIdx) : rel);
+    const unsafe =
+      cleanSrc.startsWith('/') ||
+      rel.startsWith('/') ||
+      rel.includes('\\') ||
+      rel.includes(':') ||
+      /[\u0000-\u001f\u007f]/.test(rel) ||
+      rel.split('/').includes('..');
+    const partsIdx = rel.indexOf('/parts/');
+    filePath = unsafe ? null : resolveWithinDir(rigDir, partsIdx >= 0 ? rel.slice(partsIdx + 1) : rel);
   }
   if (!filePath) return { kind: 'unsafe', cleanSrc };
   if (!fs.existsSync(filePath)) return { kind: 'missing', cleanSrc, filePath };

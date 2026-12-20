@@ -4,6 +4,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { parseRenderConfig } from '../src/characters/packSpecParsers.ts';
 import { parseRemoteCharacterPack } from '../src/packages/githubPackageRepo.ts';
+import { loadLocalAvatarPacks } from '../src/packages/localAvatarsFolder.ts';
+import { parseLocalCharacterFiles } from '../src/packages/localCharacterPack.ts';
 
 const REPO = {
   owner: 'example',
@@ -468,4 +470,112 @@ test('bundled and GitHub pack loaders produce identical render configs for all p
     checked += 1;
   }
   assert.ok(checked >= 1, 'at least the default pack must be checked');
+});
+
+test('local ZIP/folder and S4 avatars/ loaders preserve extended render config and creator with parseRenderConfig parity', async () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const enc = (v) => new TextEncoder().encode(JSON.stringify(v));
+  const extendedRender = {
+    bangsShadow: { alpha: 0.24, offsetY: 13, soft: 3, depth: 12, color: [0.3, 0.2, 0.4], singleLayer: true },
+    shoulderLift: 0.5,
+    lashBend: true,
+    smileBend: true,
+    mouthLine: true,
+    frontHairUnified: true,
+    hairHang: 0.8,
+    hairPhysics: { damping: 1.1, impulse: 0.85 },
+    eyeJelly: { gain: 2.2 },
+    lashWiggle: 0.6,
+    noseProfile: false,
+    light: { dir: [0.2, -0.3, 0.9], softCast: true, maxReach: 2.4 },
+    neckShadow: { alpha: 0.2, color: [0.25, 0.2, 0.3], soft: 4, depth: { face: 14, side: 9 } },
+    backHairGlobe: { rim: 40, cover: true, drapeDepth: 28 },
+  };
+  const rawPack = {
+    ...makeRemotePack(extendedRender),
+    id: 'local-extended',
+    creator: { name: 'Studio Author', url: 'https://example.com/author' },
+  };
+  const rawRig = {
+    schema: 2,
+    modelName: 'local-extended',
+    canvasWidth: 400,
+    canvasHeight: 600,
+    headPivot: [200, 200],
+    neckPivot: [200, 260],
+    eyeLCenter: [220, 180],
+    eyeRCenter: [180, 180],
+    mouthCenter: [200, 230],
+    parts: [
+      {
+        id: 'body',
+        name: 'body',
+        group: 'body',
+        zIndex: 0,
+        pivot: [100, 100],
+        meshCols: 4,
+        meshRows: 4,
+        src: 'parts/body.png',
+        bounds: { x: 0, y: 0, w: 200, h: 200 },
+      },
+    ],
+  };
+
+  const expectedRender = parseRenderConfig(extendedRender, 'expected.json');
+  const [localPack] = parseLocalCharacterFiles(
+    [
+      { path: 'pack.json', bytes: enc(rawPack) },
+      { path: 'rig.json', bytes: enc(rawRig) },
+      { path: 'parts/body.png', bytes: png },
+    ],
+    {
+      sourceId: 'zip:ext',
+      label: 'ext.zip',
+      createObjectUrl: () => 'blob:ext/0',
+      revokeObjectUrl: () => {},
+    }
+  );
+  assert.deepEqual(localPack.render, expectedRender);
+  assert.deepEqual(localPack.creator, { name: 'Studio Author', url: 'https://example.com/author' });
+
+  const origin = 'https://studio.example';
+  const files = {
+    [`${origin}/avatars/index.json`]: { type: 'application/json', body: JSON.stringify({ packs: ['ext'] }) },
+    [`${origin}/avatars/ext/pack.json`]: { type: 'application/json', body: JSON.stringify(rawPack) },
+    [`${origin}/avatars/ext/rig.json`]: { type: 'application/json', body: JSON.stringify(rawRig) },
+    [`${origin}/avatars/ext/parts/body.png`]: { type: 'image/png', body: png },
+  };
+  const s4 = await loadLocalAvatarPacks({
+    indexUrl: `${origin}/avatars/index.json`,
+    reservedIds: new Set(),
+    fetch: async (url) => {
+      const f = files[url];
+      if (!f) return new Response('nf', { status: 404, headers: { 'content-type': 'text/plain' } });
+      return new Response(f.body, { status: 200, headers: { 'content-type': f.type } });
+    },
+    createObjectUrl: () => 'blob:s4/0',
+    revokeObjectUrl: () => {},
+  });
+  assert.equal(s4.failures.length, 0);
+  assert.equal(s4.packs.length, 1);
+  assert.deepEqual(s4.packs[0].render, expectedRender);
+  assert.deepEqual(s4.packs[0].creator, { name: 'Studio Author', url: 'https://example.com/author' });
+
+  assert.throws(
+    () =>
+      parseLocalCharacterFiles(
+        [
+          { path: 'pack.json', bytes: enc(makeRemotePack({ bangsShadow: BASE_SHADOW, headSolid: {} })) },
+          { path: 'rig.json', bytes: enc(rawRig) },
+          { path: 'parts/body.png', bytes: png },
+        ],
+        {
+          sourceId: 'zip:bad',
+          label: 'bad.zip',
+          createObjectUrl: () => 'blob:bad/0',
+          revokeObjectUrl: () => {},
+        }
+      ),
+    /headSolid/
+  );
 });
