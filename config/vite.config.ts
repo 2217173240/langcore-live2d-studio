@@ -32,6 +32,9 @@ export default defineConfig({
     presenceDevPlugin(),
     agentDriverPlugin(),
   ],
+  worker: {
+    format: 'es',
+  },
   server: {
     port: 5179,
     host: "127.0.0.1",

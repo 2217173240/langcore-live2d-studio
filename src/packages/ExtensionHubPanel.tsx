@@ -50,7 +50,25 @@ import {
   type LoadedGitHubPackage,
   type LoadedSandboxPlugin,
 } from './packageProtocol';
-import { EXTENSION_HUB_COPY } from './packageI18n';
+import { EXTENSION_HUB_COPY, type ExtensionHubCopy } from './packageI18n';
+import { LocalPackLimitError } from './localZipEntries';
+
+function localPackErrorMessage(err: unknown, copy: ExtensionHubCopy): string {
+  if (err instanceof LocalPackLimitError) {
+    const mb = Math.round(err.limit / (1024 * 1024));
+    switch (err.kind) {
+      case 'archiveBytes':
+        return copy.localPackArchiveTooLarge(mb);
+      case 'fileBytes':
+        return copy.localPackFileTooLarge(err.path ?? '', mb);
+      case 'totalBytes':
+        return copy.localPackTotalTooLarge(mb);
+      case 'entries':
+        return copy.localPackTooManyFiles(err.limit);
+    }
+  }
+  return err instanceof Error ? err.message : String(err);
+}
 
 export interface ExtensionHubPanelProps {
   open: boolean;
@@ -61,6 +79,10 @@ export interface ExtensionHubPanelProps {
   repoError: { spec: string; detail?: string } | null;
   onLoadRepo: (spec: string) => Promise<void>;
   onUnloadRepo: (repoSpec: string) => void;
+  localCharacterPacks: readonly CharacterPack[];
+  onImportLocalCharacterZip: (file: File) => Promise<void>;
+  onImportLocalCharacterFolder: (files: FileList) => Promise<void>;
+  onUnloadLocalCharacterPack: (packId: CharacterId) => void;
   activeCharacterId: CharacterId;
   onSelectCharacter: (id: CharacterId) => void;
   onAddCharacterToStage: (id: CharacterId) => void;
@@ -90,6 +112,10 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     repoError,
     onLoadRepo,
     onUnloadRepo,
+    localCharacterPacks,
+    onImportLocalCharacterZip,
+    onImportLocalCharacterFolder,
+    onUnloadLocalCharacterPack,
     activeCharacterId,
     onSelectCharacter,
     onAddCharacterToStage,
@@ -117,7 +143,47 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     const [selectedPkgSpec, setSelectedPkgSpec] = useState<string | null>(null);
     const [localAnchor, setLocalAnchor] = useState<AccessoryAnchor>('head');
     const [wearingKey, setWearingKey] = useState<string | null>(null);
+    const [importingLocalPack, setImportingLocalPack] = useState(false);
+    const [localPackError, setLocalPackError] = useState<string | null>(null);
     const localInputRef = useRef<HTMLInputElement | null>(null);
+    const localZipInputRef = useRef<HTMLInputElement | null>(null);
+    const localFolderInputRef = useRef<HTMLInputElement | null>(null);
+
+    const handlePickLocalZip = useCallback(
+      async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        setImportingLocalPack(true);
+        setLocalPackError(null);
+        try {
+          await onImportLocalCharacterZip(file);
+        } catch (err) {
+          setLocalPackError(localPackErrorMessage(err, copy));
+        } finally {
+          setImportingLocalPack(false);
+        }
+      },
+      [onImportLocalCharacterZip, copy]
+    );
+
+    const handlePickLocalFolder = useCallback(
+      async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = e.target.files;
+        if (!files || files.length === 0) return;
+        setImportingLocalPack(true);
+        setLocalPackError(null);
+        try {
+          await onImportLocalCharacterFolder(files);
+        } catch (err) {
+          setLocalPackError(localPackErrorMessage(err, copy));
+        } finally {
+          e.target.value = '';
+          setImportingLocalPack(false);
+        }
+      },
+      [onImportLocalCharacterFolder, copy]
+    );
 
     const activePkg =
       packages.find((p) => p.repo.spec === selectedPkgSpec) ?? packages[packages.length - 1] ?? null;
@@ -765,6 +831,162 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
 
           {tab === 'wearing' && (
             <div className="flex flex-col gap-3">
+              {/* Local Private Character Pack import (zero upload, client-side Blob URLs) */}
+              <div
+                className="rounded-[14px] p-2.5 flex flex-col gap-2"
+                style={{
+                  background: 'var(--md-sys-color-surface-container)',
+                  border: '1px solid var(--md-sys-color-outline-variant)',
+                }}
+              >
+                <div className="flex items-center gap-1.5">
+                  <UserRound className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--md-sys-color-primary)' }} />
+                  <span className="text-[11.5px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+                    {copy.localPackTitle}
+                  </span>
+                </div>
+                <p className="text-[10.5px] leading-snug" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+                  {copy.localPackHint}
+                </p>
+                <input
+                  ref={localZipInputRef}
+                  type="file"
+                  accept=".zip,application/zip,application/x-zip-compressed"
+                  data-testid="local-pack-zip-input"
+                  className="hidden"
+                  onChange={(e) => void handlePickLocalZip(e)}
+                />
+                <input
+                  ref={localFolderInputRef}
+                  type="file"
+                  webkitdirectory=""
+                  multiple
+                  data-testid="local-pack-folder-input"
+                  className="hidden"
+                  onChange={(e) => void handlePickLocalFolder(e)}
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={importingLocalPack}
+                    onClick={() => localZipInputRef.current?.click()}
+                    className="md3-interactive h-8 px-2.5 rounded-full text-[11px] font-medium cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    style={{
+                      background: 'var(--md-sys-color-primary)',
+                      color: 'var(--md-sys-color-on-primary)',
+                    }}
+                  >
+                    {importingLocalPack ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                    <span>{importingLocalPack ? copy.localPackLoading : copy.localPackPickZip}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={importingLocalPack}
+                    onClick={() => localFolderInputRef.current?.click()}
+                    className="md3-interactive h-8 px-2.5 rounded-full text-[11px] font-medium cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    style={{
+                      background: 'var(--md-sys-color-surface-container-lowest)',
+                      color: 'var(--md-sys-color-on-surface)',
+                      border: '1px solid var(--md-sys-color-outline-variant)',
+                    }}
+                  >
+                    <FolderGit2 className="w-3.5 h-3.5" />
+                    <span>{copy.localPackPickFolder}</span>
+                  </button>
+                </div>
+                {localPackError && (
+                  <div
+                    className="rounded-lg px-2 py-1.5 text-[10.5px] flex items-start gap-1.5"
+                    style={{
+                      background: 'var(--md-sys-color-error-container)',
+                      color: 'var(--md-sys-color-on-error-container)',
+                    }}
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span className="break-all">{localPackError}</span>
+                  </div>
+                )}
+                {localCharacterPacks.length > 0 && (
+                  <div className="flex flex-col gap-1.5 pt-1">
+                    {localCharacterPacks.map((charPack) => {
+                      const packCopy = resolvePackCopy(charPack, locale);
+                      const isMain = activeCharacterId === charPack.id;
+                      const avatarUrl = charPack.avatar.candidates[0];
+                      return (
+                        <div
+                          key={charPack.id}
+                          className="rounded-xl p-2 flex items-center justify-between gap-2"
+                          style={{
+                            background: 'var(--md-sys-color-surface-container-lowest)',
+                            border: isMain
+                              ? '1.5px solid var(--md-sys-color-primary)'
+                              : '1px solid var(--md-sys-color-outline-variant)',
+                          }}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            {avatarUrl && (
+                              <img
+                                src={avatarUrl}
+                                alt={packCopy.name}
+                                className="w-8 h-8 rounded-lg object-cover shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="text-[11.5px] font-semibold truncate" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+                                {packCopy.name}
+                              </div>
+                              <div className="text-[10px] truncate" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+                                {charPack.localSource?.label}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => onSelectCharacter(charPack.id)}
+                              className="md3-interactive h-6 px-2 rounded-full text-[10.5px] font-medium cursor-pointer"
+                              style={
+                                isMain
+                                  ? {
+                                      background: 'var(--md-sys-color-primary)',
+                                      color: 'var(--md-sys-color-on-primary)',
+                                    }
+                                  : {
+                                      background: 'var(--md-sys-color-primary-container)',
+                                      color: 'var(--md-sys-color-on-primary-container)',
+                                    }
+                              }
+                            >
+                              {isMain ? copy.activeCharacter : copy.useCharacter}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onAddCharacterToStage(charPack.id)}
+                              title={copy.addToStage}
+                              aria-label={copy.addToStage}
+                              className="w-6 h-6 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+                              style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onUnloadLocalCharacterPack(charPack.id)}
+                              title={copy.localPackUnload}
+                              aria-label={copy.localPackUnload}
+                              className="w-6 h-6 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+                              style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               {/* Local PNG try-on */}
               <div
                 className="rounded-[14px] p-2.5 flex flex-col gap-2"
