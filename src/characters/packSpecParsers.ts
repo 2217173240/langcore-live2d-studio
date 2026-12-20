@@ -264,6 +264,23 @@ export function parseRenderConfig(raw: unknown, context: string): CharacterRende
     base.cheekCurve = cheekCurve;
   }
 
+  if (raw.eyeJelly !== undefined) {
+    if (!isRecord(raw.eyeJelly)) throw renderError(context, 'eyeJelly', 'an object');
+    const gain = renderNumber(raw.eyeJelly.gain, context, 'eyeJelly.gain');
+    if (!(gain >= 0 && gain <= 4)) {
+      throw renderError(context, 'eyeJelly.gain', 'a number between 0 and 4');
+    }
+    base.eyeJelly = { gain };
+  }
+
+  if (raw.lashWiggle !== undefined) {
+    base.lashWiggle = renderUnitInterval(raw.lashWiggle, context, 'lashWiggle');
+  }
+
+  if (raw.noseProfile !== undefined) {
+    base.noseProfile = renderFlag(raw.noseProfile, context, 'noseProfile');
+  }
+
   if (raw.torsoTurn !== undefined) {
     if (!isRecord(raw.torsoTurn)) throw renderError(context, 'torsoTurn', 'an object');
     base.torsoTurn = {

@@ -62,6 +62,9 @@ export function filterParamDefinitionsForCapabilities(
     if (!capabilities.whaleTail && def.id === 'ParamTailSway') return false;
     if (!capabilities.bust && (def.id === 'ParamBustX' || def.id === 'ParamBustY')) return false;
     if (!capabilities.starryEyes && def.id === 'ParamEyeStarry') return false;
+    if (!capabilities.eyeHeart && def.id === 'ParamEyeHeart') return false;
+    if (!capabilities.pose && def.id === 'ParamPose') return false;
+    if (!capabilities.poseB && def.id === 'ParamPoseB') return false;
     return true;
   });
 }
