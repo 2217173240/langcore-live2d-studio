@@ -2339,6 +2339,39 @@ export function App() {
     [commitImportedLocalPacks]
   );
 
+  // Opt-in for self-hosted builds; with the flag unset this branch and its chunk are compiled out.
+  useEffect(() => {
+    const flag = import.meta.env.VITE_LOCAL_AVATARS;
+    if (flag !== '1' && flag !== 'true') return;
+    let cancelled = false;
+    void import('./packages/localAvatarsFolder')
+      .then(({ loadLocalAvatarPacks }) =>
+        loadLocalAvatarPacks({
+          indexUrl: new URL('avatars/index.json', document.baseURI).href,
+          reservedIds: new Set(getAllCharacterPacks().map((p) => p.id)),
+        })
+      )
+      .then(({ packs, failures }) => {
+        if (cancelled) {
+          for (const pack of packs) pack.localSource?.revoke();
+          return;
+        }
+        if (packs.length > 0) {
+          registerRemoteCharacterPacks(packs);
+          setLocalCharacterPacks(getLocalCharacterPacks());
+        }
+        if (failures.length > 0) {
+          console.warn('[avatars] some packs failed to load', failures);
+          const names = failures.map((f) => f.folder).join(' / ');
+          showToast(EXTENSION_HUB_COPY[localeRef.current].localAvatarsFailedToast(names));
+        }
+      })
+      .catch((err: unknown) => console.warn('[avatars] loader unavailable', err));
+    return () => {
+      cancelled = true;
+    };
+  }, [showToast]);
+
   const handleUnloadLocalCharacterPack = useCallback(
     (packId: CharacterId) => {
       setStageCast((prev) => removeGuestsByCharacterId(prev, packId));
