@@ -29,11 +29,11 @@ Studio는 Cubism SDK 없이 TypeScript + WebGL2로 동작합니다.
 
 | 기술 | 참고 개념 | 구현 |
 |---|---|---|
-| **2.5D 렌더링** | Inochi2D / Inox2D / `@ikijs/engine` | [`webglRenderer.ts`](../src/engine/webglRenderer.ts)가 메시를 순서대로 그립니다. |
-| **곡면·경로 변형** | Warp / Path Deformer | [`bezierWarp.ts`](../src/engine/bezierWarp.ts)가 4×4 곡면(볼·턱·뒷머리)과 1D 곡선(속눈썹·눈썹·입술)을 계산합니다. |
-| **클리핑** | Clipping ID / Dynamic Masking | [`webglRenderer.ts`](../src/engine/webglRenderer.ts)가 스텐실 버퍼로 눈과 입 안쪽을 가립니다. |
-| **2차 물리** | Physics3 진자 | [`physics.ts`](../src/engine/physics.ts)가 `MultiPendulumChain`(머리카락·눈 하이라이트·속눈썹·스커트·리본·선택형 꼬리)과 2D 바스트 스프링을 구동합니다. |
-| **얼굴 추적·립싱크** | ARKit Blendshapes + One-Euro Filter | [`faceTracker.ts`](../src/engine/faceTracker.ts)가 MediaPipe 신호를 매핑하고 [`audioLipSync.ts`](../src/engine/audioLipSync.ts)가 음성으로 입을 움직입니다. |
+| **2.5D 렌더링** | Inochi2D / Inox2D / `@ikijs/engine` | [`webglRenderer.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/webglRenderer.ts)가 메시를 순서대로 그립니다. |
+| **곡면·경로 변형** | Warp / Path Deformer | [`bezierWarp.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/bezierWarp.ts)가 4×4 곡면(볼·턱·뒷머리)과 1D 곡선(속눈썹·눈썹·입술)을 계산합니다. |
+| **클리핑** | Clipping ID / Dynamic Masking | [`webglRenderer.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/webglRenderer.ts)가 스텐실 버퍼로 눈과 입 안쪽을 가립니다. |
+| **2차 물리** | Physics3 진자 | [`physics.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)가 `MultiPendulumChain`(머리카락·눈 하이라이트·속눈썹·스커트·리본·선택형 꼬리)과 2D 바스트 스프링을 구동합니다. |
+| **얼굴 추적·립싱크** | ARKit Blendshapes + One-Euro Filter | [`faceTracker.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/faceTracker.ts)가 MediaPipe 신호를 매핑하고 [`audioLipSync.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/audioLipSync.ts)가 음성으로 입을 움직입니다. |
 
 빠른 검수에서는 기본 포즈와 좌우 회전을 비교하며 각 각도에서 눈 깜빡임, 입 벌리기, 상체 기울기를 확인합니다. 물리를 손보기 전에 목 이음새, 머리 뿌리, 반대쪽 눈, 입꼬리 틈부터 잡으세요.
 
@@ -41,7 +41,7 @@ Studio는 Cubism SDK 없이 TypeScript + WebGL2로 동작합니다.
 
 ## 3. 선택형 데이터 기반 9축 머리 (`head9Axis`) 스키마
 
-`rig.json`에서 데이터 기반 3×3 머리 변형 그리드, 각도 연동 불투명도 페이드, 요(yaw) 각도 기반 그리기 순서 이동을 켤 수 있습니다. 필드가 없는 리그는 기본 3축 경로를 유지하며, **파라미터 → 머리**의 9축 토글은 캐릭터 전환 시 설정을 유지하되 미지원 리그에서는 3축 폴백 안내를 띄웁니다. 상세 검증 규칙은 [`parseRig.ts`](../src/characters/parseRig.ts)와 [`head9Axis.ts`](../src/engine/head9Axis.ts)를 참고하세요.
+`rig.json`에서 데이터 기반 3×3 머리 변형 그리드, 각도 연동 불투명도 페이드, 요(yaw) 각도 기반 그리기 순서 이동을 켤 수 있습니다. 필드가 없는 리그는 기본 3축 경로를 유지하며, **파라미터 → 머리**의 9축 토글은 캐릭터 전환 시 설정을 유지하되 미지원 리그에서는 3축 폴백 안내를 띄웁니다. 상세 검증 규칙은 [`parseRig.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/characters/parseRig.ts)와 [`head9Axis.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/head9Axis.ts)를 참고하세요.
 
 ### 루트 `head9Axis`
 
@@ -52,14 +52,6 @@ Studio는 Cubism SDK 없이 TypeScript + WebGL2로 동작합니다.
   - `exclude`: 선택, 공유 그리드에서 뺄 파츠 ID 목록.
 - `parts`: 파츠 ID별로 로컬 `[0, 1] × [0, 1]` UV 공간의 4×4 그리드를 덮어씁니다(머리 부착 파츠만 허용).
 - 각 그룹·파츠는 최대 9개 포즈(`center`, `left`, `right`, `up`, `down`, `upLeft`, `upRight`, `downLeft`, `downRight`)를 `{ dx: number[16], dy: number[16] }`(행 우선 픽셀 오프셋)로 지정합니다. 대각선 4모서리를 생략하면 `gx + gy - g0`로 합성됩니다.
-
-#### 기존 팩의 머리 장식 마이그레이션
-
-[`prop_*` 분류 규칙](../src/engine/partRole.ts)은 이제 `hat`과 `helmet`을 독립된 단어로 인식합니다. `prop_tophat`과 `prop_sunhat`은 기본적으로 공중에 떠다니는 소품으로 분류됩니다. `head9Axis.parts`에서 이 파츠를 직접 참조하거나 `head9Axis.groups`의 특정 그룹에 머리에 바인딩할 수 있는 파츠가 하나도 남지 않으면 팩 전체를 불러올 수 없습니다.
-
-기존 ID와 그리드를 유지하려면 `rig.json`의 `parts` 배열에서 해당 머리 장식에 `"attach": "head"`를 추가하세요. `pack.json`의 `props`만 변경하면 바인딩이 복원되지 않습니다. `prop_sunhat`을 `prop_sun_hat`으로 바꾸고 해당 ID를 참조하는 곳을 모두 수정해도 됩니다.
-
-손에 드는 소품도 같은 규칙을 따릅니다. `prop_*`는 독립된 `hand` 단어가 있을 때만 손에 든 움직임을 사용합니다. `prop_rice_bowl` 같은 ID에서 이 움직임을 유지하려면 `"attach": "hand"`를 추가하세요.
 
 ### 파츠별 `angleOpacity`와 `zShiftByAngleX`
 

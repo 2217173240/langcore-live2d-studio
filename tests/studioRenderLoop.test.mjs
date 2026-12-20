@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createDefaultParams } from '../src/types/live2d.ts';
-import { createAudioLipSyncFrame } from '../src/engine/faceTracker.ts';
 import {
   applyDemoMotionParams,
   applySandboxParamOverrides,
   applySpeechMouthOverride,
   clampFrameDt,
+  createAudioLipSyncFrame,
   createDefaultRenderOptions,
   createLoopScheduler,
   fillHoloCardRenderOptions,

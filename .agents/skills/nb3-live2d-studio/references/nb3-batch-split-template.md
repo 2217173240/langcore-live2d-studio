@@ -1,6 +1,6 @@
 # Nano Banana 3 Batch Split Template (4 passes, any finished artwork)
 
-This is the **default first step of Phase 1**: run it on the master image (or on finished full-body art used as the master) before any per-part prompt. It gets the first ~21 registered parts (22 files with the background) out of one image with four API calls, so a batch of 10–20 characters is practical. The 47-part baseline hierarchy in [nb3-part-decomposition.md](./nb3-part-decomposition.md) is the standard starting point rather than an engine cap (real limits: `<= 128` imported parts in `src/packages/packageProtocol.ts`, `<= 2048px` per texture, `< 48 MiB` advisory / `<= 128 MiB` hard mipmapped VRAM in `scripts/perf-budget-config.mjs`): generate the parts this template does not produce (§4) with the per-part prompts there. When no API key is available for the script, fall back to per-part prompts for everything.
+This is the **default first step of Phase 1**: run it on the master image (or on finished full-body art used as the master) before any per-part prompt. It gets the first ~21 registered parts (22 files with the background) out of one image with four API calls, so a batch of 10–20 characters is practical. The 47-part hierarchy in [nb3-part-decomposition.md](./nb3-part-decomposition.md) is still the target: generate the parts this template does not produce (§4) with the per-part prompts there. When no API key is available for the script, fall back to per-part prompts for everything.
 
 Script: [`scripts/nb3-batch-split/batch_split.py`](../../../../scripts/nb3-batch-split/batch_split.py). Prompts: `scripts/nb3-batch-split/prompts/p1_body.txt` … `p4_eyes.txt` (edit them there, the script reads them at start).
 
@@ -58,9 +58,9 @@ Every part is a full-canvas RGBA PNG at the source resolution (height capped at 
 | File | Studio part ID | Notes |
 |---|---|---|
 | `00_background` | — | opaque; drop before rigging |
-| `01_back_hair` | `back_hair` | includes tails, wings, rear cape; separate visible `tail`/`tail_*` geometrically and complete occluded roots with `--part` |
+| `01_back_hair` | `back_hair` | includes tails, wings, rear cape; split `tail` / `tail_*` etc. by hand |
 | `02_body_inner` | `body_inner` | neck, torso, skirt, legs and shoes in one layer |
-| `03_arms` | `arm_R` + `arm_L` | both arms and held props; split existing pixels into `arm_R`/`arm_L` and complete occluded shoulders with `--part` |
+| `03_arms` | `arm_R` + `arm_L` | both arms and held props; cut into `arm_R` / `arm_L` by hand |
 | `04_face_base` | `face_base` | ears are still attached |
 | `05_nose_mouth` | `nose` + `mouth_closed` | no mouth kit yet; prompts in [§3.3](./nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts) |
 | `06_eye_{R,L}_sclera` | `eye_*_sclera` | |
@@ -73,17 +73,9 @@ Every part is a full-canvas RGBA PNG at the source resolution (height capped at 
 | `14_hair_bangs` | `hair_bangs` | ahoge included |
 | `15_headwear` | `cat_ear_*` / `head_fin_*` / accessories | all head accessories together |
 
-Not produced by the 4-pass split: independent ears, `neck_shadow`, the AIUEO mouth kit, closed/starry eyes, `eye_*_highlight_sub`, `eye_*_crease`, separate skirt and jacket, and occluded arm roots. Generate them with `batch_split.py <master> --out <dir> --part <id> --prompt "<prompt>" --box x,y,w,h [--ref ref.png]` (copy `bounds`, not `bbox`, from `manifest.json`) using the copyable prompts in [§3.3](./nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts).
+Not produced by this template (do them with the per-part prompts of [nb3-part-decomposition.md](./nb3-part-decomposition.md)): independent ears, `neck_shadow`, the AIUEO mouth kit, closed/starry eyes, `eye_*_highlight_sub`, `eye_*_crease`, separate skirt and jacket, arms split per side. Copyable prompts for the mouth kit, closed eyes, ears and `neck_shadow` are in [§3.3](./nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts). Downscale the parts onto the `864×1152` (or headroom-padded `3:4`) master canvas before feeding a `rigkit` recipe.
 
-### Native-resolution preservation (do not blanket-downsample to 1×)
-
-Do not flatten every part onto an `864×1152` 1× sheet before packing. `scripts/nb3-batch-split/batch_split.py` calls `extract_native_part` to export tight native-resolution crops under `parts_native/<file>.png` and records each part's logical canvas `bounds` (`{ x, y, w, h }`) and `native_scale` inside `manifest.json`.
-
-- Feed `parts_native/` crops directly into `scripts/rigkit/index.mjs` using `registerPart({ nativePng, bounds, cleanDust: true })` (add `autoCropNative: true` if you further edit or clean the crop).
-- Keep eyes, lashes, mouth parts, and hero accessories at 2× to 4× native pixel density so close-up zooms and high-DPI displays stay sharp.
-- Cap oversized backdrop, full-body, or wide-cape textures so every pack stays within `scripts/check-perf-budget.mjs` limits (`<= 2048px` hard maximum texture dimension, `< 48 MiB` advisory and `<= 128 MiB` hard mipmapped VRAM per pack). Verify the packed rig with `node scripts/rigkit/audit-layers.mjs <rigDir>` and `node scripts/check-perf-budget.mjs`.
-
-Each image folder also gets `compare.jpg` (original | restacked parts), `contact.jpg` (all parts on magenta), `parts_native/` (tight native-resolution crops), and `manifest.json` (crop boxes, logical part bounds, `native_file`, `native_scale`, registration log, restack difference).
+Each image folder also gets `compare.jpg` (original | restacked parts), `contact.jpg` (all parts on magenta) and `manifest.json` (crop boxes, part bounds, registration log, restack difference).
 
 ## 5. Known limits
 
@@ -118,12 +110,18 @@ Nano Banana 3 repaints every hidden area; these rules say what it may change and
 | iris (P4) | a full round disc, including what both eyelids hide; iris colour where the highlights were |
 | bare skin (P4 layer 0) | skin colour where the eyes, lashes, brows and hair were |
 
-### 6.2 Rear-hair check & targeted `--part` repaint
+### 6.2 Inspect the hidden surfaces
 
-`batch_split.py` checks `rear_hair.png` over the face mask (with P3 layer 4 composited behind P1 if needed; pass `--no-rear-hair name1,name2` only for intentionally hairless designs). If coverage fails, it writes all 4 passes' parts and `manifest.json`, exits non-zero, and prints a runnable `--part back_hair` command using the canonical prompt in [nb3-part-decomposition.md](./nb3-part-decomposition.md) so a single `--part back_hair` call finishes recovery in place. Never patch holes with flat color or mirrored bangs.
+P1 paints through the occluder. P2 supplies the face base on the same canvas. P3 layer 4 is an independent, matte interior underlay generated alongside the front hair. When there is a hole, composite the registered insert behind P1 only in the face region and its movement margin. Never borrow a visible outer crown, mirror bangs, paint a flat color or remove the face silhouette from the rear layer. For an intentionally hairless design, use `--no-rear-hair name1,name2` only for the identified exceptions.
 
-For supplied sheets or custom splits, run the offline checker directly:
+Before spending P4, the script checks the largest connected face region after excluding a 5% border to avoid ear tips and antialiasing. A rear alpha below 128 there yields `repair` and stops that character. Inspect `rear_hair.png` at native scale. The face-only offsets expose holes. They are diagnostic, not the live mesh. `rear_hair.json` includes missing pixels before and after the insert and two local brightness medians. Nearby pixels may belong to a collar, accessory or different lock. Use the actual nape hair for the visual decision. A median cannot establish a color match.
+
+1. Require continuous rear hair and appropriate shadow, including along the excluded edge. Reject both shiny patches and near-black disks. Keep the prior layer until the replacement passes. For a failed character, pass a complete corrected source-size RGBA back sheet with `--only name --rear-hair corrected.png`. Keep the original prompt and other inputs unchanged to reuse compatible cached passes.
+2. Inspect `contact.jpg` by hiding each covering layer in turn. Check roots, neck under the jaw, shoulder caps, clean skin under every expression, eye whites and complete irises. Keep independently animated cast shadows separate.
+3. Inspect `compare.jpg` for visible changes and swapped layers. After any replacement or resizing, run the offline checker on the actual full-canvas sheets being packed:
+
 ```bash
-python3 scripts/nb3-batch-split/check_rear_hair.py parts/01_back_hair.png parts/04_face_base.png qa
+uv run scripts/nb3-batch-split/check_rear_hair.py parts/01_back_hair.png parts/04_face_base.png qa
 ```
-Inspect `contact.jpg` and `compare.jpg`, then verify the packed rig with `capture-motion.mjs` and `review-motion.mjs --master`.
+
+4. Verify the final rig in the studio at neutral, left/right and up/down extremes, including some roll. Check the exposed inner hair against adjacent shadows and look for disconnections or clipping throughout the motion. A successful command means ready for this review.

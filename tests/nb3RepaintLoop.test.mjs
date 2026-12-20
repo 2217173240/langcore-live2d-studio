@@ -344,8 +344,8 @@ test('audit-layers remediation for sclera pinholes and duplicate overlaps points
     );
 
     const report = auditRigDirectory(dir);
-    const pinhole = report.findings.find((f) => f.ruleId === 'SCLERA_PINHOLE');
-    const dup = report.findings.find((f) => f.ruleId === 'DUPLICATE_OVERLAP_PAIR');
+    const pinhole = report.warnings.find((f) => f.code === 'SCLERA_PINHOLE');
+    const dup = report.warnings.find((f) => f.code === 'DUPLICATE_OVERLAP_PAIR');
 
     assert.ok(pinhole, 'expected SCLERA_PINHOLE finding');
     assert.match(pinhole.remediation, /scripts\/nb3-batch-split\/batch_split\.py/);

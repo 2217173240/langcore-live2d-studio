@@ -1,11 +1,11 @@
 import { parseGitHubRepoSpec } from '../accessories/githubAccessoryRepo.ts';
 import { PACKAGE_LIMITS } from '../packages/packageProtocol.ts';
-import {
-  parseRigManifest,
-  type ParseRigOptions,
-  type RemoteRigRebindConfig,
-} from './parseRig.ts';
+import { parseRigManifest } from 'banana-live2d-player';
+import { resolveLocalRigAssets } from '../packages/localCharacterPack.ts';
 import type { CharacterPack, ParsedRigManifest } from './types.ts';
+
+export type ParseRigOptions = NonNullable<Parameters<typeof parseRigManifest>[2]>;
+export type RemoteRigRebindConfig = NonNullable<ParseRigOptions['rebindSameRepoFloatingUrls']>;
 
 export interface RigLoadAttemptSource {
   readonly rigUrl: string;
@@ -130,11 +130,14 @@ export async function loadCharacterRigWithFallback<
 
   if (pack.localSource) {
     if (isAborted()) return null;
-    const baseData = parseRigManifest(pack.localSource.rigJson, pack.id, {
-      localAssetUrls: pack.localSource.assetUrls,
-      maxParts: PACKAGE_LIMITS.maxRemoteRigParts,
-      maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
-    });
+    const baseData = parseRigManifest(
+      resolveLocalRigAssets(pack.localSource.rigJson, pack.localSource.assetUrls),
+      pack.id,
+      {
+        maxParts: PACKAGE_LIMITS.maxRemoteRigParts,
+        maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
+      }
+    );
     const manifest = prepareManifest
       ? await prepareManifest(baseData)
       : (baseData as TManifest);

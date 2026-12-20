@@ -10,8 +10,11 @@ test('workshop entries have unique sources, creator credits, local covers and fi
   for (const p of pieces) {
     assert.equal(new URL(p.href).protocol, 'https:');
     assert.ok(p.author.trim() && !/^BV[0-9a-z]{10}$/i.test(p.author), p.id);
-    assert.match(p.cover, /^[\w.-]+\.(jpg|jpeg|webp|png|svg)$/);
+    assert.match(p.cover, /^[\w.-]+\.(jpg|jpeg|webp|png)$/);
     assert.ok(statSync(file('docs/workshop/' + p.cover)).size > 0);
+    if (new URL(p.href).hostname === 'www.bilibili.com' && new URL(p.href).pathname.startsWith('/video/')) {
+      assert.ok(Number.isFinite(p.frameSeconds) && p.frameSeconds >= 0, 'Missing video timestamp: ' + p.id);
+    }
     for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko']) assert.ok(p.title[lang]?.trim(), p.id);
   }
 });
@@ -27,6 +30,6 @@ test('all four README indexes follow the same workshop order and attribution as 
     const covers = [...grid.matchAll(/<a href="([^"]+)"><img src="([^"]+)"/g)].map(m => m.slice(1));
     assert.deepEqual(covers, pieces.map(p => [escape(p.href), prefix + p.cover]), path);
     const links = [...grid.matchAll(/<li><a href="([^"]+)">([^<]+)<\/a> · ([^<]+)<\/li>/g)].map(m => m.slice(1));
-    assert.deepEqual(links, pieces.map(p => [p.href, p.title[lang], p.author].map(escape)), 'Run npm run workshop:sync');
+    assert.deepEqual(links, pieces.map(p => [p.href, p.title[lang], p.author].map(escape)), 'Run pnpm run workshop:sync');
   }
 });

@@ -76,18 +76,13 @@ import {
   shouldShowMiniStageButton,
   syncMiniStageTheme,
 } from './bridge/miniStagePip';
-import { Live2DPhysicsEngine } from './engine/physics';
-import { CHAIN_REFERENCE_SLIDERS } from './engine/physicsChains';
-import { Live2DWebGLRenderer } from './engine/webglRenderer';
+import { Live2DPhysicsEngine, Live2DWebGLRenderer } from 'banana-live2d-player';
+import { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
 import { createLiveParamStore } from './engine/liveParamStore';
-import { normalizeCursorTarget } from './engine/cursorGaze';
 import {
-  AudioLipSyncAnalyzer,
+  DeviceGyroTracker,
+  IPhoneVtsTracker,
   WebcamFaceTracker,
-} from './engine/faceTracker';
-import { DeviceGyroTracker } from './engine/gyroTracker';
-import { IPhoneVtsTracker } from './engine/iphoneTracker';
-import {
   evaluateIphoneStatusAutoMode,
   planTrackingSourceSwitch,
   readPrivacyWarnDismissed,
@@ -99,7 +94,7 @@ import {
   shouldResetTelemetryOnModeChange,
   shouldRestorePrivacyOnModeChange,
   writePrivacyWarnDismissed,
-} from './engine/trackingSourceState';
+} from 'banana-live2d-player/tracking';
 import { getSpeechEngine, type MouthShape } from './engine/speech';
 import { AgentDriverEngine } from './engine/agentDriver';
 import { fitLookToRig, MAX_LOOK_BYTES, parsePreset, serializePreset } from './engine/lookPresetIo';
@@ -162,13 +157,7 @@ import {
   findMd3Backdrop,
   parseMd3BackdropParam,
 } from './stage/md3Backdrops';
-import {
-  clampStudioPan as clampPan,
-  clampStudioZoom as clampZoom,
-  isHomeView,
-  sanitizeRenderView,
-  stageHome,
-} from './stage/stageLayout';
+import { isHomeView, stageHome } from './stage/stageLayout';
 import {
   canAcceptStageInteractiveCommand,
   canCommitEnterHoloCard,
@@ -185,16 +174,16 @@ import {
   ACCESSORY_REPO_STORAGE_KEY,
   inspectLoadableAccessories,
   parseGitHubRepoSpec,
+  probeAccessoryImageWithFallback,
   resolveRepoAccessoryName,
-  resolveRepoAccessoryToWorn,
 } from './accessories/githubAccessoryRepo';
 import { ACCESSORY_COPY } from './accessories/accessoryI18n';
 import {
   MAX_WORN_ACCESSORIES,
   WORN_STORAGE_KEY,
-  accessoryStructureSignature,
+  accessoryPartGeometry,
+  accessoryPartId,
   augmentRigManifest,
-  buildAccessoryLayerGeometries,
   parseWorn,
   serializeWorn,
   wearAccessory,
@@ -224,6 +213,7 @@ import {
 import { PluginConsentModal } from './plugins/PluginConsentModal';
 import { PluginWidgetDock, type ActiveSandboxPluginInstance } from './plugins/PluginWidgetDock';
 import { clearRepoPluginStorage } from './plugins/pluginSandboxBridge';
+import { ACCESSORY_LIMITS } from './accessories/accessoryProtocol';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
 import {
@@ -233,7 +223,6 @@ import {
   resolveAccessoryRepoAfterUnload,
 } from './bridge/shareUrl';
 import type { PetBridgeMessage, PetCommandAction, PetRuntimeStatus, PetSyncState } from './types/petBridge';
-import { discoverBridges, type BridgeAvailability } from './bridge/bridgeDiscovery';
 import {
   ObsBridgeSocket,
   clearObsReceivedAccessoryCache,
@@ -282,7 +271,7 @@ const INITIAL_IPHONE_STATUS: IPhoneBridgeStatus = {
 
 const EMPTY_CAPABILITIES: RigCapabilities = {
   ledGlow: false,
-  tail: false,
+  whaleTail: false,
   headFins: false,
   catEars: false,
   starryEyes: false,
@@ -292,8 +281,8 @@ const EMPTY_CAPABILITIES: RigCapabilities = {
 
 const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
   enabled: true,
-  hairStiffness: CHAIN_REFERENCE_SLIDERS.hairStiffness,
-  hairDamping: CHAIN_REFERENCE_SLIDERS.hairDamping,
+  hairStiffness: 1.0,
+  hairDamping: 0.72,
   eyeJellyIntensity: 1.15,
   clothIntensity: 1.15,
   earBounce: 1.1,
@@ -356,6 +345,19 @@ function homeView(guests = 0, rig?: RigManifest | null) {
   return stageHome(window.innerWidth, window.innerHeight, guests, rig);
 }
 
+function isLocalBridgeHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname;
+  return (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host.startsWith('192.168.') ||
+    host.startsWith('10.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+  );
+}
+
 function clonePartStates(
   src: Record<string, { visible: boolean; opacity: number }>
 ): Record<string, { visible: boolean; opacity: number }> {
@@ -366,7 +368,26 @@ function clonePartStates(
   return out;
 }
 
+const MIN_ZOOM = 0.3;
+// No practical ceiling: 50x is only a guard against runaway wheel input and float precision loss.
+const MAX_ZOOM = 50;
 const ZOOM_BUTTON_STEP = 1.15;
+
+// Pan lives in clip space while the model spans roughly +-zoom there, so the
+// reachable range has to grow with zoom or the edges (face, feet) can never be
+// dragged to the middle of the stage once zoomed in.
+function panLimitFor(zoom: number): number {
+  return Math.max(0.85, zoom);
+}
+
+function clampPan(value: number, zoom: number): number {
+  const limit = panLimitFor(zoom);
+  return Math.max(-limit, Math.min(limit, value));
+}
+
+function clampZoom(zoom: number): number {
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+}
 
 // Zoom around the stage center: whatever sits in the middle stays there.
 function zoomView<T extends { zoom: number; panX: number; panY: number }>(prev: T, rawZoom: number): T {
@@ -409,7 +430,6 @@ function parseInitialQuery() {
     return {
       obsMode: false,
       obsLockView: false,
-      obsLocalPhysics: false,
       explicitWebcam: false,
       explicitDemo: false,
       charId: DEFAULT_CHARACTER_ID,
@@ -498,9 +518,8 @@ function applyAccessoryGeometry(
   worn: readonly WornAccessory[]
 ): void {
   for (const item of worn) {
-    for (const layer of buildAccessoryLayerGeometries(base, item)) {
-      renderer.updatePartGeometry(layer.partId, layer.bounds, layer.pivot);
-    }
+    const { bounds, pivot } = accessoryPartGeometry(base, item);
+    renderer.updatePartGeometry(accessoryPartId(item.anchor, item.key), bounds, pivot);
   }
 }
 
@@ -628,8 +647,6 @@ export function App() {
   const [miniStageBusy, setMiniStageBusy] = useState(false);
   const [holoCardOpen, setHoloCardOpen] = useState<boolean>(() => initialQueryRef.current.holoCard);
   const [sarCardOpen, setSarCardOpen] = useState(false);
-  // The inspector is still interactive while the SAR module is downloading.
-  const [sarModalOpen, setSarModalOpen] = useState(false);
   const [sarCardItem, setSarCardItem] = useState<string | undefined>(undefined);
   const [holoCardSettings, setHoloCardSettings] = useState<HoloCardSettings>(() =>
     readCardSettings(initialQueryRef.current.holoCard ? new URLSearchParams(window.location.search) : undefined)
@@ -921,22 +938,8 @@ export function App() {
   physicsConfigRef.current = physicsConfig;
   const trackingConfigRef = useRef(trackingConfig);
   trackingConfigRef.current = trackingConfig;
-  const isDarkStageCanvas =
-    renderOptions.backgroundStyle === 'dark' ||
-    (renderOptions.backgroundStyle === 'md3'
-      ? findMd3Backdrop(renderOptions.backgroundColorId)?.tone === 'dark'
-      : renderOptions.backgroundStyle === 'chroma'
-        ? false
-        : theme === 'dark');
-  const themedRenderOptions = useMemo<RenderOptions>(
-    () =>
-      renderOptions.wireframeColor !== undefined
-        ? renderOptions
-        : { ...renderOptions, wireframeColor: isDarkStageCanvas ? '#52c7ff' : '#1d4ed8' },
-    [renderOptions, isDarkStageCanvas]
-  );
-  const renderOptionsRef = useRef(themedRenderOptions);
-  renderOptionsRef.current = themedRenderOptions;
+  const renderOptionsRef = useRef(renderOptions);
+  renderOptionsRef.current = renderOptions;
   const audioActiveRef = useRef(audioActive);
   audioActiveRef.current = audioActive;
   const petStatusRef = useRef(petStatus);
@@ -1020,6 +1023,11 @@ export function App() {
     () => (manifest ? resolveOutfitAccessoryIds(manifest, activePack.props.map((p) => p.id)) : []),
     [activePack.props, manifest]
   );
+  const effectiveTrackingSource = resolveEffectiveTrackingSource({
+    trackingSource,
+    isMobile,
+    isObsMode,
+  });
   const webcamActive = resolveWebcamUiActive({
     petOpen: petStatus.open,
     petWebcamActive: petStatus.webcamActive,
@@ -1028,14 +1036,13 @@ export function App() {
   });
 
   const showToast = useCallback((message: string, opts?: { canUndo?: boolean }) => {
-    if (isObsMode) return;
     window.clearTimeout(toastTimerRef.current);
     const id = ++toastIdRef.current;
     setToast({ id, message, canUndo: opts?.canUndo });
     toastTimerRef.current = window.setTimeout(() => {
       setToast((cur) => (cur?.id === id ? null : cur));
     }, opts?.canUndo || message.length > 30 ? 4800 : 2600);
-  }, [isObsMode]);
+  }, []);
 
   const {
     bgmRef,
@@ -1548,6 +1555,8 @@ export function App() {
         if (!loaded || controller.signal.aborted || !rendererRef.current) return;
 
         const { baseData, manifest: data } = loaded;
+        physicsRef.current.setChains(data.physics, data.physicsFps);
+        physicsRef.current.setHairTuning(pack.render.hairPhysics);
         const wearable = resolvedWearable ?? [];
         const initialParts: Record<string, { visible: boolean; opacity: number }> = {};
         const initialDefaults: Record<string, boolean> = {};
@@ -1613,7 +1622,6 @@ export function App() {
           baseManifestRef.current = baseData;
           setManifest(data);
           setPartStates(initialParts);
-          physicsRef.current.setChainTuning(data.physics?.chains);
           resetStagePhysics();
           rangeEditRef.current = null;
           undoStackRef.current = [];
@@ -1638,9 +1646,9 @@ export function App() {
     showToast(`${t.characterSwitched} ${activeCopy.name}`);
   }, [activeCopy.name, loadError, pushSharedControl, showToast, shownCharacterId, t.characterSwitched, targetCharacterId]);
 
-  // Wear / take off user accessories on the loaded rig. Only a change of pictures or rig metadata
-  // rebuilds parts; moving or resizing is applied in place by the effect below.
-  const wornStructureKey = wornAccessories.map(accessoryStructureSignature).join(',');
+  // Wear / take off user accessories on the loaded rig. Only a change of pictures rebuilds parts;
+  // moving or resizing is applied in place by the effect below.
+  const wornStructureKey = wornAccessories.map((w) => `${accessoryPartId(w.anchor, w.key)}@${w.src}`).join(',');
   useEffect(() => {
     const base = baseManifestRef.current;
     const renderer = rendererRef.current;
@@ -1702,15 +1710,7 @@ export function App() {
     if (base && rendererRef.current) applyAccessoryGeometry(rendererRef.current, base, wornAccessories);
 
     // Local try-on drafts are blob URLs: free each one as soon as nothing wears it any more.
-    const live = new Set<string>();
-    for (const w of wornAccessories) {
-      if (w.src.startsWith('blob:')) live.add(w.src);
-      if (w.layers) {
-        for (const layer of w.layers) {
-          if (layer.src.startsWith('blob:')) live.add(layer.src);
-        }
-      }
-    }
+    const live = new Set(wornAccessories.map((w) => w.src).filter((src) => src.startsWith('blob:')));
     for (const url of wornBlobUrlsRef.current) {
       if (!live.has(url)) URL.revokeObjectURL(url);
     }
@@ -1787,12 +1787,18 @@ export function App() {
           for (const item of pkg.accessories.slice(0, MAX_WORN_ACCESSORIES)) {
             if (signal?.aborted) return false;
             try {
-              const wornItem = await resolveRepoAccessoryToWorn(
-                item,
-                resolveRepoAccessoryName(item, localeRef.current)
-              );
+              const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src);
               if (signal?.aborted) return false;
-              resolved.push(wornItem);
+              resolved.push({
+                key: item.key,
+                libraryId: null,
+                name: resolveRepoAccessoryName(item, localeRef.current),
+                anchor: item.anchor,
+                placement: item.placement,
+                src: resolvedSrc,
+                width: Math.min(width, ACCESSORY_LIMITS.maxDimension),
+                height: Math.min(height, ACCESSORY_LIMITS.maxDimension),
+              });
             } catch {
               // Skip unreachable individual PNG
             }
@@ -2053,14 +2059,12 @@ export function App() {
         trackingConfigRef.current = nextMockCfg;
         setTrackingConfig(nextMockCfg);
       },
-      // Clip-space offsets move the model. Positive panY moves it up.
-      setRenderView: (zoom: number, panX?: number, panY?: number) => {
-        setRenderOptions((p) => ({ ...p, ...sanitizeRenderView(p, zoom, panX, panY) }));
+      setRenderView: (zoom: number, panX = 0, panY = -0.06) => {
+        setRenderOptions((p) => ({ ...p, zoom, panX, panY }));
       },
-      // Normalized coordinates in [-1, 1], with the origin at the center.
       setCursorTarget: (x: number, y: number) => {
         pointerClientRef.current.active = false;
-        cursorTargetRef.current = normalizeCursorTarget(x, y);
+        cursorTargetRef.current = { x, y };
       },
       getMusicStats: () => ({
         ...beatGrooveRef.current.getAnalysisStats(),
@@ -3454,26 +3458,21 @@ export function App() {
     !holoCardOpen &&
     !mobileFeedback;
 
+  const activeCharacterRepoSpec = activePack.remoteSource?.repoSpec;
   const handleCopyObsUrl = useCallback(() => {
     const obsUrl = buildObsTransparentUrl({
       origin: window.location.origin,
       pathname: window.location.pathname,
       characterId: activePack.id,
+      characterPackageSpec: activeCharacterRepoSpec,
     });
     void copyStudioLink(obsUrl, t.copyObsUrl, t.toastObsUrlCopied);
-  }, [copyStudioLink, t.copyObsUrl, t.toastObsUrlCopied, activePack.id]);
+  }, [copyStudioLink, t.copyObsUrl, t.toastObsUrlCopied, activePack.id, activeCharacterRepoSpec]);
 
-  // A static build can be served on the same hostname as Vite dev or preview.
-  const [bridges, setBridges] = useState<BridgeAvailability | null>(null);
-  useEffect(() => discoverBridges(setBridges), []);
-
-  // Probe & subscribe to the iPhone UDP -> SSE bridge advertised by Vite.
+  // Probe & subscribe to the local Vite iPhone UDP -> SSE bridge (gracefully skipped on static hosts)
+  const shouldProbeBridge = isObsMode || effectiveTrackingSource === 'iphone' || isLocalBridgeHost();
   useEffect(() => {
-    if (bridges?.iphone === undefined) return;
-    if (!bridges.iphone) {
-      setIphoneBridgeAvailable(false);
-      return;
-    }
+    if (!shouldProbeBridge) return;
     let cancelled = false;
     let prevIphoneReceiving = false;
     const tracker = iphoneTrackerRef.current;
@@ -3526,7 +3525,8 @@ export function App() {
             );
           }
         },
-        onControl: (ctrl) => {
+        onControl: (rawCtrl) => {
+          const ctrl = rawCtrl as SharedStudioControl;
           syncedControlRef.current = ctrl;
           if (!isObsMode || obsStudioConnectedRef.current) return;
           const syncedPack = findCharacterPack(ctrl.characterId);
@@ -3615,7 +3615,7 @@ export function App() {
       cancelled = true;
       tracker.unsubscribe();
     };
-  }, [bridges?.iphone, iphoneTrackerRef, isObsMode, trackerRef]);
+  }, [iphoneTrackerRef, isObsMode, pushSharedControl, shouldProbeBridge, trackerRef]);
 
   const shownCharacterIdRef = useRef(shownCharacterId);
   shownCharacterIdRef.current = shownCharacterId;
@@ -3810,13 +3810,16 @@ export function App() {
 
   // Probe & connect to the local Vite OBS live mirror WebSocket bridge (skipped silently on static hosts)
   useEffect(() => {
-    if (bridges?.obs === undefined) return;
-    const advertised = bridges.obs;
     let cancelled = false;
     let sock: ObsBridgeSocket | null = null;
 
     async function initObsBridge() {
-      const status = advertised ? await probeObsBridge() : null;
+      if (!isLocalBridgeHost()) {
+        setObsBridgeStatus(UNAVAILABLE_OBS_STATUS);
+        setObsBridgeChecked(true);
+        return;
+      }
+      const status = await probeObsBridge();
       if (cancelled) return;
       if (!status) {
         setObsBridgeStatus(UNAVAILABLE_OBS_STATUS);
@@ -3915,7 +3918,7 @@ export function App() {
         clearObsSentAccessoryCache();
       }
     };
-  }, [bridges?.obs, clearCamera, isObsMode, trackerRef]);
+  }, [clearCamera, isObsMode, trackerRef]);
 
   // Push discrete Studio stage changes to the local OBS bridge cache/clients
   useEffect(() => {
@@ -3992,9 +3995,10 @@ export function App() {
   // Local dev Agent Driver WebSocket bridge (Issue #54: AI Agent as Live2D Nakanohito).
   // When OBS is actively mirrored by Studio (or still probing the OBS bridge), let Studio be
   // the sole Agent Driver client so speech/audio never double-plays across both pages.
-  const shouldConnectAgent = !isObsMode || (obsBridgeChecked && !obsStudioConnected);
   useEffect(() => {
-    if (!shouldConnectAgent) return;
+    if (isObsMode && (!obsBridgeChecked || obsStudioConnected)) {
+      return;
+    }
     const engine = new AgentDriverEngine({
       role: 'studio',
       getCanvas: () => canvasRef.current,
@@ -4090,7 +4094,7 @@ export function App() {
         agentDriverRef.current = null;
       }
     };
-  }, [computeEffectiveVisibility, liveParamStoreRef, pushSharedControl, shouldConnectAgent]);
+  }, [computeEffectiveVisibility, isObsMode, liveParamStoreRef, obsBridgeChecked, obsStudioConnected, pushSharedControl]);
 
   useEffect(() => {
     const obsMirrorStreaming =
@@ -5055,7 +5059,7 @@ export function App() {
                 head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
                 onToggleHead9Axis={handleToggleHead9Axis}
                 paramStore={liveParamStoreRef.current}
-                paramsActive={!desktopChromeOff && !sarModalOpen}
+                paramsActive={!desktopChromeOff}
                 onChangeParam={handleChangeParam}
                 onChangeHead={trackingMode === 'manual' ? handleChangeHead : undefined}
                 onResetParamGroup={handleResetParamGroup}
@@ -5134,7 +5138,7 @@ export function App() {
           videoRef={videoRef}
           overlayCanvasRef={overlayCanvasRef}
           paramStore={liveParamStoreRef.current}
-          paramsActive={!mobileChromeOff && !sarModalOpen}
+          paramsActive={!mobileChromeOff}
           onChangeParam={handleChangeParam}
           onChangeHead={trackingMode === 'manual' ? handleChangeHead : undefined}
           onResetParams={handleResetParams}
@@ -5261,7 +5265,6 @@ export function App() {
               remoteItems={sarRemoteItems}
               head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
               onClose={handleCloseSarCard}
-              onModalChange={setSarModalOpen}
             />
           </Suspense>
         )}

@@ -29,11 +29,11 @@ Studio uses TypeScript and WebGL2 without a Cubism SDK dependency. The table lin
 
 | Technique | Reference | Implementation |
 |---|---|---|
-| 2.5D character rendering | Inochi2D, Inox2D and `@ikijs/engine` | [WebGL2 renderer](../src/engine/webglRenderer.ts) draws the rig’s textured meshes in order. |
-| Surface and path deformation | Warp and path deformers | [Bézier warps](../src/engine/bezierWarp.ts) use cubic surfaces for broad areas and curves for details such as lashes, brows and lips. |
-| Clipping | Clipping IDs and dynamic masks | The [renderer](../src/engine/webglRenderer.ts) uses the stencil buffer to confine eye and mouth details to their masks. |
-| Secondary motion | Physics3 pendulums | [Physics](../src/engine/physics.ts) runs coupled `MultiPendulumChain` pendulums (hair, eye highlights, lash tips, skirts, ribbons, optional tail) plus a 2D bust spring. |
-| Face tracking | ARKit blendshapes and One Euro filtering | The [face tracker](../src/engine/faceTracker.ts) maps MediaPipe signals to rig parameters. [Audio lip sync](../src/engine/audioLipSync.ts) can drive the mouth from sound. |
+| 2.5D character rendering | Inochi2D, Inox2D and `@ikijs/engine` | [WebGL2 renderer](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/webglRenderer.ts) draws the rig’s textured meshes in order. |
+| Surface and path deformation | Warp and path deformers | [Bézier warps](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/bezierWarp.ts) use cubic surfaces for broad areas and curves for details such as lashes, brows and lips. |
+| Clipping | Clipping IDs and dynamic masks | The [renderer](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/webglRenderer.ts) uses the stencil buffer to confine eye and mouth details to their masks. |
+| Secondary motion | Physics3 pendulums | [Physics](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts) runs coupled `MultiPendulumChain` pendulums (hair, eye highlights, lash tips, skirts, ribbons, optional tail) plus a 2D bust spring. |
+| Face tracking | ARKit blendshapes and One Euro filtering | The [face tracker](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/faceTracker.ts) maps MediaPipe signals to rig parameters. [Audio lip sync](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/audioLipSync.ts) can drive the mouth from sound. |
 
 For a quick review, compare the neutral pose with turns in both directions. Blink, open the mouth and tilt the torso at each angle. Check the neck seam, hair roots, far eye and edges of the mouth before tuning motion.
 
@@ -52,14 +52,6 @@ A `rig.json` manifest can opt into data-driven 3×3 head warp grids, angle-drive
   - `exclude`: optional list of part IDs to skip for the shared group grid.
 - `parts`: keyed by part ID, evaluated in each part's local `[0, 1] × [0, 1]` UV space and validated against the same head-attached part eligibility in both the parser and renderer.
 - Each group or part grid set accepts up to nine keyform poses — `center`, `left`, `right`, `up`, `down`, `upLeft`, `upRight`, `downLeft`, `downRight` — where each pose provides `{ dx: number[16], dy: number[16] }` (row-major 4×4 cubic Bézier control-point deltas in canvas pixels). Omitted diagonal corners are synthesized as `gx + gy - g0`.
-
-#### Migrating headwear in existing packs
-
-The [`prop_*` classifier](../src/engine/partRole.ts) now matches `hat` and `helmet` as separate tokens. Parts named `prop_tophat` or `prop_sunhat` now float by default. The pack fails to load if `head9Axis.parts` references one of these parts directly or if a group in `head9Axis.groups` loses its last eligible head part.
-
-To keep the ID and grid, add `"attach": "head"` to the headwear entry in the `parts` array of `rig.json`. Changing only `props` in `pack.json` leaves the binding unresolved. Alternatively, rename `prop_sunhat` to `prop_sun_hat` and update every reference to that ID.
-
-Handheld props follow the same rule. A `prop_*` ID selects hand-held motion only through a separate `hand` token, so add `"attach": "hand"` to keep that motion for IDs such as `prop_rice_bowl`.
 
 ### Per-part `angleOpacity` and `zShiftByAngleX`
 

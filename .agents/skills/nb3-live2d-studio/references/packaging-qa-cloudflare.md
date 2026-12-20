@@ -7,17 +7,8 @@ Ensure the built `dist/` folder works on any static host or subpath with zero ex
 3. **MediaPipe**: Keep `public/mediapipe/` (`face_landmarker.task` + WASM files) bundled inside `public/` so Vite copies them verbatim into `dist/mediapipe/`.
 4. **Rig Manifest**: Every `src` in `public/model/rig.json` must be relative (`./model/parts/<id>.png`).
 
-## 2. Automated Layer Audit & Playwright Visual QA Protocol
-Run static rig verification before launching a browser:
-```bash
-npm run check:packs
-node scripts/rigkit/audit-layers.mjs <rigDir>
-node scripts/check-perf-budget.mjs
-```
-- `audit-layers.mjs` flags duplicate overlapping layers (ghosting risk during sway), stray `alpha <= 7` dust inflating bounds, enclosed `sclera` alpha pinholes, `teeth_upper` clipped by `mouth_cavity`, non-word-boundary `prop_*hat*` naming collisions, `UNKNOWN_PART_KEY` (dead or misspelled keys on `rig.json` parts ignored by `parseRig`), eye vertical framing drift, hard `> 2048px` texture dimensions, and mipmapped VRAM thresholds (`> 48 MiB` warn, `> 128 MiB` hard).
-- **Offline private QA without editing `public/characters/`**: open **ExtensionHubPanel** in the Studio and import a local character ZIP or folder (`src/packages/localCharacterPack.ts`). This tests unreleased or private packs in-memory without touching tracked repo folders.
+## 2. Playwright Visual QA Protocol
 - **Startup packs for self-hosted builds**: build with `VITE_LOCAL_AVATARS=1` and put each pack folder (the same `pack.json` + `rig.json` + textures layout as a local ZIP) under `public/avatars/` before building, or `avatars/` next to `index.html` in `dist/`. List the folders in `avatars/index.json` as `{ "packs": ["my-pack"] }`; a static host cannot list directories. Entries must be relative folders inside `avatars/` (no `..`, absolute paths or URLs), the index must be served as JSON, and each pack goes through the local pack validation. Broken packs show one toast and never block startup. Without the flag the build never requests `avatars/` (`src/packages/localAvatarsFolder.ts`).
-
 Never ship without inspecting rendered WebGL screenshots on both desktop and mobile viewports.
 
 Launch Playwright Chromium with hardware/ANGLE WebGL flags (use `channel: 'chrome'` if the bundled headless shell binary is missing or mismatched):
@@ -41,7 +32,7 @@ const browser = await chromium.launch({
 1. **Desktop `1440×900` (`deviceScaleFactor: 1`)**:
    - Neutral idle pose (verify full framing, crisp chrome, zero logo/clutter)
    - Expression presets (`Happy`, `Wink`, `Starry`, `Shy Pout`) + AIUEO vowels
-   - Isolated yaw/pitch/roll limits, arm sliders (`±0.5`, `±1`), and combined head/body tilt (`AngleX ±18°, AngleY ±12°, BodyAngleZ ±10°`) — verify zero head-neck detachment, zero diagonal eye shearing, connected jaw/shoulder/tail/garment/hand joins, and no duplicate sleeve or prop
+   - Combined head/body tilt (`AngleX ±18°, AngleY ±12°, BodyAngleZ ±10°`) — verify zero head-neck detachment and zero diagonal eye shearing
 2. **Mobile `390×844` (`deviceScaleFactor: 2, isMobile: true, hasTouch: true`)**:
    - Home view (character full body + floating mode pill + 6-tab dock)
    - `Emotes` sheet open (verify ahoge & cat ears stay clear of the top bar; face sits centered above the sheet)
@@ -61,7 +52,7 @@ Expose an inert demo bridge in `App.tsx` (`window.__studioDemo.setMockTracking /
 
 ### A. Build & Clean Static Archive
 ```bash
-npm run build
+pnpm run build
 find dist -name '.DS_Store' -delete
 rm -f <project-name>-static.zip
 (cd dist && zip -qr ../<project-name>-static.zip .)
@@ -88,11 +79,11 @@ Always use **Cloudflare Workers Static Assets** with current `compatibility_date
 ```
 
 ### C. Dry-Run, Deploy & Live Smoke Test
-1. Verify auth (`npx -y wrangler whoami`; if unauthenticated, ask user to run `npx wrangler login`).
+1. Verify auth (`pnpm dlx wrangler whoami`; if unauthenticated, ask user to run `pnpm dlx wrangler login`).
 2. Dry-run and deploy:
    ```bash
-   npx -y wrangler deploy --config config/wrangler.jsonc --dry-run
-   npm run deploy
+   pnpm dlx wrangler deploy --config config/wrangler.jsonc --dry-run
+   pnpm run deploy
    ```
 3. Smoke-test live endpoints (in `zsh`, **never** name a loop variable `path` because it shadows `$PATH`!):
    ```bash

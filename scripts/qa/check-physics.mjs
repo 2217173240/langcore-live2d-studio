@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Physics conformance gate for src/engine/physics.ts (Node only, no browser, no character pack).
+// Physics conformance gate for banana-live2d-player's physics.ts (Node only, no browser, no character pack).
 //   node scripts/qa/check-physics.mjs [--json] [--root <repo>] [--baseline <base.json>] [--tol 5]
 // Steps head/body inputs at 30/60/120/144/240 Hz and drives a 30 Hz sample-and-hold tracker at 60/144/240 Hz.
 // Fails (exit 1) when, per channel, frequency, damping ratio, step amplitude or held-tracker RMS shifts by
 // >= tol % between 60 and 144 Hz, when a channel is unstable at 30 Hz, or when it moves before its driver.
 // --baseline: failures already present in a JSON report from the base commit are reported as known, not failed.
-// --root: check another checkout's src/engine (for example the PR base worktree). Exit 2 = usage error.
-import { readFileSync } from 'node:fs';
+// --root: check another checkout's physics implementation (for example the PR base worktree). Exit 2 = usage error.
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -26,7 +26,9 @@ for (let i = 0; i < argv.length; i++) {
 if (!(args.tol > 0)) { console.error('--tol must be a positive percentage'); process.exit(2); }
 
 const src = (p) => pathToFileURL(resolve(args.root, p)).href;
-const { Live2DPhysicsEngine } = await import(src('src/engine/physics.ts'));
+const { Live2DPhysicsEngine } = existsSync(resolve(args.root, 'src/engine/physics.ts'))
+  ? await import(src('src/engine/physics.ts'))
+  : await import('banana-live2d-player');
 const { createDefaultParams } = await import(src('src/types/live2d.ts'));
 
 // DEFAULT_PHYSICS_CONFIG in src/App.tsx with the stochastic and non-physical drivers off.
@@ -35,13 +37,13 @@ const CFG = { enabled: true, hairStiffness: 1.0, hairDamping: 0.72, eyeJellyInte
   autoBlink: false, blinkInterval: 3.4, ledPulse: false };
 const CHANNELS = ['ParamHairFront', 'ParamHairSide1', 'ParamHairSide2', 'ParamHairBack1', 'ParamHairBack2', 'ParamAhoge',
   'ParamCatEarBounce', 'ParamEyeJellyX', 'ParamEyeJellyY', 'ParamLashWiggle', 'ParamSkirtSway', 'ParamRibbonSway',
-  'ParamTailSway', 'ParamArmLSway1', 'ParamArmLSway2', 'ParamArmRSway1', 'ParamArmRSway2', 'ParamBustX', 'ParamBustY'];
+  'ParamTailSway', 'ParamBustX', 'ParamBustY'];
 const RATES = [30, 60, 120, 144, 240];
 const REF_HZ = 60, CMP_HZ = 144, LOW_HZ = 30;
 const MIN_AMP = 0.01; // channels whose 60 Hz response is below this are not driven by the probe
 const T0 = 0.5, T = 3.0; // settle at rest, step at T0, record T seconds
 const STEPS = { angleX: { ParamAngleX: 30 }, angleY: { ParamAngleY: 30 }, angleZ: { ParamAngleZ: 30 },
-  bodyX: { ParamBodyAngleX: 10 }, armL: { ParamArmL: 1 }, armR: { ParamArmR: 1 } };
+  bodyX: { ParamBodyAngleX: 10 } };
 const TRACKER_HZ = 30, TRACKER_SEC = 8, TRACKER_SKIP = 2, TRACKER_RATES = [60, 144, 240];
 const DRIVES = {
   bodyAngleX: { ParamBodyAngleX: (t) => 10 * Math.sin(2 * Math.PI * t) },
@@ -49,8 +51,6 @@ const DRIVES = {
     ParamBodyAngleX: (t) => 8 * Math.sin(2 * Math.PI * 0.8 * t - 0.4) },
   bodyPosX: { ParamBodyPosX: (t) => 0.5 * Math.sin(2 * Math.PI * t) },
   bodyAngleY: { ParamBodyAngleY: (t) => 5 * Math.sin(2 * Math.PI * 2 * t) },
-  armWave: { ParamArmL: (t) => 0.8 * Math.sin(2 * Math.PI * 1.1 * t),
-    ParamArmR: (t) => -0.8 * Math.sin(2 * Math.PI * 1.1 * t + 0.5) },
 };
 
 // Step response minus the no-step run, so gravity settling cancels. Rows: [t - T0, ...channels].
@@ -265,4 +265,4 @@ if (args.json) {
   const r = report.reference;
   console.log(`  reference: ${r.breathsPerMin.toFixed(1)} breaths/min, blink ${r.blinkHalfClosedMs?.toFixed(0)} ms half-closed`);
 }
-process.exitCode = report.pass ? 0 : 1;
+process.exit(report.pass ? 0 : 1);

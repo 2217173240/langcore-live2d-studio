@@ -14,7 +14,6 @@
  */
 
 import type { ParamValues } from '../types/live2d';
-import { analyserSmoothingTauSec, smoothSpectrumDbInPlace, spectrumBinsThroughHz } from './audioLipSync.ts';
 
 export interface BeatGrooveSettings {
   /** Overall groove amplitude multiplier (0.2..1.6, default 1.0). */
@@ -853,18 +852,9 @@ const UNUSABLE_AUDIO_ELEMENTS = new WeakSet<HTMLAudioElement>();
  * Browser Web Audio adapter attaching lazily (at most once per `<audio>`) to Studio BGM.
  * Keeps cached AudioContext alive across pause/disable so playback is never silenced.
  */
-// Matches the former AnalyserNode smoothingTimeConstant 0.55 at 60 Hz.
-const GROOVE_SPECTRUM_TAU_SEC = analyserSmoothingTauSec(0.55);
-const GROOVE_MIN_DB = -85;
-const GROOVE_MAX_DB = -18;
-// Highest frequency BeatGrooveProcessor reads (its high band ends at 8 kHz).
-const GROOVE_MAX_HZ = 8000;
-
 export class MusicBeatGrooveController {
   private graph: CachedMediaAudioGraph | null = null;
   private spectrum: Uint8Array<ArrayBuffer> | null = null;
-  private freqDb: Float32Array<ArrayBuffer> | null = null;
-  private freqMag: Float32Array<ArrayBuffer> | null = null;
   private readonly processor = new BeatGrooveProcessor();
   private spectrumReadCount = 0;
 
@@ -877,8 +867,6 @@ export class MusicBeatGrooveController {
         MEDIA_AUDIO_GRAPH_CACHE.delete(audioEl);
         this.graph = null;
         this.spectrum = null;
-        this.freqDb = null;
-        this.freqMag = null;
         return false;
       }
       this.resumeIfNeeded();
@@ -893,7 +881,7 @@ export class MusicBeatGrooveController {
         return false;
       }
       this.graph = cached;
-      this.allocSpectrum(cached);
+      this.spectrum = new Uint8Array(new ArrayBuffer(cached.analyser.frequencyBinCount));
       this.resumeIfNeeded();
       return true;
     }
@@ -909,10 +897,9 @@ export class MusicBeatGrooveController {
       const ctx = new Ctor();
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 2048;
-      // Spectrum smoothing runs in sample() with the frame dt, so it is frame-rate independent.
-      analyser.smoothingTimeConstant = 0;
-      analyser.minDecibels = GROOVE_MIN_DB;
-      analyser.maxDecibels = GROOVE_MAX_DB;
+      analyser.smoothingTimeConstant = 0.55;
+      analyser.minDecibels = -85;
+      analyser.maxDecibels = -18;
 
       const source = ctx.createMediaElementSource(audioEl);
       source.connect(analyser);
@@ -922,42 +909,12 @@ export class MusicBeatGrooveController {
       MEDIA_AUDIO_GRAPH_CACHE.set(audioEl, graph);
 
       this.graph = graph;
-      this.allocSpectrum(graph);
+      this.spectrum = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
       this.resumeIfNeeded();
       return true;
     } catch {
       UNUSABLE_AUDIO_ELEMENTS.add(audioEl);
       return false;
-    }
-  }
-
-  private allocSpectrum(graph: CachedMediaAudioGraph): void {
-    const binCount = graph.analyser.frequencyBinCount;
-    this.spectrum = new Uint8Array(new ArrayBuffer(binCount));
-    this.freqDb = new Float32Array(new ArrayBuffer(binCount * 4));
-    this.freqMag = new Float32Array(
-      new ArrayBuffer(spectrumBinsThroughHz(GROOVE_MAX_HZ, binCount, graph.ctx.sampleRate) * 4)
-    );
-  }
-
-  /**
-   * Smoothed byte spectrum, mapped like AnalyserNode.getByteFrequencyData over the bins the
-   * processor reads; bins above GROOVE_MAX_HZ stay 0.
-   */
-  private readSpectrum(
-    analyser: AnalyserNode,
-    spectrum: Uint8Array,
-    freqDb: Float32Array<ArrayBuffer>,
-    freqMag: Float32Array,
-    dtMicros: number
-  ): void {
-    analyser.getFloatFrequencyData(freqDb);
-    smoothSpectrumDbInPlace(freqDb, freqMag, dtMicros, GROOVE_SPECTRUM_TAU_SEC);
-    const scale = 255 / (GROOVE_MAX_DB - GROOVE_MIN_DB);
-    const n = freqMag.length;
-    for (let i = 0; i < n; i++) {
-      const v = (freqDb[i] - GROOVE_MIN_DB) * scale;
-      spectrum[i] = v > 0 ? (v < 255 ? v : 255) : 0;
     }
   }
 
@@ -996,9 +953,8 @@ export class MusicBeatGrooveController {
         graph.ctx.state === 'running'
     );
 
-    if (canAnalyze && graph && this.spectrum && this.freqDb && this.freqMag) {
-      const dtMicros = Number.isFinite(dt) && dt > 0 ? Math.round(dt * 1e6) : 16667;
-      this.readSpectrum(graph.analyser, this.spectrum, this.freqDb, this.freqMag, dtMicros);
+    if (canAnalyze && graph && this.spectrum) {
+      graph.analyser.getByteFrequencyData(this.spectrum);
       this.spectrumReadCount++;
       return this.processor.step(
         this.spectrum,
@@ -1039,8 +995,6 @@ export class MusicBeatGrooveController {
   public dispose(): void {
     this.graph = null;
     this.spectrum = null;
-    this.freqDb = null;
-    this.freqMag = null;
     this.processor.reset(false);
   }
 }

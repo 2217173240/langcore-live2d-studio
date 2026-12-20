@@ -1,5 +1,5 @@
 const OPT_DIST_WEBP_RE =
-  /^\.\/assets\/opt\/([^/\\?#]+(?:\/[^/\\?#]+)*)\.[0-9a-f]{8}\.webp$/;
+  /^\.\/assets\/opt\/([A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*)\.[0-9a-f]{8}\.webp$/;
 
 /**
  * Restore the original unoptimized `.png` path for a build-time lossless WebP

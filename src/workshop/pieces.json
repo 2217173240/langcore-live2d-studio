@@ -61,7 +61,8 @@
       "ja": "制作過程",
       "ko": "제작 과정"
     },
-    "coverRatio": 1.252632
+    "coverRatio": 1.89911,
+    "frameSeconds": 16
   },
   {
     "id": "bv19ucezeecp",
@@ -77,7 +78,8 @@
       "ja": "大肥魚",
       "ko": "다페이위"
     },
-    "coverRatio": 1.102128
+    "coverRatio": 1.777778,
+    "frameSeconds": 10
   },
   {
     "id": "bv1jechzqejp",
@@ -92,7 +94,9 @@
       "en": "Gemini",
       "ja": "ふたご座",
       "ko": "쌍둥이자리"
-    }
+    },
+    "coverRatio": 1.777778,
+    "frameSeconds": 31
   },
   {
     "id": "molinzzj-sunconure",
@@ -123,7 +127,9 @@
       "en": "Sion (42-part)",
       "ja": "詩音 Sion",
       "ko": "시온 Sion"
-    }
+    },
+    "coverRatio": 1.777778,
+    "frameSeconds": 13
   },
   {
     "id": "bv1z7chzpee9",
@@ -138,7 +144,9 @@
       "en": "Starlight Witch",
       "ja": "星月魔女",
       "ko": "별달 마녀"
-    }
+    },
+    "coverRatio": 1.777778,
+    "frameSeconds": 28
   },
   {
     "id": "bv1hmcjzdeyg",
@@ -153,7 +161,9 @@
       "en": "Dafeiyu WebGL2",
       "ja": "大肥魚 WebGL2",
       "ko": "다페이위 WebGL2"
-    }
+    },
+    "coverRatio": 1.777778,
+    "frameSeconds": 7
   },
   {
     "id": "rascal8023",
@@ -201,7 +211,8 @@
       "ja": "手描き仕上げ OC",
       "ko": "손그림 보정 OC"
     },
-    "coverRatio": 1.196774
+    "coverRatio": 1.6,
+    "frameSeconds": 21
   },
   {
     "id": "xiaocaomiao",
@@ -248,7 +259,9 @@
       "en": "Seria the Vampire · 87 Layers",
       "ja": "吸血鬼セリア・87レイヤー",
       "ko": "뱀파이어 세리아 · 87개 레이어"
-    }
+    },
+    "coverRatio": 1.777778,
+    "frameSeconds": 8
   },
   {
     "id": "bv1zdyczfet5",
@@ -263,7 +276,9 @@
       "en": "Demonbane · Al Azif",
       "ja": "斬魔大聖デモンベイン・アル・アジフ",
       "ko": "참마대성 데몬베인 · 알 아지프"
-    }
+    },
+    "coverRatio": 1.777778,
+    "frameSeconds": 8
   },
   {
     "id": "bv1n8ywzieyn",
@@ -278,7 +293,9 @@
       "en": "Three-Form Live2D Showcase",
       "ja": "Live2D・3形態切り替え",
       "ko": "Live2D 세 가지 형태 전환"
-    }
+    },
+    "coverRatio": 1.777778,
+    "frameSeconds": 40
   },
   {
     "id": "bv1nzcxzrex7",
@@ -293,7 +310,9 @@
       "en": "Miki Hakimi · Gemini Web",
       "ja": "ミキハキミ・Gemini ウェブ版",
       "ko": "미키 하키미 · Gemini 웹"
-    }
+    },
+    "coverRatio": 1.777778,
+    "frameSeconds": 27
   },
   {
     "id": "liuzi226308-ai",
@@ -362,7 +381,7 @@
     "id": "bv1rwyaz8ers",
     "platform": "bilibili",
     "cover": "saki-beach.jpg",
-    "coverRatio": 1.77778,
+    "coverRatio": 1.777778,
     "href": "https://www.bilibili.com/video/BV1RWyAz8ERs/",
     "author": "小坠的小龙娘",
     "date": "2026-12-12",
@@ -372,7 +391,8 @@
       "en": "Saki Ayase · Summer beach demo",
       "ja": "綾瀬沙季・真夏のビーチ実演",
       "ko": "아야세 사키 · 한여름 해변 시연"
-    }
+    },
+    "frameSeconds": 10
   },
   {
     "id": "kana2581-kisaki",
@@ -410,7 +430,7 @@
     "id": "solar1ss",
     "platform": "bilibili",
     "cover": "bv1mpcyz8ez3.jpg",
-    "coverRatio": 1.77778,
+    "coverRatio": 1.777778,
     "href": "https://www.bilibili.com/video/BV1mPCyz8EZ3/",
     "author": "Solar1SS",
     "date": "2026-12-13",
@@ -420,13 +440,14 @@
       "en": "Shisi Xiaolu · Live2D test",
       "ja": "四時小路・Live2D テスト",
       "ko": "四时小路 · Live2D 테스트"
-    }
+    },
+    "frameSeconds": 34
   },
   {
     "id": "idunn-video",
     "platform": "bilibili",
     "cover": "bv1eacyz3ece.jpg",
-    "coverRatio": 1.77778,
+    "coverRatio": 1.849711,
     "href": "https://www.bilibili.com/video/BV1eaCyz3ECe/",
     "author": "奶块余途",
     "date": "2026-12-13",
@@ -436,7 +457,8 @@
       "en": "Idunn · Debut",
       "ja": "伊登・初登場",
       "ko": "이둔 · 첫 등장"
-    }
+    },
+    "frameSeconds": 55
   },
   {
     "id": "qingshiyan",
@@ -554,7 +576,7 @@
     "id": "bv1fwufziegz",
     "platform": "bilibili",
     "cover": "bv1fwufziegz.jpg",
-    "coverRatio": 1.77778,
+    "coverRatio": 1.6,
     "href": "https://www.bilibili.com/video/BV1fWUFziEGz/",
     "author": "-聖園ミカOfficial-",
     "date": "2026-12-15",
@@ -564,29 +586,14 @@
       "en": "Misono Mika · A Dream of Star Tea",
       "ja": "星茶初夢・聖園ミカ",
       "ko": "별빛 차의 첫 꿈 · 미소노 미카"
-    }
-  },
-  {
-    "id": "bv1vkukzve5y",
-    "platform": "bilibili",
-    "cover": "bv1vkukzve5y.jpg",
-    "coverRatio": 1.33333,
-    "href": "https://www.bilibili.com/video/BV1VKUKzVE5Y/",
-    "author": "异托思Sensrey",
-    "date": "2026-12-15",
-    "title": {
-      "zh-CN": "相关演示 · Codex Live2D 端到端直出",
-      "zh-TW": "相關演示 · Codex Live2D 端到端直出",
-      "en": "Related demo · End-to-end Live2D with Codex",
-      "ja": "関連デモ・Codex で Live2D 制作",
-      "ko": "관련 시연 · Codex로 Live2D 제작"
-    }
+    },
+    "frameSeconds": 24
   },
   {
     "id": "bv12oupz8eqv",
     "platform": "bilibili",
     "cover": "bv12oupz8eqv.jpg",
-    "coverRatio": 1.77778,
+    "coverRatio": 2.031746,
     "href": "https://www.bilibili.com/video/BV12oUPz8Eqv/",
     "author": "Hidcote",
     "date": "2026-12-15",
@@ -596,6 +603,75 @@
       "en": "Jingjing · Chibi whale maid (48 layers)",
       "ja": "ジンジン・ミニクジラメイド（48レイヤー）",
       "ko": "징징 · SD 고래 메이드 (48개 레이어)"
-    }
+    },
+    "frameSeconds": 11
+  },
+  {
+    "id": "bv1obuezcegp",
+    "platform": "bilibili",
+    "cover": "bv1obuezcegp.jpg",
+    "coverRatio": 1.833811,
+    "href": "https://www.bilibili.com/video/BV1obUezcEGp/",
+    "author": "AlwaysAhhhhh",
+    "date": "2026-12-18",
+    "title": {
+      "zh-CN": "做皮套最简单的一集 · GPT 龙娘",
+      "zh-TW": "做皮套最簡單的一集 · GPT 龍娘",
+      "en": "An Easy Live2D Rig · GPT Dragon Girl",
+      "ja": "かんたん Live2D 制作 · GPT の竜娘",
+      "ko": "쉬운 Live2D 모델 제작 · GPT 용 소녀"
+    },
+    "frameSeconds": 10
+  },
+  {
+    "id": "bv1qvuazeee3",
+    "platform": "bilibili",
+    "cover": "bv1qvuazeee3.jpg",
+    "coverRatio": 1.777778,
+    "href": "https://www.bilibili.com/video/BV1QvUazEEE3/",
+    "author": "会飞的萌新6",
+    "date": "2026-12-18",
+    "title": {
+      "zh-CN": "相关参考 · Gemini 模型展示",
+      "zh-TW": "相關參考 · Gemini 模型展示",
+      "en": "Related Reference · Gemini Model Showcase",
+      "ja": "関連資料 · Gemini モデル紹介",
+      "ko": "관련 참고 · Gemini 모델 쇼케이스"
+    },
+    "frameSeconds": 19
+  },
+  {
+    "id": "bv1ceuhzuer3",
+    "platform": "bilibili",
+    "cover": "bv1ceuhzuer3.jpg",
+    "coverRatio": 1.777778,
+    "href": "https://www.bilibili.com/video/BV1CeUHzuER3/",
+    "author": "蔡蔡泥豪菜",
+    "date": "2026-12-20",
+    "title": {
+      "zh-CN": "梵·醺儿 · Live2D 模型展示",
+      "zh-TW": "梵·醺兒 · Live2D 模型展示",
+      "en": "Femme Soule · Live2D showcase",
+      "ja": "Femme Soule・Live2D モデル紹介",
+      "ko": "Femme Soule · Live2D 모델 소개"
+    },
+    "frameSeconds": 5
+  },
+  {
+    "id": "bv1kcuezieai",
+    "platform": "bilibili",
+    "cover": "bv1kcuezieai.jpg",
+    "coverRatio": 1.777778,
+    "href": "https://www.bilibili.com/video/BV1KCUEziEAi/",
+    "author": "麻雀旅馆营业中",
+    "date": "2026-12-20",
+    "title": {
+      "zh-CN": "相关演示 · “可是她不会动啊！”",
+      "zh-TW": "相關演示 ·「可是她不會動啊！」",
+      "en": "Related demo · “But she doesn’t move!”",
+      "ja": "関連デモ・「でも動かないよ！」",
+      "ko": "관련 시연 · “그런데 움직이지 않잖아!”"
+    },
+    "frameSeconds": 175
   }
 ]

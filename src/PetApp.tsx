@@ -19,7 +19,9 @@ import {
 } from './characters/registry';
 import { listExpressionPresets, resolveExpressionPreset } from './characters/expressions';
 import { composePartStates, resolveEffectivePartVisibility } from './characters/partVisibility';
-import { parseRigManifest } from './characters/parseRig';
+import { Live2DPhysicsEngine, Live2DWebGLRenderer, parseRigManifest } from 'banana-live2d-player';
+import { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
+import { WebcamFaceTracker } from 'banana-live2d-player/tracking';
 import type { CharacterPack } from './characters/types';
 import {
   shouldSuppressPetContextMenu,
@@ -30,13 +32,6 @@ import {
   type PetPartStateMap,
   type PetSyncState,
 } from './types/petBridge';
-import { Live2DPhysicsEngine } from './engine/physics';
-import { CHAIN_REFERENCE_SLIDERS } from './engine/physicsChains';
-import { Live2DWebGLRenderer } from './engine/webglRenderer';
-import {
-  AudioLipSyncAnalyzer,
-  WebcamFaceTracker,
-} from './engine/faceTracker';
 import { AgentDriverEngine } from './engine/agentDriver';
 import { PetBridgeSocket } from './bridge/petBridgeClient';
 import {
@@ -57,8 +52,8 @@ import { useI18n } from './i18n/translations';
 
 const DEFAULT_PHYSICS: PhysicsConfig = {
   enabled: true,
-  hairStiffness: CHAIN_REFERENCE_SLIDERS.hairStiffness,
-  hairDamping: CHAIN_REFERENCE_SLIDERS.hairDamping,
+  hairStiffness: 1.0,
+  hairDamping: 0.72,
   eyeJellyIntensity: 1.15,
   clothIntensity: 1.15,
   earBounce: 1.1,
@@ -78,7 +73,6 @@ const DEFAULT_TRACKING_CONFIG: FaceTrackingConfig = createDefaultTrackingConfig(
 
 const PET_RENDER_OPTIONS: RenderOptions = {
   showMeshWireframe: false,
-  wireframeColor: '#52c7ff',
   showPivots: false,
   showBounds: false,
   head9AxisEnabled: true,
@@ -448,13 +442,14 @@ export function PetApp() {
           defaults[p.id] = p.visible;
           opacities[p.id] = p.opacity;
         }
+        rigDefaultsRef.current = defaults;
+        rigOpacitiesRef.current = opacities;
+        physicsRef.current.setChains(data.physics, data.physicsFps);
+        physicsRef.current.setHairTuning(pack.render.hairPhysics);
+        physicsRef.current.reset();
         if (rendererRef.current) {
           await rendererRef.current.loadRig(data, pack.render);
           if (!cancelled) {
-            rigDefaultsRef.current = defaults;
-            rigOpacitiesRef.current = opacities;
-            physicsRef.current.setChainTuning(data.physics?.chains);
-            physicsRef.current.reset();
             syncEffectivePetParts(pack);
           }
         }
@@ -549,11 +544,15 @@ export function PetApp() {
     [startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam, syncEffectivePetParts]
   );
 
+  const pendingCalibrationRef = useRef<{ calibrationId?: string } | null>(null);
+
   const calibratePet = useCallback((calibrationId?: string) => {
-    trackerRef.current.calibrateOnNextPose((telemetry) => {
+    if (!trackerRef.current.isRunning()) {
+      trackerRef.current.calibrateNeutral();
       showPetToast(t.toastCalibrated);
-      if (calibrationId) socketRef.current?.send({ type: 'pet:telemetry', telemetry, calibrationId });
-    });
+      return;
+    }
+    pendingCalibrationRef.current = { calibrationId };
   }, [showPetToast, t.toastCalibrated]);
 
   // Connect to local Vite bridge WebSocket (role=pet)
@@ -910,17 +909,29 @@ export function PetApp() {
     const timer = window.setInterval(() => {
       if (!trackerRef.current.isRunning()) return;
       const { telemetry } = trackerRef.current.step(trackingConfigRef.current, { petEyeCompensation: true });
+      const pending = pendingCalibrationRef.current;
+      if (pending && telemetry.faceDetected) {
+        pendingCalibrationRef.current = null;
+        trackerRef.current.calibrateNeutral();
+        showPetToast(t.toastCalibrated);
+        socketRef.current?.send({
+          type: 'pet:telemetry',
+          telemetry,
+          ...(pending.calibrationId ? { calibrationId: pending.calibrationId } : {}),
+        });
+        return;
+      }
       socketRef.current?.send({ type: 'pet:telemetry', telemetry });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [rendering, webcamActive]);
+  }, [rendering, showPetToast, t.toastCalibrated, webcamActive]);
 
   // Chromium can still schedule frames if the tray hid the window before ready-to-show.
   useStudioRenderLoop({
     enabled: rendering,
     onSuspend: () => {
       agentDriverRef.current?.setFrameLoopSuspended(true);
-      trackerRef.current.discardCachedFrame();
+      (trackerRef.current as { discardCachedFrame?: () => void }).discardCachedFrame?.();
     },
     onResume: () => {
       agentDriverRef.current?.setFrameLoopSuspended(false);
@@ -951,6 +962,19 @@ export function PetApp() {
           { petEyeCompensation: true }
         );
         if (tracked && tel.faceDetected) {
+          const pending = pendingCalibrationRef.current;
+          if (pending) {
+            pendingCalibrationRef.current = null;
+            trackerRef.current.calibrateNeutral();
+            showPetToast(t.toastCalibrated);
+            if (pending.calibrationId) {
+              socketRef.current?.send({
+                type: 'pet:telemetry',
+                telemetry: tel,
+                calibrationId: pending.calibrationId,
+              });
+            }
+          }
           allowAutoBlink = false;
           faceApplied = true;
           Object.assign(working, tracked);

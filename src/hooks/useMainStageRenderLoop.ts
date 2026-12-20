@@ -13,13 +13,18 @@ import {
   type TrackingSource,
   type TrackingTelemetry,
 } from '../types/live2d';
-import type { Live2DPhysicsEngine } from '../engine/physics';
-import type { Live2DWebGLRenderer } from '../engine/webglRenderer';
+import type { Live2DPhysicsEngine, Live2DWebGLRenderer } from 'banana-live2d-player';
+import type { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
+import {
+  createWebcamFramePacer,
+  resolveEffectiveTrackingSource,
+  shouldPaceWebcamFrame,
+  type DeviceGyroTracker,
+  type IPhoneVtsTracker,
+  type WebcamFaceTracker,
+  type WebcamFramePacer,
+} from 'banana-live2d-player/tracking';
 import type { LiveParamStore } from '../engine/liveParamStore';
-import type { AudioLipSyncAnalyzer, WebcamFaceTracker } from '../engine/faceTracker';
-import type { DeviceGyroTracker } from '../engine/gyroTracker';
-import type { IPhoneVtsTracker } from '../engine/iphoneTracker';
-import { resolveEffectiveTrackingSource } from '../engine/trackingSourceState';
 import type { MouthShape, SpeechEngine } from '../engine/speech';
 import type { AgentDriverEngine } from '../engine/agentDriver';
 import {
@@ -91,7 +96,7 @@ export interface UseMainStageRenderLoopOptions {
   initialQueryRef: React.MutableRefObject<{
     explicitWebcam: boolean;
     explicitDemo: boolean;
-    obsLocalPhysics: boolean;
+    obsLocalPhysics?: boolean;
   }>;
   manualParamsRef: React.MutableRefObject<ParamValues>;
   targetExprRef: React.MutableRefObject<Partial<ParamValues> | null>;
@@ -166,6 +171,7 @@ interface MainStageScratch {
   readonly speechMouth: MouthShape;
   readonly uiSyncState: StudioUiSyncState;
   readonly uiSyncAction: StudioUiSyncAction;
+  readonly webcamFramePacer: WebcamFramePacer;
 }
 
 const UNINIT = Symbol('uninitialized');
@@ -199,6 +205,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       speechMouth: { open: 0, form: 0.25, funnel: 0, pucker: 0 },
       uiSyncState: { accum: 0, lastDetected: false, hadLiveTelemetry: false },
       uiSyncAction: { syncLiveParams: false, telemetryAction: 'none' },
+      webcamFramePacer: createWebcamFramePacer(),
     };
   }
   const stageScratch = scratchRef.current;
@@ -309,6 +316,26 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         setActiveMotionKey,
         setTelemetry,
       } = opts;
+
+      const webcamFpsLimit = trackingConfigRef.current.webcamFpsLimit;
+      const webcamPacingActive =
+        webcamFpsLimit > 0 &&
+        trackingModeRef.current === 'webcam' &&
+        trackerRef.current.isRunning() &&
+        resolveEffectiveTrackingSource({
+          trackingSource: trackingSourceRef.current,
+          isMobile: isMobileRef.current,
+          isObsMode,
+        }) === 'webcam';
+      if (
+        !shouldPaceWebcamFrame(
+          stageScratch.webcamFramePacer,
+          now,
+          webcamPacingActive ? webcamFpsLimit : 0
+        )
+      ) {
+        return;
+      }
 
       const obsMirrorStreaming =
         !isObsMode &&
@@ -450,12 +477,23 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
 
       if (mode === 'cursor') {
         const ptr = pointerClientRef.current;
+        const facePt = ptr.active ? (rendererRef.current?.faceClientPoint() ?? null) : null;
+        const stageRect = facePt ? canvasRef.current?.getBoundingClientRect() : null;
+        const eyeAnchor =
+          facePt && stageRect
+            ? {
+                x: facePt.x,
+                y: facePt.y,
+                radiusX: Math.max(120, stageRect.width * 0.45),
+                radiusY: Math.max(120, stageRect.height * 0.45),
+              }
+            : null;
         stepCursorGazeInto(
           working,
           {
             cursorTarget: cursorTargetRef.current,
             pointerClient: ptr.active ? ptr : null,
-            eyeAnchor: ptr.active ? (rendererRef.current?.getEyeGazeAnchor() ?? null) : null,
+            eyeAnchor,
             eyesOnly: cursorEyesOnlyRef.current,
           },
           sharedScratch.cursorEyeSmooth,

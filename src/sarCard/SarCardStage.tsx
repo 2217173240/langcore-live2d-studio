@@ -5,17 +5,10 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import { CardGuide } from '../components/CardGuide';
 import { createPortal } from 'react-dom';
 import { Library, Maximize2, Minimize2, Pause, Play, RotateCcw, Save, Video, X } from 'lucide-react';
-import { Live2DWebGLRenderer } from '../engine/webglRenderer';
-import { parseRigManifest } from '../characters/parseRig';
+import { Live2DWebGLRenderer, parseRigManifest } from 'banana-live2d-player';
 import { DEFAULT_CHARACTER_ID, findCharacterPack } from '../characters/registry';
 import { useI18n } from '../i18n/translations';
-import {
-  createSarContextRecovery,
-  createSarRenderer,
-  type SarContextRecovery,
-  type SarPalette,
-  type SarRenderer,
-} from './sarRenderer';
+import { createSarRenderer, type SarPalette, type SarRenderer } from './sarRenderer';
 import { createSarLayers, type SarLayers } from './sarLayers';
 import { SAR_CARD_COPY } from './sarCardI18n';
 import { SAR_WORKSHOP_COPY } from './sarWorkshopI18n';
@@ -43,12 +36,7 @@ import {
   applySarPointerLeave,
   applySarPointerMove,
   applySarPointerUp,
-  buildEffectCoverConfig,
-  canGenerateSarCovers,
-  collectMissingEffectCovers,
   createSarPointerState,
-  effectCoverKey,
-  mountSarDialog,
   resetSarPointerState,
   resolveSarKeyAction,
   runSarVideoExport,
@@ -145,7 +133,6 @@ function armPose(n: number, st: Pose, motion: number): [number, number] {
 
 export interface SarCardStageProps {
   onClose: () => void;
-  onModalChange: (open: boolean) => void;
   /** Library item (card, face or effect) to put on the card once it has loaded. */
   openItemId?: string;
   /** Read-only items from packages loaded with ?pkg= (langcore.json `sarCards`). */
@@ -158,14 +145,18 @@ const NO_REMOTE: readonly SarItem[] = [];
 
 export const SarCardStage = memo(function SarCardStage({
   onClose,
-  onModalChange,
   openItemId,
   remoteItems = NO_REMOTE,
   head9AxisEnabled = true,
 }: SarCardStageProps) {
   const { locale } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => mountSarDialog(dialog.current!, onModalChange), [onModalChange]);
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    node.focus({ preventScroll: true });
+    return () => node.close();
+  }, []);
   const copy = SAR_CARD_COPY[locale];
   const ws = SAR_WORKSHOP_COPY[locale];
   const [cfg, setCfg] = useState<Cfg>(DEFAULTS);
@@ -219,7 +210,6 @@ export const SarCardStage = memo(function SarCardStage({
   const uRef = useRef(0.046);
   const sarRef = useRef<SarRenderer | null>(null);
   const layersRef = useRef<SarLayers | null>(null);
-  const recoveryRef = useRef<SarContextRecovery | null>(null);
   const spring = useRef<Spring>({ yaw: 0, vYaw: 0, pitch: 0, vPitch: 0, pull: 0, vPull: 0, px: 0, vPx: 0, py: 0, vPy: 0, scale: 1, vScale: 0 });
   const goal = useRef<Pose>({ ...REST });
   const pointer = useRef(createSarPointerState());
@@ -258,14 +248,12 @@ export const SarCardStage = memo(function SarCardStage({
   }, [busy, video]);
 
   const frame = useCallback((n: number, st: Pose, wink: number, c: Cfg = cfgRef.current, eff = effectRef.current) => {
-    const sar = sarRef.current, layers = layersRef.current, recovery = recoveryRef.current;
-    if (!sar || !layers || sar.isContextLost()) return;
+    const sar = sarRef.current, layers = layersRef.current;
+    if (!sar || !layers) return;
     const art = layers.paintChar(n, max(-1, min(1, st.yaw / 30)), max(-1, min(1, -st.pitch / 22)), wink, c.motion);
-    if (sar.isContextLost()) return;
-    if (recovery ? recovery.shouldUploadChar(art.fresh) : art.fresh) {
+    if (art.fresh) {
       sar.upload('u_mid', art.char);
       sar.upload('u_map', art.map);
-      if (!sar.isContextLost()) recovery?.markCharUploaded();
     }
     const e = eff.data;
     sar.draw({
@@ -303,27 +291,16 @@ export const SarCardStage = memo(function SarCardStage({
     const url = k.toDataURL('image/webp', 0.86);
     return url.startsWith('data:image/webp') ? url : k.toDataURL('image/png');
   }, []);
-  const restoreActiveFrame = useCallback(() => {
-    frame(uRef.current, spring.current, 0);
-  }, [frame]);
   const cardCover = useCallback(() => {
     frame(0.13, REST, 0);
-    try {
-      return snap(150, 210, 700, 980, 240, 336);
-    } finally {
-      restoreActiveFrame();
-    }
-  }, [frame, restoreActiveFrame, snap]);
+    return snap(150, 210, 700, 980, 240, 336);
+  }, [frame, snap]);
   const effectCover = useCallback(
-    (eff = effectRef.current, c = cfgRef.current, restore = true) => {
+    (eff = effectRef.current, c = cfgRef.current) => {
       frame(0.13, TILT, 0, c, eff);
-      try {
-        return snap(190, 440, 170, 170, 160, 160);
-      } finally {
-        if (restore) restoreActiveFrame();
-      }
+      return snap(190, 440, 170, 170, 160, 160);
     },
-    [frame, restoreActiveFrame, snap]
+    [frame, snap]
   );
 
   const syncTime = useCallback(() => {
@@ -337,16 +314,7 @@ export const SarCardStage = memo(function SarCardStage({
 
   // Load the rig, build the layers, then run the loop.
   useEffect(() => {
-    let disposed = false, raf = 0;
-    let renderer: Live2DWebGLRenderer | null = null;
-    let sar: SarRenderer | null = null;
-    let layers: SarLayers | null = null;
-    const initController = new AbortController();
-    const recovery = createSarContextRecovery({
-      isBusy: () => busyRef.current,
-      redraw: () => frame(uRef.current, spring.current, 0),
-    });
-    recoveryRef.current = recovery;
+    let disposed = false, raf = 0, renderer: Live2DWebGLRenderer | null = null;
     const canvas = document.createElement('canvas');
     canvas.width = 1000;
     canvas.height = 1400;
@@ -360,7 +328,7 @@ export const SarCardStage = memo(function SarCardStage({
       const pack = findCharacterPack(DEFAULT_CHARACTER_ID);
       if (!pack) throw new Error('Default character pack missing');
       const [raw, city, body] = await Promise.all([
-        fetch(pack.rigUrl, { signal: initController.signal }).then((r) => {
+        fetch(pack.rigUrl).then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.json() as Promise<unknown>;
         }),
@@ -369,18 +337,10 @@ export const SarCardStage = memo(function SarCardStage({
       ]);
       if (disposed) return;
       const manifest = parseRigManifest(raw, pack.id);
-      const renderConfig = pack.render;
-      renderer = new Live2DWebGLRenderer(actor, {
-        releaseContextOnInitFailure: true,
-        onContextRestored: () => {
-          const activeRenderer = renderer;
-          if (!activeRenderer) return;
-          recovery.handleActorRestored((signal) => activeRenderer.loadRig(manifest, renderConfig, signal));
-        },
-      });
-      await renderer.loadRig(manifest, pack.render, initController.signal);
+      renderer = new Live2DWebGLRenderer(actor);
+      await renderer.loadRig(manifest, pack.render);
       if (disposed) return;
-      layers = createSarLayers({
+      const layers = createSarLayers({
         renderer,
         actor,
         manifest,
@@ -389,34 +349,24 @@ export const SarCardStage = memo(function SarCardStage({
         head9AxisEnabled: head9AxisEnabledRef.current,
       });
       const base = paletteOf(BUILTIN_EFFECTS[0]);
-      sar = createSarRenderer(
-        canvas,
-        {
-          cardWidth: 0.66,
-          aspect: layers.aspect,
-          charRect: layers.charRect,
-          glints: layers.glints,
-          motif: 1,
-          lighting: 3,
-          ...base,
-          studio: [0.05, 0.08, 0.17],
-          astro: [0.5, 0.34],
-        },
-        {
-          onContextRestored: () => {
-            recovery.handleDisplayRestored(sarRef.current, layersRef.current);
-          },
-        }
-      );
-      sarRef.current = sar;
-      layersRef.current = layers;
+      const sar = createSarRenderer(canvas, {
+        cardWidth: 0.66,
+        aspect: layers.aspect,
+        charRect: layers.charRect,
+        glints: layers.glints,
+        motif: 1,
+        lighting: 3,
+        ...base,
+        studio: [0.05, 0.08, 0.17],
+        astro: [0.5, 0.34],
+      });
       sar.upload('u_bg', layers.bg);
       sar.upload('u_fg', layers.fg);
       sar.upload('u_spec', layers.spec);
+      sarRef.current = sar;
+      layersRef.current = layers;
       // Built-in effect swatches and the default face cover, rendered once.
-      const effects = BUILTIN_EFFECTS.map((e) =>
-        effectCover({ data: e, palette: paletteOf(e) }, buildEffectCoverConfig(DEFAULTS, e), false)
-      );
+      const effects = BUILTIN_EFFECTS.map((e) => effectCover({ data: e, palette: paletteOf(e) }, DEFAULTS));
       setThumbs({ effects, face: cardCover() });
       setReady(true);
       let last = performance.now();
@@ -445,37 +395,17 @@ export const SarCardStage = memo(function SarCardStage({
       };
       raf = requestAnimationFrame(run);
     })().catch((e: unknown) => {
-      if (sar && sarRef.current === sar) sarRef.current = null;
-      if (layers && layersRef.current === layers) layersRef.current = null;
-      if (recoveryRef.current === recovery) recoveryRef.current = null;
-      recovery.dispose();
-      sar?.dispose();
-      sar = null;
-      layers = null;
-      renderer?.dispose({ releaseContext: true });
-      renderer = null;
-      if (disposed || initController.signal.aborted) return;
       console.error(e);
-      setMsg({ text: copy.initFailed(e instanceof Error ? e.message : String(e)) });
+      if (!disposed) setMsg({ text: copy.initFailed(e instanceof Error ? e.message : String(e)) });
     });
     return () => {
       disposed = true;
-      initController.abort();
-      recovery.dispose();
-      if (recoveryRef.current === recovery) recoveryRef.current = null;
       cancelAnimationFrame(raf);
-      if (sar && sarRef.current === sar) sarRef.current = null;
-      if (layers && layersRef.current === layers) layersRef.current = null;
-      sar?.dispose();
-      sar = null;
-      layers = null;
-      renderer?.dispose({ releaseContext: true });
-      renderer = null;
-      canvas.width = 0;
-      canvas.height = 0;
+      sarRef.current?.dispose();
+      sarRef.current = null;
+      layersRef.current = null;
+      renderer?.dispose();
       canvas.remove();
-      actor.width = 0;
-      actor.height = 0;
       actor.remove();
       if (canvasRef.current === canvas) canvasRef.current = null;
     };
@@ -989,52 +919,21 @@ export const SarCardStage = memo(function SarCardStage({
     ],
     [thumbs, ws.defaultFace, copy.crafts]
   );
-  // Effects shared without a cover get one rendered here, keyed by id + effect signature.
+  // Effects shared without a cover get one rendered here, once per item.
   const [genCovers, setGenCovers] = useState<Record<string, string>>({});
   const withCovers = useCallback(
-    (list: SarItem[]) =>
-      list.map((it) => {
-        if (it.cover || it.kind !== 'effect' || !it.effect) return it;
-        const url = genCovers[effectCoverKey(it.id, it.effect)];
-        return url ? { ...it, cover: url } : it;
-      }),
+    (list: SarItem[]) => list.map((it) => (it.cover || !genCovers[it.id] ? it : { ...it, cover: genCovers[it.id] })),
     [genCovers]
   );
   const rawRemote = useMemo(() => [...repoSpecs.flatMap((spec) => repoCards[spec]?.items ?? []), ...remoteItems], [repoSpecs, repoCards, remoteItems]);
   useEffect(() => {
-    if (
-      !canGenerateSarCovers({
-        ready,
-        busy: busy !== null,
-        hasVideo: video !== null,
-        exporting: exportController.current !== null,
-      })
-    ) {
-      return;
-    }
-    const missing = collectMissingEffectCovers([...items, ...rawRemote], genCovers);
+    if (!ready) return;
+    const missing = [...items, ...rawRemote].filter((it) => it.kind === 'effect' && it.effect && !it.cover && !genCovers[it.id]);
     if (!missing.length) return;
     const made: Record<string, string> = {};
-    try {
-      for (const it of missing) {
-        try {
-          const url = effectCover(
-            { data: it.effect, palette: paletteOf(it.effect) },
-            buildEffectCoverConfig(DEFAULTS, it.effect),
-            false
-          );
-          if (url) made[it.key] = url;
-        } catch {
-          // Leave tile icon fallback if a single cover capture fails.
-        }
-      }
-    } finally {
-      restoreActiveFrame();
-    }
-    if (Object.keys(made).length > 0) {
-      setGenCovers((prev) => ({ ...prev, ...made }));
-    }
-  }, [ready, busy, video, items, rawRemote, genCovers, effectCover, restoreActiveFrame]);
+    for (const it of missing) if (it.effect) made[it.id] = effectCover({ data: it.effect, palette: paletteOf(it.effect) }, DEFAULTS);
+    setGenCovers((prev) => ({ ...prev, ...made }));
+  }, [ready, items, rawRemote, genCovers, effectCover]);
   const libraryRemote = useMemo(() => withCovers(rawRemote), [withCovers, rawRemote]);
   const libraryMine = useMemo(() => withCovers(items), [withCovers, items]);
   const libraryRepos: LibraryRepo[] = repoSpecs.map((spec) => ({ spec, status: repoCards[spec]?.status ?? 'loading', count: repoCards[spec]?.items.length ?? 0 }));

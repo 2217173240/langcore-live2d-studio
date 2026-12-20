@@ -24,21 +24,6 @@
   ],
   "canvasWidth": 864,
   "canvasHeight": 1152,
-  "bust": {
-    "left": [
-      493.2,
-      485.2
-    ],
-    "right": [
-      370.8,
-      485.2
-    ],
-    "radius": [
-      58.14,
-      53.4888
-    ],
-    "amount": 0.6
-  },
   "parts": [
     {
       "id": "back_hair",
