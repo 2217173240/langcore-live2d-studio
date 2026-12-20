@@ -44,8 +44,6 @@
 
 [**QQ · 1137322972**](https://qm.qq.com/q/y1q9qcWsQa)　右の QR コードを QQ で読み取るか、画像をクリックしてグループに参加できます。
 
-語核ちゃんのキャラクターデザインの著作権は語核科技に帰属します。
-
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 
 [AGPL-3.0-only](../LICENSE) · [Artwork & credits](./ASSETS_LICENSE.md)
@@ -205,15 +203,15 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
   <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./workshop/bv1gnczzsenb.jpg" alt="制作過程 · 叫她小仙女以冬" width="33.38%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./workshop/bv19ucezeecp.jpg" alt="大肥魚 · 银河系第三旋臂交通委" width="30.46%" /></a>
-  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./workshop/bv1jechzqejp.jpg" alt="ふたご座 · Viderkiher1124" width="30.46%" /></a>
-  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./workshop/molinzzj-sunconure.jpg" alt="サンコニュア 2K · @Molinzzj" width="33.09%" /></a>
+  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./workshop/bv19ucezeecp.jpg" alt="大肥魚 · 银河系第三旋臂交通委" width="23.00%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./workshop/bv1jechzqejp.jpg" alt="ふたご座 · Viderkiher1124" width="23.00%" /></a>
+  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./workshop/molinzzj-sunconure.jpg" alt="サンコニュア 2K · @Molinzzj" width="24.99%" /></a>
+  <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./workshop/bv193cpzleaz.jpg" alt="詩音 Sion · 刀鸽" width="23.00%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./workshop/bv193cpzleaz.jpg" alt="詩音 Sion · 刀鸽" width="25.43%" /></a>
-  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./workshop/bv1z7chzpee9.jpg" alt="星月魔女 · 梦凛Estrella" width="25.43%" /></a>
-  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./workshop/bv1hmcjzdeyg.jpg" alt="大肥魚 WebGL2 · 奶茶味的香草" width="25.43%" /></a>
-  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./workshop/rascal8023.jpg" alt="清原星羅 360° · @rascal8023" width="17.72%" /></a>
+  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./workshop/bv1z7chzpee9.jpg" alt="星月魔女 · 梦凛Estrella" width="34.85%" /></a>
+  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./workshop/bv1hmcjzdeyg.jpg" alt="大肥魚 WebGL2 · 奶茶味的香草" width="34.85%" /></a>
+  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./workshop/rascal8023.jpg" alt="清原星羅 360° · @rascal8023" width="24.29%" /></a>
 </p>
 <p align="center">
   <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./workshop/yukidaruma05329.jpg" alt="龍角シスター · @yukidaruma05329" width="20.89%" /></a>
@@ -228,15 +226,15 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
   <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./workshop/bv1nzcxzrex7.jpg" alt="ミキハキミ・Gemini ウェブ版 · 狸猫戴礼帽" width="23.50%" /></a>
 </p>
 <p align="center">
-  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./workshop/liuzi226308-ai.jpg" alt="4キャラクターパック · @liuzi226308-ai" width="46.08%" /></a>
-  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./workshop/saki-wireframe.jpg" alt="綾瀬沙季・48レイヤーの制作記録 · @zhuiyingzi" width="29.31%" /></a>
-  <a href="https://t.bilibili.com/1280860815074787381"><img src="./workshop/marisa1130-elysia.jpg" alt="エリシア · 42レイヤー · marisa1130" width="18.62%" /></a>
+  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./workshop/liuzi226308-ai.jpg" alt="4キャラクターパック · @liuzi226308-ai" width="39.20%" /></a>
+  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./workshop/saki-wireframe.jpg" alt="綾瀬沙季・48レイヤーの制作記録 · @zhuiyingzi" width="24.93%" /></a>
+  <a href="https://t.bilibili.com/1280860815074787381"><img src="./workshop/marisa1130-elysia.jpg" alt="エリシア · 42レイヤー · marisa1130" width="15.84%" /></a>
+  <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./workshop/sutiessss-whale.jpg" alt="子クジラ · 50パーツ · @SUTIESSSS" width="14.03%" /></a>
 </p>
 <p align="center">
-  <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./workshop/sutiessss-whale.jpg" alt="子クジラ · 50パーツ · @SUTIESSSS" width="19.69%" /></a>
-  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./workshop/saki-beach.jpg" alt="綾瀬沙季・真夏のビーチ実演 · 小坠的小龙娘" width="35.01%" /></a>
-  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./workshop/kana2581-kisaki.jpg" alt="キサキ・制服（33レイヤー） · @Kana2581" width="20.12%" /></a>
-  <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./workshop/shuangxian.jpg" alt="霜弦・銀髪の女剣士（59レイヤー） · 流年 (@zhangsan-feng)" width="19.18%" /></a>
+  <a href="https://www.bilibili.com/video/BV1RWyAz8ERs/"><img src="./workshop/saki-beach.jpg" alt="綾瀬沙季・真夏のビーチ実演 · 小坠的小龙娘" width="44.28%" /></a>
+  <a href="https://github.com/Kana2581/kisaki-uniform-live2d"><img src="./workshop/kana2581-kisaki.jpg" alt="キサキ・制服（33レイヤー） · @Kana2581" width="25.46%" /></a>
+  <a href="https://github.com/zhangsan-feng/shuangxian-live2d"><img src="./workshop/shuangxian.jpg" alt="霜弦・銀髪の女剣士（59レイヤー） · 流年 (@zhangsan-feng)" width="24.26%" /></a>
 </p>
 <p align="center">
   <a href="https://www.bilibili.com/video/BV1mPCyz8EZ3/"><img src="./workshop/bv1mpcyz8ez3.jpg" alt="四時小路・Live2D テスト · Solar1SS" width="29.83%" /></a>
@@ -251,19 +249,25 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
   <a href="https://github.com/vivianhaydon/lily-live2d"><img src="./workshop/vivianhaydon-lily.png" alt="リリー・コーギーのバーテンダー（38レイヤー） · @vivianhaydon" width="11.85%" /></a>
 </p>
 <p align="center">
-  <a href="https://github.com/2217173240/nso-duo-live2d"><img src="./workshop/2217173240-nso-duo.jpg" alt="超てんちゃん＆あめちゃん・二形態（111 / 103レイヤー） · @2217173240" width="27.48%" /></a>
-  <a href="https://www.bilibili.com/video/BV1fWUFziEGz/"><img src="./workshop/bv1fwufziegz.jpg" alt="星茶初夢・聖園ミカ · -聖園ミカOfficial-" width="29.31%" /></a>
-  <a href="https://www.bilibili.com/video/BV12oUPz8Eqv/"><img src="./workshop/bv12oupz8eqv.jpg" alt="ジンジン・ミニクジラメイド（48レイヤー） · Hidcote" width="37.22%" /></a>
+  <a href="https://github.com/2217173240/nso-duo-live2d"><img src="./workshop/2217173240-nso-duo.jpg" alt="超てんちゃん＆あめちゃん・二形態（111 / 103レイヤー） · @2217173240" width="20.24%" /></a>
+  <a href="https://www.bilibili.com/video/BV1fWUFziEGz/"><img src="./workshop/bv1fwufziegz.jpg" alt="星茶初夢・聖園ミカ · -聖園ミカOfficial-" width="21.59%" /></a>
+  <a href="https://www.bilibili.com/video/BV12oUPz8Eqv/"><img src="./workshop/bv12oupz8eqv.jpg" alt="ジンジン・ミニクジラメイド（48レイヤー） · Hidcote" width="27.42%" /></a>
+  <a href="https://www.bilibili.com/video/BV1obUezcEGp/"><img src="./workshop/bv1obuezcegp.jpg" alt="かんたん Live2D 制作 · GPT の竜娘 · AlwaysAhhhhh" width="24.75%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1obUezcEGp/"><img src="./workshop/bv1obuezcegp.jpg" alt="かんたん Live2D 制作 · GPT の竜娘 · AlwaysAhhhhh" width="24.05%" /></a>
-  <a href="https://www.bilibili.com/video/BV1QvUazEEE3/"><img src="./workshop/bv1qvuazeee3.jpg" alt="関連資料 · Gemini モデル紹介 · 会飞的萌新6" width="23.32%" /></a>
-  <a href="https://www.bilibili.com/video/BV1CeUHzuER3/"><img src="./workshop/bv1ceuhzuer3.jpg" alt="Femme Soule・Live2D モデル紹介 · 蔡蔡泥豪菜" width="23.32%" /></a>
-  <a href="https://www.bilibili.com/video/BV1KCUEziEAi/"><img src="./workshop/bv1kcuezieai.jpg" alt="関連デモ・「でも動かないよ！」 · 麻雀旅馆营业中" width="23.32%" /></a>
+  <a href="https://www.bilibili.com/video/BV1QvUazEEE3/"><img src="./workshop/bv1qvuazeee3.jpg" alt="関連資料 · Gemini モデル紹介 · 会飞的萌新6" width="31.33%" /></a>
+  <a href="https://www.bilibili.com/video/BV1CeUHzuER3/"><img src="./workshop/bv1ceuhzuer3.jpg" alt="Femme Soule・Live2D モデル紹介 · 蔡蔡泥豪菜" width="31.33%" /></a>
+  <a href="https://www.bilibili.com/video/BV1KCUEziEAi/"><img src="./workshop/bv1kcuezieai.jpg" alt="関連デモ・「でも動かないよ！」 · 麻雀旅馆营业中" width="31.33%" /></a>
+</p>
+<p align="center">
+  <a href="https://github.com/DarkTama/mahiro-live2d-pkg"><img src="./workshop/darktama-mahiro.jpg" alt="まひろ・35 パーツのキャラクターパック · @DarkTama" width="18.65%" /></a>
+  <a href="https://github.com/zhouyu-source/Hakimi-live2d"><img src="./workshop/zhouyu-hakimi.jpg" alt="ハキミ・Gemini 擬人化 · @zhouyu-source" width="18.65%" /></a>
+  <a href="https://github.com/Sonata1015/aigirls-live2d-usmodels"><img src="./workshop/sonata1015-us.jpg" alt="AI 娘・GPT、Claude、Gemini、Grok · @Sonata1015" width="25.20%" /></a>
+  <a href="https://github.com/Sonata1015/aigirls-live2d-cnmodels"><img src="./workshop/sonata1015-cn.jpg" alt="AI 娘・DeepSeek、GLM、Kimi、MiniMax、Qwen · @Sonata1015" width="31.50%" /></a>
 </p>
 
 <details>
-<summary>作品と作者 (41)</summary>
+<summary>作品と作者 (45)</summary>
 
 <ol>
   <li><a href="https://x.com/YoloEster114/status/2130903344223048012">唐奶蛙</a> · @YoloEster114</li>
@@ -307,6 +311,10 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
   <li><a href="https://www.bilibili.com/video/BV1QvUazEEE3/">関連資料 · Gemini モデル紹介</a> · 会飞的萌新6</li>
   <li><a href="https://www.bilibili.com/video/BV1CeUHzuER3/">Femme Soule・Live2D モデル紹介</a> · 蔡蔡泥豪菜</li>
   <li><a href="https://www.bilibili.com/video/BV1KCUEziEAi/">関連デモ・「でも動かないよ！」</a> · 麻雀旅馆营业中</li>
+  <li><a href="https://github.com/DarkTama/mahiro-live2d-pkg">まひろ・35 パーツのキャラクターパック</a> · @DarkTama</li>
+  <li><a href="https://github.com/zhouyu-source/Hakimi-live2d">ハキミ・Gemini 擬人化</a> · @zhouyu-source</li>
+  <li><a href="https://github.com/Sonata1015/aigirls-live2d-usmodels">AI 娘・GPT、Claude、Gemini、Grok</a> · @Sonata1015</li>
+  <li><a href="https://github.com/Sonata1015/aigirls-live2d-cnmodels">AI 娘・DeepSeek、GLM、Kimi、MiniMax、Qwen</a> · @Sonata1015</li>
 </ol>
 </details>
 <!-- WORKSHOP_GRID_END -->

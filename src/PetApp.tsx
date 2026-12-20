@@ -21,6 +21,11 @@ import { listExpressionPresets, resolveExpressionPreset } from './characters/exp
 import { composePartStates, resolveEffectivePartVisibility } from './characters/partVisibility';
 import { Live2DPhysicsEngine, Live2DWebGLRenderer, parseRigManifest } from 'banana-live2d-player';
 import { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
+import {
+  createMicLipEnvelopeState,
+  resetMicLipEnvelopeState,
+  stepMicLipSpeed,
+} from './engine/micLipEnvelope';
 import { WebcamFaceTracker } from 'banana-live2d-player/tracking';
 import type { CharacterPack } from './characters/types';
 import {
@@ -43,7 +48,6 @@ import {
 import {
   applyDemoMotionParams,
   stepAgentDriverInto,
-  stepAudioLipSyncInto,
   stepCursorGazeInto,
   stepExpressionTarget,
 } from './hooks/renderLoopCore';
@@ -147,6 +151,7 @@ export function PetApp() {
   const [audioActive, setAudioActive] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [contextRestoreTick, setContextRestoreTick] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -156,6 +161,7 @@ export function PetApp() {
   const physicsRef = useRef<Live2DPhysicsEngine>(new Live2DPhysicsEngine());
   const trackerRef = useRef<WebcamFaceTracker>(new WebcamFaceTracker());
   const audioRef = useRef<AudioLipSyncAnalyzer>(new AudioLipSyncAnalyzer());
+  const micLipStateRef = useRef(createMicLipEnvelopeState());
   const socketRef = useRef<PetBridgeSocket | null>(null);
   const agentDriverRef = useRef<AgentDriverEngine | null>(null);
   const characterIdRef = useRef(characterId);
@@ -324,6 +330,7 @@ export function PetApp() {
   const stopPetAudio = useCallback(() => {
     audioStartPromiseRef.current = null;
     audioRef.current.stop();
+    resetMicLipEnvelopeState(micLipStateRef.current);
     setAudioActive(false);
   }, []);
 
@@ -396,7 +403,11 @@ export function PetApp() {
   // Initialize WebGL2 renderer once
   useEffect(() => {
     if (canvasRef.current && !rendererRef.current) {
-      rendererRef.current = new Live2DWebGLRenderer(canvasRef.current);
+      rendererRef.current = new Live2DWebGLRenderer(canvasRef.current, {
+        onContextRestored: () => {
+          setContextRestoreTick((n) => n + 1);
+        },
+      });
     }
     return () => {
       if (toastTimerRef.current !== null) {
@@ -459,7 +470,7 @@ export function PetApp() {
     return () => {
       cancelled = true;
     };
-  }, [activeRigUrl, characterId, syncEffectivePetParts]);
+  }, [activeRigUrl, characterId, contextRestoreTick, syncEffectivePetParts]);
 
   // Apply synced state from Studio WebUI
   const applySyncState = useCallback(
@@ -1003,15 +1014,17 @@ export function PetApp() {
 
       // 3. Pet-side microphone audio lip-sync
       if (audioActiveRef.current) {
-        stepAudioLipSyncInto(
+        stepMicLipSpeed(
           working,
           audioRef.current,
-          scratch.audioLipFrame,
-          scratch.audioLipOptions,
+          micLipStateRef.current,
           dt,
           trackingConfigRef.current.smoothing,
-          trackingConfigRef.current.mouthSensitivity
+          trackingConfigRef.current.mouthSensitivity,
+          trackingConfigRef.current.micLipSpeed
         );
+      } else {
+        resetMicLipEnvelopeState(micLipStateRef.current);
       }
 
       // 4. Remote live frame from WebUI (TTS mouth highest priority; TTL 250ms)

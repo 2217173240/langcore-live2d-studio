@@ -1093,8 +1093,9 @@ export function App() {
   const restorePrivacyMode = useCallback(() => {
     setPrivacyConfirmOpen(false);
     const cur = trackingConfigRef.current;
-    const next = restorePrivacyModeConfig(cur);
-    if (next === cur) return;
+    const restored = restorePrivacyModeConfig(cur);
+    if (restored === cur) return;
+    const next = mergeTrackingConfig(cur, restored);
     trackingConfigRef.current = next;
     setTrackingConfig(next);
     pushSharedControl({ trackingConfig: next });
@@ -3068,7 +3069,12 @@ export function App() {
         webcamEnabled: hadWebcam,
         audioLipSyncEnabled: hadAudio,
         ...(hadWebcam
-          ? { trackingConfig: restorePrivacyModeConfig(trackingConfigRef.current) }
+          ? {
+              trackingConfig: mergeTrackingConfig(
+                trackingConfigRef.current,
+                restorePrivacyModeConfig(trackingConfigRef.current)
+              ),
+            }
           : {}),
       });
       const res = await requestOpenPet(initialState);
