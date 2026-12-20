@@ -110,7 +110,11 @@ const LazyHoloCardStage = lazy(() =>
 const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
 import { useStudioMusic } from './hooks/useStudioMusic';
 import { useMainStageRenderLoop, type MockTrackingState } from './hooks/useMainStageRenderLoop';
-import type { ActivePluginMotionState } from './hooks/renderLoopCore';
+import {
+  createLandmarksOverlayDrawState,
+  shouldRedrawLandmarksOverlay,
+  type ActivePluginMotionState,
+} from './hooks/renderLoopCore';
 import { validateMedia } from './hooks/validateMedia';
 import { resolveFaceTrackingActive } from './engine/musicBeatGroove';
 import { MusicPlayerBar } from './components/MusicPlayerBar';
@@ -634,6 +638,7 @@ export function App() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayDrawStateRef = useRef(createLandmarksOverlayDrawState());
   const pipWindowRef = useRef<Window | null>(null);
   pipWindowRef.current = pipWindow;
   const miniStageOpen = pipWindow !== null;
@@ -1985,9 +1990,24 @@ export function App() {
   const drawLandmarksOverlay = useCallback(
     (landmarks: Array<{ x: number; y: number; z: number }>, privacyMode: boolean) => {
       const cv = overlayCanvasRef.current;
-      if (!cv) return;
+      if (!cv) {
+        overlayDrawStateRef.current.canvas = null;
+        return;
+      }
       const ctx = cv.getContext('2d');
       if (!ctx) return;
+      if (
+        !shouldRedrawLandmarksOverlay(
+          overlayDrawStateRef.current,
+          cv,
+          cv.width,
+          cv.height,
+          landmarks,
+          privacyMode
+        )
+      ) {
+        return;
+      }
       ctx.clearRect(0, 0, cv.width, cv.height);
       if (!landmarks.length) return;
 

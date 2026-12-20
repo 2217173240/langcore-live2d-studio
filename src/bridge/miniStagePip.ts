@@ -277,3 +277,33 @@ export function closeMiniStageWindow(pipWindow: Pick<Window, 'closed' | 'close'>
     // Ignore close errors if browser already tore down the PiP window.
   }
 }
+
+export type MiniStageRetryTarget = 'rig' | 'renderer';
+
+/**
+ * Decides whether a PiP retry should only reload the rig on the healthy WebGL
+ * renderer or recreate the WebGL renderer itself (when initialization failed).
+ */
+export function resolveMiniStageRetryTarget(hasRenderer: boolean): MiniStageRetryTarget {
+  return hasRenderer ? 'rig' : 'renderer';
+}
+
+export interface MiniStagePartSyncInput {
+  hasRenderer: boolean;
+  rigLoading: boolean;
+  loadedManifest: unknown;
+  activeManifest: unknown;
+}
+
+/**
+ * Ensures real-time part visibility/opacity updates are only pushed to the PiP
+ * renderer once the active manifest has finished loading.
+ */
+export function canSyncMiniStagePartStates(input: MiniStagePartSyncInput): boolean {
+  return (
+    input.hasRenderer &&
+    !input.rigLoading &&
+    input.activeManifest != null &&
+    input.loadedManifest === input.activeManifest
+  );
+}

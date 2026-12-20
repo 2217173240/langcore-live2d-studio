@@ -402,3 +402,115 @@ export function createLoopScheduler(options: LoopSchedulerOptions): LoopSchedule
     },
   };
 }
+
+export interface LandmarksOverlayPoint {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface LandmarksOverlayDrawState {
+  canvas: unknown;
+  width: number;
+  height: number;
+  privacyMode: boolean;
+  landmarks: readonly LandmarksOverlayPoint[] | null;
+  empty: boolean;
+  length: number;
+  sig0x: number;
+  sig0y: number;
+  sigMidX: number;
+  sigMidY: number;
+}
+
+export function createLandmarksOverlayDrawState(): LandmarksOverlayDrawState {
+  return {
+    canvas: null,
+    width: -1,
+    height: -1,
+    privacyMode: false,
+    landmarks: null,
+    empty: false,
+    length: 0,
+    sig0x: Number.NaN,
+    sig0y: Number.NaN,
+    sigMidX: Number.NaN,
+    sigMidY: Number.NaN,
+  };
+}
+
+/**
+ * Tracks the last painted face-landmarks overlay state and returns false when
+ * the canvas element, size, privacy mode, and landmarks are unchanged.
+ * Transitioning to empty/null landmarks returns true once so the canvas clears,
+ * then skips subsequent redundant clears.
+ */
+export function shouldRedrawLandmarksOverlay(
+  state: LandmarksOverlayDrawState,
+  canvas: unknown,
+  width: number,
+  height: number,
+  landmarks: readonly LandmarksOverlayPoint[] | null | undefined,
+  privacyMode: boolean
+): boolean {
+  const len = landmarks?.length ?? 0;
+  if (len === 0) {
+    if (
+      state.empty &&
+      state.canvas === canvas &&
+      state.width === width &&
+      state.height === height
+    ) {
+      return false;
+    }
+    state.canvas = canvas;
+    state.width = width;
+    state.height = height;
+    state.privacyMode = privacyMode;
+    state.landmarks = null;
+    state.empty = true;
+    state.length = 0;
+    state.sig0x = Number.NaN;
+    state.sig0y = Number.NaN;
+    state.sigMidX = Number.NaN;
+    state.sigMidY = Number.NaN;
+    return true;
+  }
+
+  const pts = landmarks!;
+  const p0 = pts[0];
+  const pMid = pts[len >> 1];
+  const sig0x = p0 ? p0.x : Number.NaN;
+  const sig0y = p0 ? p0.y : Number.NaN;
+  const sigMidX = pMid ? pMid.x : Number.NaN;
+  const sigMidY = pMid ? pMid.y : Number.NaN;
+
+  if (
+    !state.empty &&
+    state.canvas === canvas &&
+    state.width === width &&
+    state.height === height &&
+    state.privacyMode === privacyMode &&
+    state.landmarks === pts &&
+    state.length === len &&
+    state.sig0x === sig0x &&
+    state.sig0y === sig0y &&
+    state.sigMidX === sigMidX &&
+    state.sigMidY === sigMidY
+  ) {
+    return false;
+  }
+
+  state.canvas = canvas;
+  state.width = width;
+  state.height = height;
+  state.privacyMode = privacyMode;
+  state.landmarks = pts;
+  state.empty = false;
+  state.length = len;
+  state.sig0x = sig0x;
+  state.sig0y = sig0y;
+  state.sigMidX = sigMidX;
+  state.sigMidY = sigMidY;
+  return true;
+}
