@@ -1,0 +1,161 @@
+/**
+ * Shared per-`<audio>` Web Audio graph cache for Studio music engines.
+ *
+ * A browser throws `InvalidStateError` if `createMediaElementSource(audioEl)` is called
+ * twice on the same `HTMLAudioElement`. Sharing one cached `AudioContext` + source node
+ * between `MusicBeatGrooveController` and `SingingLipSyncController` keeps the main playback
+ * path (`source -> analyser -> ctx.destination`) always connected so toggling either feature
+ * never silences or double-amplifies audio.
+ *
+ * The stereo Mid/Side side-chain (`Mid = 0.5*(L+R)`, `Side = 0.5*(L-R)`) is created lazily
+ * only when singing lip sync attaches, and is never routed to `ctx.destination`.
+ */
+
+export interface MidSideAudioBranch {
+  splitter: ChannelSplitterNode;
+  midSum: GainNode;
+  sideSum: GainNode;
+  invR: GainNode;
+  midAnalyser: AnalyserNode;
+  sideAnalyser: AnalyserNode;
+}
+
+export interface CachedMediaAudioGraph {
+  ctx: AudioContext;
+  source: MediaElementAudioSourceNode;
+  analyser: AnalyserNode;
+  audioEl: HTMLAudioElement;
+  midSide: MidSideAudioBranch | null;
+  midSideFailed: boolean;
+}
+
+const MEDIA_AUDIO_GRAPH_CACHE = new WeakMap<HTMLAudioElement, CachedMediaAudioGraph>();
+const UNUSABLE_AUDIO_ELEMENTS = new WeakSet<HTMLAudioElement>();
+
+/**
+ * Acquire (or reuse) the cached Web Audio graph for `audioEl`.
+ * Returns `null` if Web Audio is unavailable, the context was closed, or binding failed.
+ */
+export function acquireMediaAudioGraph(audioEl: HTMLAudioElement): CachedMediaAudioGraph | null {
+  if (UNUSABLE_AUDIO_ELEMENTS.has(audioEl)) return null;
+
+  const cached = MEDIA_AUDIO_GRAPH_CACHE.get(audioEl);
+  if (cached) {
+    if (cached.ctx.state === 'closed') {
+      UNUSABLE_AUDIO_ELEMENTS.add(audioEl);
+      MEDIA_AUDIO_GRAPH_CACHE.delete(audioEl);
+      return null;
+    }
+    return cached;
+  }
+
+  try {
+    const host = globalThis as unknown as {
+      AudioContext?: typeof AudioContext;
+      webkitAudioContext?: typeof AudioContext;
+    };
+    const Ctor = host.AudioContext ?? host.webkitAudioContext;
+    if (!Ctor) return null;
+
+    const ctx = new Ctor();
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.55;
+    analyser.minDecibels = -85;
+    analyser.maxDecibels = -18;
+
+    const source = ctx.createMediaElementSource(audioEl);
+    source.connect(analyser);
+    analyser.connect(ctx.destination);
+
+    const graph: CachedMediaAudioGraph = {
+      ctx,
+      source,
+      analyser,
+      audioEl,
+      midSide: null,
+      midSideFailed: false,
+    };
+    MEDIA_AUDIO_GRAPH_CACHE.set(audioEl, graph);
+    return graph;
+  } catch {
+    UNUSABLE_AUDIO_ELEMENTS.add(audioEl);
+    return null;
+  }
+}
+
+/**
+ * Lazily attach the parallel stereo Mid/Side analysis side-chain to an existing graph.
+ * Never connects to `ctx.destination` so playback gain and stereo image stay untouched.
+ */
+export function ensureMidSideBranch(graph: CachedMediaAudioGraph): MidSideAudioBranch | null {
+  if (graph.midSide) return graph.midSide;
+  if (graph.midSideFailed || graph.ctx.state === 'closed') return null;
+
+  const { ctx, source } = graph;
+  if (
+    typeof ctx.createChannelSplitter !== 'function' ||
+    typeof ctx.createGain !== 'function' ||
+    typeof ctx.createAnalyser !== 'function'
+  ) {
+    graph.midSideFailed = true;
+    return null;
+  }
+
+  try {
+    const splitter = ctx.createChannelSplitter(2);
+    const midSum = ctx.createGain();
+    midSum.gain.value = 0.5;
+    const sideSum = ctx.createGain();
+    sideSum.gain.value = 0.5;
+    const invR = ctx.createGain();
+    invR.gain.value = -1;
+
+    const midAnalyser = ctx.createAnalyser();
+    midAnalyser.fftSize = 2048;
+    midAnalyser.smoothingTimeConstant = 0.35;
+    midAnalyser.minDecibels = -85;
+    midAnalyser.maxDecibels = -18;
+
+    const sideAnalyser = ctx.createAnalyser();
+    sideAnalyser.fftSize = 2048;
+    sideAnalyser.smoothingTimeConstant = 0.35;
+    sideAnalyser.minDecibels = -85;
+    sideAnalyser.maxDecibels = -18;
+
+    // Parallel analysis branch only (never routed to destination).
+    source.connect(splitter);
+    splitter.connect(midSum, 0);
+    splitter.connect(midSum, 1);
+    midSum.connect(midAnalyser);
+
+    splitter.connect(sideSum, 0);
+    splitter.connect(invR, 1);
+    invR.connect(sideSum);
+    sideSum.connect(sideAnalyser);
+
+    const branch: MidSideAudioBranch = {
+      splitter,
+      midSum,
+      sideSum,
+      invR,
+      midAnalyser,
+      sideAnalyser,
+    };
+    graph.midSide = branch;
+    return branch;
+  } catch {
+    graph.midSideFailed = true;
+    return null;
+  }
+}
+
+/**
+ * Resume a bound AudioContext if suspended so playback is never silently muted
+ * after toggling groove or singing lip sync off -> pause -> play.
+ */
+export function resumeMediaAudioGraph(graph: CachedMediaAudioGraph | null): void {
+  if (graph && graph.ctx.state === 'suspended') {
+    void graph.ctx.resume().catch(() => undefined);
+  }
+}

@@ -40,6 +40,14 @@ import {
   type BeatGrooveSettings,
   type MusicBeatGrooveController,
 } from '../engine/musicBeatGroove';
+import {
+  applySingingLipSyncToParams,
+  IDLE_SINGING_STATUS,
+  resolveSingingMouthPriority,
+  type SingingLipSyncController,
+  type SingingLipSyncSettings,
+  type SingingLipSyncStatus,
+} from '../engine/singingLipSync';
 import type { HoloCardFrameInput } from '../components/HoloCardStage';
 import type { MobileSheetId } from '../components/MobileStudioChrome';
 import { applyActorView, applyLookShift, mirrorParams, type StageCast } from '../stage/cast';
@@ -96,6 +104,7 @@ export interface UseMainStageRenderLoopOptions {
   audioRef: React.MutableRefObject<AudioLipSyncAnalyzer>;
   agentDriverRef: React.MutableRefObject<AgentDriverEngine | null>;
   beatGrooveRef: React.MutableRefObject<MusicBeatGrooveController>;
+  singingLipSyncRef: React.MutableRefObject<SingingLipSyncController>;
   liveParamStoreRef: React.MutableRefObject<LiveParamStore>;
   guestRuntimesRef: React.MutableRefObject<GuestRuntimeRegistry>;
   initialQueryRef: React.MutableRefObject<{
@@ -123,6 +132,8 @@ export interface UseMainStageRenderLoopOptions {
   audioActiveRef: React.MutableRefObject<boolean>;
   beatGrooveEnabledRef: React.MutableRefObject<boolean>;
   beatGrooveSettingsRef: React.MutableRefObject<BeatGrooveSettings>;
+  singingEnabledRef: React.MutableRefObject<boolean>;
+  singingSettingsRef: React.MutableRefObject<SingingLipSyncSettings>;
   sarCardOpenRef: React.MutableRefObject<boolean>;
   petOpenRef: React.MutableRefObject<boolean>;
   miniStageOpenRef: React.MutableRefObject<boolean>;
@@ -151,6 +162,7 @@ export interface UseMainStageRenderLoopOptions {
     privacyMode: boolean
   ) => void;
   syncDetectedBpm: (bpm: number) => void;
+  syncSingingStatus: (status: SingingLipSyncStatus) => void;
   setActiveMotionKey: (key: string | null) => void;
   setTelemetry: React.Dispatch<React.SetStateAction<TrackingTelemetry>>;
 }
@@ -174,6 +186,7 @@ interface MainStageScratch {
   readonly holoCardOptsScratch: RenderOptions;
   readonly sheetAutoOffset: { panY: number; zoomAdd: number };
   readonly speechMouth: MouthShape;
+  readonly singingStatusScratch: SingingLipSyncStatus;
   readonly uiSyncState: StudioUiSyncState;
   readonly uiSyncAction: StudioUiSyncAction;
   readonly webcamFramePacer: WebcamFramePacer;
@@ -209,6 +222,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       holoCardOptsScratch: createDefaultRenderOptions('transparent'),
       sheetAutoOffset: { panY: 0, zoomAdd: 0 },
       speechMouth: { open: 0, form: 0.25, funnel: 0, pucker: 0 },
+      singingStatusScratch: { ...IDLE_SINGING_STATUS },
       uiSyncState: { accum: 0, lastDetected: false, hadLiveTelemetry: false },
       uiSyncAction: { syncLiveParams: false, telemetryAction: 'none' },
       webcamFramePacer: createWebcamFramePacer(),
@@ -292,6 +306,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         audioRef,
         agentDriverRef,
         beatGrooveRef,
+        singingLipSyncRef,
         liveParamStoreRef,
         guestRuntimesRef,
         initialQueryRef,
@@ -315,6 +330,8 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         audioActiveRef,
         beatGrooveEnabledRef,
         beatGrooveSettingsRef,
+        singingEnabledRef,
+        singingSettingsRef,
         sarCardOpenRef,
         petOpenRef,
         miniStageOpenRef,
@@ -339,6 +356,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         obsPauseRenderRef,
         drawLandmarksOverlay,
         syncDetectedBpm,
+        syncSingingStatus,
         setActiveMotionKey,
         setTelemetry,
       } = opts;
@@ -600,8 +618,47 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         syncDetectedBpm(grooveAllowed ? groove.detectedBpm : 0);
       }
 
-      // Speech synthesis viseme override takes priority over face/audio/manual mouth values
-      if (!isPetOpen && speechEngine.sampleMouth(stageScratch.speechMouth, dt)) {
+      // Sample TTS once per frame so arbitration knows whether speech owns the mouth.
+      const ttsActive = !isPetOpen && speechEngine.sampleMouth(stageScratch.speechMouth, dt);
+
+      // Optional real-time vocal singing lip sync (strict arbitration: TTS > Mic > Manual > Webcam > Singing)
+      const singingSettings = singingSettingsRef.current;
+      if (isObsMode || isPetOpen || !singingEnabledRef.current) {
+        singingLipSyncRef.current.suppressImmediate();
+        syncSingingStatus(IDLE_SINGING_STATUS);
+      } else {
+        const manualMouth = manualParamsRef.current;
+        const yieldedTo = resolveSingingMouthPriority({
+          ttsActive,
+          micActive: audioActiveRef.current,
+          mode,
+          manualMouthOpenY: manualMouth.ParamMouthOpenY,
+          manualMouthFunnel: manualMouth.ParamMouthFunnel,
+          manualMouthPucker: manualMouth.ParamMouthPucker,
+          faceTrackingActive,
+          allowDuringFaceTracking: singingSettings.allowDuringFaceTracking,
+        });
+        const statusOut = stageScratch.singingStatusScratch;
+        if (yieldedTo !== null) {
+          singingLipSyncRef.current.suppressImmediate();
+          statusOut.active = false;
+          statusOut.confidence = 0;
+          statusOut.viseme = 'REST';
+          statusOut.yieldedTo = yieldedTo;
+          syncSingingStatus(statusOut);
+        } else {
+          const singingSample = singingLipSyncRef.current.sample(dt, true, singingSettings);
+          applySingingLipSyncToParams(working, singingSample, null);
+          statusOut.active = singingSample.active;
+          statusOut.confidence = singingSample.confidence;
+          statusOut.viseme = singingSample.viseme;
+          statusOut.yieldedTo = null;
+          syncSingingStatus(statusOut);
+        }
+      }
+
+      // Speech synthesis viseme override takes priority over face/audio/manual/singing mouth values
+      if (ttsActive) {
         applySpeechMouthOverride(working, stageScratch.speechMouth);
       }
 

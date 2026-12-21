@@ -131,6 +131,21 @@ export interface TranslationDict {
   musicBeatFaceOverlay: string;
   musicBeatFaceOverlayHint: string;
   musicBeatFaceMutedTag: string;
+  musicSingToggle: string;
+  musicSingTune: string;
+  musicSingAmplitude: string;
+  musicSingSensitivity: string;
+  musicSingSmoothing: string;
+  musicSingAvOffset: string;
+  musicSingFaceOverlay: string;
+  musicSingFaceOverlayHint: string;
+  musicSingConfidence: string;
+  musicSingViseme: string;
+  musicSingYielded: string;
+  musicSingYieldTts: string;
+  musicSingYieldMic: string;
+  musicSingYieldManual: string;
+  musicSingYieldWebcam: string;
   invalidBackground: string;
   invalidMusic: string;
   playbackFailed: string;
@@ -523,6 +538,21 @@ const ZH_CN: TranslationDict = {
   musicBeatFaceOverlay: '面捕时叠加律动',
   musicBeatFaceOverlayHint: '关闭后，面捕期间仅播放音乐，不叠加角色动作。',
   musicBeatFaceMutedTag: '面捕',
+  musicSingToggle: '演唱',
+  musicSingTune: '演唱口型设置',
+  musicSingAmplitude: '口型幅度',
+  musicSingSensitivity: '检测灵敏度',
+  musicSingSmoothing: '口型平滑',
+  musicSingAvOffset: '音画偏移',
+  musicSingFaceOverlay: '面捕时由演唱接管嘴部',
+  musicSingFaceOverlayHint: '默认让位于摄像头嘴部跟踪；TTS、麦克风和手动口型始终优先。',
+  musicSingConfidence: '人声置信度',
+  musicSingViseme: '口型',
+  musicSingYielded: '已让位',
+  musicSingYieldTts: 'TTS',
+  musicSingYieldMic: '麦克风',
+  musicSingYieldManual: '手动',
+  musicSingYieldWebcam: '面捕',
   invalidBackground: "无法读取背景，请选择有效的 PNG、JPEG 或 WebP 图片。",
   invalidMusic: "无法读取音频，请选择可播放的 MP3 或 WAV 文件。",
   playbackFailed: "未能播放音乐，请在「音乐」中重新选择。",
@@ -980,6 +1010,21 @@ const ZH_TW: TranslationDict = {
   musicBeatFaceOverlay: '面捕時疊加律動',
   musicBeatFaceOverlayHint: '關閉後，面捕期間僅播放音樂，不疊加角色動作。',
   musicBeatFaceMutedTag: '面捕',
+  musicSingToggle: '演唱',
+  musicSingTune: '演唱口型設定',
+  musicSingAmplitude: '口型幅度',
+  musicSingSensitivity: '偵測靈敏度',
+  musicSingSmoothing: '口型平滑',
+  musicSingAvOffset: '音畫偏移',
+  musicSingFaceOverlay: '面捕時由演唱接管嘴部',
+  musicSingFaceOverlayHint: '預設讓位於攝影機嘴部追蹤；TTS、麥克風與手動口型始終優先。',
+  musicSingConfidence: '人聲信心度',
+  musicSingViseme: '口型',
+  musicSingYielded: '已讓位',
+  musicSingYieldTts: 'TTS',
+  musicSingYieldMic: '麥克風',
+  musicSingYieldManual: '手動',
+  musicSingYieldWebcam: '面捕',
   invalidBackground: "無法讀取背景，請選擇有效的 PNG、JPEG 或 WebP 圖片。",
   invalidMusic: "無法讀取音訊，請選擇可播放的 MP3 或 WAV 檔案。",
   playbackFailed: "未能播放音樂，請在「音樂」中重新選擇。",
@@ -1437,6 +1482,21 @@ const EN: TranslationDict = {
   musicBeatFaceOverlay: 'Blend during face tracking',
   musicBeatFaceOverlayHint: 'When off, music keeps playing without adding character motion during face tracking.',
   musicBeatFaceMutedTag: 'Face',
+  musicSingToggle: 'Singing',
+  musicSingTune: 'Singing lip sync',
+  musicSingAmplitude: 'Mouth amplitude',
+  musicSingSensitivity: 'Sensitivity',
+  musicSingSmoothing: 'Smoothing',
+  musicSingAvOffset: 'A/V offset',
+  musicSingFaceOverlay: 'Sing during face tracking',
+  musicSingFaceOverlayHint: 'Off by default so webcam tracking owns the mouth. TTS, mic, and manual mouth always take priority.',
+  musicSingConfidence: 'Vocal conf',
+  musicSingViseme: 'Viseme',
+  musicSingYielded: 'Yielded',
+  musicSingYieldTts: 'TTS',
+  musicSingYieldMic: 'Mic',
+  musicSingYieldManual: 'Manual',
+  musicSingYieldWebcam: 'Face',
   invalidBackground: "Cannot open this image. Try a PNG, JPEG or WebP file.",
   invalidMusic: "Cannot open this audio. Try an MP3 or WAV file.",
   playbackFailed: "Playback failed. Choose a track in Music to try again.",
@@ -1894,6 +1954,21 @@ const JA: TranslationDict = {
   musicBeatFaceOverlay: 'フェイストラッキング中も重ねる',
   musicBeatFaceOverlayHint: 'オフにするとフェイストラッキング中は音楽のみ再生し、動きを重ねません。',
   musicBeatFaceMutedTag: '顔優先',
+  musicSingToggle: '歌唱',
+  musicSingTune: '歌唱リップシンク',
+  musicSingAmplitude: '口の開き幅',
+  musicSingSensitivity: '検出感度',
+  musicSingSmoothing: 'スムージング',
+  musicSingAvOffset: '音ズレ補正',
+  musicSingFaceOverlay: '顔トラッキング中も歌唱を優先',
+  musicSingFaceOverlayHint: '既定ではカメラの口追跡を優先します。TTS・マイク・手動操作は常に最優先です。',
+  musicSingConfidence: '歌声信頼度',
+  musicSingViseme: '口形',
+  musicSingYielded: '譲歩中',
+  musicSingYieldTts: 'TTS',
+  musicSingYieldMic: 'マイク',
+  musicSingYieldManual: '手動',
+  musicSingYieldWebcam: '顔',
   invalidBackground: "画像を開けません。PNG、JPEG、WebP でお試しください。",
   invalidMusic: "音声を開けません。MP3 または WAV でお試しください。",
   playbackFailed: "再生できません。「音楽」で曲を選び直してください。",
@@ -2351,6 +2426,21 @@ const KO: TranslationDict = {
   musicBeatFaceOverlay: '얼굴 추적 중 함께 적용',
   musicBeatFaceOverlayHint: '끄면 얼굴 추적 중에는 음악만 재생되고 캐릭터 움직임은 더해지지 않습니다.',
   musicBeatFaceMutedTag: '얼굴 우선',
+  musicSingToggle: '가창',
+  musicSingTune: '가창 립싱크',
+  musicSingAmplitude: '입 크기',
+  musicSingSensitivity: '감지 민감도',
+  musicSingSmoothing: '부드러움',
+  musicSingAvOffset: '오디오 오프셋',
+  musicSingFaceOverlay: '얼굴 추적 중 가창 우선',
+  musicSingFaceOverlayHint: '기본값은 카메라 입 추적을 우선합니다. TTS·마이크·수동 입 조작이 항상 우선됩니다.',
+  musicSingConfidence: '보컬 신뢰도',
+  musicSingViseme: '입모양',
+  musicSingYielded: '양보 중',
+  musicSingYieldTts: 'TTS',
+  musicSingYieldMic: '마이크',
+  musicSingYieldManual: '수동',
+  musicSingYieldWebcam: '얼굴',
   invalidBackground: "이미지를 열 수 없어요. PNG, JPEG 또는 WebP 파일을 선택하세요.",
   invalidMusic: "오디오를 열 수 없어요. MP3 또는 WAV 파일을 선택하세요.",
   playbackFailed: "음악을 재생할 수 없어요. 음악 메뉴에서 다시 선택하세요.",

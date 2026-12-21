@@ -14,6 +14,11 @@
  */
 
 import type { ParamValues } from '../types/live2d';
+import {
+  acquireMediaAudioGraph,
+  resumeMediaAudioGraph,
+  type CachedMediaAudioGraph,
+} from './mediaAudioGraph.ts';
 
 export interface BeatGrooveSettings {
   /** Overall groove amplitude multiplier (0.2..1.6, default 1.0). */
@@ -838,19 +843,10 @@ export class BeatGrooveProcessor {
   }
 }
 
-interface CachedMediaAudioGraph {
-  ctx: AudioContext;
-  source: MediaElementAudioSourceNode;
-  analyser: AnalyserNode;
-  audioEl: HTMLAudioElement;
-}
-
-const MEDIA_AUDIO_GRAPH_CACHE = new WeakMap<HTMLAudioElement, CachedMediaAudioGraph>();
-const UNUSABLE_AUDIO_ELEMENTS = new WeakSet<HTMLAudioElement>();
-
 /**
  * Browser Web Audio adapter attaching lazily (at most once per `<audio>`) to Studio BGM.
- * Keeps cached AudioContext alive across pause/disable so playback is never silenced.
+ * Shares the cached `MediaElementAudioSourceNode` via `mediaAudioGraph.ts` and keeps it
+ * alive across pause/disable so playback is never silenced.
  */
 export class MusicBeatGrooveController {
   private graph: CachedMediaAudioGraph | null = null;
@@ -859,63 +855,19 @@ export class MusicBeatGrooveController {
   private spectrumReadCount = 0;
 
   public attach(audioEl: HTMLAudioElement): boolean {
-    if (UNUSABLE_AUDIO_ELEMENTS.has(audioEl)) return false;
-
-    if (this.graph && this.graph.audioEl === audioEl) {
-      if (this.graph.ctx.state === 'closed') {
-        UNUSABLE_AUDIO_ELEMENTS.add(audioEl);
-        MEDIA_AUDIO_GRAPH_CACHE.delete(audioEl);
-        this.graph = null;
-        this.spectrum = null;
-        return false;
-      }
-      this.resumeIfNeeded();
-      return true;
-    }
-
-    const cached = MEDIA_AUDIO_GRAPH_CACHE.get(audioEl);
-    if (cached) {
-      if (cached.ctx.state === 'closed') {
-        UNUSABLE_AUDIO_ELEMENTS.add(audioEl);
-        MEDIA_AUDIO_GRAPH_CACHE.delete(audioEl);
-        return false;
-      }
-      this.graph = cached;
-      this.spectrum = new Uint8Array(new ArrayBuffer(cached.analyser.frequencyBinCount));
-      this.resumeIfNeeded();
-      return true;
-    }
-
-    try {
-      const host = globalThis as unknown as {
-        AudioContext?: typeof AudioContext;
-        webkitAudioContext?: typeof AudioContext;
-      };
-      const Ctor = host.AudioContext ?? host.webkitAudioContext;
-      if (!Ctor) return false;
-
-      const ctx = new Ctor();
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 2048;
-      analyser.smoothingTimeConstant = 0.55;
-      analyser.minDecibels = -85;
-      analyser.maxDecibels = -18;
-
-      const source = ctx.createMediaElementSource(audioEl);
-      source.connect(analyser);
-      analyser.connect(ctx.destination);
-
-      const graph: CachedMediaAudioGraph = { ctx, source, analyser, audioEl };
-      MEDIA_AUDIO_GRAPH_CACHE.set(audioEl, graph);
-
-      this.graph = graph;
-      this.spectrum = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
-      this.resumeIfNeeded();
-      return true;
-    } catch {
-      UNUSABLE_AUDIO_ELEMENTS.add(audioEl);
+    const graph = acquireMediaAudioGraph(audioEl);
+    if (!graph) {
+      this.graph = null;
+      this.spectrum = null;
       return false;
     }
+
+    if (this.graph !== graph || !this.spectrum) {
+      this.graph = graph;
+      this.spectrum = new Uint8Array(new ArrayBuffer(graph.analyser.frequencyBinCount));
+    }
+    resumeMediaAudioGraph(graph);
+    return true;
   }
 
   /**
@@ -923,9 +875,7 @@ export class MusicBeatGrooveController {
    * has been bound to `<audio>`, so a suspended context can never silently mute BGM.
    */
   public resumeIfNeeded(): void {
-    if (this.graph && this.graph.ctx.state === 'suspended') {
-      void this.graph.ctx.resume().catch(() => undefined);
-    }
+    resumeMediaAudioGraph(this.graph);
   }
 
   public resetTrack(preserveMotionDecay = true): void {
