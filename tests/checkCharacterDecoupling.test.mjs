@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  checkPackMetadataCompleteness,
   checkPackReferentialIntegrity,
   checkSourceText,
   runDecouplingCheck,
@@ -438,8 +439,22 @@ test('runDecouplingCheck scans nested non-pack directories under src/characters/
 
     fs.writeFileSync(
       path.join(packDir, 'pack.json'),
-      JSON.stringify({ schema: 1, id: 'demo', license: 'MIT', assetBase: './characters/demo' })
+      JSON.stringify({
+        schema: 1,
+        id: 'demo',
+        license: 'MIT',
+        assetBase: './characters/demo',
+        avatar: { candidates: ['avatar.png'] },
+        i18n: {
+          'zh-CN': { name: '示例' },
+          'zh-TW': { name: '範例' },
+          en: { name: 'Demo' },
+          ja: { name: 'デモ' },
+          ko: { name: '데모' },
+        },
+      })
     );
+    fs.writeFileSync(path.join(publicPackDir, 'LICENSE.md'), 'MIT\n');
     fs.writeFileSync(
       path.join(publicPackDir, 'rig.json'),
       JSON.stringify({ schema: 2, parts: [] })
@@ -454,6 +469,111 @@ test('runDecouplingCheck scans nested non-pack directories under src/characters/
     assert.equal(violations.length, 1);
     assert.match(violations[0], /helpers[\\/]leak\.ts/);
     assert.match(violations[0], /EXPRESSION_PRESETS/);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('checkPackMetadataCompleteness enforces license, assetBase, avatar, 5 locales, and relative ./ rig part paths', () => {
+  const validPack = {
+    license: 'CC-BY-NC-ND-4.0',
+    assetBase: './characters/demo',
+    avatar: { candidates: ['avatar.png'], badgeStyle: 'portrait' },
+    i18n: {
+      'zh-CN': { name: '示例' },
+      'zh-TW': { name: '範例' },
+      en: { name: 'Demo' },
+      ja: { name: 'デモ' },
+      ko: { name: '데모' },
+    },
+  };
+  const validRig = {
+    parts: [{ id: 'face_base', src: './characters/demo/parts/face_base.png' }],
+  };
+  assert.deepEqual(
+    checkPackMetadataCompleteness({
+      pack: validPack,
+      rig: validRig,
+      packRelPath: 'src/characters/demo/pack.json',
+      rigRelPath: 'public/characters/demo/rig.json',
+    }),
+    []
+  );
+
+  const brokenPack = {
+    license: '  ',
+    assetBase: '',
+    avatar: { candidates: [] },
+    i18n: {
+      'zh-CN': { name: '示例' },
+      en: { name: '' },
+    },
+  };
+  const brokenRig = {
+    parts: [
+      { id: 'abs_part', src: '/characters/demo/parts/abs.png' },
+      { id: 'trav_part', src: './characters/../secret.png' },
+      null,
+    ],
+  };
+  const violations = checkPackMetadataCompleteness({
+    pack: brokenPack,
+    rig: brokenRig,
+    packRelPath: 'src/characters/demo/pack.json',
+    rigRelPath: 'public/characters/demo/rig.json',
+  });
+  assert.ok(violations.some((v) => v.includes('license')));
+  assert.ok(violations.some((v) => v.includes('assetBase')));
+  assert.ok(violations.some((v) => v.includes('avatar.candidates')));
+  assert.ok(violations.some((v) => v.includes('i18n["zh-TW"].name')));
+  assert.ok(violations.some((v) => v.includes('i18n["en"].name')));
+  assert.ok(violations.some((v) => v.includes('i18n["ja"].name')));
+  assert.ok(violations.some((v) => v.includes('i18n["ko"].name')));
+  assert.ok(violations.some((v) => v.includes('abs_part')));
+  assert.ok(violations.some((v) => v.includes('trav_part')));
+  assert.ok(violations.some((v) => v.includes('<unknown>')));
+});
+
+test('runDecouplingCheck requires non-empty LICENSE.md for characters/* packs', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'live2d-decoupling-lic-'));
+  try {
+    const packDir = path.join(tmpRoot, 'src', 'characters', 'demo');
+    const publicPackDir = path.join(tmpRoot, 'public', 'characters', 'demo');
+    fs.mkdirSync(packDir, { recursive: true });
+    fs.mkdirSync(publicPackDir, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(packDir, 'pack.json'),
+      JSON.stringify({
+        schema: 1,
+        id: 'demo',
+        license: 'MIT',
+        assetBase: './characters/demo',
+        avatar: { candidates: ['avatar.png'] },
+        i18n: {
+          'zh-CN': { name: '示例' },
+          'zh-TW': { name: '範例' },
+          en: { name: 'Demo' },
+          ja: { name: 'デモ' },
+          ko: { name: '데모' },
+        },
+      })
+    );
+    fs.writeFileSync(
+      path.join(publicPackDir, 'rig.json'),
+      JSON.stringify({ schema: 2, parts: [] })
+    );
+
+    const missing = runDecouplingCheck(tmpRoot);
+    assert.ok(missing.violations.some((v) => /LICENSE\.md/.test(v)));
+
+    fs.writeFileSync(path.join(publicPackDir, 'LICENSE.md'), '   \n');
+    const empty = runDecouplingCheck(tmpRoot);
+    assert.ok(empty.violations.some((v) => /LICENSE\.md/.test(v)));
+
+    fs.writeFileSync(path.join(publicPackDir, 'LICENSE.md'), 'MIT\n');
+    const ok = runDecouplingCheck(tmpRoot);
+    assert.deepEqual(ok.violations, []);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

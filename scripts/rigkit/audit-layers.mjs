@@ -523,7 +523,15 @@ export function auditRigDirectory(rigDir, opts = {}) {
   let rawVramMipBytes = 0;
 
   for (const part of rig.parts) {
-    const partId = typeof part?.id === 'string' && part.id ? part.id : '<unknown>';
+    if (!part || typeof part !== 'object' || Array.isArray(part)) {
+      const kind = part === null ? 'null' : Array.isArray(part) ? 'array' : typeof part;
+      errors.push({
+        code: 'INVALID_PART_ENTRY',
+        message: `rig.parts entry must be a non-null object (got ${kind})`,
+      });
+      continue;
+    }
+    const partId = typeof part.id === 'string' && part.id ? part.id : '<unknown>';
     const resolvedRoleInfo =
       part && typeof part === 'object' && partId !== '<unknown>'
         ? resolveRole({

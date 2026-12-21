@@ -1032,3 +1032,32 @@ test('auditRigDirectory enforces hard errors for missing clipBy/grip targets, in
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('auditRigDirectory reports INVALID_PART_ENTRY instead of throwing on null or non-object rig.parts entries', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-audit-null-part-'));
+  try {
+    writeSyntheticRig(dir, {
+      schema: 2,
+      modelName: 'Null Part Rig',
+      version: '1.0.0',
+      canvasWidth: 256,
+      canvasHeight: 320,
+      headPivot: [128, 100],
+      neckPivot: [128, 120],
+      eyeLCenter: [148, 86],
+      eyeRCenter: [108, 86],
+      mouthCenter: [128, 108],
+      parts: [null, 'bad-string', ['nested-array']],
+    }, {});
+
+    const res = auditRigDirectory(dir);
+    assert.equal(res.ok, false);
+    const invalidEntries = res.errors.filter((e) => e.code === 'INVALID_PART_ENTRY');
+    assert.equal(invalidEntries.length, 3);
+    assert.match(invalidEntries[0].message, /null/);
+    assert.match(invalidEntries[1].message, /string/);
+    assert.match(invalidEntries[2].message, /array/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

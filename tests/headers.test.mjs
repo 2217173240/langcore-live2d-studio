@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import {
   assertValidCloudflareHeaders,
   matchCloudflarePath,
@@ -10,6 +11,7 @@ import {
 } from '../scripts/deploy/cfHeaders.mjs';
 
 const PUBLIC_HEADERS_PATH = fileURLToPath(new URL('../public/_headers', import.meta.url));
+const WRANGLER_CONFIG_PATH = fileURLToPath(new URL('../config/wrangler.jsonc', import.meta.url));
 
 test('public/_headers satisfies Cloudflare merge-semantics invariants', () => {
   const content = fs.readFileSync(PUBLIC_HEADERS_PATH, 'utf8');
@@ -198,4 +200,26 @@ https://*.pages.dev/assets/*
   const resTraversal = validateCloudflareHeaders(assetsTraversal);
   assert.equal(resTraversal.valid, false);
   assert.ok(resTraversal.errors.some((e) => e.includes('immutable') && e.includes('/assets/../model/rig.json')));
+});
+
+test('config/wrangler.jsonc keeps SPA fallback and worker-first /api/* routing', (t) => {
+  if (!fs.existsSync(WRANGLER_CONFIG_PATH)) {
+    t.skip('config/wrangler.jsonc is not present in this snapshot');
+    return;
+  }
+
+  const raw = fs.readFileSync(WRANGLER_CONFIG_PATH, 'utf8');
+  const { config, error } = ts.parseConfigFileTextToJson(WRANGLER_CONFIG_PATH, raw);
+  assert.equal(error, undefined, `Failed to parse config/wrangler.jsonc: ${error?.messageText}`);
+
+  assert.equal(
+    config?.assets?.not_found_handling,
+    'single-page-application',
+    'wrangler.jsonc assets.not_found_handling must be "single-page-application"'
+  );
+  assert.ok(
+    Array.isArray(config?.assets?.run_worker_first) &&
+      config.assets.run_worker_first.includes('/api/*'),
+    'wrangler.jsonc assets.run_worker_first must include "/api/*"'
+  );
 });
