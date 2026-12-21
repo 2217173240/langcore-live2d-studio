@@ -12,6 +12,7 @@
  */
 
 export interface MidSideAudioBranch {
+  upmix: GainNode;
   splitter: ChannelSplitterNode;
   midSum: GainNode;
   sideSum: GainNode;
@@ -102,29 +103,46 @@ export function ensureMidSideBranch(graph: CachedMediaAudioGraph): MidSideAudioB
     return null;
   }
 
+  const created: AudioNode[] = [];
   try {
+    // Explicit stereo speaker up-mix ensures 1-channel mono tracks duplicate to
+    // (L=M, R=M) -> (Mid=M, Side=0) instead of feeding (L=M, R=0) into the splitter.
+    const upmix = ctx.createGain();
+    created.push(upmix);
+    upmix.gain.value = 1;
+    upmix.channelCount = 2;
+    upmix.channelCountMode = 'explicit';
+    upmix.channelInterpretation = 'speakers';
+
     const splitter = ctx.createChannelSplitter(2);
+    created.push(splitter);
     const midSum = ctx.createGain();
+    created.push(midSum);
     midSum.gain.value = 0.5;
     const sideSum = ctx.createGain();
+    created.push(sideSum);
     sideSum.gain.value = 0.5;
     const invR = ctx.createGain();
+    created.push(invR);
     invR.gain.value = -1;
 
     const midAnalyser = ctx.createAnalyser();
+    created.push(midAnalyser);
     midAnalyser.fftSize = 2048;
     midAnalyser.smoothingTimeConstant = 0.35;
     midAnalyser.minDecibels = -85;
     midAnalyser.maxDecibels = -18;
 
     const sideAnalyser = ctx.createAnalyser();
+    created.push(sideAnalyser);
     sideAnalyser.fftSize = 2048;
     sideAnalyser.smoothingTimeConstant = 0.35;
     sideAnalyser.minDecibels = -85;
     sideAnalyser.maxDecibels = -18;
 
     // Parallel analysis branch only (never routed to destination).
-    source.connect(splitter);
+    source.connect(upmix);
+    upmix.connect(splitter);
     splitter.connect(midSum, 0);
     splitter.connect(midSum, 1);
     midSum.connect(midAnalyser);
@@ -135,6 +153,7 @@ export function ensureMidSideBranch(graph: CachedMediaAudioGraph): MidSideAudioB
     sideSum.connect(sideAnalyser);
 
     const branch: MidSideAudioBranch = {
+      upmix,
       splitter,
       midSum,
       sideSum,
@@ -145,6 +164,13 @@ export function ensureMidSideBranch(graph: CachedMediaAudioGraph): MidSideAudioB
     graph.midSide = branch;
     return branch;
   } catch {
+    for (const node of created) {
+      try {
+        node.disconnect();
+      } catch {
+        // ignore partial disconnect failures
+      }
+    }
     graph.midSideFailed = true;
     return null;
   }

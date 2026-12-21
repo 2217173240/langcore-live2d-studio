@@ -361,8 +361,8 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = React.memo(
               data-testid="music-tune-toggle"
               onClick={() => setTuningOpen((v) => !v)}
               aria-expanded={tuningOpen}
-              aria-label={t.musicBeatTune}
-              title={t.musicBeatTune}
+              aria-label={beatGrooveEnabled ? t.musicBeatTune : t.musicSingTune}
+              title={beatGrooveEnabled ? t.musicBeatTune : t.musicSingTune}
               className="md3-interactive w-6 h-6 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
               style={{
                 background: tuningOpen

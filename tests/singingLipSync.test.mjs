@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  acquireMediaAudioGraph,
+  ensureMidSideBranch,
+} from '../src/engine/mediaAudioGraph.ts';
+import {
   applySingingLipSyncToParams,
   DEFAULT_SINGING_LIP_SYNC_SETTINGS,
   isDefaultSingingLipSyncSettings,
@@ -542,4 +546,137 @@ test('settings normalization clamps bounds and detects defaults cleanly', () => 
     allowDuringFaceTracking: true,
   });
   assert.equal(isDefaultSingingLipSyncSettings(clamped), false);
+});
+
+test('Mid/Side branch inserts explicit stereo speaker up-mix before splitter for mono tracks', () => {
+  const prevAudioContext = globalThis.AudioContext;
+  const connections = [];
+  const disconnected = [];
+
+  class TopologyMockAudioContext {
+    constructor() {
+      this.state = 'running';
+      this.sampleRate = SAMPLE_RATE;
+      this.destination = { kind: 'dest' };
+      this.failOnNthGain = 0;
+      this.gainCount = 0;
+      this.nodes = [];
+    }
+    createAnalyser() {
+      const node = {
+        kind: 'analyser',
+        fftSize: FFT_SIZE,
+        frequencyBinCount: BIN_COUNT,
+        smoothingTimeConstant: 0.5,
+        minDecibels: -85,
+        maxDecibels: -18,
+        connect(target) {
+          connections.push({ from: node, to: target });
+        },
+        disconnect() {
+          disconnected.push(node);
+        },
+        getByteFrequencyData(arr) {
+          arr.fill(0);
+        },
+      };
+      this.nodes.push(node);
+      return node;
+    }
+    createChannelSplitter(numOutputs) {
+      const node = {
+        kind: 'splitter',
+        numOutputs,
+        connect(target, outputIndex) {
+          connections.push({ from: node, to: target, outputIndex });
+        },
+        disconnect() {
+          disconnected.push(node);
+        },
+      };
+      this.nodes.push(node);
+      return node;
+    }
+    createGain() {
+      this.gainCount++;
+      if (this.failOnNthGain > 0 && this.gainCount === this.failOnNthGain) {
+        throw new Error('Gain creation failed');
+      }
+      const node = {
+        kind: 'gain',
+        gain: { value: 1 },
+        channelCount: 2,
+        channelCountMode: 'max',
+        channelInterpretation: 'speakers',
+        connect(target) {
+          connections.push({ from: node, to: target });
+        },
+        disconnect() {
+          disconnected.push(node);
+        },
+      };
+      this.nodes.push(node);
+      return node;
+    }
+    createMediaElementSource() {
+      const node = {
+        kind: 'source',
+        connect(target) {
+          connections.push({ from: node, to: target });
+        },
+      };
+      this.nodes.push(node);
+      return node;
+    }
+    resume() {
+      return Promise.resolve();
+    }
+  }
+
+  globalThis.AudioContext = TopologyMockAudioContext;
+  try {
+    const audioEl = createMockAudioEl();
+    const graph = acquireMediaAudioGraph(audioEl);
+    assert.ok(graph);
+    const branch = ensureMidSideBranch(graph);
+    assert.ok(branch);
+
+    // Explicit 2-channel speaker up-mix sits between source and splitter
+    assert.equal(branch.upmix.gain.value, 1);
+    assert.equal(branch.upmix.channelCount, 2);
+    assert.equal(branch.upmix.channelCountMode, 'explicit');
+    assert.equal(branch.upmix.channelInterpretation, 'speakers');
+    assert.ok(connections.some((c) => c.from === graph.source && c.to === branch.upmix));
+    assert.ok(connections.some((c) => c.from === branch.upmix && c.to === branch.splitter));
+    assert.ok(
+      !connections.some((c) => c.from === graph.source && c.to === branch.splitter),
+      'source must route through upmix before splitter so 1-ch mono becomes (L=M, R=M)'
+    );
+
+    // Confirm 1-channel mono through speaker up-mix yields Mid = M, Side = 0 and sings cleanly
+    const monoVocal = makeVocalSpectrum(740, 1280, 240, 0.72, 0);
+    const upL = monoVocal.mid;
+    const upR = monoVocal.mid;
+    const mid = new Uint8Array(BIN_COUNT);
+    const side = new Uint8Array(BIN_COUNT);
+    for (let i = 0; i < BIN_COUNT; i++) {
+      mid[i] = Math.round(0.5 * (upL[i] + upR[i]));
+      side[i] = Math.round(0.5 * Math.abs(upL[i] - upR[i]));
+    }
+    const proc = new SingingLipSyncProcessor();
+    const res = runFrames(proc, 40, () => ({ mid, side }));
+    assert.ok(res.last.mouthOpenY > 0.35 && res.last.confidence > 0.5);
+
+    // Partial setup failure disconnects already-created Mid/Side nodes
+    const failingEl = createMockAudioEl();
+    const failGraph = acquireMediaAudioGraph(failingEl);
+    assert.ok(failGraph);
+    failGraph.ctx.failOnNthGain = 3; // fails after upmix, splitter, and midSum exist
+    disconnected.length = 0;
+    assert.equal(ensureMidSideBranch(failGraph), null);
+    assert.equal(failGraph.midSideFailed, true);
+    assert.ok(disconnected.length >= 3, `Expected partial nodes disconnected, got ${disconnected.length}`);
+  } finally {
+    globalThis.AudioContext = prevAudioContext;
+  }
 });

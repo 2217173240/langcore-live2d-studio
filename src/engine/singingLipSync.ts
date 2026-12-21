@@ -243,6 +243,25 @@ function byteToLinearAmp(byteVal: number): number {
   return Math.pow(10, ((v - 1) * DB_RANGE) / 20);
 }
 
+function computeBandEnv(
+  masked: Float32Array,
+  idx: number,
+  vocalLo: number,
+  vocalHi: number,
+  envHalfBins: number
+): number {
+  const lo = Math.max(vocalLo, idx - envHalfBins);
+  const hi = Math.min(vocalHi, idx + envHalfBins);
+  let s = 0;
+  let c = 0;
+  for (let k = lo; k <= hi; k++) {
+    const a = masked[k];
+    s += a * a;
+    c++;
+  }
+  return c > 0 ? s / c : 0;
+}
+
 /**
  * Pure DSP + hysteresis + formant + A/V ring-buffer processor.
  * Decoupled from DOM & Web Audio so unit tests can drive deterministic synthetic spectra.
@@ -549,25 +568,12 @@ export class SingingLipSyncProcessor {
     const envHalfBins = Math.max(2, Math.round(100 / binHz));
     const sepBins = Math.max(4, Math.round(320 / binHz));
 
-    const envAt = (idx: number): number => {
-      const lo = Math.max(vocalLo, idx - envHalfBins);
-      const hi = Math.min(vocalHi, idx + envHalfBins);
-      let s = 0;
-      let c = 0;
-      for (let k = lo; k <= hi; k++) {
-        const a = masked[k];
-        s += a * a;
-        c++;
-      }
-      return c > 0 ? s / c : 0;
-    };
-
     let p1Idx = scanLo;
     let p1Env = 0;
     let envSum = 0;
     let envCount = 0;
     for (let i = scanLo; i <= scanHi; i++) {
-      const e = envAt(i);
+      const e = computeBandEnv(masked, i, vocalLo, vocalHi, envHalfBins);
       envSum += e;
       envCount++;
       if (e > p1Env) {
@@ -580,7 +586,7 @@ export class SingingLipSyncProcessor {
     let p2Env = 0;
     for (let i = scanLo; i <= scanHi; i++) {
       if (Math.abs(i - p1Idx) < sepBins) continue;
-      const e = envAt(i);
+      const e = computeBandEnv(masked, i, vocalLo, vocalHi, envHalfBins);
       if (e > p2Env) {
         p2Env = e;
         p2Idx = i;
