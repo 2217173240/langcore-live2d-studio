@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   shouldDrawHoloCardFrame,
+  shouldRenderHoloLive2dForExport,
   shouldRenderHoloLive2dInput,
 } from '../src/engine/holoCardMath.ts';
 import { resolvePetCameraEndedState } from '../src/bridge/petPlayback.ts';
@@ -70,6 +71,16 @@ test('HoloCard live2d input guard skips Live2D renders when frozen, imported, or
     }),
     false
   );
+});
+
+test('HoloCard export guard forces a fresh Live2D render when exporting a non-frozen Live2D card', () => {
+  // Non-frozen Live2D export (including after switching character while flipped to opaque back) -> must render first
+  assert.equal(shouldRenderHoloLive2dForExport({ useLive2d: true, usingFrozen: false }), true);
+  // Frozen snapshot already captured -> no fresh Live2D render needed
+  assert.equal(shouldRenderHoloLive2dForExport({ useLive2d: true, usingFrozen: true }), false);
+  // Imported static character -> never touch Live2D renderer
+  assert.equal(shouldRenderHoloLive2dForExport({ useLive2d: false, usingFrozen: false }), false);
+  assert.equal(shouldRenderHoloLive2dForExport({ useLive2d: false, usingFrozen: true }), false);
 });
 
 test('HoloCard HDR draw guard skips idle frozen/imported redraws while staying responsive to tilt & dirty', () => {

@@ -6,12 +6,12 @@
  * or Neuro-sama-style orchestrators to the local Agent Driver HTTP bridge (`/api/agent/*`).
  *
  * Environment:
- *   AGENT_DRIVER_URL  Base URL of the running Vite dev server (default: http://127.0.0.1:5173)
+ *   AGENT_DRIVER_URL  Base URL of the running Vite dev server (default: http://127.0.0.1:5179)
  */
 
 import readline from 'node:readline';
 
-const BASE_URL = (process.env.AGENT_DRIVER_URL || 'http://127.0.0.1:5173').replace(/\/+$/, '');
+const BASE_URL = (process.env.AGENT_DRIVER_URL || 'http://127.0.0.1:5179').replace(/\/+$/, '');
 const SERVER_INFO = {
   name: 'langcore-live2d-agent-driver',
   version: '1.0.0',

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { Live2DPhysicsEngine } from 'banana-live2d-player';
+import { DEFAULT_PHYSICS_CHAINS, Live2DPhysicsEngine } from 'banana-live2d-player';
 import { createDefaultParams } from '../src/types/live2d.ts';
 import {
   OBS_LOCAL_PHYSICS_GAP_MS,
@@ -33,9 +33,9 @@ const STUDIO_CONFIG = {
 };
 
 const PHYSICS_OUTPUTS = [
-  'ParamHairFront', 'ParamHairSide1', 'ParamHairSide2', 'ParamHairBack1', 'ParamHairBack2',
-  'ParamAhoge', 'ParamCatEarBounce', 'ParamEyeJellyX', 'ParamEyeJellyY', 'ParamLashWiggle',
-  'ParamSkirtSway', 'ParamRibbonSway', 'ParamTailSway', 'ParamBustX', 'ParamBustY',
+  ...new Set(DEFAULT_PHYSICS_CHAINS.flatMap((chain) => chain.outputs.map((output) => output.param))),
+  'ParamBustX',
+  'ParamBustY',
 ];
 
 const rms = (xs) => Math.sqrt(xs.reduce((s, x) => s + x * x, 0) / xs.length);

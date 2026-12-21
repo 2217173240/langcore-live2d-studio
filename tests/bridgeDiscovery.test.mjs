@@ -102,6 +102,22 @@ for (const scenario of ['static', 'offline', 'recovery', 'timeout']) {
   });
 }
 
+test('legacy HEAD Server-Timing parsing strips optional ;dur= and ;desc= parameters', async t => {
+  const { discoverBridges } = await import('../src/bridge/bridgeDiscovery.ts?server-timing-params');
+  mockNavigation(t, undefined);
+  const reports = [];
+  t.mock.method(globalThis, 'fetch', async () =>
+    new Response(null, {
+      headers: {
+        'Server-Timing': 'cdn-cache;desc=HIT, langcore-obs;dur=0.4;desc="OBS bridge", langcore-iphone;dur=0',
+      },
+    })
+  );
+  discoverBridges(result => reports.push(result));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(reports, [{ iphone: true, obs: true }]);
+});
+
 test('HTTP/2 advertises both bridges and validates controls using :authority without Host', async t => {
   const bridge = createBridgeController({ getLocalLanIps: () => ['198.18.0.1'] });
   const obsMiddlewares = [];

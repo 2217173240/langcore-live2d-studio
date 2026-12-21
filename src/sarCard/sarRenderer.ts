@@ -422,7 +422,7 @@ export function createSarContextRecovery(options: {
 
 export interface OffscreenActorRendererOptions {
   onContextRestored?: () => void;
-  /** Supported natively by banana-live2d-player@0.11.0+ (#15); fallback below covers 0.10.0. */
+  /** Supported natively by banana-live2d-player@0.11.0+ (#15). */
   releaseContextOnInitFailure?: boolean;
 }
 
@@ -430,36 +430,16 @@ export interface OffscreenActorRenderer {
   dispose(options?: { releaseContext?: boolean }): void;
 }
 
-/**
- * Explicitly releases an already-created WebGL2 context on a disposable offscreen canvas.
- * Compatibility fallback while Studio pins banana-live2d-player@0.10.0; once bumped to
- * banana-live2d-player@0.11.0+ (which ships #15), this fallback can be dropped.
- */
-function releaseExistingWebGL2Context(canvas: HTMLCanvasElement): void {
-  const gl = canvas.getContext('webgl2');
-  if (gl && !gl.isContextLost()) {
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-  }
-}
-
 export function createOffscreenActorRenderer<TRenderer extends OffscreenActorRenderer>(
   Ctor: new (canvas: HTMLCanvasElement, options?: OffscreenActorRendererOptions) => TRenderer,
   canvas: HTMLCanvasElement,
   onContextRestored: () => void
 ): TRenderer {
-  try {
-    return new Ctor(canvas, { releaseContextOnInitFailure: true, onContextRestored });
-  } catch (err) {
-    releaseExistingWebGL2Context(canvas);
-    throw err;
-  }
+  return new Ctor(canvas, { releaseContextOnInitFailure: true, onContextRestored });
 }
 
 export function disposeOffscreenActorRenderer(
-  renderer: OffscreenActorRenderer | null,
-  canvas: HTMLCanvasElement
+  renderer: OffscreenActorRenderer | null
 ): void {
-  if (!renderer) return;
-  renderer.dispose({ releaseContext: true });
-  releaseExistingWebGL2Context(canvas);
+  renderer?.dispose({ releaseContext: true });
 }

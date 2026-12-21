@@ -30,6 +30,7 @@ import {
   computeVolumetricSlabLayout,
   isHoloCardFrontVisible,
   shouldDrawHoloCardFrame,
+  shouldRenderHoloLive2dForExport,
   shouldRenderHoloLive2dInput,
   snapCardFlipBase,
   stepCardOrientation,
@@ -67,6 +68,7 @@ interface HoloCardStageProps {
   chromeHidden: boolean;
   renderHookRef: React.MutableRefObject<((input: HoloCardFrameInput) => void) | null>;
   live2dCanvasRef: React.RefObject<HTMLCanvasElement | null>;
+  renderLive2d?: () => void;
   onChangeSettings: (patch: Partial<HoloCardSettings>) => void;
   onExit: () => void;
   onShare: () => void;
@@ -107,6 +109,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     chromeHidden,
     renderHookRef,
     live2dCanvasRef,
+    renderLive2d,
     onChangeSettings,
     onExit,
     onShare,
@@ -140,6 +143,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     const frozenShadowDrawnRef = useRef(false);
     const renderDirtyRef = useRef(true);
     const lastDrawPoseRef = useRef<{ x: number; y: number }>({ x: 999, y: 999 });
+    const latestRenderLive2dRef = useRef<(() => void) | null>(null);
 
     const [styleOpen, setStyleOpen] = useState(false);
     const [exporting, setExporting] = useState(false);
@@ -364,6 +368,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       }
 
       renderHookRef.current = (frame: HoloCardFrameInput) => {
+        latestRenderLive2dRef.current = frame.renderLive2d ?? null;
         const pose = poseRef.current;
         const drag = dragRef.current;
         const cfg = settingsRef.current;
@@ -619,6 +624,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       };
 
       return () => {
+        latestRenderLive2dRef.current = null;
         renderHookRef.current = null;
         rendererRef.current = null;
         renderer.dispose();
@@ -847,10 +853,17 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     );
 
     const handleExportOfflineHtml = useCallback(async () => {
-      const useImported = settings.subjectMode === 'imported' && importedBundle?.character;
-      const charSource = useImported
-        ? importedBundle.character
-        : settings.freezeSubject && frozenCanvasRef.current
+      const importedCharacter =
+        settings.subjectMode === 'imported' ? importedBundle?.character ?? null : null;
+      const useImported = Boolean(importedCharacter);
+      const useLive2d = !useImported;
+      const usingFrozen = Boolean(useLive2d && settings.freezeSubject && frozenCanvasRef.current);
+      if (live2dCanvasRef.current && shouldRenderHoloLive2dForExport({ useLive2d, usingFrozen })) {
+        (renderLive2d ?? latestRenderLive2dRef.current)?.();
+      }
+      const charSource = importedCharacter
+        ? importedCharacter
+        : usingFrozen
           ? frozenCanvasRef.current
           : live2dCanvasRef.current
             ? normalizeSubjectToCardCanvas(live2dCanvasRef.current, cardAspect, 1000) ??
@@ -921,6 +934,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       hasCustomUi,
       importedBundle,
       live2dCanvasRef,
+      renderLive2d,
       onToast,
       settings.bgPreset,
       settings.contourGlow,
