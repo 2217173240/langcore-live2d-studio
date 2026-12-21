@@ -189,4 +189,4 @@ Write a deterministic Node + `pngjs` recipe script using `scripts/rigkit/index.m
 
 ## 5. Compatibility Checklist
 
-Before shipping a new pack, complete the [New Character Compatibility Checklist](../../../../docs/CHARACTER_COMPATIBILITY_CHECKLIST.en.md) ([简体中文](../../../../docs/CHARACTER_COMPATIBILITY_CHECKLIST.md)). Keep character behavior in `rig.json` and canonical `partRole.ts` roles—never add character branches to `src/engine/`.
+Before shipping a new pack, complete the [New Character Compatibility Checklist](../../../../docs/CHARACTER_COMPATIBILITY_CHECKLIST.en.md) ([简体中文](../../../../docs/CHARACTER_COMPATIBILITY_CHECKLIST.md)). Keep character behavior in `rig.json` and canonical [`rigRoles.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/rigRoles.ts) roles from `banana-live2d-player`—never add character branches to `src/engine/`.
