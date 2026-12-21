@@ -6,7 +6,9 @@ import { writeZip } from '../src/export/zipWriter.ts';
 import {
   ASSEMBLER_IGNORE_ROLE,
   ASSEMBLER_ROLE_GROUPS,
+  assertCanvasDimensions,
   assembleRigFromLayers,
+  commitPreviewPacksIfMounted,
   computeTightAlphaBounds,
   defaultGroupForRole,
   defaultZOrderForRole,
@@ -416,4 +418,59 @@ test('end-to-end round-trip: assembleRigFromLayers -> writeZip -> extractLocalZi
 
   previewPacks.forEach((p) => p.localSource?.revoke());
   assert.equal(previewRevoked.length, previewUrls.length);
+});
+
+test('assertCanvasDimensions rejects oversized/invalid dims and commitPreviewPacksIfMounted revokes on cancel', () => {
+  assert.doesNotThrow(() => assertCanvasDimensions('ok.png', 4096, 4096));
+  for (const [w, h] of [
+    [0, 100],
+    [-10, 100],
+    [100.5, 100],
+    [4097, 100],
+    [100, 5000],
+  ]) {
+    assert.throws(
+      () => assertCanvasDimensions('oversized.png', w, h),
+      (err) =>
+        err instanceof LayerAssemblyError &&
+        err.code === 'CANVAS_TOO_LARGE' &&
+        err.details?.fileName === 'oversized.png'
+    );
+  }
+
+  let revokedCount = 0;
+  let committedCount = 0;
+  let closedCount = 0;
+  const fakePacks = [
+    { localSource: { revoke: () => { revokedCount += 1; } } },
+    { localSource: { revoke: () => { revokedCount += 1; } } },
+  ];
+
+  // Unmounted (cancelled mid-await): revokes all packs and never commits or closes.
+  assert.equal(
+    commitPreviewPacksIfMounted(
+      () => false,
+      fakePacks,
+      () => { committedCount += 1; },
+      () => { closedCount += 1; }
+    ),
+    false
+  );
+  assert.equal(revokedCount, 2);
+  assert.equal(committedCount, 0);
+  assert.equal(closedCount, 0);
+
+  // Still mounted: commits and closes without revoking.
+  assert.equal(
+    commitPreviewPacksIfMounted(
+      () => true,
+      fakePacks,
+      () => { committedCount += 1; },
+      () => { closedCount += 1; }
+    ),
+    true
+  );
+  assert.equal(revokedCount, 2);
+  assert.equal(committedCount, 1);
+  assert.equal(closedCount, 1);
 });

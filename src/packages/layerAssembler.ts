@@ -574,25 +574,7 @@ export function validateAssemblyLayers(
   }
 
   for (const { layer } of active) {
-    if (
-      !Number.isInteger(layer.width) ||
-      !Number.isInteger(layer.height) ||
-      layer.width <= 0 ||
-      layer.height <= 0 ||
-      layer.width > PACKAGE_LIMITS.maxRemoteCanvasDim ||
-      layer.height > PACKAGE_LIMITS.maxRemoteCanvasDim
-    ) {
-      throw new LayerAssemblyError(
-        'CANVAS_TOO_LARGE',
-        `"${layer.fileName}" has invalid dimensions ${layer.width}×${layer.height} (max ${PACKAGE_LIMITS.maxRemoteCanvasDim}×${PACKAGE_LIMITS.maxRemoteCanvasDim}).`,
-        {
-          fileName: layer.fileName,
-          width: layer.width,
-          height: layer.height,
-          limit: PACKAGE_LIMITS.maxRemoteCanvasDim,
-        }
-      );
-    }
+    assertCanvasDimensions(layer.fileName, layer.width, layer.height);
   }
 
   const canvasWidth = active[0].layer.width;
@@ -1070,6 +1052,57 @@ function buildLocalizedPackCopy(displayName: string, packId: string): AssembledP
     out[locale] = template[locale];
   }
   return out;
+}
+
+/** Enforces integer canvas dimensions within the player limit before pixel allocation. */
+export function assertCanvasDimensions(
+  fileName: string,
+  width: number,
+  height: number,
+  limit: number = PACKAGE_LIMITS.maxRemoteCanvasDim
+): void {
+  if (
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width <= 0 ||
+    height <= 0 ||
+    width > limit ||
+    height > limit
+  ) {
+    throw new LayerAssemblyError(
+      'CANVAS_TOO_LARGE',
+      `"${fileName}" has invalid dimensions ${width}×${height} (max ${limit}×${limit}).`,
+      { fileName, width, height, limit }
+    );
+  }
+}
+
+/**
+ * Commits parsed preview packs only if the assembler dialog is still mounted.
+ * If cancelled/unmounted while async work was in flight, revokes every allocated
+ * local pack immediately without mutating active Studio state.
+ */
+export function commitPreviewPacksIfMounted<
+  T extends { readonly localSource?: { readonly revoke: () => void } },
+>(
+  isMounted: () => boolean,
+  packs: readonly T[],
+  onCommit: (packs: readonly T[]) => void,
+  onClose: () => void
+): boolean {
+  if (!isMounted()) {
+    for (const pack of packs) {
+      try {
+        pack.localSource?.revoke();
+      } catch {
+        // Ignore teardown revoke errors
+      }
+    }
+    return false;
+  }
+  onCommit(packs);
+  onClose();
+  return true;
 }
 
 /** Converts `writeZip` entries to `parseLocalCharacterFiles` entries without copying bytes. */

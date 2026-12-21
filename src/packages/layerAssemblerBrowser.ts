@@ -1,4 +1,8 @@
-import { LayerAssemblyError, type TightBounds } from './layerAssembler.ts';
+import {
+  assertCanvasDimensions,
+  LayerAssemblyError,
+  type TightBounds,
+} from './layerAssembler.ts';
 import { downloadBlob } from '../sarCard/sarWorkshopStore.ts';
 
 export interface DecodedBrowserLayerImage {
@@ -89,6 +93,7 @@ export async function decodeLayerImageFile(file: File): Promise<DecodedBrowserLa
     if (width <= 0 || height <= 0 || !draw) {
       throw new Error('Zero-size image');
     }
+    assertCanvasDimensions(file.name, width, height);
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) throw new Error('2D canvas context unavailable');
@@ -102,6 +107,7 @@ export async function decodeLayerImageFile(file: File): Promise<DecodedBrowserLa
       rgba: imageData.data,
     };
   } catch (err) {
+    if (err instanceof LayerAssemblyError) throw err;
     throw new LayerAssemblyError(
       'DECODE_FAILED',
       `Failed to decode "${file.name}": ${err instanceof Error ? err.message : String(err)}`,

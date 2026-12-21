@@ -18,6 +18,7 @@ import {
   ASSEMBLER_IGNORE_ROLE,
   ASSEMBLER_ROLE_GROUPS,
   assembleRigFromLayers,
+  commitPreviewPacksIfMounted,
   guessPartRoleFromFilename,
   LayerAssemblyError,
   sanitizePackId,
@@ -108,6 +109,8 @@ export default function LayerAssemblerModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nextUidRef = useRef(1);
   const previewUrlsRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+  const busyRef = useRef(false);
 
   const [characterName, setCharacterName] = useState('Custom Character');
   const [rows, setRows] = useState<AssemblerLayerRow[]>([]);
@@ -128,8 +131,10 @@ export default function LayerAssemblerModal({
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     const tracked = previewUrlsRef.current;
     return () => {
+      mountedRef.current = false;
       for (const url of tracked) {
         try {
           URL.revokeObjectURL(url);
@@ -168,41 +173,58 @@ export default function LayerAssemblerModal({
   const addFiles = useCallback(
     async (fileList: FileList | readonly File[]) => {
       const files = Array.from(fileList);
-      if (files.length === 0) return;
+      if (files.length === 0 || busyRef.current) return;
+      busyRef.current = true;
       setActionError(null);
       setStatusNote(null);
       setDecoding(true);
       const added: AssemblerLayerRow[] = [];
       const errors: string[] = [];
 
-      for (const file of files) {
-        try {
-          const decoded = await decodeLayerImageFile(file);
-          const previewUrl = URL.createObjectURL(file);
-          previewUrlsRef.current.add(previewUrl);
-          added.push({
-            uid: `layer-${nextUidRef.current++}`,
-            previewUrl,
-            fileName: decoded.fileName,
-            width: decoded.width,
-            height: decoded.height,
-            rgba: decoded.rgba,
-            assignment: guessPartRoleFromFilename(decoded.fileName),
-          });
-        } catch (err) {
-          errors.push(formatError(err, copy));
+      try {
+        for (const file of files) {
+          try {
+            const decoded = await decodeLayerImageFile(file);
+            if (!mountedRef.current) {
+              for (const row of added) revokeUrl(row.previewUrl);
+              return;
+            }
+            const previewUrl = URL.createObjectURL(file);
+            previewUrlsRef.current.add(previewUrl);
+            added.push({
+              uid: `layer-${nextUidRef.current++}`,
+              previewUrl,
+              fileName: decoded.fileName,
+              width: decoded.width,
+              height: decoded.height,
+              rgba: decoded.rgba,
+              assignment: guessPartRoleFromFilename(decoded.fileName),
+            });
+          } catch (err) {
+            if (!mountedRef.current) {
+              for (const row of added) revokeUrl(row.previewUrl);
+              return;
+            }
+            errors.push(formatError(err, copy));
+          }
         }
-      }
 
-      if (added.length > 0) {
-        setRows((prev) => [...prev, ...added]);
+        if (!mountedRef.current) {
+          for (const row of added) revokeUrl(row.previewUrl);
+          return;
+        }
+        if (added.length > 0) {
+          setRows((prev) => [...prev, ...added]);
+        }
+        if (errors.length > 0) {
+          setActionError(errors.join(' '));
+        }
+      } finally {
+        busyRef.current = false;
+        if (mountedRef.current) setDecoding(false);
       }
-      if (errors.length > 0) {
-        setActionError(errors.join(' '));
-      }
-      setDecoding(false);
     },
-    [copy]
+    [copy, revokeUrl]
   );
 
   const handleFileChange = useCallback(
@@ -220,6 +242,7 @@ export default function LayerAssemblerModal({
     (e: React.DragEvent<HTMLDivElement>) => {
       e.preventDefault();
       setDragging(false);
+      if (busyRef.current) return;
       if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
         void addFiles(e.dataTransfer.files);
       }
@@ -228,6 +251,7 @@ export default function LayerAssemblerModal({
   );
 
   const updateRole = useCallback((uid: string, role: AssemblerRoleChoice) => {
+    if (busyRef.current) return;
     setActionError(null);
     setStatusNote(null);
     setRows((prev) =>
@@ -238,6 +262,7 @@ export default function LayerAssemblerModal({
   }, []);
 
   const updateSide = useCallback((uid: string, side: PartSide) => {
+    if (busyRef.current) return;
     setActionError(null);
     setStatusNote(null);
     setRows((prev) =>
@@ -249,6 +274,7 @@ export default function LayerAssemblerModal({
 
   const removeRow = useCallback(
     (uid: string) => {
+      if (busyRef.current) return;
       setActionError(null);
       setStatusNote(null);
       setRows((prev) => {
@@ -261,6 +287,7 @@ export default function LayerAssemblerModal({
   );
 
   const clearRows = useCallback(() => {
+    if (busyRef.current) return;
     setActionError(null);
     setStatusNote(null);
     setRows((prev) => {
@@ -279,30 +306,39 @@ export default function LayerAssemblerModal({
   }, [characterName, rows]);
 
   const handleDownloadZip = useCallback(async () => {
-    if (working || decoding) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setActionError(null);
     setStatusNote(null);
     setWorking(true);
     try {
       const assembled = await runAssembly();
+      if (!mountedRef.current) return;
       const zipBlob = writeZip(assembled.entries);
       const fileName = `${assembled.summary.packId}.zip`;
       downloadZipBlob(zipBlob, fileName);
-      setStatusNote(copy.downloadedToast(fileName));
+      if (mountedRef.current) {
+        setStatusNote(copy.downloadedToast(fileName));
+      }
     } catch (err) {
-      setActionError(formatError(err, copy));
+      if (mountedRef.current) {
+        setActionError(formatError(err, copy));
+      }
     } finally {
-      setWorking(false);
+      busyRef.current = false;
+      if (mountedRef.current) setWorking(false);
     }
-  }, [working, decoding, runAssembly, copy]);
+  }, [runAssembly, copy]);
 
   const handlePreview = useCallback(async () => {
-    if (working || decoding) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setActionError(null);
     setStatusNote(null);
     setWorking(true);
     try {
       const assembled = await runAssembly();
+      if (!mountedRef.current) return;
       const localEntries = zipEntriesToLocalFiles(assembled.entries);
       const packs = parseLocalCharacterFiles(localEntries, {
         sourceId: `assembler:${assembled.summary.packId}:${Date.now()}`,
@@ -311,17 +347,20 @@ export default function LayerAssemblerModal({
         createObjectUrl: browserCreateObjectUrl,
         revokeObjectUrl: (url) => URL.revokeObjectURL(url),
       });
-      onCommit(packs);
-      onClose();
+      commitPreviewPacksIfMounted(() => mountedRef.current, packs, onCommit, onClose);
     } catch (err) {
-      setActionError(formatError(err, copy));
+      if (mountedRef.current) {
+        setActionError(formatError(err, copy));
+      }
     } finally {
-      setWorking(false);
+      busyRef.current = false;
+      if (mountedRef.current) setWorking(false);
     }
-  }, [working, decoding, runAssembly, reservedIds, onCommit, onClose, copy]);
+  }, [runAssembly, reservedIds, onCommit, onClose, copy]);
 
+  const isBusy = decoding || working;
   const displayedError = actionError ?? validation.error;
-  const canSubmit = !decoding && !working && rows.length > 0 && !validation.error;
+  const canSubmit = !isBusy && rows.length > 0 && !validation.error;
 
   return (
     <PromptDialog titleId={titleId} descriptionId={descId} onClose={onClose} widthPx={720}>
@@ -379,10 +418,11 @@ export default function LayerAssemblerModal({
         <input
           id={`${titleId}-name`}
           type="text"
+          disabled={isBusy}
           value={characterName}
           onChange={(e) => setCharacterName(e.target.value)}
           placeholder={copy.characterNamePlaceholder}
-          className="h-8 px-2.5 rounded-lg text-[12px] outline-none"
+          className="h-8 px-2.5 rounded-lg text-[12px] outline-none disabled:opacity-60"
           style={{
             background: 'var(--md-sys-color-surface-container-lowest)',
             color: 'var(--md-sys-color-on-surface)',
@@ -547,9 +587,10 @@ export default function LayerAssemblerModal({
                     <td className="py-1.5 px-2">
                       <select
                         aria-label={`${copy.colRole} ${row.fileName}`}
+                        disabled={isBusy}
                         value={row.assignment.role}
                         onChange={(e) => updateRole(row.uid, e.target.value as AssemblerRoleChoice)}
-                        className="h-7 px-1.5 rounded-md text-[11px] max-w-[180px]"
+                        className="h-7 px-1.5 rounded-md text-[11px] max-w-[180px] disabled:opacity-60"
                         style={{
                           background: 'var(--md-sys-color-surface)',
                           color: 'var(--md-sys-color-on-surface)',
@@ -572,9 +613,9 @@ export default function LayerAssemblerModal({
                       <select
                         aria-label={`${copy.colSide} ${row.fileName}`}
                         value={row.assignment.side}
-                        disabled={isIgnored}
+                        disabled={isIgnored || isBusy}
                         onChange={(e) => updateSide(row.uid, e.target.value as PartSide)}
-                        className="h-7 px-1.5 rounded-md text-[11px]"
+                        className="h-7 px-1.5 rounded-md text-[11px] disabled:opacity-60"
                         style={{
                           background: 'var(--md-sys-color-surface)',
                           color: 'var(--md-sys-color-on-surface)',
@@ -589,9 +630,10 @@ export default function LayerAssemblerModal({
                     <td className="py-1.5 px-1 text-right">
                       <button
                         type="button"
+                        disabled={isBusy}
                         onClick={() => removeRow(row.uid)}
                         aria-label={`${copy.removeLayer} ${row.fileName}`}
-                        className="w-6 h-6 rounded-full inline-flex items-center justify-center cursor-pointer hover:opacity-80"
+                        className="w-6 h-6 rounded-full inline-flex items-center justify-center cursor-pointer hover:opacity-80 disabled:opacity-40"
                         style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
