@@ -405,6 +405,11 @@ function stopCursorPolling() {
 function gracefulQuit() {
   if (isQuitting) return;
   isQuitting = true;
+  try {
+    process.send?.({ type: 'quitting' });
+  } catch {
+    // Ignore disconnected parent IPC channel
+  }
   stopGestureLoop(false);
   stopCursorPolling();
   flushSaveBoundsNow();

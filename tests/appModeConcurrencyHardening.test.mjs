@@ -304,4 +304,22 @@ test('App, PetApp, render loop, consent modal, and music hook wire all concurren
   assert.match(app, /validateMedia\(url, 'image', undefined, controller\.signal\)/);
   assert.match(music, /validateMedia\(url, 'audio', undefined, controller\.signal\)/);
   assert.equal(MAX_GUESTS, 3);
+
+  // Desktop pet gracefulQuit notifies parent IPC immediately, OBS clears stale remote frames on state switch,
+  // and HoloCardStage blocks concurrent bundle imports during offline export.
+  const petMain = readRepoFile('electron/pet-main.cjs');
+  const holo = readRepoFile('src/components/HoloCardStage.tsx');
+  assert.match(petMain, /isQuitting = true;\s*try \{\s*process\.send\?\.\(\{ type: 'quitting' \}\);/);
+  assert.match(app, /if \(characterChanged\) \{\s*obsRemoteFrameRef\.current = null;/);
+  assert.match(app, /if \(msg\.state\.characterId !== targetCharacterIdRef\.current\) \{\s*obsRemoteFrameRef\.current = null;/);
+  assert.match(holo, /if \(exportingRef\.current \|\| !fileList \|\| fileList\.length === 0\) return;/);
+  assert.match(holo, /if \(exportingRef\.current \|\| id !== importId\.current\)/);
+  assert.match(holo, /exportingRef\.current = true;\s*setExporting\(true\);/);
+  assert.match(holo, /finally \{\s*exportingRef\.current = false;/);
+
+  // Package repo load registry deletes entries instead of retaining aborted tombstones.
+  const registrySrc = readRepoFile('src/packages/packageRepoLoadRegistry.ts');
+  assert.match(registrySrc, /active\.delete\(spec\);/);
+  assert.match(registrySrc, /active\.clear\(\);/);
+  assert.doesNotMatch(registrySrc, /const tombstone/);
 });

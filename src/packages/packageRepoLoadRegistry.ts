@@ -54,19 +54,17 @@ export function createPackageRepoLoadRegistry(): PackageRepoLoadRegistry {
 
     cancel(spec: string): void {
       const prev = active.get(spec);
-      if (prev) prev.controller.abort();
-      const tombstone = new AbortController();
-      tombstone.abort();
-      active.set(spec, { gen: ++nextGen, controller: tombstone });
+      if (prev) {
+        prev.controller.abort();
+        active.delete(spec);
+      }
     },
 
     cancelAll(): void {
-      for (const [spec, entry] of active.entries()) {
+      for (const entry of active.values()) {
         entry.controller.abort();
-        const tombstone = new AbortController();
-        tombstone.abort();
-        active.set(spec, { gen: ++nextGen, controller: tombstone });
       }
+      active.clear();
     },
   };
 }

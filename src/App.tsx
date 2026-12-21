@@ -3972,6 +3972,8 @@ export function App() {
       const syncedPack = findCharacterPack(state.characterId);
       const characterChanged = Boolean(syncedPack && syncedPack.id !== targetCharacterIdRef.current);
       if (characterChanged) {
+        obsRemoteFrameRef.current = null;
+        obsLastFrameAtRef.current = 0;
         obsSyncedPartStatesRef.current = null;
         obsLastAppliedKeysRef.current.partStates = null;
         if (!state.exprPartOverrides) {
@@ -4133,11 +4135,16 @@ export function App() {
             setObsStudioConnected(msg.connected);
             setObsBridgeChecked(true);
             if (!msg.connected) {
+              obsRemoteFrameRef.current = null;
               obsLastFrameAtRef.current = 0;
             } else if (trackerRef.current.isRunning() || cameraStartRef.current) {
               clearCamera();
             }
           } else if (msg.type === 'state:sync') {
+            if (msg.state.characterId !== targetCharacterIdRef.current) {
+              obsRemoteFrameRef.current = null;
+              obsLastFrameAtRef.current = 0;
+            }
             void applyObsSnapshotRef.current(msg.state);
           } else if (msg.type === 'frame:params') {
             obsRemoteFrameRef.current = msg.frame;
@@ -4165,6 +4172,7 @@ export function App() {
             }
           } else if (!connected) {
             obsStudioConnectedRef.current = false;
+            obsRemoteFrameRef.current = null;
             obsLastFrameAtRef.current = 0;
             setObsStudioConnected(false);
             setObsBridgeChecked(true);

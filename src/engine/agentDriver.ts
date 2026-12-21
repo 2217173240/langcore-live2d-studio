@@ -51,6 +51,7 @@ const MAX_RECONNECT_MS = 8000;
 const BASE_RECONNECT_MS = 1000;
 const MAX_QUEUE_LEN = 64;
 const AUDIO_RESUME_TIMEOUT_MS = 150;
+const AUDIO_PLAY_START_TIMEOUT_MS = 8000;
 const AUDIO_STALL_TIMEOUT_MS = 5000;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -194,6 +195,8 @@ interface ActiveClip {
   analyserBuf: Uint8Array<ArrayBuffer> | null;
   audioObjectUrl: string | null;
   audioStarting: boolean;
+  audioPlayTimer: ReturnType<typeof globalThis.setTimeout> | null;
+  cancelPlayStart: (() => void) | null;
   audioEnded: boolean;
   audioLastProgressSec: number;
   audioLastProgressAtMs: number;
@@ -841,6 +844,8 @@ export class AgentDriverEngine {
         analyserBuf: null,
         audioObjectUrl: null,
         audioStarting: willStartAudio,
+        audioPlayTimer: null,
+        cancelPlayStart: null,
         audioEnded: false,
         audioLastProgressSec: 0,
         audioLastProgressAtMs: performance.now(),
@@ -1102,10 +1107,41 @@ export class AgentDriverEngine {
       }
 
       try {
-        await audioEl.play();
+        let timedOut = false;
+        const playPromise = audioEl.play();
+        await new Promise<void>((resolve, reject) => {
+          let settled = false;
+          const finish = (cb: () => void) => {
+            if (settled) return;
+            settled = true;
+            if (clip.audioPlayTimer !== null) {
+              globalThis.clearTimeout(clip.audioPlayTimer);
+              clip.audioPlayTimer = null;
+            }
+            if (clip.cancelPlayStart === onCancel) {
+              clip.cancelPlayStart = null;
+            }
+            cb();
+          };
+          const onCancel = () => finish(resolve);
+          clip.cancelPlayStart = onCancel;
+          clip.audioPlayTimer = globalThis.setTimeout(() => {
+            timedOut = true;
+            finish(resolve);
+          }, AUDIO_PLAY_START_TIMEOUT_MS);
+          Promise.resolve(playPromise).then(
+            () => finish(resolve),
+            (err) => finish(() => reject(err))
+          );
+        });
         if (this.disposed || this.paused || seq !== this.clipSeq || this.active !== clip) {
           this.teardownAudioOnly(clip);
           return undefined;
+        }
+        if (timedOut) {
+          clip.audioEnded = true;
+          this.teardownAudioOnly(clip);
+          return `Audio playback fallback (viseme-only): audio play() timed out after ${AUDIO_PLAY_START_TIMEOUT_MS}ms`;
         }
         if (clip.audioEnded || audioEl.error) {
           clip.audioEnded = true;
@@ -1125,6 +1161,11 @@ export class AgentDriverEngine {
         return `Audio playback fallback (viseme-only): ${err instanceof Error ? err.message : String(err)}`;
       }
     } finally {
+      if (clip.audioPlayTimer !== null) {
+        globalThis.clearTimeout(clip.audioPlayTimer);
+        clip.audioPlayTimer = null;
+      }
+      clip.cancelPlayStart = null;
       clip.audioStarting = false;
     }
   }
@@ -1357,6 +1398,13 @@ export class AgentDriverEngine {
   }
 
   private teardownAudioOnly(clip: ActiveClip): void {
+    if (clip.audioPlayTimer !== null) {
+      globalThis.clearTimeout(clip.audioPlayTimer);
+      clip.audioPlayTimer = null;
+    }
+    const cancelPlayStart = clip.cancelPlayStart;
+    clip.cancelPlayStart = null;
+    cancelPlayStart?.();
     const audioEl = clip.audioEl;
     const listeners = clip.audioEventListeners.splice(0);
     clip.audioEl = null;

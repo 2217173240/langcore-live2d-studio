@@ -349,11 +349,16 @@ test('primary Studio arbitration prevents frame flicker across multiple Studio t
   studioA.emit('message', JSON.stringify({ type: 'frame:params', frame: { params: [7], ts: 40 } }));
   assert.deepEqual(obs.sent.at(-1), { type: 'frame:params', frame: { params: [7], ts: 40 } });
 
-  // Closing primary (A) promotes remaining Studio (B) without emitting studio:connection false
+  // Closing primary (A) promotes remaining Studio (B) without emitting studio:connection false.
+  // B's pre-sync frames are ignored until B sends state:sync so stale cachedState is never paired with B's frames.
   studioA.close();
   assert.equal(studioB.sent.at(-1).status.isPrimary, true);
   assert.equal(studioB.sent.at(-1).status.studioCount, 1);
   assert.notEqual(obs.sent.at(-1).type, 'studio:connection');
+  const obsCountBeforeBSync = obs.sent.length;
+  studioB.emit('message', JSON.stringify({ type: 'frame:params', frame: { params: [41], ts: 49 } }));
+  assert.equal(obs.sent.length, obsCountBeforeBSync);
+  studioB.emit('message', JSON.stringify({ type: 'state:sync', state: makeSnapshot({ characterId: 'langcore' }) }));
   studioB.emit('message', JSON.stringify({ type: 'frame:params', frame: { params: [42], ts: 50 } }));
   assert.deepEqual(obs.sent.at(-1), { type: 'frame:params', frame: { params: [42], ts: 50 } });
 

@@ -147,6 +147,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
     const [styleOpen, setStyleOpen] = useState(false);
     const [exporting, setExporting] = useState(false);
+    const exportingRef = useRef(false);
     const [renderError, setRenderError] = useState(false);
     const [retry, setRetry] = useState(0);
     const importId = useRef(0);
@@ -829,11 +830,11 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
     const handleImportFiles = useCallback(
       async (fileList: FileList | null) => {
-        if (!fileList || fileList.length === 0) return;
+        if (exportingRef.current || !fileList || fileList.length === 0) return;
         const id = ++importId.current;
         try {
           const bundle = await importHoloCardFiles(Array.from(fileList));
-          if (id !== importId.current) {
+          if (exportingRef.current || id !== importId.current) {
             bundle.dispose();
             return;
           }
@@ -974,13 +975,15 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     ]);
 
     const exportCard = async () => {
-      if (exporting || characterLoading || renderError) return;
+      if (exportingRef.current || exporting || characterLoading || renderError) return;
+      exportingRef.current = true;
       setExporting(true);
       try {
         await handleExportOfflineHtml();
       } catch {
         if (mountedRef.current) onToast(t.holoExportFailed);
       } finally {
+        exportingRef.current = false;
         if (mountedRef.current) setExporting(false);
       }
     };

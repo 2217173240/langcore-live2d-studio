@@ -713,6 +713,145 @@ test('loadLocalAvatarPacks normalizes reservedIds and enforces response byte cap
   assert.match(resOversized.failures[0].reason, /maximum allowed size/i);
 });
 
+test('obsBridgeCore ignores frames from a newly promoted primary until it sends state:sync', () => {
+  const core = createObsBridgeCore();
+  const s1 = new MockObsWs();
+  const s2 = new MockObsWs();
+  const obs = new MockObsWs();
+
+  // Before any state:sync has ever been sent, frames from primary relay normally.
+  core.handleWsConnection(obs, 'obs');
+  core.handleWsConnection(s1, 'studio');
+  s1.emit('message', JSON.stringify({ type: 'frame:params', frame: { ts: 10, params: [1] } }));
+  assert.deepEqual(obs.sent.at(-1), { type: 'frame:params', frame: { ts: 10, params: [1] } });
+
+  // Once s1 publishes state:sync, connecting s2 must NOT let s2 stream onto s1's cachedState before syncing.
+  s1.emit('message', JSON.stringify({ type: 'state:sync', state: makeObsSnapshot('char-a') }));
+  core.handleWsConnection(s2, 'studio');
+  const countAfterConnect = obs.sent.length;
+  s2.emit('message', JSON.stringify({ type: 'frame:params', frame: { ts: 20, params: [2] } }));
+  assert.equal(obs.sent.length, countAfterConnect);
+
+  // After s2 sends state:sync, its frames relay normally.
+  s2.emit('message', JSON.stringify({ type: 'state:sync', state: makeObsSnapshot('char-b') }));
+  s2.emit('message', JSON.stringify({ type: 'frame:params', frame: { ts: 30, params: [3] } }));
+  assert.deepEqual(obs.sent.at(-1), { type: 'frame:params', frame: { ts: 30, params: [3] } });
+
+  // Closing s2 promotes s1 back; s1's frames stay blocked until s1 sends a fresh state:sync.
+  s2.close();
+  const countAfterPromote = obs.sent.length;
+  s1.emit('message', JSON.stringify({ type: 'frame:params', frame: { ts: 40, params: [4] } }));
+  assert.equal(obs.sent.length, countAfterPromote);
+  s1.emit('message', JSON.stringify({ type: 'state:sync', state: makeObsSnapshot('char-a') }));
+  s1.emit('message', JSON.stringify({ type: 'frame:params', frame: { ts: 50, params: [5] } }));
+  assert.deepEqual(obs.sent.at(-1), { type: 'frame:params', frame: { ts: 50, params: [5] } });
+  core.dispose();
+});
+
+test('AgentDriver falls back to viseme-only when audioEl.play() hangs past the start timeout', async () => {
+  const sockets = [];
+  const { engine, restore } = createAgentDriver(sockets);
+  const origAudio = globalThis.Audio;
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+  const scheduled = [];
+  let pausedCalls = 0;
+
+  globalThis.Audio = class HangingAudio {
+    constructor() {
+      this.crossOrigin = '';
+      this.preload = '';
+      this.src = '';
+      this.ended = false;
+      this.paused = true;
+      this.error = null;
+      this.currentTime = 0;
+      this.duration = 0.5;
+    }
+    addEventListener() {}
+    removeEventListener() {}
+    play() {
+      return new Promise(() => {});
+    }
+    pause() {
+      pausedCalls += 1;
+    }
+  };
+  globalThis.setTimeout = (fn, ms, ...args) => {
+    if (ms === 8000) {
+      const handle = { id: scheduled.length + 1, fn, ms, cleared: false };
+      scheduled.push(handle);
+      return handle;
+    }
+    return origSetTimeout(fn, ms, ...args);
+  };
+  globalThis.clearTimeout = (handle) => {
+    if (handle && typeof handle === 'object' && 'cleared' in handle) {
+      handle.cleared = true;
+      return;
+    }
+    return origClearTimeout(handle);
+  };
+
+  try {
+    engine.connect('ws://127.0.0.1:1/ws/agent-driver?role=studio');
+    const ws = sockets[0];
+    ws.readyState = MockWebSocket.OPEN;
+    ws.emit('open');
+
+    ws.emit('message', {
+      data: JSON.stringify({
+        type: 'perform',
+        requestId: 'hang-play-1',
+        mode: 'queue',
+        allowAudio: true,
+        allowRecord: false,
+        payload: {
+          durationSec: 0.5,
+          speech: { audioUrl: 'https://example.test/hang.wav', text: 'hi' },
+        },
+      }),
+    });
+
+    await new Promise((r) => origSetTimeout(r, 20));
+    assert.equal(scheduled.length, 1);
+    assert.equal(scheduled[0].ms, 8000);
+    assert.equal(ws.sent.some((m) => m.type === 'event' && m.event === 'started'), false);
+
+    scheduled[0].fn();
+    await new Promise((r) => origSetTimeout(r, 20));
+
+    const started = ws.sent.find((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'hang-play-1');
+    assert.ok(started, 'clip should emit started after play() timeout fallback');
+    assert.match(started.detail, /timed out/i);
+    assert.ok(pausedCalls >= 1);
+
+    // Second hanging clip interrupted before timeout must clear its timer cleanly.
+    ws.emit('message', {
+      data: JSON.stringify({
+        type: 'perform',
+        requestId: 'hang-play-2',
+        mode: 'interrupt',
+        allowAudio: true,
+        allowRecord: false,
+        payload: {
+          durationSec: 0.5,
+          speech: { audioUrl: 'https://example.test/hang2.wav', text: 'bye' },
+        },
+      }),
+    });
+    await new Promise((r) => origSetTimeout(r, 20));
+    assert.equal(scheduled.length, 2);
+    engine.interrupt(undefined, false);
+    assert.equal(scheduled[1].cleared, true);
+  } finally {
+    globalThis.Audio = origAudio;
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
+    restore();
+  }
+});
+
 test('loadCharacterRigWithFallback returns null when local prepareManifest throws after abort', async () => {
   const controller = new AbortController();
   const res = await loadCharacterRigWithFallback({
