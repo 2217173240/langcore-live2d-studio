@@ -5,6 +5,7 @@ import { createServer } from 'vite';
 import {
   hasLiveVideoTrack,
   inspectForegroundWebcamState,
+  shouldEscalateAttachError,
 } from '../src/hooks/webcamRecovery.ts';
 import { resolvePetCameraEndedState } from '../src/bridge/petPlayback.ts';
 import { createDefaultParams } from '../src/types/live2d.ts';
@@ -228,6 +229,67 @@ test('PetApp foreground dead-track recovery transitions cleanly to restartable c
     trackingMode: 'demo',
     error: 'Camera interrupted',
   });
+});
+
+test('shouldEscalateAttachError ignores stale targets, intentional stops, and live swap play rejections', () => {
+  const liveVideo = makeVideo();
+  const endedVideo = makeVideo({
+    srcObject: makeStream([{ readyState: 'ended' }]),
+  });
+  const nullStreamVideo = makeVideo({ srcObject: null });
+
+  // Stale target from an earlier layout swap -> never tear down active camera
+  assert.equal(
+    shouldEscalateAttachError({
+      matchesCurrentTarget: false,
+      running: true,
+      starting: false,
+      video: endedVideo,
+    }),
+    false
+  );
+
+  // Intentional stopWebcam() cleared both running and starting -> no spurious error
+  assert.equal(
+    shouldEscalateAttachError({
+      matchesCurrentTarget: true,
+      running: false,
+      starting: false,
+      video: nullStreamVideo,
+    }),
+    false
+  );
+
+  // Transient video.play() rejection during swap on a live stream -> keep stream alive
+  assert.equal(
+    shouldEscalateAttachError({
+      matchesCurrentTarget: true,
+      running: true,
+      starting: false,
+      video: liveVideo,
+    }),
+    false
+  );
+
+  // Track actually died or detached while active/starting -> escalate error
+  assert.equal(
+    shouldEscalateAttachError({
+      matchesCurrentTarget: true,
+      running: true,
+      starting: false,
+      video: endedVideo,
+    }),
+    true
+  );
+  assert.equal(
+    shouldEscalateAttachError({
+      matchesCurrentTarget: true,
+      running: false,
+      starting: true,
+      video: nullStreamVideo,
+    }),
+    true
+  );
 });
 
 // ---------------------------------------------------------------------------

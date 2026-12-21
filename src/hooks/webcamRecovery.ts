@@ -57,3 +57,19 @@ export function inspectForegroundWebcamState(input: {
   }
   return 'ok';
 }
+
+/**
+ * Returns true when an `attachVideo` failure should tear down the active webcam session.
+ * Ignores stale targets, intentional stops, and transient `play()` rejections on live tracks.
+ */
+export function shouldEscalateAttachError(input: {
+  matchesCurrentTarget: boolean;
+  running: boolean;
+  starting: boolean;
+  video: ForegroundVideoLike | null | undefined;
+}): boolean {
+  if (!input.matchesCurrentTarget || (!input.running && !input.starting)) {
+    return false;
+  }
+  return !hasLiveVideoTrack(input.video?.srcObject);
+}

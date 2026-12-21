@@ -189,7 +189,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
     void renderer
       .loadRig(manifest, renderConfig, signal)
       .then(() => {
-        if (signal.aborted || rendererRef.current !== renderer) return;
+        if (signal.aborted || rendererRef.current !== renderer || renderer.getManifest() !== manifest) return;
         loadedManifestRef.current = manifest;
         renderer.updatePartState(partStatesRef.current);
         setRigLoading(false);

@@ -200,10 +200,60 @@ export function getAllCharacterPacks(): readonly CharacterPack[] {
   return cachedAllPacks;
 }
 
+function safeRevokeLocal(pack: CharacterPack | undefined): void {
+  if (!pack?.localSource) return;
+  try {
+    pack.localSource.revoke();
+  } catch {
+    // Ignore revoke errors during teardown
+  }
+}
+
+function nextUniqueLocalId(rawId: string, taken: (id: string) => boolean): CharacterId {
+  if (!taken(rawId)) return rawId as CharacterId;
+  const base = rawId.startsWith('local:') ? rawId : `local:${rawId}`;
+  let candidate = base;
+  let suffix = 2;
+  while (taken(candidate)) {
+    candidate = `${base}-${suffix++}`;
+  }
+  return candidate as CharacterId;
+}
+
+/**
+ * Re-deduplicates imported local pack IDs against the live registry right before registration
+ * so concurrent async imports never overwrite an already-registered pack or guest pack.
+ */
+export function deduplicateLocalCharacterPacks(
+  packs: readonly CharacterPack[],
+  isIdTaken: (id: string) => boolean = (id) => Boolean(findCharacterPack(id))
+): CharacterPack[] {
+  const claimed = new Set<string>();
+  const taken = (id: string) => claimed.has(id) || isIdTaken(id);
+  return packs.map((pack) => {
+    const uniqueId = nextUniqueLocalId(pack.id, taken);
+    claimed.add(uniqueId);
+    return uniqueId === pack.id ? pack : { ...pack, id: uniqueId };
+  });
+}
+
 export function registerRemoteCharacterPacks(packs: readonly CharacterPack[]): void {
   let changed = false;
   for (const pack of packs) {
-    if (packById.has(pack.id)) continue; // Never shadow built-in character packs
+    if (packById.has(pack.id)) {
+      // Never shadow built-in character packs; release local blob URLs on skipped entries.
+      safeRevokeLocal(pack);
+      continue;
+    }
+    const existing = remotePackById.get(pack.id);
+    if (
+      existing &&
+      existing !== pack &&
+      existing.localSource &&
+      existing.localSource !== pack.localSource
+    ) {
+      safeRevokeLocal(existing);
+    }
     remotePackById.set(pack.id, pack);
     changed = true;
   }
@@ -225,11 +275,7 @@ export function unregisterLocalCharacterPack(packId: CharacterId): boolean {
   const existing = remotePackById.get(packId);
   if (!existing?.localSource) return false;
   remotePackById.delete(packId);
-  try {
-    existing.localSource.revoke();
-  } catch {
-    // Ignore revoke errors during teardown
-  }
+  safeRevokeLocal(existing);
   rebuildAllPacksCache();
   return true;
 }

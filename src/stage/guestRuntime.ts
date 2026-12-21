@@ -52,6 +52,14 @@ export class GuestActorRuntime {
     return this.ready && !this.disposed && Boolean(this.renderer);
   }
 
+  public getLoadSeq(): number {
+    return this.loadSeq;
+  }
+
+  public isLoadCurrent(seq: number): boolean {
+    return !this.disposed && seq === this.loadSeq;
+  }
+
   public async load(pack: CharacterPack): Promise<void> {
     const renderer = this.renderer;
     if (!renderer) return;
@@ -69,6 +77,8 @@ export class GuestActorRuntime {
       });
       if (!loaded || this.disposed || seq !== this.loadSeq) return;
       const { manifest } = loaded;
+      // Guard against a context loss that cleared the renderer manifest while loadRig was finishing.
+      if (this.renderer !== renderer || renderer.getManifest() !== manifest) return;
       const parts: Record<string, { visible: boolean; opacity: number }> = {};
       for (const p of manifest.parts) parts[p.id] = { visible: p.visible, opacity: p.opacity };
       renderer.updatePartState(parts);
@@ -76,6 +86,7 @@ export class GuestActorRuntime {
       this.physics.setHeadRange(manifest.headRange);
       this.physics.setHairTuning(pack.render.hairPhysics);
       this.physics.reset();
+      if (this.disposed || seq !== this.loadSeq || renderer.getManifest() !== manifest) return;
       this.ready = true;
     } finally {
       if (this.loadController === controller) {

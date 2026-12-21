@@ -43,6 +43,7 @@ import {
 import {
   CHARACTER_PACKS,
   DEFAULT_CHARACTER_ID,
+  deduplicateLocalCharacterPacks,
   findCharacterPack,
   getAllCharacterPacks,
   getCharacterPack,
@@ -258,7 +259,11 @@ import {
   type ObsStageSnapshot,
 } from './types/obsBridge';
 import { resolvePartDownloadHref } from './utils/optimizedPartSrc';
-import { inspectForegroundWebcamState } from './hooks/webcamRecovery';
+import {
+  hasLiveVideoTrack,
+  inspectForegroundWebcamState,
+  shouldEscalateAttachError,
+} from './hooks/webcamRecovery';
 
 const IDLE_TELEMETRY: TrackingTelemetry = {
   active: false,
@@ -533,6 +538,7 @@ export function App() {
     initialQueryRef.current.charId
   );
   const resumeLoadedRig = useRef<CharacterId | null>(null);
+  const rigLoadControllerRef = useRef<AbortController | null>(null);
   const pendingSwitch = useRef<CharacterId | null>(null);
   const [shownCharacterId, setShownCharacterId] = useState<CharacterId | null>(null);
   const [contextRestoreTick, setContextRestoreTick] = useState(0);
@@ -843,7 +849,7 @@ export function App() {
   // Resets physics here and tells OBS sources that step their own physics to do the same.
   const resetStagePhysics = useCallback(() => {
     physicsRef.current.reset();
-    obsPhysicsResetSeqRef.current = Date.now();
+    obsPhysicsResetSeqRef.current = Math.max(obsPhysicsResetSeqRef.current + 1, Date.now());
     obsLastSentFinalRef.current = null;
   }, [physicsRef]);
   const obsLastSentControlRef = useRef<number[] | null>(null);
@@ -1470,6 +1476,7 @@ export function App() {
       try {
         rendererRef.current = new Live2DWebGLRenderer(canvasRef.current, {
           onContextRestored: () => {
+            resumeLoadedRig.current = null;
             setContextRestoreTick((n) => n + 1);
           },
         });
@@ -1496,7 +1503,13 @@ export function App() {
     // Cancelling a pending or failed swap keeps the loaded rig, edits and history intact.
     const resume = resumeLoadedRig.current;
     resumeLoadedRig.current = null;
-    if (resume === targetCharacterId && baseManifestRef.current?.packId === resume) return;
+    if (
+      resume === targetCharacterId &&
+      baseManifestRef.current?.packId === resume &&
+      rendererRef.current?.getManifest()?.packId === resume
+    ) {
+      return;
+    }
     const foundPack = findCharacterPack(targetCharacterId);
     if (!foundPack) {
       if (targetCharacterId !== DEFAULT_CHARACTER_ID) {
@@ -1506,7 +1519,9 @@ export function App() {
     }
     const pack = foundPack;
 
+    rigLoadControllerRef.current?.abort();
     const controller = new AbortController();
+    rigLoadControllerRef.current = controller;
     async function loadCharacter() {
       // Preserve a WebGL initialization error; a successful manifest fetch cannot fix it.
       if (!rendererRef.current) return;
@@ -1541,7 +1556,8 @@ export function App() {
             await renderer.loadRig(candidateManifest, pack.render, controller.signal);
           },
         });
-        if (!loaded || controller.signal.aborted || !rendererRef.current) return;
+        const renderer = rendererRef.current;
+        if (!loaded || controller.signal.aborted || !renderer || renderer.getManifest() !== loaded.manifest) return;
 
         const { baseData, manifest: data } = loaded;
         physicsRef.current.setChains(data.physics, data.physicsFps);
@@ -1592,7 +1608,11 @@ export function App() {
           applyAccessoryGeometry(rendererRef.current, baseData, wearable);
         }
 
-        if (!controller.signal.aborted) {
+        if (
+          !controller.signal.aborted &&
+          rendererRef.current === renderer &&
+          renderer.getManifest() === data
+        ) {
           // The canvas size is only known after loading. Refit an untouched stage
           // without overwriting a shared view, an OBS view or the user's own pose framing.
           const previous = baseManifestRef.current;
@@ -1626,7 +1646,12 @@ export function App() {
       }
     }
     void loadCharacter();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (rigLoadControllerRef.current === controller) {
+        rigLoadControllerRef.current = null;
+      }
+    };
   }, [contextRestoreTick, isObsMode, physicsRef, showToast, syncHistoryMeta, targetCharacterId]);
 
   useEffect(() => {
@@ -1669,7 +1694,8 @@ export function App() {
         controller.signal.aborted ||
         rendererRef.current !== renderer ||
         baseManifestRef.current !== base ||
-        targetCharacterIdRef.current !== base.packId
+        targetCharacterIdRef.current !== base.packId ||
+        renderer.getManifest() !== next
       ) {
         return;
       }
@@ -2192,6 +2218,10 @@ export function App() {
           ? (pipVideoRef.current ?? videoRef.current)
           : videoRef.current;
         if (currentTarget === video && tracker.isRunning()) {
+          if (!hasLiveVideoTrack(video.srcObject)) {
+            showCameraError(new DOMException('Camera disconnected', 'NotReadableError'));
+            return;
+          }
           attachedVideoRef.current = video;
         }
       },
@@ -2199,7 +2229,19 @@ export function App() {
         const currentTarget = miniStageOpenRef.current
           ? (pipVideoRef.current ?? videoRef.current)
           : videoRef.current;
-        if (currentTarget !== video) return;
+        if (
+          !shouldEscalateAttachError({
+            matchesCurrentTarget: currentTarget === video,
+            running: tracker.isRunning(),
+            starting: Boolean(cameraStartRef.current),
+            video,
+          })
+        ) {
+          if (currentTarget === video && tracker.isRunning()) {
+            attachedVideoRef.current = video;
+          }
+          return;
+        }
         showCameraError(err);
       }
     );
@@ -2247,9 +2289,11 @@ export function App() {
       const currentTarget = miniStageOpenRef.current
         ? (pipVideoRef.current ?? videoRef.current)
         : videoRef.current;
-      if (currentTarget === video) {
-        attachedVideoRef.current = video;
+      if (!currentTarget || !hasLiveVideoTrack(currentTarget.srcObject)) {
+        showCameraError(new DOMException('Camera disconnected', 'NotReadableError'));
+        return;
       }
+      attachedVideoRef.current = currentTarget;
       if (!isObsMode && trackingSourceRef.current !== 'webcam') {
         trackingSourceRef.current = 'webcam';
         setTrackingSource('webcam');
@@ -2329,6 +2373,8 @@ export function App() {
       }
       const nextPack = findCharacterPack(id);
       if (!nextPack) return;
+      rigLoadControllerRef.current?.abort();
+      rigLoadControllerRef.current = null;
       window.clearTimeout(toastTimerRef.current);
       setToast(null);
       // Selecting the visible pack cancels a pending or failed replacement in place.
@@ -2365,11 +2411,12 @@ export function App() {
 
   const commitImportedLocalPacks = useCallback(
     (packs: readonly CharacterPack[]) => {
-      registerRemoteCharacterPacks(packs);
+      const deduped = deduplicateLocalCharacterPacks(packs);
+      registerRemoteCharacterPacks(deduped);
       setLocalCharacterPacks(getLocalCharacterPacks());
-      if (packs.length > 0) {
-        handleSelectCharacter(packs[0].id);
-        const names = packs.map((p) => resolvePackCopy(p, localeRef.current).name).join(' / ');
+      if (deduped.length > 0) {
+        handleSelectCharacter(deduped[0].id);
+        const names = deduped.map((p) => resolvePackCopy(p, localeRef.current).name).join(' / ');
         showToast(EXTENSION_HUB_COPY[localeRef.current].localPackLoadedToast(names));
       }
     },
@@ -2417,7 +2464,8 @@ export function App() {
           return;
         }
         if (packs.length > 0) {
-          registerRemoteCharacterPacks(packs);
+          const deduped = deduplicateLocalCharacterPacks(packs);
+          registerRemoteCharacterPacks(deduped);
           setLocalCharacterPacks(getLocalCharacterPacks());
         }
         if (failures.length > 0) {
@@ -2438,6 +2486,15 @@ export function App() {
 
   const handleUnloadLocalCharacterPack = useCallback(
     (packId: CharacterId) => {
+      // Abort/dispose matching guest runtimes synchronously before revoking blob URLs.
+      const matchingGuests = stageCastRef.current.guests.filter((g) => g.characterId === packId);
+      for (const guest of matchingGuests) {
+        const runtime = guestRuntimesRef.current.get(guest.key);
+        if (runtime) {
+          guestRuntimesRef.current.delete(guest.key);
+          runtime.dispose();
+        }
+      }
       setStageCast((prev) => removeGuestsByCharacterId(prev, packId));
       if (targetCharacterIdRef.current === packId) {
         handleSelectCharacter(DEFAULT_CHARACTER_ID);
