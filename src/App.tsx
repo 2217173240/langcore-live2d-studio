@@ -151,7 +151,9 @@ import {
   encodeCast,
   hydratePendingCastStep,
   isRemoteCharacterFromRepo,
+  prunePendingCastRepo,
   readRawStoredCast,
+  recoverIfUnlinked,
   removeGuestsByCharacterId,
   removeGuestsFromRepo,
   shouldFlushCastStorageOnAutoLoadComplete,
@@ -219,6 +221,10 @@ import {
   createInitialPackageAutoLoadController,
   resolveInitialPackageSpecs,
 } from './packages/initialPackageAutoLoad';
+import {
+  createPackageRepoLoadRegistry,
+  partitionEvictedPackages,
+} from './packages/packageRepoLoadRegistry';
 import {
   PACKAGE_LIMITS,
   resolveLocalizedText,
@@ -537,6 +543,7 @@ export function App() {
   }, []);
   const [tourOpen, setTourOpen] = useState(false);
   const backgroundLoadRef = useRef(0);
+  const backgroundAbortRef = useRef<AbortController | null>(null);
 
   // Session state machine: targetCharacterId is the requested pack; shownCharacterId tracks loaded rig
   const [targetCharacterId, setTargetCharacterId] = useState<CharacterId>(
@@ -639,6 +646,8 @@ export function App() {
   const [pipSupported] = useState<boolean>(() => isDocumentPipSupported());
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
   const [miniStageBusy, setMiniStageBusy] = useState(false);
+  const miniStageBusyRef = useRef(false);
+  const unmountedRef = useRef(false);
   const [holoCardOpen, setHoloCardOpen] = useState<boolean>(() => initialQueryRef.current.holoCard);
   const [sarCardOpen, setSarCardOpen] = useState(false);
   const [sarCardItem, setSarCardItem] = useState<string | undefined>(undefined);
@@ -656,19 +665,28 @@ export function App() {
   const overlayDrawStateRef = useRef(createLandmarksOverlayDrawState());
   const pipWindowRef = useRef<Window | null>(null);
   pipWindowRef.current = pipWindow;
-  const miniStageOpen = pipWindow !== null;
+  const miniStageOpen = pipWindow !== null && !pipWindow.closed;
   const miniStageOpenRef = useRef(miniStageOpen);
   miniStageOpenRef.current = miniStageOpen;
   const miniStageRenderRef = useRef<((params: ParamValues) => void) | null>(null);
   const miniStageCleanupRef = useRef<(() => void) | null>(null);
+  const handleRecallMiniStageRef = useRef<() => void>(() => {});
+  const releaseLocalMediaForPetRef = useRef<() => void>(() => {});
+  const stopGyroRef = useRef<(showNotice?: boolean) => void>(() => {});
+  const petStatusSeqRef = useRef(0);
   const holoCardOpenRef = useRef(holoCardOpen);
   holoCardOpenRef.current = holoCardOpen;
   const sarCardOpenRef = useRef(sarCardOpen);
   sarCardOpenRef.current = sarCardOpen;
   const modeTransitionSeqRef = useRef(0);
   const holoCardRenderRef = useRef<((input: HoloCardFrameInput) => void) | null>(null);
-  useEffect(() => () => {
-    modeTransitionSeqRef.current++;
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      modeTransitionSeqRef.current++;
+      packageRepoLoadsRef.current.cancelAll();
+    };
   }, []);
 
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
@@ -723,8 +741,15 @@ export function App() {
   const pendingStageTheme = useLazyRef(() => new URLSearchParams(window.location.search).get('stageTheme'));
   const [activeMotionKey, setActiveMotionKey] = useState<string | null>(null);
   const activePluginMotionRef = useRef<ActivePluginMotionState | null>(null);
+  const clearPluginTimeline = useCallback((pluginKey: string) => {
+    if (activePluginMotionRef.current?.key === `${pluginKey}:rpc`) {
+      activePluginMotionRef.current = null;
+      setActiveMotionKey(null);
+    }
+  }, []);
   const sandboxParamOverridesRef = useRef<Map<string, Partial<Record<ParamId, number>>>>(new Map());
   const [pendingConsentPlugin, setPendingConsentPlugin] = useState<LoadedSandboxPlugin | null>(null);
+  const pendingConsentPluginRef = useRef<LoadedSandboxPlugin | null>(null);
   const [activeSandboxPlugins, setActiveSandboxPlugins] = useState<ActiveSandboxPluginInstance[]>([]);
   /** The rig exactly as authored; `manifest` is this plus the user's worn accessories. */
   const baseManifestRef = useRef<RigManifest | null>(null);
@@ -737,6 +762,8 @@ export function App() {
   const accessoryCopyRef = useRef(ACCESSORY_COPY[locale]);
   accessoryCopyRef.current = ACCESSORY_COPY[locale];
   const activePackageLoadsRef = useRef(0);
+  const packageRepoLoadsRef = useLazyRef(() => createPackageRepoLoadRegistry());
+  const handleUnloadPackageRepoRef = useRef<(repoSpec: string) => void>(() => {});
   const initialPackageAutoLoadRef = useLazyRef(() =>
     createInitialPackageAutoLoadController(initialPackageSpecsRef.current)
   );
@@ -1256,40 +1283,51 @@ export function App() {
     if (isObsMode) return;
     let cancelled = false;
 
+    const initialPetSeq = petStatusSeqRef.current;
     void fetchPetStatus().then((status) => {
       if (cancelled || !status.available) return;
-      petStatusRef.current = status;
-      petOpenRef.current = status.open;
-      setPetStatus(status);
-      if (status.open) {
-        modeTransitionSeqRef.current++;
-        const cleanup = planExternalPetOpened({
-          holoCardOpen: holoCardOpenRef.current,
-        });
-        if (cleanup.exitHoloCard) handleExitHoloCard();
-        if (cleanup.dismissOverlays) dismissStageOverlays();
-        const matched = findCharacterPack(status.characterId);
-        if (matched && matched.id !== targetCharacterIdRef.current) {
-          suppressNextCharSyncRef.current = true;
-          setTargetCharacterId(matched.id);
-        }
-        if (status.webcamActive) {
-          setTrackingMode('webcam');
+      if (initialPetSeq === petStatusSeqRef.current) {
+        petStatusSeqRef.current += 1;
+        petStatusRef.current = status;
+        petOpenRef.current = status.open;
+        setPetStatus(status);
+        if (status.open) {
+          modeTransitionSeqRef.current++;
+          releaseLocalMediaForPetRef.current();
+          const cleanup = planExternalPetOpened({
+            holoCardOpen: holoCardOpenRef.current,
+            miniStageOpen: miniStageOpenRef.current,
+          });
+          if (cleanup.closeMiniStage) handleRecallMiniStageRef.current();
+          if (cleanup.exitHoloCard) handleExitHoloCard();
+          if (cleanup.dismissOverlays) dismissStageOverlays();
+          const matched = findCharacterPack(status.characterId);
+          if (matched && matched.id !== targetCharacterIdRef.current) {
+            suppressNextCharSyncRef.current = true;
+            setTargetCharacterId(matched.id);
+          }
+          if (status.webcamActive) {
+            setTrackingMode('webcam');
+          }
         }
       }
 
       const sock = new PetBridgeSocket('studio', (msg: PetBridgeMessage) => {
         if (msg.type === 'pet:status') {
           const prev = petStatusRef.current;
+          petStatusSeqRef.current += 1;
           if (!msg.status.open || !msg.status.webcamActive) petCalibrationRef.current = null;
           petStatusRef.current = msg.status;
           petOpenRef.current = msg.status.open;
           setPetStatus(msg.status);
           if (!prev.open && msg.status.open) {
             modeTransitionSeqRef.current++;
+            releaseLocalMediaForPetRef.current();
             const cleanup = planExternalPetOpened({
               holoCardOpen: holoCardOpenRef.current,
+              miniStageOpen: miniStageOpenRef.current,
             });
+            if (cleanup.closeMiniStage) handleRecallMiniStageRef.current();
             if (cleanup.exitHoloCard) handleExitHoloCard();
             if (cleanup.dismissOverlays) dismissStageOverlays();
           }
@@ -1466,6 +1504,23 @@ export function App() {
       closeMiniStageWindow(pipWindowRef.current);
     };
   }, []);
+
+  // Reconcile closed PiP windows even when pagehide was skipped by the browser
+  useEffect(() => {
+    if (!pipWindow) return;
+    const syncClosedPip = () => {
+      if (pipWindow.closed) {
+        handleRecallMiniStageRef.current();
+      }
+    };
+    syncClosedPip();
+    document.addEventListener('visibilitychange', syncClosedPip);
+    window.addEventListener('focus', syncClosedPip);
+    return () => {
+      document.removeEventListener('visibilitychange', syncClosedPip);
+      window.removeEventListener('focus', syncClosedPip);
+    };
+  }, [pipWindow]);
 
   // Pure native Alpha transparent background when opened inside OBS Browser Source (?obs=1)
   useEffect(() => {
@@ -1752,14 +1807,55 @@ export function App() {
       rawSpec: string,
       opts?: { autoWear?: boolean; autoSelectCharacter?: boolean; signal?: AbortSignal; fromPanel?: boolean }
     ) => {
-      const signal = opts?.signal;
-      if (signal?.aborted) return false;
+      if (opts?.signal?.aborted) return false;
+      const canonicalSpec = parseGitHubRepoSpec(rawSpec)?.spec ?? rawSpec.trim();
+      const load = packageRepoLoadsRef.current.begin(canonicalSpec, opts?.signal);
+      if (load.isStale()) {
+        load.finish();
+        return false;
+      }
       activePackageLoadsRef.current += 1;
       setLoadingPackage(true);
       setPackageError(null);
       try {
-        const pkg = await fetchGitHubPackage(rawSpec, undefined, signal);
-        if (signal?.aborted) return false;
+        const pkg = await fetchGitHubPackage(rawSpec, undefined, load.signal);
+        if (load.isStale()) return false;
+
+        // Probe accessory images BEFORE committing registry/cast/package/theme state so an abort
+        // mid-probe never leaves the repository half-committed.
+        const resolvedAccessories: WornAccessory[] = [];
+        if (opts?.autoWear && pkg.accessories.length > 0) {
+          for (const item of pkg.accessories.slice(0, MAX_WORN_ACCESSORIES)) {
+            if (load.isStale()) return false;
+            try {
+              const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src);
+              if (load.isStale()) return false;
+              resolvedAccessories.push({
+                key: item.key,
+                libraryId: null,
+                name: resolveRepoAccessoryName(item, localeRef.current),
+                anchor: item.anchor,
+                placement: item.placement,
+                src: resolvedSrc,
+                width: Math.min(width, ACCESSORY_LIMITS.maxDimension),
+                height: Math.min(height, ACCESSORY_LIMITS.maxDimension),
+              });
+            } catch {
+              // Skip unreachable individual PNG
+            }
+          }
+        }
+        if (load.isStale()) return false;
+
+        const { evicted, next: nextLoaded } = partitionEvictedPackages(
+          loadedPackagesRef.current,
+          pkg,
+          PACKAGE_LIMITS.maxRepos
+        );
+        for (const old of evicted) {
+          handleUnloadPackageRepoRef.current(old.repo.spec);
+        }
+
         if (pkg.characters.length > 0) {
           registerRemoteCharacterPacks(pkg.characters);
           if (opts?.autoSelectCharacter) {
@@ -1790,10 +1886,8 @@ export function App() {
             }
           }
         }
-        setLoadedPackages((prev) => {
-          const filtered = prev.filter((p) => p.repo.spec !== pkg.repo.spec);
-          return [...filtered, pkg].slice(-PACKAGE_LIMITS.maxRepos);
-        });
+        loadedPackagesRef.current = nextLoaded;
+        setLoadedPackages((prev) => partitionEvictedPackages(prev, pkg, PACKAGE_LIMITS.maxRepos).next);
         setActiveAccessoryRepo(pkg.repo.spec);
         if (pendingStageTheme.current && !opts?.fromPanel) {
           const theme = pkg.plugins.flatMap((plugin) => plugin.kind === 'declarative' ? plugin.themes : [])
@@ -1803,44 +1897,19 @@ export function App() {
             pendingStageTheme.current = null;
           }
         }
-
-        if (opts?.autoWear && pkg.accessories.length > 0) {
-          const resolved: WornAccessory[] = [];
-          for (const item of pkg.accessories.slice(0, MAX_WORN_ACCESSORIES)) {
-            if (signal?.aborted) return false;
-            try {
-              const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src);
-              if (signal?.aborted) return false;
-              resolved.push({
-                key: item.key,
-                libraryId: null,
-                name: resolveRepoAccessoryName(item, localeRef.current),
-                anchor: item.anchor,
-                placement: item.placement,
-                src: resolvedSrc,
-                width: Math.min(width, ACCESSORY_LIMITS.maxDimension),
-                height: Math.min(height, ACCESSORY_LIMITS.maxDimension),
-              });
-            } catch {
-              // Skip unreachable individual PNG
+        if (resolvedAccessories.length > 0) {
+          setWornAccessories((prev) => {
+            let next = prev;
+            for (const acc of resolvedAccessories) {
+              next = wearAccessory(next, acc) ?? next;
             }
-          }
-          if (signal?.aborted) return false;
-          if (resolved.length > 0) {
-            setWornAccessories((prev) => {
-              let next = prev;
-              for (const acc of resolved) {
-                next = wearAccessory(next, acc) ?? next;
-              }
-              return next;
-            });
-          }
+            return next;
+          });
         }
-        if (signal?.aborted) return false;
         showToast(`${pkg.name} (${pkg.repo.spec})`);
         return true;
       } catch (err) {
-        if (signal?.aborted) return false;
+        if (load.isStale()) return false;
         const valid = !!parseGitHubRepoSpec(rawSpec);
         if (opts?.fromPanel) {
           setPackageError({ spec: rawSpec, detail: valid ? String(err) : undefined });
@@ -1849,33 +1918,39 @@ export function App() {
         }
         return false;
       } finally {
+        load.finish();
         activePackageLoadsRef.current = Math.max(0, activePackageLoadsRef.current - 1);
         if (activePackageLoadsRef.current === 0) {
           setLoadingPackage(false);
         }
       }
     },
-    [initialQueryRef, isObsMode, pendingStageTheme, showToast]
+    [initialQueryRef, isObsMode, packageRepoLoadsRef, pendingStageTheme, showToast]
   );
   const loadGitHubPackageRepoRef = useRef(loadGitHubPackageRepo);
   loadGitHubPackageRepoRef.current = loadGitHubPackageRepo;
 
   const handleUnloadPackageRepo = useCallback(
     (repoSpec: string) => {
+      packageRepoLoadsRef.current.cancel(repoSpec);
       const pkg = loadedPackagesRef.current.find((item) => item.repo.spec === repoSpec);
       if (pkg?.accessories.length) {
         const keys = new Set(pkg.accessories.map((item) => item.key));
         setWornAccessories((prev) => prev.filter((item) => !keys.has(item.key)));
       }
-      const hadPendingCast = pendingCastRef.current !== null;
-      pendingCastRef.current = null;
+      const prevPendingCast = pendingCastRef.current;
+      const nextPendingCast = prunePendingCastRepo(prevPendingCast, repoSpec);
+      pendingCastRef.current = nextPendingCast;
       const hasMatchingGuest = stageCastRef.current.guests.some((g) =>
         isRemoteCharacterFromRepo(g.characterId, repoSpec)
       );
-      setStageCast((prev) => removeGuestsFromRepo(prev, repoSpec));
-      if (hadPendingCast && !hasMatchingGuest && !isObsMode) {
-        storeCast(stageCastRef.current);
+      const nextCast = removeGuestsFromRepo(stageCastRef.current, repoSpec);
+      stageCastRef.current = nextCast;
+      setStageCast(nextCast);
+      if (prevPendingCast && !nextPendingCast && !hasMatchingGuest && !isObsMode) {
+        storeCast(nextCast);
       }
+      loadedPackagesRef.current = loadedPackagesRef.current.filter((p) => p.repo.spec !== repoSpec);
       setLoadedPackages((prev) => prev.filter((p) => p.repo.spec !== repoSpec));
       setActiveAccessoryRepo((prev) => resolveAccessoryRepoAfterUnload(prev, repoSpec));
       clearStoredAccessoryRepoOnUnload(
@@ -1896,6 +1971,9 @@ export function App() {
         }
         return kept;
       });
+      if (pendingConsentPluginRef.current?.repoSpec === repoSpec) {
+        pendingConsentPluginRef.current = null;
+      }
       setPendingConsentPlugin((prev) => (prev?.repoSpec === repoSpec ? null : prev));
       setActiveStageTheme((prev) => (prev?.repoSpec === repoSpec ? null : prev));
       if (activePluginMotionRef.current?.key.startsWith(`${repoSpec}:`)) {
@@ -1907,8 +1985,9 @@ export function App() {
       );
       unregisterRemoteCharacterPacks(repoSpec);
     },
-    [isObsMode]
+    [isObsMode, packageRepoLoadsRef]
   );
+  handleUnloadPackageRepoRef.current = handleUnloadPackageRepo;
 
   // Auto-load GitHub packages from `?pkg=owner/repo` and legacy `?accessories=owner/repo` once on mount.
   // One-shot + localeRef ensures switching UI language never re-fetches repos, switches character, or resets accessories.
@@ -2186,6 +2265,7 @@ export function App() {
     syncSingingStatus,
     setActiveMotionKey,
     setTelemetry,
+    onPipWindowClosed: () => handleRecallMiniStageRef.current(),
   });
 
   const clearCamera = useCallback(() => {
@@ -2547,6 +2627,8 @@ export function App() {
   const handleChangeRenderOptions = useCallback((patch: Partial<RenderOptions>) => {
     if (patch.backgroundStyle) {
       ++backgroundLoadRef.current;
+      backgroundAbortRef.current?.abort();
+      backgroundAbortRef.current = null;
       pendingStageTheme.current = null;
       setActiveStageTheme(null);
     }
@@ -2848,6 +2930,18 @@ export function App() {
     },
     [gyroTrackerRef, showToast, t.toastGyroOff]
   );
+  stopGyroRef.current = stopGyro;
+
+  const releaseLocalMediaForPet = useCallback(() => {
+    if (trackerRef.current.isRunning() || cameraStartRef.current) {
+      clearCamera();
+    }
+    stopGyro(false);
+    audioStartId.current += 1;
+    audioRef.current.stop();
+    setAudioActive(false);
+  }, [audioRef, clearCamera, stopGyro, trackerRef]);
+  releaseLocalMediaForPetRef.current = releaseLocalMediaForPet;
 
   const handleChangeMode = useCallback(
     (mode: TrackingMode) => {
@@ -3247,12 +3341,13 @@ export function App() {
   const closeDesktopPet = useCallback(async (): Promise<boolean> => {
     if (!petStatusRef.current.open) return true;
     if (petBusyRef.current || !petStatusRef.current.available) return false;
+    const closeSeq = ++petStatusSeqRef.current;
     petBusyRef.current = true;
     setPetBusy(true);
     try {
       const res = await requestClosePet();
       const { closed, nextStatus } = resolvePetCloseResult(res, petStatusRef.current);
-      if (nextStatus) {
+      if (nextStatus && closeSeq === petStatusSeqRef.current) {
         petStatusRef.current = nextStatus;
         petOpenRef.current = nextStatus.open;
         setPetStatus(nextStatus);
@@ -3281,19 +3376,16 @@ export function App() {
       await closeDesktopPet();
       return;
     }
+    const openSeq = ++petStatusSeqRef.current;
     petBusyRef.current = true;
     setPetBusy(true);
     try {
+      if (miniStageOpenRef.current || pipWindowRef.current) {
+        handleRecallMiniStageRef.current();
+      }
       const hadWebcam = trackerRef.current.isRunning() || Boolean(cameraStartRef.current);
       const hadAudio = audioActiveRef.current;
-      if (hadWebcam) {
-        clearCamera();
-      }
-      stopGyro(false);
-      if (hadAudio) {
-        audioRef.current.stop();
-        setAudioActive(false);
-      }
+      releaseLocalMediaForPet();
       const initialState = buildPetSyncState({
         webcamEnabled: hadWebcam,
         audioLipSyncEnabled: hadAudio,
@@ -3308,14 +3400,19 @@ export function App() {
       });
       const res = await requestOpenPet(initialState);
       if (res.ok && res.status) {
-        if (res.status.open) {
-          handleExitHoloCard();
-          dismissStageOverlays();
+        if (openSeq === petStatusSeqRef.current) {
+          if (res.status.open) {
+            if (miniStageOpenRef.current || pipWindowRef.current) {
+              handleRecallMiniStageRef.current();
+            }
+            handleExitHoloCard();
+            dismissStageOverlays();
+          }
+          petStatusRef.current = res.status;
+          petOpenRef.current = res.status.open;
+          setPetStatus(res.status);
+          showToast(res.status.open ? t.toastPetOpened : t.toastPetFailed);
         }
-        petStatusRef.current = res.status;
-        petOpenRef.current = res.status.open;
-        setPetStatus(res.status);
-        showToast(res.status.open ? t.toastPetOpened : t.toastPetFailed);
       } else {
         if (hadWebcam) setTelemetry(IDLE_TELEMETRY);
         if (res.error?.includes('ELECTRON_NOT_INSTALLED')) {
@@ -3329,24 +3426,22 @@ export function App() {
       setPetBusy(false);
     }
   }, [
-    audioRef,
     buildPetSyncState,
-    clearCamera,
     closeDesktopPet,
     dismissStageOverlays,
     handleExitHoloCard,
+    releaseLocalMediaForPet,
     showToast,
     t.toastPetElectronMissing,
     t.toastPetFailed,
     t.toastPetOpened,
-    gyroTrackerRef,
-    stopGyro,
     trackerRef,
   ]);
 
   const handlePetCommand = useCallback(async (action: PetCommandAction) => {
+    const cmdSeq = petStatusSeqRef.current;
     const res = await requestPetCommand(action);
-    if (res.status) {
+    if (res.status && cmdSeq === petStatusSeqRef.current) {
       petStatusRef.current = res.status;
       petOpenRef.current = res.status.open;
       setPetStatus(res.status);
@@ -3364,15 +3459,18 @@ export function App() {
       showToast(t.toastMiniStageClosed);
     }
   }, [showToast, t.toastMiniStageClosed]);
+  handleRecallMiniStageRef.current = handleRecallMiniStage;
 
   const handleToggleMiniStage = useCallback(async () => {
-    if (miniStageBusy || petStatusRef.current.available) return;
+    if (miniStageBusyRef.current || petStatusRef.current.available) return;
     if (pipWindowRef.current) {
       handleRecallMiniStage();
       return;
     }
     if (!isDocumentPipSupported(window)) return;
 
+    const openSeq = modeTransitionSeqRef.current;
+    miniStageBusyRef.current = true;
     setMiniStageBusy(true);
     try {
       const win = await openMiniStageWindow({
@@ -3380,6 +3478,16 @@ export function App() {
         theme,
         lang: document.documentElement.lang,
       });
+
+      if (
+        unmountedRef.current ||
+        modeTransitionSeqRef.current !== openSeq ||
+        petOpenRef.current ||
+        petStatusRef.current.available
+      ) {
+        closeMiniStageWindow(win);
+        return;
+      }
 
       let cleaned = false;
       const finalizeClose = (notify: boolean) => {
@@ -3411,19 +3519,23 @@ export function App() {
       regionFeedbackOpenRef.current = false;
       setRegionFeedbackOpen(false);
       pipWindowRef.current = win;
-      miniStageOpenRef.current = true;
+      miniStageOpenRef.current = !win.closed;
       setPipWindow(win);
       showToast(t.toastMiniStageOpened);
     } catch {
-      showToast(t.toastMiniStageFailed);
+      if (!unmountedRef.current) {
+        showToast(t.toastMiniStageFailed);
+      }
     } finally {
-      setMiniStageBusy(false);
+      miniStageBusyRef.current = false;
+      if (!unmountedRef.current) {
+        setMiniStageBusy(false);
+      }
     }
   }, [
     activeCopy.studioTitle,
     handleExitHoloCard,
     handleRecallMiniStage,
-    miniStageBusy,
     showToast,
     t.miniStageMode,
     t.toastMiniStageClosed,
@@ -3673,6 +3785,7 @@ export function App() {
           });
           prevIphoneReceiving = autoMode.nextIphoneReceiving;
           if (autoMode.shouldEnterWebcamMode) {
+            stopGyroRef.current(false);
             trackingModeRef.current = 'webcam';
             setTrackingMode('webcam');
           }
@@ -3917,12 +4030,14 @@ export function App() {
       if (state.stageCast && typeof state.stageCast === 'object') {
         pendingCastRef.current = null;
         const safeGuests = Array.isArray(state.stageCast.guests)
-          ? state.stageCast.guests.filter((g) => Boolean(findCharacterPack(g.characterId)))
+          ? state.stageCast.guests
+              .filter((g) => Boolean(findCharacterPack(g.characterId)))
+              .slice(0, MAX_GUESTS)
           : [];
-        const nextCast = {
+        const nextCast = recoverIfUnlinked({
           main: state.stageCast.main ?? createSoloCast().main,
           guests: safeGuests,
-        };
+        });
         const castKey = JSON.stringify(nextCast);
         if (castKey !== obsLastAppliedKeysRef.current.cast) {
           obsLastAppliedKeysRef.current.cast = castKey;
@@ -4006,9 +4121,7 @@ export function App() {
               if (nextPrimary && (msg.status.obsCount > prevCount || !prevPrimary)) {
                 obsLastSentFinalRef.current = null;
                 obsLastSentControlRef.current = null;
-                if (msg.status.obsCount > prevCount) {
-                  void pushObsSnapshotRef.current();
-                }
+                void pushObsSnapshotRef.current();
               }
               obsSyncBackgroundTickerRef.current?.();
             }
@@ -4038,6 +4151,7 @@ export function App() {
           if (cancelled) return;
           if (!isObsMode) {
             if (connected) {
+              sock?.clearPendingState?.();
               obsLastSentFinalRef.current = null;
               obsLastSentControlRef.current = null;
               void pushObsSnapshotRef.current();
@@ -4055,7 +4169,8 @@ export function App() {
             setObsStudioConnected(false);
             setObsBridgeChecked(true);
           }
-        }
+        },
+        { replayPendingOnReconnect: false }
       );
       obsSocketRef.current = sock;
     }
@@ -4572,8 +4687,14 @@ export function App() {
   const handleBackgroundFile = useCallback(async (file: File | undefined) => {
     if (!file) return;
     const id = ++backgroundLoadRef.current;
+    backgroundAbortRef.current?.abort();
+    const controller = new AbortController();
+    backgroundAbortRef.current = controller;
     const url = URL.createObjectURL(file);
-    const valid = await validateMedia(url, 'image');
+    const valid = await validateMedia(url, 'image', undefined, controller.signal);
+    if (backgroundAbortRef.current === controller) {
+      backgroundAbortRef.current = null;
+    }
     if (id !== backgroundLoadRef.current || !valid) {
       URL.revokeObjectURL(url);
       if (id === backgroundLoadRef.current) showToast(t.invalidBackground);
@@ -4588,6 +4709,8 @@ export function App() {
 
   useEffect(() => () => {
     ++backgroundLoadRef.current;
+    backgroundAbortRef.current?.abort();
+    backgroundAbortRef.current = null;
     if (backgroundObjectUrlRef.current) URL.revokeObjectURL(backgroundObjectUrlRef.current);
   }, []);
 
@@ -4596,6 +4719,8 @@ export function App() {
 
   const handleSelectMd3Background = useCallback((id: string) => {
     ++backgroundLoadRef.current;
+    backgroundAbortRef.current?.abort();
+    backgroundAbortRef.current = null;
     pendingStageTheme.current = null;
     const current = renderOptionsRef.current;
     if (current.backgroundStyle !== 'md3') backgroundBeforeMd3Ref.current = current.backgroundStyle;
@@ -4608,6 +4733,8 @@ export function App() {
 
   const handleRestoreBackground = useCallback(() => {
     ++backgroundLoadRef.current;
+    backgroundAbortRef.current?.abort();
+    backgroundAbortRef.current = null;
     setRenderOptions((prev) => {
       if (prev.backgroundStyle !== 'md3') return prev;
       const before = backgroundBeforeMd3Ref.current;
@@ -5919,9 +6046,13 @@ export function App() {
             setActiveStageTheme(theme);
           }}
           runningSandboxKeys={new Set(activeSandboxPlugins.map((i) => i.plugin.key))}
-          onRequestRunSandbox={(plugin) => setPendingConsentPlugin(plugin)}
+          onRequestRunSandbox={(plugin) => {
+            pendingConsentPluginRef.current = plugin;
+            setPendingConsentPlugin(plugin);
+          }}
           onStopSandbox={(pluginKey) => {
             sandboxParamOverridesRef.current.delete(pluginKey);
+            clearPluginTimeline(pluginKey);
             setActiveSandboxPlugins((prev) => prev.filter((i) => i.plugin.key !== pluginKey));
           }}
           onNotify={showToast}
@@ -5930,11 +6061,16 @@ export function App() {
 
       <PluginConsentModal
         plugin={pendingConsentPlugin}
-        onCancel={() => setPendingConsentPlugin(null)}
+        onCancel={() => {
+          pendingConsentPluginRef.current = null;
+          setPendingConsentPlugin(null);
+        }}
         onApprove={async (plugin, signal) => {
           const sourceCode = await fetchSandboxPluginSource(plugin, (url, init) => fetch(url, { ...init, signal }));
           signal.throwIfAborted();
+          if (pendingConsentPluginRef.current !== plugin) return;
           if (!loadedPackagesRef.current.some((pkg) => pkg.plugins.includes(plugin))) {
+            pendingConsentPluginRef.current = null;
             setPendingConsentPlugin(null);
             return;
           }
@@ -5942,6 +6078,7 @@ export function App() {
             ...prev.filter((i) => i.plugin.key !== plugin.key),
             { plugin, sourceCode },
           ]);
+          pendingConsentPluginRef.current = null;
           setPendingConsentPlugin(null);
         }}
       />
@@ -5990,8 +6127,10 @@ export function App() {
               setActiveMotionKey(`${pluginKey}:rpc`);
             },
           }}
+          onClearTimeline={clearPluginTimeline}
           onStopPlugin={(pluginKey) => {
             sandboxParamOverridesRef.current.delete(pluginKey);
+            clearPluginTimeline(pluginKey);
             setActiveSandboxPlugins((prev) => prev.filter((i) => i.plugin.key !== pluginKey));
           }}
         />

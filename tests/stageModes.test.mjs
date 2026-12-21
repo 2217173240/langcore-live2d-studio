@@ -134,13 +134,20 @@ test('planSarCardTransition exits Holo Card and dismisses overlays on open, and 
   );
 });
 
-test('planExternalPetOpened exits Holo Card when active and always dismisses conflicting overlays', () => {
+test('planExternalPetOpened exits Holo Card when active, closes Mini Stage, and always dismisses conflicting overlays', () => {
   assert.deepEqual(planExternalPetOpened({ holoCardOpen: true }), {
     exitHoloCard: true,
+    closeMiniStage: true,
     dismissOverlays: true,
   });
   assert.deepEqual(planExternalPetOpened({ holoCardOpen: false }), {
     exitHoloCard: false,
+    closeMiniStage: true,
+    dismissOverlays: true,
+  });
+  assert.deepEqual(planExternalPetOpened({ holoCardOpen: false, miniStageOpen: false }), {
+    exitHoloCard: false,
+    closeMiniStage: false,
     dismissOverlays: true,
   });
 });

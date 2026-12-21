@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { PromptDialog } from '../components/PromptDialog';
 import { ExternalLink, ShieldAlert, X } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
@@ -14,12 +14,17 @@ interface PluginConsentModalProps {
 export const PluginConsentModal: React.FC<PluginConsentModalProps> = ({ plugin, onApprove, onCancel }) => {
   const { locale, t } = useI18n();
   const request = useRef<AbortController | null>(null);
+  const timeoutRef = useRef<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     setFailed(false);
     setLoading(false);
     return () => {
+      if (timeoutRef.current !== null) {
+        window.clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
       request.current?.abort();
       request.current = null;
     };
@@ -31,12 +36,16 @@ export const PluginConsentModal: React.FC<PluginConsentModalProps> = ({ plugin, 
     setLoading(true);
     setFailed(false);
     const timeout = window.setTimeout(() => controller.abort(), 20000);
+    timeoutRef.current = timeout;
     try {
       await onApprove(plugin, controller.signal);
     } catch {
       if (request.current === controller) setFailed(true);
     } finally {
       window.clearTimeout(timeout);
+      if (timeoutRef.current === timeout) {
+        timeoutRef.current = null;
+      }
       if (request.current === controller) {
         request.current = null;
         setLoading(false);

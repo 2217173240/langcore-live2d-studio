@@ -137,7 +137,7 @@ export function addGuest(cast: StageCast, characterId: CharacterId): StageCast {
   return arrangeCast({ main: cast.main, guests: [...cast.guests, guest] });
 }
 
-function recoverIfUnlinked(cast: StageCast): StageCast {
+export function recoverIfUnlinked(cast: StageCast): StageCast {
   if (!cast.main.linked && cast.guests.every((g) => !g.linked)) {
     return linkAll(cast);
   }
@@ -389,6 +389,31 @@ export function shouldFlushCastStorageOnAutoLoadComplete(
 ): boolean {
   if (!hadError) return true;
   return source === 'url' && hydratedAny;
+}
+
+/**
+ * Prunes pending remote-guest entries belonging to an unloaded GitHub repository while
+ * preserving unrelated pending remote guests (and returning null once no remote entries remain).
+ */
+export function prunePendingCastRepo(
+  pending: PendingCastHydration | null,
+  repoSpec: string
+): PendingCastHydration | null {
+  if (!pending) return null;
+  const trimmed = repoSpec.trim();
+  if (!trimmed) return pending;
+  const nextGuests = pending.parsed.guests.filter(
+    (g) => !isRemoteCharacterFromRepo(g.characterId, trimmed)
+  );
+  if (nextGuests.length === pending.parsed.guests.length) return pending;
+  if (!nextGuests.some((g) => isRemoteCharacterId(g.characterId))) return null;
+  return {
+    ...pending,
+    parsed: {
+      ...pending.parsed,
+      guests: nextGuests,
+    },
+  };
 }
 
 /**

@@ -158,6 +158,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
   const expectedSrcRef = useRef<string | null>(null);
   const trackSeqRef = useRef(0);
   const loadId = useRef(0);
+  const musicValidateAbortRef = useRef<AbortController | null>(null);
   const playbackId = useRef(0);
   const pendingAutoResumeRef = useRef(false);
   const lastBpmRef = useRef(0);
@@ -331,6 +332,8 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
   const handleChangeMusic = useCallback(
     (choice: MusicChoice) => {
       ++loadId.current;
+      musicValidateAbortRef.current?.abort();
+      musicValidateAbortRef.current = null;
       if (choice === 'custom' && !urlRef.current) return handlePickMusic();
       applyMusic(choice);
     },
@@ -341,10 +344,17 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
     async (file: File | undefined) => {
       if (!file) return;
       const id = ++loadId.current;
+      musicValidateAbortRef.current?.abort();
+      const controller = new AbortController();
+      musicValidateAbortRef.current = controller;
       const url = URL.createObjectURL(file);
       const isAudio =
         file.type.startsWith('audio/') || /\.(mp3|m4a|aac|wav|ogg|flac|webm)$/i.test(file.name);
-      if (!isAudio || !(await validateMedia(url, 'audio')) || id !== loadId.current) {
+      const valid = isAudio && (await validateMedia(url, 'audio', undefined, controller.signal));
+      if (musicValidateAbortRef.current === controller) {
+        musicValidateAbortRef.current = null;
+      }
+      if (!valid || id !== loadId.current) {
         URL.revokeObjectURL(url);
         if (id === loadId.current) notify(t.invalidMusic);
         return;
@@ -400,6 +410,8 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
 
   const handleStopMusic = useCallback(() => {
     ++loadId.current;
+    musicValidateAbortRef.current?.abort();
+    musicValidateAbortRef.current = null;
     applyMusic('off');
   }, [applyMusic]);
 
@@ -553,6 +565,8 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
     return () => {
       ++playbackId.current;
       ++loadId.current;
+      musicValidateAbortRef.current?.abort();
+      musicValidateAbortRef.current = null;
       pendingAutoResumeRef.current = false;
       window.removeEventListener('pointerdown', onGesture);
       window.removeEventListener('keydown', onGesture);

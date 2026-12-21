@@ -27,6 +27,8 @@ export {
   mirrorParams,
   parseRawCast,
   patchActor,
+  prunePendingCastRepo,
+  recoverIfUnlinked,
   removeGuest,
   removeGuestsByCharacterId,
   removeGuestsFromRepo,

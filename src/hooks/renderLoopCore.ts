@@ -110,6 +110,44 @@ export function stepCursorGazeInto(
   applyCursorGazeParams(working, eyeSmooth, headSmooth);
 }
 
+export interface ManualMouthValues {
+  ParamMouthOpenY: number;
+  ParamMouthForm: number;
+  ParamMouthFunnel: number;
+  ParamMouthPucker: number;
+  ParamMouthTongueOut: number;
+  ParamMouthPress: number;
+  ParamMouthShrug: number;
+  ParamMouthUpperUp: number;
+  ParamMouthLowerDown: number;
+}
+
+function pickFurtherFromRest(current: number, target: number | undefined, rest: number): number {
+  if (typeof target !== 'number') return current;
+  return Math.abs(target - rest) > Math.abs(current - rest) ? target : current;
+}
+
+/**
+ * Merge manual mouth parameters with any pending expression target (choosing whichever value
+ * departs further from rest) so singing lip-sync yields immediately on early blend frames.
+ */
+export function resolveEffectiveManualMouth(
+  manual: ParamValues,
+  targetExpr: Partial<ParamValues> | null,
+  out: ManualMouthValues
+): ManualMouthValues {
+  out.ParamMouthOpenY = pickFurtherFromRest(manual.ParamMouthOpenY, targetExpr?.ParamMouthOpenY, 0);
+  out.ParamMouthForm = pickFurtherFromRest(manual.ParamMouthForm, targetExpr?.ParamMouthForm, 0.25);
+  out.ParamMouthFunnel = pickFurtherFromRest(manual.ParamMouthFunnel, targetExpr?.ParamMouthFunnel, 0);
+  out.ParamMouthPucker = pickFurtherFromRest(manual.ParamMouthPucker, targetExpr?.ParamMouthPucker, 0);
+  out.ParamMouthTongueOut = pickFurtherFromRest(manual.ParamMouthTongueOut, targetExpr?.ParamMouthTongueOut, 0);
+  out.ParamMouthPress = pickFurtherFromRest(manual.ParamMouthPress, targetExpr?.ParamMouthPress, 0);
+  out.ParamMouthShrug = pickFurtherFromRest(manual.ParamMouthShrug, targetExpr?.ParamMouthShrug, 0);
+  out.ParamMouthUpperUp = pickFurtherFromRest(manual.ParamMouthUpperUp, targetExpr?.ParamMouthUpperUp, 0);
+  out.ParamMouthLowerDown = pickFurtherFromRest(manual.ParamMouthLowerDown, targetExpr?.ParamMouthLowerDown, 0);
+  return out;
+}
+
 export interface SpeechMouthSnapshot {
   open: number;
   form: number;

@@ -376,6 +376,7 @@ export function PetApp() {
       if (webcamStartPromiseRef.current !== start) return;
       const error = err instanceof Error ? err.message : t.toastCameraFailed;
       setWebcamActive(false);
+      publishStatusRef.current({ webcamActive: false });
       socketRef.current?.send({
         type: 'pet:telemetry',
         telemetry: { ...IDLE_TELEMETRY, error },
@@ -405,6 +406,7 @@ export function PetApp() {
     } catch {
       if (audioStartPromiseRef.current === start) {
         setAudioActive(false);
+        publishStatusRef.current({ audioActive: false });
       }
     } finally {
       if (audioStartPromiseRef.current === start) {
@@ -851,6 +853,29 @@ export function PetApp() {
     window.addEventListener('blur', cancelActiveGestures);
     return () => window.removeEventListener('blur', cancelActiveGestures);
   }, [cancelActiveGestures]);
+
+  // Without native Ctrl polling, releasing Ctrl without moving the mouse sends no mousemove.
+  // Clear fallback Ctrl state on keyup/blur so a click-through-locked pet cannot stay interactive.
+  useEffect(() => {
+    const releaseCtrlLockFallback = () => {
+      if (hasNativeCtrlPollingRef.current) return;
+      if (!ctrlPressedRef.current && !ctrlUnlockReadyRef.current) return;
+      ctrlPressedRef.current = false;
+      if (ctrlUnlockReadyRef.current) setCtrlUnlockReady(false);
+      if (clickThroughLockedRef.current) {
+        setPassthrough(true, false);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Control') releaseCtrlLockFallback();
+    };
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', releaseCtrlLockFallback);
+    return () => {
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', releaseCtrlLockFallback);
+    };
+  }, [setPassthrough]);
 
   // Electron IPC listeners (global cursor tick + tray/main actions)
   useEffect(() => {
