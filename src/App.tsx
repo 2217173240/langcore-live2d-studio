@@ -257,6 +257,7 @@ import {
   type ObsStageSnapshot,
 } from './types/obsBridge';
 import { resolvePartDownloadHref } from './utils/optimizedPartSrc';
+import { inspectForegroundWebcamState } from './hooks/webcamRecovery';
 
 const IDLE_TELEMETRY: TrackingTelemetry = {
   active: false,
@@ -2176,6 +2177,29 @@ export function App() {
       showCameraError(err);
     });
   }, [isMobile, miniStageOpen, holoCardOpen, showCameraError, trackerRef]);
+
+  // Recover from streams killed or paused while the tab was backgrounded.
+  useEffect(() => {
+    if (isObsMode) return;
+    const onVisibilityChange = () => {
+      const video = miniStageOpenRef.current
+        ? (pipVideoRef.current ?? videoRef.current)
+        : videoRef.current;
+      const state = inspectForegroundWebcamState({
+        running: trackerRef.current.isRunning(),
+        starting: Boolean(cameraStartRef.current),
+        hidden: document.hidden,
+        video,
+      });
+      if (state === 'track-ended') {
+        showCameraError(new DOMException('Camera disconnected', 'NotReadableError'));
+      } else if (state === 'resume-video' && video) {
+        Promise.resolve(video.play()).catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [isObsMode, showCameraError, trackerRef]);
 
   const startWebcam = useCallback(async () => {
     const video = miniStageOpenRef.current
