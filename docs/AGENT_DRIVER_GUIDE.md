@@ -9,8 +9,8 @@ The bridge is **TTS-agnostic** and **character-pack-agnostic**: bring any TTS pr
 ## Architecture
 
 - **Server Core**: `server/agentDriverCore.ts` + thin Vite dev plugin `server/agentDriverPlugin.ts`
-- **WebSocket**: `ws://127.0.0.1:5173/ws/agent-driver?role=studio|pet`
-- **HTTP Control API**: `http://127.0.0.1:5173/api/agent/*`
+- **WebSocket**: `ws://127.0.0.1:5179/ws/agent-driver?role=studio|pet`
+- **HTTP Control API**: `http://127.0.0.1:5179/api/agent/*`
 - **Frontend Runtime**: `src/engine/agentDriver.ts` + pure timeline math `src/engine/agentTimeline.ts`
 - **Zero-Dependency MCP Wrapper**: `scripts/agent-mcp-server.mjs` (`pnpm run mcp:agent`)
 
@@ -25,12 +25,12 @@ Because Vite dev binds `host: true` by default, the Agent Driver bridge **strict
 
 ## HTTP API Quick Start
 
-Start the dev server (`pnpm run dev`) and open `http://127.0.0.1:5173/` (or launch Desktop Pet).
+Start the dev server (`pnpm run dev`) and open `http://127.0.0.1:5179/` (or launch Desktop Pet).
 
 ### 1. Discover Connected Clients & Capabilities
 
 ```bash
-curl -s http://127.0.0.1:5173/api/agent/status | jq
+curl -s http://127.0.0.1:5179/api/agent/status | jq
 ```
 
 Returns connected `studio` / `pet` clients, which client is `primary`, current `characterId`, `availableCharacters`, `expressions`, and declarative `props` (with live `visible` flags).
@@ -38,7 +38,7 @@ Returns connected `studio` / `pet` clients, which client is `primary`, current `
 ### 2. Set Semantic State, Expression & Props (Coding Agent Hooks)
 
 ```bash
-curl -s -X POST http://127.0.0.1:5173/api/agent/state \
+curl -s -X POST http://127.0.0.1:5179/api/agent/state \
   -H 'Content-Type: application/json' \
   -d '{
     "state": "thinking",
@@ -52,7 +52,7 @@ Supported `state` values: `idle`, `listening`, `thinking`, `speaking`, `working`
 ### 3. Stream Speech & Keyframe Performances (FIFO Queue)
 
 ```bash
-curl -s -X POST http://127.0.0.1:5173/api/agent/perform \
+curl -s -X POST http://127.0.0.1:5179/api/agent/perform \
   -H 'Content-Type: application/json' \
   -d '{
     "mode": "queue",
@@ -76,7 +76,7 @@ curl -s -X POST http://127.0.0.1:5173/api/agent/perform \
 ### 4. Instant Barge-In / Interrupt
 
 ```bash
-curl -s -X POST http://127.0.0.1:5173/api/agent/interrupt \
+curl -s -X POST http://127.0.0.1:5179/api/agent/interrupt \
   -H 'Content-Type: application/json' \
   -d '{ "resetState": true }'
 ```
@@ -96,7 +96,7 @@ Add the zero-dependency stdio MCP server to your agent config:
       "command": "node",
       "args": ["scripts/agent-mcp-server.mjs"],
       "env": {
-        "AGENT_DRIVER_URL": "http://127.0.0.1:5173"
+        "AGENT_DRIVER_URL": "http://127.0.0.1:5179"
       }
     }
   }
@@ -120,13 +120,13 @@ The bridge stays completely **TTS-agnostic** and **provider-agnostic**. Below ar
 
 Use a single bidirectional WebSocket (`BidiGenerateContent`) so the model autonomously calls `control_avatar` (updating expression/props via `POST /api/agent/state`) and streams 24 kHz native audio + live transcription directly into `POST /api/agent/perform` (with `/stop` mapped to `POST /api/agent/interrupt`).
 
-1. Start Studio (`pnpm run dev`), open `http://127.0.0.1:5173/`, and click the canvas once to unlock browser audio autoplay.
+1. Start Studio (`pnpm run dev`), open `http://127.0.0.1:5179/`, and click the canvas once to unlock browser audio autoplay.
 2. Launch the included zero-hardcoding example client (`scripts/agent-gemini-live.mjs`):
 
 ```bash
 export GEMINI_API_KEY="<your-api-key>"
 # Optional overrides (all have safe defaults):
-# export AGENT_DRIVER_URL="http://127.0.0.1:5173"
+# export AGENT_DRIVER_URL="http://127.0.0.1:5179"
 # export GEMINI_LIVE_MODEL="models/gemini-2.5-flash-native-audio-latest"  # or any bidiGenerateContent model your key supports
 # export GEMINI_VOICE="Aoede"
 # export AGENT_SYSTEM_PROMPT="Custom persona instructions..."

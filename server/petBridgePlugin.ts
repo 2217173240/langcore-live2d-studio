@@ -33,7 +33,7 @@ function resolveElectronBinary(): string | null {
 
 function resolveDevOrigin(server: ViteDevServer, hostHeader?: string): string {
   const addr = server.httpServer?.address() as AddressInfo | string | null | undefined;
-  const port = typeof addr === 'object' && addr ? addr.port : server.config.server.port ?? 5173;
+  const port = typeof addr === 'object' && addr ? addr.port : server.config.server.port ?? 5179;
   if (hostHeader && isLocalHostHeader(hostHeader)) {
     return `http://${hostHeader}`;
   }

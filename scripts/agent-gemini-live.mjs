@@ -9,7 +9,7 @@
  *
  * Environment variables:
  *   GEMINI_API_KEY       Required. Your Gemini API key (never committed to source).
- *   AGENT_DRIVER_URL     Optional. Local Studio bridge URL (default: http://127.0.0.1:5173).
+ *   AGENT_DRIVER_URL     Optional. Local Studio bridge URL (default: http://127.0.0.1:5179).
  *   GEMINI_LIVE_MODEL    Optional. Bidi model name (default: models/gemini-2.5-flash-native-audio-latest).
  *   GEMINI_VOICE         Optional. Prebuilt voice name (default: Aoede).
  *   GEMINI_WS_BASE_URL   Optional. Custom WebSocket base URL for compatible proxies.
@@ -21,7 +21,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 
-const DEFAULT_BRIDGE_URL = 'http://127.0.0.1:5173';
+const DEFAULT_BRIDGE_URL = 'http://127.0.0.1:5179';
 const DEFAULT_LIVE_MODEL = 'models/gemini-2.5-flash-native-audio-latest';
 const DEFAULT_VOICE = 'Aoede';
 const DEFAULT_WS_BASE =
