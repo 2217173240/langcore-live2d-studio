@@ -6,6 +6,7 @@ import { CardGuide } from '../components/CardGuide';
 import { createPortal } from 'react-dom';
 import { Library, Maximize2, Minimize2, Pause, Play, RotateCcw, Save, Video, X } from 'lucide-react';
 import { Live2DWebGLRenderer, parseRigManifest } from 'banana-live2d-player';
+import { isRendererManifestActive } from '../stage/guestRuntime';
 import { DEFAULT_CHARACTER_ID, findCharacterPack } from '../characters/registry';
 import { useI18n } from '../i18n/translations';
 import {
@@ -180,6 +181,7 @@ export const SarCardStage = memo(function SarCardStage({
   const [playing, setPlaying] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [clean, setClean] = useState(false);
   const [ready, setReady] = useState(false);
+  const [actorInitRetry, setActorInitRetry] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const exportController = useRef<AbortController | null>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
@@ -377,10 +379,14 @@ export const SarCardStage = memo(function SarCardStage({
       renderer = createOffscreenActorRenderer(Live2DWebGLRenderer, actor, () => {
         const activeRenderer = renderer;
         if (!activeRenderer) return;
+        if (!layersRef.current) {
+          setActorInitRetry((n) => n + 1);
+          return;
+        }
         recovery.handleActorRestored((signal) => activeRenderer.loadRig(manifest, renderConfig, signal));
       });
       await renderer.loadRig(manifest, pack.render, initController.signal);
-      if (disposed) return;
+      if (disposed || !isRendererManifestActive(renderer, manifest)) return;
       layers = createSarLayers({
         renderer,
         actor,
@@ -482,7 +488,7 @@ export const SarCardStage = memo(function SarCardStage({
     };
     // copy only feeds the error text; the card must not reload on a language switch
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [frame, syncTime, cardCover, effectCover]);
+  }, [frame, syncTime, cardCover, effectCover, actorInitRetry]);
 
   // Face art: rebuild frame / background / character when the pictures or plate text change.
   const fd = face.data;

@@ -53,7 +53,7 @@ import {
   stepExpressionTarget,
 } from './hooks/renderLoopCore';
 import { useStudioRenderLoop } from './hooks/useStudioRenderLoop';
-import { inspectForegroundWebcamState } from './hooks/webcamRecovery';
+import { hasLiveVideoTrack, inspectForegroundWebcamState } from './hooks/webcamRecovery';
 import { useI18n } from './i18n/translations';
 
 const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -361,6 +361,10 @@ export function PetApp() {
     try {
       await start;
       if (webcamStartPromiseRef.current !== start || !trackerRef.current.isRunning()) return;
+      if (!hasLiveVideoTrack(video.srcObject)) {
+        handlePetCameraEnded();
+        return;
+      }
       setWebcamActive(true);
       trackingModeRef.current = 'webcam';
       setTrackingMode('webcam');
@@ -369,6 +373,7 @@ export function PetApp() {
         telemetry: { ...IDLE_TELEMETRY, active: true },
       });
     } catch (err) {
+      if (webcamStartPromiseRef.current !== start) return;
       const error = err instanceof Error ? err.message : t.toastCameraFailed;
       setWebcamActive(false);
       socketRef.current?.send({

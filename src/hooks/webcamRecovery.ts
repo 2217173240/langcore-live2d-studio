@@ -57,3 +57,40 @@ export function inspectForegroundWebcamState(input: {
   }
   return 'ok';
 }
+
+/**
+ * Returns true when an `attachVideo` failure should tear down the active webcam session.
+ * Ignores stale targets, intentional stops, and transient `play()` rejections on live tracks.
+ */
+export function shouldEscalateAttachError(input: {
+  matchesCurrentTarget: boolean;
+  running: boolean;
+  starting: boolean;
+  video: ForegroundVideoLike | null | undefined;
+}): boolean {
+  if (!input.matchesCurrentTarget || (!input.running && !input.starting)) {
+    return false;
+  }
+  return !hasLiveVideoTrack(input.video?.srcObject);
+}
+
+/**
+ * Evaluates liveness right before committing `webcamRunning = true`.
+ * If a PiP/layout toggle swapped the target `<video>` mid-startup before `attachVideo` ran,
+ * keeps the session alive when the originally started `<video>` still carries a live track.
+ */
+export function resolveStartupWebcamCommit<TVideo extends ForegroundVideoLike>(input: {
+  startedVideo: TVideo;
+  currentTarget: TVideo | null | undefined;
+}): { ok: boolean; attachedTarget: TVideo | null } {
+  if (input.currentTarget && hasLiveVideoTrack(input.currentTarget.srcObject)) {
+    return { ok: true, attachedTarget: input.currentTarget };
+  }
+  if (
+    input.currentTarget !== input.startedVideo &&
+    hasLiveVideoTrack(input.startedVideo.srcObject)
+  ) {
+    return { ok: true, attachedTarget: null };
+  }
+  return { ok: false, attachedTarget: null };
+}
