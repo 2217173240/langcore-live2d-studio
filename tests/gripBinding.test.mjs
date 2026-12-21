@@ -30,9 +30,9 @@ test('parseRigManifest accepts a declarative grip and rejects malformed ones', (
   const bounds = { x: 0, y: 0, w: 10, h: 50 };
   assert.throws(() => parse({ ...arm, bounds }, skirt), /outside "arm_R"/);
   assert.throws(() => parse(arm, { ...skirt, bounds }), /outside "skirt_pleated"/);
-  assert.throws(() => parse(arm, skirt, skirt), /one unbound target/);
-  assert.throws(() => parse(arm, { ...skirt, grip: { ...grip, part: 'body' } }, part('body')), /unbound target/);
-  assert.throws(() => parse(arm, { ...skirt, grip: { ...grip, part: 'arm_R' } }), /unbound target/);
+  assert.throws(() => parse(arm, skirt, skirt), /one unique target/);
+  assert.equal(parse(arm, { ...skirt, grip: { ...grip, part: 'body' } }, part('body')).parts.length, 3);
+  assert.throws(() => parse(arm, { ...skirt, grip: { ...grip, part: 'arm_R' } }), /Invalid grip cycle/);
   assert.deepEqual(parse(arm, skirt).parts[0].grip, grip);
   assert.equal(parse(part('arm_R'), skirt).parts[0].grip, undefined);
   assert.notEqual(parse(arm, skirt).contentHash, parse(part('arm_R'), skirt).contentHash);

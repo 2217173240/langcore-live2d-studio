@@ -582,15 +582,22 @@ export function PetApp() {
     [startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam, syncEffectivePetParts]
   );
 
-  const pendingCalibrationRef = useRef<{ calibrationId?: string } | null>(null);
-
   const calibratePet = useCallback((calibrationId?: string) => {
     if (!trackerRef.current.isRunning()) {
       trackerRef.current.calibrateNeutral();
       showPetToast(t.toastCalibrated);
       return;
     }
-    pendingCalibrationRef.current = { calibrationId };
+    trackerRef.current.calibrateOnNextPose((telemetry) => {
+      showPetToast(t.toastCalibrated);
+      if (calibrationId) {
+        socketRef.current?.send({
+          type: 'pet:telemetry',
+          telemetry,
+          calibrationId,
+        });
+      }
+    });
   }, [showPetToast, t.toastCalibrated]);
 
   // Connect to local Vite bridge WebSocket (role=pet)
@@ -947,29 +954,17 @@ export function PetApp() {
     const timer = window.setInterval(() => {
       if (!trackerRef.current.isRunning()) return;
       const { telemetry } = trackerRef.current.step(trackingConfigRef.current, { petEyeCompensation: true });
-      const pending = pendingCalibrationRef.current;
-      if (pending && telemetry.faceDetected) {
-        pendingCalibrationRef.current = null;
-        trackerRef.current.calibrateNeutral();
-        showPetToast(t.toastCalibrated);
-        socketRef.current?.send({
-          type: 'pet:telemetry',
-          telemetry,
-          ...(pending.calibrationId ? { calibrationId: pending.calibrationId } : {}),
-        });
-        return;
-      }
       socketRef.current?.send({ type: 'pet:telemetry', telemetry });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [rendering, showPetToast, t.toastCalibrated, webcamActive]);
+  }, [rendering, webcamActive]);
 
   // Chromium can still schedule frames if the tray hid the window before ready-to-show.
   useStudioRenderLoop({
     enabled: rendering,
     onSuspend: () => {
       agentDriverRef.current?.setFrameLoopSuspended(true);
-      (trackerRef.current as { discardCachedFrame?: () => void }).discardCachedFrame?.();
+      trackerRef.current.discardCachedFrame();
     },
     onResume: () => {
       agentDriverRef.current?.setFrameLoopSuspended(false);
@@ -1000,19 +995,6 @@ export function PetApp() {
           { petEyeCompensation: true }
         );
         if (tracked && tel.faceDetected) {
-          const pending = pendingCalibrationRef.current;
-          if (pending) {
-            pendingCalibrationRef.current = null;
-            trackerRef.current.calibrateNeutral();
-            showPetToast(t.toastCalibrated);
-            if (pending.calibrationId) {
-              socketRef.current?.send({
-                type: 'pet:telemetry',
-                telemetry: tel,
-                calibrationId: pending.calibrationId,
-              });
-            }
-          }
           allowAutoBlink = false;
           faceApplied = true;
           Object.assign(working, tracked);
