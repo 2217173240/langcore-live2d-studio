@@ -29,7 +29,7 @@ async function checkDocument(timeoutMs: number): Promise<BridgeAvailability | nu
     ]);
     if (!response) return null;
     const header = response.ok && response.headers.get('Server-Timing');
-    return advertised(header ? header.split(',').map(name => name.trim()) : []);
+    return advertised(header ? header.split(',').map(tok => tok.split(';', 1)[0].trim()) : []);
   } catch {
     return advertised([]);
   } finally {

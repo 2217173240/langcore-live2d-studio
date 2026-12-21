@@ -49,9 +49,7 @@ function resolveLocalPartSrc(rawSrc: string, localAssetUrls: ReadonlyMap<string,
   const trimmed = rawSrc.trim();
   if (
     trimmed.includes('..') ||
-    trimmed.includes('\\') ||
-    trimmed.includes(':') ||
-    /[\u0000-\u001f\u007f]/.test(trimmed)
+    /[\\:?#%\u0000-\u001f\u007f]/.test(trimmed)
   ) {
     throw new Error(`Unsafe local part path: "${rawSrc}"`);
   }

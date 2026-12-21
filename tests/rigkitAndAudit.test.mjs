@@ -491,16 +491,76 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
           opacity: 1,
         },
         {
+          id: 'prop_price_tag',
+          name: 'Price Tag',
+          nameZh: 'Price Tag',
+          group: 'accessory',
+          zIndex: 6,
+          pivot: [220, 80],
+          meshCols: 4,
+          meshRows: 4,
+          src: './parts/prop_price_tag.png',
+          bounds: { x: 210, y: 70, w: 16, h: 16 },
+          visible: true,
+          opacity: 1,
+        },
+        {
+          id: 'prop_handbag_explicit',
+          name: 'Handbag Explicit',
+          nameZh: 'Handbag Explicit',
+          group: 'accessory',
+          role: 'prop_float',
+          zIndex: 7,
+          pivot: [220, 100],
+          meshCols: 4,
+          meshRows: 4,
+          src: './parts/prop_handbag_explicit.png',
+          bounds: { x: 210, y: 90, w: 16, h: 16 },
+          visible: true,
+          opacity: 1,
+        },
+        {
+          id: 'prop_legacy_attach',
+          name: 'Legacy Attach',
+          nameZh: 'Legacy Attach',
+          group: 'accessory',
+          attach: 'head',
+          zIndex: 8,
+          pivot: [220, 120],
+          meshCols: 4,
+          meshRows: 4,
+          src: './parts/prop_legacy_attach.png',
+          bounds: { x: 210, y: 110, w: 16, h: 16 },
+          visible: true,
+          opacity: 1,
+        },
+        {
           id: 'cat_ear_L',
           name: 'Cat Ear L',
           nameZh: 'Cat Ear L',
           group: 'accessory',
-          zIndex: 6,
+          zIndex: 9,
           pivot: [170, 30],
           meshCols: 4,
           meshRows: 4,
           src: './parts/cat_ear_L.png',
           bounds: { x: 162, y: 22, w: 16, h: 16 },
+          visible: true,
+          opacity: 1,
+        },
+        {
+          id: 'cat_ear_R',
+          name: 'Cat Ear R',
+          nameZh: 'Cat Ear R',
+          group: 'accessory',
+          ledGlow: false,
+          glowOverlay: false,
+          zIndex: 10,
+          pivot: [90, 30],
+          meshCols: 4,
+          meshRows: 4,
+          src: './parts/cat_ear_R.png',
+          bounds: { x: 82, y: 22, w: 16, h: 16 },
           visible: true,
           opacity: 1,
         },
@@ -514,7 +574,11 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
       'eye_L_sclera.png': pinholeSclera,
       'mouth_teeth_upper.png': tinySolid,
       'prop_chat_bubble.png': tinySolid,
+      'prop_price_tag.png': tinySolid,
+      'prop_handbag_explicit.png': tinySolid,
+      'prop_legacy_attach.png': tinySolid,
       'cat_ear_L.png': tinySolid,
+      'cat_ear_R.png': tinySolid,
     });
 
     const result = auditRigDirectory(dir);
@@ -525,15 +589,41 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
     assert.ok(warnCodes.has('ALPHA_DUST'), 'expected ALPHA_DUST warning');
     assert.ok(warnCodes.has('SCLERA_PINHOLE'), 'expected SCLERA_PINHOLE warning');
     assert.ok(warnCodes.has('TEETH_UPPER_CLIPPED'), 'expected TEETH_UPPER_CLIPPED warning');
-    assert.ok(warnCodes.has('PROP_HAT_SUBSTRING'), 'expected PROP_HAT_SUBSTRING warning');
+    assert.ok(warnCodes.has('PROP_HAND_SUBSTRING'), 'expected PROP_HAND_SUBSTRING warning for prop_price_tag');
+    assert.ok(warnCodes.has('DEPRECATED_PART_ATTACH'), 'expected DEPRECATED_PART_ATTACH warning');
+    assert.ok(warnCodes.has('DEPRECATED_GLOW_OVERLAY'), 'expected DEPRECATED_GLOW_OVERLAY warning');
     assert.ok(warnCodes.has('EYE_FRAMING_OUT_OF_RANGE'), 'expected EYE_FRAMING_OUT_OF_RANGE warning');
+    assert.equal(
+      result.warnings.some((w) => w.partId === 'prop_chat_bubble'),
+      false,
+      'prop_chat_bubble must not falsely trigger a prop_head warning under banana-live2d-player 0.10.0'
+    );
+    assert.equal(
+      result.warnings.some((w) => w.partId === 'prop_handbag_explicit'),
+      false,
+      'explicit role: "prop_float" must suppress PROP_HAND_SUBSTRING warning'
+    );
+    const handWarn = result.warnings.find((w) => w.code === 'PROP_HAND_SUBSTRING');
+    assert.equal(handWarn.partId, 'prop_price_tag');
+    assert.match(handWarn.message, /"role"/);
+    assert.doesNotMatch(handWarn.message, /"attach"/);
 
     const pinhole = result.warnings.find((w) => w.code === 'SCLERA_PINHOLE');
     assert.equal(pinhole.details.pinholeCount, 9);
 
     assert.ok(
-      result.notes.some((n) => n.includes('cat_ear_L') && n.includes('glowOverlay')),
-      'expected cat_ear_L procedural glow note'
+      result.notes.some((n) => n.includes('cat_ear_L') && n.includes('ledGlow')),
+      'expected cat_ear_L ledGlow note'
+    );
+    assert.equal(
+      result.notes.some((n) => n.includes('glowOverlay')),
+      false,
+      'notes must reference ledGlow instead of removed glowOverlay'
+    );
+    assert.equal(
+      result.notes.some((n) => n.includes('cat_ear_R')),
+      false,
+      'explicit ledGlow: false must suppress the cat_ear_R note'
     );
 
     // CLI --json & --overlap-warn smoke test (CWD-independent path)

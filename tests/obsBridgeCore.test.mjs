@@ -188,10 +188,17 @@ test('isAuthorizedObsRequest honors HTTP/2 :authority fallback and rejects malfo
     { ':authority': 'example.org' },
     { ':authority': 'localhost:5173/path' },
     { ':authority': 'localhost:5173@evil.example' },
+    { ':authority': 'localhost:' },
+    { ':authority': 'localhost:abc' },
+    { ':authority': 'localhost:5173.evil.example' },
+    { ':authority': '127.0.0.1:notaport' },
+    { ':authority': '[::1]:' },
     { ':authority': ['localhost:5173', 'example.org'] },
     { host: 'localhost:5173', ':authority': 'example.org' },
     { host: 'example.org', ':authority': 'localhost:5173' },
     { host: ['localhost:5173', 'example.org'] },
+    { host: 'localhost:5173', origin: ['http://localhost:5173', 'https://evil.example'] },
+    { host: 'localhost:5173', origin: ['http://localhost:5173'] },
   ]) {
     assert.equal(isAuthorizedObsRequest(reqWith(headers), false), false);
   }
