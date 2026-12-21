@@ -483,6 +483,7 @@ export function PetApp() {
         rigDefaultsRef.current = defaults;
         rigOpacitiesRef.current = opacities;
         physicsRef.current.setChains(data.physics, data.physicsFps);
+        physicsRef.current.setHeadRange(data.headRange);
         physicsRef.current.setHairTuning(pack.render.hairPhysics);
         physicsRef.current.reset();
         if (rendererRef.current) {

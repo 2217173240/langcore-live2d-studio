@@ -22,11 +22,8 @@
     590.29,
     215.35
   ],
-  "expressionAxes": {
-    "openMouth": -8,
-    "closedMouth": -12
-  },
   "bust": false,
+  "hairHang": 0.85,
   "canvasWidth": 1152,
   "canvasHeight": 1536,
   "parts": [

@@ -1532,6 +1532,7 @@ export function App() {
 
         const { baseData, manifest: data } = loaded;
         physicsRef.current.setChains(data.physics, data.physicsFps);
+        physicsRef.current.setHeadRange(data.headRange);
         physicsRef.current.setHairTuning(pack.render.hairPhysics);
         const wearable = resolvedWearable ?? [];
         const initialParts: Record<string, { visible: boolean; opacity: number }> = {};

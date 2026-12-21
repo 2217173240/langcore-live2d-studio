@@ -175,7 +175,7 @@ const GOLDEN_CHARACTERS = [
     id: 'ai-gemini',
     capabilities: {
       ledGlow: false,
-      whaleTail: false,
+      whaleTail: true,
       headFins: false,
       catEars: false,
       starryEyes: true,
@@ -183,8 +183,10 @@ const GOLDEN_CHARACTERS = [
       head9Axis: false,
     },
     outfitAccessories: ['cat_tail', 'skirt_ribbons'],
-    expectedRoles: {},
-    nonTailPartIds: ['cat_tail'],
+    expectedRoles: {
+      cat_tail: Role.WHALE_TAIL,
+    },
+    nonTailPartIds: [],
   },
 ];
 
