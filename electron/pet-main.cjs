@@ -78,8 +78,8 @@ function getArgValue(prefix, fallback = '') {
   return match ? match.slice(prefix.length) : fallback;
 }
 
-const TARGET_URL = getArgValue('--url=', 'http://127.0.0.1:5173/?mode=pet');
-const ALLOWED_ORIGIN = getArgValue('--origin=', 'http://127.0.0.1:5173');
+const TARGET_URL = getArgValue('--url=', 'http://127.0.0.1:5179/?mode=pet');
+const ALLOWED_ORIGIN = getArgValue('--origin=', 'http://127.0.0.1:5179');
 const INITIAL_CHARACTER = getArgValue('--character=', 'langcore');
 const CAPTURE_PROTECTION_SUPPORTED =
   process.platform === 'win32' || process.platform === 'darwin';

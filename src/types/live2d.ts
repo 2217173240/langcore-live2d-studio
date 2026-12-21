@@ -20,13 +20,18 @@ export {
   type PartAngleFade,
   type PartDrape,
   type PartGrip,
+  type PartGripMode,
   type PartRect,
+  type PartZAnchor,
   type PhysicsConfig,
   type PhysicsExternalForce,
   type RenderOptions,
   type RigBustConfig,
   type RigCapabilities,
+  type RigHeadRangeConfig,
+  type RigJawMeshConfig,
   type RigManifest,
+  type RigMouthProfile,
   type VowelPreset,
 } from 'banana-live2d-player';
 

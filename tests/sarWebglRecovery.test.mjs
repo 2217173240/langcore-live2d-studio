@@ -499,81 +499,45 @@ test('display renderer releases the restored context when closed immediately aft
   assert.equal(mock.gl.isContextLost(), true);
 });
 
-test('offscreen actor helpers release WebGL2 on dispose and init failure for both player 0.10.0 and 0.11.0+', () => {
-  // 1. Disposing null renderer must not touch actor.getContext('webgl2').
-  let getContextCalls = 0;
-  const untouchedCanvas = createEventTargetCanvas(() => {
-    getContextCalls++;
-    return null;
-  });
-  disposeOffscreenActorRenderer(null, untouchedCanvas);
-  assert.equal(getContextCalls, 0);
+test('offscreen actor helpers delegate WebGL2 release to banana-live2d-player@0.11.0+ on dispose and init failure', () => {
+  // 1. Disposing null renderer is a safe no-op.
+  assert.doesNotThrow(() => disposeOffscreenActorRenderer(null));
 
-  // 2. Simulates banana-live2d-player@0.10.0 (ignores releaseContext / releaseContextOnInitFailure).
-  const legacyMock = createMockWebGLContext();
-  const legacyCanvas = createEventTargetCanvas((kind) => {
+  // 2. Passes releaseContextOnInitFailure + onContextRestored on init and { releaseContext: true } on dispose.
+  const modernMock = createMockWebGLContext();
+  const modernCanvas = createEventTargetCanvas((kind) => {
     assert.equal(kind, 'webgl2');
-    return legacyMock.gl;
+    return modernMock.gl;
   });
   let receivedInitOpts;
   let receivedDisposeOpts;
-  class LegacyPlayer {
+  class ModernPlayer {
     constructor(canvas, opts) {
       receivedInitOpts = opts;
-      canvas.getContext('webgl2');
-    }
-    dispose(opts) {
-      receivedDisposeOpts = opts;
-    }
-  }
-  const onRestored = () => {};
-  const legacyActor = createOffscreenActorRenderer(LegacyPlayer, legacyCanvas, onRestored);
-  assert.equal(receivedInitOpts.releaseContextOnInitFailure, true);
-  assert.equal(receivedInitOpts.onContextRestored, onRestored);
-
-  disposeOffscreenActorRenderer(legacyActor, legacyCanvas);
-  assert.deepEqual(receivedDisposeOpts, { releaseContext: true });
-  assert.equal(legacyMock.stats.loseContextCalls, 1, '0.10.0 fallback releases live WebGL2 context on dispose');
-  assert.equal(legacyMock.gl.isContextLost(), true);
-
-  // Second call is a no-op because the context is already lost.
-  disposeOffscreenActorRenderer(legacyActor, legacyCanvas);
-  assert.equal(legacyMock.stats.loseContextCalls, 1);
-
-  // 3. Constructor init failure on 0.10.0 releases the already-created WebGL2 context.
-  const failLegacyMock = createMockWebGLContext();
-  const failLegacyCanvas = createEventTargetCanvas(() => failLegacyMock.gl);
-  class FailingLegacyPlayer {
-    constructor(canvas) {
-      canvas.getContext('webgl2');
-      throw new Error('shader link failed');
-    }
-    dispose() {}
-  }
-  assert.throws(
-    () => createOffscreenActorRenderer(FailingLegacyPlayer, failLegacyCanvas, onRestored),
-    /shader link failed/
-  );
-  assert.equal(failLegacyMock.stats.loseContextCalls, 1);
-  assert.equal(failLegacyMock.gl.isContextLost(), true);
-
-  // 4. Simulates banana-live2d-player@0.11.0+ (#15): native release does not trigger double loseContext().
-  const modernMock = createMockWebGLContext();
-  const modernCanvas = createEventTargetCanvas(() => modernMock.gl);
-  class ModernPlayer {
-    constructor(canvas) {
       this.gl = canvas.getContext('webgl2');
     }
     dispose(opts) {
+      receivedDisposeOpts = opts;
       if (opts?.releaseContext && !this.gl.isContextLost()) {
         this.gl.getExtension('WEBGL_lose_context')?.loseContext();
       }
     }
   }
+  const onRestored = () => {};
   const modernActor = createOffscreenActorRenderer(ModernPlayer, modernCanvas, onRestored);
-  disposeOffscreenActorRenderer(modernActor, modernCanvas);
-  assert.equal(modernMock.stats.loseContextCalls, 1, 'must not double-call loseContext when player handles it');
+  assert.equal(receivedInitOpts.releaseContextOnInitFailure, true);
+  assert.equal(receivedInitOpts.onContextRestored, onRestored);
 
+  disposeOffscreenActorRenderer(modernActor);
+  assert.deepEqual(receivedDisposeOpts, { releaseContext: true });
+  assert.equal(modernMock.stats.loseContextCalls, 1);
+  assert.equal(modernMock.gl.isContextLost(), true);
+
+  // Repeated dispose must not double-release an already-lost context.
+  disposeOffscreenActorRenderer(modernActor);
+  assert.equal(modernMock.stats.loseContextCalls, 1);
+
+  // 3. Constructor init failure propagates while passing releaseContextOnInitFailure: true.
   const failModernMock = createMockWebGLContext();
   const failModernCanvas = createEventTargetCanvas(() => failModernMock.gl);
   class FailingModernPlayer {
@@ -590,7 +554,8 @@ test('offscreen actor helpers release WebGL2 on dispose and init failure for bot
     () => createOffscreenActorRenderer(FailingModernPlayer, failModernCanvas, onRestored),
     /shader link failed/
   );
-  assert.equal(failModernMock.stats.loseContextCalls, 1, 'must not double-call loseContext on init failure');
+  assert.equal(failModernMock.stats.loseContextCalls, 1);
+  assert.equal(failModernMock.gl.isContextLost(), true);
 });
 
 test('createSarContextRecovery forces static-character re-upload, deduplicates actor reloads, and aborts cleanly on dispose', async () => {
@@ -721,7 +686,7 @@ test('SarCardStage wires dual-canvas context recovery, error-path disposal, and 
   assert.match(stageSrc, /recovery\?\.markCharUploaded\(\)/);
   assert.match(stageSrc, /buildEffectCoverConfig\(DEFAULTS,\s*e\)/);
   // Both init failure (.catch) and unmount cleanup must release the offscreen actor WebGL2 context.
-  const releaseCalls = stageSrc.match(/disposeOffscreenActorRenderer\(renderer,\s*actor\)/g) ?? [];
+  const releaseCalls = stageSrc.match(/disposeOffscreenActorRenderer\(renderer\)/g) ?? [];
   assert.equal(releaseCalls.length, 2, 'both init failure catch and unmount cleanup must release actor WebGL2 context');
   assert.match(stageSrc, /actor\.width\s*=\s*0;\s*\n\s*actor\.height\s*=\s*0;/);
   assert.match(stageSrc, /canvas\.width\s*=\s*0;\s*\n\s*canvas\.height\s*=\s*0;/);

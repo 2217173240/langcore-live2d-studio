@@ -415,22 +415,46 @@ export function auditRigDirectory(rigDir, opts = {}) {
       });
     }
 
-    if (
-      partId.startsWith('prop_') &&
-      partId.includes('hat') &&
-      !/(?:^|_)hat(?:$|_)/.test(partId) &&
-      !part.attach
-    ) {
+    if (part.attach !== undefined) {
       warnings.push({
-        code: 'PROP_HAT_SUBSTRING',
+        code: 'DEPRECATED_PART_ATTACH',
         partId,
-        message: `Prop "${partId}" contains non-word-boundary "hat" substring (matches PROP_HEAD in banana-live2d-player's rigRoles.ts); rename or set explicit "attach"`,
+        message: `Part "${partId}" uses removed "attach" field (ignored by banana-live2d-player@0.10.0+); declare explicit "role" (e.g. "prop_head", "prop_hand", "prop_float") instead`,
       });
     }
 
-    if (partId.startsWith('cat_ear') && part.glowOverlay === undefined) {
+    if (part.glowOverlay !== undefined) {
+      warnings.push({
+        code: 'DEPRECATED_GLOW_OVERLAY',
+        partId,
+        message: `Part "${partId}" uses removed "glowOverlay" field (ignored by banana-live2d-player@0.10.0+); use boolean "ledGlow" instead`,
+      });
+    }
+
+    if (partId.startsWith('prop_') && !part.role && !part.roleAs) {
+      for (const keyword of ['rice', 'basin', 'hand']) {
+        if (
+          partId.includes(keyword) &&
+          !new RegExp(`(?:^|[_-])${keyword}(?:$|[_-])`).test(partId)
+        ) {
+          warnings.push({
+            code: 'PROP_HAND_SUBSTRING',
+            partId,
+            message: `Prop "${partId}" contains non-word-boundary "${keyword}" substring (matches "prop_hand" in banana-live2d-player's rigRoles.ts); rename or set explicit "role" (e.g. "prop_float" or "prop_head")`,
+          });
+          break;
+        }
+      }
+    }
+
+    const isCatEarRole =
+      part.role === 'cat_ear' ||
+      (!part.role &&
+        !part.roleAs &&
+        (partId.startsWith('cat_ear_L') || partId.startsWith('cat_ear_R')));
+    if (isCatEarRole && part.ledGlow === undefined) {
       notes.push(
-        `Part "${partId}" omits glowOverlay and will trigger procedural cat-ear LED glow unless glowOverlay: false or head_fin_* ID is used.`
+        `Part "${partId}" omits ledGlow; procedural cat-ear LED glow follows rig/preset ParamCatEarGlow unless ledGlow: true/false or role: "head_fin" (head_fin_*) is set.`
       );
     }
 

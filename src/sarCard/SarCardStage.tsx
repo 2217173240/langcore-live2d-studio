@@ -453,7 +453,7 @@ export const SarCardStage = memo(function SarCardStage({
       sar?.dispose();
       sar = null;
       layers = null;
-      disposeOffscreenActorRenderer(renderer, actor);
+      disposeOffscreenActorRenderer(renderer);
       renderer = null;
       if (disposed || initController.signal.aborted) return;
       console.error(e);
@@ -470,7 +470,7 @@ export const SarCardStage = memo(function SarCardStage({
       sar?.dispose();
       sar = null;
       layers = null;
-      disposeOffscreenActorRenderer(renderer, actor);
+      disposeOffscreenActorRenderer(renderer);
       renderer = null;
       canvas.width = 0;
       canvas.height = 0;

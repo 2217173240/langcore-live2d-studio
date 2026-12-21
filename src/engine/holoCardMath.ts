@@ -271,6 +271,17 @@ export function shouldRenderHoloLive2dInput(
 }
 
 /**
+ * Decides whether exporting an offline HoloCard HTML snapshot must trigger a synchronous
+ * Live2D render pass first so switching characters while flipped to an opaque back never
+ * captures a stale previous-character canvas.
+ */
+export function shouldRenderHoloLive2dForExport(
+  input: Pick<HoloCardRenderPlanInput, 'useLive2d' | 'usingFrozen'>
+): boolean {
+  return input.useLive2d && !input.usingFrozen;
+}
+
+/**
  * Decides whether HoloCard's HDR shader needs to redraw this frame.
  * Live (unfrozen) Live2D animates every visible frame; frozen Live2D snapshots
  * and imported static subjects redraw only on pose tilt/drag or dirty state.
