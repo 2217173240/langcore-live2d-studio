@@ -53,6 +53,7 @@ import {
   stepExpressionTarget,
 } from './hooks/renderLoopCore';
 import { useStudioRenderLoop } from './hooks/useStudioRenderLoop';
+import { hasLiveVideoTrack, inspectForegroundWebcamState } from './hooks/webcamRecovery';
 import { useI18n } from './i18n/translations';
 
 const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -305,6 +306,7 @@ export function PetApp() {
 
   const stopPetWebcam = useCallback(() => {
     webcamStartPromiseRef.current = null;
+    webcamActiveRef.current = false;
     trackerRef.current.stop();
     setWebcamActive(false);
     socketRef.current?.send({ type: 'pet:telemetry', telemetry: IDLE_TELEMETRY });
@@ -316,6 +318,7 @@ export function PetApp() {
       cameraInterruptedRef.current
     );
     webcamStartPromiseRef.current = null;
+    webcamActiveRef.current = false;
     trackerRef.current.stop();
     setWebcamActive(next.webcamActive);
     if (next.trackingMode !== trackingModeRef.current) {
@@ -330,6 +333,26 @@ export function PetApp() {
     showPetToast(next.error);
   }, [showPetToast]);
 
+  // Recover from streams killed or paused while the Pet window was hidden.
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      const video = videoRef.current;
+      const state = inspectForegroundWebcamState({
+        running: trackerRef.current.isRunning(),
+        starting: Boolean(webcamStartPromiseRef.current),
+        hidden: document.hidden,
+        video,
+      });
+      if (state === 'track-ended') {
+        handlePetCameraEnded();
+      } else if (state === 'resume-video' && video) {
+        Promise.resolve(video.play()).catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [handlePetCameraEnded]);
+
   const startPetWebcam = useCallback(async () => {
     const video = videoRef.current;
     if (!video || trackerRef.current.isRunning() || webcamStartPromiseRef.current) return;
@@ -338,6 +361,10 @@ export function PetApp() {
     try {
       await start;
       if (webcamStartPromiseRef.current !== start || !trackerRef.current.isRunning()) return;
+      if (!hasLiveVideoTrack(video.srcObject)) {
+        handlePetCameraEnded();
+        return;
+      }
       setWebcamActive(true);
       trackingModeRef.current = 'webcam';
       setTrackingMode('webcam');
@@ -346,8 +373,10 @@ export function PetApp() {
         telemetry: { ...IDLE_TELEMETRY, active: true },
       });
     } catch (err) {
+      if (webcamStartPromiseRef.current !== start) return;
       const error = err instanceof Error ? err.message : t.toastCameraFailed;
       setWebcamActive(false);
+      publishStatusRef.current({ webcamActive: false });
       socketRef.current?.send({
         type: 'pet:telemetry',
         telemetry: { ...IDLE_TELEMETRY, error },
@@ -377,6 +406,7 @@ export function PetApp() {
     } catch {
       if (audioStartPromiseRef.current === start) {
         setAudioActive(false);
+        publishStatusRef.current({ audioActive: false });
       }
     } finally {
       if (audioStartPromiseRef.current === start) {
@@ -823,6 +853,29 @@ export function PetApp() {
     window.addEventListener('blur', cancelActiveGestures);
     return () => window.removeEventListener('blur', cancelActiveGestures);
   }, [cancelActiveGestures]);
+
+  // Without native Ctrl polling, releasing Ctrl without moving the mouse sends no mousemove.
+  // Clear fallback Ctrl state on keyup/blur so a click-through-locked pet cannot stay interactive.
+  useEffect(() => {
+    const releaseCtrlLockFallback = () => {
+      if (hasNativeCtrlPollingRef.current) return;
+      if (!ctrlPressedRef.current && !ctrlUnlockReadyRef.current) return;
+      ctrlPressedRef.current = false;
+      if (ctrlUnlockReadyRef.current) setCtrlUnlockReady(false);
+      if (clickThroughLockedRef.current) {
+        setPassthrough(true, false);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Control') releaseCtrlLockFallback();
+    };
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', releaseCtrlLockFallback);
+    return () => {
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', releaseCtrlLockFallback);
+    };
+  }, [setPassthrough]);
 
   // Electron IPC listeners (global cursor tick + tray/main actions)
   useEffect(() => {

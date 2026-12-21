@@ -5,14 +5,15 @@ export class ByteWriter {
   length = 0;
 
   constructor(initialCapacity = 1 << 16) {
-    this.buf = new Uint8Array(initialCapacity);
+    const capacity = Number.isFinite(initialCapacity) ? Math.max(1, Math.floor(initialCapacity)) : 1 << 16;
+    this.buf = new Uint8Array(capacity);
     this.view = new DataView(this.buf.buffer);
   }
 
   private ensure(extra: number): void {
     const need = this.length + extra;
     if (need <= this.buf.length) return;
-    let cap = this.buf.length * 2;
+    let cap = Math.max(1, this.buf.length * 2);
     while (cap < need) cap *= 2;
     const next = new Uint8Array(cap);
     next.set(this.buf.subarray(0, this.length));
@@ -61,6 +62,9 @@ export class ByteWriter {
   }
 
   zeros(n: number): void {
+    if (!Number.isInteger(n) || n < 0) {
+      throw new RangeError(`ByteWriter.zeros requires a non-negative integer, got ${n}`);
+    }
     this.ensure(n);
     this.buf.fill(0, this.length, this.length + n);
     this.length += n;

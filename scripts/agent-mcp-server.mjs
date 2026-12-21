@@ -9,9 +9,11 @@
  *   AGENT_DRIVER_URL  Base URL of the running Vite dev server (default: http://127.0.0.1:5179)
  */
 
-import readline from 'node:readline';
+import { Buffer } from 'node:buffer';
 
 const BASE_URL = (process.env.AGENT_DRIVER_URL || 'http://127.0.0.1:5179').replace(/\/+$/, '');
+const BRIDGE_TIMEOUT_MS = 15_000;
+const MAX_STDIN_LINE_BYTES = 10 * 1024 * 1024;
 const SERVER_INFO = {
   name: 'langcore-live2d-agent-driver',
   version: '1.0.0',
@@ -144,12 +146,18 @@ function writeResponse(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
 }
 
-async function callBridge(method, pathname, body) {
-  const res = await fetch(`${BASE_URL}${pathname}`, {
+let bridgeMutationChain = Promise.resolve();
+
+async function fetchBridge(method, pathname, body) {
+  const init = {
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  };
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    init.signal = AbortSignal.timeout(BRIDGE_TIMEOUT_MS);
+  }
+  const res = await fetch(`${BASE_URL}${pathname}`, init);
   const text = await res.text();
   let parsed;
   try {
@@ -158,6 +166,15 @@ async function callBridge(method, pathname, body) {
     parsed = { raw: text };
   }
   return { ok: res.ok, status: res.status, data: parsed };
+}
+
+function callBridge(method, pathname, body) {
+  if (method === 'GET' || method === 'HEAD') {
+    return fetchBridge(method, pathname, body);
+  }
+  const task = bridgeMutationChain.then(() => fetchBridge(method, pathname, body));
+  bridgeMutationChain = task.catch(() => undefined);
+  return task;
 }
 
 async function executeTool(name, args) {
@@ -265,12 +282,7 @@ async function handleRequest(msg) {
   });
 }
 
-const rl = readline.createInterface({
-  input: process.stdin,
-  crlfDelay: Infinity,
-});
-
-rl.on('line', (line) => {
+function processLine(line) {
   const trimmed = line.trim();
   if (!trimmed) return;
   let parsed;
@@ -285,4 +297,60 @@ rl.on('line', (line) => {
     return;
   }
   void handleRequest(parsed);
+}
+
+let lineChunks = [];
+let lineBytes = 0;
+let droppingOversizedLine = false;
+
+function handleStdinChunk(chunk) {
+  let offset = 0;
+  while (offset < chunk.length) {
+    const nl = chunk.indexOf(0x0a, offset);
+    if (nl === -1) {
+      if (!droppingOversizedLine) {
+        const part = chunk.subarray(offset);
+        if (lineBytes + part.length > MAX_STDIN_LINE_BYTES) {
+          lineChunks = [];
+          lineBytes = 0;
+          droppingOversizedLine = true;
+          writeResponse({
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32600, message: `Request line exceeds ${MAX_STDIN_LINE_BYTES} bytes` },
+          });
+        } else {
+          lineChunks.push(part);
+          lineBytes += part.length;
+        }
+      }
+      break;
+    }
+
+    const part = chunk.subarray(offset, nl);
+    offset = nl + 1;
+    if (droppingOversizedLine) {
+      droppingOversizedLine = false;
+      continue;
+    }
+    if (lineBytes + part.length > MAX_STDIN_LINE_BYTES) {
+      lineChunks = [];
+      lineBytes = 0;
+      writeResponse({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: `Request line exceeds ${MAX_STDIN_LINE_BYTES} bytes` },
+      });
+      continue;
+    }
+    lineChunks.push(part);
+    const full = Buffer.concat(lineChunks, lineBytes + part.length).toString('utf8');
+    lineChunks = [];
+    lineBytes = 0;
+    processLine(full);
+  }
+}
+
+process.stdin.on('data', (chunk) => {
+  handleStdinChunk(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8'));
 });

@@ -44,6 +44,8 @@ export interface LoadLocalAvatarsOptions {
 
 const INDEX_FILE = 'index.json';
 const MAX_LOCAL_AVATAR_FOLDERS = 32;
+const MAX_LOCAL_JSON_BYTES = 2 * 1024 * 1024;
+const MAX_LOCAL_IMAGE_BYTES = 20 * 1024 * 1024;
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
 const TEXTURE_RE = /\.(?:png|webp)$/i;
 const AVATAR_FILES = new Set(['avatar.png', 'avatar.webp']);
@@ -130,7 +132,19 @@ async function fetchBytes(
     // Static hosts answer missing paths with the SPA's index.html and a 200 status.
     if (!res.ok || type.includes('text/html')) throw new AbsentFile(`missing ${url}`);
     if (kind === 'json' && !type.includes('json')) throw new Error(`${url} is not served as JSON`);
+    const maxBytes = kind === 'json' ? MAX_LOCAL_JSON_BYTES : MAX_LOCAL_IMAGE_BYTES;
+    const rawLen = res.headers.get('content-length');
+    if (rawLen !== null) {
+      const declared = Number(rawLen);
+      if (Number.isFinite(declared) && declared > maxBytes) {
+        void res.body?.cancel?.().catch(() => undefined);
+        throw new Error(`${url} exceeds maximum allowed size (${maxBytes} bytes)`);
+      }
+    }
     const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength > maxBytes) {
+      throw new Error(`${url} exceeds maximum allowed size (${maxBytes} bytes)`);
+    }
     if (signal?.aborted) throw new AbortedFetch();
     return bytes;
   } catch (err) {
@@ -255,7 +269,7 @@ export async function loadLocalAvatarPacks(opts: LoadLocalAvatarsOptions): Promi
 
   const failures: LocalAvatarFailure[] = [...index.failures];
   const packs: CharacterPack[] = [];
-  const usedIds = new Set(opts.reservedIds);
+  const usedIds = new Set(Array.from(opts.reservedIds, (id) => id.trim().toLowerCase()));
   for (const folder of index.folders) {
     if (opts.signal?.aborted) break;
     try {

@@ -17,11 +17,12 @@ class MockWs extends EventEmitter {
   }
 }
 
-function createMockReq(method, url, body, host = 'localhost:5173') {
+function createMockReq(method, url, body, host = 'localhost:5173', extra = {}) {
   const req = new EventEmitter();
   req.method = method;
   req.url = url;
-  req.headers = { host };
+  req.headers = { host, ...(extra.headers ?? {}) };
+  req.socket = extra.socket ?? { remoteAddress: '127.0.0.1' };
   process.nextTick(() => {
     if (body !== undefined) {
       req.emit('data', Buffer.from(JSON.stringify(body)));

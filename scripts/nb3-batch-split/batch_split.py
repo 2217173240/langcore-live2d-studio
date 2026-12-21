@@ -17,7 +17,7 @@ this Studio's part IDs (_R = character's right = viewer's left).
 Environment: GEMINI_API_KEY (required on cache miss), NB3_MODEL (default gemini-nano-banana-3).
 Prompts live in prompts/<pass>.txt next to this script; edit them there.
 """
-import argparse, base64, hashlib, io, json, os, pathlib, re, shlex, sys, threading, time, traceback, unicodedata, urllib.error, urllib.request
+import argparse, base64, hashlib, io, json, math, os, pathlib, re, shlex, sys, threading, time, traceback, unicodedata, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 try:
@@ -405,6 +405,8 @@ def bg_color(img):
 
 
 def pick_aspect(w, h):
+    if not (math.isfinite(w) and math.isfinite(h) and w > 0 and h > 0):
+        raise ValueError(f"Invalid dimensions for pick_aspect: w={w!r}, h={h!r}")
     r = w / h
     return min(ASPECTS, key=lambda k: abs(ASPECTS[k] - r))
 
@@ -461,7 +463,13 @@ def extract_native_part(
     else:
         bx0, by0, bw, bh = box
     lw, lh = layer.size
-    if lw <= 0 or lh <= 0 or bw <= 0 or bh <= 0:
+    if (
+        lw <= 0
+        or lh <= 0
+        or not (math.isfinite(bx0) and math.isfinite(by0) and math.isfinite(bw) and math.isfinite(bh))
+        or bw <= 0
+        or bh <= 0
+    ):
         return None, None
     arr = np.asarray(layer.convert("RGBA")).copy()
     if src_x_clip is not None:
@@ -475,6 +483,17 @@ def extract_native_part(
     # Clip to source image frame [0..W, 0..H] so padded margins never leak into bounds
     W, H = src_size
     CW, CH = canvas_size
+    if not (
+        math.isfinite(W)
+        and math.isfinite(H)
+        and W > 0
+        and H > 0
+        and math.isfinite(CW)
+        and math.isfinite(CH)
+        and CW > 0
+        and CH > 0
+    ):
+        return None, None
     vx0 = max(0, int(np.floor((0 - bx0) * lw / bw)))
     vy0 = max(0, int(np.floor((0 - by0) * lh / bh)))
     vx1 = min(lw, int(np.ceil((W - bx0) * lw / bw)))
@@ -774,6 +793,19 @@ def _find_manifest_entry(parts, part_id):
 def _square_box_for_part(logical_box, src_size, canvas_size, margin=1.4):
     W, H = src_size
     CW, CH = canvas_size
+    if not (
+        math.isfinite(W)
+        and math.isfinite(H)
+        and W > 0
+        and H > 0
+        and math.isfinite(CW)
+        and math.isfinite(CH)
+        and CW > 0
+        and CH > 0
+    ):
+        raise ValueError(
+            f"Invalid dimensions for _square_box_for_part: src_size={src_size!r}, canvas_size={canvas_size!r}"
+        )
     bx, by, bw, bh = logical_box
     sx, sy, sw, sh = bx * (W / CW), by * (H / CH), bw * (W / CW), bh * (H / CH)
     side = min(max(1.0, max(sw, sh) * margin, min(W, H) * 0.15), max(max(sw, sh) * 1.05, max(W, H) * 1.1))
@@ -1030,6 +1062,8 @@ def _parse_box(raw):
         x, y, w, h = (float(p) for p in parts)
     except ValueError:
         raise argparse.ArgumentTypeError(f"--box values must be numbers (got {raw!r})")
+    if not all(math.isfinite(v) for v in (x, y, w, h)):
+        raise argparse.ArgumentTypeError("--box values must be finite numbers")
     if w <= 0 or h <= 0:
         raise argparse.ArgumentTypeError("--box width and height must be > 0")
     return (x, y, w, h)

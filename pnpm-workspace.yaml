@@ -4,4 +4,4 @@ allowBuilds:
   koffi: true
   workerd: true
 minimumReleaseAgeExclude:
-  - banana-live2d-player@0.13.0
+  - banana-live2d-player@0.15.1

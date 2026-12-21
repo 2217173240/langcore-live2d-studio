@@ -152,6 +152,21 @@ export function wornFromLibraryItem(item: AccessoryItem): WornAccessory {
   };
 }
 
+/** Generates a random 16-hex-char accessory key matching `KEY_PATTERN`. */
+export function generateLocalAccessoryKey(): string {
+  const cryptoApi = globalThis.crypto;
+  if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') {
+    const bytes = new Uint8Array(8);
+    cryptoApi.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  let out = '';
+  for (let i = 0; i < 16; i++) {
+    out += Math.floor(Math.random() * 16).toString(16);
+  }
+  return out;
+}
+
 /** Adds (or replaces) one accessory; returns null when the wearable limit is reached. */
 export function wearAccessory(worn: readonly WornAccessory[], next: WornAccessory): WornAccessory[] | null {
   const without = worn.filter((w) => w.key !== next.key);

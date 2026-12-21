@@ -381,7 +381,10 @@ async function fetchJsonWithFallback(
       if (cacheMode) init.cache = cacheMode;
       if (signal) init.signal = signal;
       const res = await fetchImpl(urls[i], init);
-      if (!res.ok) continue;
+      if (!res.ok) {
+        void res.body?.cancel?.().catch(() => undefined);
+        continue;
+      }
       const json = (await res.json()) as unknown;
       return { json, baseIndex: i };
     } catch {
@@ -395,16 +398,24 @@ async function fetchJsonWithFallback(
 async function fetchTextWithFallback(
   urls: readonly string[],
   fetchImpl: typeof fetch,
+  signal?: AbortSignal,
   cacheMode?: RequestCache
 ): Promise<string | null> {
   for (const url of urls) {
+    if (signal?.aborted) return null;
     try {
-      const init: RequestInit | undefined = cacheMode ? { cache: cacheMode } : undefined;
+      const init: RequestInit = {};
+      if (cacheMode) init.cache = cacheMode;
+      if (signal) init.signal = signal;
       const res = await fetchImpl(url, init);
-      if (!res.ok) continue;
+      if (!res.ok) {
+        void res.body?.cancel?.().catch(() => undefined);
+        continue;
+      }
       const text = await res.text();
       if (text.length <= PACKAGE_LIMITS.maxSandboxCodeBytes) return text;
     } catch {
+      if (signal?.aborted) return null;
       // Try next CDN
     }
   }
@@ -447,8 +458,10 @@ function extractSameRepoCommitSha(
 /** Fetches the source code for a sandbox plugin safely (enforcing size cap and host allowlist). */
 export async function fetchSandboxPluginSource(
   plugin: LoadedSandboxPlugin,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal
 ): Promise<string> {
+  throwIfAborted(signal);
   const repo = parseGitHubRepoSpec(plugin.repoSpec);
   if (!repo) throw new Error('Invalid plugin repo spec');
   const pinnedSha = extractSameRepoCommitSha(plugin.entryUrl, repo, plugin.entryPath);
@@ -463,7 +476,8 @@ export async function fetchSandboxPluginSource(
     isAllowedGitHubCdnUrl(u, ['.html', '.htm', '.js', '.mjs'])
   );
   const cacheMode: RequestCache | undefined = isPinnedGitRef(fetchRepo.ref) ? undefined : 'no-cache';
-  const source = await fetchTextWithFallback(urls, fetchImpl, cacheMode);
+  const source = await fetchTextWithFallback(urls, fetchImpl, signal, cacheMode);
+  throwIfAborted(signal);
   if (source === null) {
     throw new Error(`Failed to fetch sandbox plugin source (${plugin.entryPath})`);
   }
@@ -519,6 +533,7 @@ export async function fetchGitHubPackage(
 
     // Parse characters[]
     const characters: CharacterPack[] = [];
+    const seenCharIds = new Set<string>();
     if (Array.isArray(obj.characters)) {
       let order = 100;
       for (const entry of obj.characters) {
@@ -545,6 +560,8 @@ export async function fetchGitHubPackage(
             fallbackAssetBaseUrl: packOrigin.fallback,
             order: order++,
           });
+          if (seenCharIds.has(charPack.id)) continue;
+          seenCharIds.add(charPack.id);
           characters.push(charPack);
         } catch {
           // Skip malformed character entry rather than failing the whole repo

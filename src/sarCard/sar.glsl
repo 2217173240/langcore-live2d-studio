@@ -447,7 +447,8 @@ void main() {
         if (edgeAlpha > 0.005) {
           vec2 nXY = sign(edgeHitXY) * smoothstep(vec2(cw * 0.42, ch * 0.42), vec2(cw * 0.5, ch * 0.5), abs(edgeHitXY));
           vec3 nEdge = normalize(vec3(nXY, 0.25 + 0.35 * (1.0 - edgeHitS)));
-          vec3 hLocEdge = normalize(lightLoc - vec3(0.0, 0.0, -1.0));
+          vec3 edgeHalfRaw = lightLoc - vec3(0.0, 0.0, -1.0);
+          vec3 hLocEdge = dot(edgeHalfRaw, edgeHalfRaw) > 1e-8 ? normalize(edgeHalfRaw) : vec3(0.0, 0.0, 1.0);
           float ndotlE = clamp(dot(nEdge, lightLoc), 0.0, 1.0);
           float ndothE = clamp(dot(nEdge, hLocEdge), 0.0, 1.0);
           float grain = 0.88 + 0.12 * sin((edgeHitXY.x + edgeHitXY.y) * 0.55 + edgeHitS * 14.0);

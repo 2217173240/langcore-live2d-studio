@@ -1,4 +1,4 @@
-import { ByteWriter } from './binary';
+import { ByteWriter } from './binary.ts';
 
 /** One raster layer: straight (non-premultiplied) RGBA, placed at (left, top) on the document. */
 export interface PsdLayer {
@@ -57,6 +57,24 @@ function packBitsRow(src: Uint8Array, start: number, stride: number, count: numb
   return out.length - before;
 }
 
+const MAX_PSD_DIMENSION = 30000;
+const MAX_PSD_LAYERS = 32767;
+const MAX_U16 = 0xffff;
+const MAX_U32 = 0xffffffff;
+
+function validatePsdDimension(value: number, label: string): void {
+  if (!Number.isInteger(value) || value < 0 || value > MAX_PSD_DIMENSION) {
+    throw new RangeError(`${label} must be an integer between 0 and ${MAX_PSD_DIMENSION} px, got ${value}`);
+  }
+}
+
+function patchU32Checked(w: ByteWriter, offset: number, value: number, label: string): void {
+  if (!Number.isInteger(value) || value < 0 || value > MAX_U32) {
+    throw new RangeError(`${label} exceeds u32 limit (${value})`);
+  }
+  w.patchU32(offset, value);
+}
+
 /**
  * Write one channel plane as: [row byte counts][rows]. Returns the total bytes written.
  * `channelOffset` picks R/G/B/A out of the interleaved RGBA buffer.
@@ -73,6 +91,9 @@ function writeRleChannel(
   out.zeros(height * 2);
   for (let y = 0; y < height; y++) {
     const n = packBitsRow(rgba, y * width * 4 + channelOffset, 4, width, out);
+    if (n > MAX_U16) {
+      throw new RangeError(`PSD PackBits row exceeds u16 limit (${n} bytes)`);
+    }
     out.patchU16(countsAt + y * 2, n);
   }
   return out.length - before;
@@ -87,7 +108,28 @@ function asU8(data: Uint8Array | Uint8ClampedArray): Uint8Array {
  * Krita and Live2D Cubism Editor all read. No groups, masks or effects: one raster layer per part.
  */
 export function writePsd(doc: PsdDocument): Uint8Array {
-  if (doc.width > 30000 || doc.height > 30000) throw new Error('PSD canvas is limited to 30000 px');
+  validatePsdDimension(doc.width, 'PSD canvas width');
+  validatePsdDimension(doc.height, 'PSD canvas height');
+  const expectedCompositeBytes = doc.width * doc.height * 4;
+  if (doc.composite.length < expectedCompositeBytes) {
+    throw new RangeError(
+      `PSD composite buffer too small: expected at least ${expectedCompositeBytes} bytes, got ${doc.composite.length}`
+    );
+  }
+  if (doc.layers.length > MAX_PSD_LAYERS) {
+    throw new RangeError(`PSD layer count is limited to ${MAX_PSD_LAYERS}, got ${doc.layers.length}`);
+  }
+  for (let i = 0; i < doc.layers.length; i++) {
+    const layer = doc.layers[i];
+    validatePsdDimension(layer.width, `PSD layer[${i}] width`);
+    validatePsdDimension(layer.height, `PSD layer[${i}] height`);
+    const expectedLayerBytes = layer.width * layer.height * 4;
+    if (layer.rgba.length < expectedLayerBytes) {
+      throw new RangeError(
+        `PSD layer[${i}] RGBA buffer too small: expected at least ${expectedLayerBytes} bytes, got ${layer.rgba.length}`
+      );
+    }
+  }
   const w = new ByteWriter(1 << 22);
 
   // File header
@@ -132,7 +174,8 @@ export function writePsd(doc: PsdDocument): Uint8Array {
     channelLenAt.push(lens);
     w.ascii('8BIM');
     w.ascii('norm');
-    w.u8(Math.round(Math.max(0, Math.min(1, layer.opacity)) * 255));
+    const opacity = Number.isFinite(layer.opacity) ? Math.max(0, Math.min(1, layer.opacity)) : 1;
+    w.u8(Math.round(opacity * 255));
     w.u8(0); // clipping: base
     w.u8(layer.visible ? 0 : 2);
     w.u8(0);
@@ -148,12 +191,16 @@ export function writePsd(doc: PsdDocument): Uint8Array {
     w.ascii(asciiName);
     w.zeros((4 - ((1 + asciiName.length) % 4)) % 4);
     // Unicode layer name
+    const luniLen = 4 + layer.name.length * 2;
+    if (luniLen > MAX_U32) {
+      throw new RangeError(`PSD Unicode layer name exceeds u32 limit (${luniLen} bytes)`);
+    }
     w.ascii('8BIM');
     w.ascii('luni');
-    w.u32(4 + layer.name.length * 2);
+    w.u32(luniLen);
     w.u32(layer.name.length);
     for (let i = 0; i < layer.name.length; i++) w.u16(layer.name.charCodeAt(i));
-    w.patchU32(extraLenAt, w.length - extraStart);
+    patchU32Checked(w, extraLenAt, w.length - extraStart, 'PSD layer extra length');
   }
 
   // Channel image data, same order as the records
@@ -163,14 +210,14 @@ export function writePsd(doc: PsdDocument): Uint8Array {
       const start = w.length;
       w.u16(1); // RLE
       writeRleChannel(rgba, layer.width, layer.height, offset, w);
-      w.patchU32(channelLenAt[li][ci], w.length - start);
+      patchU32Checked(w, channelLenAt[li][ci], w.length - start, 'PSD channel data length');
     });
   });
 
   if ((w.length - layerInfoStart) % 2 === 1) w.u8(0);
-  w.patchU32(layerInfoLenAt, w.length - layerInfoStart);
+  patchU32Checked(w, layerInfoLenAt, w.length - layerInfoStart, 'PSD layer info length');
   w.u32(0); // global layer mask info
-  w.patchU32(sectionLenAt, w.length - sectionLenAt - 4);
+  patchU32Checked(w, sectionLenAt, w.length - sectionLenAt - 4, 'PSD layer section length');
 
   // Merged image: all row counts first (R, G, B, A), then all rows.
   w.u16(1);
@@ -180,6 +227,9 @@ export function writePsd(doc: PsdDocument): Uint8Array {
   for (let c = 0; c < 4; c++) {
     for (let y = 0; y < doc.height; y++) {
       const n = packBitsRow(composite, y * doc.width * 4 + c, 4, doc.width, w);
+      if (n > MAX_U16) {
+        throw new RangeError(`PSD merged PackBits row exceeds u16 limit (${n} bytes)`);
+      }
       w.patchU16(countsAt + (c * doc.height + y) * 2, n);
     }
   }

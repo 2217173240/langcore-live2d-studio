@@ -147,9 +147,11 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
     const [styleOpen, setStyleOpen] = useState(false);
     const [exporting, setExporting] = useState(false);
+    const exportingRef = useRef(false);
     const [renderError, setRenderError] = useState(false);
     const [retry, setRetry] = useState(0);
     const importId = useRef(0);
+    const mountedRef = useRef(true);
     const [dragOverStage, setDragOverStage] = useState(false);
     const [cardWidthPx, setCardWidthPx] = useState<number>(isMobile ? 270 : 360);
     const [importedBundle, setImportedBundle] = useState<ImportedHoloCardBundle | null>(null);
@@ -317,7 +319,9 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
     // Dispose imported object URLs on unmount
     useEffect(() => {
+      mountedRef.current = true;
       return () => {
+        mountedRef.current = false;
         ++importId.current;
         importedBundleRef.current?.dispose();
       };
@@ -359,7 +363,12 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
         renderDirtyRef.current = true;
       };
       try {
-        renderer = new HoloCardWebGLRenderer(canvas, cardAspectRef.current, uploadCardTextures);
+        renderer = new HoloCardWebGLRenderer(
+          canvas,
+          cardAspectRef.current,
+          uploadCardTextures,
+          () => setRenderError(true)
+        );
         rendererRef.current = renderer;
         uploadCardTextures();
       } catch {
@@ -821,11 +830,11 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
     const handleImportFiles = useCallback(
       async (fileList: FileList | null) => {
-        if (!fileList || fileList.length === 0) return;
+        if (exportingRef.current || !fileList || fileList.length === 0) return;
         const id = ++importId.current;
         try {
           const bundle = await importHoloCardFiles(Array.from(fileList));
-          if (id !== importId.current) {
+          if (exportingRef.current || id !== importId.current) {
             bundle.dispose();
             return;
           }
@@ -871,25 +880,40 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
             : null;
       if (!charSource) throw new Error('Card not ready');
 
+      // Snapshot DOM/bundle references before the lazy import so concurrent bundle switches cannot mix assets.
+      const exportBundleName = useImported ? importedBundle?.name : undefined;
+      const exportStructure = useImported ? importedBundle?.structure ?? null : null;
+      let backSnapshot: HTMLCanvasElement | null = null;
+      if (importedBundle?.backDataUrl) {
+        const backEl = backRef.current?.querySelector('img');
+        if (backEl && backEl.naturalWidth > 0 && backEl.naturalHeight > 0) {
+          const snap = document.createElement('canvas');
+          snap.width = backEl.naturalWidth;
+          snap.height = backEl.naturalHeight;
+          const sctx = snap.getContext('2d');
+          if (sctx) {
+            sctx.drawImage(backEl, 0, 0);
+            backSnapshot = snap;
+          }
+        }
+      }
+
       // Lazy-load the standalone offline HTML generator only when the user exports.
       const { buildStandaloneHoloCardHtml, captureCroppedCardLayerDataUrl } = await import(
         '../engine/holoCardExport'
       );
+      if (!mountedRef.current) return;
 
       const characterDataUrl = captureCroppedCardLayerDataUrl(charSource, cardAspect, 920);
       const backgroundDataUrl = captureCroppedCardLayerDataUrl(activeBgCanvas, cardAspect, 920);
       const uiDataUrl = captureCroppedCardLayerDataUrl(activeUiCanvas, cardAspect, 920);
-      const structureDataUrl =
-        useImported && importedBundle?.structure
-          ? captureCroppedCardLayerDataUrl(importedBundle.structure, cardAspect, 920)
-          : null;
+      const structureDataUrl = exportStructure
+        ? captureCroppedCardLayerDataUrl(exportStructure, cardAspect, 920)
+        : null;
 
       let backDataUrl = defaultBackUrl;
-      if (importedBundle?.backDataUrl) {
-        const backEl = backRef.current?.querySelector('img');
-        if (backEl && backEl.naturalWidth > 0) {
-          backDataUrl = captureCroppedCardLayerDataUrl(backEl, cardAspect, 700);
-        }
+      if (backSnapshot) {
+        backDataUrl = captureCroppedCardLayerDataUrl(backSnapshot, cardAspect, 700);
       }
 
       const html = buildStandaloneHoloCardHtml({
@@ -901,7 +925,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
           gyroHttps: t.toastGyroHttpsRequired, hint: t.holoOfflineHint, immersive: t.holoImmersive,
           exitImmersive: t.holoExitImmersive, renderFailed: t.holoRenderFailed, back: t.holoCardBackAlt,
         },
-        name: useImported && importedBundle?.name ? importedBundle.name : activeSubjectName,
+        name: exportBundleName || activeSubjectName,
         aspect: cardAspect,
         displayMode: settings.displayMode,
         depth: settings.depth,
@@ -916,6 +940,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
         structureDataUrl,
       });
 
+      if (!mountedRef.current) return;
       const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -950,14 +975,16 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     ]);
 
     const exportCard = async () => {
-      if (exporting || characterLoading || renderError) return;
+      if (exportingRef.current || exporting || characterLoading || renderError) return;
+      exportingRef.current = true;
       setExporting(true);
       try {
         await handleExportOfflineHtml();
       } catch {
-        onToast(t.holoExportFailed);
+        if (mountedRef.current) onToast(t.holoExportFailed);
       } finally {
-        setExporting(false);
+        exportingRef.current = false;
+        if (mountedRef.current) setExporting(false);
       }
     };
 

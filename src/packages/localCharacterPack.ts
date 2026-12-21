@@ -56,18 +56,21 @@ function resolveLocalPartSrc(rawSrc: string, localAssetUrls: ReadonlyMap<string,
   if (trimmed.startsWith('/')) {
     throw new Error(`Absolute path not allowed in local rig: "${rawSrc}"`);
   }
-  const direct = localAssetUrls.get(trimmed);
-  if (direct) return direct;
-  let rel = trimmed.replace(/^(?:\.\/)+/, '');
+  const stripped = trimmed.replace(/^(?:\.\/)+/, '');
+  let rel = stripped;
   if (rel.startsWith('/')) {
     throw new Error(`Absolute path not allowed in local rig: "${rawSrc}"`);
   }
-  const partsIdx = rel.indexOf('/parts/');
+  const partsIdx = rel.lastIndexOf('/parts/');
   if (partsIdx >= 0) {
     rel = rel.slice(partsIdx + 1);
   }
   if (!LOCAL_SAFE_PART_PATH_RE.test(rel)) {
     throw new Error(`Invalid local part asset path: "${rawSrc}"`);
+  }
+  if (LOCAL_SAFE_PART_PATH_RE.test(stripped)) {
+    const direct = localAssetUrls.get(trimmed);
+    if (direct) return direct;
   }
   const byRel = localAssetUrls.get(rel) ?? localAssetUrls.get(rel.toLowerCase());
   if (byRel) return byRel;
@@ -301,7 +304,8 @@ export function parseLocalCharacterFiles(
         packAllocated.push(blobUrl);
         allocatedAll.push(blobUrl);
 
-        if (rel === 'avatar.png' || rel === 'avatar.webp') {
+        const relLower = rel.toLowerCase();
+        if (relLower === 'avatar.png' || relLower === 'avatar.webp') {
           avatarUrls.push(blobUrl);
         }
         assetUrls.set(rel, blobUrl);

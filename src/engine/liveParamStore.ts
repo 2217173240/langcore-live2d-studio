@@ -46,23 +46,31 @@ export interface LiveParamStore {
 export function createLiveParamStore(initial: Readonly<ParamValues>): LiveParamStore {
   const values: ParamValues = { ...initial };
   const paramKeys = Object.keys(values) as ParamId[];
-  const listenersByKey = new Map<ParamId, Set<{ fn: () => void }>>();
+  type ListenerEntry = { fn: () => void; active: boolean };
+  const listenersByKey = new Map<ParamId, Set<ListenerEntry>>();
   let subscriberCount = 0;
-  const pendingNotify = new Set<() => void>();
+  const pendingNotify = new Set<ListenerEntry>();
 
   function flushNotifications(): void {
     if (pendingNotify.size === 0) return;
-    // Snapshot listeners in case a callback subscribes/unsubscribes during delivery.
-    const callbacks = Array.from(pendingNotify);
+    // Snapshot entries so subscribing during delivery defers, unsubscribing skips delivery,
+    // and duplicate subscriptions to the same callback share one notification per flush.
+    const entries = Array.from(pendingNotify);
     pendingNotify.clear();
-    for (let i = 0; i < callbacks.length; i++) {
-      callbacks[i]();
+    const delivered = new Set<() => void>();
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (!entry.active || delivered.has(entry.fn)) continue;
+      delivered.add(entry.fn);
+      entry.fn();
     }
   }
 
-  function queueKeyListeners(set: Set<{ fn: () => void }>): void {
+  function queueKeyListeners(set: Set<ListenerEntry>): void {
     for (const entry of set) {
-      pendingNotify.add(entry.fn);
+      if (entry.active) {
+        pendingNotify.add(entry);
+      }
     }
   }
 
@@ -77,13 +85,12 @@ export function createLiveParamStore(initial: Readonly<ParamValues>): LiveParamS
         set = new Set();
         listenersByKey.set(id, set);
       }
-      const entry = { fn: listener };
+      const entry: ListenerEntry = { fn: listener, active: true };
       set.add(entry);
       subscriberCount++;
-      let active = true;
       return () => {
-        if (!active) return;
-        active = false;
+        if (!entry.active) return;
+        entry.active = false;
         if (set.delete(entry)) {
           subscriberCount--;
           if (set.size === 0 && listenersByKey.get(id) === set) {

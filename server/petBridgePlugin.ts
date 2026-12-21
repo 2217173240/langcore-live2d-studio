@@ -8,7 +8,9 @@ import type { Plugin, ViteDevServer } from 'vite';
 import { WebSocketServer } from 'ws';
 import type { PetCommandAction } from '../src/types/petBridge.ts';
 import {
+  PET_WS_MAX_PAYLOAD_BYTES,
   createPetBridgeCore,
+  isAuthorizedPetRequest,
   isLocalHostHeader,
   isPetWsUpgradePath,
   type PetProcessLauncher,
@@ -46,7 +48,9 @@ export function petBridgePlugin(): Plugin {
     apply: 'serve',
     configureServer(server) {
       let child: ChildProcess | null = null;
+      let quittingProc: ChildProcess | null = null;
       let closingPromise: Promise<void> | null = null;
+      const exitPromises = new WeakMap<ChildProcess, Promise<void>>();
       let coreRef: ReturnType<typeof createPetBridgeCore> | null = null;
 
       const sendIpcCommand = (payload: Record<string, unknown>) => {
@@ -58,6 +62,45 @@ export function petBridgePlugin(): Plugin {
         }
       };
 
+      const waitForExit = (proc: ChildProcess): Promise<void> => {
+        if (proc.exitCode !== null) return Promise.resolve();
+        const existing = exitPromises.get(proc);
+        if (existing) return existing;
+        return new Promise<void>((resolve) => {
+          proc.once('exit', () => resolve());
+        });
+      };
+
+      const markQuitting = (proc: ChildProcess): Promise<void> => {
+        quittingProc = proc;
+        if (closingPromise) return closingPromise;
+        closingPromise = new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            if (child === proc) child = null;
+            if (quittingProc === proc) quittingProc = null;
+            closingPromise = null;
+            resolve();
+          };
+
+          void waitForExit(proc).then(finish);
+          const timer = setTimeout(() => {
+            if (!settled && proc.exitCode === null) {
+              try {
+                proc.kill();
+              } catch {
+                // ignore
+              }
+              finish();
+            }
+          }, 1500);
+          timer.unref?.();
+        });
+        return closingPromise;
+      };
+
       const launcher: PetProcessLauncher = {
         isElectronAvailable() {
           return resolveElectronBinary() !== null;
@@ -66,11 +109,14 @@ export function petBridgePlugin(): Plugin {
           return process.platform === 'win32' || process.platform === 'darwin';
         },
         isRunning() {
-          return child !== null && child.exitCode === null && !child.killed;
+          return child !== null && child !== quittingProc && child.exitCode === null && !child.killed;
         },
         async open(devOrigin: string, characterId?: string) {
           if (closingPromise) {
             await closingPromise;
+          }
+          if (child && child === quittingProc && child.exitCode === null) {
+            await markQuitting(child);
           }
           const electronBin = resolveElectronBinary();
           if (!electronBin) {
@@ -108,13 +154,34 @@ export function petBridgePlugin(): Plugin {
             }
           );
 
+          exitPromises.set(
+            proc,
+            new Promise<void>((resolve) => {
+              proc.once('exit', () => resolve());
+            })
+          );
           child = proc;
+          proc.on('message', (msg) => {
+            if (
+              msg &&
+              typeof msg === 'object' &&
+              (msg as { type?: unknown }).type === 'quitting' &&
+              child === proc
+            ) {
+              void markQuitting(proc);
+            }
+          });
           proc.on('error', (err) => {
             server.config.logger.warn(`[pet-electron] spawn error: ${err.message}`);
             if (child === proc) {
               child = null;
+              if (quittingProc === proc) {
+                quittingProc = null;
+              }
+              coreRef?.notifyProcessExited();
+            } else if (quittingProc === proc) {
+              quittingProc = null;
             }
-            coreRef?.notifyProcessExited();
           });
           proc.stderr?.on('data', (chunk: Buffer) => {
             const text = chunk.toString('utf8').trim();
@@ -125,51 +192,33 @@ export function petBridgePlugin(): Plugin {
           proc.once('exit', () => {
             if (child === proc) {
               child = null;
+              if (quittingProc === proc) {
+                quittingProc = null;
+              }
+              coreRef?.notifyProcessExited();
+            } else if (quittingProc === proc) {
+              quittingProc = null;
             }
-            coreRef?.notifyProcessExited();
           });
         },
         async close() {
           const proc = child;
           if (!proc || proc.exitCode !== null) {
-            child = null;
+            if (child === proc) child = null;
+            if (quittingProc === proc) quittingProc = null;
             return;
           }
-          if (closingPromise) return closingPromise;
-
-          closingPromise = new Promise<void>((resolve) => {
-            let settled = false;
-            const finish = () => {
-              if (settled) return;
-              settled = true;
-              if (child === proc) child = null;
-              closingPromise = null;
-              resolve();
-            };
-
-            proc.once('exit', finish);
-            sendIpcCommand({ type: 'quit' });
-
-            const timer = setTimeout(() => {
-              if (!settled && proc.exitCode === null) {
-                try {
-                  proc.kill();
-                } catch {
-                  // ignore
-                }
-                finish();
-              }
-            }, 1500);
-            timer.unref?.();
-          });
-
-          return closingPromise;
+          sendIpcCommand({ type: 'quit' });
+          return markQuitting(proc);
         },
         sendCommand(action: PetCommandAction) {
           if (action === 'show') {
             sendIpcCommand({ type: 'show' });
           } else if (action === 'quit') {
-            sendIpcCommand({ type: 'quit' });
+            if (child) {
+              sendIpcCommand({ type: 'quit' });
+              void markQuitting(child);
+            }
           } else {
             sendIpcCommand({ type: 'command', action });
           }
@@ -194,12 +243,12 @@ export function petBridgePlugin(): Plugin {
           .catch((err) => next(err));
       });
 
-      const wss = new WebSocketServer({ noServer: true });
+      const wss = new WebSocketServer({ noServer: true, maxPayload: PET_WS_MAX_PAYLOAD_BYTES });
       server.httpServer?.on('upgrade', (req, socket, head) => {
         if (!isPetWsUpgradePath(req.url)) {
           return;
         }
-        if (!isLocalHostHeader(req.headers.host)) {
+        if (!isAuthorizedPetRequest(req)) {
           socket.destroy();
           return;
         }

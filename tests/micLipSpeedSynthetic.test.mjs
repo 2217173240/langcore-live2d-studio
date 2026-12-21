@@ -10,6 +10,9 @@ import {
 } from '../src/types/live2d.ts';
 import {
   DEFAULT_MIC_LIP_SPEED,
+  MIN_MIC_LIP_SPEED,
+  MAX_MIC_LIP_SPEED,
+  clampMicLipSpeed,
   createMicLipEnvelopeState,
   resetMicLipEnvelopeState,
   stepMicLipSpeed,
@@ -125,4 +128,49 @@ test('micLipSpeed UI label is defined across all 5 locales', () => {
   const src = readFileSync(new URL('../src/i18n/translations.tsx', import.meta.url), 'utf8');
   const matches = src.match(/micLipSpeed:\s*'/g) ?? [];
   assert.equal(matches.length, 5, `expected 5 locale translations for micLipSpeed, found ${matches.length}`);
+});
+
+test('clampMicLipSpeed clamps fallback and getMouthStateInto fast path clamps non-finite/out-of-range outputs', () => {
+  assert.equal(clampMicLipSpeed(undefined, 99), MAX_MIC_LIP_SPEED);
+  assert.equal(clampMicLipSpeed(undefined, -5), MIN_MIC_LIP_SPEED);
+  assert.equal(clampMicLipSpeed(undefined, Number.NaN), DEFAULT_MIC_LIP_SPEED);
+
+  const state = createMicLipEnvelopeState();
+  const working = createDefaultParams();
+  working.ParamMouthOpenY = 0;
+  working.ParamMouthFunnel = 0;
+  working.ParamMouthPucker = 0;
+  working.ParamMouthForm = 0.25;
+
+  const outOfRangeAudio = {
+    getMouthOpen: () => 0,
+    getMouthStateInto(out) {
+      out.open = 2.5;
+      out.form = 4.0;
+      out.funnel = -0.3;
+      out.pucker = 1.9;
+      out.activity = 5.0;
+      return out;
+    },
+  };
+  assert.equal(stepMicLipSpeed(working, outOfRangeAudio, state, 1 / 60, 0.35, 1, 0.75), 1);
+  assert.equal(working.ParamMouthOpenY, 1);
+  assert.equal(working.ParamMouthForm, 1);
+  assert.equal(working.ParamMouthFunnel, 0);
+  assert.equal(working.ParamMouthPucker, 1);
+  assert.equal(state.smoothVol, 1);
+
+  const nanAudio = {
+    getMouthOpen: () => 0,
+    getMouthStateInto(out) {
+      out.open = Number.NaN;
+      out.form = Number.NaN;
+      out.funnel = Number.NaN;
+      out.pucker = Number.NaN;
+      out.activity = Number.NaN;
+      return out;
+    },
+  };
+  assert.equal(stepMicLipSpeed(working, nanAudio, state, 1 / 60, 0.35, 1, 0.75), 0);
+  assert.equal(state.smoothVol, 0);
 });

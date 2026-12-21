@@ -16,16 +16,23 @@ function hasPlayableDuration(audio: HTMLAudioElement): boolean {
 export function validateMedia(
   url: string,
   type: MediaKind,
-  create: MediaFactory = createMedia
+  create: MediaFactory = createMedia,
+  signal?: AbortSignal
 ): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
   return new Promise((resolve) => {
     const media = create(type);
     const audio = type === 'audio' ? (media as HTMLAudioElement) : null;
+    const onAbort = () => finish(false);
     const timer = setTimeout(() => finish(false), 12_000);
     let grace: ReturnType<typeof setTimeout> | undefined;
+    let settled = false;
     function finish(valid: boolean) {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       clearTimeout(grace);
+      signal?.removeEventListener('abort', onAbort);
       media.onerror = null;
       if (audio) {
         audio.oncanplay = null;
@@ -34,9 +41,11 @@ export function validateMedia(
         audio.load();
       } else {
         media.onload = null;
+        media.src = '';
       }
       resolve(valid);
     }
+    signal?.addEventListener('abort', onAbort, { once: true });
     media.onerror = () => finish(false);
     if (audio) {
       audio.preload = 'auto';

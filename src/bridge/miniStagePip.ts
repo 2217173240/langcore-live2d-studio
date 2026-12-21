@@ -250,21 +250,26 @@ export async function openMiniStageWindow(options: MiniStageWindowOptions = {}):
     height,
   });
 
-  syncDocumentStyles(document, pipWindow.document);
-  syncMiniStageTheme(pipWindow, options.theme ?? 'light', options.lang ?? document.documentElement.lang);
+  try {
+    syncDocumentStyles(document, pipWindow.document);
+    syncMiniStageTheme(pipWindow, options.theme ?? 'light', options.lang ?? document.documentElement.lang);
 
-  pipWindow.document.title = options.title ?? document.title;
-  pipWindow.document.documentElement.style.margin = '0';
-  pipWindow.document.documentElement.style.padding = '0';
-  pipWindow.document.documentElement.style.width = '100%';
-  pipWindow.document.documentElement.style.height = '100%';
-  pipWindow.document.documentElement.style.overflow = 'hidden';
+    pipWindow.document.title = options.title ?? document.title;
+    pipWindow.document.documentElement.style.margin = '0';
+    pipWindow.document.documentElement.style.padding = '0';
+    pipWindow.document.documentElement.style.width = '100%';
+    pipWindow.document.documentElement.style.height = '100%';
+    pipWindow.document.documentElement.style.overflow = 'hidden';
 
-  pipWindow.document.body.style.margin = '0';
-  pipWindow.document.body.style.padding = '0';
-  pipWindow.document.body.style.width = '100%';
-  pipWindow.document.body.style.height = '100%';
-  pipWindow.document.body.style.overflow = 'hidden';
+    pipWindow.document.body.style.margin = '0';
+    pipWindow.document.body.style.padding = '0';
+    pipWindow.document.body.style.width = '100%';
+    pipWindow.document.body.style.height = '100%';
+    pipWindow.document.body.style.overflow = 'hidden';
+  } catch (err) {
+    closeMiniStageWindow(pipWindow);
+    throw err;
+  }
 
   return pipWindow;
 }

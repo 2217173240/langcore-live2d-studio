@@ -308,12 +308,18 @@ export function saveNativePart(
       const ny0 = Math.max(0, ab.minY - pad);
       const nx1 = Math.min(workPng.width - 1, ab.maxX + pad);
       const ny1 = Math.min(workPng.height - 1, ab.maxY + pad);
-      const ncw = Math.max(2, nx1 - nx0 + 1);
-      const nch = Math.max(2, ny1 - ny0 + 1);
+      const srcW = Math.max(1, nx1 - nx0 + 1);
+      const srcH = Math.max(1, ny1 - ny0 + 1);
+      const ncw = Math.max(2, srcW);
+      const nch = Math.max(2, srcH);
       const cropped = new PNG({ width: ncw, height: nch });
-      for (let y = 0; y < nch; y++) {
-        for (let x = 0; x < ncw; x++) {
-          const si = ((ny0 + y) * workPng.width + (nx0 + x)) * 4;
+      for (let y = 0; y < srcH; y++) {
+        const sy = ny0 + y;
+        if (sy >= workPng.height) continue;
+        for (let x = 0; x < srcW; x++) {
+          const sx = nx0 + x;
+          if (sx >= workPng.width) continue;
+          const si = (sy * workPng.width + sx) * 4;
           const di = (y * ncw + x) * 4;
           cropped.data[di] = workPng.data[si];
           cropped.data[di + 1] = workPng.data[si + 1];
@@ -327,8 +333,8 @@ export function saveNativePart(
       outBounds = {
         x: Number((logicalBounds.x + nx0 * scaleX).toFixed(2)),
         y: Number((logicalBounds.y + ny0 * scaleY).toFixed(2)),
-        w: Number(Math.max(1, ncw * scaleX).toFixed(2)),
-        h: Number(Math.max(1, nch * scaleY).toFixed(2)),
+        w: Number(Math.max(1, srcW * scaleX).toFixed(2)),
+        h: Number(Math.max(1, srcH * scaleY).toFixed(2)),
       };
     }
   }
@@ -744,12 +750,18 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
     const y0 = Math.max(0, minY - pad);
     const x1 = Math.min(width - 1, maxX + pad);
     const y1 = Math.min(height - 1, maxY + pad);
-    const cw = Math.max(2, x1 - x0 + 1);
-    const ch = Math.max(2, y1 - y0 + 1);
+    const srcW = Math.max(1, x1 - x0 + 1);
+    const srcH = Math.max(1, y1 - y0 + 1);
+    const cw = Math.max(2, srcW);
+    const ch = Math.max(2, srcH);
     const cropped = new PNG({ width: cw, height: ch });
-    for (let y = 0; y < ch; y++) {
-      for (let x = 0; x < cw; x++) {
-        const si = ((y0 + y) * width + (x0 + x)) * 4;
+    for (let y = 0; y < srcH; y++) {
+      const sy = y0 + y;
+      if (sy >= height) continue;
+      for (let x = 0; x < srcW; x++) {
+        const sx = x0 + x;
+        if (sx >= width) continue;
+        const si = (sy * width + sx) * 4;
         const di = (y * cw + x) * 4;
         cropped.data[di] = png.data[si];
         cropped.data[di + 1] = png.data[si + 1];
@@ -758,7 +770,7 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
       }
     }
     fs.writeFileSync(path.join(stagePartsDir, `${id}.png`), PNG.sync.write(cropped));
-    return { x: x0, y: y0, w: cw, h: ch };
+    return { x: x0, y: y0, w: srcW, h: srcH };
   }
 
   function compositeBounded(srcPng, dstBounds, opacity) {

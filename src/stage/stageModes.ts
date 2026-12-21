@@ -32,6 +32,7 @@ export interface SarCardTransitionPlan {
 
 export interface ExternalPetOpenPlan {
   exitHoloCard: boolean;
+  closeMiniStage: boolean;
   dismissOverlays: boolean;
 }
 
@@ -148,9 +149,11 @@ export function planSarCardTransition(
  */
 export function planExternalPetOpened(state: {
   holoCardOpen: boolean;
+  miniStageOpen?: boolean;
 }): ExternalPetOpenPlan {
   return {
     exitHoloCard: state.holoCardOpen,
+    closeMiniStage: state.miniStageOpen ?? true,
     dismissOverlays: true,
   };
 }

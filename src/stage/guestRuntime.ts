@@ -7,8 +7,39 @@ import {
   type PhysicsConfig,
   type PhysicsExternalForce,
   type RenderOptions,
+  type RigManifest,
 } from '../types/live2d';
 import { applyActorView, applyLookShift, mirrorParams, type GuestActor } from './cast';
+
+interface ManifestProbeRenderer {
+  getManifest(): RigManifest | null;
+  getPartBasePositions(partId: string): Float32Array | null;
+}
+
+/**
+ * Returns true when `renderer` still holds `manifest` and its uploaded part data.
+ * Checking part presence guards against context loss even when `getManifest()` is not cleared.
+ */
+export function isRendererManifestActive(
+  renderer: ManifestProbeRenderer | null | undefined,
+  manifest: RigManifest | null | undefined
+): boolean {
+  if (!renderer || !manifest || renderer.getManifest() !== manifest) return false;
+  return manifest.parts.length === 0 || renderer.getPartBasePositions(manifest.parts[0].id) !== null;
+}
+
+/**
+ * Returns true when `renderer` still holds an active rig for `packId` with uploaded part data.
+ */
+export function isRendererPackActive(
+  renderer: ManifestProbeRenderer | null | undefined,
+  packId: string | null | undefined
+): boolean {
+  if (!renderer || !packId) return false;
+  const manifest = renderer.getManifest();
+  if (!manifest || manifest.packId !== packId) return false;
+  return manifest.parts.length === 0 || renderer.getPartBasePositions(manifest.parts[0].id) !== null;
+}
 
 /**
  * One guest character on the shared stage: its own canvas, WebGL2 renderer and physics engine.
@@ -16,6 +47,7 @@ import { applyActorView, applyLookShift, mirrorParams, type GuestActor } from '.
  * here allocates per frame.
  */
 export class GuestActorRuntime {
+  private readonly canvas: HTMLCanvasElement;
   private renderer: Live2DWebGLRenderer | null = null;
   private readonly physics = new Live2DPhysicsEngine();
   /** Last control frame this actor followed; replayed while the actor is unlinked. */
@@ -36,8 +68,39 @@ export class GuestActorRuntime {
   private ready = false;
   private disposed = false;
 
+  private readonly handleContextLost = (): void => {
+    this.loadController?.abort();
+    this.loadController = null;
+    this.loadSeq++;
+    this.ready = false;
+  };
+
   constructor(canvas: HTMLCanvasElement, onContextRestored: () => void) {
-    this.renderer = new Live2DWebGLRenderer(canvas, { onContextRestored });
+    this.canvas = canvas;
+    this.renderer = new Live2DWebGLRenderer(canvas, {
+      onContextRestored: () => {
+        this.loadController?.abort();
+        this.loadController = null;
+        this.loadSeq++;
+        this.ready = false;
+        onContextRestored();
+      },
+    });
+    if (typeof canvas.addEventListener === 'function') {
+      canvas.addEventListener('webglcontextlost', this.handleContextLost);
+    }
+  }
+
+  public isReady(): boolean {
+    return this.ready && !this.disposed && Boolean(this.renderer);
+  }
+
+  public getLoadSeq(): number {
+    return this.loadSeq;
+  }
+
+  public isLoadCurrent(seq: number): boolean {
+    return !this.disposed && seq === this.loadSeq;
   }
 
   public async load(pack: CharacterPack): Promise<void> {
@@ -57,6 +120,8 @@ export class GuestActorRuntime {
       });
       if (!loaded || this.disposed || seq !== this.loadSeq) return;
       const { manifest } = loaded;
+      // Guard against a context loss that cleared uploaded parts while loadRig was finishing.
+      if (this.renderer !== renderer || !isRendererManifestActive(renderer, manifest)) return;
       const parts: Record<string, { visible: boolean; opacity: number }> = {};
       for (const p of manifest.parts) parts[p.id] = { visible: p.visible, opacity: p.opacity };
       renderer.updatePartState(parts);
@@ -64,6 +129,7 @@ export class GuestActorRuntime {
       this.physics.setHeadRange(manifest.headRange);
       this.physics.setHairTuning(pack.render.hairPhysics);
       this.physics.reset();
+      if (this.disposed || seq !== this.loadSeq || !isRendererManifestActive(renderer, manifest)) return;
       this.ready = true;
     } finally {
       if (this.loadController === controller) {
@@ -120,6 +186,9 @@ export class GuestActorRuntime {
     this.loadController = null;
     this.loadSeq++;
     this.ready = false;
+    if (typeof this.canvas.removeEventListener === 'function') {
+      this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
+    }
     this.renderer?.dispose();
     this.renderer = null;
   }

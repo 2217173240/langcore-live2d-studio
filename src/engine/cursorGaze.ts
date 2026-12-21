@@ -77,13 +77,21 @@ export function stepCursorGaze(
   targets: CursorGazeTargets,
   dt: number
 ): void {
-  const safeDt = Math.max(0, dt);
+  const safeDt = Number.isFinite(dt) ? Math.max(0, dt) : 0;
   const eyeAlpha = 1 - Math.exp(-15.5 * safeDt);
   const headAlpha = 1 - Math.exp(-6.8 * safeDt);
-  eyeSmooth.x = lerp(eyeSmooth.x, targets.eyeTargetX, eyeAlpha);
-  eyeSmooth.y = lerp(eyeSmooth.y, targets.eyeTargetY, eyeAlpha);
-  headSmooth.x = lerp(headSmooth.x, targets.headTargetX, headAlpha);
-  headSmooth.y = lerp(headSmooth.y, targets.headTargetY, headAlpha);
+  const ex = Number.isFinite(eyeSmooth.x) ? eyeSmooth.x : 0;
+  const ey = Number.isFinite(eyeSmooth.y) ? eyeSmooth.y : 0;
+  const hx = Number.isFinite(headSmooth.x) ? headSmooth.x : 0;
+  const hy = Number.isFinite(headSmooth.y) ? headSmooth.y : 0;
+  const tex = Number.isFinite(targets.eyeTargetX) ? targets.eyeTargetX : ex;
+  const tey = Number.isFinite(targets.eyeTargetY) ? targets.eyeTargetY : ey;
+  const thx = Number.isFinite(targets.headTargetX) ? targets.headTargetX : hx;
+  const thy = Number.isFinite(targets.headTargetY) ? targets.headTargetY : hy;
+  eyeSmooth.x = lerp(ex, tex, eyeAlpha);
+  eyeSmooth.y = lerp(ey, tey, eyeAlpha);
+  headSmooth.x = lerp(hx, thx, headAlpha);
+  headSmooth.y = lerp(hy, thy, headAlpha);
 }
 
 /** Apply smoothed eye and head/body cursor gaze offsets onto a working parameter frame. */
@@ -92,11 +100,13 @@ export function applyCursorGazeParams(
   eyeSmooth: Point2D,
   headSmooth: Point2D
 ): void {
-  working.ParamEyeBallX = clamp(eyeSmooth.x * 0.96, -1, 1);
-  working.ParamEyeBallY = clamp(eyeSmooth.y * 0.92, -1, 1);
+  const ex = Number.isFinite(eyeSmooth.x) ? eyeSmooth.x : 0;
+  const ey = Number.isFinite(eyeSmooth.y) ? eyeSmooth.y : 0;
+  working.ParamEyeBallX = clamp(ex * 0.96, -1, 1);
+  working.ParamEyeBallY = clamp(ey * 0.92, -1, 1);
 
-  const hx = headSmooth.x;
-  const hy = headSmooth.y;
+  const hx = Number.isFinite(headSmooth.x) ? headSmooth.x : 0;
+  const hy = Number.isFinite(headSmooth.y) ? headSmooth.y : 0;
   if (Math.abs(hx) > 0.0005 || Math.abs(hy) > 0.0005) {
     working.ParamAngleX = clamp(working.ParamAngleX + hx * 22, -30, 30);
     working.ParamAngleY = clamp(working.ParamAngleY + hy * 16, -30, 30);

@@ -151,21 +151,52 @@ function synthesizeSamplePathFromPattern(pattern) {
     .replace(/\*/g, 'sample');
 }
 
+function isParamSegment(seg) {
+  return /^:[A-Za-z0-9_-]+$/.test(seg);
+}
+
+function unifyParamPatterns(pA, pB) {
+  const segsA = pA.split('/');
+  const segsB = pB.split('/');
+  if (segsA.length !== segsB.length) return null;
+  const unified = [];
+  for (let i = 0; i < segsA.length; i++) {
+    const a = segsA[i];
+    const b = segsB[i];
+    if (a === b) {
+      unified.push(a);
+    } else if (isParamSegment(a) && isParamSegment(b)) {
+      unified.push('sample');
+    } else if (isParamSegment(a) && b && !b.includes('*')) {
+      unified.push(b);
+    } else if (isParamSegment(b) && a && !a.includes('*')) {
+      unified.push(a);
+    } else {
+      return null;
+    }
+  }
+  return unified.join('/');
+}
+
 function addCrossPatternWitnesses(rules, pathsToCheck) {
   const ccPaths = rules
     .filter((r) => r.headers.some((h) => h.name.toLowerCase() === 'cache-control'))
     .map((r) => extractPatternPathname(r.pattern))
     .filter(Boolean);
   for (const pA of ccPaths) {
-    if (!pA.includes('*')) continue;
     for (const pB of ccPaths) {
       if (pA === pB) continue;
-      const tokens = new Set(pB.split('/').filter((s) => s && !s.includes('*') && !s.startsWith(':')));
-      const bSample = synthesizeSamplePathFromPattern(pB);
-      if (bSample) tokens.add(bSample.slice(1));
-      for (const tok of tokens) {
-        const w = pA.replace(/:([A-Za-z0-9_-]+)/g, 'sample').replace(/\*/g, tok);
-        if (matchCloudflarePath(pA, w) && matchCloudflarePath(pB, w)) pathsToCheck.add(w);
+      if (pA.includes('*')) {
+        const tokens = new Set(pB.split('/').filter((s) => s && !s.includes('*') && !s.startsWith(':')));
+        const bSample = synthesizeSamplePathFromPattern(pB);
+        if (bSample) tokens.add(bSample.slice(1));
+        for (const tok of tokens) {
+          const w = pA.replace(/:([A-Za-z0-9_-]+)/g, 'sample').replace(/\*/g, tok);
+          if (matchCloudflarePath(pA, w) && matchCloudflarePath(pB, w)) pathsToCheck.add(w);
+        }
+      } else {
+        const w = unifyParamPatterns(pA, pB);
+        if (w && matchCloudflarePath(pA, w) && matchCloudflarePath(pB, w)) pathsToCheck.add(w);
       }
     }
   }

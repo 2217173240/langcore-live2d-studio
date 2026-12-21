@@ -141,11 +141,15 @@ function loadValidatedBounds() {
   }
 }
 
-function flushSaveBoundsNow() {
+function clearSaveBoundsTimer() {
   if (saveBoundsTimer) {
     clearTimeout(saveBoundsTimer);
     saveBoundsTimer = null;
   }
+}
+
+function flushSaveBoundsNow() {
+  clearSaveBoundsTimer();
   if (!win || win.isDestroyed()) return;
   try {
     const bounds = win.getBounds();
@@ -156,7 +160,7 @@ function flushSaveBoundsNow() {
 }
 
 function scheduleSaveBounds() {
-  if (!win || win.isDestroyed()) return;
+  if (isQuitting || !win || win.isDestroyed()) return;
   if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
   saveBoundsTimer = setTimeout(() => {
     saveBoundsTimer = null;
@@ -194,7 +198,7 @@ function stopGestureLoop(shouldSave = false) {
 }
 
 function stepDragNow() {
-  if (!win || win.isDestroyed() || !dragState) return;
+  if (isQuitting || !win || win.isDestroyed() || !dragState) return;
   if (platformInput.hasLeftMousePolling && !platformInput.isLeftMousePressed()) {
     stopGestureLoop(true);
     return;
@@ -217,7 +221,7 @@ function stepDragNow() {
 }
 
 function stepResizeNow() {
-  if (!win || win.isDestroyed() || !resizeState) return;
+  if (isQuitting || !win || win.isDestroyed() || !resizeState) return;
   if (platformInput.hasLeftMousePolling && !platformInput.isLeftMousePressed()) {
     stopGestureLoop(true);
     return;
@@ -238,7 +242,7 @@ function stepResizeNow() {
 }
 
 function setWindowIgnoreMouseEvents(passthrough, forward) {
-  if (!win || win.isDestroyed()) return;
+  if (isQuitting || !win || win.isDestroyed()) return;
   if (passthrough === currentPassthrough && forward === currentForward) return;
   currentPassthrough = passthrough;
   currentForward = forward;
@@ -254,7 +258,7 @@ function setWindowIgnoreMouseEvents(passthrough, forward) {
 }
 
 function applyPassthrough(passthrough, rendererCtrlArmed = false) {
-  if (!win || win.isDestroyed()) return;
+  if (isQuitting || !win || win.isDestroyed()) return;
   const next = resolveLockedPassthroughState({
     clickThroughLocked: trayState.clickThroughLocked,
     hasNativeControlPolling: platformInput.hasControlPolling,
@@ -267,6 +271,7 @@ function applyPassthrough(passthrough, rendererCtrlArmed = false) {
 }
 
 function setClickThroughLocked(locked) {
+  if (isQuitting) return;
   const next = Boolean(locked);
   trayState.clickThroughLocked = next;
   if (next) {
@@ -293,6 +298,7 @@ function applyContentProtection(targetWin, enabled) {
 }
 
 function setCaptureProtected(protectedState) {
+  if (isQuitting) return;
   if (!CAPTURE_PROTECTION_SUPPORTED) {
     trayState.captureProtected = false;
     return;
@@ -304,8 +310,16 @@ function setCaptureProtected(protectedState) {
   sendMainAction({ type: 'capture-protection-changed', captureProtected: next });
 }
 
+function resetLockedInputOnHide() {
+  stopGestureLoop(false);
+  lastCtrlUnlockArmed = false;
+  if (trayState.clickThroughLocked) {
+    setWindowIgnoreMouseEvents(true, lockedForwardFallback);
+  }
+}
+
 function setWindowVisible(visible) {
-  if (!win || win.isDestroyed()) return;
+  if (isQuitting || !win || win.isDestroyed()) return;
   const next = Boolean(visible);
   trayState.visible = next;
   if (next) {
@@ -321,11 +335,7 @@ function setWindowVisible(visible) {
     }
     startCursorPolling();
   } else {
-    stopGestureLoop(false);
-    lastCtrlUnlockArmed = false;
-    if (trayState.clickThroughLocked) {
-      setWindowIgnoreMouseEvents(true, lockedForwardFallback);
-    }
+    resetLockedInputOnHide();
     // Chromium ignores the widget's hide transition while throttling is disabled.
     applyPetBackgroundThrottling(win, false);
     win.hide();
@@ -336,7 +346,7 @@ function setWindowVisible(visible) {
 }
 
 function resetWindowBounds() {
-  if (!win || win.isDestroyed()) return;
+  if (isQuitting || !win || win.isDestroyed()) return;
   stopGestureLoop(false);
   const def = getDefaultBounds(screen.getPrimaryDisplay().workArea);
   win.setBounds(def, false);
@@ -345,9 +355,9 @@ function resetWindowBounds() {
 }
 
 function startCursorPolling() {
-  if (cursorTimer) return;
+  if (isQuitting || cursorTimer) return;
   cursorTimer = setInterval(() => {
-    if (!win || win.isDestroyed() || !win.isVisible() || win.webContents.isDestroyed()) return;
+    if (isQuitting || !win || win.isDestroyed() || !win.isVisible() || win.webContents.isDestroyed()) return;
     const cursor = screen.getCursorScreenPoint();
     const bounds = win.getBounds();
     const display = screen.getDisplayNearestPoint(cursor);
@@ -395,6 +405,11 @@ function stopCursorPolling() {
 function gracefulQuit() {
   if (isQuitting) return;
   isQuitting = true;
+  try {
+    process.send?.({ type: 'quitting' });
+  } catch {
+    // Ignore disconnected parent IPC channel
+  }
   stopGestureLoop(false);
   stopCursorPolling();
   flushSaveBoundsNow();
@@ -546,26 +561,31 @@ function setupMediaPermissions() {
   });
 }
 
+function isPetSender(event) {
+  return Boolean(win && !win.isDestroyed() && event && event.sender === win.webContents);
+}
+
 function setupIpc() {
   // Chromium coalesces hidden page timers to seconds. Only wake the renderer
   // when its current clip is due, never run a background animation clock.
   ipcMain.on('pet:playback-deadline', (event, id, delay) => {
-    if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
+    if (isQuitting || !isPetSender(event)) return;
     clearTimeout(playbackTimer);
     playbackTimer = null;
     if (delay === null || !Number.isFinite(delay) || !Number.isSafeInteger(id)) return;
     playbackTimer = setTimeout(() => {
       playbackTimer = null;
-      if (!event.sender.isDestroyed()) event.sender.send('pet:playback-due', id);
+      if (!isQuitting && !event.sender.isDestroyed()) event.sender.send('pet:playback-due', id);
     }, Math.max(1, Math.min(delay, 2_147_483_647)));
   });
 
-  ipcMain.on('pet:set-passthrough', (_event, passthrough, ctrlUnlockArmed) => {
+  ipcMain.on('pet:set-passthrough', (event, passthrough, ctrlUnlockArmed) => {
+    if (isQuitting || !isPetSender(event)) return;
     applyPassthrough(passthrough, Boolean(ctrlUnlockArmed));
   });
 
-  ipcMain.on('pet:drag-start', () => {
-    if (!win || win.isDestroyed() || trayState.clickThroughLocked) return;
+  ipcMain.on('pet:drag-start', (event) => {
+    if (isQuitting || !isPetSender(event) || trayState.clickThroughLocked) return;
     stopGestureLoop(false);
     const cursor = screen.getCursorScreenPoint();
     const bounds = win.getBounds();
@@ -582,16 +602,18 @@ function setupIpc() {
     gestureTimer = setInterval(stepDragNow, 8);
   });
 
-  ipcMain.on('pet:drag-move', () => {
+  ipcMain.on('pet:drag-move', (event) => {
+    if (isQuitting || !isPetSender(event)) return;
     stepDragNow();
   });
 
-  ipcMain.on('pet:drag-end', () => {
+  ipcMain.on('pet:drag-end', (event) => {
+    if (isQuitting || !isPetSender(event)) return;
     stopGestureLoop(true);
   });
 
-  ipcMain.on('pet:wheel-zoom', (_event, deltaY) => {
-    if (!win || win.isDestroyed() || trayState.clickThroughLocked) return;
+  ipcMain.on('pet:wheel-zoom', (event, deltaY) => {
+    if (isQuitting || !isPetSender(event) || trayState.clickThroughLocked) return;
     const factor = deltaY < 0 ? 1.08 : 1 / 1.08;
     const next = scaleBoundsFromBottomCenter(win.getBounds(), factor);
     win.setBounds(next, false);
@@ -599,8 +621,8 @@ function setupIpc() {
     scheduleSaveBounds();
   });
 
-  ipcMain.on('pet:resize-start', () => {
-    if (!win || win.isDestroyed() || trayState.clickThroughLocked) return;
+  ipcMain.on('pet:resize-start', (event) => {
+    if (isQuitting || !isPetSender(event) || trayState.clickThroughLocked) return;
     stopGestureLoop(false);
     const cursor = screen.getCursorScreenPoint();
     const bounds = win.getBounds();
@@ -614,45 +636,55 @@ function setupIpc() {
     gestureTimer = setInterval(stepResizeNow, 8);
   });
 
-  ipcMain.on('pet:resize-move', () => {
+  ipcMain.on('pet:resize-move', (event) => {
+    if (isQuitting || !isPetSender(event)) return;
     stepResizeNow();
   });
 
-  ipcMain.on('pet:resize-end', () => {
+  ipcMain.on('pet:resize-end', (event) => {
+    if (isQuitting || !isPetSender(event)) return;
     stopGestureLoop(true);
   });
 
-  ipcMain.on('pet:reset-bounds', () => {
+  ipcMain.on('pet:reset-bounds', (event) => {
+    if (isQuitting || !isPetSender(event)) return;
     resetWindowBounds();
   });
 
-  ipcMain.on('pet:set-visible', (_event, visible) => {
+  ipcMain.on('pet:set-visible', (event, visible) => {
+    if (isQuitting || !isPetSender(event)) return;
     setWindowVisible(visible);
   });
 
-  ipcMain.handle('pet:get-main-state', () => ({
-    visible: trayState.visible,
-    clickThroughLocked: trayState.clickThroughLocked,
-    captureProtected: trayState.captureProtected,
-    captureProtectionSupported: CAPTURE_PROTECTION_SUPPORTED,
-  }));
+  ipcMain.handle('pet:get-main-state', (event) => {
+    if (!isPetSender(event)) return null;
+    return {
+      visible: trayState.visible,
+      clickThroughLocked: trayState.clickThroughLocked,
+      captureProtected: trayState.captureProtected,
+      captureProtectionSupported: CAPTURE_PROTECTION_SUPPORTED,
+    };
+  });
 
-  ipcMain.on('pet:set-locked', (_event, locked) => {
+  ipcMain.on('pet:set-locked', (event, locked) => {
+    if (isQuitting || !isPetSender(event)) return;
     setClickThroughLocked(locked);
   });
 
-  ipcMain.on('pet:show-context-menu', () => {
-    if (!win || win.isDestroyed()) return;
+  ipcMain.on('pet:show-context-menu', (event) => {
+    if (isQuitting || !isPetSender(event)) return;
     stopGestureLoop(false);
     const menu = buildPetContextMenu();
     menu.popup({ window: win });
   });
 
-  ipcMain.on('pet:close', () => {
+  ipcMain.on('pet:close', (event) => {
+    if (isQuitting || !isPetSender(event)) return;
     gracefulQuit();
   });
 
-  ipcMain.on('pet:sync-tray', (_event, payload) => {
+  ipcMain.on('pet:sync-tray', (event, payload) => {
+    if (isQuitting || !isPetSender(event)) return;
     if (!payload || typeof payload !== 'object') return;
     // visible, clickThroughLocked, and captureProtected are owned strictly by main process
     if (typeof payload.characterId === 'string') trayState.characterId = payload.characterId;
@@ -666,10 +698,13 @@ function setupIpc() {
 function setupParentIpcBridge() {
   process.on('message', (msg) => {
     if (!msg || typeof msg.type !== 'string') return;
+    if (msg.type === 'quit' || (msg.type === 'command' && msg.action === 'quit')) {
+      gracefulQuit();
+      return;
+    }
+    if (isQuitting) return;
     if (msg.type === 'show') {
       setWindowVisible(true);
-    } else if (msg.type === 'quit') {
-      gracefulQuit();
     } else if (msg.type === 'command') {
       if (msg.action === 'toggle-visible') {
         setWindowVisible(!trayState.visible);
@@ -681,8 +716,6 @@ function setupParentIpcBridge() {
         resetWindowBounds();
       } else if (msg.action === 'show') {
         setWindowVisible(true);
-      } else if (msg.action === 'quit') {
-        gracefulQuit();
       }
     }
   });
@@ -735,7 +768,7 @@ function createPetWindow() {
   currentForward = true;
 
   win.once('ready-to-show', () => {
-    if (!win || win.isDestroyed()) return;
+    if (isQuitting || !win || win.isDestroyed()) return;
     if (!trayState.visible) {
       applyPetBackgroundThrottling(win, false);
       return;
@@ -771,10 +804,14 @@ function createPetWindow() {
   // renderer and cursor polling in sync even when the tray wasn't involved.
   const onVisibility = (visible) => {
     applyPetBackgroundThrottling(win, visible);
-    if (isQuitting || trayState.visible === visible) return;
+    if (isQuitting) return;
+    if (!visible) {
+      resetLockedInputOnHide();
+      stopCursorPolling();
+    }
+    if (trayState.visible === visible) return;
     trayState.visible = visible;
     if (visible) startCursorPolling();
-    else stopCursorPolling();
     rebuildTrayMenu();
     sendMainAction({ type: 'visibility-changed', visible });
   };
@@ -782,7 +819,9 @@ function createPetWindow() {
   win.on('hide', () => onVisibility(false));
   win.on('moved', scheduleSaveBounds);
   win.on('resized', scheduleSaveBounds);
+  win.on('close', () => flushSaveBoundsNow());
   win.on('closed', () => {
+    clearSaveBoundsTimer();
     clearTimeout(playbackTimer);
     playbackTimer = null;
     stopGestureLoop(false);

@@ -9,12 +9,23 @@ import {
   shouldAutoResumeOnGesture,
   type BeatGrooveSettings,
 } from '../engine/musicBeatGroove';
+import {
+  DEFAULT_SINGING_LIP_SYNC_SETTINGS,
+  IDLE_SINGING_STATUS,
+  normalizeSingingLipSyncSettings,
+  SingingLipSyncController,
+  type SingingLipSyncSettings,
+  type SingingLipSyncStatus,
+} from '../engine/singingLipSync';
 import { useI18n } from '../i18n/translations';
 import { validateMedia } from './validateMedia';
 
 const MUSIC_CONSENT_KEY = 'live2d-studio-bgm-consent';
 const BEAT_GROOVE_ENABLED_KEY = 'live2d-studio-music-beat-groove';
 const BEAT_GROOVE_SETTINGS_KEY = 'live2d-studio-music-beat-groove-settings';
+const SINGING_ENABLED_KEY = 'live2d-studio-music-singing';
+const SINGING_SETTINGS_KEY = 'live2d-studio-music-singing-settings';
+const SINGING_STATUS_SYNC_MS = 100;
 
 function readMusicConsent(): 'on' | 'off' | null {
   try {
@@ -67,6 +78,40 @@ function writeBeatGrooveSettings(settings: BeatGrooveSettings): void {
   }
 }
 
+function readSingingEnabled(): boolean {
+  try {
+    return window.localStorage.getItem(SINGING_ENABLED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeSingingEnabled(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(SINGING_ENABLED_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readSingingSettings(): SingingLipSyncSettings {
+  try {
+    const raw = window.localStorage.getItem(SINGING_SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_SINGING_LIP_SYNC_SETTINGS };
+    return normalizeSingingLipSyncSettings(JSON.parse(raw) as Partial<SingingLipSyncSettings>);
+  } catch {
+    return { ...DEFAULT_SINGING_LIP_SYNC_SETTINGS };
+  }
+}
+
+function writeSingingSettings(settings: SingingLipSyncSettings): void {
+  try {
+    window.localStorage.setItem(SINGING_SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function formatTrackTitle(fileName: string): string {
   return fileName.replace(/\.[^.]+$/, '').trim() || fileName;
 }
@@ -78,6 +123,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
   const bgmRef = useRef<HTMLAudioElement>(null);
   const musicFileRef = useRef<HTMLInputElement>(null);
   const beatGrooveRef = useRef<MusicBeatGrooveController>(new MusicBeatGrooveController());
+  const singingLipSyncRef = useRef<SingingLipSyncController>(new SingingLipSyncController());
 
   const [musicChoice, setMusicChoice] = useState<MusicChoice>(() =>
     import.meta.env.HAS_DEFAULT_MUSIC && readMusicConsent() === 'on' ? 'default' : 'off'
@@ -97,20 +143,39 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
   );
   const [beatGrooveBpm, setBeatGrooveBpm] = useState<number>(0);
 
+  const [singingEnabled, setSingingEnabled] = useState<boolean>(() =>
+    isObsMode ? false : readSingingEnabled()
+  );
+  const [singingSettings, setSingingSettings] = useState<SingingLipSyncSettings>(() =>
+    readSingingSettings()
+  );
+  const [singingStatus, setSingingStatus] = useState<SingingLipSyncStatus>(() => ({
+    ...IDLE_SINGING_STATUS,
+  }));
+
   const choiceRef = useRef(musicChoice);
   const urlRef = useRef<string | null>(null);
   const expectedSrcRef = useRef<string | null>(null);
   const trackSeqRef = useRef(0);
   const loadId = useRef(0);
+  const musicValidateAbortRef = useRef<AbortController | null>(null);
   const playbackId = useRef(0);
   const pendingAutoResumeRef = useRef(false);
   const lastBpmRef = useRef(0);
+  const lastSingingStatusRef = useRef<SingingLipSyncStatus>({ ...IDLE_SINGING_STATUS });
+  const lastSingingSyncAtRef = useRef(0);
 
   const beatGrooveEnabledRef = useRef(beatGrooveEnabled);
   beatGrooveEnabledRef.current = beatGrooveEnabled;
 
   const beatGrooveSettingsRef = useRef(beatGrooveSettings);
   beatGrooveSettingsRef.current = beatGrooveSettings;
+
+  const singingEnabledRef = useRef(singingEnabled);
+  singingEnabledRef.current = singingEnabled;
+
+  const singingSettingsRef = useRef(singingSettings);
+  singingSettingsRef.current = singingSettings;
 
   const failureMessage = useRef(t.playbackFailed);
   failureMessage.current = t.playbackFailed;
@@ -131,15 +196,50 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
     }
   }, []);
 
+  const syncSingingStatus = useCallback((status: SingingLipSyncStatus) => {
+    const qConf = Math.round(Math.max(0, Math.min(1, status.confidence)) * 20) / 20;
+    const prev = lastSingingStatusRef.current;
+    const discreteChanged =
+      prev.active !== status.active ||
+      prev.viseme !== status.viseme ||
+      prev.yieldedTo !== status.yieldedTo;
+    const confChanged = Math.abs(prev.confidence - qConf) >= 0.05;
+    if (!discreteChanged && !confChanged) return;
+
+    const now = performance.now();
+    if (!discreteChanged && now - lastSingingSyncAtRef.current < SINGING_STATUS_SYNC_MS) return;
+
+    lastSingingSyncAtRef.current = now;
+    const next: SingingLipSyncStatus = {
+      active: status.active,
+      confidence: qConf,
+      viseme: status.viseme,
+      yieldedTo: status.yieldedTo,
+    };
+    lastSingingStatusRef.current = next;
+    setSingingStatus(next);
+  }, []);
+
+  const resetMusicAnalysis = useCallback(() => {
+    beatGrooveRef.current.resetTrack(true);
+    singingLipSyncRef.current.resetTrack(false);
+    syncDetectedBpm(0);
+    syncSingingStatus(IDLE_SINGING_STATUS);
+  }, [syncDetectedBpm, syncSingingStatus]);
+
   const startPlaybackGuarded = useCallback(
     (audio: HTMLAudioElement, id: number, auto: boolean) => {
-      // Only create & attach Web Audio graph lazily when beat groove is enabled,
+      // Only create & attach Web Audio graph lazily when groove or singing is enabled,
       // but ALWAYS resume an already-bound AudioContext so BGM is never silenced
-      // after toggling groove off -> pause -> play.
+      // after toggling either feature off -> pause -> play.
       if (beatGrooveEnabledRef.current) {
         beatGrooveRef.current.attach(audio);
       }
+      if (singingEnabledRef.current) {
+        singingLipSyncRef.current.attach(audio);
+      }
       beatGrooveRef.current.resumeIfNeeded();
+      singingLipSyncRef.current.resumeIfNeeded();
 
       void audio.play().then(
         () => {
@@ -167,14 +267,13 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
           setMusicPlaying(false);
           setMusicTime(0);
           setMusicDuration(0);
-          beatGrooveRef.current.resetTrack(true);
-          syncDetectedBpm(0);
+          resetMusicAnalysis();
           writeMusicConsent('off');
           notify(failureMessage.current);
         }
       );
     },
-    [notify, syncDetectedBpm]
+    [notify, resetMusicAnalysis]
   );
 
   const applyMusic = useCallback(
@@ -191,6 +290,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
       if (choice === 'off') {
         expectedSrcRef.current = null;
         audio.pause();
+        audio.removeAttribute('src');
         try {
           audio.currentTime = 0;
         } catch {
@@ -199,8 +299,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
         setMusicPlaying(false);
         setMusicTime(0);
         setMusicDuration(0);
-        beatGrooveRef.current.resetTrack(true);
-        syncDetectedBpm(0);
+        resetMusicAnalysis();
         return;
       }
 
@@ -219,14 +318,13 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
         setMusicTime(0);
         setMusicDuration(0);
         setMusicTrackKey(choice === 'custom' ? `custom:${++trackSeqRef.current}` : 'default');
-        beatGrooveRef.current.resetTrack(true);
-        syncDetectedBpm(0);
+        resetMusicAnalysis();
       }
 
       audio.volume = 0.5;
       startPlaybackGuarded(audio, id, auto);
     },
-    [isObsMode, startPlaybackGuarded, syncDetectedBpm]
+    [isObsMode, resetMusicAnalysis, startPlaybackGuarded]
   );
 
   const handlePickMusic = useCallback(() => musicFileRef.current?.click(), []);
@@ -234,6 +332,8 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
   const handleChangeMusic = useCallback(
     (choice: MusicChoice) => {
       ++loadId.current;
+      musicValidateAbortRef.current?.abort();
+      musicValidateAbortRef.current = null;
       if (choice === 'custom' && !urlRef.current) return handlePickMusic();
       applyMusic(choice);
     },
@@ -244,10 +344,17 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
     async (file: File | undefined) => {
       if (!file) return;
       const id = ++loadId.current;
+      musicValidateAbortRef.current?.abort();
+      const controller = new AbortController();
+      musicValidateAbortRef.current = controller;
       const url = URL.createObjectURL(file);
       const isAudio =
         file.type.startsWith('audio/') || /\.(mp3|m4a|aac|wav|ogg|flac|webm)$/i.test(file.name);
-      if (!isAudio || !(await validateMedia(url, 'audio')) || id !== loadId.current) {
+      const valid = isAudio && (await validateMedia(url, 'audio', undefined, controller.signal));
+      if (musicValidateAbortRef.current === controller) {
+        musicValidateAbortRef.current = null;
+      }
+      if (!valid || id !== loadId.current) {
         URL.revokeObjectURL(url);
         if (id === loadId.current) notify(t.invalidMusic);
         return;
@@ -270,8 +377,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
     if (!audio.paused) {
       audio.pause();
       setMusicPlaying(false);
-      beatGrooveRef.current.resetTrack(true);
-      syncDetectedBpm(0);
+      resetMusicAnalysis();
       return;
     }
 
@@ -279,12 +385,11 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
     expectedSrcRef.current = src;
     if (audio.getAttribute('src') !== src) {
       audio.src = src;
-      beatGrooveRef.current.resetTrack(true);
-      syncDetectedBpm(0);
+      resetMusicAnalysis();
     }
     audio.volume = 0.5;
     startPlaybackGuarded(audio, id, false);
-  }, [isObsMode, startPlaybackGuarded, syncDetectedBpm]);
+  }, [isObsMode, resetMusicAnalysis, startPlaybackGuarded]);
 
   const handleSeekMusic = useCallback(
     (nextTimeSec: number) => {
@@ -298,14 +403,15 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
         return;
       }
       setMusicTime(clamped);
-      beatGrooveRef.current.resetTrack(true);
-      syncDetectedBpm(0);
+      resetMusicAnalysis();
     },
-    [syncDetectedBpm]
+    [resetMusicAnalysis]
   );
 
   const handleStopMusic = useCallback(() => {
     ++loadId.current;
+    musicValidateAbortRef.current?.abort();
+    musicValidateAbortRef.current = null;
     applyMusic('off');
   }, [applyMusic]);
 
@@ -341,47 +447,80 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
     writeBeatGrooveSettings(next);
   }, []);
 
+  const handleToggleSinging = useCallback(() => {
+    const next = !singingEnabledRef.current;
+    singingEnabledRef.current = next;
+    setSingingEnabled(next);
+    writeSingingEnabled(next);
+
+    const audio = bgmRef.current;
+    if (next) {
+      if (audio && choiceRef.current !== 'off' && !audio.paused) {
+        singingLipSyncRef.current.attach(audio);
+        singingLipSyncRef.current.resumeIfNeeded();
+      }
+    } else {
+      singingLipSyncRef.current.resetTrack(false);
+      syncSingingStatus(IDLE_SINGING_STATUS);
+    }
+  }, [syncSingingStatus]);
+
+  const handleUpdateSingingSettings = useCallback((patch: Partial<SingingLipSyncSettings>) => {
+    const next = normalizeSingingLipSyncSettings({ ...singingSettingsRef.current, ...patch });
+    singingSettingsRef.current = next;
+    setSingingSettings(next);
+    writeSingingSettings(next);
+  }, []);
+
+  const handleResetSingingSettings = useCallback(() => {
+    const next = { ...DEFAULT_SINGING_LIP_SYNC_SETTINGS };
+    singingSettingsRef.current = next;
+    setSingingSettings(next);
+    writeSingingSettings(next);
+  }, []);
+
   // Native <audio> event handlers (guarded against late events from replaced/stopped tracks)
   const handleAudioPlay = useCallback(
     (el: HTMLAudioElement) => {
-      if (!isCurrentEvent(el)) return;
+      if (!isCurrentEvent(el) || el.paused) return;
       setMusicPlaying(true);
       if (beatGrooveEnabledRef.current) {
         beatGrooveRef.current.attach(el);
       }
+      if (singingEnabledRef.current) {
+        singingLipSyncRef.current.attach(el);
+      }
       beatGrooveRef.current.resumeIfNeeded();
+      singingLipSyncRef.current.resumeIfNeeded();
     },
     [isCurrentEvent]
   );
 
   const handleAudioPause = useCallback(
     (el: HTMLAudioElement) => {
-      if (!isCurrentEvent(el)) return;
+      if (!isCurrentEvent(el) || !el.paused) return;
       setMusicPlaying(false);
-      beatGrooveRef.current.resetTrack(true);
-      syncDetectedBpm(0);
+      resetMusicAnalysis();
     },
-    [isCurrentEvent, syncDetectedBpm]
+    [isCurrentEvent, resetMusicAnalysis]
   );
 
   const handleAudioEnded = useCallback(
     (el: HTMLAudioElement) => {
-      if (!isCurrentEvent(el)) return;
+      if (!isCurrentEvent(el) || !el.ended) return;
       setMusicPlaying(false);
-      beatGrooveRef.current.resetTrack(true);
-      syncDetectedBpm(0);
+      resetMusicAnalysis();
     },
-    [isCurrentEvent, syncDetectedBpm]
+    [isCurrentEvent, resetMusicAnalysis]
   );
 
   const handleAudioError = useCallback(
     (el: HTMLAudioElement) => {
-      if (!isCurrentEvent(el)) return;
+      if (!isCurrentEvent(el) || !el.error) return;
       setMusicPlaying(false);
-      beatGrooveRef.current.resetTrack(true);
-      syncDetectedBpm(0);
+      resetMusicAnalysis();
     },
-    [isCurrentEvent, syncDetectedBpm]
+    [isCurrentEvent, resetMusicAnalysis]
   );
 
   const handleAudioTimeUpdate = useCallback(
@@ -426,10 +565,13 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
     return () => {
       ++playbackId.current;
       ++loadId.current;
+      musicValidateAbortRef.current?.abort();
+      musicValidateAbortRef.current = null;
       pendingAutoResumeRef.current = false;
       window.removeEventListener('pointerdown', onGesture);
       window.removeEventListener('keydown', onGesture);
       beatGrooveRef.current.dispose();
+      singingLipSyncRef.current.dispose();
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     };
   }, [applyMusic, isObsMode]);
@@ -441,6 +583,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
     bgmRef,
     musicFileRef,
     beatGrooveRef,
+    singingLipSyncRef,
     musicChoice,
     customMusicUrl,
     musicTitle,
@@ -453,7 +596,13 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
     beatGrooveSettings,
     beatGrooveSettingsRef,
     beatGrooveBpm,
+    singingEnabled,
+    singingEnabledRef,
+    singingSettings,
+    singingSettingsRef,
+    singingStatus,
     syncDetectedBpm,
+    syncSingingStatus,
     handleChangeMusic,
     handlePickMusic,
     handleMusicFile,
@@ -463,6 +612,9 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
     handleToggleBeatGroove,
     handleUpdateBeatGrooveSettings,
     handleResetBeatGrooveSettings,
+    handleToggleSinging,
+    handleUpdateSingingSettings,
+    handleResetSingingSettings,
     handleAudioPlay,
     handleAudioPause,
     handleAudioEnded,

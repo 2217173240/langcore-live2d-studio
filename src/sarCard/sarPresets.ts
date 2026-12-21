@@ -233,7 +233,9 @@ export function cleanSettings(v: unknown): SarSettings {
 /** Parses one exported or published file (already JSON-decoded) into a fresh item, or throws. */
 export function itemFromFile(raw: unknown, resolve?: ImageResolver): SarItem {
   if (!isRec(raw) || raw.format !== FILE_FORMAT) throw new Error('not a SAR card file');
-  if (typeof raw.version !== 'number' || raw.version > FILE_VERSION) throw new Error(NEWER_VERSION);
+  if (typeof raw.version !== 'number' || !Number.isInteger(raw.version) || raw.version < 1 || raw.version > FILE_VERSION) {
+    throw new Error(typeof raw.version === 'number' && raw.version > FILE_VERSION ? NEWER_VERSION : 'unsupported version');
+  }
   const kind = raw.kind;
   if (kind !== 'card' && kind !== 'face' && kind !== 'effect') throw new Error('unknown kind');
   const item: SarItem = {

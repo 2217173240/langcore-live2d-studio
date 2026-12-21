@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ExternalLink,
   FolderGit2,
+  Layers,
   Loader2,
   Palette,
   Play,
@@ -37,6 +38,7 @@ import {
 import {
   DEFAULT_PLACEMENT,
   MAX_WORN_ACCESSORIES,
+  generateLocalAccessoryKey,
   wearAccessory,
   type WornAccessory,
 } from '../accessories/userAccessories';
@@ -82,6 +84,7 @@ export interface ExtensionHubPanelProps {
   localCharacterPacks: readonly CharacterPack[];
   onImportLocalCharacterZip: (file: File) => Promise<void>;
   onImportLocalCharacterFolder: (files: FileList) => Promise<void>;
+  onOpenLayerAssembler?: () => void;
   onUnloadLocalCharacterPack: (packId: CharacterId) => void;
   activeCharacterId: CharacterId;
   onSelectCharacter: (id: CharacterId) => void;
@@ -115,6 +118,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     localCharacterPacks,
     onImportLocalCharacterZip,
     onImportLocalCharacterFolder,
+    onOpenLayerAssembler,
     onUnloadLocalCharacterPack,
     activeCharacterId,
     onSelectCharacter,
@@ -210,7 +214,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
         setWearingKey(item.key);
         try {
           const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src);
-          const next = wearAccessory(worn, {
+          const nextItem: WornAccessory = {
             key: item.key,
             libraryId: null,
             name: resolveRepoAccessoryName(item, locale),
@@ -219,12 +223,22 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
             height: Math.min(height, ACCESSORY_LIMITS.maxDimension),
             anchor: item.anchor,
             placement: { ...item.placement },
+          };
+          let outcome: 'pending' | 'added' | 'rejected' = 'pending';
+          onChangeWorn((prev) => {
+            const next = wearAccessory(prev, nextItem);
+            if (!next) {
+              if (outcome === 'pending') {
+                outcome = 'rejected';
+                queueMicrotask(() => {
+                  onNotify?.(accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES)));
+                });
+              }
+              return prev;
+            }
+            outcome = 'added';
+            return next;
           });
-          if (!next) {
-            onNotify?.(accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES)));
-          } else {
-            onChangeWorn(() => next);
-          }
         } catch {
           onNotify?.(accCopy.repoLoadFailed.replace('{msg}', item.src));
         } finally {
@@ -261,9 +275,8 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
             onNotify?.(accCopy.localInvalid);
             return;
           }
-          const key = `local-${Date.now().toString(36)}`;
-          const next = wearAccessory(worn, {
-            key,
+          const nextItem: WornAccessory = {
+            key: generateLocalAccessoryKey(),
             libraryId: null,
             name: file.name.replace(/\.png$/i, '').slice(0, 24) || 'PNG',
             src: url,
@@ -271,20 +284,32 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
             height: Math.min(dims.height, ACCESSORY_LIMITS.maxDimension),
             anchor: localAnchor,
             placement: { ...DEFAULT_PLACEMENT[localAnchor] },
+          };
+          let outcome: 'pending' | 'added' | 'rejected' = 'pending';
+          onChangeWorn((prev) => {
+            const next = wearAccessory(prev, nextItem);
+            if (!next) {
+              if (outcome === 'pending') {
+                outcome = 'rejected';
+                queueMicrotask(() => {
+                  URL.revokeObjectURL(url);
+                  onNotify?.(accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES)));
+                });
+              }
+              return prev;
+            }
+            if (outcome === 'pending') {
+              outcome = 'added';
+              queueMicrotask(() => setTab('wearing'));
+            }
+            return next;
           });
-          if (!next) {
-            URL.revokeObjectURL(url);
-            onNotify?.(accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES)));
-          } else {
-            onChangeWorn(() => next);
-            setTab('wearing');
-          }
         } catch {
           URL.revokeObjectURL(url);
           onNotify?.(accCopy.localInvalid);
         }
       },
-      [worn, localAnchor, onChangeWorn, onNotify, accCopy.localInvalid, accCopy.limitReached]
+      [localAnchor, onChangeWorn, onNotify, accCopy.localInvalid, accCopy.limitReached]
     );
 
     if (!open) return null;
@@ -894,6 +919,23 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                     <span>{copy.localPackPickFolder}</span>
                   </button>
                 </div>
+                {onOpenLayerAssembler && (
+                  <button
+                    type="button"
+                    disabled={importingLocalPack}
+                    data-testid="open-layer-assembler-btn"
+                    onClick={onOpenLayerAssembler}
+                    className="md3-interactive h-8 px-2.5 w-full rounded-full text-[11px] font-medium cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    style={{
+                      background: 'var(--md-sys-color-surface-container-lowest)',
+                      color: 'var(--md-sys-color-on-surface)',
+                      border: '1px solid var(--md-sys-color-outline-variant)',
+                    }}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>{copy.localPackAssemble}</span>
+                  </button>
+                )}
                 {localPackError && (
                   <div
                     className="rounded-lg px-2 py-1.5 text-[10.5px] flex items-start gap-1.5"

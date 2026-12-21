@@ -25,6 +25,7 @@ export const GuestActorCanvas: React.FC<GuestActorCanvasProps> = React.memo(
     const onErrorRef = useRef(onError);
     onErrorRef.current = onError;
     const { key, characterId } = actor;
+    const localSourceId = findCharacterPack(characterId)?.localSource?.sourceId;
 
     useEffect(() => {
       const canvas = canvasRef.current;
@@ -54,19 +55,25 @@ export const GuestActorCanvas: React.FC<GuestActorCanvasProps> = React.memo(
         return;
       }
       let cancelled = false;
+      const expectedSeq = runtime.getLoadSeq() + 1;
       setShown(false);
       runtime.load(pack).then(
         () => {
-          if (!cancelled) setShown(true);
+          if (!cancelled && runtime.isLoadCurrent(expectedSeq) && runtime.isReady()) {
+            setShown(true);
+          }
         },
         () => {
-          if (!cancelled) onErrorRef.current(key, characterId);
+          // Skip stale rejections racing between context restore and effect cleanup.
+          if (!cancelled && runtime.isLoadCurrent(expectedSeq)) {
+            onErrorRef.current(key, characterId);
+          }
         }
       );
       return () => {
         cancelled = true;
       };
-    }, [key, characterId, restoreTick]);
+    }, [key, characterId, localSourceId, restoreTick]);
 
     return (
       <canvas
