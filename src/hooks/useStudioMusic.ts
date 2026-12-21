@@ -289,6 +289,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
       if (choice === 'off') {
         expectedSrcRef.current = null;
         audio.pause();
+        audio.removeAttribute('src');
         try {
           audio.currentTime = 0;
         } catch {
@@ -469,7 +470,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
   // Native <audio> event handlers (guarded against late events from replaced/stopped tracks)
   const handleAudioPlay = useCallback(
     (el: HTMLAudioElement) => {
-      if (!isCurrentEvent(el)) return;
+      if (!isCurrentEvent(el) || el.paused) return;
       setMusicPlaying(true);
       if (beatGrooveEnabledRef.current) {
         beatGrooveRef.current.attach(el);
@@ -485,7 +486,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
 
   const handleAudioPause = useCallback(
     (el: HTMLAudioElement) => {
-      if (!isCurrentEvent(el)) return;
+      if (!isCurrentEvent(el) || !el.paused) return;
       setMusicPlaying(false);
       resetMusicAnalysis();
     },
@@ -494,7 +495,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
 
   const handleAudioEnded = useCallback(
     (el: HTMLAudioElement) => {
-      if (!isCurrentEvent(el)) return;
+      if (!isCurrentEvent(el) || !el.ended) return;
       setMusicPlaying(false);
       resetMusicAnalysis();
     },
@@ -503,7 +504,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
 
   const handleAudioError = useCallback(
     (el: HTMLAudioElement) => {
-      if (!isCurrentEvent(el)) return;
+      if (!isCurrentEvent(el) || !el.error) return;
       setMusicPlaying(false);
       resetMusicAnalysis();
     },

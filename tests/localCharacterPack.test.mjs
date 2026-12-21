@@ -4,6 +4,7 @@ import { zipSync } from 'fflate';
 import {
   loadLocalCharacterZip,
   parseLocalCharacterFiles,
+  resolveLocalRigAssets,
 } from '../src/packages/localCharacterPack.ts';
 import { loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
 
@@ -351,4 +352,39 @@ test('parseLocalCharacterFiles rejects scheme/control/absolute prefix bypasses a
     pack.localSource.assetUrls.get('my_parts/tail_base.png'),
     pack.localSource.assetUrls.get('parts/tail_base.png')
   );
+});
+
+test('resolveLocalRigAssets validates path before direct lookup, uses lastIndexOf(/parts/), and matches uppercase avatar filenames', () => {
+  const unsafeDirectMap = new Map([
+    ['bad name.png', 'blob:unsafe/1'],
+    ['parts/tail_base.png', 'blob:safe/tail'],
+  ]);
+  assert.throws(
+    () => resolveLocalRigAssets({ parts: [{ src: 'bad name.png' }] }, unsafeDirectMap),
+    /Invalid local part asset path/
+  );
+
+  const nestedParts = resolveLocalRigAssets(
+    { parts: [{ src: 'archive/parts/sub/parts/tail_base.png' }] },
+    unsafeDirectMap
+  );
+  assert.equal(nestedParts.parts[0].src, 'blob:safe/tail');
+
+  let seq = 1;
+  const [pack] = parseLocalCharacterFiles(
+    [
+      { path: 'pack.json', bytes: utf8(makeMinimalPackJson('upper_avatar')) },
+      { path: 'rig.json', bytes: utf8(makeMinimalRigJson('upper_avatar')) },
+      { path: 'AVATAR.PNG', bytes: FAKE_PNG },
+      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+      { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+    ],
+    {
+      sourceId: 'zip:upper-avatar',
+      label: 'upper-avatar.zip',
+      createObjectUrl: () => `blob:upper/${seq++}`,
+      revokeObjectUrl: () => {},
+    }
+  );
+  assert.equal(pack.avatar.candidates.length, 1);
 });

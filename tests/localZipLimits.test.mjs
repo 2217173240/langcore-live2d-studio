@@ -176,10 +176,103 @@ test('folder import applies the entry and total caps before reading any file', a
 test('normalizeEntryPath rejects NUL and ASCII control characters', () => {
   assert.equal(normalizeEntryPath('demo/pack.json'), 'demo/pack.json');
   assert.equal(normalizeEntryPath('demo/parts/face_01.png'), 'demo/parts/face_01.png');
+  assert.equal(normalizeEntryPath('././demo/pack.json'), 'demo/pack.json');
+  assert.equal(normalizeEntryPath('C:/demo/pack.json'), null);
+  assert.equal(normalizeEntryPath('D:\\demo\\pack.json'), null);
+  assert.equal(normalizeEntryPath('./C:/demo/pack.json'), null);
   assert.equal(normalizeEntryPath('demo/pack\0.json'), null);
   assert.equal(normalizeEntryPath('demo/parts/a\n.png'), null);
   assert.equal(normalizeEntryPath('demo/parts/a\r.png'), null);
   assert.equal(normalizeEntryPath('demo/parts/\tface.png'), null);
   assert.equal(normalizeEntryPath('demo/parts/\x1fbody.png'), null);
   assert.equal(normalizeEntryPath('demo/parts/\x7fhair.png'), null);
+});
+
+test('actual streamed bytes are enforced even when source.size underreports', async () => {
+  const payload = zipSync({ 'demo/pack.json': utf8('{"id":"demo"}') }, { level: 0 });
+  const lyingBlob = {
+    size: 16,
+    stream() {
+      return new ReadableStream({
+        start(controller) {
+          controller.enqueue(payload);
+          controller.close();
+        },
+      });
+    },
+  };
+  await rejectsWithLimit(
+    extractLocalZipEntries(lyingBlob, { ...LOCAL_PACK_LIMITS, archiveBytes: 32 }),
+    'archiveBytes'
+  );
+});
+
+test('large skipped non-runtime entry is discarded without buffering into memory', async () => {
+  const packData = utf8('{"id":"demo"}');
+  const skippedName = utf8('demo/huge_source.psd');
+  const skippedSize = 40 * MiB;
+  const packName = utf8('demo/pack.json');
+
+  const localSkipped = new DataView(new ArrayBuffer(30));
+  localSkipped.setUint32(0, 0x04034b50, true);
+  localSkipped.setUint16(4, 20, true);
+  localSkipped.setUint16(8, 0, true);
+  localSkipped.setUint32(18, skippedSize, true);
+  localSkipped.setUint32(22, skippedSize, true);
+  localSkipped.setUint16(26, skippedName.length, true);
+
+  const localPack = new DataView(new ArrayBuffer(30));
+  localPack.setUint32(0, 0x04034b50, true);
+  localPack.setUint16(4, 20, true);
+  localPack.setUint16(8, 0, true);
+  localPack.setUint32(18, packData.length, true);
+  localPack.setUint32(22, packData.length, true);
+  localPack.setUint16(26, packName.length, true);
+
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, 2, true);
+  end.setUint16(10, 2, true);
+
+  const chunk = new Uint8Array(MiB);
+  let remaining = skippedSize;
+  const streamSource = {
+    size: 30 + skippedName.length + skippedSize + 30 + packName.length + packData.length + 22,
+    stream() {
+      let step = 0;
+      return new ReadableStream({
+        pull(controller) {
+          if (step === 0) {
+            controller.enqueue(new Uint8Array(localSkipped.buffer));
+            controller.enqueue(skippedName);
+            step = 1;
+            return;
+          }
+          if (step === 1) {
+            if (remaining > 0) {
+              const send = Math.min(chunk.length, remaining);
+              remaining -= send;
+              controller.enqueue(send === chunk.length ? chunk : chunk.subarray(0, send));
+              return;
+            }
+            step = 2;
+          }
+          controller.enqueue(new Uint8Array(localPack.buffer));
+          controller.enqueue(packName);
+          controller.enqueue(packData);
+          controller.enqueue(new Uint8Array(end.buffer));
+          controller.close();
+        },
+      });
+    },
+  };
+
+  if (globalThis.gc) globalThis.gc();
+  const before = process.memoryUsage().heapUsed;
+  const entries = await extractLocalZipEntries(streamSource);
+  const after = process.memoryUsage().heapUsed;
+
+  assert.deepEqual(entries.map((e) => e.path), ['demo/pack.json']);
+  assert.deepEqual(entries[0].bytes, packData);
+  assert.ok(after - before < 16 * MiB, `expected skipped entry not to buffer in RAM, heap delta=${after - before}`);
 });

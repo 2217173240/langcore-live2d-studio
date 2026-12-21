@@ -148,8 +148,14 @@ export function resolveSingingMouthPriority(input: {
   micActive: boolean;
   mode: string;
   manualMouthOpenY: number;
+  manualMouthForm?: number;
   manualMouthFunnel?: number;
   manualMouthPucker?: number;
+  manualMouthTongueOut?: number;
+  manualMouthPress?: number;
+  manualMouthShrug?: number;
+  manualMouthUpperUp?: number;
+  manualMouthLowerDown?: number;
   faceTrackingActive: boolean;
   allowDuringFaceTracking: boolean;
 }): SingingYieldSource {
@@ -158,8 +164,14 @@ export function resolveSingingMouthPriority(input: {
   if (
     input.mode === 'manual' &&
     (Math.abs(input.manualMouthOpenY) > 0.05 ||
+      (input.manualMouthForm !== undefined && Math.abs(input.manualMouthForm - 0.25) > 0.08) ||
       Math.abs(input.manualMouthFunnel ?? 0) > 0.08 ||
-      Math.abs(input.manualMouthPucker ?? 0) > 0.08)
+      Math.abs(input.manualMouthPucker ?? 0) > 0.08 ||
+      Math.abs(input.manualMouthTongueOut ?? 0) > 0.08 ||
+      Math.abs(input.manualMouthPress ?? 0) > 0.08 ||
+      Math.abs(input.manualMouthShrug ?? 0) > 0.08 ||
+      Math.abs(input.manualMouthUpperUp ?? 0) > 0.08 ||
+      Math.abs(input.manualMouthLowerDown ?? 0) > 0.08)
   ) {
     return 'manual';
   }
@@ -280,6 +292,7 @@ export class SingingLipSyncProcessor {
   private ringHead = 0;
   private ringFilled = 0;
   private ringAccumSec = 0;
+  private hadValidInput = false;
 
   private gateOpen = false;
   private holdSec = 0;
@@ -313,6 +326,7 @@ export class SingingLipSyncProcessor {
     this.ringHead = 0;
     this.ringFilled = 0;
     this.ringAccumSec = 0;
+    this.hadValidInput = false;
 
     this.gateOpen = false;
     this.holdSec = 0;
@@ -705,11 +719,26 @@ export class SingingLipSyncProcessor {
     settings: SingingLipSyncSettings = DEFAULT_SINGING_LIP_SYNC_SETTINGS
   ): SingingLipSyncSample {
     const stepDt = clamp(Number.isFinite(dt) && dt > 0 ? dt : 1 / 60, 0.001, 0.12);
-    const hasValidInput = Boolean(enabled && midByte && midByte.length > 16);
+    const hasValidInput = Boolean(
+      enabled &&
+        midByte &&
+        midByte.length > 16 &&
+        Number.isFinite(sampleRate) &&
+        sampleRate > 0 &&
+        Number.isFinite(fftSize) &&
+        fftSize > 0
+    );
 
     if (hasValidInput && midByte) {
+      this.hadValidInput = true;
       this.analyzeSpectrum(midByte, sideByte, sampleRate, fftSize, stepDt, settings);
     } else {
+      if (this.hadValidInput) {
+        this.ringHead = 0;
+        this.ringFilled = 0;
+        this.ringAccumSec = 0;
+        this.hadValidInput = false;
+      }
       this.gateOpen = false;
       this.holdSec = 0;
       this.transientSuppressSec = 0;

@@ -50,6 +50,9 @@ export function acquireMediaAudioGraph(audioEl: HTMLAudioElement): CachedMediaAu
     return cached;
   }
 
+  let ctx: AudioContext | null = null;
+  let analyser: AnalyserNode | null = null;
+  let source: MediaElementAudioSourceNode | null = null;
   try {
     const host = globalThis as unknown as {
       AudioContext?: typeof AudioContext;
@@ -58,16 +61,63 @@ export function acquireMediaAudioGraph(audioEl: HTMLAudioElement): CachedMediaAu
     const Ctor = host.AudioContext ?? host.webkitAudioContext;
     if (!Ctor) return null;
 
-    const ctx = new Ctor();
-    const analyser = ctx.createAnalyser();
+    ctx = new Ctor();
+    analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
     analyser.smoothingTimeConstant = 0.55;
     analyser.minDecibels = -85;
     analyser.maxDecibels = -18;
 
-    const source = ctx.createMediaElementSource(audioEl);
+    source = ctx.createMediaElementSource(audioEl);
     source.connect(analyser);
     analyser.connect(ctx.destination);
+
+    if (typeof ctx.addEventListener === 'function') {
+      const boundCtx = ctx;
+      let resumeInFlight = false;
+      let lastResumeAttemptAt = 0;
+      const RESUME_COOLDOWN_MS = 1000;
+      const onStateChange = () => {
+        if (boundCtx.state === 'closed') {
+          if (typeof boundCtx.removeEventListener === 'function') {
+            boundCtx.removeEventListener('statechange', onStateChange);
+          }
+          UNUSABLE_AUDIO_ELEMENTS.add(audioEl);
+          MEDIA_AUDIO_GRAPH_CACHE.delete(audioEl);
+          return;
+        }
+        if (
+          boundCtx.state === 'suspended' &&
+          !audioEl.paused &&
+          !audioEl.ended &&
+          !audioEl.error &&
+          !resumeInFlight
+        ) {
+          const now = Date.now();
+          if (lastResumeAttemptAt > 0 && now - lastResumeAttemptAt < RESUME_COOLDOWN_MS) return;
+          lastResumeAttemptAt = now;
+          resumeInFlight = true;
+          try {
+            const p = boundCtx.resume();
+            if (p && typeof p.then === 'function') {
+              void p.then(
+                () => {
+                  resumeInFlight = false;
+                },
+                () => {
+                  resumeInFlight = false;
+                }
+              );
+            } else {
+              resumeInFlight = false;
+            }
+          } catch {
+            resumeInFlight = false;
+          }
+        }
+      };
+      ctx.addEventListener('statechange', onStateChange);
+    }
 
     const graph: CachedMediaAudioGraph = {
       ctx,
@@ -80,6 +130,30 @@ export function acquireMediaAudioGraph(audioEl: HTMLAudioElement): CachedMediaAu
     MEDIA_AUDIO_GRAPH_CACHE.set(audioEl, graph);
     return graph;
   } catch {
+    if (source && typeof source.disconnect === 'function') {
+      try {
+        source.disconnect();
+      } catch {
+        // ignore partial disconnect failures
+      }
+    }
+    if (analyser && typeof analyser.disconnect === 'function') {
+      try {
+        analyser.disconnect();
+      } catch {
+        // ignore partial disconnect failures
+      }
+    }
+    if (ctx && typeof ctx.close === 'function') {
+      try {
+        const p = ctx.close();
+        if (p && typeof p.catch === 'function') {
+          void p.catch(() => {});
+        }
+      } catch {
+        // ignore close failures
+      }
+    }
     UNUSABLE_AUDIO_ELEMENTS.add(audioEl);
     return null;
   }
@@ -104,10 +178,13 @@ export function ensureMidSideBranch(graph: CachedMediaAudioGraph): MidSideAudioB
   }
 
   const created: AudioNode[] = [];
+  let upmixNode: GainNode | null = null;
+  let sourceConnected = false;
   try {
     // Explicit stereo speaker up-mix ensures 1-channel mono tracks duplicate to
     // (L=M, R=M) -> (Mid=M, Side=0) instead of feeding (L=M, R=0) into the splitter.
     const upmix = ctx.createGain();
+    upmixNode = upmix;
     created.push(upmix);
     upmix.gain.value = 1;
     upmix.channelCount = 2;
@@ -142,6 +219,7 @@ export function ensureMidSideBranch(graph: CachedMediaAudioGraph): MidSideAudioB
 
     // Parallel analysis branch only (never routed to destination).
     source.connect(upmix);
+    sourceConnected = true;
     upmix.connect(splitter);
     splitter.connect(midSum, 0);
     splitter.connect(midSum, 1);
@@ -164,9 +242,18 @@ export function ensureMidSideBranch(graph: CachedMediaAudioGraph): MidSideAudioB
     graph.midSide = branch;
     return branch;
   } catch {
+    if (sourceConnected && upmixNode && typeof source.disconnect === 'function') {
+      try {
+        source.disconnect(upmixNode);
+      } catch {
+        // ignore partial disconnect failures
+      }
+    }
     for (const node of created) {
       try {
-        node.disconnect();
+        if (typeof node.disconnect === 'function') {
+          node.disconnect();
+        }
       } catch {
         // ignore partial disconnect failures
       }

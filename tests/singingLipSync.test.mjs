@@ -680,3 +680,144 @@ test('Mid/Side branch inserts explicit stereo speaker up-mix before splitter for
     globalThis.AudioContext = prevAudioContext;
   }
 });
+
+test('ensureMidSideBranch disconnects only source->upmix (keeping source->analyser) on partial failure', () => {
+  const prevAudioContext = globalThis.AudioContext;
+  const sourceDisconnectTargets = [];
+
+  class PartialFailContext {
+    constructor() {
+      this.state = 'running';
+      this.sampleRate = SAMPLE_RATE;
+      this.destination = { kind: 'dest' };
+      this.splitterConnectCalls = 0;
+    }
+    createAnalyser() {
+      return {
+        fftSize: FFT_SIZE,
+        frequencyBinCount: BIN_COUNT,
+        smoothingTimeConstant: 0.5,
+        minDecibels: -85,
+        maxDecibels: -18,
+        connect() {},
+        disconnect() {},
+      };
+    }
+    createChannelSplitter() {
+      const ctx = this;
+      return {
+        connect() {
+          ctx.splitterConnectCalls++;
+          if (ctx.splitterConnectCalls === 2) {
+            throw new Error('splitter connect failed');
+          }
+        },
+        disconnect() {},
+      };
+    }
+    createGain() {
+      return {
+        gain: { value: 1 },
+        channelCount: 2,
+        channelCountMode: 'max',
+        channelInterpretation: 'speakers',
+        connect() {},
+        disconnect() {},
+      };
+    }
+    createMediaElementSource() {
+      return {
+        connect() {},
+        disconnect(target) {
+          sourceDisconnectTargets.push(target);
+        },
+      };
+    }
+    resume() {
+      return Promise.resolve();
+    }
+  }
+
+  globalThis.AudioContext = PartialFailContext;
+  try {
+    const graph = acquireMediaAudioGraph(createMockAudioEl());
+    assert.ok(graph);
+    assert.equal(ensureMidSideBranch(graph), null);
+    assert.equal(graph.midSideFailed, true);
+    assert.equal(sourceDisconnectTargets.length, 1);
+    assert.ok(sourceDisconnectTargets[0], 'must disconnect specific upmix node, not main analyser');
+    assert.notEqual(sourceDisconnectTargets[0], graph.analyser);
+  } finally {
+    globalThis.AudioContext = prevAudioContext;
+  }
+});
+
+test('resolveSingingMouthPriority yields to manual mouth form delta and all 5 fine mouth channels', () => {
+  const base = {
+    ttsActive: false,
+    micActive: false,
+    mode: 'manual',
+    manualMouthOpenY: 0,
+    manualMouthForm: 0.25,
+    manualMouthFunnel: 0,
+    manualMouthPucker: 0,
+    manualMouthTongueOut: 0,
+    manualMouthPress: 0,
+    manualMouthShrug: 0,
+    manualMouthUpperUp: 0,
+    manualMouthLowerDown: 0,
+    faceTrackingActive: false,
+    allowDuringFaceTracking: false,
+  };
+  assert.equal(resolveSingingMouthPriority(base), null);
+
+  for (const [label, patch] of [
+    ['frown form', { manualMouthForm: -0.4 }],
+    ['wide smile form', { manualMouthForm: 0.8 }],
+    ['tongueOut', { manualMouthTongueOut: 0.3 }],
+    ['press', { manualMouthPress: 0.3 }],
+    ['shrug', { manualMouthShrug: 0.3 }],
+    ['upperUp', { manualMouthUpperUp: 0.3 }],
+    ['lowerDown', { manualMouthLowerDown: 0.3 }],
+  ]) {
+    assert.equal(resolveSingingMouthPriority({ ...base, ...patch }), 'manual', `expected manual yield for ${label}`);
+  }
+});
+
+test('SingingLipSyncProcessor clears A/V ring buffer on valid->invalid transition and guards bad audio metadata', () => {
+  const proc = new SingingLipSyncProcessor();
+  const vocal = makeVocalSpectrum(740, 1280, 240, 0.8, 0.03);
+  const delayed = normalizeSingingLipSyncSettings({ avOffsetMs: 250, smoothing: 0.15 });
+
+  // Fill ring buffer with active vocal shapes (~450 ms)
+  runFrames(proc, 27, () => vocal, delayed);
+
+  // Brief invalid input (e.g. buffering drop) clears ring buffer indices
+  let prevOpen = proc.step(null, null, SAMPLE_RATE, FFT_SIZE, 1 / 60, true, delayed).mouthOpenY;
+
+  // Resuming with silence must decay monotonically to rest and NOT replay stale vocal shapes
+  const silence = new Uint8Array(BIN_COUNT);
+  let frame15 = ZERO_SINGING_LIP_SYNC_SAMPLE;
+  for (let i = 0; i < 30; i++) {
+    const out = proc.step(silence, silence, SAMPLE_RATE, FFT_SIZE, 1 / 60, true, delayed);
+    assert.ok(out.mouthOpenY <= prevOpen + 1e-6, `expected monotonic decay after ring reset at frame ${i}: ${out.mouthOpenY} > ${prevOpen}`);
+    assert.equal(out.viseme, 'REST', `expected REST viseme (no stale replay) at frame ${i}, got ${out.viseme}`);
+    prevOpen = out.mouthOpenY;
+    if (i === 14) frame15 = out;
+  }
+  assert.ok(frame15.mouthOpenY < 0.05, `expected decayed mouth after 250ms silence, got ${frame15.mouthOpenY.toFixed(3)}`);
+
+  // Invalid sampleRate / fftSize produce finite outputs and never throw
+  for (const [sr, fft] of [
+    [0, FFT_SIZE],
+    [-48000, FFT_SIZE],
+    [Number.NaN, FFT_SIZE],
+    [SAMPLE_RATE, 0],
+    [SAMPLE_RATE, Number.POSITIVE_INFINITY],
+  ]) {
+    const out = proc.step(vocal.mid, vocal.side, sr, fft, 1 / 60, true, DEFAULT_SINGING_LIP_SYNC_SETTINGS);
+    assert.equal(Number.isFinite(out.mouthOpenY), true);
+    assert.equal(Number.isFinite(out.mouthForm), true);
+    assert.equal(Number.isFinite(out.confidence), true);
+  }
+});

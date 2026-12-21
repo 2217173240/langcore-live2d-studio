@@ -37,25 +37,35 @@ function resolveWithinDir(baseDir, rawPath) {
  * base directory), 'missing', or 'local' with `filePath`.
  */
 export function resolvePartFile({ rigFile, src, publicDir }) {
-  const cleanSrc = String(src || '').split(/[?#]/, 1)[0].trim();
+  const rawSrc = String(src || '');
+  const cleanSrc = rawSrc.split(/[?#]/, 1)[0].trim();
+  if (/[\u0000-\u001f\u007f]/.test(rawSrc)) return { kind: 'unsafe', cleanSrc };
   if (/^https?:\/\//i.test(cleanSrc)) return { kind: 'remote', cleanSrc };
   const rigDir = path.dirname(path.resolve(rigFile));
   let filePath;
   if (publicDir && (rigDir === path.resolve(publicDir) || isWithinDir(path.resolve(publicDir), rigDir))) {
     filePath = resolveWithinDir(publicDir, cleanSrc);
   } else {
+    const rawTrimmed = rawSrc.trim();
     const rel = cleanSrc.replace(/^(?:\.\/)+/, '');
     const unsafe =
       cleanSrc.startsWith('/') ||
       rel.startsWith('/') ||
       rel.includes('\\') ||
       rel.includes(':') ||
-      /[\u0000-\u001f\u007f]/.test(rel) ||
+      rawTrimmed.includes('\\') ||
+      rawTrimmed.includes(':') ||
+      rawTrimmed.split(/[\\/]/).includes('..') ||
       rel.split('/').includes('..');
     const partsIdx = rel.indexOf('/parts/');
     filePath = unsafe ? null : resolveWithinDir(rigDir, partsIdx >= 0 ? rel.slice(partsIdx + 1) : rel);
   }
   if (!filePath) return { kind: 'unsafe', cleanSrc };
   if (!fs.existsSync(filePath)) return { kind: 'missing', cleanSrc, filePath };
+  try {
+    if (!fs.statSync(filePath).isFile()) return { kind: 'missing', cleanSrc, filePath };
+  } catch {
+    return { kind: 'missing', cleanSrc, filePath };
+  }
   return { kind: 'local', cleanSrc, filePath };
 }

@@ -33,6 +33,7 @@ export const DEFAULT_BEAT_GROOVE_SETTINGS: Readonly<BeatGrooveSettings> = {
 };
 
 function clamp(v: number, lo: number, hi: number): number {
+  if (!Number.isFinite(v)) return lo <= 0 && hi >= 0 ? 0 : lo;
   return v < lo ? lo : v > hi ? hi : v;
 }
 
@@ -204,11 +205,10 @@ export function foldBpmToHumanGroove(rawBpm: number): number {
 }
 
 function phaseErrorToNearestBeat(phase: number): number {
+  if (!Number.isFinite(phase)) return 0;
   const nearest = Math.round(phase / Math.PI) * Math.PI;
-  let err = nearest - phase;
-  while (err > Math.PI * 0.5) err -= Math.PI;
-  while (err < -Math.PI * 0.5) err += Math.PI;
-  return err;
+  const err = nearest - phase;
+  return ((((err + Math.PI * 0.5) % Math.PI) + Math.PI) % Math.PI) - Math.PI * 0.5;
 }
 
 // Fixed 50 Hz audio analysis clock decoupled from display refresh rate (24..144+ fps)
@@ -619,7 +619,15 @@ export class BeatGrooveProcessor {
     const physDt = clamp(rawDt, 0.001, 0.12);
     this.elapsedSec += physDt;
 
-    const hasValidSpectrum = Boolean(isPlaying && spectrum && spectrum.length > 16);
+    const hasValidSpectrum = Boolean(
+      isPlaying &&
+        spectrum &&
+        spectrum.length > 16 &&
+        Number.isFinite(sampleRate) &&
+        sampleRate > 0 &&
+        Number.isFinite(fftSize) &&
+        fftSize > 0
+    );
     let onsetImpulse = 0;
 
     if (hasValidSpectrum && spectrum) {
