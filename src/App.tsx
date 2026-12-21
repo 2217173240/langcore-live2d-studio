@@ -1025,6 +1025,7 @@ export function App() {
     bgmRef,
     musicFileRef,
     beatGrooveRef,
+    singingLipSyncRef,
     musicChoice,
     customMusicUrl,
     musicTitle,
@@ -1037,7 +1038,13 @@ export function App() {
     beatGrooveSettings,
     beatGrooveSettingsRef,
     beatGrooveBpm,
+    singingEnabled,
+    singingEnabledRef,
+    singingSettings,
+    singingSettingsRef,
+    singingStatus,
     syncDetectedBpm,
+    syncSingingStatus,
     handleChangeMusic,
     handlePickMusic,
     handleMusicFile,
@@ -1047,6 +1054,9 @@ export function App() {
     handleToggleBeatGroove,
     handleUpdateBeatGrooveSettings,
     handleResetBeatGrooveSettings,
+    handleToggleSinging,
+    handleUpdateSingingSettings,
+    handleResetSingingSettings,
     handleAudioPlay,
     handleAudioPause,
     handleAudioEnded,
@@ -2089,6 +2099,7 @@ export function App() {
     audioRef,
     agentDriverRef,
     beatGrooveRef,
+    singingLipSyncRef,
     liveParamStoreRef,
     guestRuntimesRef,
     initialQueryRef,
@@ -2112,6 +2123,8 @@ export function App() {
     audioActiveRef,
     beatGrooveEnabledRef,
     beatGrooveSettingsRef,
+    singingEnabledRef,
+    singingSettingsRef,
     sarCardOpenRef,
     petOpenRef,
     miniStageOpenRef,
@@ -2137,6 +2150,7 @@ export function App() {
     obsSyncBackgroundTickerRef,
     drawLandmarksOverlay,
     syncDetectedBpm,
+    syncSingingStatus,
     setActiveMotionKey,
     setTelemetry,
   });
@@ -5945,6 +5959,9 @@ export function App() {
                 beatGrooveEnabled={beatGrooveEnabled}
                 beatGrooveBpm={beatGrooveBpm}
                 beatGrooveSettings={beatGrooveSettings}
+                singingEnabled={singingEnabled}
+                singingSettings={singingSettings}
+                singingStatus={singingStatus}
                 faceTrackingActive={resolveFaceTrackingActive({
                   trackingMode,
                   mockTrackingActive,
@@ -5960,6 +5977,9 @@ export function App() {
                 onToggleBeatGroove={handleToggleBeatGroove}
                 onUpdateBeatGrooveSettings={handleUpdateBeatGrooveSettings}
                 onResetBeatGrooveSettings={handleResetBeatGrooveSettings}
+                onToggleSinging={handleToggleSinging}
+                onUpdateSingingSettings={handleUpdateSingingSettings}
+                onResetSingingSettings={handleResetSingingSettings}
                 onStop={handleStopMusic}
               />
             )}

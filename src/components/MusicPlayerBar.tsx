@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  AudioLines,
   FolderOpen,
   Pause,
   Play,
@@ -13,6 +14,12 @@ import {
   isDefaultBeatGrooveSettings,
   type BeatGrooveSettings,
 } from '../engine/musicBeatGroove';
+import {
+  isDefaultSingingLipSyncSettings,
+  type SingingLipSyncSettings,
+  type SingingLipSyncStatus,
+  type SingingYieldSource,
+} from '../engine/singingLipSync';
 import { useI18n } from '../i18n/translations';
 import { StudioSlider } from './StudioSlider';
 
@@ -25,6 +32,9 @@ interface MusicPlayerBarProps {
   beatGrooveEnabled: boolean;
   beatGrooveBpm: number;
   beatGrooveSettings: BeatGrooveSettings;
+  singingEnabled: boolean;
+  singingSettings: SingingLipSyncSettings;
+  singingStatus: SingingLipSyncStatus;
   faceTrackingActive: boolean;
   isMobile: boolean;
   inspectorOpen: boolean;
@@ -35,6 +45,9 @@ interface MusicPlayerBarProps {
   onToggleBeatGroove: () => void;
   onUpdateBeatGrooveSettings: (patch: Partial<BeatGrooveSettings>) => void;
   onResetBeatGrooveSettings: () => void;
+  onToggleSinging: () => void;
+  onUpdateSingingSettings: (patch: Partial<SingingLipSyncSettings>) => void;
+  onResetSingingSettings: () => void;
   onStop: () => void;
 }
 
@@ -54,6 +67,9 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = React.memo(
     beatGrooveEnabled,
     beatGrooveBpm,
     beatGrooveSettings,
+    singingEnabled,
+    singingSettings,
+    singingStatus,
     faceTrackingActive,
     isMobile,
     inspectorOpen,
@@ -64,6 +80,9 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = React.memo(
     onToggleBeatGroove,
     onUpdateBeatGrooveSettings,
     onResetBeatGrooveSettings,
+    onToggleSinging,
+    onUpdateSingingSettings,
+    onResetSingingSettings,
     onStop,
   }) => {
     const { t } = useI18n();
@@ -80,9 +99,10 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = React.memo(
       setScrubValue(null);
     }, [trackKey, seekable]);
 
+    const anyFeatureEnabled = beatGrooveEnabled || singingEnabled;
     useEffect(() => {
-      if (!beatGrooveEnabled) setTuningOpen(false);
-    }, [beatGrooveEnabled]);
+      if (!anyFeatureEnabled) setTuningOpen(false);
+    }, [anyFeatureEnabled]);
 
     const commitScrub = useCallback(() => {
       const s = scrubRef.current;
@@ -108,6 +128,24 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = React.memo(
     const grooveMutedByFace =
       beatGrooveEnabled && faceTrackingActive && !beatGrooveSettings.allowDuringFaceTracking;
     const isDefaultSettings = isDefaultBeatGrooveSettings(beatGrooveSettings);
+    const isDefaultSinging = isDefaultSingingLipSyncSettings(singingSettings);
+
+    const yieldLabel = (src: SingingYieldSource): string => {
+      if (src === 'tts') return t.musicSingYieldTts;
+      if (src === 'mic') return t.musicSingYieldMic;
+      if (src === 'manual') return t.musicSingYieldManual;
+      if (src === 'webcam') return t.musicSingYieldWebcam;
+      return '';
+    };
+    const singingYielded = singingEnabled && singingStatus.yieldedTo !== null;
+    const singingConfPct = Math.round(singingStatus.confidence * 100);
+    const singingSummary = !singingEnabled
+      ? t.musicSingToggle
+      : singingYielded
+        ? yieldLabel(singingStatus.yieldedTo)
+        : singingStatus.active
+          ? `${singingStatus.viseme} ${singingConfPct}%`
+          : t.musicSingToggle;
 
     // On mobile without a bottom sheet, anchor cleanly above Dock (10px), Quick Mode Switcher
     // (+68px), and WorkshopShelf (+124px) so controls never overlap.
@@ -153,59 +191,6 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = React.memo(
           >
             {title}
           </span>
-
-          <button
-            type="button"
-            data-testid="music-groove-toggle"
-            onClick={onToggleBeatGroove}
-            aria-pressed={beatGrooveEnabled}
-            aria-label={t.musicBeatGroove}
-            title={t.musicBeatGroove}
-            className="md3-interactive h-7 px-2 rounded-full flex items-center gap-1 text-[10px] font-semibold shrink-0 cursor-pointer"
-            style={{
-              background: grooveMutedByFace
-                ? 'var(--md-sys-color-surface-container-high)'
-                : beatGrooveEnabled
-                  ? 'var(--md-sys-color-primary-container)'
-                  : 'var(--md-sys-color-surface-container-high)',
-              color: grooveMutedByFace
-                ? 'var(--md-sys-color-on-surface-variant)'
-                : beatGrooveEnabled
-                  ? 'var(--md-sys-color-on-primary-container)'
-                  : 'var(--md-sys-color-on-surface-variant)',
-            }}
-          >
-            <Activity className="w-3 h-3 shrink-0" />
-            <span className="font-mono-num">
-              {grooveMutedByFace
-                ? t.musicBeatFaceMutedTag
-                : beatGrooveEnabled && beatGrooveBpm > 0
-                  ? `${beatGrooveBpm}`
-                  : t.musicBeatGroove}
-            </span>
-          </button>
-
-          {beatGrooveEnabled && (
-            <button
-              type="button"
-              data-testid="music-tune-toggle"
-              onClick={() => setTuningOpen((v) => !v)}
-              aria-expanded={tuningOpen}
-              aria-label={t.musicBeatTune}
-              title={t.musicBeatTune}
-              className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
-              style={{
-                background: tuningOpen
-                  ? 'var(--md-sys-color-secondary-container)'
-                  : 'transparent',
-                color: tuningOpen
-                  ? 'var(--md-sys-color-on-secondary-container)'
-                  : 'var(--md-sys-color-on-surface-variant)',
-              }}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-            </button>
-          )}
 
           <button
             type="button"
@@ -311,103 +296,341 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = React.memo(
           </span>
         </div>
 
-        {beatGrooveEnabled && tuningOpen && (
+        <div className="flex items-center gap-1.5 min-w-0">
+          <button
+            type="button"
+            data-testid="music-groove-toggle"
+            onClick={onToggleBeatGroove}
+            aria-pressed={beatGrooveEnabled}
+            aria-label={t.musicBeatGroove}
+            title={t.musicBeatGroove}
+            className="md3-interactive h-6 px-2 rounded-full flex items-center gap-1 text-[10px] font-semibold shrink-0 cursor-pointer"
+            style={{
+              background: grooveMutedByFace
+                ? 'var(--md-sys-color-surface-container-high)'
+                : beatGrooveEnabled
+                  ? 'var(--md-sys-color-primary-container)'
+                  : 'var(--md-sys-color-surface-container-high)',
+              color: grooveMutedByFace
+                ? 'var(--md-sys-color-on-surface-variant)'
+                : beatGrooveEnabled
+                  ? 'var(--md-sys-color-on-primary-container)'
+                  : 'var(--md-sys-color-on-surface-variant)',
+            }}
+          >
+            <Activity className="w-3 h-3 shrink-0" />
+            <span className="font-mono-num">
+              {grooveMutedByFace
+                ? t.musicBeatFaceMutedTag
+                : beatGrooveEnabled && beatGrooveBpm > 0
+                  ? `${beatGrooveBpm}`
+                  : t.musicBeatGroove}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="music-singing-toggle"
+            onClick={onToggleSinging}
+            aria-pressed={singingEnabled}
+            aria-label={t.musicSingToggle}
+            title={t.musicSingToggle}
+            className="md3-interactive h-6 px-2 rounded-full flex items-center gap-1 text-[10px] font-semibold shrink-0 cursor-pointer"
+            style={{
+              background: singingYielded
+                ? 'var(--md-sys-color-surface-container-high)'
+                : singingEnabled
+                  ? 'var(--md-sys-color-tertiary-container, var(--md-sys-color-primary-container))'
+                  : 'var(--md-sys-color-surface-container-high)',
+              color: singingYielded
+                ? 'var(--md-sys-color-on-surface-variant)'
+                : singingEnabled
+                  ? 'var(--md-sys-color-on-tertiary-container, var(--md-sys-color-on-primary-container))'
+                  : 'var(--md-sys-color-on-surface-variant)',
+            }}
+          >
+            <AudioLines className="w-3 h-3 shrink-0" />
+            <span className="font-mono-num whitespace-nowrap">{singingSummary}</span>
+          </button>
+
+          <span className="flex-1 min-w-0" />
+
+          {anyFeatureEnabled && (
+            <button
+              type="button"
+              data-testid="music-tune-toggle"
+              onClick={() => setTuningOpen((v) => !v)}
+              aria-expanded={tuningOpen}
+              aria-label={beatGrooveEnabled ? t.musicBeatTune : t.musicSingTune}
+              title={beatGrooveEnabled ? t.musicBeatTune : t.musicSingTune}
+              className="md3-interactive w-6 h-6 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+              style={{
+                background: tuningOpen
+                  ? 'var(--md-sys-color-secondary-container)'
+                  : 'transparent',
+                color: tuningOpen
+                  ? 'var(--md-sys-color-on-secondary-container)'
+                  : 'var(--md-sys-color-on-surface-variant)',
+              }}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {anyFeatureEnabled && tuningOpen && (
           <div
             data-testid="music-tuning-drawer"
-            className="pt-2 mt-0.5 border-t flex flex-col gap-2"
+            className="pt-2 mt-0.5 border-t flex flex-col gap-2 max-h-[48vh] overflow-y-auto"
             style={{ borderColor: 'var(--hig-separator)' }}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span
-                className="text-[11px] font-semibold"
-                style={{ color: 'var(--md-sys-color-on-surface)' }}
+            {beatGrooveEnabled && (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="text-[11px] font-semibold"
+                    style={{ color: 'var(--md-sys-color-on-surface)' }}
+                  >
+                    {t.musicBeatTune}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={onResetBeatGrooveSettings}
+                      disabled={isDefaultSettings}
+                      aria-label={t.musicBeatReset}
+                      title={t.musicBeatReset}
+                      className="md3-interactive h-6 px-2 rounded-full flex items-center gap-1 text-[10px] font-medium cursor-pointer disabled:opacity-40 disabled:cursor-default"
+                      style={{
+                        background: 'var(--md-sys-color-surface-container-high)',
+                        color: 'var(--md-sys-color-on-surface-variant)',
+                      }}
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>{t.musicBeatReset}</span>
+                    </button>
+                    {!singingEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => setTuningOpen(false)}
+                        aria-label={t.closePanel}
+                        className="md3-interactive w-6 h-6 rounded-full flex items-center justify-center cursor-pointer"
+                        style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <StudioSlider
+                  label={t.musicBeatIntensity}
+                  value={beatGrooveSettings.intensity}
+                  min={0.2}
+                  max={1.6}
+                  step={0.05}
+                  defaultValue={1.0}
+                  unit="×"
+                  onChange={(val) => onUpdateBeatGrooveSettings({ intensity: val })}
+                />
+
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <div className="min-w-0">
+                    <div
+                      className="text-[11px] font-medium truncate"
+                      style={{ color: 'var(--md-sys-color-on-surface)' }}
+                    >
+                      {t.musicBeatFaceOverlay}
+                    </div>
+                    <div
+                      className="text-[10px] leading-tight"
+                      style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+                    >
+                      {t.musicBeatFaceOverlayHint}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    data-testid="music-face-overlay-toggle"
+                    aria-checked={beatGrooveSettings.allowDuringFaceTracking}
+                    onClick={() =>
+                      onUpdateBeatGrooveSettings({
+                        allowDuringFaceTracking: !beatGrooveSettings.allowDuringFaceTracking,
+                      })
+                    }
+                    className="relative w-9 h-5 rounded-full shrink-0 transition-colors cursor-pointer"
+                    style={{
+                      background: beatGrooveSettings.allowDuringFaceTracking
+                        ? 'var(--md-sys-color-primary)'
+                        : 'var(--md-sys-color-surface-container-highest)',
+                    }}
+                  >
+                    <span
+                      className="block w-3.5 h-3.5 rounded-full transition-transform"
+                      style={{
+                        background: beatGrooveSettings.allowDuringFaceTracking
+                          ? 'var(--md-sys-color-on-primary)'
+                          : 'var(--md-sys-color-outline)',
+                        transform: beatGrooveSettings.allowDuringFaceTracking
+                          ? 'translateX(19px)'
+                          : 'translateX(3px)',
+                      }}
+                    />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {singingEnabled && (
+              <div
+                className={`flex flex-col gap-1.5 ${beatGrooveEnabled ? 'pt-2 border-t' : ''}`}
+                style={beatGrooveEnabled ? { borderColor: 'var(--hig-separator)' } : undefined}
               >
-                {t.musicBeatTune}
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={onResetBeatGrooveSettings}
-                  disabled={isDefaultSettings}
-                  aria-label={t.musicBeatReset}
-                  title={t.musicBeatReset}
-                  className="md3-interactive h-6 px-2 rounded-full flex items-center gap-1 text-[10px] font-medium cursor-pointer disabled:opacity-40 disabled:cursor-default"
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="text-[11px] font-semibold"
+                    style={{ color: 'var(--md-sys-color-on-surface)' }}
+                  >
+                    {t.musicSingTune}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="music-singing-reset"
+                      onClick={onResetSingingSettings}
+                      disabled={isDefaultSinging}
+                      aria-label={t.musicBeatReset}
+                      title={t.musicBeatReset}
+                      className="md3-interactive h-6 px-2 rounded-full flex items-center gap-1 text-[10px] font-medium cursor-pointer disabled:opacity-40 disabled:cursor-default"
+                      style={{
+                        background: 'var(--md-sys-color-surface-container-high)',
+                        color: 'var(--md-sys-color-on-surface-variant)',
+                      }}
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>{t.musicBeatReset}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTuningOpen(false)}
+                      aria-label={t.closePanel}
+                      className="md3-interactive w-6 h-6 rounded-full flex items-center justify-center cursor-pointer"
+                      style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  data-testid="music-singing-status"
+                  className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg text-[10px] font-mono-num"
                   style={{
-                    background: 'var(--md-sys-color-surface-container-high)',
+                    background: 'var(--md-sys-color-surface-container)',
                     color: 'var(--md-sys-color-on-surface-variant)',
                   }}
                 >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>{t.musicBeatReset}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTuningOpen(false)}
-                  aria-label={t.closePanel}
-                  className="md3-interactive w-6 h-6 rounded-full flex items-center justify-center cursor-pointer"
-                  style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            <StudioSlider
-              label={t.musicBeatIntensity}
-              value={beatGrooveSettings.intensity}
-              min={0.2}
-              max={1.6}
-              step={0.05}
-              defaultValue={1.0}
-              unit="×"
-              onChange={(val) => onUpdateBeatGrooveSettings({ intensity: val })}
-            />
-
-            <div className="flex items-center justify-between gap-2 pt-0.5">
-              <div className="min-w-0">
-                <div
-                  className="text-[11px] font-medium truncate"
-                  style={{ color: 'var(--md-sys-color-on-surface)' }}
-                >
-                  {t.musicBeatFaceOverlay}
+                  <span>
+                    {t.musicSingConfidence}: {singingConfPct}%
+                  </span>
+                  <span>
+                    {singingYielded
+                      ? `${t.musicSingYielded}: ${yieldLabel(singingStatus.yieldedTo)}`
+                      : `${t.musicSingViseme}: ${singingStatus.viseme}`}
+                  </span>
                 </div>
-                <div
-                  className="text-[10px] leading-tight"
-                  style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-                >
-                  {t.musicBeatFaceOverlayHint}
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                data-testid="music-face-overlay-toggle"
-                aria-checked={beatGrooveSettings.allowDuringFaceTracking}
-                onClick={() =>
-                  onUpdateBeatGrooveSettings({
-                    allowDuringFaceTracking: !beatGrooveSettings.allowDuringFaceTracking,
-                  })
-                }
-                className="relative w-9 h-5 rounded-full shrink-0 transition-colors cursor-pointer"
-                style={{
-                  background: beatGrooveSettings.allowDuringFaceTracking
-                    ? 'var(--md-sys-color-primary)'
-                    : 'var(--md-sys-color-surface-container-highest)',
-                }}
-              >
-                <span
-                  className="block w-3.5 h-3.5 rounded-full transition-transform"
-                  style={{
-                    background: beatGrooveSettings.allowDuringFaceTracking
-                      ? 'var(--md-sys-color-on-primary)'
-                      : 'var(--md-sys-color-outline)',
-                    transform: beatGrooveSettings.allowDuringFaceTracking
-                      ? 'translateX(19px)'
-                      : 'translateX(3px)',
-                  }}
+
+                <StudioSlider
+                  label={t.musicSingAmplitude}
+                  value={singingSettings.amplitude}
+                  min={0.3}
+                  max={1.6}
+                  step={0.05}
+                  defaultValue={1.0}
+                  unit="×"
+                  onChange={(val) => onUpdateSingingSettings({ amplitude: val })}
                 />
-              </button>
-            </div>
+
+                <StudioSlider
+                  label={t.musicSingSensitivity}
+                  value={singingSettings.sensitivity}
+                  min={0.4}
+                  max={1.8}
+                  step={0.05}
+                  defaultValue={1.0}
+                  unit="×"
+                  onChange={(val) => onUpdateSingingSettings({ sensitivity: val })}
+                />
+
+                <StudioSlider
+                  label={t.musicSingSmoothing}
+                  value={singingSettings.smoothing}
+                  min={0.1}
+                  max={0.9}
+                  step={0.05}
+                  defaultValue={0.45}
+                  onChange={(val) => onUpdateSingingSettings({ smoothing: val })}
+                />
+
+                <StudioSlider
+                  label={t.musicSingAvOffset}
+                  value={singingSettings.avOffsetMs}
+                  min={-300}
+                  max={300}
+                  step={25}
+                  defaultValue={0}
+                  unit="ms"
+                  onChange={(val) => onUpdateSingingSettings({ avOffsetMs: val })}
+                />
+
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <div className="min-w-0">
+                    <div
+                      className="text-[11px] font-medium truncate"
+                      style={{ color: 'var(--md-sys-color-on-surface)' }}
+                    >
+                      {t.musicSingFaceOverlay}
+                    </div>
+                    <div
+                      className="text-[10px] leading-tight"
+                      style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+                    >
+                      {t.musicSingFaceOverlayHint}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    data-testid="music-singing-face-overlay-toggle"
+                    aria-checked={singingSettings.allowDuringFaceTracking}
+                    onClick={() =>
+                      onUpdateSingingSettings({
+                        allowDuringFaceTracking: !singingSettings.allowDuringFaceTracking,
+                      })
+                    }
+                    className="relative w-9 h-5 rounded-full shrink-0 transition-colors cursor-pointer"
+                    style={{
+                      background: singingSettings.allowDuringFaceTracking
+                        ? 'var(--md-sys-color-primary)'
+                        : 'var(--md-sys-color-surface-container-highest)',
+                    }}
+                  >
+                    <span
+                      className="block w-3.5 h-3.5 rounded-full transition-transform"
+                      style={{
+                        background: singingSettings.allowDuringFaceTracking
+                          ? 'var(--md-sys-color-on-primary)'
+                          : 'var(--md-sys-color-outline)',
+                        transform: singingSettings.allowDuringFaceTracking
+                          ? 'translateX(19px)'
+                          : 'translateX(3px)',
+                      }}
+                    />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
