@@ -37,7 +37,19 @@ export class GuestActorRuntime {
   private disposed = false;
 
   constructor(canvas: HTMLCanvasElement, onContextRestored: () => void) {
-    this.renderer = new Live2DWebGLRenderer(canvas, { onContextRestored });
+    this.renderer = new Live2DWebGLRenderer(canvas, {
+      onContextRestored: () => {
+        this.loadController?.abort();
+        this.loadController = null;
+        this.loadSeq++;
+        this.ready = false;
+        onContextRestored();
+      },
+    });
+  }
+
+  public isReady(): boolean {
+    return this.ready && !this.disposed && Boolean(this.renderer);
   }
 
   public async load(pack: CharacterPack): Promise<void> {

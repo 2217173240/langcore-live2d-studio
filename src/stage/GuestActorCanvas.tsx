@@ -57,7 +57,7 @@ export const GuestActorCanvas: React.FC<GuestActorCanvasProps> = React.memo(
       setShown(false);
       runtime.load(pack).then(
         () => {
-          if (!cancelled) setShown(true);
+          if (!cancelled && runtime.isReady()) setShown(true);
         },
         () => {
           if (!cancelled) onErrorRef.current(key, characterId);

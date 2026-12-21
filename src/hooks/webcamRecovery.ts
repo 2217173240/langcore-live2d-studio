@@ -1,0 +1,59 @@
+export interface VideoTrackLike {
+  readonly readyState?: string;
+}
+
+export interface MediaStreamLike {
+  getVideoTracks?: () => readonly VideoTrackLike[];
+}
+
+export interface ForegroundVideoLike {
+  readonly srcObject?: unknown;
+  readonly paused?: boolean;
+  readonly ended?: boolean;
+  play?: () => Promise<unknown> | void;
+}
+
+export type ForegroundWebcamState = 'ok' | 'resume-video' | 'track-ended';
+
+/**
+ * Returns true when `stream` contains at least one live video track.
+ * Muted tracks remain live because hardware shutters and OS interruptions can unmute them.
+ */
+export function hasLiveVideoTrack(stream: unknown): boolean {
+  if (!stream || typeof stream !== 'object') return false;
+  const getVideoTracks = (stream as MediaStreamLike).getVideoTracks;
+  if (typeof getVideoTracks !== 'function') return false;
+  const tracks = getVideoTracks.call(stream);
+  if (!Array.isArray(tracks)) return false;
+  return tracks.some((track) => track?.readyState === 'live');
+}
+
+/**
+ * Inspects an active webcam `<video>` element when returning to the foreground so browsers
+ * that silently killed or detached a track while hidden do not leave tracking stuck active.
+ */
+export function inspectForegroundWebcamState(input: {
+  running: boolean;
+  starting: boolean;
+  hidden: boolean;
+  video: ForegroundVideoLike | null | undefined;
+  /** False while a video element swap (PiP / mobile / HoloCard) has not yet attached the live stream. */
+  attached?: boolean;
+}): ForegroundWebcamState {
+  if (
+    !input.running ||
+    input.starting ||
+    input.hidden ||
+    !input.video ||
+    input.attached === false
+  ) {
+    return 'ok';
+  }
+  if (input.video.ended === true || !hasLiveVideoTrack(input.video.srcObject)) {
+    return 'track-ended';
+  }
+  if (input.video.paused === true) {
+    return 'resume-video';
+  }
+  return 'ok';
+}

@@ -53,6 +53,7 @@ import {
   stepExpressionTarget,
 } from './hooks/renderLoopCore';
 import { useStudioRenderLoop } from './hooks/useStudioRenderLoop';
+import { inspectForegroundWebcamState } from './hooks/webcamRecovery';
 import { useI18n } from './i18n/translations';
 
 const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -305,6 +306,7 @@ export function PetApp() {
 
   const stopPetWebcam = useCallback(() => {
     webcamStartPromiseRef.current = null;
+    webcamActiveRef.current = false;
     trackerRef.current.stop();
     setWebcamActive(false);
     socketRef.current?.send({ type: 'pet:telemetry', telemetry: IDLE_TELEMETRY });
@@ -316,6 +318,7 @@ export function PetApp() {
       cameraInterruptedRef.current
     );
     webcamStartPromiseRef.current = null;
+    webcamActiveRef.current = false;
     trackerRef.current.stop();
     setWebcamActive(next.webcamActive);
     if (next.trackingMode !== trackingModeRef.current) {
@@ -329,6 +332,26 @@ export function PetApp() {
     });
     showPetToast(next.error);
   }, [showPetToast]);
+
+  // Recover from streams killed or paused while the Pet window was hidden.
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      const video = videoRef.current;
+      const state = inspectForegroundWebcamState({
+        running: trackerRef.current.isRunning(),
+        starting: Boolean(webcamStartPromiseRef.current),
+        hidden: document.hidden,
+        video,
+      });
+      if (state === 'track-ended') {
+        handlePetCameraEnded();
+      } else if (state === 'resume-video' && video) {
+        Promise.resolve(video.play()).catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [handlePetCameraEnded]);
 
   const startPetWebcam = useCallback(async () => {
     const video = videoRef.current;
