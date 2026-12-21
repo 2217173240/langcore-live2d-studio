@@ -10,6 +10,7 @@ import {
 import type { CharacterRenderConfig } from '../characters/types';
 import type { ParamValues, RenderOptions, RigManifest } from '../types/live2d';
 import { Live2DWebGLRenderer } from 'banana-live2d-player';
+import { isRendererManifestActive } from '../stage/guestRuntime';
 import {
   canSyncMiniStagePartStates,
   clampMiniStagePan,
@@ -189,7 +190,13 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
     void renderer
       .loadRig(manifest, renderConfig, signal)
       .then(() => {
-        if (signal.aborted || rendererRef.current !== renderer || renderer.getManifest() !== manifest) return;
+        if (
+          signal.aborted ||
+          rendererRef.current !== renderer ||
+          !isRendererManifestActive(renderer, manifest)
+        ) {
+          return;
+        }
         loadedManifestRef.current = manifest;
         renderer.updatePartState(partStatesRef.current);
         setRigLoading(false);

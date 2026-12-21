@@ -6,6 +6,7 @@ import { CardGuide } from '../components/CardGuide';
 import { createPortal } from 'react-dom';
 import { Library, Maximize2, Minimize2, Pause, Play, RotateCcw, Save, Video, X } from 'lucide-react';
 import { Live2DWebGLRenderer, parseRigManifest } from 'banana-live2d-player';
+import { isRendererManifestActive } from '../stage/guestRuntime';
 import { DEFAULT_CHARACTER_ID, findCharacterPack } from '../characters/registry';
 import { useI18n } from '../i18n/translations';
 import {
@@ -385,7 +386,7 @@ export const SarCardStage = memo(function SarCardStage({
         recovery.handleActorRestored((signal) => activeRenderer.loadRig(manifest, renderConfig, signal));
       });
       await renderer.loadRig(manifest, pack.render, initController.signal);
-      if (disposed || renderer.getManifest() !== manifest) return;
+      if (disposed || !isRendererManifestActive(renderer, manifest)) return;
       layers = createSarLayers({
         renderer,
         actor,

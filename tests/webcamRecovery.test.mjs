@@ -5,6 +5,7 @@ import { createServer } from 'vite';
 import {
   hasLiveVideoTrack,
   inspectForegroundWebcamState,
+  resolveStartupWebcamCommit,
   shouldEscalateAttachError,
 } from '../src/hooks/webcamRecovery.ts';
 import { resolvePetCameraEndedState } from '../src/bridge/petPlayback.ts';
@@ -289,6 +290,50 @@ test('shouldEscalateAttachError ignores stale targets, intentional stops, and li
       video: nullStreamVideo,
     }),
     true
+  );
+});
+
+test('resolveStartupWebcamCommit preserves live stream across mid-startup PiP/layout swaps', () => {
+  const liveMain = makeVideo();
+  const livePip = makeVideo();
+  const unattachedPip = makeVideo({ srcObject: null });
+  const deadMain = makeVideo({ srcObject: makeStream([{ readyState: 'ended' }]) });
+  const deadPip = makeVideo({ srcObject: makeStream([{ readyState: 'ended' }]) });
+
+  // Normal startup with live track -> ok and attaches immediately
+  assert.deepEqual(
+    resolveStartupWebcamCommit({ startedVideo: liveMain, currentTarget: liveMain }),
+    { ok: true, attachedTarget: liveMain }
+  );
+
+  // Normal startup whose track died while awaiting -> fail
+  assert.deepEqual(
+    resolveStartupWebcamCommit({ startedVideo: deadMain, currentTarget: deadMain }),
+    { ok: false, attachedTarget: null }
+  );
+
+  // PiP toggled mid-startup before passive attachVideo ran -> keep stream alive, defer attachedTarget
+  assert.deepEqual(
+    resolveStartupWebcamCommit({ startedVideo: liveMain, currentTarget: unattachedPip }),
+    { ok: true, attachedTarget: null }
+  );
+
+  // Target transiently null during swap while original video is live -> keep stream alive
+  assert.deepEqual(
+    resolveStartupWebcamCommit({ startedVideo: liveMain, currentTarget: null }),
+    { ok: true, attachedTarget: null }
+  );
+
+  // PiP toggled mid-startup and already attached with a live track -> ok and attaches PiP target
+  assert.deepEqual(
+    resolveStartupWebcamCommit({ startedVideo: unattachedPip, currentTarget: livePip }),
+    { ok: true, attachedTarget: livePip }
+  );
+
+  // Both original and swap target are dead -> fail
+  assert.deepEqual(
+    resolveStartupWebcamCommit({ startedVideo: deadMain, currentTarget: deadPip }),
+    { ok: false, attachedTarget: null }
   );
 });
 

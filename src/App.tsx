@@ -160,7 +160,11 @@ import {
   type StageCast,
 } from './stage/cast';
 import { GuestActorCanvas } from './stage/GuestActorCanvas';
-import type { GuestRuntimeRegistry } from './stage/guestRuntime';
+import {
+  isRendererManifestActive,
+  isRendererPackActive,
+  type GuestRuntimeRegistry,
+} from './stage/guestRuntime';
 import {
   findMd3Backdrop,
   parseMd3BackdropParam,
@@ -262,6 +266,7 @@ import { resolvePartDownloadHref } from './utils/optimizedPartSrc';
 import {
   hasLiveVideoTrack,
   inspectForegroundWebcamState,
+  resolveStartupWebcamCommit,
   shouldEscalateAttachError,
 } from './hooks/webcamRecovery';
 
@@ -1506,7 +1511,7 @@ export function App() {
     if (
       resume === targetCharacterId &&
       baseManifestRef.current?.packId === resume &&
-      rendererRef.current?.getManifest()?.packId === resume
+      isRendererPackActive(rendererRef.current, resume)
     ) {
       return;
     }
@@ -1557,7 +1562,7 @@ export function App() {
           },
         });
         const renderer = rendererRef.current;
-        if (!loaded || controller.signal.aborted || !renderer || renderer.getManifest() !== loaded.manifest) return;
+        if (!loaded || controller.signal.aborted || !renderer || !isRendererManifestActive(renderer, loaded.manifest)) return;
 
         const { baseData, manifest: data } = loaded;
         physicsRef.current.setChains(data.physics, data.physicsFps);
@@ -1611,7 +1616,7 @@ export function App() {
         if (
           !controller.signal.aborted &&
           rendererRef.current === renderer &&
-          renderer.getManifest() === data
+          isRendererManifestActive(renderer, data)
         ) {
           // The canvas size is only known after loading. Refit an untouched stage
           // without overwriting a shared view, an OBS view or the user's own pose framing.
@@ -1695,7 +1700,7 @@ export function App() {
         rendererRef.current !== renderer ||
         baseManifestRef.current !== base ||
         targetCharacterIdRef.current !== base.packId ||
-        renderer.getManifest() !== next
+        !isRendererManifestActive(renderer, next)
       ) {
         return;
       }
@@ -2289,11 +2294,15 @@ export function App() {
       const currentTarget = miniStageOpenRef.current
         ? (pipVideoRef.current ?? videoRef.current)
         : videoRef.current;
-      if (!currentTarget || !hasLiveVideoTrack(currentTarget.srcObject)) {
+      const commit = resolveStartupWebcamCommit({
+        startedVideo: video,
+        currentTarget,
+      });
+      if (!commit.ok) {
         showCameraError(new DOMException('Camera disconnected', 'NotReadableError'));
         return;
       }
-      attachedVideoRef.current = currentTarget;
+      attachedVideoRef.current = commit.attachedTarget;
       if (!isObsMode && trackingSourceRef.current !== 'webcam') {
         trackingSourceRef.current = 'webcam';
         setTrackingSource('webcam');

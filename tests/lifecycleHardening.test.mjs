@@ -135,6 +135,8 @@ function makeLocalPack(id, onRevoke, sourceId = `src-${id}`) {
 let vite;
 let registry;
 let GuestActorRuntime;
+let isRendererManifestActive;
+let isRendererPackActive;
 let createDefaultParams;
 let createDefaultRenderOptions;
 let onImageLoadHook = null;
@@ -184,7 +186,8 @@ before(async () => {
     optimizeDeps: { noDiscovery: true },
   });
   registry = await vite.ssrLoadModule('/src/characters/registry.ts');
-  ({ GuestActorRuntime } = await vite.ssrLoadModule('/src/stage/guestRuntime.ts'));
+  ({ GuestActorRuntime, isRendererManifestActive, isRendererPackActive } =
+    await vite.ssrLoadModule('/src/stage/guestRuntime.ts'));
   ({ createDefaultParams } = await vite.ssrLoadModule('/src/types/live2d.ts'));
   ({ createDefaultRenderOptions } = await vite.ssrLoadModule('/src/hooks/renderLoopCore.ts'));
 });
@@ -352,4 +355,59 @@ test('OBS monotonic reset sequence never repeats or moves backward', () => {
   // Normal forward clock jump adopts wall clock time.
   const jumped = nextSeq(seq, 1_700_000_005_000);
   assert.equal(jumped, 1_700_000_005_000);
+});
+
+test('isRendererManifestActive and isRendererPackActive reject stale manifest with cleared parts', () => {
+  const manifest = { packId: 'pack-a', parts: [{ id: 'face_base' }] };
+  const otherManifest = { packId: 'pack-a', parts: [{ id: 'face_base' }] };
+  const emptyManifest = { packId: 'pack-empty', parts: [] };
+
+  const healthyRenderer = {
+    getManifest: () => manifest,
+    getPartBasePositions: (id) => (id === 'face_base' ? new Float32Array(8) : null),
+  };
+  assert.equal(isRendererManifestActive(healthyRenderer, manifest), true);
+  assert.equal(isRendererManifestActive(healthyRenderer, otherManifest), false);
+  assert.equal(isRendererPackActive(healthyRenderer, 'pack-a'), true);
+  assert.equal(isRendererPackActive(healthyRenderer, 'pack-b'), false);
+
+  // Simulates context loss where getManifest() still returns the old object but partMap was cleared.
+  const lostWithStaleManifest = {
+    getManifest: () => manifest,
+    getPartBasePositions: () => null,
+  };
+  assert.equal(isRendererManifestActive(lostWithStaleManifest, manifest), false);
+  assert.equal(isRendererPackActive(lostWithStaleManifest, 'pack-a'), false);
+
+  // Zero-part manifest only requires reference/packId match.
+  const emptyRenderer = {
+    getManifest: () => emptyManifest,
+    getPartBasePositions: () => null,
+  };
+  assert.equal(isRendererManifestActive(emptyRenderer, emptyManifest), true);
+  assert.equal(isRendererPackActive(emptyRenderer, 'pack-empty'), true);
+});
+
+test('GuestActorRuntime stays not-ready when context is lost on an already-loaded renderer', async () => {
+  const canvas = makeMockCanvas();
+  const runtime = new GuestActorRuntime(canvas, () => {});
+  const pack = makeLocalPack('guest-already-loaded-loss', () => {}, 'g-loaded-loss');
+
+  try {
+    // First load succeeds so renderer.getManifest() holds a loaded manifest reference.
+    await runtime.load(pack);
+    assert.equal(runtime.isReady(), true);
+
+    // Lose context without firing webglcontextrestored, then retry load() with the same pack.
+    canvas.dispatchEvent('webglcontextlost');
+    canvas.lose();
+    await runtime.load(pack);
+    assert.equal(
+      runtime.isReady(),
+      false,
+      'retried load on context-lost renderer must not mark stale manifest ready'
+    );
+  } finally {
+    runtime.dispose();
+  }
 });
