@@ -41,6 +41,8 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function sanitizeParams(value: unknown): ParamValues {
   if (!isRecord(value)) throw new Error('params must be an object');
   const out: Record<string, number> = {};
@@ -50,6 +52,7 @@ function sanitizeParams(value: unknown): ParamValues {
     if (typeof raw !== 'number' || !Number.isFinite(raw)) {
       throw new Error(`params.${key} must be a finite number`);
     }
+    if (RESERVED_KEYS.has(key)) continue;
     out[key] = clamp(raw, -PARAM_LIMIT, PARAM_LIMIT);
   }
   return out as ParamValues;
@@ -70,7 +73,7 @@ function sanitizePartStates(
     if (typeof raw.opacity !== 'number' || !Number.isFinite(raw.opacity)) {
       throw new Error(`partStates.${key}.opacity must be a finite number`);
     }
-    if (key === '__proto__') continue;
+    if (RESERVED_KEYS.has(key)) continue;
     out[key] = { visible: raw.visible, opacity: clamp(raw.opacity, 0, 1) };
   }
   return out;
@@ -142,7 +145,9 @@ export function serializePreset(preset: LookPreset): string {
  */
 export function parsePreset(text: string): LookPreset {
   if (typeof text !== 'string') throw new Error('Preset file must be text');
-  if (text.length > MAX_LOOK_BYTES) throw new Error('Preset file is too large');
+  if (text.length > MAX_LOOK_BYTES || new TextEncoder().encode(text).length > MAX_LOOK_BYTES) {
+    throw new Error('Preset file is too large');
+  }
 
   let envelope: unknown;
   try {
@@ -188,8 +193,9 @@ export function fitLookToRig(look: LookPreset, current: LookPreset, definitions:
   const partStates = { ...current.partStates };
   let adapted = false;
   for (const { id, min, max } of definitions) {
+    if (!Object.hasOwn(look.params, id)) continue;
     const value = look.params[id];
-    if (typeof value === 'number') params[id] = clamp(value, min, max);
+    if (typeof value === 'number' && Number.isFinite(value)) params[id] = clamp(value, min, max);
   }
   for (const id of Object.keys(partStates)) {
     if (Object.hasOwn(look.partStates, id)) partStates[id] = look.partStates[id];

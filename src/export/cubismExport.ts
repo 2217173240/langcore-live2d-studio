@@ -117,20 +117,24 @@ class StraightAlphaReader {
     const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     if (bitmap.width > maxSize || bitmap.height > maxSize) return null;
     const tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    let out: Uint8Array | null = null;
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
-      out = new Uint8Array(bitmap.width * bitmap.height * 4);
+    if (!tex) return null;
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        return null;
+      }
+      const out = new Uint8Array(bitmap.width * bitmap.height * 4);
       gl.readPixels(0, 0, bitmap.width, bitmap.height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+      return out;
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteTexture(tex);
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.deleteTexture(tex);
-    return out;
   }
 
   dispose(): void {
@@ -216,41 +220,84 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
   const parts: Live2DPartMeta[] = [...manifest.parts].sort((a, b) => a.zIndex - b.zIndex);
   if (parts.length === 0) throw new Error('This rig has no parts to export');
 
-  const bitmaps = await Promise.all(parts.map((p) => decodeImage(p.src)));
-
-  // Packs may ship textures at an integer multiple of the rig canvas (e.g. 3x), and a few parts at a
-  // higher one (eyes at 10x). Export at the multiple that covers the most area; the rest is resampled.
-  const areaByScale = new Map<number, number>();
-  parts.forEach((p, i) => {
-    if (p.bounds.w <= 0) return;
-    const s = Math.max(1, Math.min(8, Math.round(bitmaps[i].width / p.bounds.w)));
-    areaByScale.set(s, (areaByScale.get(s) ?? 0) + p.bounds.w * p.bounds.h);
-  });
-  let scale = 1;
-  let widest = 0;
-  for (const [s, area] of areaByScale) {
-    if (area > widest || (area === widest && s > scale)) {
-      scale = s;
-      widest = area;
+  const settled = await Promise.allSettled(parts.map((p) => decodeImage(p.src)));
+  const bitmaps: Array<ImageBitmap | null> = [];
+  let firstErr: unknown = null;
+  for (const item of settled) {
+    if (item.status === 'fulfilled') {
+      bitmaps.push(item.value);
+    } else if (firstErr === null) {
+      firstErr = item.reason;
     }
   }
-  const docWidth = Math.round(manifest.canvasWidth * scale);
-  const docHeight = Math.round(manifest.canvasHeight * scale);
+  if (firstErr !== null) {
+    for (const bm of bitmaps) {
+      try {
+        bm?.close();
+      } catch {
+        // ignore close errors during failure cleanup
+      }
+    }
+    throw firstErr;
+  }
 
-  const reader = new StraightAlphaReader();
+  let docWidth = 0;
+  let docHeight = 0;
+  let scale = 1;
+  let reader: StraightAlphaReader | null = null;
   const layers: PsdLayer[] = [];
   const exportedParts: ExportedPart[] = [];
-  const composite = new Uint8Array(docWidth * docHeight * 4);
 
   try {
+    // Packs may ship textures at an integer multiple of the rig canvas (e.g. 3x), and a few parts at a
+    // higher one (eyes at 10x). Export at the multiple that covers the most area; the rest is resampled.
+    const areaByScale = new Map<number, number>();
+    parts.forEach((p, i) => {
+      const bm = bitmaps[i];
+      if (!bm) return;
+      if (
+        !Number.isFinite(p.bounds.w) ||
+        !Number.isFinite(p.bounds.h) ||
+        p.bounds.w <= 0 ||
+        p.bounds.h <= 0
+      ) {
+        return;
+      }
+      const s = Math.max(1, Math.min(8, Math.round(bm.width / p.bounds.w)));
+      areaByScale.set(s, (areaByScale.get(s) ?? 0) + p.bounds.w * p.bounds.h);
+    });
+    let widest = 0;
+    for (const [s, area] of areaByScale) {
+      if (area > widest || (area === widest && s > scale)) {
+        scale = s;
+        widest = area;
+      }
+    }
+    docWidth = Math.round(manifest.canvasWidth * scale);
+    docHeight = Math.round(manifest.canvasHeight * scale);
+    if (
+      !Number.isInteger(docWidth) ||
+      !Number.isInteger(docHeight) ||
+      docWidth <= 0 ||
+      docHeight <= 0 ||
+      docWidth > 30000 ||
+      docHeight > 30000
+    ) {
+      throw new RangeError(`PSD canvas is limited to 1..30000 px (got ${docWidth}x${docHeight})`);
+    }
+
+    reader = new StraightAlphaReader();
+    const composite = new Uint8Array(docWidth * docHeight * 4);
+
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
-      const bitmap = bitmaps[i];
+      const bitmap = bitmaps[i]!;
       const width = Math.max(1, Math.round(part.bounds.w * scale));
       const height = Math.max(1, Math.round(part.bounds.h * scale));
       const exact = bitmap.width === width && bitmap.height === height;
       const rgba = (exact ? reader.read(bitmap) : null) ?? readViaCanvas(bitmap, width, height);
       bitmap.close();
+      bitmaps[i] = null;
 
       const layer: PsdLayer = {
         name: part.id,
@@ -282,85 +329,96 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
       // Yield so the UI can repaint between large layers.
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
-  } finally {
-    reader.dispose();
-  }
 
-  const stem = safeFileStem(manifest.packId);
-  const psd = writePsd({ width: docWidth, height: docHeight, layers, composite });
+    const stem = safeFileStem(manifest.packId);
+    const psd = writePsd({ width: docWidth, height: docHeight, layers, composite });
 
-  const encoder = new TextEncoder();
-  const json = (value: unknown) => encoder.encode(JSON.stringify(value, null, 2) + '\n');
-  const params = exportedParams();
+    const encoder = new TextEncoder();
+    const json = (value: unknown) => encoder.encode(JSON.stringify(value, null, 2) + '\n');
+    const params = exportedParams();
 
-  const expressions: Array<{ id: string; name: string; nameZh: string; file: string }> = [];
-  const entries: ZipEntry[] = [{ path: `${stem}.psd`, data: psd }];
-  const allPresets = listExpressionPresets(
-    packExpressions ? { expressions: packExpressions } : null
-  );
-  for (const preset of allPresets) {
-    const file = buildExpressionFile(preset, PARAM_DEFINITIONS);
-    if (!file) continue;
-    const path = `expressions/${preset.id}.exp3.json`;
-    entries.push({ path, data: json(file) });
-    expressions.push({ id: preset.id, name: preset.name, nameZh: preset.nameZh, file: path });
-  }
+    const expressions: Array<{ id: string; name: string; nameZh: string; file: string }> = [];
+    const entries: ZipEntry[] = [{ path: `${stem}.psd`, data: psd }];
+    const allPresets = listExpressionPresets(
+      packExpressions ? { expressions: packExpressions } : null
+    );
+    for (const preset of allPresets) {
+      const file = buildExpressionFile(preset, PARAM_DEFINITIONS);
+      if (!file) continue;
+      const path = `expressions/${preset.id}.exp3.json`;
+      entries.push({ path, data: json(file) });
+      expressions.push({ id: preset.id, name: preset.name, nameZh: preset.nameZh, file: path });
+    }
 
-  const anchors = {
-    headPivot: manifest.headPivot.map((v) => round(v * scale, 1)),
-    neckPivot: manifest.neckPivot.map((v) => round(v * scale, 1)),
-    eyeLCenter: manifest.eyeLCenter.map((v) => round(v * scale, 1)),
-    eyeRCenter: manifest.eyeRCenter.map((v) => round(v * scale, 1)),
-    mouthCenter: manifest.mouthCenter.map((v) => round(v * scale, 1)),
-  };
+    const anchors = {
+      headPivot: manifest.headPivot.map((v) => round(v * scale, 1)),
+      neckPivot: manifest.neckPivot.map((v) => round(v * scale, 1)),
+      eyeLCenter: manifest.eyeLCenter.map((v) => round(v * scale, 1)),
+      eyeRCenter: manifest.eyeRCenter.map((v) => round(v * scale, 1)),
+      mouthCenter: manifest.mouthCenter.map((v) => round(v * scale, 1)),
+    };
 
-  entries.push({
-    path: 'parts.json',
-    data: json({
-      character: characterName,
-      psd: `${stem}.psd`,
+    entries.push({
+      path: 'parts.json',
+      data: json({
+        character: characterName,
+        psd: `${stem}.psd`,
+        canvas: { width: docWidth, height: docHeight },
+        /** PSD pixels per studio rig unit; motion amounts in the prompt are in rig units. */
+        scale,
+        anchors,
+        parts: exportedParts,
+      }),
+    });
+    entries.push({ path: 'parameters.json', data: json({ parameters: params }) });
+    entries.push({
+      path: 'reference/vowels.json',
+      data: json({
+        note: 'Studio mouth poses per vowel, absolute parameter values (not offsets).',
+        vowels: VOWEL_PRESETS.map((v) => ({ id: v.id, kana: v.kana, params: v.params })),
+      }),
+    });
+    entries.push({ path: 'reference/expressions.json', data: json({ expressions }) });
+    entries.push({ path: 'reference/pose-checks.json', data: json(buildPoseChecks(PARAM_DEFINITIONS)) });
+
+    const riggingPrompt = buildRiggingPrompt({
+      locale,
+      characterName,
+      stem,
       canvas: { width: docWidth, height: docHeight },
-      /** PSD pixels per studio rig unit; motion amounts in the prompt are in rig units. */
       scale,
-      anchors,
       parts: exportedParts,
-    }),
-  });
-  entries.push({ path: 'parameters.json', data: json({ parameters: params }) });
-  entries.push({
-    path: 'reference/vowels.json',
-    data: json({
-      note: 'Studio mouth poses per vowel, absolute parameter values (not offsets).',
-      vowels: VOWEL_PRESETS.map((v) => ({ id: v.id, kana: v.kana, params: v.params })),
-    }),
-  });
-  entries.push({ path: 'reference/expressions.json', data: json({ expressions }) });
-  entries.push({ path: 'reference/pose-checks.json', data: json(buildPoseChecks(PARAM_DEFINITIONS)) });
+      params,
+      expressions,
+    });
+    entries.push({ path: 'PROMPT.md', data: encoder.encode(riggingPrompt + '\n') });
 
-  const riggingPrompt = buildRiggingPrompt({
-    locale,
-    characterName,
-    stem,
-    canvas: { width: docWidth, height: docHeight },
-    scale,
-    parts: exportedParts,
-    params,
-    expressions,
-  });
-  entries.push({ path: 'PROMPT.md', data: encoder.encode(riggingPrompt + '\n') });
+    // AI rules and the script that fetches the conversion kit. Loaded on demand.
+    const { loadVtsKitFiles } = await import('./vtsKitFiles');
+    for (const file of await loadVtsKitFiles()) {
+      entries.push({ path: file.path, data: encoder.encode(file.text) });
+    }
+    const prompt = buildKitPrompt(locale);
 
-  // AI rules and the script that fetches the conversion kit. Loaded on demand.
-  const { loadVtsKitFiles } = await import('./vtsKitFiles');
-  for (const file of await loadVtsKitFiles()) {
-    entries.push({ path: file.path, data: encoder.encode(file.text) });
+    return {
+      blob: writeZip(entries),
+      filename: `${stem}-cubism-export.zip`,
+      prompt,
+      layerCount: layers.length,
+      expressionCount: expressions.length,
+    };
+  } finally {
+    for (let i = 0; i < bitmaps.length; i++) {
+      const bm = bitmaps[i];
+      if (bm) {
+        try {
+          bm.close();
+        } catch {
+          // ignore close errors during cleanup
+        }
+        bitmaps[i] = null;
+      }
+    }
+    reader?.dispose();
   }
-  const prompt = buildKitPrompt(locale);
-
-  return {
-    blob: writeZip(entries),
-    filename: `${stem}-cubism-export.zip`,
-    prompt,
-    layerCount: layers.length,
-    expressionCount: expressions.length,
-  };
 }

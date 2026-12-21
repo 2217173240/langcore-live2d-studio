@@ -91,6 +91,22 @@ function bridgeAuthority(headers) {
   return trimmed && !/[\s/\\@?#]/.test(trimmed) ? trimmed : null;
 }
 
+function normalizeRemoteIpv4(addr) {
+  if (typeof addr !== 'string') return '';
+  const trimmed = addr.trim().toLowerCase();
+  if (trimmed.startsWith('::ffff:')) {
+    const tail = trimmed.slice(7);
+    if (isIPv4(tail)) return tail;
+    const v4MappedHex = tail.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (v4MappedHex) {
+      const hi = parseInt(v4MappedHex[1], 16);
+      const lo = parseInt(v4MappedHex[2], 16);
+      return `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
+    }
+  }
+  return trimmed;
+}
+
 export function isAllowedBridgeOrigin(req, localLanIps = []) {
   const headers = req?.headers ?? {};
   const host = bridgeAuthority(headers);
@@ -110,9 +126,14 @@ export function isAllowedBridgeOrigin(req, localLanIps = []) {
       .some((part) => part.trim().toLowerCase() === 'cross-site')
   );
 
-  // Non-browser clients (curl, local scripts) omit Origin; still reject browser cross-site fetches.
+  // Reject browser cross-site fetches unconditionally, even with missing or loopback Origin.
+  if (isCrossSiteFetch) {
+    return false;
+  }
+
+  // Non-browser clients (curl, local scripts) omit Origin.
   if (rawOrigin === undefined) {
-    return !isCrossSiteFetch;
+    return true;
   }
   if (typeof rawOrigin !== 'string') {
     return false;
@@ -138,13 +159,9 @@ export function isAllowedBridgeOrigin(req, localLanIps = []) {
   ) {
     return false;
   }
-  if (isLoopbackHostname(parsed.hostname)) {
-    return true;
-  }
 
-  // Allow same-origin access via this machine's LAN IPs or any private IP literal
-  // (supports Vite `host: true`, Docker/WSL2/VM NAT port forwarding, Tailscale, IPv6 ULA/link-local).
-  // IP literals bypass DNS (no DNS rebinding) and requiring Origin host === Host blocks LAN CSRF.
+  // Require Origin host === Host (including port) for both loopback and private/LAN IPs
+  // so another local web app/port or cross-site LAN page cannot POST to control endpoints.
   if (!host) return false;
   let parsedHost;
   try {
@@ -163,6 +180,9 @@ export function isAllowedBridgeOrigin(req, localLanIps = []) {
   }
   if (parsed.host.toLowerCase() !== parsedHost.host.toLowerCase()) {
     return false;
+  }
+  if (isLoopbackHostname(parsed.hostname)) {
+    return true;
   }
   return localLanIps.includes(parsed.hostname) || isPrivateIpHostname(parsed.hostname);
 }
@@ -300,21 +320,47 @@ function getLocalLanIps() {
   return ips.sort((a, b) => rank(a) - rank(b));
 }
 
+const MAX_JSON_BODY_BYTES = 65536;
+
 function readJsonBody(req) {
-  return new Promise((resolve) => {
-    let raw = '';
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      chunks.length = 0;
+      reject(err);
+    };
+
     req.on('data', (chunk) => {
-      raw += chunk;
-      if (raw.length > 65536) raw = raw.slice(0, 65536);
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > MAX_JSON_BODY_BYTES) {
+        req.pause?.();
+        fail(createBridgeError('BODY_TOO_LARGE', 413));
+        return;
+      }
+      chunks.push(buf);
     });
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      if (chunks.length === 0) {
+        resolve({});
+        return;
+      }
+      const raw = Buffer.concat(chunks, totalBytes).toString('utf8');
       try {
         resolve(raw ? JSON.parse(raw) : {});
       } catch {
-        resolve({});
+        reject(createBridgeError('INVALID_JSON', 400));
       }
     });
-    req.on('error', () => resolve({}));
+    req.on('error', () => fail(createBridgeError('INVALID_REQUEST_BODY', 400)));
   });
 }
 
@@ -383,6 +429,7 @@ export function createBridgeController(deps = {}) {
   let keepaliveTimer = null;
   let statusTimer = null;
   let connectionSeq = 0;
+  let statusSeq = 0;
   let closed = false;
 
   let connected = false;
@@ -410,6 +457,7 @@ export function createBridgeController(deps = {}) {
     const ts = now();
     const receiving = connected && lastPacketAt > 0 && ts - lastPacketAt < 1800;
     return {
+      statusSeq,
       connected,
       receiving,
       iphoneIp,
@@ -420,6 +468,11 @@ export function createBridgeController(deps = {}) {
       lastError,
       controlState,
     };
+  }
+
+  function nextStatus() {
+    statusSeq += 1;
+    return getStatus();
   }
 
   function removeSseClient(res) {
@@ -456,9 +509,11 @@ export function createBridgeController(deps = {}) {
       const tryBind = (portToBind, allowFallback) => {
         const sock = createSocket('udp4');
         let bound = false;
+        let failed = false;
 
-        sock.on('message', (msg) => {
+        sock.on('message', (msg, rinfo) => {
           if (!connected || sock !== udpSocket) return;
+          if (!iphoneIp || normalizeRemoteIpv4(rinfo?.address) !== iphoneIp) return;
           try {
             const parsed = JSON.parse(msg.toString('utf8'));
             const normalized = normalizeTrackingPayload(parsed);
@@ -472,41 +527,46 @@ export function createBridgeController(deps = {}) {
         });
 
         sock.on('error', (err) => {
-          if (!bound && allowFallback && err.code === 'EADDRINUSE') {
-            try {
-              sock.close();
-            } catch {
-              // ignore
-            }
-            if (closed) {
-              pendingSocketPromise = null;
-              reject(createBridgeError('BRIDGE_CLOSED', 503));
-              return;
-            }
-            tryBind(0, false);
-            return;
-          }
           if (!bound) {
+            if (failed) return;
+            failed = true;
             try {
               sock.close();
             } catch {
               // ignore
+            }
+            if (allowFallback && err.code === 'EADDRINUSE') {
+              if (closed) {
+                pendingSocketPromise = null;
+                reject(createBridgeError('BRIDGE_CLOSED', 503));
+                return;
+              }
+              tryBind(0, false);
+              return;
             }
             pendingSocketPromise = null;
             reject(err);
             if (!closed) {
               lastError = err.message;
-              broadcastEvent('status', getStatus());
+              broadcastEvent('status', nextStatus());
             }
             return;
           }
           if (!closed && sock === udpSocket) {
             lastError = err.message;
-            broadcastEvent('status', getStatus());
+            broadcastEvent('status', nextStatus());
           }
         });
 
         sock.bind(portToBind, '0.0.0.0', () => {
+          if (failed) {
+            try {
+              sock.close();
+            } catch {
+              // ignore
+            }
+            return;
+          }
           bound = true;
           pendingSocketPromise = null;
           if (closed) {
@@ -582,10 +642,10 @@ export function createBridgeController(deps = {}) {
       if (!connected) return;
       pps = packetsInWindow;
       packetsInWindow = 0;
-      broadcastEvent('status', getStatus());
+      broadcastEvent('status', nextStatus());
     }, 1000);
 
-    const st = getStatus();
+    const st = nextStatus();
     broadcastEvent('status', st);
     return st;
   }
@@ -605,7 +665,7 @@ export function createBridgeController(deps = {}) {
     pps = 0;
     packetsInWindow = 0;
     lastError = null;
-    const st = getStatus();
+    const st = nextStatus();
     broadcastEvent('status', st);
     return st;
   }
@@ -689,29 +749,43 @@ export function createBridgeController(deps = {}) {
       return;
     }
 
+    function sendBodyError(req, res, err, includeStatus = false) {
+      const statusCode =
+        err && typeof err === 'object' && typeof err.statusCode === 'number'
+          ? err.statusCode
+          : 400;
+      res.statusCode = statusCode;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      if (statusCode === 413 && req.httpVersionMajor !== 2) {
+        res.setHeader('Connection', 'close');
+      }
+      const payload = {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+        ...(includeStatus ? { status: getStatus() } : {}),
+      };
+      res.end(JSON.stringify(payload), () => {
+        if (statusCode === 413) {
+          setImmediate(() => {
+            try {
+              req.destroy?.();
+            } catch {
+              // ignore
+            }
+          });
+        }
+      });
+    }
+
     if (urlPath === '/api/iphone/connect' && req.method === 'POST') {
       if (rejectForbiddenOrigin(req, res)) return;
-      readJsonBody(req).then(async (body) => {
-        try {
+      readJsonBody(req)
+        .then(async (body) => {
           const st = await connect(body?.ip, body?.port);
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
           res.end(JSON.stringify({ ok: true, status: st }));
-        } catch (err) {
-          const statusCode =
-            err && typeof err === 'object' && typeof err.statusCode === 'number'
-              ? err.statusCode
-              : 400;
-          res.statusCode = statusCode;
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(
-            JSON.stringify({
-              ok: false,
-              error: err instanceof Error ? err.message : String(err),
-              status: getStatus(),
-            })
-          );
-        }
-      });
+        })
+        .catch((err) => sendBodyError(req, res, err, true));
       return;
     }
 
@@ -725,11 +799,13 @@ export function createBridgeController(deps = {}) {
 
     if (urlPath === '/api/iphone/control' && req.method === 'POST') {
       if (rejectForbiddenOrigin(req, res)) return;
-      readJsonBody(req).then((body) => {
-        const nextCtrl = updateControl(body);
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(JSON.stringify({ ok: true, controlState: nextCtrl }));
-      });
+      readJsonBody(req)
+        .then((body) => {
+          const nextCtrl = updateControl(body);
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify({ ok: true, controlState: nextCtrl }));
+        })
+        .catch((err) => sendBodyError(req, res, err, false));
       return;
     }
 

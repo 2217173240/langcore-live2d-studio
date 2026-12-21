@@ -23,6 +23,16 @@ export const CubismExportDialog: React.FC<CubismExportDialogProps> = ({ result, 
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const activeResultRef = useRef<CubismExportSummary | null>(result);
+  activeResultRef.current = result;
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!result) return;
@@ -31,8 +41,10 @@ export const CubismExportDialog: React.FC<CubismExportDialogProps> = ({ result, 
   }, [result]);
 
   const handleCopy = useCallback(async () => {
-    if (!result) return;
-    const ok = await copyTextToClipboard(result.prompt, textRef.current);
+    const current = result;
+    if (!current) return;
+    const ok = await copyTextToClipboard(current.prompt, textRef.current);
+    if (!mountedRef.current || activeResultRef.current !== current) return;
     setCopied(ok);
     setManual(!ok);
   }, [result]);

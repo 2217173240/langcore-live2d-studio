@@ -126,8 +126,10 @@ export function computeVolumetricSlabLayout(input: {
 
   let characterZ: number;
   if (depth <= 0) {
-    // Recessed inside the crystal shadowbox chamber (-halfSlabPx+3 .. 0)
-    const innerSpan = Math.max(2, halfSlabPx - 3.5);
+    // Recessed inside the crystal shadowbox chamber (strictly in front of backdropZ and backPlateZ)
+    const maxInnerSpan = Math.max(0, halfSlabPx - Math.min(3.5, halfSlabPx * 0.5));
+    const backdropLimit = Math.max(0, -backdropZ - 0.01);
+    const innerSpan = Math.min(maxInnerSpan, backdropLimit);
     characterZ = (depth / 3) * innerSpan;
   } else {
     // Rises from mid-chamber through front crystal glass and floats physically in front of the slab
@@ -159,14 +161,16 @@ export function computeVolumetricSlabLayout(input: {
  * inside the recessed shadowbox chamber (`-halfSlabPx + 2 .. +halfSlabPx * 0.28`).
  */
 export function computeParallaxLayerZOffsets(layerCount: number, halfSlabPx: number): number[] {
-  if (!Number.isFinite(layerCount) || layerCount <= 0) return [];
+  if (!Number.isFinite(layerCount)) return [];
+  const count = Math.floor(layerCount);
+  if (count <= 0) return [];
   const half = Number.isFinite(halfSlabPx) ? Math.max(0, halfSlabPx) : 0;
   const zMin = -half + Math.min(2, half * 0.15);
   const zMax = half * 0.28;
-  if (layerCount === 1) return [zMin];
+  if (count === 1) return [zMin];
   const out: number[] = [];
-  for (let i = 0; i < layerCount; i++) {
-    const frac = i / (layerCount - 1);
+  for (let i = 0; i < count; i++) {
+    const frac = i / (count - 1);
     out.push(zMin + (zMax - zMin) * frac);
   }
   return out;
@@ -347,22 +351,26 @@ export function computeCardTiltFromTracking(input: {
   headPitchDeg: number;
 }): { tiltX: number; tiltY: number } {
   if (input.mode === 'demo') {
-    const t = input.timeSec;
+    const t = Number.isFinite(input.timeSec) ? input.timeSec : 0;
     return {
       tiltX: Math.sin(t * 0.92) * 16,
       tiltY: Math.cos(t * 0.65) * 30,
     };
   }
   if (input.mode === 'gyro') {
+    const pitch = Number.isFinite(input.headPitchDeg) ? input.headPitchDeg : 0;
+    const yaw = Number.isFinite(input.headYawDeg) ? input.headYawDeg : 0;
     return {
-      tiltX: clamp(-input.headPitchDeg * 1.2, -30, 30),
-      tiltY: clamp(input.headYawDeg * 1.25, -34, 34),
+      tiltX: clamp(-pitch * 1.2, -30, 30) || 0,
+      tiltY: clamp(yaw * 1.25, -34, 34) || 0,
     };
   }
   if (input.mode === 'webcam') {
+    const pitch = Number.isFinite(input.headPitchDeg) ? input.headPitchDeg : 0;
+    const yaw = Number.isFinite(input.headYawDeg) ? input.headYawDeg : 0;
     return {
-      tiltX: clamp(input.headPitchDeg * 0.85, -26, 26),
-      tiltY: clamp(input.headYawDeg * 1.05, -32, 32),
+      tiltX: clamp(pitch * 0.85, -26, 26),
+      tiltY: clamp(yaw * 1.05, -32, 32),
     };
   }
   const px = clamp(Number.isFinite(input.pointerNormX) ? input.pointerNormX : 0, -1, 1);
@@ -418,29 +426,35 @@ export function computeSubjectAutoFitRect(
   outW: number,
   outH: number
 ): SubjectAutoFitRect {
-  const safeSrcW = Math.max(1, bbox.srcW);
-  const safeSrcH = Math.max(1, bbox.srcH);
-  const sx = clamp(Math.floor(bbox.minX), 0, safeSrcW - 1);
-  const sy = clamp(Math.floor(bbox.minY), 0, safeSrcH - 1);
-  const maxX = clamp(Math.ceil(bbox.maxX), sx, safeSrcW - 1);
-  const maxY = clamp(Math.ceil(bbox.maxY), sy, safeSrcH - 1);
+  const safeSrcW = Number.isFinite(bbox.srcW) ? Math.max(1, bbox.srcW) : 1;
+  const safeSrcH = Number.isFinite(bbox.srcH) ? Math.max(1, bbox.srcH) : 1;
+  const safeOutW = Number.isFinite(outW) ? Math.max(1, outW) : 1;
+  const safeOutH = Number.isFinite(outH) ? Math.max(1, outH) : 1;
+  const rawMinX = Number.isFinite(bbox.minX) ? bbox.minX : 0;
+  const rawMinY = Number.isFinite(bbox.minY) ? bbox.minY : 0;
+  const rawMaxX = Number.isFinite(bbox.maxX) ? bbox.maxX : safeSrcW - 1;
+  const rawMaxY = Number.isFinite(bbox.maxY) ? bbox.maxY : safeSrcH - 1;
+  const sx = clamp(Math.floor(rawMinX), 0, safeSrcW - 1);
+  const sy = clamp(Math.floor(rawMinY), 0, safeSrcH - 1);
+  const maxX = clamp(Math.ceil(rawMaxX), sx, safeSrcW - 1);
+  const maxY = clamp(Math.ceil(rawMaxY), sy, safeSrcH - 1);
   const sw = Math.max(1, maxX - sx + 1);
   const sh = Math.max(1, maxY - sy + 1);
 
   const bottomMarginPx = Math.max(6, Math.round(safeSrcH * 0.045));
   const bottomGrounded = maxY >= safeSrcH - 1 - bottomMarginPx;
 
-  const padX = outW * 0.06;
-  const padTop = outH * 0.06;
-  const padBottom = outH * (bottomGrounded ? 0.025 : 0.06);
-  const availW = Math.max(1, outW - padX * 2);
-  const availH = Math.max(1, outH - padTop - padBottom);
+  const padX = safeOutW * 0.06;
+  const padTop = safeOutH * 0.06;
+  const padBottom = safeOutH * (bottomGrounded ? 0.025 : 0.06);
+  const availW = Math.max(1, safeOutW - padX * 2);
+  const availH = Math.max(1, safeOutH - padTop - padBottom);
 
   const scale = Math.min(availW / sw, availH / sh);
   const dw = sw * scale;
   const dh = sh * scale;
-  const dx = (outW - dw) * 0.5;
-  const dy = bottomGrounded ? outH - padBottom - dh : padTop + (availH - dh) * 0.5;
+  const dx = (safeOutW - dw) * 0.5;
+  const dy = bottomGrounded ? safeOutH - padBottom - dh : padTop + (availH - dh) * 0.5;
 
   return { sx, sy, sw, sh, dx, dy, dw, dh, bottomGrounded };
 }

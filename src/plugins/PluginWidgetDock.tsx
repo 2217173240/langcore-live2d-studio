@@ -27,6 +27,7 @@ interface SandboxPluginFrameProps {
   themeMode: 'light' | 'dark';
   handlers: PluginHostHandlers;
   onStop: (pluginKey: string) => void;
+  onClearTimeline?: (pluginKey: string) => void;
 }
 
 const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
@@ -34,6 +35,7 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
   themeMode,
   handlers,
   onStop,
+  onClearTimeline,
 }) => {
   const { locale } = useI18n();
   const copy = EXTENSION_HUB_COPY[locale];
@@ -46,6 +48,8 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
   handlersRef.current = handlers;
   const onStopRef = useRef(onStop);
   onStopRef.current = onStop;
+  const onClearTimelineRef = useRef(onClearTimeline);
+  onClearTimelineRef.current = onClearTimeline;
 
   const { srcdoc, sessionId } = useMemo(() => {
     const nextSessionId = createSandboxSessionId();
@@ -77,6 +81,7 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
         tickTimerRef.current = null;
       }
       handlersRef.current.clearParams(plugin.key);
+      onClearTimelineRef.current?.(plugin.key);
       onStopRef.current(plugin.key);
     },
     [plugin.key]
@@ -101,10 +106,12 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
         readScopedPluginStorage(() => window.localStorage, prefix, key),
       storageSet: (prefix, key, value) =>
         writeScopedPluginStorage(() => window.localStorage, prefix, key, value),
+      storageEnforcesQuota: true,
     });
     dispatcherRef.current = dispatcher;
 
     const onMessage = (event: MessageEvent) => {
+      if (event.origin !== 'null') return;
       const targetWin = iframeRef.current?.contentWindow;
       if (!targetWin || event.source !== targetWin) return;
       const guard = navGuardRef.current;
@@ -112,7 +119,15 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
         revokeAndStopRef.current('Plugin navigated outside sandbox');
         return;
       }
-      if (guard?.isRevoked() || dispatcher.isRevoked()) return;
+      if (
+        typeof event.data !== 'object' ||
+        event.data === null ||
+        Array.isArray(event.data) ||
+        (event.data as Record<string, unknown>).protocol !== PLUGIN_RPC_PROTOCOL ||
+        (event.data as Record<string, unknown>).sessionId !== sessionId
+      ) {
+        return;
+      }
       const response = dispatcher.handleMessage(event.data);
       if (response) {
         targetWin.postMessage(response, '*');
@@ -149,8 +164,9 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
         dispatcherRef.current = null;
       }
       handlersRef.current.clearParams(plugin.key);
+      onClearTimelineRef.current?.(plugin.key);
     };
-  }, [plugin]);
+  }, [plugin, sessionId]);
 
   const displayName = resolveLocalizedText(plugin.name, plugin.names, locale);
   const effectiveUiMode = resolveEffectivePluginUiMode(plugin);
@@ -158,6 +174,7 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
   if (effectiveUiMode === 'headless') {
     return (
       <iframe
+        key={sessionId}
         ref={iframeRef}
         title={displayName}
         sandbox="allow-scripts"
@@ -210,7 +227,10 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onStop(plugin.key)}
+            onClick={() => {
+              onClearTimelineRef.current?.(plugin.key);
+              onStop(plugin.key);
+            }}
             aria-label={copy.widgetStop}
             className="size-10 lg:size-8 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
             style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
@@ -221,6 +241,7 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
       </div>
 
       <iframe
+        key={sessionId}
         ref={iframeRef}
         title={displayName}
         sandbox="allow-scripts"
@@ -245,6 +266,7 @@ interface PluginWidgetDockProps {
   isMobile: boolean;
   handlers: PluginHostHandlers;
   onStopPlugin: (pluginKey: string) => void;
+  onClearTimeline?: (pluginKey: string) => void;
 }
 
 export const PluginWidgetDock: React.FC<PluginWidgetDockProps> = ({
@@ -253,6 +275,7 @@ export const PluginWidgetDock: React.FC<PluginWidgetDockProps> = ({
   isMobile,
   handlers,
   onStopPlugin,
+  onClearTimeline,
 }) => {
   if (instances.length === 0) return null;
   return (
@@ -268,6 +291,7 @@ export const PluginWidgetDock: React.FC<PluginWidgetDockProps> = ({
           themeMode={themeMode}
           handlers={handlers}
           onStop={onStopPlugin}
+          onClearTimeline={onClearTimeline}
         />
       ))}
     </div>

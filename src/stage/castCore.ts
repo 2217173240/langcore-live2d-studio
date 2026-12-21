@@ -97,6 +97,7 @@ export function nextGuestKey(): string {
 }
 
 export function clampCastValue(v: number, lo: number, hi: number): number {
+  if (!Number.isFinite(v)) return Math.max(lo, Math.min(hi, 0));
   return Math.max(lo, Math.min(hi, v));
 }
 
@@ -416,9 +417,27 @@ export function patchActor(
   patch: Partial<StageActorLayout> & { front?: boolean }
 ): StageCast {
   const clean: Partial<StageActorLayout> & { front?: boolean } = { ...patch };
-  if (clean.offsetX !== undefined) clean.offsetX = clampCastValue(clean.offsetX, -OFFSET_X_RANGE, OFFSET_X_RANGE);
-  if (clean.offsetY !== undefined) clean.offsetY = clampCastValue(clean.offsetY, -OFFSET_Y_RANGE, OFFSET_Y_RANGE);
-  if (clean.scale !== undefined) clean.scale = clampCastValue(clean.scale, SCALE_MIN, SCALE_MAX);
+  if (clean.offsetX !== undefined) {
+    if (Number.isFinite(clean.offsetX)) {
+      clean.offsetX = clampCastValue(clean.offsetX, -OFFSET_X_RANGE, OFFSET_X_RANGE);
+    } else {
+      delete clean.offsetX;
+    }
+  }
+  if (clean.offsetY !== undefined) {
+    if (Number.isFinite(clean.offsetY)) {
+      clean.offsetY = clampCastValue(clean.offsetY, -OFFSET_Y_RANGE, OFFSET_Y_RANGE);
+    } else {
+      delete clean.offsetY;
+    }
+  }
+  if (clean.scale !== undefined) {
+    if (Number.isFinite(clean.scale)) {
+      clean.scale = clampCastValue(clean.scale, SCALE_MIN, SCALE_MAX);
+    } else {
+      delete clean.scale;
+    }
+  }
   if (key === null) {
     const { front: _front, ...layout } = clean;
     return { ...cast, main: { ...cast.main, ...layout } };
@@ -500,7 +519,7 @@ export function mirrorParams(src: ParamValues, out: ParamValues): ParamValues {
  * the actor's horizontal stage position in clip units; the gains match the cursor mapping in App.
  */
 export function applyLookShift(params: ParamValues, shift: number): void {
-  if (shift === 0) return;
+  if (!Number.isFinite(shift) || shift === 0) return;
   const s = clampCastValue(-shift, -1, 1);
   params.ParamAngleX = clampCastValue(params.ParamAngleX + s * 24, -30, 30);
   params.ParamAngleZ = clampCastValue(params.ParamAngleZ + s * -7.5, -30, 30);

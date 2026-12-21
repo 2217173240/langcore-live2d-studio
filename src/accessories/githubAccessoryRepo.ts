@@ -109,7 +109,12 @@ export function parseGitHubRepoSpec(rawInput: string | null | undefined): Parsed
     repo === '.' ||
     repo === '..' ||
     !GITHUB_REF_RE.test(ref) ||
+    ref === '.' ||
     ref.includes('..') ||
+    ref.includes('//') ||
+    ref.includes('/./') ||
+    ref.startsWith('./') ||
+    ref.endsWith('/.') ||
     ref.startsWith('/') ||
     ref.endsWith('/')
   ) {
@@ -126,8 +131,46 @@ export function parseGitHubRepoSpec(rawInput: string | null | undefined): Parsed
   };
 }
 
+const ALLOWED_ACCESSORY_CDN_ORIGINS = new Set([
+  'https://raw.githubusercontent.com',
+  'https://cdn.jsdelivr.net',
+]);
+
+function decodeSafeAccessoryPathname(pathname: string): string | null {
+  if (pathname.includes('..') || pathname.includes('\\') || pathname.includes('/./')) {
+    return null;
+  }
+  let current = pathname;
+  const maxPasses = 3;
+  for (let pass = 0; pass < maxPasses; pass++) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return null;
+    }
+    if (
+      next.includes('\\') ||
+      next.includes('/./') ||
+      next.includes('/../') ||
+      next.split('/').some((seg) => seg === '.' || seg === '..')
+    ) {
+      return null;
+    }
+    if (next === current) {
+      return current;
+    }
+    if (/%2e|%2f|%5c/i.test(next)) {
+      return null;
+    }
+    current = next;
+  }
+  return null;
+}
+
 export function isAllowedRemoteAccessoryUrl(rawUrl: string): boolean {
   if (rawUrl.includes('..') || rawUrl.includes('\\')) return false;
+  if (/%2e|%2f|%5c/i.test(rawUrl)) return false;
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -135,13 +178,14 @@ export function isAllowedRemoteAccessoryUrl(rawUrl: string): boolean {
     return false;
   }
   if (parsed.protocol !== 'https:') return false;
-  if (parsed.hostname !== 'raw.githubusercontent.com' && parsed.hostname !== 'cdn.jsdelivr.net') {
-    return false;
-  }
-  const pathname = parsed.pathname;
-  if (pathname.includes('..') || pathname.includes('\\')) return false;
-  if (!/\.png$/i.test(pathname)) return false;
-  if (parsed.hostname === 'cdn.jsdelivr.net' && !pathname.startsWith('/gh/')) return false;
+  if (parsed.username !== '' || parsed.password !== '' || parsed.port !== '') return false;
+  if (!ALLOWED_ACCESSORY_CDN_ORIGINS.has(parsed.origin)) return false;
+  if (parsed.hostname === 'cdn.jsdelivr.net' && !parsed.pathname.startsWith('/gh/')) return false;
+  const rawAfterOrigin = rawUrl.slice(parsed.origin.length).split(/[?#]/, 1)[0];
+  if (rawAfterOrigin.includes('/./')) return false;
+  const decodedPathname = decodeSafeAccessoryPathname(parsed.pathname);
+  if (!decodedPathname) return false;
+  if (!/\.png$/i.test(decodedPathname)) return false;
   return true;
 }
 
@@ -247,18 +291,64 @@ export function parseAccessoriesManifest(
   };
 }
 
-export function probeImageDimensions(url: string): Promise<{ width: number; height: number }> {
+const DEFAULT_IMAGE_PROBE_TIMEOUT_MS = 10_000;
+
+export function probeImageDimensions(
+  url: string,
+  opts?: { signal?: AbortSignal; timeoutMs?: number }
+): Promise<{ width: number; height: number }> {
+  const signal = opts?.signal;
+  const timeoutMs =
+    typeof opts?.timeoutMs === 'number' && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
+      ? opts.timeoutMs
+      : DEFAULT_IMAGE_PROBE_TIMEOUT_MS;
+
+  if (signal?.aborted) {
+    return Promise.reject(new Error('Image probe aborted'));
+  }
+
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const cleanup = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      signal?.removeEventListener('abort', onAbort);
+      img.onload = null;
+      img.onerror = null;
+    };
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      img.src = '';
+      reject(err);
+    };
+
+    const onAbort = () => fail(new Error('Image probe aborted'));
+
     img.onload = () => {
-      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-        resolve({ width: img.naturalWidth, height: img.naturalHeight });
+      if (settled) return;
+      settled = true;
+      const width = img.naturalWidth;
+      const height = img.naturalHeight;
+      cleanup();
+      if (width > 0 && height > 0) {
+        resolve({ width, height });
       } else {
         reject(new Error('Invalid image dimensions'));
       }
     };
-    img.onerror = () => reject(new Error('Failed to load accessory PNG'));
+    img.onerror = () => fail(new Error('Failed to load accessory PNG'));
+
+    signal?.addEventListener('abort', onAbort, { once: true });
+    timer = setTimeout(() => fail(new Error('Image probe timed out')), timeoutMs);
     img.src = url;
   });
 }
@@ -420,8 +510,8 @@ export async function inspectLoadableAccessories(
     return { wearable: [], expiredKeys: [], transientKeys: [] };
   }
   const fetchImpl = deps?.fetchImpl ?? fetch;
-  const probeImpl = deps?.probeImpl ?? probeImageDimensions;
   const signal = deps?.signal;
+  const probeImpl = deps?.probeImpl ?? ((src: string) => probeImageDimensions(src, { signal }));
   const outcomes = await Promise.all(
     worn.map(async (item): Promise<{ status: AccessoryReachability; item: WornAccessory }> => {
       if (item.src.startsWith('blob:')) return { status: 'ok', item };

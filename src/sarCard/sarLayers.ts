@@ -245,7 +245,7 @@ export function createSarLayers(opts: {
   function buildBg(img: HTMLImageElement | null) {
     const src = img ?? city;
     bx.clearRect(0, 0, CW, CH);
-    if (!src) {
+    if (!src || src.width <= 0 || src.height <= 0) {
       bx.fillStyle = painter(bx).grad(0, 0, CW, CH, ['#142b74', '#508bd2', '#5b45a3', '#141b44']);
       bx.fillRect(0, 0, CW, CH);
       return;
@@ -336,11 +336,12 @@ export function createSarLayers(opts: {
     // Track the deformed chin so the neck follows the face mesh.
     const mesh = r.getPartPositions('face_base');
     let x0 = 0, y0 = 0;
-    const k = (642 * opt.zoom) / manifest.canvasHeight;
-    if (mesh) {
+    const k = manifest.canvasHeight > 0 ? (642 * opt.zoom) / manifest.canvasHeight : 0;
+    if (mesh && mesh.base.length >= 2 && mesh.deformed.length >= 2 && k > 0) {
       const { base: src, deformed: def } = mesh;
+      const limit = Math.min(src.length, def.length) - 1;
       let j = 0, dist = Infinity;
-      for (let i = 0; i < src.length; i += 2) {
+      for (let i = 0; i < limit; i += 2) {
         const dd = (src[i] - 432) ** 2 + (src[i + 1] - 373) ** 2;
         if (dd < dist) {
           dist = dd;
@@ -441,6 +442,10 @@ export function createSarLayers(opts: {
     c.clearRect(0, 0, AW, AH);
     c.setTransform(1, 0, 0, 1, PX, PY);
     c.imageSmoothingQuality = 'high';
+    if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+      computeMap(false);
+      return;
+    }
     const h = CH * fit.scale, w = (img.naturalWidth * h) / img.naturalHeight;
     c.save();
     c.beginPath();

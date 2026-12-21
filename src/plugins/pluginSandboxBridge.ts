@@ -21,6 +21,7 @@ export type PluginRpcMethod =
 
 export interface PluginRpcRequest {
   protocol: typeof PLUGIN_RPC_PROTOCOL;
+  sessionId?: string;
   id: string;
   method: PluginRpcMethod;
   payload?: unknown;
@@ -81,7 +82,18 @@ function buildSdkBootstrapScript(sessionId: string): string {
   let seq = 0;
   let notifiedExit = false;
 
+  const RPC_TIMEOUT_MS = 15000;
+
+  function rejectAllPending(reason) {
+    for (const entry of pending.values()) {
+      clearTimeout(entry.timer);
+      entry.reject(new Error(reason));
+    }
+    pending.clear();
+  }
+
   function notifyNavigated() {
+    rejectAllPending('Plugin session ended');
     if (notifiedExit || !SESSION_ID || !parentPost) return;
     notifiedExit = true;
     try {
@@ -89,7 +101,7 @@ function buildSdkBootstrapScript(sessionId: string): string {
     } catch {}
   }
 
-  if (SESSION_ID && parentPost) {
+  if (parentPost) {
     window.addEventListener('pagehide', notifyNavigated, { capture: true });
   }
 
@@ -99,8 +111,13 @@ function buildSdkBootstrapScript(sessionId: string): string {
     }
     return new Promise((resolve, reject) => {
       const id = 'rpc_' + (++seq) + '_' + Math.random().toString(36).slice(2, 8);
-      pending.set(id, { resolve, reject });
-      parentPost({ protocol: PROTOCOL, id, method, payload }, '*');
+      const timer = setTimeout(() => {
+        if (!pending.has(id)) return;
+        pending.delete(id);
+        reject(new Error('Plugin RPC timed out'));
+      }, RPC_TIMEOUT_MS);
+      pending.set(id, { resolve, reject, timer });
+      parentPost({ protocol: PROTOCOL, sessionId: SESSION_ID, id, method, payload }, '*');
     });
   }
 
@@ -111,6 +128,7 @@ function buildSdkBootstrapScript(sessionId: string): string {
     if (msg.id && pending.has(msg.id)) {
       const entry = pending.get(msg.id);
       pending.delete(msg.id);
+      clearTimeout(entry.timer);
       if (msg.ok) entry.resolve(msg.result);
       else entry.reject(new Error(msg.error || 'RPC error'));
       return;
@@ -529,6 +547,8 @@ export interface PluginHostHandlers {
     key: string,
     value: string | null
   ) => void | boolean | PluginStorageWriteResult;
+  /** True when `storageSet` enforces key/byte quotas directly against the backing store. */
+  storageEnforcesQuota?: boolean;
 }
 
 export interface PluginRpcDispatcher {
@@ -663,8 +683,19 @@ export function createPluginRpcDispatcher(
               if (res && typeof res === 'object' && !res.ok) {
                 throw new Error(res.error || 'Storage remove failed');
               }
-              if (trackedStorageBytes.delete(key)) {
+              if (!handlers.storageEnforcesQuota && trackedStorageBytes.delete(key)) {
                 trackedTotalBytes = Math.max(0, trackedTotalBytes - prevBytes);
+              }
+              return { protocol: PLUGIN_RPC_PROTOCOL, id, ok: true, result: true };
+            }
+
+            if (handlers.storageEnforcesQuota) {
+              const res = handlers.storageSet(storagePrefix, key, val);
+              if (res === false) {
+                throw new Error('Storage quota exceeded');
+              }
+              if (res && typeof res === 'object' && !res.ok) {
+                throw new Error(res.error || 'Storage quota exceeded');
               }
               return { protocol: PLUGIN_RPC_PROTOCOL, id, ok: true, result: true };
             }

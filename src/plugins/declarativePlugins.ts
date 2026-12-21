@@ -94,10 +94,35 @@ function parseSafeKeyframes(raw: unknown): AgentKeyframe[] {
   return keyframes;
 }
 
+function inferRefFromAssetBaseUrl(assetBaseUrl: string, repo: ParsedGitHubRepo): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(assetBaseUrl);
+  } catch {
+    return null;
+  }
+  const ownerPrefix = `${repo.owner}/${repo.repo}`;
+  if (parsed.hostname === 'raw.githubusercontent.com') {
+    const prefix = `/${ownerPrefix}/`;
+    if (!parsed.pathname.startsWith(prefix)) return null;
+    const ref = parsed.pathname.slice(prefix.length).replace(/\/+$/, '');
+    return ref || null;
+  }
+  if (parsed.hostname === 'cdn.jsdelivr.net') {
+    const prefix = `/gh/${ownerPrefix}@`;
+    if (!parsed.pathname.startsWith(prefix)) return null;
+    const ref = parsed.pathname.slice(prefix.length).replace(/\/+$/, '');
+    return ref || null;
+  }
+  return null;
+}
+
 export function parseDeclarativePluginManifest(
   raw: unknown,
   opts: {
     repo: ParsedGitHubRepo;
+    /** Optional pinned ref used to fetch the manifest (defaults to the ref inside `assetBaseUrl` or `repo.ref`). */
+    sourceRef?: string;
     pluginId: string;
     pluginDir: string;
     entryPath: string;
@@ -223,6 +248,11 @@ export function parseDeclarativePluginManifest(
     }
   }
 
+  const sourceRef =
+    opts.sourceRef?.trim() ||
+    inferRefFromAssetBaseUrl(opts.assetBaseUrl, opts.repo) ||
+    opts.repo.ref;
+
   return {
     kind: 'declarative',
     id: opts.pluginId,
@@ -232,7 +262,7 @@ export function parseDeclarativePluginManifest(
     description,
     repoSpec: opts.repo.spec,
     repoUrl: opts.repo.repoUrl,
-    sourceUrl: `${opts.repo.repoUrl}/blob/${opts.repo.ref}/${opts.entryPath}`,
+    sourceUrl: `${opts.repo.repoUrl}/blob/${sourceRef}/${opts.entryPath}`,
     expressions,
     motions,
     themes,

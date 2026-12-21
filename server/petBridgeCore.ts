@@ -5,6 +5,12 @@ import type {
   PetRuntimeStatus,
   PetSyncState,
 } from '../src/types/petBridge.ts';
+import {
+  isAuthorizedObsRequest,
+  isLocalHostHeader as isObsLocalHostHeader,
+} from './obsBridgeCore.ts';
+
+export const PET_WS_MAX_PAYLOAD_BYTES = 6 * 1024 * 1024;
 
 export interface WsLike {
   readyState: number;
@@ -49,16 +55,25 @@ export function isPetWsUpgradePath(url: string | undefined): boolean {
 }
 
 export function isLocalHostHeader(host: string | undefined): boolean {
-  if (!host) return false;
-  const lower = host.trim().toLowerCase();
-  return (
-    lower === 'localhost' ||
-    lower.startsWith('localhost:') ||
-    lower === '127.0.0.1' ||
-    lower.startsWith('127.0.0.1:') ||
-    lower === '[::1]' ||
-    lower.startsWith('[::1]:')
+  return isObsLocalHostHeader(host);
+}
+
+function isCrossSiteFetchHeader(headers: IncomingMessage['headers'] | undefined): boolean {
+  const raw = headers?.['sec-fetch-site'];
+  if (raw === undefined) return false;
+  const list = Array.isArray(raw) ? raw : [raw];
+  return list.some((val) =>
+    String(val || '')
+      .split(',')
+      .some((part) => part.trim().toLowerCase() === 'cross-site')
   );
+}
+
+export function isAuthorizedPetRequest(
+  req: Pick<IncomingMessage, 'headers' | 'socket'>
+): boolean {
+  if (isCrossSiteFetchHeader(req.headers)) return false;
+  return isAuthorizedObsRequest(req, false);
 }
 
 function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
@@ -146,12 +161,23 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     broadcastTo(studioClients, { type: 'pet:status', status: getStatus() });
   }
 
+  function clearOneShotHandoffFlags(): void {
+    if (cachedState) {
+      cachedState = {
+        ...cachedState,
+        webcamEnabled: false,
+        audioLipSyncEnabled: false,
+      };
+    }
+  }
+
   function notifyProcessExited(): void {
     visible = false;
     clickThroughLocked = false;
     captureProtected = false;
     webcamActive = false;
     audioActive = false;
+    clearOneShotHandoffFlags();
     broadcastStatus();
   }
 
@@ -171,9 +197,11 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     }
 
     ws.on('message', (raw) => {
+      const byteLen = typeof raw === 'string' ? Buffer.byteLength(raw, 'utf8') : raw.length;
+      if (byteLen > PET_WS_MAX_PAYLOAD_BYTES) return;
       let msg: PetBridgeMessage;
       try {
-        msg = JSON.parse(String(raw)) as PetBridgeMessage;
+        msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString('utf8')) as PetBridgeMessage;
       } catch {
         return;
       }
@@ -254,7 +282,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
       return false;
     }
 
-    if (!isLocalHostHeader(req.headers.host)) {
+    if (!isAuthorizedPetRequest(req)) {
       sendJson(res, 403, { ok: false, error: 'LOCAL_ONLY' });
       return true;
     }
@@ -309,6 +337,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
       captureProtected = false;
       webcamActive = false;
       audioActive = false;
+      clearOneShotHandoffFlags();
       broadcastStatus();
       sendJson(res, 200, { ok: true, status: getStatus() });
       return true;
