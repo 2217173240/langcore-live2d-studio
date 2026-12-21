@@ -16,7 +16,7 @@ Use this exact layering hierarchy when rigging an anime character (adapt charact
 
 | zIndex | Part ID | Group | Mesh (`cols×rows`) | Purpose & Rigging Role |
 |---:|---|---|---|---|
-| 0 | `back_hair` | `hair` | `16×14` | Back hair silhouette; 2-stage coupled S-wave pendulum (optional `tail` / `tail_*` behind it for articulated tails: 3-stage spine S-wave along `pivot → bounds center`; legacy `whale_tail*` aliases still supported) |
+| 0 | `back_hair` | `hair` | `16×14` | Back hair silhouette; 2-stage coupled S-wave pendulum (optional articulated tail behind it: set explicit `"role": "tail"` on `dragon_tail` / `cat_tail` / `fox_tail` / `tail_*` for 3-stage spine/radial S-wave; only `whale_tail*` auto-routes by ID) |
 | 1 | `ribbon_R` | `accessory` | `6×12` | Rear dangling ribbon; 2-stage whip pendulum |
 | 2–3 | `arm_R`, `arm_L` | `body` | `10×14` | Independent shoulder-pivoted arms/sleeves tucked behind torso (for V-neck/sailor collars with a visible back lining, place `collar_back` behind `body_inner` so it never occludes the neck) |
 | 4 | `body_inner` | `body` | `16×36` | High-density torso, neck & legs (36 rows ensures smooth 3-tier neck bend) |
@@ -37,7 +37,7 @@ Use this exact layering hierarchy when rigging an anime character (adapt charact
 | 31–32 | `eye_R_crease`, `eye_L_crease` | `face` | `6×2` | Double eyelid crease folding on blink |
 | 33–34 | `eye_R_closed`, `eye_L_closed` | `face` | `8×4` | Curved happy/closed eye lineart ramping in at `eyeOpen < 0.32` (open-eye layers fade out below `0.16`) |
 | 35 | `mouth_cavity` | `face` | `8×6` | **Stencil Mask** for mouth interior |
-| 36–37 | `mouth_tongue`, `mouth_teeth` | `face` | `6×4`, `6×2` | Tongue & upper teeth clipped inside `mouth_cavity` |
+| 36–37 | `mouth_tongue`, `mouth_teeth` | `face` | `6×4`, `6×2` | Tongue & upper teeth clipped inside `mouth_cavity` (leave overhanging fangs/canines unclipped above `mouth_cavity`; add optional `mouth_tongue_out` for closed-mouth blep) |
 | 38–40 | `mouth_lip_open`, `mouth_pout`, `mouth_closed` | `face` | `8×6`–`8×4` | Open A/I/E lips, dedicated O/U `mouth_pout`, and closed smile line |
 | 41–42 | `brow_R`, `brow_L` | `face` | `8×2` | 3-control-point Bézier brows (Y, Angle, Form + translucent-brow over-bangs pass) |
 | 43–44 | `hair_side_R`, `hair_side_L` | `hair` | `10×14` | Independent framing side locks (2-stage pendulum) |
@@ -141,7 +141,7 @@ Skip the transparent block here. Attach the result as the reference for the four
 | `mouth_tongue` | `Draw ONLY the tongue, as a complete rounded shape with its own shading. Extend it slightly below the lower edge of the mouth opening. No teeth, no outline of the mouth.` |
 | `mouth_lip_open` | `Draw ONLY the outline of the open mouth: the lip line art, same thickness and color as in the reference. Leave the inside of the mouth fully transparent.` |
 
-`mouth_teeth` and `mouth_tongue` need `"clipBy": "mouth_cavity"` in `rig.json`. The cavity hides whatever extends past it, which is why those two layers may be larger than the opening and the cavity may not have holes.
+`mouth_teeth` and `mouth_tongue` need `"clipBy": "mouth_cavity"` in `rig.json`. The cavity hides whatever extends past it, which is why those two layers may be larger than the opening and the cavity may not have holes. If the character has overhanging fangs or upper teeth that must protrude past the closed lip line, keep that fang/upper-tooth layer **unclipped** (omit `clipBy`) and z-ordered above `mouth_cavity` (`audit-layers.mjs` warns `TEETH_UPPER_CLIPPED` if `teeth_upper|fang|canine` is clipped to `mouth_cavity`). For closed-mouth blep, add a dedicated visible `mouth_tongue_out` layer (no `mouthBlepClosed` flag needed — `0.13.0` enables closed-mouth blep automatically from layer topology).
 
 **Step 3: the other mouths.** Go back to the original head crop as the reference:
 
@@ -183,8 +183,8 @@ Write a deterministic Node + `pngjs` recipe script using `scripts/rigkit/index.m
 1. Validate inputs using `assertSourcesExist` and `loadRequiredPng`. Use `extractLayerAlpha(png, { mode: 'native', label })` for native sheets and reject painted checkerboards.
 2. Aligns generated sub-sheets onto the canonical `864×1152` coordinate space (or a headroom-padded `3:4` logical canvas like `996×1328` without resampling part textures).
 3. Extracts facial micro-layers cleanly (separating sclera, iris, dual highlights, upper/lower lashes, crease, closed lids, mouth cavity/teeth/tongue/lips). **Avoid hardcoding blue-eye heuristics** (`b - r > 32` in legacy `scripts/process_rig.mjs` misses purple, red, green, or amber irises): match the character's dominant iris channel, clamp the sclera top edge strictly below the upper lash arch with 3-tap median smoothing (eliminates upward spikes and white pinholes inside thick lashes), and fill iris color behind separated highlights so Eye Jelly bounce leaves no holes.
-4. Crops every part with padding and commits via `createAtomicPackWriter(targetDir, packId, width, height)` to `public/characters/<id>/parts/<id>.png`, `avatar.png`, and `public/characters/<id>/rig.json` (`schema: 2` pixel-coordinate pivots, relative `./characters/<id>/parts/<id>.png` paths; set `"bust": false` for petite/flat-chested/loose-uniform designs so `resolveRigBust()` does not auto-estimate a chest warp).
-5. Writes `public/characters/<id>/LICENSE.md` **after** `writer.commit()` (since `commit()` atomically swaps the target directory), adds `src/characters/<id>/pack.json` with 5-language `i18n`, and verifies with `pnpm run check:packs`.
+4. Crops every part with padding and commits via `createAtomicPackWriter(targetDir, packId, width, height)` to `public/characters/<id>/parts/<id>.png`, `avatar.png`, and `public/characters/<id>/rig.json` (`schema: 2` pixel-coordinate pivots, relative `./characters/<id>/parts/<id>.png` paths). `registerPart` automatically runs `healScleraPinholes` on `*_sclera` native PNGs (sealing enclosed holes up to 2% area while keeping outer AA bit-identical and leaving larger tears for `--part` regeneration) and persists live `0.13.0` fields (`role`, `side`, `ledGlow`, `clipInvert`, `maskOnly`, `blend`, `drape`, `followBody`, `swing`, `strand`, `hairMode`, `grip.{mode,at2,part2}`). Derive numeric `headRange`, `jawMesh`, `mouth`, `hairHang`, `faceTurn: { chinHeight, hairModel: "analytic" }`, and array `physics.chains` with `scripts/rigkit/anatomy.mjs` (set `"bust": false` for petite/flat-chested/loose-uniform designs so `resolveRigBust()` does not auto-estimate a chest warp).
+5. Writes `public/characters/<id>/LICENSE.md` **after** `writer.commit()` (since `commit()` atomically swaps the target directory), adds `src/characters/<id>/pack.json` with 5-language `i18n`, and verifies with `node scripts/rigkit/audit-layers.mjs public/characters/<id> --json [--anatomy <path>]` and `pnpm run check:packs`.
 6. Inspect the actual final rear hair with the face hidden, then check the full restack, zoomed eyes and mouth, and live head motion. When re-splitting a group such as hair and clothing, verify the selected replacement again before overwriting a working pack.
 
 ## 5. Compatibility Checklist
