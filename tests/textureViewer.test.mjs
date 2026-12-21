@@ -190,6 +190,13 @@ test('server: mouth-only scope, bad-PNG safety, hi-res save preserving rig.json 
   const base = `http://127.0.0.1:${port}`;
 
   try {
+    const packsRes = await fetch(`${base}/api/packs`);
+    assert.equal(packsRes.status, 200);
+    const packsData = await packsRes.json();
+    if (!process.env.STUDIO_URL) {
+      assert.equal(packsData.studioUrl, 'http://localhost:5179');
+    }
+
     // AC1: /api/mouth returns strictly the 6 mouth layers in zIndex order
     const mouthRes = await fetch(`${base}/api/mouth?char=demo`);
     assert.equal(mouthRes.status, 200);

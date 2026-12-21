@@ -551,6 +551,8 @@ test('Gemini Live helper builds valid WAV headers, dynamic character-agnostic to
   });
   assert.equal(helpResult.code, 0);
   assert.ok(helpResult.out.includes('GEMINI_API_KEY'));
+  assert.ok(helpResult.out.includes('http://127.0.0.1:5179'));
+  assert.ok(!helpResult.out.includes('5173'));
 });
 
 test('parseByteRange and /api/agent/audio clamp short-file ranges and support RFC 9110 suffix ranges', async () => {

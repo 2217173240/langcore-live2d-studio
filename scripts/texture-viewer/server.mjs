@@ -21,7 +21,7 @@ const DEFAULT_CHARS_SRC_DIR = path.join(REPO_ROOT, 'src', 'characters');
 const HTML_PATH = path.join(__dirname, 'index.html');
 const MODEL_PATH = path.join(__dirname, 'model.mjs');
 const DEFAULT_PORT = Number(process.env.TEXTURE_VIEWER_PORT || 5174);
-const DEFAULT_STUDIO_URL = (process.env.STUDIO_URL || 'http://localhost:5173').replace(/\/+$/, '');
+const DEFAULT_STUDIO_URL = (process.env.STUDIO_URL || 'http://localhost:5179').replace(/\/+$/, '');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
