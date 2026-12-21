@@ -282,6 +282,7 @@ const SAFE_PACK_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/i;
 const PACK_LOCALES: readonly PackLocale[] = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko'];
 
 function clamp(v: number, min: number, max: number): number {
+  if (!Number.isFinite(v)) return min <= 0 && max >= 0 ? 0 : min;
   return Math.max(min, Math.min(max, v));
 }
 
@@ -797,8 +798,11 @@ export function estimateRigAnchors(
     rawEyeL = [headPivot[0] + fallbackSpan * 0.5, headPivot[1] - fallbackSpan * 0.8];
     rawEyeR = [headPivot[0] - fallbackSpan * 0.5, headPivot[1] - fallbackSpan * 0.8];
   }
-  const eyeLCenter = roundPoint(rawEyeL, canvasWidth, canvasHeight);
-  const eyeRCenter = roundPoint(rawEyeR, canvasWidth, canvasHeight);
+  let eyeLCenter = roundPoint(rawEyeL, canvasWidth, canvasHeight);
+  let eyeRCenter = roundPoint(rawEyeR, canvasWidth, canvasHeight);
+  if (eyeLCenter[0] < eyeRCenter[0]) {
+    [eyeLCenter, eyeRCenter] = [eyeRCenter, eyeLCenter];
+  }
 
   const mouthPart =
     parts.find((p) => p.role === Role.MOUTH_CAVITY) ??
@@ -844,8 +848,10 @@ export function estimateRigAnchors(
     const sclera = scleraBySide.get(side);
     const iris = irisBySide.get(side);
     if (!sclera || !iris) continue;
-    dxSamples.push(clamp((sclera.bounds.w - iris.bounds.w) * 0.45, 2, 14));
-    dySamples.push(clamp((sclera.bounds.h - iris.bounds.h) * 0.35, 1.5, 10));
+    const clearW = sclera.bounds.w - iris.bounds.w;
+    const clearH = sclera.bounds.h - iris.bounds.h;
+    dxSamples.push(clearW <= 0 ? 0 : clamp(clearW * 0.45, 2, 14));
+    dySamples.push(clearH <= 0 ? 0 : clamp(clearH * 0.35, 1.5, 10));
   }
   let eyeGaze: EyeGazeConfig | undefined;
   if (dxSamples.length > 0 && dySamples.length > 0) {

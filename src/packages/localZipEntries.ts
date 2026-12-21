@@ -54,7 +54,9 @@ const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 
 export function normalizeEntryPath(rawPath: string): string | null {
   if (CONTROL_CHAR_RE.test(rawPath)) return null;
-  const cleaned = rawPath.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '');
+  if (/^[A-Za-z]:/.test(rawPath)) return null;
+  const cleaned = rawPath.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^(?:\.\/)+/, '');
+  if (/^[A-Za-z]:/.test(cleaned)) return null;
   if (!cleaned || cleaned.endsWith('/')) return null;
   const segments = cleaned.split('/');
   if (segments.some((s) => s === '' || s === '.' || s === '..')) return null;
@@ -84,6 +86,13 @@ function concatChunks(chunks: readonly Uint8Array[], size: number): Uint8Array {
  * oversized file in a folder import). A forged declared size cannot get past the caps: every inflated
  * chunk is counted, and the archive is rejected as soon as a file or the total crosses its cap.
  */
+class DiscardDecoder {
+  ondata: ((err: Error | null, data: Uint8Array, final: boolean) => void) | null = null;
+  push(_chunk: Uint8Array, _final: boolean): void {
+    // Discard compressed bytes without inflating or buffering them.
+  }
+}
+
 export async function extractLocalZipEntries(
   source: Blob,
   limits: LocalPackLimits = LOCAL_PACK_LIMITS
@@ -91,45 +100,99 @@ export async function extractLocalZipEntries(
   if (source.size > limits.archiveBytes) {
     throw new LocalPackLimitError('archiveBytes', limits.archiveBytes);
   }
-  const { Unzip, UnzipInflate } = await import('fflate');
+  const { Unzip, UnzipInflate, UnzipPassThrough } = await import('fflate');
   const entries: LocalPackageFileEntry[] = [];
   let entryCount = 0;
   let declaredBytes = 0;
   let inflatedBytes = 0;
+  let streamBytes = 0;
   let failure: unknown = null;
 
-  const unzip = new Unzip((file) => {
-    if (failure) return;
+  let unzip!: InstanceType<typeof Unzip>;
+  const skipEntry = (file: {
+    compression: number;
+    ondata: import('fflate').AsyncFlateStreamHandler;
+    start: () => void;
+  }): void => {
+    // fflate's Unzip buffers chunks into `this.k[0]` whenever `file.start()` is skipped.
+    // Starting the entry with a no-op decoder consumes and drops its bytes in constant memory.
+    const internal = unzip as unknown as { o?: Record<number, unknown> };
+    if (internal.o && typeof internal.o === 'object' && internal.o[0] === UnzipPassThrough) {
+      const comp = file.compression;
+      const hadPrev = Object.prototype.hasOwnProperty.call(internal.o, comp);
+      const prev = internal.o[comp];
+      internal.o[comp] = DiscardDecoder;
+      file.ondata = () => {};
+      try {
+        file.start();
+      } finally {
+        if (hadPrev) internal.o[comp] = prev;
+        else delete internal.o[comp];
+      }
+      return;
+    }
+    if (file.compression === 0) {
+      file.ondata = () => {};
+      file.start();
+    }
+  };
+
+  unzip = new Unzip((file) => {
+    if (failure) {
+      skipEntry(file);
+      return;
+    }
     if (++entryCount > limits.entries) {
       failure = new LocalPackLimitError('entries', limits.entries);
+      skipEntry(file);
       return;
     }
     const path = normalizeEntryPath(file.name);
-    if (!path || !isRuntimeAssetPath(path)) return;
+    if (!path || !isRuntimeAssetPath(path)) {
+      skipEntry(file);
+      return;
+    }
     if (file.originalSize !== undefined) {
-      if (file.originalSize > limits.fileBytes) return;
+      if (file.originalSize > limits.fileBytes) {
+        skipEntry(file);
+        return;
+      }
       declaredBytes += file.originalSize;
       if (declaredBytes > limits.totalBytes) {
         failure = new LocalPackLimitError('totalBytes', limits.totalBytes);
+        skipEntry(file);
         return;
       }
     }
+    const abortEntry = () => {
+      try {
+        file.terminate();
+      } catch {
+        // ignore terminate errors
+      }
+    };
     const chunks: Uint8Array[] = [];
     let size = 0;
     file.ondata = (err, chunk, final) => {
-      if (failure) return;
+      if (failure) {
+        abortEntry();
+        return;
+      }
       if (err) {
         failure = err;
+        abortEntry();
         return;
       }
       size += chunk.length;
       inflatedBytes += chunk.length;
       if (size > limits.fileBytes) {
         failure = new LocalPackLimitError('fileBytes', limits.fileBytes, path);
+        abortEntry();
         return;
       }
       if (inflatedBytes > limits.totalBytes) {
         failure = new LocalPackLimitError('totalBytes', limits.totalBytes);
+        abortEntry();
         return;
       }
       if (chunk.length > 0) chunks.push(chunk);
@@ -144,6 +207,10 @@ export async function extractLocalZipEntries(
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
+      streamBytes += value.length;
+      if (streamBytes > limits.archiveBytes) {
+        throw new LocalPackLimitError('archiveBytes', limits.archiveBytes);
+      }
       for (let offset = 0; offset < value.length && !failure; offset += ZIP_PUSH_BYTES) {
         unzip.push(value.subarray(offset, offset + ZIP_PUSH_BYTES));
       }

@@ -44,7 +44,9 @@ export function clampMicLipSpeed(value: unknown, fallback = DEFAULT_MIC_LIP_SPEE
   if (typeof value === 'number' && Number.isFinite(value)) {
     return clamp(value, MIN_MIC_LIP_SPEED, MAX_MIC_LIP_SPEED);
   }
-  return fallback;
+  const safeFallback =
+    typeof fallback === 'number' && Number.isFinite(fallback) ? fallback : DEFAULT_MIC_LIP_SPEED;
+  return clamp(safeFallback, MIN_MIC_LIP_SPEED, MAX_MIC_LIP_SPEED);
 }
 
 export function createMicLipEnvelopeState(): MicLipEnvelopeState {
@@ -90,21 +92,26 @@ export function stepMicLipSpeed(
     opts.sensitivity = sens;
     opts.lipSpeed = speed;
     const lip = audio.getMouthStateInto(state.frameScratch, opts);
-    if (lip.open > 0.001) {
-      working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, lip.open);
+    const open = clamp(lip.open, 0, 1);
+    const activity = clamp(lip.activity, 0, 1);
+    const funnel = clamp(lip.funnel, 0, 1);
+    const pucker = clamp(lip.pucker, 0, 1);
+    const form = clamp(lip.form, -1, 1);
+    if (open > 0.001) {
+      working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, open);
     }
-    if (lip.activity > 0.01) {
-      const blend = lip.activity * 0.82;
+    if (activity > 0.01) {
+      const blend = activity * 0.82;
       working.ParamMouthForm = clamp(
-        working.ParamMouthForm + (lip.form - working.ParamMouthForm * 0.32) * blend,
+        working.ParamMouthForm + (form - working.ParamMouthForm * 0.32) * blend,
         -1,
         1
       );
-      working.ParamMouthFunnel = Math.max(working.ParamMouthFunnel, lip.funnel);
-      working.ParamMouthPucker = Math.max(working.ParamMouthPucker, lip.pucker);
+      working.ParamMouthFunnel = Math.max(working.ParamMouthFunnel, funnel);
+      working.ParamMouthPucker = Math.max(working.ParamMouthPucker, pucker);
     }
-    state.smoothVol = lip.open;
-    return lip.open;
+    state.smoothVol = open;
+    return open;
   }
 
   const target = clamp(audio.getMouthOpen() * sens, 0, 1);

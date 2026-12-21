@@ -439,3 +439,153 @@ test('playback error classification, gesture auto-resume guard, late events, and
       resolveModeGrooveScale('cursor', false, DEFAULT_BEAT_GROOVE_SETTINGS)
   );
 });
+
+test('acquireMediaAudioGraph cleans up on connect failure and safely auto-resumes on statechange', async () => {
+  const { acquireMediaAudioGraph } = await import('../src/engine/mediaAudioGraph.ts');
+  const prevAudioContext = globalThis.AudioContext;
+
+  let closeCalls = 0;
+  let sourceDisconnected = 0;
+  let analyserDisconnected = 0;
+  class FailConnectContext {
+    constructor() {
+      this.state = 'running';
+      this.destination = {};
+    }
+    createAnalyser() {
+      return {
+        fftSize: 2048,
+        smoothingTimeConstant: 0,
+        minDecibels: -85,
+        maxDecibels: -18,
+        connect() {
+          throw new Error('connect failed');
+        },
+        disconnect() {
+          analyserDisconnected++;
+        },
+      };
+    }
+    createMediaElementSource() {
+      return {
+        connect() {},
+        disconnect() {
+          sourceDisconnected++;
+        },
+      };
+    }
+    close() {
+      closeCalls++;
+      this.state = 'closed';
+      return Promise.resolve();
+    }
+  }
+
+  globalThis.AudioContext = FailConnectContext;
+  try {
+    const audioEl = createMockAudioEl();
+    assert.equal(acquireMediaAudioGraph(audioEl), null);
+    assert.equal(sourceDisconnected, 1);
+    assert.equal(analyserDisconnected, 1);
+    assert.equal(closeCalls, 1);
+  } finally {
+    globalThis.AudioContext = prevAudioContext;
+  }
+
+  // statechange listener resumes when suspended while playing, ignores paused/ended/errored,
+  // and applies cooldown so repeated autoplay rejections cannot loop.
+  let listener = null;
+  let resumeCalls = 0;
+  let rejectResume = true;
+  class StateChangeContext {
+    constructor() {
+      this.state = 'running';
+      this.destination = {};
+    }
+    createAnalyser() {
+      return {
+        fftSize: 2048,
+        frequencyBinCount: 1024,
+        smoothingTimeConstant: 0,
+        minDecibels: -85,
+        maxDecibels: -18,
+        connect() {},
+        disconnect() {},
+      };
+    }
+    createMediaElementSource() {
+      return { connect() {}, disconnect() {} };
+    }
+    addEventListener(type, fn) {
+      if (type === 'statechange') listener = fn;
+    }
+    removeEventListener(type, fn) {
+      if (type === 'statechange' && listener === fn) listener = null;
+    }
+    resume() {
+      resumeCalls++;
+      if (rejectResume) return Promise.reject(new Error('NotAllowedError'));
+      this.state = 'running';
+      return Promise.resolve();
+    }
+  }
+
+  globalThis.AudioContext = StateChangeContext;
+  try {
+    const audioEl = createMockAudioEl({ paused: false, ended: false, error: null });
+    const graph = acquireMediaAudioGraph(audioEl);
+    assert.ok(graph);
+    assert.equal(typeof listener, 'function');
+
+    // Suspended while paused/ended/errored does not resume
+    graph.ctx.state = 'suspended';
+    audioEl.paused = true;
+    listener();
+    audioEl.paused = false;
+    audioEl.ended = true;
+    listener();
+    audioEl.ended = false;
+    audioEl.error = { code: 4 };
+    listener();
+    assert.equal(resumeCalls, 0);
+
+    // Suspended while actively playing attempts resume once; cooldown blocks immediate retry storm
+    audioEl.error = null;
+    listener();
+    await new Promise((r) => setTimeout(r, 10));
+    listener();
+    assert.equal(resumeCalls, 1);
+
+    // Closing removes listener cleanly
+    graph.ctx.state = 'closed';
+    listener();
+    assert.equal(listener, null);
+  } finally {
+    globalThis.AudioContext = prevAudioContext;
+  }
+});
+
+test('BeatGrooveProcessor guards invalid sampleRate/fftSize and non-finite clamp inputs', () => {
+  const proc = new BeatGrooveProcessor();
+  const spec = createSyntheticSpectrum(0.9, 0.5, 0.3);
+  for (const [sr, fft] of [
+    [0, 2048],
+    [-48000, 2048],
+    [Number.NaN, 2048],
+    [48000, 0],
+    [48000, -1024],
+    [48000, Number.POSITIVE_INFINITY],
+  ]) {
+    const out = proc.step(spec, sr, fft, 1 / 60, true, Number.NaN);
+    for (const [k, v] of Object.entries(out)) {
+      assert.equal(Number.isFinite(v), true, `expected finite ${k} for sr=${sr}, fft=${fft}, got ${v}`);
+    }
+    assert.equal(out.detectedBpm, 0);
+  }
+
+  const working = createZeroWorkingParams();
+  working.ParamAngleX = Number.NaN;
+  const active = { ...ZERO_BEAT_GROOVE_SAMPLE, angleX: 2.5 };
+  assert.equal(applyBeatGrooveToParams(working, active, { faceTrackingActive: false, settings: DEFAULT_BEAT_GROOVE_SETTINGS }), true);
+  assert.equal(working.ParamAngleX, 0);
+});

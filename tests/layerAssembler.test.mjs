@@ -312,18 +312,38 @@ test('estimateRigAnchors shifts strictly with painted alpha boxes and wires clip
   assert.equal(a1.eyeGaze.irisX, 10.8);
   assert.equal(a1.eyeGaze.irisUpY, 2.8);
 
-  // Very tight iris clamps down to min [2, 1.5]
+  // Zero or negative sclera-iris clearance yields 0 gaze (never clamped up to 2 / 1.5)
   const tight = validateAssemblyLayers([
     makeLayer('face.png', 200, 200, [{ x: 40, y: 20, w: 120, h: 140 }], { role: 'face_base', side: 'C' }),
     makeLayer('sclera.png', 200, 200, [{ x: 60, y: 70, w: 30, h: 20 }], { role: 'eye_sclera', side: 'L' }),
     makeLayer('iris.png', 200, 200, [{ x: 60, y: 70, w: 30, h: 20 }], { role: 'eye_iris', side: 'L' }),
   ]);
   const aTight = estimateRigAnchors(tight.included, 200, 200);
-  assert.equal(aTight.eyeGaze.irisX, 2);
-  assert.equal(aTight.eyeGaze.irisUpY, 1.5);
+  assert.equal(aTight.eyeGaze.irisX, 0);
+  assert.equal(aTight.eyeGaze.irisUpY, 0);
   assert.deepEqual(aTight.bangsShadow, { alpha: 0, offsetY: 0 });
   assert.equal(aTight.clipByMap.has('neck_shadow'), false);
   assert.equal(aTight.clipByMap.has('mouth_teeth'), false);
+
+  const oversizedIris = validateAssemblyLayers([
+    makeLayer('face.png', 200, 200, [{ x: 40, y: 20, w: 120, h: 140 }], { role: 'face_base', side: 'C' }),
+    makeLayer('sclera.png', 200, 200, [{ x: 60, y: 70, w: 24, h: 16 }], { role: 'eye_sclera', side: 'L' }),
+    makeLayer('iris.png', 200, 200, [{ x: 56, y: 68, w: 32, h: 20 }], { role: 'eye_iris', side: 'L' }),
+  ]);
+  const aOver = estimateRigAnchors(oversizedIris.included, 200, 200);
+  assert.equal(aOver.eyeGaze.irisX, 0);
+  assert.equal(aOver.eyeGaze.irisUpY, 0);
+
+  // Swapped L/R eye labels normalize so eyeLCenter[0] >= eyeRCenter[0]
+  const swapped = validateAssemblyLayers([
+    makeLayer('face.png', 200, 200, [{ x: 40, y: 20, w: 120, h: 140 }], { role: 'face_base', side: 'C' }),
+    makeLayer('eye_L_wrong.png', 200, 200, [{ x: 55, y: 70, w: 20, h: 12 }], { role: 'eye_sclera', side: 'L' }),
+    makeLayer('eye_R_wrong.png', 200, 200, [{ x: 125, y: 70, w: 20, h: 12 }], { role: 'eye_sclera', side: 'R' }),
+  ]);
+  const aSwapped = estimateRigAnchors(swapped.included, 200, 200);
+  assert.ok(aSwapped.eyeLCenter[0] >= aSwapped.eyeRCenter[0]);
+  assert.equal(aSwapped.eyeLCenter[0], 135);
+  assert.equal(aSwapped.eyeRCenter[0], 65);
 });
 
 test('sanitizePackId produces ASCII IDs and preserves Unicode display names across all 5 locales', async () => {

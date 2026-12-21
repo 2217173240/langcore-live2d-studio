@@ -16,6 +16,8 @@ import {
   validateAnatomy,
 } from '../scripts/rigkit/index.mjs';
 import { auditRigDirectory } from '../scripts/rigkit/audit-layers.mjs';
+import { resolvePartFile } from '../scripts/packPaths.mjs';
+import { writeZip } from '../src/export/zipWriter.ts';
 
 function makePng(w, h, paint) {
   const png = new PNG({ width: w, height: h });
@@ -1057,6 +1059,45 @@ test('auditRigDirectory reports INVALID_PART_ENTRY instead of throwing on null o
     assert.match(invalidEntries[0].message, /null/);
     assert.match(invalidEntries[1].message, /string/);
     assert.match(invalidEntries[2].message, /array/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('writeZip enforces entry count/name limits and clamps DOS years to [1980, 2107]', async () => {
+  const tooMany = Array.from({ length: 0x10000 }, (_, i) => ({
+    path: `f${i}`,
+    data: new Uint8Array(0),
+  }));
+  assert.throws(() => writeZip(tooMany), /Too many ZIP entries/);
+
+  assert.throws(
+    () => writeZip([{ path: 'a'.repeat(0x10000), data: new Uint8Array(0) }]),
+    /path is too long/
+  );
+
+  const oldZip = new Uint8Array(await writeZip([{ path: 'a.txt', data: new Uint8Array([1]) }], new Date(1970, 0, 1)).arrayBuffer());
+  const oldDosDate = new DataView(oldZip.buffer).getUint16(12, true);
+  assert.equal((oldDosDate >> 9) + 1980, 1980);
+
+  const futureZip = new Uint8Array(await writeZip([{ path: 'a.txt', data: new Uint8Array([1]) }], new Date(2150, 0, 1)).arrayBuffer());
+  const futureDosDate = new DataView(futureZip.buffer).getUint16(12, true);
+  assert.equal((futureDosDate >> 9) + 1980, 2107);
+});
+
+test('resolvePartFile checks raw src before stripping query/hash and rejects directory paths', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-paths-hard-'));
+  try {
+    const partsDir = path.join(dir, 'parts');
+    fs.mkdirSync(partsDir, { recursive: true });
+    fs.writeFileSync(path.join(partsDir, 'a.png'), Buffer.from([1, 2, 3]));
+    const rigFile = path.join(dir, 'rig.json');
+
+    assert.equal(resolvePartFile({ rigFile, src: 'parts/a.png?v=1' }).kind, 'local');
+    assert.equal(resolvePartFile({ rigFile, src: 'parts/a.png?x=1\n' }).kind, 'unsafe');
+    assert.equal(resolvePartFile({ rigFile, src: 'parts/a.png#x=..\\y' }).kind, 'unsafe');
+    assert.equal(resolvePartFile({ rigFile, src: 'parts/a.png?redirect=http://evil' }).kind, 'unsafe');
+    assert.equal(resolvePartFile({ rigFile, src: 'parts/' }).kind, 'missing');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
