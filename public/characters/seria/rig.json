@@ -25,6 +25,7 @@
     279.52941176470586
   ],
   "bust": false,
+  "hairHang": 0.85,
   "parts": [
     {
       "id": "hair_back_core",
@@ -68,8 +69,7 @@
         "h": 847.0588235294117
       },
       "visible": true,
-      "opacity": 1,
-      "tipSwing": 0.135
+      "opacity": 1
     },
     {
       "id": "hair_back_L_tip",
@@ -91,8 +91,7 @@
         "h": 847.0588235294117
       },
       "visible": true,
-      "opacity": 1,
-      "tipSwing": 0.12
+      "opacity": 1
     },
     {
       "id": "arm_R",
@@ -136,8 +135,7 @@
         "h": 614.533
       },
       "visible": true,
-      "opacity": 1,
-      "tipSwing": 0
+      "opacity": 1
     },
     {
       "id": "arm_R_scarf",
@@ -159,8 +157,7 @@
         "h": 614.533
       },
       "visible": true,
-      "opacity": 1,
-      "tipSwing": 0.095
+      "opacity": 1
     },
     {
       "id": "body_inner",
@@ -249,8 +246,7 @@
         379.48235294117643,
         1357.5529411764705
       ],
-      "src": "./characters/seria/parts/shoe_R.png",
-      "tipSwing": 0
+      "src": "./characters/seria/parts/shoe_R.png"
     },
     {
       "id": "leg_L",
@@ -294,8 +290,7 @@
         485.6470588235294,
         1357.5529411764705
       ],
-      "src": "./characters/seria/parts/shoe_L.png",
-      "tipSwing": 0
+      "src": "./characters/seria/parts/shoe_L.png"
     },
     {
       "id": "arm_L",
@@ -339,8 +334,7 @@
         "h": 429.093
       },
       "visible": true,
-      "opacity": 1,
-      "tipSwing": 0
+      "opacity": 1
     },
     {
       "id": "skirt_pleated",
@@ -494,8 +488,7 @@
         "h": 303.26399999999995
       },
       "visible": true,
-      "opacity": 1,
-      "tipSwing": 0.115
+      "opacity": 1
     },
     {
       "id": "skirt_ribbon_R_long",
@@ -517,8 +510,7 @@
         "h": 303.26399999999995
       },
       "visible": true,
-      "opacity": 1,
-      "tipSwing": 0.057
+      "opacity": 1
     },
     {
       "id": "jacket_torso",
@@ -628,8 +620,7 @@
         "h": 248.832
       },
       "visible": true,
-      "opacity": 1,
-      "tipSwing": 0.19
+      "opacity": 1
     },
     {
       "id": "skirt_chains_R_bat",
@@ -651,8 +642,7 @@
         "h": 248.832
       },
       "visible": true,
-      "opacity": 1,
-      "tipSwing": 0.21
+      "opacity": 1
     },
     {
       "id": "skirt_ribbon_chain_L",
@@ -696,8 +686,7 @@
         "h": 213.83999999999997
       },
       "visible": true,
-      "opacity": 1,
-      "tipSwing": 0.085
+      "opacity": 1
     },
     {
       "id": "skirt_ribbon_chain_L_tassel",
@@ -719,8 +708,7 @@
         "h": 213.83999999999997
       },
       "visible": true,
-      "opacity": 1,
-      "tipSwing": 0.13
+      "opacity": 1
     },
     {
       "id": "body_neck_choker",
@@ -764,8 +752,7 @@
         "h": 90.91764705882353
       },
       "visible": true,
-      "opacity": 1,
-      "tipSwing": 0.22
+      "opacity": 1
     },
     {
       "id": "hair_side_R_lining",
@@ -787,11 +774,7 @@
         348.4235294117647,
         191.43529411764703
       ],
-      "src": "./characters/seria/parts/hair_side_R_lining.png",
-      "rootLockY": [
-        223.05882352941177,
-        354.0705882352941
-      ]
+      "src": "./characters/seria/parts/hair_side_R_lining.png"
     },
     {
       "id": "hair_side_L_lining",
@@ -813,11 +796,7 @@
         515.5764705882353,
         191.43529411764703
       ],
-      "src": "./characters/seria/parts/hair_side_L_lining.png",
-      "rootLockY": [
-        223.05882352941177,
-        354.0705882352941
-      ]
+      "src": "./characters/seria/parts/hair_side_L_lining.png"
     },
     {
       "id": "face_base",
@@ -929,8 +908,7 @@
         "h": 38.4
       },
       "visible": true,
-      "opacity": 1,
-      "lidLineY": 231.52941176470588
+      "opacity": 1
     },
     {
       "id": "eye_R_iris",
@@ -953,8 +931,7 @@
       },
       "visible": true,
       "opacity": 1,
-      "clipBy": "eye_R_sclera",
-      "lidLineY": 231.52941176470588
+      "clipBy": "eye_R_sclera"
     },
     {
       "id": "eye_R_iris_glow",
@@ -977,8 +954,7 @@
         227.01176470588234
       ],
       "clipBy": "eye_R_sclera",
-      "src": "./characters/seria/parts/eye_R_iris_glow.png",
-      "lidLineY": 231.52941176470588
+      "src": "./characters/seria/parts/eye_R_iris_glow.png"
     },
     {
       "id": "eye_R_pupil",
@@ -1001,8 +977,7 @@
         227.01176470588234
       ],
       "clipBy": "eye_R_sclera",
-      "src": "./characters/seria/parts/eye_R_pupil.png",
-      "lidLineY": 231.52941176470588
+      "src": "./characters/seria/parts/eye_R_pupil.png"
     },
     {
       "id": "eye_R_highlight_main",
@@ -1025,8 +1000,7 @@
         227.01176470588234
       ],
       "clipBy": "eye_R_sclera",
-      "src": "./characters/seria/parts/eye_R_highlight_main.png",
-      "lidLineY": 231.52941176470588
+      "src": "./characters/seria/parts/eye_R_highlight_main.png"
     },
     {
       "id": "eye_R_highlight_sub",
@@ -1049,8 +1023,7 @@
         227.01176470588234
       ],
       "clipBy": "eye_R_sclera",
-      "src": "./characters/seria/parts/eye_R_highlight_sub.png",
-      "lidLineY": 231.52941176470588
+      "src": "./characters/seria/parts/eye_R_highlight_sub.png"
     },
     {
       "id": "eye_R_starry",
@@ -1073,8 +1046,7 @@
       },
       "visible": true,
       "opacity": 1,
-      "clipBy": "eye_R_sclera",
-      "lidLineY": 231.52941176470588
+      "clipBy": "eye_R_sclera"
     },
     {
       "id": "eye_R_lashes_lower",
@@ -1096,8 +1068,7 @@
         "h": 8.470588235294118
       },
       "visible": true,
-      "opacity": 1,
-      "lidLineY": 231.52941176470588
+      "opacity": 1
     },
     {
       "id": "eye_R_crease",
@@ -1119,8 +1090,7 @@
         "h": 10.16470588235294
       },
       "visible": true,
-      "opacity": 0.65,
-      "lidLineY": 231.52941176470588
+      "opacity": 0.65
     },
     {
       "id": "eye_R_closed",
@@ -1142,8 +1112,7 @@
         "h": 16.354
       },
       "visible": true,
-      "opacity": 1,
-      "lidLineY": 231.52941176470588
+      "opacity": 1
     },
     {
       "id": "eye_R_closed_core",
@@ -1165,8 +1134,7 @@
         "h": 12.505999999999998
       },
       "visible": true,
-      "opacity": 1,
-      "lidLineY": 231.52941176470588
+      "opacity": 1
     },
     {
       "id": "eye_L_sclera",
@@ -1188,8 +1156,7 @@
         "h": 38.4
       },
       "visible": true,
-      "opacity": 1,
-      "lidLineY": 231.52941176470588
+      "opacity": 1
     },
     {
       "id": "eye_L_iris",
@@ -1212,8 +1179,7 @@
       },
       "visible": true,
       "opacity": 1,
-      "clipBy": "eye_L_sclera",
-      "lidLineY": 231.52941176470588
+      "clipBy": "eye_L_sclera"
     },
     {
       "id": "eye_L_iris_glow",
@@ -1236,8 +1202,7 @@
         227.01176470588234
       ],
       "clipBy": "eye_L_sclera",
-      "src": "./characters/seria/parts/eye_L_iris_glow.png",
-      "lidLineY": 231.52941176470588
+      "src": "./characters/seria/parts/eye_L_iris_glow.png"
     },
     {
       "id": "eye_L_pupil",
@@ -1260,8 +1225,7 @@
         227.01176470588234
       ],
       "clipBy": "eye_L_sclera",
-      "src": "./characters/seria/parts/eye_L_pupil.png",
-      "lidLineY": 231.52941176470588
+      "src": "./characters/seria/parts/eye_L_pupil.png"
     },
     {
       "id": "eye_L_highlight_main",
@@ -1284,8 +1248,7 @@
         227.01176470588234
       ],
       "clipBy": "eye_L_sclera",
-      "src": "./characters/seria/parts/eye_L_highlight_main.png",
-      "lidLineY": 231.52941176470588
+      "src": "./characters/seria/parts/eye_L_highlight_main.png"
     },
     {
       "id": "eye_L_highlight_sub",
@@ -1308,8 +1271,7 @@
         227.01176470588234
       ],
       "clipBy": "eye_L_sclera",
-      "src": "./characters/seria/parts/eye_L_highlight_sub.png",
-      "lidLineY": 231.52941176470588
+      "src": "./characters/seria/parts/eye_L_highlight_sub.png"
     },
     {
       "id": "eye_L_starry",
@@ -1332,8 +1294,7 @@
       },
       "visible": true,
       "opacity": 1,
-      "clipBy": "eye_L_sclera",
-      "lidLineY": 231.52941176470588
+      "clipBy": "eye_L_sclera"
     },
     {
       "id": "eye_L_lashes_lower",
@@ -1355,8 +1316,7 @@
         "h": 8.470588235294118
       },
       "visible": true,
-      "opacity": 1,
-      "lidLineY": 231.52941176470588
+      "opacity": 1
     },
     {
       "id": "eye_L_crease",
@@ -1378,8 +1338,7 @@
         "h": 10.16470588235294
       },
       "visible": true,
-      "opacity": 0.65,
-      "lidLineY": 231.52941176470588
+      "opacity": 0.65
     },
     {
       "id": "eye_L_closed",
@@ -1401,8 +1360,7 @@
         "h": 16.354
       },
       "visible": true,
-      "opacity": 1,
-      "lidLineY": 231.52941176470588
+      "opacity": 1
     },
     {
       "id": "eye_L_closed_core",
@@ -1424,8 +1382,7 @@
         "h": 12.505999999999998
       },
       "visible": true,
-      "opacity": 1,
-      "lidLineY": 231.52941176470588
+      "opacity": 1
     },
     {
       "id": "mouth_cavity",
@@ -1648,11 +1605,7 @@
         432,
         96
       ],
-      "src": "./characters/seria/parts/hair_bangs_crown.png",
-      "rootLockY": [
-        198.21176470588236,
-        242.8235294117647
-      ]
+      "src": "./characters/seria/parts/hair_bangs_crown.png"
     },
     {
       "id": "hair_bangs",
@@ -1674,11 +1627,7 @@
         "h": 62.08376470588235
       },
       "visible": true,
-      "opacity": 1,
-      "rootLockY": [
-        182.96470588235294,
-        232.09411764705882
-      ]
+      "opacity": 1
     },
     {
       "id": "hair_bangs_R_outer",
@@ -1700,12 +1649,7 @@
         "h": 62.08376470588235
       },
       "visible": true,
-      "opacity": 1,
-      "rootLockY": [
-        182.96470588235294,
-        232.09411764705882
-      ],
-      "tipSwing": 0.12
+      "opacity": 1
     },
     {
       "id": "hair_bangs_L_outer",
@@ -1727,12 +1671,7 @@
         "h": 62.08376470588235
       },
       "visible": true,
-      "opacity": 1,
-      "rootLockY": [
-        182.96470588235294,
-        232.09411764705882
-      ],
-      "tipSwing": -0.105
+      "opacity": 1
     },
     {
       "id": "hair_side_R",
@@ -1754,15 +1693,7 @@
         "h": 236.45816470588235
       },
       "visible": true,
-      "opacity": 1,
-      "rootLockY": [
-        212.32941176470587,
-        342.21176470588233
-      ],
-      "torsoPinY": [
-        265.9764705882353,
-        388.5176470588235
-      ]
+      "opacity": 1
     },
     {
       "id": "hair_side_R_braid",
@@ -1784,16 +1715,7 @@
         "h": 299.8915764705882
       },
       "visible": true,
-      "opacity": 1,
-      "rootLockY": [
-        212.32941176470587,
-        342.21176470588233
-      ],
-      "torsoPinY": [
-        265.9764705882353,
-        388.5176470588235
-      ],
-      "tipSwing": 0.045
+      "opacity": 1
     },
     {
       "id": "hair_side_R_wisp",
@@ -1815,16 +1737,7 @@
         "h": 236.45816470588235
       },
       "visible": true,
-      "opacity": 1,
-      "rootLockY": [
-        212.32941176470587,
-        342.21176470588233
-      ],
-      "torsoPinY": [
-        265.9764705882353,
-        388.5176470588235
-      ],
-      "tipSwing": -0.1
+      "opacity": 1
     },
     {
       "id": "hair_side_L",
@@ -1846,11 +1759,7 @@
         "h": 266.6902588235294
       },
       "visible": true,
-      "opacity": 1,
-      "rootLockY": [
-        213.45882352941177,
-        364.8
-      ]
+      "opacity": 1
     },
     {
       "id": "hair_side_L_curl",
@@ -1872,12 +1781,7 @@
         "h": 266.6902588235294
       },
       "visible": true,
-      "opacity": 1,
-      "rootLockY": [
-        213.45882352941177,
-        364.8
-      ],
-      "tipSwing": 0.086
+      "opacity": 1
     },
     {
       "id": "hair_side_L_wisp",
@@ -1899,12 +1803,7 @@
         "h": 266.6902588235294
       },
       "visible": true,
-      "opacity": 1,
-      "rootLockY": [
-        213.45882352941177,
-        364.8
-      ],
-      "tipSwing": 0.12
+      "opacity": 1
     },
     {
       "id": "ear_R",
@@ -1926,11 +1825,7 @@
         "h": 36.705882352941174
       },
       "visible": true,
-      "opacity": 1,
-      "rootLockY": [
-        238.30588235294118,
-        279.52941176470586
-      ]
+      "opacity": 1
     },
     {
       "id": "ear_L",
@@ -1952,11 +1847,7 @@
         "h": 36.705882352941174
       },
       "visible": true,
-      "opacity": 1,
-      "rootLockY": [
-        238.30588235294118,
-        279.52941176470586
-      ]
+      "opacity": 1
     },
     {
       "id": "eye_R_lashes_upper",
@@ -1978,8 +1869,7 @@
         "h": 29.929411764705883
       },
       "visible": true,
-      "opacity": 1,
-      "lidLineY": 231.52941176470588
+      "opacity": 1
     },
     {
       "id": "eye_L_lashes_upper",
@@ -2001,8 +1891,7 @@
         "h": 29.929411764705883
       },
       "visible": true,
-      "opacity": 1,
-      "lidLineY": 231.52941176470588
+      "opacity": 1
     }
   ]
 }

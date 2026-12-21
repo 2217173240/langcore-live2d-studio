@@ -24,6 +24,7 @@
   ],
   "canvasWidth": 864,
   "canvasHeight": 1152,
+  "hairHang": 0.85,
   "parts": [
     {
       "id": "back_hair",

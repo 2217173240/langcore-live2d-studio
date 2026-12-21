@@ -22,11 +22,11 @@
     588.62,
     313.31
   ],
-  "expressionAxes": {
-    "openMouth": -21,
-    "closedMouth": -23
-  },
   "bust": false,
+  "faceTurn": {
+    "chinHeight": 1.011,
+    "hairModel": "analytic"
+  },
   "canvasWidth": 1152,
   "canvasHeight": 1536,
   "parts": [
@@ -57,6 +57,7 @@
       "name": "Cat Tail",
       "nameZh": "猫尾",
       "group": "accessory",
+      "role": "tail",
       "zIndex": 1,
       "pivot": [
         609,

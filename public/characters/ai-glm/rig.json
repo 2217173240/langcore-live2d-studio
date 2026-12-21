@@ -22,11 +22,8 @@
     593.39,
     272.87
   ],
-  "expressionAxes": {
-    "openMouth": -12,
-    "closedMouth": -14
-  },
   "bust": false,
+  "hairHang": 0.85,
   "canvasWidth": 1152,
   "canvasHeight": 1536,
   "parts": [
@@ -124,6 +121,7 @@
       "name": "Fox Tail",
       "nameZh": "狐尾",
       "group": "body",
+      "role": "tail",
       "zIndex": 4,
       "pivot": [
         692,
