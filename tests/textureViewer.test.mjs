@@ -170,6 +170,20 @@ test('server: validatePngBuffer rejects non-PNG, truncated PNG, and bad-CRC PNG'
   assert.equal(validatePngBuffer(badCrc).ok, false);
 });
 
+const DIR_SYMLINK_TYPE = process.platform === 'win32' ? 'junction' : 'dir';
+
+function trySymlinkFile(target, linkPath) {
+  try {
+    fs.symlinkSync(target, linkPath);
+    return true;
+  } catch (err) {
+    if (err?.code === 'EPERM' && process.platform === 'win32') {
+      return false;
+    }
+    throw err;
+  }
+}
+
 test('server: isInsideDir blocks traversal, sibling prefix collisions, and symlink escapes', () => {
   const base = path.resolve(os.tmpdir(), 'viewer-base');
   assert.equal(isInsideDir(base, path.join(base, 'model', 'parts', 'mouth_pout.png')), true);
@@ -185,16 +199,19 @@ test('server: isInsideDir blocks traversal, sibling prefix collisions, and symli
     const secretFile = path.join(outside, 'secret.png');
     fs.writeFileSync(secretFile, 'secret');
 
-    const fileLink = path.join(inside, 'escape.png');
     const dirLink = path.join(inside, 'escape-dir');
-    const danglingLink = path.join(inside, 'dangling.png');
-    fs.symlinkSync(secretFile, fileLink);
-    fs.symlinkSync(outside, dirLink);
-    fs.symlinkSync(path.join(outside, 'missing.png'), danglingLink);
-
-    assert.equal(isInsideDir(inside, fileLink), false);
+    fs.symlinkSync(outside, dirLink, DIR_SYMLINK_TYPE);
     assert.equal(isInsideDir(inside, path.join(dirLink, 'future-backup.png')), false);
-    assert.equal(isInsideDir(inside, danglingLink), false);
+
+    const fileLink = path.join(inside, 'escape.png');
+    if (trySymlinkFile(secretFile, fileLink)) {
+      assert.equal(isInsideDir(inside, fileLink), false);
+    }
+
+    const danglingLink = path.join(inside, 'dangling.png');
+    if (trySymlinkFile(path.join(outside, 'missing.png'), danglingLink)) {
+      assert.equal(isInsideDir(inside, danglingLink), false);
+    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -202,44 +219,53 @@ test('server: isInsideDir blocks traversal, sibling prefix collisions, and symli
 
 test('server: blocks symlink escapes on /assets and untrusted pack.id backup directory escapes', async () => {
   const fx = createFixtureWorkspace();
-  const outsideDir = path.join(fx.root, 'outside');
-  fs.mkdirSync(outsideDir, { recursive: true });
-  const secretPath = path.join(outsideDir, 'secret.png');
-  fs.writeFileSync(secretPath, makePng(12, 12));
-  fs.symlinkSync(secretPath, path.join(fx.publicDir, 'model', 'parts', 'symlink_escape.png'));
-
-  // Add a pack whose pack.json declares a path-traversing id
-  const evilPackDir = path.join(fx.charsSrcDir, 'evil');
-  fs.mkdirSync(evilPackDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(evilPackDir, 'pack.json'),
-    JSON.stringify({
-      schema: 1,
-      id: '../../outside-escape',
-      order: 1,
-      assetBase: './model',
-      rig: 'rig.json',
-      i18n: { en: { name: 'Evil Pack' } },
-    })
-  );
-
-  // Also add a symlinked assets-src/demo directory escaping outside assets-src
-  const assetsSrc = path.join(fx.root, 'assets-src');
-  fs.mkdirSync(assetsSrc, { recursive: true });
-  fs.symlinkSync(outsideDir, path.join(assetsSrc, 'demo'));
-
-  const server = createTextureViewerServer({
-    repoRoot: fx.root,
-    publicDir: fx.publicDir,
-    charsSrcDir: fx.charsSrcDir,
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
-  const base = `http://127.0.0.1:${port}`;
-
+  let server = null;
   try {
-    const symAsset = await fetch(`${base}/assets/model/parts/symlink_escape.png`);
-    assert.equal(symAsset.status, 404);
+    const outsideDir = path.join(fx.root, 'outside');
+    fs.mkdirSync(outsideDir, { recursive: true });
+    const secretPath = path.join(outsideDir, 'secret.png');
+    fs.writeFileSync(secretPath, makePng(12, 12));
+    fs.symlinkSync(outsideDir, path.join(fx.publicDir, 'model', 'parts', 'symlink_dir'), DIR_SYMLINK_TYPE);
+    const hasFileSymlink = trySymlinkFile(
+      secretPath,
+      path.join(fx.publicDir, 'model', 'parts', 'symlink_escape.png')
+    );
+
+    // Add a pack whose pack.json declares a path-traversing id
+    const evilPackDir = path.join(fx.charsSrcDir, 'evil');
+    fs.mkdirSync(evilPackDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(evilPackDir, 'pack.json'),
+      JSON.stringify({
+        schema: 1,
+        id: '../../outside-escape',
+        order: 1,
+        assetBase: './model',
+        rig: 'rig.json',
+        i18n: { en: { name: 'Evil Pack' } },
+      })
+    );
+
+    // Also add a symlinked/junctioned assets-src/demo directory escaping outside assets-src
+    const assetsSrc = path.join(fx.root, 'assets-src');
+    fs.mkdirSync(assetsSrc, { recursive: true });
+    fs.symlinkSync(outsideDir, path.join(assetsSrc, 'demo'), DIR_SYMLINK_TYPE);
+
+    server = createTextureViewerServer({
+      repoRoot: fx.root,
+      publicDir: fx.publicDir,
+      charsSrcDir: fx.charsSrcDir,
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const symDirAsset = await fetch(`${base}/assets/model/parts/symlink_dir/secret.png`);
+    assert.equal(symDirAsset.status, 404);
+    if (hasFileSymlink) {
+      const symAsset = await fetch(`${base}/assets/model/parts/symlink_escape.png`);
+      assert.equal(symAsset.status, 404);
+    }
 
     const png = makePng(20, 20);
     const traversalSave = await fetch(
@@ -257,7 +283,9 @@ test('server: blocks symlink escapes on /assets and untrusted pack.id backup dir
     assert.equal(symlinkBackupSave.status, 400);
     assert.equal(fs.existsSync(path.join(outsideDir, '.part-backups')), false);
   } finally {
-    await new Promise((resolve) => server.close(resolve));
+    if (server?.listening) {
+      await new Promise((resolve) => server.close(resolve));
+    }
     fs.rmSync(fx.root, { recursive: true, force: true });
   }
 });
