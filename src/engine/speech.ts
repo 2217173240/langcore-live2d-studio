@@ -129,6 +129,8 @@ const MAX_START_RETRIES = 3;
 export const CLOUD_REQUEST_TIMEOUT_MS = 30_000;
 /** Protective cap for AudioContext.resume() when Safari/iOS is outside a gesture */
 export const AUDIO_RESUME_TIMEOUT_MS = 1_500;
+const CLOUD_SUSPEND_TIMEOUT_MS = 2_000;
+const CLOUD_PLAYBACK_WATCHDOG_GRACE_MS = 2_000;
 
 function safeResumeAudioContext(ctx: AudioContext): Promise<void> {
   if (typeof ctx.resume !== 'function') return Promise.resolve();
@@ -283,6 +285,9 @@ export class SpeechEngine {
   private audioStartCtxTime = 0;
   private cloudAbortController: AbortController | null = null;
   private cloudTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
+  private cloudPlaybackWatchdog: ReturnType<typeof setTimeout> | null = null;
+  private cloudSuspendTimer: ReturnType<typeof setTimeout> | null = null;
+  private cloudStateChangeListener: (() => void) | null = null;
 
   private readonly cloudTimeoutMs: number;
   private readonly audioResumeTimeoutMs: number;
@@ -797,6 +802,7 @@ export class SpeechEngine {
       } catch (err) {
         this.token += 1;
         this.teardownPlayback();
+        this.endAt = performance.now();
         this.setStatus('error', toSpeechError(err));
       }
     }, 30);
@@ -984,6 +990,46 @@ export class SpeechEngine {
       this.finish();
     };
 
+    const clearSuspendTimer = () => {
+      if (this.cloudSuspendTimer !== null) {
+        globalThis.clearTimeout(this.cloudSuspendTimer);
+        this.cloudSuspendTimer = null;
+      }
+    };
+    const armSuspendTimer = () => {
+      if (this.cloudSuspendTimer !== null) return;
+      this.cloudSuspendTimer = globalThis.setTimeout(() => {
+        this.cloudSuspendTimer = null;
+        if (token !== this.token) return;
+        if (ctx.state !== 'running') {
+          this.finish();
+        }
+      }, Math.min(this.audioResumeTimeoutMs, CLOUD_SUSPEND_TIMEOUT_MS));
+    };
+    if (typeof ctx.addEventListener === 'function') {
+      const onStateChange = () => {
+        if (token !== this.token || this.ctx !== ctx) return;
+        if (ctx.state === 'running') {
+          clearSuspendTimer();
+        } else {
+          armSuspendTimer();
+        }
+      };
+      this.cloudStateChangeListener = onStateChange;
+      ctx.addEventListener('statechange', onStateChange);
+    }
+    const decodedDurationMs = Math.max(
+      0,
+      Number.isFinite(decoded.duration) && decoded.duration > 0
+        ? decoded.duration * 1000
+        : analysis.durationMs
+    );
+    this.cloudPlaybackWatchdog = globalThis.setTimeout(() => {
+      this.cloudPlaybackWatchdog = null;
+      if (token !== this.token) return;
+      this.finish();
+    }, Math.max(decodedDurationMs + CLOUD_PLAYBACK_WATCHDOG_GRACE_MS, 3_000));
+
     this.audioStartCtxTime = ctx.currentTime;
     source.start(this.audioStartCtxTime);
     this.startedAt = performance.now();
@@ -1037,8 +1083,25 @@ export class SpeechEngine {
     this.audioAnalysis = null;
     this.audioStartCtxTime = 0;
 
+    if (this.cloudPlaybackWatchdog !== null) {
+      globalThis.clearTimeout(this.cloudPlaybackWatchdog);
+      this.cloudPlaybackWatchdog = null;
+    }
+    if (this.cloudSuspendTimer !== null) {
+      globalThis.clearTimeout(this.cloudSuspendTimer);
+      this.cloudSuspendTimer = null;
+    }
     if (this.ctx) {
       const ctx = this.ctx;
+      const stateListener = this.cloudStateChangeListener;
+      this.cloudStateChangeListener = null;
+      if (stateListener && typeof ctx.removeEventListener === 'function') {
+        try {
+          ctx.removeEventListener('statechange', stateListener);
+        } catch {
+          // Ignore
+        }
+      }
       this.ctx = null;
       if (ctx.state !== 'closed') {
         try {

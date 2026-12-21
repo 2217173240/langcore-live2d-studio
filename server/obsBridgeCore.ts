@@ -188,8 +188,12 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
   function handleWsConnection(ws: ObsWsLike, role: ObsBridgeRole): void {
     if (role === 'studio') {
       const wasEmpty = studioClients.size === 0;
+      const changedPrimary = primaryStudio !== ws;
       studioClients.add(ws);
       primaryStudio = ws;
+      if (changedPrimary) {
+        cachedFrame = null;
+      }
       broadcastStatusToStudios();
       if (wasEmpty) {
         broadcastTo(obsClients, { type: 'studio:connection', connected: true });
@@ -223,6 +227,9 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
         if (!isValidStageSnapshot(msg.state)) return;
         const promoted = primaryStudio !== ws;
         primaryStudio = ws;
+        if (promoted) {
+          cachedFrame = null;
+        }
         cachedState = msg.state;
         broadcastTo(obsClients, { type: 'state:sync', state: cachedState });
         if (promoted) {
@@ -249,6 +256,7 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
         if (!studioClients.delete(ws)) return;
         if (primaryStudio === ws) {
           primaryStudio = pickFallbackPrimaryStudio();
+          cachedFrame = null;
         }
         if (studioClients.size === 0) {
           cachedFrame = null;

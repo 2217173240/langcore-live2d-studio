@@ -51,6 +51,7 @@ const MAX_RECONNECT_MS = 8000;
 const BASE_RECONNECT_MS = 1000;
 const MAX_QUEUE_LEN = 64;
 const AUDIO_RESUME_TIMEOUT_MS = 150;
+const AUDIO_STALL_TIMEOUT_MS = 5000;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -194,6 +195,10 @@ interface ActiveClip {
   audioObjectUrl: string | null;
   audioStarting: boolean;
   audioEnded: boolean;
+  audioLastProgressSec: number;
+  audioLastProgressAtMs: number;
+  audioStalledSinceMs: number | null;
+  audioEventListeners: Array<{ type: string; handler: EventListener }>;
   recorder: MediaRecorder | null;
   recordChunks: Blob[];
   recordSpec: AgentRecordSpec | null;
@@ -204,6 +209,7 @@ export class AgentDriverEngine {
   private ws: WebSocket | null = null;
   private reconnectTimer: number | null = null;
   private reconnectAttempt = 0;
+  private readonly capabilityTimers = new Set<ReturnType<typeof globalThis.setTimeout>>();
   private disposed = false;
 
   private clipSeq = 0;
@@ -259,8 +265,8 @@ export class AgentDriverEngine {
       ws.addEventListener('close', () => {
         if (this.ws === ws) {
           this.ws = null;
+          this.scheduleReconnect(explicitWsUrl);
         }
-        this.scheduleReconnect(explicitWsUrl);
       });
 
       ws.addEventListener('error', () => {
@@ -480,25 +486,53 @@ export class AgentDriverEngine {
   public interrupt(requestId?: string, resetState = false): void {
     this.clipSeq += 1;
     this.startingClip = false;
+    const droppedStarting = this.startingClipReq;
     this.startingClipReq = null;
-    this.queue.length = 0;
+    const droppedQueue = this.queue.splice(0);
+    let interruptedActiveId: string | null = null;
 
     if (this.active) {
       const prevId = this.active.requestId;
+      interruptedActiveId = prevId;
+      const shouldEmit = this.active.allowAudio;
       this.enterBlendOut();
       this.teardownClipResources(this.active, false);
       this.active = null;
-      this.emitEvent('interrupted', {
-        requestId: requestId ?? prevId,
-        queueLength: 0,
-        state: resetState ? 'idle' : this.semanticState,
-      });
-    } else if (requestId) {
+      if (shouldEmit) {
+        this.emitEvent('interrupted', {
+          requestId: prevId,
+          queueLength: 0,
+          state: resetState ? 'idle' : this.semanticState,
+        });
+      }
+    } else if (requestId && !droppedStarting) {
       this.emitEvent('interrupted', {
         requestId,
         queueLength: 0,
         state: resetState ? 'idle' : this.semanticState,
       });
+    }
+
+    if (
+      droppedStarting &&
+      droppedStarting.requestId !== interruptedActiveId &&
+      droppedStarting.allowAudio
+    ) {
+      this.emitEvent('interrupted', {
+        requestId: droppedStarting.requestId,
+        queueLength: 0,
+        state: resetState ? 'idle' : this.semanticState,
+      });
+    }
+
+    for (const queued of droppedQueue) {
+      if (queued.allowAudio) {
+        this.emitEvent('interrupted', {
+          requestId: queued.requestId,
+          queueLength: 0,
+          state: resetState ? 'idle' : this.semanticState,
+        });
+      }
     }
 
     if (resetState) {
@@ -517,6 +551,11 @@ export class AgentDriverEngine {
       globalThis.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+
+    for (const timer of this.capabilityTimers) {
+      globalThis.clearTimeout(timer);
+    }
+    this.capabilityTimers.clear();
 
     if (this.active) {
       this.teardownClipResources(this.active, false);
@@ -542,6 +581,14 @@ export class AgentDriverEngine {
   private buildDefaultWsUrl(): string {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${proto}//${window.location.host}/ws/agent-driver?role=${encodeURIComponent(this.hooks.role)}`;
+  }
+
+  private scheduleCapabilitiesNotify(): void {
+    const timer = globalThis.setTimeout(() => {
+      this.capabilityTimers.delete(timer);
+      this.notifyCapabilitiesChanged();
+    }, 60);
+    this.capabilityTimers.add(timer);
   }
 
   private scheduleReconnect(explicitWsUrl?: string): void {
@@ -628,12 +675,19 @@ export class AgentDriverEngine {
         allowRecord: msg.allowRecord,
       };
       if (msg.mode === 'interrupt') {
-        this.interrupt(msg.requestId, false);
+        this.interrupt(undefined, false);
         void this.startClip(clip);
       } else {
         if (this.active || this.startingClip) {
           if (this.queue.length >= MAX_QUEUE_LEN) {
-            this.queue.shift();
+            const dropped = this.queue.shift();
+            if (dropped && dropped.allowAudio) {
+              this.emitEvent('interrupted', {
+                requestId: dropped.requestId,
+                queueLength: this.queue.length,
+                detail: 'Dropped from full playback queue',
+              });
+            }
           }
           this.queue.push(clip);
           this.emitEvent('queued', {
@@ -657,7 +711,7 @@ export class AgentDriverEngine {
     if (isPlainRecord(payload.props) && Object.keys(payload.props).length > 0) {
       this.hooks.onProps?.(payload.props as Record<string, boolean>);
       // Report updated prop visibility right after React flushes
-      globalThis.setTimeout(() => this.notifyCapabilitiesChanged(), 60);
+      this.scheduleCapabilitiesNotify();
     }
     const clearParams = payload.params === null;
     const hasValidParams = isPlainRecord(payload.params);
@@ -715,18 +769,6 @@ export class AgentDriverEngine {
 
     let clip: ActiveClip | null = null;
     try {
-      // Apply declarative character, expression and prop updates immediately
-      if (typeof payload.characterId === 'string' && payload.characterId) {
-        this.hooks.onCharacter?.(payload.characterId);
-      }
-      if (typeof payload.expression === 'string' && payload.expression) {
-        this.hooks.onExpression?.(payload.expression);
-      }
-      if (isPlainRecord(payload.props) && Object.keys(payload.props).length > 0) {
-        this.hooks.onProps?.(payload.props as Record<string, boolean>);
-        globalThis.setTimeout(() => this.notifyCapabilitiesChanged(), 60);
-      }
-
       // Build viseme timeline asynchronously if speech text is provided
       const speech = isPlainRecord(payload.speech)
         ? (payload.speech as AgentPerformRequest['speech'])
@@ -743,6 +785,18 @@ export class AgentDriverEngine {
         }
         // Guard against interrupt/pause/dispose while awaiting pinyin/viseme build
         if (this.disposed || this.paused || seq !== this.clipSeq) return;
+      }
+
+      // Apply declarative character, expression and prop updates only once the clip commits
+      if (typeof payload.characterId === 'string' && payload.characterId) {
+        this.hooks.onCharacter?.(payload.characterId);
+      }
+      if (typeof payload.expression === 'string' && payload.expression) {
+        this.hooks.onExpression?.(payload.expression);
+      }
+      if (isPlainRecord(payload.props) && Object.keys(payload.props).length > 0) {
+        this.hooks.onProps?.(payload.props as Record<string, boolean>);
+        this.scheduleCapabilitiesNotify();
       }
 
       const keyframes = Array.isArray(payload.keyframes) ? payload.keyframes : [];
@@ -788,6 +842,10 @@ export class AgentDriverEngine {
         audioObjectUrl: null,
         audioStarting: willStartAudio,
         audioEnded: false,
+        audioLastProgressSec: 0,
+        audioLastProgressAtMs: performance.now(),
+        audioStalledSinceMs: null,
+        audioEventListeners: [],
         recorder: null,
         recordChunks: [],
         recordSpec: allowRecord && payload.record ? payload.record : null,
@@ -895,7 +953,14 @@ export class AgentDriverEngine {
 
       clip.audioEl = audioEl;
 
-      audioEl.addEventListener('loadedmetadata', () => {
+      const addAudioListener = (type: string, handler: EventListener) => {
+        if (typeof audioEl.addEventListener === 'function') {
+          audioEl.addEventListener(type, handler);
+          clip.audioEventListeners.push({ type, handler });
+        }
+      };
+
+      addAudioListener('loadedmetadata', () => {
         if (this.disposed || seq !== this.clipSeq || this.active !== clip) return;
         if (Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
           clip.durationSec = Math.max(clip.durationSec, audioEl.duration);
@@ -906,13 +971,40 @@ export class AgentDriverEngine {
         }
       });
 
-      audioEl.addEventListener('ended', () => {
+      addAudioListener('ended', () => {
         if (this.active === clip && clip.audioEl === audioEl) {
           clip.audioEnded = true;
         }
       });
 
-      audioEl.addEventListener('error', () => {
+      addAudioListener('timeupdate', () => {
+        if (this.active === clip && clip.audioEl === audioEl) {
+          if (audioEl.currentTime > clip.audioLastProgressSec + 1e-4) {
+            clip.audioLastProgressSec = audioEl.currentTime;
+            clip.audioLastProgressAtMs = performance.now();
+            clip.audioStalledSinceMs = null;
+          }
+        }
+      });
+
+      addAudioListener('playing', () => {
+        if (this.active === clip && clip.audioEl === audioEl) {
+          clip.audioLastProgressAtMs = performance.now();
+          clip.audioStalledSinceMs = null;
+        }
+      });
+
+      const onAudioStall = () => {
+        if (this.active === clip && clip.audioEl === audioEl) {
+          if (clip.audioStalledSinceMs === null) {
+            clip.audioStalledSinceMs = performance.now();
+          }
+        }
+      };
+      addAudioListener('stalled', onAudioStall);
+      addAudioListener('waiting', onAudioStall);
+
+      addAudioListener('error', () => {
         if (this.active === clip && clip.audioEl === audioEl) {
           this.emitEvent('error', {
             requestId: clip.requestId,
@@ -1020,7 +1112,11 @@ export class AgentDriverEngine {
           this.teardownAudioOnly(clip);
           return 'Audio playback fallback (viseme-only): audio element failed to load';
         }
-        clip.startedAtMs = performance.now();
+        const nowMs = performance.now();
+        clip.startedAtMs = nowMs;
+        clip.audioLastProgressSec = Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : 0;
+        clip.audioLastProgressAtMs = nowMs;
+        clip.audioStalledSinceMs = null;
         return undefined;
       } catch (err) {
         // Autoplay blocked or unreadable audio: clean up audio resources and gracefully continue viseme timeline
@@ -1178,11 +1274,36 @@ export class AgentDriverEngine {
   }
 
   private checkCompletion(clip: ActiveClip, elapsedSec: number): void {
-    if (clip.audioEl && !clip.audioStarting && (clip.audioEl.error || clip.audioEl.ended)) {
-      clip.audioEnded = true;
+    let effectiveElapsedSec = elapsedSec;
+    if (clip.audioEl && !clip.audioStarting && !clip.audioEnded) {
+      if (clip.audioEl.error || clip.audioEl.ended) {
+        clip.audioEnded = true;
+      } else {
+        const nowMs = performance.now();
+        const curTime = Number.isFinite(clip.audioEl.currentTime) ? clip.audioEl.currentTime : 0;
+        if (curTime > clip.audioLastProgressSec + 1e-4) {
+          clip.audioLastProgressSec = curTime;
+          clip.audioLastProgressAtMs = nowMs;
+          clip.audioStalledSinceMs = null;
+        } else {
+          const stalledForMs =
+            clip.audioStalledSinceMs !== null
+              ? nowMs - clip.audioStalledSinceMs
+              : nowMs - clip.audioLastProgressAtMs;
+          if (stalledForMs >= AUDIO_STALL_TIMEOUT_MS) {
+            clip.audioEnded = true;
+            this.teardownAudioOnly(clip);
+            effectiveElapsedSec = Math.max(0, (nowMs - clip.startedAtMs) / 1000);
+            this.emitEvent('error', {
+              requestId: clip.requestId,
+              detail: 'Audio playback stalled; completing via viseme clock',
+            });
+          }
+        }
+      }
     }
     const audioStillRunning = isClipAudioStillRunning(clip);
-    const timeFinished = !Number.isFinite(clip.durationSec) || elapsedSec >= clip.durationSec;
+    const timeFinished = !Number.isFinite(clip.durationSec) || effectiveElapsedSec >= clip.durationSec;
     if (timeFinished && !audioStillRunning) {
       this.finishActiveClip(clip);
     }
@@ -1237,8 +1358,16 @@ export class AgentDriverEngine {
 
   private teardownAudioOnly(clip: ActiveClip): void {
     const audioEl = clip.audioEl;
+    const listeners = clip.audioEventListeners.splice(0);
     clip.audioEl = null;
     if (audioEl) {
+      for (const { type, handler } of listeners) {
+        try {
+          audioEl.removeEventListener?.(type, handler);
+        } catch {
+          // ignore
+        }
+      }
       try {
         audioEl.pause();
         audioEl.src = '';

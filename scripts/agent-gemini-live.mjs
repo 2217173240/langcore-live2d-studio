@@ -26,6 +26,11 @@ const DEFAULT_LIVE_MODEL = 'models/gemini-2.5-flash-native-audio-latest';
 const DEFAULT_VOICE = 'Aoede';
 const DEFAULT_WS_BASE =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+export const BRIDGE_TIMEOUT_MS = 15_000;
+export const DEFAULT_MAX_PCM_BYTES = 16 * 1024 * 1024;
+export const DEFAULT_MAX_TRANSCRIPT_CHARS = 32_768;
+export const DEFAULT_TURN_IDLE_TIMEOUT_MS = 30_000;
+export const DEFAULT_TURN_MAX_TIMEOUT_MS = 120_000;
 
 export function normalizeModelName(rawModel) {
   const trimmed = String(rawModel || DEFAULT_LIVE_MODEL).trim();
@@ -145,12 +150,18 @@ Interactive commands:
 `);
 }
 
-async function callBridge(baseUrl, method, pathname, body) {
-  const res = await fetch(`${baseUrl}${pathname}`, {
+let bridgeMutationChain = Promise.resolve();
+
+async function fetchBridge(baseUrl, method, pathname, body) {
+  const init = {
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  };
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    init.signal = AbortSignal.timeout(BRIDGE_TIMEOUT_MS);
+  }
+  const res = await fetch(`${baseUrl}${pathname}`, init);
   const text = await res.text();
   try {
     return { ok: res.ok, status: res.status, data: JSON.parse(text) };
@@ -159,17 +170,34 @@ async function callBridge(baseUrl, method, pathname, body) {
   }
 }
 
+function callBridge(baseUrl, method, pathname, body) {
+  if (method === 'GET' || method === 'HEAD') {
+    return fetchBridge(baseUrl, method, pathname, body);
+  }
+  const task = bridgeMutationChain.then(() => fetchBridge(baseUrl, method, pathname, body));
+  bridgeMutationChain = task.catch(() => undefined);
+  return task;
+}
+
 export function createServerContentProcessor({
   sendBridge,
   onFinishTurn,
   log = (msg) => console.log(msg),
+  maxPcmBytes = DEFAULT_MAX_PCM_BYTES,
+  maxTranscriptChars = DEFAULT_MAX_TRANSCRIPT_CHARS,
 }) {
   let pcmChunks = [];
+  let pcmBytes = 0;
+  let pcmTruncated = false;
   let transcript = '';
+  let transcriptTruncated = false;
 
   function reset() {
     pcmChunks = [];
+    pcmBytes = 0;
+    pcmTruncated = false;
     transcript = '';
+    transcriptTruncated = false;
   }
 
   async function handleServerContent(sc) {
@@ -188,13 +216,45 @@ export function createServerContentProcessor({
     if (sc.modelTurn?.parts) {
       for (const part of sc.modelTurn.parts) {
         if (part.inlineData?.data) {
-          pcmChunks.push(Buffer.from(part.inlineData.data, 'base64'));
+          const buf = Buffer.from(part.inlineData.data, 'base64');
+          const remaining = maxPcmBytes - pcmBytes;
+          if (remaining > 0) {
+            if (buf.length <= remaining) {
+              pcmChunks.push(buf);
+              pcmBytes += buf.length;
+            } else {
+              pcmChunks.push(buf.subarray(0, remaining));
+              pcmBytes += remaining;
+              if (!pcmTruncated) {
+                pcmTruncated = true;
+                log(`  [Warning]: PCM buffer reached ${maxPcmBytes} bytes cap; truncating audio.`);
+              }
+            }
+          } else if (!pcmTruncated) {
+            pcmTruncated = true;
+            log(`  [Warning]: PCM buffer reached ${maxPcmBytes} bytes cap; truncating audio.`);
+          }
         }
       }
     }
 
     if (sc.outputTranscription?.text) {
-      transcript += sc.outputTranscription.text;
+      const remainingChars = maxTranscriptChars - transcript.length;
+      if (remainingChars > 0) {
+        const piece = String(sc.outputTranscription.text);
+        if (piece.length <= remainingChars) {
+          transcript += piece;
+        } else {
+          transcript += piece.slice(0, remainingChars);
+          if (!transcriptTruncated) {
+            transcriptTruncated = true;
+            log(`  [Warning]: Transcript reached ${maxTranscriptChars} chars cap; truncating text.`);
+          }
+        }
+      } else if (!transcriptTruncated) {
+        transcriptTruncated = true;
+        log(`  [Warning]: Transcript reached ${maxTranscriptChars} chars cap; truncating text.`);
+      }
     }
 
     if (sc.turnComplete) {
@@ -260,11 +320,50 @@ async function main() {
   const ws = new WebSocket(wsUrl);
 
   let pendingTurnResolve = null;
+  let turnIdleTimer = null;
+  let turnMaxTimer = null;
+  let wsMessageChain = Promise.resolve();
   let sessionClosed = false;
 
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 
+  function clearTurnTimers() {
+    if (turnIdleTimer !== null) {
+      clearTimeout(turnIdleTimer);
+      turnIdleTimer = null;
+    }
+    if (turnMaxTimer !== null) {
+      clearTimeout(turnMaxTimer);
+      turnMaxTimer = null;
+    }
+  }
+
+  function refreshTurnIdleTimer() {
+    if (!pendingTurnResolve) return;
+    if (turnIdleTimer !== null) clearTimeout(turnIdleTimer);
+    turnIdleTimer = setTimeout(() => {
+      turnIdleTimer = null;
+      if (pendingTurnResolve) {
+        console.error('[Turn Timeout] No response activity from Gemini Live; ending turn.');
+        finishTurn();
+      }
+    }, DEFAULT_TURN_IDLE_TIMEOUT_MS);
+  }
+
+  function armTurnTimers() {
+    clearTurnTimers();
+    refreshTurnIdleTimer();
+    turnMaxTimer = setTimeout(() => {
+      turnMaxTimer = null;
+      if (pendingTurnResolve) {
+        console.error('[Turn Timeout] Turn exceeded maximum duration; ending turn.');
+        finishTurn();
+      }
+    }, DEFAULT_TURN_MAX_TIMEOUT_MS);
+  }
+
   function finishTurn() {
+    clearTurnTimers();
     if (pendingTurnResolve) {
       const resolve = pendingTurnResolve;
       pendingTurnResolve = null;
@@ -328,6 +427,7 @@ async function main() {
         const turnDone = new Promise((resolve) => {
           pendingTurnResolve = resolve;
         });
+        armTurnTimers();
         ws.send(
           JSON.stringify({
             clientContent: {
@@ -368,7 +468,7 @@ async function main() {
     );
   });
 
-  ws.on('message', async (raw) => {
+  ws.on('message', (raw) => {
     let msg;
     try {
       msg = JSON.parse(raw.toString('utf8'));
@@ -382,38 +482,47 @@ async function main() {
       return;
     }
 
-    if (msg.toolCall?.functionCalls) {
-      const responses = [];
-      for (const fc of msg.toolCall.functionCalls) {
-        console.log(`  [Tool] ${fc.name}:`, JSON.stringify(fc.args));
-        try {
-          const applied = await callBridge(bridgeUrl, 'POST', '/api/agent/state', fc.args);
-          responses.push({
-            id: fc.id,
-            name: fc.name,
-            response: { ok: applied.ok, status: applied.status },
-          });
-        } catch (err) {
-          responses.push({
-            id: fc.id,
-            name: fc.name,
-            response: { ok: false, error: err instanceof Error ? err.message : String(err) },
-          });
-        }
-      }
-      if (!sessionClosed && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
-      }
-      return;
+    if (msg.toolCall?.functionCalls || msg.serverContent) {
+      refreshTurnIdleTimer();
     }
 
-    if (msg.serverContent) {
-      try {
-        await serverContentProcessor.handleServerContent(msg.serverContent);
-      } catch (err) {
-        console.error('[Bridge Error]', err instanceof Error ? err.message : String(err));
+    wsMessageChain = wsMessageChain.then(async () => {
+      if (sessionClosed) return;
+      if (msg.toolCall?.functionCalls) {
+        const responses = [];
+        for (const fc of msg.toolCall.functionCalls) {
+          console.log(`  [Tool] ${fc.name}:`, JSON.stringify(fc.args));
+          try {
+            const applied = await callBridge(bridgeUrl, 'POST', '/api/agent/state', fc.args);
+            responses.push({
+              id: fc.id,
+              name: fc.name,
+              response: { ok: applied.ok, status: applied.status },
+            });
+          } catch (err) {
+            responses.push({
+              id: fc.id,
+              name: fc.name,
+              response: { ok: false, error: err instanceof Error ? err.message : String(err) },
+            });
+          }
+        }
+        if (!sessionClosed && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+        }
+        return;
       }
-    }
+
+      if (msg.serverContent) {
+        try {
+          await serverContentProcessor.handleServerContent(msg.serverContent);
+        } catch (err) {
+          console.error('[Bridge Error]', err instanceof Error ? err.message : String(err));
+        }
+      }
+    }).catch((err) => {
+      console.error('[Bridge Error]', err instanceof Error ? err.message : String(err));
+    });
   });
 
   ws.on('error', (err) => {

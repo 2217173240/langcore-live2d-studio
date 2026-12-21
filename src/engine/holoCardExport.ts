@@ -497,33 +497,46 @@ applyMode(mode, false);
   document.querySelector('#flip').addEventListener('click',flip);
   document.querySelector('#reset').addEventListener('click',()=>{orig=null;sX=sY=0;m.base=0;m.tx=mode==='slab'?-6:0;m.ty=mode==='slab'?-26:0;});
   const onOrient=(e)=>{if(!motionOn||!Number.isFinite(e.beta)||!Number.isFinite(e.gamma))return;if(!orig)orig={b:e.beta,g:e.gamma};const b=wrap(e.beta-orig.b),g=wrap(e.gamma-orig.g),a=(screen.orientation?.angle||0)*Math.PI/180;sX=clamp(-(b*Math.cos(a)+g*Math.sin(a))*.85);sY=clamp((g*Math.cos(a)-b*Math.sin(a))*.85);};
-  let motionTimer=0;
+  let motionTimer=0,motionPending=false,motionGen=0;
   function stopMotion(message){
+    motionGen+=1;
+    motionPending=false;
     motionOn=false;
     clearTimeout(motionTimer);
+    motionTimer=0;
     removeEventListener('deviceorientation',onOrient);
     motionBtn.setAttribute('aria-pressed','false');
     hint.textContent=message;
   }
   motionBtn.addEventListener('click',async()=>{
-    if(motionOn)return stopMotion(labels.hint);
+    if(motionOn||motionPending)return stopMotion(labels.hint);
     if(!isSecureContext)return stopMotion(labels.gyroHttps);
     const device=window.DeviceOrientationEvent;
     if(!device)return stopMotion(labels.gyroUnsupported);
+    const gen=++motionGen;
+    motionPending=true;
     try{
-      if(typeof device.requestPermission==='function' && await device.requestPermission()!=='granted')
-        return stopMotion(labels.gyroDenied);
-    }catch{return stopMotion(labels.gyroDenied)}
+      if(typeof device.requestPermission==='function' && await device.requestPermission()!=='granted'){
+        if(gen===motionGen)stopMotion(labels.gyroDenied);
+        return;
+      }
+    }catch{
+      if(gen===motionGen)stopMotion(labels.gyroDenied);
+      return;
+    }
+    if(gen!==motionGen)return;
+    motionPending=false;
     orig=null;motionOn=true;hint.textContent=labels.hint;
     motionBtn.setAttribute('aria-pressed','true');
     addEventListener('deviceorientation',onOrient);
-    motionTimer=setTimeout(()=>{if(!orig)stopMotion(labels.gyroUnsupported)},2500);
+    clearTimeout(motionTimer);
+    motionTimer=setTimeout(()=>{if(gen===motionGen&&!orig)stopMotion(labels.gyroUnsupported)},2500);
   });
   card.addEventListener('keydown',(e)=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();flip();}if(e.key==='ArrowLeft')m.ty-=10;if(e.key==='ArrowRight')m.ty+=10;if(e.key==='ArrowUp')m.tx=Math.min(50,m.tx+8);if(e.key==='ArrowDown')m.tx=Math.max(-50,m.tx-8);});
   card.addEventListener('pointerdown',(e)=>{if(m.pid!==null)return;m.pid=e.pointerId;m.down=true;m.px=m.sx=e.clientX;m.py=m.sy=e.clientY;m.moved=false;card.setPointerCapture(e.pointerId);});
   card.addEventListener('pointermove',(e)=>{if(m.down&&m.pid===e.pointerId){if(Math.hypot(e.clientX-m.sx,e.clientY-m.sy)>5)m.moved=true;m.ty+=(e.clientX-m.px)*.65;m.tx=Math.max(-55,Math.min(55,m.tx-(e.clientY-m.py)*.36));m.px=e.clientX;m.py=e.clientY;}});
-  const endDrag=(e)=>{if(m.pid!==e.pointerId)return;m.pid=null;m.down=false;if(!m.moved)flip();else m.base=Math.round(m.ty/180)*180;};
-  card.addEventListener('pointerup',endDrag);card.addEventListener('pointercancel',endDrag);
+  const endDrag=(e)=>{if(m.pid!==e.pointerId)return;m.pid=null;m.down=false;if(e.type==='lostpointercapture'||e.type==='pointercancel'){m.base=Math.round(m.ty/180)*180;return;}if(!m.moved)flip();else m.base=Math.round(m.ty/180)*180;};
+  card.addEventListener('pointerup',endDrag);card.addEventListener('pointercancel',endDrag);card.addEventListener('lostpointercapture',endDrag);
   let lx=999,ly=999;
   const easing=matchMedia('(prefers-reduced-motion:reduce)').matches?1:.12;
   function loop(){

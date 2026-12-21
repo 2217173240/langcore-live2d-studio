@@ -138,9 +138,15 @@ export async function loadCharacterRigWithFallback<
         maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
       }
     );
-    const manifest = prepareManifest
-      ? await prepareManifest(baseData)
-      : (baseData as TManifest);
+    let manifest: TManifest;
+    try {
+      manifest = prepareManifest
+        ? await prepareManifest(baseData)
+        : (baseData as TManifest);
+    } catch (err) {
+      if (isAborted()) return null;
+      throw err;
+    }
     if (isAborted()) return null;
     await loadIntoRenderer(manifest);
     if (isAborted()) return null;

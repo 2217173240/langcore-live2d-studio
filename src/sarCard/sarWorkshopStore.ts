@@ -10,32 +10,70 @@ const events = new EventTarget();
 let dbPromise: Promise<IDBDatabase> | null = null;
 function db(): Promise<IDBDatabase> {
   if (!dbPromise) {
-    dbPromise = new Promise((resolve, reject) => {
+    const p = new Promise<IDBDatabase>((resolve, reject) => {
       if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB unavailable'));
+      let settled = false;
       const req = indexedDB.open(DB_NAME, 1);
       req.onupgradeneeded = () => {
         if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'id' });
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error ?? new Error('IndexedDB open failed'));
+      req.onblocked = () => {
+        if (settled) return;
+        settled = true;
+        if (dbPromise === p) dbPromise = null;
+        reject(new Error('IndexedDB open blocked by another tab'));
+      };
+      req.onsuccess = () => {
+        const d = req.result;
+        if (settled) {
+          d.close();
+          return;
+        }
+        settled = true;
+        d.onclose = () => {
+          if (dbPromise === p) dbPromise = null;
+        };
+        d.onversionchange = () => {
+          d.close();
+          if (dbPromise === p) dbPromise = null;
+        };
+        resolve(d);
+      };
+      req.onerror = () => {
+        if (settled) return;
+        settled = true;
+        reject(req.error ?? new Error('IndexedDB open failed'));
+      };
     });
-    dbPromise.catch(() => {
-      dbPromise = null;
+    dbPromise = p;
+    p.catch(() => {
+      if (dbPromise === p) dbPromise = null;
     });
   }
   return dbPromise;
 }
 
-function run<T>(mode: IDBTransactionMode, body: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  return db().then(
-    (d) =>
-      new Promise<T>((resolve, reject) => {
-        const tx = d.transaction(STORE, mode);
-        const req = body(tx.objectStore(STORE));
-        tx.oncomplete = () => resolve(req.result);
-        tx.onerror = tx.onabort = () => reject(tx.error ?? req.error ?? new Error('IndexedDB failed'));
-      })
-  );
+function isInvalidStateError(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && (err as { name?: unknown }).name === 'InvalidStateError');
+}
+
+async function run<T>(mode: IDBTransactionMode, body: (s: IDBObjectStore) => IDBRequest<T>, allowRetry = true): Promise<T> {
+  const current = db();
+  const d = await current;
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = d.transaction(STORE, mode);
+      const req = body(tx.objectStore(STORE));
+      tx.oncomplete = () => resolve(req.result);
+      tx.onerror = tx.onabort = () => reject(tx.error ?? req.error ?? new Error('IndexedDB failed'));
+    });
+  } catch (err) {
+    if (allowRetry && isInvalidStateError(err)) {
+      if (dbPromise === current) dbPromise = null;
+      return run(mode, body, false);
+    }
+    throw err;
+  }
 }
 
 export async function listItems(): Promise<SarItem[]> {
@@ -76,7 +114,7 @@ export function downloadBlob(blob: Blob, filename: string): void {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export type ImportFailure = 'bad' | 'big' | 'newer' | 'storage';
@@ -119,6 +157,9 @@ export async function imageFileToDataUrl(file: File, maxW: number, maxH: number)
     const img = new Image();
     img.src = url;
     await img.decode();
+    if (img.naturalWidth === 0 || img.naturalHeight === 0) {
+      throw new Error('Image decoded with zero dimensions');
+    }
     const k = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(img.naturalWidth * k));

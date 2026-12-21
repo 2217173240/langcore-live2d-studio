@@ -73,12 +73,16 @@ export function applyPetRemoteLiveFrame(
     for (let i = 0; i < PET_MOUTH_OVERRIDE_PARAM_IDS.length; i++) {
       const id = PET_MOUTH_OVERRIDE_PARAM_IDS[i];
       const val = remote.params[id];
-      if (typeof val === 'number') {
+      if (typeof val === 'number' && Number.isFinite(val)) {
         working[id] = val;
       }
     }
   } else {
-    Object.assign(working, remote.params);
+    for (const [key, val] of Object.entries(remote.params)) {
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        working[key as ParamId] = val;
+      }
+    }
   }
   return true;
 }

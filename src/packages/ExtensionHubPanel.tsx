@@ -38,6 +38,7 @@ import {
 import {
   DEFAULT_PLACEMENT,
   MAX_WORN_ACCESSORIES,
+  generateLocalAccessoryKey,
   wearAccessory,
   type WornAccessory,
 } from '../accessories/userAccessories';
@@ -213,7 +214,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
         setWearingKey(item.key);
         try {
           const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src);
-          const next = wearAccessory(worn, {
+          const nextItem: WornAccessory = {
             key: item.key,
             libraryId: null,
             name: resolveRepoAccessoryName(item, locale),
@@ -222,12 +223,22 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
             height: Math.min(height, ACCESSORY_LIMITS.maxDimension),
             anchor: item.anchor,
             placement: { ...item.placement },
+          };
+          let outcome: 'pending' | 'added' | 'rejected' = 'pending';
+          onChangeWorn((prev) => {
+            const next = wearAccessory(prev, nextItem);
+            if (!next) {
+              if (outcome === 'pending') {
+                outcome = 'rejected';
+                queueMicrotask(() => {
+                  onNotify?.(accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES)));
+                });
+              }
+              return prev;
+            }
+            outcome = 'added';
+            return next;
           });
-          if (!next) {
-            onNotify?.(accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES)));
-          } else {
-            onChangeWorn(() => next);
-          }
         } catch {
           onNotify?.(accCopy.repoLoadFailed.replace('{msg}', item.src));
         } finally {
@@ -264,9 +275,8 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
             onNotify?.(accCopy.localInvalid);
             return;
           }
-          const key = `local-${Date.now().toString(36)}`;
-          const next = wearAccessory(worn, {
-            key,
+          const nextItem: WornAccessory = {
+            key: generateLocalAccessoryKey(),
             libraryId: null,
             name: file.name.replace(/\.png$/i, '').slice(0, 24) || 'PNG',
             src: url,
@@ -274,20 +284,32 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
             height: Math.min(dims.height, ACCESSORY_LIMITS.maxDimension),
             anchor: localAnchor,
             placement: { ...DEFAULT_PLACEMENT[localAnchor] },
+          };
+          let outcome: 'pending' | 'added' | 'rejected' = 'pending';
+          onChangeWorn((prev) => {
+            const next = wearAccessory(prev, nextItem);
+            if (!next) {
+              if (outcome === 'pending') {
+                outcome = 'rejected';
+                queueMicrotask(() => {
+                  URL.revokeObjectURL(url);
+                  onNotify?.(accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES)));
+                });
+              }
+              return prev;
+            }
+            if (outcome === 'pending') {
+              outcome = 'added';
+              queueMicrotask(() => setTab('wearing'));
+            }
+            return next;
           });
-          if (!next) {
-            URL.revokeObjectURL(url);
-            onNotify?.(accCopy.limitReached.replace('{max}', String(MAX_WORN_ACCESSORIES)));
-          } else {
-            onChangeWorn(() => next);
-            setTab('wearing');
-          }
         } catch {
           URL.revokeObjectURL(url);
           onNotify?.(accCopy.localInvalid);
         }
       },
-      [worn, localAnchor, onChangeWorn, onNotify, accCopy.localInvalid, accCopy.limitReached]
+      [localAnchor, onChangeWorn, onNotify, accCopy.localInvalid, accCopy.limitReached]
     );
 
     if (!open) return null;

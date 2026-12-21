@@ -32,8 +32,9 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
   const [darkBackdrop, setDarkBackdrop] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{ active: boolean; sx: number; sy: number; ox: number; oy: number }>({
+  const dragRef = useRef<{ active: boolean; pointerId: number | null; sx: number; sy: number; ox: number; oy: number }>({
     active: false,
+    pointerId: null,
     sx: 0,
     sy: 0,
     ox: 0,
@@ -101,9 +102,15 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    if (dragRef.current.active || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic pointer events may not have an active pointer to capture.
+    }
     dragRef.current = {
       active: true,
+      pointerId: e.pointerId,
       sx: e.clientX,
       sy: e.clientY,
       ox: pan.x,
@@ -112,15 +119,25 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (!dragRef.current.active) return;
+    if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
     setPan({
       x: dragRef.current.ox + (e.clientX - dragRef.current.sx),
       y: dragRef.current.oy + (e.clientY - dragRef.current.sy),
     });
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent) => {
+    if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
     dragRef.current.active = false;
+    dragRef.current.pointerId = null;
+    try {
+      const target = e.currentTarget as HTMLElement;
+      if (target.hasPointerCapture?.(e.pointerId)) {
+        target.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Capture may already have been released.
+    }
   };
 
   return (
@@ -221,6 +238,7 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
+          onLostPointerCapture={handlePointerUp}
           onDoubleClick={() => {
             setZoom(1.15);
             setPan({ x: 0, y: 0 });

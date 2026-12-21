@@ -66,6 +66,7 @@ const TEXTURES: SarTexture[] = ['u_bg', 'u_mid', 'u_fg', 'u_map', 'u_spec'];
 
 export interface SarRendererOptions {
   onContextRestored?: () => void;
+  onContextRestoreFailed?: (err: unknown) => void;
 }
 
 export interface SarRenderer {
@@ -97,6 +98,7 @@ export function createSarRenderer(
   let disposed = false;
   let contextLost = false;
   let onContextRestored = options?.onContextRestored;
+  let onContextRestoreFailed = options?.onContextRestoreFailed;
 
   const L = (name: string) => {
     if (!prog) return null;
@@ -236,6 +238,7 @@ export function createSarRenderer(
       initGl();
     } catch (err) {
       console.error(err);
+      onContextRestoreFailed?.(err);
       return;
     }
     contextLost = false;
@@ -341,6 +344,7 @@ export function createSarRenderer(
       prog = null;
       contextLost = true;
       onContextRestored = undefined;
+      onContextRestoreFailed = undefined;
     },
   };
 }

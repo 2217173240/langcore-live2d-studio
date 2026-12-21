@@ -36,10 +36,16 @@ export async function probeObsBridge(): Promise<ObsBridgeStatus | null> {
   }
 }
 
+export interface ObsBridgeSocketOptions {
+  /** Whether to automatically replay cached offline state on reconnect (default: true). */
+  replayPendingOnReconnect?: boolean;
+}
+
 export class ObsBridgeSocket {
   private readonly role: ObsBridgeRole;
   private readonly onMessage: (msg: ObsBridgeMessage) => void;
   private readonly onConnectionChange?: (connected: boolean) => void;
+  private readonly replayPendingOnReconnect: boolean;
   private ws: WebSocket | null = null;
   private disposed = false;
   private reconnectTimer: number | null = null;
@@ -49,11 +55,13 @@ export class ObsBridgeSocket {
   constructor(
     role: ObsBridgeRole,
     onMessage: (msg: ObsBridgeMessage) => void,
-    onConnectionChange?: (connected: boolean) => void
+    onConnectionChange?: (connected: boolean) => void,
+    options?: ObsBridgeSocketOptions
   ) {
     this.role = role;
     this.onMessage = onMessage;
     this.onConnectionChange = onConnectionChange;
+    this.replayPendingOnReconnect = options?.replayPendingOnReconnect ?? true;
     this.connect();
   }
 
@@ -71,6 +79,9 @@ export class ObsBridgeSocket {
       ws.addEventListener('open', () => {
         if (this.disposed || this.ws !== ws) return;
         this.retryDelayMs = 600;
+        if (!this.replayPendingOnReconnect) {
+          this.latestPendingState = null;
+        }
         this.onConnectionChange?.(true);
         if (this.latestPendingState) {
           const pending = this.latestPendingState;
@@ -120,6 +131,10 @@ export class ObsBridgeSocket {
       this.reconnectTimer = null;
       this.connect();
     }, delay);
+  }
+
+  public clearPendingState(): void {
+    this.latestPendingState = null;
   }
 
   public isOpen(): boolean {
@@ -239,6 +254,7 @@ export async function prepareAccessoriesForObsSync(
 
 const DATA_IMAGE_URL_PREFIX = /^data:image\/(png|webp|jpeg|gif);base64,/i;
 const receivedDataUrlToBlobCache = new Map<string, string>();
+let receivedCacheEpoch = 0;
 
 /**
  * Restores synced `data:image/...` accessories on the OBS side into stable local `blob:` URLs
@@ -248,6 +264,7 @@ const receivedDataUrlToBlobCache = new Map<string, string>();
 export async function restoreAccessoriesFromObsSync(
   accessories: readonly WornAccessory[]
 ): Promise<WornAccessory[]> {
+  const epoch = receivedCacheEpoch;
   const activeDataUrls = new Set<string>();
   const resolved: WornAccessory[] = [];
 
@@ -262,13 +279,24 @@ export async function restoreAccessoriesFromObsSync(
       try {
         const res = await fetch(item.src);
         const blob = await res.blob();
+        if (epoch !== receivedCacheEpoch) {
+          return [];
+        }
         blobUrl = URL.createObjectURL(blob);
+        if (epoch !== receivedCacheEpoch) {
+          URL.revokeObjectURL(blobUrl);
+          return [];
+        }
         receivedDataUrlToBlobCache.set(item.src, blobUrl);
       } catch {
         continue;
       }
     }
     resolved.push({ ...item, src: blobUrl });
+  }
+
+  if (epoch !== receivedCacheEpoch) {
+    return [];
   }
 
   for (const [dataUrl, blobUrl] of receivedDataUrlToBlobCache.entries()) {
@@ -283,6 +311,7 @@ export async function restoreAccessoriesFromObsSync(
 
 /** Revokes all OBS-side restored accessory blob URLs (call on OBS unmount). */
 export function clearObsReceivedAccessoryCache(): void {
+  receivedCacheEpoch += 1;
   for (const blobUrl of receivedDataUrlToBlobCache.values()) {
     URL.revokeObjectURL(blobUrl);
   }
@@ -313,6 +342,7 @@ export function createBackgroundTicker(
   let worker: Worker | null = null;
   let fallbackTimer: number | null = null;
   let running = false;
+  let disposed = false;
 
   const stop = () => {
     running = false;
@@ -331,8 +361,13 @@ export function createBackgroundTicker(
     }
   };
 
+  const dispose = () => {
+    disposed = true;
+    stop();
+  };
+
   const start = () => {
-    if (running || typeof window === 'undefined') return;
+    if (disposed || running || typeof window === 'undefined') return;
     running = true;
 
     if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
@@ -353,14 +388,16 @@ export function createBackgroundTicker(
         const w = new Worker(url);
         URL.revokeObjectURL(url);
         w.onmessage = () => {
-          if (!running) return;
+          if (!running || disposed) return;
           onTick(performance.now());
         };
         w.onerror = () => {
+          if (!running || disposed) return;
           stop();
+          if (disposed) return;
           running = true;
           fallbackTimer = window.setInterval(() => {
-            if (running) onTick(performance.now());
+            if (running && !disposed) onTick(performance.now());
           }, intervalMs);
         };
         worker = w;
@@ -372,7 +409,7 @@ export function createBackgroundTicker(
     }
 
     fallbackTimer = window.setInterval(() => {
-      if (running) onTick(performance.now());
+      if (running && !disposed) onTick(performance.now());
     }, intervalMs);
   };
 
@@ -380,6 +417,6 @@ export function createBackgroundTicker(
     start,
     stop,
     isRunning: () => running,
-    dispose: stop,
+    dispose,
   };
 }
