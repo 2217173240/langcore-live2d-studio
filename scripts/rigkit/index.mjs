@@ -108,6 +108,147 @@ export function cleanAlphaDust(png, threshold = 7) {
   return cleaned;
 }
 
+/**
+ * Seals small enclosed interior alpha pinholes inside opaque sclera artwork without touching
+ * the outer anti-aliased silhouette.
+ *
+ * Uses a 4-connected BFS seeded from the image border to mark all exterior pixels with
+ * `alpha < alphaThreshold`. Any remaining pixel with `alpha < alphaThreshold` is strictly
+ * enclosed inside the sclera:
+ * - If `holePixels <= maxHoleRatio * opaqueCount`, fills ONLY those enclosed interior pixels
+ *   with `alpha = 255` and RGB averaged from neighboring opaque sclera texels (inward wavefront),
+ *   leaving outer AA pixels bit-for-bit identical.
+ * - If `holePixels > maxHoleRatio * opaqueCount`, leaves `rgba` completely untouched and returns
+ *   `{ healed: false, reason: 'tear_exceeds_limit', holeRatio, holePixels, opaquePixels }` so
+ *   gross NB3 tears trigger `--part` regeneration instead of silent papering over.
+ */
+export function healScleraPinholes(
+  rgba,
+  width,
+  height,
+  { alphaThreshold = 200, maxHoleRatio = 0.02 } = {}
+) {
+  const n = width * height;
+  if (!rgba || rgba.length < n * 4) {
+    throw new Error(`healScleraPinholes: expected rgba buffer of at least ${n * 4} bytes`);
+  }
+  if (n === 0) {
+    return { healed: false, reason: 'no_opaque_pixels', holeRatio: 0, holePixels: 0, opaquePixels: 0 };
+  }
+
+  const transparent = new Uint8Array(n);
+  let opaquePixels = 0;
+  for (let p = 0; p < n; p++) {
+    if (rgba[p * 4 + 3] < alphaThreshold) {
+      transparent[p] = 1;
+    } else {
+      opaquePixels++;
+    }
+  }
+  if (opaquePixels === 0) {
+    return { healed: false, reason: 'no_opaque_pixels', holeRatio: 0, holePixels: 0, opaquePixels: 0 };
+  }
+
+  const exterior = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let head = 0;
+  let tail = 0;
+  const enqueue = (p) => {
+    if (transparent[p] && !exterior[p]) {
+      exterior[p] = 1;
+      queue[tail++] = p;
+    }
+  };
+
+  for (let x = 0; x < width; x++) {
+    enqueue(x);
+    enqueue((height - 1) * width + x);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    enqueue(y * width);
+    enqueue(y * width + (width - 1));
+  }
+
+  while (head < tail) {
+    const p = queue[head++];
+    const x = p % width;
+    const y = (p - x) / width;
+    if (x > 0) enqueue(p - 1);
+    if (x + 1 < width) enqueue(p + 1);
+    if (y > 0) enqueue(p - width);
+    if (y + 1 < height) enqueue(p + width);
+  }
+
+  const holes = [];
+  for (let p = 0; p < n; p++) {
+    if (transparent[p] && !exterior[p]) {
+      holes.push(p);
+    }
+  }
+
+  const holePixels = holes.length;
+  const holeRatio = holePixels / opaquePixels;
+  if (holePixels === 0) {
+    return { healed: false, reason: 'no_holes', holeRatio: 0, holePixels: 0, opaquePixels };
+  }
+  if (holeRatio > maxHoleRatio) {
+    return { healed: false, reason: 'tear_exceeds_limit', holeRatio, holePixels, opaquePixels };
+  }
+
+  // Wavefront fill from adjacent solid sclera texels so multi-pixel pinholes fill smoothly
+  // without ever touching exterior or already-opaque pixels.
+  const solid = new Uint8Array(n);
+  for (let p = 0; p < n; p++) {
+    if (!transparent[p]) solid[p] = 1;
+  }
+
+  let remaining = holes;
+  while (remaining.length > 0) {
+    const staged = [];
+    const nextRemaining = [];
+    for (let k = 0; k < remaining.length; k++) {
+      const p = remaining[k];
+      const x = p % width;
+      const y = (p - x) / width;
+      let sumR = 0, sumG = 0, sumB = 0, cnt = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= height) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const xx = x + dx;
+          if (xx < 0 || xx >= width) continue;
+          const q = yy * width + xx;
+          if (!solid[q]) continue;
+          const qi = q * 4;
+          sumR += rgba[qi];
+          sumG += rgba[qi + 1];
+          sumB += rgba[qi + 2];
+          cnt++;
+        }
+      }
+      if (cnt > 0) {
+        staged.push([p, Math.round(sumR / cnt), Math.round(sumG / cnt), Math.round(sumB / cnt)]);
+      } else {
+        nextRemaining.push(p);
+      }
+    }
+    if (staged.length === 0) break;
+    for (let k = 0; k < staged.length; k++) {
+      const [p, r, g, b] = staged[k];
+      const pi = p * 4;
+      rgba[pi] = r;
+      rgba[pi + 1] = g;
+      rgba[pi + 2] = b;
+      rgba[pi + 3] = 255;
+      solid[p] = 1;
+    }
+    remaining = nextRemaining;
+  }
+
+  return { healed: true, reason: 'healed', holeRatio, holePixels, opaquePixels };
+}
+
 function clonePng(src) {
   const copy = new PNG({ width: src.width, height: src.height });
   src.data.copy(copy.data);
@@ -659,21 +800,33 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
     meshCols = 8,
     meshRows = 8,
     clipBy,
+    clipInvert,
+    maskOnly,
+    ledGlow,
+    blend,
+    role,
+    side,
+    roleAs,
+    rideHead,
     grip,
+    drape,
+    followBody,
+    swing,
+    strand,
+    strandGroup,
+    globeLayer,
+    headAnchor,
+    hairMode,
+    angleOpacity,
+    zAnchor,
+    mesh,
     opacity = 1,
     visible = true,
     includeInSanity = true,
     cleanDust = false,
     dustThreshold = 7,
     autoCropNative = false,
-    physicsScale,
-    attach,
-    overBangs,
-    hairMode,
-    angleOpacity,
-    zShiftByAngleX,
-    glowOverlay,
-    glowPhase,
+    healPinholes = true,
   }) {
     let bounds;
     let sanitySheet = null;
@@ -683,7 +836,12 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
       if (logicalBounds === undefined) {
         throw new Error(`registerPart("${id}"): nativePng requires logical bounds { x, y, w, h }`);
       }
-      const saved = saveNativePart(stagePartsDir, id, nativePng, logicalBounds, {
+      let workNative = nativePng;
+      if (healPinholes !== false && /(?:^|_)sclera(?:$|_)/i.test(id)) {
+        workNative = clonePng(nativePng);
+        healScleraPinholes(workNative.data, workNative.width, workNative.height);
+      }
+      const saved = saveNativePart(stagePartsDir, id, workNative, logicalBounds, {
         cleanDust,
         dustThreshold,
         autoCropNative,
@@ -692,7 +850,7 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
       if (png !== undefined) {
         sanitySheet = png;
       } else {
-        sanityNative = nativePng;
+        sanityNative = workNative;
       }
     } else if (png !== undefined) {
       let workPng = png;
@@ -720,16 +878,38 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
       visible,
       opacity,
     };
+    if (zAnchor !== undefined) meta.zAnchor = zAnchor;
     if (clipBy) meta.clipBy = clipBy;
-    if (grip) meta.grip = { part: grip.part, at: [Number(grip.at[0].toFixed(2)), Number(grip.at[1].toFixed(2))] };
-    if (physicsScale !== undefined) meta.physicsScale = physicsScale;
-    if (attach !== undefined) meta.attach = attach;
-    if (overBangs !== undefined) meta.overBangs = overBangs;
+    if (clipInvert !== undefined) meta.clipInvert = clipInvert;
+    if (maskOnly !== undefined) meta.maskOnly = maskOnly;
+    if (ledGlow !== undefined) meta.ledGlow = ledGlow;
+    if (blend !== undefined) meta.blend = blend;
+    if (role !== undefined) meta.role = role;
+    if (side !== undefined) meta.side = side;
+    if (roleAs !== undefined) meta.roleAs = roleAs;
+    if (rideHead !== undefined) meta.rideHead = rideHead;
+    if (grip) {
+      const formattedGrip = {
+        part: grip.part,
+        at: [Number(grip.at[0].toFixed(2)), Number(grip.at[1].toFixed(2))],
+      };
+      if (grip.mode !== undefined) formattedGrip.mode = grip.mode;
+      if (grip.at2 !== undefined) {
+        formattedGrip.at2 = [Number(grip.at2[0].toFixed(2)), Number(grip.at2[1].toFixed(2))];
+      }
+      if (grip.part2 !== undefined) formattedGrip.part2 = grip.part2;
+      meta.grip = formattedGrip;
+    }
+    if (drape !== undefined) meta.drape = drape;
+    if (followBody !== undefined) meta.followBody = followBody;
+    if (swing !== undefined) meta.swing = swing;
+    if (strand !== undefined) meta.strand = strand;
+    if (strandGroup !== undefined) meta.strandGroup = strandGroup;
+    if (globeLayer !== undefined) meta.globeLayer = globeLayer;
+    if (headAnchor !== undefined) meta.headAnchor = headAnchor;
     if (hairMode !== undefined) meta.hairMode = hairMode;
     if (angleOpacity !== undefined) meta.angleOpacity = angleOpacity;
-    if (zShiftByAngleX !== undefined) meta.zShiftByAngleX = zShiftByAngleX;
-    if (glowOverlay !== undefined) meta.glowOverlay = glowOverlay;
-    if (glowPhase !== undefined) meta.glowPhase = glowPhase;
+    if (mesh !== undefined) meta.mesh = mesh;
 
     partsMeta.push(meta);
     if (includeInSanity && visible && opacity > 0) {
@@ -799,3 +979,11 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
 
   return { registerPart, writeAvatar, commit, abort };
 }
+
+export {
+  ANATOMY_SCHEMA_VERSION,
+  auditAnatomyContract,
+  deriveAnatomyRigPatch,
+  measureRigGeometry,
+  validateAnatomy,
+} from './anatomy.mjs';

@@ -2,13 +2,85 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PNG } from 'pngjs';
+import { resolveRole } from 'banana-live2d-player';
 import {
   MAX_PART_DIM_HARD,
   PACK_VRAM_HARD_BYTES,
   PACK_VRAM_WARN_BYTES,
 } from '../perf-budget-config.mjs';
+import { auditAnatomyContract, measureRigGeometry } from './anatomy.mjs';
 
 const MiB = 1024 * 1024;
+
+export const KNOWN_ROOT_KEYS = new Set([
+  'schema',
+  'format',
+  'modelName',
+  'version',
+  'canvasWidth',
+  'canvasHeight',
+  'headPivot',
+  'neckPivot',
+  'eyeLCenter',
+  'eyeRCenter',
+  'mouthCenter',
+  'parts',
+  'bust',
+  'faceTurn',
+  'headRange',
+  'hairHang',
+  'jawMesh',
+  'mouth',
+  'head9Axis',
+  'deformers',
+  'mirrorAxisX',
+  'physics',
+  'expressions',
+  'visemes',
+  'blends',
+  'glue',
+  'armSwing',
+]);
+
+export const KNOWN_PART_KEYS = new Set([
+  'id',
+  'name',
+  'nameZh',
+  'group',
+  'zIndex',
+  'zAnchor',
+  'pivot',
+  'meshCols',
+  'meshRows',
+  'src',
+  'bounds',
+  'visible',
+  'opacity',
+  'clipBy',
+  'clipInvert',
+  'maskOnly',
+  'ledGlow',
+  'blend',
+  'rideHead',
+  'roleAs',
+  'grip',
+  'angleOpacity',
+  'role',
+  'side',
+  'mesh',
+  'drape',
+  'followBody',
+  'hairMode',
+  'swing',
+  'strandGroup',
+  'strand',
+  'globeLayer',
+  'headAnchor',
+]);
+
+const VALID_HAIR_MODE_ROLES = new Set(['hair_bangs', 'hair_side']);
+const VALID_HAIR_MODES = new Set(['hang', 'tuft']);
+const PROP_HAND_TOKEN_RE = /(?:^|[_-])hand\d*(?:[_-]|$)/;
 
 export const DEFAULT_AUDIT_OPTIONS = {
   gridWidth: 256,
@@ -377,6 +449,31 @@ export function auditRigDirectory(rigDir, opts = {}) {
   metrics.canvasHeight = canvasHeight;
   metrics.partCount = rig.parts.length;
 
+  // Root-level schema hygiene checks against banana-live2d-player@0.13.0
+  const unknownRootKeys = Object.keys(rig).filter((k) => !KNOWN_ROOT_KEYS.has(k));
+  if (unknownRootKeys.length > 0) {
+    warnings.push({
+      code: 'UNKNOWN_ROOT_KEY',
+      message:
+        `rig.json contains unknown/ignored root key(s) under banana-live2d-player@0.13.0: ${unknownRootKeys.join(', ')}`,
+      details: { keys: unknownRootKeys },
+    });
+  }
+
+  if (
+    rig.physics !== undefined &&
+    rig.physics !== null &&
+    typeof rig.physics === 'object' &&
+    rig.physics.chains !== undefined &&
+    !Array.isArray(rig.physics.chains)
+  ) {
+    errors.push({
+      code: 'LEGACY_PHYSICS_CHAINS_OBJECT',
+      message:
+        'rig.json "physics.chains" must be an array of PhysicsChainSpec entries (banana-live2d-player@0.11+ rejects legacy object-keyed maps)',
+    });
+  }
+
   // Eye vertical framing check (mobile drawer clearance advisory)
   const eyeLY = resolveCanvasY(rig.eyeLCenter, schema, canvasHeight);
   const eyeRY = resolveCanvasY(rig.eyeRCenter, schema, canvasHeight);
@@ -394,6 +491,28 @@ export function auditRigDirectory(rigDir, opts = {}) {
     }
   }
 
+  // Long hair gravity recommendation (visible hair extending past V > 1.6 eye spans without hairHang / faceTurn)
+  const geom = measureRigGeometry(rig);
+  metrics.maxHairV = geom.maxHairV;
+  if (geom.maxHairV > 1.6 && rig.hairHang === undefined && !rig.faceTurn) {
+    warnings.push({
+      code: 'HAIR_HANG_RECOMMENDED',
+      message:
+        `Visible hair reaches V=${geom.maxHairV.toFixed(2)} (> 1.6 eye spans) without "hairHang" or "faceTurn"; ` +
+        'declare "hairHang" (e.g. 0.65..0.92) or "faceTurn": { "chinHeight": ..., "hairModel": "analytic" } so long hair hangs naturally on head tilt',
+      details: {
+        maxHairV: geom.maxHairV,
+        longHairParts: geom.longHairParts,
+      },
+    });
+  }
+
+  const partIds = new Set(
+    rig.parts
+      .map((p) => (typeof p?.id === 'string' && p.id ? p.id : null))
+      .filter(Boolean)
+  );
+
   const gridW = Math.max(16, Math.min(cfg.gridWidth, Math.round(canvasWidth)));
   const gridH = Math.max(16, Math.round((canvasHeight / canvasWidth) * gridW));
   const minOverlapArea = Math.max(4, Math.floor(gridW * gridH * 0.0002));
@@ -405,13 +524,97 @@ export function auditRigDirectory(rigDir, opts = {}) {
 
   for (const part of rig.parts) {
     const partId = typeof part?.id === 'string' && part.id ? part.id : '<unknown>';
+    const resolvedRoleInfo =
+      part && typeof part === 'object' && partId !== '<unknown>'
+        ? resolveRole({
+            id: partId,
+            group: part.group,
+            role: part.role,
+            side: part.side,
+            roleAs: part.roleAs,
+          })
+        : { role: 'fallback_body', side: 0, borrowed: false, named: true };
+    const resolvedRole = resolvedRoleInfo.role;
+
+    // Part-level schema hygiene checks
+    if (part && typeof part === 'object') {
+      const unknownPartKeys = Object.keys(part).filter((k) => !KNOWN_PART_KEYS.has(k));
+      if (unknownPartKeys.length > 0) {
+        warnings.push({
+          code: 'UNKNOWN_PART_KEY',
+          partId,
+          message:
+            `Part "${partId}" contains unknown/ignored key(s) under banana-live2d-player@0.13.0: ${unknownPartKeys.join(', ')}`,
+          details: { keys: unknownPartKeys },
+        });
+      }
+    }
+
+    if (typeof part?.clipBy === 'string' && part.clipBy.length > 0 && !partIds.has(part.clipBy)) {
+      errors.push({
+        code: 'CLIPBY_TARGET_MISSING',
+        partId,
+        message: `Part "${partId}" sets clipBy="${part.clipBy}", which does not match any part id in rig.json`,
+        details: { targetId: part.clipBy },
+      });
+    }
+
+    if (part?.grip && typeof part.grip === 'object') {
+      if (typeof part.grip.part === 'string' && part.grip.part.length > 0 && !partIds.has(part.grip.part)) {
+        errors.push({
+          code: 'GRIP_TARGET_MISSING',
+          partId,
+          message: `Part "${partId}" sets grip.part="${part.grip.part}", which does not match any part id in rig.json`,
+          details: { targetId: part.grip.part, field: 'grip.part' },
+        });
+      }
+      if (typeof part.grip.part2 === 'string' && part.grip.part2.length > 0 && !partIds.has(part.grip.part2)) {
+        errors.push({
+          code: 'GRIP_TARGET_MISSING',
+          partId,
+          message: `Part "${partId}" sets grip.part2="${part.grip.part2}", which does not match any part id in rig.json`,
+          details: { targetId: part.grip.part2, field: 'grip.part2' },
+        });
+      }
+    }
+
+    if (part?.hairMode !== undefined) {
+      if (!VALID_HAIR_MODES.has(part.hairMode) || !VALID_HAIR_MODE_ROLES.has(resolvedRole)) {
+        errors.push({
+          code: 'INVALID_HAIR_MODE_ROLE',
+          partId,
+          message:
+            `Part "${partId}" sets hairMode=${JSON.stringify(part.hairMode)} with resolved role "${resolvedRole}"; ` +
+            'hairMode ("hang" | "tuft") is only valid on hair_bangs or hair_side roles',
+          details: { hairMode: part.hairMode, resolvedRole },
+        });
+      }
+    }
 
     // Semantic checks on metadata (independent of texture format)
-    if (partId.includes('teeth_upper') && typeof part.clipBy === 'string' && part.clipBy.includes('mouth_cavity')) {
+    if (/(?:teeth_upper|fang|canine)/i.test(partId) && typeof part.clipBy === 'string' && part.clipBy.includes('mouth_cavity')) {
       warnings.push({
         code: 'TEETH_UPPER_CLIPPED',
         partId,
-        message: `Part "${partId}" is clipped by "${part.clipBy}"; overhanging upper teeth tips will get clipped`,
+        message:
+          `Part "${partId}" is clipped by "${part.clipBy}"; overhanging upper teeth or fangs will be clipped — ` +
+          'leave overhanging fangs/upper teeth unclipped and z-ordered above mouth_cavity',
+      });
+    }
+
+    if (
+      /(?:^|_)tail(?:$|_)/i.test(partId) &&
+      !part.role &&
+      !part.roleAs &&
+      (resolvedRole === 'fallback_body' || resolvedRole === 'body_generic')
+    ) {
+      warnings.push({
+        code: 'TAIL_UNCLASSIFIED',
+        partId,
+        message:
+          `Part "${partId}" resolved to "${resolvedRole}" without explicit role (only whale_tail* auto-matches tail physics); ` +
+          'add explicit "role": "tail" so it receives 3-stage tail physics',
+        details: { resolvedRole },
       });
     }
 
@@ -431,20 +634,20 @@ export function auditRigDirectory(rigDir, opts = {}) {
       });
     }
 
-    if (partId.startsWith('prop_') && !part.role && !part.roleAs) {
-      for (const keyword of ['rice', 'basin', 'hand']) {
-        if (
-          partId.includes(keyword) &&
-          !new RegExp(`(?:^|[_-])${keyword}(?:$|[_-])`).test(partId)
-        ) {
-          warnings.push({
-            code: 'PROP_HAND_SUBSTRING',
-            partId,
-            message: `Prop "${partId}" contains non-word-boundary "${keyword}" substring (matches "prop_hand" in banana-live2d-player's rigRoles.ts); rename or set explicit "role" (e.g. "prop_float" or "prop_head")`,
-          });
-          break;
-        }
-      }
+    if (
+      partId.startsWith('prop_') &&
+      !part.role &&
+      !part.roleAs &&
+      partId.includes('hand') &&
+      !PROP_HAND_TOKEN_RE.test(partId)
+    ) {
+      warnings.push({
+        code: 'PROP_HAND_SUBSTRING',
+        partId,
+        message:
+          `Prop "${partId}" contains non-word-boundary "hand" substring; in banana-live2d-player@0.11+ only word-boundary "hand" tokens ` +
+          '(e.g. prop_hand_*) auto-match "prop_hand", so this resolves to "prop_float" — rename or set explicit "role" ("prop_hand" or "prop_float")',
+      });
     }
 
     const isCatEarRole =
@@ -640,6 +843,35 @@ export function auditRigDirectory(rigDir, opts = {}) {
     });
   }
 
+  // Optional Phase 0 anatomy.json contract validation
+  if (cfg.anatomy !== undefined || cfg.anatomyPath) {
+    let anatomyObj = cfg.anatomy;
+    if (anatomyObj === undefined && cfg.anatomyPath) {
+      const anatomyAbs = path.resolve(cfg.anatomyPath);
+      if (!fs.existsSync(anatomyAbs)) {
+        errors.push({
+          code: 'MISSING_ANATOMY_FILE',
+          message: `Missing anatomy contract file: ${cfg.anatomyPath}`,
+        });
+      } else {
+        try {
+          anatomyObj = JSON.parse(fs.readFileSync(anatomyAbs, 'utf-8'));
+        } catch (err) {
+          errors.push({
+            code: 'INVALID_ANATOMY_JSON',
+            message: `Invalid JSON in anatomy file "${cfg.anatomyPath}": ${err.message}`,
+          });
+        }
+      }
+    }
+    if (anatomyObj !== undefined) {
+      const contract = auditAnatomyContract(anatomyObj, rig);
+      errors.push(...contract.errors);
+      warnings.push(...contract.warnings);
+      notes.push(...contract.notes);
+    }
+  }
+
   return {
     ok: errors.length === 0,
     errors,
@@ -653,6 +885,7 @@ function parseCliArgs(argv) {
   let rigDir = null;
   let jsonMode = false;
   let overlapWarn;
+  let anatomyPath;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -665,6 +898,12 @@ function parseCliArgs(argv) {
         throw new Error(`Invalid --overlap-warn value "${next}": expected number in (0, 1]`);
       }
       overlapWarn = val;
+    } else if (arg === '--anatomy') {
+      const next = argv[++i];
+      if (!next) {
+        throw new Error('Missing path after --anatomy');
+      }
+      anatomyPath = next;
     } else if (!arg.startsWith('-') && !rigDir) {
       rigDir = arg;
     } else {
@@ -673,9 +912,9 @@ function parseCliArgs(argv) {
   }
 
   if (!rigDir) {
-    throw new Error('Usage: node scripts/rigkit/audit-layers.mjs <rigDir> [--json] [--overlap-warn 0.35]');
+    throw new Error('Usage: node scripts/rigkit/audit-layers.mjs <rigDir> [--json] [--overlap-warn 0.35] [--anatomy <path>]');
   }
-  return { rigDir, jsonMode, overlapWarn };
+  return { rigDir, jsonMode, overlapWarn, anatomyPath };
 }
 
 function runCli() {
@@ -687,7 +926,10 @@ function runCli() {
     process.exit(1);
   }
 
-  const opts = parsed.overlapWarn !== undefined ? { overlapWarn: parsed.overlapWarn } : {};
+  const opts = {
+    ...(parsed.overlapWarn !== undefined ? { overlapWarn: parsed.overlapWarn } : {}),
+    ...(parsed.anatomyPath !== undefined ? { anatomyPath: parsed.anatomyPath } : {}),
+  };
   const result = auditRigDirectory(parsed.rigDir, opts);
 
   if (parsed.jsonMode) {

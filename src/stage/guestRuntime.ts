@@ -61,6 +61,7 @@ export class GuestActorRuntime {
       for (const p of manifest.parts) parts[p.id] = { visible: p.visible, opacity: p.opacity };
       renderer.updatePartState(parts);
       this.physics.setChains(manifest.physics, manifest.physicsFps);
+      this.physics.setHeadRange(manifest.headRange);
       this.physics.setHairTuning(pack.render.hairPhysics);
       this.physics.reset();
       this.ready = true;

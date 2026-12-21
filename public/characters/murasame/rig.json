@@ -39,6 +39,7 @@
     ],
     "amount": 0.85
   },
+  "hairHang": 0.85,
   "parts": [
     {
       "id": "back_hair",

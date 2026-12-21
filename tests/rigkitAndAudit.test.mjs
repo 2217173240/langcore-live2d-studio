@@ -6,10 +6,14 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
+import { parseRigManifest } from 'banana-live2d-player';
 import {
   cleanAlphaDust,
   createAtomicPackWriter,
+  deriveAnatomyRigPatch,
+  healScleraPinholes,
   saveNativePart,
+  validateAnatomy,
 } from '../scripts/rigkit/index.mjs';
 import { auditRigDirectory } from '../scripts/rigkit/audit-layers.mjs';
 
@@ -208,7 +212,7 @@ test('cleanAlphaDust zeroes alpha <= 7 while preserving alpha >= 8', () => {
   assert.deepEqual(readPixel(png, 3, 1), [50, 90, 200, 255]);
 });
 
-test('createAtomicPackWriter preserves native resolution, logical bounds, and declarative part fields', () => {
+test('createAtomicPackWriter preserves native resolution, live 0.13.0 part fields, and drops dead 0.9 writers', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rigkit-native-'));
   try {
     const targetDir = path.join(root, 'pack');
@@ -220,22 +224,38 @@ test('createAtomicPackWriter preserves native resolution, logical bounds, and de
       x >= 16 && x < 112 && y >= 12 && y < 84 ? [40, 110, 230, 255] : [0, 0, 0, 0]
     );
     const angleOpacity = { x: { minOpacity: 0, maxOpacity: 1, fadeInStart: -15, fadeInEnd: -5 } };
-    const zShiftByAngleX = { neg: -2, pos: 2, threshold: 10 };
+    const drape = { cols: 1, rows: 1, weights: [0, 0, 1, 1], amp: 24 };
+    const swing = { amp: 0.65, follow: 0.2, bend: 0.3 };
+    const strand = { path: [[140, 80], [140, 104]], outer: 0.5, amp: 0.4 };
 
     writer.registerPart({
-      id: 'eye_L_iris',
-      name: 'Left Iris Native',
-      nameZh: 'Left Iris Native',
-      group: 'face',
+      id: 'hair_side_L',
+      name: 'Left Side Hair Native',
+      nameZh: 'Left Side Hair Native',
+      group: 'hair',
       nativePng: nativeEye,
       bounds: { x: 140, y: 80, w: 32, h: 24 },
       pivotPx: [156, 92],
+      // Live 0.11-0.13 fields
+      role: 'hair_side',
+      side: 'L',
+      ledGlow: false,
+      clipBy: 'face_base',
+      clipInvert: true,
+      maskOnly: false,
+      blend: 'multiply',
+      drape,
+      followBody: 0.5,
+      swing,
+      strand,
+      hairMode: 'tuft',
+      grip: { part: 'face_base', at: [148.126, 86.789], mode: 'rigid', at2: [160.5, 92.25], part2: 'ribbon_L' },
+      angleOpacity,
+      // Dead 0.9 fields must NOT be persisted
       physicsScale: 0.75,
       attach: 'head',
       overBangs: false,
-      hairMode: 'tuft',
-      angleOpacity,
-      zShiftByAngleX,
+      zShiftByAngleX: { neg: -2, pos: 2, threshold: 10 },
       glowOverlay: true,
       glowPhase: 1.5,
     });
@@ -272,6 +292,29 @@ test('createAtomicPackWriter preserves native resolution, logical bounds, and de
       hairMode: 'tuft',
     });
 
+    // Native sclera with a small enclosed 5px pinhole: auto-healed inside registerPart
+    const pinholeSclera = makePng(40, 28, (x, y) => {
+      if ((x === 20 && y === 14) || (x === 19 && y === 14) || (x === 21 && y === 14) || (x === 20 && y === 13) || (x === 20 && y === 15)) {
+        return [0, 0, 0, 0];
+      }
+      const dx = (x - 20) / 16;
+      const dy = (y - 14) / 10;
+      const d = dx * dx + dy * dy;
+      if (d <= 0.85) return [248, 246, 252, 255];
+      if (d <= 1.0) return [210, 205, 220, 120];
+      return [0, 0, 0, 0];
+    });
+    const scleraSnapshot = Buffer.from(pinholeSclera.data);
+    writer.registerPart({
+      id: 'eye_L_sclera',
+      name: 'Left Sclera',
+      nameZh: 'Left Sclera',
+      group: 'face',
+      nativePng: pinholeSclera,
+      bounds: { x: 132, y: 76, w: 32, h: 20 },
+      pivotPx: [148, 86],
+    });
+
     const rig = writer.commit(
       {
         modelName: 'Synthetic Pack',
@@ -285,31 +328,50 @@ test('createAtomicPackWriter preserves native resolution, logical bounds, and de
       sanityPath
     );
 
-    const irisMeta = rig.parts.find((p) => p.id === 'eye_L_iris');
-    assert.ok(irisMeta);
-    assert.deepEqual(irisMeta.bounds, { x: 140, y: 80, w: 32, h: 24 });
-    assert.equal(irisMeta.physicsScale, 0.75);
-    assert.equal(irisMeta.attach, 'head');
-    assert.equal(irisMeta.overBangs, false);
-    assert.equal(irisMeta.hairMode, 'tuft');
-    assert.deepEqual(irisMeta.angleOpacity, angleOpacity);
-    assert.deepEqual(irisMeta.zShiftByAngleX, zShiftByAngleX);
-    assert.equal(irisMeta.glowOverlay, true);
-    assert.equal(irisMeta.glowPhase, 1.5);
+    const hairMeta = rig.parts.find((p) => p.id === 'hair_side_L');
+    assert.ok(hairMeta);
+    assert.deepEqual(hairMeta.bounds, { x: 140, y: 80, w: 32, h: 24 });
+    assert.equal(hairMeta.role, 'hair_side');
+    assert.equal(hairMeta.side, 'L');
+    assert.equal(hairMeta.ledGlow, false);
+    assert.equal(hairMeta.clipInvert, true);
+    assert.equal(hairMeta.maskOnly, false);
+    assert.equal(hairMeta.blend, 'multiply');
+    assert.deepEqual(hairMeta.drape, drape);
+    assert.equal(hairMeta.followBody, 0.5);
+    assert.deepEqual(hairMeta.swing, swing);
+    assert.deepEqual(hairMeta.strand, strand);
+    assert.equal(hairMeta.hairMode, 'tuft');
+    assert.deepEqual(hairMeta.grip, {
+      part: 'face_base',
+      at: [148.13, 86.79],
+      mode: 'rigid',
+      at2: [160.5, 92.25],
+      part2: 'ribbon_L',
+    });
+    assert.deepEqual(hairMeta.angleOpacity, angleOpacity);
+
+    // Dead 0.9 keys must never be written
+    for (const deadKey of ['physicsScale', 'attach', 'overBangs', 'zShiftByAngleX', 'glowOverlay', 'glowPhase']) {
+      assert.equal(deadKey in hairMeta, false, `dead 0.9 key "${deadKey}" must not be written`);
+    }
 
     // Written PNG stays at full 128x96 native resolution
-    const writtenIris = PNG.sync.read(fs.readFileSync(path.join(targetDir, 'parts', 'eye_L_iris.png')));
-    assert.equal(writtenIris.width, 128);
-    assert.equal(writtenIris.height, 96);
+    const writtenHair = PNG.sync.read(fs.readFileSync(path.join(targetDir, 'parts', 'hair_side_L.png')));
+    assert.equal(writtenHair.width, 128);
+    assert.equal(writtenHair.height, 96);
+
+    // Sclera pinhole was healed on disk without mutating caller buffer
+    assert.equal(Buffer.compare(pinholeSclera.data, scleraSnapshot), 0, 'caller sclera buffer must remain untouched');
+    const writtenSclera = PNG.sync.read(fs.readFileSync(path.join(targetDir, 'parts', 'eye_L_sclera.png')));
+    assert.equal(readPixel(writtenSclera, 20, 14)[3], 255, 'interior pinhole must be healed to opaque');
 
     // Legacy part omits undefined declarative fields
     const ribbonMeta = rig.parts.find((p) => p.id === 'ribbon_L');
     assert.ok(ribbonMeta);
-    assert.equal('physicsScale' in ribbonMeta, false);
-    assert.equal('attach' in ribbonMeta, false);
-    assert.equal('overBangs' in ribbonMeta, false);
     assert.equal('hairMode' in ribbonMeta, false);
-    assert.equal('glowOverlay' in ribbonMeta, false);
+    assert.equal('role' in ribbonMeta, false);
+    assert.equal('drape' in ribbonMeta, false);
 
     // autoCropNative + cleanDust removed corner dust and mapped bounds proportionally
     const tuftMeta = rig.parts.find((p) => p.id === 'hair_tuft_L');
@@ -322,13 +384,155 @@ test('createAtomicPackWriter preserves native resolution, logical bounds, and de
     assert.equal(tuftMeta.bounds.w, 27);   // (54 / 100) * 50
     assert.equal(tuftMeta.bounds.h, 27);
 
-    // Sanity composite was written and contains native iris pixels
+    // Sanity composite was written and contains native pixels
     assert.equal(fs.existsSync(sanityPath), true);
     const sanityPng = PNG.sync.read(fs.readFileSync(sanityPath));
     assert.equal(readPixel(sanityPng, 156, 92)[3], 255);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('healScleraPinholes seals 5px interior hole with bit-identical outer AA and refuses 20% gross tear', () => {
+  // 1. Small 5px interior hole surrounded by opaque sclera + semi-transparent outer AA fringe
+  const smallHolePng = makePng(48, 36, (x, y) => {
+    const isHole =
+      (x === 24 && y === 18) ||
+      (x === 23 && y === 18) ||
+      (x === 25 && y === 18) ||
+      (x === 24 && y === 17) ||
+      (x === 24 && y === 19);
+    if (isHole) return [0, 0, 0, 0];
+    const dx = (x - 24) / 18;
+    const dy = (y - 18) / 12;
+    const d = dx * dx + dy * dy;
+    if (d <= 0.78) return [246, 244, 250, 255];
+    if (d <= 1.0) return [190, 185, 200, 110]; // outer AA silhouette (alpha < 200, exterior-reachable)
+    return [0, 0, 0, 0];
+  });
+  const beforeSmall = Buffer.from(smallHolePng.data);
+  const resSmall = healScleraPinholes(smallHolePng.data, smallHolePng.width, smallHolePng.height);
+  assert.equal(resSmall.healed, true);
+  assert.equal(resSmall.reason, 'healed');
+  assert.equal(resSmall.holePixels, 5);
+  assert.ok(resSmall.holeRatio <= 0.02);
+
+  // Every interior hole pixel is now opaque with sclera RGB
+  for (const [hx, hy] of [[24, 18], [23, 18], [25, 18], [24, 17], [24, 19]]) {
+    assert.deepEqual(readPixel(smallHolePng, hx, hy), [246, 244, 250, 255]);
+  }
+  // Every non-hole pixel (including outer AA silhouette!) is bit-for-bit identical
+  for (let y = 0; y < smallHolePng.height; y++) {
+    for (let x = 0; x < smallHolePng.width; x++) {
+      const isHole =
+        (x === 24 && y === 18) ||
+        (x === 23 && y === 18) ||
+        (x === 25 && y === 18) ||
+        (x === 24 && y === 17) ||
+        (x === 24 && y === 19);
+      if (isHole) continue;
+      const i = (y * smallHolePng.width + x) * 4;
+      assert.deepEqual(
+        Array.from(smallHolePng.data.subarray(i, i + 4)),
+        Array.from(beforeSmall.subarray(i, i + 4)),
+        `non-hole pixel (${x},${y}) must remain bit-for-bit identical`
+      );
+    }
+  }
+
+  // 2. Gross 20% interior tear must be refused untouched
+  const tearPng = makePng(48, 36, (x, y) => {
+    const dx = (x - 24) / 18;
+    const dy = (y - 18) / 12;
+    const d = dx * dx + dy * dy;
+    if (d <= 0.22) return [0, 0, 0, 0]; // ~28% interior tear (> 2% maxHoleRatio)
+    if (d <= 1.0) return [250, 250, 255, 255];
+    return [0, 0, 0, 0];
+  });
+  const beforeTear = Buffer.from(tearPng.data);
+  const resTear = healScleraPinholes(tearPng.data, tearPng.width, tearPng.height);
+  assert.equal(resTear.healed, false);
+  assert.equal(resTear.reason, 'tear_exceeds_limit');
+  assert.ok(resTear.holeRatio > 0.2, `expected >20% hole ratio, got ${resTear.holeRatio}`);
+  assert.ok(resTear.holePixels > 100);
+  assert.equal(Buffer.compare(tearPng.data, beforeTear), 0, 'gross tear buffer must be left bit-for-bit untouched');
+});
+
+test('anatomy.mjs derives 0.13.0-native numeric patches that parse cleanly via parseRigManifest', () => {
+  const baseRig = {
+    schema: 2,
+    modelName: 'Anatomy Test Rig',
+    version: '1.0.0',
+    canvasWidth: 864,
+    canvasHeight: 1152,
+    headPivot: [432, 300],
+    neckPivot: [432, 360],
+    eyeLCenter: [480, 270],
+    eyeRCenter: [384, 270],
+    mouthCenter: [432, 332],
+    parts: [
+      {
+        id: 'back_hair',
+        name: 'Back Hair',
+        nameZh: '后发',
+        group: 'hair',
+        zIndex: 0,
+        pivot: [432, 260],
+        meshCols: 8,
+        meshRows: 8,
+        src: './parts/back_hair.png',
+        bounds: { x: 250, y: 120, w: 364, h: 720 }, // V = (840 - 270) / 96 = 5.94 > 1.6
+        visible: true,
+        opacity: 1,
+      },
+      {
+        id: 'face_base',
+        name: 'Face Base',
+        nameZh: '脸',
+        group: 'head',
+        zIndex: 1,
+        pivot: [432, 290],
+        meshCols: 8,
+        meshRows: 8,
+        src: './parts/face_base.png',
+        bounds: { x: 344, y: 185, w: 176, h: 192 },
+        visible: true,
+        opacity: 1,
+      },
+    ],
+  };
+
+  const anatomy = {
+    schemaVersion: 1,
+    proportions: 'chibi',
+    headTurn: 'analytic',
+    jaw: { style: 'articulated' },
+    mouth: { style: 'wide', hingeV: 0.28, mouthBlepClosed: true },
+    physics: { hairWeight: 'heavy', clothWeight: 'light', chainMix: { tail: 0.7 }, fps: 60 },
+  };
+
+  const check = validateAnatomy(anatomy);
+  assert.equal(check.ok, true);
+  assert.ok(check.warnings.some((w) => w.code === 'DEPRECATED_MOUTH_BLEP_CLOSED'));
+
+  const patch = deriveAnatomyRigPatch(anatomy, baseRig);
+  assert.deepEqual(patch.headRange, { x: 0.72, y: 0.75, z: 0.72 });
+  assert.equal(patch.hairHang, 0.82);
+  assert.equal(patch.faceTurn.hairModel, 'analytic');
+  assert.ok(patch.faceTurn.chinHeight >= 0.5 && patch.faceTurn.chinHeight <= 1.5);
+  assert.ok(patch.jawMesh.dropPx > 0 && patch.jawMesh.width >= 20);
+  assert.equal('mouthBlepClosed' in patch, false);
+  assert.equal('mouthBlepClosed' in patch.mouth, false);
+  assert.equal(Array.isArray(patch.physics.chains), true, 'physics.chains must be an array');
+  assert.ok(patch.physics.chains.some((c) => c.id === 'skirt' && c.outputs.some((o) => o.param === 'ParamSkirtSway2')));
+
+  // Must parse cleanly through banana-live2d-player@0.13.0 parseRigManifest
+  const merged = { ...baseRig, ...patch };
+  const parsed = parseRigManifest(merged, 'anatomy-test');
+  assert.deepEqual(parsed.headRange, patch.headRange);
+  assert.equal(parsed.hairHang, patch.hairHang);
+  assert.equal(parsed.faceTurn?.hairModel, 'analytic');
+  assert.ok(Array.isArray(parsed.physics) && parsed.physics.length === patch.physics.chains.length);
 });
 
 test('saveNativePart validates inputs and leaves caller buffer untouched when cleanDust is true', () => {
@@ -404,7 +608,51 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
       eyeLCenter: [148, 48], // ratio 0.15 < 0.20 -> framing warning
       eyeRCenter: [108, 48],
       mouthCenter: [128, 108],
+      expressionAxes: { legacy: true }, // dead root key -> UNKNOWN_ROOT_KEY
       parts: [
+        {
+          id: 'mouth_cavity',
+          name: 'Mouth Cavity',
+          nameZh: 'Mouth Cavity',
+          group: 'face',
+          zIndex: 0,
+          pivot: [128, 108],
+          meshCols: 4,
+          meshRows: 4,
+          src: './parts/mouth_cavity.png',
+          bounds: { x: 120, y: 100, w: 16, h: 16 },
+          visible: true,
+          opacity: 1,
+        },
+        {
+          id: 'back_hair',
+          name: 'Long Back Hair',
+          nameZh: 'Long Back Hair',
+          group: 'hair',
+          zIndex: 0,
+          pivot: [128, 60],
+          meshCols: 4,
+          meshRows: 4,
+          src: './parts/back_hair.png',
+          bounds: { x: 60, y: 40, w: 136, h: 160 }, // bottom 200 -> V = (200 - 48) / 40 = 3.8 > 1.6
+          visible: true,
+          opacity: 1,
+          tipSwing: 0.5, // dead part key -> UNKNOWN_PART_KEY
+        },
+        {
+          id: 'dragon_tail',
+          name: 'Dragon Tail',
+          nameZh: 'Dragon Tail',
+          group: 'body',
+          zIndex: 0,
+          pivot: [128, 200],
+          meshCols: 4,
+          meshRows: 4,
+          src: './parts/dragon_tail.png',
+          bounds: { x: 140, y: 180, w: 40, h: 40 },
+          visible: true,
+          opacity: 1,
+        },
         {
           id: 'ribbon_front_L',
           name: 'Ribbon Front',
@@ -462,16 +710,16 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
           opacity: 1,
         },
         {
-          id: 'mouth_teeth_upper',
-          name: 'Upper Teeth',
-          nameZh: 'Upper Teeth',
+          id: 'mouth_cavity_fang',
+          name: 'Mouth Fang',
+          nameZh: 'Mouth Fang',
           group: 'face',
           zIndex: 4,
           pivot: [128, 108],
           meshCols: 4,
           meshRows: 2,
           clipBy: 'mouth_cavity',
-          src: './parts/mouth_teeth_upper.png',
+          src: './parts/mouth_cavity_fang.png',
           bounds: { x: 120, y: 100, w: 16, h: 16 },
           visible: true,
           opacity: 1,
@@ -501,6 +749,20 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
           meshRows: 4,
           src: './parts/prop_price_tag.png',
           bounds: { x: 210, y: 70, w: 16, h: 16 },
+          visible: true,
+          opacity: 1,
+        },
+        {
+          id: 'prop_handbag',
+          name: 'Handbag',
+          nameZh: 'Handbag',
+          group: 'accessory',
+          zIndex: 6,
+          pivot: [220, 85],
+          meshCols: 4,
+          meshRows: 4,
+          src: './parts/prop_handbag.png',
+          bounds: { x: 210, y: 75, w: 16, h: 16 },
           visible: true,
           opacity: 1,
         },
@@ -568,13 +830,17 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
     };
 
     writeSyntheticRig(dir, rig, {
+      'mouth_cavity.png': tinySolid,
+      'back_hair.png': tinySolid,
+      'dragon_tail.png': tinySolid,
       'ribbon_front_L.png': ribbonA,
       'bodice_ribbon_dup.png': ribbonB,
       'hair_dusty_tuft.png': dustyPart,
       'eye_L_sclera.png': pinholeSclera,
-      'mouth_teeth_upper.png': tinySolid,
+      'mouth_cavity_fang.png': tinySolid,
       'prop_chat_bubble.png': tinySolid,
       'prop_price_tag.png': tinySolid,
+      'prop_handbag.png': tinySolid,
       'prop_handbag_explicit.png': tinySolid,
       'prop_legacy_attach.png': tinySolid,
       'cat_ear_L.png': tinySolid,
@@ -588,15 +854,24 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
     assert.ok(warnCodes.has('DUPLICATE_OVERLAP_PAIR'), 'expected DUPLICATE_OVERLAP_PAIR warning');
     assert.ok(warnCodes.has('ALPHA_DUST'), 'expected ALPHA_DUST warning');
     assert.ok(warnCodes.has('SCLERA_PINHOLE'), 'expected SCLERA_PINHOLE warning');
-    assert.ok(warnCodes.has('TEETH_UPPER_CLIPPED'), 'expected TEETH_UPPER_CLIPPED warning');
-    assert.ok(warnCodes.has('PROP_HAND_SUBSTRING'), 'expected PROP_HAND_SUBSTRING warning for prop_price_tag');
+    assert.ok(warnCodes.has('TEETH_UPPER_CLIPPED'), 'expected TEETH_UPPER_CLIPPED warning for mouth_cavity_fang');
+    assert.ok(warnCodes.has('UNKNOWN_ROOT_KEY'), 'expected UNKNOWN_ROOT_KEY warning for expressionAxes');
+    assert.ok(warnCodes.has('UNKNOWN_PART_KEY'), 'expected UNKNOWN_PART_KEY warning for tipSwing/glowOverlay');
+    assert.ok(warnCodes.has('TAIL_UNCLASSIFIED'), 'expected TAIL_UNCLASSIFIED warning for dragon_tail');
+    assert.ok(warnCodes.has('HAIR_HANG_RECOMMENDED'), 'expected HAIR_HANG_RECOMMENDED warning for long back_hair');
+    assert.ok(warnCodes.has('PROP_HAND_SUBSTRING'), 'expected PROP_HAND_SUBSTRING warning for prop_handbag');
     assert.ok(warnCodes.has('DEPRECATED_PART_ATTACH'), 'expected DEPRECATED_PART_ATTACH warning');
     assert.ok(warnCodes.has('DEPRECATED_GLOW_OVERLAY'), 'expected DEPRECATED_GLOW_OVERLAY warning');
     assert.ok(warnCodes.has('EYE_FRAMING_OUT_OF_RANGE'), 'expected EYE_FRAMING_OUT_OF_RANGE warning');
     assert.equal(
       result.warnings.some((w) => w.partId === 'prop_chat_bubble'),
       false,
-      'prop_chat_bubble must not falsely trigger a prop_head warning under banana-live2d-player 0.10.0'
+      'prop_chat_bubble must not falsely trigger a prop_head warning under banana-live2d-player 0.11+'
+    );
+    assert.equal(
+      result.warnings.some((w) => w.partId === 'prop_price_tag'),
+      false,
+      'prop_price_tag must not falsely trigger PROP_HAND_SUBSTRING under 0.11+ word-boundary matching'
     );
     assert.equal(
       result.warnings.some((w) => w.partId === 'prop_handbag_explicit'),
@@ -604,9 +879,9 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
       'explicit role: "prop_float" must suppress PROP_HAND_SUBSTRING warning'
     );
     const handWarn = result.warnings.find((w) => w.code === 'PROP_HAND_SUBSTRING');
-    assert.equal(handWarn.partId, 'prop_price_tag');
+    assert.equal(handWarn.partId, 'prop_handbag');
     assert.match(handWarn.message, /"role"/);
-    assert.doesNotMatch(handWarn.message, /"attach"/);
+    assert.doesNotMatch(handWarn.message, /rice|basin/);
 
     const pinhole = result.warnings.find((w) => w.code === 'SCLERA_PINHOLE');
     assert.equal(pinhole.details.pinholeCount, 9);
@@ -647,6 +922,112 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
     const budgetWarn = auditRigDirectory(dir, { packVramWarnBytes: 1024, packVramHardBytes: 1024 * 1024 * 64 });
     assert.equal(budgetWarn.ok, true);
     assert.ok(budgetWarn.warnings.some((w) => w.code === 'PACK_VRAM_WARN'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('auditRigDirectory enforces hard errors for missing clipBy/grip targets, invalid hairMode role, legacy physics object, and --anatomy contract', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-audit-errors-'));
+  try {
+    const tiny = makePng(16, 16, () => [200, 200, 200, 255]);
+    const rig = {
+      schema: 2,
+      modelName: 'Broken Contract Rig',
+      version: '1.0.0',
+      canvasWidth: 256,
+      canvasHeight: 320,
+      headPivot: [128, 100],
+      neckPivot: [128, 120],
+      eyeLCenter: [148, 86],
+      eyeRCenter: [108, 86],
+      mouthCenter: [128, 108],
+      physics: {
+        chains: { hair_front: { frequencyHz: 2.0, dampingRatio: 0.5 } }, // legacy object map -> hard error
+      },
+      parts: [
+        {
+          id: 'eye_L_iris',
+          name: 'Iris',
+          nameZh: 'Iris',
+          group: 'face',
+          zIndex: 0,
+          pivot: [148, 86],
+          meshCols: 4,
+          meshRows: 4,
+          clipBy: 'missing_sclera',
+          src: './parts/eye_L_iris.png',
+          bounds: { x: 140, y: 78, w: 16, h: 16 },
+          visible: true,
+          opacity: 1,
+        },
+        {
+          id: 'arm_L',
+          name: 'Arm L',
+          nameZh: 'Arm L',
+          group: 'body',
+          zIndex: 1,
+          pivot: [160, 140],
+          meshCols: 4,
+          meshRows: 4,
+          grip: { part: 'missing_prop', at: [160, 180], mode: 'rigid', at2: [165, 190], part2: 'missing_prop2' },
+          hairMode: 'tuft', // invalid role for hairMode -> hard error
+          src: './parts/arm_L.png',
+          bounds: { x: 150, y: 135, w: 20, h: 60 },
+          visible: true,
+          opacity: 1,
+        },
+      ],
+    };
+
+    writeSyntheticRig(dir, rig, {
+      'eye_L_iris.png': tiny,
+      'arm_L.png': tiny,
+    });
+
+    const anatomyPath = path.join(dir, 'anatomy.json');
+    fs.writeFileSync(
+      anatomyPath,
+      JSON.stringify({ schemaVersion: 1, proportions: 'chibi', headTurn: 'analytic' }, null, 2)
+    );
+
+    const res = auditRigDirectory(dir, { anatomyPath });
+    assert.equal(res.ok, false);
+    const errCodes = new Set(res.errors.map((e) => e.code));
+    assert.ok(errCodes.has('LEGACY_PHYSICS_CHAINS_OBJECT'), 'expected LEGACY_PHYSICS_CHAINS_OBJECT');
+    assert.ok(errCodes.has('CLIPBY_TARGET_MISSING'), 'expected CLIPBY_TARGET_MISSING');
+    assert.ok(errCodes.has('GRIP_TARGET_MISSING'), 'expected GRIP_TARGET_MISSING');
+    assert.ok(errCodes.has('INVALID_HAIR_MODE_ROLE'), 'expected INVALID_HAIR_MODE_ROLE');
+    assert.ok(
+      res.errors.filter((e) => e.code === 'GRIP_TARGET_MISSING').length === 2,
+      'expected GRIP_TARGET_MISSING for both grip.part and grip.part2'
+    );
+    assert.ok(
+      res.warnings.some((w) => w.code === 'ANATOMY_CONTRACT_DRIFT' && w.field === 'headRange'),
+      'expected ANATOMY_CONTRACT_DRIFT for missing headRange'
+    );
+    assert.ok(
+      res.warnings.some((w) => w.code === 'ANATOMY_CONTRACT_DRIFT' && w.field === 'faceTurn'),
+      'expected ANATOMY_CONTRACT_DRIFT for missing faceTurn'
+    );
+
+    // CLI --anatomy flag exits non-zero on hard errors and emits valid JSON
+    const auditCliPath = fileURLToPath(new URL('../scripts/rigkit/audit-layers.mjs', import.meta.url));
+    let cliStderr = '';
+    let cliStdout = '';
+    try {
+      execFileSync(process.execPath, [auditCliPath, dir, '--json', '--anatomy', anatomyPath], {
+        encoding: 'utf-8',
+      });
+      assert.fail('expected audit-layers CLI to exit non-zero on hard errors');
+    } catch (err) {
+      cliStdout = String(err.stdout ?? '');
+      cliStderr = String(err.stderr ?? '');
+    }
+    assert.equal(cliStderr, '');
+    const parsed = JSON.parse(cliStdout);
+    assert.equal(parsed.ok, false);
+    assert.ok(parsed.errors.some((e) => e.code === 'LEGACY_PHYSICS_CHAINS_OBJECT'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

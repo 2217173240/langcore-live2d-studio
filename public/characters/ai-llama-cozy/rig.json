@@ -23,6 +23,7 @@
     317.74
   ],
   "bust": false,
+  "hairHang": 0.85,
   "canvasWidth": 1152,
   "canvasHeight": 1536,
   "parts": [
@@ -31,6 +32,7 @@
       "name": "Alpaca Tail",
       "nameZh": "羊驼尾巴",
       "group": "body",
+      "role": "tail",
       "zIndex": 0,
       "pivot": [
         670,

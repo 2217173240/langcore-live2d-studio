@@ -23,6 +23,7 @@
     284.92
   ],
   "bust": false,
+  "hairHang": 0.85,
   "canvasWidth": 1152,
   "canvasHeight": 1536,
   "parts": [
@@ -31,6 +32,7 @@
       "name": "Dragon Tail",
       "nameZh": "龙尾",
       "group": "body",
+      "role": "tail",
       "zIndex": 0,
       "pivot": [
         565.5,

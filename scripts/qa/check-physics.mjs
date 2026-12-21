@@ -36,7 +36,7 @@ const CFG = { enabled: true, hairStiffness: 1.0, hairDamping: 0.72, eyeJellyInte
   earBounce: 1.1, bustIntensity: 1.0, bustSoftness: 1.0, breathEnabled: false, breathSpeed: 1, breathAmp: 1,
   autoBlink: false, blinkInterval: 3.4, ledPulse: false };
 const CHANNELS = ['ParamHairFront', 'ParamHairSide1', 'ParamHairSide2', 'ParamHairBack1', 'ParamHairBack2', 'ParamAhoge',
-  'ParamCatEarBounce', 'ParamEyeJellyX', 'ParamEyeJellyY', 'ParamLashWiggle', 'ParamSkirtSway', 'ParamRibbonSway',
+  'ParamCatEarBounce', 'ParamEyeJellyX', 'ParamEyeJellyY', 'ParamLashWiggle', 'ParamSkirtSway', 'ParamSkirtSway2', 'ParamRibbonSway',
   'ParamTailSway', 'ParamBustX', 'ParamBustY'];
 const RATES = [30, 60, 120, 144, 240];
 const REF_HZ = 60, CMP_HZ = 144, LOW_HZ = 30;
