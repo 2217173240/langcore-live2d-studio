@@ -8,6 +8,7 @@ interface PromptDialogProps {
   onClose: () => void;
   children: React.ReactNode;
   wide?: boolean;
+  widthPx?: number;
   celebrate?: boolean;
 }
 
@@ -33,7 +34,7 @@ function CopyFireworks() {
 }
 
 /** Keep the prompt and its next steps reachable on short screens and trap focus while copying. */
-export function PromptDialog({ titleId, descriptionId, onClose, children, wide, celebrate }: PromptDialogProps) {
+export function PromptDialog({ titleId, descriptionId, onClose, children, wide, widthPx, celebrate }: PromptDialogProps) {
   const ref = useModalDialog(true);
   return createPortal(
     <dialog
@@ -41,7 +42,7 @@ export function PromptDialog({ titleId, descriptionId, onClose, children, wide, 
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       className="studio-prompt"
-      style={{ width: wide ? '560px' : '392px' }}
+      style={{ width: widthPx ? `${widthPx}px` : wide ? '560px' : '392px' }}
       onKeyDown={(event) => event.stopPropagation()}
       onCancel={(event) => {
         event.preventDefault();
