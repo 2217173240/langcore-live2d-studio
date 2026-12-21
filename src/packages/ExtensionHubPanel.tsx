@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ExternalLink,
   FolderGit2,
+  Layers,
   Loader2,
   Palette,
   Play,
@@ -82,6 +83,7 @@ export interface ExtensionHubPanelProps {
   localCharacterPacks: readonly CharacterPack[];
   onImportLocalCharacterZip: (file: File) => Promise<void>;
   onImportLocalCharacterFolder: (files: FileList) => Promise<void>;
+  onOpenLayerAssembler?: () => void;
   onUnloadLocalCharacterPack: (packId: CharacterId) => void;
   activeCharacterId: CharacterId;
   onSelectCharacter: (id: CharacterId) => void;
@@ -115,6 +117,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     localCharacterPacks,
     onImportLocalCharacterZip,
     onImportLocalCharacterFolder,
+    onOpenLayerAssembler,
     onUnloadLocalCharacterPack,
     activeCharacterId,
     onSelectCharacter,
@@ -894,6 +897,23 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                     <span>{copy.localPackPickFolder}</span>
                   </button>
                 </div>
+                {onOpenLayerAssembler && (
+                  <button
+                    type="button"
+                    disabled={importingLocalPack}
+                    data-testid="open-layer-assembler-btn"
+                    onClick={onOpenLayerAssembler}
+                    className="md3-interactive h-8 px-2.5 w-full rounded-full text-[11px] font-medium cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    style={{
+                      background: 'var(--md-sys-color-surface-container-lowest)',
+                      color: 'var(--md-sys-color-on-surface)',
+                      border: '1px solid var(--md-sys-color-outline-variant)',
+                    }}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>{copy.localPackAssemble}</span>
+                  </button>
+                )}
                 {localPackError && (
                   <div
                     className="rounded-lg px-2 py-1.5 text-[10.5px] flex items-start gap-1.5"

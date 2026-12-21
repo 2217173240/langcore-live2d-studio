@@ -108,6 +108,7 @@ const LazyHoloCardStage = lazy(() =>
   import('./components/HoloCardStage').then((m) => ({ default: m.HoloCardStage }))
 );
 const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
+const LazyLayerAssemblerModal = lazy(() => import('./components/LayerAssemblerModal'));
 import { useStudioMusic } from './hooks/useStudioMusic';
 import { useMainStageRenderLoop, type MockTrackingState } from './hooks/useMainStageRenderLoop';
 import {
@@ -2298,6 +2299,11 @@ export function App() {
 
   const [localCharacterPacks, setLocalCharacterPacks] = useState<readonly CharacterPack[]>(() =>
     getLocalCharacterPacks()
+  );
+  const [assemblerOpen, setAssemblerOpen] = useState(false);
+  const assemblerReservedIds = useMemo(
+    () => (assemblerOpen ? new Set(getAllCharacterPacks().map((p) => p.id)) : undefined),
+    [assemblerOpen]
   );
 
   const commitImportedLocalPacks = useCallback(
@@ -5282,6 +5288,16 @@ export function App() {
           </Suspense>
         )}
 
+        {assemblerOpen && !isObsMode && (
+          <Suspense fallback={null}>
+            <LazyLayerAssemblerModal
+              onClose={() => setAssemblerOpen(false)}
+              onCommit={commitImportedLocalPacks}
+              reservedIds={assemblerReservedIds}
+            />
+          </Suspense>
+        )}
+
         {!petStatus.open && !isObsMode && miniStageOpen && (
           <div
             onMouseDown={(e) => e.stopPropagation()}
@@ -5723,6 +5739,7 @@ export function App() {
           localCharacterPacks={localCharacterPacks}
           onImportLocalCharacterZip={handleImportLocalCharacterZip}
           onImportLocalCharacterFolder={handleImportLocalCharacterFolder}
+          onOpenLayerAssembler={() => setAssemblerOpen(true)}
           onUnloadLocalCharacterPack={handleUnloadLocalCharacterPack}
           activeCharacterId={activePack.id}
           onSelectCharacter={handleSelectCharacter}
