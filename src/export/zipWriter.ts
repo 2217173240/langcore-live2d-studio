@@ -15,9 +15,19 @@ export function writeZip(entries: ZipEntry[], modified = new Date()): Blob {
     throw new Error(`Too many ZIP entries (${entries.length}) for a ZIP without ZIP64`);
   }
   const encoder = new TextEncoder();
-  const dosTime = (modified.getHours() << 11) | (modified.getMinutes() << 5) | (modified.getSeconds() >> 1);
-  const dosYear = Math.min(2107, Math.max(1980, modified.getFullYear()));
-  const dosDate = ((dosYear - 1980) << 9) | ((modified.getMonth() + 1) << 5) | modified.getDate();
+  const safeModified =
+    modified instanceof Date && Number.isFinite(modified.getTime())
+      ? modified
+      : new Date(1980, 0, 1);
+  const dosTime =
+    (safeModified.getHours() << 11) |
+    (safeModified.getMinutes() << 5) |
+    (safeModified.getSeconds() >> 1);
+  const dosYear = Math.min(2107, Math.max(1980, safeModified.getFullYear()));
+  const dosDate =
+    ((dosYear - 1980) << 9) |
+    ((safeModified.getMonth() + 1) << 5) |
+    safeModified.getDate();
 
   const chunks: Uint8Array[] = [];
   const central = new ByteWriter(1 << 12);

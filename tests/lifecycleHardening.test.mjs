@@ -411,3 +411,64 @@ test('GuestActorRuntime stays not-ready when context is lost on an already-loade
     runtime.dispose();
   }
 });
+
+test('GuestActorRuntime invalidates and aborts in-flight load on webglcontextlost and removes listener on dispose', async () => {
+  const baseCanvas = makeMockCanvas();
+  const added = [];
+  const removed = [];
+  const canvas = {
+    ...baseCanvas,
+    addEventListener(type, fn) {
+      added.push({ type, fn });
+      baseCanvas.addEventListener(type, fn);
+    },
+    removeEventListener(type, fn) {
+      removed.push({ type, fn });
+      baseCanvas.removeEventListener(type, fn);
+    },
+    dispatchEvent(type) {
+      return baseCanvas.dispatchEvent(type);
+    },
+  };
+
+  const runtime = new GuestActorRuntime(canvas, () => {});
+  const pack = makeLocalPack('guest-abort-on-lost', () => {}, 'g-abort-lost');
+  const lostListener = added.find((e) => e.type === 'webglcontextlost')?.fn;
+  assert.equal(typeof lostListener, 'function', 'registers webglcontextlost listener on guest canvas');
+
+  const origAbort = AbortController.prototype.abort;
+  let abortCalls = 0;
+  AbortController.prototype.abort = function abort(...args) {
+    abortCalls++;
+    return origAbort.apply(this, args);
+  };
+
+  try {
+    const seq = runtime.getLoadSeq() + 1;
+    const inflight = runtime.load(pack);
+    assert.equal(runtime.isLoadCurrent(seq), true);
+
+    // Fire webglcontextlost BEFORE webglcontextrestored ever runs.
+    canvas.dispatchEvent('webglcontextlost');
+    assert.equal(runtime.isLoadCurrent(seq), false, 'webglcontextlost immediately invalidates loadSeq');
+    assert.equal(abortCalls, 1, 'webglcontextlost aborts the in-flight load controller');
+    assert.equal(runtime.isReady(), false);
+
+    await inflight;
+    assert.equal(runtime.isReady(), false);
+
+    const seqAfterDispose = (() => {
+      runtime.dispose();
+      return runtime.getLoadSeq();
+    })();
+    assert.ok(
+      removed.some((e) => e.type === 'webglcontextlost' && e.fn === lostListener),
+      'dispose() removes the webglcontextlost listener'
+    );
+    canvas.dispatchEvent('webglcontextlost');
+    assert.equal(runtime.getLoadSeq(), seqAfterDispose, 'disposed runtime ignores subsequent webglcontextlost');
+  } finally {
+    AbortController.prototype.abort = origAbort;
+    runtime.dispose();
+  }
+});

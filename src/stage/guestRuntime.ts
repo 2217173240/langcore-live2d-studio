@@ -47,6 +47,7 @@ export function isRendererPackActive(
  * here allocates per frame.
  */
 export class GuestActorRuntime {
+  private readonly canvas: HTMLCanvasElement;
   private renderer: Live2DWebGLRenderer | null = null;
   private readonly physics = new Live2DPhysicsEngine();
   /** Last control frame this actor followed; replayed while the actor is unlinked. */
@@ -67,7 +68,15 @@ export class GuestActorRuntime {
   private ready = false;
   private disposed = false;
 
+  private readonly handleContextLost = (): void => {
+    this.loadController?.abort();
+    this.loadController = null;
+    this.loadSeq++;
+    this.ready = false;
+  };
+
   constructor(canvas: HTMLCanvasElement, onContextRestored: () => void) {
+    this.canvas = canvas;
     this.renderer = new Live2DWebGLRenderer(canvas, {
       onContextRestored: () => {
         this.loadController?.abort();
@@ -77,6 +86,9 @@ export class GuestActorRuntime {
         onContextRestored();
       },
     });
+    if (typeof canvas.addEventListener === 'function') {
+      canvas.addEventListener('webglcontextlost', this.handleContextLost);
+    }
   }
 
   public isReady(): boolean {
@@ -174,6 +186,9 @@ export class GuestActorRuntime {
     this.loadController = null;
     this.loadSeq++;
     this.ready = false;
+    if (typeof this.canvas.removeEventListener === 'function') {
+      this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
+    }
     this.renderer?.dispose();
     this.renderer = null;
   }

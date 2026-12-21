@@ -335,6 +335,69 @@ test('resolveStartupWebcamCommit preserves live stream across mid-startup PiP/la
     resolveStartupWebcamCommit({ startedVideo: deadMain, currentTarget: deadPip }),
     { ok: false, attachedTarget: null }
   );
+
+  // Rapid PiP open -> attach moved live stream to pip (clearing startedVideo.srcObject) -> PiP close
+  // (so currentTarget === startedVideo): keeps session alive with attachedTarget: null so attachVideo re-attaches.
+  const detachedMain = makeVideo({ srcObject: null });
+  assert.deepEqual(
+    resolveStartupWebcamCommit({
+      startedVideo: detachedMain,
+      currentTarget: detachedMain,
+      previouslyAttached: livePip,
+    }),
+    { ok: true, attachedTarget: null }
+  );
+
+  // If previouslyAttached also lacks a live track, fail cleanly.
+  assert.deepEqual(
+    resolveStartupWebcamCommit({
+      startedVideo: detachedMain,
+      currentTarget: detachedMain,
+      previouslyAttached: deadPip,
+    }),
+    { ok: false, attachedTarget: null }
+  );
+  assert.deepEqual(
+    resolveStartupWebcamCommit({
+      startedVideo: deadMain,
+      currentTarget: deadMain,
+      previouslyAttached: deadPip,
+    }),
+    { ok: false, attachedTarget: null }
+  );
+
+  // Mid-attach race: attachVideo synchronously moved srcObject onto pendingAttachTarget (e.g. main2/pip)
+  // while play()/landmarker is still pending, so attachedVideoRef (previouslyAttached) is still null.
+  // Swapping currentTarget before attachVideo resolves keeps the live stream alive for re-attach.
+  const liveSecondary = makeVideo();
+  assert.deepEqual(
+    resolveStartupWebcamCommit({
+      startedVideo: detachedMain,
+      currentTarget: unattachedPip,
+      previouslyAttached: null,
+      pendingAttachTarget: liveSecondary,
+    }),
+    { ok: true, attachedTarget: null }
+  );
+  assert.deepEqual(
+    resolveStartupWebcamCommit({
+      startedVideo: detachedMain,
+      currentTarget: detachedMain,
+      previouslyAttached: null,
+      pendingAttachTarget: livePip,
+    }),
+    { ok: true, attachedTarget: null }
+  );
+  // If pendingAttachTarget also lacks a live track, fail cleanly.
+  assert.deepEqual(
+    resolveStartupWebcamCommit({
+      startedVideo: detachedMain,
+      currentTarget: unattachedPip,
+      previouslyAttached: null,
+      pendingAttachTarget: deadPip,
+    }),
+    { ok: false, attachedTarget: null }
+  );
 });
 
 // ---------------------------------------------------------------------------

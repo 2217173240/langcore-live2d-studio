@@ -651,6 +651,7 @@ export function App() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement | null>(null);
   const attachedVideoRef = useRef<HTMLVideoElement | null>(null);
+  const lastAttachTargetRef = useRef<HTMLVideoElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayDrawStateRef = useRef(createLandmarksOverlayDrawState());
   const pipWindowRef = useRef<Window | null>(null);
@@ -2190,6 +2191,7 @@ export function App() {
   const clearCamera = useCallback(() => {
     cameraStartRef.current = null;
     attachedVideoRef.current = null;
+    lastAttachTargetRef.current = null;
     trackerRef.current.stop();
     setWebcamRunning(false);
     setCameraStarting(false);
@@ -2217,8 +2219,11 @@ export function App() {
     const video = miniStageOpen ? (pipVideoRef.current ?? videoRef.current) : videoRef.current;
     const tracker = trackerRef.current;
     if (!video || (!tracker.isRunning() && !cameraStartRef.current)) return;
+    let cancelled = false;
+    lastAttachTargetRef.current = video;
     void tracker.attachVideo(video).then(
       () => {
+        if (cancelled) return;
         const currentTarget = miniStageOpenRef.current
           ? (pipVideoRef.current ?? videoRef.current)
           : videoRef.current;
@@ -2231,6 +2236,7 @@ export function App() {
         }
       },
       (err: unknown) => {
+        if (cancelled) return;
         const currentTarget = miniStageOpenRef.current
           ? (pipVideoRef.current ?? videoRef.current)
           : videoRef.current;
@@ -2250,6 +2256,9 @@ export function App() {
         showCameraError(err);
       }
     );
+    return () => {
+      cancelled = true;
+    };
   }, [isMobile, miniStageOpen, holoCardOpen, showCameraError, trackerRef]);
 
   // Recover from streams killed or paused while the tab was backgrounded.
@@ -2282,6 +2291,7 @@ export function App() {
       : videoRef.current;
     if (!video || cameraStartRef.current) return;
     const tracker = trackerRef.current;
+    lastAttachTargetRef.current = video;
     const start = tracker.start(video, t.cameraUnsupported, () => {
       showCameraError(new DOMException('Camera disconnected', 'NotReadableError'));
     });
@@ -2297,6 +2307,8 @@ export function App() {
       const commit = resolveStartupWebcamCommit({
         startedVideo: video,
         currentTarget,
+        previouslyAttached: attachedVideoRef.current,
+        pendingAttachTarget: lastAttachTargetRef.current,
       });
       if (!commit.ok) {
         showCameraError(new DOMException('Camera disconnected', 'NotReadableError'));

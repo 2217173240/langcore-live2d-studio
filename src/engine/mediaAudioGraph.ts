@@ -86,6 +86,10 @@ export function acquireMediaAudioGraph(audioEl: HTMLAudioElement): CachedMediaAu
           MEDIA_AUDIO_GRAPH_CACHE.delete(audioEl);
           return;
         }
+        if (boundCtx.state === 'running') {
+          lastResumeAttemptAt = 0;
+          return;
+        }
         if (
           boundCtx.state === 'suspended' &&
           !audioEl.paused &&
@@ -103,6 +107,9 @@ export function acquireMediaAudioGraph(audioEl: HTMLAudioElement): CachedMediaAu
               void p.then(
                 () => {
                   resumeInFlight = false;
+                  if (boundCtx.state === 'running') {
+                    lastResumeAttemptAt = 0;
+                  }
                 },
                 () => {
                   resumeInFlight = false;

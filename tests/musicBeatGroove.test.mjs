@@ -565,6 +565,99 @@ test('acquireMediaAudioGraph cleans up on connect failure and safely auto-resume
   }
 });
 
+test('acquireMediaAudioGraph resets resume cooldown after running and throttles rejected resumes', async () => {
+  const { acquireMediaAudioGraph } = await import('../src/engine/mediaAudioGraph.ts');
+  const prevAudioContext = globalThis.AudioContext;
+
+  let listener = null;
+  let resumeCalls = 0;
+  let rejectResume = false;
+  class ResuspendContext {
+    constructor() {
+      this.state = 'running';
+      this.destination = {};
+    }
+    createAnalyser() {
+      return {
+        fftSize: 2048,
+        frequencyBinCount: 1024,
+        smoothingTimeConstant: 0,
+        minDecibels: -85,
+        maxDecibels: -18,
+        connect() {},
+        disconnect() {},
+      };
+    }
+    createMediaElementSource() {
+      return { connect() {}, disconnect() {} };
+    }
+    addEventListener(type, fn) {
+      if (type === 'statechange') listener = fn;
+    }
+    removeEventListener(type, fn) {
+      if (type === 'statechange' && listener === fn) listener = null;
+    }
+    resume() {
+      resumeCalls++;
+      if (rejectResume) return Promise.reject(new Error('NotAllowedError'));
+      this.state = 'running';
+      return Promise.resolve();
+    }
+  }
+
+  globalThis.AudioContext = ResuspendContext;
+  try {
+    // (a) suspended -> resume -> running -> suspended within 100ms triggers a second resume()
+    const audioElA = createMockAudioEl({ paused: false, ended: false, error: null });
+    const graphA = acquireMediaAudioGraph(audioElA);
+    assert.ok(graphA);
+    assert.equal(typeof listener, 'function');
+
+    graphA.ctx.state = 'suspended';
+    listener();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(resumeCalls, 1);
+    assert.equal(graphA.ctx.state, 'running');
+
+    // Re-suspend within 1s (without emitting an intermediate 'running' statechange) -> still resumes immediately
+    graphA.ctx.state = 'suspended';
+    listener();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(resumeCalls, 2);
+    assert.equal(graphA.ctx.state, 'running');
+
+    // (b) suspended -> rejected resume -> suspended within 100ms remains throttled by 1s cooldown
+    resumeCalls = 0;
+    rejectResume = true;
+    const audioElB = createMockAudioEl({ paused: false, ended: false, error: null });
+    const graphB = acquireMediaAudioGraph(audioElB);
+    assert.ok(graphB);
+    assert.equal(typeof listener, 'function');
+
+    graphB.ctx.state = 'suspended';
+    listener();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(resumeCalls, 1);
+    assert.equal(graphB.ctx.state, 'suspended');
+
+    listener();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(resumeCalls, 1);
+
+    // Explicit transition to 'running' clears the cooldown so a subsequent suspend resumes immediately
+    rejectResume = false;
+    graphB.ctx.state = 'running';
+    listener();
+    graphB.ctx.state = 'suspended';
+    listener();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(resumeCalls, 2);
+    assert.equal(graphB.ctx.state, 'running');
+  } finally {
+    globalThis.AudioContext = prevAudioContext;
+  }
+});
+
 test('BeatGrooveProcessor guards invalid sampleRate/fftSize and non-finite clamp inputs', () => {
   const proc = new BeatGrooveProcessor();
   const spec = createSyntheticSpectrum(0.9, 0.5, 0.3);
