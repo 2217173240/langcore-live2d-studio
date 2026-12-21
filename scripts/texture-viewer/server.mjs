@@ -33,10 +33,45 @@ const MIME = {
   '.webp': 'image/webp',
 };
 
-/** Strict directory containment check (immune to sibling prefix collisions). */
+/**
+ * Resolves symlinks for an existing path, or walks up to the nearest existing ancestor when
+ * the target has not been created yet (e.g. backup directories). Returns null for dangling
+ * symlinks or unresolvable filesystem errors so callers fail closed.
+ */
+function resolveRealPath(targetPath) {
+  const resolved = path.resolve(targetPath);
+  let current = resolved;
+  const suffix = [];
+  while (true) {
+    try {
+      const real = fs.realpathSync(current);
+      return suffix.length ? path.join(real, ...suffix.reverse()) : real;
+    } catch (err) {
+      if (!err || (err.code !== 'ENOENT' && err.code !== 'ENOTDIR')) {
+        return null;
+      }
+      try {
+        if (fs.lstatSync(current).isSymbolicLink()) {
+          return null;
+        }
+      } catch {
+        // Segment truly does not exist yet; continue walking to nearest existing ancestor
+      }
+      const parent = path.dirname(current);
+      if (parent === current) return resolved;
+      suffix.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+/** Strict directory containment check (immune to sibling prefix collisions and symlink escapes). */
 export function isInsideDir(parentDir, targetPath) {
-  const rel = path.relative(path.resolve(parentDir), path.resolve(targetPath));
-  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  const realParent = resolveRealPath(parentDir);
+  const realTarget = resolveRealPath(targetPath);
+  if (!realParent || !realTarget) return false;
+  const rel = path.relative(realParent, realTarget);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
 /** Validate Host & Origin headers on POST endpoints to block DNS rebinding & cross-site POSTs. */
@@ -358,7 +393,19 @@ export function createTextureViewerServer({
           return;
         }
 
-        const backupDir = path.join(repoRoot, 'assets-src', pack.id, '.part-backups');
+        const backupRoot = path.resolve(repoRoot, 'assets-src');
+        const backupDir = path.resolve(backupRoot, pack.id, '.part-backups');
+        if (
+          !pack.id ||
+          pack.id.includes('/') ||
+          pack.id.includes('\\') ||
+          pack.id === '.' ||
+          pack.id === '..' ||
+          !isInsideDir(backupRoot, backupDir)
+        ) {
+          sendJson(res, 400, { error: `Invalid backup directory for pack: ${pack.id}` });
+          return;
+        }
         atomicWriteWithBackup(full, backupDir, partId, pngBuf);
 
         const stats = readPngStats(full);

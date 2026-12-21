@@ -43,17 +43,11 @@ export function isObsWsUpgradePath(url: string | undefined): boolean {
   }
 }
 
+const LOCAL_HOST_HEADER_RE = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
+
 export function isLocalHostHeader(host: string | undefined): boolean {
   if (!host) return false;
-  const lower = host.trim().toLowerCase();
-  return (
-    lower === 'localhost' ||
-    lower.startsWith('localhost:') ||
-    lower === '127.0.0.1' ||
-    lower.startsWith('127.0.0.1:') ||
-    lower === '[::1]' ||
-    lower.startsWith('[::1]:')
-  );
+  return LOCAL_HOST_HEADER_RE.test(host.trim());
 }
 
 export function isLoopbackAddress(remoteAddress: string | undefined): boolean {
@@ -101,10 +95,8 @@ export function isAuthorizedObsRequest(
   if (!isLoopbackAddress(req.socket?.remoteAddress)) return false;
   const authority = resolveObsAuthority(req.headers);
   if (!authority || !isLocalHostHeader(authority)) return false;
-  const originHeader = Array.isArray(req.headers.origin)
-    ? req.headers.origin[0]
-    : req.headers.origin;
-  return isAllowedObsOrigin(originHeader, false);
+  if (Array.isArray(req.headers.origin)) return false;
+  return isAllowedObsOrigin(req.headers.origin, false);
 }
 
 function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {

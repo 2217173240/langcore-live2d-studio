@@ -304,6 +304,9 @@ test('parseLocalCharacterFiles rejects scheme/control/absolute prefix bypasses a
     './/parts/tail_base.png',
     'a\\parts/tail_base.png',
     'a\u0000/parts/tail_base.png',
+    'prefix?query=1/parts/tail_base.png',
+    'prefix#frag/parts/tail_base.png',
+    'prefix%2f../parts/tail_base.png',
   ]) {
     const rig = makeMinimalRigJson('bad_src');
     rig.parts = [{ ...rig.parts[0], src: badSrc }];
