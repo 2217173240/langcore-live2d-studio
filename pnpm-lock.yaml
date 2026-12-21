@@ -170,8 +170,8 @@ importers:
         specifier: ^0.10.22-rc.20250304
         version: 0.10.35
       banana-live2d-player:
-        specifier: 0.10.0
-        version: 0.10.0
+        specifier: 0.11.0
+        version: 0.11.0
       lucide-react:
         specifier: ^0.577.0
         version: 0.577.0(react@19.3.1)
@@ -796,8 +796,8 @@ packages:
     peerDependencies:
       vite: ^4.2.0 || ^5.0.0 || ^6.0.0 || ^7.0.0
 
-  banana-live2d-player@0.10.0:
-    resolution: {integrity: sha512-BPi3/R+OgdyBngpDlTLVg+wCBwVLLm09juFahlaoRQ7w7qYU4ZZBEotF83XWcFrImGjKoU5f0ki5Z8CJkdSwZQ==}
+  banana-live2d-player@0.11.0:
+    resolution: {integrity: sha512-/ulH6c8+ilVbQW/iY8J/tYf6AkeyfmvHv9583pxg6GWuu5LDKjSjiesXHU2m8aEUQmnuzHSBwRuCWuGWdvzQtg==}
 
   baseline-browser-mapping@2.11.43:
     resolution: {integrity: sha512-eIcauK+vxL4+QPckplIkzxBlJtVec3UlcoOQJIDr43rq+SmUTdfw/qzGx7MqjBYoE5VbwyZU4QYP7qlm9wI+9w==}
@@ -1791,7 +1791,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  banana-live2d-player@0.10.0:
+  banana-live2d-player@0.11.0:
     dependencies:
       '@mediapipe/tasks-vision': 0.10.35
       pinyin-pro: 3.29.5

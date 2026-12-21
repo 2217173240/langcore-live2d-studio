@@ -419,7 +419,7 @@ export function auditRigDirectory(rigDir, opts = {}) {
       warnings.push({
         code: 'DEPRECATED_PART_ATTACH',
         partId,
-        message: `Part "${partId}" uses removed "attach" field (ignored by banana-live2d-player@0.10.0); declare explicit "role" (e.g. "prop_head", "prop_hand", "prop_float") instead`,
+        message: `Part "${partId}" uses removed "attach" field (ignored by banana-live2d-player@0.10.0+); declare explicit "role" (e.g. "prop_head", "prop_hand", "prop_float") instead`,
       });
     }
 
@@ -427,7 +427,7 @@ export function auditRigDirectory(rigDir, opts = {}) {
       warnings.push({
         code: 'DEPRECATED_GLOW_OVERLAY',
         partId,
-        message: `Part "${partId}" uses removed "glowOverlay" field (ignored by banana-live2d-player@0.10.0); use boolean "ledGlow" instead`,
+        message: `Part "${partId}" uses removed "glowOverlay" field (ignored by banana-live2d-player@0.10.0+); use boolean "ledGlow" instead`,
       });
     }
 
