@@ -1,12 +1,12 @@
 # Zero-SDK WebGL2 2.5D Rigging, Physics3 & Anime Conventions
 
-## 1. Core Math (`banana-live2d-player`)
+## 1. Core Math (`banana-live2d-player/src/engine/bezierWarp.ts`)
 Avoid closed-source Live2D Cubism SDK lock-in by implementing pure TypeScript + WebGL2 ArtMesh deformation:
 - **4×4 Cubic Bézier Surface FFD**: Evaluates Bernstein polynomials `B_i(u) * B_j(v)` over a 16-control-point lattice for organic cheek puff (`ParamCheek`), jaw expansion, and back-hair S-waves.
 - **1D Cubic Bézier Path Deformer**: Shapes `lashes_upper`, `brow_L/R`, and `mouth_lip_open` smoothly along 4 control points (`Y`, `Angle`, `Form`).
 - **MultiPendulumChain**: Coupled damped spring-pendulum ODE chain where each child link inherits parent angular velocity/acceleration with configurable `{ length, reaction, damping, stiffness, scale }`.
 
-## 2. Hardware Stencil Masking & Declarative `rig.json` (`banana-live2d-player@0.13.0`)
+## 2. Hardware Stencil Masking & Declarative `rig.json` (`banana-live2d-player@0.13.0` — `src/engine/webglRenderer.ts`)
 Initialize WebGL2 with `{ alpha: true, antialias: true, stencil: true, premultipliedAlpha: true }`. Each masked draw caches the active stencil mask across consecutive parts sharing the same `clipBy` target (invalidated on cast-shadow passes), writes the mask alpha (`u_alphaCutoff = 0.32`, `ref = 1`), and clips under `STENCIL_TEST` (`gl.EQUAL`, `1`; inverted with `clipInvert: true`, invisible masks with `maskOnly: true`). When `faceTurn` (`skull.active`) is active, clipped draws switch to an anti-aliased FBO clip mask (`u_mode == 4`):
 1. **Eye Masking**: Clip `iris`, `highlight_sub`, `highlight_main`, and `starry` to `eye_L_sclera` / `eye_R_sclera`.
 2. **Mouth Masking**: Clip `mouth_tongue` and `mouth_teeth` inside `mouth_cavity`. Keep overhanging fangs/upper teeth unclipped and z-ordered above `mouth_cavity`. Add a visible `mouth_tongue_out` layer for closed-mouth blep (automatic, 0 extra flags).
@@ -40,8 +40,8 @@ Initialize WebGL2 with `{ alpha: true, antialias: true, stencil: true, premultip
 
 ### Pitfall C: Cyan LED Wash on White/Light Organic Animal Ears
 **Symptom**: White or pastel fluffy ears named `cat_ear_L` / `cat_ear_R` pick up a cyan tint and expose a mismatched "LED Glow" toggle in the UI.
-**Root Cause**: `PartRole.CAT_EAR` sets `u_ledGlow` in `Live2DWebGLRenderer`, whose `cyanMask` activates on any high-green/high-blue pixel (including pure white fur), and `deriveRigCapabilities` sets `capabilities.ledGlow = true`.
-**Fix**: Name non-cyber organic animal ears `head_fin_L` / `head_fin_R` (`PartRole.HEAD_FIN`) — they share the exact same `ParamCatEarBounce` spring & smile-perk math with zero LED tinting.
+**Root Cause**: `Role.CAT_EAR` (from `banana-live2d-player/src/engine/rigRoles.ts`) sets `u_ledGlow` in `Live2DWebGLRenderer`, whose `cyanMask` activates on any high-green/high-blue pixel (including pure white fur), and `deriveRigCapabilities` sets `capabilities.ledGlow = true`.
+**Fix**: Name non-cyber organic animal ears `head_fin_L` / `head_fin_R` (`Role.HEAD_FIN`) — they share the exact same `ParamCatEarBounce` spring & smile-perk math with zero LED tinting.
 
 ### Pitfall D: Unintended Bust Warp & V-Neck / Sailor Back-Collar Occlusion
 1. **Bust auto-estimation**: `parseRigManifest()` in `banana-live2d-player` estimates a default chest deform field whenever `bust` is omitted from `rig.json`. Set `"bust": false` explicitly for petite, flat-chested, male, or loose-uniform characters.
@@ -53,13 +53,14 @@ Real anime & commercial VTuber models intentionally break strict 3D occlusion to
 2. **Translucent Upper Lashes Over Bangs**: Draw a subtle second pass of `eye_L_lashes_upper` and `eye_R_lashes_upper` over `hair_bangs` at **`alpha = 0.28`** so eye contours stay crisp behind hair strands.
 3. **Dynamic Bangs Cast Shadow (`u_mode == 3`)**: Immediately after `face_base` (and before eyes/brows), render `hair_bangs` in a tinted multiply/shadow shader mode (`u_mode == 3`, soft cool-indigo tint, low opacity, offset horizontally by `AngleX` and vertically by `offsetY * (1 + body6Dof.posZ * 0.13)`) clipped onto `face_base` to cast realistic forehead shadows.
 
-## 5. Physics3 Coupled Pendulum Tuning (`banana-live2d-player` — `Live2DPhysicsEngine`)
-Run 11 independent `MultiPendulumChain` instances plus a 2D under-damped bust spring (`stepBust` → `ParamBustX` / `ParamBustY`) updated with clamped `dt = clamp(dtRaw, 0.001, 0.05)`:
+## 5. Physics3 Coupled Pendulum Tuning (`banana-live2d-player` — `src/engine/physics.ts` & `physicsChains.ts`)
+Run 12 independent `MultiPendulumChain` instances (`DEFAULT_PHYSICS_CHAINS`) plus a 2D under-damped bust spring (`stepBust` → `ParamBustX` / `ParamBustY`) updated with clamped `dt = clamp(dtRaw, 0.001, 0.05)`:
 - `hairFrontChain` (1-stage bangs), `hairSideChain` (2-stage mid+tip cascade), `hairBackChain` (2-stage S-wave)
 - `ahogeChain` (1-stage, low damping `3.6`, high reaction `1.45` for springy bounce)
 - `catEarChain` (1-stage stiff spring `stiffness: 88` for articulated ears/headgear)
 - `eyeJellyXChain` / `eyeJellyYChain` (two 1-stage chains driven by gaze velocity + head acceleration; drives glossy iris highlights)
 - `lashWiggleChain` (1-stage high-frequency `stiffness: 120` outer lash micro-wiggle on blink)
 - `skirt` (2-stage heavy cloth `ParamSkirtSway` + `ParamSkirtSway2` for S-wave overskirt sway with $C^1$ `sv > 1` continuation), `ribbon` (2-stage whip `damping: 3.1`), and `tail` (3-stage spine/radial S-wave chain along `pivot → bounds center`; set explicit `"role": "tail"` on non-`whale_tail*` animal tails)
+- `head_pendant` (1-stage hair-tuned spring `stiffness: 52`, `damping: 4.6`, outputting `ParamHeadPendant`)
 - `stepBust` (2D under-damped chest spring outputting `ParamBustX` / `ParamBustY` for local torso mesh deformation)
 - Plus organic auto-blink timer (`2.2–5.0s` randomized interval) and chest breathing (`sin(t)`).

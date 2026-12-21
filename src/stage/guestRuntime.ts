@@ -39,6 +39,9 @@ export class GuestActorRuntime {
   constructor(canvas: HTMLCanvasElement, onContextRestored: () => void) {
     this.renderer = new Live2DWebGLRenderer(canvas, {
       onContextRestored: () => {
+        this.loadController?.abort();
+        this.loadController = null;
+        this.loadSeq++;
         this.ready = false;
         onContextRestored();
       },

@@ -141,7 +141,7 @@ test('inspectForegroundWebcamState detects dead, detached, paused, and healthy s
     'track-ended'
   );
 
-  // Idle, starting, hidden, or unmounted video guards -> ok
+  // Idle, starting, hidden, unmounted video, or unattached swap target guards -> ok
   assert.equal(
     inspectForegroundWebcamState({
       running: false,
@@ -177,6 +177,28 @@ test('inspectForegroundWebcamState detects dead, detached, paused, and healthy s
       video: null,
     }),
     'ok'
+  );
+  // Video element swap (PiP open/close or mobile/HoloCard remount) has srcObject === null before attachVideo runs.
+  assert.equal(
+    inspectForegroundWebcamState({
+      running: true,
+      starting: false,
+      hidden: false,
+      video: nullStreamVideo,
+      attached: false,
+    }),
+    'ok'
+  );
+  // Already-attached element whose srcObject was silently detached IS caught as track-ended.
+  assert.equal(
+    inspectForegroundWebcamState({
+      running: true,
+      starting: false,
+      hidden: false,
+      video: nullStreamVideo,
+      attached: true,
+    }),
+    'track-ended'
   );
 });
 
@@ -451,6 +473,19 @@ test('GuestActorRuntime clears ready state on context restore and handles linked
   assert.equal(runtimes[1].isReady(), true);
   runtimes[1].step(0.016, frame, actors[1], stageView, PHYSICS_OFF, false, undefined, true);
   assert.ok(canvases[1].drawCalls > 0, 'guest 2 resumes rendering after reload');
+
+  // An in-flight load() interrupted by webglcontextrestored must NOT flip isReady() to true.
+  const inflightLoad = runtimes[1].load(makeMinimalLocalPack('c2'));
+  canvases[1].dispatchEvent('webglcontextlost');
+  canvases[1].lose();
+  canvases[1].restore();
+  canvases[1].dispatchEvent('webglcontextrestored');
+  await inflightLoad;
+  assert.equal(restores[1], 2);
+  assert.equal(runtimes[1].isReady(), false, 'aborted in-flight load cannot mark restored context ready');
+  canvases[1].resetDrawCalls();
+  runtimes[1].step(0.016, frame, actors[1], stageView, PHYSICS_OFF, false, undefined, true);
+  assert.equal(canvases[1].drawCalls, 0, 'step() remains paused after interrupted load');
 
   // Disposing clears isReady(), keeps it false if load() resolves after dispose, and prevents further draws.
   for (const rt of runtimes) rt.dispose();

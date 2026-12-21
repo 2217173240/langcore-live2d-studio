@@ -638,6 +638,7 @@ export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement | null>(null);
+  const attachedVideoRef = useRef<HTMLVideoElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayDrawStateRef = useRef(createLandmarksOverlayDrawState());
   const pipWindowRef = useRef<Window | null>(null);
@@ -2142,6 +2143,7 @@ export function App() {
 
   const clearCamera = useCallback(() => {
     cameraStartRef.current = null;
+    attachedVideoRef.current = null;
     trackerRef.current.stop();
     setWebcamRunning(false);
     setCameraStarting(false);
@@ -2169,13 +2171,23 @@ export function App() {
     const video = miniStageOpen ? (pipVideoRef.current ?? videoRef.current) : videoRef.current;
     const tracker = trackerRef.current;
     if (!video || (!tracker.isRunning() && !cameraStartRef.current)) return;
-    void tracker.attachVideo(video).catch((err: unknown) => {
-      const currentTarget = miniStageOpenRef.current
-        ? (pipVideoRef.current ?? videoRef.current)
-        : videoRef.current;
-      if (currentTarget !== video) return;
-      showCameraError(err);
-    });
+    void tracker.attachVideo(video).then(
+      () => {
+        const currentTarget = miniStageOpenRef.current
+          ? (pipVideoRef.current ?? videoRef.current)
+          : videoRef.current;
+        if (currentTarget === video && tracker.isRunning()) {
+          attachedVideoRef.current = video;
+        }
+      },
+      (err: unknown) => {
+        const currentTarget = miniStageOpenRef.current
+          ? (pipVideoRef.current ?? videoRef.current)
+          : videoRef.current;
+        if (currentTarget !== video) return;
+        showCameraError(err);
+      }
+    );
   }, [isMobile, miniStageOpen, holoCardOpen, showCameraError, trackerRef]);
 
   // Recover from streams killed or paused while the tab was backgrounded.
@@ -2190,6 +2202,7 @@ export function App() {
         starting: Boolean(cameraStartRef.current),
         hidden: document.hidden,
         video,
+        attached: Boolean(video && video === attachedVideoRef.current),
       });
       if (state === 'track-ended') {
         showCameraError(new DOMException('Camera disconnected', 'NotReadableError'));
@@ -2216,6 +2229,12 @@ export function App() {
     try {
       await start;
       if (cameraStartRef.current !== start || !tracker.isRunning()) return;
+      const currentTarget = miniStageOpenRef.current
+        ? (pipVideoRef.current ?? videoRef.current)
+        : videoRef.current;
+      if (currentTarget === video) {
+        attachedVideoRef.current = video;
+      }
       if (!isObsMode && trackingSourceRef.current !== 'webcam') {
         trackingSourceRef.current = 'webcam';
         setTrackingSource('webcam');

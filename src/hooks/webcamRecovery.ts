@@ -37,8 +37,16 @@ export function inspectForegroundWebcamState(input: {
   starting: boolean;
   hidden: boolean;
   video: ForegroundVideoLike | null | undefined;
+  /** False while a video element swap (PiP / mobile / HoloCard) has not yet attached the live stream. */
+  attached?: boolean;
 }): ForegroundWebcamState {
-  if (!input.running || input.starting || input.hidden || !input.video) {
+  if (
+    !input.running ||
+    input.starting ||
+    input.hidden ||
+    !input.video ||
+    input.attached === false
+  ) {
     return 'ok';
   }
   if (input.video.ended === true || !hasLiveVideoTrack(input.video.srcObject)) {

@@ -306,6 +306,7 @@ export function PetApp() {
 
   const stopPetWebcam = useCallback(() => {
     webcamStartPromiseRef.current = null;
+    webcamActiveRef.current = false;
     trackerRef.current.stop();
     setWebcamActive(false);
     socketRef.current?.send({ type: 'pet:telemetry', telemetry: IDLE_TELEMETRY });
@@ -317,6 +318,7 @@ export function PetApp() {
       cameraInterruptedRef.current
     );
     webcamStartPromiseRef.current = null;
+    webcamActiveRef.current = false;
     trackerRef.current.stop();
     setWebcamActive(next.webcamActive);
     if (next.trackingMode !== trackingModeRef.current) {
@@ -336,7 +338,7 @@ export function PetApp() {
     const onVisibilityChange = () => {
       const video = videoRef.current;
       const state = inspectForegroundWebcamState({
-        running: webcamActiveRef.current || trackerRef.current.isRunning(),
+        running: trackerRef.current.isRunning(),
         starting: Boolean(webcamStartPromiseRef.current),
         hidden: document.hidden,
         video,

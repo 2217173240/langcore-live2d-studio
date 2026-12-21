@@ -426,6 +426,61 @@ export function checkSourceText({
   return violations;
 }
 
+const REQUIRED_PACK_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko'];
+
+/**
+ * Verifies pack metadata completeness and rig part path hygiene:
+ * - non-empty `license`, `assetBase`, and `avatar.candidates`
+ * - all 5 Studio UI locales (`zh-CN`, `zh-TW`, `en`, `ja`, `ko`) with non-empty `name`
+ * - relative `./` part `src` paths in `rig.json` (no absolute URLs or `..` traversal)
+ */
+export function checkPackMetadataCompleteness({
+  pack,
+  rig,
+  packRelPath = 'pack.json',
+  rigRelPath = 'rig.json',
+}) {
+  const violations = [];
+
+  if (typeof pack?.license !== 'string' || pack.license.trim().length === 0) {
+    violations.push(`${packRelPath} must declare a non-empty license field`);
+  }
+
+  if (typeof pack?.assetBase !== 'string' || pack.assetBase.trim().length === 0) {
+    violations.push(`${packRelPath} must declare a non-empty assetBase field`);
+  }
+
+  const avatarOk =
+    isPlainObject(pack?.avatar) &&
+    Array.isArray(pack.avatar.candidates) &&
+    pack.avatar.candidates.length > 0 &&
+    pack.avatar.candidates.every((c) => typeof c === 'string' && c.trim().length > 0);
+  if (!avatarOk) {
+    violations.push(`${packRelPath} must declare avatar.candidates with at least one non-empty path`);
+  }
+
+  if (!isPlainObject(pack?.i18n)) {
+    violations.push(`${packRelPath} must declare an i18n map for ${REQUIRED_PACK_LOCALES.join(', ')}`);
+  } else {
+    for (const locale of REQUIRED_PACK_LOCALES) {
+      const copy = pack.i18n[locale];
+      if (!isPlainObject(copy) || typeof copy.name !== 'string' || copy.name.trim().length === 0) {
+        violations.push(`${packRelPath} must declare non-empty i18n["${locale}"].name`);
+      }
+    }
+  }
+
+  if (Array.isArray(rig?.parts)) {
+    for (const p of rig.parts) {
+      if (typeof p?.src !== 'string' || !p.src.startsWith('./') || p.src.includes('..')) {
+        violations.push(`${rigRelPath}: part "${p?.id ?? '<unknown>'}" src must be a relative "./..." path (got "${p?.src}")`);
+      }
+    }
+  }
+
+  return violations;
+}
+
 /**
  * Verifies pack-to-rig referential integrity: every declared `prop.id`, `prop.hidesParts[*]`,
  * and `expression.partVisibility` key must exist in the pack's `rig.json` `parts`. Also
@@ -605,27 +660,50 @@ export function runDecouplingCheck(repoRoot = REPO_ROOT) {
       continue;
     }
     const pack = JSON.parse(fs.readFileSync(packJsonPath, 'utf-8'));
-    if (typeof pack.license !== 'string' || pack.license.trim().length === 0) {
-      violations.push(`${packRelPath} must declare a non-empty license field`);
-    }
     const assetBaseRel = String(pack.assetBase || `./characters/${id}`)
       .replace(/^\.\//, '')
       .replace(/\/+$/, '');
     const rigFile = typeof pack.rig === 'string' && pack.rig.length > 0 ? pack.rig : 'rig.json';
     const rigPath = path.join(repoRoot, 'public', assetBaseRel, rigFile);
     const rigRelPath = path.relative(repoRoot, rigPath);
+    if (assetBaseRel.startsWith('characters/')) {
+      const licensePath = path.join(repoRoot, 'public', assetBaseRel, 'LICENSE.md');
+      const licenseRelPath = path.relative(repoRoot, licensePath);
+      if (!fs.existsSync(licensePath) || fs.readFileSync(licensePath, 'utf-8').trim().length === 0) {
+        violations.push(`Missing or empty ${licenseRelPath}`);
+      }
+    }
     if (!fs.existsSync(rigPath)) {
+      violations.push(
+        ...checkPackMetadataCompleteness({
+          pack,
+          rig: null,
+          packRelPath,
+          rigRelPath,
+        })
+      );
       violations.push(`Missing ${rigRelPath}`);
       continue;
     }
     const rig = JSON.parse(fs.readFileSync(rigPath, 'utf-8'));
+    violations.push(
+      ...checkPackMetadataCompleteness({
+        pack,
+        rig,
+        packRelPath,
+        rigRelPath,
+      })
+    );
     if (assetBaseRel.startsWith('characters/') && rig.schema !== 2) {
       violations.push(`${rigRelPath} must declare schema: 2`);
     }
-    for (const p of rig.parts) {
-      const assetPath = path.join(repoRoot, 'public', p.src.replace(/^\.\//, ''));
-      if (!fs.existsSync(assetPath)) {
-        violations.push(`Missing part PNG: ${p.src}`);
+    if (Array.isArray(rig.parts)) {
+      for (const p of rig.parts) {
+        if (typeof p?.src !== 'string' || !p.src.startsWith('./') || p.src.includes('..')) continue;
+        const assetPath = path.join(repoRoot, 'public', p.src.replace(/^\.\//, ''));
+        if (!fs.existsSync(assetPath)) {
+          violations.push(`Missing part PNG: ${p.src}`);
+        }
       }
     }
     violations.push(
