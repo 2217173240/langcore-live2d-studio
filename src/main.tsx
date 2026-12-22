@@ -1,11 +1,19 @@
 import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
-import App from './App';
 import { I18nProvider } from './i18n/translations';
 import { installFastTooltips } from './utils/fastTooltip';
 
+const App = lazy(() => import('./App'));
 const PetApp = lazy(() => import('./PetApp'));
+
+const appFallback = (
+  <div
+    className="fixed inset-0"
+    style={{ backgroundColor: 'var(--stage-radial-b, #0e131f)' }}
+    aria-hidden="true"
+  />
+);
 
 const isPetMode =
   typeof window !== 'undefined' &&
@@ -27,7 +35,9 @@ createRoot(document.getElementById('root')!).render(
           <PetApp />
         </Suspense>
       ) : (
-        <App />
+        <Suspense fallback={appFallback}>
+          <App />
+        </Suspense>
       )}
     </I18nProvider>
   </StrictMode>

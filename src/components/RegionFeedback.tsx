@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Download, Eraser, Pencil, SquareDashedMousePointer, Trash2, Undo2, X } from 'lucide-react';
 import { useI18n, type Locale } from '../i18n/translations';
+import { REGION_FEEDBACK_BUTTON_LABEL } from './regionFeedbackLabels';
 import { PromptDialog } from './PromptDialog';
 import { PARAM_DEFINITIONS, type Live2DPartMeta, type ParamValues, type RigManifest } from '../types/live2d';
 
@@ -101,7 +102,7 @@ interface FeedbackCopy {
 
 export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
   'zh-CN': {
-    button: '框选提意见',
+    button: REGION_FEEDBACK_BUTTON_LABEL['zh-CN'],
     hint: '在模型上拖一个框，圈出有问题的地方（滚轮缩放，Esc 退出）',
     hintMore: '继续拖框再加一处 · 点已有的框切换 · 滚轮缩放',
     title: (n) => `修改意见 · 共 ${n} 处`,
@@ -124,7 +125,7 @@ export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
     pasteTip: '文字和图一次复制好，粘贴一下就行。有的输入框只收其中一样，图里已经写全了每处的意见和部件。',
   },
   'zh-TW': {
-    button: '框選提意見',
+    button: REGION_FEEDBACK_BUTTON_LABEL['zh-TW'],
     hint: '在模型上拖一個框，圈出有問題的地方（滾輪縮放，Esc 退出）',
     hintMore: '繼續拖框再加一處 · 點已有的框切換 · 滾輪縮放',
     title: (n) => `修改意見 · 共 ${n} 處`,
@@ -147,7 +148,7 @@ export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
     pasteTip: '文字和圖一次複製好，貼一下就行。有的輸入框只收其中一樣，圖裡已經寫全了每處的意見和部件。',
   },
   en: {
-    button: 'Box feedback',
+    button: REGION_FEEDBACK_BUTTON_LABEL.en,
     hint: 'Drag a box over the part that looks wrong (wheel to zoom, Esc to exit)',
     hintMore: 'Drag again to add another · click a box to switch · wheel to zoom',
     title: (n) => `Feedback · ${n} region${n === 1 ? '' : 's'}`,
@@ -170,7 +171,7 @@ export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
     pasteTip: 'Text and image are copied together, so one paste is enough. Some inputs keep only one of them; the image spells out every note and part.',
   },
   ja: {
-    button: '範囲フィードバック',
+    button: REGION_FEEDBACK_BUTTON_LABEL.ja,
     hint: '気になる部分をドラッグで囲んでください（ホイールで拡大、Esc で終了）',
     hintMore: 'もう一度ドラッグで追加 · 枠をクリックで切替 · ホイールで拡大',
     title: (n) => `修正コメント · ${n} か所`,
@@ -193,7 +194,7 @@ export const REGION_FEEDBACK_COPY: Record<Locale, FeedbackCopy> = {
     pasteTip: '文章と画像を同時にコピーするので、貼り付けは一回で済みます。片方しか受け取らない入力欄でも、画像に全コメントとパーツが書いてあります。',
   },
   ko: {
-    button: '영역 피드백',
+    button: REGION_FEEDBACK_BUTTON_LABEL.ko,
     hint: '문제가 있는 부분을 드래그해서 선택하세요 (휠로 확대, Esc 종료)',
     hintMore: '다시 드래그하면 추가 · 상자를 클릭해 전환 · 휠로 확대',
     title: (n) => `수정 의견 · ${n}곳`,

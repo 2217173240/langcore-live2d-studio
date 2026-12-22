@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useCallback, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useLayoutEffect, useCallback, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -26,7 +26,10 @@ import {
   LiveParamSliderRow,
   PhysicsEditor,
 } from './StudioEditors';
-import { SpeechPanel, useSpeechDict } from './SpeechPanel';
+import { SPEECH_LABELS } from './speechLabels';
+const LazySpeechPanel = lazy(() =>
+  import('./SpeechPanel').then((m) => ({ default: m.SpeechPanel }))
+);
 import { useStudioExtras } from './studioI18nExtras';
 import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
 
@@ -88,7 +91,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
     cubismExportBusy,
   }) => {
     const { locale, t } = useI18n();
-    const speechDict = useSpeechDict();
+    const speechDict = SPEECH_LABELS[locale];
     const extras = useStudioExtras(locale);
     const [collapsedParamGroups, setCollapsedParamGroups] = useState<Record<string, boolean>>({
       brows: true,
@@ -299,7 +302,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
               />
             )}
 
-            {tab === 'speech' && <SpeechPanel />}
+            {tab === 'speech' && (
+              <Suspense fallback={null}>
+                <LazySpeechPanel />
+              </Suspense>
+            )}
           </div>
         </aside>
 

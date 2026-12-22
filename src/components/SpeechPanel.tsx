@@ -7,6 +7,7 @@ import {
   matchCloudProvider,
 } from '../engine/cloudTtsProviders';
 import { useI18n, type Locale } from '../i18n/translations';
+import { SPEECH_LABELS } from './speechLabels';
 import { StudioSlider } from './StudioSlider';
 
 interface SpeechDict {
@@ -49,8 +50,7 @@ interface SpeechDict {
 
 const DICT: Record<Locale, SpeechDict> = {
   'zh-CN': {
-    tab: '说话',
-    title: '语音朗读',
+    ...SPEECH_LABELS['zh-CN'],
     placeholder: '输入要朗读的文字，回车朗读…',
     speak: '朗读',
     stop: '停止',
@@ -86,8 +86,7 @@ const DICT: Record<Locale, SpeechDict> = {
     voiceCommandTitle: '可选浏览器语音指令（开启后由浏览器语音服务识别关键词触发动作/变身）',
   },
   'zh-TW': {
-    tab: '說話',
-    title: '語音朗讀',
+    ...SPEECH_LABELS['zh-TW'],
     placeholder: '輸入要朗讀的文字，Enter 朗讀…',
     speak: '朗讀',
     stop: '停止',
@@ -123,8 +122,7 @@ const DICT: Record<Locale, SpeechDict> = {
     voiceCommandTitle: '可選瀏覽器語音指令（開啟後由瀏覽器語音服務辨識關鍵詞觸發動作／變身）',
   },
   en: {
-    tab: 'Speak',
-    title: 'Voice readout',
+    ...SPEECH_LABELS.en,
     placeholder: 'Type text to speak, press Enter…',
     speak: 'Speak',
     stop: 'Stop',
@@ -160,8 +158,7 @@ const DICT: Record<Locale, SpeechDict> = {
     voiceCommandTitle: 'Opt-in browser voice command (may send audio to browser speech service)',
   },
   ja: {
-    tab: '話す',
-    title: '音声読み上げ',
+    ...SPEECH_LABELS.ja,
     placeholder: '読み上げるテキストを入力し、Enter で再生…',
     speak: '再生',
     stop: '停止',
@@ -197,8 +194,7 @@ const DICT: Record<Locale, SpeechDict> = {
     voiceCommandTitle: '任意のブラウザ音声コマンド（有効時はブラウザの音声認識サービスへ音声が送信される場合があります）',
   },
   ko: {
-    tab: '말하기',
-    title: '음성 읽기',
+    ...SPEECH_LABELS.ko,
     placeholder: '읽을 텍스트를 입력하고 Enter 를 누르세요…',
     speak: '읽기',
     stop: '정지',

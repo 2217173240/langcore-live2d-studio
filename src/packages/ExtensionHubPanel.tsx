@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ExternalLink,
@@ -152,6 +152,12 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     const localInputRef = useRef<HTMLInputElement | null>(null);
     const localZipInputRef = useRef<HTMLInputElement | null>(null);
     const localFolderInputRef = useRef<HTMLInputElement | null>(null);
+    const wearProbeAbortRef = useRef<AbortController | null>(null);
+
+    useEffect(() => () => {
+      wearProbeAbortRef.current?.abort();
+      wearProbeAbortRef.current = null;
+    }, []);
 
     const handlePickLocalZip = useCallback(
       async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -211,9 +217,15 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
           onChangeWorn((prev) => prev.filter((w) => w.key !== item.key));
           return;
         }
+        wearProbeAbortRef.current?.abort();
+        const controller = new AbortController();
+        wearProbeAbortRef.current = controller;
         setWearingKey(item.key);
         try {
-          const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src);
+          const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src, {
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted) return;
           const nextItem: WornAccessory = {
             key: item.key,
             libraryId: null,
@@ -240,9 +252,14 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
             return next;
           });
         } catch {
-          onNotify?.(accCopy.repoLoadFailed.replace('{msg}', item.src));
+          if (!controller.signal.aborted) {
+            onNotify?.(accCopy.repoLoadFailed.replace('{msg}', item.src));
+          }
         } finally {
-          setWearingKey(null);
+          if (wearProbeAbortRef.current === controller) {
+            wearProbeAbortRef.current = null;
+            setWearingKey(null);
+          }
         }
       },
       [worn, onChangeWorn, locale, onNotify, accCopy.limitReached, accCopy.repoLoadFailed]

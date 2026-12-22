@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { Suspense, lazy, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -26,7 +26,9 @@ import { StudioSlider } from './StudioSlider';
 import { observeLiveControl } from './liveControlVisibility';
 import { useI18n } from '../i18n/translations';
 import { CUBISM_EXPORT_COPY } from '../export/cubismPrompt';
-import { PartPreviewModal } from './PartPreviewModal';
+const LazyPartPreviewModal = lazy(() =>
+  import('./PartPreviewModal').then((m) => ({ default: m.PartPreviewModal }))
+);
 import { useStudioExtras } from './studioI18nExtras';
 import {
   buildPhysicsToggleItems, filterAndGroupParts, filterLayerView, INITIAL_LAYER_VIEW,
@@ -408,12 +410,16 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
             })
           )}
         </div>
-        <PartPreviewModal
-          parts={filteredParts}
-          activePartId={previewPartId}
-          onSelectPart={setPreviewPartId}
-          onClose={handleClosePreview}
-        />
+        {previewPartId !== null && (
+          <Suspense fallback={null}>
+            <LazyPartPreviewModal
+              parts={filteredParts}
+              activePartId={previewPartId}
+              onSelectPart={setPreviewPartId}
+              onClose={handleClosePreview}
+            />
+          </Suspense>
+        )}
       </>
     );
   }

@@ -1,3 +1,4 @@
+import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MusicChoice } from '../components/OptionMenu';
 import {
@@ -116,14 +117,23 @@ function formatTrackTitle(fileName: string): string {
   return fileName.replace(/\.[^.]+$/, '').trim() || fileName;
 }
 
+const UNINIT = Symbol('uninitialized');
+function useLazyRef<T>(factory: () => T): React.MutableRefObject<T> {
+  const ref = useRef<T | typeof UNINIT>(UNINIT);
+  if (ref.current === UNINIT) {
+    ref.current = factory();
+  }
+  return ref as React.MutableRefObject<T>;
+}
+
 const defaultBgm = `${import.meta.env.BASE_URL}bgm/default.m4a`;
 
 export function useStudioMusic(isObsMode: boolean, notify: (message: string) => void) {
   const { t } = useI18n();
   const bgmRef = useRef<HTMLAudioElement>(null);
   const musicFileRef = useRef<HTMLInputElement>(null);
-  const beatGrooveRef = useRef<MusicBeatGrooveController>(new MusicBeatGrooveController());
-  const singingLipSyncRef = useRef<SingingLipSyncController>(new SingingLipSyncController());
+  const beatGrooveRef = useLazyRef(() => new MusicBeatGrooveController());
+  const singingLipSyncRef = useLazyRef(() => new SingingLipSyncController());
 
   const [musicChoice, setMusicChoice] = useState<MusicChoice>(() =>
     import.meta.env.HAS_DEFAULT_MUSIC && readMusicConsent() === 'on' ? 'default' : 'off'

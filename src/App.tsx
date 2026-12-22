@@ -65,6 +65,7 @@ import {
 } from './characters/expressions';
 import {
   composePartStates,
+  computePartVisibilityPatch,
   resolveEffectivePartVisibility,
   type PartStateMap,
 } from './characters/partVisibility';
@@ -114,28 +115,45 @@ import { useStudioMusic } from './hooks/useStudioMusic';
 import { useMainStageRenderLoop, type MockTrackingState } from './hooks/useMainStageRenderLoop';
 import {
   createLandmarksOverlayDrawState,
+  resolveObsPrimaryEpochTransition,
   shouldRedrawLandmarksOverlay,
   type ActivePluginMotionState,
 } from './hooks/renderLoopCore';
 import { validateMedia } from './hooks/validateMedia';
 import { resolveFaceTrackingActive } from './engine/musicBeatGroove';
-import { MusicPlayerBar } from './components/MusicPlayerBar';
+const LazyMusicPlayerBar = lazy(() =>
+  import('./components/MusicPlayerBar').then((m) => ({ default: m.MusicPlayerBar }))
+);
 import { TrackingDock } from './components/TrackingDock';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
 import type { HeadAngles } from './components/headDirections';
-import { MiniStagePipView } from './components/MiniStagePipView';
+const LazyMiniStagePipView = lazy(() =>
+  import('./components/MiniStagePipView').then((m) => ({ default: m.MiniStagePipView }))
+);
 import { MobileStudioChrome, type MobileSheetId } from './components/MobileStudioChrome';
 import { WorkshopShelf } from './components/WorkshopShelf';
 import { itemSlug } from './sarCard/sarPresets';
-import { CommandPalette } from './components/CommandPalette';
+const LazyCommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
 import { CubismExportDialog, type CubismExportSummary } from './components/CubismExportDialog';
 import { PrivacyConfirmDialog } from './components/PrivacyConfirmDialog';
 import { CUBISM_EXPORT_COPY } from './export/cubismPrompt';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal';
-import { REGION_FEEDBACK_COPY, RegionFeedback } from './components/RegionFeedback';
+import { REGION_FEEDBACK_BUTTON_LABEL } from './components/regionFeedbackLabels';
+const LazyRegionFeedback = lazy(() =>
+  import('./components/RegionFeedback').then((m) => ({ default: m.RegionFeedback }))
+);
 import { StudioQuickActions } from './components/StudioQuickActions';
-import { QQGroupDialog, SourceNotice, StudioTools, ShareFallback } from './components/StudioTools';
-import { StudioTour, TourInvite, TOUR_DONE_KEY } from './components/StudioTour';
+const loadStudioTools = () => import('./components/StudioTools');
+const LazyQQGroupDialog = lazy(() => loadStudioTools().then((m) => ({ default: m.QQGroupDialog })));
+const LazySourceNotice = lazy(() => loadStudioTools().then((m) => ({ default: m.SourceNotice })));
+const LazyStudioTools = lazy(() => loadStudioTools().then((m) => ({ default: m.StudioTools })));
+const LazyShareFallback = lazy(() => loadStudioTools().then((m) => ({ default: m.ShareFallback })));
+import { TourInvite, TOUR_DONE_KEY } from './components/StudioTourInvite';
+const LazyStudioTour = lazy(() =>
+  import('./components/StudioTour').then((m) => ({ default: m.StudioTour }))
+);
 import { filterParamDefinitionsForCapabilities } from './components/studioPanelModel';
 import { useStudioExtras } from './components/studioI18nExtras';
 import { useI18n } from './i18n/translations';
@@ -188,7 +206,9 @@ import {
   resolvePetCloseResult,
   shouldPauseStudioAgentDriver,
 } from './stage/stageModes';
-import { StageCastPanel } from './stage/StageCastPanel';
+const LazyStageCastPanel = lazy(() =>
+  import('./stage/StageCastPanel').then((m) => ({ default: m.StageCastPanel }))
+);
 import { getKeyframesDurationSec } from './engine/agentTimeline';
 import {
   ACCESSORY_REPO_STORAGE_KEY,
@@ -209,9 +229,11 @@ import {
   wearAccessory,
   type WornAccessory,
 } from './accessories/userAccessories';
-import { ExtensionHubPanel } from './packages/ExtensionHubPanel';
+const LazyExtensionHubPanel = lazy(() =>
+  import('./packages/ExtensionHubPanel').then((m) => ({ default: m.ExtensionHubPanel }))
+);
 import { loadLocalCharacterFolder, loadLocalCharacterZip } from './packages/localCharacterPack';
-import { EXTENSION_HUB_COPY } from './packages/packageI18n';
+import { LOCAL_PACK_TOAST_COPY } from './packages/packageToastCopy';
 import {
   fetchGitHubPackage,
   fetchSandboxPluginSource,
@@ -234,8 +256,13 @@ import {
   type LoadedGitHubPackage,
   type LoadedSandboxPlugin,
 } from './packages/packageProtocol';
-import { PluginConsentModal } from './plugins/PluginConsentModal';
-import { PluginWidgetDock, type ActiveSandboxPluginInstance } from './plugins/PluginWidgetDock';
+const LazyPluginConsentModal = lazy(() =>
+  import('./plugins/PluginConsentModal').then((m) => ({ default: m.PluginConsentModal }))
+);
+import type { ActiveSandboxPluginInstance } from './plugins/PluginWidgetDock';
+const LazyPluginWidgetDock = lazy(() =>
+  import('./plugins/PluginWidgetDock').then((m) => ({ default: m.PluginWidgetDock }))
+);
 import { clearRepoPluginStorage } from './plugins/pluginSandboxBridge';
 import { ACCESSORY_LIMITS } from './accessories/accessoryProtocol';
 import { STAGE_COPY } from './stage/stageI18n';
@@ -879,10 +906,12 @@ export function App() {
   const obsActivePresetParamsRef = useRef<Partial<ParamValues> | null>(null);
   const obsLastSentFinalRef = useRef<number[] | null>(null);
   const obsPhysicsResetSeqRef = useRef<number>(0);
+  const obsMirrorEpochRef = useRef<number>(0);
+  const lastObsPrimaryEpochRef = useRef<number | null>(null);
   // Resets physics here and tells OBS sources that step their own physics to do the same.
   const resetStagePhysics = useCallback(() => {
     physicsRef.current.reset();
-    obsPhysicsResetSeqRef.current = Math.max(obsPhysicsResetSeqRef.current + 1, Date.now());
+    obsPhysicsResetSeqRef.current += 1;
     obsLastSentFinalRef.current = null;
   }, [physicsRef]);
   const obsLastSentControlRef = useRef<number[] | null>(null);
@@ -1007,8 +1036,6 @@ export function App() {
   }, [manifest]);
   const rigDefaultsRef = useRef(rigDefaults);
   rigDefaultsRef.current = rigDefaults;
-  const rigOpacitiesRef = useRef(rigOpacities);
-  rigOpacitiesRef.current = rigOpacities;
   const computeEffectiveVisibility = useCallback(
     (
       baseMap: Readonly<PartStateMap>,
@@ -1828,7 +1855,9 @@ export function App() {
           for (const item of pkg.accessories.slice(0, MAX_WORN_ACCESSORIES)) {
             if (load.isStale()) return false;
             try {
-              const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src);
+              const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src, {
+                signal: load.signal,
+              });
               if (load.isStale()) return false;
               resolvedAccessories.push({
                 key: item.key,
@@ -2257,6 +2286,7 @@ export function App() {
     obsActivePresetParamsRef,
     obsLastSentFinalRef,
     obsPhysicsResetSeqRef,
+    obsMirrorEpochRef,
     obsLastSentControlRef,
     obsPauseRenderRef,
     obsSyncBackgroundTickerRef,
@@ -2518,7 +2548,7 @@ export function App() {
       if (deduped.length > 0) {
         handleSelectCharacter(deduped[0].id);
         const names = deduped.map((p) => resolvePackCopy(p, localeRef.current).name).join(' / ');
-        showToast(EXTENSION_HUB_COPY[localeRef.current].localPackLoadedToast(names));
+        showToast(LOCAL_PACK_TOAST_COPY[localeRef.current].localPackLoadedToast(names));
       }
     },
     [handleSelectCharacter, showToast]
@@ -2572,7 +2602,7 @@ export function App() {
         if (failures.length > 0) {
           console.warn('[avatars] some packs failed to load', failures);
           const names = failures.map((f) => f.folder).join(' / ');
-          showToast(EXTENSION_HUB_COPY[localeRef.current].localAvatarsFailedToast(names));
+          showToast(LOCAL_PACK_TOAST_COPY[localeRef.current].localAvatarsFailedToast(names));
         }
       })
       .catch((err: unknown) => {
@@ -2675,53 +2705,19 @@ export function App() {
     [applyTrackingConfigPatch]
   );
 
-  const handleChangePartState = useCallback(
-    (id: string, patch: { visible?: boolean; opacity?: number }) => {
-      const part = manifestRef.current?.parts.find((p) => p.id === id);
-      if (!part) return;
-      pushHistory(getPartLabel(part), patch.opacity !== undefined ? 'part/' + id : undefined);
-      const nextPart = { ...(partStatesRef.current[id] ?? { visible: true, opacity: 1 }), ...patch };
-      const nextBase = { ...partStatesRef.current, [id]: nextPart };
-      if (typeof patch.visible === 'boolean') {
-        const activePreset = resolveExpressionPreset(activeExpressionRef.current, activePackRef.current);
-        let nextOverrides = exprPartOverridesRef.current;
-        if (activePreset?.partVisibility && id in activePreset.partVisibility) {
-          nextOverrides = { ...nextOverrides, [id]: patch.visible };
-          exprPartOverridesRef.current = nextOverrides;
-          setExprPartOverrides(nextOverrides);
-        }
-        pushSharedControl({
-          basePartVisibility: extractBaseVisibility(nextBase),
-          exprPartOverrides: nextOverrides,
-          partVisibility: computeEffectiveVisibility(
-            nextBase,
-            activeExpressionRef.current,
-            activePackRef.current,
-            rigDefaultsRef.current,
-            nextOverrides
-          ),
-        });
-      }
-      setPartStates(nextBase);
-    },
-    [computeEffectiveVisibility, getPartLabel, pushHistory, pushSharedControl]
-  );
-
-  const handleTogglePartGroup = useCallback(
-    (groupLabel: string, partIds: string[], visible: boolean) => {
-      pushHistory(groupLabel);
-      const nextBase: PartStateMap = { ...partStatesRef.current };
+  const applyPartVisibilityPatch = useCallback(
+    (entries: Readonly<Record<string, boolean>>, fallbackVisible = true, opacity?: number) => {
       const activePreset = resolveExpressionPreset(activeExpressionRef.current, activePackRef.current);
-      let nextOverrides = exprPartOverridesRef.current;
-      let overridesChanged = false;
-      for (const id of partIds) {
-        nextBase[id] = { ...(nextBase[id] ?? { visible: true, opacity: 1 }), visible };
-        if (activePreset?.partVisibility && id in activePreset.partVisibility) {
-          if (!overridesChanged) {
-            nextOverrides = { ...nextOverrides };
-            overridesChanged = true;
-          }
-          nextOverrides[id] = visible;
+      const { nextBase, nextOverrides, overridesChanged } = computePartVisibilityPatch({
+        partStates: partStatesRef.current,
+        entries,
+        expressionVisibility: activePreset?.partVisibility,
+        exprPartOverrides: exprPartOverridesRef.current,
+        fallbackVisible,
+      });
+      if (opacity !== undefined) {
+        for (const id of Object.keys(entries)) {
+          nextBase[id] = { ...nextBase[id], opacity };
         }
       }
       if (overridesChanged) {
@@ -2740,86 +2736,61 @@ export function App() {
           nextOverrides
         ),
       });
+    },
+    [computeEffectiveVisibility, pushSharedControl]
+  );
+
+  const handleChangePartState = useCallback(
+    (id: string, patch: { visible?: boolean; opacity?: number }) => {
+      const part = manifestRef.current?.parts.find((p) => p.id === id);
+      if (!part) return;
+      pushHistory(getPartLabel(part), patch.opacity !== undefined ? 'part/' + id : undefined);
+      if (typeof patch.visible === 'boolean') {
+        applyPartVisibilityPatch({ [id]: patch.visible }, true, patch.opacity);
+        return;
+      }
+      const nextPart = { ...(partStatesRef.current[id] ?? { visible: true, opacity: 1 }), ...patch };
+      setPartStates({ ...partStatesRef.current, [id]: nextPart });
+    },
+    [applyPartVisibilityPatch, getPartLabel, pushHistory]
+  );
+
+  const handleTogglePartGroup = useCallback(
+    (groupLabel: string, partIds: string[], visible: boolean) => {
+      pushHistory(groupLabel);
+      const entries: Record<string, boolean> = {};
+      for (const id of partIds) entries[id] = visible;
+      applyPartVisibilityPatch(entries, true);
       showToast(`${visible ? extras.toastGroupShown : extras.toastGroupHidden}: ${groupLabel}`, { canUndo: true });
     },
-    [computeEffectiveVisibility, extras.toastGroupHidden, extras.toastGroupShown, pushHistory, pushSharedControl, showToast]
+    [applyPartVisibilityPatch, extras.toastGroupHidden, extras.toastGroupShown, pushHistory, showToast]
   );
 
   const handleToggleProp = useCallback(
     (propId: string) => {
       const prop = activePack.props.find((p) => p.id === propId);
       const label = prop ? resolvePropLabel(prop, locale) : propId;
-      const curVisible = !!effectivePartStatesRef.current[propId]?.visible;
-      const nextVisible = !curVisible;
+      const nextVisible = !effectivePartStatesRef.current[propId]?.visible;
       pushHistory(label);
-      const nextBase: PartStateMap = {
-        ...partStatesRef.current,
-        [propId]: { ...(partStatesRef.current[propId] ?? { visible: false, opacity: 1 }), visible: nextVisible },
-      };
-      const activePreset = resolveExpressionPreset(activeExpressionRef.current, activePackRef.current);
-      let nextOverrides = exprPartOverridesRef.current;
-      if (activePreset?.partVisibility && propId in activePreset.partVisibility) {
-        nextOverrides = { ...nextOverrides, [propId]: nextVisible };
-        exprPartOverridesRef.current = nextOverrides;
-        setExprPartOverrides(nextOverrides);
-      }
-      setPartStates(nextBase);
-      pushSharedControl({
-        basePartVisibility: extractBaseVisibility(nextBase),
-        exprPartOverrides: nextOverrides,
-        partVisibility: computeEffectiveVisibility(
-          nextBase,
-          activeExpressionRef.current,
-          activePackRef.current,
-          rigDefaultsRef.current,
-          nextOverrides
-        ),
-      });
+      applyPartVisibilityPatch({ [propId]: nextVisible }, false);
       showToast(
         `${nextVisible ? extras.toastPropEnabled : extras.toastPropDisabled}: ${prop ? `${prop.icon} ` : ''}${label}`,
         { canUndo: true }
       );
     },
-    [activePack.props, computeEffectiveVisibility, extras.toastPropDisabled, extras.toastPropEnabled, locale, pushHistory, pushSharedControl, showToast]
+    [activePack.props, applyPartVisibilityPatch, extras.toastPropDisabled, extras.toastPropEnabled, locale, pushHistory, showToast]
   );
 
   const handleToggleAllProps = useCallback(
     (visible: boolean) => {
       if (activePack.props.length === 0) return;
       pushHistory(extras.propsTitle);
-      const nextBase: PartStateMap = { ...partStatesRef.current };
-      const activePreset = resolveExpressionPreset(activeExpressionRef.current, activePackRef.current);
-      let nextOverrides = exprPartOverridesRef.current;
-      let overridesChanged = false;
-      for (const prop of activePack.props) {
-        nextBase[prop.id] = { ...(nextBase[prop.id] ?? { visible: false, opacity: 1 }), visible };
-        if (activePreset?.partVisibility && prop.id in activePreset.partVisibility) {
-          if (!overridesChanged) {
-            nextOverrides = { ...nextOverrides };
-            overridesChanged = true;
-          }
-          nextOverrides[prop.id] = visible;
-        }
-      }
-      if (overridesChanged) {
-        exprPartOverridesRef.current = nextOverrides;
-        setExprPartOverrides(nextOverrides);
-      }
-      setPartStates(nextBase);
-      pushSharedControl({
-        basePartVisibility: extractBaseVisibility(nextBase),
-        exprPartOverrides: nextOverrides,
-        partVisibility: computeEffectiveVisibility(
-          nextBase,
-          activeExpressionRef.current,
-          activePackRef.current,
-          rigDefaultsRef.current,
-          nextOverrides
-        ),
-      });
+      const entries: Record<string, boolean> = {};
+      for (const prop of activePack.props) entries[prop.id] = visible;
+      applyPartVisibilityPatch(entries, false);
       showToast(visible ? extras.toastPropsAllOn : extras.toastPropsAllOff, { canUndo: true });
     },
-    [activePack.props, computeEffectiveVisibility, extras.propsTitle, extras.toastPropsAllOff, extras.toastPropsAllOn, pushHistory, pushSharedControl, showToast]
+    [activePack.props, applyPartVisibilityPatch, extras.propsTitle, extras.toastPropsAllOff, extras.toastPropsAllOn, pushHistory, showToast]
   );
 
   /** One tap takes every outfit accessory off; tapping again once all are off puts them back. */
@@ -2827,29 +2798,17 @@ export function App() {
     if (outfitAccessoryIds.length === 0) return;
     const visible = countWornOutfitAccessories(outfitAccessoryIds, partStatesRef.current) === 0;
     pushHistory(extras.outfitAccessoriesTitle);
-    const nextBase: PartStateMap = { ...partStatesRef.current };
-    for (const id of outfitAccessoryIds) {
-      nextBase[id] = { ...(nextBase[id] ?? { visible: true, opacity: 1 }), visible };
-    }
-    setPartStates(nextBase);
-    pushSharedControl({
-      basePartVisibility: extractBaseVisibility(nextBase),
-      exprPartOverrides: exprPartOverridesRef.current,
-      partVisibility: computeEffectiveVisibility(
-        nextBase,
-        activeExpressionRef.current,
-        activePackRef.current
-      ),
-    });
+    const entries: Record<string, boolean> = {};
+    for (const id of outfitAccessoryIds) entries[id] = visible;
+    applyPartVisibilityPatch(entries, true);
     showToast(visible ? extras.toastOutfitAccessoriesOn : extras.toastOutfitAccessoriesOff, { canUndo: true });
   }, [
-    computeEffectiveVisibility,
+    applyPartVisibilityPatch,
     extras.outfitAccessoriesTitle,
     extras.toastOutfitAccessoriesOff,
     extras.toastOutfitAccessoriesOn,
     outfitAccessoryIds,
     pushHistory,
-    pushSharedControl,
     showToast,
   ]);
 
@@ -4131,6 +4090,17 @@ export function App() {
           }
 
           if (msg.type === 'studio:connection') {
+            const epochStep = resolveObsPrimaryEpochTransition({
+              prevEpoch: lastObsPrimaryEpochRef.current,
+              nextEpoch: msg.primaryEpoch,
+            });
+            if (epochStep.changed) {
+              lastObsPrimaryEpochRef.current = epochStep.nextEpoch;
+              obsRemoteFrameRef.current = null;
+              obsLastFrameAtRef.current = 0;
+              obsPhysicsResetSeqRef.current += 1;
+              obsMirrorEpochRef.current += 1;
+            }
             obsStudioConnectedRef.current = msg.connected;
             setObsStudioConnected(msg.connected);
             setObsBridgeChecked(true);
@@ -4141,7 +4111,17 @@ export function App() {
               clearCamera();
             }
           } else if (msg.type === 'state:sync') {
-            if (msg.state.characterId !== targetCharacterIdRef.current) {
+            const epochStep = resolveObsPrimaryEpochTransition({
+              prevEpoch: lastObsPrimaryEpochRef.current,
+              nextEpoch: msg.primaryEpoch,
+            });
+            if (epochStep.changed) {
+              lastObsPrimaryEpochRef.current = epochStep.nextEpoch;
+              obsRemoteFrameRef.current = null;
+              obsLastFrameAtRef.current = 0;
+              obsPhysicsResetSeqRef.current += 1;
+              obsMirrorEpochRef.current += 1;
+            } else if (msg.state.characterId !== targetCharacterIdRef.current) {
               obsRemoteFrameRef.current = null;
               obsLastFrameAtRef.current = 0;
             }
@@ -4174,6 +4154,7 @@ export function App() {
             obsStudioConnectedRef.current = false;
             obsRemoteFrameRef.current = null;
             obsLastFrameAtRef.current = 0;
+            lastObsPrimaryEpochRef.current = null;
             setObsStudioConnected(false);
             setObsBridgeChecked(true);
           }
@@ -4306,36 +4287,7 @@ export function App() {
         handleSelectExpressionRef.current(preset.id);
       },
       onProps: (propsPatch) => {
-        const nextBase: PartStateMap = { ...partStatesRef.current };
-        const activePreset = resolveExpressionPreset(activeExpressionRef.current, activePackRef.current);
-        let nextOverrides = exprPartOverridesRef.current;
-        let overridesChanged = false;
-        for (const [partId, visible] of Object.entries(propsPatch)) {
-          nextBase[partId] = { ...(nextBase[partId] ?? { visible: false, opacity: 1 }), visible };
-          if (activePreset?.partVisibility && partId in activePreset.partVisibility) {
-            if (!overridesChanged) {
-              nextOverrides = { ...nextOverrides };
-              overridesChanged = true;
-            }
-            nextOverrides[partId] = visible;
-          }
-        }
-        if (overridesChanged) {
-          exprPartOverridesRef.current = nextOverrides;
-          setExprPartOverrides(nextOverrides);
-        }
-        setPartStates(nextBase);
-        pushSharedControl({
-          basePartVisibility: extractBaseVisibility(nextBase),
-          exprPartOverrides: nextOverrides,
-          partVisibility: computeEffectiveVisibility(
-            nextBase,
-            activeExpressionRef.current,
-            activePackRef.current,
-            rigDefaultsRef.current,
-            nextOverrides
-          ),
-        });
+        applyPartVisibilityPatch(propsPatch, false);
       },
       onCharacter: (charId) => {
         const matched = findCharacterPack(charId);
@@ -5213,16 +5165,42 @@ export function App() {
   const desktopChromeOff = chromeHidden || (holoCardOpen && holoCardSettings.immersive);
   const mobileChromeOff = chromeHidden || mobileFeedback;
   const canGiveFeedback = !miniStageOpen && !petStatus.open && !holoCardOpen;
-  const quickActions = (
-    <StudioQuickActions
-      onSource={() => setSourceOpen(true)}
-      onSearch={handleOpenCommandPalette}
-      onOpenGroup={handleOpenGroup}
-      onFeedback={canGiveFeedback ? (regionFeedbackOpen ? closeRegionFeedback : openFeedback) : undefined}
-      feedbackLabel={REGION_FEEDBACK_COPY[locale].button}
-      feedbackOpen={regionFeedbackOpen}
-      feedbackCount={regionFeedbackCount}
-    />
+  const handleSourceOpen = useCallback(() => setSourceOpen(true), []);
+  const handleTogglePetClick = useCallback(() => {
+    void handleTogglePet();
+  }, [handleTogglePet]);
+  const handleToggleMiniStageClick = useCallback(() => {
+    void handleToggleMiniStage();
+  }, [handleToggleMiniStage]);
+  const handleFeedbackAction = useMemo(
+    () => (canGiveFeedback ? (regionFeedbackOpen ? closeRegionFeedback : openFeedback) : undefined),
+    [canGiveFeedback, closeRegionFeedback, openFeedback, regionFeedbackOpen]
+  );
+  const quickActions = useMemo(
+    () => (
+      <StudioQuickActions
+        onSource={handleSourceOpen}
+        onSearch={handleOpenCommandPalette}
+        onOpenGroup={handleOpenGroup}
+        onFeedback={handleFeedbackAction}
+        feedbackLabel={REGION_FEEDBACK_BUTTON_LABEL[locale]}
+        feedbackOpen={regionFeedbackOpen}
+        feedbackCount={regionFeedbackCount}
+      />
+    ),
+    [
+      handleFeedbackAction,
+      handleOpenCommandPalette,
+      handleOpenGroup,
+      handleSourceOpen,
+      locale,
+      regionFeedbackCount,
+      regionFeedbackOpen,
+    ]
+  );
+  const runningSandboxKeys = useMemo(
+    () => new Set(activeSandboxPlugins.map((i) => i.plugin.key)),
+    [activeSandboxPlugins]
   );
   return (
     <div
@@ -5281,11 +5259,11 @@ export function App() {
             petBridgeAvailable={petStatus.available}
             petOpen={petStatus.open}
             petBusy={petBusy}
-            onTogglePet={() => void handleTogglePet()}
+            onTogglePet={handleTogglePetClick}
             miniStageAvailable={miniStageAvailable}
             miniStageOpen={miniStageOpen}
             miniStageBusy={miniStageBusy}
-            onToggleMiniStage={() => void handleToggleMiniStage()}
+            onToggleMiniStage={handleToggleMiniStageClick}
           />
 
           {!holoCardOpen && (
@@ -5641,20 +5619,22 @@ export function App() {
           </div>
         )}
 
-        {!isObsMode && !petStatus.open && (
-          <RegionFeedback
-            active={regionFeedbackOpen && !chromeHidden}
-            onClose={closeRegionFeedback}
-            canvasRef={canvasRef}
-            manifest={manifest}
-            view={mobileFeedbackView ?? mainActorView}
-            mobile={isMobile}
-            getParams={() => liveParamsRef.current}
-            characterName={activeCopy.name}
-            locale={locale}
-            onToast={showToast}
-            onCountChange={setRegionFeedbackCount}
-          />
+        {!isObsMode && !petStatus.open && (regionFeedbackOpen || regionFeedbackCount > 0) && (
+          <Suspense fallback={null}>
+            <LazyRegionFeedback
+              active={regionFeedbackOpen && !chromeHidden}
+              onClose={closeRegionFeedback}
+              canvasRef={canvasRef}
+              manifest={manifest}
+              view={mobileFeedbackView ?? mainActorView}
+              mobile={isMobile}
+              getParams={() => liveParamsRef.current}
+              characterName={activeCopy.name}
+              locale={locale}
+              onToast={showToast}
+              onCountChange={setRegionFeedbackCount}
+            />
+          </Suspense>
         )}
 
         {petStatus.open && !isObsMode && (
@@ -5980,168 +5960,178 @@ export function App() {
         )}
       </main>
 
-      {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && (
-        <StageCastPanel
-          open={castPanelOpen}
-          onClose={handleCloseCastPanel}
-          cast={stageCast}
-          mainCharacterId={activePack.id}
-          onChangeCast={handleChangeCast}
-          failures={guestFailures}
-          onRetry={handleRetryGuest}
-          onFit={handleResetView}
-          isMobile={isMobile}
-        />
+      {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && castPanelOpen && (
+        <Suspense fallback={null}>
+          <LazyStageCastPanel
+            open={castPanelOpen}
+            onClose={handleCloseCastPanel}
+            cast={stageCast}
+            mainCharacterId={activePack.id}
+            onChangeCast={handleChangeCast}
+            failures={guestFailures}
+            onRetry={handleRetryGuest}
+            onFit={handleResetView}
+            isMobile={isMobile}
+          />
+        </Suspense>
       )}
 
-      {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && (
-        <ExtensionHubPanel
-          open={accessoryPanelOpen}
-          onClose={handleCloseAccessoryPanel}
-          isMobile={isMobile}
-          packages={loadedPackages}
-          loadingRepo={loadingPackage}
-          repoError={packageError}
-          onLoadRepo={async (spec) => {
-            await loadGitHubPackageRepo(spec, { autoWear: false, autoSelectCharacter: false, fromPanel: true });
-          }}
-          onUnloadRepo={handleUnloadPackageRepo}
-          localCharacterPacks={localCharacterPacks}
-          onImportLocalCharacterZip={handleImportLocalCharacterZip}
-          onImportLocalCharacterFolder={handleImportLocalCharacterFolder}
-          onOpenLayerAssembler={() => setAssemblerOpen(true)}
-          onUnloadLocalCharacterPack={handleUnloadLocalCharacterPack}
-          activeCharacterId={activePack.id}
-          onSelectCharacter={handleSelectCharacter}
-          onAddCharacterToStage={(id) => {
-            if (!findCharacterPack(id)) return;
-            if (stageCast.guests.length >= MAX_GUESTS) {
-              showToast(stageCopy.castFull.replace('{n}', String(MAX_GUESTS + 1)));
-              return;
-            }
-            pendingCastRef.current = null;
-            setStageCast((prev) => addGuest(prev, id));
-            setAccessoryPanelOpen(false);
-            setCastPanelOpen(true);
-          }}
-          worn={wornAccessories}
-          onChangeWorn={setWornAccessories}
-          activeMotionKey={activeMotionKey}
-          onPlayMotion={(motion: DeclarativeMotionPreset) => {
-            activePluginMotionRef.current = {
-              key: motion.key,
-              keyframes: motion.keyframes,
-              durationSec: motion.durationSec,
-              loop: motion.loop,
-              elapsed: 0,
-            };
-            setActiveMotionKey(motion.key);
-          }}
-          onStopMotion={() => {
-            activePluginMotionRef.current = null;
-            setActiveMotionKey(null);
-          }}
-          onTriggerDeclarativeExpression={(expr: DeclarativeExpressionPreset) => {
-            pushHistory(t.expressions);
-            targetExprRef.current = { ...expr.params };
-            setActiveExpressionId(expr.id);
-            setActiveVowelId(null);
-          }}
-          activeThemeKey={visibleStageTheme?.key ?? null}
-          onApplyStageTheme={(theme) => {
-            pendingStageTheme.current = null;
-            handleRestoreBackground();
-            setActiveStageTheme(theme);
-          }}
-          runningSandboxKeys={new Set(activeSandboxPlugins.map((i) => i.plugin.key))}
-          onRequestRunSandbox={(plugin) => {
-            pendingConsentPluginRef.current = plugin;
-            setPendingConsentPlugin(plugin);
-          }}
-          onStopSandbox={(pluginKey) => {
-            sandboxParamOverridesRef.current.delete(pluginKey);
-            clearPluginTimeline(pluginKey);
-            setActiveSandboxPlugins((prev) => prev.filter((i) => i.plugin.key !== pluginKey));
-          }}
-          onNotify={showToast}
-        />
-      )}
-
-      <PluginConsentModal
-        plugin={pendingConsentPlugin}
-        onCancel={() => {
-          pendingConsentPluginRef.current = null;
-          setPendingConsentPlugin(null);
-        }}
-        onApprove={async (plugin, signal) => {
-          const sourceCode = await fetchSandboxPluginSource(plugin, (url, init) => fetch(url, { ...init, signal }));
-          signal.throwIfAborted();
-          if (pendingConsentPluginRef.current !== plugin) return;
-          if (!loadedPackagesRef.current.some((pkg) => pkg.plugins.includes(plugin))) {
-            pendingConsentPluginRef.current = null;
-            setPendingConsentPlugin(null);
-            return;
-          }
-          setActiveSandboxPlugins((prev) => [
-            ...prev.filter((i) => i.plugin.key !== plugin.key),
-            { plugin, sourceCode },
-          ]);
-          pendingConsentPluginRef.current = null;
-          setPendingConsentPlugin(null);
-        }}
-      />
-
-      {!isObsMode && !petStatus.open && !holoCardOpen && (
-        <PluginWidgetDock
-          instances={activeSandboxPlugins}
-          themeMode={theme}
-          isMobile={isMobile}
-          handlers={{
-            getParams: () => ({ ...liveParamsRef.current }),
-            setParams: (pluginKey, patch) => {
-              const prev = sandboxParamOverridesRef.current.get(pluginKey) ?? {};
-              sandboxParamOverridesRef.current.set(pluginKey, { ...prev, ...patch });
-            },
-            clearParams: (pluginKey) => {
-              sandboxParamOverridesRef.current.delete(pluginKey);
-            },
-            triggerExpression: (exprId) => {
-              const builtInOrPack = resolveExpressionPreset(exprId, activePackRef.current);
-              if (builtInOrPack) {
-                handleSelectExpression(builtInOrPack.id);
-                return true;
+      {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && accessoryPanelOpen && (
+        <Suspense fallback={null}>
+          <LazyExtensionHubPanel
+            open={accessoryPanelOpen}
+            onClose={handleCloseAccessoryPanel}
+            isMobile={isMobile}
+            packages={loadedPackages}
+            loadingRepo={loadingPackage}
+            repoError={packageError}
+            onLoadRepo={async (spec) => {
+              await loadGitHubPackageRepo(spec, { autoWear: false, autoSelectCharacter: false, fromPanel: true });
+            }}
+            onUnloadRepo={handleUnloadPackageRepo}
+            localCharacterPacks={localCharacterPacks}
+            onImportLocalCharacterZip={handleImportLocalCharacterZip}
+            onImportLocalCharacterFolder={handleImportLocalCharacterFolder}
+            onOpenLayerAssembler={() => setAssemblerOpen(true)}
+            onUnloadLocalCharacterPack={handleUnloadLocalCharacterPack}
+            activeCharacterId={activePack.id}
+            onSelectCharacter={handleSelectCharacter}
+            onAddCharacterToStage={(id) => {
+              if (!findCharacterPack(id)) return;
+              if (stageCast.guests.length >= MAX_GUESTS) {
+                showToast(stageCopy.castFull.replace('{n}', String(MAX_GUESTS + 1)));
+                return;
               }
-              for (const pkg of loadedPackages) {
-                for (const pl of pkg.plugins) {
-                  if (pl.kind !== 'declarative') continue;
-                  const found = pl.expressions.find((e) => e.id === exprId);
-                  if (found) {
-                    targetExprRef.current = { ...found.params };
-                    setActiveExpressionId(found.id);
-                    return true;
-                  }
-                }
-              }
-              return false;
-            },
-            playTimeline: (pluginKey, keyframes, loop) => {
+              pendingCastRef.current = null;
+              setStageCast((prev) => addGuest(prev, id));
+              setAccessoryPanelOpen(false);
+              setCastPanelOpen(true);
+            }}
+            worn={wornAccessories}
+            onChangeWorn={setWornAccessories}
+            activeMotionKey={activeMotionKey}
+            onPlayMotion={(motion: DeclarativeMotionPreset) => {
               activePluginMotionRef.current = {
-                key: `${pluginKey}:rpc`,
-                keyframes,
-                durationSec: Math.max(0.2, getKeyframesDurationSec(keyframes)),
-                loop,
+                key: motion.key,
+                keyframes: motion.keyframes,
+                durationSec: motion.durationSec,
+                loop: motion.loop,
                 elapsed: 0,
               };
-              setActiveMotionKey(`${pluginKey}:rpc`);
-            },
-          }}
-          onClearTimeline={clearPluginTimeline}
-          onStopPlugin={(pluginKey) => {
-            sandboxParamOverridesRef.current.delete(pluginKey);
-            clearPluginTimeline(pluginKey);
-            setActiveSandboxPlugins((prev) => prev.filter((i) => i.plugin.key !== pluginKey));
-          }}
-        />
+              setActiveMotionKey(motion.key);
+            }}
+            onStopMotion={() => {
+              activePluginMotionRef.current = null;
+              setActiveMotionKey(null);
+            }}
+            onTriggerDeclarativeExpression={(expr: DeclarativeExpressionPreset) => {
+              pushHistory(t.expressions);
+              targetExprRef.current = { ...expr.params };
+              setActiveExpressionId(expr.id);
+              setActiveVowelId(null);
+            }}
+            activeThemeKey={visibleStageTheme?.key ?? null}
+            onApplyStageTheme={(theme) => {
+              pendingStageTheme.current = null;
+              handleRestoreBackground();
+              setActiveStageTheme(theme);
+            }}
+            runningSandboxKeys={runningSandboxKeys}
+            onRequestRunSandbox={(plugin) => {
+              pendingConsentPluginRef.current = plugin;
+              setPendingConsentPlugin(plugin);
+            }}
+            onStopSandbox={(pluginKey) => {
+              sandboxParamOverridesRef.current.delete(pluginKey);
+              clearPluginTimeline(pluginKey);
+              setActiveSandboxPlugins((prev) => prev.filter((i) => i.plugin.key !== pluginKey));
+            }}
+            onNotify={showToast}
+          />
+        </Suspense>
+      )}
+
+      {pendingConsentPlugin !== null && (
+        <Suspense fallback={null}>
+          <LazyPluginConsentModal
+            plugin={pendingConsentPlugin}
+            onCancel={() => {
+              pendingConsentPluginRef.current = null;
+              setPendingConsentPlugin(null);
+            }}
+            onApprove={async (plugin, signal) => {
+              const sourceCode = await fetchSandboxPluginSource(plugin, fetch, signal);
+              signal.throwIfAborted();
+              if (pendingConsentPluginRef.current !== plugin) return;
+              if (!loadedPackagesRef.current.some((pkg) => pkg.plugins.includes(plugin))) {
+                pendingConsentPluginRef.current = null;
+                setPendingConsentPlugin(null);
+                return;
+              }
+              setActiveSandboxPlugins((prev) => [
+                ...prev.filter((i) => i.plugin.key !== plugin.key),
+                { plugin, sourceCode },
+              ]);
+              pendingConsentPluginRef.current = null;
+              setPendingConsentPlugin(null);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {!isObsMode && !petStatus.open && !holoCardOpen && activeSandboxPlugins.length > 0 && (
+        <Suspense fallback={null}>
+          <LazyPluginWidgetDock
+            instances={activeSandboxPlugins}
+            themeMode={theme}
+            isMobile={isMobile}
+            handlers={{
+              getParams: () => ({ ...liveParamsRef.current }),
+              setParams: (pluginKey, patch) => {
+                const prev = sandboxParamOverridesRef.current.get(pluginKey) ?? {};
+                sandboxParamOverridesRef.current.set(pluginKey, { ...prev, ...patch });
+              },
+              clearParams: (pluginKey) => {
+                sandboxParamOverridesRef.current.delete(pluginKey);
+              },
+              triggerExpression: (exprId) => {
+                const builtInOrPack = resolveExpressionPreset(exprId, activePackRef.current);
+                if (builtInOrPack) {
+                  handleSelectExpression(builtInOrPack.id);
+                  return true;
+                }
+                for (const pkg of loadedPackages) {
+                  for (const pl of pkg.plugins) {
+                    if (pl.kind !== 'declarative') continue;
+                    const found = pl.expressions.find((e) => e.id === exprId);
+                    if (found) {
+                      targetExprRef.current = { ...found.params };
+                      setActiveExpressionId(found.id);
+                      return true;
+                    }
+                  }
+                }
+                return false;
+              },
+              playTimeline: (pluginKey, keyframes, loop) => {
+                activePluginMotionRef.current = {
+                  key: `${pluginKey}:rpc`,
+                  keyframes,
+                  durationSec: Math.max(0.2, getKeyframesDurationSec(keyframes)),
+                  loop,
+                  elapsed: 0,
+                };
+                setActiveMotionKey(`${pluginKey}:rpc`);
+              },
+            }}
+            onClearTimeline={clearPluginTimeline}
+            onStopPlugin={(pluginKey) => {
+              sandboxParamOverridesRef.current.delete(pluginKey);
+              clearPluginTimeline(pluginKey);
+              setActiveSandboxPlugins((prev) => prev.filter((i) => i.plugin.key !== pluginKey));
+            }}
+          />
+        </Suspense>
       )}
 
       <input
@@ -6192,71 +6182,88 @@ export function App() {
             !sarCardOpen &&
             musicChoice !== 'off' &&
             !(isMobile ? mobileChromeOff : desktopChromeOff) && (
-              <MusicPlayerBar
-                title={musicTitle}
-                trackKey={musicTrackKey}
-                playing={musicPlaying}
-                currentTime={musicTime}
-                duration={musicDuration}
-                beatGrooveEnabled={beatGrooveEnabled}
-                beatGrooveBpm={beatGrooveBpm}
-                beatGrooveSettings={beatGrooveSettings}
-                singingEnabled={singingEnabled}
-                singingSettings={singingSettings}
-                singingStatus={singingStatus}
-                faceTrackingActive={resolveFaceTrackingActive({
-                  trackingMode,
-                  mockTrackingActive,
-                  webcamRunning,
-                  iphoneReceiving: iphoneStatus.receiving,
-                })}
-                isMobile={isMobile}
-                inspectorOpen={inspectorOpen}
-                mobileSheetOpen={mobileSheet !== null}
-                onTogglePlay={handleToggleMusicPlay}
-                onSeek={handleSeekMusic}
-                onReplaceTrack={handlePickMusic}
-                onToggleBeatGroove={handleToggleBeatGroove}
-                onUpdateBeatGrooveSettings={handleUpdateBeatGrooveSettings}
-                onResetBeatGrooveSettings={handleResetBeatGrooveSettings}
-                onToggleSinging={handleToggleSinging}
-                onUpdateSingingSettings={handleUpdateSingingSettings}
-                onResetSingingSettings={handleResetSingingSettings}
-                onStop={handleStopMusic}
-              />
+              <Suspense fallback={null}>
+                <LazyMusicPlayerBar
+                  title={musicTitle}
+                  trackKey={musicTrackKey}
+                  playing={musicPlaying}
+                  currentTime={musicTime}
+                  duration={musicDuration}
+                  beatGrooveEnabled={beatGrooveEnabled}
+                  beatGrooveBpm={beatGrooveBpm}
+                  beatGrooveSettings={beatGrooveSettings}
+                  singingEnabled={singingEnabled}
+                  singingSettings={singingSettings}
+                  singingStatus={singingStatus}
+                  faceTrackingActive={resolveFaceTrackingActive({
+                    trackingMode,
+                    mockTrackingActive,
+                    webcamRunning,
+                    iphoneReceiving: iphoneStatus.receiving,
+                  })}
+                  isMobile={isMobile}
+                  inspectorOpen={inspectorOpen}
+                  mobileSheetOpen={mobileSheet !== null}
+                  onTogglePlay={handleToggleMusicPlay}
+                  onSeek={handleSeekMusic}
+                  onReplaceTrack={handlePickMusic}
+                  onToggleBeatGroove={handleToggleBeatGroove}
+                  onUpdateBeatGrooveSettings={handleUpdateBeatGrooveSettings}
+                  onResetBeatGrooveSettings={handleResetBeatGrooveSettings}
+                  onToggleSinging={handleToggleSinging}
+                  onUpdateSingingSettings={handleUpdateSingingSettings}
+                  onResetSingingSettings={handleResetSingingSettings}
+                  onStop={handleStopMusic}
+                />
+              </Suspense>
             )}
         </>
       )}
 
-      {groupOpen && !isObsMode && <QQGroupDialog onClose={() => setGroupOpen(false)} />}
-      {sourceOpen && !isObsMode && <SourceNotice onClose={() => setSourceOpen(false)} />}
-      {toolsOpen && !isObsMode && (
-        <StudioTools
-          mobile={isMobile} online={onlineLabel} theme={theme} render={renderOptions} stageThemeLabel={stageThemeLabel}
-          backdrop={md3Backdrop} music={musicChoice} customMusic={Boolean(customMusicUrl)}
-          castCount={stageCast.guests.length + 1} accessoryCount={wornAccessories.length}
-          onRender={handleChangeRenderOptions} onColor={handleSelectMd3Background}
-          onRestore={handleRestoreBackground} onUploadBackground={handlePickBackground}
-          onMusic={handleChangeMusic} onUploadMusic={handlePickMusic}
-          onCast={handleToggleCastPanel} onAccessories={handleToggleAccessoryPanel}
-          onShare={handleCopyShareUrl} onSnapshot={handleSnapshot}
-          onExport={handleExportLook} onImport={handleImportLook}
-          onTheme={handleToggleTheme} onHide={handleToggleChrome}
-          onTour={handleReplayTour}
-          onClose={() => setToolsOpen(false)}
-        />
+      {groupOpen && !isObsMode && (
+        <Suspense fallback={null}>
+          <LazyQQGroupDialog onClose={() => setGroupOpen(false)} />
+        </Suspense>
       )}
-      {manualShare && <ShareFallback {...manualShare} onClose={() => setManualShare(null)} />}
+      {sourceOpen && !isObsMode && (
+        <Suspense fallback={null}>
+          <LazySourceNotice onClose={() => setSourceOpen(false)} />
+        </Suspense>
+      )}
+      {toolsOpen && !isObsMode && (
+        <Suspense fallback={null}>
+          <LazyStudioTools
+            mobile={isMobile} online={onlineLabel} theme={theme} render={renderOptions} stageThemeLabel={stageThemeLabel}
+            backdrop={md3Backdrop} music={musicChoice} customMusic={Boolean(customMusicUrl)}
+            castCount={stageCast.guests.length + 1} accessoryCount={wornAccessories.length}
+            onRender={handleChangeRenderOptions} onColor={handleSelectMd3Background}
+            onRestore={handleRestoreBackground} onUploadBackground={handlePickBackground}
+            onMusic={handleChangeMusic} onUploadMusic={handlePickMusic}
+            onCast={handleToggleCastPanel} onAccessories={handleToggleAccessoryPanel}
+            onShare={handleCopyShareUrl} onSnapshot={handleSnapshot}
+            onExport={handleExportLook} onImport={handleImportLook}
+            onTheme={handleToggleTheme} onHide={handleToggleChrome}
+            onTour={handleReplayTour}
+            onClose={() => setToolsOpen(false)}
+          />
+        </Suspense>
+      )}
+      {manualShare && (
+        <Suspense fallback={null}>
+          <LazyShareFallback {...manualShare} onClose={() => setManualShare(null)} />
+        </Suspense>
+      )}
 
       {/* Command Palette (⌘K / Ctrl+K) */}
       {!isObsMode && commandPaletteOpen && (
-        <CommandPalette
-          onOpenGroup={handleOpenGroup}
-          capabilities={capabilities}
-          onOpenEditor={handleOpenEditor}
-          onClose={handleCloseCommandPalette}
-          feedbackLabel={REGION_FEEDBACK_COPY[locale].button}
-          onFeedback={canGiveFeedback ? openFeedback : undefined}
+        <Suspense fallback={null}>
+          <LazyCommandPalette
+            onOpenGroup={handleOpenGroup}
+            capabilities={capabilities}
+            onOpenEditor={handleOpenEditor}
+            onClose={handleCloseCommandPalette}
+            feedbackLabel={REGION_FEEDBACK_BUTTON_LABEL[locale]}
+            onFeedback={canGiveFeedback ? openFeedback : undefined}
           activeExpressionId={activeExpressionId}
           onSelectExpression={handleSelectExpression}
           extraExpressions={activePack.expressions}
@@ -6316,6 +6323,7 @@ export function App() {
           onReplayTour={handleReplayTour}
           onToggleChrome={handleToggleChrome}
         />
+        </Suspense>
       )}
 
       {!isObsMode && chromeHidden && (
@@ -6349,7 +6357,9 @@ export function App() {
         />
       )}
       {!isObsMode && tourOpen && (
-        <StudioTour open={tourOpen} isMobile={isMobile} onClose={handleCloseTour} />
+        <Suspense fallback={null}>
+          <LazyStudioTour open={tourOpen} isMobile={isMobile} onClose={handleCloseTour} />
+        </Suspense>
       )}
 
       {!isObsMode && !isInitialLoading && !loadError && !chromeHidden &&
@@ -6392,24 +6402,26 @@ export function App() {
       {pipWindow &&
         !pipWindow.closed &&
         createPortal(
-          <MiniStagePipView
-            pipWindow={pipWindow}
-            manifest={manifest}
-            renderConfig={activePack.render}
-            partStates={effectivePartStates}
-            showMeshWireframe={renderOptions.showMeshWireframe}
-            head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
-            customBackground={miniStageCustomBackground}
-            webcamActive={webcamActive || cameraStarting}
-            cameraStarting={cameraStarting}
-            faceDetected={webcamActive && telemetry.faceDetected}
-            renderHookRef={miniStageRenderRef}
-            pipVideoRef={pipVideoRef}
-            onToggleCamera={handleToggleCamera}
-            onCalibrate={handleCalibrate}
-            onRecall={handleRecallMiniStage}
-            onPointerLookAt={handleMiniStageLookAt}
-          />,
+          <Suspense fallback={null}>
+            <LazyMiniStagePipView
+              pipWindow={pipWindow}
+              manifest={manifest}
+              renderConfig={activePack.render}
+              partStates={effectivePartStates}
+              showMeshWireframe={renderOptions.showMeshWireframe}
+              head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
+              customBackground={miniStageCustomBackground}
+              webcamActive={webcamActive || cameraStarting}
+              cameraStarting={cameraStarting}
+              faceDetected={webcamActive && telemetry.faceDetected}
+              renderHookRef={miniStageRenderRef}
+              pipVideoRef={pipVideoRef}
+              onToggleCamera={handleToggleCamera}
+              onCalibrate={handleCalibrate}
+              onRecall={handleRecallMiniStage}
+              onPointerLookAt={handleMiniStageLookAt}
+            />
+          </Suspense>,
           pipWindow.document.body
         )}
     </div>
