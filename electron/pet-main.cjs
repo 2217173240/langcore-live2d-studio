@@ -83,6 +83,27 @@ const ALLOWED_ORIGIN = getArgValue('--origin=', 'http://127.0.0.1:5179');
 const INITIAL_CHARACTER = getArgValue('--character=', 'langcore');
 const CAPTURE_PROTECTION_SUPPORTED =
   process.platform === 'win32' || process.platform === 'darwin';
+const MAX_RENDERER_RELOADS = 4;
+const RELOAD_BACKOFF_BASE_MS = 1000;
+const RELOAD_BACKOFF_MAX_MS = 15000;
+const loggedWarnings = new Set();
+let captureProtectionDisabled = false;
+
+function warnLog(message) {
+  if (typeof process !== 'undefined' && process.stderr && typeof process.stderr.write === 'function') {
+    process.stderr.write(message);
+  }
+}
+
+function warnOnce(key, message) {
+  if (loggedWarnings.has(key)) return;
+  loggedWarnings.add(key);
+  warnLog(message);
+}
+
+function isCaptureProtectionAvailable() {
+  return CAPTURE_PROTECTION_SUPPORTED && !captureProtectionDisabled;
+}
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
@@ -104,6 +125,9 @@ let cursorTimer = null;
 let playbackTimer = null;
 let gestureTimer = null;
 let saveBoundsTimer = null;
+let reloadTimer = null;
+let reloadAttempts = 0;
+let mainFrameLoadFailed = false;
 let isQuitting = false;
 let currentPassthrough = true;
 let currentForward = true;
@@ -241,20 +265,94 @@ function stepResizeNow() {
   applyWindowShape(win, next);
 }
 
+function clearReloadTimer() {
+  if (reloadTimer) {
+    clearTimeout(reloadTimer);
+    reloadTimer = null;
+  }
+}
+
+function reloadPetWindow(manual = false) {
+  if (isQuitting || !win || win.isDestroyed()) return;
+  clearReloadTimer();
+  mainFrameLoadFailed = false;
+  if (manual) {
+    reloadAttempts = 0;
+  }
+  try {
+    const res = win.loadURL(TARGET_URL);
+    if (res && typeof res.catch === 'function') {
+      res.catch((err) => {
+        warnLog(`[pet-main] loadURL failed: ${err && err.message ? err.message : String(err)}\n`);
+      });
+    }
+  } catch (err) {
+    warnLog(`[pet-main] loadURL failed: ${err && err.message ? err.message : String(err)}\n`);
+  }
+}
+
+function scheduleRendererRecovery(reason) {
+  if (isQuitting || !win || win.isDestroyed() || reloadTimer) return;
+  if (reloadAttempts >= MAX_RENDERER_RELOADS) {
+    warnOnce(
+      'reload-exhausted',
+      `[pet-main] renderer recovery halted after ${MAX_RENDERER_RELOADS} attempts (${reason})\n`
+    );
+    return;
+  }
+  const delay = Math.min(RELOAD_BACKOFF_BASE_MS * (2 ** reloadAttempts), RELOAD_BACKOFF_MAX_MS);
+  reloadAttempts += 1;
+  warnLog(
+    `[pet-main] scheduling renderer reload ${reloadAttempts}/${MAX_RENDERER_RELOADS} in ${delay}ms (${reason})\n`
+  );
+  reloadTimer = setTimeout(() => {
+    reloadTimer = null;
+    reloadPetWindow(false);
+  }, delay);
+}
+
+function safeSetIgnoreMouseEvents(targetWin, passthrough, forward) {
+  if (!targetWin || targetWin.isDestroyed()) return false;
+  try {
+    if (passthrough) {
+      if (forward) {
+        targetWin.setIgnoreMouseEvents(true, { forward: true });
+      } else {
+        targetWin.setIgnoreMouseEvents(true);
+      }
+    } else {
+      targetWin.setIgnoreMouseEvents(false);
+    }
+    return true;
+  } catch (err) {
+    warnOnce(
+      'ignore-mouse-events',
+      `[pet-main] setIgnoreMouseEvents unavailable: ${err && err.message ? err.message : String(err)}\n`
+    );
+    return false;
+  }
+}
+
+function safeSetAlwaysOnTop(targetWin, flag, level) {
+  if (!targetWin || targetWin.isDestroyed()) return false;
+  try {
+    targetWin.setAlwaysOnTop(flag, level);
+    return true;
+  } catch (err) {
+    warnOnce(
+      'always-on-top',
+      `[pet-main] setAlwaysOnTop unavailable: ${err && err.message ? err.message : String(err)}\n`
+    );
+    return false;
+  }
+}
+
 function setWindowIgnoreMouseEvents(passthrough, forward) {
   if (isQuitting || !win || win.isDestroyed()) return;
   if (passthrough === currentPassthrough && forward === currentForward) return;
   currentPassthrough = passthrough;
   currentForward = forward;
-  if (passthrough) {
-    if (forward) {
-      win.setIgnoreMouseEvents(true, { forward: true });
-    } else {
-      win.setIgnoreMouseEvents(true);
-    }
-  } else {
-    win.setIgnoreMouseEvents(false);
-  }
+  safeSetIgnoreMouseEvents(win, passthrough, forward);
 }
 
 function applyPassthrough(passthrough, rendererCtrlArmed = false) {
@@ -282,32 +380,41 @@ function setClickThroughLocked(locked) {
     const forward = next ? lockedForwardFallback : true;
     currentPassthrough = true;
     currentForward = forward;
-    if (forward) {
-      win.setIgnoreMouseEvents(true, { forward: true });
-    } else {
-      win.setIgnoreMouseEvents(true);
-    }
+    safeSetIgnoreMouseEvents(win, true, forward);
   }
   rebuildTrayMenu();
   sendMainAction({ type: 'lock-changed', locked: next });
 }
 
 function applyContentProtection(targetWin, enabled) {
-  if (!CAPTURE_PROTECTION_SUPPORTED || !targetWin || targetWin.isDestroyed()) return;
-  targetWin.setContentProtection(Boolean(enabled));
+  if (!isCaptureProtectionAvailable() || !targetWin || targetWin.isDestroyed()) return false;
+  try {
+    targetWin.setContentProtection(Boolean(enabled));
+    return true;
+  } catch (err) {
+    captureProtectionDisabled = true;
+    trayState.captureProtected = false;
+    warnOnce(
+      'content-protection',
+      `[pet-main] setContentProtection unavailable: ${err && err.message ? err.message : String(err)}\n`
+    );
+    return false;
+  }
 }
 
 function setCaptureProtected(protectedState) {
   if (isQuitting) return;
-  if (!CAPTURE_PROTECTION_SUPPORTED) {
+  if (!isCaptureProtectionAvailable()) {
     trayState.captureProtected = false;
+    rebuildTrayMenu();
+    sendMainAction({ type: 'capture-protection-changed', captureProtected: false });
     return;
   }
   const next = Boolean(protectedState);
-  trayState.captureProtected = next;
-  applyContentProtection(win, next);
+  const applied = applyContentProtection(win, next);
+  trayState.captureProtected = applied && next;
   rebuildTrayMenu();
-  sendMainAction({ type: 'capture-protection-changed', captureProtected: next });
+  sendMainAction({ type: 'capture-protection-changed', captureProtected: trayState.captureProtected });
 }
 
 function resetLockedInputOnHide() {
@@ -328,7 +435,7 @@ function setWindowVisible(visible) {
     applyWindowShape(win);
     applyContentProtection(win, trayState.captureProtected);
     win.showInactive();
-    win.setAlwaysOnTop(true, 'screen-saver');
+    safeSetAlwaysOnTop(win, true, 'screen-saver');
     applyWin32FramelessFix(win, false);
     if (trayState.captureProtected) {
       applyContentProtection(win, true);
@@ -412,11 +519,16 @@ function gracefulQuit() {
   }
   stopGestureLoop(false);
   stopCursorPolling();
+  clearReloadTimer();
   flushSaveBoundsNow();
   sendMainAction({ type: 'before-quit' });
   setTimeout(() => {
     if (tray) {
-      tray.destroy();
+      try {
+        tray.destroy();
+      } catch {
+        // ignore tray cleanup failures
+      }
       tray = null;
     }
     if (win && !win.isDestroyed()) {
@@ -480,7 +592,7 @@ function buildPetContextMenu() {
       checked: Boolean(trayState.clickThroughLocked),
       click: () => setClickThroughLocked(!trayState.clickThroughLocked),
     },
-    ...(CAPTURE_PROTECTION_SUPPORTED
+    ...(isCaptureProtectionAvailable()
       ? [
           {
             label: '录屏/共享时隐藏桌宠',
@@ -494,6 +606,10 @@ function buildPetContextMenu() {
       label: '重置位置与大小',
       click: () => resetWindowBounds(),
     },
+    {
+      label: '重载桌宠',
+      click: () => reloadPetWindow(true),
+    },
     { type: 'separator' },
     {
       label: '召回并关闭桌宠',
@@ -504,21 +620,45 @@ function buildPetContextMenu() {
 
 function rebuildTrayMenu() {
   if (!tray) return;
-  tray.setContextMenu(buildPetContextMenu());
+  try {
+    tray.setContextMenu(buildPetContextMenu());
+  } catch (err) {
+    warnOnce(
+      'tray-menu',
+      `[pet-main] tray context menu update failed: ${err && err.message ? err.message : String(err)}\n`
+    );
+  }
 }
 
 function setupTray() {
   const iconPath = path.join(__dirname, 'tray-icon.png');
-  let icon = nativeImage.createFromPath(fs.existsSync(iconPath) ? iconPath : path.join(__dirname, '../public/model/avatar.png'));
-  if (icon.isEmpty()) {
-    icon = nativeImage.createEmpty();
+  try {
+    let icon = nativeImage.createFromPath(
+      fs.existsSync(iconPath) ? iconPath : path.join(__dirname, '../public/model/avatar.png')
+    );
+    if (icon.isEmpty()) {
+      icon = nativeImage.createEmpty();
+    }
+    tray = new Tray(icon);
+    tray.setToolTip('Live2D Desktop Pet');
+    tray.on('click', () => {
+      setWindowVisible(!trayState.visible);
+    });
+    rebuildTrayMenu();
+  } catch (err) {
+    if (tray) {
+      try {
+        tray.destroy();
+      } catch {
+        // ignore tray cleanup failures
+      }
+      tray = null;
+    }
+    warnOnce(
+      'tray-init',
+      `[pet-main] tray unavailable, continuing without tray icon: ${err && err.message ? err.message : String(err)}\n`
+    );
   }
-  tray = new Tray(icon);
-  tray.setToolTip('Live2D Desktop Pet');
-  tray.on('click', () => {
-    setWindowVisible(!trayState.visible);
-  });
-  rebuildTrayMenu();
 }
 
 function isAllowedLocalOrigin(urlString) {
@@ -662,7 +802,7 @@ function setupIpc() {
       visible: trayState.visible,
       clickThroughLocked: trayState.clickThroughLocked,
       captureProtected: trayState.captureProtected,
-      captureProtectionSupported: CAPTURE_PROTECTION_SUPPORTED,
+      captureProtectionSupported: isCaptureProtectionAvailable(),
     };
   });
 
@@ -762,8 +902,8 @@ function createPetWindow() {
 
   applyWin32FramelessFix(win, true);
   applyWindowShape(win, initialBounds);
-  win.setAlwaysOnTop(true, 'screen-saver');
-  win.setIgnoreMouseEvents(true, { forward: true });
+  safeSetAlwaysOnTop(win, true, 'screen-saver');
+  safeSetIgnoreMouseEvents(win, true, true);
   currentPassthrough = true;
   currentForward = true;
 
@@ -778,7 +918,7 @@ function createPetWindow() {
     applyWindowShape(win);
     applyContentProtection(win, trayState.captureProtected);
     win.showInactive();
-    win.setAlwaysOnTop(true, 'screen-saver');
+    safeSetAlwaysOnTop(win, true, 'screen-saver');
     applyWin32FramelessFix(win, false);
     if (trayState.captureProtected) {
       applyContentProtection(win, true);
@@ -792,12 +932,32 @@ function createPetWindow() {
       event.preventDefault();
     }
   });
-  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
-    process.stderr.write(`[pet-main] did-fail-load ${errorCode} ${errorDescription} (${validatedURL})\n`);
+  win.webContents.on('did-start-loading', () => {
+    mainFrameLoadFailed = false;
+  });
+  win.webContents.on('did-finish-load', () => {
+    const currentUrl =
+      typeof win?.webContents?.getURL === 'function' ? String(win.webContents.getURL() || '') : '';
+    if (mainFrameLoadFailed || currentUrl.startsWith('chrome-error:')) {
+      return;
+    }
+    reloadAttempts = 0;
+    clearReloadTimer();
+  });
+  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    warnLog(`[pet-main] did-fail-load ${errorCode} ${errorDescription} (${validatedURL})\n`);
+    if (isMainFrame !== false && errorCode !== -3) {
+      mainFrameLoadFailed = true;
+      scheduleRendererRecovery(`did-fail-load ${errorCode}`);
+    }
   });
   win.webContents.on('render-process-gone', (_event, details) => {
     stopGestureLoop(false);
-    process.stderr.write(`[pet-main] render-process-gone: ${details.reason}\n`);
+    const reason = details && details.reason ? details.reason : 'unknown';
+    warnLog(`[pet-main] render-process-gone: ${reason}\n`);
+    if (reason !== 'clean-exit') {
+      scheduleRendererRecovery(`render-process-gone: ${reason}`);
+    }
   });
 
   // A native app hide can leave document.hidden false on macOS. Keep the
@@ -822,6 +982,8 @@ function createPetWindow() {
   win.on('close', () => flushSaveBoundsNow());
   win.on('closed', () => {
     clearSaveBoundsTimer();
+    clearReloadTimer();
+    mainFrameLoadFailed = false;
     clearTimeout(playbackTimer);
     playbackTimer = null;
     stopGestureLoop(false);
@@ -829,7 +991,7 @@ function createPetWindow() {
     win = null;
   });
 
-  void win.loadURL(TARGET_URL);
+  reloadPetWindow(true);
 }
 
 app.on('second-instance', () => {
@@ -838,28 +1000,43 @@ app.on('second-instance', () => {
   }
 });
 
-app.whenReady().then(() => {
+const readyChain = app.whenReady().then(() => {
   setupMediaPermissions();
   setupIpc();
   setupTray();
   createPetWindow();
   setupParentIpcBridge();
 });
+if (readyChain && typeof readyChain.catch === 'function') {
+  readyChain.catch((err) => {
+    warnLog(`[pet-main] startup failed: ${err && err.message ? err.message : String(err)}\n`);
+    app.quit();
+  });
+}
 
 app.on('before-quit', () => {
+  clearReloadTimer();
   stopGestureLoop(false);
   stopCursorPolling();
   flushSaveBoundsNow();
   platformInput?.dispose();
   if (tray) {
-    tray.destroy();
+    try {
+      tray.destroy();
+    } catch {
+      // ignore tray cleanup failures
+    }
     tray = null;
   }
 });
 
 app.on('window-all-closed', () => {
   if (tray) {
-    tray.destroy();
+    try {
+      tray.destroy();
+    } catch {
+      // ignore tray cleanup failures
+    }
     tray = null;
   }
   app.quit();

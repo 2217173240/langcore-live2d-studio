@@ -27,10 +27,50 @@ const DEFAULT_VOICE = 'Aoede';
 const DEFAULT_WS_BASE =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 export const BRIDGE_TIMEOUT_MS = 15_000;
+export const BRIDGE_REFRESH_TIMEOUT_MS = 1_500;
 export const DEFAULT_MAX_PCM_BYTES = 16 * 1024 * 1024;
 export const DEFAULT_MAX_TRANSCRIPT_CHARS = 32_768;
 export const DEFAULT_TURN_IDLE_TIMEOUT_MS = 30_000;
 export const DEFAULT_TURN_MAX_TIMEOUT_MS = 120_000;
+export const DEFAULT_BRIDGE_CAPABILITIES = Object.freeze({
+  role: 'studio',
+  characterId: 'avatar',
+  expressions: Object.freeze(['default', 'happy', 'surprised']),
+  props: Object.freeze([]),
+});
+
+export function normalizeBridgeCapabilities(raw) {
+  const expressions =
+    Array.isArray(raw?.expressions) && raw.expressions.length > 0
+      ? raw.expressions
+      : [...DEFAULT_BRIDGE_CAPABILITIES.expressions];
+  const props = Array.isArray(raw?.props) ? raw.props : [];
+  return {
+    role: typeof raw?.role === 'string' && raw.role ? raw.role : DEFAULT_BRIDGE_CAPABILITIES.role,
+    characterId:
+      typeof raw?.characterId === 'string' && raw.characterId
+        ? raw.characterId
+        : DEFAULT_BRIDGE_CAPABILITIES.characterId,
+    expressions,
+    props,
+  };
+}
+
+export function formatBridgeToolResponse(applied) {
+  if (applied?.ok) {
+    return { ok: true, status: applied.status };
+  }
+  const explicitError =
+    typeof applied?.data?.error === 'string'
+      ? applied.data.error.trim()
+      : applied?.data?.error;
+  const error =
+    explicitError ||
+    (typeof applied?.data?.raw === 'string' && applied.data.raw.trim()
+      ? applied.data.raw.trim()
+      : `Bridge returned HTTP ${applied?.status ?? 'error'}`);
+  return { ok: false, status: applied?.status, error };
+}
 
 export function normalizeModelName(rawModel) {
   const trimmed = String(rawModel || DEFAULT_LIVE_MODEL).trim();
@@ -146,20 +186,21 @@ Interactive commands:
   <message>            Send a message; avatar updates expression/props and speaks live.
   /stop                Immediately interrupt current speech and flush queue (barge-in).
   /status              Print current /api/agent/status summary.
+  /refresh             Re-probe connected Live2D client capabilities.
   /quit                Close session and exit.
 `);
 }
 
 let bridgeMutationChain = Promise.resolve();
 
-async function fetchBridge(baseUrl, method, pathname, body) {
+async function fetchBridge(baseUrl, method, pathname, body, timeoutMs = BRIDGE_TIMEOUT_MS) {
   const init = {
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   };
   if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-    init.signal = AbortSignal.timeout(BRIDGE_TIMEOUT_MS);
+    init.signal = AbortSignal.timeout(timeoutMs);
   }
   const res = await fetch(`${baseUrl}${pathname}`, init);
   const text = await res.text();
@@ -170,11 +211,13 @@ async function fetchBridge(baseUrl, method, pathname, body) {
   }
 }
 
-function callBridge(baseUrl, method, pathname, body) {
+function callBridge(baseUrl, method, pathname, body, timeoutMs = BRIDGE_TIMEOUT_MS) {
   if (method === 'GET' || method === 'HEAD') {
-    return fetchBridge(baseUrl, method, pathname, body);
+    return fetchBridge(baseUrl, method, pathname, body, timeoutMs);
   }
-  const task = bridgeMutationChain.then(() => fetchBridge(baseUrl, method, pathname, body));
+  const task = bridgeMutationChain.then(() =>
+    fetchBridge(baseUrl, method, pathname, body, timeoutMs)
+  );
   bridgeMutationChain = task.catch(() => undefined);
   return task;
 }
@@ -302,19 +345,44 @@ async function main() {
   const voice = (process.env.GEMINI_VOICE || DEFAULT_VOICE).trim() || DEFAULT_VOICE;
   const wsBase = (process.env.GEMINI_WS_BASE_URL || DEFAULT_WS_BASE).trim();
 
-  const statusResp = await callBridge(bridgeUrl, 'GET', '/api/agent/status');
-  if (!statusResp.ok || !statusResp.data?.connectedClients) {
-    console.error(
-      `No Live2D client connected at ${bridgeUrl}. Start "pnpm run dev" and open Studio (or Desktop Pet) first.`
-    );
-    process.exit(1);
+  let activeCapabilities = normalizeBridgeCapabilities(null);
+  let bridgeConnected = false;
+
+  async function refreshCapabilities({ silent = false, timeoutMs = BRIDGE_REFRESH_TIMEOUT_MS } = {}) {
+    try {
+      const statusResp = await callBridge(bridgeUrl, 'GET', '/api/agent/status', undefined, timeoutMs);
+      const clients = Array.isArray(statusResp.data?.clients) ? statusResp.data.clients : [];
+      if (statusResp.ok && statusResp.data?.connectedClients && clients.length > 0) {
+        const picked = clients.find((c) => c && c.primary) || clients[0];
+        const wasConnected = bridgeConnected;
+        activeCapabilities = normalizeBridgeCapabilities(picked);
+        bridgeConnected = true;
+        if (!wasConnected || !silent) {
+          console.log(
+            `[Bridge] Connected to ${activeCapabilities.role} (character=${activeCapabilities.characterId}, expressions=${activeCapabilities.expressions.length}, props=${activeCapabilities.props.length})`
+          );
+        }
+        return { connected: true, capabilities: activeCapabilities };
+      }
+      bridgeConnected = false;
+      if (!silent) {
+        console.warn(
+          `[Bridge Warning] No Live2D client connected at ${bridgeUrl}; running in degraded audio/text mode.`
+        );
+      }
+      return { connected: false, capabilities: activeCapabilities };
+    } catch (err) {
+      bridgeConnected = false;
+      if (!silent) {
+        console.warn(
+          `[Bridge Warning] Unable to reach ${bridgeUrl} (${err instanceof Error ? err.message : String(err)}); running in degraded audio/text mode.`
+        );
+      }
+      return { connected: false, capabilities: activeCapabilities };
+    }
   }
 
-  const primary =
-    statusResp.data.clients.find((c) => c.primary) || statusResp.data.clients[0];
-  console.log(
-    `[Bridge] Connected to ${primary.role} (character=${primary.characterId}, expressions=${primary.expressions.length}, props=${primary.props.length})`
-  );
+  await refreshCapabilities({ silent: false, timeoutMs: BRIDGE_TIMEOUT_MS });
 
   const wsUrl = `${wsBase}?key=${encodeURIComponent(apiKey)}`;
   const ws = new WebSocket(wsUrl);
@@ -421,8 +489,59 @@ async function main() {
           return;
         }
 
-        await callBridge(bridgeUrl, 'POST', '/api/agent/state', { state: 'thinking' });
-        if (sessionClosed || ws.readyState !== WebSocket.OPEN) return;
+        if (text === '/refresh') {
+          const refreshed = await refreshCapabilities({ silent: false, timeoutMs: BRIDGE_TIMEOUT_MS });
+          console.log(
+            JSON.stringify(
+              {
+                connected: refreshed.connected,
+                capabilities: refreshed.capabilities,
+              },
+              null,
+              2
+            )
+          );
+          if (!sessionClosed) promptUser();
+          return;
+        }
+
+        if (!bridgeConnected) {
+          await refreshCapabilities({ silent: true, timeoutMs: BRIDGE_REFRESH_TIMEOUT_MS });
+        }
+
+        if (bridgeConnected) {
+          try {
+            const stateResp = await callBridge(
+              bridgeUrl,
+              'POST',
+              '/api/agent/state',
+              { state: 'thinking' },
+              BRIDGE_REFRESH_TIMEOUT_MS
+            );
+            if (!stateResp.ok) {
+              console.warn(
+                `[Bridge Warning] Failed to set thinking state (HTTP ${stateResp.status}).`
+              );
+            }
+          } catch (err) {
+            bridgeConnected = false;
+            console.warn(
+              `[Bridge Warning] Bridge unavailable while setting thinking state (${err instanceof Error ? err.message : String(err)}); continuing turn.`
+            );
+          }
+        }
+
+        if (sessionClosed) return;
+        if (ws.readyState === WebSocket.CONNECTING) {
+          console.warn('[Live WS] Connection is still opening; please retry in a moment.');
+          promptUser();
+          return;
+        }
+        if (ws.readyState !== WebSocket.OPEN) {
+          console.error('[Live WS] Connection is not open; closing session.');
+          closeSession();
+          return;
+        }
         serverContentProcessor.reset();
         const turnDone = new Promise((resolve) => {
           pendingTurnResolve = resolve;
@@ -448,24 +567,30 @@ async function main() {
   }
 
   ws.on('open', () => {
-    ws.send(
-      JSON.stringify({
-        setup: {
-          model,
-          systemInstruction: {
-            parts: [{ text: buildSystemPrompt(primary, process.env.AGENT_SYSTEM_PROMPT) }],
-          },
-          tools: [buildControlAvatarTool(primary)],
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+    if (sessionClosed || ws.readyState !== WebSocket.OPEN) return;
+    try {
+      ws.send(
+        JSON.stringify({
+          setup: {
+            model,
+            systemInstruction: {
+              parts: [{ text: buildSystemPrompt(activeCapabilities, process.env.AGENT_SYSTEM_PROMPT) }],
             },
+            tools: [buildControlAvatarTool(activeCapabilities)],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+              },
+            },
+            outputAudioTranscription: {},
           },
-          outputAudioTranscription: {},
-        },
-      })
-    );
+        })
+      );
+    } catch (err) {
+      console.error('[Live WS Error]', err instanceof Error ? err.message : String(err));
+      closeSession();
+    }
   });
 
   ws.on('message', (raw) => {
@@ -497,9 +622,10 @@ async function main() {
             responses.push({
               id: fc.id,
               name: fc.name,
-              response: { ok: applied.ok, status: applied.status },
+              response: formatBridgeToolResponse(applied),
             });
           } catch (err) {
+            bridgeConnected = false;
             responses.push({
               id: fc.id,
               name: fc.name,
@@ -508,7 +634,12 @@ async function main() {
           }
         }
         if (!sessionClosed && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+          try {
+            ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+          } catch (err) {
+            console.error('[Live WS Error]', err instanceof Error ? err.message : String(err));
+            closeSession();
+          }
         }
         return;
       }

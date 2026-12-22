@@ -66,6 +66,7 @@ const DEFAULT_MAX_EXPORT_BYTES = 128 * 1024 * 1024;
 const DEFAULT_MAX_JSON_BYTES = 16 * 1024 * 1024;
 
 export const AGENT_WS_PATH = '/ws/agent-driver';
+export const AGENT_WS_MAX_PAYLOAD_BYTES = 6 * 1024 * 1024;
 
 const ALLOWED_EXPORT_EXTS = new Set(['.webm']);
 const AUDIO_MIME_BY_EXT: Record<string, string> = {
@@ -419,6 +420,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
   let currentState: AgentSemanticState = 'idle';
   let cachedStatePatch: AgentStateRequest | null = null;
   let activeRequestId: string | null = null;
+  let activeRequestClientId: string | null = null;
   let queueLength = 0;
   let lastEvent: AgentRuntimeEvent | null = null;
 
@@ -560,17 +562,26 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         }
         if (msg.event === 'started' && msg.requestId) {
           activeRequestId = msg.requestId;
+          activeRequestClientId = clientId;
         } else if (
           (msg.event === 'done' || msg.event === 'interrupted' || msg.event === 'error') &&
           (!msg.requestId || activeRequestId === msg.requestId)
         ) {
           activeRequestId = null;
+          activeRequestClientId = null;
         }
       }
     });
 
     const cleanup = () => {
       clients.delete(clientId);
+      if (activeRequestClientId === clientId) {
+        activeRequestId = null;
+        activeRequestClientId = null;
+      }
+      if (clients.size === 0) {
+        queueLength = 0;
+      }
       reconcilePrimary();
     };
     ws.on('close', cleanup);
@@ -596,7 +607,15 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       return;
     }
 
-    mkdirSync(path.dirname(absTarget), { recursive: true });
+    try {
+      mkdirSync(path.dirname(absTarget), { recursive: true });
+    } catch (err) {
+      sendJson(res, 500, {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to create export directory',
+      });
+      return;
+    }
     const tmpTarget = `${absTarget}.tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     let bytesWritten = 0;
@@ -727,12 +746,21 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       return;
     }
 
-    if (!existsSync(absFile)) {
-      sendJson(res, 404, { ok: false, error: 'Audio file not found' });
+    let stat: ReturnType<typeof statSync>;
+    try {
+      stat = statSync(absFile);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        sendJson(res, 404, { ok: false, error: 'Audio file not found' });
+      } else {
+        sendJson(res, 500, {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Failed to stat audio file',
+        });
+      }
       return;
     }
-
-    const stat = statSync(absFile);
     if (!stat.isFile()) {
       sendJson(res, 404, { ok: false, error: 'Audio path is not a file' });
       return;
@@ -793,7 +821,12 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
 
   async function handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     if (!req.url) return false;
-    const parsedUrl = new URL(req.url, 'http://localhost');
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(req.url, 'http://localhost');
+    } catch {
+      return false;
+    }
     const pathname = parsedUrl.pathname;
     if (!pathname.startsWith('/api/agent')) {
       return false;
@@ -964,6 +997,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       const requestId = nextRequestId('interrupt', payload.requestId);
 
       activeRequestId = null;
+      activeRequestClientId = null;
       queueLength = 0;
       if (resetState) {
         currentState = 'idle';
@@ -1008,6 +1042,9 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     }
     clients.clear();
     primaryClientId = null;
+    activeRequestId = null;
+    activeRequestClientId = null;
+    queueLength = 0;
   }
 
   return {

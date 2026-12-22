@@ -83,29 +83,62 @@ function sendJson(res: ServerResponse, statusCode: number, payload: unknown): vo
   res.end(JSON.stringify(payload));
 }
 
-function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+function readJsonBody(
+  req: IncomingMessage
+): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; status: number; error: string }> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
+    let tooLarge = false;
+    let settled = false;
+    let ended = false;
     const MAX_BODY = 1024 * 1024;
+    const finish = (
+      result: { ok: true; data: Record<string, unknown> } | { ok: false; status: number; error: string }
+    ) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
     req.on('data', (chunk: Buffer | string) => {
+      if (tooLarge || settled) return;
       const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
       size += buf.length;
-      if (size <= MAX_BODY) chunks.push(buf);
+      if (size > MAX_BODY) {
+        tooLarge = true;
+        chunks.length = 0;
+        return;
+      }
+      chunks.push(buf);
     });
     req.on('end', () => {
+      ended = true;
+      if (tooLarge) {
+        finish({ ok: false, status: 413, error: 'BODY_TOO_LARGE' });
+        return;
+      }
       if (!chunks.length) {
-        resolve({});
+        finish({ ok: true, data: {} });
         return;
       }
       try {
         const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        resolve(parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {});
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          finish({ ok: false, status: 400, error: 'INVALID_JSON' });
+          return;
+        }
+        finish({ ok: true, data: parsed as Record<string, unknown> });
       } catch {
-        resolve({});
+        finish({ ok: false, status: 400, error: 'INVALID_JSON' });
       }
     });
-    req.on('error', () => resolve({}));
+    req.on('aborted', () => finish({ ok: false, status: 400, error: 'REQUEST_ABORTED' }));
+    req.on('close', () => {
+      if (!ended && !req.complete) {
+        finish({ ok: false, status: 400, error: 'REQUEST_ABORTED' });
+      }
+    });
+    req.on('error', () => finish({ ok: false, status: 400, error: 'INVALID_REQUEST_BODY' }));
   });
 }
 
@@ -277,7 +310,12 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     devOrigin: string
   ): Promise<boolean> {
     const rawUrl = req.url || '';
-    const pathname = new URL(rawUrl, 'http://localhost').pathname;
+    let pathname: string;
+    try {
+      pathname = new URL(rawUrl, 'http://localhost').pathname;
+    } catch {
+      return false;
+    }
     if (!pathname.startsWith('/api/pet/')) {
       return false;
     }
@@ -293,7 +331,12 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     }
 
     if (req.method === 'POST' && pathname === '/api/pet/open') {
-      const body = await readJsonBody(req);
+      const bodyResult = await readJsonBody(req);
+      if (!bodyResult.ok) {
+        sendJson(res, bodyResult.status, { ok: false, error: bodyResult.error });
+        return true;
+      }
+      const body = bodyResult.data;
       const state = body.state as PetSyncState | undefined;
       if (state && typeof state === 'object') {
         cachedState = state;
@@ -344,7 +387,12 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     }
 
     if (req.method === 'POST' && pathname === '/api/pet/command') {
-      const body = await readJsonBody(req);
+      const bodyResult = await readJsonBody(req);
+      if (!bodyResult.ok) {
+        sendJson(res, bodyResult.status, { ok: false, error: bodyResult.error });
+        return true;
+      }
+      const body = bodyResult.data;
       const action = body.action as PetCommandAction | undefined;
       const validActions: PetCommandAction[] = [
         'show',

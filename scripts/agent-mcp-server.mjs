@@ -238,6 +238,14 @@ async function handleRequest(msg) {
     const toolArgs = params?.arguments;
     try {
       const outcome = await executeTool(toolName, toolArgs);
+      const payload = outcome.ok
+        ? outcome.data
+        : {
+            ...(outcome.data && typeof outcome.data === 'object' && !Array.isArray(outcome.data)
+              ? outcome.data
+              : { data: outcome.data }),
+            status: outcome.status,
+          };
       writeResponse({
         jsonrpc: '2.0',
         id,
@@ -245,7 +253,7 @@ async function handleRequest(msg) {
           content: [
             {
               type: 'text',
-              text: JSON.stringify(outcome.data, null, 2),
+              text: JSON.stringify(payload, null, 2),
             },
           ],
           isError: !outcome.ok,
@@ -293,6 +301,14 @@ function processLine(line) {
       jsonrpc: '2.0',
       id: null,
       error: { code: -32700, message: 'Parse error' },
+    });
+    return;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    writeResponse({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: 'Invalid Request' },
     });
     return;
   }

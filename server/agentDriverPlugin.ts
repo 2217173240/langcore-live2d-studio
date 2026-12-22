@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { WebSocketServer } from 'ws';
 import {
+  AGENT_WS_MAX_PAYLOAD_BYTES,
   createAgentDriverCore,
   isAgentDriverWsPath,
   isAuthorizedLocalRequest,
@@ -35,7 +36,7 @@ export function agentDriverPlugin(): Plugin {
           .catch((err) => next(err));
       });
 
-      const wss = new WebSocketServer({ noServer: true });
+      const wss = new WebSocketServer({ noServer: true, maxPayload: AGENT_WS_MAX_PAYLOAD_BYTES });
       server.httpServer?.on('upgrade', (req, socket, head) => {
         if (!isAgentDriverWsPath(req.url)) {
           return;
