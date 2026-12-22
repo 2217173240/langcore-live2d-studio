@@ -12,6 +12,7 @@ const execFileAsync = promisify(execFile);
 
 export const DEFAULT_EFFORT = 8;
 export const FORBIDDEN_PNG_CHUNKS = new Set(['iCCP', 'gAMA', 'cHRM', 'cICP']);
+const CACHE_SCHEMA_VERSION = 'exact-lossless-v1';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MAX_DWEBP_BUFFER_BYTES = 256 * 1024 * 1024;
@@ -355,10 +356,107 @@ async function runPool(items, concurrency, worker) {
   return results;
 }
 
+function atomicWriteFile(filePath, content) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, content);
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {
+      // ignore cleanup errors
+    }
+    throw err;
+  }
+}
+
+function makeCacheKey(pngBuffer, effort) {
+  return createHash('sha256')
+    .update(CACHE_SCHEMA_VERSION)
+    .update('\0')
+    .update(String(effort))
+    .update('\0')
+    .update(pngBuffer)
+    .digest('hex');
+}
+
+function tryReadCacheEntry(cacheDirAbs, key, pngBuffer, pngSha256, effort) {
+  const metaPath = path.join(cacheDirAbs, `${key}.json`);
+  const webpPath = path.join(cacheDirAbs, `${key}.webp`);
+  try {
+    if (!fs.existsSync(metaPath)) return null;
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    if (
+      !meta ||
+      meta.schema !== CACHE_SCHEMA_VERSION ||
+      meta.effort !== effort ||
+      meta.pngSha256 !== pngSha256 ||
+      meta.pngBytes !== pngBuffer.length ||
+      !Number.isInteger(meta.webpBytes) ||
+      meta.webpBytes < 0 ||
+      typeof meta.useWebp !== 'boolean'
+    ) {
+      return null;
+    }
+    if (!meta.useWebp) {
+      if (meta.webpBytes < pngBuffer.length) return null;
+      return {
+        useWebp: false,
+        webpBytes: meta.webpBytes,
+        sha8: null,
+        webpBuffer: null,
+      };
+    }
+    if (
+      typeof meta.webpSha256 !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(meta.webpSha256) ||
+      meta.webpBytes >= pngBuffer.length ||
+      !fs.existsSync(webpPath)
+    ) {
+      return null;
+    }
+    const webpBuffer = fs.readFileSync(webpPath);
+    if (webpBuffer.length !== meta.webpBytes || sha256Buffer(webpBuffer) !== meta.webpSha256) {
+      return null;
+    }
+    return {
+      useWebp: true,
+      webpBytes: webpBuffer.length,
+      sha8: meta.webpSha256.slice(0, 8),
+      webpBuffer,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCacheEntry(cacheDirAbs, key, pngBytes, pngSha256, effort, useWebp, webpBytes, webpSha256, webpBuffer) {
+  const metaPath = path.join(cacheDirAbs, `${key}.json`);
+  const webpPath = path.join(cacheDirAbs, `${key}.webp`);
+  if (useWebp && webpBuffer) {
+    atomicWriteFile(webpPath, webpBuffer);
+  }
+  const meta = {
+    schema: CACHE_SCHEMA_VERSION,
+    effort,
+    pngSha256,
+    pngBytes,
+    useWebp,
+    webpBytes,
+    webpSha256: useWebp ? webpSha256 : null,
+  };
+  atomicWriteFile(metaPath, `${JSON.stringify(meta)}\n`);
+}
+
 export async function optimizeDist(options = {}) {
   const startedAt = performance.now();
   const env = options.env ?? process.env;
   const distDirAbs = path.resolve(options.distDir ?? 'dist');
+  const rawCacheDir = options.cacheDir ?? env.OPTIMIZE_DIST_CACHE_DIR;
+  const cacheDirAbs =
+    typeof rawCacheDir === 'string' && rawCacheDir.trim() !== '' ? path.resolve(rawCacheDir.trim()) : null;
 
   if (!fs.existsSync(distDirAbs) || !fs.statSync(distDirAbs).isDirectory()) {
     throw new Error(`dist directory does not exist: ${distDirAbs}`);
@@ -375,8 +473,13 @@ export async function optimizeDist(options = {}) {
     throw new Error(`Invalid concurrency "${concurrency}": expected integer >= 1`);
   }
 
-  const cwebpBin = options.cwebp ?? resolveBinary('CWEBP', 'cwebp', env);
-  const dwebpBin = options.dwebp ?? resolveBinary('DWEBP', 'dwebp', env);
+  // Keep upfront fail-fast when cacheDir is not configured; resolve lazily on cache miss when enabled.
+  let cwebpBin = cacheDirAbs ? options.cwebp ?? null : options.cwebp ?? resolveBinary('CWEBP', 'cwebp', env);
+  let dwebpBin = cacheDirAbs ? options.dwebp ?? null : options.dwebp ?? resolveBinary('DWEBP', 'dwebp', env);
+  const ensureBinaries = () => {
+    if (!cwebpBin) cwebpBin = resolveBinary('CWEBP', 'cwebp', env);
+    if (!dwebpBin) dwebpBin = resolveBinary('DWEBP', 'dwebp', env);
+  };
 
   // Snapshot immutable files before any mutations.
   const headersPath = path.join(distDirAbs, '_headers');
@@ -445,14 +548,44 @@ export async function optimizeDist(options = {}) {
     );
   }
 
-  // Encode + byte-exact RGBA verify in an isolated temp directory.
+  // Encode + byte-exact RGBA verify in an isolated temp directory (with optional content-addressed cache).
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'optimize-dist-'));
   const resultsByRelPng = new Map();
+  let cacheHits = 0;
+  let cacheMisses = 0;
 
   try {
     await runPool(pngWorkList, concurrency, async (item, index) => {
-      const tmpWebp = path.join(tmpDir, `part-${index}.webp`);
       const pngBuffer = fs.readFileSync(item.absPath);
+      const pngSha256 = cacheDirAbs ? sha256Buffer(pngBuffer) : null;
+      const cacheKey = cacheDirAbs ? makeCacheKey(pngBuffer, effort) : null;
+      const cached =
+        cacheDirAbs && cacheKey && pngSha256
+          ? tryReadCacheEntry(cacheDirAbs, cacheKey, pngBuffer, pngSha256, effort)
+          : null;
+
+      if (cached) {
+        cacheHits++;
+        const relWithoutExt = item.relPath.replace(/\.png$/i, '');
+        const optRelPath = cached.sha8 ? `assets/opt/${relWithoutExt}.${cached.sha8}.webp` : null;
+        resultsByRelPng.set(item.relPath, {
+          relPng: item.relPath,
+          pngBytes: pngBuffer.length,
+          webpBytes: cached.webpBytes,
+          effectiveBytes: cached.useWebp ? cached.webpBytes : pngBuffer.length,
+          sha8: cached.sha8,
+          optRelPath,
+          optSrc: optRelPath ? `./${optRelPath}` : null,
+          useWebp: cached.useWebp,
+          webpBuffer: cached.useWebp ? cached.webpBuffer : null,
+        });
+        return;
+      }
+
+      if (cacheDirAbs) cacheMisses++;
+      ensureBinaries();
+
+      const tmpWebp = path.join(tmpDir, `part-${index}.webp`);
 
       await execBinary(
         cwebpBin,
@@ -485,10 +618,15 @@ export async function optimizeDist(options = {}) {
       const pamDecoded = parsePam(pamBuffer);
       assertExactRgbaMatch(pngDecoded, pamDecoded, item.relPath);
 
-      const sha8 = sha256Buffer(webpBuffer).slice(0, 8);
+      const webpSha256 = sha256Buffer(webpBuffer);
+      const sha8 = webpSha256.slice(0, 8);
       const relWithoutExt = item.relPath.replace(/\.png$/i, '');
       const optRelPath = `assets/opt/${relWithoutExt}.${sha8}.webp`;
       const useWebp = webpBuffer.length < pngBuffer.length;
+
+      if (cacheDirAbs && cacheKey && pngSha256) {
+        writeCacheEntry(cacheDirAbs, cacheKey, pngBuffer.length, pngSha256, effort, useWebp, webpBuffer.length, webpSha256, webpBuffer);
+      }
 
       resultsByRelPng.set(item.relPath, {
         relPng: item.relPath,
@@ -616,6 +754,8 @@ export async function optimizeDist(options = {}) {
       uniquePngsProcessed: resultsByRelPng.size,
       rgbaVerifiedCount: resultsByRelPng.size,
       rgbaMismatchCount: 0,
+      cacheHits,
+      cacheMisses,
       optimizedCount,
       keptPngCount,
       skippedNonPngOrRemote,
@@ -643,6 +783,7 @@ export function parseCliArgs(argv, env = process.env) {
       ? Number.parseInt(env.OPTIMIZE_DIST_CONCURRENCY, 10)
       : Math.max(1, Math.min(4, os.cpus().length));
   let jsonOutput = false;
+  let cacheDir = env.OPTIMIZE_DIST_CACHE_DIR?.trim() || null;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -656,6 +797,10 @@ export function parseCliArgs(argv, env = process.env) {
       concurrency = Number.parseInt(val, 10);
     } else if (arg.startsWith('--concurrency=')) {
       concurrency = Number.parseInt(arg.slice('--concurrency='.length), 10);
+    } else if (arg === '--cache-dir') {
+      cacheDir = argv[++i] ?? '';
+    } else if (arg.startsWith('--cache-dir=')) {
+      cacheDir = arg.slice('--cache-dir='.length);
     } else if (arg === '--json') {
       jsonOutput = true;
     } else if (arg.startsWith('-')) {
@@ -668,22 +813,23 @@ export function parseCliArgs(argv, env = process.env) {
     }
   }
 
-  return { distDir, effort, concurrency, jsonOutput };
+  return { distDir, effort, concurrency, jsonOutput, cacheDir };
 }
 
 async function main() {
-  const { distDir, effort, concurrency, jsonOutput } = parseCliArgs(process.argv.slice(2), process.env);
-  const summary = await optimizeDist({ distDir, effort, concurrency });
+  const { distDir, effort, concurrency, jsonOutput, cacheDir } = parseCliArgs(process.argv.slice(2), process.env);
+  const summary = await optimizeDist({ distDir, effort, concurrency, cacheDir });
 
   if (jsonOutput) {
     process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
   } else {
     const mb = (bytes) => `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
+    const cacheInfo = cacheDir ? ` | cache=${summary.cacheHits}h/${summary.cacheMisses}m` : '';
     console.log(
       `[optimize-dist] effort=-z ${summary.effort} concurrency=${summary.concurrency} | ` +
         `rigs=${summary.rigsDiscovered} (rewritten=${summary.rigsRewritten}) | ` +
         `pngs=${summary.uniquePngsProcessed} (webp=${summary.optimizedCount}, keptPng=${summary.keptPngCount}, skipped=${summary.skippedNonPngOrRemote}) | ` +
-        `rgbaVerified=${summary.rgbaVerifiedCount} (0 mismatches) | ` +
+        `rgbaVerified=${summary.rgbaVerifiedCount} (0 mismatches)${cacheInfo} | ` +
         `${mb(summary.totalPngBytes)} -> ${mb(summary.totalEffectiveBytes)} (-${summary.totalSavedPct}%, -${mb(summary.totalSavedBytes)}) | ` +
         `${(summary.elapsedMs / 1000).toFixed(2)}s`,
     );

@@ -122,6 +122,20 @@ function makeMockRes() {
   return res;
 }
 
+function withFakePerfNow(startMs = 1000) {
+  const orig = performance.now;
+  let nowMs = startMs;
+  performance.now = () => nowMs;
+  return {
+    advance(ms) {
+      nowMs += ms;
+    },
+    restore() {
+      performance.now = orig;
+    },
+  };
+}
+
 test('WS path and local-first loopback security guards reject non-local traffic', () => {
   assert.equal(isAgentDriverWsPath('/ws/agent-driver'), true);
   assert.equal(isAgentDriverWsPath('/ws/agent-driver?role=pet'), true);
@@ -527,6 +541,7 @@ test('MCP stdio server lists standard tools and calls live agent driver HTTP bri
     assert.equal(parsed.connectedClients, 0);
   } finally {
     child.kill();
+    server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
     await core.dispose();
     fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -965,6 +980,7 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
     }
   }
 
+  const clock = withFakePerfNow();
   globalThis.WebSocket = FakeWebSocket;
   globalThis.Audio = FakeAudio;
   globalThis.AudioContext = FakeAudioContext;
@@ -1018,7 +1034,7 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
     assert.deepEqual(expressions, ['happy']);
 
     // 2. Non-finite durationSec ('not-a-number') resolves to 0.25s and finishes cleanly
-    await new Promise((r) => setTimeout(r, 280));
+    clock.advance(260);
     const working = createDefaultParams();
     engine.sample(working, 0.016);
     assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'clip-recover'));
@@ -1063,7 +1079,7 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
       // Shifted next clip before emitting error, matching finishActiveClip
       assert.equal(asyncErrEvt.queueLength, 0);
       assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-queued-after-async-throw'));
-      await new Promise((r) => setTimeout(r, 280));
+      clock.advance(260);
       engine.sample(working, 0.016);
       assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'clip-queued-after-async-throw'));
     } finally {
@@ -1103,7 +1119,7 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
 
     hangingAudio.ended = true;
     hangingAudio.dispatchEvent(new Event('ended'));
-    await new Promise((r) => setTimeout(r, 280));
+    clock.advance(260);
     engine.sample(working, 0.016);
     assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'clip-hanging-ctx'));
 
@@ -1125,7 +1141,7 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
     assert.ok(audio1);
     audio1.error = { code: 4 };
     audio1.dispatchEvent(new Event('error'));
-    await new Promise((r) => setTimeout(r, 280));
+    clock.advance(260);
     engine.sample(working, 0.016);
     assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'clip-audio-err'));
 
@@ -1150,7 +1166,7 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
     assert.equal(fallbackAudio.paused, false);
     fallbackAudio.ended = true;
     fallbackAudio.dispatchEvent(new Event('ended'));
-    await new Promise((r) => setTimeout(r, 280));
+    clock.advance(260);
     engine.sample(working, 0.016);
     assert.ok(ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'clip-analyser-fail'));
 
@@ -1310,6 +1326,7 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
     engine.dispose();
     assert.equal(suspendedCtx.closed, true);
   } finally {
+    clock.restore();
     globalThis.WebSocket = origWs;
     globalThis.Audio = origAudio;
     globalThis.AudioContext = origAudioCtx;
@@ -1695,6 +1712,7 @@ async function waitFor(predicate, timeoutMs = 2000, stepMs = 10) {
 
 test('startClip failure resets startingClip and drains the queue instead of deadlocking it', async () => {
   const stubs = installBrowserStubs();
+  const clock = withFakePerfNow();
   try {
     const engine = new AgentDriverEngine(
       makeEngineHooks({
@@ -1705,7 +1723,7 @@ test('startClip failure resets startingClip and drains the queue instead of dead
     );
     engine.connect('ws://stub');
     const ws = stubs.socket();
-    await waitFor(() => ws.sent.length > 0);
+    await waitFor(() => ws.sent.length > 0, 2000, 1);
 
     const keyframes = [{ t: 0.05, params: { ParamEyeLOpen: 0.5 } }];
     ws.serverSend({
@@ -1735,9 +1753,10 @@ test('startClip failure resets startingClip and drains the queue instead of dead
 
     // Drive the frame loop until the queue drains past the failed clip.
     const drained = await waitFor(() => {
+      clock.advance(60);
       engine.sample({ ParamMouthOpenY: 0 }, 0.06);
       return ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'clip-c');
-    });
+    }, 2000, 1);
     assert.ok(
       drained,
       'queue should drain past the failed clip; got events: ' +
@@ -1753,17 +1772,19 @@ test('startClip failure resets startingClip and drains the queue instead of dead
 
     engine.dispose();
   } finally {
+    clock.restore();
     stubs.restore();
   }
 });
 
 test('interrupt during startClip does not let a superseded call drop the newer clip', async () => {
   const stubs = installBrowserStubs();
+  const clock = withFakePerfNow();
   try {
     const engine = new AgentDriverEngine(makeEngineHooks());
     engine.connect('ws://stub');
     const ws = stubs.socket();
-    await waitFor(() => ws.sent.length > 0);
+    await waitFor(() => ws.sent.length > 0, 2000, 1);
 
     ws.serverSend({
       type: 'perform',
@@ -1791,9 +1812,10 @@ test('interrupt during startClip does not let a superseded call drop the newer c
     });
 
     const drained = await waitFor(() => {
+      clock.advance(60);
       engine.sample({ ParamMouthOpenY: 0 }, 0.06);
       return ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'clip-d');
-    });
+    }, 2000, 1);
     assert.ok(drained, 'queued clip-d should finish with done');
     assert.ok(
       ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'clip-b'),
@@ -1806,17 +1828,19 @@ test('interrupt during startClip does not let a superseded call drop the newer c
 
     engine.dispose();
   } finally {
+    clock.restore();
     stubs.restore();
   }
 });
 
 test('non-finite durationSec no longer wedges the active clip forever', async () => {
   const stubs = installBrowserStubs();
+  const clock = withFakePerfNow();
   try {
     const engine = new AgentDriverEngine(makeEngineHooks());
     engine.connect('ws://stub');
     const ws = stubs.socket();
-    await waitFor(() => ws.sent.length > 0);
+    await waitFor(() => ws.sent.length > 0, 2000, 1);
 
     ws.serverSend({
       type: 'perform',
@@ -1828,23 +1852,26 @@ test('non-finite durationSec no longer wedges the active clip forever', async ()
     });
 
     const finished = await waitFor(() => {
+      clock.advance(60);
       engine.sample({ ParamMouthOpenY: 0 }, 0.06);
       return ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'nan-clip');
-    }, 1500);
+    }, 1500, 1);
     assert.ok(finished, 'clip with non-finite duration must finish via the sanitized fallback duration');
     engine.dispose();
   } finally {
+    clock.restore();
     stubs.restore();
   }
 });
 
 test('numeric string durationSec is honored like on main', async () => {
   const stubs = installBrowserStubs();
+  const clock = withFakePerfNow();
   try {
     const engine = new AgentDriverEngine(makeEngineHooks());
     engine.connect('ws://stub');
     const ws = stubs.socket();
-    await waitFor(() => ws.sent.length > 0);
+    await waitFor(() => ws.sent.length > 0, 2000, 1);
 
     ws.serverSend({
       type: 'perform',
@@ -1857,15 +1884,16 @@ test('numeric string durationSec is honored like on main', async () => {
 
     const started = await waitFor(() =>
       ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'str-dur-clip')
-    );
+    , 2000, 1);
     assert.ok(started, 'clip should start');
 
     let elapsed = 0;
     await waitFor(() => {
+      clock.advance(50);
       engine.sample({ ParamMouthOpenY: 0 }, 0.05);
       elapsed += 0.05;
       return elapsed >= 0.55;
-    }, 1500, 50);
+    }, 1500, 1);
     assert.equal(
       ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'str-dur-clip'),
       false,
@@ -1873,24 +1901,27 @@ test('numeric string durationSec is honored like on main', async () => {
     );
 
     const finished = await waitFor(() => {
+      clock.advance(50);
       engine.sample({ ParamMouthOpenY: 0 }, 0.05);
       elapsed += 0.05;
       return ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'str-dur-clip');
-    }, 1500, 50);
+    }, 1500, 1);
     assert.ok(finished && elapsed <= 1.5, `clip should finish by ~1.4s (elapsed=${elapsed.toFixed(2)}s)`);
     engine.dispose();
   } finally {
+    clock.restore();
     stubs.restore();
   }
 });
 
 test('audio element error and external pause let the active clip finish', async () => {
   const stubs = installBrowserStubs();
+  const clock = withFakePerfNow();
   try {
     const engine = new AgentDriverEngine(makeEngineHooks());
     engine.connect('ws://stub');
     const ws = stubs.socket();
-    await waitFor(() => ws.sent.length > 0);
+    await waitFor(() => ws.sent.length > 0, 2000, 1);
 
     // Case 1: audio stream/decode failure fires the 'error' event on the element.
     ws.serverSend({
@@ -1901,16 +1932,17 @@ test('audio element error and external pause let the active clip finish', async 
       allowAudio: true,
       allowRecord: false,
     });
-    await waitFor(() => FakeAudio.instances.length > 0);
+    await waitFor(() => FakeAudio.instances.length > 0, 2000, 1);
     const broken = FakeAudio.instances[0];
-    await waitFor(() => !broken.paused); // play() started
+    await waitFor(() => !broken.paused, 2000, 1); // play() started
     broken.error = new Error('decode failure');
     broken.emit('error');
 
     const errDone = await waitFor(() => {
+      clock.advance(60);
       engine.sample({ ParamMouthOpenY: 0 }, 0.06);
       return ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'err-clip');
-    }, 1500);
+    }, 1500, 1);
     assert.ok(errDone, 'clip must finish when the audio element errors');
 
     // Case 2: external pause must not hold the clip open forever.
@@ -1922,15 +1954,16 @@ test('audio element error and external pause let the active clip finish', async 
       allowAudio: true,
       allowRecord: false,
     });
-    await waitFor(() => FakeAudio.instances.length > 1);
+    await waitFor(() => FakeAudio.instances.length > 1, 2000, 1);
     const pausedEl = FakeAudio.instances[1];
-    await waitFor(() => !pausedEl.paused);
+    await waitFor(() => !pausedEl.paused, 2000, 1);
     pausedEl.pause(); // someone else paused playback
 
     const pausedDone = await waitFor(() => {
+      clock.advance(60);
       engine.sample({ ParamMouthOpenY: 0 }, 0.06);
       return ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'paused-clip');
-    }, 1500);
+    }, 1500, 1);
     assert.ok(pausedDone, 'clip must finish when playback is paused externally');
 
     // Case 3: mid-playback audio error emits an error event with media error detail and finishes the clip.
@@ -1947,11 +1980,11 @@ test('audio element error and external pause let the active clip finish', async 
       allowAudio: true,
       allowRecord: false,
     });
-    await waitFor(() => FakeAudio.instances.length > 2);
+    await waitFor(() => FakeAudio.instances.length > 2, 2000, 1);
     const decodeErrEl = FakeAudio.instances[2];
     await waitFor(() =>
       ws.sent.some((m) => m.type === 'event' && m.event === 'started' && m.requestId === 'decode-err-clip')
-    );
+    , 2000, 1);
     decodeErrEl.error = { message: 'DECODE_ERROR' };
     decodeErrEl.emit('error');
 
@@ -1965,12 +1998,14 @@ test('audio element error and external pause let the active clip finish', async 
     );
 
     const decodeErrDone = await waitFor(() => {
+      clock.advance(60);
       engine.sample({ ParamMouthOpenY: 0 }, 0.06);
       return ws.sent.some((m) => m.type === 'event' && m.event === 'done' && m.requestId === 'decode-err-clip');
-    }, 1500);
+    }, 1500, 1);
     assert.ok(decodeErrDone, 'clip must still finish with done after mid-playback audio error');
     engine.dispose();
   } finally {
+    clock.restore();
     stubs.restore();
   }
 });
@@ -2073,8 +2108,18 @@ test('audio Range requests: suffix ranges, end clamping, 416 for out-of-bounds s
 test('aborted export uploads clean up temp files and keep the server responsive', async () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-abort-'));
   const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
+  let handlerSettled = false;
+  let requestSeen = false;
+  let resolveHandler;
+  const handlerDone = new Promise((resolve) => {
+    resolveHandler = resolve;
+  });
   const server = http.createServer((req, res) => {
-    void core.handleHttpRequest(req, res);
+    requestSeen = true;
+    void core.handleHttpRequest(req, res).finally(() => {
+      handlerSettled = true;
+      resolveHandler();
+    });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
@@ -2090,7 +2135,13 @@ test('aborted export uploads clean up temp files and keep the server responsive'
     req.on('error', () => {}); // destroy() triggers a client-side error; expected
     req.write(Buffer.alloc(20, 7));
     req.destroy();
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await Promise.race([
+      handlerDone,
+      new Promise((resolve) => setTimeout(resolve, 250)),
+    ]);
+    if (requestSeen && !handlerSettled) {
+      await waitFor(() => handlerSettled, 500, 5);
+    }
 
     const exportsDir = path.join(tmpRoot, 'exports');
     const leftovers = fs.existsSync(exportsDir)
@@ -2104,7 +2155,8 @@ test('aborted export uploads clean up temp files and keep the server responsive'
     assert.equal(handled, true);
     assert.equal(followRes.statusCode, 200);
   } finally {
-    server.close();
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
     await core.dispose();
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
@@ -2119,7 +2171,7 @@ test('export upload aborted before the write stream opens leaves no temp file', 
     const pending = core.handleHttpRequest(req, res);
     req.emit('aborted');
     await pending;
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setImmediate(resolve));
 
     const exportsDir = path.join(tmpRoot, 'exports');
     const leftovers = fs.existsSync(exportsDir)
@@ -2288,13 +2340,13 @@ test('Gemini Live CLI finishes turns that end with no audio chunks (tool-call-on
 
   try {
     assert.ok(
-      await waitFor(() => stdout.includes('[Live Ready]'), 5000, 20),
+      await waitFor(() => stdout.includes('[Live Ready]'), 5000, 5),
       'child should reach Live Ready after setupComplete; stderr: ' + stderr
     );
 
     child.stdin.write('hi\n');
     assert.ok(
-      await waitFor(() => framesReceived.some((f) => f.clientContent), 3000, 20),
+      await waitFor(() => framesReceived.some((f) => f.clientContent), 3000, 5),
       'child should send the user turn over the Live socket'
     );
 
@@ -2302,12 +2354,16 @@ test('Gemini Live CLI finishes turns that end with no audio chunks (tool-call-on
     const reprompted = await waitFor(
       () => stdout.split('You >').length - 1 >= 2,
       4000,
-      20
+      5
     );
     assert.ok(reprompted, 'zero-audio turnComplete must finish the turn and return to the prompt');
   } finally {
     child.kill('SIGKILL');
-    wss.close();
-    bridge.close();
+    for (const client of wss.clients) client.terminate();
+    bridge.closeAllConnections?.();
+    await Promise.all([
+      new Promise((resolve) => wss.close(resolve)),
+      new Promise((resolve) => bridge.close(resolve)),
+    ]);
   }
 });
