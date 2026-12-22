@@ -139,6 +139,8 @@ test('WS path and local-first loopback security guards reject non-local traffic'
   assert.equal(isLocalHostHeader('localhost:5173'), true);
   assert.equal(isLocalHostHeader('[::1]:5173'), true);
   assert.equal(isLocalHostHeader('192.168.1.42:5173'), false);
+  assert.equal(isLocalHostHeader('localhost:evil'), false);
+  assert.equal(isLocalHostHeader('localhost:80@attacker'), false);
 
   assert.equal(isAllowedOrigin(undefined, false), true);
   assert.equal(isAllowedOrigin('http://localhost:5173', false), true);
@@ -164,6 +166,39 @@ test('WS path and local-first loopback security guards reject non-local traffic'
     isAuthorizedLocalRequest(
       {
         headers: { host: '127.0.0.1:5173', origin: 'https://attacker.test' },
+        socket: { remoteAddress: '127.0.0.1' },
+      },
+      false
+    ),
+    false
+  );
+  assert.equal(
+    isAuthorizedLocalRequest(
+      {
+        headers: { host: '127.0.0.1:5173', ':authority': 'evil.test' },
+        socket: { remoteAddress: '127.0.0.1' },
+      },
+      false
+    ),
+    false
+  );
+  assert.equal(
+    isAuthorizedLocalRequest(
+      {
+        headers: { ':authority': 'localhost:5173' },
+        socket: { remoteAddress: '127.0.0.1' },
+      },
+      false
+    ),
+    true
+  );
+  assert.equal(
+    isAuthorizedLocalRequest(
+      {
+        headers: {
+          host: '127.0.0.1:5173',
+          origin: ['http://localhost:5173', 'https://attacker.test'],
+        },
         socket: { remoteAddress: '127.0.0.1' },
       },
       false

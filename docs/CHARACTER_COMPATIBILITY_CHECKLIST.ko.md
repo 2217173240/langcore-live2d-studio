@@ -22,8 +22,8 @@
 
 ## 4. 엔진 중립성
 
-- [ ] `src/engine/`에 캐릭터 ID, 팩 경로, 특정 캐릭터 전용 우회 코드, `src/characters/` 런타임 import를 넣지 않았습니다(`../characters/types` 타입 전용 import만 허용).
-- [ ] `src/engine/`이나 공용 문서를 고치기 전에 전혀 다른 캐릭터에도 그대로 통하는지 확인하고, 그렇지 않으면 `rig.json`으로 옮겼습니다.
+- [ ] Studio `src/engine/`(앱 측 보조 모듈)와 `banana-live2d-player`의 `src/engine/`(렌더링/물리/트래킹 엔진) 모두에 캐릭터 ID, 팩 경로, 특정 캐릭터 전용 우회 코드, `src/characters/` 런타임 import를 넣지 않았습니다(`../characters/types` 타입 전용 import만 허용).
+- [ ] Studio `src/engine/`, `banana-live2d-player`의 `src/engine/` 또는 공용 문서를 고치기 전에 전혀 다른 캐릭터에도 그대로 통하는지 확인하고, 그렇지 않으면 `rig.json`으로 옮겼습니다.
 - [ ] 필드나 역할을 확장할 때는 소스 코드만 갱신하고 문서는 링크로 연결하며, 자주 바뀌는 상수나 목록을 본문에 복사하지 않습니다.
 
 ## 5. 검증

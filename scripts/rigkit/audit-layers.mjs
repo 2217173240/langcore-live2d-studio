@@ -8,6 +8,7 @@ import {
   PACK_VRAM_HARD_BYTES,
   PACK_VRAM_WARN_BYTES,
 } from '../perf-budget-config.mjs';
+import { resolvePartFile } from '../packPaths.mjs';
 import { auditAnatomyContract, measureRigGeometry } from './anatomy.mjs';
 
 const MiB = 1024 * 1024;
@@ -109,36 +110,37 @@ function isWithinDir(parentAbs, childAbs) {
 }
 
 function resolvePartFilePath(rigDirAbs, rawSrc) {
-  const cleanSrc = String(rawSrc || '').split(/[?#]/, 1)[0].trim();
+  const raw = String(rawSrc || '');
+  const cleanSrc = raw.split(/[?#]/, 1)[0].trim();
   if (!cleanSrc) return { kind: 'invalid', cleanSrc };
-  if (/^https?:\/\//i.test(cleanSrc)) return { kind: 'remote', cleanSrc };
-  if (
-    cleanSrc.includes('..') ||
-    cleanSrc.includes('\\') ||
-    cleanSrc.includes(':') ||
-    /[\u0000-\u001f\u007f]/.test(cleanSrc) ||
-    path.isAbsolute(cleanSrc)
-  ) {
-    return { kind: 'unsafe', cleanSrc };
+  const resolved = resolvePartFile({ rigFile: path.join(rigDirAbs, 'rig.json'), src: raw });
+  if (resolved.kind === 'remote') return { kind: 'remote', cleanSrc: resolved.cleanSrc };
+  if (resolved.kind === 'unsafe') return { kind: 'unsafe', cleanSrc: resolved.cleanSrc };
+  if (resolved.kind === 'local') {
+    return {
+      kind: 'local',
+      cleanSrc: resolved.cleanSrc,
+      filePath: resolved.filePath,
+      ext: path.extname(resolved.filePath).toLowerCase(),
+    };
   }
-
-  const stripped = cleanSrc.replace(/^(?:\.\/)+/, '');
-  if (stripped.startsWith('/')) return { kind: 'unsafe', cleanSrc };
-  const candidates = [];
-  const partsIdx = stripped.indexOf('/parts/');
-  if (partsIdx >= 0) {
-    candidates.push(path.resolve(rigDirAbs, stripped.slice(partsIdx + 1)));
-  }
-  candidates.push(path.resolve(rigDirAbs, stripped));
-  candidates.push(path.resolve(rigDirAbs, 'parts', path.basename(stripped)));
-
-  for (const candidate of candidates) {
-    if (!isWithinDir(rigDirAbs, candidate)) continue;
-    if (fs.existsSync(candidate)) {
-      return { kind: 'local', cleanSrc, filePath: candidate, ext: path.extname(candidate).toLowerCase() };
+  const stripped = resolved.cleanSrc.replace(/^(?:\.\/)+/, '');
+  const fallback = path.resolve(rigDirAbs, 'parts', path.basename(stripped));
+  if (isWithinDir(rigDirAbs, fallback) && fs.existsSync(fallback)) {
+    try {
+      if (isWithinDir(fs.realpathSync(rigDirAbs), fs.realpathSync(fallback)) && fs.statSync(fallback).isFile()) {
+        return {
+          kind: 'local',
+          cleanSrc: resolved.cleanSrc,
+          filePath: fallback,
+          ext: path.extname(fallback).toLowerCase(),
+        };
+      }
+    } catch {
+      return { kind: 'unsafe', cleanSrc: resolved.cleanSrc };
     }
   }
-  return { kind: 'missing', cleanSrc, ext: path.extname(cleanSrc).toLowerCase() };
+  return { kind: 'missing', cleanSrc: resolved.cleanSrc, ext: path.extname(resolved.cleanSrc).toLowerCase() };
 }
 
 function resolveCanvasY(pair, schema, canvasHeight) {
@@ -449,13 +451,13 @@ export function auditRigDirectory(rigDir, opts = {}) {
   metrics.canvasHeight = canvasHeight;
   metrics.partCount = rig.parts.length;
 
-  // Root-level schema hygiene checks against banana-live2d-player@0.13.0
+  // Root-level schema hygiene checks against banana-live2d-player
   const unknownRootKeys = Object.keys(rig).filter((k) => !KNOWN_ROOT_KEYS.has(k));
   if (unknownRootKeys.length > 0) {
     warnings.push({
       code: 'UNKNOWN_ROOT_KEY',
       message:
-        `rig.json contains unknown/ignored root key(s) under banana-live2d-player@0.13.0: ${unknownRootKeys.join(', ')}`,
+        `rig.json contains unknown/ignored root key(s) under banana-live2d-player: ${unknownRootKeys.join(', ')}`,
       details: { keys: unknownRootKeys },
     });
   }
@@ -552,7 +554,7 @@ export function auditRigDirectory(rigDir, opts = {}) {
           code: 'UNKNOWN_PART_KEY',
           partId,
           message:
-            `Part "${partId}" contains unknown/ignored key(s) under banana-live2d-player@0.13.0: ${unknownPartKeys.join(', ')}`,
+            `Part "${partId}" contains unknown/ignored key(s) under banana-live2d-player: ${unknownPartKeys.join(', ')}`,
           details: { keys: unknownPartKeys },
         });
       }

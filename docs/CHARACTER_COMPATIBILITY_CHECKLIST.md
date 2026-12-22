@@ -22,8 +22,8 @@
 
 ## 4. 引擎无关原则
 
-- [ ] `src/engine/` 不含角色 ID、资源包路径、单角色特判，也不导入 `src/characters/` 下的运行时模块（仅允许 `../characters/types` 纯类型导入）。
-- [ ] 修改 `src/engine/` 或共享文档前先问一句：这段逻辑换个完全无关的角色还成立吗？不成立就放进 `rig.json`。
+- [ ] Studio `src/engine/`（应用侧辅助模块）与 `banana-live2d-player` 的 `src/engine/`（渲染/物理/追踪引擎）均不含角色 ID、资源包路径、单角色特判，也不导入 `src/characters/` 下的运行时模块（仅允许 `../characters/types` 纯类型导入）。
+- [ ] 修改 Studio `src/engine/`、`banana-live2d-player` 的 `src/engine/` 或共享文档前先问一句：这段逻辑换个完全无关的角色还成立吗？不成立就放进 `rig.json`。
 - [ ] 扩展字段或角色时只改源码真源，文档直接链接过去，不把易变常量和列表抄进正文。
 
 ## 5. 验收检查

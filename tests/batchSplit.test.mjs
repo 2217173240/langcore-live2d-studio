@@ -6,7 +6,10 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TEST_FILE = path.join(ROOT_DIR, 'scripts', 'nb3-batch-split', 'test_batch_split.py');
+const TEST_FILES = [
+  path.join(ROOT_DIR, 'scripts', 'nb3-batch-split', 'test_batch_split.py'),
+  path.join(ROOT_DIR, 'scripts', 'nb3-batch-split', 'test_rear_hair.py'),
+];
 
 function findPython3() {
   const candidates = [];
@@ -46,13 +49,15 @@ test('nb3-batch-split Python unit tests pass', (t) => {
     t.skip('Python 3 not available in PATH');
     return;
   }
-  const run = spawnSync(python.cmd, [...python.prefixArgs, '-B', TEST_FILE, '-v'], {
-    cwd: ROOT_DIR,
-    encoding: 'utf8',
-  });
-  assert.equal(
-    run.status,
-    0,
-    `Python unit tests failed (exit ${run.status}):\n${run.stdout}\n${run.stderr}`
-  );
+  for (const testFile of TEST_FILES) {
+    const run = spawnSync(python.cmd, [...python.prefixArgs, '-B', testFile, '-v'], {
+      cwd: ROOT_DIR,
+      encoding: 'utf8',
+    });
+    assert.equal(
+      run.status,
+      0,
+      `Python unit tests failed in ${path.basename(testFile)} (exit ${run.status}):\n${run.stdout}\n${run.stderr}`
+    );
+  }
 });

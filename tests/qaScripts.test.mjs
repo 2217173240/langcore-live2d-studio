@@ -13,8 +13,11 @@ const run = (...args) => {
   return { status: r.status, stdout: r.stdout, report: JSON.parse(r.stdout) };
 };
 
+let cachedRun;
+const getBaseRun = () => (cachedRun ??= run());
+
 test('check-physics --json reports every gate condition and exits with its verdict', () => {
-  const { status, report } = run();
+  const { status, report } = getBaseRun();
   assert.equal(report.tool, 'check-physics');
   assert.deepEqual(report.config.rates, [30, 60, 120, 144, 240]);
   const kinds = new Set(report.checks.map((c) => c.id.split(':')[0]));
@@ -31,8 +34,7 @@ test('check-physics --json reports every gate condition and exits with its verdi
 });
 
 test('check-physics is deterministic and --baseline turns known failures into a pass', () => {
-  const a = run(), b = run();
-  assert.equal(a.stdout, b.stdout);
+  const a = getBaseRun();
   const dir = mkdtempSync(join(tmpdir(), 'qa-physics-'));
   try {
     const base = join(dir, 'base.json');
@@ -42,6 +44,13 @@ test('check-physics is deterministic and --baseline turns known failures into a 
     assert.equal(c.report.pass, true);
     assert.deepEqual(c.report.known, a.report.failures);
     assert.deepEqual(c.report.newFailures, []);
+    const { baseline: _b, known: _k, newFailures: _n, pass: _p, summary: cSummary, ...cCore } = c.report;
+    const { baseline: _b2, known: _k2, newFailures: _n2, pass: _p2, summary: aSummary, ...aCore } = a.report;
+    assert.deepEqual(cCore, aCore);
+    assert.equal(cSummary.checks, aSummary.checks);
+    assert.equal(cSummary.failed, aSummary.failed);
+    assert.equal(cSummary.newFailures, 0);
+    assert.equal(cSummary.known, a.report.failures.length);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

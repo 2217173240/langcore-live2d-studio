@@ -91,6 +91,38 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
 
   if (!part) return null;
 
+  const downloadHref = resolvePartDownloadHref(part.src);
+  const handleDownloadClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    let resolved: URL;
+    try {
+      resolved = new URL(downloadHref, window.location.href);
+    } catch {
+      return;
+    }
+    if (
+      (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') ||
+      resolved.origin === window.location.origin
+    ) {
+      return;
+    }
+    e.preventDefault();
+    try {
+      const res = await fetch(resolved.href);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = `${part.id}.png`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch {
+      window.open(resolved.href, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   const goPrev = () => {
     if (parts.length <= 1) return;
     onSelectPart(parts[(currentIdx - 1 + parts.length) % parts.length].id);
@@ -371,8 +403,9 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
             </button>
 
             <a
-              href={resolvePartDownloadHref(part.src)}
+              href={downloadHref}
               download={`${part.id}.png`}
+              onClick={handleDownloadClick}
               className="md3-interactive h-8 px-3 rounded-full text-[11.5px] font-semibold flex items-center gap-1"
               style={{
                 background: 'var(--md-sys-color-primary-container)',

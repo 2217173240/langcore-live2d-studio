@@ -90,8 +90,8 @@ export type ObsBridgeRole = 'studio' | 'obs';
 
 export type ObsBridgeMessage =
   | { type: 'obs:status'; status: ObsBridgeStatus }
-  | { type: 'studio:connection'; connected: boolean }
-  | { type: 'state:sync'; state: ObsStageSnapshot }
+  | { type: 'studio:connection'; connected: boolean; primaryEpoch?: number }
+  | { type: 'state:sync'; state: ObsStageSnapshot; primaryEpoch?: number }
   | { type: 'frame:params'; frame: ObsLiveFrame };
 
 export type ObsDriverTier =

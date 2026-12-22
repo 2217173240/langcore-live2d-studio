@@ -79,3 +79,21 @@ test('four actors stay between the desktop panels and inside a portrait stage', 
     assert.ok(right < w - (w >= 1024 ? 324 : 0) - 0.1 * w * zoom);
   }
 });
+
+test('stageHome guards NaN height and enforces the 0.3 studio zoom floor', () => {
+  for (const guests of [0, 3]) {
+    const view = stageHome(500, NaN, guests);
+    assert.ok(Number.isFinite(view.zoom) && view.zoom >= 0.3);
+    assert.ok(Number.isFinite(view.panX));
+    assert.ok(Number.isFinite(view.panY));
+  }
+  const tallDesktopGroup = stageHome(1024, 4000, 3);
+  assert.ok(tallDesktopGroup.zoom >= 0.3);
+  const sanitized = sanitizeRenderView(
+    tallDesktopGroup,
+    tallDesktopGroup.zoom,
+    tallDesktopGroup.panX,
+    tallDesktopGroup.panY
+  );
+  assert.equal(isHomeView(sanitized, tallDesktopGroup), true);
+});

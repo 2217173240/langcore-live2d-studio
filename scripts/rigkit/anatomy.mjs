@@ -151,7 +151,7 @@ export function validateAnatomy(anatomy) {
     warnings.push({
       code: 'DEPRECATED_MOUTH_BLEP_CLOSED',
       message:
-        'mouthBlepClosed is obsolete in banana-live2d-player@0.13.0 and is never emitted to rig.json; ' +
+        'mouthBlepClosed is obsolete in banana-live2d-player and is never emitted to rig.json; ' +
         'closed-mouth blep activates automatically when a visible mouth_tongue_out layer is present',
     });
   }
@@ -315,7 +315,7 @@ function buildPhysicsPatch(physicsDecl) {
 }
 
 /**
- * Derives a clean `banana-live2d-player@0.13.0`-native numeric `rig.json` patch from a
+ * Derives a clean `banana-live2d-player`-native numeric `rig.json` patch from a
  * Phase 0 `anatomy` declaration and rig geometry.
  *
  * Guarantees:
@@ -403,7 +403,7 @@ export function deriveAnatomyRigPatch(anatomy = {}, rig = {}) {
     }
   }
 
-  // 6. physics.chains (ALWAYS a valid 0.13.0 PhysicsChainSpec[] array)
+  // 6. physics.chains (ALWAYS a valid PhysicsChainSpec[] array)
   if (isPlainObject(anatomy.physics)) {
     const hasTuning =
       anatomy.physics.hairWeight !== undefined ||
@@ -436,7 +436,7 @@ export function auditAnatomyContract(anatomy, rig) {
   if (rig?.mouthBlepClosed !== undefined || rig?.mouth?.mouthBlepClosed !== undefined) {
     warnings.push({
       code: 'DEPRECATED_MOUTH_BLEP_CLOSED',
-      message: 'rig.json contains obsolete mouthBlepClosed; remove it and rely on visible mouth_tongue_out in 0.13.0+',
+      message: 'rig.json contains obsolete mouthBlepClosed; remove it and rely on visible mouth_tongue_out in banana-live2d-player',
     });
   }
 

@@ -57,7 +57,7 @@ export function resolvePartFile({ rigFile, src, publicDir }) {
       rawTrimmed.includes(':') ||
       rawTrimmed.split(/[\\/]/).includes('..') ||
       rel.split('/').includes('..');
-    const partsIdx = rel.indexOf('/parts/');
+    const partsIdx = rel.lastIndexOf('/parts/');
     filePath = unsafe ? null : resolveWithinDir(rigDir, partsIdx >= 0 ? rel.slice(partsIdx + 1) : rel);
   }
   if (!filePath) return { kind: 'unsafe', cleanSrc };

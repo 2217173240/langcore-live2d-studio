@@ -147,6 +147,7 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
   const obsClients = new Set<ObsWsLike>();
 
   let primaryStudio: ObsWsLike | null = null;
+  let primaryEpoch = 0;
   let primarySynced = false;
   let cachedState: ObsStageSnapshot | null = null;
   let cachedFrame: ObsLiveFrame | null = null;
@@ -193,18 +194,19 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
       studioClients.add(ws);
       primaryStudio = ws;
       if (changedPrimary) {
+        primaryEpoch += 1;
         primarySynced = false;
         cachedFrame = null;
       }
       broadcastStatusToStudios();
       if (wasEmpty) {
-        broadcastTo(obsClients, { type: 'studio:connection', connected: true });
+        broadcastTo(obsClients, { type: 'studio:connection', connected: true, primaryEpoch });
       }
     } else {
       obsClients.add(ws);
-      safeSend(ws, { type: 'studio:connection', connected: studioClients.size > 0 });
+      safeSend(ws, { type: 'studio:connection', connected: studioClients.size > 0, primaryEpoch });
       if (cachedState) {
-        safeSend(ws, { type: 'state:sync', state: cachedState });
+        safeSend(ws, { type: 'state:sync', state: cachedState, primaryEpoch });
       }
       if (cachedFrame && studioClients.size > 0) {
         safeSend(ws, { type: 'frame:params', frame: cachedFrame });
@@ -230,11 +232,12 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
         const promoted = primaryStudio !== ws;
         primaryStudio = ws;
         if (promoted) {
+          primaryEpoch += 1;
           cachedFrame = null;
         }
         primarySynced = true;
         cachedState = msg.state;
-        broadcastTo(obsClients, { type: 'state:sync', state: cachedState });
+        broadcastTo(obsClients, { type: 'state:sync', state: cachedState, primaryEpoch });
         if (promoted) {
           broadcastStatusToStudios();
         }
@@ -245,6 +248,7 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
         if (!isValidLiveFrame(msg.frame)) return;
         if (primaryStudio === null) {
           primaryStudio = ws;
+          primaryEpoch += 1;
           primarySynced = false;
           broadcastStatusToStudios();
         } else if (primaryStudio !== ws) {
@@ -263,12 +267,13 @@ export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBrid
         if (!studioClients.delete(ws)) return;
         if (primaryStudio === ws) {
           primaryStudio = pickFallbackPrimaryStudio();
+          primaryEpoch += 1;
           primarySynced = false;
           cachedFrame = null;
         }
         if (studioClients.size === 0) {
           cachedFrame = null;
-          broadcastTo(obsClients, { type: 'studio:connection', connected: false });
+          broadcastTo(obsClients, { type: 'studio:connection', connected: false, primaryEpoch });
         } else {
           broadcastStatusToStudios();
         }

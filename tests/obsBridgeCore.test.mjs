@@ -257,8 +257,9 @@ test('OBS bridge replays cached state/frame, broadcasts to multiple OBS clients,
   // OBS #1 connects -> immediately receives studio:connection + cached snapshot
   const obs1 = new MockWs();
   core.handleWsConnection(obs1, 'obs');
-  assert.deepEqual(obs1.sent[0], { type: 'studio:connection', connected: true });
+  assert.deepEqual(obs1.sent[0], { type: 'studio:connection', connected: true, primaryEpoch: 1 });
   assert.equal(obs1.sent[1].type, 'state:sync');
+  assert.equal(obs1.sent[1].primaryEpoch, 1);
   assert.equal(obs1.sent[1].state.characterId, 'dafeiyu');
   assert.equal(obs1.sent[1].state.partStates.hair_bangs.opacity, 0.75);
   assert.deepEqual(studioWs.sent.at(-1), {
@@ -274,8 +275,9 @@ test('OBS bridge replays cached state/frame, broadcasts to multiple OBS clients,
   // OBS #2 joins -> gets connection + snapshot + latest frame
   const obs2 = new MockWs();
   core.handleWsConnection(obs2, 'obs');
-  assert.deepEqual(obs2.sent[0], { type: 'studio:connection', connected: true });
+  assert.deepEqual(obs2.sent[0], { type: 'studio:connection', connected: true, primaryEpoch: 1 });
   assert.equal(obs2.sent[1].type, 'state:sync');
+  assert.equal(obs2.sent[1].primaryEpoch, 1);
   assert.deepEqual(obs2.sent[2], { type: 'frame:params', frame: frame1 });
   assert.deepEqual(studioWs.sent.at(-1), {
     type: 'obs:status',
@@ -293,14 +295,15 @@ test('OBS bridge replays cached state/frame, broadcasts to multiple OBS clients,
 
   // Studio disconnects -> all OBS clients notified immediately and stale cached frame cleared
   studioWs.close();
-  assert.deepEqual(obs1.sent.at(-1), { type: 'studio:connection', connected: false });
-  assert.deepEqual(obs2.sent.at(-1), { type: 'studio:connection', connected: false });
+  assert.deepEqual(obs1.sent.at(-1), { type: 'studio:connection', connected: false, primaryEpoch: 2 });
+  assert.deepEqual(obs2.sent.at(-1), { type: 'studio:connection', connected: false, primaryEpoch: 2 });
 
   // New OBS #3 connects while Studio is offline -> sees connected:false + last snapshot, no stale frame
   const obs3 = new MockWs();
   core.handleWsConnection(obs3, 'obs');
-  assert.deepEqual(obs3.sent[0], { type: 'studio:connection', connected: false });
+  assert.deepEqual(obs3.sent[0], { type: 'studio:connection', connected: false, primaryEpoch: 2 });
   assert.equal(obs3.sent[1].type, 'state:sync');
+  assert.equal(obs3.sent[1].primaryEpoch, 2);
   assert.equal(obs3.sent.length, 2);
 
   obs1.close();
@@ -375,7 +378,53 @@ test('primary Studio arbitration prevents frame flicker across multiple Studio t
 
   // Closing last Studio (B) notifies OBS of disconnect
   studioB.close();
-  assert.deepEqual(obs.sent.at(-1), { type: 'studio:connection', connected: false });
+  assert.deepEqual(obs.sent.at(-1), { type: 'studio:connection', connected: false, primaryEpoch: 5 });
+
+  obs.close();
+  core.dispose();
+});
+
+test('primaryEpoch increments monotonically across same-character primary failover without mutating frame:params', async () => {
+  const { createObsBridgeCore } = await import('../server/obsBridgeCore.ts');
+  const core = createObsBridgeCore();
+
+  const obs = new MockWs();
+  core.handleWsConnection(obs, 'obs');
+  assert.deepEqual(obs.sent[0], { type: 'studio:connection', connected: false, primaryEpoch: 0 });
+
+  const studioA = new MockWs();
+  core.handleWsConnection(studioA, 'studio');
+  assert.deepEqual(obs.sent.at(-1), { type: 'studio:connection', connected: true, primaryEpoch: 1 });
+
+  const sameCharSnap = makeSnapshot({ characterId: 'langcore' });
+  studioA.emit('message', JSON.stringify({ type: 'state:sync', state: sameCharSnap }));
+  assert.equal(obs.sent.at(-1).type, 'state:sync');
+  assert.equal(obs.sent.at(-1).primaryEpoch, 1);
+
+  const frameA = { params: [1, 2], ts: 100 };
+  studioA.emit('message', JSON.stringify({ type: 'frame:params', frame: frameA }));
+  assert.deepEqual(obs.sent.at(-1), { type: 'frame:params', frame: frameA });
+
+  // Studio B connects on the same character and takes primary (epoch 2).
+  const studioB = new MockWs();
+  core.handleWsConnection(studioB, 'studio');
+  studioB.emit('message', JSON.stringify({ type: 'state:sync', state: sameCharSnap }));
+  assert.equal(obs.sent.at(-1).type, 'state:sync');
+  assert.equal(obs.sent.at(-1).primaryEpoch, 2);
+
+  // Studio B disconnects; Studio A resumes primary on the same character (epoch 3).
+  studioB.close();
+  studioA.emit('message', JSON.stringify({ type: 'state:sync', state: sameCharSnap }));
+  assert.equal(obs.sent.at(-1).type, 'state:sync');
+  assert.equal(obs.sent.at(-1).primaryEpoch, 3);
+
+  // Repeated state:sync from the same primary keeps the epoch steady.
+  studioA.emit('message', JSON.stringify({ type: 'state:sync', state: sameCharSnap }));
+  assert.equal(obs.sent.at(-1).primaryEpoch, 3);
+
+  // Final disconnect increments epoch again (epoch 4).
+  studioA.close();
+  assert.deepEqual(obs.sent.at(-1), { type: 'studio:connection', connected: false, primaryEpoch: 4 });
 
   obs.close();
   core.dispose();

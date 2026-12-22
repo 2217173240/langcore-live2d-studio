@@ -214,7 +214,7 @@ test('cleanAlphaDust zeroes alpha <= 7 while preserving alpha >= 8', () => {
   assert.deepEqual(readPixel(png, 3, 1), [50, 90, 200, 255]);
 });
 
-test('createAtomicPackWriter preserves native resolution, live 0.13.0 part fields, and drops dead 0.9 writers', () => {
+test('createAtomicPackWriter preserves native resolution, live rig part fields, and drops dead 0.9 writers', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rigkit-native-'));
   try {
     const targetDir = path.join(root, 'pack');
@@ -460,7 +460,7 @@ test('healScleraPinholes seals 5px interior hole with bit-identical outer AA and
   assert.equal(Buffer.compare(tearPng.data, beforeTear), 0, 'gross tear buffer must be left bit-for-bit untouched');
 });
 
-test('anatomy.mjs derives 0.13.0-native numeric patches that parse cleanly via parseRigManifest', () => {
+test('anatomy.mjs derives player-native numeric patches that parse cleanly via parseRigManifest', () => {
   const baseRig = {
     schema: 2,
     modelName: 'Anatomy Test Rig',
@@ -528,7 +528,7 @@ test('anatomy.mjs derives 0.13.0-native numeric patches that parse cleanly via p
   assert.equal(Array.isArray(patch.physics.chains), true, 'physics.chains must be an array');
   assert.ok(patch.physics.chains.some((c) => c.id === 'skirt' && c.outputs.some((o) => o.param === 'ParamSkirtSway2')));
 
-  // Must parse cleanly through banana-live2d-player@0.13.0 parseRigManifest
+  // Must parse cleanly through banana-live2d-player parseRigManifest
   const merged = { ...baseRig, ...patch };
   const parsed = parseRigManifest(merged, 'anatomy-test');
   assert.deepEqual(parsed.headRange, patch.headRange);
@@ -1098,7 +1098,84 @@ test('resolvePartFile checks raw src before stripping query/hash and rejects dir
     assert.equal(resolvePartFile({ rigFile, src: 'parts/a.png#x=..\\y' }).kind, 'unsafe');
     assert.equal(resolvePartFile({ rigFile, src: 'parts/a.png?redirect=http://evil' }).kind, 'unsafe');
     assert.equal(resolvePartFile({ rigFile, src: 'parts/' }).kind, 'missing');
+
+    // Nested /parts/ prefixes use the last segment boundary (matching localCharacterPack.ts)
+    assert.deepEqual(
+      resolvePartFile({ rigFile, src: './foo/parts/bar/parts/a.png' }),
+      {
+        kind: 'local',
+        cleanSrc: './foo/parts/bar/parts/a.png',
+        filePath: path.join(partsDir, 'a.png'),
+      }
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('auditRigDirectory rejects pre-strip unsafe paths and symlink escapes', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-paths-hard-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-paths-out-'));
+  try {
+    const partsDir = path.join(dir, 'parts');
+    fs.mkdirSync(partsDir, { recursive: true });
+    const tiny = makePng(8, 8, () => [200, 100, 100, 255]);
+    const tinyBuf = PNG.sync.write(tiny);
+    fs.writeFileSync(path.join(partsDir, 'safe.png'), tinyBuf);
+    fs.writeFileSync(path.join(outside, 'secret.png'), tinyBuf);
+    fs.symlinkSync(path.join(outside, 'secret.png'), path.join(partsDir, 'escape.png'));
+
+    const rig = {
+      schema: 2,
+      modelName: 'Audit Path Security Test',
+      version: '1.0.0',
+      canvasWidth: 64,
+      canvasHeight: 64,
+      headPivot: [32, 32],
+      neckPivot: [32, 48],
+      eyeLCenter: [40, 24],
+      eyeRCenter: [24, 24],
+      mouthCenter: [32, 40],
+      parts: [
+        {
+          id: 'bad_query',
+          name: 'Bad Query',
+          nameZh: 'Bad Query',
+          group: 'head',
+          zIndex: 0,
+          pivot: [32, 32],
+          meshCols: 2,
+          meshRows: 2,
+          src: './parts/safe.png?x=1\n',
+          bounds: { x: 0, y: 0, w: 8, h: 8 },
+          visible: true,
+          opacity: 1,
+        },
+        {
+          id: 'bad_symlink',
+          name: 'Bad Symlink',
+          nameZh: 'Bad Symlink',
+          group: 'head',
+          zIndex: 1,
+          pivot: [32, 32],
+          meshCols: 2,
+          meshRows: 2,
+          src: './parts/escape.png',
+          bounds: { x: 0, y: 0, w: 8, h: 8 },
+          visible: true,
+          opacity: 1,
+        },
+      ],
+    };
+    fs.writeFileSync(path.join(dir, 'rig.json'), JSON.stringify(rig));
+
+    const result = auditRigDirectory(dir);
+    assert.equal(result.ok, false);
+    const unsafeIds = result.errors.filter((e) => e.code === 'INVALID_PART_SRC').map((e) => e.partId);
+    assert.ok(unsafeIds.includes('bad_query'), `expected bad_query INVALID_PART_SRC, got ${JSON.stringify(result.errors)}`);
+    assert.ok(unsafeIds.includes('bad_symlink'), `expected bad_symlink INVALID_PART_SRC, got ${JSON.stringify(result.errors)}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
   }
 });
