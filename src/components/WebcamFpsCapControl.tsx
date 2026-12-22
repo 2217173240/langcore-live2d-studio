@@ -5,12 +5,15 @@ import { useI18n } from '../i18n/translations';
 interface WebcamFpsCapControlProps {
   value: WebcamFpsLimit;
   onChange: (limit: WebcamFpsLimit) => void;
+  /** Camera frames that really reach the page per second, which can stay below the cap. */
+  cameraFps?: number;
   size?: 'compact' | 'regular';
 }
 
 export function WebcamFpsCapControl({
   value,
   onChange,
+  cameraFps,
   size = 'compact',
 }: WebcamFpsCapControlProps) {
   const { t } = useI18n();
@@ -25,6 +28,11 @@ export function WebcamFpsCapControl({
         style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
       >
         {t.webcamFps}
+        {cameraFps !== undefined ? (
+          <span className="block text-[10px] font-normal opacity-80" data-webcam-camera-fps="">
+            {`${t.cameraFpsActual} ${cameraFps} FPS`}
+          </span>
+        ) : null}
       </span>
       <div
         role="group"

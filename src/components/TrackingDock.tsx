@@ -695,6 +695,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             <WebcamFpsCapControl
               value={trackingConfig.webcamFpsLimit}
               onChange={(webcamFpsLimit) => onChangeTrackingConfig({ webcamFpsLimit })}
+              cameraFps={cameraActive ? telemetry.cameraFps : undefined}
             />
           </>
         )}

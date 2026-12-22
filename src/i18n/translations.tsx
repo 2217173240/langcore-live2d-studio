@@ -207,6 +207,7 @@ export interface TranslationDict {
   exprGain: string;
   micLipSpeed: string;
   webcamFps: string;
+  cameraFpsActual: string;
   fpsUnlimited: string;
   // iPhone VTS & OBS sync
   sourceWebcam: string;
@@ -613,6 +614,7 @@ const ZH_CN: TranslationDict = {
   exprGain: '表情增益',
   micLipSpeed: '音捕口型速度',
   webcamFps: '帧率上限',
+  cameraFpsActual: '实际输入',
   fpsUnlimited: '不限',
   sourceWebcam: '摄像头',
   sourceIphoneVts: 'iPhone VTS',
@@ -1087,6 +1089,7 @@ const ZH_TW: TranslationDict = {
   exprGain: '表情增益',
   micLipSpeed: '音捕口型速度',
   webcamFps: '幀率上限',
+  cameraFpsActual: '實際輸入',
   fpsUnlimited: '不限',
   sourceWebcam: '攝影機',
   sourceIphoneVts: 'iPhone VTS',
@@ -1561,6 +1564,7 @@ const EN: TranslationDict = {
   exprGain: 'Expr Gain',
   micLipSpeed: 'Mic Lip Speed',
   webcamFps: 'Frame rate cap',
+  cameraFpsActual: 'Actual input',
   fpsUnlimited: 'Unlimited',
   sourceWebcam: 'Webcam',
   sourceIphoneVts: 'iPhone VTS',
@@ -2035,6 +2039,7 @@ const JA: TranslationDict = {
   exprGain: '表情ゲイン',
   micLipSpeed: '音声リップ速度',
   webcamFps: 'フレームレート上限',
+  cameraFpsActual: '実際の入力',
   fpsUnlimited: '無制限',
   sourceWebcam: 'カメラ',
   sourceIphoneVts: 'iPhone VTS',
@@ -2509,6 +2514,7 @@ const KO: TranslationDict = {
   exprGain: '표정 감도',
   micLipSpeed: '음성 립 속도',
   webcamFps: '프레임 속도 제한',
+  cameraFpsActual: '실제 입력',
   fpsUnlimited: '제한 없음',
   sourceWebcam: '웹캠',
   sourceIphoneVts: 'iPhone VTS',

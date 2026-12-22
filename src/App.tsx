@@ -1140,14 +1140,28 @@ export function App() {
     [iphoneTrackerRef, isObsMode]
   );
 
+  const syncCaptureFpsLimit = useCallback(
+    (limit: FaceTrackingConfig['webcamFpsLimit']) => {
+      const isPhone =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(pointer: coarse)').matches;
+      void trackerRef.current.setCaptureFpsLimit(limit === 0 && isPhone ? 30 : limit);
+    },
+    [trackerRef]
+  );
+
   const applyTrackingConfigPatch = useCallback(
     (patch: Partial<FaceTrackingConfig>) => {
       const next = mergeTrackingConfig(trackingConfigRef.current, patch);
       trackingConfigRef.current = next;
       setTrackingConfig(next);
       pushSharedControl({ trackingConfig: next });
+      if (patch.webcamFpsLimit !== undefined) {
+        syncCaptureFpsLimit(next.webcamFpsLimit);
+      }
     },
-    [pushSharedControl]
+    [pushSharedControl, syncCaptureFpsLimit]
   );
 
   const restorePrivacyMode = useCallback(() => {
@@ -2398,6 +2412,15 @@ export function App() {
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [isObsMode, showCameraError, trackerRef]);
+
+  // The render loop only paces drawing. The camera needs the cap too, or it stays at its own rate.
+  // On phones, Unlimited keeps the camera at 30: detection is their heaviest load, and the tracker
+  // fills in the motion between camera frames. Choosing 60 still asks for 60.
+  // Only react to webcamFpsLimit changes here (explicit cap clicks also retry via applyTrackingConfigPatch),
+  // so dragging unrelated tracking sliders never triggers repeated camera constraint retries.
+  useEffect(() => {
+    syncCaptureFpsLimit(trackingConfig.webcamFpsLimit);
+  }, [trackingConfig.webcamFpsLimit, syncCaptureFpsLimit]);
 
   const startWebcam = useCallback(async () => {
     const video = miniStageOpenRef.current
