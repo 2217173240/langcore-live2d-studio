@@ -327,6 +327,7 @@ function readJsonBody(req) {
     const chunks = [];
     let totalBytes = 0;
     let settled = false;
+    let ended = false;
 
     const fail = (err) => {
       if (settled) return;
@@ -347,6 +348,7 @@ function readJsonBody(req) {
       chunks.push(buf);
     });
     req.on('end', () => {
+      ended = true;
       if (settled) return;
       settled = true;
       if (chunks.length === 0) {
@@ -358,6 +360,12 @@ function readJsonBody(req) {
         resolve(raw ? JSON.parse(raw) : {});
       } catch {
         reject(createBridgeError('INVALID_JSON', 400));
+      }
+    });
+    req.on('aborted', () => fail(createBridgeError('REQUEST_ABORTED', 400)));
+    req.on('close', () => {
+      if (!ended && !req.complete) {
+        fail(createBridgeError('REQUEST_ABORTED', 400));
       }
     });
     req.on('error', () => fail(createBridgeError('INVALID_REQUEST_BODY', 400)));
@@ -883,14 +891,15 @@ export function createBridgeController(deps = {}) {
 }
 
 export function vtsIphoneBridgePlugin() {
-  const bridge = createBridgeController();
   return {
     name: 'vts-iphone-udp-bridge',
     configureServer(server) {
+      const bridge = createBridgeController();
       server.middlewares.use(bridge.middleware);
       server.httpServer?.once('close', () => bridge.close());
     },
     configurePreviewServer(server) {
+      const bridge = createBridgeController();
       server.middlewares.use(bridge.middleware);
       server.httpServer?.once('close', () => bridge.close());
     },

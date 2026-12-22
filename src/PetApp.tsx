@@ -153,11 +153,20 @@ export function PetApp() {
   const [audioActive, setAudioActive] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [rendererError, setRendererError] = useState<string | null>(null);
+  const [rendererRetryTick, setRendererRetryTick] = useState(0);
+  const [rigError, setRigError] = useState<string | null>(null);
+  const [rigRetryTick, setRigRetryTick] = useState(0);
   const [contextRestoreTick, setContextRestoreTick] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const resizeGripRef = useRef<HTMLDivElement | null>(null);
+  const errorChipRef = useRef<HTMLDivElement | null>(null);
+  const rendererErrorRef = useRef<string | null>(null);
+  rendererErrorRef.current = rendererError;
+  const rigErrorRef = useRef<string | null>(null);
+  rigErrorRef.current = rigError;
 
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
   const physicsRef = useRef<Live2DPhysicsEngine>(new Live2DPhysicsEngine());
@@ -228,6 +237,9 @@ export function PetApp() {
   >(() => {});
   const cameraInterruptedRef = useRef(t.cameraInterrupted);
   cameraInterruptedRef.current = t.cameraInterrupted;
+  const loadFailedRef = useRef(t.loadFailed);
+  loadFailedRef.current = t.loadFailed;
+  const errorTelemetrySentRef = useRef(false);
 
   useEffect(() => {
     document.title = '';
@@ -377,6 +389,7 @@ export function PetApp() {
       const error = err instanceof Error ? err.message : t.toastCameraFailed;
       setWebcamActive(false);
       publishStatusRef.current({ webcamActive: false });
+      showPetToast(t.toastCameraFailed);
       socketRef.current?.send({
         type: 'pet:telemetry',
         telemetry: { ...IDLE_TELEMETRY, error },
@@ -386,7 +399,7 @@ export function PetApp() {
         webcamStartPromiseRef.current = null;
       }
     }
-  }, [handlePetCameraEnded, t.cameraUnsupported, t.toastCameraFailed]);
+  }, [handlePetCameraEnded, showPetToast, t.cameraUnsupported, t.toastCameraFailed]);
 
   const stopPetAudio = useCallback(() => {
     audioStartPromiseRef.current = null;
@@ -403,17 +416,23 @@ export function PetApp() {
       await start;
       if (audioStartPromiseRef.current !== start || !audioRef.current.isRunning()) return;
       setAudioActive(true);
-    } catch {
+    } catch (err) {
       if (audioStartPromiseRef.current === start) {
+        const error = err instanceof Error ? err.message : t.toastMicDenied;
         setAudioActive(false);
         publishStatusRef.current({ audioActive: false });
+        showPetToast(t.toastMicDenied);
+        socketRef.current?.send({
+          type: 'pet:telemetry',
+          telemetry: { ...IDLE_TELEMETRY, error },
+        });
       }
     } finally {
       if (audioStartPromiseRef.current === start) {
         audioStartPromiseRef.current = null;
       }
     }
-  }, []);
+  }, [showPetToast, t.toastMicDenied]);
 
   const computeEffectivePetParts = useCallback((packOverride?: CharacterPack): PetPartStateMap => {
     const pack =
@@ -462,25 +481,50 @@ export function PetApp() {
     socketRef.current?.send({ type: 'pet:character-changed', characterId: nextId });
   }, []);
 
-  // Initialize WebGL2 renderer once
+  // Clean up media streams and toast timer only when PetApp unmounts (never on renderer retry).
   useEffect(() => {
-    if (canvasRef.current && !rendererRef.current) {
-      rendererRef.current = new Live2DWebGLRenderer(canvasRef.current, {
-        onContextRestored: () => {
-          setContextRestoreTick((n) => n + 1);
-        },
-      });
-    }
     return () => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
       }
-      rendererRef.current?.dispose();
-      rendererRef.current = null;
       trackerRef.current.stop();
       audioRef.current.stop();
     };
   }, []);
+
+  // Initialize WebGL2 renderer once (retryable via rendererRetryTick)
+  useEffect(() => {
+    if (canvasRef.current && !rendererRef.current) {
+      try {
+        rendererRef.current = new Live2DWebGLRenderer(canvasRef.current, {
+          onContextRestored: () => {
+            setContextRestoreTick((n) => n + 1);
+          },
+        });
+        setRendererError(null);
+        if (!activeRigUrl && errorTelemetrySentRef.current) {
+          errorTelemetrySentRef.current = false;
+          if (!trackerRef.current.isRunning()) {
+            socketRef.current?.send({ type: 'pet:telemetry', telemetry: IDLE_TELEMETRY });
+          }
+        }
+      } catch (err) {
+        const error = err instanceof Error ? err.message : String(err);
+        setRendererError(error);
+        setLoading(false);
+        errorTelemetrySentRef.current = true;
+        socketRef.current?.send({
+          type: 'pet:telemetry',
+          telemetry: { ...IDLE_TELEMETRY, error },
+        });
+      }
+    }
+    return () => {
+      rendererRef.current?.dispose();
+      rendererRef.current = null;
+    };
+  }, [rendererRetryTick]);
 
   const activeRigUrl = useMemo(() => {
     const activeChar =
@@ -492,11 +536,12 @@ export function PetApp() {
 
   // Load / hot-swap character rig (strictly keyed on primitive activeRigUrl)
   useEffect(() => {
-    if (!activeRigUrl) return;
+    if (!activeRigUrl || !rendererRef.current) return;
     let cancelled = false;
 
     async function loadRig() {
       setLoading(true);
+      setRigError(null);
       try {
         const pack = findCharacterPack(characterId) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
         const res = await fetch(activeRigUrl);
@@ -519,11 +564,27 @@ export function PetApp() {
         if (rendererRef.current) {
           await rendererRef.current.loadRig(data, pack.render);
           if (!cancelled) {
+            setRigError(null);
+            if (errorTelemetrySentRef.current) {
+              errorTelemetrySentRef.current = false;
+              if (!trackerRef.current.isRunning()) {
+                socketRef.current?.send({ type: 'pet:telemetry', telemetry: IDLE_TELEMETRY });
+              }
+            }
             syncEffectivePetParts(pack);
           }
         }
-      } catch {
-        // Keep transparent canvas on transient fetch error
+      } catch (err) {
+        if (!cancelled) {
+          const error = err instanceof Error ? err.message : String(err);
+          setRigError(error);
+          showPetToast(loadFailedRef.current);
+          errorTelemetrySentRef.current = true;
+          socketRef.current?.send({
+            type: 'pet:telemetry',
+            telemetry: { ...IDLE_TELEMETRY, error },
+          });
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -533,7 +594,7 @@ export function PetApp() {
     return () => {
       cancelled = true;
     };
-  }, [activeRigUrl, characterId, contextRestoreTick, syncEffectivePetParts]);
+  }, [activeRigUrl, characterId, contextRestoreTick, rendererRetryTick, rigRetryTick, showPetToast, syncEffectivePetParts]);
 
   // Apply synced state from Studio WebUI
   const applySyncState = useCallback(
@@ -615,8 +676,7 @@ export function PetApp() {
 
   const calibratePet = useCallback((calibrationId?: string) => {
     if (!trackerRef.current.isRunning()) {
-      trackerRef.current.calibrateNeutral();
-      showPetToast(t.toastCalibrated);
+      showPetToast(t.toastCalibrateUnavailable);
       return;
     }
     trackerRef.current.calibrateOnNextPose((telemetry) => {
@@ -629,7 +689,7 @@ export function PetApp() {
         });
       }
     });
-  }, [showPetToast, t.toastCalibrated]);
+  }, [showPetToast, t.toastCalibrateUnavailable, t.toastCalibrated]);
 
   // Connect to local Vite bridge WebSocket (role=pet)
   useEffect(() => {
@@ -671,6 +731,14 @@ export function PetApp() {
       (connected) => {
         if (connected) {
           publishStatusRef.current();
+          const pendingError = rendererErrorRef.current ?? rigErrorRef.current;
+          if (pendingError) {
+            errorTelemetrySentRef.current = true;
+            socketRef.current?.send({
+              type: 'pet:telemetry',
+              telemetry: { ...IDLE_TELEMETRY, error: pendingError },
+            });
+          }
         }
       }
     );
@@ -822,8 +890,13 @@ export function PetApp() {
       }
 
       const overResizeGrip = hoveredRef.current && pointInElement(resizeGripRef.current, x, y, 8);
+      const overErrorChip =
+        Boolean(rendererErrorRef.current || rigErrorRef.current) &&
+        pointInElement(errorChipRef.current, x, y, 8);
       const overCharacter =
-        overResizeGrip || Boolean(rendererRef.current?.isOpaqueAtClientPoint(x, y, 12));
+        overErrorChip ||
+        overResizeGrip ||
+        Boolean(rendererRef.current?.isOpaqueAtClientPoint(x, y, 12));
 
       if (overCharacter) {
         cancelHoverHide();
@@ -1007,11 +1080,15 @@ export function PetApp() {
     if (rendering || !webcamActive) return;
     const timer = window.setInterval(() => {
       if (!trackerRef.current.isRunning()) return;
+      if (!hasLiveVideoTrack(videoRef.current?.srcObject)) {
+        handlePetCameraEnded();
+        return;
+      }
       const { telemetry } = trackerRef.current.step(trackingConfigRef.current, { petEyeCompensation: true });
       socketRef.current?.send({ type: 'pet:telemetry', telemetry });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [rendering, webcamActive]);
+  }, [handlePetCameraEnded, rendering, webcamActive]);
 
   // Chromium can still schedule frames if the tray hid the window before ready-to-show.
   useStudioRenderLoop({
@@ -1213,6 +1290,7 @@ export function PetApp() {
   };
 
   const showResizeGrip = hovered && !clickThroughLocked && !loading;
+  const activeError = rendererError ?? rigError;
   const badgeText = ctrlUnlockReady ? 'Ctrl + 左键 解锁穿透' : petToast;
 
   return (
@@ -1234,6 +1312,40 @@ export function PetApp() {
     >
       <video ref={videoRef} playsInline muted className="hidden" />
       <canvas ref={canvasRef} className="w-full h-full block bg-transparent" />
+
+      {activeError && (
+        <div
+          ref={errorChipRef}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="fixed inset-x-3 top-1/2 -translate-y-1/2 z-30 mx-auto max-w-[260px] px-3 py-2.5 rounded-xl text-[12px] text-center font-medium shadow-lg pointer-events-auto"
+          style={{
+            background: 'var(--md-sys-color-error-container, rgba(127, 29, 29, 0.9))',
+            color: 'var(--md-sys-color-on-error-container, #fee2e2)',
+            border: '1px solid rgba(255, 255, 255, 0.16)',
+          }}
+        >
+          <p role="alert">{rendererError ? t.webglRecovery : t.loadFailed}</p>
+          <details className="my-1 max-h-20 overflow-auto [overflow-wrap:anywhere]">
+            <summary className="cursor-pointer">{t.errorDetails}</summary>
+            {activeError}
+          </details>
+          <button
+            type="button"
+            className="rounded-full px-4 min-h-8 underline cursor-pointer"
+            onClick={() => {
+              if (rendererError) {
+                setRendererError(null);
+                setRendererRetryTick((n) => n + 1);
+              } else {
+                setRigError(null);
+                setRigRetryTick((n) => n + 1);
+              }
+            }}
+          >
+            {t.retry}
+          </button>
+        </div>
+      )}
 
       {/* Minimal non-interactive status badge (Ctrl-unlock readiness or 1.5s toast) */}
       {badgeText && (

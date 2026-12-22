@@ -368,6 +368,31 @@ function throwIfAborted(signal?: AbortSignal): void {
   throw err;
 }
 
+const PACKAGE_FETCH_TIMEOUT_MS = 15_000;
+
+function createAttemptSignal(
+  parent: AbortSignal | undefined,
+  timeoutMs: number
+): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  const onParentAbort = () => controller.abort();
+  if (parent) {
+    if (parent.aborted) {
+      controller.abort();
+    } else {
+      parent.addEventListener('abort', onParentAbort, { once: true });
+    }
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      globalThis.clearTimeout(timer);
+      if (parent) parent.removeEventListener('abort', onParentAbort);
+    },
+  };
+}
+
 async function fetchJsonWithFallback(
   urls: readonly string[],
   fetchImpl: typeof fetch,
@@ -376,10 +401,10 @@ async function fetchJsonWithFallback(
 ): Promise<{ json: unknown; baseIndex: number } | null> {
   for (let i = 0; i < urls.length; i++) {
     if (signal?.aborted) return null;
+    const attempt = createAttemptSignal(signal, PACKAGE_FETCH_TIMEOUT_MS);
     try {
-      const init: RequestInit = {};
+      const init: RequestInit = { signal: attempt.signal };
       if (cacheMode) init.cache = cacheMode;
-      if (signal) init.signal = signal;
       const res = await fetchImpl(urls[i], init);
       if (!res.ok) {
         void res.body?.cancel?.().catch(() => undefined);
@@ -390,6 +415,8 @@ async function fetchJsonWithFallback(
     } catch {
       if (signal?.aborted) return null;
       // Try next CDN
+    } finally {
+      attempt.cleanup();
     }
   }
   return null;
@@ -403,10 +430,10 @@ async function fetchTextWithFallback(
 ): Promise<string | null> {
   for (const url of urls) {
     if (signal?.aborted) return null;
+    const attempt = createAttemptSignal(signal, PACKAGE_FETCH_TIMEOUT_MS);
     try {
-      const init: RequestInit = {};
+      const init: RequestInit = { signal: attempt.signal };
       if (cacheMode) init.cache = cacheMode;
-      if (signal) init.signal = signal;
       const res = await fetchImpl(url, init);
       if (!res.ok) {
         void res.body?.cancel?.().catch(() => undefined);
@@ -417,6 +444,8 @@ async function fetchTextWithFallback(
     } catch {
       if (signal?.aborted) return null;
       // Try next CDN
+    } finally {
+      attempt.cleanup();
     }
   }
   return null;

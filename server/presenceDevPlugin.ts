@@ -4,6 +4,7 @@ import { GITHUB_REF_CACHE_SEC } from './githubRefCore.ts';
 import { handleGitHubRef, type StarHistoryCache } from './presence.ts';
 
 const DEV_GITHUB_REF_CACHE_MAX = 256;
+const MAX_BODY_BYTES = 1024;
 
 function createDevTtlCache(): StarHistoryCache {
   const store = new Map<string, { expiresAt: number; status: number; headers: [string, string][]; body: ArrayBuffer }>();
@@ -102,20 +103,75 @@ export function presenceDevPlugin(): Plugin {
         res.end();
         return;
       }
+      const sendJson = (statusCode: number, payload: unknown) => {
+        if (res.writableEnded || res.destroyed) return;
+        res.statusCode = statusCode;
+        res.setHeader('content-type', 'application/json; charset=utf-8');
+        res.setHeader('cache-control', 'no-store');
+        res.end(JSON.stringify(payload));
+      };
       const chunks: Buffer[] = [];
-      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      let totalBytes = 0;
+      let settled = false;
+      let ended = false;
+      req.on('error', () => {
+        if (settled) return;
+        settled = true;
+        chunks.length = 0;
+        sendJson(400, { error: 'Request stream error' });
+      });
+      req.on('aborted', () => {
+        if (settled) return;
+        settled = true;
+        chunks.length = 0;
+        sendJson(400, { error: 'Request aborted' });
+      });
+      req.on('close', () => {
+        if (settled || ended || req.complete) return;
+        settled = true;
+        chunks.length = 0;
+        sendJson(400, { error: 'Request closed prematurely' });
+      });
+      const rawContentLength = req.headers?.['content-length'];
+      const contentLength = Number(Array.isArray(rawContentLength) ? rawContentLength[0] : rawContentLength || '0');
+      if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+        settled = true;
+        if (req.httpVersionMajor !== 2) {
+          res.setHeader('connection', 'close');
+        }
+        sendJson(413, { error: 'Payload too large' });
+        req.resume?.();
+        return;
+      }
+      req.on('data', (chunk: Buffer | string) => {
+        if (settled) return;
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        totalBytes += buf.length;
+        if (totalBytes > MAX_BODY_BYTES) {
+          settled = true;
+          chunks.length = 0;
+          if (req.httpVersionMajor !== 2) {
+            res.setHeader('connection', 'close');
+          }
+          sendJson(413, { error: 'Payload too large' });
+          req.resume?.();
+          return;
+        }
+        chunks.push(buf);
+      });
       req.on('end', () => {
+        ended = true;
+        if (settled) return;
+        settled = true;
         let id = '';
         try {
-          const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { id?: unknown };
-          if (typeof body.id === 'string') id = body.id;
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { id?: unknown } | null;
+          if (body && typeof body === 'object' && typeof body.id === 'string') id = body.id;
         } catch {
           id = '';
         }
         const count = touchPresence(sessions, id, Date.now());
-        res.setHeader('content-type', 'application/json; charset=utf-8');
-        res.setHeader('cache-control', 'no-store');
-        res.end(JSON.stringify({ count }));
+        sendJson(200, { count });
       });
     });
 

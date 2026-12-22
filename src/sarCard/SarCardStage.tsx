@@ -163,7 +163,7 @@ export const SarCardStage = memo(function SarCardStage({
   remoteItems = NO_REMOTE,
   head9AxisEnabled = true,
 }: SarCardStageProps) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const node = dialog.current!;
@@ -181,6 +181,7 @@ export const SarCardStage = memo(function SarCardStage({
   const [playing, setPlaying] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [clean, setClean] = useState(false);
   const [ready, setReady] = useState(false);
+  const [initFailed, setInitFailed] = useState(false);
   const [actorInitRetry, setActorInitRetry] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const exportController = useRef<AbortController | null>(null);
@@ -351,9 +352,15 @@ export const SarCardStage = memo(function SarCardStage({
     let sar: SarRenderer | null = null;
     let layers: SarLayers | null = null;
     const initController = new AbortController();
+    setInitFailed(false);
     const recovery = createSarContextRecovery({
       isBusy: () => busyRef.current,
       redraw: () => frame(uRef.current, spring.current, 0),
+      onError: (err) => {
+        if (disposed || !mountedRef.current) return;
+        console.error(err);
+        setMsg({ text: copy.initFailed(err instanceof Error ? err.message : String(err)) });
+      },
     });
     recoveryRef.current = recovery;
     const canvas = document.createElement('canvas');
@@ -471,6 +478,7 @@ export const SarCardStage = memo(function SarCardStage({
       renderer = null;
       if (disposed || initController.signal.aborted) return;
       console.error(e);
+      setInitFailed(true);
       setMsg({ text: copy.initFailed(e instanceof Error ? e.message : String(e)) });
     });
     return () => {
@@ -1388,6 +1396,19 @@ export const SarCardStage = memo(function SarCardStage({
               onPointerLeave={onPointerLeave}
             />
             {!ready && !msg && <p className="sar-loading">{copy.loading}…</p>}
+            {!ready && initFailed && (
+              <button
+                type="button"
+                className="sar-chip"
+                onClick={() => {
+                  setMsg(null);
+                  setInitFailed(false);
+                  setActorInitRetry((n) => n + 1);
+                }}
+              >
+                {t.retry}
+              </button>
+            )}
           </div>
           <p className="sar-hint">{copy.hint}</p>
           <div className="sar-bar">

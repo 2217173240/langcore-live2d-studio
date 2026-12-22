@@ -41,6 +41,8 @@ export interface ObsBridgeSocketOptions {
   replayPendingOnReconnect?: boolean;
 }
 
+const MAX_CONSECUTIVE_RECONNECT_FAILURES = 6;
+
 export class ObsBridgeSocket {
   private readonly role: ObsBridgeRole;
   private readonly onMessage: (msg: ObsBridgeMessage) => void;
@@ -48,8 +50,11 @@ export class ObsBridgeSocket {
   private readonly replayPendingOnReconnect: boolean;
   private ws: WebSocket | null = null;
   private disposed = false;
-  private reconnectTimer: number | null = null;
+  private reconnectTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   private retryDelayMs = 600;
+  private consecutiveFailures = 0;
+  private reconnectPaused = false;
+  private visibilityListener: (() => void) | null = null;
   private latestPendingState: ObsStageSnapshot | null = null;
 
   constructor(
@@ -62,6 +67,14 @@ export class ObsBridgeSocket {
     this.onMessage = onMessage;
     this.onConnectionChange = onConnectionChange;
     this.replayPendingOnReconnect = options?.replayPendingOnReconnect ?? true;
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      this.visibilityListener = () => {
+        if (!document.hidden && this.reconnectPaused && !this.disposed && !this.ws) {
+          this.reconnect();
+        }
+      };
+      document.addEventListener('visibilitychange', this.visibilityListener);
+    }
     this.connect();
   }
 
@@ -79,6 +92,8 @@ export class ObsBridgeSocket {
       ws.addEventListener('open', () => {
         if (this.disposed || this.ws !== ws) return;
         this.retryDelayMs = 600;
+        this.consecutiveFailures = 0;
+        this.reconnectPaused = false;
         if (!this.replayPendingOnReconnect) {
           this.latestPendingState = null;
         }
@@ -119,18 +134,39 @@ export class ObsBridgeSocket {
         }
       });
     } catch {
+      this.ws = null;
       this.scheduleReconnect();
     }
   }
 
   private scheduleReconnect(): void {
     if (this.disposed || this.reconnectTimer !== null) return;
+    if (this.consecutiveFailures >= MAX_CONSECUTIVE_RECONNECT_FAILURES) {
+      this.reconnectPaused = true;
+      return;
+    }
+    this.consecutiveFailures += 1;
     const delay = this.retryDelayMs;
     this.retryDelayMs = Math.min(5000, Math.round(this.retryDelayMs * 1.6));
-    this.reconnectTimer = window.setTimeout(() => {
+    this.reconnectTimer = globalThis.setTimeout(() => {
       this.reconnectTimer = null;
       this.connect();
     }, delay);
+  }
+
+  public reconnect(): void {
+    if (this.disposed) return;
+    this.reconnectPaused = false;
+    this.consecutiveFailures = 0;
+    this.retryDelayMs = 600;
+    if (this.reconnectTimer !== null) {
+      globalThis.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    this.connect();
   }
 
   public clearPendingState(): void {
@@ -168,9 +204,14 @@ export class ObsBridgeSocket {
 
   public dispose(): void {
     this.disposed = true;
+    this.reconnectPaused = false;
     this.latestPendingState = null;
+    if (this.visibilityListener && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', this.visibilityListener);
+      this.visibilityListener = null;
+    }
     if (this.reconnectTimer !== null) {
-      window.clearTimeout(this.reconnectTimer);
+      globalThis.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
     if (this.ws) {
@@ -204,7 +245,6 @@ async function resolveBlobToDataUrl(blobUrl: string): Promise<string | null> {
   try {
     const res = await fetch(blobUrl);
     if (!res.ok) {
-      blobDataUrlCache.set(blobUrl, null);
       return null;
     }
     const blob = await res.blob();
@@ -213,10 +253,11 @@ async function resolveBlobToDataUrl(blobUrl: string): Promise<string | null> {
       return null;
     }
     const dataUrl = await readBlobAsDataUrl(blob);
-    blobDataUrlCache.set(blobUrl, dataUrl);
+    if (dataUrl !== null) {
+      blobDataUrlCache.set(blobUrl, dataUrl);
+    }
     return dataUrl;
   } catch {
-    blobDataUrlCache.set(blobUrl, null);
     return null;
   }
 }

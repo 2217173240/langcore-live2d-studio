@@ -102,19 +102,45 @@ function readBody(req, maxBytes = MAX_PNG_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
+    let settled = false;
+    let ended = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      chunks.length = 0;
+      reject(err);
+    };
     req.on('data', (c) => {
+      if (settled) return;
       total += c.length;
       if (total > maxBytes) {
         const err = new Error(`Payload exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit`);
         err.statusCode = 413;
-        reject(err);
+        fail(err);
         req.destroy();
         return;
       }
       chunks.push(c);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
+    req.on('end', () => {
+      ended = true;
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    });
+    req.on('aborted', () => {
+      const err = new Error('Request aborted');
+      err.statusCode = 400;
+      fail(err);
+    });
+    req.on('close', () => {
+      if (!ended && !req.complete) {
+        const err = new Error('Request closed prematurely');
+        err.statusCode = 400;
+        fail(err);
+      }
+    });
+    req.on('error', (err) => fail(err));
   });
 }
 
@@ -414,7 +440,13 @@ export function createTextureViewerServer({
       }
 
       if (req.method === 'GET' && pathname.startsWith('/assets/')) {
-        const rel = decodeURIComponent(pathname.slice('/assets/'.length));
+        let rel;
+        try {
+          rel = decodeURIComponent(pathname.slice('/assets/'.length));
+        } catch {
+          sendJson(res, 400, { error: 'Invalid URL encoding in asset path.' });
+          return;
+        }
         const full = path.resolve(publicDir, rel);
         if (!isInsideDir(publicDir, full) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
           res.writeHead(404);
@@ -444,6 +476,18 @@ export function createTextureViewerServer({
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const server = createTextureViewerServer();
+  server.on('error', (err) => {
+    if (err && err.code === 'EADDRINUSE') {
+      console.error(
+        `Texture Viewer port ${DEFAULT_PORT} is already in use. Set TEXTURE_VIEWER_PORT to choose another port.`
+      );
+    } else {
+      console.error(
+        `Texture Viewer failed to start: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+    process.exitCode = 1;
+  });
   server.listen(DEFAULT_PORT, '127.0.0.1', () => {
     console.log(`Texture Viewer ready at http://127.0.0.1:${DEFAULT_PORT}/`);
   });

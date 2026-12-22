@@ -10,6 +10,7 @@ import { PNG } from 'pngjs';
 import {
   assertExactRgbaMatch,
   optimizeDist,
+  parseCliArgs,
   parsePam,
   resolveBinary,
   scanPngChunks,
@@ -624,3 +625,140 @@ test(
     }
   },
 );
+
+test('optimizeDist --cache-dir caches webp and keptPng verdicts, skips binaries on hit, and recovers from corrupt cache', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'opt-dist-cache-'));
+  try {
+    const cacheDir = path.join(tmpRoot, 'cache');
+    const dist1 = path.join(tmpRoot, 'dist1');
+    const dist2 = path.join(tmpRoot, 'dist2');
+    const dist3 = path.join(tmpRoot, 'dist3');
+    const binDir = path.join(tmpRoot, 'bin');
+    const callLog = path.join(tmpRoot, 'cwebp.calls');
+    fs.mkdirSync(binDir, { recursive: true });
+
+    assert.equal(parseCliArgs(['dist', '--cache-dir', cacheDir], {}).cacheDir, cacheDir);
+    assert.equal(parseCliArgs(['dist', `--cache-dir=${cacheDir}`], {}).cacheDir, cacheDir);
+    assert.equal(parseCliArgs(['dist'], { OPTIMIZE_DIST_CACHE_DIR: cacheDir }).cacheDir, cacheDir);
+
+    const facePng = createSyntheticRgbaPng(32, 32, (x, y) => [
+      (x * 31 + y * 17) % 256,
+      (y * 47 + x * 11) % 256,
+      ((x ^ y) * 13) % 256,
+      255,
+    ]);
+    const tinyPng = createSyntheticRgbaPng(2, 2, () => [200, 10, 20, 255]);
+
+    const seedDist = (dir) => {
+      writeFileEnsureDir(path.join(dir, 'model', 'parts', 'face.png'), facePng);
+      writeFileEnsureDir(path.join(dir, 'model', 'parts', 'tiny.png'), tinyPng);
+      writeFileEnsureDir(path.join(dir, '_headers'), fs.readFileSync(PUBLIC_HEADERS_PATH, 'utf8'));
+      writeFileEnsureDir(path.join(dir, 'downloads', 'README.txt'), 'immutable\n');
+      writeFileEnsureDir(
+        path.join(dir, 'model', 'rig.json'),
+        JSON.stringify(
+          {
+            parts: [
+              { id: 'face', src: './model/parts/face.png' },
+              { id: 'tiny', src: './model/parts/tiny.png' },
+            ],
+          },
+          null,
+          2,
+        ),
+      );
+    };
+    seedDist(dist1);
+    seedDist(dist2);
+    seedDist(dist3);
+
+    const mockCwebp = writeExecutableMock(
+      binDir,
+      'cwebp',
+      `
+import fs from 'node:fs';
+import path from 'node:path';
+const args = process.argv.slice(2);
+const outIdx = args.indexOf('-o');
+const inPath = args[outIdx - 1];
+const outPath = args[outIdx + 1];
+fs.appendFileSync(${JSON.stringify(callLog)}, path.basename(inPath) + '\\n');
+const tag = Buffer.from(JSON.stringify({ name: path.basename(inPath) }));
+if (path.basename(inPath) === 'tiny.png') {
+  fs.writeFileSync(outPath, Buffer.concat([tag, Buffer.from('\\n'), Buffer.alloc(fs.statSync(inPath).size + 64, 0x41)]));
+} else {
+  fs.writeFileSync(outPath, tag);
+}
+`,
+    );
+    const mockDwebp = writeExecutableMock(
+      binDir,
+      'dwebp',
+      `
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+const require = createRequire(${JSON.stringify(path.join(REPO_ROOT, 'package.json'))});
+const { PNG } = require('pngjs');
+const raw = fs.readFileSync(process.argv[2], 'utf8').split('\\n')[0];
+const { name } = JSON.parse(raw);
+const srcPng = path.join(${JSON.stringify(path.join(dist1, 'model', 'parts'))}, name);
+const decoded = PNG.sync.read(fs.readFileSync(srcPng));
+const header = Buffer.from(
+  \`P7\\nWIDTH \${decoded.width}\\nHEIGHT \${decoded.height}\\nDEPTH 4\\nMAXVAL 255\\nTUPLTYPE RGB_ALPHA\\nENDHDR\\n\`,
+  'ascii',
+);
+process.stdout.write(Buffer.concat([header, decoded.data]));
+`,
+    );
+
+    // Run 1: cold cache encodes both face.png (webp) and tiny.png (keptPng).
+    const s1 = await optimizeDist({ distDir: dist1, cacheDir, cwebp: mockCwebp, dwebp: mockDwebp, effort: 8, concurrency: 2 });
+    assert.equal(s1.cacheHits, 0);
+    assert.equal(s1.cacheMisses, 2);
+    assert.equal(s1.optimizedCount, 1);
+    assert.equal(s1.keptPngCount, 1);
+    const snap1 = snapshotDist(dist1);
+    assert.equal(fs.readFileSync(callLog, 'utf8').trim().split('\n').length, 2);
+
+    // Run 2: fresh dist2 with NO cwebp/dwebp on PATH hits cache for BOTH webp and keptPng.
+    const s2 = await optimizeDist({ distDir: dist2, cacheDir, env: { PATH: '' }, effort: 8, concurrency: 2 });
+    assert.equal(s2.cacheHits, 2);
+    assert.equal(s2.cacheMisses, 0);
+    assert.equal(s2.optimizedCount, 1);
+    assert.equal(s2.keptPngCount, 1);
+    assert.equal(s2.verifiedLocalRefs, 2);
+    assert.deepEqual([...snapshotDist(dist2).entries()], [...snap1.entries()]);
+    assert.equal(fs.readFileSync(callLog, 'utf8').trim().split('\n').length, 2);
+
+    // Color-profile hard gate MUST still fail even when cache holds a valid entry.
+    const iccpPng = injectChunkBeforeIdat(facePng, 'iCCP', Buffer.from('sRGB\0\0x'));
+    writeFileEnsureDir(path.join(dist2, 'model', 'parts', 'bad_icc.png'), iccpPng);
+    const badRig = JSON.parse(fs.readFileSync(path.join(dist2, 'model', 'rig.json'), 'utf8'));
+    badRig.parts.push({ id: 'bad_icc', src: './model/parts/bad_icc.png' });
+    fs.writeFileSync(path.join(dist2, 'model', 'rig.json'), JSON.stringify(badRig, null, 2));
+    await assert.rejects(
+      () => optimizeDist({ distDir: dist2, cacheDir, env: { PATH: '' }, effort: 8, concurrency: 2 }),
+      /Color profile hard gate failed[\s\S]*bad_icc\.png: iCCP/,
+    );
+
+    // Run 3: corrupt cached .webp AND corrupt cached .json metadata -> recovers cleanly via re-encode.
+    const cacheEntries = fs.readdirSync(cacheDir);
+    const webpEntry = cacheEntries.find((f) => f.endsWith('.webp'));
+    const keptJsonEntry = cacheEntries.find((f) => f.endsWith('.json') && !JSON.parse(fs.readFileSync(path.join(cacheDir, f), 'utf8')).useWebp);
+    assert.ok(webpEntry && keptJsonEntry);
+    const webpPath = path.join(cacheDir, webpEntry);
+    const corrupt = fs.readFileSync(webpPath);
+    corrupt[0] ^= 0xff;
+    fs.writeFileSync(webpPath, corrupt);
+    fs.writeFileSync(path.join(cacheDir, keptJsonEntry), '{not-valid-json');
+
+    const s3 = await optimizeDist({ distDir: dist3, cacheDir, cwebp: mockCwebp, dwebp: mockDwebp, effort: 8, concurrency: 2 });
+    assert.equal(s3.cacheHits, 0);
+    assert.equal(s3.cacheMisses, 2);
+    assert.deepEqual([...snapshotDist(dist3).entries()], [...snap1.entries()]);
+    assert.equal(fs.readFileSync(callLog, 'utf8').trim().split('\n').length, 4);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
