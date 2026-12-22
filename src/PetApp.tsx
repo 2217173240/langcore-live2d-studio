@@ -183,6 +183,7 @@ export function PetApp() {
   const trackingModeRef = useRef<TrackingMode>('cursor');
   const cursorEyesOnlyRef = useRef<boolean>(false);
   const trackingConfigRef = useRef<FaceTrackingConfig>(DEFAULT_TRACKING_CONFIG);
+  const captureFpsSyncedRef = useRef(false);
   const physicsConfigRef = useRef<PhysicsConfig>(DEFAULT_PHYSICS);
   const petRenderOptionsRef = useRef<RenderOptions>({ ...PET_RENDER_OPTIONS });
   const partStatesRef = useRef<PetPartStateMap>({});
@@ -368,6 +369,8 @@ export function PetApp() {
   const startPetWebcam = useCallback(async () => {
     const video = videoRef.current;
     if (!video || trackerRef.current.isRunning() || webcamStartPromiseRef.current) return;
+    captureFpsSyncedRef.current = true;
+    void trackerRef.current.setCaptureFpsLimit(trackingConfigRef.current.webcamFpsLimit);
     const start = trackerRef.current.start(video, t.cameraUnsupported, handlePetCameraEnded);
     webcamStartPromiseRef.current = start;
     try {
@@ -633,10 +636,18 @@ export function PetApp() {
         cursorEyesOnlyRef.current = state.cursorEyesOnly;
       }
       if (state.trackingConfig) {
+        const prevLimit = trackingConfigRef.current.webcamFpsLimit;
         trackingConfigRef.current = mergeTrackingConfig(
           trackingConfigRef.current,
           state.trackingConfig
         );
+        if (
+          !captureFpsSyncedRef.current ||
+          trackingConfigRef.current.webcamFpsLimit !== prevLimit
+        ) {
+          captureFpsSyncedRef.current = true;
+          void trackerRef.current.setCaptureFpsLimit(trackingConfigRef.current.webcamFpsLimit);
+        }
       }
       if (state.physicsConfig) {
         physicsConfigRef.current = state.physicsConfig;

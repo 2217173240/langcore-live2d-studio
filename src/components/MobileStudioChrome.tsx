@@ -820,6 +820,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   size="regular"
                   value={trackingConfig.webcamFpsLimit}
                   onChange={(webcamFpsLimit) => onChangeTrackingConfig({ webcamFpsLimit })}
+                  cameraFps={cameraActive ? telemetry.cameraFps : undefined}
                 />
 
                 <div className="grid grid-cols-4 gap-1.5">
