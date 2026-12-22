@@ -7,7 +7,6 @@ import type { SarItem } from '../sarCard/sarPresets.ts';
 
 export const PACKAGE_TEMPLATE_REPO_SPEC = 'Misakago/langcore-live2d-package-template';
 export const PACKAGE_TEMPLATE_REPO_URL = `https://github.com/${PACKAGE_TEMPLATE_REPO_SPEC}`;
-export const PACKAGE_REPOS_STORAGE_KEY = 'langcore:github-packages:v1';
 
 export const PACKAGE_LIMITS = {
   maxRepos: 8,

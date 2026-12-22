@@ -25,14 +25,21 @@ import type {
   AgentTarget,
 } from '../src/types/agentDriver.ts';
 
-export interface AgentWsLike {
-  readyState: number;
-  send(data: string): void;
-  on(event: 'message', cb: (data: Buffer | string) => void): void;
-  on(event: 'close', cb: () => void): void;
-  on(event: 'error', cb: (err: Error) => void): void;
-  close?: () => void;
-}
+import {
+  isAllowedObsOrigin,
+  isAuthorizedObsRequest,
+  isLocalHostHeader,
+  isLoopbackAddress,
+  type ObsWsLike,
+} from './obsBridgeCore.ts';
+
+export type AgentWsLike = ObsWsLike;
+export {
+  isAllowedObsOrigin as isAllowedOrigin,
+  isAuthorizedObsRequest as isAuthorizedLocalRequest,
+  isLocalHostHeader,
+  isLoopbackAddress,
+};
 
 export interface AgentDriverCoreOptions {
   projectRoot: string;
@@ -87,59 +94,6 @@ export function isAgentDriverWsPath(url: string | undefined): boolean {
   } catch {
     return false;
   }
-}
-
-export function isLocalHostHeader(host: string | undefined): boolean {
-  if (!host) return false;
-  const lower = host.trim().toLowerCase();
-  return (
-    lower === 'localhost' ||
-    lower.startsWith('localhost:') ||
-    lower === '127.0.0.1' ||
-    lower.startsWith('127.0.0.1:') ||
-    lower === '[::1]' ||
-    lower.startsWith('[::1]:')
-  );
-}
-
-export function isLoopbackAddress(remoteAddress: string | undefined): boolean {
-  if (!remoteAddress) return false;
-  const normalized = remoteAddress.trim().toLowerCase();
-  return (
-    normalized === '127.0.0.1' ||
-    normalized === '::1' ||
-    normalized === '::ffff:127.0.0.1' ||
-    normalized === 'localhost'
-  );
-}
-
-export function isAllowedOrigin(origin: string | undefined, allowLan = false): boolean {
-  // Non-browser clients (curl, Python, MCP server, Node scripts) do not send an Origin header.
-  if (!origin) return true;
-  if (allowLan) return true;
-  try {
-    const parsed = new URL(origin);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.toLowerCase();
-    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
-  } catch {
-    return false;
-  }
-}
-
-export function isAuthorizedLocalRequest(
-  req: Pick<IncomingMessage, 'headers' | 'socket'>,
-  allowLan = false
-): boolean {
-  if (allowLan) return true;
-  const remoteAddr = req.socket?.remoteAddress;
-  if (!isLoopbackAddress(remoteAddr)) return false;
-  if (!isLocalHostHeader(req.headers.host)) return false;
-  const originHeader = Array.isArray(req.headers.origin)
-    ? req.headers.origin[0]
-    : req.headers.origin;
-  if (!isAllowedOrigin(originHeader, false)) return false;
-  return true;
 }
 
 function canonicalizePath(targetPath: string): string {
@@ -845,7 +799,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       return false;
     }
 
-    if (!isAuthorizedLocalRequest(req, allowLan)) {
+    if (!isAuthorizedObsRequest(req, allowLan)) {
       sendJson(res, 403, {
         ok: false,
         error: 'FORBIDDEN_NON_LOCAL: Agent driver bridge only accepts loopback requests by default.',

@@ -5,7 +5,7 @@ type CanvasSize = { canvasWidth: number; canvasHeight: number };
 /** Fit the rig to the shorter axis. For groups, also reserve space for the Studio controls. */
 export function stageHome(width: number, height: number, guests = 0, rig?: CanvasSize | null) {
   const desktop = width >= 1024;
-  const safeH = Math.max(1, height);
+  const safeH = Number.isFinite(height) ? Math.max(1, height) : 1;
   const aspect = width / safeH;
   // A tall rig fills more of the viewport height at the same zoom. Match the
   // renderer's aspect fit without enlarging wider packs beyond the usual 3:4 frame.
@@ -34,7 +34,7 @@ export function stageHome(width: number, height: number, guests = 0, rig?: Canva
   const landscape = !desktop && width > safeH;
   // Leave room for the header and both rows of touch controls in landscape.
   const vertical = landscape ? Math.max(0.42, (safeH - 180) / safeH) / scale : Math.min(1.05, fill / fit);
-  const zoom = Math.min(desktop ? 0.88 : vertical, available / extent);
+  const zoom = Math.max(0.3, Math.min(desktop ? 0.88 : vertical, available / extent));
   const center = desktop ? 0 : landscape ? 54 / safeH : 0.08;
   return { zoom, panX: desktop ? -48 / width : 0, panY: center + (1 - scale) * zoom };
 }

@@ -578,6 +578,7 @@ export const SarCardStage = memo(function SarCardStage({
     const targetId = openItemId!;
     const remote = remoteItems.find((i) => i.id === targetId);
     if (remote) {
+      if (userChangedRef.current) return;
       appliedOpenItemIdRef.current = targetId;
       applyItem(remote);
       return;
@@ -593,7 +594,7 @@ export const SarCardStage = memo(function SarCardStage({
         applyItem(it);
       })
       .catch(() => {
-        if (stale) return;
+        if (stale || userChangedRef.current) return;
         setMsg({ text: ws.storageFailed, at: 'lib' });
       });
     return () => {
@@ -617,6 +618,7 @@ export const SarCardStage = memo(function SarCardStage({
       for (const spec of specs) next[spec] = { status: 'loading', items: prev[spec]?.items ?? [] };
       return next;
     });
+    let anySucceeded = false;
     for (const spec of specs) {
       repoRequests.current.get(spec)?.abort();
       const ctl = new AbortController();
@@ -624,15 +626,20 @@ export const SarCardStage = memo(function SarCardStage({
       void fetchRepoCards(spec, ctl.signal).then(
         (result) => {
           if (ctl.signal.aborted) return;
+          anySucceeded = true;
           setRepoCards((prev) => ({ ...prev, [spec]: { status: 'ready', items: result.items } }));
-          setSyncedAt(Date.now());
         },
         () => {
           if (ctl.signal.aborted) return;
           setRepoCards((prev) => ({ ...prev, [spec]: { status: 'error', items: prev[spec]?.items ?? [] } }));
         }
       ).finally(() => {
-        if (!ctl.signal.aborted) repoRequests.current.delete(spec);
+        if (repoRequests.current.get(spec) === ctl) {
+          repoRequests.current.delete(spec);
+        }
+        if (!ctl.signal.aborted && repoRequests.current.size === 0 && anySucceeded) {
+          setSyncedAt(Date.now());
+        }
       });
     }
   }, []);

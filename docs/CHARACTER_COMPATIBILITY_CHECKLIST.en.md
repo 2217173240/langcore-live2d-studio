@@ -22,8 +22,8 @@ Run through this checklist before shipping a new character pack. Linked source f
 
 ## 4. Engine neutrality
 
-- [ ] Keep `src/engine/` free of character IDs, pack paths, single-character workarounds, and runtime imports from `src/characters/` (type-only `../characters/types` imports only).
-- [ ] Before changing `src/engine/` or shared docs, ask whether the logic makes sense for an unrelated character; if not, move it into `rig.json`.
+- [ ] Keep both Studio `src/engine/` (Studio-side helpers) and `banana-live2d-player`'s `src/engine/` (rendering/physics/tracking engine) free of character IDs, pack paths, single-character workarounds, and runtime imports from `src/characters/` (type-only `../characters/types` imports only).
+- [ ] Before changing Studio `src/engine/`, `banana-live2d-player`'s `src/engine/`, or shared docs, ask whether the logic makes sense for an unrelated character; if not, move it into `rig.json`.
 - [ ] Link docs to code and schema definitions rather than copying mutable constants or role lists into prose.
 
 ## 5. Verification

@@ -25,5 +25,7 @@ jobs:
       - run: uv sync --frozen
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check:packs
+      - run: node scripts/check-perf-budget.mjs
+      - run: node scripts/qa/check-physics.mjs
       - run: pnpm run test:pet
       - run: pnpm run build

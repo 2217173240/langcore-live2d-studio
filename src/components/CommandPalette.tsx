@@ -51,7 +51,7 @@ import {
 import { useModalDialog } from '../hooks/useModalDialog';
 import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
 import type { InspectorTab } from './InspectorPanel';
-import { useSpeechDict } from './SpeechPanel';
+import { SPEECH_LABELS } from './speechLabels';
 import { resolvePropLabel } from '../characters/registry';
 import { formatExpressionLabel, listExpressionPresets } from '../characters/expressions';
 import type { CharacterExpressionSpec, CharacterPropSpec } from '../characters/types';
@@ -206,7 +206,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
   }) => {
     const { locale, t, getBgLabel, getModeLabel } = useI18n();
     const extras = useStudioExtras(locale);
-    const speech = useSpeechDict();
+    const speech = SPEECH_LABELS[locale];
     const dialog = useModalDialog(true);
     const [tab, setTab] = useState<CommandTab>('all');
     const [query, setQuery] = useState('');

@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useLayoutEffect, useRef, useState } from 'react';
 import {
   Compass,
   Crosshair,
@@ -58,7 +58,10 @@ import { StudioSlider } from './StudioSlider';
 import { WebcamFpsCapControl } from './WebcamFpsCapControl';
 import type { LiveParamStore } from '../engine/liveParamStore';
 import type { HeadAngles } from './headDirections';
-import { SpeechPanel, useSpeechDict } from './SpeechPanel';
+import { SPEECH_LABELS } from './speechLabels';
+const LazySpeechPanel = lazy(() =>
+  import('./SpeechPanel').then((m) => ({ default: m.SpeechPanel }))
+);
 import { useI18n } from '../i18n/translations';
 import {
   Head9AxisToggle,
@@ -248,7 +251,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   cubismExportBusy,
 }) => {
   const { locale, t, getModeLabel } = useI18n();
-  const speechDict = useSpeechDict();
+  const speechDict = SPEECH_LABELS[locale];
   const extras = useStudioExtras(locale);
   const [paramGroup, setParamGroup] = useState<ParamGroupId>('head');
   useLayoutEffect(() => {
@@ -968,7 +971,11 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             )}
 
             {/* TAB: Speech (TTS 朗读 + 口型同步) */}
-            {activeSheet === 'speech' && <SpeechPanel />}
+            {activeSheet === 'speech' && (
+              <Suspense fallback={null}>
+                <LazySpeechPanel />
+              </Suspense>
+            )}
 
             {/* TAB: Parameters (Categorized horizontal pills for fast thumb navigation) */}
             {activeSheet === 'params' && (

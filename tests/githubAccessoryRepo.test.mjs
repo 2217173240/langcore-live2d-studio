@@ -250,6 +250,77 @@ test('probeAccessoryImageWithFallback switches GitHub CDN mirrors on first-wear 
   assert.deepEqual(localAttempts, ['blob:http://localhost/abc']);
 });
 
+test('probeAccessoryImageWithFallback aborts cleanly without hitting mirror fallback', async () => {
+  const rawUrl = 'https://raw.githubusercontent.com/Misakago/demo/main/assets/bow.png';
+
+  // Pre-aborted signal fails immediately without invoking probeImpl
+  const preAborted = new AbortController();
+  preAborted.abort();
+  let calls = 0;
+  await assert.rejects(
+    () =>
+      probeAccessoryImageWithFallback(rawUrl, {
+        signal: preAborted.signal,
+        probeImpl: async () => {
+          calls += 1;
+          return { width: 64, height: 64 };
+        },
+      }),
+    /aborted/i
+  );
+  assert.equal(calls, 0);
+
+  // Aborting during primary probe skips the alternate CDN mirror
+  const ac = new AbortController();
+  const attempts = [];
+  await assert.rejects(
+    () =>
+      probeAccessoryImageWithFallback(rawUrl, {
+        signal: ac.signal,
+        probeImpl: async (url, opts) => {
+          attempts.push({ url, hasSignal: opts?.signal === ac.signal });
+          ac.abort();
+          throw new Error('Image probe aborted');
+        },
+      }),
+    /aborted/i
+  );
+  assert.deepEqual(attempts, [{ url: rawUrl, hasSignal: true }]);
+
+  // Default probeImageDimensions cancels pending Image load cleanly on abort
+  const origImage = globalThis.Image;
+  const created = [];
+  globalThis.Image = class MockImage {
+    constructor() {
+      this.crossOrigin = '';
+      this.onload = null;
+      this.onerror = null;
+      this._src = '';
+      created.push(this);
+    }
+    set src(value) {
+      this._src = value;
+    }
+    get src() {
+      return this._src;
+    }
+  };
+  try {
+    const imgAc = new AbortController();
+    const pending = probeAccessoryImageWithFallback(rawUrl, { signal: imgAc.signal });
+    assert.equal(created.length, 1);
+    assert.equal(created[0].src, rawUrl);
+    imgAc.abort();
+    await assert.rejects(() => pending, /aborted/i);
+    assert.equal(created[0].src, '');
+    assert.equal(created[0].onload, null);
+    assert.equal(created[0].onerror, null);
+    assert.equal(created.length, 1);
+  } finally {
+    globalThis.Image = origImage;
+  }
+});
+
 test('inspectLoadableAccessories separates transient 429/5xx/network outages from confirmed 404 expiration', async () => {
   const makeWorn = (key, src) => ({
     key,

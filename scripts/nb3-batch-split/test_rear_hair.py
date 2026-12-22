@@ -3,10 +3,17 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from PIL import Image
-
 from batch_split import PROMPTS, request_dir
-from check_rear_hair import inspect_rear_hair
+
+try:
+    from PIL import Image
+    from check_rear_hair import inspect_rear_hair
+except ModuleNotFoundError as exc:
+    Image = None
+    inspect_rear_hair = None
+    MISSING_DEP = exc.name
+else:
+    MISSING_DEP = None
 
 ROOT = Path(__file__).resolve().parents[2]
 PACK = ROOT / 'public/characters/ai-gpt'
@@ -14,6 +21,7 @@ PACK = ROOT / 'public/characters/ai-gpt'
 
 @unittest.skipUnless((PACK / 'rig.json').is_file(), 'requires bundled ai-gpt pack (omitted in single-pack source archive)')
 class RearHairTests(unittest.TestCase):
+    @unittest.skipUnless(Image is not None and inspect_rear_hair is not None, f'requires optional dependency: {MISSING_DEP}')
     def test_registered_sheets(self):
         rig = json.loads((PACK/'rig.json').read_text(encoding='utf-8'))
 

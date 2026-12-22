@@ -18,6 +18,54 @@ export interface ResolveEffectivePartVisibilityInput {
 
 export type PartStateMap = Record<string, { visible: boolean; opacity: number }>;
 
+export interface ComputePartVisibilityPatchInput {
+  partStates: Readonly<PartStateMap>;
+  entries: Readonly<Record<string, boolean>>;
+  expressionVisibility?: Readonly<Record<string, boolean>> | null;
+  exprPartOverrides: Readonly<Record<string, boolean>>;
+  fallbackVisible?: boolean;
+}
+
+export interface ComputePartVisibilityPatchResult {
+  nextBase: PartStateMap;
+  nextOverrides: Record<string, boolean>;
+  overridesChanged: boolean;
+}
+
+const UNSAFE_PART_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Pure helper applying one or more base visibility toggles while recording post-expression
+ * overrides for any part controlled by the active expression preset.
+ */
+export function computePartVisibilityPatch({
+  partStates,
+  entries,
+  expressionVisibility,
+  exprPartOverrides,
+  fallbackVisible = true,
+}: ComputePartVisibilityPatchInput): ComputePartVisibilityPatchResult {
+  const nextBase: PartStateMap = { ...partStates };
+  let nextOverrides: Record<string, boolean> = exprPartOverrides as Record<string, boolean>;
+  let overridesChanged = false;
+  for (const [id, visible] of Object.entries(entries)) {
+    if (UNSAFE_PART_KEYS.has(id)) continue;
+    const existing = Object.prototype.hasOwnProperty.call(nextBase, id) ? nextBase[id] : undefined;
+    nextBase[id] = { ...(existing ?? { visible: fallbackVisible, opacity: 1 }), visible };
+    if (
+      expressionVisibility &&
+      Object.prototype.hasOwnProperty.call(expressionVisibility, id)
+    ) {
+      if (!overridesChanged) {
+        nextOverrides = { ...nextOverrides };
+        overridesChanged = true;
+      }
+      nextOverrides[id] = visible;
+    }
+  }
+  return { nextBase, nextOverrides, overridesChanged };
+}
+
 /**
  * Pure, order-independent declarative visibility composer.
  *

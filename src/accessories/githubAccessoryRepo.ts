@@ -7,6 +7,7 @@ import {
   type AccessoryPlacement,
 } from './accessoryProtocol.ts';
 import type { WornAccessory } from './userAccessories.ts';
+import { isAllowedGitHubCdnUrl } from '../packages/packageProtocol.ts';
 
 export const TEMPLATE_REPO_SPEC = 'Misakago/langcore-live2d-accessories-template';
 export const ACCESSORY_REPO_STORAGE_KEY = 'live2d-studio-accessory-repo';
@@ -131,62 +132,8 @@ export function parseGitHubRepoSpec(rawInput: string | null | undefined): Parsed
   };
 }
 
-const ALLOWED_ACCESSORY_CDN_ORIGINS = new Set([
-  'https://raw.githubusercontent.com',
-  'https://cdn.jsdelivr.net',
-]);
-
-function decodeSafeAccessoryPathname(pathname: string): string | null {
-  if (pathname.includes('..') || pathname.includes('\\') || pathname.includes('/./')) {
-    return null;
-  }
-  let current = pathname;
-  const maxPasses = 3;
-  for (let pass = 0; pass < maxPasses; pass++) {
-    let next: string;
-    try {
-      next = decodeURIComponent(current);
-    } catch {
-      return null;
-    }
-    if (
-      next.includes('\\') ||
-      next.includes('/./') ||
-      next.includes('/../') ||
-      next.split('/').some((seg) => seg === '.' || seg === '..')
-    ) {
-      return null;
-    }
-    if (next === current) {
-      return current;
-    }
-    if (/%2e|%2f|%5c/i.test(next)) {
-      return null;
-    }
-    current = next;
-  }
-  return null;
-}
-
 export function isAllowedRemoteAccessoryUrl(rawUrl: string): boolean {
-  if (rawUrl.includes('..') || rawUrl.includes('\\')) return false;
-  if (/%2e|%2f|%5c/i.test(rawUrl)) return false;
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return false;
-  }
-  if (parsed.protocol !== 'https:') return false;
-  if (parsed.username !== '' || parsed.password !== '' || parsed.port !== '') return false;
-  if (!ALLOWED_ACCESSORY_CDN_ORIGINS.has(parsed.origin)) return false;
-  if (parsed.hostname === 'cdn.jsdelivr.net' && !parsed.pathname.startsWith('/gh/')) return false;
-  const rawAfterOrigin = rawUrl.slice(parsed.origin.length).split(/[?#]/, 1)[0];
-  if (rawAfterOrigin.includes('/./')) return false;
-  const decodedPathname = decodeSafeAccessoryPathname(parsed.pathname);
-  if (!decodedPathname) return false;
-  if (!/\.png$/i.test(decodedPathname)) return false;
-  return true;
+  return isAllowedGitHubCdnUrl(rawUrl, ['.png']);
 }
 
 export function isSafeAccessoryAssetPath(filePath: unknown): filePath is string {
@@ -429,17 +376,27 @@ export function getAlternateGitHubAccessoryUrl(rawUrl: string): string | null {
 export async function probeAccessoryImageWithFallback(
   src: string,
   deps?: {
-    probeImpl?: (url: string) => Promise<{ width: number; height: number }>;
+    probeImpl?: (
+      url: string,
+      opts?: { signal?: AbortSignal }
+    ) => Promise<{ width: number; height: number }>;
+    signal?: AbortSignal;
   }
 ): Promise<{ src: string; width: number; height: number }> {
+  const signal = deps?.signal;
+  if (signal?.aborted) {
+    throw new Error('Image probe aborted');
+  }
   const probeImpl = deps?.probeImpl ?? probeImageDimensions;
+  const runProbe = (url: string) => (signal ? probeImpl(url, { signal }) : probeImpl(url));
   try {
-    const { width, height } = await probeImpl(src);
+    const { width, height } = await runProbe(src);
     return { src, width, height };
   } catch (primaryErr) {
+    if (signal?.aborted) throw primaryErr;
     const mirror = getAlternateGitHubAccessoryUrl(src);
     if (!mirror) throw primaryErr;
-    const { width, height } = await probeImpl(mirror);
+    const { width, height } = await runProbe(mirror);
     return { src: mirror, width, height };
   }
 }

@@ -5,8 +5,8 @@
  * single-character downloadable source archive (`config/sourceArchive.ts`)
  * automatically includes it alongside `scripts/check-perf-budget.mjs`.
  *
- * Baseline values captured from origin/main@ab483ce across all 30 character
- * packs using mipmapped RGBA VRAM = round(sum(width * height * 4 * 4 / 3)).
+ * Baseline values captured across all 31 character packs (30 from
+ * origin/main@ab483ce plus xiaoxiao) using mipmapped RGBA VRAM = round(sum(width * height * 4 * 4 / 3)).
  */
 
 const MiB = 1024 * 1024;
@@ -30,11 +30,12 @@ export const TOP2_VRAM_WARN_BYTES = 160 * MiB;
 export const PACK_GROWTH_WARN_RATIO = 1.10;
 
 /**
- * Baseline metrics per character pack (origin/main@ab483ce, 30 packs).
+ * Baseline metrics per character pack (31 packs).
  * @type {Record<string, { partCount: number, maxDim: number, pngBytes: number, vramMipBytes: number }>}
  */
 export const PACK_BASELINES = {
   'seria': { partCount: 84, maxDim: 1286, pngBytes: 5792110, vramMipBytes: 81184992 },
+  'xiaoxiao': { partCount: 53, maxDim: 1888, pngBytes: 2550780, vramMipBytes: 30661845 },
   'langcore': { partCount: 47, maxDim: 824, pngBytes: 2537912, vramMipBytes: 24573845 },
   'ai-gpt': { partCount: 41, maxDim: 1202, pngBytes: 2453209, vramMipBytes: 17993941 },
   'ai-grok': { partCount: 41, maxDim: 1358, pngBytes: 2315644, vramMipBytes: 15566795 },

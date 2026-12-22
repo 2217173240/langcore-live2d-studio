@@ -6,17 +6,17 @@ Avoid closed-source Live2D Cubism SDK lock-in by implementing pure TypeScript + 
 - **1D Cubic Bézier Path Deformer**: Shapes `lashes_upper`, `brow_L/R`, and `mouth_lip_open` smoothly along 4 control points (`Y`, `Angle`, `Form`).
 - **MultiPendulumChain**: Coupled damped spring-pendulum ODE chain where each child link inherits parent angular velocity/acceleration with configurable `{ length, reaction, damping, stiffness, scale }`.
 
-## 2. Hardware Stencil Masking & Declarative `rig.json` (`banana-live2d-player@0.13.0` — `src/engine/webglRenderer.ts`)
+## 2. Hardware Stencil Masking & Declarative `rig.json` (`banana-live2d-player` — `src/engine/webglRenderer.ts`)
 Initialize WebGL2 with `{ alpha: true, antialias: true, stencil: true, premultipliedAlpha: true }`. Each masked draw caches the active stencil mask across consecutive parts sharing the same `clipBy` target (invalidated on cast-shadow passes), writes the mask alpha (`u_alphaCutoff = 0.32`, `ref = 1`), and clips under `STENCIL_TEST` (`gl.EQUAL`, `1`; inverted with `clipInvert: true`, invisible masks with `maskOnly: true`). When `faceTurn` (`skull.active`) is active, clipped draws switch to an anti-aliased FBO clip mask (`u_mode == 4`):
 1. **Eye Masking**: Clip `iris`, `highlight_sub`, `highlight_main`, and `starry` to `eye_L_sclera` / `eye_R_sclera`.
 2. **Mouth Masking**: Clip `mouth_tongue` and `mouth_teeth` inside `mouth_cavity`. Keep overhanging fangs/upper teeth unclipped and z-ordered above `mouth_cavity`. Add a visible `mouth_tongue_out` layer for closed-mouth blep (automatic, 0 extra flags).
 3. **Neck Shadow Masking**: Clip `neck_shadow` onto `body_inner` so the jaw shadow never spills outside the neck silhouette.
 
-### Key Declarative `rig.json` Controls (`0.13.0`)
+### Key Declarative `rig.json` Controls
 - **Head & long hair**: `hairHang` (`0..1`, auto-derived for hair `V > 1.6`), `faceTurn: { chinHeight, hairModel: "analytic" }` (fold-free unified `HeadSolid` + `RearHair` space), `headRange: { x, y, z }` (scaled identically in renderer and `Live2DPhysicsEngine.setHeadRange`).
 - **Hair appendages**: `hairMode: "tuft" | "hang"` (restricted to `hair_bangs`/`hair_side`; upward tufts with `pivotRelY > 0.70` auto-cantilever), `swing: { amp, follow?, bend? }` on `twintail`, `strand` for chained back-hair locks.
 - **Body, cloth & props**: `role: "tail"` (maps to `whale_tail` 3-stage spine/radial physics without species names), `drape` (loose hanging sleeves; `arm_limb` back layers auto-synthesize drape weights), `followBody` (`0..1` torso coupling), `grip: { part, at, mode?, at2?, part2? }` (1-pt or 2-pt SE(2) tracking), `maskOnly`, `clipInvert`, `ledGlow`.
-- **Offline hygiene**: `scripts/rigkit/index.mjs` (`healScleraPinholes` + live `0.13.0` part fields), `scripts/rigkit/anatomy.mjs` (pure numeric patch + array `physics.chains`), and `node scripts/rigkit/audit-layers.mjs <rigDir> --json [--anatomy <path>]`.
+- **Offline hygiene**: `scripts/rigkit/index.mjs` (`healScleraPinholes` + live `banana-live2d-player` part fields), `scripts/rigkit/anatomy.mjs` (pure numeric patch + array `physics.chains`), and `node scripts/rigkit/audit-layers.mjs <rigDir> --json [--anatomy <path>]`.
 
 ## 3. Battle-Tested Distortion Pitfalls & Fixes
 
