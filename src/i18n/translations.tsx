@@ -288,6 +288,7 @@ export interface TranslationDict {
   micRetry: string;
   toastTrackingOff: string;
   toastCalibrated: string;
+  toastCalibrateUnavailable: string;
   toastAudioOn: string;
   toastAudioOff: string;
   toastMicDenied: string;
@@ -419,6 +420,7 @@ export interface TranslationDict {
   toastPetOpened: string;
   toastPetClosed: string;
   toastPetFailed: string;
+  toastPetCommandFailed: string;
   toastPetElectronMissing: string;
   // Web Document PiP Mini Stage
   miniStageMode: string;
@@ -688,6 +690,7 @@ const ZH_CN: TranslationDict = {
   micRetry: "请检查麦克风连接和网站权限，再点音捕重试。",
   toastTrackingOff: '已关闭面捕',
   toastCalibrated: '已校准',
+  toastCalibrateUnavailable: '请先开启追踪后再校准',
   toastAudioOn: '音频口型已开启',
   toastAudioOff: '已关闭音频口型',
   toastMicDenied: '无法访问麦克风',
@@ -813,6 +816,7 @@ const ZH_CN: TranslationDict = {
   toastPetOpened: '桌宠已弹出到桌面',
   toastPetClosed: '桌宠已召回主舞台',
   toastPetFailed: '桌宠启动失败',
+  toastPetCommandFailed: '桌宠操作失败，请稍后重试',
   toastPetElectronMissing: '未检测到本地 Electron 运行时，请先执行 pnpm install',
   miniStageMode: '置顶小窗',
   miniStageRunning: '小窗运行中',
@@ -1160,6 +1164,7 @@ const ZH_TW: TranslationDict = {
   micRetry: "請檢查麥克風連線和網站權限，再點音捕重試。",
   toastTrackingOff: '已關閉面捕',
   toastCalibrated: '已校準',
+  toastCalibrateUnavailable: '請先開啟追蹤後再校準',
   toastAudioOn: '音訊口型已開啟',
   toastAudioOff: '已關閉音訊口型',
   toastMicDenied: '無法存取麥克風',
@@ -1285,6 +1290,7 @@ const ZH_TW: TranslationDict = {
   toastPetOpened: '桌寵已彈出至桌面',
   toastPetClosed: '桌寵已召回主舞台',
   toastPetFailed: '桌寵啟動失敗',
+  toastPetCommandFailed: '桌寵操作失敗，請稍後重試',
   toastPetElectronMissing: '未偵測到本機 Electron 執行環境，請先執行 pnpm install',
   miniStageMode: '置頂小窗',
   miniStageRunning: '小窗執行中',
@@ -1632,6 +1638,7 @@ const EN: TranslationDict = {
   micRetry: "Check your microphone and site permissions, then try again.",
   toastTrackingOff: 'Tracking stopped',
   toastCalibrated: 'Calibrated',
+  toastCalibrateUnavailable: 'Start tracking before calibrating',
   toastAudioOn: 'Audio lip-sync on',
   toastAudioOff: 'Audio lip-sync off',
   toastMicDenied: 'Microphone unavailable',
@@ -1757,6 +1764,7 @@ const EN: TranslationDict = {
   toastPetOpened: 'Desktop Pet launched',
   toastPetClosed: 'Desktop Pet recalled to Studio',
   toastPetFailed: 'Failed to launch Desktop Pet',
+  toastPetCommandFailed: 'Desktop Pet command failed. Please try again.',
   toastPetElectronMissing: 'Local Electron runtime not found. Please run pnpm install.',
   miniStageMode: 'Mini Stage',
   miniStageRunning: 'Mini Active',
@@ -2104,6 +2112,7 @@ const JA: TranslationDict = {
   micRetry: "マイクの接続とサイトの権限を確認し、再試行してください。",
   toastTrackingOff: '顔認識を停止しました',
   toastCalibrated: '基準位置を補正しました',
+  toastCalibrateUnavailable: 'トラッキングを開始してから補正してください',
   toastAudioOn: '音声リップシンク ON',
   toastAudioOff: '音声リップシンク OFF',
   toastMicDenied: 'マイクにアクセスできません',
@@ -2229,6 +2238,7 @@ const JA: TranslationDict = {
   toastPetOpened: 'デスクトップペットを起動しました',
   toastPetClosed: 'スタジオに戻しました',
   toastPetFailed: 'デスクトップペットの起動に失敗しました',
+  toastPetCommandFailed: 'デスクトップペットの操作に失敗しました',
   toastPetElectronMissing: 'ローカル Electron が見つかりません。pnpm install を実行してください。',
   miniStageMode: 'ミニ小窓',
   miniStageRunning: '小窓起動中',
@@ -2576,6 +2586,7 @@ const KO: TranslationDict = {
   micRetry: "마이크 연결과 사이트 권한을 확인하고 다시 시도하세요.",
   toastTrackingOff: '트래킹 중지됨',
   toastCalibrated: '중립 보정 완료',
+  toastCalibrateUnavailable: '트래킹을 먼저 시작한 뒤 보정하세요',
   toastAudioOn: '음성 립싱크 켜짐',
   toastAudioOff: '음성 립싱크 꺼짐',
   toastMicDenied: '마이크 접근 불가',
@@ -2701,6 +2712,7 @@ const KO: TranslationDict = {
   toastPetOpened: '데스크톱 펫을 띄웠습니다',
   toastPetClosed: '데스크톱 펫을 스튜디오로 복귀했습니다',
   toastPetFailed: '데스크톱 펫 실행 실패',
+  toastPetCommandFailed: '데스크톱 펫 명령에 실패했습니다',
   toastPetElectronMissing: '로컬 Electron 런타임이 없습니다. pnpm install을 실행하세요.',
   miniStageMode: '미니 소창',
   miniStageRunning: '소창 실행 중',

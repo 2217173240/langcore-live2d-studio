@@ -46,6 +46,8 @@ interface SpeechDict {
   voiceCommand: string;
   voiceListening: string;
   voiceCommandTitle: string;
+  voiceDenied: string;
+  voiceFailed: string;
 }
 
 const DICT: Record<Locale, SpeechDict> = {
@@ -84,6 +86,8 @@ const DICT: Record<Locale, SpeechDict> = {
     voiceCommand: '语音指令',
     voiceListening: '正在听语音指令…',
     voiceCommandTitle: '可选浏览器语音指令（开启后由浏览器语音服务识别关键词触发动作/变身）',
+    voiceDenied: '未获得麦克风权限，无法开启语音指令',
+    voiceFailed: '语音指令启动失败，请检查网络或浏览器支持',
   },
   'zh-TW': {
     ...SPEECH_LABELS['zh-TW'],
@@ -120,6 +124,8 @@ const DICT: Record<Locale, SpeechDict> = {
     voiceCommand: '語音指令',
     voiceListening: '正在聆聽語音指令…',
     voiceCommandTitle: '可選瀏覽器語音指令（開啟後由瀏覽器語音服務辨識關鍵詞觸發動作／變身）',
+    voiceDenied: '未取得麥克風權限，無法開啟語音指令',
+    voiceFailed: '語音指令啟動失敗，請檢查網路或瀏覽器支援',
   },
   en: {
     ...SPEECH_LABELS.en,
@@ -156,6 +162,8 @@ const DICT: Record<Locale, SpeechDict> = {
     voiceCommand: 'Voice',
     voiceListening: 'Listening…',
     voiceCommandTitle: 'Opt-in browser voice command (may send audio to browser speech service)',
+    voiceDenied: 'Allow microphone access to use voice commands',
+    voiceFailed: 'Voice command failed to start. Check your connection or browser support.',
   },
   ja: {
     ...SPEECH_LABELS.ja,
@@ -192,6 +200,8 @@ const DICT: Record<Locale, SpeechDict> = {
     voiceCommand: '音声コマンド',
     voiceListening: '音声コマンドを聞き取り中…',
     voiceCommandTitle: '任意のブラウザ音声コマンド（有効時はブラウザの音声認識サービスへ音声が送信される場合があります）',
+    voiceDenied: 'マイクの許可がないため音声コマンドを開始できません',
+    voiceFailed: '音声コマンドを開始できませんでした。接続やブラウザーの対応状況を確認してください',
   },
   ko: {
     ...SPEECH_LABELS.ko,
@@ -228,6 +238,8 @@ const DICT: Record<Locale, SpeechDict> = {
     voiceCommand: '음성 명령',
     voiceListening: '음성 명령 듣는 중…',
     voiceCommandTitle: '선택형 브라우저 음성 명령(활성화 시 브라우저 음성 인식 서비스로 오디오가 전송될 수 있습니다)',
+    voiceDenied: '마이크 권한이 없어 음성 명령을 시작할 수 없습니다',
+    voiceFailed: '음성 명령을 시작하지 못했습니다. 연결이나 브라우저 지원 여부를 확인하세요',
   },
 };
 
@@ -511,6 +523,7 @@ export const SpeechPanel: React.FC = () => {
     setDraft(next);
   };
   const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const [lastHeard, setLastHeard] = useState('');
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
@@ -520,13 +533,14 @@ export const SpeechPanel: React.FC = () => {
 
   useEffect(() => {
     const stopVoice = () => {
-      if (!recognitionRef.current) return;
+      const rec = recognitionRef.current;
+      if (!rec) return;
+      recognitionRef.current = null;
       try {
-        recognitionRef.current.stop();
+        rec.stop();
       } catch {
         // Ignore stop errors
       }
-      recognitionRef.current = null;
       setVoiceListening(false);
     };
     window.addEventListener('studio:stop-voice-command', stopVoice);
@@ -538,13 +552,15 @@ export const SpeechPanel: React.FC = () => {
 
   const handleToggleVoiceCommand = (): void => {
     if (voiceListening) {
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
       try {
-        recognitionRef.current?.stop();
+        rec?.stop();
       } catch {
         // Ignore stop errors
       }
-      recognitionRef.current = null;
       setVoiceListening(false);
+      setVoiceError(null);
       return;
     }
     const w = window as unknown as Record<string, unknown>;
@@ -554,13 +570,16 @@ export const SpeechPanel: React.FC = () => {
           continuous: boolean;
           interimResults: boolean;
           onresult: ((ev: { results: ArrayLike<{ 0?: { transcript?: string }; isFinal?: boolean }> }) => void) | null;
-          onerror: (() => void) | null;
+          onerror: ((ev: { error?: string }) => void) | null;
           onend: (() => void) | null;
           start: () => void;
           stop: () => void;
         })
       | undefined;
-    if (!Ctor) return;
+    if (!Ctor) {
+      setVoiceError(d.voiceFailed);
+      return;
+    }
     const rec = new Ctor();
     rec.lang =
       locale === 'ja'
@@ -578,25 +597,36 @@ export const SpeechPanel: React.FC = () => {
       const idx = ev.results.length - 1;
       const transcript = ev.results[idx]?.[0]?.transcript?.trim() ?? '';
       if (transcript) {
+        setVoiceError(null);
         setLastHeard(transcript);
         window.dispatchEvent(new CustomEvent('studio:keyword-text', { detail: { text: transcript } }));
       }
     };
-    rec.onerror = () => {
-      setVoiceListening(false);
+    rec.onerror = (ev) => {
+      if (recognitionRef.current !== rec) return;
       recognitionRef.current = null;
+      setVoiceListening(false);
+      if (ev?.error === 'aborted' || ev?.error === 'no-speech') return;
+      setVoiceError(
+        ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed'
+          ? d.voiceDenied
+          : d.voiceFailed
+      );
     };
     rec.onend = () => {
-      setVoiceListening(false);
+      if (recognitionRef.current !== rec) return;
       recognitionRef.current = null;
+      setVoiceListening(false);
     };
     recognitionRef.current = rec;
+    setVoiceError(null);
     setVoiceListening(true);
     try {
       rec.start();
     } catch {
       recognitionRef.current = null;
       setVoiceListening(false);
+      setVoiceError(d.voiceFailed);
     }
   };
 
@@ -668,6 +698,15 @@ export const SpeechPanel: React.FC = () => {
               aria-live="polite"
             >
               {statusText}
+            </p>
+          ) : voiceError ? (
+            <p
+              className="min-w-0 flex-1 px-1 text-[11px] font-medium [overflow-wrap:anywhere]"
+              role="status"
+              style={{ color: 'var(--md-sys-color-error)' }}
+              aria-live="polite"
+            >
+              {voiceError}
             </p>
           ) : voiceListening ? (
             <p

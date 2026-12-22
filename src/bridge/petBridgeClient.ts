@@ -63,6 +63,9 @@ export async function fetchPetStatus(): Promise<PetRuntimeStatus> {
 export async function requestOpenPet(
   state: PetSyncState
 ): Promise<{ ok: boolean; status?: PetRuntimeStatus; error?: string }> {
+  if (!import.meta.env?.DEV) {
+    return { ok: false, error: 'DEV_ONLY' };
+  }
   try {
     const res = await fetch('/api/pet/open', {
       method: 'POST',
@@ -86,7 +89,14 @@ export async function requestOpenPet(
   }
 }
 
-export async function requestClosePet(): Promise<{ ok: boolean; status?: PetRuntimeStatus }> {
+export async function requestClosePet(): Promise<{
+  ok: boolean;
+  status?: PetRuntimeStatus;
+  error?: string;
+}> {
+  if (!import.meta.env?.DEV) {
+    return { ok: false, error: 'DEV_ONLY' };
+  }
   try {
     const res = await fetch('/api/pet/close', { method: 'POST' });
     const data = await parseJsonIfPresent(res);
@@ -101,7 +111,10 @@ export async function requestClosePet(): Promise<{ ok: boolean; status?: PetRunt
 
 export async function requestPetCommand(
   action: PetCommandAction
-): Promise<{ ok: boolean; status?: PetRuntimeStatus }> {
+): Promise<{ ok: boolean; status?: PetRuntimeStatus; error?: string }> {
+  if (!import.meta.env?.DEV) {
+    return { ok: false, error: 'DEV_ONLY' };
+  }
   try {
     const res = await fetch('/api/pet/command', {
       method: 'POST',
@@ -118,14 +131,19 @@ export async function requestPetCommand(
   }
 }
 
+const MAX_CONSECUTIVE_RECONNECT_FAILURES = 6;
+
 export class PetBridgeSocket {
   private readonly role: 'studio' | 'pet';
   private readonly onMessage: (msg: PetBridgeMessage) => void;
   private readonly onConnectionChange?: (connected: boolean) => void;
   private ws: WebSocket | null = null;
   private disposed = false;
-  private reconnectTimer: number | null = null;
+  private reconnectTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   private retryDelayMs = 600;
+  private consecutiveFailures = 0;
+  private reconnectPaused = false;
+  private visibilityListener: (() => void) | null = null;
   private pendingQueue: PetBridgeMessage[] = [];
 
   constructor(
@@ -136,12 +154,50 @@ export class PetBridgeSocket {
     this.role = role;
     this.onMessage = onMessage;
     this.onConnectionChange = onConnectionChange;
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      this.visibilityListener = () => {
+        if (!document.hidden && this.reconnectPaused && !this.disposed && !this.ws) {
+          this.reconnect();
+        }
+      };
+      document.addEventListener('visibilitychange', this.visibilityListener);
+    }
     this.connect();
   }
 
   private getWsUrl(): string {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${proto}//${window.location.host}/pet-ws?role=${this.role}`;
+  }
+
+  private scheduleReconnect(): void {
+    if (this.disposed || this.reconnectTimer !== null) return;
+    if (this.consecutiveFailures >= MAX_CONSECUTIVE_RECONNECT_FAILURES) {
+      this.reconnectPaused = true;
+      return;
+    }
+    this.consecutiveFailures += 1;
+    const delay = this.retryDelayMs;
+    this.retryDelayMs = Math.min(4000, Math.round(this.retryDelayMs * 1.5));
+    this.reconnectTimer = globalThis.setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect();
+    }, delay);
+  }
+
+  public reconnect(): void {
+    if (this.disposed) return;
+    this.reconnectPaused = false;
+    this.consecutiveFailures = 0;
+    this.retryDelayMs = 600;
+    if (this.reconnectTimer !== null) {
+      globalThis.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    this.connect();
   }
 
   private connect(): void {
@@ -153,6 +209,8 @@ export class PetBridgeSocket {
       ws.addEventListener('open', () => {
         if (this.disposed || this.ws !== ws) return;
         this.retryDelayMs = 600;
+        this.consecutiveFailures = 0;
+        this.reconnectPaused = false;
         this.onConnectionChange?.(true);
         const queued = this.pendingQueue.splice(0, this.pendingQueue.length);
         for (const msg of queued) {
@@ -172,27 +230,26 @@ export class PetBridgeSocket {
         }
       });
 
-      const scheduleReconnect = () => {
+      ws.addEventListener('close', () => {
         if (this.ws === ws) {
           this.ws = null;
         }
-        this.onConnectionChange?.(false);
         if (this.disposed) return;
-        if (this.reconnectTimer !== null) return;
-        const delay = this.retryDelayMs;
-        this.retryDelayMs = Math.min(4000, Math.round(this.retryDelayMs * 1.5));
-        this.reconnectTimer = window.setTimeout(() => {
-          this.reconnectTimer = null;
-          this.connect();
-        }, delay);
-      };
+        this.onConnectionChange?.(false);
+        this.scheduleReconnect();
+      });
 
-      ws.addEventListener('close', scheduleReconnect);
       ws.addEventListener('error', () => {
-        ws.close();
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
       });
     } catch {
+      this.ws = null;
       this.onConnectionChange?.(false);
+      this.scheduleReconnect();
     }
   }
 
@@ -217,8 +274,13 @@ export class PetBridgeSocket {
 
   public dispose(): void {
     this.disposed = true;
+    this.reconnectPaused = false;
+    if (this.visibilityListener && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', this.visibilityListener);
+      this.visibilityListener = null;
+    }
     if (this.reconnectTimer !== null) {
-      window.clearTimeout(this.reconnectTimer);
+      globalThis.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
     if (this.ws) {

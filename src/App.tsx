@@ -1775,7 +1775,11 @@ export function App() {
       if (!pack) return;
       try {
         await renderer.loadRig(next, pack.render, controller.signal);
-      } catch {
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        console.error('Failed to rebuild rig with accessories:', err);
+        const detail = err instanceof Error ? err.message : String(err);
+        showToast(accessoryCopyRef.current.repoLoadFailed.replace('{msg}', detail));
         return;
       }
       if (
@@ -3290,12 +3294,21 @@ export function App() {
       petSocketRef.current?.send({ type: 'tracking:command', action: 'calibrate', calibrationId });
       return;
     }
+    const hasActiveTracker =
+      trackerRef.current.isRunning() ||
+      gyroTrackerRef.current.isRunning() ||
+      iphoneTrackerRef.current.isReceiving() ||
+      iphoneStatusRef.current.connected;
+    if (!hasActiveTracker) {
+      showToast(t.toastCalibrateUnavailable);
+      return;
+    }
     trackerRef.current.calibrateNeutral();
     gyroTrackerRef.current.calibrateNeutral();
     iphoneTrackerRef.current.calibrateNeutral();
     pushSharedControl({ calibrateSeq: Date.now() });
     showToast(t.toastCalibrated);
-  }, [gyroTrackerRef, iphoneTrackerRef, pushSharedControl, showToast, t.toastCalibrated, trackerRef]);
+  }, [gyroTrackerRef, iphoneTrackerRef, pushSharedControl, showToast, t.toastCalibrateUnavailable, t.toastCalibrated, trackerRef]);
 
   const closeDesktopPet = useCallback(async (): Promise<boolean> => {
     if (!petStatusRef.current.open) return true;
@@ -3398,14 +3411,22 @@ export function App() {
   ]);
 
   const handlePetCommand = useCallback(async (action: PetCommandAction) => {
+    if (!petStatusRef.current.available) return;
     const cmdSeq = petStatusSeqRef.current;
-    const res = await requestPetCommand(action);
-    if (res.status && cmdSeq === petStatusSeqRef.current) {
-      petStatusRef.current = res.status;
-      petOpenRef.current = res.status.open;
-      setPetStatus(res.status);
+    try {
+      const res = await requestPetCommand(action);
+      if (res.status && cmdSeq === petStatusSeqRef.current) {
+        petStatusRef.current = res.status;
+        petOpenRef.current = res.status.open;
+        setPetStatus(res.status);
+      }
+      if (!res.ok) {
+        showToast(t.toastPetCommandFailed);
+      }
+    } catch {
+      showToast(t.toastPetCommandFailed);
     }
-  }, []);
+  }, [showToast, t.toastPetCommandFailed]);
 
   const handleRecallMiniStage = useCallback(() => {
     if (miniStageCleanupRef.current) {
@@ -4451,7 +4472,7 @@ export function App() {
     a.href = url;
     a.download = `${activePack.id}-live2d-rig.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
     showToast(t.toastExported);
   }, [activePack.id, liveParamsRef, manifest, physicsConfig, showToast, t.toastExported]);
 
@@ -4465,7 +4486,7 @@ export function App() {
     a.href = url;
     a.download = `${activePack.id}-look-${Date.now()}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
     showToast(t.toastLookExported);
   }, [activePack.id, captureHistorySnapshot, showToast, t.toastLookExported]);
 

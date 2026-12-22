@@ -451,11 +451,6 @@ applyMode(mode, false);
   canvas.height = Math.round(canvas.width * MANIFEST.aspect);
   const comp=(t,s)=>{const sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);return sh;};
   const prog=(fs)=>{const p=gl.createProgram();gl.attachShader(p,comp(gl.VERTEX_SHADER,VERT));gl.attachShader(p,comp(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);return p;};
-  const cardP = prog(FRAG), blurP = prog(BLUR);
-  const vao=gl.createVertexArray(), vbo=gl.createBuffer();
-  gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
-  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
   const mkTex=(img,premul)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,1);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,premul?1:0);if(img)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));return t;};
   const mkFbo=(sc)=>{const w=Math.round(canvas.width*sc),h=Math.round(canvas.height*sc),t=gl.createTexture(),f=gl.createFramebuffer();gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,f,w,h};};
   const [chImg,bgImg,uiImg,stImg] = await Promise.all([
@@ -464,22 +459,49 @@ applyMode(mode, false);
     MANIFEST.assets.ui ? loadImg(MANIFEST.assets.ui) : Promise.resolve(null),
     MANIFEST.assets.structure ? loadImg(MANIFEST.assets.structure) : Promise.resolve(null),
   ]);
-  const tArt=mkTex(chImg,false),tBg=mkTex(bgImg,false),tUi=mkTex(uiImg,true),tSt=mkTex(stImg,false);
-  const emF=mkFbo(.5),tmpF=mkFbo(.5),nearF=mkFbo(.5),wTmpF=mkFbo(.25),wideF=mkFbo(.25);
-  gl.useProgram(cardP);
-  ['u_art','u_bg','u_ui','u_near','u_wide','u_struct'].forEach((n,i)=>gl.uniform1i(gl.getUniformLocation(cardP,n),i));
-  gl.uniform1f(gl.getUniformLocation(cardP,'u_aspect'),MANIFEST.aspect);
-  gl.uniform1f(gl.getUniformLocation(cardP,'u_hasStruct'),stImg?1:0);
-  gl.uniform1f(gl.getUniformLocation(cardP,'u_hasBg'),bgImg?1:0);
-  gl.uniform1f(gl.getUniformLocation(cardP,'u_hasUi'),uiImg?1:0);
-  gl.uniform1f(gl.getUniformLocation(cardP,'u_clear'),isTransparentAcrylic?1:0);
-  gl.uniform2f(gl.getUniformLocation(cardP,'u_artTexel'),1/Math.max(1,chImg.naturalWidth),1/Math.max(1,chImg.naturalHeight));
-  gl.uniform1f(gl.getUniformLocation(cardP,'u_px'),1/canvas.width);
-  const uView=gl.getUniformLocation(cardP,'u_view'),uD=gl.getUniformLocation(cardP,'u_depth'),uG=gl.getUniformLocation(cardP,'u_glow'),uF=gl.getUniformLocation(cardP,'u_foil'),uPass=gl.getUniformLocation(cardP,'u_pass'),uVol=gl.getUniformLocation(cardP,'u_vol'),uExt=gl.getUniformLocation(cardP,'u_ext');
-  gl.useProgram(blurP);gl.uniform1i(gl.getUniformLocation(blurP,'u_src'),0);const uStep=gl.getUniformLocation(blurP,'u_step');
   const bind=(i,t)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);};
+  let cardP,blurP,vao,vbo,tArt,tBg,tUi,tSt,emF,tmpF,nearF,wTmpF,wideF,uView,uD,uG,uF,uPass,uVol,uExt,uStep,contextLost=false;
+  function buildGpu(){
+    cardP=prog(FRAG);blurP=prog(BLUR);
+    vao=gl.createVertexArray();vbo=gl.createBuffer();
+    gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+    tArt=mkTex(chImg,false);tBg=mkTex(bgImg,false);tUi=mkTex(uiImg,true);tSt=mkTex(stImg,false);
+    emF=mkFbo(.5);tmpF=mkFbo(.5);nearF=mkFbo(.5);wTmpF=mkFbo(.25);wideF=mkFbo(.25);
+    gl.useProgram(cardP);
+    ['u_art','u_bg','u_ui','u_near','u_wide','u_struct'].forEach((n,i)=>gl.uniform1i(gl.getUniformLocation(cardP,n),i));
+    gl.uniform1f(gl.getUniformLocation(cardP,'u_aspect'),MANIFEST.aspect);
+    gl.uniform1f(gl.getUniformLocation(cardP,'u_hasStruct'),stImg?1:0);
+    gl.uniform1f(gl.getUniformLocation(cardP,'u_hasBg'),bgImg?1:0);
+    gl.uniform1f(gl.getUniformLocation(cardP,'u_hasUi'),uiImg?1:0);
+    gl.uniform1f(gl.getUniformLocation(cardP,'u_clear'),isTransparentAcrylic?1:0);
+    gl.uniform2f(gl.getUniformLocation(cardP,'u_artTexel'),1/Math.max(1,chImg.naturalWidth),1/Math.max(1,chImg.naturalHeight));
+    gl.uniform1f(gl.getUniformLocation(cardP,'u_px'),1/canvas.width);
+    uView=gl.getUniformLocation(cardP,'u_view');uD=gl.getUniformLocation(cardP,'u_depth');uG=gl.getUniformLocation(cardP,'u_glow');uF=gl.getUniformLocation(cardP,'u_foil');uPass=gl.getUniformLocation(cardP,'u_pass');uVol=gl.getUniformLocation(cardP,'u_vol');uExt=gl.getUniformLocation(cardP,'u_ext');
+    gl.useProgram(blurP);gl.uniform1i(gl.getUniformLocation(blurP,'u_src'),0);uStep=gl.getUniformLocation(blurP,'u_step');
+  }
+  buildGpu();
+  canvas.addEventListener('webglcontextlost',(e)=>{
+    e.preventDefault();
+    contextLost=true;
+    hint.textContent=labels.renderFailed;
+  });
+  canvas.addEventListener('webglcontextrestored',()=>{
+    if(typeof gl.isContextLost==='function'&&gl.isContextLost())return;
+    try{
+      buildGpu();
+      contextLost=false;
+      dirty=true;
+      hint.textContent=labels.hint;
+    }catch{
+      contextLost=true;
+      hint.textContent=labels.renderFailed;
+    }
+  });
   const blurPass=(s,d,x,y)=>{gl.useProgram(blurP);bind(0,s.t);gl.bindFramebuffer(gl.FRAMEBUFFER,d.f);gl.viewport(0,0,d.w,d.h);gl.uniform2f(uStep,x/s.w,y/s.h);gl.drawArrays(gl.TRIANGLES,0,6);};
   function draw(rx,ry){
+    if(contextLost||(typeof gl.isContextLost==='function'&&gl.isContextLost()))return;
     gl.bindVertexArray(vao);gl.useProgram(cardP);
     bind(0,tArt);bind(1,tBg);bind(2,tUi);bind(3,nearF.t);bind(4,wideF.t);bind(5,tSt);
     gl.uniform2f(uView,Math.sin(ry*Math.PI/180)*.65,Math.sin(rx*Math.PI/180)*.65);

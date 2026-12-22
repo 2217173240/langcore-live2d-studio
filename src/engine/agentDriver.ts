@@ -49,6 +49,8 @@ const FINE_MOUTH_PARAMS = [
 ] as const;
 const MAX_RECONNECT_MS = 8000;
 const BASE_RECONNECT_MS = 1000;
+const MAX_RECONNECT_ATTEMPTS = 6;
+const UPLOAD_EXPORT_TIMEOUT_MS = 30_000;
 const MAX_QUEUE_LEN = 64;
 const AUDIO_RESUME_TIMEOUT_MS = 150;
 const AUDIO_PLAY_START_TIMEOUT_MS = 8000;
@@ -205,6 +207,7 @@ interface ActiveClip {
   recorder: MediaRecorder | null;
   recordChunks: Blob[];
   recordSpec: AgentRecordSpec | null;
+  recordFailed?: boolean;
 }
 
 export class AgentDriverEngine {
@@ -212,6 +215,9 @@ export class AgentDriverEngine {
   private ws: WebSocket | null = null;
   private reconnectTimer: number | null = null;
   private reconnectAttempt = 0;
+  private reconnectPaused = false;
+  private lastExplicitWsUrl: string | undefined = undefined;
+  private visibilityListener: (() => void) | null = null;
   private readonly capabilityTimers = new Set<ReturnType<typeof globalThis.setTimeout>>();
   private disposed = false;
 
@@ -242,6 +248,22 @@ export class AgentDriverEngine {
   public connect(explicitWsUrl?: string): void {
     if (this.disposed) return;
     if (!explicitWsUrl && !import.meta.env?.DEV) return;
+    this.lastExplicitWsUrl = explicitWsUrl;
+    this.reconnectPaused = false;
+    if (
+      !this.visibilityListener &&
+      typeof document !== 'undefined' &&
+      typeof document.addEventListener === 'function'
+    ) {
+      this.visibilityListener = () => {
+        if (!document.hidden && this.reconnectPaused && !this.disposed && !this.ws) {
+          this.reconnectAttempt = 0;
+          this.reconnectPaused = false;
+          this.connect(this.lastExplicitWsUrl);
+        }
+      };
+      document.addEventListener('visibilitychange', this.visibilityListener);
+    }
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
@@ -254,6 +276,7 @@ export class AgentDriverEngine {
       ws.addEventListener('open', () => {
         if (this.disposed || this.ws !== ws) return;
         this.reconnectAttempt = 0;
+        this.reconnectPaused = false;
         this.sendMessage({
           type: 'hello',
           capabilities: this.buildCapabilitiesPayload(),
@@ -545,10 +568,20 @@ export class AgentDriverEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.reconnectPaused = false;
     this.clipSeq += 1;
     this.startingClip = false;
     this.startingClipReq = null;
     this.queue.length = 0;
+
+    if (
+      this.visibilityListener &&
+      typeof document !== 'undefined' &&
+      typeof document.removeEventListener === 'function'
+    ) {
+      document.removeEventListener('visibilitychange', this.visibilityListener);
+      this.visibilityListener = null;
+    }
 
     if (this.reconnectTimer !== null) {
       globalThis.clearTimeout(this.reconnectTimer);
@@ -596,6 +629,10 @@ export class AgentDriverEngine {
 
   private scheduleReconnect(explicitWsUrl?: string): void {
     if (this.disposed || this.reconnectTimer !== null) return;
+    if (this.reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) {
+      this.reconnectPaused = true;
+      return;
+    }
     const delay = Math.min(MAX_RECONNECT_MS, BASE_RECONNECT_MS * Math.pow(2, this.reconnectAttempt));
     this.reconnectAttempt += 1;
     this.reconnectTimer = globalThis.setTimeout(() => {
@@ -1190,11 +1227,25 @@ export class AgentDriverEngine {
       });
       clip.recorder = recorder;
       clip.recordChunks = [];
+      clip.recordFailed = false;
 
       recorder.ondataavailable = (ev) => {
+        if (clip.recordFailed) return;
         if (ev.data && ev.data.size > 0) {
           clip.recordChunks.push(ev.data);
         }
+      };
+
+      recorder.onerror = (ev) => {
+        clip.recordFailed = true;
+        clip.recordChunks = [];
+        if (this.disposed) return;
+        const err = (ev as { error?: unknown } | undefined)?.error;
+        const detail = err instanceof Error ? err.message : err ? String(err) : 'MediaRecorder error';
+        this.emitEvent('error', {
+          requestId: clip.requestId,
+          detail: `Recording failed: ${detail}`,
+        });
       };
 
       recorder.start(250);
@@ -1450,16 +1501,34 @@ export class AgentDriverEngine {
     if (uploadRecording && recordSpec && recorder.state !== 'inactive') {
       const requestId = clip.requestId;
       recorder.onstop = () => {
-        const blob = new Blob(clip.recordChunks, {
+        const chunks = clip.recordChunks;
+        clip.recordChunks = [];
+        if (clip.recordFailed) return;
+        if (chunks.length === 0) {
+          if (!this.disposed) {
+            this.emitEvent('error', {
+              requestId,
+              detail: 'Recording produced no data',
+            });
+          }
+          return;
+        }
+        const blob = new Blob(chunks, {
           type: recorder.mimeType || 'video/webm',
         });
-        clip.recordChunks = [];
         void this.uploadExportBlob(requestId, recordSpec.outputPath, blob);
       };
       try {
         recorder.stop();
-      } catch {
-        // ignore stop errors
+      } catch (err) {
+        recorder.onstop = null;
+        clip.recordChunks = [];
+        if (!this.disposed) {
+          this.emitEvent('error', {
+            requestId,
+            detail: `Failed to stop recording: ${err instanceof Error ? err.message : String(err)}`,
+          });
+        }
       }
     } else {
       recorder.onstop = null;
@@ -1480,6 +1549,8 @@ export class AgentDriverEngine {
     blob: Blob
   ): Promise<void> {
     if (this.disposed) return;
+    const controller = new AbortController();
+    const timer = globalThis.setTimeout(() => controller.abort(), UPLOAD_EXPORT_TIMEOUT_MS);
     try {
       const res = await fetch(
         `/api/agent/upload-export?path=${encodeURIComponent(outputPath)}`,
@@ -1487,10 +1558,13 @@ export class AgentDriverEngine {
           method: 'POST',
           headers: { 'Content-Type': blob.type || 'video/webm' },
           body: blob,
+          signal: controller.signal,
         }
       );
+      if (this.disposed) return;
       if (!res.ok) {
         const text = await res.text().catch(() => `HTTP ${res.status}`);
+        if (this.disposed) return;
         this.emitEvent('error', {
           requestId,
           detail: `Export upload failed: ${text}`,
@@ -1498,15 +1572,22 @@ export class AgentDriverEngine {
         return;
       }
       const data = (await res.json()) as { outputPath?: string };
+      if (this.disposed) return;
       this.emitEvent('exported', {
         requestId,
         outputPath: data.outputPath ?? outputPath,
       });
     } catch (err) {
+      if (this.disposed) return;
+      const detail = controller.signal.aborted
+        ? `Export upload timed out after ${UPLOAD_EXPORT_TIMEOUT_MS}ms`
+        : `Export upload error: ${err instanceof Error ? err.message : String(err)}`;
       this.emitEvent('error', {
         requestId,
-        detail: `Export upload error: ${err instanceof Error ? err.message : String(err)}`,
+        detail,
       });
+    } finally {
+      globalThis.clearTimeout(timer);
     }
   }
 }

@@ -368,7 +368,12 @@ interface LocalZipWorkerReply {
 
 /** Inflates the archive in a dedicated worker so a hostile ZIP cannot block the page. */
 function extractLocalZipEntriesInWorker(file: Blob): Promise<LocalPackageFileEntry[]> {
-  const worker = new Worker(new URL('./localZipWorker.ts', import.meta.url), { type: 'module' });
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./localZipWorker.ts', import.meta.url), { type: 'module' });
+  } catch {
+    return extractLocalZipEntries(file);
+  }
   return new Promise<LocalPackageFileEntry[]>((resolve, reject) => {
     worker.onmessage = (e: MessageEvent<LocalZipWorkerReply>) => {
       const { entries, limit, message } = e.data ?? {};

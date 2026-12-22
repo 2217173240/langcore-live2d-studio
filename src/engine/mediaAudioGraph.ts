@@ -53,6 +53,7 @@ export function acquireMediaAudioGraph(audioEl: HTMLAudioElement): CachedMediaAu
   let ctx: AudioContext | null = null;
   let analyser: AnalyserNode | null = null;
   let source: MediaElementAudioSourceNode | null = null;
+  let sourceBindAttempted = false;
   try {
     const host = globalThis as unknown as {
       AudioContext?: typeof AudioContext;
@@ -68,6 +69,7 @@ export function acquireMediaAudioGraph(audioEl: HTMLAudioElement): CachedMediaAu
     analyser.minDecibels = -85;
     analyser.maxDecibels = -18;
 
+    sourceBindAttempted = true;
     source = ctx.createMediaElementSource(audioEl);
     source.connect(analyser);
     analyser.connect(ctx.destination);
@@ -161,7 +163,9 @@ export function acquireMediaAudioGraph(audioEl: HTMLAudioElement): CachedMediaAu
         // ignore close failures
       }
     }
-    UNUSABLE_AUDIO_ELEMENTS.add(audioEl);
+    if (sourceBindAttempted) {
+      UNUSABLE_AUDIO_ELEMENTS.add(audioEl);
+    }
     return null;
   }
 }
