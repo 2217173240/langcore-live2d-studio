@@ -219,6 +219,9 @@ export function PetApp() {
 
   const isDraggingRef = useRef(false);
   const isResizingRef = useRef(false);
+  const wheelZoomHideTimerRef = useRef<number | null>(null);
+  const showResizeGripRef = useRef(false);
+  const [isResizing, setIsResizing] = useState(false);
   const hoverHideTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const lastPassthroughRef = useRef<boolean>(true);
@@ -490,6 +493,10 @@ export function PetApp() {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
         toastTimerRef.current = null;
+      }
+      if (wheelZoomHideTimerRef.current !== null) {
+        window.clearTimeout(wheelZoomHideTimerRef.current);
+        wheelZoomHideTimerRef.current = null;
       }
       trackerRef.current.stop();
       audioRef.current.stop();
@@ -900,7 +907,8 @@ export function PetApp() {
         return;
       }
 
-      const overResizeGrip = hoveredRef.current && pointInElement(resizeGripRef.current, x, y, 8);
+      const overResizeGrip =
+        showResizeGripRef.current && pointInElement(resizeGripRef.current, x, y, 2);
       const overErrorChip =
         Boolean(rendererErrorRef.current || rigErrorRef.current) &&
         pointInElement(errorChipRef.current, x, y, 8);
@@ -922,6 +930,10 @@ export function PetApp() {
   );
 
   const cancelActiveGestures = useCallback(() => {
+    if (wheelZoomHideTimerRef.current !== null) {
+      window.clearTimeout(wheelZoomHideTimerRef.current);
+      wheelZoomHideTimerRef.current = null;
+    }
     if (isDraggingRef.current) {
       isDraggingRef.current = false;
       window.petAPI?.endDrag();
@@ -930,6 +942,7 @@ export function PetApp() {
       isResizingRef.current = false;
       window.petAPI?.endResize();
     }
+    setIsResizing(false);
   }, []);
 
   // Cancel active drag/resize if OS focus is lost mid-gesture (Alt+Tab, UAC, etc.)
@@ -1204,6 +1217,9 @@ export function PetApp() {
   // Pointer drag, Ctrl+Left-Click passthrough toggle, right-click menu & wheel zoom
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    if (showResizeGripRef.current && pointInElement(resizeGripRef.current, e.clientX, e.clientY, 2)) {
+      return;
+    }
     const isCtrl = e.ctrlKey || ctrlPressedRef.current;
     const overChar = Boolean(rendererRef.current?.isOpaqueAtClientPoint(e.clientX, e.clientY, 12));
 
@@ -1271,13 +1287,28 @@ export function PetApp() {
   const handleStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (clickThroughLockedRef.current) return;
     if (!rendererRef.current?.isOpaqueAtClientPoint(e.clientX, e.clientY, 12)) return;
+    setIsResizing(true);
+    if (wheelZoomHideTimerRef.current !== null) {
+      window.clearTimeout(wheelZoomHideTimerRef.current);
+    }
+    wheelZoomHideTimerRef.current = window.setTimeout(() => {
+      wheelZoomHideTimerRef.current = null;
+      if (!isResizingRef.current) {
+        setIsResizing(false);
+      }
+    }, 180);
     window.petAPI?.wheelZoom(e.deltaY);
   };
 
   const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || clickThroughLockedRef.current) return;
     e.stopPropagation();
+    if (wheelZoomHideTimerRef.current !== null) {
+      window.clearTimeout(wheelZoomHideTimerRef.current);
+      wheelZoomHideTimerRef.current = null;
+    }
     isResizingRef.current = true;
+    setIsResizing(true);
     e.currentTarget.setPointerCapture(e.pointerId);
     window.petAPI?.startResize();
   };
@@ -1291,16 +1322,28 @@ export function PetApp() {
   const handleResizePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isResizingRef.current) return;
     e.stopPropagation();
+    if (wheelZoomHideTimerRef.current !== null) {
+      window.clearTimeout(wheelZoomHideTimerRef.current);
+      wheelZoomHideTimerRef.current = null;
+    }
     isResizingRef.current = false;
+    setIsResizing(false);
     window.petAPI?.endResize();
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       // ignore
     }
+    const insideBounds =
+      e.clientX >= 0 &&
+      e.clientY >= 0 &&
+      e.clientX < window.innerWidth &&
+      e.clientY < window.innerHeight;
+    evaluatePointerAt(e.clientX, e.clientY, insideBounds, e.ctrlKey || ctrlPressedRef.current);
   };
 
-  const showResizeGrip = hovered && !clickThroughLocked && !loading;
+  const showResizeGrip = hovered && !clickThroughLocked && !loading && !isResizing;
+  showResizeGripRef.current = showResizeGrip;
   const activeError = rendererError ?? rigError;
   const badgeText = ctrlUnlockReady ? 'Ctrl + 左键 解锁穿透' : petToast;
 
@@ -1361,7 +1404,7 @@ export function PetApp() {
       {/* Minimal non-interactive status badge (Ctrl-unlock readiness or 1.5s toast) */}
       {badgeText && (
         <div
-          className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full text-[11px] font-medium whitespace-nowrap pointer-events-none shadow-md"
+          className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-12px)] truncate px-3 py-1 rounded-full text-[11px] font-medium whitespace-nowrap pointer-events-none shadow-md"
           style={{
             background: 'rgba(15, 23, 42, 0.78)',
             color: '#f8fafc',
@@ -1382,17 +1425,17 @@ export function PetApp() {
         onPointerCancel={handleResizePointerUp}
         onLostPointerCapture={handleResizePointerUp}
         data-tooltip={t.petResizeHint}
-        className={`fixed bottom-1.5 right-1.5 z-30 w-4 h-4 rounded flex items-end justify-end p-0.5 cursor-nwse-resize transition-opacity duration-200 ${
-          showResizeGrip ? 'opacity-65 hover:opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        className={`fixed bottom-1 right-1 z-30 w-6 h-6 rounded-md flex items-end justify-end p-1 cursor-nwse-resize transition-opacity duration-150 ${
+          showResizeGrip ? 'opacity-80 hover:opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
         style={{
-          background: 'rgba(15, 23, 42, 0.28)',
-          border: '1px solid rgba(255, 255, 255, 0.22)',
+          background: 'rgba(15, 23, 42, 0.36)',
+          border: '1px solid rgba(255, 255, 255, 0.3)',
         }}
       >
         <span
-          className="block w-2 h-2 border-r-[1.5px] border-b-[1.5px] rounded-br-[1px]"
-          style={{ borderColor: 'rgba(255, 255, 255, 0.85)' }}
+          className="block w-2.5 h-2.5 border-r-2 border-b-2 rounded-br-[2px]"
+          style={{ borderColor: 'rgba(255, 255, 255, 0.92)' }}
         />
       </div>
 

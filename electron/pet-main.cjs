@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {
   getDefaultBounds,
-  scaleBoundsFromBottomCenter,
+  scaleBoundsFromCenter,
   scaleBoundsFromTopLeft,
   validateBoundsOnDisplays,
 } = require('./petBounds.cjs');
@@ -124,6 +124,8 @@ let tray = null;
 let cursorTimer = null;
 let playbackTimer = null;
 let gestureTimer = null;
+let wheelZoomTimer = null;
+let pendingWheelFactor = 1;
 let saveBoundsTimer = null;
 let reloadTimer = null;
 let reloadAttempts = 0;
@@ -208,17 +210,78 @@ function sendMainAction(action) {
   win.webContents.send('pet:main-action', action);
 }
 
+function clearWheelZoomTimer() {
+  if (wheelZoomTimer) {
+    clearTimeout(wheelZoomTimer);
+    wheelZoomTimer = null;
+  }
+  pendingWheelFactor = 1;
+}
+
+function flushWheelZoomNow() {
+  const factor = pendingWheelFactor;
+  wheelZoomTimer = null;
+  pendingWheelFactor = 1;
+  if (isQuitting || !win || win.isDestroyed() || trayState.clickThroughLocked || factor === 1) return;
+  const current = win.getBounds();
+  const workArea = getDisplayWorkAreaForBounds(current);
+  const next = scaleBoundsFromCenter(current, factor, workArea);
+  if (applyBoundsIfChanged(win, current, next, true)) {
+    scheduleSaveBounds();
+  }
+}
+
 function stopGestureLoop(shouldSave = false) {
   if (gestureTimer) {
     clearInterval(gestureTimer);
     gestureTimer = null;
   }
+  clearWheelZoomTimer();
   const hadGesture = Boolean(dragState || resizeState);
   dragState = null;
   resizeState = null;
   if (shouldSave && hadGesture) {
     scheduleSaveBounds();
   }
+}
+
+const GESTURE_TICK_MS = 16;
+
+function getDisplayWorkAreaForBounds(bounds) {
+  try {
+    if (bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y)) {
+      const matched = screen.getDisplayMatching(bounds);
+      if (matched && matched.workArea) return matched.workArea;
+    }
+  } catch {
+    // Fall back to primary display workArea
+  }
+  return screen.getPrimaryDisplay().workArea;
+}
+
+function boundsEqual(a, b) {
+  return Boolean(
+    a &&
+      b &&
+      a.x === b.x &&
+      a.y === b.y &&
+      a.width === b.width &&
+      a.height === b.height
+  );
+}
+
+function applyBoundsIfChanged(targetWin, current, next, updateShapeOnResize = true) {
+  if (!targetWin || targetWin.isDestroyed() || boundsEqual(current, next)) {
+    return false;
+  }
+  const sizeChanged = !current || current.width !== next.width || current.height !== next.height;
+  // Use Electron's DIP-aware setBounds so coordinates match screen.getDisplayMatching/getBounds
+  // across 125%/150%/mixed-DPI Windows displays.
+  targetWin.setBounds(next, false);
+  if (updateShapeOnResize && sizeChanged) {
+    applyWindowShape(targetWin, next);
+  }
+  return true;
 }
 
 function stepDragNow() {
@@ -233,10 +296,15 @@ function stepDragNow() {
   dragState.lastCursorY = cursor.y;
   const dx = cursor.x - dragState.startCursorX;
   const dy = cursor.y - dragState.startCursorY;
+  const nextX = Math.round(dragState.startWinX + dx);
+  const nextY = Math.round(dragState.startWinY + dy);
+  if (nextX === dragState.lastWinX && nextY === dragState.lastWinY) return;
+  dragState.lastWinX = nextX;
+  dragState.lastWinY = nextY;
   win.setBounds(
     {
-      x: Math.round(dragState.startWinX + dx),
-      y: Math.round(dragState.startWinY + dy),
+      x: nextX,
+      y: nextY,
       width: dragState.startWidth,
       height: dragState.startHeight,
     },
@@ -259,10 +327,12 @@ function stepResizeNow() {
   const deltaWidth = Math.abs(dx) >= Math.abs(dy) ? dx : dy * (340 / 460);
   const next = scaleBoundsFromTopLeft(
     resizeState.startBounds,
-    resizeState.startBounds.width + deltaWidth
+    resizeState.startBounds.width + deltaWidth,
+    resizeState.workArea
   );
-  win.setBounds(next, false);
-  applyWindowShape(win, next);
+  if (applyBoundsIfChanged(win, resizeState.lastBounds, next, true)) {
+    resizeState.lastBounds = next;
+  }
 }
 
 function clearReloadTimer() {
@@ -736,10 +806,12 @@ function setupIpc() {
       lastCursorY: cursor.y,
       startWinX: bounds.x,
       startWinY: bounds.y,
+      lastWinX: bounds.x,
+      lastWinY: bounds.y,
       startWidth: bounds.width,
       startHeight: bounds.height,
     };
-    gestureTimer = setInterval(stepDragNow, 8);
+    gestureTimer = setInterval(stepDragNow, GESTURE_TICK_MS);
   });
 
   ipcMain.on('pet:drag-move', (event) => {
@@ -754,11 +826,11 @@ function setupIpc() {
 
   ipcMain.on('pet:wheel-zoom', (event, deltaY) => {
     if (isQuitting || !isPetSender(event) || trayState.clickThroughLocked) return;
-    const factor = deltaY < 0 ? 1.08 : 1 / 1.08;
-    const next = scaleBoundsFromBottomCenter(win.getBounds(), factor);
-    win.setBounds(next, false);
-    applyWindowShape(win, next);
-    scheduleSaveBounds();
+    if (!Number.isFinite(deltaY) || deltaY === 0) return;
+    pendingWheelFactor *= deltaY < 0 ? 1.08 : 1 / 1.08;
+    if (!wheelZoomTimer) {
+      wheelZoomTimer = setTimeout(flushWheelZoomNow, GESTURE_TICK_MS);
+    }
   });
 
   ipcMain.on('pet:resize-start', (event) => {
@@ -772,8 +844,10 @@ function setupIpc() {
       lastCursorX: cursor.x,
       lastCursorY: cursor.y,
       startBounds: bounds,
+      lastBounds: bounds,
+      workArea: getDisplayWorkAreaForBounds(bounds),
     };
-    gestureTimer = setInterval(stepResizeNow, 8);
+    gestureTimer = setInterval(stepResizeNow, GESTURE_TICK_MS);
   });
 
   ipcMain.on('pet:resize-move', (event) => {
