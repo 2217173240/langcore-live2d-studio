@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PNG } from 'pngjs';
-import { resolveRole } from 'banana-live2d-player';
+import { parseRigManifest, resolveRole } from 'banana-live2d-player';
 import {
   MAX_PART_DIM_HARD,
   PACK_VRAM_HARD_BYTES,
@@ -835,6 +835,16 @@ export function auditRigDirectory(rigDir, opts = {}) {
         });
       }
     }
+  }
+
+  // The Studio loads every rig through parseRigManifest, so a manifest it rejects cannot pass the audit.
+  try {
+    parseRigManifest(structuredClone(rig), path.basename(rigDirAbs));
+  } catch (err) {
+    errors.push({
+      code: 'RUNTIME_PARSE_FAILED',
+      message: `banana-live2d-player cannot load rig.json: ${err.message}`,
+    });
   }
 
   // Pack VRAM budget check

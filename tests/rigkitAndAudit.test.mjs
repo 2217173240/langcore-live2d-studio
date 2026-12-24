@@ -1088,6 +1088,30 @@ test('auditRigDirectory reports INVALID_PART_ENTRY instead of throwing on null o
   }
 });
 
+test('auditRigDirectory fails rigs that banana-live2d-player refuses to load', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-audit-runtime-'));
+  try {
+    makeCleanSyntheticRigFixture(dir);
+    const rigPath = path.join(dir, 'rig.json');
+    const clean = JSON.parse(fs.readFileSync(rigPath, 'utf-8'));
+    const breakages = [
+      [(rig) => { rig.parts[2].id = rig.parts[1].id; }, /Duplicate part id "jacket_torso"/],
+      [(rig) => { delete rig.parts[1].bounds; }, /Invalid bounds on part "jacket_torso"/],
+    ];
+    for (const [breakRig, expected] of breakages) {
+      const rig = structuredClone(clean);
+      breakRig(rig);
+      assert.throws(() => parseRigManifest(structuredClone(rig), 'audit-runtime'), expected);
+      fs.writeFileSync(rigPath, JSON.stringify(rig));
+      const result = auditRigDirectory(dir);
+      assert.equal(result.ok, false);
+      assert.match(result.errors.find((e) => e.code === 'RUNTIME_PARSE_FAILED')?.message ?? '', expected);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('writeZip enforces entry count/name limits and clamps DOS years to [1980, 2107]', async () => {
   const tooMany = Array.from({ length: 0x10000 }, (_, i) => ({
     path: `f${i}`,
