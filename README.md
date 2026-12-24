@@ -15,10 +15,18 @@
 # LangCore Live2D Studio
 
 <p align="center">
-  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily?language=JavaScript" alt="Trendshift · JavaScript 日榜第 1 名" width="250" height="55" /></a>
-  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily" alt="Trendshift · 全语言日榜第 6 名" width="250" height="55" /></a>
-  <br>
-  <sub>2026 年 12 月 10–11 日 JavaScript 日榜连续两天第一 · 12 月 10 日全语言日榜第 6 名</sub>
+  <a href="https://deepmind.google/models/nano-banana/nano-banana-3/"><img src="./docs/nano-banana.svg" alt="Nano Banana 3" width="64" height="64" /></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Misakago/langcore-live2d-studio/releases/latest"><img src="https://img.shields.io/github/v/release/Misakago/langcore-live2d-studio?style=for-the-badge&amp;label=Release&amp;color=7c3aed" alt="最新正式版本" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="https://img.shields.io/badge/Live%20Demo-Try%20Now-2557D6?style=for-the-badge&amp;logo=cloudflare&amp;logoColor=white" alt="在线体验" /></a>
+  <a href="https://github.com/Misakago/langcore-live2d-studio/stargazers"><img src="https://img.shields.io/github/stars/Misakago/langcore-live2d-studio?style=for-the-badge&amp;label=Stars&amp;color=f59e0b" alt="GitHub Stars" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/Code-AGPL--3.0--only-10b981?style=for-the-badge" alt="代码许可 AGPL-3.0-only" /></a>
+</p>
+
+<p align="center">
+  <sub><a href="https://trendshift.io/repositories/404940">2026 年 12 月 10–11 日 JavaScript 日榜连续两天第一 · 12 月 10 日全语言日榜第 6 名</a></sub>
 </p>
 
 一张设定图，47 个图层。打开摄像头，试试转头、眨眼和微笑，让语核酱跟着你动。

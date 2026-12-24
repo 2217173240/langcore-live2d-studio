@@ -15,10 +15,18 @@
 # LangCore Live2D Studio
 
 <p align="center">
-  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily?language=JavaScript" alt="Trendshift · JavaScript 일간 1위" width="250" height="55" /></a>
-  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily" alt="Trendshift · 전체 언어 일간 6위" width="250" height="55" /></a>
-  <br>
-  <sub>2026년 12월 10~11일 JavaScript 이틀 연속 1위 · 12월 10일 전체 언어 6위</sub>
+  <a href="https://deepmind.google/models/nano-banana/nano-banana-3/"><img src="./nano-banana.svg" alt="Nano Banana 3" width="64" height="64" /></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Misakago/langcore-live2d-studio/releases/latest"><img src="https://img.shields.io/github/v/release/Misakago/langcore-live2d-studio?style=for-the-badge&amp;label=Release&amp;color=7c3aed" alt="최신 릴리스" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="https://img.shields.io/badge/Live%20Demo-Try%20Now-2557D6?style=for-the-badge&amp;logo=cloudflare&amp;logoColor=white" alt="온라인 데모" /></a>
+  <a href="https://github.com/Misakago/langcore-live2d-studio/stargazers"><img src="https://img.shields.io/github/stars/Misakago/langcore-live2d-studio?style=for-the-badge&amp;label=Stars&amp;color=f59e0b" alt="GitHub Stars" /></a>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/Code-AGPL--3.0--only-10b981?style=for-the-badge" alt="코드 라이선스 AGPL-3.0-only" /></a>
+</p>
+
+<p align="center">
+  <sub><a href="https://trendshift.io/repositories/404940">2026년 12월 10~11일 JavaScript 이틀 연속 1위 · 12월 10일 전체 언어 6위</a></sub>
 </p>
 
 설정화 한 장을 47개 레이어로 나눴습니다. 카메라를 켜고 고개를 돌리거나 눈을 깜빡이면 어핵짱이 따라 움직여요.
