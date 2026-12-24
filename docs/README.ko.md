@@ -336,6 +336,10 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 
 </details>
 
+## 감사의 글
+
+이 프로젝트의 메인테이너인 [@2217173240](https://github.com/2217173240) 님이 OpenAI의 [Codex for Open Source](https://openai.com/form/codex-for-oss/) 프로그램에 선정되었습니다. 오픈 소스 유지보수 활동을 지원해 주신 OpenAI에 감사드립니다.
+
 ## 관련 링크
 
 

@@ -378,6 +378,10 @@ Huge thanks to the community contributors shipping features, fixes, and docs to 
 - **Windows Pack Check Fix & Sun Conure 2K Showcase**: [@Molinzzj](https://github.com/Molinzzj) (#62)
 - **Korean Contributing Guide**: [@HankGrimm](https://github.com/HankGrimm) (#76)
 
+### Acknowledgements
+
+[@2217173240](https://github.com/2217173240), one of this project's maintainers, was selected for OpenAI's [Codex for Open Source](https://openai.com/form/codex-for-oss/) program. We thank OpenAI for supporting open-source maintainers.
+
 ## Contributing
 
 **Issue first, then PR.** Link the issue in the PR body with `Fixes #N`. See the [module map, checks and media guidelines](./.github/CONTRIBUTING.md#where-should-a-change-go).
