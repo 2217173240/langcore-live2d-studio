@@ -33,18 +33,52 @@ function createNoopPlatformInput(platform) {
 function createWin32Input(koffi) {
   const user32 = koffi.load('user32.dll');
   const dwmapi = koffi.load('dwmapi.dll');
+  const ptOut = [0, 0];
+  const rcOut = [0, 0, 0, 0];
+  const rawGetCursorPos = user32.func('int __stdcall GetCursorPos(_Out_ int32* lpPoint)');
+  const rawGetWindowRect = user32.func('int __stdcall GetWindowRect(void* hWnd, _Out_ int32* lpRect)');
+  const rawSetWindowPos = user32.func(
+    'int __stdcall SetWindowPos(void* hWnd, void* hWndInsertAfter, int X, int Y, int cx, int cy, uint32 uFlags)'
+  );
+  const SWP_PURE_MOVE_FLAGS = 0x0001 | 0x0004 | 0x0010; // SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+
   const win32Api = {
     GetAsyncKeyState: user32.func('short __stdcall GetAsyncKeyState(int vKey)'),
     GetWindowLongW: user32.func('int __stdcall GetWindowLongW(void* hWnd, int nIndex)'),
     SetWindowLongW: user32.func(
       'int __stdcall SetWindowLongW(void* hWnd, int nIndex, int dwNewLong)'
     ),
-    SetWindowPos: user32.func(
-      'int __stdcall SetWindowPos(void* hWnd, void* hWndInsertAfter, int X, int Y, int cx, int cy, uint32 uFlags)'
-    ),
+    SetWindowPos: rawSetWindowPos,
+    GetCursorPos: rawGetCursorPos,
+    GetWindowRect: rawGetWindowRect,
     DwmSetWindowAttribute: dwmapi.func(
       'long __stdcall DwmSetWindowAttribute(void* hWnd, uint32 dwAttribute, const uint32* pvAttribute, uint32 cbAttribute)'
     ),
+    readPhysicalCursor(outPair) {
+      try {
+        if (!rawGetCursorPos(ptOut)) return false;
+        outPair[0] = ptOut[0];
+        outPair[1] = ptOut[1];
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    getPhysicalWindowOrigin(hwnd) {
+      try {
+        if (!rawGetWindowRect(hwnd, rcOut)) return null;
+        return { x: rcOut[0], y: rcOut[1] };
+      } catch {
+        return null;
+      }
+    },
+    moveWindowPhysical(hwnd, x, y) {
+      try {
+        return Boolean(rawSetWindowPos(hwnd, 0n, x | 0, y | 0, 0, 0, SWP_PURE_MOVE_FLAGS));
+      } catch {
+        return false;
+      }
+    },
   };
 
   function isKeyDown(vk) {

@@ -53,6 +53,13 @@ import type { MobileSheetId } from '../components/MobileStudioChrome';
 import { applyActorView, applyLookShift, mirrorParams, type StageCast } from '../stage/cast';
 import type { GuestRuntimeRegistry } from '../stage/guestRuntime';
 import { resolveMainLoopPolicy } from '../stage/stageModes';
+import {
+  createPetResizeDeferState,
+  notePetViewportResize,
+  resetPetResizeDeferState,
+  resolvePetRenderSizeOverride,
+  type PetResizeDeferState,
+} from '../bridge/petPerformance';
 import { createBackgroundTicker, type ObsBridgeSocket } from '../bridge/obsBridgeClient';
 import {
   OBS_FRAME_HEARTBEAT_MS,
@@ -203,6 +210,7 @@ interface MainStageScratch {
   readonly uiSyncAction: StudioUiSyncAction;
   readonly webcamFramePacer: WebcamFramePacer;
   readonly micLipState: MicLipEnvelopeState;
+  readonly resizeDefer: PetResizeDeferState;
 }
 
 const UNINIT = Symbol('uninitialized');
@@ -263,6 +271,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       uiSyncAction: { syncLiveParams: false, telemetryAction: 'none' },
       webcamFramePacer: createWebcamFramePacer(),
       micLipState: createMicLipEnvelopeState(),
+      resizeDefer: createPetResizeDeferState(),
     };
   }
   const stageScratch = scratchRef.current;
@@ -277,6 +286,16 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         return;
       }
       const rect = el.getBoundingClientRect();
+      const prev = stageRectRef.current;
+      if (
+        prev &&
+        (Math.abs(prev.width - rect.width) >= 1 || Math.abs(prev.height - rect.height) >= 1)
+      ) {
+        notePetViewportResize(stageScratch.resizeDefer, el.width, el.height, performance.now(), {
+          viewportWidth: rect.width,
+          viewportHeight: rect.height,
+        });
+      }
       stageRectRef.current = { width: rect.width, height: rect.height };
     };
     updateRect();
@@ -313,6 +332,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       stageScratch.obsLastSentAt = 0;
       stageScratch.mirrorStepAt = -Infinity;
       stageScratch.mirrorPrevGapMs = 0;
+      resetPetResizeDeferState(stageScratch.resizeDefer);
       shouldPaceWebcamFrame(stageScratch.webcamFramePacer, 0, 0);
     },
     shouldSkipFrame: (now) => {
@@ -525,6 +545,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           const baseOpts = renderOptionsRef.current;
           const cast = stageCastRef.current;
           if (cast.guests.length > 0) {
+            // Keep main and guest canvases strictly synchronized when multi-actor cast is active.
             rendererRef.current?.render(
               mirroredFinal,
               applyActorView(baseOpts, cast.main, stageScratch.mainView)
@@ -553,7 +574,8 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
               );
             }
           } else {
-            rendererRef.current?.render(mirroredFinal, baseOpts);
+            const obsSizeOverride = resolvePetRenderSizeOverride(stageScratch.resizeDefer, now);
+            rendererRef.current?.render(mirroredFinal, baseOpts, obsSizeOverride);
           }
           return;
         }
@@ -925,9 +947,11 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
             });
           }
         } else if (mobileFeedbackViewRef.current) {
+          const sizeOverride = resolvePetRenderSizeOverride(stageScratch.resizeDefer, now);
           // Keep the annotated character clear of the mobile note sheet without moving the shared stage.
-          rendererRef.current?.render(finalParams, mobileFeedbackViewRef.current);
+          rendererRef.current?.render(finalParams, mobileFeedbackViewRef.current, sizeOverride);
         } else if (castActive) {
+          // Keep main and guest canvases strictly synchronized when multi-actor cast is active.
           rendererRef.current?.render(
             finalParams,
             applyActorView(effectiveOpts, cast.main, stageScratch.mainView)
@@ -952,7 +976,8 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
             );
           }
         } else {
-          rendererRef.current?.render(finalParams, effectiveOpts);
+          const sizeOverride = resolvePetRenderSizeOverride(stageScratch.resizeDefer, now);
+          rendererRef.current?.render(finalParams, effectiveOpts, sizeOverride);
         }
       }
 

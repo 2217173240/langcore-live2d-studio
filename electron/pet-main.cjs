@@ -20,6 +20,19 @@ let platformInput = null;
 let win32Api = null;
 let lockedForwardFallback = false;
 
+function getNativeHwnd(targetWin) {
+  if (!targetWin || targetWin.isDestroyed() || typeof targetWin.getNativeWindowHandle !== 'function') {
+    return null;
+  }
+  try {
+    const hwndBuf = targetWin.getNativeWindowHandle();
+    if (!hwndBuf || !hwndBuf.length) return null;
+    return hwndBuf.length === 8 ? hwndBuf.readBigUInt64LE(0) : BigInt(hwndBuf.readUInt32LE(0));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Strip Windows 11 DWM non-client caption bar / border / rounded-corner artifacts
  * on transparent frameless Electron windows (forces WS_POPUP + DWMNCRP_DISABLED).
@@ -27,9 +40,8 @@ let lockedForwardFallback = false;
 function applyWin32FramelessFix(targetWin, forceDwm = false) {
   if (!win32Api || !targetWin || targetWin.isDestroyed()) return;
   try {
-    const hwndBuf = targetWin.getNativeWindowHandle();
-    const hwnd =
-      hwndBuf.length === 8 ? hwndBuf.readBigUInt64LE(0) : BigInt(hwndBuf.readUInt32LE(0));
+    const hwnd = getNativeHwnd(targetWin);
+    if (hwnd === null) return;
 
     const GWL_STYLE = -16;
     const GWL_EXSTYLE = -20;
@@ -111,6 +123,14 @@ if (!gotSingleInstanceLock) {
   process.exit(0);
 }
 
+// Keep the non-focusable transparent pet renderer at foreground scheduling priority
+// while visible (hiding the pet suspends the rAF loop and enables throttling).
+if (app.commandLine && typeof app.commandLine.appendSwitch === 'function') {
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+  app.commandLine.appendSwitch('disable-background-timer-throttling');
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+}
+
 // Cross-platform optional FFI via koffi (Win32 user32/dwmapi, macOS CoreGraphics, Linux X11)
 platformInput = createPlatformInput();
 win32Api = platformInput.win32Api;
@@ -134,6 +154,7 @@ let isQuitting = false;
 let currentPassthrough = true;
 let currentForward = true;
 let lastCtrlUnlockArmed = false;
+let lastCursorTickState = null;
 
 let dragState = null;
 let resizeState = null;
@@ -205,6 +226,12 @@ function applyWindowShape(targetWin, boundsOverride) {
   }
 }
 
+function enforceFramelessChrome(targetWin, boundsOverride) {
+  if (!targetWin || targetWin.isDestroyed()) return;
+  applyWin32FramelessFix(targetWin, true);
+  applyWindowShape(targetWin, boundsOverride);
+}
+
 function sendMainAction(action) {
   if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
   win.webContents.send('pet:main-action', action);
@@ -238,14 +265,26 @@ function stopGestureLoop(shouldSave = false) {
   }
   clearWheelZoomTimer();
   const hadGesture = Boolean(dragState || resizeState);
+  const finishedWin32Drag = Boolean(
+    shouldSave &&
+      dragState &&
+      dragState.useWin32Physical &&
+      (dragState.lastWinX !== dragState.startWinX || dragState.lastWinY !== dragState.startWinY)
+  );
   dragState = null;
   resizeState = null;
+  if (finishedWin32Drag && win && !win.isDestroyed()) {
+    // Refresh SetWindowRgn once on drop in case the window crossed into a different-DPI monitor.
+    applyWindowShape(win);
+  }
   if (shouldSave && hadGesture) {
     scheduleSaveBounds();
   }
 }
 
 const GESTURE_TICK_MS = 16;
+const WIN32_DRAG_TICK_MS = 4;
+const physCursorScratch = [0, 0];
 
 function getDisplayWorkAreaForBounds(bounds) {
   try {
@@ -290,6 +329,25 @@ function stepDragNow() {
     stopGestureLoop(true);
     return;
   }
+
+  if (dragState.useWin32Physical && win32Api) {
+    if (!win32Api.readPhysicalCursor(physCursorScratch)) return;
+    const cx = physCursorScratch[0];
+    const cy = physCursorScratch[1];
+    if (cx === dragState.lastCursorX && cy === dragState.lastCursorY) return;
+    dragState.lastCursorX = cx;
+    dragState.lastCursorY = cy;
+    const nextX = dragState.startWinX + (cx - dragState.startCursorX);
+    const nextY = dragState.startWinY + (cy - dragState.startCursorY);
+    if (nextX === dragState.lastWinX && nextY === dragState.lastWinY) return;
+    dragState.lastWinX = nextX;
+    dragState.lastWinY = nextY;
+    // Pure Win32 SWP_NOSIZE translation in physical pixels: zero DPI rounding staircase,
+    // zero WM_SIZE / DWM surface reallocation, and up to 250Hz VSync-smooth tracking.
+    win32Api.moveWindowPhysical(dragState.hwnd, nextX, nextY);
+    return;
+  }
+
   const cursor = screen.getCursorScreenPoint();
   if (cursor.x === dragState.lastCursorX && cursor.y === dragState.lastCursorY) return;
   dragState.lastCursorX = cursor.x;
@@ -301,6 +359,7 @@ function stepDragNow() {
   if (nextX === dragState.lastWinX && nextY === dragState.lastWinY) return;
   dragState.lastWinX = nextX;
   dragState.lastWinY = nextY;
+  // Fallback (non-Win32): always use setBounds with explicit startWidth/startHeight.
   win.setBounds(
     {
       x: nextX,
@@ -453,6 +512,7 @@ function setClickThroughLocked(locked) {
     safeSetIgnoreMouseEvents(win, true, forward);
   }
   rebuildTrayMenu();
+  resetCursorTickCache();
   sendMainAction({ type: 'lock-changed', locked: next });
 }
 
@@ -501,12 +561,12 @@ function setWindowVisible(visible) {
   trayState.visible = next;
   if (next) {
     applyPetBackgroundThrottling(win, true);
-    applyWin32FramelessFix(win, true);
-    applyWindowShape(win);
+    enforceFramelessChrome(win);
     applyContentProtection(win, trayState.captureProtected);
     win.showInactive();
     safeSetAlwaysOnTop(win, true, 'screen-saver');
-    applyWin32FramelessFix(win, false);
+    enforceFramelessChrome(win);
+    safeSetIgnoreMouseEvents(win, currentPassthrough, currentForward);
     if (trayState.captureProtected) {
       applyContentProtection(win, true);
     }
@@ -531,19 +591,21 @@ function resetWindowBounds() {
   scheduleSaveBounds();
 }
 
+function resetCursorTickCache() {
+  lastCursorTickState = null;
+}
+
 function startCursorPolling() {
   if (isQuitting || cursorTimer) return;
+  resetCursorTickCache();
   cursorTimer = setInterval(() => {
     if (isQuitting || !win || win.isDestroyed() || !win.isVisible() || win.webContents.isDestroyed()) return;
+    if (dragState || resizeState) {
+      resetCursorTickCache();
+      return;
+    }
     const cursor = screen.getCursorScreenPoint();
     const bounds = win.getBounds();
-    const display = screen.getDisplayNearestPoint(cursor);
-    const radius = Math.max(display.bounds.width * 0.42, 480);
-
-    const centerX = bounds.x + bounds.width * 0.5;
-    const centerY = bounds.y + bounds.height * 0.42;
-    const nx = Math.max(-1, Math.min(1, (cursor.x - centerX) / radius));
-    const ny = Math.max(-1, Math.min(1, -(cursor.y - centerY) / (radius * 0.78)));
 
     const localX = cursor.x - bounds.x;
     const localY = cursor.y - bounds.y;
@@ -564,6 +626,38 @@ function startCursorPolling() {
       setWindowIgnoreMouseEvents(true, lockedForwardFallback);
     }
 
+    if (
+      lastCursorTickState &&
+      lastCursorTickState.cursorX === cursor.x &&
+      lastCursorTickState.cursorY === cursor.y &&
+      lastCursorTickState.boundsX === bounds.x &&
+      lastCursorTickState.boundsY === bounds.y &&
+      lastCursorTickState.boundsW === bounds.width &&
+      lastCursorTickState.boundsH === bounds.height &&
+      lastCursorTickState.ctrlPressed === ctrlPressed &&
+      lastCursorTickState.insideBounds === insideBounds
+    ) {
+      return;
+    }
+    lastCursorTickState = {
+      cursorX: cursor.x,
+      cursorY: cursor.y,
+      boundsX: bounds.x,
+      boundsY: bounds.y,
+      boundsW: bounds.width,
+      boundsH: bounds.height,
+      ctrlPressed,
+      insideBounds,
+    };
+
+    const display = screen.getDisplayNearestPoint(cursor);
+    const radius = Math.max(display.bounds.width * 0.42, 480);
+
+    const centerX = bounds.x + bounds.width * 0.5;
+    const centerY = bounds.y + bounds.height * 0.42;
+    const nx = Math.max(-1, Math.min(1, (cursor.x - centerX) / radius));
+    const ny = Math.max(-1, Math.min(1, -(cursor.y - centerY) / (radius * 0.78)));
+
     win.webContents.send('pet:cursor-tick', {
       normalized: { x: nx, y: ny },
       local: { x: localX, y: localY, insideBounds },
@@ -574,6 +668,7 @@ function startCursorPolling() {
 }
 
 function stopCursorPolling() {
+  resetCursorTickCache();
   if (!cursorTimer) return;
   clearInterval(cursorTimer);
   cursorTimer = null;
@@ -714,6 +809,11 @@ function setupTray() {
     tray.on('click', () => {
       setWindowVisible(!trayState.visible);
     });
+    tray.on('right-click', () => {
+      if (win && !win.isDestroyed() && trayState.visible) {
+        enforceFramelessChrome(win);
+      }
+    });
     rebuildTrayMenu();
   } catch (err) {
     if (tray) {
@@ -797,9 +897,39 @@ function setupIpc() {
   ipcMain.on('pet:drag-start', (event) => {
     if (isQuitting || !isPetSender(event) || trayState.clickThroughLocked) return;
     stopGestureLoop(false);
+    const hwnd = win32Api ? getNativeHwnd(win) : null;
+    const canUseWin32Drag =
+      hwnd !== null &&
+      typeof win32Api?.readPhysicalCursor === 'function' &&
+      typeof win32Api?.getPhysicalWindowOrigin === 'function' &&
+      typeof win32Api?.moveWindowPhysical === 'function' &&
+      win32Api.readPhysicalCursor(physCursorScratch);
+    const physOrigin = canUseWin32Drag ? win32Api.getPhysicalWindowOrigin(hwnd) : null;
+
+    if (canUseWin32Drag && physOrigin) {
+      dragState = {
+        useWin32Physical: true,
+        hwnd,
+        startCursorX: physCursorScratch[0],
+        startCursorY: physCursorScratch[1],
+        lastCursorX: physCursorScratch[0],
+        lastCursorY: physCursorScratch[1],
+        startWinX: physOrigin.x,
+        startWinY: physOrigin.y,
+        lastWinX: physOrigin.x,
+        lastWinY: physOrigin.y,
+        startWidth: 0,
+        startHeight: 0,
+      };
+      gestureTimer = setInterval(stepDragNow, WIN32_DRAG_TICK_MS);
+      return;
+    }
+
     const cursor = screen.getCursorScreenPoint();
     const bounds = win.getBounds();
     dragState = {
+      useWin32Physical: false,
+      hwnd: null,
       startCursorX: cursor.x,
       startCursorY: cursor.y,
       lastCursorX: cursor.x,
@@ -816,6 +946,7 @@ function setupIpc() {
 
   ipcMain.on('pet:drag-move', (event) => {
     if (isQuitting || !isPetSender(event)) return;
+    if (platformInput.hasLeftMousePolling) return;
     stepDragNow();
   });
 
@@ -852,6 +983,7 @@ function setupIpc() {
 
   ipcMain.on('pet:resize-move', (event) => {
     if (isQuitting || !isPetSender(event)) return;
+    if (platformInput.hasLeftMousePolling) return;
     stepResizeNow();
   });
 
@@ -888,7 +1020,15 @@ function setupIpc() {
   ipcMain.on('pet:show-context-menu', (event) => {
     if (isQuitting || !isPetSender(event)) return;
     stopGestureLoop(false);
+    enforceFramelessChrome(win);
     const menu = buildPetContextMenu();
+    if (typeof menu.once === 'function') {
+      menu.once('menu-will-close', () => {
+        setTimeout(() => {
+          if (!isQuitting) enforceFramelessChrome(win);
+        }, 0);
+      });
+    }
     menu.popup({ window: win });
   });
 
@@ -988,12 +1128,12 @@ function createPetWindow() {
       return;
     }
     applyPetBackgroundThrottling(win, true);
-    applyWin32FramelessFix(win, true);
-    applyWindowShape(win);
+    enforceFramelessChrome(win);
     applyContentProtection(win, trayState.captureProtected);
     win.showInactive();
     safeSetAlwaysOnTop(win, true, 'screen-saver');
-    applyWin32FramelessFix(win, false);
+    enforceFramelessChrome(win);
+    safeSetIgnoreMouseEvents(win, currentPassthrough, currentForward);
     if (trayState.captureProtected) {
       applyContentProtection(win, true);
     }
@@ -1017,6 +1157,7 @@ function createPetWindow() {
     }
     reloadAttempts = 0;
     clearReloadTimer();
+    resetCursorTickCache();
   });
   win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     warnLog(`[pet-main] did-fail-load ${errorCode} ${errorDescription} (${validatedURL})\n`);
@@ -1051,8 +1192,13 @@ function createPetWindow() {
   };
   win.on('show', () => onVisibility(true));
   win.on('hide', () => onVisibility(false));
-  win.on('moved', scheduleSaveBounds);
-  win.on('resized', scheduleSaveBounds);
+  win.on('focus', () => enforceFramelessChrome(win));
+  win.on('moved', () => {
+    if (!dragState && !resizeState) scheduleSaveBounds();
+  });
+  win.on('resized', () => {
+    if (!dragState && !resizeState) scheduleSaveBounds();
+  });
   win.on('close', () => flushSaveBoundsNow());
   win.on('closed', () => {
     clearSaveBoundsTimer();
