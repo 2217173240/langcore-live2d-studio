@@ -1,3 +1,4 @@
+import { isRecord } from '../characters/packSpecParsers.ts';
 import type { CharacterPack } from '../characters/types.ts';
 import {
   browserCreateObjectUrl,
@@ -49,10 +50,6 @@ const MAX_LOCAL_IMAGE_BYTES = 20 * 1024 * 1024;
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
 const TEXTURE_RE = /\.(?:png|webp)$/i;
 const AVATAR_FILES = new Set(['avatar.png', 'avatar.webp']);
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
 
 /** Resolves a relative path of safe segments under `baseUrl`, or null when it could escape it. */
 function resolveInside(baseUrl: string, rel: string): string | null {

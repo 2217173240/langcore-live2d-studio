@@ -26,11 +26,11 @@ export const VALID_PROP_ANCHORS = new Set<PropAttachAnchor>([
 const OPTIONAL_LOCALES = ['zh-TW', 'ja', 'ko'] as const;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
-function isRecord(v: unknown): v is Record<string, unknown> {
+export function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-function asNonEmptyString(v: unknown, field: string): string {
+export function asNonEmptyString(v: unknown, field: string): string {
   if (typeof v !== 'string' || v.trim().length === 0) {
     throw new Error(`Invalid character pack field "${field}"`);
   }

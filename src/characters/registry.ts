@@ -1,6 +1,8 @@
 import { parseCreator } from './creator';
 import {
+  asNonEmptyString,
   declaredPackIdentity,
+  isRecord,
   parseExpressionSpec,
   parseExtraOutfitAccessoryIds,
   parsePropSpec,
@@ -17,17 +19,6 @@ import type {
   CharacterTransformSpec,
   PackLocale,
 } from './types';
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-function asNonEmptyString(v: unknown, field: string): string {
-  if (typeof v !== 'string' || v.trim().length === 0) {
-    throw new Error(`Invalid character pack field "${field}"`);
-  }
-  return v;
-}
 
 function asNumber(v: unknown, field: string): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) {

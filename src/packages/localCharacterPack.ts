@@ -1,6 +1,7 @@
 import { parseRigManifest } from 'banana-live2d-player';
 import { parseCreator } from '../characters/creator.ts';
 import {
+  isRecord,
   parseExpressionSpec,
   parseExtraOutfitAccessoryIds,
   parsePropSpec,
@@ -40,10 +41,6 @@ export interface LocalCharacterParseOptions {
 const MAX_LOCAL_CHARACTERS_PER_IMPORT = PACKAGE_LIMITS.maxCharactersPerRepo;
 const SAFE_PACK_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/i;
 const OPTIONAL_LOCALES: readonly PackLocale[] = ['zh-TW', 'ja', 'ko'];
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
 
 const LOCAL_SAFE_PART_PATH_RE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.(?:png|webp)$/i;
 
