@@ -130,16 +130,26 @@ import type { HeadAngles } from './components/headDirections';
 const LazyMiniStagePipView = lazy(() =>
   import('./components/MiniStagePipView').then((m) => ({ default: m.MiniStagePipView }))
 );
-import { MobileStudioChrome, type MobileSheetId } from './components/MobileStudioChrome';
+import type { MobileSheetId } from './components/MobileStudioChrome';
+const LazyMobileStudioChrome = lazy(() =>
+  import('./components/MobileStudioChrome').then((m) => ({ default: m.MobileStudioChrome }))
+);
 import { WorkshopShelf } from './components/WorkshopShelf';
 import { itemSlug } from './sarCard/sarPresets';
 const LazyCommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 );
-import { CubismExportDialog, type CubismExportSummary } from './components/CubismExportDialog';
-import { PrivacyConfirmDialog } from './components/PrivacyConfirmDialog';
+import type { CubismExportSummary } from './components/CubismExportDialog';
+const LazyCubismExportDialog = lazy(() =>
+  import('./components/CubismExportDialog').then((m) => ({ default: m.CubismExportDialog }))
+);
+const LazyPrivacyConfirmDialog = lazy(() =>
+  import('./components/PrivacyConfirmDialog').then((m) => ({ default: m.PrivacyConfirmDialog }))
+);
 import { CUBISM_EXPORT_COPY } from './export/cubismPrompt';
-import { ShortcutHelpModal } from './components/ShortcutHelpModal';
+const LazyShortcutHelpModal = lazy(() =>
+  import('./components/ShortcutHelpModal').then((m) => ({ default: m.ShortcutHelpModal }))
+);
 import { REGION_FEEDBACK_BUTTON_LABEL } from './components/regionFeedbackLabels';
 const LazyRegionFeedback = lazy(() =>
   import('./components/RegionFeedback').then((m) => ({ default: m.RegionFeedback }))
@@ -5397,7 +5407,8 @@ export function App() {
       {/* Mobile & Compact Tablet Chrome (< 1024px) */}
       {!isObsMode && isMobile && !holoCardOpen && (
         <div inert={mobileChromeOff} aria-hidden={mobileChromeOff} className={mobileChromeOff ? 'chrome-off' : 'contents'}>
-        <MobileStudioChrome
+        <Suspense fallback={null}>
+        <LazyMobileStudioChrome
           quickActions={quickActions}
           revealGroup={parameterTarget?.group}
           activeCharacterId={activePack.id}
@@ -5469,6 +5480,7 @@ export function App() {
           onExportCubism={handleExportCubism}
           cubismExportBusy={cubismExportBusy}
         />
+        </Suspense>
         </div>
       )}
 
@@ -6391,14 +6403,24 @@ export function App() {
       )}
 
       {/* Keyboard Shortcuts Reference Modal (?) */}
-      {!isObsMode && <ShortcutHelpModal open={shortcutsOpen} onClose={handleCloseShortcuts} />}
-      {!isObsMode && <CubismExportDialog result={cubismExportResult} onClose={handleCloseCubismExport} />}
-      {!isObsMode && (
-        <PrivacyConfirmDialog
-          open={privacyConfirmOpen}
-          onCancel={handleCancelPrivacyOff}
-          onConfirm={handleConfirmPrivacyOff}
-        />
+      {!isObsMode && shortcutsOpen && (
+        <Suspense fallback={null}>
+          <LazyShortcutHelpModal open={shortcutsOpen} onClose={handleCloseShortcuts} />
+        </Suspense>
+      )}
+      {!isObsMode && cubismExportResult && (
+        <Suspense fallback={null}>
+          <LazyCubismExportDialog result={cubismExportResult} onClose={handleCloseCubismExport} />
+        </Suspense>
+      )}
+      {!isObsMode && privacyConfirmOpen && (
+        <Suspense fallback={null}>
+          <LazyPrivacyConfirmDialog
+            open={privacyConfirmOpen}
+            onCancel={handleCancelPrivacyOff}
+            onConfirm={handleConfirmPrivacyOff}
+          />
+        </Suspense>
       )}
       {!isObsMode && tourOpen && (
         <Suspense fallback={null}>
