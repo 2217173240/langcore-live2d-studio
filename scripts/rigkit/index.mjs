@@ -11,17 +11,6 @@ export function smoothstep(e0, e1, x) {
   return t * t * (3 - 2 * t);
 }
 
-export function interpPiecewise(y, pts) {
-  if (y <= pts[0][0]) return pts[0][1];
-  for (let i = 1; i < pts.length; i++) {
-    if (y <= pts[i][0]) {
-      const t = (y - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]);
-      return pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t;
-    }
-  }
-  return pts[pts.length - 1][1];
-}
-
 export function createEmpty(w, h) {
   const p = new PNG({ width: w, height: h });
   p.data.fill(0);

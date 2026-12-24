@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  TEMPLATE_REPO_SPEC,
   buildRepoBaseUrls,
   filterLoadableAccessories,
   getAlternateGitHubAccessoryUrl,
@@ -16,7 +15,7 @@ import {
 import { parseWorn, serializeWorn } from '../src/accessories/userAccessories.ts';
 
 test('parseGitHubRepoSpec accepts owner/repo, owner/repo@ref, and GitHub URLs', () => {
-  const short = parseGitHubRepoSpec(TEMPLATE_REPO_SPEC);
+  const short = parseGitHubRepoSpec('Misakago/langcore-live2d-accessories-template');
   assert.deepEqual(short, {
     owner: 'Misakago',
     repo: 'langcore-live2d-accessories-template',
@@ -69,7 +68,7 @@ test('isSafeAccessoryAssetPath and isAllowedRemoteAccessoryUrl enforce PNG-only 
 });
 
 test('parseAccessoriesManifest validates schema v1, filters unsafe items, and resolves localized names', () => {
-  const repo = parseGitHubRepoSpec(TEMPLATE_REPO_SPEC);
+  const repo = parseGitHubRepoSpec('Misakago/langcore-live2d-accessories-template');
   assert.ok(repo);
   const [rawBase] = buildRepoBaseUrls(repo);
 

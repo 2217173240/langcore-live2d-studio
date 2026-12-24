@@ -9,7 +9,6 @@ import {
   MOUTH_LAYER_IDS,
   checkAspectAndScale,
   createStagingStore,
-  filterMouthParts,
   filterPartsByScope,
   hasPngSignature,
   isEyeLayerId,
@@ -396,7 +395,7 @@ test('server: mouth-only scope, bad-PNG safety, hi-res save preserving rig.json 
     const rigAfter = JSON.parse(fs.readFileSync(fx.rigPath, 'utf8'));
     const drawAfter = planMouthDraw(rigAfter);
     assert.deepEqual(
-      filterMouthParts(rigAfter).map((p) => p.id),
+      filterPartsByScope(rigAfter, 'mouth').map((p) => p.id),
       [...MOUTH_LAYER_IDS]
     );
     assert.deepEqual(drawAfter.find((p) => p.id === 'mouth_pout').bounds, { x: 420, y: 272, w: 20, h: 20 });

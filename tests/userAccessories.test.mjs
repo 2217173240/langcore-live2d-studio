@@ -6,12 +6,10 @@ import {
   accessoryPartGeometry,
   accessoryPartId,
   augmentRigManifest,
-  isUserAccessoryPartId,
   parseWorn,
   rigEyeUnit,
   serializeWorn,
   wearAccessory,
-  wornFromLibraryItem,
 } from '../src/accessories/userAccessories.ts';
 
 const RIG = {
@@ -53,8 +51,6 @@ test('part ids pick the renderer role and never leak unsafe keys', () => {
   assert.equal(accessoryPartId('body', 'beef'), 'badge_user_beef');
   assert.equal(accessoryPartId('float', 'beef'), 'prop_user_beef');
   assert.equal(accessoryPartId('float', 'hat/../x'), 'prop_user_0');
-  assert.ok(isUserAccessoryPartId('badge_user_beef'));
-  assert.ok(!isUserAccessoryPartId('prop_whale_plush'));
 });
 
 test('geometry: head accessories rest on their bottom edge, others are centred', () => {
@@ -111,9 +107,10 @@ test('persistence keeps published accessories only and rejects tampered entries'
     bytes: 1,
     createdAt: 1,
   };
-  const list = [wornFromLibraryItem(item), worn({ key: 'd1', libraryId: null, src: 'blob:draft' })];
+  const published = worn({ placement: item.placement });
+  const list = [published, worn({ key: 'd1', libraryId: null, src: 'blob:draft' })];
   const restored = parseWorn(serializeWorn(list));
-  assert.deepEqual(restored, [wornFromLibraryItem(item)]);
+  assert.deepEqual(restored, [published]);
 
   assert.deepEqual(parseWorn('not json'), []);
   assert.deepEqual(parseWorn('{"id":"x"}'), []);

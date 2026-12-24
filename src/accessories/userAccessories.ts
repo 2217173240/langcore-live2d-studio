@@ -11,7 +11,6 @@ import {
   parseAccessoryAnchor,
   sanitizeAccessoryName,
   type AccessoryAnchor,
-  type AccessoryItem,
   type AccessoryPlacement,
 } from './accessoryProtocol.ts';
 import { isAllowedRemoteAccessoryUrl } from './githubAccessoryRepo.ts';
@@ -77,10 +76,6 @@ export function accessoryPartId(anchor: AccessoryAnchor, key: string): string {
   return `prop_user_${safe}`;
 }
 
-export function isUserAccessoryPartId(partId: string): boolean {
-  return partId.startsWith('prop_user_') || partId.startsWith('badge_user_');
-}
-
 export function accessoryPartGeometry(
   rig: RigFrame,
   worn: Pick<WornAccessory, 'anchor' | 'placement' | 'width' | 'height'>
@@ -136,19 +131,6 @@ export function augmentRigManifest(base: ParsedRigManifest, worn: readonly WornA
     ...base,
     parts: [...base.parts, ...extra],
     contentHash: `${base.contentHash}+${extra.map((p) => `${p.id}@${p.src}`).join(',')}`,
-  };
-}
-
-export function wornFromLibraryItem(item: AccessoryItem): WornAccessory {
-  return {
-    key: item.id,
-    libraryId: item.id,
-    name: item.name,
-    anchor: item.anchor,
-    placement: normalizePlacement(item.placement),
-    src: accessoryImageUrl(item.id),
-    width: item.width,
-    height: item.height,
   };
 }
 

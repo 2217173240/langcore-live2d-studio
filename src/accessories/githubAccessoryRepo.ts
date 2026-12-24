@@ -9,7 +9,6 @@ import {
 import type { WornAccessory } from './userAccessories.ts';
 import { isAllowedGitHubCdnUrl } from '../packages/packageProtocol.ts';
 
-export const TEMPLATE_REPO_SPEC = 'Misakago/langcore-live2d-accessories-template';
 export const ACCESSORY_REPO_STORAGE_KEY = 'live2d-studio-accessory-repo';
 export const MAX_REPO_ITEMS = 60;
 
