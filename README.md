@@ -395,3 +395,4 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
 - **源代码（`src/`、`scripts/`、`.agents/` 与工程配置）**采用 **[GNU AGPL-3.0](./LICENSE)**。分发构建产物时须按协议提供对应源码。修改版向远程用户提供网络交互时，须显著提供免费获取该版本完整对应源码的入口。
 - **角色立绘、拆分层模型与演示素材**默认采用 **[CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)**。AI 娘合集的美术资产按各自角色目录内的 [LICENSE.md](./public/characters/CREDITS.md#ai-娘合集--ai-girls-collection) 执行。
 - **第三方依赖资产（`public/mediapipe/`）**：沿用上游 Apache-2.0 协议。
+- **商标声明**：本项目为独立开源项目，与 Live2D Inc. 无关；Live2D 及 Cubism 为 Live2D Inc. 的注册商标。

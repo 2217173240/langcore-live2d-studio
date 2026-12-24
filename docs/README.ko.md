@@ -334,3 +334,5 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 - **Contributing**: [CONTRIBUTING.md](../.github/CONTRIBUTING.md) — `Fixes #N` 없는 PR은 CI에서 실패합니다.
 
 코드에는 [AGPL-3.0](../LICENSE)이 적용됩니다. 기본 제공 캐릭터는 [팩별 이용 조건](../public/characters/CREDITS.md)을 확인하세요. [직접 만든 모델, 내보낸 ZIP, 플레이어 배포 안내](./ASSETS_LICENSE.md#original-characters)
+
+이 프로젝트는 독립 오픈소스 프로젝트이며 Live2D Inc.와 관련이 없습니다. Live2D 및 Cubism은 Live2D Inc.의 등록 상표입니다.
