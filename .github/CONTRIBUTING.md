@@ -62,7 +62,6 @@ For example, a head-direction button that sets existing X/Y parameters belongs i
 | File | Where it goes |
 |---|---|
 | New walkthrough or large animation | Prefer a release attachment or a stable original post. Link it from a small still in `docs/`. Aim for a poster under 1 MiB. New `.mp4` files are ignored. Avoid force-adding them. |
-| Replacing a tracked demo | Existing files such as `docs/yuhe-city.mp4` are tracked even though new videos are ignored. Update a necessary replacement in place with `git add -- docs/yuhe-city.mp4`, or update the link and poster when moving a frequently revised clip to a release. Note the size change in the PR. |
 | Character or extension | Commit the cropped RGBA layers, portrait, rig and license under `public/characters/<id>/` and metadata under `src/characters/<id>/` in ordinary Git. Keep working PSDs, intermediate sheets and generated ZIPs outside the runtime tree. |
 | MediaPipe | Keep the matching model, WASM and JS files in `public/mediapipe/` in ordinary Git. Document the upstream version, source, license and size changes. Check a production build with external network access blocked so local tracking stays usable. |
 
