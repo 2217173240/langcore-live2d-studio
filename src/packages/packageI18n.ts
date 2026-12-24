@@ -25,19 +25,13 @@ export interface ExtensionHubCopy {
   wearing: string;
   takeOff: string;
   pluginDeclarativeBadge: string;
-  pluginSandboxBadge: string;
   pluginActiveBadge: string;
   pluginPendingBadge: string;
-  enablePlugin: string;
-  disablePlugin: string;
   trustAndRun: string;
   stopPlugin: string;
   viewSource: string;
   triggerExpression: string;
-  playMotion: string;
   stopMotion: string;
-  applyTheme: string;
-  clearTheme: string;
   shareHint: (specs: string) => string;
   installedEmpty: string;
   removeRepo: string;
@@ -143,19 +137,13 @@ const ZH_CN: ExtensionHubCopy = {
   wearing: '已佩戴',
   takeOff: '摘下',
   pluginDeclarativeBadge: '声明式 · 安全',
-  pluginSandboxBadge: '沙箱脚本',
   pluginActiveBadge: '运行中',
   pluginPendingBadge: '待授权',
-  enablePlugin: '启用',
-  disablePlugin: '停用',
   trustAndRun: '信任并运行',
   stopPlugin: '停止',
   viewSource: '查看源码',
   triggerExpression: '触发表情',
-  playMotion: '播放动作',
   stopMotion: '停止动作',
-  applyTheme: '应用背景',
-  clearTheme: '恢复默认',
   shareHint: (specs) => `分享链接将自动附带 ?pkg=${specs}`,
   installedEmpty: '尚未加载第三方 GitHub 仓库。输入 owner/repo 或点击上方「加载官方全能模板」即可体验。',
   removeRepo: '卸载仓库',
@@ -271,11 +259,8 @@ const ZH_TW: ExtensionHubCopy = {
   activeCharacter: '目前主角',
   addToStage: '加入舞台',
   pluginDeclarativeBadge: '宣告式 · 安全',
-  pluginSandboxBadge: '沙箱腳本',
   pluginActiveBadge: '執行中',
   pluginPendingBadge: '待授權',
-  enablePlugin: '啟用',
-  disablePlugin: '停用',
   trustAndRun: '信任並執行',
   stopPlugin: '停止',
   viewSource: '檢視原始碼',
@@ -377,19 +362,13 @@ const EN: ExtensionHubCopy = {
   wearing: 'Wearing',
   takeOff: 'Take off',
   pluginDeclarativeBadge: 'Declarative · Safe',
-  pluginSandboxBadge: 'Sandboxed JS',
   pluginActiveBadge: 'Running',
   pluginPendingBadge: 'Approval needed',
-  enablePlugin: 'Enable',
-  disablePlugin: 'Disable',
   trustAndRun: 'Trust & Run',
   stopPlugin: 'Stop',
   viewSource: 'View source',
   triggerExpression: 'Expression',
-  playMotion: 'Play Motion',
   stopMotion: 'Stop Motion',
-  applyTheme: 'Apply Theme',
-  clearTheme: 'Reset Theme',
   shareHint: (specs) => `Share links automatically include ?pkg=${specs}`,
   installedEmpty: 'No third-party GitHub repositories loaded yet. Enter owner/repo or click "Load official 3-in-1 template".',
   removeRepo: 'Unload Repo',
