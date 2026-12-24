@@ -222,6 +222,14 @@ const SILENCE_HOLD_SEC = 0.16;
 const LONG_SILENCE_RESET_SEC = 1.8;
 const PHYSICS_MAX_SUBSTEP_SEC = 0.02;
 
+/**
+ * Perceptual power for every spectrum byte. The hold spectrum only ever contains byte / 255 rounded
+ * to float32, so `Math.round(v * 255)` recovers the byte and the per-bin loops avoid Math.pow.
+ */
+const BYTE_TO_PERCEPTUAL_POWER = Float64Array.from({ length: 256 }, (_, byteVal) =>
+  Math.pow(10, (Math.fround(byteVal / 255) - 1) * 3.35)
+);
+
 // Calibrated human groove defaults
 const HEAD_NOD_DOWN_MAX = 16;
 const HEAD_LIFT_UP_MAX = 6;
@@ -243,6 +251,8 @@ export class BeatGrooveProcessor {
   private fluxFilled = 0;
 
   private readonly onsetBuf = new Float32Array(ONSET_BUF_LEN);
+  /** Mean-removed onsets, newest first, rebuilt by each autocorrelation run. */
+  private readonly centeredOnsets = new Float64Array(ONSET_BUF_LEN);
   private onsetHead = 0;
   private onsetFilled = 0;
 
@@ -393,10 +403,12 @@ export class BeatGrooveProcessor {
     mean /= N;
     if (mean < 0.001) return null;
 
+    const centered = this.centeredOnsets;
     let energy0 = 0;
     for (let i = 0; i < N; i++) {
       const idx = (this.onsetHead - N + i + ONSET_BUF_LEN) % ONSET_BUF_LEN;
       const d = this.onsetBuf[idx] - mean;
+      centered[N - 1 - i] = d;
       energy0 += d * d;
     }
     if (energy0 < 1e-6) return null;
@@ -409,18 +421,14 @@ export class BeatGrooveProcessor {
       let sum = 0;
       const count = N - lag;
       for (let i = 0; i < count; i++) {
-        const a = (this.onsetHead - 1 - i + ONSET_BUF_LEN) % ONSET_BUF_LEN;
-        const b = (this.onsetHead - 1 - i - lag + ONSET_BUF_LEN) % ONSET_BUF_LEN;
-        sum += (this.onsetBuf[a] - mean) * (this.onsetBuf[b] - mean);
+        sum += centered[i] * centered[i + lag];
       }
       let score = sum / (energy0 * (count / N));
       if (lag * 2 < N - 4) {
         let sum2 = 0;
         const c2 = N - lag * 2;
         for (let i = 0; i < c2; i++) {
-          const a = (this.onsetHead - 1 - i + ONSET_BUF_LEN) % ONSET_BUF_LEN;
-          const b = (this.onsetHead - 1 - i - lag * 2 + ONSET_BUF_LEN) % ONSET_BUF_LEN;
-          sum2 += (this.onsetBuf[a] - mean) * (this.onsetBuf[b] - mean);
+          sum2 += centered[i] * centered[i + lag * 2];
         }
         score += 0.35 * (sum2 / (energy0 * (c2 / N)));
       }
@@ -496,7 +504,7 @@ export class BeatGrooveProcessor {
       if (!suppressFlux && diff > 0) kickFlux += diff;
       energySum += v;
       if (v > peakBin) peakBin = v;
-      kickPowSum += Math.pow(10, (v - 1) * 3.35);
+      kickPowSum += BYTE_TO_PERCEPTUAL_POWER[Math.round(v * 255)];
       kickCount++;
       this.prevSpectrum[i] = v;
     }
@@ -506,7 +514,7 @@ export class BeatGrooveProcessor {
       if (!suppressFlux && diff > 0) midFlux += diff;
       energySum += v;
       if (v > peakBin) peakBin = v;
-      midPowSum += Math.pow(10, (v - 1) * 3.35);
+      midPowSum += BYTE_TO_PERCEPTUAL_POWER[Math.round(v * 255)];
       midCount++;
       this.prevSpectrum[i] = v;
     }
@@ -514,7 +522,7 @@ export class BeatGrooveProcessor {
       const v = spec[i];
       highSum += v;
       if (v > peakBin) peakBin = v;
-      highPowSum += Math.pow(10, (v - 1) * 3.35);
+      highPowSum += BYTE_TO_PERCEPTUAL_POWER[Math.round(v * 255)];
       highCount++;
       this.prevSpectrum[i] = v;
     }
