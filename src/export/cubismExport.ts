@@ -161,22 +161,33 @@ function compositeOver(
   dstHeight: number,
   layer: PsdLayer
 ): void {
-  const src = layer.rgba;
-  for (let y = 0; y < layer.height; y++) {
-    const dy = layer.top + y;
-    if (dy < 0 || dy >= dstHeight) continue;
-    for (let x = 0; x < layer.width; x++) {
-      const dx = layer.left + x;
-      if (dx < 0 || dx >= dstWidth) continue;
-      const si = (y * layer.width + x) * 4;
-      const sa = (src[si + 3] / 255) * layer.opacity;
+  const { rgba: src, width, height, left, top, opacity } = layer;
+  const xStart = Math.max(0, -left);
+  const xEnd = Math.min(width, dstWidth - left);
+  const yStart = Math.max(0, -top);
+  const yEnd = Math.min(height, dstHeight - top);
+
+  for (let y = yStart; y < yEnd; y++) {
+    let si = (y * width + xStart) * 4;
+    let di = ((top + y) * dstWidth + left + xStart) * 4;
+    for (let x = xStart; x < xEnd; x++, si += 4, di += 4) {
+      const alpha = src[si + 3];
+      if (alpha === 0) continue;
+      const sa = (alpha / 255) * opacity;
       if (sa <= 0) continue;
-      const di = (dy * dstWidth + dx) * 4;
-      const da = dst[di + 3] / 255;
-      const oa = sa + da * (1 - sa);
-      for (let c = 0; c < 3; c++) {
-        dst[di + c] = Math.round((src[si + c] * sa + dst[di + c] * da * (1 - sa)) / oa);
+      if (sa === 1) {
+        dst[di] = src[si];
+        dst[di + 1] = src[si + 1];
+        dst[di + 2] = src[si + 2];
+        dst[di + 3] = 255;
+        continue;
       }
+      const da = dst[di + 3] / 255;
+      const remaining = 1 - sa;
+      const oa = sa + da * remaining;
+      dst[di] = Math.round((src[si] * sa + dst[di] * da * remaining) / oa);
+      dst[di + 1] = Math.round((src[si + 1] * sa + dst[di + 1] * da * remaining) / oa);
+      dst[di + 2] = Math.round((src[si + 2] * sa + dst[di + 2] * da * remaining) / oa);
       dst[di + 3] = Math.round(oa * 255);
     }
   }
