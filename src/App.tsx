@@ -111,7 +111,7 @@ const LazyHoloCardStage = lazy(() =>
 );
 const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
 const LazyLayerAssemblerModal = lazy(() => import('./components/LayerAssemblerModal'));
-import { useStudioMusic } from './hooks/useStudioMusic';
+import { useLazyRef, useStudioMusic } from './hooks/useStudioMusic';
 import { useMainStageRenderLoop, type MockTrackingState } from './hooks/useMainStageRenderLoop';
 import {
   createLandmarksOverlayDrawState,
@@ -383,15 +383,6 @@ interface ToastState {
   id: number;
   message: string;
   canUndo?: boolean;
-}
-
-const UNINIT = Symbol('uninitialized');
-function useLazyRef<T>(factory: () => T): React.MutableRefObject<T> {
-  const ref = useRef<T | typeof UNINIT>(UNINIT);
-  if (ref.current === UNINIT) {
-    ref.current = factory();
-  }
-  return ref as React.MutableRefObject<T>;
 }
 
 function getIsMobileViewport(): boolean {

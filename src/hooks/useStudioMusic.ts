@@ -118,7 +118,7 @@ function formatTrackTitle(fileName: string): string {
 }
 
 const UNINIT = Symbol('uninitialized');
-function useLazyRef<T>(factory: () => T): React.MutableRefObject<T> {
+export function useLazyRef<T>(factory: () => T): React.MutableRefObject<T> {
   const ref = useRef<T | typeof UNINIT>(UNINIT);
   if (ref.current === UNINIT) {
     ref.current = factory();
