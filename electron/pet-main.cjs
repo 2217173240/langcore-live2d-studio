@@ -155,6 +155,11 @@ let currentPassthrough = true;
 let currentForward = true;
 let lastCtrlUnlockArmed = false;
 let lastCursorTickState = null;
+let idleCursorTicks = 0;
+const CURSOR_POLL_MS = 33;
+// While the cursor rests on the pet, re-send a tick every 8 polls (~264 ms) so the renderer
+// re-tests the pixel under it: the model keeps animating even when the mouse does not move.
+const CURSOR_IDLE_RECHECK_TICKS = 8;
 
 let dragState = null;
 let resizeState = null;
@@ -593,6 +598,7 @@ function resetWindowBounds() {
 
 function resetCursorTickCache() {
   lastCursorTickState = null;
+  idleCursorTicks = 0;
 }
 
 function startCursorPolling() {
@@ -637,8 +643,12 @@ function startCursorPolling() {
       lastCursorTickState.ctrlPressed === ctrlPressed &&
       lastCursorTickState.insideBounds === insideBounds
     ) {
-      return;
+      // Outside the window, or locked without Ctrl, the hit test result cannot change anything.
+      const needsHitTest = insideBounds && (!trayState.clickThroughLocked || ctrlPressed);
+      idleCursorTicks += 1;
+      if (!needsHitTest || idleCursorTicks < CURSOR_IDLE_RECHECK_TICKS) return;
     }
+    idleCursorTicks = 0;
     lastCursorTickState = {
       cursorX: cursor.x,
       cursorY: cursor.y,
@@ -664,7 +674,7 @@ function startCursorPolling() {
       ctrlPressed,
       ctrlPollingAvailable: platformInput.hasControlPolling,
     });
-  }, 33);
+  }, CURSOR_POLL_MS);
 }
 
 function stopCursorPolling() {

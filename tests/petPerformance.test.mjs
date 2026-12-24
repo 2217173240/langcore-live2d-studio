@@ -276,6 +276,22 @@ test('pet-main cursor polling deduplicates stationary ticks and pauses during dr
   assert.equal(ticks.length, 1);
   assert.equal(displayQueries, 1);
 
+  // A resting cursor over the pet is re-checked periodically, because the model keeps animating
+  const pollsPerRecheck = 8;
+  for (let i = 0; i < pollsPerRecheck - 3; i += 1) runCursorTick();
+  assert.equal(ticks.length, 1);
+  runCursorTick();
+  assert.equal(ticks.length, 2);
+  assert.ok(pollsPerRecheck * 33 > HIT_TEST_STATIONARY_TTL_MS, 'recheck must outlive the cached hit');
+
+  // Outside the window there is nothing to hit-test, so a resting cursor stays silent
+  cursorPoint = { x: 900, y: 900 };
+  runCursorTick();
+  for (let i = 0; i < pollsPerRecheck * 3; i += 1) runCursorTick();
+  assert.equal(ticks.length, 3);
+  ticks.length = 1;
+  displayQueries = 1;
+
   // Cursor movement emits a new tick
   cursorPoint = { x: 210, y: 205 };
   runCursorTick();
@@ -307,6 +323,18 @@ test('pet-main cursor polling deduplicates stationary ticks and pauses during dr
   ipcMain.emit('pet:set-locked', { sender: contents }, true);
   runCursorTick();
   assert.equal(ticks.length, 5);
+
+  // Locked: silent without Ctrl; with Ctrl held the unlock target is re-checked while resting
+  ctrlPressed = false;
+  runCursorTick();
+  assert.equal(ticks.length, 6);
+  for (let i = 0; i < pollsPerRecheck * 3; i += 1) runCursorTick();
+  assert.equal(ticks.length, 6);
+  ctrlPressed = true;
+  runCursorTick();
+  assert.equal(ticks.length, 7);
+  for (let i = 0; i < pollsPerRecheck; i += 1) runCursorTick();
+  assert.equal(ticks.length, 8);
 
   // Foreground scheduling switches are applied on startup
   assert.ok(switches.includes('disable-renderer-backgrounding'));
@@ -432,6 +460,19 @@ test('pet-main uses Win32 physical SWP_NOSIZE 4ms drag path when win32Api is ava
   const shapeBeforeDrop = setShapeCalls;
   ipcMain.emit('pet:drag-end', { sender: contents });
   assert.equal(setShapeCalls, shapeBeforeDrop + 1);
+});
+
+test('hit-test cache re-probes a resting cursor at the pet-main recheck interval', () => {
+  const cache = createPetHitTestCache();
+  const pollMs = 33;
+  const recheckMs = 8 * pollMs;
+  let opaque = true;
+  let seen = evaluatePetHitTest(cache, 100, 100, 0, () => opaque);
+  opaque = false;
+  for (let t = recheckMs; t <= recheckMs * 2; t += recheckMs) {
+    seen = evaluatePetHitTest(cache, 100, 100, t, () => opaque);
+  }
+  assert.equal(seen, false);
 });
 
 test('PetApp and main stage render loop wire trailing-timer cleanup and multi-actor aspect guards', () => {

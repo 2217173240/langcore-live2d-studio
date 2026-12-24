@@ -1,6 +1,7 @@
 export const HIT_TEST_MOVE_EPSILON_PX = 2;
 export const HIT_TEST_MOVE_THROTTLE_MS = 45;
-export const HIT_TEST_STATIONARY_TTL_MS = 800;
+/** Must stay below the idle cursor-tick interval in `electron/pet-main.cjs` (~264 ms). */
+export const HIT_TEST_STATIONARY_TTL_MS = 200;
 export const HIT_TEST_WHEEL_MOVE_EPSILON_PX = 10;
 export const HIT_TEST_WHEEL_THROTTLE_MS = 160;
 export const HIT_TEST_WHEEL_TTL_MS = 300;
