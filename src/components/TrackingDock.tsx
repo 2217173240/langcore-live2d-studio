@@ -380,7 +380,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
       <section
         className={
           trackingOpen
-            ? 'relative pointer-events-auto flex-1 min-h-0 rounded-[20px] hig-material p-3 flex flex-col gap-2 overflow-y-auto studio-scroll'
+            ? 'relative pointer-events-auto flex-1 min-h-0 rounded-[20px] hig-material hig-material-panel p-3 flex flex-col gap-2 overflow-y-auto studio-scroll'
             : 'relative pointer-events-auto w-full h-11 rounded-[16px] hig-material overflow-hidden shrink-0'
         }
       >
