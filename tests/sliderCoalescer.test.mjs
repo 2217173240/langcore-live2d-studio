@@ -236,6 +236,7 @@ function createMinimalDomEnvironment() {
       );
       this._value = '';
       this._defaultValue = '';
+      this._dirtyValue = false;
       this._checked = false;
       this.disabled = false;
       this.hidden = false;
@@ -268,13 +269,14 @@ function createMinimalDomEnvironment() {
     }
     set value(val) {
       this._value = String(val);
+      this._dirtyValue = true;
     }
     get defaultValue() {
       return this._defaultValue;
     }
     set defaultValue(val) {
       this._defaultValue = String(val);
-      this._value = String(val);
+      if (!this._dirtyValue) this._value = String(val);
     }
     get checked() {
       return this._checked;
@@ -298,7 +300,7 @@ function createMinimalDomEnvironment() {
       this.attributes.set(name, str);
       if (name === 'value') {
         this._defaultValue = str;
-        this._value = str;
+        if (!this._dirtyValue) this._value = str;
       } else if (name === 'disabled') {
         this.disabled = true;
       }
@@ -1063,5 +1065,229 @@ test('DOM integration: LayerEditor opacity range keeps 0.02 keyboard step parity
       { id: 'hair_front', opacity: 0.52 },
     ]);
     assert.equal(raf.queuedCount, 0);
+  });
+});
+
+test('DOM integration: Undo/Redo/Reset (replace & external patch) during active touch/pointer/keyboard drag cancels queued value and snaps DOM', async () => {
+  await withSliderDomHarness(async ({ dom, raf, container, root, I18nProvider, StudioSlider, LayerEditor }) => {
+    const initial = createDefaultParams();
+    const store = createLiveParamStore(initial);
+    const emitted = [];
+    const liveSource = { store, id: 'ParamAngleX', active: true };
+
+    // Wire onChange to store.patch just like App.tsx does
+    await act(async () => {
+      root.render(
+        React.createElement(
+          I18nProvider,
+          null,
+          React.createElement(StudioSlider, {
+            label: 'Head X',
+            parameterId: 'ParamAngleX',
+            value: 0,
+            min: -30,
+            max: 30,
+            step: 0.5,
+            unit: '°',
+            liveSource,
+            onChange: (v) => {
+              emitted.push(v);
+              store.patch({ ParamAngleX: v });
+            },
+          })
+        )
+      );
+    });
+
+    const input = container.querySelector('input[type="range"]');
+    const badge = container.querySelector('.font-mono-num');
+    assert.ok(input && badge);
+
+    // 1. Active touch drag with queued coalesced value interrupted by Undo/Reset (store.replace)
+    await act(async () => {
+      input.dispatchEvent(new dom.MiniEvent('touchstart', { bubbles: true }));
+      input.value = '12';
+      input.dispatchEvent(new dom.MiniEvent('input', { bubbles: true }));
+      input.value = '18.5'; // queued in coalescer, NOT emitted yet
+      input.dispatchEvent(new dom.MiniEvent('input', { bubbles: true }));
+    });
+    assert.deepEqual(emitted, [12]);
+    assert.equal(input.value, '18.5');
+    assert.equal(badge.textContent, '+18.5°');
+
+    // Undo / Reset All arrives while touch finger is still down and 18.5 is queued
+    store.replace({ ...initial, ParamAngleX: -5 });
+    assert.equal(input.value, '-5');
+    assert.equal(badge.textContent, '-5.0°');
+    assert.equal(input.getAttribute('aria-valuetext'), '-5.0°');
+
+    // Releasing touch & ticking rAF must NOT emit the stale pre-undo 18.5
+    await act(async () => {
+      input.dispatchEvent(new dom.MiniEvent('touchend', { bubbles: true }));
+    });
+    raf.stepFrame();
+    assert.deepEqual(emitted, [12]);
+    assert.equal(store.getFrame('ParamAngleX'), -5);
+    assert.equal(input.value, '-5');
+
+    // 2. Redo arrives during an active held ArrowRight repeat (external store.replace)
+    await act(async () => {
+      input.dispatchEvent(new dom.MiniEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowRight' }));
+      input.dispatchEvent(
+        new dom.MiniEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowRight', repeat: true })
+      );
+    });
+    assert.deepEqual(emitted, [12, -4.5]);
+    assert.equal(input.value, '-4');
+
+    store.replace({ ...initial, ParamAngleX: 12 });
+    assert.equal(input.value, '12');
+    assert.equal(badge.textContent, '+12.0°');
+
+    await act(async () => {
+      input.dispatchEvent(new dom.MiniEvent('keyup', { bubbles: true, cancelable: true, key: 'ArrowRight' }));
+    });
+    raf.stepFrame();
+    assert.deepEqual(emitted, [12, -4.5]);
+    assert.equal(input.value, '12');
+
+    // 3. External Group Reset (store.patch while emittingSelfRef is false) during active pointer drag
+    await act(async () => {
+      input.dispatchEvent(new dom.MiniEvent('pointerdown', { bubbles: true }));
+      input.value = '15';
+      input.dispatchEvent(new dom.MiniEvent('input', { bubbles: true }));
+      input.value = '22';
+      input.dispatchEvent(new dom.MiniEvent('input', { bubbles: true }));
+    });
+    assert.deepEqual(emitted, [12, -4.5, 15]);
+    assert.equal(input.value, '22');
+
+    store.patch({ ParamAngleX: 0 });
+    assert.equal(input.value, '0');
+    assert.equal(badge.textContent, '+0.0°');
+
+    await act(async () => {
+      input.dispatchEvent(new dom.MiniEvent('pointerup', { bubbles: true }));
+    });
+    raf.stepFrame();
+    assert.deepEqual(emitted, [12, -4.5, 15]);
+    assert.equal(store.getFrame('ParamAngleX'), 0);
+
+    // 4. Controlled StudioSlider (PhysicsSliderRow) & LayerEditor opacity Undo/Reset during active drag
+    const ctrlEmitted = [];
+    const renderControlled = (val) =>
+      React.createElement(
+        I18nProvider,
+        null,
+        React.createElement(StudioSlider, {
+          key: 'controlled-physics',
+          label: 'Eye Jelly',
+          value: val,
+          min: 0,
+          max: 2,
+          step: 0.05,
+          onChange: (v) => ctrlEmitted.push(v),
+        })
+      );
+
+    await act(async () => {
+      root.render(renderControlled(1.15));
+    });
+    const ctrlInput = container.querySelector('input[type="range"]');
+    await act(async () => {
+      ctrlInput.dispatchEvent(new dom.MiniEvent('pointerdown', { bubbles: true }));
+      ctrlInput.value = '1.4';
+      ctrlInput.dispatchEvent(new dom.MiniEvent('input', { bubbles: true }));
+      ctrlInput.value = '1.75'; // queued
+      ctrlInput.dispatchEvent(new dom.MiniEvent('input', { bubbles: true }));
+    });
+    assert.deepEqual(ctrlEmitted, [1.4]);
+    assert.equal(ctrlInput.value, '1.75');
+
+    // Echoing our own emitted 1.4 must NOT snap back in-flight 1.75
+    await act(async () => {
+      root.render(renderControlled(1.4));
+    });
+    assert.equal(ctrlInput.value, '1.75');
+
+    // Authoritative external Undo/Reset back to 1.15 MUST cancel queued 1.75 and snap DOM
+    await act(async () => {
+      root.render(renderControlled(1.15));
+    });
+    assert.equal(ctrlInput.value, '1.15');
+    await act(async () => {
+      ctrlInput.dispatchEvent(new dom.MiniEvent('pointerup', { bubbles: true }));
+    });
+    raf.stepFrame();
+    assert.deepEqual(ctrlEmitted, [1.4]);
+
+    // LayerEditor opacity: Undo/Reset during active drag cancels queued opacity and snaps DOM
+    const layerPatches = [];
+    const manifest = {
+      id: 'test-rig',
+      name: 'Test Rig',
+      canvasWidth: 512,
+      canvasHeight: 512,
+      parts: [
+        {
+          id: 'hair_front',
+          name: 'Front Hair',
+          nameZh: '前发',
+          src: 'parts/hair_front.png',
+          zIndex: 10,
+          group: 'hair',
+          meshCols: 8,
+          meshRows: 8,
+        },
+      ],
+    };
+    const renderLayer = (opacity) =>
+      React.createElement(
+        I18nProvider,
+        null,
+        React.createElement(LayerEditor, {
+          manifest,
+          partStates: { hair_front: { visible: true, opacity } },
+          onChangePartState: (id, patch) => layerPatches.push({ id, ...patch }),
+          onTogglePartGroup: () => {},
+          onPreviewPart: () => {},
+        })
+      );
+
+    await act(async () => {
+      root.render(renderLayer(0.8));
+    });
+    const expandBtn = container.querySelector('[aria-expanded="false"]');
+    await act(async () => {
+      expandBtn.dispatchEvent(new dom.MiniEvent('click', { bubbles: true, cancelable: true }));
+    });
+    const opInput = container.querySelector('input[type="range"]');
+    await act(async () => {
+      opInput.dispatchEvent(new dom.MiniEvent('touchstart', { bubbles: true }));
+      opInput.value = '0.6';
+      opInput.dispatchEvent(new dom.MiniEvent('input', { bubbles: true }));
+      opInput.value = '0.3'; // queued
+      opInput.dispatchEvent(new dom.MiniEvent('input', { bubbles: true }));
+    });
+    assert.deepEqual(layerPatches, [{ id: 'hair_front', opacity: 0.6 }]);
+    assert.equal(opInput.value, '0.3');
+
+    // Echoing our emitted 0.6 keeps in-flight 0.3
+    await act(async () => {
+      root.render(renderLayer(0.6));
+    });
+    assert.equal(opInput.value, '0.3');
+
+    // External Reset Layers back to 1.0 cancels queued 0.3 and snaps DOM
+    await act(async () => {
+      root.render(renderLayer(1));
+    });
+    assert.equal(opInput.value, '1');
+    assert.equal(opInput.getAttribute('aria-valuetext'), '100%');
+    await act(async () => {
+      opInput.dispatchEvent(new dom.MiniEvent('touchend', { bubbles: true }));
+    });
+    raf.stepFrame();
+    assert.deepEqual(layerPatches, [{ id: 'hair_front', opacity: 0.6 }]);
   });
 });

@@ -57,11 +57,20 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
   const valueTextRef = useRef<HTMLSpanElement | null>(null);
   const draggingRef = useRef(false);
   const keyboardActiveRef = useRef(false);
+  const emittingSelfRef = useRef(false);
+  const lastEmittedRef = useRef<number | null>(null);
+  const prevPropValueRef = useRef(value);
 
   const coalescerRef = useRef<SliderRafCoalescer<number> | null>(null);
   if (!coalescerRef.current) {
     coalescerRef.current = createSliderRafCoalescer<number>((next) => {
-      onChangeRef.current?.(next);
+      lastEmittedRef.current = next;
+      emittingSelfRef.current = true;
+      try {
+        onChangeRef.current?.(next);
+      } finally {
+        emittingSelfRef.current = false;
+      }
     });
   }
 
@@ -78,6 +87,8 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
     return () => {
       draggingRef.current = false;
       keyboardActiveRef.current = false;
+      emittingSelfRef.current = false;
+      lastEmittedRef.current = null;
       coalescer?.cancel();
     };
   }, []);
@@ -87,6 +98,7 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
   const zeroPct = hasZeroCenter ? ((0 - min) / rangeSpan) * 100 : 0;
 
   const initialValue = liveSource ? liveSource.store.getFrame(liveSource.id) : value;
+  const initialDefaultValueRef = useRef(initialValue);
   const pct = Math.max(0, Math.min(100, ((initialValue - min) / rangeSpan) * 100));
   const { leftPct, widthPct } = computeSliderFillBounds(pct, hasZeroCenter, zeroPct);
   const formatted = formatSliderValue(initialValue, step, hasZeroCenter, unit);
@@ -118,20 +130,45 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
     [hasZeroCenter, isInputGuardActive, min, rangeSpan, step, unit, zeroPct]
   );
 
-  // Sync controlled prop updates (reset / undo / external state) when not actively interacting.
+  // Sync controlled prop updates (reset / undo / redo / external state).
+  // Authoritative external value changes override an active interaction and cancel any queued emission.
   useLayoutEffect(() => {
-    if (liveSource || isInputGuardActive()) return;
+    const prevProp = prevPropValueRef.current;
+    prevPropValueRef.current = value;
+    if (liveSource) return;
+    const propChanged = !Object.is(value, prevProp);
+    const isExternalOverride =
+      propChanged &&
+      (lastEmittedRef.current === null || !Object.is(value, lastEmittedRef.current));
+    if (isExternalOverride) {
+      coalescerRef.current?.cancel();
+      draggingRef.current = false;
+      keyboardActiveRef.current = false;
+      lastEmittedRef.current = null;
+      applyVisualValue(value, true);
+      return;
+    }
+    if (isInputGuardActive()) return;
     applyVisualValue(value, true);
   }, [applyVisualValue, isInputGuardActive, liveSource, value]);
 
   // Direct-DOM per-rAF live subscription (60/120/144Hz, zero React re-renders).
+  // Authoritative external updates (Undo / Redo / Reset) cancel in-flight drags/repeats and snap immediately.
   useEffect(() => {
     if (!liveSource) return;
     if (!isInputGuardActive()) {
       applyVisualValue(liveSource.store.getFrame(liveSource.id), true);
     }
     if (!liveSource.active) return;
-    return liveSource.store.subscribeFrame(liveSource.id, (nextVal) => {
+    return liveSource.store.subscribeFrame(liveSource.id, (nextVal, source) => {
+      if (source === 'replace' || (source === 'patch' && !emittingSelfRef.current)) {
+        coalescerRef.current?.cancel();
+        draggingRef.current = false;
+        keyboardActiveRef.current = false;
+        lastEmittedRef.current = null;
+        applyVisualValue(nextVal, true);
+        return;
+      }
       if (!isInputGuardActive()) {
         applyVisualValue(nextVal, true);
       }
@@ -156,6 +193,18 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
       if (readOnly) return;
+      // If the user invokes global Undo/Redo while holding a drag or arrow repeat,
+      // cancel queued pre-undo emissions before the shortcut bubbles to App.
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        coalescerRef.current?.cancel();
+        draggingRef.current = false;
+        keyboardActiveRef.current = false;
+        lastEmittedRef.current = null;
+        if (!liveSource) {
+          applyVisualValue(prevPropValueRef.current, true);
+        }
+        return;
+      }
       const cur = parseFloat(e.currentTarget.value);
       const next = computeSliderKeyboardStep(e.key, cur, min, max, step);
       if (next === null) return;
@@ -165,7 +214,7 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
       applyVisualValue(next, false);
       coalescerRef.current?.push(next);
     },
-    [applyVisualValue, max, min, readOnly, step]
+    [applyVisualValue, liveSource, max, min, readOnly, step]
   );
 
   const handleRelease = useCallback(() => {
@@ -248,7 +297,7 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
           min={min}
           max={max}
           step="any"
-          defaultValue={initialValue}
+          defaultValue={initialDefaultValueRef.current}
           disabled={readOnly}
           onPointerDown={handleDragStart}
           onTouchStart={handleDragStart}

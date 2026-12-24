@@ -73,12 +73,16 @@ const PartLayerRow: React.FC<{
     onChangePartStateRef.current = onChangePartState;
     const opacityInputRef = useRef<HTMLInputElement | null>(null);
     const opacityTextRef = useRef<HTMLSpanElement | null>(null);
+    const initialOpacityRef = useRef(opacity);
     const draggingOpacityRef = useRef(false);
     const keyboardOpacityRef = useRef(false);
+    const lastEmittedOpacityRef = useRef<number | null>(null);
+    const prevOpacityPropRef = useRef(opacity);
 
     const opacityCoalescerRef = useRef<SliderRafCoalescer<number> | null>(null);
     if (!opacityCoalescerRef.current) {
       opacityCoalescerRef.current = createSliderRafCoalescer<number>((nextOpacity) => {
+        lastEmittedOpacityRef.current = nextOpacity;
         onChangePartStateRef.current(partIdRef.current, { opacity: nextOpacity });
       });
     }
@@ -91,26 +95,45 @@ const PartLayerRow: React.FC<{
       []
     );
 
-    useEffect(() => {
-      const coalescer = opacityCoalescerRef.current;
-      return () => {
-        draggingOpacityRef.current = false;
-        keyboardOpacityRef.current = false;
-        coalescer?.cancel();
-      };
-    }, []);
-
-    useLayoutEffect(() => {
-      if (isOpacityInputGuardActive()) return;
-      const pctLabel = `${Math.round(opacity * 100)}%`;
+    const syncOpacityDom = useCallback((nextOpacity: number) => {
+      const pctLabel = `${Math.round(nextOpacity * 100)}%`;
       if (opacityInputRef.current) {
-        opacityInputRef.current.value = String(opacity);
+        opacityInputRef.current.value = String(nextOpacity);
         opacityInputRef.current.setAttribute('aria-valuetext', pctLabel);
       }
       if (opacityTextRef.current) {
         opacityTextRef.current.textContent = pctLabel;
       }
-    }, [isOpacityInputGuardActive, opacity, visible]);
+    }, []);
+
+    useEffect(() => {
+      const coalescer = opacityCoalescerRef.current;
+      return () => {
+        draggingOpacityRef.current = false;
+        keyboardOpacityRef.current = false;
+        lastEmittedOpacityRef.current = null;
+        coalescer?.cancel();
+      };
+    }, []);
+
+    useLayoutEffect(() => {
+      const prevProp = prevOpacityPropRef.current;
+      prevOpacityPropRef.current = opacity;
+      const propChanged = !Object.is(opacity, prevProp);
+      const isExternalOverride =
+        propChanged &&
+        (lastEmittedOpacityRef.current === null || !Object.is(opacity, lastEmittedOpacityRef.current));
+      if (isExternalOverride) {
+        opacityCoalescerRef.current?.cancel();
+        draggingOpacityRef.current = false;
+        keyboardOpacityRef.current = false;
+        lastEmittedOpacityRef.current = null;
+        syncOpacityDom(opacity);
+        return;
+      }
+      if (isOpacityInputGuardActive()) return;
+      syncOpacityDom(opacity);
+    }, [isOpacityInputGuardActive, opacity, syncOpacityDom, visible]);
 
     const handleOpacityDragStart = useCallback(() => {
       draggingOpacityRef.current = true;
@@ -128,6 +151,14 @@ const PartLayerRow: React.FC<{
     }, []);
 
     const handleOpacityKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        opacityCoalescerRef.current?.cancel();
+        draggingOpacityRef.current = false;
+        keyboardOpacityRef.current = false;
+        lastEmittedOpacityRef.current = null;
+        syncOpacityDom(prevOpacityPropRef.current);
+        return;
+      }
       const cur = parseFloat(e.currentTarget.value);
       const next = computeSliderKeyboardStep(e.key, cur, 0, 1, 0.02);
       if (next === null) return;
@@ -140,7 +171,7 @@ const PartLayerRow: React.FC<{
       }
       e.currentTarget.setAttribute('aria-valuetext', pctLabel);
       opacityCoalescerRef.current?.push(next);
-    }, []);
+    }, [syncOpacityDom]);
 
     const handleOpacityRelease = useCallback(() => {
       opacityCoalescerRef.current?.flush();
@@ -223,7 +254,7 @@ const PartLayerRow: React.FC<{
             min={0}
             max={1}
             step="any"
-            defaultValue={opacity}
+            defaultValue={initialOpacityRef.current}
             onPointerDown={handleOpacityDragStart}
             onTouchStart={handleOpacityDragStart}
             onInput={handleOpacityInput}
