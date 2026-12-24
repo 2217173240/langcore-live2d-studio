@@ -267,6 +267,7 @@ import { clearRepoPluginStorage } from './plugins/pluginSandboxBridge';
 import { ACCESSORY_LIMITS } from './accessories/accessoryProtocol';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
+import { createBridgeSyncThrottle } from './bridge/bridgeSyncThrottle';
 import {
   buildStudioShareUrl,
   readCardSettings,
@@ -1416,24 +1417,43 @@ export function App() {
     };
   }, [dismissStageOverlays, handleExitHoloCard, isObsMode, restorePrivacyMode, showToast]);
 
+  const buildPetSyncStateRef = useRef(buildPetSyncState);
+  buildPetSyncStateRef.current = buildPetSyncState;
+
+  const petStateSyncThrottleRef = useLazyRef(() =>
+    createBridgeSyncThrottle(() => {
+      if (!petOpenRef.current || !petSocketRef.current) return;
+      petSocketRef.current.send({
+        type: 'state:sync',
+        state: buildPetSyncStateRef.current(),
+      });
+    })
+  );
+
+  useEffect(() => () => {
+    petStateSyncThrottleRef.current.cancel();
+  }, [petStateSyncThrottleRef]);
+
   useEffect(() => {
     const wasOpen = prevPetOpenForSyncRef.current;
     prevPetOpenForSyncRef.current = petStatus.open;
-    if (!petStatus.open || !wasOpen || !petSocketRef.current) return;
-    if (suppressNextCharSyncRef.current) {
-      suppressNextCharSyncRef.current = false;
+    if (!petStatus.open || !wasOpen || !petSocketRef.current) {
+      petStateSyncThrottleRef.current.cancel();
       return;
     }
-    petSocketRef.current.send({
-      type: 'state:sync',
-      state: buildPetSyncState(),
-    });
+    if (suppressNextCharSyncRef.current) {
+      suppressNextCharSyncRef.current = false;
+      petStateSyncThrottleRef.current.cancel();
+      return;
+    }
+    petStateSyncThrottleRef.current.trigger();
   }, [
     activeExpressionId,
     buildPetSyncState,
     cursorEyesOnly,
     exprPartOverrides,
     partStates,
+    petStateSyncThrottleRef,
     petStatus.open,
     physicsConfig,
     renderOptions.head9AxisEnabled,
@@ -4227,16 +4247,31 @@ export function App() {
     };
   }, [bridges?.obs, clearCamera, isObsMode, trackerRef]);
 
-  // Push discrete Studio stage changes to the local OBS bridge cache/clients
+  const obsStateSyncThrottleRef = useLazyRef(() =>
+    createBridgeSyncThrottle(() => {
+      void pushObsSnapshotRef.current();
+    })
+  );
+
+  useEffect(() => () => {
+    obsStateSyncThrottleRef.current.cancel();
+  }, [obsStateSyncThrottleRef]);
+
+  // Push Studio stage changes to the local OBS bridge cache/clients (0ms leading edge for discrete toggles,
+  // 30Hz leading+trailing throttle during continuous physics/opacity/tracking slider edits).
   useEffect(() => {
-    if (isObsMode || !obsBridgeStatus.available) return;
-    void pushObsSnapshot();
+    if (isObsMode || !obsBridgeStatus.available) {
+      obsStateSyncThrottleRef.current.cancel();
+      return;
+    }
+    obsStateSyncThrottleRef.current.trigger();
   }, [
     activeExpressionId,
     exprPartOverrides,
     isObsMode,
     loadedPackages,
     obsBridgeStatus.available,
+    obsStateSyncThrottleRef,
     partStates,
     physicsConfig,
     pushObsSnapshot,
