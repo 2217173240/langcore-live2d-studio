@@ -8,8 +8,14 @@ import { buildTasks } from '../scripts/ci-run-checks.mjs';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HAS_WORKFLOWS = fs.existsSync(path.join(REPO_ROOT, '.github', 'workflows', 'pr-check.yml'));
 
-function extractPrCheckClassifiers() {
+function readPrCheckWorkflow(eol) {
   const yml = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'pr-check.yml'), 'utf8');
+  return yml.replace(/\r?\n/g, eol);
+}
+
+function extractPrCheckClassifiers(source) {
+  // Git for Windows may check the workflow out with CRLF; YAML block scalars always use LF.
+  const yml = source.replace(/\r\n/g, '\n');
   const matches = [...yml.matchAll(/script:\s*\|\n([\s\S]*?)\n\s*-\s+uses:/g)];
   assert.equal(matches.length, 2, 'Expected both packs and tests jobs in pr-check.yml to run the classifier');
   return matches.map((match) => {
@@ -19,8 +25,8 @@ function extractPrCheckClassifiers() {
   });
 }
 
-function extractPrCheckClassifier() {
-  const [packsScript, testsScript] = extractPrCheckClassifiers();
+function extractPrCheckClassifier(source) {
+  const [packsScript, testsScript] = extractPrCheckClassifiers(source);
   // Ensure classifier classification rules never drift between the two parallel jobs.
   const normalize = (s) =>
     s
@@ -30,8 +36,15 @@ function extractPrCheckClassifier() {
   return testsScript;
 }
 
-async function runClassifier({ files, changedFiles, throwErr, hasPr = true }) {
-  const script = extractPrCheckClassifier();
+// Run every case against LF and CRLF copies of the workflow, whatever the local checkout uses.
+async function runClassifier(options) {
+  const lf = await runClassifierScript(extractPrCheckClassifier(readPrCheckWorkflow('\n')), options);
+  const crlf = await runClassifierScript(extractPrCheckClassifier(readPrCheckWorkflow('\r\n')), options);
+  assert.deepEqual(crlf, lf, 'LF and CRLF checkouts must classify identically');
+  return crlf;
+}
+
+async function runClassifierScript(script, { files, changedFiles, throwErr, hasPr = true }) {
   const outputs = {};
   const logs = [];
   const core = {
