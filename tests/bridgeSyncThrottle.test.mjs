@@ -628,7 +628,8 @@ test('Pet bridge socket replacement and reconnect mid-33ms trailing send while P
   bridge.handleWsConnection(petWs, 'pet');
 
   let activeStudioWs = new MockWs();
-  let disposedStudio1Writes = 0;
+  let studio1Disposed = false;
+  let flushAttemptsWhileDisposed = 0;
   const studioWs1 = activeStudioWs;
   bridge.handleWsConnection(studioWs1, 'studio');
 
@@ -643,9 +644,9 @@ test('Pet bridge socket replacement and reconnect mid-33ms trailing send while P
 
   const throttle = createBridgeSyncThrottle(
     () => {
+      if (studio1Disposed && !activeStudioWs) flushAttemptsWhileDisposed++;
       const sock = activeStudioWs;
       if (!sock || sock.readyState !== 1) return;
-      if (sock === studioWs1 && sock.readyState !== 1) disposedStudio1Writes++;
       sock.emit(
         'message',
         JSON.stringify({
@@ -695,13 +696,14 @@ test('Pet bridge socket replacement and reconnect mid-33ms trailing send while P
   // Studio socket is replaced mid-33ms trailing window WHILE pet remains open!
   throttle.cancel();
   prev = null;
+  studio1Disposed = true;
   studioWs1.close();
   activeStudioWs = null;
 
   // Advancing 50ms while socket is swapping must emit nothing stale
   harness.advance(50);
   assert.equal(petSyncs().length, 2);
-  assert.equal(disposedStudio1Writes, 0);
+  assert.equal(flushAttemptsWhileDisposed, 0, 'canceled trailing timer must never invoke flush callback while disposed');
 
   // New Studio WS #2 opens -> onConnectionChange(true) calls throttle.immediate()
   const studioWs2 = new MockWs();
