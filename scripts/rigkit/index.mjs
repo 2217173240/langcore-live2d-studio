@@ -402,14 +402,25 @@ export function detectFakeCheckerboard(src) {
   );
 }
 
-function computeEdgeDistanceMap(rgba, width, height, edgeRing, transparentThreshold) {
-  const NPX = width * height;
-  const dist = new Uint8Array(NPX).fill(255);
+/**
+ * Grow Chebyshev distances 1..edgeRing outwards from the zeros in `dist` (255 = not reached), in place.
+ * Only zeros touching a 255 pixel seed the search: the rest of a flat background has nothing to reach.
+ */
+function growEdgeDistance(dist, width, height, edgeRing) {
   let frontier = [];
-  for (let p = 0; p < NPX; p++) {
-    if (rgba[p * 4 + 3] <= transparentThreshold) {
-      dist[p] = 0;
-      frontier.push(p);
+  for (let y = 0, p = 0; y < height; y++) {
+    const up = y > 0 ? -width : 0;
+    const down = y + 1 < height ? width : 0;
+    for (let x = 0; x < width; x++, p++) {
+      if (dist[p] !== 0) continue;
+      const left = x > 0 ? -1 : 0;
+      const right = x + 1 < width ? 1 : 0;
+      if (
+        dist[p + left] || dist[p + right] || dist[p + up] || dist[p + down] ||
+        dist[p + up + left] || dist[p + up + right] || dist[p + down + left] || dist[p + down + right]
+      ) {
+        frontier.push(p);
+      }
     }
   }
   for (let d = 1; d <= edgeRing && frontier.length; d++) {
@@ -434,6 +445,15 @@ function computeEdgeDistanceMap(rgba, width, height, edgeRing, transparentThresh
     frontier = next;
   }
   return dist;
+}
+
+function computeEdgeDistanceMap(rgba, width, height, edgeRing, transparentThreshold) {
+  const NPX = width * height;
+  const dist = new Uint8Array(NPX).fill(255);
+  for (let p = 0; p < NPX; p++) {
+    if (rgba[p * 4 + 3] <= transparentThreshold) dist[p] = 0;
+  }
+  return growEdgeDistance(dist, width, height, edgeRing);
 }
 
 /**
@@ -632,34 +652,10 @@ export function chromaKeyGreen(src) {
   // Chebyshev distance from keyed background, capped at EDGE_RING (0 = background, 255 = far).
   const EDGE_RING = 3;
   const dist = new Uint8Array(NPX).fill(255);
-  let frontier = [];
   for (let p = 0; p < NPX; p++) {
-    if (keyMask[p]) {
-      dist[p] = 0;
-      frontier.push(p);
-    }
+    if (keyMask[p]) dist[p] = 0;
   }
-  for (let d = 1; d <= EDGE_RING && frontier.length; d++) {
-    const next = [];
-    for (const p of frontier) {
-      const x = p % W;
-      const y = (p - x) / W;
-      for (let dy = -1; dy <= 1; dy++) {
-        const yy = y + dy;
-        if (yy < 0 || yy >= H) continue;
-        for (let dx = -1; dx <= 1; dx++) {
-          const xx = x + dx;
-          if (xx < 0 || xx >= W) continue;
-          const q = yy * W + xx;
-          if (dist[q] === 255) {
-            dist[q] = d;
-            next.push(q);
-          }
-        }
-      }
-    }
-    frontier = next;
-  }
+  growEdgeDistance(dist, W, H, EDGE_RING);
 
   const kR = keyN ? keyR / keyN : 0;
   const kG = keyN ? keyG / keyN : 255;
