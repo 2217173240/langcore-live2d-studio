@@ -8,7 +8,7 @@ import {
   PACK_VRAM_HARD_BYTES,
   PACK_VRAM_WARN_BYTES,
 } from '../perf-budget-config.mjs';
-import { resolvePartFile } from '../packPaths.mjs';
+import { isWithinDir, resolvePartFile } from '../packPaths.mjs';
 import { auditAnatomyContract, measureRigGeometry } from './anatomy.mjs';
 
 const MiB = 1024 * 1024;
@@ -102,11 +102,6 @@ export const DEFAULT_AUDIT_OPTIONS = {
 
 function formatMiB(bytes) {
   return `${(bytes / MiB).toFixed(2)} MiB`;
-}
-
-function isWithinDir(parentAbs, childAbs) {
-  const rel = path.relative(parentAbs, childAbs);
-  return rel.length > 0 && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
 function resolvePartFilePath(rigDirAbs, rawSrc) {
