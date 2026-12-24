@@ -251,7 +251,6 @@ export const StageCastPanel: React.FC<StageCastPanelProps> = React.memo(
                       min={-OFFSET_X_RANGE}
                       max={OFFSET_X_RANGE}
                       step={0.01}
-                      defaultValue={0}
                       onChange={(v) => onChangeCast((prev) => patchActor(prev, row.key, { offsetX: v }))}
                     />
                     <StudioSlider
@@ -260,7 +259,6 @@ export const StageCastPanel: React.FC<StageCastPanelProps> = React.memo(
                       min={-OFFSET_Y_RANGE}
                       max={OFFSET_Y_RANGE}
                       step={0.01}
-                      defaultValue={0}
                       onChange={(v) => onChangeCast((prev) => patchActor(prev, row.key, { offsetY: v }))}
                     />
                     <StudioSlider
@@ -269,7 +267,6 @@ export const StageCastPanel: React.FC<StageCastPanelProps> = React.memo(
                       min={SCALE_MIN}
                       max={SCALE_MAX}
                       step={0.01}
-                      defaultValue={1}
                       onChange={(v) => onChangeCast((prev) => patchActor(prev, row.key, { scale: v }))}
                     />
                   </div>

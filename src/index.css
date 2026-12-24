@@ -32,7 +32,6 @@
 
   /* MD3 Surface Hierarchy */
   --md-sys-color-surface: #f4f6fb;
-  --md-sys-color-surface-dim: #e5e9f2;
   --md-sys-color-surface-container-lowest: #ffffff;
   --md-sys-color-surface-container-low: #f7f9fd;
   --md-sys-color-surface-container: #eef2f9;
@@ -92,7 +91,6 @@
 
   /* MD3 Surface Hierarchy */
   --md-sys-color-surface: #0e131f;
-  --md-sys-color-surface-dim: #0a0e18;
   --md-sys-color-surface-container-lowest: #090d16;
   --md-sys-color-surface-container-low: #131a29;
   --md-sys-color-surface-container: #182032;
@@ -335,14 +333,6 @@ input[type="range"].studio-slider:active::-moz-range-thumb {
 
 .mobile-sheet-enter {
   animation: sheetSlideUp 220ms cubic-bezier(0.2, 0.9, 0.25, 1) forwards;
-}
-
-.safe-top {
-  padding-top: max(8px, env(safe-area-inset-top));
-}
-
-.safe-bottom {
-  padding-bottom: max(10px, env(safe-area-inset-bottom));
 }
 
 /* Subtle custom scrollbars (Apple HIG overlay style) */
