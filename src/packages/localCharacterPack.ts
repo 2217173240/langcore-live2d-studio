@@ -6,6 +6,7 @@ import {
   parsePropSpec,
   parseRenderConfig,
   parseTransformSpec,
+  retargetSiblingTransforms,
 } from '../characters/packSpecParsers.ts';
 import type {
   CharacterExpressionSpec,
@@ -339,6 +340,10 @@ export function parseLocalCharacterFiles(
           sourceId: `${opts.sourceId}:${packId}`,
           label: opts.label,
           rigJson: rawRig,
+          declared: {
+            id: asNonEmptyString(rawPack.id, 'id'),
+            transformTarget: basePack.transform?.target,
+          },
           assetUrls,
           revoke: () => revokeList(packAllocated),
         },
@@ -349,7 +354,7 @@ export function parseLocalCharacterFiles(
       throw new Error('Found pack.json but no matching rig.json in local character package');
     }
 
-    return packs;
+    return retargetSiblingTransforms(packs);
   } catch (err) {
     revokeList(allocatedAll);
     throw err;

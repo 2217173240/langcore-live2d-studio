@@ -428,3 +428,81 @@ test('parseLocalCharacterFiles parses extraOutfitAccessoryIds and rejects malfor
     /expected string array/
   );
 });
+
+test('parseLocalCharacterFiles keeps sibling transforms inside the import when ids are renamed', () => {
+  const label = { 'zh-CN': '变身', en: 'Transform' };
+  const files = (id, target) => [
+    { path: `duo/${id}/pack.json`, bytes: utf8({ ...makeMinimalPackJson(id), transform: { target, label } }) },
+    { path: `duo/${id}/rig.json`, bytes: utf8(makeMinimalRigJson(id)) },
+    { path: `duo/${id}/parts/tail_base.png`, bytes: FAKE_PNG },
+    { path: `duo/${id}/parts/hair_bangs_crown.png`, bytes: FAKE_PNG },
+  ];
+  const targetsOf = (entries, reservedIds) =>
+    Object.fromEntries(
+      parseLocalCharacterFiles(entries, {
+        sourceId: 'zip:duo',
+        label: 'duo.zip',
+        reservedIds: new Set(reservedIds),
+        createObjectUrl: () => 'blob:duo/0',
+      }).map((p) => [p.id, p.transform.target])
+    );
+  const duo = [...files('light', 'dark'), ...files('dark', 'light')];
+
+  assert.deepEqual(targetsOf(duo, []), { light: 'dark', dark: 'light' });
+  assert.deepEqual(targetsOf(duo, ['light', 'dark']), {
+    'local:light': 'local:dark',
+    'local:dark': 'local:light',
+  });
+  assert.deepEqual(targetsOf(duo, ['dark']), { light: 'local:dark', 'local:dark': 'light' });
+  // Pack ids are lowercased on import, so a target spelled like the original id must still match.
+  assert.deepEqual(targetsOf([...files('Light', 'Dark'), ...files('Dark', 'Light')], []), {
+    light: 'dark',
+    dark: 'light',
+  });
+  // Only the spelling in pack.json or its lowercased id names a sibling.
+  assert.deepEqual(targetsOf([...files('Light', 'dark'), ...files('Dark', 'LIGHT')], ['light', 'dark']), {
+    'local:light': 'local:dark',
+    'local:dark': 'LIGHT',
+  });
+  // Several packs may share one sibling.
+  assert.deepEqual(targetsOf([...duo, ...files('gray', 'dark')], ['dark']), {
+    light: 'local:dark',
+    'local:dark': 'light',
+    gray: 'local:dark',
+  });
+  // A target outside the import, or naming the pack itself, is not ours to rewrite.
+  assert.deepEqual(targetsOf(files('hero', 'hero'), ['hero']), { 'local:hero': 'hero' });
+  assert.deepEqual(targetsOf(files('Hero', 'Hero'), ['hero']), { 'local:hero': 'Hero' });
+  assert.deepEqual(targetsOf(files('light', 'langcore'), ['light', 'langcore']), {
+    'local:light': 'langcore',
+  });
+});
+
+test('parseLocalCharacterFiles leaves a transform alone when several imported packs share its target id', () => {
+  const label = { 'zh-CN': '变身', en: 'Transform' };
+  const files = (dir, id, target) => [
+    {
+      path: `${dir}/pack.json`,
+      bytes: utf8({ ...makeMinimalPackJson(id), ...(target ? { transform: { target, label } } : {}) }),
+    },
+    { path: `${dir}/rig.json`, bytes: utf8(makeMinimalRigJson(id)) },
+    { path: `${dir}/parts/tail_base.png`, bytes: FAKE_PNG },
+    { path: `${dir}/parts/hair_bangs_crown.png`, bytes: FAKE_PNG },
+  ];
+  for (const secondDark of ['dark', 'Dark']) {
+    for (const reserved of [[], ['dark']]) {
+      const packs = parseLocalCharacterFiles(
+        [...files('a', 'dark'), ...files('b', secondDark), ...files('c', 'light', 'dark')],
+        {
+          sourceId: 'zip:ambiguous',
+          label: 'ambiguous.zip',
+          reservedIds: new Set(reserved),
+          createObjectUrl: () => 'blob:ambiguous/0',
+        }
+      );
+      assert.equal(packs.length, 3);
+      assert.equal(packs[2].id, 'light');
+      assert.equal(packs[2].transform.target, 'dark');
+    }
+  }
+});

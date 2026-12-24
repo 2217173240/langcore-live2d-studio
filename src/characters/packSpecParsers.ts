@@ -2,9 +2,11 @@ import { refineRender } from 'banana-live2d-player';
 import { PARAM_DEFINITIONS, type ParamValues } from '../types/live2d.ts';
 import type {
   CharacterExpressionSpec,
+  CharacterPack,
   CharacterPropSpec,
   CharacterRenderConfig,
   CharacterTransformSpec,
+  DeclaredPackIdentity,
   EyeGazeConfig,
   PackLocale,
   PropAttachAnchor,
@@ -490,6 +492,42 @@ export function sanitizeTransformSpec(
     ...(accent ? { accent } : {}),
     ...(flashColor ? { flashColor } : {}),
   };
+}
+
+/** Falls back to the current id and target for packs that did not come from a pack.json import. */
+export function declaredPackIdentity(pack: CharacterPack): DeclaredPackIdentity {
+  return (
+    pack.localSource?.declared ?? { id: pack.id, transformTarget: pack.transform?.target }
+  );
+}
+
+/**
+ * Keeps a transform pointing at its sibling when packs imported together are renamed to avoid id
+ * collisions. Matching uses the ids written in pack.json, so parsing and registration agree. Only
+ * another pack that is the batch's sole owner of the id counts: self, ambiguous, and outside
+ * targets keep their current value.
+ */
+export function retargetSiblingTransforms(
+  packs: readonly CharacterPack[],
+  declared: readonly DeclaredPackIdentity[] = packs.map(declaredPackIdentity)
+): CharacterPack[] {
+  const ownersById = new Map<string, number[]>();
+  declared.forEach(({ id }, index) => {
+    const key = id.toLowerCase();
+    ownersById.set(key, [...(ownersById.get(key) ?? []), index]);
+  });
+  return packs.map((pack, index) => {
+    const wanted = declared[index].transformTarget;
+    if (!pack.transform || wanted === undefined) return pack;
+    const owners = ownersById.get(wanted.toLowerCase()) ?? [];
+    if (owners.length !== 1 || owners[0] === index) return pack;
+    const sibling = declared[owners[0]];
+    // Ids are lowercased on import; any other spelling must match pack.json exactly.
+    if (wanted !== sibling.id && wanted !== sibling.id.toLowerCase()) return pack;
+    const target = packs[owners[0]].id;
+    if (target === pack.transform.target) return pack;
+    return { ...pack, transform: { ...pack.transform, target } };
+  });
 }
 
 export function parseExpressionSpec(raw: unknown, field: string): CharacterExpressionSpec {

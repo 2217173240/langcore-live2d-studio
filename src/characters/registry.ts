@@ -1,10 +1,12 @@
 import { parseCreator } from './creator';
 import {
+  declaredPackIdentity,
   parseExpressionSpec,
   parseExtraOutfitAccessoryIds,
   parsePropSpec,
   parseRenderConfig,
   parseTransformSpec,
+  retargetSiblingTransforms,
 } from './packSpecParsers';
 import type {
   CharacterExpressionSpec,
@@ -229,6 +231,7 @@ function nextUniqueLocalId(rawId: string, taken: (id: string) => boolean): Chara
 /**
  * Re-deduplicates imported local pack IDs against the live registry right before registration
  * so concurrent async imports never overwrite an already-registered pack or guest pack.
+ * Transforms between packs of the batch follow a rename when the sibling is unambiguous.
  */
 export function deduplicateLocalCharacterPacks(
   packs: readonly CharacterPack[],
@@ -236,11 +239,12 @@ export function deduplicateLocalCharacterPacks(
 ): CharacterPack[] {
   const claimed = new Set<string>();
   const taken = (id: string) => claimed.has(id) || isIdTaken(id);
-  return packs.map((pack) => {
+  const renamed = packs.map((pack) => {
     const uniqueId = nextUniqueLocalId(pack.id, taken);
     claimed.add(uniqueId);
     return uniqueId === pack.id ? pack : { ...pack, id: uniqueId };
   });
+  return retargetSiblingTransforms(renamed, packs.map(declaredPackIdentity));
 }
 
 export function registerRemoteCharacterPacks(packs: readonly CharacterPack[]): void {
