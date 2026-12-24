@@ -44,9 +44,15 @@
   --md-sys-color-outline: #77839b;
   --md-sys-color-outline-variant: rgba(20, 27, 41, 0.1);
 
-  /* Apple HIG Materials & Vibrancy */
-  --hig-glass-bg: rgba(255, 255, 255, 0.76);
-  --hig-glass-elevated: rgba(255, 255, 255, 0.88);
+  /* Apple HIG Materials & Vibrancy (right-sized blur to cut WebGL2 readback cost) */
+  --hig-glass-bg: rgba(255, 255, 255, 0.82);
+  --hig-glass-elevated: rgba(255, 255, 255, 0.90);
+  --hig-panel-bg: rgba(248, 250, 254, 0.92);
+  --hig-glass-solid-bg: rgba(248, 250, 254, 0.96);
+  --hig-glass-solid-elevated: rgba(252, 253, 255, 0.98);
+  --hig-glass-blur: blur(12px) saturate(140%);
+  --hig-glass-elevated-blur: blur(16px) saturate(150%);
+  --hig-panel-blur: blur(8px) saturate(125%);
   --hig-glass-border: rgba(255, 255, 255, 0.65);
   --hig-separator: rgba(20, 27, 41, 0.08);
   --hig-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
@@ -105,8 +111,11 @@
   --md-sys-color-outline-variant: rgba(237, 242, 255, 0.1);
 
   /* Apple HIG Dark Frosted Materials */
-  --hig-glass-bg: rgba(19, 26, 41, 0.74);
-  --hig-glass-elevated: rgba(26, 35, 54, 0.84);
+  --hig-glass-bg: rgba(19, 26, 41, 0.82);
+  --hig-glass-elevated: rgba(26, 35, 54, 0.90);
+  --hig-panel-bg: rgba(19, 26, 41, 0.92);
+  --hig-glass-solid-bg: rgba(19, 26, 41, 0.96);
+  --hig-glass-solid-elevated: rgba(26, 35, 54, 0.98);
   --hig-glass-border: rgba(255, 255, 255, 0.1);
   --hig-separator: rgba(255, 255, 255, 0.08);
   --hig-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
@@ -198,18 +207,49 @@ html.safari-bleed #root {
 /* Apple HIG Frosted Glass Panel */
 .hig-material {
   background: var(--hig-glass-bg);
-  backdrop-filter: blur(24px) saturate(185%);
-  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  backdrop-filter: var(--hig-glass-blur);
+  -webkit-backdrop-filter: var(--hig-glass-blur);
   border: 1px solid var(--hig-glass-border);
   box-shadow: var(--hig-shadow-md);
+  isolation: isolate;
 }
 
 .hig-material-elevated {
   background: var(--hig-glass-elevated);
-  backdrop-filter: blur(32px) saturate(200%);
-  -webkit-backdrop-filter: blur(32px) saturate(200%);
+  backdrop-filter: var(--hig-glass-elevated-blur);
+  -webkit-backdrop-filter: var(--hig-glass-elevated-blur);
   border: 1px solid var(--hig-glass-border);
   box-shadow: var(--hig-shadow-lg);
+  isolation: isolate;
+}
+
+/* Dense docked control panels over the live WebGL2 stage (lighter blur at rest, zero readback while dragging sliders) */
+.hig-material-panel {
+  background: var(--hig-panel-bg);
+  backdrop-filter: var(--hig-panel-blur);
+  -webkit-backdrop-filter: var(--hig-panel-blur);
+  isolation: isolate;
+}
+
+.hig-material-panel:has(input[type="range"]:active) {
+  background: var(--hig-glass-solid-bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .hig-material,
+  .hig-material-panel {
+    background: var(--hig-glass-solid-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .hig-material-elevated {
+    background: var(--hig-glass-solid-elevated);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 /* MD3 Expressive State Layer */
