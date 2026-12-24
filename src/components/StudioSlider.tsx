@@ -7,6 +7,7 @@ import {
   computeSliderKeyboardStep,
   createSliderRafCoalescer,
   formatSliderValue,
+  isSliderKeyboardKey,
   type SliderRafCoalescer,
 } from './sliderCoalescer';
 
@@ -55,6 +56,7 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
   const fillRef = useRef<HTMLDivElement | null>(null);
   const valueTextRef = useRef<HTMLSpanElement | null>(null);
   const draggingRef = useRef(false);
+  const keyboardActiveRef = useRef(false);
 
   const coalescerRef = useRef<SliderRafCoalescer<number> | null>(null);
   if (!coalescerRef.current) {
@@ -63,10 +65,19 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
     });
   }
 
+  const isInputGuardActive = useCallback(
+    () =>
+      draggingRef.current ||
+      keyboardActiveRef.current ||
+      Boolean(coalescerRef.current?.hasPending()),
+    []
+  );
+
   useEffect(() => {
     const coalescer = coalescerRef.current;
     return () => {
       draggingRef.current = false;
+      keyboardActiveRef.current = false;
       coalescer?.cancel();
     };
   }, []);
@@ -100,32 +111,32 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
           inputRef.current.setAttribute('aria-valuetext', nextFormatted);
         }
       }
-      if (syncInputElement && inputRef.current && !draggingRef.current) {
+      if (syncInputElement && inputRef.current && !isInputGuardActive()) {
         inputRef.current.value = String(safe);
       }
     },
-    [hasZeroCenter, min, rangeSpan, step, unit, zeroPct]
+    [hasZeroCenter, isInputGuardActive, min, rangeSpan, step, unit, zeroPct]
   );
 
-  // Sync controlled prop updates (reset / undo / external state) when not actively dragging.
+  // Sync controlled prop updates (reset / undo / external state) when not actively interacting.
   useLayoutEffect(() => {
-    if (liveSource || draggingRef.current) return;
+    if (liveSource || isInputGuardActive()) return;
     applyVisualValue(value, true);
-  }, [applyVisualValue, liveSource, value]);
+  }, [applyVisualValue, isInputGuardActive, liveSource, value]);
 
   // Direct-DOM per-rAF live subscription (60/120/144Hz, zero React re-renders).
   useEffect(() => {
     if (!liveSource) return;
-    if (!draggingRef.current) {
+    if (!isInputGuardActive()) {
       applyVisualValue(liveSource.store.getFrame(liveSource.id), true);
     }
     if (!liveSource.active) return;
     return liveSource.store.subscribeFrame(liveSource.id, (nextVal) => {
-      if (!draggingRef.current) {
+      if (!isInputGuardActive()) {
         applyVisualValue(nextVal, true);
       }
     });
-  }, [applyVisualValue, liveSource]);
+  }, [applyVisualValue, isInputGuardActive, liveSource]);
 
   const handleDragStart = useCallback(() => {
     if (readOnly) return;
@@ -149,6 +160,7 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
       const next = computeSliderKeyboardStep(e.key, cur, min, max, step);
       if (next === null) return;
       e.preventDefault();
+      keyboardActiveRef.current = true;
       e.currentTarget.value = String(next);
       applyVisualValue(next, false);
       coalescerRef.current?.push(next);
@@ -157,12 +169,15 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
   );
 
   const handleRelease = useCallback(() => {
-    draggingRef.current = false;
     coalescerRef.current?.flush();
+    draggingRef.current = false;
+    keyboardActiveRef.current = false;
   }, []);
 
-  const handleKeyUp = useCallback(() => {
+  const handleKeyUp = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key && !isSliderKeyboardKey(e.key)) return;
     coalescerRef.current?.flush();
+    keyboardActiveRef.current = false;
   }, []);
 
   return (

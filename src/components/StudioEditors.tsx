@@ -26,6 +26,7 @@ import { StudioSlider } from './StudioSlider';
 import {
   computeSliderKeyboardStep,
   createSliderRafCoalescer,
+  isSliderKeyboardKey,
   type SliderRafCoalescer,
 } from './sliderCoalescer';
 import { observeLiveControl } from './liveControlVisibility';
@@ -73,6 +74,7 @@ const PartLayerRow: React.FC<{
     const opacityInputRef = useRef<HTMLInputElement | null>(null);
     const opacityTextRef = useRef<HTMLSpanElement | null>(null);
     const draggingOpacityRef = useRef(false);
+    const keyboardOpacityRef = useRef(false);
 
     const opacityCoalescerRef = useRef<SliderRafCoalescer<number> | null>(null);
     if (!opacityCoalescerRef.current) {
@@ -81,16 +83,25 @@ const PartLayerRow: React.FC<{
       });
     }
 
+    const isOpacityInputGuardActive = useCallback(
+      () =>
+        draggingOpacityRef.current ||
+        keyboardOpacityRef.current ||
+        Boolean(opacityCoalescerRef.current?.hasPending()),
+      []
+    );
+
     useEffect(() => {
       const coalescer = opacityCoalescerRef.current;
       return () => {
         draggingOpacityRef.current = false;
+        keyboardOpacityRef.current = false;
         coalescer?.cancel();
       };
     }, []);
 
     useLayoutEffect(() => {
-      if (draggingOpacityRef.current) return;
+      if (isOpacityInputGuardActive()) return;
       const pctLabel = `${Math.round(opacity * 100)}%`;
       if (opacityInputRef.current) {
         opacityInputRef.current.value = String(opacity);
@@ -99,7 +110,7 @@ const PartLayerRow: React.FC<{
       if (opacityTextRef.current) {
         opacityTextRef.current.textContent = pctLabel;
       }
-    }, [opacity, visible]);
+    }, [isOpacityInputGuardActive, opacity, visible]);
 
     const handleOpacityDragStart = useCallback(() => {
       draggingOpacityRef.current = true;
@@ -118,9 +129,10 @@ const PartLayerRow: React.FC<{
 
     const handleOpacityKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
       const cur = parseFloat(e.currentTarget.value);
-      const next = computeSliderKeyboardStep(e.key, cur, 0, 1, 0.01);
+      const next = computeSliderKeyboardStep(e.key, cur, 0, 1, 0.02);
       if (next === null) return;
       e.preventDefault();
+      keyboardOpacityRef.current = true;
       e.currentTarget.value = String(next);
       const pctLabel = `${Math.round(next * 100)}%`;
       if (opacityTextRef.current) {
@@ -131,12 +143,15 @@ const PartLayerRow: React.FC<{
     }, []);
 
     const handleOpacityRelease = useCallback(() => {
-      draggingOpacityRef.current = false;
       opacityCoalescerRef.current?.flush();
+      draggingOpacityRef.current = false;
+      keyboardOpacityRef.current = false;
     }, []);
 
-    const handleOpacityKeyUp = useCallback(() => {
+    const handleOpacityKeyUp = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key && !isSliderKeyboardKey(e.key)) return;
       opacityCoalescerRef.current?.flush();
+      keyboardOpacityRef.current = false;
     }, []);
 
     return (

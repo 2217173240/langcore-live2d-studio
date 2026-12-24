@@ -4,6 +4,8 @@ export type RafCancelFn = (id: number) => void;
 export interface SliderRafCoalescer<T> {
   /** Submit a new slider value; emits immediately on leading edge, then at most once per animation frame. */
   push(value: T): void;
+  /** True while a newer coalesced value is queued for the next animation frame (not yet emitted). */
+  hasPending(): boolean;
   /** Synchronously deliver any pending coalesced value (e.g. on pointerup/touchend/keyup/blur) and cancel the queued frame. */
   flush(): void;
   /** Cancel any queued frame without delivering pending values (e.g. on unmount). */
@@ -66,6 +68,10 @@ export function createSliderRafCoalescer<T>(
       hasPending = true;
     },
 
+    hasPending(): boolean {
+      return hasPending;
+    },
+
     flush(): void {
       if (rafId !== null) {
         cancelRaf(rafId);
@@ -122,6 +128,23 @@ export function formatSliderValue(
   return Math.abs(step) >= 0.5
     ? `${sign}${safeValue.toFixed(1)}${unit}`
     : `${sign}${safeValue.toFixed(2)}${unit}`;
+}
+
+/** True when the key is a discrete slider navigation key handled by `computeSliderKeyboardStep`. */
+export function isSliderKeyboardKey(key: string): boolean {
+  switch (key) {
+    case 'ArrowRight':
+    case 'ArrowUp':
+    case 'ArrowLeft':
+    case 'ArrowDown':
+    case 'PageUp':
+    case 'PageDown':
+    case 'Home':
+    case 'End':
+      return true;
+    default:
+      return false;
+  }
 }
 
 /** Computes the next discrete value for keyboard arrow/page/home/end navigation on a continuous `step="any"` range input. */
