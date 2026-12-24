@@ -1113,7 +1113,19 @@ test('resolvePartFile checks raw src before stripping query/hash and rejects dir
   }
 });
 
-test('auditRigDirectory rejects pre-strip unsafe paths and symlink escapes', () => {
+const DIR_SYMLINK_TYPE = process.platform === 'win32' ? 'junction' : 'dir';
+
+function trySymlinkFile(target, linkPath) {
+  try {
+    fs.symlinkSync(target, linkPath);
+    return true;
+  } catch (err) {
+    if (err?.code === 'EPERM' && process.platform === 'win32') return false;
+    throw err;
+  }
+}
+
+test('auditRigDirectory rejects pre-strip unsafe paths and symlink escapes', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-paths-hard-'));
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-paths-out-'));
   try {
@@ -1123,7 +1135,9 @@ test('auditRigDirectory rejects pre-strip unsafe paths and symlink escapes', () 
     const tinyBuf = PNG.sync.write(tiny);
     fs.writeFileSync(path.join(partsDir, 'safe.png'), tinyBuf);
     fs.writeFileSync(path.join(outside, 'secret.png'), tinyBuf);
-    fs.symlinkSync(path.join(outside, 'secret.png'), path.join(partsDir, 'escape.png'));
+    // Junctions need no privilege on Windows, so the escape check always runs through a directory link.
+    fs.symlinkSync(outside, path.join(partsDir, 'escape-dir'), DIR_SYMLINK_TYPE);
+    const fileLinkCreated = trySymlinkFile(path.join(outside, 'secret.png'), path.join(partsDir, 'escape.png'));
 
     const rig = {
       schema: 2,
@@ -1165,6 +1179,20 @@ test('auditRigDirectory rejects pre-strip unsafe paths and symlink escapes', () 
           visible: true,
           opacity: 1,
         },
+        {
+          id: 'bad_dir_link',
+          name: 'Bad Directory Link',
+          nameZh: 'Bad Directory Link',
+          group: 'head',
+          zIndex: 2,
+          pivot: [32, 32],
+          meshCols: 2,
+          meshRows: 2,
+          src: './parts/escape-dir/secret.png',
+          bounds: { x: 0, y: 0, w: 8, h: 8 },
+          visible: true,
+          opacity: 1,
+        },
       ],
     };
     fs.writeFileSync(path.join(dir, 'rig.json'), JSON.stringify(rig));
@@ -1173,7 +1201,14 @@ test('auditRigDirectory rejects pre-strip unsafe paths and symlink escapes', () 
     assert.equal(result.ok, false);
     const unsafeIds = result.errors.filter((e) => e.code === 'INVALID_PART_SRC').map((e) => e.partId);
     assert.ok(unsafeIds.includes('bad_query'), `expected bad_query INVALID_PART_SRC, got ${JSON.stringify(result.errors)}`);
-    assert.ok(unsafeIds.includes('bad_symlink'), `expected bad_symlink INVALID_PART_SRC, got ${JSON.stringify(result.errors)}`);
+    assert.ok(unsafeIds.includes('bad_dir_link'), `expected bad_dir_link INVALID_PART_SRC, got ${JSON.stringify(result.errors)}`);
+    await t.test(
+      'file symlink escape',
+      { skip: fileLinkCreated ? false : 'Creating file symlinks requires Developer Mode or administrator privileges on Windows' },
+      () => {
+        assert.ok(unsafeIds.includes('bad_symlink'), `expected bad_symlink INVALID_PART_SRC, got ${JSON.stringify(result.errors)}`);
+      }
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
