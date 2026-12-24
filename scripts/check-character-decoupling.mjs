@@ -168,16 +168,20 @@ export function checkSourceText({
     absFile,
     src,
     ts.ScriptTarget.Latest,
-    true,
+    // Parent links cost a second full AST walk, and no check below reads node.parent.
+    false,
     getScriptKind(absFile)
   );
-  const rawLines = src.split('\n');
+  let rawLines = null;
   const lineOf = (node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
-  const lineText = (line) => (rawLines[line - 1] ?? '').trim();
+  const lineText = (line) => {
+    rawLines ??= src.split('\n');
+    return (rawLines[line - 1] ?? '').trim();
+  };
 
   const packSet = new Set(packIds);
   const enginePackPathRegex =
-    packIds.length > 0
+    packIds.length > 0 && inEngine && checkPackLiterals
       ? new RegExp(
           `(?<![a-zA-Z0-9_-])characters\\/(?:${packIds
             .map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
@@ -206,7 +210,6 @@ export function checkSourceText({
   function checkLiteralToken(node, text, isWholeLiteral) {
     if (!checkPackLiterals || packIds.length === 0) return;
 
-    const line = lineOf(node);
     let flaggedGeneral = false;
 
     if (isWholeLiteral && packSet.has(text)) {
@@ -222,12 +225,17 @@ export function checkSourceText({
       }
     }
 
+    const flaggedEnginePath = enginePackPathRegex !== null && enginePackPathRegex.test(text);
+    if (!flaggedGeneral && !flaggedEnginePath) return;
+
+    // Resolve the line only for literals that are flagged; most are not.
+    const line = lineOf(node);
     if (flaggedGeneral && !reportedLiteralLines.has(line)) {
       reportedLiteralLines.add(line);
       violations.push(`${relPath}:${line}: ${lineText(line)}`);
     }
 
-    if (inEngine && enginePackPathRegex && enginePackPathRegex.test(text)) {
+    if (flaggedEnginePath) {
       violations.push(`${relPath}:${line}: character pack path in engine (${lineText(line)})`);
     }
   }
