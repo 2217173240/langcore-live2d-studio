@@ -502,6 +502,16 @@ function applyPassthrough(passthrough, rendererCtrlArmed = false) {
   setWindowIgnoreMouseEvents(next.passthrough, next.forward);
 }
 
+/**
+ * A new page starts out assuming the window is click-through and only reports changes. Match that when
+ * the old page goes away, or a window that was solid at that moment keeps blocking clicks on its
+ * transparent area until the cursor crosses the character again.
+ */
+function resetPassthroughForNewPage() {
+  lastCtrlUnlockArmed = false;
+  setWindowIgnoreMouseEvents(true, trayState.clickThroughLocked ? lockedForwardFallback : true);
+}
+
 function setClickThroughLocked(locked) {
   if (isQuitting) return;
   const next = Boolean(locked);
@@ -1159,6 +1169,7 @@ function createPetWindow() {
   win.webContents.on('did-start-loading', () => {
     mainFrameLoadFailed = false;
   });
+  win.webContents.on('did-navigate', resetPassthroughForNewPage);
   win.webContents.on('did-finish-load', () => {
     const currentUrl =
       typeof win?.webContents?.getURL === 'function' ? String(win.webContents.getURL() || '') : '';
@@ -1178,6 +1189,7 @@ function createPetWindow() {
   });
   win.webContents.on('render-process-gone', (_event, details) => {
     stopGestureLoop(false);
+    resetPassthroughForNewPage();
     const reason = details && details.reason ? details.reason : 'unknown';
     warnLog(`[pet-main] render-process-gone: ${reason}\n`);
     if (reason !== 'clean-exit') {
