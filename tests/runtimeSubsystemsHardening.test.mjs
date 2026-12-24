@@ -371,6 +371,110 @@ test('restoreAccessoriesFromObsSync revokes blob URL when cache clears mid-await
   }
 });
 
+test('restoreAccessoriesFromObsSync guards overlapping calls against use-after-revoke and duplicate blob leaks', async () => {
+  const origFetch = globalThis.fetch;
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  const created = [];
+  const revoked = [];
+  let blobSeq = 0;
+  let releaseA;
+
+  const makeItem = (key, src) => ({
+    key,
+    libraryId: null,
+    name: key,
+    anchor: 'head',
+    placement: { x: 0, y: 0, size: 1 },
+    src,
+    width: 32,
+    height: 32,
+  });
+  const dataA = 'data:image/png;base64,AAAA';
+  const dataB = 'data:image/png;base64,BBBB';
+  const itemA = makeItem('acc-a', dataA);
+  const itemB = makeItem('acc-b', dataB);
+
+  URL.createObjectURL = () => {
+    const u = `blob:obs-race-${++blobSeq}`;
+    created.push(u);
+    return u;
+  };
+  URL.revokeObjectURL = (url) => revoked.push(url);
+
+  try {
+    // Case 1: Call 1 ([A], slow) overlaps Call 2 ([B], fast).
+    // Late completion of Call 1 must neither revoke B's live blob URL nor leak A's blob URL.
+    let fetchCount = 0;
+    globalThis.fetch = (url) => {
+      fetchCount += 1;
+      if (url === dataA && fetchCount === 1) {
+        return new Promise((resolve) => {
+          releaseA = () =>
+            resolve({
+              blob: async () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
+            });
+        });
+      }
+      return Promise.resolve({
+        blob: async () => new Blob([new Uint8Array([4, 5, 6])], { type: 'image/png' }),
+      });
+    };
+
+    const p1 = restoreAccessoriesFromObsSync([itemA]);
+    const res2 = await restoreAccessoriesFromObsSync([itemB]);
+    assert.equal(res2.length, 1);
+    const blobB = res2[0].src;
+    assert.equal(revoked.length, 0);
+
+    // Release slow Call 1 after Call 2 has already committed.
+    releaseA();
+    const res1 = await p1;
+    assert.deepEqual(res1, []);
+    assert.equal(revoked.includes(blobB), false, 'stale call must not revoke newer active blob URL');
+
+    // A subsequent call for [B] must reuse the still-live blobB without re-fetching.
+    const fetchesBeforeReuse = fetchCount;
+    const res2Again = await restoreAccessoriesFromObsSync([itemB]);
+    assert.equal(res2Again[0].src, blobB);
+    assert.equal(fetchCount, fetchesBeforeReuse);
+
+    // Case 2: Two overlapping calls for the SAME uncached data URL must not leak a duplicate blob URL.
+    clearObsReceivedAccessoryCache();
+    created.length = 0;
+    revoked.length = 0;
+    const resolvers = [];
+    globalThis.fetch = () =>
+      new Promise((resolve) => {
+        resolvers.push(() =>
+          resolve({
+            blob: async () => new Blob([new Uint8Array([7, 8, 9])], { type: 'image/png' }),
+          })
+        );
+      });
+
+    const dup1 = restoreAccessoriesFromObsSync([itemA]);
+    const dup2 = restoreAccessoriesFromObsSync([itemA]);
+    assert.equal(resolvers.length, 2);
+    // Resolve Call 2 first, then stale Call 1.
+    resolvers[1]();
+    const dup2Res = await dup2;
+    assert.equal(dup2Res.length, 1);
+    const liveDup = dup2Res[0].src;
+    resolvers[0]();
+    const dup1Res = await dup1;
+    assert.deepEqual(dup1Res, []);
+    assert.equal(revoked.includes(liveDup), false);
+    const liveUrls = created.filter((u) => !revoked.includes(u));
+    assert.deepEqual(liveUrls, [liveDup], 'exactly one blob URL must remain live');
+  } finally {
+    globalThis.fetch = origFetch;
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+    clearObsReceivedAccessoryCache();
+  }
+});
+
 test('AgentDriver emits interrupted for startingClipReq awaiting visemes', () => {
   const sockets = [];
   const { engine, restore } = createAgentDriver(sockets);

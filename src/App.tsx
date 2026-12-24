@@ -1779,6 +1779,9 @@ export function App() {
       if (controller.signal.aborted) return;
       if (expiredKeys.length > 0) {
         const dropped = new Set(expiredKeys);
+        if (isObsMode) {
+          obsLastAppliedKeysRef.current.accessories = null;
+        }
         setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
         showToast(accessoryCopyRef.current.expired);
         return;
@@ -1832,11 +1835,15 @@ export function App() {
     if (base && rendererRef.current) applyAccessoryGeometry(rendererRef.current, base, wornAccessories);
 
     // Local try-on drafts are blob URLs: free each one as soon as nothing wears it any more.
-    const live = new Set(wornAccessories.map((w) => w.src).filter((src) => src.startsWith('blob:')));
-    for (const url of wornBlobUrlsRef.current) {
-      if (!live.has(url)) URL.revokeObjectURL(url);
+    // In OBS mode, `obsBridgeClient` owns restored blob URLs; revoking them here would poison
+    // `receivedDataUrlToBlobCache` across offline storage fallbacks and reconnects.
+    if (!isObsMode) {
+      const live = new Set(wornAccessories.map((w) => w.src).filter((src) => src.startsWith('blob:')));
+      for (const url of wornBlobUrlsRef.current) {
+        if (!live.has(url)) URL.revokeObjectURL(url);
+      }
+      wornBlobUrlsRef.current = live;
     }
-    wornBlobUrlsRef.current = live;
 
     if (!isObsMode) {
       try {
@@ -2060,7 +2067,11 @@ export function App() {
     if (!isObsMode) return;
     const onStorage = (e: StorageEvent) => {
       if (obsStudioConnectedRef.current) return;
-      if (e.key === WORN_STORAGE_KEY) setWornAccessories(parseWorn(e.newValue));
+      if (e.key === WORN_STORAGE_KEY) {
+        obsLastAppliedKeysRef.current.accessories = null;
+        clearObsReceivedAccessoryCache();
+        setWornAccessories(parseWorn(e.newValue));
+      }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);

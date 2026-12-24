@@ -296,6 +296,7 @@ export async function prepareAccessoriesForObsSync(
 const DATA_IMAGE_URL_PREFIX = /^data:image\/(png|webp|jpeg|gif);base64,/i;
 const receivedDataUrlToBlobCache = new Map<string, string>();
 let receivedCacheEpoch = 0;
+let receivedRestoreSeq = 0;
 
 /**
  * Restores synced `data:image/...` accessories on the OBS side into stable local `blob:` URLs
@@ -306,8 +307,18 @@ export async function restoreAccessoriesFromObsSync(
   accessories: readonly WornAccessory[]
 ): Promise<WornAccessory[]> {
   const epoch = receivedCacheEpoch;
+  const seq = ++receivedRestoreSeq;
   const activeDataUrls = new Set<string>();
+  const pendingNew = new Map<string, string>();
   const resolved: WornAccessory[] = [];
+
+  const isStale = () => epoch !== receivedCacheEpoch || seq !== receivedRestoreSeq;
+  const revokePendingNew = () => {
+    for (const url of pendingNew.values()) {
+      URL.revokeObjectURL(url);
+    }
+    pendingNew.clear();
+  };
 
   for (const item of accessories) {
     if (!DATA_IMAGE_URL_PREFIX.test(item.src)) {
@@ -315,20 +326,22 @@ export async function restoreAccessoriesFromObsSync(
       continue;
     }
     activeDataUrls.add(item.src);
-    let blobUrl = receivedDataUrlToBlobCache.get(item.src);
+    let blobUrl = receivedDataUrlToBlobCache.get(item.src) ?? pendingNew.get(item.src);
     if (!blobUrl) {
       try {
         const res = await fetch(item.src);
         const blob = await res.blob();
-        if (epoch !== receivedCacheEpoch) {
+        if (isStale()) {
+          revokePendingNew();
           return [];
         }
         blobUrl = URL.createObjectURL(blob);
-        if (epoch !== receivedCacheEpoch) {
+        if (isStale()) {
           URL.revokeObjectURL(blobUrl);
+          revokePendingNew();
           return [];
         }
-        receivedDataUrlToBlobCache.set(item.src, blobUrl);
+        pendingNew.set(item.src, blobUrl);
       } catch {
         continue;
       }
@@ -336,9 +349,25 @@ export async function restoreAccessoriesFromObsSync(
     resolved.push({ ...item, src: blobUrl });
   }
 
-  if (epoch !== receivedCacheEpoch) {
+  if (isStale()) {
+    revokePendingNew();
     return [];
   }
+
+  for (const [dataUrl, blobUrl] of pendingNew.entries()) {
+    const existing = receivedDataUrlToBlobCache.get(dataUrl);
+    if (existing && existing !== blobUrl) {
+      URL.revokeObjectURL(blobUrl);
+      for (let i = 0; i < resolved.length; i++) {
+        if (resolved[i].src === blobUrl) {
+          resolved[i] = { ...resolved[i], src: existing };
+        }
+      }
+    } else {
+      receivedDataUrlToBlobCache.set(dataUrl, blobUrl);
+    }
+  }
+  pendingNew.clear();
 
   for (const [dataUrl, blobUrl] of receivedDataUrlToBlobCache.entries()) {
     if (!activeDataUrls.has(dataUrl)) {
@@ -353,6 +382,7 @@ export async function restoreAccessoriesFromObsSync(
 /** Revokes all OBS-side restored accessory blob URLs (call on OBS unmount). */
 export function clearObsReceivedAccessoryCache(): void {
   receivedCacheEpoch += 1;
+  receivedRestoreSeq += 1;
   for (const blobUrl of receivedDataUrlToBlobCache.values()) {
     URL.revokeObjectURL(blobUrl);
   }
