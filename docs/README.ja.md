@@ -336,6 +336,10 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 
 </details>
 
+## 謝辞
+
+本プロジェクトのメンテナーである [@2217173240](https://github.com/2217173240) が、OpenAI の [Codex for Open Source](https://openai.com/form/codex-for-oss/) プログラムに選出されました。オープンソースのメンテナンス活動に対する OpenAI のご支援に感謝いたします。
+
 ## 関連リンク
 
 

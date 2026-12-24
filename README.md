@@ -392,6 +392,10 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
 - **Windows 路径跨平台修复 & 小太阳 2K 精模**：[@Molinzzj](https://github.com/Molinzzj) (#62)
 - **韩语贡献指南**：[@HankGrimm](https://github.com/HankGrimm) (#76)
 
+### 致谢
+
+本项目维护者 [@2217173240](https://github.com/2217173240) 入选了 OpenAI 的 [Codex for Open Source](https://openai.com/form/codex-for-oss/) 计划。感谢 OpenAI 对开源维护工作的支持。
+
 ## 如何贡献
 
 **先 Issue，后 PR。** 没有 `Fixes #编号` 的 Pull Request 会被 CI 拒绝。详见 [CONTRIBUTING.md](./.github/CONTRIBUTING.md)。
