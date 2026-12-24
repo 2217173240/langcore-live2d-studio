@@ -1372,7 +1372,9 @@ export function App() {
         }
       }
 
-      const sock = new PetBridgeSocket(
+      // The constructor reports a synchronous WebSocket failure before it returns.
+      let sock: PetBridgeSocket | null = null;
+      sock = new PetBridgeSocket(
         'studio',
         (msg: PetBridgeMessage) => {
           if (cancelled || petSocketRef.current !== sock) return;

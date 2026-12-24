@@ -923,3 +923,10 @@ test('Pet reconnect: snapshots queued while offline never overwrite the fresh on
     'only the fresh snapshot is sent and queued commands survive'
   );
 });
+
+test('App.tsx: a synchronous WebSocket failure can reach the Pet connection callback', () => {
+  const appSrc = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  // `const sock = new PetBridgeSocket(...)` is still uninitialized when the constructor calls back.
+  assert.match(appSrc, /let sock: PetBridgeSocket \| null = null;\s*sock = new PetBridgeSocket\(/);
+  assert.doesNotMatch(appSrc, /const sock = new PetBridgeSocket\(/);
+});
