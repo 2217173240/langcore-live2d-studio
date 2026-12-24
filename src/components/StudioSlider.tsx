@@ -1,5 +1,20 @@
-import React from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useI18n } from '../i18n/translations';
+import type { LiveParamStore } from '../engine/liveParamStore';
+import type { ParamId } from '../types/live2d';
+import {
+  computeSliderFillBounds,
+  computeSliderKeyboardStep,
+  createSliderRafCoalescer,
+  formatSliderValue,
+  type SliderRafCoalescer,
+} from './sliderCoalescer';
+
+export interface StudioSliderLiveSource {
+  store: LiveParamStore;
+  id: ParamId;
+  active: boolean;
+}
 
 interface StudioSliderProps {
   ref?: React.Ref<HTMLDivElement>;
@@ -13,6 +28,7 @@ interface StudioSliderProps {
   defaultValue?: number;
   unit?: string;
   readOnly?: boolean;
+  liveSource?: StudioSliderLiveSource;
   onChange?: (val: number) => void;
 }
 
@@ -28,17 +44,126 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
   defaultValue,
   unit = '',
   readOnly = false,
+  liveSource,
   onChange,
 }) => {
   const { t } = useI18n();
-  const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
-  const hasZeroCenter = min < 0 && max > 0;
-  const zeroPct = hasZeroCenter ? ((0 - min) / (max - min)) * 100 : 0;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
-  const formatted =
-    Math.abs(step) >= 0.5
-      ? `${value >= 0 && hasZeroCenter ? '+' : ''}${value.toFixed(1)}${unit}`
-      : `${value >= 0 && hasZeroCenter ? '+' : ''}${value.toFixed(2)}${unit}`;
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const fillRef = useRef<HTMLDivElement | null>(null);
+  const valueTextRef = useRef<HTMLSpanElement | null>(null);
+  const draggingRef = useRef(false);
+
+  const coalescerRef = useRef<SliderRafCoalescer<number> | null>(null);
+  if (!coalescerRef.current) {
+    coalescerRef.current = createSliderRafCoalescer<number>((next) => {
+      onChangeRef.current?.(next);
+    });
+  }
+
+  useEffect(() => {
+    const coalescer = coalescerRef.current;
+    return () => {
+      draggingRef.current = false;
+      coalescer?.cancel();
+    };
+  }, []);
+
+  const rangeSpan = max - min || 1;
+  const hasZeroCenter = min < 0 && max > 0;
+  const zeroPct = hasZeroCenter ? ((0 - min) / rangeSpan) * 100 : 0;
+
+  const initialValue = liveSource ? liveSource.store.getFrame(liveSource.id) : value;
+  const pct = Math.max(0, Math.min(100, ((initialValue - min) / rangeSpan) * 100));
+  const { leftPct, widthPct } = computeSliderFillBounds(pct, hasZeroCenter, zeroPct);
+  const formatted = formatSliderValue(initialValue, step, hasZeroCenter, unit);
+  const lastFormattedRef = useRef(formatted);
+
+  const applyVisualValue = useCallback(
+    (nextVal: number, syncInputElement: boolean) => {
+      const safe = Number.isFinite(nextVal) ? nextVal : min;
+      const nextPct = Math.max(0, Math.min(100, ((safe - min) / rangeSpan) * 100));
+      const bounds = computeSliderFillBounds(nextPct, hasZeroCenter, zeroPct);
+      if (fillRef.current) {
+        fillRef.current.style.left = `${bounds.leftPct}%`;
+        fillRef.current.style.width = `${bounds.widthPct}%`;
+      }
+      const nextFormatted = formatSliderValue(safe, step, hasZeroCenter, unit);
+      if (nextFormatted !== lastFormattedRef.current) {
+        lastFormattedRef.current = nextFormatted;
+        if (valueTextRef.current) {
+          valueTextRef.current.textContent = nextFormatted;
+        }
+        if (inputRef.current) {
+          inputRef.current.setAttribute('aria-valuetext', nextFormatted);
+        }
+      }
+      if (syncInputElement && inputRef.current && !draggingRef.current) {
+        inputRef.current.value = String(safe);
+      }
+    },
+    [hasZeroCenter, min, rangeSpan, step, unit, zeroPct]
+  );
+
+  // Sync controlled prop updates (reset / undo / external state) when not actively dragging.
+  useLayoutEffect(() => {
+    if (liveSource || draggingRef.current) return;
+    applyVisualValue(value, true);
+  }, [applyVisualValue, liveSource, value]);
+
+  // Direct-DOM per-rAF live subscription (60/120/144Hz, zero React re-renders).
+  useEffect(() => {
+    if (!liveSource) return;
+    if (!draggingRef.current) {
+      applyVisualValue(liveSource.store.getFrame(liveSource.id), true);
+    }
+    if (!liveSource.active) return;
+    return liveSource.store.subscribeFrame(liveSource.id, (nextVal) => {
+      if (!draggingRef.current) {
+        applyVisualValue(nextVal, true);
+      }
+    });
+  }, [applyVisualValue, liveSource]);
+
+  const handleDragStart = useCallback(() => {
+    if (readOnly) return;
+    draggingRef.current = true;
+  }, [readOnly]);
+
+  const handleInput = useCallback(
+    (e: React.FormEvent<HTMLInputElement>) => {
+      const next = parseFloat(e.currentTarget.value);
+      if (!Number.isFinite(next)) return;
+      applyVisualValue(next, false);
+      coalescerRef.current?.push(next);
+    },
+    [applyVisualValue]
+  );
+
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (readOnly) return;
+      const cur = parseFloat(e.currentTarget.value);
+      const next = computeSliderKeyboardStep(e.key, cur, min, max, step);
+      if (next === null) return;
+      e.preventDefault();
+      e.currentTarget.value = String(next);
+      applyVisualValue(next, false);
+      coalescerRef.current?.push(next);
+    },
+    [applyVisualValue, max, min, readOnly, step]
+  );
+
+  const handleRelease = useCallback(() => {
+    draggingRef.current = false;
+    coalescerRef.current?.flush();
+  }, []);
+
+  const handleKeyUp = useCallback(() => {
+    coalescerRef.current?.flush();
+  }, []);
 
   return (
     <div ref={ref} data-parameter={parameterId} tabIndex={parameterId && readOnly ? -1 : undefined} className="group py-1.5" data-tooltip={readOnly ? t.sliderPhysicsTip : undefined}>
@@ -54,6 +179,7 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
           )}
         </div>
         <span
+          ref={valueTextRef}
           className="font-mono-num text-[11px] font-medium px-1.5 py-0.5 rounded-md shrink-0"
           style={{
             background: 'var(--md-sys-color-surface-container-high)',
@@ -72,30 +198,18 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
           className="pointer-events-none absolute left-0 right-0 h-[6px] rounded-full overflow-hidden"
           style={{ background: 'var(--md-sys-color-surface-container-highest)' }}
         >
-          {hasZeroCenter ? (
-            <div
-              className="absolute top-0 bottom-0 rounded-full"
-              style={{
-                left: `${Math.min(zeroPct, pct)}%`,
-                width: `${Math.abs(pct - zeroPct)}%`,
-                background: readOnly
-                  ? 'var(--md-sys-color-secondary)'
-                  : 'var(--md-sys-color-primary)',
-                opacity: readOnly ? 0.8 : 1,
-              }}
-            />
-          ) : (
-            <div
-              className="absolute top-0 bottom-0 left-0 rounded-full"
-              style={{
-                width: `${pct}%`,
-                background: readOnly
-                  ? 'var(--md-sys-color-secondary)'
-                  : 'var(--md-sys-color-primary)',
-                opacity: readOnly ? 0.8 : 1,
-              }}
-            />
-          )}
+          <div
+            ref={fillRef}
+            className="absolute top-0 bottom-0 rounded-full"
+            style={{
+              left: `${leftPct}%`,
+              width: `${widthPct}%`,
+              background: readOnly
+                ? 'var(--md-sys-color-secondary)'
+                : 'var(--md-sys-color-primary)',
+              opacity: readOnly ? 0.8 : 1,
+            }}
+          />
         </div>
 
         {/* Apple HIG center zero-detent tick */}
@@ -111,16 +225,26 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
         )}
 
         <input
+          ref={inputRef}
           type="range"
           aria-label={label}
           aria-valuetext={formatted}
           className="studio-slider studio-slider--overlay relative z-10"
           min={min}
           max={max}
-          step={step}
-          value={value}
+          step="any"
+          defaultValue={initialValue}
           disabled={readOnly}
-          onChange={(e) => onChange?.(parseFloat(e.target.value))}
+          onPointerDown={handleDragStart}
+          onTouchStart={handleDragStart}
+          onInput={handleInput}
+          onKeyDown={handleKeyDown}
+          onPointerUp={handleRelease}
+          onPointerCancel={handleRelease}
+          onTouchEnd={handleRelease}
+          onTouchCancel={handleRelease}
+          onKeyUp={handleKeyUp}
+          onBlur={handleRelease}
           style={{
             opacity: readOnly ? 0.55 : 1,
             cursor: readOnly ? 'default' : 'pointer',
