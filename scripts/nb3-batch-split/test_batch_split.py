@@ -1,6 +1,7 @@
 """Unit tests for scripts/nb3-batch-split/batch_split.py (Issue #221)."""
 
 import base64
+import importlib.util
 import inspect
 import io
 import json
@@ -167,6 +168,66 @@ class CollectAndCliTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("--workers", proc.stdout)
+
+    @staticmethod
+    def _load_without_opencv():
+        spec = importlib.util.spec_from_file_location("batch_split_without_cv2", SCRIPT_DIR / "batch_split.py")
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, {"cv2": None}):
+            spec.loader.exec_module(module)
+        return module
+
+    def test_missing_opencv_keeps_empty_match_success_and_path_errors(self):
+        module = self._load_without_opencv()
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "empty").mkdir()
+            hero = root / "hero.png"
+            hero.write_bytes(b"fake")
+            out = root / "out"
+            for argv in ([str(root / "empty"), str(out)], [str(hero), str(out), "--only", "other"]):
+                with self.subTest(argv=argv), mock.patch("sys.stdout", new_callable=io.StringIO) as stdout:
+                    module.main(argv)
+                    self.assertIn("0 images matched", stdout.getvalue())
+            for argv, message in (
+                ([str(root / "absent"), str(out)], "Input path not found"),
+                ([str(hero), str(hero)], "Output path exists and is not a directory"),
+                ([str(hero), str(out), "--part", "mouth", "--layer", str(root / "absent.png")], "Layer file not found"),
+            ):
+                with self.subTest(argv=argv), self.assertRaises(SystemExit) as ctx:
+                    module.main(argv)
+                self.assertIn(message, str(ctx.exception.code))
+            self.assertFalse(out.exists())
+
+    @unittest.skipUnless(HAS_IMAGING, "OpenCV, Pillow and NumPy are required to isolate the missing-OpenCV case")
+    def test_missing_opencv_stops_before_any_api_call(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            batch_split.Image.new("RGB", (30, 40), "white").save(root / "hero.png")
+            layers = [_png_b64()] + [_fg_png_b64()] * 5
+            response = FakeResponse({"outputs": [{"type": "image", "data": data} for data in layers]})
+            with mock.patch.dict(sys.modules, {"cv2": None}), \
+                 mock.patch.dict("os.environ", {"GEMINI_API_KEY": "fake-key"}), \
+                 mock.patch.object(batch_split.urllib.request, "urlopen", return_value=response) as urlopen, \
+                 mock.patch("sys.stdout", new_callable=io.StringIO), \
+                 mock.patch("sys.stderr", new_callable=io.StringIO):
+                module = self._load_without_opencv()
+                with self.assertRaises(SystemExit) as ctx:
+                    module.main([str(root / "hero.png"), str(root / "out")])
+            urlopen.assert_not_called()
+            self.assertRegex(str(ctx.exception.code), r"Missing dependency: .*cv2.*uv sync")
+            self.assertFalse((root / "out").exists())
+
+    def test_rear_hair_cli_does_not_report_missing_opencv_as_repair(self):
+        code = (
+            "import runpy, sys; sys.modules['cv2'] = None; "
+            "sys.argv = ['check_rear_hair.py', 'back.png', 'face.png', 'out']; "
+            f"runpy.run_path({str(SCRIPT_DIR / 'check_rear_hair.py')!r}, run_name='__main__')"
+        )
+        proc = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertIn("uv sync", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
 
     def test_pass_label_extracts_tag_from_sha256_dir_and_preserves_direct_tag(self):
         sha = "a" * 64

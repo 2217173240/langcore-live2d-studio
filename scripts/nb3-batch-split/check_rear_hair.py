@@ -1,10 +1,18 @@
 import argparse
 import json
+import sys
 from pathlib import Path
 
-import cv2
-import numpy as np
-from PIL import Image, ImageDraw
+try:
+    import cv2
+    import numpy as np
+    from PIL import Image, ImageDraw
+except ImportError as exc:
+    if __name__ != '__main__':
+        raise
+    # Exit 1 means "rear hair needs repair", so a check that could not run must not share it.
+    print(f"Missing dependency: {exc}. Run 'uv sync' (or invoke via 'uv run') first.", file=sys.stderr)
+    raise SystemExit(2)
 
 
 def inspect_rear_hair(back, face, out, insert=None):
