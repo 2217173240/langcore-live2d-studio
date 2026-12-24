@@ -30,18 +30,6 @@ export const PLACEMENT_RANGE = {
   defaultSize: 1.6,
 } as const;
 
-export interface AccessoryItem {
-  id: string;
-  name: string;
-  anchor: AccessoryAnchor;
-  placement: AccessoryPlacement;
-  width: number;
-  height: number;
-  bytes: number;
-  createdAt: number;
-  likes: number;
-}
-
 /** Control, zero-width, bidi-override and markup characters that must never reach a public name. */
 function isUnsafeNameChar(ch: string): boolean {
   const code = ch.codePointAt(0) ?? 0;
