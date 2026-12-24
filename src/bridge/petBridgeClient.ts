@@ -253,6 +253,11 @@ export class PetBridgeSocket {
     }
   }
 
+  /** Drops queued state snapshots so a fresh one is not overwritten; queued commands are kept. */
+  public clearPendingState(): void {
+    this.pendingQueue = this.pendingQueue.filter((msg) => msg.type !== 'state:sync');
+  }
+
   public send(msg: PetBridgeMessage): void {
     if (this.disposed) return;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {

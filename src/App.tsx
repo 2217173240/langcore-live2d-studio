@@ -1428,6 +1428,8 @@ export function App() {
           if (cancelled || petSocketRef.current !== sock) return;
           if (connected) {
             if (petOpenRef.current) {
+              // The socket flushes its queue after this callback, so older snapshots would win.
+              petSocketRef.current?.clearPendingState();
               petStateSyncThrottleRef.current.immediate();
             }
           } else {

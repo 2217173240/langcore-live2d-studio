@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
 import {
   BRIDGE_SYNC_THROTTLE_MS,
   classifyBridgeSyncChange,
@@ -386,7 +388,7 @@ test('App.tsx wires discrete/continuous dispatchBridgeSync including locale and 
   assert.match(app, /obsStateSyncSeqRef\.current \+= 1;/);
   // Pet & OBS socket replacement / reconnect lifecycle wiring
   assert.match(app, /if \(cancelled \|\| petSocketRef\.current !== sock\) return;/);
-  assert.match(app, /if \(petOpenRef\.current\) \{\s*petStateSyncThrottleRef\.current\.immediate\(\);/);
+  assert.match(app, /if \(petOpenRef\.current\) \{[^}]*petSocketRef\.current\?\.clearPendingState\(\);\s*petStateSyncThrottleRef\.current\.immediate\(\);/);
   assert.match(app, /if \(cancelled \|\| obsSocketRef\.current !== sock\) return;/);
   assert.match(app, /obsStateSyncThrottleRef\.current\.immediate\(\);/);
   assert.match(app, /obsStateSyncThrottleRef\.current\.cancel\(\);/);
@@ -856,4 +858,68 @@ test('OBS bridge Studio socket replacement and reconnect mid-33ms trailing send 
 
   throttle.cancel();
   core.dispose();
+});
+
+test('Pet reconnect: snapshots queued while offline never overwrite the fresh one', async (t) => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    configFile: false,
+    server: { middlewareMode: true, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  });
+  const prev = { WebSocket: globalThis.WebSocket, window: globalThis.window };
+  t.after(async () => {
+    globalThis.WebSocket = prev.WebSocket;
+    globalThis.window = prev.window;
+    await vite.close();
+  });
+  let ws = null;
+  globalThis.window = { location: { protocol: 'http:', host: '127.0.0.1:5179' } };
+  globalThis.WebSocket = class extends MockWs {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    constructor() {
+      super();
+      this.readyState = 0;
+      ws = this;
+    }
+    addEventListener(type, cb) {
+      this.on(type, cb);
+    }
+  };
+
+  const { PetBridgeSocket } = await vite.ssrLoadModule('/src/bridge/petBridgeClient.ts');
+  const timer = createManualTimerHarness();
+  let value = 0;
+  let sock = null;
+  const throttle = createBridgeSyncThrottle(
+    () => sock.send({ type: 'state:sync', state: { physicsConfig: { hairStiffness: value } } }),
+    BRIDGE_SYNC_THROTTLE_MS,
+    timer.schedule,
+    timer.cancel,
+    timer.now
+  );
+  // Same order as the Studio connection callback in App.tsx.
+  sock = new PetBridgeSocket('studio', () => {}, (connected) => {
+    if (!connected) return;
+    sock.clearPendingState();
+    throttle.immediate();
+  });
+  t.after(() => sock.dispose());
+
+  value = 0.1;
+  throttle.trigger();
+  sock.send({ type: 'tracking:command', action: 'stop-webcam' });
+  timer.advance(10);
+  value = 0.9;
+  throttle.trigger();
+  ws.readyState = 1;
+  ws.emit('open');
+  timer.advance(100);
+
+  assert.deepEqual(
+    ws.sent.map((msg) => (msg.type === 'state:sync' ? msg.state.physicsConfig.hairStiffness : msg.action)),
+    [0.9, 'stop-webcam'],
+    'only the fresh snapshot is sent and queued commands survive'
+  );
 });
