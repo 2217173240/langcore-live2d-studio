@@ -207,8 +207,8 @@ html.safari-bleed #root {
 /* Apple HIG Frosted Glass Panel */
 .hig-material {
   background: var(--hig-glass-bg);
-  backdrop-filter: var(--hig-glass-blur);
   -webkit-backdrop-filter: var(--hig-glass-blur);
+  backdrop-filter: var(--hig-glass-blur);
   border: 1px solid var(--hig-glass-border);
   box-shadow: var(--hig-shadow-md);
   isolation: isolate;
@@ -216,8 +216,8 @@ html.safari-bleed #root {
 
 .hig-material-elevated {
   background: var(--hig-glass-elevated);
-  backdrop-filter: var(--hig-glass-elevated-blur);
   -webkit-backdrop-filter: var(--hig-glass-elevated-blur);
+  backdrop-filter: var(--hig-glass-elevated-blur);
   border: 1px solid var(--hig-glass-border);
   box-shadow: var(--hig-shadow-lg);
   isolation: isolate;
@@ -226,29 +226,29 @@ html.safari-bleed #root {
 /* Dense docked control panels over the live WebGL2 stage (lighter blur at rest, zero readback while dragging sliders) */
 .hig-material-panel {
   background: var(--hig-panel-bg);
-  backdrop-filter: var(--hig-panel-blur);
   -webkit-backdrop-filter: var(--hig-panel-blur);
+  backdrop-filter: var(--hig-panel-blur);
   isolation: isolate;
 }
 
 .hig-material-panel:has(input[type="range"]:active) {
   background: var(--hig-glass-solid-bg);
-  backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 @media (prefers-reduced-transparency: reduce) {
   .hig-material,
   .hig-material-panel {
     background: var(--hig-glass-solid-bg);
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   .hig-material-elevated {
     background: var(--hig-glass-solid-elevated);
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 
