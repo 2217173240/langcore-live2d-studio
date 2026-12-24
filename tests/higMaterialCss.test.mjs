@@ -5,25 +5,44 @@ import test from 'node:test';
 const readRepoFile = (relPath) =>
   readFileSync(new URL(`../${relPath}`, import.meta.url), 'utf8');
 
-function extractBlurPx(cssText, varName) {
-  const re = new RegExp(`${varName}\\s*:\\s*blur\\((\\d+(?:\\.\\d+)?)px\\)`);
+function extractRuleBlock(cssText, selector) {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`${escaped}\\s*\\{([\\s\\S]*?)\\n\\}`);
   const match = cssText.match(re);
-  return match ? Number(match[1]) : null;
+  assert.ok(match, `Expected CSS rule block for ${selector}`);
+  return match[1];
 }
 
-test('src/index.css caps frosted-glass blur radii and provides light/dark solid fallback tokens', () => {
+function extractRuleBlurPx(block, selector) {
+  assert.doesNotMatch(
+    block,
+    /(?:-webkit-)?backdrop-filter\s*:\s*[^;]*var\(/,
+    `${selector} must use literal blur() rather than var() because WebKit drops var() in -webkit-backdrop-filter`
+  );
+  const stdMatch = block.match(/(?:^|[\r\n]\s*)backdrop-filter\s*:\s*blur\((\d+(?:\.\d+)?)px\)/);
+  const webkitMatch = block.match(/-webkit-backdrop-filter\s*:\s*blur\((\d+(?:\.\d+)?)px\)/);
+  assert.ok(stdMatch, `Expected literal backdrop-filter blur() in ${selector}`);
+  assert.ok(webkitMatch, `Expected literal -webkit-backdrop-filter blur() in ${selector}`);
+  assert.equal(stdMatch[1], webkitMatch[1], `Mismatched blur radii in ${selector}`);
+  return Number(stdMatch[1]);
+}
+
+test('src/index.css caps literal frosted-glass blur radii (WebKit-safe) and provides light/dark solid fallback tokens', () => {
   const css = readRepoFile('src/index.css');
 
-  const baseBlur = extractBlurPx(css, '--hig-glass-blur');
-  const elevatedBlur = extractBlurPx(css, '--hig-glass-elevated-blur');
-  const panelBlur = extractBlurPx(css, '--hig-panel-blur');
-
-  assert.ok(baseBlur !== null && baseBlur <= 12, `Expected --hig-glass-blur <= 12px, got ${baseBlur}`);
-  assert.ok(
-    elevatedBlur !== null && elevatedBlur <= 16,
-    `Expected --hig-glass-elevated-blur <= 16px, got ${elevatedBlur}`
+  const baseBlur = extractRuleBlurPx(extractRuleBlock(css, '.hig-material'), '.hig-material');
+  const elevatedBlur = extractRuleBlurPx(
+    extractRuleBlock(css, '.hig-material-elevated'),
+    '.hig-material-elevated'
   );
-  assert.ok(panelBlur !== null && panelBlur <= 8, `Expected --hig-panel-blur <= 8px, got ${panelBlur}`);
+  const panelBlur = extractRuleBlurPx(
+    extractRuleBlock(css, '.hig-material-panel'),
+    '.hig-material-panel'
+  );
+
+  assert.ok(baseBlur <= 12, `Expected .hig-material blur <= 12px, got ${baseBlur}`);
+  assert.ok(elevatedBlur <= 16, `Expected .hig-material-elevated blur <= 16px, got ${elevatedBlur}`);
+  assert.ok(panelBlur <= 8, `Expected .hig-material-panel blur <= 8px, got ${panelBlur}`);
 
   // Ensure both light and dark themes define solid fallback and panel background tokens
   const lightBlockMatch = css.match(/:root,\s*\[data-theme="light"\]\s*\{([\s\S]*?)\n\}/);

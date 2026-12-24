@@ -50,9 +50,6 @@
   --hig-panel-bg: rgba(248, 250, 254, 0.92);
   --hig-glass-solid-bg: rgba(248, 250, 254, 0.96);
   --hig-glass-solid-elevated: rgba(252, 253, 255, 0.98);
-  --hig-glass-blur: blur(12px) saturate(140%);
-  --hig-glass-elevated-blur: blur(16px) saturate(150%);
-  --hig-panel-blur: blur(8px) saturate(125%);
   --hig-glass-border: rgba(255, 255, 255, 0.65);
   --hig-separator: rgba(20, 27, 41, 0.08);
   --hig-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
@@ -204,11 +201,11 @@ html.safari-bleed #root {
   font-variant-numeric: tabular-nums;
 }
 
-/* Apple HIG Frosted Glass Panel */
+/* Apple HIG Frosted Glass Panel (literal blur values: WebKit drops var() in -webkit-backdrop-filter) */
 .hig-material {
   background: var(--hig-glass-bg);
-  backdrop-filter: var(--hig-glass-blur);
-  -webkit-backdrop-filter: var(--hig-glass-blur);
+  backdrop-filter: blur(12px) saturate(140%);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
   border: 1px solid var(--hig-glass-border);
   box-shadow: var(--hig-shadow-md);
   isolation: isolate;
@@ -216,8 +213,8 @@ html.safari-bleed #root {
 
 .hig-material-elevated {
   background: var(--hig-glass-elevated);
-  backdrop-filter: var(--hig-glass-elevated-blur);
-  -webkit-backdrop-filter: var(--hig-glass-elevated-blur);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
   border: 1px solid var(--hig-glass-border);
   box-shadow: var(--hig-shadow-lg);
   isolation: isolate;
@@ -226,8 +223,8 @@ html.safari-bleed #root {
 /* Dense docked control panels over the live WebGL2 stage (lighter blur at rest, zero readback while dragging sliders) */
 .hig-material-panel {
   background: var(--hig-panel-bg);
-  backdrop-filter: var(--hig-panel-blur);
-  -webkit-backdrop-filter: var(--hig-panel-blur);
+  backdrop-filter: blur(8px) saturate(125%);
+  -webkit-backdrop-filter: blur(8px) saturate(125%);
   isolation: isolate;
 }
 
