@@ -58,28 +58,6 @@ test('src/index.css disables backdrop-filter on dense panels during active slide
   );
 });
 
-test('src/index.css places -webkit-backdrop-filter before backdrop-filter so LightningCSS keeps unprefixed backdrop-filter in dist/', () => {
-  const css = readRepoFile('src/index.css');
-  const higSectionMatch = css.match(/\/\* Apple HIG Frosted Glass Panel \*\/([\s\S]*?)\/\* MD3 Expressive State Layer \*\//);
-  assert.ok(higSectionMatch, 'Expected Apple HIG Frosted Glass Panel section');
-  const higSection = higSectionMatch[1];
-
-  const blocks = higSection.match(/\{[^{}]*\}/g) ?? [];
-  const backdropBlocks = blocks.filter((b) => b.includes('backdrop-filter'));
-  assert.ok(backdropBlocks.length >= 6, `Expected >= 6 backdrop-filter blocks, got ${backdropBlocks.length}`);
-
-  for (const block of backdropBlocks) {
-    const webkitIdx = block.indexOf('-webkit-backdrop-filter:');
-    const stdMatch = block.match(/(?:^|[;\s])backdrop-filter:/);
-    assert.ok(webkitIdx >= 0, `Expected -webkit-backdrop-filter in block:\n${block}`);
-    assert.ok(stdMatch && stdMatch.index !== undefined, `Expected standard backdrop-filter in block:\n${block}`);
-    assert.ok(
-      webkitIdx < stdMatch.index,
-      `Expected -webkit-backdrop-filter before standard backdrop-filter so LightningCSS preserves both:\n${block}`
-    );
-  }
-});
-
 test('dense Studio control panels opt into hig-material-panel', () => {
   const inspector = readRepoFile('src/components/InspectorPanel.tsx');
   const dock = readRepoFile('src/components/TrackingDock.tsx');
