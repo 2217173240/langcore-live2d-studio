@@ -1456,6 +1456,8 @@ export function App() {
     }
     const nextSnapshot: BridgeSyncSnapshot = {
       discreteTokens: [
+        activePack.id,
+        locale,
         activeExpressionId,
         cursorEyesOnly,
         exprPartOverrides,
@@ -1470,9 +1472,11 @@ export function App() {
     prevPetSyncSnapshotRef.current = nextSnapshot;
   }, [
     activeExpressionId,
+    activePack.id,
     buildPetSyncState,
     cursorEyesOnly,
     exprPartOverrides,
+    locale,
     partStates,
     petStateSyncThrottleRef,
     petStatus.open,

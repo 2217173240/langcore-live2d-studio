@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
@@ -7,6 +8,24 @@ import {
   createBridgeSyncThrottle,
   dispatchBridgeSync,
 } from '../src/bridge/bridgeSyncThrottle.ts';
+import { createPetBridgeCore } from '../server/petBridgeCore.ts';
+import { createObsBridgeCore } from '../server/obsBridgeCore.ts';
+
+class MockWs extends EventEmitter {
+  constructor() {
+    super();
+    this.readyState = 1;
+    this.sent = [];
+  }
+  send(data) {
+    this.sent.push(JSON.parse(String(data)));
+  }
+  close() {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.emit('close');
+  }
+}
 
 function createManualTimerHarness() {
   let nowMs = 0;
@@ -355,10 +374,236 @@ test('async OBS accessory snapshot sequencing drops stale out-of-order resolves 
   assert.equal(oldSock.sent.length, 1, 'disconnected socket must not receive stale async snapshot');
 });
 
-test('App.tsx wires discrete/continuous dispatchBridgeSync and socket/seq guards for Pet and OBS', () => {
+test('App.tsx wires discrete/continuous dispatchBridgeSync including locale and activePack.id plus socket/seq guards', () => {
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(
+    app,
+    /discreteTokens:\s*\[\s*activePack\.id,\s*locale,\s*activeExpressionId,\s*cursorEyesOnly,\s*exprPartOverrides,\s*renderOptions\.head9AxisEnabled,\s*trackingMode,?\s*\]/
+  );
   assert.match(app, /dispatchBridgeSync\(petStateSyncThrottleRef\.current,\s*prevPetSyncSnapshotRef\.current,\s*nextSnapshot\)/);
   assert.match(app, /dispatchBridgeSync\(obsStateSyncThrottleRef\.current,\s*prevObsSyncSnapshotRef\.current,\s*nextSnapshot\)/);
   assert.match(app, /if \(seq !== obsStateSyncSeqRef\.current \|\| obsSocketRef\.current !== sock\) return;/);
   assert.match(app, /obsStateSyncSeqRef\.current \+= 1;/);
+});
+
+test('Pet bridge core integration: locale-only and character-only changes deliver immediately over WebSocket while opacity drags coalesce at 30Hz', () => {
+  const harness = createManualTimerHarness();
+  const launcher = {
+    isElectronAvailable: () => true,
+    isRunning: () => true,
+    open: async () => {},
+    close: async () => {},
+    sendCommand: () => {},
+  };
+  const bridge = createPetBridgeCore(launcher);
+  const studioWs = new MockWs();
+  const petWs = new MockWs();
+  bridge.handleWsConnection(studioWs, 'studio');
+  bridge.handleWsConnection(petWs, 'pet');
+
+  let state = {
+    characterId: 'langcore',
+    locale: 'zh-CN',
+    activeExpressionId: 'default',
+    cursorEyesOnly: false,
+    exprPartOverrides: EMPTY_OVERRIDES,
+    head9AxisEnabled: true,
+    trackingMode: 'cursor',
+    partStates: { hair_bangs: { visible: true, opacity: 1 } },
+    physicsConfig: { enabled: true, hairStiffness: 1.0 },
+    trackingConfig: { mirror: true, headSensitivity: 1.15 },
+  };
+
+  const toSyncSnapshot = () => ({
+    discreteTokens: [
+      state.characterId,
+      state.locale,
+      state.activeExpressionId,
+      state.cursorEyesOnly,
+      state.exprPartOverrides,
+      state.head9AxisEnabled,
+      state.trackingMode,
+    ],
+    partStates: state.partStates,
+    physicsConfig: state.physicsConfig,
+    trackingConfig: state.trackingConfig,
+  });
+
+  const sendPetState = () => {
+    studioWs.emit(
+      'message',
+      JSON.stringify({
+        type: 'state:sync',
+        state: {
+          characterId: state.characterId,
+          characters: [
+            {
+              id: 'langcore',
+              name: state.locale === 'en' ? 'LangCore' : '语核酱',
+              rigUrl: './model/rig.json',
+            },
+          ],
+          activeExpressionId: state.activeExpressionId,
+          partStates: state.partStates,
+          physicsConfig: state.physicsConfig,
+          trackingConfig: state.trackingConfig,
+        },
+      })
+    );
+  };
+
+  const throttle = createBridgeSyncThrottle(
+    sendPetState,
+    BRIDGE_SYNC_THROTTLE_MS,
+    harness.schedule,
+    harness.cancel,
+    harness.now
+  );
+
+  let prev = null;
+  const sync = () => {
+    const next = toSyncSnapshot();
+    const kind = dispatchBridgeSync(throttle, prev, next);
+    prev = next;
+    return kind;
+  };
+
+  // Initial sync
+  assert.equal(sync(), 'discrete');
+  const petSyncMessages = () => petWs.sent.filter((m) => m.type === 'state:sync');
+  assert.equal(petSyncMessages().length, 1);
+
+  // Continuous opacity drag burst: leading send + queued trailing send
+  harness.advance(40);
+  state = { ...state, partStates: { hair_bangs: { visible: true, opacity: 0.7 } } };
+  assert.equal(sync(), 'continuous');
+  assert.equal(petSyncMessages().length, 2);
+
+  harness.advance(5);
+  state = { ...state, partStates: { hair_bangs: { visible: true, opacity: 0.4 } } };
+  assert.equal(sync(), 'continuous');
+  assert.equal(petSyncMessages().length, 2, 'second intra-window opacity edit is queued');
+
+  // Locale-only change 5ms later -> MUST dispatch immediately with localized English character name!
+  harness.advance(5);
+  state = { ...state, locale: 'en' };
+  assert.equal(sync(), 'discrete');
+  assert.equal(petSyncMessages().length, 3);
+  assert.equal(petSyncMessages().at(-1).state.characters[0].name, 'LangCore');
+  assert.equal(petSyncMessages().at(-1).state.partStates.hair_bangs.opacity, 0.4);
+
+  // Character-only change 5ms later -> MUST dispatch immediately with updated characterId!
+  harness.advance(5);
+  state = { ...state, characterId: 'idunn' };
+  assert.equal(sync(), 'discrete');
+  assert.equal(petSyncMessages().length, 4);
+  assert.equal(petSyncMessages().at(-1).state.characterId, 'idunn');
+
+  throttle.cancel();
+  studioWs.close();
+  petWs.close();
+});
+
+test('OBS bridge core integration: discrete accessory toggle bypasses active slider throttle and drops stale async resolve', async () => {
+  const harness = createManualTimerHarness();
+  const core = createObsBridgeCore();
+  const studioWs = new MockWs();
+  const obsWs = new MockWs();
+  core.handleWsConnection(studioWs, 'studio');
+  core.handleWsConnection(obsWs, 'obs');
+
+  let obsSeq = 0;
+  const resolvers = [];
+  let state = {
+    characterId: 'langcore',
+    activeExpressionId: 'default',
+    wornAccessories: ['hat-a'],
+    partStates: { hair_bangs: { visible: true, opacity: 1 } },
+    physicsConfig: { enabled: true, hairStiffness: 1.0 },
+    trackingConfig: { mirror: true, headSensitivity: 1.15 },
+  };
+
+  const pushObsSnapshot = async () => {
+    const sock = studioWs;
+    const seq = ++obsSeq;
+    const snapAccessories = [...state.wornAccessories];
+    const snapExpr = state.activeExpressionId;
+    const snapParts = { ...state.partStates };
+    await new Promise((resolve) => {
+      resolvers.push({ seq, resolve });
+    });
+    if (seq !== obsSeq || sock.readyState !== 1) return;
+    sock.emit(
+      'message',
+      JSON.stringify({
+        type: 'state:sync',
+        state: {
+          characterId: state.characterId,
+          packageRepos: [],
+          activeExpressionId: snapExpr,
+          wornAccessories: snapAccessories,
+          partStates: snapParts,
+          physicsConfig: state.physicsConfig,
+          trackingConfig: state.trackingConfig,
+          view: { zoom: 1, panX: 0, panY: 0 },
+          updatedAt: harness.nowMs,
+        },
+      })
+    );
+  };
+
+  const throttle = createBridgeSyncThrottle(
+    () => {
+      void pushObsSnapshot();
+    },
+    BRIDGE_SYNC_THROTTLE_MS,
+    harness.schedule,
+    harness.cancel,
+    harness.now
+  );
+
+  let prev = null;
+  const sync = () => {
+    const next = {
+      discreteTokens: [state.characterId, state.activeExpressionId, state.wornAccessories],
+      partStates: state.partStates,
+      physicsConfig: state.physicsConfig,
+      trackingConfig: state.trackingConfig,
+    };
+    const kind = dispatchBridgeSync(throttle, prev, next);
+    prev = next;
+    return kind;
+  };
+
+  // Leading continuous slider edit starts async seq 1
+  sync();
+  resolvers.shift().resolve();
+  await Promise.resolve();
+
+  harness.advance(40);
+  state = { ...state, partStates: { hair_bangs: { visible: true, opacity: 0.65 } } };
+  assert.equal(sync(), 'continuous');
+  assert.equal(resolvers.length, 1);
+  const staleSliderResolver = resolvers[0];
+
+  // 5ms later, discrete accessory + expression toggle starts async seq 3 immediately
+  harness.advance(5);
+  state = { ...state, activeExpressionId: 'happy', wornAccessories: ['hat-a', 'ribbon-b'] };
+  assert.equal(sync(), 'discrete');
+  assert.equal(resolvers.length, 2);
+  const discreteResolver = resolvers[1];
+
+  // Discrete resolves first, then stale slider resolves after -> OBS client keeps discrete snapshot
+  discreteResolver.resolve();
+  await Promise.resolve();
+  staleSliderResolver.resolve();
+  await Promise.resolve();
+
+  const obsSyncs = obsWs.sent.filter((m) => m.type === 'state:sync');
+  assert.equal(obsSyncs.at(-1).state.activeExpressionId, 'happy');
+  assert.deepEqual(obsSyncs.at(-1).state.wornAccessories, ['hat-a', 'ribbon-b']);
+  assert.equal(obsSyncs.at(-1).state.partStates.hair_bangs.opacity, 0.65);
+
+  throttle.cancel();
+  core.dispose();
 });
