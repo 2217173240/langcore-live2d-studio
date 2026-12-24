@@ -19,6 +19,7 @@ import {
   resumeMediaAudioGraph,
   type CachedMediaAudioGraph,
 } from './mediaAudioGraph.ts';
+import { clamp } from './micLipEnvelope.ts';
 
 export interface BeatGrooveSettings {
   /** Overall groove amplitude multiplier (0.2..1.6, default 1.0). */
@@ -31,11 +32,6 @@ export const DEFAULT_BEAT_GROOVE_SETTINGS: Readonly<BeatGrooveSettings> = {
   intensity: 1.0,
   allowDuringFaceTracking: true,
 };
-
-function clamp(v: number, lo: number, hi: number): number {
-  if (!Number.isFinite(v)) return lo <= 0 && hi >= 0 ? 0 : lo;
-  return v < lo ? lo : v > hi ? hi : v;
-}
 
 export function normalizeBeatGrooveSettings(
   raw?: Partial<BeatGrooveSettings> | null
