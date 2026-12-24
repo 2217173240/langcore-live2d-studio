@@ -840,6 +840,9 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
     autoCropNative = false,
     healPinholes = true,
   }) {
+    if (partsMeta.some((p) => p.id === id)) {
+      throw new Error(`registerPart("${id}"): duplicate part id would overwrite the staged parts/${id}.png`);
+    }
     let bounds;
     let sanitySheet = null;
     let sanityNative = null;

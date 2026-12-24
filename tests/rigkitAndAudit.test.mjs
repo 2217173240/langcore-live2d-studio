@@ -395,6 +395,30 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
   }
 });
 
+test('createAtomicPackWriter rejects a duplicate part id before overwriting its texture', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-writer-dup-'));
+  try {
+    const target = path.join(dir, 'pack');
+    const writer = createAtomicPackWriter(target, 'pack', 16, 16);
+    const arm = (color) => ({
+      id: 'arm_L',
+      name: 'Arm',
+      nameZh: 'Arm',
+      group: 'body',
+      png: makePng(16, 16, (x, y) => (x > 3 && x < 12 && y > 3 && y < 12 ? color : [0, 0, 0, 0])),
+      pivotPx: [8, 8],
+    });
+    writer.registerPart(arm([255, 0, 0, 255]));
+    assert.throws(() => writer.registerPart(arm([0, 0, 255, 255])), /duplicate part id/);
+    const rig = writer.commit({ modelName: 'Dup' });
+    assert.deepEqual(rig.parts.map((p) => p.id), ['arm_L']);
+    const saved = PNG.sync.read(fs.readFileSync(path.join(target, 'parts', 'arm_L.png')));
+    assert.deepEqual(readPixel(saved, 6, 6), [255, 0, 0, 255]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('healScleraPinholes seals 5px interior hole with bit-identical outer AA and refuses 20% gross tear', () => {
   // 1. Small 5px interior hole surrounded by opaque sclera + semi-transparent outer AA fringe
   const smallHolePng = makePng(48, 36, (x, y) => {
