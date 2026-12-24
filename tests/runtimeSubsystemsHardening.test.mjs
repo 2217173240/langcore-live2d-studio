@@ -7,9 +7,14 @@ import { createServer } from 'vite';
 import { AgentDriverEngine } from '../src/engine/agentDriver.ts';
 import { createServerContentProcessor } from '../scripts/agent-gemini-live.mjs';
 import { createObsBridgeCore } from '../server/obsBridgeCore.ts';
+import { readFileSync } from 'node:fs';
 import {
+  applyObsOfflineAccessoryFallback,
+  applyObsSnapshotAccessories,
   clearObsReceivedAccessoryCache,
+  computeObsAccessorySignature,
   restoreAccessoriesFromObsSync,
+  restoreAccessoriesFromObsSyncResult,
 } from '../src/bridge/obsBridgeClient.ts';
 import { openMiniStageWindow } from '../src/bridge/miniStagePip.ts';
 import { applyPetRemoteLiveFrame } from '../src/bridge/petPlayback.ts';
@@ -467,6 +472,174 @@ test('restoreAccessoriesFromObsSync guards overlapping calls against use-after-r
     assert.equal(revoked.includes(liveDup), false);
     const liveUrls = created.filter((u) => !revoked.includes(u));
     assert.deepEqual(liveUrls, [liveDup], 'exactly one blob URL must remain live');
+  } finally {
+    globalThis.fetch = origFetch;
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+    clearObsReceivedAccessoryCache();
+  }
+});
+
+test('OBS delayed accessory restore -> disconnect/storage fallback -> late resolution preserves fallback and reconnects cleanly', async () => {
+  const origFetch = globalThis.fetch;
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  const created = [];
+  const revoked = [];
+  let blobSeq = 0;
+  let releaseDelayedFetch;
+
+  const dataA = 'data:image/png;base64,AAAA';
+  const syncedA = {
+    key: 'acc-synced-a',
+    libraryId: null,
+    name: 'synced-a',
+    anchor: 'head',
+    placement: { x: 0, y: 0, size: 1 },
+    src: dataA,
+    width: 32,
+    height: 32,
+  };
+  const fallbackItem = {
+    key: 'acc-fallback-lib',
+    libraryId: 'lib-hat',
+    name: 'fallback-hat',
+    anchor: 'head',
+    placement: { x: 0, y: 0, size: 1 },
+    src: '/assets/hat.png',
+    width: 32,
+    height: 32,
+  };
+
+  URL.createObjectURL = () => {
+    const u = `blob:obs-app-race-${++blobSeq}`;
+    created.push(u);
+    return u;
+  };
+  URL.revokeObjectURL = (url) => revoked.push(url);
+
+  let fetchAttempt = 0;
+  globalThis.fetch = () => {
+    fetchAttempt += 1;
+    if (fetchAttempt === 1) {
+      return new Promise((resolve) => {
+        releaseDelayedFetch = () =>
+          resolve({
+            blob: async () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
+          });
+      });
+    }
+    return Promise.resolve({
+      blob: async () => new Blob([new Uint8Array([4, 5, 6])], { type: 'image/png' }),
+    });
+  };
+
+  const seqRef = { current: 0 };
+  const lastAppliedKeys = { accessories: null };
+  let wornAccessories = [];
+  const applyCalls = [];
+  const onApply = (next) => {
+    wornAccessories = next;
+    applyCalls.push(next);
+  };
+
+  try {
+    // 1. Studio is connected and pushes syncedA; restore awaits a slow fetch.
+    const snap1Seq = ++seqRef.current;
+    const pendingSnap1 = applyObsSnapshotAccessories({
+      accessories: [syncedA],
+      seq: snap1Seq,
+      seqRef,
+      lastAppliedKeys,
+      onApply,
+    });
+
+    // 2. Before restore resolves, Studio disconnects and an offline localStorage fallback fires.
+    seqRef.current += 1; // mirrors studio:connection { connected: false } / WS disconnect
+    applyObsOfflineAccessoryFallback({
+      seqRef,
+      lastAppliedKeys,
+      fallback: [fallbackItem],
+      onApply,
+    });
+    assert.deepEqual(wornAccessories, [fallbackItem]);
+    assert.equal(lastAppliedKeys.accessories, null);
+
+    // 3. Delayed fetch for snap1 now resolves; it must NOT overwrite fallback or stamp old signature.
+    releaseDelayedFetch();
+    assert.equal(await pendingSnap1, 'stale');
+    assert.deepEqual(wornAccessories, [fallbackItem]);
+    assert.equal(lastAppliedKeys.accessories, null);
+    assert.equal(applyCalls.length, 1);
+
+    // 4. Studio reconnects and sends the EXACT SAME accessory signature; it must restore and apply.
+    const snap2Seq = ++seqRef.current;
+    const reconnectOutcome = await applyObsSnapshotAccessories({
+      accessories: [syncedA],
+      seq: snap2Seq,
+      seqRef,
+      lastAppliedKeys,
+      onApply,
+    });
+    assert.equal(reconnectOutcome, 'applied');
+    assert.equal(wornAccessories.length, 1);
+    assert.equal(wornAccessories[0].key, syncedA.key);
+    assert.match(wornAccessories[0].src, /^blob:obs-app-race-/);
+    assert.equal(lastAppliedKeys.accessories, computeObsAccessorySignature([syncedA]));
+    const liveReconnectBlob = wornAccessories[0].src;
+    assert.equal(revoked.includes(liveReconnectBlob), false);
+
+    // 5. A legitimate empty accessory list from Studio is NOT treated as stale and clears worn accessories.
+    const snap3Seq = ++seqRef.current;
+    const emptyOutcome = await applyObsSnapshotAccessories({
+      accessories: [],
+      seq: snap3Seq,
+      seqRef,
+      lastAppliedKeys,
+      onApply,
+    });
+    assert.equal(emptyOutcome, 'applied');
+    assert.deepEqual(wornAccessories, []);
+    assert.equal(lastAppliedKeys.accessories, '');
+    assert.equal(revoked.includes(liveReconnectBlob), true);
+
+    // 6. Even if cache clears mid-await without incrementing seqRef, stale flag prevents overwrite/stamping.
+    let releaseSecondDelayed;
+    globalThis.fetch = () =>
+      new Promise((resolve) => {
+        releaseSecondDelayed = () =>
+          resolve({
+            blob: async () => new Blob([new Uint8Array([7, 8, 9])], { type: 'image/png' }),
+          });
+      });
+    wornAccessories = [fallbackItem];
+    lastAppliedKeys.accessories = null;
+    const sameSeq = ++seqRef.current;
+    const pendingDirectClear = applyObsSnapshotAccessories({
+      accessories: [syncedA],
+      seq: sameSeq,
+      seqRef,
+      lastAppliedKeys,
+      onApply,
+    });
+    clearObsReceivedAccessoryCache();
+    releaseSecondDelayed();
+    assert.equal(await pendingDirectClear, 'stale');
+    assert.deepEqual(wornAccessories, [fallbackItem]);
+    assert.equal(lastAppliedKeys.accessories, null);
+
+    // Direct result API distinguishes legitimate empty vs stale cancellation.
+    assert.deepEqual(await restoreAccessoriesFromObsSyncResult([]), {
+      stale: false,
+      accessories: [],
+    });
+
+    // Source-wiring guard: App.tsx delegates snapshot + offline fallback to the coordinated helpers
+    // and invalidates obsStateApplySeqRef on disconnect.
+    const appSource = readFileSync(path.join(WORKSPACE, 'src/App.tsx'), 'utf8');
+    assert.match(appSource, /applyObsOfflineAccessoryFallback\s*\(/);
+    assert.match(appSource, /applyObsSnapshotAccessories\s*\(/);
+    assert.match(appSource, /outcome === 'stale' \|\| seq !== obsStateApplySeqRef\.current/);
   } finally {
     globalThis.fetch = origFetch;
     URL.createObjectURL = origCreate;

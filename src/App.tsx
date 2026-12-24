@@ -277,11 +277,12 @@ import type { PetBridgeMessage, PetCommandAction, PetRuntimeStatus, PetSyncState
 import { discoverBridges, type BridgeAvailability } from './bridge/bridgeDiscovery';
 import {
   ObsBridgeSocket,
+  applyObsOfflineAccessoryFallback,
+  applyObsSnapshotAccessories,
   clearObsReceivedAccessoryCache,
   clearObsSentAccessoryCache,
   prepareAccessoriesForObsSync,
   probeObsBridge,
-  restoreAccessoriesFromObsSync,
 } from './bridge/obsBridgeClient';
 import {
   UNAVAILABLE_OBS_STATUS,
@@ -2068,9 +2069,12 @@ export function App() {
     const onStorage = (e: StorageEvent) => {
       if (obsStudioConnectedRef.current) return;
       if (e.key === WORN_STORAGE_KEY) {
-        obsLastAppliedKeysRef.current.accessories = null;
-        clearObsReceivedAccessoryCache();
-        setWornAccessories(parseWorn(e.newValue));
+        applyObsOfflineAccessoryFallback({
+          seqRef: obsStateApplySeqRef,
+          lastAppliedKeys: obsLastAppliedKeysRef.current,
+          fallback: parseWorn(e.newValue),
+          onApply: setWornAccessories,
+        });
       }
     };
     window.addEventListener('storage', onStorage);
@@ -4061,18 +4065,14 @@ export function App() {
         }
       }
       if (Array.isArray(state.wornAccessories)) {
-        const accSig = state.wornAccessories
-          .map(
-            (w) =>
-              `${w.key}|${w.anchor}|${w.placement?.x ?? 0}|${w.placement?.y ?? 0}|${w.placement?.size ?? 1}|${w.width}|${w.height}|${w.src.length}|${w.src.slice(0, 64)}|${w.src.slice(-32)}`
-          )
-          .join(';');
-        if (accSig !== obsLastAppliedKeysRef.current.accessories) {
-          const restored = await restoreAccessoriesFromObsSync(state.wornAccessories);
-          if (seq !== obsStateApplySeqRef.current) return;
-          obsLastAppliedKeysRef.current.accessories = accSig;
-          setWornAccessories(restored);
-        }
+        const outcome = await applyObsSnapshotAccessories({
+          accessories: state.wornAccessories,
+          seq,
+          seqRef: obsStateApplySeqRef,
+          lastAppliedKeys: obsLastAppliedKeysRef.current,
+          onApply: setWornAccessories,
+        });
+        if (outcome === 'stale' || seq !== obsStateApplySeqRef.current) return;
       }
       if (typeof state.head9AxisEnabled === 'boolean') {
         const nextHead9Axis = state.head9AxisEnabled;
@@ -4160,6 +4160,7 @@ export function App() {
             setObsStudioConnected(msg.connected);
             setObsBridgeChecked(true);
             if (!msg.connected) {
+              obsStateApplySeqRef.current += 1;
               obsRemoteFrameRef.current = null;
               obsLastFrameAtRef.current = 0;
             } else if (trackerRef.current.isRunning() || cameraStartRef.current) {
@@ -4206,6 +4207,7 @@ export function App() {
               obsSyncBackgroundTickerRef.current?.();
             }
           } else if (!connected) {
+            obsStateApplySeqRef.current += 1;
             obsStudioConnectedRef.current = false;
             obsRemoteFrameRef.current = null;
             obsLastFrameAtRef.current = 0;
@@ -4231,6 +4233,8 @@ export function App() {
       obsStudioConnectedRef.current = false;
       obsSyncBackgroundTickerRef.current?.();
       if (isObsMode) {
+        obsStateApplySeqRef.current += 1;
+        obsLastAppliedKeysRef.current.accessories = null;
         clearObsReceivedAccessoryCache();
       } else {
         clearObsSentAccessoryCache();
