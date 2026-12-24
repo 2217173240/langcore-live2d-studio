@@ -5,10 +5,9 @@ import type {
   PetRuntimeStatus,
   PetSyncState,
 } from '../src/types/petBridge.ts';
-import {
-  isAuthorizedObsRequest,
-  isLocalHostHeader as isObsLocalHostHeader,
-} from './obsBridgeCore.ts';
+import { isAuthorizedObsRequest, sendJson } from './obsBridgeCore.ts';
+
+export { isLocalHostHeader } from './obsBridgeCore.ts';
 
 export const PET_WS_MAX_PAYLOAD_BYTES = 6 * 1024 * 1024;
 
@@ -54,10 +53,6 @@ export function isPetWsUpgradePath(url: string | undefined): boolean {
   }
 }
 
-export function isLocalHostHeader(host: string | undefined): boolean {
-  return isObsLocalHostHeader(host);
-}
-
 function isCrossSiteFetchHeader(headers: IncomingMessage['headers'] | undefined): boolean {
   const raw = headers?.['sec-fetch-site'];
   if (raw === undefined) return false;
@@ -74,13 +69,6 @@ export function isAuthorizedPetRequest(
 ): boolean {
   if (isCrossSiteFetchHeader(req.headers)) return false;
   return isAuthorizedObsRequest(req, false);
-}
-
-function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
-  res.statusCode = statusCode;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  res.end(JSON.stringify(payload));
 }
 
 function readJsonBody(
