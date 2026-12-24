@@ -73,18 +73,25 @@ export function assertSourcesExist(srcDir, requiredFiles) {
  */
 export function alphaBounds(png, threshold = 6) {
   const { width: W, height: H, data } = png;
-  let minX = W, minY = H, maxX = -1, maxY = -1;
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      if (data[(y * W + x) * 4 + 3] > threshold) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
+  const rowHasInk = (y) => {
+    const end = (y + 1) * W * 4;
+    for (let i = y * W * 4 + 3; i < end; i += 4) if (data[i] > threshold) return true;
+    return false;
+  };
+  let minY = 0;
+  while (minY < H && !rowHasInk(minY)) minY++;
+  if (minY >= H) return null;
+  let maxY = H - 1;
+  while (!rowHasInk(maxY)) maxY--;
+
+  // Only pixels outside the columns found so far can still widen the box.
+  let minX = W, maxX = -1;
+  for (let y = minY; y <= maxY; y++) {
+    const row = y * W * 4 + 3;
+    for (let x = 0; x < minX; x++) if (data[row + x * 4] > threshold) minX = x;
+    for (let x = W - 1; x > maxX; x--) if (data[row + x * 4] > threshold) maxX = x;
   }
-  return maxX < minX ? null : { minX, minY, maxX, maxY };
+  return { minX, minY, maxX, maxY };
 }
 
 /**
@@ -358,7 +365,8 @@ export function hasNativeAlpha(src, { minTransparentRatio = 0.01 } = {}) {
   if (!NPX) return false;
   let transparent = 0;
   for (let i = 3; i < src.data.length; i += 4) {
-    if (src.data[i] === 0) transparent++;
+    // The count only grows, so the answer is settled as soon as it reaches the ratio.
+    if (src.data[i] === 0 && ++transparent / NPX >= minTransparentRatio) return true;
   }
   return transparent / NPX >= minTransparentRatio;
 }

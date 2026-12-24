@@ -62,6 +62,43 @@ test('native RGBA sheets pass through byte-for-byte', () => {
   assert.deepEqual(alphaBounds(out), { minX: 4, minY: 4, maxX: 11, maxY: 11 });
 });
 
+test('alphaBounds matches a full scan for scattered, edge and empty sheets', () => {
+  const fullScan = ({ width, height, data }, threshold) => {
+    const xs = [], ys = [];
+    for (let p = 0; p < width * height; p++) {
+      if (data[p * 4 + 3] > threshold) { xs.push(p % width); ys.push(Math.floor(p / width)); }
+    }
+    return xs.length
+      ? { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) }
+      : null;
+  };
+  let seed = 7;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let round = 0; round < 400; round++) {
+    const w = 1 + Math.floor(random() * 12), h = 1 + Math.floor(random() * 12);
+    const density = [0, 0.02, 0.2, 1][round % 4];
+    const png = sheet(w, h, () => [0, 0, 0, random() < density ? Math.floor(random() * 256) : 0]);
+    for (const threshold of [0, 6, 128, 255]) {
+      assert.deepEqual(alphaBounds(png, threshold), fullScan(png, threshold), `${w}x${h} round ${round} > ${threshold}`);
+    }
+  }
+});
+
+test('hasNativeAlpha keeps the exact ratio boundary wherever the transparent pixels sit', () => {
+  const withTransparent = (count, fromEnd) => sheet(20, 10, (x, y) => {
+    const p = y * 20 + x;
+    return [9, 9, 9, (fromEnd ? 199 - p : p) < count ? 0 : 1];
+  });
+  for (const fromEnd of [false, true]) {
+    assert.equal(hasNativeAlpha(withTransparent(1, fromEnd)), false);
+    assert.equal(hasNativeAlpha(withTransparent(2, fromEnd)), true);
+    assert.equal(hasNativeAlpha(withTransparent(199, fromEnd), { minTransparentRatio: 1 }), false);
+    assert.equal(hasNativeAlpha(withTransparent(200, fromEnd), { minTransparentRatio: 1 }), true);
+  }
+  assert.equal(hasNativeAlpha(withTransparent(0), { minTransparentRatio: 0 }), true);
+  assert.equal(hasNativeAlpha({ width: 0, height: 0, data: Buffer.alloc(0) }), false);
+});
+
 test('opaque #00FF00 sheets fall back to the chroma key', () => {
   const src = greenSheetWithJpegFringe();
   assert.equal(hasNativeAlpha(src), false);
