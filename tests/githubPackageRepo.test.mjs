@@ -682,3 +682,34 @@ test('fetchGitHubPackage sanitizes extraOutfitAccessoryIds on remote packs', asy
   });
   assert.equal(noExtrasPkg.characters[0].extraOutfitAccessoryIds, undefined);
 });
+
+test('fetchGitHubPackage loads characters whose langcore.json path starts with ./', async () => {
+  const copy = { name: 'Hero', studioTitle: 'Hero', tagline: 'Test', featureHint: '', keywords: 'hero' };
+  const loadHero = async (entry) => {
+    const files = {
+      'langcore.json': { schema: 1, name: 'Dot Pack', characters: [entry] },
+      'characters/hero/pack.json': {
+        schema: 1,
+        id: 'hero',
+        assetBase: '.',
+        avatar: { candidates: ['avatar.png'] },
+        i18n: { 'zh-CN': copy, en: copy },
+      },
+    };
+    const pkg = await fetchGitHubPackage('alice/dot-pack@v1.0.0', async (url) => {
+      const file = files[new URL(url).pathname.split('@v1.0.0/')[1]];
+      return file ? { ok: true, status: 200, json: async () => file } : { ok: false, status: 404 };
+    });
+    return pkg.characters;
+  };
+
+  const plain = await loadHero({ pack: 'characters/hero/pack.json' });
+  assert.equal(plain.length, 1);
+  assert.equal(
+    plain[0].rigUrl,
+    'https://cdn.jsdelivr.net/gh/alice/dot-pack@v1.0.0/characters/hero/rig.json'
+  );
+  assert.deepEqual(await loadHero({ pack: './characters/hero/pack.json' }), plain);
+  assert.deepEqual(await loadHero('./characters/hero/pack.json'), plain);
+  assert.deepEqual(await loadHero({ pack: '../characters/hero/pack.json' }), []);
+});

@@ -572,8 +572,9 @@ export async function fetchGitHubPackage(
       for (const entry of obj.characters) {
         throwIfAborted(signal);
         if (characters.length >= PACKAGE_LIMITS.maxCharactersPerRepo) break;
-        const packPath = isRecord(entry) ? entry.pack : typeof entry === 'string' ? entry : null;
-        if (!isSafeRepoRelativePath(packPath, ['.json'])) continue;
+        const rawPackPath = isRecord(entry) ? entry.pack : entry;
+        if (!isSafeRepoRelativePath(rawPackPath, ['.json'])) continue;
+        const packPath = rawPackPath.trim().replace(/^\.\//, '');
         const packRes = await fetchJsonWithFallback(
           preferredBases.map((b) => `${b}/${packPath}`),
           fetchImpl,
