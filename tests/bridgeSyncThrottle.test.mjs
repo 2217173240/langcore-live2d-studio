@@ -384,6 +384,12 @@ test('App.tsx wires discrete/continuous dispatchBridgeSync including locale and 
   assert.match(app, /dispatchBridgeSync\(obsStateSyncThrottleRef\.current,\s*prevObsSyncSnapshotRef\.current,\s*nextSnapshot\)/);
   assert.match(app, /if \(seq !== obsStateSyncSeqRef\.current \|\| obsSocketRef\.current !== sock\) return;/);
   assert.match(app, /obsStateSyncSeqRef\.current \+= 1;/);
+  // Pet & OBS socket replacement / reconnect lifecycle wiring
+  assert.match(app, /if \(cancelled \|\| petSocketRef\.current !== sock\) return;/);
+  assert.match(app, /if \(petOpenRef\.current\) \{\s*petStateSyncThrottleRef\.current\.immediate\(\);/);
+  assert.match(app, /if \(cancelled \|\| obsSocketRef\.current !== sock\) return;/);
+  assert.match(app, /obsStateSyncThrottleRef\.current\.immediate\(\);/);
+  assert.match(app, /obsStateSyncThrottleRef\.current\.cancel\(\);/);
 });
 
 test('Pet bridge core integration: locale-only and character-only changes deliver immediately over WebSocket while opacity drags coalesce at 30Hz', () => {
@@ -603,6 +609,248 @@ test('OBS bridge core integration: discrete accessory toggle bypasses active sli
   assert.equal(obsSyncs.at(-1).state.activeExpressionId, 'happy');
   assert.deepEqual(obsSyncs.at(-1).state.wornAccessories, ['hat-a', 'ribbon-b']);
   assert.equal(obsSyncs.at(-1).state.partStates.hair_bangs.opacity, 0.65);
+
+  throttle.cancel();
+  core.dispose();
+});
+
+test('Pet bridge socket replacement and reconnect mid-33ms trailing send while Pet stays open delivers latest state on new socket with zero stale sends', () => {
+  const harness = createManualTimerHarness();
+  const launcher = {
+    isElectronAvailable: () => true,
+    isRunning: () => true,
+    open: async () => {},
+    close: async () => {},
+    sendCommand: () => {},
+  };
+  const bridge = createPetBridgeCore(launcher);
+  const petWs = new MockWs();
+  bridge.handleWsConnection(petWs, 'pet');
+
+  let activeStudioWs = new MockWs();
+  let disposedStudio1Writes = 0;
+  const studioWs1 = activeStudioWs;
+  bridge.handleWsConnection(studioWs1, 'studio');
+
+  let state = {
+    characterId: 'langcore',
+    locale: 'zh-CN',
+    partStates: { hair_bangs: { visible: true, opacity: 1 } },
+    physicsConfig: { enabled: true, hairStiffness: 1.0 },
+    trackingConfig: { mirror: true, headSensitivity: 1.15 },
+  };
+  let prev = null;
+
+  const throttle = createBridgeSyncThrottle(
+    () => {
+      const sock = activeStudioWs;
+      if (!sock || sock.readyState !== 1) return;
+      if (sock === studioWs1 && sock.readyState !== 1) disposedStudio1Writes++;
+      sock.emit(
+        'message',
+        JSON.stringify({
+          type: 'state:sync',
+          state: {
+            characterId: state.characterId,
+            characters: [{ id: 'langcore', name: '语核酱', rigUrl: './model/rig.json' }],
+            activeExpressionId: 'default',
+            partStates: state.partStates,
+            physicsConfig: state.physicsConfig,
+            trackingConfig: state.trackingConfig,
+          },
+        })
+      );
+    },
+    BRIDGE_SYNC_THROTTLE_MS,
+    harness.schedule,
+    harness.cancel,
+    harness.now
+  );
+
+  const sync = () => {
+    const next = {
+      discreteTokens: [state.characterId, state.locale],
+      partStates: state.partStates,
+      physicsConfig: state.physicsConfig,
+      trackingConfig: state.trackingConfig,
+    };
+    dispatchBridgeSync(throttle, prev, next);
+    prev = next;
+  };
+
+  // Initial sync + leading slider opacity 0.7 + queued 33ms trailing opacity 0.35
+  sync();
+  harness.advance(40);
+  state = { ...state, partStates: { hair_bangs: { visible: true, opacity: 0.7 } } };
+  sync();
+  harness.advance(5);
+  state = { ...state, partStates: { hair_bangs: { visible: true, opacity: 0.35 } } };
+  sync();
+  assert.equal(harness.activeCount, 1, '33ms trailing timer is pending');
+
+  const petSyncs = () => petWs.sent.filter((m) => m.type === 'state:sync');
+  assert.equal(petSyncs().length, 2);
+  assert.equal(petSyncs().at(-1).state.partStates.hair_bangs.opacity, 0.7);
+
+  // Studio socket is replaced mid-33ms trailing window WHILE pet remains open!
+  throttle.cancel();
+  prev = null;
+  studioWs1.close();
+  activeStudioWs = null;
+
+  // Advancing 50ms while socket is swapping must emit nothing stale
+  harness.advance(50);
+  assert.equal(petSyncs().length, 2);
+  assert.equal(disposedStudio1Writes, 0);
+
+  // New Studio WS #2 opens -> onConnectionChange(true) calls throttle.immediate()
+  const studioWs2 = new MockWs();
+  activeStudioWs = studioWs2;
+  bridge.handleWsConnection(studioWs2, 'studio');
+  throttle.immediate();
+
+  assert.equal(petSyncs().length, 3, 'replaced Studio socket delivers latest pending slider value immediately');
+  assert.equal(petSyncs().at(-1).state.partStates.hair_bangs.opacity, 0.35);
+
+  // Advancing further produces no duplicate trailing send
+  harness.advance(50);
+  assert.equal(petSyncs().length, 3);
+
+  // Now simulate WS reconnect drop mid-33ms trailing send (opacity 0.2 queued)
+  harness.advance(40);
+  state = { ...state, partStates: { hair_bangs: { visible: true, opacity: 0.5 } } };
+  sync();
+  harness.advance(5);
+  state = { ...state, partStates: { hair_bangs: { visible: true, opacity: 0.2 } } };
+  sync();
+  assert.equal(harness.activeCount, 1);
+
+  // Disconnect callback cancels pending timer & clears baseline
+  throttle.cancel();
+  prev = null;
+  studioWs2.close();
+  activeStudioWs = null;
+  harness.advance(50);
+  assert.equal(petSyncs().length, 4);
+
+  // Reconnect opens Studio WS #3 -> immediate() flushes exact latest opacity 0.2
+  const studioWs3 = new MockWs();
+  activeStudioWs = studioWs3;
+  bridge.handleWsConnection(studioWs3, 'studio');
+  throttle.immediate();
+  assert.equal(petSyncs().length, 5);
+  assert.equal(petSyncs().at(-1).state.partStates.hair_bangs.opacity, 0.2);
+
+  throttle.cancel();
+  studioWs3.close();
+  petWs.close();
+});
+
+test('OBS bridge Studio socket replacement and reconnect mid-33ms trailing send invalidates stale async work and delivers latest snapshot once', async () => {
+  const harness = createManualTimerHarness();
+  const core = createObsBridgeCore();
+  const obsWs = new MockWs();
+  core.handleWsConnection(obsWs, 'obs');
+
+  let activeStudioWs = new MockWs();
+  core.handleWsConnection(activeStudioWs, 'studio');
+
+  let obsSeq = 0;
+  const resolvers = [];
+  let state = {
+    characterId: 'langcore',
+    activeExpressionId: 'default',
+    partStates: { hair_bangs: { visible: true, opacity: 1 } },
+    physicsConfig: { enabled: true, hairStiffness: 1.0 },
+    trackingConfig: { mirror: true, headSensitivity: 1.15 },
+  };
+  let prev = null;
+
+  const pushObsSnapshot = async () => {
+    const sock = activeStudioWs;
+    if (!sock || sock.readyState !== 1) return;
+    const seq = ++obsSeq;
+    const snapParts = { ...state.partStates };
+    await new Promise((resolve) => resolvers.push({ seq, sock, resolve }));
+    if (seq !== obsSeq || activeStudioWs !== sock || sock.readyState !== 1) return;
+    sock.emit(
+      'message',
+      JSON.stringify({
+        type: 'state:sync',
+        state: {
+          characterId: state.characterId,
+          packageRepos: [],
+          activeExpressionId: state.activeExpressionId,
+          partStates: snapParts,
+          physicsConfig: state.physicsConfig,
+          trackingConfig: state.trackingConfig,
+          view: { zoom: 1, panX: 0, panY: 0 },
+          updatedAt: harness.nowMs,
+        },
+      })
+    );
+  };
+
+  const throttle = createBridgeSyncThrottle(
+    () => {
+      void pushObsSnapshot();
+    },
+    BRIDGE_SYNC_THROTTLE_MS,
+    harness.schedule,
+    harness.cancel,
+    harness.now
+  );
+
+  const sync = () => {
+    const next = {
+      discreteTokens: [state.characterId, state.activeExpressionId],
+      partStates: state.partStates,
+      physicsConfig: state.physicsConfig,
+      trackingConfig: state.trackingConfig,
+    };
+    dispatchBridgeSync(throttle, prev, next);
+    prev = next;
+  };
+
+  // Leading opacity 0.8 (async seq 1 in flight), then 5ms later opacity 0.3 queues 33ms trailing timer
+  state = { ...state, partStates: { hair_bangs: { visible: true, opacity: 0.8 } } };
+  sync();
+  harness.advance(5);
+  state = { ...state, partStates: { hair_bangs: { visible: true, opacity: 0.3 } } };
+  sync();
+  assert.equal(harness.activeCount, 1);
+  assert.equal(resolvers.length, 1);
+
+  // Studio socket drops/is replaced mid-33ms trailing window -> cancel + bump seq + clear prev
+  const oldSock = activeStudioWs;
+  throttle.cancel();
+  obsSeq += 1;
+  prev = null;
+  oldSock.close();
+  activeStudioWs = null;
+
+  // Stale async seq 1 resolves after disconnect -> dropped!
+  resolvers.shift().resolve();
+  await Promise.resolve();
+  harness.advance(50);
+  const obsSyncs = () => obsWs.sent.filter((m) => m.type === 'state:sync');
+  assert.equal(obsSyncs().length, 0);
+
+  // Replaced Studio WS #2 connects -> onConnectionChange(true) calls throttle.immediate()
+  const studioWs2 = new MockWs();
+  activeStudioWs = studioWs2;
+  core.handleWsConnection(studioWs2, 'studio');
+  throttle.immediate();
+  assert.equal(resolvers.length, 1);
+  resolvers.shift().resolve();
+  await Promise.resolve();
+
+  assert.equal(obsSyncs().length, 1);
+  assert.equal(obsSyncs()[0].state.partStates.hair_bangs.opacity, 0.3);
+
+  // No duplicate trailing sends after 50ms
+  harness.advance(50);
+  assert.equal(obsSyncs().length, 1);
 
   throttle.cancel();
   core.dispose();
