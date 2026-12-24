@@ -331,6 +331,38 @@ test('checkPackReferentialIntegrity validates prop.id, prop.hidesParts, expressi
   assert.match(violations[7], /bad_shapes.*partVisibility must be a plain object/);
 });
 
+test('checkPackReferentialIntegrity validates extraOutfitAccessoryIds against rig parts', () => {
+  const rig = { parts: [{ id: 'face_base' }, { id: 'bow_head_L' }, { id: 'strap_L' }] };
+  assert.deepEqual(
+    checkPackReferentialIntegrity({
+      pack: { extraOutfitAccessoryIds: ['bow_head_L'] },
+      rig,
+      packRelPath: 'src/characters/demo/pack.json',
+      rigRelPath: 'public/characters/demo/rig.json',
+    }),
+    []
+  );
+  const violations = checkPackReferentialIntegrity({
+    pack: { extraOutfitAccessoryIds: ['ghost_part', '', 42] },
+    rig,
+    packRelPath: 'src/characters/demo/pack.json',
+    rigRelPath: 'public/characters/demo/rig.json',
+  });
+  assert.equal(violations.length, 3);
+  assert.match(violations[0], /extraOutfitAccessoryIds "ghost_part" does not exist/);
+  assert.match(violations[1], /extraOutfitAccessoryIds entry must be a non-empty string/);
+  assert.match(violations[2], /extraOutfitAccessoryIds entry must be a non-empty string/);
+
+  const badShape = checkPackReferentialIntegrity({
+    pack: { extraOutfitAccessoryIds: 'bow_head_L' },
+    rig,
+    packRelPath: 'src/characters/demo/pack.json',
+    rigRelPath: 'public/characters/demo/rig.json',
+  });
+  assert.equal(badShape.length, 1);
+  assert.match(badShape[0], /extraOutfitAccessoryIds must be a string array/);
+});
+
 test('checkPackReferentialIntegrity rejects unknown ParamIds in expression.params', () => {
   const rig = { parts: [{ id: 'face_base' }, { id: 'blush' }] };
   const validPack = {

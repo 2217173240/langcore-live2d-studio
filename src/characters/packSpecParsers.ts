@@ -414,6 +414,37 @@ export function sanitizePropSpec(raw: unknown): CharacterPropSpec | null {
   };
 }
 
+export function parseExtraOutfitAccessoryIds(
+  raw: unknown,
+  field: string
+): string[] {
+  if (!Array.isArray(raw)) {
+    throw new Error(`Invalid extraOutfitAccessoryIds in ${field}: expected string array`);
+  }
+  return raw.map((s, idx) => asNonEmptyString(s, `${field}[${idx}]`));
+}
+
+/**
+ * Lenient variant for remote packs: keeps at most `maxIds` unique, non-empty,
+ * control-char-free ids (deduplicated, first occurrence wins). Returns `undefined` when
+ * nothing survives, so remote packs never gain the field by accident.
+ */
+export function sanitizeExtraOutfitAccessoryIds(
+  raw: unknown,
+  maxIds = 32
+): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: string[] = [];
+  for (const item of raw) {
+    if (out.length >= maxIds) break;
+    const id = cleanCodePoints(item, 64);
+    if (id && !out.includes(id)) {
+      out.push(id);
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 export function parseTransformSpec(raw: unknown, field: string): CharacterTransformSpec {
   if (!isRecord(raw)) throw new Error(`Invalid transform spec "${field}"`);
   const rawTarget = raw.target !== undefined ? raw.target : raw.targetId;

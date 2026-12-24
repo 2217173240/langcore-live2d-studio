@@ -2,6 +2,7 @@ import { parseCreator } from '../characters/creator.ts';
 import {
   parseRenderConfig,
   sanitizeExpressionList,
+  sanitizeExtraOutfitAccessoryIds,
   sanitizePropSpec,
   sanitizeTransformSpec,
 } from '../characters/packSpecParsers.ts';
@@ -304,6 +305,8 @@ export function parseRemoteCharacterPack(
     }
   }
 
+  const extraOutfitAccessoryIds = sanitizeExtraOutfitAccessoryIds(raw.extraOutfitAccessoryIds);
+
   const siblingSet = opts.siblingCharacterIds
     ? opts.siblingCharacterIds instanceof Set
       ? opts.siblingCharacterIds
@@ -342,6 +345,7 @@ export function parseRemoteCharacterPack(
     avatar: { candidates, badgeStyle },
     render,
     props,
+    ...(extraOutfitAccessoryIds ? { extraOutfitAccessoryIds } : {}),
     ...(transform ? { transform } : {}),
     ...(expressions ? { expressions } : {}),
     license,

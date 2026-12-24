@@ -2,6 +2,7 @@ import { parseRigManifest } from 'banana-live2d-player';
 import { parseCreator } from '../characters/creator.ts';
 import {
   parseExpressionSpec,
+  parseExtraOutfitAccessoryIds,
   parsePropSpec,
   parseRenderConfig,
   parseTransformSpec,
@@ -177,6 +178,10 @@ function parseLocalPackSpec(
   const props: CharacterPropSpec[] = Array.isArray(raw.props)
     ? raw.props.map((item, idx) => parsePropSpec(item, `${sourcePath}.props[${idx}]`))
     : [];
+  const extraOutfitAccessoryIds =
+    raw.extraOutfitAccessoryIds !== undefined
+      ? parseExtraOutfitAccessoryIds(raw.extraOutfitAccessoryIds, `${sourcePath}.extraOutfitAccessoryIds`)
+      : undefined;
   const transform: CharacterTransformSpec | undefined =
     raw.transform !== undefined ? parseTransformSpec(raw.transform, `${sourcePath}.transform`) : undefined;
   const expressions: CharacterExpressionSpec[] | undefined = Array.isArray(raw.expressions)
@@ -214,6 +219,7 @@ function parseLocalPackSpec(
     },
     render,
     props,
+    ...(extraOutfitAccessoryIds && extraOutfitAccessoryIds.length > 0 ? { extraOutfitAccessoryIds } : {}),
     ...(transform ? { transform } : {}),
     ...(expressions && expressions.length > 0 ? { expressions } : {}),
     license,

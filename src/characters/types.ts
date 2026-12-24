@@ -111,6 +111,8 @@ export interface CharacterPack {
   readonly avatar: CharacterAvatarConfig;
   readonly render: CharacterRenderConfig;
   readonly props: readonly CharacterPropSpec[];
+  /** Optional ids of head-area accessory parts (e.g. removable ribbons, headdresses) to opt into the one-tap outfit toggle, overriding the neck-height cutoff in `resolveOutfitAccessoryIds`. */
+  readonly extraOutfitAccessoryIds?: readonly string[];
   readonly transform?: CharacterTransformSpec;
   readonly expressions?: readonly CharacterExpressionSpec[];
   readonly license: string;

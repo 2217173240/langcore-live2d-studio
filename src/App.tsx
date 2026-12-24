@@ -1068,8 +1068,8 @@ export function App() {
   const effectivePartStatesRef = useRef(effectivePartStates);
   effectivePartStatesRef.current = effectivePartStates;
   const outfitAccessoryIds = useMemo(
-    () => (manifest ? resolveOutfitAccessoryIds(manifest, activePack.props.map((p) => p.id)) : []),
-    [activePack.props, manifest]
+    () => (manifest ? resolveOutfitAccessoryIds(manifest, activePack.props.map((p) => p.id), activePack.extraOutfitAccessoryIds) : []),
+    [activePack.props, activePack.extraOutfitAccessoryIds, manifest]
   );
   const webcamActive = resolveWebcamUiActive({
     petOpen: petStatus.open,

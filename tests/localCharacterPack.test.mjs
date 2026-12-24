@@ -388,3 +388,43 @@ test('resolveLocalRigAssets validates path before direct lookup, uses lastIndexO
   );
   assert.equal(pack.avatar.candidates.length, 1);
 });
+
+test('parseLocalCharacterFiles parses extraOutfitAccessoryIds and rejects malformed values', () => {
+  let seq = 1;
+  const makeFiles = (extra) => [
+    {
+      path: 'pack.json',
+      bytes: utf8({ ...makeMinimalPackJson('local_extra'), extraOutfitAccessoryIds: extra }),
+    },
+    { path: 'rig.json', bytes: utf8(makeMinimalRigJson('local_extra')) },
+    { path: 'avatar.png', bytes: FAKE_PNG },
+    { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+    { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+  ];
+  const opts = () => ({
+    sourceId: `zip:local-extra-${seq}`,
+    label: 'local-extra.zip',
+    createObjectUrl: () => `blob:local-extra/${seq++}`,
+    revokeObjectUrl: () => {},
+  });
+
+  const [pack] = parseLocalCharacterFiles(makeFiles(['bow_head_L', 'headdress']), opts());
+  assert.deepEqual(pack.extraOutfitAccessoryIds, ['bow_head_L', 'headdress']);
+
+  const [plain] = parseLocalCharacterFiles(
+    [
+      { path: 'pack.json', bytes: utf8(makeMinimalPackJson('local_plain')) },
+      { path: 'rig.json', bytes: utf8(makeMinimalRigJson('local_plain')) },
+      { path: 'avatar.png', bytes: FAKE_PNG },
+      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+      { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+    ],
+    opts()
+  );
+  assert.equal(plain.extraOutfitAccessoryIds, undefined);
+
+  assert.throws(
+    () => parseLocalCharacterFiles(makeFiles('bow_head_L'), opts()),
+    /expected string array/
+  );
+});

@@ -483,10 +483,10 @@ export function checkPackMetadataCompleteness({
 
 /**
  * Verifies pack-to-rig referential integrity: every declared `prop.id`, `prop.hidesParts[*]`,
- * and `expression.partVisibility` key must exist in the pack's `rig.json` `parts`. Also
- * validates `expression.params` (plain object of valid `ParamId`s -> finite numbers) and
- * `expression.partVisibility` (plain object of booleans) when present, while ignoring unknown
- * extra fields.
+ * `extraOutfitAccessoryIds[*]`, and `expression.partVisibility` key must exist in the pack's
+ * `rig.json` `parts`. Also validates `expression.params` (plain object of valid `ParamId`s ->
+ * finite numbers) and `expression.partVisibility` (plain object of booleans) when present,
+ * while ignoring unknown extra fields.
  */
 export function checkPackReferentialIntegrity({
   pack,
@@ -510,6 +510,24 @@ export function checkPackReferentialIntegrity({
               `${packRelPath}: prop "${prop?.id}" hidesParts "${hiddenId}" does not exist in ${rigRelPath}`
             );
           }
+        }
+      }
+    }
+  }
+
+  if (pack?.extraOutfitAccessoryIds !== undefined) {
+    if (!Array.isArray(pack.extraOutfitAccessoryIds)) {
+      violations.push(`${packRelPath}: extraOutfitAccessoryIds must be a string array`);
+    } else {
+      for (const extraId of pack.extraOutfitAccessoryIds) {
+        if (typeof extraId !== 'string' || extraId.trim().length === 0) {
+          violations.push(`${packRelPath}: extraOutfitAccessoryIds entry must be a non-empty string`);
+          continue;
+        }
+        if (!partIds.has(extraId)) {
+          violations.push(
+            `${packRelPath}: extraOutfitAccessoryIds "${extraId}" does not exist in ${rigRelPath}`
+          );
         }
       }
     }

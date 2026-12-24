@@ -1,6 +1,7 @@
 import { parseCreator } from './creator';
 import {
   parseExpressionSpec,
+  parseExtraOutfitAccessoryIds,
   parsePropSpec,
   parseRenderConfig,
   parseTransformSpec,
@@ -94,6 +95,10 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
   const props: CharacterPropSpec[] = Array.isArray(raw.props)
     ? raw.props.map((item, idx) => parsePropSpec(item, `${sourcePath}.props[${idx}]`))
     : [];
+  const extraOutfitAccessoryIds =
+    raw.extraOutfitAccessoryIds !== undefined
+      ? parseExtraOutfitAccessoryIds(raw.extraOutfitAccessoryIds, `${sourcePath}.extraOutfitAccessoryIds`)
+      : undefined;
   const transform =
     raw.transform !== undefined
       ? parseTransformSpec(raw.transform, `${sourcePath}.transform`)
@@ -129,6 +134,7 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
     avatar: { candidates, badgeStyle },
     render,
     props,
+    ...(extraOutfitAccessoryIds && extraOutfitAccessoryIds.length > 0 ? { extraOutfitAccessoryIds } : {}),
     ...(transform ? { transform } : {}),
     ...(expressions && expressions.length > 0 ? { expressions } : {}),
     license,
