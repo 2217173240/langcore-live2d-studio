@@ -123,11 +123,11 @@ if (!gotSingleInstanceLock) {
   process.exit(0);
 }
 
-// Keep the non-focusable transparent pet renderer at foreground scheduling priority
-// while visible (hiding the pet suspends the rAF loop and enables throttling).
+// Keep the non-focusable transparent pet renderer at foreground scheduling priority while visible.
+// Timers stay out of this list: a process-wide 'disable-background-timer-throttling' would also cover
+// the hidden pet, while petThrottling.cjs already lifts the throttle for the visible window only.
 if (app.commandLine && typeof app.commandLine.appendSwitch === 'function') {
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
-  app.commandLine.appendSwitch('disable-background-timer-throttling');
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 }
 
