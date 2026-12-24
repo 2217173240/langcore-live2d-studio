@@ -267,7 +267,11 @@ import { clearRepoPluginStorage } from './plugins/pluginSandboxBridge';
 import { ACCESSORY_LIMITS } from './accessories/accessoryProtocol';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
-import { createBridgeSyncThrottle } from './bridge/bridgeSyncThrottle';
+import {
+  createBridgeSyncThrottle,
+  dispatchBridgeSync,
+  type BridgeSyncSnapshot,
+} from './bridge/bridgeSyncThrottle';
 import {
   buildStudioShareUrl,
   readCardSettings,
@@ -1419,6 +1423,7 @@ export function App() {
 
   const buildPetSyncStateRef = useRef(buildPetSyncState);
   buildPetSyncStateRef.current = buildPetSyncState;
+  const prevPetSyncSnapshotRef = useRef<BridgeSyncSnapshot | null>(null);
 
   const petStateSyncThrottleRef = useLazyRef(() =>
     createBridgeSyncThrottle(() => {
@@ -1432,6 +1437,7 @@ export function App() {
 
   useEffect(() => () => {
     petStateSyncThrottleRef.current.cancel();
+    prevPetSyncSnapshotRef.current = null;
   }, [petStateSyncThrottleRef]);
 
   useEffect(() => {
@@ -1439,14 +1445,29 @@ export function App() {
     prevPetOpenForSyncRef.current = petStatus.open;
     if (!petStatus.open || !wasOpen || !petSocketRef.current) {
       petStateSyncThrottleRef.current.cancel();
+      prevPetSyncSnapshotRef.current = null;
       return;
     }
     if (suppressNextCharSyncRef.current) {
       suppressNextCharSyncRef.current = false;
       petStateSyncThrottleRef.current.cancel();
+      prevPetSyncSnapshotRef.current = null;
       return;
     }
-    petStateSyncThrottleRef.current.trigger();
+    const nextSnapshot: BridgeSyncSnapshot = {
+      discreteTokens: [
+        activeExpressionId,
+        cursorEyesOnly,
+        exprPartOverrides,
+        renderOptions.head9AxisEnabled,
+        trackingMode,
+      ],
+      partStates,
+      physicsConfig: physicsConfig as unknown as Readonly<Record<string, unknown>>,
+      trackingConfig: trackingConfig as unknown as Readonly<Record<string, unknown>>,
+    };
+    dispatchBridgeSync(petStateSyncThrottleRef.current, prevPetSyncSnapshotRef.current, nextSnapshot);
+    prevPetSyncSnapshotRef.current = nextSnapshot;
   }, [
     activeExpressionId,
     buildPetSyncState,
@@ -3925,7 +3946,7 @@ export function App() {
     if (!sock) return;
     const seq = ++obsStateSyncSeqRef.current;
     const resolvedAccessories = await prepareAccessoriesForObsSync(wornAccessoriesRef.current);
-    if (seq !== obsStateSyncSeqRef.current) return;
+    if (seq !== obsStateSyncSeqRef.current || obsSocketRef.current !== sock) return;
     const opts = renderOptionsRef.current;
     const syncedView =
       obsLockViewRef.current && obsLockedViewRef.current
@@ -4247,6 +4268,7 @@ export function App() {
     };
   }, [bridges?.obs, clearCamera, isObsMode, trackerRef]);
 
+  const prevObsSyncSnapshotRef = useRef<BridgeSyncSnapshot | null>(null);
   const obsStateSyncThrottleRef = useLazyRef(() =>
     createBridgeSyncThrottle(() => {
       void pushObsSnapshotRef.current();
@@ -4255,16 +4277,36 @@ export function App() {
 
   useEffect(() => () => {
     obsStateSyncThrottleRef.current.cancel();
+    prevObsSyncSnapshotRef.current = null;
   }, [obsStateSyncThrottleRef]);
 
-  // Push Studio stage changes to the local OBS bridge cache/clients (0ms leading edge for discrete toggles,
-  // 30Hz leading+trailing throttle during continuous physics/opacity/tracking slider edits).
+  // Push Studio stage changes to the local OBS bridge cache/clients:
+  // discrete transitions (expressions, visibility, accessories, switches) dispatch immediately at 0ms,
+  // while continuous numeric slider edits coalesce at 30Hz with trailing final-value delivery.
   useEffect(() => {
     if (isObsMode || !obsBridgeStatus.available) {
       obsStateSyncThrottleRef.current.cancel();
+      obsStateSyncSeqRef.current += 1;
+      prevObsSyncSnapshotRef.current = null;
       return;
     }
-    obsStateSyncThrottleRef.current.trigger();
+    const nextSnapshot: BridgeSyncSnapshot = {
+      discreteTokens: [
+        activeExpressionId,
+        exprPartOverrides,
+        loadedPackages,
+        renderOptions.head9AxisEnabled,
+        shownCharacterId,
+        stageCast,
+        targetCharacterId,
+        wornAccessories,
+      ],
+      partStates,
+      physicsConfig: physicsConfig as unknown as Readonly<Record<string, unknown>>,
+      trackingConfig: trackingConfig as unknown as Readonly<Record<string, unknown>>,
+    };
+    dispatchBridgeSync(obsStateSyncThrottleRef.current, prevObsSyncSnapshotRef.current, nextSnapshot);
+    prevObsSyncSnapshotRef.current = nextSnapshot;
   }, [
     activeExpressionId,
     exprPartOverrides,

@@ -4,12 +4,28 @@ export type BridgeTimerSchedule = (cb: () => void, delayMs: number) => number;
 export type BridgeTimerCancel = (id: number) => void;
 export type BridgeClock = () => number;
 
+export type BridgeSyncKind = 'none' | 'continuous' | 'discrete';
+
+export interface BridgeSyncPartState {
+  visible: boolean;
+  opacity: number;
+}
+
+export interface BridgeSyncSnapshot {
+  discreteTokens: readonly unknown[];
+  partStates: Readonly<Record<string, BridgeSyncPartState>>;
+  physicsConfig: Readonly<Record<string, unknown>>;
+  trackingConfig: Readonly<Record<string, unknown>>;
+}
+
 export interface BridgeSyncThrottle {
-  /** Emit immediately on leading edge when idle, or coalesce bursts into one trailing call after `delayMs`. */
+  /** Coalesced continuous delivery: leading edge when idle, otherwise one trailing call after `delayMs`. */
   trigger(): void;
+  /** Immediate discrete delivery (0 ms): cancels any pending trailing timer and always runs synchronously. */
+  immediate(): void;
   /** Synchronously run any pending trailing call and cancel its timer. */
   flush(): void;
-  /** Cancel any pending trailing call without running (e.g. on disconnect or unmount). */
+  /** Cancel any pending trailing call without running (e.g. on disconnect, suppression, or unmount). */
   cancel(): void;
 }
 
@@ -25,11 +41,93 @@ const defaultNow: BridgeClock = () =>
     ? performance.now()
     : Date.now();
 
+function classifyRecordNumericVsDiscrete(
+  prev: Readonly<Record<string, unknown>>,
+  next: Readonly<Record<string, unknown>>
+): BridgeSyncKind {
+  if (prev === next) return 'none';
+  const prevKeys = Object.keys(prev);
+  const nextKeys = Object.keys(next);
+  if (prevKeys.length !== nextKeys.length) return 'discrete';
+
+  let sawNumericDiff = false;
+  for (let i = 0; i < nextKeys.length; i++) {
+    const key = nextKeys[i];
+    if (!Object.prototype.hasOwnProperty.call(prev, key)) return 'discrete';
+    const a = prev[key];
+    const b = next[key];
+    if (Object.is(a, b)) continue;
+    if (typeof a === 'number' && typeof b === 'number') {
+      sawNumericDiff = true;
+      continue;
+    }
+    return 'discrete';
+  }
+  return sawNumericDiff ? 'continuous' : 'none';
+}
+
+function classifyPartStatesChange(
+  prev: Readonly<Record<string, BridgeSyncPartState>>,
+  next: Readonly<Record<string, BridgeSyncPartState>>
+): BridgeSyncKind {
+  if (prev === next) return 'none';
+  const prevKeys = Object.keys(prev);
+  const nextKeys = Object.keys(next);
+  if (prevKeys.length !== nextKeys.length) return 'discrete';
+
+  let sawOpacityDiff = false;
+  for (let i = 0; i < nextKeys.length; i++) {
+    const key = nextKeys[i];
+    if (!Object.prototype.hasOwnProperty.call(prev, key)) return 'discrete';
+    const a = prev[key];
+    const b = next[key];
+    if (a === b) continue;
+    if (!a || !b || a.visible !== b.visible) return 'discrete';
+    if (!Object.is(a.opacity, b.opacity)) {
+      sawOpacityDiff = true;
+    }
+  }
+  return sawOpacityDiff ? 'continuous' : 'none';
+}
+
 /**
- * Leading + trailing throttler for continuous Studio -> Pet / OBS state syncs.
- * Keeps discrete toggles (expressions, visibility, switches) at 0ms latency while capping
- * rapid slider bursts (`partStates`, `physicsConfig`, `trackingConfig`) to ~30 Hz with
- * guaranteed delivery of the final resting state.
+ * Classifies a bridge state transition so discrete toggles (expressions, visibility,
+ * tracking/physics switches, character/accessory/cast changes) deliver immediately at 0 ms,
+ * while continuous numeric slider edits (opacity, physics sliders, tracking sensitivities)
+ * coalesce at ~30 Hz.
+ */
+export function classifyBridgeSyncChange(
+  prev: BridgeSyncSnapshot | null,
+  next: BridgeSyncSnapshot
+): BridgeSyncKind {
+  if (!prev) return 'discrete';
+  if (prev.discreteTokens.length !== next.discreteTokens.length) return 'discrete';
+  for (let i = 0; i < next.discreteTokens.length; i++) {
+    if (!Object.is(prev.discreteTokens[i], next.discreteTokens[i])) {
+      return 'discrete';
+    }
+  }
+
+  let kind: BridgeSyncKind = 'none';
+  const partKind = classifyPartStatesChange(prev.partStates, next.partStates);
+  if (partKind === 'discrete') return 'discrete';
+  if (partKind === 'continuous') kind = 'continuous';
+
+  const physicsKind = classifyRecordNumericVsDiscrete(prev.physicsConfig, next.physicsConfig);
+  if (physicsKind === 'discrete') return 'discrete';
+  if (physicsKind === 'continuous') kind = 'continuous';
+
+  const trackingKind = classifyRecordNumericVsDiscrete(prev.trackingConfig, next.trackingConfig);
+  if (trackingKind === 'discrete') return 'discrete';
+  if (trackingKind === 'continuous') kind = 'continuous';
+
+  return kind;
+}
+
+/**
+ * Leading + trailing throttler with an explicit `immediate()` lane for discrete transitions.
+ * Discrete toggles always run at 0 ms (never queued behind a recent slider send and never
+ * coalesced away by a quick toggle-back), while continuous slider bursts coalesce at ~30 Hz.
  */
 export function createBridgeSyncThrottle(
   run: () => void,
@@ -74,6 +172,13 @@ export function createBridgeSyncThrottle(
       }
     },
 
+    immediate(): void {
+      clearPendingTimer();
+      pending = false;
+      lastRunAt = now();
+      run();
+    },
+
     flush(): void {
       clearPendingTimer();
       if (!pending) return;
@@ -87,4 +192,19 @@ export function createBridgeSyncThrottle(
       pending = false;
     },
   };
+}
+
+/** Dispatches a bridge state snapshot onto the immediate (discrete) or throttled (continuous) lane. */
+export function dispatchBridgeSync(
+  throttle: BridgeSyncThrottle,
+  prev: BridgeSyncSnapshot | null,
+  next: BridgeSyncSnapshot
+): BridgeSyncKind {
+  const kind = classifyBridgeSyncChange(prev, next);
+  if (kind === 'discrete') {
+    throttle.immediate();
+  } else if (kind === 'continuous') {
+    throttle.trigger();
+  }
+  return kind;
 }
