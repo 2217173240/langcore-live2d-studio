@@ -249,11 +249,10 @@ const HIGH_MAX_HZ = 9500;
 const F1_MIN_HZ = 250;
 const F2_MAX_HZ = 2700;
 
-function byteToLinearAmp(byteVal: number): number {
-  if (byteVal <= 0) return 0;
-  const v = byteVal / 255;
-  return Math.pow(10, ((v - 1) * DB_RANGE) / 20);
-}
+/** Linear amplitude for every AnalyserNode byte value, so per-bin loops avoid Math.pow. */
+const BYTE_TO_LINEAR_AMP = Float64Array.from({ length: 256 }, (_, byteVal) =>
+  byteVal === 0 ? 0 : Math.pow(10, ((byteVal / 255 - 1) * DB_RANGE) / 20)
+);
 
 function computeBandEnv(
   masked: Float32Array,
@@ -281,6 +280,7 @@ function computeBandEnv(
 export class SingingLipSyncProcessor {
   private prevByteSpec: Float32Array | null = null;
   private maskedScratch: Float32Array | null = null;
+  private envScratch: Float64Array | null = null;
 
   // Pre-allocated fixed-size A/V delay ring buffer (zero per-frame GC).
   private readonly ringOpen = new Float32Array(RING_LEN);
@@ -414,7 +414,11 @@ export class SingingLipSyncProcessor {
     if (!this.maskedScratch || this.maskedScratch.length !== n) {
       this.maskedScratch = new Float32Array(n);
     }
+    if (!this.envScratch || this.envScratch.length !== n) {
+      this.envScratch = new Float64Array(n);
+    }
     const masked = this.maskedScratch;
+    const env = this.envScratch;
 
     const kickLo = Math.max(1, Math.floor(KICK_MIN_HZ / binHz));
     const kickHi = Math.min(n - 1, Math.ceil(KICK_MAX_HZ / binHz));
@@ -427,7 +431,7 @@ export class SingingLipSyncProcessor {
     let kickSqSum = 0;
     let kickCount = 0;
     for (let i = kickLo; i <= kickHi; i++) {
-      const m = byteToLinearAmp(midByte[i]);
+      const m = BYTE_TO_LINEAR_AMP[midByte[i]];
       kickSqSum += m * m;
       kickCount++;
     }
@@ -444,8 +448,8 @@ export class SingingLipSyncProcessor {
 
     for (let i = vocalLo; i <= vocalHi; i++) {
       const mByteNorm = midByte[i] / 255;
-      const mAmp = byteToLinearAmp(midByte[i]);
-      const sAmp = hasSide ? byteToLinearAmp(sideByte![i]) : 0;
+      const mAmp = BYTE_TO_LINEAR_AMP[midByte[i]];
+      const sAmp = hasSide ? BYTE_TO_LINEAR_AMP[sideByte![i]] : 0;
 
       midVocalSqSum += mAmp * mAmp;
       sideVocalSqSum += sAmp * sAmp;
@@ -473,7 +477,7 @@ export class SingingLipSyncProcessor {
     let highJumpBins = 0;
     for (let i = highLo; i <= highHi; i++) {
       const mByteNorm = midByte[i] / 255;
-      const mAmp = byteToLinearAmp(midByte[i]);
+      const mAmp = BYTE_TO_LINEAR_AMP[midByte[i]];
       highSqSum += mAmp * mAmp;
       const diff = mByteNorm - this.prevByteSpec[i];
       if (diff > 0.12) highJumpBins++;
@@ -588,6 +592,7 @@ export class SingingLipSyncProcessor {
     let envCount = 0;
     for (let i = scanLo; i <= scanHi; i++) {
       const e = computeBandEnv(masked, i, vocalLo, vocalHi, envHalfBins);
+      env[i] = e;
       envSum += e;
       envCount++;
       if (e > p1Env) {
@@ -600,7 +605,7 @@ export class SingingLipSyncProcessor {
     let p2Env = 0;
     for (let i = scanLo; i <= scanHi; i++) {
       if (Math.abs(i - p1Idx) < sepBins) continue;
-      const e = computeBandEnv(masked, i, vocalLo, vocalHi, envHalfBins);
+      const e = env[i];
       if (e > p2Env) {
         p2Env = e;
         p2Idx = i;
