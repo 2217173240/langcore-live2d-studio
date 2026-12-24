@@ -935,7 +935,6 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                       min={0.3}
                       max={1.5}
                       step={0.05}
-                      defaultValue={0.75}
                       unit="×"
                       onChange={(v) => onChangeTrackingConfig({ micLipSpeed: v })}
                     />
@@ -946,7 +945,6 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     min={0.05}
                     max={0.85}
                     step={0.02}
-                    defaultValue={0.35}
                     onChange={(v) => onChangeTrackingConfig({ smoothing: v })}
                   />
                   <StudioSlider
@@ -955,7 +953,6 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     min={0.5}
                     max={2.0}
                     step={0.05}
-                    defaultValue={1.15}
                     onChange={(v) => onChangeTrackingConfig({ headSensitivity: v })}
                   />
                   <StudioSlider
@@ -964,7 +961,6 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     min={0.5}
                     max={2.0}
                     step={0.05}
-                    defaultValue={1.15}
                     onChange={(v) => onChangeTrackingConfig({ mouthSensitivity: v, eyeSensitivity: v })}
                   />
                 </div>
