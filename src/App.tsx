@@ -1532,7 +1532,7 @@ export function App() {
       pipWindow.document.title = `${activeCopy.studioTitle} · ${t.miniStageMode}`;
       syncMiniStageTheme(pipWindow, theme, document.documentElement.lang);
     }
-  }, [activeCopy.studioTitle, pipWindow, t.miniStageMode, theme]);
+  }, [activeCopy.name, activeCopy.studioTitle, pipWindow, t.miniStageMode, theme]);
 
   // Ensure open Mini Stage is cleanly closed if main tab reloads or unmounts
   useEffect(() => {
