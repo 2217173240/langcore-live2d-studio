@@ -130,6 +130,22 @@ function readJsonBody(
   });
 }
 
+function isValidSyncState(value: unknown): value is PetSyncState {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isValidPetStatus(value: unknown): value is PetRuntimeStatus {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const status = value as Record<string, unknown>;
+  return (
+    typeof status.visible === 'boolean' &&
+    typeof status.clickThroughLocked === 'boolean' &&
+    typeof status.captureProtected === 'boolean' &&
+    typeof status.webcamActive === 'boolean' &&
+    typeof status.audioActive === 'boolean'
+  );
+}
+
 function safeSend(ws: WsLike, msg: PetBridgeMessage): void {
   if (ws.readyState !== WS_OPEN) return;
   try {
@@ -230,6 +246,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
 
       if (role === 'studio') {
         if (msg.type === 'state:sync') {
+          if (!isValidSyncState(msg.state)) return;
           const prevWebcam = cachedState?.webcamEnabled;
           const prevAudio = cachedState?.audioLipSyncEnabled;
           cachedState = {
@@ -248,6 +265,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
         }
       } else {
         if (msg.type === 'pet:status') {
+          if (!isValidPetStatus(msg.status)) return;
           visible = msg.status.visible;
           clickThroughLocked = msg.status.clickThroughLocked;
           captureProtected = isCaptureProtectionSupported() && msg.status.captureProtected;
