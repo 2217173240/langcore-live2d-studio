@@ -616,14 +616,14 @@ export function createBridgeController(deps = {}) {
 
   async function connect(ip, port = DEFAULT_IPHONE_PORT) {
     const cleanIp = String(ip || '').trim();
-    const parts = cleanIp.split('.');
-    const validIpv4 =
-      parts.length === 4 &&
-      parts.every((seg) => /^\d{1,3}$/.test(seg) && Number(seg) >= 0 && Number(seg) <= 255);
-    if (!validIpv4) {
-      throw new Error('INVALID_IPV4');
+    if (!isIPv4(cleanIp)) {
+      throw createBridgeError('INVALID_IPV4', 400);
     }
-    const cleanPort = Number(port) || DEFAULT_IPHONE_PORT;
+    const parsedPort = Number(port);
+    const cleanPort =
+      Number.isFinite(parsedPort) && parsedPort >= 1
+        ? Math.min(65535, Math.trunc(parsedPort))
+        : DEFAULT_IPHONE_PORT;
     const seq = ++connectionSeq;
     await ensureUdpSocket();
     if (closed) {
@@ -634,7 +634,7 @@ export function createBridgeController(deps = {}) {
     }
 
     iphoneIp = cleanIp;
-    iphonePort = Math.max(1, Math.min(65535, cleanPort));
+    iphonePort = cleanPort;
     connected = true;
     lastPacketAt = 0;
     packetsInWindow = 0;
