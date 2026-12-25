@@ -45,7 +45,7 @@ export interface MiniStagePipViewProps {
   cameraStarting: boolean;
   faceDetected: boolean;
   renderHookRef: React.MutableRefObject<((params: ParamValues) => void) | null>;
-  pipVideoRef: React.MutableRefObject<HTMLVideoElement | null>;
+  pipVideoRef: React.Ref<HTMLVideoElement>;
   onToggleCamera: () => void;
   onCalibrate: () => void;
   onRecall: () => void;

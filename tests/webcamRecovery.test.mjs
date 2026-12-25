@@ -1,11 +1,13 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createServer } from 'vite';
 import {
   hasLiveVideoTrack,
   inspectForegroundWebcamState,
   resolveStartupWebcamCommit,
+  resolveWebcamVideoTarget,
   shouldEscalateAttachError,
 } from '../src/hooks/webcamRecovery.ts';
 import { resolvePetCameraEndedState } from '../src/bridge/petPlayback.ts';
@@ -665,5 +667,213 @@ test('GuestActorRuntime clears ready state on context restore and handles linked
     canvases[i].resetDrawCalls();
     runtimes[i].step(0.016, frame, actors[i], stageView, PHYSICS_OFF, false, undefined, true);
     assert.equal(canvases[i].drawCalls, 0);
+  }
+});
+
+test('resolveWebcamVideoTarget transitions from mainVideo to lazy-mounted pipVideo and App wires pipVideoEl into attachVideo', () => {
+  const mainVideo = makeVideo();
+  const pipVideo = makeVideo({ srcObject: null });
+
+  // Closed Mini Stage always targets mainVideo.
+  assert.equal(
+    resolveWebcamVideoTarget({ miniStageOpen: false, pipVideo, mainVideo }),
+    mainVideo
+  );
+  // First Mini Stage open while React.lazy Suspense fallback is mounted (pipVideo === null) falls back to mainVideo.
+  assert.equal(
+    resolveWebcamVideoTarget({ miniStageOpen: true, pipVideo: null, mainVideo }),
+    mainVideo
+  );
+  // Once LazyMiniStagePipView resolves and mounts <video>, target switches to pipVideo.
+  assert.equal(
+    resolveWebcamVideoTarget({ miniStageOpen: true, pipVideo, mainVideo }),
+    pipVideo
+  );
+  // Both missing -> null.
+  assert.equal(
+    resolveWebcamVideoTarget({ miniStageOpen: true, pipVideo: null, mainVideo: null }),
+    null
+  );
+
+  // Source wiring guard: App must track lazy MiniStagePipView <video> mount via state + callback ref
+  // so attachVideo re-runs when the Suspense chunk finishes loading.
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const pipView = readFileSync(new URL('../src/components/MiniStagePipView.tsx', import.meta.url), 'utf8');
+  assert.match(app, /const \[pipVideoEl,\s*setPipVideoEl\]\s*=\s*useState<HTMLVideoElement \| null>\(null\)/);
+  assert.match(app, /const handlePipVideoRef\s*=\s*useCallback\(\(node:\s*HTMLVideoElement \| null\)\s*=>\s*\{[\s\S]*?pipVideoRef\.current\s*=\s*node;[\s\S]*?setPipVideoEl\(node\);/);
+  assert.match(app, /pipVideoRef=\{handlePipVideoRef\}/);
+  assert.match(app, /\[isMobile,\s*miniStageOpen,\s*pipVideoEl,\s*holoCardOpen,\s*showCameraError,\s*trackerRef\]/);
+  assert.match(pipView, /pipVideoRef:\s*React\.Ref<HTMLVideoElement>/);
+});
+
+test('WebcamFaceTracker media handoff preserves same stream across lazy first PiP open, hide, close, reopen, and foreground recovery', async () => {
+  const { WebcamFaceTracker } = await vite.ssrLoadModule('banana-live2d-player/tracking');
+
+  const makeMockDoc = () => {
+    const listeners = new Map();
+    return {
+      hidden: false,
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type).add(fn);
+      },
+      removeEventListener(type, fn) {
+        listeners.get(type)?.delete(fn);
+      },
+      listenerCount(type) {
+        return listeners.get(type)?.size ?? 0;
+      },
+    };
+  };
+
+  const makeMockVideoEl = (ownerDocument) => {
+    let playCalls = 0;
+    return {
+      ownerDocument,
+      srcObject: null,
+      paused: true,
+      ended: false,
+      currentTime: 0,
+      play: async function () {
+        playCalls += 1;
+        this.paused = false;
+      },
+      get playCalls() {
+        return playCalls;
+      },
+    };
+  };
+
+  const track = {
+    id: 'track-main-1',
+    readyState: 'live',
+    muted: false,
+    stop() {
+      this.readyState = 'ended';
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const liveStream = {
+    id: 'stream-main-1',
+    getTracks: () => [track],
+    getVideoTracks: () => [track],
+  };
+
+  const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        getUserMedia: async () => liveStream,
+      },
+    },
+  });
+
+  const mainDoc = makeMockDoc();
+  const pipDoc1 = makeMockDoc();
+  const pipDoc2 = makeMockDoc();
+  const mainVideo = makeMockVideoEl(mainDoc);
+  const pipVideo1 = makeMockVideoEl(pipDoc1);
+  const pipVideo2 = makeMockVideoEl(pipDoc2);
+
+  const tracker = new WebcamFaceTracker();
+  // Stub landmarker so start() exercises real stream acquisition and attachVideo without WASM.
+  tracker.landmarker = { close() {} };
+
+  let miniStageOpen = false;
+  let pipVideoEl = null;
+  let attachedVideo = null;
+
+  const syncAttach = async () => {
+    const target = resolveWebcamVideoTarget({
+      miniStageOpen,
+      pipVideo: pipVideoEl,
+      mainVideo,
+    });
+    assert.ok(target);
+    await tracker.attachVideo(target);
+    assert.equal(hasLiveVideoTrack(target.srcObject), true);
+    attachedVideo = target;
+  };
+
+  try {
+    // 0. Start camera on mainVideo.
+    await tracker.start(mainVideo);
+    attachedVideo = mainVideo;
+    assert.equal(tracker.isRunning(), true);
+    assert.equal(mainVideo.srcObject, liveStream);
+    assert.equal(mainDoc.listenerCount('visibilitychange'), 1);
+
+    // 1a. First PiP open while React.lazy <Suspense fallback={null}> is active (pipVideoEl === null).
+    miniStageOpen = true;
+    pipVideoEl = null;
+    await syncAttach();
+    assert.equal(mainVideo.srcObject, liveStream, 'stream stays live on mainVideo before lazy PiP mounts');
+    assert.equal(attachedVideo, mainVideo);
+
+    // 1b. LazyMiniStagePipView resolves and mounts <video> via callback ref -> re-runs attach effect.
+    pipVideoEl = pipVideo1;
+    await syncAttach();
+    assert.equal(mainVideo.srcObject, null, 'opener video is detached once PiP video mounts');
+    assert.equal(pipVideo1.srcObject, liveStream, 'same MediaStream migrates to first PiP video');
+    assert.equal(attachedVideo, pipVideo1);
+    assert.equal(pipDoc1.listenerCount('visibilitychange'), 1);
+    assert.equal(mainDoc.listenerCount('visibilitychange'), 0);
+
+    // 2. Hide opener tab -> PiP stream remains live; returning to foreground with paused PiP video triggers resume-video.
+    mainDoc.hidden = true;
+    assert.equal(hasLiveVideoTrack(pipVideo1.srcObject), true);
+    pipVideo1.paused = true;
+    mainDoc.hidden = false;
+    const fgTargetDuringPip = resolveWebcamVideoTarget({ miniStageOpen, pipVideo: pipVideoEl, mainVideo });
+    assert.equal(
+      inspectForegroundWebcamState({
+        running: tracker.isRunning(),
+        starting: false,
+        hidden: mainDoc.hidden,
+        video: fgTargetDuringPip,
+        attached: Boolean(fgTargetDuringPip && fgTargetDuringPip === attachedVideo),
+      }),
+      'resume-video'
+    );
+    await fgTargetDuringPip.play();
+    assert.equal(pipVideo1.paused, false);
+
+    // 3. Close PiP back to mainVideo -> same stream hands back to mainVideo cleanly.
+    miniStageOpen = false;
+    pipVideoEl = null;
+    await syncAttach();
+    assert.equal(pipVideo1.srcObject, null);
+    assert.equal(mainVideo.srcObject, liveStream, 'same MediaStream returns to mainVideo on PiP close');
+    assert.equal(attachedVideo, mainVideo);
+    assert.equal(mainDoc.listenerCount('visibilitychange'), 1);
+    assert.equal(pipDoc1.listenerCount('visibilitychange'), 0);
+
+    // 4. Reopen PiP -> same stream hands off to the newly mounted pipVideo2 and foreground dead-track recovery works.
+    miniStageOpen = true;
+    pipVideoEl = pipVideo2;
+    await syncAttach();
+    assert.equal(mainVideo.srcObject, null);
+    assert.equal(pipVideo2.srcObject, liveStream, 'same MediaStream migrates to reopened PiP video');
+    assert.equal(attachedVideo, pipVideo2);
+    assert.equal(pipDoc2.listenerCount('visibilitychange'), 1);
+
+    track.readyState = 'ended';
+    const fgTargetReopened = resolveWebcamVideoTarget({ miniStageOpen, pipVideo: pipVideoEl, mainVideo });
+    assert.equal(
+      inspectForegroundWebcamState({
+        running: tracker.isRunning(),
+        starting: false,
+        hidden: false,
+        video: fgTargetReopened,
+        attached: Boolean(fgTargetReopened && fgTargetReopened === attachedVideo),
+      }),
+      'track-ended'
+    );
+  } finally {
+    tracker.stop();
+    if (origNav) Object.defineProperty(globalThis, 'navigator', origNav);
+    else delete globalThis.navigator;
   }
 });
