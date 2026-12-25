@@ -2367,3 +2367,206 @@ test('Gemini Live CLI finishes turns that end with no audio chunks (tool-call-on
     ]);
   }
 });
+
+test('AgentDriverEngine.startRecording stops canvas.captureStream tracks on completion, interrupt, error, and constructor throw, and sanitizes NaN fps', async () => {
+  const origWs = globalThis.WebSocket;
+  const origMediaRecorder = globalThis.MediaRecorder;
+  const origFetch = globalThis.fetch;
+
+  const createdSockets = [];
+  const createdRecorders = [];
+  const capturedFps = [];
+  const createdTracks = [];
+  let failNextRecorderCtor = false;
+
+  class FakeWebSocket extends EventTarget {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    constructor(url) {
+      super();
+      this.url = url;
+      this.readyState = 1;
+      this.sent = [];
+      createdSockets.push(this);
+    }
+    send(data) {
+      this.sent.push(JSON.parse(data));
+    }
+    close() {
+      this.readyState = 3;
+    }
+    deliver(msg) {
+      this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(msg) }));
+    }
+  }
+
+  class FakeMediaRecorder {
+    static isTypeSupported() {
+      return true;
+    }
+    constructor(stream, opts) {
+      if (failNextRecorderCtor) {
+        failNextRecorderCtor = false;
+        throw new Error('recorder ctor boom');
+      }
+      this.stream = stream;
+      this.mimeType = opts?.mimeType || 'video/webm';
+      this.state = 'inactive';
+      this.ondataavailable = null;
+      this.onerror = null;
+      this.onstop = null;
+      createdRecorders.push(this);
+    }
+    start() {
+      this.state = 'recording';
+    }
+    stop() {
+      this.state = 'inactive';
+      this.ondataavailable?.({ data: new Blob([new Uint8Array([1, 2, 3])], { type: this.mimeType }) });
+      this.onstop?.();
+    }
+  }
+
+  const fakeCanvas = {
+    captureStream(fps) {
+      capturedFps.push(fps);
+      const track = {
+        stopCalls: 0,
+        stop() {
+          this.stopCalls += 1;
+        },
+      };
+      createdTracks.push(track);
+      return {
+        getTracks() {
+          return [track];
+        },
+      };
+    },
+  };
+
+  globalThis.WebSocket = FakeWebSocket;
+  globalThis.MediaRecorder = FakeMediaRecorder;
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, outputPath: 'out.webm', bytes: 3 }),
+  });
+
+  const engine = new AgentDriverEngine({
+    role: 'studio',
+    getCharacterId: () => 'char-a',
+    getAvailableCharacters: () => ['char-a'],
+    getExpressions: () => ['neutral'],
+    getProps: () => [],
+    getCanvas: () => fakeCanvas,
+    onSetExpression: () => {},
+    onSetCharacter: () => {},
+    onSetPartVisibility: () => {},
+    onSetProp: () => {},
+    onStatusChange: () => {},
+  });
+
+  try {
+    engine.connect('ws://127.0.0.1:5179/ws/agent?role=studio');
+    const ws = createdSockets[0];
+    assert.ok(ws);
+
+    // 1. Normal clip completion stops track on recorder.onstop and sanitizes NaN fps to 30
+    ws.deliver({
+      type: 'perform',
+      requestId: 'rec-normal',
+      allowAudio: false,
+      allowRecord: true,
+      payload: {
+        mode: 'replace',
+        durationSec: 0.25,
+        record: { outputPath: 'normal.webm', fps: Number.NaN },
+      },
+    });
+    await waitFor(() => createdRecorders.length === 1, 1000, 5);
+    assert.equal(capturedFps[0], 30, 'NaN fps must fall back to 30');
+    assert.equal(createdTracks[0].stopCalls, 0);
+    const working = createDefaultParams();
+    await waitFor(() => {
+      engine.sample(working, 0.016);
+      return createdTracks[0].stopCalls === 1;
+    }, 1000, 10);
+    assert.equal(createdTracks[0].stopCalls, 1);
+
+    // 2. Interrupt stops track immediately
+    ws.deliver({
+      type: 'perform',
+      requestId: 'rec-interrupt',
+      allowAudio: false,
+      allowRecord: true,
+      payload: {
+        mode: 'replace',
+        durationSec: 5,
+        record: { outputPath: 'interrupt.webm', fps: 24 },
+      },
+    });
+    await waitFor(() => createdRecorders.length === 2, 1000, 5);
+    assert.equal(capturedFps[1], 24);
+    assert.equal(createdTracks[1].stopCalls, 0);
+    ws.deliver({ type: 'interrupt', resetState: true });
+    assert.equal(createdTracks[1].stopCalls, 1);
+
+    // 3. recorder.onerror stops track immediately (and teardown does not double-stop)
+    ws.deliver({
+      type: 'perform',
+      requestId: 'rec-error',
+      allowAudio: false,
+      allowRecord: true,
+      payload: {
+        mode: 'replace',
+        durationSec: 5,
+        record: { outputPath: 'error.webm' },
+      },
+    });
+    await waitFor(() => createdRecorders.length === 3, 1000, 5);
+    createdRecorders[2].onerror?.({ error: new Error('encode failed') });
+    assert.equal(createdTracks[2].stopCalls, 1);
+    ws.deliver({ type: 'interrupt', resetState: true });
+    assert.equal(createdTracks[2].stopCalls, 1);
+
+    // 4. MediaRecorder constructor throw still stops the already-created captureStream track
+    failNextRecorderCtor = true;
+    ws.deliver({
+      type: 'perform',
+      requestId: 'rec-ctor-throw',
+      allowAudio: false,
+      allowRecord: true,
+      payload: {
+        mode: 'replace',
+        durationSec: 5,
+        record: { outputPath: 'ctor.webm' },
+      },
+    });
+    await waitFor(() => createdTracks.length === 4, 1000, 5);
+    assert.equal(createdTracks[3].stopCalls, 1);
+
+    // 5. dispose() stops active captureStream track
+    ws.deliver({ type: 'interrupt', resetState: true });
+    ws.deliver({
+      type: 'perform',
+      requestId: 'rec-dispose',
+      mode: 'interrupt',
+      allowAudio: false,
+      allowRecord: true,
+      payload: {
+        durationSec: 5,
+        record: { outputPath: 'dispose.webm' },
+      },
+    });
+    await waitFor(() => createdTracks.length === 5, 1000, 5);
+    assert.equal(createdTracks[4].stopCalls, 0);
+    engine.dispose();
+    assert.equal(createdTracks[4].stopCalls, 1);
+  } finally {
+    engine.dispose();
+    globalThis.WebSocket = origWs;
+    globalThis.MediaRecorder = origMediaRecorder;
+    globalThis.fetch = origFetch;
+  }
+});
