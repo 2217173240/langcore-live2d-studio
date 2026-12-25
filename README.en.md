@@ -393,8 +393,6 @@ Huge thanks to the community contributors shipping features, fixes, and docs to 
 
 Project maintainers and core contributors [@Misakago](https://github.com/Misakago), [@2217173240](https://github.com/2217173240), and [@BEIzzI-awa](https://github.com/BEIzzI-awa) have been selected for OpenAI's [Codex for Open Source](https://openai.com/form/codex-for-oss/) program. We thank OpenAI for supporting open-source maintainers.
 
-The OpenAI logo belongs to OpenAI. Individual participation in the program does not imply official endorsement or certification of this project by OpenAI.
-
 ## Contributing
 
 **Issue first, then PR.** Link the issue in the PR body with `Fixes #N`. See the [module map, checks and media guidelines](./.github/CONTRIBUTING.md#where-should-a-change-go).

@@ -407,8 +407,6 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
 
 本项目维护者及核心贡献者 [@Misakago](https://github.com/Misakago)、[@2217173240](https://github.com/2217173240) 和 [@BEIzzI-awa](https://github.com/BEIzzI-awa) 均已入选 OpenAI 的 [Codex for Open Source](https://openai.com/form/codex-for-oss/) 计划。感谢 OpenAI 对开源维护工作的支持。
 
-OpenAI 标识归 OpenAI 所有。维护者个人入选该计划不代表 OpenAI 对本项目的官方背书或认证。
-
 ## 如何贡献
 
 **先 Issue，后 PR。** 没有 `Fixes #编号` 的 Pull Request 会被 CI 拒绝。详见 [CONTRIBUTING.md](./.github/CONTRIBUTING.md)。

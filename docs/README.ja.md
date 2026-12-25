@@ -351,8 +351,6 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 
 本プロジェクトのメンテナーおよび主要コントリビューターである [@Misakago](https://github.com/Misakago)、[@2217173240](https://github.com/2217173240)、[@BEIzzI-awa](https://github.com/BEIzzI-awa) が、OpenAI の [Codex for Open Source](https://openai.com/form/codex-for-oss/) プログラムに選出されました。オープンソースのメンテナンス活動に対する OpenAI のご支援に感謝いたします。
 
-OpenAI のロゴは OpenAI に帰属します。個人としてのプログラム参加は、OpenAI による本プロジェクトの公式な推奨や認定を意味するものではありません。
-
 ## 関連リンク
 
 
