@@ -866,6 +866,10 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
         workPng = clonePng(png);
         cleanAlphaDust(workPng, dustThreshold);
       }
+      if (healPinholes !== false && /(?:^|_)sclera(?:$|_)/i.test(id)) {
+        if (workPng === png) workPng = clonePng(png);
+        healScleraPinholes(workPng.data, workPng.width, workPng.height);
+      }
       bounds = cropAndSave(workPng, id, 2);
       sanitySheet = workPng;
     } else {
