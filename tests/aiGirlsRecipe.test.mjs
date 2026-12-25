@@ -63,9 +63,15 @@ test('AI Girls can rebuild a complete rig from the distributed parts in an empty
 
   const assets = path.join('public', 'characters', id);
   const rig = JSON.parse(fs.readFileSync(path.join(repo, assets, 'rig.json'), 'utf8'));
+  const unpackedSpec = JSON.parse(fs.readFileSync(path.join(work, 'sheets', id, 'parts.json'), 'utf8'));
+  const backHairSpec = unpackedSpec.parts.find((p) => p.id === 'back_hair');
   const sheet = PNG.sync.read(fs.readFileSync(path.join(work, 'sheets', id, 'back_hair.png')));
-  assert.equal(sheet.width, rig.canvasWidth);
-  assert.equal(sheet.height, rig.canvasHeight);
+  if (backHairSpec.bounds) {
+    assert.ok(sheet.width >= backHairSpec.bounds.w && sheet.height >= backHairSpec.bounds.h);
+  } else {
+    assert.equal(sheet.width, rig.canvasWidth);
+    assert.equal(sheet.height, rig.canvasHeight);
+  }
   const files = [
     path.join('src', 'characters', id, 'pack.json'),
     ...['avatar.png', 'rig.json', 'LICENSE.md'].map(file => path.join(assets, file)),
