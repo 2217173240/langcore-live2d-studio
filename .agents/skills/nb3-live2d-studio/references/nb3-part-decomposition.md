@@ -1,6 +1,6 @@
 # Nano Banana 3 Character & 47-Part Live2D Decomposition
 
-> Default order: lock the master sheet (§1), run the 4-pass batch split template ([nb3-batch-split-template.md](./nb3-batch-split-template.md)) for the first ~21 registered parts, then use the per-part prompts below (§3) only for the parts it does not produce. Without an API key for the script, use §3 for every part.
+> Default order: lock the master sheet (§1), run the 4-pass batch split template ([nb3-batch-split-template.md](./nb3-batch-split-template.md)) for the first ~21 registered parts, then use the per-part prompts below (§3) only for the parts it does not produce. Without `GEMINI_API_KEY` for the script, prefer a built-in native-RGBA Nano Banana 3 tool for §3; if no Nano Banana 3 backend is available (or it fails / hits quota limits), pause and follow the friendly setup / confirmation flow in `SKILL.md` before any fallback.
 
 ## 1. Master Reference Sheet Rules
 Before splitting any layer, generate or lock a single canonical **front neutral master image** (`864×1152` / `3:4` aspect ratio):
@@ -54,7 +54,7 @@ Use this exact layering hierarchy when rigging an anime character (adapt charact
 > Imagine the face lifted off. Paint a solid continuous opaque interior behind the entire face and a movement margin around both cheeks. Carry the neighboring nape hair's shadow value, hue and strand direction through the hidden region. On white or silver hair use its local lavender or gray shadow. Keep exposed highlights on the outside. No face-shaped opening, bright crown inside the hair, face outline, skin, duplicated fringe or black disk. Preserve all visible hair and its original length.
 
    - Confirm the character's identity from the actual illustration and its source before naming a pack. Check visible labels and logos if catalog names disagree. Keep source identifiers and author attribution traceable.
-3. **Quota Fallback**: Prefer built-in `image-generator` subagent first. If quota-limited and the user provides a temporary Google AI Studio key, call `gemini-3-pro-image-preview` via a scratch script outside the repo, verify outputs, never commit the key, and remind the user to revoke it once finished.
+3. **If generation fails or quota runs out**, pause even if a key is configured. Follow [Phase 1 of the skill](../SKILL.md) for private setup, aligned layers or a fallback with informed consent. Report any degraded or unverified parts in QA.
 
 ### 3.1 Primary: native transparent RGBA PNG + full-canvas coordinate lock
 Select transparent output when supported and describe the alpha requirement in the prompt. Keep each part registered to the same master. Use the master's actual dimensions in these example blocks.
