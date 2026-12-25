@@ -57,6 +57,7 @@ import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
 import { StudioSlider } from './StudioSlider';
 import { WebcamFpsCapControl } from './WebcamFpsCapControl';
 import type { LiveParamStore } from '../engine/liveParamStore';
+import { TRACKING_SLIDER_DEFAULTS } from '../engine/trackingConfigStorage';
 import type { HeadAngles } from './headDirections';
 import { SPEECH_LABELS } from './speechLabels';
 const LazySpeechPanel = lazy(() =>
@@ -928,6 +929,24 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                 )}
 
                 <div className="flex flex-col gap-0.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                      {t.sensitivity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onChangeTrackingConfig(TRACKING_SLIDER_DEFAULTS)}
+                      aria-label={`${t.reset} ${t.sensitivity}`}
+                      className="md3-interactive flex items-center gap-1 px-2.5 h-7 rounded-full text-[11px] font-medium cursor-pointer"
+                      style={{
+                        background: 'var(--md-sys-color-surface-container-high)',
+                        color: 'var(--md-sys-color-on-surface)',
+                      }}
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>{t.reset}</span>
+                    </button>
+                  </div>
                   {audioActive && (
                     <StudioSlider
                       label={t.micLipSpeed}
