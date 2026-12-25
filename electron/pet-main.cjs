@@ -15,6 +15,7 @@ const {
   shouldForwardLockedMouseEvents,
 } = require('./petInput.cjs');
 const { applyPetBackgroundThrottling } = require('./petThrottling.cjs');
+const { isAllowedLocalOrigin: checkAllowedLocalOrigin } = require('./petOrigin.cjs');
 
 let platformInput = null;
 let win32Api = null;
@@ -852,19 +853,7 @@ function setupTray() {
 }
 
 function isAllowedLocalOrigin(urlString) {
-  if (!urlString) return false;
-  try {
-    const parsed = new URL(urlString);
-    const allowed = new URL(ALLOWED_ORIGIN);
-    if (parsed.origin === allowed.origin) return true;
-    return (
-      parsed.hostname === 'localhost' ||
-      parsed.hostname === '127.0.0.1' ||
-      parsed.hostname === '::1'
-    );
-  } catch {
-    return false;
-  }
+  return checkAllowedLocalOrigin(urlString, ALLOWED_ORIGIN);
 }
 
 function setupMediaPermissions() {
