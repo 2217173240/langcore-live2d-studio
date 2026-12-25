@@ -24,6 +24,7 @@ import {
   type WebcamFaceTracker,
   type WebcamFramePacer,
 } from 'banana-live2d-player/tracking';
+import { clearHeldPose, createHeldPose, stepHeldPose, type HeldPose } from '../engine/heldPose';
 import type { LiveParamStore } from '../engine/liveParamStore';
 import {
   createMicLipEnvelopeState,
@@ -136,6 +137,8 @@ export interface UseMainStageRenderLoopOptions {
   pointerClientRef: React.MutableRefObject<{ x: number; y: number; active: boolean }>;
   cursorTargetRef: React.MutableRefObject<{ x: number; y: number }>;
   cursorEyesOnlyRef: React.MutableRefObject<boolean>;
+  holdLastPoseRef: React.MutableRefObject<boolean>;
+  targetCharacterIdRef: React.MutableRefObject<string>;
   isMobileRef: React.MutableRefObject<boolean>;
   mobileSheetRef: React.MutableRefObject<MobileSheetId | null>;
   iphoneStatusRef: React.MutableRefObject<IPhoneBridgeStatus>;
@@ -210,6 +213,7 @@ interface MainStageScratch {
   readonly uiSyncAction: StudioUiSyncAction;
   readonly webcamFramePacer: WebcamFramePacer;
   readonly micLipState: MicLipEnvelopeState;
+  readonly heldPose: HeldPose;
   readonly resizeDefer: PetResizeDeferState;
 }
 
@@ -271,6 +275,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       uiSyncAction: { syncLiveParams: false, telemetryAction: 'none' },
       webcamFramePacer: createWebcamFramePacer(),
       micLipState: createMicLipEnvelopeState(),
+      heldPose: createHeldPose(),
       resizeDefer: createPetResizeDeferState(),
     };
   }
@@ -413,6 +418,8 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         pointerClientRef,
         cursorTargetRef,
         cursorEyesOnlyRef,
+        holdLastPoseRef,
+        targetCharacterIdRef,
         isMobileRef,
         mobileSheetRef,
         iphoneStatusRef,
@@ -603,6 +610,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         resetMicLipEnvelopeState(stageScratch.micLipState);
         singingLipSyncRef.current.suppressImmediate();
         syncSingingStatus(IDLE_SINGING_STATUS);
+        clearHeldPose(stageScratch.heldPose);
         if (loopPolicy.syncUiState) {
           stageScratch.uiSyncState.accum += dt;
           if (stageScratch.uiSyncState.accum >= 0.08) {
@@ -674,6 +682,8 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         mode === 'webcam' &&
         effectiveSource === 'iphone' &&
         iphoneStatusRef.current.connected;
+      let faceSource: TrackingSource | null = null;
+      let trackedFace: Partial<ParamValues> | null = null;
 
       if (mode === 'webcam' && mockTrackingRef.current?.enabled) {
         const mock = mockTrackingRef.current;
@@ -686,7 +696,9 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           trackingConfigRef.current
         );
         latestTelemetry = tel;
+        faceSource = 'iphone';
         if (tracked && tel.faceDetected) {
+          trackedFace = tracked;
           allowAutoBlink = false;
           const baseCheek = working.ParamCheek;
           Object.assign(working, tracked);
@@ -698,7 +710,9 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           miniStageOpenRef.current ? { petEyeCompensation: true } : undefined
         );
         latestTelemetry = tel;
+        faceSource = 'webcam';
         if (tracked && tel.faceDetected) {
+          trackedFace = tracked;
           allowAutoBlink = false;
           Object.assign(working, tracked);
         }
@@ -707,6 +721,12 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           trackingConfigRef.current.privacyMode
         );
       }
+      stepHeldPose(
+        stageScratch.heldPose,
+        holdLastPoseRef.current && faceSource ? `${faceSource}:${targetCharacterIdRef.current}` : null,
+        trackedFace,
+        working
+      );
 
       if (audioActiveRef.current) {
         stepMicLipSpeed(

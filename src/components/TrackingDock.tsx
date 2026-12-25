@@ -30,6 +30,7 @@ import {
   type TrackingTelemetry,
   type VowelPreset,
 } from '../types/live2d';
+import { HoldPoseToggle } from './HoldPoseToggle';
 import { StudioSlider } from './StudioSlider';
 import { WebcamFpsCapControl } from './WebcamFpsCapControl';
 import { useI18n } from '../i18n/translations';
@@ -60,6 +61,8 @@ interface TrackingDockProps {
   onToggleOutfitAccessories: () => void;
   trackingConfig: FaceTrackingConfig;
   onChangeTrackingConfig: (patch: Partial<FaceTrackingConfig>) => void;
+  holdLastPose: boolean;
+  onToggleHoldLastPose: () => void;
   telemetry: TrackingTelemetry;
   webcamActive?: boolean;
   cameraStarting: boolean;
@@ -104,6 +107,8 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
   onToggleOutfitAccessories,
   trackingConfig,
   onChangeTrackingConfig,
+  holdLastPose,
+  onToggleHoldLastPose,
   telemetry,
   webcamActive,
   cameraStarting,
@@ -778,6 +783,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             <span className="truncate max-w-full px-0.5">{audioStarting ? t.cancelMic : t.audioLipSync}</span>
           </button>
         </div>
+        <HoldPoseToggle enabled={holdLastPose} onToggle={onToggleHoldLastPose} />
 
         {/* Shared OBS Live Transparent Mirror Controls (PC Webcam + iPhone VTS) */}
         <div

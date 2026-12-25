@@ -54,6 +54,7 @@ import { countWornOutfitAccessories } from '../characters/outfitAccessories';
 import { CharacterSwitcher } from './CharacterSwitcher';
 import { useStudioExtras } from './studioI18nExtras';
 import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
+import { HoldPoseToggle } from './HoldPoseToggle';
 import { StudioSlider } from './StudioSlider';
 import { WebcamFpsCapControl } from './WebcamFpsCapControl';
 import type { LiveParamStore } from '../engine/liveParamStore';
@@ -122,6 +123,8 @@ interface MobileStudioChromeProps {
   // Face tracking
   trackingConfig: FaceTrackingConfig;
   onChangeTrackingConfig: (patch: Partial<FaceTrackingConfig>) => void;
+  holdLastPose: boolean;
+  onToggleHoldLastPose: () => void;
   telemetry: TrackingTelemetry;
   webcamActive?: boolean;
   cameraStarting: boolean;
@@ -219,6 +222,8 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   onSelectVowel,
   trackingConfig,
   onChangeTrackingConfig,
+  holdLastPose,
+  onToggleHoldLastPose,
   telemetry,
   webcamActive,
   cameraStarting,
@@ -900,6 +905,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     <span className="truncate max-w-full px-0.5">{audioStarting ? t.cancelMic : t.audioLipSync}</span>
                   </button>
                 </div>
+                <HoldPoseToggle enabled={holdLastPose} onToggle={onToggleHoldLastPose} />
 
                 {cameraActive && (
                   <div
