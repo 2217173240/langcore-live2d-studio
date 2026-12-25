@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { EXTENSION_HUB_COPY } from '../src/packages/packageI18n.ts';
+import { ALL_PLUGIN_PERMISSIONS } from '../src/packages/packageProtocol.ts';
 
 const TRANSLATIONS_PATH = fileURLToPath(new URL('../src/i18n/translations.tsx', import.meta.url));
 const EXPECTED_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko'];
@@ -56,8 +58,8 @@ function collectObjectLeafEntries(objNode, sf, prefix = '', entries = new Map(),
   return { entries, duplicates };
 }
 
-function parseTranslationDictionaries(sourceText, filePath = TRANSLATIONS_PATH) {
-  const sf = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+function readDeclarations(filePath) {
+  const sf = ts.createSourceFile(filePath, readFileSync(filePath, 'utf8'), ts.ScriptTarget.Latest, true);
   const topLevelDecls = new Map();
   for (const stmt of sf.statements) {
     if (ts.isVariableStatement(stmt)) {
@@ -69,9 +71,13 @@ function parseTranslationDictionaries(sourceText, filePath = TRANSLATIONS_PATH) 
     }
   }
 
+  return { sf, topLevelDecls };
+}
+
+function declaredLocaleIds({ sf, topLevelDecls }) {
   const localesExpr = topLevelDecls.get('LOCALES');
   assert.ok(localesExpr && ts.isArrayLiteralExpression(localesExpr), 'LOCALES array must be declared');
-  const declaredLocales = localesExpr.elements.map((el) => {
+  return localesExpr.elements.map((el) => {
     assert.ok(ts.isObjectLiteralExpression(el), 'Each LOCALES item must be an object literal');
     const idProp = el.properties.find(
       (p) => ts.isPropertyAssignment(p) && getPropertyName(p.name, sf) === 'id'
@@ -79,13 +85,15 @@ function parseTranslationDictionaries(sourceText, filePath = TRANSLATIONS_PATH) 
     assert.ok(idProp && ts.isPropertyAssignment(idProp) && ts.isStringLiteral(idProp.initializer));
     return idProp.initializer.text;
   });
+}
 
-  const dictsExpr = topLevelDecls.get('DICTIONARIES');
-  assert.ok(dictsExpr && ts.isObjectLiteralExpression(dictsExpr), 'DICTIONARIES map must be declared');
+function assertDictionaryParity({ sf, topLevelDecls }, name) {
+  const dictsExpr = topLevelDecls.get(name);
+  assert.ok(dictsExpr && ts.isObjectLiteralExpression(dictsExpr), `${name} map must be declared`);
 
   const localeEntries = new Map();
   for (const prop of dictsExpr.properties) {
-    assert.ok(ts.isPropertyAssignment(prop), 'DICTIONARIES entries must be property assignments');
+    assert.ok(ts.isPropertyAssignment(prop), `${name} entries must be property assignments`);
     const locale = getPropertyName(prop.name, sf);
     const target = ts.isIdentifier(prop.initializer)
       ? topLevelDecls.get(prop.initializer.text)
@@ -99,14 +107,6 @@ function parseTranslationDictionaries(sourceText, filePath = TRANSLATIONS_PATH) 
     localeEntries.set(locale, entries);
   }
 
-  return { declaredLocales, localeEntries };
-}
-
-test('src/i18n/translations.tsx keeps all 5 locales in exact key parity with non-empty values', () => {
-  const src = readFileSync(TRANSLATIONS_PATH, 'utf8');
-  const { declaredLocales, localeEntries } = parseTranslationDictionaries(src);
-
-  assert.deepEqual([...declaredLocales].sort(), [...EXPECTED_LOCALES].sort());
   assert.deepEqual([...localeEntries.keys()].sort(), [...EXPECTED_LOCALES].sort());
 
   const baselineLocale = 'zh-CN';
@@ -129,5 +129,38 @@ test('src/i18n/translations.tsx keeps all 5 locales in exact key parity with non
       }
     }
     assert.deepEqual(emptyKeys, [], `Locale "${locale}" has empty translation values: ${emptyKeys.join(', ')}`);
+  }
+}
+
+test('src/i18n/translations.tsx keeps all 5 locales in exact key parity with non-empty values', () => {
+  const source = readDeclarations(TRANSLATIONS_PATH);
+  assert.deepEqual(declaredLocaleIds(source).sort(), [...EXPECTED_LOCALES].sort());
+  assertDictionaryParity(source, 'DICTIONARIES');
+});
+
+test('Extension Hub explicitly defines every locale, permission and interpolated message', () => {
+  const path = fileURLToPath(new URL('../src/packages/packageI18n.ts', import.meta.url));
+  assertDictionaryParity(readDeclarations(path), 'EXTENSION_HUB_COPY');
+  assert.equal(new Set(Object.values(EXTENSION_HUB_COPY)).size, EXPECTED_LOCALES.length);
+  for (const locale of EXPECTED_LOCALES) {
+    const copy = EXTENSION_HUB_COPY[locale];
+    assert.deepEqual(Object.keys(copy.permissions).sort(), [...ALL_PLUGIN_PERMISSIONS].sort(), locale);
+    for (const permission of ALL_PLUGIN_PERMISSIONS) {
+      assert.ok(copy.permissions[permission].trim(), `${locale} ${permission}`);
+    }
+    assert.ok(copy.shareHint('owner/repo').includes('?pkg=owner/repo'), locale);
+    const { assembler } = copy;
+    const { errors, warnings } = assembler;
+    for (const value of [
+      copy.localPackArchiveTooLarge(32), copy.localPackFileTooLarge('face.png', 8),
+      copy.localPackTotalTooLarge(64), copy.localPackTooManyFiles(300),
+      assembler.packIdPreview('avatar'), assembler.layerCount(2, 3), assembler.downloadedToast('avatar.zip'),
+      errors.TOO_MANY_PARTS(129, 128), errors.CANVAS_TOO_LARGE('face.png', 5000, 3000, 4096),
+      errors.CANVAS_MISMATCH('640×480'), errors.EMPTY_LAYER('face.png'), errors.INVALID_RGBA('face.png'),
+      errors.UNSUPPORTED_FILE('face.txt'), errors.DECODE_FAILED('face.png'),
+      warnings.DUPLICATE_ROLE('face.png', 'face_base'), warnings.MULTIPLE_FACE_BASE('face.png', 'face_base'),
+    ]) {
+      assert.ok(typeof value === 'string' && value.trim(), `${locale} has an empty formatted message`);
+    }
   }
 });

@@ -1,6 +1,5 @@
 import type { Locale } from '../i18n/translations';
 import type { PluginPermission } from './packageProtocol';
-import { LOCAL_PACK_TOAST_COPY } from './packageToastCopy.ts';
 
 export interface ExtensionHubCopy {
   title: string;
@@ -22,7 +21,6 @@ export interface ExtensionHubCopy {
   activeCharacter: string;
   addToStage: string;
   wear: string;
-  wearing: string;
   takeOff: string;
   pluginDeclarativeBadge: string;
   pluginActiveBadge: string;
@@ -30,8 +28,6 @@ export interface ExtensionHubCopy {
   trustAndRun: string;
   stopPlugin: string;
   viewSource: string;
-  triggerExpression: string;
-  stopMotion: string;
   shareHint: (specs: string) => string;
   installedEmpty: string;
   removeRepo: string;
@@ -52,8 +48,6 @@ export interface ExtensionHubCopy {
   localPackAssemble: string;
   localPackLoading: string;
   localPackUnload: string;
-  localPackLoadedToast: (names: string) => string;
-  localAvatarsFailedToast: (names: string) => string;
   localPackArchiveTooLarge: (mb: number) => string;
   localPackFileTooLarge: (path: string, mb: number) => string;
   localPackTotalTooLarge: (mb: number) => string;
@@ -134,7 +128,6 @@ const ZH_CN: ExtensionHubCopy = {
   activeCharacter: '当前主角',
   addToStage: '加入舞台',
   wear: '戴上',
-  wearing: '已佩戴',
   takeOff: '摘下',
   pluginDeclarativeBadge: '声明式 · 安全',
   pluginActiveBadge: '运行中',
@@ -142,8 +135,6 @@ const ZH_CN: ExtensionHubCopy = {
   trustAndRun: '信任并运行',
   stopPlugin: '停止',
   viewSource: '查看源码',
-  triggerExpression: '触发表情',
-  stopMotion: '停止动作',
   shareHint: (specs) => `分享链接将自动附带 ?pkg=${specs}`,
   installedEmpty: '尚未加载第三方 GitHub 仓库。输入 owner/repo 或点击上方「加载官方全能模板」即可体验。',
   removeRepo: '卸载仓库',
@@ -165,7 +156,6 @@ const ZH_CN: ExtensionHubCopy = {
   localPackAssemble: '拼装图层…',
   localPackLoading: '正在解析本地角色包…',
   localPackUnload: '卸载',
-  ...LOCAL_PACK_TOAST_COPY['zh-CN'],
   localPackArchiveTooLarge: (mb) => `ZIP 文件超过 ${mb} MB 上限，已拒绝导入。`,
   localPackFileTooLarge: (path, mb) => `「${path}」解压后超过单文件 ${mb} MB 上限，已拒绝导入。`,
   localPackTotalTooLarge: (mb) => `角色素材解压后总计超过 ${mb} MB 上限，已拒绝导入。`,
@@ -238,7 +228,6 @@ const ZH_CN: ExtensionHubCopy = {
 };
 
 const ZH_TW: ExtensionHubCopy = {
-  ...ZH_CN,
   title: '擴充中心（角色 / 飾品 / 外掛）',
   close: '關閉',
   tabRepo: 'GitHub 倉庫',
@@ -258,15 +247,28 @@ const ZH_TW: ExtensionHubCopy = {
   useCharacter: '切換為主角',
   activeCharacter: '目前主角',
   addToStage: '加入舞台',
+  wear: '戴上',
+  takeOff: '取下',
   pluginDeclarativeBadge: '宣告式 · 安全',
   pluginActiveBadge: '執行中',
   pluginPendingBadge: '待授權',
   trustAndRun: '信任並執行',
   stopPlugin: '停止',
   viewSource: '檢視原始碼',
+  shareHint: (specs) => `分享連結會自動加上 ?pkg=${specs}`,
+  installedEmpty: '尚未載入任何第三方 GitHub 倉庫。請輸入 owner/repo，或點選上方的「載入官方全能範本」。',
+  removeRepo: '卸載倉庫',
   consentTitle: '授權執行第三方沙箱外掛',
+  consentWarning:
+    '此外掛會在隔離的沙箱 iframe 中執行第三方程式碼。外掛沒有同源存取權，內容安全政策（CSP）也會封鎖對外網路連線。請確認您信任此倉庫的作者，再授權執行。',
+  consentPermissions: '此外掛要求以下 Studio 權限：',
+  consentNoPermissions: '此外掛未要求任何 Studio 控制權限。',
+  consentCancel: '取消',
   consentConfirm: '我了解風險，信任並執行',
   widgetBadge: '第三方沙箱外掛',
+  widgetMinimize: '收合',
+  widgetExpand: '展開',
+  widgetStop: '停止外掛',
   localPackTitle: '本地私有角色包（零上傳離線渲染）',
   localPackHint: '直接匯入本地 .zip 交付包或角色資料夾，全程瀏覽器本地解碼渲染，不上傳任何素材。',
   localPackPickZip: '匯入角色包 (.zip)',
@@ -274,7 +276,6 @@ const ZH_TW: ExtensionHubCopy = {
   localPackAssemble: '拼裝圖層…',
   localPackLoading: '正在解析本地角色包…',
   localPackUnload: '卸載',
-  ...LOCAL_PACK_TOAST_COPY['zh-TW'],
   localPackArchiveTooLarge: (mb) => `ZIP 檔案超過 ${mb} MB 上限，已拒絕匯入。`,
   localPackFileTooLarge: (path, mb) => `「${path}」解壓後超過單檔 ${mb} MB 上限，已拒絕匯入。`,
   localPackTotalTooLarge: (mb) => `角色素材解壓後總計超過 ${mb} MB 上限，已拒絕匯入。`,
@@ -336,6 +337,14 @@ const ZH_TW: ExtensionHubCopy = {
       MISSING_FACE_BASE: '未指定 face_base，頭部錨點已依據身體圖層估算。',
     },
   },
+  permissions: {
+    'params:read': '讀取 Live2D 參數快照（不含攝影機畫面）',
+    'params:write': '在允許的範圍內寫入 Live2D 姿勢與表情參數',
+    'expressions:trigger': '觸發角色內建或外掛提供的預設表情',
+    'timeline:play': '播放關鍵影格動作時間軸',
+    'ui:widget': '在畫面角落顯示可收合的小工具',
+    'storage:scoped': '在此外掛專屬的隔離空間儲存設定（上限 64 KB）',
+  },
 };
 
 const EN: ExtensionHubCopy = {
@@ -359,7 +368,6 @@ const EN: ExtensionHubCopy = {
   activeCharacter: 'Active Main',
   addToStage: 'Add to Stage',
   wear: 'Wear',
-  wearing: 'Wearing',
   takeOff: 'Take off',
   pluginDeclarativeBadge: 'Declarative · Safe',
   pluginActiveBadge: 'Running',
@@ -367,8 +375,6 @@ const EN: ExtensionHubCopy = {
   trustAndRun: 'Trust & Run',
   stopPlugin: 'Stop',
   viewSource: 'View source',
-  triggerExpression: 'Expression',
-  stopMotion: 'Stop Motion',
   shareHint: (specs) => `Share links automatically include ?pkg=${specs}`,
   installedEmpty: 'No third-party GitHub repositories loaded yet. Enter owner/repo or click "Load official 3-in-1 template".',
   removeRepo: 'Unload Repo',
@@ -390,7 +396,6 @@ const EN: ExtensionHubCopy = {
   localPackAssemble: 'Assemble Layers…',
   localPackLoading: 'Parsing local character pack…',
   localPackUnload: 'Unload',
-  ...LOCAL_PACK_TOAST_COPY.en,
   localPackArchiveTooLarge: (mb) => `The ZIP file is larger than the ${mb} MB limit. Import rejected.`,
   localPackFileTooLarge: (path, mb) => `"${path}" is larger than ${mb} MB when unpacked. Import rejected.`,
   localPackTotalTooLarge: (mb) => `The character files are larger than ${mb} MB in total when unpacked. Import rejected.`,
@@ -463,7 +468,6 @@ const EN: ExtensionHubCopy = {
 };
 
 const JA: ExtensionHubCopy = {
-  ...EN,
   title: '拡張センター（キャラ / アクセ / プラグイン）',
   close: '閉じる',
   tabRepo: 'GitHub リポジトリ',
@@ -472,6 +476,7 @@ const JA: ExtensionHubCopy = {
   disclaimerTitle: 'サードパーティ免責事項',
   disclaimerBody:
     'サードパーティ GitHub リポジトリのキャラクター・アクセサリー・プラグインは各作者が管理しています。本プロジェクトは第三者コンテンツについて責任を負いません。サンドボックススクリプトは明示的な承認後にのみ実行されます。',
+  repoPlaceholder: 'owner/repo または GitHub リポジトリの URL',
   repoLoad: '読込',
   repoLoading: '読込中…',
   repoLoadTemplate: '公式テンプレートを読み込む',
@@ -479,10 +484,31 @@ const JA: ExtensionHubCopy = {
   sectionCharacters: 'フル Live2D キャラクター',
   sectionAccessories: 'アクセサリー',
   sectionPlugins: 'プラグイン',
+  useCharacter: 'メインに設定',
+  activeCharacter: '現在のメインキャラクター',
+  addToStage: 'ステージに追加',
+  wear: '装着',
+  takeOff: '外す',
+  pluginDeclarativeBadge: '宣言型 · 安全',
+  pluginActiveBadge: '実行中',
+  pluginPendingBadge: '承認待ち',
   trustAndRun: '信頼して実行',
+  stopPlugin: '停止',
+  viewSource: 'ソースコードを表示',
+  shareHint: (specs) => `共有リンクには ?pkg=${specs} が自動で追加されます。`,
+  installedEmpty: 'サードパーティの GitHub リポジトリはまだ読み込まれていません。owner/repo を入力するか、上の「公式テンプレートを読み込む」を選択してください。',
+  removeRepo: 'リポジトリの読み込みを解除',
   consentTitle: 'サードパーティプラグインの実行承認',
+  consentWarning:
+    'このプラグインは、隔離されたサンドボックス iframe 内で第三者のコードを実行します。同一オリジンとしてのアクセスは許可されず、外部への通信はコンテンツセキュリティポリシー（CSP）で遮断されます。リポジトリの作者を信頼できる場合にのみ承認してください。',
+  consentPermissions: 'このプラグインが要求する Studio の権限：',
+  consentNoPermissions: 'このプラグインは Studio を操作する権限を要求していません。',
   consentCancel: 'キャンセル',
   consentConfirm: '理解しました・信頼して実行',
+  widgetBadge: 'サードパーティ製サンドボックスプラグイン',
+  widgetMinimize: '折りたたむ',
+  widgetExpand: '展開する',
+  widgetStop: 'プラグインを停止',
   localPackTitle: 'ローカル非公開キャラパック（アップロードなし）',
   localPackHint: 'ローカルの .zip またはフォルダを直接読み込みます。ブラウザ内で完結し、素材は外部送信されません。',
   localPackPickZip: 'パック読込 (.zip)',
@@ -490,7 +516,6 @@ const JA: ExtensionHubCopy = {
   localPackAssemble: 'レイヤーを組立て…',
   localPackLoading: 'ローカルパックを解析中…',
   localPackUnload: '解除',
-  ...LOCAL_PACK_TOAST_COPY.ja,
   localPackArchiveTooLarge: (mb) => `ZIP ファイルが上限の ${mb} MB を超えているため、読み込みを中止しました。`,
   localPackFileTooLarge: (path, mb) => `「${path}」は展開後に上限の ${mb} MB を超えるため、読み込みを中止しました。`,
   localPackTotalTooLarge: (mb) => `キャラ素材の展開後の合計が上限の ${mb} MB を超えるため、読み込みを中止しました。`,
@@ -552,10 +577,17 @@ const JA: ExtensionHubCopy = {
       MISSING_FACE_BASE: 'face_base がないため、頭部の基準点は体のレイヤーから推定しました。',
     },
   },
+  permissions: {
+    'params:read': 'Live2D パラメータのスナップショットを読み取る（カメラ映像は含まれません）',
+    'params:write': '許可された範囲内で Live2D のポーズや表情のパラメータを書き換える',
+    'expressions:trigger': 'キャラクター内蔵またはプラグイン提供の表情プリセットを呼び出す',
+    'timeline:play': 'キーフレームを使ったモーションのタイムラインを再生する',
+    'ui:widget': '画面の隅に折りたたみ式のウィジェットを表示する',
+    'storage:scoped': 'このプラグイン専用の隔離領域に設定を保存する（上限 64 KB）',
+  },
 };
 
 const KO: ExtensionHubCopy = {
-  ...EN,
   title: '확장 센터 (캐릭터 / 액세서리 / 플러그인)',
   close: '닫기',
   tabRepo: 'GitHub 저장소',
@@ -564,6 +596,7 @@ const KO: ExtensionHubCopy = {
   disclaimerTitle: '서드파티 콘텐츠 면책 고지',
   disclaimerBody:
     '서드파티 GitHub 저장소의 캐릭터, 액세서리 및 플러그인은 각 작성자가 호스팅하고 관리합니다. 본 프로젝트는 서드파티 콘텐츠에 책임을 지지 않습니다. 샌드박스 스크립트는 명시적 승인 후에만 실행됩니다.',
+  repoPlaceholder: 'owner/repo 또는 GitHub 저장소 URL',
   repoLoad: '불러오기',
   repoLoading: '불러오는 중…',
   repoLoadTemplate: '공식 3-in-1 템플릿 불러오기',
@@ -571,10 +604,31 @@ const KO: ExtensionHubCopy = {
   sectionCharacters: '풀 Live2D 캐릭터',
   sectionAccessories: '액세서리',
   sectionPlugins: '플러그인',
+  useCharacter: '메인 캐릭터로 설정',
+  activeCharacter: '현재 메인 캐릭터',
+  addToStage: '무대에 추가',
+  wear: '착용',
+  takeOff: '벗기',
+  pluginDeclarativeBadge: '선언형 · 안전',
+  pluginActiveBadge: '실행 중',
+  pluginPendingBadge: '승인 대기 중',
   trustAndRun: '신뢰 및 실행',
+  stopPlugin: '중지',
+  viewSource: '소스 코드 보기',
+  shareHint: (specs) => `공유 링크에 ?pkg=${specs} 값이 자동으로 추가됩니다.`,
+  installedEmpty: '아직 불러온 서드파티 GitHub 저장소가 없습니다. owner/repo를 입력하거나 위의 ‘공식 3-in-1 템플릿 불러오기’를 선택하세요.',
+  removeRepo: '저장소 연결 해제',
   consentTitle: '서드파티 샌드박스 플러그인 실행 승인',
+  consentWarning:
+    '이 플러그인은 격리된 샌드박스 iframe에서 서드파티 코드를 실행합니다. 동일 출처로 접근할 권한이 없으며 콘텐츠 보안 정책(CSP)이 외부 네트워크 연결을 차단합니다. 저장소 작성자를 신뢰할 수 있는 경우에만 승인하세요.',
+  consentPermissions: '이 플러그인이 요청하는 Studio 권한:',
+  consentNoPermissions: '이 플러그인은 Studio 제어 권한을 요청하지 않습니다.',
   consentCancel: '취소',
   consentConfirm: '이해했습니다 · 신뢰 및 실행',
+  widgetBadge: '서드파티 샌드박스 플러그인',
+  widgetMinimize: '접기',
+  widgetExpand: '펼치기',
+  widgetStop: '플러그인 중지',
   localPackTitle: '로컬 비공개 캐릭터 팩 (업로드 없음)',
   localPackHint: '로컬 .zip 파일이나 폴더를 직접 불러옵니다. 브라우저 내부에서만 처리되며 에셋이 외부로 전송되지 않습니다.',
   localPackPickZip: '팩 불러오기 (.zip)',
@@ -582,7 +636,6 @@ const KO: ExtensionHubCopy = {
   localPackAssemble: '레이어 조립…',
   localPackLoading: '로컬 캐릭터 팩 분석 중…',
   localPackUnload: '해제',
-  ...LOCAL_PACK_TOAST_COPY.ko,
   localPackArchiveTooLarge: (mb) => `ZIP 파일이 ${mb} MB 제한을 초과하여 불러오지 않았습니다.`,
   localPackFileTooLarge: (path, mb) => `"${path}" 파일이 압축 해제 후 ${mb} MB 제한을 초과하여 불러오지 않았습니다.`,
   localPackTotalTooLarge: (mb) => `캐릭터 파일의 압축 해제 후 총 크기가 ${mb} MB 제한을 초과하여 불러오지 않았습니다.`,
@@ -643,6 +696,14 @@ const KO: ExtensionHubCopy = {
       MULTIPLE_FACE_BASE: (fileName, partId) => `face_base가 여러 개여서 "${fileName}"을(를) ${partId}(으)로 변경했습니다.`,
       MISSING_FACE_BASE: 'face_base가 없어 신체 레이어 기준으로 머리 기준점을 추정했습니다.',
     },
+  },
+  permissions: {
+    'params:read': 'Live2D 파라미터 스냅샷 읽기(카메라 영상 제외)',
+    'params:write': '허용 범위 내에서 Live2D 포즈 및 표정 파라미터 변경',
+    'expressions:trigger': '캐릭터에 내장되었거나 플러그인이 제공하는 표정 프리셋 실행',
+    'timeline:play': '키프레임 모션 타임라인 재생',
+    'ui:widget': '화면 모서리에 접을 수 있는 위젯 표시',
+    'storage:scoped': '이 플러그인 전용 격리 공간에 설정 저장(최대 64 KB)',
   },
 };
 

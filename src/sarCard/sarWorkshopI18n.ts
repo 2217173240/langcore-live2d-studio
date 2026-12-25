@@ -71,7 +71,6 @@ export interface SarWorkshopCopy {
   sync: string;
   syncing: string;
   syncedAt: (time: string) => string;
-  repoFailed: (spec: string) => string;
   repoLimit: (n: number) => string;
   repoCount: (n: number) => string;
   repoEmpty: string;
@@ -170,7 +169,6 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     sync: '同步',
     syncing: '同步中…',
     syncedAt: (t) => `${t} 已同步`,
-    repoFailed: (s) => `${s} 加载失败`,
     repoLimit: (n) => `最多关注 ${n} 个仓库`,
     repoCount: (n) => `${n} 张`,
     repoEmpty: '没有闪卡',
@@ -271,7 +269,6 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     sync: '同步',
     syncing: '同步中…',
     syncedAt: (t) => `${t} 已同步`,
-    repoFailed: (s) => `${s} 載入失敗`,
     repoLimit: (n) => `最多關注 ${n} 個倉庫`,
     repoCount: (n) => `${n} 張`,
     repoEmpty: '沒有閃卡',
@@ -372,7 +369,6 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     sync: 'Sync',
     syncing: 'Syncing…',
     syncedAt: (t) => `Synced ${t}`,
-    repoFailed: (s) => `Could not load ${s}`,
     repoLimit: (n) => `You can follow up to ${n} repos`,
     repoCount: (n) => `${n} cards`,
     repoEmpty: 'no cards',
@@ -473,7 +469,6 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     sync: '同期',
     syncing: '同期中…',
     syncedAt: (t) => `${t} に同期`,
-    repoFailed: (s) => `${s} を読み込めませんでした`,
     repoLimit: (n) => `フォローできるのは ${n} 件までです`,
     repoCount: (n) => `${n} 枚`,
     repoEmpty: 'カードなし',
@@ -574,7 +569,6 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     sync: '동기화',
     syncing: '동기화 중…',
     syncedAt: (t) => `${t} 동기화됨`,
-    repoFailed: (s) => `${s}을(를) 불러오지 못했습니다`,
     repoLimit: (n) => `저장소는 최대 ${n}개까지 팔로우할 수 있습니다`,
     repoCount: (n) => `${n}장`,
     repoEmpty: '카드 없음',
