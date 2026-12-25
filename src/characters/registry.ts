@@ -1,4 +1,5 @@
 import { parseCreator } from './creator';
+import { packVisibility, resolvePackAvatar } from './packVisibility';
 import {
   asNonEmptyString,
   declaredPackIdentity,
@@ -64,7 +65,7 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
   }
   const candidates = raw.avatar.candidates.map((c, i) => {
     const rel = asNonEmptyString(c, `${sourcePath}.avatar.candidates[${i}]`);
-    return rel.startsWith('./') || rel.startsWith('/') ? rel : `${assetBase}/${rel}`;
+    return resolvePackAvatar(assetBase, rel);
   });
   const badgeStyle = raw.avatar.badgeStyle === 'icon' ? 'icon' : 'portrait';
   const render = parseRenderConfig(raw.render, sourcePath);
@@ -148,20 +149,7 @@ if (parsedPacks.length === 0) {
   throw new Error('No character packs found under src/characters/*/pack.json');
 }
 
-/** Vite inlines this at build time. Unset / any value other than true|1 hides Dafeiyu. */
-function envFlagEnabled(value: string | boolean | undefined): boolean {
-  return value === true || value === 'true' || value === '1';
-}
-
-function isPackEnabled(pack: CharacterPack): boolean {
-  if (pack.disabled) return false;
-  if (pack.id === 'dafeiyu') {
-    return envFlagEnabled(import.meta.env.VITE_SHOW_DAFEIYU);
-  }
-  return true;
-}
-
-const visiblePacks = parsedPacks.filter(isPackEnabled);
+const visiblePacks = parsedPacks.filter(pack => packVisibility(pack, import.meta.env.VITE_SHOW_DAFEIYU) === true);
 if (visiblePacks.length === 0) {
   throw new Error('All character packs are disabled by environment flags');
 }
