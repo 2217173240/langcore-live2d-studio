@@ -205,6 +205,8 @@ export interface TranslationDict {
   headGain: string;
   exprGain: string;
   micLipSpeed: string;
+  micDevice: string;
+  micDeviceDefault: string;
   webcamFps: string;
   cameraFpsActual: string;
   fpsUnlimited: string;
@@ -595,6 +597,8 @@ const ZH_CN: TranslationDict = {
   headGain: '头部增益',
   exprGain: '表情增益',
   micLipSpeed: '音捕口型速度',
+  micDevice: '麦克风',
+  micDeviceDefault: '系统默认',
   webcamFps: '帧率上限',
   cameraFpsActual: '实际输入',
   fpsUnlimited: '不限',
@@ -1054,6 +1058,8 @@ const ZH_TW: TranslationDict = {
   headGain: '頭部增益',
   exprGain: '表情增益',
   micLipSpeed: '音捕口型速度',
+  micDevice: '麥克風',
+  micDeviceDefault: '系統預設',
   webcamFps: '幀率上限',
   cameraFpsActual: '實際輸入',
   fpsUnlimited: '不限',
@@ -1513,6 +1519,8 @@ const EN: TranslationDict = {
   headGain: 'Head Gain',
   exprGain: 'Expr Gain',
   micLipSpeed: 'Mic Lip Speed',
+  micDevice: 'Microphone',
+  micDeviceDefault: 'System default',
   webcamFps: 'Frame rate cap',
   cameraFpsActual: 'Actual input',
   fpsUnlimited: 'Unlimited',
@@ -1972,6 +1980,8 @@ const JA: TranslationDict = {
   headGain: '頭部ゲイン',
   exprGain: '表情ゲイン',
   micLipSpeed: '音声リップ速度',
+  micDevice: 'マイク',
+  micDeviceDefault: 'システムのデフォルト',
   webcamFps: 'フレームレート上限',
   cameraFpsActual: '実際の入力',
   fpsUnlimited: '無制限',
@@ -2431,6 +2441,8 @@ const KO: TranslationDict = {
   headGain: '머리 감도',
   exprGain: '표정 감도',
   micLipSpeed: '음성 립 속도',
+  micDevice: '마이크',
+  micDeviceDefault: '시스템 기본값',
   webcamFps: '프레임 속도 제한',
   cameraFpsActual: '실제 입력',
   fpsUnlimited: '제한 없음',

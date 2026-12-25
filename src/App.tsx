@@ -111,6 +111,8 @@ const LazyHoloCardStage = lazy(() =>
 );
 const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
 const LazyLayerAssemblerModal = lazy(() => import('./components/LayerAssemblerModal'));
+import { requestMic, type MicDevice } from './engine/micDevice';
+import { useMicDevice } from './hooks/useMicDevice';
 import { useLazyRef, useStudioMusic } from './hooks/useStudioMusic';
 import { useMainStageRenderLoop, type MockTrackingState } from './hooks/useMainStageRenderLoop';
 import {
@@ -358,6 +360,8 @@ const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
 const IPHONE_IP_STORAGE_KEY = 'live2d-studio-iphone-ip';
 const TRACKING_SOURCE_STORAGE_KEY = 'live2d-studio-tracking-source';
 const MAX_HISTORY = 30;
+// The desktop pet opens the microphone in its own Electron window, where these ids mean nothing.
+const NO_MIC_DEVICES: readonly MicDevice[] = [];
 
 const speechEngine = getSpeechEngine();
 const petSpeechMouth: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0 };
@@ -874,7 +878,18 @@ export function App() {
   const syncedControlRef = useRef<SharedStudioControl | null>(null);
   const lastAppliedCalibrateSeqRef = useRef<number>(0);
   const cameraStartRef = useRef<Promise<void> | null>(null);
-  const audioRef = useLazyRef(() => new AudioLipSyncAnalyzer());
+  const { micDevices, micDeviceId, micDeviceIdRef, saveMicDevice } = useMicDevice(audioActive);
+  const audioRef = useLazyRef(
+    () =>
+      new AudioLipSyncAnalyzer({
+        getUserMedia: (constraints) =>
+          requestMic(
+            (c) => navigator.mediaDevices.getUserMedia(c),
+            constraints,
+            micDeviceIdRef.current
+          ),
+      })
+  );
   const petSocketRef = useRef<PetBridgeSocket | null>(null);
   const obsSocketRef = useRef<ObsBridgeSocket | null>(null);
   const obsCountRef = useRef<number>(0);
@@ -3281,23 +3296,8 @@ export function App() {
     }
   }, [gyroTrackerRef, showToast, t.toastGyroCalibrated]);
 
-  const handleToggleAudioLipSync = useCallback(async () => {
-    if (petOpenRef.current) {
-      const nextStop = petStatusRef.current.audioActive;
-      petSocketRef.current?.send({
-        type: 'tracking:command',
-        action: nextStop ? 'stop-audio' : 'start-audio',
-      });
-      return;
-    }
+  const startAudio = useCallback(async () => {
     const id = ++audioStartId.current;
-    if (audioActive || audioStarting) {
-      audioRef.current.stop();
-      setAudioStarting(false);
-      setAudioActive(false);
-      showToast(t.toastAudioOff);
-      return;
-    }
     setAudioStarting(true);
     const unavailable = () => {
       if (id !== audioStartId.current) return;
@@ -3314,7 +3314,32 @@ export function App() {
     } finally {
       if (id === audioStartId.current) setAudioStarting(false);
     }
-  }, [audioActive, audioStarting, audioRef, showToast, t.toastAudioOff, t.toastAudioOn, t.micRetry]);
+  }, [audioRef, showToast, t.toastAudioOn, t.micRetry]);
+
+  const handleToggleAudioLipSync = useCallback(async () => {
+    if (petOpenRef.current) {
+      const nextStop = petStatusRef.current.audioActive;
+      petSocketRef.current?.send({
+        type: 'tracking:command',
+        action: nextStop ? 'stop-audio' : 'start-audio',
+      });
+      return;
+    }
+    if (audioActive || audioStarting) {
+      ++audioStartId.current;
+      audioRef.current.stop();
+      setAudioStarting(false);
+      setAudioActive(false);
+      showToast(t.toastAudioOff);
+      return;
+    }
+    await startAudio();
+  }, [audioActive, audioStarting, audioRef, showToast, startAudio, t.toastAudioOff]);
+
+  const handleSelectMicDevice = useCallback((deviceId: string) => {
+    saveMicDevice(deviceId);
+    if (audioActive || audioStarting) void startAudio();
+  }, [audioActive, audioStarting, saveMicDevice, startAudio]);
 
   const handleCalibrate = useCallback(() => {
     if (petOpenRef.current) {
@@ -5347,6 +5372,9 @@ export function App() {
                 onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
                 audioActive={petStatus.open ? petStatus.audioActive : audioActive}
                 audioStarting={audioStarting}
+                micDevices={petStatus.open ? NO_MIC_DEVICES : micDevices}
+                micDeviceId={micDeviceId}
+                onSelectMicDevice={handleSelectMicDevice}
                 videoRef={videoRef}
                 overlayCanvasRef={overlayCanvasRef}
                 trackingSource={trackingSource}
@@ -5453,6 +5481,9 @@ export function App() {
           onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
           audioActive={petStatus.open ? petStatus.audioActive : audioActive}
           audioStarting={audioStarting}
+          micDevices={petStatus.open ? NO_MIC_DEVICES : micDevices}
+          micDeviceId={micDeviceId}
+          onSelectMicDevice={handleSelectMicDevice}
           videoRef={videoRef}
           overlayCanvasRef={overlayCanvasRef}
           paramStore={liveParamStoreRef.current}

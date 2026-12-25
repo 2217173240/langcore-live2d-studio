@@ -32,6 +32,8 @@ import {
 } from '../types/live2d';
 import { StudioSlider } from './StudioSlider';
 import { WebcamFpsCapControl } from './WebcamFpsCapControl';
+import { MicDeviceSelect } from './MicDeviceSelect';
+import type { MicDevice } from '../engine/micDevice';
 import { useI18n } from '../i18n/translations';
 import type {
   CharacterExpressionSpec,
@@ -68,6 +70,9 @@ interface TrackingDockProps {
   onToggleAudioLipSync: () => void;
   audioActive: boolean;
   audioStarting: boolean;
+  micDevices: readonly MicDevice[];
+  micDeviceId: string;
+  onSelectMicDevice: (id: string) => void;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   overlayCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   trackingSource: TrackingSource;
@@ -112,6 +117,9 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
   onToggleAudioLipSync,
   audioActive,
   audioStarting,
+  micDevices,
+  micDeviceId,
+  onSelectMicDevice,
   videoRef,
   overlayCanvasRef,
   trackingSource,
@@ -922,6 +930,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             )}
           </div>
 
+          <MicDeviceSelect devices={micDevices} value={micDeviceId} onChange={onSelectMicDevice} />
           {audioActive && (
             <StudioSlider
               label={t.micLipSpeed}
