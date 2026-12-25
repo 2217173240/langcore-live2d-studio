@@ -12,7 +12,11 @@ import {
   type EyeGazeAnchor,
   type Point2D,
 } from '../engine/cursorGaze.ts';
-import { evaluateAgentKeyframes } from '../engine/agentTimeline.ts';
+import {
+  compileAgentKeyframes,
+  evaluateCompiledAgentKeyframes,
+  type CompiledAgentTimeline,
+} from '../engine/agentTimeline.ts';
 
 export const MAX_FRAME_DT_SEC = 0.05;
 export const EXPRESSION_BLEND_RATE = 11;
@@ -194,6 +198,7 @@ export function stepAgentDriverInto(
 export interface ActivePluginMotionState {
   key: string;
   keyframes: AgentKeyframe[];
+  compiledKeyframes?: CompiledAgentTimeline;
   durationSec: number;
   loop: boolean;
   elapsed: number;
@@ -212,7 +217,10 @@ export function stepPluginMotionInto(
   const tSample = pluginMotion.loop
     ? pluginMotion.elapsed % Math.max(0.05, pluginMotion.durationSec)
     : pluginMotion.elapsed;
-  const sampled = evaluateAgentKeyframes(pluginMotion.keyframes, tSample);
+  const compiled =
+    pluginMotion.compiledKeyframes ??
+    (pluginMotion.compiledKeyframes = compileAgentKeyframes(pluginMotion.keyframes));
+  const sampled = evaluateCompiledAgentKeyframes(compiled, tSample);
   for (const k in sampled) {
     const v = sampled[k as ParamId];
     if (typeof v === 'number') {

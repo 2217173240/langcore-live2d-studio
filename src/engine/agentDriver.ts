@@ -6,9 +6,11 @@ import {
   type VisemeTimeline,
 } from 'banana-live2d-player/lipsync';
 import {
-  evaluateAgentKeyframes,
+  compileAgentKeyframes,
+  evaluateCompiledAgentKeyframes,
   getKeyframesDurationSec,
   sampleSemanticStateMotion,
+  type CompiledAgentTimeline,
 } from './agentTimeline.ts';
 import type { ParamId, ParamValues } from '../types/live2d.ts';
 import type {
@@ -187,6 +189,7 @@ interface ActiveClip {
   startedAtMs: number;
   durationSec: number;
   visemeTimeline: VisemeTimeline | null;
+  compiledKeyframes: CompiledAgentTimeline | null;
   hasExplicitHeadKeyframes: boolean;
   hasExplicitEyeKeyframes: boolean;
   audioEl: HTMLAudioElement | null;
@@ -852,6 +855,7 @@ export class AgentDriverEngine {
       }
 
       const keyframes = Array.isArray(payload.keyframes) ? payload.keyframes : [];
+      const compiledKeyframes = keyframes.length > 0 ? compileAgentKeyframes(keyframes) : null;
       const kfDur = getKeyframesDurationSec(keyframes);
       const visemeDur = visemeTimeline ? visemeTimeline.totalMs / 1000 : 0;
       const initialDur = resolveClipDurationSec(payload, kfDur, visemeDur);
@@ -883,6 +887,7 @@ export class AgentDriverEngine {
         startedAtMs: performance.now(),
         durationSec: initialDur,
         visemeTimeline,
+        compiledKeyframes,
         hasExplicitHeadKeyframes,
         hasExplicitEyeKeyframes,
         audioEl: null,
@@ -1305,8 +1310,8 @@ export class AgentDriverEngine {
     }
 
     // 2. Explicit parameter keyframes (highest authority for pose/face)
-    if (Array.isArray(clip.payload.keyframes) && clip.payload.keyframes.length > 0) {
-      const kfParams = evaluateAgentKeyframes(clip.payload.keyframes, elapsedSec);
+    if (clip.compiledKeyframes && clip.compiledKeyframes.channels.length > 0) {
+      const kfParams = evaluateCompiledAgentKeyframes(clip.compiledKeyframes, elapsedSec);
       for (const [k, v] of Object.entries(kfParams)) {
         if (typeof v !== 'number' || !Number.isFinite(v)) continue;
         const pid = k as ParamId;

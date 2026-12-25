@@ -27,16 +27,25 @@ interface ChannelPoint {
   ease: AgentEase;
 }
 
+export interface CompiledChannel {
+  readonly paramId: ParamId;
+  readonly points: readonly ChannelPoint[];
+}
+
+export interface CompiledAgentTimeline {
+  readonly channels: readonly CompiledChannel[];
+}
+
+const EMPTY_COMPILED_TIMELINE: CompiledAgentTimeline = { channels: [] };
+
 /**
- * Evaluates a multi-channel Live2D keyframe timeline at time `tSec`.
- * Each parameter channel interpolates independently across its own defined
- * keyframes so sparse keyframes never clobber unrelated channels.
+ * Compiles raw keyframe entries once into sorted, per-channel timelines so hot
+ * render loops can evaluate arbitrary timestamps without per-frame sorting or Map allocations.
  */
-export function evaluateAgentKeyframes(
-  keyframes: readonly AgentKeyframe[],
-  tSec: number
-): Partial<Record<ParamId, number>> {
-  if (!Array.isArray(keyframes) || !keyframes.length) return {};
+export function compileAgentKeyframes(
+  keyframes: readonly AgentKeyframe[] | null | undefined
+): CompiledAgentTimeline {
+  if (!Array.isArray(keyframes) || !keyframes.length) return EMPTY_COMPILED_TIMELINE;
 
   const sorted = [...keyframes]
     .filter(
@@ -47,18 +56,18 @@ export function evaluateAgentKeyframes(
     )
     .sort((a, b) => a.t - b.t);
 
-  if (!sorted.length) return {};
+  if (!sorted.length) return EMPTY_COMPILED_TIMELINE;
 
-  const channels = new Map<ParamId, ChannelPoint[]>();
+  const channelMap = new Map<ParamId, ChannelPoint[]>();
   for (const kf of sorted) {
     const ease: AgentEase = kf.ease ?? 'easeInOut';
     for (const [rawKey, rawVal] of Object.entries(kf.params)) {
       if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) continue;
       const key = rawKey as ParamId;
-      let list = channels.get(key);
+      let list = channelMap.get(key);
       if (!list) {
         list = [];
-        channels.set(key, list);
+        channelMap.set(key, list);
       }
       const prev = list[list.length - 1];
       if (prev && Math.abs(prev.t - kf.t) < 1e-6) {
@@ -70,10 +79,28 @@ export function evaluateAgentKeyframes(
     }
   }
 
-  const out: Partial<Record<ParamId, number>> = {};
+  if (channelMap.size === 0) return EMPTY_COMPILED_TIMELINE;
+  const channels: CompiledChannel[] = [];
+  for (const [paramId, points] of channelMap.entries()) {
+    channels.push({ paramId, points });
+  }
+  return { channels };
+}
+
+/**
+ * Evaluates a precompiled keyframe timeline at time `tSec`.
+ */
+export function evaluateCompiledAgentKeyframes(
+  compiled: CompiledAgentTimeline,
+  tSec: number,
+  out: Partial<Record<ParamId, number>> = {}
+): Partial<Record<ParamId, number>> {
+  const { channels } = compiled;
+  if (!channels.length) return out;
   const t = Number.isFinite(tSec) ? Math.max(0, tSec) : 0;
 
-  for (const [paramId, pts] of channels.entries()) {
+  for (let c = 0; c < channels.length; c++) {
+    const { paramId, points: pts } = channels[c];
     if (pts.length === 1 || t <= pts[0].t) {
       out[paramId] = pts[0].value;
       continue;
@@ -84,19 +111,36 @@ export function evaluateAgentKeyframes(
       continue;
     }
 
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      if (t >= a.t && t <= b.t) {
-        const span = Math.max(1e-6, b.t - a.t);
-        const alpha = applyEase((t - a.t) / span, b.ease);
-        out[paramId] = a.value + (b.value - a.value) * alpha;
-        break;
+    let lo = 0;
+    let hi = pts.length - 2;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (pts[mid].t <= t) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
       }
     }
+    const a = pts[lo];
+    const b = pts[lo + 1];
+    const span = Math.max(1e-6, b.t - a.t);
+    const alpha = applyEase((t - a.t) / span, b.ease);
+    out[paramId] = a.value + (b.value - a.value) * alpha;
   }
 
   return out;
+}
+
+/**
+ * Evaluates a multi-channel Live2D keyframe timeline at time `tSec`.
+ * Each parameter channel interpolates independently across its own defined
+ * keyframes so sparse keyframes never clobber unrelated channels.
+ */
+export function evaluateAgentKeyframes(
+  keyframes: readonly AgentKeyframe[],
+  tSec: number
+): Partial<Record<ParamId, number>> {
+  return evaluateCompiledAgentKeyframes(compileAgentKeyframes(keyframes), tSec);
 }
 
 /**
