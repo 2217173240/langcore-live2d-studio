@@ -459,3 +459,80 @@ test('server: mouth-only scope, bad-PNG safety, hi-res save preserving rig.json 
     fs.rmSync(fx.root, { recursive: true, force: true });
   }
 });
+
+test('server: /api/save-part returns HTTP 413 JSON instead of ECONNRESET on oversized uploads (both Content-Length and chunked)', async () => {
+  const http = await import('node:http');
+  const fx = createFixtureWorkspace();
+  const limitBytes = 1024 * 1024; // 1 MiB
+  const server = createTextureViewerServer({
+    repoRoot: fx.root,
+    publicDir: fx.publicDir,
+    charsSrcDir: fx.charsSrcDir,
+    maxPngBytes: limitBytes,
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  const sendRawPost = (useChunked, payload) =>
+    new Promise((resolve, reject) => {
+      let settled = false;
+      const req = http.request(
+        {
+          hostname: '127.0.0.1',
+          port,
+          path: '/api/save-part?char=demo&part=mouth_pout',
+          method: 'POST',
+          headers: {
+            Host: `127.0.0.1:${port}`,
+            Origin: `http://127.0.0.1:${port}`,
+            'Content-Type': 'image/png',
+            ...(useChunked
+              ? { 'Transfer-Encoding': 'chunked' }
+              : { 'Content-Length': String(payload.length) }),
+          },
+        },
+        (res) => {
+          let data = '';
+          res.on('data', (chunk) => {
+            data += chunk;
+          });
+          res.on('end', () => {
+            if (settled) return;
+            settled = true;
+            resolve({ statusCode: res.statusCode, body: JSON.parse(data) });
+          });
+        }
+      );
+      req.on('error', (err) => {
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      });
+      if (useChunked) {
+        const chunkSize = 128 * 1024;
+        for (let off = 0; off < payload.length; off += chunkSize) {
+          req.write(payload.subarray(off, Math.min(payload.length, off + chunkSize)));
+        }
+        req.end();
+      } else {
+        req.end(payload);
+      }
+    });
+
+  try {
+    const oversized = Buffer.alloc(limitBytes + 4096, 0x41);
+
+    const declaredRes = await sendRawPost(false, oversized);
+    assert.equal(declaredRes.statusCode, 413);
+    assert.match(declaredRes.body.error, /1 MB limit/i);
+
+    const chunkedRes = await sendRawPost(true, oversized);
+    assert.equal(chunkedRes.statusCode, 413);
+    assert.match(chunkedRes.body.error, /1 MB limit/i);
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(fx.root, { recursive: true, force: true });
+  }
+});
