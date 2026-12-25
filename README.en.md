@@ -44,6 +44,8 @@ One character sheet, 47 layers. Turn on your camera and watch LangCore follow yo
 
 **[LangCore source ZIP](https://langcore-live2d-studio.togetherconsider.workers.dev/?download=source)**　·　[Download in mainland China](https://live2d.misakamikoto.tech/?download=source)　·　[Asset terms](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/README.txt)
 
+<a name="langcore-character-sheet"></a>
+
 <p align="center">
 <a href="./docs/langcore-design.jpg"><img src="./docs/previews/langcore-design.webp" width="40.11%" alt="LangCore"></a>
 <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./docs/wechat-feature.jpg" alt="LangCore Tech interview on WeChat" width="37.48%" /></a>
@@ -68,7 +70,7 @@ Full-size screenshots · [Desktop Studio](./docs/studio-desktop.png)　/　[Mobi
 
 ### Head turns, before and after
 
-Both models follow the same motion. Compare the far eye, nose and jaw on the left with the updated rig on the right. [@BEIzzI-awa · #253](https://github.com/Misakago/langcore-live2d-studio/pull/253)
+Both models follow the same motion. Compare the far eye, nose and jaw on the left with the updated rig on the right. [@BEIzzI-awa · `#253`](https://github.com/Misakago/langcore-live2d-studio/pull/253)
 
 <p align="center">
   <a href="./docs/yuhe-head-comparison.webp"><img src="./docs/yuhe-head-comparison.webp" alt="Head turns, before and after" width="100%" /></a>
@@ -85,6 +87,14 @@ Both models follow the same motion. Compare the far eye, nose and jaw on the lef
 Desktop Pet Mode · Frameless Windows overlay with click-through and proportional resizing · Cursor tracking · Simulated pointer input
 
 </details>
+
+## IRIS · Silk community demo
+
+https://github.com/user-attachments/assets/7b9a1ef7-35cb-4ea9-81a6-19f6e0a2acc9
+
+56 seconds · Video by [Young-skyyy](https://github.com/Young-skyyy) · Music by [しゃろう (Sharou), “しゅわしゅわハニーレモン350ml”](https://opentracks.com/bgm/detail/14621) · [Full credits and sources](https://github.com/Misakago/langcore-live2d-studio/issues/267#issuecomment-7687360149)
+
+The artist customized the camera moves, gaze timing, embossed navy card back and point cloud for this LangCore video. These effects differ from Studio’s defaults. The face tracking sequence replays prerecorded motion data. The soundtrack uses edited excerpts and fades, played at 1.0368× speed with the original pitch preserved. [Music license](https://opentracks.com/help/articles/license/)
 
 <a name="characters"></a>
 
@@ -114,37 +124,53 @@ Use the [capsule application](https://github.com/Misakago/langcore-live2d-studio
 
 </details>
 
-### LangCore character sheet
+## AI Girls collection
 
+Select the portrait at the top of Studio, then choose **AI Girls** to browse 17 character designs. Open **Expressions** to try a wink, starry eyes or different mouth shapes. To open a specific character directly, append a parameter such as `?char=ai-deepseek` to the Studio URL.
+
+<p align="center">
+  <img src="./docs/previews/ai-claude.webp" alt="Claude" width="15%" />
+  <img src="./docs/previews/ai-deepseek.webp" alt="DeepSeek" width="15%" />
+  <img src="./docs/previews/ai-gemini.webp" alt="Gemini" width="15%" />
+  <img src="./docs/previews/ai-gpt.webp" alt="GPT" width="15%" />
+  <img src="./docs/previews/ai-mimo.webp" alt="MiMo" width="15%" />
+  <img src="./docs/previews/ai-llama-cozy.webp" alt="Llama with hands in pockets" width="15%" />
+</p>
+
+Community artists created the illustrations. Each design retains its original creator’s license. Read the [credits and per-pack terms](./public/characters/CREDITS.md#ai-娘合集--ai-girls-collection) and see the [17 original illustrations and offline layer restoration guide](./artwork/ai-girls/README.en.md).
 
 <a name="start-here"></a>
 
 ## Quick Start
 
-Select the portrait to switch characters or open the creator’s link. Tap **Commands** or press `⌘K` / `Ctrl+K` to browse tools by tab. Search for a parameter by name or ID in **All** or **Edit** and press Enter to focus its slider.
+1. **Choose a character.** Select the portrait at the top left to switch characters. The credit under each card links to the creator. On a phone, tap a bottom tab to open or close expressions, tracking, speech, parameters, layers or physics.
+2. **Adjust the view.** Drag and scroll on desktop. On mobile, use two fingers to pan and zoom, or one finger to pan in **Manual** mode. Double-click the stage or press `0` to recenter, `R` to reset parameters and `Ctrl/⌘ + Z` to undo. Open **Commands** with `⌘K` or `Ctrl+K`. Search by parameter name or ID in **All** or **Edit** and press Enter to focus its slider.
+3. **Try face tracking or speech.** Allow camera or microphone access when your browser prompts you. Privacy Mode hides the camera preview while capture continues. To stop capture, turn off the camera or microphone. Before using cloud text-to-speech, verify the service URL. Studio sends your text and API key to the selected service.
+4. **Save your work.** Use **Snapshot** to save a PNG or **More → Export look** to save editable data for the same character. Share links restore the character, view and built-in card styles. Save local images, music and accessories separately. Holo Cards export to offline HTML. You can also [export, publish and share SAR Cards](./docs/SAR_CARD_PUBLISHING.en.md).
+5. **Give feedback.** Choose **Box feedback**, drag over a detail and add your notes. Copy the annotated image and text or download the image. Studio sends nothing automatically.
 
-Use **Box feedback** to mark a detail, add notes and copy or download them. You decide where to share annotations. Nothing is sent automatically.
+### Run locally
+
+From the repository root, install the dependencies and start the development server.
 
 ```bash
 pnpm install
 pnpm run dev
 ```
 
-[Studio · Web](https://langcore-live2d-studio.togetherconsider.workers.dev/)
-
-Build a 100% self-contained static bundle (`base: './'`, zero external CDN dependencies):
+Build the static site with relative URLs (`base: './'`). Bundled characters and face tracking work offline. Remote packages and cloud speech require a network connection.
 
 ```bash
 pnpm run build
 ```
 
-Deploy directly to Cloudflare Workers Static Assets:
+To deploy the build to Cloudflare Workers Static Assets, run the following command.
 
 ```bash
 pnpm run deploy
 ```
 
-GitHub Actions deploy triggers (including `push: main` and published **Release**) are documented in [DEPLOYMENT.md](./docs/DEPLOYMENT.md) and `.github/workflows/deploy.yml`. Set repository secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit) and `CLOUDFLARE_ACCOUNT_ID`. Manual runs: **Actions → Deploy Cloudflare Workers → Run workflow**.
+For GitHub Actions deployments, set the repository secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit) and `CLOUDFLARE_ACCOUNT_ID`. See the [deployment guide](./docs/DEPLOYMENT.md) and [workflow](./.github/workflows/deploy.yml) for the rules governing pushes to `main` and published releases. To deploy manually, choose **Actions → Deploy Cloudflare Workers → Run workflow**.
 
 
 <details>
@@ -170,10 +196,10 @@ The LangCore rig starts with one sheet split into 47 layers using Nano Banana 3.
 
 1. Start with a front-facing full-body image. Skip generation for aligned transparent layers.
 2. Body → face and hair in parallel → eyes. Expect up to 21 character parts and one background. Empty parts are skipped.
-3. Check hair roots, shoulders, neck and lashes in `compare.jpg`. The split uses the eye-pair center. Character right (`_R`) is viewer left. Add mouth shapes, closed eyes and clothing layers as needed.
+3. Fill occluded areas in the first pass. Match the hair behind the face to the shadow at the nape. Inspect `rear_hair.png` first, then check the hair roots, shoulders, neck and lashes in `compare.jpg`. The split uses the midpoint between the eyes. The character’s right eye (`_R`) is on the viewer’s left. Retest head turns after each replacement.
 
 
-**[SAR Card](./docs/SAR_CARD_PUBLISHING.en.md)** · Pick art and effects, then save under In use. Export MP4 for playback or `.sarcard.json` for editing and sharing.
+**[SAR Card](./docs/SAR_CARD_PUBLISHING.en.md)** · Pick art and effects in the library, then save the complete card under **In use**. Video export tries MP4 first and can fall back to WebM on browsers that support VP9. Use `.sarcard.json` for editing and sharing.
 
 
 <details>
@@ -194,7 +220,7 @@ The LangCore rig starts with one sheet split into 47 layers using Nano Banana 3.
 
 This repository ships a complete, production-tested **Agent Skill** at [`.agents/skills/nb3-live2d-studio/SKILL.md`](./.agents/skills/nb3-live2d-studio/SKILL.md) so AI coding agents (Antigravity, Claude Code, Cursor, etc.) can replicate this exact end-to-end Live2D workflow for **any new character**:
 
-- **Entrypoint**: [`.agents/skills/nb3-live2d-studio/SKILL.md`](./.agents/skills/nb3-live2d-studio/SKILL.md) — 6-phase orchestrator. After the user likes the result, you may suggest a reply for [创意工坊](https://github.com/Misakago/langcore-live2d-studio/discussions).
+- Follow the six phases in [`SKILL.md`](./.agents/skills/nb3-live2d-studio/SKILL.md). Once the user is happy with the result, you may suggest a reply for the [Community Workshop](https://github.com/Misakago/langcore-live2d-studio/discussions).
 - **Reference Guides**:
   - [`nb3-batch-split-template.md`](./.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md) — Default four-pass batch split pipeline, crop & registration rules, part-ID table, and known limits.
   - [`nb3-part-decomposition.md`](./.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md) — 47-part PSD layering hierarchy, Nano Banana 3 prompt playbook & pixel-aligned `pngjs` extraction.
@@ -214,9 +240,9 @@ Host and share **full Live2D characters**, **custom accessories**, **declarative
 
 What the official template includes out of the box (`langcore.json`, schema v1):
 1. **Full Live2D Character (`characters/`)** — 47-layer remote rig loaded via jsDelivr / GitHub Raw, selectable as main character or guest actor on the multi-character stage.
-2. **Custom Accessory (`assets/octocat-headband.png`)** — transparent RGBA GitHub Octocat headband anchored to `head` (also supports legacy `?accessories=owner/repo`).
+2. **Custom accessory (`assets/octocat-headband.png`)**. Try the 512×320 transparent RGBA Octocat headband anchored to `head`. Studio also supports legacy `?accessories=owner/repo` links and local PNGs.
 3. **Declarative Plugin (`plugins/cyber-vibes/`)** — zero-code custom expressions, looping `AgentKeyframe` sway motion, and stage gradient themes.
-4. **Sandboxed Widget Plugin (`plugins/pomodoro-buddy/`)** — interactive Pomodoro timer running inside `<iframe sandbox="allow-scripts">` with strict CSP (`default-src 'none'`), explicit user permission consent, and a rate-limited `postMessage` RPC bridge.
+4. **Sandboxed widget (`plugins/pomodoro-buddy/`)**. The Pomodoro timer runs only after you select **Trust & Run**. Its isolated `iframe` allows scripts without `allow-same-origin`, enforces a strict CSP (`default-src 'none'`) and communicates through a rate-limited `postMessage` RPC bridge.
 
 SAR 3D cards (card art, holo effects and whole cards) publish the same way: list `.sarcard.json` files under `sarCards` in `langcore.json`, then share `?pkg=owner/repo&sar=<card>`. See [SAR_CARD_PUBLISHING.en.md](./docs/SAR_CARD_PUBLISHING.en.md).
 
@@ -367,16 +393,16 @@ Select a cover to open the original work. Expand the list below for creator cred
 
 ## Core Contributors & Ecosystem
 
-Huge thanks to the community contributors shipping features, fixes, and docs to this repo:
+Thank you to the developers who contributed these features, fixes and guides.
 
-- **Desktop Pet & Document PiP Mini Stage**: [@78percent](https://github.com/78percent) (#37, #58)
-- **Native RGBA Layer Pipeline & Bust Physics**: [@r-earth-or](https://github.com/r-earth-or) (#57, #65)
-- **Gyroscope & Gravity Sensor Tracking**: [@monologue1555](https://github.com/monologue1555) (#67)
-- **Region Feedback for AI & Cursor-Anchored Zoom**: [@BEIzzI-awa](https://github.com/BEIzzI-awa) (#74)
-- **Independent Pupil Layers**: [@5tarry67](https://github.com/5tarry67) (#75)
-- **Dafeiyu 55-Part Pack & License Alignment**: [@2217173240](https://github.com/2217173240) (#28, #29, #30, #52)
-- **Windows Pack Check Fix & Sun Conure 2K Showcase**: [@Molinzzj](https://github.com/Molinzzj) (#62)
-- **Korean Contributing Guide**: [@HankGrimm](https://github.com/HankGrimm) (#76)
+- [@78percent](https://github.com/78percent) contributed Desktop Pet and the Document PiP Mini Stage (`#37`, `#58`).
+- [@r-earth-or](https://github.com/r-earth-or) contributed native RGBA layer separation and bust physics (`#57`, `#65`).
+- [@monologue1555](https://github.com/monologue1555) integrated gyroscope and gravity tracking (`#67`).
+- [@BEIzzI-awa](https://github.com/BEIzzI-awa) added region feedback and cursor-anchored zoom (`#74`).
+- [@5tarry67](https://github.com/5tarry67) introduced independent pupil layers (`#75`).
+- [@2217173240](https://github.com/2217173240) contributed the 55-part Dafeiyu pack and aligned its license terms (`#28`, `#29`, `#30`, `#52`).
+- [@Molinzzj](https://github.com/Molinzzj) fixed Windows pack paths and contributed the 2K Sun Conure model (`#62`).
+- [@HankGrimm](https://github.com/HankGrimm) wrote the Korean contribution guide (`#76`).
 
 ### Acknowledgements
 
@@ -384,13 +410,13 @@ Huge thanks to the community contributors shipping features, fixes, and docs to 
 
 ## Contributing
 
-**Issue first, then PR.** Link the issue in the PR body with `Fixes #N`. See the [module map, checks and media guidelines](./.github/CONTRIBUTING.md#where-should-a-change-go).
+Open an issue and wait for maintainer confirmation before submitting a PR. Link the issue in the PR body with `Closes #N`. See the [module map, checks and media guidelines](./.github/CONTRIBUTING.md#where-should-a-change-go).
 
 ## License
 
 See the [delivery guide for original characters, export ZIPs, the player and hosted builds](./docs/ASSETS_LICENSE.md#original-characters).
 
 - **Studio source and engine** use [GNU AGPL-3.0](./LICENSE). Provide corresponding source when distributing builds. A modified network service must prominently offer its complete corresponding source to remote users at no charge.
-- **Bundled character art** uses [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md) by default. Check [individual pack terms](./public/characters/CREDITS.md), including the AI Girls collection.
+- **Character art, separated layers and demo media** use [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md) by default. For the AI Girls collection, follow each creator’s terms in the [individual pack `LICENSE.md` files](./public/characters/CREDITS.md#ai-娘合集--ai-girls-collection).
 - **Third-Party MediaPipe Assets (`public/mediapipe/`)**: Apache-2.0.
 - **Trademarks**: This is an independent open-source project not affiliated with Live2D Inc. Live2D and Cubism are registered trademarks of Live2D Inc.

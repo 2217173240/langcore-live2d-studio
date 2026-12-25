@@ -68,7 +68,7 @@
 
 ### 头部转动对比
 
-同一组动作，左边是原版，右边是新版。留意转头时远侧眼睛的宽度，以及鼻尖和下颌的位置。 [@BEIzzI-awa · #253](https://github.com/Misakago/langcore-live2d-studio/pull/253)
+同一组动作，左边是原版，右边是新版。留意转头时远侧眼睛的宽度，以及鼻尖和下颌的位置。 [@BEIzzI-awa · `#253`](https://github.com/Misakago/langcore-live2d-studio/pull/253)
 
 <p align="center">
   <a href="./docs/yuhe-head-comparison.webp"><img src="./docs/yuhe-head-comparison.webp" alt="头部转动对比" width="100%" /></a>
@@ -116,7 +116,7 @@ https://github.com/user-attachments/assets/7b9a1ef7-35cb-4ea9-81a6-19f6e0a2acc9
 <details>
 <summary>角色投稿与宣传授权</summary>
 
-**投稿到顶栏胶囊：** 通过[角色胶囊申请表](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)提交完整人设、设定图和原作者授权声明，获维护者特批后再开 PR。 胶囊角色可署名用于非商业宣传。商业推广及其他商用须事先取得原作者书面授权。 [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
+通过[角色胶囊申请表](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)提交完整人设、设定图和原作者授权声明，获维护者批准后再开 PR。胶囊角色可署名用于非商业宣传。商业推广及其他商用须事先取得原作者书面授权。详见[角色胶囊宣传授权](./docs/ASSETS_LICENSE.md#character-capsule-promotion--角色胶囊宣传授权)。
 
 </details>
 
@@ -135,18 +135,15 @@ https://github.com/user-attachments/assets/7b9a1ef7-35cb-4ea9-81a6-19f6e0a2acc9
 
 合集使用社区作者创作的拟人立绘。各角色沿用原作者的授权，详见[署名与逐包许可](./public/characters/CREDITS.md#ai-娘合集--ai-girls-collection)。仓库包含 [17 张原图及离线还原完整图层的说明](./artwork/ai-girls/README.md)。
 
-
-
 <a name="quick-start"></a>
 
 <a name="start-here"></a>
 
 ## 快速开始
 
-
 1. **选角色**。点左上角的角色头像切换，角色卡下方可查看原作者。手机在底栏打开表情、面捕、说话、参数、图层和物理面板，点同一项可收起。
 2. **调画面**。电脑上拖动画面、滚轮缩放，手机用双指缩放和平移，切到 **手动** 后也能单指拖动。双击舞台或按 `0` 居中。按 `R` 重置参数，按 `Ctrl/⌘ + Z` 撤销。点顶部的 **命令菜单**，或按 `⌘K` / `Ctrl+K`，按分类浏览工具。在「全部」或「编辑」输入参数名或 ID，按回车直达滑杆。
-3. **试面捕或说话**。首次开启相机或麦克风时按浏览器提示授权。隐私模式会遮住预览，停止采集请关闭相应设备。选用云端朗读前请核对接口地址，文本和密钥会发送给选定的服务。
+3. **试面捕或说话**。首次开启摄像头或麦克风时按浏览器提示授权。隐私模式只隐藏摄像头预览，设备仍在采集。要停止采集，请关闭相应设备。使用云端朗读前请核对接口地址，文本和 API 密钥会发送给选定的服务。
 4. **保存作品**。用 **快照** 保存 PNG，用 **更多 → 导出造型** 留下可再次导入的编辑数据。分享链接能还原角色、视角和内置卡片样式，本机上传的图片、音乐和配饰需另存。全息卡可以导出离线 HTML，SAR 闪卡可以[导出、发布与分享](./docs/SAR_CARD_PUBLISHING.md)。
 5. **提意见或求助**。点顶部的 **框选提意见**，在模型上拖框、写下建议，复制图文或下载标注图。标注不会自动发送。
 
@@ -157,13 +154,13 @@ pnpm install
 pnpm run dev
 ```
 
-构建 100% 离线自包含静态产物（`base: './'`，零外部 CDN 依赖）：
+构建使用相对路径的静态站点。内置角色和面捕资源可离线使用，远程扩展包和云端朗读仍需联网。
 
 ```bash
 pnpm run build
 ```
 
-一键部署至 Cloudflare Workers Static Assets：
+如需发布到自己的 Cloudflare Workers Static Assets 环境，请先按[部署文档](./docs/DEPLOYMENT.md)配置账号，再运行以下命令。
 
 ```bash
 pnpm run deploy
@@ -383,14 +380,14 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
 
 感谢各位社区开发者为引擎、工具链与文档带来的持续共建：
 
-- **透明桌面宠物 & Document PiP 迷你舞台**：[@78percent](https://github.com/78percent) (#37, #58)
-- **原生 RGBA 拆件流程 & 胸部局部网格物理**：[@r-earth-or](https://github.com/r-earth-or) (#57, #65)
-- **陀螺仪与重力感应耦合模式**：[@monologue1555](https://github.com/monologue1555) (#67)
-- **框选局部 AI 反馈 & 光标锚定缩放**：[@BEIzzI-awa](https://github.com/BEIzzI-awa) (#74)
-- **独立瞳孔图层渲染**：[@5tarry67](https://github.com/5tarry67) (#75)
-- **大肥鱼 55 层独立角色包 & 协议对齐**：[@2217173240](https://github.com/2217173240) (#28, #29, #30, #52)
-- **Windows 路径跨平台修复 & 小太阳 2K 精模**：[@Molinzzj](https://github.com/Molinzzj) (#62)
-- **韩语贡献指南**：[@HankGrimm](https://github.com/HankGrimm) (#76)
+- [@78percent](https://github.com/78percent) 贡献了透明桌宠和 Document PiP 迷你舞台（`#37`、`#58`）。
+- [@r-earth-or](https://github.com/r-earth-or) 实现了原生 RGBA 拆件流程和胸部局部网格物理（`#57`、`#65`）。
+- [@monologue1555](https://github.com/monologue1555) 将陀螺仪与重力感应结合（`#67`）。
+- [@BEIzzI-awa](https://github.com/BEIzzI-awa) 增加了框选反馈与光标锚定缩放（`#74`）。
+- [@5tarry67](https://github.com/5tarry67) 实现了独立瞳孔图层渲染（`#75`）。
+- [@2217173240](https://github.com/2217173240) 制作了大肥鱼 55 层独立角色包并适配协议（`#28`、`#29`、`#30`、`#52`）。
+- [@Molinzzj](https://github.com/Molinzzj) 修复了 Windows 路径问题并制作了小太阳 2K 模型（`#62`）。
+- [@HankGrimm](https://github.com/HankGrimm) 编写了韩语贡献指南（`#76`）。
 
 ### 致谢
 
@@ -398,7 +395,7 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
 
 ## 如何贡献
 
-**先 Issue，后 PR。** 没有 `Fixes #编号` 的 Pull Request 会被 CI 拒绝。详见 [CONTRIBUTING.md](./.github/CONTRIBUTING.md)。
+**先开 Issue，获维护者确认后再提交 PR。** 在 PR 正文中用 `Closes #编号` 关联对应的 Issue。详见[贡献指南](./.github/CONTRIBUTING.md#中文)。
 
 ## 开源协议
 

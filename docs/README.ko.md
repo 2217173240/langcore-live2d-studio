@@ -29,7 +29,7 @@
   <sub><a href="https://trendshift.io/repositories/404940">2026년 12월 10~11일 JavaScript 이틀 연속 1위 · 12월 10일 전체 언어 6위</a></sub>
 </p>
 
-설정화 한 장을 47개 레이어로 나눴습니다. 카메라를 켜고 고개를 돌리거나 눈을 깜빡이면 어핵짱이 따라 움직여요.
+설정화 한 장을 47개 레이어로 나눴습니다. 카메라를 켜고 고개를 돌리거나 눈을 깜빡이고 웃어 보세요. 어핵짱이 표정과 움직임을 따라 합니다.
 
 **[어핵짱 스튜디오 열기](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　**[중국 본토 사이트](https://live2d.misakamikoto.tech/)**　·　[빠른 시작](#start-here)　·　[캐릭터 갤러리](#characters)　·　[커뮤니티 작품](#showcase)
 
@@ -45,7 +45,8 @@
 **[어핵짱 소스 ZIP](https://langcore-live2d-studio.togetherconsider.workers.dev/?download=source)**　·　[중국 본토 다운로드](https://live2d.misakamikoto.tech/?download=source)　·　[소재 이용 조건](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/README.txt)
 
 <p align="center">
-<a href="./langcore-design.jpg"><img src="./previews/langcore-design.webp" width="40.11%" alt="LangCore"></a>
+<a name="langcore-캐릭터-설정화"></a>
+<a href="./langcore-design.jpg"><img src="./previews/langcore-design.webp" width="40.11%" alt="LangCore 캐릭터 설정화"></a>
 <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="어핵과기 공식 위챗 인터뷰" width="37.48%" /></a>
 <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./previews/qq-group.webp" alt="QQ · 1137322972" width="19.40%" /></a>
 </p>
@@ -62,13 +63,13 @@
 
 ## 실행 화면 · 데스크톱과 모바일
 
-왼쪽 위 초상화에서 캐릭터를 고른 뒤 윙크를 해 보고 **W** 키로 메시를 확인하세요. 휴대폰에서는 하단의 표정 탭을 누르세요.
+데스크톱에서는 왼쪽 위 초상화를 눌러 캐릭터를 고르세요. 윙크를 해 본 뒤 **W** 키를 누르면 와이어프레임을 볼 수 있습니다. 휴대폰에서는 하단의 **표정** 탭에서 입 모양을 바꾸며 결과를 확인하세요.
 
 원본 이미지 · [데스크톱 Studio](./studio-desktop.png)　/　[모바일 Studio](./studio-mobile.png)　/　[스튜디오 전체 화면](./preview.png)
 
 ### 고개 돌리기 전후 비교
 
-왼쪽은 기존 모델, 오른쪽은 개선된 모델입니다. 같은 동작에서 먼 쪽 눈의 너비와 코끝, 턱의 위치를 비교해 보세요. [@BEIzzI-awa · #253](https://github.com/Misakago/langcore-live2d-studio/pull/253)
+왼쪽은 기존 모델, 오른쪽은 개선된 모델입니다. 같은 동작에서 먼 쪽 눈의 너비와 코끝, 턱의 위치를 비교해 보세요. [@BEIzzI-awa · `#253`](https://github.com/Misakago/langcore-live2d-studio/pull/253)
 
 <p align="center">
   <a href="./yuhe-head-comparison.webp"><img src="./yuhe-head-comparison.webp" alt="고개 돌리기 전후 비교" width="100%" /></a>
@@ -85,6 +86,14 @@
 데스크톱 펫 · 클릭 통과 및 비율 유지 크기 조절을 지원하는 Windows 투명 오버레이 · 커서 추적 · 마우스 입력 시뮬레이션
 
 </details>
+
+## 커뮤니티 데모 영상 《IRIS · Silk》
+
+https://github.com/user-attachments/assets/7b9a1ef7-35cb-4ea9-81a6-19f6e0a2acc9
+
+56초 · 영상 제작 [Young-skyyy](https://github.com/Young-skyyy) · 음악 [しゃろう(Sharou)의 〈しゅわしゅわハニーレモン350ml〉](https://opentracks.com/bgm/detail/14621) · [전체 크레딧과 소재 출처](https://github.com/Misakago/langcore-live2d-studio/issues/267#issuecomment-7687360149)
+
+어핵짱이 등장하는 이 영상에서는 카메라 움직임, 시선이 따라가는 속도, 짙은 파란색의 음각 카드 뒷면과 포인트 클라우드를 영상에 맞게 따로 설정했습니다. 얼굴 트래킹 장면은 미리 녹화한 동작 데이터를 재생한 것입니다. 음악은 일부 구간을 잘라 이어 붙이고 페이드인과 페이드아웃을 적용한 뒤, 원래 음높이를 유지한 채 1.0368배속으로 재생했습니다. [음악 이용 조건](https://opentracks.com/help/articles/license/)
 
 <a name="characters"></a>
 
@@ -112,38 +121,55 @@
 
 </details>
 
-### LangCore 캐릭터 설정화
+## AI 소녀 컬렉션
 
+Studio 상단의 초상화를 누르고 **AI 소녀 컬렉션**을 선택하면 17가지 캐릭터 스타일을 만나 볼 수 있습니다. **표정**에서 눈 깜빡이기, 눈에 별이 반짝이는 놀란 표정, 다양한 입 모양을 시험해 보세요. 특정 캐릭터로 바로 시작하려면 Studio 주소 뒤에 `?char=ai-deepseek`처럼 캐릭터 ID를 붙이세요.
+
+<p align="center">
+  <img src="./previews/ai-claude.webp" alt="Claude 소녀" width="15%" />
+  <img src="./previews/ai-deepseek.webp" alt="DeepSeek 소녀" width="15%" />
+  <img src="./previews/ai-gemini.webp" alt="Gemini 소녀" width="15%" />
+  <img src="./previews/ai-gpt.webp" alt="GPT 소녀" width="15%" />
+  <img src="./previews/ai-mimo.webp" alt="MiMo 소녀" width="15%" />
+  <img src="./previews/ai-llama-cozy.webp" alt="주머니에 손을 넣은 Llama 소녀" width="15%" />
+</p>
+
+커뮤니티 작가들이 AI를 의인화해 그린 일러스트로 구성한 컬렉션입니다. 각 작품에는 원작자가 정한 이용 조건이 적용됩니다. [작가와 팩별 라이선스](../public/characters/CREDITS.md#ai-娘合集--ai-girls-collection)와 [원본 이미지 17장 및 오프라인에서 전체 레이어를 복원하는 방법](../artwork/ai-girls/README.md)을 확인하세요.
+
+<a name="quick-start"></a>
 
 <a name="start-here"></a>
 
 ## 빠른 시작
 
-왼쪽 위 초상화에서 캐릭터를 바꾸거나 원작자 링크를 열 수 있습니다. **명령 메뉴** 또는 `⌘K` / `Ctrl+K`로 도구를 분류별로 찾아보세요. **전체** 또는 **편집**에서 파라미터 이름이나 ID를 검색하고 Enter를 누르면 해당 슬라이더로 이동합니다.
+1. **캐릭터를 고르세요.** 왼쪽 위 초상화를 눌러 캐릭터를 바꿀 수 있습니다. 캐릭터 카드 아래에 원작자 정보가 표시됩니다. 휴대폰에서는 하단 메뉴로 표정, 얼굴 트래킹, 음성, 파라미터, 레이어, 물리 패널을 여세요. 같은 항목을 한 번 더 누르면 패널이 닫힙니다.
+2. **화면을 조정하세요.** 데스크톱에서는 드래그로 이동하고 휠로 확대하거나 축소하세요. 휴대폰에서는 두 손가락으로 이동하거나 확대·축소할 수 있고, **수동** 모드에서는 한 손가락으로도 이동할 수 있습니다. 무대를 두 번 누르거나 `0`을 누르면 화면이 중앙으로 돌아옵니다. `R`로 파라미터를 초기화하고 `Ctrl/⌘ + Z`로 실행을 취소하세요. 상단의 **명령 메뉴**를 누르거나 `⌘K` 또는 `Ctrl+K`를 누르세요. **전체** 또는 **편집**에서 파라미터 이름이나 ID를 검색한 뒤 Enter를 누르면 해당 슬라이더로 이동합니다.
+3. **얼굴 트래킹과 음성을 시험해 보세요.** 카메라나 마이크를 처음 켤 때 브라우저에서 사용 권한을 허용하세요. 프라이버시 모드는 카메라 미리보기만 가립니다. 영상이나 음성 수집을 중지하려면 해당 장치를 끄세요. 클라우드 음성 합성(TTS)을 사용하면 선택한 서비스로 텍스트와 API 키가 전송됩니다. 먼저 서비스 주소를 확인하세요.
+4. **작업을 저장하세요.** **스냅샷**으로 PNG를 저장하거나 **더보기 → 룩 내보내기**로 나중에 다시 편집할 수 있는 데이터를 저장하세요. 공유 링크는 캐릭터, 시점과 내장 카드 스타일을 복원합니다. 기기에서 불러온 이미지, 음악과 액세서리는 별도로 저장하세요. 홀로 카드는 오프라인 HTML로 내보낼 수 있습니다. SAR 카드는 [내보내기, 게시 및 공유 안내](./SAR_CARD_PUBLISHING.md)를 참고하세요.
+5. **의견을 남기세요.** 상단의 **영역 피드백**을 누르고 모델에서 영역을 드래그해 선택한 뒤 의견을 작성하세요. 이미지와 글을 복사하거나 표시한 이미지를 다운로드할 수 있습니다. 의견은 자동으로 전송되지 않습니다.
 
-**영역 피드백**에서 모델의 일부를 드래그해 의견을 남기고 복사하거나 다운로드할 수 있습니다. 의견과 이미지는 자동으로 전송되지 않습니다.
+### 로컬 실행
+
+저장소 루트에서 의존성을 설치하고 개발 서버를 실행하세요.
 
 ```bash
 pnpm install
 pnpm run dev
 ```
 
-[Studio · Web](https://langcore-live2d-studio.togetherconsider.workers.dev/)
-
-외부 CDN 의존성 없는 완전 독립 정적 번들 빌드:
+상대 경로(`base: './'`)를 사용하는 정적 파일을 빌드합니다. 기본 제공 캐릭터와 얼굴 트래킹은 오프라인에서도 사용할 수 있습니다. 외부 패키지를 불러오거나 클라우드 음성 합성을 사용하려면 인터넷에 연결해야 합니다.
 
 ```bash
 pnpm run build
 ```
 
-Cloudflare Workers Static Assets 배포:
+Cloudflare Workers Static Assets에 배포하려면 다음 명령을 실행하세요.
 
 ```bash
 pnpm run deploy
 ```
 
-GitHub Actions 자동 배포 트리거(`push: main` 및 **Release** 게시)는 [배포 문서](./DEPLOYMENT.md)와 `.github/workflows/deploy.yml`을 참고하세요. Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
-
+`main` 브랜치에 푸시하거나 릴리스를 게시할 때 GitHub Actions가 실행하는 배포 절차는 [배포 문서](./DEPLOYMENT.md)와 [워크플로 파일](../.github/workflows/deploy.yml)을 참고하세요. 저장소의 Secrets에 `CLOUDFLARE_API_TOKEN`(Workers Scripts Edit 권한)과 `CLOUDFLARE_ACCOUNT_ID`를 설정하세요. **Actions → Deploy Cloudflare Workers → Run workflow**에서 직접 실행할 수도 있습니다.
 
 ## 캐릭터 제작
 
@@ -155,11 +181,9 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 
 1. 정면 전신 그림을 준비하세요. 정렬된 투명 레이어가 있다면 생성을 건너뛸 수 있습니다.
 2. 몸 → 얼굴과 머리카락 병렬 처리 → 눈 순서로 최대 21개 부품과 배경 한 장을 만듭니다. 빈 부품은 건너뜁니다.
-3. `compare.jpg`에서 머리 뿌리, 어깨, 목, 속눈썹을 확인하세요. 두 눈의 중심을 기준으로 나누며 캐릭터의 오른눈(`_R`)은 화면 왼쪽입니다. 입 모양, 감은 눈, 의상을 필요에 따라 추가하세요.
+3. 첫 단계에서 가려진 부분까지 그려 넣고 얼굴 뒤 머리카락의 색을 목덜미의 어두운 부분에 맞추세요. 먼저 `rear_hair.png`를 확인한 뒤 `compare.jpg`에서 모근, 어깨와 목, 속눈썹을 살펴보세요. 두 눈 사이의 중점을 기준으로 나누므로 캐릭터의 오른눈(`_R`)은 화면 왼쪽입니다. 부품을 교체할 때마다 고개를 돌려 결과를 확인하세요.
 
-
-**[SAR 카드](../docs/SAR_CARD_PUBLISHING.md)** · 보관함에서 그림과 효과를 고르고 사용 중인 카드를 저장하세요. 재생용은 MP4, 편집과 공유용은 `.sarcard.json`입니다.
-
+**[SAR 카드](./SAR_CARD_PUBLISHING.md)** · 보관함에서 카드 디자인과 효과를 고른 뒤 **사용 중**에서 카드 전체를 저장하세요. 동영상은 MP4로 먼저 내보내며, MP4 인코딩이 불가능하면 VP9을 지원하는 브라우저에서 WebM으로 내보낼 수 있습니다. 계속 편집하거나 공유하려면 `.sarcard.json`을 사용하세요.
 
 <details>
 <summary>주요 기능</summary>
@@ -168,7 +192,9 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 - **Zero-SDK WebGL2 2.5D 엔진** ([`banana-live2d-player`](https://github.com/banana-live2d/banana-live2d-player)): 비공개 Cubism SDK 없이 4×4 큐빅 베지어 서피스 FFD, 1D 베지어 패스 변형, 통합 `Body → Neck → Head` 순기구학(목 어긋남 방지), 그리고 애니메이션 특유의 **앞머리 투과 눈썹·속눈썹 및 동적 앞머리 그림자**를 구현했습니다.
 - **Physics3 연동 다단 진자 물리** ([`physics.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)): 앞머리, 2단 옆머리/뒷머리, 바보털, 고양이 귀, 2D 눈동자 젤리, 속눈썹 미세 떨림, 스커트, 리본, 3단 꼬리 및 머리 장식 펜던트를 12개의 연동 진자 체인으로 자연스럽게 구동합니다.
 - **100% 로컬 프라이버시 페이스트래킹** ([`faceTracker.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/faceTracker.ts)): 로컬 번들 MediaPipe Face Landmarker (ARKit 52) + 채널별 One-Euro 적응형 필터 + 마이크 음성 립싱크 + 원본 카메라 화면을 숨기고 랜드마크 포인트만 표시하는 **프라이버시 모드**(기본 활성화) 지원.
-- **데스크톱 & 모바일 반응형 + 5개 언어 UI**: Material Design 3 + Apple HIG 글래스모피즘 UI, **简体中文 / 繁體中文 / English / 日本語 / 한국어** 전환, 라이트/다크 테마, 모바일 멀티터치 핀치 줌/팬/시선 추적 지원.
+- **개별 레이어 미리보기**. 부품의 미리보기를 누르면 50%에서 500%까지 확대·축소하거나 드래그해 이동할 수 있습니다. 투명 영역의 체크무늬 배경을 밝게 또는 어둡게 바꾸고 레이어 한 장씩 PNG로 다운로드할 수 있습니다.
+- **투명한 데스크톱 펫**. 로컬에서 `pnpm run dev`를 실행하고 상단의 **데스크톱 펫**을 누르면 직접 가져온 캐릭터도 테두리 없는 투명 창으로 맨 위에 띄울 수 있습니다. 투명한 부분은 클릭이 통과합니다. `Ctrl + 왼쪽 클릭`으로 클릭 통과를 전환하고, 드래그로 이동하거나 휠과 모서리 핸들로 비율을 유지하며 크기를 조절하세요. 오른쪽 클릭이나 시스템 트레이에서 메뉴를 열 수 있습니다. 다른 창에 가려져도 펫의 얼굴 트래킹과 립싱크는 계속 작동합니다.
+- **데스크톱과 모바일에서 5개 언어 지원**. Material Design 3와 Apple HIG를 반영한 UI에서 **简体中文 / 繁體中文 / English / 日本語 / 한국어** 및 밝은 테마와 어두운 테마를 선택할 수 있습니다. 모바일에서는 두 손가락으로 화면을 확대·축소하고 이동할 수 있으며, 패널은 화면 아래쪽 절반에 열립니다.
 - **재사용 가능한 Agent Skill 포함**: 전체 제작 워크플로우가 [`.agents/skills/nb3-live2d-studio/SKILL.md`](../.agents/skills/nb3-live2d-studio/SKILL.md)에 패키징되어 있어 AI 에이전트가 새 캐릭터에도 그대로 재현할 수 있습니다.
 
 </details>
@@ -192,11 +218,18 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 
 ## GitHub 확장 패키지 & 플러그인 (`?pkg=owner/repo`)
 
-공개 GitHub 저장소에서 **풀 Live2D 캐릭터, 커스텀 액세서리, 선언형 플러그인, 샌드박스 위젯 플러그인**을 100% 클라이언트 측에서 바로 불러올 수 있습니다:
+공개 GitHub 저장소에 캐릭터, 액세서리, 표정, 모션, 배경 테마와 위젯을 올리면 링크 하나로 공유할 수 있습니다. Studio에 PR을 보내거나 별도로 포크해 배포할 필요가 없습니다.
 
-- **공식 3-in-1 템플릿 저장소**: **[Misakago/langcore-live2d-package-template](https://github.com/Misakago/langcore-live2d-package-template)**
+[공식 템플릿 저장소](https://github.com/Misakago/langcore-live2d-package-template)에서 **Use this template**을 눌러 내 저장소를 만드세요. 템플릿의 `langcore.json`(스키마 v1)에는 다음 예시가 들어 있습니다.
 
-> 서드파티 GitHub 저장소 콘텐츠는 각 작성자가 관리하며, 본 프로젝트는 책임을 지지 않습니다. 샌드박스 스크립트 플러그인은 사용자의 명시적 승인 후에만 실행됩니다.
+1. **캐릭터**(`characters/`). jsDelivr 또는 GitHub Raw에서 47개 레이어를 불러와 메인 캐릭터로 설정하거나 여러 캐릭터가 있는 무대에 추가할 수 있습니다.
+2. **액세서리**(`assets/octocat-headband.png`). 512×320 크기의 투명 RGBA 머리띠입니다. 기존 `?accessories=owner/repo` 링크도 지원하며 로컬 PNG를 직접 착용해 볼 수도 있습니다.
+3. **선언형 플러그인**(`plugins/cyber-vibes/`). 코드를 작성하지 않고도 표정, 반복 모션 타임라인과 무대 배경 그라데이션을 정의할 수 있습니다.
+4. **샌드박스 스크립트**(`plugins/pomodoro-buddy/`). 뽀모도로 타이머 위젯은 `allow-same-origin` 권한 없이 엄격한 CSP(`default-src 'none'`)가 적용된 격리된 `iframe`에서 실행됩니다. 사용자가 **신뢰 및 실행**을 눌러 승인한 뒤에만 허용된 `postMessage` RPC를 통해 캐릭터를 제어할 수 있습니다.
+
+SAR 카드 디자인, 홀로그램 효과와 완성된 카드도 같은 방식으로 공유할 수 있습니다. `langcore.json`의 `sarCards`에 `.sarcard.json` 파일을 등록한 뒤 `?pkg=owner/repo&sar=<카드 파일명>` 링크를 공유하세요. [SAR 카드 게시 안내](./SAR_CARD_PUBLISHING.md)
+
+> 서드파티 GitHub 저장소의 콘텐츠는 각 작성자가 관리하며, 이 프로젝트는 해당 콘텐츠에 책임을 지지 않습니다. 링크를 여는 것만으로는 샌드박스 스크립트가 실행되지 않습니다. 사용자가 권한을 확인하고 명시적으로 승인해야 실행됩니다.
 
 <a name="showcase"></a>
 
@@ -336,15 +369,36 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 
 </details>
 
-## 감사의 글
+## 관련 링크
+
+[LivLiv Player](https://github.com/livliv-dev/player)의 `@livliv-dev/player/import`는 `rig.json`을 독립적으로 구현한 파서로 읽습니다(Apache-2.0). 직접 만든 캐릭터를 [온라인 가져오기 페이지](https://livliv-dev.github.io/player/example/import.html)에서 열어 보세요.
+
+## 주요 기여자와 커뮤니티
+
+엔진과 제작 도구, 문서를 함께 개선해 주신 분들께 감사드립니다.
+
+- [@78percent](https://github.com/78percent) · 투명 데스크톱 펫과 Document PiP 미니 무대 (`#37`, `#58`)
+- [@r-earth-or](https://github.com/r-earth-or) · 네이티브 RGBA 레이어 분리와 가슴 부분의 메시 물리 (`#57`, `#65`)
+- [@monologue1555](https://github.com/monologue1555) · 자이로스코프와 중력 센서 연동 모드 (`#67`)
+- [@BEIzzI-awa](https://github.com/BEIzzI-awa) · 영역을 지정하는 AI 피드백과 커서 중심 확대·축소 (`#74`)
+- [@5tarry67](https://github.com/5tarry67) · 독립된 동공 레이어 렌더링 (`#75`)
+- [@2217173240](https://github.com/2217173240) · 다페이위 55레이어 독립 캐릭터 팩 제작 및 프로토콜 호환 작업 (`#28`, `#29`, `#30`, `#52`)
+- [@Molinzzj](https://github.com/Molinzzj) · Windows 경로 호환성 수정과 샤오타이양 2K 정밀 모델 (`#62`)
+- [@HankGrimm](https://github.com/HankGrimm) · 한국어 기여 가이드 (`#76`)
+
+### 감사의 글
 
 이 프로젝트의 메인테이너인 [@2217173240](https://github.com/2217173240) 님이 OpenAI의 [Codex for Open Source](https://openai.com/form/codex-for-oss/) 프로그램에 선정되었습니다. 오픈 소스 유지보수 활동을 지원해 주신 OpenAI에 감사드립니다.
 
-## 관련 링크
+## 기여 방법
 
+**먼저 이슈를 열고 관리자의 확인을 받은 뒤 PR을 보내세요.** PR 본문에 `Fixes #N` 또는 `Closes #N`으로 해당 이슈를 연결하지 않으면 CI 검사를 통과할 수 없습니다. [한국어 기여 가이드](../.github/CONTRIBUTING.md#한국어)를 참고하세요.
 
-- **Contributing**: [CONTRIBUTING.md](../.github/CONTRIBUTING.md) — `Fixes #N` 없는 PR은 CI에서 실패합니다.
+## 라이선스
 
-코드에는 [AGPL-3.0](../LICENSE)이 적용됩니다. 기본 제공 캐릭터는 [팩별 이용 조건](../public/characters/CREDITS.md)을 확인하세요. [직접 만든 모델, 내보낸 ZIP, 플레이어 배포 안내](./ASSETS_LICENSE.md#original-characters)
+[직접 만든 모델, 전체 내보내기 ZIP, 플레이어 및 온라인 서비스에 관한 안내](./ASSETS_LICENSE.md#original-characters)에서 배포 범위와 이용 조건을 확인하세요.
 
-이 프로젝트는 독립 오픈소스 프로젝트이며 Live2D Inc.와 관련이 없습니다. Live2D 및 Cubism은 Live2D Inc.의 등록 상표입니다.
+- **소스 코드**(`src/`, `scripts/`, `.agents/` 및 프로젝트 설정)에는 [GNU AGPL-3.0](../LICENSE)이 적용됩니다. 빌드 결과물을 배포할 때는 라이선스에 따라 해당 소스 코드를 제공해야 합니다. 수정한 버전을 네트워크로 제공할 때는 원격으로 이용하는 사용자가 그 버전의 전체 대응 소스 코드를 무료로 받을 수 있는 방법을 눈에 잘 띄게 표시해야 합니다.
+- **캐릭터 일러스트, 레이어로 분리한 모델 및 시연 자료**에는 기본적으로 [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)이 적용됩니다. AI 소녀 컬렉션의 미술 자료에는 각 캐릭터 폴더의 [LICENSE.md](../public/characters/CREDITS.md#ai-娘合集--ai-girls-collection)에 명시된 개별 조건이 적용됩니다.
+- **MediaPipe 자료**(`public/mediapipe/`)에는 원 프로젝트의 Apache-2.0 라이선스가 적용됩니다.
+- **상표**. 이 프로젝트는 독립 오픈소스 프로젝트이며 Live2D Inc.와 관련이 없습니다. Live2D 및 Cubism은 Live2D Inc.의 등록 상표입니다.
