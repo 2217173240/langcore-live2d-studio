@@ -56,7 +56,7 @@ for (const entry of readdirSync(packs, { withFileTypes: true })) {
       // Allow integer-rounded uniform supersampling while catching distorted aspect ratios.
       const sx = png.width / part.bounds.w;
       const sy = png.height / part.bounds.h;
-      const aspectTol = Math.max(1 / part.bounds.w, 1 / part.bounds.h) * Math.max(sx, sy) + 0.02;
+      const aspectTol = Math.max(1 / part.bounds.w, 1 / part.bounds.h) + 0.02;
       assert.ok(Math.abs(sx - sy) / Math.max(sx, sy) <= aspectTol, `${part.id} aspect mismatch (${png.width}x${png.height} vs ${part.bounds.w}x${part.bounds.h})`);
       let clear = false;
       let visible = false;
@@ -93,6 +93,9 @@ for (const entry of readdirSync(packs, { withFileTypes: true })) {
       if (p.clipBy) assert.ok(layers.has(p.clipBy), p.id);
       if (p.grip) {
         for (const name of [p.id, p.grip.part]) assert.ok(alpha(name, p.grip.at) > 0, name);
+        if (p.grip.at2) {
+          for (const name of [p.id, p.grip.part2 ?? p.grip.part]) assert.ok(alpha(name, p.grip.at2) > 0, name);
+        }
       }
     }
     // Rear hair and face parallax differently when the head turns, so hair colour must be continuous behind the face with no face-shaped transparent hole.

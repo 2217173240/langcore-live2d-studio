@@ -70,12 +70,14 @@ function isValidBounds(bounds) {
 function sampleAlphaAt(layer, lx, ly) {
   const { png, bounds } = layer;
   if (!bounds) {
-    if (lx < 0 || ly < 0 || lx >= png.width || ly >= png.height) return 0;
-    return png.data[(ly * png.width + lx) * 4 + 3];
+    if (!Number.isFinite(lx) || !Number.isFinite(ly) || lx < 0 || ly < 0 || lx >= png.width || ly >= png.height) return 0;
+    const px = Math.min(png.width - 1, Math.floor(lx));
+    const py = Math.min(png.height - 1, Math.floor(ly));
+    return png.data[(py * png.width + px) * 4 + 3];
   }
-  const u = (lx + 0.5 - bounds.x) / bounds.w;
-  const v = (ly + 0.5 - bounds.y) / bounds.h;
-  if (u < 0 || u >= 1 || v < 0 || v >= 1) return 0;
+  const u = (lx - bounds.x) / bounds.w;
+  const v = (ly - bounds.y) / bounds.h;
+  if (!Number.isFinite(u) || !Number.isFinite(v) || u < 0 || u >= 1 || v < 0 || v >= 1) return 0;
   const px = Math.min(png.width - 1, Math.floor(u * png.width));
   const py = Math.min(png.height - 1, Math.floor(v * png.height));
   return png.data[(py * png.width + px) * 4 + 3];
@@ -170,14 +172,13 @@ function buildPack(packId, root) {
   const rear = layers.get('back_hair');
   if (!face || !rear) throw new Error(`${packId}: missing face base or back hair`);
   const faceBounds = face.bounds ?? { x: 0, y: 0, w: width, h: height };
-  const fx0 = Math.max(0, Math.floor(faceBounds.x));
-  const fy0 = Math.max(0, Math.floor(faceBounds.y));
-  const fx1 = Math.min(width, Math.ceil(faceBounds.x + faceBounds.w));
-  const fy1 = Math.min(height, Math.ceil(faceBounds.y + faceBounds.h));
-  for (let y = fy0; y < fy1; y++) {
-    for (let x = fx0; x < fx1; x++) {
-      if (sampleAlphaAt(face, x, y) > 128 && sampleAlphaAt(rear, x, y) < 128) {
-        throw new Error(`${packId}: missing rear hair under face at (${x}, ${y})`);
+  for (let y = 0; y < face.png.height; y++) {
+    for (let x = 0; x < face.png.width; x++) {
+      if (face.png.data[(y * face.png.width + x) * 4 + 3] <= 128) continue;
+      const lx = faceBounds.x + ((x + 0.5) / face.png.width) * faceBounds.w;
+      const ly = faceBounds.y + ((y + 0.5) / face.png.height) * faceBounds.h;
+      if (sampleAlphaAt(rear, lx, ly) < 128) {
+        throw new Error(`${packId}: missing rear hair under face at (${lx.toFixed(1)}, ${ly.toFixed(1)})`);
       }
     }
   }
@@ -186,10 +187,10 @@ function buildPack(packId, root) {
     const checks = [[p.grip.at, p.grip.part]];
     if (p.grip.at2) checks.push([p.grip.at2, p.grip.part2 ?? p.grip.part]);
     for (const [pt, targetId] of checks) {
-      const [x, y] = pt.map(Math.round);
+      const [x, y] = pt;
       for (const id of [p.id, targetId]) {
         const layer = layers.get(id);
-        if (!layer || x < 0 || y < 0 || x >= width || y >= height || !sampleAlphaAt(layer, x, y)) {
+        if (!layer || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= width || y >= height || !sampleAlphaAt(layer, x, y)) {
           throw new Error(`${packId}: grip on ${p.id} misses ${id} at (${x}, ${y})`);
         }
       }
