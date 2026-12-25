@@ -19,8 +19,34 @@
   },
   "render": {
     "bangsShadow": {
-      "alpha": 0.1,
-      "offsetY": 6
+      "alpha": 0.12,
+      "offsetY": 5.5,
+      "soft": 2.2,
+      "color": [
+        0.7,
+        0.66,
+        0.76
+      ]
+    },
+    "collarTop": 0.205,
+    "lashBend": true,
+    "smileBend": true,
+    "frontHairUnified": true,
+    "hairPhysics": {
+      "damping": 0.94,
+      "impulse": 0.98
+    },
+    "eyeGaze": {
+      "irisX": 3.8,
+      "irisUpY": 1.8,
+      "irisDownY": 2,
+      "pupilX": 4,
+      "pupilUpY": 1.9,
+      "pupilDownY": 2.1,
+      "highlightMainX": 4.2,
+      "highlightMainY": 2.1,
+      "highlightSubX": 3.2,
+      "highlightSubY": 1.6
     }
   },
   "license": "ZipZipPipe open-sharing statement (non-commercial)",
