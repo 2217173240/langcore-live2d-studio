@@ -1,6 +1,7 @@
 """Unit tests for scripts/nb3-batch-split/batch_split.py (Issue #221)."""
 
 import base64
+import importlib.util
 import inspect
 import io
 import json
@@ -167,6 +168,66 @@ class CollectAndCliTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("--workers", proc.stdout)
+
+    @staticmethod
+    def _load_without_opencv():
+        spec = importlib.util.spec_from_file_location("batch_split_without_cv2", SCRIPT_DIR / "batch_split.py")
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, {"cv2": None}):
+            spec.loader.exec_module(module)
+        return module
+
+    def test_missing_opencv_keeps_empty_match_success_and_path_errors(self):
+        module = self._load_without_opencv()
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "empty").mkdir()
+            hero = root / "hero.png"
+            hero.write_bytes(b"fake")
+            out = root / "out"
+            for argv in ([str(root / "empty"), str(out)], [str(hero), str(out), "--only", "other"]):
+                with self.subTest(argv=argv), mock.patch("sys.stdout", new_callable=io.StringIO) as stdout:
+                    module.main(argv)
+                    self.assertIn("0 images matched", stdout.getvalue())
+            for argv, message in (
+                ([str(root / "absent"), str(out)], "Input path not found"),
+                ([str(hero), str(hero)], "Output path exists and is not a directory"),
+                ([str(hero), str(out), "--part", "mouth", "--layer", str(root / "absent.png")], "Layer file not found"),
+            ):
+                with self.subTest(argv=argv), self.assertRaises(SystemExit) as ctx:
+                    module.main(argv)
+                self.assertIn(message, str(ctx.exception.code))
+            self.assertFalse(out.exists())
+
+    @unittest.skipUnless(HAS_IMAGING, "OpenCV, Pillow and NumPy are required to isolate the missing-OpenCV case")
+    def test_missing_opencv_stops_before_any_api_call(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            batch_split.Image.new("RGB", (30, 40), "white").save(root / "hero.png")
+            layers = [_png_b64()] + [_fg_png_b64()] * 5
+            response = FakeResponse({"outputs": [{"type": "image", "data": data} for data in layers]})
+            with mock.patch.dict(sys.modules, {"cv2": None}), \
+                 mock.patch.dict("os.environ", {"GEMINI_API_KEY": "fake-key"}), \
+                 mock.patch.object(batch_split.urllib.request, "urlopen", return_value=response) as urlopen, \
+                 mock.patch("sys.stdout", new_callable=io.StringIO), \
+                 mock.patch("sys.stderr", new_callable=io.StringIO):
+                module = self._load_without_opencv()
+                with self.assertRaises(SystemExit) as ctx:
+                    module.main([str(root / "hero.png"), str(root / "out")])
+            urlopen.assert_not_called()
+            self.assertRegex(str(ctx.exception.code), r"Missing dependency: .*cv2.*uv sync")
+            self.assertFalse((root / "out").exists())
+
+    def test_rear_hair_cli_does_not_report_missing_opencv_as_repair(self):
+        code = (
+            "import runpy, sys; sys.modules['cv2'] = None; "
+            "sys.argv = ['check_rear_hair.py', 'back.png', 'face.png', 'out']; "
+            f"runpy.run_path({str(SCRIPT_DIR / 'check_rear_hair.py')!r}, run_name='__main__')"
+        )
+        proc = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertIn("uv sync", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
 
     def test_pass_label_extracts_tag_from_sha256_dir_and_preserves_direct_tag(self):
         sha = "a" * 64
@@ -1249,6 +1310,34 @@ class RegistrationAndWarpTests(unittest.TestCase):
         self.assertGreater(len(xs), 0)
         self.assertAlmostEqual(float(xs.mean()), 59.5, delta=1.5)
         self.assertAlmostEqual(float(ys.mean()), 49.5, delta=1.5)
+
+    @unittest.skipUnless(HAS_CV2, "opencv-python-headless required")
+    def test_warp_rgba_matches_full_canvas_math_for_any_painted_area(self):
+        cv2, np = batch_split.cv2, batch_split.np
+
+        def full_canvas(img, M):
+            arr = np.asarray(img, dtype=np.float32)
+            premul = np.concatenate([arr[..., :3] * (arr[..., 3:4] / 255.0), arr[..., 3:4]], axis=-1)
+            warped = cv2.warpAffine(premul, M, img.size, flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=(0.0,) * 4)
+            a = np.clip(warped[..., 3:4], 0.0, 255.0)
+            a_u8 = np.rint(a).astype(np.uint8)
+            scale = np.where(a_u8 > 0, 255.0 / np.maximum(a, 0.5), 0.0)
+            return np.concatenate([np.rint(np.clip(warped[..., :3] * scale, 0.0, 255.0)).astype(np.uint8), a_u8], axis=-1)
+
+        rng = np.random.default_rng(3)
+        moves = ([[1.03, 0.01, -4.2], [-0.01, 1.03, 3.7]], [[0.6, 0.0, 20.5], [0.0, 0.6, -9.25]], [[1.0, 0.0, 500.0], [0.0, 1.0, 0.0]])
+        # (x0, y0, x1, y1): nothing painted, one pixel, touching a corner, inside, whole canvas
+        for rect in ((0, 0, 0, 0), (31, 17, 32, 18), (0, 0, 9, 12), (20, 10, 50, 33), (0, 0, 64, 48)):
+            arr = np.zeros((48, 64, 4), np.uint8)
+            arr[..., :3] = (0, 255, 0)      # transparent pixels may still carry a colour
+            x0, y0, x1, y1 = rect
+            arr[y0:y1, x0:x1] = rng.integers(0, 256, (y1 - y0, x1 - x0, 4))
+            img = batch_split.Image.fromarray(arr, "RGBA")
+            for M in moves:
+                with self.subTest(rect=rect, M=M):
+                    got = batch_split.warp_rgba(img, np.array(M), img.size)
+                    self.assertEqual((got.mode, got.size), ("RGBA", img.size))
+                    np.testing.assert_array_equal(np.asarray(got), full_canvas(img, np.array(M)))
 
     def test_warp_rgba_premultiplied_prevents_dark_halos_on_transparent_edges(self):
         layer = batch_split.Image.new("RGBA", (64, 64), (0, 0, 0, 0))

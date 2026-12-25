@@ -22,7 +22,21 @@
     554.44,
     272.26
   ],
-  "bust": false,
+  "bust": {
+    "left": [
+      652,
+      443
+    ],
+    "right": [
+      562,
+      445
+    ],
+    "radius": [
+      65,
+      70
+    ],
+    "amount": 0.5
+  },
   "hairHang": 0.85,
   "canvasWidth": 1152,
   "canvasHeight": 1536,
@@ -167,8 +181,8 @@
       "group": "accessory",
       "zIndex": 6,
       "pivot": [
-        586,
-        457.5
+        575,
+        340
       ],
       "meshCols": 10,
       "meshRows": 6,
@@ -180,7 +194,14 @@
         "h": 248
       },
       "visible": true,
-      "opacity": 1
+      "opacity": 1,
+      "grip": {
+        "part": "jacket_torso",
+        "at": [
+          630,
+          470
+        ]
+      }
     },
     {
       "id": "arm_R",

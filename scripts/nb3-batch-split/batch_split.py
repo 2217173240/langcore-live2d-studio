@@ -21,9 +21,11 @@ import argparse, base64, hashlib, io, json, math, os, pathlib, re, shlex, sys, t
 from concurrent.futures import ThreadPoolExecutor
 
 try:
+    import cv2
     import numpy as np
     from PIL import Image, ImageDraw
-except ModuleNotFoundError as _img_err:  # allow --help / collect() before running uv sync
+except ImportError as _img_err:  # allow --help / collect() before running uv sync; main() stops before any paid call
+    cv2 = None
     np = None
     Image = None
     ImageDraw = None
@@ -291,7 +293,6 @@ _TLS = threading.local()
 
 
 def _features(gray, mask=None):
-    import cv2
     if not hasattr(_TLS, "sift"):
         _TLS.sift = cv2.SIFT_create(nfeatures=6000)
     return _TLS.sift.detectAndCompute(gray, mask)
@@ -299,7 +300,6 @@ def _features(gray, mask=None):
 
 def estimate_shift(layer, ref_feats, ref_size):
     """Similarity transform (layer -> ref) from SIFT matches. Returns (2x3 matrix, inliers) or (None, n)."""
-    import cv2
     rgba = layer.convert("RGBA")
     arr = np.asarray(rgba.resize(ref_size, Image.LANCZOS) if rgba.size != ref_size else rgba)
     a = arr[..., 3]
@@ -326,15 +326,17 @@ def estimate_shift(layer, ref_feats, ref_size):
 
 def warp_rgba(img, M, size):
     """Resize `img` into `size` coordinates and warp in premultiplied float32 RGBA to prevent dark edge halos."""
-    import cv2
     rgba = img.convert("RGBA")
     if rgba.size != size:
         rgba = rgba.resize(size, Image.LANCZOS)
-    arr = np.asarray(rgba, dtype=np.float32)
-    alpha = arr[..., 3:4] / 255.0
-    premul = np.empty_like(arr)
-    premul[..., :3] = arr[..., :3] * alpha
-    premul[..., 3:4] = arr[..., 3:4]
+    # Transparent pixels are zero before and after the warp, so only the painted rectangles need float math.
+    premul = np.zeros((size[1], size[0], 4), np.float32)
+    painted = rgba.getchannel("A").getbbox()
+    if painted:
+        x0, y0, x1, y1 = painted
+        arr = np.asarray(rgba.crop(painted), dtype=np.float32)
+        premul[y0:y1, x0:x1, :3] = arr[..., :3] * (arr[..., 3:4] / 255.0)
+        premul[y0:y1, x0:x1, 3] = arr[..., 3]
     warped = cv2.warpAffine(
         premul,
         M,
@@ -343,19 +345,22 @@ def warp_rgba(img, M, size):
         borderMode=cv2.BORDER_CONSTANT,
         borderValue=(0.0, 0.0, 0.0, 0.0),
     )
-    out_a = np.clip(warped[..., 3:4], 0.0, 255.0)
-    out_a_u8 = np.rint(out_a).astype(np.uint8)
-    valid = out_a_u8 > 0
-    scale = np.where(valid, 255.0 / np.maximum(out_a, 0.5), 0.0)
-    out_rgb_u8 = np.rint(np.clip(warped[..., :3] * scale, 0.0, 255.0)).astype(np.uint8)
-    out = np.concatenate([out_rgb_u8, out_a_u8], axis=-1)
+    out = np.zeros((size[1], size[0], 4), np.uint8)
+    rx, ry, rw, rh = cv2.boundingRect((warped[..., 3] > 0).astype(np.uint8))
+    if rw and rh:
+        warped = warped[ry:ry + rh, rx:rx + rw]
+        out_a = np.clip(warped[..., 3:4], 0.0, 255.0)
+        out_a_u8 = np.rint(out_a).astype(np.uint8)
+        valid = out_a_u8 > 0
+        scale = np.where(valid, 255.0 / np.maximum(out_a, 0.5), 0.0)
+        out[ry:ry + rh, rx:rx + rw, :3] = np.rint(np.clip(warped[..., :3] * scale, 0.0, 255.0)).astype(np.uint8)
+        out[ry:ry + rh, rx:rx + rw, 3:4] = out_a_u8
     return Image.fromarray(out, "RGBA")
 
 
 def register_layers(layers, ref_img, name, tag, use_layer0):
     """Snap every returned layer back onto the input image (Banana sometimes returns a part zoomed or shifted).
     use_layer0: layer 0 is a full picture (crop passes) -> its transform is the fallback for weak layers."""
-    import cv2
     if not layers:
         return [], []
     size = layers[0].size
@@ -1141,8 +1146,6 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
-    if _MISSING_IMG_DEP is not None:
-        sys.exit(f"Missing dependency: {_MISSING_IMG_DEP}. Run 'uv sync' (or invoke via 'uv run scripts/nb3-batch-split/batch_split.py ...') first.")
     chars, out_root = args.chars, args.out_root
     if not chars.exists():
         sys.exit(f"Input path not found: {chars}")
@@ -1156,9 +1159,6 @@ def main(argv=None):
     if not items:
         print("0 images matched; nothing to do.", flush=True)
         return
-    out_root.mkdir(parents=True, exist_ok=True)
-    key = os.environ.get("GEMINI_API_KEY")
-    sem = threading.Semaphore(workers)
     if args.part:
         if len(items) != 1:
             sys.exit("--part requires a single character image (pass a file or narrow with --only)")
@@ -1167,6 +1167,13 @@ def main(argv=None):
         for rp in (args.ref or ()):
             if not rp.is_file():
                 sys.exit(f"Reference image not found: {rp}")
+    # Check here, not at startup: empty matches and path errors need no imaging, while real work must stop before any write or request.
+    if _MISSING_IMG_DEP is not None:
+        sys.exit(f"Missing dependency: {_MISSING_IMG_DEP}. Run 'uv sync' (or invoke via 'uv run scripts/nb3-batch-split/batch_split.py ...') first.")
+    out_root.mkdir(parents=True, exist_ok=True)
+    key = os.environ.get("GEMINI_API_KEY")
+    sem = threading.Semaphore(workers)
+    if args.part:
         p, n = items[0]
         try:
             repaint_part(

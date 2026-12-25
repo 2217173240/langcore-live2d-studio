@@ -366,3 +366,137 @@ test('createSarLayers.setFace preserves default emblem and upper-nameplate break
   );
   assert.equal(channelAtDesign(restoredMap, ...LOWER_PLATE_PT, 1), 0);
 });
+
+test('createSarLayers computeMap LUT and separable Gaussian match reference formula across live and static modes', (t) => {
+  const prevPath2D = globalThis.Path2D;
+  const prevDocument = globalThis.document;
+  globalThis.Path2D = MockPath2D;
+
+  // Track created canvases so we can inject varied alpha gradients into bgx/smx and read plateA
+  const createdCanvases = [];
+  globalThis.document = {
+    createElement(tag) {
+      assert.equal(tag, 'canvas');
+      const m = createMockCanvas(1, 1);
+      const origGetImageData = m.ctx.getImageData.bind(m.ctx);
+      m.ctx.getImageData = (x, y, w, h) => {
+        const res = origGetImageData(x, y, w, h);
+        // For the two blur canvases (bgx, smx), populate deterministic varied alpha gradients
+        if (m.blurSeed !== undefined) {
+          for (let py = 0; py < res.height; py++) {
+            for (let px = 0; px < res.width; px++) {
+              const idx = (py * res.width + px) * 4 + 3;
+              res.data[idx] = (px * 7 + py * 13 + m.blurSeed) & 255;
+            }
+          }
+        }
+        return res;
+      };
+      createdCanvases.push(m);
+      return m.canvas;
+    },
+  };
+  t.after(() => {
+    globalThis.Path2D = prevPath2D;
+    globalThis.document = prevDocument;
+  });
+
+  const fakeImg = { width: 1000, height: 1400, naturalWidth: 1000, naturalHeight: 1400 };
+  const layers = createSarLayers({
+    renderer: { updatePartState() {}, render() {}, getPartPositions: () => null },
+    actor: createMockCanvas(800, 800).canvas,
+    manifest: { parts: [], canvasHeight: 1024 },
+    city: fakeImg,
+    body: fakeImg,
+  });
+
+  // In createSarLayers: bgx and smx are the two MWxMH canvases created with read=true after mapC.
+  // Specifically: [plateC, bgx, smx] all have MWxMH dimensions; mapC is also MWxMH.
+  const mapSized = createdCanvases.filter((m) => m.canvas.width === MW && m.canvas.height === MH);
+  // Order in createSarLayers: plateC (index 0), mapC (index 1), bgx (index 2), smx (index 3)
+  assert.ok(mapSized.length >= 4);
+  const plateCanvas = mapSized[0];
+  const bgxCanvas = mapSized[2];
+  const smxCanvas = mapSized[3];
+  bgxCanvas.blurSeed = 17;
+  smxCanvas.blurSeed = 91;
+
+  const ssRef = (e0, e1, v) => {
+    const q = Math.max(0, Math.min(1, (v - e0) / (e1 - e0)));
+    return q * q * (3 - 2 * q);
+  };
+
+  const refCompute = (live, cx, cy) => {
+    const A = bgxCanvas.ctx.getImageData(0, 0, MW, MH).data;
+    const S = smxCanvas.ctx.getImageData(0, 0, MW, MH).data;
+    const plateA = plateCanvas.ctx.getImageData(0, 0, MW, MH).data;
+    const expected = new Uint8ClampedArray(MW * MH * 4);
+    const hx = (cx + PX) / 2;
+    const hy = (cy - 95 + PY) / 2;
+    for (let y = 0, i = 3; y < MH; y++) {
+      for (let x = 0; x < MW; x++, i += 4) {
+        const a = A[i] / 255;
+        const s = S[i] / 255;
+        if (live) {
+          const X = x * 2 - PX;
+          const Y = y * 2 - PY;
+          const hd = Math.exp(-((x - hx) ** 2 + (y - hy) ** 2) / 4200);
+          const wArm = (1 - ssRef(250, 360, X)) * ssRef(540, 600, Y) * (1 - ssRef(880, 1010, Y));
+          const armD = 0.72 + 0.28 * (1 - ssRef(80, 330, X));
+          expected[i - 3] = 255 * ((1 - wArm) * Math.min(1, a ** 0.7 * 0.74 + s * 0.16 * hd) + wArm * armD);
+        } else {
+          expected[i - 3] = 255 * Math.min(1, a ** 0.7 * 0.8 + s * 0.1);
+        }
+        expected[i - 2] = s * (255 - plateA[i]);
+        expected[i - 1] = 255;
+        expected[i] = A[i];
+      }
+    }
+    return expected;
+  };
+
+  const assertPixelMatch = (actual, expected, label, maxRedTolerance = 0) => {
+    assert.equal(actual.length, expected.length);
+    let maxRedDiff = 0;
+    let redToleranceHits = 0;
+    for (let i = 0; i < actual.length; i += 4) {
+      const rDiff = Math.abs(actual[i] - expected[i]);
+      if (rDiff > maxRedDiff) maxRedDiff = rDiff;
+      if (rDiff > 0) redToleranceHits += 1;
+      assert.equal(actual[i + 1], expected[i + 1], `${label}: G mismatch at pixel ${i / 4}`);
+      assert.equal(actual[i + 2], expected[i + 2], `${label}: B mismatch at pixel ${i / 4}`);
+      assert.equal(actual[i + 3], expected[i + 3], `${label}: A mismatch at pixel ${i / 4}`);
+    }
+    assert.ok(
+      maxRedDiff <= maxRedTolerance,
+      `${label}: max R channel diff ${maxRedDiff} exceeded tolerance ${maxRedTolerance}`
+    );
+    if (maxRedTolerance > 0) {
+      assert.ok(
+        redToleranceHits <= 5,
+        `${label}: expected only rare IEEE-754 half-integer rounding hits, got ${redToleranceHits}`
+      );
+    }
+  };
+
+  // Live mode: anchor.cx = 501, anchor.cy = 509 + (motion / 80) * 4 * sin(4 * PI * u)
+  const u = 0.125;
+  const motion = 80;
+  const liveMap = layers.paintChar(u, 0.2, -0.1, 0, motion).map.__getData();
+  const dy = (motion / 80) * 4 * Math.sin(4 * Math.PI * u);
+  const expectedLive = refCompute(true, 501, 509 + dy);
+  assertPixelMatch(liveMap, expectedLive, 'live mode', 0);
+
+  // Static mode (exact 0 diff across all 450,000 pixels)
+  layers.setFace({
+    title: 'Static',
+    rarity: 'SR',
+    background: null,
+    frame: null,
+    character: fakeImg,
+    fit: { scale: 1, x: 0, y: 0 },
+  });
+  const staticMap = layers.paintChar(0, 0, 0, 0, 80).map.__getData();
+  const expectedStatic = refCompute(false, 501, 509);
+  assertPixelMatch(staticMap, expectedStatic, 'static mode', 0);
+});

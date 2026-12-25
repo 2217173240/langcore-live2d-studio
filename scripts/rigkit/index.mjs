@@ -11,17 +11,6 @@ export function smoothstep(e0, e1, x) {
   return t * t * (3 - 2 * t);
 }
 
-export function interpPiecewise(y, pts) {
-  if (y <= pts[0][0]) return pts[0][1];
-  for (let i = 1; i < pts.length; i++) {
-    if (y <= pts[i][0]) {
-      const t = (y - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]);
-      return pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t;
-    }
-  }
-  return pts[pts.length - 1][1];
-}
-
 export function createEmpty(w, h) {
   const p = new PNG({ width: w, height: h });
   p.data.fill(0);
@@ -73,18 +62,25 @@ export function assertSourcesExist(srcDir, requiredFiles) {
  */
 export function alphaBounds(png, threshold = 6) {
   const { width: W, height: H, data } = png;
-  let minX = W, minY = H, maxX = -1, maxY = -1;
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      if (data[(y * W + x) * 4 + 3] > threshold) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
+  const rowHasInk = (y) => {
+    const end = (y + 1) * W * 4;
+    for (let i = y * W * 4 + 3; i < end; i += 4) if (data[i] > threshold) return true;
+    return false;
+  };
+  let minY = 0;
+  while (minY < H && !rowHasInk(minY)) minY++;
+  if (minY >= H) return null;
+  let maxY = H - 1;
+  while (!rowHasInk(maxY)) maxY--;
+
+  // Only pixels outside the columns found so far can still widen the box.
+  let minX = W, maxX = -1;
+  for (let y = minY; y <= maxY; y++) {
+    const row = y * W * 4 + 3;
+    for (let x = 0; x < minX; x++) if (data[row + x * 4] > threshold) minX = x;
+    for (let x = W - 1; x > maxX; x--) if (data[row + x * 4] > threshold) maxX = x;
   }
-  return maxX < minX ? null : { minX, minY, maxX, maxY };
+  return { minX, minY, maxX, maxY };
 }
 
 /**
@@ -358,7 +354,8 @@ export function hasNativeAlpha(src, { minTransparentRatio = 0.01 } = {}) {
   if (!NPX) return false;
   let transparent = 0;
   for (let i = 3; i < src.data.length; i += 4) {
-    if (src.data[i] === 0) transparent++;
+    // The count only grows, so the answer is settled as soon as it reaches the ratio.
+    if (src.data[i] === 0 && ++transparent / NPX >= minTransparentRatio) return true;
   }
   return transparent / NPX >= minTransparentRatio;
 }
@@ -402,14 +399,25 @@ export function detectFakeCheckerboard(src) {
   );
 }
 
-function computeEdgeDistanceMap(rgba, width, height, edgeRing, transparentThreshold) {
-  const NPX = width * height;
-  const dist = new Uint8Array(NPX).fill(255);
+/**
+ * Grow Chebyshev distances 1..edgeRing outwards from the zeros in `dist` (255 = not reached), in place.
+ * Only zeros touching a 255 pixel seed the search: the rest of a flat background has nothing to reach.
+ */
+function growEdgeDistance(dist, width, height, edgeRing) {
   let frontier = [];
-  for (let p = 0; p < NPX; p++) {
-    if (rgba[p * 4 + 3] <= transparentThreshold) {
-      dist[p] = 0;
-      frontier.push(p);
+  for (let y = 0, p = 0; y < height; y++) {
+    const up = y > 0 ? -width : 0;
+    const down = y + 1 < height ? width : 0;
+    for (let x = 0; x < width; x++, p++) {
+      if (dist[p] !== 0) continue;
+      const left = x > 0 ? -1 : 0;
+      const right = x + 1 < width ? 1 : 0;
+      if (
+        dist[p + left] || dist[p + right] || dist[p + up] || dist[p + down] ||
+        dist[p + up + left] || dist[p + up + right] || dist[p + down + left] || dist[p + down + right]
+      ) {
+        frontier.push(p);
+      }
     }
   }
   for (let d = 1; d <= edgeRing && frontier.length; d++) {
@@ -434,6 +442,15 @@ function computeEdgeDistanceMap(rgba, width, height, edgeRing, transparentThresh
     frontier = next;
   }
   return dist;
+}
+
+function computeEdgeDistanceMap(rgba, width, height, edgeRing, transparentThreshold) {
+  const NPX = width * height;
+  const dist = new Uint8Array(NPX).fill(255);
+  for (let p = 0; p < NPX; p++) {
+    if (rgba[p * 4 + 3] <= transparentThreshold) dist[p] = 0;
+  }
+  return growEdgeDistance(dist, width, height, edgeRing);
 }
 
 /**
@@ -632,34 +649,10 @@ export function chromaKeyGreen(src) {
   // Chebyshev distance from keyed background, capped at EDGE_RING (0 = background, 255 = far).
   const EDGE_RING = 3;
   const dist = new Uint8Array(NPX).fill(255);
-  let frontier = [];
   for (let p = 0; p < NPX; p++) {
-    if (keyMask[p]) {
-      dist[p] = 0;
-      frontier.push(p);
-    }
+    if (keyMask[p]) dist[p] = 0;
   }
-  for (let d = 1; d <= EDGE_RING && frontier.length; d++) {
-    const next = [];
-    for (const p of frontier) {
-      const x = p % W;
-      const y = (p - x) / W;
-      for (let dy = -1; dy <= 1; dy++) {
-        const yy = y + dy;
-        if (yy < 0 || yy >= H) continue;
-        for (let dx = -1; dx <= 1; dx++) {
-          const xx = x + dx;
-          if (xx < 0 || xx >= W) continue;
-          const q = yy * W + xx;
-          if (dist[q] === 255) {
-            dist[q] = d;
-            next.push(q);
-          }
-        }
-      }
-    }
-    frontier = next;
-  }
+  growEdgeDistance(dist, W, H, EDGE_RING);
 
   const kR = keyN ? keyR / keyN : 0;
   const kG = keyN ? keyG / keyN : 255;
@@ -840,6 +833,9 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
     autoCropNative = false,
     healPinholes = true,
   }) {
+    if (partsMeta.some((p) => p.id === id)) {
+      throw new Error(`registerPart("${id}"): duplicate part id would overwrite the staged parts/${id}.png`);
+    }
     let bounds;
     let sanitySheet = null;
     let sanityNative = null;
@@ -869,6 +865,10 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
       if (cleanDust) {
         workPng = clonePng(png);
         cleanAlphaDust(workPng, dustThreshold);
+      }
+      if (healPinholes !== false && /(?:^|_)sclera(?:$|_)/i.test(id)) {
+        if (workPng === png) workPng = clonePng(png);
+        healScleraPinholes(workPng.data, workPng.width, workPng.height);
       }
       bounds = cropAndSave(workPng, id, 2);
       sanitySheet = workPng;

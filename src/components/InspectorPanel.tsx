@@ -146,7 +146,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
       <>
         <aside
           data-tour="inspector"
-          className="fixed top-[76px] bottom-3 right-3 z-20 w-[312px] max-w-[calc(100vw-1.5rem)] rounded-[20px] hig-material flex flex-col overflow-hidden"
+          className="fixed top-[76px] bottom-3 right-3 z-20 w-[312px] max-w-[calc(100vw-1.5rem)] rounded-[20px] hig-material hig-material-panel flex flex-col overflow-hidden"
         >
           {/* Segmented Inspector Tabs + Collapse Button */}
           <div

@@ -47,6 +47,24 @@ import {
   switchPetCharacterPose,
 } from './bridge/petPlayback';
 import {
+  beginPetInteractiveResize,
+  createPetHitTestCache,
+  createPetResizeDeferState,
+  endPetInteractiveResize,
+  evaluatePetHitTest,
+  evaluatePetHitTestDetailed,
+  GESTURE_MOVE_IPC_THROTTLE_MS,
+  HIT_TEST_WHEEL_MOVE_EPSILON_PX,
+  HIT_TEST_WHEEL_THROTTLE_MS,
+  HIT_TEST_WHEEL_TTL_MS,
+  invalidatePetHitTestCache,
+  notePetViewportResize,
+  resetPetResizeDeferState,
+  resolvePetRenderSizeOverride,
+  type PetHitTestEvaluation,
+  type PetHitTestOptions,
+} from './bridge/petPerformance';
+import {
   applyDemoMotionParams,
   stepAgentDriverInto,
   stepCursorGazeInto,
@@ -205,6 +223,8 @@ export function PetApp() {
   hoveredRef.current = hovered;
   const [pageHidden, setPageHidden] = useState(() => typeof document !== 'undefined' && document.hidden);
   const rendering = mainStateHydrated && visible && !pageHidden;
+  const renderingRef = useRef(rendering);
+  renderingRef.current = rendering;
   useEffect(() => {
     const sync = () => setPageHidden(document.hidden);
     document.addEventListener('visibilitychange', sync);
@@ -219,11 +239,29 @@ export function PetApp() {
 
   const isDraggingRef = useRef(false);
   const isResizingRef = useRef(false);
+  const wheelZoomHideTimerRef = useRef<number | null>(null);
+  const showResizeGripRef = useRef(false);
+  const [isResizing, setIsResizing] = useState(false);
   const hoverHideTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const lastPassthroughRef = useRef<boolean>(true);
   const lastPassthroughCtrlArmedRef = useRef<boolean>(false);
-  const lastPointerHitCheckRef = useRef<number>(0);
+  const hitTestCacheRef = useRef(createPetHitTestCache());
+  const trailingHitTimerRef = useRef<number | null>(null);
+  const latestPointerRef = useRef({
+    x: 0,
+    y: 0,
+    insideBounds: false,
+    ctrlPressed: false,
+  });
+  const resizeDeferRef = useRef(createPetResizeDeferState());
+  const lastGestureMoveIpcRef = useRef<number>(0);
+  const cursorGazeInputRef = useRef({
+    cursorTarget: { x: 0, y: 0 },
+    pointerClient: null as null,
+    eyeAnchor: null as null,
+    eyesOnly: false,
+  });
   const webcamStartPromiseRef = useRef<Promise<void> | null>(null);
   const audioStartPromiseRef = useRef<Promise<void> | null>(null);
   const publishStatusRef = useRef<
@@ -491,6 +529,14 @@ export function PetApp() {
         window.clearTimeout(toastTimerRef.current);
         toastTimerRef.current = null;
       }
+      if (wheelZoomHideTimerRef.current !== null) {
+        window.clearTimeout(wheelZoomHideTimerRef.current);
+        wheelZoomHideTimerRef.current = null;
+      }
+      if (trailingHitTimerRef.current !== null) {
+        window.clearTimeout(trailingHitTimerRef.current);
+        trailingHitTimerRef.current = null;
+      }
       trackerRef.current.stop();
       audioRef.current.stop();
     };
@@ -502,6 +548,8 @@ export function PetApp() {
       try {
         rendererRef.current = new Live2DWebGLRenderer(canvasRef.current, {
           onContextRestored: () => {
+            resetPetResizeDeferState(resizeDeferRef.current);
+            invalidatePetHitTestCache(hitTestCacheRef.current);
             setContextRestoreTick((n) => n + 1);
           },
         });
@@ -575,6 +623,7 @@ export function PetApp() {
               }
             }
             syncEffectivePetParts(pack);
+            invalidatePetHitTestCache(hitTestCacheRef.current);
           }
         }
       } catch (err) {
@@ -864,25 +913,110 @@ export function PetApp() {
     }
   }, []);
 
+  // Defer WebGL2 framebuffer rebuilds while the window is actively resizing.
+  useEffect(() => {
+    const onResize = () => {
+      const canvas = canvasRef.current;
+      if (canvas) {
+        notePetViewportResize(
+          resizeDeferRef.current,
+          canvas.width,
+          canvas.height,
+          performance.now()
+        );
+      }
+      invalidatePetHitTestCache(hitTestCacheRef.current);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const clearTrailingHitTimer = useCallback(() => {
+    if (trailingHitTimerRef.current !== null) {
+      window.clearTimeout(trailingHitTimerRef.current);
+      trailingHitTimerRef.current = null;
+    }
+  }, []);
+
+  const probeOpaqueAt = useCallback(
+    (x: number, y: number, options?: PetHitTestOptions): boolean => {
+      const renderer = rendererRef.current;
+      if (!renderer) return false;
+      return evaluatePetHitTest(
+        hitTestCacheRef.current,
+        x,
+        y,
+        performance.now(),
+        (px, py) => renderer.isOpaqueAtClientPoint(px, py, 12),
+        options
+      );
+    },
+    []
+  );
+
+  const probeOpaqueDetailed = useCallback(
+    (x: number, y: number, options?: PetHitTestOptions): PetHitTestEvaluation => {
+      const renderer = rendererRef.current;
+      if (!renderer) return { opaque: false, throttled: false, retryAfterMs: 0 };
+      return evaluatePetHitTestDetailed(
+        hitTestCacheRef.current,
+        x,
+        y,
+        performance.now(),
+        (px, py) => renderer.isOpaqueAtClientPoint(px, py, 12),
+        options
+      );
+    },
+    []
+  );
+
   const evaluatePointerAt = useCallback(
-    (x: number, y: number, insideBounds: boolean, ctrlPressed: boolean) => {
+    (
+      x: number,
+      y: number,
+      insideBounds: boolean,
+      ctrlPressed: boolean,
+      forceHitTest = false
+    ) => {
+      latestPointerRef.current.x = x;
+      latestPointerRef.current.y = y;
+      latestPointerRef.current.insideBounds = insideBounds;
+      latestPointerRef.current.ctrlPressed = ctrlPressed;
+
+      if (forceHitTest) {
+        clearTrailingHitTimer();
+      }
+
       if (isDraggingRef.current || isResizingRef.current) {
+        clearTrailingHitTimer();
         cancelHoverHide();
         setPassthrough(false);
         return;
       }
+
+      const scheduleTrailingIfNeeded = (hit: PetHitTestEvaluation) => {
+        if (!hit.throttled || trailingHitTimerRef.current !== null) return;
+        trailingHitTimerRef.current = window.setTimeout(() => {
+          trailingHitTimerRef.current = null;
+          if (!renderingRef.current) return;
+          const latest = latestPointerRef.current;
+          evaluatePointerAt(latest.x, latest.y, latest.insideBounds, latest.ctrlPressed, true);
+        }, hit.retryAfterMs);
+      };
 
       if (clickThroughLockedRef.current) {
         cancelHoverHide();
         if (hoveredRef.current) setHovered(false);
         // Only arm Ctrl+Click unlock when Ctrl is held AND cursor is over opaque character pixels
         if (!insideBounds || !ctrlPressed) {
+          clearTrailingHitTimer();
           if (ctrlUnlockReadyRef.current) setCtrlUnlockReady(false);
           setPassthrough(true, false);
           return;
         }
-        const overChar = Boolean(rendererRef.current?.isOpaqueAtClientPoint(x, y, 12));
-        if (overChar) {
+        const hit = probeOpaqueDetailed(x, y, forceHitTest ? { force: true } : undefined);
+        scheduleTrailingIfNeeded(hit);
+        if (hit.opaque) {
           if (!ctrlUnlockReadyRef.current) setCtrlUnlockReady(true);
           setPassthrough(false, true);
         } else {
@@ -895,19 +1029,25 @@ export function PetApp() {
       if (ctrlUnlockReadyRef.current) setCtrlUnlockReady(false);
 
       if (!insideBounds) {
+        clearTrailingHitTimer();
         setPassthrough(true);
         if (hoveredRef.current) scheduleHoverHide();
         return;
       }
 
-      const overResizeGrip = hoveredRef.current && pointInElement(resizeGripRef.current, x, y, 8);
+      const overResizeGrip =
+        showResizeGripRef.current && pointInElement(resizeGripRef.current, x, y, 2);
       const overErrorChip =
         Boolean(rendererErrorRef.current || rigErrorRef.current) &&
         pointInElement(errorChipRef.current, x, y, 8);
-      const overCharacter =
-        overErrorChip ||
-        overResizeGrip ||
-        Boolean(rendererRef.current?.isOpaqueAtClientPoint(x, y, 12));
+      let overCharacter = overErrorChip || overResizeGrip;
+      if (!overCharacter) {
+        const hit = probeOpaqueDetailed(x, y, forceHitTest ? { force: true } : undefined);
+        scheduleTrailingIfNeeded(hit);
+        overCharacter = hit.opaque;
+      } else {
+        clearTrailingHitTimer();
+      }
 
       if (overCharacter) {
         cancelHoverHide();
@@ -918,19 +1058,26 @@ export function PetApp() {
         if (hoveredRef.current) scheduleHoverHide();
       }
     },
-    [cancelHoverHide, scheduleHoverHide, setPassthrough]
+    [cancelHoverHide, clearTrailingHitTimer, probeOpaqueDetailed, scheduleHoverHide, setPassthrough]
   );
 
   const cancelActiveGestures = useCallback(() => {
+    clearTrailingHitTimer();
+    if (wheelZoomHideTimerRef.current !== null) {
+      window.clearTimeout(wheelZoomHideTimerRef.current);
+      wheelZoomHideTimerRef.current = null;
+    }
     if (isDraggingRef.current) {
       isDraggingRef.current = false;
       window.petAPI?.endDrag();
     }
     if (isResizingRef.current) {
       isResizingRef.current = false;
+      endPetInteractiveResize(resizeDeferRef.current);
       window.petAPI?.endResize();
     }
-  }, []);
+    setIsResizing(false);
+  }, [clearTrailingHitTimer]);
 
   // Cancel active drag/resize if OS focus is lost mid-gesture (Alt+Tab, UAC, etc.)
   useEffect(() => {
@@ -1008,7 +1155,10 @@ export function PetApp() {
       } else if (action.type === 'lock-changed') {
         liveLockReceived = true;
         cancelActiveGestures();
+        clearTrailingHitTimer();
+        invalidatePetHitTestCache(hitTestCacheRef.current);
         ctrlPressedRef.current = false;
+        latestPointerRef.current.ctrlPressed = false;
         lastPassthroughRef.current = true;
         lastPassthroughCtrlArmedRef.current = false;
         setCtrlUnlockReady(false);
@@ -1031,8 +1181,11 @@ export function PetApp() {
         liveVisibleReceived = true;
         if (!action.visible) {
           cancelActiveGestures();
+          clearTrailingHitTimer();
+          invalidatePetHitTestCache(hitTestCacheRef.current);
           if (clickThroughLockedRef.current) {
             ctrlPressedRef.current = false;
+            latestPointerRef.current.ctrlPressed = false;
             lastPassthroughRef.current = true;
             lastPassthroughCtrlArmedRef.current = false;
           }
@@ -1042,6 +1195,7 @@ export function PetApp() {
         setVisible(action.visible);
       } else if (action.type === 'before-quit') {
         cancelActiveGestures();
+        clearTrailingHitTimer();
         stopPetWebcam();
         stopPetAudio();
       }
@@ -1070,10 +1224,12 @@ export function PetApp() {
       offCursor();
       offAction();
       cancelHoverHide();
+      clearTrailingHitTimer();
     };
   }, [
     cancelActiveGestures,
     cancelHoverHide,
+    clearTrailingHitTimer,
     evaluatePointerAt,
     handleSelectCharacterLocal,
     showPetToast,
@@ -1111,6 +1267,8 @@ export function PetApp() {
     onResume: () => {
       agentDriverRef.current?.setFrameLoopSuspended(false);
       petTelemetryAccumRef.current = 0;
+      resetPetResizeDeferState(resizeDeferRef.current);
+      invalidatePetHitTestCache(hitTestCacheRef.current);
       // Hidden edits would already have settled had the frame loop kept running.
       if (targetParamsRef.current) {
         manualParamsRef.current = targetParamsRef.current;
@@ -1153,14 +1311,12 @@ export function PetApp() {
         if (mode === 'demo') {
           applyDemoMotionParams(working, now);
         } else if (mode !== 'manual') {
+          const gazeInput = cursorGazeInputRef.current;
+          gazeInput.cursorTarget = cursorTargetRef.current;
+          gazeInput.eyesOnly = cursorEyesOnlyRef.current;
           stepCursorGazeInto(
             working,
-            {
-              cursorTarget: cursorTargetRef.current,
-              pointerClient: null,
-              eyeAnchor: null,
-              eyesOnly: cursorEyesOnlyRef.current,
-            },
+            gazeInput,
             scratch.cursorEyeSmooth,
             scratch.cursorSmooth,
             dt
@@ -1197,15 +1353,19 @@ export function PetApp() {
         physicsConfigRef.current,
         allowAutoBlink
       );
-      rendererRef.current?.render(finalParams, petRenderOptionsRef.current);
+      const sizeOverride = resolvePetRenderSizeOverride(resizeDeferRef.current, now);
+      rendererRef.current?.render(finalParams, petRenderOptionsRef.current, sizeOverride);
     },
   });
 
   // Pointer drag, Ctrl+Left-Click passthrough toggle, right-click menu & wheel zoom
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    if (showResizeGripRef.current && pointInElement(resizeGripRef.current, e.clientX, e.clientY, 2)) {
+      return;
+    }
     const isCtrl = e.ctrlKey || ctrlPressedRef.current;
-    const overChar = Boolean(rendererRef.current?.isOpaqueAtClientPoint(e.clientX, e.clientY, 12));
+    const overChar = probeOpaqueAt(e.clientX, e.clientY, { force: true });
 
     // Ctrl + Left Click toggles click-through lock without triggering a drag or macOS context menu
     if (isCtrl && overChar) {
@@ -1217,27 +1377,38 @@ export function PetApp() {
 
     if (clickThroughLockedRef.current || !overChar) return;
     isDraggingRef.current = true;
+    lastGestureMoveIpcRef.current = 0;
     e.currentTarget.setPointerCapture(e.pointerId);
     window.petAPI?.startDrag();
   };
 
   const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const now = performance.now();
     if (isDraggingRef.current) {
-      window.petAPI?.dragMove();
+      if (now - lastGestureMoveIpcRef.current >= GESTURE_MOVE_IPC_THROTTLE_MS) {
+        lastGestureMoveIpcRef.current = now;
+        window.petAPI?.dragMove();
+      }
       return;
     }
     if (isResizingRef.current) {
-      window.petAPI?.resizeMove();
+      if (now - lastGestureMoveIpcRef.current >= GESTURE_MOVE_IPC_THROTTLE_MS) {
+        lastGestureMoveIpcRef.current = now;
+        window.petAPI?.resizeMove();
+      }
       return;
     }
-    const now = performance.now();
     const ctrlChanged = !hasNativeCtrlPollingRef.current && e.ctrlKey !== ctrlPressedRef.current;
-    if (!ctrlChanged && now - lastPointerHitCheckRef.current < 20) return;
-    lastPointerHitCheckRef.current = now;
     if (!hasNativeCtrlPollingRef.current) {
       ctrlPressedRef.current = e.ctrlKey;
     }
-    evaluatePointerAt(e.clientX, e.clientY, true, e.ctrlKey || ctrlPressedRef.current);
+    evaluatePointerAt(
+      e.clientX,
+      e.clientY,
+      true,
+      e.ctrlKey || ctrlPressedRef.current,
+      ctrlChanged
+    );
   };
 
   const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1264,20 +1435,54 @@ export function PetApp() {
       return;
     }
     if (clickThroughLockedRef.current) return;
-    if (!rendererRef.current?.isOpaqueAtClientPoint(e.clientX, e.clientY, 12)) return;
+    if (!probeOpaqueAt(e.clientX, e.clientY, { force: true })) return;
     window.petAPI?.showContextMenu();
   };
 
   const handleStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (clickThroughLockedRef.current) return;
-    if (!rendererRef.current?.isOpaqueAtClientPoint(e.clientX, e.clientY, 12)) return;
+    const overChar = probeOpaqueAt(e.clientX, e.clientY, {
+      moveEpsilonPx: HIT_TEST_WHEEL_MOVE_EPSILON_PX,
+      moveThrottleMs: HIT_TEST_WHEEL_THROTTLE_MS,
+      stationaryTtlMs: HIT_TEST_WHEEL_TTL_MS,
+    });
+    if (!overChar) return;
+    setIsResizing(true);
+    if (wheelZoomHideTimerRef.current !== null) {
+      window.clearTimeout(wheelZoomHideTimerRef.current);
+    }
+    wheelZoomHideTimerRef.current = window.setTimeout(() => {
+      wheelZoomHideTimerRef.current = null;
+      if (!isResizingRef.current) {
+        setIsResizing(false);
+      }
+    }, 180);
+    const canvas = canvasRef.current;
+    if (canvas) {
+      notePetViewportResize(
+        resizeDeferRef.current,
+        canvas.width,
+        canvas.height,
+        performance.now()
+      );
+    }
     window.petAPI?.wheelZoom(e.deltaY);
   };
 
   const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || clickThroughLockedRef.current) return;
     e.stopPropagation();
+    if (wheelZoomHideTimerRef.current !== null) {
+      window.clearTimeout(wheelZoomHideTimerRef.current);
+      wheelZoomHideTimerRef.current = null;
+    }
     isResizingRef.current = true;
+    setIsResizing(true);
+    lastGestureMoveIpcRef.current = 0;
+    const canvas = canvasRef.current;
+    if (canvas) {
+      beginPetInteractiveResize(resizeDeferRef.current, canvas.width, canvas.height);
+    }
     e.currentTarget.setPointerCapture(e.pointerId);
     window.petAPI?.startResize();
   };
@@ -1285,22 +1490,39 @@ export function PetApp() {
   const handleResizePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isResizingRef.current) return;
     e.stopPropagation();
-    window.petAPI?.resizeMove();
+    const now = performance.now();
+    if (now - lastGestureMoveIpcRef.current >= GESTURE_MOVE_IPC_THROTTLE_MS) {
+      lastGestureMoveIpcRef.current = now;
+      window.petAPI?.resizeMove();
+    }
   };
 
   const handleResizePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isResizingRef.current) return;
     e.stopPropagation();
+    if (wheelZoomHideTimerRef.current !== null) {
+      window.clearTimeout(wheelZoomHideTimerRef.current);
+      wheelZoomHideTimerRef.current = null;
+    }
     isResizingRef.current = false;
+    setIsResizing(false);
+    endPetInteractiveResize(resizeDeferRef.current);
     window.petAPI?.endResize();
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       // ignore
     }
+    const insideBounds =
+      e.clientX >= 0 &&
+      e.clientY >= 0 &&
+      e.clientX < window.innerWidth &&
+      e.clientY < window.innerHeight;
+    evaluatePointerAt(e.clientX, e.clientY, insideBounds, e.ctrlKey || ctrlPressedRef.current);
   };
 
-  const showResizeGrip = hovered && !clickThroughLocked && !loading;
+  const showResizeGrip = hovered && !clickThroughLocked && !loading && !isResizing;
+  showResizeGripRef.current = showResizeGrip;
   const activeError = rendererError ?? rigError;
   const badgeText = ctrlUnlockReady ? 'Ctrl + 左键 解锁穿透' : petToast;
 
@@ -1361,7 +1583,7 @@ export function PetApp() {
       {/* Minimal non-interactive status badge (Ctrl-unlock readiness or 1.5s toast) */}
       {badgeText && (
         <div
-          className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full text-[11px] font-medium whitespace-nowrap pointer-events-none shadow-md"
+          className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-12px)] truncate px-3 py-1 rounded-full text-[11px] font-medium whitespace-nowrap pointer-events-none shadow-md"
           style={{
             background: 'rgba(15, 23, 42, 0.78)',
             color: '#f8fafc',
@@ -1382,17 +1604,17 @@ export function PetApp() {
         onPointerCancel={handleResizePointerUp}
         onLostPointerCapture={handleResizePointerUp}
         data-tooltip={t.petResizeHint}
-        className={`fixed bottom-1.5 right-1.5 z-30 w-4 h-4 rounded flex items-end justify-end p-0.5 cursor-nwse-resize transition-opacity duration-200 ${
-          showResizeGrip ? 'opacity-65 hover:opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        className={`fixed bottom-1 right-1 z-30 w-6 h-6 rounded-md flex items-end justify-end p-1 cursor-nwse-resize transition-opacity duration-150 ${
+          showResizeGrip ? 'opacity-80 hover:opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
         style={{
-          background: 'rgba(15, 23, 42, 0.28)',
-          border: '1px solid rgba(255, 255, 255, 0.22)',
+          background: 'rgba(15, 23, 42, 0.36)',
+          border: '1px solid rgba(255, 255, 255, 0.3)',
         }}
       >
         <span
-          className="block w-2 h-2 border-r-[1.5px] border-b-[1.5px] rounded-br-[1px]"
-          style={{ borderColor: 'rgba(255, 255, 255, 0.85)' }}
+          className="block w-2.5 h-2.5 border-r-2 border-b-2 rounded-br-[2px]"
+          style={{ borderColor: 'rgba(255, 255, 255, 0.92)' }}
         />
       </div>
 

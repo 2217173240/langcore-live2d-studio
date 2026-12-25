@@ -637,3 +637,79 @@ test('fetchGitHubPackage preserves remote expressions, hidesParts, sibling trans
   });
   assert.equal(angel.expressions?.[1].accent, '#EC4899');
 });
+
+test('fetchGitHubPackage sanitizes extraOutfitAccessoryIds on remote packs', async () => {
+  const rawBase = 'https://raw.githubusercontent.com/alice/extra-pack/main';
+  const basePack = {
+    schema: 1,
+    id: 'extra',
+    order: 10,
+    accent: '#2E7EF7',
+    assetBase: '.',
+    avatar: { candidates: ['avatar.png'], badgeStyle: 'portrait' },
+    render: { bangsShadow: { alpha: 0.2, offsetY: 11 } },
+    props: [],
+    i18n: {
+      'zh-CN': { name: 'Extra', studioTitle: 'Extra', tagline: 't', description: 'd', featureHint: 'f', keywords: 'k' },
+      en: { name: 'Extra', studioTitle: 'Extra', tagline: 't', description: 'd', featureHint: 'f', keywords: 'k' },
+    },
+  };
+  const langcore = {
+    schema: 1,
+    name: 'Extra Pack',
+    author: 'alice',
+    characters: [{ pack: 'characters/extra/pack.json' }],
+  };
+  const withExtras = {
+    ...basePack,
+    extraOutfitAccessoryIds: ['bow_head_L', 'bow_head_L', '\u0000bad', 42, '', 'headdress'],
+  };
+
+  const pkg = await fetchGitHubPackage('alice/extra-pack', async (url) => {
+    const u = String(url);
+    if (u === `${rawBase}/langcore.json`) return { ok: true, status: 200, json: async () => langcore };
+    if (u === `${rawBase}/characters/extra/pack.json`) return { ok: true, status: 200, json: async () => withExtras };
+    return { ok: false, status: 404 };
+  });
+
+  assert.deepEqual(pkg.characters[0].extraOutfitAccessoryIds, ['bow_head_L', 'bad', 'headdress']);
+
+  const noExtrasPkg = await fetchGitHubPackage('alice/extra-pack', async (url) => {
+    const u = String(url);
+    if (u === `${rawBase}/langcore.json`) return { ok: true, status: 200, json: async () => langcore };
+    if (u === `${rawBase}/characters/extra/pack.json`) return { ok: true, status: 200, json: async () => basePack };
+    return { ok: false, status: 404 };
+  });
+  assert.equal(noExtrasPkg.characters[0].extraOutfitAccessoryIds, undefined);
+});
+
+test('fetchGitHubPackage loads characters whose langcore.json path starts with ./', async () => {
+  const copy = { name: 'Hero', studioTitle: 'Hero', tagline: 'Test', featureHint: '', keywords: 'hero' };
+  const loadHero = async (entry) => {
+    const files = {
+      'langcore.json': { schema: 1, name: 'Dot Pack', characters: [entry] },
+      'characters/hero/pack.json': {
+        schema: 1,
+        id: 'hero',
+        assetBase: '.',
+        avatar: { candidates: ['avatar.png'] },
+        i18n: { 'zh-CN': copy, en: copy },
+      },
+    };
+    const pkg = await fetchGitHubPackage('alice/dot-pack@v1.0.0', async (url) => {
+      const file = files[new URL(url).pathname.split('@v1.0.0/')[1]];
+      return file ? { ok: true, status: 200, json: async () => file } : { ok: false, status: 404 };
+    });
+    return pkg.characters;
+  };
+
+  const plain = await loadHero({ pack: 'characters/hero/pack.json' });
+  assert.equal(plain.length, 1);
+  assert.equal(
+    plain[0].rigUrl,
+    'https://cdn.jsdelivr.net/gh/alice/dot-pack@v1.0.0/characters/hero/rig.json'
+  );
+  assert.deepEqual(await loadHero({ pack: './characters/hero/pack.json' }), plain);
+  assert.deepEqual(await loadHero('./characters/hero/pack.json'), plain);
+  assert.deepEqual(await loadHero({ pack: '../characters/hero/pack.json' }), []);
+});

@@ -22,7 +22,21 @@
     579.35,
     301.13
   ],
-  "bust": false,
+  "bust": {
+    "left": [
+      603,
+      459
+    ],
+    "right": [
+      522,
+      458
+    ],
+    "radius": [
+      71,
+      70
+    ],
+    "amount": 0.24
+  },
   "hairHang": 0.85,
   "canvasWidth": 1152,
   "canvasHeight": 1536,

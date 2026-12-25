@@ -31,17 +31,25 @@ export function parseReviewArgs(argv) {
   const a = { model: 'gemini-4-neon-high', timeout: '600s', sheets: true, sheetFps: 15, crop: null, dry: false, master: null, rig: null };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
-    if (k === '--clip') a.clip = resolve(argv[++i]);
-    else if (k === '--master') a.master = resolve(argv[++i]);
-    else if (k === '--rig') a.rig = resolve(argv[++i]);
-    else if (k === '--model') a.model = argv[++i];
-    else if (k === '--timeout') a.timeout = argv[++i];
+    const nextValue = () => {
+      const val = argv[++i];
+      if (typeof val !== 'string' || val.length === 0) throw new Error(`missing value for ${k}`);
+      return val;
+    };
+    if (k === '--clip') a.clip = resolve(nextValue());
+    else if (k === '--master') a.master = resolve(nextValue());
+    else if (k === '--rig') a.rig = resolve(nextValue());
+    else if (k === '--model') a.model = nextValue();
+    else if (k === '--timeout') a.timeout = nextValue();
     else if (k === '--video-only') a.sheets = false;
-    else if (k === '--sheet-fps') a.sheetFps = Number(argv[++i]);
-    else if (k === '--crop') a.crop = argv[++i];
+    else if (k === '--sheet-fps') a.sheetFps = Number(nextValue());
+    else if (k === '--crop') a.crop = nextValue();
     else if (k === '--dry-run') a.dry = true;
-    else if (k === '--out') a.out = resolve(argv[++i]);
+    else if (k === '--out') a.out = resolve(nextValue());
     else throw new Error(`unknown arg ${k}`);
+  }
+  if (!Number.isFinite(a.sheetFps) || a.sheetFps <= 0) {
+    throw new Error(`invalid --sheet-fps: expected a positive number`);
   }
   if (!a.clip || !existsSync(a.clip)) throw new Error('usage: --clip <path/to/scenario.mp4> [--master <master.png>]');
   if (a.master && !existsSync(a.master)) throw new Error(`master reference image not found: ${a.master}`);

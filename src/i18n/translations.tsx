@@ -184,7 +184,6 @@ export interface TranslationDict {
   liveTracking: string;
   cameraOff: string;
   cameraOffShort: string;
-  startingCamera: string;
   startTracking: string;
   startFrontTracking: string;
   stopTracking: string;
@@ -241,9 +240,7 @@ export interface TranslationDict {
   tabParams: string;
   tabParts: string;
   tabPhysics: string;
-  doubleClickReset: string;
   sliderPhysicsTip: string;
-  sliderResetTip: string;
   reset: string;
   exportJson: string;
   exportRigJson: string;
@@ -301,7 +298,6 @@ export interface TranslationDict {
   toastLookExported: string;
   toastLookImported: string;
   toastImportFailed: string;
-  toastViewReset: string;
   toastGyroOn: string;
   toastGyroOff: string;
   toastGyroCalibrated: string;
@@ -334,9 +330,7 @@ export interface TranslationDict {
   tourTabsTitle: string;
   tourTabsBody: string;
   onlineCount: string;
-  xPostLabel: string;
   xPostTooltip: string;
-  biliLabel: string;
   biliTooltip: string;
   sourceZip: string;
   sourceReadme: string;
@@ -349,7 +343,6 @@ export interface TranslationDict {
   qqManual: string;
   qqLabel: string;
   qqTooltip: string;
-  discordLabel: string;
   discordTooltip: string;
   githubTooltip: string;
   previewLayer: string;
@@ -365,7 +358,6 @@ export interface TranslationDict {
   switchCharacter: string;
   collectionCapsules: string;
   collectionAiGirls: string;
-  characterRoster: string;
   characterActive: string;
   characterSwitched: string;
   characterNoLedHint: string;
@@ -390,13 +382,6 @@ export interface TranslationDict {
   toastRedone: string;
   nothingToUndo: string;
   nothingToRedo: string;
-  // Contextual hints
-  contextHintTitle: string;
-  contextHintCursor: string;
-  contextHintManual: string;
-  contextHintDemo: string;
-  contextHintWebcam: string;
-  contextHintCharacter: string;
   // Desktop Pet mode
   petMode: string;
   petRunning: string;
@@ -407,8 +392,6 @@ export interface TranslationDict {
   petHide: string;
   petLock: string;
   petUnlock: string;
-  petResetSize: string;
-  petSwitchChar: string;
   petResizeHint: string;
   petTrackingActive: string;
   petLockedBadge: string;
@@ -591,7 +574,6 @@ const ZH_CN: TranslationDict = {
   liveTracking: '实时面捕',
   cameraOff: '未开启摄像头',
   cameraOffShort: '未开启',
-  startingCamera: '正在启动...',
   startTracking: '开启面捕',
   startFrontTracking: '开启前置面捕',
   stopTracking: '停止面捕',
@@ -646,9 +628,7 @@ const ZH_CN: TranslationDict = {
   tabParams: '参数',
   tabParts: '图层',
   tabPhysics: '物理',
-  doubleClickReset: '双击滑块重置单项',
   sliderPhysicsTip: '物理引擎实时解算输出',
-  sliderResetTip: '双击重置为默认值',
   reset: '重置',
   exportJson: '导出',
   exportRigJson: '导出 rig.json',
@@ -704,7 +684,6 @@ const ZH_CN: TranslationDict = {
   toastLookExported: '造型已导出',
   toastLookImported: '造型已恢复',
   toastImportFailed: '导入失败：文件格式无效',
-  toastViewReset: '视角已居中',
   toastGyroOn: '陀螺仪重力感应已开启（双击居中校准）',
   toastGyroOff: '已关闭陀螺仪重力感应',
   toastGyroCalibrated: '已校准当前握持姿态',
@@ -736,9 +715,7 @@ const ZH_CN: TranslationDict = {
   tourTabsTitle: '底部面板',
   tourTabsBody: '表情、面捕、说话、参数、图层和物理都从这里打开。',
   onlineCount: '{n} 人在线',
-  xPostLabel: '推文',
   xPostTooltip: '前往 X (Twitter) 查看讨论',
-  biliLabel: 'B站',
   biliTooltip: '前往 Bilibili 观看演示视频',
   sourceZip: '源码',
   sourceReadme: '源码说明（纯文本）· 语核酱素材须署名，禁止商用',
@@ -751,7 +728,6 @@ const ZH_CN: TranslationDict = {
   qqManual: '已选中群号，长按或用快捷键复制。',
   qqLabel: 'QQ 群',
   qqTooltip: '加入 langcore-live2d-studio 交流群',
-  discordLabel: 'Discord',
   discordTooltip: '加入 Discord',
   githubTooltip: '查看 GitHub 开源仓库',
   previewLayer: '放大预览图层',
@@ -766,7 +742,6 @@ const ZH_CN: TranslationDict = {
   switchCharacter: '切换角色',
   collectionCapsules: '胶囊',
   collectionAiGirls: 'AI 娘合集',
-  characterRoster: '角色列表',
   characterActive: '当前',
   characterSwitched: '已切换至',
   characterNoLedHint: '该角色无霓虹灯效部件',
@@ -789,12 +764,6 @@ const ZH_CN: TranslationDict = {
   toastRedone: '已重做',
   nothingToUndo: '暂无可撤销操作',
   nothingToRedo: '暂无可重做操作',
-  contextHintTitle: '提示',
-  contextHintCursor: '移动光标引导视线与头部，拖拽画布平移、滚轮缩放',
-  contextHintManual: '在右侧面板精调参数',
-  contextHintDemo: '正在自动演示呼吸、视线游移与微表情',
-  contextHintWebcam: '纯本地面捕与音捕，视频流仅在浏览器内处理',
-  contextHintCharacter: '支持实时热切换角色并自动匹配专属物理效果',
   petMode: '桌宠',
   petRunning: '桌宠运行中',
   petStageTitle: '桌宠正在桌面运行',
@@ -804,8 +773,6 @@ const ZH_CN: TranslationDict = {
   petHide: '隐藏桌宠',
   petLock: '锁定鼠标穿透',
   petUnlock: '解锁穿透',
-  petResetSize: '重置位置与大小',
-  petSwitchChar: '切换角色',
   petResizeHint: '拖动等比调整大小（也可滚轮缩放）',
   petTrackingActive: '桌宠端面捕中',
   petLockedBadge: '已锁定穿透',
@@ -1066,7 +1033,6 @@ const ZH_TW: TranslationDict = {
   liveTracking: '即時面捕',
   cameraOff: '未開啟攝影機',
   cameraOffShort: '未開啟',
-  startingCamera: '啟動中...',
   startTracking: '開啟面捕',
   startFrontTracking: '開啟前置面捕',
   stopTracking: '停止面捕',
@@ -1121,9 +1087,7 @@ const ZH_TW: TranslationDict = {
   tabParams: '參數',
   tabParts: '圖層',
   tabPhysics: '物理',
-  doubleClickReset: '連點滑桿重設單項',
   sliderPhysicsTip: '物理引擎即時輸出',
-  sliderResetTip: '按兩下重設為預設值',
   reset: '重設',
   exportJson: '匯出',
   exportRigJson: '匯出 rig.json',
@@ -1179,7 +1143,6 @@ const ZH_TW: TranslationDict = {
   toastLookExported: '造型已匯出',
   toastLookImported: '造型已還原',
   toastImportFailed: '匯入失敗：檔案格式無效',
-  toastViewReset: '視角已置中',
   toastGyroOn: '陀螺儀重力感應已開啟（雙擊置中校準）',
   toastGyroOff: '已關閉陀螺儀重力感應',
   toastGyroCalibrated: '已校準目前握持姿態',
@@ -1211,9 +1174,7 @@ const ZH_TW: TranslationDict = {
   tourTabsTitle: '底部面板',
   tourTabsBody: '表情、面捕、說話、參數、圖層和物理都從這裡打開。',
   onlineCount: '{n} 人在線',
-  xPostLabel: '貼文',
   xPostTooltip: '前往 X (Twitter) 查看討論',
-  biliLabel: 'B站',
   biliTooltip: '前往 Bilibili 觀看演示影片',
   sourceZip: '原始碼',
   sourceReadme: '原始碼說明（純文字）· 語核醬素材須署名，禁止商用',
@@ -1226,7 +1187,6 @@ const ZH_TW: TranslationDict = {
   qqManual: '已選取群號，長按或用快速鍵複製。',
   qqLabel: 'QQ 群',
   qqTooltip: '加入 langcore-live2d-studio 交流群',
-  discordLabel: 'Discord',
   discordTooltip: '加入 Discord',
   githubTooltip: '查看 GitHub 開源倉庫',
   previewLayer: '放大預覽圖層',
@@ -1241,7 +1201,6 @@ const ZH_TW: TranslationDict = {
   switchCharacter: '切換角色',
   collectionCapsules: '膠囊',
   collectionAiGirls: 'AI 娘合集',
-  characterRoster: '角色列表',
   characterActive: '目前',
   characterSwitched: '已切換至',
   characterNoLedHint: '此角色無霓虹燈效部件',
@@ -1264,12 +1223,6 @@ const ZH_TW: TranslationDict = {
   toastRedone: '已重做',
   nothingToUndo: '暫無可復原操作',
   nothingToRedo: '暫無可重做操作',
-  contextHintTitle: '提示',
-  contextHintCursor: '移動游標引導視線與頭部，拖曳畫布平移、滾輪縮放',
-  contextHintManual: '在右側面板微調參數',
-  contextHintDemo: '正在自動展示呼吸、視線游移與微表情',
-  contextHintWebcam: '純本機面捕與音捕，視訊串流僅在瀏覽器內處理',
-  contextHintCharacter: '支援即時熱切換角色並自動匹配專屬物理效果',
   petMode: '桌寵',
   petRunning: '桌寵執行中',
   petStageTitle: '桌寵正在桌面執行',
@@ -1279,8 +1232,6 @@ const ZH_TW: TranslationDict = {
   petHide: '隱藏桌寵',
   petLock: '鎖定滑鼠穿透',
   petUnlock: '解鎖穿透',
-  petResetSize: '重設位置與大小',
-  petSwitchChar: '切換角色',
   petResizeHint: '拖曳等比縮放（亦支援滾輪縮放）',
   petTrackingActive: '桌寵端面捕中',
   petLockedBadge: '已鎖定穿透',
@@ -1541,7 +1492,6 @@ const EN: TranslationDict = {
   liveTracking: 'Live Tracking',
   cameraOff: 'Camera off',
   cameraOffShort: 'Off',
-  startingCamera: 'Starting...',
   startTracking: 'Start Tracking',
   startFrontTracking: 'Start Front Camera',
   stopTracking: 'Stop Tracking',
@@ -1596,9 +1546,7 @@ const EN: TranslationDict = {
   tabParams: 'Params',
   tabParts: 'Layers',
   tabPhysics: 'Physics',
-  doubleClickReset: 'Double-click slider to reset',
   sliderPhysicsTip: 'Live physics engine output',
-  sliderResetTip: 'Double-click to reset to default',
   reset: 'Reset',
   exportJson: 'Export',
   exportRigJson: 'Export rig.json',
@@ -1654,7 +1602,6 @@ const EN: TranslationDict = {
   toastLookExported: 'Look exported',
   toastLookImported: 'Look restored',
   toastImportFailed: 'Import failed: invalid file format',
-  toastViewReset: 'View recentered',
   toastGyroOn: 'Gyroscope & gravity enabled (double-tap to recenter)',
   toastGyroOff: 'Gyroscope & gravity disabled',
   toastGyroCalibrated: 'Holding posture recalibrated',
@@ -1686,9 +1633,7 @@ const EN: TranslationDict = {
   tourTabsTitle: 'Bottom dock',
   tourTabsBody: 'Expressions, tracking, speech, parameters, layers, and physics open from here.',
   onlineCount: '{n} online',
-  xPostLabel: 'X Post',
   xPostTooltip: 'View post on X (Twitter)',
-  biliLabel: 'Bili',
   biliTooltip: 'Watch the demo on Bilibili',
   sourceZip: 'Source',
   sourceReadme: 'Source README (text) · LangCore assets require credit and are non-commercial only',
@@ -1701,7 +1646,6 @@ const EN: TranslationDict = {
   qqManual: 'Number selected. Long press or use the copy shortcut.',
   qqLabel: 'QQ group',
   qqTooltip: 'Join the langcore-live2d-studio QQ group',
-  discordLabel: 'Discord',
   discordTooltip: 'Join the Discord server',
   githubTooltip: 'View GitHub Repository',
   previewLayer: 'Inspect Layer',
@@ -1716,7 +1660,6 @@ const EN: TranslationDict = {
   switchCharacter: 'Switch Character',
   collectionCapsules: 'Capsules',
   collectionAiGirls: 'AI Girls',
-  characterRoster: 'Characters',
   characterActive: 'Active',
   characterSwitched: 'Switched to',
   characterNoLedHint: 'This character has no LED accessory',
@@ -1739,12 +1682,6 @@ const EN: TranslationDict = {
   toastRedone: 'Redone',
   nothingToUndo: 'Nothing to undo',
   nothingToRedo: 'Nothing to redo',
-  contextHintTitle: 'Studio Tip',
-  contextHintCursor: 'Move cursor to guide gaze & head; drag canvas to pan, scroll to zoom',
-  contextHintManual: 'Fine-tune sliders on the right',
-  contextHintDemo: 'Auto-playing idle breathing, gaze drift & subtle expressions',
-  contextHintWebcam: 'Local face & audio tracking — video never leaves your browser',
-  contextHintCharacter: 'Hot-swap characters with tailored physics rigs',
   petMode: 'Desktop Pet',
   petRunning: 'Pet Active',
   petStageTitle: 'Desktop Pet Is Running',
@@ -1754,8 +1691,6 @@ const EN: TranslationDict = {
   petHide: 'Hide Pet',
   petLock: 'Lock Click-Through',
   petUnlock: 'Unlock Passthrough',
-  petResetSize: 'Reset Size & Position',
-  petSwitchChar: 'Switch Character',
   petResizeHint: 'Drag to resize proportionally (or scroll wheel)',
   petTrackingActive: 'Pet Face Tracking Active',
   petLockedBadge: 'Click-Through Locked',
@@ -2016,7 +1951,6 @@ const JA: TranslationDict = {
   liveTracking: 'リアルタイム顔認識',
   cameraOff: 'カメラ未起動',
   cameraOffShort: 'オフ',
-  startingCamera: '起動中...',
   startTracking: 'トラッキング開始',
   startFrontTracking: 'フロントカメラ開始',
   stopTracking: 'トラッキング停止',
@@ -2071,9 +2005,7 @@ const JA: TranslationDict = {
   tabParams: 'パラメータ',
   tabParts: 'レイヤー',
   tabPhysics: '物理',
-  doubleClickReset: 'ダブルクリックで項目リセット',
   sliderPhysicsTip: '物理エンジンのリアルタイム出力',
-  sliderResetTip: 'ダブルクリックで初期値に戻す',
   reset: 'リセット',
   exportJson: '出力',
   exportRigJson: 'rig.json を出力',
@@ -2129,7 +2061,6 @@ const JA: TranslationDict = {
   toastLookExported: 'ルックを書き出しました',
   toastLookImported: 'ルックを復元しました',
   toastImportFailed: '読み込み失敗：ファイル形式が無効です',
-  toastViewReset: '表示を中央に戻しました',
   toastGyroOn: 'ジャイロ・重力センサーを有効にしました（ダブルタップで再調整）',
   toastGyroOff: 'ジャイロ・重力センサーを無効にしました',
   toastGyroCalibrated: '現在の端末姿勢を基準に設定しました',
@@ -2161,9 +2092,7 @@ const JA: TranslationDict = {
   tourTabsTitle: '下部ドック',
   tourTabsBody: '表情、トラッキング、読み上げ、パラメータ、レイヤー、物理はここから開きます。',
   onlineCount: '{n} 人オンライン',
-  xPostLabel: 'X 投稿',
   xPostTooltip: 'X (Twitter) で投稿を見る',
-  biliLabel: 'Bili',
   biliTooltip: 'Bilibili でデモ動画を見る',
   sourceZip: 'ソース',
   sourceReadme: 'ソースの説明（テキスト）· 語核ちゃんの素材は要クレジット・商用利用禁止',
@@ -2176,7 +2105,6 @@ const JA: TranslationDict = {
   qqManual: '選択した番号を長押しするか、ショートカットでコピーしてください。',
   qqLabel: 'QQ 群',
   qqTooltip: 'langcore-live2d-studio の QQ グループに参加',
-  discordLabel: 'Discord',
   discordTooltip: 'Discord サーバーに参加',
   githubTooltip: 'GitHub リポジトリを見る',
   previewLayer: 'レイヤー拡大プレビュー',
@@ -2191,7 +2119,6 @@ const JA: TranslationDict = {
   switchCharacter: 'キャラ切替',
   collectionCapsules: 'カプセル',
   collectionAiGirls: 'AI娘コレクション',
-  characterRoster: 'キャラクター',
   characterActive: '使用中',
   characterSwitched: '切り替えました:',
   characterNoLedHint: 'このキャラには発光パーツがありません',
@@ -2214,12 +2141,6 @@ const JA: TranslationDict = {
   toastRedone: 'やり直しました',
   nothingToUndo: '元に戻せる操作はありません',
   nothingToRedo: 'やり直せる操作はありません',
-  contextHintTitle: 'ヒント',
-  contextHintCursor: 'カーソルで視線と頭部を操作、ドラッグで移動、スクロールで拡大縮小',
-  contextHintManual: '右パネルでパラメータを微調整',
-  contextHintDemo: '呼吸・視線移動・自然な表情を自動再生中',
-  contextHintWebcam: 'ローカル顔認識・音声リップシンク対応（映像は端末内で処理）',
-  contextHintCharacter: 'キャラクターをリアルタイム切替＆専用物理を自動適用',
   petMode: 'デスクトップ',
   petRunning: 'ペット起動中',
   petStageTitle: 'デスクトップペット実行中',
@@ -2229,8 +2150,6 @@ const JA: TranslationDict = {
   petHide: 'ペットを隠す',
   petLock: 'クリックスルー固定',
   petUnlock: '固定解除',
-  petResetSize: '位置とサイズをリセット',
-  petSwitchChar: 'キャラ切替',
   petResizeHint: 'ドラッグで比率固定リサイズ（ホイールでも拡大縮小）',
   petTrackingActive: 'ペット側トラッキング中',
   petLockedBadge: '透過ロック中',
@@ -2491,7 +2410,6 @@ const KO: TranslationDict = {
   liveTracking: '실시간 트래킹',
   cameraOff: '카메라 꺼짐',
   cameraOffShort: '꺼짐',
-  startingCamera: '시작 중...',
   startTracking: '트래킹 시작',
   startFrontTracking: '전면 카메라 시작',
   stopTracking: '트래킹 중지',
@@ -2546,9 +2464,7 @@ const KO: TranslationDict = {
   tabParams: '파라미터',
   tabParts: '레이어',
   tabPhysics: '물리',
-  doubleClickReset: '슬라이더 더블클릭으로 초기화',
   sliderPhysicsTip: '물리 엔진의 실시간 출력',
-  sliderResetTip: '두 번 클릭하여 기본값으로 초기화',
   reset: '초기화',
   exportJson: '내보내기',
   exportRigJson: 'rig.json 내보내기',
@@ -2604,7 +2520,6 @@ const KO: TranslationDict = {
   toastLookExported: '룩을 내보냈습니다',
   toastLookImported: '룩을 복원했습니다',
   toastImportFailed: '가져오기 실패: 파일 형식이 올바르지 않습니다',
-  toastViewReset: '화면 중앙 정렬됨',
   toastGyroOn: '자이로·중력 센서가 켜졌습니다 (두 번 탭하여 재보정)',
   toastGyroOff: '자이로·중력 센서가 꺼졌습니다',
   toastGyroCalibrated: '현재 기기 기울기를 기준 자세로 보정했습니다',
@@ -2636,9 +2551,7 @@ const KO: TranslationDict = {
   tourTabsTitle: '하단 독',
   tourTabsBody: '표정, 트래킹, 말하기, 파라미터, 레이어, 물리는 여기서 엽니다.',
   onlineCount: '{n}명 접속 중',
-  xPostLabel: 'X 게시물',
   xPostTooltip: 'X (Twitter) 게시물 보기',
-  biliLabel: 'Bili',
   biliTooltip: 'Bilibili에서 데모 영상 보기',
   sourceZip: '소스',
   sourceReadme: '소스 안내 (텍스트) · 랑코어 소재 출처 표기 필수, 상업적 이용 금지',
@@ -2651,7 +2564,6 @@ const KO: TranslationDict = {
   qqManual: '선택된 번호를 길게 누르거나 단축키로 복사하세요.',
   qqLabel: 'QQ 그룹',
   qqTooltip: 'langcore-live2d-studio QQ 그룹 참여',
-  discordLabel: 'Discord',
   discordTooltip: 'Discord 서버 참여',
   githubTooltip: 'GitHub 저장소 보기',
   previewLayer: '레이어 확대 미리보기',
@@ -2666,7 +2578,6 @@ const KO: TranslationDict = {
   switchCharacter: '캐릭터 전환',
   collectionCapsules: '캡슐',
   collectionAiGirls: 'AI 소녀 컬렉션',
-  characterRoster: '캐릭터 목록',
   characterActive: '사용 중',
   characterSwitched: '전환됨:',
   characterNoLedHint: '이 캐릭터는 발광 파츠가 없습니다',
@@ -2689,12 +2600,6 @@ const KO: TranslationDict = {
   toastRedone: '다시 실행됨',
   nothingToUndo: '되돌릴 작업이 없습니다',
   nothingToRedo: '다시 실행할 작업이 없습니다',
-  contextHintTitle: '팁',
-  contextHintCursor: '커서로 시선과 머리를 움직이고, 드래그로 이동, 휠로 확대/축소',
-  contextHintManual: '오른쪽 패널에서 파라미터를 미세 조정하세요',
-  contextHintDemo: '대기 호흡, 시선 이동 및 자연스러운 표정을 자동 재생 중입니다',
-  contextHintWebcam: '로컬 페이스 및 오디오 트래킹 — 영상은 브라우저 내에서만 처리됩니다',
-  contextHintCharacter: '캐릭터를 실시간 전환하고 전용 물리 효과를 자동 적용합니다',
   petMode: '데스크톱 펫',
   petRunning: '펫 실행 중',
   petStageTitle: '데스크톱 펫이 실행 중입니다',
@@ -2704,8 +2609,6 @@ const KO: TranslationDict = {
   petHide: '펫 숨기기',
   petLock: '클릭 투과 잠금',
   petUnlock: '잠금 해제',
-  petResetSize: '위치 및 크기 초기화',
-  petSwitchChar: '캐릭터 전환',
   petResizeHint: '드래그하여 비율 유지 크기 조절 (마우스 휠 지원)',
   petTrackingActive: '펫 트래킹 활성',
   petLockedBadge: '투과 잠금',

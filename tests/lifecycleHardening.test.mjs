@@ -2,6 +2,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createServer } from 'vite';
+import { parseLocalCharacterFiles } from '../src/packages/localCharacterPack.ts';
 
 const WORKSPACE = path.resolve(import.meta.dirname, '..');
 
@@ -264,6 +265,88 @@ test('deduplicateLocalCharacterPacks avoids live registry and intra-batch ID col
   } finally {
     registry.unregisterLocalCharacterPack(takenLocalId);
   }
+});
+
+test('deduplicateLocalCharacterPacks retargets transforms to renamed packs of the same batch', () => {
+  const withTarget = (id, target) => ({
+    ...makeLocalPack(id, () => {}),
+    transform: { target, icon: '*', label: { 'zh-CN': id, en: id }, keywords: id },
+  });
+  const outside = withTarget('solo', 'elsewhere');
+  const [light, dark, solo] = registry.deduplicateLocalCharacterPacks(
+    [withTarget('light', 'dark'), withTarget('dark', 'light'), outside],
+    (id) => id === 'dark' || id === 'elsewhere'
+  );
+
+  assert.equal(light.id, 'light');
+  assert.equal(light.transform.target, 'local:dark');
+  assert.equal(dark.id, 'local:dark');
+  assert.equal(dark.transform.target, 'light');
+  assert.equal(solo, outside, 'unaffected pack keeps reference identity');
+});
+
+test('local import keeps self, ambiguous, and outside transform targets through parse and registration', () => {
+  const encode = (value) => new TextEncoder().encode(JSON.stringify(value));
+  const copy = { name: 'n', studioTitle: 'n', tagline: 'n', featureHint: 'n', keywords: 'n' };
+  const { rigJson } = makeLocalPack('fixture', () => {}).localSource;
+  // Each spec is [id, target]; ids in `atParse` / `atRegister` are taken at that stage.
+  const importPacks = (specs, atParse, atRegister = atParse) => {
+    const entries = specs.flatMap(([id, target], i) => [
+      {
+        path: `p${i}/pack.json`,
+        bytes: encode({
+          schema: 1,
+          id,
+          i18n: { 'zh-CN': copy, en: copy },
+          ...(target ? { transform: { target, label: { 'zh-CN': 't', en: 't' } } } : {}),
+        }),
+      },
+      { path: `p${i}/rig.json`, bytes: encode(rigJson) },
+      { path: `p${i}/parts/face_base.png`, bytes: new Uint8Array([1]) },
+    ]);
+    const parsed = parseLocalCharacterFiles(entries, {
+      sourceId: 'zip:stages',
+      label: 'stages.zip',
+      reservedIds: new Set(atParse),
+      createObjectUrl: () => 'blob:stages/0',
+    });
+    return registry
+      .deduplicateLocalCharacterPacks(parsed, (id) => atRegister.includes(id))
+      .map((p) => [p.id, p.transform?.target]);
+  };
+
+  const hero = [['hero', 'hero']];
+  assert.deepEqual(importPacks(hero, ['hero']), [['local:hero', 'hero']]);
+  assert.deepEqual(importPacks(hero, [], ['hero']), [['local:hero', 'hero']]);
+
+  // Parsing renames the second "dark", which must not make the first one look unique later.
+  const twoDarks = [['dark'], ['dark'], ['light', 'dark']];
+  for (const atParse of [[], ['dark']]) {
+    assert.deepEqual(importPacks(twoDarks, atParse, ['dark']).at(-1), ['light', 'dark']);
+  }
+
+  // A sibling renamed at either stage, or at both, is followed by every pack that names it.
+  const trio = [['Dark', 'light'], ['light', 'Dark'], ['gray', 'dark']];
+  assert.deepEqual(importPacks(trio, [], ['dark']), [
+    ['local:dark', 'light'],
+    ['light', 'local:dark'],
+    ['gray', 'local:dark'],
+  ]);
+  assert.deepEqual(importPacks(trio, ['dark'], ['dark', 'local:dark']), [
+    ['local:dark-2', 'light'],
+    ['light', 'local:dark-2'],
+    ['gray', 'local:dark-2'],
+  ]);
+
+  // Here "local:dark" is written in pack.json, so it means the existing pack with that id.
+  const explicit = [['dark'], ['light', 'local:dark']];
+  assert.deepEqual(importPacks(explicit, ['dark'], ['dark', 'local:dark']), [
+    ['local:dark-2', undefined],
+    ['light', 'local:dark'],
+  ]);
+  assert.deepEqual(importPacks([['light', 'langcore']], ['light', 'langcore']), [
+    ['local:light', 'langcore'],
+  ]);
 });
 
 test('GuestActorRuntime keeps ready=false when context is lost mid-load before restore', async () => {

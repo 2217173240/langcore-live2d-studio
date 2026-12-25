@@ -8,20 +8,7 @@
  * Kept strictly pure and DOM-free so every formula is unit-testable directly under Node.
  */
 
-import type { HoloCardSettings, TrackingMode } from '../types/live2d';
-
-export const DEFAULT_HOLO_CARD_SETTINGS: HoloCardSettings = {
-  displayMode: 'flat',
-  depth: 0,
-  thickness: 28,
-  contourGlow: 0.45,
-  foilPower: 1.0,
-  bgPreset: 'prism_cosmos',
-  frameStyle: 'none',
-  subjectMode: 'live2d',
-  freezeSubject: true,
-  immersive: false,
-};
+import type { TrackingMode } from '../types/live2d';
 
 export interface HoloCardPose {
   /** Current smoothed X rotation in degrees (pitch tilt). */
@@ -55,16 +42,6 @@ function clamp(v: number, lo: number, hi: number): number {
 export function clampHoloDepth(depth: number): number {
   if (!Number.isFinite(depth)) return 0;
   return clamp(depth, -3, 3);
-}
-
-export function clampContourGlow(glow: number): number {
-  if (!Number.isFinite(glow)) return 0.15;
-  return clamp(glow, 0, 3);
-}
-
-export function clampFoilPower(power: number): number {
-  if (!Number.isFinite(power)) return 1.0;
-  return clamp(power, 0, 1.5);
 }
 
 export function clampHoloThickness(thicknessMm: number): number {

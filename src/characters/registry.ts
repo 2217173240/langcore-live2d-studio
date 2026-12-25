@@ -1,9 +1,14 @@
 import { parseCreator } from './creator';
 import {
+  asNonEmptyString,
+  declaredPackIdentity,
+  isRecord,
   parseExpressionSpec,
+  parseExtraOutfitAccessoryIds,
   parsePropSpec,
   parseRenderConfig,
   parseTransformSpec,
+  retargetSiblingTransforms,
 } from './packSpecParsers';
 import type {
   CharacterExpressionSpec,
@@ -14,17 +19,6 @@ import type {
   CharacterTransformSpec,
   PackLocale,
 } from './types';
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-function asNonEmptyString(v: unknown, field: string): string {
-  if (typeof v !== 'string' || v.trim().length === 0) {
-    throw new Error(`Invalid character pack field "${field}"`);
-  }
-  return v;
-}
 
 function asNumber(v: unknown, field: string): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) {
@@ -94,6 +88,10 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
   const props: CharacterPropSpec[] = Array.isArray(raw.props)
     ? raw.props.map((item, idx) => parsePropSpec(item, `${sourcePath}.props[${idx}]`))
     : [];
+  const extraOutfitAccessoryIds =
+    raw.extraOutfitAccessoryIds !== undefined
+      ? parseExtraOutfitAccessoryIds(raw.extraOutfitAccessoryIds, `${sourcePath}.extraOutfitAccessoryIds`)
+      : undefined;
   const transform =
     raw.transform !== undefined
       ? parseTransformSpec(raw.transform, `${sourcePath}.transform`)
@@ -129,6 +127,7 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
     avatar: { candidates, badgeStyle },
     render,
     props,
+    ...(extraOutfitAccessoryIds && extraOutfitAccessoryIds.length > 0 ? { extraOutfitAccessoryIds } : {}),
     ...(transform ? { transform } : {}),
     ...(expressions && expressions.length > 0 ? { expressions } : {}),
     license,
@@ -223,6 +222,7 @@ function nextUniqueLocalId(rawId: string, taken: (id: string) => boolean): Chara
 /**
  * Re-deduplicates imported local pack IDs against the live registry right before registration
  * so concurrent async imports never overwrite an already-registered pack or guest pack.
+ * Transforms between packs of the batch follow a rename when the sibling is unambiguous.
  */
 export function deduplicateLocalCharacterPacks(
   packs: readonly CharacterPack[],
@@ -230,11 +230,12 @@ export function deduplicateLocalCharacterPacks(
 ): CharacterPack[] {
   const claimed = new Set<string>();
   const taken = (id: string) => claimed.has(id) || isIdTaken(id);
-  return packs.map((pack) => {
+  const renamed = packs.map((pack) => {
     const uniqueId = nextUniqueLocalId(pack.id, taken);
     claimed.add(uniqueId);
     return uniqueId === pack.id ? pack : { ...pack, id: uniqueId };
   });
+  return retargetSiblingTransforms(renamed, packs.map(declaredPackIdentity));
 }
 
 export function registerRemoteCharacterPacks(packs: readonly CharacterPack[]): void {

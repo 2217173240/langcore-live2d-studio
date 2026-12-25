@@ -24,6 +24,12 @@ import {
   type MiniStageBackground,
   type MiniStageCustomBackground,
 } from '../bridge/miniStagePip';
+import {
+  createPetResizeDeferState,
+  notePetViewportResize,
+  resetPetResizeDeferState,
+  resolvePetRenderSizeOverride,
+} from '../bridge/petPerformance';
 import { useI18n } from '../i18n/translations';
 import { installFastTooltips } from '../utils/fastTooltip';
 
@@ -39,7 +45,7 @@ export interface MiniStagePipViewProps {
   cameraStarting: boolean;
   faceDetected: boolean;
   renderHookRef: React.MutableRefObject<((params: ParamValues) => void) | null>;
-  pipVideoRef: React.MutableRefObject<HTMLVideoElement | null>;
+  pipVideoRef: React.Ref<HTMLVideoElement>;
   onToggleCamera: () => void;
   onCalibrate: () => void;
   onRecall: () => void;
@@ -69,6 +75,17 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
+  const resizeDeferRef = useRef(createPetResizeDeferState());
+  const renderOptsScratchRef = useRef<RenderOptions>({
+    showMeshWireframe: false,
+    showPivots: false,
+    showBounds: false,
+    head9AxisEnabled: true,
+    backgroundStyle: 'transparent',
+    zoom: MINI_STAGE_DEFAULT_ZOOM,
+    panX: MINI_STAGE_DEFAULT_PAN_X,
+    panY: MINI_STAGE_DEFAULT_PAN_Y,
+  });
 
   const [bgStyle, setBgStyle] = useState<MiniStageBackground>(() =>
     customBackground ? 'stage' : 'theme'
@@ -143,7 +160,10 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
     let renderer: Live2DWebGLRenderer;
     try {
       renderer = new Live2DWebGLRenderer(canvas, {
-        onContextRestored: () => setRigRetry((v) => v + 1),
+        onContextRestored: () => {
+          resetPetResizeDeferState(resizeDeferRef.current);
+          setRigRetry((v) => v + 1);
+        },
       });
       rendererRef.current = renderer;
       loadedManifestRef.current = null;
@@ -154,22 +174,35 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
       return;
     }
 
+    const getNow = () =>
+      typeof pipWindow.performance?.now === 'function'
+        ? pipWindow.performance.now()
+        : performance.now();
+
+    const onPipResize = () => {
+      const rect = canvas.getBoundingClientRect();
+      notePetViewportResize(resizeDeferRef.current, canvas.width, canvas.height, getNow(), {
+        viewportWidth: rect.width,
+        viewportHeight: rect.height,
+      });
+    };
+    pipWindow.addEventListener('resize', onPipResize);
+
     renderHookRef.current = (params: ParamValues) => {
       const v = viewRef.current;
-      const opts: RenderOptions = {
-        showMeshWireframe: v.wireframe,
-        showPivots: false,
-        showBounds: false,
-        head9AxisEnabled: v.head9AxisEnabled,
-        backgroundStyle: 'transparent',
-        zoom: v.zoom,
-        panX: v.panX,
-        panY: v.panY,
-      };
-      renderer.render(params, opts);
+      const opts = renderOptsScratchRef.current;
+      opts.showMeshWireframe = v.wireframe;
+      opts.head9AxisEnabled = v.head9AxisEnabled;
+      opts.zoom = v.zoom;
+      opts.panX = v.panX;
+      opts.panY = v.panY;
+      const sizeOverride = resolvePetRenderSizeOverride(resizeDeferRef.current, getNow());
+      renderer.render(params, opts, sizeOverride);
     };
 
     return () => {
+      pipWindow.removeEventListener('resize', onPipResize);
+      resetPetResizeDeferState(resizeDeferRef.current);
       loadedManifestRef.current = null;
       renderHookRef.current = null;
       rendererRef.current = null;

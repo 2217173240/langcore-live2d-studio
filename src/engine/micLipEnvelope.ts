@@ -35,7 +35,7 @@ export const DEFAULT_MIC_LIP_SPEED = 0.75;
 export const MIN_MIC_LIP_SPEED = 0.3;
 export const MAX_MIC_LIP_SPEED = 1.5;
 
-function clamp(v: number, lo: number, hi: number): number {
+export function clamp(v: number, lo: number, hi: number): number {
   if (!Number.isFinite(v)) return lo <= 0 && hi >= 0 ? 0 : lo;
   return v < lo ? lo : v > hi ? hi : v;
 }

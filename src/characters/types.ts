@@ -87,10 +87,17 @@ export interface CharacterRemoteSource {
   readonly fallbackRepoBaseUrl?: string;
 }
 
+/** Pack id and transform target as written in pack.json, before any id is lowercased or renamed. */
+export interface DeclaredPackIdentity {
+  readonly id: string;
+  readonly transformTarget?: string;
+}
+
 export interface CharacterLocalSource {
   readonly sourceId: string;
   readonly label: string;
   readonly rigJson: unknown;
+  readonly declared?: DeclaredPackIdentity;
   /** Maps normalized part paths (e.g. `parts/tail_base.png` or `tail_base.png`) to client-side `blob:` URLs. */
   readonly assetUrls: ReadonlyMap<string, string>;
   /** Revokes all allocated `blob:` URLs when the local pack is unloaded. */
@@ -111,6 +118,8 @@ export interface CharacterPack {
   readonly avatar: CharacterAvatarConfig;
   readonly render: CharacterRenderConfig;
   readonly props: readonly CharacterPropSpec[];
+  /** Optional ids of head-area accessory parts (e.g. removable ribbons, headdresses) to opt into the one-tap outfit toggle, overriding the neck-height cutoff in `resolveOutfitAccessoryIds`. */
+  readonly extraOutfitAccessoryIds?: readonly string[];
   readonly transform?: CharacterTransformSpec;
   readonly expressions?: readonly CharacterExpressionSpec[];
   readonly license: string;

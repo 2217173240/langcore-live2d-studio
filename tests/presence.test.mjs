@@ -16,7 +16,7 @@ import {
   parseGitHubRefQuery,
   parseGitUploadPackRefSha,
 } from '../server/githubRefCore.ts';
-import { handleGitHubRef, handleStarHistory } from '../server/presence.ts';
+import { handleGitHubRef, handleStarHistory, PresenceRoom } from '../server/presence.ts';
 import { presenceDevPlugin } from '../server/presenceDevPlugin.ts';
 import {
   PRESENCE_ID_KEY,
@@ -495,6 +495,17 @@ test('githubRefCore validates queries, normalizes cache URLs, and parses UTF-8 G
     parseGitHubRefQuery(new URL('https://example.workers.dev/api/github-ref?owner=a&repo=b&ref=/main')),
     null
   );
+  for (const dotRef of ['.', './main', 'a/./b', 'a/.']) {
+    assert.equal(
+      parseGitHubRefQuery(new URL(`https://example.workers.dev/api/github-ref?owner=a&repo=b&ref=${encodeURIComponent(dotRef)}`)),
+      null,
+      `dot-segment ref "${dotRef}" must be rejected`
+    );
+  }
+  assert.deepEqual(
+    parseGitHubRefQuery(new URL('https://example.workers.dev/api/github-ref?owner=a&repo=b&ref=v1.2.3')),
+    { owner: 'a', repo: 'b', ref: 'v1.2.3' }
+  );
 
   const mainSha = 'd5506dd15d5e73f082bee0e72df55003c9ad25ee';
   const tagObjSha = '327a830b496f5179f92207c743d3f9699bca809d';
@@ -888,4 +899,51 @@ test('presenceDevPlugin /api/github-ref middleware rejects subpaths and protocol
   });
   assert.equal(handled.status, 400);
   assert.equal(handled.headers.get('cache-control'), 'no-store');
+});
+
+test('PresenceRoom.fetch cancels oversized streaming POST bodies without Content-Length and returns 413', async () => {
+  const room = new PresenceRoom({ storage: {} });
+
+  let pulls = 0;
+  let canceled = false;
+  const oversizedStream = new ReadableStream({
+    pull(controller) {
+      pulls += 1;
+      controller.enqueue(new Uint8Array(600).fill(0x61));
+      if (pulls >= 10) controller.close();
+    },
+    cancel() {
+      canceled = true;
+    },
+  });
+
+  const oversizedRes = await room.fetch(
+    new Request('https://example.com/api/presence', {
+      method: 'POST',
+      body: oversizedStream,
+      duplex: 'half',
+    })
+  );
+  assert.equal(oversizedRes.status, 413);
+  assert.deepEqual(await oversizedRes.json(), { error: 'Payload too large' });
+  assert.equal(canceled, true, 'oversized streaming POST body must be canceled early');
+  assert.ok(pulls < 10, `expected early cancel before reading all chunks, got ${pulls} pulls`);
+
+  // Valid streaming POST within 1024 bytes still registers the session
+  const payloadBytes = new TextEncoder().encode(JSON.stringify({ id: 'stream-session-1' }));
+  const validStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(payloadBytes);
+      controller.close();
+    },
+  });
+  const okRes = await room.fetch(
+    new Request('https://example.com/api/presence', {
+      method: 'POST',
+      body: validStream,
+      duplex: 'half',
+    })
+  );
+  assert.equal(okRes.status, 200);
+  assert.deepEqual(await okRes.json(), { count: 1 });
 });

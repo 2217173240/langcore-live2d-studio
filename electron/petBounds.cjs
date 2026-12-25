@@ -2,7 +2,7 @@
 
 const DEFAULT_PET_WIDTH = 340;
 const DEFAULT_PET_HEIGHT = 460;
-const MIN_PET_WIDTH = 180;
+const MIN_PET_WIDTH = 120;
 const MAX_PET_WIDTH = 900;
 const PET_ASPECT_RATIO = DEFAULT_PET_WIDTH / DEFAULT_PET_HEIGHT;
 const DEFAULT_MARGIN = 24;
@@ -117,59 +117,75 @@ function validateBoundsOnDisplays(saved, displays, primaryWorkArea) {
 }
 
 function clampSizeToWorkArea(size, workArea) {
-  if (!workArea || !Number.isFinite(workArea.height) || workArea.height <= 0) {
+  if (!workArea) {
     return size;
   }
-  const maxH = Math.max(1, Math.round(workArea.height));
-  if (size.height <= maxH) {
+  const maxW =
+    Number.isFinite(workArea.width) && workArea.width > 0
+      ? Math.max(1, Math.round(workArea.width))
+      : size.width;
+  const maxH =
+    Number.isFinite(workArea.height) && workArea.height > 0
+      ? Math.max(1, Math.round(workArea.height))
+      : size.height;
+  const scale = Math.min(1, maxW / size.width, maxH / size.height);
+  if (scale >= 1) {
     return size;
-  }
-  const clampedW = Math.max(1, Math.min(size.width, Math.round(maxH * PET_ASPECT_RATIO)));
-  return { width: clampedW, height: maxH };
-}
-
-function scaleBoundsFromBottomCenter(bounds, factor, workArea) {
-  const anchorX = bounds.x + bounds.width / 2;
-  const anchorY = bounds.y + bounds.height;
-  const nextSize = clampSizeToWorkArea(
-    clampPetSize(bounds.width * factor, bounds.height * factor),
-    workArea
-  );
-  let x = Math.round(anchorX - nextSize.width / 2);
-  let y = Math.round(anchorY - nextSize.height);
-  if (workArea && Number.isFinite(workArea.y) && Number.isFinite(workArea.height)) {
-    y = Math.max(Math.round(workArea.y), Math.min(Math.round(workArea.y + workArea.height - nextSize.height), y));
-  }
-  if (workArea && Number.isFinite(workArea.x) && Number.isFinite(workArea.width)) {
-    x = Math.max(Math.round(workArea.x), Math.min(Math.round(workArea.x + workArea.width - nextSize.width), x));
   }
   return {
-    x,
-    y,
-    width: nextSize.width,
-    height: nextSize.height,
+    width: Math.max(1, Math.round(size.width * scale)),
+    height: Math.max(1, Math.round(size.height * scale)),
   };
 }
 
-function scaleBoundsFromTopLeft(bounds, targetWidth, workArea) {
+function clampBoundsToWorkArea(x, y, size, workArea) {
+  let clampedX = Math.round(x);
+  let clampedY = Math.round(y);
+  if (workArea && Number.isFinite(workArea.y) && Number.isFinite(workArea.height) && workArea.height > 0) {
+    clampedY = Math.max(
+      Math.round(workArea.y),
+      Math.min(Math.round(workArea.y + workArea.height - size.height), clampedY)
+    );
+  }
+  if (workArea && Number.isFinite(workArea.x) && Number.isFinite(workArea.width) && workArea.width > 0) {
+    clampedX = Math.max(
+      Math.round(workArea.x),
+      Math.min(Math.round(workArea.x + workArea.width - size.width), clampedX)
+    );
+  }
+  return {
+    x: clampedX,
+    y: clampedY,
+    width: size.width,
+    height: size.height,
+  };
+}
+
+function scaleBoundsWithAnchor(bounds, targetWidth, anchorRatioX, anchorRatioY, workArea) {
+  const anchorX = bounds.x + bounds.width * anchorRatioX;
+  const anchorY = bounds.y + bounds.height * anchorRatioY;
   const nextSize = clampSizeToWorkArea(
     clampPetSize(targetWidth, targetWidth / PET_ASPECT_RATIO),
     workArea
   );
-  let x = Math.round(bounds.x);
-  let y = Math.round(bounds.y);
-  if (workArea && Number.isFinite(workArea.y) && Number.isFinite(workArea.height)) {
-    y = Math.max(Math.round(workArea.y), Math.min(Math.round(workArea.y + workArea.height - nextSize.height), y));
-  }
-  if (workArea && Number.isFinite(workArea.x) && Number.isFinite(workArea.width)) {
-    x = Math.max(Math.round(workArea.x), Math.min(Math.round(workArea.x + workArea.width - nextSize.width), x));
-  }
-  return {
-    x,
-    y,
-    width: nextSize.width,
-    height: nextSize.height,
-  };
+  return clampBoundsToWorkArea(
+    anchorX - nextSize.width * anchorRatioX,
+    anchorY - nextSize.height * anchorRatioY,
+    nextSize,
+    workArea
+  );
+}
+
+function scaleBoundsFromCenter(bounds, factor, workArea) {
+  return scaleBoundsWithAnchor(bounds, bounds.width * factor, 0.5, 0.5, workArea);
+}
+
+function scaleBoundsFromBottomCenter(bounds, factor, workArea) {
+  return scaleBoundsWithAnchor(bounds, bounds.width * factor, 0.5, 1, workArea);
+}
+
+function scaleBoundsFromTopLeft(bounds, targetWidth, workArea) {
+  return scaleBoundsWithAnchor(bounds, targetWidth, 0, 0, workArea);
 }
 
 module.exports = {
@@ -182,6 +198,7 @@ module.exports = {
   clampPetSize,
   getDefaultBounds,
   validateBoundsOnDisplays,
+  scaleBoundsFromCenter,
   scaleBoundsFromBottomCenter,
   scaleBoundsFromTopLeft,
 };

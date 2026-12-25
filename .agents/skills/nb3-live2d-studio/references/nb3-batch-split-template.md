@@ -53,7 +53,7 @@ P1 groups pieces by depth to save generation calls. Separate them again accordin
 
 Four calls return 22 layers (6 + 5 + 5 + 6). P3's extra sheet is an internal underlay, never a second visible hairstyle. The export still contains up to **21 character parts and one background**. Empty slots below alpha 16 are skipped independently for each side. The background is always written.
 
-Every part is a full-canvas RGBA PNG at the source resolution (height capped at 2752 px, which is what P1 returns), stacked in filename order. `_R` is the character's right = viewer's left, as in `scripts/process_rig.mjs`. Eye and brow layers are split at the emptiest column near the centre of the eye pair (taken from the P2 eyes layer), so a part drawn on one side only stays whole on that side.
+Every part is a full-canvas RGBA PNG at the source resolution (height capped at 2752 px, which is what P1 returns), stacked in filename order. `_R` is the character's right = viewer's left (Studio convention). Eye and brow layers are split at the emptiest column near the centre of the eye pair (taken from the P2 eyes layer), so a part drawn on one side only stays whole on that side.
 
 | File | Studio part ID | Notes |
 |---|---|---|

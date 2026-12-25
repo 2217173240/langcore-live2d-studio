@@ -354,6 +354,20 @@ test('parseLocalCharacterFiles rejects scheme/control/absolute prefix bypasses a
   );
 });
 
+test('resolveLocalRigAssets keeps same-named textures in different folders apart with a ./ prefix', () => {
+  const assetUrls = new Map([
+    ['front/parts/hair.png', 'blob:front'],
+    ['back/parts/hair.png', 'blob:back'],
+    ['hair.png', 'blob:front'],
+  ]);
+  const resolve = (...srcs) =>
+    resolveLocalRigAssets({ parts: srcs.map((src) => ({ src })) }, assetUrls).parts.map((p) => p.src);
+
+  assert.deepEqual(resolve('front/parts/hair.png', 'back/parts/hair.png'), ['blob:front', 'blob:back']);
+  assert.deepEqual(resolve('./front/parts/hair.png', './back/parts/hair.png'), ['blob:front', 'blob:back']);
+  assert.deepEqual(resolve('./Front/parts/HAIR.PNG', './Back/parts/HAIR.PNG'), ['blob:front', 'blob:back']);
+});
+
 test('resolveLocalRigAssets validates path before direct lookup, uses lastIndexOf(/parts/), and matches uppercase avatar filenames', () => {
   const unsafeDirectMap = new Map([
     ['bad name.png', 'blob:unsafe/1'],
@@ -387,4 +401,207 @@ test('resolveLocalRigAssets validates path before direct lookup, uses lastIndexO
     }
   );
   assert.equal(pack.avatar.candidates.length, 1);
+});
+
+test('parseLocalCharacterFiles honors declared pack.json avatar.candidates and falls back to root avatar', () => {
+  let seq = 1;
+  const packJson = {
+    ...makeMinimalPackJson('custom_avatar_pack'),
+    avatar: {
+      candidates: ['./portrait.webp', 'parts/tail_base.png', '../escape.png', 'missing.png'],
+      badgeStyle: 'portrait',
+    },
+  };
+  const [pack] = parseLocalCharacterFiles(
+    [
+      { path: 'pack.json', bytes: utf8(packJson) },
+      { path: 'rig.json', bytes: utf8(makeMinimalRigJson('custom_avatar_pack')) },
+      { path: 'portrait.webp', bytes: FAKE_PNG },
+      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+      { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+    ],
+    {
+      sourceId: 'zip:custom-avatar',
+      label: 'custom-avatar.zip',
+      createObjectUrl: (_bytes, mime) => `blob:avatar/${seq++}?type=${mime}`,
+      revokeObjectUrl: () => {},
+    }
+  );
+  assert.deepEqual(pack.avatar.candidates, [
+    pack.localSource.assetUrls.get('portrait.webp'),
+    pack.localSource.assetUrls.get('parts/tail_base.png'),
+  ]);
+
+  // Falls back to root avatar.png when declared candidates do not exist
+  const fallbackPackJson = {
+    ...makeMinimalPackJson('fallback_avatar_pack'),
+    avatar: { candidates: ['nonexistent.png'], badgeStyle: 'portrait' },
+  };
+  const [fallbackPack] = parseLocalCharacterFiles(
+    [
+      { path: 'pack.json', bytes: utf8(fallbackPackJson) },
+      { path: 'rig.json', bytes: utf8(makeMinimalRigJson('fallback_avatar_pack')) },
+      { path: 'avatar.png', bytes: FAKE_PNG },
+      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+      { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+    ],
+    {
+      sourceId: 'zip:fallback-avatar',
+      label: 'fallback-avatar.zip',
+      createObjectUrl: () => `blob:fallback/${seq++}`,
+      revokeObjectUrl: () => {},
+    }
+  );
+  assert.deepEqual(fallbackPack.avatar.candidates, [
+    fallbackPack.localSource.assetUrls.get('avatar.png'),
+  ]);
+});
+
+test('parseLocalCharacterFiles parses extraOutfitAccessoryIds and rejects malformed values', () => {
+  let seq = 1;
+  const makeFiles = (extra) => [
+    {
+      path: 'pack.json',
+      bytes: utf8({ ...makeMinimalPackJson('local_extra'), extraOutfitAccessoryIds: extra }),
+    },
+    { path: 'rig.json', bytes: utf8(makeMinimalRigJson('local_extra')) },
+    { path: 'avatar.png', bytes: FAKE_PNG },
+    { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+    { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+  ];
+  const opts = () => ({
+    sourceId: `zip:local-extra-${seq}`,
+    label: 'local-extra.zip',
+    createObjectUrl: () => `blob:local-extra/${seq++}`,
+    revokeObjectUrl: () => {},
+  });
+
+  const [pack] = parseLocalCharacterFiles(makeFiles(['bow_head_L', 'headdress']), opts());
+  assert.deepEqual(pack.extraOutfitAccessoryIds, ['bow_head_L', 'headdress']);
+
+  const [plain] = parseLocalCharacterFiles(
+    [
+      { path: 'pack.json', bytes: utf8(makeMinimalPackJson('local_plain')) },
+      { path: 'rig.json', bytes: utf8(makeMinimalRigJson('local_plain')) },
+      { path: 'avatar.png', bytes: FAKE_PNG },
+      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+      { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+    ],
+    opts()
+  );
+  assert.equal(plain.extraOutfitAccessoryIds, undefined);
+
+  assert.throws(
+    () => parseLocalCharacterFiles(makeFiles('bow_head_L'), opts()),
+    /expected string array/
+  );
+});
+
+test('parseLocalCharacterFiles keeps sibling transforms inside the import when ids are renamed', () => {
+  const label = { 'zh-CN': '变身', en: 'Transform' };
+  const files = (id, target) => [
+    { path: `duo/${id}/pack.json`, bytes: utf8({ ...makeMinimalPackJson(id), transform: { target, label } }) },
+    { path: `duo/${id}/rig.json`, bytes: utf8(makeMinimalRigJson(id)) },
+    { path: `duo/${id}/parts/tail_base.png`, bytes: FAKE_PNG },
+    { path: `duo/${id}/parts/hair_bangs_crown.png`, bytes: FAKE_PNG },
+  ];
+  const targetsOf = (entries, reservedIds) =>
+    Object.fromEntries(
+      parseLocalCharacterFiles(entries, {
+        sourceId: 'zip:duo',
+        label: 'duo.zip',
+        reservedIds: new Set(reservedIds),
+        createObjectUrl: () => 'blob:duo/0',
+      }).map((p) => [p.id, p.transform.target])
+    );
+  const duo = [...files('light', 'dark'), ...files('dark', 'light')];
+
+  assert.deepEqual(targetsOf(duo, []), { light: 'dark', dark: 'light' });
+  assert.deepEqual(targetsOf(duo, ['light', 'dark']), {
+    'local:light': 'local:dark',
+    'local:dark': 'local:light',
+  });
+  assert.deepEqual(targetsOf(duo, ['dark']), { light: 'local:dark', 'local:dark': 'light' });
+  // Pack ids are lowercased on import, so a target spelled like the original id must still match.
+  assert.deepEqual(targetsOf([...files('Light', 'Dark'), ...files('Dark', 'Light')], []), {
+    light: 'dark',
+    dark: 'light',
+  });
+  // Only the spelling in pack.json or its lowercased id names a sibling.
+  assert.deepEqual(targetsOf([...files('Light', 'dark'), ...files('Dark', 'LIGHT')], ['light', 'dark']), {
+    'local:light': 'local:dark',
+    'local:dark': 'LIGHT',
+  });
+  // Several packs may share one sibling.
+  assert.deepEqual(targetsOf([...duo, ...files('gray', 'dark')], ['dark']), {
+    light: 'local:dark',
+    'local:dark': 'light',
+    gray: 'local:dark',
+  });
+  // A target outside the import, or naming the pack itself, is not ours to rewrite.
+  assert.deepEqual(targetsOf(files('hero', 'hero'), ['hero']), { 'local:hero': 'hero' });
+  assert.deepEqual(targetsOf(files('Hero', 'Hero'), ['hero']), { 'local:hero': 'Hero' });
+  assert.deepEqual(targetsOf(files('light', 'langcore'), ['light', 'langcore']), {
+    'local:light': 'langcore',
+  });
+});
+
+test('parseLocalCharacterFiles leaves a transform alone when several imported packs share its target id', () => {
+  const label = { 'zh-CN': '变身', en: 'Transform' };
+  const files = (dir, id, target) => [
+    {
+      path: `${dir}/pack.json`,
+      bytes: utf8({ ...makeMinimalPackJson(id), ...(target ? { transform: { target, label } } : {}) }),
+    },
+    { path: `${dir}/rig.json`, bytes: utf8(makeMinimalRigJson(id)) },
+    { path: `${dir}/parts/tail_base.png`, bytes: FAKE_PNG },
+    { path: `${dir}/parts/hair_bangs_crown.png`, bytes: FAKE_PNG },
+  ];
+  for (const secondDark of ['dark', 'Dark']) {
+    for (const reserved of [[], ['dark']]) {
+      const packs = parseLocalCharacterFiles(
+        [...files('a', 'dark'), ...files('b', secondDark), ...files('c', 'light', 'dark')],
+        {
+          sourceId: 'zip:ambiguous',
+          label: 'ambiguous.zip',
+          reservedIds: new Set(reserved),
+          createObjectUrl: () => 'blob:ambiguous/0',
+        }
+      );
+      assert.equal(packs.length, 3);
+      assert.equal(packs[2].id, 'light');
+      assert.equal(packs[2].transform.target, 'dark');
+    }
+  }
+});
+
+test('parseLocalCharacterFiles rejects unsafe path-traversal expression ids', () => {
+  const makePackEntries = (exprId) => [
+    {
+      path: 'pack.json',
+      bytes: utf8({
+        ...makeMinimalPackJson('expr_guard'),
+        expressions: [{ id: exprId, name: 'Test', params: { ParamCheek: 1 } }],
+      }),
+    },
+    { path: 'rig.json', bytes: utf8(makeMinimalRigJson('expr_guard')) },
+    { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+    { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+  ];
+  const opts = {
+    sourceId: 'zip:expr-guard',
+    label: 'expr-guard.zip',
+    createObjectUrl: () => 'blob:expr-guard/0',
+  };
+
+  for (const badId of ['../evil', 'a/b', 'a\\b', '.', '..', 'bad..id', '-leading']) {
+    assert.throws(
+      () => parseLocalCharacterFiles(makePackEntries(badId), opts),
+      /Invalid expression id/i,
+      `expected expression id "${badId}" to be rejected`
+    );
+  }
+
+  const [valid] = parseLocalCharacterFiles(makePackEntries('wink_v1.2-alt'), opts);
+  assert.equal(valid.expressions?.[0]?.id, 'wink_v1.2-alt');
 });

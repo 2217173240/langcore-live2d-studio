@@ -395,6 +395,104 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
   }
 });
 
+test('createAtomicPackWriter rejects a duplicate part id before overwriting its texture', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-writer-dup-'));
+  try {
+    const target = path.join(dir, 'pack');
+    const writer = createAtomicPackWriter(target, 'pack', 16, 16);
+    const arm = (color) => ({
+      id: 'arm_L',
+      name: 'Arm',
+      nameZh: 'Arm',
+      group: 'body',
+      png: makePng(16, 16, (x, y) => (x > 3 && x < 12 && y > 3 && y < 12 ? color : [0, 0, 0, 0])),
+      pivotPx: [8, 8],
+    });
+    writer.registerPart(arm([255, 0, 0, 255]));
+    assert.throws(() => writer.registerPart(arm([0, 0, 255, 255])), /duplicate part id/);
+    const rig = writer.commit({ modelName: 'Dup' });
+    assert.deepEqual(rig.parts.map((p) => p.id), ['arm_L']);
+    const saved = PNG.sync.read(fs.readFileSync(path.join(target, 'parts', 'arm_L.png')));
+    assert.deepEqual(readPixel(saved, 6, 6), [255, 0, 0, 255]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('createAtomicPackWriter heals sclera pinholes on full-canvas png parts and respects healPinholes=false', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-writer-sclera-png-'));
+  try {
+    const target = path.join(dir, 'pack');
+    const writer = createAtomicPackWriter(target, 'pack', 64, 64);
+
+    const makeScleraSheet = () =>
+      makePng(64, 64, (x, y) => {
+        if (
+          (x === 32 && y === 32) ||
+          (x === 31 && y === 32) ||
+          (x === 33 && y === 32) ||
+          (x === 32 && y === 31) ||
+          (x === 32 && y === 33)
+        ) {
+          return [0, 0, 0, 0];
+        }
+        const dx = (x - 32) / 16;
+        const dy = (y - 32) / 10;
+        const d = dx * dx + dy * dy;
+        if (d <= 0.85) return [248, 246, 252, 255];
+        if (d <= 1.0) return [210, 205, 220, 120];
+        return [0, 0, 0, 0];
+      });
+
+    const healedSheet = makeScleraSheet();
+    const healedSnapshot = Buffer.from(healedSheet.data);
+    writer.registerPart({
+      id: 'eye_L_sclera',
+      name: 'Left Sclera',
+      nameZh: 'Left Sclera',
+      group: 'face',
+      png: healedSheet,
+      pivotPx: [32, 32],
+    });
+
+    const unhealedSheet = makeScleraSheet();
+    const unhealedSnapshot = Buffer.from(unhealedSheet.data);
+    writer.registerPart({
+      id: 'eye_R_sclera',
+      name: 'Right Sclera',
+      nameZh: 'Right Sclera',
+      group: 'face',
+      png: unhealedSheet,
+      pivotPx: [32, 32],
+      healPinholes: false,
+    });
+
+    const rig = writer.commit({ modelName: 'Sclera Png' });
+    assert.equal(Buffer.compare(healedSheet.data, healedSnapshot), 0, 'caller healedSheet must not be mutated');
+    assert.equal(Buffer.compare(unhealedSheet.data, unhealedSnapshot), 0, 'caller unhealedSheet must not be mutated');
+
+    const leftMeta = rig.parts.find((p) => p.id === 'eye_L_sclera');
+    const rightMeta = rig.parts.find((p) => p.id === 'eye_R_sclera');
+    assert.ok(leftMeta && rightMeta);
+
+    const savedLeft = PNG.sync.read(fs.readFileSync(path.join(target, 'parts', 'eye_L_sclera.png')));
+    assert.equal(
+      readPixel(savedLeft, 32 - leftMeta.bounds.x, 32 - leftMeta.bounds.y)[3],
+      255,
+      'interior pinhole must be healed for full-canvas png sclera'
+    );
+
+    const savedRight = PNG.sync.read(fs.readFileSync(path.join(target, 'parts', 'eye_R_sclera.png')));
+    assert.equal(
+      readPixel(savedRight, 32 - rightMeta.bounds.x, 32 - rightMeta.bounds.y)[3],
+      0,
+      'healPinholes: false must preserve interior pinhole'
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('healScleraPinholes seals 5px interior hole with bit-identical outer AA and refuses 20% gross tear', () => {
   // 1. Small 5px interior hole surrounded by opaque sclera + semi-transparent outer AA fringe
   const smallHolePng = makePng(48, 36, (x, y) => {
@@ -535,6 +633,53 @@ test('anatomy.mjs derives player-native numeric patches that parse cleanly via p
   assert.equal(parsed.hairHang, patch.hairHang);
   assert.equal(parsed.faceTurn?.hairModel, 'analytic');
   assert.ok(Array.isArray(parsed.physics) && parsed.physics.length === patch.physics.chains.length);
+
+  // Invalid jaw numeric/boolean fields and faceTurn fields must fail validateAnatomy
+  // instead of crashing deriveAnatomyRigPatch or emitting invalid rig.json
+  const badJawString = validateAnatomy({
+    schemaVersion: 1,
+    jaw: { style: 'articulated', dropPx: '12', enabled: 'yes' },
+  });
+  assert.equal(badJawString.ok, false);
+  assert.ok(badJawString.errors.some((e) => e.code === 'INVALID_ANATOMY_JAW' && e.message.includes('dropPx')));
+  assert.ok(badJawString.errors.some((e) => e.code === 'INVALID_ANATOMY_JAW' && e.message.includes('enabled')));
+  assert.throws(
+    () => deriveAnatomyRigPatch({ schemaVersion: 1, jaw: { style: 'articulated', dropPx: '12' } }, baseRig),
+    /Invalid anatomy declaration/
+  );
+
+  const badJawNan = validateAnatomy({
+    schemaVersion: 1,
+    jaw: { style: 'articulated', pivotY: Number.NaN, width: Number.POSITIVE_INFINITY, bottomY: 'bad' },
+  });
+  assert.equal(badJawNan.ok, false);
+  assert.equal(badJawNan.errors.filter((e) => e.code === 'INVALID_ANATOMY_JAW').length, 3);
+
+  const badFaceTurn = validateAnatomy({
+    schemaVersion: 1,
+    headTurn: 'analytic',
+    faceTurn: { chinHeight: Number.NaN, hairModel: 'bogus', fairOutline: '0.5', enabled: 1 },
+  });
+  assert.equal(badFaceTurn.ok, false);
+  assert.equal(badFaceTurn.errors.filter((e) => e.code === 'INVALID_ANATOMY_FACE_TURN').length, 4);
+  assert.throws(
+    () =>
+      deriveAnatomyRigPatch(
+        { schemaVersion: 1, headTurn: 'analytic', faceTurn: { chinHeight: Number.NaN, hairModel: 'bogus' } },
+        baseRig
+      ),
+    /Invalid anatomy declaration/
+  );
+
+  assert.equal(validateAnatomy({ schemaVersion: 1, faceTurn: 'invalid' }).ok, false);
+  assert.equal(
+    validateAnatomy({
+      schemaVersion: 1,
+      faceTurn: { enabled: true, chinHeight: 1.0, hairModel: 'keyform', fairOutline: 0.4 },
+      jaw: { enabled: true, style: 'standard', dropPx: 14, pivotY: 320, width: 120, bottomY: 380 },
+    }).ok,
+    true
+  );
 });
 
 test('saveNativePart validates inputs and leaves caller buffer untouched when cleanDust is true', () => {
@@ -1064,6 +1209,30 @@ test('auditRigDirectory reports INVALID_PART_ENTRY instead of throwing on null o
   }
 });
 
+test('auditRigDirectory fails rigs that banana-live2d-player refuses to load', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-audit-runtime-'));
+  try {
+    makeCleanSyntheticRigFixture(dir);
+    const rigPath = path.join(dir, 'rig.json');
+    const clean = JSON.parse(fs.readFileSync(rigPath, 'utf-8'));
+    const breakages = [
+      [(rig) => { rig.parts[2].id = rig.parts[1].id; }, /Duplicate part id "jacket_torso"/],
+      [(rig) => { delete rig.parts[1].bounds; }, /Invalid bounds on part "jacket_torso"/],
+    ];
+    for (const [breakRig, expected] of breakages) {
+      const rig = structuredClone(clean);
+      breakRig(rig);
+      assert.throws(() => parseRigManifest(structuredClone(rig), 'audit-runtime'), expected);
+      fs.writeFileSync(rigPath, JSON.stringify(rig));
+      const result = auditRigDirectory(dir);
+      assert.equal(result.ok, false);
+      assert.match(result.errors.find((e) => e.code === 'RUNTIME_PARSE_FAILED')?.message ?? '', expected);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('writeZip enforces entry count/name limits and clamps DOS years to [1980, 2107]', async () => {
   const tooMany = Array.from({ length: 0x10000 }, (_, i) => ({
     path: `f${i}`,
@@ -1113,7 +1282,19 @@ test('resolvePartFile checks raw src before stripping query/hash and rejects dir
   }
 });
 
-test('auditRigDirectory rejects pre-strip unsafe paths and symlink escapes', () => {
+const DIR_SYMLINK_TYPE = process.platform === 'win32' ? 'junction' : 'dir';
+
+function trySymlinkFile(target, linkPath) {
+  try {
+    fs.symlinkSync(target, linkPath);
+    return true;
+  } catch (err) {
+    if (err?.code === 'EPERM' && process.platform === 'win32') return false;
+    throw err;
+  }
+}
+
+test('auditRigDirectory rejects pre-strip unsafe paths and symlink escapes', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-paths-hard-'));
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-paths-out-'));
   try {
@@ -1123,7 +1304,9 @@ test('auditRigDirectory rejects pre-strip unsafe paths and symlink escapes', () 
     const tinyBuf = PNG.sync.write(tiny);
     fs.writeFileSync(path.join(partsDir, 'safe.png'), tinyBuf);
     fs.writeFileSync(path.join(outside, 'secret.png'), tinyBuf);
-    fs.symlinkSync(path.join(outside, 'secret.png'), path.join(partsDir, 'escape.png'));
+    // Junctions need no privilege on Windows, so the escape check always runs through a directory link.
+    fs.symlinkSync(outside, path.join(partsDir, 'escape-dir'), DIR_SYMLINK_TYPE);
+    const fileLinkCreated = trySymlinkFile(path.join(outside, 'secret.png'), path.join(partsDir, 'escape.png'));
 
     const rig = {
       schema: 2,
@@ -1165,6 +1348,20 @@ test('auditRigDirectory rejects pre-strip unsafe paths and symlink escapes', () 
           visible: true,
           opacity: 1,
         },
+        {
+          id: 'bad_dir_link',
+          name: 'Bad Directory Link',
+          nameZh: 'Bad Directory Link',
+          group: 'head',
+          zIndex: 2,
+          pivot: [32, 32],
+          meshCols: 2,
+          meshRows: 2,
+          src: './parts/escape-dir/secret.png',
+          bounds: { x: 0, y: 0, w: 8, h: 8 },
+          visible: true,
+          opacity: 1,
+        },
       ],
     };
     fs.writeFileSync(path.join(dir, 'rig.json'), JSON.stringify(rig));
@@ -1173,7 +1370,14 @@ test('auditRigDirectory rejects pre-strip unsafe paths and symlink escapes', () 
     assert.equal(result.ok, false);
     const unsafeIds = result.errors.filter((e) => e.code === 'INVALID_PART_SRC').map((e) => e.partId);
     assert.ok(unsafeIds.includes('bad_query'), `expected bad_query INVALID_PART_SRC, got ${JSON.stringify(result.errors)}`);
-    assert.ok(unsafeIds.includes('bad_symlink'), `expected bad_symlink INVALID_PART_SRC, got ${JSON.stringify(result.errors)}`);
+    assert.ok(unsafeIds.includes('bad_dir_link'), `expected bad_dir_link INVALID_PART_SRC, got ${JSON.stringify(result.errors)}`);
+    await t.test(
+      'file symlink escape',
+      { skip: fileLinkCreated ? false : 'Creating file symlinks requires Developer Mode or administrator privileges on Windows' },
+      () => {
+        assert.ok(unsafeIds.includes('bad_symlink'), `expected bad_symlink INVALID_PART_SRC, got ${JSON.stringify(result.errors)}`);
+      }
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });

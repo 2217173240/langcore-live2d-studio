@@ -1169,7 +1169,6 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                       min={-PLACEMENT_RANGE.offset}
                       max={PLACEMENT_RANGE.offset}
                       step={0.05}
-                      defaultValue={0}
                       onChange={(x) => updateWornItem(item.key, { placement: { ...item.placement, x } })}
                     />
                     <StudioSlider
@@ -1178,7 +1177,6 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                       min={-PLACEMENT_RANGE.offset}
                       max={PLACEMENT_RANGE.offset}
                       step={0.05}
-                      defaultValue={0}
                       onChange={(y) => updateWornItem(item.key, { placement: { ...item.placement, y } })}
                     />
                     <StudioSlider
@@ -1187,7 +1185,6 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                       min={PLACEMENT_RANGE.minSize}
                       max={PLACEMENT_RANGE.maxSize}
                       step={0.05}
-                      defaultValue={DEFAULT_PLACEMENT[item.anchor].size}
                       onChange={(size) => updateWornItem(item.key, { placement: { ...item.placement, size } })}
                     />
                   </div>

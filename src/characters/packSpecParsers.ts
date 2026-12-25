@@ -2,9 +2,11 @@ import { refineRender } from 'banana-live2d-player';
 import { PARAM_DEFINITIONS, type ParamValues } from '../types/live2d.ts';
 import type {
   CharacterExpressionSpec,
+  CharacterPack,
   CharacterPropSpec,
   CharacterRenderConfig,
   CharacterTransformSpec,
+  DeclaredPackIdentity,
   EyeGazeConfig,
   PackLocale,
   PropAttachAnchor,
@@ -24,11 +26,11 @@ export const VALID_PROP_ANCHORS = new Set<PropAttachAnchor>([
 const OPTIONAL_LOCALES = ['zh-TW', 'ja', 'ko'] as const;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
-function isRecord(v: unknown): v is Record<string, unknown> {
+export function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-function asNonEmptyString(v: unknown, field: string): string {
+export function asNonEmptyString(v: unknown, field: string): string {
   if (typeof v !== 'string' || v.trim().length === 0) {
     throw new Error(`Invalid character pack field "${field}"`);
   }
@@ -414,6 +416,37 @@ export function sanitizePropSpec(raw: unknown): CharacterPropSpec | null {
   };
 }
 
+export function parseExtraOutfitAccessoryIds(
+  raw: unknown,
+  field: string
+): string[] {
+  if (!Array.isArray(raw)) {
+    throw new Error(`Invalid extraOutfitAccessoryIds in ${field}: expected string array`);
+  }
+  return raw.map((s, idx) => asNonEmptyString(s, `${field}[${idx}]`));
+}
+
+/**
+ * Lenient variant for remote packs: keeps at most `maxIds` unique, non-empty,
+ * control-char-free ids (deduplicated, first occurrence wins). Returns `undefined` when
+ * nothing survives, so remote packs never gain the field by accident.
+ */
+export function sanitizeExtraOutfitAccessoryIds(
+  raw: unknown,
+  maxIds = 32
+): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: string[] = [];
+  for (const item of raw) {
+    if (out.length >= maxIds) break;
+    const id = cleanCodePoints(item, 64);
+    if (id && !out.includes(id)) {
+      out.push(id);
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 export function parseTransformSpec(raw: unknown, field: string): CharacterTransformSpec {
   if (!isRecord(raw)) throw new Error(`Invalid transform spec "${field}"`);
   const rawTarget = raw.target !== undefined ? raw.target : raw.targetId;
@@ -461,9 +494,54 @@ export function sanitizeTransformSpec(
   };
 }
 
+/** Falls back to the current id and target for packs that did not come from a pack.json import. */
+export function declaredPackIdentity(pack: CharacterPack): DeclaredPackIdentity {
+  return (
+    pack.localSource?.declared ?? { id: pack.id, transformTarget: pack.transform?.target }
+  );
+}
+
+/**
+ * Keeps a transform pointing at its sibling when packs imported together are renamed to avoid id
+ * collisions. Matching uses the ids written in pack.json, so parsing and registration agree. Only
+ * another pack that is the batch's sole owner of the id counts: self, ambiguous, and outside
+ * targets keep their current value.
+ */
+export function retargetSiblingTransforms(
+  packs: readonly CharacterPack[],
+  declared: readonly DeclaredPackIdentity[] = packs.map(declaredPackIdentity)
+): CharacterPack[] {
+  const ownersById = new Map<string, number[]>();
+  declared.forEach(({ id }, index) => {
+    const key = id.toLowerCase();
+    ownersById.set(key, [...(ownersById.get(key) ?? []), index]);
+  });
+  return packs.map((pack, index) => {
+    const wanted = declared[index].transformTarget;
+    if (!pack.transform || wanted === undefined) return pack;
+    const owners = ownersById.get(wanted.toLowerCase()) ?? [];
+    if (owners.length !== 1 || owners[0] === index) return pack;
+    const sibling = declared[owners[0]];
+    // Ids are lowercased on import; any other spelling must match pack.json exactly.
+    if (wanted !== sibling.id && wanted !== sibling.id.toLowerCase()) return pack;
+    const target = packs[owners[0]].id;
+    if (target === pack.transform.target) return pack;
+    return { ...pack, transform: { ...pack.transform, target } };
+  });
+}
+
+const SAFE_EXPRESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
+
+export function isSafeExpressionId(id: string): boolean {
+  return SAFE_EXPRESSION_ID_RE.test(id) && !id.includes('..');
+}
+
 export function parseExpressionSpec(raw: unknown, field: string): CharacterExpressionSpec {
   if (!isRecord(raw)) throw new Error(`Invalid expression spec "${field}"`);
   const id = asNonEmptyString(raw.id, `${field}.id`);
+  if (!isSafeExpressionId(id)) {
+    throw new Error(`Invalid expression id "${id}" in ${field}`);
+  }
   const name = asNonEmptyString(raw.name, `${field}.name`);
   const nameZh = typeof raw.nameZh === 'string' && raw.nameZh.trim() ? raw.nameZh : name;
   const accent = typeof raw.accent === 'string' && raw.accent.trim() ? raw.accent.trim() : '#EC4899';
@@ -512,7 +590,7 @@ export function parseExpressionSpec(raw: unknown, field: string): CharacterExpre
 export function sanitizeExpressionSpec(raw: unknown): CharacterExpressionSpec | null {
   if (!isRecord(raw)) return null;
   const id = cleanCodePoints(raw.id, 48);
-  if (!id || !/^[A-Za-z0-9._-]+$/.test(id)) return null;
+  if (!id || !isSafeExpressionId(id)) return null;
   const name = cleanCodePoints(raw.name, 40) || id;
   const nameZh = cleanCodePoints(raw.nameZh, 40) || name;
   const accentRaw = cleanControlChars(raw.accent);

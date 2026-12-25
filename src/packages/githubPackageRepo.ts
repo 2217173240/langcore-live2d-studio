@@ -1,7 +1,9 @@
 import { parseCreator } from '../characters/creator.ts';
 import {
+  isRecord,
   parseRenderConfig,
   sanitizeExpressionList,
+  sanitizeExtraOutfitAccessoryIds,
   sanitizePropSpec,
   sanitizeTransformSpec,
 } from '../characters/packSpecParsers.ts';
@@ -31,17 +33,8 @@ import {
   type LoadedSandboxPlugin,
   type PluginPermission,
 } from './packageProtocol.ts';
-import { parseDeclarativePluginManifest, parseLocalizedField } from '../plugins/declarativePlugins.ts';
+import { cleanText, parseDeclarativePluginManifest, parseLocalizedField } from '../plugins/declarativePlugins.ts';
 import { itemFromFile, type SarItem } from '../sarCard/sarPresets.ts';
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-function cleanText(raw: unknown, maxLen: number): string {
-  if (typeof raw !== 'string') return '';
-  return raw.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, maxLen);
-}
 
 const FULL_COMMIT_SHA_RE = /^[0-9a-f]{40}$/i;
 const GIT_NULL_SHA = '0000000000000000000000000000000000000000';
@@ -304,6 +297,8 @@ export function parseRemoteCharacterPack(
     }
   }
 
+  const extraOutfitAccessoryIds = sanitizeExtraOutfitAccessoryIds(raw.extraOutfitAccessoryIds);
+
   const siblingSet = opts.siblingCharacterIds
     ? opts.siblingCharacterIds instanceof Set
       ? opts.siblingCharacterIds
@@ -342,6 +337,7 @@ export function parseRemoteCharacterPack(
     avatar: { candidates, badgeStyle },
     render,
     props,
+    ...(extraOutfitAccessoryIds ? { extraOutfitAccessoryIds } : {}),
     ...(transform ? { transform } : {}),
     ...(expressions ? { expressions } : {}),
     license,
@@ -568,8 +564,9 @@ export async function fetchGitHubPackage(
       for (const entry of obj.characters) {
         throwIfAborted(signal);
         if (characters.length >= PACKAGE_LIMITS.maxCharactersPerRepo) break;
-        const packPath = isRecord(entry) ? entry.pack : typeof entry === 'string' ? entry : null;
-        if (!isSafeRepoRelativePath(packPath, ['.json'])) continue;
+        const rawPackPath = isRecord(entry) ? entry.pack : entry;
+        if (!isSafeRepoRelativePath(rawPackPath, ['.json'])) continue;
+        const packPath = rawPackPath.trim().replace(/^\.\//, '');
         const packRes = await fetchJsonWithFallback(
           preferredBases.map((b) => `${b}/${packPath}`),
           fetchImpl,

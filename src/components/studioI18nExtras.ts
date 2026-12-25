@@ -2,7 +2,6 @@ import type { Live2DPartMeta } from '../types/live2d';
 import type { Locale } from '../i18n/translations';
 
 export interface StudioExtrasDict {
-  advancedTuning: string;
   collapseInspector: string;
   expandInspector: string;
   inspectorTitle: string;
@@ -13,25 +12,14 @@ export interface StudioExtrasDict {
   resetPhysics: string;
   toastLayersReset: string;
   toastPhysicsReset: string;
-  undoShortcut: string;
   retry: string;
-  switchBackPrevious: string;
-  webglUnavailableTitle: string;
-  webglUnavailableDesc: string;
-  webglUnavailableTip: string;
-  cameraDeniedTitle: string;
-  cameraDeniedSteps: string;
-  retryCamera: string;
-  fallbackToDemo: string;
   shortcutsTitle: string;
   shortcutsSubtitle: string;
   shortcutPressHint: string;
   shortcutItems: Array<{ keys: string[]; label: string }>;
   partGroupLabels: Record<Live2DPartMeta['group'], string>;
-  dismissHint: string;
   expandAll: string;
   collapseAll: string;
-  hotSwapLoading: string;
   toggleGroupVisibility: string;
   toastGroupHidden: string;
   toastGroupShown: string;
@@ -55,7 +43,6 @@ export interface StudioExtrasDict {
 
 const EXTRAS: Record<Locale, StudioExtrasDict> = {
   'zh-CN': {
-    advancedTuning: '高级微调',
     collapseInspector: '收起检查器 (I)',
     expandInspector: '展开检查器 (I)',
     inspectorTitle: '检查器',
@@ -66,16 +53,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     resetPhysics: '重置物理',
     toastLayersReset: '已恢复默认图层',
     toastPhysicsReset: '物理参数已重置',
-    undoShortcut: '撤销 (⌘Z)',
     retry: '重试加载',
-    switchBackPrevious: '切回上一角色',
-    webglUnavailableTitle: 'WebGL2 渲染不可用',
-    webglUnavailableDesc: '当前浏览器或显卡环境未启用 WebGL2，无法初始化 Live2D 实时变形渲染器。',
-    webglUnavailableTip: '请在浏览器设置中开启「硬件加速」，或更换最新版 Chrome / Edge / Safari 浏览器。',
-    cameraDeniedTitle: '需要摄像头权限',
-    cameraDeniedSteps: '请点击浏览器地址栏左侧的锁形/摄像头图标，将摄像头权限设为「允许」后点击重试，或先体验「演示」模式。',
-    retryCamera: '重试授权',
-    fallbackToDemo: '切换演示模式',
     shortcutsTitle: '键盘快捷键',
     shortcutsSubtitle: '键盘优先操作 · 非输入框焦点时单键直接触发',
     shortcutPressHint: '按 ? 随时打开或关闭此帮助',
@@ -103,10 +81,8 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
       accessory: '配饰',
       body: '身体',
     },
-    dismissHint: '隐藏提示',
     expandAll: '全部展开',
     collapseAll: '全部折叠',
-    hotSwapLoading: '正在加载角色…',
     toggleGroupVisibility: '切换整组显示/隐藏',
     toastGroupHidden: '已隐藏分组',
     toastGroupShown: '已显示分组',
@@ -128,7 +104,6 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     toastEyesOnlyOff: '已恢复头身 + 眼神联动跟随',
   },
   'zh-TW': {
-    advancedTuning: '進階微調',
     collapseInspector: '收起檢查器 (I)',
     expandInspector: '展開檢查器 (I)',
     inspectorTitle: '檢查器',
@@ -139,16 +114,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     resetPhysics: '重設物理',
     toastLayersReset: '已恢復預設圖層',
     toastPhysicsReset: '物理參數已重設',
-    undoShortcut: '復原 (⌘Z)',
     retry: '重試載入',
-    switchBackPrevious: '切回上一個角色',
-    webglUnavailableTitle: 'WebGL2 渲染無法使用',
-    webglUnavailableDesc: '目前瀏覽器或顯示卡環境未啟用 WebGL2，無法初始化 Live2D 即時變形渲染器。',
-    webglUnavailableTip: '請在瀏覽器設定中開啟「硬體加速」，或使用最新版 Chrome / Edge / Safari。',
-    cameraDeniedTitle: '需要攝影機權限',
-    cameraDeniedSteps: '請點擊瀏覽器網址列左側的權限圖示，將攝影機設為「允許」後重試，或先切換至「展示」模式。',
-    retryCamera: '重試授權',
-    fallbackToDemo: '切換展示模式',
     shortcutsTitle: '鍵盤快捷鍵',
     shortcutsSubtitle: '鍵盤優先操作 · 非輸入框焦點時單鍵直接觸發',
     shortcutPressHint: '按 ? 隨時開啟或關閉此說明',
@@ -176,10 +142,8 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
       accessory: '配飾',
       body: '身體',
     },
-    dismissHint: '隱藏提示',
     expandAll: '全部展開',
     collapseAll: '全部摺疊',
-    hotSwapLoading: '正在載入角色…',
     toggleGroupVisibility: '切換整組顯示/隱藏',
     toastGroupHidden: '已隱藏分組',
     toastGroupShown: '已顯示分組',
@@ -201,7 +165,6 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     toastEyesOnlyOff: '已恢復頭身 + 眼神聯動跟隨',
   },
   en: {
-    advancedTuning: 'Advanced Tuning',
     collapseInspector: 'Collapse Inspector (I)',
     expandInspector: 'Expand Inspector (I)',
     inspectorTitle: 'Inspector',
@@ -212,16 +175,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     resetPhysics: 'Reset Physics',
     toastLayersReset: 'Default layers restored',
     toastPhysicsReset: 'Physics reset to defaults',
-    undoShortcut: 'Undo (⌘Z)',
     retry: 'Retry',
-    switchBackPrevious: 'Switch back',
-    webglUnavailableTitle: 'WebGL2 Unavailable',
-    webglUnavailableDesc: 'Your browser or GPU context does not support WebGL2 required for Live2D mesh deformation.',
-    webglUnavailableTip: 'Enable Hardware Acceleration in browser settings or use an up-to-date Chrome, Edge, or Safari.',
-    cameraDeniedTitle: 'Camera Permission Needed',
-    cameraDeniedSteps: 'Click the camera/lock icon in the address bar to allow camera access, then retry — or try Demo mode.',
-    retryCamera: 'Retry Access',
-    fallbackToDemo: 'Try Demo Mode',
     shortcutsTitle: 'Keyboard Shortcuts',
     shortcutsSubtitle: 'Keyboard-first workflow · Single keys work outside text inputs',
     shortcutPressHint: 'Press ? anytime to toggle this guide',
@@ -249,10 +203,8 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
       accessory: 'Accessory',
       body: 'Body',
     },
-    dismissHint: 'Dismiss hint',
     expandAll: 'Expand all',
     collapseAll: 'Collapse all',
-    hotSwapLoading: 'Loading character…',
     toggleGroupVisibility: 'Toggle group visibility',
     toastGroupHidden: 'Hidden group',
     toastGroupShown: 'Shown group',
@@ -274,7 +226,6 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     toastEyesOnlyOff: 'Full head, body & eye cursor follow',
   },
   ja: {
-    advancedTuning: '詳細調整',
     collapseInspector: 'インスペクタを閉じる (I)',
     expandInspector: 'インスペクタを開く (I)',
     inspectorTitle: 'インスペクタ',
@@ -285,16 +236,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     resetPhysics: '物理をリセット',
     toastLayersReset: 'デフォルトレイヤーに戻しました',
     toastPhysicsReset: '物理パラメータをリセットしました',
-    undoShortcut: '元に戻す (⌘Z)',
     retry: '再試行',
-    switchBackPrevious: '前のキャラに戻す',
-    webglUnavailableTitle: 'WebGL2 が利用できません',
-    webglUnavailableDesc: '現在のブラウザまたは GPU 環境で WebGL2 が無効なため、Live2D レンダラーを起動できません。',
-    webglUnavailableTip: 'ブラウザのハードウェアアクセラレーションを有効にするか、最新の Chrome / Edge / Safari をご利用ください。',
-    cameraDeniedTitle: 'カメラ権限が必要です',
-    cameraDeniedSteps: 'アドレスバー左側のアイコンからカメラを許可して再試行するか、デモモードをお試しください。',
-    retryCamera: '再試行',
-    fallbackToDemo: 'デモモードへ',
     shortcutsTitle: 'キーボードショートカット',
     shortcutsSubtitle: '入力欄以外のフォーカス時に単キーが有効です',
     shortcutPressHint: '? キーでいつでも開閉できます',
@@ -322,10 +264,8 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
       accessory: '装飾',
       body: '体',
     },
-    dismissHint: 'ヒントを閉じる',
     expandAll: 'すべて展開',
     collapseAll: 'すべて折りたたむ',
-    hotSwapLoading: 'キャラクター読込中…',
     toggleGroupVisibility: 'グループ表示を切替',
     toastGroupHidden: 'グループを非表示にしました',
     toastGroupShown: 'グループを表示しました',
@@ -347,7 +287,6 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     toastEyesOnlyOff: '頭・体＋視線の連動追従に戻しました',
   },
   ko: {
-    advancedTuning: '고급 미세 조정',
     collapseInspector: '인스펙터 접기 (I)',
     expandInspector: '인스펙터 펼치기 (I)',
     inspectorTitle: '인스펙터',
@@ -358,16 +297,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     resetPhysics: '물리 초기화',
     toastLayersReset: '기본 레이어로 복원됨',
     toastPhysicsReset: '물리 설정 초기화됨',
-    undoShortcut: '실행 취소 (⌘Z)',
     retry: '다시 시도',
-    switchBackPrevious: '이전 캐릭터로 돌아가기',
-    webglUnavailableTitle: 'WebGL2 사용 불가',
-    webglUnavailableDesc: '현재 브라우저 또는 GPU 환경에서 WebGL2를 사용할 수 없어 Live2D 렌더러를 시작할 수 없습니다.',
-    webglUnavailableTip: '브라우저 설정에서 하드웨어 가속을 켜거나 최신 Chrome / Edge / Safari를 사용해 주세요.',
-    cameraDeniedTitle: '카메라 권한 필요',
-    cameraDeniedSteps: '주소창 왼쪽 아이콘에서 카메라 권한을 허용한 뒤 다시 시도하거나 데모 모드를 이용해 보세요.',
-    retryCamera: '권한 재시도',
-    fallbackToDemo: '데모 모드 전환',
     shortcutsTitle: '키보드 단축키',
     shortcutsSubtitle: '입력창 외부에서 단일 키 단축키가 즉시 동작합니다',
     shortcutPressHint: '? 키로 언제든 열거나 닫을 수 있습니다',
@@ -395,10 +325,8 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
       accessory: '소품',
       body: '바디',
     },
-    dismissHint: '힌트 닫기',
     expandAll: '모두 펼치기',
     collapseAll: '모두 접기',
-    hotSwapLoading: '캐릭터 불러오는 중…',
     toggleGroupVisibility: '그룹 표시/숨김 전환',
     toastGroupHidden: '그룹 숨김',
     toastGroupShown: '그룹 표시',
