@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import {
   assertExactRgbaMatch,
+  filterDeploymentPacks,
   optimizeDist,
   parseCliArgs,
   parsePam,
@@ -17,6 +18,7 @@ import {
 } from '../scripts/deploy/optimize-dist.mjs';
 import { assertValidCloudflareHeaders } from '../scripts/deploy/cfHeaders.mjs';
 import { resolvePartDownloadHref } from '../src/utils/optimizedPartSrc.ts';
+import { packVisibility } from '../src/characters/packVisibility.ts';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OPTIMIZE_SCRIPT = path.join(REPO_ROOT, 'scripts', 'deploy', 'optimize-dist.mjs');
@@ -128,6 +130,84 @@ function writeFileEnsureDir(filePath, content) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, content);
 }
+
+function deploymentFixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-visibility-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = rel => path.join(root, 'dist', rel);
+  const png = fs.readFileSync(path.join(REPO_ROOT, 'public/model/avatar.png'));
+  function pack(id, { disabled = false, avatar = 'avatar.png', part = `./characters/${id}/face.png` } = {}) {
+    const base = `characters/${id}`;
+    writeFileEnsureDir(path.join(root, 'src', base, 'pack.json'), JSON.stringify({
+      id, disabled, schema: 1, assetBase: `./${base}`, avatar: { candidates: [avatar] },
+    }));
+    writeFileEnsureDir(file(`${base}/rig.json`), JSON.stringify({ parts: [{ src: part }] }));
+    writeFileEnsureDir(file(`${base}/avatar.png`), png);
+    writeFileEnsureDir(file(`${base}/face.png`), png);
+  }
+  return { root, file, pack };
+}
+
+test('deployment follows the resolved Studio flag and removes only exact hidden pack trees', t => {
+  for (const flag of [undefined, 'false', '0', false, '1', 'true', true, 'unknown']) {
+    const { root, file, pack } = deploymentFixture(t);
+    pack('dafeiyu');
+    pack('dafeiyu-q');
+    pack('murasame', { disabled: true });
+    const derived = 'assets/opt/characters/dafeiyu/face.1234abcd.webp';
+    writeFileEnsureDir(file(derived), 'previous build');
+    for (const rel of ['characters/CREDITS.md', 'characters/unknown/avatar.png', '_headers', 'downloads/README.txt']) {
+      writeFileEnsureDir(file(rel), rel);
+    }
+    const visible = [true, 'true', '1'].includes(flag);
+    assert.equal(packVisibility({ id: 'dafeiyu' }, flag) === true, visible);
+    assert.equal(packVisibility({ id: 'dafeiyu', disabled: true }, flag), false);
+    filterDeploymentPacks(root, flag);
+    assert.equal(fs.existsSync(file('characters/dafeiyu')), visible || flag === 'unknown');
+    assert.equal(fs.existsSync(file(derived)), visible || flag === 'unknown');
+    assert.equal(fs.existsSync(file('characters/murasame')), false);
+    assert.ok(fs.existsSync(file('characters/dafeiyu-q/rig.json')));
+    for (const rel of ['characters/CREDITS.md', 'characters/unknown/avatar.png', '_headers', 'downloads/README.txt']) {
+      assert.equal(fs.readFileSync(file(rel), 'utf8'), rel);
+    }
+  }
+});
+
+test('visible avatars and transitive part references keep shared deployment assets', t => {
+  const { root, file, pack } = deploymentFixture(t);
+  pack('visible', { avatar: './characters/dafeiyu/avatar.png' });
+  pack('dafeiyu', { part: '/characters/shared/face.png' });
+  pack('shared', { disabled: true });
+  const before = snapshotDist(file(''));
+  filterDeploymentPacks(root, 'false');
+  assert.deepEqual(snapshotDist(file('')), before);
+});
+
+test('missing visible rigs, avatars, textures and original downloads fail the deployment build', t => {
+  for (const name of ['rig.json', 'avatar.png', 'face.png', 'download.png']) {
+    const { root, file, pack } = deploymentFixture(t);
+    if (name === 'download.png') {
+      const src = './assets/opt/characters/visible/download.1234abcd.webp';
+      pack('visible', { part: src });
+      writeFileEnsureDir(file(src), 'optimized texture');
+    } else {
+      pack('visible');
+      fs.unlinkSync(file(`characters/visible/${name}`));
+    }
+    assert.throws(() => filterDeploymentPacks(root, 'true'), /Missing or empty deployment asset/);
+  }
+});
+
+test('a linked output directory cannot remove source assets', t => {
+  const { root, file, pack } = deploymentFixture(t);
+  pack('archive', { disabled: true });
+  const source = path.join(root, 'public/characters');
+  fs.mkdirSync(path.dirname(source));
+  fs.renameSync(file('characters'), source);
+  fs.symlinkSync(source, file('characters'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(() => filterDeploymentPacks(root, 'false'), /unsafe deployment directory/);
+  assert.ok(fs.existsSync(path.join(source, 'archive/rig.json')));
+});
 
 function hasRealLibwebp() {
   try {

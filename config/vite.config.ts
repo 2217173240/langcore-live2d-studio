@@ -1,9 +1,11 @@
 import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { sourceArchive } from './sourceArchive';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin, type ResolvedConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { syncMediapipeWasm } from '../scripts/mediapipeWasmSync.mjs';
+import { filterDeploymentPacks } from '../scripts/deploy/optimize-dist.mjs';
 import { vtsIphoneBridgePlugin } from '../scripts/vtsIphoneBridgePlugin.mjs';
 import { petBridgePlugin } from '../server/petBridgePlugin';
 import { presenceDevPlugin } from '../server/presenceDevPlugin';
@@ -11,6 +13,22 @@ import { agentDriverPlugin } from '../server/agentDriverPlugin';
 import { obsBridgePlugin } from '../server/obsBridgePlugin';
 
 syncMediapipeWasm();
+
+function deploymentPacks(): Plugin {
+  let config: ResolvedConfig;
+  return {
+    name: 'filter-deployment-packs',
+    apply: 'build',
+    configResolved(resolved) {
+      config = resolved;
+    },
+    writeBundle({ dir }) {
+      const { root, publicDir, build, env } = config;
+      if (!build.copyPublicDir || !publicDir || resolve(publicDir) !== resolve(root, 'public')) return;
+      if (dir && resolve(dir) === resolve(root, 'dist')) filterDeploymentPacks(root, env.VITE_SHOW_DAFEIYU);
+    },
+  };
+}
 
 export default defineConfig({
   base: './',
@@ -22,6 +40,7 @@ export default defineConfig({
   },
   plugins: [
     sourceArchive(),
+    deploymentPacks(),
     react(),
     tailwindcss(),
     vtsIphoneBridgePlugin(),

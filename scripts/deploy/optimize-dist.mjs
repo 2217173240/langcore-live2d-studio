@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -7,6 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { PNG } from 'pngjs';
+import { packVisibility, resolvePackAvatar } from '../../src/characters/packVisibility.ts';
+import { resolvePartDownloadHref } from '../../src/utils/optimizedPartSrc.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -302,6 +303,79 @@ export function discoverRigFiles(distDir) {
   }
 
   return rigs;
+}
+
+/** Run after Vite copies public/, while the build's resolved environment is still available. */
+export function filterDeploymentPacks(root, showDafeiyu) {
+  const dist = path.resolve(root, 'dist');
+  const packDir = path.resolve(root, 'src/characters');
+  if (!fs.existsSync(packDir) || !fs.lstatSync(dist).isDirectory()) return;
+  const hidden = new Map();
+  const retained = [];
+  for (const entry of fs.readdirSync(packDir, { withFileTypes: true })) {
+    const file = path.join(packDir, entry.name, 'pack.json');
+    if (!entry.isDirectory() || !fs.existsSync(file)) continue;
+    const pack = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (pack.schema !== 1 || !pack.assetBase || !Array.isArray(pack.avatar?.candidates)) return;
+    const base = pack.assetBase.replace(/\/+$/, '');
+    const assets = {
+      rig: `${base}/${pack.rig || 'rig.json'}`,
+      avatars: pack.avatar.candidates.map(candidate => resolvePackAvatar(base, candidate)),
+    };
+    // Only an exact directory owned by the matching pack is eligible for removal.
+    if (entry.name === pack.id && base === `./characters/${entry.name}` && packVisibility(pack, showDafeiyu) === false) {
+      hidden.set(entry.name, assets);
+    } else {
+      retained.push(assets);
+    }
+  }
+
+  // Keep unregistered rigs and follow shared references before removing any directory.
+  for (const { packId, relPath } of discoverRigFiles(dist)) {
+    if (!hidden.has(packId)) retained.push({ rig: relPath, avatars: [] });
+  }
+  const realDist = fs.realpathSync(dist);
+  function requireAsset(src) {
+    const local = decodeURIComponent(src.split(/[?#]/, 1)[0]).replace(/^\//, '');
+    const { absPath, relPath } = resolveInsideDist(dist, local);
+    const stat = fs.statSync(absPath, { throwIfNoEntry: false });
+    if (!stat?.isFile() || !stat.size) throw new Error(`Missing or empty deployment asset: ${src}`);
+    const actual = path.relative(realDist, fs.realpathSync(absPath)).split(path.sep).join('/');
+    for (const ref of [relPath, actual]) {
+      const id = /^(?:assets\/opt\/)?characters\/([^/]+)\//.exec(ref)?.[1];
+      if (hidden.has(id)) {
+        retained.push(hidden.get(id));
+        hidden.delete(id);
+      }
+    }
+    return absPath;
+  }
+  const checkedRigs = new Set();
+  for (const { rig, avatars } of retained) {
+    for (const avatar of avatars) requireAsset(avatar);
+    const file = requireAsset(rig);
+    if (checkedRigs.has(file)) continue;
+    checkedRigs.add(file);
+    const { parts } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!Array.isArray(parts) || !parts.length) throw new Error(`No parts in deployed rig: ${rig}`);
+    for (const { src } of parts) {
+      if (typeof src !== 'string' || !src.trim()) throw new Error(`Missing part source in deployed rig: ${rig}`);
+      if (!isLocalAssetSrc(src)) continue;
+      requireAsset(src);
+      const original = resolvePartDownloadHref(src);
+      if (original !== src) requireAsset(original);
+    }
+  }
+  for (const id of hidden.keys()) {
+    for (const prefix of ['characters', 'assets/opt/characters']) {
+      const target = path.join(dist, prefix, id);
+      if (!fs.existsSync(target)) continue;
+      if (!fs.lstatSync(target).isDirectory() || fs.realpathSync(target) !== path.join(realDist, prefix, id)) {
+        throw new Error(`Refusing to remove unsafe deployment directory: ${target}`);
+      }
+      fs.rmSync(target, { recursive: true });
+    }
+  }
 }
 
 function sha256Buffer(buf) {
