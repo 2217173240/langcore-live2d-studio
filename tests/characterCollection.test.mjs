@@ -51,8 +51,13 @@ for (const entry of readdirSync(packs, { withFileTypes: true })) {
       assert.equal(part.src, `${pack.assetBase}/parts/${part.id}.png`);
       const png = PNG.sync.read(readFileSync(new URL(`parts/${part.id}.png`, root)));
       assert.equal(png.colorType, 6, part.id);
-      assert.equal(png.width, part.bounds.w, part.id);
-      assert.equal(png.height, part.bounds.h, part.id);
+      assert.ok(png.width >= part.bounds.w && png.height >= part.bounds.h, part.id);
+      assert.ok(png.width <= 2048 && png.height <= 2048, `${part.id} exceeds 2048px`);
+      // Allow integer-rounded uniform supersampling while catching distorted aspect ratios.
+      const sx = png.width / part.bounds.w;
+      const sy = png.height / part.bounds.h;
+      const aspectTol = Math.max(1 / part.bounds.w, 1 / part.bounds.h) + 0.02;
+      assert.ok(Math.abs(sx - sy) / Math.max(sx, sy) <= aspectTol, `${part.id} aspect mismatch (${png.width}x${png.height} vs ${part.bounds.w}x${part.bounds.h})`);
       let clear = false;
       let visible = false;
       for (let i = 3; i < png.data.length && !(clear && visible); i += 4) {
@@ -64,9 +69,11 @@ for (const entry of readdirSync(packs, { withFileTypes: true })) {
     }
     const alpha = (name, [x, y]) => {
       const { bounds, png } = layers.get(name);
-      const u = Math.round(x - bounds.x);
-      const v = Math.round(y - bounds.y);
-      assert.ok(u >= 0 && u < png.width && v >= 0 && v < png.height, name);
+      const lx = x - bounds.x;
+      const ly = y - bounds.y;
+      assert.ok(lx >= 0 && lx < bounds.w && ly >= 0 && ly < bounds.h, name);
+      const u = Math.min(png.width - 1, Math.max(0, Math.floor((lx / bounds.w) * png.width)));
+      const v = Math.min(png.height - 1, Math.max(0, Math.floor((ly / bounds.h) * png.height)));
       return png.data[(v * png.width + u) * 4 + 3];
     };
     assert.ok(capabilities.bust && bust?.explicit, 'Expected authored torso physics');
@@ -86,6 +93,9 @@ for (const entry of readdirSync(packs, { withFileTypes: true })) {
       if (p.clipBy) assert.ok(layers.has(p.clipBy), p.id);
       if (p.grip) {
         for (const name of [p.id, p.grip.part]) assert.ok(alpha(name, p.grip.at) > 0, name);
+        if (p.grip.at2) {
+          for (const name of [p.id, p.grip.part2 ?? p.grip.part]) assert.ok(alpha(name, p.grip.at2) > 0, name);
+        }
       }
     }
     // Rear hair and face parallax differently when the head turns, so hair colour must be continuous behind the face with no face-shaped transparent hole.
@@ -95,7 +105,10 @@ for (const entry of readdirSync(packs, { withFileTypes: true })) {
     for (let y = 0; y < face.png.height; y++) {
       for (let x = 0; x < face.png.width; x++) {
         if (face.png.data[(y * face.png.width + x) * 4 + 3] <= 128) continue;
-        const point = [face.bounds.x + x, face.bounds.y + y];
+        const point = [
+          face.bounds.x + ((x + 0.5) / face.png.width) * face.bounds.w,
+          face.bounds.y + ((y + 0.5) / face.png.height) * face.bounds.h,
+        ];
         assert.ok(alpha('back_hair', point) >= 128, `Transparent gap behind face at ${point}`);
       }
     }
@@ -125,14 +138,16 @@ test('AI Girls torso motion keeps the hoodie print single and clears the foregro
 
   const { bust, parts } = read(new URL('ai-deepseek/rig.json', assets));
   const sleeve = parts.find(p => p.id === 'arm_L');
-  const { x, y } = sleeve.bounds;
+  const { x, y, w, h } = sleeve.bounds;
   const png = PNG.sync.read(readFileSync(new URL('ai-deepseek/parts/arm_L.png', assets)));
   const [cx, cy] = bust.left;
   const [rx, ry] = bust.radius;
   for (let v = 0; v < png.height; v++) {
     for (let u = 0; u < png.width; u++) {
       if (!png.data[4 * (v * png.width + u) + 3]) continue;
-      assert.ok(((x + u - cx) / rx) ** 2 + ((y + v - cy) / ry) ** 2 >= 1, 'Sleeve crosses the moving panel');
+      const lx = x + ((u + 0.5) / png.width) * w;
+      const ly = y + ((v + 0.5) / png.height) * h;
+      assert.ok(((lx - cx) / rx) ** 2 + ((ly - cy) / ry) ** 2 >= 1, 'Sleeve crosses the moving panel');
     }
   }
 });
