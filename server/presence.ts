@@ -55,8 +55,16 @@ export class PresenceRoom {
     }
     let id = '';
     if (request.method === 'POST') {
-      const raw = await request.text().catch(() => '');
-      if (raw.length <= MAX_BODY_BYTES) {
+      let raw: string | null;
+      try {
+        raw = await readBoundedUtf8Body(request, MAX_BODY_BYTES);
+      } catch {
+        raw = '';
+      }
+      if (raw === null) {
+        return Response.json({ error: 'Payload too large' }, { status: 413, headers: JSON_HEADERS });
+      }
+      if (raw) {
         try {
           const body = JSON.parse(raw) as { id?: unknown } | null;
           if (body && typeof body.id === 'string') id = body.id;
@@ -89,26 +97,31 @@ const TEXT_ERROR_HEADERS = {
   'x-content-type-options': 'nosniff',
 };
 
-function cancelBodySafely(response: Response): void {
+type BoundedBodyMessage = Pick<Response, 'headers' | 'body' | 'arrayBuffer'>;
+
+function cancelBodySafely(message: BoundedBodyMessage): void {
   try {
-    void response.body?.cancel().catch(() => {});
+    void message.body?.cancel().catch(() => {});
   } catch {
     // Ignore body cancellation failures on already-closed streams
   }
 }
 
-async function readBoundedUtf8Body(response: Response, maxBytes: number): Promise<string | null> {
-  const rawLength = response.headers.get('content-length');
+async function readBoundedUtf8Body(
+  message: BoundedBodyMessage,
+  maxBytes: number
+): Promise<string | null> {
+  const rawLength = message.headers.get('content-length');
   if (rawLength !== null && rawLength.trim() !== '') {
     const contentLength = Number(rawLength);
     if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-      cancelBodySafely(response);
+      cancelBodySafely(message);
       return null;
     }
   }
 
-  if (response.body && typeof response.body.getReader === 'function') {
-    const reader = response.body.getReader();
+  if (message.body && typeof message.body.getReader === 'function') {
+    const reader = message.body.getReader();
     const chunks: Uint8Array[] = [];
     let totalBytes = 0;
     try {
@@ -135,7 +148,7 @@ async function readBoundedUtf8Body(response: Response, maxBytes: number): Promis
     return new TextDecoder('utf-8').decode(merged);
   }
 
-  const buffer = await response.arrayBuffer();
+  const buffer = await message.arrayBuffer();
   if (buffer.byteLength > maxBytes) return null;
   return new TextDecoder('utf-8').decode(buffer);
 }
