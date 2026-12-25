@@ -44,8 +44,9 @@
 
 **[語核ちゃんのソース ZIP](https://langcore-live2d-studio.togetherconsider.workers.dev/?download=source)**　·　[中国本土向けダウンロード](https://live2d.misakamikoto.tech/?download=source)　·　[素材の利用条件](https://langcore-live2d-studio.togetherconsider.workers.dev/downloads/README.txt)
 
+<a name="langcore-キャラクター設定画"></a>
 <p align="center">
-<a href="./langcore-design.jpg"><img src="./previews/langcore-design.webp" width="40.11%" alt="LangCore"></a>
+<a href="./langcore-design.jpg"><img src="./previews/langcore-design.webp" width="40.11%" alt="語核ちゃんのキャラクター設定画"></a>
 <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="語核科技公式 WeChat インタビュー" width="37.48%" /></a>
 <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./previews/qq-group.webp" alt="QQ · 1137322972" width="19.40%" /></a>
 </p>
@@ -62,13 +63,13 @@
 
 ## 実機プレビュー · PC とモバイル
 
-左上の顔アイコンでキャラを選び、ウィンクを試したら **W** でメッシュを表示。スマホでは下部の「表情」をタップします。
+PC では左上の顔アイコンでキャラクターを選び、まばたきを試してから **W** でメッシュを表示してみてください。スマホでは画面下の「表情」をタップすると、口の形を切り替えながら変化を確認できます。
 
 原寸画像 · [PC 版 Studio](./studio-desktop.png)　/　[モバイル版 Studio](./studio-mobile.png)　/　[スタジオ全体](./preview.png)
 
 ### 顔の向きによる変化
 
-左が旧版、右が新版です。同じ動きで、奥の目の幅や鼻先とあごの位置を比べてみてください。 [@BEIzzI-awa · #253](https://github.com/Misakago/langcore-live2d-studio/pull/253)
+左が旧版、右が新版です。同じ動きで、奥の目の幅や鼻先とあごの位置を比べてみてください。 [@BEIzzI-awa · `#253`](https://github.com/Misakago/langcore-live2d-studio/pull/253)
 
 <p align="center">
   <a href="./yuhe-head-comparison.webp"><img src="./yuhe-head-comparison.webp" alt="顔の向きによる変化" width="100%" /></a>
@@ -85,6 +86,14 @@
 デスクトップペット · Windows の透明な枠なしウィンドウ。クリック透過と縦横比を維持したサイズ変更に対応 · カーソル追従 · ポインター入力のシミュレーション
 
 </details>
+
+## コミュニティ作品「IRIS · Silk」
+
+https://github.com/user-attachments/assets/7b9a1ef7-35cb-4ea9-81a6-19f6e0a2acc9
+
+56 秒 · 映像制作 [Young-skyyy](https://github.com/Young-skyyy) · 音楽 [しゃろう（Sharou）「しゅわしゅわハニーレモン350ml」](https://opentracks.com/bgm/detail/14621) · [クレジットと使用素材の詳細](https://github.com/Misakago/langcore-live2d-studio/issues/267#issuecomment-7687360149)
+
+語核ちゃんが登場する映像です。カメラワーク、視線を動かすタイミング、濃紺の型押し風のカード裏面、点群の演出は、この作品のために調整したもので、Studio の初期設定とは異なります。顔のトラッキングには収録済みのモーションデータを使っています。楽曲は一部を抜粋してつなぎ、フェードインとフェードアウトを加えたうえで、音程を保ったまま 1.0368 倍速で再生しています。[楽曲の利用条件](https://opentracks.com/help/articles/license/)
 
 <a name="characters"></a>
 
@@ -112,54 +121,71 @@
 
 </details>
 
-### LangCore キャラクター設定画
+## AI娘コレクション
 
+Studio 上部の顔アイコンをクリックし、「AI娘コレクション」に切り替えると、17 種類のキャラクターから選べます。「表情」でまばたきや星の目の驚き顔、さまざまな口の形を試してみてください。URL の末尾に `?char=ai-deepseek` のようなパラメータを付けると、指定したキャラクターを直接開けます。
+
+<p align="center">
+  <img src="./previews/ai-claude.webp" alt="Claude 娘" width="15%" />
+  <img src="./previews/ai-deepseek.webp" alt="DeepSeek 娘" width="15%" />
+  <img src="./previews/ai-gemini.webp" alt="Gemini 娘" width="15%" />
+  <img src="./previews/ai-gpt.webp" alt="GPT 娘" width="15%" />
+  <img src="./previews/ai-mimo.webp" alt="MiMo 娘" width="15%" />
+  <img src="./previews/ai-llama-cozy.webp" alt="Llama 娘（ポケットに手を入れた姿）" width="15%" />
+</p>
+
+コミュニティの作者が描いた擬人化イラストを使用しています。各作品には原作者の定めた利用条件が適用されます。[クレジットとパック別のライセンス](../public/characters/CREDITS.md#ai-娘合集--ai-girls-collection)をご確認ください。リポジトリには [17 枚の原画と、全レイヤーをオフラインで復元する手順](../artwork/ai-girls/README.md)も収録しています。
+
+<a name="quick-start"></a>
 
 <a name="start-here"></a>
 
 ## クイックスタート
 
-キャラの切り替えと作者のリンクは左上のアイコンから開けます。**コマンド** または `⌘K` / `Ctrl+K` でツールを分類別に表示します。「すべて」または「編集」でパラメータ名や ID を入力して Enter を押すと、該当のスライダーに移動します。
+1. **キャラクターを選ぶ。** 左上の顔アイコンで切り替えます。各カードの下には作者名が表示されます。スマホでは下部のバーから表情、トラッキング、読み上げ、パラメータ、レイヤー、物理の各パネルを開けます。同じ項目をもう一度タップすると閉じます。
+2. **画面を調整する。** PC ではドラッグで移動し、ホイールで拡大・縮小します。スマホでは 2 本の指で移動や拡大・縮小ができ、「手動」では 1 本の指でもドラッグできます。ステージをダブルクリックするか `0` を押すと中央に戻ります。`R` でパラメータをリセットし、`Ctrl/⌘ + Z` で操作を取り消せます。上部の「コマンド」または `⌘K` / `Ctrl+K` でツールを分類別に表示し、「すべて」か「編集」でパラメータ名や ID を入力して Enter を押すと、該当のスライダーに移動します。
+3. **顔のトラッキングや読み上げを試す。** カメラやマイクを初めて使うときは、ブラウザの案内に従って使用を許可します。プライバシーモードで隠れるのはプレビューだけです。映像や音声の取得を停止するには、カメラやマイクをオフにしてください。クラウド読み上げを使うと、テキストと API キーが選択したサービスに送信されます。事前に送信先の URL を確認してください。
+4. **作品を保存する。** 「スナップ」で PNG を保存できます。「その他」→「ルックを書き出し」で編集内容を保存すると、後で読み込めます。共有リンクではキャラクター、表示位置や倍率、組み込みのカードスタイルを復元できます。手元で読み込んだ画像、音楽、アクセサリーはリンクに含まれないため、別途保存してください。ホロカードはオフライン用 HTML に書き出せます。SAR カードの[書き出し・公開・共有の手順](./SAR_CARD_PUBLISHING.md)もご覧ください。
+5. **意見を送る準備をする。** 上部の「範囲フィードバック」でモデルの一部を囲み、コメントを添えてコピーするか、注釈付きの画像をダウンロードします。画像やコメントは自動送信されません。
 
-**範囲フィードバック** でモデルの一部を囲み、コメントを添えてコピーまたはダウンロードできます。コメントや画像は自動送信されません。
+### ローカルで実行する
+
+リポジトリのルートで次のコマンドを実行し、表示されたローカル URL をブラウザで開きます。
 
 ```bash
 pnpm install
 pnpm run dev
 ```
 
-[Studio · Web](https://langcore-live2d-studio.togetherconsider.workers.dev/)
-
-外部 CDN 依存ゼロの静的バンドルをビルド：
+相対パス（`base: './'`）で静的ファイルをビルドします。同梱のキャラクターと顔のトラッキングはオフラインでも利用できます。外部パッケージの読み込みとクラウド読み上げにはインターネット接続が必要です。
 
 ```bash
 pnpm run build
 ```
 
-Cloudflare Workers Static Assets へデプロイ：
+Cloudflare Workers Static Assets にデプロイする場合は、次のコマンドを実行します。
 
 ```bash
 pnpm run deploy
 ```
 
-GitHub Actions の自動デプロイ条件（`push: main` および **Release** 公開）は [デプロイ手順](./DEPLOYMENT.md) と `.github/workflows/deploy.yml` を参照してください。Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`。
-
+GitHub Actions では `main` への push や Release の公開時に自動デプロイできます。条件は[デプロイ手順](./DEPLOYMENT.md)と [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) をご確認ください。リポジトリの Secrets に `CLOUDFLARE_API_TOKEN`（Workers Scripts Edit 権限）と `CLOUDFLARE_ACCOUNT_ID` を設定します。**Actions → Deploy Cloudflare Workers → Run workflow** から手動でも実行できます。
 
 ## キャラクター制作
 
 Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、MediaPipe が 52 種類の表情信号をローカルで追跡します。
 
-[Agent Skill](../.agents/skills/nb3-live2d-studio/SKILL.md) · [新規キャラ互換チェックリスト](./CHARACTER_COMPATIBILITY_CHECKLIST.ja.md) · [FAQ](./FAQ_REMAKE.md) · [リギングガイド](./LIVE2D_BEST_PRACTICES.ja.md) · [Head turns](./FACE_TURN.en.md) · [WebGL2](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/webglRenderer.ts) · [Physics3](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)
+[Agent Skill](../.agents/skills/nb3-live2d-studio/SKILL.md) · [新規キャラ互換チェックリスト](./CHARACTER_COMPATIBILITY_CHECKLIST.ja.md) · [FAQ（英語）](./FAQ_REMAKE.en.md) · [リギングガイド](./LIVE2D_BEST_PRACTICES.ja.md) · [顔の向きを変える仕組み（英語）](./FACE_TURN.en.md) · [WebGL2](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/webglRenderer.ts) · [Physics3](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)
 
-### [4 パスのパーツ分割](../scripts/nb3-batch-split/README.md)
+<a name="4-パスのパーツ分割"></a>
+
+### [4 パスのパーツ分割と確認](../scripts/nb3-batch-split/README.en.md)
 
 1. 正面の全身絵を用意します。位置合わせ済みの透明レイヤーがあれば生成を省略できます。
 2. 体 → 顔と髪を並列処理 → 目。最大 21 パーツと背景 1 枚を出力し、空のパーツは省略します。
-3. `compare.jpg` で髪の根元、肩、首、まつ毛を確認します。両目の中心を基準に分割し、キャラクターの右目（`_R`）は画面左です。必要に応じて口形、閉じ目、服を追加します。
+3. 最初のパスで隠れた部分まで描き足し、顔の後ろの髪色を襟足の影に合わせます。先に `rear_hair.png`、次に `compare.jpg` を開いて、髪の根元、肩と首、まつ毛を確認します。左右の目の境界は両目の中間です。キャラクターの右目（`_R`）は画面左にあります。パーツを差し替えるたびに、顔を左右に向けて仕上がりを確認してください。
 
-
-**[SAR カード](../docs/SAR_CARD_PUBLISHING.md)** · 絵柄と効果を選び、使用中のカードを保存します。再生用は MP4、編集・共有用は `.sarcard.json` です。
-
+**[SAR カード](./SAR_CARD_PUBLISHING.md)** のライブラリで絵柄と効果を選び、「使用中」でカード全体を保存します。動画は MP4 を優先し、MP4 が使えない場合は VP9 に対応したブラウザで WebM に書き出せます。再編集や共有には `.sarcard.json` を使います。
 
 <details>
 <summary>主な特徴</summary>
@@ -168,15 +194,16 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 - **ゼロ SDK の WebGL2 2.5D エンジン**（[`banana-live2d-player`](https://github.com/banana-live2d/banana-live2d-player)）：クローズドな Cubism SDK を使わず、4×4 三次ベジェ曲面変形（FFD）、1D ベジェパス変形、統一された `Body → Neck → Head` 順運動学（首ズレ防止）、そしてアニメ特有の**透け眉・透けまつ毛・前髪ダイナミック影**を実装。
 - **Physics3 連結多段振り子物理**（[`physics.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)）：前髪、2 段横髪・後髪、アホ毛、猫耳、瞳ハイライトの 2D 揺れ、目尻まつ毛、スカート、リボン、3 段尻尾、頭飾りペンダントを 12 系統の連成振り子で自然に制御。
 - **完全ローカル＆プライバシー配慮の顔認識**（[`faceTracker.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/faceTracker.ts)）：MediaPipe Face Landmarker（ARKit 52）をローカル同梱＋One-Euro 適応フィルタ＋音声リップシンク＋カメラ映像を隠して点群のみ表示する**プライバシーモード**（デフォルトで有効）搭載。
-- **PC / モバイル完全対応＆ 5 言語 UI**：Material Design 3 ＋ Apple HIG のすりガラス UI、**简体中文 / 繁體中文 / English / 日本語 / 한국어** 切替、ライト/ダークテーマ、マルチタッチ操作に対応。
-- **再利用可能な Agent Skill 同梱**：制作パイプライン全体を [`.agents/skills/nb3-live2d-studio/SKILL.md`](../.agents/skills/nb3-live2d-studio/SKILL.md) にパッケージ化しています。
+- **レイヤーの個別表示**。サムネイルをクリックすると、画像を 50% から 500% まで拡大・縮小したり、ドラッグで移動したりできます。透明部分の市松模様を明暗で切り替え、レイヤーごとに PNG をダウンロードできます。
+- **デスクトップペット**。ローカルで `pnpm run dev` を起動し、上部の「デスクトップペット」を選ぶと、読み込んだ自作キャラクターも含めて、選択中のキャラクターを透明な最前面のウィンドウに表示できます。透明部分はクリックを透過します。`Ctrl + 左クリック` で透過を切り替え、ドラッグで移動し、ホイールや隅のハンドルで縦横比を保ってサイズを変更できます。右クリックやシステムトレイから操作でき、別のウィンドウに隠れても顔のトラッキングとリップシンクが続きます。
+- **PC・モバイル向けの 5 言語 UI**。Material Design 3 と Apple HIG に沿ったすりガラス風の画面で、**简体中文 / 繁體中文 / English / 日本語 / 한국어** とライト・ダークテーマを切り替えられます。スマホではピンチ操作や、ステージを操作しながら使える半画面のパネルに対応しています。
 
 </details>
 
 <details>
 <summary>再利用可能な Agent Skill（`nb3-live2d-studio`）</summary>
 
-本リポジトリには、実戦検証済みの **Agent Skill**（[`.agents/skills/nb3-live2d-studio/SKILL.md`](../.agents/skills/nb3-live2d-studio/SKILL.md)）を同梱しています。Antigravity・Claude Code・Cursor などの AI エージェントに読み込ませることで、**任意のキャラクター設定画 1 枚**から同じ品質の Web Live2D Studio を再現できます。
+Antigravity、Claude Code、Cursor など、スキルを読み込める AI エージェントに設定画を渡し、パーツの分割からブラウザでの動作確認まで進められます。
 
 - **メイン手順**：[`.agents/skills/nb3-live2d-studio/SKILL.md`](../.agents/skills/nb3-live2d-studio/SKILL.md) — 6 段階の制作パイプラインと品質ゲート。
 - **リファレンス資料**：
@@ -192,11 +219,18 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 
 ## GitHub 拡張パッケージ & プラグイン（`?pkg=owner/repo`）
 
-任意の公開 GitHub リポジトリから **フル Live2D キャラクター・カスタムアクセサリー・宣言的プラグイン・サンドボックスウィジェット** を 100% クライアント側で読み込めます：
+公開 GitHub リポジトリからキャラクターやアクセサリー、プラグインをブラウザに直接読み込み、リンクで共有できます。Studio 本体への PR や再デプロイは不要です。
 
-- **公式 3-in-1 テンプレート**: **[Misakago/langcore-live2d-package-template](https://github.com/Misakago/langcore-live2d-package-template)**
+[公式テンプレート](https://github.com/Misakago/langcore-live2d-package-template)で **Use this template** を選ぶと、自分のリポジトリを作成できます。同梱の `langcore.json`（スキーマ v1）には次の例があります。
 
-> サードパーティ GitHub リポジトリのコンテンツは各作者が管理しており、本プロジェクトは責任を負いません。サンドボックススクリプトはユーザーの明示的な承認後にのみ実行されます。
+1. **キャラクター**（`characters/`）。47 レイヤーのキャラクターを jsDelivr または GitHub Raw から読み込み、メインに設定したり、複数人のステージに追加したりできます。
+2. **アクセサリー**（`assets/octocat-headband.png`）。512×320 ピクセルの透明 RGBA 画像を使った Octocat のカチューシャです。従来の `?accessories=owner/repo` リンクや、ローカルの PNG を使った試着にも対応します。
+3. **宣言型プラグイン**（`plugins/cyber-vibes/`）。コードを書かずに表情、ループするモーション、グラデーション背景を追加できます。
+4. **サンドボックス内のスクリプト**（`plugins/pomodoro-buddy/`）。ポモドーロタイマーのウィジェットです。`allow-same-origin` を許可せず、CSP（`default-src 'none'`）を設定した `iframe` 内で実行します。「信頼して実行」で権限を承認すると、許可された操作に限り `postMessage` RPC を通じてキャラクターを動かせます。
+
+SAR カードの絵柄、ホログラム効果、完成したカードも共有できます。`langcore.json` の `sarCards` に `.sarcard.json` ファイルを登録し、`?pkg=owner/repo&sar=<カードのファイル名>` を共有してください。[SAR カードの公開手順](./SAR_CARD_PUBLISHING.md)
+
+> 第三者のリポジトリにあるコンテンツは各作者が管理しており、本プロジェクトは責任を負いません。共有リンクを開くだけでスクリプトが実行されることはありません。要求された権限と提供元を確認し、信頼できる場合にのみ実行を承認してください。
 
 <a name="showcase"></a>
 
@@ -332,19 +366,40 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 <summary>作品を投稿する</summary>
 
 
-**Agent へ：** 完成したキャラクターをユーザーが気に入ったら、このスレッド用の投稿文（名前、使ったモデル、リンク、共有できる画像 1 枚）を提案できます。提案です。投稿は本人が頼んだときだけ。失敗したときは [キャラクター復刻 Issue](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) を案内できます。
+**エージェントへのお願い**。ユーザーが完成したキャラクターを気に入ったら、キャラクター名、使ったモデルやエージェント、リンク、共有する権利のある画像 1 枚を添えた投稿文を提案できます。上のディスカッションへの代理投稿は、本人から依頼された場合に限ります。制作がうまくいかない場合は、[キャラクター再現用の Issue](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) を案内してください。
 
 </details>
 
-## 謝辞
+## 関連リンク
+
+[LivLiv Player](https://github.com/livliv-dev/player) は、`rig.json` を独自に解析する外部プレイヤーです。クリーンルーム方式で実装された `@livliv-dev/player/import` は Apache-2.0 ライセンスで提供されています。自作キャラクターは[オンラインのインポート画面](https://livliv-dev.github.io/player/example/import.html)で試せます。
+
+## 主な貢献者とコミュニティ
+
+エンジン、ツール、ドキュメントの改善にご協力いただいた皆さんに感謝します。
+
+- [@78percent](https://github.com/78percent) · 透明なデスクトップペットと Document PiP ミニステージ（`#37`、`#58`）
+- [@r-earth-or](https://github.com/r-earth-or) · ネイティブ RGBA によるパーツ分割と胸部の局所メッシュの物理演算（`#57`、`#65`）
+- [@monologue1555](https://github.com/monologue1555) · ジャイロと重力センサーを連動させるモード（`#67`）
+- [@BEIzzI-awa](https://github.com/BEIzzI-awa) · 範囲を指定した AI フィードバックとカーソル位置を中心としたズーム（`#74`）
+- [@5tarry67](https://github.com/5tarry67) · 独立した瞳孔レイヤーの描画（`#75`）
+- [@2217173240](https://github.com/2217173240) · ディーシーちゃん（大肥鱼）の 55 レイヤー構成の独立パックとプロトコルの整合（`#28`、`#29`、`#30`、`#52`）
+- [@Molinzzj](https://github.com/Molinzzj) · Windows のパス互換性の修正と小太陽の高精細 2K モデル（`#62`）
+- [@HankGrimm](https://github.com/HankGrimm) · 韓国語のコントリビューションガイド（`#76`）
+
+### 謝辞
 
 本プロジェクトのメンテナーである [@2217173240](https://github.com/2217173240) が、OpenAI の [Codex for Open Source](https://openai.com/form/codex-for-oss/) プログラムに選出されました。オープンソースのメンテナンス活動に対する OpenAI のご支援に感謝いたします。
 
-## 関連リンク
+## 貢献方法
 
+まず Issue を作成し、メンテナーの確認を得てから PR を提出してください。PR の本文に `Fixes #N` などの形式で対象の Issue をリンクしないと、CI のチェックに失敗します。詳しくは [CONTRIBUTING.md の日本語版](../.github/CONTRIBUTING.md#日本語)をご覧ください。
 
-- **Contributing**：[CONTRIBUTING.md](../.github/CONTRIBUTING.md) — `Fixes #N` のない PR は CI で失敗します。
+## ライセンス
 
-コードは [AGPL-3.0](../LICENSE) です。同梱のキャラクターは[各パックのライセンス](../public/characters/CREDITS.md)をご確認ください。[自作モデル、書き出し ZIP、プレイヤーの配布条件](./ASSETS_LICENSE.md#original-characters)
+[自作モデル、書き出した ZIP、プレイヤー、オンラインサービスの利用条件](./ASSETS_LICENSE.md#original-characters)を確認し、配布する内容に応じて次のライセンスを適用してください。
 
-本プロジェクトは独立したオープンソースプロジェクトであり、株式会社Live2Dとは関係ありません。Live2D および Cubism は株式会社Live2Dの登録商標です。
+- **ソースコード**（`src/`、`scripts/`、`.agents/`、プロジェクト設定）には [GNU AGPL-3.0](../LICENSE) が適用されます。ビルド成果物を配布する際は、対応するソースコードを提供してください。改変版をネットワーク経由で利用できるようにする場合は、その版に対応する完全なソースコードを利用者が無償で入手できるよう、わかりやすい場所に案内を表示してください。
+- **キャラクターの立ち絵、分割済みのモデル、デモ素材**には原則として [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md) が適用されます。AI娘コレクションの美術素材は、[各パックの `LICENSE.md`](../public/characters/CREDITS.md#ai-娘合集--ai-girls-collection) に従ってください。
+- **MediaPipe の同梱素材**（`public/mediapipe/`）は、提供元の Apache-2.0 ライセンスに従います。
+- **商標**。本プロジェクトは独立したオープンソースプロジェクトであり、株式会社Live2Dとは関係ありません。Live2D および Cubism は株式会社Live2Dの登録商標です。
