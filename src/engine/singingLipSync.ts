@@ -24,6 +24,7 @@ import {
   resumeMediaAudioGraph,
   type CachedMediaAudioGraph,
 } from './mediaAudioGraph.ts';
+import { clamp } from './micLipEnvelope.ts';
 
 export type SingingViseme = 'REST' | 'A' | 'I' | 'U' | 'E' | 'O';
 export type SingingYieldSource = 'tts' | 'mic' | 'manual' | 'webcam' | null;
@@ -89,11 +90,6 @@ export interface SingingLipSyncAnalysisStats {
   attached: boolean;
   midSideAttached: boolean;
   ctxState: string;
-}
-
-function clamp(v: number, lo: number, hi: number): number {
-  if (!Number.isFinite(v)) return lo <= 0 && hi >= 0 ? 0 : lo;
-  return v < lo ? lo : v > hi ? hi : v;
 }
 
 function roundStep(v: number, step: number): number {
