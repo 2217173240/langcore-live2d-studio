@@ -1,6 +1,7 @@
 import type { CommandTab } from '../components/commandMenu';
 import type { Md3Backdrop } from '../stage/md3Backdrops';
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import type { PetMenuLabels } from '../types/petBridge';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type {
   Live2DPartMeta,
   ParamGroupId,
@@ -401,6 +402,10 @@ export interface TranslationDict {
   petCaptureProtectedToastOn: string;
   petCaptureProtectedToastOff: string;
   petHiddenBadge: string;
+  petLockedToast: string;
+  petUnlockedToast: string;
+  petCtrlUnlockHint: string;
+  petMenu: PetMenuLabels;
   toastPetOpened: string;
   toastPetClosed: string;
   toastPetFailed: string;
@@ -782,6 +787,22 @@ const ZH_CN: TranslationDict = {
   petCaptureProtectedToastOn: '已开启防录屏 · 共享/录屏时隐藏桌宠',
   petCaptureProtectedToastOff: '已关闭防录屏 · 录屏/OBS 屏幕采集可见',
   petHiddenBadge: '已隐藏',
+  petLockedToast: '已开启穿透 · Ctrl+左键解锁',
+  petUnlockedToast: '已解除穿透 · 可拖动/右键菜单',
+  petCtrlUnlockHint: 'Ctrl + 左键 解锁穿透',
+  petMenu: {
+    show: '显示桌宠',
+    hide: '隐藏桌宠',
+    webcam: '摄像头面捕',
+    calibrate: '校准面捕直视',
+    microphone: '麦克风口型',
+    switchCharacter: '切换角色',
+    clickThrough: '鼠标穿透 (Ctrl + 左键)',
+    captureProtection: '录屏/共享时隐藏桌宠',
+    resetBounds: '重置位置与大小',
+    reload: '重载桌宠',
+    close: '召回并关闭桌宠',
+  },
   toastPetOpened: '桌宠已弹出到桌面',
   toastPetClosed: '桌宠已召回主舞台',
   toastPetFailed: '桌宠启动失败',
@@ -1241,6 +1262,22 @@ const ZH_TW: TranslationDict = {
   petCaptureProtectedToastOn: '已開啟防錄影 · 共享/錄影時隱藏桌寵',
   petCaptureProtectedToastOff: '已關閉防錄影 · 錄影/OBS 螢幕擷取可見',
   petHiddenBadge: '已隱藏',
+  petLockedToast: '已開啟穿透 · Ctrl+左鍵解鎖',
+  petUnlockedToast: '已解除穿透 · 可拖曳/右鍵選單',
+  petCtrlUnlockHint: 'Ctrl + 左鍵 解鎖穿透',
+  petMenu: {
+    show: '顯示桌寵',
+    hide: '隱藏桌寵',
+    webcam: '攝影機面捕',
+    calibrate: '校準面捕直視',
+    microphone: '麥克風口型',
+    switchCharacter: '切換角色',
+    clickThrough: '滑鼠穿透 (Ctrl + 左鍵)',
+    captureProtection: '錄影/共享時隱藏桌寵',
+    resetBounds: '重設位置與大小',
+    reload: '重新載入桌寵',
+    close: '召回並關閉桌寵',
+  },
   toastPetOpened: '桌寵已彈出至桌面',
   toastPetClosed: '桌寵已召回主舞台',
   toastPetFailed: '桌寵啟動失敗',
@@ -1700,6 +1737,22 @@ const EN: TranslationDict = {
   petCaptureProtectedToastOn: 'Capture protection on · Hidden from recordings & screen share',
   petCaptureProtectedToastOff: 'Capture protection off · Visible to OBS & screen capture',
   petHiddenBadge: 'Hidden',
+  petLockedToast: 'Click-through on · Ctrl+click to unlock',
+  petUnlockedToast: 'Click-through off · Drag or right-click',
+  petCtrlUnlockHint: 'Ctrl + click to unlock',
+  petMenu: {
+    show: 'Show Pet',
+    hide: 'Hide Pet',
+    webcam: 'Webcam Face Tracking',
+    calibrate: 'Calibrate Forward Gaze',
+    microphone: 'Microphone Lip-Sync',
+    switchCharacter: 'Switch Character',
+    clickThrough: 'Click-Through (Ctrl + Click)',
+    captureProtection: 'Hide Pet in Recordings & Screen Share',
+    resetBounds: 'Reset Position & Size',
+    reload: 'Reload Pet',
+    close: 'Recall & Close Pet',
+  },
   toastPetOpened: 'Desktop Pet launched',
   toastPetClosed: 'Desktop Pet recalled to Studio',
   toastPetFailed: 'Failed to launch Desktop Pet',
@@ -2159,6 +2212,22 @@ const JA: TranslationDict = {
   petCaptureProtectedToastOn: '録画非表示オン · 画面共有・録画から隠れます',
   petCaptureProtectedToastOff: '録画非表示オフ · OBS・画面録画に表示されます',
   petHiddenBadge: '非表示',
+  petLockedToast: 'クリックスルー ON · Ctrl+クリックで解除',
+  petUnlockedToast: 'クリックスルー OFF · ドラッグ/右クリック可',
+  petCtrlUnlockHint: 'Ctrl + クリックで解除',
+  petMenu: {
+    show: 'ペットを表示',
+    hide: 'ペットを隠す',
+    webcam: 'カメラトラッキング',
+    calibrate: '正面の基準を補正',
+    microphone: 'マイクリップシンク',
+    switchCharacter: 'キャラ切替',
+    clickThrough: 'クリックスルー (Ctrl + クリック)',
+    captureProtection: '録画・画面共有時にペットを隠す',
+    resetBounds: '位置とサイズをリセット',
+    reload: 'ペットを再読み込み',
+    close: 'スタジオに戻してペットを閉じる',
+  },
   toastPetOpened: 'デスクトップペットを起動しました',
   toastPetClosed: 'スタジオに戻しました',
   toastPetFailed: 'デスクトップペットの起動に失敗しました',
@@ -2618,6 +2687,22 @@ const KO: TranslationDict = {
   petCaptureProtectedToastOn: '녹화 숨김 켜짐 · 화면 공유 및 녹화에서 숨겨집니다',
   petCaptureProtectedToastOff: '녹화 숨김 꺼짐 · OBS 및 화면 녹화에 표시됩니다',
   petHiddenBadge: '숨김',
+  petLockedToast: '클릭 투과 켜짐 · Ctrl+클릭으로 해제',
+  petUnlockedToast: '클릭 투과 꺼짐 · 드래그/우클릭 가능',
+  petCtrlUnlockHint: 'Ctrl + 클릭으로 투과 해제',
+  petMenu: {
+    show: '펫 표시',
+    hide: '펫 숨기기',
+    webcam: '카메라 얼굴 트래킹',
+    calibrate: '정면 시선 보정',
+    microphone: '마이크 립싱크',
+    switchCharacter: '캐릭터 전환',
+    clickThrough: '클릭 투과 (Ctrl + 클릭)',
+    captureProtection: '녹화/화면 공유 시 펫 숨기기',
+    resetBounds: '위치 및 크기 초기화',
+    reload: '펫 새로고침',
+    close: '스튜디오로 복귀하고 펫 닫기',
+  },
   toastPetOpened: '데스크톱 펫을 띄웠습니다',
   toastPetClosed: '데스크톱 펫을 스튜디오로 복귀했습니다',
   toastPetFailed: '데스크톱 펫 실행 실패',
@@ -2747,14 +2832,14 @@ const I18nContext = createContext<I18nContextValue | null>(null);
 export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [locale, setLocaleState] = useState<Locale>(detectInitialLocale);
 
-  const setLocale = (next: Locale) => {
+  const setLocale = useCallback((next: Locale) => {
     setLocaleState(next);
     try {
       window.localStorage.setItem(STORAGE_KEY, next);
     } catch {
       // ignore
     }
-  };
+  }, []);
 
   useEffect(() => {
     const meta = LOCALES.find((l) => l.id === locale);

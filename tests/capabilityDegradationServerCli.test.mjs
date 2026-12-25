@@ -580,7 +580,7 @@ test('electron/pet-main.cjs degrades cleanly without Tray or window capabilities
   const recovery = loadPetMain({ trayThrows: false, capThrows: false });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(recovery.getLoadCalls(), 1);
-  const reloadItem = recovery.getTray().menu.items.find((item) => item.label === '重载桌宠');
+  const reloadItem = recovery.getTray().menu.items.find((item) => item.label === 'Reload Pet');
   assert.ok(reloadItem, 'tray menu must include manual reload item');
 
   const wc = recovery.getWin().webContents;

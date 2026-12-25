@@ -1287,6 +1287,7 @@ export function App() {
 
   const buildPetSyncState = useCallback(
     (overrides?: Partial<PetSyncState>): PetSyncState => ({
+      locale,
       characterId: activePack.id,
       characters: CHARACTER_PACKS.map((c) => ({
         id: c.id,
