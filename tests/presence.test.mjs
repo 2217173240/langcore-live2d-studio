@@ -495,6 +495,17 @@ test('githubRefCore validates queries, normalizes cache URLs, and parses UTF-8 G
     parseGitHubRefQuery(new URL('https://example.workers.dev/api/github-ref?owner=a&repo=b&ref=/main')),
     null
   );
+  for (const dotRef of ['.', './main', 'a/./b', 'a/.']) {
+    assert.equal(
+      parseGitHubRefQuery(new URL(`https://example.workers.dev/api/github-ref?owner=a&repo=b&ref=${encodeURIComponent(dotRef)}`)),
+      null,
+      `dot-segment ref "${dotRef}" must be rejected`
+    );
+  }
+  assert.deepEqual(
+    parseGitHubRefQuery(new URL('https://example.workers.dev/api/github-ref?owner=a&repo=b&ref=v1.2.3')),
+    { owner: 'a', repo: 'b', ref: 'v1.2.3' }
+  );
 
   const mainSha = 'd5506dd15d5e73f082bee0e72df55003c9ad25ee';
   const tagObjSha = '327a830b496f5179f92207c743d3f9699bca809d';
