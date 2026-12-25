@@ -164,6 +164,7 @@ const CURSOR_IDLE_RECHECK_TICKS = 8;
 
 let dragState = null;
 let resizeState = null;
+let wheelZoomState = null;
 
 const trayState = {
   visible: true,
@@ -258,8 +259,18 @@ function flushWheelZoomNow() {
   if (isQuitting || !win || win.isDestroyed() || trayState.clickThroughLocked || factor === 1) return;
   const current = win.getBounds();
   const workArea = getDisplayWorkAreaForBounds(current);
-  const next = scaleBoundsFromCenter(current, factor, workArea);
+  // Window bounds are whole pixels. Scale from where the zoom began and keep the exact width, so
+  // small steps neither get lost to rounding nor shift the center.
+  if (!wheelZoomState || !boundsEqual(current, wheelZoomState.lastBounds)) {
+    wheelZoomState = { startBounds: current, width: current.width, lastBounds: current };
+  }
+  const { startBounds } = wheelZoomState;
+  const width = wheelZoomState.width * factor;
+  const next = scaleBoundsFromCenter(startBounds, width / startBounds.width, workArea);
+  // More than rounding apart means a size limit was hit: drop the excess.
+  wheelZoomState.width = Math.abs(next.width - width) > 0.5 ? next.width : width;
   if (applyBoundsIfChanged(win, current, next, true)) {
+    wheelZoomState.lastBounds = win.getBounds();
     scheduleSaveBounds();
   }
 }
@@ -967,7 +978,9 @@ function setupIpc() {
   ipcMain.on('pet:wheel-zoom', (event, deltaY) => {
     if (isQuitting || !isPetSender(event) || trayState.clickThroughLocked) return;
     if (!Number.isFinite(deltaY) || deltaY === 0) return;
-    pendingWheelFactor *= deltaY < 0 ? 1.08 : 1 / 1.08;
+    // 8 % per 100 px (one mouse wheel notch), and at most one notch per event.
+    const notches = Math.max(-1, Math.min(1, deltaY / 100));
+    pendingWheelFactor *= 1.08 ** -notches;
     if (!wheelZoomTimer) {
       wheelZoomTimer = setTimeout(flushWheelZoomNow, GESTURE_TICK_MS);
     }

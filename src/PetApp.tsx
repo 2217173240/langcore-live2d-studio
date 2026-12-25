@@ -1466,7 +1466,10 @@ export function PetApp() {
         performance.now()
       );
     }
-    window.petAPI?.wheelZoom(e.deltaY);
+    // With "one screen at a time" scrolling on Windows, deltaY counts pages: treat it as a notch.
+    window.petAPI?.wheelZoom(
+      e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? Math.sign(e.deltaY) * 100 : e.deltaY
+    );
   };
 
   const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
