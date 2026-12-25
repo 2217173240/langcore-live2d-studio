@@ -13,6 +13,21 @@ const INNER = 'M158 138H842L884 180V1209L840 1254H160L116 1209V180Z';
 const { cos, sin, PI, exp, min, max } = Math;
 const T = PI * 2;
 
+function ss(e0: number, e1: number, v: number): number {
+  const q = max(0, min(1, (v - e0) / (e1 - e0)));
+  return q * q * (3 - 2 * q);
+}
+
+const ALPHA_POW_07 = Float64Array.from({ length: 256 }, (_, v) => (v / 255) ** 0.7);
+const ALPHA_POW_07_LIVE = Float64Array.from({ length: 256 }, (_, v) => ALPHA_POW_07[v] * 0.74);
+const ALPHA_POW_07_STILL = Float64Array.from({ length: 256 }, (_, v) => ALPHA_POW_07[v] * 0.8);
+const ARM_WX = Float64Array.from({ length: MW }, (_, x) => 1 - ss(250, 360, x * 2 - PX));
+const ARM_D = Float64Array.from({ length: MW }, (_, x) => 0.72 + 0.28 * (1 - ss(80, 330, x * 2 - PX)));
+const ARM_WY = Float64Array.from({ length: MH }, (_, y) => {
+  const Y = y * 2 - PY;
+  return ss(540, 600, Y) * (1 - ss(880, 1010, Y));
+});
+
 type Ctx = CanvasRenderingContext2D;
 type Quad = [number, number, number, number];
 
@@ -268,12 +283,10 @@ export function createSarLayers(opts: {
   const [, smx] = makeCanvas(MW, MH, true);
   const [facelayer, fc] = makeCanvas(800, 800);
   const mapData = mc.createImageData(MW, MH);
+  for (let i = 2, n = mapData.data.length; i < n; i += 4) mapData.data[i] = 255;
+  const expX = new Float64Array(MW);
   const anchor = { cx: 501, cy: 509 };
   const { grad, path } = painter(cc);
-  const ss = (e0: number, e1: number, v: number) => {
-    const q = max(0, min(1, (v - e0) / (e1 - e0)));
-    return q * q * (3 - 2 * q);
-  };
   const opt: RenderOptions = {
     zoom: 2.26,
     panX: 0,
@@ -411,23 +424,47 @@ export function createSarLayers(opts: {
     smx.drawImage(ch, 0, 0, MW, MH);
     smx.filter = 'none';
     const A = bgx.getImageData(0, 0, MW, MH).data, S = smx.getImageData(0, 0, MW, MH).data, D = mapData.data;
-    const hx = (anchor.cx + PX) / 2, hy = (anchor.cy - 95 + PY) / 2;
-    for (let y = 0, i = 3; y < MH; y++) {
-      for (let x = 0; x < MW; x++, i += 4) {
-        const a = A[i] / 255, s = S[i] / 255;
-        if (live) {
-          const X = x * 2 - PX, Y = y * 2 - PY, hd = exp(-((x - hx) ** 2 + (y - hy) ** 2) / 4200);
+    if (live) {
+      const hx = (anchor.cx + PX) / 2, hy = (anchor.cy - 95 + PY) / 2;
+      for (let x = 0; x < MW; x++) {
+        const dx = x - hx;
+        expX[x] = exp(-(dx * dx) / 4200);
+      }
+      for (let y = 0, i = 3; y < MH; y++) {
+        const dy = y - hy;
+        const expY = exp(-(dy * dy) / 4200);
+        const wArmY = ARM_WY[y];
+        if (wArmY === 0) {
+          for (let x = 0; x < MW; x++, i += 4) {
+            const av = A[i];
+            const s = S[i] / 255;
+            const depth = ALPHA_POW_07_LIVE[av] + s * 0.16 * (expX[x] * expY);
+            D[i - 3] = 255 * (depth < 1 ? depth : 1);
+            D[i - 2] = s * (255 - plateA[i]);
+            D[i] = av;
+          }
+        } else {
           // The reaching arm is one smooth plate rising toward the viewer, with no per-finger falloff (a sloped
           // depth stretches thin fingers when the card tilts). Same weight as armWarp in sar.glsl.
-          const wArm = (1 - ss(250, 360, X)) * ss(540, 600, Y) * (1 - ss(880, 1010, Y));
-          const armD = 0.72 + 0.28 * (1 - ss(80, 330, X));
-          D[i - 3] = 255 * ((1 - wArm) * min(1, a ** 0.7 * 0.74 + s * 0.16 * hd) + wArm * armD);
-        } else {
-          D[i - 3] = 255 * min(1, a ** 0.7 * 0.8 + s * 0.1);
+          for (let x = 0; x < MW; x++, i += 4) {
+            const av = A[i];
+            const s = S[i] / 255;
+            const wArm = ARM_WX[x] * wArmY;
+            const depth = ALPHA_POW_07_LIVE[av] + s * 0.16 * (expX[x] * expY);
+            D[i - 3] = 255 * ((1 - wArm) * (depth < 1 ? depth : 1) + wArm * ARM_D[x]);
+            D[i - 2] = s * (255 - plateA[i]);
+            D[i] = av;
+          }
         }
+      }
+    } else {
+      for (let i = 3, n = D.length; i < n; i += 4) {
+        const av = A[i];
+        const s = S[i] / 255;
+        const depth = ALPHA_POW_07_STILL[av] + s * 0.1;
+        D[i - 3] = 255 * (depth < 1 ? depth : 1);
         D[i - 2] = s * (255 - plateA[i]);
-        D[i - 1] = 255;
-        D[i] = A[i];
+        D[i] = av;
       }
     }
     mc.putImageData(mapData, 0, 0);
