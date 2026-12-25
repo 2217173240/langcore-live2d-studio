@@ -671,7 +671,7 @@ test('validateCloudflareHeaders catches cross-:param Cache-Control collisions wi
 });
 
 test('expression ID parsers and Cubism ZIP expression entry builder block path traversal and stem collisions', () => {
-  for (const badId of ['../evil', 'a/b', 'a\\b', '.', '..', 'foo..bar', '.hidden']) {
+  for (const badId of ['../evil', 'a/b', 'a\\b', '.', '..']) {
     assert.throws(
       () => parseExpressionSpec({ id: badId, name: 'Bad', params: { ParamCheek: 1 } }, 'test'),
       /Invalid expression id/i
@@ -691,9 +691,20 @@ test('expression ID parsers and Cubism ZIP expression entry builder block path t
     'happy_2.0'
   );
 
+  // Remote packs keep accepting every other id the old allowlist accepted.
+  for (const id of ['_private', '-leading', '.hidden', 'foo..bar']) {
+    assert.equal(sanitizeExpressionSpec({ id, name: 'Ok', params: { ParamCheek: 1 } })?.id, id);
+  }
+  assert.equal(sanitizeExpressionSpec({ id: '害羞', name: 'Ok', params: { ParamCheek: 1 } }), null);
+
   const used = new Set();
-  assert.equal(buildSafeExpressionEntryPath('happy', used), 'expressions/happy.exp3.json');
-  assert.equal(buildSafeExpressionEntryPath('../evil', used), 'expressions/evil.exp3.json');
+  // Safe ids keep the file name they had before entry paths were sanitized.
+  for (const id of ['happy', 'happy_2.0', '害羞', 'にこにこ', 'big smile', '_private']) {
+    assert.equal(buildSafeExpressionEntryPath(id, used), `expressions/${id}.exp3.json`);
+  }
+  assert.equal(buildSafeExpressionEntryPath('HAPPY', used), 'expressions/HAPPY-2.exp3.json');
+  assert.equal(buildSafeExpressionEntryPath('../evil', used), 'expressions/-evil.exp3.json');
+  assert.equal(buildSafeExpressionEntryPath('a\\..\\b', used), 'expressions/a-..-b.exp3.json');
   assert.equal(buildSafeExpressionEntryPath('a/b', used), 'expressions/a-b.exp3.json');
   assert.equal(buildSafeExpressionEntryPath('a-b', used), 'expressions/a-b-2.exp3.json');
   assert.equal(buildSafeExpressionEntryPath('..', used), 'expressions/expression.exp3.json');

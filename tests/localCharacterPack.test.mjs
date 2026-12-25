@@ -540,7 +540,7 @@ test('parseLocalCharacterFiles rejects unsafe path-traversal expression ids', ()
     createObjectUrl: () => 'blob:expr-guard/0',
   };
 
-  for (const badId of ['../evil', 'a/b', 'a\\b', '.', '..', 'bad..id', '-leading']) {
+  for (const badId of ['../evil', 'a/b', 'a\\b', '.', '..', 'a\u0000b']) {
     assert.throws(
       () => parseLocalCharacterFiles(makePackEntries(badId), opts),
       /Invalid expression id/i,
@@ -548,6 +548,9 @@ test('parseLocalCharacterFiles rejects unsafe path-traversal expression ids', ()
     );
   }
 
-  const [valid] = parseLocalCharacterFiles(makePackEntries('wink_v1.2-alt'), opts);
-  assert.equal(valid.expressions?.[0]?.id, 'wink_v1.2-alt');
+  // Ids that loaded before the guard must keep loading.
+  for (const goodId of ['wink_v1.2-alt', '害羞', 'にこにこ', 'big smile', '_private', '-leading', 'a..b', 'x'.repeat(60)]) {
+    const [valid] = parseLocalCharacterFiles(makePackEntries(goodId), opts);
+    assert.equal(valid.expressions?.[0]?.id, goodId);
+  }
 });
