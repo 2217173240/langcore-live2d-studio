@@ -150,6 +150,49 @@ function decodeUtf8Json(bytes: Uint8Array, label: string): unknown {
   }
 }
 
+function resolveLocalAvatarUrls(
+  rawPack: Record<string, unknown>,
+  assetUrls: ReadonlyMap<string, string>,
+  fallbackAvatarUrls: readonly string[]
+): string[] {
+  const rawAvatar = isRecord(rawPack.avatar) ? rawPack.avatar : null;
+  const rawCandidates = rawAvatar && Array.isArray(rawAvatar.candidates) ? rawAvatar.candidates : [];
+  const resolved: string[] = [];
+
+  for (const candidate of rawCandidates) {
+    if (typeof candidate !== 'string') continue;
+    const trimmed = candidate.trim();
+    if (
+      !trimmed ||
+      trimmed.startsWith('/') ||
+      trimmed.includes('..') ||
+      /[\\:?#%\u0000-\u001f\u007f]/.test(trimmed)
+    ) {
+      continue;
+    }
+    const stripped = trimmed.replace(/^(?:\.\/)+/, '');
+    if (!stripped || stripped.startsWith('/')) continue;
+    let url: string | undefined;
+    if (LOCAL_SAFE_PART_PATH_RE.test(stripped)) {
+      url = assetUrls.get(stripped) ?? assetUrls.get(stripped.toLowerCase());
+    }
+    if (!url) {
+      const partsIdx = stripped.lastIndexOf('/parts/');
+      if (partsIdx >= 0) {
+        const rel = stripped.slice(partsIdx + 1);
+        if (LOCAL_SAFE_PART_PATH_RE.test(rel)) {
+          url = assetUrls.get(rel) ?? assetUrls.get(rel.toLowerCase());
+        }
+      }
+    }
+    if (url && !resolved.includes(url)) {
+      resolved.push(url);
+    }
+  }
+
+  return resolved.length > 0 ? resolved : [...fallbackAvatarUrls];
+}
+
 function parseLocalPackSpec(
   raw: unknown,
   sourcePath: string,
@@ -330,7 +373,8 @@ export function parseLocalCharacterFiles(
         maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
       });
 
-      const basePack = parseLocalPackSpec(rawPack, packPath, packId, avatarUrls);
+      const resolvedAvatarUrls = resolveLocalAvatarUrls(rawPack, assetUrls, avatarUrls);
+      const basePack = parseLocalPackSpec(rawPack, packPath, packId, resolvedAvatarUrls);
       packs.push({
         ...basePack,
         localSource: {
