@@ -833,7 +833,7 @@ export const SarCardStage = memo(function SarCardStage({
         muxing: copy.muxing,
       },
       startSession: async () => {
-        const mb = await import('mediabunny');
+        const mb = await import('./sarVideoEncoder');
         if (isAborted()) return null;
         const codec = (await mb.canEncodeVideo('avc', dims).catch(() => false)) ? 'avc' : 'vp9';
         const ext = codec === 'avc' ? 'mp4' : 'webm';
