@@ -33,9 +33,9 @@ Follow these 6 phases in order. Read the linked reference file before executing 
 **Orchestration & Nano Banana 3 Check (check inputs first).**
 - **Agent-agnostic orchestration**: Any coding agent or orchestrator agent may coordinate this workflow (workspace setup, script execution, `rigkit` packing, `rig.json`/`pack.json` authoring, QA, and deployment).
 - **Prefer Nano Banana 3 for art & splitting**: If the user already has aligned RGBA layers, validate them in step 4 and generate only missing parts. For flat master redraws and layer decomposition, **use Nano Banana 3 (`gemini-nano-banana-3` with native RGBA multi-layer output)**—prefer `scripts/nb3-batch-split/batch_split.py`. Do **not** silently fall back to non-NB3 image generators, opaque JPG web tools (which auto-zoom/recenter parts), or Python background keying. A successful master PNG check does not verify any generated parts. Never request credentials in a public issue.
-- **Friendly reminder & user choice when Nano Banana 3 is unavailable**: When splitting or generating missing parts (skip if complete aligned RGBA layers or valid `batch_split.py` cache already exist), if neither a working native-RGBA Nano Banana 3 tool nor `GEMINI_API_KEY` is available—or if the built-in tool fails / hits quota limits—**pause before splitting** and give the user a friendly notice:
+- **Check the available inputs first.** Reuse complete aligned RGBA layers and validated `batch_split.py` cache entries. Skip generation for those parts and continue with QA. For missing parts, if no native-RGBA Nano Banana 3 backend is available, a request fails or quota runs out, **pause even if a key is configured**.
   1. Clearly explain that native **Nano Banana 3** multi-layer RGBA output is strongly recommended (other models or opaque JPG keying often cause facial misalignment, dark fringes, or baked-in overlaps).
-  2. Provide the exact local invocation commands (run line by line):
+  2. Show the commands below one at a time. Ask the user to set the key privately on their own device. Never ask them to paste it into a chat, issue or log.
      - macOS / Linux: `export GEMINI_API_KEY="<your-key>"`
      - Windows PowerShell: `$env:GEMINI_API_KEY="<your-key>"`
      - Install deps: `uv sync`
