@@ -46,7 +46,8 @@ export function cleanControlChars(raw: unknown): string {
 export function cleanCodePoints(raw: unknown, maxCodePoints: number): string {
   const cleaned = cleanControlChars(raw);
   if (!cleaned) return '';
-  return [...cleaned].slice(0, maxCodePoints).join('');
+  // A code point takes at most two UTF-16 units, so only that prefix needs expanding.
+  return [...cleaned.slice(0, maxCodePoints * 2)].slice(0, maxCodePoints).join('');
 }
 
 export function parseKeywordsText(raw: unknown, fallback: string, maxCodePoints?: number): string {
