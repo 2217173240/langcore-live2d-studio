@@ -250,23 +250,36 @@ const BYTE_TO_LINEAR_AMP = Float64Array.from({ length: 256 }, (_, byteVal) =>
   byteVal === 0 ? 0 : Math.pow(10, ((byteVal / 255 - 1) * DB_RANGE) / 20)
 );
 
-function computeBandEnv(
+export function fillBandEnvelope(
   masked: Float32Array,
-  idx: number,
+  outEnv: Float64Array,
+  scanLo: number,
+  scanHi: number,
   vocalLo: number,
   vocalHi: number,
   envHalfBins: number
-): number {
-  const lo = Math.max(vocalLo, idx - envHalfBins);
-  const hi = Math.min(vocalHi, idx + envHalfBins);
-  let s = 0;
-  let c = 0;
-  for (let k = lo; k <= hi; k++) {
+): void {
+  if (scanLo > scanHi || vocalLo > vocalHi) return;
+  let curLo = Math.max(vocalLo, scanLo - envHalfBins);
+  let curHi = Math.min(vocalHi, scanLo + envHalfBins);
+  let winSum = 0;
+  for (let k = curLo; k <= curHi; k++) {
     const a = masked[k];
-    s += a * a;
-    c++;
+    winSum += a * a;
   }
-  return c > 0 ? s / c : 0;
+  outEnv[scanLo] = curHi >= curLo ? winSum / (curHi - curLo + 1) : 0;
+
+  for (let i = scanLo + 1; i <= scanHi; i++) {
+    const nextLo = Math.max(vocalLo, i - envHalfBins);
+    const nextHi = Math.min(vocalHi, i + envHalfBins);
+    const add = nextHi > curHi ? masked[nextHi] * masked[nextHi] : 0;
+    const rem = nextLo > curLo ? masked[curLo] * masked[curLo] : 0;
+    winSum += add - rem;
+    if (winSum < 0) winSum = 0;
+    curLo = nextLo;
+    curHi = nextHi;
+    outEnv[i] = curHi >= curLo ? winSum / (curHi - curLo + 1) : 0;
+  }
 }
 
 /**
@@ -582,13 +595,14 @@ export class SingingLipSyncProcessor {
     const envHalfBins = Math.max(2, Math.round(100 / binHz));
     const sepBins = Math.max(4, Math.round(320 / binHz));
 
+    fillBandEnvelope(masked, env, scanLo, scanHi, vocalLo, vocalHi, envHalfBins);
+
     let p1Idx = scanLo;
     let p1Env = 0;
     let envSum = 0;
     let envCount = 0;
     for (let i = scanLo; i <= scanHi; i++) {
-      const e = computeBandEnv(masked, i, vocalLo, vocalHi, envHalfBins);
-      env[i] = e;
+      const e = env[i];
       envSum += e;
       envCount++;
       if (e > p1Env) {

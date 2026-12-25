@@ -8,6 +8,7 @@ import {
 import {
   applySingingLipSyncToParams,
   DEFAULT_SINGING_LIP_SYNC_SETTINGS,
+  fillBandEnvelope,
   isDefaultSingingLipSyncSettings,
   normalizeSingingLipSyncSettings,
   resolveSingingMouthPriority,
@@ -851,4 +852,34 @@ test('SingingLipSyncProcessor reproduces recorded mouth samples across vowels, d
       assert.ok(Math.abs(got - value) < 1e-9, `sample ${row}.${col}: ${got} vs ${value}`);
     });
   });
+});
+
+test('fillBandEnvelope matches direct window averaging across boundary clamps and varying window sizes', () => {
+  const n = 256;
+  const masked = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    masked[i] = i % 7 === 0 ? 0 : Math.abs(Math.sin(i * 0.37) * Math.cos(i * 0.11));
+  }
+  const cases = [
+    { scanLo: 10, scanHi: 120, vocalLo: 7, vocalHi: 180, envHalfBins: 4 },
+    { scanLo: 7, scanHi: 180, vocalLo: 7, vocalHi: 180, envHalfBins: 25 },
+    { scanLo: 12, scanHi: 12, vocalLo: 10, vocalHi: 15, envHalfBins: 2 },
+    { scanLo: 0, scanHi: 30, vocalLo: 0, vocalHi: 30, envHalfBins: 50 },
+  ];
+  const outEnv = new Float64Array(n);
+  for (const { scanLo, scanHi, vocalLo, vocalHi, envHalfBins } of cases) {
+    outEnv.fill(-1);
+    fillBandEnvelope(masked, outEnv, scanLo, scanHi, vocalLo, vocalHi, envHalfBins);
+    for (let i = scanLo; i <= scanHi; i++) {
+      const lo = Math.max(vocalLo, i - envHalfBins);
+      const hi = Math.min(vocalHi, i + envHalfBins);
+      let s = 0;
+      for (let k = lo; k <= hi; k++) s += masked[k] * masked[k];
+      const expected = s / (hi - lo + 1);
+      assert.ok(
+        Math.abs(outEnv[i] - expected) < 1e-12,
+        `mismatch at bin ${i}: got ${outEnv[i]} vs ${expected}`
+      );
+    }
+  }
 });
