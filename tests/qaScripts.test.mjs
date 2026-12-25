@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseReviewArgs } from '../scripts/qa/review-motion.mjs';
 
 const captureScript = fileURLToPath(new URL('../scripts/qa/capture-motion.mjs', import.meta.url));
 const script = fileURLToPath(new URL('../scripts/qa/check-physics.mjs', import.meta.url));
@@ -70,5 +71,29 @@ test('capture-motion refuses a pack the app would replace with the default chara
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('review-motion parseReviewArgs rejects missing flag values and invalid --sheet-fps cleanly', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qa-review-args-'));
+  try {
+    const clip = join(dir, 'idle.mp4');
+    writeFileSync(clip, 'stub');
+
+    for (const flag of ['--clip', '--master', '--rig', '--model', '--timeout', '--sheet-fps', '--crop', '--out']) {
+      const args = flag === '--clip' ? [flag] : ['--clip', clip, flag];
+      assert.throws(() => parseReviewArgs(args), new RegExp(`missing value for ${flag}`));
+    }
+
+    for (const badFps of ['0', '-5', 'abc', 'Infinity']) {
+      assert.throws(() => parseReviewArgs(['--clip', clip, '--sheet-fps', badFps]), /invalid --sheet-fps/);
+    }
+
+    const parsed = parseReviewArgs(['--clip', clip, '--sheet-fps', '12', '--dry-run']);
+    assert.equal(parsed.clip, clip);
+    assert.equal(parsed.sheetFps, 12);
+    assert.equal(parsed.dry, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
