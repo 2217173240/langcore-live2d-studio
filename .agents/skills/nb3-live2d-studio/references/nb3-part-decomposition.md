@@ -1,6 +1,6 @@
 # Nano Banana 3 Character & 47-Part Live2D Decomposition
 
-> Default order: lock the master sheet (§1), run the 4-pass batch split template ([nb3-batch-split-template.md](./nb3-batch-split-template.md)) for the first ~21 registered parts, then use the per-part prompts below (§3) only for the parts it does not produce. Without an API key for the script, use §3 for every part.
+> Default order: lock the master sheet (§1), run the 4-pass batch split template ([nb3-batch-split-template.md](./nb3-batch-split-template.md)) for the first ~21 registered parts, then use the per-part prompts below (§3) only for the parts it does not produce. Without `GEMINI_API_KEY` for the script, prefer a built-in native-RGBA Nano Banana 3 tool for §3; if no Nano Banana 3 backend is available (or it fails / hits quota limits), pause and follow the friendly setup / confirmation flow in `SKILL.md` before any fallback.
 
 ## 1. Master Reference Sheet Rules
 Before splitting any layer, generate or lock a single canonical **front neutral master image** (`864×1152` / `3:4` aspect ratio):
