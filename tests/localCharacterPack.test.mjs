@@ -520,3 +520,34 @@ test('parseLocalCharacterFiles leaves a transform alone when several imported pa
     }
   }
 });
+
+test('parseLocalCharacterFiles rejects unsafe path-traversal expression ids', () => {
+  const makePackEntries = (exprId) => [
+    {
+      path: 'pack.json',
+      bytes: utf8({
+        ...makeMinimalPackJson('expr_guard'),
+        expressions: [{ id: exprId, name: 'Test', params: { ParamCheek: 1 } }],
+      }),
+    },
+    { path: 'rig.json', bytes: utf8(makeMinimalRigJson('expr_guard')) },
+    { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+    { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+  ];
+  const opts = {
+    sourceId: 'zip:expr-guard',
+    label: 'expr-guard.zip',
+    createObjectUrl: () => 'blob:expr-guard/0',
+  };
+
+  for (const badId of ['../evil', 'a/b', 'a\\b', '.', '..', 'bad..id', '-leading']) {
+    assert.throws(
+      () => parseLocalCharacterFiles(makePackEntries(badId), opts),
+      /Invalid expression id/i,
+      `expected expression id "${badId}" to be rejected`
+    );
+  }
+
+  const [valid] = parseLocalCharacterFiles(makePackEntries('wink_v1.2-alt'), opts);
+  assert.equal(valid.expressions?.[0]?.id, 'wink_v1.2-alt');
+});

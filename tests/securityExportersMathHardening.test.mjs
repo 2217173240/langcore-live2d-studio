@@ -29,6 +29,8 @@ import {
 } from '../server/petBridgeCore.ts';
 import { ByteWriter } from '../src/export/binary.ts';
 import { writePsd } from '../src/export/psdWriter.ts';
+import { buildSafeExpressionEntryPath } from '../src/export/cubismExport.ts';
+import { parseExpressionSpec, sanitizeExpressionSpec } from '../src/characters/packSpecParsers.ts';
 import { stepCursorGaze, applyCursorGazeParams } from '../src/engine/cursorGaze.ts';
 import {
   computeCardTiltFromTracking,
@@ -666,4 +668,33 @@ test('validateCloudflareHeaders catches cross-:param Cache-Control collisions wi
   const result = validateCloudflareHeaders(headers);
   assert.equal(result.valid, false);
   assert.ok(result.errors.some((e) => e.includes('/a/b/c')));
+});
+
+test('expression ID parsers and Cubism ZIP expression entry builder block path traversal and stem collisions', () => {
+  for (const badId of ['../evil', 'a/b', 'a\\b', '.', '..', 'foo..bar', '.hidden']) {
+    assert.throws(
+      () => parseExpressionSpec({ id: badId, name: 'Bad', params: { ParamCheek: 1 } }, 'test'),
+      /Invalid expression id/i
+    );
+    assert.equal(
+      sanitizeExpressionSpec({ id: badId, name: 'Bad', params: { ParamCheek: 1 } }),
+      null
+    );
+  }
+
+  assert.equal(
+    parseExpressionSpec({ id: 'happy_2.0', name: 'Happy', params: { ParamCheek: 1 } }, 'test').id,
+    'happy_2.0'
+  );
+  assert.equal(
+    sanitizeExpressionSpec({ id: 'happy_2.0', name: 'Happy', params: { ParamCheek: 1 } })?.id,
+    'happy_2.0'
+  );
+
+  const used = new Set();
+  assert.equal(buildSafeExpressionEntryPath('happy', used), 'expressions/happy.exp3.json');
+  assert.equal(buildSafeExpressionEntryPath('../evil', used), 'expressions/evil.exp3.json');
+  assert.equal(buildSafeExpressionEntryPath('a/b', used), 'expressions/a-b.exp3.json');
+  assert.equal(buildSafeExpressionEntryPath('a-b', used), 'expressions/a-b-2.exp3.json');
+  assert.equal(buildSafeExpressionEntryPath('..', used), 'expressions/expression.exp3.json');
 });

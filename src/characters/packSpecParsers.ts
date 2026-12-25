@@ -530,9 +530,18 @@ export function retargetSiblingTransforms(
   });
 }
 
+const SAFE_EXPRESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
+
+export function isSafeExpressionId(id: string): boolean {
+  return SAFE_EXPRESSION_ID_RE.test(id) && !id.includes('..');
+}
+
 export function parseExpressionSpec(raw: unknown, field: string): CharacterExpressionSpec {
   if (!isRecord(raw)) throw new Error(`Invalid expression spec "${field}"`);
   const id = asNonEmptyString(raw.id, `${field}.id`);
+  if (!isSafeExpressionId(id)) {
+    throw new Error(`Invalid expression id "${id}" in ${field}`);
+  }
   const name = asNonEmptyString(raw.name, `${field}.name`);
   const nameZh = typeof raw.nameZh === 'string' && raw.nameZh.trim() ? raw.nameZh : name;
   const accent = typeof raw.accent === 'string' && raw.accent.trim() ? raw.accent.trim() : '#EC4899';
@@ -581,7 +590,7 @@ export function parseExpressionSpec(raw: unknown, field: string): CharacterExpre
 export function sanitizeExpressionSpec(raw: unknown): CharacterExpressionSpec | null {
   if (!isRecord(raw)) return null;
   const id = cleanCodePoints(raw.id, 48);
-  if (!id || !/^[A-Za-z0-9._-]+$/.test(id)) return null;
+  if (!id || !isSafeExpressionId(id)) return null;
   const name = cleanCodePoints(raw.name, 40) || id;
   const nameZh = cleanCodePoints(raw.nameZh, 40) || name;
   const accentRaw = cleanControlChars(raw.accent);
