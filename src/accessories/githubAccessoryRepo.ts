@@ -135,12 +135,23 @@ export function isAllowedRemoteAccessoryUrl(rawUrl: string): boolean {
   return isAllowedGitHubCdnUrl(rawUrl, ['.png']);
 }
 
+function normalizeAccessoryAssetPath(filePath: unknown): string | null {
+  if (typeof filePath !== 'string') return null;
+  const normalized = filePath.trim().replace(/^\.\//, '');
+  if (!SAFE_PNG_PATH_RE.test(normalized)) return null;
+  if (
+    normalized.includes('..') ||
+    normalized.includes('//') ||
+    normalized.includes('/./') ||
+    normalized.includes('\\')
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
 export function isSafeAccessoryAssetPath(filePath: unknown): filePath is string {
-  if (typeof filePath !== 'string') return false;
-  const trimmed = filePath.trim();
-  if (!SAFE_PNG_PATH_RE.test(trimmed)) return false;
-  if (trimmed.includes('..') || trimmed.includes('//') || trimmed.includes('\\')) return false;
-  return true;
+  return normalizeAccessoryAssetPath(filePath) !== null;
 }
 
 export function buildRepoBaseUrls(repo: ParsedGitHubRepo): [string, string] {
@@ -198,7 +209,8 @@ export function parseAccessoriesManifest(
     const rec = entry as Record<string, unknown>;
     const rawId = typeof rec.id === 'string' ? rec.id.trim() : '';
     if (!rawId || !/^[A-Za-z0-9._-]{1,64}$/.test(rawId)) continue;
-    if (!isSafeAccessoryAssetPath(rec.file)) continue;
+    const normalizedFile = normalizeAccessoryAssetPath(rec.file);
+    if (!normalizedFile) continue;
     const anchor: AccessoryAnchor = parseAccessoryAnchor(rec.anchor) ?? 'head';
     const parsedName = parseLocalizedNames(rec.name) ?? { fallback: rawId, names: {} };
 
@@ -208,7 +220,7 @@ export function parseAccessoriesManifest(
       size: typeof rec.scale === 'number' ? rec.scale : typeof rec.size === 'number' ? rec.size : 1.0,
     });
 
-    const src = `${base}/${rec.file.trim()}`;
+    const src = `${base}/${normalizedFile}`;
     if (!isAllowedRemoteAccessoryUrl(src)) continue;
 
     const key = fnv1aHex64(`${repo.spec}:${rawId}`);
