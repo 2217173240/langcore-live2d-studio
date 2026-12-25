@@ -338,7 +338,20 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 
 ## 감사의 글
 
-이 프로젝트의 메인테이너인 [@2217173240](https://github.com/2217173240) 님이 OpenAI의 [Codex for Open Source](https://openai.com/form/codex-for-oss/) 프로그램에 선정되었습니다. 오픈 소스 유지보수 활동을 지원해 주신 OpenAI에 감사드립니다.
+<p>
+  <a href="https://openai.com/form/codex-for-oss/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./openai-wordmark-white.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="./openai-wordmark-black.svg" />
+      <img src="./openai-wordmark-black.svg" alt="OpenAI" width="160" />
+    </picture>
+  </a>
+</p>
+<!-- Unmodified OpenAI brand assets: https://openai.com/brand/ (https://cdn.openai.com/brand/openai-logos.zip). OpenAI marks are not covered by this project's license. -->
+
+이 프로젝트의 메인테이너 및 핵심 기여자인 [@Misakago](https://github.com/Misakago), [@2217173240](https://github.com/2217173240), [@BEIzzI-awa](https://github.com/BEIzzI-awa) 님이 모두 OpenAI의 [Codex for Open Source](https://openai.com/form/codex-for-oss/) 프로그램에 선정되었습니다. 오픈 소스 유지보수 활동을 지원해 주신 OpenAI에 감사드립니다.
+
+OpenAI 로고는 OpenAI의 소유입니다. 개인의 프로그램 참여가 OpenAI의 이 프로젝트에 대한 공식적인 보증 또는 인증을 의미하지는 않습니다.
 
 ## 관련 링크
 

@@ -380,7 +380,20 @@ Huge thanks to the community contributors shipping features, fixes, and docs to 
 
 ### Acknowledgements
 
-[@2217173240](https://github.com/2217173240), one of this project's maintainers, was selected for OpenAI's [Codex for Open Source](https://openai.com/form/codex-for-oss/) program. We thank OpenAI for supporting open-source maintainers.
+<p>
+  <a href="https://openai.com/form/codex-for-oss/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./docs/openai-wordmark-white.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="./docs/openai-wordmark-black.svg" />
+      <img src="./docs/openai-wordmark-black.svg" alt="OpenAI" width="160" />
+    </picture>
+  </a>
+</p>
+<!-- Unmodified OpenAI brand assets: https://openai.com/brand/ (https://cdn.openai.com/brand/openai-logos.zip). OpenAI marks are not covered by this project's license. -->
+
+Project maintainers and core contributors [@Misakago](https://github.com/Misakago), [@2217173240](https://github.com/2217173240), and [@BEIzzI-awa](https://github.com/BEIzzI-awa) have been selected for OpenAI's [Codex for Open Source](https://openai.com/form/codex-for-oss/) program. We thank OpenAI for supporting open-source maintainers.
+
+The OpenAI logo belongs to OpenAI. Individual participation in the program does not imply official endorsement or certification of this project by OpenAI.
 
 ## Contributing
 
