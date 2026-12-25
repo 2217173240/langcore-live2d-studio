@@ -8,6 +8,7 @@ export const ANATOMY_SCHEMA_VERSION = 1;
 
 const VALID_PROPORTIONS = new Set(['standard', 'chibi', 'petite', 'tall']);
 const VALID_HEAD_TURNS = new Set(['none', 'analytic', 'keyform']);
+const VALID_HAIR_MODELS = new Set(['analytic', 'keyform']);
 const VALID_JAW_STYLES = new Set(['standard', 'articulated', 'muzzle']);
 const VALID_MOUTH_STYLES = new Set(['standard', 'wide', 'small', 'visor', 'muzzle']);
 const VALID_WEIGHTS = new Set(['light', 'medium', 'heavy']);
@@ -136,14 +137,74 @@ export function validateAnatomy(anatomy) {
     }
   }
 
+  if (anatomy.faceTurn !== undefined && typeof anatomy.faceTurn !== 'boolean') {
+    if (!isPlainObject(anatomy.faceTurn)) {
+      errors.push({
+        code: 'INVALID_ANATOMY_FACE_TURN',
+        message: 'anatomy.faceTurn must be a boolean or an object',
+      });
+    } else {
+      if (anatomy.faceTurn.enabled !== undefined && typeof anatomy.faceTurn.enabled !== 'boolean') {
+        errors.push({
+          code: 'INVALID_ANATOMY_FACE_TURN',
+          message: 'anatomy.faceTurn.enabled must be a boolean',
+        });
+      }
+      if (
+        anatomy.faceTurn.chinHeight !== undefined &&
+        (typeof anatomy.faceTurn.chinHeight !== 'number' || !Number.isFinite(anatomy.faceTurn.chinHeight))
+      ) {
+        errors.push({
+          code: 'INVALID_ANATOMY_FACE_TURN',
+          message: 'anatomy.faceTurn.chinHeight must be a finite number',
+        });
+      }
+      if (
+        anatomy.faceTurn.hairModel !== undefined &&
+        !VALID_HAIR_MODELS.has(anatomy.faceTurn.hairModel)
+      ) {
+        errors.push({
+          code: 'INVALID_ANATOMY_FACE_TURN',
+          message: `Invalid anatomy.faceTurn.hairModel ${JSON.stringify(anatomy.faceTurn.hairModel)} (expected analytic or keyform)`,
+        });
+      }
+      if (
+        anatomy.faceTurn.fairOutline !== undefined &&
+        (typeof anatomy.faceTurn.fairOutline !== 'number' || !Number.isFinite(anatomy.faceTurn.fairOutline))
+      ) {
+        errors.push({
+          code: 'INVALID_ANATOMY_FACE_TURN',
+          message: 'anatomy.faceTurn.fairOutline must be a finite number',
+        });
+      }
+    }
+  }
+
   if (anatomy.jaw !== undefined) {
     if (!isPlainObject(anatomy.jaw)) {
       errors.push({ code: 'INVALID_ANATOMY_JAW', message: 'anatomy.jaw must be an object' });
-    } else if (anatomy.jaw.style !== undefined && !VALID_JAW_STYLES.has(anatomy.jaw.style)) {
-      errors.push({
-        code: 'INVALID_ANATOMY_JAW',
-        message: `Invalid anatomy.jaw.style ${JSON.stringify(anatomy.jaw.style)}`,
-      });
+    } else {
+      if (anatomy.jaw.enabled !== undefined && typeof anatomy.jaw.enabled !== 'boolean') {
+        errors.push({
+          code: 'INVALID_ANATOMY_JAW',
+          message: 'anatomy.jaw.enabled must be a boolean',
+        });
+      }
+      if (anatomy.jaw.style !== undefined && !VALID_JAW_STYLES.has(anatomy.jaw.style)) {
+        errors.push({
+          code: 'INVALID_ANATOMY_JAW',
+          message: `Invalid anatomy.jaw.style ${JSON.stringify(anatomy.jaw.style)}`,
+        });
+      }
+      for (const field of ['dropPx', 'pivotY', 'width', 'bottomY']) {
+        const v = anatomy.jaw[field];
+        if (v !== undefined && (typeof v !== 'number' || !Number.isFinite(v))) {
+          errors.push({
+            code: 'INVALID_ANATOMY_JAW',
+            message: `anatomy.jaw.${field} must be a finite number`,
+          });
+        }
+      }
     }
   }
 

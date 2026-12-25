@@ -559,6 +559,53 @@ test('anatomy.mjs derives player-native numeric patches that parse cleanly via p
   assert.equal(parsed.hairHang, patch.hairHang);
   assert.equal(parsed.faceTurn?.hairModel, 'analytic');
   assert.ok(Array.isArray(parsed.physics) && parsed.physics.length === patch.physics.chains.length);
+
+  // Invalid jaw numeric/boolean fields and faceTurn fields must fail validateAnatomy
+  // instead of crashing deriveAnatomyRigPatch or emitting invalid rig.json
+  const badJawString = validateAnatomy({
+    schemaVersion: 1,
+    jaw: { style: 'articulated', dropPx: '12', enabled: 'yes' },
+  });
+  assert.equal(badJawString.ok, false);
+  assert.ok(badJawString.errors.some((e) => e.code === 'INVALID_ANATOMY_JAW' && e.message.includes('dropPx')));
+  assert.ok(badJawString.errors.some((e) => e.code === 'INVALID_ANATOMY_JAW' && e.message.includes('enabled')));
+  assert.throws(
+    () => deriveAnatomyRigPatch({ schemaVersion: 1, jaw: { style: 'articulated', dropPx: '12' } }, baseRig),
+    /Invalid anatomy declaration/
+  );
+
+  const badJawNan = validateAnatomy({
+    schemaVersion: 1,
+    jaw: { style: 'articulated', pivotY: Number.NaN, width: Number.POSITIVE_INFINITY, bottomY: 'bad' },
+  });
+  assert.equal(badJawNan.ok, false);
+  assert.equal(badJawNan.errors.filter((e) => e.code === 'INVALID_ANATOMY_JAW').length, 3);
+
+  const badFaceTurn = validateAnatomy({
+    schemaVersion: 1,
+    headTurn: 'analytic',
+    faceTurn: { chinHeight: Number.NaN, hairModel: 'bogus', fairOutline: '0.5', enabled: 1 },
+  });
+  assert.equal(badFaceTurn.ok, false);
+  assert.equal(badFaceTurn.errors.filter((e) => e.code === 'INVALID_ANATOMY_FACE_TURN').length, 4);
+  assert.throws(
+    () =>
+      deriveAnatomyRigPatch(
+        { schemaVersion: 1, headTurn: 'analytic', faceTurn: { chinHeight: Number.NaN, hairModel: 'bogus' } },
+        baseRig
+      ),
+    /Invalid anatomy declaration/
+  );
+
+  assert.equal(validateAnatomy({ schemaVersion: 1, faceTurn: 'invalid' }).ok, false);
+  assert.equal(
+    validateAnatomy({
+      schemaVersion: 1,
+      faceTurn: { enabled: true, chinHeight: 1.0, hairModel: 'keyform', fairOutline: 0.4 },
+      jaw: { enabled: true, style: 'standard', dropPx: 14, pivotY: 320, width: 120, bottomY: 380 },
+    }).ok,
+    true
+  );
 });
 
 test('saveNativePart validates inputs and leaves caller buffer untouched when cleanDust is true', () => {
