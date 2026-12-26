@@ -111,9 +111,23 @@
   letter-spacing: .06em;
 }
 #voice-lab meter { width: 100%; min-width: 28px; height: 14px; }
-#voice-lab .lab-assets {
+#voice-lab .lab-assets,
+#voice-lab .lab-pet {
   border-top: 1px solid var(--md-sys-color-outline-variant);
   padding-top: 8px;
+}
+#voice-lab .lab-pet a {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  flex: none;
+  max-width: 40%;
+  padding-inline: 4px;
+  border-radius: 6px;
+  color: var(--md-sys-color-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 #voice-lab .lab-error { color: var(--md-sys-color-error); }
 

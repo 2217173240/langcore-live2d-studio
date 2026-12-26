@@ -2,6 +2,9 @@ import './lab-panel.css';
 
 const copy = {
   en: {
+    preview: 'Open Pet preview',
+    handoff: 'The new tab takes over playback until you close it. Custom characters use the default character.',
+    returnAudio: 'Close this tab to return playback to Studio.',
     sample: 'Test tone', clear: 'Clear WAV', proposed: 'Approve to check default character assets',
     title: 'Offline voice lab', collapse: 'Collapse', expand: 'Expand', close: 'Close',
     privacy: 'Offline protocol replay only. No live model, microphone or uploads.',
@@ -15,6 +18,9 @@ const copy = {
     checking: 'Checking', done: 'Done', cancelled: 'Cancelled', failed: 'Check failed',
   },
   'zh-CN': {
+    preview: '预览桌宠',
+    handoff: '新标签页会接管试播，关闭后交还。非内置角色将使用默认角色。',
+    returnAudio: '关闭此标签页，将试播交还给 Studio。',
     sample: '试播提示音', clear: '移除 WAV', proposed: '确认后检查默认角色资源',
     title: '离线语音实验室', collapse: '收起', expand: '展开', close: '关闭',
     privacy: '仅离线协议回放。不连接实时模型，不使用麦克风，不上传音频。',
@@ -28,6 +34,9 @@ const copy = {
     checking: '正在检查', done: '检查完成', cancelled: '已取消', failed: '检查失败',
   },
   'zh-TW': {
+    preview: '預覽桌寵',
+    handoff: '新分頁會接管試播，關閉後交還。非內建角色將使用預設角色。',
+    returnAudio: '關閉此分頁，將試播交還給 Studio。',
     sample: '試播提示音', clear: '移除 WAV', proposed: '確認後檢查預設角色資源',
     title: '離線語音實驗室', collapse: '收合', expand: '展開', close: '關閉',
     privacy: '僅離線協定回放。不連線至即時模型，不使用麥克風，不上傳音訊。',
@@ -41,6 +50,9 @@ const copy = {
     checking: '正在檢查', done: '檢查完成', cancelled: '已取消', failed: '檢查失敗',
   },
   ja: {
+    preview: 'デスクトップペットをプレビュー',
+    handoff: '新しいタブを閉じるまで、そちらで試聴します。標準搭載以外のキャラクターは初期キャラクターで表示します。',
+    returnAudio: 'このタブを閉じると、Studio で再び試聴できます。',
     sample: 'テスト音', clear: 'WAV を解除', proposed: '承認後に初期キャラクターの素材を確認します',
     title: 'オフライン音声ラボ', collapse: '折りたたむ', expand: '展開する', close: '閉じる',
     privacy: 'オフラインでのプロトコル再生のみ。リアルタイムモデルへの接続、マイクの使用、アップロードはありません。',
@@ -54,6 +66,9 @@ const copy = {
     checking: '確認中', done: '確認完了', cancelled: '中止しました', failed: '確認失敗',
   },
   ko: {
+    preview: '펫 미리보기',
+    handoff: '새 탭을 닫을 때까지 그곳에서 재생합니다. 내장 캐릭터가 아니면 기본 캐릭터를 표시합니다.',
+    returnAudio: '이 탭을 닫으면 Studio에서 다시 재생할 수 있습니다.',
     sample: '테스트 음', clear: 'WAV 제거', proposed: '승인 후 기본 캐릭터 리소스를 확인합니다',
     title: '오프라인 음성 실험실', collapse: '접기', expand: '펼치기', close: '닫기',
     privacy: '오프라인 프로토콜 재생 전용입니다. 실시간 모델 연결, 마이크 사용, 업로드는 없습니다.',
@@ -68,7 +83,7 @@ const copy = {
   },
 };
 
-export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClose }) {
+export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClose, getPetPreviewUrl }) {
   const panel = document.createElement('aside');
   panel.id = 'voice-lab';
   panel.setAttribute('aria-labelledby', 'voice-lab-title');
@@ -106,6 +121,9 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
         <button type="button" class="lab-check"></button>
         <span id="voice-lab-check" role="status"></span>
       </div>
+      <div class="lab-row lab-pet">
+        <span id="voice-lab-handoff"></span>
+      </div>
     </div>`;
   const find = selector => panel.querySelector(selector);
   const body = find('#voice-lab-body');
@@ -121,6 +139,18 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
   const filename = find('bdi');
   const playback = find('#voice-lab-playback');
   const assets = find('#voice-lab-check');
+  const handoff = find('#voice-lab-handoff');
+  const preview = getPetPreviewUrl ? document.createElement('a') : null;
+  if (preview) {
+    preview.target = '_blank';
+    preview.rel = 'noopener noreferrer';
+    preview.setAttribute('aria-describedby', handoff.id);
+    // The character may change while the lab stays mounted.
+    const refresh = () => { preview.href = getPetPreviewUrl(); };
+    refresh();
+    preview.onfocus = preview.onpointerdown = preview.onclick = preview.onauxclick = refresh;
+    handoff.before(preview);
+  }
   const state = { phase: 'empty', task: 'idle', name: '', checked: 0, total: 0, bytes: 0 };
   let labels;
 
@@ -156,6 +186,8 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
     find('h2').textContent = labels.title;
     find('.lab-privacy').textContent = labels.privacy;
     find('#voice-lab-format').textContent = labels.format;
+    handoff.textContent = preview ? labels.handoff : labels.returnAudio;
+    if (preview) preview.textContent = labels.preview;
     choose.textContent = labels.choose;
     clear.textContent = labels.clear;
     file.setAttribute('aria-label', labels.choose);
@@ -169,7 +201,7 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
 
   panel.onkeydown = event => {
     // A held key must not activate the opposite action on the same button.
-    if (event.repeat && event.key === 'Enter' && event.target instanceof HTMLButtonElement) event.preventDefault();
+    if (event.repeat && event.key === 'Enter' && event.target.matches('button, a')) event.preventDefault();
     if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) event.stopPropagation();
   };
   fold.onclick = () => {
