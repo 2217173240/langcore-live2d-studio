@@ -15,11 +15,13 @@ description: >-
 
 # Nano Banana 3 → Web Live2D Studio Workflow
 
-Build a zero-SDK, commercial-grade Web Live2D character and responsive Studio (MD3 + Apple HIG) from a single character concept sheet, verified visually on desktop & mobile and shipped as a 100% self-contained static bundle on Cloudflare Workers Static Assets.
+Use this guide to create a Web Live2D character, verify it on desktop and mobile, and package it for the web.
+
+The skill folder contains instructions and references. Run the tools from a full [Studio checkout](https://github.com/Misakago/langcore-live2d-studio). Use `uv sync` for the Python split tools and `pnpm install --frozen-lockfile` for rigkit and Studio.
 
 ## Choosing Your Scope
 
-**Agree on the deliverable.** For independent original PNGs and rig data the creator controls, keep their chosen terms with the files. The local pack path does not set a license. For an official capsule, follow the [application](../../../.github/ISSUE_TEMPLATE/05-capsule-slot.yml). For a complete export or a build with the player, check [the files and notices to include](../../../docs/ASSETS_LICENSE.md#original-characters). Technical quality alone does not establish commercial rights.
+**Agree on the deliverable.** For independent original PNGs and rig data the creator controls, keep their chosen terms with the files. The local pack path does not set a license. For an official capsule, follow the [application](https://github.com/Misakago/langcore-live2d-studio/blob/main/.github/ISSUE_TEMPLATE/05-capsule-slot.yml). For a complete export or a build with the player, check [the files and notices to include](https://github.com/Misakago/langcore-live2d-studio/blob/main/docs/ASSETS_LICENSE.md#original-characters). Technical quality alone does not establish commercial rights.
 
 - **Adding a new character to this Studio repository**: Complete **Phase 1** (master sheet, 4-pass batch split, remaining NB3 parts, `rigkit` `schema: 2` pack extraction), wire a decoupled pack (`src/characters/<id>/pack.json` + `public/characters/<id>/` + `pnpm run check:packs`) or package a zero-deploy GitHub repo (`?pkg=owner/repo`), then verify with **Phase 5** (Playwright QA). Do not rebuild core Phases 2–4 or hardcode character IDs in `src/`.
 - **Building a standalone Studio from scratch**: Follow all 6 phases in order.
@@ -65,7 +67,7 @@ Follow these 6 phases in order. Read the linked reference file before executing 
 - Complete math, shader passes, and distortion pitfall fixes: [references/webgl2-rig-physics-anime.md](./references/webgl2-rig-physics-anime.md)
 
 ### Phase 3: Local ARKit 52 Face Tracking & Privacy Mode
-1. Bundle MediaPipe Vision WASM + `face_landmarker.task` locally under `public/mediapipe/` (zero runtime CDN dependencies).
+1. Use the [player's local MediaPipe paths](./references/studio-ui-tracking-mobile.md) and verify them with external network access blocked.
 2. Apply per-channel **One-Euro Filter** (jitter-free when still, instant response on fast motion) + optional Web Audio microphone lip-sync.
 3. Implement **Privacy Mode (point-cloud mode)**: hide raw RGB `<video>` and render a dark cyan/green facial landmark wireframe instead.
 4. Always trigger UI telemetry sync immediately whenever `faceDetected` flips (never throttle boolean edge transitions behind a slow UI timer).
@@ -78,15 +80,15 @@ Follow these 6 phases in order. Read the linked reference file before executing 
 
 ### Phase 5: Automated Visual QA & Showcase Verification
 1. Build with Vite (`base: './'`) and launch Playwright with WebGL enabled (`--use-gl=angle --use-angle=metal --enable-webgl --ignore-gpu-blocklist`).
-2. Open `?char=<id>` (or `?pkg=owner/repo`), pre-set first-visit `localStorage` keys (`live2d-studio-tour-done`, `live2d-studio-bgm-consent`) so onboarding modals do not block clicks, stub optional `/api/presence` & `/api/iphone/status` routes on bare static servers, and capture + **visually inspect** screenshots (`read_file`) across:
+2. Start with a fresh browser profile. Check the home page, then open `?char=<id>` for a built-in pack or `?pkg=owner/repo` for an online package. Capture and inspect screenshots at both sizes.
    - Desktop `1440×900` (neutral, expressions, extreme head/body poses, wireframe)
    - Mobile `390×844` @ 2x touch (home, expression sheet open, dark mode tracking idle, active privacy PiP)
 3. **Test each character separately.** Hold the torso still. Check neutral and yaw, pitch and roll independently at both limits. Isolate both arm sliders at ±0.5 and ±1. Then combine head motion, body lean and opposite arm movements. Inspect close-ups of the jaw and shoulder joins as well as the full silhouette. Check that tails stay attached to the waist, garments stay with the torso, hands keep contact and no second sleeve or prop appears. Repeat after any asset replacement. Require zero console errors, page errors and failed asset requests. Recheck eye shear, toolbar clearance and idle PiP.
 
 ### Phase 6: Self-Contained Packaging, Zero-Deploy `?pkg=` & Cloudflare Deployment
 1. **Zero-deploy sharing (recommended for new characters)**: Publish a public GitHub repo using `Misakago/langcore-live2d-package-template` (`langcore.json` schema 1, `characters/<id>/pack.json` with `assetBase: "."`, `rig.json` with `parts/<id>.png`, `avatar.png`, `LICENSE.md`) and share `https://langcore-live2d-studio.togetherconsider.workers.dev/?pkg=<owner>/<repo>` (tracks `main`, or pin `@v1.0.0` for immutable jsDelivr caching).
-2. **Self-contained bundle**: Delete `.DS_Store` inside `dist/`, refresh static handoff archive (`zip -qr`), and verify zero external CDN/font URLs.
-3. **Cloudflare Workers Static Assets** (if self-hosting the full Studio): Configure `config/wrangler.jsonc` (`assets.directory` pointing at `dist/`, `not_found_handling: "single-page-application"`, current `compatibility_date`), run `pnpm run deploy`, then smoke-test the live URL (`/` + `rig.json` + a part PNG + `mediapipe/face_landmarker.task`) for `HTTP 200`.
+2. **Static bundle**. Serve `dist/` over HTTP. Check built-in characters and local tracking with external requests blocked.
+3. **Cloudflare Workers Static Assets**. For an authorized deployment, follow the [deployment guide](https://github.com/Misakago/langcore-live2d-studio/blob/main/docs/DEPLOYMENT.md) and verify the Worker endpoints as well as the assets.
 - Packaging, QA scripts, demo recording & Cloudflare deploy commands: [references/packaging-qa-cloudflare.md](./references/packaging-qa-cloudflare.md)
 
 ## Optional suggestion: Community Workshop
@@ -108,5 +110,5 @@ If a phase failed, suggest a Character remake issue: https://github.com/Misakago
 | **Anime fidelity** | translucent brows (~68% alpha over bangs), translucent upper lashes (~28% alpha over bangs), dynamic bangs forehead shadow |
 | **Studio minimalism** | Zero redundant top-left logo, zero verbose subtitles/badges, zero decorative dots in buttons |
 | **Mobile ergonomics** | `100dvh`, `viewport-fit=cover`, non-blocking `42dvh` sheet, gentle `0.08–0.10` lift, idle PiP hidden (`1×1 opacity: 0`) |
-| **Engine neutrality** | Keep Studio `src/engine/` (Studio-side helpers) and `banana-live2d-player`'s `src/engine/` (rendering/physics/tracking engine) character-agnostic; put character behavior in `rig.json` and canonical roles from [`rigRoles.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/rigRoles.ts) in `banana-live2d-player` ([checklist](../../../docs/CHARACTER_COMPATIBILITY_CHECKLIST.en.md)) |
+| **Engine neutrality** | Keep Studio `src/engine/` (Studio-side helpers) and `banana-live2d-player`'s `src/engine/` (rendering/physics/tracking engine) character-agnostic; put character behavior in `rig.json` and canonical roles from [`rigRoles.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/rigRoles.ts) in `banana-live2d-player` ([checklist](https://github.com/Misakago/langcore-live2d-studio/blob/main/docs/CHARACTER_COMPATIBILITY_CHECKLIST.en.md)) |
 | **Security & hygiene** | Never store API keys in repo/scripts; scrub `.DS_Store` before zip/deploy |

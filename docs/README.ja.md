@@ -180,7 +180,7 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
   - [`studio-ui-tracking-mobile.md`](../.agents/skills/nb3-live2d-studio/references/studio-ui-tracking-mobile.md) — MD3 + Apple HIG UI・ローカル ARKit 52 顔認識・プライバシーモード・モバイル最適化。
   - [`packaging-qa-cloudflare.md`](../.agents/skills/nb3-live2d-studio/references/packaging-qa-cloudflare.md) — 完全オフラインビルド・Playwright WebGL 視覚 QA・Cloudflare Workers デプロイ。
 
-**使い方**：`.agents/skills/nb3-live2d-studio/` を自分のプロジェクトの `.agents/skills/`（または `~/.gemini/config/skills/`）にコピーし、キャラクター設定画を渡して `nb3-live2d-studio` に沿って制作するよう指示してください。
+`.agents/skills/nb3-live2d-studio/` を自分のプロジェクトの `.agents/skills/` にコピーすると制作手順を再利用できます。一括分割と rigkit を使うには、Studio リポジトリ全体を取得し、ルートで必要な依存関係をインストールしてコマンドを実行してください。
 
 </details>
 

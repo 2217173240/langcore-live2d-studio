@@ -180,7 +180,7 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
   - [`studio-ui-tracking-mobile.md`](../.agents/skills/nb3-live2d-studio/references/studio-ui-tracking-mobile.md) — MD3 + Apple HIG 데스크톱/모바일 UI, 로컬 MediaPipe ARKit 52 + One-Euro 필터 및 프라이버시 모드.
   - [`packaging-qa-cloudflare.md`](../.agents/skills/nb3-live2d-studio/references/packaging-qa-cloudflare.md) — Zero-CDN 정적 번들링, Playwright WebGL 시각 QA 및 Cloudflare Workers 배포.
 
-**사용 방법**: `.agents/skills/nb3-live2d-studio/` 폴더를 내 프로젝트의 `.agents/skills/`(또는 전역 `~/.gemini/config/skills/`)로 복사한 뒤, 에이전트에게 캐릭터 설정화를 전달하며 `nb3-live2d-studio` 스킬을 따라 제작해 달라고 요청하세요.
+`.agents/skills/nb3-live2d-studio/` 폴더를 프로젝트의 `.agents/skills/`로 복사하면 제작 지침을 재사용할 수 있습니다. 일괄 분리와 rigkit을 사용하려면 Studio 저장소 전체를 내려받고 루트에서 필요한 의존성을 설치한 뒤 명령을 실행하세요.
 
 </details>
 

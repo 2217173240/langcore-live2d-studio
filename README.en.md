@@ -196,7 +196,7 @@ This repository ships a complete, production-tested **Agent Skill** at [`.agents
   - [`studio-ui-tracking-mobile.md`](./.agents/skills/nb3-live2d-studio/references/studio-ui-tracking-mobile.md) — MD3 + Apple HIG desktop & mobile Studio UI, local MediaPipe ARKit 52 + One-Euro filter, Privacy Mode, and multi-touch gestures.
   - [`packaging-qa-cloudflare.md`](./.agents/skills/nb3-live2d-studio/references/packaging-qa-cloudflare.md) — Zero-CDN static bundling, Playwright WebGL visual QA, demo recording, and Cloudflare Workers Static Assets deployment.
 
-**How to use in your own project**: copy `.agents/skills/nb3-live2d-studio/` into your workspace `.agents/skills/` directory (or global `~/.gemini/config/skills/`), give your agent a character reference sheet, and ask it to follow `nb3-live2d-studio`.
+Copy `.agents/skills/nb3-live2d-studio/` into your project's `.agents/skills/` to reuse the instructions. For batch splitting and rigkit, keep a full Studio checkout, install the relevant dependencies and run the commands from its root.
 
 </details>
 
