@@ -143,8 +143,9 @@ const mobileStudioChromeLoader = createRetryableLazy(
 );
 import { WorkshopShelf } from './components/WorkshopShelf';
 import { itemSlug } from './sarCard/sarPresets';
-const LazyCommandPalette = lazy(() =>
-  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+const commandPaletteLoader = createRetryableLazy(
+  () => import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
+  { exportName: 'CommandPalette' }
 );
 import type { CubismExportSummary } from './components/CubismExportDialog';
 const cubismExportDialogLoader = createRetryableLazy(
@@ -253,8 +254,9 @@ import {
   wearAccessory,
   type WornAccessory,
 } from './accessories/userAccessories';
-const LazyExtensionHubPanel = lazy(() =>
-  import('./packages/ExtensionHubPanel').then((m) => ({ default: m.ExtensionHubPanel }))
+const extensionHubLoader = createRetryableLazy(
+  () => import('./packages/ExtensionHubPanel').then((m) => ({ default: m.ExtensionHubPanel })),
+  { exportName: 'ExtensionHubPanel' }
 );
 import { loadLocalCharacterFolder, loadLocalCharacterZip, prepareRigExport } from './packages/localCharacterPack';
 import { LOCAL_PACK_TOAST_COPY } from './packages/packageToastCopy';
@@ -625,22 +627,12 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [privacyConfirmOpen, setPrivacyConfirmOpen] = useState<boolean>(false);
   const [, setLazyChunkRetryTick] = useState(0);
-  const retryMobileChromeChunk = useCallback(() => {
-    mobileStudioChromeLoader.reset();
+  const retryPanel = (loader: { reset(): void }) => {
+    loader.reset();
     setLazyChunkRetryTick((n) => n + 1);
-  }, []);
-  const retryShortcutHelpChunk = useCallback(() => {
-    shortcutHelpModalLoader.reset();
-    setLazyChunkRetryTick((n) => n + 1);
-  }, []);
-  const retryCubismExportChunk = useCallback(() => {
-    cubismExportDialogLoader.reset();
-    setLazyChunkRetryTick((n) => n + 1);
-  }, []);
-  const retryPrivacyConfirmChunk = useCallback(() => {
-    privacyConfirmDialogLoader.reset();
-    setLazyChunkRetryTick((n) => n + 1);
-  }, []);
+  };
+  const LazyCommandPalette = commandPaletteLoader.getComponent();
+  const LazyExtensionHubPanel = extensionHubLoader.getComponent();
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [manifest, setManifest] = useState<RigManifest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -5765,7 +5757,7 @@ export function App() {
         <div inert={mobileChromeOff} aria-hidden={mobileChromeOff} className={mobileChromeOff ? 'chrome-off' : 'contents'}>
         <LazyChunkBoundary
           variant="chrome"
-          onRetry={retryMobileChromeChunk}
+          onRetry={() => retryPanel(mobileStudioChromeLoader)}
         >
         <MobileChrome
           key={mobileStudioChromeLoader.getAttempt()}
@@ -6403,7 +6395,11 @@ export function App() {
       )}
 
       {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && accessoryPanelOpen && (
-        <Suspense fallback={null}>
+        <LazyChunkBoundary
+          variant="modal"
+          onRetry={() => retryPanel(extensionHubLoader)}
+          onDismiss={handleCloseAccessoryPanel}
+        >
           <LazyExtensionHubPanel
             open={accessoryPanelOpen}
             onClose={handleCloseAccessoryPanel}
@@ -6474,7 +6470,7 @@ export function App() {
             }}
             onNotify={showToast}
           />
-        </Suspense>
+        </LazyChunkBoundary>
       )}
 
       {pendingConsentPlugin !== null && (
@@ -6682,7 +6678,11 @@ export function App() {
 
       {/* Command Palette (⌘K / Ctrl+K) */}
       {!isObsMode && commandPaletteOpen && (
-        <Suspense fallback={null}>
+        <LazyChunkBoundary
+          variant="modal"
+          onRetry={() => retryPanel(commandPaletteLoader)}
+          onDismiss={handleCloseCommandPalette}
+        >
           <LazyCommandPalette
             onOpenGroup={handleOpenGroup}
             capabilities={capabilities}
@@ -6750,7 +6750,7 @@ export function App() {
           onReplayTour={handleReplayTour}
           onToggleChrome={handleToggleChrome}
         />
-        </Suspense>
+        </LazyChunkBoundary>
       )}
 
       {!isObsMode && chromeHidden && (
@@ -6779,7 +6779,7 @@ export function App() {
         return (
           <LazyChunkBoundary
             variant="modal"
-            onRetry={retryShortcutHelpChunk}
+            onRetry={() => retryPanel(shortcutHelpModalLoader)}
             onDismiss={handleCloseShortcuts}
           >
             <ShortcutHelp
@@ -6795,7 +6795,7 @@ export function App() {
         return (
           <LazyChunkBoundary
             variant="modal"
-            onRetry={retryCubismExportChunk}
+            onRetry={() => retryPanel(cubismExportDialogLoader)}
             onDismiss={handleCloseCubismExport}
           >
             <CubismDialog
@@ -6812,7 +6812,7 @@ export function App() {
           <LazyChunkBoundary
             variant="modal"
             safetyNote={LAZY_CHUNK_COPY[locale].privacySafeNote}
-            onRetry={retryPrivacyConfirmChunk}
+            onRetry={() => retryPanel(privacyConfirmDialogLoader)}
             onDismiss={handleCancelPrivacyOff}
           >
             <PrivacyDialog
