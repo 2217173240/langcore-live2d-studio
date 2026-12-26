@@ -1,70 +1,50 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { crc32 as referenceCrc32 } from 'node:zlib';
+import { unzipSync } from 'fflate';
 
 import { crc32 } from '../src/export/binary.ts';
 import { writeZip } from '../src/export/zipWriter.ts';
 
-function readDosTimestamps(bytes) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  // Local file header starts at offset 0: mod time at 10, mod date at 12.
-  assert.equal(view.getUint32(0, true), 0x04034b50);
-  const localTime = view.getUint16(10, true);
-  const localDate = view.getUint16(12, true);
+test('ZIP readers recover UTF-8 paths, bytes and timestamps, including the invalid-date fallback', async () => {
+  const entries = [
+    { path: 'parts/data.bin', data: Uint8Array.of(0x50, 0x4b, 0x01, 0x02, 0xff) },
+    { path: 'expressions/害羞.exp3.json', data: new TextEncoder().encode('{"name":"害羞"}') },
+    { path: 'empty.txt', data: new Uint8Array() },
+  ];
+  const valid = new Date(2025, 4, 15, 10, 20, 30);
+  const epoch = new Date(1980, 0, 1);
+  for (const [input, expected] of [[valid, valid], [new Date(NaN), epoch], ['not-a-date', epoch]]) {
+    const blob = writeZip(entries, input);
+    assert.equal(blob.type, 'application/zip');
+    const bytes = Buffer.from(await blob.arrayBuffer());
+    const files = unzipSync(bytes, { filter: ({ mtime }) => {
+      assert.deepEqual(mtime, expected);
+      return true;
+    } });
+    assert.deepEqual(Object.keys(files).sort(), entries.map(entry => entry.path).sort());
+    for (const { path, data } of entries) assert.deepEqual(files[path], data, path);
 
-  // Locate central directory header signature 0x02014b50.
-  let cdOffset = -1;
-  for (let i = 0; i <= bytes.length - 4; i++) {
-    if (view.getUint32(i, true) === 0x02014b50) {
-      cdOffset = i;
-      break;
+    // fflate reads the central directory but does not check CRCs or local timestamps.
+    const end = bytes.lastIndexOf(Buffer.from('PK\x05\x06'));
+    assert.ok(end >= 0);
+    assert.equal(bytes.readUInt16LE(end + 10), entries.length);
+    let central = bytes.readUInt32LE(end + 16);
+    for (let i = 0; i < entries.length; i++) {
+      assert.equal(bytes.readUInt32LE(central), 0x02014b50);
+      const local = bytes.readUInt32LE(central + 42);
+      assert.equal(bytes.readUInt32LE(local), 0x04034b50);
+      assert.equal(bytes.readUInt32LE(local + 10), bytes.readUInt32LE(central + 12));
+      const name = bytes.toString('utf8', local + 30, local + 30 + bytes.readUInt16LE(local + 26));
+      const crc = referenceCrc32(files[name]);
+      assert.equal(bytes.readUInt32LE(local + 14), crc, name);
+      assert.equal(bytes.readUInt32LE(central + 16), crc, name);
+      central += 46 + bytes.readUInt16LE(central + 28) + bytes.readUInt16LE(central + 30) + bytes.readUInt16LE(central + 32);
     }
   }
-  assert.ok(cdOffset > 0, 'central directory header must be present');
-  const centralTime = view.getUint16(cdOffset + 12, true);
-  const centralDate = view.getUint16(cdOffset + 14, true);
-
-  return { localTime, localDate, centralTime, centralDate };
-}
-
-test('writeZip falls back to DOS epoch 1980-01-01 00:00:00 for invalid Date inputs', async () => {
-  const entry = { path: 'hello.txt', data: new TextEncoder().encode('ok') };
-
-  for (const badDate of [new Date('invalid'), new Date(Number.NaN), 'not-a-date']) {
-    const blob = writeZip([entry], badDate);
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    const ts = readDosTimestamps(bytes);
-    assert.equal(ts.localTime, 0x0000);
-    assert.equal(ts.localDate, 0x0021);
-    assert.equal(ts.centralTime, 0x0000);
-    assert.equal(ts.centralDate, 0x0021);
-  }
 });
 
-test('writeZip preserves valid Date timestamps unchanged', async () => {
-  const entry = { path: 'hello.txt', data: new TextEncoder().encode('ok') };
-  const valid = new Date(2025, 4, 15, 10, 20, 30);
-  const expectedTime = (10 << 11) | (20 << 5) | (30 >> 1);
-  const expectedDate = ((2025 - 1980) << 9) | (5 << 5) | 15;
-
-  const bytes = new Uint8Array(await writeZip([entry], valid).arrayBuffer());
-  const ts = readDosTimestamps(bytes);
-  assert.equal(ts.localTime, expectedTime);
-  assert.equal(ts.localDate, expectedDate);
-  assert.equal(ts.centralTime, expectedTime);
-  assert.equal(ts.centralDate, expectedDate);
-});
-
-/** Bit-at-a-time CRC-32 (ISO-HDLC), independent of the lookup tables under test. */
-function referenceCrc32(data) {
-  let c = 0xffffffff;
-  for (const byte of data) {
-    c ^= byte;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  }
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-test('crc32 matches the standard check value and a bitwise reference at every block remainder', () => {
+test('crc32 matches the standard check value and zlib at every block remainder', () => {
   assert.equal(crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
 
   const bytes = Uint8Array.from({ length: 300 }, (_, i) => (i * 167 + (i >> 3) * 29 + 0x80) & 0xff);
