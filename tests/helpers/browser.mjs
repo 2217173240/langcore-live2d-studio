@@ -50,7 +50,8 @@ async function startBrowser() {
       obsBridgePlugin(), petBridgePlugin(), agentDriverPlugin(),
     ],
     server: {
-      host: '127.0.0.1', port: Number(process.env.BROWSER_TEST_PORT ?? 0), strictPort: true,
+      host: '127.0.0.1',
+      ...(process.env.BROWSER_TEST_PORT && { port: Number(process.env.BROWSER_TEST_PORT), strictPort: true }),
       hmr: false, watch: null,
       fs: { allow: [root, realpathSync(join(root, 'node_modules')), cacheDir] },
     },
@@ -69,9 +70,11 @@ async function startBrowser() {
 }
 
 after(async () => {
-  await browser?.close();
-  await server?.close();
-  if (cacheDir) rmSync(cacheDir, { recursive: true, force: true });
+  try {
+    await Promise.all([browser?.close(), server?.close()]);
+  } finally {
+    if (cacheDir) rmSync(cacheDir, { recursive: true, force: true });
+  }
 });
 
 // One local Studio and browser per file. Each case gets a clean storage and permission scope.
