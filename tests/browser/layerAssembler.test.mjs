@@ -4,6 +4,36 @@ import { PNG } from 'pngjs';
 import { extractLocalZipEntries } from '../../src/packages/localZipEntries.ts';
 import { browserTest } from '../helpers/browser.mjs';
 
+browserTest('the mobile extension panel keeps local imports reachable when space runs out', async (_, { page, context, origin }) => {
+  const cdp = await context.newCDPSession(page);
+  await page.emulateMedia({ reducedMotion: 'reduce', contrast: 'more' });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(origin + '/?mode=manual');
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.locator('[data-accessory-library-toggle]').click();
+  const hub = page.locator('[data-extension-hub]');
+  await hub.getByRole('button', { name: /^Accessories \(/ }).click();
+  const assemble = hub.getByRole('button', { name: /Assemble Layers/ });
+  const close = hub.getByRole('button', { name: 'Close', exact: true });
+  for (const [width, height, font] of [[844, 240, 16], [568, 320, 32]]) {
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: font } });
+    await page.setViewportSize({ width, height });
+    await assemble.click();
+    const dialog = page.getByRole('dialog', { name: 'Assemble Local Layers' });
+    await dialog.getByText('Cancel', { exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+    // Automatic scroll-into-view can hide a nested scroller that traps real wheel input.
+    await assemble.hover();
+    await page.mouse.wheel(0, -1000);
+    await page.waitForFunction(button => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    }, await close.elementHandle());
+  }
+  await close.click();
+  await hub.waitFor({ state: 'detached' });
+});
+
 browserTest('real PNG and WebP files retain painted bounds, alpha thresholds and crop pixels', async (_t, { origin, page }) => {
   await page.goto(origin + '/__blank');
   const result = await page.evaluate(async () => {

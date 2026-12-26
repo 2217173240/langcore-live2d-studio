@@ -65,7 +65,13 @@ test('production ZIP ships the single-character art, notices, README and runnabl
   assert.deepEqual(new Set(images), new Set(['public/model/avatar.png', ...textures]));
   assert.deepEqual(paths.filter(path => path.endsWith('/pack.json')), ['src/characters/langcore/pack.json']);
   assert.equal(paths.some(path => path.startsWith('public/characters/')), false);
-  for (const path of ['scripts/texture-viewer/index.html', 'scripts/qa/slider-interaction.html', 'LICENSE', 'docs/ASSETS_LICENSE.md', 'public/model/NOTICE.txt', 'public/model/rig.json', ...images]) {
+  for (const path of [
+    'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'index.html', 'tsconfig.json', 'config/vite.config.ts',
+    'scripts/texture-viewer/index.html', 'scripts/qa/slider-interaction.html',
+    'LICENSE', 'docs/ASSETS_LICENSE.md', 'public/model/NOTICE.txt', 'public/model/rig.json',
+    'public/mediapipe/face_landmarker.task', ...images,
+  ]) {
+    assert.ok(zip[prefix + path], path);
     assert.ok(read(path).equals(readFileSync(path)), path);
   }
   // Derive expected test and helper files from the checkout, independently of the ZIP manifest.
@@ -79,8 +85,9 @@ test('production ZIP ships the single-character art, notices, README and runnabl
   }
   for (const path of omitted) assert.ok(!zip[prefix + path], path);
 
-  const instructions = read('README.txt').toString();
-  assert.equal(instructions, files.get('downloads/README.txt'));
+  const instructions = readFileSync('docs/SOURCE_ZIP.txt', 'utf8');
+  assert.equal(read('README.txt').toString(), instructions);
+  assert.equal(files.get('downloads/README.txt'), instructions);
   assert.doesNotMatch(instructions, /<[^>]+>|!\[|\]\(|\.(gif|png|jpe?g|webp|mp4|webm)\b/i);
   for (const text of [instructions, read('public/model/NOTICE.txt').toString()]) {
     assert.match(text, /Copyright .*Misakago/);

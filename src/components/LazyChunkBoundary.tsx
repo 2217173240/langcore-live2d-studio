@@ -1,6 +1,6 @@
-import { Component, Suspense, useId, type ErrorInfo, type ReactNode } from 'react';
+import { Component, Suspense, useId, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode } from 'react';
 import { useI18n } from '../i18n/translations';
-import { LAZY_CHUNK_COPY, type LazyChunkCopy } from './lazyChunkLoader';
+import { createRetryableLazy, LAZY_CHUNK_COPY, type LazyChunkCopy } from './lazyChunkLoader';
 import { PromptDialog } from './PromptDialog';
 
 export interface LazyChunkBoundaryProps {
@@ -146,4 +146,24 @@ class LazyChunkErrorBoundary extends Component<BoundaryProps, BoundaryState> {
 export function LazyChunkBoundary(props: LazyChunkBoundaryProps) {
   const { locale } = useI18n();
   return <LazyChunkErrorBoundary {...props} titleId={useId()} copy={LAZY_CHUNK_COPY[locale]} />;
+}
+
+/** Keep the panel's close action available while its code is loading or unavailable. */
+export function lazyPanel<K extends string, M extends Record<K, ComponentType<any>>>(
+  load: () => Promise<M>,
+  exportName: K
+) {
+  type Props = ComponentProps<M[K]> & { onClose: () => void };
+  const loader = createRetryableLazy<ComponentType<Props>>(
+    async () => ({ default: (await load())[exportName] }),
+    { exportName }
+  );
+  return function LazyPanel(props: Props) {
+    const [Panel, setPanel] = useState(loader.getComponent);
+    return (
+      <LazyChunkBoundary variant="modal" onDismiss={props.onClose} onRetry={() => setPanel(loader.reset())}>
+        <Panel {...props} />
+      </LazyChunkBoundary>
+    );
+  };
 }

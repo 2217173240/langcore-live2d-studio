@@ -1,9 +1,9 @@
 import { copyTextToClipboard, selectCopyField } from '../utils/clipboard';
-import { useRef, useState, type ReactNode } from 'react';
-import { useModalDialog } from '../hooks/useModalDialog';
+import { useRef, useState } from 'react';
+import { StudioDialog } from './StudioDialog';
 import {
   Check, Copy, Camera, ChevronDown, CircleHelp, Download, ExternalLink, EyeOff, Grid3X3, Layers, Link2,
-  Moon, Music2, Ribbon, Sun, Upload, Users, X,
+  Moon, Music2, Ribbon, Sun, Upload, Users,
 } from 'lucide-react';
 import { useI18n } from '../i18n/translations';
 import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
@@ -47,38 +47,6 @@ interface Props {
   onClose: () => void;
 }
 
-function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const ref = useModalDialog(true);
-  const { t } = useI18n();
-  return (
-    <dialog ref={ref} className="studio-tools hig-material-elevated" aria-label={title}
-      onCancel={onClose} onKeyDown={(e) => e.stopPropagation()}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="flex items-center justify-between pl-5 pr-2 py-2">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        <button type="button" className="md3-interactive size-11 grid place-items-center rounded-full"
-          aria-label={t.closePanel} onClick={onClose}><X size={19} /></button>
-      </div>
-      <div className="overflow-y-auto overscroll-contain px-4 pb-5">{children}</div>
-    </dialog>
-  );
-}
-
-export function ShareFallback({ url, title, note, onClose }: { url: string; title: string; note?: string; onClose: () => void }) {
-  const { t } = useI18n();
-  return (
-    <Panel title={title} onClose={onClose}>
-      <label className="text-sm">
-        {t.copyManually}
-        {note && <span className="mt-2 block">{note}</span>}
-        <textarea readOnly autoFocus value={url} rows={4} onFocus={selectCopyField}
-          onClick={selectCopyField}
-          className="mt-3 w-full rounded-xl bg-[var(--md-sys-color-surface-container)] p-3 text-base" />
-      </label>
-    </Panel>
-  );
-}
-
 // The single-character source ZIP omits community artwork.
 const qqGroupImage = import.meta.glob<string>('../../docs/qq-group.png', {
   eager: true, import: 'default',
@@ -100,7 +68,7 @@ export function QQGroupDialog({ onClose }: { onClose: () => void }) {
     }
   };
   return (
-    <Panel title={t.qqSupportTitle} onClose={onClose}>
+    <StudioDialog title={t.qqSupportTitle} onClose={onClose}>
       <div className={qqGroupImage ? 'qq-invite' : 'text-center'}>
         {qqGroupImage && <img src={qqGroupImage} alt={t.qqTooltip} width="1068" height="1472" />}
         <div className="flex flex-col gap-2.5">
@@ -119,7 +87,7 @@ export function QQGroupDialog({ onClose }: { onClose: () => void }) {
           </p>
         </div>
       </div>
-    </Panel>
+    </StudioDialog>
   );
 }
 
@@ -140,7 +108,7 @@ export function StudioTools(p: Props) {
     [DISCORD_URL, 'Discord', t.discordTooltip, <DiscordLogoIcon />],
   ] as const;
   return (
-    <Panel title={t.moreTools} onClose={p.onClose}>
+    <StudioDialog title={t.moreTools} onClose={p.onClose}>
       {p.mobile && <>
         <h3>{t.tourStageTitle}</h3>
         <div className="tool-grid">
@@ -219,7 +187,7 @@ export function StudioTools(p: Props) {
           {t.sourceReadme}<ExternalLink size={14} aria-hidden="true" />
         </a>
       )}
-    </Panel>
+    </StudioDialog>
   );
 }
 
@@ -244,7 +212,7 @@ export function SourceNotice({ onClose }: { onClose: () => void }) {
     onClose();
   }
   return (
-    <Panel title={title} onClose={onClose}>
+    <StudioDialog title={title} onClose={onClose}>
       <div className="source-notice">
         <strong className="block text-base text-[var(--md-sys-color-primary)]">{warning}</strong>
         <p className="mt-2 text-sm leading-relaxed">{details}</p>
@@ -256,6 +224,6 @@ export function SourceNotice({ onClose }: { onClose: () => void }) {
           <button type="button" className="min-h-11 rounded-full px-5 font-semibold cursor-pointer bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]" onClick={download}>{agree}</button>
         </div>
       </div>
-    </Panel>
+    </StudioDialog>
   );
 }
