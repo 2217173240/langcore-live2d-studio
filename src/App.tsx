@@ -241,6 +241,7 @@ import {
   accessoryPartGeometry,
   accessoryPartId,
   augmentRigManifest,
+  createAccessoryEditMapper,
   fitAccessoryDimensions,
   parseWorn,
   serializeWorn,
@@ -2004,14 +2005,20 @@ export function App() {
       ) {
         return;
       }
-      const states: Record<string, { visible: boolean; opacity: number }> = {};
-      const nextDefaults: Record<string, boolean> = {};
-      const nextOpacities: Record<string, number> = {};
-      for (const p of next.parts) {
-        states[p.id] = partStatesRef.current[p.id] ?? { visible: p.visible, opacity: p.opacity };
-        nextDefaults[p.id] = p.visible;
-        nextOpacities[p.id] = p.opacity;
+      let edits = partStatesRef.current;
+      if (!isObsMode && manifestRef.current) {
+        // Wearing a picture changes the available layers independently of undoable pose edits.
+        const remap = createAccessoryEditMapper(base, manifestRef.current, next, wearable);
+        const current = remap(edits, exprPartOverridesRef.current);
+        edits = current.partStates;
+        exprPartOverridesRef.current = current.exprPartOverrides;
+        setExprPartOverrides(current.exprPartOverrides);
+        for (const snap of [...undoStackRef.current, ...redoStackRef.current]) {
+          Object.assign(snap, remap(snap.partStates, snap.exprPartOverrides));
+        }
       }
+      const { initialParts: states, initialDefaults: nextDefaults, initialOpacities: nextOpacities } =
+        initializeRigParts(next.parts, edits);
       const nextEffectiveVis = computeEffectiveVisibility(
         states,
         activeExpressionRef.current,
@@ -2024,7 +2031,7 @@ export function App() {
       setPartStates(states);
     })();
     return () => controller.abort();
-  }, [computeEffectiveVisibility, dropExpiredAccessories, rendererRef, requestedPack, shownPack, showToast, targetCharacterId, wornStructureKey]);
+  }, [computeEffectiveVisibility, dropExpiredAccessories, isObsMode, rendererRef, requestedPack, shownPack, showToast, targetCharacterId, wornStructureKey]);
 
   useEffect(() => {
     const base = baseManifestRef.current;

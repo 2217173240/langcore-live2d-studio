@@ -4,8 +4,10 @@
  * accessory lands in a sensible spot on any character.
  */
 import type { ParsedRigManifest } from '../characters/types.ts';
+import type { PartStateMap } from '../characters/partVisibility.ts';
 import type { Live2DPartMeta, PartRect } from '../types/live2d.ts';
 import {
+  ACCESSORY_ANCHORS,
   ACCESSORY_LIMITS,
   normalizePlacement,
   parseAccessoryAnchor,
@@ -131,6 +133,35 @@ export function augmentRigManifest(base: ParsedRigManifest, worn: readonly WornA
     ...base,
     parts: [...base.parts, ...extra],
     contentHash: `${base.contentHash}+${extra.map((p) => `${p.id}@${p.src}`).join(',')}`,
+  };
+}
+
+/** An anchor changes the renderer id. Match only appended layers by their stable wearable key. */
+export function createAccessoryEditMapper(
+  base: ParsedRigManifest,
+  previous: ParsedRigManifest,
+  next: ParsedRigManifest,
+  worn: readonly WornAccessory[]
+) {
+  const oldIds = new Set(previous.parts.slice(base.parts.length).map(part => part.id));
+  const layers = next.parts.slice(base.parts.length).map(({ id, visible, opacity }) => {
+    const item = worn.find(w => accessoryPartId(w.anchor, w.key) === id);
+    const from = item && ACCESSORY_ANCHORS.map(anchor => accessoryPartId(anchor, item.key))
+      .find(candidate => oldIds.has(candidate));
+    return { id, from, visible, opacity };
+  });
+  return (states: PartStateMap, overrides: Record<string, boolean>) => {
+    const partStates = { ...states };
+    const exprPartOverrides = { ...overrides };
+    for (const id of oldIds) {
+      delete partStates[id];
+      delete exprPartOverrides[id];
+    }
+    for (const { id, from, visible, opacity } of layers) {
+      partStates[id] = (from && states[from]) || { visible, opacity };
+      if (from && Object.hasOwn(overrides, from)) exprPartOverrides[id] = overrides[from];
+    }
+    return { partStates, exprPartOverrides };
   };
 }
 
