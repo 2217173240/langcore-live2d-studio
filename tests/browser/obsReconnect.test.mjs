@@ -126,7 +126,12 @@ browserTest('OBS restores mirrored guest holds even when Studio drawing is pause
   await page.close();
   await offline.promise;
   // A proportional resize forces a fresh offline drawing, excluding a stale live canvas.
+  const widths = await obs.locator('main > canvas').evaluateAll(canvases => canvases.map(c => c.width));
+  assert.equal(widths.length, 3);
   await obs.setViewportSize({ width: 510, height: 340 });
-  await obs.waitForFunction(() => [...document.querySelectorAll('main > canvas')].every(c => c.width === 510));
+  await obs.waitForFunction(previous => {
+    const canvases = document.querySelectorAll('main > canvas');
+    return canvases.length === previous.length && [...canvases].every((c, i) => c.width > previous[i]);
+  }, widths);
   await expectGuestTilt(obs, -1, true);
 });

@@ -15,14 +15,17 @@ async function startWithDelayedAvatar(t, page, origin) {
   await page.route('**/avatars/**', async route => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/avatars/index.json') {
-      await gate.promise;
       return route.fulfill({ json: { packs: ['star'] } });
     }
+    // Keep the index available while the first model draws. Only the linked pack arrives late.
+    if (pathname === '/avatars/star/pack.json') await gate.promise;
     const file = files[pathname.slice('/avatars/star/'.length)];
     if (!file) return route.fulfill({ status: 404 });
     await route.fulfill({ body: Buffer.from(file), contentType: pathname.endsWith('.json') ? 'application/json' : 'image/png' });
   });
+  const pending = page.waitForRequest('**/avatars/star/pack.json');
   await page.goto(origin + '/?mode=manual&char=shelf-star');
+  await pending;
   await page.getByTestId('outfit-accessories-toggle').waitFor();
   return gate;
 }
@@ -30,9 +33,9 @@ async function startWithDelayedAvatar(t, page, origin) {
 browserTest('a self-hosted avatar opens from a link unless the viewer has chosen another lead', async (t, { page, origin }) => {
   const gate = await startWithDelayedAvatar(t, page, origin);
   const trigger = page.getByRole('button', { name: /Switch Character · LangCore/ });
-  await trigger.click();
-  await page.getByRole('dialog').getByRole('button', { name: 'LangCore', exact: true }).click();
-  await page.getByRole('button', { name: 'A', exact: true }).click();
+  await trigger.press('Enter');
+  await page.getByRole('dialog').getByRole('button', { name: 'LangCore', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'A', exact: true }).press('Enter');
   gate.resolve();
   await page.locator('[data-accessory-library-toggle]').first().click();
   const hub = page.locator('[data-extension-hub]');
