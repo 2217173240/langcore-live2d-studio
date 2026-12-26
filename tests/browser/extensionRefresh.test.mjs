@@ -1,34 +1,73 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { PNG } from 'pngjs';
 import { browserTest } from '../helpers/browser.mjs';
 
-// Serve the bundled character as a standalone repository, with editable local manifests.
+// Keep the bundled rig's canvas and face geometry. Two single-color revisions make
+// the actual texture drawn by each actor independently observable.
+function writeCharacter(dir, color) {
+  const read = (path) => JSON.parse(readFileSync(new URL('../../' + path, import.meta.url), 'utf8'));
+  const pack = read('src/characters/langcore/pack.json');
+  const rig = read('public/model/rig.json');
+  const face = rig.parts.find((part) => part.id === 'face_base');
+  const png = new PNG({ width: face.bounds.w, height: face.bounds.h });
+  const rgba = color === 'red' ? [255, 0, 0, 255] : [0, 0, 255, 255];
+  for (let i = 0; i < png.data.length; i += 4) png.data.set(rgba, i);
+  writeFileSync(join(dir, color + '.png'), PNG.sync.write(png));
+  writeFileSync(join(dir, 'pack.json'), JSON.stringify({
+    ...pack, assetBase: './', avatar: { candidates: [color + '.png'] }, props: [],
+  }));
+  writeFileSync(join(dir, 'rig.json'), JSON.stringify({
+    ...rig, bust: false, faceTurn: undefined, parts: [{ ...face, src: './' + color + '.png' }],
+  }));
+}
+
+async function expectActorColor(page, channel) {
+  await page.waitForFunction((channel) => {
+    const guest = document.querySelector('canvas[data-stage-guest]');
+    const main = guest?.parentElement.querySelector('canvas:not([data-stage-guest])');
+    if (!main || !guest || Number(getComputedStyle(guest).opacity) === 0) return false;
+    const ctx = new OffscreenCanvas(128, 96).getContext('2d');
+    return [main, guest].every((canvas) => {
+      ctx.clearRect(0, 0, 128, 96);
+      ctx.drawImage(canvas, 0, 0, 128, 96);
+      const pixels = ctx.getImageData(0, 0, 128, 96).data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + channel] > 240 && pixels[i + 2 - channel] < 15 &&
+            pixels[i + 1] < 15 && pixels[i + 3] > 240) return true;
+      }
+      return false;
+    });
+  }, channel);
+}
+
 async function openRepository(t, page, origin) {
   const repo = 'local/wardrobe@v1.0.0';
   const dir = mkdtempSync(join(tmpdir(), 'wardrobe-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const manifest = join(dir, 'langcore.json');
+  mkdirSync(join(dir, 'assets'));
+  for (const name of ['eye_L_closed.png', 'cat_ear_L.png']) {
+    copyFileSync(new URL('../../public/model/parts/' + name, import.meta.url), join(dir, 'assets', name));
+  }
   // An inert document exercises only Studio's own SDK. No plugin script runs.
   const document = join(dir, 'clock.html');
   writeFileSync(document, '<p>Local clock</p>');
-  const write = (characters, image) => writeFileSync(manifest, JSON.stringify({
-    schema: 1, name: 'Wardrobe', characters: characters ? ['pack.json'] : [],
-    accessories: image ? [{ file: `assets/${image}.png`, id: 'badge', name: image }] : [],
-    plugins: [{ id: 'clock', kind: 'sandbox', entry: 'clock.html', permissions: ['storage:scoped'] }],
-  }));
-  const source = (path) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
+  const write = (color, image) => {
+    if (color) writeCharacter(dir, color);
+    writeFileSync(manifest, JSON.stringify({
+      schema: 1, name: 'Wardrobe', characters: color ? ['pack.json'] : [],
+      accessories: image ? [{ file: `assets/${image}.png`, id: 'badge', name: image }] : [],
+      plugins: [{ id: 'clock', kind: 'sandbox', entry: 'clock.html', permissions: ['storage:scoped'] }],
+    }));
+  };
   const requests = [];
   await page.route(/^https:\/\/(?:raw\.githubusercontent\.com\/|cdn\.jsdelivr\.net\/gh\/)local\/wardrobe[@/]v1\.0\.0\//, async (route) => {
     const path = new URL(route.request().url()).pathname.split('v1.0.0/')[1];
     requests.push(path);
-    const file = path === 'langcore.json' ? manifest
-      : path === 'clock.html' ? document
-      : path === 'pack.json' ? source('src/characters/langcore/pack.json')
-      : source('public/' + path.replace(/^assets\//, 'model/parts/').replace(/^model\/model\//, 'model/'));
-    await route.fulfill({ path: file, headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } });
+    await route.fulfill({ path: join(dir, path), headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } });
   });
   await page.goto(origin + '/?mode=manual');
   const hub = page.locator('[data-extension-hub]');
@@ -116,7 +155,7 @@ browserTest('cancelling approval during the source read never starts a widget or
 
 browserTest('refresh retains a temporarily unreadable character and reconciles the stage and wearables with a new manifest', async (t, { page, origin }) => {
   const { repo, hub, open, button, requests, load, write } = await openRepository(t, page, origin);
-  write(true, 'cat_ear_L');
+  write('red', 'cat_ear_L');
   await load();
   await button('Set as Main').click();
   await open();
@@ -124,6 +163,7 @@ browserTest('refresh retains a temporarily unreadable character and reconciles t
   await button('Add to Stage').click();
   const guest = page.locator('[data-stage-guest]');
   await guest.waitFor();
+  await expectActorColor(page, 0);
   await open();
   await button('Wear').click();
   await button('Take off').waitFor();
@@ -137,18 +177,12 @@ browserTest('refresh retains a temporarily unreadable character and reconciles t
   assert.equal(await button('Active Main').count(), 1);
   assert.equal(await button('Take off').count(), 1);
   assert.equal(await guest.count(), 1);
+  await expectActorColor(page, 0);
   await page.unroute('**/pack.json', broken);
 
-  write(true, 'eye_L_closed');
-  const reloads = Promise.withResolvers();
-  let remaining = 2;
-  const observe = (request) => {
-    if (request.url().includes('/wardrobe@v1.0.0/model/rig.json') && --remaining === 0) reloads.resolve();
-  };
-  page.on('request', observe);
+  write('blue', 'eye_L_closed');
   await load();
-  await reloads.promise;
-  page.off('request', observe);
+  await expectActorColor(page, 2);
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('live2d-studio-worn-accessories'))[0]?.src.endsWith('/eye_L_closed.png'));
   assert.equal(await hub.getByRole('alert').count(), 0);
 
