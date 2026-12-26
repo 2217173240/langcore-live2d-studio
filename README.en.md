@@ -100,7 +100,7 @@ The artist customized the camera moves, gaze timing, embossed navy card back and
 
 ## Character gallery
 
-Select a character to try it in Studio. [Art credits and sources](./public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
+Select a character to try it in Studio. To show Dafeiyu, set `VITE_SHOW_DAFEIYU=1` before starting the dev server or building. [Art credits and sources](./public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
 
 <p align="center">
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./docs/previews/langcore.webp" alt="LangCore" width="18.8%" /></a>
@@ -158,19 +158,15 @@ pnpm install
 pnpm run dev
 ```
 
-Build the static site with relative URLs (`base: './'`). Bundled characters and face tracking work offline. Remote packages and cloud speech require a network connection.
+Build `dist/` with relative URLs (`base: './'`) and serve it over HTTP. Bundled characters and face tracking work offline. Online counts need a presence service. Remote packages and cloud speech require a network connection.
 
 ```bash
 pnpm run build
 ```
 
-To deploy the build to Cloudflare Workers Static Assets, run the following command.
+Before deploying to Cloudflare Workers Static Assets, check your account and target in the [deployment guide](./docs/DEPLOYMENT.md). Local deployment requires a separate Wrangler CLI installation.
 
-```bash
-pnpm run deploy
-```
-
-For GitHub Actions deployments, set the repository secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit) and `CLOUDFLARE_ACCOUNT_ID`. See the [deployment guide](./docs/DEPLOYMENT.md) and [workflow](./.github/workflows/deploy.yml) for the rules governing pushes to `main` and published releases. To deploy manually, choose **Actions → Deploy Cloudflare Workers → Run workflow**.
+For GitHub Actions deployments, set the repository secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit) and `CLOUDFLARE_ACCOUNT_ID`. See the [workflow](./.github/workflows/deploy.yml) for the rules governing pushes to `main` and published releases. To deploy manually, choose **Actions → Deploy Cloudflare Workers → Run workflow**.
 
 
 <details>
@@ -210,7 +206,7 @@ The LangCore rig starts with one sheet split into 47 layers using Nano Banana 3.
 - **Physics3 Coupled Multi-Pendulums** ([`physics.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)): 12 coupled spring-pendulum chains for bangs, 2-stage side/back hair, bouncy ahoge, cat ears, 2D eye-jelly highlights, outer eyelash micro-wiggle, pleated skirt, dangling ribbons, 3-stage tail, and head pendant.
 - **100% Local Privacy Face Tracking** ([`faceTracker.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/faceTracker.ts)): Bundled MediaPipe Face Landmarker (ARKit 52) + per-channel One-Euro adaptive filter + microphone lip-sync + **Privacy Mode** (enabled by default; renders dark facial landmarks only, hiding raw webcam video).
 - **Interactive Layer Zoom Lightbox**: Click any of the 47 layers to inspect transparent RGBA details at `50%–500%` zoom with light/dark checkerboard toggle and single-layer PNG download.
-- **Transparent Desktop Pet Mode** (local dev): Click **Desktop Pet** in the toolbar during `pnpm run dev` to pop out the active Live2D character (including custom imported characters) into a frameless, always-on-top transparent Windows overlay with pixel-accurate click-through (`Ctrl + Left Click` toggle), 120Hz dragging & proportional wheel/corner resizing, right-click & system tray menu, and background-safe face tracking & lip-sync.
+- **Desktop Pet**. On Windows, run `pnpm run dev` and click **Desktop Pet** in the toolbar. The transparent, always-on-top window supports dragging, proportional resizing, click-through (`Ctrl + Left Click`), tray controls, face tracking and lip-sync. Choose a built-in character or a pack installed in the project source. Characters loaded from ZIPs, folders, the local avatars directory or extension repositories are available only in Studio.
 - **Desktop & Mobile Adaptive + 5 Languages**: Material Design 3 + Apple HIG frosted-glass UI with **简体中文 / 繁體中文 / English / 日本語 / 한국어**, light/dark themes, multi-touch pinch/pan/follow gestures, and non-blocking mobile bottom sheets.
 
 </details>
@@ -228,7 +224,7 @@ This repository ships a complete, production-tested **Agent Skill** at [`.agents
   - [`studio-ui-tracking-mobile.md`](./.agents/skills/nb3-live2d-studio/references/studio-ui-tracking-mobile.md) — MD3 + Apple HIG desktop & mobile Studio UI, local MediaPipe ARKit 52 + One-Euro filter, Privacy Mode, and multi-touch gestures.
   - [`packaging-qa-cloudflare.md`](./.agents/skills/nb3-live2d-studio/references/packaging-qa-cloudflare.md) — Zero-CDN static bundling, Playwright WebGL visual QA, demo recording, and Cloudflare Workers Static Assets deployment.
 
-**How to use in your own project**: copy `.agents/skills/nb3-live2d-studio/` into your workspace `.agents/skills/` directory (or global `~/.gemini/config/skills/`), give your agent a character reference sheet, and ask it to follow `nb3-live2d-studio`.
+Copy `.agents/skills/nb3-live2d-studio/` into your project's `.agents/skills/` to reuse the instructions. For batch splitting and rigkit, keep a full Studio checkout, install the relevant dependencies and run the commands from its root.
 
 </details>
 

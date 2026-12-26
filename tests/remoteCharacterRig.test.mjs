@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseRigManifest } from 'banana-live2d-player';
-import { buildRigLoadSources, loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
+import { loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
 import { parseRemoteCharacterPack } from '../src/packages/githubPackageRepo.ts';
 import { parseGitHubRepoSpec } from '../src/accessories/githubAccessoryRepo.ts';
 
@@ -288,14 +288,6 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
     }
   );
 
-  const sources = buildRigLoadSources(pack);
-  assert.equal(sources.length, 2);
-  assert.equal(sources[0].rigUrl, `${rawBase}/characters/oc/rig.json`);
-  assert.equal(sources[0].fetchCache, 'no-cache');
-  assert.equal(sources[0].parseOptions?.cacheTagByRigHash, true);
-  assert.equal(sources[1].rigUrl, `${jsdBase}/characters/oc/rig.json`);
-  assert.equal(sources[1].parseOptions?.assetBaseUrl, `${jsdBase}/characters/oc`);
-
   // Primary loads raw rig.json, renderer texture load fails on raw -> fallback fetches jsDelivr rig.json + jsDelivr PNGs
   const rawRig = sampleRig('parts/face_base.png');
   rawRig.version = '2.0.0';
@@ -337,17 +329,19 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
   assert.equal(result.manifest.version, '1.0.0');
 
   // Primary rig.json HTTP 503 also falls back cleanly to jsDelivr rig.json + jsDelivr PNGs
+  const unavailable = new Response('service unavailable', { status: 503 });
   const recovered = await loadCharacterRigWithFallback({
     pack,
     fetchImpl: async (url) => {
       if (String(url) === `${jsdBase}/characters/oc/rig.json`) {
         return { ok: true, status: 200, json: async () => jsdRig };
       }
-      return { ok: false, status: 503 };
+      return unavailable;
     },
     loadIntoRenderer: async () => {},
   });
   assert.ok(recovered);
+  assert.ok(unavailable.bodyUsed, 'the primary response must be released before switching mirrors');
   assert.equal(recovered.manifest.version, '1.0.0');
   assert.ok(recovered.manifest.parts[0].src.startsWith(`${jsdBase}/characters/oc/parts/face_base.png?v=`));
 
@@ -392,10 +386,22 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
       fallbackAssetBaseUrl: 'https://cdn.jsdelivr.net/gh/cyxc1124/demo@v2.0.0',
     }
   );
-  const pinnedSources = buildRigLoadSources(pinnedPack);
-  assert.equal(pinnedSources.length, 1);
-  assert.equal(pinnedSources[0].fetchCache, undefined);
-  assert.equal(pinnedSources[0].parseOptions?.cacheTagByRigHash, false);
+  const pinnedFetches = [];
+  const pinnedTextures = [];
+  await assert.rejects(loadCharacterRigWithFallback({
+    pack: pinnedPack,
+    fetchImpl: async (url, init) => {
+      pinnedFetches.push([url, init.cache]);
+      return Response.json(rawRig);
+    },
+    loadIntoRenderer: async manifest => {
+      pinnedTextures.push(manifest.parts[0].src);
+      throw new Error('Texture unavailable');
+    },
+  }), /Texture unavailable/);
+  const pinnedBase = 'https://cdn.jsdelivr.net/gh/cyxc1124/demo@v2.0.0/characters/oc';
+  assert.deepEqual(pinnedFetches, [[`${pinnedBase}/rig.json`, undefined]]);
+  assert.deepEqual(pinnedTextures, [`${pinnedBase}/parts/face_base.png`]);
 
   // Deterministic parseRigManifest validation errors must NOT fall back to a stale backup CDN
   const invalidRig = { ...sampleRig('parts/face_base.png'), canvasWidth: 8192 };
@@ -627,8 +633,11 @@ test('rebindSameRepoFloatingUrls rebinds same-repo current-floating-ref absolute
       fallbackAssetBaseUrl: jsdMainRoot,
     }
   );
-  const [primarySource] = buildRigLoadSources(unresolvedPack);
-  const parsedStatic = parseRigManifest(mixedRig, unresolvedPack.id, primarySource.parseOptions);
+  const { manifest: parsedStatic } = await loadCharacterRigWithFallback({
+    pack: unresolvedPack,
+    fetchImpl: async () => Response.json(mixedRig),
+    loadIntoRenderer: async () => {},
+  });
   const byId = Object.fromEntries(parsedStatic.parts.map((p) => [p.id, p.src]));
   const tag = `?v=${parsedStatic.contentHash}`;
   assert.equal(byId.rel, `${rawMainRoot}/characters/oc/parts/rel.png${tag}`);
@@ -653,12 +662,11 @@ test('rebindSameRepoFloatingUrls rebinds same-repo current-floating-ref absolute
       fallbackAssetBaseUrl: rawShaRoot,
     }
   );
-  const [tagSource] = buildRigLoadSources(tagPack);
-  const tagParsed = parseRigManifest(
-    sampleRig('https://raw.githubusercontent.com/cyxc1124/demo/refs/tags/latest/parts/face.png'),
-    tagPack.id,
-    tagSource.parseOptions
-  );
+  const { manifest: tagParsed } = await loadCharacterRigWithFallback({
+    pack: tagPack,
+    fetchImpl: async () => Response.json(sampleRig('https://raw.githubusercontent.com/cyxc1124/demo/refs/tags/latest/parts/face.png')),
+    loadIntoRenderer: async () => {},
+  });
   assert.equal(tagParsed.parts[0].src, `${jsdShaRoot}/parts/face.png`);
 });
 

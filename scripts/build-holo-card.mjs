@@ -8,9 +8,9 @@
  * `3D Transparent Acrylic Brick`.
  *
  * Examples:
- *   pnpm run build:card -- --character ./my-live2d.png --name "My VTuber" --mode slab --out ./my-vtuber-brick.html
- *   pnpm run build:card -- --pack ./my-holo-pack/ --mode flat --out ./my-card.html
- *   pnpm run build:card -- --character ./oc.png --background ./sky.jpg --thickness 36 --out ./oc.html
+ *   pnpm run build:card --character ./my-live2d.png --name "My VTuber" --mode slab --out ./my-vtuber-brick.html
+ *   pnpm run build:card --pack ./my-holo-pack/ --mode flat --out ./my-card.html
+ *   pnpm run build:card --character ./oc.png --background ./sky.jpg --thickness 36 --out ./oc.html
  */
 
 import fs from 'node:fs/promises';
@@ -24,7 +24,7 @@ import {
 
 const USAGE = `
 Usage:
-  pnpm run build:card -- [options]
+  pnpm run build:card [options]
 
 Inputs (provide --character or --pack):
   --character <file>      Transparent PNG/WebP character cutout (any Live2D model or OC)
@@ -334,7 +334,6 @@ export async function runBuildHoloCardCli(argv) {
     displayMode: opts.mode,
     depth: opts.depth,
     thickness: opts.thickness,
-    transparentAcrylic: opts.mode === 'slab' && !backgroundDataUrl && !backDataUrl,
     contourGlow: opts.glow,
     foilPower: opts.foil,
     characterDataUrl,

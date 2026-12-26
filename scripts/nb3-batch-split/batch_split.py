@@ -17,8 +17,11 @@ this Studio's part IDs (_R = character's right = viewer's left).
 Environment: GEMINI_API_KEY (required on cache miss), NB3_MODEL (default gemini-nano-banana-3).
 Prompts live in prompts/<pass>.txt next to this script; edit them there.
 """
-import argparse, base64, hashlib, io, json, math, os, pathlib, re, shlex, sys, threading, time, traceback, unicodedata, urllib.error, urllib.request
+import argparse, base64, errno, hashlib, io, json, math, os, pathlib, re, shlex, sys, threading, time, traceback, unicodedata, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from shutil import copy2
+from tempfile import TemporaryDirectory
 
 try:
     import cv2
@@ -31,6 +34,7 @@ except ImportError as _img_err:  # allow --help / collect() before running uv sy
     ImageDraw = None
     _MISSING_IMG_DEP = _img_err
 else:
+    from check_rear_hair import inspect_rear_hair
     _MISSING_IMG_DEP = None
 
 MODEL = os.environ.get("NB3_MODEL", "gemini-nano-banana-3")
@@ -70,6 +74,16 @@ REAR_HAIR_PROMPT = (
     "inside the hair, face outline, skin, duplicated fringe or black disk. Preserve all visible "
     "hair and its original length."
 )
+
+
+def _part_names(fname, split):
+    if not split:
+        return (fname,)
+    return tuple(fname.replace("eye_", f"eye_{side}_", 1) if "eye_" in fname else f"{fname}_{side}"
+                 for side in ("R", "L"))
+
+
+PART_FILES = {fn.split("_", 1)[1]: fn for fname, _, _, split in PARTS for fn in _part_names(fname, split)}
 
 
 def log(name, msg):
@@ -130,11 +144,7 @@ def split_pass(img, tag, aspect, raw, n_layers, name, sem, key):
     img.save(encoded, "PNG")
     prompt = PROMPTS[tag]
     folder = request_dir(raw / tag, encoded.getvalue(), prompt, aspect, n_layers)
-    layers = call_api(img, prompt, aspect, folder, n_layers, name, sem, key)
-    for index, layer in enumerate(layers[1:], 1):
-        if layer.getchannel("A").getextrema()[0] == 255:
-            raise ValueError(f"{tag} layer {index} needs native transparency. Inspect {folder}")
-    return layers
+    return call_api(img, prompt, aspect, folder, n_layers, name, sem, key)
 
 
 def read_layer(source, index):
@@ -540,7 +550,7 @@ def extract_native_part(
 
 def split_lr(layer, cx, half_window):
     """Split a two-eye layer at the emptiest column within cx ± half_window, where cx is the centre of the
-    eye pair (P2 eyes layer). Returns (character-R = viewer-left, character-L).
+    eye pair (P2 eyes layer). Returns (character-R = viewer-left, character-L, cut column).
 
     The search window comes from the eye pair, not from the layer itself, so a layer drawn on one side
     only (one faint lower lash) lands whole on that side and the other half comes out empty. Columns are
@@ -554,11 +564,10 @@ def split_lr(layer, cx, half_window):
         cut = int(best[np.argmin(np.abs(best - cx))])
     else:
         cut = int(cx)
-    arr = np.asarray(layer).copy()
-    left, right = arr.copy(), arr.copy()
+    left, right = np.array(layer), np.array(layer)
     left[:, cut:, 3] = 0
     right[:, :cut, 3] = 0
-    return Image.fromarray(left), Image.fromarray(right)
+    return Image.fromarray(left), Image.fromarray(right), cut
 
 
 def magenta_sheet(items, path, thumb=360):
@@ -589,11 +598,6 @@ def _load_src(src_path):
         flat = Image.new("RGBA", raw_src.size, (255, 255, 255, 255))
         flat.alpha_composite(raw_src.convert("RGBA"))
         return flat.convert("RGB")
-
-
-def _inspect_rear_hair(back, face, out, insert=None):
-    from check_rear_hair import inspect_rear_hair
-    return inspect_rear_hair(back, face, out, insert)
 
 
 def _write_review_sheets(src, finals, out, CW, CH, status):
@@ -665,7 +669,7 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
         status["passes"]["p3_hair"] = {"registration": rep}
         p3_full = [place(l, head_box, (W, H)) for l in p3]
         if rear_required:
-            p1_full[1], check = _inspect_rear_hair(p1_full[1], p2_full[1], out, p3_full[4])
+            p1_full[1], check = inspect_rear_hair(p1_full[1], p2_full[1], out, p3_full[4])
             status["rear_hair"] = check
             log(name, f"Rear hair: {check['missing_pixels']} missing pixels. Inspect shadow in rear_hair.png "
                       f"(behind jaw {check['behind_jaw_luma']}, nearby {check['nearby_luma']}).")
@@ -731,18 +735,9 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
             lay = lay.copy()
             lay.putalpha(255)
         if lr:
-            a_lr = np.asarray(lay)[..., 3]
-            cx_lr, hw_lr = (ex0 + ex1) / 2, 0.2 * (ex1 - ex0)
-            lo_lr, hi_lr = max(0, int(cx_lr - hw_lr)), min(a_lr.shape[1], int(cx_lr + hw_lr) + 1)
-            if hi_lr > lo_lr:
-                cols_lr = (a_lr[:, lo_lr:hi_lr] >= 16).sum(axis=0)
-                best_lr = lo_lr + np.flatnonzero(cols_lr == cols_lr.min())
-                cut_src = int(best_lr[np.argmin(np.abs(best_lr - cx_lr))])
-            else:
-                cut_src = int(cx_lr)
-            half_r, half_l = split_lr(lay, cx_lr, hw_lr)   # viewer-left half is the character's right
-            side = lambda s: fname.replace("eye_", f"eye_{s}_", 1) if "eye_" in fname else f"{fname}_{s}"
-            outs = [(side("R"), half_r, (None, cut_src)), (side("L"), half_l, (cut_src, None))]   # e.g. 06_eye_R_sclera, 11_brow_R
+            half_r, half_l, cut_src = split_lr(lay, (ex0 + ex1) / 2, 0.2 * (ex1 - ex0))
+            right, left = _part_names(fname, lr)
+            outs = [(right, half_r, (None, cut_src)), (left, half_l, (cut_src, None))]
         else:
             outs = [(fname, lay, None)]
         for fn, im, x_clip in outs:
@@ -817,6 +812,43 @@ def _square_box_for_part(logical_box, src_size, canvas_size, margin=1.4):
     return sx + sw / 2, sy + sh / 2, side
 
 
+def _publish_repaint(stage, out):
+    # 清单最后生效。遇到写入错误时，按相反顺序恢复本次已替换的文件。
+    files = sorted((p for p in stage.rglob("*") if p.is_file()), key=lambda p: p.name == "manifest.json")
+    with ExitStack() as rollback:
+        for src in files:
+            rel = src.relative_to(stage)
+            dst = out / rel
+            if src.is_symlink() or dst.parent.is_symlink() or dst.is_symlink():
+                raise ValueError(f"Cannot replace a linked output: {rel}")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            backup = None
+            if dst.exists():
+                if not dst.is_file():
+                    raise IsADirectoryError(dst)
+                backup = stage / "previous" / rel
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                # 旧路径保持可读。仅在文件系统不允许硬链接时复制本次要替换的文件。
+                try:
+                    os.link(dst, backup, follow_symlinks=False)
+                except OSError as error:
+                    if error.errno not in (errno.EPERM, errno.EACCES, errno.ENOTSUP, errno.ENOSYS):
+                        raise
+                    copy2(dst, backup, follow_symlinks=False)
+            os.replace(src, dst)
+            if backup is not None:
+                rollback.callback(os.replace, backup, dst)
+            else:
+                rollback.callback(dst.unlink, missing_ok=True)
+        rollback.pop_all()
+
+
+def _layer_order(entry):
+    name = entry["part"]
+    prefix = PART_FILES.get(name, name).partition("_")[0]
+    return int(prefix) if prefix.isdecimal() else math.inf
+
+
 def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=None, layer_path=None, ref_paths=None):
     """Repaint an existing part or generate a missing part via NB3 (--prompt) or an external RGBA PNG (--layer)."""
     _require_imaging_deps()
@@ -834,9 +866,7 @@ def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=N
     manifest = status.setdefault("parts", [])
     norm_id = re.sub(r"^\d+_", "", part_id)
     match_idx, existing = _find_manifest_entry(manifest, part_id)
-    fn = existing["part"] if existing is not None else next(
-        (f for f, _, _, lr in PARTS if not lr and (f == part_id or re.sub(r"^\d+_", "", f) == norm_id)), part_id
-    )
+    fn = existing["part"] if existing is not None else PART_FILES.get(norm_id, part_id)
     b = existing.get("bounds") if existing else None
     bb = existing.get("bbox") if existing else None
     logical_box = (
@@ -846,6 +876,19 @@ def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=N
         else (0.0, 0.0, float(CW), float(CH)) if norm_id == "back_hair" and layer_path is None
         else None
     )
+
+    # 在请求或覆盖任何文件之前读取其他图层。待修复的目标件本身可以缺失。
+    layers = {}
+    for item in manifest:
+        if item is existing or not item.get("file"):
+            continue
+        layer = read_layer(out / item["file"], 0 if item["part"] == "00_background" else 1)
+        if layer.size != (CW, CH):
+            raise ValueError(f"{item['file']} is {layer.size}, expected canvas {(CW, CH)}")
+        layers[item["part"]] = layer
+        if item.get("native_file"):
+            with Image.open(out / item["native_file"]) as native:
+                native.load()
 
     pass_tag = f"part_{norm_id}"
     if layer_path is not None:
@@ -898,9 +941,9 @@ def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=N
         encoded = io.BytesIO()
         crop_im.save(encoded, "PNG")
         folder = request_dir(out / "raw" / pass_tag, encoded.getvalue(), full_prompt, "1:1", 2, extra_bytes=ref_blobs)
-        layers = call_api(crop_im, full_prompt, "1:1", folder, 2, name, sem, key, ref_images=ref_ims)
-        layers, reg_report = register_layers(layers, crop_im, name, pass_tag, use_layer0=True)
-        target_layer = layers[1]
+        generated = call_api(crop_im, full_prompt, "1:1", folder, 2, name, sem, key, ref_images=ref_ims)
+        registered, reg_report = register_layers(generated, crop_im, name, pass_tag, use_layer0=True)
+        target_layer = registered[1]
 
     full_src = place(target_layer, nat_box, (W, H))
     full_canvas = full_src.resize((CW, CH), Image.LANCZOS) if k < 1 else full_src
@@ -910,7 +953,6 @@ def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=N
     if nat_im is None or nat_bounds is None:
         raise ValueError(f"Part {part_id!r} has no visible pixels inside source bounds")
 
-    parts_dir, native_dir = out / "parts", out / "parts_native"
     entry = {
         "file": f"parts/{fn}.png", "part": fn, "pass": pass_tag, "layer": 1,
         "bbox": robust_bbox(full_canvas), "native_file": f"parts_native/{fn}.png",
@@ -923,42 +965,50 @@ def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=N
         manifest[match_idx] = entry
     else:
         manifest.append(entry)
+    manifest.sort(key=_layer_order)
+    layers[fn] = full_canvas
     status.setdefault("passes", {})[pass_tag] = {"box": [round(float(v), 2) for v in nat_box], "registration": reg_report}
 
-    if norm_id == "back_hair":
-        _, face_entry = _find_manifest_entry(manifest, "face_base")
-        face_path = (out / face_entry["file"]) if (face_entry and face_entry.get("file")) else (parts_dir / "04_face_base.png")
-        if face_path.is_file():
-            with Image.open(face_path) as face_raw:
-                face_im = face_raw.convert("RGBA")
-            if face_im.size != full_canvas.size:
-                face_im = face_im.resize(full_canvas.size, Image.LANCZOS)
-            _, check = _inspect_rear_hair(full_canvas, face_im, out)
-            status["rear_hair"] = check
-            log(name, f"Rear hair: {check['missing_pixels']} missing pixels ({check['status']}). "
-                      f"Inspect shadow in rear_hair.png (behind jaw {check['behind_jaw_luma']}, nearby {check['nearby_luma']}).")
+    out.mkdir(parents=True, exist_ok=True)
+    needs_repair = False
+    with TemporaryDirectory(dir=out, prefix=".repaint-") as temp:
+        stage = pathlib.Path(temp)
+        prior = status.get("rear_hair", {}).get("status")
+        if norm_id in ("back_hair", "face_base") and prior != "not_applicable":
+            partner = PART_FILES["face_base" if norm_id == "back_hair" else "back_hair"]
+            _, other = _find_manifest_entry(manifest, partner)
+            paired = layers.get(other["part"]) if other else None
+            partner_path = out / "parts" / f"{partner}.png"
+            if other is None and partner_path.is_file():
+                paired = read_layer(partner_path, 1)
+            if paired is not None:
+                back, face = (full_canvas, paired) if norm_id == "back_hair" else (paired, full_canvas)
+                _, check = inspect_rear_hair(back, face, stage)
+                status["rear_hair"] = check
+                needs_repair = check["status"] == "repair"
+                log(name, f"Rear hair: {check['missing_pixels']} missing pixels ({check['status']}). "
+                          f"Inspect shadow in rear_hair.png (behind jaw {check['behind_jaw_luma']}, nearby {check['nearby_luma']}).")
+            elif prior in ("review", "repair"):
+                raise FileNotFoundError(f"Cannot recheck rear hair without {partner_path}")
+            else:
+                status["rear_hair"] = {"status": "pending"}
 
-    needs_repair = norm_id == "back_hair" and status.get("rear_hair", {}).get("status") == "repair"
-    # Preserve the first attempt for in-place repair, but never replace an existing layer
-    # with a rejected candidate. Its diagnostics are already in rear_hair.png and .json.
-    part_path = parts_dir / f"{fn}.png"
-    native_path = native_dir / f"{fn}.png"
-    if not needs_repair or (existing is None and not part_path.exists() and not native_path.exists()):
-        parts_dir.mkdir(parents=True, exist_ok=True)
-        native_dir.mkdir(parents=True, exist_ok=True)
-        full_canvas.save(part_path, optimize=True)
-        nat_im.save(native_path, optimize=True)
-
-        finals = []
-        for item in manifest:
-            rel = item.get("file")
-            if rel and (out / rel).is_file():
-                with Image.open(out / rel) as part_im:
-                    finals.append((item["part"], part_im.convert("RGBA")))
-        _write_review_sheets(src, finals, out, CW, CH, status)
-        _atomic_write_bytes(manifest_path, json.dumps(status, ensure_ascii=False, indent=1).encode("utf-8"))
+        # 初次拆件允许保留待修复结果。已有图层未通过复验时，只发布候选诊断。
+        first = existing is None and not (out / entry["file"]).exists() and not (out / entry["native_file"]).exists()
+        if not needs_repair or first:
+            for key, image in (("file", full_canvas), ("native_file", nat_im)):
+                path = stage / entry[key]
+                path.parent.mkdir(exist_ok=True)
+                image.save(path, optimize=True)
+            finals = [(item["part"], layers[item["part"]]) for item in manifest if item.get("file")]
+            _write_review_sheets(src, finals, stage, CW, CH, status)
+            (stage / "manifest.json").write_text(json.dumps(status, ensure_ascii=False, indent=1), encoding="utf-8")
+        _publish_repaint(stage, out)
     if needs_repair:
         check = status["rear_hair"]
+        if norm_id == "face_base" and not first:
+            raise ValueError(f"Face replacement rejected ({check['missing_pixels']} missing pixels behind face). "
+                             f"Check placement in {out / 'rear_hair.png'}.")
         cmd = (
             f"uv run scripts/nb3-batch-split/batch_split.py {shlex.quote(str(src_path))} "
             f"--out {shlex.quote(str(out))} --part back_hair --prompt {shlex.quote(REAR_HAIR_PROMPT)}"

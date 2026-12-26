@@ -53,7 +53,7 @@ import { formatExpressionLabel, listExpressionPresets } from '../characters/expr
 import { countWornOutfitAccessories } from '../characters/outfitAccessories';
 import { CharacterSwitcher } from './CharacterSwitcher';
 import { useStudioExtras } from './studioI18nExtras';
-import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
+import { filterParamDefinitionsForCapabilities, PARAM_GROUP_ORDER } from './studioPanelModel';
 import { HoldPoseToggle } from './HoldPoseToggle';
 import { StudioSlider } from './StudioSlider';
 import { WebcamFpsCapControl } from './WebcamFpsCapControl';
@@ -95,6 +95,7 @@ interface MobileStudioChromeProps {
   head9AxisEnabled: boolean;
   onToggleHead9Axis: () => void;
   revealGroup?: ParamGroupId;
+  parameterEditorRef?: React.Ref<HTMLDivElement>;
   characterProps: readonly CharacterPropSpec[];
   onToggleProp: (propId: string) => void;
   onToggleAllProps: (visible: boolean) => void;
@@ -173,15 +174,6 @@ const MODE_ITEMS: Array<{ id: TrackingMode; label: string; icon: React.ReactNode
 ];
 
 
-const PARAM_GROUPS: Array<{ id: ParamGroupId; title: string }> = [
-  { id: 'head', title: '头部' },
-  { id: 'eyes', title: '眼部' },
-  { id: 'mouth', title: '口部' },
-  { id: 'brows', title: '眉毛' },
-  { id: 'body', title: '身体' },
-  { id: 'physics', title: '物理' },
-];
-
 const DOCK_TABS: Array<{ id: Exclude<MobileSheetId, null>; icon: React.ReactNode }> = [
   { id: 'expr', icon: <Smile className="w-[18px] h-[18px]" /> },
   { id: 'tracking', icon: <Video className="w-[18px] h-[18px]" /> },
@@ -199,6 +191,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   head9AxisEnabled,
   onToggleHead9Axis,
   revealGroup,
+  parameterEditorRef,
   characterProps,
   onToggleProp,
   onToggleAllProps,
@@ -444,11 +437,11 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
       {!activeSheet && !auxiliaryOpen && (
         <div
           data-tour="hud"
-          className="mobile-modes pointer-events-auto fixed left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5"
+          className="mobile-modes pointer-events-auto fixed left-1/2 -translate-x-1/2 z-20 flex items-center gap-1"
           style={{ bottom: 'calc(max(10px, env(safe-area-inset-bottom)) + 68px)' }}
         >
           <div
-            className="flex items-center p-1 rounded-full hig-material gap-0.5"
+            className="flex items-center p-1 rounded-full hig-material"
             role="group"
             aria-label={t.trackingMode}
           >
@@ -489,7 +482,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
               onClick={onToggleCursorEyesOnly}
               title={extras.cursorEyesOnlyTitle}
               aria-label={extras.cursorEyesOnly}
-              className="md3-interactive h-10 px-2.5 rounded-full hig-material flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer shrink-0 whitespace-nowrap"
+              className="md3-interactive rounded-[16px] hig-material flex flex-col items-center gap-px text-[11px] font-medium cursor-pointer shrink-0 whitespace-nowrap"
               style={{
                 background: cursorEyesOnly ? 'var(--md-sys-color-tertiary-container)' : undefined,
                 color: cursorEyesOnly
@@ -497,7 +490,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   : 'var(--md-sys-color-on-surface)',
               }}
             >
-              <Eye className="w-3.5 h-3.5" />
+              {cursorEyesOnly ? <CheckCircle2 size={14} /> : <Eye size={14} />}
               <span>{extras.cursorEyesOnly}</span>
             </button>
           )}
@@ -609,7 +602,8 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
           </div>
 
           {/* Sheet Scrollable Content */}
-          <div key={activeSheet} className="flex-1 overflow-y-auto studio-scroll p-3 overscroll-contain">
+          <div key={activeSheet} ref={activeSheet === 'params' ? parameterEditorRef : undefined}
+            className="flex-1 overflow-y-auto studio-scroll p-3 overscroll-contain">
             {/* TAB: Expressions & AIUEO */}
             {activeSheet === 'expr' && (
               <div className="@container flex flex-col gap-3">
@@ -1012,14 +1006,14 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             {activeSheet === 'params' && (
               <div className="flex flex-col gap-2">
                 <div className="flex items-center gap-1 overflow-x-auto pb-1 no-scrollbar">
-                  {PARAM_GROUPS.map((g) => {
-                    const active = paramGroup === g.id;
+                  {PARAM_GROUP_ORDER.map((groupId) => {
+                    const active = paramGroup === groupId;
                     return (
                       <button
-                        key={g.id}
+                        key={groupId}
                         type="button"
                         aria-pressed={active}
-                        onClick={() => setParamGroup(g.id)}
+                        onClick={() => setParamGroup(groupId)}
                         className="md3-interactive px-3 h-7.5 rounded-full text-[11.5px] font-medium shrink-0 cursor-pointer"
                         style={{
                           background: active
@@ -1033,7 +1027,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                             : '1px solid var(--md-sys-color-outline-variant)',
                         }}
                       >
-                        {t.paramGroups[g.id]}
+                        {t.paramGroups[groupId]}
                       </button>
                     );
                   })}

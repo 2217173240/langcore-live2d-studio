@@ -2,6 +2,7 @@ import { isRecord } from '../characters/packSpecParsers.ts';
 import type { CharacterPack } from '../characters/types.ts';
 import {
   browserCreateObjectUrl,
+  localImagePaths,
   parseLocalCharacterFiles,
   type LocalPackageFileEntry,
 } from './localCharacterPack.ts';
@@ -48,8 +49,6 @@ const MAX_LOCAL_AVATAR_FOLDERS = 32;
 const MAX_LOCAL_JSON_BYTES = 2 * 1024 * 1024;
 const MAX_LOCAL_IMAGE_BYTES = 20 * 1024 * 1024;
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
-const TEXTURE_RE = /\.(?:png|webp)$/i;
-const AVATAR_FILES = new Set(['avatar.png', 'avatar.webp']);
 
 /** Resolves a relative path of safe segments under `baseUrl`, or null when it could escape it. */
 function resolveInside(baseUrl: string, rel: string): string | null {
@@ -58,24 +57,6 @@ function resolveInside(baseUrl: string, rel: string): string | null {
   const base = new URL(baseUrl);
   const url = new URL(rel, base);
   return url.origin === base.origin && url.href.startsWith(base.href) ? url.href : null;
-}
-
-/** Same `./` stripping and `parts/` re-rooting as the local rig parser applies to `parts[].src`. */
-function textureRel(rawSrc: string): string | null {
-  const trimmed = rawSrc.trim();
-  if (
-    !trimmed ||
-    trimmed.includes('..') ||
-    trimmed.startsWith('/') ||
-    /[\\:?#%\u0000-\u001f\u007f]/.test(trimmed)
-  ) {
-    return null;
-  }
-  let rel = trimmed.replace(/^(?:\.\/)+/, '');
-  if (rel.startsWith('/')) return null;
-  const partsIdx = rel.indexOf('/parts/');
-  if (partsIdx >= 0) rel = rel.slice(partsIdx + 1);
-  return TEXTURE_RE.test(rel) ? rel : null;
 }
 
 export function parseLocalAvatarsIndex(raw: unknown, indexUrl: string): LocalAvatarsIndex {
@@ -127,8 +108,13 @@ async function fetchBytes(
     const res = await fetchFn(url, { signal: ctrl.signal, redirect: 'error', credentials: 'same-origin' });
     const type = (res.headers.get('content-type') ?? '').toLowerCase();
     // Static hosts answer missing paths with the SPA's index.html and a 200 status.
-    if (!res.ok || type.includes('text/html')) throw new AbsentFile(`missing ${url}`);
-    if (kind === 'json' && !type.includes('json')) throw new Error(`${url} is not served as JSON`);
+    const absent = res.status === 404 || res.status === 410 || (res.ok && type.includes('text/html'));
+    if (!res.ok || absent || (kind === 'json' && !type.includes('json'))) {
+      void res.body?.cancel().catch(() => undefined);
+      if (absent) throw new AbsentFile(`missing ${url}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
+      throw new Error(`${url} is not served as JSON`);
+    }
     const maxBytes = kind === 'json' ? MAX_LOCAL_JSON_BYTES : MAX_LOCAL_IMAGE_BYTES;
     const rawLen = res.headers.get('content-length');
     if (rawLen !== null) {
@@ -202,43 +188,50 @@ async function fetchFolderEntries(
     throw new Error(`${rigUrl} has more than ${PACKAGE_LIMITS.maxRemoteRigParts} parts`);
   }
 
-  const textures = new Set<string>();
+  const textures: string[][] = [];
   for (const part of rig.parts) {
     if (!isRecord(part) || typeof part.src !== 'string') continue;
-    const rel = textureRel(part.src);
-    if (!rel) throw new Error(`unsafe texture path "${part.src}"`);
-    textures.add(rel);
+    const paths = localImagePaths(part.src);
+    if (!paths.length) throw new Error(`unsafe texture path "${part.src}"`);
+    textures.push(paths);
   }
   const avatarCandidates =
     isRecord(pack.avatar) && Array.isArray(pack.avatar.candidates) ? pack.avatar.candidates : [];
-  const avatars = avatarCandidates
-    .filter((c): c is string => typeof c === 'string')
-    .map((c) => c.trim().replace(/^\.\//, ''))
-    .filter((c) => AVATAR_FILES.has(c) && !textures.has(c));
-
-  const required = Promise.all(
-    [...textures].map(async (rel) => ({
-      path: rel,
-      bytes: await fetchBytes(fetchFn, inside(rel), 'image', timeoutMs, signal),
-    }))
-  );
-  const optional = Promise.all(
-    [...new Set(avatars)].map((rel) =>
-      fetchBytes(fetchFn, inside(rel), 'image', timeoutMs, signal).then(
-        (bytes) => ({ path: rel, bytes }),
-        (err) => {
-          if (err instanceof AbortedFetch || signal?.aborted) throw new AbortedFetch();
-          return null;
-        }
-      )
-    )
-  );
-  const [images, avatarImages] = await Promise.all([required, optional]);
+  // Share requests across portraits, repeated parts and paths that fall back to the same file.
+  const requests = new Map<string, Promise<Uint8Array>>();
+  const images = new Map<string, LocalPackageFileEntry>();
+  const loadImage = async (paths: string[], required: boolean) => {
+    for (const path of paths) {
+      const url = resolveInside(folder.url, path);
+      if (!url) continue;
+      const request = requests.get(path) ?? fetchBytes(fetchFn, url, 'image', timeoutMs, signal);
+      requests.set(path, request);
+      try {
+        images.set(path, { path, bytes: await request });
+        return;
+      } catch (err) {
+        if (err instanceof AbortedFetch || signal?.aborted) throw new AbortedFetch();
+        if (err instanceof AbsentFile && path !== paths.at(-1)) continue;
+        if (required) throw err;
+        return;
+      }
+    }
+    if (required) throw new Error(`unsafe texture path "${paths[0]}"`);
+  };
+  // Bound optional image requests even if the manifest contains an oversized candidate list.
+  const avatars = avatarCandidates.slice(0, PACKAGE_LIMITS.maxRemoteRigParts)
+    .flatMap(candidate => typeof candidate === 'string' ? [localImagePaths(candidate)] : []);
+  await Promise.all([
+    ...textures.map(paths => loadImage(paths, true)),
+    ...avatars.map(paths => loadImage(paths, false)),
+  ]);
+  if (!avatars.some(paths => paths.some(path => images.has(path)))) {
+    await Promise.all(['avatar.png', 'avatar.webp'].map(path => loadImage([path], false)));
+  }
   return [
     { path: 'pack.json', bytes: packBytes },
     { path: rigRel, bytes: rigBytes },
-    ...images,
-    ...avatarImages.filter((e): e is LocalPackageFileEntry => e !== null),
+    ...images.values(),
   ];
 }
 
@@ -269,8 +262,11 @@ export async function loadLocalAvatarPacks(opts: LoadLocalAvatarsOptions): Promi
   const usedIds = new Set(Array.from(opts.reservedIds, (id) => id.trim().toLowerCase()));
   for (const folder of index.folders) {
     if (opts.signal?.aborted) break;
+    const controller = new AbortController();
+    const abortFolder = () => controller.abort();
+    opts.signal?.addEventListener('abort', abortFolder, { once: true });
     try {
-      const entries = await fetchFolderEntries(folder, fetchFn, fileTimeoutMs, usedIds, opts.signal);
+      const entries = await fetchFolderEntries(folder, fetchFn, fileTimeoutMs, usedIds, controller.signal);
       if (opts.signal?.aborted) break;
       const [pack] = parseLocalCharacterFiles(entries, {
         sourceId: `avatars:${folder.name}`,
@@ -287,6 +283,10 @@ export async function loadLocalAvatarPacks(opts: LoadLocalAvatarsOptions): Promi
     } catch (err) {
       if (err instanceof AbortedFetch || opts.signal?.aborted) break;
       failures.push({ folder: folder.name, reason: errorReason(err) });
+    } finally {
+      // Promise.all rejects on the first missing texture. Stop the remaining transfers before continuing.
+      abortFolder();
+      opts.signal?.removeEventListener('abort', abortFolder);
     }
   }
   if (opts.signal?.aborted) {

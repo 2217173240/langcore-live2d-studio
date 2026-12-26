@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import { WebSocketServer } from 'ws';
+import { bridge as playbackBridge, until } from './agentPlaybackBridge.mjs';
 import { Readable, Writable } from 'node:stream';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -16,7 +18,6 @@ import {
   isLocalHostHeader,
   isLoopbackAddress,
   mergeCachedStatePatch,
-  parseByteRange,
   resolveSafeAudioPath,
   resolveSafeExportPath,
 } from '../server/agentDriverCore.ts';
@@ -30,11 +31,11 @@ import {
 import {
   applyEase,
   compileAgentKeyframes,
-  evaluateAgentKeyframes,
   evaluateCompiledAgentKeyframes,
   getKeyframesDurationSec,
   sampleSemanticStateMotion,
 } from '../src/engine/agentTimeline.ts';
+import { stepPluginMotionInto } from '../src/hooks/renderLoopCore.ts';
 import { createDefaultParams } from '../src/types/live2d.ts';
 import {
   buildControlAvatarTool,
@@ -266,42 +267,53 @@ test('agentTimeline interpolates sparse multi-channel keyframes accurately and c
 
   assert.equal(getKeyframesDurationSec(keyframes), 2.0);
 
-  const mid = evaluateAgentKeyframes(keyframes, 0.5);
-  assert.ok(Math.abs((mid.ParamAngleX ?? 0) - 5) < 1e-6);
-  assert.ok(Math.abs((mid.ParamArmL ?? 0) - 0.5) < 1e-6);
-
-  const pastEnd = evaluateAgentKeyframes(keyframes, 5.0);
-  assert.equal(pastEnd.ParamAngleX, 20);
-  assert.equal(pastEnd.ParamArmL, 1);
+  const motion = { key: 'wave', keyframes, durationSec: 2, loop: false, elapsed: 0 };
+  const frame = createDefaultParams();
+  frame.ParamAngleY = -12;
+  assert.equal(stepPluginMotionInto(frame, motion, 0.5), false);
+  assert.equal(frame.ParamAngleX, 5);
+  assert.equal(frame.ParamArmL, 0.5);
+  assert.equal(stepPluginMotionInto(frame, motion, 4.5), true);
+  assert.equal(frame.ParamAngleX, 20);
+  assert.equal(frame.ParamArmL, 1);
+  assert.equal(frame.ParamAngleY, -12);
 
   // Malformed keyframes arrays containing null/non-object entries must never throw
   assert.equal(getKeyframesDurationSec([null, undefined, { t: 1.5, params: {} }]), 1.5);
-  assert.deepEqual(evaluateAgentKeyframes([null, { t: 0, params: { ParamAngleX: 12 } }], 0), {
-    ParamAngleX: 12,
-  });
+  const partial = compileAgentKeyframes([null, { t: 0, params: { ParamAngleX: 12 } }]);
+  assert.deepEqual(evaluateCompiledAgentKeyframes(partial, 0), { ParamAngleX: 12 });
   assert.equal(getKeyframesDurationSec('not-an-array'), 0);
-  assert.deepEqual(evaluateAgentKeyframes('not-an-array', 0), {});
+  assert.deepEqual(evaluateCompiledAgentKeyframes(compileAgentKeyframes('not-an-array'), 0), {});
 
   assert.deepEqual(sampleSemanticStateMotion('idle', 1.2), {});
   const thinking = sampleSemanticStateMotion('thinking', 0.5);
   assert.equal(typeof thinking.ParamAngleZ, 'number');
   assert.equal(typeof thinking.ParamEyeBallY, 'number');
+});
 
-  // Precompiled timeline matches evaluateAgentKeyframes across unsorted, duplicate-t, and multi-segment keyframes
-  const complexKeyframes = [
+test('agentTimeline keeps the last value and easing per channel at a duplicate timestamp', () => {
+  const compiled = compileAgentKeyframes([
     { t: 3.0, ease: 'easeOut', params: { ParamAngleX: 30, ParamAngleY: -10 } },
     { t: 0.5, ease: 'easeIn', params: { ParamAngleX: 5 } },
     { t: 1.5, ease: 'easeInOut', params: { ParamAngleX: 15, ParamAngleY: 12 } },
     { t: 1.5, ease: 'linear', params: { ParamAngleX: 18 } }, // duplicate timestamp overwrites prior entry
     { t: 0.0, params: { ParamAngleX: -5, ParamArmL: 0.2 } },
     { t: 2.25, ease: 'linear', params: { ParamAngleX: 22 } },
-  ];
-  const compiled = compileAgentKeyframes(complexKeyframes);
-  for (const t of [-1, 0, 0.25, 0.5, 1.0, 1.5, 2.0, 2.25, 2.75, 3.0, 5.0, Number.NaN]) {
+  ]);
+  for (const [t, x, y] of [
+    [1.5, 18, 12],
+    [0.25, -2.5, 12],
+    [0.75, 8.25, 12], // One quarter of the linear segment from 5 to 18.
+    [2.25, 22, -7.25], // Y is halfway through its ease-out from 12 to -10.
+    [3, 30, -10],
+    [5, 30, -10],
+    [-1, -5, 12],
+    [Number.NaN, -5, 12],
+  ]) {
     assert.deepEqual(
       evaluateCompiledAgentKeyframes(compiled, t),
-      evaluateAgentKeyframes(complexKeyframes, t),
-      `compiled mismatch at t=${t}`
+      { ParamAngleX: x, ParamAngleY: y, ParamArmL: 0.2 },
+      `pose at t=${t}`
     );
   }
 });
@@ -625,76 +637,46 @@ test('Gemini Live helper builds valid WAV headers, dynamic character-agnostic to
   assert.ok(!helpResult.out.includes('5173'));
 });
 
-test('parseByteRange and /api/agent/audio clamp short-file ranges and support RFC 9110 suffix ranges', async () => {
-  assert.deepEqual(parseByteRange(undefined, 16), { kind: 'ignore' });
-  assert.deepEqual(parseByteRange('Bytes=0-5', 16), { kind: 'range', start: 0, end: 5 });
-  assert.deepEqual(parseByteRange('items=0-5', 16), { kind: 'ignore' });
-  assert.deepEqual(parseByteRange('bytes=0-65535', 16), { kind: 'range', start: 0, end: 15 });
-  assert.deepEqual(parseByteRange('bytes=-6', 16), { kind: 'range', start: 10, end: 15 });
-  assert.deepEqual(parseByteRange('bytes=-500', 16), { kind: 'range', start: 0, end: 15 });
-  assert.deepEqual(parseByteRange('bytes=4-', 16), { kind: 'range', start: 4, end: 15 });
-  assert.deepEqual(parseByteRange('bytes=16-20', 16), { kind: 'unsatisfiable' });
-  assert.deepEqual(parseByteRange('bytes=10-5', 16), { kind: 'unsatisfiable' });
-  assert.deepEqual(parseByteRange('bytes=-0', 16), { kind: 'unsatisfiable' });
-  assert.deepEqual(parseByteRange('bytes=-', 16), { kind: 'ignore' });
-  assert.deepEqual(parseByteRange('bytes=0-10', 0), { kind: 'unsatisfiable' });
-
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-range-'));
-  const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
-  try {
-    const audioDir = path.join(tmpRoot, 'exports', 'audio');
-    fs.mkdirSync(audioDir, { recursive: true });
-    fs.writeFileSync(path.join(audioDir, 'short.wav'), '0123456789ABCDEF');
-
-    // Overshoot probe (typical browser 0-65535 probe on short file) -> 206 clamped to EOF
-    const clampRes = makeMockRes();
-    const clampDone = new Promise((resolve) => clampRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=0-65535' }),
-      clampRes
-    );
-    await clampDone;
-    assert.equal(clampRes.statusCode, 206);
-    assert.equal(clampRes.headers['content-range'], 'bytes 0-15/16');
-    assert.equal(clampRes.headers['content-length'], '16');
-    assert.equal(clampRes.getBuffer().toString('utf8'), '0123456789ABCDEF');
-
-    // Suffix range bytes=-6 -> last 6 bytes
-    const suffixRes = makeMockRes();
-    const suffixDone = new Promise((resolve) => suffixRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=-6' }),
-      suffixRes
-    );
-    await suffixDone;
-    assert.equal(suffixRes.statusCode, 206);
-    assert.equal(suffixRes.headers['content-range'], 'bytes 10-15/16');
-    assert.equal(suffixRes.headers['content-length'], '6');
-    assert.equal(suffixRes.getBuffer().toString('utf8'), 'ABCDEF');
-
-    // Malformed syntax bytes=- is ignored per RFC 9110 -> 200 OK full body
-    const malformedRangeRes = makeMockRes();
-    const malformedRangeDone = new Promise((resolve) => malformedRangeRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=-' }),
-      malformedRangeRes
-    );
-    await malformedRangeDone;
-    assert.equal(malformedRangeRes.statusCode, 200);
-    assert.equal(malformedRangeRes.getBuffer().toString('utf8'), '0123456789ABCDEF');
-
-    // Start past EOF -> 416
-    const oobRes = makeMockRes();
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=16-30' }),
-      oobRes
-    );
-    assert.equal(oobRes.statusCode, 416);
-    assert.equal(oobRes.headers['content-range'], 'bytes */16');
-  } finally {
-    await core.dispose();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
+test('audio range requests return the selected bytes, full file or 416 over HTTP', async (t) => {
+  const { base, root } = await playbackBridge(t);
+  const dir = path.join(root, 'exports', 'audio');
+  fs.mkdirSync(dir, { recursive: true });
+  const wav = pcm16ToWav(Buffer.from([0, 1, 2, 3, 4, 5, 6, 7]));
+  fs.writeFileSync(path.join(dir, 'short.wav'), wav);
+  const end = wav.length - 1;
+  const read = (range, file = 'short.wav') =>
+    fetch(base + 'audio/' + file, { headers: range ? { Range: range } : {} });
+  for (const [range, first, last] of [
+    ['Bytes=0-5', 0, 5],
+    ['bytes=2-5', 2, 5],
+    ['bytes=4-', 4, end],
+    ['bytes=0-65535', 0, end],
+    ['bytes=-6', wav.length - 6, end],
+    ['bytes=-500', 0, end],
+  ]) {
+    const res = await read(range);
+    const selected = wav.subarray(first, last + 1);
+    assert.equal(res.status, 206, range);
+    assert.equal(res.headers.get('content-range'), `bytes ${first}-${last}/${wav.length}`, range);
+    assert.equal(res.headers.get('content-length'), String(selected.length), range);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), selected, range);
   }
+  for (const range of [undefined, 'bytes=-', 'bytes=0-1,5-9', 'items=0-5']) {
+    const res = await read(range);
+    assert.equal(res.status, 200, range);
+    assert.equal(res.headers.has('content-range'), false, range);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), wav, range);
+  }
+  for (const range of [`bytes=${wav.length}-`, 'bytes=100-110', 'bytes=10-5', 'bytes=-0']) {
+    const res = await read(range);
+    assert.equal(res.status, 416, range);
+    assert.equal(res.headers.get('content-range'), `bytes */${wav.length}`, range);
+    assert.equal((await res.arrayBuffer()).byteLength, 0, range);
+  }
+  fs.writeFileSync(path.join(dir, 'empty.wav'), '');
+  const empty = await read('bytes=0-10', 'empty.wav');
+  assert.equal(empty.status, 416);
+  assert.equal(empty.headers.get('content-range'), 'bytes */0');
 });
 
 test('aborted or prematurely closed export uploads clean up temp files and settle cleanly', async () => {
@@ -748,7 +730,7 @@ test('aborted or prematurely closed export uploads clean up temp files and settl
   }
 });
 
-test('POST /api/agent/state clears stale cachedStatePatch.params when transitioning to idle', async () => {
+test('state patches preserve explicit idle overrides and clear stale parameters', () => {
   const merged1 = mergeCachedStatePatch(
     null,
     { state: 'thinking', params: { ParamAngleX: 20 } },
@@ -791,8 +773,9 @@ test('POST /api/agent/state clears stale cachedStatePatch.params when transition
     'req-5'
   );
   assert.equal('params' in mergedNullParams, false);
+});
 
-  // End-to-end check: newly connected tab after idle transition must not receive old params
+test('an aborted state request settles without changing the avatar state', async () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-state-'));
   const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
   try {
@@ -809,30 +792,7 @@ test('POST /api/agent/state clears stale cachedStatePatch.params when transition
     abortJsonReq.emit('aborted');
     await abortPromise;
     assert.equal(abortJsonRes.statusCode, 400);
-
-    await core.handleHttpRequest(
-      makeMockReq({
-        method: 'POST',
-        url: '/api/agent/state',
-        body: { state: 'thinking', params: { ParamAngleX: 20 } },
-      }),
-      makeMockRes()
-    );
-    await core.handleHttpRequest(
-      makeMockReq({
-        method: 'POST',
-        url: '/api/agent/state',
-        body: { state: 'idle' },
-      }),
-      makeMockRes()
-    );
-
-    const lateWs = new MockWs();
-    core.handleWsConnection(lateWs, 'studio');
-    const syncMsg = lateWs.sent.find((m) => m.type === 'state');
-    assert.ok(syncMsg);
-    assert.equal(syncMsg.payload.state, 'idle');
-    assert.equal(syncMsg.payload.params, undefined);
+    assert.equal(core.getStatus().state, 'idle');
   } finally {
     await core.dispose();
     fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -1217,7 +1177,6 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
     assert.equal(prePauseFrame.ParamAngleX, 25);
 
     engine.setPaused(true);
-    assert.equal(engine.isPaused(), true);
     assert.equal(engine.isActive(), false);
     assert.equal(engine.sample(working, 0.016), false);
     assert.ok(
@@ -1391,13 +1350,10 @@ test('Bridge excludes paused clients from primary routing, handles audio read er
     assert.equal(pausedRes.statusCode, 503);
     assert.equal(pausedRes.getJson().error, 'NO_CONNECTED_CLIENT');
 
-    // Pet connects -> becomes primary; paused Studio state reply must not zero out Pet's queueLength
+    // Pet connects -> becomes primary. Real queued playback is covered by agentPlaybackOwnership.
     const petWs = new MockWs();
     const petId = coreRouting.handleWsConnection(petWs, 'pet');
     assert.equal(coreRouting.getStatus().primaryClientId, petId);
-    petWs.receive({ type: 'event', event: 'queued', requestId: 'pet-q', queueLength: 2, ts: Date.now() });
-    studioWs.receive({ type: 'event', event: 'state', requestId: 'st-1', queueLength: 0, ts: Date.now() });
-    assert.equal(coreRouting.getStatus().queueLength, 2);
 
     // Pet closes and Studio resumes -> Studio becomes primary again
     petWs.close();
@@ -1609,8 +1565,6 @@ test('Gemini Live serverContent processor resolves turnComplete with zero audio 
 // Issue #243 regression tests: agent driver queue/audio/Range/upload/state
 // reliability fixes and Gemini Live zero-audio turn completion.
 // ---------------------------------------------------------------------------
-
-import { WebSocketServer } from 'ws';
 
 class FakeAudio {
   static instances = [];
@@ -2095,156 +2049,21 @@ test('audio element error and external pause let the active clip finish', async 
   }
 });
 
-test('audio Range requests: suffix ranges, end clamping, 416 for out-of-bounds starts, 200 when unsupported/malformed', async () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-range-'));
-  const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
-  try {
-    const audioDir = path.join(tmpRoot, 'exports', 'audio');
-    fs.mkdirSync(audioDir, { recursive: true });
-    fs.writeFileSync(path.join(audioDir, 'short.wav'), '0123456789'); // 10 bytes
-
-    // Suffix range: last 4 bytes.
-    const suffixRes = makeMockRes();
-    const suffixDone = new Promise((resolve) => suffixRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=-4' }),
-      suffixRes
-    );
-    await suffixDone;
-    assert.equal(suffixRes.statusCode, 206);
-    assert.equal(suffixRes.headers['content-range'], 'bytes 6-9/10');
-    assert.equal(suffixRes.getBuffer().toString('utf8'), '6789');
-
-    // Open-ended range past EOF clamps instead of 416.
-    const clampRes = makeMockRes();
-    const clampDone = new Promise((resolve) => clampRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=2-' }),
-      clampRes
-    );
-    await clampDone;
-    assert.equal(clampRes.statusCode, 206);
-    assert.equal(clampRes.headers['content-range'], 'bytes 2-9/10');
-    assert.equal(clampRes.getBuffer().toString('utf8'), '23456789');
-
-    // Explicit end past EOF clamps (browser probes like bytes=0-65535).
-    const probeRes = makeMockRes();
-    const probeDone = new Promise((resolve) => probeRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=0-65535' }),
-      probeRes
-    );
-    await probeDone;
-    assert.equal(probeRes.statusCode, 206);
-    assert.equal(probeRes.headers['content-range'], 'bytes 0-9/10');
-    assert.equal(probeRes.getBuffer().toString('utf8'), '0123456789');
-
-    // Suffix larger than the file returns the whole file.
-    const wholeRes = makeMockRes();
-    const wholeDone = new Promise((resolve) => wholeRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=-500' }),
-      wholeRes
-    );
-    await wholeDone;
-    assert.equal(wholeRes.statusCode, 206);
-    assert.equal(wholeRes.headers['content-range'], 'bytes 0-9/10');
-    assert.equal(wholeRes.getBuffer().toString('utf8'), '0123456789');
-
-    // Unsatifiable start keeps 416 semantics.
-    const unsatRes = makeMockRes();
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=42-43' }),
-      unsatRes
-    );
-    assert.equal(unsatRes.statusCode, 416);
-    assert.equal(unsatRes.headers['content-range'], 'bytes */10');
-
-    // Valid single range still returns 206 partial.
-    const partialRes = makeMockRes();
-    const partialDone = new Promise((resolve) => partialRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=2-5' }),
-      partialRes
-    );
-    await partialDone;
-    assert.equal(partialRes.statusCode, 206);
-    assert.equal(partialRes.headers['content-range'], 'bytes 2-5/10');
-    assert.equal(partialRes.getBuffer().toString('utf8'), '2345');
-
-    // Unsupported or malformed Range headers are ignored per RFC 9110 §14.2 and served with 200 full body.
-    for (const badRange of ['bytes=0-1,5-9', 'items=0-5']) {
-      const fullRes = makeMockRes();
-      const fullDone = new Promise((resolve) => fullRes.once('finish', resolve));
-      await core.handleHttpRequest(
-        makeMockReq({ url: '/api/agent/audio/short.wav', range: badRange }),
-        fullRes
-      );
-      await fullDone;
-      assert.equal(fullRes.statusCode, 200, `Range ${badRange} should fall back to 200`);
-      assert.equal(fullRes.getBuffer().toString('utf8'), '0123456789', `Range ${badRange} should return full body`);
-    }
-  } finally {
-    await core.dispose();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-  }
-});
-
-test('aborted export uploads clean up temp files and keep the server responsive', async () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-abort-'));
-  const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
-  let handlerSettled = false;
-  let requestSeen = false;
-  let resolveHandler;
-  const handlerDone = new Promise((resolve) => {
-    resolveHandler = resolve;
-  });
-  const server = http.createServer((req, res) => {
-    requestSeen = true;
-    void core.handleHttpRequest(req, res).finally(() => {
-      handlerSettled = true;
-      resolveHandler();
-    });
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address();
-
-  try {
-    const req = http.request({
-      host: '127.0.0.1',
-      port: addr.port,
-      method: 'POST',
-      path: '/api/agent/upload-export?path=aborted.webm',
-      headers: { host: '127.0.0.1', 'content-length': '1000' },
-    });
-    req.on('error', () => {}); // destroy() triggers a client-side error; expected
-    req.write(Buffer.alloc(20, 7));
-    req.destroy();
-    await Promise.race([
-      handlerDone,
-      new Promise((resolve) => setTimeout(resolve, 250)),
-    ]);
-    if (requestSeen && !handlerSettled) {
-      await waitFor(() => handlerSettled, 500, 5);
-    }
-
-    const exportsDir = path.join(tmpRoot, 'exports');
-    const leftovers = fs.existsSync(exportsDir)
-      ? fs.readdirSync(exportsDir).filter((n) => n.startsWith('.tmp-') || n === 'aborted.webm')
-      : [];
-    assert.deepEqual(leftovers, [], 'aborted upload must not leave temp or partial files');
-
-    // The request handler promise must have resolved: server still responsive.
-    const followRes = makeMockRes();
-    const handled = await core.handleHttpRequest(makeMockReq({ url: '/api/agent/status' }), followRes);
-    assert.equal(handled, true);
-    assert.equal(followRes.statusCode, 200);
-  } finally {
-    server.closeAllConnections?.();
-    await new Promise((resolve) => server.close(resolve));
-    await core.dispose();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-  }
+test('aborting an in-flight export removes all partial bytes and the server accepts another request', { timeout: 10000 }, async (t) => {
+  const { server, base, root } = await playbackBridge(t);
+  const received = once(server, 'request', { signal: t.signal });
+  const req = http.request(base + 'upload-export?path=aborted.webm', { method: 'POST' });
+  t.after(() => req.destroy());
+  req.on('error', (err) => assert.equal(err.code, 'ECONNRESET'));
+  req.write(Buffer.alloc(20, 7));
+  await received;
+  const dir = path.join(root, 'exports');
+  await until(() => fs.readdirSync(dir).some((name) => fs.statSync(path.join(dir, name)).size > 0));
+  req.destroy();
+  await until(() => fs.readdirSync(dir).length === 0);
+  const follow = await fetch(base + 'status');
+  assert.equal(follow.status, 200);
+  assert.equal((await follow.json()).ok, true);
 });
 
 test('export upload aborted before the write stream opens leaves no temp file', async () => {
@@ -2269,188 +2088,79 @@ test('export upload aborted before the write stream opens leaves no temp file', 
   }
 });
 
-test('idle state transitions clear stale cached params for newly connected clients', async () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-idle-'));
-  const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
-  try {
-    const thinkingRes = makeMockRes();
-    await core.handleHttpRequest(
-      makeMockReq({
-        method: 'POST',
-        url: '/api/agent/state',
-        body: { state: 'thinking', params: { ParamAngleX: 20 } },
-      }),
-      thinkingRes
-    );
-    assert.equal(thinkingRes.statusCode, 200);
-
-    const idleRes = makeMockRes();
-    await core.handleHttpRequest(
-      makeMockReq({ method: 'POST', url: '/api/agent/state', body: { state: 'idle' } }),
-      idleRes
-    );
-    assert.equal(idleRes.statusCode, 200);
-
-    const ws = new MockWs();
-    core.handleWsConnection(ws, 'studio');
-    const sync = ws.sent.find((m) => m.type === 'state');
-    assert.ok(sync, 'new client must receive the cached state sync');
-    assert.equal(sync.payload.state, 'idle');
-    assert.equal(
-      sync.payload.params,
-      undefined,
-      'stale params must not be re-applied to clients that connect after idle'
-    );
-    ws.close();
-  } finally {
-    await core.dispose();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-  }
+test('a reconnected renderer samples only the latest overrides and clears them on idle', { timeout: 10000 }, async (t) => {
+  const { connect, post, status } = await playbackBridge(t);
+  const reconnect = async (patch) => {
+    const receipt = await post('state', patch);
+    const engine = await connect('studio');
+    await until(() => status().lastEvent?.requestId === receipt.requestId);
+    const frame = createDefaultParams();
+    for (let i = 0; i < 120; i++) engine.sample(frame, 1 / 60);
+    const state = engine.getSemanticState();
+    engine.dispose();
+    await until(() => status().connectedClients === 0);
+    return { state, frame };
+  };
+  const first = await reconnect({ state: 'thinking', params: { ParamAngleX: 20, ParamEyeLOpen: 0.3 } });
+  assert.equal(first.state, 'thinking');
+  assert.ok(Math.abs(first.frame.ParamAngleX - 20) < 0.001);
+  assert.ok(Math.abs(first.frame.ParamEyeLOpen - 0.3) < 0.001);
+  const next = await reconnect({ params: { ParamAngleX: 5 } });
+  assert.equal(next.state, 'thinking');
+  assert.ok(Math.abs(next.frame.ParamAngleX - 5) < 0.001);
+  assert.equal(next.frame.ParamEyeLOpen, createDefaultParams().ParamEyeLOpen);
+  const idle = await reconnect({ state: 'idle' });
+  assert.equal(idle.state, 'idle');
+  assert.deepEqual(idle.frame, createDefaultParams());
 });
 
-test('state cache replaces params like live clients instead of merging them', async () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-state-replace-'));
-  const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
-  try {
-    const firstRes = makeMockRes();
-    await core.handleHttpRequest(
-      makeMockReq({
-        method: 'POST',
-        url: '/api/agent/state',
-        body: { state: 'thinking', params: { ParamAngleX: 20, ParamEyeLOpen: 0.3 } },
-      }),
-      firstRes
-    );
-    assert.equal(firstRes.statusCode, 200);
-
-    const ws1 = new MockWs();
-    core.handleWsConnection(ws1, 'studio');
-    const sync1 = ws1.sent.find((m) => m.type === 'state');
-    assert.ok(sync1, 'first client must receive cached state sync');
-    assert.deepEqual(sync1.payload.params, { ParamAngleX: 20, ParamEyeLOpen: 0.3 });
-    ws1.close();
-
-    const secondRes = makeMockRes();
-    await core.handleHttpRequest(
-      makeMockReq({
-        method: 'POST',
-        url: '/api/agent/state',
-        body: { params: { ParamAngleX: 5 } },
-      }),
-      secondRes
-    );
-    assert.equal(secondRes.statusCode, 200);
-
-    const ws2 = new MockWs();
-    core.handleWsConnection(ws2, 'studio');
-    const sync2 = ws2.sent.find((m) => m.type === 'state');
-    assert.ok(sync2, 'reconnecting client must receive cached state sync');
-    assert.deepEqual(sync2.payload.params, { ParamAngleX: 5 });
-    ws2.close();
-  } finally {
-    await core.dispose();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-  }
-});
-
-test('Gemini Live CLI finishes turns that end with no audio chunks (tool-call-only turns)', async () => {
-  const bridge = http.createServer((req, res) => {
-    const pathname = new URL(req.url, 'http://localhost').pathname;
-    if (req.method === 'GET' && pathname === '/api/agent/status') {
-      res.setHeader('Content-Type', 'application/json');
-      res.end(
-        JSON.stringify({
-          connectedClients: 1,
-          clients: [
-            {
-              role: 'studio',
-              primary: true,
-              characterId: 'char-a',
-              expressions: ['neutral'],
-              props: [],
-            },
-          ],
-        })
-      );
-      return;
-    }
-    res.statusCode = 404;
-    res.end('{}');
-  });
-  await new Promise((resolve) => bridge.listen(0, '127.0.0.1', resolve));
-  const bridgePort = bridge.address().port;
-
-  const wss = new WebSocketServer({ port: 0 });
-  await new Promise((resolve) => wss.once('listening', resolve));
-  const wsPort = wss.address().port;
-
-  const framesReceived = [];
-  wss.on('connection', (socket) => {
-    socket.send(JSON.stringify({ setupComplete: {} }));
-    socket.on('message', (data) => {
-      let frame;
-      try {
-        frame = JSON.parse(String(data));
-      } catch {
-        return;
-      }
-      framesReceived.push(frame);
-      // Emulate a backend that answers every user turn with turnComplete and no audio
-      // (e.g. tool-call-only turns).
-      if (frame.clientContent) {
-        socket.send(JSON.stringify({ serverContent: { turnComplete: true } }));
-      }
-    });
-  });
-
-  const scriptPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'agent-gemini-live.mjs');
-  const child = spawn(process.execPath, [scriptPath], {
+test('Gemini Live CLI finishes silent turns and reports rejected playback before the next turn', { timeout: 15000 }, async (t) => {
+  const { base, connect, status } = await playbackBridge(t);
+  const studio = await connect('studio');
+  const live = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(live, 'listening');
+  const connected = once(live, 'connection', { signal: t.signal });
+  const child = spawn(process.execPath, [path.join(REPO_ROOT, 'scripts', 'agent-gemini-live.mjs')], {
     env: {
-      ...process.env,
-      GEMINI_API_KEY: 'stub-key',
-      AGENT_DRIVER_URL: `http://127.0.0.1:${bridgePort}`,
-      GEMINI_WS_BASE_URL: `ws://127.0.0.1:${wsPort}`,
+      GEMINI_API_KEY: 'local-only',
+      AGENT_DRIVER_URL: new URL(base).origin,
+      GEMINI_WS_BASE_URL: 'ws://127.0.0.1:' + live.address().port,
     },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
-
+  t.after(async () => {
+    child.kill();
+    for (const socket of live.clients) socket.terminate();
+    await new Promise((resolve) => live.close(resolve));
+  });
   let stdout = '';
   let stderr = '';
-  child.stdout.on('data', (c) => {
-    stdout += c.toString('utf8');
+  child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
+  child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+  const [socket] = await connected;
+  const receive = async () => JSON.parse((await once(socket, 'message', { signal: t.signal }))[0]);
+  assert.ok((await receive()).setup);
+  socket.send(JSON.stringify({ setupComplete: {} }));
+  const turn = async (text, content) => {
+    await until(() => stdout.includes('You >'));
+    stdout = '';
+    const sent = receive();
+    child.stdin.write(text + '\n');
+    assert.equal((await sent).clientContent.turns[0].parts[0].text, text);
+    socket.send(JSON.stringify({ serverContent: { ...content, turnComplete: true } }));
+    await until(() => stdout.includes('You >'));
+  };
+  await turn('silent', {});
+  studio.setPaused(true);
+  await until(() => status().primaryClientId === null);
+  await turn('speak', {
+    modelTurn: { parts: [{ inlineData: { data: Buffer.alloc(48).toString('base64') } }] },
+    outputTranscription: { text: 'still readable' },
   });
-  child.stderr.on('data', (c) => {
-    stderr += c.toString('utf8');
-  });
-
-  try {
-    assert.ok(
-      await waitFor(() => stdout.includes('[Live Ready]'), 5000, 5),
-      'child should reach Live Ready after setupComplete; stderr: ' + stderr
-    );
-
-    child.stdin.write('hi\n');
-    assert.ok(
-      await waitFor(() => framesReceived.some((f) => f.clientContent), 3000, 5),
-      'child should send the user turn over the Live socket'
-    );
-
-    // turnComplete with zero audio chunks must still finish the turn and re-prompt.
-    const reprompted = await waitFor(
-      () => stdout.split('You >').length - 1 >= 2,
-      4000,
-      5
-    );
-    assert.ok(reprompted, 'zero-audio turnComplete must finish the turn and return to the prompt');
-  } finally {
-    child.kill('SIGKILL');
-    for (const client of wss.clients) client.terminate();
-    bridge.closeAllConnections?.();
-    await Promise.all([
-      new Promise((resolve) => wss.close(resolve)),
-      new Promise((resolve) => bridge.close(resolve)),
-    ]);
-  }
+  assert.match(stdout, /still readable/);
+  await until(() => stderr.includes('NO_CONNECTED_CLIENT'));
+  assert.match(stderr, /503/);
+  await turn('next', {});
 });
 
 test('AgentDriverEngine.startRecording stops canvas.captureStream tracks on completion, interrupt, error, and constructor throw, and sanitizes NaN fps', async () => {

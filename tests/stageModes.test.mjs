@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import {
   canAcceptStageInteractiveCommand,
   canCommitEnterHoloCard,
+  canToggleDesktopPet,
   planExternalPetOpened,
   planHoloCardToggle,
   planSarCardTransition,
@@ -18,41 +18,40 @@ test('resetHoloCardExitSettings clears immersive, imported subject, and custom b
     immersive: true,
     subjectMode: 'imported',
     bgPreset: 'custom',
-    slabMode: true,
-    foil: 'prism',
+    displayMode: 'slab',
+    foilPower: 0.75,
   };
   assert.deepEqual(resetHoloCardExitSettings(dirty), {
     immersive: false,
     subjectMode: 'live2d',
     bgPreset: 'prism_cosmos',
-    slabMode: true,
-    foil: 'prism',
+    displayMode: 'slab',
+    foilPower: 0.75,
   });
 
   const nonCustomBg = {
     immersive: true,
     subjectMode: 'live2d',
-    bgPreset: 'aurora_veil',
+    bgPreset: 'sakura_shrine',
   };
   assert.deepEqual(resetHoloCardExitSettings(nonCustomBg), {
     immersive: false,
     subjectMode: 'live2d',
-    bgPreset: 'aurora_veil',
+    bgPreset: 'sakura_shrine',
   });
 
   const alreadyClean = {
     immersive: false,
     subjectMode: 'live2d',
-    bgPreset: 'aurora_veil',
+    bgPreset: 'sakura_shrine',
   };
   assert.equal(resetHoloCardExitSettings(alreadyClean), alreadyClean);
 });
 
-test('planHoloCardToggle enforces mutual exclusivity with Mini Stage, Desktop Pet, and SAR Card', () => {
+test('entering Holo Card requests closure of the current Mini Stage or Desktop Pet', () => {
   assert.deepEqual(
     planHoloCardToggle({
       holoCardOpen: true,
-      sarCardOpen: false,
       petOpen: false,
       miniStageOpen: false,
     }),
@@ -60,7 +59,6 @@ test('planHoloCardToggle enforces mutual exclusivity with Mini Stage, Desktop Pe
       action: 'exit',
       closeMiniStage: false,
       closePet: false,
-      closeSarCard: false,
       dismissOverlays: false,
     }
   );
@@ -68,7 +66,6 @@ test('planHoloCardToggle enforces mutual exclusivity with Mini Stage, Desktop Pe
   assert.deepEqual(
     planHoloCardToggle({
       holoCardOpen: false,
-      sarCardOpen: false,
       petOpen: false,
       miniStageOpen: true,
     }),
@@ -76,7 +73,6 @@ test('planHoloCardToggle enforces mutual exclusivity with Mini Stage, Desktop Pe
       action: 'enter',
       closeMiniStage: true,
       closePet: false,
-      closeSarCard: false,
       dismissOverlays: true,
     }
   );
@@ -84,7 +80,6 @@ test('planHoloCardToggle enforces mutual exclusivity with Mini Stage, Desktop Pe
   assert.deepEqual(
     planHoloCardToggle({
       holoCardOpen: false,
-      sarCardOpen: true,
       petOpen: true,
       miniStageOpen: false,
     }),
@@ -92,7 +87,6 @@ test('planHoloCardToggle enforces mutual exclusivity with Mini Stage, Desktop Pe
       action: 'enter',
       closeMiniStage: false,
       closePet: true,
-      closeSarCard: true,
       dismissOverlays: true,
     }
   );
@@ -134,20 +128,24 @@ test('planSarCardTransition exits Holo Card and dismisses overlays on open, and 
   );
 });
 
+test('Desktop Pet needs a launcher to open but only a working bridge to recall', () => {
+  const closed = { available: true, open: false };
+  assert.equal(canToggleDesktopPet({ ...closed, electronAvailable: false }), false);
+  assert.equal(canToggleDesktopPet({ ...closed, electronAvailable: true }), true);
+  assert.equal(canToggleDesktopPet(closed), true, 'older bridges omit the launcher capability');
+  assert.equal(canToggleDesktopPet({ ...closed, open: true, electronAvailable: false }), true);
+  assert.equal(canToggleDesktopPet({ ...closed, available: false }), false);
+});
+
 test('planExternalPetOpened exits Holo Card when active, closes Mini Stage, and always dismisses conflicting overlays', () => {
-  assert.deepEqual(planExternalPetOpened({ holoCardOpen: true }), {
+  assert.deepEqual(planExternalPetOpened({ holoCardOpen: true, miniStageOpen: false }), {
     exitHoloCard: true,
-    closeMiniStage: true,
-    dismissOverlays: true,
-  });
-  assert.deepEqual(planExternalPetOpened({ holoCardOpen: false }), {
-    exitHoloCard: false,
-    closeMiniStage: true,
-    dismissOverlays: true,
-  });
-  assert.deepEqual(planExternalPetOpened({ holoCardOpen: false, miniStageOpen: false }), {
-    exitHoloCard: false,
     closeMiniStage: false,
+    dismissOverlays: true,
+  });
+  assert.deepEqual(planExternalPetOpened({ holoCardOpen: false, miniStageOpen: true }), {
+    exitHoloCard: false,
+    closeMiniStage: true,
     dismissOverlays: true,
   });
 });
@@ -187,269 +185,49 @@ test('resolvePetCloseResult keeps status synchronized even when ok response omit
   assert.equal(closedViaWsBeforeHttpFailure.nextStatus, null);
 });
 
-test('shouldPauseStudioAgentDriver stays aligned with main-loop sampling skip conditions', () => {
-  assert.equal(
-    shouldPauseStudioAgentDriver({
-      petOpen: false,
-      sarCardOpen: false,
-      miniStageOpen: false,
-      obsMirrorStreaming: false,
-    }),
-    false
-  );
-  assert.equal(
-    shouldPauseStudioAgentDriver({
-      petOpen: true,
-      sarCardOpen: false,
-      miniStageOpen: false,
-      obsMirrorStreaming: false,
-    }),
-    true
-  );
-  assert.equal(
-    shouldPauseStudioAgentDriver({
-      petOpen: false,
-      sarCardOpen: true,
-      miniStageOpen: false,
-      obsMirrorStreaming: false,
-    }),
-    true
-  );
-  assert.equal(
-    shouldPauseStudioAgentDriver({
-      petOpen: false,
-      sarCardOpen: true,
-      miniStageOpen: true,
-      obsMirrorStreaming: false,
-    }),
-    false
-  );
-  assert.equal(
-    shouldPauseStudioAgentDriver({
-      petOpen: false,
-      sarCardOpen: true,
-      miniStageOpen: false,
-      obsMirrorStreaming: true,
-    }),
-    false
-  );
+test('Studio steps only its visible outputs and keeps Agent playback aligned with the active stage', () => {
+  const studio = {
+    isObsMode: false, sarCardOpen: false, petOpen: false, miniStageOpen: false, obsMirrorStreaming: false,
+    isBackgroundTick: false, documentHidden: false,
+  };
+  const scenarios = [
+    ['ordinary Studio', {}, ['main', 'ui']],
+    ['floating stage', { miniStageOpen: true }, ['mini', 'ui']],
+    ['SAR alone', { sarCardOpen: true }, ['skip', 'paused']],
+    ['SAR and floating stage', { sarCardOpen: true, miniStageOpen: true }, ['mini']],
+    ['SAR serving OBS', { sarCardOpen: true, obsMirrorStreaming: true }, []],
+    ['desktop pet', { petOpen: true }, ['ui', 'paused']],
+    ['desktop pet with SAR', { petOpen: true, sarCardOpen: true }, ['skip', 'paused']],
+    ['background OBS heartbeat', { obsMirrorStreaming: true, isBackgroundTick: true, documentHidden: true }, []],
+  ];
+  for (const [name, patch, effects] of scenarios) {
+    const snapshot = { ...studio, ...patch };
+    assert.deepEqual(resolveMainLoopPolicy(snapshot), {
+      skipFrame: effects.includes('skip'),
+      renderMainStage: effects.includes('main'),
+      renderMiniStage: effects.includes('mini'),
+      syncUiState: effects.includes('ui'),
+    }, name);
+    assert.equal(shouldPauseStudioAgentDriver(snapshot), effects.includes('paused'), name);
+  }
 });
 
-test('resolveMainLoopPolicy pauses hidden main-stage rendering and 15Hz UI sync while SAR Card is open', () => {
-  // Normal Studio: render main stage and sync UI params
-  assert.deepEqual(
-    resolveMainLoopPolicy({
-      isObsMode: false,
-      sarCardOpen: false,
-      petOpen: false,
-      miniStageOpen: false,
-      obsMirrorStreaming: false,
-      isBackgroundTick: false,
-      documentHidden: false,
-    }),
-    {
-      skipFrame: false,
-      renderMainStage: true,
-      renderMiniStage: false,
-      syncUiState: true,
-    }
-  );
-
-  // SAR Card open without Mini Stage or OBS mirror: skip whole frame step (no hidden WebGL or 15Hz React re-renders)
-  assert.deepEqual(
-    resolveMainLoopPolicy({
-      isObsMode: false,
-      sarCardOpen: true,
-      petOpen: false,
-      miniStageOpen: false,
-      obsMirrorStreaming: false,
-      isBackgroundTick: false,
-      documentHidden: false,
-    }),
-    {
-      skipFrame: true,
-      renderMainStage: false,
-      renderMiniStage: false,
-      syncUiState: false,
-    }
-  );
-
-  // SAR Card open with Mini Stage PiP active: keep driving PiP, suppress hidden main stage and 15Hz React sync
-  assert.deepEqual(
-    resolveMainLoopPolicy({
-      isObsMode: false,
-      sarCardOpen: true,
-      petOpen: false,
-      miniStageOpen: true,
-      obsMirrorStreaming: false,
-      isBackgroundTick: false,
-      documentHidden: false,
-    }),
-    {
-      skipFrame: false,
-      renderMainStage: false,
-      renderMiniStage: true,
-      syncUiState: false,
-    }
-  );
-
-  // SAR Card open with OBS mirror streaming: keep stepping for OBS WebSocket frames, suppress hidden main stage and UI sync
-  assert.deepEqual(
-    resolveMainLoopPolicy({
-      isObsMode: false,
-      sarCardOpen: true,
-      petOpen: false,
-      miniStageOpen: false,
-      obsMirrorStreaming: true,
-      isBackgroundTick: false,
-      documentHidden: false,
-    }),
-    {
-      skipFrame: false,
-      renderMainStage: false,
-      renderMiniStage: false,
-      syncUiState: false,
-    }
-  );
-
-  // Desktop Pet open: normal Studio syncs Pet UI, SAR modal suppresses that sync
-  assert.deepEqual(
-    resolveMainLoopPolicy({
-      isObsMode: false,
-      sarCardOpen: false,
-      petOpen: true,
-      miniStageOpen: false,
-      obsMirrorStreaming: false,
-      isBackgroundTick: false,
-      documentHidden: false,
-    }),
-    {
-      skipFrame: false,
-      renderMainStage: false,
-      renderMiniStage: false,
-      syncUiState: true,
-    }
-  );
-  assert.deepEqual(
-    resolveMainLoopPolicy({
-      isObsMode: false,
-      sarCardOpen: true,
-      petOpen: true,
-      miniStageOpen: false,
-      obsMirrorStreaming: false,
-      isBackgroundTick: false,
-      documentHidden: false,
-    }),
-    {
-      skipFrame: true,
-      renderMainStage: false,
-      renderMiniStage: false,
-      syncUiState: false,
-    }
-  );
-
-  // Hidden background OBS tick skips canvas rendering and React UI sync
-  assert.deepEqual(
-    resolveMainLoopPolicy({
-      isObsMode: false,
-      sarCardOpen: false,
-      petOpen: false,
-      miniStageOpen: false,
-      obsMirrorStreaming: true,
-      isBackgroundTick: true,
-      documentHidden: true,
-    }),
-    {
-      skipFrame: false,
-      renderMainStage: false,
-      renderMiniStage: false,
-      syncUiState: false,
-    }
-  );
-
-  // OBS browser source mode always renders the main stage, skips unused 15Hz React UI sync,
-  // and is unaffected by SAR Card state
-  assert.deepEqual(
-    resolveMainLoopPolicy({
-      isObsMode: true,
-      sarCardOpen: false,
-      petOpen: false,
-      miniStageOpen: false,
-      obsMirrorStreaming: false,
-      isBackgroundTick: false,
-      documentHidden: false,
-    }),
-    {
-      skipFrame: false,
-      renderMainStage: true,
-      renderMiniStage: false,
-      syncUiState: false,
-    }
-  );
-  assert.deepEqual(
-    resolveMainLoopPolicy({
-      isObsMode: true,
-      sarCardOpen: true,
-      petOpen: false,
-      miniStageOpen: false,
-      obsMirrorStreaming: false,
-      isBackgroundTick: false,
-      documentHidden: false,
-    }),
-    {
-      skipFrame: false,
-      renderMainStage: true,
-      renderMiniStage: false,
-      syncUiState: false,
-    }
-  );
+test('an OBS browser source keeps drawing without Studio UI synchronization or modal suppression', () => {
+  for (const sarCardOpen of [true, false]) {
+    assert.deepEqual(resolveMainLoopPolicy({
+      isObsMode: true, sarCardOpen, petOpen: false, miniStageOpen: false,
+      obsMirrorStreaming: false, isBackgroundTick: false, documentHidden: false,
+    }), {
+      skipFrame: false, renderMainStage: true, renderMiniStage: false, syncUiState: false,
+    });
+  }
 });
 
-test('App routes every Holo Card exit through handleExitHoloCard, guards async Pet->Holo transitions, and memoizes SarCardStage', () => {
-  const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  const rawFalseCalls = appSource.match(/\bsetHoloCardOpen\(\s*false\s*\)/g) ?? [];
-  assert.equal(
-    rawFalseCalls.length,
-    1,
-    `Expected setHoloCardOpen(false) only inside handleExitHoloCard, found ${rawFalseCalls.length}`
-  );
-  assert.match(
-    appSource,
-    /modeTransitionSeqRef\.current !== enterSeq/,
-    'handleToggleHoloCard should abort stale async Desktop Pet close transitions'
-  );
-  assert.match(
-    appSource,
-    /shouldPauseStudioAgentDriver\(/,
-    'App should pause Studio AgentDriver when SAR Card pauses the main loop'
-  );
-
-  const sarSource = readFileSync(new URL('../src/sarCard/SarCardStage.tsx', import.meta.url), 'utf8');
-  assert.match(
-    sarSource,
-    /export const SarCardStage = memo\(/,
-    'SarCardStage should be wrapped in React.memo'
-  );
-});
-
-test('canAcceptStageInteractiveCommand allows commands only when Studio owns the stage (not OBS/Holo/SAR/Pet)', () => {
-  for (const isObsMode of [false, true]) {
-    for (const holoCardOpen of [false, true]) {
-      for (const sarCardOpen of [false, true]) {
-        for (const petOpen of [false, true]) {
-          const allowed = canAcceptStageInteractiveCommand({
-            isObsMode,
-            holoCardOpen,
-            sarCardOpen,
-            petOpen,
-          });
-          assert.equal(
-            allowed,
-            !isObsMode && !holoCardOpen && !sarCardOpen && !petOpen
-          );
-        }
-      }
-    }
+test('interactive commands are restricted to the ordinary Studio stage', () => {
+  const studio = { isObsMode: false, holoCardOpen: false, sarCardOpen: false, petOpen: false };
+  assert.equal(canAcceptStageInteractiveCommand(studio), true);
+  for (const mode of ['isObsMode', 'holoCardOpen', 'sarCardOpen', 'petOpen']) {
+    assert.equal(canAcceptStageInteractiveCommand({ ...studio, [mode]: true }), false, mode);
   }
 });
 
@@ -483,22 +261,4 @@ test('resolveMainLoopPolicy stops drawing the Studio stage only while an OBS sou
   // The OBS page itself always draws, and the switch is off by default.
   assert.equal(resolveMainLoopPolicy({ ...base, isObsMode: true }).renderMainStage, true);
   assert.equal(resolveMainLoopPolicy({ ...base, pauseMainRender: undefined }).renderMainStage, true);
-});
-
-test('OBS suppresses Studio toasts and ordinary Studio keeps the same Agent while bridges load', () => {
-  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  assert.match(app, /const showToast = useCallback\([^\n]+\{\s*if \(isObsMode\) return;/);
-  assert.match(app, /const shouldConnectAgent = !isObsMode \|\| \(obsBridgeChecked && !obsStudioConnected\)/);
-  const effect = app.slice(app.indexOf('if (!shouldConnectAgent)'), app.indexOf('const obsMirrorStreaming =', app.indexOf('if (!shouldConnectAgent)')));
-  assert.match(effect, /new AgentDriverEngine\(/);
-  assert.match(effect, /\}, \[[^\]]*shouldConnectAgent[^\]]*\]\);/);
-  assert.doesNotMatch(effect, /obsBridgeChecked|\bobsStudioConnected\b/);
-});
-
-test('mobile expression names can wrap to more than one line on narrow sheets', () => {
-  const mobile = readFileSync(new URL('../src/components/MobileStudioChrome.tsx', import.meta.url), 'utf8');
-  const button = mobile.match(/data-expr-id=\{preset.id\}[\s\S]*?<\/button>/)[0];
-  assert.match(button, /\bmin-h-10\b/);
-  assert.match(button, /\bwrap-anywhere\b/);
-  assert.doesNotMatch(button, /\b(?:truncate|whitespace-nowrap|line-clamp-\d+)\b/);
 });

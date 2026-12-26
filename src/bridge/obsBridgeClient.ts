@@ -36,18 +36,12 @@ export async function probeObsBridge(): Promise<ObsBridgeStatus | null> {
   }
 }
 
-export interface ObsBridgeSocketOptions {
-  /** Whether to automatically replay cached offline state on reconnect (default: true). */
-  replayPendingOnReconnect?: boolean;
-}
-
 const MAX_CONSECUTIVE_RECONNECT_FAILURES = 6;
 
 export class ObsBridgeSocket {
   private readonly role: ObsBridgeRole;
   private readonly onMessage: (msg: ObsBridgeMessage) => void;
   private readonly onConnectionChange?: (connected: boolean) => void;
-  private readonly replayPendingOnReconnect: boolean;
   private ws: WebSocket | null = null;
   private disposed = false;
   private reconnectTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
@@ -55,18 +49,15 @@ export class ObsBridgeSocket {
   private consecutiveFailures = 0;
   private reconnectPaused = false;
   private visibilityListener: (() => void) | null = null;
-  private latestPendingState: ObsStageSnapshot | null = null;
 
   constructor(
     role: ObsBridgeRole,
     onMessage: (msg: ObsBridgeMessage) => void,
-    onConnectionChange?: (connected: boolean) => void,
-    options?: ObsBridgeSocketOptions
+    onConnectionChange?: (connected: boolean) => void
   ) {
     this.role = role;
     this.onMessage = onMessage;
     this.onConnectionChange = onConnectionChange;
-    this.replayPendingOnReconnect = options?.replayPendingOnReconnect ?? true;
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       this.visibilityListener = () => {
         if (!document.hidden && this.reconnectPaused && !this.disposed && !this.ws) {
@@ -94,15 +85,7 @@ export class ObsBridgeSocket {
         this.retryDelayMs = 600;
         this.consecutiveFailures = 0;
         this.reconnectPaused = false;
-        if (!this.replayPendingOnReconnect) {
-          this.latestPendingState = null;
-        }
         this.onConnectionChange?.(true);
-        if (this.latestPendingState) {
-          const pending = this.latestPendingState;
-          this.latestPendingState = null;
-          this.sendState(pending);
-        }
       });
 
       ws.addEventListener('message', (event) => {
@@ -168,25 +151,18 @@ export class ObsBridgeSocket {
     this.connect();
   }
 
-  public clearPendingState(): void {
-    this.latestPendingState = null;
-  }
-
   public isOpen(): boolean {
     return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
   }
 
   public sendState(state: ObsStageSnapshot): void {
-    if (this.disposed) return;
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      try {
-        this.ws.send(JSON.stringify({ type: 'state:sync', state }));
-      } catch {
-        this.latestPendingState = state;
-      }
-      return;
+    if (this.disposed || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    try {
+      this.ws.send(JSON.stringify({ type: 'state:sync', state }));
+    } catch {
+      // Studio rebuilds the snapshot from live controls after reconnecting.
+      this.ws.close();
     }
-    this.latestPendingState = state;
   }
 
   public sendFrame(frame: ObsLiveFrame): void {
@@ -204,7 +180,6 @@ export class ObsBridgeSocket {
   public dispose(): void {
     this.disposed = true;
     this.reconnectPaused = false;
-    this.latestPendingState = null;
     if (this.visibilityListener && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
       document.removeEventListener('visibilitychange', this.visibilityListener);
       this.visibilityListener = null;
@@ -314,13 +289,15 @@ function sameAccessories(prev: readonly WornAccessory[] | null, next: readonly W
 }
 
 /** A disconnect or a newer snapshot can invalidate a restore without starting another fetch. */
-async function restoreObsAccessories(
-  accessories: readonly WornAccessory[],
-  snapshot?: ObsAccessoryTarget & { seq: number }
-): Promise<WornAccessory[] | null> {
-  const seq = ++receivedRestoreSeq;
-  const isStale = () => seq !== receivedRestoreSeq ||
-    (snapshot !== undefined && snapshot.seq !== snapshot.seqRef.current);
+export async function applyObsSnapshotAccessories(input: ObsAccessoryTarget & {
+  accessories: readonly WornAccessory[];
+  seq: number;
+}): Promise<'applied' | 'skipped' | 'stale'> {
+  const { accessories, seq, seqRef, lastAppliedKeys } = input;
+  if (seq !== seqRef.current) return 'stale';
+  if (sameAccessories(lastAppliedKeys.accessories, accessories)) return 'skipped';
+  const restoreSeq = ++receivedRestoreSeq;
+  const isStale = () => restoreSeq !== receivedRestoreSeq || seq !== seqRef.current;
   const activeDataUrls = new Set<string>();
   const pendingNew = new Map<string, string>();
   const resolved: WornAccessory[] = [];
@@ -349,7 +326,7 @@ async function restoreObsAccessories(
 
   if (isStale()) {
     for (const url of pendingNew.values()) URL.revokeObjectURL(url);
-    return null;
+    return 'stale';
   }
 
   // Publish the cache and the displayed selection in the same turn, even for an empty list.
@@ -360,28 +337,10 @@ async function restoreObsAccessories(
       receivedDataUrlToBlobCache.delete(dataUrl);
     }
   }
-  if (snapshot) {
-    // A partial decode must be retried on the next identical snapshot.
-    snapshot.lastAppliedKeys.accessories = resolved.length === accessories.length ? accessories : null;
-    snapshot.onApply(resolved);
-  }
-  return resolved;
-}
-
-export async function restoreAccessoriesFromObsSync(
-  accessories: readonly WornAccessory[]
-): Promise<WornAccessory[]> {
-  return (await restoreObsAccessories(accessories)) ?? [];
-}
-
-export async function applyObsSnapshotAccessories(input: ObsAccessoryTarget & {
-  accessories: readonly WornAccessory[];
-  seq: number;
-}): Promise<'applied' | 'skipped' | 'stale'> {
-  if (input.seq !== input.seqRef.current) return 'stale';
-  if (sameAccessories(input.lastAppliedKeys.accessories, input.accessories)) return 'skipped';
-  const result = await restoreObsAccessories(input.accessories, input);
-  return result === null ? 'stale' : 'applied';
+  // A partial decode must be retried on the next identical snapshot.
+  lastAppliedKeys.accessories = resolved.length === accessories.length ? accessories : null;
+  input.onApply(resolved);
+  return 'applied';
 }
 
 export function applyObsOfflineAccessoryFallback(input: ObsAccessoryTarget & {

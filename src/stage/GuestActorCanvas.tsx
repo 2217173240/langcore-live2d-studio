@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { findCharacterPack } from '../characters/registry';
+import type { CharacterPack } from '../characters/types';
 import type { GuestActor } from './cast';
 import { GuestActorRuntime, type GuestRuntimeRegistry } from './guestRuntime';
 
 interface GuestActorCanvasProps {
   actor: GuestActor;
+  pack: CharacterPack | undefined;
   registry: GuestRuntimeRegistry;
   /** Hidden while the desktop pet or the picture-in-picture mini stage owns the model. */
   hidden: boolean;
@@ -17,7 +18,7 @@ interface GuestActorCanvasProps {
  * Pointer events pass through so stage gestures always land on the main canvas.
  */
 export const GuestActorCanvas: React.FC<GuestActorCanvasProps> = React.memo(
-  ({ actor, registry, hidden, onError }) => {
+  ({ actor, pack, registry, hidden, onError }) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const runtimeRef = useRef<GuestActorRuntime | null>(null);
     const [restoreTick, setRestoreTick] = useState(0);
@@ -25,7 +26,6 @@ export const GuestActorCanvas: React.FC<GuestActorCanvasProps> = React.memo(
     const onErrorRef = useRef(onError);
     onErrorRef.current = onError;
     const { key, characterId } = actor;
-    const localSourceId = findCharacterPack(characterId)?.localSource?.sourceId;
 
     useEffect(() => {
       const canvas = canvasRef.current;
@@ -49,7 +49,6 @@ export const GuestActorCanvas: React.FC<GuestActorCanvasProps> = React.memo(
     useEffect(() => {
       const runtime = runtimeRef.current;
       if (!runtime) return;
-      const pack = findCharacterPack(characterId);
       if (!pack) {
         setShown(false);
         return;
@@ -73,7 +72,7 @@ export const GuestActorCanvas: React.FC<GuestActorCanvasProps> = React.memo(
       return () => {
         cancelled = true;
       };
-    }, [key, characterId, localSourceId, restoreTick]);
+    }, [key, characterId, pack, restoreTick]);
 
     return (
       <canvas

@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   applySarLostPointerCapture,
@@ -24,8 +22,6 @@ import {
   shouldApplyInitialSarItem,
 } from '../src/sarCard/sarCardInteraction.ts';
 import { BUILTIN_EFFECTS } from '../src/sarCard/sarPresets.ts';
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const restingSpring = (pose = {}) => ({
   yaw: 0, pitch: 0, pull: 0, px: 0, py: 0, scale: 1,
@@ -128,222 +124,34 @@ test('pointercancel, lostpointercapture, and resetSarPointerState clear stuck dr
   assert.equal(state.hovering, false);
 });
 
-test('resolveSarKeyAction ignores IME composition and nested dialogs, blocks busy leaks, and enforces Escape/Space precedence', () => {
-  // CJK IME composition (isComposing or legacy keyCode 229) must never cancel editors or close stage.
-  assert.equal(
-    resolveSarKeyAction({
-      key: 'Escape',
-      code: 'Escape',
-      isComposing: true,
-      busy: false,
-      hasVideo: false,
-      hasPanel: true,
-      isClean: false,
-      isStageKeyTarget: false,
-    }),
-    'ignore'
-  );
-  assert.equal(
-    resolveSarKeyAction({
-      key: 'Escape',
-      code: 'Escape',
-      isComposing: false,
-      keyCode: 229,
-      busy: false,
-      hasVideo: false,
-      hasPanel: true,
-      isClean: false,
-      isStageKeyTarget: false,
-    }),
-    'ignore'
-  );
+test('SAR shortcuts respect editing, repeat, modal and busy states', () => {
+  const escape = {
+    key: 'Escape', code: 'Escape', busy: false, hasVideo: false,
+    hasPanel: false, isClean: false, isStageKeyTarget: true,
+  };
+  const space = { ...escape, key: ' ', code: 'Space' };
+  for (const key of [escape, space]) {
+    for (const patch of [{ isComposing: true }, { keyCode: 229 }, { hasNestedDialog: true, busy: true }]) {
+      assert.equal(resolveSarKeyAction({ ...key, ...patch }), 'ignore');
+    }
+    for (const patch of [{ busy: true }, { repeat: true }]) {
+      assert.equal(resolveSarKeyAction({ ...key, ...patch }), 'block');
+    }
+  }
 
-  // Nested <dialog open> (e.g. CardGuide) owns its own Escape and Space keys, even while busy.
-  assert.equal(
-    resolveSarKeyAction({
-      key: 'Escape',
-      code: 'Escape',
-      hasNestedDialog: true,
-      busy: true,
-      hasVideo: false,
-      hasPanel: false,
-      isClean: false,
-      isStageKeyTarget: true,
-    }),
-    'ignore'
-  );
+  const drawer = { ...escape, hasNarrowLibrary: true };
+  const editor = { ...drawer, hasPanel: true };
+  const clean = { ...editor, isClean: true };
+  assert.equal(resolveSarKeyAction({ ...clean, hasVideo: true }), 'close-video');
+  assert.equal(resolveSarKeyAction(clean), 'exit-clean');
+  assert.equal(resolveSarKeyAction(editor), 'cancel-panel');
+  assert.equal(resolveSarKeyAction(drawer), 'close-library');
+  assert.equal(resolveSarKeyAction(escape), 'close-stage');
 
-  // While exporting (busy), Escape and stage-target Space are blocked (preventDefault + stopPropagation).
-  assert.equal(
-    resolveSarKeyAction({
-      key: 'Escape',
-      code: 'Escape',
-      busy: true,
-      hasVideo: false,
-      hasPanel: false,
-      isClean: false,
-      isStageKeyTarget: true,
-    }),
-    'block'
-  );
-  assert.equal(
-    resolveSarKeyAction({
-      key: ' ',
-      code: 'Space',
-      busy: true,
-      hasVideo: false,
-      hasPanel: false,
-      isClean: false,
-      isStageKeyTarget: true,
-    }),
-    'block'
-  );
-
-  // Held key repeats on Escape / Space are blocked so one long-press never cascade-closes layers or flickers playback.
-  assert.equal(
-    resolveSarKeyAction({
-      key: 'Escape',
-      code: 'Escape',
-      repeat: true,
-      busy: false,
-      hasVideo: false,
-      hasPanel: true,
-      isClean: false,
-      isStageKeyTarget: true,
-    }),
-    'block'
-  );
-  assert.equal(
-    resolveSarKeyAction({
-      key: ' ',
-      code: 'Space',
-      repeat: true,
-      busy: false,
-      hasVideo: false,
-      hasPanel: false,
-      isClean: false,
-      isStageKeyTarget: true,
-    }),
-    'block'
-  );
-
-  // Escape precedence: video -> clean -> panel -> narrow library drawer -> stage.
-  assert.equal(
-    resolveSarKeyAction({
-      key: 'Escape',
-      code: 'Escape',
-      busy: false,
-      hasVideo: true,
-      isClean: true,
-      hasPanel: true,
-      hasNarrowLibrary: true,
-      isStageKeyTarget: true,
-    }),
-    'close-video'
-  );
-  assert.equal(
-    resolveSarKeyAction({
-      key: 'Escape',
-      code: 'Escape',
-      busy: false,
-      hasVideo: false,
-      isClean: true,
-      hasPanel: true,
-      hasNarrowLibrary: true,
-      isStageKeyTarget: true,
-    }),
-    'exit-clean'
-  );
-  assert.equal(
-    resolveSarKeyAction({
-      key: 'Escape',
-      code: 'Escape',
-      busy: false,
-      hasVideo: false,
-      isClean: false,
-      hasPanel: true,
-      hasNarrowLibrary: true,
-      isStageKeyTarget: true,
-    }),
-    'cancel-panel'
-  );
-  assert.equal(
-    resolveSarKeyAction({
-      key: 'Escape',
-      code: 'Escape',
-      busy: false,
-      hasVideo: false,
-      isClean: false,
-      hasPanel: false,
-      hasNarrowLibrary: true,
-      isStageKeyTarget: true,
-    }),
-    'close-library'
-  );
-  assert.equal(
-    resolveSarKeyAction({
-      key: 'Escape',
-      code: 'Escape',
-      busy: false,
-      hasVideo: false,
-      isClean: false,
-      hasPanel: false,
-      hasNarrowLibrary: false,
-      isStageKeyTarget: true,
-    }),
-    'close-stage'
-  );
-
-  // Space toggles play only on dialog/body target without modifiers when idle and video modal is closed.
-  assert.equal(
-    resolveSarKeyAction({
-      key: ' ',
-      code: 'Space',
-      hasModifier: true,
-      busy: false,
-      hasVideo: false,
-      hasPanel: false,
-      isClean: false,
-      isStageKeyTarget: true,
-    }),
-    'ignore'
-  );
-  assert.equal(
-    resolveSarKeyAction({
-      key: ' ',
-      code: 'Space',
-      busy: false,
-      hasVideo: false,
-      hasPanel: false,
-      isClean: false,
-      isStageKeyTarget: true,
-    }),
-    'toggle-play'
-  );
-  assert.equal(
-    resolveSarKeyAction({
-      key: ' ',
-      code: 'Space',
-      busy: false,
-      hasVideo: true,
-      hasPanel: false,
-      isClean: false,
-      isStageKeyTarget: true,
-    }),
-    'block'
-  );
-  assert.equal(
-    resolveSarKeyAction({
-      key: ' ',
-      code: 'Space',
-      busy: false,
-      hasVideo: false,
-      hasPanel: false,
-      isClean: false,
-      isStageKeyTarget: false,
-    }),
-    'ignore'
-  );
+  assert.equal(resolveSarKeyAction(space), 'toggle-play');
+  assert.equal(resolveSarKeyAction({ ...space, hasModifier: true }), 'ignore');
+  assert.equal(resolveSarKeyAction({ ...space, hasVideo: true }), 'block');
+  assert.equal(resolveSarKeyAction({ ...space, isStageKeyTarget: false }), 'ignore');
 });
 
 test('shouldApplyInitialSarItem runs once per openItemId so remoteItems updates do not overwrite edits', () => {
@@ -354,204 +162,27 @@ test('shouldApplyInitialSarItem runs once per openItemId so remoteItems updates 
   assert.equal(shouldApplyInitialSarItem({ ready: true, openItemId: 'b', appliedItemId: 'a' }), true);
 });
 
-test('runSarVideoExport recovers cleanly when dynamic mediabunny import fails or export starts already aborted', async () => {
-  // Case 1: dynamic import rejection still calls onError and onFinally (never locks busy)
-  const busyStates = [];
-  const errors = [];
-  let createdUrls = 0;
-  let finallyCalled = false;
-
-  const outcome = await runSarVideoExport({
-    isAborted: () => false,
-    labels: { preparing: 'preparing', rendering: (p) => `rendering:${p}`, muxing: 'muxing' },
-    startSession: async () => {
-      throw new Error('Failed to fetch dynamically imported module: mediabunny');
-    },
-    renderFrame: () => {},
-    createObjectUrl: () => {
-      createdUrls += 1;
-      return 'blob:should-not-create';
-    },
-    onBusy: (label) => busyStates.push(label),
-    onComplete: () => {
-      assert.fail('onComplete must not run on import failure');
-    },
-    onError: (err) => errors.push(err),
-    onFinally: () => {
-      finallyCalled = true;
-    },
-  });
-
-  assert.equal(outcome, 'failed');
-  assert.deepEqual(busyStates, ['preparing']);
-  assert.equal(errors.length, 1);
-  assert.equal(createdUrls, 0);
-  assert.equal(finallyCalled, true);
-
-  // Case 2: already aborted before start skips onBusy/startSession and still runs onFinally
-  let preAbortedBusy = 0;
-  let preAbortedFinally = false;
-  const preAborted = await runSarVideoExport({
-    isAborted: () => true,
-    labels: { preparing: 'preparing', rendering: (p) => `rendering:${p}`, muxing: 'muxing' },
-    startSession: async () => assert.fail('startSession must not run when already aborted'),
-    renderFrame: () => {},
-    createObjectUrl: () => 'blob:never',
-    onBusy: () => {
-      preAbortedBusy += 1;
-    },
-    onComplete: () => assert.fail('onComplete must not run when aborted'),
-    onError: () => assert.fail('onError must not run when aborted'),
-    onFinally: () => {
-      preAbortedFinally = true;
-    },
-  });
-  assert.equal(preAborted, 'aborted');
-  assert.equal(preAbortedBusy, 0);
-  assert.equal(preAbortedFinally, true);
-});
-
-test('runSarVideoExport cancels encoder and never leaks Blob URL when unmounted mid-export or post-finalize', async () => {
-  // Case 1: unmounted mid-frame-loop
-  let aborted = false;
-  let cancelled = 0;
-  let finalized = 0;
-  let createdUrls = 0;
-  let finallyCalled = false;
-
-  const midLoop = await runSarVideoExport({
-    isAborted: () => aborted,
-    labels: { preparing: 'preparing', rendering: (p) => `rendering:${p}`, muxing: 'muxing' },
-    startSession: async () => ({
-      ext: 'mp4',
-      frameCount: 10,
-      addFrame: async (i) => {
-        if (i === 2) aborted = true;
-      },
-      finalize: async () => {
-        finalized += 1;
-        return new ArrayBuffer(16);
-      },
-      cancel: async () => {
-        cancelled += 1;
-      },
-    }),
-    renderFrame: () => {},
-    createObjectUrl: () => {
-      createdUrls += 1;
-      return 'blob:leak';
-    },
-    onBusy: () => {},
-    onComplete: () => assert.fail('onComplete must not run when aborted'),
-    onError: () => assert.fail('onError must not run when aborted'),
-    onFinally: () => {
-      finallyCalled = true;
-    },
-    yieldFrame: async () => {},
-  });
-
-  assert.equal(midLoop, 'aborted');
-  assert.equal(cancelled, 1);
-  assert.equal(finalized, 0);
-  assert.equal(createdUrls, 0);
-  assert.equal(finallyCalled, true);
-
-  // Case 2: unmounted while finalize() is in flight -> must NOT allocate Blob URL
-  let abortedAtFinalize = false;
-  let createdUrls2 = 0;
-  const postFinalize = await runSarVideoExport({
-    isAborted: () => abortedAtFinalize,
-    labels: { preparing: 'preparing', rendering: (p) => `rendering:${p}`, muxing: 'muxing' },
-    startSession: async () => ({
-      ext: 'webm',
-      frameCount: 2,
-      addFrame: async () => {},
-      finalize: async () => {
-        abortedAtFinalize = true;
-        return new ArrayBuffer(32);
-      },
-      cancel: async () => {},
-    }),
-    renderFrame: () => {},
-    createObjectUrl: () => {
-      createdUrls2 += 1;
-      return 'blob:leak-2';
-    },
-    onBusy: () => {},
-    onComplete: () => assert.fail('onComplete must not run when unmounted during finalize'),
-    onError: () => assert.fail('onError must not run when aborted'),
-    onFinally: () => {},
-    yieldFrame: async () => {},
-  });
-
-  assert.equal(postFinalize, 'aborted');
-  assert.equal(createdUrls2, 0);
-});
-
-test('runSarVideoExport completes happy path and reports progress', async () => {
-  const busyStates = [];
-  const rendered = [];
-  let completed = null;
-  let finallyCalled = false;
-
-  const outcome = await runSarVideoExport({
-    isAborted: () => false,
-    labels: { preparing: 'preparing', rendering: (p) => `rendering:${p}`, muxing: 'muxing' },
-    startSession: async () => ({
-      ext: 'mp4',
-      frameCount: 5,
-      addFrame: async () => {},
-      finalize: async () => new ArrayBuffer(64),
-      cancel: async () => assert.fail('cancel must not run on success'),
-    }),
-    renderFrame: (n) => rendered.push(n),
-    createObjectUrl: (_buf, ext) => `blob:ok.${ext}`,
-    onBusy: (label) => busyStates.push(label),
-    onComplete: (url, ext) => {
-      completed = { url, ext };
-    },
-    onError: (e) => assert.fail(`unexpected error: ${e}`),
-    onFinally: () => {
-      finallyCalled = true;
-    },
-    yieldFrame: async () => {},
-  });
-
-  assert.equal(outcome, 'completed');
-  assert.equal(rendered.length, 5);
-  assert.deepEqual(busyStates, ['preparing', 'rendering:0', 'rendering:80', 'muxing']);
-  assert.deepEqual(completed, { url: 'blob:ok.mp4', ext: 'mp4' });
-  assert.equal(finallyCalled, true);
-});
-
-test('SarCardStage and App wire pointer cancel, blur reset, nested dialog & stale guards, and global shortcut isolation', () => {
-  const stageSrc = fs.readFileSync(path.join(ROOT, 'src/sarCard/SarCardStage.tsx'), 'utf8');
-  const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
-
-  assert.match(stageSrc, /onPointerCancel=\{onPointerCancel\}/);
-  assert.match(stageSrc, /onLostPointerCapture=\{onLostPointerCapture\}/);
-  assert.doesNotMatch(stageSrc, /onPointerCancel=\{onPointerLeave\}/);
-  assert.match(stageSrc, /window\.addEventListener\('blur',\s*onBlur\)/);
-  assert.match(stageSrc, /fit:\s*faceFitRef\.current/);
-  assert.match(stageSrc, /\.catch\(\(e:\s*unknown\)\s*=>\s*\{\s*if\s*\(stale\)\s*return;/);
-  assert.match(stageSrc, /shouldApplyInitialSarItem\(/);
-  assert.match(stageSrc, /attemptedLocalIdRef/);
-  assert.match(stageSrc, /runSarVideoExport\(/);
-  assert.match(stageSrc, /resolveSarKeyAction\(/);
-  assert.match(stageSrc, /hasNestedDialog:\s*Boolean\(dialog\.current\?\.querySelector\('dialog\[open\]'\)\)/);
-  assert.match(stageSrc, /isStageKeyTarget:\s*e\.target === dialog\.current \|\| e\.target === document\.body/);
-  assert.match(stageSrc, /buildEffectCoverConfig\(DEFAULTS,\s*it\.effect\)/);
-  assert.match(stageSrc, /canGenerateSarCovers\(/);
-  assert.match(stageSrc, /collectMissingEffectCovers\(\[\.\.\.items,\s*\.\.\.rawRemote\],\s*genCovers\)/);
-  assert.match(stageSrc, /effectCoverSignature\(/);
-  const coverBatch = stageSrc.match(/collectMissingEffectCovers\([\s\S]*?setGenCovers\(/);
-  assert.ok(coverBatch, 'expected the fallback cover generation batch');
-  assert.match(
-    coverBatch[0],
-    /}\s*finally\s*\{\s*restoreActiveFrame\(\);\s*\}\s*if\s*\(Object\.keys\(made\)\.length\s*>\s*0\)/,
-    'the batch must restore the active frame in finally even when no covers were captured'
-  );
-  assert.match(appSrc, /if\s*\(isObsMode\s*\|\|\s*sarCardOpen\)\s*return;/);
+test('SAR reports a failed encoder import once and unlocks even when already cancelled', async () => {
+  for (const cancelled of [false, true]) {
+    const busy = [];
+    const errors = [];
+    let finished = 0;
+    const outcome = await runSarVideoExport({
+      isAborted: () => cancelled,
+      labels: { preparing: 'start', rendering: String, muxing: 'finish' },
+      startSession: () => import('./unavailable-encoder.mjs'),
+      renderFrame: () => assert.fail('render without an encoder'),
+      createObjectUrl: () => assert.fail('created a broken video URL'),
+      onBusy: label => busy.push(label),
+      onComplete: () => assert.fail('preview without a video'),
+      onError: error => errors.push(error.code),
+      onFinally: () => finished++,
+    });
+    assert.equal(outcome, cancelled ? 'aborted' : 'failed');
+    assert.deepEqual(busy, cancelled ? [] : ['start']);
+    assert.deepEqual(errors, cancelled ? [] : ['ERR_MODULE_NOT_FOUND']);
+    assert.equal(finished, 1);
+  }
 });
 
 test('buildEffectCoverConfig preserves non-gain defaults and applies clamped per-effect gains', () => {

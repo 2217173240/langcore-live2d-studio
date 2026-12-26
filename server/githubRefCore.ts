@@ -76,7 +76,6 @@ export interface GitPktLineScanResult {
 }
 
 const textDecoder = new TextDecoder('utf-8');
-const textEncoder = new TextEncoder();
 
 /**
  * Incrementally parses Git smart HTTP pkt-lines over raw UTF-8 bytes so non-ASCII branch/tag
@@ -166,18 +165,4 @@ export function scanGitUploadPackPktLines(
     sawValidHeader,
     malformed: false,
   };
-}
-
-/**
- * Resolves a branch (`refs/heads/<ref>`) or tag (`refs/tags/<ref>^{}` / `refs/tags/<ref>`)
- * commit SHA from a Git smart HTTP `git-upload-pack` advertisement.
- */
-export function parseGitUploadPackRefSha(
-  advertisement: Uint8Array | string,
-  ref: string
-): string | null {
-  const bytes = typeof advertisement === 'string' ? textEncoder.encode(advertisement) : advertisement;
-  const result = scanGitUploadPackPktLines(bytes, ref);
-  if (result.malformed || !result.sawValidHeader) return null;
-  return result.branchSha ?? result.peeledTagSha ?? result.tagSha;
 }

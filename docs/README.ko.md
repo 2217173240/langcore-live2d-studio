@@ -99,7 +99,7 @@ https://github.com/user-attachments/assets/7b9a1ef7-35cb-4ea9-81a6-19f6e0a2acc9
 
 ## 캐릭터 갤러리
 
-이미지를 누르면 Studio에서 해당 캐릭터를 체험할 수 있습니다. [작가 및 출처](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+이미지를 누르면 Studio에서 해당 캐릭터를 체험할 수 있습니다. Dafeiyu를 표시하려면 개발 서버를 시작하거나 빌드하기 전에 `VITE_SHOW_DAFEIYU=1`을 설정하세요. [작가 및 출처](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 <p align="center">
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./previews/langcore.webp" alt="랑코어" width="18.8%" /></a>
@@ -157,17 +157,13 @@ pnpm install
 pnpm run dev
 ```
 
-상대 경로(`base: './'`)를 사용하는 정적 파일을 빌드합니다. 기본 제공 캐릭터와 얼굴 트래킹은 오프라인에서도 사용할 수 있습니다. 외부 패키지를 불러오거나 클라우드 음성 합성을 사용하려면 인터넷에 연결해야 합니다.
+다음 명령으로 상대 경로(`base: './'`)를 사용하는 정적 사이트를 `dist/`에 빌드한 뒤 HTTP 서버에서 제공하세요. 기본 제공 캐릭터와 얼굴 트래킹은 오프라인에서도 사용할 수 있습니다. 온라인 사용자 수를 표시하려면 해당 서비스가 필요합니다. 외부 패키지와 클라우드 음성 합성을 사용하려면 인터넷에 연결해야 합니다.
 
 ```bash
 pnpm run build
 ```
 
-Cloudflare Workers Static Assets에 배포하려면 다음 명령을 실행하세요.
-
-```bash
-pnpm run deploy
-```
+Cloudflare Workers Static Assets에 배포하기 전에 계정과 배포 대상을 확인하세요. 로컬에서 배포하려면 Wrangler CLI가 별도로 필요합니다.
 
 `main` 브랜치에 푸시하거나 릴리스를 게시할 때 GitHub Actions가 실행하는 배포 절차는 [배포 문서](./DEPLOYMENT.md)와 [워크플로 파일](../.github/workflows/deploy.yml)을 참고하세요. 저장소의 Secrets에 `CLOUDFLARE_API_TOKEN`(Workers Scripts Edit 권한)과 `CLOUDFLARE_ACCOUNT_ID`를 설정하세요. **Actions → Deploy Cloudflare Workers → Run workflow**에서 직접 실행할 수도 있습니다.
 
@@ -193,7 +189,7 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 - **Physics3 연동 다단 진자 물리** ([`physics.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)): 앞머리, 2단 옆머리/뒷머리, 바보털, 고양이 귀, 2D 눈동자 젤리, 속눈썹 미세 떨림, 스커트, 리본, 3단 꼬리 및 머리 장식 펜던트를 12개의 연동 진자 체인으로 자연스럽게 구동합니다.
 - **100% 로컬 프라이버시 페이스트래킹** ([`faceTracker.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/faceTracker.ts)): 로컬 번들 MediaPipe Face Landmarker (ARKit 52) + 채널별 One-Euro 적응형 필터 + 마이크 음성 립싱크 + 원본 카메라 화면을 숨기고 랜드마크 포인트만 표시하는 **프라이버시 모드**(기본 활성화) 지원.
 - **개별 레이어 미리보기**. 부품의 미리보기를 누르면 50%에서 500%까지 확대·축소하거나 드래그해 이동할 수 있습니다. 투명 영역의 체크무늬 배경을 밝게 또는 어둡게 바꾸고 레이어 한 장씩 PNG로 다운로드할 수 있습니다.
-- **투명한 데스크톱 펫**. 로컬에서 `pnpm run dev`를 실행하고 상단의 **데스크톱 펫**을 누르면 직접 가져온 캐릭터도 테두리 없는 투명 창으로 맨 위에 띄울 수 있습니다. 투명한 부분은 클릭이 통과합니다. `Ctrl + 왼쪽 클릭`으로 클릭 통과를 전환하고, 드래그로 이동하거나 휠과 모서리 핸들로 비율을 유지하며 크기를 조절하세요. 오른쪽 클릭이나 시스템 트레이에서 메뉴를 열 수 있습니다. 다른 창에 가려져도 펫의 얼굴 트래킹과 립싱크는 계속 작동합니다.
+- **투명한 데스크톱 펫**. Windows에서 `pnpm run dev`를 실행하고 상단의 **데스크톱 펫**을 누르면 테두리 없는 투명 창을 맨 위에 띄울 수 있습니다. 기본 제공 캐릭터와 프로젝트 소스에 설치한 캐릭터 팩을 사용할 수 있습니다. ZIP, 폴더, 로컬 아바타 디렉터리 또는 확장 저장소에서 불러온 캐릭터는 현재 Studio에서만 사용할 수 있습니다. 투명한 부분은 클릭이 통과합니다. `Ctrl + 왼쪽 클릭`으로 클릭 통과를 전환하고, 드래그로 이동하거나 휠과 모서리 핸들로 비율을 유지하며 크기를 조절하세요. 오른쪽 클릭이나 시스템 트레이에서 메뉴를 열 수 있습니다. 다른 창에 가려져도 펫의 얼굴 트래킹과 립싱크는 계속 작동합니다.
 - **데스크톱과 모바일에서 5개 언어 지원**. Material Design 3와 Apple HIG를 반영한 UI에서 **简体中文 / 繁體中文 / English / 日本語 / 한국어** 및 밝은 테마와 어두운 테마를 선택할 수 있습니다. 모바일에서는 두 손가락으로 화면을 확대·축소하고 이동할 수 있으며, 패널은 화면 아래쪽 절반에 열립니다.
 - **재사용 가능한 Agent Skill 포함**: 전체 제작 워크플로우가 [`.agents/skills/nb3-live2d-studio/SKILL.md`](../.agents/skills/nb3-live2d-studio/SKILL.md)에 패키징되어 있어 AI 에이전트가 새 캐릭터에도 그대로 재현할 수 있습니다.
 
@@ -212,7 +208,7 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
   - [`studio-ui-tracking-mobile.md`](../.agents/skills/nb3-live2d-studio/references/studio-ui-tracking-mobile.md) — MD3 + Apple HIG 데스크톱/모바일 UI, 로컬 MediaPipe ARKit 52 + One-Euro 필터 및 프라이버시 모드.
   - [`packaging-qa-cloudflare.md`](../.agents/skills/nb3-live2d-studio/references/packaging-qa-cloudflare.md) — Zero-CDN 정적 번들링, Playwright WebGL 시각 QA 및 Cloudflare Workers 배포.
 
-**사용 방법**: `.agents/skills/nb3-live2d-studio/` 폴더를 내 프로젝트의 `.agents/skills/`(또는 전역 `~/.gemini/config/skills/`)로 복사한 뒤, 에이전트에게 캐릭터 설정화를 전달하며 `nb3-live2d-studio` 스킬을 따라 제작해 달라고 요청하세요.
+`.agents/skills/nb3-live2d-studio/` 폴더를 프로젝트의 `.agents/skills/`로 복사하면 제작 지침을 재사용할 수 있습니다. 일괄 분리와 rigkit을 사용하려면 Studio 저장소 전체를 내려받고 루트에서 필요한 의존성을 설치한 뒤 명령을 실행하세요.
 
 </details>
 

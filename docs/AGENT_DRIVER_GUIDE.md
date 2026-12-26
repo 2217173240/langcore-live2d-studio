@@ -16,8 +16,9 @@ The bridge is **TTS-agnostic** and **character-pack-agnostic**: bring any TTS pr
 
 ### Security Model (Local-First)
 
-Because Vite dev binds `host: true` by default, the Agent Driver bridge **strictly enforces loopback access** (`127.0.0.1`, `::1`, `localhost` + `Host` + `Origin` validation) and returns `403` for non-local requests.
-- To explicitly allow LAN clients on a trusted private network, launch dev with `AGENT_DRIVER_ALLOW_LAN=1 pnpm run dev`.
+[Vite](../config/vite.config.ts) listens on `127.0.0.1` by default. The [Agent Driver bridge](../server/agentDriverPlugin.ts) also checks the client address, host and origin for HTTP and WebSocket requests.
+
+- Keep the defaults for local use. `AGENT_DRIVER_ALLOW_LAN=1` disables the bridge's local request checks. Vite still listens on loopback unless you separately configure its host. Only allow remote access on a trusted network with access controls in place.
 - Export uploads (`POST /api/agent/upload-export`) are confined inside `exports/` with a `.webm` allowlist, symlink escape checks, and a 128 MB cap.
 - Local audio streaming (`GET /api/agent/audio/*`) is confined inside `exports/audio/` with a `.wav`/`.mp3`/`.ogg`/`.webm` allowlist and supports HTTP `Range` requests.
 
@@ -48,6 +49,8 @@ curl -s -X POST http://127.0.0.1:5179/api/agent/state \
 ```
 
 Supported `state` values: `idle`, `listening`, `thinking`, `speaking`, `working`, `error`. Optional persistent parameter overrides can be passed via `params`; transitioning to `state: "idle"` without `params` or explicitly passing `"params": null` clears them.
+
+State updates default to `target: "all"`. Set `target: "studio"` or `target: "pet"` to update only that role, including when it connects later. Each role keeps its own character, expression, props and parameter overrides in the running bridge. A broadcast updates the supplied fields for both roles. An interrupt with `resetState: true` and a specific role clears that role’s saved state.
 
 ### 3. Stream Speech & Keyframe Performances (FIFO Queue)
 
@@ -116,9 +119,9 @@ Exposed MCP tools:
 
 The bridge stays completely **TTS-agnostic** and **provider-agnostic**. Below are two tested recipes for wiring real-time voice models (such as Gemini Live / Gemini Native TTS, or any OpenAI-compatible TTS) via environment variables — never commit API keys or hardcode character/prop IDs.
 
-### Pattern A — Full-Duplex Live Voice + Function Calling (`pnpm run agent:gemini-live`)
+### Pattern A — Text input, Gemini Live audio and function calls (`pnpm run agent:gemini-live`)
 
-Use a single bidirectional WebSocket (`BidiGenerateContent`) so the model autonomously calls `control_avatar` (updating expression/props via `POST /api/agent/state`) and streams 24 kHz native audio + live transcription directly into `POST /api/agent/perform` (with `/stop` mapped to `POST /api/agent/interrupt`).
+The example client sends one text turn at a time over a bidirectional WebSocket. The model can call `control_avatar` during the turn. The client buffers audio and transcription until `turnComplete`.
 
 1. Start Studio (`pnpm run dev`), open `http://127.0.0.1:5179/`, and click the canvas once to unlock browser audio autoplay.
 2. Launch the included zero-hardcoding example client (`scripts/agent-gemini-live.mjs`):
@@ -138,8 +141,8 @@ How the loop works:
 1. Queries `GET /api/agent/status` once at startup and dynamically registers the active character's `expressions` and `props` as the `control_avatar` tool schema.
 2. Sends user turns over the Live WebSocket while putting the avatar into `state: "thinking"`.
 3. Executes incoming `toolCall` requests against `POST /api/agent/state` and returns `toolResponse` immediately.
-4. Wraps the streamed 24 kHz 16-bit mono PCM chunks in a standard WAV header and posts `{ mode: "queue", speech: { text, audioBase64, audioMime: "audio/wav" } }` to `POST /api/agent/perform`, fusing Web Audio RMS energy with AIUEO visemes.
-5. Forwards server `interrupted` signals (or `/stop`) directly to `POST /api/agent/interrupt`.
+4. If the turn has audio, queues one WAV clip with the transcript via `POST /api/agent/perform`. A text-only response is printed to the terminal.
+5. A server `interrupted` event discards buffered audio and calls `POST /api/agent/interrupt`. Enter `/stop` at the next `You >` prompt to interrupt playback and clear the queue. The prompt waits for the current turn to finish.
 
 ### Pattern B — Turn-Based Director LLM + Native TTS (`audioBase64` / `audioUrl`)
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ExternalLink,
@@ -146,17 +146,25 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     );
     const [selectedPkgSpec, setSelectedPkgSpec] = useState<string | null>(null);
     const [localAnchor, setLocalAnchor] = useState<AccessoryAnchor>('head');
-    const [wearingKey, setWearingKey] = useState<string | null>(null);
+    const [wearingItem, setWearingItem] = useState<RepoAccessoryItem | null>(null);
     const [importingLocalPack, setImportingLocalPack] = useState(false);
     const [localPackError, setLocalPackError] = useState<string | null>(null);
     const localInputRef = useRef<HTMLInputElement | null>(null);
     const localZipInputRef = useRef<HTMLInputElement | null>(null);
     const localFolderInputRef = useRef<HTMLInputElement | null>(null);
     const wearProbeAbortRef = useRef<AbortController | null>(null);
+    const localProbes = useRef(new Set<AbortController>());
 
-    useEffect(() => () => {
+    useLayoutEffect(() => {
+      if (wearingItem && !packages.some((pkg) => pkg.accessories.includes(wearingItem))) {
+        wearProbeAbortRef.current?.abort();
+      }
+    }, [packages, wearingItem]);
+
+    useLayoutEffect(() => () => {
       wearProbeAbortRef.current?.abort();
       wearProbeAbortRef.current = null;
+      for (const controller of localProbes.current) controller.abort();
     }, []);
 
     const handlePickLocalZip = useCallback(
@@ -220,7 +228,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
         wearProbeAbortRef.current?.abort();
         const controller = new AbortController();
         wearProbeAbortRef.current = controller;
-        setWearingKey(item.key);
+        setWearingItem(item);
         try {
           const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src, {
             signal: controller.signal,
@@ -231,8 +239,8 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
             libraryId: null,
             name: resolveRepoAccessoryName(item, locale),
             src: resolvedSrc,
-            width: Math.min(width, ACCESSORY_LIMITS.maxDimension),
-            height: Math.min(height, ACCESSORY_LIMITS.maxDimension),
+            width,
+            height,
             anchor: item.anchor,
             placement: { ...item.placement },
           };
@@ -258,7 +266,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
         } finally {
           if (wearProbeAbortRef.current === controller) {
             wearProbeAbortRef.current = null;
-            setWearingKey(null);
+            setWearingItem(null);
           }
         }
       },
@@ -282,8 +290,11 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
           return;
         }
         const url = URL.createObjectURL(file);
+        const controller = new AbortController();
+        localProbes.current.add(controller);
         try {
-          const dims = await probeImageDimensions(url);
+          const dims = await probeImageDimensions(url, { signal: controller.signal });
+          controller.signal.throwIfAborted();
           if (
             dims.width < ACCESSORY_LIMITS.minDimension ||
             dims.height < ACCESSORY_LIMITS.minDimension
@@ -297,8 +308,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
             libraryId: null,
             name: file.name.replace(/\.png$/i, '').slice(0, 24) || 'PNG',
             src: url,
-            width: Math.min(dims.width, ACCESSORY_LIMITS.maxDimension),
-            height: Math.min(dims.height, ACCESSORY_LIMITS.maxDimension),
+            ...dims,
             anchor: localAnchor,
             placement: { ...DEFAULT_PLACEMENT[localAnchor] },
           };
@@ -323,7 +333,9 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
           });
         } catch {
           URL.revokeObjectURL(url);
-          onNotify?.(accCopy.localInvalid);
+          if (!controller.signal.aborted) onNotify?.(accCopy.localInvalid);
+        } finally {
+          localProbes.current.delete(controller);
         }
       },
       [localAnchor, onChangeWorn, onNotify, accCopy.localInvalid, accCopy.limitReached]
@@ -602,7 +614,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                       <div className="grid grid-cols-2 gap-2">
                         {activePkg.accessories.map((item) => {
                           const active = isWearing(item.key);
-                          const busy = wearingKey === item.key;
+                          const busy = wearingItem === item;
                           const displayName = resolveRepoAccessoryName(item, locale);
                           return (
                             <div
@@ -1200,6 +1212,11 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
 
           {tab === 'installed' && (
             <div className="flex flex-col gap-2">
+              {packages.length > 0 && (
+                <p className="text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+                  {copy.removeRepoHint}
+                </p>
+              )}
               {packages.length === 0 ? (
                 <div className="text-center py-6 text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
                   {copy.installedEmpty}

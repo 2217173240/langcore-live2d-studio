@@ -2,10 +2,8 @@ import type {
   CharacterId,
   CharacterRenderConfig,
   EyeGazeConfig,
-  HeadTurnConfig,
-  RigBustConfig,
   RigCapabilities,
-  RigManifest as ParsedRigManifest,
+  RigManifest,
 } from 'banana-live2d-player';
 import type { Creator } from './creator';
 import type { ExpressionPreset } from '../types/live2d';
@@ -14,13 +12,11 @@ export type {
   CharacterId,
   CharacterRenderConfig,
   EyeGazeConfig,
-  HeadTurnConfig,
-  ParsedRigManifest,
-  RigBustConfig,
   RigCapabilities,
 };
 
-export type RigHead9AxisConfig = HeadTurnConfig;
+/** The player resolves mirrors during parsing. Studio also needs their axis when saving the rig. */
+export type ParsedRigManifest = RigManifest & { readonly mirrorAxisX?: number };
 
 export type PackLocale = 'zh-CN' | 'zh-TW' | 'en' | 'ja' | 'ko';
 
@@ -71,6 +67,7 @@ export interface CharacterTransformSpec {
 
 export interface CharacterRemoteSource {
   readonly repoSpec: string;
+  readonly packPath: string;
   readonly repoUrl: string;
   readonly author: string;
   readonly assetBaseUrl: string;

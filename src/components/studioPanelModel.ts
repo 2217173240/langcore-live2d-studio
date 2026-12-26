@@ -1,7 +1,7 @@
 import { PARAM_DEFINITIONS, type Live2DPartMeta, type ParamDefinition, type ParamGroupId } from '../types/live2d.ts';
 import type { RigCapabilities } from '../characters/types';
 
-export const PARAM_GROUP_ORDER: readonly ParamGroupId[] = ['head', 'eyes', 'mouth', 'brows', 'body'];
+export const PARAM_GROUP_ORDER: readonly ParamGroupId[] = ['head', 'eyes', 'mouth', 'brows', 'body', 'physics'];
 type PartGroup = Live2DPartMeta['group'];
 export type PartFilter = 'all' | Exclude<PartGroup, 'head'>;
 export const PART_GROUP_ORDER: readonly PartGroup[] = ['hair', 'head', 'face', 'accessory', 'body'];

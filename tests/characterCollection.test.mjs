@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import { PNG } from 'pngjs';
-import { parseRigManifest } from 'banana-live2d-player';
+import { parseRigManifest, resolveRole, Role } from 'banana-live2d-player';
 
 const packs = new URL('../src/characters/', import.meta.url);
 const assets = new URL('../public/characters/', import.meta.url);
@@ -164,7 +164,7 @@ function gridVerticesWithin({ bounds, meshRows, meshCols }, { x, y, w, h }) {
   return vertices;
 }
 
-test('badge bindings follow the moving shirt without pulling the belt or neckline', () => {
+test('badge bindings overlap the shirt grid and keep the pivot outside the moving panel', () => {
   const seed = parseRigManifest(read(new URL('ai-seed/rig.json', assets)), 'ai-seed');
   const glue = seed.glue.find(g => g.a === 'jacket_torso' && g.b === 'collar_front');
   assert.ok(glue?.strength > 0 && glue.weight === 1);
@@ -186,7 +186,9 @@ test('badge bindings follow the moving shirt without pulling the belt or necklin
   assert.ok(distance(pivot) > 1 && distance(grip.at) < 1 && pivot[1] < grip.at[1]);
 });
 
-test('MiMo keeps the plush bunny rigid during torso motion', () => {
+test('the player resolves MiMo’s plush bunny as a chest accessory', () => {
   const mimo = parseRigManifest(read(new URL('ai-mimo/rig.json', assets)), 'ai-mimo');
-  assert.equal(mimo.parts.find(p => p.id === 'plush_bunny')?.role, 'chest_accessory');
+  const bunny = mimo.parts.find(p => p.id === 'plush_bunny');
+  assert.ok(bunny);
+  assert.equal(resolveRole(bunny).role, Role.CHEST_ACCESSORY);
 });

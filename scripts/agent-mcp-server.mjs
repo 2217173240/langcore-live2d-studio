@@ -370,3 +370,8 @@ function handleStdinChunk(chunk) {
 process.stdin.on('data', (chunk) => {
   handleStdinChunk(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8'));
 });
+
+process.stdin.on('end', () => {
+  // A pipe can close immediately after its final JSON object.
+  if (lineBytes > 0 && !droppingOversizedLine) handleStdinChunk(Buffer.from('\n'));
+});

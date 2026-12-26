@@ -6,30 +6,49 @@
 // >= tol % between 60 and 144 Hz, when a channel is unstable at 30 Hz, or when it moves before its driver.
 // --baseline: failures already present in a JSON report from the base commit are reported as known, not failed.
 // --root: check another checkout's physics implementation (for example the PR base worktree). Exit 2 = usage error.
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { hasSustainedMotion, loadPhysics } from './physics-probe.mjs';
 
 const args = { json: false, root: fileURLToPath(new URL('../..', import.meta.url)), baseline: null, tol: 5 };
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const k = argv[i];
   if (k === '--json') args.json = true;
-  else if (k === '--root') args.root = resolve(argv[++i] ?? '');
-  else if (k === '--baseline') args.baseline = resolve(argv[++i] ?? '');
-  else if (k === '--tol') args.tol = Number(argv[++i]);
-  else {
+  else if (k === '--root' || k === '--baseline' || k === '--tol') {
+    const value = argv[++i];
+    if (!value || value.startsWith('--')) {
+      console.error(`missing value for ${k}`);
+      process.exit(2);
+    }
+    if (k === '--tol') args.tol = Number(value);
+    else args[k.slice(2)] = resolve(value);
+  } else {
     console.error(`unknown arg ${k}\nusage: check-physics.mjs [--json] [--root <repo>] [--baseline <base.json>] [--tol 5]`);
     process.exit(2);
   }
 }
-if (!(args.tol > 0)) { console.error('--tol must be a positive percentage'); process.exit(2); }
+if (!Number.isFinite(args.tol) || args.tol <= 0) {
+  console.error('--tol must be a finite positive percentage');
+  process.exit(2);
+}
 
-const src = (p) => pathToFileURL(resolve(args.root, p)).href;
-const { Live2DPhysicsEngine } = existsSync(resolve(args.root, 'src/engine/physics.ts'))
-  ? await import(src('src/engine/physics.ts'))
-  : await import('banana-live2d-player');
-const { createDefaultParams } = await import(src('src/types/live2d.ts'));
+let baselineFailures = new Set();
+if (args.baseline) {
+  try {
+    const base = JSON.parse(readFileSync(args.baseline, 'utf8'));
+    if (!Array.isArray(base?.failures) || !base.failures.every(id => typeof id === 'string')) {
+      throw new Error('expected a report with a failures array of check IDs');
+    }
+    baselineFailures = new Set(base.failures);
+  } catch (error) {
+    console.error(`invalid --baseline ${args.baseline}: ${error.message}`);
+    process.exit(2);
+  }
+}
+
+const { Live2DPhysicsEngine, createDefaultParams } = await loadPhysics(args.root);
 
 // DEFAULT_PHYSICS_CONFIG in src/App.tsx with the stochastic and non-physical drivers off.
 const CFG = { enabled: true, hairStiffness: 1.0, hairDamping: 0.72, eyeJellyIntensity: 1.15, clothIntensity: 1.15,
@@ -126,7 +145,7 @@ function metrics(y) {
   if (d != null) out.zeta = d / Math.sqrt(4 * Math.PI * Math.PI + d * d);
   out.overshootPct = ext.length >= 2 ? (100 * ext[1]) / amp : 0;
   for (let k = N - 1; k >= 0; k--) if (Math.abs(e[k]) > 0.05 * amp) { out.settleS = (k + 1) / 1000; break; }
-  out.unstable = Math.abs(e[N - 1]) > amp;
+  out.unstable = hasSustainedMotion(y);
   return out;
 }
 
@@ -235,11 +254,6 @@ for (const [name, drive] of Object.entries(DRIVES)) {
   }
 }
 
-let baselineFailures = new Set();
-if (args.baseline) {
-  const base = JSON.parse(readFileSync(args.baseline, 'utf8'));
-  baselineFailures = new Set(base.failures ?? []);
-}
 const failed = checks.filter((c) => !c.pass).map((c) => c.id);
 const failures = failed.filter((id) => !baselineFailures.has(id));
 const known = failed.filter((id) => baselineFailures.has(id));

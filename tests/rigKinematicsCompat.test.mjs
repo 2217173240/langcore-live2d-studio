@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { resolveOutfitAccessoryIds } from '../src/characters/outfitAccessories.ts';
-import { EXPRESSION_PRESETS, Role, deriveRigCapabilities, parseRigManifest, resolveRole } from 'banana-live2d-player';
+import { Role, resolveRole } from 'banana-live2d-player';
+import { loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
+import { buildPhysicsToggleItems, filterParamDefinitionsForCapabilities } from '../src/components/studioPanelModel.ts';
 
-function loadPackAndRig(id) {
+async function loadPackAndRig(id, expectedGlow) {
   const pack = JSON.parse(
     readFileSync(new URL(`../src/characters/${id}/pack.json`, import.meta.url), 'utf8')
   );
@@ -12,10 +14,16 @@ function loadPackAndRig(id) {
     .replace(/^\.\//, '')
     .replace(/\/+$/, '');
   const rigFile = typeof pack.rig === 'string' && pack.rig.length > 0 ? pack.rig : 'rig.json';
-  const rawRig = JSON.parse(
-    readFileSync(new URL(`../public/${assetBaseRel}/${rigFile}`, import.meta.url), 'utf8')
-  );
-  const rig = parseRigManifest(rawRig, id);
+  const bytes = readFileSync(new URL(`../public/${assetBaseRel}/${rigFile}`, import.meta.url));
+  const { manifest: rig } = await loadCharacterRigWithFallback({
+    pack: { ...pack, rigUrl: `data:application/json;base64,${bytes.toString('base64')}` },
+    loadIntoRenderer: async ({ capabilities }) => {
+      const params = filterParamDefinitionsForCapabilities(null, capabilities);
+      const toggles = buildPhysicsToggleItems(capabilities, { ledGlow: 'Glow Pulse' });
+      assert.equal(params.some(p => p.id === 'ParamCatEarGlow'), expectedGlow, `${id}: glow parameter`);
+      assert.equal(toggles.some(t => t.key === 'ledPulse'), expectedGlow, `${id}: glow toggle`);
+    },
+  });
   const propIds = Array.isArray(pack.props) ? pack.props.map((p) => p.id) : [];
   return { pack, rig, propIds };
 }
@@ -182,7 +190,7 @@ const GOLDEN_CHARACTERS = [
       bust: true,
       head9Axis: false,
     },
-    outfitAccessories: ['cat_tail', 'skirt_ribbons'],
+    outfitAccessories: ['skirt_ribbons'],
     expectedRoles: {
       cat_tail: Role.WHALE_TAIL,
     },
@@ -192,22 +200,21 @@ const GOLDEN_CHARACTERS = [
 
 test(
   'bundled character kinematics compatibility golden invariants (roles, capabilities, outfit accessories)',
-  () => {
+  async () => {
     let checkedCount = 0;
     for (const spec of GOLDEN_CHARACTERS) {
       if (!existsSync(new URL(`../src/characters/${spec.id}/pack.json`, import.meta.url))) {
         continue;
       }
       checkedCount++;
-      const { rig, propIds } = loadPackAndRig(spec.id);
+      const { pack, rig, propIds } = await loadPackAndRig(spec.id, spec.capabilities.ledGlow);
       const partById = new Map(rig.parts.map((p) => [p.id, p]));
 
-      const capabilities = deriveRigCapabilities(rig.parts, rig.bust, rig.head9Axis, EXPRESSION_PRESETS);
       for (const [key, expected] of Object.entries(spec.capabilities)) {
-        assert.equal(capabilities[key], expected, `${spec.id}: capabilities.${key} mismatch`);
+        assert.equal(rig.capabilities[key], expected, `${spec.id}: capabilities.${key} mismatch`);
       }
 
-      const outfitAccessories = resolveOutfitAccessoryIds(rig, propIds);
+      const outfitAccessories = resolveOutfitAccessoryIds(rig, propIds, pack.extraOutfitAccessoryIds);
       assert.deepEqual(
         outfitAccessories,
         spec.outfitAccessories,
@@ -237,3 +244,11 @@ test(
     assert.ok(checkedCount > 0, 'expected at least one golden character pack to be present');
   }
 );
+
+test('opting into outfit toggles cannot remove anatomy declared under custom part identifiers', () => {
+  const parts = ['whale_tail', 'cat_ear', 'head_fin', 'ribbon'].map((role, i) => ({
+    id: `layer_${i}`, group: 'accessory', role, visible: true, bounds: { x: 5, y: 5, w: 10, h: 10 },
+  }));
+  const rig = { neckPivot: [50, 40], parts };
+  assert.deepEqual(resolveOutfitAccessoryIds(rig, [], parts.map(p => p.id)), ['layer_3']);
+});

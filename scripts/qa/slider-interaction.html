@@ -19,9 +19,18 @@
   const result = document.querySelector('#result');
   const render = child => flushSync(() => root.render(h(I18nProvider, null, child)));
   const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-  const key = (input, type, key) => input.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }));
+  const key = (input, type, key) => input.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
   function check(condition, message) {
     if (!condition) throw new Error(message);
+  }
+
+  function checkUpperLimit(input, edits) {
+    const before = edits.length;
+    check(input.valueAsNumber === Number(input.max), 'Expected slider at maximum');
+    check(!key(input, 'keydown', 'End'), 'End at maximum must not scroll the page');
+    key(input, 'keyup', 'End');
+    check(edits.length === before, 'End at maximum created a redundant edit');
+    check(key(input, 'keydown', 'Tab'), 'Slider blocked keyboard focus navigation');
   }
 
   try {
@@ -65,6 +74,9 @@
         'A queued edit overwrote an external ' + action);
     }
 
+    store.patch({ [id]: def.max });
+    checkUpperLimit(input, writes);
+    store.replace(initial);
     const manifest = await (await fetch('/model/rig.json')).json();
     for (const part of manifest.parts) part.src = new URL(part.src, location.origin).href;
     const changes = [];
@@ -76,6 +88,7 @@
     check(writes.length === beforeUnmount && !store.hasFrameSubscribers(), 'Unmount left an edit or subscription behind');
     flushSync(() => document.querySelector('button[aria-expanded=false]').click());
     const opacity = document.querySelector('input[type=range]');
+    checkUpperLimit(opacity, changes);
     key(opacity, 'keydown', 'ArrowLeft');
     key(opacity, 'keydown', 'ArrowLeft');
     key(opacity, 'keyup', 'ArrowLeft');

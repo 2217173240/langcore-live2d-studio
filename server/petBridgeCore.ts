@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createDefaultParams } from 'banana-live2d-player';
 import type {
   PetBridgeMessage,
   PetCommandAction,
@@ -138,6 +139,10 @@ function hasText(value: unknown): boolean {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+function validParams(value: unknown): boolean {
+  return isRecord(value) && Object.values(value).every(Number.isFinite);
+}
+
 const TRACKING_MODES = new Set<unknown>(['manual', 'cursor', 'gyro', 'demo', 'webcam']);
 const BOOLEAN_SETTINGS = new Set([
   'enabled', 'breathEnabled', 'autoBlink', 'ledPulse',
@@ -171,9 +176,7 @@ function isValidSyncState(state: unknown): boolean {
     if (state[key] !== undefined && typeof state[key] !== 'boolean') return false;
   }
   const { manualParams, exprPartOverrides } = state;
-  if (manualParams !== undefined) {
-    if (!isRecord(manualParams) || !Object.values(manualParams).every(Number.isFinite)) return false;
-  }
+  if (manualParams !== undefined && !validParams(manualParams)) return false;
   if (exprPartOverrides !== undefined) {
     if (!isRecord(exprPartOverrides) || !Object.values(exprPartOverrides).every(v => typeof v === 'boolean')) return false;
   }
@@ -209,12 +212,13 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
   let visible = true;
   let clickThroughLocked = false;
   let captureProtected = false;
+  let rendererSupportsCaptureProtection = true;
   let characterId = 'langcore';
   let webcamActive = false;
   let audioActive = false;
 
   function isCaptureProtectionSupported(): boolean {
-    return launcher.isCaptureProtectionSupported ? launcher.isCaptureProtectionSupported() : true;
+    return rendererSupportsCaptureProtection && (launcher.isCaptureProtectionSupported?.() ?? true);
   }
 
   function getStatus(): PetRuntimeStatus {
@@ -258,6 +262,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     visible = false;
     clickThroughLocked = false;
     captureProtected = false;
+    rendererSupportsCaptureProtection = true;
     webcamActive = false;
     audioActive = false;
     clearOneShotHandoffFlags();
@@ -306,7 +311,21 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
           };
           characterId = msg.state.characterId || characterId;
           broadcastTo(petClients, msg);
-        } else if (msg.type === 'tracking:command' || msg.type === 'frame:params') {
+        } else if (msg.type === 'frame:params') {
+          const frame = msg.frame;
+          if (!frame || !validParams(frame.params) || !Number.isFinite(frame.ts)) return;
+          if (frame.characterId !== undefined && frame.characterId !== cachedState?.characterId) return;
+          // Speech is temporary. Only a manual edit for this exact rig survives a renderer reload.
+          if (cachedState && frame.characterId === cachedState.characterId &&
+              frame.source === 'manual' && frame.mouthOnly === false) {
+            cachedState.manualParams = { ...cachedState.manualParams, ...frame.params };
+          }
+          broadcastTo(petClients, msg);
+        } else if (msg.type === 'tracking:command') {
+          // A renderer may disconnect before it can acknowledge a stop. Revoke the
+          // corresponding handoff now, keeping reported device activity unchanged.
+          if (cachedState && msg.action === 'stop-webcam') cachedState.webcamEnabled = false;
+          if (cachedState && msg.action === 'stop-audio') cachedState.audioLipSyncEnabled = false;
           broadcastTo(petClients, msg);
         }
       } else {
@@ -314,6 +333,9 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
           if (!isValidPetStatus(msg.status)) return;
           visible = msg.status.visible;
           clickThroughLocked = msg.status.clickThroughLocked;
+          if (typeof msg.status.captureProtectionSupported === 'boolean') {
+            rendererSupportsCaptureProtection = msg.status.captureProtectionSupported;
+          }
           captureProtected = isCaptureProtectionSupported() && msg.status.captureProtected;
           characterId = msg.status.characterId || characterId;
           webcamActive = msg.status.webcamActive;
@@ -327,9 +349,19 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
           }
           broadcastStatus();
         } else if (msg.type === 'pet:character-changed') {
+          if (!hasText(msg.characterId) || (msg.manualParams !== undefined && !validParams(msg.manualParams))) return;
           characterId = msg.characterId;
-          if (cachedState) {
-            cachedState = { ...cachedState, characterId: msg.characterId };
+          if (cachedState && cachedState.characterId !== characterId) {
+            // A tray switch can happen with Studio disconnected. Only preferences
+            // and device ownership carry over from the previous character.
+            cachedState = {
+              ...cachedState,
+              characterId,
+              activeExpressionId: 'default',
+              partStates: {},
+              exprPartOverrides: {},
+              manualParams: { ...createDefaultParams(), ...msg.manualParams },
+            };
           }
           broadcastTo(studioClients, msg);
           broadcastStatus();
@@ -400,7 +432,6 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
       if (launcher.isRunning()) {
         visible = true;
         launcher.sendCommand('show');
-        broadcastTo(petClients, { type: 'pet:command', action: 'show' });
         if (cachedState) {
           broadcastTo(petClients, { type: 'state:sync', state: cachedState });
         }
@@ -425,15 +456,8 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     }
 
     if (req.method === 'POST' && pathname === '/api/pet/close') {
-      broadcastTo(petClients, { type: 'pet:command', action: 'quit' });
       await launcher.close();
-      visible = false;
-      clickThroughLocked = false;
-      captureProtected = false;
-      webcamActive = false;
-      audioActive = false;
-      clearOneShotHandoffFlags();
-      broadcastStatus();
+      notifyProcessExited();
       sendJson(res, 200, { ok: true, status: getStatus() });
       return true;
     }
@@ -478,7 +502,6 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
         captureProtected = !captureProtected;
       }
       launcher.sendCommand(action);
-      broadcastTo(petClients, { type: 'pet:command', action });
       broadcastStatus();
       sendJson(res, 200, { ok: true, status: getStatus() });
       return true;

@@ -6,8 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
-import { buildReviewSchema, REVIEW_SCHEMA } from '../scripts/qa/review-schema.mjs';
-import { buildReviewPrompt, loadRigPartIds, parseReviewArgs } from '../scripts/qa/review-motion.mjs';
+import { buildReviewSchema } from '../scripts/qa/review-schema.mjs';
 import {
   computePackHash,
   isPackRegisteredInDist,
@@ -34,7 +33,7 @@ function makeSolidPng(width, height, rgba, mutate = null) {
 }
 
 test('review-schema supports art_defect, remedy, repaint_prompt, and dynamic part_ids enum', () => {
-  const defaultIssue = REVIEW_SCHEMA.properties.issues.items;
+  const defaultIssue = buildReviewSchema().properties.issues.items;
   assert.ok(defaultIssue.properties.kind.enum.includes('art_defect'));
   assert.deepEqual(defaultIssue.properties.remedy.enum, ['repaint', 'rig', 'none']);
   assert.deepEqual(defaultIssue.properties.repaint_prompt.type, ['string', 'null']);
@@ -56,68 +55,30 @@ test('review-schema supports art_defect, remedy, repaint_prompt, and dynamic par
   });
 });
 
-test('review-motion helpers load rig part IDs and wire --master into prompt cleanly', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'nb3-review-helpers-'));
-  try {
-    const clip = join(dir, 'idle.mp4');
-    const master = join(dir, 'master.png');
-    const rigPath = join(dir, 'rig.json');
-    writeFileSync(clip, Buffer.from('fake-mp4'));
-    writeFileSync(master, makeSolidPng(8, 8, [200, 180, 220, 255]));
-    writeFileSync(
-      rigPath,
-      JSON.stringify({
-        schema: 2,
-        canvasWidth: 64,
-        canvasHeight: 64,
-        parts: [
-          { id: 'back_hair', src: 'parts/back_hair.png' },
-          { id: 'face_base', src: 'parts/face_base.png' },
-        ],
-      })
-    );
+function runReview(...args) {
+  return spawnSync(process.execPath, [REVIEW_MOTION_SCRIPT, ...args], {
+    encoding: 'utf8', env: { ...process.env, MOTION_REVIEW_CMD: 'off' },
+  });
+}
 
-    const parsed = parseReviewArgs(['--clip', clip, '--master', master, '--rig', rigPath, '--dry-run']);
-    assert.equal(parsed.clip, clip);
-    assert.equal(parsed.master, master);
-    assert.equal(parsed.rig, rigPath);
-    assert.equal(parsed.dry, true);
-
-    const parsedWithoutMaster = parseReviewArgs(['--clip', clip]);
-    assert.equal(parsedWithoutMaster.master, null);
-    assert.equal(parsedWithoutMaster.rig, null);
-
-    assert.throws(
-      () => parseReviewArgs(['--clip', clip, '--master', join(dir, 'missing.png')]),
-      /master reference image not found/
-    );
-
-    assert.deepEqual(loadRigPartIds({ rigPath }), ['back_hair', 'face_base']);
-    assert.deepEqual(loadRigPartIds({ rigPath: dir }), ['back_hair', 'face_base']);
-    assert.equal(loadRigPartIds({ rigPath: join(dir, 'nope.json') }), null);
-
-    const promptWithMaster = buildReviewPrompt({
-      clip,
-      master,
-      meta: { pack: 'demo', packHash: 'abcdef0123456789', durationSec: 2, size: '720x960' },
-      scenario: 'idle',
-      fps: 60,
-    });
-    assert.match(promptWithMaster, /Master Reference Sheet:/);
-    assert.match(promptWithMaster, /art_defect/);
-    assert.match(promptWithMaster, /repaint_prompt/);
-    assert.match(promptWithMaster, /packHash abcdef012345/);
-
-    const promptWithoutMaster = buildReviewPrompt({
-      clip,
-      meta: { pack: 'demo', durationSec: 2, size: '720x960' },
-      scenario: 'idle',
-      fps: 60,
-    });
-    assert.doesNotMatch(promptWithoutMaster, /Master Reference Sheet:/);
-    assert.match(promptWithoutMaster, /"remedy"/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+test('explicitly requested rig and master inputs must be usable before making a review bundle', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'nb3-review-inputs-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, 'bundle');
+  const clip = join(dir, 'idle.mp4');
+  const rig = join(dir, 'rig.json');
+  writeFileSync(clip, '');
+  for (const [flag, file] of [['--master', join(dir, 'missing.png')], ['--rig', dir]]) {
+    const run = runReview('--clip', clip, '--out', out, flag, file, '--dry-run');
+    assert.equal(run.status, 1, run.stderr);
+    assert.equal(existsSync(out), false);
+  }
+  for (const contents of ['{', '{}', '{"parts":[]}', '{"parts":[{"id":"eye"},{}]}']) {
+    writeFileSync(rig, contents);
+    const run = runReview('--clip', clip, '--out', out, '--rig', rig, '--dry-run');
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, /rig\.json/);
+    assert.equal(existsSync(out), false);
   }
 });
 
@@ -171,14 +132,13 @@ test('review-motion --dry-run --master copies master into bundle and constrains 
       })
     );
 
-    const run = spawnSync(
-      process.execPath,
-      [REVIEW_MOTION_SCRIPT, '--clip', clip, '--master', master, '--rig', rigPath, '--out', outDir, '--video-only', '--dry-run'],
-      { encoding: 'utf8' }
-    );
+    const args = ['--clip', clip, '--out', outDir, '--video-only', '--dry-run'];
+    const run = runReview(...args, '--master', master, '--rig', dir);
     assert.equal(run.status, 0, run.stderr);
     const report = JSON.parse(run.stdout);
-    assert.ok(report.master && existsSync(report.master), 'master should be copied into review bundle');
+    assert.equal(report.master, join(report.dir, 'master.png'));
+    assert.deepEqual(readFileSync(report.master), readFileSync(master));
+    assert.deepEqual(readFileSync(join(report.dir, 'idle.mp4')), readFileSync(clip));
     assert.equal(report.partIdsCount, 2);
 
     const schema = JSON.parse(readFileSync(join(report.dir, 'schema.json'), 'utf8'));
@@ -186,6 +146,22 @@ test('review-motion --dry-run --master copies master into bundle and constrains 
     const promptTxt = readFileSync(join(report.dir, 'prompt.txt'), 'utf8');
     assert.ok(promptTxt.includes(report.master));
     assert.match(promptTxt, /art_defect/);
+    assert.match(promptTxt, /repaint_prompt/);
+    assert.match(promptTxt, /1234567890ab/);
+
+    const plain = runReview('--clip', clip, '--out', outDir, '--dry-run', '--sheet-fps', '12');
+    assert.equal(plain.status, 0, plain.stderr);
+    const bundle = JSON.parse(plain.stdout);
+    assert.equal(bundle.master, null);
+    assert.equal(bundle.partIdsCount, 0);
+    const sheetPrompt = readFileSync(join(bundle.dir, 'prompt.txt'), 'utf8');
+    assert.doesNotMatch(sheetPrompt, /Master Reference Sheet/);
+    assert.match(sheetPrompt, /12 fps/);
+    const sheet = PNG.sync.read(readFileSync(join(bundle.dir, 'sheet_01.png')));
+    assert.ok(sheet.data[0] > 100 && sheet.data[0] < 160, 'the first tile should contain the gray clip');
+    assert.equal(existsSync(join(report.dir, 'sheet_01.png')), false);
+    const unconstrained = JSON.parse(readFileSync(join(bundle.dir, 'schema.json'), 'utf8'));
+    assert.deepEqual(unconstrained.properties.issues.items.properties.part_ids.items, { type: 'string' });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

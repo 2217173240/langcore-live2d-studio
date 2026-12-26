@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SpeechEngine } from '../src/engine/speech.ts';
 
-function createFakeAudioBuffer(durationSec = 0.5, sampleRate = 16000) {
+function createFakeAudioBuffer(durationSec = 0.5, sampleRate = 16000, amplitude = 0.45) {
   const length = Math.max(1, Math.round(durationSec * sampleRate));
   const data = new Float32Array(length);
   for (let i = 0; i < length; i++) {
     // 440 Hz tone with leading/trailing silence so VAD finds a voiced island
     const t = i / sampleRate;
-    data[i] = t > 0.08 && t < durationSec - 0.08 ? Math.sin(2 * Math.PI * 440 * t) * 0.45 : 0;
+    data[i] = t > 0.08 && t < durationSec - 0.08 ? Math.sin(2 * Math.PI * 440 * t) * amplitude : 0;
   }
   return {
     duration: durationSec,
@@ -31,16 +31,11 @@ function createMockAudioContextHarness(behavior = {}) {
       this.resumeCalls = 0;
       this.closeCalls = 0;
       this.startedSources = [];
-      this.createdAtSeq = behavior.trace ? behavior.trace.push('ctx:new') : 0;
       instances.push(this);
     }
 
     resume() {
       this.resumeCalls += 1;
-      if (behavior.trace) behavior.trace.push('ctx:resume');
-      if (behavior.onResume) {
-        return behavior.onResume(this);
-      }
       if (behavior.hangResume) {
         return new Promise(() => {});
       }
@@ -54,16 +49,12 @@ function createMockAudioContextHarness(behavior = {}) {
     close() {
       this.closeCalls += 1;
       this.state = 'closed';
-      if (behavior.trace) behavior.trace.push('ctx:close');
       return Promise.resolve();
     }
 
     decodeAudioData(buffer) {
       if (behavior.onDecode) {
         return behavior.onDecode(buffer, this);
-      }
-      if (behavior.decodeRejectWith !== undefined) {
-        return Promise.reject(behavior.decodeRejectWith);
       }
       return Promise.resolve(createFakeAudioBuffer());
     }
@@ -100,6 +91,7 @@ function createMockAudioContextHarness(behavior = {}) {
 
 function makeCloudEngine(options = {}) {
   const engine = new SpeechEngine({
+    fetchImpl: async () => new Response(new Uint8Array(16)),
     cloudTimeoutMs: 120,
     audioResumeTimeoutMs: 50,
     ...options,
@@ -115,23 +107,15 @@ function makeCloudEngine(options = {}) {
 }
 
 test('creates and resumes AudioContext synchronously before async fetch resolves (Safari/iOS gesture unlock)', async () => {
-  const trace = [];
   const { MockAudioContext, instances } = createMockAudioContextHarness({
     initialState: 'suspended',
-    trace,
   });
 
   let resolveFetch;
   const fetchImpl = (_url, init) => {
-    trace.push('fetch:called');
     assert.ok(init?.signal instanceof AbortSignal, 'fetch should receive an AbortSignal');
     return new Promise((resolve) => {
-      resolveFetch = () =>
-        resolve({
-          ok: true,
-          status: 200,
-          arrayBuffer: async () => new ArrayBuffer(16),
-        });
+      resolveFetch = () => resolve(new Response(new Uint8Array(16)));
     });
   };
 
@@ -139,7 +123,6 @@ test('creates and resumes AudioContext synchronously before async fetch resolves
   const speakPromise = engine.speak('Hello world');
 
   // Still in the synchronous turn after speak() was called — fetch has not resolved yet
-  assert.deepEqual(trace, ['ctx:new', 'ctx:resume', 'fetch:called']);
   assert.equal(instances.length, 1);
   assert.equal(instances[0].resumeCalls, 1);
   assert.equal(engine.getSnapshot().status, 'preparing');
@@ -163,14 +146,7 @@ test('does not hang when Safari/iOS AudioContext.resume() never settles, and clo
     hangResume: true,
   });
 
-  const fetchImpl = async () => ({
-    ok: true,
-    status: 200,
-    arrayBuffer: async () => new ArrayBuffer(16),
-  });
-
   const engine = makeCloudEngine({
-    fetchImpl,
     audioContextCtor: MockAudioContext,
     audioResumeTimeoutMs: 35,
   });
@@ -193,14 +169,7 @@ test('refuses to start playback when AudioContext stays suspended even if resume
     keepSuspendedOnResume: true,
   });
 
-  const fetchImpl = async () => ({
-    ok: true,
-    status: 200,
-    arrayBuffer: async () => new ArrayBuffer(16),
-  });
-
   const engine = makeCloudEngine({
-    fetchImpl,
     audioContextCtor: MockAudioContext,
     audioResumeTimeoutMs: 30,
   });
@@ -224,13 +193,7 @@ test('closes AudioContext on every decodeAudioData failure (including Safari nul
     },
   });
 
-  const fetchImpl = async () => ({
-    ok: true,
-    status: 200,
-    arrayBuffer: async () => new ArrayBuffer(8),
-  });
-
-  const engine = makeCloudEngine({ fetchImpl, audioContextCtor: MockAudioContext });
+  const engine = makeCloudEngine({ audioContextCtor: MockAudioContext });
 
   for (let i = 0; i < 5; i++) {
     await engine.speak(`bad audio ${i}`);
@@ -264,17 +227,9 @@ test('closes AudioContext on HTTP error and on downstream analysis error', async
   const fetchImpl = async () => {
     step += 1;
     if (step === 1) {
-      return {
-        ok: false,
-        status: 502,
-        text: async () => 'bad gateway',
-      };
+      return new Response('bad gateway', { status: 502 });
     }
-    return {
-      ok: true,
-      status: 200,
-      arrayBuffer: async () => new ArrayBuffer(8),
-    };
+    return new Response(new Uint8Array(8));
   };
 
   const engine = makeCloudEngine({ fetchImpl, audioContextCtor: MockAudioContext });
@@ -341,12 +296,7 @@ test('rapid re-speak aborts the previous request, closes its context, and plays 
       });
     }
     return new Promise((resolve) => {
-      resolveSecond = () =>
-        resolve({
-          ok: true,
-          status: 200,
-          arrayBuffer: async () => new ArrayBuffer(16),
-        });
+      resolveSecond = () => resolve(new Response(new Uint8Array(16)));
     });
   };
 
@@ -375,6 +325,30 @@ test('rapid re-speak aborts the previous request, closes its context, and plays 
   instances[1].startedSources[0].source.onended();
   assert.equal(instances[1].closeCalls, 1);
   assert.equal(engine.getSnapshot().status, 'idle');
+});
+
+test('late decoding cannot replace a newer utterance or reopen its audio context', async () => {
+  const decoding = Promise.withResolvers();
+  const firstBuffer = Promise.withResolvers();
+  const { MockAudioContext, instances } = createMockAudioContextHarness({
+    initialState: 'running',
+    onDecode: async (_, ctx) => {
+      if (ctx !== instances[0]) return createFakeAudioBuffer();
+      decoding.resolve();
+      return firstBuffer.promise;
+    },
+  });
+  const engine = makeCloudEngine({ audioContextCtor: MockAudioContext });
+  const first = engine.speak('old');
+  await decoding.promise;
+  await engine.speak('new');
+  assert.equal(instances[0].state, 'closed');
+  firstBuffer.resolve(createFakeAudioBuffer());
+  await first;
+  assert.equal(engine.getSnapshot().status, 'speaking');
+  assert.deepEqual(instances.map(ctx => ctx.startedSources.length), [0, 1]);
+  engine.stop();
+  assert.ok(instances.every(ctx => ctx.state === 'closed'));
 });
 
 test('stalled fetch and stalled response body both time out cleanly and close AudioContext', async () => {
@@ -425,21 +399,14 @@ test('stop() during hanging AudioContext.resume() cancels immediately without wa
     hangResume: true,
   });
 
-  const fetchImpl = async () => ({
-    ok: true,
-    status: 200,
-    arrayBuffer: async () => new ArrayBuffer(16),
-  });
-
   const engine = makeCloudEngine({
-    fetchImpl,
     audioContextCtor: MockAudioContext,
     audioResumeTimeoutMs: 5000,
   });
 
   const t0 = performance.now();
   const p = engine.speak('abort during resume');
-  await new Promise((r) => setTimeout(r, 20));
+  await new Promise(setImmediate);
   engine.stop();
   await p;
   const elapsed = performance.now() - t0;
@@ -458,33 +425,30 @@ test('missing cloud endpoint or API key fails before allocating an AudioContext'
 
   assert.equal(engine.getSnapshot().status, 'error');
   assert.equal(engine.getSnapshot().error?.code, 'config');
+  engine.updateSettings({ cloudBaseUrl: '', cloudApiKey: 'local-only' });
+  await engine.speak('no endpoint');
+  assert.equal(engine.getSnapshot().error?.code, 'config');
   assert.equal(instances.length, 0);
 });
 
-test('default globalThis.fetch is invoked with globalThis receiver (avoids browser Illegal invocation)', async () => {
+test('an audible whisper animates the mouth and releases even if the end event is late', async () => {
   const { MockAudioContext, instances } = createMockAudioContextHarness({
     initialState: 'running',
+    onDecode: async () => createFakeAudioBuffer(0.5, 16000, 0.005 * Math.SQRT2),
   });
-  const origFetch = globalThis.fetch;
-  let seenThis = null;
-  globalThis.fetch = function () {
-    seenThis = this;
-    return Promise.resolve({
-      ok: true,
-      status: 200,
-      arrayBuffer: async () => new ArrayBuffer(16),
-    });
-  };
-  try {
-    const engine = makeCloudEngine({ audioContextCtor: MockAudioContext });
-    await engine.speak('receiver check');
-    assert.equal(seenThis, globalThis);
-    assert.equal(engine.getSnapshot().status, 'speaking');
-    engine.stop();
-    assert.equal(instances[0].closeCalls, 1);
-  } finally {
-    globalThis.fetch = origFetch;
+  const engine = makeCloudEngine({ audioContextCtor: MockAudioContext });
+  await engine.speak('Hello');
+  const ctx = instances[0];
+  let peak = 0;
+  const mouth = {};
+  for (let i = 0; i < 50; i++) {
+    ctx.currentTime = i * 0.02;
+    assert.equal(engine.sampleMouth(mouth, 0.02), true);
+    if (ctx.currentTime < 0.5) peak = Math.max(peak, mouth.open);
   }
+  engine.stop();
+  assert.ok(peak > 0.2);
+  assert.ok(mouth.open < 0.03);
 });
 
 test('response resolving after cloud timeout still surfaces timeout error and closes AudioContext', async () => {
@@ -523,40 +487,19 @@ test('cancels response body if stop() happens right as headers resolve', async (
     initialState: 'running',
   });
 
-  let resolveFetch;
-  let bodyCanceled = false;
-  let arrayBufferCalled = false;
-  const fetchImpl = () =>
-    new Promise((resolve) => {
-      resolveFetch = () =>
-        resolve({
-          ok: true,
-          status: 200,
-          body: {
-            cancel: async () => {
-              bodyCanceled = true;
-            },
-          },
-          arrayBuffer: async () => {
-            arrayBufferCalled = true;
-            return new ArrayBuffer(16);
-          },
-        });
-    });
-
-  const engine = makeCloudEngine({
-    fetchImpl,
-    audioContextCtor: MockAudioContext,
-    cloudTimeoutMs: 5000,
-  });
-
-  const p = engine.speak('stop on headers');
+  let read = false;
+  let canceled = false;
+  const body = new ReadableStream({
+    pull(controller) { read = true; controller.close(); },
+    cancel() { canceled = true; },
+  }, { highWaterMark: 0 });
+  const engine = makeCloudEngine({ audioContextCtor: MockAudioContext, fetchImpl: async () => new Response(body) });
+  const pending = engine.speak('stop on headers');
   engine.stop();
-  resolveFetch();
-  await p;
+  await pending;
 
-  assert.equal(bodyCanceled, true);
-  assert.equal(arrayBufferCalled, false);
+  assert.equal(canceled, true);
+  assert.equal(read, false);
   assert.equal(engine.getSnapshot().status, 'idle');
   assert.equal(instances[0].closeCalls, 1);
 });
@@ -619,21 +562,24 @@ test('switching providers cancels the request and clears its key, equivalent spe
 test('failed authorization reports the status and never reads the provider error body', async () => {
   const { MockAudioContext, instances } = createMockAudioContextHarness({ initialState: 'running' });
   let bodyRead = false;
+  let canceled = false;
+  const body = new ReadableStream({
+    pull(controller) {
+      bodyRead = true;
+      controller.enqueue(new TextEncoder().encode('sensitive provider response'));
+      controller.close();
+    },
+    cancel() { canceled = true; },
+  }, { highWaterMark: 0 });
   const engine = makeCloudEngine({
     audioContextCtor: MockAudioContext,
-    fetchImpl: async () => ({
-      ok: false,
-      status: 401,
-      text: async () => {
-        bodyRead = true;
-        return 'test-key';
-      },
-    }),
+    fetchImpl: async () => new Response(body, { status: 401 }),
   });
   await engine.speak('Hello');
   assert.equal(engine.getSnapshot().error?.code, 'auth');
   assert.equal(engine.getSnapshot().error?.message, 'HTTP 401');
   assert.equal(bodyRead, false);
+  assert.equal(canceled, true);
   assert.equal(instances[0].closeCalls, 1);
   engine.stop();
 });

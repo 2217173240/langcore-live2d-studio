@@ -221,6 +221,8 @@ export async function extractLocalZipEntries(
   } catch (err) {
     void reader.cancel().catch(() => {});
     throw err;
+  } finally {
+    reader.releaseLock();
   }
   return entries;
 }

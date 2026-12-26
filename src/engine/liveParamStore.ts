@@ -33,10 +33,6 @@ export interface LiveParamStore {
     id: ParamId,
     listener: (value: number, source: LiveParamFrameSource) => void
   ): () => void;
-  /** True when at least one visible React control is subscribed. */
-  hasSubscribers(): boolean;
-  /** Total active per-control React subscriptions. */
-  getSubscriberCount(): number;
   /** True when at least one visible direct-DOM control is subscribed. */
   hasFrameSubscribers(): boolean;
   /**
@@ -69,8 +65,6 @@ export function createLiveParamStore(initial: Readonly<ParamValues>): LiveParamS
     ParamId,
     Set<(value: number, source: LiveParamFrameSource) => void>
   >();
-  let subscriberCount = 0;
-  let frameSubscriberCount = 0;
   const pendingNotify = new Set<ListenerEntry>();
 
   function notifyFrameKey(id: ParamId, next: number, source: LiveParamFrameSource): void {
@@ -121,16 +115,11 @@ export function createLiveParamStore(initial: Readonly<ParamValues>): LiveParamS
       }
       const entry: ListenerEntry = { fn: listener, active: true };
       set.add(entry);
-      subscriberCount++;
       return () => {
         if (!entry.active) return;
         entry.active = false;
-        if (set.delete(entry)) {
-          subscriberCount--;
-          if (set.size === 0 && listenersByKey.get(id) === set) {
-            listenersByKey.delete(id);
-          }
-        }
+        set.delete(entry);
+        if (set.size === 0) listenersByKey.delete(id);
       };
     },
 
@@ -143,34 +132,17 @@ export function createLiveParamStore(initial: Readonly<ParamValues>): LiveParamS
         set = new Set();
         frameListenersByKey.set(id, set);
       }
-      if (!set.has(listener)) {
-        set.add(listener);
-        frameSubscriberCount++;
-      }
+      set.add(listener);
       return () => {
-        if (set.delete(listener)) {
-          frameSubscriberCount--;
-          if (set.size === 0 && frameListenersByKey.get(id) === set) {
-            frameListenersByKey.delete(id);
-          }
-        }
+        if (set.delete(listener) && set.size === 0) frameListenersByKey.delete(id);
       };
     },
 
-    hasSubscribers(): boolean {
-      return subscriberCount > 0;
-    },
-
-    getSubscriberCount(): number {
-      return subscriberCount;
-    },
-
     hasFrameSubscribers(): boolean {
-      return frameSubscriberCount > 0;
+      return frameListenersByKey.size > 0;
     },
 
     syncFrame(source: Readonly<ParamValues>): void {
-      if (frameSubscriberCount === 0) return;
       for (const [id, set] of frameListenersByKey) {
         const next = source[id];
         if (!Number.isFinite(next)) continue;
@@ -184,24 +156,11 @@ export function createLiveParamStore(initial: Readonly<ParamValues>): LiveParamS
     },
 
     syncLive(source: Readonly<ParamValues>): void {
-      if (subscriberCount === 0) {
-        for (let i = 0; i < paramKeys.length; i++) {
-          const id = paramKeys[i];
-          const next = source[id];
-          if (Number.isFinite(next)) {
-            values[id] = next;
-            if (frameSubscriberCount === 0 || !frameListenersByKey.has(id)) {
-              frameValues[id] = next;
-            }
-          }
-        }
-        return;
-      }
       for (let i = 0; i < paramKeys.length; i++) {
         const id = paramKeys[i];
         const next = source[id];
         if (!Number.isFinite(next)) continue;
-        if (frameSubscriberCount === 0 || !frameListenersByKey.has(id)) {
+        if (!frameListenersByKey.has(id)) {
           frameValues[id] = next;
         }
         const set = listenersByKey.get(id);
@@ -226,10 +185,7 @@ export function createLiveParamStore(initial: Readonly<ParamValues>): LiveParamS
           const set = listenersByKey.get(id);
           if (set) queueKeyListeners(set);
         }
-        const frameChanged = !Object.is(frameValues[id], next);
-        if (frameChanged) {
-          frameValues[id] = next;
-        }
+        frameValues[id] = next;
         // Always notify frame subscribers on discrete patch so authoritative resets (e.g. group reset)
         // cancel any in-flight coalesced drag even when the target equals the last committed frame value.
         notifyFrameKey(id, next, 'patch');
@@ -247,9 +203,7 @@ export function createLiveParamStore(initial: Readonly<ParamValues>): LiveParamS
           const set = listenersByKey.get(id);
           if (set) queueKeyListeners(set);
         }
-        if (!Object.is(frameValues[id], val)) {
-          frameValues[id] = val;
-        }
+        frameValues[id] = val;
         // Always notify frame subscribers on full replacement (Undo / Redo / Reset All / Character switch)
         // so active drags or queued keyboard repeats are cancelled and snapped to the authoritative state.
         notifyFrameKey(id, val, 'replace');

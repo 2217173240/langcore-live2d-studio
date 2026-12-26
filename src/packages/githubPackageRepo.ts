@@ -41,6 +41,8 @@ const GIT_NULL_SHA = '0000000000000000000000000000000000000000';
 const REF_RESOLVER_TIMEOUT_MS = 3_000;
 
 export interface FetchGitHubPackageOptions {
+  /** A refresh must not interpret an unreadable installed manifest as a removal. */
+  previousPackage?: LoadedGitHubPackage;
   /** Override base URL for `/api/github-ref` (defaults to same-origin in browsers; disabled in Node). */
   refResolverBaseUrl?: string;
   /** Disable `/api/github-ref` resolution explicitly (forces floating-ref direct CDN loading). */
@@ -53,7 +55,7 @@ export interface FetchGitHubPackageOptions {
  * without hitting `raw.githubusercontent.com` anonymous rate limits. Returns `null` cleanly on
  * static builds or transient errors so callers fall back to direct same-origin loading.
  */
-export async function resolveFloatingRefCommitSha(
+async function resolveFloatingRefCommitSha(
   repo: ParsedGitHubRepo,
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal,
@@ -122,10 +124,7 @@ export async function resolveFloatingRefCommitSha(
  *   raw.githubusercontent.com first for BOTH manifests and assets so manifests and PNG textures
  *   stay on the same origin and ~5-min TTL; jsDelivr remains fallback.
  */
-export function buildSmartRepoBaseUrls(
-  repo: ParsedGitHubRepo,
-  _kind: 'manifest' | 'asset' = 'manifest'
-): [string, string] {
+function buildSmartRepoBaseUrls(repo: ParsedGitHubRepo): [string, string] {
   const [rawBase, jsdelivrBase] = buildRepoBaseUrls(repo);
   if (isPinnedGitRef(repo.ref)) {
     return [jsdelivrBase, rawBase];
@@ -186,8 +185,6 @@ export function parseRemoteCharacterPack(
     assetBaseUrl: string;
     fallbackAssetBaseUrl?: string;
     order?: number;
-    /** Optional raw character IDs belonging to the same repository for resolving sibling transform targets. */
-    siblingCharacterIds?: ReadonlySet<string> | readonly string[];
   }
 ): CharacterPack {
   if (!isRecord(raw)) {
@@ -299,20 +296,7 @@ export function parseRemoteCharacterPack(
 
   const extraOutfitAccessoryIds = sanitizeExtraOutfitAccessoryIds(raw.extraOutfitAccessoryIds);
 
-  const siblingSet = opts.siblingCharacterIds
-    ? opts.siblingCharacterIds instanceof Set
-      ? opts.siblingCharacterIds
-      : new Set(opts.siblingCharacterIds)
-    : null;
-  const transform =
-    raw.transform !== undefined
-      ? sanitizeTransformSpec(raw.transform, (target) => {
-          if (siblingSet && siblingSet.has(target) && !target.startsWith('gh:')) {
-            return `gh:${opts.repo.spec}:${target}`;
-          }
-          return target;
-        }) ?? undefined
-      : undefined;
+  const transform = sanitizeTransformSpec(raw.transform);
 
   const expressions = sanitizeExpressionList(
     raw.expressions,
@@ -344,6 +328,7 @@ export function parseRemoteCharacterPack(
     i18n,
     remoteSource: {
       repoSpec: opts.repo.spec,
+      packPath: opts.packPath,
       repoUrl: opts.repo.repoUrl,
       author: opts.repo.owner,
       assetBaseUrl: fullAssetBaseUrl,
@@ -491,7 +476,7 @@ export async function fetchSandboxPluginSource(
   if (!repo) throw new Error('Invalid plugin repo spec');
   const pinnedSha = extractSameRepoCommitSha(plugin.entryUrl, repo, plugin.entryPath);
   const fetchRepo = pinnedSha ? { ...repo, ref: pinnedSha } : repo;
-  const [primary, fallback] = buildSmartRepoBaseUrls(fetchRepo, 'manifest');
+  const [primary, fallback] = buildSmartRepoBaseUrls(fetchRepo);
   const candidates = [`${primary}/${plugin.entryPath}`, `${fallback}/${plugin.entryPath}`];
   if (plugin.entryUrl && candidates.includes(plugin.entryUrl)) {
     // Prefer the origin that already succeeded for langcore.json without expanding the allowlist
@@ -531,7 +516,8 @@ export async function fetchGitHubPackage(
   const resolvedSha = await resolveFloatingRefCommitSha(repo, fetchImpl, signal, options);
   throwIfAborted(signal);
   const fetchRepo: ParsedGitHubRepo = resolvedSha ? { ...repo, ref: resolvedSha } : repo;
-  const repoBases = buildSmartRepoBaseUrls(fetchRepo, 'manifest');
+  const repoBases = buildSmartRepoBaseUrls(fetchRepo);
+  const previous = options?.previousPackage?.repo.spec === repo.spec ? options.previousPackage : undefined;
   const manifestCacheMode: RequestCache | undefined = isPinnedGitRef(fetchRepo.ref) ? undefined : 'no-cache';
 
   // 1. Try langcore.json
@@ -567,6 +553,7 @@ export async function fetchGitHubPackage(
         const rawPackPath = isRecord(entry) ? entry.pack : entry;
         if (!isSafeRepoRelativePath(rawPackPath, ['.json'])) continue;
         const packPath = rawPackPath.trim().replace(/^\.\//, '');
+        const installed = previous?.characters.some((pack) => pack.remoteSource?.packPath === packPath);
         const packRes = await fetchJsonWithFallback(
           preferredBases.map((b) => `${b}/${packPath}`),
           fetchImpl,
@@ -574,7 +561,10 @@ export async function fetchGitHubPackage(
           manifestCacheMode
         );
         throwIfAborted(signal);
-        if (!packRes) continue;
+        if (!packRes) {
+          if (installed) throw new Error(`Failed to refresh ${packPath}`);
+          continue;
+        }
         const packOrigin = selectOriginPair(preferredBases, packRes.baseIndex);
         try {
           const charPack = parseRemoteCharacterPack(packRes.json, {
@@ -589,7 +579,8 @@ export async function fetchGitHubPackage(
           if (seenCharIds.has(charPack.id)) continue;
           seenCharIds.add(charPack.id);
           characters.push(charPack);
-        } catch {
+        } catch (err) {
+          if (installed) throw err;
           // Skip malformed character entry rather than failing the whole repo
         }
       }
@@ -776,6 +767,8 @@ export async function fetchGitHubPackage(
     };
   }
 
+  if (previous?.manifestKind === 'unified') throw new Error('Failed to refresh langcore.json');
+
   // 2. Fallback: accessories.json (backward compatible)
   const accRes = await fetchJsonWithFallback(
     repoBases.map((b) => `${b}/accessories.json`),
@@ -801,6 +794,8 @@ export async function fetchGitHubPackage(
       sarCards: [],
     };
   }
+
+  if (previous?.manifestKind === 'accessories') throw new Error('Failed to refresh accessories.json');
 
   // 3. Fallback: standalone pack.json (character-only repo)
   const packRes = await fetchJsonWithFallback(

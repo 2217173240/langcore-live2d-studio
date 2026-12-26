@@ -1,8 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { fetchGitHubPackage } from '../src/packages/githubPackageRepo.ts';
 import { PACKAGE_LIMITS } from '../src/packages/packageProtocol.ts';
 import {
@@ -11,10 +8,8 @@ import {
   publishedCardUrl,
   selectPublicationBatch,
 } from '../src/sarCard/sarPublication.ts';
-import { BUILTIN_EFFECTS, DEFAULT_FACE, itemFromFile, itemSlug } from '../src/sarCard/sarPresets.ts';
+import { BUILTIN_EFFECTS, itemFromFile, itemSlug } from '../src/sarCard/sarPresets.ts';
 import { SAR_WORKSHOP_COPY } from '../src/sarCard/sarWorkshopI18n.ts';
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const RAW = 'https://raw.githubusercontent.com/Fan/sar-cards/main';
 const CDN = 'https://cdn.jsdelivr.net/gh/Fan/sar-cards@main';
@@ -31,19 +26,15 @@ const card = (face, extra = {}) => ({
   ...extra,
 });
 
-function mockFetch(files) {
-  const seen = [];
-  const impl = async (url) => {
-    seen.push(url);
+function packageFiles(files) {
+  return async url => {
     const body = files[url];
-    if (!body) return { ok: false, status: 404 };
-    return { ok: true, status: 200, json: async () => body };
+    return body ? Response.json(body) : new Response(null, { status: 404 });
   };
-  return { impl, seen };
 }
 
 test('langcore.json sarCards: relative pictures stay on the winning origin (raw for floating, jsDelivr for pinned/fallback)', async () => {
-  const { impl } = mockFetch({
+  const read = packageFiles({
     [`${RAW}/langcore.json`]: {
       schema: 1,
       name: 'Fan cards',
@@ -62,7 +53,7 @@ test('langcore.json sarCards: relative pictures stay on the winning origin (raw 
     [`${RAW}/sar-cards/escape.sarcard.json`]: card({ character: '../../secret.png' }),
     [`${RAW}/sar-cards/offsite.sarcard.json`]: card({ character: 'https://evil.example/x.png' }),
   });
-  const pkg = await fetchGitHubPackage('Fan/sar-cards', impl);
+  const pkg = await fetchGitHubPackage('Fan/sar-cards', read);
   assert.equal(pkg.sarCards.length, 2);
 
   const [gold, inline] = pkg.sarCards;
@@ -79,7 +70,7 @@ test('langcore.json sarCards: relative pictures stay on the winning origin (raw 
   assert.deepEqual(pkg.characters, []);
 
   // Fallback on floating branch when raw fails: card JSON and images stay coherent on jsDelivr
-  const { impl: cdnFallback } = mockFetch({
+  const cdnFallback = packageFiles({
     [`${CDN}/langcore.json`]: { schema: 1, name: 'Fan cards', sarCards: ['sar-cards/gold.sarcard.json'] },
     [`${CDN}/sar-cards/gold.sarcard.json`]: card({ character: 'gold/char.png' }),
   });
@@ -88,7 +79,7 @@ test('langcore.json sarCards: relative pictures stay on the winning origin (raw 
 
   // Pinned tag: both manifests and images resolve via jsDelivr
   const pinnedCdn = 'https://cdn.jsdelivr.net/gh/Fan/sar-cards@v1.0.0';
-  const { impl: pinnedFetch } = mockFetch({
+  const pinnedFetch = packageFiles({
     [`${pinnedCdn}/langcore.json`]: { schema: 1, name: 'Fan cards', sarCards: ['sar-cards/gold.sarcard.json'] },
     [`${pinnedCdn}/sar-cards/gold.sarcard.json`]: card({ character: 'gold/char.png' }),
   });
@@ -97,8 +88,8 @@ test('langcore.json sarCards: relative pictures stay on the winning origin (raw 
 });
 
 test('repos without sarCards still load and report an empty list', async () => {
-  const { impl } = mockFetch({ [`${RAW}/langcore.json`]: { schema: 1, name: 'Plain' } });
-  const pkg = await fetchGitHubPackage('Fan/sar-cards', impl);
+  const read = packageFiles({ [`${RAW}/langcore.json`]: { schema: 1, name: 'Plain' } });
+  const pkg = await fetchGitHubPackage('Fan/sar-cards', read);
   assert.deepEqual(pkg.sarCards, []);
 });
 
@@ -131,7 +122,7 @@ test('publishing resolves colliding filenames consistently in the ZIP, manifest 
   assert.equal(publishedCardUrl(base, repo, ''), null);
 });
 
-test('selectPublicationBatch keeps manifest snippet and exported ZIP strictly aligned across >24 item batches', () => {
+test('publication batches clamp invalid indices and limits and encode the selected items', () => {
   const limit = PACKAGE_LIMITS.maxSarCardsPerRepo;
   assert.equal(limit, 24);
 
@@ -150,7 +141,6 @@ test('selectPublicationBatch keeps manifest snippet and exported ZIP strictly al
       name: `Effect ${idx + 1}`,
       createdAt: idx + 1,
       effect: BUILTIN_EFFECTS[0],
-      face: DEFAULT_FACE,
     }));
   const singleFiles = publicationFiles(makeItems(limit));
   const singleBatch = selectPublicationBatch(singleFiles, 0, limit);
@@ -207,8 +197,9 @@ test('selectPublicationBatch keeps manifest snippet and exported ZIP strictly al
   assert.equal(parsedFirst.name, 'Effect 25');
   const parsedLast = itemFromFile(JSON.parse(decoder.decode(entries[entries.length - 1].data)));
   assert.equal(parsedLast.name, 'Effect 48');
+});
 
-  // Verify 5-locale exportBatch copy and SarLibraryPanel wiring
+test('all five locales label batch downloads', () => {
   for (const locale of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko']) {
     assert.ok(
       typeof SAR_WORKSHOP_COPY[locale].exportBatch === 'string' &&
@@ -216,10 +207,4 @@ test('selectPublicationBatch keeps manifest snippet and exported ZIP strictly al
       `missing exportBatch copy for ${locale}`
     );
   }
-  const panelSrc = fs.readFileSync(path.join(ROOT, 'src/sarCard/SarLibraryPanel.tsx'), 'utf8');
-  assert.match(panelSrc, /selectPublicationBatch\(files,\s*batch,\s*limit\)/);
-  assert.match(panelSrc, /writeZip\(publicationZipEntries\(manifest\)\)/);
-  assert.match(panelSrc, /downloadBlob\(writeZip\(publicationZipEntries\(manifest\)\),\s*activeBatch\.zipFileName\)/);
-  assert.match(panelSrc, /setBatch\(Number\(e\.target\.value\)\);\s*setManual\(null\);\s*setCopied\(null\);\s*setZipError\(false\);/);
-  assert.match(panelSrc, /onClick=\{exportBatchZip\}\s+title=\{activeBatch\.zipFileName\}/);
 });

@@ -6,7 +6,7 @@ Start Phase 1 of the `nb3-live2d-studio` skill with a master sheet or finished f
 
 Across the historical four-pass samples, 17 character sheets had a front-view restack colour difference of 3.9–9.8, and 8 sets still had transparent gaps behind the face. The script now checks rear-hair coverage separately. Inspect shading and motion seams by eye.
 
-Full rules (four-pass division, cropping, auto-registration, long side-lock handling, output comparison table, known issues) are in [nb3-batch-split-template.md](../../.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md).
+Full rules (four-pass division, cropping, auto-registration, long side-lock handling, output comparison table, known issues) are in [nb3-batch-split-template.md](https://github.com/Misakago/langcore-live2d-studio/blob/main/.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md).
 
 ## How to use
 
@@ -30,10 +30,10 @@ uv run scripts/nb3-batch-split/batch_split.py "character.png" out/split --worker
 
 ## Checking the first split
 
-1. Start with one image. If you already have transparent layers, [check and bind them directly](../../docs/FAQ_REMAKE.en.md).
+1. Start with one image. If you already have transparent layers, [check and bind them directly](https://github.com/Misakago/langcore-live2d-studio/blob/main/docs/FAQ_REMAKE.en.md).
 2. First inspect the rear hair shown alone in `rear_hair.png` and the area after the face moves away, then look at `contact.jpg` and `compare.jpg`. Behind the face, continue the shadow colour of the neighbouring nape strands. Light hair must also avoid the outer highlights. Check hair roots, shoulders and neck, eyelids and held props.
 3. The left/right split uses the centre of the full eye pair from the second pass and finds the column with the fewest valid pixels in the middle region. The character's right side `_R` maps to the viewer's left. If only one side is output, check whether the other side of the source is empty or the whole side has alpha below 16. The background is always written.
-4. Check mouth shapes, closed eyes and hem, and add parts as the character needs. Use the [copyable prompts](../../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts) for mouth shapes and closed eyes. After you generate a character pack, run `pnpm run check:packs`, then test head turns and blinks in the workbench.
+4. Check mouth shapes, closed eyes and hem, and add parts as the character needs. Use the [copyable prompts](https://github.com/Misakago/langcore-live2d-studio/blob/main/.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts) for mouth shapes and closed eyes. After you generate a character pack, run `pnpm run check:packs`, then test head turns and blinks in the workbench.
 
 ## Four-pass division
 
@@ -57,7 +57,8 @@ Run P1 first, then P2 and P3 in parallel, then P4. Different images can run conc
 - **Fill hidden regions.** P1 fills rear hair behind the face and torso, the neck beneath the hair and shoulders under the arms. P2 restores the forehead, temples and cheeks. Continue side locks from root to tip and complete brows and lashes under the bangs. Fill the iris with its underlying colour, including the area beneath the highlight.
 - **Keep the original layer order.** P3 creates a separate shadowed insert. Place it behind the original rear hair only where P1 left gaps. Keep each verified layer until its replacement passes the same checks.
 - **Check and recover**. After all four passes write the parts and `manifest.json`, the script checks rear-hair coverage inside the face outline and exits non-zero with a repair command when it finds a gap. Read the gap count and the jaw-adjacent luminance in `rear_hair.json`, then compare colours on the same hair lock. To fix it, run `uv run scripts/nb3-batch-split/batch_split.py <source> --out <out>/<character> --part back_hair --prompt "..."` (or pass a supplied full-canvas transparent rear hair with `--layer corrected_rear.png`). Use `--no-rear-hair <character>` only for characters that really have no rear hair. Still check head turn, tilt up and tilt down on the other successful results.
-- **Offline check of existing layers**. From the repo root run `uv run scripts/nb3-batch-split/check_rear_hair.py rear_hair.png face_base.png check_dir`. Both images must be full RGBA canvases with the same coordinates. This check does not call the model.
+- **Offline check of existing layers**. From the repo root run `uv run scripts/nb3-batch-split/check_rear_hair.py rear_hair.png face_base.png check_dir`. Both images must be full RGBA canvases with the same coordinates. This check does not call the model. Exit code 0 means ready for visual review, 1 means a gap was detected, and 2 means the check could not run. Read the error before retrying.
+- **Single-part replacements**. Coverage stays `pending` while only the face base or rear hair is present. Once both are available, replacing either layer repeats the check. A rejected replacement leaves the original parts, manifest and composite intact. The two `rear_hair` diagnostics show the rejected candidate. Repair any missing or damaged files for other listed layers first.
 
 Details are in section 6 of the template document.
 
@@ -76,4 +77,4 @@ out/split/<image name>/
   manifest.json crop boxes, part bounding boxes, registration records, restack colour difference
 ```
 
-This generates starter parts only. Ears, mouth kit, closed eyes, separate left/right arm layers and more are completed per the [47-part spec](../../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md). Before handing off to `rigkit`, run the offline check again on the final rear hair and face base. Splitting does not change the source image licence.
+This generates starter parts only. Ears, mouth kit, closed eyes, separate left/right arm layers and more are completed per the [47-part spec](https://github.com/Misakago/langcore-live2d-studio/blob/main/.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md). Before handing off to `rigkit`, run the offline check again on the final rear hair and face base. Splitting does not change the source image licence.

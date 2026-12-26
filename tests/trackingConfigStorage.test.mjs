@@ -50,7 +50,6 @@ test('turning Privacy Mode off is never saved and never restored', (t) => {
   saveTrackingConfig(createDefaultTrackingConfig({ ...CHANGED, privacyMode: false, showLandmarks: false }));
   const saved = store.get(TRACKING_CONFIG_STORAGE_KEY);
   assert.deepEqual(Object.keys(JSON.parse(saved)).sort(), Object.keys(CHANGED).sort());
-  assert.doesNotMatch(saved, /privacy/i);
   assert.equal(loadTrackingConfig().privacyMode, true);
 
   store.set(TRACKING_CONFIG_STORAGE_KEY, JSON.stringify({ ...CHANGED, privacyMode: false }));

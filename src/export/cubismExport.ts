@@ -7,7 +7,6 @@ import {
   VOWEL_PRESETS,
   type ExpressionPreset,
   type Live2DPartMeta,
-  type ParamDefinition,
   type RigManifest,
 } from '../types/live2d.ts';
 import { buildKitPrompt, buildRiggingPrompt } from './cubismRiggingPrompt.ts';
@@ -58,6 +57,8 @@ export interface ExportedPart {
   clipBy: string | null;
   /** True for parts the studio hides by default (props). The converter gives each a show / hide parameter. */
   hidden: boolean;
+  /** Rig opacity, before tracking or expression changes. */
+  opacity: number;
   suggestedMesh: { cols: number; rows: number };
 }
 
@@ -79,9 +80,9 @@ function round(v: number, digits = 4): number {
  * Expressions as offsets from the neutral pose with Blend "Add", so face tracking keeps working
  * underneath them (an "Overwrite" on ParamEyeLOpen would freeze blinking).
  */
-export function buildExpressionFile(preset: ExpressionPreset, defs: readonly ParamDefinition[]): object | null {
+function buildExpressionFile(preset: ExpressionPreset): object | null {
   const parameters: Array<{ Id: string; Value: number; Blend: 'Add' }> = [];
-  for (const def of defs) {
+  for (const def of PARAM_DEFINITIONS) {
     const target = preset.params[def.id];
     if (target === undefined) continue;
     const delta = round(target - def.defaultValue);
@@ -289,6 +290,7 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
       bitmap.close();
       bitmaps[i] = null;
 
+      const hidden = part.visible === false;
       const layer: PsdLayer = {
         name: part.id,
         left: Math.round(part.bounds.x * scale),
@@ -297,10 +299,10 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
         height,
         rgba,
         visible: true,
-        opacity: 1,
+        // Keep hidden pose artwork available for rigging, even when authored at zero opacity.
+        opacity: hidden && part.opacity === 0 ? 1 : part.opacity,
       };
       layers.push(layer);
-      const hidden = part.visible === false;
       if (!hidden && !ALTERNATE_STATE_PART.test(part.id)) compositeOver(composite, docWidth, docHeight, layer);
 
       exportedParts.push({
@@ -313,6 +315,7 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
         pivot: [round(part.pivot[0] * scale, 1), round(part.pivot[1] * scale, 1)],
         clipBy: part.clipBy ?? null,
         hidden,
+        opacity: part.opacity,
         suggestedMesh: { cols: part.meshCols, rows: part.meshRows },
       });
       onProgress?.((i + 1) / parts.length);
@@ -334,7 +337,7 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
     );
     const usedExpressionStems = new Set<string>();
     for (const preset of allPresets) {
-      const file = buildExpressionFile(preset, PARAM_DEFINITIONS);
+      const file = buildExpressionFile(preset);
       if (!file) continue;
       const path = buildSafeExpressionEntryPath(preset.id, usedExpressionStems);
       entries.push({ path, data: json(file) });

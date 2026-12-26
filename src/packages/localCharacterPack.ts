@@ -48,37 +48,23 @@ const OPTIONAL_LOCALES: readonly PackLocale[] = ['zh-TW', 'ja', 'ko'];
 
 const LOCAL_SAFE_PART_PATH_RE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.(?:png|webp)$/i;
 
+/** Prefer the authored image path, then the pack-relative parts/ path used by exported rigs. */
+export function localImagePaths(rawSrc: string): string[] {
+  const path = rawSrc.trim().replace(/^(?:\.\/)+/, '');
+  if (path.startsWith('/') || path.includes('..') || /[\\:?#%\u0000-\u001f\u007f]/.test(path)) return [];
+  const partsIdx = path.lastIndexOf('/parts/');
+  const candidates = partsIdx < 0 ? [path] : [path, path.slice(partsIdx + 1)];
+  return candidates.filter(candidate => LOCAL_SAFE_PART_PATH_RE.test(candidate));
+}
+
 function resolveLocalPartSrc(rawSrc: string, localAssetUrls: ReadonlyMap<string, string>): string {
-  const trimmed = rawSrc.trim();
-  if (
-    trimmed.includes('..') ||
-    /[\\:?#%\u0000-\u001f\u007f]/.test(trimmed)
-  ) {
-    throw new Error(`Unsafe local part path: "${rawSrc}"`);
+  const paths = localImagePaths(rawSrc);
+  if (!paths.length) throw new Error(`Unsafe local part path: "${rawSrc}"`);
+  for (const path of paths) {
+    const url = localAssetUrls.get(path) ?? localAssetUrls.get(path.toLowerCase());
+    if (url) return url;
   }
-  if (trimmed.startsWith('/')) {
-    throw new Error(`Absolute path not allowed in local rig: "${rawSrc}"`);
-  }
-  const stripped = trimmed.replace(/^(?:\.\/)+/, '');
-  let rel = stripped;
-  if (rel.startsWith('/')) {
-    throw new Error(`Absolute path not allowed in local rig: "${rawSrc}"`);
-  }
-  const partsIdx = rel.lastIndexOf('/parts/');
-  if (partsIdx >= 0) {
-    rel = rel.slice(partsIdx + 1);
-  }
-  if (!LOCAL_SAFE_PART_PATH_RE.test(rel)) {
-    throw new Error(`Invalid local part asset path: "${rawSrc}"`);
-  }
-  if (LOCAL_SAFE_PART_PATH_RE.test(stripped)) {
-    const direct = localAssetUrls.get(stripped) ?? localAssetUrls.get(stripped.toLowerCase());
-    if (direct) return direct;
-  }
-  const byRel = localAssetUrls.get(rel) ?? localAssetUrls.get(rel.toLowerCase());
-  if (byRel) return byRel;
-  const slashIdx = rel.lastIndexOf('/');
-  const baseName = slashIdx >= 0 ? rel.slice(slashIdx + 1) : rel;
+  const baseName = paths[0].slice(paths[0].lastIndexOf('/') + 1);
   const byName = localAssetUrls.get(baseName) ?? localAssetUrls.get(baseName.toLowerCase());
   if (byName) return byName;
   throw new Error(`Missing local part texture for "${rawSrc}"`);
@@ -122,22 +108,71 @@ function restoreLocalRigPartSources(
   });
 }
 
+/** The player expands keyed targets into dense arrays. Key zero is implicit in rig.json. */
+function exportBlend(blend: ParsedRigManifest['blends'][number], deformerIds: readonly string[]) {
+  const { id, param, keys, parts, deformers } = blend;
+  if (blend.mirrorOf) return { id, mirrorOf: blend.mirrorOf };
+  return {
+    id, param, keys,
+    parts: Object.fromEntries(parts.map(({ part, opacity, shapes, meshHash }) => {
+      const targets: Record<string, unknown> = {};
+      if (meshHash) targets.mesh = meshHash;
+      for (let i = 1; i < keys.length; i++) {
+        const shape = shapes?.[i];
+        targets[i] = {
+          opacity: opacity[i],
+          ...(shape?.brushes.length ? { brushes: shape.brushes } : {}),
+          ...shape?.offsets,
+        };
+      }
+      return [part, targets];
+    })),
+    deformers: Object.fromEntries(deformers.map(({ deformer, keyforms }) => [
+      deformerIds[deformer],
+      Object.fromEntries(keyforms.forms.flatMap((form, i) => i && form ? [[i, form]] : [])),
+    ])),
+  };
+}
+
 export function prepareRigExport(
   pack: CharacterPack,
   manifest: ParsedRigManifest,
   base: ParsedRigManifest | null
-): ParsedRigManifest | null {
-  if (pack.localSource) {
-    // Worn accessories add session URLs to both parts and contentHash. They do not belong to the ZIP.
-    if (base?.packId !== pack.id) return null;
-    return { ...base, parts: restoreLocalRigPartSources(base.parts, pack.localSource) };
-  }
+) {
+  const source = pack.localSource ? base : manifest;
+  if (!source || (pack.localSource && source.packId !== pack.id)) return null;
+  // Cache identity includes session URLs. The player recomputes it and capabilities on load.
+  const { contentHash, capabilities, parts, glue, blends, physics, physicsFps, bust, head9Axis, ...rig } = source;
+  const raw = pack.localSource?.rigJson;
+  const authored = isRecord(raw) ? raw : undefined;
+  const deformerIds = head9Axis?.deformers?.map(d => d.id) ?? [];
+  const textures = pack.localSource
+    ? restoreLocalRigPartSources(parts, pack.localSource)
+    : parts.filter(p => !p.src.startsWith('blob:')).map(part => {
+        const src = resolvePartDownloadHref(part.src);
+        return src === part.src ? part : { ...part, src };
+      });
   return {
-    ...manifest,
-    parts: manifest.parts.map((part) => {
-      const src = resolvePartDownloadHref(part.src);
-      return src === part.src ? part : { ...part, src };
+    ...rig,
+    parts: textures,
+    bust: bust?.explicit === false ? undefined : bust,
+    physics: physics && { chains: physics, fps: physicsFps ?? undefined },
+    glue: glue?.map(({ within, mirrorOf, ...seam }) => {
+      if (mirrorOf) return { id: seam.id, mirrorOf };
+      return within ? { ...seam, within: [within.x, within.y, within.w, within.h] } : seam;
     }),
+    // Retain authored control grids, mirrors and overrides when the local source is available.
+    mirrorAxisX: authored?.mirrorAxisX ?? source.mirrorAxisX,
+    head9Axis: authored ? authored.head9Axis : head9Axis && { parallaxScale: head9Axis.parallaxScale },
+    deformers: authored ? authored.deformers : head9Axis?.deformers?.map(
+      ({ id, name, parent, parts, bounds, lattice, type, origin, keyforms }) => ({
+        id, name, parent, parts, bounds, lattice, type, origin,
+        keyforms: keyforms && {
+          axes: keyforms.axes, keys: keyforms.keys, forms: keyforms.forms, interpolation: keyforms.interpolation,
+        },
+      })
+    ),
+    blends: authored?.blends ?? blends?.map(blend => exportBlend(blend, deformerIds)),
   };
 }
 
@@ -203,32 +238,11 @@ function resolveLocalAvatarUrls(
 
   for (const candidate of rawCandidates) {
     if (typeof candidate !== 'string') continue;
-    const trimmed = candidate.trim();
-    if (
-      !trimmed ||
-      trimmed.startsWith('/') ||
-      trimmed.includes('..') ||
-      /[\\:?#%\u0000-\u001f\u007f]/.test(trimmed)
-    ) {
-      continue;
-    }
-    const stripped = trimmed.replace(/^(?:\.\/)+/, '');
-    if (!stripped || stripped.startsWith('/')) continue;
-    let url: string | undefined;
-    if (LOCAL_SAFE_PART_PATH_RE.test(stripped)) {
-      url = assetUrls.get(stripped) ?? assetUrls.get(stripped.toLowerCase());
-    }
-    if (!url) {
-      const partsIdx = stripped.lastIndexOf('/parts/');
-      if (partsIdx >= 0) {
-        const rel = stripped.slice(partsIdx + 1);
-        if (LOCAL_SAFE_PART_PATH_RE.test(rel)) {
-          url = assetUrls.get(rel) ?? assetUrls.get(rel.toLowerCase());
-        }
-      }
-    }
-    if (url && !resolved.includes(url)) {
-      resolved.push(url);
+    for (const path of localImagePaths(candidate)) {
+      const url = assetUrls.get(path) ?? assetUrls.get(path.toLowerCase());
+      if (!url) continue;
+      if (!resolved.includes(url)) resolved.push(url);
+      break;
     }
   }
 
@@ -337,6 +351,17 @@ export function parseLocalCharacterFiles(
     throw new Error('No pack.json found in local character package');
   }
 
+  // Only the nearest pack may claim a texture or register a filename alias for it.
+  const imagesByDir = new Map<string, LocalPackageFileEntry[]>();
+  for (const [path, bytes] of byPath) {
+    if (!/\.(?:png|webp)$/i.test(path)) continue;
+    let owner = dirOf(path);
+    while (owner && !byPath.has(joinDir(owner, 'pack.json'))) owner = dirOf(owner);
+    const images = imagesByDir.get(owner) ?? [];
+    images.push({ path: owner ? path.slice(owner.length + 1) : path, bytes });
+    imagesByDir.set(owner, images);
+  }
+
   const allocatedAll: string[] = [];
   const revokeList = (urls: readonly string[]) => {
     if (!opts.revokeObjectUrl) return;
@@ -382,13 +407,9 @@ export function parseLocalCharacterFiles(
       const packAllocated: string[] = [];
       const assetUrls = new Map<string, string>();
       const avatarUrls: string[] = [];
-      const prefix = baseDir ? `${baseDir}/` : '';
 
-      for (const [entryPath, bytes] of byPath.entries()) {
-        if (prefix && !entryPath.startsWith(prefix)) continue;
-        const rel = prefix ? entryPath.slice(prefix.length) : entryPath;
-        if (!/\.(?:png|webp)$/i.test(rel)) continue;
-
+      const images = imagesByDir.get(baseDir) ?? [];
+      for (const { path: rel, bytes } of images) {
         const blobUrl = opts.createObjectUrl(bytes, mimeForImagePath(rel));
         packAllocated.push(blobUrl);
         allocatedAll.push(blobUrl);
@@ -398,15 +419,17 @@ export function parseLocalCharacterFiles(
           avatarUrls.push(blobUrl);
         }
         assetUrls.set(rel, blobUrl);
-        assetUrls.set(rel.toLowerCase(), blobUrl);
-        const slashIdx = rel.lastIndexOf('/');
-        if (slashIdx >= 0) {
-          const baseName = rel.slice(slashIdx + 1);
-          if (!assetUrls.has(baseName)) {
-            assetUrls.set(baseName, blobUrl);
-            assetUrls.set(baseName.toLowerCase(), blobUrl);
-          }
-        }
+        if (!assetUrls.has(relLower)) assetUrls.set(relLower, blobUrl);
+      }
+
+      // Register basename aliases only after every full path has claimed its own URL.
+      for (const { path } of images) {
+        const slash = path.lastIndexOf('/');
+        if (slash < 0) continue;
+        const name = path.slice(slash + 1);
+        const url = assetUrls.get(path)!;
+        if (!assetUrls.has(name)) assetUrls.set(name, url);
+        if (!assetUrls.has(name.toLowerCase())) assetUrls.set(name.toLowerCase(), url);
       }
 
       // Eager boundary validation of rig.json against local asset map so broken archives fail fast.
@@ -455,6 +478,7 @@ function browserRevokeObjectUrl(url: string): void {
 }
 
 interface LocalZipWorkerReply {
+  readonly started?: boolean;
   readonly entries?: LocalPackageFileEntry[];
   readonly limit?: { kind: LocalPackLimitError['kind']; limit: number; path?: string };
   readonly message?: string;
@@ -469,7 +493,12 @@ function extractLocalZipEntriesInWorker(file: Blob): Promise<LocalPackageFileEnt
     return extractLocalZipEntries(file);
   }
   return new Promise<LocalPackageFileEntry[]>((resolve, reject) => {
+    let started = false;
     worker.onmessage = (e: MessageEvent<LocalZipWorkerReply>) => {
+      if (e.data?.started) {
+        started = true;
+        return;
+      }
       const { entries, limit, message } = e.data ?? {};
       if (entries) resolve(entries);
       else if (limit) reject(new LocalPackLimitError(limit.kind, limit.limit, limit.path));
@@ -477,6 +506,12 @@ function extractLocalZipEntriesInWorker(file: Blob): Promise<LocalPackageFileEnt
     };
     worker.onerror = (e) => {
       e.preventDefault();
+      // CSP and missing worker scripts can fail asynchronously after construction.
+      // Once the worker begins extraction, never retry the archive on the UI thread.
+      if (!started) {
+        resolve(extractLocalZipEntries(file));
+        return;
+      }
       reject(new Error(e.message || 'Failed to read local character ZIP'));
     };
     worker.onmessageerror = () => {

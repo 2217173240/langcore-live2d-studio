@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseRigManifest } from 'banana-live2d-player';
+import { parseStudioRig } from '../src/characters/studioRig.ts';
 import {
   formatExpressionLabel,
   listExpressionPresets,
@@ -21,34 +22,6 @@ function createSyntheticRig() {
     mouthCenter: [512, 520],
     parts: [
       {
-        id: 'back_hair',
-        name: 'Back Hair',
-        nameZh: '后发',
-        group: 'hair',
-        src: './parts/back_hair.png',
-        zIndex: 10,
-        pivot: [512, 360],
-        bounds: { x: 260, y: 200, w: 504, h: 600 },
-        meshCols: 8,
-        meshRows: 10,
-        visible: true,
-        opacity: 1,
-      },
-      {
-        id: 'face_base',
-        name: 'Face Base',
-        nameZh: '脸部',
-        group: 'face',
-        src: './parts/face_base.png',
-        zIndex: 30,
-        pivot: [512, 460],
-        bounds: { x: 360, y: 310, w: 304, h: 290 },
-        meshCols: 8,
-        meshRows: 8,
-        visible: true,
-        opacity: 1,
-      },
-      {
         id: 'cat_ear_R',
         name: 'Right Ear',
         nameZh: '右耳',
@@ -66,12 +39,19 @@ function createSyntheticRig() {
   };
 }
 
+test('Studio presets enable undeclared ear glow and respect an explicit opt-out', () => {
+  const raw = createSyntheticRig();
+  assert.equal(parseStudioRig(raw, { id: 'synthetic' }).capabilities.ledGlow, true);
+  raw.parts[0].ledGlow = false;
+  assert.equal(parseStudioRig(raw, { id: 'synthetic' }).capabilities.ledGlow, false);
+});
+
 test('mutating rig.json ledGlow or faceTurn updates contentHash and capabilities', () => {
   const base = parseRigManifest(createSyntheticRig(), 'synthetic');
   assert.equal(base.capabilities.ledGlow, false);
 
   const glowingRig = createSyntheticRig();
-  glowingRig.parts[2].ledGlow = true;
+  glowingRig.parts[0].ledGlow = true;
   const glowing = parseRigManifest(glowingRig, 'synthetic');
   assert.equal(glowing.capabilities.ledGlow, true);
   assert.notEqual(glowing.contentHash, base.contentHash);
@@ -82,12 +62,12 @@ test('mutating rig.json ledGlow or faceTurn updates contentHash and capabilities
   assert.notEqual(turned.contentHash, base.contentHash);
 });
 
-test('expression gateway lists, resolves, and formats built-in + pack expressions cleanly', () => {
+test('pack expressions retain built-in hotkey slots, append new presets and localize labels', () => {
   const builtIn = listExpressionPresets(null);
-  assert.ok(builtIn.length >= 8);
 
   const syntheticPack = {
     expressions: [
+      { id: 'happy', name: 'Wide smile', nameZh: '笑脸', params: { ParamMouthForm: 0.85 } },
       {
         id: 'pack_wink_peace',
         name: 'Wink + Peace',
@@ -102,10 +82,11 @@ test('expression gateway lists, resolves, and formats built-in + pack expression
   };
 
   const combined = listExpressionPresets(syntheticPack);
-  assert.equal(combined.length, builtIn.length + 1);
+  assert.deepEqual(combined.map(p => p.id), [...builtIn.map(p => p.id), 'pack_wink_peace']);
   assert.equal(resolveExpressionPreset('pack_wink_peace', syntheticPack)?.name, 'Wink + Peace');
   assert.equal(resolveExpressionPreset('pack_wink_peace', null), undefined);
-  assert.equal(resolveExpressionPreset('happy', syntheticPack)?.id, 'happy');
+  assert.equal(resolveExpressionPreset('happy', syntheticPack)?.name, 'Wide smile');
+  assert.notEqual(resolveExpressionPreset('happy', null)?.name, 'Wide smile');
 
   const packExpr = resolveExpressionPreset('pack_wink_peace', syntheticPack);
   assert.equal(formatExpressionLabel(packExpr, 'en', {}), 'Wink + Peace');

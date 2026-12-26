@@ -84,14 +84,6 @@ export const ZERO_SINGING_LIP_SYNC_SAMPLE: Readonly<SingingLipSyncSample> = Obje
   viseme: 'REST',
 });
 
-export interface SingingLipSyncAnalysisStats {
-  spectrumReads: number;
-  processorFrames: number;
-  attached: boolean;
-  midSideAttached: boolean;
-  ctxState: string;
-}
-
 function roundStep(v: number, step: number): number {
   return Math.round(v / step) * step;
 }
@@ -322,8 +314,6 @@ export class SingingLipSyncProcessor {
   private smoothPucker = 0;
   private displayVisemeCode = 0;
 
-  private processorFrames = 0;
-
   public reset(preserveMotionDecay = false): void {
     this.prevByteSpec = null;
     this.ringOpen.fill(0);
@@ -370,14 +360,6 @@ export class SingingLipSyncProcessor {
     );
   }
 
-  public getProcessorFrameCount(): number {
-    return this.processorFrames;
-  }
-
-  public resetCounters(): void {
-    this.processorFrames = 0;
-  }
-
   private pushRingSlot(
     open: number,
     form: number,
@@ -412,7 +394,6 @@ export class SingingLipSyncProcessor {
     dt: number,
     settings: SingingLipSyncSettings
   ): void {
-    this.processorFrames++;
     const n = midByte.length;
     const binHz = sampleRate / Math.max(256, fftSize);
 
@@ -870,7 +851,6 @@ export class SingingLipSyncController {
   private midSpectrum: Uint8Array<ArrayBuffer> | null = null;
   private sideSpectrum: Uint8Array<ArrayBuffer> | null = null;
   private readonly processor = new SingingLipSyncProcessor();
-  private spectrumReadCount = 0;
 
   public attach(audioEl: HTMLAudioElement): boolean {
     const graph = acquireMediaAudioGraph(audioEl);
@@ -940,7 +920,6 @@ export class SingingLipSyncController {
       if (branch && this.sideSpectrum) {
         branch.midAnalyser.getByteFrequencyData(this.midSpectrum);
         branch.sideAnalyser.getByteFrequencyData(this.sideSpectrum);
-        this.spectrumReadCount++;
         return this.processor.step(
           this.midSpectrum,
           this.sideSpectrum,
@@ -953,7 +932,6 @@ export class SingingLipSyncController {
       }
 
       graph.analyser.getByteFrequencyData(this.midSpectrum);
-      this.spectrumReadCount++;
       return this.processor.step(
         this.midSpectrum,
         null,
@@ -970,21 +948,6 @@ export class SingingLipSyncController {
     }
 
     return this.processor.step(null, null, 48000, 2048, dt, false, settings);
-  }
-
-  public getAnalysisStats(): SingingLipSyncAnalysisStats {
-    return {
-      spectrumReads: this.spectrumReadCount,
-      processorFrames: this.processor.getProcessorFrameCount(),
-      attached: Boolean(this.graph && this.graph.ctx.state !== 'closed'),
-      midSideAttached: Boolean(this.graph?.midSide),
-      ctxState: this.graph?.ctx.state ?? 'unattached',
-    };
-  }
-
-  public resetAnalysisStats(): void {
-    this.spectrumReadCount = 0;
-    this.processor.resetCounters();
   }
 
   public dispose(): void {

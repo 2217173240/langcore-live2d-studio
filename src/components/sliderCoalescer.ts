@@ -1,5 +1,4 @@
-export type RafScheduleFn = (cb: () => void) => number;
-export type RafCancelFn = (id: number) => void;
+import type { KeyboardEvent } from 'react';
 
 export interface SliderRafCoalescer<T> {
   /** Submit a new slider value; emits immediately on leading edge, then at most once per animation frame. */
@@ -12,12 +11,12 @@ export interface SliderRafCoalescer<T> {
   cancel(): void;
 }
 
-const defaultScheduleRaf: RafScheduleFn = (cb) =>
+const scheduleRaf = (cb: () => void): number =>
   typeof globalThis.requestAnimationFrame === 'function'
     ? globalThis.requestAnimationFrame(() => cb())
     : (globalThis.setTimeout(cb, 16) as unknown as number);
 
-const defaultCancelRaf: RafCancelFn = (id) => {
+const cancelRaf = (id: number) => {
   if (typeof globalThis.cancelAnimationFrame === 'function') {
     globalThis.cancelAnimationFrame(id);
   } else {
@@ -30,11 +29,7 @@ const defaultCancelRaf: RafCancelFn = (id) => {
  * to at most one update per display frame while keeping leading-edge input latency at 0ms,
  * flushing the final value synchronously on release, and dropping queued frames on unmount.
  */
-export function createSliderRafCoalescer<T>(
-  emit: (value: T) => void,
-  scheduleRaf: RafScheduleFn = defaultScheduleRaf,
-  cancelRaf: RafCancelFn = defaultCancelRaf
-): SliderRafCoalescer<T> {
+export function createSliderRafCoalescer<T>(emit: (value: T) => void): SliderRafCoalescer<T> {
   let rafId: number | null = null;
   let inFrame = false;
   let hasPending = false;
@@ -183,4 +178,16 @@ export function computeSliderKeyboardStep(
   const snapped = min + Math.round((target - min) / safeStep) * safeStep;
   const clamped = Math.max(min, Math.min(max, snapped));
   return Number(clamped.toFixed(6));
+}
+
+/** Consume navigation at the limits too. Only a changed value starts an edit. */
+export function applySliderKeyboardStep(event: KeyboardEvent<HTMLInputElement>, step: number): boolean {
+  const input = event.currentTarget;
+  const current = input.valueAsNumber;
+  const next = computeSliderKeyboardStep(event.key, current, Number(input.min), Number(input.max), step);
+  if (next === null) return false;
+  event.preventDefault();
+  if (next === current) return false;
+  input.valueAsNumber = next;
+  return true;
 }

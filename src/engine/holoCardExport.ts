@@ -12,6 +12,8 @@
  * Adapted from LerSent001/holo-card (MIT License; creative inspiration @乌托邦的香蕉).
  */
 
+import { FLAT_CARD_COMPOSITE } from './holoCardCompositing.ts';
+
 function clampFinite(value: number, min: number, max: number, fallback: number): number {
   if (!Number.isFinite(value)) return fallback;
   return Math.max(min, Math.min(max, value));
@@ -86,7 +88,6 @@ export function buildStandaloneHoloCardHtml(payload: StandaloneHoloCardPayload):
     transparentAcrylic,
     contourGlow,
     foilPower,
-    hasStructure: Boolean(payload.structureDataUrl),
     assets: {
       character: payload.characterDataUrl,
       background: payload.backgroundDataUrl || null,
@@ -340,6 +341,7 @@ uniform sampler2D u_art,u_bg,u_ui,u_near,u_wide,u_struct;
 uniform float u_hasStruct,u_hasBg,u_hasUi,u_aspect,u_depth,u_glow,u_foil,u_pass,u_px,u_vol,u_ext,u_clear;
 uniform vec2 u_view,u_artTexel;
 out vec4 outColor;
+${FLAT_CARD_COMPOSITE}
 vec4 encodeHDR(vec3 c){float m=clamp(ceil(max(max(c.r,c.g),c.b)/64.*255.)/255.,1./255.,1.);return vec4(c/(64.*m),m);}
 vec3 decodeHDR(vec4 c){return c.rgb*c.a*64.;}
 vec3 rainbow(float t){return .52+.48*cos(6.28318*(t+vec3(0.,.33,.67)));}
@@ -403,8 +405,9 @@ void main(){
   }
   vec3 fallbackBg=mix(vec3(.07,.12,.29),vec3(.03,.05,.12),clamp(length(p-vec2(.5,.44))*1.3,0.,1.));
   vec3 bgRgb=u_hasBg>.5?texture(u_bg,clamp(b,0.,1.)).rgb:fallbackBg;
-  float baseA=cardMask+(1.-cardMask)*ch.a;
-  vec3 base=mix(bgRgb*cardMask,ch.rgb,ch.a);
+  vec4 plate=compositeFlatCard(bgRgb,ch,cardMask,u_clear);
+  float baseA=plate.a;
+  vec3 base=plate.rgb;
   float um=0.;vec3 uiRgb=vec3(0.);
   if(u_hasUi>.5){
     vec4 uiS=texture(u_ui,clamp(u,0.,1.));

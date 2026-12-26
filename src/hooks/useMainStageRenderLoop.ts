@@ -9,6 +9,7 @@ import {
   type PhysicsConfig,
   type PhysicsExternalForce,
   type RenderOptions,
+  type RigManifest,
   type TrackingMode,
   type TrackingSource,
   type TrackingTelemetry,
@@ -28,7 +29,6 @@ import { clearHeldPose, createHeldPose, stepHeldPose, type HeldPose } from '../e
 import type { LiveParamStore } from '../engine/liveParamStore';
 import {
   createMicLipEnvelopeState,
-  resetMicLipEnvelopeState,
   stepMicLipSpeed,
   type MicLipEnvelopeState,
 } from '../engine/micLipEnvelope';
@@ -204,7 +204,7 @@ interface MainStageScratch {
   readonly stageView: RenderOptions;
   readonly effectiveOptsScratch: RenderOptions;
   readonly holoCardOptsScratch: RenderOptions;
-  readonly sheetAutoOffset: { panY: number; zoomAdd: number };
+  readonly sheetAutoOffset: { panY: number };
   readonly speechMouth: MouthShape;
   readonly manualMouthScratch: ManualMouthValues;
   reportedClosedPip: Window | null;
@@ -219,6 +219,11 @@ interface MainStageScratch {
 
 const UNINIT = Symbol('uninitialized');
 
+interface DrawnStage {
+  manifest: RigManifest | null;
+  cast: StageCast | null;
+}
+
 function copyNumberArrayInPlace(src: readonly number[], dst: number[]): number[] {
   dst.length = src.length;
   for (let i = 0; i < src.length; i += 1) {
@@ -232,7 +237,10 @@ function copyNumberArrayInPlace(src: readonly number[], dst: number[]): number[]
  * Keeps all OBS/Cast/HoloCard/BeatGroove/Speech/Plugin orchestration out of `App.tsx`
  * and strictly isolated from the lazy `PetApp` chunk.
  */
-export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): void {
+export function useMainStageRenderLoop(
+  opts: UseMainStageRenderLoopOptions
+): React.RefObject<DrawnStage> {
+  const drawnStageRef = useRef<DrawnStage>({ manifest: null, cast: null });
   const scratchRef = useRef<MainStageScratch | typeof UNINIT>(UNINIT);
   if (scratchRef.current === UNINIT) {
     scratchRef.current = {
@@ -256,7 +264,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       stageView: createDefaultRenderOptions('studio'),
       effectiveOptsScratch: createDefaultRenderOptions('studio'),
       holoCardOptsScratch: createDefaultRenderOptions('transparent'),
-      sheetAutoOffset: { panY: 0, zoomAdd: 0 },
+      sheetAutoOffset: { panY: 0 },
       speechMouth: { open: 0, form: 0.25, funnel: 0, pucker: 0 },
       manualMouthScratch: {
         ParamMouthOpenY: 0,
@@ -366,21 +374,25 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           }, 20)
         : null;
 
+      // PiP can supply frames while Studio is hidden, and can itself be hidden.
+      const frameDocument = targetWindow?.document ?? document;
       const syncBackgroundTicker = () => {
-        if (!bgTicker) return;
-        if (document.hidden && opts.obsCountRef.current > 0 && opts.obsIsPrimaryRef.current) {
+        if (bgTicker && document.hidden && opts.obsCountRef.current > 0 && opts.obsIsPrimaryRef.current) {
           bgTicker.start();
         } else {
-          bgTicker.stop();
+          bgTicker?.stop();
         }
+        opts.agentDriverRef.current?.setFrameLoopSuspended(frameDocument.hidden && !bgTicker?.isRunning());
       };
 
       opts.obsSyncBackgroundTickerRef.current = syncBackgroundTicker;
       document.addEventListener('visibilitychange', syncBackgroundTicker);
+      if (targetWindow) frameDocument.addEventListener('visibilitychange', syncBackgroundTicker);
       syncBackgroundTicker();
 
       return () => {
         document.removeEventListener('visibilitychange', syncBackgroundTicker);
+        if (targetWindow) frameDocument.removeEventListener('visibilitychange', syncBackgroundTicker);
         if (opts.obsSyncBackgroundTickerRef.current === syncBackgroundTicker) {
           opts.obsSyncBackgroundTickerRef.current = null;
         }
@@ -483,6 +495,8 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         pauseMainRender:
           obsPauseRenderRef.current && !holoCardOpenRef.current && !mobileFeedbackViewRef.current,
       });
+      // A paused or redirected tick leaves the old pixels in the Studio canvas.
+      drawnStageRef.current.manifest = null;
       if (loopPolicy.skipFrame) {
         return;
       }
@@ -577,7 +591,8 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
                 physicsConfigRef.current,
                 guestBlink,
                 undefined,
-                guestLookAtCursor
+                guestLookAtCursor,
+                remoteFrame.cursorEyesOnly
               );
             }
           } else {
@@ -607,7 +622,6 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
 
       const isPetOpen = petOpenRef.current;
       if (isPetOpen) {
-        resetMicLipEnvelopeState(stageScratch.micLipState);
         singingLipSyncRef.current.suppressImmediate();
         syncSingingStatus(IDLE_SINGING_STATUS);
         clearHeldPose(stageScratch.heldPose);
@@ -741,8 +755,6 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           trackingConfigRef.current.mouthSensitivity,
           trackingConfigRef.current.micLipSpeed
         );
-      } else {
-        resetMicLipEnvelopeState(stageScratch.micLipState);
       }
 
       // Optional music beat/energy-adaptive groove (strictly off & zero-read when idle or face-blocked)
@@ -856,7 +868,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           else Object.assign(scratch, working);
           if (lookAtCursor) {
             const shift = cast.main.offsetX * renderOptionsRef.current.zoom;
-            applyLookShift(scratch, cast.main.mirror ? -shift : shift);
+            applyLookShift(scratch, cast.main.mirror ? -shift : shift, cursorEyesOnlyRef.current);
           }
           Object.assign(mainHeldParamsRef.current, scratch);
           mainInput = scratch;
@@ -904,7 +916,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           obsSocketRef.current.sendFrame({
             params: encodedFinal,
             ...(encodedControl
-              ? { control: encodedControl, allowAutoBlink, lookAtCursor }
+              ? { control: encodedControl, allowAutoBlink, lookAtCursor, cursorEyesOnly: cursorEyesOnlyRef.current }
               : {}),
             ...(obsPhysicsResetSeqRef.current > 0
               ? { physicsResetSeq: obsPhysicsResetSeqRef.current }
@@ -995,12 +1007,17 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
               physicsConfigRef.current,
               allowAutoBlink,
               externalForce,
-              lookAtCursor
+              lookAtCursor,
+              cursorEyesOnlyRef.current
             );
           }
         } else {
           const sizeOverride = resolvePetRenderSizeOverride(stageScratch.resizeDefer, now);
           rendererRef.current?.render(finalParams, effectiveOpts, sizeOverride);
+        }
+        if (!holoCardOpenRef.current && !(castActive && mobileFeedbackViewRef.current)) {
+          drawnStageRef.current.cast = cast;
+          drawnStageRef.current.manifest = rendererRef.current?.getManifest() ?? null;
         }
       }
 
@@ -1030,4 +1047,5 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       }
     },
   });
+  return drawnStageRef;
 }

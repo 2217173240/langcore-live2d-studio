@@ -33,74 +33,10 @@ export interface WorkshopPanelCssStyle {
   maxHeight: string;
 }
 
-export interface WorkshopNumericLayoutInput {
-  placement: WorkshopPlacement;
-  viewportHeight: number;
-  safeAreaTop?: number;
-  safeAreaBottom?: number;
-}
-
-export interface WorkshopNumericLayout {
-  compactMobile: boolean;
-  bottomPx: number;
-  maxHeightPx: number;
-  minTopPx: number;
-}
-
-export function isCompactMobileViewportHeight(viewportHeight: number): boolean {
+function isCompactMobileViewportHeight(viewportHeight: number): boolean {
   return Number.isFinite(viewportHeight) && viewportHeight > 0
     ? viewportHeight <= WORKSHOP_LAYOUT.mobileCompactHeightThresholdPx
     : false;
-}
-
-/**
- * Computes exact numeric geometry for unit-testing viewport invariants across
- * mobile portrait, mobile landscape (with/without browser chrome & safe areas),
- * and short desktop viewports.
- */
-export function computeWorkshopNumericLayout({
-  placement,
-  viewportHeight,
-  safeAreaTop = 0,
-  safeAreaBottom = 0,
-}: WorkshopNumericLayoutInput): WorkshopNumericLayout {
-  const safeH = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 0;
-  const topInset = Math.max(0, Number.isFinite(safeAreaTop) ? safeAreaTop : 0);
-  const bottomInset = Math.max(0, Number.isFinite(safeAreaBottom) ? safeAreaBottom : 0);
-
-  if (placement === 'desktop') {
-    const bottomPx = WORKSHOP_LAYOUT.desktopBottomPx;
-    const available = Math.max(0, safeH - bottomPx - WORKSHOP_LAYOUT.desktopTopClearancePx);
-    const maxHeightPx = Math.min(WORKSHOP_LAYOUT.desktopMaxHeightPx, available);
-    return {
-      compactMobile: false,
-      bottomPx,
-      maxHeightPx,
-      minTopPx: safeH - bottomPx - maxHeightPx,
-    };
-  }
-
-  const compactMobile = isCompactMobileViewportHeight(safeH);
-  const safeBottom = Math.max(WORKSHOP_LAYOUT.mobileMinSafeBottomPx, bottomInset);
-  const safeTop = Math.max(WORKSHOP_LAYOUT.mobileMinTopMarginPx, topInset);
-  const bottomPx = compactMobile
-    ? safeBottom
-    : safeBottom + WORKSHOP_LAYOUT.mobileDockedBottomOffsetPx;
-  const available = Math.max(0, safeH - bottomPx - safeTop);
-  const maxHeightPx = compactMobile
-    ? Math.min(WORKSHOP_LAYOUT.mobileMaxHeightPx, available)
-    : Math.min(
-        safeH * WORKSHOP_LAYOUT.mobilePreferredHeightRatio,
-        WORKSHOP_LAYOUT.mobileMaxHeightPx,
-        available,
-      );
-
-  return {
-    compactMobile,
-    bottomPx,
-    maxHeightPx,
-    minTopPx: safeH - bottomPx - maxHeightPx,
-  };
 }
 
 /**

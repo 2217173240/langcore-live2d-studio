@@ -5,7 +5,6 @@ import {
   buildStarHistoryHeaders,
   buildStarHistoryUpstreamUrl,
   MAX_PRESENCE_SESSIONS,
-  PRESENCE_TTL_MS,
   STAR_HISTORY_CSP,
   touchPresence,
 } from '../server/presenceCore.ts';
@@ -14,7 +13,6 @@ import {
   buildGitHubRefCacheUrl,
   GITHUB_REF_CACHE_SEC,
   parseGitHubRefQuery,
-  parseGitUploadPackRefSha,
 } from '../server/githubRefCore.ts';
 import { handleGitHubRef, handleStarHistory, PresenceRoom } from '../server/presence.ts';
 import { presenceDevPlugin } from '../server/presenceDevPlugin.ts';
@@ -25,15 +23,15 @@ import {
   getOrCreatePresenceId,
 } from '../src/bridge/presenceId.ts';
 
-test('presence counts a live session and drops an expired one', () => {
-  const sessions = new Map([
-    ['stale-session', 1_000],
-    ['kept-session1', 180_000],
-  ]);
-  const count = touchPresence(sessions, 'fresh-session', 200_000);
-  assert.equal(count, 2);
-  assert.equal(sessions.has('stale-session'), false);
-  assert.equal(PRESENCE_TTL_MS, 180_000);
+test('each heartbeat renews only its own session for three minutes', () => {
+  const sessions = new Map();
+  assert.equal(touchPresence(sessions, 'session-one', 0), 1);
+  assert.equal(touchPresence(sessions, 'session-two', 0), 2);
+  assert.equal(touchPresence(sessions, 'session-one', 90_000), 2);
+  assert.equal(touchPresence(sessions, '', 180_000), 2);
+  assert.equal(touchPresence(sessions, '', 180_001), 1);
+  assert.equal(touchPresence(sessions, 'session-one', 180_002), 1);
+  assert.equal(touchPresence(sessions, '', 360_003), 0);
 });
 
 test('presence ignores ids that are not a session token', () => {
@@ -115,7 +113,7 @@ test('createPresenceId falls back cleanly when crypto.randomUUID is unavailable 
   assert.equal(touchPresence(sessions, fromAllCryptoThrowing, 10_000), 3);
 });
 
-test('getOrCreatePresenceId persists valid IDs and survives storage + insecure-context errors', () => {
+test('getOrCreatePresenceId keeps one session across reloads and replaces invalid tokens', async () => {
   const map = new Map();
   const storage = {
     getItem: (k) => map.get(k) ?? null,
@@ -123,23 +121,23 @@ test('getOrCreatePresenceId persists valid IDs and survives storage + insecure-c
       map.set(k, v);
     },
   };
-  const insecureCrypto = {
-    randomUUID: undefined,
-    getRandomValues(arr) {
-      const view = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
-      view.fill(0xab);
-      return arr;
-    },
+  const room = new PresenceRoom();
+  const heartbeat = async (id) => {
+    const response = await room.fetch(new Request('https://example.com/api/presence', {
+      method: 'POST', body: JSON.stringify({ id }),
+    }));
+    return (await response.json()).count;
   };
-
-  const first = getOrCreatePresenceId(storage, insecureCrypto);
-  const second = getOrCreatePresenceId(storage, insecureCrypto);
+  const first = getOrCreatePresenceId(storage);
+  assert.equal(await heartbeat(first), 1);
+  const second = getOrCreatePresenceId(storage);
+  assert.equal(await heartbeat(second), 1);
   assert.equal(first, second);
   assert.equal(map.get(PRESENCE_ID_KEY), first);
 
   map.set(PRESENCE_ID_KEY, 'bad!');
-  const replaced = getOrCreatePresenceId(storage, insecureCrypto);
-  assert.match(replaced, PRESENCE_ID_PATTERN);
+  const replaced = getOrCreatePresenceId(storage);
+  assert.equal(await heartbeat(replaced), 2);
   assert.equal(map.get(PRESENCE_ID_KEY), replaced);
 
   const throwingStorage = {
@@ -467,7 +465,7 @@ function concatPkts(parts) {
   return out;
 }
 
-test('githubRefCore validates queries, normalizes cache URLs, and parses UTF-8 Git pkt-lines accurately', () => {
+test('githubRefCore validates queries and normalizes cache URLs', () => {
   const valid = parseGitHubRefQuery(
     new URL('https://example.workers.dev/api/github-ref?owner=cyxc1124&repo=xiaocaomiao-live2d.git')
   );
@@ -506,7 +504,9 @@ test('githubRefCore validates queries, normalizes cache URLs, and parses UTF-8 G
     parseGitHubRefQuery(new URL('https://example.workers.dev/api/github-ref?owner=a&repo=b&ref=v1.2.3')),
     { owner: 'a', repo: 'b', ref: 'v1.2.3' }
   );
+});
 
+test('handleGitHubRef resolves UTF-8 advertisements and distinguishes missing refs from invalid streams', async () => {
   const mainSha = 'd5506dd15d5e73f082bee0e72df55003c9ad25ee';
   const tagObjSha = '327a830b496f5179f92207c743d3f9699bca809d';
   const peeledSha = '1111111111111111111111111111111111111111';
@@ -524,21 +524,30 @@ test('githubRefCore validates queries, normalizes cache URLs, and parses UTF-8 G
     '0000',
   ]);
 
-  assert.equal(parseGitUploadPackRefSha(adv, 'main'), mainSha);
-  assert.equal(parseGitUploadPackRefSha(adv, 'latest'), peeledSha);
-  assert.equal(parseGitUploadPackRefSha(adv, 'light'), lightTagSha);
-  assert.equal(parseGitUploadPackRefSha(adv, 'refs/heads/main'), mainSha);
-  assert.equal(parseGitUploadPackRefSha(adv, 'refs/tags/latest'), peeledSha);
-  assert.equal(parseGitUploadPackRefSha(adv, 'refs/tags/light'), lightTagSha);
-  assert.equal(parseGitUploadPackRefSha(adv, 'missing'), null);
-  assert.equal(parseGitUploadPackRefSha('0000not-a-git-pack', 'main'), null);
-  assert.equal(
-    parseGitUploadPackRefSha(
-      concatPkts([pktLine('# service=git-upload-pack-evil\n'), '0000', pktLine(`${mainSha} refs/heads/main\n`), '0000']),
-      'main'
-    ),
-    null
-  );
+  function resolve(ref, bytes = adv) {
+    const url = new URL('https://studio.example/api/github-ref?owner=artist&repo=studio-pack');
+    url.searchParams.set('ref', ref);
+    const source = 'data:application/x-git-upload-pack-advertisement;base64,' + Buffer.from(bytes).toString('base64');
+    return handleGitHubRef(new Request(url), url, {
+      cacheStorage: null,
+      fetchImpl: (_url, init) => fetch(source, init),
+    });
+  }
+  for (const [ref, sha] of [
+    ['main', mainSha], ['refs/heads/main', mainSha],
+    ['latest', peeledSha], ['refs/tags/latest', peeledSha],
+    ['light', lightTagSha], ['refs/tags/light', lightTagSha],
+  ]) {
+    const response = await resolve(ref);
+    assert.equal(response.status, 200, ref);
+    assert.deepEqual(await response.json(), { owner: 'artist', repo: 'studio-pack', ref, sha });
+  }
+  assert.equal((await resolve('missing')).status, 404);
+  const wrongService = concatPkts([
+    pktLine('# service=git-upload-pack-evil\n'), '0000', pktLine(`${mainSha} refs/heads/main\n`), '0000',
+  ]);
+  assert.equal((await resolve('main', wrongService)).status, 502);
+  assert.equal((await resolve('main', '0000not-a-git-pack')).status, 502);
 
   // Git null OID (40 zeroes) must never be treated as a valid commit SHA
   const nullAdv = concatPkts([
@@ -547,7 +556,7 @@ test('githubRefCore validates queries, normalizes cache URLs, and parses UTF-8 G
     pktLine(`${'0'.repeat(40)} refs/heads/main\n`),
     '0000',
   ]);
-  assert.equal(parseGitUploadPackRefSha(nullAdv, 'main'), null);
+  assert.equal((await resolve('main', nullAdv)).status, 404);
 });
 
 test('handleGitHubRef caches resolved SHAs, short-circuits large streams on branch match, and maps errors safely', async () => {
@@ -949,40 +958,4 @@ test('PresenceRoom.fetch cancels oversized streaming POST bodies without Content
   );
   assert.equal(okRes.status, 200);
   assert.deepEqual(await okRes.json(), { count: 1 });
-});
-
-test('handleGitHubRef resolves full refs/tags and refs/heads query values', async () => {
-  const mainSha = 'd5506dd15d5e73f082bee0e72df55003c9ad25ee';
-  const tagObjSha = '327a830b496f5179f92207c743d3f9699bca809d';
-  const peeledSha = '1111111111111111111111111111111111111111';
-  const adv = concatPkts([
-    pktLine('# service=git-upload-pack\n'),
-    '0000',
-    pktLine(`${mainSha} refs/heads/main\n`),
-    pktLine(`${tagObjSha} refs/tags/v1.2.0\0multi_ack\n`),
-    pktLine(`${peeledSha} refs/tags/v1.2.0^{}\n`),
-    '0000',
-  ]);
-  const fetchImpl = async () =>
-    new Response(adv, {
-      status: 200,
-      headers: { 'content-type': 'application/x-git-upload-pack-advertisement' },
-    });
-
-  for (const [ref, sha] of [
-    ['refs/heads/main', mainSha],
-    ['refs/tags/v1.2.0', peeledSha],
-  ]) {
-    const url = new URL(
-      `https://studio.workers.dev/api/github-ref?owner=cyxc1124&repo=miao&ref=${encodeURIComponent(ref)}`
-    );
-    const res = await handleGitHubRef(new Request(url), url, {
-      fetchImpl,
-      cacheStorage: createMemoryCache(),
-    });
-    assert.equal(res.status, 200, `expected 200 for ${ref}`);
-    const body = await res.json();
-    assert.equal(body.sha, sha);
-    assert.equal(body.ref, ref);
-  }
 });

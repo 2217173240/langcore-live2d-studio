@@ -1,11 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
+import { writeZip } from '../src/export/zipWriter.ts';
 import { loadLocalAvatarPacks, parseLocalAvatarsIndex } from '../src/packages/localAvatarsFolder.ts';
+import { browserCreateObjectUrl, loadLocalCharacterFolder, loadLocalCharacterZip } from '../src/packages/localCharacterPack.ts';
 
 const ORIGIN = 'https://studio.example';
 const INDEX_URL = `${ORIGIN}/app/avatars/index.json`;
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+const PNG = readFileSync(new URL('../public/model/parts/brow_L.png', import.meta.url));
+const WEBP = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
 const SPA_HTML = '<!doctype html><html><body><div id="root"></div></body></html>';
 
 function copy(name) {
@@ -51,28 +57,127 @@ function rigJson(id) {
   };
 }
 
+async function serveAvatars(t, onRequest) {
+  const server = createServer(onRequest);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  return `http://127.0.0.1:${server.address().port}/avatars/index.json`;
+}
+
+test('ZIP, directory and startup imports preserve distinct texture bytes, custom portraits and URL ownership', async (t) => {
+  const front = PNG;
+  const back = readFileSync(new URL('../public/model/parts/brow_R.png', import.meta.url));
+  const portrait = WEBP;
+  const pack = {
+    ...packJson('duo'),
+    avatar: { candidates: ['../outside.png', './portraits/main.webp', 'front/parts/hair.png'] },
+  };
+  const rig = {
+    ...rigJson('duo'),
+    parts: [
+      part('front', './front/parts/hair.png', 0),
+      part('back', 'back/parts/hair.png', 1),
+      part('legacy', 'model/parts/old/parts/eyes.png', 2),
+    ],
+  };
+  const files = new Map([
+    ['duo/pack.json', Buffer.from(JSON.stringify(pack))],
+    ['duo/rig.json', Buffer.from(JSON.stringify(rig))],
+    ['duo/front/parts/hair.png', front],
+    ['duo/back/parts/hair.png', back],
+    ['duo/parts/eyes.png', front],
+    ['duo/portraits/main.webp', portrait],
+  ]);
+  const visited = [];
+  const indexUrl = await serveAvatars(t, (req, res) => {
+    visited.push(req.url);
+    if (req.url === '/avatars/index.json') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{"packs":["duo"]}');
+      return;
+    }
+    const bytes = files.get(req.url.slice('/avatars/'.length));
+    const mime = req.url.endsWith('.json') ? 'application/json' : req.url.endsWith('.webp') ? 'image/webp' : 'image/png';
+    res.writeHead(200, { 'content-type': bytes ? mime : 'text/html' }).end(bytes ?? '<html></html>');
+  });
+
+  const zip = writeZip(Array.from(files, ([path, data]) => ({ path, data })));
+  const directory = Array.from(files, ([path, data]) =>
+    Object.defineProperty(new File([data], path.split('/').at(-1)), 'webkitRelativePath', { value: path })
+  );
+  const read = async (url) => Buffer.from(await (await fetch(url)).arrayBuffer());
+  async function check([loaded]) {
+    let urls;
+    try {
+      await loadCharacterRigWithFallback({
+        pack: loaded,
+        loadIntoRenderer: async ({ parts }) => {
+          urls = parts.map(p => p.src);
+          assert.deepEqual(await Promise.all(urls.map(read)), [front, back, front]);
+        },
+      });
+      assert.deepEqual(await Promise.all(loaded.avatar.candidates.map(read)), [portrait, front]);
+    } finally {
+      loaded.localSource.revoke();
+    }
+    for (const url of [...urls, ...loaded.avatar.candidates]) await assert.rejects(fetch(url), TypeError);
+  }
+  await check(await loadLocalCharacterZip(zip));
+  await check(await loadLocalCharacterFolder(directory));
+  const startup = await loadLocalAvatarPacks({ indexUrl, reservedIds: new Set() });
+  assert.deepEqual(startup.failures, []);
+  await check(startup.packs);
+  assert.ok(!visited.some(path => path.includes('outside')));
+  assert.equal(visited.filter(path => path === '/avatars/duo/front/parts/hair.png').length, 1);
+});
+
+test('a missing texture closes the rejected body and cancels other downloads for that folder only', async (t) => {
+  const indexUrl = await serveAvatars(t, (req, res) => {
+    const respond = value => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+    if (req.url.endsWith('/index.json')) return respond({ packs: ['broken', 'next'] });
+    if (req.url.endsWith('/pack.json')) return respond({ ...packJson('demo'), avatar: { candidates: [] } });
+    if (req.url.endsWith('/rig.json')) return respond(rigJson('demo'));
+    if (req.url.startsWith('/avatars/next/')) return res.writeHead(200).end(req.url.endsWith('.webp') ? WEBP : PNG);
+    if (req.url.endsWith('/hair_front.webp')) return res.writeHead(200).write(WEBP);
+    res.writeHead(404).write('missing');
+  });
+  let pending;
+  const rejected = [];
+  const result = await loadLocalAvatarPacks({
+    indexUrl,
+    reservedIds: new Set(),
+    fetch: async (url, init) => {
+      if (url.endsWith('/broken/parts/hair_front.webp')) pending = init.signal;
+      const response = await fetch(url, init);
+      if (!response.ok) rejected.push(response);
+      return response;
+    },
+  });
+  t.after(() => result.packs.forEach(pack => pack.localSource.revoke()));
+  assert.deepEqual(result.failures.map(f => f.folder), ['broken']);
+  assert.deepEqual(result.packs.map(p => p.id), ['demo']);
+  assert.ok(pending.aborted, 'the failed folder left a download running');
+  assert.ok(rejected.length && rejected.every(response => response.bodyUsed), 'unread error body');
+});
+
 function json(body) {
   return { status: 200, type: 'application/json', body: JSON.stringify(body) };
 }
 
-/** Static host double: unknown paths get the SPA fallback (200 + index.html), like config/wrangler.jsonc. */
-function makeHost(files, { delayMs = {} } = {}) {
+/** Serve missing files as SPA HTML with status 200, as the Studio static host does. */
+async function makeHost(t, files, stall) {
   const requests = [];
-  const fetch = (url, init) => {
+  const base = await serveAvatars(t, (req, res) => {
+    const url = new URL(req.url, ORIGIN).href;
     requests.push(url);
+    if (stall?.(url)) return;
     const file = files[url] ?? { status: 200, type: 'text/html', body: SPA_HTML };
-    const respond = () => new Response(file.body, { status: file.status, headers: { 'content-type': file.type } });
-    const delay = delayMs[url];
-    if (delay === undefined) return Promise.resolve(respond());
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => resolve(respond()), delay);
-      init.signal.addEventListener('abort', () => {
-        clearTimeout(timer);
-        reject(new DOMException('aborted', 'AbortError'));
-      });
-    });
-  };
-  return { fetch, requests };
+    res.writeHead(file.status, { 'content-type': file.type }).end(file.body);
+  });
+  return { indexUrl: new URL('/app/avatars/index.json', base).href, requests };
 }
 
 function packFiles(folder, id) {
@@ -85,92 +190,74 @@ function packFiles(folder, id) {
   };
 }
 
-function blobs() {
-  const live = new Map();
-  let n = 0;
-  return {
-    live,
-    createObjectUrl: (bytes, mime) => {
-      const url = `blob:test/${n++}`;
-      live.set(url, { bytes, mime });
-      return url;
-    },
-    revokeObjectUrl: (url) => live.delete(url),
-  };
-}
-
 test('index parsing rejects traversal, absolute, scheme and cross-origin entries and dedupes folders', () => {
-  const { folders, failures } = parseLocalAvatarsIndex(
-    {
-      packs: [
-        'wolf',
-        'wolf/',
-        'team/cat',
-        '../secret',
-        'team/../wolf',
-        './wolf',
-        '.hidden',
-        '/abs',
-        '//evil.example/pack',
-        'https://evil.example/pack',
-        'data:text/plain,x',
-        'a\\b',
-        'a?b',
-        '%2e%2e',
-        42,
-      ],
-    },
-    INDEX_URL
-  );
+  const invalid = [
+    '../secret', 'team/../wolf', './wolf', '.hidden', '/abs', '//evil.example/pack',
+    'https://evil.example/pack', 'data:text/plain,x', 'a\\b', 'a?b', '%2e%2e', 42,
+  ];
+  const { folders, failures } = parseLocalAvatarsIndex({ packs: ['wolf', 'wolf/', 'team/cat', ...invalid] }, INDEX_URL);
   assert.deepEqual(
     folders.map((f) => f.url),
     [`${ORIGIN}/app/avatars/wolf/`, `${ORIGIN}/app/avatars/team/cat/`]
   );
-  assert.equal(failures.length, 12);
-  for (const f of folders) assert.ok(f.url.startsWith(`${ORIGIN}/app/avatars/`));
+  assert.deepEqual(failures.map(f => f.folder), invalid.map(String));
 
   assert.equal(parseLocalAvatarsIndex(['wolf'], INDEX_URL).failures.length, 1);
 });
 
-test('absent index (404 or 200 SPA HTML fallback) loads nothing and reports nothing', async () => {
+test('absent index (404 or 200 SPA HTML fallback) loads nothing and reports nothing', async (t) => {
   for (const files of [{ [INDEX_URL]: { status: 404, type: 'text/plain', body: 'nf' } }, {}]) {
-    const host = makeHost(files);
-    const result = await loadLocalAvatarPacks({ indexUrl: INDEX_URL, reservedIds: new Set(), fetch: host.fetch });
+    const host = await makeHost(t, files);
+    const result = await loadLocalAvatarPacks({ indexUrl: host.indexUrl, reservedIds: new Set() });
     assert.deepEqual(result, { packs: [], failures: [] });
     assert.deepEqual(host.requests, [INDEX_URL]);
   }
 });
 
-test('index served as non-JSON text or with an invalid shape is reported once', async () => {
+test('index served as non-JSON text or with an invalid shape is reported once', async (t) => {
   for (const file of [
     { status: 200, type: 'text/plain', body: '{"packs":[]}' },
     json({ folders: ['wolf'] }),
     { status: 200, type: 'application/json', body: '{"packs":' },
   ]) {
-    const host = makeHost({ [INDEX_URL]: file });
-    const result = await loadLocalAvatarPacks({ indexUrl: INDEX_URL, reservedIds: new Set(), fetch: host.fetch });
+    const host = await makeHost(t, { [INDEX_URL]: file });
+    const result = await loadLocalAvatarPacks({ indexUrl: host.indexUrl, reservedIds: new Set() });
     assert.equal(result.packs.length, 0);
     assert.equal(result.failures.length, 1);
     assert.equal(result.failures[0].folder, 'index.json');
   }
 });
 
-test('a slow index times out without blocking startup', async () => {
-  const host = makeHost({ [INDEX_URL]: json({ packs: [] }) }, { delayMs: { [INDEX_URL]: 60_000 } });
-  const started = Date.now();
+test('missing portrait candidates use the root avatar, but unavailable textures do not silently switch files', async (t) => {
+  const base = `${ORIGIN}/app/avatars`;
+  const host = await makeHost(t, {
+    [INDEX_URL]: json({ packs: ['portrait', 'unavailable'] }),
+    ...packFiles('portrait', 'portrait'),
+    [`${base}/portrait/pack.json`]: json({ ...packJson('portrait'), avatar: { candidates: ['missing.png'] } }),
+    [`${base}/portrait/avatar.webp`]: { status: 200, type: 'image/webp', body: WEBP },
+    ...packFiles('unavailable', 'unavailable'),
+    [`${base}/unavailable/characters/unavailable/parts/body.png`]: { status: 503, type: 'text/html', body: 'Busy' },
+  });
+  const result = await loadLocalAvatarPacks({ indexUrl: host.indexUrl, reservedIds: new Set() });
+  t.after(() => result.packs.forEach(pack => pack.localSource.revoke()));
+  assert.deepEqual(result.packs.map(pack => pack.id), ['portrait']);
+  assert.deepEqual(result.failures.map(f => f.folder), ['unavailable']);
+  const avatar = await fetch(result.packs[0].avatar.candidates[0]);
+  assert.deepEqual(Buffer.from(await avatar.arrayBuffer()), WEBP);
+});
+
+test('a slow index times out without blocking startup', async (t) => {
+  const indexUrl = await serveAvatars(t, () => {});
   const result = await loadLocalAvatarPacks({
-    indexUrl: INDEX_URL,
+    indexUrl,
     reservedIds: new Set(),
-    fetch: host.fetch,
     indexTimeoutMs: 30,
   });
-  assert.ok(Date.now() - started < 5_000);
   assert.equal(result.packs.length, 0);
   assert.match(result.failures[0].reason, /timed out/);
 });
 
-test('loads a valid PNG + WebP pack next to broken, duplicate and slow packs, fetching only inside each folder', async () => {
-  const b = blobs();
+test('loads a valid PNG + WebP pack next to broken, duplicate and slow packs, fetching only inside each folder', async (t) => {
   const slowTexture = `${ORIGIN}/app/avatars/slow/parts/body.png`;
   const brokenTexture = packFiles('broken', 'broken');
   delete brokenTexture[`${ORIGIN}/app/avatars/broken/parts/hair_front.webp`];
@@ -179,7 +266,8 @@ test('loads a valid PNG + WebP pack next to broken, duplicate and slow packs, fe
     ...rigJson('escape'),
     parts: [part('body', '../../other/parts/body.png', 0)],
   });
-  const host = makeHost(
+  const host = await makeHost(
+    t,
     {
       [INDEX_URL]: json({ packs: ['wolf', 'broken', 'escape', 'twin', 'builtin', 'slow', 'https://evil.example/x'] }),
       ...packFiles('wolf', 'wolf'),
@@ -189,16 +277,14 @@ test('loads a valid PNG + WebP pack next to broken, duplicate and slow packs, fe
       ...packFiles('builtin', 'langcore'),
       ...packFiles('slow', 'slow'),
     },
-    { delayMs: { [slowTexture]: 60_000 } }
+    url => url === slowTexture
   );
   const result = await loadLocalAvatarPacks({
-    indexUrl: INDEX_URL,
+    indexUrl: host.indexUrl,
     reservedIds: new Set(['langcore']),
-    fetch: host.fetch,
-    fileTimeoutMs: 30,
-    createObjectUrl: b.createObjectUrl,
-    revokeObjectUrl: b.revokeObjectUrl,
+    fileTimeoutMs: 1000,
   });
+  t.after(() => result.packs.forEach(pack => pack.localSource.revoke()));
 
   assert.deepEqual(
     result.packs.map((p) => p.id),
@@ -206,42 +292,38 @@ test('loads a valid PNG + WebP pack next to broken, duplicate and slow packs, fe
   );
   const wolf = result.packs[0];
   assert.equal(wolf.localSource.label, 'avatars/wolf');
-  const mimes = [...b.live.values()].map((v) => v.mime).sort();
+  const { manifest } = await loadCharacterRigWithFallback({ pack: wolf, loadIntoRenderer: async () => {} });
+  const mimes = await Promise.all(manifest.parts.map(async part => (await (await fetch(part.src)).blob()).type));
   assert.deepEqual(mimes, ['image/png', 'image/webp']);
-  assert.equal(b.live.get(wolf.localSource.assetUrls.get('parts/hair_front.webp')).mime, 'image/webp');
-  assert.equal(b.live.get(wolf.localSource.assetUrls.get('parts/body.png')).mime, 'image/png');
+  assert.deepEqual(wolf.avatar.candidates, [manifest.parts[0].src]);
 
   assert.deepEqual(
     result.failures.map((f) => f.folder).sort(),
     ['broken', 'builtin', 'escape', 'https://evil.example/x', 'slow', 'twin']
   );
-  assert.match(result.failures.find((f) => f.folder === 'twin').reason, /duplicate character id "wolf"/);
-  assert.match(result.failures.find((f) => f.folder === 'builtin').reason, /duplicate character id "langcore"/);
+  assert.ok(!host.requests.some(url => /\/(twin|builtin)\/rig\.json$/.test(url)));
   assert.match(result.failures.find((f) => f.folder === 'slow').reason, /timed out/);
 
   for (const url of host.requests) {
     assert.ok(url === INDEX_URL || url.startsWith(`${ORIGIN}/app/avatars/`), url);
   }
   assert.ok(!host.requests.some((u) => u.includes('evil.example') || u.includes('/other/')));
-  // The missing avatar.png got the HTML fallback and was skipped; only wolf's two textures stay allocated.
-  assert.equal(b.live.size, 2);
 });
 
-test('empty index loads cleanly, and pack.rig takes precedence over rigFile and default rig.json while rejecting traversal', async () => {
-  const emptyHost = makeHost({ [INDEX_URL]: json({ packs: [] }) });
+test('empty index loads cleanly, and pack.rig takes precedence over rigFile and default rig.json while rejecting traversal', async (t) => {
+  const emptyHost = await makeHost(t, { [INDEX_URL]: json({ packs: [] }) });
   assert.deepEqual(
-    await loadLocalAvatarPacks({ indexUrl: INDEX_URL, reservedIds: new Set(), fetch: emptyHost.fetch }),
+    await loadLocalAvatarPacks({ indexUrl: emptyHost.indexUrl, reservedIds: new Set() }),
     { packs: [], failures: [] }
   );
 
-  const b = blobs();
   const baseCustom = `${ORIGIN}/app/avatars/custom-rig`;
   const baseDefault = `${ORIGIN}/app/avatars/default-rig`;
   const baseBadRig = `${ORIGIN}/app/avatars/bad-rig`;
   const defaultPack = packJson('defchar');
   delete defaultPack.rigFile;
 
-  const host = makeHost({
+  const host = await makeHost(t, {
     [INDEX_URL]: json({ packs: ['custom-rig', 'default-rig', 'bad-rig'] }),
     [`${baseCustom}/pack.json`]: json({
       ...packJson('fox'),
@@ -258,13 +340,8 @@ test('empty index loads cleanly, and pack.rig takes precedence over rigFile and 
     [`${baseBadRig}/pack.json`]: json({ ...packJson('badrig'), rig: '../secret/rig.json' }),
   });
 
-  const result = await loadLocalAvatarPacks({
-    indexUrl: INDEX_URL,
-    reservedIds: new Set(),
-    fetch: host.fetch,
-    createObjectUrl: b.createObjectUrl,
-    revokeObjectUrl: b.revokeObjectUrl,
-  });
+  const result = await loadLocalAvatarPacks({ indexUrl: host.indexUrl, reservedIds: new Set() });
+  t.after(() => result.packs.forEach(pack => pack.localSource.revoke()));
 
   assert.deepEqual(
     result.packs.map((p) => p.id),
@@ -278,51 +355,41 @@ test('empty index loads cleanly, and pack.rig takes precedence over rigFile and 
   assert.ok(!host.requests.some((u) => u.includes('ignored.json') || u.includes('/secret/')));
 });
 
-test('caller AbortSignal cancels in-flight fetch, skips remaining folders, and revokes partial blobs', async () => {
-  const b = blobs();
+test('caller cancellation releases the first folder’s blobs and stops the remaining imports', async (t) => {
   const controller = new AbortController();
-  const secondPackUrl = `${ORIGIN}/app/avatars/second/pack.json`;
-  const baseHost = makeHost(
-    {
-      [INDEX_URL]: json({ packs: ['first', 'second', 'third'] }),
-      ...packFiles('first', 'first'),
-      ...packFiles('second', 'second'),
-      ...packFiles('third', 'third'),
-    },
-    { delayMs: { [secondPackUrl]: 60_000 } }
-  );
-  const fetch = (url, init) => {
-    const p = baseHost.fetch(url, init);
-    if (url === secondPackUrl) {
-      queueMicrotask(() => controller.abort());
-    }
-    return p;
-  };
-
-  const started = Date.now();
-  const result = await loadLocalAvatarPacks({
-    indexUrl: INDEX_URL,
-    reservedIds: new Set(),
-    fetch,
-    signal: controller.signal,
-    createObjectUrl: b.createObjectUrl,
-    revokeObjectUrl: b.revokeObjectUrl,
+  const host = await makeHost(t, {
+    [INDEX_URL]: json({ packs: ['first', 'second', 'third'] }),
+    ...packFiles('first', 'first'),
+  }, url => {
+    if (!url.endsWith('/second/pack.json')) return false;
+    controller.abort();
+    return true;
   });
 
-  assert.ok(Date.now() - started < 2_000);
+  const allocated = [];
+  const result = await loadLocalAvatarPacks({
+    indexUrl: host.indexUrl,
+    reservedIds: new Set(),
+    signal: controller.signal,
+    createObjectUrl(bytes, mime) {
+      const url = browserCreateObjectUrl(bytes, mime);
+      allocated.push(url);
+      return url;
+    },
+  });
   assert.deepEqual(result, { packs: [], failures: [] });
-  assert.equal(b.live.size, 0, 'already-loaded folder blobs must be revoked on abort');
-  assert.ok(!baseHost.requests.some((u) => u.includes('/third/')), 'remaining folders must not be fetched');
+  assert.ok(allocated.length > 0, 'abort after the first pack has loaded');
+  for (const url of allocated) await assert.rejects(fetch(url), TypeError);
+  assert.ok(!host.requests.some(url => url.includes('/third/')));
 });
 
-test('pre-fetch ID collision skips rig.json and textures, and textureRel blocks prefix bypasses while preserving my_parts/', async () => {
-  const b = blobs();
+test('startup imports skip conflicting IDs and reject unsafe paths while preserving my_parts/', async (t) => {
   const makeRigWithSrc = (id, src) => ({
     ...rigJson(id),
     parts: [part('body', src, 0)],
   });
   const baseMyParts = `${ORIGIN}/app/avatars/custom-dir`;
-  const host = makeHost({
+  const host = await makeHost(t, {
     [INDEX_URL]: json({
       packs: ['dup-builtin', 'abs-bypass', 'scheme-bypass', 'bslash-bypass', 'ctrl-bypass', 'custom-dir'],
     }),
@@ -335,18 +402,16 @@ test('pre-fetch ID collision skips rig.json and textures, and textureRel blocks 
     [`${ORIGIN}/app/avatars/bslash-bypass/rig.json`]: json(makeRigWithSrc('bslash_bypass', 'a\\parts/body.png')),
     [`${ORIGIN}/app/avatars/ctrl-bypass/pack.json`]: json(packJson('ctrl_bypass')),
     [`${ORIGIN}/app/avatars/ctrl-bypass/rig.json`]: json(makeRigWithSrc('ctrl_bypass', 'a\u0000/parts/body.png')),
-    [`${baseMyParts}/pack.json`]: json(packJson('custom_dir')),
+    [`${baseMyParts}/pack.json`]: json({
+      ...packJson('custom_dir'),
+      avatar: { candidates: ['my_parts/body.png'] },
+    }),
     [`${baseMyParts}/rig.json`]: json(makeRigWithSrc('custom_dir', 'my_parts/body.png')),
     [`${baseMyParts}/my_parts/body.png`]: { status: 200, type: 'image/png', body: PNG },
   });
 
-  const result = await loadLocalAvatarPacks({
-    indexUrl: INDEX_URL,
-    reservedIds: new Set(['langcore']),
-    fetch: host.fetch,
-    createObjectUrl: b.createObjectUrl,
-    revokeObjectUrl: b.revokeObjectUrl,
-  });
+  const result = await loadLocalAvatarPacks({ indexUrl: host.indexUrl, reservedIds: new Set(['langcore']) });
+  t.after(() => result.packs.forEach(pack => pack.localSource.revoke()));
 
   assert.deepEqual(
     result.packs.map((p) => p.id),

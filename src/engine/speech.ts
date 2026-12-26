@@ -24,10 +24,11 @@ import {
   type VisemeTimeline,
 } from 'banana-live2d-player/lipsync';
 
-export { hasAudibleEnergy };
-
 import {
-  normalizePrefixedCloudVoice,
+  CLOUD_PROVIDERS,
+  cloudFieldsForEndpoint,
+  cloudProviderDefaults,
+  matchCloudProvider,
   resolveCloudSpeechPayload,
   syncCloudVoiceForModelChange,
 } from './cloudTtsProviders.ts';
@@ -43,7 +44,7 @@ export interface SpeechSettings {
   rate: number;
   /** Pitch, browser engine only */
   pitch: number;
-  /** Mouth-shape response multiplier (0.3–1.5; lower is softer and slower; default 0.65) */
+  /** Mouth-shape response multiplier (0.3–1.5; lower is softer and slower; default 0.75) */
   lipSpeed: number;
   /** Browser voice voiceURI; an empty string means auto-match */
   voiceURI: string;
@@ -102,10 +103,9 @@ const DEFAULT_SETTINGS: SpeechSettings = {
   pitch: 1,
   lipSpeed: 0.75,
   voiceURI: '',
-  cloudBaseUrl: 'https://api.openai.com/v1',
+  cloudBaseUrl: CLOUD_PROVIDERS[0].baseUrl,
   cloudApiKey: '',
-  cloudModel: 'tts-1',
-  cloudVoice: 'alloy',
+  ...cloudProviderDefaults(CLOUD_PROVIDERS[0]),
 };
 
 /** AIUEO mouth shapes matching `VOWEL_PRESETS` */
@@ -126,9 +126,9 @@ const POLL_MS = 60;
 const QUIET_END_MS = 700;
 const MAX_START_RETRIES = 3;
 /** Upper bound for the cloud TTS request and response body read */
-export const CLOUD_REQUEST_TIMEOUT_MS = 30_000;
+const CLOUD_REQUEST_TIMEOUT_MS = 30_000;
 /** Protective cap for AudioContext.resume() when Safari/iOS is outside a gesture */
-export const AUDIO_RESUME_TIMEOUT_MS = 1_500;
+const AUDIO_RESUME_TIMEOUT_MS = 1_500;
 const CLOUD_SUSPEND_TIMEOUT_MS = 2_000;
 const CLOUD_PLAYBACK_WATCHDOG_GRACE_MS = 2_000;
 
@@ -193,20 +193,28 @@ function loadSettings(): SpeechSettings {
     if (!raw) return base;
     const parsed = JSON.parse(raw) as Partial<SpeechSettings> | null;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return base;
-    const merged: SpeechSettings = {
-      ...base,
-      ...parsed,
-      cloudBaseUrl: typeof parsed.cloudBaseUrl === 'string' ? parsed.cloudBaseUrl : base.cloudBaseUrl,
-      cloudApiKey: typeof parsed.cloudApiKey === 'string' ? parsed.cloudApiKey : base.cloudApiKey,
-      cloudModel: typeof parsed.cloudModel === 'string' ? parsed.cloudModel : base.cloudModel,
-      cloudVoice: typeof parsed.cloudVoice === 'string' ? parsed.cloudVoice : base.cloudVoice,
+    const cloudBaseUrl = typeof parsed.cloudBaseUrl === 'string' ? parsed.cloudBaseUrl : base.cloudBaseUrl;
+    const provider = matchCloudProvider(cloudBaseUrl);
+    const defaults = provider ? cloudProviderDefaults(provider) : base;
+    const numberSetting = (key: 'rate' | 'pitch' | 'lipSpeed', min: number, max: number) => {
+      const value = parsed[key];
+      return typeof value === 'number' && Number.isFinite(value) ? clamp(value, min, max) : base[key];
     };
-    merged.cloudVoice = normalizePrefixedCloudVoice(
-      merged.cloudBaseUrl,
-      merged.cloudModel,
-      merged.cloudVoice
-    );
-    return merged;
+    return {
+      engine: parsed.engine === 'cloud' ? 'cloud' : 'browser',
+      rate: numberSetting('rate', 0.25, 4),
+      pitch: numberSetting('pitch', 0.5, 2),
+      lipSpeed: numberSetting('lipSpeed', 0.3, 1.5),
+      voiceURI: typeof parsed.voiceURI === 'string' ? parsed.voiceURI : base.voiceURI,
+      cloudBaseUrl,
+      cloudApiKey: typeof parsed.cloudBaseUrl === 'string' && typeof parsed.cloudApiKey === 'string'
+        ? parsed.cloudApiKey : base.cloudApiKey,
+      ...cloudFieldsForEndpoint(
+        cloudBaseUrl,
+        typeof parsed.cloudModel === 'string' ? parsed.cloudModel : defaults.cloudModel,
+        typeof parsed.cloudVoice === 'string' ? parsed.cloudVoice : defaults.cloudVoice
+      ),
+    };
   } catch {
     return base;
   }
@@ -325,10 +333,6 @@ export class SpeechEngine {
 
   public readonly getSnapshot = (): SpeechUiState => this.snapshot;
 
-  public isSpeaking(): boolean {
-    return this.speaking;
-  }
-
   public updateSettings(patch: Partial<SpeechSettings>): void {
     const previous = this.settings;
     const endpointChanged = patch.cloudBaseUrl !== undefined &&
@@ -343,11 +347,7 @@ export class SpeechEngine {
           cloudVoice: next.cloudVoice,
         });
       } else if (patch.cloudBaseUrl !== undefined) {
-        next.cloudVoice = normalizePrefixedCloudVoice(
-          next.cloudBaseUrl,
-          next.cloudModel,
-          next.cloudVoice
-        );
+        Object.assign(next, cloudFieldsForEndpoint(next.cloudBaseUrl, next.cloudModel, next.cloudVoice));
       }
     }
     this.settings = next;
@@ -358,7 +358,7 @@ export class SpeechEngine {
     } catch {
       // localStorage is unavailable in private mode; ignore
     }
-    if (this.status === 'error' || ((patch.engine || endpointChanged) && this.status !== 'idle')) {
+    if (this.status === 'error' || ((next.engine !== previous.engine || endpointChanged) && this.status !== 'idle')) {
       this.stop();
       return;
     }
@@ -371,6 +371,8 @@ export class SpeechEngine {
 
     this.stop();
     const token = ++this.token;
+    this.timeline = null;
+    Object.assign(this.shape, VISEME_SHAPES.REST);
     this.paceScale = 1;
     this.voiceHasBoundary = false;
     this.chunkHadBoundary = false;
@@ -407,14 +409,12 @@ export class SpeechEngine {
    */
   public sampleMouth(out: MouthShape, dtSec: number): boolean {
     const now = performance.now();
-    if (!this.speaking) {
-      // Do not clear the timeline while waiting for sound: network voices start slowly and the mouth would freeze
-      if (!this.awaitingStart && (!this.timeline || now > this.endAt + RELEASE_MS)) {
-        this.timeline = null;
-        return false;
-      }
+    // Keep the upcoming chunk ready without overriding the current mouth source.
+    if (this.awaitingStart || !this.timeline) return false;
+    if (!this.speaking && now > this.endAt + RELEASE_MS) {
+      this.timeline = null;
+      return false;
     }
-    if (!this.timeline) return false;
 
     let tOpen = 0;
     let tForm = VISEME_SHAPES.REST.form;
@@ -733,7 +733,7 @@ export class SpeechEngine {
     this.releaseActiveUtterance();
     const chunk = this.chunks[this.chunkIndex];
     if (!chunk) {
-      this.finish();
+      this.stop();
       return;
     }
 
@@ -782,7 +782,7 @@ export class SpeechEngine {
     utter.onerror = (e: SpeechSynthesisErrorEvent) => {
       if (token !== this.token || this.activeUtterance !== utter) return;
       if (e.error === 'canceled' || e.error === 'interrupted') {
-        this.finish();
+        this.stop();
         return;
       }
       this.token += 1;
@@ -987,7 +987,7 @@ export class SpeechEngine {
 
     source.onended = () => {
       if (token !== this.token) return;
-      this.finish();
+      this.stop();
     };
 
     const clearSuspendTimer = () => {
@@ -1002,7 +1002,7 @@ export class SpeechEngine {
         this.cloudSuspendTimer = null;
         if (token !== this.token) return;
         if (ctx.state !== 'running') {
-          this.finish();
+          this.stop();
         }
       }, Math.min(this.audioResumeTimeoutMs, CLOUD_SUSPEND_TIMEOUT_MS));
     };
@@ -1027,7 +1027,7 @@ export class SpeechEngine {
     this.cloudPlaybackWatchdog = globalThis.setTimeout(() => {
       this.cloudPlaybackWatchdog = null;
       if (token !== this.token) return;
-      this.finish();
+      this.stop();
     }, Math.max(decodedDurationMs + CLOUD_PLAYBACK_WATCHDOG_GRACE_MS, 3_000));
 
     this.audioStartCtxTime = ctx.currentTime;
@@ -1043,15 +1043,6 @@ export class SpeechEngine {
     }
     this.analyser.getFloatFrequencyData(this.freqDb);
     return extractLiveFormantCues(this.freqDb, this.ctx.sampleRate);
-  }
-
-  private finish(): void {
-    this.token += 1;
-    this.teardownPlayback();
-    this.endAt = performance.now();
-    this.chunks = [];
-    this.chunkIndex = 0;
-    this.setStatus('idle', null);
   }
 
   private teardownPlayback(): void {
@@ -1112,6 +1103,7 @@ export class SpeechEngine {
       }
     }
 
+    if (!this.speaking) this.timeline = null;
     this.speaking = false;
     this.awaitingStart = false;
     this.speechEnergy = 0;

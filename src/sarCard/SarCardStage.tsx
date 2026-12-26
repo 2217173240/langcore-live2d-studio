@@ -5,15 +5,14 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import { CardGuide } from '../components/CardGuide';
 import { createPortal } from 'react-dom';
 import { Library, Maximize2, Minimize2, Pause, Play, RotateCcw, Save, Video, X } from 'lucide-react';
-import { Live2DWebGLRenderer, parseRigManifest } from 'banana-live2d-player';
+import { Live2DWebGLRenderer } from 'banana-live2d-player';
+import { parseStudioRig } from '../characters/studioRig';
 import { isRendererManifestActive } from '../stage/guestRuntime';
 import { DEFAULT_CHARACTER_ID, findCharacterPack } from '../characters/registry';
 import { useI18n } from '../i18n/translations';
 import {
-  createOffscreenActorRenderer,
   createSarContextRecovery,
   createSarRenderer,
-  disposeOffscreenActorRenderer,
   type SarContextRecovery,
   type SarPalette,
   type SarRenderer,
@@ -181,6 +180,8 @@ export const SarCardStage = memo(function SarCardStage({
   const [playing, setPlaying] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [clean, setClean] = useState(false);
   const [ready, setReady] = useState(false);
+  const [displayLost, setDisplayLost] = useState(false);
+  const [liveContext, setLiveContext] = useState<WebGL2RenderingContext | null>(null);
   const [initFailed, setInitFailed] = useState(false);
   const [actorInitRetry, setActorInitRetry] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
@@ -224,7 +225,8 @@ export const SarCardStage = memo(function SarCardStage({
   const busyRef = useRef(false);
   const videoRef = useRef(video);
   videoRef.current = video;
-  busyRef.current = exportController.current !== null || busy !== null || video !== null;
+  const exportLocked = busy !== null || video !== null;
+  busyRef.current = exportController.current !== null || exportLocked;
   const uRef = useRef(0.046);
   const sarRef = useRef<SarRenderer | null>(null);
   const layersRef = useRef<SarLayers | null>(null);
@@ -356,20 +358,34 @@ export const SarCardStage = memo(function SarCardStage({
     let layers: SarLayers | null = null;
     const initController = new AbortController();
     setInitFailed(false);
+    const onRestoreFailed = (err: unknown) => {
+      if (disposed || !mountedRef.current) return;
+      console.error(err);
+      setInitFailed(true);
+      setMsg({ text: copy.initFailed(err instanceof Error ? err.message : String(err)) });
+    };
     const recovery = createSarContextRecovery({
       isBusy: () => busyRef.current,
       redraw: () => frame(uRef.current, spring.current, 0),
-      onError: (err) => {
-        if (disposed || !mountedRef.current) return;
-        console.error(err);
-        setMsg({ text: copy.initFailed(err instanceof Error ? err.message : String(err)) });
-      },
+      onError: onRestoreFailed,
     });
     recoveryRef.current = recovery;
     const canvas = document.createElement('canvas');
     canvas.width = 1000;
     canvas.height = 1400;
     const actor = document.createElement('canvas');
+    // A loss can be restored between encoder awaits. Cancel the affected session permanently.
+    const onContextLost = (event: Event) => {
+      if (event.target === actor) {
+        setLiveContext(null);
+        if (layers?.isStatic) return;
+      } else {
+        setDisplayLost(true);
+      }
+      exportController.current?.abort(event.type);
+    };
+    actor.addEventListener('webglcontextlost', onContextLost, { signal: initController.signal });
+    canvas.addEventListener('webglcontextlost', onContextLost, { signal: initController.signal });
     actor.className = 'sar-actor';
     actor.setAttribute('aria-hidden', 'true');
     holderRef.current?.appendChild(canvas);
@@ -387,19 +403,29 @@ export const SarCardStage = memo(function SarCardStage({
         import.meta.env.HAS_SAR_ART ? loadImage(ASSET_BASE + 'pose.png') : null,
       ]);
       if (disposed) return;
-      const manifest = parseRigManifest(raw, pack.id);
+      const manifest = parseStudioRig(raw, pack);
       const renderConfig = pack.render;
-      renderer = createOffscreenActorRenderer(Live2DWebGLRenderer, actor, () => {
+      const restoreActor = () => {
         const activeRenderer = renderer;
         if (!activeRenderer) return;
         if (!layersRef.current) {
           setActorInitRetry((n) => n + 1);
           return;
         }
-        recovery.handleActorRestored((signal) => activeRenderer.loadRig(manifest, renderConfig, signal));
+        recovery.handleActorRestored(async (signal) => {
+          await activeRenderer.loadRig(manifest, renderConfig, signal);
+          if (!signal.aborted && isRendererManifestActive(activeRenderer, manifest)) {
+            setLiveContext(actor.getContext('webgl2'));
+          }
+        });
+      };
+      renderer = new Live2DWebGLRenderer(actor, {
+        releaseContextOnInitFailure: true,
+        onContextRestored: restoreActor,
       });
       await renderer.loadRig(manifest, pack.render, initController.signal);
       if (disposed || !isRendererManifestActive(renderer, manifest)) return;
+      setLiveContext(actor.getContext('webgl2'));
       layers = createSarLayers({
         renderer,
         actor,
@@ -425,12 +451,9 @@ export const SarCardStage = memo(function SarCardStage({
         {
           onContextRestored: () => {
             recovery.handleDisplayRestored(sarRef.current, layersRef.current);
+            setDisplayLost(false);
           },
-          onContextRestoreFailed: (err) => {
-            if (disposed || !mountedRef.current || sarRef.current !== sar) return;
-            console.error(err);
-            setMsg({ text: copy.initFailed(err instanceof Error ? err.message : String(err)) });
-          },
+          onContextRestoreFailed: onRestoreFailed,
         }
       );
       sarRef.current = sar;
@@ -443,6 +466,7 @@ export const SarCardStage = memo(function SarCardStage({
         effectCover({ data: e, palette: paletteOf(e) }, buildEffectCoverConfig(DEFAULTS, e), false)
       );
       setThumbs({ effects, face: cardCover() });
+      setDisplayLost(false);
       setReady(true);
       let last = performance.now();
       const run = (now: number) => {
@@ -482,7 +506,7 @@ export const SarCardStage = memo(function SarCardStage({
       sar?.dispose();
       sar = null;
       layers = null;
-      disposeOffscreenActorRenderer(renderer);
+      renderer?.dispose({ releaseContext: true });
       renderer = null;
       if (disposed || initController.signal.aborted) return;
       console.error(e);
@@ -500,7 +524,7 @@ export const SarCardStage = memo(function SarCardStage({
       sar?.dispose();
       sar = null;
       layers = null;
-      disposeOffscreenActorRenderer(renderer);
+      renderer?.dispose({ releaseContext: true });
       renderer = null;
       canvas.width = 0;
       canvas.height = 0;
@@ -518,25 +542,30 @@ export const SarCardStage = memo(function SarCardStage({
   const fd = face.data;
   const faceFitRef = useRef(fd.fit);
   faceFitRef.current = fd.fit;
-  const faceTitleRef = useRef(fd.title);
-  faceTitleRef.current = fd.title;
+  // Only allow capture after the selected images and name plate have reached the shared canvas.
+  const art = useMemo(() => ({
+    background: fd.background, frame: fd.frame, character: fd.character, title: fd.title, rarity: fd.rarity,
+  }), [fd.background, fd.frame, fd.character, fd.title, fd.rarity]);
+  const [loadedArt, setLoadedArt] = useState<typeof art | null>(null);
   useEffect(() => {
+    if (exportLocked) return;
     layersRef.current?.setHead9AxisEnabled(head9AxisEnabled);
     drawnRef.current = null;
-  }, [head9AxisEnabled]);
+  }, [head9AxisEnabled, exportLocked]);
   useEffect(() => {
     if (!ready) return;
     let stale = false;
     const load = (u?: string) => (u ? loadImage(u) : Promise.resolve(null));
-    Promise.all([load(fd.background), load(fd.frame), load(fd.character)])
+    Promise.all([load(art.background), load(art.frame), load(art.character)])
       .then(([background, frameImg, character]) => {
         const layers = layersRef.current, sar = sarRef.current;
         if (stale || !layers || !sar) return;
-        layers.setFace({ title: fd.title, rarity: fd.rarity, background, frame: frameImg, character, fit: faceFitRef.current });
+        layers.setFace({ title: art.title, rarity: art.rarity, background, frame: frameImg, character, fit: faceFitRef.current });
         sar.upload('u_bg', layers.bg);
         sar.upload('u_fg', layers.fg);
         sar.upload('u_spec', layers.spec);
         drawnRef.current = null;
+        setLoadedArt(art);
       })
       .catch((e: unknown) => {
         if (stale) return;
@@ -547,7 +576,7 @@ export const SarCardStage = memo(function SarCardStage({
     };
     // fit has its own cheap path below; ws only feeds the error text
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, fd.background, fd.frame, fd.character, fd.title, fd.rarity]);
+  }, [ready, art]);
   useEffect(() => {
     layersRef.current?.setFit(fd.fit);
     drawnRef.current = null;
@@ -577,6 +606,8 @@ export const SarCardStage = memo(function SarCardStage({
   }, []);
 
   const applyItem = useCallback((it: SarItem) => {
+    // Import and initial library reads can resolve after the export was requested.
+    if (busyRef.current) return;
     if (openItemIdRef.current) {
       appliedOpenItemIdRef.current = openItemIdRef.current;
     }
@@ -595,6 +626,7 @@ export const SarCardStage = memo(function SarCardStage({
   }, [openItemId]);
 
   useEffect(() => {
+    if (exportLocked) return;
     if (!shouldApplyInitialSarItem({ ready, openItemId, appliedItemId: appliedOpenItemIdRef.current })) return;
     const targetId = openItemId!;
     const remote = remoteItems.find((i) => i.id === targetId);
@@ -608,7 +640,7 @@ export const SarCardStage = memo(function SarCardStage({
     let stale = false;
     getItem(targetId)
       .then((it) => {
-        if (stale || userChangedRef.current) return;
+        if (stale || userChangedRef.current || busyRef.current) return;
         attemptedLocalIdRef.current = targetId;
         if (!it) return;
         appliedOpenItemIdRef.current = targetId;
@@ -622,7 +654,7 @@ export const SarCardStage = memo(function SarCardStage({
       stale = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, openItemId, applyItem, remoteItems]);
+  }, [ready, openItemId, applyItem, remoteItems, exportLocked]);
 
   useEffect(() => syncTime(), [cfg.speed, syncTime]);
 
@@ -822,20 +854,22 @@ export const SarCardStage = memo(function SarCardStage({
     applySarPointerLeave(p);
   };
 
+  const disabled = exportLocked || !ready || saving || readingArt;
+  const captureDisabled = disabled || art !== loadedArt || displayLost || (!fd.character && !liveContext);
   const exportVideo = async () => {
-    if (exportController.current !== null || busy !== null || !sarRef.current || !canvasRef.current) return;
+    if (exportController.current !== null || captureDisabled || !sarRef.current || !canvasRef.current) return;
     const controller = new AbortController();
     exportController.current = controller;
     busyRef.current = true;
     resetSarPointerState(pointer.current);
     setMsg(null);
-    const c = cfgRef.current;
-    const isAborted = () =>
-      controller.signal.aborted ||
-      !mountedRef.current ||
+    const c = cfg, eff = effectRef.current, title = fd.title || 'LangCore';
+    const rendererUnavailable = () =>
       !sarRef.current ||
       !canvasRef.current ||
-      sarRef.current.isContextLost();
+      sarRef.current.isContextLost() ||
+      (!fd.character && liveContext?.isContextLost() !== false);
+    const isAborted = () => controller.signal.aborted || !mountedRef.current || rendererUnavailable();
     const dims = { width: 1000, height: 1400, bitrate: 10_000_000 };
 
     await runSarVideoExport({
@@ -881,7 +915,7 @@ export const SarCardStage = memo(function SarCardStage({
           cancel: () => output.cancel(),
         };
       },
-      renderFrame: (n) => frame(n, idle(n, c.angle), 0, c),
+      renderFrame: (n) => frame(n, idle(n, c.angle), 0, c, eff),
       createObjectUrl: (buffer, ext) => {
         const url = URL.createObjectURL(new Blob([buffer], { type: `video/${ext}` }));
         videoUrlRef.current = url;
@@ -896,7 +930,7 @@ export const SarCardStage = memo(function SarCardStage({
           if (videoUrlRef.current === url) videoUrlRef.current = null;
           return;
         }
-        const nextVideo = { url, ext, name: `${faceTitleRef.current || 'LangCore'}-SAR.${ext}` };
+        const nextVideo = { url, ext, name: `${title}-SAR.${ext}` };
         videoRef.current = nextVideo;
         setVideo(nextVideo);
       },
@@ -907,6 +941,9 @@ export const SarCardStage = memo(function SarCardStage({
         }
       },
       onFinally: () => {
+        if (mountedRef.current && (controller.signal.reason === 'webglcontextlost' || rendererUnavailable())) {
+          setMsg({ text: copy.exportInterrupted });
+        }
         exportController.current = null;
         busyRef.current = videoRef.current !== null;
         if (mountedRef.current) setBusy(null);
@@ -1035,8 +1072,9 @@ export const SarCardStage = memo(function SarCardStage({
   };
 
   const onImport = async (files: FileList | null) => {
-    if (!files?.length) return;
-    const res = await importFiles(Array.from(files));
+    if (!files?.length || busyRef.current) return;
+    setReadingArt(true);
+    const res = await importFiles(Array.from(files)).finally(() => setReadingArt(false));
     const lines = res.failed.map((f) => ws.importFailed(f.file, f.reason === 'big' ? ws.tooBig : f.reason === 'newer' ? ws.newer : f.reason === 'storage' ? ws.storageFailed : ws.badFile));
     if (res.items.length) lines.unshift(ws.imported(res.items.length));
     setMsg({ text: lines.join('\n'), ok: res.failed.length === 0, at: 'lib' });
@@ -1055,7 +1093,6 @@ export const SarCardStage = memo(function SarCardStage({
     setCfg((v) => ({ ...v, ...patch }));
   };
   const secs = seconds(cfg.speed);
-  const disabled = busy !== null || !ready || saving || readingArt;
 
   const builtins = useMemo<SarItem[]>(
     () => [
@@ -1306,7 +1343,7 @@ export const SarCardStage = memo(function SarCardStage({
         </>
       )}
       <div className="sar-foot">
-        <button type="button" className="sar-primary" onClick={() => void savePanel()} disabled={disabled}>
+        <button type="button" className="sar-primary" onClick={() => void savePanel()} disabled={captureDisabled}>
           <Save />
           {saving || readingArt ? copy.loading : ws.save}
         </button>
@@ -1344,6 +1381,8 @@ export const SarCardStage = memo(function SarCardStage({
         {libOpen && (
           <SarLibraryPanel
             locale={locale}
+            exportLocked={exportLocked}
+            captureDisabled={captureDisabled}
             tab={libTab}
             onTab={(t) => {
               setLibTab(t);
@@ -1409,13 +1448,16 @@ export const SarCardStage = memo(function SarCardStage({
               onPointerLeave={onPointerLeave}
             />
             {!ready && !msg && <p className="sar-loading">{copy.loading}…</p>}
-            {!ready && initFailed && (
+            {initFailed && (
               <button
                 type="button"
                 className="sar-chip"
+                disabled={exportLocked}
                 onClick={() => {
                   setMsg(null);
                   setInitFailed(false);
+                  setReady(false);
+                  setLoadedArt(null);
                   setActorInitRetry((n) => n + 1);
                 }}
               >
@@ -1485,7 +1527,7 @@ export const SarCardStage = memo(function SarCardStage({
                 </button>
               </div>
             ) : (
-              <button ref={exportButton} type="button" className="sar-primary" onClick={() => void exportVideo()} disabled={disabled}>
+              <button ref={exportButton} type="button" className="sar-primary" onClick={() => void exportVideo()} disabled={captureDisabled}>
                 <Video />
                 {ready ? copy.exportVideo : copy.loading}
               </button>

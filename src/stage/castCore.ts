@@ -30,9 +30,9 @@ export interface GuestActor extends StageActorLayout {
   front: boolean;
 }
 
-export interface StageCast {
+export interface StageCast<Guest extends StageActorLayout = GuestActor> {
   main: StageActorLayout;
-  guests: GuestActor[];
+  guests: Guest[];
 }
 
 /** Each guest owns a WebGL2 context; browsers cap live contexts, and phones run out of GPU first. */
@@ -54,10 +54,7 @@ export interface ParsedGuestSpec extends StageActorLayout {
   front: boolean;
 }
 
-export interface ParsedStageCast {
-  main: StageActorLayout;
-  guests: ParsedGuestSpec[];
-}
+export type ParsedStageCast = StageCast<ParsedGuestSpec>;
 
 export interface ResolvedCastResult {
   cast: StageCast;
@@ -91,7 +88,7 @@ export function createSoloCast(): StageCast {
 }
 
 let guestKeySeq = 0;
-export function nextGuestKey(): string {
+function nextGuestKey(): string {
   guestKeySeq += 1;
   return `guest-${Date.now().toString(36)}-${guestKeySeq}`;
 }
@@ -137,18 +134,21 @@ export function addGuest(cast: StageCast, characterId: CharacterId): StageCast {
   return arrangeCast({ main: cast.main, guests: [...cast.guests, guest] });
 }
 
-export function recoverIfUnlinked(cast: StageCast): StageCast {
-  if (!cast.main.linked && cast.guests.every((g) => !g.linked)) {
-    return linkAll(cast);
-  }
-  return cast;
+/** Preserve an intentional group hold. Recover controls if filtering removed the last driver. */
+export function recoverIfUnlinked<Guest extends StageActorLayout>(
+  cast: StageCast<Guest>,
+  sourceGuests?: readonly Pick<StageActorLayout, 'linked'>[]
+): StageCast<Guest> {
+  if (cast.main.linked || cast.guests.some((g) => g.linked)) return cast;
+  if (cast.guests.length && sourceGuests?.every((g) => !g.linked)) return cast;
+  return linkAll(cast);
 }
 
 function filterGuests(cast: StageCast, keep: (guest: GuestActor) => boolean): StageCast {
   const guests = cast.guests.filter(keep);
   if (guests.length === cast.guests.length) return cast;
   if (guests.length === 0) return createSoloCast();
-  return recoverIfUnlinked(arrangeCast({ main: cast.main, guests }));
+  return recoverIfUnlinked(arrangeCast({ main: cast.main, guests }), cast.guests);
 }
 
 export function removeGuest(cast: StageCast, key: string): StageCast {
@@ -272,18 +272,8 @@ export function resolveParsedCast(
   if (guests.length === 0) {
     return { cast: createSoloCast(), unresolvedRemoteCount, hasResolvedRemote: false };
   }
-  const cast = recoverIfUnlinked({ main: { ...parsed.main }, guests });
+  const cast = recoverIfUnlinked({ main: { ...parsed.main }, guests }, parsed.guests);
   return { cast, unresolvedRemoteCount, hasResolvedRemote };
-}
-
-/** Decodes a raw cast string synchronously against `resolvePackId`. Returns null if malformed. */
-export function decodeCastWithResolver(
-  raw: string | null | undefined,
-  resolvePackId: (rawId: string) => CharacterId | undefined
-): StageCast | null {
-  const parsed = parseRawCast(raw);
-  if (!parsed) return null;
-  return resolveParsedCast(parsed, resolvePackId).cast;
 }
 
 /**
@@ -383,12 +373,14 @@ export function hydratePendingCastStep(
  * Preserves stored casts across transient package fetch errors while cleaning truly deleted entries.
  */
 export function shouldFlushCastStorageOnAutoLoadComplete(
-  source: PendingCastSource,
+  pending: PendingCastHydration,
   hadError: boolean,
-  hydratedAny: boolean
+  cast: StageCast
 ): boolean {
-  if (!hadError) return true;
-  return source === 'url' && hydratedAny;
+  if (pending.source === 'storage') return !hadError;
+  // An unavailable guest can turn a shared group into a solo view. Like an explicit
+  // solo link, this must leave the recipient's own group intact.
+  return cast.guests.length > 0 && (!hadError || pending.hydratedAny);
 }
 
 /**
@@ -397,22 +389,20 @@ export function shouldFlushCastStorageOnAutoLoadComplete(
  */
 export function prunePendingCastRepo(
   pending: PendingCastHydration | null,
-  repoSpec: string
+  repoSpec: string,
+  retained?: ReadonlySet<string>
 ): PendingCastHydration | null {
   if (!pending) return null;
   const trimmed = repoSpec.trim();
   if (!trimmed) return pending;
   const nextGuests = pending.parsed.guests.filter(
-    (g) => !isRemoteCharacterFromRepo(g.characterId, trimmed)
+    (g) => retained?.has(g.characterId) || !isRemoteCharacterFromRepo(g.characterId, trimmed)
   );
   if (nextGuests.length === pending.parsed.guests.length) return pending;
   if (!nextGuests.some((g) => isRemoteCharacterId(g.characterId))) return null;
   return {
     ...pending,
-    parsed: {
-      ...pending.parsed,
-      guests: nextGuests,
-    },
+    parsed: recoverIfUnlinked({ main: pending.parsed.main, guests: nextGuests }, pending.parsed.guests),
   };
 }
 
@@ -420,10 +410,10 @@ export function prunePendingCastRepo(
  * Removes every guest actor belonging to an unloaded GitHub package repository,
  * re-spacing remaining actors (or falling back to a solo cast when none remain).
  */
-export function removeGuestsFromRepo(cast: StageCast, repoSpec: string): StageCast {
+export function removeGuestsFromRepo(cast: StageCast, repoSpec: string, retained?: ReadonlySet<string>): StageCast {
   const trimmed = repoSpec.trim();
   if (!trimmed || cast.guests.length === 0) return cast;
-  return filterGuests(cast, (g) => !isRemoteCharacterFromRepo(g.characterId, trimmed));
+  return filterGuests(cast, (g) => retained?.has(g.characterId) || !isRemoteCharacterFromRepo(g.characterId, trimmed));
 }
 
 /**
@@ -471,7 +461,7 @@ export function patchActor(
 }
 
 /** Link every actor: one control frame drives the whole cast. */
-export function linkAll(cast: StageCast): StageCast {
+export function linkAll<Guest extends StageActorLayout>(cast: StageCast<Guest>): StageCast<Guest> {
   return {
     main: { ...cast.main, linked: true },
     guests: cast.guests.map((g) => ({ ...g, linked: true })),
@@ -543,12 +533,13 @@ export function mirrorParams(src: ParamValues, out: ParamValues): ParamValues {
  * In cursor-follow mode every actor should look at the pointer from where it stands. `shift` is
  * the actor's horizontal stage position in clip units; the gains match the cursor mapping in App.
  */
-export function applyLookShift(params: ParamValues, shift: number): void {
+export function applyLookShift(params: ParamValues, shift: number, eyesOnly = false): void {
   if (!Number.isFinite(shift) || shift === 0) return;
   const s = clampCastValue(-shift, -1, 1);
+  params.ParamEyeBallX = clampCastValue(params.ParamEyeBallX + s * 0.88, -1, 1);
+  if (eyesOnly) return;
   params.ParamAngleX = clampCastValue(params.ParamAngleX + s * 24, -30, 30);
   params.ParamAngleZ = clampCastValue(params.ParamAngleZ + s * -7.5, -30, 30);
   params.ParamBodyAngleX = clampCastValue(params.ParamBodyAngleX + s * 9.5, -15, 15);
   params.ParamBodyAngleZ = clampCastValue(params.ParamBodyAngleZ + s * -5.5, -10, 10);
-  params.ParamEyeBallX = clampCastValue(params.ParamEyeBallX + s * 0.88, -1, 1);
 }

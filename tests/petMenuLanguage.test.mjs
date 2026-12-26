@@ -1,15 +1,9 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { runInNewContext } from 'node:vm';
+import { launchPet } from './helpers/petWindow.mjs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
-
-const main = new URL('../electron/pet-main.cjs', import.meta.url);
-const requireFromMain = createRequire(main);
 
 let vite;
 let i18n;
@@ -41,70 +35,12 @@ function translationsFor(locale) {
   return t;
 }
 
-function startPetMain() {
-  const ipcMain = Object.assign(new EventEmitter(), { handle() {} });
-  const contents = Object.assign(new EventEmitter(), {
-    isDestroyed: () => false,
-    setWindowOpenHandler() {},
-    getBackgroundThrottling: () => false,
-    setBackgroundThrottling() {},
-    send() {},
-  });
-  let menu;
-
-  class BrowserWindow extends EventEmitter {
-    webContents = contents;
-    isDestroyed() { return false; }
-    getBounds() { return { x: 0, y: 0, width: 340, height: 460 }; }
-    setShape() {}
-    setAlwaysOnTop() {}
-    setIgnoreMouseEvents() {}
-    loadURL() {}
-    setContentProtection() {}
-    showInactive() {}
-    hide() {}
-  }
-  class Tray extends EventEmitter {
-    setToolTip() {}
-    setContextMenu(next) { menu = next; }
-  }
-
-  const electron = {
-    ipcMain,
-    BrowserWindow,
-    Tray,
-    app: {
-      on() {},
-      getPath: () => '.',
-      requestSingleInstanceLock: () => true,
-      whenReady: () => ({ then() {} }),
-    },
-    Menu: { setApplicationMenu() {}, buildFromTemplate: (items) => items },
-    nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
-    screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1280, height: 720 } }) },
-  };
-  const context = {
-    __dirname: '.',
-    process: { argv: [], platform: 'darwin' },
-    setTimeout,
-    clearTimeout,
-    setInterval: () => 1,
-    clearInterval() {},
-    require(id) {
-      if (id === 'electron') return electron;
-      if (id === 'node:fs') return { existsSync: () => true, readFileSync: () => 'null' };
-      if (id === './petInput.cjs') return { ...requireFromMain(id), createPlatformInput: () => ({}) };
-      return requireFromMain(id);
-    },
-  };
-  runInNewContext(readFileSync(main, 'utf8'), context);
-  context.setupIpc();
-  context.setupTray();
-  context.createPetWindow();
+async function startPetMain(t) {
+  const { api, tray } = await launchPet(t);
   return {
-    labels: () => Array.from(menu).filter((item) => item.label).map((item) => item.label),
-    sync: (payload) => ipcMain.emit('pet:sync-tray', { sender: contents }, payload),
-    setVisible: (visible) => ipcMain.emit('pet:set-visible', { sender: contents }, visible),
+    labels: () => Array.from(tray.menu.items, item => item.label).filter(Boolean),
+    sync: api.syncTrayState,
+    toggle: label => tray.menu.items.find(item => item.label === label).click(),
   };
 }
 
@@ -128,26 +64,26 @@ function expectedLabels(m, visible = true) {
   ];
 }
 
-test('the pet menu shows the labels of every Studio language and follows a language change', () => {
-  const pet = startPetMain();
+test('the pet menu shows the labels of every Studio language and follows a language change', async t => {
+  const pet = await startPetMain(t);
   for (const { id } of i18n.LOCALES) {
     const { petMenu } = translationsFor(id);
     pet.sync({ characters: CHARACTERS, menuLabels: petMenu });
     assert.deepEqual(pet.labels(), expectedLabels(petMenu), id);
-    pet.setVisible(false);
+    pet.toggle(petMenu.hide);
     assert.deepEqual(pet.labels(), expectedLabels(petMenu, false), id);
-    pet.setVisible(true);
+    pet.toggle(petMenu.show);
   }
 });
 
-test('the pet menu is in English until the page sends its labels', () => {
-  const pet = startPetMain();
+test('the pet menu is in English until the page sends its labels', async t => {
+  const pet = await startPetMain(t);
   pet.sync({ characters: CHARACTERS });
   assert.deepEqual(pet.labels(), expectedLabels(translationsFor('en').petMenu));
 });
 
-test('the main process ignores malformed menu labels', () => {
-  const pet = startPetMain();
+test('the main process ignores malformed menu labels', async t => {
+  const pet = await startPetMain(t);
   const { petMenu } = translationsFor('ja');
   pet.sync({ characters: CHARACTERS, menuLabels: petMenu });
 

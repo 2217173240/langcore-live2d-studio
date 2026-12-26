@@ -85,8 +85,12 @@ export async function getItem(id: string): Promise<SarItem | undefined> {
   return run<SarItem | undefined>('readonly', (s) => s.get(id) as IDBRequest<SarItem | undefined>);
 }
 
+function putItem(item: SarItem) {
+  return run('readwrite', (s) => s.put(item));
+}
+
 export async function saveItem(item: SarItem): Promise<void> {
-  await run('readwrite', (s) => s.put(item));
+  await putItem(item);
   events.dispatchEvent(new Event(CHANGE));
 }
 
@@ -140,12 +144,14 @@ export async function importFiles(files: Iterable<File>): Promise<ImportResult> 
       continue;
     }
     try {
-      await saveItem(item);
+      await putItem(item);
       result.items.push(item);
     } catch {
       result.failed.push({ file: file.name, reason: 'storage' });
     }
   }
+  // Each file can fail independently, but listeners reload the whole library on change.
+  if (result.items.length) events.dispatchEvent(new Event(CHANGE));
   return result;
 }
 

@@ -78,5 +78,3 @@ export function buildReviewSchema(partIds = null) {
     },
   };
 }
-
-export const REVIEW_SCHEMA = buildReviewSchema();

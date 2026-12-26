@@ -1,14 +1,15 @@
 import { parseGitHubRepoSpec } from '../accessories/githubAccessoryRepo.ts';
 import { PACKAGE_LIMITS } from '../packages/packageProtocol.ts';
 import { parseRigManifest } from 'banana-live2d-player';
+import { parseStudioRig } from './studioRig.ts';
 import { resolveLocalRigAssets } from '../packages/localCharacterPack.ts';
 import { isRecord } from './packSpecParsers.ts';
 import type { CharacterPack, ParsedRigManifest } from './types.ts';
 
-export type ParseRigOptions = NonNullable<Parameters<typeof parseRigManifest>[2]>;
-export type RemoteRigRebindConfig = NonNullable<ParseRigOptions['rebindSameRepoFloatingUrls']>;
+type ParseRigOptions = NonNullable<Parameters<typeof parseRigManifest>[2]>;
+type RemoteRigRebindConfig = NonNullable<ParseRigOptions['rebindSameRepoFloatingUrls']>;
 
-export interface RigLoadAttemptSource {
+interface RigLoadAttemptSource {
   readonly rigUrl: string;
   readonly parseOptions?: ParseRigOptions;
   readonly fetchCache?: RequestCache;
@@ -35,7 +36,7 @@ function buildRebindConfig(
  * character pack. For remote GitHub packs, primary and fallback each pair `rig.json` with
  * part textures from the same CDN origin so a fallback never mixes manifests and PNGs across CDNs.
  */
-export function buildRigLoadSources(pack: CharacterPack): RigLoadAttemptSource[] {
+function buildRigLoadSources(pack: CharacterPack): RigLoadAttemptSource[] {
   const remote = pack.remoteSource;
   if (!remote) {
     return [{ rigUrl: pack.rigUrl }];
@@ -157,9 +158,9 @@ export async function loadCharacterRigWithFallback<
 
   if (pack.localSource) {
     if (isAborted()) return null;
-    const baseData = parseRigManifest(
+    const baseData = parseStudioRig(
       resolveLocalRigAssets(pack.localSource.rigJson, pack.localSource.assetUrls),
-      pack.id,
+      pack,
       {
         maxParts: PACKAGE_LIMITS.maxRemoteRigParts,
         maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
@@ -206,7 +207,10 @@ export async function loadCharacterRigWithFallback<
         if (signal) init.signal = signal;
         if (source.fetchCache) init.cache = source.fetchCache;
         const res = await fetchImpl(source.rigUrl, init);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) {
+          void res.body?.cancel().catch(() => undefined);
+          throw new Error(`HTTP ${res.status}`);
+        }
         rawJson = (await res.json()) as unknown;
         lastRawJson = { url: source.rigUrl, json: rawJson };
       }
@@ -221,7 +225,10 @@ export async function loadCharacterRigWithFallback<
     let baseData: ParsedRigManifest;
     let editKey: string;
     try {
-      baseData = parseRigManifest(rawJson, pack.id, source.parseOptions);
+      baseData = parseStudioRig(rawJson, pack, source.parseOptions);
+      if (isRecord(rawJson) && typeof rawJson.mirrorAxisX === 'number') {
+        baseData = { ...baseData, mirrorAxisX: rawJson.mirrorAxisX };
+      }
       // Compare the successful rig using the same URL base on both attempts. The renderer
       // still needs the actual CDN's texture URLs and cache hash.
       const comparison = rigForEditKey(rawJson);

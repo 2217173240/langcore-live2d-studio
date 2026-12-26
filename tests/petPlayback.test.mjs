@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AgentDriverEngine } from '../src/engine/agentDriver.ts';
+import { setTimeout as wait } from 'node:timers/promises';
+import { bridge, until } from './agentPlaybackBridge.mjs';
 import { createDefaultParams } from '../src/types/live2d.ts';
 import {
   applyPetManualPatch,
@@ -30,112 +31,107 @@ test('a switch keeps pending edits but resets expression channels from both pack
   assert.equal(pose.ParamArmR, 0);
 });
 
-function playback(t) {
-  let now = 0;
-  t.mock.method(performance, 'now', () => now);
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const deadlines = [];
-  const engine = new AgentDriverEngine({
-    role: 'pet',
-    schedulePlaybackCheck(check, ms) {
-      deadlines.push(ms);
-      const timer = setTimeout(check, ms);
-      return () => clearTimeout(timer);
-    },
+async function playback(t) {
+  const { connect, sockets, post, status } = await bridge(t);
+  const deadlines = new Set();
+  const engine = await connect('pet', (check, ms) => {
+    const timer = setTimeout(() => {
+      deadlines.delete(timer);
+      check();
+    }, ms);
+    deadlines.add(timer);
+    return () => {
+      clearTimeout(timer);
+      deadlines.delete(timer);
+    };
   });
-  t.after(() => engine.dispose());
   const events = [];
-  t.mock.method(engine, 'sendMessage', msg => events.push([msg.requestId, msg.event]));
-  function advance(ms) {
-    now += ms;
-    t.mock.timers.tick(ms);
-  }
-  const play = requestId => engine.handleRawServerMessage(JSON.stringify({
-    type: 'perform', requestId, mode: 'queue', allowAudio: true, payload: { durationSec: 0.5 },
-  }));
-  return { engine, play, advance, events, deadlines };
+  const [socket] = sockets.clients;
+  socket.on('message', bytes => {
+    const msg = JSON.parse(bytes);
+    if (msg.type === 'event') events.push([msg.requestId, msg.event]);
+  });
+  const play = async (requestId, durationSec = 0.3) => {
+    await post('perform', { target: 'pet', requestId, durationSec });
+    await until(() => status().lastEvent?.requestId === requestId);
+  };
+  return { engine, play, events, deadlines, post, status };
 }
 
-test('hidden playback drains in order and waits for audio without rendering', t => {
-  const { engine, play, advance, events, deadlines } = playback(t);
-  play('first');
-  play('second');
-  advance(300);
+test('hidden playback drains the bridge queue in order without rendering', async t => {
+  const { engine, play, events, deadlines, status } = await playback(t);
+  await play('first');
+  await play('second');
+  assert.equal(status().queueLength, 1);
   engine.setFrameLoopSuspended(true);
-  advance(200);
-  engine.active.audioEl = { paused: false, ended: false, pause() {} };
-  advance(500);
-  assert.deepEqual(events.at(-1), ['second', 'started']);
-  engine.active.audioEl.ended = true;
-  advance(100);
-  advance(1000);
-  assert.deepEqual(deadlines, [200, 500, 100]);
+  assert.equal(deadlines.size, 1);
+  await until(() => status().activeRequestId === null && status().queueLength === 0);
+  assert.equal(deadlines.size, 0);
   assert.deepEqual(events, [
     ['first', 'started'], ['second', 'queued'], ['first', 'done'],
     ['second', 'started'], ['second', 'done'],
   ]);
 });
 
-test('interrupt, show and dispose retire pending deadlines', t => {
-  const { engine, play, advance, events } = playback(t);
+test('interrupt, show and dispose retire pending deadlines', async t => {
+  const { engine, play, events, deadlines, post, status } = await playback(t);
   engine.setFrameLoopSuspended(true);
-  play('old');
-  engine.interrupt('stop');
-  advance(300);
-  play('current');
-  advance(200);
+  await play('old', 30);
+  assert.equal(deadlines.size, 1);
+  await post('interrupt', { target: 'pet' });
+  await until(() => events.some(([id, event]) => id === 'old' && event === 'interrupted'));
+  assert.equal(deadlines.size, 0);
+  await play('current');
+  assert.equal(deadlines.size, 1);
   engine.setFrameLoopSuspended(false);
-  advance(500);
+  assert.equal(deadlines.size, 0);
+  await wait(350);
   assert.deepEqual(events.at(-1), ['current', 'started']);
   engine.sample(createDefaultParams(), 0.016);
+  await until(() => status().activeRequestId === null);
   assert.deepEqual(events.at(-1), ['current', 'done']);
   engine.setFrameLoopSuspended(true);
-  play('last');
+  await play('last', 30);
+  assert.equal(deadlines.size, 1);
   engine.dispose();
-  advance(1000);
+  assert.equal(deadlines.size, 0);
+  await until(() => status().connectedClients === 0);
   assert.deepEqual(events.at(-1), ['last', 'started']);
 });
 
-test('the first resumed frame applies persistent pose immediately, then edits ease normally', t => {
-  const { engine, advance } = playback(t);
-  const setAngle = angle => engine.handleRawServerMessage(JSON.stringify({
-    type: 'state', payload: { state: 'working', params: { ParamAngleX: angle } },
-  }));
-  setAngle(25);
+test('the first resumed frame applies persistent pose immediately, then edits ease normally', async t => {
+  const { engine, post, status } = await playback(t);
+  const setAngle = async angle => {
+    const ack = await post('state', { target: 'pet', state: 'working', params: { ParamAngleX: angle } });
+    await until(() => status().lastEvent?.requestId === ack.requestId);
+  };
+  await setAngle(25);
   engine.sample(createDefaultParams(), 0.1);
   engine.setFrameLoopSuspended(true);
-  advance(1400);
   engine.setFrameLoopSuspended(false);
   const pose = { ...createDefaultParams(), ParamAngleX: -22 };
   engine.sample(pose, 0.001);
   assert.equal(pose.ParamAngleX, 25);
-  setAngle(10);
+  await setAngle(10);
   engine.sample(pose, 0.016);
   assert.ok(pose.ParamAngleX > 10 && pose.ParamAngleX < 25);
 });
 
-test('resumed speech follows current viseme and audio level, dropping the old mouth shape', async t => {
-  const { engine, advance } = playback(t);
-  await engine.startClip({
-    requestId: 'voice', allowAudio: true,
-    payload: { durationSec: 8, speech: { text: 'a', rate: 0.5 } },
+test('resuming after the transcript ends immediately drops the old mouth shape', async t => {
+  const { engine, post, status } = await playback(t);
+  await post('perform', {
+    requestId: 'voice', target: 'pet', durationSec: 8, speech: { text: 'あーー', rate: 0.5 },
   });
+  await until(() => status().activeRequestId === 'voice');
   const pose = createDefaultParams();
-  advance(100);
-  engine.sample(pose, 0.1);
-  assert.ok(pose.ParamMouthOpenY > 0.8);
+  await until(() => {
+    engine.sample(pose, 0.1);
+    return pose.ParamMouthOpenY > 0.8;
+  });
   engine.setFrameLoopSuspended(true);
-  advance(3400);
+  await wait(1000);
   engine.setFrameLoopSuspended(false);
   engine.sample(pose, 0.001);
   assert.equal(pose.ParamMouthOpenY, 0);
-
-  // When audio is playing its own clock determines the current viseme.
-  engine.setFrameLoopSuspended(true);
-  engine.active.audioEl = { currentTime: 0.1, pause() {} };
-  engine.active.analyser = { getByteTimeDomainData: buf => buf.fill(200) };
-  engine.active.analyserBuf = new Uint8Array(16);
-  engine.setFrameLoopSuspended(false);
-  engine.sample(pose, 0.001);
-  assert.equal(pose.ParamMouthOpenY, 1);
+  assert.equal(status().activeRequestId, 'voice');
 });

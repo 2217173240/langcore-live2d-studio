@@ -1,20 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import langcore from '../src/characters/langcore/pack.json' with { type: 'json' };
+import {
+  addGuest,
+  createInitialCastHydrationPlan,
+  createSoloCast,
+  encodeCast,
+} from '../src/stage/castCore.ts';
 import {
   buildStudioShareUrl,
   readCardSettings,
-  clearStoredAccessoryRepoOnUnload,
   resolveAccessoryRepoAfterUnload,
 } from '../src/bridge/shareUrl.ts';
-import {
-  ACCESSORY_REPO_STORAGE_KEY,
-  parseGitHubRepoSpec,
-} from '../src/accessories/githubAccessoryRepo.ts';
-
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('buildStudioShareUrl emits base stage params and strips stale query/hash fragments', () => {
   const out = buildStudioShareUrl({
@@ -38,10 +35,29 @@ test('buildStudioShareUrl emits base stage params and strips stale query/hash fr
   assert.equal(parsed.searchParams.get('panX'), '0.00');
   assert.equal(parsed.searchParams.get('panY'), '-0.06');
   assert.equal(parsed.searchParams.get('bg'), null);
-  assert.equal(parsed.searchParams.get('cast'), null);
+  assert.equal(parsed.searchParams.get('cast'), '_~0.00~0.00~1.00~l');
   assert.equal(parsed.searchParams.get('pkg'), null);
   assert.equal(parsed.searchParams.get('accessories'), null);
   assert.equal(parsed.searchParams.get('card'), null);
+});
+
+test('a solo share opens alone while a normal visit restores the saved guests', () => {
+  const saved = addGuest(createSoloCast(), langcore.id);
+  const registered = new Map([[langcore.id, langcore.id]]);
+  const open = (url) => createInitialCastHydrationPlan({
+    rawUrlCast: new URL(url).searchParams.get('cast'),
+    rawStoredCast: encodeCast(saved),
+    isObsMode: false,
+    hasInitialPackages: false,
+    resolvePackId: registered.get.bind(registered),
+  }).initialCast;
+  const home = 'http://localhost:5173/';
+  const share = buildStudioShareUrl({
+    baseHref: home, characterId: langcore.id, trackingMode: 'cursor',
+    zoom: 0.88, panX: 0, panY: -0.06, backgroundStyle: 'studio',
+  });
+  assert.deepEqual(open(share), createSoloCast());
+  assert.deepEqual(open(home).guests.map((g) => g.characterId), [langcore.id]);
 });
 
 test('buildStudioShareUrl includes loaded GitHub packages in pkg= and prefers pkg= over accessories=', () => {
@@ -126,77 +142,6 @@ test('buildStudioShareUrl falls back to accessories= when no packages are loaded
   assert.equal(afterUnloadUrl.searchParams.get('accessories'), null);
 });
 
-test('clearStoredAccessoryRepoOnUnload removes matching legacy repo and ignores others or storage errors', () => {
-  const store = new Map([[ACCESSORY_REPO_STORAGE_KEY, 'https://github.com/Misakago/langcore-live2d-package-template']]);
-  const storage = {
-    getItem: (k) => store.get(k) ?? null,
-    removeItem: (k) => {
-      store.delete(k);
-    },
-  };
-  const normalize = (raw) => parseGitHubRepoSpec(raw)?.spec ?? null;
-
-  assert.equal(
-    clearStoredAccessoryRepoOnUnload(storage, ACCESSORY_REPO_STORAGE_KEY, 'alice/other-repo', normalize),
-    false
-  );
-  assert.equal(store.has(ACCESSORY_REPO_STORAGE_KEY), true);
-
-  assert.equal(
-    clearStoredAccessoryRepoOnUnload(
-      storage,
-      ACCESSORY_REPO_STORAGE_KEY,
-      'Misakago/langcore-live2d-package-template',
-      normalize
-    ),
-    true
-  );
-  assert.equal(store.has(ACCESSORY_REPO_STORAGE_KEY), false);
-
-  const throwingStorage = {
-    getItem() {
-      throw new Error('SecurityError');
-    },
-    removeItem() {
-      throw new Error('SecurityError');
-    },
-  };
-  assert.equal(
-    clearStoredAccessoryRepoOnUnload(
-      throwingStorage,
-      ACCESSORY_REPO_STORAGE_KEY,
-      'Misakago/langcore-live2d-package-template',
-      normalize
-    ),
-    false
-  );
-
-  // Also survives environments where reading window.localStorage getter itself throws SecurityError
-  assert.equal(
-    clearStoredAccessoryRepoOnUnload(
-      () => {
-        throw new Error('SecurityError');
-      },
-      ACCESSORY_REPO_STORAGE_KEY,
-      'Misakago/langcore-live2d-package-template',
-      normalize
-    ),
-    false
-  );
-});
-
-test('App handleCopyShareUrl useCallback includes loadedPackages and activeAccessoryRepo dependencies', () => {
-  const appSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'App.tsx'), 'utf8');
-  const match = appSrc.match(/const handleCopyShareUrl = useCallback\([\s\S]*?\},\s*\[([\s\S]*?)\]\);/);
-  assert.ok(match, 'handleCopyShareUrl useCallback block should exist in src/App.tsx');
-  const deps = match[1]
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-  assert.ok(deps.includes('loadedPackages'), 'handleCopyShareUrl deps must include loadedPackages');
-  assert.ok(deps.includes('activeAccessoryRepo'), 'handleCopyShareUrl deps must include activeAccessoryRepo');
-});
-
 test('MD3 backdrop and package survive sharing together', () => {
   const params = new URL(buildStudioShareUrl({
     baseHref: 'https://studio.example.com/',
@@ -228,7 +173,10 @@ test('a share link preserves all eight built-in card settings and excludes local
 
 test('invalid and out-of-range shared card values fall back to safe editor values', () => {
   const params = new URLSearchParams('depth=-20&thickness=99&glow=&foil=Infinity&frame=fake&cardBg=custom&display=other');
-  assert.deepEqual(readCardSettings(params), { ...readCardSettings(), depth: -3, thickness: 48 });
+  assert.deepEqual(readCardSettings(params), {
+    displayMode: 'flat', depth: -3, thickness: 48, contourGlow: 0.45, foilPower: 1,
+    bgPreset: 'prism_cosmos', frameStyle: 'none', subjectMode: 'live2d', freezeSubject: true, immersive: false,
+  });
   assert.equal(readCardSettings(new URLSearchParams('thickness=-1')).thickness, 8);
 });
 

@@ -1,182 +1,93 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { matchesGlob } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
+import { classifyChanges } from '../scripts/ci-scope.mjs';
 import { buildTasks } from '../scripts/ci-run-checks.mjs';
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const HAS_WORKFLOWS = fs.existsSync(path.join(REPO_ROOT, '.github', 'workflows', 'pr-check.yml'));
+const full = { docsOnly: false, needsPython: true };
+const classify = (...paths) => classifyChanges(paths.map(filename => ({ filename })), paths.length);
 
-function readPrCheckWorkflow(eol) {
-  const yml = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'pr-check.yml'), 'utf8');
-  return yml.replace(/\r?\n/g, eol);
-}
-
-function extractPrCheckClassifiers(source) {
-  // Git for Windows may check the workflow out with CRLF; YAML block scalars always use LF.
-  const yml = source.replace(/\r\n/g, '\n');
-  const matches = [...yml.matchAll(/script:\s*\|\n([\s\S]*?)\n\s*-\s+uses:/g)];
-  assert.equal(matches.length, 2, 'Expected both packs and tests jobs in pr-check.yml to run the classifier');
-  return matches.map((match) => {
-    const lines = match[1].split('\n');
-    const minIndent = Math.min(...lines.filter((l) => l.trim()).map((l) => l.match(/^\s*/)[0].length));
-    return lines.map((l) => l.slice(minIndent)).join('\n');
-  });
-}
-
-function extractPrCheckClassifier(source) {
-  const [packsScript, testsScript] = extractPrCheckClassifiers(source);
-  // Ensure classifier classification rules never drift between the two parallel jobs.
-  const normalize = (s) =>
-    s
-      .replace(/core\.info\(`Docs\/meta-only PR [^`]+`\);/g, 'core.info(`Docs`);')
-      .replace(/core\.info\(`Running [^`]+`\);/g, 'core.info(`Running`);');
-  assert.equal(normalize(packsScript), normalize(testsScript), 'packs and tests classifier scripts must stay in sync');
-  return testsScript;
-}
-
-// Run every case against LF and CRLF copies of the workflow, whatever the local checkout uses.
-async function runClassifier(options) {
-  const lf = await runClassifierScript(extractPrCheckClassifier(readPrCheckWorkflow('\n')), options);
-  const crlf = await runClassifierScript(extractPrCheckClassifier(readPrCheckWorkflow('\r\n')), options);
-  assert.deepEqual(crlf, lf, 'LF and CRLF checkouts must classify identically');
-  return crlf;
-}
-
-async function runClassifierScript(script, { files, changedFiles, throwErr, hasPr = true }) {
-  const outputs = {};
-  const logs = [];
-  const core = {
-    setOutput: (k, v) => {
-      outputs[k] = v;
-    },
-    info: (m) => logs.push(m),
-    warning: (m) => logs.push(`WARN: ${m}`),
-  };
-  const context = {
-    repo: { owner: 'Misakago', repo: 'langcore-live2d-studio' },
-    payload: hasPr ? { pull_request: { number: 1, changed_files: changedFiles ?? files?.length ?? 0 } } : {},
-  };
-  const github = {
-    rest: { pulls: { listFiles: () => {} } },
-    paginate: async () => {
-      if (throwErr) throw new Error(throwErr);
-      return files;
-    },
-  };
-  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-  await new AsyncFunction('core', 'context', 'github', script)(core, context, github);
-  return { outputs, logs };
-}
-
-test('pr-check classifier skips only pure docs/meta files and keeps runtime/tested docs active', { skip: !HAS_WORKFLOWS && 'workflow files omitted in single-pack archive' }, async () => {
-  const pureDocs = await runClassifier({
-    files: [
-      { filename: '.agents/skills/nb3-live2d-studio/SKILL.md' },
-      { filename: 'AGENTS.md' },
-      { filename: 'CLAUDE.md' },
-      { filename: '.github/CONTRIBUTING.md' },
-      { filename: '.github/ISSUE_TEMPLATE/01-bug-report.yml' },
-      { filename: 'docs/DEPLOYMENT.md' },
-      { filename: 'docs/FAQ_REMAKE.en.md' },
-      { filename: 'docs/README.en.md' },
-      { filename: 'scripts/nb3-batch-split/README.md' },
-      { filename: 'scripts/nb3-batch-split/README.en.md' },
-    ],
-  });
-  assert.deepEqual(pureDocs.outputs, { docs_only: 'true', needs_python: 'false' });
-
-  for (const requiredFile of [
-    'docs/SOURCE_ZIP.txt',
-    'docs/ASSETS_LICENSE.md',
-    'docs/qq-group.png',
-    'docs/nano-banana.svg',
-    'docs/workshop/sample.jpg',
-    'README.md',
-    'README.en.md',
-    'docs/README.ja.md',
-    'docs/README.ko.md',
-    'src/App.tsx',
+test('docs skip only when no delivered file or consumer relies on the change', () => {
+  assert.deepEqual(classify('AGENTS.md', 'docs/FAQ_REMAKE.en.md', '.github/CONTRIBUTING.md'),
+    { docsOnly: true, needsPython: false });
+  for (const path of [
+    'docs/DEPLOYMENT.md', 'docs/SOURCE_ZIP.txt', 'docs/ASSETS_LICENSE.md', 'docs/README.ja.md',
+    'docs/README.ko.md', 'docs/workshop/a.jpg', 'README.md', 'src/App.tsx', 'tests/browser/stage.test.mjs',
   ]) {
-    const res = await runClassifier({ files: [{ filename: requiredFile }] });
-    assert.equal(res.outputs.docs_only, 'false', `${requiredFile} must not be classified as docs_only`);
-    assert.equal(res.outputs.needs_python, 'false', `${requiredFile} should not require Python`);
+    assert.deepEqual(classify('AGENTS.md', path), { docsOnly: false, needsPython: false }, path);
+  }
+  for (const path of ['scripts/nb3-batch-split/README.md', 'scripts/nb3-batch-split/batch_split.py',
+    'pyproject.toml', 'uv.lock', '.python-version', 'tests/batchSplit.test.mjs', '.github/workflows/pr-check.yml']) {
+    assert.deepEqual(classify(path), full, path);
   }
 });
 
-test('pr-check classifier checks previous_filename, Python triggers, and fails safe on API errors', { skip: !HAS_WORKFLOWS && 'workflow files omitted in single-pack archive' }, async () => {
-  const renamed = await runClassifier({
-    files: [{ filename: 'docs/moved.md', previous_filename: 'src/old.ts' }],
+test('renames keep both paths relevant, and incomplete input never suppresses checks', () => {
+  const moved = { status: 'renamed', filename: 'docs/moved.md' };
+  assert.deepEqual(classifyChanges([{ ...moved, previous_filename: 'src/App.tsx' }], 1),
+    { docsOnly: false, needsPython: false });
+  assert.deepEqual(classifyChanges([{ ...moved, previous_filename: 'scripts/nb3-batch-split/old.py' }], 1), full);
+  assert.deepEqual(classifyChanges([moved], 1), full);
+  assert.deepEqual(classifyChanges([], 0), full);
+  assert.deepEqual(classifyChanges([{ filename: 'AGENTS.md' }], 2), full);
+  assert.deepEqual(classifyChanges(Array(3000).fill({ filename: 'AGENTS.md' }), 3000), full);
+});
+
+const workflows = new URL('../.github/workflows/', import.meta.url);
+const workflow = name => parse(readFileSync(new URL(name + '.yml', workflows), 'utf8'));
+
+test('changes select the full Node suite, a separate browser run and no second unit run in the build',
+  { skip: !existsSync(workflows) && 'No PR workflow in the source archive' }, () => {
+    const { jobs } = workflow('pr-check');
+    const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    const commands = job => job.steps.flatMap(step => step.run?.trim().split('\n') ?? []);
+    const runs = Object.values(jobs).flatMap(commands)
+      .map(cmd => scripts[/^pnpm (?:run )?([\w:-]+)$/.exec(cmd.trim())?.[1]])
+      .filter(cmd => cmd?.includes('--test'));
+    const files = readdirSync(new URL('./', import.meta.url), { recursive: true })
+      .filter(name => name.endsWith('.test.mjs'));
+    assert.ok(files.some(name => name.replaceAll('\\', '/').startsWith('browser/')));
+    for (const file of files) {
+      const path = 'tests/' + file.replaceAll('\\', '/');
+      const matching = runs.filter(cmd => cmd.split(/\s+/).some(glob => matchesGlob(path, glob)));
+      assert.equal(matching.length, 1, path);
+    }
+    const gates = Object.values(jobs).flatMap(commands).filter(cmd => cmd.includes('scripts/ci-run-checks.mjs'));
+    assert.equal(gates.length, 1);
+    assert.ok(gates[0].split(/\s+/).includes('--build-and-gates'));
+    const links = Object.values(jobs).find(job => commands(job).some(cmd => cmd.includes('tests/readmeParity.test.mjs')));
+    assert.ok(links, 'documentation-only changes must check the linked guide targets');
   });
-  assert.deepEqual(renamed.outputs, { docs_only: 'false', needs_python: 'false' });
 
-  for (const pyFile of [
-    'scripts/nb3-batch-split/batch_split.py',
-    'pyproject.toml',
-    'uv.lock',
-    '.python-version',
-    'tests/batchSplit.test.mjs',
-    '.github/workflows/pr-check.yml',
-  ]) {
-    const res = await runClassifier({ files: [{ filename: pyFile }] });
-    assert.deepEqual(res.outputs, { docs_only: 'false', needs_python: 'true' }, pyFile);
-  }
-
-  const pyRenamed = await runClassifier({
-    files: [{ filename: 'docs/note.md', previous_filename: 'scripts/nb3-batch-split/old.py' }],
+test('validation and publication have separate triggers and bundled files can refresh',
+  { skip: !existsSync(workflows) && 'The single-pack archive contains no GitHub workflows' }, () => {
+    const check = workflow('pr-check');
+    const deploy = workflow('deploy');
+    const branchMatches = (patterns, ref) => patterns.some(p => matchesGlob(ref, p));
+    assert.ok(branchMatches(check.on.pull_request.branches, 'main'));
+    assert.ok(branchMatches(check.on.push.branches, 'ci/verify'));
+    assert.ok(!branchMatches(deploy.on.push.branches, 'ci/verify'));
+    assert.ok(branchMatches(deploy.on.push.branches, 'main'));
+    assert.equal(deploy.concurrency['cancel-in-progress'], false);
+    assert.ok(deploy.on.release.types.includes('published'));
+    assert.ok('workflow_dispatch' in deploy.on);
+    for (const path of ['docs/SOURCE_ZIP.txt', 'docs/ASSETS_LICENSE.md', 'docs/workshop/a.jpg',
+      'scripts/nb3-batch-split/README.en.md', 'tests/sourceArchive.test.mjs', 'scripts/qa/check-physics.mjs',
+      'scripts/rigkit/index.mjs', 'scripts/texture-viewer/index.html']) {
+      assert.ok(!branchMatches(deploy.on.push['paths-ignore'], path), path);
+    }
   });
-  assert.deepEqual(pyRenamed.outputs, { docs_only: 'false', needs_python: 'true' });
 
-  const failedApi = await runClassifier({ throwErr: 'rate limited' });
-  assert.deepEqual(failedApi.outputs, { docs_only: 'false', needs_python: 'true' });
-
-  const truncated = await runClassifier({ files: [{ filename: 'docs/DEPLOYMENT.md' }], changedFiles: 2 });
-  assert.deepEqual(truncated.outputs, { docs_only: 'false', needs_python: 'true' });
-
-  const noPr = await runClassifier({ files: [], hasPr: false });
-  assert.deepEqual(noPr.outputs, { docs_only: 'false', needs_python: 'true' });
-});
-
-test('workflows preserve required concurrency, job name, and deploy runtime assets', { skip: !HAS_WORKFLOWS && 'workflow files omitted in single-pack archive' }, () => {
-  const prCheck = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'pr-check.yml'), 'utf8');
-  assert.match(prCheck, /name:\s*Character pack integrity/);
-  assert.match(prCheck, /name:\s*Unit tests/);
-  assert.ok(!/^\s+needs:/m.test(prCheck), 'pr-check.yml parallel jobs must have zero needs:');
-  assert.match(prCheck, /pull-requests:\s*read/);
-  assert.match(prCheck, /ELECTRON_SKIP_BINARY_DOWNLOAD:\s*'1'/);
-  assert.match(prCheck, /cancel-in-progress:\s*\$\{\{\s*github\.ref\s*!=\s*'refs\/heads\/main'\s*\}\}/);
-  assert.match(prCheck, /ci-run-checks\.mjs --build-and-gates/);
-  assert.match(prCheck, /pnpm run test:pet/);
-
-  const prIssue = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'pr-requires-issue.yml'), 'utf8');
-  assert.match(prIssue, /cancel-in-progress:\s*\$\{\{\s*github\.ref\s*!=\s*'refs\/heads\/main'\s*\}\}/);
-
-  const deploy = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'deploy.yml'), 'utf8');
-  assert.match(deploy, /cancel-in-progress:\s*false/);
-  assert.match(deploy, /ELECTRON_SKIP_BINARY_DOWNLOAD:\s*'1'/);
-  assert.match(deploy, /release:\s*\n\s*types:\s*\[published\]/);
-  assert.match(deploy, /workflow_dispatch:/);
-  for (const bundled of ['docs/SOURCE_ZIP.txt', 'docs/ASSETS_LICENSE.md', 'docs/workshop', 'docs/qq-group.png', 'docs/nano-banana.svg', "'tests/**'", "'scripts/qa/**'", "'scripts/rigkit/**'", "'scripts/texture-viewer/**'"]) {
-    assert.ok(!deploy.includes(bundled), `deploy.yml paths-ignore must not exclude ${bundled}`);
+test('the PR build and tests can run independently, while deploy only builds validated sources', () => {
+  const tasks = options => new Set(buildTasks(options).map(task => task.name));
+  const gates = tasks({ buildAndGates: true });
+  assert.deepEqual(tasks({}), new Set([...gates, 'tests']));
+  assert.ok(!gates.has('tests'));
+  for (const name of ['check-physics', 'check-perf-budget', 'check:packs', 'tsc', 'vite-build']) {
+    assert.ok(gates.has(name), name);
   }
-});
-
-test('ci-run-checks builds full PR, build-and-gates, and slim deploy task sets', () => {
-  const prTasks = buildTasks({ deploy: false, testsDir: path.join(REPO_ROOT, 'tests') });
-  assert.deepEqual(
-    prTasks.map((t) => t.name),
-    ['check:packs', 'tsc', 'vite-build', 'check-perf-budget', 'check-physics', 'tests'],
-  );
-  const gateTasks = buildTasks({ buildAndGates: true });
-  assert.deepEqual(
-    gateTasks.map((t) => t.name),
-    ['check:packs', 'tsc', 'vite-build', 'check-perf-budget', 'check-physics'],
-  );
-  const deployTasks = buildTasks({ deploy: true });
-  assert.deepEqual(
-    deployTasks.map((t) => t.name),
-    ['check:packs', 'tsc', 'vite-build'],
-  );
-  assert.throws(() => buildTasks({ deploy: true, buildAndGates: true }), /Cannot combine/);
+  assert.deepEqual(tasks({ deploy: true }), new Set(['check:packs', 'tsc', 'vite-build']));
+  assert.throws(() => buildTasks({ deploy: true, buildAndGates: true }));
 });

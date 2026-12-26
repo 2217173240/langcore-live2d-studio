@@ -4,9 +4,6 @@ import './index.css';
 import { I18nProvider } from './i18n/translations';
 import { installFastTooltips } from './utils/fastTooltip';
 
-const App = lazy(() => import('./App'));
-const PetApp = lazy(() => import('./PetApp'));
-
 const appFallback = (
   <div
     className="fixed inset-0"
@@ -18,6 +15,17 @@ const appFallback = (
 const isPetMode =
   typeof window !== 'undefined' &&
   new URLSearchParams(window.location.search).get('mode') === 'pet';
+
+// React.lazy caches a rejected import for the lifetime of this document.
+class StageLoadError extends Error {}
+
+const Stage = lazy(async () => {
+  try {
+    return isPetMode ? await import('./PetApp') : await import('./App');
+  } catch (cause) {
+    throw new StageLoadError(cause instanceof Error ? cause.message : String(cause), { cause });
+  }
+});
 
 interface BoundaryCopy {
   title: string;
@@ -72,6 +80,21 @@ interface ErrorBoundaryState {
   error: Error | null;
 }
 
+// A failed Pet import leaves no stage to handle the desktop's click-through window.
+function attachPetRecoveryInput(panel: HTMLDivElement | null) {
+  const api = window.petAPI;
+  if (!api || !panel) return;
+  api.setMousePassthrough(true);
+  const unsubscribe = api.onCursorTick(({ local, ctrlPressed }) => {
+    const overPanel = local.insideBounds && panel.contains(document.elementFromPoint(local.x, local.y));
+    api.setMousePassthrough(!overPanel, overPanel && ctrlPressed);
+  });
+  return () => {
+    unsubscribe();
+    api.setMousePassthrough(true);
+  };
+}
+
 class RootErrorBoundary extends Component<{ children: ReactNode; petMode: boolean }, ErrorBoundaryState> {
   state: ErrorBoundaryState = { error: null };
 
@@ -95,10 +118,12 @@ class RootErrorBoundary extends Component<{ children: ReactNode; petMode: boolea
     const { error } = this.state;
     if (!error) return this.props.children;
     const copy = getBoundaryCopy();
+    const canRetry = !(error instanceof StageLoadError);
     if (this.props.petMode) {
       return (
         <div className="fixed inset-0 flex items-center justify-center p-3 pointer-events-none">
           <div
+            ref={attachPetRecoveryInput}
             role="alert"
             className="pointer-events-auto max-w-[260px] px-3 py-2.5 rounded-xl text-[12px] text-center shadow-lg"
             style={{
@@ -108,15 +133,17 @@ class RootErrorBoundary extends Component<{ children: ReactNode; petMode: boolea
             }}
           >
             <p className="font-semibold">{copy.title}</p>
-            <p className="mt-1 opacity-80 [overflow-wrap:anywhere]">{error.message || copy.body}</p>
+            <p className="mt-1 opacity-80 [overflow-wrap:anywhere]">{error.message || (canRetry && copy.body)}</p>
             <div className="mt-2 flex items-center justify-center gap-2">
-              <button
-                type="button"
-                className="px-2.5 py-1 rounded-full border border-white/25 cursor-pointer"
-                onClick={this.handleRetry}
-              >
-                {copy.retry}
-              </button>
+              {canRetry && (
+                <button
+                  type="button"
+                  className="px-2.5 py-1 rounded-full border border-white/25 cursor-pointer"
+                  onClick={this.handleRetry}
+                >
+                  {copy.retry}
+                </button>
+              )}
               <button
                 type="button"
                 className="px-2.5 py-1 rounded-full bg-white text-slate-900 font-medium cursor-pointer"
@@ -146,21 +173,23 @@ class RootErrorBoundary extends Component<{ children: ReactNode; petMode: boolea
           }}
         >
           <h1 className="text-base font-semibold">{copy.title}</h1>
-          <p className="mt-2 text-sm opacity-85">{copy.body}</p>
+          {canRetry && <p className="mt-2 text-sm opacity-85">{copy.body}</p>}
           {error.message && (
             <p className="mt-2 text-xs opacity-65 [overflow-wrap:anywhere]">{error.message}</p>
           )}
           <div className="mt-4 flex items-center justify-center gap-3">
-            <button
-              type="button"
-              className="min-h-10 px-4 rounded-full text-sm font-medium cursor-pointer"
-              style={{
-                border: '1px solid var(--md-sys-color-outline-variant, rgba(255,255,255,0.2))',
-              }}
-              onClick={this.handleRetry}
-            >
-              {copy.retry}
-            </button>
+            {canRetry && (
+              <button
+                type="button"
+                className="min-h-10 px-4 rounded-full text-sm font-medium cursor-pointer"
+                style={{
+                  border: '1px solid var(--md-sys-color-outline-variant, rgba(255,255,255,0.2))',
+                }}
+                onClick={this.handleRetry}
+              >
+                {copy.retry}
+              </button>
+            )}
             <button
               type="button"
               className="min-h-10 px-4 rounded-full text-sm font-medium cursor-pointer"
@@ -191,15 +220,9 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <RootErrorBoundary petMode={isPetMode}>
       <I18nProvider>
-        {isPetMode ? (
-          <Suspense fallback={null}>
-            <PetApp />
-          </Suspense>
-        ) : (
-          <Suspense fallback={appFallback}>
-            <App />
-          </Suspense>
-        )}
+        <Suspense fallback={isPetMode ? null : appFallback}>
+          <Stage />
+        </Suspense>
       </I18nProvider>
     </RootErrorBoundary>
   </StrictMode>

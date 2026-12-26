@@ -31,6 +31,7 @@ export interface ExtensionHubCopy {
   shareHint: (specs: string) => string;
   installedEmpty: string;
   removeRepo: string;
+  removeRepoHint: string;
   consentTitle: string;
   consentWarning: string;
   consentPermissions: string;
@@ -138,6 +139,7 @@ const ZH_CN: ExtensionHubCopy = {
   shareHint: (specs) => `分享链接将自动附带 ?pkg=${specs}`,
   installedEmpty: '尚未加载第三方 GitHub 仓库。输入 owner/repo 或点击上方「加载官方全能模板」即可体验。',
   removeRepo: '卸载仓库',
+  removeRepoHint: '手动卸载会删除该仓库的插件设置。达到数量上限时自动移出的仓库会保留设置。',
   consentTitle: '授权运行第三方沙箱插件',
   consentWarning:
     '该插件包含第三方脚本代码，将在无同源权限、禁止外联网络的严格沙箱 iframe 中运行。请确认你信任此仓库作者后再继续。',
@@ -258,6 +260,7 @@ const ZH_TW: ExtensionHubCopy = {
   shareHint: (specs) => `分享連結會自動加上 ?pkg=${specs}`,
   installedEmpty: '尚未載入任何第三方 GitHub 倉庫。請輸入 owner/repo，或點選上方的「載入官方全能範本」。',
   removeRepo: '卸載倉庫',
+  removeRepoHint: '手動卸載會刪除該倉庫的外掛設定。達到數量上限時自動移除的倉庫會保留設定。',
   consentTitle: '授權執行第三方沙箱外掛',
   consentWarning:
     '此外掛會在隔離的沙箱 iframe 中執行第三方程式碼。外掛沒有同源存取權，內容安全政策（CSP）也會封鎖對外網路連線。請確認您信任此倉庫的作者，再授權執行。',
@@ -378,6 +381,7 @@ const EN: ExtensionHubCopy = {
   shareHint: (specs) => `Share links automatically include ?pkg=${specs}`,
   installedEmpty: 'No third-party GitHub repositories loaded yet. Enter owner/repo or click "Load official 3-in-1 template".',
   removeRepo: 'Unload Repo',
+  removeRepoHint: 'Unloading a repo deletes its plugin settings. Repos removed automatically at the limit keep their settings.',
   consentTitle: 'Approve Third-Party Sandboxed Plugin',
   consentWarning:
     'This plugin runs third-party code inside an isolated sandboxed iframe (no same-origin access, outbound network blocked by CSP). Only approve repositories you trust.',
@@ -498,6 +502,7 @@ const JA: ExtensionHubCopy = {
   shareHint: (specs) => `共有リンクには ?pkg=${specs} が自動で追加されます。`,
   installedEmpty: 'サードパーティの GitHub リポジトリはまだ読み込まれていません。owner/repo を入力するか、上の「公式テンプレートを読み込む」を選択してください。',
   removeRepo: 'リポジトリの読み込みを解除',
+  removeRepoHint: '手動で解除すると、そのリポジトリのプラグイン設定が削除されます。上限に達して自動的に解除された場合は設定が残ります。',
   consentTitle: 'サードパーティプラグインの実行承認',
   consentWarning:
     'このプラグインは、隔離されたサンドボックス iframe 内で第三者のコードを実行します。同一オリジンとしてのアクセスは許可されず、外部への通信はコンテンツセキュリティポリシー（CSP）で遮断されます。リポジトリの作者を信頼できる場合にのみ承認してください。',
@@ -618,6 +623,7 @@ const KO: ExtensionHubCopy = {
   shareHint: (specs) => `공유 링크에 ?pkg=${specs} 값이 자동으로 추가됩니다.`,
   installedEmpty: '아직 불러온 서드파티 GitHub 저장소가 없습니다. owner/repo를 입력하거나 위의 ‘공식 3-in-1 템플릿 불러오기’를 선택하세요.',
   removeRepo: '저장소 연결 해제',
+  removeRepoHint: '저장소를 직접 제거하면 해당 플러그인 설정도 삭제됩니다. 개수 제한으로 자동 제거된 경우에는 설정이 유지됩니다.',
   consentTitle: '서드파티 샌드박스 플러그인 실행 승인',
   consentWarning:
     '이 플러그인은 격리된 샌드박스 iframe에서 서드파티 코드를 실행합니다. 동일 출처로 접근할 권한이 없으며 콘텐츠 보안 정책(CSP)이 외부 네트워크 연결을 차단합니다. 저장소 작성자를 신뢰할 수 있는 경우에만 승인하세요.',

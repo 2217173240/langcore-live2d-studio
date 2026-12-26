@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PNG } from 'pngjs';
-import { parseRigManifest, resolveRole } from 'banana-live2d-player';
+import { isMouthRole, parseRigManifest, resolveRole, Role } from 'banana-live2d-player';
 import {
   MAX_PART_DIM_HARD,
   PACK_VRAM_HARD_BYTES,
@@ -13,7 +13,7 @@ import { auditAnatomyContract, measureRigGeometry } from './anatomy.mjs';
 
 const MiB = 1024 * 1024;
 
-export const KNOWN_ROOT_KEYS = new Set([
+const KNOWN_ROOT_KEYS = new Set([
   'schema',
   'format',
   'modelName',
@@ -43,7 +43,7 @@ export const KNOWN_ROOT_KEYS = new Set([
   'armSwing',
 ]);
 
-export const KNOWN_PART_KEYS = new Set([
+const KNOWN_PART_KEYS = new Set([
   'id',
   'name',
   'nameZh',
@@ -83,7 +83,7 @@ const VALID_HAIR_MODE_ROLES = new Set(['hair_bangs', 'hair_side']);
 const VALID_HAIR_MODES = new Set(['hang', 'tuft']);
 const PROP_HAND_TOKEN_RE = /(?:^|[_-])hand\d*(?:[_-]|$)/;
 
-export const DEFAULT_AUDIT_OPTIONS = {
+const DEFAULT_AUDIT_OPTIONS = {
   gridWidth: 256,
   overlapWarn: 0.45,
   rgbDiffMax: 28,
@@ -160,6 +160,28 @@ function isFaceOverlayId(id) {
 
 function isAlternateStatePartId(id) {
   return /(?:_closed|_pout|_happy|_smile|_sad|_angry|_starry|_shock|_lip_open)(?:_|$)/i.test(id);
+}
+
+// A hidden layer can be revealed by an expression, and a transparent one by an opacity blend.
+// Only flag a closed/open set whose authored open layers have both controls switched off.
+function disabledOpenMouthLayers(parts) {
+  let hasClosed = false;
+  let hasCavity = false;
+  const disabled = [];
+  for (const part of parts) {
+    const { role } = resolveRole(part);
+    if (!isMouthRole(role) || part.maskOnly) continue;
+    if (role === Role.MOUTH_CLOSED) {
+      hasClosed ||= part.visible !== false && (part.opacity ?? 1) > 0;
+      continue;
+    }
+    // Generic artwork has no fixed vowel meaning. Tongue-out opacity has its own player defaults.
+    if (role === Role.MOUTH_GENERIC || role === Role.MOUTH_TONGUE_OUT) return [];
+    if (part.visible !== false || part.opacity !== 0) return [];
+    hasCavity ||= role === Role.MOUTH_CAVITY;
+    disabled.push(part.id);
+  }
+  return hasClosed && hasCavity ? disabled : [];
 }
 
 function isBodyBaseId(id) {
@@ -415,6 +437,7 @@ export function auditRigDirectory(rigDir, opts = {}) {
   let rig;
   try {
     rig = JSON.parse(fs.readFileSync(rigJsonPath, 'utf-8'));
+    if (!rig || typeof rig !== 'object' || Array.isArray(rig)) throw new TypeError('Expected a rig object');
   } catch (err) {
     errors.push({
       code: 'INVALID_RIG_JSON',
@@ -833,13 +856,24 @@ export function auditRigDirectory(rigDir, opts = {}) {
   }
 
   // The Studio loads every rig through parseRigManifest, so a manifest it rejects cannot pass the audit.
+  let manifest;
   try {
-    parseRigManifest(structuredClone(rig), path.basename(rigDirAbs));
+    manifest = parseRigManifest(structuredClone(rig), path.basename(rigDirAbs));
   } catch (err) {
     errors.push({
       code: 'RUNTIME_PARSE_FAILED',
       message: `banana-live2d-player cannot load rig.json: ${err.message}`,
     });
+  }
+
+  if (manifest) {
+    const disabled = disabledOpenMouthLayers(rig.parts);
+    if (disabled.length && !manifest.blends.some(b => b.parts.some(p => disabled.includes(p.part)))) {
+      notes.push(
+        `All open-mouth layers in rig.json are hidden at zero opacity by default (${disabled.join(', ')}). ` +
+        'Preview A/I/U/E/O in Studio to confirm this is intentional.'
+      );
+    }
   }
 
   // Pack VRAM budget check
@@ -946,10 +980,12 @@ function runCli() {
     ...(parsed.anatomyPath !== undefined ? { anatomyPath: parsed.anatomyPath } : {}),
   };
   const result = auditRigDirectory(parsed.rigDir, opts);
+  // Large reports can still be queued on a pipe when the audit finishes.
+  process.exitCode = result.ok ? 0 : 1;
 
   if (parsed.jsonMode) {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-    process.exit(result.ok ? 0 : 1);
+    return;
   }
 
   const { metrics } = result;
@@ -971,7 +1007,7 @@ function runCli() {
   }
   if (!result.ok) {
     console.error(`Layer audit FAILED (${result.errors.length} error(s), ${result.warnings.length} warning(s)).`);
-    process.exit(1);
+    return;
   }
   console.log(`PASS: Layer audit passed (0 errors, ${result.warnings.length} warning(s), ${result.notes.length} note(s)).`);
 }

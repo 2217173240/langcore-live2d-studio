@@ -360,11 +360,6 @@ export class BeatGrooveProcessor {
     return this.autocorrRuns;
   }
 
-  public resetAnalysisCounters(): void {
-    this.analysisFrames = 0;
-    this.autocorrRuns = 0;
-  }
-
   private clearAnalysisHistory(): void {
     this.prevSpectrum = null;
     this.holdSpectrum = null;
@@ -947,11 +942,6 @@ export class MusicBeatGrooveController {
       attached: Boolean(this.graph && this.graph.ctx.state !== 'closed'),
       ctxState: this.graph?.ctx.state ?? 'unattached',
     };
-  }
-
-  public resetAnalysisStats(): void {
-    this.spectrumReadCount = 0;
-    this.processor.resetAnalysisCounters();
   }
 
   public dispose(): void {

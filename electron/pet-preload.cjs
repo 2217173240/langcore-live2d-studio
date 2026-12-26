@@ -61,12 +61,6 @@ contextBridge.exposeInMainWorld('petAPI', {
   endResize() {
     ipcRenderer.send('pet:resize-end');
   },
-  resetBounds() {
-    ipcRenderer.send('pet:reset-bounds');
-  },
-  setVisible(visible) {
-    ipcRenderer.send('pet:set-visible', Boolean(visible));
-  },
   setClickThroughLocked(locked) {
     ipcRenderer.send('pet:set-locked', Boolean(locked));
   },
@@ -75,9 +69,6 @@ contextBridge.exposeInMainWorld('petAPI', {
   },
   showContextMenu() {
     ipcRenderer.send('pet:show-context-menu');
-  },
-  closePet() {
-    ipcRenderer.send('pet:close');
   },
   syncTrayState(payload) {
     ipcRenderer.send('pet:sync-tray', payload);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,6 +18,17 @@ import {
 import { auditRigDirectory } from '../scripts/rigkit/audit-layers.mjs';
 import { resolvePartFile } from '../scripts/packPaths.mjs';
 import { writeZip } from '../src/export/zipWriter.ts';
+
+const auditCliPath = fileURLToPath(new URL('../scripts/rigkit/audit-layers.mjs', import.meta.url));
+
+function rejectedAudit(dir, ...options) {
+  const result = spawnSync(process.execPath, [auditCliPath, dir, '--json', ...options], { encoding: 'utf8' });
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stderr, '');
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.ok, false);
+  return report;
+}
 
 function makePng(w, h, paint) {
   const png = new PNG({ width: w, height: h });
@@ -242,7 +253,7 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
       role: 'hair_side',
       side: 'L',
       ledGlow: false,
-      clipBy: 'face_base',
+      clipBy: 'eye_L_sclera',
       clipInvert: true,
       maskOnly: false,
       blend: 'multiply',
@@ -251,7 +262,7 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
       swing,
       strand,
       hairMode: 'tuft',
-      grip: { part: 'face_base', at: [148.126, 86.789], mode: 'rigid', at2: [160.5, 92.25], part2: 'ribbon_L' },
+      grip: { part: 'eye_L_sclera', at: [148.126, 86.789], mode: 'rigid', at2: [160.5, 92.25], part2: 'ribbon_L' },
       angleOpacity,
       // Dead 0.9 fields must NOT be persisted
       physicsScale: 0.75,
@@ -264,7 +275,7 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
 
     // Legacy full-canvas part without declarative extras keeps minimal schema
     const legacySheet = makePng(256, 320, (x, y) =>
-      x >= 40 && x < 80 && y >= 140 && y < 200 ? [200, 120, 90, 255] : [0, 0, 0, 0]
+      x >= 140 && x < 180 && y >= 80 && y < 140 ? [200, 120, 90, 255] : [0, 0, 0, 0]
     );
     writer.registerPart({
       id: 'ribbon_L',
@@ -272,7 +283,7 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
       nameZh: 'Left Ribbon',
       group: 'accessory',
       png: legacySheet,
-      pivotPx: [60, 145],
+      pivotPx: [160, 85],
     });
 
     // Native part with autoCropNative + cleanDust
@@ -291,6 +302,7 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
       pivotPx: [75, 45],
       cleanDust: true,
       autoCropNative: true,
+      role: 'hair_bangs',
       hairMode: 'tuft',
     });
 
@@ -345,7 +357,7 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
     assert.deepEqual(hairMeta.strand, strand);
     assert.equal(hairMeta.hairMode, 'tuft');
     assert.deepEqual(hairMeta.grip, {
-      part: 'face_base',
+      part: 'eye_L_sclera',
       at: [148.13, 86.79],
       mode: 'rigid',
       at2: [160.5, 92.25],
@@ -395,6 +407,32 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
   }
 });
 
+test('aborting a concurrent writer and failing to save a preview leave the playable pack intact', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-writer-preview-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const target = path.join(root, 'pack');
+  const header = { modelName: 'Arm', headPivot: [8, 6], eyeLCenter: [10, 4], eyeRCenter: [6, 4], mouthCenter: [8, 5] };
+  const start = () => createAtomicPackWriter(target, 'pack', 16, 16);
+  const addArm = (writer, color) => writer.registerPart({
+    id: 'arm_L', group: 'body', name: 'Arm', nameZh: 'Arm', pivotPx: [8, 8],
+    png: makePng(16, 16, (x, y) => (x > 3 && x < 12 && y > 3 && y < 12 ? color : [0, 0, 0, 0])),
+  });
+  const first = start();
+  const abandoned = start();
+  addArm(first, [255, 0, 0, 255]);
+  abandoned.abort();
+  first.commit(header);
+  const getColor = () => readPixel(PNG.sync.read(fs.readFileSync(path.join(target, 'parts/arm_L.png'))), 6, 6);
+  const next = start();
+  addArm(next, [0, 0, 255, 255]);
+  assert.throws(() => next.commit(header, path.join(root, 'missing/preview.png')), { code: 'ENOENT' });
+  assert.deepEqual(getColor(), [255, 0, 0, 255]);
+  const preview = path.join(target, 'preview.png');
+  next.commit(header, preview);
+  assert.deepEqual(getColor(), [0, 0, 255, 255]);
+  assert.deepEqual(readPixel(PNG.sync.read(fs.readFileSync(preview)), 8, 8), [0, 0, 255, 255]);
+});
+
 test('createAtomicPackWriter rejects a duplicate part id before overwriting its texture', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-writer-dup-'));
   try {
@@ -410,7 +448,9 @@ test('createAtomicPackWriter rejects a duplicate part id before overwriting its 
     });
     writer.registerPart(arm([255, 0, 0, 255]));
     assert.throws(() => writer.registerPart(arm([0, 0, 255, 255])), /duplicate part id/);
-    const rig = writer.commit({ modelName: 'Dup' });
+    const rig = writer.commit({
+      modelName: 'Dup', headPivot: [8, 6], eyeLCenter: [10, 4], eyeRCenter: [6, 4], mouthCenter: [8, 5],
+    });
     assert.deepEqual(rig.parts.map((p) => p.id), ['arm_L']);
     const saved = PNG.sync.read(fs.readFileSync(path.join(target, 'parts', 'arm_L.png')));
     assert.deepEqual(readPixel(saved, 6, 6), [255, 0, 0, 255]);
@@ -467,7 +507,9 @@ test('createAtomicPackWriter heals sclera pinholes on full-canvas png parts and 
       healPinholes: false,
     });
 
-    const rig = writer.commit({ modelName: 'Sclera Png' });
+    const rig = writer.commit({
+      modelName: 'Sclera Png', headPivot: [32, 42], eyeLCenter: [40, 32], eyeRCenter: [24, 32], mouthCenter: [32, 38],
+    });
     assert.equal(Buffer.compare(healedSheet.data, healedSnapshot), 0, 'caller healedSheet must not be mutated');
     assert.equal(Buffer.compare(unhealedSheet.data, unhealedSnapshot), 0, 'caller unhealedSheet must not be mutated');
 
@@ -713,6 +755,53 @@ test('auditRigDirectory returns 0 errors and 0 warnings on a clean synthetic rig
     assert.equal(result.metrics.pngPartCount, 5);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('mouth audit advises previewing vowels only when all open layers are hidden at zero opacity', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-mouth-advice-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const model = new URL('../public/model/', import.meta.url);
+  const rig = JSON.parse(fs.readFileSync(new URL('rig.json', model)));
+  const shapes = ['mouth_closed', 'mouth_cavity', 'mouth_pout'];
+  const [closed, cavity, pout] = shapes.map(id => {
+    const part = rig.parts.find(p => p.id === id);
+    return { ...part, src: `./parts/${id}.png` };
+  });
+  const textures = Object.fromEntries(shapes.map(id => [`${id}.png`, fs.readFileSync(new URL(`parts/${id}.png`, model))]));
+  const write = (parts, extra) => writeSyntheticRig(dir, { ...rig, ...extra, parts }, textures);
+  const hidden = { visible: false, opacity: 0 };
+  const alternate = { ...cavity, ...hidden, id: 'jaw_inside', role: 'mouth_cavity' };
+  const round = { ...pout, ...hidden };
+  write([closed, alternate, round]);
+  const report = JSON.parse(execFileSync(process.execPath, [auditCliPath, dir, '--json'], { encoding: 'utf8' }));
+  assert.equal(report.ok, true);
+  assert.equal(report.notes.length, 1);
+  assert.match(report.notes[0], /jaw_inside/);
+  assert.match(report.notes[0], /mouth_pout/);
+  assert.match(report.notes[0], /A\/I\/U\/E\/O/);
+
+  const talk = {
+    expressions: [{ id: 'talk', name: 'Talk', nameZh: '说话', params: { ParamMouthOpenY: 1 } }],
+    blends: [{ id: 'talk', param: 'ParamMouthOpenY', keys: [0, 1], parts: { jaw_inside: { 1: { opacity: 1 } } } }],
+  };
+  for (const [label, parts, extra] of [
+    ['usable cavity', [closed, cavity, round]],
+    ['usable rounded vowel', [closed, alternate, pout]],
+    ['prop only', [{ ...cavity, id: 'prop_flag', role: 'prop_hand' }]],
+    ['no closed line', [alternate, round]],
+    ['explicit non-mouth role', [closed, { ...cavity, ...hidden, role: 'prop_head' }]],
+    ['mask only', [closed, { ...alternate, maskOnly: true }, round]],
+    ['custom mouth artwork', [closed, alternate, { ...round, role: 'mouth_generic' }]],
+    ['tongue-out layer', [closed, alternate, { ...round, role: 'mouth_tongue_out' }]],
+    ['expression can reveal a hidden layer', [closed, { ...alternate, opacity: 1 }, round]],
+    ['custom opacity animation', [closed, { ...alternate, visible: true }, round], talk],
+    ['expression-controlled visibility plus opacity animation', [closed, alternate, round], talk],
+  ]) {
+    write(parts, extra);
+    const result = auditRigDirectory(dir);
+    assert.deepEqual(result.errors, [], label);
+    assert.deepEqual(result.notes, [], label);
   }
 });
 
@@ -1049,7 +1138,6 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
     );
 
     // CLI --json & --overlap-warn smoke test (CWD-independent path)
-    const auditCliPath = fileURLToPath(new URL('../scripts/rigkit/audit-layers.mjs', import.meta.url));
     const stdout = execFileSync(
       process.execPath,
       [auditCliPath, dir, '--json', '--overlap-warn', '0.35'],
@@ -1159,25 +1247,24 @@ test('auditRigDirectory enforces hard errors for missing clipBy/grip targets, in
     );
 
     // CLI --anatomy flag exits non-zero on hard errors and emits valid JSON
-    const auditCliPath = fileURLToPath(new URL('../scripts/rigkit/audit-layers.mjs', import.meta.url));
-    let cliStderr = '';
-    let cliStdout = '';
-    try {
-      execFileSync(process.execPath, [auditCliPath, dir, '--json', '--anatomy', anatomyPath], {
-        encoding: 'utf-8',
-      });
-      assert.fail('expected audit-layers CLI to exit non-zero on hard errors');
-    } catch (err) {
-      cliStdout = String(err.stdout ?? '');
-      cliStderr = String(err.stderr ?? '');
-    }
-    assert.equal(cliStderr, '');
-    const parsed = JSON.parse(cliStdout);
-    assert.equal(parsed.ok, false);
+    const parsed = rejectedAudit(dir, '--anatomy', anatomyPath);
     assert.ok(parsed.errors.some((e) => e.code === 'LEGACY_PHYSICS_CHAINS_OBJECT'));
+    assert.ok(parsed.warnings.some(w => w.code === 'ANATOMY_CONTRACT_DRIFT' && w.field === 'headRange'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('audit CLI returns a complete JSON report for malformed rig roots and large error lists', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-cli-errors-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const rig = path.join(dir, 'rig.json');
+  fs.writeFileSync(rig, 'null');
+  assert.equal(rejectedAudit(dir).errors[0].code, 'INVALID_RIG_JSON');
+  const parts = Array(2500).fill(null);
+  fs.writeFileSync(rig, JSON.stringify({ canvasWidth: 256, canvasHeight: 320, parts }));
+  const errors = rejectedAudit(dir).errors.filter(e => e.code === 'INVALID_PART_ENTRY');
+  assert.equal(errors.length, parts.length);
 });
 
 test('auditRigDirectory reports INVALID_PART_ENTRY instead of throwing on null or non-object rig.parts entries', () => {

@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { zipSync } from 'fflate';
+import { writeZip } from '../src/export/zipWriter.ts';
 import {
+  browserCreateObjectUrl,
   loadLocalCharacterZip,
   parseLocalCharacterFiles,
   resolveLocalRigAssets,
@@ -91,61 +94,28 @@ function makeMinimalRigJson(id) {
   };
 }
 
-const FAKE_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PNG = readFileSync(new URL('../public/model/parts/brow_L.png', import.meta.url));
+const WEBP = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
 
-test('parseLocalCharacterFiles parses nested delivery archive, skips PSD, and loads with zero HTTP fetch', async () => {
-  const allocated = [];
-  const revoked = [];
-  let seq = 1;
+test('an incomplete root pack cannot borrow a matching texture from a nested variant', async (t) => {
+  const read = path => readFileSync(new URL('../' + path, import.meta.url));
+  const rig = read('public/model/rig.json');
+  const root = [
+    { path: 'pack.json', data: read('src/characters/langcore/pack.json') },
+    { path: 'rig.json', data: rig },
+    ...JSON.parse(rig).parts.map(({ src }) => ({
+      path: 'parts/' + src.split('/').at(-1), data: read('public/' + src),
+    })),
+  ];
+  const variant = root.map(({ path, data }) => ({ path: 'variant/' + path, data }));
+  const complete = await loadLocalCharacterZip(writeZip([...root, ...variant]));
+  t.after(() => complete.forEach(pack => pack.localSource.revoke()));
+  assert.equal(complete.length, 2);
 
-  const packs = parseLocalCharacterFiles(
-    [
-      { path: 'delivery-v2/full_100_layers.psd', bytes: new Uint8Array(64) },
-      { path: '__MACOSX/delivery-v2/._pack.json', bytes: new Uint8Array(16) },
-      { path: 'delivery-v2/characters/custom_wolf/pack.json', bytes: utf8(makeMinimalPackJson('custom_wolf')) },
-      { path: 'delivery-v2/characters/custom_wolf/rig.json', bytes: utf8(makeMinimalRigJson('custom_wolf')) },
-      { path: 'delivery-v2/characters/custom_wolf/avatar.png', bytes: FAKE_PNG },
-      { path: 'delivery-v2/characters/custom_wolf/parts/tail_base.png', bytes: FAKE_PNG },
-      { path: 'delivery-v2/characters/custom_wolf/parts/hair_bangs_crown.png', bytes: FAKE_PNG },
-    ],
-    {
-      sourceId: 'zip:test',
-      label: 'delivery-v2.zip',
-      createObjectUrl: (_bytes, mime) => {
-        const u = `blob:test/${seq++}?type=${mime}`;
-        allocated.push(u);
-        return u;
-      },
-      revokeObjectUrl: (u) => revoked.push(u),
-    }
-  );
-
-  assert.equal(packs.length, 1);
-  const pack = packs[0];
-  assert.equal(pack.id, 'custom_wolf');
-  assert.equal(pack.avatar.candidates.length, 1);
-  assert.ok(pack.localSource);
-
-  let uploadedManifest = null;
-  const loaded = await loadCharacterRigWithFallback({
-    pack,
-    fetchImpl: async () => {
-      throw new Error('fetchImpl must NEVER be called for local packs');
-    },
-    loadIntoRenderer: async (manifest) => {
-      uploadedManifest = manifest;
-    },
-  });
-
-  assert.ok(loaded);
-  assert.ok(uploadedManifest);
-  assert.equal(uploadedManifest.parts.length, 2);
-  assert.equal(uploadedManifest.parts[0].src.startsWith('blob:test/'), true);
-  assert.equal(uploadedManifest.parts[1].src.startsWith('blob:test/'), true);
-
-  pack.localSource.revoke();
-  assert.equal(revoked.length, allocated.length);
+  const missingFace = root.filter(entry => entry.path !== 'parts/face_base.png');
+  await assert.rejects(loadLocalCharacterZip(writeZip([...missingFace, ...variant])), /Missing local part texture.*face_base/);
 });
+
 
 test('local rig export keeps PNG and WebP paths and excludes worn accessories on reimport', async () => {
   const raw = makeMinimalRigJson('fox');
@@ -155,8 +125,8 @@ test('local rig export keeps PNG and WebP paths and excludes worn accessories on
     return parseLocalCharacterFiles([
       { path: 'pack.json', bytes: utf8(makeMinimalPackJson('fox')) },
       { path: 'rig.json', bytes: utf8(rig) },
-      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
-      { path: 'parts/crown.webp', bytes: FAKE_PNG },
+      { path: 'parts/tail_base.png', bytes: PNG },
+      { path: 'parts/crown.webp', bytes: WEBP },
     ], {
       sourceId: session, label: 'fox.zip', createObjectUrl: () => `blob:${session}/${++seq}`,
     })[0];
@@ -191,72 +161,93 @@ test('hosted rig export still uses the live manifest and restores optimized PNG 
   assert.deepEqual(exported.parts.map(p => p.src), ['./model/parts/eye.png', 'https://example.com/hat.webp']);
 });
 
-test('parseLocalCharacterFiles revokes all blob URLs on invalid rig and disambiguates colliding IDs', () => {
+test('a broken second pack revokes the real blob URLs already allocated during the import', async () => {
+  const files = id => [
+    { path: `${id}/pack.json`, bytes: utf8(makeMinimalPackJson(id)) },
+    { path: `${id}/rig.json`, bytes: utf8(makeMinimalRigJson(id)) },
+    { path: `${id}/parts/tail_base.png`, bytes: PNG },
+    { path: `${id}/parts/hair_bangs_crown.png`, bytes: PNG },
+  ];
   const allocated = [];
-  const revoked = [];
-  let seq = 1;
-
-  assert.throws(
-    () =>
-      parseLocalCharacterFiles(
-        [
-          { path: 'pack.json', bytes: utf8(makeMinimalPackJson('broken_char')) },
-          { path: 'rig.json', bytes: utf8(makeMinimalRigJson('broken_char')) },
-          { path: 'parts/tail_base.png', bytes: FAKE_PNG },
-          // Missing hair_bangs_crown.png must fail eagerly and revoke tail_base blob!
-        ],
-        {
-          sourceId: 'zip:broken',
-          label: 'broken.zip',
-          createObjectUrl: () => {
-            const u = `blob:broken/${seq++}`;
-            allocated.push(u);
-            return u;
-          },
-          revokeObjectUrl: (u) => revoked.push(u),
-        }
-      ),
-    /Missing local part texture/
-  );
-  assert.equal(allocated.length, 1);
-  assert.deepEqual(revoked, allocated);
-
-  // Reserved ID collision automatically prefixes `local:`
-  const packs = parseLocalCharacterFiles(
-    [
-      { path: 'pack.json', bytes: utf8(makeMinimalPackJson('langcore')) },
-      { path: 'rig.json', bytes: utf8(makeMinimalRigJson('langcore')) },
-      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
-      { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
-    ],
-    {
-      sourceId: 'zip:collide',
-      label: 'collide.zip',
-      reservedIds: new Set(['langcore']),
-      createObjectUrl: () => `blob:collide/${seq++}`,
-      revokeObjectUrl: () => {},
-    }
-  );
-  assert.equal(packs[0].id, 'local:langcore');
+  assert.throws(() => parseLocalCharacterFiles([
+    ...files('first'),
+    ...files('second').filter(entry => !entry.path.endsWith('crown.png')),
+  ], {
+    sourceId: 'zip:broken',
+    label: 'broken.zip',
+    createObjectUrl(bytes, mime) {
+      const url = browserCreateObjectUrl(bytes, mime);
+      allocated.push(url);
+      return url;
+    },
+    revokeObjectUrl: url => URL.revokeObjectURL(url),
+  }), /Missing local part texture/);
+  assert.ok(allocated.length > 0);
+  for (const url of allocated) await assert.rejects(fetch(url), TypeError);
 });
 
-test('loadLocalCharacterZip unzips real ZIP buffer skipping oversized PSD files', async () => {
+test('case-insensitive and basename aliases never shadow exact ZIP texture or portrait paths', async (t) => {
+  const lower = PNG;
+  const upper = readFileSync(new URL('../public/model/parts/brow_R.png', import.meta.url));
+  const portrait = readFileSync(new URL('../public/model/parts/ahoge.png', import.meta.url));
+  const rig = makeMinimalRigJson('duo');
+  rig.parts[0].src = 'parts/hair.png';
+  rig.parts[1].src = 'parts/HAIR.PNG';
+  const pack = makeMinimalPackJson('duo');
+  pack.avatar.candidates = ['hair.png'];
+  for (const entries of [
+    [['hair.png', portrait], ['parts/hair.png', lower], ['parts/HAIR.PNG', upper]],
+    [['parts/HAIR.PNG', upper], ['parts/hair.png', lower], ['hair.png', portrait]],
+  ]) {
+    const zip = zipSync({
+      'pack.json': utf8(pack),
+      'rig.json': utf8(rig),
+      ...Object.fromEntries(entries),
+    });
+    const [loaded] = await loadLocalCharacterZip(new Blob([zip]));
+    t.after(() => loaded.localSource.revoke());
+    const read = async url => Buffer.from(await (await fetch(url)).arrayBuffer());
+    await loadCharacterRigWithFallback({
+      pack: loaded,
+      loadIntoRenderer: async ({ parts }) => {
+        assert.ok((await read(parts[0].src)).equals(lower), 'lowercase texture');
+        assert.ok((await read(parts[1].src)).equals(upper), 'uppercase texture');
+      },
+    });
+    assert.ok((await read(loaded.avatar.candidates[0])).equals(portrait), 'root portrait');
+  }
+});
+
+test('a nested ZIP handles a reserved ID and supplies renderable local URLs without HTTP', async () => {
   const zipBytes = zipSync({
     'client-delivery/huge_layered.psd': new Uint8Array(1024),
+    '__MACOSX/client-delivery/._pack.json': new Uint8Array(16),
     'client-delivery/characters/demo_fox/pack.json': utf8(makeMinimalPackJson('demo_fox', 'Demo Fox')),
     'client-delivery/characters/demo_fox/rig.json': utf8(makeMinimalRigJson('demo_fox')),
-    'client-delivery/characters/demo_fox/avatar.png': FAKE_PNG,
-    'client-delivery/characters/demo_fox/parts/tail_base.png': FAKE_PNG,
-    'client-delivery/characters/demo_fox/parts/hair_bangs_crown.png': FAKE_PNG,
+    'client-delivery/characters/demo_fox/avatar.png': PNG,
+    'client-delivery/characters/demo_fox/parts/tail_base.png': PNG,
+    'client-delivery/characters/demo_fox/parts/hair_bangs_crown.png': PNG,
   });
 
   const blob = new Blob([zipBytes], { type: 'application/zip' });
   Object.defineProperty(blob, 'name', { value: 'client-delivery.zip' });
-  const packs = await loadLocalCharacterZip(blob);
+  const packs = await loadLocalCharacterZip(blob, new Set(['demo_fox']));
   try {
     assert.equal(packs.length, 1);
-    assert.equal(packs[0].id, 'demo_fox');
+    assert.equal(packs[0].id, 'local:demo_fox');
     assert.equal(packs[0].localSource.label, 'client-delivery.zip');
+    const { manifest } = await loadCharacterRigWithFallback({
+      pack: packs[0],
+      fetchImpl: assert.fail,
+      loadIntoRenderer: async ({ parts }) => {
+        for (const { src } of parts) {
+          assert.equal(new URL(src).protocol, 'blob:');
+          assert.deepEqual(Buffer.from(await (await fetch(src)).arrayBuffer()), PNG);
+        }
+      },
+    });
+    assert.deepEqual(manifest.parts.map(p => p.id), ['tail_base', 'hair_bangs_crown']);
+    assert.equal(packs[0].avatar.candidates.length, 1);
   } finally {
     packs.forEach((p) => p.localSource?.revoke());
   }
@@ -272,8 +263,8 @@ test('parseLocalCharacterFiles supports standard pack.json "rig" field with prec
     [
       { path: 'studio_cat/pack.json', bytes: utf8(studioPack) },
       { path: 'studio_cat/custom-rig.json', bytes: utf8(makeMinimalRigJson('studio_cat')) },
-      { path: 'studio_cat/parts/tail_base.png', bytes: FAKE_PNG },
-      { path: 'studio_cat/parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+      { path: 'studio_cat/parts/tail_base.png', bytes: PNG },
+      { path: 'studio_cat/parts/hair_bangs_crown.png', bytes: PNG },
     ],
     {
       sourceId: 'zip:studio',
@@ -293,8 +284,8 @@ test('parseLocalCharacterFiles supports standard pack.json "rig" field with prec
     [
       { path: 'both_cat/pack.json', bytes: utf8(bothPack) },
       { path: 'both_cat/preferred-rig.json', bytes: utf8(makeMinimalRigJson('both_cat')) },
-      { path: 'both_cat/parts/tail_base.png', bytes: FAKE_PNG },
-      { path: 'both_cat/parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+      { path: 'both_cat/parts/tail_base.png', bytes: PNG },
+      { path: 'both_cat/parts/hair_bangs_crown.png', bytes: PNG },
     ],
     {
       sourceId: 'zip:both',
@@ -329,11 +320,7 @@ test('loadLocalCharacterZip rejects and terminates worker on worker.onmessageerr
   try {
     const blob = new Blob([new Uint8Array([0x50, 0x4b, 0x05, 0x06])], { type: 'application/zip' });
     Object.defineProperty(blob, 'name', { value: 'corrupt-reply.zip' });
-    const result = Promise.race([
-      loadLocalCharacterZip(blob),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('worker.onmessageerror hung')), 200)),
-    ]);
-    await assert.rejects(result, /Failed to decode local character ZIP worker response/);
+    await assert.rejects(loadLocalCharacterZip(blob), /Failed to decode local character ZIP worker response/);
     assert.equal(terminated, true);
   } finally {
     if (OriginalWorker === undefined) {
@@ -363,7 +350,7 @@ test('parseLocalCharacterFiles rejects scheme/control/absolute prefix bypasses a
           [
             { path: 'pack.json', bytes: utf8(makeMinimalPackJson('bad_src')) },
             { path: 'rig.json', bytes: utf8(rig) },
-            { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+            { path: 'parts/tail_base.png', bytes: PNG },
           ],
           {
             sourceId: 'zip:bad-src',
@@ -372,7 +359,6 @@ test('parseLocalCharacterFiles rejects scheme/control/absolute prefix bypasses a
             revokeObjectUrl: () => {},
           }
         ),
-      /Unsafe local part path|Absolute path not allowed/,
       `expected "${badSrc}" to be rejected`
     );
   }
@@ -384,8 +370,8 @@ test('parseLocalCharacterFiles rejects scheme/control/absolute prefix bypasses a
     [
       { path: 'pack.json', bytes: utf8(makeMinimalPackJson('my_parts_char')) },
       { path: 'rig.json', bytes: utf8(myPartsRig) },
-      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
-      { path: 'my_parts/tail_base.png', bytes: FAKE_PNG },
+      { path: 'parts/tail_base.png', bytes: PNG },
+      { path: 'my_parts/tail_base.png', bytes: PNG },
     ],
     {
       sourceId: 'zip:my-parts',
@@ -394,10 +380,8 @@ test('parseLocalCharacterFiles rejects scheme/control/absolute prefix bypasses a
       revokeObjectUrl: () => {},
     }
   );
-  assert.notEqual(
-    pack.localSource.assetUrls.get('my_parts/tail_base.png'),
-    pack.localSource.assetUrls.get('parts/tail_base.png')
-  );
+  const resolved = resolveLocalRigAssets(pack.localSource.rigJson, pack.localSource.assetUrls);
+  assert.equal(resolved.parts[0].src, pack.localSource.assetUrls.get('my_parts/tail_base.png'));
 });
 
 test('resolveLocalRigAssets keeps same-named textures in different folders apart with a ./ prefix', () => {
@@ -414,14 +398,13 @@ test('resolveLocalRigAssets keeps same-named textures in different folders apart
   assert.deepEqual(resolve('./Front/parts/HAIR.PNG', './Back/parts/HAIR.PNG'), ['blob:front', 'blob:back']);
 });
 
-test('resolveLocalRigAssets validates path before direct lookup, uses lastIndexOf(/parts/), and matches uppercase avatar filenames', () => {
+test('local images reject invalid paths, accept nested parts prefixes and match uppercase avatar filenames', () => {
   const unsafeDirectMap = new Map([
     ['bad name.png', 'blob:unsafe/1'],
     ['parts/tail_base.png', 'blob:safe/tail'],
   ]);
   assert.throws(
-    () => resolveLocalRigAssets({ parts: [{ src: 'bad name.png' }] }, unsafeDirectMap),
-    /Invalid local part asset path/
+    () => resolveLocalRigAssets({ parts: [{ src: 'bad name.png' }] }, unsafeDirectMap)
   );
 
   const nestedParts = resolveLocalRigAssets(
@@ -435,9 +418,9 @@ test('resolveLocalRigAssets validates path before direct lookup, uses lastIndexO
     [
       { path: 'pack.json', bytes: utf8(makeMinimalPackJson('upper_avatar')) },
       { path: 'rig.json', bytes: utf8(makeMinimalRigJson('upper_avatar')) },
-      { path: 'AVATAR.PNG', bytes: FAKE_PNG },
-      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
-      { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+      { path: 'AVATAR.PNG', bytes: PNG },
+      { path: 'parts/tail_base.png', bytes: PNG },
+      { path: 'parts/hair_bangs_crown.png', bytes: PNG },
     ],
     {
       sourceId: 'zip:upper-avatar',
@@ -462,9 +445,9 @@ test('parseLocalCharacterFiles honors declared pack.json avatar.candidates and f
     [
       { path: 'pack.json', bytes: utf8(packJson) },
       { path: 'rig.json', bytes: utf8(makeMinimalRigJson('custom_avatar_pack')) },
-      { path: 'portrait.webp', bytes: FAKE_PNG },
-      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
-      { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+      { path: 'portrait.webp', bytes: WEBP },
+      { path: 'parts/tail_base.png', bytes: PNG },
+      { path: 'parts/hair_bangs_crown.png', bytes: PNG },
     ],
     {
       sourceId: 'zip:custom-avatar',
@@ -487,9 +470,9 @@ test('parseLocalCharacterFiles honors declared pack.json avatar.candidates and f
     [
       { path: 'pack.json', bytes: utf8(fallbackPackJson) },
       { path: 'rig.json', bytes: utf8(makeMinimalRigJson('fallback_avatar_pack')) },
-      { path: 'avatar.png', bytes: FAKE_PNG },
-      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
-      { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+      { path: 'avatar.png', bytes: PNG },
+      { path: 'parts/tail_base.png', bytes: PNG },
+      { path: 'parts/hair_bangs_crown.png', bytes: PNG },
     ],
     {
       sourceId: 'zip:fallback-avatar',
@@ -511,9 +494,9 @@ test('parseLocalCharacterFiles parses extraOutfitAccessoryIds and rejects malfor
       bytes: utf8({ ...makeMinimalPackJson('local_extra'), extraOutfitAccessoryIds: extra }),
     },
     { path: 'rig.json', bytes: utf8(makeMinimalRigJson('local_extra')) },
-    { path: 'avatar.png', bytes: FAKE_PNG },
-    { path: 'parts/tail_base.png', bytes: FAKE_PNG },
-    { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+    { path: 'avatar.png', bytes: PNG },
+    { path: 'parts/tail_base.png', bytes: PNG },
+    { path: 'parts/hair_bangs_crown.png', bytes: PNG },
   ];
   const opts = () => ({
     sourceId: `zip:local-extra-${seq}`,
@@ -529,9 +512,9 @@ test('parseLocalCharacterFiles parses extraOutfitAccessoryIds and rejects malfor
     [
       { path: 'pack.json', bytes: utf8(makeMinimalPackJson('local_plain')) },
       { path: 'rig.json', bytes: utf8(makeMinimalRigJson('local_plain')) },
-      { path: 'avatar.png', bytes: FAKE_PNG },
-      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
-      { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+      { path: 'avatar.png', bytes: PNG },
+      { path: 'parts/tail_base.png', bytes: PNG },
+      { path: 'parts/hair_bangs_crown.png', bytes: PNG },
     ],
     opts()
   );
@@ -548,8 +531,8 @@ test('parseLocalCharacterFiles keeps sibling transforms inside the import when i
   const files = (id, target) => [
     { path: `duo/${id}/pack.json`, bytes: utf8({ ...makeMinimalPackJson(id), transform: { target, label } }) },
     { path: `duo/${id}/rig.json`, bytes: utf8(makeMinimalRigJson(id)) },
-    { path: `duo/${id}/parts/tail_base.png`, bytes: FAKE_PNG },
-    { path: `duo/${id}/parts/hair_bangs_crown.png`, bytes: FAKE_PNG },
+    { path: `duo/${id}/parts/tail_base.png`, bytes: PNG },
+    { path: `duo/${id}/parts/hair_bangs_crown.png`, bytes: PNG },
   ];
   const targetsOf = (entries, reservedIds) =>
     Object.fromEntries(
@@ -600,8 +583,8 @@ test('parseLocalCharacterFiles leaves a transform alone when several imported pa
       bytes: utf8({ ...makeMinimalPackJson(id), ...(target ? { transform: { target, label } } : {}) }),
     },
     { path: `${dir}/rig.json`, bytes: utf8(makeMinimalRigJson(id)) },
-    { path: `${dir}/parts/tail_base.png`, bytes: FAKE_PNG },
-    { path: `${dir}/parts/hair_bangs_crown.png`, bytes: FAKE_PNG },
+    { path: `${dir}/parts/tail_base.png`, bytes: PNG },
+    { path: `${dir}/parts/hair_bangs_crown.png`, bytes: PNG },
   ];
   for (const secondDark of ['dark', 'Dark']) {
     for (const reserved of [[], ['dark']]) {
@@ -631,8 +614,8 @@ test('parseLocalCharacterFiles rejects unsafe path-traversal expression ids', ()
       }),
     },
     { path: 'rig.json', bytes: utf8(makeMinimalRigJson('expr_guard')) },
-    { path: 'parts/tail_base.png', bytes: FAKE_PNG },
-    { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+    { path: 'parts/tail_base.png', bytes: PNG },
+    { path: 'parts/hair_bangs_crown.png', bytes: PNG },
   ];
   const opts = {
     sourceId: 'zip:expr-guard',

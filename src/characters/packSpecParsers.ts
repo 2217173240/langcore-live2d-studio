@@ -468,17 +468,13 @@ export function parseTransformSpec(raw: unknown, field: string): CharacterTransf
   };
 }
 
-export function sanitizeTransformSpec(
-  raw: unknown,
-  resolveTarget?: (rawTarget: string) => string
-): CharacterTransformSpec | null {
+export function sanitizeTransformSpec(raw: unknown): CharacterTransformSpec | null {
   if (!isRecord(raw)) return null;
   const rawTarget = raw.target !== undefined ? raw.target : raw.targetId;
   const cleanedTarget = cleanCodePoints(rawTarget, 128);
   if (!cleanedTarget) return null;
   const label = sanitizeLocalizedLabel(raw.label, cleanedTarget, 36);
   if (!label) return null;
-  const target = resolveTarget ? resolveTarget(cleanedTarget) : cleanedTarget;
   const icon = cleanCodePoints(raw.icon, 4) || '✨';
   const keywords = parseKeywordsText(raw.keywords, cleanedTarget, 160);
   const accentRaw = cleanControlChars(raw.accent);
@@ -486,7 +482,7 @@ export function sanitizeTransformSpec(
   const flashRaw = cleanControlChars(raw.flashColor);
   const flashColor = HEX_COLOR_RE.test(flashRaw) ? flashRaw : undefined;
   return {
-    target,
+    target: cleanedTarget,
     icon,
     label,
     keywords,

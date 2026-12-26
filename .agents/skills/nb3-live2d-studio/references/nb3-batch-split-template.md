@@ -2,7 +2,7 @@
 
 This is the **default first step of Phase 1**: run it on the master image (or on finished full-body art used as the master) before any per-part prompt. It gets the first ~21 registered parts (22 files with the background) out of one image with four API calls, so a batch of 10–20 characters is practical. The 47-part hierarchy in [nb3-part-decomposition.md](./nb3-part-decomposition.md) is still the target: generate the parts this template does not produce (§4) with the per-part prompts there. When no API key is available for the script, prefer a built-in Nano Banana 3 tool with native RGBA output for per-part prompts; if no Nano Banana 3 backend is available (or it fails / hits quota limits), pause with the friendly setup guide (`GEMINI_API_KEY` + `batch_split.py`) in `SKILL.md` and ask the user whether to configure the key or proceed with a best-effort fallback rather than silently switching to non-NB3 generators or opaque JPG keying.
 
-Script: [`scripts/nb3-batch-split/batch_split.py`](../../../../scripts/nb3-batch-split/batch_split.py). Prompts: `scripts/nb3-batch-split/prompts/p1_body.txt` … `p4_eyes.txt` (edit them there, the script reads them at start).
+Script: [`scripts/nb3-batch-split/batch_split.py`](https://github.com/Misakago/langcore-live2d-studio/blob/main/scripts/nb3-batch-split/batch_split.py). Prompts: `scripts/nb3-batch-split/prompts/p1_body.txt` … `p4_eyes.txt` (edit them there, the script reads them at start).
 
 Historical baseline (2026-12-12, before the rear-hair check): 17 full-body illustrations produced 20–22 files each. Eight of the 17 archived layer pairs had transparent gaps inside the face despite restack differences of 3.9–9.8. The new prompts and coverage checks must be evaluated separately.
 

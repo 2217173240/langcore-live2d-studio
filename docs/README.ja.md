@@ -99,7 +99,7 @@ https://github.com/user-attachments/assets/7b9a1ef7-35cb-4ea9-81a6-19f6e0a2acc9
 
 ## キャラクター一覧
 
-画像をクリックすると Studio でキャラクターを試せます。 [作者と出典](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+画像をクリックすると Studio でキャラクターを試せます。Dafeiyu を表示するには、開発サーバーの起動前またはビルド前に `VITE_SHOW_DAFEIYU=1` を設定してください。 [作者と出典](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 <p align="center">
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./previews/langcore.webp" alt="語核ちゃん" width="18.8%" /></a>
@@ -157,17 +157,13 @@ pnpm install
 pnpm run dev
 ```
 
-相対パス（`base: './'`）で静的ファイルをビルドします。同梱のキャラクターと顔のトラッキングはオフラインでも利用できます。外部パッケージの読み込みとクラウド読み上げにはインターネット接続が必要です。
+次のコマンドで相対パス（`base: './'`）を使う静的サイトを `dist/` に生成し、HTTP サーバーで配信します。同梱のキャラクターと顔のトラッキングはオフラインでも利用できます。オンライン人数の表示には対応するサービスが、外部パッケージの読み込みとクラウド読み上げにはインターネット接続が必要です。
 
 ```bash
 pnpm run build
 ```
 
-Cloudflare Workers Static Assets にデプロイする場合は、次のコマンドを実行します。
-
-```bash
-pnpm run deploy
-```
+Cloudflare Workers Static Assets にデプロイする前に、アカウントとデプロイ先を確認してください。ローカルからデプロイする場合は、別途 Wrangler CLI が必要です。
 
 GitHub Actions では `main` への push や Release の公開時に自動デプロイできます。条件は[デプロイ手順](./DEPLOYMENT.md)と [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) をご確認ください。リポジトリの Secrets に `CLOUDFLARE_API_TOKEN`（Workers Scripts Edit 権限）と `CLOUDFLARE_ACCOUNT_ID` を設定します。**Actions → Deploy Cloudflare Workers → Run workflow** から手動でも実行できます。
 
@@ -195,7 +191,7 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 - **Physics3 連結多段振り子物理**（[`physics.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)）：前髪、2 段横髪・後髪、アホ毛、猫耳、瞳ハイライトの 2D 揺れ、目尻まつ毛、スカート、リボン、3 段尻尾、頭飾りペンダントを 12 系統の連成振り子で自然に制御。
 - **完全ローカル＆プライバシー配慮の顔認識**（[`faceTracker.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/faceTracker.ts)）：MediaPipe Face Landmarker（ARKit 52）をローカル同梱＋One-Euro 適応フィルタ＋音声リップシンク＋カメラ映像を隠して点群のみ表示する**プライバシーモード**（デフォルトで有効）搭載。
 - **レイヤーの個別表示**。サムネイルをクリックすると、画像を 50% から 500% まで拡大・縮小したり、ドラッグで移動したりできます。透明部分の市松模様を明暗で切り替え、レイヤーごとに PNG をダウンロードできます。
-- **デスクトップペット**。ローカルで `pnpm run dev` を起動し、上部の「デスクトップペット」を選ぶと、読み込んだ自作キャラクターも含めて、選択中のキャラクターを透明な最前面のウィンドウに表示できます。透明部分はクリックを透過します。`Ctrl + 左クリック` で透過を切り替え、ドラッグで移動し、ホイールや隅のハンドルで縦横比を保ってサイズを変更できます。右クリックやシステムトレイから操作でき、別のウィンドウに隠れても顔のトラッキングとリップシンクが続きます。
+- **デスクトップペット**。Windows で `pnpm run dev` を実行し、上部の「デスクトップペット」を選ぶと、透明なウィンドウを最前面に表示できます。同梱のキャラクターとプロジェクトのソースに組み込んだキャラクターパックが対象です。ZIP、フォルダー、ローカルのアバターディレクトリ、拡張リポジトリから読み込んだキャラクターは、現在の Studio でのみ利用できます。透明部分はクリックを透過します。`Ctrl + 左クリック` で透過を切り替え、ドラッグで移動し、ホイールや隅のハンドルで縦横比を保ってサイズを変更できます。右クリックやシステムトレイから操作でき、別のウィンドウに隠れても顔のトラッキングとリップシンクが続きます。
 - **PC・モバイル向けの 5 言語 UI**。Material Design 3 と Apple HIG に沿ったすりガラス風の画面で、**简体中文 / 繁體中文 / English / 日本語 / 한국어** とライト・ダークテーマを切り替えられます。スマホではピンチ操作や、ステージを操作しながら使える半画面のパネルに対応しています。
 
 </details>
@@ -213,7 +209,7 @@ Antigravity、Claude Code、Cursor など、スキルを読み込める AI エ�
   - [`studio-ui-tracking-mobile.md`](../.agents/skills/nb3-live2d-studio/references/studio-ui-tracking-mobile.md) — MD3 + Apple HIG UI・ローカル ARKit 52 顔認識・プライバシーモード・モバイル最適化。
   - [`packaging-qa-cloudflare.md`](../.agents/skills/nb3-live2d-studio/references/packaging-qa-cloudflare.md) — 完全オフラインビルド・Playwright WebGL 視覚 QA・Cloudflare Workers デプロイ。
 
-**使い方**：`.agents/skills/nb3-live2d-studio/` を自分のプロジェクトの `.agents/skills/`（または `~/.gemini/config/skills/`）にコピーし、キャラクター設定画を渡して `nb3-live2d-studio` に沿って制作するよう指示してください。
+`.agents/skills/nb3-live2d-studio/` を自分のプロジェクトの `.agents/skills/` にコピーすると制作手順を再利用できます。一括分割と rigkit を使うには、Studio リポジトリ全体を取得し、ルートで必要な依存関係をインストールしてコマンドを実行してください。
 
 </details>
 

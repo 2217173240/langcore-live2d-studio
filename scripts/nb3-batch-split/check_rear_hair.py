@@ -1,6 +1,7 @@
 import argparse
 import json
 import sys
+import traceback
 from pathlib import Path
 
 try:
@@ -93,7 +94,11 @@ if __name__ == '__main__':
     parser.add_argument('face', type=Path)
     parser.add_argument('out', type=Path)
     args = parser.parse_args()
-    with Image.open(args.back) as back, Image.open(args.face) as face:
-        _, result = inspect_rear_hair(back, face, args.out)
+    try:
+        with Image.open(args.back) as back, Image.open(args.face) as face:
+            _, result = inspect_rear_hair(back, face, args.out)
+    except (OSError, ValueError, cv2.error, Image.DecompressionBombError):
+        traceback.print_exc()
+        raise SystemExit(2)
     print(json.dumps(result))
     raise SystemExit(1 if result['status'] == 'repair' else 0)

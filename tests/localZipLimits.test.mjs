@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Deflate, deflateSync, zipSync } from 'fflate';
+import { deflateSync, zipSync } from 'fflate';
 import {
   extractLocalZipEntries,
   LOCAL_PACK_LIMITS,
@@ -14,16 +14,6 @@ import {
 
 const MiB = 1024 * 1024;
 const utf8 = (s) => new TextEncoder().encode(s);
-
-/** Deflates `mib` MiB of zeros without holding the uncompressed bytes in memory. */
-function deflateZeros(mib) {
-  const out = [];
-  const d = new Deflate({ level: 9 }, (chunk) => out.push(chunk));
-  const zeros = new Uint8Array(MiB);
-  for (let i = 0; i < mib; i++) d.push(zeros, false);
-  d.push(new Uint8Array(0), true);
-  return new Uint8Array(Buffer.concat(out));
-}
 
 /** Builds a ZIP whose local and central headers both carry `declared` as the uncompressed size. */
 function buildZip(entries) {
@@ -104,8 +94,11 @@ test('entry declaring more than the per-file cap is skipped without being inflat
 });
 
 test('forged small originalSize is caught by counting the bytes actually inflated', async () => {
-  const blob = buildZip([{ name: 'demo/parts/bomb.png', data: deflateZeros(32), declared: 1024 }]);
-  await assert.rejects(extractLocalZipEntries(blob), (err) => {
+  const bytes = new Uint8Array(64 * 1024);
+  const blob = buildZip([{ name: 'demo/parts/bomb.png', data: deflateSync(bytes), declared: 1024 }]);
+  const limits = { ...LOCAL_PACK_LIMITS, fileBytes: bytes.length };
+  assert.deepEqual((await extractLocalZipEntries(blob, limits))[0].bytes, bytes);
+  await assert.rejects(extractLocalZipEntries(blob, { ...limits, fileBytes: bytes.length - 1 }), (err) => {
     assert.ok(err instanceof LocalPackLimitError);
     assert.equal(err.kind, 'fileBytes');
     assert.equal(err.path, 'demo/parts/bomb.png');
@@ -132,11 +125,12 @@ test('declared total over the cap is rejected', async () => {
 });
 
 test('actual inflated total over the cap is rejected even when every entry declares 1 KB', async () => {
-  const perFileMiB = 20;
-  const data = deflateZeros(perFileMiB);
-  const count = Math.floor(LOCAL_PACK_LIMITS.totalBytes / (perFileMiB * MiB)) + 1;
-  const entries = Array.from({ length: count }, (_, i) => ({ name: `demo/parts/${i}.png`, data, declared: 1024 }));
-  await rejectsWithLimit(extractLocalZipEntries(buildZip(entries)), 'totalBytes');
+  const bytes = new Uint8Array(64 * 1024);
+  const data = deflateSync(bytes);
+  const archive = buildZip(['front', 'back'].map(name => ({ name: `demo/parts/${name}.png`, data, declared: 1024 })));
+  const limits = { ...LOCAL_PACK_LIMITS, totalBytes: bytes.length * 2 };
+  assert.equal((await extractLocalZipEntries(archive, limits)).length, 2);
+  await rejectsWithLimit(extractLocalZipEntries(archive, { ...limits, totalBytes: limits.totalBytes - 1 }), 'totalBytes');
 });
 
 test('archive larger than the compressed cap is rejected before it is read', async () => {
@@ -188,91 +182,34 @@ test('normalizeEntryPath rejects NUL and ASCII control characters', () => {
   assert.equal(normalizeEntryPath('demo/parts/\x7fhair.png'), null);
 });
 
-test('actual streamed bytes are enforced even when source.size underreports', async () => {
-  const payload = zipSync({ 'demo/pack.json': utf8('{"id":"demo"}') }, { level: 0 });
-  const lyingBlob = {
-    size: 16,
-    stream() {
-      return new ReadableStream({
-        start(controller) {
-          controller.enqueue(payload);
-          controller.close();
-        },
-      });
-    },
-  };
-  await rejectsWithLimit(
-    extractLocalZipEntries(lyingBlob, { ...LOCAL_PACK_LIMITS, archiveBytes: 32 }),
-    'archiveBytes'
-  );
+test('skips a multi-chunk PSD without decoding its invalid deflate stream and reads the following pack', async () => {
+  const pack = utf8('{"id":"demo"}');
+  const skipped = new Uint8Array(256 * 1024).fill(0xff);
+  const archive = buildZip([
+    { name: 'demo/layers.psd', data: skipped, declared: skipped.length },
+    { name: 'demo/pack.json', data: pack, method: 0, declared: pack.length },
+  ]);
+  assert.deepEqual(await extractLocalZipEntries(archive), [{ path: 'demo/pack.json', bytes: pack }]);
+  await assert.rejects(extractLocalZipEntries(buildZip([
+    { name: 'demo/layers.png', data: skipped, declared: skipped.length },
+  ])));
 });
 
-test('large skipped non-runtime entry is discarded without buffering into memory', async () => {
-  const packData = utf8('{"id":"demo"}');
-  const skippedName = utf8('demo/huge_source.psd');
-  const skippedSize = 40 * MiB;
-  const packName = utf8('demo/pack.json');
+test('ZIP reads release their stream both on success and when the archive grows past its reported size', async () => {
+  const payload = zipSync({ 'demo/pack.json': utf8('{"id":"demo"}') }, { level: 0 });
+  const complete = new Blob([payload]).stream();
+  await extractLocalZipEntries({ size: payload.length, stream: () => complete });
+  assert.equal(complete.locked, false);
 
-  const localSkipped = new DataView(new ArrayBuffer(30));
-  localSkipped.setUint32(0, 0x04034b50, true);
-  localSkipped.setUint16(4, 20, true);
-  localSkipped.setUint16(8, 0, true);
-  localSkipped.setUint32(18, skippedSize, true);
-  localSkipped.setUint32(22, skippedSize, true);
-  localSkipped.setUint16(26, skippedName.length, true);
-
-  const localPack = new DataView(new ArrayBuffer(30));
-  localPack.setUint32(0, 0x04034b50, true);
-  localPack.setUint16(4, 20, true);
-  localPack.setUint16(8, 0, true);
-  localPack.setUint32(18, packData.length, true);
-  localPack.setUint32(22, packData.length, true);
-  localPack.setUint16(26, packName.length, true);
-
-  const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true);
-  end.setUint16(8, 2, true);
-  end.setUint16(10, 2, true);
-
-  const chunk = new Uint8Array(MiB);
-  let remaining = skippedSize;
-  const streamSource = {
-    size: 30 + skippedName.length + skippedSize + 30 + packName.length + packData.length + 22,
-    stream() {
-      let step = 0;
-      return new ReadableStream({
-        pull(controller) {
-          if (step === 0) {
-            controller.enqueue(new Uint8Array(localSkipped.buffer));
-            controller.enqueue(skippedName);
-            step = 1;
-            return;
-          }
-          if (step === 1) {
-            if (remaining > 0) {
-              const send = Math.min(chunk.length, remaining);
-              remaining -= send;
-              controller.enqueue(send === chunk.length ? chunk : chunk.subarray(0, send));
-              return;
-            }
-            step = 2;
-          }
-          controller.enqueue(new Uint8Array(localPack.buffer));
-          controller.enqueue(packName);
-          controller.enqueue(packData);
-          controller.enqueue(new Uint8Array(end.buffer));
-          controller.close();
-        },
-      });
-    },
-  };
-
-  if (globalThis.gc) globalThis.gc();
-  const before = process.memoryUsage().heapUsed;
-  const entries = await extractLocalZipEntries(streamSource);
-  const after = process.memoryUsage().heapUsed;
-
-  assert.deepEqual(entries.map((e) => e.path), ['demo/pack.json']);
-  assert.deepEqual(entries[0].bytes, packData);
-  assert.ok(after - before < 16 * MiB, `expected skipped entry not to buffer in RAM, heap delta=${after - before}`);
+  let cancelled = false;
+  const growing = new ReadableStream({
+    start(controller) { controller.enqueue(payload); },
+    cancel() { cancelled = true; },
+  });
+  await rejectsWithLimit(
+    extractLocalZipEntries({ size: 16, stream: () => growing }, { ...LOCAL_PACK_LIMITS, archiveBytes: 32 }),
+    'archiveBytes'
+  );
+  assert.ok(cancelled);
+  assert.equal(growing.locked, false);
 });

@@ -18,7 +18,7 @@ const rootFiles = new Set([
   'docs/ASSETS_LICENSE.md', 'public/_headers', 'public/manifest.webmanifest',
   'public/model/NOTICE.txt', 'public/model/rig.json', 'public/model/avatar.png',
   'public/mediapipe/face_landmarker.task',
-  'scripts/texture-viewer/index.html',
+  'scripts/texture-viewer/index.html', 'scripts/qa/slider-interaction.html',
   'src/workshop/pieces.json', 'src/sarCard/HOLO_CARD_3D_LICENSE.txt', 'src/export/vtsKit/get-vts-kit.py',
   'src/characters/langcore/pack.json',
 ]);
@@ -28,7 +28,7 @@ function include(path: string): boolean {
   if (path.startsWith('src/characters/')) return /^src\/characters\/[^/]+\.ts$/.test(path);
   if (path.startsWith('scripts/recipes/')) return false;
   // These suites require the omitted artwork, demo documentation or additional rigs.
-  if (/^tests\/(sourceArchive|aiGirlsRecipe|characterCollection|workshopIndex|outfitAccessories|seoMetadata)\.test\.mjs$/.test(path)) return false;
+  if (/^tests\/(sourceArchive|aiGirlsRecipe|characterCollection|workshopIndex)\.test\.mjs$/.test(path)) return false;
   return /^(src|electron|server|scripts|tests)\/[\w./-]+\.(tsx?|mts|[cm]js|glsl|css|py|md)$/.test(path)
     || /^scripts\/nb3-batch-split\/prompts\/\w+\.txt$/.test(path);
 }
@@ -102,7 +102,7 @@ export function sourceArchive(): Plugin {
       const rig = JSON.parse(readFileSync('public/model/rig.json', 'utf8'));
       const paths = new Set(files());
       for (const part of rig.parts) {
-        if (!/^\.\/model\/parts\/\w+\.png$/.test(part.src)) throw new Error('Invalid model texture: ' + part.src);
+        if (!/^\.\/model\/parts\/\w+\.(?:png|webp)$/.test(part.src)) throw new Error('Invalid model texture: ' + part.src);
         paths.add('public/' + part.src.slice(2));
       }
       for (const path of rootFiles) {

@@ -98,7 +98,7 @@ https://github.com/user-attachments/assets/7b9a1ef7-35cb-4ea9-81a6-19f6e0a2acc9
 
 ## 角色胶囊
 
-点击动图，在 Studio 中试玩对应角色。 [作者署名与素材来源](./public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
+点击动图，在 Studio 中试玩对应角色。大肥鱼需在启动或构建时设置 `VITE_SHOW_DAFEIYU=1` 才会显示。 [作者署名与素材来源](./public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
 
 <p align="center">
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./docs/previews/langcore.webp" alt="语核酱" width="18.8%" /></a>
@@ -154,19 +154,15 @@ pnpm install
 pnpm run dev
 ```
 
-构建使用相对路径的静态站点。内置角色和面捕资源可离线使用，远程扩展包和云端朗读仍需联网。
+以下命令生成使用相对路径的静态站点 `dist/`。通过本地 HTTP 服务打开后，内置角色和面捕可离线使用。在线人数需要对应的服务，远程扩展包和云端朗读需要联网。
 
 ```bash
 pnpm run build
 ```
 
-如需发布到自己的 Cloudflare Workers Static Assets 环境，请先按[部署文档](./docs/DEPLOYMENT.md)配置账号，再运行以下命令。
+发布到自己的 Cloudflare Workers Static Assets 环境前，请按[部署文档](./docs/DEPLOYMENT.md)核对账户、目标和验证步骤。从本机发布需另行安装 Wrangler CLI。
 
-```bash
-pnpm run deploy
-```
-
-GitHub Actions 部署与自动触发规则（含 `push: main` 与 `Release`）见 [部署文档](./docs/DEPLOYMENT.md) 和 `.github/workflows/deploy.yml`。仓库 Secrets 需配置 `CLOUDFLARE_API_TOKEN`（Workers Scripts Edit）和 `CLOUDFLARE_ACCOUNT_ID`，也可在 **Actions → Deploy Cloudflare Workers → Run workflow** 手动跑。
+使用 [GitHub Actions](./.github/workflows/deploy.yml) 时，在仓库 Secrets 中配置 `CLOUDFLARE_API_TOKEN`（Workers Scripts Edit）和 `CLOUDFLARE_ACCOUNT_ID`。工作流可由推送至 `main` 或发布 Release 触发，也可在 **Actions → Deploy Cloudflare Workers → Run workflow** 手动运行。
 
 
 ## 制作角色
@@ -193,7 +189,7 @@ GitHub Actions 部署与自动触发规则（含 `push: main` 与 `Release`）�
 - **Physics3 耦合多段摆锤物理**（[`physics.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)）：12 组耦合摆锤实时驱动刘海、两段侧发/后发、高弹呆毛、机械猫耳、2D 果冻眼高光晃动、外眼角睫毛微颤、百褶裙摆、机能飘带、三段尾巴与头饰吊坠。
 - **纯本地隐私面捕**（[`faceTracker.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/faceTracker.ts)）：离线打包 MediaPipe Face Landmarker（ARKit 52）+ 逐通道 One-Euro 自适应滤波 + 麦克风音频口型 + **隐私模式**（默认开启，隐藏摄像头画面，仅渲染暗色面部捕捉点云）。
 - **单图层独立放大预览**：点击任意拆件缩略图即可在灯箱中 `50%–500%` 缩放平移、切换亮暗透明棋盘格底色，并支持单层 PNG 下载。
-- **真·透明桌面浮窗（桌宠模式）**（本地开发可用）：在 `pnpm run dev` 启动后点击顶部工具栏「桌宠」按钮，即可将当前角色（含自行导入的 Live2D 角色）抠出为无边框透明置顶桌宠，支持透明区像素级穿透、`Ctrl + 左键` 快速切换穿透、120Hz 跟手拖拽与滚轮/角标等比缩放、右键与系统托盘菜单，以及全屏/遮挡不中断的独立面捕与口型同步。
+- **桌宠模式**。在 Windows 上运行 `pnpm run dev`，点击工具栏「桌宠」即可打开透明置顶浮窗，支持拖动、等比缩放、穿透切换（`Ctrl + 左键`）、托盘菜单、面捕和口型同步。可选角色包括内置角色和已安装到项目源码的角色包。通过 ZIP、文件夹、本地头像目录或扩展仓库导入的角色仅在 Studio 中可用。
 - **全端适配与 5 语言切换**：遵循 Material Design 3 + Apple HIG 毛玻璃设计规范，内置 **简体中文 / 繁體中文 / English / 日本語 / 한국어** 一键切换、明暗双主题、移动端多点触控捏合缩放与非阻塞半高抽屉。
 
 </details>
@@ -211,7 +207,7 @@ GitHub Actions 部署与自动触发规则（含 `push: main` 与 `Release`）�
   - [`studio-ui-tracking-mobile.md`](./.agents/skills/nb3-live2d-studio/references/studio-ui-tracking-mobile.md) — MD3 + Apple HIG 桌面/移动端双工作台、纯本地 MediaPipe ARKit 52 + One-Euro 滤波、隐私点云模式与多点触控交互。
   - [`packaging-qa-cloudflare.md`](./.agents/skills/nb3-live2d-studio/references/packaging-qa-cloudflare.md) — 零外部 CDN 静态打包、Playwright WebGL 视觉验收、演示录屏与 Cloudflare Workers Static Assets 部署。
 
-**复用方式**：将 `.agents/skills/nb3-live2d-studio/` 复制到你的项目 `.agents/skills/`（或全局 `~/.gemini/config/skills/`）目录，发给 Agent 一张人设图并让它按 `nb3-live2d-studio` 执行即可。
+将 `.agents/skills/nb3-live2d-studio/` 复制到项目的 `.agents/skills/` 即可复用制作说明。要运行批量拆件和 rigkit，请保留完整的 Studio 仓库，在仓库根目录安装对应依赖并执行命令。
 
 </details>
 

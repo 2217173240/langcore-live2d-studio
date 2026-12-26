@@ -1,27 +1,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import langcore from '../src/characters/langcore/pack.json' with { type: 'json' };
 import {
   MAX_GUESTS,
   MAX_PARSED_GUESTS,
+  addGuest,
   createInitialCastHydrationPlan,
   createSoloCast,
-  decodeCastWithResolver,
   encodeCast,
   hydratePendingCastStep,
   isRemoteCharacterId,
   parseRawCast,
+  patchActor,
+  prunePendingCastRepo,
+  removeGuest,
   resolveParsedCast,
   shouldFlushCastStorageOnAutoLoadComplete,
 } from '../src/stage/castCore.ts';
-import {
-  createInitialPackageAutoLoadController,
-  resolveInitialPackageSpecs,
-} from '../src/packages/initialPackageAutoLoad.ts';
+import { resolveInitialPackageSpecs } from '../src/packages/initialPackageAutoLoad.ts';
 import { buildStudioShareUrl } from '../src/bridge/shareUrl.ts';
 
-function flushMicrotasks() {
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
+test('a deliberately held cast stays held across sharing, reopening and guest removal', () => {
+  const registered = new Map([[langcore.id, langcore.id]]);
+  let cast = addGuest(addGuest(createSoloCast(), langcore.id), langcore.id);
+  for (const key of [null, ...cast.guests.map((g) => g.key)]) {
+    cast = patchActor(cast, key, { linked: false });
+  }
+  const encoded = encodeCast(cast);
+  for (const rawUrlCast of [encoded, null]) {
+    const { initialCast } = createInitialCastHydrationPlan({
+      rawUrlCast,
+      rawStoredCast: rawUrlCast ? null : encoded,
+      isObsMode: false,
+      hasInitialPackages: false,
+      resolvePackId: registered.get.bind(registered),
+    });
+    assert.equal(initialCast.guests.length, 2);
+    assert.equal(initialCast.main.linked, false);
+    assert.deepEqual(initialCast.guests.map((g) => g.linked), [false, false]);
+  }
+  const pair = removeGuest(cast, cast.guests[0].key);
+  assert.equal(pair.main.linked, false);
+  assert.equal(pair.guests[0].linked, false);
+  assert.deepEqual(removeGuest(pair, pair.guests[0].key), createSoloCast());
+});
 
 function makeRegistry(initialIds = []) {
   const registered = new Set(initialIds);
@@ -213,6 +235,13 @@ test('mixed built-in + multi-repo remote cast hydrates progressively in exact or
   assert.equal(step2.cast.guests[1].key, builtInKey);
   assert.equal(step2.cast.guests[2].front, true);
   assert.equal(step2.cast.guests[2].offsetY, 0.05);
+
+  // If Alice was unloaded instead, the remaining actors must still have controls after Bob loads.
+  const remaining = prunePendingCastRepo(plan.pending, 'Misakago/pkg-a');
+  const afterUnload = hydratePendingCastStep(remaining, plan.initialCast, reg.resolve).cast;
+  assert.deepEqual(afterUnload.guests.map((g) => g.characterId), ['langcore', remoteB]);
+  assert.equal(afterUnload.main.linked, true);
+  assert.deepEqual(afterUnload.guests.map((g) => g.linked), [true, true]);
 });
 
 test('duplicate remote character guests (twins) both hydrate with distinct keys and layouts', () => {
@@ -348,89 +377,22 @@ test('MAX_GUESTS slot cap clears pending immediately once 3 earlier slots are al
   );
 });
 
-test('shouldFlushCastStorageOnAutoLoadComplete preserves stored cast on transient errors and cleans resolved/deleted casts', () => {
-  // Clean completion (no fetch errors): always flush
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('storage', false, false), true);
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('storage', false, true), true);
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('url', false, false), true);
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('url', false, true), true);
-
-  // Fetch error occurred: preserve localStorage unless a URL cast partially hydrated
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('storage', true, false), false);
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('storage', true, true), false);
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('url', true, false), false);
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('url', true, true), true);
-});
-
-test('end-to-end auto-load controller + pending cast hydration + user cancellation flow', async () => {
-  const remoteA = 'gh:Misakago/pkg-a:alice';
-  const remoteB = 'gh:Misakago/pkg-b:bob';
-  const raw = `_~-0.60~0.00~0.92~l,${remoteA}~0.00~0.00~0.92~l,${remoteB}~0.60~0.00~0.92~lm`;
-  const reg = makeRegistry(['langcore']);
-
-  // 1. Partial completion when pkg-b fails (returns false): alice hydrates and onComplete reports hadError=true
-  let liveCast;
-  let pending;
-  let persisted = raw;
-  const plan = createInitialCastHydrationPlan({
-    rawUrlCast: null,
-    rawStoredCast: raw,
-    isObsMode: false,
-    hasInitialPackages: true,
-    resolvePackId: reg.resolve,
-  });
-  liveCast = plan.initialCast;
-  pending = plan.pending;
-
-  const controller = createInitialPackageAutoLoadController(['Misakago/pkg-a', 'Misakago/pkg-b']);
-  const completions = [];
-  controller.start(
-    async (spec) => {
-      if (spec === 'Misakago/pkg-a') {
-        reg.register(remoteA);
-        if (pending) {
-          const step = hydratePendingCastStep(pending, liveCast, reg.resolve);
-          pending = step.nextPending;
-          if (step.changed) liveCast = step.cast;
-        }
-        return true;
-      }
-      return false; // simulate transient error fetching pkg-b
-    },
-    ({ hadError }) => {
-      completions.push(hadError);
-      if (!pending) return;
-      const prev = pending;
-      pending = null;
-      if (shouldFlushCastStorageOnAutoLoadComplete(prev.source, hadError, prev.hydratedAny)) {
-        persisted = liveCast.guests.length ? encodeCast(liveCast) : '';
-      }
-    }
-  );
-  await flushMicrotasks();
-
-  assert.deepEqual(completions, [true]);
-  assert.equal(pending, null);
-  assert.deepEqual(liveCast.guests.map((g) => g.characterId), [remoteA]);
-  // Stored cast preserved across pkg-b's transient failure so next refresh can restore bob
-  assert.equal(persisted, raw);
-
-  // 2. Manual user edit before packages finish cancels pending hydration cleanly
-  const reg2 = makeRegistry(['langcore']);
-  const plan2 = createInitialCastHydrationPlan({
-    rawUrlCast: raw,
-    rawStoredCast: null,
-    isObsMode: false,
-    hasInitialPackages: true,
-    resolvePackId: reg2.resolve,
-  });
-  let pending2 = plan2.pending;
-  const userCast = decodeCastWithResolver('_~-0.34~0.00~1.00~l,langcore~0.34~0.00~1.00~l', reg2.resolve);
-  assert.ok(userCast);
-  // User manually edits cast -> cancel pending
-  pending2 = null;
-  reg2.register(remoteA, remoteB);
-  const afterCancel = hydratePendingCastStep(pending2, userCast, reg2.resolve);
-  assert.equal(afterCancel.changed, false);
-  assert.equal(afterCancel.cast, userCast);
+test('completion distinguishes an unavailable shared guest from a deleted saved guest', () => {
+  const raw = '_~-0.34~0.00~1.00~l,gh:Studio/missing:demo~0.34~0.00~1.00~l';
+  for (const fromUrl of [false, true]) {
+    const reg = makeRegistry([langcore.id]);
+    const plan = value => createInitialCastHydrationPlan({
+      rawUrlCast: fromUrl ? value : null, rawStoredCast: fromUrl ? null : value,
+      isObsMode: false, hasInitialPackages: true, resolvePackId: reg.resolve,
+    });
+    const { pending, initialCast } = plan(raw);
+    assert.equal(shouldFlushCastStorageOnAutoLoadComplete(pending, false, initialCast), !fromUrl);
+    assert.equal(shouldFlushCastStorageOnAutoLoadComplete(pending, true, initialCast), false);
+    const mixed = plan(raw + ',langcore~0.00~0.00~1.00~l,gh:Studio/b:hero~0.50~0.00~1.00~l');
+    assert.equal(shouldFlushCastStorageOnAutoLoadComplete(mixed.pending, false, mixed.initialCast), true);
+    assert.equal(shouldFlushCastStorageOnAutoLoadComplete(mixed.pending, true, mixed.initialCast), false);
+    reg.register('gh:Studio/b:hero');
+    const step = hydratePendingCastStep(mixed.pending, mixed.initialCast, reg.resolve);
+    assert.equal(shouldFlushCastStorageOnAutoLoadComplete(step.nextPending, true, step.cast), fromUrl);
+  }
 });

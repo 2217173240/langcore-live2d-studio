@@ -76,25 +76,16 @@ export const CLOUD_PROVIDERS: readonly CloudProvider[] = [
   },
 ];
 
-function canonicalProviderEndpoint(rawUrl: string): string | null {
-  if (typeof rawUrl !== 'string') return null;
-  const resolved = speechEndpoint(rawUrl);
-  if (!resolved) return null;
-  const parsed = new URL(resolved);
-  if (parsed.search) return null;
-  return `${parsed.origin}${parsed.pathname.toLowerCase()}`;
-}
-
 const PROVIDER_BY_ENDPOINT = new Map<string, CloudProvider>();
 for (const provider of CLOUD_PROVIDERS) {
-  const canonical = canonicalProviderEndpoint(provider.baseUrl);
-  if (canonical) PROVIDER_BY_ENDPOINT.set(canonical, provider);
+  const endpoint = speechEndpoint(provider.baseUrl);
+  if (endpoint) PROVIDER_BY_ENDPOINT.set(endpoint, provider);
 }
 
 /** Matches either a provider's service root (`.../v1`) or a full `/audio/speech` URL. */
 export function matchCloudProvider(baseUrl: string): CloudProvider | null {
-  const canonical = canonicalProviderEndpoint(baseUrl);
-  return canonical ? (PROVIDER_BY_ENDPOINT.get(canonical) ?? null) : null;
+  const endpoint = speechEndpoint(baseUrl);
+  return endpoint ? (PROVIDER_BY_ENDPOINT.get(endpoint) ?? null) : null;
 }
 
 export function cloudVoiceId(provider: CloudProvider, model: string, name: string): string {
@@ -102,12 +93,34 @@ export function cloudVoiceId(provider: CloudProvider, model: string, name: strin
   return provider.prefixWithModel ? `${effectiveModel || provider.defaultModel}:${name}` : name;
 }
 
+export function cloudProviderDefaults(provider: CloudProvider) {
+  return {
+    cloudModel: provider.defaultModel,
+    cloudVoice: cloudVoiceId(provider, provider.defaultModel, provider.voices[0].name),
+  };
+}
+
+/** An address can be cleared while typing. Only migrate a recognizable preset pair. */
+export function cloudFieldsForEndpoint(baseUrl: string, cloudModel: string, cloudVoice: string) {
+  const provider = matchCloudProvider(baseUrl);
+  const model = cloudModel.trim();
+  const voice = cloudVoice.trim();
+  if (provider && (model || voice)) {
+    const previous = CLOUD_PROVIDERS.find((p) =>
+      (!model || p.models.includes(model)) &&
+      (!voice || p.voices.some((v) => cloudVoiceId(p, model, v.name) === voice))
+    );
+    if (previous && previous !== provider) return cloudProviderDefaults(provider);
+  }
+  return { cloudModel, cloudVoice: normalizePrefixedCloudVoice(baseUrl, cloudModel, cloudVoice) };
+}
+
 /**
  * Extracts the short preset voice name (e.g. `"anna"`) if `cloudVoice` is a `<model>:<preset>`
  * voice for a `prefixWithModel` provider under either `previousModel` or one of the provider's
  * built-in models. Returns `null` for custom voice URIs (e.g. `"speech:..."`) or unknown voices.
  */
-export function extractPrefixedPresetVoiceName(
+function extractPrefixedPresetVoiceName(
   provider: CloudProvider,
   cloudVoice: string,
   previousModel?: string
@@ -155,7 +168,7 @@ export function syncCloudVoiceForModelChange(params: {
  * Heals a stale built-in `<otherBuiltInModel>:<presetVoice>` pair (e.g. loaded from storage)
  * for a `prefixWithModel` provider while leaving custom voices unmodified.
  */
-export function normalizePrefixedCloudVoice(
+function normalizePrefixedCloudVoice(
   baseUrl: string,
   cloudModel: string,
   cloudVoice: string

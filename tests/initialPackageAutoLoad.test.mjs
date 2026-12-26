@@ -6,9 +6,6 @@ import {
 } from '../src/packages/initialPackageAutoLoad.ts';
 import { fetchGitHubPackage } from '../src/packages/githubPackageRepo.ts';
 
-function flushMicrotasks() {
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
 
 test('resolveInitialPackageSpecs merges ?pkg= and legacy ?accessories= in order without duplicates', () => {
   assert.deepEqual(
@@ -37,218 +34,90 @@ test('resolveInitialPackageSpecs merges ?pkg= and legacy ?accessories= in order 
   );
 });
 
-test('controller runs initial URL auto-load once and ignores subsequent start() calls (e.g. after locale switches)', async () => {
-  const controller = createInitialPackageAutoLoadController(['Misakago/pkg-a', 'Misakago/pkg-b']);
+test('auto-load selects only the first unique package, wears all accessories and stays complete on remount', async () => {
+  const controller = createInitialPackageAutoLoadController(['alice/a', ' alice/a ', 'alice/b']);
+  const completed = Promise.withResolvers();
   const calls = [];
-
-  const cleanup1 = controller.start(async (spec, opts) => {
-    calls.push({
-      spec,
-      autoWear: opts.autoWear,
-      autoSelectCharacter: opts.autoSelectCharacter,
-      aborted: opts.signal.aborted,
-    });
-  });
-
-  await flushMicrotasks();
-
-  assert.equal(controller.hasCompleted(), true);
-  assert.deepEqual(calls, [
-    { spec: 'Misakago/pkg-a', autoWear: true, autoSelectCharacter: true, aborted: false },
-    { spec: 'Misakago/pkg-b', autoWear: true, autoSelectCharacter: false, aborted: false },
-  ]);
-
-  // Simulate re-triggering the effect after switching UI language (even if cleanup runs first)
-  cleanup1();
-  const cleanup2 = controller.start(async (spec) => {
-    calls.push({ spec, unexpected: true });
-  });
-  await flushMicrotasks();
-  cleanup2();
-
-  assert.equal(calls.length, 2);
-  assert.equal(controller.hasCompleted(), true);
-});
-
-test('controller supports React StrictMode double-mount by aborting first run and completing second run once', async () => {
-  const controller = createInitialPackageAutoLoadController(['Misakago/pkg-a', 'Misakago/pkg-b']);
-  const started = [];
-  const applied = [];
-
-  let resolveFirstFetch;
-  const firstFetchBlocked = new Promise((resolve) => {
-    resolveFirstFetch = resolve;
-  });
-
-  let callCount = 0;
-  const loader = async (spec, opts) => {
-    const idx = ++callCount;
-    started.push({ idx, spec, autoSelectCharacter: opts.autoSelectCharacter });
-    if (idx === 1) {
-      await firstFetchBlocked;
-    }
-    if (opts.signal.aborted) return;
-    applied.push({ idx, spec, autoSelectCharacter: opts.autoSelectCharacter });
+  const load = async (spec, { autoWear, autoSelectCharacter, signal }) => {
+    calls.push([spec, autoWear, autoSelectCharacter, signal.aborted]);
   };
-
-  // StrictMode Mount #1
-  const cleanupMount1 = controller.start(loader);
-  assert.equal(controller.hasCompleted(), false);
-
-  // StrictMode synchronous Cleanup #1 aborts Mount #1 before it finishes
-  cleanupMount1();
-
-  // StrictMode Mount #2 starts cleanly and finishes all specs
-  const cleanupMount2 = controller.start(loader);
-  await flushMicrotasks();
-
-  // Mount #1's late promise settles after Mount #2 completed; must stay ignored
-  resolveFirstFetch();
-  await flushMicrotasks();
-
-  assert.equal(controller.hasCompleted(), true);
-  assert.deepEqual(
-    started.map((s) => ({ spec: s.spec, autoSelectCharacter: s.autoSelectCharacter })),
-    [
-      { spec: 'Misakago/pkg-a', autoSelectCharacter: true },
-      { spec: 'Misakago/pkg-a', autoSelectCharacter: true },
-      { spec: 'Misakago/pkg-b', autoSelectCharacter: false },
-    ]
-  );
-  assert.deepEqual(
-    applied.map((a) => ({ spec: a.spec, autoSelectCharacter: a.autoSelectCharacter })),
-    [
-      { spec: 'Misakago/pkg-a', autoSelectCharacter: true },
-      { spec: 'Misakago/pkg-b', autoSelectCharacter: false },
-    ]
-  );
-
-  // Subsequent re-trigger after StrictMode completion must be a no-op
-  cleanupMount2();
-  controller.start(loader);
-  await flushMicrotasks();
-  assert.equal(applied.length, 2);
-});
-
-test('controller invokes onComplete once after all specs settle (never on aborted StrictMode cleanup) and reports hadError', async () => {
-  const controller = createInitialPackageAutoLoadController(['Misakago/pkg-ok', 'Misakago/pkg-false']);
-  const summaries = [];
-
-  let releaseFirst;
-  const gate = new Promise((resolve) => {
-    releaseFirst = resolve;
-  });
-  let calls = 0;
-  const loader = async (spec, opts) => {
-    calls += 1;
-    if (calls === 1) await gate;
-    if (opts.signal.aborted) return false;
-    return spec === 'Misakago/pkg-ok';
-  };
-
-  // Mount #1 aborted before completion must NOT invoke onComplete
-  const cleanup1 = controller.start(loader, (summary) => summaries.push({ run: 1, ...summary }));
-  cleanup1();
-
-  // Mount #2 completes and invokes onComplete once with hadError=true (pkg-false returned false)
-  controller.start(loader, (summary) => summaries.push({ run: 2, ...summary }));
-  releaseFirst();
-  await flushMicrotasks();
-
-  assert.deepEqual(summaries, [{ run: 2, hadError: true }]);
-
-  // Empty controller is already completed and does not invoke onComplete
-  let emptyCompleted = false;
-  createInitialPackageAutoLoadController([]).start(async () => true, () => {
-    emptyCompleted = true;
-  });
-  await flushMicrotasks();
-  assert.equal(emptyCompleted, false);
-
-  // Throwing loader marks hadError=true and clean loader marks hadError=false
-  const throwSummaries = [];
-  createInitialPackageAutoLoadController(['Misakago/throws']).start(
-    async () => {
-      throw new Error('boom');
-    },
-    (summary) => throwSummaries.push(summary)
-  );
-  const okSummaries = [];
-  createInitialPackageAutoLoadController(['Misakago/ok']).start(
-    async () => true,
-    (summary) => okSummaries.push(summary)
-  );
-  await flushMicrotasks();
-  assert.deepEqual(throwSummaries, [{ hadError: true }]);
-  assert.deepEqual(okSummaries, [{ hadError: false }]);
-});
-
-test('mid-flight abort stops remaining repos in sequence and resets state for a clean retry if remounted', async () => {
-  const controller = createInitialPackageAutoLoadController(['Misakago/pkg-a', 'Misakago/pkg-b']);
-  const visited = [];
-
-  let releaseFirst;
-  const gate = new Promise((resolve) => {
-    releaseFirst = resolve;
-  });
-
-  const cleanup = controller.start(async (spec, opts) => {
-    visited.push(spec);
-    if (spec === 'Misakago/pkg-a') {
-      await gate;
-    }
-    if (opts.signal.aborted) return;
-  });
-
+  const cleanup = controller.start(load, completed.resolve);
+  assert.deepEqual(await completed.promise, { hadError: false });
   cleanup();
-  releaseFirst();
-  await flushMicrotasks();
-
-  // pkg-b must never start once aborted
-  assert.deepEqual(visited, ['Misakago/pkg-a']);
-  assert.equal(controller.hasCompleted(), false);
+  controller.start(load, assert.fail);
+  assert.deepEqual(calls, [
+    ['alice/a', true, true, false],
+    ['alice/b', true, false, false],
+  ]);
 });
 
-test('controller continues loading remaining specs when an earlier loader rejects, without re-triggering later', async () => {
-  const controller = createInitialPackageAutoLoadController(['Misakago/broken', 'Misakago/healthy']);
-  const visited = [];
-
-  controller.start(async (spec) => {
-    visited.push(spec);
-    if (spec === 'Misakago/broken') {
-      throw new Error('Network failure');
-    }
+test('cleanup aborts the pending request and a late completion cannot finish or advance the replacement run', async () => {
+  const controller = createInitialPackageAutoLoadController(['alice/a', 'alice/b']);
+  const first = Promise.withResolvers();
+  const replacement = Promise.withResolvers();
+  const completed = Promise.withResolvers();
+  const runs = [];
+  const summaries = [];
+  const start = (name, gate) => controller.start(async (spec, { signal }) => {
+    runs.push({ name, spec, signal });
+    if (spec === 'alice/a') await gate.promise;
+  }, summary => {
+    summaries.push({ name, ...summary });
+    completed.resolve();
   });
-  await flushMicrotasks();
 
-  assert.deepEqual(visited, ['Misakago/broken', 'Misakago/healthy']);
-  assert.equal(controller.hasCompleted(), true);
+  const cleanup = start('aborted', first);
+  const redundant = start('already running', first);
+  redundant();
+  assert.equal(runs[0].signal.aborted, false);
+  cleanup();
+  assert.equal(runs[0].signal.aborted, true);
+  start('replacement', replacement);
+  cleanup();
+  first.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(summaries, []);
+  assert.deepEqual(runs.map(r => [r.name, r.spec]), [['aborted', 'alice/a'], ['replacement', 'alice/a']]);
+  assert.equal(runs[1].signal.aborted, false);
 
-  // Must not retry on subsequent re-renders
-  controller.start(async (spec) => {
-    visited.push(spec);
-  });
-  await flushMicrotasks();
-  assert.deepEqual(visited, ['Misakago/broken', 'Misakago/healthy']);
+  replacement.resolve();
+  await completed.promise;
+  assert.deepEqual(summaries, [{ name: 'replacement', hadError: false }]);
+  assert.deepEqual(runs.slice(1).map(r => r.spec), ['alice/a', 'alice/b']);
 });
 
-test('controller deduplicates direct specs and treats empty spec lists as immediately completed', async () => {
-  const empty = createInitialPackageAutoLoadController(['', '   ']);
-  let called = false;
-  assert.equal(empty.hasCompleted(), true);
-  empty.start(async () => {
-    called = true;
-  });
-  await flushMicrotasks();
-  assert.equal(called, false);
+test('a rejected or failed package reports an error and still loads subsequent repositories once', async () => {
+  for (const failure of ['reject', 'false']) {
+    const controller = createInitialPackageAutoLoadController(['alice/broken', 'alice/healthy']);
+    const summaries = [];
+    const completed = Promise.withResolvers();
+    const visited = [];
+    const load = async spec => {
+      visited.push(spec);
+      if (spec === 'alice/healthy') return true;
+      if (failure === 'reject') throw new Error('Unavailable');
+      return false;
+    };
+    const finish = summary => {
+      summaries.push(summary);
+      completed.resolve();
+    };
+    controller.start(load, finish);
+    await completed.promise;
+    controller.start(load, finish);
+    assert.deepEqual(visited, ['alice/broken', 'alice/healthy']);
+    assert.deepEqual(summaries, [{ hadError: true }]);
+  }
+});
 
-  const deduped = createInitialPackageAutoLoadController(['Misakago/pkg-a', '  Misakago/pkg-a  ', 'Misakago/pkg-b']);
-  const loaded = [];
-  deduped.start(async (spec) => {
-    loaded.push(spec);
-  });
-  await flushMicrotasks();
-  assert.deepEqual(loaded, ['Misakago/pkg-a', 'Misakago/pkg-b']);
+test('empty startup options neither load repositories nor emit a completion', async () => {
+  const effects = [];
+  createInitialPackageAutoLoadController(['', '   ']).start(
+    async spec => effects.push(spec),
+    summary => effects.push(summary)
+  );
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(effects, []);
 });
 
 test('fetchGitHubPackage rejects immediately with AbortError when passed a pre-aborted signal', async () => {

@@ -1,5 +1,8 @@
 import type { ParamId } from './live2d.ts';
 
+export const AGENT_QUEUE_CAPACITY = 64;
+export const UPLOAD_EXPORT_TIMEOUT_MS = 30_000;
+
 export type AgentClientRole = 'studio' | 'pet';
 
 export type AgentTarget = 'primary' | 'studio' | 'pet' | 'all';
@@ -105,6 +108,8 @@ export interface AgentClientCapabilities {
   expressions: string[];
   props: AgentPropCapability[];
   canRecord: boolean;
+  /** This renderer echoes playbackId on clip events and recording uploads. */
+  supportsPlaybackId?: boolean;
   /** True when this client has paused local playback (e.g. Studio while Desktop Pet owns rendering). */
   paused?: boolean;
 }
@@ -149,6 +154,9 @@ export type AgentDriverClientMessage =
       type: 'event';
       event: AgentEventKind;
       requestId?: string;
+      playbackId?: string;
+      /** Audio and recording can fail independently while the clip keeps playing. */
+      component?: 'audio' | 'recording';
       queueLength?: number;
       state?: AgentSemanticState;
       outputPath?: string;
@@ -169,6 +177,8 @@ export type AgentDriverServerMessage =
   | {
       type: 'perform';
       requestId: string;
+      /** Bridge-assigned identity for this delivery, independent of a caller's reusable requestId. */
+      playbackId: string;
       mode: AgentPerformMode;
       payload: AgentPerformRequest;
       allowAudio: boolean;
@@ -183,6 +193,8 @@ export type AgentDriverServerMessage =
       type: 'interrupt';
       requestId: string;
       resetState: boolean;
+      /** A previous primary keeps any work explicitly addressed to its own role. */
+      primaryOnly?: boolean;
     };
 
 export interface AgentStatusResponse {

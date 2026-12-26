@@ -226,8 +226,17 @@ export function deduplicateLocalCharacterPacks(
   return retargetSiblingTransforms(renamed, packs.map(declaredPackIdentity));
 }
 
-export function registerRemoteCharacterPacks(packs: readonly CharacterPack[]): void {
+/** Replacing a repository publishes one snapshot, even when its new character list is empty. */
+export function registerRemoteCharacterPacks(packs: readonly CharacterPack[], replaceRepoSpec?: string): void {
   let changed = false;
+  if (replaceRepoSpec) {
+    for (const [id, pack] of remotePackById) {
+      if (pack.remoteSource?.repoSpec === replaceRepoSpec) {
+        remotePackById.delete(id);
+        changed = true;
+      }
+    }
+  }
   for (const pack of packs) {
     if (packById.has(pack.id)) {
       // Never shadow built-in character packs; release local blob URLs on skipped entries.
@@ -245,17 +254,6 @@ export function registerRemoteCharacterPacks(packs: readonly CharacterPack[]): v
     }
     remotePackById.set(pack.id, pack);
     changed = true;
-  }
-  if (changed) rebuildAllPacksCache();
-}
-
-export function unregisterRemoteCharacterPacks(repoSpec: string): void {
-  let changed = false;
-  for (const [id, pack] of remotePackById.entries()) {
-    if (pack.remoteSource?.repoSpec === repoSpec) {
-      remotePackById.delete(id);
-      changed = true;
-    }
   }
   if (changed) rebuildAllPacksCache();
 }

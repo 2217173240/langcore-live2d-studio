@@ -4,6 +4,7 @@ const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen, session } 
 const fs = require('node:fs');
 const path = require('node:path');
 const {
+  PET_ASPECT_RATIO,
   getDefaultBounds,
   scaleBoundsFromCenter,
   scaleBoundsFromTopLeft,
@@ -426,7 +427,7 @@ function stepResizeNow() {
   resizeState.lastCursorY = cursor.y;
   const dx = cursor.x - resizeState.startCursorX;
   const dy = cursor.y - resizeState.startCursorY;
-  const deltaWidth = Math.abs(dx) >= Math.abs(dy) ? dx : dy * (340 / 460);
+  const deltaWidth = Math.abs(dx) >= Math.abs(dy) ? dx : dy * PET_ASPECT_RATIO;
   const next = scaleBoundsFromTopLeft(
     resizeState.startBounds,
     resizeState.startBounds.width + deltaWidth,
@@ -545,7 +546,11 @@ function applyPassthrough(passthrough, rendererCtrlArmed = false) {
  * the old page goes away, or a window that was solid at that moment keeps blocking clicks on its
  * transparent area until the cursor crosses the character again.
  */
-function resetPassthroughForNewPage() {
+function resetPageInputAndPlayback() {
+  stopGestureLoop(true);
+  wheelZoomState = null;
+  clearTimeout(playbackTimer);
+  playbackTimer = null;
   lastCtrlUnlockArmed = false;
   setWindowIgnoreMouseEvents(true, trayState.clickThroughLocked ? lockedForwardFallback : true);
 }
@@ -569,6 +574,15 @@ function setClickThroughLocked(locked) {
   sendMainAction({ type: 'lock-changed', locked: next });
 }
 
+function publishCaptureProtection() {
+  rebuildTrayMenu();
+  sendMainAction({
+    type: 'capture-protection-changed',
+    captureProtected: trayState.captureProtected,
+    captureProtectionSupported: isCaptureProtectionAvailable(),
+  });
+}
+
 function applyContentProtection(targetWin, enabled) {
   if (!isCaptureProtectionAvailable() || !targetWin || targetWin.isDestroyed()) return false;
   try {
@@ -577,6 +591,7 @@ function applyContentProtection(targetWin, enabled) {
   } catch (err) {
     captureProtectionDisabled = true;
     trayState.captureProtected = false;
+    publishCaptureProtection();
     warnOnce(
       'content-protection',
       `[pet-main] setContentProtection unavailable: ${err && err.message ? err.message : String(err)}\n`
@@ -587,17 +602,10 @@ function applyContentProtection(targetWin, enabled) {
 
 function setCaptureProtected(protectedState) {
   if (isQuitting) return;
-  if (!isCaptureProtectionAvailable()) {
-    trayState.captureProtected = false;
-    rebuildTrayMenu();
-    sendMainAction({ type: 'capture-protection-changed', captureProtected: false });
-    return;
-  }
   const next = Boolean(protectedState);
-  const applied = applyContentProtection(win, next);
-  trayState.captureProtected = applied && next;
-  rebuildTrayMenu();
-  sendMainAction({ type: 'capture-protection-changed', captureProtected: trayState.captureProtected });
+  if (!applyContentProtection(win, next)) return;
+  trayState.captureProtected = next;
+  publishCaptureProtection();
 }
 
 function resetLockedInputOnHide() {
@@ -608,22 +616,24 @@ function resetLockedInputOnHide() {
   }
 }
 
+function showPetWindow() {
+  applyPetBackgroundThrottling(win, true);
+  enforceFramelessChrome(win);
+  applyContentProtection(win, trayState.captureProtected);
+  win.showInactive();
+  safeSetAlwaysOnTop(win, true, 'screen-saver');
+  enforceFramelessChrome(win);
+  safeSetIgnoreMouseEvents(win, currentPassthrough, currentForward);
+  if (trayState.captureProtected) applyContentProtection(win, true);
+  startCursorPolling();
+}
+
 function setWindowVisible(visible) {
   if (isQuitting || !win || win.isDestroyed()) return;
   const next = Boolean(visible);
   trayState.visible = next;
   if (next) {
-    applyPetBackgroundThrottling(win, true);
-    enforceFramelessChrome(win);
-    applyContentProtection(win, trayState.captureProtected);
-    win.showInactive();
-    safeSetAlwaysOnTop(win, true, 'screen-saver');
-    enforceFramelessChrome(win);
-    safeSetIgnoreMouseEvents(win, currentPassthrough, currentForward);
-    if (trayState.captureProtected) {
-      applyContentProtection(win, true);
-    }
-    startCursorPolling();
+    showPetWindow();
   } else {
     resetLockedInputOnHide();
     // Chromium ignores the widget's hide transition while throttling is disabled.
@@ -1043,16 +1053,6 @@ function setupIpc() {
     stopGestureLoop(true);
   });
 
-  ipcMain.on('pet:reset-bounds', (event) => {
-    if (isQuitting || !isPetSender(event)) return;
-    resetWindowBounds();
-  });
-
-  ipcMain.on('pet:set-visible', (event, visible) => {
-    if (isQuitting || !isPetSender(event)) return;
-    setWindowVisible(visible);
-  });
-
   ipcMain.handle('pet:get-main-state', (event) => {
     if (!isPetSender(event)) return null;
     return {
@@ -1081,11 +1081,6 @@ function setupIpc() {
       });
     }
     menu.popup({ window: win });
-  });
-
-  ipcMain.on('pet:close', (event) => {
-    if (isQuitting || !isPetSender(event)) return;
-    gracefulQuit();
   });
 
   ipcMain.on('pet:sync-tray', (event, payload) => {
@@ -1179,17 +1174,7 @@ function createPetWindow() {
       applyPetBackgroundThrottling(win, false);
       return;
     }
-    applyPetBackgroundThrottling(win, true);
-    enforceFramelessChrome(win);
-    applyContentProtection(win, trayState.captureProtected);
-    win.showInactive();
-    safeSetAlwaysOnTop(win, true, 'screen-saver');
-    enforceFramelessChrome(win);
-    safeSetIgnoreMouseEvents(win, currentPassthrough, currentForward);
-    if (trayState.captureProtected) {
-      applyContentProtection(win, true);
-    }
-    startCursorPolling();
+    showPetWindow();
   });
 
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -1201,7 +1186,7 @@ function createPetWindow() {
   win.webContents.on('did-start-loading', () => {
     mainFrameLoadFailed = false;
   });
-  win.webContents.on('did-navigate', resetPassthroughForNewPage);
+  win.webContents.on('did-navigate', resetPageInputAndPlayback);
   win.webContents.on('did-finish-load', () => {
     const currentUrl =
       typeof win?.webContents?.getURL === 'function' ? String(win.webContents.getURL() || '') : '';
@@ -1220,8 +1205,7 @@ function createPetWindow() {
     }
   });
   win.webContents.on('render-process-gone', (_event, details) => {
-    stopGestureLoop(false);
-    resetPassthroughForNewPage();
+    resetPageInputAndPlayback();
     const reason = details && details.reason ? details.reason : 'unknown';
     warnLog(`[pet-main] render-process-gone: ${reason}\n`);
     if (reason !== 'clean-exit') {

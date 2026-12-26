@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { runInNewContext } from 'node:vm';
-import { createRequire } from 'node:module';
 import { PNG } from 'pngjs';
-import { WebSocketServer } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
+import { createServer as createViteServer } from 'vite';
+import { agentDriverPlugin } from '../server/agentDriverPlugin.ts';
 import {
   DEFAULT_BRIDGE_CAPABILITIES,
   formatBridgeToolResponse,
@@ -20,6 +20,7 @@ import { createTextureViewerServer } from '../scripts/texture-viewer/server.mjs'
 import { vtsIphoneBridgePlugin } from '../scripts/vtsIphoneBridgePlugin.mjs';
 import {
   AGENT_WS_MAX_PAYLOAD_BYTES,
+  AGENT_WS_PATH,
   createAgentDriverCore,
 } from '../server/agentDriverCore.ts';
 import { createPetBridgeCore } from '../server/petBridgeCore.ts';
@@ -35,24 +36,6 @@ async function waitFor(predicate, timeoutMs = 4000, stepMs = 15) {
     await new Promise((resolve) => setTimeout(resolve, stepMs));
   }
   return false;
-}
-
-class MockWs extends EventEmitter {
-  constructor() {
-    super();
-    this.readyState = 1;
-    this.sent = [];
-  }
-  send(data) {
-    this.sent.push(JSON.parse(String(data)));
-  }
-  receive(obj) {
-    this.emit('message', JSON.stringify(obj));
-  }
-  close() {
-    this.readyState = 3;
-    this.emit('close');
-  }
 }
 
 function makeMockReq({
@@ -304,7 +287,7 @@ test('Gemini Live CLI keeps GEMINI_API_KEY fail-fast, boots degraded without bri
   await new Promise((resolve) => bridge.listen(0, '127.0.0.1', resolve));
   const bridgePort = bridge.address().port;
 
-  const wss = new WebSocketServer({ port: 0 });
+  const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await new Promise((resolve) => wss.once('listening', resolve));
   const wsPort = wss.address().port;
 
@@ -393,258 +376,16 @@ test('Gemini Live CLI keeps GEMINI_API_KEY fail-fast, boots degraded without bri
   assert.equal(toolResp.response.status, 400);
   assert.equal(toolResp.response.error, 'UNKNOWN_EXPR');
 
+  // This bridge has no interrupt endpoint. A rejected stop must not claim success.
+  assert.ok(await waitFor(() => stdout.split('You >').length - 1 >= 4, 3000));
+  child.stdin.write('/stop\n');
+  assert.ok(await waitFor(() => stdout.split('You >').length - 1 >= 5, 3000));
+  assert.doesNotMatch(stdout, /\[Interrupted\]/);
+  assert.ok(await waitFor(() => stderr.includes('404'), 3000));
+
   // Closing the Live WS exits cleanly instead of hanging.
   activeSocket?.close();
   assert.ok(await waitFor(() => child.exitCode !== null, 3000));
-});
-
-test('electron/pet-main.cjs degrades cleanly without Tray or window capabilities, recovers with bounded backoff, and catches whenReady failures', async () => {
-  const mainUrl = new URL('../electron/pet-main.cjs', import.meta.url);
-  const mainSrc = fs.readFileSync(mainUrl, 'utf8');
-  const reqFromMain = createRequire(mainUrl);
-
-  function loadPetMain({ trayThrows = false, capThrows = false, readyReject = null, platform = 'darwin' } = {}) {
-    let win = null;
-    let trayInstance = null;
-    let loadCalls = 0;
-    let quitCalls = 0;
-    let scheduledTimers = [];
-    let nextTimerId = 1;
-    let stderrOut = '';
-    let currentUrl = 'http://127.0.0.1:5179/?mode=pet';
-    const appEvents = new EventEmitter();
-    const invokeHandlers = new Map();
-    const ipcMain = Object.assign(new EventEmitter(), {
-      handle(name, fn) {
-        invokeHandlers.set(name, fn);
-      },
-    });
-    const contents = Object.assign(new EventEmitter(), {
-      isDestroyed: () => false,
-      getURL: () => currentUrl,
-      setWindowOpenHandler() {},
-      setBackgroundThrottling() {},
-      getBackgroundThrottling: () => true,
-      send() {},
-    });
-
-    class BrowserWindow extends EventEmitter {
-      constructor() {
-        super();
-        win = this;
-      }
-      webContents = contents;
-      isDestroyed() { return false; }
-      isVisible() { return true; }
-      getBounds() { return { x: 0, y: 0, width: 340, height: 460 }; }
-      setShape() {}
-      setBounds() {}
-      setAlwaysOnTop() {
-        if (capThrows) throw new Error('alwaysOnTop rejected');
-      }
-      setIgnoreMouseEvents() {
-        if (capThrows) throw new Error('ignoreMouseEvents rejected');
-      }
-      setContentProtection() {
-        if (capThrows) throw new Error('contentProtection rejected');
-      }
-      loadURL() {
-        loadCalls += 1;
-        return Promise.resolve();
-      }
-      showInactive() {}
-      hide() {}
-      destroy() {}
-    }
-
-    class Tray extends EventEmitter {
-      constructor() {
-        super();
-        if (trayThrows) throw new Error('AppIndicator unavailable');
-        trayInstance = this;
-        this.menu = null;
-      }
-      setToolTip() {}
-      setContextMenu(menu) {
-        this.menu = menu;
-      }
-      destroy() {}
-    }
-
-    const readyPromise = readyReject ? Promise.reject(readyReject) : Promise.resolve();
-    const electron = {
-      ipcMain,
-      BrowserWindow,
-      Tray,
-      nativeImage: {
-        createFromPath: () => ({ isEmpty: () => false }),
-        createEmpty: () => ({}),
-      },
-      Menu: {
-        setApplicationMenu() {},
-        buildFromTemplate: (items) => ({ items }),
-      },
-      session: {
-        defaultSession: {
-          setPermissionCheckHandler() {},
-          setPermissionRequestHandler() {},
-        },
-      },
-      screen: {
-        getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1280, height: 720 } }),
-        getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1280, height: 720 } }],
-      },
-      app: {
-        on: (event, fn) => appEvents.on(event, fn),
-        getPath: () => os.tmpdir(),
-        requestSingleInstanceLock: () => true,
-        whenReady: () => readyPromise,
-        quit: () => { quitCalls += 1; },
-      },
-    };
-
-    const proc = Object.assign(new EventEmitter(), {
-      argv: [],
-      platform,
-      exit() {},
-      stderr: {
-        write(chunk) {
-          stderrOut += String(chunk);
-        },
-      },
-    });
-
-    const context = {
-      __dirname: path.dirname(fileURLToPath(mainUrl)),
-      process: proc,
-      setTimeout(fn, delay) {
-        const entry = { id: nextTimerId++, fn, delay, cleared: false };
-        scheduledTimers.push(entry);
-        return entry.id;
-      },
-      clearTimeout(id) {
-        const found = scheduledTimers.find((t) => t.id === id);
-        if (found) found.cleared = true;
-      },
-      setInterval: () => 1,
-      clearInterval() {},
-      require(id) {
-        if (id === 'electron') return electron;
-        if (id === 'node:fs') return { existsSync: () => false, readFileSync: () => 'null', writeFileSync() {} };
-        if (id === './petInput.cjs') return { ...reqFromMain(id), createPlatformInput: () => ({ hasControlPolling: false, dispose() {} }) };
-        return reqFromMain(id);
-      },
-    };
-
-    runInNewContext(mainSrc, context);
-    return {
-      context,
-      getWin: () => win,
-      getTray: () => trayInstance,
-      getLoadCalls: () => loadCalls,
-      getQuitCalls: () => quitCalls,
-      getTimers: () => scheduledTimers,
-      getStderr: () => stderrOut,
-      setUrl: (url) => { currentUrl = url; },
-      emitApp: (event, ...args) => appEvents.emit(event, ...args),
-      hasActiveTimer: () => scheduledTimers.some((t) => !t.cleared),
-      invoke: (name) => invokeHandlers.get(name)?.({ sender: contents }),
-      fireNextTimer() {
-        const next = scheduledTimers.find((t) => !t.cleared);
-        if (!next) return null;
-        next.cleared = true;
-        next.fn();
-        return next;
-      },
-    };
-  }
-
-  // Case 1: Tray throws + window capability calls throw -> window still boots, warnings logged once, captureProtection disabled.
-  const degraded = loadPetMain({ trayThrows: true, capThrows: true, platform: 'darwin' });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(degraded.getWin(), 'pet window must still be created when Tray throws');
-  assert.equal(degraded.getTray(), null);
-  degraded.context.setClickThroughLocked(true);
-  degraded.context.setCaptureProtected(true);
-  degraded.context.setCaptureProtected(true);
-  degraded.context.setWindowVisible(true);
-  const state = degraded.invoke('pet:get-main-state');
-  assert.equal(state.captureProtectionSupported, false);
-  assert.equal(state.captureProtected, false);
-  assert.equal((degraded.getStderr().match(/setIgnoreMouseEvents unavailable/g) || []).length, 1);
-  assert.equal((degraded.getStderr().match(/setAlwaysOnTop unavailable/g) || []).length, 1);
-  assert.equal((degraded.getStderr().match(/setContentProtection unavailable/g) || []).length, 1);
-  assert.equal((degraded.getStderr().match(/tray unavailable/g) || []).length, 1);
-
-  // Case 2: Bounded recovery backoff + ignore ERR_ABORTED/subframe/clean-exit + manual tray reload resets attempts.
-  const recovery = loadPetMain({ trayThrows: false, capThrows: false });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(recovery.getLoadCalls(), 1);
-  const reloadItem = recovery.getTray().menu.items.find((item) => item.label === 'Reload Pet');
-  assert.ok(reloadItem, 'tray menu must include manual reload item');
-
-  const wc = recovery.getWin().webContents;
-  wc.emit('did-fail-load', {}, -3, 'ERR_ABORTED', 'http://127.0.0.1:5179', true);
-  wc.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:5179', false);
-  wc.emit('render-process-gone', {}, { reason: 'clean-exit' });
-  assert.equal(recovery.getTimers().length, 0);
-
-  const delays = [];
-  for (let i = 0; i < 6; i++) {
-    wc.emit('render-process-gone', {}, { reason: 'crashed' });
-    const fired = recovery.fireNextTimer();
-    if (fired) delays.push(fired.delay);
-  }
-  assert.deepEqual(delays, [1000, 2000, 4000, 8000]);
-  assert.equal(recovery.getLoadCalls(), 5);
-  assert.match(recovery.getStderr(), /renderer recovery halted after 4 attempts/);
-
-  // Manual tray reload resets backoff counter.
-  reloadItem.click();
-  assert.equal(recovery.getLoadCalls(), 6);
-
-  // Error-page did-finish-load (both via mainFrameLoadFailed and chrome-error: URL) must NOT cancel recovery.
-  wc.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:5179', true);
-  assert.equal(recovery.hasActiveTimer(), true);
-  wc.emit('did-finish-load');
-  assert.equal(recovery.hasActiveTimer(), true);
-  const firstFailTimer = recovery.fireNextTimer();
-  assert.equal(firstFailTimer.delay, 1000);
-
-  recovery.setUrl('chrome-error://chromewebdata/');
-  wc.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:5179', true);
-  wc.emit('did-start-loading');
-  wc.emit('did-finish-load');
-  assert.equal(recovery.hasActiveTimer(), true);
-  const secondFailTimer = recovery.fireNextTimer();
-  assert.equal(secondFailTimer.delay, 2000);
-
-  // Clean navigation completing resets backoff attempts back to 0 and clears any pending timer.
-  recovery.setUrl('http://127.0.0.1:5179/?mode=pet');
-  wc.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:5179', true);
-  assert.equal(recovery.hasActiveTimer(), true);
-  wc.emit('did-start-loading');
-  wc.emit('did-finish-load');
-  assert.equal(recovery.hasActiveTimer(), false);
-  wc.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:5179', true);
-  assert.equal(recovery.fireNextTimer().delay, 1000);
-
-  // Pending reload timer is cleared on before-quit and on window closed.
-  wc.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:5179', true);
-  assert.equal(recovery.hasActiveTimer(), true);
-  recovery.emitApp('before-quit');
-  assert.equal(recovery.hasActiveTimer(), false);
-
-  wc.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:5179', true);
-  assert.equal(recovery.hasActiveTimer(), true);
-  recovery.getWin().emit('closed');
-  assert.equal(recovery.hasActiveTimer(), false);
-
-  // Case 3: app.whenReady rejection is caught and calls app.quit().
-  const badBoot = loadPetMain({ readyReject: new Error('gpu init failed') });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(badBoot.getQuitCalls(), 1);
-  assert.match(badBoot.getStderr(), /startup failed: gpu init failed/);
 });
 
 test('presenceDevPlugin enforces 1024-byte POST limit (413) and handles req error (400)', async () => {
@@ -718,7 +459,7 @@ test('presenceDevPlugin enforces 1024-byte POST limit (413) and handles req erro
   assert.equal(okRes.getJson().count, 1);
 });
 
-test('agentDriverCore guards malformed URLs, clears stale activeRequestId on owner disconnect, handles FS errors as JSON, and plugin sets WS maxPayload', async () => {
+test('agentDriverCore guards malformed URLs and handles FS errors as JSON', async () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-srv-agent-'));
   const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
 
@@ -730,20 +471,6 @@ test('agentDriverCore guards malformed URLs, clears stale activeRequestId on own
       badUrlRes
     );
     assert.equal(handledBad, false);
-
-    // Owner disconnect clears activeRequestId and empties queueLength when last client leaves.
-    const ws1 = new MockWs();
-    const ws2 = new MockWs();
-    core.handleWsConnection(ws1, 'studio');
-    core.handleWsConnection(ws2, 'pet');
-    ws1.receive({ type: 'event', event: 'started', requestId: 'req-a', queueLength: 2 });
-    assert.equal(core.getStatus().activeRequestId, 'req-a');
-    assert.equal(core.getStatus().queueLength, 2);
-    ws2.close();
-    assert.equal(core.getStatus().activeRequestId, 'req-a');
-    ws1.close();
-    assert.equal(core.getStatus().activeRequestId, null);
-    assert.equal(core.getStatus().queueLength, 0);
 
     // FS mkdirSync failure returns structured 500 JSON (file exists where `exports` dir must be created).
     fs.writeFileSync(path.join(tmpRoot, 'exports'), 'not-a-directory');
@@ -767,15 +494,40 @@ test('agentDriverCore guards malformed URLs, clears stale activeRequestId on own
     );
     assert.equal(audio404Res.statusCode, 404);
     assert.equal(audio404Res.getJson().ok, false);
-
-    // agentDriverPlugin wires maxPayload to WebSocketServer.
-    assert.equal(AGENT_WS_MAX_PAYLOAD_BYTES, 6 * 1024 * 1024);
-    const pluginSrc = fs.readFileSync(path.join(REPO_ROOT, 'server', 'agentDriverPlugin.ts'), 'utf8');
-    assert.match(pluginSrc, /new WebSocketServer\(\{\s*noServer:\s*true,\s*maxPayload:\s*AGENT_WS_MAX_PAYLOAD_BYTES\s*\}\)/);
   } finally {
     await core.dispose();
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
+});
+
+test('the Vite Agent bridge accepts a full-size capability update and closes an oversized frame', { timeout: 10000 }, async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-plugin-'));
+  const vite = await createViteServer({
+    root, configFile: false, envFile: false, plugins: [agentDriverPlugin()],
+    server: { host: '127.0.0.1', port: 0, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  let socket;
+  t.after(async () => {
+    socket?.terminate();
+    await vite.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  await vite.listen();
+  const host = '127.0.0.1:' + vite.httpServer.address().port;
+  socket = new WebSocket('ws://' + host + AGENT_WS_PATH + '?role=studio');
+  await once(socket, 'message', { signal: t.signal });
+  const update = JSON.stringify({ type: 'capabilities', capabilities: { characterId: 'studio-pack' } });
+  const frame = update.padEnd(AGENT_WS_MAX_PAYLOAD_BYTES);
+  const received = once(socket, 'pong', { signal: t.signal });
+  socket.send(frame);
+  socket.ping();
+  await received;
+  const status = await (await fetch('http://' + host + '/api/agent/status')).json();
+  assert.equal(status.clients[0].characterId, 'studio-pack');
+  const closed = once(socket, 'close', { signal: t.signal });
+  socket.send(frame + ' ');
+  assert.equal((await closed)[0], 1009);
 });
 
 test('petBridgeCore guards malformed URLs and rejects oversized/malformed/aborted JSON explicitly', async () => {

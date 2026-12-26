@@ -201,7 +201,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       () => buildHoloCardBackDataUrl(activeSubjectName || 'LIVE2D STUDIO'),
       [activeSubjectName]
     );
-    const activeBackUrl = importedBundle?.backDataUrl ?? defaultBackUrl;
+    const activeBackUrl = importedBundle?.back?.src ?? defaultBackUrl;
 
     // Active card aspect ratio (default 5:7 = 1.4, or imported holo-pack aspect when using imported subject)
     const cardAspect =
@@ -880,23 +880,10 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
             : null;
       if (!charSource) throw new Error('Card not ready');
 
-      // Snapshot DOM/bundle references before the lazy import so concurrent bundle switches cannot mix assets.
+      // Keep the decoded layers together across the lazy import.
       const exportBundleName = useImported ? importedBundle?.name : undefined;
       const exportStructure = useImported ? importedBundle?.structure ?? null : null;
-      let backSnapshot: HTMLCanvasElement | null = null;
-      if (importedBundle?.backDataUrl) {
-        const backEl = backRef.current?.querySelector('img');
-        if (backEl && backEl.naturalWidth > 0 && backEl.naturalHeight > 0) {
-          const snap = document.createElement('canvas');
-          snap.width = backEl.naturalWidth;
-          snap.height = backEl.naturalHeight;
-          const sctx = snap.getContext('2d');
-          if (sctx) {
-            sctx.drawImage(backEl, 0, 0);
-            backSnapshot = snap;
-          }
-        }
-      }
+      const backSnapshot = importedBundle?.back;
 
       // Lazy-load the standalone offline HTML generator only when the user exports.
       const { buildStandaloneHoloCardHtml, captureCroppedCardLayerDataUrl } = await import(

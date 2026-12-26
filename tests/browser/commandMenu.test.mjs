@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { browserTest } from '../helpers/browser.mjs';
+
+async function openParameter(page, id) {
+  await page.keyboard.press('Control+k');
+  const input = page.locator('dialog[open] [role=combobox]');
+  await input.fill(id);
+  await input.press('Enter');
+  await input.waitFor({ state: 'hidden' });
+}
+
+browserTest('parameter commands reveal collapsed groups and focus editable and read-only rows', async (_, { page, origin }) => {
+  await page.goto(origin + '/?mode=manual');
+  await page.locator('[data-parameter="ParamAngleX"]').waitFor();
+  await openParameter(page, 'ParamBrowLY');
+  await page.locator('[data-parameter="ParamBrowLY"] input:focus').waitFor();
+  await page.keyboard.press('ArrowRight');
+  assert.ok(Number(await page.locator('[data-parameter="ParamBrowLY"] input').inputValue()) > 0);
+  await openParameter(page, 'ParamHairFront');
+  await page.locator('[data-parameter="ParamHairFront"]:focus input:disabled').waitFor();
+});
+
+for (const [outcome, expected] of [
+  ['load', 'keeps its target until the mobile editor loads'],
+  ['cancel', 'can be cancelled while the mobile editor loads'],
+  ['fail', 'does not steal desktop focus after the mobile editor fails to load'],
+]) {
+  browserTest(`a parameter command ${expected}`, async (_, { page, origin }) => {
+    const pending = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    await page.route('**/MobileStudioChrome.tsx*', async route => {
+      pending.resolve();
+      await release.promise;
+      if (outcome === 'fail') await route.abort('failed');
+      else await route.continue();
+    });
+    try {
+      await page.goto(origin + '/?mode=manual');
+      await page.locator('[data-parameter="ParamAngleX"]').waitFor();
+      await page.setViewportSize({ width: 420, height: 850 });
+      await pending.promise;
+      await openParameter(page, 'ParamBrowLY');
+      if (outcome === 'cancel') await page.keyboard.press('Escape');
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    } finally {
+      release.resolve();
+    }
+    if (outcome === 'fail') {
+      await page.getByRole('alert').filter({ hasText: 'Failed to load panel' }).waitFor();
+      await page.setViewportSize({ width: 1440, height: 960 });
+      await page.locator('[data-parameter="ParamAngleX"]').waitFor();
+      assert.equal(await page.locator('[data-parameter="ParamBrowLY"]').count(), 0);
+    } else if (outcome === 'cancel') {
+      await page.locator('.studio-more').waitFor();
+      await page.keyboard.press('i');
+      await page.locator('[data-parameter="ParamAngleX"]').waitFor();
+      assert.equal(await page.locator('[data-parameter="ParamBrowLY"]').count(), 0);
+    } else {
+      await page.locator('[data-parameter="ParamBrowLY"] input:focus').waitFor();
+    }
+  });
+}

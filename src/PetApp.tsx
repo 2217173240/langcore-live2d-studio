@@ -18,12 +18,13 @@ import {
   resolvePackCopy,
 } from './characters/registry';
 import { listExpressionPresets, resolveExpressionPreset } from './characters/expressions';
+import { configureRigPhysics } from './characters/rigPhysics';
 import { composePartStates, resolveEffectivePartVisibility } from './characters/partVisibility';
-import { Live2DPhysicsEngine, Live2DWebGLRenderer, parseRigManifest } from 'banana-live2d-player';
+import { Live2DPhysicsEngine, Live2DWebGLRenderer } from 'banana-live2d-player';
+import { parseStudioRig } from './characters/studioRig';
 import { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
 import {
   createMicLipEnvelopeState,
-  resetMicLipEnvelopeState,
   stepMicLipSpeed,
 } from './engine/micLipEnvelope';
 import { clearHeldPose, createHeldPose, stepHeldPose } from './engine/heldPose';
@@ -36,6 +37,7 @@ import {
   type PetLiveFrame,
   type PetMainAction,
   type PetPartStateMap,
+  type PetRuntimeStatus,
   type PetSyncState,
 } from './types/petBridge';
 import { AgentDriverEngine } from './engine/agentDriver';
@@ -51,13 +53,8 @@ import {
   beginPetInteractiveResize,
   createPetHitTestCache,
   createPetResizeDeferState,
-  endPetInteractiveResize,
   evaluatePetHitTest,
-  evaluatePetHitTestDetailed,
   GESTURE_MOVE_IPC_THROTTLE_MS,
-  HIT_TEST_WHEEL_MOVE_EPSILON_PX,
-  HIT_TEST_WHEEL_THROTTLE_MS,
-  HIT_TEST_WHEEL_TTL_MS,
   invalidatePetHitTestCache,
   notePetViewportResize,
   resetPetResizeDeferState,
@@ -72,7 +69,7 @@ import {
   stepExpressionTarget,
 } from './hooks/renderLoopCore';
 import { useStudioRenderLoop } from './hooks/useStudioRenderLoop';
-import { hasLiveVideoTrack, inspectForegroundWebcamState } from './hooks/webcamRecovery';
+import { cameraErrorKey, hasLiveVideoTrack, inspectForegroundWebcamState } from './hooks/webcamRecovery';
 import { LOCALES, useI18n } from './i18n/translations';
 
 const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -95,6 +92,8 @@ const DEFAULT_PHYSICS: PhysicsConfig = {
 const DEFAULT_TRACKING_CONFIG: FaceTrackingConfig = createDefaultTrackingConfig({
   showLandmarks: false,
 });
+
+type PetMediaStatus = Partial<Pick<PetRuntimeStatus, 'webcamActive' | 'audioActive'>>;
 
 const PET_RENDER_OPTIONS: RenderOptions = {
   showMeshWireframe: false,
@@ -121,19 +120,7 @@ const IDLE_TELEMETRY: TrackingTelemetry = {
 };
 
 function getInitialCharacterId(): string {
-  const param = new URLSearchParams(window.location.search).get('character');
-  const matched = findCharacterPack(param ?? undefined);
-  return matched?.id ?? DEFAULT_CHARACTER_ID;
-}
-
-function charactersEqual(a: PetCharacterOption[], b: PetCharacterOption[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i].id !== b[i].id || a[i].name !== b[i].name || a[i].rigUrl !== b[i].rigUrl) {
-      return false;
-    }
-  }
-  return true;
+  return new URLSearchParams(window.location.search).get('character') || DEFAULT_CHARACTER_ID;
 }
 
 function pointInElement(el: HTMLElement | null, x: number, y: number, pad = 6): boolean {
@@ -151,7 +138,8 @@ export function PetApp() {
   const localeRef = useRef(locale);
   localeRef.current = locale;
 
-  const defaultCharacters = useMemo<PetCharacterOption[]>(
+  // The independent window can only load packs installed in its own registry.
+  const characters = useMemo<PetCharacterOption[]>(
     () =>
       CHARACTER_PACKS.map((c) => ({
         id: c.id,
@@ -161,8 +149,8 @@ export function PetApp() {
     [locale]
   );
 
-  const [characters, setCharacters] = useState<PetCharacterOption[]>(defaultCharacters);
   const [characterId, setCharacterId] = useState<string>(getInitialCharacterId);
+  const activePack = findCharacterPack(characterId);
   const [trackingMode, setTrackingMode] = useState<TrackingMode>('cursor');
   const [visible, setVisible] = useState(true);
   const [clickThroughLocked, setClickThroughLocked] = useState(false);
@@ -272,18 +260,7 @@ export function PetApp() {
   });
   const webcamStartPromiseRef = useRef<Promise<void> | null>(null);
   const audioStartPromiseRef = useRef<Promise<void> | null>(null);
-  const publishStatusRef = useRef<
-    (overrides?: {
-      visible?: boolean;
-      clickThroughLocked?: boolean;
-      captureProtected?: boolean;
-      characterId?: string;
-      webcamActive?: boolean;
-      audioActive?: boolean;
-    }) => void
-  >(() => {});
-  const cameraInterruptedRef = useRef(t.cameraInterrupted);
-  cameraInterruptedRef.current = t.cameraInterrupted;
+  const publishStatusRef = useRef<(overrides?: PetMediaStatus) => void>(() => {});
   const loadFailedRef = useRef(t.loadFailed);
   loadFailedRef.current = t.loadFailed;
   const errorTelemetrySentRef = useRef(false);
@@ -304,41 +281,30 @@ export function PetApp() {
   }, []);
 
   const publishStatus = useCallback(
-    (overrides?: {
-      visible?: boolean;
-      clickThroughLocked?: boolean;
-      captureProtected?: boolean;
-      characterId?: string;
-      webcamActive?: boolean;
-      audioActive?: boolean;
-    }) => {
-      const nextVisible = overrides?.visible ?? visible;
-      const nextLocked = overrides?.clickThroughLocked ?? clickThroughLocked;
-      const nextCaptureProtected = overrides?.captureProtected ?? captureProtected;
-      const nextChar = overrides?.characterId ?? characterId;
+    (overrides?: PetMediaStatus) => {
       const nextWebcam = overrides?.webcamActive ?? webcamActive;
       const nextAudio = overrides?.audioActive ?? audioActive;
 
       window.petAPI?.syncTrayState({
-        characterId: nextChar,
+        characterId,
         characters,
         webcamActive: nextWebcam,
         audioActive: nextAudio,
         menuLabels: t.petMenu,
       });
 
-      if (!mainStateHydrated) return;
+      if (!mainStateHydrated || !findCharacterPack(characterId)) return;
 
       socketRef.current?.send({
         type: 'pet:status',
         status: {
           available: true,
           open: true,
-          visible: nextVisible,
-          clickThroughLocked: nextLocked,
-          captureProtected: nextCaptureProtected,
+          visible,
+          clickThroughLocked,
+          captureProtected,
           captureProtectionSupported,
-          characterId: nextChar,
+          characterId,
           webcamActive: nextWebcam,
           audioActive: nextAudio,
           electronAvailable: true,
@@ -373,11 +339,8 @@ export function PetApp() {
     socketRef.current?.send({ type: 'pet:telemetry', telemetry: IDLE_TELEMETRY });
   }, []);
 
-  const handlePetCameraEnded = useCallback(() => {
-    const next = resolvePetCameraEndedState(
-      trackingModeRef.current,
-      cameraInterruptedRef.current
-    );
+  const handlePetCameraEnded = useCallback((error = tRef.current.cameraInterrupted) => {
+    const next = resolvePetCameraEndedState(trackingModeRef.current, error);
     webcamStartPromiseRef.current = null;
     webcamActiveRef.current = false;
     trackerRef.current.stop();
@@ -386,9 +349,10 @@ export function PetApp() {
       trackingModeRef.current = next.trackingMode;
       setTrackingMode(next.trackingMode);
     }
-    publishStatusRef.current({ webcamActive: next.webcamActive });
+    publishStatusRef.current({ webcamActive: false });
     socketRef.current?.send({
       type: 'pet:telemetry',
+      cameraEnded: true,
       telemetry: { ...IDLE_TELEMETRY, error: next.error },
     });
     showPetToast(next.error);
@@ -428,6 +392,7 @@ export function PetApp() {
         handlePetCameraEnded();
         return;
       }
+      webcamActiveRef.current = true;
       setWebcamActive(true);
       trackingModeRef.current = 'webcam';
       setTrackingMode('webcam');
@@ -437,53 +402,50 @@ export function PetApp() {
       });
     } catch (err) {
       if (webcamStartPromiseRef.current !== start) return;
-      const error = err instanceof Error ? err.message : tRef.current.toastCameraFailed;
-      setWebcamActive(false);
-      publishStatusRef.current({ webcamActive: false });
-      showPetToast(tRef.current.toastCameraFailed);
-      socketRef.current?.send({
-        type: 'pet:telemetry',
-        telemetry: { ...IDLE_TELEMETRY, error },
-      });
+      handlePetCameraEnded(tRef.current[cameraErrorKey(err)]);
     } finally {
       if (webcamStartPromiseRef.current === start) {
         webcamStartPromiseRef.current = null;
       }
     }
-  }, [handlePetCameraEnded, showPetToast]);
+  }, [handlePetCameraEnded]);
 
   const stopPetAudio = useCallback(() => {
     audioStartPromiseRef.current = null;
+    audioActiveRef.current = false;
     audioRef.current.stop();
-    resetMicLipEnvelopeState(micLipStateRef.current);
     setAudioActive(false);
   }, []);
 
+  const handlePetAudioEnded = useCallback((error = tRef.current.micRetry) => {
+    stopPetAudio();
+    publishStatusRef.current({ audioActive: false });
+    showPetToast(tRef.current.micRetry);
+    socketRef.current?.send({
+      type: 'pet:telemetry',
+      telemetry: { ...IDLE_TELEMETRY, error },
+    });
+  }, [showPetToast, stopPetAudio]);
+
   const startPetAudio = useCallback(async () => {
     if (audioActiveRef.current || audioStartPromiseRef.current) return;
-    const start = audioRef.current.start();
+    const start = audioRef.current.start(handlePetAudioEnded);
     audioStartPromiseRef.current = start;
     try {
       await start;
       if (audioStartPromiseRef.current !== start || !audioRef.current.isRunning()) return;
+      audioActiveRef.current = true;
       setAudioActive(true);
     } catch (err) {
       if (audioStartPromiseRef.current === start) {
-        const error = err instanceof Error ? err.message : tRef.current.toastMicDenied;
-        setAudioActive(false);
-        publishStatusRef.current({ audioActive: false });
-        showPetToast(tRef.current.toastMicDenied);
-        socketRef.current?.send({
-          type: 'pet:telemetry',
-          telemetry: { ...IDLE_TELEMETRY, error },
-        });
+        handlePetAudioEnded(err instanceof Error ? err.message : tRef.current.toastMicDenied);
       }
     } finally {
       if (audioStartPromiseRef.current === start) {
         audioStartPromiseRef.current = null;
       }
     }
-  }, [showPetToast]);
+  }, [handlePetAudioEnded]);
 
   const computeEffectivePetParts = useCallback((packOverride?: CharacterPack): PetPartStateMap => {
     const pack =
@@ -515,22 +477,31 @@ export function PetApp() {
   );
 
   const handleSelectCharacterLocal = useCallback((nextId: string) => {
+    const nextPack = findCharacterPack(nextId);
+    if (!nextPack) {
+      showPetToast(tRef.current.toastPetBuiltInOnly);
+      return;
+    }
     if (nextId !== characterIdRef.current) {
       const prevPack =
         findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
-      const nextPack = findCharacterPack(nextId) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
       manualParamsRef.current = switchPetCharacterPose(
         manualParamsRef.current, targetParamsRef.current, prevPack, nextPack
       );
       targetParamsRef.current = null;
+      remoteFrameRef.current = null;
       characterIdRef.current = nextId;
       activeExpressionIdRef.current = 'default';
       exprPartOverridesRef.current = {};
       partStatesRef.current = {};
     }
     setCharacterId(nextId);
-    socketRef.current?.send({ type: 'pet:character-changed', characterId: nextId });
-  }, []);
+    socketRef.current?.send({
+      type: 'pet:character-changed',
+      characterId: nextId,
+      manualParams: { ...manualParamsRef.current },
+    });
+  }, [showPetToast]);
 
   // Clean up media streams and toast timer only when PetApp unmounts (never on renderer retry).
   useEffect(() => {
@@ -547,7 +518,9 @@ export function PetApp() {
         window.clearTimeout(trailingHitTimerRef.current);
         trailingHitTimerRef.current = null;
       }
-      trackerRef.current.stop();
+      webcamStartPromiseRef.current = null;
+      audioStartPromiseRef.current = null;
+      trackerRef.current.dispose();
       audioRef.current.stop();
     };
   }, []);
@@ -564,7 +537,7 @@ export function PetApp() {
           },
         });
         setRendererError(null);
-        if (!activeRigUrl && errorTelemetrySentRef.current) {
+        if (!activePack && errorTelemetrySentRef.current) {
           errorTelemetrySentRef.current = false;
           if (!trackerRef.current.isRunning()) {
             socketRef.current?.send({ type: 'pet:telemetry', telemetry: IDLE_TELEMETRY });
@@ -587,28 +560,24 @@ export function PetApp() {
     };
   }, [rendererRetryTick]);
 
-  const activeRigUrl = useMemo(() => {
-    const activeChar =
-      characters.find((c) => c.id === characterId) ??
-      defaultCharacters.find((c) => c.id === characterId) ??
-      defaultCharacters[0];
-    return activeChar?.rigUrl ?? '';
-  }, [characterId, characters, defaultCharacters]);
-
-  // Load / hot-swap character rig (strictly keyed on primitive activeRigUrl)
   useEffect(() => {
-    if (!activeRigUrl || !rendererRef.current) return;
+    if (!activePack) {
+      setRigError(tRef.current.toastPetBuiltInOnly);
+      setLoading(false);
+      return;
+    }
+    if (!rendererRef.current) return;
+    const pack = activePack;
     let cancelled = false;
 
     async function loadRig() {
       setLoading(true);
       setRigError(null);
       try {
-        const pack = findCharacterPack(characterId) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
-        const res = await fetch(activeRigUrl);
+        const res = await fetch(pack.rigUrl);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const rawJson: unknown = await res.json();
-        const data = parseRigManifest(rawJson, pack.id);
+        const data = parseStudioRig(rawJson, pack);
         if (cancelled) return;
         const defaults: Record<string, boolean> = {};
         const opacities: Record<string, number> = {};
@@ -618,9 +587,7 @@ export function PetApp() {
         }
         rigDefaultsRef.current = defaults;
         rigOpacitiesRef.current = opacities;
-        physicsRef.current.setChains(data.physics, data.physicsFps);
-        physicsRef.current.setHeadRange(data.headRange);
-        physicsRef.current.setHairTuning(pack.render.hairPhysics);
+        configureRigPhysics(physicsRef.current, data, pack.render);
         physicsRef.current.reset();
         if (rendererRef.current) {
           await rendererRef.current.loadRig(data, pack.render);
@@ -656,7 +623,7 @@ export function PetApp() {
     return () => {
       cancelled = true;
     };
-  }, [activeRigUrl, characterId, contextRestoreTick, rendererRetryTick, rigRetryTick, showPetToast, syncEffectivePetParts]);
+  }, [activePack, contextRestoreTick, rendererRetryTick, rigRetryTick, showPetToast, syncEffectivePetParts]);
 
   // Apply synced state from Studio WebUI
   const applySyncState = useCallback(
@@ -665,8 +632,9 @@ export function PetApp() {
         localeRef.current = state.locale;
         setLocale(state.locale);
       }
-      if (Array.isArray(state.characters) && state.characters.length > 0) {
-        setCharacters((prev) => (charactersEqual(prev, state.characters) ? prev : state.characters));
+      if (state.characterId && !findCharacterPack(state.characterId)) {
+        showPetToast(tRef.current.toastPetBuiltInOnly);
+        return;
       }
       const charChanged = Boolean(state.characterId && state.characterId !== characterIdRef.current);
       if (state.characterId) {
@@ -674,6 +642,8 @@ export function PetApp() {
       }
       let shouldSyncParts = false;
       if (charChanged) {
+        remoteFrameRef.current = null;
+        characterIdRef.current = state.characterId;
         exprPartOverridesRef.current = {};
         if (!state.partStates) {
           partStatesRef.current = {};
@@ -734,21 +704,21 @@ export function PetApp() {
       }
       // Only honor explicit handoff booleans (initial boot/reconnect); runtime toggles use tracking:command
       if (typeof state.webcamEnabled === 'boolean') {
-        if (state.webcamEnabled && !trackerRef.current.isRunning()) {
+        if (state.webcamEnabled) {
           void startPetWebcam();
-        } else if (!state.webcamEnabled && trackerRef.current.isRunning()) {
+        } else if (webcamStartPromiseRef.current || trackerRef.current.isRunning()) {
           stopPetWebcam();
         }
       }
       if (typeof state.audioLipSyncEnabled === 'boolean') {
-        if (state.audioLipSyncEnabled && !audioActiveRef.current) {
+        if (state.audioLipSyncEnabled) {
           void startPetAudio();
-        } else if (!state.audioLipSyncEnabled && audioActiveRef.current) {
+        } else if (audioStartPromiseRef.current || audioActiveRef.current) {
           stopPetAudio();
         }
       }
     },
-    [setLocale, startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam, syncEffectivePetParts]
+    [setLocale, showPetToast, startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam, syncEffectivePetParts]
   );
 
   const calibratePet = useCallback((calibrationId?: string) => {
@@ -776,6 +746,7 @@ export function PetApp() {
         if (msg.type === 'state:sync') {
           applySyncState(msg.state);
         } else if (msg.type === 'frame:params') {
+          if (msg.frame.characterId !== undefined && msg.frame.characterId !== characterIdRef.current) return;
           remoteFrameRef.current = msg.frame;
           if (msg.frame.source === 'manual' && !msg.frame.mouthOnly) {
             manualParamsRef.current = applyPetManualPatch(
@@ -956,26 +927,10 @@ export function PetApp() {
   }, []);
 
   const probeOpaqueAt = useCallback(
-    (x: number, y: number, options?: PetHitTestOptions): boolean => {
-      const renderer = rendererRef.current;
-      if (!renderer) return false;
-      return evaluatePetHitTest(
-        hitTestCacheRef.current,
-        x,
-        y,
-        performance.now(),
-        (px, py) => renderer.isOpaqueAtClientPoint(px, py, 12),
-        options
-      );
-    },
-    []
-  );
-
-  const probeOpaqueDetailed = useCallback(
     (x: number, y: number, options?: PetHitTestOptions): PetHitTestEvaluation => {
       const renderer = rendererRef.current;
       if (!renderer) return { opaque: false, throttled: false, retryAfterMs: 0 };
-      return evaluatePetHitTestDetailed(
+      return evaluatePetHitTest(
         hitTestCacheRef.current,
         x,
         y,
@@ -1031,7 +986,7 @@ export function PetApp() {
           setPassthrough(true, false);
           return;
         }
-        const hit = probeOpaqueDetailed(x, y, forceHitTest ? { force: true } : undefined);
+        const hit = probeOpaqueAt(x, y, forceHitTest ? { force: true } : undefined);
         scheduleTrailingIfNeeded(hit);
         if (hit.opaque) {
           if (!ctrlUnlockReadyRef.current) setCtrlUnlockReady(true);
@@ -1059,7 +1014,7 @@ export function PetApp() {
         pointInElement(errorChipRef.current, x, y, 8);
       let overCharacter = overErrorChip || overResizeGrip;
       if (!overCharacter) {
-        const hit = probeOpaqueDetailed(x, y, forceHitTest ? { force: true } : undefined);
+        const hit = probeOpaqueAt(x, y, forceHitTest ? { force: true } : undefined);
         scheduleTrailingIfNeeded(hit);
         overCharacter = hit.opaque;
       } else {
@@ -1075,7 +1030,7 @@ export function PetApp() {
         if (hoveredRef.current) scheduleHoverHide();
       }
     },
-    [cancelHoverHide, clearTrailingHitTimer, probeOpaqueDetailed, scheduleHoverHide, setPassthrough]
+    [cancelHoverHide, clearTrailingHitTimer, probeOpaqueAt, scheduleHoverHide, setPassthrough]
   );
 
   const cancelActiveGestures = useCallback(() => {
@@ -1090,7 +1045,7 @@ export function PetApp() {
     }
     if (isResizingRef.current) {
       isResizingRef.current = false;
-      endPetInteractiveResize(resizeDeferRef.current);
+      resetPetResizeDeferState(resizeDeferRef.current);
       window.petAPI?.endResize();
     }
     setIsResizing(false);
@@ -1156,7 +1111,7 @@ export function PetApp() {
       if (action.type === 'select-character') {
         handleSelectCharacterLocal(action.characterId);
       } else if (action.type === 'toggle-webcam') {
-        if (webcamActiveRef.current) {
+        if (webcamActiveRef.current || webcamStartPromiseRef.current) {
           stopPetWebcam();
         } else {
           void startPetWebcam();
@@ -1164,7 +1119,7 @@ export function PetApp() {
       } else if (action.type === 'calibrate') {
         calibratePet();
       } else if (action.type === 'toggle-audio') {
-        if (audioActiveRef.current) {
+        if (audioActiveRef.current || audioStartPromiseRef.current) {
           stopPetAudio();
         } else {
           void startPetAudio();
@@ -1172,7 +1127,6 @@ export function PetApp() {
       } else if (action.type === 'lock-changed') {
         liveLockReceived = true;
         cancelActiveGestures();
-        clearTrailingHitTimer();
         invalidatePetHitTestCache(hitTestCacheRef.current);
         ctrlPressedRef.current = false;
         latestPointerRef.current.ctrlPressed = false;
@@ -1188,7 +1142,9 @@ export function PetApp() {
         }
       } else if (action.type === 'capture-protection-changed') {
         liveCaptureProtectedReceived = true;
+        setCaptureProtectionSupported(action.captureProtectionSupported);
         setCaptureProtected(action.captureProtected);
+        if (!action.captureProtectionSupported) return;
         showPetToast(
           action.captureProtected
             ? tRef.current.petCaptureProtectedToastOn
@@ -1198,7 +1154,6 @@ export function PetApp() {
         liveVisibleReceived = true;
         if (!action.visible) {
           cancelActiveGestures();
-          clearTrailingHitTimer();
           invalidatePetHitTestCache(hitTestCacheRef.current);
           if (clickThroughLockedRef.current) {
             ctrlPressedRef.current = false;
@@ -1212,7 +1167,6 @@ export function PetApp() {
         setVisible(action.visible);
       } else if (action.type === 'before-quit') {
         cancelActiveGestures();
-        clearTrailingHitTimer();
         stopPetWebcam();
         stopPetAudio();
       }
@@ -1227,8 +1181,8 @@ export function PetApp() {
           if (!liveLockReceived) setClickThroughLocked(Boolean(snapshot.clickThroughLocked));
           if (!liveCaptureProtectedReceived) {
             setCaptureProtected(Boolean(snapshot.captureProtected));
+            setCaptureProtectionSupported(Boolean(snapshot.captureProtectionSupported));
           }
-          setCaptureProtectionSupported(Boolean(snapshot.captureProtectionSupported));
           setMainStateHydrated(true);
         })
         .catch(() => {
@@ -1257,6 +1211,12 @@ export function PetApp() {
     calibratePet,
   ]);
 
+  // Hidden telemetry and rendered poses use the same downward-gaze compensation.
+  const stepPetTracking = useCallback(
+    () => trackerRef.current.step(trackingConfigRef.current, { petEyeCompensation: true }),
+    []
+  );
+
   // Keep Studio's camera status current at low frequency without running physics.
   useEffect(() => {
     if (rendering || !webcamActive) return;
@@ -1266,11 +1226,11 @@ export function PetApp() {
         handlePetCameraEnded();
         return;
       }
-      const { telemetry } = trackerRef.current.step(trackingConfigRef.current, { petEyeCompensation: true });
+      const { telemetry } = stepPetTracking();
       socketRef.current?.send({ type: 'pet:telemetry', telemetry });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [handlePetCameraEnded, rendering, webcamActive]);
+  }, [handlePetCameraEnded, rendering, stepPetTracking, webcamActive]);
 
   // Chromium can still schedule frames if the tray hid the window before ready-to-show.
   useStudioRenderLoop({
@@ -1308,10 +1268,7 @@ export function PetApp() {
       let trackedFace: Partial<ParamValues> | null = null;
       const webcamRunning = trackerRef.current.isRunning();
       if (webcamRunning) {
-        const { params: tracked, telemetry: tel } = trackerRef.current.step(
-          trackingConfigRef.current,
-          { petEyeCompensation: true }
-        );
+        const { params: tracked, telemetry: tel } = stepPetTracking();
         if (tracked && tel.faceDetected) {
           trackedFace = tracked;
           allowAutoBlink = false;
@@ -1358,8 +1315,6 @@ export function PetApp() {
           trackingConfigRef.current.mouthSensitivity,
           trackingConfigRef.current.micLipSpeed
         );
-      } else {
-        resetMicLipEnvelopeState(micLipStateRef.current);
       }
 
       // 4. Remote live frame from WebUI (TTS mouth highest priority; TTL 250ms)
@@ -1388,7 +1343,7 @@ export function PetApp() {
       return;
     }
     const isCtrl = e.ctrlKey || ctrlPressedRef.current;
-    const overChar = probeOpaqueAt(e.clientX, e.clientY, { force: true });
+    const overChar = probeOpaqueAt(e.clientX, e.clientY, { force: true }).opaque;
 
     // Ctrl + Left Click toggles click-through lock without triggering a drag or macOS context menu
     if (isCtrl && overChar) {
@@ -1458,17 +1413,13 @@ export function PetApp() {
       return;
     }
     if (clickThroughLockedRef.current) return;
-    if (!probeOpaqueAt(e.clientX, e.clientY, { force: true })) return;
+    if (!probeOpaqueAt(e.clientX, e.clientY, { force: true }).opaque) return;
     window.petAPI?.showContextMenu();
   };
 
   const handleStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (clickThroughLockedRef.current) return;
-    const overChar = probeOpaqueAt(e.clientX, e.clientY, {
-      moveEpsilonPx: HIT_TEST_WHEEL_MOVE_EPSILON_PX,
-      moveThrottleMs: HIT_TEST_WHEEL_THROTTLE_MS,
-      stationaryTtlMs: HIT_TEST_WHEEL_TTL_MS,
-    });
+    const overChar = probeOpaqueAt(e.clientX, e.clientY, { wheel: true }).opaque;
     if (!overChar) return;
     setIsResizing(true);
     if (wheelZoomHideTimerRef.current !== null) {
@@ -1532,7 +1483,7 @@ export function PetApp() {
     }
     isResizingRef.current = false;
     setIsResizing(false);
-    endPetInteractiveResize(resizeDeferRef.current);
+    resetPetResizeDeferState(resizeDeferRef.current);
     window.petAPI?.endResize();
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -1583,7 +1534,7 @@ export function PetApp() {
             border: '1px solid rgba(255, 255, 255, 0.16)',
           }}
         >
-          <p role="alert">{rendererError ? t.webglRecovery : t.loadFailed}</p>
+          <p role="alert">{rendererError ? t.webglRecovery : activePack ? t.loadFailed : t.toastPetBuiltInOnly}</p>
           <details className="my-1 max-h-20 overflow-auto [overflow-wrap:anywhere]">
             <summary className="cursor-pointer">{t.errorDetails}</summary>
             {activeError}
@@ -1595,13 +1546,15 @@ export function PetApp() {
               if (rendererError) {
                 setRendererError(null);
                 setRendererRetryTick((n) => n + 1);
+              } else if (!activePack) {
+                handleSelectCharacterLocal(DEFAULT_CHARACTER_ID);
               } else {
                 setRigError(null);
                 setRigRetryTick((n) => n + 1);
               }
             }}
           >
-            {t.retry}
+            {rendererError || activePack ? t.retry : characters[0].name}
           </button>
         </div>
       )}
@@ -1609,7 +1562,7 @@ export function PetApp() {
       {/* Minimal non-interactive status badge (Ctrl-unlock readiness or 1.5s toast) */}
       {badgeText && (
         <div
-          className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-12px)] truncate px-3 py-1 rounded-full text-[11px] font-medium whitespace-nowrap pointer-events-none shadow-md"
+          className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100vw-12px)] text-center px-3 py-1 rounded-xl text-[11px] font-medium pointer-events-none shadow-md"
           style={{
             background: 'rgba(15, 23, 42, 0.78)',
             color: '#f8fafc',

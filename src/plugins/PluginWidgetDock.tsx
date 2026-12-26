@@ -9,9 +9,7 @@ import {
   createPluginRpcDispatcher,
   createSandboxNavigationGuard,
   createSandboxSessionId,
-  readScopedPluginStorage,
   resolveEffectivePluginUiMode,
-  writeScopedPluginStorage,
   type PluginHostHandlers,
   type PluginRpcDispatcher,
   type SandboxNavigationGuard,
@@ -102,11 +100,7 @@ const SandboxPluginFrame: React.FC<SandboxPluginFrameProps> = ({
       triggerExpression: (exprId) => handlersRef.current.triggerExpression(exprId),
       playTimeline: (k, kfs, loop) => handlersRef.current.playTimeline(k, kfs, loop),
       resizeWidget: (_k, width, height) => setSize({ width, height }),
-      storageGet: (prefix, key) =>
-        readScopedPluginStorage(() => window.localStorage, prefix, key),
-      storageSet: (prefix, key, value) =>
-        writeScopedPluginStorage(() => window.localStorage, prefix, key, value),
-      storageEnforcesQuota: true,
+      storage: () => window.localStorage,
     });
     dispatcherRef.current = dispatcher;
 

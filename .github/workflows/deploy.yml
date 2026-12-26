@@ -20,7 +20,6 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/workflows/pr-check.yml'
       - '.github/workflows/pr-requires-issue.yml'
-      - 'scripts/nb3-batch-split/README*.md'
   release:
     types: [published]
   workflow_dispatch:

@@ -1,11 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildVisemeTimeline, findSegmentByChar } from 'banana-live2d-player/lipsync';
 import { SpeechEngine } from '../src/engine/speech.ts';
-
-function nonRestVisemes(tl) {
-  return tl.segments.filter((s) => s.viseme !== 'REST').map((s) => s.viseme);
-}
 
 function withMockBrowserSpeech(fn, options = {}) {
   const prevWindow = globalThis.window;
@@ -13,7 +8,6 @@ function withMockBrowserSpeech(fn, options = {}) {
   let nextTimerId = 1;
   const timeouts = new Map();
   const intervals = new Map();
-  const clearedTimeoutIds = [];
 
   class MockSpeechSynthesisUtterance {
     constructor(text) {
@@ -68,7 +62,7 @@ function withMockBrowserSpeech(fn, options = {}) {
       return id;
     },
     clearTimeout(id) {
-      if (timeouts.delete(id)) clearedTimeoutIds.push(id);
+      timeouts.delete(id);
     },
     setInterval(cb, delay = 0) {
       const id = nextTimerId++;
@@ -90,8 +84,7 @@ function withMockBrowserSpeech(fn, options = {}) {
         speechSynthesis,
         spoken,
         flushTimeouts,
-        getPendingTimeouts: () => [...timeouts.keys()],
-        getClearedTimeoutIds: () => [...clearedTimeoutIds],
+        pendingTimers: () => timeouts.size + intervals.size,
       })
     )
     .finally(() => {
@@ -105,30 +98,22 @@ function withMockBrowserSpeech(fn, options = {}) {
     });
 }
 
-test('SpeechEngine retains active SpeechSynthesisUtterance across chunks, ignores stale callbacks, and detects ko-KR for NFD/Jamo', async () => {
-  await withMockBrowserSpeech(async ({ speechSynthesis, spoken, flushTimeouts }) => {
+test('late browser events cannot skip a Korean chunk or interrupt its mouth animation', async () => {
+  await withMockBrowserSpeech(async ({ speechSynthesis, spoken, flushTimeouts, pendingTimers }) => {
     const engine = new SpeechEngine();
     engine.updateSettings({ engine: 'browser' });
 
     await engine.speak('안녕하세요! 반갑습니다.');
 
-    // Active utterance is retained immediately even before the 30ms speak delay fires
-    const retainedBeforeTimer = Object.values(engine).find(
-      (v) => v instanceof window.SpeechSynthesisUtterance
-    );
-    assert.ok(retainedBeforeTimer, 'expected SpeechEngine to retain activeUtterance before timer fires');
-    assert.equal(typeof retainedBeforeTimer.onend, 'function');
-    assert.equal(typeof retainedBeforeTimer.onboundary, 'function');
-
-    // Flush the 30ms delayed synth.speak() deterministically
-    flushTimeouts(30);
+    flushTimeouts();
     assert.equal(spoken.length, 1);
     const firstUtter = spoken[0];
-    assert.equal(firstUtter, retainedBeforeTimer);
     assert.equal(firstUtter.lang, 'ko-KR');
+    assert.equal(firstUtter.text, '안녕하세요!');
 
     // Capture chunk-1 handler before completion to verify stale callbacks cannot skip chunk 2
     const capturedFirstOnEnd = firstUtter.onend;
+    const capturedFirstOnError = firstUtter.onerror;
 
     // Start + boundary + mouth sampling work while speaking
     firstUtter.onstart();
@@ -138,71 +123,55 @@ test('SpeechEngine retains active SpeechSynthesisUtterance across chunks, ignore
     assert.equal(engine.sampleMouth(mouth, 0.05), true);
     assert.ok(mouth.open > 0.1, 'expected Korean utterance to open mouth');
 
-    // Finishing chunk 1 detaches chunk 1 handlers and retains chunk 2
     firstUtter.onend();
     assert.equal(firstUtter.onstart, null);
     assert.equal(firstUtter.onboundary, null);
     assert.equal(firstUtter.onend, null);
     assert.equal(firstUtter.onerror, null);
 
-    flushTimeouts(30);
+    flushTimeouts();
     assert.equal(spoken.length, 2);
     const secondUtter = spoken[1];
-    assert.ok(
-      Object.values(engine).includes(secondUtter),
-      'expected SpeechEngine to retain second chunk utterance'
-    );
-
-    // Late/replayed chunk-1 onend must be ignored while chunk 2 is active
+    assert.equal(secondUtter.text.trim(), '반갑습니다.');
+    secondUtter.onstart();
     capturedFirstOnEnd();
-    assert.ok(
-      Object.values(engine).includes(secondUtter),
-      'stale chunk-1 callback must not advance or release chunk 2'
-    );
+    capturedFirstOnError({ error: 'synthesis-failed' });
+    assert.equal(engine.getSnapshot().status, 'speaking');
+    assert.equal(engine.sampleMouth(mouth, 0.05), true);
+    assert.ok(mouth.open > 0.1);
 
-    // Finishing final chunk releases strong reference and returns to idle
     speechSynthesis.speaking = false;
     secondUtter.onend();
     assert.equal(secondUtter.onend, null);
-    assert.equal(
-      Object.values(engine).some((v) => v instanceof window.SpeechSynthesisUtterance),
-      false
-    );
     assert.equal(engine.getSnapshot().status, 'idle');
+    assert.equal(pendingTimers(), 0);
+    assert.equal(engine.sampleMouth(mouth, 0.05), true, 'audible speech releases smoothly');
 
     // NFD Korean and compatibility Jamo both select ko-KR
     await engine.speak('ㅠㅠ');
-    flushTimeouts(30);
+    flushTimeouts();
     assert.equal(spoken[2].lang, 'ko-KR');
     engine.stop();
 
     await engine.speak('안녕하세요'.normalize('NFD'));
-    flushTimeouts(30);
+    flushTimeouts();
     assert.equal(spoken[3].lang, 'ko-KR');
     engine.stop();
   });
 });
 
-test('SpeechEngine stop() before 30ms delay cancels pending synth.speak() timer and detaches utterance handlers', async () => {
-  await withMockBrowserSpeech(async ({ spoken, flushTimeouts, getPendingTimeouts, getClearedTimeoutIds }) => {
+test('preparing and canceling browser speech before it starts leaves the mouth free', async () => {
+  await withMockBrowserSpeech(async ({ spoken, flushTimeouts, pendingTimers }) => {
     const engine = new SpeechEngine();
     engine.updateSettings({ engine: 'browser' });
 
     await engine.speak('ゆよを');
-    const retained = Object.values(engine).find((v) => v instanceof window.SpeechSynthesisUtterance);
-    assert.ok(retained);
+    assert.equal(engine.getSnapshot().status, 'preparing');
+    assert.equal(engine.sampleMouth({}, 1 / 60), false);
 
     engine.stop();
-    assert.equal(retained.onstart, null);
-    assert.equal(retained.onboundary, null);
-    assert.equal(retained.onend, null);
-    assert.equal(retained.onerror, null);
-    assert.equal(
-      Object.values(engine).some((v) => v instanceof window.SpeechSynthesisUtterance),
-      false
-    );
-    assert.ok(getClearedTimeoutIds().length >= 2, 'expected both startTimer and speakTimer to be cleared');
-    assert.deepEqual(getPendingTimeouts(), [], 'expected no dangling timeouts after stop()');
+    assert.equal(engine.sampleMouth({}, 1 / 60), false);
+    assert.equal(pendingTimers(), 0);
 
     // Flushing timers must not invoke synth.speak after stop()
     flushTimeouts(100);
@@ -211,57 +180,42 @@ test('SpeechEngine stop() before 30ms delay cancels pending synth.speak() timer 
   });
 });
 
-test('SpeechEngine releases activeUtterance and detaches handlers on speechSynthesis error, canceled, and synchronous speak throw', async () => {
-  await withMockBrowserSpeech(async ({ spoken, flushTimeouts }) => {
+test('browser speech errors release timers and allow retry, cancellation returns to idle', async () => {
+  await withMockBrowserSpeech(async ({ spoken, flushTimeouts, pendingTimers }) => {
     const engine = new SpeechEngine();
     engine.updateSettings({ engine: 'browser' });
 
     await engine.speak('Hello world');
-    flushTimeouts(30);
+    flushTimeouts();
     assert.equal(spoken.length, 1);
     const utter1 = spoken[0];
 
     utter1.onerror({ error: 'synthesis-failed' });
     assert.equal(utter1.onerror, null);
     assert.equal(utter1.onend, null);
-    assert.equal(
-      Object.values(engine).some((v) => v instanceof window.SpeechSynthesisUtterance),
-      false
-    );
+    assert.equal(pendingTimers(), 0);
     assert.equal(engine.getSnapshot().status, 'error');
+    assert.equal(engine.sampleMouth({}, 1 / 60), false);
 
     // Canceled error transitions cleanly back to idle and releases activeUtterance
     await engine.speak('Second try');
-    flushTimeouts(30);
+    flushTimeouts();
     const utter2 = spoken[1];
     utter2.onerror({ error: 'canceled' });
     assert.equal(utter2.onerror, null);
-    assert.equal(
-      Object.values(engine).some((v) => v instanceof window.SpeechSynthesisUtterance),
-      false
-    );
+    assert.equal(pendingTimers(), 0);
     assert.equal(engine.getSnapshot().status, 'idle');
   });
 
   // Synchronous throw inside synth.speak() also releases activeUtterance and sets error state
   await withMockBrowserSpeech(
-    async ({ flushTimeouts }) => {
+    async ({ flushTimeouts, pendingTimers }) => {
       const engine = new SpeechEngine();
       engine.updateSettings({ engine: 'browser' });
 
       await engine.speak('Throw test');
-      const retained = Object.values(engine).find(
-        (v) => v instanceof window.SpeechSynthesisUtterance
-      );
-      assert.ok(retained);
-
-      flushTimeouts(30);
-      assert.equal(retained.onend, null);
-      assert.equal(retained.onerror, null);
-      assert.equal(
-        Object.values(engine).some((v) => v instanceof window.SpeechSynthesisUtterance),
-        false
-      );
+      flushTimeouts();
+      assert.equal(pendingTimers(), 0);
       assert.equal(engine.getSnapshot().status, 'error');
     },
     {

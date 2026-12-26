@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { addGuest, applyActorView, createSoloCast } from '../src/stage/castCore.ts';
+import { createDefaultRenderOptions } from '../src/hooks/renderLoopCore.ts';
 import { isHomeView, needsSafariBleed, sanitizeRenderView, stageHome } from '../src/stage/stageLayout.ts';
 
 test('demo framing keeps Y-up clip coordinates and clamps pan at the requested zoom', () => {
@@ -63,6 +65,9 @@ test('limit expanded scroll band to mobile Safari, including desktop-mode iPad',
 });
 
 test('four actors stay between the desktop panels and inside a portrait stage', () => {
+  let cast = createSoloCast();
+  for (let i = 0; i < 3; i++) cast = addGuest(cast, 'langcore');
+  const actors = [cast.main, ...cast.guests];
   for (const [w, h] of [
     [320, 568],
     [390, 844],
@@ -71,9 +76,15 @@ test('four actors stay between the desktop panels and inside a portrait stage', 
     [1440, 900],
     [1920, 1080],
   ]) {
-    const { zoom, panX } = stageHome(w, h, 3);
-    const left = ((1 + panX - zoom * 0.84) * w) / 2;
-    const right = ((1 + panX + zoom * 0.84) * w) / 2;
+    const stage = { ...createDefaultRenderOptions(), ...stageHome(w, h, cast.guests.length) };
+    const centers = actors.map(actor => {
+      const view = applyActorView(stage, actor, createDefaultRenderOptions());
+      return ((1 + view.panX) * w) / 2;
+    });
+    assert.equal(new Set(centers).size, 4);
+    const left = Math.min(...centers);
+    const right = Math.max(...centers);
+    const { zoom } = stage;
     assert.ok(zoom >= 0.3 && zoom <= 0.88);
     assert.ok(left > (w >= 1024 ? 276 : 0) + 0.1 * w * zoom);
     assert.ok(right < w - (w >= 1024 ? 324 : 0) - 0.1 * w * zoom);

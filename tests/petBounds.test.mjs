@@ -1,155 +1,61 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import {
+  getDefaultBounds,
+  scaleBoundsFromCenter,
+  scaleBoundsFromTopLeft,
+  validateBoundsOnDisplays,
+} from '../electron/petBounds.cjs';
 
-const require = createRequire(import.meta.url);
+const primary = { x: 0, y: 0, width: 1920, height: 1040 };
+const defaults = { x: 1556, y: 556, width: 340, height: 460 };
 
-test('petBounds clamps dimensions proportionally to min/max bounds', () => {
-  const petBounds = require('../electron/petBounds.cjs');
-
-  const tooSmall = petBounds.clampPetSize(80, 100);
-  assert.equal(tooSmall.width, petBounds.MIN_PET_WIDTH);
-  assert.equal(tooSmall.height, Math.round(petBounds.MIN_PET_WIDTH / petBounds.PET_ASPECT_RATIO));
-
-  const tooLarge = petBounds.clampPetSize(1600, 2000);
-  assert.equal(tooLarge.width, petBounds.MAX_PET_WIDTH);
-  assert.equal(tooLarge.height, Math.round(petBounds.MAX_PET_WIDTH / petBounds.PET_ASPECT_RATIO));
+test('startup and reset place the pet 24px from the bottom-right, fitting short displays', () => {
+  assert.deepEqual(getDefaultBounds(primary), defaults);
+  const small = { x: -640, y: -360, width: 640, height: 360 };
+  assert.deepEqual(getDefaultBounds(small), { x: -290, y: -360, width: 266, height: 360 });
+  assert.deepEqual(validateBoundsOnDisplays(null, [small], small), getDefaultBounds(small));
 });
 
-test('getDefaultBounds places default pet at bottom-right workArea with 24px margin', () => {
-  const petBounds = require('../electron/petBounds.cjs');
-  const workArea = { x: 0, y: 0, width: 1920, height: 1040 };
-  const b = petBounds.getDefaultBounds(workArea);
-
-  assert.equal(b.width, petBounds.DEFAULT_PET_WIDTH);
-  assert.equal(b.height, petBounds.DEFAULT_PET_HEIGHT);
-  assert.equal(b.x, 1920 - petBounds.DEFAULT_PET_WIDTH - petBounds.DEFAULT_MARGIN);
-  assert.equal(b.y, 1040 - petBounds.DEFAULT_PET_HEIGHT - petBounds.DEFAULT_MARGIN);
+test('restore keeps a secondary monitor position and recovers it on unplug', () => {
+  const secondary = { ...primary, x: 1920 };
+  const saved = { x: 2100, y: 300, width: 400, height: 541 };
+  assert.deepEqual(validateBoundsOnDisplays(saved, [primary, secondary], primary), saved);
+  assert.deepEqual(validateBoundsOnDisplays(saved, [primary], primary), defaults);
 });
 
-test('validateBoundsOnDisplays keeps valid secondary monitor bounds and recovers unplugged off-screen bounds', () => {
-  const petBounds = require('../electron/petBounds.cjs');
-  const primary = { x: 0, y: 0, width: 1920, height: 1040 };
-  const secondary = { x: 1920, y: 0, width: 1920, height: 1080 };
-
-  const savedOnSecondary = { x: 2100, y: 300, width: 400, height: 541 };
-  const kept = petBounds.validateBoundsOnDisplays(savedOnSecondary, [primary, secondary], primary);
-  assert.equal(kept.x, 2100);
-  assert.equal(kept.y, 300);
-  assert.equal(kept.width, 400);
-
-  // Secondary monitor unplugged -> must fall back to primary bottom-right
-  const recovered = petBounds.validateBoundsOnDisplays(savedOnSecondary, [primary], primary);
-  const def = petBounds.getDefaultBounds(primary);
-  assert.deepEqual(recovered, def);
-});
-
-test('scaleBoundsFromCenter preserves center anchor and clamps inside workArea', () => {
-  const petBounds = require('../electron/petBounds.cjs');
-  const workArea = { x: 0, y: 0, width: 1280, height: 720 };
-  const start = { x: 400, y: 150, width: 340, height: 460 };
-  const startCenterX = start.x + start.width / 2;
-  const startCenterY = start.y + start.height / 2;
-
-  const shrunk = petBounds.scaleBoundsFromCenter(start, 1 / 1.08, workArea);
-  assert.ok(shrunk.width < start.width);
-  assert.ok(shrunk.height < start.height);
-  assert.ok(Math.abs(shrunk.x + shrunk.width / 2 - startCenterX) <= 1);
-  assert.ok(Math.abs(shrunk.y + shrunk.height / 2 - startCenterY) <= 1);
-});
-
-test('scaleBoundsFromBottomCenter preserves bottom-center anchor while scaling proportionally', () => {
-  const petBounds = require('../electron/petBounds.cjs');
-  const start = { x: 1000, y: 500, width: 340, height: 460 };
-  const startAnchorX = start.x + start.width / 2;
-  const startAnchorY = start.y + start.height;
-
-  const grown = petBounds.scaleBoundsFromBottomCenter(start, 1.08);
-  assert.ok(grown.width > start.width);
-  assert.ok(grown.height > start.height);
-  assert.ok(Math.abs(grown.x + grown.width / 2 - startAnchorX) <= 1);
-  assert.ok(Math.abs(grown.y + grown.height - startAnchorY) <= 1);
-});
-
-test('scaleBoundsFromTopLeft keeps top-left fixed and preserves aspect ratio', () => {
-  const petBounds = require('../electron/petBounds.cjs');
+test('corner resize preserves the top-left and the 17:23 aspect ratio at both limits', () => {
   const start = { x: 200, y: 150, width: 340, height: 460 };
-  const resized = petBounds.scaleBoundsFromTopLeft(start, 510);
-
-  assert.equal(resized.x, 200);
-  assert.equal(resized.y, 150);
-  assert.equal(resized.width, 510);
-  assert.equal(resized.height, Math.round(510 / petBounds.PET_ASPECT_RATIO));
+  for (const [target, width, height] of [[80, 120, 162], [510, 510, 690], [1600, 900, 1218]]) {
+    assert.deepEqual(scaleBoundsFromTopLeft(start, target), { x: 200, y: 150, width, height });
+  }
 });
 
-test('scaleBoundsFromBottomCenter and scaleBoundsFromTopLeft clamp inside workArea (#509)', () => {
-  const petBounds = require('../electron/petBounds.cjs');
-  const workArea = { x: 0, y: 0, width: 1280, height: 720 };
-
-  const nearBottomRight = { x: 960, y: 300, width: 340, height: 460 };
-  const grownWheel = petBounds.scaleBoundsFromBottomCenter(nearBottomRight, 1.5, workArea);
-  assert.ok(grownWheel.x >= workArea.x);
-  assert.ok(grownWheel.y >= workArea.y);
-  assert.ok(grownWheel.x + grownWheel.width <= workArea.x + workArea.width);
-  assert.ok(grownWheel.y + grownWheel.height <= workArea.y + workArea.height);
-  assert.ok(grownWheel.height <= workArea.height);
-
-  const grownDrag = petBounds.scaleBoundsFromTopLeft(nearBottomRight, 800, workArea);
-  assert.ok(grownDrag.x >= workArea.x);
-  assert.ok(grownDrag.y >= workArea.y);
-  assert.ok(grownDrag.x + grownDrag.width <= workArea.x + workArea.width);
-  assert.ok(grownDrag.y + grownDrag.height <= workArea.y + workArea.height);
-  assert.ok(grownDrag.height <= workArea.height);
-
-  const grownCenter = petBounds.scaleBoundsFromCenter(nearBottomRight, 1.5, workArea);
-  assert.ok(grownCenter.x >= workArea.x);
-  assert.ok(grownCenter.y >= workArea.y);
-  assert.ok(grownCenter.x + grownCenter.width <= workArea.x + workArea.width);
-  assert.ok(grownCenter.y + grownCenter.height <= workArea.y + workArea.height);
+test('wheel scaling preserves the center and corner resize only moves the opposite corner', () => {
+  const start = { x: 200, y: 150, width: 340, height: 460 };
+  assert.deepEqual(scaleBoundsFromCenter(start, 1.5, primary),
+    { x: 115, y: 35, width: 510, height: 690 });
+  assert.deepEqual(scaleBoundsFromTopLeft(start, 510, primary),
+    { x: 200, y: 150, width: 510, height: 690 });
 });
 
-test('scaling clamps cleanly on negative-coordinate secondary displays and narrow workAreas', () => {
-  const petBounds = require('../electron/petBounds.cjs');
-  const leftMonitor = { x: -1920, y: -1080, width: 1920, height: 1040 };
-  const nearLeftEdge = { x: -1900, y: -600, width: 340, height: 460 };
-
-  for (const scaled of [
-    petBounds.scaleBoundsFromCenter(nearLeftEdge, 1.8, leftMonitor),
-    petBounds.scaleBoundsFromBottomCenter(nearLeftEdge, 1.8, leftMonitor),
-    petBounds.scaleBoundsFromTopLeft(nearLeftEdge, 700, leftMonitor),
+test('wheel and corner resize stay on screen at the edges of mixed displays', () => {
+  const bottomRight = { x: 960, y: 300, width: 340, height: 460 };
+  const leftEdge = { x: -1900, y: -600, width: 340, height: 460 };
+  const narrow = { x: 20, y: 100, width: 240, height: 325 };
+  for (const [area, start] of [
+    [{ x: 0, y: 0, width: 1280, height: 720 }, bottomRight],
+    [{ x: -1920, y: -1080, width: 1920, height: 1040 }, leftEdge],
+    [{ x: 0, y: 0, width: 300, height: 800 }, narrow],
   ]) {
-    assert.ok(scaled.x >= leftMonitor.x);
-    assert.ok(scaled.y >= leftMonitor.y);
-    assert.ok(scaled.x + scaled.width <= leftMonitor.x + leftMonitor.width);
-    assert.ok(scaled.y + scaled.height <= leftMonitor.y + leftMonitor.height);
+    for (const next of [
+      scaleBoundsFromCenter(start, 2, area),
+      scaleBoundsFromTopLeft(start, 800, area),
+    ]) {
+      assert.ok(next.width > start.width && next.height > start.height);
+      assert.ok(next.x >= area.x && next.x + next.width <= area.x + area.width);
+      assert.ok(next.y >= area.y && next.y + next.height <= area.y + area.height);
+      assert.ok(Math.abs(next.width - next.height * 17 / 23) <= 1);
+    }
   }
-
-  const narrowArea = { x: 0, y: 0, width: 300, height: 800 };
-  const startNarrow = { x: 20, y: 100, width: 240, height: 325 };
-  const grownNarrow = petBounds.scaleBoundsFromCenter(startNarrow, 2, narrowArea);
-  assert.ok(grownNarrow.width <= narrowArea.width);
-  assert.ok(grownNarrow.height <= narrowArea.height);
-  assert.ok(grownNarrow.x >= narrowArea.x);
-  assert.ok(grownNarrow.x + grownNarrow.width <= narrowArea.x + narrowArea.width);
-});
-
-test('repeated wheel zoom converges cleanly at MIN_PET_WIDTH (120) and workArea upper bound', () => {
-  const petBounds = require('../electron/petBounds.cjs');
-  const workArea = { x: 0, y: 0, width: 1280, height: 720 };
-  let cur = { x: 400, y: 120, width: 340, height: 460 };
-
-  for (let i = 0; i < 30; i++) {
-    cur = petBounds.scaleBoundsFromCenter(cur, 1 / 1.08, workArea);
-  }
-  assert.equal(cur.width, petBounds.MIN_PET_WIDTH);
-  assert.equal(cur.width, 120);
-
-  for (let i = 0; i < 40; i++) {
-    cur = petBounds.scaleBoundsFromCenter(cur, 1.08, workArea);
-  }
-  assert.ok(cur.width <= petBounds.MAX_PET_WIDTH);
-  assert.ok(cur.width <= workArea.width);
-  assert.ok(cur.height <= workArea.height);
-  assert.ok(cur.x >= workArea.x && cur.x + cur.width <= workArea.x + workArea.width);
-  assert.ok(cur.y >= workArea.y && cur.y + cur.height <= workArea.y + workArea.height);
 });

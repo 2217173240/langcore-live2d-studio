@@ -6,25 +6,21 @@ import path from 'node:path';
 import test from 'node:test';
 import { PNG } from 'pngjs';
 import {
-  MOUTH_LAYER_IDS,
   beginCharacterLoad,
   checkAspectAndScale,
   createCharacterLoader,
   createStagingStore,
-  filterPartsByScope,
   hasPngSignature,
   isEyeLayerId,
   isMouthLayerId,
-  planMouthDraw,
-  planPartsDraw,
   refreshSavedPart,
   restoreCharacter,
   takeSaveNotice,
+  textureDownload,
 } from '../scripts/texture-viewer/model.mjs';
 import {
   createTextureViewerServer,
   isInsideDir,
-  validatePngBuffer,
 } from '../scripts/texture-viewer/server.mjs';
 
 function makePng(width, height, rgba = [220, 80, 100, 255]) {
@@ -584,7 +580,7 @@ test('model: a pack switch during the saved image reload leaves the new pack unt
   assert.equal(staging.get('eye'), current);
 });
 
-test('model: staging store keeps replacements in memory, supports discard, and respects optional allowedIds', () => {
+test('model: replacing or discarding a staged image releases its preview URL', () => {
   const revoked = [];
   const store = createStagingStore({ onRevoke: (u) => revoked.push(u) });
 
@@ -592,9 +588,6 @@ test('model: staging store keeps replacements in memory, supports discard, and r
   assert.equal(isMouthLayerId('face_base'), false);
   assert.equal(isEyeLayerId('eye_R_iris'), true);
   assert.equal(isEyeLayerId('mouth_pout'), false);
-
-  const restricted = createStagingStore({ allowedIds: MOUTH_LAYER_IDS });
-  assert.throws(() => restricted.stage('face_base', { width: 10, height: 10, url: 'blob:1' }));
 
   store.stage('eye_R_iris', { width: 96, height: 96, url: 'blob:eye-1', bytes: new Uint8Array([3]) });
   assert.equal(store.has('eye_R_iris'), true);
@@ -624,31 +617,16 @@ test('model: aspect-ratio check computes effective scale and flags >2% mismatch'
   assert.equal(exact4x.scaleX, 4);
   assert.equal(exact4x.scaleY, 4);
   assert.equal(exact4x.aspectWarning, false);
+  for (const width of [98, 102]) {
+    const edge = checkAspectAndScale(width, 100, { w: 20, h: 20 });
+    assert.equal(edge.aspectDelta, 0.02);
+    assert.equal(edge.aspectWarning, false);
+  }
+  assert.equal(checkAspectAndScale(1959, 2000, { w: 20, h: 20 }).aspectWarning, true);
 
   const stretched = checkAspectAndScale(100, 80, { w: 20, h: 20 });
   assert.equal(stretched.aspectWarning, true);
   assert.ok(stretched.aspectDelta > 0.02);
-});
-
-test('server: validatePngBuffer rejects non-PNG, truncated PNG, and bad-CRC PNG', () => {
-  const valid = makePng(20, 20);
-  assert.equal(hasPngSignature(valid), true);
-  assert.equal(validatePngBuffer(valid).ok, true);
-
-  // 1. Not a PNG
-  const notPng = Buffer.from('not a png image at all');
-  assert.equal(validatePngBuffer(notPng).ok, false);
-
-  // 2. Valid 8-byte signature + IHDR start, but truncated stream
-  const truncated = valid.subarray(0, 32);
-  assert.equal(hasPngSignature(truncated), true);
-  assert.equal(validatePngBuffer(truncated).ok, false);
-
-  // 3. Valid length PNG with corrupted CRC byte in IHDR chunk (bytes 29..32)
-  const badCrc = Buffer.from(valid);
-  badCrc[30] ^= 0xff;
-  assert.equal(hasPngSignature(badCrc), true);
-  assert.equal(validatePngBuffer(badCrc).ok, false);
 });
 
 const DIR_SYMLINK_TYPE = process.platform === 'win32' ? 'junction' : 'dir';
@@ -795,10 +773,8 @@ test('server: mouth-only scope, bad-PNG safety, hi-res save preserving rig.json 
     const mouthRes = await fetch(`${base}/api/mouth?char=demo`);
     assert.equal(mouthRes.status, 200);
     const mouthData = await mouthRes.json();
-    assert.deepEqual(
-      mouthData.parts.map((p) => p.id),
-      [...MOUTH_LAYER_IDS]
-    );
+    const mouthIds = ['mouth_cavity', 'mouth_tongue', 'mouth_teeth', 'mouth_lip_open', 'mouth_pout', 'mouth_closed'];
+    assert.deepEqual(mouthData.parts.map((p) => p.id), mouthIds);
     assert.equal(mouthData.parts.find((p) => p.id === 'mouth_teeth').clipBy, 'mouth_cavity');
     assert.equal(mouthData.parts.find((p) => p.id === 'mouth_tongue').clipBy, 'mouth_cavity');
 
@@ -833,6 +809,7 @@ test('server: mouth-only scope, bad-PNG safety, hi-res save preserving rig.json 
     const origRigHash = sha256(fs.readFileSync(fx.rigPath));
 
     const valid20 = makePng(20, 20);
+    assert.equal(hasPngSignature(valid20), true);
     const badCrc = Buffer.from(valid20);
     badCrc[30] ^= 0xff;
     const badPayloads = [
@@ -841,6 +818,7 @@ test('server: mouth-only scope, bad-PNG safety, hi-res save preserving rig.json 
       badCrc,
     ];
 
+    assert.deepEqual(badPayloads.map(hasPngSignature), [false, true, true]);
     for (const bad of badPayloads) {
       const res = await fetch(`${base}/api/save-part?char=demo&part=mouth_pout`, {
         method: 'POST',
@@ -880,11 +858,8 @@ test('server: mouth-only scope, bad-PNG safety, hi-res save preserving rig.json 
     // rig.json is completely untouched; bounds, zIndex order, and clipBy are preserved
     assert.equal(sha256(fs.readFileSync(fx.rigPath)), origRigHash);
     const rigAfter = JSON.parse(fs.readFileSync(fx.rigPath, 'utf8'));
-    const drawAfter = planMouthDraw(rigAfter);
-    assert.deepEqual(
-      filterPartsByScope(rigAfter, 'mouth').map((p) => p.id),
-      [...MOUTH_LAYER_IDS]
-    );
+    const drawAfter = (await (await fetch(`${base}/api/parts?char=demo&scope=mouth`)).json()).parts;
+    assert.deepEqual(drawAfter.map(p => p.id), mouthIds);
     assert.deepEqual(drawAfter.find((p) => p.id === 'mouth_pout').bounds, { x: 420, y: 272, w: 20, h: 20 });
     assert.equal(drawAfter.find((p) => p.id === 'mouth_teeth').clipBy, 'mouth_cavity');
 
@@ -901,8 +876,8 @@ test('server: mouth-only scope, bad-PNG safety, hi-res save preserving rig.json 
     assert.equal(sha256(fs.readFileSync(eyeIrisPath)), sha256(hiResEye));
     assert.notEqual(sha256(fs.readFileSync(eyeIrisPath)), origEyeHash);
     assert.equal(sha256(fs.readFileSync(fx.rigPath)), origRigHash);
-    const eyePlan = planPartsDraw(rigAfter, 'eyes');
-    assert.deepEqual(filterPartsByScope(rigAfter, 'eyes').map((p) => p.id), [
+    const eyePlan = (await (await fetch(`${base}/api/parts?char=demo&scope=eyes`)).json()).parts;
+    assert.deepEqual(eyePlan.map(p => p.id), [
       'eye_R_sclera',
       'eye_R_iris',
       'eye_R_lashes_upper',
@@ -930,8 +905,22 @@ test('server: mouth-only scope, bad-PNG safety, hi-res save preserving rig.json 
     const mixedAll = await (await fetch(`${base}/api/parts?char=demo&scope=all`)).json();
     assert.equal(mixedAll.parts.find(p => p.id === 'mouth_pout').canSavePng, false);
     assert.equal(mixedAll.parts.find(p => p.id === 'eye_R_iris').canSavePng, true);
-    const preview = await fetch(`${base}/assets/model/parts/mouth_pout.webp`);
+    const layer = mixed.parts.find(p => p.id === 'mouth_pout');
+    const original = textureDownload(layer, null, Date.now());
+    assert.equal(original.name, 'mouth_pout.webp');
+    assert.equal(original.format, 'WebP');
+    const preview = await fetch(base + original.href);
     assert.equal(preview.headers.get('content-type'), 'image/webp');
+    assert.deepEqual(Buffer.from(await preview.arrayBuffer()), webp);
+    const url = URL.createObjectURL(new Blob([hiResPng], { type: 'image/png' }));
+    try {
+      const staged = textureDownload(layer, { url }, Date.now());
+      assert.equal(staged.name, 'mouth_pout.png');
+      assert.equal(staged.format, 'PNG');
+      assert.deepEqual(Buffer.from(await (await fetch(staged.href)).arrayBuffer()), hiResPng);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
     const overwrite = await fetch(`${base}/api/save-part?char=demo&part=mouth_pout`, {
       method: 'POST', body: hiResPng,
     });

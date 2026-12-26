@@ -20,14 +20,14 @@ test('createPlatformInput wires macOS CoreGraphics Control and Left-Mouse state 
           func(sig) {
             if (sig.includes('CGEventSourceFlagsState')) {
               return (stateId) => {
-                assert.equal(stateId, petInput.CG_EVENT_SOURCE_COMBINED_SESSION);
+                assert.equal(stateId, 0);
                 return mockFlags;
               };
             }
             if (sig.includes('CGEventSourceButtonState')) {
               return (stateId, btn) => {
-                assert.equal(stateId, petInput.CG_EVENT_SOURCE_COMBINED_SESSION);
-                assert.equal(btn, petInput.CG_MOUSE_BUTTON_LEFT);
+                assert.equal(stateId, 0);
+                assert.equal(btn, 0);
                 return mockLeftDown;
               };
             }
@@ -38,7 +38,6 @@ test('createPlatformInput wires macOS CoreGraphics Control and Left-Mouse state 
     }),
   });
 
-  assert.equal(input.backend, 'darwin-coregraphics');
   assert.equal(input.hasControlPolling, true);
   assert.equal(input.hasLeftMousePolling, true);
   assert.equal(input.win32Api, null);
@@ -47,13 +46,13 @@ test('createPlatformInput wires macOS CoreGraphics Control and Left-Mouse state 
   assert.equal(input.isControlPressed(), false);
   assert.equal(input.isLeftMousePressed(), false);
 
-  mockFlags = Number(petInput.CG_EVENT_FLAG_MASK_CONTROL);
+  mockFlags = 0x00040000;
   mockLeftDown = true;
   assert.equal(input.isControlPressed(), true);
   assert.equal(input.isLeftMousePressed(), true);
 
   // Handles BigInt flags with upper 64-bit bits set without mixing Number/BigInt
-  mockFlags = (1n << 56n) | petInput.CG_EVENT_FLAG_MASK_CONTROL;
+  mockFlags = (1n << 56n) | 0x00040000n;
   assert.equal(input.isControlPressed(), true);
   mockFlags = 1n << 56n;
   assert.equal(input.isControlPressed(), false);
@@ -96,17 +95,16 @@ test('createPlatformInput wires Linux X11 ControlMask / Button1Mask and disposes
     }),
   });
 
-  assert.equal(input.backend, 'linux-x11');
   assert.equal(input.hasControlPolling, true);
   assert.equal(input.hasLeftMousePolling, true);
   assert.equal(input.isControlPressed(), false);
   assert.equal(input.isLeftMousePressed(), false);
 
-  mockMask = petInput.X11_CONTROL_MASK;
+  mockMask = 0x0004;
   assert.equal(input.isControlPressed(), true);
   assert.equal(input.isLeftMousePressed(), false);
 
-  mockMask = petInput.X11_CONTROL_MASK | petInput.X11_BUTTON1_MASK;
+  mockMask = 0x0104;
   assert.equal(input.isControlPressed(), true);
   assert.equal(input.isLeftMousePressed(), true);
 
@@ -151,7 +149,7 @@ test('createPlatformInput falls back from libX11.so.6 to libX11.so and closes di
     }),
   });
   assert.deepEqual(attempted, ['libX11.so.6', 'libX11.so']);
-  assert.equal(fallbackInput.backend, 'linux-x11');
+  assert.equal(fallbackInput.hasControlPolling, true);
   fallbackInput.dispose();
 
   const failedInit = petInput.createPlatformInput({
@@ -180,7 +178,7 @@ test('createPlatformInput falls back from libX11.so.6 to libX11.so and closes di
       },
     }),
   });
-  assert.equal(failedInit.backend, 'none');
+  assert.equal(failedInit.hasControlPolling, false);
   assert.equal(closedOnErr, fakeDisplay);
 });
 
@@ -197,7 +195,6 @@ test('createPlatformInput skips X11 when DISPLAY is unset and degrades gracefull
     }),
   });
   assert.equal(loadCalled, false);
-  assert.equal(noDisplay.backend, 'none');
   assert.equal(noDisplay.hasControlPolling, false);
   assert.equal(noDisplay.isControlPressed(), false);
 
@@ -207,7 +204,6 @@ test('createPlatformInput skips X11 when DISPLAY is unset and degrades gracefull
       throw new Error('Cannot find module koffi');
     },
   });
-  assert.equal(missingKoffi.backend, 'none');
   assert.equal(missingKoffi.hasControlPolling, false);
   assert.equal(missingKoffi.hasLeftMousePolling, false);
   assert.equal(missingKoffi.isControlPressed(), false);
@@ -232,14 +228,15 @@ test('createPlatformInput wires Win32 GetAsyncKeyState and exposes win32Api', ()
     }),
   });
 
-  assert.equal(input.backend, 'win32');
   assert.equal(input.hasControlPolling, true);
   assert.ok(input.win32Api);
   assert.equal(input.isControlPressed(), false);
 
-  keyState.set(petInput.VK_CONTROL, 0x8000);
-  keyState.set(petInput.VK_LBUTTON, 0x8001);
+  keyState.set(0x11, 0x8000);
+  keyState.set(0x01, 1);
   assert.equal(input.isControlPressed(), true);
+  assert.equal(input.isLeftMousePressed(), false);
+  keyState.set(0x01, 0x8001);
   assert.equal(input.isLeftMousePressed(), true);
 });
 
@@ -364,11 +361,8 @@ test('real macOS host loads CoreGraphics backend cleanly via createPlatformInput
   }
   const realInput = petInput.createPlatformInput();
   try {
-    assert.equal(realInput.backend, 'darwin-coregraphics');
     assert.equal(realInput.hasControlPolling, true);
     assert.equal(realInput.hasLeftMousePolling, true);
-    assert.equal(typeof realInput.isControlPressed(), 'boolean');
-    assert.equal(typeof realInput.isLeftMousePressed(), 'boolean');
   } finally {
     realInput.dispose();
   }

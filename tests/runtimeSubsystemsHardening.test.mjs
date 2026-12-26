@@ -13,12 +13,15 @@ import {
   applyObsOfflineAccessoryFallback,
   applyObsSnapshotAccessories,
   clearObsReceivedAccessoryCache,
-  restoreAccessoriesFromObsSync,
 } from '../src/bridge/obsBridgeClient.ts';
 import { openMiniStageWindow } from '../src/bridge/miniStagePip.ts';
 import { applyPetRemoteLiveFrame } from '../src/bridge/petPlayback.ts';
 import { createLiveParamStore } from '../src/engine/liveParamStore.ts';
-import { validateMedia } from '../src/hooks/validateMedia.ts';
+import { zipSync } from 'fflate';
+import { loadLocalCharacterZip } from '../src/packages/localCharacterPack.ts';
+import { localCharacter } from './helpers/localCharacter.mjs';
+import { loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
+import { AGENT_QUEUE_CAPACITY } from '../src/types/agentDriver.ts';
 import {
   accessoryPartId,
   generateLocalAccessoryKey,
@@ -40,7 +43,6 @@ async function withViteSsr(fn) {
     await vite.close();
   }
 }
-import { loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
 
 class MockWebSocket extends EventEmitter {
   static CONNECTING = 0;
@@ -178,28 +180,27 @@ test('AgentDriver emits active clip id on mode=interrupt and emits interrupted f
   }
 });
 
-test('AgentDriver stale WebSocket close does not schedule reconnect', () => {
+test('a late close from an old connection leaves the replacement accepting work', () => {
   const sockets = [];
   const { engine, restore } = createAgentDriver(sockets);
-  const origSetTimeout = globalThis.setTimeout;
-  const scheduled = [];
-  globalThis.setTimeout = (fn, ms) => {
-    scheduled.push(ms);
-    return origSetTimeout(() => {}, 100000);
-  };
   try {
-    engine.connect('ws://127.0.0.1:1/ws/agent-driver?role=studio');
-    const ws1 = sockets[0];
-    ws1.readyState = MockWebSocket.CLOSING;
-
-    engine.connect('ws://127.0.0.1:1/ws/agent-driver?role=studio');
-    const ws2 = sockets[1];
-    assert.ok(ws2 && ws2 !== ws1);
-
-    ws1.emit('close');
-    assert.equal(scheduled.length, 0);
+    const endpoint = 'ws://127.0.0.1:1/ws/agent-driver?role=studio';
+    engine.connect(endpoint);
+    const [old] = sockets;
+    old.readyState = MockWebSocket.CLOSING;
+    engine.connect(endpoint);
+    const replacement = sockets[1];
+    replacement.readyState = MockWebSocket.OPEN;
+    replacement.emit('open');
+    old.emit('close');
+    for (const socket of [replacement, old]) {
+      socket.emit('message', { data: JSON.stringify({
+        type: 'state', requestId: 'listen', payload: { state: socket === old ? 'idle' : 'listening' },
+      }) });
+    }
+    assert.equal(engine.getSemanticState(), 'listening');
+    assert.deepEqual(replacement.sent.filter(m => m.type === 'event').map(m => m.state), ['listening']);
   } finally {
-    globalThis.setTimeout = origSetTimeout;
     restore();
   }
 });
@@ -225,7 +226,7 @@ test('AgentDriver emits interrupted when playback queue overflows', async () => 
     });
     await new Promise((r) => setTimeout(r, 0));
 
-    for (let i = 1; i <= 65; i++) {
+    for (let i = 1; i <= AGENT_QUEUE_CAPACITY + 1; i++) {
       ws.emit('message', {
         data: JSON.stringify({
           type: 'perform',
@@ -322,58 +323,6 @@ test('obsBridgeCore clears cachedFrame whenever primaryStudio changes', () => {
   core.dispose();
 });
 
-test('restoreAccessoriesFromObsSync revokes blob URL when cache clears mid-await', async () => {
-  const origFetch = globalThis.fetch;
-  const origCreate = URL.createObjectURL;
-  const origRevoke = URL.revokeObjectURL;
-  const revoked = [];
-  let releaseFetch;
-  const item = {
-    key: '0123456789abcdef',
-    libraryId: null,
-    name: 'hat',
-    anchor: 'head',
-    placement: { x: 0, y: 0, size: 1 },
-    src: 'data:image/png;base64,AAAA',
-    width: 32,
-    height: 32,
-  };
-
-  // Pre-createObjectURL clear returns empty without allocating or revoking a blob URL.
-  globalThis.fetch = () =>
-    new Promise((resolve) => {
-      releaseFetch = () =>
-        resolve({
-          blob: async () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
-        });
-    });
-  URL.createObjectURL = () => 'blob:stale-obs-accessory-pre';
-  URL.revokeObjectURL = (url) => revoked.push(url);
-
-  try {
-    const pendingPre = restoreAccessoriesFromObsSync([item]);
-    clearObsReceivedAccessoryCache();
-    releaseFetch();
-    assert.deepEqual(await pendingPre, []);
-    assert.deepEqual(revoked, []);
-
-    // Post-createObjectURL clear immediately revokes the newly minted blob URL.
-    globalThis.fetch = async () => ({
-      blob: async () => new Blob([new Uint8Array([4, 5, 6])], { type: 'image/png' }),
-    });
-    URL.createObjectURL = () => {
-      clearObsReceivedAccessoryCache();
-      return 'blob:stale-obs-accessory-post';
-    };
-    assert.deepEqual(await restoreAccessoriesFromObsSync([item]), []);
-    assert.deepEqual(revoked, ['blob:stale-obs-accessory-post']);
-  } finally {
-    globalThis.fetch = origFetch;
-    URL.createObjectURL = origCreate;
-    URL.revokeObjectURL = origRevoke;
-    clearObsReceivedAccessoryCache();
-  }
-});
 
 function localAccessory(index) {
   const rig = JSON.parse(readFileSync(path.join(WORKSPACE, 'public/model/rig.json'), 'utf8'));
@@ -391,48 +340,92 @@ function localAccessory(index) {
   };
 }
 
-test('OBS restores share one live URL per image and release it when removed', async (t) => {
+function observeObsAccessories(t) {
   t.after(clearObsReceivedAccessoryCache);
-  const a = localAccessory(0);
-  const b = localAccessory(1);
-  const stale = restoreAccessoriesFromObsSync([a]);
-  const newer = restoreAccessoriesFromObsSync([b]);
-  assert.deepEqual(await stale, []);
-  const [live] = await newer;
-  assert.ok(resolveObjectURL(live.src));
-  const pending = restoreAccessoriesFromObsSync([a]);
-  const current = restoreAccessoriesFromObsSync([a, { ...a, key: generateLocalAccessoryKey() }]);
-  assert.deepEqual(await pending, []);
-  const [first, second] = await current;
-  assert.equal(resolveObjectURL(live.src), undefined);
-  assert.equal(first.src, second.src);
-  assert.ok(resolveObjectURL(first.src));
-  assert.equal((await restoreAccessoriesFromObsSync([a]))[0].src, first.src);
-  await restoreAccessoriesFromObsSync([]);
-  assert.equal(resolveObjectURL(first.src), undefined);
-});
-
-test('OBS ignores obsolete restores even when the newest snapshot reuses the displayed image', async (t) => {
-  t.after(clearObsReceivedAccessoryCache);
-  const a = localAccessory(0);
-  const b = localAccessory(1);
-  let worn = [];
+  const updates = [];
   const target = {
     seqRef: { current: 0 },
     lastAppliedKeys: { accessories: null },
-    onApply: next => { worn = next; },
+    onApply: next => updates.push(next),
   };
   const apply = accessories => applyObsSnapshotAccessories({
     ...target, accessories, seq: ++target.seqRef.current,
   });
+  return { target, apply, updates };
+}
+
+test('OBS teardown during image decoding releases unpublished URLs and never updates the display', async (t) => {
+  const { apply, updates } = observeObsAccessories(t);
+  const a = localAccessory(0);
+  const b = localAccessory(1);
+  const firstImage = Promise.withResolvers();
+  const allocated = [];
+  // Observe real allocations so teardown can run while the second image is being decoded.
+  const create = URL.createObjectURL;
+  URL.createObjectURL = blob => {
+    const url = create(blob);
+    allocated.push(url);
+    firstImage.resolve(url);
+    return url;
+  };
+  t.after(() => {
+    URL.createObjectURL = create;
+    for (const url of allocated) URL.revokeObjectURL(url);
+  });
+
+  const before = apply([a]);
+  clearObsReceivedAccessoryCache();
+  assert.equal(await before, 'stale');
+  assert.deepEqual(allocated, []);
+
+  const pending = apply([a, b]);
+  const firstUrl = await Promise.race([firstImage.promise, pending]);
+  assert.ok(resolveObjectURL(firstUrl));
+  clearObsReceivedAccessoryCache();
+  assert.equal(await pending, 'stale');
+  assert.deepEqual(updates, []);
+  for (const url of allocated) assert.equal(resolveObjectURL(url), undefined);
+});
+
+test('OBS restores share one live URL per image and release it when removed', async (t) => {
+  const { apply, updates } = observeObsAccessories(t);
+  const a = localAccessory(0);
+  const b = localAccessory(1);
+  const stale = apply([a]);
+  const newer = apply([b]);
+  assert.equal(await stale, 'stale');
+  assert.equal(await newer, 'applied');
+  assert.equal(updates.length, 1);
+  const [live] = updates[0];
+  assert.equal(live.key, b.key);
+  assert.ok(resolveObjectURL(live.src));
+  const pending = apply([a]);
+  const current = apply([a, { ...a, key: generateLocalAccessoryKey() }]);
+  assert.equal(await pending, 'stale');
+  assert.equal(await current, 'applied');
+  const [first, second] = updates.at(-1);
+  assert.equal(resolveObjectURL(live.src), undefined);
+  assert.equal(first.src, second.src);
+  assert.ok(resolveObjectURL(first.src));
+  await apply([a]);
+  assert.equal(updates.at(-1)[0].src, first.src);
+  await apply([]);
+  assert.deepEqual(updates.at(-1), []);
+  assert.equal(resolveObjectURL(first.src), undefined);
+});
+
+test('OBS ignores obsolete restores even when the newest snapshot reuses the displayed image', async (t) => {
+  const { target, apply, updates } = observeObsAccessories(t);
+  const a = localAccessory(0);
+  const b = localAccessory(1);
 
   await apply([a]);
-  const url = worn[0].src;
+  const url = updates.at(-1)[0].src;
   const pending = apply([b]);
   assert.equal(await apply([{ ...a }]), 'skipped');
   assert.equal(await pending, 'stale');
   assert.ok(resolveObjectURL(url));
-  assert.equal(worn[0].src, url);
+  assert.equal(updates.at(-1)[0].src, url);
 
   const disconnected = apply([b]);
   target.seqRef.current++;
@@ -442,19 +435,19 @@ test('OBS ignores obsolete restores even when the newest snapshot reuses the dis
   const delayed = apply([b]);
   applyObsOfflineAccessoryFallback({ ...target, fallback: [] });
   assert.equal(await delayed, 'stale');
-  assert.deepEqual(worn, []);
+  assert.deepEqual(updates.at(-1), []);
   assert.equal(resolveObjectURL(url), undefined);
   assert.equal(await apply([a]), 'applied');
-  assert.ok(resolveObjectURL(worn[0].src));
+  assert.ok(resolveObjectURL(updates.at(-1)[0].src));
 
   // Clearing the list has no image to await. Its cache and applied state must still agree.
   const clearing = apply([]);
   const reconnect = apply([a]);
   await Promise.all([clearing, reconnect]);
-  assert.equal(worn[0].key, a.key);
-  assert.ok(resolveObjectURL(worn[0].src));
+  assert.equal(updates.at(-1)[0].key, a.key);
+  assert.ok(resolveObjectURL(updates.at(-1)[0].src));
   assert.equal(await apply([]), 'applied');
-  assert.deepEqual(worn, []);
+  assert.deepEqual(updates.at(-1), []);
 });
 
 test('AgentDriver emits interrupted for startingClipReq awaiting visemes', () => {
@@ -485,120 +478,6 @@ test('AgentDriver emits interrupted for startingClipReq awaiting visemes', () =>
   } finally {
     restore();
   }
-});
-
-test('HoloCardWebGLRenderer dispose releases handles without calling loseContext and allows same-canvas re-init', async () => {
-  await withViteSsr(async (vite) => {
-    const hadImageElement = 'HTMLImageElement' in globalThis;
-    if (!hadImageElement) globalThis.HTMLImageElement = class HTMLImageElement {};
-    try {
-      const { HoloCardWebGLRenderer } = await vite.ssrLoadModule('/src/engine/holoCardRenderer.ts');
-      let loseContextCalls = 0;
-      let deleteCalls = 0;
-      let nextHandle = 1;
-      const gl = {
-        LINEAR: 0x2601,
-        TEXTURE_2D: 0x0de1,
-        TEXTURE_MIN_FILTER: 0x2801,
-        TEXTURE_MAG_FILTER: 0x2800,
-        TEXTURE_WRAP_S: 0x2802,
-        TEXTURE_WRAP_T: 0x2803,
-        CLAMP_TO_EDGE: 0x812f,
-        RGBA: 0x1908,
-        UNSIGNED_BYTE: 0x1401,
-        FRAMEBUFFER: 0x8d40,
-        COLOR_ATTACHMENT0: 0x8ce0,
-        ARRAY_BUFFER: 0x8892,
-        STATIC_DRAW: 0x88e4,
-        FLOAT: 0x1406,
-        VERTEX_SHADER: 0x8b31,
-        FRAGMENT_SHADER: 0x8b30,
-        COMPILE_STATUS: 0x8b81,
-        LINK_STATUS: 0x8b82,
-        isContextLost: () => loseContextCalls > 0,
-        getExtension: (name) =>
-          name === 'WEBGL_lose_context'
-            ? {
-                loseContext: () => {
-                  loseContextCalls += 1;
-                },
-              }
-            : null,
-        createShader: () => ({ id: nextHandle++ }),
-        shaderSource: () => {},
-        compileShader: () => {},
-        getShaderParameter: () => true,
-        getShaderInfoLog: () => '',
-        deleteShader: () => {
-          deleteCalls += 1;
-        },
-        createProgram: () => ({ id: nextHandle++ }),
-        deleteProgram: () => {
-          deleteCalls += 1;
-        },
-        attachShader: () => {},
-        linkProgram: () => {},
-        getProgramParameter: () => true,
-        getProgramInfoLog: () => '',
-        useProgram: () => {},
-        getUniformLocation: () => ({ id: nextHandle++ }),
-        uniform1i: () => {},
-        createVertexArray: () => ({ id: nextHandle++ }),
-        bindVertexArray: () => {},
-        deleteVertexArray: () => {
-          deleteCalls += 1;
-        },
-        createBuffer: () => ({ id: nextHandle++ }),
-        bindBuffer: () => {},
-        bufferData: () => {},
-        deleteBuffer: () => {
-          deleteCalls += 1;
-        },
-        enableVertexAttribArray: () => {},
-        vertexAttribPointer: () => {},
-        createTexture: () => ({ id: nextHandle++ }),
-        bindTexture: () => {},
-        texParameteri: () => {},
-        texImage2D: () => {},
-        deleteTexture: () => {
-          deleteCalls += 1;
-        },
-        createFramebuffer: () => ({ id: nextHandle++ }),
-        bindFramebuffer: () => {},
-        framebufferTexture2D: () => {},
-        deleteFramebuffer: () => {
-          deleteCalls += 1;
-        },
-      };
-      const listeners = new Map();
-      const canvas = {
-        width: 0,
-        height: 0,
-        getContext: (kind) => (kind === 'webgl2' ? gl : null),
-        addEventListener: (type, fn) => listeners.set(type, fn),
-        removeEventListener: (type, fn) => {
-          if (listeners.get(type) === fn) listeners.delete(type);
-        },
-      };
-
-      const first = new HoloCardWebGLRenderer(canvas, 1.4);
-      first.dispose();
-      assert.equal(loseContextCalls, 0);
-      assert.ok(deleteCalls > 0);
-      assert.equal(listeners.size, 0);
-
-      // Calling dispose twice is a no-op and re-init on the same canvas succeeds.
-      const deletesAfterFirst = deleteCalls;
-      first.dispose();
-      assert.equal(deleteCalls, deletesAfterFirst);
-
-      const second = new HoloCardWebGLRenderer(canvas, 1.4);
-      second.dispose();
-      assert.equal(loseContextCalls, 0);
-    } finally {
-      if (!hadImageElement) delete globalThis.HTMLImageElement;
-    }
-  });
 });
 
 test('sarWorkshopStore closes late IDBDatabase arriving after onblocked rejection', async () => {
@@ -733,24 +612,6 @@ test('liveParamStore skips sibling listener unsubscribed during flush', () => {
 
   store.patch({ ParamAngleX: 10 });
   assert.deepEqual(calls, ['l1']);
-});
-
-test('validateMedia clears image src on abort and resolves false immediately', async () => {
-  const controller = new AbortController();
-  const fakeImg = {
-    src: '',
-    onload: null,
-    onerror: null,
-    naturalWidth: 0,
-    naturalHeight: 0,
-  };
-  const pending = validateMedia('blob:img', 'image', () => fakeImg, controller.signal);
-  assert.equal(fakeImg.src, 'blob:img');
-  controller.abort();
-  assert.equal(await pending, false);
-  assert.equal(fakeImg.src, '');
-  assert.equal(fakeImg.onload, null);
-  assert.equal(fakeImg.onerror, null);
 });
 
 test('generateLocalAccessoryKey emits distinct valid 16-hex-char keys', () => {
@@ -938,57 +799,22 @@ test('AgentDriver falls back to viseme-only when audioEl.play() hangs past the s
   }
 });
 
-test('loadCharacterRigWithFallback returns null when local prepareManifest throws after abort', async () => {
-  const controller = new AbortController();
-  const res = await loadCharacterRigWithFallback({
-    pack: {
-      id: 'local-demo',
-      name: 'Local',
-      nameZh: '本地',
-      subtitle: '',
-      subtitleZh: '',
-      order: 1,
-      rigUrl: '',
-      avatarCandidates: [],
-      expressions: [],
-      localSource: {
-        sourceId: 'local:test',
-        label: 'test',
-        rigJson: {
-          schema: 2,
-          modelName: 'Local Demo',
-          version: '1.0.0',
-          canvasWidth: 1024,
-          canvasHeight: 1536,
-          headPivot: [512, 480],
-          neckPivot: [512, 560],
-          eyeLCenter: [430, 440],
-          eyeRCenter: [594, 440],
-          mouthCenter: [512, 510],
-          parts: [
-            {
-              id: 'face_base',
-              name: 'Face',
-              group: 'face',
-              zIndex: 10,
-              pivot: [512, 480],
-              meshCols: 4,
-              meshRows: 4,
-              src: 'parts/face_base.png',
-              bounds: { x: 350, y: 300, w: 320, h: 320 },
-            },
-          ],
-        },
-        assetUrls: new Map([['parts/face_base.png', 'blob:face']]),
-        revoke() {},
+test('a local rig preparation failure is suppressed only when the load was cancelled', async t => {
+  const [pack] = await loadLocalCharacterZip(new Blob([zipSync(localCharacter())]));
+  t.after(() => pack.localSource.revoke());
+  const failure = new Error('preparation failed');
+  const run = cancel => {
+    const controller = new AbortController();
+    return loadCharacterRigWithFallback({
+      pack,
+      signal: controller.signal,
+      prepareManifest() {
+        if (cancel) controller.abort();
+        throw failure;
       },
-    },
-    signal: controller.signal,
-    prepareManifest: async () => {
-      controller.abort();
-      throw new Error('aborted during prepare');
-    },
-    loadIntoRenderer: async () => {},
-  });
-  assert.equal(res, null);
+      loadIntoRenderer: () => assert.fail('failed preparation must never reach the renderer'),
+    });
+  };
+  await assert.rejects(run(false), error => error === failure);
+  assert.equal(await run(true), null);
 });

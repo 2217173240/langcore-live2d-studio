@@ -41,6 +41,8 @@ export interface PetSyncState {
 
 export interface PetLiveFrame {
   source: 'speech' | 'manual';
+  /** Bind manual edits to their rig. Older clients send unscoped, live-only frames. */
+  characterId?: string;
   params: Partial<ParamValues>;
   mouthOnly: boolean;
   ts: number;
@@ -79,10 +81,9 @@ export type PetBridgeMessage =
   | { type: 'tracking:command'; action: PetTrackingCommandAction; calibrationId?: string }
   | { type: 'frame:params'; frame: PetLiveFrame }
   | { type: 'pet:status'; status: PetRuntimeStatus }
-  | { type: 'pet:telemetry'; telemetry: TrackingTelemetry; calibrationId?: string }
-  | { type: 'pet:character-changed'; characterId: string }
-  | { type: 'studio:connection'; connected: boolean }
-  | { type: 'pet:command'; action: PetCommandAction };
+  | { type: 'pet:telemetry'; telemetry: TrackingTelemetry; calibrationId?: string; cameraEnded?: true }
+  | { type: 'pet:character-changed'; characterId: string; manualParams?: ParamValues }
+  | { type: 'studio:connection'; connected: boolean };
 
 export interface PetCursorTick {
   normalized: { x: number; y: number };
@@ -119,7 +120,7 @@ export type PetMainAction =
   | { type: 'calibrate' }
   | { type: 'toggle-audio' }
   | { type: 'lock-changed'; locked: boolean }
-  | { type: 'capture-protection-changed'; captureProtected: boolean }
+  | { type: 'capture-protection-changed'; captureProtected: boolean; captureProtectionSupported: boolean }
   | { type: 'visibility-changed'; visible: boolean }
   | { type: 'before-quit' };
 
@@ -140,12 +141,9 @@ export interface PetElectronAPI {
   startResize: () => void;
   resizeMove: () => void;
   endResize: () => void;
-  resetBounds: () => void;
-  setVisible: (visible: boolean) => void;
   setClickThroughLocked: (locked: boolean) => void;
   getMainState?: () => Promise<PetMainStateSnapshot>;
   showContextMenu: () => void;
-  closePet: () => void;
   syncTrayState: (payload: PetTraySyncPayload) => void;
   onCursorTick: (cb: (tick: PetCursorTick) => void) => () => void;
   onMainAction: (cb: (action: PetMainAction) => void) => () => void;

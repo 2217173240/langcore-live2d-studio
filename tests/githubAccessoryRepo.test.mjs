@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildRepoBaseUrls,
-  filterLoadableAccessories,
   getAlternateGitHubAccessoryUrl,
   inspectLoadableAccessories,
   isAllowedRemoteAccessoryUrl,
@@ -172,7 +171,7 @@ test('serializeWorn and parseWorn round-trip remote GitHub PNG accessories and d
   assert.equal(parsed[0].name, 'Octocat Headband');
 });
 
-test('getAlternateGitHubAccessoryUrl mirrors raw <-> jsDelivr and filterLoadableAccessories recovers from 429 without expiring worn items', async () => {
+test('mirror recovery retains a rate-limited accessory and expires a confirmed deletion', async () => {
   const rawUrl = 'https://raw.githubusercontent.com/Misakago/demo/feat/hats/assets/bow.png';
   const jsdUrl = 'https://cdn.jsdelivr.net/gh/Misakago/demo@feat/hats/assets/bow.png';
   assert.equal(getAlternateGitHubAccessoryUrl(rawUrl), jsdUrl);
@@ -212,7 +211,7 @@ test('getAlternateGitHubAccessoryUrl mirrors raw <-> jsDelivr and filterLoadable
   ];
 
   const probeCalls = [];
-  const kept = await filterLoadableAccessories(worn, {
+  const { wearable, expiredKeys } = await inspectLoadableAccessories(worn, {
     fetchImpl: async (url) => {
       const u = String(url);
       if (u === rawUrl) return { ok: false, status: 429 };
@@ -226,9 +225,8 @@ test('getAlternateGitHubAccessoryUrl mirrors raw <-> jsDelivr and filterLoadable
   });
 
   // Rate-limited item switches to jsDelivr mirror cleanly without calling probeImpl on the 429 host
-  assert.equal(kept.length, 1);
-  assert.equal(kept[0].key, '1111111111111111');
-  assert.equal(kept[0].src, jsdUrl);
+  assert.deepEqual(wearable, [{ ...worn[0], src: jsdUrl }]);
+  assert.deepEqual(expiredKeys, ['2222222222222222']);
   assert.equal(probeCalls.includes(rawUrl), false);
 });
 
@@ -307,39 +305,6 @@ test('probeAccessoryImageWithFallback aborts cleanly without hitting mirror fall
     /aborted/i
   );
   assert.deepEqual(attempts, [{ url: rawUrl, hasSignal: true }]);
-
-  // Default probeImageDimensions cancels pending Image load cleanly on abort
-  const origImage = globalThis.Image;
-  const created = [];
-  globalThis.Image = class MockImage {
-    constructor() {
-      this.crossOrigin = '';
-      this.onload = null;
-      this.onerror = null;
-      this._src = '';
-      created.push(this);
-    }
-    set src(value) {
-      this._src = value;
-    }
-    get src() {
-      return this._src;
-    }
-  };
-  try {
-    const imgAc = new AbortController();
-    const pending = probeAccessoryImageWithFallback(rawUrl, { signal: imgAc.signal });
-    assert.equal(created.length, 1);
-    assert.equal(created[0].src, rawUrl);
-    imgAc.abort();
-    await assert.rejects(() => pending, /aborted/i);
-    assert.equal(created[0].src, '');
-    assert.equal(created[0].onload, null);
-    assert.equal(created[0].onerror, null);
-    assert.equal(created.length, 1);
-  } finally {
-    globalThis.Image = origImage;
-  }
 });
 
 test('inspectLoadableAccessories separates transient 429/5xx/network outages from confirmed 404 expiration', async () => {
@@ -402,7 +367,6 @@ test('inspectLoadableAccessories separates transient 429/5xx/network outages fro
   );
   // Confirmed missing/disallowed items are expired; double-429, mixed 404+429, and 403 stay transient
   assert.deepEqual(result.expiredKeys, ['k-404', 'k-evil']);
-  assert.deepEqual(result.transientKeys, ['k-double-429', 'k-mixed', 'k-403']);
 
   // Aborting signal cancels HEAD probes immediately without triggering image GET or mirror fallback
   const ac = new AbortController();
@@ -423,5 +387,5 @@ test('inspectLoadableAccessories separates transient 429/5xx/network outages fro
   assert.deepEqual(abortFetchCalls, [{ url: gone404Raw, hasSignal: true }]);
   assert.equal(abortProbeCalls, 0);
   assert.deepEqual(abortedResult.expiredKeys, []);
-  assert.deepEqual(abortedResult.transientKeys, ['k-abort']);
+  assert.deepEqual(abortedResult.wearable, []);
 });

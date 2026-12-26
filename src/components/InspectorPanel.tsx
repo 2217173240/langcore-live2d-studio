@@ -31,7 +31,7 @@ const LazySpeechPanel = lazy(() =>
   import('./SpeechPanel').then((m) => ({ default: m.SpeechPanel }))
 );
 import { useStudioExtras } from './studioI18nExtras';
-import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
+import { filterParamDefinitionsForCapabilities, PARAM_GROUP_ORDER } from './studioPanelModel';
 
 export type InspectorTab = 'params' | 'parts' | 'physics' | 'speech';
 interface InspectorPanelProps {
@@ -43,6 +43,7 @@ interface InspectorPanelProps {
   head9AxisEnabled: boolean;
   onToggleHead9Axis: () => void;
   revealGroup?: ParamGroupId;
+  parameterEditorRef?: React.Ref<HTMLDivElement>;
   paramStore: LiveParamStore;
   paramsActive?: boolean;
   onChangeHead?: (angles: HeadAngles) => void;
@@ -61,8 +62,6 @@ interface InspectorPanelProps {
   cubismExportBusy: boolean;
 }
 
-const PARAM_GROUP_ORDER: ParamGroupId[] = ['head', 'eyes', 'mouth', 'brows', 'body', 'physics'];
-
 export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
   ({
     open,
@@ -73,6 +72,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
     head9AxisEnabled,
     onToggleHead9Axis,
     revealGroup,
+    parameterEditorRef,
     paramStore,
     paramsActive = true,
     onChangeHead,
@@ -192,7 +192,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
           </div>
 
           {/* Tab Body */}
-          <div className="flex-1 overflow-y-auto studio-scroll p-3">
+          <div ref={tab === 'params' ? parameterEditorRef : undefined} className="flex-1 overflow-y-auto studio-scroll p-3">
             {tab === 'params' && (
               <div className="flex flex-col gap-2">
                 {PARAM_GROUP_ORDER.map((groupId) => {
@@ -235,7 +235,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
                         <button
                           type="button"
                           onClick={() => toggleParamGroup(groupId)}
-                          aria-label={isCollapsed ? t.paramGroups[groupId] : t.paramGroups[groupId]}
+                          aria-label={t.paramGroups[groupId]}
+                          aria-expanded={!isCollapsed}
                           className="w-6 h-6 rounded-full flex items-center justify-center cursor-pointer shrink-0"
                         >
                           {isCollapsed ? (

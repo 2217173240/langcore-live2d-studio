@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { resolveObjectURL } from 'node:buffer';
+import { globSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import path from 'node:path';
 import test from 'node:test';
+import { createServer as createViteServer } from 'vite';
 import { parseRenderConfig } from '../src/characters/packSpecParsers.ts';
 import { parseRemoteCharacterPack } from '../src/packages/githubPackageRepo.ts';
 import { loadLocalAvatarPacks } from '../src/packages/localAvatarsFolder.ts';
-import { parseLocalCharacterFiles } from '../src/packages/localCharacterPack.ts';
+import { browserCreateObjectUrl, parseLocalCharacterFiles } from '../src/packages/localCharacterPack.ts';
 
 const REPO = {
   owner: 'example',
@@ -444,37 +448,40 @@ test('parseRenderConfig validates and preserves eyeJelly, lashWiggle, and nosePr
   }
 });
 
-test('bundled and GitHub pack loaders produce identical render configs for all present packs', () => {
-  const charsDir = path.resolve('src/characters');
-  const packDirs = readdirSync(charsDir, { withFileTypes: true }).filter((d) => d.isDirectory());
-  let checked = 0;
-  for (const dir of packDirs) {
-    const packPath = path.join(charsDir, dir.name, 'pack.json');
-    let raw;
-    try {
-      raw = JSON.parse(readFileSync(packPath, 'utf8'));
-    } catch {
-      continue;
-    }
-    const direct = parseRenderConfig(raw.render, packPath);
+test('the Studio registry and GitHub loader preserve authored render settings', async (t) => {
+  const root = path.resolve(import.meta.dirname, '..');
+  const vite = await createViteServer({
+    root, configFile: false, envFile: false, logLevel: 'error',
+    server: { middlewareMode: true, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { CHARACTER_PACKS } = await vite.ssrLoadModule('/src/characters/registry.ts');
+  const visible = new Map(CHARACTER_PACKS.map(pack => [pack.id, pack]));
+  assert.ok(visible.size > 0);
+  for (const file of globSync('src/characters/*/pack.json', { cwd: root })) {
+    const raw = JSON.parse(readFileSync(path.join(root, file), 'utf8'));
     const remote = parseRemoteCharacterPack(raw, {
       repo: REPO,
-      packPath: `src/characters/${dir.name}/pack.json`,
+      packPath: file.replaceAll('\\', '/'),
       manifestBaseUrl: REPO.rawBaseUrl,
       assetBaseUrl: REPO.rawBaseUrl,
       fallbackAssetBaseUrl: REPO.fallbackRawBaseUrl,
     });
-    assert.deepEqual(remote.render, direct, `render mismatch for ${dir.name}`);
-    assert.equal(direct.bangsShadow.alpha, raw.render.bangsShadow.alpha, `alpha mismatch for ${dir.name}`);
-    assert.equal(direct.bangsShadow.offsetY, raw.render.bangsShadow.offsetY, `offsetY mismatch for ${dir.name}`);
-    checked += 1;
+    const bundled = visible.get(raw.id);
+    if (bundled) {
+      assert.deepEqual(remote.render, bundled.render, file);
+      visible.delete(raw.id);
+    }
+    const shadow = raw.render?.bangsShadow ?? { alpha: 0.2, offsetY: 11 };
+    assert.equal(remote.render.bangsShadow.alpha, shadow.alpha, file);
+    assert.equal(remote.render.bangsShadow.offsetY, shadow.offsetY, file);
   }
-  assert.ok(checked >= 1, 'at least the default pack must be checked');
+  assert.deepEqual([...visible.keys()], [], 'every registered pack must have been compared');
 });
 
-test('local ZIP/folder and S4 avatars/ loaders preserve extended render config and creator with parseRenderConfig parity', async () => {
-  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  const enc = (v) => new TextEncoder().encode(JSON.stringify(v));
+test('local files and HTTP avatars preserve authored render settings, creator and texture lifetime', async (t) => {
+  const enc = (v) => Buffer.from(JSON.stringify(v));
   const extendedRender = {
     bangsShadow: { alpha: 0.24, offsetY: 13, soft: 3, depth: 12, color: [0.3, 0.2, 0.4], singleLayer: true },
     shoulderLift: 0.5,
@@ -496,86 +503,49 @@ test('local ZIP/folder and S4 avatars/ loaders preserve extended render config a
     id: 'local-extended',
     creator: { name: 'Studio Author', url: 'https://example.com/author' },
   };
-  const rawRig = {
-    schema: 2,
-    modelName: 'local-extended',
-    canvasWidth: 400,
-    canvasHeight: 600,
-    headPivot: [200, 200],
-    neckPivot: [200, 260],
-    eyeLCenter: [220, 180],
-    eyeRCenter: [180, 180],
-    mouthCenter: [200, 230],
-    parts: [
-      {
-        id: 'body',
-        name: 'body',
-        group: 'body',
-        zIndex: 0,
-        pivot: [100, 100],
-        meshCols: 4,
-        meshRows: 4,
-        src: 'parts/body.png',
-        bounds: { x: 0, y: 0, w: 200, h: 200 },
-      },
-    ],
-  };
-
-  const expectedRender = parseRenderConfig(extendedRender, 'expected.json');
-  const [localPack] = parseLocalCharacterFiles(
-    [
-      { path: 'pack.json', bytes: enc(rawPack) },
-      { path: 'rig.json', bytes: enc(rawRig) },
-      { path: 'parts/body.png', bytes: png },
-    ],
-    {
-      sourceId: 'zip:ext',
-      label: 'ext.zip',
-      createObjectUrl: () => 'blob:ext/0',
-      revokeObjectUrl: () => {},
-    }
-  );
-  assert.deepEqual(localPack.render, expectedRender);
-  assert.deepEqual(localPack.creator, { name: 'Studio Author', url: 'https://example.com/author' });
-
-  const origin = 'https://studio.example';
-  const files = {
-    [`${origin}/avatars/index.json`]: { type: 'application/json', body: JSON.stringify({ packs: ['ext'] }) },
-    [`${origin}/avatars/ext/pack.json`]: { type: 'application/json', body: JSON.stringify(rawPack) },
-    [`${origin}/avatars/ext/rig.json`]: { type: 'application/json', body: JSON.stringify(rawRig) },
-    [`${origin}/avatars/ext/parts/body.png`]: { type: 'image/png', body: png },
-  };
-  const s4 = await loadLocalAvatarPacks({
-    indexUrl: `${origin}/avatars/index.json`,
-    reservedIds: new Set(),
-    fetch: async (url) => {
-      const f = files[url];
-      if (!f) return new Response('nf', { status: 404, headers: { 'content-type': 'text/plain' } });
-      return new Response(f.body, { status: 200, headers: { 'content-type': f.type } });
-    },
-    createObjectUrl: () => 'blob:s4/0',
-    revokeObjectUrl: () => {},
+  const model = new URL('../public/model/', import.meta.url);
+  const rig = JSON.parse(readFileSync(new URL('rig.json', model)));
+  const hair = rig.parts.find(part => part.id === 'back_hair');
+  const texture = 'parts/back_hair.png';
+  const png = readFileSync(new URL(texture, model));
+  const entries = [
+    { path: 'pack.json', bytes: enc(rawPack) },
+    { path: 'rig.json', bytes: enc({ ...rig, parts: [hair] }) },
+    { path: texture, bytes: png },
+    { path: 'avatar.png', bytes: readFileSync(new URL('avatar.png', model)) },
+  ];
+  const files = new Map(entries.map(entry => [`/avatars/ext/${entry.path}`, entry.bytes]));
+  files.set('/avatars/index.json', enc({ packs: ['ext'] }));
+  const server = createServer((req, res) => {
+    const bytes = files.get(req.url);
+    if (!bytes) return res.writeHead(404).end();
+    res.setHeader('Content-Type', req.url.endsWith('.json') ? 'application/json' : 'image/png');
+    res.end(bytes);
   });
-  assert.equal(s4.failures.length, 0);
-  assert.equal(s4.packs.length, 1);
-  assert.deepEqual(s4.packs[0].render, expectedRender);
-  assert.deepEqual(s4.packs[0].creator, { name: 'Studio Author', url: 'https://example.com/author' });
-
-  assert.throws(
-    () =>
-      parseLocalCharacterFiles(
-        [
-          { path: 'pack.json', bytes: enc(makeRemotePack({ bangsShadow: BASE_SHADOW, headSolid: {} })) },
-          { path: 'rig.json', bytes: enc(rawRig) },
-          { path: 'parts/body.png', bytes: png },
-        ],
-        {
-          sourceId: 'zip:bad',
-          label: 'bad.zip',
-          createObjectUrl: () => 'blob:bad/0',
-          revokeObjectUrl: () => {},
-        }
-      ),
-    /headSolid/
-  );
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server[Symbol.asyncDispose]());
+  const { packs, failures } = await loadLocalAvatarPacks({
+    indexUrl: `http://127.0.0.1:${server.address().port}/avatars/index.json`, reservedIds: new Set(),
+  });
+  assert.deepEqual(failures, []);
+  assert.equal(packs.length, 1);
+  const opts = {
+    sourceId: 'folder:ext', label: 'ext', createObjectUrl: browserCreateObjectUrl, revokeObjectUrl: URL.revokeObjectURL,
+  };
+  const [local] = parseLocalCharacterFiles(entries, opts);
+  for (const pack of [local, ...packs]) {
+    const source = pack.localSource;
+    const url = source.assetUrls.get(texture);
+    try {
+      assert.deepEqual(pack.render, extendedRender);
+      assert.deepEqual(pack.creator, rawPack.creator);
+      assert.deepEqual(Buffer.from(await resolveObjectURL(url).arrayBuffer()), png);
+    } finally {
+      source.revoke();
+    }
+    assert.equal(resolveObjectURL(url), undefined);
+  }
+  const invalid = { ...rawPack, render: { headSolid: {} } };
+  assert.throws(() => parseLocalCharacterFiles([{ path: 'pack.json', bytes: enc(invalid) }, ...entries.slice(1)], opts), /headSolid/);
 });

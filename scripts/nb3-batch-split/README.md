@@ -6,7 +6,7 @@
 
 历史四轮样本中，17 张立绘的正面叠回色差为 3.9–9.8，其中 8 套在脸后仍有透明缺口。新版单独检查后发覆盖，明暗和动态接缝仍需目检。
 
-完整规则（四轮分工、裁切、自动配准、长鬓发处理、输出对照表、已知问题）见 [nb3-batch-split-template.md](../../.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md)。
+完整规则（四轮分工、裁切、自动配准、长鬓发处理、输出对照表、已知问题）见 [nb3-batch-split-template.md](https://github.com/Misakago/langcore-live2d-studio/blob/main/.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md)。
 
 ## 怎么用
 
@@ -30,10 +30,10 @@ uv run scripts/nb3-batch-split/batch_split.py "character.png" out/split --worker
 
 ## 第一次拆件怎么检查
 
-1. 先用一张图试跑。脚本会把图像发送给模型服务，请确认素材可上传。密钥只在本地环境配置。已有透明分层可直接[检查并绑定](../../docs/FAQ_REMAKE.md)。
+1. 先用一张图试跑。脚本会把图像发送给模型服务，请确认素材可上传。密钥只在本地环境配置。已有透明分层可直接[检查并绑定](https://github.com/Misakago/langcore-live2d-studio/blob/main/docs/FAQ_REMAKE.md)。
 2. 先检查 `rear_hair.png` 里单独显示的后发和移开脸后的区域，再看 `contact.jpg` 和 `compare.jpg`。脸后应延续邻近后颈发束的阴影色，浅发也要避开外侧高光。检查发根、肩颈、眼睑和手持物。
 3. 左右分割基于第二轮整对眼睛的中心，在中间区域寻找有效像素最少的列。角色右侧 `_R` 对应画面左侧。若只输出一边，检查原图的另一侧是否为空或整侧透明度低于 16。背景始终写出。
-4. 检查口型、闭眼和衣摆，按角色需要补件。口型和闭眼可直接用[现成提示词](../../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts)。生成角色包后运行 `pnpm run check:packs`，再到工作台测试转头和眨眼。
+4. 检查口型、闭眼和衣摆，按角色需要补件。口型和闭眼可直接用[现成提示词](https://github.com/Misakago/langcore-live2d-studio/blob/main/.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts)。生成角色包后运行 `pnpm run check:packs`，再到工作台测试转头和眨眼。
 
 ## 四轮分工
 
@@ -57,7 +57,8 @@ P1 → P2、P3 同时跑 → P4；不同的图之间完全并行。
 - **被挡住的补完整**：后发补全被头、身体和手臂挡住的部分，身体补出被头发、手臂和手里拿的东西挡住的脖子、肩膀和躯干，手臂补出被头发挡住的肩膀，脸底去掉五官和头发后把额头、太阳穴和脸颊补成干净皮肤，虹膜补成完整的圆（高光处补虹膜色），鬓发从发根补到发梢，眉毛和上睫毛补出被刘海挡住的部分。
 - **每次拆件都要保留遮挡关系**。P1 直接补足脸后、肩颈和关节，P2 补完整张脸的皮肤，P3 同轮生成脸后暗面发片。仅在 P1 缺失时将该发片衬在原后发下方。精拆替换也要重验，保留通过检查的原件直到新件验收完成。
 - **检查并恢复**。四轮拆件写完部件和 `manifest.json` 后，脚本检查脸部主体内部的后发覆盖，发现缺口会提示修复命令并返回非零状态。查看 `rear_hair.json` 的缺口数量和下颌附近亮度，再对照同一绺头发检查颜色。若需修复，按脚本提示运行 `uv run scripts/nb3-batch-split/batch_split.py <原图> --out <输出目录>/<角色名> --part back_hair --prompt "..."`（或传入原图大小的完整透明后发 `--layer 修正后发.png`）。确实没有后发的角色才使用 `--no-rear-hair 角色名`。其余成功结果仍须检查转头、抬头和低头。
-- **已有分层离线检查**。在仓库根目录运行 `uv run scripts/nb3-batch-split/check_rear_hair.py 后发.png 脸底.png 检查目录`。两张图必须是相同坐标的完整 RGBA 画布。此检查不调用模型。
+- **已有分层离线检查**。在仓库根目录运行 `uv run scripts/nb3-batch-split/check_rear_hair.py 后发.png 脸底.png 检查目录`。两张图必须是相同坐标的完整 RGBA 画布。此检查不调用模型。退出码 0 表示可以目检，1 表示检测到缺口，2 表示检查未完成，请查看错误信息。
+- **逐件替换**。首次只导入脸底或后发时，覆盖检查状态为 `pending`。两层齐全后，替换其中任一层都会复验。若替换被拒绝，原件、清单和合成图保持不变，`rear_hair.png` 与 `rear_hair.json` 展示被拒绝的候选。其他已登记图层缺失或损坏时，请先修复对应文件。
 
 详细见模板文档第 6 节。
 
@@ -76,8 +77,8 @@ out/split/<图名>/
   manifest.json 裁切框、部件外接框、配准记录、叠回色差
 ```
 
-这里只生成起步件。耳朵、口型套件、闭眼、左右手臂独立图层等，按 [47 件规范](../../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md)继续完成。交给 `rigkit` 之前，对最终选中的后发和脸底再次运行离线检查。拆分不改变原图授权。
+这里只生成起步件。耳朵、口型套件、闭眼、左右手臂独立图层等，按 [47 件规范](https://github.com/Misakago/langcore-live2d-studio/blob/main/.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md)继续完成。交给 `rigkit` 之前，对最终选中的后发和脸底再次运行离线检查。拆分不改变原图授权。
 
 ## English
 
-Default first step of the skill's Phase 1. Batch-split the master sheet or finished full-body character art into ~21 registered, full-canvas Live2D starter parts (22 files with the background) with four Nano Banana 3 calls per image (body → face ∥ hair → eyes). Every layer is snapped back with SIFT because the model often returns parts zoomed or shifted; long side locks are continued from the body pass. Set `GEMINI_API_KEY`, run `uv sync`, then `uv run scripts/nb3-batch-split/batch_split.py <image-or-folder> out/split`. Rules and the part-ID mapping: [nb3-batch-split-template.md](../../.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md).
+Default first step of the skill's Phase 1. Batch-split the master sheet or finished full-body character art into ~21 registered, full-canvas Live2D starter parts (22 files with the background) with four Nano Banana 3 calls per image (body → face ∥ hair → eyes). Every layer is snapped back with SIFT because the model often returns parts zoomed or shifted; long side locks are continued from the body pass. Set `GEMINI_API_KEY`, run `uv sync`, then `uv run scripts/nb3-batch-split/batch_split.py <image-or-folder> out/split`. Rules and the part-ID mapping: [nb3-batch-split-template.md](https://github.com/Misakago/langcore-live2d-studio/blob/main/.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md).
