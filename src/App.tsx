@@ -1790,6 +1790,7 @@ export function App() {
         const wearable = resolvedWearable ?? [];
         // Recreating GPU resources for the same rig must not start a new editing session.
         const previous = baseManifestRef.current;
+        const switching = pendingSwitch.current === pack.id && previous?.packId !== pack.id;
         const restoreEdits = !isObsMode && previous?.packId === baseData.packId &&
           rigEditKeyRef.current === editKey;
         const { initialParts, initialDefaults, initialOpacities } = initializeRigParts(
@@ -1818,19 +1819,16 @@ export function App() {
           }
         }
 
-        if (rendererRef.current) {
-          const initialEffectiveVis = computeEffectiveVisibility(
-            initialParts,
-            activeExpressionRef.current,
-            pack,
-            initialDefaults,
-            exprPartOverridesRef.current
-          );
-          rendererRef.current.updatePartState(
-            composePartStates(initialParts, initialEffectiveVis, initialOpacities)
-          );
-          applyAccessoryGeometry(rendererRef.current, baseData, wearable);
-        }
+        const overrides = switching ? {} : exprPartOverridesRef.current;
+        const initialEffectiveVis = computeEffectiveVisibility(
+          initialParts,
+          switching ? 'default' : activeExpressionRef.current,
+          pack,
+          initialDefaults,
+          overrides
+        );
+        renderer.updatePartState(composePartStates(initialParts, initialEffectiveVis, initialOpacities));
+        applyAccessoryGeometry(renderer, baseData, wearable);
 
         if (
           !controller.signal.aborted &&
@@ -1857,6 +1855,20 @@ export function App() {
           setManifest(data);
           setPartStates(initialParts);
           resetStagePhysics();
+          // Commit the new face only after a requested replacement is installed.
+          if (switching) {
+            const resetFacialParams = {
+              ...resolveExpressionPreset('default', activePackRef.current)?.params,
+              ...resolveExpressionPreset('default', pack)?.params,
+            };
+            targetExprRef.current = null;
+            Object.assign(manualParamsRef.current, resetFacialParams);
+            liveParamStoreRef.current.patch(resetFacialParams);
+            exprPartOverridesRef.current = overrides;
+            setExprPartOverrides(overrides);
+            setActiveExpressionId('default');
+            setActiveVowelId(null);
+          }
           if (!restoreEdits) {
             rangeEditRef.current = null;
             undoStackRef.current = [];
@@ -1878,7 +1890,8 @@ export function App() {
         rigLoadControllerRef.current = null;
       }
     };
-  }, [contextRestoreTick, dropExpiredAccessories, isObsMode, physicsRef, syncHistoryMeta, targetCharacterId]);
+  }, [computeEffectiveVisibility, contextRestoreTick, dropExpiredAccessories, isObsMode, liveParamStoreRef,
+    manualParamsRef, physicsRef, resetStagePhysics, syncHistoryMeta, targetCharacterId]);
 
   useEffect(() => {
     if (pendingSwitch.current !== shownCharacterId || !shownCharacterId || shownCharacterId !== targetCharacterId || loadError) return;
@@ -2684,23 +2697,10 @@ export function App() {
       const resume = nextPack.id === shownCharacterId;
       resumeLoadedRig.current = resume ? nextPack.id : null;
       pendingSwitch.current = resume ? null : nextPack.id;
-      if (!resume) {
-        const resetFacialParams = {
-          ...resolveExpressionPreset('default', activePackRef.current)?.params,
-          ...resolveExpressionPreset('default', nextPack)?.params,
-        };
-        targetExprRef.current = null;
-        Object.assign(manualParamsRef.current, resetFacialParams);
-        liveParamStoreRef.current.patch(resetFacialParams);
-        exprPartOverridesRef.current = {};
-        setExprPartOverrides({});
-        setActiveExpressionId('default');
-        setActiveVowelId(null);
-      }
       setTargetCharacterId(nextPack.id);
       setLoadError(null);
     },
-    [targetCharacterId, shownCharacterId, loadError, manualParamsRef, liveParamStoreRef, retryCharacterLoad]
+    [targetCharacterId, shownCharacterId, loadError, retryCharacterLoad]
   );
 
   const [localCharacterPacks, setLocalCharacterPacks] = useState<readonly CharacterPack[]>(() =>
