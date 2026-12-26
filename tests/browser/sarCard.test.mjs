@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { unzipSync } from 'fflate';
 import { PNG } from 'pngjs';
 import { SAR_CARD_COPY } from '../../src/sarCard/sarCardI18n.ts';
 import { SAR_WORKSHOP_COPY } from '../../src/sarCard/sarWorkshopI18n.ts';
-import { itemFromFile } from '../../src/sarCard/sarPresets.ts';
+import { itemFromFile, itemSlug } from '../../src/sarCard/sarPresets.ts';
 import { browserTest } from '../helpers/browser.mjs';
 import { download, restoreContext } from '../helpers/cardWebgl.mjs';
 
@@ -76,4 +77,40 @@ browserTest('SAR restores live and imported art after GPU loss, saves the select
   const stored = await page.evaluate(async () => (await import('/src/sarCard/sarWorkshopStore.ts')).listItems());
   assert.deepEqual(stored.map(item => item.name), ['Rose']);
   assert.equal(stored[0].face.character, face.character);
+}, { timeout: 120_000 });
+
+browserTest('SAR publishes the selected batch in the displayed manifest, link and downloaded ZIP', async (_, { page, origin }) => {
+  await page.goto(origin + '/__blank');
+  const files = Array.from({ length: 25 }, (_, i) => cardFile('Set ' + i).buffer.toString());
+  const changes = await page.evaluate(async entries => {
+    const { importFiles, onItemsChange, listItems } = await import('/src/sarCard/sarWorkshopStore.ts');
+    const snapshots = [];
+    const off = onItemsChange(() => snapshots.push(listItems().then(items => items.length)));
+    await importFiles(entries.map((text, i) => new File([text], i + '.sarcard.json')));
+    off();
+    return Promise.all(snapshots);
+  }, files);
+  assert.deepEqual(changes, [files.length]);
+  const lib = await openStage(page, origin);
+  await button(lib, ws.tabUpload).click();
+  const publish = lib.locator('.sar-publish');
+  const snippet = async () => JSON.parse('{' + await publish.locator('pre').first().innerText() + '}').sarCards;
+  const first = await snippet();
+  assert.equal(first.length, 24);
+  await publish.getByLabel(ws.publishBatch).selectOption('1');
+  const second = await snippet();
+  assert.equal(second.length, 1);
+  assert.ok(!first.includes(second[0]));
+  await publish.getByPlaceholder(ws.repoInput).fill('Team/Cards@release');
+  const url = new URL(await publish.locator('pre').last().innerText());
+  assert.equal(url.searchParams.get('pkg'), 'Team/Cards@release');
+  assert.equal(url.searchParams.get('sar'), itemSlug(second[0]));
+  const archive = await download(page, publish.getByRole('button', { name: ws.exportBatch }));
+  assert.equal(archive.name, 'sar-cards-batch-2.zip');
+  const entries = unzipSync(archive.data);
+  assert.deepEqual(Object.keys(entries), second);
+  const card = itemFromFile(JSON.parse(new TextDecoder().decode(entries[second[0]])));
+  const selected = await publish.getByLabel(ws.publishItem).locator('option:checked').textContent();
+  assert.ok(selected.endsWith(' · ' + card.name));
+  assert.equal(card.settings.back, 2);
 }, { timeout: 120_000 });
