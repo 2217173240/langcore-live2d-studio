@@ -122,22 +122,71 @@ function restoreLocalRigPartSources(
   });
 }
 
+/** The player expands keyed targets into dense arrays. Key zero is implicit in rig.json. */
+function exportBlend(blend: ParsedRigManifest['blends'][number], deformerIds: readonly string[]) {
+  const { id, param, keys, parts, deformers } = blend;
+  if (blend.mirrorOf) return { id, mirrorOf: blend.mirrorOf };
+  return {
+    id, param, keys,
+    parts: Object.fromEntries(parts.map(({ part, opacity, shapes, meshHash }) => {
+      const targets: Record<string, unknown> = {};
+      if (meshHash) targets.mesh = meshHash;
+      for (let i = 1; i < keys.length; i++) {
+        const shape = shapes?.[i];
+        targets[i] = {
+          opacity: opacity[i],
+          ...(shape?.brushes.length ? { brushes: shape.brushes } : {}),
+          ...shape?.offsets,
+        };
+      }
+      return [part, targets];
+    })),
+    deformers: Object.fromEntries(deformers.map(({ deformer, keyforms }) => [
+      deformerIds[deformer],
+      Object.fromEntries(keyforms.forms.flatMap((form, i) => i && form ? [[i, form]] : [])),
+    ])),
+  };
+}
+
 export function prepareRigExport(
   pack: CharacterPack,
   manifest: ParsedRigManifest,
   base: ParsedRigManifest | null
-): ParsedRigManifest | null {
-  if (pack.localSource) {
-    // Worn accessories add session URLs to both parts and contentHash. They do not belong to the ZIP.
-    if (base?.packId !== pack.id) return null;
-    return { ...base, parts: restoreLocalRigPartSources(base.parts, pack.localSource) };
-  }
+) {
+  const source = pack.localSource ? base : manifest;
+  if (!source || (pack.localSource && source.packId !== pack.id)) return null;
+  // Cache identity includes session URLs. The player recomputes it and capabilities on load.
+  const { contentHash, capabilities, parts, glue, blends, physics, physicsFps, bust, head9Axis, ...rig } = source;
+  const raw = pack.localSource?.rigJson;
+  const authored = isRecord(raw) ? raw : undefined;
+  const deformerIds = head9Axis?.deformers?.map(d => d.id) ?? [];
+  const textures = pack.localSource
+    ? restoreLocalRigPartSources(parts, pack.localSource)
+    : parts.filter(p => !p.src.startsWith('blob:')).map(part => {
+        const src = resolvePartDownloadHref(part.src);
+        return src === part.src ? part : { ...part, src };
+      });
   return {
-    ...manifest,
-    parts: manifest.parts.map((part) => {
-      const src = resolvePartDownloadHref(part.src);
-      return src === part.src ? part : { ...part, src };
+    ...rig,
+    parts: textures,
+    bust: bust?.explicit === false ? undefined : bust,
+    physics: physics && { chains: physics, fps: physicsFps ?? undefined },
+    glue: glue?.map(({ within, mirrorOf, ...seam }) => {
+      if (mirrorOf) return { id: seam.id, mirrorOf };
+      return within ? { ...seam, within: [within.x, within.y, within.w, within.h] } : seam;
     }),
+    // Retain authored control grids, mirrors and overrides when the local source is available.
+    mirrorAxisX: authored?.mirrorAxisX,
+    head9Axis: authored ? authored.head9Axis : head9Axis && { parallaxScale: head9Axis.parallaxScale },
+    deformers: authored ? authored.deformers : head9Axis?.deformers?.map(
+      ({ id, name, parent, parts, bounds, lattice, type, origin, keyforms }) => ({
+        id, name, parent, parts, bounds, lattice, type, origin,
+        keyforms: keyforms && {
+          axes: keyforms.axes, keys: keyforms.keys, forms: keyforms.forms, interpolation: keyforms.interpolation,
+        },
+      })
+    ),
+    blends: authored?.blends ?? blends?.map(blend => exportBlend(blend, deformerIds)),
   };
 }
 
