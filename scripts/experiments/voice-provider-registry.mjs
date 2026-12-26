@@ -1,25 +1,24 @@
-// Offline registry: explicit profile selection, never a provider fallback or
+// Native-duplex-only offline registry: explicit profile selection, never a provider fallback or
 // connection factory for live endpoints. Vendor wire semantics stay in adapters.
 import { createPcmPlayout } from './pcm-playout.mjs';
 import { PROVIDER_AUDIO_CAPABILITIES } from './provider-audio.mjs';
-import { createGcpPcmAdapter } from './gcp-pcm-adapter.mjs';
 import { startGeminiDuplexFixture } from './gemini-duplex-fixture.mjs';
 import { OPENAI_LIVE_CAPABILITIES, createOpenAiLivePcmAdapter } from './openai-live-pcm-adapter.mjs';
-import { OPENAI_REALTIME_CAPABILITIES, createOpenAiRealtimePcmAdapter } from './openai-realtime-pcm-adapter.mjs';
 import { QWEN_LIVE_CAPABILITIES, createQwenLivePcmAdapter } from './qwen-live-pcm-adapter.mjs';
 import { MOSS_CAPABILITIES, createMossPcmAdapter } from './moss-pcm-adapter.mjs';
-import { MINIMAX_CAPABILITIES, createMiniMaxPcmAdapter } from './minimax-pcm-adapter.mjs';
 
+// Add a documented native profile here only after a wire fixture and evidence review.
+// Non-native modes cannot be registered even by an accidental future entry.
 const profiles = new Map([
-  ['qwen-gateway', { capabilities: PROVIDER_AUDIO_CAPABILITIES.gcp, create: createGcpPcmAdapter }],
   ['gemini-duplex', { capabilities: PROVIDER_AUDIO_CAPABILITIES.geminiDuplex1,
     create: startGeminiDuplexFixture, maxAheadSec: 0.25, loopbackOnly: true }],
   ['openai-live', { capabilities: OPENAI_LIVE_CAPABILITIES, create: createOpenAiLivePcmAdapter }],
-  ['openai-realtime', { capabilities: OPENAI_REALTIME_CAPABILITIES, create: createOpenAiRealtimePcmAdapter }],
   ['qwen-live', { capabilities: QWEN_LIVE_CAPABILITIES, create: createQwenLivePcmAdapter }],
   ['moss', { capabilities: MOSS_CAPABILITIES, create: createMossPcmAdapter }],
-  ['minimax-cascade', { capabilities: MINIMAX_CAPABILITIES, create: createMiniMaxPcmAdapter, needsPcmProof: true }],
 ]);
+for (const [id, profile] of profiles) {
+  if (profile.capabilities.mode !== 'native-duplex') throw new Error('Non-native voice profile: ' + id);
+}
 
 export function listVoiceProfiles() {
   return Array.from(profiles, ([id, p]) => ({ id, capabilities: p.capabilities }));
@@ -30,8 +29,6 @@ function requireProfile(id, requiredMode, options) {
   if (!profile) throw new RangeError('Unknown voice profile');
   if (requiredMode != null && profile.capabilities.mode !== requiredMode)
     throw new RangeError('Voice profile does not satisfy the required mode');
-  if (profile.needsPcmProof && options.pcm16leVerified !== true)
-    throw new Error('MiniMax PCM16LE output format must be verified independently');
   if (profile.loopbackOnly) {
     const url = new URL(options.url);
     if (url.protocol !== 'ws:' || url.hostname !== '127.0.0.1' || url.pathname !== '/__gemini-fixture' ||

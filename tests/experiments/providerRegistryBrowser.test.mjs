@@ -8,7 +8,7 @@ import { createDuplexSession } from '../../scripts/experiments/duplex-session.mj
 import { browserTest } from '../helpers/browser.mjs';
 
 browserTest('one real Studio renderer switches explicit offline provider profiles, preserving rate and old-source isolation', async (t, { page, origin, httpServer }) => {
-  // Only Gemini is a real local fixture transport here. The other adapters
+  // Only Gemini is a real local fixture transport here. The other three adapters
   // consume directly injected documented events, not remote sockets.
   const server = new WebSocketServer({ noServer: true });
   let connections = 0, closed = 0, cancelCommands = 0;
@@ -73,7 +73,7 @@ browserTest('one real Studio renderer switches explicit offline provider profile
       let previous;
       function start(id) {
         const profile = fixtures.find(p=>p.id===id);
-        const options = id === 'minimax-cascade' ? {pcm16leVerified:true} : id === 'gemini-duplex' ?
+        const options = id === 'gemini-duplex' ?
           {url: location.origin.replace('http:', 'ws:')+'/__gemini-fixture', durationMs:3000} : {};
         const { adapter:a } = host.select(id, {requiredMode:profile.capabilities.mode,options,onEvidence:v=>seen.push(v),onTask:v=>tasks.push(v)});
         const bytes=pcm(profile.capabilities.output.rate), data=base64(bytes);
@@ -86,15 +86,6 @@ browserTest('one real Studio renderer switches explicit offline provider profile
           event(e('session.created','s',{session:{id:'q'}}));
           event(e('session.updated','u',{session:{id:'q',model:'qwen-audio-4.0-realtime-preview',turn_detection:{type:'duplex'},delegation:{type:'client'}}}));
           event({type:'session.output_audio.delta',delta:data,start_ms:0,end_ms:200});
-        } else if (id==='openai-realtime') {
-          event(e('session.created','s',{session:{id:'rt'}}));
-          event(e('session.updated','u',{session:{id:'rt'}}));
-          event(e('response.created','r',{response:{id:'r'}}));
-          event(e('response.output_audio.delta','d',{response_id:'r',item_id:'i',output_index:0,content_index:0,delta:data}));
-        } else if (id==='qwen-gateway') {
-          if (!a.status({state:'ready',event:{connection:{lease_generation:1}}})) throw Error('GCP not ready');
-          event({type:'response.started',responseId:'r'});
-          event({type:'audio.delta',responseId:'r',sampleRate:24000,audio:data});
         } else if (id==='moss') {
           event({action:'session_attached',data:{session_id:'s',memory_scope:'session',delegation:'client'}});
           event({action:'session.updated'});
@@ -104,11 +95,6 @@ browserTest('one real Studio renderer switches explicit offline provider profile
           event({action:'response.audio.started',data:r});
           event({action:'response.audio.context',data:{...r,chunk_id:'c'}});
           event(bytes);
-        } else if(id==='minimax-cascade') {
-          event({event:'connected_success'});
-          event({event:'task_started'});
-          event({event:'task_continued',data:{audio:Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')},
-            extra_info:{audio_sample_rate:24000,audio_format:'pcm',audio_channel:1}});
         }
         return { id, adapter:a, data };
       }
@@ -120,13 +106,8 @@ browserTest('one real Studio renderer switches explicit offline provider profile
             delegation:{id:'d2',type:'delegation',target:'client'}}));
         },
         stale() {
-          if (!previous || previous.id!=='openai-realtime') return null;
-          // Old response-capable adapter may admit a fresh descriptor; its
-          // retired player cannot begin or append for the new profile.
-          const a=previous.adapter;
-          a.event(e('response.created','stale-response',{response:{id:'new-on-old'}}));
-          return a.event(e('response.output_audio.delta','stale-delta',{response_id:'new-on-old',item_id:'i',
-            output_index:0,content_index:0,delta:previous.data}));
+          if (!previous || previous.id !== 'qwen-live') throw Error('need retired Qwen Live');
+          return previous.adapter.event({type:'session.output_audio.delta',delta:previous.data,start_ms:200,end_ms:400});
         },
       };
     };
@@ -134,26 +115,24 @@ browserTest('one real Studio renderer switches explicit offline provider profile
   await page.waitForFunction(() => window.actual);
   await page.evaluate(() => window.openFixture());
   const modes = await page.evaluate(() => Object.fromEntries(window.fixture.fixtures.map(x=>[x.id,x.capabilities.mode])));
-  assert.deepEqual(modes, {'qwen-gateway':'gateway-mediates-model','gemini-duplex':'native-duplex',
-    'openai-live':'native-duplex','openai-realtime':'realtime-turn','qwen-live':'native-duplex',
-    'moss':'native-duplex','minimax-cascade':'cascade'});
+  assert.deepEqual(modes, {'gemini-duplex':'native-duplex','openai-live':'native-duplex',
+    'qwen-live':'native-duplex','moss':'native-duplex'});
   const rejected = await page.evaluate(() => {
     const host=window.fixture.host;
     const errors=[];
-    for (const [id,options] of [['unknown',{}],['openai-realtime',{requiredMode:'native-duplex'}],
-      ['minimax-cascade',{requiredMode:'native-duplex',options:{pcm16leVerified:true}}],
-      ['minimax-cascade',{}],['gemini-duplex',{options:{url:'wss://example.invalid'}}]]) {
+    for (const [id,options] of [['unknown',{}],['openai-realtime',{}],['minimax-cascade',{}],
+      ['qwen-gateway',{}],['openai-live',{requiredMode:'cascade'}],
+      ['gemini-duplex',{options:{url:'wss://example.invalid'}}]]) {
       try { host.select(id,options); errors.push(false); } catch { errors.push(true); }
     }
     return errors;
   });
-  assert.deepEqual(rejected,[true,true,true,true,true]);
+  assert.deepEqual(rejected,[true,true,true,true,true,true]);
   assert.equal(connections,0);
   const observations=[];
   let acceptedTask;
-  // Realtime retired directly before MOSS verifies stale response-capable
-  // adapter cannot resurrect output even after new native48k source selected.
-  for (const id of ['openai-live','qwen-live','qwen-gateway','openai-realtime','moss','minimax-cascade','gemini-duplex']) {
+  // Retired Qwen native adapter cannot resurrect output after selecting MOSS.
+  for (const id of ['openai-live','qwen-live','moss','gemini-duplex']) {
     await page.evaluate(id=>{window.fixture.current=window.fixture.start(id)},id);
     if(id==='qwen-live') {
       // A previously accepted application task keeps executing independently;

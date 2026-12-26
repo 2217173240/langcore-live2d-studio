@@ -1,5 +1,7 @@
 # GCP 第三阶段：真实官方 SDK + 本地 fake Gateway（2026-12-26）
 
+**历史基础设施记录。** 用户最终要求只适配原生全双工，GCP 是网关协议并不能独立证明后端模型具备该能力，故不在当前四个原生 profile selector 中。以下独立实验及复现仍保留，不再作为活跃 provider 路径。
+
 目的：确认第二阶段 [PCM 渲染 seam](VOICE_PCM_EXPERIMENT.md) 可以消费真实上游 SDK，而不是重造 Gateway 或把 fake provider 叫作模型 E2E。本轮与真实 Studio 页面、原 AgentDriver、WebAudio 相连；**Gateway 与模型输出均由测试合成**。没有真服务账号、模型请求、麦克风、摄像头、任务副作用、外部网络监听或付费。
 
 ## 已核实的上游边界

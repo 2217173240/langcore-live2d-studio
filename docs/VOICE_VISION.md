@@ -9,6 +9,7 @@
 - 12-26 第一轮：按具体证据从任务生命周期/播放器隔离，扩展到连续 PCM 播放、真实公共 Gateway SDK 的离线 fake-server 协议实验。始终用独立实验、可控输入以及真实 Studio 浏览器验证。
 - 后续确认：实验现金预算为零，免费额度优先。因为未授权新建密钥或连接真实模型，目前只做离线适配；不使用用户真实语音、硬件麦克风、生产上下文或第三方付费调用。
 - 12-26 晚再次明确：把技术想法和相关探索记录沉淀在 dev，设计松耦合的通用适配层，按当前各家实际 API 格式和能力适配 OpenAI、Gemini、MiniMax、千问、MOSS（模思智能的全双工语音，不是 Moonshot/Kimi）。不以统一接口强行把不同模型、协议和语义变成同一种机制。
+- 12-26 晚进一步收敛：**只适配原生全双工，不做工程级联模拟或 turn-based 替代。** 最终四个活跃 profile 是 OpenAI GPT-Live、Gemini Duplex、Qwen native Live、MOSS native Live。MiniMax cascade 与 OpenAI Realtime 实验代码从活跃分支删除，保留 [81fd58b](https://github.com/2217173240/langcore-live2d-studio/commit/81fd58be) 和文字证据；Qwen GCP 作为 Phase 3 历史基础设施研究单独保留，不加入原生 selector。随后明确继续探索四家之外的其他原生全双工模型；名单按公开证据与可验收接线扩充，不做固定厂商白名单，也不添加未经核验的空适配。
 
 ## 2. 架构不变量：替换模型而不是切换整套应用
 
@@ -17,7 +18,7 @@
 3. 控制和媒体分别建模。明确本地播放 owner 与 generation，持有 bounded PCM 队列，失去 owner、失配、错误采样或超界时 fail closed；不得用发送队列为空证明物理听到了声音。既有 Studio/Pet WebAudio 和真实帧口型继续使用同一 seam。
 4. 公共合同只统一可证明的下游事实：有效的 PCM、实际播放开始/停止/排空的**数字**观察、任务事件投影、显式能力描述。供应商负责具体 wire codec、session setup、采样率/身份及取消语义；不能人为合成不存在的远端响应 ID、假造协议回执或暗中切到另一个付费模型。
 5. 服务端凭证与浏览器渲染隔离；未授权不创建 key、不把 key 放进前端、文件、日志、Git 或共享测试。生产环境必须额外审查处理真实用户语音的告知、同意、地域、隐私、计费、资源生命周期与 AEC。
-6. Native full duplex、turn-based realtime、cascade（ASR + text/tools + TTS）应可共同使用播放和任务边界，但用户体验、支持输入形式、可打断能力、远端任务委派、回执与成本完全可能不同。适配不同服务不是宣布它们能力等价。
+6. Native full duplex、turn-based realtime、cascade（ASR + text/tools + TTS）不可混同。活跃选择器只接受有明确原生全双工接口的厂商；turn-based、cascade 与未证明后端原生能力的 Gateway 不作为候选或 fallback。独立基础设施实验保持历史价值。
 
 ## 3. 实验账本与证据链
 
@@ -27,7 +28,7 @@
 | Phase 1：任务和媒体/owner 隔离 | [VOICE_OFFLINE_EXPERIMENT.md](VOICE_OFFLINE_EXPERIMENT.md) | 真实 Studio/Pet、AgentDriver、预制音频和文件任务；5 合同 + 浏览器验证，不是实时模型。 |
 | Phase 2：连续 PCM | [VOICE_PCM_EXPERIMENT.md](VOICE_PCM_EXPERIMENT.md) | 24 kHz 音频流、WebAudio 真实节点、数字 RMS/口型、硬切和 generation gate；done 与排空不同。 |
 | Phase 3：公共 Gateway SDK | [VOICE_GCP_EXPERIMENT.md](VOICE_GCP_EXPERIMENT.md) | 实际 pinned SDK 对本地 fake Gateway 的握手/租约/语音控制；未向真实服务发送任何数字-only receipt。 |
-| Phase 4：多 provider 离线适配 | [VOICE_GEMINI_EXPERIMENT.md](VOICE_GEMINI_EXPERIMENT.md)、[VOICE_OPENAI_QWEN_FIXTURES.md](VOICE_OPENAI_QWEN_FIXTURES.md)、[VOICE_MOSS_MINIMAX_EXPERIMENT.md](VOICE_MOSS_MINIMAX_EXPERIMENT.md)、[VOICE_PROVIDER_REGISTRY.md](VOICE_PROVIDER_REGISTRY.md) | 先证明 Gemini 连续声流不能被 GCP/Realtime turn 假设污染，共享最小播放/PCM seam，明确7个 profile 的能力差异、原生 24k/48k 播放和同一 Studio 上的切换验证。 |
+| Phase 4：多 provider 离线适配 | [VOICE_GEMINI_EXPERIMENT.md](VOICE_GEMINI_EXPERIMENT.md)、[VOICE_OPENAI_QWEN_FIXTURES.md](VOICE_OPENAI_QWEN_FIXTURES.md)、[VOICE_MOSS_MINIMAX_EXPERIMENT.md](VOICE_MOSS_MINIMAX_EXPERIMENT.md)、[VOICE_PROVIDER_REGISTRY.md](VOICE_PROVIDER_REGISTRY.md) | 先证明 Gemini 连续声流不能被 GCP/Realtime turn 假设污染，共享最小播放/PCM seam，曾明确7个 profile 的能力差异、原生 24k/48k 播放和同一 Studio 上的切换验证（81fd58b 历史快照）；最终只保留四个原生 profile，移除级联/turn-based codec 并复验。 |
 
 测试代码始终 opt-in，运行真实 Studio/Pet browser 时明确 digital-only；协议模拟、原生 SDK、真实远端服务、真机声学四层证据不得混说。提交前保持默认 CI 未被改变、测试不要求联网或供应商密钥、无主分支/上游写入。
 
@@ -36,4 +37,4 @@
 - Adapter contract tests：真实厂商公开 wire schema 的固定 fixture，测试 setup / 中断与静音 / 正常结束 / 过旧或乱序 / 错误采样率 / 错误 payload / 队列边界；报告 native/unsupported capability，不断言没有官方保证的语义。
 - 渲染集成：真实 Studio 和 Pet，24k/48k native output、时长对齐、口型真实 downstream 数字取样、切断后图节点排空。跨厂商用同一 renderer seam，不引入 unrelated refactor。
 - 用户后续授权真实服务后才做同条件的中文+英文合成语音（一段请求、backchannel、明确硬停），保持后台独立任务；比较可听首包延迟、误切率、可听停止、任务进展与晚结果。真实麦克风另授权，先明确 AEC、同意和数据保留。
-- 不把离线测试当真实互动能力，不把模型的低层帧时长当端到端延迟。费用与免费额度须在每个实际账户验证，不因价格页面写“免费”就发请求。若仅支持 cascade，作为对照而不是原生全双工替代。
+- 不把离线测试当真实互动能力，不把模型的低层帧时长当端到端延迟。费用与免费额度须在每个实际账户验证，不因价格页面写“免费”就发请求。不再实现仅支持 cascade 或 turn-based 的对照适配，研究文字留档即可。

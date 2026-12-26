@@ -1,5 +1,7 @@
 # MOSS Live + MiniMax Cascade: offline vendor codec trial
 
+Final decision: native duplex only. MOSS is retained. MiniMax cascade implementation and tests were removed from the active dev tree; historical code and tests remain at commit 81fd58b as evaluation evidence.
+
 Source review: 2026-12-26. This is an experimental protocol projection, **not a provider connection or an end-to-end evaluation**. No credentials, network calls, quota usage, speech capture, account actions or new dependencies. All tests use synthetic protocol frames. Existing Studio/production behavior and default CI are unchanged.
 
 | Adapter | MOSS by 模思智能 | MiniMax |
@@ -22,7 +24,9 @@ Official docs: [realtime WS](https://platform.moss.cn/docs/reference/moss-live/)
 
 Delegation receives `data.delegation.id` plus `data.owner_turn_id`, `data.event_id`, `data.objective`, etc., and only client-mode delegation is dispatched as a proposed task. `session.delegation.cancelled` identifies the task to stop; local speech cut alone does not cancel it. Network submission, task execution, authorization, rollback, result suppression and retries stay with the application. Valid progress callbacks must use explicit `in_progress`; final results use `completed`/`failed`. Provider cancellation is not transactional rollback. Tool calls are not wired through this minimal MOSS PCM codec. Retain session-owned task IDs; no personal long-term memory scope.
 
-## MiniMax
+## MiniMax (historical comparison, excluded)
+
+The following records the earlier cascade experiment; no MiniMax adapter or fallback remains in the active selector.
 
 Official docs: [ASR](https://platform.minimax.io/docs/api-reference/speech-to-text), [text API](https://platform.minimax.io/docs/api-reference/text-openai-api), [TTS WS](https://platform.minimax.io/docs/api-reference/speech-t2a-websocket.md). URLs: POST `https://api.minimax.io/v1/speech_to_text`; POST `https://api.minimax.io/v1/chat/completions`; WS `wss://api.minimax.io/ws/v1/t2a_v2`. Auth and request execution not implemented. The published ASR accepts uploaded audio files, not raw microphone input; SSE only streams transcription result. `buildMiniMaxAsrForm` accepts only bounded PCM16 LE mono 16 kHz WAV with validated RIFF/chunk lengths, data and ≤500s duration, `createMiniMaxSseDecoder` consumes UTF-8 byte fragments, `createMiniMaxAsrProjection` accepts ordered delta events. The text projection handles one choice, retains reasoning, only emits completed valid JSON object tool-call proposals after `finish_reason=tool_calls`; actual approval, schema checking and execution remain application responsibilities. Rejected proposals are not executed. The caller must terminate on decoder/codec error and validate full stream completion.
 
@@ -31,7 +35,7 @@ Official docs: [ASR](https://platform.minimax.io/docs/api-reference/speech-to-te
 ## Deterministic checks
 
 ```sh
-node --test tests/experiments/mossMiniMaxAdapters.test.mjs
+node --test tests/experiments/mossAdapters.test.mjs
 ```
 
-Eight tests for ordered binary + 48 kHz configured format identity, stale/duplicate/orphan handling, stop/new run separation, generation vs response terminal, transcript/delegation identity, cascade guard + PCM verification gate, TTS hex/error/final, WAV/SSE UTF-8 boundaries and complete-only tool proposals. Fake player proves protocol decisions only; it does not prove acoustic playback, bilingual quality, latency, actual transport compatibility, or task cancellation across live provider calls. Real provider testing needs separate approval, account/region/rate/format verification and a receipt-capable renderer. Current [MOSS price](https://platform.moss.cn/docs/models/moss-live-1.1) and [MiniMax prices](https://platform.minimax.io/docs/pricing/overview.md) are paid API pricing; free credits not assumed.
+Four retained MOSS tests for ordered binary + 48 kHz configured format identity, stale/duplicate/orphan handling, stop/new run separation, generation vs response terminal, transcript/delegation identity. Four additional MiniMax cascade tests (PCM/hex, WAV/SSE, tool proposals) passed historically in 81fd58b and were removed. Fake player proves protocol decisions only; it does not prove acoustic playback, bilingual quality, latency, actual transport compatibility, or task cancellation across live provider calls. Real provider testing needs separate approval, account/region/rate/format verification and a receipt-capable renderer. Current [MOSS price](https://platform.moss.cn/docs/models/moss-live-1.1) and [MiniMax prices](https://platform.minimax.io/docs/pricing/overview.md) are paid API pricing; free credits not assumed.

@@ -11,7 +11,7 @@ node --test tests/experiments/nativeVendorAdapters.test.mjs
 
 ## Shared boundary
 
-All three adapters accept `{player,onEvidence?,onTask?}` and expose
+The two retained native adapters accept `{player,onEvidence?,onTask?}` and expose
 `event(msg[,metadata])`, `hardCut(reason)`, `observe()`, `ready`, `sessionId`.
 Each codec instance owns a single connection and fresh 24 kHz local player.
 A task projection is **not** a tool execution or task authorization. The caller
@@ -30,7 +30,6 @@ mic capture, server-side task cancellation, or a generic tool schema.
 | Codec | Input / output raw mono PCM16LE | Audio identity | Explicit interruption |
 |---|---|---|---|
 | GPT-Live primary WS | 24 / 24 kHz | none on primary audio | local gate only |
-| Realtime GA WS | 24 / 24 kHz | response/item/content | local cut plus explicit cancel/truncate builder |
 | Qwen-Audio-Live native WS | 16 / 24 kHz | no response ID; session timeline | local gate only |
 
 ## GPT-Live primary WS
@@ -84,14 +83,16 @@ Sources:
 - [Client events](https://help.aliyun.com/zh/model-studio/qwen-audio-live-client-events)
 - [Server events](https://help.aliyun.com/zh/model-studio/qwen-audio-live-server-events)
 
-## OpenAI Realtime GA fallback
+## OpenAI Realtime GA (historical comparison, excluded)
+
+Final decision: native duplex only. This turn-based codec and its two tests were removed from the active dev tree. Historical implementation/verification remains at commit 81fd58b; the following is a record of that comparison, not an available fallback.
 
 Official conversational model example `gpt-realtime-2.1`, distinct URL
 `wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1`. This is GA
 response/turn semantics, not the deprecated beta wire events and not GPT-Live.
 The fixture configuration intentionally disables VAD and expects caller-owned
 `input_audio_buffer.append`, `input_audio_buffer.commit` and `response.create`.
-The decoder consumes `response.output_audio.delta` (not beta `response.audio.delta`),
+The historical decoder consumed `response.output_audio.delta` (not beta `response.audio.delta`),
 `response.output_audio.done` and `response.done`; only a locally drained
 generation is digital-drain evidence. New response IDs are distinct; late audio
 from a cut response is rejected. Overlapping output or multiple output audio parts

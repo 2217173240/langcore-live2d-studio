@@ -11,7 +11,7 @@
 
 ## 通用适配层边界（阶段性，不是厂商兼容承诺）
 
-目标厂商 OpenAI、Gemini、MiniMax、MOSS（模思智能，**不是 Moonshot/Kimi**）与千问。先核验各家协议；文本 OpenAI-compatible、单向 TTS、级联 ASR+LLM+TTS、原生 duplex 是四种不同能力，不能因为端点名相似就声称全双工。
+初期评估 OpenAI、Gemini、MiniMax、MOSS（模思智能，**不是 Moonshot/Kimi**）与千问。最终仅保留 GPT-Live、Gemini Duplex、Qwen native Live、MOSS；MiniMax cascade 与 OpenAI Realtime 已从活跃适配移除；GCP 只作历史独立基础设施。先核验各家协议；文本 OpenAI-compatible、单向 TTS、级联 ASR+LLM+TTS、原生 duplex 是四种不同能力，不能因为端点名相似就声称全双工。
 
 共享 [provider-audio.mjs](../scripts/experiments/provider-audio.mjs) 的编码规格和解码器，以及既有 [PCM playout](../scripts/experiments/pcm-playout.mjs) 接线：
 

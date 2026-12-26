@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createOpenAiLivePcmAdapter, openAiLiveStart, openAiLiveContext } from '../../scripts/experiments/openai-live-pcm-adapter.mjs';
-import { createOpenAiRealtimePcmAdapter, openAiRealtimeConfig, openAiRealtimeInterrupt } from '../../scripts/experiments/openai-realtime-pcm-adapter.mjs';
 import { createQwenLivePcmAdapter, qwenLiveConfig, qwenLiveContext, qwenLiveToolResult } from '../../scripts/experiments/qwen-live-pcm-adapter.mjs';
 const pcm = Buffer.alloc(960).toString('base64'); // 20 ms @ 24 kHz
 function harness(factory) {
@@ -26,10 +25,6 @@ const qwenReady = a => {
   assert(!a.event({type:'session.output_audio.delta',delta:pcm,start_ms:0,end_ms:20}));
   assert(a.event(e('session.updated','updated',{ session:{id:'qwen_1',model:'qwen-audio-4.0-realtime-preview',
     turn_detection:{type:'duplex'},delegation:{type:'client'}} })));
-};
-const realtimeReady = a => {
-  assert(a.event(e('session.created','start',{session:{id:'rt_1'}})));
-  assert(a.event(e('session.updated','updated',{session:{id:'rt_1'}})));
 };
 
 test('GPT-Live anonymous continuous PCM has no response/turn identity; identical silence is not duplicate', () => {
@@ -88,39 +83,4 @@ test('Qwen ambiguous model configuration requires both selectors explicitly; tas
   const {a}=harness(createQwenLivePcmAdapter); qwenReady(a);
   assert(!a.event({type:'session.output_audio.delta',delta:pcm,start_ms:20,end_ms:10}));
   assert(a.outputGated); assert(!a.event({type:'session.output_audio.delta',delta:pcm,start_ms:30,end_ms:50}));
-});
-test('Realtime real response ID gates stale audio after hard-cut and retains independent task lane', () => {
-  const {a, log, tasks, evidence, player}=harness(createOpenAiRealtimePcmAdapter); realtimeReady(a);
-  const start = (id,eventId) => e('response.created',eventId,{response:{id}});
-  const chunk = (id,eventId) => e('response.output_audio.delta',eventId,{response_id:id,item_id:'item1',
-    output_index:0,content_index:0,delta:pcm});
-  assert(a.event(start('r1','r1-start'))); assert(a.event(chunk('r1','chunk1')));
-  assert(!a.event(chunk('r1','chunk1')));
-  assert(a.event(e('input_audio_buffer.speech_started','vad',{item_id:'input1'})));
-  assert(!log.some(x=>x[0]==='cancel')); // VAD advisory
-  a.hardCut();
-  assert(!a.event(chunk('r1','stale')));
-  assert(!a.event(start('r1','old-restart')));
-  assert(a.event(start('r2','r2-start'))); assert(a.event(chunk('r2','chunk2')));
-  const item={type:'function_call',status:'completed',call_id:'call1',name:'lookup',arguments:'{}'};
-  assert(!a.event(e('response.function_call_arguments.done','args',{response_id:'r1',call_id:'call1',name:'lookup',arguments:'{}'})));
-  assert(a.event(e('response.output_item.done','tool1',{response_id:'r1',item})));
-  assert(!a.event(e('response.output_item.done','tool2',{response_id:'r1',item})));
-  assert.equal(tasks.length,1);
-  assert(a.event(e('response.output_audio.done','audio-done',{response_id:'r2',item_id:'item1',output_index:0,content_index:0})));
-  assert(a.event(e('response.done','done',{response:{id:'r2',status:'completed'}})));
-  assert(!evidence.some(x=>x.kind==='digital-drain'));
-  player.drain(); a.observe();
-  assert(evidence.some(x=>x.kind==='digital-drain'));
-  assert.deepEqual(log.filter(x=>x[0]==='append'),[['append',1,0],['append',2,0]]);
-});
-test('Realtime GA config and interruption command offsets are explicit', () => {
-  assert.deepEqual(openAiRealtimeConfig().session.audio.input.format,{type:'audio/pcm',rate:24000});
-  assert.throws(()=>openAiRealtimeInterrupt({responseId:'r',itemId:'i'}));
-  assert.deepEqual(openAiRealtimeInterrupt({responseId:'r',itemId:'i',contentIndex:0,audioEndMs:20}),
-    [{type:'response.cancel',response_id:'r'},{type:'conversation.item.truncate',item_id:'i',content_index:0,audio_end_ms:20}]);
-  const {a}=harness(createOpenAiRealtimePcmAdapter); realtimeReady(a);
-  assert(a.event(e('response.created','r',{response:{id:'r'}})));
-  assert(!a.event(e('response.output_audio.delta','bad',{response_id:'r',item_id:'i',output_index:0,content_index:0,delta:'AA=='})));
-  assert(!a.event(e('response.output_audio.delta','late',{response_id:'r',item_id:'i',output_index:0,content_index:0,delta:pcm})));
 });
