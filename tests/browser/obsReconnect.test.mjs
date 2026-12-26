@@ -68,11 +68,12 @@ async function expectGuestTilt(page, direction, oppositeLead = false) {
       }
       return center(0, 80) - center(110, 160);
     };
-    const first = tilt(guests[0]);
-    if (!(direction * (first - tilt(guests[1])) > 0.01)) return false;
+    const first = tilt(guests[0]), second = tilt(guests[1]);
+    if (!(direction * (first - second) > 0.01)) return false;
     if (!oppositeLead) return true;
-    const lead = document.querySelector('main > canvas:not([data-stage-guest])');
-    return lead && direction * (first - tilt(lead)) > 0.01;
+    const lead = tilt(document.querySelector('main > canvas:not([data-stage-guest])'));
+    // The lead must match the second guest. A neutral pose falls between the two.
+    return direction * (first - lead) > 0.01 && Math.abs(lead - second) < Math.abs(first - second) / 3;
   }, { direction, oppositeLead });
 }
 
@@ -124,11 +125,8 @@ browserTest('OBS restores mirrored guest holds even when Studio drawing is pause
   await held.promise;
   await page.close();
   await offline.promise;
-  const offlineTilt = await obs.evaluate(async () => {
-    await new Promise(requestAnimationFrame);
-    await new Promise(requestAnimationFrame);
-    return window.__studioDemo.getMusicStats().angleZ;
-  });
-  assert.equal(offlineTilt, 30, 'the lead must keep the tilt selected with End');
+  // A proportional resize forces a fresh offline drawing, excluding a stale live canvas.
+  await obs.setViewportSize({ width: 510, height: 340 });
+  await obs.waitForFunction(() => [...document.querySelectorAll('main > canvas')].every(c => c.width === 510));
   await expectGuestTilt(obs, -1, true);
 });
