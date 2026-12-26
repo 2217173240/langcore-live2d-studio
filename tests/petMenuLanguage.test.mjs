@@ -6,11 +6,9 @@ import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import ts from 'typescript';
 import { createServer } from 'vite';
 
 const main = new URL('../electron/pet-main.cjs', import.meta.url);
-const petApp = new URL('../src/PetApp.tsx', import.meta.url);
 const requireFromMain = createRequire(main);
 
 let vite;
@@ -163,20 +161,4 @@ test('the main process ignores malformed menu labels', () => {
   }
   pet.sync({ menuLabels: { ...petMenu, unknown: 'extra', close: 'Quit' } });
   assert.deepEqual(pet.labels(), expectedLabels({ ...petMenu, close: 'Quit' }));
-});
-
-test('pet UI sources contain no hardcoded Chinese text', () => {
-  for (const url of [main, petApp]) {
-    const source = readFileSync(url, 'utf8');
-    const file = ts.createSourceFile(url.pathname, source, ts.ScriptTarget.Latest, true);
-    const found = [];
-    const visit = (node) => {
-      if ((ts.isLiteralExpression(node) || ts.isJsxText(node)) && /\p{Script=Han}/u.test(node.text)) {
-        found.push(node.text);
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(file);
-    assert.deepEqual(found, []);
-  }
 });

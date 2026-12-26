@@ -147,6 +147,8 @@ export function PetApp() {
   // Callbacks read translations here so a language change never reconnects the bridge or stops the camera
   const tRef = useRef(t);
   tRef.current = t;
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
 
   const defaultCharacters = useMemo<PetCharacterOption[]>(
     () =>
@@ -656,7 +658,10 @@ export function PetApp() {
   // Apply synced state from Studio WebUI
   const applySyncState = useCallback(
     (state: PetSyncState) => {
-      if (LOCALES.some((l) => l.id === state.locale)) setLocale(state.locale);
+      if (state.locale !== localeRef.current && LOCALES.some((l) => l.id === state.locale)) {
+        localeRef.current = state.locale;
+        setLocale(state.locale);
+      }
       if (Array.isArray(state.characters) && state.characters.length > 0) {
         setCharacters((prev) => (charactersEqual(prev, state.characters) ? prev : state.characters));
       }
