@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict';
 import { browserTest } from '../helpers/browser.mjs';
 
+browserTest('the first layer group is ready to open without scrolling on a narrow phone', async (_, { page, origin }) => {
+  await page.setViewportSize({ width: 320, height: 658 });
+  await page.goto(origin + '/?mode=manual&char=langcore');
+  const tabs = page.getByRole('navigation');
+  await tabs.getByRole('button', { name: 'Layers', exact: true }).click();
+  const editor = page.getByRole('group', { name: 'Layers', exact: true });
+  const first = editor.locator('button[aria-expanded]').first();
+  await first.waitFor();
+  await page.getByRole('region', { name: 'Control panel' }).evaluate(panel =>
+    Promise.all(panel.getAnimations().map(animation => animation.finished)));
+  // A locator click would automatically scroll an off-screen group into view.
+  const { x, y, width, height } = await first.boundingBox();
+  const panel = await editor.boundingBox();
+  assert.ok(y >= panel.y && y + height <= panel.y + panel.height);
+  assert.ok(panel.y + panel.height <= (await tabs.boundingBox()).y);
+  await page.mouse.click(x + width / 2, y + height / 2);
+  assert.equal(await first.getAttribute('aria-expanded'), 'true');
+});
+
 browserTest('leaving a layer preview returns to the original thumbnail after browsing', async (_, { page, origin }) => {
   await page.goto(origin + '/?mode=manual&char=langcore');
   const inspector = page.locator('[data-tour=inspector]');

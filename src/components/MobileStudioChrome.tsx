@@ -515,7 +515,8 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
           className="studio-sheet pointer-events-auto fixed left-2.5 right-2.5 z-25 rounded-[22px] hig-material-elevated hig-material-panel mobile-sheet-enter flex flex-col overflow-hidden"
           style={{
             bottom: 'calc(max(10px, env(safe-area-inset-bottom)) + 66px)',
-            maxHeight: '42dvh',
+            // Give the layer tools room without covering more than half the viewport.
+            maxHeight: activeSheet === 'parts' ? 'clamp(42dvh, 18rem, 50dvh)' : '42dvh',
           }}
         >
           {/* Apple HIG Grab Handle + Sheet Header (swipe down to dismiss) */}
