@@ -893,7 +893,7 @@ export function App() {
     physics: string | null;
     tracking: string | null;
     cast: string | null;
-    accessories: string | null;
+    accessories: readonly WornAccessory[] | null;
   }>({
     partStates: null,
     physics: null,
@@ -1601,6 +1601,15 @@ export function App() {
     };
   }, [audioRef, gyroTrackerRef, trackerRef]);
 
+  const dropExpiredAccessories = useCallback((checked: readonly WornAccessory[], keys: readonly string[]) => {
+    const expired = checked.filter((item) => keys.includes(item.key));
+    if (isObsMode) obsLastAppliedKeysRef.current.accessories = null;
+    setWornAccessories((prev) => prev.filter((item) =>
+      !expired.some((old) => old.key === item.key && old.src === item.src)
+    ));
+    showToast(accessoryCopyRef.current.expired);
+  }, [isObsMode, showToast]);
+
   // Load or hot-swap active Live2D character rig
   useEffect(() => {
     // Cancelling a pending or failed swap keeps the loaded rig, edits and history intact.
@@ -1639,11 +1648,7 @@ export function App() {
             signal: controller.signal,
           });
           if (controller.signal.aborted || !rendererRef.current) return wearable;
-          if (expiredKeys.length > 0) {
-            const dropped = new Set(expiredKeys);
-            setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
-            showToast(accessoryCopyRef.current.expired);
-          }
+          if (expiredKeys.length > 0) dropExpiredAccessories(wantedAccessories, expiredKeys);
           resolvedWearable = wearable;
           return wearable;
         };
@@ -1755,7 +1760,7 @@ export function App() {
         rigLoadControllerRef.current = null;
       }
     };
-  }, [contextRestoreTick, isObsMode, physicsRef, showToast, syncHistoryMeta, targetCharacterId]);
+  }, [contextRestoreTick, dropExpiredAccessories, isObsMode, physicsRef, syncHistoryMeta, targetCharacterId]);
 
   useEffect(() => {
     if (pendingSwitch.current !== shownCharacterId || !shownCharacterId || shownCharacterId !== targetCharacterId || loadError) return;
@@ -1779,12 +1784,7 @@ export function App() {
       });
       if (controller.signal.aborted) return;
       if (expiredKeys.length > 0) {
-        const dropped = new Set(expiredKeys);
-        if (isObsMode) {
-          obsLastAppliedKeysRef.current.accessories = null;
-        }
-        setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
-        showToast(accessoryCopyRef.current.expired);
+        dropExpiredAccessories(wanted, expiredKeys);
         return;
       }
       const next = augmentRigManifest(base, wearable);
@@ -1829,7 +1829,7 @@ export function App() {
       setPartStates(states);
     })();
     return () => controller.abort();
-  }, [computeEffectiveVisibility, rendererRef, shownCharacterId, showToast, targetCharacterId, wornStructureKey]);
+  }, [computeEffectiveVisibility, dropExpiredAccessories, rendererRef, shownCharacterId, showToast, targetCharacterId, wornStructureKey]);
 
   useEffect(() => {
     const base = baseManifestRef.current;

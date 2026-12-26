@@ -295,46 +295,39 @@ export async function prepareAccessoriesForObsSync(
 
 const DATA_IMAGE_URL_PREFIX = /^data:image\/(png|webp|jpeg|gif);base64,/i;
 const receivedDataUrlToBlobCache = new Map<string, string>();
-let receivedCacheEpoch = 0;
 let receivedRestoreSeq = 0;
 
-export interface ObsAccessoryRestoreResult {
-  readonly stale: boolean;
-  readonly accessories: WornAccessory[];
+interface ObsAccessoryTarget {
+  seqRef: { current: number };
+  lastAppliedKeys: { accessories: readonly WornAccessory[] | null };
+  onApply: (next: WornAccessory[]) => void;
 }
 
-export function computeObsAccessorySignature(accessories: readonly WornAccessory[]): string {
-  return accessories
-    .map(
-      (w) =>
-        `${w.key}|${w.anchor}|${w.placement?.x ?? 0}|${w.placement?.y ?? 0}|${w.placement?.size ?? 1}|${w.width}|${w.height}|${w.src.length}|${w.src.slice(0, 64)}|${w.src.slice(-32)}`
-    )
-    .join(';');
+function sameAccessories(prev: readonly WornAccessory[] | null, next: readonly WornAccessory[]): boolean {
+  return prev !== null && prev.length === next.length && prev.every((a, i) => {
+    const b = next[i];
+    return a.key === b.key && a.src === b.src && a.anchor === b.anchor &&
+      a.libraryId === b.libraryId && a.name === b.name &&
+      a.width === b.width && a.height === b.height &&
+      a.placement?.x === b.placement?.x && a.placement?.y === b.placement?.y &&
+      a.placement?.size === b.placement?.size;
+  });
 }
 
-/**
- * Restores synced `data:image/...` accessories on the OBS side into stable local `blob:` URLs
- * and explicitly reports whether the restore was invalidated mid-flight so callers can
- * distinguish stale cancellation from a legitimate empty accessory list.
- */
-export async function restoreAccessoriesFromObsSyncResult(
-  accessories: readonly WornAccessory[]
-): Promise<ObsAccessoryRestoreResult> {
-  const epoch = receivedCacheEpoch;
+/** A disconnect or a newer snapshot can invalidate a restore without starting another fetch. */
+async function restoreObsAccessories(
+  accessories: readonly WornAccessory[],
+  snapshot?: ObsAccessoryTarget & { seq: number }
+): Promise<WornAccessory[] | null> {
   const seq = ++receivedRestoreSeq;
+  const isStale = () => seq !== receivedRestoreSeq ||
+    (snapshot !== undefined && snapshot.seq !== snapshot.seqRef.current);
   const activeDataUrls = new Set<string>();
   const pendingNew = new Map<string, string>();
   const resolved: WornAccessory[] = [];
 
-  const isStale = () => epoch !== receivedCacheEpoch || seq !== receivedRestoreSeq;
-  const revokePendingNew = () => {
-    for (const url of pendingNew.values()) {
-      URL.revokeObjectURL(url);
-    }
-    pendingNew.clear();
-  };
-
   for (const item of accessories) {
+    if (isStale()) break;
     if (!DATA_IMAGE_URL_PREFIX.test(item.src)) {
       resolved.push(item);
       continue;
@@ -345,16 +338,8 @@ export async function restoreAccessoriesFromObsSyncResult(
       try {
         const res = await fetch(item.src);
         const blob = await res.blob();
-        if (isStale()) {
-          revokePendingNew();
-          return { stale: true, accessories: [] };
-        }
+        if (isStale()) break;
         blobUrl = URL.createObjectURL(blob);
-        if (isStale()) {
-          URL.revokeObjectURL(blobUrl);
-          revokePendingNew();
-          return { stale: true, accessories: [] };
-        }
         pendingNew.set(item.src, blobUrl);
       } catch {
         continue;
@@ -364,79 +349,44 @@ export async function restoreAccessoriesFromObsSyncResult(
   }
 
   if (isStale()) {
-    revokePendingNew();
-    return { stale: true, accessories: [] };
+    for (const url of pendingNew.values()) URL.revokeObjectURL(url);
+    return null;
   }
 
-  for (const [dataUrl, blobUrl] of pendingNew.entries()) {
-    const existing = receivedDataUrlToBlobCache.get(dataUrl);
-    if (existing && existing !== blobUrl) {
-      URL.revokeObjectURL(blobUrl);
-      for (let i = 0; i < resolved.length; i++) {
-        if (resolved[i].src === blobUrl) {
-          resolved[i] = { ...resolved[i], src: existing };
-        }
-      }
-    } else {
-      receivedDataUrlToBlobCache.set(dataUrl, blobUrl);
-    }
-  }
-  pendingNew.clear();
-
-  for (const [dataUrl, blobUrl] of receivedDataUrlToBlobCache.entries()) {
+  // Publish the cache and the displayed selection in the same turn, even for an empty list.
+  for (const [dataUrl, blobUrl] of pendingNew) receivedDataUrlToBlobCache.set(dataUrl, blobUrl);
+  for (const [dataUrl, blobUrl] of receivedDataUrlToBlobCache) {
     if (!activeDataUrls.has(dataUrl)) {
       URL.revokeObjectURL(blobUrl);
       receivedDataUrlToBlobCache.delete(dataUrl);
     }
   }
-
-  return { stale: false, accessories: resolved };
+  if (snapshot) {
+    // A partial decode must be retried on the next identical snapshot.
+    snapshot.lastAppliedKeys.accessories = resolved.length === accessories.length ? accessories : null;
+    snapshot.onApply(resolved);
+  }
+  return resolved;
 }
 
-/**
- * Restores synced `data:image/...` accessories on the OBS side into stable local `blob:` URLs
- * so `filterLoadableAccessories` accepts them and `wornStructureKey` stays compact/stable
- * across placement slider adjustments.
- */
 export async function restoreAccessoriesFromObsSync(
   accessories: readonly WornAccessory[]
 ): Promise<WornAccessory[]> {
-  return (await restoreAccessoriesFromObsSyncResult(accessories)).accessories;
+  return (await restoreObsAccessories(accessories)) ?? [];
 }
 
-/**
- * Coordinates async OBS snapshot accessory restoration with the enclosing snapshot sequence
- * so stale/cancelled restores never overwrite offline fallbacks or stamp old signatures.
- */
-export async function applyObsSnapshotAccessories(input: {
+export async function applyObsSnapshotAccessories(input: ObsAccessoryTarget & {
   accessories: readonly WornAccessory[];
   seq: number;
-  seqRef: { current: number };
-  lastAppliedKeys: { accessories: string | null };
-  onApply: (next: WornAccessory[]) => void;
 }): Promise<'applied' | 'skipped' | 'stale'> {
-  const accSig = computeObsAccessorySignature(input.accessories);
-  if (accSig === input.lastAppliedKeys.accessories) {
-    return 'skipped';
-  }
-  const result = await restoreAccessoriesFromObsSyncResult(input.accessories);
-  if (result.stale || input.seq !== input.seqRef.current) {
-    return 'stale';
-  }
-  input.lastAppliedKeys.accessories = accSig;
-  input.onApply(result.accessories);
-  return 'applied';
+  if (input.seq !== input.seqRef.current) return 'stale';
+  if (sameAccessories(input.lastAppliedKeys.accessories, input.accessories)) return 'skipped';
+  const result = await restoreObsAccessories(input.accessories, input);
+  return result === null ? 'stale' : 'applied';
 }
 
-/**
- * Applies an offline `storage` fallback on the OBS side while invalidating any encompassing
- * in-flight snapshot restore and clearing the received blob cache.
- */
-export function applyObsOfflineAccessoryFallback(input: {
-  seqRef: { current: number };
-  lastAppliedKeys: { accessories: string | null };
+export function applyObsOfflineAccessoryFallback(input: ObsAccessoryTarget & {
   fallback: WornAccessory[];
-  onApply: (next: WornAccessory[]) => void;
 }): void {
   input.seqRef.current += 1;
   input.lastAppliedKeys.accessories = null;
@@ -446,7 +396,6 @@ export function applyObsOfflineAccessoryFallback(input: {
 
 /** Revokes all OBS-side restored accessory blob URLs (call on OBS unmount). */
 export function clearObsReceivedAccessoryCache(): void {
-  receivedCacheEpoch += 1;
   receivedRestoreSeq += 1;
   for (const blobUrl of receivedDataUrlToBlobCache.values()) {
     URL.revokeObjectURL(blobUrl);
