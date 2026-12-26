@@ -462,7 +462,8 @@ test('githubPackageRepo times out a hung mirror and falls over to the alternate 
 });
 
 test('a reconnected renderer reports recording failures for the correct playback and drops late results', async (t) => {
-  const wait = globalThis.setTimeout;
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
   const doc = installMockDocument(t);
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const prevWs = globalThis.WebSocket;
@@ -484,7 +485,7 @@ test('a reconnected renderer reports recording failures for the correct playback
   };
   const reconnectEngine = new AgentDriverEngine({
     role: 'studio',
-    getCanvas: () => ({ captureStream: () => ({}) }),
+    getCanvas: () => ({ captureStream: () => ({ getVideoTracks: () => [] }) }),
     getCapabilities: () => ({
       role: 'studio',
       characterId: 'demo',
@@ -564,9 +565,14 @@ test('a reconnected renderer reports recording failures for the correct playback
     lastRecorder.onstart?.();
     lastRecorder.ondataavailable({ data: new Blob([new Uint8Array([1, 2, 3])]) });
     if (encodeError) lastRecorder.onerror({ error: new Error('encoder died') });
-    await new Promise(resolve => wait(resolve, 275));
-    reconnectEngine.sample(createDefaultParams(), 1 / 60);
-    assert.ok(sentEvents().some(e => e.event === 'done' && e.requestId === requestId));
+    await new Promise(resolve => setImmediate(resolve));
+    const done = () => sentEvents().some(e => e.event === 'done' && e.requestId === requestId);
+    const frame = createDefaultParams();
+    for (let i = 0; i < 30 && !done(); i++) {
+      now += 1000 / 60;
+      reconnectEngine.sample(frame, 1 / 60);
+    }
+    assert.ok(done());
   };
   const failures = () => sentEvents().filter(e => e.event === 'error' && e.component === 'recording')
     .map(e => [e.requestId, e.playbackId]);

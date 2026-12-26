@@ -213,6 +213,7 @@ interface ActiveClip extends QueuedClip {
   recordChunks: Blob[];
   recordSpec: AgentRecordSpec | null;
   recordFailed?: boolean;
+  terminalPoseSampled?: boolean;
 }
 
 function stopStreamTracks(stream: MediaStream | null): void {
@@ -1420,6 +1421,14 @@ export class AgentDriverEngine {
     const audioStillRunning = isClipAudioStillRunning(clip);
     const timeFinished = !Number.isFinite(clip.durationSec) || effectiveElapsedSec >= clip.durationSec;
     if (timeFinished && !audioStillRunning) {
+      // sample() runs before the canvas draw. Request the terminal pose now
+      // and stop on the next sample, before the following clip can draw.
+      if (!clip.terminalPoseSampled && clip.recorder?.state === 'recording' && !clip.recordFailed) {
+        clip.terminalPoseSampled = true;
+        const track = clip.recordStream?.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined;
+        track?.requestFrame?.();
+        return;
+      }
       this.finishActiveClip(clip);
     }
   }
