@@ -1405,7 +1405,7 @@ export function App() {
   buildPetSyncStateRef.current = buildPetSyncState;
   const petSyncRef = useLazyRef(() =>
     createPetStateSync(() => {
-      if (!petOpenRef.current || !petSocketRef.current) return;
+      if (!petOpenRef.current || !petSocketRef.current || !CHARACTER_PACKS.includes(activePackRef.current)) return;
       petSocketRef.current.send({
         type: 'state:sync',
         state: buildPetSyncStateRef.current(),
@@ -1417,11 +1417,20 @@ export function App() {
     if (isObsMode) return;
     let cancelled = false;
 
-    function followPetCharacter(id: string) {
-      const matched = findCharacterPack(id);
+    function followPetCharacter(id: string, pose?: ParamValues) {
+      const matched = CHARACTER_PACKS.find((pack) => pack.id === id);
       if (!matched) return;
       // Invalidate the old rig's trailing send before React starts loading the new one.
       petSyncRef.current.select(matched.id, activePackRef.current.id);
+      if (pose && matched.id !== activePackRef.current.id) {
+        targetExprRef.current = null;
+        manualParamsRef.current = pose;
+        liveParamStoreRef.current.replace(pose);
+        exprPartOverridesRef.current = {};
+        setExprPartOverrides({});
+        setActiveExpressionId('default');
+        setActiveVowelId(null);
+      }
       setTargetCharacterId(matched.id);
     }
 
@@ -1489,7 +1498,7 @@ export function App() {
               }
             }
           } else if (msg.type === 'pet:character-changed') {
-            followPetCharacter(msg.characterId);
+            followPetCharacter(msg.characterId, msg.manualParams);
           } else if (msg.type === 'pet:telemetry') {
             if (petOpenRef.current) {
               setTelemetry(msg.telemetry);
@@ -1524,7 +1533,7 @@ export function App() {
       petSocketRef.current?.dispose();
       petSocketRef.current = null;
     };
-  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, petSyncRef, restorePrivacyMode, showToast]);
+  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, liveParamStoreRef, manualParamsRef, petSyncRef, restorePrivacyMode, showToast]);
 
   useEffect(() => {
     const wasOpen = prevPetOpenForSyncRef.current;
@@ -2051,6 +2060,7 @@ export function App() {
           handleUnloadPackageRepoRef.current(old.repo.spec);
         }
 
+        let petSelectionBlocked = false;
         if (pkg.characters.length > 0) {
           registerRemoteCharacterPacks(pkg.characters);
           if (opts?.autoSelectCharacter) {
@@ -2059,7 +2069,8 @@ export function App() {
               (rawChar && pkg.characters.find((c) => c.id === rawChar || c.id.endsWith(`:${rawChar}`))) ||
               (!rawChar ? pkg.characters[0] : null);
             if (matched) {
-              setTargetCharacterId(matched.id);
+              petSelectionBlocked = petOpenRef.current || petBusyRef.current;
+              if (!petSelectionBlocked) setTargetCharacterId(matched.id);
             }
           }
           if (pendingCastRef.current && !opts?.fromPanel) {
@@ -2101,7 +2112,7 @@ export function App() {
             return next;
           });
         }
-        showToast(`${pkg.name} (${pkg.repo.spec})`);
+        showToast(petSelectionBlocked ? messagesRef.current.toastPetBuiltInOnly : `${pkg.name} (${pkg.repo.spec})`);
         return true;
       } catch (err) {
         if (load.isStale()) return false;
@@ -2698,6 +2709,12 @@ export function App() {
       }
       const nextPack = findCharacterPack(id);
       if (!nextPack) return;
+      // Session imports only exist in this Studio tab. Keep the current rig and
+      // edits intact until the user recalls the independent Desktop Pet window.
+      if ((petOpenRef.current || petBusyRef.current) && !CHARACTER_PACKS.includes(nextPack)) {
+        showToast(messagesRef.current.toastPetBuiltInOnly);
+        return;
+      }
       rigLoadControllerRef.current?.abort();
       rigLoadControllerRef.current = null;
       window.clearTimeout(toastTimerRef.current);
@@ -2709,7 +2726,7 @@ export function App() {
       setTargetCharacterId(nextPack.id);
       setLoadError(null);
     },
-    [targetCharacterId, shownCharacterId, loadError, retryCharacterLoad]
+    [targetCharacterId, shownCharacterId, loadError, retryCharacterLoad, showToast]
   );
 
   const [localCharacterPacks, setLocalCharacterPacks] = useState<readonly CharacterPack[]>(() =>
@@ -2728,6 +2745,7 @@ export function App() {
       setLocalCharacterPacks(getLocalCharacterPacks());
       if (deduped.length > 0) {
         handleSelectCharacter(deduped[0].id);
+        if (petOpenRef.current || petBusyRef.current) return;
         const names = deduped.map((p) => resolvePackCopy(p, localeRef.current).name).join(' / ');
         showToast(LOCAL_PACK_TOAST_COPY[localeRef.current].localPackLoadedToast(names));
       }
@@ -3552,6 +3570,10 @@ export function App() {
       await closeDesktopPet();
       return;
     }
+    if (!CHARACTER_PACKS.includes(activePack) || !CHARACTER_PACKS.includes(requestedPack)) {
+      showToast(t.toastPetBuiltInOnly);
+      return;
+    }
     const openSeq = ++petStatusSeqRef.current;
     petBusyRef.current = true;
     setPetBusy(true);
@@ -3602,12 +3624,15 @@ export function App() {
       setPetBusy(false);
     }
   }, [
+    activePack,
+    requestedPack,
     buildPetSyncState,
     closeDesktopPet,
     dismissStageOverlays,
     handleExitHoloCard,
     releaseLocalMediaForPet,
     showToast,
+    t.toastPetBuiltInOnly,
     t.toastPetElectronMissing,
     t.toastPetFailed,
     t.toastPetOpened,
