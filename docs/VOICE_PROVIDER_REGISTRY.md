@@ -1,5 +1,7 @@
 # 统一离线接线：provider registry 与真实 Studio 同一播放器切换
 
+在 Studio 中直接体验 GPT-Live 与模思 MOSS 的[本地协议回放](VOICE_LAB.md)。其余适配器通过各自的离线测试验证。
+
 ## 用户目标与边界
 
 仅统一适配原生全双工，当前包括 OpenAI GPT-Live、Gemini Duplex、千问 native Live、MOSS（模思智能）、豆包 Seed-Realtime 与 Haru native。用户明确不要工程拼凑的级联或回合式替代，避免 Studio/桌宠产品层直接依赖厂商。**截至本试验，只做离线适配，零外部推理费用**；不读取真实密钥、不连接远端模型、不接麦克风/摄像头、不启用真实工具执行，无自动付费/fallback 或默认 CI。

@@ -2,6 +2,18 @@ import { createLabPanel } from './lab-panel.mjs';
 import { createLocalRigTask } from './local-rig-task.mjs';
 import { createVoiceReplay } from './voice-replay.mjs';
 
+// Three quiet pulses make opening and resting easy to see without a recording.
+function testSignal(rate) {
+  const buffer = new AudioBuffer({ length: 3 * rate, sampleRate: rate });
+  const samples = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / rate;
+    const envelope = Math.max(0, Math.sin(2 * Math.PI * t)) ** 2;
+    samples[i] = 0.16 * envelope * Math.sin(2 * Math.PI * 200 * t);
+  }
+  return buffer;
+}
+
 // Read the declared PCM format before handing bytes to the browser decoder.
 // Walk RIFF chunks because recorders may prepend metadata or pad odd chunks.
 function wavDuration(bytes) {
@@ -89,7 +101,7 @@ export function mountVoiceLab(engine) {
   }
 
   async function play(rate) {
-    if (closed || !bytes || current) return;
+    if (closed || current) return;
     if (source?.ctx.state === 'closed') {
       engine.detachDevPcmSource(source);
       source = undefined;
@@ -106,7 +118,7 @@ export function mountVoiceLab(engine) {
       // Resume on the button's user activation, never when merely choosing a file.
       const [, decoded] = await Promise.all([
         source.ctx.resume(),
-        new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes.slice(0)),
+        bytes ? new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes.slice(0)) : testSignal(rate),
       ]);
       if (current !== run) return;
       if (decoded.duration > 60 || !decoded.length || decoded.numberOfChannels > 2) {

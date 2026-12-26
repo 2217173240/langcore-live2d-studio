@@ -2,6 +2,7 @@ import './lab-panel.css';
 
 const copy = {
   en: {
+    sample: 'Test tone',
     title: 'Offline voice lab', collapse: 'Collapse', expand: 'Expand', close: 'Close',
     privacy: 'Offline protocol replay only. No live model, microphone or uploads.',
     format: 'PCM16 WAV · Mono or stereo · Up to 60 s and 24 MiB',
@@ -14,6 +15,7 @@ const copy = {
     checking: 'Checking', done: 'Done', cancelled: 'Cancelled', failed: 'Check failed',
   },
   'zh-CN': {
+    sample: '试播提示音',
     title: '离线语音实验室', collapse: '收起', expand: '展开', close: '关闭',
     privacy: '仅离线协议回放。不连接实时模型，不使用麦克风，不上传音频。',
     format: 'PCM16 WAV · 单声道或立体声 · 上限 60 秒、24 MiB',
@@ -26,6 +28,7 @@ const copy = {
     checking: '正在检查', done: '检查完成', cancelled: '已取消', failed: '检查失败',
   },
   'zh-TW': {
+    sample: '試播提示音',
     title: '離線語音實驗室', collapse: '收合', expand: '展開', close: '關閉',
     privacy: '僅離線協定回放。不連線至即時模型，不使用麥克風，不上傳音訊。',
     format: 'PCM16 WAV · 單聲道或立體聲 · 上限 60 秒、24 MiB',
@@ -38,6 +41,7 @@ const copy = {
     checking: '正在檢查', done: '檢查完成', cancelled: '已取消', failed: '檢查失敗',
   },
   ja: {
+    sample: 'テスト音',
     title: 'オフライン音声ラボ', collapse: '折りたたむ', expand: '展開する', close: '閉じる',
     privacy: 'オフラインでのプロトコル再生のみ。リアルタイムモデルへの接続、マイクの使用、アップロードはありません。',
     format: 'PCM16 WAV · モノラルまたはステレオ · 最大 60 秒、24 MiB',
@@ -50,6 +54,7 @@ const copy = {
     checking: '確認中', done: '確認完了', cancelled: '中止しました', failed: '確認失敗',
   },
   ko: {
+    sample: '테스트 음',
     title: '오프라인 음성 실험실', collapse: '접기', expand: '펼치기', close: '닫기',
     privacy: '오프라인 프로토콜 재생 전용입니다. 실시간 모델 연결, 마이크 사용, 업로드는 없습니다.',
     format: 'PCM16 WAV · 모노 또는 스테레오 · 최대 60초, 24 MiB',
@@ -124,8 +129,8 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
     const retry = phase === 'error' && (error === 'owner' || error === 'audio');
     file.disabled = choose.disabled = playing || phase === 'reading';
     rate.disabled = playing;
-    play.disabled = !(playing || retry || ['ready', 'stopped', 'finished', 'interrupted'].includes(phase));
-    play.textContent = playing ? labels.cut : labels.play;
+    play.disabled = phase === 'reading' || (phase === 'error' && !retry);
+    play.textContent = playing ? labels.cut : name ? labels.play : labels.sample;
     filename.textContent = filename.title = name || labels.empty;
     const status = phase === 'error' ? labels[error] || labels.error : labels[phase];
     const details = [status, duration > 0 && `${duration.toFixed(2)} s`, state.rate > 0 && `${state.rate / 1000} kHz`];

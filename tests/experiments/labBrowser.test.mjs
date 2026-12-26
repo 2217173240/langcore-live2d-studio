@@ -122,9 +122,14 @@ browserTest('voice lab is opt-in, drives the active character and releases its m
     await expectMouth(page, false);
   });
 
-browserTest('after rejecting a truncated WAV the lab plays a new file to completion',
+browserTest('the lab previews a local test signal, rejects a truncated WAV and plays a new file to completion',
   async (_, { page, origin }) => {
     const { button, status, choose, play } = await openLab(page, origin);
+    assert.equal(await page.evaluate(() => window.audible()), false);
+    await button('Test tone').click();
+    await page.waitForFunction(() => window.audible());
+    await status(/^Finished/).waitFor();
+    await button('Check assets').waitFor();
     await choose({ ...tone, buffer: tone.buffer.subarray(0, 64) }, /^Unsupported WAV/);
     assert.equal(await button('Play').isDisabled(), true);
     await choose({ ...tone, name: 'short.wav', buffer: pcm16ToWav(pcm.subarray(0, 2 * rate * 2), rate) });
