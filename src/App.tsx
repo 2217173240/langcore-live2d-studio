@@ -5931,6 +5931,7 @@ export function App() {
               onClose={closeRegionFeedback}
               canvasRef={canvasRef}
               manifest={manifest}
+              partStates={effectivePartStates}
               view={mobileFeedbackView ?? mainActorView}
               mobile={isMobile}
               getParams={() => liveParamsRef.current}
