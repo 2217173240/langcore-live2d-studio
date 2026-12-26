@@ -7,7 +7,7 @@ import {
   type PhysicsConfig,
   type PhysicsExternalForce,
 } from './live2d.ts';
-import type { StageCast } from '../stage/cast.ts';
+import type { GuestActor, StageCast } from '../stage/cast.ts';
 import type { WornAccessory } from '../accessories/userAccessories.ts';
 
 export const OBS_WS_PATH = '/ws/obs-mirror';
@@ -52,7 +52,8 @@ export interface ObsStageSnapshot {
   exprPartOverrides?: Record<string, boolean>;
   physicsConfig: PhysicsConfig;
   trackingConfig: FaceTrackingConfig;
-  stageCast: StageCast;
+  /** Only unlinked guests carry their own pose, encoded once per snapshot in OBS_PARAM_ORDER. */
+  stageCast: StageCast<Omit<GuestActor, 'heldPose'> & { heldPose?: number[] }>;
   wornAccessories: WornAccessory[];
   head9AxisEnabled?: boolean;
   view: ObsFramingView;

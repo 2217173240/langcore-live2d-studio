@@ -53,7 +53,6 @@ export class GuestActorRuntime {
   private readonly physics = new Live2DPhysicsEngine();
   /** Last control frame this actor followed; replayed while the actor is unlinked. */
   private readonly held = createDefaultParams();
-  private readonly scratch = createDefaultParams();
   private readonly view: RenderOptions = {
     showMeshWireframe: false,
     showPivots: false,
@@ -95,6 +94,27 @@ export class GuestActorRuntime {
 
   public isReady(): boolean {
     return this.ready && !this.disposed && Boolean(this.renderer);
+  }
+
+  public getHeldPose(): Readonly<ParamValues> {
+    return this.held;
+  }
+
+  /** Keep the pose available for a hold even while Studio leaves drawing to OBS. */
+  public followControl(
+    frame: ParamValues,
+    actor: GuestActor,
+    zoom: number,
+    lookAtCursor: boolean,
+    cursorEyesOnly = false
+  ): void {
+    if (!actor.linked) return;
+    if (actor.mirror) mirrorParams(frame, this.held);
+    else Object.assign(this.held, frame);
+    if (lookAtCursor) {
+      const shift = actor.offsetX * zoom;
+      applyLookShift(this.held, actor.mirror ? -shift : shift, cursorEyesOnly);
+    }
   }
 
   /** A restored context needs a new frame even if the same actor is still on stage. */
@@ -164,25 +184,12 @@ export class GuestActorRuntime {
     const renderer = this.renderer;
     if (!renderer || !this.ready) return;
 
-    let input = this.held;
-    let autoBlink = true;
-    if (actor.linked) {
-      if (actor.mirror) mirrorParams(frame, this.scratch);
-      else Object.assign(this.scratch, frame);
-      if (lookAtCursor) {
-        const shift = actor.offsetX * stageView.zoom;
-        applyLookShift(this.scratch, actor.mirror ? -shift : shift, cursorEyesOnly);
-      }
-      Object.assign(this.held, this.scratch);
-      input = this.scratch;
-      autoBlink = allowAutoBlink;
-    }
-
+    this.followControl(frame, actor, stageView.zoom, lookAtCursor, cursorEyesOnly);
     const finalParams = this.physics.update(
       dt,
-      input,
+      actor.linked ? this.held : actor.heldPose ?? this.held,
       physicsConfig,
-      autoBlink,
+      actor.linked ? allowAutoBlink : true,
       actor.linked ? externalForce : undefined
     );
     renderer.render(finalParams, applyActorView(stageView, actor, this.view));

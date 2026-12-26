@@ -310,6 +310,8 @@ import {
   UNAVAILABLE_OBS_STATUS,
   bankMirrorImpulse,
   buildObsTransparentUrl,
+  decodeParamValues,
+  encodeParamValues,
   resolveObsLocalPhysics,
   resolveObsViewLock,
   type ObsBridgeMessage,
@@ -4213,6 +4215,7 @@ export function App() {
           };
     const charId = shownCharacterIdRef.current ?? targetCharacterIdRef.current;
     const partStatesReady = charId === shownCharacterIdRef.current;
+    const cast = stageCastRef.current;
     const snapshot: ObsStageSnapshot = {
       characterId: charId,
       packageRepos: loadedPackagesRef.current.map((p) => p.repo.spec),
@@ -4225,14 +4228,20 @@ export function App() {
         : {}),
       physicsConfig: physicsConfigRef.current,
       trackingConfig: trackingConfigRef.current,
-      stageCast: stageCastRef.current,
+      stageCast: {
+        main: cast.main,
+        guests: cast.guests.map(({ heldPose: _, ...guest }) => {
+          const held = !guest.linked && guestRuntimesRef.current.get(guest.key)?.getHeldPose();
+          return held ? { ...guest, heldPose: encodeParamValues(held) } : guest;
+        }),
+      },
       wornAccessories: resolvedAccessories,
       head9AxisEnabled: opts.head9AxisEnabled ?? true,
       view: syncedView,
       updatedAt: Date.now(),
     };
     sock.sendState(snapshot);
-  }, [isObsMode]);
+  }, [guestRuntimesRef, isObsMode]);
 
   const pushObsSnapshotRef = useRef(pushObsSnapshot);
   pushObsSnapshotRef.current = pushObsSnapshot;
@@ -4328,7 +4337,10 @@ export function App() {
         const sourceGuests = Array.isArray(state.stageCast.guests) ? state.stageCast.guests : [];
         const nextCast = recoverIfUnlinked({
           main: state.stageCast.main ?? createSoloCast().main,
-          guests: sourceGuests.filter((g) => findCharacterPack(g.characterId)).slice(0, MAX_GUESTS),
+          guests: sourceGuests.filter((g) => findCharacterPack(g.characterId)).slice(0, MAX_GUESTS)
+            .map(({ heldPose, ...guest }) => !guest.linked && Array.isArray(heldPose)
+              ? { ...guest, heldPose: decodeParamValues(heldPose) }
+              : guest),
         }, sourceGuests);
         const castKey = JSON.stringify(nextCast);
         if (castKey !== obsLastAppliedKeysRef.current.cast) {

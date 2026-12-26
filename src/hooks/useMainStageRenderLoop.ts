@@ -894,6 +894,14 @@ export function useMainStageRenderLoop(
         obsIsPrimaryRef.current &&
         obsSocketRef.current?.isOpen()
       ) {
+        // If only OBS draws the guests, a subsequent hold still captures the pose sent to OBS.
+        if (castActive && (!loopPolicy.renderMainStage || holoCardOpenRef.current || mobileFeedbackViewRef.current)) {
+          for (const guest of cast.guests) {
+            guestRuntimesRef.current.get(guest.key)?.followControl(
+              working, guest, renderOptionsRef.current.zoom, lookAtCursor, cursorEyesOnlyRef.current
+            );
+          }
+        }
         const encodedFinal = encodeParamValues(finalParams, stageScratch.obsEncodeFinalBuf);
         const encodedControl = castActive
           ? encodeParamValues(working, stageScratch.obsEncodeControlBuf)

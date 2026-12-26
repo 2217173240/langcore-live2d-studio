@@ -45,3 +45,66 @@ browserTest('OBS reconnect delivers one current snapshot before the new live pos
     }
   }
 });
+
+// Compare the two guest silhouettes on the same frame. Their head-to-torso offsets
+// move in opposite directions under mirroring, regardless of stage position.
+async function expectGuestTilt(page, direction, oppositeLead = false) {
+  await page.waitForFunction(({ direction, oppositeLead }) => {
+    const guests = document.querySelectorAll('main canvas[data-stage-guest]');
+    if (guests.length !== 2) return false;
+    const tilt = canvas => {
+      if (!canvas.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return NaN;
+      const ctx = new OffscreenCanvas(240, 160).getContext('2d');
+      ctx.drawImage(canvas, 0, 0, 240, 160);
+      const pixels = ctx.getImageData(0, 0, 240, 160).data;
+      function center(start, end) {
+        let x = 0, weight = 0;
+        for (let i = start * 240; i < end * 240; i++) {
+          const alpha = pixels[4 * i + 3];
+          x += (i % 240) * alpha;
+          weight += alpha;
+        }
+        return x / weight / 240;
+      }
+      return center(0, 80) - center(110, 160);
+    };
+    const first = tilt(guests[0]);
+    if (!(direction * (first - tilt(guests[1])) > 0.01)) return false;
+    if (!oppositeLead) return true;
+    const lead = document.querySelector('main > canvas:not([data-stage-guest])');
+    return lead && direction * (first - tilt(lead)) > 0.01;
+  }, { direction, oppositeLead });
+}
+
+browserTest('OBS restores mirrored guest holds even when Studio drawing is paused', async (_, { page, context, origin }) => {
+  const cast = '_~0~0~0.92~l,langcore~-0.60~0~0.92~l,langcore~0.60~0~0.92~lm';
+  await page.setViewportSize({ width: 1026, height: 684 });
+  await page.goto(origin + '/?mode=manual&char=langcore&cast=' + cast, { waitUntil: 'domcontentloaded' });
+  const angle = page.locator('[data-parameter="ParamAngleZ"] input');
+  await angle.press('End');
+  await expectGuestTilt(page, 1);
+  const panel = page.locator('[data-stage-cast-toggle]').first();
+  const holdGuests = async () => {
+    await panel.press('Enter');
+    await page.locator('[data-stage-actor="main"]').getByRole('button', { name: 'Control only this one' }).press('Enter');
+    await page.keyboard.press('Escape');
+  };
+  await holdGuests();
+  await angle.press('Home');
+  await expectGuestTilt(page, 1);
+  await page.getByRole('button', { name: 'Pause Studio drawing', exact: true }).press('Enter');
+
+  const obs = await context.newPage();
+  await obs.setViewportSize({ width: 480, height: 320 });
+  await obs.goto(origin + '/?obs=1&char=langcore', { waitUntil: 'domcontentloaded' });
+  await expectGuestTilt(obs, 1, true);
+  await panel.press('Enter');
+  await page.getByRole('button', { name: 'Control all together' }).press('Enter');
+  await page.keyboard.press('Escape');
+  await expectGuestTilt(obs, -1);
+  // Only OBS drew the opposite tilt. It must hold while the lead changes direction again.
+  await expectGuestTilt(page, 1);
+  await holdGuests();
+  await angle.press('End');
+  await expectGuestTilt(obs, -1, true);
+});
