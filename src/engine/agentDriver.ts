@@ -55,6 +55,7 @@ const BASE_RECONNECT_MS = 1000;
 const MAX_RECONNECT_ATTEMPTS = 6;
 const AUDIO_RESUME_TIMEOUT_MS = 150;
 const AUDIO_PLAY_START_TIMEOUT_MS = 8000;
+const RECORD_START_TIMEOUT_MS = 8000;
 const AUDIO_STALL_TIMEOUT_MS = 5000;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -200,8 +201,8 @@ interface ActiveClip extends QueuedClip {
   analyserBuf: Uint8Array<ArrayBuffer> | null;
   audioObjectUrl: string | null;
   audioStarting: boolean;
-  audioPlayTimer: ReturnType<typeof globalThis.setTimeout> | null;
   cancelPlayStart: (() => void) | null;
+  cancelRecordingStart?: () => void;
   audioEnded: boolean;
   audioLastProgressSec: number;
   audioLastProgressAtMs: number;
@@ -382,7 +383,7 @@ export class AgentDriverEngine {
   }
 
   private scheduleCompletion(clip: ActiveClip): void {
-    if (!this.frameLoopSuspended || this.active !== clip || clip.audioStarting) return;
+    if (!this.frameLoopSuspended || this.active !== clip || clip.audioStarting || clip.cancelRecordingStart) return;
     this.cancelCompletionTimer(clip);
     const remaining = clip.durationSec * 1000 - (performance.now() - clip.startedAtMs);
     // Metadata can extend a clip and actual audio can outlast its nominal end.
@@ -419,7 +420,7 @@ export class AgentDriverEngine {
 
   /** Called once per animation frame right before physics.update(). */
   public sample(working: ParamValues, dt: number): boolean {
-    if (this.disposed || this.paused || this.active?.audioStarting) return false;
+    if (this.disposed || this.paused || this.active?.audioStarting || this.active?.cancelRecordingStart) return false;
     const safeDt = clamp(dt, 0.001, 0.1);
     const now = performance.now();
     const resumed = this.firstFrameAfterResume;
@@ -852,7 +853,6 @@ export class AgentDriverEngine {
         analyserBuf: null,
         audioObjectUrl: null,
         audioStarting: willStartAudio,
-        audioPlayTimer: null,
         cancelPlayStart: null,
         audioEnded: false,
         audioLastProgressSec: 0,
@@ -873,20 +873,24 @@ export class AgentDriverEngine {
       this.startingClip = false;
       this.startingClipReq = null;
 
-      // Optional audio playback + AnalyserNode RMS (primary client only)
+      // Do not record the network wait, or use up the performance while the
+      // encoder is warming up. A failed optional stage leaves the rest usable.
       let audioWarning: string | undefined;
       if (willStartAudio) {
-        audioWarning = await this.startClipAudio(clip, seq);
-        if (this.disposed || this.paused || seq !== this.clipSeq || this.active !== clip) {
-          return;
-        }
-        // A delayed play() must not consume the gesture or its viseme-only fallback.
-        clip.startedAtMs = performance.now();
-        clip.audioLastProgressAtMs = clip.startedAtMs;
+        audioWarning = await this.prepareClipAudio(clip, seq);
+        if (this.active !== clip) return;
       }
-
-      // Capture the performance, including a viseme-only fallback, after audio preparation.
-      if (clip.recordSpec) this.startRecording(clip, clip.recordSpec, recordCharacter);
+      if (clip.recordSpec) {
+        await this.startRecording(clip, clip.recordSpec, recordCharacter);
+        if (this.active !== clip) return;
+      }
+      if (clip.audioEl) {
+        audioWarning = await this.playClipAudio(clip, clip.audioEl);
+        if (this.active !== clip) return;
+      }
+      clip.audioStarting = false;
+      clip.startedAtMs = performance.now();
+      clip.audioLastProgressAtMs = clip.startedAtMs;
       this.emitEvent('started', {
         clip,
         state: speech ? 'speaking' : this.semanticState,
@@ -938,33 +942,29 @@ export class AgentDriverEngine {
     return this.sharedAudioCtx;
   }
 
-  private async startClipAudio(clip: ActiveClip, seq: number): Promise<string | undefined> {
-    try {
-      const speech = isPlainRecord(clip.payload.speech)
-        ? (clip.payload.speech as AgentPerformRequest['speech'])
-        : undefined;
-      if (!speech) return undefined;
+  private async prepareClipAudio(clip: ActiveClip, seq: number): Promise<string | undefined> {
+    const speech = isPlainRecord(clip.payload.speech)
+      ? (clip.payload.speech as AgentPerformRequest['speech'])
+      : undefined;
+    if (!speech) return undefined;
 
-      let audioSrc = typeof speech.audioUrl === 'string' ? speech.audioUrl.trim() : '';
-      let objectUrl: string | null = null;
-
-      if (!audioSrc && typeof speech.audioBase64 === 'string' && speech.audioBase64.trim().length > 0) {
-        try {
-          objectUrl = decodeBase64ToObjectUrl(speech.audioBase64, speech.audioMime ?? 'audio/wav');
-          clip.audioObjectUrl = objectUrl;
-          audioSrc = objectUrl;
-        } catch (err) {
-          return `Invalid audioBase64 payload: ${err instanceof Error ? err.message : String(err)}`;
-        }
+    let audioSrc = typeof speech.audioUrl === 'string' ? speech.audioUrl.trim() : '';
+    if (!audioSrc && typeof speech.audioBase64 === 'string' && speech.audioBase64.trim().length > 0) {
+      try {
+        audioSrc = decodeBase64ToObjectUrl(speech.audioBase64, speech.audioMime ?? 'audio/wav');
+        clip.audioObjectUrl = audioSrc;
+      } catch (err) {
+        return `Invalid audioBase64 payload: ${err instanceof Error ? err.message : String(err)}`;
       }
-      if (!audioSrc) return undefined;
+    }
+    if (!audioSrc) return undefined;
 
-      const audioEl = new Audio();
+    const audioEl = new Audio();
+    clip.audioEl = audioEl;
+    try {
       audioEl.crossOrigin = 'anonymous';
       audioEl.preload = 'auto';
       audioEl.src = audioSrc;
-
-      clip.audioEl = audioEl;
 
       const addAudioListener = (type: string, handler: EventListener) => {
         if (typeof audioEl.addEventListener === 'function') {
@@ -1119,64 +1119,49 @@ export class AgentDriverEngine {
         return 'Audio playback fallback (viseme-only): audio element failed to load';
       }
 
-      try {
-        let timedOut = false;
-        const playPromise = audioEl.play();
-        await new Promise<void>((resolve, reject) => {
-          let settled = false;
-          const finish = (cb: () => void) => {
-            if (settled) return;
-            settled = true;
-            if (clip.audioPlayTimer !== null) {
-              globalThis.clearTimeout(clip.audioPlayTimer);
-              clip.audioPlayTimer = null;
-            }
-            if (clip.cancelPlayStart === onCancel) {
-              clip.cancelPlayStart = null;
-            }
-            cb();
-          };
-          const onCancel = () => finish(resolve);
-          clip.cancelPlayStart = onCancel;
-          clip.audioPlayTimer = globalThis.setTimeout(() => {
-            timedOut = true;
-            finish(resolve);
-          }, AUDIO_PLAY_START_TIMEOUT_MS);
-          Promise.resolve(playPromise).then(
-            () => finish(resolve),
-            (err) => finish(() => reject(err))
-          );
-        });
-        if (this.disposed || this.paused || seq !== this.clipSeq || this.active !== clip) {
-          this.teardownAudioOnly(clip);
-          return undefined;
-        }
-        if (timedOut) {
-          clip.audioEnded = true;
-          this.teardownAudioOnly(clip);
-          return `Audio playback fallback (viseme-only): audio play() timed out after ${AUDIO_PLAY_START_TIMEOUT_MS}ms`;
-        }
-        if (clip.audioEnded || audioEl.error) {
-          clip.audioEnded = true;
-          this.teardownAudioOnly(clip);
-          return 'Audio playback fallback (viseme-only): audio element failed to load';
-        }
-        clip.audioLastProgressSec = Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : 0;
-        clip.audioStalledSinceMs = null;
-        return undefined;
-      } catch (err) {
-        // Autoplay blocked or unreadable audio: clean up audio resources and gracefully continue viseme timeline
-        clip.audioEnded = true;
-        this.teardownAudioOnly(clip);
-        return `Audio playback fallback (viseme-only): ${err instanceof Error ? err.message : String(err)}`;
+      if (clip.recordSpec && !this.frameLoopSuspended && audioEl.readyState < audioEl.HAVE_FUTURE_DATA) {
+        const playable = new Promise<void>(resolve => addAudioListener('canplay', () => resolve()));
+        await this.waitForAudio(clip, playable, 'load');
+        if (clip.audioEnded || audioEl.error) throw new Error('audio element failed to load');
       }
+    } catch (err) {
+      return this.audioFallback(clip, err);
+    }
+  }
+
+  private async playClipAudio(clip: ActiveClip, audioEl: HTMLAudioElement): Promise<string | undefined> {
+    try {
+      await this.waitForAudio(clip, audioEl.play(), 'play()');
+      if (this.active !== clip) return;
+      if (clip.audioEnded || audioEl.error) throw new Error('audio element failed to load');
+      clip.audioLastProgressSec = Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : 0;
+      clip.audioStalledSinceMs = null;
+    } catch (err) {
+      return this.audioFallback(clip, err);
+    }
+  }
+
+  private audioFallback(clip: ActiveClip, err: unknown): string {
+    clip.audioEnded = true;
+    this.teardownAudioOnly(clip);
+    return `Audio playback fallback (viseme-only): ${err instanceof Error ? err.message : String(err)}`;
+  }
+
+  private async waitForAudio(clip: ActiveClip, ready: Promise<void>, phase: string): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([ready, new Promise<void>((resolve, reject) => {
+        clip.cancelPlayStart = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        timer = setTimeout(() => reject(new Error(
+          `audio ${phase} timed out after ${AUDIO_PLAY_START_TIMEOUT_MS}ms`
+        )), AUDIO_PLAY_START_TIMEOUT_MS);
+      })]);
     } finally {
-      if (clip.audioPlayTimer !== null) {
-        globalThis.clearTimeout(clip.audioPlayTimer);
-        clip.audioPlayTimer = null;
-      }
+      clearTimeout(timer);
       clip.cancelPlayStart = null;
-      clip.audioStarting = false;
     }
   }
 
@@ -1208,7 +1193,7 @@ export class AgentDriverEngine {
     });
   }
 
-  private startRecording(clip: ActiveClip, spec: AgentRecordSpec, characterId?: string): void {
+  private async startRecording(clip: ActiveClip, spec: AgentRecordSpec, characterId?: string): Promise<void> {
     if (this.frameLoopSuspended) return this.discardSuspendedRecording(clip);
     const canvas = this.hooks.getCanvas(characterId);
     if (!canvas || typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
@@ -1245,6 +1230,7 @@ export class AgentDriverEngine {
       };
 
       recorder.onerror = (ev) => {
+        clip.cancelRecordingStart?.();
         clip.recordFailed = true;
         clip.recordChunks = [];
         if (clip.recordStream === stream) {
@@ -1261,8 +1247,30 @@ export class AgentDriverEngine {
         });
       };
 
-      recorder.start(250);
+      // state === 'recording' can precede the first encoded frame by more
+      // than a short clip's entire duration, especially with software WebGL.
+      await new Promise<void>(resolve => {
+        const finish = () => {
+          clearTimeout(timer);
+          recorder.onstart = null;
+          clip.cancelRecordingStart = undefined;
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          this.finishRecording(clip, false);
+          this.emitEvent('error', { clip, component: 'recording', detail: 'Recording start timed out' });
+        }, RECORD_START_TIMEOUT_MS);
+        clip.cancelRecordingStart = finish;
+        recorder.onstart = finish;
+        recorder.onstop = () => {
+          if (clip.recordFailed) return;
+          this.finishRecording(clip, false);
+          this.emitEvent('error', { clip, component: 'recording', detail: 'Recording stopped unexpectedly' });
+        };
+        recorder.start(250);
+      });
     } catch (err) {
+      clip.cancelRecordingStart?.();
       if (clip.recordStream === stream) {
         clip.recordStream = null;
       }
@@ -1463,10 +1471,6 @@ export class AgentDriverEngine {
   }
 
   private teardownAudioOnly(clip: ActiveClip): void {
-    if (clip.audioPlayTimer !== null) {
-      globalThis.clearTimeout(clip.audioPlayTimer);
-      clip.audioPlayTimer = null;
-    }
     const cancelPlayStart = clip.cancelPlayStart;
     clip.cancelPlayStart = null;
     cancelPlayStart?.();
@@ -1508,6 +1512,7 @@ export class AgentDriverEngine {
   }
 
   private finishRecording(clip: ActiveClip, uploadRecording: boolean): void {
+    clip.cancelRecordingStart?.();
     const recorder = clip.recorder;
     const recordSpec = clip.recordSpec;
     const recordStream = clip.recordStream;

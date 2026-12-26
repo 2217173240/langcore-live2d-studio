@@ -2283,6 +2283,10 @@ test('AgentDriverEngine.startRecording stops canvas.captureStream tracks on comp
     assert.equal(capturedFps[0], 30, 'NaN fps must fall back to 30');
     assert.equal(createdTracks[0].stopCalls, 0);
     const working = createDefaultParams();
+    const started = id => ws.sent.some(e => e.requestId === id && e.event === 'started');
+    assert.equal(started('rec-normal'), false, 'a recorder in the recording state can still be starting');
+    createdRecorders[0].onstart?.();
+    await waitFor(() => started('rec-normal'), 1000, 5);
     await waitFor(() => {
       engine.sample(working, 0.016);
       return createdTracks[0].stopCalls === 1;
@@ -2306,6 +2310,9 @@ test('AgentDriverEngine.startRecording stops canvas.captureStream tracks on comp
     assert.equal(createdTracks[1].stopCalls, 0);
     ws.deliver({ type: 'interrupt', resetState: true });
     assert.equal(createdTracks[1].stopCalls, 1);
+    createdRecorders[1].onstart?.();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(started('rec-interrupt'), false);
 
     // 3. recorder.onerror stops track immediately (and teardown does not double-stop)
     ws.deliver({
@@ -2322,6 +2329,7 @@ test('AgentDriverEngine.startRecording stops canvas.captureStream tracks on comp
     await waitFor(() => createdRecorders.length === 3, 1000, 5);
     createdRecorders[2].onerror?.({ error: new Error('encode failed') });
     assert.equal(createdTracks[2].stopCalls, 1);
+    await waitFor(() => started('rec-error'), 1000, 5);
     ws.deliver({ type: 'interrupt', resetState: true });
     assert.equal(createdTracks[2].stopCalls, 1);
 

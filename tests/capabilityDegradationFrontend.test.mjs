@@ -561,6 +561,7 @@ test('a reconnected renderer reports recording failures for the correct playback
       payload: { durationSec: 0.25, record: { outputPath: requestId + '.webm' } },
     }) });
     assert.equal(lastRecorder.state, 'recording');
+    lastRecorder.onstart?.();
     lastRecorder.ondataavailable({ data: new Blob([new Uint8Array([1, 2, 3])]) });
     if (encodeError) lastRecorder.onerror({ error: new Error('encoder died') });
     await new Promise(resolve => wait(resolve, 275));
