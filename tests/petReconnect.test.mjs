@@ -5,11 +5,12 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { WebSocket } from 'ws';
-import { createDefaultParams, parseRigManifest } from 'banana-live2d-player';
+import { createDefaultParams, parseRigManifest, VOWEL_PRESETS } from 'banana-live2d-player';
 import { petBridgePlugin } from '../server/petBridgePlugin.ts';
 import { switchPetCharacterPose } from '../src/bridge/petPlayback.ts';
 import { resolveExpressionPreset } from '../src/characters/expressions.ts';
 import { initializeRigParts } from '../src/characters/partVisibility.ts';
+import { headDirections } from '../src/components/headDirections.ts';
 
 async function startBridge(t) {
   const root = new URL('../', import.meta.url);
@@ -88,4 +89,36 @@ test('reopening the pet keeps the same character’s edits and clears previous l
   assert.deepEqual(next.exprPartOverrides, {});
   assert.deepEqual(next.partStates, {});
   assert.equal(next.manualParams.ParamMouthForm, createDefaultParams().ParamMouthForm);
+});
+
+test('manual edits and resets survive a pet reload without carrying over live speech or another rig’s pose', async (t) => {
+  const { first, second, state, studio, pet, replay } = await startBridge(t);
+  const turned = headDirections.find((p) => p.ParamAngleX > 0 && p.ParamAngleY === 0);
+  const neutral = headDirections.find((p) => p.ParamAngleX === 0 && p.ParamAngleY === 0);
+  const vowel = VOWEL_PRESETS.find((p) => p.id === 'A');
+  const rest = VOWEL_PRESETS.find((p) => p.id === 'REST');
+  const manual = (params, characterId = first.id) => studio.send({
+    type: 'frame:params', frame: { source: 'manual', characterId, mouthOnly: false, params, ts: Date.now() },
+  });
+
+  manual(turned);
+  assert.deepEqual((await pet.receive('frame:params')).frame.params, turned);
+  manual(vowel.params);
+  assert.deepEqual((await pet.receive('frame:params')).frame.params, vowel.params);
+  if (second) manual(neutral, second.id);
+  studio.send({
+    type: 'frame:params',
+    frame: { source: 'speech', mouthOnly: true, params: rest.params, ts: Date.now() },
+  });
+  assert.equal((await pet.receive('frame:params')).frame.source, 'speech');
+  const edited = await replay();
+  assert.equal(edited.characterId, first.id);
+  assert.equal(edited.trackingMode, 'manual');
+  assert.deepEqual(edited.manualParams, { ...state.manualParams, ...turned, ...vowel.params });
+
+  manual(neutral);
+  assert.deepEqual((await pet.receive('frame:params')).frame.params, neutral);
+  const reset = await replay();
+  assert.deepEqual(reset.manualParams, { ...edited.manualParams, ...neutral });
+  assert.deepEqual(reset.partStates, state.partStates);
 });

@@ -41,6 +41,8 @@ export interface PetSyncState {
 
 export interface PetLiveFrame {
   source: 'speech' | 'manual';
+  /** Bind manual edits to their rig. Older clients send unscoped, live-only frames. */
+  characterId?: string;
   params: Partial<ParamValues>;
   mouthOnly: boolean;
   ts: number;

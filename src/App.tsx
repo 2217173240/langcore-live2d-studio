@@ -3384,34 +3384,32 @@ export function App() {
     return () => window.removeEventListener('studio:keyword-text', onKeywordText);
   }, [handleSelectExpression, handleToggleProp, handleTransformCharacter, isObsMode]);
 
+  const sendPetManualPatch = useCallback((params: Partial<ParamValues>) => {
+    const pack = activePackRef.current;
+    if (!petOpenRef.current || !CHARACTER_PACKS.includes(pack)) return;
+    petSocketRef.current?.send({
+      type: 'frame:params',
+      frame: { source: 'manual', characterId: pack.id, mouthOnly: false, params, ts: Date.now() },
+    });
+  }, []);
+
   const handleSelectVowel = useCallback((vowel: VowelPreset) => {
     pushHistory(t.vowels + ' · ' + (vowel.id === 'REST' ? t.vowelRest : vowel.id));
     setActiveVowelId(vowel.id);
     targetExprRef.current = { ...targetExprRef.current, ...vowel.params };
     if (petOpenRef.current) {
-      for (const [k, v] of Object.entries(vowel.params)) {
-        if (typeof v === 'number') manualParamsRef.current[k as ParamId] = v;
-      }
+      Object.assign(manualParamsRef.current, vowel.params);
+      sendPetManualPatch(vowel.params);
     }
-  }, [manualParamsRef, pushHistory, t.vowelRest, t.vowels]);
+  }, [manualParamsRef, pushHistory, sendPetManualPatch, t.vowelRest, t.vowels]);
 
   const applyManualParams = useCallback((params: Partial<ParamValues>) => {
     const expression = targetExprRef.current;
     Object.assign(manualParamsRef.current, expression, params);
     targetExprRef.current = null;
     liveParamStoreRef.current.patch(expression ? { ...expression, ...params } : params);
-    if (petOpenRef.current) {
-      petSocketRef.current?.send({
-        type: 'frame:params',
-        frame: {
-          source: 'manual',
-          mouthOnly: false,
-          params,
-          ts: Date.now(),
-        },
-      });
-    }
-  }, [liveParamStoreRef, manualParamsRef]);
+    sendPetManualPatch(params);
+  }, [liveParamStoreRef, manualParamsRef, sendPetManualPatch]);
 
   const handleChangeHead = useCallback((angles: HeadAngles) => {
     const current = { ...manualParamsRef.current, ...targetExprRef.current };
@@ -3440,8 +3438,10 @@ export function App() {
   const handleResetParamGroup = useCallback((groupId: ParamGroupId) => {
     pushHistory(t.reset);
     const defs = filterParamDefinitionsForCapabilities(groupId, capabilities);
+    const resetPatch: Partial<ParamValues> = {};
     for (const def of defs) {
       manualParamsRef.current[def.id] = def.defaultValue;
+      resetPatch[def.id] = def.defaultValue;
     }
     if (targetExprRef.current) {
       const target = { ...targetExprRef.current };
@@ -3450,11 +3450,10 @@ export function App() {
     }
     if (groupId === 'physics') resetStagePhysics();
     if (groupId === 'mouth') setActiveVowelId('REST');
-    const resetPatch: Partial<ParamValues> = {};
-    for (const def of defs) resetPatch[def.id] = def.defaultValue;
     liveParamStoreRef.current.patch(resetPatch);
+    sendPetManualPatch(resetPatch);
     showToast(t.toastParamsReset, { canUndo: true });
-  }, [capabilities, liveParamStoreRef, manualParamsRef, pushHistory, resetStagePhysics, showToast, t.reset, t.toastParamsReset]);
+  }, [capabilities, liveParamStoreRef, manualParamsRef, pushHistory, resetStagePhysics, sendPetManualPatch, showToast, t.reset, t.toastParamsReset]);
 
   const handleResetParams = useCallback(() => {
     pushHistory(t.reset);
