@@ -228,6 +228,24 @@ test('index served as non-JSON text or with an invalid shape is reported once', 
   }
 });
 
+test('missing portrait candidates use the root avatar, but unavailable textures do not silently switch files', async (t) => {
+  const base = `${ORIGIN}/app/avatars`;
+  const host = await makeHost(t, {
+    [INDEX_URL]: json({ packs: ['portrait', 'unavailable'] }),
+    ...packFiles('portrait', 'portrait'),
+    [`${base}/portrait/pack.json`]: json({ ...packJson('portrait'), avatar: { candidates: ['missing.png'] } }),
+    [`${base}/portrait/avatar.webp`]: { status: 200, type: 'image/webp', body: WEBP },
+    ...packFiles('unavailable', 'unavailable'),
+    [`${base}/unavailable/characters/unavailable/parts/body.png`]: { status: 503, type: 'text/html', body: 'Busy' },
+  });
+  const result = await loadLocalAvatarPacks({ indexUrl: host.indexUrl, reservedIds: new Set() });
+  t.after(() => result.packs.forEach(pack => pack.localSource.revoke()));
+  assert.deepEqual(result.packs.map(pack => pack.id), ['portrait']);
+  assert.deepEqual(result.failures.map(f => f.folder), ['unavailable']);
+  const avatar = await fetch(result.packs[0].avatar.candidates[0]);
+  assert.deepEqual(Buffer.from(await avatar.arrayBuffer()), WEBP);
+});
+
 test('a slow index times out without blocking startup', async (t) => {
   const indexUrl = await serveAvatars(t, () => {});
   const result = await loadLocalAvatarPacks({

@@ -108,10 +108,11 @@ async function fetchBytes(
     const res = await fetchFn(url, { signal: ctrl.signal, redirect: 'error', credentials: 'same-origin' });
     const type = (res.headers.get('content-type') ?? '').toLowerCase();
     // Static hosts answer missing paths with the SPA's index.html and a 200 status.
-    const absent = !res.ok || type.includes('text/html');
-    if (absent || (kind === 'json' && !type.includes('json'))) {
+    const absent = res.status === 404 || res.status === 410 || (res.ok && type.includes('text/html'));
+    if (!res.ok || absent || (kind === 'json' && !type.includes('json'))) {
       void res.body?.cancel().catch(() => undefined);
       if (absent) throw new AbsentFile(`missing ${url}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
       throw new Error(`${url} is not served as JSON`);
     }
     const maxBytes = kind === 'json' ? MAX_LOCAL_JSON_BYTES : MAX_LOCAL_IMAGE_BYTES;
@@ -224,6 +225,9 @@ async function fetchFolderEntries(
     ...textures.map(paths => loadImage(paths, true)),
     ...avatars.map(paths => loadImage(paths, false)),
   ]);
+  if (!avatars.some(paths => paths.some(path => images.has(path)))) {
+    await Promise.all(['avatar.png', 'avatar.webp'].map(path => loadImage([path], false)));
+  }
   return [
     { path: 'pack.json', bytes: packBytes },
     { path: rigRel, bytes: rigBytes },
