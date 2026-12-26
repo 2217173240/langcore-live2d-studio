@@ -141,6 +141,30 @@ test('closing from an abort listener prevents a replacement read from starting',
   assert.deepEqual(reads, ['../../package.json']);
 });
 
+test('superseded work from an abort listener never begins its read', async () => {
+  const started = Promise.withResolvers();
+  const reads = [];
+  let nested;
+  const session = createDuplexSession({
+    runReadOnlyTask({ file }, { signal }) {
+      reads.push(file);
+      if (reads.length === 1) {
+        signal.addEventListener('abort', () => { nested = session.startTask({ file: '../../AGENTS.md' }); });
+        started.resolve();
+      }
+      return readFile(new URL(file, import.meta.url), { signal });
+    },
+  });
+  const first = session.startTask({ file: '../../package.json' });
+  await started.promise;
+  const last = session.reviseTask({ file: '../../tsconfig.json' });
+  assert.deepEqual(await first.done, { accepted: false });
+  assert.deepEqual(await nested.done, { accepted: false });
+  assert.ok((await last.done).result.byteLength > 0);
+  assert.deepEqual(reads, ['../../package.json', '../../tsconfig.json']);
+  await session.close();
+});
+
 test('disable voice and work cancellation are separate; reopening voice does not resurrect the retired permit', async () => {
   const work = Promise.withResolvers();
   const seen = Promise.withResolvers();

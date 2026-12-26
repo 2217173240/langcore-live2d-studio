@@ -139,7 +139,9 @@ export function createDuplexSession({ avatar, runReadOnlyTask, onEvent = () => {
     emit({ type: 'task-started', revision: task.revision });
     const ownsResult = () => !closed && activeTask === task && !task.controller.signal.aborted;
     const done = Promise.resolve().then(() => {
-      if (task.controller.signal.aborted) return;
+      // A synchronous abort listener can start another revision before
+      // the outer replacement finishes. Only the current one may read.
+      if (!ownsResult()) return;
       return runReadOnlyTask(structuredClone(input), { signal: task.controller.signal });
     }).then(result => {
       if (!ownsResult()) {

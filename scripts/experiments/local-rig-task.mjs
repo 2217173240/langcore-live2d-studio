@@ -51,22 +51,22 @@ export function createLocalRigTask({ onEvent = () => {} } = {}) {
     onEvent(event) {
       if (['task-completed', 'task-failed', 'task-retired'].includes(event.type)) {
         const proposal = active?.proposal;
-        if (proposal && proposals.get(proposal.key) === proposal) proposals.set(proposal.key, null);
+        if (proposal && proposals.get(proposal.key)?.proposal === proposal) proposals.set(proposal.key, null);
         active = null;
       }
       onEvent(event);
     },
   });
 
-  function onTask(event) {
-    if (closed || !validId(event?.sessionId)) return null;
+  function onTask(event, { signal, canApprove } = {}) {
+    if (closed || signal?.aborted || !validId(event?.sessionId)) return null;
     const { provider, sessionId, eventId, kind } = event;
     const moss = provider === 'moss';
     if (moss ? !validId(event.ownerTurnId) : !['openai-live', 'qwen-live'].includes(provider)) return null;
     const id = moss ? event.taskId : event.delegationId;
     if (!validId(id)) return null;
     const key = JSON.stringify([provider, sessionId, id]);
-    const previous = proposals.get(key);
+    const previous = proposals.get(key)?.proposal;
     if (moss && kind === 'cancelled') {
       if (!previous || previous.ownerTurnId !== event.ownerTurnId) return null;
       proposals.set(key, null);
@@ -81,7 +81,14 @@ export function createLocalRigTask({ onEvent = () => {} } = {}) {
     if (provider !== 'qwen-live' && proposals.has(key)) return null;
     const proposal = Object.freeze({ key, provider, sessionId, eventId, id,
       ...(moss && { ownerTurnId: event.ownerTurnId }) });
-    proposals.set(key, proposal);
+    proposals.set(key, { proposal, canApprove });
+    // A replay owns the invitation only. Work that the user accepted owns
+    // its own signal and continues after playback ends.
+    signal?.addEventListener('abort', () => {
+      seen.delete(eventKey);
+      const current = proposals.get(key);
+      if (current?.proposal === proposal || current === null) proposals.delete(key);
+    }, { once: true });
     onEvent({ type: 'task-proposed', proposal });
     return proposal;
   }
@@ -89,7 +96,10 @@ export function createLocalRigTask({ onEvent = () => {} } = {}) {
   function start(proposal) {
     if (closed) return null;
     if (active) return active.proposal === proposal ? active.handle : null;
-    if (proposal !== undefined && (!proposal || proposals.get(proposal.key) !== proposal)) return null;
+    if (proposal !== undefined) {
+      const pending = proposals.get(proposal?.key);
+      if (!pending || pending.proposal !== proposal || pending.canApprove?.() === false) return null;
+    }
     const job = { proposal };
     active = job;
     job.handle = session.startTask({});

@@ -7,7 +7,14 @@ export function createVoiceReplay(ctx, owns, { sampleRate, onTask }) {
   if (sampleRate !== 24000 && sampleRate !== 48000) throw new RangeError('Unsupported replay rate');
   const moss = sampleRate === 48000;
   const host = createVoiceProviderHost(ctx, owns);
-  const { adapter } = host.select(moss ? 'moss' : 'openai-live', { onTask });
+  const approval = new AbortController();
+  const { adapter } = host.select(moss ? 'moss' : 'openai-live', {
+    onTask: event => onTask?.(event, {
+      signal: approval.signal,
+      // A click can follow actual drain before the UI polls the audio graph.
+      canApprove: () => owns() && ctx.state === 'running' && !adapter.observe().terminal,
+    }),
+  });
   const { event } = adapter;
   const run = { run_id: 'replay', turn_id: 'turn' };
   let generation = null, next = 0, closed = false;
@@ -67,6 +74,7 @@ export function createVoiceReplay(ctx, owns, { sampleRate, onTask }) {
     },
     dispose() {
       closed = true;
+      approval.abort();
       host.dispose();
     },
   };
