@@ -5,7 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createTextureViewerServer } from '../scripts/texture-viewer/server.mjs';
+import { atomicWriteWithBackup, createTextureViewerServer } from '../scripts/texture-viewer/server.mjs';
 
 // Use the default pack, which is also present in the single-character source archive.
 async function openViewer(t) {
@@ -84,4 +84,19 @@ test('a legacy save cannot switch files while its PNG is still uploading', async
   assert.equal(response.statusCode, 409);
   assert.deepEqual(fs.readFileSync(first), bytes);
   assert.deepEqual(fs.readFileSync(second), other);
+});
+
+test('rapid successive writes preserve every previous texture in a separate backup', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'texture-backups-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const target = path.join(root, 'mouth_pout.png');
+  const images = ['mouth_pout', 'mouth_teeth', 'mouth_closed'].map(name =>
+    fs.readFileSync(new URL('../public/model/parts/' + name + '.png', import.meta.url)));
+  fs.writeFileSync(target, images[0]);
+  const backups = [];
+  for (let i = 1; i <= 12; i++) {
+    backups.push(atomicWriteWithBackup(target, path.join(root, 'backups'), 'mouth_pout', images[i % 3]));
+  }
+  assert.equal(new Set(backups).size, backups.length);
+  backups.forEach((file, i) => assert.deepEqual(fs.readFileSync(file), images[i % 3]));
 });
