@@ -519,15 +519,3 @@ export async function inspectLoadableAccessories(
   }
   return { wearable, expiredKeys, transientKeys };
 }
-
-/** Filters out remote accessories whose PNG URL is currently unreachable so a broken repo never breaks Studio. */
-export async function filterLoadableAccessories(
-  worn: readonly WornAccessory[],
-  deps?: {
-    fetchImpl?: typeof fetch;
-    probeImpl?: (src: string) => Promise<{ width: number; height: number }>;
-    signal?: AbortSignal;
-  }
-): Promise<WornAccessory[]> {
-  return (await inspectLoadableAccessories(worn, deps)).wearable;
-}

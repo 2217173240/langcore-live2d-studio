@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { parseRigManifest } from 'banana-live2d-player';
 import {
   countWornOutfitAccessories,
   resolveOutfitAccessoryIds,
@@ -14,15 +15,8 @@ function part(id, group, y, h, visible = true) {
   return { id, group, visible, bounds: { x: 0, y, w: 100, h } };
 }
 
-function loadRig(relPath) {
-  const raw = JSON.parse(readFileSync(new URL(relPath, import.meta.url), 'utf8'));
-  // Mirror parseRigManifest: schema 1 pivots may be normalized (0..1) and scale by the canvas.
-  const neck = raw.neckPivot ?? [0.5, 0.358];
-  const normalized = raw.schema !== 2 && neck[0] <= 1.5 && neck[1] <= 1.5;
-  return {
-    neckPivot: normalized ? [neck[0] * raw.canvasWidth, neck[1] * raw.canvasHeight] : neck,
-    parts: raw.parts.map((p) => ({ ...p, visible: p.visible !== false })),
-  };
+function loadRig(relPath, id) {
+  return parseRigManifest(JSON.parse(readFileSync(new URL(relPath, import.meta.url), 'utf8')), id);
 }
 
 test('resolveOutfitAccessoryIds keeps only default-on accessory layers below the neck', () => {
@@ -60,16 +54,20 @@ test('resolveOutfitAccessoryIds skips props, hidden layers and anatomy features'
   assert.deepEqual(resolveOutfitAccessoryIds(rig, ['held_fan']), ['ribbon_R']);
 });
 
-test('resolveOutfitAccessoryIds on the bundled rigs', () => {
-  const langcore = loadRig('../public/model/rig.json');
+test('the default rig exposes its four garment pieces after player parsing', () => {
+  const langcore = loadRig('../public/model/rig.json', 'langcore');
   assert.deepEqual(resolveOutfitAccessoryIds(langcore).sort(), [
     'hip_pouch_ribbon_L',
     'ribbon_R',
     'strap_L',
     'strap_R',
   ]);
+});
 
-  const dafeiyu = loadRig('../public/characters/dafeiyu/rig.json');
+test('the optional Dafeiyu rig has no removable garment pieces', {
+  skip: !existsSync(new URL('../public/characters/dafeiyu/rig.json', import.meta.url)),
+}, () => {
+  const dafeiyu = loadRig('../public/characters/dafeiyu/rig.json', 'dafeiyu');
   assert.deepEqual(resolveOutfitAccessoryIds(dafeiyu), []);
 });
 
