@@ -151,6 +151,12 @@ export type AgentDriverClientMessage =
       capabilities: AgentClientCapabilities;
     }
   | {
+      /** The sound ended or failed to start. Pose and recording may continue. */
+      type: 'audio-ended';
+      playbackId: string;
+      requestId: string;
+    }
+  | {
       type: 'event';
       event: AgentEventKind;
       requestId?: string;

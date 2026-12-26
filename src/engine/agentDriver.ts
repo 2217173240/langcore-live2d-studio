@@ -954,6 +954,7 @@ export class AgentDriverEngine {
         state: speech ? 'speaking' : this.semanticState,
         detail: audioWarning,
       });
+      if (audioWarning) this.notifyAudioEnded(clip);
       this.scheduleCompletion(clip);
     } catch (err) {
       if (clip) {
@@ -983,6 +984,12 @@ export class AgentDriverEngine {
         this.startingClip = false;
         this.startingClipReq = null;
       }
+    }
+  }
+
+  private notifyAudioEnded(clip: ActiveClip): void {
+    if (import.meta.env?.DEV && clip.allowAudio) {
+      this.sendMessage({ type: 'audio-ended', playbackId: clip.playbackId, requestId: clip.requestId });
     }
   }
 
@@ -1053,6 +1060,7 @@ export class AgentDriverEngine {
       addAudioListener('ended', () => {
         if (this.active === clip && clip.audioEl === audioEl) {
           clip.audioEnded = true;
+          this.notifyAudioEnded(clip);
         }
       });
 

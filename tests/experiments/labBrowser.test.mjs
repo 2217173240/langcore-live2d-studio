@@ -182,14 +182,24 @@ for (const queued of [false, true]) {
       await openLab(page, origin);
       await page.mouse.click(5, 5);
       await until(s => s.connectedClients === 1 && s.primaryClientId);
-      // The explicitly addressed gesture survives a primary-only interruption.
-      if (queued) await post('perform', { target: 'studio', requestId: 'gesture', durationSec: 45 });
+      // This explicitly addressed gesture outlasts its audio and survives
+      // a primary-only interruption of the next clip.
+      if (queued) {
+        const short = pcm16ToWav(pcm.subarray(0, 2 * rate * 2), rate);
+        await post('perform', {
+          target: 'studio', requestId: 'gesture', durationSec: 45,
+          speech: { audioBase64: short.toString('base64'), audioMime: 'audio/wav' },
+        });
+        await page.waitForFunction(() => window.audible());
+      }
       const first = await post('perform', {
         target: queued ? 'primary' : 'studio',
         speech: { audioBase64: tone.buffer.toString('base64'), audioMime: 'audio/wav' },
       });
-      if (queued) await until(s => s.queueLength === 1);
-      else await page.waitForFunction(() => window.audible());
+      if (queued) {
+        await until(s => s.queueLength === 1);
+        await page.waitForFunction(() => !window.audible());
+      } else await page.waitForFunction(() => window.audible());
 
       const next = await context.newPage();
       const { button, status, choose, play } = await openLab(next, origin);
@@ -200,7 +210,7 @@ for (const queued of [false, true]) {
       assert.equal(await next.evaluate(() => window.audible()), false);
       if (queued) {
         await post('interrupt', { target: 'primary' });
-        await until(s => s.queueLength === 0 && s.activeRequestId === 'gesture');
+        await until(s => s.queueLength === 0 && s.activeRequestId === 'gesture' && !s.hasPendingAudio);
       } else {
         // Starting a preview must not cut another Studio's explicit performance.
         assert.equal(await page.evaluate(() => window.audible()), true);

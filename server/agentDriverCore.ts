@@ -605,6 +605,16 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         return;
       }
 
+      // The same delivery can keep animating or recording after its sound ends.
+      // Do not retire it, advance the queue, or replace the last performance event.
+      if (msg.type === 'audio-ended') {
+        const p = playbacks.get(msg.playbackId);
+        if (p?.owner === entry && p.requestId === msg.requestId && p.phase === 'started') {
+          p.hasAudio = false;
+        }
+        return;
+      }
+
       if (msg.type === 'event') {
         let playbackId = msg.playbackId;
         if (!playbackId && !entry.capabilities.supportsPlaybackId && msg.event !== 'state') {
