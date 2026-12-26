@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from batch_split import PROMPTS, request_dir
+from batch_split import PROMPTS, place, request_dir
 
 try:
     from PIL import Image
@@ -27,10 +27,10 @@ class RearHairTests(unittest.TestCase):
 
         def sheet(name):
             part = next(p for p in rig['parts'] if p['id'] == name)
-            canvas = Image.new('RGBA', (rig['canvasWidth'], rig['canvasHeight']))
+            # Supersampled textures occupy the logical rectangle declared by the rig.
+            b = part['bounds']
             with Image.open(ROOT / 'public' / part['src']) as cropped:
-                canvas.paste(cropped, (part['bounds']['x'], part['bounds']['y']))
-            return canvas
+                return place(cropped, (b['x'], b['y'], b['w'], b['h']), (rig['canvasWidth'], rig['canvasHeight']))
 
         face = sheet('face_base')
         rear = sheet('back_hair')
