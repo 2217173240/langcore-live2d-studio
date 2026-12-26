@@ -483,7 +483,6 @@ const staging = createStagingStore({
   },
 });
 
-const savingParts = new Set();
 const state = {
   charId: new URLSearchParams(location.search).get('char') || '',
   studioUrl: 'http://localhost:5179',
@@ -632,9 +631,10 @@ function renderPartList() {
 function renderMetaAndControls() {
   const p = getSelectedPart();
   const staged = p ? staging.get(p.id) : null;
+  const saving = p && staging.isSaving(state.charId, p.id);
   for (const id of ['savePartBtn', 'bannerSaveBtn']) {
     const button = document.getElementById(id);
-    button.disabled = !staged || !p?.canSavePng || savingParts.has(p);
+    button.disabled = !staged || !p?.canSavePng || saving;
     button.title = p && !p.canSavePng ? 'Preview only. Download the PNG separately to preserve the original format.' : '';
   }
   document.getElementById('stagePngInput').disabled = !p;
@@ -947,15 +947,15 @@ async function stageReplacementFile(file) {
 
 async function saveSelectedPart() {
   const p = getSelectedPart();
-  if (!p || savingParts.has(p)) return;
-  const staged = staging.get(p.id);
+  if (!p) return;
+  const charId = state.charId;
+  const staged = staging.beginSave(charId, p.id);
   if (!staged) return;
 
-  savingParts.add(p);
-  renderMetaAndControls();
   try {
+    renderMetaAndControls();
     const res = await fetch(
-      `/api/save-part?char=${encodeURIComponent(state.charId)}&part=${encodeURIComponent(p.id)}`,
+      `/api/save-part?char=${encodeURIComponent(charId)}&part=${encodeURIComponent(p.id)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'image/png' },
@@ -967,7 +967,12 @@ async function saveSelectedPart() {
       if (state.parts.includes(p)) toast(data.error || 'Save rejected by server. Original left intact.', true);
       return;
     }
-    const refreshed = await refreshSavedPart(state, staging, p, staged, data.stats, loadImage);
+    // A reload that started before this write can still publish pre-save images and stats.
+    if (state.charId === charId && !state.pack) {
+      await loadCharacter(charId);
+      return;
+    }
+    const refreshed = await refreshSavedPart(state, staging, charId, p, staged, data.stats, loadImage);
     if (!refreshed) return;
     renderAll();
     fitTextureView();
@@ -975,7 +980,7 @@ async function saveSelectedPart() {
   } catch (err) {
     if (state.parts.includes(p)) toast(`Save failed: ${err instanceof Error ? err.message : String(err)}`, true);
   } finally {
-    savingParts.delete(p);
+    staging.endSave(charId, p.id);
     renderMetaAndControls();
   }
 }

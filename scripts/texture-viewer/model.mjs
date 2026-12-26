@@ -132,8 +132,10 @@ export function createCharacterLoader(loadParts, loadImage) {
 }
 
 /** A completed write changes the disk copy even if its staged preview was discarded or replaced. */
-export async function refreshSavedPart(state, staging, part, saved, stats, loadImage) {
-  if (!state.parts.includes(part)) return false;
+export async function refreshSavedPart(state, staging, charId, original, saved, stats, loadImage) {
+  if (state.charId !== charId) return false;
+  const part = state.parts.find((p) => p.id === original.id && p.src === original.src);
+  if (!part) return false;
   const rel = String(part.src || '').replace(/^\.\//, '');
   state.cacheBust = Date.now();
   const image = await loadImage(`/assets/${encodeURI(rel)}?t=${state.cacheBust}`);
@@ -151,6 +153,9 @@ export async function refreshSavedPart(state, staging, part, saved, stats, loadI
  */
 export function createStagingStore({ onRevoke = null, allowedIds = null } = {}) {
   const staged = new Map();
+  // Reloading discards previews and replaces part objects, but does not cancel a POST.
+  const saving = new Set();
+  const saveKey = (charId, partId) => JSON.stringify([charId, partId]);
   const allowSet = allowedIds ? new Set(allowedIds) : null;
 
   function revoke(entry) {
@@ -219,6 +224,22 @@ export function createStagingStore({ onRevoke = null, allowedIds = null } = {}) 
       }
       staged.clear();
       return n;
+    },
+
+    isSaving(charId, partId) {
+      return saving.has(saveKey(charId, partId));
+    },
+
+    beginSave(charId, partId) {
+      const entry = staged.get(partId);
+      const key = saveKey(charId, partId);
+      if (!entry || saving.has(key)) return null;
+      saving.add(key);
+      return entry;
+    },
+
+    endSave(charId, partId) {
+      saving.delete(saveKey(charId, partId));
     },
 
     markSaved(partId) {
