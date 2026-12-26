@@ -351,9 +351,16 @@ export class AgentDriverEngine {
     }
     const ctx = this.getOrCreateAudioContext();
     if (!ctx) throw new Error('Web Audio unavailable');
-    const source = create(ctx, () => this.ownsDevPcmOutput());
+    let source: T;
+    source = create(ctx, () => this.devPcmSource === source && this.ownsDevPcmOutput());
     this.devPcmSource = source;
     return source;
+  }
+
+  public detachDevPcmSource(source: DevPcmMouthSource): void {
+    if (this.devPcmSource !== source) return;
+    this.devPcmSource = null;
+    source.cancel();
   }
 
   private ownsDevPcmOutput(): boolean {
@@ -492,7 +499,7 @@ export class AgentDriverEngine {
       touched = true;
     }
 
-    if (this.devPcmSource && this.sampleDevPcmMouth(working, safeDt, resumed)) {
+    if ((this.devPcmSource || this.devPcmGeneration !== null) && this.sampleDevPcmMouth(working, safeDt, resumed)) {
       touched = true;
     }
 

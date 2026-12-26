@@ -4678,13 +4678,22 @@ export function App() {
       })
     );
     engine.connect();
+    let closeLab: (() => void) | undefined;
+    if (import.meta.env.DEV && !isObsMode && location.protocol === 'http:' &&
+        ['127.0.0.1', '[::1]', 'localhost'].includes(location.hostname) &&
+        new URLSearchParams(location.search).get('voiceLab') === '1') {
+      void import('../scripts/experiments/voice-lab.mjs').then(({ mountVoiceLab }) => {
+        if (agentDriverRef.current === engine) closeLab = mountVoiceLab(engine);
+      }).catch(error => console.error('Unable to load the offline voice lab', error));
+    }
     return () => {
+      closeLab?.();
       engine.dispose();
       if (agentDriverRef.current === engine) {
         agentDriverRef.current = null;
       }
     };
-  }, [computeEffectiveVisibility, liveParamStoreRef, pushSharedControl, shouldConnectAgent]);
+  }, [computeEffectiveVisibility, liveParamStoreRef, pushSharedControl, shouldConnectAgent, isObsMode]);
 
   useEffect(() => {
     const obsMirrorStreaming =

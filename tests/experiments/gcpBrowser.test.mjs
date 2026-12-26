@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -7,12 +8,13 @@ import { browserTest } from '../helpers/browser.mjs';
 
 // Explicit opt-in: never download or install anything as part of this test.
 const sdkPath = process.env.QWEN_GCP_SDK_BUNDLE;
-if (!sdkPath) throw new Error('Prepare the pinned SDK per docs/VOICE_GCP_EXPERIMENT.md and set QWEN_GCP_SDK_BUNDLE');
-const sdkBytes = readFileSync(sdkPath);
-const schemas = await import(pathToFileURL(sdkPath).href);
+const sdkBytes = sdkPath && readFileSync(sdkPath);
+const schemas = sdkPath && await import(pathToFileURL(sdkPath).href);
 const CAP = ['input.text', 'tasks.commands', 'playback.receipts', 'session.takeover'];
 
-browserTest('real pinned SDK and local fake Gateway: task state is distinct from digitally observed PCM playout', async (t, { page, origin, httpServer }) => {
+if (!sdkPath) {
+  test.skip('Optional historical Gateway SDK experiment requires QWEN_GCP_SDK_BUNDLE');
+} else browserTest('real pinned SDK and local fake Gateway: task state is distinct from digitally observed PCM playout', async (t, { page, origin, httpServer }) => {
   const server = new WebSocketServer({ noServer: true });
   const upgraded = (req, socket, head) => {
     if (req.url === '/__gcp-fixture') server.handleUpgrade(req, socket, head, ws => server.emit('connection', ws));

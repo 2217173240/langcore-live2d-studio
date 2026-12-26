@@ -7,6 +7,8 @@
   "packageManager": "pnpm@12.8.1",
   "scripts": {
     "dev": "vite --config config/vite.config.ts",
+    "dev:voice": "vite --config config/vite.config.ts --host 127.0.0.1 --open \"/?mode=manual&voiceLab=1\"",
+    "test:voice": "node --test --test-concurrency=1 tests/experiments/*.test.mjs",
     "build": "tsc --noEmit && vite build --config config/vite.config.ts",
     "build:card": "node scripts/build-holo-card.mjs",
     "check": "node scripts/ci-run-checks.mjs",

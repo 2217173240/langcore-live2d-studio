@@ -47,12 +47,15 @@ test('changes select the full Node suite, a separate browser run and no second u
       .map(cmd => scripts[/^pnpm (?:run )?([\w:-]+)$/.exec(cmd.trim())?.[1]])
       .filter(cmd => cmd?.includes('--test'));
     const files = readdirSync(new URL('./', import.meta.url), { recursive: true })
-      .filter(name => name.endsWith('.test.mjs'));
-    assert.ok(files.some(name => name.replaceAll('\\', '/').startsWith('browser/')));
+      .filter(name => name.endsWith('.test.mjs')).map(name => name.replaceAll('\\', '/'));
+    assert.ok(files.some(name => name.startsWith('browser/')));
+    const optIn = scripts['test:voice'].split(/\s+/);
     for (const file of files) {
-      const path = 'tests/' + file.replaceAll('\\', '/');
+      const path = 'tests/' + file;
       const matching = runs.filter(cmd => cmd.split(/\s+/).some(glob => matchesGlob(path, glob)));
-      assert.equal(matching.length, 1, path);
+      const experimental = file.startsWith('experiments/');
+      assert.equal(matching.length, experimental ? 0 : 1, path);
+      assert.equal(optIn.some(glob => matchesGlob(path, glob)), experimental, path);
     }
     const gates = Object.values(jobs).flatMap(commands).filter(cmd => cmd.includes('scripts/ci-run-checks.mjs'));
     assert.equal(gates.length, 1);

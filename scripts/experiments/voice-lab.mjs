@@ -1,0 +1,147 @@
+import { createLabPanel } from './lab-panel.mjs';
+import { createLocalRigTask } from './local-rig-task.mjs';
+import { createPcmPlayout } from './pcm-playout.mjs';
+
+// Read the declared PCM format before handing bytes to the browser decoder.
+// Walk RIFF chunks because recorders may prepend metadata or pad odd chunks.
+function wavDuration(bytes) {
+  const view = new DataView(bytes);
+  const u32 = offset => view.getUint32(offset, true);
+  const u16 = offset => view.getUint16(offset, true);
+  if (view.byteLength < 44 || u32(0) !== 0x46464952 || u32(8) !== 0x45564157) return 0;
+  const end = u32(4) + 8;
+  if (end > bytes.byteLength) return 0;
+  let frameSize, rate;
+  for (let pos = 12; pos + 8 <= end;) {
+    const tag = u32(pos), size = u32(pos + 4), start = pos + 8;
+    if (start + size > end) return 0;
+    if (tag === 0x20746d66) { // fmt
+      if (rate || size < 16 || u16(start) !== 1 || u16(start + 14) !== 16) return 0;
+      frameSize = 2 * u16(start + 2);
+      rate = u32(start + 4);
+      if (![2, 4].includes(frameSize) || u16(start + 12) !== frameSize || !rate) return 0;
+    }
+    if (tag === 0x61746164) return rate && size % frameSize === 0 ? size / frameSize / rate : 0;
+    pos = start + size + (size & 1);
+  }
+  return 0;
+}
+
+export function mountVoiceLab(engine) {
+  let closed = false, fileVersion = 0, generation = 0;
+  let bytes, source, current, timer;
+  const panel = createLabPanel({
+    onFile: readFile,
+    onPlay: play,
+    onCut: () => stop('stopped'),
+    onCheck: () => task.start(),
+    onCancel: () => task.cancel(),
+    onClose: close,
+  });
+  const task = createLocalRigTask({
+    onEvent(event) {
+      if (closed) return;
+      switch (event.type) {
+        case 'task-started': panel.update({ task: 'checking', total: 0, checked: 0, bytes: 0 }); break;
+        case 'task-progress': panel.update({ checked: event.checked, total: event.total }); break;
+        case 'task-retired': panel.update({ task: 'cancelled' }); break;
+        case 'task-failed': panel.update({ task: 'failed' }); break;
+        case 'task-completed': panel.update({ task: 'done', bytes: event.result.bytes }); break;
+      }
+    },
+  });
+
+  async function readFile(file) {
+    const version = ++fileVersion;
+    bytes = undefined;
+    panel.update({ phase: 'reading', name: file.name, duration: 0, rate: 0, error: '' });
+    try {
+      const data = file.size <= 24 * 1024 * 1024 && await file.arrayBuffer();
+      if (closed || version !== fileVersion) return;
+      const duration = data && wavDuration(data);
+      if (!duration || duration > 60) return panel.update({ phase: 'error', error: 'file' });
+      bytes = data;
+      panel.update({ phase: 'ready', duration });
+    } catch (error) {
+      if (!closed && version === fileVersion) panel.update({ phase: 'error', error: 'read' });
+      console.error('Local WAV read failed', error);
+    }
+  }
+
+  function stop(phase, error = '') {
+    const run = current;
+    if (!run) return;
+    current = undefined;
+    clearTimeout(timer);
+    run.player?.dispose();
+    if (!closed) panel.update({ phase, error, level: 0 });
+  }
+
+  async function play(rate) {
+    if (closed || !bytes || current) return;
+    const run = current = { id: ++generation };
+    panel.update({ phase: 'playing', rate, error: '' });
+    try {
+      source ??= engine.attachDevPcmSource((ctx, owns) => ({
+        ctx, owns,
+        sample: () => current?.player?.sample() ?? null,
+        cancel: () => stop('interrupted'),
+      }));
+      if (!source.owns()) return stop('error', 'owner');
+      // Resume on the button's user activation, never when merely choosing a file.
+      const [, decoded] = await Promise.all([
+        source.ctx.resume(),
+        new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes.slice(0)),
+      ]);
+      if (current !== run) return;
+      if (decoded.duration > 60 || !decoded.length || decoded.numberOfChannels > 2) {
+        return stop('error', 'file');
+      }
+      const player = run.player = createPcmPlayout(source.ctx, source.owns, { sampleRate: rate });
+      if (!player.begin(run.id)) return stop('error', 'owner');
+      const left = decoded.getChannelData(0);
+      const right = decoded.numberOfChannels === 2 ? decoded.getChannelData(1) : left;
+      let offset = 0, sequence = 0;
+      // Use the actual audio clock for queue depth. UI refreshes do not advance playback.
+      function pump() {
+        if (current !== run) return;
+        const out = player.observe();
+        if (out.terminal?.generation === run.id) {
+          stop(out.terminal.kind === 'drained' ? 'finished' : 'interrupted');
+          return;
+        }
+        panel.update({ level: out.rms });
+        let ahead = out.nextStart - out.clock;
+        while (offset < left.length && ahead < 0.3) {
+          const block = new Int16Array(Math.min(rate / 10, left.length - offset));
+          for (let i = 0; i < block.length; i++, offset++) {
+            block[i] = Math.min(32767, Math.max(-32768, Math.round((left[offset] + right[offset]) * 16384)));
+          }
+          const queued = player.append(run.id, sequence++, block);
+          if (!queued) return stop('interrupted');
+          ahead = queued.end - out.clock;
+          if (offset === left.length) player.end(run.id);
+        }
+        timer = setTimeout(pump, 40);
+      }
+      pump();
+    } catch (error) {
+      if (current !== run) return;
+      stop('error', error.name === 'EncodingError' ? 'file' : 'audio');
+      console.error('Offline playback failed', error);
+    }
+  }
+
+  function close() {
+    if (closed) return;
+    closed = true;
+    window.removeEventListener('pagehide', close);
+    stop('stopped');
+    bytes = undefined;
+    if (source) engine.detachDevPcmSource(source);
+    void task.close();
+    panel.destroy();
+  }
+  window.addEventListener('pagehide', close);
+  return close;
+}
