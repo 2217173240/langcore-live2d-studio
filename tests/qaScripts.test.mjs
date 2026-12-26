@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -104,6 +104,28 @@ test('check-physics excuses only reproducible baseline failures and still exits 
   assert.ok(tighter.report.newFailures.every(id => !strict.report.failures.includes(id)));
   assert.equal(tighter.report.summary.newFailures, tighter.report.newFailures.length);
   assert.equal(tighter.report.summary.known, strict.report.failures.length);
+});
+
+test('capture-motion rejects invalid options before checking Chrome or creating clips', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'qa-args-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const capture = (...args) => spawnSync(process.execPath, [captureScript, '--scenario', 'idle', ...args], {
+    encoding: 'utf8', cwd: dir,
+    env: { ...process.env, TMPDIR: dir, TEMP: dir, TMP: dir, CHROME_PATH: join(dir, 'absent') },
+  });
+  for (const args of [
+    ['--repo'], ['--out', '--no-hud'], ['--pack', ''], ['--gl', 'other'], ['--scenario', 'idle,missing'],
+    ['--fps', '0'], ['--fps', 'NaN'], ['--duration', 'Infinity'], ['--duration', '0.00001'],
+    ['--warmup', '-1'], ['--warmup', 'Infinity'], ['--size', '0x8'], ['--size', '720x961'],
+    ['--size', '4.5x8'], ['--size', '720x960x2'], ['--size', '9007199254740992x720'],
+  ]) {
+    const r = capture(...args);
+    assert.equal(r.status, 1, args.join(' '));
+    assert.match(r.stderr, new RegExp(args[0]));
+    assert.deepEqual(readdirSync(dir), [], args.join(' '));
+  }
+  const valid = capture('--fps', '24.5', '--duration', '2.5', '--warmup', '0', '--size', '1280x720', '--gl', 'swiftshader');
+  assert.match(valid.stderr, /CHROME_PATH/);
 });
 
 test('capture-motion refuses a pack the app would replace with the default character', () => {
