@@ -4263,15 +4263,11 @@ export function App() {
       }
       if (state.stageCast && typeof state.stageCast === 'object') {
         pendingCastRef.current = null;
-        const safeGuests = Array.isArray(state.stageCast.guests)
-          ? state.stageCast.guests
-              .filter((g) => Boolean(findCharacterPack(g.characterId)))
-              .slice(0, MAX_GUESTS)
-          : [];
+        const sourceGuests = Array.isArray(state.stageCast.guests) ? state.stageCast.guests : [];
         const nextCast = recoverIfUnlinked({
           main: state.stageCast.main ?? createSoloCast().main,
-          guests: safeGuests,
-        });
+          guests: sourceGuests.filter((g) => findCharacterPack(g.characterId)).slice(0, MAX_GUESTS),
+        }, sourceGuests);
         const castKey = JSON.stringify(nextCast);
         if (castKey !== obsLastAppliedKeysRef.current.cast) {
           obsLastAppliedKeysRef.current.cast = castKey;
