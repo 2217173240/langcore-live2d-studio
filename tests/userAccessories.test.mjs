@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { parseRigManifest } from 'banana-live2d-player';
+import { PNG } from 'pngjs';
 import {
   MAX_WORN_ACCESSORIES,
   accessoryAnchorOrigin,
   accessoryPartGeometry,
   accessoryPartId,
   augmentRigManifest,
+  generateLocalAccessoryKey,
   parseWorn,
   rigEyeUnit,
   serializeWorn,
+  snapshotRigForExport,
   wearAccessory,
 } from '../src/accessories/userAccessories.ts';
 
@@ -82,6 +87,38 @@ test('augmentRigManifest appends parts on top and only rehashes on picture chang
   const moved = augmentRigManifest(RIG, [worn({ placement: { x: 1, y: 1, size: 3 } }), badge]);
   assert.equal(moved.contentHash, out.contentHash);
   assert.notEqual(augmentRigManifest(RIG, [hat]).contentHash, out.contentHash);
+});
+
+test('export captures placement edits only for accessories still worn and loaded', (t) => {
+  const base = parseRigManifest(
+    JSON.parse(readFileSync(new URL('../public/model/rig.json', import.meta.url))), 'langcore'
+  );
+  const png = readFileSync(new URL('../public/model/parts/cat_ear_L.png', import.meta.url));
+  const { width, height } = PNG.sync.read(png);
+  const src = URL.createObjectURL(new Blob([png], { type: 'image/png' }));
+  t.after(() => URL.revokeObjectURL(src));
+  const initial = {
+    key: generateLocalAccessoryKey(), libraryId: null, name: 'cat_ear_L', src, width, height,
+    anchor: 'head', placement: { x: 0, y: 0, size: 2.2 },
+  };
+  const loaded = augmentRigManifest(base, [initial]);
+  const before = structuredClone(loaded.parts.at(-1));
+  const moved = { ...initial, placement: { x: 0.9, y: 0, size: 1.7 } };
+  const pending = { ...initial, key: generateLocalAccessoryKey(), anchor: 'body' };
+  const snapshot = snapshotRigForExport(base, loaded, [moved, pending]);
+  assert.equal(snapshot.parts.length, base.parts.length + 1);
+  const layer = snapshot.parts.at(-1);
+  const unit = Math.hypot(base.eyeLCenter[0] - base.eyeRCenter[0], base.eyeLCenter[1] - base.eyeRCenter[1]);
+  const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6, actual + ' vs ' + expected);
+  close(layer.pivot[0] - before.pivot[0], 0.9 * unit);
+  close(layer.pivot[1], before.pivot[1]);
+  close(layer.bounds.w, 1.7 * unit);
+  close(layer.bounds.h, layer.bounds.w * height / width);
+  close(layer.bounds.x + layer.bounds.w / 2, layer.pivot[0]);
+  close(layer.bounds.y + layer.bounds.h, layer.pivot[1]);
+  assert.equal(layer.src, src);
+  assert.deepEqual(loaded.parts.at(-1), before);
+  assert.deepEqual(snapshotRigForExport(base, loaded, [pending]).parts, base.parts);
 });
 
 test('wearAccessory replaces by key and enforces the limit', () => {
