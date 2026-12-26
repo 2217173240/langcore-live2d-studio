@@ -8,6 +8,7 @@ import test from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { stepAgentDriverInto } from '../src/hooks/renderLoopCore.ts';
+import { AGENT_QUEUE_CAPACITY } from '../src/types/agentDriver.ts';
 import { createDefaultParams } from '../src/types/live2d.ts';
 import pack from '../src/characters/langcore/pack.json' with { type: 'json' };
 import { bridge, until } from './agentPlaybackBridge.mjs';
@@ -41,6 +42,25 @@ test('MCP drains the final piped command through the bridge into a render frame'
   assert.equal(stepAgentDriverInto(frame, studio, 1 / 60), true);
   assert.equal(frame.ParamEyeLOpen, 0.25);
   assert.equal(frame.ParamAngleX, 13);
+});
+
+test('mouth-only and paused playback leave blinking to the render loop', { timeout: 10000 }, async (t) => {
+  const { connect, post, status } = await bridge(t);
+  const studio = await connect('studio');
+  const frame = createDefaultParams();
+  const eyes = frame.ParamEyeLOpen;
+  assert.equal(stepAgentDriverInto(frame, null, 1 / 60), false);
+  const clip = await post('perform', {
+    durationSec: 10, keyframes: [{ t: 0, params: { ParamMouthOpenY: 0.5 } }],
+  });
+  await until(() => status().activeRequestId === clip.requestId);
+  assert.equal(stepAgentDriverInto(frame, studio, 1 / 60), false);
+  assert.equal(frame.ParamMouthOpenY, 0.5);
+  assert.equal(frame.ParamEyeLOpen, eyes);
+  studio.setPaused(true);
+  const paused = createDefaultParams();
+  assert.equal(stepAgentDriverInto(paused, studio, 1 / 60), false);
+  assert.deepEqual(paused, createDefaultParams());
 });
 
 test('the same renderer reconnects without replaying work from the lost connection', { timeout: 10000 }, async (t) => {
@@ -194,7 +214,8 @@ test('a legacy renderer can acknowledge playback but cannot replace a recording 
 test('a silent legacy connection cannot accumulate unbounded unacknowledged work', { timeout: 10000 }, async (t) => {
   const { base, url, status, post } = await bridge(t);
   const ws = await recordingClient(url, status, true);
-  for (let i = 0; i < 65; i++) await post('perform', {});
+  await post('perform', {});
+  for (let i = 0; i < AGENT_QUEUE_CAPACITY; i++) await post('perform', {});
   const full = await fetch(base + 'perform', { method: 'POST', body: '{}' });
   assert.equal(full.status, 429);
   assert.equal((await full.json()).deliveredTo, 0);
