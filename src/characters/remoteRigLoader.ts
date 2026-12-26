@@ -5,10 +5,10 @@ import { resolveLocalRigAssets } from '../packages/localCharacterPack.ts';
 import { isRecord } from './packSpecParsers.ts';
 import type { CharacterPack, ParsedRigManifest } from './types.ts';
 
-export type ParseRigOptions = NonNullable<Parameters<typeof parseRigManifest>[2]>;
-export type RemoteRigRebindConfig = NonNullable<ParseRigOptions['rebindSameRepoFloatingUrls']>;
+type ParseRigOptions = NonNullable<Parameters<typeof parseRigManifest>[2]>;
+type RemoteRigRebindConfig = NonNullable<ParseRigOptions['rebindSameRepoFloatingUrls']>;
 
-export interface RigLoadAttemptSource {
+interface RigLoadAttemptSource {
   readonly rigUrl: string;
   readonly parseOptions?: ParseRigOptions;
   readonly fetchCache?: RequestCache;
@@ -35,7 +35,7 @@ function buildRebindConfig(
  * character pack. For remote GitHub packs, primary and fallback each pair `rig.json` with
  * part textures from the same CDN origin so a fallback never mixes manifests and PNGs across CDNs.
  */
-export function buildRigLoadSources(pack: CharacterPack): RigLoadAttemptSource[] {
+function buildRigLoadSources(pack: CharacterPack): RigLoadAttemptSource[] {
   const remote = pack.remoteSource;
   if (!remote) {
     return [{ rigUrl: pack.rigUrl }];
