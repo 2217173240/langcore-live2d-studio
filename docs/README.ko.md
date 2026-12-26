@@ -99,7 +99,7 @@ https://github.com/user-attachments/assets/7b9a1ef7-35cb-4ea9-81a6-19f6e0a2acc9
 
 ## 캐릭터 갤러리
 
-이미지를 누르면 Studio에서 해당 캐릭터를 체험할 수 있습니다. [작가 및 출처](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+이미지를 누르면 Studio에서 해당 캐릭터를 체험할 수 있습니다. Dafeiyu를 표시하려면 개발 서버를 시작하거나 빌드하기 전에 `VITE_SHOW_DAFEIYU=1`을 설정하세요. [작가 및 출처](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 <p align="center">
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./previews/langcore.webp" alt="랑코어" width="18.8%" /></a>
@@ -157,17 +157,13 @@ pnpm install
 pnpm run dev
 ```
 
-상대 경로(`base: './'`)를 사용하는 정적 파일을 빌드합니다. 기본 제공 캐릭터와 얼굴 트래킹은 오프라인에서도 사용할 수 있습니다. 외부 패키지를 불러오거나 클라우드 음성 합성을 사용하려면 인터넷에 연결해야 합니다.
+다음 명령으로 상대 경로(`base: './'`)를 사용하는 정적 사이트를 `dist/`에 빌드한 뒤 HTTP 서버에서 제공하세요. 기본 제공 캐릭터와 얼굴 트래킹은 오프라인에서도 사용할 수 있습니다. 온라인 사용자 수를 표시하려면 해당 서비스가 필요합니다. 외부 패키지와 클라우드 음성 합성을 사용하려면 인터넷에 연결해야 합니다.
 
 ```bash
 pnpm run build
 ```
 
-Cloudflare Workers Static Assets에 배포하려면 다음 명령을 실행하세요.
-
-```bash
-pnpm run deploy
-```
+Cloudflare Workers Static Assets에 배포하기 전에 계정과 배포 대상을 확인하세요. 로컬에서 배포하려면 Wrangler CLI가 별도로 필요합니다.
 
 `main` 브랜치에 푸시하거나 릴리스를 게시할 때 GitHub Actions가 실행하는 배포 절차는 [배포 문서](./DEPLOYMENT.md)와 [워크플로 파일](../.github/workflows/deploy.yml)을 참고하세요. 저장소의 Secrets에 `CLOUDFLARE_API_TOKEN`(Workers Scripts Edit 권한)과 `CLOUDFLARE_ACCOUNT_ID`를 설정하세요. **Actions → Deploy Cloudflare Workers → Run workflow**에서 직접 실행할 수도 있습니다.
 
@@ -212,7 +208,7 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
   - [`studio-ui-tracking-mobile.md`](../.agents/skills/nb3-live2d-studio/references/studio-ui-tracking-mobile.md) — MD3 + Apple HIG 데스크톱/모바일 UI, 로컬 MediaPipe ARKit 52 + One-Euro 필터 및 프라이버시 모드.
   - [`packaging-qa-cloudflare.md`](../.agents/skills/nb3-live2d-studio/references/packaging-qa-cloudflare.md) — Zero-CDN 정적 번들링, Playwright WebGL 시각 QA 및 Cloudflare Workers 배포.
 
-**사용 방법**: `.agents/skills/nb3-live2d-studio/` 폴더를 내 프로젝트의 `.agents/skills/`(또는 전역 `~/.gemini/config/skills/`)로 복사한 뒤, 에이전트에게 캐릭터 설정화를 전달하며 `nb3-live2d-studio` 스킬을 따라 제작해 달라고 요청하세요.
+`.agents/skills/nb3-live2d-studio/` 폴더를 프로젝트의 `.agents/skills/`로 복사하면 제작 지침을 재사용할 수 있습니다. 일괄 분리와 rigkit을 사용하려면 Studio 저장소 전체를 내려받고 루트에서 필요한 의존성을 설치한 뒤 명령을 실행하세요.
 
 </details>
 

@@ -74,7 +74,7 @@ function zhPrompt(input: RiggingPromptInput): string {
   lines.push('## 压缩包里有什么');
   lines.push('');
   lines.push(`- \`${stem}.psd\`：分层 PSD，画布 ${canvas.width}×${canvas.height}，共 ${parts.length} 层，一层一个部件，图层名就是部件 ID，从下到上就是绘制顺序。`);
-  lines.push('- `parts.json`：每个部件的位置、旋转中心、裁剪关系、建议网格密度，以及头、颈、眼、嘴的锚点。坐标都是 PSD 像素。');
+  lines.push('- `parts.json` 记录部件位置、旋转中心、裁剪关系、网格密度和五个锚点，坐标单位为 PSD 像素。按 `hidden` 和 `opacity` 还原默认显示状态。PSD 保留了隐藏的道具和备用表情图层，方便绑定。');
   lines.push('- `parameters.json`：全部参数的 ID、范围、默认值。');
   lines.push(`- \`expressions/*.exp3.json\`：${expressions.length} 个表情，已经是 Cubism 表情格式，数值是相对默认姿态的偏移量（Blend 为 Add）。`);
   lines.push('- `reference/vowels.json`：五个元音口型对应的参数值，做口型时对照用。');
@@ -120,7 +120,7 @@ function zhPrompt(input: RiggingPromptInput): string {
   }
   lines.push(`- 大于 1（瞪大）：上睫毛上移约 4.5（${px(4.5)} px），虹膜略缩小。`);
   lines.push(`- \`ParamEyeLSmile / RSmile\`：下睫毛和眼白下缘向上拱约 4.2（${px(4.2)} px），上睫毛两端略下压，做成笑眼。`);
-  lines.push(`- \`ParamEyeBallX / Y\`：虹膜和高光一起移动，横向约 ±9.5（${px(9.5)} px），纵向约 ±6.5（${px(6.5)} px）。移到头时虹膜边缘不能露出眼白以外。`);
+  lines.push('- `ParamEyeBallX / Y` 控制视线。在工作室分别将两个参数调至两端，按这个角色的实际画面对齐虹膜和高光的位移。虹膜边缘应始终留在眼白内。');
   lines.push('- 两只眼睛分开检查：睁眼、半眨、闭眼、斜视，以及叠加转头时，都不能有跳变和眼白穿帮，左右眼也不能互相带动。');
   if (has(parts, 'eye_L_starry')) {
     lines.push('- `ParamEyeStarry`：0 时 `eye_*_starry` 完全透明，1 时完全显示。只控制不透明度。');
@@ -132,14 +132,14 @@ function zhPrompt(input: RiggingPromptInput): string {
   lines.push(`- \`ParamBrowLForm / RForm\`：中段拱起或下压约 3.8（${px(3.8)} px），两端反向一点。`);
   lines.push('');
   lines.push('### 嘴（请特别注意）');
-  lines.push('原工作室的嘴是三张图互相切换加缩放：`mouth_closed`（闭口线）、`mouth_lip_open` 加 `mouth_cavity`（张口）、`mouth_pout`（嘟嘴）。这种做法在 VTube Studio 里口型会显得生硬，请按下面的方式重做：');
+  lines.push('按图层清单中已有的嘴部素材制作连续口型。');
   lines.push('- 用 `ParamMouthOpenY`（0 到 1）和 `ParamMouthForm`（-1 到 1）做一个二维关键形网格，至少 3×3：开合取 0 / 0.5 / 1，嘴角取 -1（下撇）/ 0 / 1（上扬）。九个格子都要摆好形状，中间值才能平滑过渡。');
-  lines.push(`- 开合为 0 时显示 \`mouth_closed\`，嘴角随 Form 上下约 5（${px(5)} px），嘴宽随 Form 变化约 ±22%。`);
-  lines.push('- 开合从约 0.04 到 0.18 之间，`mouth_closed` 淡出、`mouth_lip_open` 和 `mouth_cavity` 淡入。张口的高度随开合连续变化，不要只有“开”“闭”两档。');
-  lines.push('- `mouth_teeth`、`mouth_tongue` 用 `mouth_cavity` 做剪贴蒙版。牙齿贴在上沿基本不动，舌头随张口下移。');
+  lines.push(`- 开合为 0 时显示闭口线，嘴角随 Form 上下约 5（${px(5)} px），嘴宽随 Form 变化约 ±22%。`);
+  lines.push('- 开合从约 0.04 到 0.18 之间，闭口线淡出，张嘴唇线和口腔淡入。张口的高度随开合连续变化。');
+  lines.push('- 按图层清单设置口腔内部的剪贴蒙版。如有独立的牙齿、舌头图层，牙齿贴在上沿基本不动，舌头随张口下移。');
   lines.push('- VTube Studio 的摄像头和麦克风口型只驱动 `ParamMouthOpenY` 和 `ParamMouthForm` 这两个。所以**只靠这两个参数就要能看出 A、I、U、E、O 的区别**，对照 `reference/vowels.json` 检查。');
   if (has(parts, 'mouth_pout')) {
-    lines.push('- `ParamMouthFunnel`（圆唇 O）和 `ParamMouthPucker`（嘟嘴 U）是自定义参数：值大时淡入 `mouth_pout` 并收窄嘴宽。它们只有 iPhone 面捕（VBridger 一类）才有输入，普通摄像头下只给表情用。');
+    lines.push('- `ParamMouthFunnel`（圆唇 O）和 `ParamMouthPucker`（嘟嘴 U）是自定义参数，值大时淡入嘟嘴图层并收窄嘴宽。它们只有 iPhone 面捕（VBridger 一类）才有输入，普通摄像头下只给表情用。');
   }
   lines.push('- `ParamMouthX`：嘴整体横移并让一侧嘴角抬高，做歪嘴。');
   lines.push('- `ParamMouthPress / Shrug / UpperUp / LowerDown`、`ParamNoseSneer` 是可选精细表情参数（抿唇压紧、耸唇撇嘴、上/下唇掀开、皱鼻），在 VTube Studio 里需配合 VBridger 或手动绑定；未绑定时保持默认 0 即可。');
@@ -198,7 +198,7 @@ function enPrompt(input: RiggingPromptInput): string {
   lines.push('## What is in the archive');
   lines.push('');
   lines.push(`- \`${stem}.psd\`: layered PSD, ${canvas.width}x${canvas.height}, ${parts.length} layers, one per part. Layer names are the part ids and bottom-to-top is the draw order.`);
-  lines.push('- `parts.json`: position, pivot, clipping relation and suggested mesh density of every part, plus head / neck / eye / mouth anchors. All coordinates are PSD pixels.');
+  lines.push('- `parts.json` lists positions, pivots, clipping, mesh density and five anchors in PSD pixels. Restore default visibility and opacity from `hidden` and `opacity`. The PSD keeps hidden props and alternate poses available for rigging.');
   lines.push('- `parameters.json`: id, range and default of every parameter.');
   lines.push(`- \`expressions/*.exp3.json\`: ${expressions.length} expressions, already in Cubism format, stored as offsets from the neutral pose (Blend "Add").`);
   lines.push('- `reference/vowels.json`: parameter values for the five vowel mouth shapes, for checking lip sync.');
@@ -244,7 +244,7 @@ function enPrompt(input: RiggingPromptInput): string {
   }
   lines.push(`- Above 1 (wide): upper lashes rise about 4.5 (${px(4.5)} px) and the iris shrinks slightly.`);
   lines.push(`- \`ParamEyeLSmile / RSmile\`: lower lashes and the bottom edge of the sclera arch up about 4.2 (${px(4.2)} px), upper-lash ends dip slightly.`);
-  lines.push(`- \`ParamEyeBallX / Y\`: iris and highlights move together, about +-9.5 (${px(9.5)} px) sideways and +-6.5 (${px(6.5)} px) vertically. At the limits the iris edge must not show outside the sclera.`);
+  lines.push('- Sweep `ParamEyeBallX / Y` to both limits in the studio. Match the travel of the iris and highlights for this character. Keep the iris within the sclera at every angle.');
   lines.push('- Check each eye on its own: open, half blink, closed, glancing, and all of those combined with a head turn. No jumps, no sclera showing through, and one eye must not drag the other.');
   if (has(parts, 'eye_L_starry')) {
     lines.push('- `ParamEyeStarry`: `eye_*_starry` is fully transparent at 0 and fully shown at 1. Opacity only.');
@@ -256,14 +256,14 @@ function enPrompt(input: RiggingPromptInput): string {
   lines.push(`- \`ParamBrowLForm / RForm\`: the middle arches or dips about 3.8 (${px(3.8)} px), the ends go slightly the other way.`);
   lines.push('');
   lines.push('### Mouth (please read carefully)');
-  lines.push('The studio swaps and scales three drawings: `mouth_closed` (closed line), `mouth_lip_open` with `mouth_cavity` (open), and `mouth_pout`. That reads as stiff lip sync in VTube Studio, so rebuild it like this:');
+  lines.push('Use the mouth artwork in the layer table to build a continuous transition between mouth shapes.');
   lines.push('- Make a 2D keyform grid on `ParamMouthOpenY` (0 to 1) and `ParamMouthForm` (-1 to 1), at least 3x3: open at 0 / 0.5 / 1, corners at -1 (frown) / 0 / 1 (smile). Shape all nine cells so the in-between values blend smoothly.');
-  lines.push(`- At open 0 show \`mouth_closed\`; the corners move about 5 (${px(5)} px) with Form and the mouth width changes about +-22%.`);
-  lines.push('- Between about 0.04 and 0.18 open, fade `mouth_closed` out and `mouth_lip_open` plus `mouth_cavity` in. The open height must change continuously, not just "open" and "closed".');
-  lines.push('- Clip `mouth_teeth` and `mouth_tongue` with `mouth_cavity`. Teeth stay near the top edge; the tongue moves down as the mouth opens.');
+  lines.push(`- At open 0 show the closed mouth. Move the corners about 5 (${px(5)} px) with Form and vary the width by about ±22%.`);
+  lines.push('- Between about 0.04 and 0.18 open, fade out the closed mouth and fade in the open lips and cavity. Vary the opening height continuously.');
+  lines.push('- Follow the clipping column in the layer table for the inside of the mouth. If separate layers exist, keep the teeth near the top edge and lower the tongue as the mouth opens.');
   lines.push('- VTube Studio webcam and microphone lip sync only drive `ParamMouthOpenY` and `ParamMouthForm`. **A, I, U, E and O must be distinguishable with those two alone**; check against `reference/vowels.json`.');
   if (has(parts, 'mouth_pout')) {
-    lines.push('- `ParamMouthFunnel` (round O) and `ParamMouthPucker` (pursed U) are custom: at high values fade in `mouth_pout` and narrow the mouth. Only iPhone tracking (VBridger style) feeds them; with a webcam they are for expressions only.');
+    lines.push('- `ParamMouthFunnel` (round O) and `ParamMouthPucker` (pursed U) are custom. At high values fade in the pout layer and narrow the mouth. Only iPhone tracking (VBridger style) feeds them. With a webcam they are for expressions only.');
   }
   lines.push('- `ParamMouthX`: shift the mouth sideways and lift one corner for a lopsided smile.');
   lines.push('- `ParamMouthPress / Shrug / UpperUp / LowerDown` and `ParamNoseSneer` are optional fine-expression custom parameters (lip press/roll, lip shrug, upper/lower lip reveal, nose sneer). Bind them via VBridger or manually in VTube Studio, or leave them at their default 0.');

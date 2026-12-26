@@ -1,11 +1,11 @@
 # Self-Contained Packaging, Visual QA, Demo Video & Cloudflare Deployment
 
 ## 1. Zero-CDN Self-Contained Build Configuration
-Ensure the built `dist/` folder works on any static host or subpath with zero external network calls:
+Serve `dist/` over HTTP and test built-in characters with external requests blocked. Test online packages separately.
 1. **`config/vite.config.ts`**: Set `base: './'` so all JS, CSS, PNG, JSON, and WASM paths resolve relatively.
 2. **Fonts**: Use system UI / CJK font stack in `src/index.css` (`-apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", ...`) — remove any Google Fonts `<link>` tags.
-3. **MediaPipe**: Keep `public/mediapipe/` (`face_landmarker.task` + WASM files) bundled inside `public/` so Vite copies them verbatim into `dist/mediapipe/`.
-4. **Rig Manifest**: Every `src` in `public/model/rig.json` must be relative (`./model/parts/<id>.png`).
+3. **MediaPipe**. Verify the [local model and runtime](./studio-ui-tracking-mobile.md) in the built output.
+4. **Rig manifest**. Resolve each built-in rig's `parts[].src` from the Studio base URL. Check the files named by the deployed rig, including optimized WebP textures.
 5. **Startup packs for self-hosted builds**: build with `VITE_LOCAL_AVATARS=1` and put each pack folder (the same `pack.json` + `rig.json` + textures layout as a local ZIP) under `public/avatars/` before building, or `avatars/` next to `index.html` in `dist/`. List the folders in `avatars/index.json` as `{ "packs": ["my-pack"] }`; a static host cannot list directories. Entries must be relative folders inside `avatars/` (no `..`, absolute paths or URLs), the index must be served as JSON, and each pack goes through the local pack validation. Broken packs show one toast and never block startup. Without the flag the build never requests `avatars/` (`src/packages/localAvatarsFolder.ts`).
 
 ## 2. Playwright Visual QA Protocol
@@ -21,12 +21,8 @@ const browser = await chromium.launch({
 
 ### Headless QA Setup Notes (Current Studio)
 1. **Target character URL**: Open `/?char=<id>` for built-in packs (or `/?pkg=<owner>/<repo>` for decentralized GitHub packages).
-2. **Suppress first-visit modals**: Pre-populate `localStorage` via `context.addInitScript` before `page.goto()` so onboarding dialogs (`music-prompt-title`, `studio-tour-title`) do not intercept Playwright clicks:
-   ```js
-   localStorage.setItem('live2d-studio-tour-done', '1');
-   localStorage.setItem('live2d-studio-bgm-consent', 'off');
-   ```
-3. **Optional runtime API routes on static `dist/`**: When serving `dist/` from a bare static HTTP server (without Cloudflare Worker / Vite dev bridge), stub `/api/presence` (`200 {"online":1}`) and `/api/iphone/status` + `/api/iphone/stream` (or exclude those optional endpoints from the static asset failure check) so business-asset errors (`status >= 400`) remain strictly `0`.
+2. **First visit**. Open the home page in a fresh context. Check that the tour invitation leaves controls usable and music starts off.
+3. **Optional services**. On a bare static host, record unavailable presence and iPhone bridge requests separately. Use the real services when testing those features.
 
 ### Mandatory Verification Matrix
 1. **Desktop `1440×900` (`deviceScaleFactor: 1`)**:
@@ -37,62 +33,22 @@ const browser = await chromium.launch({
    - Home view (character full body + floating mode pill + 6-tab dock)
    - `Emotes` sheet open (verify ahoge & cat ears stay clear of the top bar; face sits centered above the sheet)
    - Dark mode + `Camera` sheet idle (verify zero empty PiP card overlapping the character)
-   - Active mock tracking in Privacy Mode (verify compact top-right landmarks PiP + `30 FPS` + `YAW/PITCH/ROLL` telemetry)
+   - With permission to use the camera, verify the active privacy preview and live tracking telemetry. Otherwise record that camera tracking was not tested.
 3. **Hard Pass Criteria**:
-   - `pageerror === 0`, `console.error === 0`, failed network requests (`status >= 400`) === `0`.
-   - Inspect every captured screenshot via `read_file` before declaring success.
+   - Investigate page and console errors. Require every necessary asset to load and decode, including on hosts that serve HTML for missing paths.
+   - Inspect every captured screenshot before declaring success.
 
 ## 3. Optional Showcase Video Recording (`window.__studioDemo`)
-Expose an inert demo bridge in `App.tsx` (`window.__studioDemo.setMockTracking / setRenderView / setCursorTarget`) that stays completely inactive unless called by a recording script:
+Studio exposes `window.__studioDemo` in `App.tsx`. A recording script can use `setRenderView` and `setCursorTarget` to frame the shot.
 - Use smooth, natural angle bounds (`|AngleX| <= 20°`, `|AngleY| <= 14°`) to avoid uncanny poses.
-- Demonstrate cursor follow, expressions + AIUEO lip-sync, physics hair/skirt sway, wireframe mesh, dark mode, and privacy-mode mock landmarks tracking with clean minimal subtitle callouts.
+- Demonstrate cursor follow, expressions, AIUEO lip-sync, hair and skirt motion, wireframe and dark mode. Label simulated landmarks in any demo that uses `setMockTracking`.
 - Capture via Playwright `recordVideo` (or frame sequence) and transcode to H.264 MP4 (`yuv420p`, `faststart`) using `ffmpeg`.
 
 ## 4. Static Archive & Cloudflare Workers Static Assets Deployment
 
-### A. Build & Clean Static Archive
-```bash
-pnpm run build
-find dist -name '.DS_Store' -delete
-rm -f <project-name>-static.zip
-(cd dist && zip -qr ../<project-name>-static.zip .)
-```
-
-### B. `config/wrangler.jsonc` Template (Workers Static Assets — Not Legacy Pages)
-Always use **Cloudflare Workers Static Assets** with current `compatibility_date` and observability enabled:
-```jsonc
-{
-  "$schema": "../node_modules/wrangler/config-schema.json",
-  "name": "<worker-name>",
-  "compatibility_date": "2026-12-09",
-  "assets": {
-    "directory": "../dist",
-    "not_found_handling": "single-page-application"
-  },
-  "observability": {
-    "enabled": true,
-    "traces": {
-      "enabled": true
-    }
-  }
-}
-```
-
-### C. Dry-Run, Deploy & Live Smoke Test
-1. Verify auth (`pnpm dlx wrangler whoami`; if unauthenticated, ask user to run `pnpm dlx wrangler login`).
-2. Dry-run and deploy:
-   ```bash
-   pnpm dlx wrangler deploy --config config/wrangler.jsonc --dry-run
-   pnpm run deploy
-   ```
-3. Smoke-test live endpoints (in `zsh`, **never** name a loop variable `path` because it shadows `$PATH`!):
-   ```bash
-   for p in "" "model/rig.json" "model/parts/face_base.png" "mediapipe/face_landmarker.task"; do
-     code=$(curl -s -o /dev/null -w "%{http_code}" "https://<worker-url>/${p}")
-     echo "/${p} -> HTTP ${code}"
-   done
-   ```
-4. Confirm every critical asset returns `HTTP 200` and the live HTML references the latest Vite asset hash.
+1. Run `pnpm run build`. For a static handoff, archive the contents of `dist/` with `index.html` at the archive root. Exclude local metadata such as `.DS_Store`.
+2. For an authorized Cloudflare deployment, check the target in [the Studio configuration](https://github.com/Misakago/langcore-live2d-studio/blob/main/config/wrangler.jsonc). Keep its Worker entry, asset and Durable Object bindings, migrations and API routing together. Follow the [deployment guide](https://github.com/Misakago/langcore-live2d-studio/blob/main/docs/DEPLOYMENT.md). Local deployment requires a separately installed Wrangler CLI.
+3. Check the current entry chunk, parse `model/rig.json`, decode its textures and verify the local tracking files. A single-page app can return HTML with HTTP 200 for a missing asset. On the Worker site, also check that `GET /api/presence` returns JSON with a numeric `count`.
 
 ## 5. Zero-Deploy Decentralized GitHub Package (`?pkg=owner/repo`)
 For sharing a new character without forking the Studio or deploying a Cloudflare Worker, publish a **public** GitHub repository based on `Misakago/langcore-live2d-package-template`:

@@ -99,7 +99,7 @@ https://github.com/user-attachments/assets/7b9a1ef7-35cb-4ea9-81a6-19f6e0a2acc9
 
 ## キャラクター一覧
 
-画像をクリックすると Studio でキャラクターを試せます。 [作者と出典](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+画像をクリックすると Studio でキャラクターを試せます。Dafeiyu を表示するには、開発サーバーの起動前またはビルド前に `VITE_SHOW_DAFEIYU=1` を設定してください。 [作者と出典](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 <p align="center">
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./previews/langcore.webp" alt="語核ちゃん" width="18.8%" /></a>
@@ -157,17 +157,13 @@ pnpm install
 pnpm run dev
 ```
 
-相対パス（`base: './'`）で静的ファイルをビルドします。同梱のキャラクターと顔のトラッキングはオフラインでも利用できます。外部パッケージの読み込みとクラウド読み上げにはインターネット接続が必要です。
+次のコマンドで相対パス（`base: './'`）を使う静的サイトを `dist/` に生成し、HTTP サーバーで配信します。同梱のキャラクターと顔のトラッキングはオフラインでも利用できます。オンライン人数の表示には対応するサービスが、外部パッケージの読み込みとクラウド読み上げにはインターネット接続が必要です。
 
 ```bash
 pnpm run build
 ```
 
-Cloudflare Workers Static Assets にデプロイする場合は、次のコマンドを実行します。
-
-```bash
-pnpm run deploy
-```
+Cloudflare Workers Static Assets にデプロイする前に、アカウントとデプロイ先を確認してください。ローカルからデプロイする場合は、別途 Wrangler CLI が必要です。
 
 GitHub Actions では `main` への push や Release の公開時に自動デプロイできます。条件は[デプロイ手順](./DEPLOYMENT.md)と [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) をご確認ください。リポジトリの Secrets に `CLOUDFLARE_API_TOKEN`（Workers Scripts Edit 権限）と `CLOUDFLARE_ACCOUNT_ID` を設定します。**Actions → Deploy Cloudflare Workers → Run workflow** から手動でも実行できます。
 
@@ -213,7 +209,7 @@ Antigravity、Claude Code、Cursor など、スキルを読み込める AI エ�
   - [`studio-ui-tracking-mobile.md`](../.agents/skills/nb3-live2d-studio/references/studio-ui-tracking-mobile.md) — MD3 + Apple HIG UI・ローカル ARKit 52 顔認識・プライバシーモード・モバイル最適化。
   - [`packaging-qa-cloudflare.md`](../.agents/skills/nb3-live2d-studio/references/packaging-qa-cloudflare.md) — 完全オフラインビルド・Playwright WebGL 視覚 QA・Cloudflare Workers デプロイ。
 
-**使い方**：`.agents/skills/nb3-live2d-studio/` を自分のプロジェクトの `.agents/skills/`（または `~/.gemini/config/skills/`）にコピーし、キャラクター設定画を渡して `nb3-live2d-studio` に沿って制作するよう指示してください。
+`.agents/skills/nb3-live2d-studio/` を自分のプロジェクトの `.agents/skills/` にコピーすると制作手順を再利用できます。一括分割と rigkit を使うには、Studio リポジトリ全体を取得し、ルートで必要な依存関係をインストールしてコマンドを実行してください。
 
 </details>
 

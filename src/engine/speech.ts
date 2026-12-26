@@ -27,7 +27,9 @@ import {
 export { hasAudibleEnergy };
 
 import {
-  normalizePrefixedCloudVoice,
+  CLOUD_PROVIDERS,
+  cloudFieldsForEndpoint,
+  cloudProviderDefaults,
   resolveCloudSpeechPayload,
   syncCloudVoiceForModelChange,
 } from './cloudTtsProviders.ts';
@@ -102,10 +104,9 @@ const DEFAULT_SETTINGS: SpeechSettings = {
   pitch: 1,
   lipSpeed: 0.75,
   voiceURI: '',
-  cloudBaseUrl: 'https://api.openai.com/v1',
+  cloudBaseUrl: CLOUD_PROVIDERS[0].baseUrl,
   cloudApiKey: '',
-  cloudModel: 'tts-1',
-  cloudVoice: 'alloy',
+  ...cloudProviderDefaults(CLOUD_PROVIDERS[0]),
 };
 
 /** AIUEO mouth shapes matching `VOWEL_PRESETS` */
@@ -201,12 +202,7 @@ function loadSettings(): SpeechSettings {
       cloudModel: typeof parsed.cloudModel === 'string' ? parsed.cloudModel : base.cloudModel,
       cloudVoice: typeof parsed.cloudVoice === 'string' ? parsed.cloudVoice : base.cloudVoice,
     };
-    merged.cloudVoice = normalizePrefixedCloudVoice(
-      merged.cloudBaseUrl,
-      merged.cloudModel,
-      merged.cloudVoice
-    );
-    return merged;
+    return { ...merged, ...cloudFieldsForEndpoint(merged.cloudBaseUrl, merged.cloudModel, merged.cloudVoice) };
   } catch {
     return base;
   }
@@ -343,11 +339,7 @@ export class SpeechEngine {
           cloudVoice: next.cloudVoice,
         });
       } else if (patch.cloudBaseUrl !== undefined) {
-        next.cloudVoice = normalizePrefixedCloudVoice(
-          next.cloudBaseUrl,
-          next.cloudModel,
-          next.cloudVoice
-        );
+        Object.assign(next, cloudFieldsForEndpoint(next.cloudBaseUrl, next.cloudModel, next.cloudVoice));
       }
     }
     this.settings = next;
@@ -358,7 +350,7 @@ export class SpeechEngine {
     } catch {
       // localStorage is unavailable in private mode; ignore
     }
-    if (this.status === 'error' || ((patch.engine || endpointChanged) && this.status !== 'idle')) {
+    if (this.status === 'error' || ((next.engine !== previous.engine || endpointChanged) && this.status !== 'idle')) {
       this.stop();
       return;
     }

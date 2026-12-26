@@ -18,6 +18,7 @@ import {
   resolvePackCopy,
 } from './characters/registry';
 import { listExpressionPresets, resolveExpressionPreset } from './characters/expressions';
+import { configureRigPhysics } from './characters/rigPhysics';
 import { composePartStates, resolveEffectivePartVisibility } from './characters/partVisibility';
 import { Live2DPhysicsEngine, Live2DWebGLRenderer, parseRigManifest } from 'banana-live2d-player';
 import { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
@@ -121,19 +122,7 @@ const IDLE_TELEMETRY: TrackingTelemetry = {
 };
 
 function getInitialCharacterId(): string {
-  const param = new URLSearchParams(window.location.search).get('character');
-  const matched = findCharacterPack(param ?? undefined);
-  return matched?.id ?? DEFAULT_CHARACTER_ID;
-}
-
-function charactersEqual(a: PetCharacterOption[], b: PetCharacterOption[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i].id !== b[i].id || a[i].name !== b[i].name || a[i].rigUrl !== b[i].rigUrl) {
-      return false;
-    }
-  }
-  return true;
+  return new URLSearchParams(window.location.search).get('character') || DEFAULT_CHARACTER_ID;
 }
 
 function pointInElement(el: HTMLElement | null, x: number, y: number, pad = 6): boolean {
@@ -151,7 +140,8 @@ export function PetApp() {
   const localeRef = useRef(locale);
   localeRef.current = locale;
 
-  const defaultCharacters = useMemo<PetCharacterOption[]>(
+  // The independent window can only load packs installed in its own registry.
+  const characters = useMemo<PetCharacterOption[]>(
     () =>
       CHARACTER_PACKS.map((c) => ({
         id: c.id,
@@ -161,8 +151,8 @@ export function PetApp() {
     [locale]
   );
 
-  const [characters, setCharacters] = useState<PetCharacterOption[]>(defaultCharacters);
   const [characterId, setCharacterId] = useState<string>(getInitialCharacterId);
+  const activePack = findCharacterPack(characterId);
   const [trackingMode, setTrackingMode] = useState<TrackingMode>('cursor');
   const [visible, setVisible] = useState(true);
   const [clickThroughLocked, setClickThroughLocked] = useState(false);
@@ -327,7 +317,7 @@ export function PetApp() {
         menuLabels: t.petMenu,
       });
 
-      if (!mainStateHydrated) return;
+      if (!mainStateHydrated || !findCharacterPack(nextChar)) return;
 
       socketRef.current?.send({
         type: 'pet:status',
@@ -515,22 +505,31 @@ export function PetApp() {
   );
 
   const handleSelectCharacterLocal = useCallback((nextId: string) => {
+    const nextPack = findCharacterPack(nextId);
+    if (!nextPack) {
+      showPetToast(tRef.current.toastPetBuiltInOnly);
+      return;
+    }
     if (nextId !== characterIdRef.current) {
       const prevPack =
         findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
-      const nextPack = findCharacterPack(nextId) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
       manualParamsRef.current = switchPetCharacterPose(
         manualParamsRef.current, targetParamsRef.current, prevPack, nextPack
       );
       targetParamsRef.current = null;
+      remoteFrameRef.current = null;
       characterIdRef.current = nextId;
       activeExpressionIdRef.current = 'default';
       exprPartOverridesRef.current = {};
       partStatesRef.current = {};
     }
     setCharacterId(nextId);
-    socketRef.current?.send({ type: 'pet:character-changed', characterId: nextId });
-  }, []);
+    socketRef.current?.send({
+      type: 'pet:character-changed',
+      characterId: nextId,
+      manualParams: { ...manualParamsRef.current },
+    });
+  }, [showPetToast]);
 
   // Clean up media streams and toast timer only when PetApp unmounts (never on renderer retry).
   useEffect(() => {
@@ -564,7 +563,7 @@ export function PetApp() {
           },
         });
         setRendererError(null);
-        if (!activeRigUrl && errorTelemetrySentRef.current) {
+        if (!activePack && errorTelemetrySentRef.current) {
           errorTelemetrySentRef.current = false;
           if (!trackerRef.current.isRunning()) {
             socketRef.current?.send({ type: 'pet:telemetry', telemetry: IDLE_TELEMETRY });
@@ -587,25 +586,21 @@ export function PetApp() {
     };
   }, [rendererRetryTick]);
 
-  const activeRigUrl = useMemo(() => {
-    const activeChar =
-      characters.find((c) => c.id === characterId) ??
-      defaultCharacters.find((c) => c.id === characterId) ??
-      defaultCharacters[0];
-    return activeChar?.rigUrl ?? '';
-  }, [characterId, characters, defaultCharacters]);
-
-  // Load / hot-swap character rig (strictly keyed on primitive activeRigUrl)
   useEffect(() => {
-    if (!activeRigUrl || !rendererRef.current) return;
+    if (!activePack) {
+      setRigError(tRef.current.toastPetBuiltInOnly);
+      setLoading(false);
+      return;
+    }
+    if (!rendererRef.current) return;
+    const pack = activePack;
     let cancelled = false;
 
     async function loadRig() {
       setLoading(true);
       setRigError(null);
       try {
-        const pack = findCharacterPack(characterId) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
-        const res = await fetch(activeRigUrl);
+        const res = await fetch(pack.rigUrl);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const rawJson: unknown = await res.json();
         const data = parseRigManifest(rawJson, pack.id);
@@ -618,9 +613,7 @@ export function PetApp() {
         }
         rigDefaultsRef.current = defaults;
         rigOpacitiesRef.current = opacities;
-        physicsRef.current.setChains(data.physics, data.physicsFps);
-        physicsRef.current.setHeadRange(data.headRange);
-        physicsRef.current.setHairTuning(pack.render.hairPhysics);
+        configureRigPhysics(physicsRef.current, data, pack.render);
         physicsRef.current.reset();
         if (rendererRef.current) {
           await rendererRef.current.loadRig(data, pack.render);
@@ -656,7 +649,7 @@ export function PetApp() {
     return () => {
       cancelled = true;
     };
-  }, [activeRigUrl, characterId, contextRestoreTick, rendererRetryTick, rigRetryTick, showPetToast, syncEffectivePetParts]);
+  }, [activePack, contextRestoreTick, rendererRetryTick, rigRetryTick, showPetToast, syncEffectivePetParts]);
 
   // Apply synced state from Studio WebUI
   const applySyncState = useCallback(
@@ -665,8 +658,9 @@ export function PetApp() {
         localeRef.current = state.locale;
         setLocale(state.locale);
       }
-      if (Array.isArray(state.characters) && state.characters.length > 0) {
-        setCharacters((prev) => (charactersEqual(prev, state.characters) ? prev : state.characters));
+      if (state.characterId && !findCharacterPack(state.characterId)) {
+        showPetToast(tRef.current.toastPetBuiltInOnly);
+        return;
       }
       const charChanged = Boolean(state.characterId && state.characterId !== characterIdRef.current);
       if (state.characterId) {
@@ -674,6 +668,8 @@ export function PetApp() {
       }
       let shouldSyncParts = false;
       if (charChanged) {
+        remoteFrameRef.current = null;
+        characterIdRef.current = state.characterId;
         exprPartOverridesRef.current = {};
         if (!state.partStates) {
           partStatesRef.current = {};
@@ -748,7 +744,7 @@ export function PetApp() {
         }
       }
     },
-    [setLocale, startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam, syncEffectivePetParts]
+    [setLocale, showPetToast, startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam, syncEffectivePetParts]
   );
 
   const calibratePet = useCallback((calibrationId?: string) => {
@@ -776,6 +772,7 @@ export function PetApp() {
         if (msg.type === 'state:sync') {
           applySyncState(msg.state);
         } else if (msg.type === 'frame:params') {
+          if (msg.frame.characterId !== undefined && msg.frame.characterId !== characterIdRef.current) return;
           remoteFrameRef.current = msg.frame;
           if (msg.frame.source === 'manual' && !msg.frame.mouthOnly) {
             manualParamsRef.current = applyPetManualPatch(
@@ -1583,7 +1580,7 @@ export function PetApp() {
             border: '1px solid rgba(255, 255, 255, 0.16)',
           }}
         >
-          <p role="alert">{rendererError ? t.webglRecovery : t.loadFailed}</p>
+          <p role="alert">{rendererError ? t.webglRecovery : activePack ? t.loadFailed : t.toastPetBuiltInOnly}</p>
           <details className="my-1 max-h-20 overflow-auto [overflow-wrap:anywhere]">
             <summary className="cursor-pointer">{t.errorDetails}</summary>
             {activeError}
@@ -1595,13 +1592,15 @@ export function PetApp() {
               if (rendererError) {
                 setRendererError(null);
                 setRendererRetryTick((n) => n + 1);
+              } else if (!activePack) {
+                handleSelectCharacterLocal(DEFAULT_CHARACTER_ID);
               } else {
                 setRigError(null);
                 setRigRetryTick((n) => n + 1);
               }
             }}
           >
-            {t.retry}
+            {rendererError || activePack ? t.retry : characters[0].name}
           </button>
         </div>
       )}
@@ -1609,7 +1608,7 @@ export function PetApp() {
       {/* Minimal non-interactive status badge (Ctrl-unlock readiness or 1.5s toast) */}
       {badgeText && (
         <div
-          className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-12px)] truncate px-3 py-1 rounded-full text-[11px] font-medium whitespace-nowrap pointer-events-none shadow-md"
+          className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100vw-12px)] text-center px-3 py-1 rounded-xl text-[11px] font-medium pointer-events-none shadow-md"
           style={{
             background: 'rgba(15, 23, 42, 0.78)',
             color: '#f8fafc',

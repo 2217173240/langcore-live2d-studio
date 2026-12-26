@@ -58,6 +58,8 @@ export interface ExportedPart {
   clipBy: string | null;
   /** True for parts the studio hides by default (props). The converter gives each a show / hide parameter. */
   hidden: boolean;
+  /** Rig opacity, before tracking or expression changes. */
+  opacity: number;
   suggestedMesh: { cols: number; rows: number };
 }
 
@@ -289,6 +291,7 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
       bitmap.close();
       bitmaps[i] = null;
 
+      const hidden = part.visible === false;
       const layer: PsdLayer = {
         name: part.id,
         left: Math.round(part.bounds.x * scale),
@@ -297,10 +300,10 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
         height,
         rgba,
         visible: true,
-        opacity: 1,
+        // Keep hidden pose artwork available for rigging, even when authored at zero opacity.
+        opacity: hidden && part.opacity === 0 ? 1 : part.opacity,
       };
       layers.push(layer);
-      const hidden = part.visible === false;
       if (!hidden && !ALTERNATE_STATE_PART.test(part.id)) compositeOver(composite, docWidth, docHeight, layer);
 
       exportedParts.push({
@@ -313,6 +316,7 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
         pivot: [round(part.pivot[0] * scale, 1), round(part.pivot[1] * scale, 1)],
         clipBy: part.clipBy ?? null,
         hidden,
+        opacity: part.opacity,
         suggestedMesh: { cols: part.meshCols, rows: part.meshRows },
       });
       onProgress?.((i + 1) / parts.length);

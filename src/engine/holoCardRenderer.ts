@@ -8,6 +8,7 @@
  */
 
 import { computeArtAspectScale, computeHoloViewVector } from './holoCardMath';
+import { FLAT_CARD_COMPOSITE } from './holoCardCompositing';
 
 const VERT_SRC = `#version 300 es
 precision highp float;
@@ -47,6 +48,8 @@ uniform float u_extrusion;
 uniform float u_transparentBg;
 
 out vec4 outColor;
+
+${FLAT_CARD_COMPOSITE}
 
 vec4 encodeHDR(vec3 c) {
   float m = clamp(ceil(max(max(c.r, c.g), c.b) / 64.0 * 255.0) / 255.0, 1.0 / 255.0, 1.0);
@@ -216,13 +219,10 @@ void main() {
     return;
   }
 
-  vec4 background = texture(u_bg, clamp(bSample, 0.0, 1.0));
-  background.a *= cardMask * step(0.0, bSample.x) * step(bSample.x, 1.0) * step(0.0, bSample.y) * step(bSample.y, 1.0);
-
-  float bgFillAlpha = u_transparentBg > 0.5 ? cardMask * 0.14 : cardMask;
-  float baseAlpha = bgFillAlpha + (1.0 - bgFillAlpha) * ch.a;
-  vec3 bgColor = u_transparentBg > 0.5 ? vec3(0.68, 0.85, 0.98) * bgFillAlpha : background.rgb * cardMask;
-  vec3 base = mix(bgColor, ch.rgb, ch.a);
+  vec3 background = texture(u_bg, clamp(bSample, 0.0, 1.0)).rgb;
+  vec4 plate = compositeFlatCard(background, ch, cardMask, u_transparentBg);
+  float baseAlpha = plate.a;
+  vec3 base = plate.rgb;
 
   // Floating UI/frame plate has its own rounded clip boundary moving with u
   vec4 uiSample = texture(u_uiTex, clamp(u, 0.0, 1.0));

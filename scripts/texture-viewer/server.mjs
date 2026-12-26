@@ -12,6 +12,7 @@ import {
   hasPngSignature,
   planMouthDraw,
   planPartsDraw,
+  texturePath,
 } from './model.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -227,13 +228,14 @@ function readPngStats(filePath) {
 export function atomicWriteWithBackup(targetPath, backupDir, partId, buf) {
   fs.mkdirSync(backupDir, { recursive: true });
   const safePartId = path.basename(String(partId || 'part')).replace(/[^a-zA-Z0-9._-]/g, '_');
-  const backupPath = path.join(backupDir, `${safePartId}.${Date.now()}.png`);
+  const suffix = crypto.randomBytes(8).toString('hex');
+  const backupPath = path.join(backupDir, `${safePartId}.${Date.now()}-${suffix}.png`);
   if (!isInsideDir(backupDir, backupPath)) {
     throw new Error(`Invalid backup path for part: ${partId}`);
   }
-  fs.copyFileSync(targetPath, backupPath);
+  fs.copyFileSync(targetPath, backupPath, fs.constants.COPYFILE_EXCL);
 
-  const tmpPath = `${targetPath}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+  const tmpPath = `${targetPath}.tmp-${process.pid}-${suffix}`;
   try {
     fs.writeFileSync(tmpPath, buf);
     let renamed = false;
@@ -277,52 +279,53 @@ export function createTextureViewerServer({
   studioUrl = DEFAULT_STUDIO_URL,
   maxPngBytes = MAX_PNG_BYTES,
 } = {}) {
-  function listCharacterPacks() {
-    if (!fs.existsSync(charsSrcDir)) return [];
-    const dirs = fs
-      .readdirSync(charsSrcDir, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
-      .map((d) => d.name);
-
+  function listCharacterPacks(requestedId) {
     const packs = [];
-    for (const dir of dirs) {
-      const pJson = path.join(charsSrcDir, dir, 'pack.json');
+    const errors = [];
+    if (!fs.existsSync(charsSrcDir)) return { packs, errors };
+    for (const dir of fs.readdirSync(charsSrcDir, { withFileTypes: true })) {
+      if (!dir.isDirectory()) continue;
+      const pJson = path.join(charsSrcDir, dir.name, 'pack.json');
       if (!fs.existsSync(pJson)) continue;
-      const raw = JSON.parse(fs.readFileSync(pJson, 'utf-8'));
-      const assetBaseRel = String(raw.assetBase || `./characters/${raw.id}`)
-        .replace(/^\.\//, '')
-        .replace(/\/+$/, '');
-      const rigFile = typeof raw.rig === 'string' && raw.rig ? raw.rig : 'rig.json';
-      const rigPath = path.resolve(publicDir, assetBaseRel, rigFile);
-      if (!isInsideDir(publicDir, rigPath) || !fs.existsSync(rigPath)) continue;
-      const rig = JSON.parse(fs.readFileSync(rigPath, 'utf-8'));
-      const allParts = filterPartsByScope(rig, 'all');
-      if (allParts.length === 0) continue;
-      packs.push({
-        id: String(raw.id),
-        order: raw.order ?? 99,
-        name: raw.i18n?.en?.name || raw.i18n?.['zh-CN']?.name || String(raw.id),
-        assetBaseRel,
-        rigPath,
-        partCount: allParts.length,
-        mouthCount: filterPartsByScope(rig, 'mouth').length,
-        eyeCount: filterPartsByScope(rig, 'eyes').length,
-      });
+      let id = dir.name;
+      let file = 'pack.json';
+      try {
+        const raw = JSON.parse(fs.readFileSync(pJson, 'utf-8'));
+        if (typeof raw?.id !== 'string' || !raw.id.trim()) throw new Error('Missing character ID');
+        id = raw.id;
+        if (requestedId && requestedId !== id) continue;
+        const assetBaseRel = texturePath(raw.assetBase || `./characters/${id}`).replace(/\/+$/, '');
+        file = typeof raw.rig === 'string' && raw.rig ? raw.rig : 'rig.json';
+        const rigPath = path.resolve(publicDir, assetBaseRel, file);
+        if (!isInsideDir(publicDir, rigPath)) throw new Error('Invalid rig path');
+        const rig = JSON.parse(fs.readFileSync(rigPath, 'utf-8'));
+        const allParts = filterPartsByScope(rig, 'all');
+        if (allParts.length === 0) throw new Error('No texture layers found');
+        packs.push({
+          id,
+          order: raw.order ?? 99,
+          name: raw.i18n?.en?.name || raw.i18n?.['zh-CN']?.name || id,
+          assetBaseRel,
+          rig,
+          partCount: allParts.length,
+          mouthCount: filterPartsByScope(rig, 'mouth').length,
+          eyeCount: filterPartsByScope(rig, 'eyes').length,
+        });
+      } catch (err) {
+        errors.push({ id, error: `${file}: ${err.message}` });
+      }
     }
-    return packs.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+    packs.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+    return { packs, errors };
   }
 
   function resolvePack(charId) {
-    const packs = listCharacterPacks();
-    if (!packs.length) throw new Error('No character packs with texture layers found');
-    if (!charId) return packs[0];
-    const found = packs.find((p) => p.id === charId);
-    if (!found) {
-      const err = new Error(`Unknown character pack: ${charId}`);
-      err.statusCode = 404;
-      throw err;
-    }
-    return found;
+    const { packs, errors } = listCharacterPacks(charId);
+    if (packs.length) return packs[0];
+    const problem = errors.find(e => e.id === charId);
+    const err = new Error(problem ? `${charId}: ${problem.error}` : `Unknown character pack: ${charId || '(none)'}`);
+    err.statusCode = problem ? 422 : 404;
+    throw err;
   }
 
   function resolvePartFile(rig, partId) {
@@ -337,7 +340,7 @@ export function createTextureViewerServer({
       err.statusCode = 404;
       throw err;
     }
-    const rel = String(part.src || '').replace(/^\.\//, '');
+    const rel = texturePath(part.src);
     const full = path.resolve(publicDir, rel);
     if (!isInsideDir(publicDir, full) || !fs.existsSync(full)) {
       const err = new Error(`Invalid part path: ${rel}`);
@@ -349,7 +352,7 @@ export function createTextureViewerServer({
 
   function enrichDrawPlan(drawPlan) {
     return drawPlan.map((entry) => {
-      const rel = String(entry.src || '').replace(/^\.\//, '');
+      const rel = texturePath(entry.src);
       const full = path.resolve(publicDir, rel);
       const canSavePng = path.extname(full).toLowerCase() === '.png';
       const stats = canSavePng && isInsideDir(publicDir, full) && fs.existsSync(full)
@@ -386,16 +389,8 @@ export function createTextureViewerServer({
       }
 
       if (req.method === 'GET' && pathname === '/api/packs') {
-        const packs = listCharacterPacks().map(({ id, name, order, assetBaseRel, partCount, mouthCount, eyeCount }) => ({
-          id,
-          name,
-          order,
-          assetBaseRel,
-          partCount,
-          mouthCount,
-          eyeCount,
-        }));
-        sendJson(res, 200, { packs, studioUrl });
+        const { packs, errors } = listCharacterPacks();
+        sendJson(res, 200, { packs: packs.map(({ rig, ...info }) => info), errors, studioUrl });
         return;
       }
 
@@ -403,7 +398,7 @@ export function createTextureViewerServer({
         const pack = resolvePack(url.searchParams.get('char'));
         const reqScope = pathname === '/api/mouth' ? 'mouth' : (url.searchParams.get('scope') || 'all');
         const scope = VIEWER_SCOPES.includes(reqScope) ? reqScope : 'all';
-        const rig = JSON.parse(fs.readFileSync(pack.rigPath, 'utf-8'));
+        const { rig } = pack;
         const drawPlan = scope === 'mouth' ? planMouthDraw(rig) : planPartsDraw(rig, scope);
         const parts = enrichDrawPlan(drawPlan);
         sendJson(res, 200, {
@@ -420,15 +415,16 @@ export function createTextureViewerServer({
       }
 
       if (req.method === 'POST' && pathname === '/api/save-part') {
-        const pack = resolvePack(url.searchParams.get('char'));
         const partId = url.searchParams.get('part');
-        const rig = JSON.parse(fs.readFileSync(pack.rigPath, 'utf-8'));
-        const { full } = resolvePartFile(rig, partId);
-
-        if (path.extname(full).toLowerCase() !== '.png') {
-          sendJson(res, 415, { error: 'Preview only. Saving a PNG would change the texture format.' });
-          return;
+        let charId = url.searchParams.get('char');
+        let selectedSrc = url.searchParams.get('src');
+        // Older clients send only IDs. Bind their selection before the first upload chunk.
+        if (selectedSrc === null) {
+          const initial = resolvePack(charId);
+          charId = initial.id;
+          selectedSrc = resolvePartFile(initial.rig, partId).part.src;
         }
+
         const pngBuf = await readBody(req, maxPngBytes);
         const validation = validatePngBuffer(pngBuf);
         if (!validation.ok) {
@@ -436,6 +432,17 @@ export function createTextureViewerServer({
           return;
         }
 
+        // Resolve the current manifest after the upload. The client path is only a precondition.
+        const pack = resolvePack(charId);
+        const { full, rel, part } = resolvePartFile(pack.rig, partId);
+        if (part.src !== selectedSrc) {
+          sendJson(res, 409, { error: 'Layer path changed. Download your staged PNG, then reload and reselect the layer.' });
+          return;
+        }
+        if (path.extname(full).toLowerCase() !== '.png') {
+          sendJson(res, 415, { error: 'Preview only. Saving a PNG would change the texture format.' });
+          return;
+        }
         const backupRoot = path.resolve(repoRoot, 'assets-src');
         const backupDir = path.resolve(backupRoot, pack.id, '.part-backups');
         if (
@@ -451,8 +458,8 @@ export function createTextureViewerServer({
         }
         atomicWriteWithBackup(full, backupDir, partId, pngBuf);
 
-        const stats = readPngStats(full);
-        sendJson(res, 200, { ok: true, partId, stats });
+        const stats = { ...readPngStats(full), relPath: rel };
+        sendJson(res, 200, { ok: true, partId, src: part.src, stats });
         return;
       }
 

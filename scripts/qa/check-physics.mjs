@@ -6,9 +6,10 @@
 // >= tol % between 60 and 144 Hz, when a channel is unstable at 30 Hz, or when it moves before its driver.
 // --baseline: failures already present in a JSON report from the base commit are reported as known, not failed.
 // --root: check another checkout's physics implementation (for example the PR base worktree). Exit 2 = usage error.
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { hasSustainedMotion, loadPhysics } from './physics-probe.mjs';
 
 const args = { json: false, root: fileURLToPath(new URL('../..', import.meta.url)), baseline: null, tol: 5 };
 const argv = process.argv.slice(2);
@@ -25,11 +26,7 @@ for (let i = 0; i < argv.length; i++) {
 }
 if (!(args.tol > 0)) { console.error('--tol must be a positive percentage'); process.exit(2); }
 
-const src = (p) => pathToFileURL(resolve(args.root, p)).href;
-const { Live2DPhysicsEngine } = existsSync(resolve(args.root, 'src/engine/physics.ts'))
-  ? await import(src('src/engine/physics.ts'))
-  : await import('banana-live2d-player');
-const { createDefaultParams } = await import(src('src/types/live2d.ts'));
+const { Live2DPhysicsEngine, createDefaultParams } = await loadPhysics(args.root);
 
 // DEFAULT_PHYSICS_CONFIG in src/App.tsx with the stochastic and non-physical drivers off.
 const CFG = { enabled: true, hairStiffness: 1.0, hairDamping: 0.72, eyeJellyIntensity: 1.15, clothIntensity: 1.15,
@@ -126,7 +123,7 @@ function metrics(y) {
   if (d != null) out.zeta = d / Math.sqrt(4 * Math.PI * Math.PI + d * d);
   out.overshootPct = ext.length >= 2 ? (100 * ext[1]) / amp : 0;
   for (let k = N - 1; k >= 0; k--) if (Math.abs(e[k]) > 0.05 * amp) { out.settleS = (k + 1) / 1000; break; }
-  out.unstable = Math.abs(e[N - 1]) > amp;
+  out.unstable = hasSustainedMotion(y);
   return out;
 }
 

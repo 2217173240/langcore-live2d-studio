@@ -9,7 +9,7 @@ Combine **Material Design 3** semantic surface/tonal elevation tokens with **App
   - Do **not** add decorative colored dots inside expression preset buttons.
 
 ## 2. Local MediaPipe ARKit 52 Face Tracking (`banana-live2d-player/tracking` — `WebcamFaceTracker`)
-1. **100% Local Assets**: Copy `@mediapipe/tasks-vision` WASM runtime (`vision_wasm_internal.js`, `vision_wasm_internal.wasm`, `vision_wasm_nosimd_internal.*`) and `face_landmarker.task` into `public/mediapipe/`. Point `FilesetResolver.forVisionTasks('./mediapipe')` and `modelAssetPath: './mediapipe/face_landmarker.task'`.
+1. **Local assets**. Use `new WebcamFaceTracker()` with the player defaults. Keep the model at `public/mediapipe/face_landmarker.task`. Vite runs `scripts/mediapipeWasmSync.mjs` to copy the matching JS and WASM files from `@mediapipe/tasks-vision` into `public/mediapipe/wasm/`. Check both paths under `dist/mediapipe/` after building.
 2. **One-Euro Adaptive Filter**: Filter every ARKit 52 blendshape & Euler head angle (`AngleX`, `AngleY`, `AngleZ`) with a per-channel One-Euro Filter (`minCutoff`, `beta`, `dCutoff`) scaled by the user's smoothing slider — eliminates idle micro-jitter while keeping fast head turns snappy.
 3. **Neutral Calibration**: Support one-tap neutral offset calibration (`calibrationOffset`) so users at any seating angle can zero their neutral pose.
 4. **Privacy Mode (point-cloud mode)**:
@@ -31,7 +31,7 @@ Combine **Material Design 3** semantic surface/tonal elevation tokens with **App
 ### Mobile Layout (`< 1024px` — `src/components/MobileStudioChrome.tsx`)
 Design specifically for one-handed thumb reach and full-screen character visibility:
 1. **Viewport & Touch Baseline** (`index.html` + `src/index.css`):
-   - `<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />`
+   - Keep the viewport settings in `index.html`, including `viewport-fit=cover`.
    - Use `height: 100dvh`, `overscroll-behavior: none`, `-webkit-tap-highlight-color: transparent`, and `touch-none` on the WebGL canvas.
    - Under `@media (pointer: coarse)`, expand custom range sliders (`height: 30px`, `20px` thumb) for effortless touch dragging.
 2. **Compact Safe-Area Top Glass Bar**:
@@ -48,6 +48,6 @@ Design specifically for one-handed thumb reach and full-screen character visibil
    - Set `const showPiP = telemetry.active;` — when idle, collapse the wrapper to `1×1px opacity: 0 pointer-events: none` so no empty `"Off"` card overlaps the character's ears. When active, expand to a neat top-right PiP (`116×72px` when tracking sheet is open, `96×60px` otherwise).
 7. **Native Multi-Touch Canvas Gestures (`App.tsx`)**:
    - **1-finger drag**: drives `cursorTargetRef` look-at in `cursor` mode; pans canvas in all other modes.
-   - **2-finger pinch & drag**: real-time pinch-to-zoom (`clamp(0.45, 2.6)`) + simultaneous pan.
+   - **2-finger pinch & drag**. Zoom and pan together, using `clampStudioZoom` and `clampStudioPan` from `src/stage/stageLayout.ts` for the bounds.
    - **Double-tap** (`< 280ms`, `< 24px` drift): smooth view reset to default framing.
    - Guard desktop `pointermove` listener with `if (e.pointerType === 'touch') return;` so synthetic touch pointer events never conflict with custom touch handlers.

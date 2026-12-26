@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { PARAM_DEFINITIONS } from 'banana-live2d-player';
 import { EXTENSION_HUB_COPY } from '../src/packages/packageI18n.ts';
 import { ALL_PLUGIN_PERMISSIONS } from '../src/packages/packageProtocol.ts';
 
@@ -130,12 +131,16 @@ function assertDictionaryParity({ sf, topLevelDecls }, name) {
     }
     assert.deepEqual(emptyKeys, [], `Locale "${locale}" has empty translation values: ${emptyKeys.join(', ')}`);
   }
+  return baselineKeys;
 }
 
 test('src/i18n/translations.tsx keeps all 5 locales in exact key parity with non-empty values', () => {
   const source = readDeclarations(TRANSLATIONS_PATH);
   assert.deepEqual(declaredLocaleIds(source).sort(), [...EXPECTED_LOCALES].sort());
-  assertDictionaryParity(source, 'DICTIONARIES');
+  const keys = assertDictionaryParity(source, 'DICTIONARIES');
+  for (const { id } of PARAM_DEFINITIONS) {
+    assert.ok(keys.has('paramLabels.' + id), 'Missing parameter translation for ' + id);
+  }
 });
 
 test('Extension Hub explicitly defines every locale, permission and interpolated message', () => {

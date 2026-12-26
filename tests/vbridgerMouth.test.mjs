@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { parseRigManifest } from 'banana-live2d-player';
+import { setTimeout as wait } from 'node:timers/promises';
+import { buildVisemeTimeline } from 'banana-live2d-player/lipsync';
 import { fineMouthFromTracking } from 'banana-live2d-player/tracking';
 import {
   createDefaultParams,
@@ -122,20 +126,50 @@ test('AgentDriverEngine clears unkeyframed fine mouth params during speech lip-s
   driver.dispose();
 });
 
-test('buildRiggingPrompt documents the 5 fine mouth and nose-sneer parameters in zh-CN and en', () => {
-  const baseInput = {
-    characterName: 'LangCore',
-    stem: 'langcore',
-    canvas: { width: 864, height: 1152 },
-    scale: 1,
-    parts: [],
-    params: [],
-    expressions: [],
-  };
-  const zh = buildRiggingPrompt({ ...baseInput, locale: 'zh-CN' });
-  const en = buildRiggingPrompt({ ...baseInput, locale: 'en' });
-  assert.match(zh, /ParamMouthPress \/ Shrug \/ UpperUp \/ LowerDown/);
-  assert.match(zh, /ParamNoseSneer/);
-  assert.match(en, /ParamMouthPress \/ Shrug \/ UpperUp \/ LowerDown/);
-  assert.match(en, /ParamNoseSneer/);
+test('manual rigging instructions cover fine controls and reference only available mouth layers', () => {
+  for (const stem of ['langcore', 'seria', 'xiongmaoren']) {
+    const folder = stem === 'langcore' ? 'model' : 'characters/' + stem;
+    const path = new URL('../public/' + folder + '/rig.json', import.meta.url);
+    if (stem !== 'langcore' && !existsSync(path)) continue;
+    const rig = parseRigManifest(JSON.parse(readFileSync(path)), stem);
+    const ids = new Set(rig.parts.map(p => p.id));
+    for (const locale of ['zh-CN', 'en']) {
+      const guide = buildRiggingPrompt({
+        characterName: rig.modelName, stem, locale, scale: 1,
+        canvas: { width: rig.canvasWidth, height: rig.canvasHeight },
+        parts: rig.parts.map((part, order) => ({ ...part, order })),
+        params: [], expressions: [],
+      });
+      assert.match(guide, /ParamMouthPress \/ Shrug \/ UpperUp \/ LowerDown/);
+      assert.match(guide, /ParamNoseSneer/);
+      const mentioned = new Set([...guide.matchAll(/`(mouth_[a-zA-Z0-9_]+)`/g)].map(m => m[1]));
+      assert.deepEqual(mentioned, new Set([...ids].filter(id => id.startsWith('mouth_'))), stem + ':' + locale);
+    }
+  }
+});
+
+test('a resumed gesture releases the final vowel when its text has finished', async (t) => {
+  const driver = new AgentDriverEngine({ role: 'studio' });
+  t.after(() => driver.dispose());
+  const speech = { text: '랑코어', rate: 2.5 };
+  const timeline = await buildVisemeTimeline(speech.text, speech.rate);
+  await driver.startClip({
+    requestId: 'gesture',
+    allowAudio: false,
+    allowRecord: false,
+    payload: { speech, keyframes: [{ t: 3, params: { ParamAngleX: 14 } }] },
+  });
+
+  const pose = createDefaultParams();
+  driver.sample(pose, 0.1);
+  assert.ok(pose.ParamMouthOpenY > 0.5);
+  driver.setFrameLoopSuspended(true);
+  await wait(timeline.totalMs + 20);
+  driver.setFrameLoopSuspended(false);
+  driver.sample(pose, 0.016);
+  assert.equal(pose.ParamAngleX, 14);
+  assert.equal(pose.ParamMouthOpenY, 0);
+  assert.equal(pose.ParamMouthForm, 0.25);
+  assert.equal(pose.ParamMouthFunnel, 0);
+  assert.equal(pose.ParamMouthPucker, 0);
 });

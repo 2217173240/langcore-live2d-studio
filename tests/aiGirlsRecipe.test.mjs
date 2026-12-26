@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
+import { createAtomicPackWriter } from '../scripts/rigkit/index.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const recipe = path.join(repo, 'scripts/recipes/ai-girls.recipe.mjs');
@@ -284,4 +285,40 @@ test('AI Girls round-trips supersampled nativePng parts, Schema 2 fields, and pa
     () => run({ AI_GIRLS_SRC_DIR: path.join(work, 'bad-grip') }, '--out', 'bad-out-2', id),
     /grip on arm_R misses/,
   );
+});
+
+test('a rejected rig leaves the playable pack intact', (t) => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-girls-replace-'));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  const id = 'ai-mimo';
+  const original = path.join(repo, 'public', 'characters', id);
+  const target = path.join(work, id);
+  fs.cpSync(original, target, { recursive: true });
+  const { parts, ...header } = JSON.parse(fs.readFileSync(path.join(original, 'rig.json'), 'utf8'));
+  const { eyeLCenter, ...missingEye } = header;
+  for (const [candidate, layers, valid] of [
+    [missingEye, parts, false],
+    [header, parts.filter(p => p.id !== 'eye_L_sclera'), false],
+    [header, parts, true],
+  ]) {
+    const writer = createAtomicPackWriter(target, id, header.canvasWidth, header.canvasHeight);
+    try {
+      for (const part of layers) {
+        const nativePng = PNG.sync.read(fs.readFileSync(path.join(original, 'parts', part.id + '.png')));
+        writer.registerPart({ ...part, pivotPx: part.pivot, nativePng, includeInSanity: false });
+      }
+      writer.writeAvatar(PNG.sync.read(fs.readFileSync(path.join(original, 'avatar.png'))));
+      if (valid) {
+        writer.commit(candidate);
+        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(target, 'rig.json'), 'utf8')).parts, parts);
+        continue;
+      }
+      assert.throws(() => writer.commit(candidate));
+    } finally {
+      writer.abort();
+    }
+    for (const file of ['rig.json', 'LICENSE.md', 'avatar.png', ...parts.map(p => 'parts/' + p.id + '.png')]) {
+      assert.ok(fs.readFileSync(path.join(original, file)).equals(fs.readFileSync(path.join(target, file))), file);
+    }
+  }
 });

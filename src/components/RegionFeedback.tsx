@@ -5,7 +5,9 @@ import { Check, Copy, Download, Eraser, Pencil, SquareDashedMousePointer, Trash2
 import { useI18n, type Locale } from '../i18n/translations';
 import { REGION_FEEDBACK_BUTTON_LABEL } from './regionFeedbackLabels';
 import { PromptDialog } from './PromptDialog';
-import { PARAM_DEFINITIONS, type Live2DPartMeta, type ParamValues, type RigManifest } from '../types/live2d';
+import { PARAM_DEFINITIONS, type ParamValues, type PartRect as ModelRect, type RigManifest } from '../types/live2d';
+import type { PartStateMap } from '../characters/partVisibility';
+import { findHitParts, type HitPart } from './regionFeedbackParts';
 
 /**
  * Region feedback: drag boxes over the stage, write what is wrong with each spot,
@@ -19,19 +21,6 @@ interface ViewState {
   zoom: number;
   panX: number;
   panY: number;
-}
-
-interface ModelRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-interface HitPart {
-  part: Live2DPartMeta;
-  /** Share of the box painted by this part (0..1). */
-  boxShare: number;
 }
 
 interface Shot {
@@ -67,6 +56,7 @@ interface RegionFeedbackProps {
   onClose: () => void;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   manifest: RigManifest | null;
+  partStates: Readonly<PartStateMap>;
   view: ViewState;
   getParams: () => ParamValues;
   characterName: string;
@@ -339,21 +329,6 @@ function boxToClient(manifest: RigManifest, rect: DOMRect, view: ViewState, box:
   return new DOMRect(l, t, r - l, b - t);
 }
 
-/** Parts whose rest bounds overlap the box, front-most first. */
-function findHitParts(manifest: RigManifest, box: ModelRect): HitPart[] {
-  const boxArea = Math.max(1, box.w * box.h);
-  const hits: HitPart[] = [];
-  for (const part of manifest.parts) {
-    if (!part.visible) continue;
-    const b = part.bounds;
-    const ix = Math.min(box.x + box.w, b.x + b.w) - Math.max(box.x, b.x);
-    const iy = Math.min(box.y + box.h, b.y + b.h) - Math.max(box.y, b.y);
-    if (ix <= 0 || iy <= 0) continue;
-    hits.push({ part, boxShare: (ix * iy) / boxArea });
-  }
-  return hits.sort((a, b) => b.part.zIndex - a.part.zIndex);
-}
-
 const partImageCache = new Map<string, Promise<HTMLImageElement | null>>();
 
 function loadPartImage(src: string): Promise<HTMLImageElement | null> {
@@ -374,8 +349,7 @@ function loadPartImage(src: string): Promise<HTMLImageElement | null> {
  * Refine the bounds-based hits with the textures themselves: a part only counts when it
  * has opaque pixels inside the box, and boxShare becomes the share of the box it paints.
  */
-async function measureHitParts(manifest: RigManifest, box: ModelRect): Promise<HitPart[]> {
-  const rough = findHitParts(manifest, box);
+async function measureHitParts(rough: HitPart[], box: ModelRect): Promise<HitPart[]> {
   const SIZE = 48;
   const probe = document.createElement('canvas');
   probe.width = SIZE;
@@ -844,6 +818,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
   onClose,
   canvasRef,
   manifest,
+  partStates,
   view,
   getParams,
   characterName,
@@ -1084,7 +1059,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
       comment: '',
       excluded: [],
       strokes: [],
-      hits: findHitParts(manifest, box),
+      hits: findHitParts(manifest.parts, partStates, box),
       shot,
       thumb: shot ? shot.canvas.toDataURL('image/png') : null,
       params: { ...getParams() },
@@ -1093,7 +1068,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
     setRemovedNotes([]);
     setNotes((prev) => [...prev, note]);
     setActiveId(id);
-    void measureHitParts(manifest, box).then((hits) => patchNote(id, { hits }));
+    void measureHitParts(note.hits, box).then((hits) => patchNote(id, { hits }));
   };
 
   const removeNote = (id: number) => {

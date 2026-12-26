@@ -1,4 +1,5 @@
 import { encodeMd3BackdropParam, findMd3Backdrop } from '../stage/md3Backdrops.ts';
+import { createSoloCast, encodeCast } from '../stage/castCore.ts';
 import type { CharacterId } from '../characters/types.ts';
 import type { HoloCardSettings, RenderOptions, TrackingMode } from '../types/live2d.ts';
 
@@ -40,9 +41,8 @@ export function buildStudioShareUrl(input: StudioShareUrlInput): string {
   } else if (input.backgroundStyle !== 'studio' && input.backgroundStyle !== 'image') {
     url.searchParams.set('bg', input.backgroundStyle);
   }
-  if (input.encodedCast) {
-    url.searchParams.set('cast', input.encodedCast);
-  }
+  // An absent cast means "restore this device's cast" on startup.
+  url.searchParams.set('cast', input.encodedCast || encodeCast(createSoloCast()));
 
   const packageSpecs: string[] = [];
   if (input.loadedPackageSpecs) {

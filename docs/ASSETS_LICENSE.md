@@ -11,7 +11,7 @@ This repository uses a **Dual-Scope Licensing Model** that separates **Source Co
 | Deliverable | What to include |
 |---|---|
 | Independent model | Your original PNGs and newly created rig data, your own `LICENSE.md` and any required credits. Match the license field in `pack.json` to your terms. |
-| Official capsule submission | Follow the [application](../.github/ISSUE_TEMPLATE/05-capsule-slot.yml) and wait for approval. The standard submission includes CC BY-NC-ND 4.0 distribution, original creator credit and permission for credited non-commercial promotion. Check [individual terms](../public/characters/CREDITS.md) for exceptions. Workshop attribution is separate. |
+| Official capsule submission | Follow the [application](https://github.com/Misakago/langcore-live2d-studio/blob/main/.github/ISSUE_TEMPLATE/05-capsule-slot.yml) and wait for approval. The standard submission includes CC BY-NC-ND 4.0 distribution, original creator credit and permission for credited non-commercial promotion. Check [individual terms](https://github.com/Misakago/langcore-live2d-studio/blob/main/public/characters/CREDITS.md) for exceptions. Workshop attribution is separate. |
 | Complete VTube Studio export ZIP | Keep the Studio helpers and instructions in source form, including `get-vts-kit.py`, `AGENTS.md`, `CLAUDE.md` and `PROMPT.md`, with `STUDIO-NOTICE.md` and `licenses/AGPL-3.0.txt`. Add the model's own terms. Preserve applicable notices and identify changes and dates if you modify the helpers. The separately downloaded [conversion kit](https://github.com/BEIzzI-awa/langcore-vts-kit) has its own license. |
 | Player or renderer, including a browser build | The Studio code is AGPL-3.0-only. Keep the license, copyright and warranty notices. For source copies follow [§§4–5](../LICENSE#L183-L232). For compiled or bundled code, provide [Corresponding Source](../LICENSE#L100-L140) for the exact build under [§6](../LICENSE#L233-L277), including the source and scripts needed to build and install it. For a download, one option is equivalent access to that source alongside the build at no extra charge. This applies to unmodified builds too. |
 | Modified runtime or hosted Studio | Distribute covered modifications under the AGPL with change notices and dates. For a modified version supporting remote interaction, prominently offer all remote users free network access to the complete corresponding source of the running version under [§13](../LICENSE#L540-L549). A link to an unrelated upstream revision cannot supply local changes. |
@@ -36,8 +36,8 @@ The following assets **shipped in this repository** are licensed separately unde
 
 - `public/model/parts/**` (character layered PNG parts)
 - `public/model/rig.json` (character-specific rig configuration)
-- `public/characters/**` (standalone character pack layered PNG parts, portraits, and `rig.json` manifests, unless explicitly marked otherwise inside that character pack directory). See [community credits](../public/characters/CREDITS.md)
-  - **AI Girls collection / AI 娘合集**. The [originals](../artwork/ai-girls/README.md) and each corresponding pack in `public/characters/ai-*/` follow the creator terms in the individual `LICENSE.md` files. DeepSeek uses CC BY-NC-SA 4.0. MiMo uses the author's CC BY-NC declaration without a specified version. Other ZipZipPipe illustrations follow the author's sharing statement. See the [credits and sources](../public/characters/CREDITS.md#ai-娘合集--ai-girls-collection).
+- `public/characters/**` (standalone character pack layered PNG parts, portraits, and `rig.json` manifests, unless explicitly marked otherwise inside that character pack directory). See [community credits](https://github.com/Misakago/langcore-live2d-studio/blob/main/public/characters/CREDITS.md)
+  - **AI Girls collection / AI 娘合集**. The [originals](https://github.com/Misakago/langcore-live2d-studio/blob/main/artwork/ai-girls/README.md) and each corresponding pack in `public/characters/ai-*/` follow the creator terms in the individual `LICENSE.md` files. DeepSeek uses CC BY-NC-SA 4.0. MiMo uses the author's CC BY-NC declaration without a specified version. Other ZipZipPipe illustrations follow the author's sharing statement. See the [credits and sources](https://github.com/Misakago/langcore-live2d-studio/blob/main/public/characters/CREDITS.md#ai-娘合集--ai-girls-collection).
 - `docs/studio-desktop.png`, `docs/studio-mobile.png`
 - Any future community/official character showcase assets placed under `presets/**` or `gallery/**` (unless explicitly marked otherwise inside that preset directory)
 
@@ -53,13 +53,13 @@ The following assets **shipped in this repository** are licensed separately unde
 
 **商业使用**须事先取得原作者针对该用途的书面授权，包括商业广告、付费推广、商业产品和周边销售。若相关权利由其他权利人持有，还须取得其许可。收录角色、批准投稿或取得代码商用许可均不代表获得角色商用授权。
 
-请通过[角色署名与投稿记录](../public/characters/CREDITS.md)查找原作者。已收录角色仍按各角色包原有授权使用。
+请通过[角色署名与投稿记录](https://github.com/Misakago/langcore-live2d-studio/blob/main/public/characters/CREDITS.md)查找原作者。已收录角色仍按各角色包原有授权使用。
 
 **Non-commercial promotion** may feature capsule characters in project introductions, social posts and demo videos. Credit the original creator, link to the source and license, and follow the pack terms, including the restriction on sharing adaptations.
 
 **Commercial use** requires prior written permission from the original creator for the intended use. This includes commercial advertising, paid promotions, commercial products and merchandise. Obtain permission from any other relevant rights holders as well. Inclusion in Studio, submission approval and a commercial code license do not grant commercial rights to character art.
 
-See [character credits and submissions](../public/characters/CREDITS.md) to find the creator. Existing packs retain their original permissions.
+See [character credits and submissions](https://github.com/Misakago/langcore-live2d-studio/blob/main/public/characters/CREDITS.md) to find the creator. Existing packs retain their original permissions.
 
 ---
 

@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import langcore from '../src/characters/langcore/pack.json' with { type: 'json' };
+import {
+  addGuest,
+  createInitialCastHydrationPlan,
+  createSoloCast,
+  encodeCast,
+} from '../src/stage/castCore.ts';
 import {
   buildStudioShareUrl,
   readCardSettings,
@@ -38,10 +45,29 @@ test('buildStudioShareUrl emits base stage params and strips stale query/hash fr
   assert.equal(parsed.searchParams.get('panX'), '0.00');
   assert.equal(parsed.searchParams.get('panY'), '-0.06');
   assert.equal(parsed.searchParams.get('bg'), null);
-  assert.equal(parsed.searchParams.get('cast'), null);
+  assert.equal(parsed.searchParams.get('cast'), '_~0.00~0.00~1.00~l');
   assert.equal(parsed.searchParams.get('pkg'), null);
   assert.equal(parsed.searchParams.get('accessories'), null);
   assert.equal(parsed.searchParams.get('card'), null);
+});
+
+test('a solo share opens alone while a normal visit restores the saved guests', () => {
+  const saved = addGuest(createSoloCast(), langcore.id);
+  const registered = new Map([[langcore.id, langcore.id]]);
+  const open = (url) => createInitialCastHydrationPlan({
+    rawUrlCast: new URL(url).searchParams.get('cast'),
+    rawStoredCast: encodeCast(saved),
+    isObsMode: false,
+    hasInitialPackages: false,
+    resolvePackId: registered.get.bind(registered),
+  }).initialCast;
+  const home = 'http://localhost:5173/';
+  const share = buildStudioShareUrl({
+    baseHref: home, characterId: langcore.id, trackingMode: 'cursor',
+    zoom: 0.88, panX: 0, panY: -0.06, backgroundStyle: 'studio',
+  });
+  assert.deepEqual(open(share), createSoloCast());
+  assert.deepEqual(open(home).guests.map((g) => g.characterId), [langcore.id]);
 });
 
 test('buildStudioShareUrl includes loaded GitHub packages in pkg= and prefers pkg= over accessories=', () => {

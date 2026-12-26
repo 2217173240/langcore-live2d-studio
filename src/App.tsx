@@ -56,6 +56,7 @@ import {
   unregisterRemoteCharacterPacks,
 } from './characters/registry';
 import { loadCharacterRigWithFallback } from './characters/remoteRigLoader';
+import { configureRigPhysics } from './characters/rigPhysics';
 import { resolveCharacterSelection } from './characters/selection';
 import { countWornOutfitAccessories, resolveOutfitAccessoryIds } from './characters/outfitAccessories';
 import {
@@ -246,6 +247,7 @@ import {
   augmentRigManifest,
   parseWorn,
   serializeWorn,
+  snapshotRigForExport,
   wearAccessory,
   type WornAccessory,
 } from './accessories/userAccessories';
@@ -284,7 +286,6 @@ const LazyPluginWidgetDock = lazy(() =>
   import('./plugins/PluginWidgetDock').then((m) => ({ default: m.PluginWidgetDock }))
 );
 import { clearRepoPluginStorage } from './plugins/pluginSandboxBridge';
-import { ACCESSORY_LIMITS } from './accessories/accessoryProtocol';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
 import {
@@ -716,6 +717,14 @@ export function App() {
   const [obsLockView, setObsLockView] = useState<boolean>(false);
   const [obsPauseRender, setObsPauseRender] = useState<boolean>(false);
   const [obsStudioConnected, setObsStudioConnected] = useState<boolean>(false);
+  // A private import can exist only in the Studio page. Keep its unregistered
+  // identifier separate from the registry-backed character selection.
+  const [missingObsCharacter, setMissingObsCharacter] = useState(() => {
+    const { rawCharParam, charId } = initialQueryRef.current;
+    return isObsMode && Boolean(rawCharParam && rawCharParam !== charId);
+  });
+  const obsSnapshotCharacterRef = useRef<string | null>(null);
+  const hideObsCast = isObsMode && (missingObsCharacter || shownCharacterId !== targetCharacterId || !!loadError);
   const [pipSupported] = useState<boolean>(() => isDocumentPipSupported());
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
   const [miniStageBusy, setMiniStageBusy] = useState(false);
@@ -842,7 +851,6 @@ export function App() {
   accessoryCopyRef.current = ACCESSORY_COPY[locale];
   const activePackageLoadsRef = useRef(0);
   const packageRepoLoadsRef = useLazyRef(() => createPackageRepoLoadRegistry());
-  const handleUnloadPackageRepoRef = useRef<(repoSpec: string) => void>(() => {});
   const initialPackageAutoLoadRef = useLazyRef(() =>
     createInitialPackageAutoLoadController(initialPackageSpecsRef.current)
   );
@@ -850,8 +858,15 @@ export function App() {
   const guestRuntimesRef = useLazyRef<GuestRuntimeRegistry>(() => new Map());
   const mainHeldParamsRef = useLazyRef(createDefaultParams);
   useEffect(() => {
-    if (!isObsMode && !pendingCastRef.current) storeCast(stageCast);
-  }, [isObsMode, stageCast]);
+    if (isObsMode || pendingCastRef.current) return;
+    // Opening a solo link must not erase the recipient's saved group. Explicit edits still persist.
+    if (
+      stageCast === initialCastPlanRef.current.initialCast &&
+      !stageCast.guests.length &&
+      initialQueryRef.current.rawCastParam
+    ) return;
+    storeCast(stageCast);
+  }, [initialCastPlanRef, initialQueryRef, isObsMode, stageCast]);
   // Fit newly arranged groups, but leave custom framing and explicit link coordinates alone.
   const castGuestCount = stageCast.guests.length;
   const hasExplicitLinkView =
@@ -967,7 +982,6 @@ export function App() {
     cast: null,
     accessories: null,
   });
-  const obsLoadedRemoteSpecsRef = useRef<Set<string>>(new Set());
   const obsPackageLoadPromisesRef = useRef<Map<string, Promise<boolean>>>(new Map());
   const obsWasMirroringRef = useRef<boolean>(false);
   const obsActivePresetParamsRef = useRef<Partial<ParamValues> | null>(null);
@@ -1052,6 +1066,14 @@ export function App() {
   targetCharacterIdRef.current = targetCharacterId;
   const trackingSourceRef = useRef(trackingSource);
   trackingSourceRef.current = trackingSource;
+  const getTrackingSource = useCallback(
+    (mobile = isMobileRef.current) => resolveEffectiveTrackingSource({
+      trackingSource: trackingSourceRef.current,
+      isMobile: mobile,
+      isObsMode,
+    }),
+    [isObsMode]
+  );
   const telemetryActiveRef = useRef(telemetry.active);
   telemetryActiveRef.current = telemetry.active;
   const iphoneStatusRef = useRef(iphoneStatus);
@@ -1086,6 +1108,9 @@ export function App() {
     [targetCharacterId]
   );
   const activePack = findCharacterPack(selection.activeId) ?? requestedPack;
+  // The optional self-hosted avatars directory is also available to the OBS page.
+  const privateObsPack = Boolean(activePack.localSource && !activePack.localSource.sourceId.startsWith('avatars:'));
+  obsPauseRenderRef.current = obsPauseRender && !privateObsPack;
   const activePackRef = useRef(activePack);
   activePackRef.current = activePack;
   const activeCopy = useMemo(() => resolvePackCopy(activePack, locale), [activePack, locale]);
@@ -1269,6 +1294,8 @@ export function App() {
   }, []);
 
   const syncHistoryMeta = useCallback(() => {
+    // An inline Undo belongs to the edit that created the toast.
+    setToast((current) => current?.canUndo ? null : current);
     setHistoryMeta({
       canUndo: undoStackRef.current.length > 0,
       canRedo: redoStackRef.current.length > 0,
@@ -1396,7 +1423,7 @@ export function App() {
   buildPetSyncStateRef.current = buildPetSyncState;
   const petSyncRef = useLazyRef(() =>
     createPetStateSync(() => {
-      if (!petOpenRef.current || !petSocketRef.current) return;
+      if (!petOpenRef.current || !petSocketRef.current || !CHARACTER_PACKS.includes(activePackRef.current)) return;
       petSocketRef.current.send({
         type: 'state:sync',
         state: buildPetSyncStateRef.current(),
@@ -1408,11 +1435,20 @@ export function App() {
     if (isObsMode) return;
     let cancelled = false;
 
-    function followPetCharacter(id: string) {
-      const matched = findCharacterPack(id);
+    function followPetCharacter(id: string, pose?: ParamValues) {
+      const matched = CHARACTER_PACKS.find((pack) => pack.id === id);
       if (!matched) return;
       // Invalidate the old rig's trailing send before React starts loading the new one.
       petSyncRef.current.select(matched.id, activePackRef.current.id);
+      if (pose && matched.id !== activePackRef.current.id) {
+        targetExprRef.current = null;
+        manualParamsRef.current = pose;
+        liveParamStoreRef.current.replace(pose);
+        exprPartOverridesRef.current = {};
+        setExprPartOverrides({});
+        setActiveExpressionId('default');
+        setActiveVowelId(null);
+      }
       setTargetCharacterId(matched.id);
     }
 
@@ -1480,7 +1516,7 @@ export function App() {
               }
             }
           } else if (msg.type === 'pet:character-changed') {
-            followPetCharacter(msg.characterId);
+            followPetCharacter(msg.characterId, msg.manualParams);
           } else if (msg.type === 'pet:telemetry') {
             if (petOpenRef.current) {
               setTelemetry(msg.telemetry);
@@ -1515,7 +1551,7 @@ export function App() {
       petSocketRef.current?.dispose();
       petSocketRef.current = null;
     };
-  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, petSyncRef, restorePrivacyMode, showToast]);
+  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, liveParamStoreRef, manualParamsRef, petSyncRef, restorePrivacyMode, showToast]);
 
   useEffect(() => {
     const wasOpen = prevPetOpenForSyncRef.current;
@@ -1604,17 +1640,18 @@ export function App() {
       if (mq.matches) reframe();
     };
     const onChange = (e: MediaQueryListEvent) => {
+      const sourceChanged = getTrackingSource(e.matches) !== getTrackingSource();
       isMobileRef.current = e.matches;
       setIsMobile(e.matches);
       if (
-        e.matches &&
+        (e.matches || sourceChanged) &&
         !isObsMode &&
         !petOpenRef.current &&
         !trackerRef.current.isRunning() &&
         !mockTrackingRef.current?.enabled
       ) {
-        setTelemetry((prev) => (prev.error ? prev : IDLE_TELEMETRY));
-        if (trackingModeRef.current === 'webcam') {
+        setTelemetry((prev) => (!sourceChanged && prev.error ? prev : IDLE_TELEMETRY));
+        if (e.matches && trackingModeRef.current === 'webcam') {
           trackingModeRef.current = 'cursor';
           setTrackingMode('cursor');
         }
@@ -1628,7 +1665,7 @@ export function App() {
       mq.removeEventListener('change', onChange);
       orientation.removeEventListener('change', rotate);
     };
-  }, [isObsMode, trackerRef]);
+  }, [getTrackingSource, isObsMode, trackerRef]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -1728,6 +1765,7 @@ export function App() {
 
   // Load or hot-swap active Live2D character rig
   useEffect(() => {
+    if (missingObsCharacter) return;
     // Cancelling a pending or failed swap keeps the loaded rig, edits and history intact.
     const resume = resumeLoadedRig.current;
     resumeLoadedRig.current = null;
@@ -1784,12 +1822,11 @@ export function App() {
         if (!loaded || controller.signal.aborted || !renderer || !isRendererManifestActive(renderer, loaded.manifest)) return;
 
         const { baseData, manifest: data, editKey } = loaded;
-        physicsRef.current.setChains(data.physics, data.physicsFps);
-        physicsRef.current.setHeadRange(data.headRange);
-        physicsRef.current.setHairTuning(pack.render.hairPhysics);
+        configureRigPhysics(physicsRef.current, data, pack.render);
         const wearable = resolvedWearable ?? [];
         // Recreating GPU resources for the same rig must not start a new editing session.
         const previous = baseManifestRef.current;
+        const switching = pendingSwitch.current === pack.id && previous?.packId !== pack.id;
         const restoreEdits = !isObsMode && previous?.packId === baseData.packId &&
           rigEditKeyRef.current === editKey;
         const { initialParts, initialDefaults, initialOpacities } = initializeRigParts(
@@ -1818,19 +1855,16 @@ export function App() {
           }
         }
 
-        if (rendererRef.current) {
-          const initialEffectiveVis = computeEffectiveVisibility(
-            initialParts,
-            activeExpressionRef.current,
-            pack,
-            initialDefaults,
-            exprPartOverridesRef.current
-          );
-          rendererRef.current.updatePartState(
-            composePartStates(initialParts, initialEffectiveVis, initialOpacities)
-          );
-          applyAccessoryGeometry(rendererRef.current, baseData, wearable);
-        }
+        const overrides = switching ? {} : exprPartOverridesRef.current;
+        const initialEffectiveVis = computeEffectiveVisibility(
+          initialParts,
+          switching ? 'default' : activeExpressionRef.current,
+          pack,
+          initialDefaults,
+          overrides
+        );
+        renderer.updatePartState(composePartStates(initialParts, initialEffectiveVis, initialOpacities));
+        applyAccessoryGeometry(renderer, baseData, wearable);
 
         if (
           !controller.signal.aborted &&
@@ -1857,6 +1891,20 @@ export function App() {
           setManifest(data);
           setPartStates(initialParts);
           resetStagePhysics();
+          // Commit the new face only after a requested replacement is installed.
+          if (switching) {
+            const resetFacialParams = {
+              ...resolveExpressionPreset('default', activePackRef.current)?.params,
+              ...resolveExpressionPreset('default', pack)?.params,
+            };
+            targetExprRef.current = null;
+            Object.assign(manualParamsRef.current, resetFacialParams);
+            liveParamStoreRef.current.patch(resetFacialParams);
+            exprPartOverridesRef.current = overrides;
+            setExprPartOverrides(overrides);
+            setActiveExpressionId('default');
+            setActiveVowelId(null);
+          }
           if (!restoreEdits) {
             rangeEditRef.current = null;
             undoStackRef.current = [];
@@ -1878,7 +1926,8 @@ export function App() {
         rigLoadControllerRef.current = null;
       }
     };
-  }, [contextRestoreTick, dropExpiredAccessories, isObsMode, physicsRef, syncHistoryMeta, targetCharacterId]);
+  }, [computeEffectiveVisibility, contextRestoreTick, dropExpiredAccessories, isObsMode, liveParamStoreRef,
+    manualParamsRef, missingObsCharacter, physicsRef, resetStagePhysics, syncHistoryMeta, targetCharacterId]);
 
   useEffect(() => {
     if (pendingSwitch.current !== shownCharacterId || !shownCharacterId || shownCharacterId !== targetCharacterId || loadError) return;
@@ -1973,6 +2022,55 @@ export function App() {
     }
   }, [isObsMode, rendererRef, wornAccessories]);
 
+  const stopRepoPlugins = useCallback((repoSpec: string) => {
+    const prefix = `${repoSpec}:`;
+    for (const key of sandboxParamOverridesRef.current.keys()) {
+      if (key.startsWith(prefix)) sandboxParamOverridesRef.current.delete(key);
+    }
+    setActiveSandboxPlugins((prev) => prev.filter((inst) => inst.plugin.repoSpec !== repoSpec));
+    if (pendingConsentPluginRef.current?.repoSpec === repoSpec) {
+      pendingConsentPluginRef.current = null;
+      setPendingConsentPlugin(null);
+    }
+    setActiveStageTheme((prev) => (prev?.repoSpec === repoSpec ? null : prev));
+    if (activePluginMotionRef.current?.key.startsWith(prefix)) {
+      activePluginMotionRef.current = null;
+      setActiveMotionKey(null);
+    }
+  }, []);
+
+  const releasePackageRepo = useCallback(
+    (repoSpec: string) => {
+      packageRepoLoadsRef.current.cancel(repoSpec);
+      const pkg = loadedPackagesRef.current.find((item) => item.repo.spec === repoSpec);
+      if (pkg?.accessories.length) {
+        const keys = new Set(pkg.accessories.map((item) => item.key));
+        setWornAccessories((prev) => prev.filter((item) => !keys.has(item.key)));
+      }
+      const prevPendingCast = pendingCastRef.current;
+      const nextPendingCast = prunePendingCastRepo(prevPendingCast, repoSpec);
+      pendingCastRef.current = nextPendingCast;
+      const hasMatchingGuest = stageCastRef.current.guests.some((g) =>
+        isRemoteCharacterFromRepo(g.characterId, repoSpec)
+      );
+      const nextCast = removeGuestsFromRepo(stageCastRef.current, repoSpec);
+      stageCastRef.current = nextCast;
+      setStageCast(nextCast);
+      if (prevPendingCast && !nextPendingCast && !hasMatchingGuest && !isObsMode) {
+        storeCast(nextCast);
+      }
+      loadedPackagesRef.current = loadedPackagesRef.current.filter((p) => p.repo.spec !== repoSpec);
+      setLoadedPackages((prev) => prev.filter((p) => p.repo.spec !== repoSpec));
+      setActiveAccessoryRepo((prev) => resolveAccessoryRepoAfterUnload(prev, repoSpec));
+      stopRepoPlugins(repoSpec);
+      setTargetCharacterId((prev) =>
+        isRemoteCharacterFromRepo(prev, repoSpec) ? DEFAULT_CHARACTER_ID : prev
+      );
+      unregisterRemoteCharacterPacks(repoSpec);
+    },
+    [isObsMode, packageRepoLoadsRef, stopRepoPlugins]
+  );
+
   const loadGitHubPackageRepo = useCallback(
     async (
       rawSpec: string,
@@ -2010,8 +2108,8 @@ export function App() {
                 anchor: item.anchor,
                 placement: item.placement,
                 src: resolvedSrc,
-                width: Math.min(width, ACCESSORY_LIMITS.maxDimension),
-                height: Math.min(height, ACCESSORY_LIMITS.maxDimension),
+                width,
+                height,
               });
             } catch {
               // Skip unreachable individual PNG
@@ -2026,18 +2124,27 @@ export function App() {
           PACKAGE_LIMITS.maxRepos
         );
         for (const old of evicted) {
-          handleUnloadPackageRepoRef.current(old.repo.spec);
+          releasePackageRepo(old.repo.spec);
+        }
+        // A refreshed manifest may replace or remove a running script with the same key.
+        if (loadedPackagesRef.current.some((old) => old.repo.spec === pkg.repo.spec)) {
+          stopRepoPlugins(pkg.repo.spec);
         }
 
+        let petSelectionBlocked = false;
         if (pkg.characters.length > 0) {
           registerRemoteCharacterPacks(pkg.characters);
-          if (opts?.autoSelectCharacter) {
+          if (opts?.autoSelectCharacter && !obsSnapshotCharacterRef.current) {
             const rawChar = initialQueryRef.current.rawCharParam;
             const matched =
               (rawChar && pkg.characters.find((c) => c.id === rawChar || c.id.endsWith(`:${rawChar}`))) ||
               (!rawChar ? pkg.characters[0] : null);
             if (matched) {
-              setTargetCharacterId(matched.id);
+              petSelectionBlocked = petOpenRef.current || petBusyRef.current;
+              if (!petSelectionBlocked) {
+                setMissingObsCharacter(false);
+                setTargetCharacterId(matched.id);
+              }
             }
           }
           if (pendingCastRef.current && !opts?.fromPanel) {
@@ -2079,7 +2186,7 @@ export function App() {
             return next;
           });
         }
-        showToast(`${pkg.name} (${pkg.repo.spec})`);
+        showToast(petSelectionBlocked ? messagesRef.current.toastPetBuiltInOnly : `${pkg.name} (${pkg.repo.spec})`);
         return true;
       } catch (err) {
         if (load.isStale()) return false;
@@ -2098,34 +2205,15 @@ export function App() {
         }
       }
     },
-    [initialQueryRef, isObsMode, packageRepoLoadsRef, pendingStageTheme, showToast]
+    [initialQueryRef, isObsMode, packageRepoLoadsRef, pendingStageTheme, releasePackageRepo, showToast, stopRepoPlugins]
   );
   const loadGitHubPackageRepoRef = useRef(loadGitHubPackageRepo);
   loadGitHubPackageRepoRef.current = loadGitHubPackageRepo;
 
   const handleUnloadPackageRepo = useCallback(
     (repoSpec: string) => {
-      packageRepoLoadsRef.current.cancel(repoSpec);
-      const pkg = loadedPackagesRef.current.find((item) => item.repo.spec === repoSpec);
-      if (pkg?.accessories.length) {
-        const keys = new Set(pkg.accessories.map((item) => item.key));
-        setWornAccessories((prev) => prev.filter((item) => !keys.has(item.key)));
-      }
-      const prevPendingCast = pendingCastRef.current;
-      const nextPendingCast = prunePendingCastRepo(prevPendingCast, repoSpec);
-      pendingCastRef.current = nextPendingCast;
-      const hasMatchingGuest = stageCastRef.current.guests.some((g) =>
-        isRemoteCharacterFromRepo(g.characterId, repoSpec)
-      );
-      const nextCast = removeGuestsFromRepo(stageCastRef.current, repoSpec);
-      stageCastRef.current = nextCast;
-      setStageCast(nextCast);
-      if (prevPendingCast && !nextPendingCast && !hasMatchingGuest && !isObsMode) {
-        storeCast(nextCast);
-      }
-      loadedPackagesRef.current = loadedPackagesRef.current.filter((p) => p.repo.spec !== repoSpec);
-      setLoadedPackages((prev) => prev.filter((p) => p.repo.spec !== repoSpec));
-      setActiveAccessoryRepo((prev) => resolveAccessoryRepoAfterUnload(prev, repoSpec));
+      // Only an explicit uninstall clears the user's saved settings.
+      releasePackageRepo(repoSpec);
       clearStoredAccessoryRepoOnUnload(
         () => window.localStorage,
         ACCESSORY_REPO_STORAGE_KEY,
@@ -2133,34 +2221,9 @@ export function App() {
         (raw) => parseGitHubRepoSpec(raw)?.spec ?? null
       );
       clearRepoPluginStorage(() => window.localStorage, repoSpec);
-      setActiveSandboxPlugins((prev) => {
-        const kept: ActiveSandboxPluginInstance[] = [];
-        for (const inst of prev) {
-          if (inst.plugin.repoSpec === repoSpec) {
-            sandboxParamOverridesRef.current.delete(inst.plugin.key);
-          } else {
-            kept.push(inst);
-          }
-        }
-        return kept;
-      });
-      if (pendingConsentPluginRef.current?.repoSpec === repoSpec) {
-        pendingConsentPluginRef.current = null;
-      }
-      setPendingConsentPlugin((prev) => (prev?.repoSpec === repoSpec ? null : prev));
-      setActiveStageTheme((prev) => (prev?.repoSpec === repoSpec ? null : prev));
-      if (activePluginMotionRef.current?.key.startsWith(`${repoSpec}:`)) {
-        activePluginMotionRef.current = null;
-        setActiveMotionKey(null);
-      }
-      setTargetCharacterId((prev) =>
-        isRemoteCharacterFromRepo(prev, repoSpec) ? DEFAULT_CHARACTER_ID : prev
-      );
-      unregisterRemoteCharacterPacks(repoSpec);
     },
-    [isObsMode, packageRepoLoadsRef]
+    [releasePackageRepo]
   );
-  handleUnloadPackageRepoRef.current = handleUnloadPackageRepo;
 
   // Auto-load GitHub packages from `?pkg=owner/repo` and legacy `?accessories=owner/repo` once on mount.
   // One-shot + localeRef ensures switching UI language never re-fetches repos, switches character, or resets accessories.
@@ -2377,7 +2440,7 @@ export function App() {
   );
 
   // Main 60-120 FPS animation loop (zero per-frame React FPS state re-renders, zero working-object alloc)
-  useMainStageRenderLoop({
+  const drawnStageRef = useMainStageRenderLoop({
     isObsMode,
     pipWindow,
     idleTelemetry: IDLE_TELEMETRY,
@@ -2472,11 +2535,11 @@ export function App() {
       trackingModeRef.current = 'cursor';
       setTrackingMode('cursor');
     }
-    setTelemetry({ ...IDLE_TELEMETRY, error });
+    if (getTrackingSource() === 'webcam') setTelemetry({ ...IDLE_TELEMETRY, error });
     if (isMobileRef.current ? mobileSheetRef.current !== 'tracking' : !document.querySelector('[data-camera-panel]')) {
       showToast(error);
     }
-  }, [clearCamera, isObsMode, showToast, t]);
+  }, [clearCamera, getTrackingSource, isObsMode, showToast, t]);
 
   useEffect(() => {
     const video = resolveWebcamVideoTarget({
@@ -2676,6 +2739,12 @@ export function App() {
       }
       const nextPack = findCharacterPack(id);
       if (!nextPack) return;
+      // Session imports only exist in this Studio tab. Keep the current rig and
+      // edits intact until the user recalls the independent Desktop Pet window.
+      if ((petOpenRef.current || petBusyRef.current) && !CHARACTER_PACKS.includes(nextPack)) {
+        showToast(messagesRef.current.toastPetBuiltInOnly);
+        return;
+      }
       rigLoadControllerRef.current?.abort();
       rigLoadControllerRef.current = null;
       window.clearTimeout(toastTimerRef.current);
@@ -2684,23 +2753,10 @@ export function App() {
       const resume = nextPack.id === shownCharacterId;
       resumeLoadedRig.current = resume ? nextPack.id : null;
       pendingSwitch.current = resume ? null : nextPack.id;
-      if (!resume) {
-        const resetFacialParams = {
-          ...resolveExpressionPreset('default', activePackRef.current)?.params,
-          ...resolveExpressionPreset('default', nextPack)?.params,
-        };
-        targetExprRef.current = null;
-        Object.assign(manualParamsRef.current, resetFacialParams);
-        liveParamStoreRef.current.patch(resetFacialParams);
-        exprPartOverridesRef.current = {};
-        setExprPartOverrides({});
-        setActiveExpressionId('default');
-        setActiveVowelId(null);
-      }
       setTargetCharacterId(nextPack.id);
       setLoadError(null);
     },
-    [targetCharacterId, shownCharacterId, loadError, manualParamsRef, liveParamStoreRef, retryCharacterLoad]
+    [targetCharacterId, shownCharacterId, loadError, retryCharacterLoad, showToast]
   );
 
   const [localCharacterPacks, setLocalCharacterPacks] = useState<readonly CharacterPack[]>(() =>
@@ -2719,6 +2775,7 @@ export function App() {
       setLocalCharacterPacks(getLocalCharacterPacks());
       if (deduped.length > 0) {
         handleSelectCharacter(deduped[0].id);
+        if (petOpenRef.current || petBusyRef.current) return;
         const names = deduped.map((p) => resolvePackCopy(p, localeRef.current).name).join(' / ');
         showToast(LOCAL_PACK_TOAST_COPY[localeRef.current].localPackLoadedToast(names));
       }
@@ -2770,6 +2827,12 @@ export function App() {
           const deduped = deduplicateLocalCharacterPacks(packs);
           registerRemoteCharacterPacks(deduped);
           setLocalCharacterPacks(getLocalCharacterPacks());
+          const wanted = obsSnapshotCharacterRef.current ?? initialQueryRef.current.rawCharParam;
+          const local = isObsMode && deduped.find((pack) => pack.id === wanted);
+          if (local) {
+            setMissingObsCharacter(false);
+            setTargetCharacterId(local.id);
+          }
         }
         if (failures.length > 0) {
           console.warn('[avatars] some packs failed to load', failures);
@@ -2785,7 +2848,7 @@ export function App() {
       cancelled = true;
       controller.abort();
     };
-  }, [showToast]);
+  }, [initialQueryRef, isObsMode, showToast]);
 
   const handleUnloadLocalCharacterPack = useCallback(
     (packId: CharacterId) => {
@@ -3187,12 +3250,7 @@ export function App() {
       }
       trackingModeRef.current = mode;
       setTrackingMode(mode);
-      const effectiveSource = resolveEffectiveTrackingSource({
-        trackingSource: trackingSourceRef.current,
-        isMobile: isMobileRef.current,
-        isObsMode,
-      });
-      if (mode === 'webcam' && effectiveSource === 'webcam' && !trackerRef.current.isRunning()) {
+      if (mode === 'webcam' && getTrackingSource() === 'webcam' && !trackerRef.current.isRunning()) {
         if (isMobileRef.current) {
           setMobileSheet('tracking');
         }
@@ -3201,8 +3259,8 @@ export function App() {
     },
     [
       clearCamera,
+      getTrackingSource,
       gyroTrackerRef,
-      isObsMode,
       restorePrivacyMode,
       showToast,
       startWebcam,
@@ -3326,34 +3384,32 @@ export function App() {
     return () => window.removeEventListener('studio:keyword-text', onKeywordText);
   }, [handleSelectExpression, handleToggleProp, handleTransformCharacter, isObsMode]);
 
+  const sendPetManualPatch = useCallback((params: Partial<ParamValues>) => {
+    const pack = activePackRef.current;
+    if (!petOpenRef.current || !CHARACTER_PACKS.includes(pack)) return;
+    petSocketRef.current?.send({
+      type: 'frame:params',
+      frame: { source: 'manual', characterId: pack.id, mouthOnly: false, params, ts: Date.now() },
+    });
+  }, []);
+
   const handleSelectVowel = useCallback((vowel: VowelPreset) => {
     pushHistory(t.vowels + ' · ' + (vowel.id === 'REST' ? t.vowelRest : vowel.id));
     setActiveVowelId(vowel.id);
     targetExprRef.current = { ...targetExprRef.current, ...vowel.params };
     if (petOpenRef.current) {
-      for (const [k, v] of Object.entries(vowel.params)) {
-        if (typeof v === 'number') manualParamsRef.current[k as ParamId] = v;
-      }
+      Object.assign(manualParamsRef.current, vowel.params);
+      sendPetManualPatch(vowel.params);
     }
-  }, [manualParamsRef, pushHistory, t.vowelRest, t.vowels]);
+  }, [manualParamsRef, pushHistory, sendPetManualPatch, t.vowelRest, t.vowels]);
 
   const applyManualParams = useCallback((params: Partial<ParamValues>) => {
     const expression = targetExprRef.current;
     Object.assign(manualParamsRef.current, expression, params);
     targetExprRef.current = null;
     liveParamStoreRef.current.patch(expression ? { ...expression, ...params } : params);
-    if (petOpenRef.current) {
-      petSocketRef.current?.send({
-        type: 'frame:params',
-        frame: {
-          source: 'manual',
-          mouthOnly: false,
-          params,
-          ts: Date.now(),
-        },
-      });
-    }
-  }, [liveParamStoreRef, manualParamsRef]);
+    sendPetManualPatch(params);
+  }, [liveParamStoreRef, manualParamsRef, sendPetManualPatch]);
 
   const handleChangeHead = useCallback((angles: HeadAngles) => {
     const current = { ...manualParamsRef.current, ...targetExprRef.current };
@@ -3382,8 +3438,10 @@ export function App() {
   const handleResetParamGroup = useCallback((groupId: ParamGroupId) => {
     pushHistory(t.reset);
     const defs = filterParamDefinitionsForCapabilities(groupId, capabilities);
+    const resetPatch: Partial<ParamValues> = {};
     for (const def of defs) {
       manualParamsRef.current[def.id] = def.defaultValue;
+      resetPatch[def.id] = def.defaultValue;
     }
     if (targetExprRef.current) {
       const target = { ...targetExprRef.current };
@@ -3391,11 +3449,11 @@ export function App() {
       targetExprRef.current = Object.keys(target).length > 0 ? target : null;
     }
     if (groupId === 'physics') resetStagePhysics();
-    const resetPatch: Partial<ParamValues> = {};
-    for (const def of defs) resetPatch[def.id] = def.defaultValue;
+    if (groupId === 'mouth') setActiveVowelId('REST');
     liveParamStoreRef.current.patch(resetPatch);
+    sendPetManualPatch(resetPatch);
     showToast(t.toastParamsReset, { canUndo: true });
-  }, [capabilities, liveParamStoreRef, manualParamsRef, pushHistory, resetStagePhysics, showToast, t.reset, t.toastParamsReset]);
+  }, [capabilities, liveParamStoreRef, manualParamsRef, pushHistory, resetStagePhysics, sendPetManualPatch, showToast, t.reset, t.toastParamsReset]);
 
   const handleResetParams = useCallback(() => {
     pushHistory(t.reset);
@@ -3542,6 +3600,10 @@ export function App() {
       await closeDesktopPet();
       return;
     }
+    if (!CHARACTER_PACKS.includes(activePack) || !CHARACTER_PACKS.includes(requestedPack)) {
+      showToast(t.toastPetBuiltInOnly);
+      return;
+    }
     const openSeq = ++petStatusSeqRef.current;
     petBusyRef.current = true;
     setPetBusy(true);
@@ -3592,12 +3654,15 @@ export function App() {
       setPetBusy(false);
     }
   }, [
+    activePack,
+    requestedPack,
     buildPetSyncState,
     closeDesktopPet,
     dismissStageOverlays,
     handleExitHoloCard,
     releaseLocalMediaForPet,
     showToast,
+    t.toastPetBuiltInOnly,
     t.toastPetElectronMissing,
     t.toastPetFailed,
     t.toastPetOpened,
@@ -3792,14 +3857,17 @@ export function App() {
       if (code === 'BRIDGE_UNAVAILABLE') {
         setIphoneBridgeAvailable(false);
       }
-      setTelemetry({ ...IDLE_TELEMETRY, error: msg });
-      showToast(msg);
+      if (getTrackingSource() === 'iphone') {
+        setTelemetry({ ...IDLE_TELEMETRY, error: msg });
+        showToast(msg);
+      }
     } finally {
       setIphoneConnecting(false);
     }
   }, [
     clearCamera,
     computeEffectiveVisibility,
+    getTrackingSource,
     iphoneIpInput,
     iphonePortInput,
     iphoneTrackerRef,
@@ -3834,7 +3902,7 @@ export function App() {
       backgroundStyle: renderOptions.backgroundStyle,
       backgroundColorId: renderOptions.backgroundColorId,
       stageThemeKey: visibleStageTheme?.key,
-      encodedCast: stageCast.guests.length > 0 ? encodeCast(stageCast) : null,
+      encodedCast: encodeCast(stageCast),
       loadedPackageSpecs: loadedPackages.map((p) => p.repo.spec),
       activeAccessoryRepo,
       holoCardOpen,
@@ -3881,14 +3949,12 @@ export function App() {
   }, []);
 
   const handleToggleObsPauseRender = useCallback(() => {
-    const next = !obsPauseRenderRef.current;
-    obsPauseRenderRef.current = next;
-    setObsPauseRender(next);
+    setObsPauseRender((paused) => !paused);
   }, []);
 
   // Mirrors the main-loop policy: the stage is frozen only while an OBS source receives frames.
   const obsRenderPaused =
-    obsPauseRender &&
+    obsPauseRender && !privateObsPack &&
     !isObsMode &&
     obsBridgeStatus.available &&
     obsBridgeStatus.obsCount > 0 &&
@@ -3901,6 +3967,7 @@ export function App() {
 
   const activeCharacterRepoSpec = activePack.remoteSource?.repoSpec;
   const handleCopyObsUrl = useCallback(() => {
+    if (privateObsPack) return showToast(t.obsPrivateCharacter);
     const obsUrl = buildObsTransparentUrl({
       origin: window.location.origin,
       pathname: window.location.pathname,
@@ -3908,7 +3975,7 @@ export function App() {
       characterPackageSpec: activeCharacterRepoSpec,
     });
     void copyStudioLink(obsUrl, t.copyObsUrl, t.toastObsUrlCopied);
-  }, [copyStudioLink, t.copyObsUrl, t.toastObsUrlCopied, activePack.id, activeCharacterRepoSpec]);
+  }, [copyStudioLink, t.copyObsUrl, t.toastObsUrlCopied, activePack.id, activeCharacterRepoSpec, privateObsPack, showToast, t.obsPrivateCharacter]);
 
   // A static build can be served on the same hostname as Vite dev or preview.
   const [bridges, setBridges] = useState<BridgeAvailability | null>(null);
@@ -3944,11 +4011,7 @@ export function App() {
           if (st.iphoneIp) {
             setIphoneIpInput((cur) => cur || st.iphoneIp);
           }
-          const effectiveSource = resolveEffectiveTrackingSource({
-            trackingSource: trackingSourceRef.current,
-            isMobile: isMobileRef.current,
-            isObsMode,
-          });
+          const effectiveSource = getTrackingSource();
           const autoMode = evaluateIphoneStatusAutoMode({
             isObsMode,
             petOpen: petOpenRef.current,
@@ -4064,10 +4127,10 @@ export function App() {
       cancelled = true;
       tracker.unsubscribe();
     };
-  }, [bridges?.iphone, iphoneTrackerRef, isObsMode, trackerRef]);
+  }, [bridges?.iphone, getTrackingSource, iphoneTrackerRef, isObsMode, trackerRef]);
 
   const shownCharacterIdRef = useRef(shownCharacterId);
-  shownCharacterIdRef.current = shownCharacterId;
+  shownCharacterIdRef.current = hideObsCast ? null : shownCharacterId;
 
   // Build & push full Studio snapshot to the local OBS mirror bridge
   const pushObsSnapshot = useCallback(async () => {
@@ -4117,20 +4180,25 @@ export function App() {
     async (state: ObsStageSnapshot) => {
       if (!isObsMode) return;
       const seq = ++obsStateApplySeqRef.current;
+      // Frames can arrive before the package fetch or GPU installation finishes.
+      obsSnapshotCharacterRef.current = state.characterId;
+      if (state.characterId !== targetCharacterIdRef.current) {
+        obsRemoteFrameRef.current = null;
+        obsLastFrameAtRef.current = 0;
+        obsSyncedPartStatesRef.current = null;
+        obsLastAppliedKeysRef.current.partStates = null;
+        if (!findCharacterPack(state.characterId)) setMissingObsCharacter(true);
+      }
 
       if (Array.isArray(state.packageRepos) && state.packageRepos.length > 0) {
         for (const spec of state.packageRepos) {
-          if (!spec || obsLoadedRemoteSpecsRef.current.has(spec)) continue;
+          if (!spec || loadedPackagesRef.current.some((pkg) => pkg.repo.spec === spec)) continue;
           let pending = obsPackageLoadPromisesRef.current.get(spec);
           if (!pending) {
             pending = loadGitHubPackageRepo(spec, {
               autoWear: false,
               autoSelectCharacter: false,
             })
-              .then((ok) => {
-                if (ok) obsLoadedRemoteSpecsRef.current.add(spec);
-                return ok;
-              })
               .finally(() => {
                 if (obsPackageLoadPromisesRef.current.get(spec) === pending) {
                   obsPackageLoadPromisesRef.current.delete(spec);
@@ -4144,20 +4212,13 @@ export function App() {
       }
 
       const syncedPack = findCharacterPack(state.characterId);
-      const characterChanged = Boolean(syncedPack && syncedPack.id !== targetCharacterIdRef.current);
-      if (characterChanged) {
-        obsRemoteFrameRef.current = null;
-        obsLastFrameAtRef.current = 0;
-        obsSyncedPartStatesRef.current = null;
-        obsLastAppliedKeysRef.current.partStates = null;
-        if (!state.exprPartOverrides) {
-          exprPartOverridesRef.current = {};
-          setExprPartOverrides({});
-        }
+      setMissingObsCharacter(!syncedPack);
+      if (!syncedPack) return;
+      if (syncedPack.id !== targetCharacterIdRef.current && !state.exprPartOverrides) {
+        exprPartOverridesRef.current = {};
+        setExprPartOverrides({});
       }
-      if (syncedPack) {
-        setTargetCharacterId(syncedPack.id);
-      }
+      setTargetCharacterId(syncedPack.id);
       if (state.activeExpressionId) {
         const exprChanged = state.activeExpressionId !== activeExpressionRef.current;
         setActiveExpressionId(state.activeExpressionId);
@@ -4165,10 +4226,7 @@ export function App() {
           exprPartOverridesRef.current = {};
           setExprPartOverrides({});
         }
-        const preset = resolveExpressionPreset(
-          state.activeExpressionId,
-          syncedPack ?? activePackRef.current
-        );
+        const preset = resolveExpressionPreset(state.activeExpressionId, syncedPack);
         obsActivePresetParamsRef.current = preset ? { ...preset.params } : null;
         if (!obsWasMirroringRef.current && preset) {
           targetExprRef.current = { ...preset.params };
@@ -4205,15 +4263,11 @@ export function App() {
       }
       if (state.stageCast && typeof state.stageCast === 'object') {
         pendingCastRef.current = null;
-        const safeGuests = Array.isArray(state.stageCast.guests)
-          ? state.stageCast.guests
-              .filter((g) => Boolean(findCharacterPack(g.characterId)))
-              .slice(0, MAX_GUESTS)
-          : [];
+        const sourceGuests = Array.isArray(state.stageCast.guests) ? state.stageCast.guests : [];
         const nextCast = recoverIfUnlinked({
           main: state.stageCast.main ?? createSoloCast().main,
-          guests: safeGuests,
-        });
+          guests: sourceGuests.filter((g) => findCharacterPack(g.characterId)).slice(0, MAX_GUESTS),
+        }, sourceGuests);
         const castKey = JSON.stringify(nextCast);
         if (castKey !== obsLastAppliedKeysRef.current.cast) {
           obsLastAppliedKeysRef.current.cast = castKey;
@@ -4340,12 +4394,10 @@ export function App() {
               obsLastFrameAtRef.current = 0;
               obsPhysicsResetSeqRef.current += 1;
               obsMirrorEpochRef.current += 1;
-            } else if (msg.state.characterId !== targetCharacterIdRef.current) {
-              obsRemoteFrameRef.current = null;
-              obsLastFrameAtRef.current = 0;
             }
             void applyObsSnapshotRef.current(msg.state);
           } else if (msg.type === 'frame:params') {
+            if (!shownCharacterIdRef.current || shownCharacterIdRef.current !== obsSnapshotCharacterRef.current) return;
             obsRemoteFrameRef.current = msg.frame;
             if (initialQueryRef.current.obsLocalPhysics) {
               bankMirrorImpulse(obsMirrorImpulseRef.current, msg.frame);
@@ -4615,11 +4667,23 @@ export function App() {
   }, [activePack.id, effectivePartStates]);
 
   const handleSnapshot = useCallback(() => {
-    const dataUrl = rendererRef.current?.captureSnapshot();
+    const renderer = rendererRef.current;
     const mainCanvas = canvasRef.current;
-    if (!dataUrl || !mainCanvas) return showToast(t.snapshotFailed);
+    const drawn = drawnStageRef.current.manifest;
+    if (!renderer || !mainCanvas || drawn?.packId !== activePack.id) return showToast(t.snapshotFailed);
+    const readable = (canvas: HTMLCanvasElement) => {
+      const gl = canvas.getContext('webgl2');
+      return stageRef.current?.contains(canvas) && gl && !gl.isContextLost() &&
+        gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0;
+    };
+    const ready = () =>
+      !miniStageOpenRef.current && !petOpenRef.current && !holoCardOpenRef.current && !sarCardOpenRef.current &&
+      drawnStageRef.current.cast === stageCast && stageCastRef.current === stageCast &&
+      drawnStageRef.current.manifest === drawn && isRendererManifestActive(renderer, drawn) && readable(mainCanvas);
+    if (!ready()) return showToast(t.snapshotFailed);
     const filename = `${activePack.id}-live2d-${Date.now()}.png`;
     const download = (href: string) => {
+      if (!href.startsWith('data:image/png')) return showToast(t.snapshotFailed);
       const a = document.createElement('a');
       a.href = href;
       a.download = filename;
@@ -4636,11 +4700,18 @@ export function App() {
       ? findMd3Backdrop(renderOptions.backgroundColorId)?.color
       : renderOptions.backgroundStyle === 'chroma' ? '#00b140' : undefined;
     if (!solid && !backdropUrl && guests.length === 0) {
-      download(dataUrl);
+      download(renderer.captureSnapshot());
       return;
     }
     // Every actor canvas covers the whole stage at the same pixel size, so they stack 1:1.
     const compose = (backdrop: HTMLImageElement | null) => {
+      const behind: HTMLCanvasElement[] = [];
+      const inFront: HTMLCanvasElement[] = [];
+      for (const guest of guests) {
+        const canvas = guestRuntimesRef.current.get(guest.key)?.getDrawnCanvas(guest.characterId);
+        if (!canvas || !readable(canvas)) return showToast(t.snapshotFailed);
+        (guest.front ? inFront : behind).push(canvas);
+      }
       const out = document.createElement('canvas');
       out.width = mainCanvas.width;
       out.height = mainCanvas.height;
@@ -4656,18 +4727,9 @@ export function App() {
         const h = backdrop.height * scale;
         ctx.drawImage(backdrop, (out.width - w) / 2, (out.height - h) / 2, w, h);
       }
-      const drawGuests = (front: boolean) => {
-        for (const guest of guests) {
-          if (guest.front !== front) continue;
-          const el = stageRef.current?.querySelector<HTMLCanvasElement>(
-            `canvas[data-stage-guest="${guest.key}"]`
-          );
-          if (el && el.width > 0 && el.height > 0) ctx.drawImage(el, 0, 0, out.width, out.height);
-        }
-      };
-      drawGuests(false);
+      for (const canvas of behind) ctx.drawImage(canvas, 0, 0, out.width, out.height);
       ctx.drawImage(mainCanvas, 0, 0);
-      drawGuests(true);
+      for (const canvas of inFront) ctx.drawImage(canvas, 0, 0, out.width, out.height);
       download(out.toDataURL('image/png'));
     };
     if (!backdropUrl) {
@@ -4676,24 +4738,33 @@ export function App() {
     }
     const backdrop = new Image();
     backdrop.crossOrigin = 'anonymous';
-    backdrop.onload = () => compose(backdrop);
+    backdrop.onload = () => ready() ? compose(backdrop) : showToast(t.snapshotFailed);
     backdrop.onerror = () => showToast(t.snapshotFailed);
     backdrop.src = backdropUrl;
   }, [
     activePack.id,
+    drawnStageRef,
+    guestRuntimesRef,
     visibleStageTheme,
     renderOptions.backgroundImageUrl,
     renderOptions.backgroundStyle,
     showToast,
-    stageCast.guests,
+    stageCast,
     renderOptions.backgroundColorId,
     t.snapshotFailed,
     t.toastSnapshotSaved,
   ]);
 
+  const captureExportRig = useCallback(() => {
+    const base = baseManifestRef.current;
+    if (!base || !manifest || base.packId !== manifest.packId) return null;
+    return snapshotRigForExport(base, manifest, wornAccessoriesRef.current);
+  }, [manifest]);
+
   const handleExportRigJson = useCallback(() => {
-    if (!manifest) return;
-    const rig = prepareRigExport(activePack, manifest, baseManifestRef.current);
+    const snapshot = captureExportRig();
+    if (!snapshot) return;
+    const rig = prepareRigExport(activePack, snapshot, baseManifestRef.current);
     if (!rig) return;
     const payload = {
       ...rig,
@@ -4708,7 +4779,7 @@ export function App() {
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
     showToast(t.toastExported);
-  }, [activePack, liveParamsRef, manifest, physicsConfig, showToast, t.toastExported]);
+  }, [activePack, captureExportRig, liveParamsRef, physicsConfig, showToast, t.toastExported]);
 
   const lookFileRef = useRef<HTMLInputElement>(null);
 
@@ -4753,7 +4824,9 @@ export function App() {
   const cubismExportBusyRef = useRef(false);
 
   const handleExportCubism = useCallback(async () => {
-    if (!manifest || cubismExportBusyRef.current) return;
+    if (cubismExportBusyRef.current) return;
+    const snapshot = captureExportRig();
+    if (!snapshot) return;
     const copy = CUBISM_EXPORT_COPY[locale];
     cubismExportBusyRef.current = true;
     setCubismExportBusy(true);
@@ -4762,10 +4835,10 @@ export function App() {
       // Loaded on demand: the PSD / ZIP encoders are only needed for this action.
       const { exportCubismPackage } = await import('./export/cubismExport');
       const result = await exportCubismPackage({
-        manifest,
-        characterName: manifest.modelName,
+        manifest: snapshot,
+        characterName: snapshot.modelName,
         locale,
-        packExpressions: activePackRef.current.expressions,
+        packExpressions: activePack.expressions,
       });
       const url = URL.createObjectURL(result.blob);
       const a = document.createElement('a');
@@ -4785,7 +4858,7 @@ export function App() {
       cubismExportBusyRef.current = false;
       setCubismExportBusy(false);
     }
-  }, [locale, manifest, showToast]);
+  }, [activePack.expressions, captureExportRig, locale, showToast]);
 
   const handleCloseCubismExport = useCallback(() => setCubismExportResult(null), []);
 
@@ -5383,7 +5456,7 @@ export function App() {
       } else if (e.key === ' ') {
         e.preventDefault();
         if (!e.repeat) handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
-      } else {
+      } else if (!e.repeat) {
         const idx = parseInt(e.key, 10);
         const presets = listExpressionPresets(activePackRef.current);
         if (idx >= 1 && idx <= Math.min(9, presets.length)) {
@@ -5574,6 +5647,7 @@ export function App() {
                 onToggleIphoneConnect={() => void handleToggleIphoneConnect()}
                 onCopyObsUrl={handleCopyObsUrl}
                 obsBridgeStatus={obsBridgeStatus}
+                privateObsPack={privateObsPack}
                 obsLockView={obsLockView}
                 onToggleObsLockView={handleToggleObsLockView}
                 obsPauseRender={obsPauseRender}
@@ -5712,7 +5786,7 @@ export function App() {
         data-mobile-feedback={mobileFeedback || undefined}
         data-mobile-sheet={isMobile && !chromeHidden && (mobileSheet || castPanelOpen || accessoryPanelOpen) ? true : undefined}
         ref={stageRef}
-        className={`${safariBleed.active ? 'absolute inset-0' : 'fixed inset-0'} z-0 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing ${stageBgClass}`}
+        className={`${safariBleed.active ? 'absolute inset-0' : 'fixed inset-0'} z-0 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing ${stageBgClass} ${hideObsCast ? '[&>canvas]:invisible' : ''}`}
         style={stageBgStyle}
         onMouseDown={handleStageMouseDown}
         onMouseMove={handleStageMouseMove}
@@ -5904,6 +5978,7 @@ export function App() {
               onClose={closeRegionFeedback}
               canvasRef={canvasRef}
               manifest={manifest}
+              partStates={effectivePartStates}
               view={mobileFeedbackView ?? mainActorView}
               mobile={isMobile}
               getParams={() => liveParamsRef.current}
@@ -6097,7 +6172,7 @@ export function App() {
           </div>
         )}
 
-        {isInitialLoading && (
+        {isInitialLoading && (!missingObsCharacter || loadingPackage) && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 pointer-events-none">
             <div className="w-10 h-10 rounded-full border-[3px] border-[var(--md-sys-color-primary)] border-t-transparent animate-spin" />
             <p className="text-[13px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
@@ -6106,7 +6181,7 @@ export function App() {
           </div>
         )}
 
-        {loadError && (
+        {(loadError || (missingObsCharacter && !loadingPackage)) && (
           <div
             role="alert"
             className="studio-load-error absolute z-20 max-w-[min(360px,90vw)] px-4 py-3 rounded-[16px] text-[13px] font-medium [overflow-wrap:anywhere]"
@@ -6115,7 +6190,7 @@ export function App() {
               color: 'var(--md-sys-color-on-error-container)',
             }}
           >
-            {rendererRef.current ? (
+            {missingObsCharacter ? <p>{t.obsCharacterUnavailable}</p> : rendererRef.current ? (
               <>
                 <p className="font-semibold">{t.loadFailed} · {resolvePackCopy(requestedPack, locale).name}</p>
                 {!isObsMode && <p className="mt-1">{t.loadRecovery}</p>}
@@ -6133,10 +6208,10 @@ export function App() {
                 {t.retry}
               </button>
             )}
-            <details className="text-xs mt-1 max-h-[24dvh] overflow-auto">
+            {loadError && <details className="text-xs mt-1 max-h-[24dvh] overflow-auto">
               <summary className="cursor-pointer py-1">{t.errorDetails}</summary>
               {loadError}
-            </details>
+            </details>}
           </div>
         )}
 

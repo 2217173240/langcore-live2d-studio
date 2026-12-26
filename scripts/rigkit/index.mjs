@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { PNG } from 'pngjs';
+import { auditRigDirectory } from './audit-layers.mjs';
 
 export function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -718,7 +719,7 @@ export function extractLayerAlpha(src, { mode = 'auto', minTransparentRatio = 0.
 
 /**
  * Atomic pack writer: stages parts, avatar, and schema:2 rig.json into a temporary directory,
- * verifies every referenced PNG exists, and swaps into targetDir atomically.
+ * checks the staged rig and textures, then swaps them into targetDir.
  */
 export function createAtomicPackWriter(targetDir, packId, width, height) {
   const parentDir = path.dirname(targetDir);
@@ -957,10 +958,10 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
     };
     fs.writeFileSync(path.join(stageDir, 'rig.json'), JSON.stringify(rig, null, 2));
 
-    // Verify all parts exist before swapping
-    for (const p of sortedParts) {
-      const f = path.join(stagePartsDir, `${p.id}.png`);
-      if (!fs.existsSync(f)) throw new Error(`Staging verification failed: missing ${f}`);
+    const { errors } = auditRigDirectory(stageDir);
+    if (errors.length) {
+      const details = errors.map(({ code, message }) => `[${code}] ${message}`).join('\n');
+      throw new Error(`${packId}: staging verification failed\n${details}`);
     }
 
     if (fs.existsSync(targetDir)) {

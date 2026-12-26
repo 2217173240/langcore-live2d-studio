@@ -2,10 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createDefaultParams } from '../src/types/live2d.ts';
+import langcore from '../src/characters/langcore/pack.json' with { type: 'json' };
 import {
   MAX_GUESTS,
+  addGuest,
   createInitialCastHydrationPlan,
   createSoloCast,
+  linkOnly,
+  patchActor,
   prunePendingCastRepo,
   recoverIfUnlinked,
 } from '../src/stage/castCore.ts';
@@ -149,32 +153,18 @@ test('prunePendingCastRepo removes only matching repo guests and preserves unrel
   assert.equal(prunePendingCastRepo(afterA, 'org/repo-b'), null);
 });
 
-test('recoverIfUnlinked relinks cast when all actors are unlinked', () => {
-  const unlinkedSolo = {
-    main: { ...createSoloCast().main, linked: false },
-    guests: [],
-  };
-  const recoveredSolo = recoverIfUnlinked(unlinkedSolo);
-  assert.equal(recoveredSolo.main.linked, true);
+test('the same held pair stays still by choice and regains controls when its only driver is filtered out', () => {
+  const pair = addGuest(createSoloCast(), langcore.id);
+  const held = patchActor(linkOnly(pair, null), null, { linked: false });
+  const mirrored = recoverIfUnlinked(held, held.guests);
+  assert.equal(mirrored.main.linked, false);
+  assert.equal(mirrored.guests[0].linked, false);
 
-  const unlinkedGroup = {
-    main: { ...createSoloCast().main, linked: false },
-    guests: [
-      { ...createSoloCast().main, key: 'g1', characterId: 'langcore', front: false, linked: false },
-    ],
-  };
-  const recoveredGroup = recoverIfUnlinked(unlinkedGroup);
-  assert.equal(recoveredGroup.main.linked, true);
-  assert.equal(recoveredGroup.guests[0].linked, true);
-
-  // Leaves cast unchanged if at least one actor is linked
-  const oneLinked = {
-    main: { ...createSoloCast().main, linked: false },
-    guests: [
-      { ...createSoloCast().main, key: 'g1', characterId: 'langcore', front: false, linked: true },
-    ],
-  };
-  assert.equal(recoverIfUnlinked(oneLinked), oneLinked);
+  const withDriver = addGuest(held, langcore.id);
+  const recovered = recoverIfUnlinked(held, withDriver.guests);
+  assert.equal(recovered.main.linked, true);
+  assert.equal(recovered.guests[0].linked, true);
+  assert.equal(recoverIfUnlinked({ main: held.main, guests: [] }, held.guests).main.linked, true);
 });
 
 test('planExternalPetOpened closes Mini Stage alongside exiting Holo Card and overlays', () => {
@@ -259,7 +249,7 @@ test('App, PetApp, render loop, consent modal, and music hook wire all concurren
   assert.match(consent, /useLayoutEffect\(/);
   assert.match(consent, /timeoutRef\.current !== null/);
 
-  // OBS failover push, reconnect clearPendingState, guest cap, and unlink recovery
+  // OBS failover push, reconnect clearPendingState and guest cap
   assert.match(app, /replayPendingOnReconnect: false/);
   assert.match(app, /sock\?\.clearPendingState\?\.\(\)/);
   assert.doesNotMatch(
@@ -267,7 +257,6 @@ test('App, PetApp, render loop, consent modal, and music hook wire all concurren
     /if \(nextPrimary && \(msg\.status\.obsCount > prevCount \|\| !prevPrimary\)\) \{[\s\S]{0,180}if \(msg\.status\.obsCount > prevCount\)/
   );
   assert.match(app, /\.slice\(0, MAX_GUESTS\)/);
-  assert.match(app, /recoverIfUnlinked\(\{/);
 
   // Desktop Pet handoff, monotonic status seq, failed-start publish, and Ctrl keyup/blur unlock
   assert.match(app, /releaseLocalMediaForPetRef\.current\(\)/);
@@ -305,13 +294,11 @@ test('App, PetApp, render loop, consent modal, and music hook wire all concurren
   assert.match(music, /validateMedia\(url, 'audio', undefined, controller\.signal\)/);
   assert.equal(MAX_GUESTS, 3);
 
-  // Desktop pet gracefulQuit notifies parent IPC immediately, OBS clears stale remote frames on state switch,
-  // and HoloCardStage blocks concurrent bundle imports during offline export.
+  // Desktop pet gracefulQuit notifies parent IPC immediately, and HoloCardStage
+  // blocks concurrent bundle imports during offline export.
   const petMain = readRepoFile('electron/pet-main.cjs');
   const holo = readRepoFile('src/components/HoloCardStage.tsx');
   assert.match(petMain, /isQuitting = true;\s*try \{\s*process\.send\?\.\(\{ type: 'quitting' \}\);/);
-  assert.match(app, /if \(characterChanged\) \{\s*obsRemoteFrameRef\.current = null;/);
-  assert.match(app, /if \(msg\.state\.characterId !== targetCharacterIdRef\.current\) \{\s*obsRemoteFrameRef\.current = null;/);
   assert.match(holo, /if \(exportingRef\.current \|\| !fileList \|\| fileList\.length === 0\) return;/);
   assert.match(holo, /if \(exportingRef\.current \|\| id !== importId\.current\)/);
   assert.match(holo, /exportingRef\.current = true;\s*setExporting\(true\);/);

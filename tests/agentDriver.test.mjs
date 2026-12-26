@@ -286,22 +286,31 @@ test('agentTimeline interpolates sparse multi-channel keyframes accurately and c
   const thinking = sampleSemanticStateMotion('thinking', 0.5);
   assert.equal(typeof thinking.ParamAngleZ, 'number');
   assert.equal(typeof thinking.ParamEyeBallY, 'number');
+});
 
-  // Precompiled timeline matches evaluateAgentKeyframes across unsorted, duplicate-t, and multi-segment keyframes
-  const complexKeyframes = [
+test('agentTimeline keeps the last value and easing per channel at a duplicate timestamp', () => {
+  const compiled = compileAgentKeyframes([
     { t: 3.0, ease: 'easeOut', params: { ParamAngleX: 30, ParamAngleY: -10 } },
     { t: 0.5, ease: 'easeIn', params: { ParamAngleX: 5 } },
     { t: 1.5, ease: 'easeInOut', params: { ParamAngleX: 15, ParamAngleY: 12 } },
     { t: 1.5, ease: 'linear', params: { ParamAngleX: 18 } }, // duplicate timestamp overwrites prior entry
     { t: 0.0, params: { ParamAngleX: -5, ParamArmL: 0.2 } },
     { t: 2.25, ease: 'linear', params: { ParamAngleX: 22 } },
-  ];
-  const compiled = compileAgentKeyframes(complexKeyframes);
-  for (const t of [-1, 0, 0.25, 0.5, 1.0, 1.5, 2.0, 2.25, 2.75, 3.0, 5.0, Number.NaN]) {
+  ]);
+  for (const [t, x, y] of [
+    [1.5, 18, 12],
+    [0.25, -2.5, 12],
+    [0.75, 8.25, 12], // One quarter of the linear segment from 5 to 18.
+    [2.25, 22, -7.25], // Y is halfway through its ease-out from 12 to -10.
+    [3, 30, -10],
+    [5, 30, -10],
+    [-1, -5, 12],
+    [Number.NaN, -5, 12],
+  ]) {
     assert.deepEqual(
       evaluateCompiledAgentKeyframes(compiled, t),
-      evaluateAgentKeyframes(complexKeyframes, t),
-      `compiled mismatch at t=${t}`
+      { ParamAngleX: x, ParamAngleY: y, ParamArmL: 0.2 },
+      `pose at t=${t}`
     );
   }
 });
@@ -1391,13 +1400,10 @@ test('Bridge excludes paused clients from primary routing, handles audio read er
     assert.equal(pausedRes.statusCode, 503);
     assert.equal(pausedRes.getJson().error, 'NO_CONNECTED_CLIENT');
 
-    // Pet connects -> becomes primary; paused Studio state reply must not zero out Pet's queueLength
+    // Pet connects -> becomes primary. Real queued playback is covered by agentPlaybackOwnership.
     const petWs = new MockWs();
     const petId = coreRouting.handleWsConnection(petWs, 'pet');
     assert.equal(coreRouting.getStatus().primaryClientId, petId);
-    petWs.receive({ type: 'event', event: 'queued', requestId: 'pet-q', queueLength: 2, ts: Date.now() });
-    studioWs.receive({ type: 'event', event: 'state', requestId: 'st-1', queueLength: 0, ts: Date.now() });
-    assert.equal(coreRouting.getStatus().queueLength, 2);
 
     // Pet closes and Studio resumes -> Studio becomes primary again
     petWs.close();

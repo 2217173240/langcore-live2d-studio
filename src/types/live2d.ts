@@ -4,13 +4,9 @@ import type { SharedStudioControl as PlayerSharedStudioControl } from 'banana-li
 export {
   EXPRESSION_PRESETS,
   PARAM_DEFINITIONS,
-  PART_GROUPS,
   VOWEL_PRESETS,
   createDefaultParams,
   type CharacterId,
-  type CharacterRenderConfig,
-  type EyeGazeConfig,
-  type HeadTurnConfig,
   type Live2DPartMeta,
   type ParamDefinition,
   type ParamGroupId,
@@ -20,10 +16,8 @@ export {
   type PhysicsConfig,
   type PhysicsExternalForce,
   type RenderOptions,
-  type RigBustConfig,
   type RigCapabilities,
   type RigManifest,
-  type RigMouthProfile,
   type VowelPreset,
 } from 'banana-live2d-player';
 
@@ -39,7 +33,7 @@ export {
   type WebcamFpsLimit,
 } from 'banana-live2d-player/tracking';
 
-export type { CharacterPack, RigHead9AxisConfig } from '../characters/types.ts';
+export type { CharacterPack } from '../characters/types.ts';
 
 export interface ExpressionPreset extends PlayerExpressionPreset {
   partVisibility?: Record<string, boolean>;

@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseReviewArgs } from '../scripts/qa/review-motion.mjs';
+import { createDefaultParams, createDefaultPhysicsConfig, Live2DPhysicsEngine } from 'banana-live2d-player';
+import { hasSustainedMotion, loadPhysics } from '../scripts/qa/physics-probe.mjs';
 
 const captureScript = fileURLToPath(new URL('../scripts/qa/capture-motion.mjs', import.meta.url));
 const script = fileURLToPath(new URL('../scripts/qa/check-physics.mjs', import.meta.url));
@@ -16,6 +18,34 @@ const run = (...args) => {
 
 let cachedRun;
 const getBaseRun = () => (cachedRun ??= run());
+
+test('checking a second checkout uses its own installed player and parameter defaults', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'qa-player-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const pkg = new URL('.', import.meta.resolve('banana-live2d-player/package.json'));
+  cpSync(pkg, join(root, 'node_modules/banana-live2d-player'), { recursive: true });
+  cpSync(new URL('../src/types/live2d.ts', import.meta.url), join(root, 'src/types/live2d.ts'));
+  const current = await import('banana-live2d-player');
+  const target = await loadPhysics(root);
+  assert.notEqual(target.Live2DPhysicsEngine, current.Live2DPhysicsEngine);
+  assert.notEqual(target.createDefaultParams, current.createDefaultParams);
+  assert.deepEqual(target.createDefaultParams(), current.createDefaultParams());
+});
+
+test('30 Hz step distinguishes settling hair from sustained and growing motion', () => {
+  const response = (hairDamping) => {
+    const engine = new Live2DPhysicsEngine();
+    const config = { ...createDefaultPhysicsConfig(), hairDamping, breathEnabled: false, autoBlink: false };
+    const input = createDefaultParams();
+    for (let i = 0; i < 15; i++) engine.update(1 / 30, input, config, false);
+    input.ParamAngleX = 30;
+    return Array.from({ length: 91 }, () => engine.update(1 / 30, input, config, false).ParamHairFront);
+  };
+  const settling = response(createDefaultPhysicsConfig().hairDamping);
+  assert.equal(hasSustainedMotion(settling), false);
+  assert.equal(hasSustainedMotion(settling.toReversed()), true);
+  assert.equal(hasSustainedMotion(response(0)), true);
+});
 
 test('check-physics --json reports every gate condition and exits with its verdict', () => {
   const { status, report } = getBaseRun();
