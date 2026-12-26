@@ -5,11 +5,17 @@ import { unzipSync } from 'fflate';
 import { PNG } from 'pngjs';
 import { browserTest } from '../helpers/browser.mjs';
 
-async function exportCommand(page, name) {
+async function exportOption(page, name) {
   await page.keyboard.press('Control+k');
   const menu = page.getByRole('dialog');
   await menu.getByRole('combobox').fill(name);
-  await menu.getByRole('option', { name: new RegExp(name, 'i') }).first().click();
+  const option = menu.getByRole('option', { name: new RegExp(name, 'i') }).first();
+  await option.waitFor();
+  return option;
+}
+
+async function exportCommand(page, name) {
+  await (await exportOption(page, name)).click();
 }
 
 browserTest('a first VTS export explains why the character is not ready', async (t, { page, origin }) => {
@@ -64,17 +70,17 @@ browserTest('stage exports wait for the selected character and recover after a f
   await page.getByRole('button', { name: /Switch Character · Sori/ }).waitFor();
   assert.deepEqual(names, []);
 
-  async function download(action) {
-    const file = page.waitForEvent('download');
-    await action();
-    return readFile(await (await file).path());
+  async function download(button) {
+    // Arm the listener at the export action, after finding the menu item.
+    const [file] = await Promise.all([page.waitForEvent('download'), button.click()]);
+    return readFile(await file.path());
   }
-  const rig = JSON.parse(await download(() => exportCommand(page, 'Export rig.json')));
+  const rig = JSON.parse(await download(await exportOption(page, 'Export rig.json')));
   assert.equal(rig.packId, 'sori');
   assert.equal(rig.modelName, expected.modelName);
-  const png = PNG.sync.read(await download(() => snap.click()));
+  const png = PNG.sync.read(await download(snap));
   assert.ok(png.data.some((value, i) => i % 4 === 3 && value > 0));
-  const files = unzipSync(await download(() => exportCommand(page, 'VTube Studio')));
+  const files = unzipSync(await download(await exportOption(page, 'VTube Studio')));
   const parts = JSON.parse(Buffer.from(files['parts.json']));
   assert.equal(parts.character, expected.modelName);
   assert.equal(parts.parts.length, expected.parts.length);

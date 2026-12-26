@@ -20,6 +20,8 @@ browserTest('opening SAR exits Holo Card, pauses the same Studio agent and resum
   await sar.waitFor();
   assert.equal(await holo.count(), 0);
   assert.equal(await agent(true), id);
+  // The dialog mounts before the first WebGL frame can be displayed.
+  await sar.locator('.sar-play:enabled').waitFor();
   await sar.getByRole('button', { name: 'Close', exact: true }).first().click();
   await sar.waitFor({ state: 'hidden' });
   await page.locator('[data-stage-cast-toggle]').first().waitFor();
