@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { parseRigManifest } from 'banana-live2d-player';
+import { setTimeout as wait } from 'node:timers/promises';
+import { buildVisemeTimeline } from 'banana-live2d-player/lipsync';
 import { fineMouthFromTracking } from 'banana-live2d-player/tracking';
 import {
   createDefaultParams,
@@ -144,4 +146,30 @@ test('manual rigging instructions cover fine controls and reference only availab
       assert.deepEqual(mentioned, new Set([...ids].filter(id => id.startsWith('mouth_'))), stem + ':' + locale);
     }
   }
+});
+
+test('a resumed gesture releases the final vowel when its text has finished', async (t) => {
+  const driver = new AgentDriverEngine({ role: 'studio' });
+  t.after(() => driver.dispose());
+  const speech = { text: '랑코어', rate: 2.5 };
+  const timeline = await buildVisemeTimeline(speech.text, speech.rate);
+  await driver.startClip({
+    requestId: 'gesture',
+    allowAudio: false,
+    allowRecord: false,
+    payload: { speech, keyframes: [{ t: 3, params: { ParamAngleX: 14 } }] },
+  });
+
+  const pose = createDefaultParams();
+  driver.sample(pose, 0.1);
+  assert.ok(pose.ParamMouthOpenY > 0.5);
+  driver.setFrameLoopSuspended(true);
+  await wait(timeline.totalMs + 20);
+  driver.setFrameLoopSuspended(false);
+  driver.sample(pose, 0.016);
+  assert.equal(pose.ParamAngleX, 14);
+  assert.equal(pose.ParamMouthOpenY, 0);
+  assert.equal(pose.ParamMouthForm, 0.25);
+  assert.equal(pose.ParamMouthFunnel, 0);
+  assert.equal(pose.ParamMouthPucker, 0);
 });

@@ -1325,18 +1325,12 @@ export class AgentDriverEngine {
     }
 
     // 3. Lip-sync: fuse Web Audio AnalyserNode RMS + AIUEO viseme timeline
-    const hasSpeech = Boolean(clip.visemeTimeline || clip.analyser);
-    if (hasSpeech) {
-      const mouthTarget: MouthShape = { ...VISEME_SHAPES.REST };
-
-      if (clip.visemeTimeline) {
-        const seg = findSegmentAt(clip.visemeTimeline, elapsedSec * 1000);
-        const shape = seg ? VISEME_SHAPES[seg.viseme] : VISEME_SHAPES.REST;
-        mouthTarget.open = shape.open;
-        mouthTarget.form = shape.form;
-        mouthTarget.funnel = shape.funnel;
-        mouthTarget.pucker = shape.pucker;
-      }
+    const timeline = clip.visemeTimeline;
+    if (timeline || clip.analyser) {
+      // A gesture can outlast the transcript. Use the timeline scaled to the audio, if any.
+      const elapsedMs = elapsedSec * 1000;
+      const segment = timeline && elapsedMs < timeline.totalMs ? findSegmentAt(timeline, elapsedMs) : null;
+      const mouthTarget = { ...VISEME_SHAPES[segment?.viseme ?? 'REST'] };
 
       if (clip.analyser && clip.analyserBuf) {
         clip.analyser.getByteTimeDomainData(clip.analyserBuf);
@@ -1350,7 +1344,7 @@ export class AgentDriverEngine {
         const rmsAlpha = 1 - Math.exp(-(energy > this.smoothedRms ? 28 : 14) * dt);
         this.smoothedRms = resumed ? energy : lerp(this.smoothedRms, energy, rmsAlpha);
 
-        if (clip.visemeTimeline) {
+        if (timeline) {
           // Modulate viseme openness by actual audio envelope so silent pauses close naturally
           mouthTarget.open = clamp(
             mouthTarget.open * (0.28 + 0.85 * this.smoothedRms),
