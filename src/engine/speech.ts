@@ -321,10 +321,6 @@ export class SpeechEngine {
 
   public readonly getSnapshot = (): SpeechUiState => this.snapshot;
 
-  public isSpeaking(): boolean {
-    return this.speaking;
-  }
-
   public updateSettings(patch: Partial<SpeechSettings>): void {
     const previous = this.settings;
     const endpointChanged = patch.cloudBaseUrl !== undefined &&
@@ -363,6 +359,8 @@ export class SpeechEngine {
 
     this.stop();
     const token = ++this.token;
+    this.timeline = null;
+    Object.assign(this.shape, VISEME_SHAPES.REST);
     this.paceScale = 1;
     this.voiceHasBoundary = false;
     this.chunkHadBoundary = false;
@@ -399,14 +397,12 @@ export class SpeechEngine {
    */
   public sampleMouth(out: MouthShape, dtSec: number): boolean {
     const now = performance.now();
-    if (!this.speaking) {
-      // Do not clear the timeline while waiting for sound: network voices start slowly and the mouth would freeze
-      if (!this.awaitingStart && (!this.timeline || now > this.endAt + RELEASE_MS)) {
-        this.timeline = null;
-        return false;
-      }
+    // Keep the upcoming chunk ready without overriding the current mouth source.
+    if (this.awaitingStart || !this.timeline) return false;
+    if (!this.speaking && now > this.endAt + RELEASE_MS) {
+      this.timeline = null;
+      return false;
     }
-    if (!this.timeline) return false;
 
     let tOpen = 0;
     let tForm = VISEME_SHAPES.REST.form;
@@ -725,7 +721,7 @@ export class SpeechEngine {
     this.releaseActiveUtterance();
     const chunk = this.chunks[this.chunkIndex];
     if (!chunk) {
-      this.finish();
+      this.stop();
       return;
     }
 
@@ -774,7 +770,7 @@ export class SpeechEngine {
     utter.onerror = (e: SpeechSynthesisErrorEvent) => {
       if (token !== this.token || this.activeUtterance !== utter) return;
       if (e.error === 'canceled' || e.error === 'interrupted') {
-        this.finish();
+        this.stop();
         return;
       }
       this.token += 1;
@@ -979,7 +975,7 @@ export class SpeechEngine {
 
     source.onended = () => {
       if (token !== this.token) return;
-      this.finish();
+      this.stop();
     };
 
     const clearSuspendTimer = () => {
@@ -994,7 +990,7 @@ export class SpeechEngine {
         this.cloudSuspendTimer = null;
         if (token !== this.token) return;
         if (ctx.state !== 'running') {
-          this.finish();
+          this.stop();
         }
       }, Math.min(this.audioResumeTimeoutMs, CLOUD_SUSPEND_TIMEOUT_MS));
     };
@@ -1019,7 +1015,7 @@ export class SpeechEngine {
     this.cloudPlaybackWatchdog = globalThis.setTimeout(() => {
       this.cloudPlaybackWatchdog = null;
       if (token !== this.token) return;
-      this.finish();
+      this.stop();
     }, Math.max(decodedDurationMs + CLOUD_PLAYBACK_WATCHDOG_GRACE_MS, 3_000));
 
     this.audioStartCtxTime = ctx.currentTime;
@@ -1035,15 +1031,6 @@ export class SpeechEngine {
     }
     this.analyser.getFloatFrequencyData(this.freqDb);
     return extractLiveFormantCues(this.freqDb, this.ctx.sampleRate);
-  }
-
-  private finish(): void {
-    this.token += 1;
-    this.teardownPlayback();
-    this.endAt = performance.now();
-    this.chunks = [];
-    this.chunkIndex = 0;
-    this.setStatus('idle', null);
   }
 
   private teardownPlayback(): void {
@@ -1104,6 +1091,7 @@ export class SpeechEngine {
       }
     }
 
+    if (!this.speaking) this.timeline = null;
     this.speaking = false;
     this.awaitingStart = false;
     this.speechEnergy = 0;
