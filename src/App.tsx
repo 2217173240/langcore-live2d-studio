@@ -4635,6 +4635,7 @@ export function App() {
     });
 
     agentDriverRef.current = engine;
+    obsSyncBackgroundTickerRef.current?.();
     engine.setPaused(
       shouldPauseStudioAgentDriver({
         petOpen: petOpenRef.current,

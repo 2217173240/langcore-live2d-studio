@@ -375,21 +375,25 @@ export function useMainStageRenderLoop(
           }, 20)
         : null;
 
+      // PiP can supply frames while Studio is hidden, and can itself be hidden.
+      const frameDocument = targetWindow?.document ?? document;
       const syncBackgroundTicker = () => {
-        if (!bgTicker) return;
-        if (document.hidden && opts.obsCountRef.current > 0 && opts.obsIsPrimaryRef.current) {
+        if (bgTicker && document.hidden && opts.obsCountRef.current > 0 && opts.obsIsPrimaryRef.current) {
           bgTicker.start();
         } else {
-          bgTicker.stop();
+          bgTicker?.stop();
         }
+        opts.agentDriverRef.current?.setFrameLoopSuspended(frameDocument.hidden && !bgTicker?.isRunning());
       };
 
       opts.obsSyncBackgroundTickerRef.current = syncBackgroundTicker;
       document.addEventListener('visibilitychange', syncBackgroundTicker);
+      if (targetWindow) frameDocument.addEventListener('visibilitychange', syncBackgroundTicker);
       syncBackgroundTicker();
 
       return () => {
         document.removeEventListener('visibilitychange', syncBackgroundTicker);
+        if (targetWindow) frameDocument.removeEventListener('visibilitychange', syncBackgroundTicker);
         if (opts.obsSyncBackgroundTickerRef.current === syncBackgroundTicker) {
           opts.obsSyncBackgroundTickerRef.current = null;
         }
