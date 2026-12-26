@@ -474,6 +474,7 @@ import {
   hasPngSignature,
   isEyeLayerId,
   isMouthLayerId,
+  refreshSavedPart,
 } from '/model.mjs';
 
 const staging = createStagingStore({
@@ -482,6 +483,7 @@ const staging = createStagingStore({
   },
 });
 
+const savingParts = new Set();
 const state = {
   charId: new URLSearchParams(location.search).get('char') || '',
   studioUrl: 'http://localhost:5179',
@@ -632,7 +634,7 @@ function renderMetaAndControls() {
   const staged = p ? staging.get(p.id) : null;
   for (const id of ['savePartBtn', 'bannerSaveBtn']) {
     const button = document.getElementById(id);
-    button.disabled = !staged || !p?.canSavePng;
+    button.disabled = !staged || !p?.canSavePng || savingParts.has(p);
     button.title = p && !p.canSavePng ? 'Preview only. Download the PNG separately to preserve the original format.' : '';
   }
   document.getElementById('stagePngInput').disabled = !p;
@@ -945,12 +947,12 @@ async function stageReplacementFile(file) {
 
 async function saveSelectedPart() {
   const p = getSelectedPart();
-  if (!p) return;
+  if (!p || savingParts.has(p)) return;
   const staged = staging.get(p.id);
   if (!staged) return;
 
-  const btn = document.getElementById('savePartBtn');
-  btn.disabled = true;
+  savingParts.add(p);
+  renderMetaAndControls();
   try {
     const res = await fetch(
       `/api/save-part?char=${encodeURIComponent(state.charId)}&part=${encodeURIComponent(p.id)}`,
@@ -961,25 +963,19 @@ async function saveSelectedPart() {
       }
     );
     const data = await res.json();
-    if (staging.get(p.id) !== staged) return;
     if (!res.ok) {
-      toast(data.error || 'Save rejected by server. Original left intact.', true);
+      if (state.parts.includes(p)) toast(data.error || 'Save rejected by server. Original left intact.', true);
       return;
     }
-    staging.markSaved(p.id);
-    state.cacheBust = Date.now();
-    const rel = String(p.src || '').replace(/^\.\//, '');
-    const freshImg = await loadImage(`/assets/${encodeURI(rel)}?t=${state.cacheBust}`);
-    if (!state.parts.includes(p)) return;
-    state.diskImages.set(p.id, freshImg);
-    p.stats = { ...data.stats, relPath: rel };
-    state.channelCache.clear();
+    const refreshed = await refreshSavedPart(state, staging, p, staged, data.stats, loadImage);
+    if (!refreshed) return;
     renderAll();
     fitTextureView();
     toast(`Saved ${p.id}.png (${data.stats.width}×${data.stats.height}) — backup created, rig.json unchanged.`);
   } catch (err) {
-    toast(`Save failed: ${err instanceof Error ? err.message : String(err)}`, true);
+    if (state.parts.includes(p)) toast(`Save failed: ${err instanceof Error ? err.message : String(err)}`, true);
   } finally {
+    savingParts.delete(p);
     renderMetaAndControls();
   }
 }

@@ -131,6 +131,20 @@ export function createCharacterLoader(loadParts, loadImage) {
   };
 }
 
+/** A completed write changes the disk copy even if its staged preview was discarded or replaced. */
+export async function refreshSavedPart(state, staging, part, saved, stats, loadImage) {
+  if (!state.parts.includes(part)) return false;
+  const rel = String(part.src || '').replace(/^\.\//, '');
+  state.cacheBust = Date.now();
+  const image = await loadImage(`/assets/${encodeURI(rel)}?t=${state.cacheBust}`);
+  if (!state.parts.includes(part)) return false;
+  state.diskImages.set(part.id, image);
+  part.stats = { ...stats, relPath: rel };
+  state.channelCache.clear();
+  if (staging.get(part.id) === saved) staging.markSaved(part.id);
+  return true;
+}
+
 /**
  * Pure in-memory staging store for mouth-layer PNG replacements.
  * Nothing touches disk until an explicit Save request is issued by the caller.

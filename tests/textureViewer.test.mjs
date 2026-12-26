@@ -16,6 +16,7 @@ import {
   isMouthLayerId,
   planMouthDraw,
   planPartsDraw,
+  refreshSavedPart,
 } from '../scripts/texture-viewer/model.mjs';
 import {
   createTextureViewerServer,
@@ -129,6 +130,45 @@ test('model: a late pack response or texture cannot replace a newer character wi
   assert.equal(await second, null);
   assert.equal(current.pack.id, 'current');
   assert.equal(current.diskImages.get('eye'), '/assets/current/eye.png?t=3');
+});
+
+test('model: a successful save refreshes disk after discard without clearing a newer replacement', async () => {
+  const part = { id: 'eye', src: './kimi/eye.png', stats: { width: 42 } };
+  const state = { parts: [part], diskImages: new Map(), channelCache: new Map() };
+  const staging = createStagingStore();
+  const saved = staging.stage(part.id, { width: 84, height: 62 });
+  staging.discard(part.id);
+  await refreshSavedPart(state, staging, part, saved, { width: 84 }, async () => 'saved');
+  assert.equal(state.diskImages.get(part.id), 'saved');
+  assert.equal(part.stats.width, 84);
+  assert.equal(staging.count(), 0);
+
+  const next = staging.stage(part.id, { width: 126, height: 93 });
+  const newer = staging.stage(part.id, { width: 84, height: 62 });
+  await refreshSavedPart(state, staging, part, next, { width: 126 }, async () => 'next');
+  assert.equal(staging.get(part.id), newer);
+  staging.discard(part.id);
+  assert.equal(state.diskImages.get(part.id), 'next');
+  assert.equal(part.stats.width, 126);
+});
+
+test('model: a pack switch during the saved image reload leaves the new pack untouched', async () => {
+  const part = { id: 'eye', src: './kimi/eye.png' };
+  const state = { parts: [part], diskImages: new Map(), channelCache: new Map() };
+  const staging = createStagingStore();
+  const saved = staging.stage(part.id, { width: 84, height: 62 });
+  const image = Promise.withResolvers();
+  const pending = refreshSavedPart(state, staging, part, saved, { width: 84 }, () => image.promise);
+  state.parts = [{ id: 'eye', src: './gpt/eye.png' }];
+  state.diskImages.set('eye', 'gpt');
+  staging.discardAll();
+  const current = staging.stage('eye', { width: 46, height: 23 });
+  image.resolve('kimi');
+  assert.equal(await pending, false);
+  assert.equal(state.diskImages.get('eye'), 'gpt');
+  assert.equal(staging.get('eye'), current);
+  assert.equal(await refreshSavedPart(state, staging, part, saved, {}, assert.fail), false);
+  assert.equal(staging.get('eye'), current);
 });
 
 test('model: staging store keeps replacements in memory, supports discard, and respects optional allowedIds', () => {
