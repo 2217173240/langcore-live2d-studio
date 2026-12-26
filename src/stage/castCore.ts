@@ -88,7 +88,7 @@ export function createSoloCast(): StageCast {
 }
 
 let guestKeySeq = 0;
-export function nextGuestKey(): string {
+function nextGuestKey(): string {
   guestKeySeq += 1;
   return `guest-${Date.now().toString(36)}-${guestKeySeq}`;
 }
@@ -274,16 +274,6 @@ export function resolveParsedCast(
   }
   const cast = recoverIfUnlinked({ main: { ...parsed.main }, guests }, parsed.guests);
   return { cast, unresolvedRemoteCount, hasResolvedRemote };
-}
-
-/** Decodes a raw cast string synchronously against `resolvePackId`. Returns null if malformed. */
-export function decodeCastWithResolver(
-  raw: string | null | undefined,
-  resolvePackId: (rawId: string) => CharacterId | undefined
-): StageCast | null {
-  const parsed = parseRawCast(raw);
-  if (!parsed) return null;
-  return resolveParsedCast(parsed, resolvePackId).cast;
 }
 
 /**

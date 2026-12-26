@@ -2170,7 +2170,11 @@ export function App() {
         let petSelectionBlocked = false;
         if (pkg.characters.length > 0) {
           registerRemoteCharacterPacks(pkg.characters);
-          if (opts?.autoSelectCharacter && !obsSnapshotCharacterRef.current) {
+          if (
+            opts?.autoSelectCharacter &&
+            !obsSnapshotCharacterRef.current &&
+            targetCharacterIdRef.current === initialQueryRef.current.charId
+          ) {
             const rawChar = initialQueryRef.current.rawCharParam;
             const matched =
               (rawChar && pkg.characters.find((c) => c.id === rawChar || c.id.endsWith(`:${rawChar}`))) ||
@@ -2264,8 +2268,15 @@ export function App() {
   // Auto-load GitHub packages from `?pkg=owner/repo` and legacy `?accessories=owner/repo` once on mount.
   // One-shot + localeRef ensures switching UI language never re-fetches repos, switches character, or resets accessories.
   useEffect(() => {
+    const { rawCharParam, charId } = initialQueryRef.current;
     return initialPackageAutoLoadRef.current.start(
-      (spec, opts) => loadGitHubPackageRepoRef.current(spec, opts),
+      (spec, opts) => loadGitHubPackageRepoRef.current(spec, {
+        ...opts,
+        // A full gh: id names its own repo. A matching built-in is already selected.
+        autoSelectCharacter: rawCharParam !== charId && (
+          opts.autoSelectCharacter || (!!rawCharParam && isRemoteCharacterFromRepo(rawCharParam, spec))
+        ),
+      }),
       ({ hadError }) => {
         const pending = pendingCastRef.current;
         if (!pending) return;
@@ -2278,7 +2289,7 @@ export function App() {
         }
       }
     );
-  }, [initialPackageAutoLoadRef, isObsMode]);
+  }, [initialPackageAutoLoadRef, initialQueryRef, isObsMode]);
 
   // The OBS / stream window mirrors what the studio tab is wearing (localStorage fallback when WS mirror is offline).
   useEffect(() => {

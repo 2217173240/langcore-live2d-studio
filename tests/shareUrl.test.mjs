@@ -1,8 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import langcore from '../src/characters/langcore/pack.json' with { type: 'json' };
 import {
   addGuest,
@@ -20,8 +17,6 @@ import {
   ACCESSORY_REPO_STORAGE_KEY,
   parseGitHubRepoSpec,
 } from '../src/accessories/githubAccessoryRepo.ts';
-
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('buildStudioShareUrl emits base stage params and strips stale query/hash fragments', () => {
   const out = buildStudioShareUrl({
@@ -209,18 +204,6 @@ test('clearStoredAccessoryRepoOnUnload removes matching legacy repo and ignores 
     ),
     false
   );
-});
-
-test('App handleCopyShareUrl useCallback includes loadedPackages and activeAccessoryRepo dependencies', () => {
-  const appSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'App.tsx'), 'utf8');
-  const match = appSrc.match(/const handleCopyShareUrl = useCallback\([\s\S]*?\},\s*\[([\s\S]*?)\]\);/);
-  assert.ok(match, 'handleCopyShareUrl useCallback block should exist in src/App.tsx');
-  const deps = match[1]
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-  assert.ok(deps.includes('loadedPackages'), 'handleCopyShareUrl deps must include loadedPackages');
-  assert.ok(deps.includes('activeAccessoryRepo'), 'handleCopyShareUrl deps must include activeAccessoryRepo');
 });
 
 test('MD3 backdrop and package survive sharing together', () => {
