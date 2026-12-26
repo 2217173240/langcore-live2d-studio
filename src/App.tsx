@@ -134,16 +134,32 @@ import type { HeadAngles } from './components/headDirections';
 const LazyMiniStagePipView = lazy(() =>
   import('./components/MiniStagePipView').then((m) => ({ default: m.MiniStagePipView }))
 );
-import { MobileStudioChrome, type MobileSheetId } from './components/MobileStudioChrome';
+import type { MobileSheetId } from './components/MobileStudioChrome';
+import { LazyChunkBoundary } from './components/LazyChunkBoundary';
+import { createRetryableLazy, LAZY_CHUNK_COPY } from './components/lazyChunkLoader';
+const mobileStudioChromeLoader = createRetryableLazy(
+  () => import('./components/MobileStudioChrome').then((m) => ({ default: m.MobileStudioChrome })),
+  { exportName: 'MobileStudioChrome' }
+);
 import { WorkshopShelf } from './components/WorkshopShelf';
 import { itemSlug } from './sarCard/sarPresets';
 const LazyCommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 );
-import { CubismExportDialog, type CubismExportSummary } from './components/CubismExportDialog';
-import { PrivacyConfirmDialog } from './components/PrivacyConfirmDialog';
+import type { CubismExportSummary } from './components/CubismExportDialog';
+const cubismExportDialogLoader = createRetryableLazy(
+  () => import('./components/CubismExportDialog').then((m) => ({ default: m.CubismExportDialog })),
+  { exportName: 'CubismExportDialog' }
+);
+const privacyConfirmDialogLoader = createRetryableLazy(
+  () => import('./components/PrivacyConfirmDialog').then((m) => ({ default: m.PrivacyConfirmDialog })),
+  { exportName: 'PrivacyConfirmDialog' }
+);
 import { CUBISM_EXPORT_COPY } from './export/cubismPrompt';
-import { ShortcutHelpModal } from './components/ShortcutHelpModal';
+const shortcutHelpModalLoader = createRetryableLazy(
+  () => import('./components/ShortcutHelpModal').then((m) => ({ default: m.ShortcutHelpModal })),
+  { exportName: 'ShortcutHelpModal' }
+);
 import { REGION_FEEDBACK_BUTTON_LABEL } from './components/regionFeedbackLabels';
 const LazyRegionFeedback = lazy(() =>
   import('./components/RegionFeedback').then((m) => ({ default: m.RegionFeedback }))
@@ -591,6 +607,23 @@ export function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [privacyConfirmOpen, setPrivacyConfirmOpen] = useState<boolean>(false);
+  const [, setLazyChunkRetryTick] = useState(0);
+  const retryMobileChromeChunk = useCallback(() => {
+    mobileStudioChromeLoader.reset();
+    setLazyChunkRetryTick((n) => n + 1);
+  }, []);
+  const retryShortcutHelpChunk = useCallback(() => {
+    shortcutHelpModalLoader.reset();
+    setLazyChunkRetryTick((n) => n + 1);
+  }, []);
+  const retryCubismExportChunk = useCallback(() => {
+    cubismExportDialogLoader.reset();
+    setLazyChunkRetryTick((n) => n + 1);
+  }, []);
+  const retryPrivacyConfirmChunk = useCallback(() => {
+    privacyConfirmDialogLoader.reset();
+    setLazyChunkRetryTick((n) => n + 1);
+  }, []);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [manifest, setManifest] = useState<RigManifest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -5481,9 +5514,16 @@ export function App() {
       )}
 
       {/* Mobile & Compact Tablet Chrome (< 1024px) */}
-      {!isObsMode && isMobile && !holoCardOpen && (
+      {!isObsMode && isMobile && !holoCardOpen && (() => {
+        const MobileChrome = mobileStudioChromeLoader.getComponent();
+        return (
         <div inert={mobileChromeOff} aria-hidden={mobileChromeOff} className={mobileChromeOff ? 'chrome-off' : 'contents'}>
-        <MobileStudioChrome
+        <LazyChunkBoundary
+          variant="chrome"
+          onRetry={retryMobileChromeChunk}
+        >
+        <MobileChrome
+          key={mobileStudioChromeLoader.getAttempt()}
           quickActions={quickActions}
           revealGroup={parameterTarget?.group}
           activeCharacterId={activePack.id}
@@ -5560,8 +5600,10 @@ export function App() {
           onExportCubism={handleExportCubism}
           cubismExportBusy={cubismExportBusy}
         />
+        </LazyChunkBoundary>
         </div>
-      )}
+        );
+      })()}
 
       {/* Full-Bleed Live2D WebGL2 Stage (Mouse + Multi-Touch Pinch/Pan/Follow) */}
       <main
@@ -6483,15 +6525,56 @@ export function App() {
       )}
 
       {/* Keyboard Shortcuts Reference Modal (?) */}
-      {!isObsMode && <ShortcutHelpModal open={shortcutsOpen} onClose={handleCloseShortcuts} />}
-      {!isObsMode && <CubismExportDialog result={cubismExportResult} onClose={handleCloseCubismExport} />}
-      {!isObsMode && (
-        <PrivacyConfirmDialog
-          open={privacyConfirmOpen}
-          onCancel={handleCancelPrivacyOff}
-          onConfirm={handleConfirmPrivacyOff}
-        />
-      )}
+      {!isObsMode && shortcutsOpen && (() => {
+        const ShortcutHelp = shortcutHelpModalLoader.getComponent();
+        return (
+          <LazyChunkBoundary
+            variant="modal"
+            onRetry={retryShortcutHelpChunk}
+            onDismiss={handleCloseShortcuts}
+          >
+            <ShortcutHelp
+              key={shortcutHelpModalLoader.getAttempt()}
+              open={shortcutsOpen}
+              onClose={handleCloseShortcuts}
+            />
+          </LazyChunkBoundary>
+        );
+      })()}
+      {!isObsMode && cubismExportResult && (() => {
+        const CubismDialog = cubismExportDialogLoader.getComponent();
+        return (
+          <LazyChunkBoundary
+            variant="modal"
+            onRetry={retryCubismExportChunk}
+            onDismiss={handleCloseCubismExport}
+          >
+            <CubismDialog
+              key={cubismExportDialogLoader.getAttempt()}
+              result={cubismExportResult}
+              onClose={handleCloseCubismExport}
+            />
+          </LazyChunkBoundary>
+        );
+      })()}
+      {!isObsMode && privacyConfirmOpen && (() => {
+        const PrivacyDialog = privacyConfirmDialogLoader.getComponent();
+        return (
+          <LazyChunkBoundary
+            variant="modal"
+            safetyNote={LAZY_CHUNK_COPY[locale].privacySafeNote}
+            onRetry={retryPrivacyConfirmChunk}
+            onDismiss={handleCancelPrivacyOff}
+          >
+            <PrivacyDialog
+              key={privacyConfirmDialogLoader.getAttempt()}
+              open={privacyConfirmOpen}
+              onCancel={handleCancelPrivacyOff}
+              onConfirm={handleConfirmPrivacyOff}
+            />
+          </LazyChunkBoundary>
+        );
+      })()}
       {!isObsMode && tourOpen && (
         <Suspense fallback={null}>
           <LazyStudioTour open={tourOpen} isMobile={isMobile} onClose={handleCloseTour} />
