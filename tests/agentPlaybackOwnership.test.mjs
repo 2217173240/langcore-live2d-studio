@@ -64,8 +64,25 @@ async function bridge(t) {
     await until(() => status().clients.filter((c) => c.characterId === pack.id).length === before + 1);
     return engine;
   };
-  return { base, url, server, root, status, post, connect };
+  return { base, url, server, root, status, post, connect, sockets };
 }
+
+test('the same renderer reconnects without replaying work from the lost connection', { timeout: 10000 }, async (t) => {
+  const { connect, sockets, post, status } = await bridge(t);
+  await connect('studio');
+  const initial = status().primaryClientId;
+  await post('perform', { requestId: 'old', durationSec: 30 });
+  await post('perform', { requestId: 'pending', durationSec: 30 });
+  await until(() => status().queueLength === 1);
+  const [socket] = sockets.clients;
+  socket.terminate();
+  await until(() => status().connectedClients === 0);
+  await until(() => status().clients.some((c) => c.clientId !== initial && c.characterId === pack.id));
+  await post('perform', { requestId: 'new', durationSec: 30 });
+  await until(() => status().lastEvent?.requestId === 'new');
+  assert.equal(status().activeRequestId, 'new');
+  assert.equal(status().queueLength, 0);
+});
 
 test('a primary interruption follows pending work across a handoff and preserves role-specific clips', { timeout: 10000 }, async (t) => {
   const { post, connect, status } = await bridge(t);
@@ -257,4 +274,38 @@ test('a direct stream cannot reclaim a completed export, and stop leaves finishe
   assert.deepEqual(readdirSync(join(root, 'exports')), ['take.webm']);
   assert.deepEqual(readFileSync(join(root, 'exports', 'take.webm')), clips.newer);
   assert.equal((await fetch(direct, { method: 'POST', body: clips.original })).status, 200);
+});
+
+test('a disconnected owner may finish only a completed recording with no newer claim', { timeout: 10000 }, async (t) => {
+  const clips = recordings(t);
+  if (!clips) return;
+  const { base, url, server, root, post, status } = await bridge(t);
+  const take = async (ws, outputPath, done) => {
+    const incoming = once(ws, 'message', { signal: t.signal });
+    await post('perform', { record: { outputPath } });
+    const { requestId, playbackId } = JSON.parse((await incoming)[0]);
+    const report = (event) => ws.send(JSON.stringify({ type: 'event', requestId, playbackId, event, ts: Date.now() }));
+    report('started');
+    if (done) report('done');
+    await until(() => status().lastEvent?.requestId === requestId && status().lastEvent.event === (done ? 'done' : 'started'));
+    return base + 'upload-export?' + new URLSearchParams({ path: outputPath, playbackId });
+  };
+  const first = await recordingClient(url, status);
+  const finished = await take(first, 'finished.webm', true);
+  const finish = await beginUpload(t, server, finished, clips.original);
+  const old = await take(first, 'retry.webm', true);
+  const unfinished = await take(first, 'incomplete.webm', false);
+  first.terminate();
+  await until(() => status().connectedClients === 0);
+  const second = await recordingClient(url, status);
+  const replacement = await take(second, 'exports/retry.webm', true);
+  const upload = async (endpoint, body) => (await fetch(endpoint, { method: 'POST', body })).status;
+  assert.equal(await upload(unfinished, clips.original), 409);
+  assert.equal(await upload(old, clips.original), 409);
+  assert.equal(await finish(), 200);
+  assert.equal(await upload(finished, clips.newer), 409);
+  assert.equal(await upload(replacement, clips.newer), 200);
+  assert.deepEqual(readdirSync(join(root, 'exports')).sort(), ['finished.webm', 'retry.webm']);
+  assert.deepEqual(readFileSync(join(root, 'exports', 'finished.webm')), clips.original);
+  assert.deepEqual(readFileSync(join(root, 'exports', 'retry.webm')), clips.newer);
 });
