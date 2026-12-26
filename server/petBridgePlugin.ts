@@ -1,11 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import type { Plugin, ViteDevServer } from 'vite';
 import { WebSocketServer } from 'ws';
+import { resolveElectronBinary } from './electronBinary.ts';
 import type { PetCommandAction } from '../src/types/petBridge.ts';
 import {
   PET_WS_MAX_PAYLOAD_BYTES,
@@ -16,22 +15,9 @@ import {
   type PetProcessLauncher,
 } from './petBridgeCore.ts';
 
-const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const ELECTRON_ENTRY = path.join(PROJECT_ROOT, 'electron', 'pet-main.cjs');
-
-function resolveElectronBinary(): string | null {
-  try {
-    const resolved = require('electron') as unknown;
-    if (typeof resolved === 'string' && existsSync(resolved)) {
-      return resolved;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 function resolveDevOrigin(server: ViteDevServer, hostHeader?: string): string {
   const addr = server.httpServer?.address() as AddressInfo | string | null | undefined;
