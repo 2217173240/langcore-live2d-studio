@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { parseRigManifest } from 'banana-live2d-player';
+import { parseRigManifest, resolveGripOrder } from 'banana-live2d-player';
 
 test('parseRigManifest accepts a declarative grip and rejects malformed ones', () => {
   const part = (id, extra = {}) => ({
@@ -14,8 +14,6 @@ test('parseRigManifest accepts a declarative grip and rejects malformed ones', (
     headPivot: [50, 30], neckPivot: [50, 40], eyeLCenter: [60, 20], eyeRCenter: [40, 20], mouthCenter: [50, 28],
     bust: false, parts: [part('skirt_pleated'), arm],
   });
-  const ok = parseRigManifest(rig(part('arm_R', { grip: { part: 'skirt_pleated', at: [20, 40] } })), 'pack');
-  assert.deepEqual(ok.parts.find((p) => p.id === 'arm_R').grip, { part: 'skirt_pleated', at: [20, 40] });
   const grip = { part: 'skirt_pleated', at: [20, 40] };
   for (const bad of [
     null, false, [], 'skirt_pleated', {}, { ...grip, at: [20] }, { ...grip, at: [20, 40, 60] },
@@ -31,18 +29,22 @@ test('parseRigManifest accepts a declarative grip and rejects malformed ones', (
   assert.throws(() => parse({ ...arm, bounds }, skirt), /outside "arm_R"/);
   assert.throws(() => parse(arm, { ...skirt, bounds }), /outside "skirt_pleated"/);
   assert.throws(() => parse(arm, skirt, skirt), /one unique target/);
-  assert.equal(parse(arm, { ...skirt, grip: { ...grip, part: 'body' } }, part('body')).parts.length, 3);
+  const chain = parse(arm, { ...skirt, grip: { ...grip, part: 'body' } }, part('body'));
+  assert.deepEqual(resolveGripOrder(chain.parts).map(p => p.id), ['skirt_pleated', 'arm_R']);
   assert.throws(() => parse(arm, { ...skirt, grip: { ...grip, part: 'arm_R' } }), /Invalid grip cycle/);
   assert.deepEqual(parse(arm, skirt).parts[0].grip, grip);
   assert.equal(parse(part('arm_R'), skirt).parts[0].grip, undefined);
   assert.notEqual(parse(arm, skirt).contentHash, parse(part('arm_R'), skirt).contentHash);
 });
 
-test('packaged grip points lie on both the gripping and target meshes', async (t) => {
-  const root = new URL('../public/characters/', import.meta.url);
-  for (const path of globSync('*/rig.json', { cwd: fileURLToPath(root) })) {
-    const raw = JSON.parse(readFileSync(new URL(path, root), 'utf8'));
-    if (!raw.parts.some(part => part.grip !== undefined)) continue;
-    await t.test(path, () => parseRigManifest(raw, path));
-  }
-});
+const root = new URL('../public/characters/', import.meta.url);
+for (const path of globSync('*/rig.json', { cwd: fileURLToPath(root) })) {
+  const raw = JSON.parse(readFileSync(new URL(path, root), 'utf8'));
+  const bindings = raw.parts.filter(part => part.grip !== undefined);
+  if (!bindings.length) continue;
+  test(`${path} preserves the authored grip targets and anchors`, () => {
+    const rig = parseRigManifest(raw, path);
+    const byId = new Map(rig.parts.map(p => [p.id, p.grip]));
+    for (const { id, grip } of bindings) assert.deepEqual(byId.get(id), grip, id);
+  });
+}
