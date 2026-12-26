@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   analyzeAudioBuffer,
+  hasAudibleEnergy,
   sampleAudioFrame,
 } from 'banana-live2d-player/lipsync';
-import { SpeechEngine, hasAudibleEnergy } from '../src/engine/speech.ts';
+import { SpeechEngine } from '../src/engine/speech.ts';
 
 function makeAudioBufferFromFrameRms(rmsPerFrame, hopMs = 10, sampleRate = 16000) {
   const hopSamples = Math.max(1, Math.round((sampleRate * hopMs) / 1000));

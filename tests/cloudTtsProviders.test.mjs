@@ -345,13 +345,16 @@ test('SpeechEngine heals stale SiliconFlow voice prefix loaded from localStorage
   }
 });
 
-test('SpeechEngine tolerates malformed non-string cloud fields in localStorage without losing sibling settings', () => {
+test('invalid saved values recover independently and cannot move a key to the default endpoint', () => {
   const store = new Map([
     [
       'live2d-studio-speech',
       JSON.stringify({
         engine: 'cloud',
         rate: 1.25,
+        pitch: null,
+        lipSpeed: {},
+        voiceURI: 10,
         cloudBaseUrl: 'https://api.siliconflow.cn/v1',
         cloudApiKey: 'keep-key',
         cloudModel: null,
@@ -368,13 +371,24 @@ test('SpeechEngine tolerates malformed non-string cloud fields in localStorage w
   };
 
   try {
-    const engine = new SpeechEngine({ audioContextCtor: createRunningAudioContextCtor() });
+    const engine = new SpeechEngine();
     const { settings } = engine.getSnapshot();
     assert.equal(settings.rate, 1.25);
+    assert.equal(settings.pitch, 1);
+    assert.equal(settings.lipSpeed, 0.75);
+    assert.equal(settings.voiceURI, '');
     assert.equal(settings.cloudApiKey, 'keep-key');
     assert.equal(settings.cloudBaseUrl, 'https://api.siliconflow.cn/v1');
-    assert.equal(typeof settings.cloudModel, 'string');
-    assert.equal(typeof settings.cloudVoice, 'string');
+    assert.equal(settings.cloudModel, 'FunAudioLLM/CosyVoice2-0.5B');
+    assert.equal(settings.cloudVoice, 'FunAudioLLM/CosyVoice2-0.5B:anna');
+
+    store.set('live2d-studio-speech', JSON.stringify({
+      engine: 'unrecognized', rate: 'broken', cloudBaseUrl: {}, cloudApiKey: 'orphan',
+    }));
+    const restored = new SpeechEngine();
+    assert.equal(restored.getSnapshot().settings.engine, 'browser');
+    assert.equal(restored.getSnapshot().settings.rate, 1);
+    assert.equal(restored.getSnapshot().settings.cloudApiKey, '');
   } finally {
     if (prevWindow === undefined) {
       delete globalThis.window;

@@ -24,12 +24,11 @@ import {
   type VisemeTimeline,
 } from 'banana-live2d-player/lipsync';
 
-export { hasAudibleEnergy };
-
 import {
   CLOUD_PROVIDERS,
   cloudFieldsForEndpoint,
   cloudProviderDefaults,
+  matchCloudProvider,
   resolveCloudSpeechPayload,
   syncCloudVoiceForModelChange,
 } from './cloudTtsProviders.ts';
@@ -45,7 +44,7 @@ export interface SpeechSettings {
   rate: number;
   /** Pitch, browser engine only */
   pitch: number;
-  /** Mouth-shape response multiplier (0.3–1.5; lower is softer and slower; default 0.65) */
+  /** Mouth-shape response multiplier (0.3–1.5; lower is softer and slower; default 0.75) */
   lipSpeed: number;
   /** Browser voice voiceURI; an empty string means auto-match */
   voiceURI: string;
@@ -127,9 +126,9 @@ const POLL_MS = 60;
 const QUIET_END_MS = 700;
 const MAX_START_RETRIES = 3;
 /** Upper bound for the cloud TTS request and response body read */
-export const CLOUD_REQUEST_TIMEOUT_MS = 30_000;
+const CLOUD_REQUEST_TIMEOUT_MS = 30_000;
 /** Protective cap for AudioContext.resume() when Safari/iOS is outside a gesture */
-export const AUDIO_RESUME_TIMEOUT_MS = 1_500;
+const AUDIO_RESUME_TIMEOUT_MS = 1_500;
 const CLOUD_SUSPEND_TIMEOUT_MS = 2_000;
 const CLOUD_PLAYBACK_WATCHDOG_GRACE_MS = 2_000;
 
@@ -194,15 +193,28 @@ function loadSettings(): SpeechSettings {
     if (!raw) return base;
     const parsed = JSON.parse(raw) as Partial<SpeechSettings> | null;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return base;
-    const merged: SpeechSettings = {
-      ...base,
-      ...parsed,
-      cloudBaseUrl: typeof parsed.cloudBaseUrl === 'string' ? parsed.cloudBaseUrl : base.cloudBaseUrl,
-      cloudApiKey: typeof parsed.cloudApiKey === 'string' ? parsed.cloudApiKey : base.cloudApiKey,
-      cloudModel: typeof parsed.cloudModel === 'string' ? parsed.cloudModel : base.cloudModel,
-      cloudVoice: typeof parsed.cloudVoice === 'string' ? parsed.cloudVoice : base.cloudVoice,
+    const cloudBaseUrl = typeof parsed.cloudBaseUrl === 'string' ? parsed.cloudBaseUrl : base.cloudBaseUrl;
+    const provider = matchCloudProvider(cloudBaseUrl);
+    const defaults = provider ? cloudProviderDefaults(provider) : base;
+    const numberSetting = (key: 'rate' | 'pitch' | 'lipSpeed', min: number, max: number) => {
+      const value = parsed[key];
+      return typeof value === 'number' && Number.isFinite(value) ? clamp(value, min, max) : base[key];
     };
-    return { ...merged, ...cloudFieldsForEndpoint(merged.cloudBaseUrl, merged.cloudModel, merged.cloudVoice) };
+    return {
+      engine: parsed.engine === 'cloud' ? 'cloud' : 'browser',
+      rate: numberSetting('rate', 0.25, 4),
+      pitch: numberSetting('pitch', 0.5, 2),
+      lipSpeed: numberSetting('lipSpeed', 0.3, 1.5),
+      voiceURI: typeof parsed.voiceURI === 'string' ? parsed.voiceURI : base.voiceURI,
+      cloudBaseUrl,
+      cloudApiKey: typeof parsed.cloudBaseUrl === 'string' && typeof parsed.cloudApiKey === 'string'
+        ? parsed.cloudApiKey : base.cloudApiKey,
+      ...cloudFieldsForEndpoint(
+        cloudBaseUrl,
+        typeof parsed.cloudModel === 'string' ? parsed.cloudModel : defaults.cloudModel,
+        typeof parsed.cloudVoice === 'string' ? parsed.cloudVoice : defaults.cloudVoice
+      ),
+    };
   } catch {
     return base;
   }
