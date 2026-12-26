@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   composePartStates,
+  computePartVisibilityPatch,
   initializeRigParts,
   resolveEffectivePartVisibility,
 } from '../src/characters/partVisibility.ts';
@@ -135,85 +136,45 @@ test('resolveEffectivePartVisibility suppresses hand_L prop when arm_L is hidden
   assert.equal(effective.prop_head_halo, true);
 });
 
-test('order-independence across every permutation of (toggle prop <-> switch expression <-> toggle all props)', () => {
-  // Simulate pure reducer actions on (baseVisibility, expressionId) and assert:
-  // 1. Every intermediate state satisfies the 1-right-hand & no-floating-phone invariant.
-  // 2. Final effective visibility depends ONLY on the final (baseVisibility, expressionId), never on action order.
-  const applySequence = (actions) => {
-    let base = { ...RIG_DEFAULTS };
-    let exprId = 'default';
-    for (const action of actions) {
-      if (action.type === 'toggleProp') {
-        base = { ...base, [action.id]: !base[action.id] };
-      } else if (action.type === 'toggleAllProps') {
-        const next = { ...base };
-        for (const prop of PROPS) next[prop.id] = action.visible;
-        base = next;
-      } else if (action.type === 'setExpr') {
-        exprId = action.id;
-      }
-      const eff = resolveEffectivePartVisibility({
-        rigDefaults: RIG_DEFAULTS,
-        baseVisibility: base,
-        expressionVisibility: EXPRESSIONS[exprId],
-        props: PROPS,
-      });
-      assertRightHandInvariant(eff, JSON.stringify({ action, exprId }));
-    }
-    return resolveEffectivePartVisibility({
-      rigDefaults: RIG_DEFAULTS,
-      baseVisibility: base,
-      expressionVisibility: EXPRESSIONS[exprId],
-      props: PROPS,
-    });
-  };
+test('a hidden arm suppresses equipped props temporarily without changing the user’s choices', () => {
+  const base = composePartStates({}, RIG_DEFAULTS);
+  const show = (partStates, expressionVisibility) => resolveEffectivePartVisibility({
+    rigDefaults: RIG_DEFAULTS,
+    baseVisibility: Object.fromEntries(Object.entries(partStates).map(([id, part]) => [id, part.visible])),
+    expressionVisibility,
+    props: PROPS,
+  });
+  const edit = (partStates, entries, expressionVisibility) => computePartVisibilityPatch({
+    partStates, entries, expressionVisibility, exprPartOverrides: {},
+  }).nextBase;
 
-  // Path A: equip phone -> wink_peace -> back to default (phone stays equipped, normal hand hidden)
-  const pathA = applySequence([
-    { type: 'toggleProp', id: 'prop_hand_phone_R' },
-    { type: 'setExpr', id: 'wink_peace' },
-    { type: 'setExpr', id: 'default' },
-  ]);
-  // Path B: wink_peace -> equip phone -> back to default
-  const pathB = applySequence([
-    { type: 'setExpr', id: 'wink_peace' },
-    { type: 'toggleProp', id: 'prop_hand_phone_R' },
-    { type: 'setExpr', id: 'default' },
-  ]);
-  assert.deepEqual(pathA, pathB);
-  assert.equal(pathA.prop_hand_phone_R, true);
-  assert.equal(pathA.hand_R, false);
-  assert.equal(pathA.hand_R_nails, false);
-  assert.equal(pathA.hand_R_peace, false);
+  // Equipping before or during the pose should leave the same choice when it ends.
+  for (const expression of [EXPRESSIONS.default, EXPRESSIONS.wink_peace]) {
+    const equipped = edit(base, { prop_hand_phone_R: true }, expression);
+    const posing = show(equipped, EXPRESSIONS.wink_peace);
+    assertRightHandInvariant(posing, 'pose');
+    assert.equal(posing.hand_R_peace, true);
+    const neutral = show(equipped);
+    assertRightHandInvariant(neutral, 'neutral');
+    assert.equal(neutral.prop_hand_phone_R, true);
+    assert.equal(neutral.hand_R_nails, false);
+    const removed = edit(equipped, { prop_hand_phone_R: false }, EXPRESSIONS.wink_peace);
+    assert.deepEqual(show(removed), RIG_DEFAULTS);
+  }
 
-  // Path C: equip phone -> wink_peace -> unequip phone -> back to default (must restore normal hand, never 0 hands!)
-  const pathC = applySequence([
-    { type: 'toggleProp', id: 'prop_hand_phone_R' },
-    { type: 'setExpr', id: 'wink_peace' },
-    { type: 'toggleProp', id: 'prop_hand_phone_R' },
-    { type: 'setExpr', id: 'default' },
-  ]);
-  // Path D: wink_peace -> toggle all props ON -> toggle all props OFF -> back to default
-  const pathD = applySequence([
-    { type: 'setExpr', id: 'wink_peace' },
-    { type: 'toggleAllProps', visible: true },
-    { type: 'toggleAllProps', visible: false },
-    { type: 'setExpr', id: 'default' },
-  ]);
-  assert.deepEqual(pathC, RIG_DEFAULTS);
-  assert.deepEqual(pathD, RIG_DEFAULTS);
-
-  // Path E: toggle all props ON while wink_peace active -> phone suppressed, halo/plush visible, then default -> phone appears!
-  const pathE = applySequence([
-    { type: 'setExpr', id: 'wink_peace' },
-    { type: 'toggleAllProps', visible: true },
-    { type: 'setExpr', id: 'default' },
-  ]);
-  assert.equal(pathE.prop_hand_phone_R, true);
-  assert.equal(pathE.prop_hand_item_L, true);
-  assert.equal(pathE.hand_R, false);
-  assert.equal(pathE.hand_L, false);
-  assert.equal(pathE.prop_head_halo, true);
+  const all = visible => Object.fromEntries(PROPS.map(prop => [prop.id, visible]));
+  const equipped = edit(base, all(true), EXPRESSIONS.wink_peace);
+  const posing = show(equipped, EXPRESSIONS.wink_peace);
+  assertRightHandInvariant(posing, 'all equipped during pose');
+  assert.equal(posing.prop_head_halo, true);
+  assert.equal(posing.prop_shoulder_plush, true);
+  const neutral = show(equipped);
+  assert.equal(neutral.prop_hand_phone_R, true);
+  assert.equal(neutral.prop_hand_item_L, true);
+  assert.equal(neutral.hand_R, false);
+  assert.equal(neutral.hand_L, false);
+  const removed = edit(equipped, all(false), EXPRESSIONS.wink_peace);
+  assert.deepEqual(show(removed), RIG_DEFAULTS);
 });
 
 test('composePartStates preserves per-part opacity while projecting effective visibility', () => {
