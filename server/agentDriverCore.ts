@@ -551,6 +551,9 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     let active: Playback | undefined;
     let queueLength = 0;
     for (const p of playbacks.values()) {
+      // A closing socket has already left the client list. Its completed
+      // upload can still be valid, but it cannot own live playback.
+      if (p.owner.ws.readyState !== WS_OPEN) continue;
       if (p.phase === 'queued') queueLength++;
       if (p.phase === 'started' && (!active || p.owner.clientId === primaryClientId)) active = p;
     }

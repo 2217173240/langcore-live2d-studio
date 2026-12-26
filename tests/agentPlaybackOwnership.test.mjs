@@ -124,8 +124,9 @@ test('a primary interruption follows pending work across a handoff and preserves
 });
 
 test('a bystander leaving preserves the live queue and the final owner leaving clears it', { timeout: 10000 }, async (t) => {
-  const { post, connect, status } = await bridge(t);
-  const studio = await connect('studio');
+  const { post, connect, status, sockets } = await bridge(t);
+  await connect('studio');
+  const [owner] = sockets.clients;
   const pet = await connect('pet');
   for (const requestId of ['live', 'one', 'two']) {
     await post('perform', { target: 'studio', durationSec: 30, requestId });
@@ -135,8 +136,14 @@ test('a bystander leaving preserves the live queue and the final owner leaving c
   await until(() => status().connectedClients === 1);
   assert.equal(status().activeRequestId, 'live');
   assert.equal(status().queueLength, 2);
-  studio.dispose();
-  await until(() => status().connectedClients === 0);
+  // A close handshake removes the socket from dispatch before its close
+  // callback runs. Every field in this snapshot must describe the same owners.
+  owner.close();
+  const closing = status();
+  assert.equal(closing.connectedClients, 0);
+  assert.equal(closing.activeRequestId, null);
+  assert.equal(closing.queueLength, 0);
+  await until(() => sockets.clients.size === 0);
   assert.equal(status().activeRequestId, null);
   assert.equal(status().queueLength, 0);
 });
