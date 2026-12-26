@@ -356,7 +356,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       if (!canvas) return;
       setRenderError(false);
       let renderer: HoloCardWebGLRenderer;
-      const uploadCardTextures = () => {
+      const restoreCardTextures = () => {
         renderer.setBackgroundSource(activeBgRef.current);
         renderer.setUiSource(activeUiRef.current);
         renderer.setStructureSource(importedBundleRef.current?.structure ?? null);
@@ -366,11 +366,10 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
         renderer = new HoloCardWebGLRenderer(
           canvas,
           cardAspectRef.current,
-          uploadCardTextures,
+          restoreCardTextures,
           () => setRenderError(true)
         );
         rendererRef.current = renderer;
-        uploadCardTextures();
       } catch {
         setRenderError(true);
         return;
@@ -640,7 +639,8 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       };
     }, [renderHookRef, retry]);
 
-    // Sync aspect / background / UI / structure textures cleanly whenever user switches them
+    // Each new renderer needs the current sources, including when retrying unchanged artwork.
+    // Context restoration reuses the renderer and uploads directly in restoreCardTextures.
     useEffect(() => {
       rendererRef.current?.setCardAspect(cardAspect);
       renderDirtyRef.current = true;
@@ -649,18 +649,18 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     useEffect(() => {
       rendererRef.current?.setBackgroundSource(activeBgCanvas);
       renderDirtyRef.current = true;
-    }, [activeBgCanvas]);
+    }, [activeBgCanvas, renderHookRef, retry]);
 
     useEffect(() => {
       rendererRef.current?.setUiSource(activeUiCanvas);
       renderDirtyRef.current = true;
-    }, [activeUiCanvas]);
+    }, [activeUiCanvas, renderHookRef, retry]);
 
     useEffect(() => {
       rendererRef.current?.setStructureSource(importedBundle?.structure ?? null);
       frozenShadowDrawnRef.current = false;
       renderDirtyRef.current = true;
-    }, [importedBundle]);
+    }, [importedBundle, renderHookRef, retry]);
 
     useEffect(() => {
       frozenShadowDrawnRef.current = false;
