@@ -104,6 +104,21 @@ browserTest('changing microphone releases the old audio stream and requests the 
   });
 });
 
+// Hold the browser's real permission result until the user has cancelled the request.
+async function holdCaptureResult(page) {
+  const resume = await page.evaluateHandle(() => {
+    const media = navigator.mediaDevices;
+    const request = media.getUserMedia;
+    const gate = Promise.withResolvers();
+    media.getUserMedia = constraints => {
+      media.getUserMedia = request;
+      return media.getUserMedia(constraints).finally(() => gate.promise);
+    };
+    return gate.resolve;
+  });
+  return () => resume.evaluate(release => release());
+}
+
 browserTest('Studio remembers camera preferences and preserves the current mode on cancellation and denial', async (_t, { page, origin }) => {
   await page.goto(origin + '/?character=langcore');
   const button = (name) => page.getByRole('button', { name, exact: true });
@@ -120,23 +135,13 @@ browserTest('Studio remembers camera preferences and preserves the current mode 
   assert.equal(await button('Mirror').getAttribute('aria-pressed'), 'false');
   assert.equal(await privacy.getAttribute('aria-pressed'), 'true');
 
-  // Hold the browser's real permission result until the user has cancelled the request.
-  const resume = await page.evaluateHandle(() => {
-    const media = navigator.mediaDevices;
-    const request = media.getUserMedia;
-    const gate = Promise.withResolvers();
-    media.getUserMedia = constraints => {
-      media.getUserMedia = request;
-      return media.getUserMedia(constraints).finally(() => gate.promise);
-    };
-    return gate.resolve;
-  });
+  const release = await holdCaptureResult(page);
   await button('Manual').click();
   await privacy.click();
   await button('Turn Off').click();
   await camera.click();
   await button('Cancel camera start').click();
-  await resume.evaluate(release => release());
+  await release();
   assert.equal(await privacy.getAttribute('aria-pressed'), 'true');
   assert.equal(await button('Manual').getAttribute('aria-pressed'), 'true');
 
@@ -154,6 +159,27 @@ browserTest('Studio remembers camera preferences and preserves the current mode 
   assert.equal(await button('Audio').getAttribute('aria-pressed'), 'false');
   assert.equal(await button('Audio').getAttribute('aria-busy'), 'false');
 });
+
+browserTest('Mini Stage can cancel a camera request before the permission result arrives', async (t, { page, context, origin }) => {
+  await page.route('**/api/pet/status', route => route.abort());
+  await page.goto(origin + '/?mode=manual');
+  if (!await page.evaluate(() => typeof window.documentPictureInPicture?.requestWindow === 'function')) {
+    return t.skip('Document Picture-in-Picture is unavailable in this browser');
+  }
+  const opened = context.waitForEvent('page', { timeout: 15_000 });
+  await page.getByRole('button', { name: /Pop out an always-on-top Mini Stage/ }).click();
+  const pip = await opened;
+  pip.setDefaultTimeout(15_000);
+  const start = pip.getByRole('button', { name: 'Start Tracking', exact: true });
+  const release = await holdCaptureResult(page);
+  await start.click();
+  await page.getByRole('button', { name: 'Cancel camera start' }).waitFor();
+  await pip.getByRole('button', { name: 'Cancel camera start' }).press('Enter');
+  await start.waitFor();
+  await release();
+  await page.getByRole('button', { name: 'Start Tracking', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Manual', exact: true }).getAttribute('aria-pressed'), 'true');
+}, { nativePopups: true });
 
 browserTest('Pet reports a failed camera handoff, returns to Follow and keeps independent modes', async (t, { page, origin }) => {
   const studio = new WebSocket(origin.replace('http:', 'ws:') + '/pet-ws?role=studio', { origin });
