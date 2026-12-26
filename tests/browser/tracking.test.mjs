@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { createSocket } from 'node:dgram';
 import { on, once } from 'node:events';
 import { WebSocket } from 'ws';
+import { createBridgeController } from '../../scripts/vtsIphoneBridgePlugin.mjs';
 import { browserTest } from '../helpers/browser.mjs';
 
 browserTest('the camera stream follows a lazy video across documents and releases its track', async (_t, { page, origin }) => {
@@ -171,3 +173,61 @@ browserTest('Pet reports a failed camera handoff, returns to Follow and keeps in
   assert.equal(retry.telemetry.active, false);
   await page.getByText('manual', { exact: true }).waitFor({ state: 'attached' });
 });
+
+let bridge;
+browserTest('a delayed iPhone connection cannot reclaim the selected webcam', async (t, { origin, page }) => {
+  const { hostname, port } = new URL(origin);
+  bridge = createBridgeController({
+    createSocket(type) {
+      const socket = createSocket(type);
+      const bind = socket.bind.bind(socket);
+      // Keep both ends of the real UDP request on the isolated browser server's loopback address.
+      socket.bind = (_port, _host, ready) => bind(Number(port), hostname, ready);
+      return socket;
+    },
+  });
+  t.after(() => bridge.close());
+  async function delayReply(action, button) {
+    const held = Promise.withResolvers();
+    const url = '**/api/iphone/' + action;
+    await page.route(url, route => held.resolve(route), { times: 1 });
+    await button.click();
+    const request = await held.promise;
+    if (action === 'connect') {
+      assert.deepEqual(request.request().postDataJSON(), { ip: hostname, port: Number(port) });
+    }
+    const response = await request.fetch();
+    assert.equal((await response.json()).status.connected, action === 'connect');
+    return async () => {
+      const received = page.waitForResponse(url);
+      await request.fulfill({ response });
+      await (await received).finished();
+      await page.getByRole('button', { name: 'Mirror', exact: true }).click();
+    };
+  }
+  await page.goto(origin + '/?source=iphone&mode=manual');
+  const button = name => page.getByRole('button', { name, exact: true });
+  await page.getByPlaceholder('e.g. 192.168.1.105').fill(hostname);
+  await page.getByLabel('iPhone UDP Port').fill(port);
+  const finishConnect = await delayReply('connect', button('Connect iPhone'));
+  await button('Webcam').click();
+  const camera = page.locator('[data-camera-panel]');
+  await camera.waitFor();
+  await finishConnect();
+  const webcamSelected = await camera.isVisible();
+  await button('iPhone VTS').click();
+  const finishDisconnect = await delayReply('disconnect', button('Waiting for iPhone (Stop)'));
+  await button('Webcam').click();
+  await camera.click();
+  const error = page.getByRole('alert').filter({ hasText: /camera/i }).first();
+  await error.waitFor();
+  await finishDisconnect();
+  const webcamErrorVisible = await error.isVisible();
+  assert.deepEqual({ webcamSelected, webcamErrorVisible }, { webcamSelected: true, webcamErrorVisible: true });
+  await button('iPhone VTS').click();
+  await button('Connect iPhone').click();
+  await page.getByRole('status').filter({ hasText: /Requested iPhone/ }).first().waitFor();
+  await button('Waiting for iPhone (Stop)').click();
+  await button('Connect iPhone').waitFor();
+  assert.equal(bridge.getStatus().connected, false);
+}, { middleware: (...args) => bridge.middleware(...args) });

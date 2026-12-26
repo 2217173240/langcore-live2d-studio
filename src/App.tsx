@@ -3851,15 +3851,15 @@ export function App() {
       try {
         const st = await iphoneTrackerRef.current.disconnectPhone();
         setIphoneStatus(st);
-        setTelemetry(IDLE_TELEMETRY);
-        showToast(t.toastIphoneDisconnected);
       } catch {
         const fallback = iphoneTrackerRef.current.getStatus();
         setIphoneStatus({ ...fallback, connected: false, receiving: false, pps: 0 });
-        setTelemetry(IDLE_TELEMETRY);
-        showToast(t.toastIphoneDisconnected);
       } finally {
         setIphoneConnecting(false);
+      }
+      if (getTrackingSource() === 'iphone') {
+        setTelemetry(IDLE_TELEMETRY);
+        showToast(t.toastIphoneDisconnected);
       }
       return;
     }
@@ -3883,8 +3883,8 @@ export function App() {
       const st = await iphoneTrackerRef.current.connectPhone(cleanIp, portNum);
       setIphoneBridgeAvailable(true);
       setIphoneStatus(st);
-      trackingSourceRef.current = 'iphone';
-      setTrackingSource('iphone');
+      // The bridge can finish connecting after the user has returned to the local camera.
+      if (getTrackingSource() !== 'iphone' || !st.connected) return;
       trackingModeRef.current = 'webcam';
       setTrackingMode('webcam');
       const effectiveVis = computeEffectiveVisibility(
