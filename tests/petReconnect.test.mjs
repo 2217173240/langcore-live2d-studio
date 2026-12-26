@@ -109,12 +109,19 @@ async function startBridge(t) {
   return { first, second, state, studio, pet, replay, studioClient, connect, endSession };
 }
 
-test('a closed desktop session cannot supply a stale selection to the next renderer', async (t) => {
-  const { connect, endSession, replay, state } = await startBridge(t);
-  assert.deepEqual(await replay(), state);
+test('a closed Pet session leaves neither a stale selection nor camera and audio handoffs', async (t) => {
+  const { connect, endSession, replay, state, studio, pet } = await startBridge(t);
+  const active = { ...state, webcamEnabled: true, audioLipSyncEnabled: true };
+  studio.send({ type: 'state:sync', state: active });
+  assert.deepEqual((await pet.receive('state:sync')).state, active);
+  assert.deepEqual(await replay(), active);
   assert.equal((await (await endSession()).json()).status.open, false);
   const next = await connect('pet');
+  // No snapshot should precede the connection status after process exit.
   assert.equal((await next.receive('studio:connection')).connected, true);
+  studio.send({ type: 'state:sync', state });
+  assert.deepEqual((await next.receive('state:sync')).state, state);
+  assert.deepEqual(await replay(), state);
 });
 
 test('a fresh Studio snapshot replaces queued edits without discarding discrete commands', async (t) => {
