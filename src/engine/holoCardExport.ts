@@ -88,7 +88,6 @@ export function buildStandaloneHoloCardHtml(payload: StandaloneHoloCardPayload):
     transparentAcrylic,
     contourGlow,
     foilPower,
-    hasStructure: Boolean(payload.structureDataUrl),
     assets: {
       character: payload.characterDataUrl,
       background: payload.backgroundDataUrl || null,
