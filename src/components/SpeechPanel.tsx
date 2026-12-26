@@ -3,6 +3,7 @@ import { Loader2, Mic, MicOff, Square } from 'lucide-react';
 import { getSpeechEngine, type SpeechEngineId } from '../engine/speech';
 import {
   CLOUD_PROVIDERS,
+  cloudProviderDefaults,
   cloudVoiceId,
   matchCloudProvider,
 } from '../engine/cloudTtsProviders';
@@ -346,11 +347,7 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
                   type="button"
                   onClick={() => {
                     setForceCustomVoice(false);
-                    engine.updateSettings({
-                      cloudBaseUrl: p.baseUrl,
-                      cloudModel: p.defaultModel,
-                      cloudVoice: cloudVoiceId(p, p.defaultModel, p.voices[0].name),
-                    });
+                    engine.updateSettings({ cloudBaseUrl: p.baseUrl, ...cloudProviderDefaults(p) });
                   }}
                   className="md3-interactive px-2.5 min-h-11 lg:min-h-9 rounded-full text-[11px] font-medium cursor-pointer"
                   style={{
@@ -373,7 +370,10 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
             type="url"
             inputMode="url"
             value={settings.cloudBaseUrl}
-            onChange={(e) => engine.updateSettings({ cloudBaseUrl: e.target.value })}
+            onChange={(e) => {
+              if (matchCloudProvider(e.target.value) !== provider) setForceCustomVoice(false);
+              engine.updateSettings({ cloudBaseUrl: e.target.value });
+            }}
             aria-label={d.endpoint}
             autoCapitalize="none" spellCheck={false}
             placeholder={d.endpoint}
