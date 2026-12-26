@@ -53,7 +53,6 @@ import {
   resolvePackCopy,
   resolvePropLabel,
   unregisterLocalCharacterPack,
-  unregisterRemoteCharacterPacks,
 } from './characters/registry';
 import { loadCharacterRigWithFallback } from './characters/remoteRigLoader';
 import { configureRigPhysics } from './characters/rigPhysics';
@@ -246,6 +245,7 @@ import {
   accessoryPartGeometry,
   accessoryPartId,
   augmentRigManifest,
+  fitAccessoryDimensions,
   parseWorn,
   serializeWorn,
   snapshotRigForExport,
@@ -608,7 +608,8 @@ export function App() {
   const resumeLoadedRig = useRef<CharacterId | null>(null);
   const rigLoadControllerRef = useRef<AbortController | null>(null);
   const pendingSwitch = useRef<CharacterSwitch | null>(null);
-  const [shownCharacterId, setShownCharacterId] = useState<CharacterId | null>(null);
+  const [shownPack, setShownPack] = useState<CharacterPack | null>(null);
+  const shownCharacterId = shownPack?.id ?? null;
   const [contextRestoreTick, setContextRestoreTick] = useState(0);
 
   const [isMobile, setIsMobile] = useState<boolean>(getIsMobileViewport);
@@ -1109,11 +1110,8 @@ export function App() {
 
   const selection = resolveCharacterSelection(targetCharacterId, shownCharacterId, loadError !== null);
   const { isInitialLoading, isSwitchingCharacter } = selection;
-  const requestedPack = useMemo(
-    () => findCharacterPack(targetCharacterId) ?? getCharacterPack(DEFAULT_CHARACTER_ID),
-    [targetCharacterId]
-  );
-  const activePack = findCharacterPack(selection.activeId) ?? requestedPack;
+  const requestedPack = findCharacterPack(targetCharacterId) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
+  const activePack = shownPack && findCharacterPack(selection.activeId) ? shownPack : requestedPack;
   // The optional self-hosted avatars directory is also available to the OBS page.
   const privateObsPack = Boolean(activePack.localSource && !activePack.localSource.sourceId.startsWith('avatars:'));
   obsPauseRenderRef.current = obsPauseRender && !privateObsPack;
@@ -1804,6 +1802,7 @@ export function App() {
     resumeLoadedRig.current = null;
     if (
       resume === targetCharacterId &&
+      shownPack === requestedPack &&
       baseManifestRef.current?.packId === resume &&
       isRendererPackActive(rendererRef.current, resume)
     ) {
@@ -1945,7 +1944,7 @@ export function App() {
             redoStackRef.current = [];
             syncHistoryMeta();
           }
-          setShownCharacterId(pack.id);
+          setShownPack(pack);
         }
       } catch (err) {
         if (!controller.signal.aborted) {
@@ -1961,7 +1960,7 @@ export function App() {
       }
     };
   }, [computeEffectiveVisibility, contextRestoreTick, dropExpiredAccessories, isObsMode, liveParamStoreRef,
-    manualParamsRef, missingObsCharacter, physicsRef, resetStagePhysics, syncHistoryMeta, targetCharacterId]);
+    manualParamsRef, missingObsCharacter, physicsRef, requestedPack, resetStagePhysics, syncHistoryMeta, targetCharacterId]);
 
   useEffect(() => {
     const request = pendingSwitch.current;
@@ -1978,7 +1977,7 @@ export function App() {
   useEffect(() => {
     const base = baseManifestRef.current;
     const renderer = rendererRef.current;
-    if (!base || !renderer || shownCharacterId !== base.packId || targetCharacterId !== base.packId) return;
+    if (!base || !renderer || shownPack !== requestedPack || targetCharacterId !== base.packId) return;
     const controller = new AbortController();
     const wanted = wornAccessoriesRef.current;
     void (async () => {
@@ -2032,7 +2031,7 @@ export function App() {
       setPartStates(states);
     })();
     return () => controller.abort();
-  }, [computeEffectiveVisibility, dropExpiredAccessories, rendererRef, shownCharacterId, showToast, targetCharacterId, wornStructureKey]);
+  }, [computeEffectiveVisibility, dropExpiredAccessories, rendererRef, requestedPack, shownPack, showToast, targetCharacterId, wornStructureKey]);
 
   useEffect(() => {
     const base = baseManifestRef.current;
@@ -2075,34 +2074,46 @@ export function App() {
     }
   }, []);
 
-  const releasePackageRepo = useCallback(
-    (repoSpec: string) => {
-      packageRepoLoadsRef.current.cancel(repoSpec);
+  const replacePackageContents = useCallback(
+    (repoSpec: string, replacement?: LoadedGitHubPackage) => {
+      if (!replacement) packageRepoLoadsRef.current.cancel(repoSpec);
       const pkg = loadedPackagesRef.current.find((item) => item.repo.spec === repoSpec);
+      registerRemoteCharacterPacks(replacement?.characters ?? [], repoSpec);
+      if (!pkg && replacement) return;
       if (pkg?.accessories.length) {
         const keys = new Set(pkg.accessories.map((item) => item.key));
-        setWornAccessories((prev) => prev.filter((item) => !keys.has(item.key)));
+        for (const item of replacement?.accessories ?? []) keys.delete(item.key);
+        if (keys.size) setWornAccessories((prev) => prev.filter((item) => !keys.has(item.key)));
       }
+      const retained = new Set(replacement?.characters.map((pack) => pack.id));
       const prevPendingCast = pendingCastRef.current;
-      const nextPendingCast = prunePendingCastRepo(prevPendingCast, repoSpec);
+      const nextPendingCast = prunePendingCastRepo(prevPendingCast, repoSpec, retained);
       pendingCastRef.current = nextPendingCast;
-      const hasMatchingGuest = stageCastRef.current.guests.some((g) =>
+      const matchingGuests = stageCastRef.current.guests.filter((g) =>
         isRemoteCharacterFromRepo(g.characterId, repoSpec)
       );
-      const nextCast = removeGuestsFromRepo(stageCastRef.current, repoSpec);
-      stageCastRef.current = nextCast;
-      setStageCast(nextCast);
-      if (prevPendingCast && !nextPendingCast && !hasMatchingGuest && !isObsMode) {
+      if (matchingGuests.length) {
+        setGuestFailures((prev) => {
+          const next = new Set(prev);
+          for (const guest of matchingGuests) next.delete(guest.key);
+          return next;
+        });
+      }
+      const nextCast = removeGuestsFromRepo(stageCastRef.current, repoSpec, retained);
+      if (prevPendingCast && !nextPendingCast && nextCast === stageCastRef.current && !isObsMode) {
         storeCast(nextCast);
       }
-      loadedPackagesRef.current = loadedPackagesRef.current.filter((p) => p.repo.spec !== repoSpec);
-      setLoadedPackages((prev) => prev.filter((p) => p.repo.spec !== repoSpec));
-      setActiveAccessoryRepo((prev) => resolveAccessoryRepoAfterUnload(prev, repoSpec));
+      stageCastRef.current = nextCast;
+      setStageCast(nextCast);
+      if (!replacement) {
+        loadedPackagesRef.current = loadedPackagesRef.current.filter((p) => p.repo.spec !== repoSpec);
+        setLoadedPackages((prev) => prev.filter((p) => p.repo.spec !== repoSpec));
+        setActiveAccessoryRepo((prev) => resolveAccessoryRepoAfterUnload(prev, repoSpec));
+      }
       stopRepoPlugins(repoSpec);
       setTargetCharacterId((prev) =>
-        isRemoteCharacterFromRepo(prev, repoSpec) ? DEFAULT_CHARACTER_ID : prev
+        isRemoteCharacterFromRepo(prev, repoSpec) && !retained.has(prev) ? DEFAULT_CHARACTER_ID : prev
       );
-      unregisterRemoteCharacterPacks(repoSpec);
     },
     [isObsMode, packageRepoLoadsRef, stopRepoPlugins]
   );
@@ -2123,14 +2134,18 @@ export function App() {
       setLoadingPackage(true);
       setPackageError(null);
       try {
-        const pkg = await fetchGitHubPackage(rawSpec, undefined, load.signal);
+        const previousPackage = loadedPackagesRef.current.find((pkg) => pkg.repo.spec === canonicalSpec);
+        const pkg = await fetchGitHubPackage(rawSpec, undefined, load.signal, { previousPackage });
         if (load.isStale()) return false;
 
         // Probe accessory images BEFORE committing registry/cast/package/theme state so an abort
         // mid-probe never leaves the repository half-committed.
         const resolvedAccessories: WornAccessory[] = [];
-        if (opts?.autoWear && pkg.accessories.length > 0) {
-          for (const item of pkg.accessories.slice(0, MAX_WORN_ACCESSORIES)) {
+        if ((opts?.autoWear || previousPackage) && pkg.accessories.length > 0) {
+          const candidates = opts?.autoWear
+            ? pkg.accessories.slice(0, MAX_WORN_ACCESSORIES)
+            : pkg.accessories.filter((item) => wornAccessoriesRef.current.some((w) => w.key === item.key));
+          for (const item of candidates) {
             if (load.isStale()) return false;
             try {
               const { src: resolvedSrc, width, height } = await probeAccessoryImageWithFallback(item.src, {
@@ -2160,16 +2175,12 @@ export function App() {
           PACKAGE_LIMITS.maxRepos
         );
         for (const old of evicted) {
-          releasePackageRepo(old.repo.spec);
+          replacePackageContents(old.repo.spec);
         }
-        // A refreshed manifest may replace or remove a running script with the same key.
-        if (loadedPackagesRef.current.some((old) => old.repo.spec === pkg.repo.spec)) {
-          stopRepoPlugins(pkg.repo.spec);
-        }
+        replacePackageContents(pkg.repo.spec, pkg);
 
         let petSelectionBlocked = false;
         if (pkg.characters.length > 0) {
-          registerRemoteCharacterPacks(pkg.characters);
           if (
             opts?.autoSelectCharacter &&
             !obsSnapshotCharacterRef.current &&
@@ -2219,6 +2230,15 @@ export function App() {
         }
         if (resolvedAccessories.length > 0) {
           setWornAccessories((prev) => {
+            if (!opts?.autoWear) {
+              // Preserve the user's placement and any removals made during the refresh.
+              return prev.map((worn) => {
+                const item = resolvedAccessories.find((acc) => acc.key === worn.key);
+                return item
+                  ? fitAccessoryDimensions({ ...item, placement: worn.placement, anchor: worn.anchor })
+                  : worn;
+              });
+            }
             let next = prev;
             for (const acc of resolvedAccessories) {
               next = wearAccessory(next, acc) ?? next;
@@ -2245,7 +2265,7 @@ export function App() {
         }
       }
     },
-    [initialQueryRef, isObsMode, packageRepoLoadsRef, pendingStageTheme, releasePackageRepo, showToast, stopRepoPlugins]
+    [initialQueryRef, isObsMode, packageRepoLoadsRef, pendingStageTheme, replacePackageContents, showToast]
   );
   const loadGitHubPackageRepoRef = useRef(loadGitHubPackageRepo);
   loadGitHubPackageRepoRef.current = loadGitHubPackageRepo;
@@ -2253,7 +2273,7 @@ export function App() {
   const handleUnloadPackageRepo = useCallback(
     (repoSpec: string) => {
       // Only an explicit uninstall clears the user's saved settings.
-      releasePackageRepo(repoSpec);
+      replacePackageContents(repoSpec);
       clearStoredAccessoryRepoOnUnload(
         () => window.localStorage,
         ACCESSORY_REPO_STORAGE_KEY,
@@ -2262,7 +2282,7 @@ export function App() {
       );
       clearRepoPluginStorage(() => window.localStorage, repoSpec);
     },
-    [releasePackageRepo]
+    [replacePackageContents]
   );
 
   // Auto-load GitHub packages from `?pkg=owner/repo` and legacy `?accessories=owner/repo` once on mount.
@@ -5845,6 +5865,7 @@ export function App() {
           <GuestActorCanvas
             key={`${guest.key}:${guestRetries[guest.key] ?? 0}`}
             actor={guest}
+            pack={findCharacterPack(guest.characterId)}
             registry={guestRuntimesRef.current}
             hidden={petStatus.open || miniStageOpen || holoCardOpen || mobileFeedback}
             onError={handleGuestLoadError}

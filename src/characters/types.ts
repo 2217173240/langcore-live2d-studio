@@ -67,6 +67,7 @@ export interface CharacterTransformSpec {
 
 export interface CharacterRemoteSource {
   readonly repoSpec: string;
+  readonly packPath: string;
   readonly repoUrl: string;
   readonly author: string;
   readonly assetBaseUrl: string;

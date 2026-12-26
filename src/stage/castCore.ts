@@ -389,13 +389,14 @@ export function shouldFlushCastStorageOnAutoLoadComplete(
  */
 export function prunePendingCastRepo(
   pending: PendingCastHydration | null,
-  repoSpec: string
+  repoSpec: string,
+  retained?: ReadonlySet<string>
 ): PendingCastHydration | null {
   if (!pending) return null;
   const trimmed = repoSpec.trim();
   if (!trimmed) return pending;
   const nextGuests = pending.parsed.guests.filter(
-    (g) => !isRemoteCharacterFromRepo(g.characterId, trimmed)
+    (g) => retained?.has(g.characterId) || !isRemoteCharacterFromRepo(g.characterId, trimmed)
   );
   if (nextGuests.length === pending.parsed.guests.length) return pending;
   if (!nextGuests.some((g) => isRemoteCharacterId(g.characterId))) return null;
@@ -409,10 +410,10 @@ export function prunePendingCastRepo(
  * Removes every guest actor belonging to an unloaded GitHub package repository,
  * re-spacing remaining actors (or falling back to a solo cast when none remain).
  */
-export function removeGuestsFromRepo(cast: StageCast, repoSpec: string): StageCast {
+export function removeGuestsFromRepo(cast: StageCast, repoSpec: string, retained?: ReadonlySet<string>): StageCast {
   const trimmed = repoSpec.trim();
   if (!trimmed || cast.guests.length === 0) return cast;
-  return filterGuests(cast, (g) => !isRemoteCharacterFromRepo(g.characterId, trimmed));
+  return filterGuests(cast, (g) => retained?.has(g.characterId) || !isRemoteCharacterFromRepo(g.characterId, trimmed));
 }
 
 /**
