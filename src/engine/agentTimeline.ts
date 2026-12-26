@@ -132,18 +132,6 @@ export function evaluateCompiledAgentKeyframes(
 }
 
 /**
- * Evaluates a multi-channel Live2D keyframe timeline at time `tSec`.
- * Each parameter channel interpolates independently across its own defined
- * keyframes so sparse keyframes never clobber unrelated channels.
- */
-export function evaluateAgentKeyframes(
-  keyframes: readonly AgentKeyframe[],
-  tSec: number
-): Partial<Record<ParamId, number>> {
-  return evaluateCompiledAgentKeyframes(compileAgentKeyframes(keyframes), tSec);
-}
-
-/**
  * Computes the maximum keyframe timestamp in seconds (0 when empty).
  */
 export function getKeyframesDurationSec(keyframes?: readonly AgentKeyframe[]): number {

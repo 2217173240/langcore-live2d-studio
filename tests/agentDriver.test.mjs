@@ -31,11 +31,11 @@ import {
 import {
   applyEase,
   compileAgentKeyframes,
-  evaluateAgentKeyframes,
   evaluateCompiledAgentKeyframes,
   getKeyframesDurationSec,
   sampleSemanticStateMotion,
 } from '../src/engine/agentTimeline.ts';
+import { stepPluginMotionInto } from '../src/hooks/renderLoopCore.ts';
 import { createDefaultParams } from '../src/types/live2d.ts';
 import {
   buildControlAvatarTool,
@@ -267,21 +267,23 @@ test('agentTimeline interpolates sparse multi-channel keyframes accurately and c
 
   assert.equal(getKeyframesDurationSec(keyframes), 2.0);
 
-  const mid = evaluateAgentKeyframes(keyframes, 0.5);
-  assert.ok(Math.abs((mid.ParamAngleX ?? 0) - 5) < 1e-6);
-  assert.ok(Math.abs((mid.ParamArmL ?? 0) - 0.5) < 1e-6);
-
-  const pastEnd = evaluateAgentKeyframes(keyframes, 5.0);
-  assert.equal(pastEnd.ParamAngleX, 20);
-  assert.equal(pastEnd.ParamArmL, 1);
+  const motion = { key: 'wave', keyframes, durationSec: 2, loop: false, elapsed: 0 };
+  const frame = createDefaultParams();
+  frame.ParamAngleY = -12;
+  assert.equal(stepPluginMotionInto(frame, motion, 0.5), false);
+  assert.equal(frame.ParamAngleX, 5);
+  assert.equal(frame.ParamArmL, 0.5);
+  assert.equal(stepPluginMotionInto(frame, motion, 4.5), true);
+  assert.equal(frame.ParamAngleX, 20);
+  assert.equal(frame.ParamArmL, 1);
+  assert.equal(frame.ParamAngleY, -12);
 
   // Malformed keyframes arrays containing null/non-object entries must never throw
   assert.equal(getKeyframesDurationSec([null, undefined, { t: 1.5, params: {} }]), 1.5);
-  assert.deepEqual(evaluateAgentKeyframes([null, { t: 0, params: { ParamAngleX: 12 } }], 0), {
-    ParamAngleX: 12,
-  });
+  const partial = compileAgentKeyframes([null, { t: 0, params: { ParamAngleX: 12 } }]);
+  assert.deepEqual(evaluateCompiledAgentKeyframes(partial, 0), { ParamAngleX: 12 });
   assert.equal(getKeyframesDurationSec('not-an-array'), 0);
-  assert.deepEqual(evaluateAgentKeyframes('not-an-array', 0), {});
+  assert.deepEqual(evaluateCompiledAgentKeyframes(compileAgentKeyframes('not-an-array'), 0), {});
 
   assert.deepEqual(sampleSemanticStateMotion('idle', 1.2), {});
   const thinking = sampleSemanticStateMotion('thinking', 0.5);
