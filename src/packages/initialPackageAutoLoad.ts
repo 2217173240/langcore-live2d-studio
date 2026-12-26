@@ -31,7 +31,6 @@ export interface InitialPackageAutoLoadController {
     loadRepo: InitialPackageRepoLoader,
     onComplete?: (summary: InitialPackageAutoLoadSummary) => void
   ) => () => void;
-  hasCompleted: () => boolean;
 }
 
 /**
@@ -39,31 +38,15 @@ export interface InitialPackageAutoLoadController {
  * `?pkg=` specs first, followed by legacy `?accessories=` if not already present.
  */
 export function resolveInitialPackageSpecs(query: InitialPackageAutoLoadQuery): string[] {
-  const specs: string[] = [];
-  for (const raw of query.packageRepos) {
-    const trimmed = raw.trim();
-    if (trimmed && !specs.includes(trimmed)) {
-      specs.push(trimmed);
-    }
-  }
-  const legacy = query.accessoriesRepo?.trim();
-  if (legacy && !specs.includes(legacy)) {
-    specs.push(legacy);
-  }
-  return specs;
+  const specs = [...query.packageRepos, query.accessoriesRepo ?? ''];
+  return [...new Set(specs.map(spec => spec.trim()).filter(Boolean))];
 }
 
 /** Creates a StrictMode-safe, one-shot controller for initial URL package auto-loading. */
 export function createInitialPackageAutoLoadController(
   specs: readonly string[]
 ): InitialPackageAutoLoadController {
-  const orderedSpecs: string[] = [];
-  for (const raw of specs) {
-    const trimmed = raw.trim();
-    if (trimmed && !orderedSpecs.includes(trimmed)) {
-      orderedSpecs.push(trimmed);
-    }
-  }
+  const orderedSpecs = resolveInitialPackageSpecs({ packageRepos: specs, accessoriesRepo: null });
   let status: 'idle' | 'running' | 'done' = orderedSpecs.length === 0 ? 'done' : 'idle';
   let activeRunId = 0;
 
@@ -112,9 +95,6 @@ export function createInitialPackageAutoLoadController(
           status = 'idle';
         }
       };
-    },
-    hasCompleted(): boolean {
-      return status === 'done';
     },
   };
 }
