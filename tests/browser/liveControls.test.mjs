@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { browserTest } from '../helpers/browser.mjs';
 
 browserTest('keyboard, pointer and touch edits settle on release and cancel on reset or unmount', async (_, { page, origin }) => {
@@ -34,6 +35,42 @@ browserTest('the head pad keeps editing offscreen while focused and undo restore
   await scroll.evaluate(node => { node.scrollTop = 0; });
   await page.waitForFunction(() => document.querySelector('[data-parameter="ParamAngleX"] input').valueAsNumber === -29);
   assert.deepEqual(await angles(), [-29, 30]);
+});
+
+browserTest('edits made while the first rig loads keep their undo, redo and installed layers', async (_, { page, origin }) => {
+  const ready = Promise.withResolvers();
+  await page.route('**/model/rig.json*', async route => {
+    await ready.promise;
+    await route.continue();
+  });
+  const pad = page.getByRole('group', { name: 'Head', exact: true });
+  try {
+    await page.goto(origin + '/?mode=manual&char=langcore', { waitUntil: 'domcontentloaded' });
+    await page.getByText('Loading model...', { exact: true }).waitFor();
+    await pad.getByRole('button').first().click();
+    await pad.getByRole('button').last().click();
+    await page.keyboard.press('Control+z');
+    assert.equal(await pad.getByRole('button').first().getAttribute('aria-pressed'), 'true');
+  } finally {
+    ready.resolve();
+  }
+  await page.getByTestId('outfit-accessories-toggle').waitFor();
+  const rig = JSON.parse(await readFile(new URL('../../public/model/rig.json', import.meta.url), 'utf8'));
+  const layers = Object.fromEntries(rig.parts.map(({ id, visible, opacity }) => [id, { visible, opacity }]));
+  const expectLook = async (x, y) => {
+    await page.keyboard.press('Control+k');
+    const command = page.getByRole('dialog').getByRole('combobox');
+    await command.fill('Export look');
+    const [file] = await Promise.all([page.waitForEvent('download'), command.press('Enter')]);
+    const { preset } = JSON.parse(await readFile(await file.path(), 'utf8'));
+    assert.deepEqual([preset.params.ParamAngleX, preset.params.ParamAngleY], [x, y]);
+    assert.deepEqual(preset.partStates, layers);
+  };
+  await page.keyboard.press('Control+z');
+  await expectLook(0, 0);
+  await page.keyboard.press('Control+Shift+z');
+  await page.keyboard.press('Control+Shift+z');
+  await expectLook(30, -30);
 });
 
 browserTest('observing an already focused control survives internal focus moves and stops on detach', async (_, { page, origin }) => {

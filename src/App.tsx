@@ -1861,8 +1861,9 @@ export function App() {
         const previous = baseManifestRef.current;
         const switching = pendingSwitch.current?.id === pack.id && previous?.packId !== pack.id
           ? pendingSwitch.current : null;
-        const restoreEdits = !isObsMode && previous?.packId === baseData.packId &&
-          rigEditKeyRef.current === editKey;
+        const firstInstall = !previous && !switching && pack.id === initialQueryRef.current.charId;
+        const restoreEdits = !isObsMode && (firstInstall ||
+          (previous?.packId === baseData.packId && rigEditKeyRef.current === editKey));
         const { initialParts, initialDefaults, initialOpacities } = initializeRigParts(
           data.parts,
           restoreEdits ? partStatesRef.current : undefined
@@ -1939,7 +1940,12 @@ export function App() {
             setActiveExpressionId('default');
             setActiveVowelId(null);
           }
-          if (!restoreEdits) {
+          if (restoreEdits && firstInstall) {
+            // Pose edits are available before the first rig supplies its layers.
+            for (const snap of [...undoStackRef.current, ...redoStackRef.current]) {
+              snap.partStates = initializeRigParts(data.parts, snap.partStates).initialParts;
+            }
+          } else if (!restoreEdits) {
             rangeEditRef.current = null;
             undoStackRef.current = [];
             redoStackRef.current = [];
