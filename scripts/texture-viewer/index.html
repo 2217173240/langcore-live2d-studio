@@ -482,7 +482,7 @@ import {
   restoreCharacter,
   takeSaveNotice,
   texturePath,
-  textureUrl,
+  textureDownload,
 } from '/model.mjs';
 
 const staging = createStagingStore({
@@ -680,7 +680,9 @@ function renderMetaAndControls() {
     button.title = p && !p.canSavePng ? 'Preview only. Download the PNG separately to preserve the original format.' : '';
   }
   document.getElementById('stagePngInput').disabled = !p;
-  document.getElementById('downloadPngBtn').disabled = !p;
+  const download = document.getElementById('downloadPngBtn');
+  download.disabled = !p;
+  download.textContent = p ? `Download ${textureDownload(p, staged, state.cacheBust).format}` : 'Download';
   document.getElementById('partMetaCard').hidden = !p;
   document.getElementById('discardPartBtn').disabled = !staged;
   document.getElementById('compareWrap').style.display = staged ? 'inline-flex' : 'none';
@@ -981,7 +983,8 @@ async function stageReplacementFile(file) {
     state.channelCache.clear();
     renderAll();
     fitTextureView();
-    toast(`Staged ${p.id}.png in memory (${width}×${height}). Click Save to Disk to apply.`);
+    const action = p.canSavePng ? 'Click Save to Disk to apply.' : 'Preview only. Download the PNG to keep it.';
+    toast(`Staged ${p.id}.png in memory (${width}×${height}). ${action}`);
   } catch (err) {
     if (current()) toast(err instanceof Error ? err.message : String(err), true);
   } finally {
@@ -1047,17 +1050,13 @@ async function saveSelectedPart() {
   }
 }
 
-function downloadSelectedPng() {
+function downloadSelectedTexture() {
   const p = getSelectedPart();
   if (!p) return;
-  const staged = staging.get(p.id);
+  const { href, name } = textureDownload(p, staging.get(p.id), state.cacheBust);
   const a = document.createElement('a');
-  if (staged) {
-    a.href = staged.url;
-  } else {
-    a.href = textureUrl(p.src, state.cacheBust);
-  }
-  a.download = `${p.id}.png`;
+  a.href = href;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -1172,7 +1171,7 @@ document.getElementById('stagePngInput').addEventListener('change', (e) => {
 });
 document.getElementById('savePartBtn').addEventListener('click', saveSelectedPart);
 document.getElementById('bannerSaveBtn').addEventListener('click', saveSelectedPart);
-document.getElementById('downloadPngBtn').addEventListener('click', downloadSelectedPng);
+document.getElementById('downloadPngBtn').addEventListener('click', downloadSelectedTexture);
 
 function discardSelected() {
   const p = getSelectedPart();

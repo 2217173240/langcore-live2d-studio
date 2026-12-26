@@ -20,6 +20,7 @@ import {
   refreshSavedPart,
   restoreCharacter,
   takeSaveNotice,
+  textureDownload,
 } from '../scripts/texture-viewer/model.mjs';
 import {
   createTextureViewerServer,
@@ -930,8 +931,22 @@ test('server: mouth-only scope, bad-PNG safety, hi-res save preserving rig.json 
     const mixedAll = await (await fetch(`${base}/api/parts?char=demo&scope=all`)).json();
     assert.equal(mixedAll.parts.find(p => p.id === 'mouth_pout').canSavePng, false);
     assert.equal(mixedAll.parts.find(p => p.id === 'eye_R_iris').canSavePng, true);
-    const preview = await fetch(`${base}/assets/model/parts/mouth_pout.webp`);
+    const layer = mixed.parts.find(p => p.id === 'mouth_pout');
+    const original = textureDownload(layer, null, Date.now());
+    assert.equal(original.name, 'mouth_pout.webp');
+    assert.equal(original.format, 'WebP');
+    const preview = await fetch(base + original.href);
     assert.equal(preview.headers.get('content-type'), 'image/webp');
+    assert.deepEqual(Buffer.from(await preview.arrayBuffer()), webp);
+    const url = URL.createObjectURL(new Blob([hiResPng], { type: 'image/png' }));
+    try {
+      const staged = textureDownload(layer, { url }, Date.now());
+      assert.equal(staged.name, 'mouth_pout.png');
+      assert.equal(staged.format, 'PNG');
+      assert.deepEqual(Buffer.from(await (await fetch(staged.href)).arrayBuffer()), hiResPng);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
     const overwrite = await fetch(`${base}/api/save-part?char=demo&part=mouth_pout`, {
       method: 'POST', body: hiResPng,
     });

@@ -114,9 +114,19 @@ export function texturePath(src) {
   return String(src || '').replace(/^\.\//, '');
 }
 
-export function textureUrl(src, cacheBust) {
+function textureUrl(src, cacheBust) {
   const encoded = texturePath(src).split('/').map(encodeURIComponent).join('/');
   return `/assets/${encoded}?t=${cacheBust}`;
+}
+
+export function textureDownload(part, staged, cacheBust) {
+  if (staged) return { href: staged.url, name: `${part.id}.png`, format: 'PNG' };
+  const name = texturePath(part.src).split('/').at(-1);
+  return {
+    href: textureUrl(part.src, cacheBust),
+    name,
+    format: /\.webp$/i.test(name) ? 'WebP' : 'PNG',
+  };
 }
 
 async function readDiskImage(loadImage, src, cacheBust, savedImage, shouldRetry) {
