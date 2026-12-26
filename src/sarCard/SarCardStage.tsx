@@ -224,7 +224,8 @@ export const SarCardStage = memo(function SarCardStage({
   const busyRef = useRef(false);
   const videoRef = useRef(video);
   videoRef.current = video;
-  busyRef.current = exportController.current !== null || busy !== null || video !== null;
+  const exportLocked = busy !== null || video !== null;
+  busyRef.current = exportController.current !== null || exportLocked;
   const uRef = useRef(0.046);
   const sarRef = useRef<SarRenderer | null>(null);
   const layersRef = useRef<SarLayers | null>(null);
@@ -518,25 +519,30 @@ export const SarCardStage = memo(function SarCardStage({
   const fd = face.data;
   const faceFitRef = useRef(fd.fit);
   faceFitRef.current = fd.fit;
-  const faceTitleRef = useRef(fd.title);
-  faceTitleRef.current = fd.title;
+  // Only allow capture after the selected images and name plate have reached the shared canvas.
+  const art = useMemo(() => ({
+    background: fd.background, frame: fd.frame, character: fd.character, title: fd.title, rarity: fd.rarity,
+  }), [fd.background, fd.frame, fd.character, fd.title, fd.rarity]);
+  const [loadedArt, setLoadedArt] = useState<typeof art | null>(null);
   useEffect(() => {
+    if (exportLocked) return;
     layersRef.current?.setHead9AxisEnabled(head9AxisEnabled);
     drawnRef.current = null;
-  }, [head9AxisEnabled]);
+  }, [head9AxisEnabled, exportLocked]);
   useEffect(() => {
     if (!ready) return;
     let stale = false;
     const load = (u?: string) => (u ? loadImage(u) : Promise.resolve(null));
-    Promise.all([load(fd.background), load(fd.frame), load(fd.character)])
+    Promise.all([load(art.background), load(art.frame), load(art.character)])
       .then(([background, frameImg, character]) => {
         const layers = layersRef.current, sar = sarRef.current;
         if (stale || !layers || !sar) return;
-        layers.setFace({ title: fd.title, rarity: fd.rarity, background, frame: frameImg, character, fit: faceFitRef.current });
+        layers.setFace({ title: art.title, rarity: art.rarity, background, frame: frameImg, character, fit: faceFitRef.current });
         sar.upload('u_bg', layers.bg);
         sar.upload('u_fg', layers.fg);
         sar.upload('u_spec', layers.spec);
         drawnRef.current = null;
+        setLoadedArt(art);
       })
       .catch((e: unknown) => {
         if (stale) return;
@@ -547,7 +553,7 @@ export const SarCardStage = memo(function SarCardStage({
     };
     // fit has its own cheap path below; ws only feeds the error text
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, fd.background, fd.frame, fd.character, fd.title, fd.rarity]);
+  }, [ready, art]);
   useEffect(() => {
     layersRef.current?.setFit(fd.fit);
     drawnRef.current = null;
@@ -577,6 +583,8 @@ export const SarCardStage = memo(function SarCardStage({
   }, []);
 
   const applyItem = useCallback((it: SarItem) => {
+    // Import and initial library reads can resolve after the export was requested.
+    if (busyRef.current) return;
     if (openItemIdRef.current) {
       appliedOpenItemIdRef.current = openItemIdRef.current;
     }
@@ -595,6 +603,7 @@ export const SarCardStage = memo(function SarCardStage({
   }, [openItemId]);
 
   useEffect(() => {
+    if (exportLocked) return;
     if (!shouldApplyInitialSarItem({ ready, openItemId, appliedItemId: appliedOpenItemIdRef.current })) return;
     const targetId = openItemId!;
     const remote = remoteItems.find((i) => i.id === targetId);
@@ -608,7 +617,7 @@ export const SarCardStage = memo(function SarCardStage({
     let stale = false;
     getItem(targetId)
       .then((it) => {
-        if (stale || userChangedRef.current) return;
+        if (stale || userChangedRef.current || busyRef.current) return;
         attemptedLocalIdRef.current = targetId;
         if (!it) return;
         appliedOpenItemIdRef.current = targetId;
@@ -622,7 +631,7 @@ export const SarCardStage = memo(function SarCardStage({
       stale = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, openItemId, applyItem, remoteItems]);
+  }, [ready, openItemId, applyItem, remoteItems, exportLocked]);
 
   useEffect(() => syncTime(), [cfg.speed, syncTime]);
 
@@ -822,14 +831,16 @@ export const SarCardStage = memo(function SarCardStage({
     applySarPointerLeave(p);
   };
 
+  const disabled = exportLocked || !ready || saving || readingArt;
+  const captureDisabled = disabled || art !== loadedArt;
   const exportVideo = async () => {
-    if (exportController.current !== null || busy !== null || !sarRef.current || !canvasRef.current) return;
+    if (exportController.current !== null || captureDisabled || !sarRef.current || !canvasRef.current) return;
     const controller = new AbortController();
     exportController.current = controller;
     busyRef.current = true;
     resetSarPointerState(pointer.current);
     setMsg(null);
-    const c = cfgRef.current;
+    const c = cfg, eff = effectRef.current, title = fd.title || 'LangCore';
     const isAborted = () =>
       controller.signal.aborted ||
       !mountedRef.current ||
@@ -881,7 +892,7 @@ export const SarCardStage = memo(function SarCardStage({
           cancel: () => output.cancel(),
         };
       },
-      renderFrame: (n) => frame(n, idle(n, c.angle), 0, c),
+      renderFrame: (n) => frame(n, idle(n, c.angle), 0, c, eff),
       createObjectUrl: (buffer, ext) => {
         const url = URL.createObjectURL(new Blob([buffer], { type: `video/${ext}` }));
         videoUrlRef.current = url;
@@ -896,7 +907,7 @@ export const SarCardStage = memo(function SarCardStage({
           if (videoUrlRef.current === url) videoUrlRef.current = null;
           return;
         }
-        const nextVideo = { url, ext, name: `${faceTitleRef.current || 'LangCore'}-SAR.${ext}` };
+        const nextVideo = { url, ext, name: `${title}-SAR.${ext}` };
         videoRef.current = nextVideo;
         setVideo(nextVideo);
       },
@@ -1035,8 +1046,9 @@ export const SarCardStage = memo(function SarCardStage({
   };
 
   const onImport = async (files: FileList | null) => {
-    if (!files?.length) return;
-    const res = await importFiles(Array.from(files));
+    if (!files?.length || busyRef.current) return;
+    setReadingArt(true);
+    const res = await importFiles(Array.from(files)).finally(() => setReadingArt(false));
     const lines = res.failed.map((f) => ws.importFailed(f.file, f.reason === 'big' ? ws.tooBig : f.reason === 'newer' ? ws.newer : f.reason === 'storage' ? ws.storageFailed : ws.badFile));
     if (res.items.length) lines.unshift(ws.imported(res.items.length));
     setMsg({ text: lines.join('\n'), ok: res.failed.length === 0, at: 'lib' });
@@ -1055,7 +1067,6 @@ export const SarCardStage = memo(function SarCardStage({
     setCfg((v) => ({ ...v, ...patch }));
   };
   const secs = seconds(cfg.speed);
-  const disabled = busy !== null || !ready || saving || readingArt;
 
   const builtins = useMemo<SarItem[]>(
     () => [
@@ -1306,7 +1317,7 @@ export const SarCardStage = memo(function SarCardStage({
         </>
       )}
       <div className="sar-foot">
-        <button type="button" className="sar-primary" onClick={() => void savePanel()} disabled={disabled}>
+        <button type="button" className="sar-primary" onClick={() => void savePanel()} disabled={captureDisabled}>
           <Save />
           {saving || readingArt ? copy.loading : ws.save}
         </button>
@@ -1344,6 +1355,8 @@ export const SarCardStage = memo(function SarCardStage({
         {libOpen && (
           <SarLibraryPanel
             locale={locale}
+            exportLocked={exportLocked}
+            captureDisabled={captureDisabled}
             tab={libTab}
             onTab={(t) => {
               setLibTab(t);
@@ -1485,7 +1498,7 @@ export const SarCardStage = memo(function SarCardStage({
                 </button>
               </div>
             ) : (
-              <button ref={exportButton} type="button" className="sar-primary" onClick={() => void exportVideo()} disabled={disabled}>
+              <button ref={exportButton} type="button" className="sar-primary" onClick={() => void exportVideo()} disabled={captureDisabled}>
                 <Video />
                 {ready ? copy.exportVideo : copy.loading}
               </button>
