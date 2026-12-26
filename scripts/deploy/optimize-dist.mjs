@@ -11,8 +11,8 @@ import { resolvePartDownloadHref } from '../../src/utils/optimizedPartSrc.ts';
 
 const execFileAsync = promisify(execFile);
 
-export const DEFAULT_EFFORT = 8;
-export const FORBIDDEN_PNG_CHUNKS = new Set(['iCCP', 'gAMA', 'cHRM', 'cICP']);
+const DEFAULT_EFFORT = 8;
+const FORBIDDEN_PNG_CHUNKS = new Set(['iCCP', 'gAMA', 'cHRM', 'cICP']);
 const CACHE_SCHEMA_VERSION = 'exact-lossless-v1';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -243,15 +243,16 @@ export function assertExactRgbaMatch(expected, actual, label) {
   }
 }
 
-export function isLocalPngSrc(src) {
+function isLocalPngSrc(src) {
   if (typeof src !== 'string') return false;
   const trimmed = src.trim();
   if (!trimmed || REMOTE_OR_DATA_SRC_RE.test(trimmed)) return false;
   if (trimmed.startsWith('/') || trimmed.includes('..') || trimmed.includes('\\')) return false;
-  return /\.png$/i.test(trimmed);
+  // Download restoration maps optimized paths back to the exact lowercase .png suffix.
+  return !/[?#]/.test(trimmed) && trimmed.endsWith('.png');
 }
 
-export function isLocalAssetSrc(src) {
+function isLocalAssetSrc(src) {
   if (typeof src !== 'string') return false;
   const trimmed = src.trim();
   if (!trimmed || REMOTE_OR_DATA_SRC_RE.test(trimmed)) return false;
@@ -259,7 +260,8 @@ export function isLocalAssetSrc(src) {
 }
 
 function resolveInsideDist(distDirAbs, relSrc) {
-  const cleaned = relSrc.trim().replace(/^\.\//, '');
+  const pathname = relSrc.trim().split(/[?#]/, 1)[0];
+  const cleaned = decodeURIComponent(pathname.replace(/^(?:\.\/|\/)/, ''));
   if (!cleaned || cleaned.startsWith('/') || cleaned.includes('..') || cleaned.includes('\\')) {
     throw new Error(`Unsafe local asset path: "${relSrc}"`);
   }
@@ -277,7 +279,7 @@ function resolveInsideDist(distDirAbs, relSrc) {
   return { relPath: cleaned.split(path.sep).join('/'), absPath };
 }
 
-export function discoverRigFiles(distDir) {
+function discoverRigFiles(distDir) {
   const distDirAbs = path.resolve(distDir);
   const rigs = [];
 
@@ -336,8 +338,7 @@ export function filterDeploymentPacks(root, showDafeiyu) {
   }
   const realDist = fs.realpathSync(dist);
   function requireAsset(src) {
-    const local = decodeURIComponent(src.split(/[?#]/, 1)[0]).replace(/^\//, '');
-    const { absPath, relPath } = resolveInsideDist(dist, local);
+    const { absPath, relPath } = resolveInsideDist(dist, src);
     const stat = fs.statSync(absPath, { throwIfNoEntry: false });
     if (!stat?.isFile() || !stat.size) throw new Error(`Missing or empty deployment asset: ${src}`);
     const actual = path.relative(realDist, fs.realpathSync(absPath)).split(path.sep).join('/');
@@ -643,13 +644,9 @@ export async function optimizeDist(options = {}) {
         const relWithoutExt = item.relPath.replace(/\.png$/i, '');
         const optRelPath = cached.sha8 ? `assets/opt/${relWithoutExt}.${cached.sha8}.webp` : null;
         resultsByRelPng.set(item.relPath, {
-          relPng: item.relPath,
           pngBytes: pngBuffer.length,
-          webpBytes: cached.webpBytes,
           effectiveBytes: cached.useWebp ? cached.webpBytes : pngBuffer.length,
-          sha8: cached.sha8,
           optRelPath,
-          optSrc: optRelPath ? `./${optRelPath}` : null,
           useWebp: cached.useWebp,
           webpBuffer: cached.useWebp ? cached.webpBuffer : null,
         });
@@ -703,13 +700,9 @@ export async function optimizeDist(options = {}) {
       }
 
       resultsByRelPng.set(item.relPath, {
-        relPng: item.relPath,
         pngBytes: pngBuffer.length,
-        webpBytes: webpBuffer.length,
         effectiveBytes: useWebp ? webpBuffer.length : pngBuffer.length,
-        sha8,
         optRelPath,
-        optSrc: `./${optRelPath}`,
         useWebp,
         webpBuffer: useWebp ? webpBuffer : null,
       });
@@ -750,10 +743,8 @@ export async function optimizeDist(options = {}) {
         packPngBytes += res.pngBytes;
         packEffectiveBytes += res.effectiveBytes;
         if (res.useWebp) {
-          if (part.src !== res.optSrc) {
-            part.src = res.optSrc;
-            changed = true;
-          }
+          part.src = './' + res.optRelPath.split('/').map(encodeURIComponent).join('/');
+          changed = true;
           packOptimizedCount++;
         } else {
           packKeptPngCount++;
@@ -786,8 +777,7 @@ export async function optimizeDist(options = {}) {
       const parts = Array.isArray(diskRig.parts) ? diskRig.parts : [];
       for (const part of parts) {
         if (!isLocalAssetSrc(part?.src)) continue;
-        const cleanSrc = part.src.trim().split(/[?#]/, 1)[0];
-        const { absPath } = resolveInsideDist(distDirAbs, cleanSrc);
+        const { absPath } = resolveInsideDist(distDirAbs, part.src);
         let st;
         try {
           st = fs.statSync(absPath);
@@ -826,7 +816,7 @@ export async function optimizeDist(options = {}) {
       rigsRewritten,
       totalPartRefs,
       uniquePngsProcessed: resultsByRelPng.size,
-      rgbaVerifiedCount: resultsByRelPng.size,
+      rgbaVerifiedCount: resultsByRelPng.size - cacheHits,
       rgbaMismatchCount: 0,
       cacheHits,
       cacheMisses,
