@@ -3144,8 +3144,19 @@ export function App() {
     showToast(extras.toastPhysicsReset, { canUndo: true });
   }, [extras.resetPhysics, extras.toastPhysicsReset, physicsRef, pushHistory, showToast]);
 
+  const leaveIdleTracking = useCallback(() => {
+    if (petOpenRef.current || mockTrackingRef.current?.enabled ||
+      trackerRef.current.isRunning() || cameraStartRef.current) return;
+    restorePrivacyMode();
+    if (trackingModeRef.current === 'webcam') {
+      trackingModeRef.current = 'cursor';
+      setTrackingMode('cursor');
+    }
+  }, [restorePrivacyMode, trackerRef]);
+
   const handleChangeTrackingSource = useCallback(
     (src: TrackingSource) => {
+      const changed = trackingSourceRef.current !== src;
       trackingSourceRef.current = src;
       setTrackingSource(src);
       try {
@@ -3165,11 +3176,16 @@ export function App() {
       } else if (src === 'iphone') {
         restorePrivacyMode();
       }
+      if (changed && (src === 'webcam' || !iphoneStatusRef.current.connected)) {
+        leaveIdleTracking();
+      }
       if (plan.resetTelemetry) {
         setTelemetry(IDLE_TELEMETRY);
+      } else if (changed && !petOpenRef.current) {
+        setTelemetry(prev => prev.error ? IDLE_TELEMETRY : prev);
       }
     },
-    [clearCamera, restorePrivacyMode, trackerRef]
+    [clearCamera, leaveIdleTracking, restorePrivacyMode, trackerRef]
   );
 
   const stopGyro = useCallback(
@@ -3856,17 +3872,21 @@ export function App() {
     if (iphoneStatusRef.current.connected) {
       setIphoneConnecting(true);
       try {
-        const st = await iphoneTrackerRef.current.disconnectPhone();
-        setIphoneStatus(st);
-      } catch {
-        const fallback = iphoneTrackerRef.current.getStatus();
-        setIphoneStatus({ ...fallback, connected: false, receiving: false, pps: 0 });
-      } finally {
-        setIphoneConnecting(false);
-      }
-      if (getTrackingSource() === 'iphone') {
+        // The player clears its local status even when the stop request never reaches the bridge.
+        const tracker = iphoneTrackerRef.current;
+        await tracker.disconnectPhone();
+        const status = await tracker.probeBridge();
+        if (status) setIphoneStatus(status);
+        if (getTrackingSource() !== 'iphone') return;
+        if (!status || status.connected) {
+          showToast(t.toastIphoneDisconnectFailed);
+          return;
+        }
+        leaveIdleTracking();
         setTelemetry(IDLE_TELEMETRY);
         showToast(t.toastIphoneDisconnected);
+      } finally {
+        setIphoneConnecting(false);
       }
       return;
     }
@@ -3935,10 +3955,12 @@ export function App() {
     iphoneIpInput,
     iphonePortInput,
     iphoneTrackerRef,
+    leaveIdleTracking,
     pushSharedControl,
     showToast,
     t.iphoneBridgeLocalOnly,
     t.toastIphoneConnectFailed,
+    t.toastIphoneDisconnectFailed,
     t.toastIphoneDisconnected,
     t.toastIphoneInvalidIp,
     t.toastIphoneNeedIp,
