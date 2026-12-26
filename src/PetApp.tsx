@@ -18,6 +18,7 @@ import {
   resolvePackCopy,
 } from './characters/registry';
 import { listExpressionPresets, resolveExpressionPreset } from './characters/expressions';
+import { configureRigPhysics } from './characters/rigPhysics';
 import { composePartStates, resolveEffectivePartVisibility } from './characters/partVisibility';
 import { Live2DPhysicsEngine, Live2DWebGLRenderer, parseRigManifest } from 'banana-live2d-player';
 import { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
@@ -618,9 +619,7 @@ export function PetApp() {
         }
         rigDefaultsRef.current = defaults;
         rigOpacitiesRef.current = opacities;
-        physicsRef.current.setChains(data.physics, data.physicsFps);
-        physicsRef.current.setHeadRange(data.headRange);
-        physicsRef.current.setHairTuning(pack.render.hairPhysics);
+        configureRigPhysics(physicsRef.current, data, pack.render);
         physicsRef.current.reset();
         if (rendererRef.current) {
           await rendererRef.current.loadRig(data, pack.render);

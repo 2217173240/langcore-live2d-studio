@@ -56,6 +56,7 @@ import {
   unregisterRemoteCharacterPacks,
 } from './characters/registry';
 import { loadCharacterRigWithFallback } from './characters/remoteRigLoader';
+import { configureRigPhysics } from './characters/rigPhysics';
 import { resolveCharacterSelection } from './characters/selection';
 import { countWornOutfitAccessories, resolveOutfitAccessoryIds } from './characters/outfitAccessories';
 import {
@@ -1784,9 +1785,7 @@ export function App() {
         if (!loaded || controller.signal.aborted || !renderer || !isRendererManifestActive(renderer, loaded.manifest)) return;
 
         const { baseData, manifest: data, editKey } = loaded;
-        physicsRef.current.setChains(data.physics, data.physicsFps);
-        physicsRef.current.setHeadRange(data.headRange);
-        physicsRef.current.setHairTuning(pack.render.hairPhysics);
+        configureRigPhysics(physicsRef.current, data, pack.render);
         const wearable = resolvedWearable ?? [];
         // Recreating GPU resources for the same rig must not start a new editing session.
         const previous = baseManifestRef.current;

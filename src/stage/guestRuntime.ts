@@ -1,4 +1,5 @@
 import { loadCharacterRigWithFallback } from '../characters/remoteRigLoader';
+import { configureRigPhysics } from '../characters/rigPhysics';
 import type { CharacterPack } from '../characters/types';
 import { Live2DPhysicsEngine, Live2DWebGLRenderer } from 'banana-live2d-player';
 import {
@@ -125,9 +126,7 @@ export class GuestActorRuntime {
       const parts: Record<string, { visible: boolean; opacity: number }> = {};
       for (const p of manifest.parts) parts[p.id] = { visible: p.visible, opacity: p.opacity };
       renderer.updatePartState(parts);
-      this.physics.setChains(manifest.physics, manifest.physicsFps);
-      this.physics.setHeadRange(manifest.headRange);
-      this.physics.setHairTuning(pack.render.hairPhysics);
+      configureRigPhysics(this.physics, manifest, pack.render);
       this.physics.reset();
       if (this.disposed || seq !== this.loadSeq || !isRendererManifestActive(renderer, manifest)) return;
       this.ready = true;

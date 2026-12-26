@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { PARAM_DEFINITIONS } from 'banana-live2d-player';
 
 const TRANSLATIONS_PATH = fileURLToPath(new URL('../src/i18n/translations.tsx', import.meta.url));
 const EXPECTED_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko'];
@@ -112,6 +113,9 @@ test('src/i18n/translations.tsx keeps all 5 locales in exact key parity with non
   const baselineLocale = 'zh-CN';
   const baselineKeys = new Set(localeEntries.get(baselineLocale).keys());
   assert.ok(baselineKeys.size > 0, 'Baseline locale dictionary must not be empty');
+  for (const { id } of PARAM_DEFINITIONS) {
+    assert.ok(baselineKeys.has('paramLabels.' + id), 'Missing parameter translation for ' + id);
+  }
 
   for (const locale of EXPECTED_LOCALES) {
     const entries = localeEntries.get(locale);
