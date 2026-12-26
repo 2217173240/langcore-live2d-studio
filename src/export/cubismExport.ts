@@ -7,7 +7,6 @@ import {
   VOWEL_PRESETS,
   type ExpressionPreset,
   type Live2DPartMeta,
-  type ParamDefinition,
   type RigManifest,
 } from '../types/live2d.ts';
 import { buildKitPrompt, buildRiggingPrompt } from './cubismRiggingPrompt.ts';
@@ -81,9 +80,9 @@ function round(v: number, digits = 4): number {
  * Expressions as offsets from the neutral pose with Blend "Add", so face tracking keeps working
  * underneath them (an "Overwrite" on ParamEyeLOpen would freeze blinking).
  */
-export function buildExpressionFile(preset: ExpressionPreset, defs: readonly ParamDefinition[]): object | null {
+function buildExpressionFile(preset: ExpressionPreset): object | null {
   const parameters: Array<{ Id: string; Value: number; Blend: 'Add' }> = [];
-  for (const def of defs) {
+  for (const def of PARAM_DEFINITIONS) {
     const target = preset.params[def.id];
     if (target === undefined) continue;
     const delta = round(target - def.defaultValue);
@@ -338,7 +337,7 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
     );
     const usedExpressionStems = new Set<string>();
     for (const preset of allPresets) {
-      const file = buildExpressionFile(preset, PARAM_DEFINITIONS);
+      const file = buildExpressionFile(preset);
       if (!file) continue;
       const path = buildSafeExpressionEntryPath(preset.id, usedExpressionStems);
       entries.push({ path, data: json(file) });
