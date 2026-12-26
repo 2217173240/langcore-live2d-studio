@@ -110,6 +110,27 @@ export function checkAspectAndScale(imgWidth, imgHeight, bounds) {
   };
 }
 
+/** Publish a pack and its textures together, only while it is the latest request. */
+export function createCharacterLoader(loadParts, loadImage) {
+  let generation = 0;
+  return async (charId, cacheBust) => {
+    const request = ++generation;
+    try {
+      const data = await loadParts(charId);
+      if (request !== generation) return null;
+      const diskImages = new Map();
+      await Promise.all(data.parts.map(async (part) => {
+        const rel = String(part.src || '').replace(/^\.\//, '');
+        diskImages.set(part.id, await loadImage(`/assets/${encodeURI(rel)}?t=${cacheBust}`));
+      }));
+      return request === generation ? { ...data, diskImages } : null;
+    } catch (err) {
+      if (request !== generation) return null;
+      throw err;
+    }
+  };
+}
+
 /**
  * Pure in-memory staging store for mouth-layer PNG replacements.
  * Nothing touches disk until an explicit Save request is issued by the caller.

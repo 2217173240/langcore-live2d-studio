@@ -469,6 +469,7 @@
 import {
   MAX_TEXTURE_DIM,
   checkAspectAndScale,
+  createCharacterLoader,
   createStagingStore,
   hasPngSignature,
   isEyeLayerId,
@@ -634,12 +635,16 @@ function renderMetaAndControls() {
     button.disabled = !staged || !p?.canSavePng;
     button.title = p && !p.canSavePng ? 'Preview only. Download the PNG separately to preserve the original format.' : '';
   }
+  document.getElementById('stagePngInput').disabled = !p;
+  document.getElementById('downloadPngBtn').disabled = !p;
+  document.getElementById('partMetaCard').hidden = !p;
   document.getElementById('discardPartBtn').disabled = !staged;
   document.getElementById('compareWrap').style.display = staged ? 'inline-flex' : 'none';
   document.getElementById('stagedBanner').classList.toggle('show', Boolean(staged));
 
   const aspectBanner = document.getElementById('aspectBanner');
   if (!p) {
+    document.getElementById('infoLeft').textContent = '';
     aspectBanner.classList.remove('show');
     return;
   }
@@ -921,6 +926,11 @@ async function stageReplacementFile(file) {
       return;
     }
 
+    // A new pack can have a different layer with the same ID.
+    if (!state.parts.includes(p)) {
+      URL.revokeObjectURL(url);
+      return;
+    }
     staging.stage(p.id, { bytes: buf, width, height, url, img, name: file.name });
     state.showOriginal = false;
     document.getElementById('compareChk').checked = false;
@@ -951,6 +961,7 @@ async function saveSelectedPart() {
       }
     );
     const data = await res.json();
+    if (staging.get(p.id) !== staged) return;
     if (!res.ok) {
       toast(data.error || 'Save rejected by server. Original left intact.', true);
       return;
@@ -959,6 +970,7 @@ async function saveSelectedPart() {
     state.cacheBust = Date.now();
     const rel = String(p.src || '').replace(/^\.\//, '');
     const freshImg = await loadImage(`/assets/${encodeURI(rel)}?t=${state.cacheBust}`);
+    if (!state.parts.includes(p)) return;
     state.diskImages.set(p.id, freshImg);
     p.stats = { ...data.stats, relPath: rel };
     state.channelCache.clear();
@@ -989,34 +1001,44 @@ function downloadSelectedPng() {
   a.remove();
 }
 
+const loadPack = createCharacterLoader(async (charId) => {
+  const res = await fetch(`/api/parts?char=${encodeURIComponent(charId)}&scope=all`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load layers');
+  return data;
+}, loadImage);
+
 async function loadCharacter(charId) {
   staging.discardAll();
   state.charId = charId;
   state.cacheBust = Date.now();
   state.channelCache.clear();
+  state.pack = null;
+  state.parts = [];
+  state.diskImages.clear();
+  state.selectedId = '';
+  document.getElementById('packBadge').textContent = 'Loading...';
   document.getElementById('openStudioLink').href = `${state.studioUrl}/?char=${encodeURIComponent(charId)}`;
+  renderAll();
 
-  const res = await fetch(`/api/parts?char=${encodeURIComponent(charId)}&scope=all`);
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Failed to load layers');
-
+  let data;
+  try {
+    data = await loadPack(charId, state.cacheBust);
+  } catch (err) {
+    document.getElementById('packBadge').textContent = 'Failed to load layers';
+    toast(err instanceof Error ? err.message : String(err), true);
+    return;
+  }
+  if (!data) return;
   state.pack = data.pack;
   state.schema = data.schema;
   state.canvasSize = data.canvas;
   state.parts = data.parts;
   state.visible = new Map(data.parts.map((p) => [p.id, true]));
-  state.diskImages.clear();
+  state.diskImages = data.diskImages;
 
   document.getElementById('packBadge').textContent =
     `${data.pack.name} · ${data.parts.length} layers · schema ${data.schema}`;
-
-  await Promise.all(
-    data.parts.map(async (p) => {
-      const rel = String(p.src || '').replace(/^\.\//, '');
-      const img = await loadImage(`/assets/${encodeURI(rel)}?t=${state.cacheBust}`);
-      state.diskImages.set(p.id, img);
-    })
-  );
 
   const visibleParts = getFilteredParts();
   state.selectedId =
@@ -1032,13 +1054,13 @@ async function loadCharacter(charId) {
   document.getElementById('compareChk').checked = false;
   renderAll();
   fitTextureView();
+  return true;
 }
 
 // Wire events
 document.getElementById('charSelect').addEventListener('change', (e) => loadCharacter(e.target.value));
 document.getElementById('reloadBtn').addEventListener('click', async () => {
-  await loadCharacter(state.charId);
-  toast('Reloaded textures from disk.');
+  if (await loadCharacter(state.charId)) toast('Reloaded textures from disk.');
 });
 document.querySelectorAll('[data-scope]').forEach((btn) => {
   btn.addEventListener('click', () => {

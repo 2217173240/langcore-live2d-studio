@@ -8,6 +8,7 @@ import { PNG } from 'pngjs';
 import {
   MOUTH_LAYER_IDS,
   checkAspectAndScale,
+  createCharacterLoader,
   createStagingStore,
   filterPartsByScope,
   hasPngSignature,
@@ -101,6 +102,34 @@ function createFixtureWorkspace() {
 
   return { root, publicDir, charsSrcDir, partsDir, rigPath };
 }
+
+test('model: a late pack response or texture cannot replace a newer character with the same layer ID', async () => {
+  const slowParts = Promise.withResolvers();
+  const slowImage = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const parts = (id) => ({ pack: { id }, parts: [{ id: 'eye', src: `./${id}/eye.png` }] });
+  const load = createCharacterLoader(
+    (id) => id === 'slow-parts' ? slowParts.promise : parts(id),
+    (src) => {
+      if (src.includes('/slow-image/')) {
+        started.resolve();
+        return slowImage.promise;
+      }
+      return src;
+    }
+  );
+
+  const first = load('slow-parts', 1);
+  const second = load('slow-image', 2);
+  await started.promise;
+  const current = await load('current', 3);
+  slowParts.resolve(parts('slow-parts'));
+  slowImage.resolve('stale');
+  assert.equal(await first, null);
+  assert.equal(await second, null);
+  assert.equal(current.pack.id, 'current');
+  assert.equal(current.diskImages.get('eye'), '/assets/current/eye.png?t=3');
+});
 
 test('model: staging store keeps replacements in memory, supports discard, and respects optional allowedIds', () => {
   const revoked = [];
