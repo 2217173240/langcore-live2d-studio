@@ -43,7 +43,7 @@ interface InspectorPanelProps {
   head9AxisEnabled: boolean;
   onToggleHead9Axis: () => void;
   revealGroup?: ParamGroupId;
-  parameterEditorRef?: React.Ref<HTMLDivElement>;
+  editorRef?: React.Ref<HTMLDivElement>;
   paramStore: LiveParamStore;
   paramsActive?: boolean;
   onChangeHead?: (angles: HeadAngles) => void;
@@ -72,7 +72,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
     head9AxisEnabled,
     onToggleHead9Axis,
     revealGroup,
-    parameterEditorRef,
+    editorRef,
     paramStore,
     paramsActive = true,
     onChangeHead,
@@ -192,7 +192,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
           </div>
 
           {/* Tab Body */}
-          <div ref={tab === 'params' ? parameterEditorRef : undefined} className="flex-1 overflow-y-auto studio-scroll p-3">
+          <div ref={editorRef} tabIndex={-1} role="group" aria-label={activeTab.label}
+            className="flex-1 overflow-y-auto studio-scroll p-3">
             {tab === 'params' && (
               <div className="flex flex-col gap-2">
                 {PARAM_GROUP_ORDER.map((groupId) => {

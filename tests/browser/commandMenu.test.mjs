@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict';
 import { browserTest } from '../helpers/browser.mjs';
 
+for (const device of ['desktop', 'mobile']) {
+  browserTest(`${device} keyboard users can search layers directly from Commands without triggering stage shortcuts`, async (_, { page, origin }) => {
+    if (device === 'mobile') await page.setViewportSize({ width: 420, height: 850 });
+    await page.goto(origin + '/?mode=manual&char=langcore');
+    await page.getByRole('button', { name: 'Commands', exact: true }).waitFor();
+    const command = page.getByRole('dialog').getByRole('combobox');
+    await page.keyboard.press('Control+k');
+    await command.waitFor();
+    await page.keyboard.type('Layers');
+    await page.keyboard.press('Enter');
+    const search = page.getByRole('searchbox');
+    await search.waitFor();
+    assert.ok(await search.evaluate(input => input === document.activeElement));
+    await page.keyboard.type('iris');
+    assert.equal(await search.inputValue(), 'iris');
+    await page.getByRole('button', { name: /Show layer.*Left Iris/ }).waitFor();
+  });
+}
+
 async function openParameter(page, id) {
   await page.keyboard.press('Control+k');
   const input = page.locator('dialog[open] [role=combobox]');

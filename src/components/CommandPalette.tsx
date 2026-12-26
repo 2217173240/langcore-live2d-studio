@@ -75,7 +75,7 @@ export interface CommandItem extends SearchableCommand {
 interface CommandPaletteProps {
   onClose: () => void;
   capabilities: RigCapabilities;
-  onOpenEditor: (tab: InspectorTab, parameter?: ParamDefinition) => void;
+  onOpenEditor: (tab: InspectorTab, parameter?: ParamDefinition, fromSearch?: boolean) => void;
   feedbackLabel: string;
   onFeedback?: () => void;
   activeExpressionId: string;
@@ -679,7 +679,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
         ['speech', speech.tab, 'speech TTS 说话 朗读 云端 API', <Mic size={16} />],
       ];
       items.unshift(...editors.map(([tab, title, keywords, icon]): CommandItem => ({
-        id: `editor-${tab}`, group: 'edit', title, keywords, icon, run: () => onOpenEditor(tab),
+        id: `editor-${tab}`, group: 'edit', title, keywords, icon,
+        // Enter continues typing in the editor. Tapping a result should not summon a keyboard.
+        run: () => onOpenEditor(tab, undefined, document.activeElement === inputRef.current),
       })));
       return items.filter((item) =>
         (canUndo || item.id !== 'action-undo') && (canRedo || item.id !== 'action-redo')

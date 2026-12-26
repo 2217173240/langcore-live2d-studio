@@ -621,7 +621,8 @@ export function App() {
   const [mobileSheet, setMobileSheet] = useState<MobileSheetId>(null);
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
   const [chromeHidden, setChromeHidden] = useState(false);
-  const [parameterTarget, setParameterTarget] = useState<ParamDefinition | null>(null);
+  const [editorTarget, setEditorTarget] = useState<ParamDefinition | InspectorTab | null>(null);
+  const revealGroup = typeof editorTarget === 'string' ? undefined : editorTarget?.group;
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('params');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
@@ -1679,7 +1680,7 @@ export function App() {
           setTrackingMode('cursor');
         }
       }
-      setParameterTarget(null);
+      setEditorTarget(null);
       if (!e.matches) setMobileSheet(null);
       reframe();
     };
@@ -5111,7 +5112,7 @@ export function App() {
     });
   }, []);
 
-  const handleOpenEditor = useCallback((tab: InspectorTab, parameter?: ParamDefinition) => {
+  const handleOpenEditor = useCallback((tab: InspectorTab, parameter?: ParamDefinition, fromSearch = false) => {
     setChromeHidden(false);
     setCastPanelOpen(false);
     setAccessoryPanelOpen(false);
@@ -5121,14 +5122,21 @@ export function App() {
       setInspectorOpen(true);
       setInspectorTab(tab);
     }
-    setParameterTarget(parameter ?? null);
+    setEditorTarget(parameter ?? (fromSearch ? tab : null));
   }, []);
 
   // Wait for the actual editor, including the lazy mobile sheet, before scheduling focus.
-  const revealParameter = useCallback((editor: HTMLDivElement | null) => {
-    if (!parameterTarget || !editor) return;
+  const revealEditor = useCallback((editor: HTMLDivElement | null) => {
+    if (!editorTarget || !editor) return;
+    if (typeof editorTarget === 'string') {
+      editor.scrollTop = 0;
+      const search = editor.querySelector<HTMLInputElement>('input[type="search"]');
+      (search ?? editor).focus({ preventScroll: true });
+      setEditorTarget(null);
+      return;
+    }
     const frame = requestAnimationFrame(() => {
-      const row = editor.querySelector<HTMLElement>(`[data-parameter="${parameterTarget.id}"]`);
+      const row = editor.querySelector<HTMLElement>(`[data-parameter="${editorTarget.id}"]`);
       // Only scroll the editor. Scrolling the full ancestor chain moves the iOS stage as well.
       if (row) {
         const item = row.getBoundingClientRect();
@@ -5136,22 +5144,22 @@ export function App() {
         editor.scrollTop += item.top - panel.top + (item.height - panel.height) / 2;
       }
       (row?.querySelector<HTMLInputElement>('input:enabled') ?? row)?.focus({ preventScroll: true });
-      setParameterTarget(null);
+      setEditorTarget(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [parameterTarget]);
+  }, [editorTarget]);
 
   useEffect(() => {
-    if (!parameterTarget) return;
+    if (!editorTarget) return;
     // A new gesture (including Escape or a chunk retry) supersedes a pending jump.
-    const cancel = () => setParameterTarget(null);
+    const cancel = () => setEditorTarget(null);
     window.addEventListener('keydown', cancel, true);
     window.addEventListener('pointerdown', cancel, true);
     return () => {
       window.removeEventListener('keydown', cancel, true);
       window.removeEventListener('pointerdown', cancel, true);
     };
-  }, [parameterTarget]);
+  }, [editorTarget]);
 
   const handleOpenCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
   const handleCloseCommandPalette = useCallback(() => setCommandPaletteOpen(false), []);
@@ -5745,8 +5753,8 @@ export function App() {
               />
 
               <InspectorPanel
-                parameterEditorRef={revealParameter}
-                revealGroup={parameterTarget?.group}
+                editorRef={revealEditor}
+                revealGroup={revealGroup}
                 open={inspectorOpen}
                 onToggleOpen={handleToggleInspector}
                 tab={inspectorTab}
@@ -5791,8 +5799,8 @@ export function App() {
         <MobileChrome
           key={mobileStudioChromeLoader.getAttempt()}
           quickActions={quickActions}
-          parameterEditorRef={revealParameter}
-          revealGroup={parameterTarget?.group}
+          editorRef={revealEditor}
+          revealGroup={revealGroup}
           activeCharacterId={activePack.id}
           onSelectCharacter={handleSelectCharacter}
           characterLoading={isSwitchingCharacter}
