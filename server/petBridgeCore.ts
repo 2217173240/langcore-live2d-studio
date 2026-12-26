@@ -320,6 +320,10 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
           }
           broadcastTo(petClients, msg);
         } else if (msg.type === 'tracking:command') {
+          // A renderer may disconnect before it can acknowledge a stop. Revoke the
+          // corresponding handoff now, keeping reported device activity unchanged.
+          if (cachedState && msg.action === 'stop-webcam') cachedState.webcamEnabled = false;
+          if (cachedState && msg.action === 'stop-audio') cachedState.audioLipSyncEnabled = false;
           broadcastTo(petClients, msg);
         }
       } else {

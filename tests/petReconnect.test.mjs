@@ -36,6 +36,17 @@ async function startBridge(t) {
     await once(socket, 'open');
     return {
       send: (message) => socket.send(JSON.stringify(message)),
+      async drain() {
+        const pong = once(socket, 'pong', { signal: AbortSignal.timeout(8000) });
+        socket.ping();
+        await pong;
+      },
+      async close() {
+        const closed = once(socket, 'close', { signal: AbortSignal.timeout(8000) });
+        socket.close();
+        await closed;
+        sockets.delete(socket);
+      },
       async receive(type) {
         const { value } = await messages.next();
         const message = JSON.parse(value[0].toString());
@@ -64,11 +75,35 @@ async function startBridge(t) {
   studio.send({ type: 'state:sync', state });
   assert.deepEqual((await pet.receive('state:sync')).state, state);
   async function replay() {
+    await studio.drain();
     const next = await connect('pet');
-    return (await next.receive('state:sync')).state;
+    const snapshot = (await next.receive('state:sync')).state;
+    await next.close();
+    return snapshot;
   }
   return { first, second, state, studio, pet, replay };
 }
+
+test('a Pet reload honors device stops sent while its renderer was disconnected', async (t) => {
+  const { first, state, studio, pet, replay } = await startBridge(t);
+  pet.send({
+    type: 'pet:status',
+    status: {
+      characterId: first.id, visible: true, clickThroughLocked: false, captureProtected: false,
+      webcamActive: true, audioActive: true,
+    },
+  });
+  await studio.receive('pet:status');
+  await pet.close();
+  assert.deepEqual(await replay(), { ...state, webcamEnabled: true, audioLipSyncEnabled: true });
+
+  studio.send({ type: 'tracking:command', action: 'stop-webcam' });
+  studio.send({ type: 'state:sync', state });
+  assert.deepEqual(await replay(), { ...state, webcamEnabled: false, audioLipSyncEnabled: true });
+
+  studio.send({ type: 'tracking:command', action: 'stop-audio' });
+  assert.deepEqual(await replay(), { ...state, webcamEnabled: false, audioLipSyncEnabled: false });
+});
 
 test('reopening the pet keeps the same character’s edits and clears previous layers on a tray switch', async (t) => {
   const { first, second, state, studio, pet, replay } = await startBridge(t);
