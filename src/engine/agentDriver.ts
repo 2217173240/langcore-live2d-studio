@@ -385,7 +385,9 @@ export class AgentDriverEngine {
     this.frameLoopSuspended = suspended;
     // No samples ran while hidden. Seed the filters from the current targets
     // on the first visible frame, then resume normal per-frame smoothing.
-    this.firstFrameAfterResume = !suspended && this.isActive();
+    // Streaming audio may have started while hidden, before its first mouth sample.
+    this.firstFrameAfterResume = !suspended && (this.isActive() ||
+      (this.devPcmSource !== null && this.ownsDevPcmOutput()));
     if (this.active) this.cancelCompletionTimer(this.active);
     if (suspended) {
       this.lastAppliedParams = {};

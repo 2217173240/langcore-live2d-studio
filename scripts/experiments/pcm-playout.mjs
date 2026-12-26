@@ -29,6 +29,16 @@ export function createPcmPlayout(ctx, ownsOutput, { maxAheadSec = MAX_AHEAD_SEC,
     for (const x of window) total += x * x;
     return Math.sqrt(total / window.length);
   }
+  // A suspended audio clock freezes both the scheduled tail and the analyser.
+  // Retire live media even when the renderer is hidden and no frames are sampled.
+  function onStateChange() {
+    if (ctx.state !== 'running') cancel();
+  }
+  function disconnect(turn) {
+    ctx.removeEventListener('statechange', onStateChange);
+    turn.gain.disconnect();
+    turn.analyser.disconnect();
+  }
   function cancel() {
     const turn = active;
     if (!turn) return null;
@@ -36,8 +46,7 @@ export function createPcmPlayout(ctx, ownsOutput, { maxAheadSec = MAX_AHEAD_SEC,
     const at = ctx.currentTime;
     // Mute the generation bus immediately, even if stop()/onended is delayed.
     turn.gain.gain.setValueAtTime(0, at);
-    turn.gain.disconnect();
-    turn.analyser.disconnect();
+    disconnect(turn);
     for (const node of turn.nodes) {
       node.onended = null;
       node.stop(at);
@@ -62,28 +71,24 @@ export function createPcmPlayout(ctx, ownsOutput, { maxAheadSec = MAX_AHEAD_SEC,
     lastGeneration = generation;
     active = { generation, gain, analyser: generationAnalyser, nodes: new Set(), nextSequence: 0, nextStart: 0,
       sealed: false, gaps: 0 };
+    ctx.addEventListener('statechange', onStateChange);
     return true;
   }
-  function sourceFor(generation) {
-    if (disposed || !ownsOutput()) {
-      cancel();
-      return null;
-    }
-    return active?.generation === generation ? active : null;
+  function currentTurn() {
+    if (disposed || !ownsOutput() || ctx.state !== 'running') cancel();
+    return active;
   }
   function checkDrained(turn) {
     if (active !== turn || !turn.sealed || turn.nodes.size > 0) return;
-    turn.gain.disconnect();
-    turn.analyser.disconnect();
+    disconnect(turn);
     active = null;
     lastTerminal = { generation: turn.generation, kind: 'drained',
       at: ctx.currentTime, discardedNodes: 0 };
   }
   function append(generation, sequence, pcm16) {
-    const turn = sourceFor(generation);
-    if (!turn || turn.sealed || sequence !== turn.nextSequence
-      || !(pcm16 instanceof Int16Array) || !pcm16.length || pcm16.length > maxChunkFrames
-      || ctx.state !== 'running') return false;
+    const turn = currentTurn();
+    if (!turn || generation !== turn.generation || turn.sealed || sequence !== turn.nextSequence
+      || !(pcm16 instanceof Int16Array) || !pcm16.length || pcm16.length > maxChunkFrames) return false;
     const duration = pcm16.length / rate;
     const now = ctx.currentTime;
     // Preserve contiguous starts while there is buffered media. Underflow is a
@@ -112,15 +117,19 @@ export function createPcmPlayout(ctx, ownsOutput, { maxAheadSec = MAX_AHEAD_SEC,
     return { start, end: turn.nextStart, sequence, underflow };
   }
   function end(generation) {
-    const turn = sourceFor(generation);
-    if (!turn || turn.sealed) return false;
+    const turn = currentTurn();
+    if (!turn || generation !== turn.generation || turn.sealed) return false;
     turn.sealed = true; // input end is NOT playout complete
     checkDrained(turn);
     return true;
   }
   return {
     sampleRate: rate,
-    resume: () => ctx.resume(),
+    resume() {
+      // The suspend promise can settle before the statechange event is delivered.
+      if (ctx.state !== 'running') cancel();
+      return ctx.resume();
+    },
     begin,
     append,
     end,
@@ -132,8 +141,8 @@ export function createPcmPlayout(ctx, ownsOutput, { maxAheadSec = MAX_AHEAD_SEC,
       analyser.disconnect();
     },
     sample() {
-      if (disposed || !ownsOutput()) { cancel(); return null; }
-      return active ? { generation: active.generation, rms: readRms(active.analyser) } : null;
+      const turn = currentTurn();
+      return turn ? { generation: turn.generation, rms: readRms(turn.analyser) } : null;
     },
     observe() {
       return {

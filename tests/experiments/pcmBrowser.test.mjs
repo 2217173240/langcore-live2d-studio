@@ -22,7 +22,10 @@ async function openRenderer(page, origin, role) {
       return result;
     };
     window.attachPcm = () => {
-      window.pcm = window.actualDriver.attachDevPcmSource(createPcmPlayout);
+      window.pcm = window.actualDriver.attachDevPcmSource((ctx, ownsOutput) => {
+        window.pcmContext = ctx;
+        return createPcmPlayout(ctx, ownsOutput);
+      });
       return window.pcm.resume();
     };
     // Local synthetic single-tone fixture, phase is continuous across 160 ms blocks.
@@ -57,6 +60,93 @@ async function silence(page, oldGeneration) {
 async function clockAt(page, time) {
   await page.waitForFunction(t => window.pcm.observe().clock >= t, time);
 }
+
+browserTest('a hidden Pet keeps playing PCM and samples current energy on its first visible frame', async (_, { page, origin }) => {
+  await page.goto(origin + '/__blank');
+  await page.mouse.click(10, 10);
+  await page.evaluate(async () => {
+    const { AgentDriverEngine } = await import('/src/engine/agentDriver.ts');
+    const { createDefaultParams } = await import('/src/types/live2d.ts');
+    const { createPcmPlayout } = await import('/scripts/experiments/pcm-playout.mjs');
+    const driver = new AgentDriverEngine({
+      role: 'pet',
+      getCapabilities: () => ({
+        role: 'pet', characterId: 'langcore', availableCharacters: ['langcore'],
+        expressions: [], props: [], canRecord: false,
+      }),
+    });
+    driver.connect();
+    driver.setFrameLoopSuspended(true);
+    window.pcm = driver.attachDevPcmSource(createPcmPlayout);
+    await window.pcm.resume();
+    window.resumeFrame = () => {
+      const pose = createDefaultParams();
+      driver.setFrameLoopSuspended(false);
+      driver.sample(pose, 0.001);
+      driver.setFrameLoopSuspended(true);
+      return { ...window.pcm.observe(), open: pose.ParamMouthOpenY };
+    };
+    window.closePet = () => driver.dispose();
+  });
+  try {
+    await page.waitForFunction(() => window.pcm.observe().owner);
+    assert.equal(await begin(page, 1), true);
+    const blocks = await page.evaluate(() => {
+      const tone = Int16Array.from({ length: 4800 }, (_, i) => 14000 * Math.sin(2 * Math.PI * 240 * i / 24000));
+      return [tone, tone, new Int16Array(4800), new Int16Array(4800)].map((block, i) =>
+        window.pcm.append(1, i, block));
+    });
+    assert.ok(blocks.every(Boolean));
+    await clockAt(page, blocks[0].start + 0.1);
+    const loud = await page.evaluate(() => window.resumeFrame());
+    await clockAt(page, blocks[2].start + 0.1);
+    const quiet = await page.evaluate(() => window.resumeFrame());
+    console.log('PCM first visible frames:', JSON.stringify({ loud, quiet }));
+    assert.ok(loud.rms > 0.2 && loud.open > 0.8);
+    assert.ok(quiet.rms < 0.001 && quiet.open < 0.001);
+    assert.equal(quiet.activeGeneration, 1);
+  } finally {
+    await page.evaluate(() => window.closePet());
+  }
+});
+
+browserTest('suspending the Studio audio device retires queued PCM before resume', async (_, { page, origin }) => {
+  await openRenderer(page, origin, 'studio');
+  await page.waitForFunction(() => window.pcm.observe().owner);
+  assert.equal(await begin(page, 1), true);
+  const blocks = await page.evaluate(() => Array.from({ length: 8 }, (_, i) => window.chunk(1, i)));
+  assert.ok(blocks.every(Boolean));
+  await page.waitForFunction(() => window.pcm.observe().rms > 0.1 && window.mouthFrame.open > 0.2);
+  const playing = await observe(page);
+  const frame = await page.evaluate(async () => {
+    await window.pcmContext.suspend();
+    return window.mouthFrame.frames;
+  });
+  await page.waitForFunction(n => window.mouthFrame.frames >= n + 2, frame);
+  const suspended = await observe(page);
+  await page.evaluate(() => window.pcm.resume());
+  // Let real downstream analyser history age out while the old sequence would still be audible.
+  await clockAt(page, suspended.clock + 0.12);
+  const resumed = await observe(page);
+  console.log('PCM device suspension:', JSON.stringify({ playing, suspended, resumed }));
+  assert.equal(suspended.state, 'suspended');
+  assert.equal(suspended.terminal?.kind, 'cut');
+  assert.ok(suspended.terminal.discardedNodes > 0);
+  assert.equal(suspended.queuedNodes, 0);
+  assert.equal(suspended.activeGeneration, null);
+  assert.equal(suspended.mouth.open, 0);
+  assert.ok(resumed.clock < blocks.at(-1).end);
+  assert.ok(resumed.rms < 0.001 && resumed.mouth.open < 0.001);
+  assert.equal(await append(page, 1, 8), false);
+  assert.equal(await end(page, 1), false);
+  assert.equal(await begin(page, 1), false);
+  assert.equal(await begin(page, 2), true);
+  assert.ok(await append(page, 2, 0));
+  assert.ok(await append(page, 2, 1));
+  assert.equal(await end(page, 2), true);
+  await page.waitForFunction(() => window.pcm.observe().rms > 0.1 && window.mouthFrame.open > 0.2);
+  assert.equal((await silence(page, 2)).terminal.kind, 'drained');
+});
 
 browserTest('actual Studio PCM chunks play before done; local hard cut flushes old generation, task persists, Pet obtains next owner', async (_, { page, context, origin }) => {
   const temp = await mkdtemp(join(tmpdir(), 'pcm-readonly-'));
