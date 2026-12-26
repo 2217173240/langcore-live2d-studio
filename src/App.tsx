@@ -66,6 +66,7 @@ import {
 import {
   composePartStates,
   computePartVisibilityPatch,
+  initializeRigParts,
   resolveEffectivePartVisibility,
   type PartStateMap,
 } from './characters/partVisibility';
@@ -82,6 +83,7 @@ import { Live2DPhysicsEngine, Live2DWebGLRenderer } from 'banana-live2d-player';
 import { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
 import { normalizeCursorTarget } from './engine/cursorGaze';
 import { createLiveParamStore } from './engine/liveParamStore';
+import { loadTrackingConfig, saveTrackingConfig } from './engine/trackingConfigStorage';
 import {
   DeviceGyroTracker,
   IPhoneVtsTracker,
@@ -111,6 +113,8 @@ const LazyHoloCardStage = lazy(() =>
 );
 const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
 const LazyLayerAssemblerModal = lazy(() => import('./components/LayerAssemblerModal'));
+import { requestMic, type MicDevice } from './engine/micDevice';
+import { useMicDevice } from './hooks/useMicDevice';
 import { useLazyRef, useStudioMusic } from './hooks/useStudioMusic';
 import { useMainStageRenderLoop, type MockTrackingState } from './hooks/useMainStageRenderLoop';
 import {
@@ -130,16 +134,32 @@ import type { HeadAngles } from './components/headDirections';
 const LazyMiniStagePipView = lazy(() =>
   import('./components/MiniStagePipView').then((m) => ({ default: m.MiniStagePipView }))
 );
-import { MobileStudioChrome, type MobileSheetId } from './components/MobileStudioChrome';
+import type { MobileSheetId } from './components/MobileStudioChrome';
+import { LazyChunkBoundary } from './components/LazyChunkBoundary';
+import { createRetryableLazy, LAZY_CHUNK_COPY } from './components/lazyChunkLoader';
+const mobileStudioChromeLoader = createRetryableLazy(
+  () => import('./components/MobileStudioChrome').then((m) => ({ default: m.MobileStudioChrome })),
+  { exportName: 'MobileStudioChrome' }
+);
 import { WorkshopShelf } from './components/WorkshopShelf';
 import { itemSlug } from './sarCard/sarPresets';
 const LazyCommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 );
-import { CubismExportDialog, type CubismExportSummary } from './components/CubismExportDialog';
-import { PrivacyConfirmDialog } from './components/PrivacyConfirmDialog';
+import type { CubismExportSummary } from './components/CubismExportDialog';
+const cubismExportDialogLoader = createRetryableLazy(
+  () => import('./components/CubismExportDialog').then((m) => ({ default: m.CubismExportDialog })),
+  { exportName: 'CubismExportDialog' }
+);
+const privacyConfirmDialogLoader = createRetryableLazy(
+  () => import('./components/PrivacyConfirmDialog').then((m) => ({ default: m.PrivacyConfirmDialog })),
+  { exportName: 'PrivacyConfirmDialog' }
+);
 import { CUBISM_EXPORT_COPY } from './export/cubismPrompt';
-import { ShortcutHelpModal } from './components/ShortcutHelpModal';
+const shortcutHelpModalLoader = createRetryableLazy(
+  () => import('./components/ShortcutHelpModal').then((m) => ({ default: m.ShortcutHelpModal })),
+  { exportName: 'ShortcutHelpModal' }
+);
 import { REGION_FEEDBACK_BUTTON_LABEL } from './components/regionFeedbackLabels';
 const LazyRegionFeedback = lazy(() =>
   import('./components/RegionFeedback').then((m) => ({ default: m.RegionFeedback }))
@@ -232,7 +252,7 @@ import {
 const LazyExtensionHubPanel = lazy(() =>
   import('./packages/ExtensionHubPanel').then((m) => ({ default: m.ExtensionHubPanel }))
 );
-import { loadLocalCharacterFolder, loadLocalCharacterZip } from './packages/localCharacterPack';
+import { loadLocalCharacterFolder, loadLocalCharacterZip, prepareRigExport } from './packages/localCharacterPack';
 import { LOCAL_PACK_TOAST_COPY } from './packages/packageToastCopy';
 import {
   fetchGitHubPackage,
@@ -302,7 +322,6 @@ import {
   type ObsPartStateMap,
   type ObsStageSnapshot,
 } from './types/obsBridge';
-import { resolvePartDownloadHref } from './utils/optimizedPartSrc';
 import {
   hasLiveVideoTrack,
   inspectForegroundWebcamState,
@@ -366,6 +385,8 @@ const IPHONE_IP_STORAGE_KEY = 'live2d-studio-iphone-ip';
 const TRACKING_SOURCE_STORAGE_KEY = 'live2d-studio-tracking-source';
 const HOLD_LAST_POSE_STORAGE_KEY = 'live2d-studio-hold-last-pose';
 const MAX_HISTORY = 30;
+// The desktop pet opens the microphone in its own Electron window, where these ids mean nothing.
+const NO_MIC_DEVICES: readonly MicDevice[] = [];
 
 const speechEngine = getSpeechEngine();
 const petSpeechMouth: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0 };
@@ -593,6 +614,23 @@ export function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [privacyConfirmOpen, setPrivacyConfirmOpen] = useState<boolean>(false);
+  const [, setLazyChunkRetryTick] = useState(0);
+  const retryMobileChromeChunk = useCallback(() => {
+    mobileStudioChromeLoader.reset();
+    setLazyChunkRetryTick((n) => n + 1);
+  }, []);
+  const retryShortcutHelpChunk = useCallback(() => {
+    shortcutHelpModalLoader.reset();
+    setLazyChunkRetryTick((n) => n + 1);
+  }, []);
+  const retryCubismExportChunk = useCallback(() => {
+    cubismExportDialogLoader.reset();
+    setLazyChunkRetryTick((n) => n + 1);
+  }, []);
+  const retryPrivacyConfirmChunk = useCallback(() => {
+    privacyConfirmDialogLoader.reset();
+    setLazyChunkRetryTick((n) => n + 1);
+  }, []);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [manifest, setManifest] = useState<RigManifest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -654,7 +692,7 @@ export function App() {
   }));
 
   const [trackingConfig, setTrackingConfig] = useState<FaceTrackingConfig>(() =>
-    createDefaultTrackingConfig()
+    isObsMode ? createDefaultTrackingConfig() : loadTrackingConfig()
   );
 
   const [partStates, setPartStates] = useState<Record<string, { visible: boolean; opacity: number }>>({});
@@ -792,6 +830,7 @@ export function App() {
   const [activeSandboxPlugins, setActiveSandboxPlugins] = useState<ActiveSandboxPluginInstance[]>([]);
   /** The rig exactly as authored; `manifest` is this plus the user's worn accessories. */
   const baseManifestRef = useRef<RigManifest | null>(null);
+  const rigEditKeyRef = useRef<string | null>(null);
   const manifestRef = useRef(manifest);
   manifestRef.current = manifest;
   const messagesRef = useRef(t);
@@ -889,7 +928,22 @@ export function App() {
   const syncedControlRef = useRef<SharedStudioControl | null>(null);
   const lastAppliedCalibrateSeqRef = useRef<number>(0);
   const cameraStartRef = useRef<Promise<void> | null>(null);
-  const audioRef = useLazyRef(() => new AudioLipSyncAnalyzer());
+  const { micDevices, micDeviceId, micDeviceIdRef, saveMicDevice } = useMicDevice(audioActive);
+  const [openedMicId, setOpenedMicId] = useState('');
+  const audioRef = useLazyRef(
+    () =>
+      new AudioLipSyncAnalyzer({
+        getUserMedia: (constraints) => {
+          const session = audioStartId.current;
+          return requestMic(async (request, selectedId) => {
+            if (session !== audioStartId.current) throw new DOMException('Microphone stopped', 'AbortError');
+            const stream = await navigator.mediaDevices.getUserMedia(request);
+            if (session === audioStartId.current) setOpenedMicId(selectedId);
+            return stream;
+          }, constraints, micDeviceIdRef.current);
+        },
+      })
+  );
   const petSocketRef = useRef<PetBridgeSocket | null>(null);
   const obsSocketRef = useRef<ObsBridgeSocket | null>(null);
   const obsCountRef = useRef<number>(0);
@@ -1169,6 +1223,7 @@ export function App() {
       const next = mergeTrackingConfig(trackingConfigRef.current, patch);
       trackingConfigRef.current = next;
       setTrackingConfig(next);
+      saveTrackingConfig(next);
       pushSharedControl({ trackingConfig: next });
       if (patch.webcamFpsLimit !== undefined) {
         syncCaptureFpsLimit(next.webcamFpsLimit);
@@ -1303,6 +1358,7 @@ export function App() {
 
   const buildPetSyncState = useCallback(
     (overrides?: Partial<PetSyncState>): PetSyncState => ({
+      locale,
       characterId: activePack.id,
       characters: CHARACTER_PACKS.map((c) => ({
         id: c.id,
@@ -1721,19 +1777,19 @@ export function App() {
         const renderer = rendererRef.current;
         if (!loaded || controller.signal.aborted || !renderer || !isRendererManifestActive(renderer, loaded.manifest)) return;
 
-        const { baseData, manifest: data } = loaded;
+        const { baseData, manifest: data, editKey } = loaded;
         physicsRef.current.setChains(data.physics, data.physicsFps);
         physicsRef.current.setHeadRange(data.headRange);
         physicsRef.current.setHairTuning(pack.render.hairPhysics);
         const wearable = resolvedWearable ?? [];
-        const initialParts: Record<string, { visible: boolean; opacity: number }> = {};
-        const initialDefaults: Record<string, boolean> = {};
-        const initialOpacities: Record<string, number> = {};
-        for (const p of data.parts) {
-          initialParts[p.id] = { visible: p.visible, opacity: p.opacity };
-          initialDefaults[p.id] = p.visible;
-          initialOpacities[p.id] = p.opacity;
-        }
+        // Recreating GPU resources for the same rig must not start a new editing session.
+        const previous = baseManifestRef.current;
+        const restoreEdits = !isObsMode && previous?.packId === baseData.packId &&
+          rigEditKeyRef.current === editKey;
+        const { initialParts, initialDefaults, initialOpacities } = initializeRigParts(
+          data.parts,
+          restoreEdits ? partStatesRef.current : undefined
+        );
         const obsBaseVis =
           syncedControlRef.current?.basePartVisibility ?? syncedControlRef.current?.partVisibility;
         if (isObsMode && obsBaseVis) {
@@ -1777,7 +1833,6 @@ export function App() {
         ) {
           // The canvas size is only known after loading. Refit an untouched stage
           // without overwriting a shared view, an OBS view or the user's own pose framing.
-          const previous = baseManifestRef.current;
           const query = initialQueryRef.current;
           const linkedView = !previous && (query.zoom != null || query.panX != null || query.panY != null);
           if (!isObsMode && !linkedView) {
@@ -1792,13 +1847,16 @@ export function App() {
             }
           }
           baseManifestRef.current = baseData;
+          rigEditKeyRef.current = editKey;
           setManifest(data);
           setPartStates(initialParts);
           resetStagePhysics();
-          rangeEditRef.current = null;
-          undoStackRef.current = [];
-          redoStackRef.current = [];
-          syncHistoryMeta();
+          if (!restoreEdits) {
+            rangeEditRef.current = null;
+            undoStackRef.current = [];
+            redoStackRef.current = [];
+            syncHistoryMeta();
+          }
           setShownCharacterId(pack.id);
         }
       } catch (err) {
@@ -3007,6 +3065,7 @@ export function App() {
     stopGyro(false);
     audioStartId.current += 1;
     audioRef.current.stop();
+    setAudioStarting(false);
     setAudioActive(false);
   }, [audioRef, clearCamera, stopGyro, trackerRef]);
   releaseLocalMediaForPetRef.current = releaseLocalMediaForPet;
@@ -3349,23 +3408,8 @@ export function App() {
     }
   }, [gyroTrackerRef, showToast, t.toastGyroCalibrated]);
 
-  const handleToggleAudioLipSync = useCallback(async () => {
-    if (petOpenRef.current) {
-      const nextStop = petStatusRef.current.audioActive;
-      petSocketRef.current?.send({
-        type: 'tracking:command',
-        action: nextStop ? 'stop-audio' : 'start-audio',
-      });
-      return;
-    }
+  const startAudio = useCallback(async () => {
     const id = ++audioStartId.current;
-    if (audioActive || audioStarting) {
-      audioRef.current.stop();
-      setAudioStarting(false);
-      setAudioActive(false);
-      showToast(t.toastAudioOff);
-      return;
-    }
     setAudioStarting(true);
     const unavailable = () => {
       if (id !== audioStartId.current) return;
@@ -3382,7 +3426,44 @@ export function App() {
     } finally {
       if (id === audioStartId.current) setAudioStarting(false);
     }
-  }, [audioActive, audioStarting, audioRef, showToast, t.toastAudioOff, t.toastAudioOn, t.micRetry]);
+  }, [audioRef, showToast, t.toastAudioOn, t.micRetry]);
+
+  const handleToggleAudioLipSync = useCallback(async () => {
+    if (petOpenRef.current) {
+      const nextStop = petStatusRef.current.audioActive;
+      petSocketRef.current?.send({
+        type: 'tracking:command',
+        action: nextStop ? 'stop-audio' : 'start-audio',
+      });
+      return;
+    }
+    if (audioActive || audioStarting) {
+      ++audioStartId.current;
+      audioRef.current.stop();
+      setAudioStarting(false);
+      setAudioActive(false);
+      showToast(t.toastAudioOff);
+      return;
+    }
+    await startAudio();
+  }, [audioActive, audioStarting, audioRef, showToast, startAudio, t.toastAudioOff]);
+
+  const handleSelectMicDevice = useCallback((deviceId: string) => {
+    saveMicDevice(deviceId);
+    if (audioActive || audioStarting) void startAudio();
+  }, [audioActive, audioStarting, saveMicDevice, startAudio]);
+
+  // Retry the saved input once when it reappears during a default-device session.
+  const preferredAvailable = micDevices.some((d) => d.id === micDeviceId);
+  const wasPreferredAvailable = useRef(preferredAvailable);
+  useEffect(() => {
+    const returned = preferredAvailable && !wasPreferredAvailable.current;
+    wasPreferredAvailable.current = preferredAvailable;
+    if (returned && audioActive && !audioStarting && !openedMicId && !petOpenRef.current && audioRef.current.isRunning()) {
+      void startAudio();
+    }
+  }, [preferredAvailable, audioActive, audioStarting, openedMicId, audioRef, startAudio]);
+  const selectedMicId = audioActive && !audioStarting ? openedMicId : micDeviceId;
 
   const handleCalibrate = useCallback(() => {
     if (petOpenRef.current) {
@@ -4597,12 +4678,10 @@ export function App() {
 
   const handleExportRigJson = useCallback(() => {
     if (!manifest) return;
+    const rig = prepareRigExport(activePack, manifest, baseManifestRef.current);
+    if (!rig) return;
     const payload = {
-      ...manifest,
-      parts: manifest.parts.map((part) => {
-        const restoredSrc = resolvePartDownloadHref(part.src);
-        return restoredSrc === part.src ? part : { ...part, src: restoredSrc };
-      }),
+      ...rig,
       currentParams: liveParamsRef.current,
       physicsConfig,
     };
@@ -4614,7 +4693,7 @@ export function App() {
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
     showToast(t.toastExported);
-  }, [activePack.id, liveParamsRef, manifest, physicsConfig, showToast, t.toastExported]);
+  }, [activePack, liveParamsRef, manifest, physicsConfig, showToast, t.toastExported]);
 
   const lookFileRef = useRef<HTMLInputElement>(null);
 
@@ -5261,6 +5340,9 @@ export function App() {
       } else if (lower === 'r' && !e.repeat) {
         e.preventDefault();
         handleResetParams();
+      } else if (lower === 'c' && !e.repeat) {
+        e.preventDefault();
+        handleCalibrate();
       } else if (lower === 'w') {
         e.preventDefault();
         setRenderOptions((p) => ({ ...p, showMeshWireframe: !p.showMeshWireframe }));
@@ -5303,6 +5385,7 @@ export function App() {
     castPanelOpen,
     accessoryPanelOpen,
     mobileSheet,
+    handleCalibrate,
     handleChangeMode,
     handleRedo,
     handleResetParams,
@@ -5459,6 +5542,9 @@ export function App() {
                 onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
                 audioActive={petStatus.open ? petStatus.audioActive : audioActive}
                 audioStarting={audioStarting}
+                micDevices={petStatus.open ? NO_MIC_DEVICES : micDevices}
+                micDeviceId={selectedMicId}
+                onSelectMicDevice={handleSelectMicDevice}
                 videoRef={videoRef}
                 overlayCanvasRef={overlayCanvasRef}
                 trackingSource={trackingSource}
@@ -5514,9 +5600,16 @@ export function App() {
       )}
 
       {/* Mobile & Compact Tablet Chrome (< 1024px) */}
-      {!isObsMode && isMobile && !holoCardOpen && (
+      {!isObsMode && isMobile && !holoCardOpen && (() => {
+        const MobileChrome = mobileStudioChromeLoader.getComponent();
+        return (
         <div inert={mobileChromeOff} aria-hidden={mobileChromeOff} className={mobileChromeOff ? 'chrome-off' : 'contents'}>
-        <MobileStudioChrome
+        <LazyChunkBoundary
+          variant="chrome"
+          onRetry={retryMobileChromeChunk}
+        >
+        <MobileChrome
+          key={mobileStudioChromeLoader.getAttempt()}
           quickActions={quickActions}
           revealGroup={parameterTarget?.group}
           activeCharacterId={activePack.id}
@@ -5567,6 +5660,9 @@ export function App() {
           onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
           audioActive={petStatus.open ? petStatus.audioActive : audioActive}
           audioStarting={audioStarting}
+          micDevices={petStatus.open ? NO_MIC_DEVICES : micDevices}
+          micDeviceId={selectedMicId}
+          onSelectMicDevice={handleSelectMicDevice}
           videoRef={videoRef}
           overlayCanvasRef={overlayCanvasRef}
           paramStore={liveParamStoreRef.current}
@@ -5590,8 +5686,10 @@ export function App() {
           onExportCubism={handleExportCubism}
           cubismExportBusy={cubismExportBusy}
         />
+        </LazyChunkBoundary>
         </div>
-      )}
+        );
+      })()}
 
       {/* Full-Bleed Live2D WebGL2 Stage (Mouse + Multi-Touch Pinch/Pan/Follow) */}
       <main
@@ -6441,6 +6539,7 @@ export function App() {
           trackingMode={trackingMode}
           onChangeMode={handleChangeMode}
           onStartPrivacyTracking={handleStartPrivacyTracking}
+          onCalibrate={handleCalibrate}
           onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
           audioActive={petStatus.open ? petStatus.audioActive : audioActive}
           showMeshWireframe={renderOptions.showMeshWireframe}
@@ -6512,15 +6611,56 @@ export function App() {
       )}
 
       {/* Keyboard Shortcuts Reference Modal (?) */}
-      {!isObsMode && <ShortcutHelpModal open={shortcutsOpen} onClose={handleCloseShortcuts} />}
-      {!isObsMode && <CubismExportDialog result={cubismExportResult} onClose={handleCloseCubismExport} />}
-      {!isObsMode && (
-        <PrivacyConfirmDialog
-          open={privacyConfirmOpen}
-          onCancel={handleCancelPrivacyOff}
-          onConfirm={handleConfirmPrivacyOff}
-        />
-      )}
+      {!isObsMode && shortcutsOpen && (() => {
+        const ShortcutHelp = shortcutHelpModalLoader.getComponent();
+        return (
+          <LazyChunkBoundary
+            variant="modal"
+            onRetry={retryShortcutHelpChunk}
+            onDismiss={handleCloseShortcuts}
+          >
+            <ShortcutHelp
+              key={shortcutHelpModalLoader.getAttempt()}
+              open={shortcutsOpen}
+              onClose={handleCloseShortcuts}
+            />
+          </LazyChunkBoundary>
+        );
+      })()}
+      {!isObsMode && cubismExportResult && (() => {
+        const CubismDialog = cubismExportDialogLoader.getComponent();
+        return (
+          <LazyChunkBoundary
+            variant="modal"
+            onRetry={retryCubismExportChunk}
+            onDismiss={handleCloseCubismExport}
+          >
+            <CubismDialog
+              key={cubismExportDialogLoader.getAttempt()}
+              result={cubismExportResult}
+              onClose={handleCloseCubismExport}
+            />
+          </LazyChunkBoundary>
+        );
+      })()}
+      {!isObsMode && privacyConfirmOpen && (() => {
+        const PrivacyDialog = privacyConfirmDialogLoader.getComponent();
+        return (
+          <LazyChunkBoundary
+            variant="modal"
+            safetyNote={LAZY_CHUNK_COPY[locale].privacySafeNote}
+            onRetry={retryPrivacyConfirmChunk}
+            onDismiss={handleCancelPrivacyOff}
+          >
+            <PrivacyDialog
+              key={privacyConfirmDialogLoader.getAttempt()}
+              open={privacyConfirmOpen}
+              onCancel={handleCancelPrivacyOff}
+              onConfirm={handleConfirmPrivacyOff}
+            />
+          </LazyChunkBoundary>
+        );
+      })()}
       {!isObsMode && tourOpen && (
         <Suspense fallback={null}>
           <LazyStudioTour open={tourOpen} isMobile={isMobile} onClose={handleCloseTour} />

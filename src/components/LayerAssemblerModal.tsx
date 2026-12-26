@@ -198,6 +198,7 @@ export default function LayerAssemblerModal({
               width: decoded.width,
               height: decoded.height,
               rgba: decoded.rgba,
+              region: decoded.region,
               assignment: guessPartRoleFromFilename(decoded.fileName),
             });
           } catch (err) {

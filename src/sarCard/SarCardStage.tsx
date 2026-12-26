@@ -53,8 +53,14 @@ import {
   resetSarPointerState,
   resolveSarKeyAction,
   runSarVideoExport,
+  sameSarFrame,
+  sarFrameInputs,
+  settleSarSpring,
   shouldApplyInitialSarItem,
   type CachedEffectCover,
+  type SarFrameInputs,
+  type SarPose as Pose,
+  type SarSpring as Spring,
 } from './sarCardInteraction';
 import './sarCard.css';
 
@@ -102,12 +108,6 @@ type Panel =
   | { kind: 'effect'; prev: EffectSel; prevCfg: Cfg; editId?: string; name: string }
   | { kind: 'save'; name: string; author: string };
 
-interface Spring {
-  yaw: number; vYaw: number; pitch: number; vPitch: number;
-  pull: number; vPull: number; px: number; vPx: number; py: number; vPy: number;
-  scale: number; vScale: number;
-}
-type Pose = Pick<Spring, 'yaw' | 'pitch' | 'pull' | 'px' | 'py' | 'scale'>;
 const REST: Pose = { yaw: 0, pitch: 0, pull: 0, px: 0, py: 0, scale: 1 };
 const TILT: Pose = { yaw: 17, pitch: -9, pull: 0, px: 0, py: 0, scale: 1 };
 
@@ -229,6 +229,8 @@ export const SarCardStage = memo(function SarCardStage({
   const sarRef = useRef<SarRenderer | null>(null);
   const layersRef = useRef<SarLayers | null>(null);
   const recoveryRef = useRef<SarContextRecovery | null>(null);
+  // Inputs of the frame now on the canvas; null when the card art changed after it was drawn.
+  const drawnRef = useRef<SarFrameInputs | null>(null);
   const spring = useRef<Spring>({ yaw: 0, vYaw: 0, pitch: 0, vPitch: 0, pull: 0, vPull: 0, px: 0, vPx: 0, py: 0, vPy: 0, scale: 1, vScale: 0 });
   const goal = useRef<Pose>({ ...REST });
   const pointer = useRef(createSarPointerState());
@@ -300,6 +302,7 @@ export const SarCardStage = memo(function SarCardStage({
       depth: c.depth / 100,
       face: layers.faceBox(),
     });
+    drawnRef.current = sarFrameInputs(n, st, wink, c, e);
   }, []);
 
   /** Crop of the canvas as a small webp, for workshop covers and swatches. */
@@ -462,7 +465,12 @@ export const SarCardStage = memo(function SarCardStage({
         s.py += s.vPy * dt;
         s.vScale += ((g.scale - s.scale) * 210 - s.vScale * 18) * dt;
         s.scale += s.vScale * dt;
-        frame(uRef.current, s, max(0, 1 - Math.abs(now / 1000 - p.pressed - 0.19) * 4));
+        settleSarSpring(s, g);
+        const wink = max(0, 1 - Math.abs(now / 1000 - p.pressed - 0.19) * 4);
+        // A paused card at rest keeps its picture (preserveDrawingBuffer), so there is nothing to redraw.
+        const next = sarFrameInputs(uRef.current, s, wink, c, effectRef.current.data);
+        if (sameSarFrame(drawnRef.current, next) && !recovery.shouldUploadChar(false)) return;
+        frame(uRef.current, s, wink);
         syncTime();
       };
       raf = requestAnimationFrame(run);
@@ -514,6 +522,7 @@ export const SarCardStage = memo(function SarCardStage({
   faceTitleRef.current = fd.title;
   useEffect(() => {
     layersRef.current?.setHead9AxisEnabled(head9AxisEnabled);
+    drawnRef.current = null;
   }, [head9AxisEnabled]);
   useEffect(() => {
     if (!ready) return;
@@ -527,6 +536,7 @@ export const SarCardStage = memo(function SarCardStage({
         sar.upload('u_bg', layers.bg);
         sar.upload('u_fg', layers.fg);
         sar.upload('u_spec', layers.spec);
+        drawnRef.current = null;
       })
       .catch((e: unknown) => {
         if (stale) return;
@@ -538,7 +548,10 @@ export const SarCardStage = memo(function SarCardStage({
     // fit has its own cheap path below; ws only feeds the error text
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, fd.background, fd.frame, fd.character, fd.title, fd.rarity]);
-  useEffect(() => layersRef.current?.setFit(fd.fit), [fd.fit]);
+  useEffect(() => {
+    layersRef.current?.setFit(fd.fit);
+    drawnRef.current = null;
+  }, [fd.fit]);
 
   // The user's workshop library.
   useEffect(() => {

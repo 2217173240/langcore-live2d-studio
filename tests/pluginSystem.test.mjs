@@ -82,6 +82,46 @@ test('parseDeclarativePluginManifest clamps params, filters unsafe themes, and p
   assert.equal(loaded.themes[0].id, 'safe-night');
 });
 
+test('parseDeclarativePluginManifest keeps emoji intact in icons, labels, and names at the length limit', () => {
+  const repo = parseGitHubRepoSpec('Misakago/pkg-demo');
+  assert.ok(repo);
+  const label = `${'a'.repeat(23)}😀`;
+  const name = `${'n'.repeat(39)}😀`;
+
+  for (const icon of ['👩‍💻', '❤️‍🔥', '🤷‍♀️']) {
+    const loaded = parseDeclarativePluginManifest(
+      {
+        schema: 1,
+        name: `${name}overflow`,
+        expressions: [{ id: 'a', label: `${label}overflow`, icon, params: { ParamAngleX: 10 } }],
+        motions: [
+          {
+            id: 'm',
+            label: `${label}overflow`,
+            icon,
+            keyframes: [
+              { t: 0, params: { ParamAngleX: 0 } },
+              { t: 1, params: { ParamAngleX: 10 } },
+            ],
+          },
+        ],
+      },
+      {
+        repo,
+        pluginId: 'emoji',
+        pluginDir: '',
+        entryPath: 'emoji.json',
+        assetBaseUrl: 'https://cdn.jsdelivr.net/gh/Misakago/pkg-demo@main',
+      }
+    );
+    assert.equal(loaded.expressions[0].icon, icon);
+    assert.equal(loaded.motions[0].icon, icon);
+    assert.equal(loaded.expressions[0].label, label);
+    assert.equal(loaded.motions[0].label, label);
+    assert.equal(loaded.name, name);
+  }
+});
+
 test('buildSandboxedPluginSrcdoc injects strict CSP and strips competing CSP/base/refresh tags', () => {
   const html = `<html><head><meta http-equiv="Content-Security-Policy" content="default-src *"><meta http-equiv="refresh" content="0;url=https://evil.com"><base href="https://evil.com/"><meta name="viewport" content="width=device-width"><title>P</title></head><body>Hi</body></html>`;
   const srcdoc = buildSandboxedPluginSrcdoc(html, 'plugins/pomo/index.html', 'dark');

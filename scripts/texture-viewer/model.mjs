@@ -110,12 +110,141 @@ export function checkAspectAndScale(imgWidth, imgHeight, bounds) {
   };
 }
 
+async function readDiskImage(loadImage, rel, cacheBust, savedImage, shouldRetry) {
+  const url = `/assets/${encodeURI(rel)}?t=${cacheBust}`;
+  try {
+    return await loadImage(url);
+  } catch (err) {
+    if (!savedImage) throw err;
+    // Another viewer may have saved a different PNG at the same path. Never substitute the old image.
+    if (shouldRetry()) return loadImage(`${url}&retry=1`);
+    return savedImage;
+  }
+}
+
+// Keep one complete view while same-character reloads overlap. A switch drops it immediately.
+export function beginCharacterLoad(state, charId) {
+  if (state.charId !== charId) {
+    state.reloadSnapshot = null;
+    state.saveErrors.length = 0;
+  } else if (state.pack) {
+    const { pack, parts, diskImages, selectedId, cacheBust } = state;
+    state.reloadSnapshot = { pack, parts, diskImages, selectedId, cacheBust };
+  }
+  state.charId = charId;
+  state.cacheBust = Date.now();
+  state.channelCache.clear();
+  state.pack = null;
+  state.parts = [];
+  state.diskImages = new Map();
+  state.selectedId = '';
+}
+
+export function restoreCharacter(state) {
+  if (!state.reloadSnapshot) return false;
+  Object.assign(state, state.reloadSnapshot);
+  state.reloadSnapshot = null;
+  // A decode or readback started before Reload Disk must still see its original layer as obsolete.
+  state.parts = state.parts.map((part) => ({ ...part }));
+  return true;
+}
+
+/** Publish a pack and its textures together, only while it is the latest request. */
+export function createCharacterLoader(loadParts, loadImage, writes = new Map()) {
+  let generation = 0;
+  // A same-character reload takes over any unfinished save readbacks until the latest load settles.
+  let loadingChar;
+  return async (charId, cacheBust, saved) => {
+    const request = ++generation;
+    // The POST already finished. Keep its decoded PNG for this load, but stop waiting on the old GET.
+    for (const write of writes.values()) write.cancel?.();
+    if (charId !== loadingChar) writes.clear();
+    loadingChar = charId;
+    if (saved) writes.set(saved.part.id, saved);
+    try {
+      const data = await loadParts(charId);
+      if (request !== generation) return null;
+      const diskImages = new Map();
+      await Promise.all(data.parts.map(async (part) => {
+        const rel = String(part.src || '').replace(/^\.\//, '');
+        const write = writes.get(part.id);
+        const fallback = write && write.part.src === part.src ? write.img : undefined;
+        const changed = fallback && (!write.sha256 || write.sha256 !== part.stats?.sha256);
+        const shouldRetry = () => changed && request === generation && writes.get(part.id) === write;
+        diskImages.set(part.id, await readDiskImage(loadImage, rel, cacheBust, fallback, shouldRetry));
+      }));
+      return request === generation ? { ...data, diskImages } : null;
+    } catch (err) {
+      if (request !== generation) return null;
+      throw err;
+    } finally {
+      if (request === generation) writes.clear();
+    }
+  };
+}
+
+// Reload Disk replaces the layer objects even when the save target is unchanged.
+function findSaveTarget(state, charId, original) {
+  if (state.charId !== charId) return null;
+  return state.parts.find((p) => p.id === original.id && p.src === original.src) ?? null;
+}
+
+// Verify pending failures against the reloaded list. A later result for another layer must not
+// replace a failure that is still on screen, even if the two results straddle the reload.
+export function takeSaveNotice(state, result) {
+  if (result?.failed) state.saveErrors.push(result);
+  if (!state.pack) return null;
+  const matches = ({ charId, part }) => findSaveTarget(state, charId, part);
+  const failures = state.saveErrors.splice(0).filter(matches);
+  const success = result && !result.failed && matches(result);
+  if (!failures.length && !success) return null;
+
+  const errors = new Map(state.visibleSaveErrors);
+  if (success) errors.delete(result.part.id);
+  for (const { part, message } of failures) errors.set(part.id, message);
+  const lines = Array.from(errors, ([id, message]) => `${id}: ${message}`);
+  if (success) lines.push(result.message);
+  return { message: lines.join('\n'), errors };
+}
+
+/** A completed write changes the disk copy even if its staged preview was discarded or replaced. */
+export async function refreshSavedPart(state, staging, charId, original, saved, stats, loadImage) {
+  const part = findSaveTarget(state, charId, original);
+  if (!part) return null;
+  // The PNG was fetched after the list, so it can be newer even when the list's digest matches.
+  const reloaded = part !== original;
+  if (reloaded && part.stats?.readOrder > stats.readOrder) {
+    return part.stats.sha256 === stats.sha256 ? { alreadyLoaded: true } : null;
+  }
+  const rel = String(part.src || '').replace(/^\.\//, '');
+  state.cacheBust = Date.now();
+  const cancelled = new Promise((resolve) => {
+    staging.readbacks.set(part.id, { part, img: saved.img, sha256: stats.sha256, cancel: () => resolve(null) });
+  });
+  // Even an older list may have fetched a newer PNG. Retry instead of restoring the upload.
+  const shouldRetry = () => reloaded && state.parts.includes(part);
+  const read = readDiskImage(loadImage, rel, state.cacheBust, saved.img, shouldRetry);
+  const image = await Promise.race([read, cancelled]).catch(() => null);
+  // If a reload took over, it owns cleanup and may still need this PNG.
+  if (!state.parts.includes(part)) return null;
+  staging.readbacks.delete(part.id);
+  if (!image) return { readFailed: true };
+  state.diskImages.set(part.id, image);
+  part.stats = { ...stats, relPath: rel };
+  state.channelCache.clear();
+  if (staging.get(part.id) === saved) staging.markSaved(part.id);
+  return { fitView: state.selectedId === part.id && !staging.has(part.id) };
+}
+
 /**
  * Pure in-memory staging store for mouth-layer PNG replacements.
  * Nothing touches disk until an explicit Save request is issued by the caller.
  */
 export function createStagingStore({ onRevoke = null, allowedIds = null } = {}) {
   const staged = new Map();
+  // Reloading discards previews and replaces part objects, but does not cancel a POST.
+  const saving = new Set();
+  const saveKey = (charId, partId) => JSON.stringify([charId, partId]);
   const allowSet = allowedIds ? new Set(allowedIds) : null;
 
   function revoke(entry) {
@@ -125,6 +254,8 @@ export function createStagingStore({ onRevoke = null, allowedIds = null } = {}) 
   }
 
   return {
+    readbacks: new Map(),
+
     stage(partId, entry) {
       if (typeof partId !== 'string' || !partId.trim()) {
         throw new Error('Part ID must be a non-empty string.');
@@ -184,6 +315,22 @@ export function createStagingStore({ onRevoke = null, allowedIds = null } = {}) 
       }
       staged.clear();
       return n;
+    },
+
+    isSaving(charId, partId) {
+      return saving.has(saveKey(charId, partId));
+    },
+
+    beginSave(charId, partId) {
+      const entry = staged.get(partId);
+      const key = saveKey(charId, partId);
+      if (!entry || saving.has(key)) return null;
+      saving.add(key);
+      return entry;
+    },
+
+    endSave(charId, partId) {
+      saving.delete(saveKey(charId, partId));
     },
 
     markSaved(partId) {

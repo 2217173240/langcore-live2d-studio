@@ -1,5 +1,6 @@
 import {
   assertCanvasDimensions,
+  computeTightAlphaBounds,
   LayerAssemblyError,
   type TightBounds,
 } from './layerAssembler.ts';
@@ -9,7 +10,10 @@ export interface DecodedBrowserLayerImage {
   readonly fileName: string;
   readonly width: number;
   readonly height: number;
+  /** Pixels of `region` only. */
   readonly rgba: Uint8ClampedArray;
+  /** Smallest canvas rectangle holding every pixel with alpha; 0×0 for a blank image. */
+  readonly region: TightBounds;
 }
 
 const SUPPORTED_EXT_RE = /\.(?:png|webp)$/i;
@@ -99,13 +103,14 @@ export async function decodeLayerImageFile(file: File): Promise<DecodedBrowserLa
     if (!ctx) throw new Error('2D canvas context unavailable');
     ctx.clearRect(0, 0, width, height);
     draw(ctx);
-    const imageData = ctx.getImageData(0, 0, width, height);
-    return {
-      fileName: file.name,
-      width,
-      height,
-      rgba: imageData.data,
-    };
+    // Layers share one large canvas but paint a small part of it, so keep only the painted pixels.
+    const full = ctx.getImageData(0, 0, width, height).data;
+    const region = computeTightAlphaBounds(full, width, height, 0);
+    if (!region) {
+      return { fileName: file.name, width, height, rgba: new Uint8ClampedArray(0), region: { x: 0, y: 0, w: 0, h: 0 } };
+    }
+    const rgba = ctx.getImageData(region.x, region.y, region.w, region.h).data;
+    return { fileName: file.name, width, height, rgba, region };
   } catch (err) {
     if (err instanceof LayerAssemblyError) throw err;
     throw new LayerAssemblyError(

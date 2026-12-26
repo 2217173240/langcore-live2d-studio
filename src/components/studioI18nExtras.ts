@@ -39,6 +39,7 @@ export interface StudioExtrasDict {
   cursorEyesOnlyTitle: string;
   toastEyesOnlyOn: string;
   toastEyesOnlyOff: string;
+  calibrateTracking: string;
 }
 
 const EXTRAS: Record<Locale, StudioExtrasDict> = {
@@ -64,6 +65,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
       { keys: ['W'], label: '开关网格线框透视' },
       { keys: ['E'], label: '切换仅眼神追鼠标 / 头身联动跟随' },
       { keys: ['R'], label: '重置全部姿态与表情参数' },
+      { keys: ['C'], label: '重新校准面捕' },
       { keys: ['0'], label: '居中舞台' },
       { keys: ['空格'], label: '切换演示与跟随' },
       { keys: ['I'], label: '收起 / 展开右侧检查器' },
@@ -102,6 +104,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     cursorEyesOnlyTitle: '仅眼神追鼠标（头身保持静止 · E）',
     toastEyesOnlyOn: '仅眼神追鼠标 · 头身已保持静止',
     toastEyesOnlyOff: '已恢复头身 + 眼神联动跟随',
+    calibrateTracking: '重新校准面捕',
   },
   'zh-TW': {
     collapseInspector: '收起檢查器 (I)',
@@ -125,6 +128,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
       { keys: ['W'], label: '開關網格線框透視' },
       { keys: ['E'], label: '切換僅眼神追滑鼠 / 頭身聯動跟隨' },
       { keys: ['R'], label: '重設全部姿態與表情參數' },
+      { keys: ['C'], label: '重新校準面捕' },
       { keys: ['0'], label: '置中舞台' },
       { keys: ['空白鍵'], label: '切換示範與跟隨' },
       { keys: ['I'], label: '收起 / 展開右側檢查器' },
@@ -163,6 +167,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     cursorEyesOnlyTitle: '僅眼神追滑鼠（頭身保持靜止 · E）',
     toastEyesOnlyOn: '僅眼神追滑鼠 · 頭身已保持靜止',
     toastEyesOnlyOff: '已恢復頭身 + 眼神聯動跟隨',
+    calibrateTracking: '重新校準面捕',
   },
   en: {
     collapseInspector: 'Collapse Inspector (I)',
@@ -186,6 +191,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
       { keys: ['W'], label: 'Toggle wireframe mesh' },
       { keys: ['E'], label: 'Toggle eyes-only cursor gaze' },
       { keys: ['R'], label: 'Reset pose & expression params' },
+      { keys: ['C'], label: 'Recalibrate tracking' },
       { keys: ['0'], label: 'Recenter stage' },
       { keys: ['Space'], label: 'Switch between demo and follow' },
       { keys: ['I'], label: 'Toggle right Inspector panel' },
@@ -224,6 +230,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     cursorEyesOnlyTitle: 'Track cursor with eyes & pupils only (E)',
     toastEyesOnlyOn: 'Eyes-only gaze on (head & body held steady)',
     toastEyesOnlyOff: 'Full head, body & eye cursor follow',
+    calibrateTracking: 'Recalibrate tracking',
   },
   ja: {
     collapseInspector: 'インスペクタを閉じる (I)',
@@ -247,6 +254,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
       { keys: ['W'], label: 'ワイヤーフレーム表示を切替' },
       { keys: ['E'], label: '視線のみカーソル追従を切替' },
       { keys: ['R'], label: '姿勢と表情パラメータをリセット' },
+      { keys: ['C'], label: 'トラッキングの基準位置を補正' },
       { keys: ['0'], label: 'ステージを中央に戻す' },
       { keys: ['スペース'], label: 'デモと追従の切り替え' },
       { keys: ['I'], label: '右インスペクタパネルを開閉' },
@@ -285,6 +293,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     cursorEyesOnlyTitle: '瞳と視線だけでカーソルを追従 (E)',
     toastEyesOnlyOn: '視線のみ追従モード（頭・体は静止）',
     toastEyesOnlyOff: '頭・体＋視線の連動追従に戻しました',
+    calibrateTracking: 'トラッキングの基準位置を補正',
   },
   ko: {
     collapseInspector: '인스펙터 접기 (I)',
@@ -308,6 +317,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
       { keys: ['W'], label: '메시 와이어프레임 토글' },
       { keys: ['E'], label: '시선만 커서 추적 전환' },
       { keys: ['R'], label: '포즈 및 표정 파라미터 초기화' },
+      { keys: ['C'], label: '트래킹 중립 다시 보정' },
       { keys: ['0'], label: '무대 가운데 맞춤' },
       { keys: ['스페이스'], label: '시연 및 따라가기 전환' },
       { keys: ['I'], label: '오른쪽 인스펙터 패널 토글' },
@@ -346,6 +356,7 @@ const EXTRAS: Record<Locale, StudioExtrasDict> = {
     cursorEyesOnlyTitle: '눈동자만 커서를 따라감 (E)',
     toastEyesOnlyOn: '시선만 커서 추적 켜짐 (머리·몸 고정)',
     toastEyesOnlyOff: '머리·몸 + 시선 연동 추적으로 복귀',
+    calibrateTracking: '트래킹 중립 다시 보정',
   },
 };
 

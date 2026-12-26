@@ -164,6 +164,7 @@ const CURSOR_IDLE_RECHECK_TICKS = 8;
 
 let dragState = null;
 let resizeState = null;
+let wheelZoomState = null;
 
 const trayState = {
   visible: true,
@@ -174,6 +175,32 @@ const trayState = {
   webcamActive: false,
   audioActive: false,
 };
+
+const MAX_MENU_LABEL_LENGTH = 100;
+// Shown until the pet page sends labels in the current language
+const menuLabels = {
+  show: 'Show Pet',
+  hide: 'Hide Pet',
+  webcam: 'Webcam Face Tracking',
+  calibrate: 'Calibrate Forward Gaze',
+  microphone: 'Microphone Lip-Sync',
+  switchCharacter: 'Switch Character',
+  clickThrough: 'Click-Through (Ctrl + Click)',
+  captureProtection: 'Hide Pet in Recordings & Screen Share',
+  resetBounds: 'Reset Position & Size',
+  reload: 'Reload Pet',
+  close: 'Recall & Close Pet',
+};
+
+function updateMenuLabels(labels) {
+  if (!labels || typeof labels !== 'object') return;
+  for (const key of Object.keys(menuLabels)) {
+    const label = labels[key];
+    if (typeof label === 'string' && label.trim() && label.length <= MAX_MENU_LABEL_LENGTH) {
+      menuLabels[key] = label;
+    }
+  }
+}
 
 function getBoundsFilePath() {
   return path.join(app.getPath('userData'), 'pet-bounds.json');
@@ -258,8 +285,18 @@ function flushWheelZoomNow() {
   if (isQuitting || !win || win.isDestroyed() || trayState.clickThroughLocked || factor === 1) return;
   const current = win.getBounds();
   const workArea = getDisplayWorkAreaForBounds(current);
-  const next = scaleBoundsFromCenter(current, factor, workArea);
+  // Window bounds are whole pixels. Scale from where the zoom began and keep the exact width, so
+  // small steps neither get lost to rounding nor shift the center.
+  if (!wheelZoomState || !boundsEqual(current, wheelZoomState.lastBounds)) {
+    wheelZoomState = { startBounds: current, width: current.width, lastBounds: current };
+  }
+  const { startBounds } = wheelZoomState;
+  const width = wheelZoomState.width * factor;
+  const next = scaleBoundsFromCenter(startBounds, width / startBounds.width, workArea);
+  // More than rounding apart means a size limit was hit: drop the excess.
+  wheelZoomState.width = Math.abs(next.width - width) > 0.5 ? next.width : width;
   if (applyBoundsIfChanged(win, current, next, true)) {
+    wheelZoomState.lastBounds = win.getBounds();
     scheduleSaveBounds();
   }
 }
@@ -742,23 +779,23 @@ function buildPetContextMenu() {
 
   return Menu.buildFromTemplate([
     {
-      label: trayState.visible ? '隐藏桌宠' : '显示桌宠',
+      label: trayState.visible ? menuLabels.hide : menuLabels.show,
       click: () => setWindowVisible(!trayState.visible),
     },
     { type: 'separator' },
     {
-      label: '摄像头面捕',
+      label: menuLabels.webcam,
       type: 'checkbox',
       checked: Boolean(trayState.webcamActive),
       click: () => sendMainAction({ type: 'toggle-webcam' }),
     },
     {
-      label: '校准面捕直视',
+      label: menuLabels.calibrate,
       enabled: Boolean(trayState.webcamActive),
       click: () => sendMainAction({ type: 'calibrate' }),
     },
     {
-      label: '麦克风口型',
+      label: menuLabels.microphone,
       type: 'checkbox',
       checked: Boolean(trayState.audioActive),
       click: () => sendMainAction({ type: 'toggle-audio' }),
@@ -767,13 +804,13 @@ function buildPetContextMenu() {
     ...(hasMultipleCharacters
       ? [
           {
-            label: '切换角色',
+            label: menuLabels.switchCharacter,
             submenu: characterItems,
           },
         ]
       : []),
     {
-      label: '鼠标穿透 (Ctrl + 左键)',
+      label: menuLabels.clickThrough,
       type: 'checkbox',
       checked: Boolean(trayState.clickThroughLocked),
       click: () => setClickThroughLocked(!trayState.clickThroughLocked),
@@ -781,7 +818,7 @@ function buildPetContextMenu() {
     ...(isCaptureProtectionAvailable()
       ? [
           {
-            label: '录屏/共享时隐藏桌宠',
+            label: menuLabels.captureProtection,
             type: 'checkbox',
             checked: Boolean(trayState.captureProtected),
             click: () => setCaptureProtected(!trayState.captureProtected),
@@ -789,16 +826,16 @@ function buildPetContextMenu() {
         ]
       : []),
     {
-      label: '重置位置与大小',
+      label: menuLabels.resetBounds,
       click: () => resetWindowBounds(),
     },
     {
-      label: '重载桌宠',
+      label: menuLabels.reload,
       click: () => reloadPetWindow(true),
     },
     { type: 'separator' },
     {
-      label: '召回并关闭桌宠',
+      label: menuLabels.close,
       click: () => gracefulQuit(),
     },
   ]);
@@ -827,9 +864,12 @@ function setupTray() {
     }
     tray = new Tray(icon);
     tray.setToolTip('Live2D Desktop Pet');
-    tray.on('click', () => {
-      setWindowVisible(!trayState.visible);
-    });
+    // On macOS the same click already opens the context menu, which has its own show/hide item.
+    if (process.platform !== 'darwin') {
+      tray.on('click', () => {
+        setWindowVisible(!trayState.visible);
+      });
+    }
     tray.on('right-click', () => {
       if (win && !win.isDestroyed() && trayState.visible) {
         enforceFramelessChrome(win);
@@ -967,7 +1007,9 @@ function setupIpc() {
   ipcMain.on('pet:wheel-zoom', (event, deltaY) => {
     if (isQuitting || !isPetSender(event) || trayState.clickThroughLocked) return;
     if (!Number.isFinite(deltaY) || deltaY === 0) return;
-    pendingWheelFactor *= deltaY < 0 ? 1.08 : 1 / 1.08;
+    // 8 % per 100 px (one mouse wheel notch), and at most one notch per event.
+    const notches = Math.max(-1, Math.min(1, deltaY / 100));
+    pendingWheelFactor *= 1.08 ** -notches;
     if (!wheelZoomTimer) {
       wheelZoomTimer = setTimeout(flushWheelZoomNow, GESTURE_TICK_MS);
     }
@@ -1054,6 +1096,7 @@ function setupIpc() {
     if (Array.isArray(payload.characters)) trayState.characters = payload.characters;
     if (typeof payload.webcamActive === 'boolean') trayState.webcamActive = payload.webcamActive;
     if (typeof payload.audioActive === 'boolean') trayState.audioActive = payload.audioActive;
+    updateMenuLabels(payload.menuLabels);
     rebuildTrayMenu();
   });
 }

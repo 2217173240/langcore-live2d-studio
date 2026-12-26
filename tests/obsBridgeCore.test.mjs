@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import { createServer } from 'node:http';
+import { WebSocket } from 'ws';
+import { obsBridgePlugin } from '../server/obsBridgePlugin.ts';
+import { MAX_WORN_ACCESSORIES } from '../src/accessories/userAccessories.ts';
+import { MAX_OBS_ACCESSORY_DATA_URL_BYTES, OBS_WS_PATH } from '../src/types/obsBridge.ts';
 
 class MockWs extends EventEmitter {
   constructor() {
@@ -81,6 +86,35 @@ function makeSnapshot(overrides = {}) {
     ...overrides,
   };
 }
+
+test('OBS forwards a full set of inline accessories and the next snapshot on the same socket', { timeout: 15000 }, async t => {
+  const httpServer = createServer();
+  obsBridgePlugin().configureServer({ httpServer, middlewares: { use() {} } });
+  httpServer.listen(0, '127.0.0.1');
+  await once(httpServer, 'listening');
+  const url = `ws://127.0.0.1:${httpServer.address().port}${OBS_WS_PATH}`;
+  const studio = new WebSocket(`${url}?role=studio`);
+  t.after(() => {
+    studio.terminate();
+    httpServer.close();
+  });
+  await once(studio, 'open');
+  const obs = new WebSocket(`${url}?role=obs`);
+  t.after(() => obs.terminate());
+  await once(obs, 'message'); // Initial studio:connection
+
+  const src = `data:image/png;base64,${Buffer.alloc(MAX_OBS_ACCESSORY_DATA_URL_BYTES).toString('base64')}`;
+  const wornAccessories = Array.from({ length: MAX_WORN_ACCESSORIES }, (_, i) => ({ key: String(i), src }));
+  for (const items of [wornAccessories, []]) {
+    const received = once(obs, 'message', { signal: t.signal });
+    studio.send(JSON.stringify({ type: 'state:sync', state: makeSnapshot({ wornAccessories: items }) }));
+    const [raw] = await received;
+    const message = JSON.parse(raw.toString());
+    assert.equal(message.type, 'state:sync');
+    assert.equal(message.state.wornAccessories.length, items.length);
+    assert.equal(studio.readyState, WebSocket.OPEN);
+  }
+});
 
 test('isObsWsUpgradePath isolates /ws/obs-mirror from Vite HMR and other bridges', async () => {
   const { isObsWsUpgradePath } = await import('../server/obsBridgeCore.ts');

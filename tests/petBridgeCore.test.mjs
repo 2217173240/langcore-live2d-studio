@@ -445,3 +445,108 @@ test('capture protection is rejected cleanly on unsupported platforms (e.g. Linu
   assert.deepEqual(launcherCommands, []);
 });
 
+test('WebSocket state:sync rejects invalid snapshots before forwarding or replacing the reconnect state', async () => {
+  const { createPetBridgeCore } = await import('../server/petBridgeCore.ts');
+  const launcher = {
+    isElectronAvailable: () => true,
+    isRunning: () => false,
+    open: async () => {},
+    close: async () => {},
+    sendCommand: () => {},
+  };
+
+  const bridge = createPetBridgeCore(launcher);
+  const studioWs = new MockWs();
+  const petWs = new MockWs();
+  bridge.handleWsConnection(studioWs, 'studio');
+  bridge.handleWsConnection(petWs, 'pet');
+
+  const sync = (state) => studioWs.emit('message', JSON.stringify({ type: 'state:sync', state }));
+  const initial = {
+    characterId: 'langcore',
+    activeExpressionId: 'default',
+    partStates: { back_hair: { visible: true, opacity: 0.5 } },
+    webcamEnabled: true,
+    audioLipSyncEnabled: false,
+  };
+  sync(initial);
+  for (const invalid of [
+    undefined, null, [], 'broken', 42, {}, { characterId: 'langcore' },
+    { ...initial, characterId: ' ' },
+    { ...initial, activeExpressionId: null },
+    { ...initial, partStates: [] },
+    { ...initial, partStates: { back_hair: null } },
+    { ...initial, webcamEnabled: 'false' },
+    { ...initial, characters: [null] },
+    { ...initial, manualParams: { ParamAngleX: '0' } },
+    { ...initial, physicsConfig: { enabled: 'false' } },
+  ]) {
+    sync(invalid);
+  }
+  assert.deepEqual(petWs.sent.filter((m) => m.type === 'state:sync'), [{ type: 'state:sync', state: initial }]);
+
+  const latePetWs = new MockWs();
+  bridge.handleWsConnection(latePetWs, 'pet');
+  const lateSync = latePetWs.sent.find((m) => m.type === 'state:sync');
+  assert.deepEqual(lateSync.state, initial);
+
+  sync({ characterId: 'langcore', activeExpressionId: 'happy', partStates: {} });
+  assert.equal(petWs.sent.at(-1).type, 'state:sync');
+  assert.equal(petWs.sent.at(-1).state.activeExpressionId, 'happy');
+
+  const latestPetWs = new MockWs();
+  bridge.handleWsConnection(latestPetWs, 'pet');
+  const latestSync = latestPetWs.sent.find((m) => m.type === 'state:sync');
+  assert.equal(latestSync.state.activeExpressionId, 'happy');
+  assert.equal(latestSync.state.webcamEnabled, true);
+});
+
+test('WebSocket pet:status ignores missing or incomplete status payloads without crashing or corrupting status', async () => {
+  const { createPetBridgeCore } = await import('../server/petBridgeCore.ts');
+  const launcher = {
+    isElectronAvailable: () => true,
+    isRunning: () => true,
+    open: async () => {},
+    close: async () => {},
+    sendCommand: () => {},
+  };
+
+  const bridge = createPetBridgeCore(launcher);
+  const petWs = new MockWs();
+  bridge.handleWsConnection(petWs, 'pet');
+  const before = bridge.getStatus();
+
+  const malformed = [
+    undefined,
+    null,
+    [],
+    {},
+    { visible: 'yes', clickThroughLocked: false, captureProtected: false, webcamActive: false, audioActive: false },
+    { ...before, characterId: 123, webcamActive: true },
+  ];
+  for (const status of malformed) {
+    petWs.emit('message', JSON.stringify({ type: 'pet:status', status }));
+  }
+  petWs.emit('message', JSON.stringify({ type: 'pet:status' }));
+
+  assert.deepEqual(bridge.getStatus(), before);
+
+  petWs.emit(
+    'message',
+    JSON.stringify({
+      type: 'pet:status',
+      status: {
+        visible: false,
+        clickThroughLocked: true,
+        captureProtected: false,
+        characterId: 'langcore',
+        webcamActive: false,
+        audioActive: true,
+      },
+    })
+  );
+  assert.equal(bridge.getStatus().visible, false);
+  assert.equal(bridge.getStatus().clickThroughLocked, true);
+  assert.equal(bridge.getStatus().audioActive, true);
+});
+

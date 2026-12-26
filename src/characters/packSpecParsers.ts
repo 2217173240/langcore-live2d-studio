@@ -46,7 +46,8 @@ export function cleanControlChars(raw: unknown): string {
 export function cleanCodePoints(raw: unknown, maxCodePoints: number): string {
   const cleaned = cleanControlChars(raw);
   if (!cleaned) return '';
-  return [...cleaned].slice(0, maxCodePoints).join('');
+  // A code point takes at most two UTF-16 units, so only that prefix needs expanding.
+  return [...cleaned.slice(0, maxCodePoints * 2)].slice(0, maxCodePoints).join('');
 }
 
 export function parseKeywordsText(raw: unknown, fallback: string, maxCodePoints?: number): string {
@@ -530,10 +531,12 @@ export function retargetSiblingTransforms(
   });
 }
 
-const SAFE_EXPRESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
-
+/**
+ * Rejects only ids that could act as a path (separators, control characters, `.` and `..`).
+ * Local packs may already use non-ASCII ids such as `害羞`, so those must keep loading.
+ */
 export function isSafeExpressionId(id: string): boolean {
-  return SAFE_EXPRESSION_ID_RE.test(id) && !id.includes('..');
+  return id !== '.' && id !== '..' && !/[\\/\u0000-\u001f\u007f]/.test(id);
 }
 
 export function parseExpressionSpec(raw: unknown, field: string): CharacterExpressionSpec {
@@ -590,7 +593,7 @@ export function parseExpressionSpec(raw: unknown, field: string): CharacterExpre
 export function sanitizeExpressionSpec(raw: unknown): CharacterExpressionSpec | null {
   if (!isRecord(raw)) return null;
   const id = cleanCodePoints(raw.id, 48);
-  if (!id || !isSafeExpressionId(id)) return null;
+  if (!id || !/^[A-Za-z0-9._-]+$/.test(id) || !isSafeExpressionId(id)) return null;
   const name = cleanCodePoints(raw.name, 40) || id;
   const nameZh = cleanCodePoints(raw.nameZh, 40) || name;
   const accentRaw = cleanControlChars(raw.accent);
