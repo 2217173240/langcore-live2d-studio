@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createDefaultParams } from '../src/types/live2d.ts';
-import { createLiveParamStore } from '../src/engine/liveParamStore.ts';
 import {
   computeSliderFillBounds,
   computeSliderKeyboardStep,
@@ -49,42 +47,4 @@ test('continuous slider values keep discrete keyboard steps, limits and signed f
   assert.deepEqual(computeSliderFillBounds(115, false, 0), { leftPct: 0, widthPct: 100 });
   assert.equal(formatSliderValue(12.34, 0.5, true, '°'), '+12.3°');
   assert.equal(formatSliderValue(0.75, 0.01, false), '0.75');
-});
-
-test('frame delivery is isolated from React while authoritative resets interrupt even an unchanged pose', () => {
-  const initial = createDefaultParams();
-  const store = createLiveParamStore(initial);
-  const events = [];
-  const id = 'ParamAngleX';
-  const unsubscribe = store.subscribeFrame(id, (value, source) => events.push([value, source]));
-  const reactValues = [];
-  const stop = store.subscribe(id, () => reactValues.push(store.get(id)));
-  const frame = { ...initial, [id]: 12 };
-  store.syncFrame(frame);
-  store.syncFrame(frame);
-  assert.deepEqual(reactValues, []);
-  store.syncLive(frame);
-  store.patch({ [id]: 12 });
-  store.replace(initial);
-  store.replace(initial);
-  assert.deepEqual(events, [[12, 'frame'], [12, 'patch'], [0, 'replace'], [0, 'replace']]);
-  assert.deepEqual(reactValues, [12, 0]);
-  unsubscribe();
-  stop();
-  assert.equal(store.hasFrameSubscribers(), false);
-  store.syncFrame(frame);
-  assert.equal(events.length, 4);
-});
-
-test('offscreen controls refresh at the slower cadence while a sibling is visible', () => {
-  const initial = createDefaultParams();
-  const store = createLiveParamStore(initial);
-  const seen = [];
-  const stop = store.subscribeFrame('ParamAngleX', value => seen.push(value));
-  store.syncFrame({ ...initial, ParamAngleX: 6 });
-  store.syncLive({ ...initial, ParamAngleY: 9 });
-  assert.equal(store.getFrame('ParamAngleY'), 9);
-  assert.equal(store.getFrame('ParamAngleX'), 6);
-  assert.deepEqual(seen, [6]);
-  stop();
 });

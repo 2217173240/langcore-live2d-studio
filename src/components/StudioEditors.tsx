@@ -882,7 +882,7 @@ function useLiveControlVisibility(active: boolean) {
 }
 
 /** Subscribes a single control to one parameter without root React re-renders. */
-export function useLiveParam(
+function useLiveParam(
   store: LiveParamStore,
   id: ParamId,
   active = true
