@@ -144,19 +144,19 @@ function decodeBase64ToObjectUrl(base64: string, mime: string): string {
 }
 
 function chooseRecordingMimeType(preferred?: string): string | undefined {
-  if (typeof MediaRecorder === 'undefined') return undefined;
-  const candidates = [
+  // The bridge only accepts .webm exports. Never write a browser's default MP4 under that name.
+  return [
     preferred,
     'video/webm;codecs=vp9,opus',
     'video/webm;codecs=vp9',
     'video/webm;codecs=vp8,opus',
     'video/webm;codecs=vp8',
     'video/webm',
-  ].filter((m): m is string => Boolean(m));
-  for (const m of candidates) {
-    if (MediaRecorder.isTypeSupported(m)) return m;
-  }
-  return undefined;
+  ].find((type) =>
+    typeof type === 'string' &&
+    type.split(';', 1)[0].trim().toLowerCase() === 'video/webm' &&
+    MediaRecorder.isTypeSupported(type)
+  );
 }
 
 export interface AgentDriverHooks {
@@ -844,11 +844,6 @@ export class AgentDriverEngine {
       this.startingClip = false;
       this.startingClipReq = null;
 
-      // Optional canvas recording (primary client only)
-      if (clip.recordSpec) {
-        this.startRecording(clip, clip.recordSpec);
-      }
-
       // Optional audio playback + AnalyserNode RMS (primary client only)
       let audioWarning: string | undefined;
       if (willStartAudio) {
@@ -861,6 +856,8 @@ export class AgentDriverEngine {
         clip.audioLastProgressAtMs = clip.startedAtMs;
       }
 
+      // Capture the performance, including a viseme-only fallback, after audio preparation.
+      if (clip.recordSpec) this.startRecording(clip, clip.recordSpec);
       this.emitEvent('started', {
         clip,
         state: speech ? 'speaking' : this.semanticState,
@@ -1167,13 +1164,14 @@ export class AgentDriverEngine {
 
     let stream: MediaStream | null = null;
     try {
+      const mimeType = chooseRecordingMimeType(spec.mimeType);
+      if (!mimeType) throw new Error('WebM video recording is unavailable in this environment');
       const rawFps = typeof spec.fps === 'number' && Number.isFinite(spec.fps) ? spec.fps : 30;
       const fps = clamp(Math.round(rawFps), 15, 60);
       stream = canvas.captureStream(fps);
       clip.recordStream = stream;
-      const mimeType = chooseRecordingMimeType(spec.mimeType);
       const recorder = new MediaRecorder(stream, {
-        ...(mimeType ? { mimeType } : {}),
+        mimeType,
         videoBitsPerSecond: spec.videoBitsPerSecond ?? 6_000_000,
       });
       clip.recorder = recorder;
