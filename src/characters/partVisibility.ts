@@ -1,3 +1,4 @@
+import type { Live2DPartMeta } from '../types/live2d.ts';
 import type { CharacterPropSpec } from './types.ts';
 
 export interface ResolveEffectivePartVisibilityInput {
@@ -17,6 +18,23 @@ export interface ResolveEffectivePartVisibilityInput {
 }
 
 export type PartStateMap = Record<string, { visible: boolean; opacity: number }>;
+
+/** Reapply edits only to layers still present, keeping the rig defaults separate for resets and expressions. */
+export function initializeRigParts(
+  parts: readonly Pick<Live2DPartMeta, 'id' | 'visible' | 'opacity'>[],
+  restored?: Readonly<PartStateMap>
+) {
+  const initialParts: PartStateMap = {};
+  const initialDefaults: Record<string, boolean> = {};
+  const initialOpacities: Record<string, number> = {};
+  for (const { id, visible, opacity } of parts) {
+    const edit = restored && Object.hasOwn(restored, id) ? restored[id] : undefined;
+    initialParts[id] = edit ? { ...edit } : { visible, opacity };
+    initialDefaults[id] = visible;
+    initialOpacities[id] = opacity;
+  }
+  return { initialParts, initialDefaults, initialOpacities };
+}
 
 export interface ComputePartVisibilityPatchInput {
   partStates: Readonly<PartStateMap>;

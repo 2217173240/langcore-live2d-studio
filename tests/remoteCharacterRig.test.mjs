@@ -162,6 +162,110 @@ test('parseRigManifest tags floating remote part URLs with contentHash when cach
   assert.equal(v2.parts[0].src, `${base}/parts/face_base.png?v=${v2.contentHash}`);
 });
 
+function recoveryFixture() {
+  const primary = 'https://cdn.jsdelivr.net/gh/Misakago/demo@v1.0.0';
+  const fallback = 'https://raw.githubusercontent.com/Misakago/demo/v1.0.0';
+  const pack = parseRemoteCharacterPack(
+    { schema: 1, id: 'oc', assetBase: '.', i18n: { en: { name: 'OC' } } },
+    {
+      repo: parseGitHubRepoSpec('Misakago/demo@v1.0.0'),
+      packPath: 'characters/oc/pack.json',
+      manifestBaseUrl: primary,
+      assetBaseUrl: primary,
+      fallbackAssetBaseUrl: fallback,
+    }
+  );
+  const load = (rig, failPrimary = false) => loadCharacterRigWithFallback({
+    pack,
+    fetchImpl: async url => failPrimary && url.startsWith(primary)
+      ? new Response(null, { status: 503 })
+      : Response.json(rig),
+    loadIntoRenderer: async () => {},
+  });
+  return { primary, fallback, load };
+}
+
+test('WebGL recovery keeps the same edit key across CDN failover but not a changed rig', async () => {
+  const { primary, fallback, load } = recoveryFixture();
+  const first = await load(sampleRig());
+  const recovered = await load(sampleRig(), true);
+  assert.ok(first.baseData.parts[0].src.startsWith(primary));
+  assert.ok(recovered.baseData.parts[0].src.startsWith(fallback));
+  assert.notEqual(first.baseData.contentHash, recovered.baseData.contentHash);
+  assert.ok(first.editKey);
+  assert.equal(recovered.editKey, first.editKey);
+  const reordered = Object.fromEntries(Object.entries(sampleRig()).reverse());
+  assert.equal((await load(reordered, true)).editKey, first.editKey);
+
+  const changed = sampleRig();
+  changed.parts[0].opacity = 0.4;
+  assert.notEqual((await load(changed, true)).editKey, first.editKey);
+  assert.notEqual((await load(sampleRig('parts/other.png'))).editKey, first.editKey);
+});
+
+test('WebGL recovery ignores parameter key order but retains expression order and values', async () => {
+  const { load } = recoveryFixture();
+  const pose = { id: 'pose', name: 'Pose', nameZh: '姿势', params: { ParamAngleX: 5, ParamAngleY: 3 } };
+  const rig = { ...sampleRig(), expressions: [pose, { ...pose, id: 'second' }] };
+  const first = await load(rig);
+  const reordered = structuredClone(rig);
+  reordered.expressions[0].params = { ParamAngleY: 3, ParamAngleX: 5 };
+  const retried = await load(reordered, true);
+  assert.equal(retried.editKey, first.editKey);
+  assert.equal((await load(reordered)).editKey, first.editKey);
+  assert.deepEqual(Object.keys(retried.baseData.expressions[0].params), ['ParamAngleY', 'ParamAngleX']);
+  assert.notEqual((await load({ ...rig, expressions: [...rig.expressions].reverse() })).editKey, first.editKey);
+  reordered.expressions[0].params.ParamAngleX = 6;
+  assert.notEqual((await load(reordered, true)).editKey, first.editKey);
+});
+
+test('WebGL recovery compares viseme parameters independently of their key order', async () => {
+  const { load } = recoveryFixture();
+  const visemes = ['REST', 'A', 'I', 'U', 'E', 'O'].map(id => ({ id, params: { ParamAngleX: 5, ParamAngleY: 3 } }));
+  const first = await load({ ...sampleRig(), visemes });
+  visemes[1].params = { ParamAngleY: 3, ParamAngleX: 5 };
+  assert.equal((await load({ ...sampleRig(), visemes }, true)).editKey, first.editKey);
+  visemes[1].params.ParamAngleY = 4;
+  assert.notEqual((await load({ ...sampleRig(), visemes })).editKey, first.editKey);
+});
+
+function blendRig() {
+  const rig = sampleRig();
+  const { bounds } = rig.parts[0];
+  rig.parts.push({ ...rig.parts[0], id: 'hair', src: 'parts/hair.png', zIndex: 11 });
+  rig.deformers = rig.parts.map(({ id }) => ({
+    id: id + '_turn', type: 'rotation', origin: [512, 480], parts: [id], bounds,
+    keyforms: { axes: ['ParamAngleX'], keys: [[0]], forms: [{ dx: [0], dy: [0] }] },
+  }));
+  rig.blends = [{
+    id: 'turn', param: 'ParamAngleX', keys: [0, 30],
+    parts: { face_base: { 1: { opacity: -0.1 } }, hair: { 1: { opacity: -0.2 } } },
+    deformers: {
+      face_base_turn: { 1: { dx: [2], dy: [1] } },
+      hair_turn: { 1: { dx: [3], dy: [1] } },
+    },
+  }];
+  return rig;
+}
+
+for (const field of ['parts', 'deformers']) {
+  test(`WebGL recovery ignores blend ${field} key order but keeps target values and renderer order`, async () => {
+    const { load } = recoveryFixture();
+    const rig = blendRig();
+    const first = await load(rig);
+    const blend = rig.blends[0];
+    blend[field] = Object.fromEntries(Object.entries(blend[field]).reverse());
+    const recovered = await load(rig, true);
+    assert.equal(recovered.editKey, first.editKey);
+    assert.equal((await load(rig)).editKey, first.editKey);
+    assert.deepEqual(recovered.baseData.blends[0][field], [...first.baseData.blends[0][field]].reverse());
+
+    if (field === 'parts') blend.parts.hair[1].opacity = -0.3;
+    else blend.deformers.hair_turn[1].dx[0] = 4;
+    assert.notEqual((await load(rig, true)).editKey, first.editKey);
+  });
+}
+
 test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin across primary and fallback attempts', async () => {
   const repo = parseGitHubRepoSpec('cyxc1124/demo');
   assert.ok(repo);

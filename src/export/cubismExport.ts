@@ -1,3 +1,4 @@
+import { compositeOver } from './psdComposite.ts';
 import type { Locale } from '../i18n/translations';
 import { listExpressionPresets } from '../characters/expressions.ts';
 import type { CharacterExpressionSpec } from '../characters/types.ts';
@@ -152,34 +153,6 @@ function readViaCanvas(bitmap: ImageBitmap, width: number, height: number): Uint
   ctx.drawImage(bitmap, 0, 0, width, height);
   const data = ctx.getImageData(0, 0, width, height).data;
   return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-}
-
-/** Source-over composite of a straight-alpha layer onto a straight-alpha canvas. */
-function compositeOver(
-  dst: Uint8Array,
-  dstWidth: number,
-  dstHeight: number,
-  layer: PsdLayer
-): void {
-  const src = layer.rgba;
-  for (let y = 0; y < layer.height; y++) {
-    const dy = layer.top + y;
-    if (dy < 0 || dy >= dstHeight) continue;
-    for (let x = 0; x < layer.width; x++) {
-      const dx = layer.left + x;
-      if (dx < 0 || dx >= dstWidth) continue;
-      const si = (y * layer.width + x) * 4;
-      const sa = (src[si + 3] / 255) * layer.opacity;
-      if (sa <= 0) continue;
-      const di = (dy * dstWidth + dx) * 4;
-      const da = dst[di + 3] / 255;
-      const oa = sa + da * (1 - sa);
-      for (let c = 0; c < 3; c++) {
-        dst[di + c] = Math.round((src[si + c] * sa + dst[di + c] * da * (1 - sa)) / oa);
-      }
-      dst[di + 3] = Math.round(oa * 255);
-    }
-  }
 }
 
 function exportedParams(): ExportedParam[] {

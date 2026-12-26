@@ -66,6 +66,7 @@ import {
 import {
   composePartStates,
   computePartVisibilityPatch,
+  initializeRigParts,
   resolveEffectivePartVisibility,
   type PartStateMap,
 } from './characters/partVisibility';
@@ -82,6 +83,7 @@ import { Live2DPhysicsEngine, Live2DWebGLRenderer } from 'banana-live2d-player';
 import { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
 import { normalizeCursorTarget } from './engine/cursorGaze';
 import { createLiveParamStore } from './engine/liveParamStore';
+import { loadTrackingConfig, saveTrackingConfig } from './engine/trackingConfigStorage';
 import {
   DeviceGyroTracker,
   IPhoneVtsTracker,
@@ -111,6 +113,8 @@ const LazyHoloCardStage = lazy(() =>
 );
 const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
 const LazyLayerAssemblerModal = lazy(() => import('./components/LayerAssemblerModal'));
+import { requestMic, type MicDevice } from './engine/micDevice';
+import { useMicDevice } from './hooks/useMicDevice';
 import { useLazyRef, useStudioMusic } from './hooks/useStudioMusic';
 import { useMainStageRenderLoop, type MockTrackingState } from './hooks/useMainStageRenderLoop';
 import {
@@ -130,16 +134,32 @@ import type { HeadAngles } from './components/headDirections';
 const LazyMiniStagePipView = lazy(() =>
   import('./components/MiniStagePipView').then((m) => ({ default: m.MiniStagePipView }))
 );
-import { MobileStudioChrome, type MobileSheetId } from './components/MobileStudioChrome';
+import type { MobileSheetId } from './components/MobileStudioChrome';
+import { LazyChunkBoundary } from './components/LazyChunkBoundary';
+import { createRetryableLazy, LAZY_CHUNK_COPY } from './components/lazyChunkLoader';
+const mobileStudioChromeLoader = createRetryableLazy(
+  () => import('./components/MobileStudioChrome').then((m) => ({ default: m.MobileStudioChrome })),
+  { exportName: 'MobileStudioChrome' }
+);
 import { WorkshopShelf } from './components/WorkshopShelf';
 import { itemSlug } from './sarCard/sarPresets';
 const LazyCommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 );
-import { CubismExportDialog, type CubismExportSummary } from './components/CubismExportDialog';
-import { PrivacyConfirmDialog } from './components/PrivacyConfirmDialog';
+import type { CubismExportSummary } from './components/CubismExportDialog';
+const cubismExportDialogLoader = createRetryableLazy(
+  () => import('./components/CubismExportDialog').then((m) => ({ default: m.CubismExportDialog })),
+  { exportName: 'CubismExportDialog' }
+);
+const privacyConfirmDialogLoader = createRetryableLazy(
+  () => import('./components/PrivacyConfirmDialog').then((m) => ({ default: m.PrivacyConfirmDialog })),
+  { exportName: 'PrivacyConfirmDialog' }
+);
 import { CUBISM_EXPORT_COPY } from './export/cubismPrompt';
-import { ShortcutHelpModal } from './components/ShortcutHelpModal';
+const shortcutHelpModalLoader = createRetryableLazy(
+  () => import('./components/ShortcutHelpModal').then((m) => ({ default: m.ShortcutHelpModal })),
+  { exportName: 'ShortcutHelpModal' }
+);
 import { REGION_FEEDBACK_BUTTON_LABEL } from './components/regionFeedbackLabels';
 const LazyRegionFeedback = lazy(() =>
   import('./components/RegionFeedback').then((m) => ({ default: m.RegionFeedback }))
@@ -268,6 +288,13 @@ import { ACCESSORY_LIMITS } from './accessories/accessoryProtocol';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
 import {
+  createBridgeSyncThrottle,
+  createPetStateSync,
+  dispatchBridgeSync,
+  petSyncSnapshot,
+  type BridgeSyncSnapshot,
+} from './bridge/bridgeSyncThrottle';
+import {
   buildStudioShareUrl,
   readCardSettings,
   clearStoredAccessoryRepoOnUnload,
@@ -277,11 +304,12 @@ import type { PetBridgeMessage, PetCommandAction, PetRuntimeStatus, PetSyncState
 import { discoverBridges, type BridgeAvailability } from './bridge/bridgeDiscovery';
 import {
   ObsBridgeSocket,
+  applyObsOfflineAccessoryFallback,
+  applyObsSnapshotAccessories,
   clearObsReceivedAccessoryCache,
   clearObsSentAccessoryCache,
   prepareAccessoriesForObsSync,
   probeObsBridge,
-  restoreAccessoriesFromObsSync,
 } from './bridge/obsBridgeClient';
 import {
   UNAVAILABLE_OBS_STATUS,
@@ -356,7 +384,10 @@ const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
 
 const IPHONE_IP_STORAGE_KEY = 'live2d-studio-iphone-ip';
 const TRACKING_SOURCE_STORAGE_KEY = 'live2d-studio-tracking-source';
+const HOLD_LAST_POSE_STORAGE_KEY = 'live2d-studio-hold-last-pose';
 const MAX_HISTORY = 30;
+// The desktop pet opens the microphone in its own Electron window, where these ids mean nothing.
+const NO_MIC_DEVICES: readonly MicDevice[] = [];
 
 const speechEngine = getSpeechEngine();
 const petSpeechMouth: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0 };
@@ -584,6 +615,23 @@ export function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [privacyConfirmOpen, setPrivacyConfirmOpen] = useState<boolean>(false);
+  const [, setLazyChunkRetryTick] = useState(0);
+  const retryMobileChromeChunk = useCallback(() => {
+    mobileStudioChromeLoader.reset();
+    setLazyChunkRetryTick((n) => n + 1);
+  }, []);
+  const retryShortcutHelpChunk = useCallback(() => {
+    shortcutHelpModalLoader.reset();
+    setLazyChunkRetryTick((n) => n + 1);
+  }, []);
+  const retryCubismExportChunk = useCallback(() => {
+    cubismExportDialogLoader.reset();
+    setLazyChunkRetryTick((n) => n + 1);
+  }, []);
+  const retryPrivacyConfirmChunk = useCallback(() => {
+    privacyConfirmDialogLoader.reset();
+    setLazyChunkRetryTick((n) => n + 1);
+  }, []);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [manifest, setManifest] = useState<RigManifest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -603,6 +651,13 @@ export function App() {
       isMobile: getIsMobileViewport(),
       savedSource,
     });
+  });
+  const [holdLastPose, setHoldLastPose] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(HOLD_LAST_POSE_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
   });
   const [webcamRunning, setWebcamRunning] = useState<boolean>(false);
   const [mockTrackingActive, setMockTrackingActive] = useState<boolean>(false);
@@ -638,7 +693,7 @@ export function App() {
   }));
 
   const [trackingConfig, setTrackingConfig] = useState<FaceTrackingConfig>(() =>
-    createDefaultTrackingConfig()
+    isObsMode ? createDefaultTrackingConfig() : loadTrackingConfig()
   );
 
   const [partStates, setPartStates] = useState<Record<string, { visible: boolean; opacity: number }>>({});
@@ -776,6 +831,7 @@ export function App() {
   const [activeSandboxPlugins, setActiveSandboxPlugins] = useState<ActiveSandboxPluginInstance[]>([]);
   /** The rig exactly as authored; `manifest` is this plus the user's worn accessories. */
   const baseManifestRef = useRef<RigManifest | null>(null);
+  const rigEditKeyRef = useRef<string | null>(null);
   const manifestRef = useRef(manifest);
   manifestRef.current = manifest;
   const messagesRef = useRef(t);
@@ -873,7 +929,22 @@ export function App() {
   const syncedControlRef = useRef<SharedStudioControl | null>(null);
   const lastAppliedCalibrateSeqRef = useRef<number>(0);
   const cameraStartRef = useRef<Promise<void> | null>(null);
-  const audioRef = useLazyRef(() => new AudioLipSyncAnalyzer());
+  const { micDevices, micDeviceId, micDeviceIdRef, saveMicDevice } = useMicDevice(audioActive);
+  const [openedMicId, setOpenedMicId] = useState('');
+  const audioRef = useLazyRef(
+    () =>
+      new AudioLipSyncAnalyzer({
+        getUserMedia: (constraints) => {
+          const session = audioStartId.current;
+          return requestMic(async (request, selectedId) => {
+            if (session !== audioStartId.current) throw new DOMException('Microphone stopped', 'AbortError');
+            const stream = await navigator.mediaDevices.getUserMedia(request);
+            if (session === audioStartId.current) setOpenedMicId(selectedId);
+            return stream;
+          }, constraints, micDeviceIdRef.current);
+        },
+      })
+  );
   const petSocketRef = useRef<PetBridgeSocket | null>(null);
   const obsSocketRef = useRef<ObsBridgeSocket | null>(null);
   const obsCountRef = useRef<number>(0);
@@ -888,7 +959,7 @@ export function App() {
     physics: string | null;
     tracking: string | null;
     cast: string | null;
-    accessories: string | null;
+    accessories: readonly WornAccessory[] | null;
   }>({
     partStates: null,
     physics: null,
@@ -975,6 +1046,8 @@ export function App() {
   trackingModeRef.current = trackingMode;
   const cursorEyesOnlyRef = useRef(cursorEyesOnly);
   cursorEyesOnlyRef.current = cursorEyesOnly;
+  const holdLastPoseRef = useRef(holdLastPose);
+  holdLastPoseRef.current = holdLastPose;
   const targetCharacterIdRef = useRef(targetCharacterId);
   targetCharacterIdRef.current = targetCharacterId;
   const trackingSourceRef = useRef(trackingSource);
@@ -996,7 +1069,6 @@ export function App() {
   const petOpenRef = useRef(petStatus.open);
   petOpenRef.current = petStatus.open;
   const petCalibrationRef = useRef<string | null>(null);
-  const suppressNextCharSyncRef = useRef(false);
   const prevPetOpenForSyncRef = useRef(false);
   const partStatesRef = useRef(partStates);
   partStatesRef.current = partStates;
@@ -1152,6 +1224,7 @@ export function App() {
       const next = mergeTrackingConfig(trackingConfigRef.current, patch);
       trackingConfigRef.current = next;
       setTrackingConfig(next);
+      saveTrackingConfig(next);
       pushSharedControl({ trackingConfig: next });
       if (patch.webcamFpsLimit !== undefined) {
         syncCaptureFpsLimit(next.webcamFpsLimit);
@@ -1286,6 +1359,7 @@ export function App() {
 
   const buildPetSyncState = useCallback(
     (overrides?: Partial<PetSyncState>): PetSyncState => ({
+      locale,
       characterId: activePack.id,
       characters: CHARACTER_PACKS.map((c) => ({
         id: c.id,
@@ -1294,6 +1368,7 @@ export function App() {
       })),
       trackingMode,
       cursorEyesOnly,
+      holdLastPose,
       activeExpressionId,
       trackingConfig,
       physicsConfig,
@@ -1306,6 +1381,7 @@ export function App() {
     [
       activeExpressionId,
       cursorEyesOnly,
+      holdLastPose,
       locale,
       manualParamsRef,
       physicsConfig,
@@ -1316,9 +1392,29 @@ export function App() {
     ]
   );
 
+  const buildPetSyncStateRef = useRef(buildPetSyncState);
+  buildPetSyncStateRef.current = buildPetSyncState;
+  const petSyncRef = useLazyRef(() =>
+    createPetStateSync(() => {
+      if (!petOpenRef.current || !petSocketRef.current) return;
+      petSocketRef.current.send({
+        type: 'state:sync',
+        state: buildPetSyncStateRef.current(),
+      });
+    })
+  );
+
   useEffect(() => {
     if (isObsMode) return;
     let cancelled = false;
+
+    function followPetCharacter(id: string) {
+      const matched = findCharacterPack(id);
+      if (!matched) return;
+      // Invalidate the old rig's trailing send before React starts loading the new one.
+      petSyncRef.current.select(matched.id, activePackRef.current.id);
+      setTargetCharacterId(matched.id);
+    }
 
     const initialPetSeq = petStatusSeqRef.current;
     void fetchPetStatus().then((status) => {
@@ -1338,66 +1434,74 @@ export function App() {
           if (cleanup.closeMiniStage) handleRecallMiniStageRef.current();
           if (cleanup.exitHoloCard) handleExitHoloCard();
           if (cleanup.dismissOverlays) dismissStageOverlays();
-          const matched = findCharacterPack(status.characterId);
-          if (matched && matched.id !== targetCharacterIdRef.current) {
-            suppressNextCharSyncRef.current = true;
-            setTargetCharacterId(matched.id);
-          }
+          followPetCharacter(status.characterId);
           if (status.webcamActive) {
             setTrackingMode('webcam');
           }
         }
       }
 
-      const sock = new PetBridgeSocket('studio', (msg: PetBridgeMessage) => {
-        if (msg.type === 'pet:status') {
-          const prev = petStatusRef.current;
-          petStatusSeqRef.current += 1;
-          if (!msg.status.open || !msg.status.webcamActive) petCalibrationRef.current = null;
-          petStatusRef.current = msg.status;
-          petOpenRef.current = msg.status.open;
-          setPetStatus(msg.status);
-          if (!prev.open && msg.status.open) {
-            modeTransitionSeqRef.current++;
-            releaseLocalMediaForPetRef.current();
-            const cleanup = planExternalPetOpened({
-              holoCardOpen: holoCardOpenRef.current,
-              miniStageOpen: miniStageOpenRef.current,
-            });
-            if (cleanup.closeMiniStage) handleRecallMiniStageRef.current();
-            if (cleanup.exitHoloCard) handleExitHoloCard();
-            if (cleanup.dismissOverlays) dismissStageOverlays();
-          }
-          if (prev.open && !msg.status.open) {
-            setTelemetry(IDLE_TELEMETRY);
-            restorePrivacyMode();
-          } else if (msg.status.open && prev.webcamActive !== msg.status.webcamActive) {
-            if (msg.status.webcamActive) {
-              setTrackingMode('webcam');
-            } else {
+      // The constructor reports a synchronous WebSocket failure before it returns.
+      let sock: PetBridgeSocket | null = null;
+      sock = new PetBridgeSocket(
+        'studio',
+        (msg: PetBridgeMessage) => {
+          if (cancelled || petSocketRef.current !== sock) return;
+          if (msg.type === 'pet:status') {
+            const prev = petStatusRef.current;
+            petStatusSeqRef.current += 1;
+            if (!msg.status.open || !msg.status.webcamActive) petCalibrationRef.current = null;
+            petStatusRef.current = msg.status;
+            petOpenRef.current = msg.status.open;
+            setPetStatus(msg.status);
+            if (!prev.open && msg.status.open) {
+              modeTransitionSeqRef.current++;
+              releaseLocalMediaForPetRef.current();
+              const cleanup = planExternalPetOpened({
+                holoCardOpen: holoCardOpenRef.current,
+                miniStageOpen: miniStageOpenRef.current,
+              });
+              if (cleanup.closeMiniStage) handleRecallMiniStageRef.current();
+              if (cleanup.exitHoloCard) handleExitHoloCard();
+              if (cleanup.dismissOverlays) dismissStageOverlays();
+            }
+            if (prev.open && !msg.status.open) {
               setTelemetry(IDLE_TELEMETRY);
               restorePrivacyMode();
-              if (trackingModeRef.current === 'webcam') {
-                setTrackingMode('cursor');
+            } else if (msg.status.open && prev.webcamActive !== msg.status.webcamActive) {
+              if (msg.status.webcamActive) {
+                setTrackingMode('webcam');
+              } else {
+                setTelemetry(IDLE_TELEMETRY);
+                restorePrivacyMode();
+                if (trackingModeRef.current === 'webcam') {
+                  setTrackingMode('cursor');
+                }
+              }
+            }
+          } else if (msg.type === 'pet:character-changed') {
+            followPetCharacter(msg.characterId);
+          } else if (msg.type === 'pet:telemetry') {
+            if (petOpenRef.current) {
+              setTelemetry(msg.telemetry);
+              if (msg.calibrationId && msg.calibrationId === petCalibrationRef.current) {
+                petCalibrationRef.current = null;
+                showToast(messagesRef.current.toastCalibrated);
               }
             }
           }
-        } else if (msg.type === 'pet:character-changed') {
-          const matched = findCharacterPack(msg.characterId);
-          if (matched && matched.id !== targetCharacterIdRef.current) {
-            suppressNextCharSyncRef.current = true;
-            setTargetCharacterId(matched.id);
-          }
-        } else if (msg.type === 'pet:telemetry') {
-          if (petOpenRef.current) {
-            setTelemetry(msg.telemetry);
-            if (msg.calibrationId && msg.calibrationId === petCalibrationRef.current) {
-              petCalibrationRef.current = null;
-              showToast(messagesRef.current.toastCalibrated);
-            }
+        },
+        (connected) => {
+          if (cancelled || petSocketRef.current !== sock) return;
+          if (connected) {
+            // The socket flushes its queue after this callback. Commands must survive.
+            sock?.clearPendingState();
+            if (petOpenRef.current) petSyncRef.current.refresh();
+          } else {
+            petSyncRef.current.cancel();
           }
         }
-      });
+      );
       petSocketRef.current = sock;
     }).finally(() => {
       if (!cancelled) {
@@ -1407,32 +1511,49 @@ export function App() {
 
     return () => {
       cancelled = true;
+      petSyncRef.current.cancel();
       petSocketRef.current?.dispose();
       petSocketRef.current = null;
     };
-  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, restorePrivacyMode, showToast]);
+  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, petSyncRef, restorePrivacyMode, showToast]);
 
   useEffect(() => {
     const wasOpen = prevPetOpenForSyncRef.current;
     prevPetOpenForSyncRef.current = petStatus.open;
-    if (!petStatus.open || !wasOpen || !petSocketRef.current) return;
-    if (suppressNextCharSyncRef.current) {
-      suppressNextCharSyncRef.current = false;
+    if (!petStatus.open) {
+      petSyncRef.current.close();
+      petSocketRef.current?.clearPendingSession();
       return;
     }
-    petSocketRef.current.send({
-      type: 'state:sync',
-      state: buildPetSyncState(),
+    if (!wasOpen || !petSocketRef.current) return;
+    const nextSnapshot = petSyncSnapshot({
+      characterId: activePack.id,
+      locale,
+      activeExpressionId,
+      cursorEyesOnly,
+      holdLastPose,
+      exprPartOverrides,
+      head9AxisEnabled: renderOptions.head9AxisEnabled,
+      trackingMode,
+      partStates,
+      physicsConfig,
+      trackingConfig,
     });
+    petSyncRef.current.update(targetCharacterId, activePack.id, nextSnapshot);
   }, [
     activeExpressionId,
+    activePack.id,
     buildPetSyncState,
     cursorEyesOnly,
     exprPartOverrides,
+    holdLastPose,
+    locale,
     partStates,
+    petSyncRef,
     petStatus.open,
     physicsConfig,
     renderOptions.head9AxisEnabled,
+    targetCharacterId,
     trackingConfig,
     trackingMode,
   ]);
@@ -1596,6 +1717,15 @@ export function App() {
     };
   }, [audioRef, gyroTrackerRef, trackerRef]);
 
+  const dropExpiredAccessories = useCallback((checked: readonly WornAccessory[], keys: readonly string[]) => {
+    const expired = checked.filter((item) => keys.includes(item.key));
+    if (isObsMode) obsLastAppliedKeysRef.current.accessories = null;
+    setWornAccessories((prev) => prev.filter((item) =>
+      !expired.some((old) => old.key === item.key && old.src === item.src)
+    ));
+    showToast(accessoryCopyRef.current.expired);
+  }, [isObsMode, showToast]);
+
   // Load or hot-swap active Live2D character rig
   useEffect(() => {
     // Cancelling a pending or failed swap keeps the loaded rig, edits and history intact.
@@ -1634,11 +1764,7 @@ export function App() {
             signal: controller.signal,
           });
           if (controller.signal.aborted || !rendererRef.current) return wearable;
-          if (expiredKeys.length > 0) {
-            const dropped = new Set(expiredKeys);
-            setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
-            showToast(accessoryCopyRef.current.expired);
-          }
+          if (expiredKeys.length > 0) dropExpiredAccessories(wantedAccessories, expiredKeys);
           resolvedWearable = wearable;
           return wearable;
         };
@@ -1657,19 +1783,19 @@ export function App() {
         const renderer = rendererRef.current;
         if (!loaded || controller.signal.aborted || !renderer || !isRendererManifestActive(renderer, loaded.manifest)) return;
 
-        const { baseData, manifest: data } = loaded;
+        const { baseData, manifest: data, editKey } = loaded;
         physicsRef.current.setChains(data.physics, data.physicsFps);
         physicsRef.current.setHeadRange(data.headRange);
         physicsRef.current.setHairTuning(pack.render.hairPhysics);
         const wearable = resolvedWearable ?? [];
-        const initialParts: Record<string, { visible: boolean; opacity: number }> = {};
-        const initialDefaults: Record<string, boolean> = {};
-        const initialOpacities: Record<string, number> = {};
-        for (const p of data.parts) {
-          initialParts[p.id] = { visible: p.visible, opacity: p.opacity };
-          initialDefaults[p.id] = p.visible;
-          initialOpacities[p.id] = p.opacity;
-        }
+        // Recreating GPU resources for the same rig must not start a new editing session.
+        const previous = baseManifestRef.current;
+        const restoreEdits = !isObsMode && previous?.packId === baseData.packId &&
+          rigEditKeyRef.current === editKey;
+        const { initialParts, initialDefaults, initialOpacities } = initializeRigParts(
+          data.parts,
+          restoreEdits ? partStatesRef.current : undefined
+        );
         const obsBaseVis =
           syncedControlRef.current?.basePartVisibility ?? syncedControlRef.current?.partVisibility;
         if (isObsMode && obsBaseVis) {
@@ -1713,7 +1839,6 @@ export function App() {
         ) {
           // The canvas size is only known after loading. Refit an untouched stage
           // without overwriting a shared view, an OBS view or the user's own pose framing.
-          const previous = baseManifestRef.current;
           const query = initialQueryRef.current;
           const linkedView = !previous && (query.zoom != null || query.panX != null || query.panY != null);
           if (!isObsMode && !linkedView) {
@@ -1728,13 +1853,16 @@ export function App() {
             }
           }
           baseManifestRef.current = baseData;
+          rigEditKeyRef.current = editKey;
           setManifest(data);
           setPartStates(initialParts);
           resetStagePhysics();
-          rangeEditRef.current = null;
-          undoStackRef.current = [];
-          redoStackRef.current = [];
-          syncHistoryMeta();
+          if (!restoreEdits) {
+            rangeEditRef.current = null;
+            undoStackRef.current = [];
+            redoStackRef.current = [];
+            syncHistoryMeta();
+          }
           setShownCharacterId(pack.id);
         }
       } catch (err) {
@@ -1750,7 +1878,7 @@ export function App() {
         rigLoadControllerRef.current = null;
       }
     };
-  }, [contextRestoreTick, isObsMode, physicsRef, showToast, syncHistoryMeta, targetCharacterId]);
+  }, [contextRestoreTick, dropExpiredAccessories, isObsMode, physicsRef, syncHistoryMeta, targetCharacterId]);
 
   useEffect(() => {
     if (pendingSwitch.current !== shownCharacterId || !shownCharacterId || shownCharacterId !== targetCharacterId || loadError) return;
@@ -1774,9 +1902,7 @@ export function App() {
       });
       if (controller.signal.aborted) return;
       if (expiredKeys.length > 0) {
-        const dropped = new Set(expiredKeys);
-        setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
-        showToast(accessoryCopyRef.current.expired);
+        dropExpiredAccessories(wanted, expiredKeys);
         return;
       }
       const next = augmentRigManifest(base, wearable);
@@ -1821,18 +1947,22 @@ export function App() {
       setPartStates(states);
     })();
     return () => controller.abort();
-  }, [computeEffectiveVisibility, rendererRef, shownCharacterId, showToast, targetCharacterId, wornStructureKey]);
+  }, [computeEffectiveVisibility, dropExpiredAccessories, rendererRef, shownCharacterId, showToast, targetCharacterId, wornStructureKey]);
 
   useEffect(() => {
     const base = baseManifestRef.current;
     if (base && rendererRef.current) applyAccessoryGeometry(rendererRef.current, base, wornAccessories);
 
     // Local try-on drafts are blob URLs: free each one as soon as nothing wears it any more.
-    const live = new Set(wornAccessories.map((w) => w.src).filter((src) => src.startsWith('blob:')));
-    for (const url of wornBlobUrlsRef.current) {
-      if (!live.has(url)) URL.revokeObjectURL(url);
+    // In OBS mode, `obsBridgeClient` owns restored blob URLs; revoking them here would poison
+    // `receivedDataUrlToBlobCache` across offline storage fallbacks and reconnects.
+    if (!isObsMode) {
+      const live = new Set(wornAccessories.map((w) => w.src).filter((src) => src.startsWith('blob:')));
+      for (const url of wornBlobUrlsRef.current) {
+        if (!live.has(url)) URL.revokeObjectURL(url);
+      }
+      wornBlobUrlsRef.current = live;
     }
-    wornBlobUrlsRef.current = live;
 
     if (!isObsMode) {
       try {
@@ -2056,7 +2186,14 @@ export function App() {
     if (!isObsMode) return;
     const onStorage = (e: StorageEvent) => {
       if (obsStudioConnectedRef.current) return;
-      if (e.key === WORN_STORAGE_KEY) setWornAccessories(parseWorn(e.newValue));
+      if (e.key === WORN_STORAGE_KEY) {
+        applyObsOfflineAccessoryFallback({
+          seqRef: obsStateApplySeqRef,
+          lastAppliedKeys: obsLastAppliedKeysRef.current,
+          fallback: parseWorn(e.newValue),
+          onApply: setWornAccessories,
+        });
+      }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -2271,6 +2408,8 @@ export function App() {
     pointerClientRef,
     cursorTargetRef,
     cursorEyesOnlyRef,
+    holdLastPoseRef,
+    targetCharacterIdRef,
     isMobileRef,
     mobileSheetRef,
     iphoneStatusRef,
@@ -2698,6 +2837,16 @@ export function App() {
     setRenderOptions((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const handleToggleHoldLastPose = useCallback(() => {
+    const next = !holdLastPoseRef.current;
+    setHoldLastPose(next);
+    try {
+      window.localStorage.setItem(HOLD_LAST_POSE_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const handleToggleHead9Axis = useCallback(() => {
     setRenderOptions((prev) => ({ ...prev, head9AxisEnabled: !(prev.head9AxisEnabled ?? true) }));
   }, []);
@@ -2931,6 +3080,7 @@ export function App() {
     stopGyro(false);
     audioStartId.current += 1;
     audioRef.current.stop();
+    setAudioStarting(false);
     setAudioActive(false);
   }, [audioRef, clearCamera, stopGyro, trackerRef]);
   releaseLocalMediaForPetRef.current = releaseLocalMediaForPet;
@@ -2943,6 +3093,8 @@ export function App() {
         if (nextMode === 'webcam' && !petStatusRef.current.webcamActive) {
           petSocketRef.current?.send({ type: 'tracking:command', action: 'start-webcam' });
         } else if (shouldRestorePrivacyOnModeChange(nextMode)) {
+          petSocketRef.current?.cancelPendingWebcamStart();
+          petCalibrationRef.current = null;
           if (petStatusRef.current.webcamActive) {
             petSocketRef.current?.send({ type: 'tracking:command', action: 'stop-webcam' });
           }
@@ -3256,18 +3408,9 @@ export function App() {
     setActiveExpressionId('default');
     setActiveVowelId('REST');
     liveParamStoreRef.current.replace(def);
-    if (petOpenRef.current) {
-      petSocketRef.current?.send({
-        type: 'state:sync',
-        state: buildPetSyncState({
-          activeExpressionId: 'default',
-          exprPartOverrides: {},
-          manualParams: def,
-        }),
-      });
-    }
+    // Replacing exprPartOverrides above triggers the same immediate sync as other discrete edits.
     showToast(t.toastParamsReset, { canUndo: true });
-  }, [buildPetSyncState, liveParamStoreRef, manualParamsRef, physicsRef, pushHistory, showToast, t.reset, t.toastParamsReset]);
+  }, [liveParamStoreRef, manualParamsRef, physicsRef, pushHistory, showToast, t.reset, t.toastParamsReset]);
 
   const handleResetView = useCallback(() => {
     setRenderOptions((p) => ({
@@ -3280,23 +3423,8 @@ export function App() {
     }
   }, [gyroTrackerRef, showToast, t.toastGyroCalibrated]);
 
-  const handleToggleAudioLipSync = useCallback(async () => {
-    if (petOpenRef.current) {
-      const nextStop = petStatusRef.current.audioActive;
-      petSocketRef.current?.send({
-        type: 'tracking:command',
-        action: nextStop ? 'stop-audio' : 'start-audio',
-      });
-      return;
-    }
+  const startAudio = useCallback(async () => {
     const id = ++audioStartId.current;
-    if (audioActive || audioStarting) {
-      audioRef.current.stop();
-      setAudioStarting(false);
-      setAudioActive(false);
-      showToast(t.toastAudioOff);
-      return;
-    }
     setAudioStarting(true);
     const unavailable = () => {
       if (id !== audioStartId.current) return;
@@ -3313,7 +3441,44 @@ export function App() {
     } finally {
       if (id === audioStartId.current) setAudioStarting(false);
     }
-  }, [audioActive, audioStarting, audioRef, showToast, t.toastAudioOff, t.toastAudioOn, t.micRetry]);
+  }, [audioRef, showToast, t.toastAudioOn, t.micRetry]);
+
+  const handleToggleAudioLipSync = useCallback(async () => {
+    if (petOpenRef.current) {
+      const nextStop = petStatusRef.current.audioActive;
+      petSocketRef.current?.send({
+        type: 'tracking:command',
+        action: nextStop ? 'stop-audio' : 'start-audio',
+      });
+      return;
+    }
+    if (audioActive || audioStarting) {
+      ++audioStartId.current;
+      audioRef.current.stop();
+      setAudioStarting(false);
+      setAudioActive(false);
+      showToast(t.toastAudioOff);
+      return;
+    }
+    await startAudio();
+  }, [audioActive, audioStarting, audioRef, showToast, startAudio, t.toastAudioOff]);
+
+  const handleSelectMicDevice = useCallback((deviceId: string) => {
+    saveMicDevice(deviceId);
+    if (audioActive || audioStarting) void startAudio();
+  }, [audioActive, audioStarting, saveMicDevice, startAudio]);
+
+  // Retry the saved input once when it reappears during a default-device session.
+  const preferredAvailable = micDevices.some((d) => d.id === micDeviceId);
+  const wasPreferredAvailable = useRef(preferredAvailable);
+  useEffect(() => {
+    const returned = preferredAvailable && !wasPreferredAvailable.current;
+    wasPreferredAvailable.current = preferredAvailable;
+    if (returned && audioActive && !audioStarting && !openedMicId && !petOpenRef.current && audioRef.current.isRunning()) {
+      void startAudio();
+    }
+  }, [preferredAvailable, audioActive, audioStarting, openedMicId, audioRef, startAudio]);
+  const selectedMicId = audioActive && !audioStarting ? openedMicId : micDeviceId;
 
   const handleCalibrate = useCallback(() => {
     if (petOpenRef.current) {
@@ -3911,7 +4076,7 @@ export function App() {
     if (!sock) return;
     const seq = ++obsStateSyncSeqRef.current;
     const resolvedAccessories = await prepareAccessoriesForObsSync(wornAccessoriesRef.current);
-    if (seq !== obsStateSyncSeqRef.current) return;
+    if (seq !== obsStateSyncSeqRef.current || obsSocketRef.current !== sock) return;
     const opts = renderOptionsRef.current;
     const syncedView =
       obsLockViewRef.current && obsLockedViewRef.current
@@ -4056,18 +4221,14 @@ export function App() {
         }
       }
       if (Array.isArray(state.wornAccessories)) {
-        const accSig = state.wornAccessories
-          .map(
-            (w) =>
-              `${w.key}|${w.anchor}|${w.placement?.x ?? 0}|${w.placement?.y ?? 0}|${w.placement?.size ?? 1}|${w.width}|${w.height}|${w.src.length}|${w.src.slice(0, 64)}|${w.src.slice(-32)}`
-          )
-          .join(';');
-        if (accSig !== obsLastAppliedKeysRef.current.accessories) {
-          const restored = await restoreAccessoriesFromObsSync(state.wornAccessories);
-          if (seq !== obsStateApplySeqRef.current) return;
-          obsLastAppliedKeysRef.current.accessories = accSig;
-          setWornAccessories(restored);
-        }
+        const outcome = await applyObsSnapshotAccessories({
+          accessories: state.wornAccessories,
+          seq,
+          seqRef: obsStateApplySeqRef,
+          lastAppliedKeys: obsLastAppliedKeysRef.current,
+          onApply: setWornAccessories,
+        });
+        if (outcome === 'stale' || seq !== obsStateApplySeqRef.current) return;
       }
       if (typeof state.head9AxisEnabled === 'boolean') {
         const nextHead9Axis = state.head9AxisEnabled;
@@ -4095,6 +4256,13 @@ export function App() {
 
   const applyObsSnapshotRef = useRef(applyObsSnapshot);
   applyObsSnapshotRef.current = applyObsSnapshot;
+
+  const prevObsSyncSnapshotRef = useRef<BridgeSyncSnapshot | null>(null);
+  const obsStateSyncThrottleRef = useLazyRef(() =>
+    createBridgeSyncThrottle(() => {
+      void pushObsSnapshotRef.current();
+    })
+  );
 
   // Probe & connect to the local Vite OBS live mirror WebSocket bridge (skipped silently on static hosts)
   useEffect(() => {
@@ -4132,7 +4300,7 @@ export function App() {
               if (nextPrimary && (msg.status.obsCount > prevCount || !prevPrimary)) {
                 obsLastSentFinalRef.current = null;
                 obsLastSentControlRef.current = null;
-                void pushObsSnapshotRef.current();
+                obsStateSyncThrottleRef.current.immediate();
               }
               obsSyncBackgroundTickerRef.current?.();
             }
@@ -4155,6 +4323,7 @@ export function App() {
             setObsStudioConnected(msg.connected);
             setObsBridgeChecked(true);
             if (!msg.connected) {
+              obsStateApplySeqRef.current += 1;
               obsRemoteFrameRef.current = null;
               obsLastFrameAtRef.current = 0;
             } else if (trackerRef.current.isRunning() || cameraStartRef.current) {
@@ -4185,14 +4354,17 @@ export function App() {
           }
         },
         (connected) => {
-          if (cancelled) return;
+          if (cancelled || obsSocketRef.current !== sock) return;
           if (!isObsMode) {
             if (connected) {
               sock?.clearPendingState?.();
               obsLastSentFinalRef.current = null;
               obsLastSentControlRef.current = null;
-              void pushObsSnapshotRef.current();
+              obsStateSyncThrottleRef.current.immediate();
             } else {
+              obsStateSyncThrottleRef.current.cancel();
+              obsStateSyncSeqRef.current += 1;
+              prevObsSyncSnapshotRef.current = null;
               obsCountRef.current = 0;
               obsIsPrimaryRef.current = false;
               setObsBridgeStatus((prev) =>
@@ -4201,6 +4373,7 @@ export function App() {
               obsSyncBackgroundTickerRef.current?.();
             }
           } else if (!connected) {
+            obsStateApplySeqRef.current += 1;
             obsStudioConnectedRef.current = false;
             obsRemoteFrameRef.current = null;
             obsLastFrameAtRef.current = 0;
@@ -4217,6 +4390,9 @@ export function App() {
     void initObsBridge();
     return () => {
       cancelled = true;
+      obsStateSyncThrottleRef.current.cancel();
+      obsStateSyncSeqRef.current += 1;
+      prevObsSyncSnapshotRef.current = null;
       sock?.dispose();
       if (obsSocketRef.current === sock) {
         obsSocketRef.current = null;
@@ -4226,23 +4402,54 @@ export function App() {
       obsStudioConnectedRef.current = false;
       obsSyncBackgroundTickerRef.current?.();
       if (isObsMode) {
+        obsStateApplySeqRef.current += 1;
+        obsLastAppliedKeysRef.current.accessories = null;
         clearObsReceivedAccessoryCache();
       } else {
         clearObsSentAccessoryCache();
       }
     };
-  }, [bridges?.obs, clearCamera, isObsMode, trackerRef]);
+  }, [bridges?.obs, clearCamera, isObsMode, obsStateSyncThrottleRef, trackerRef]);
 
-  // Push discrete Studio stage changes to the local OBS bridge cache/clients
+  useEffect(() => () => {
+    obsStateSyncThrottleRef.current.cancel();
+    prevObsSyncSnapshotRef.current = null;
+  }, [obsStateSyncThrottleRef]);
+
+  // Push Studio stage changes to the local OBS bridge cache/clients:
+  // discrete transitions (expressions, visibility, accessories, switches) dispatch immediately at 0ms,
+  // while continuous numeric slider edits coalesce at 30Hz with trailing final-value delivery.
   useEffect(() => {
-    if (isObsMode || !obsBridgeStatus.available) return;
-    void pushObsSnapshot();
+    if (isObsMode || !obsBridgeStatus.available) {
+      obsStateSyncThrottleRef.current.cancel();
+      obsStateSyncSeqRef.current += 1;
+      prevObsSyncSnapshotRef.current = null;
+      return;
+    }
+    const nextSnapshot: BridgeSyncSnapshot = {
+      discreteTokens: [
+        activeExpressionId,
+        exprPartOverrides,
+        loadedPackages,
+        renderOptions.head9AxisEnabled,
+        shownCharacterId,
+        stageCast,
+        targetCharacterId,
+        wornAccessories,
+      ],
+      partStates,
+      physicsConfig: physicsConfig as unknown as Readonly<Record<string, unknown>>,
+      trackingConfig: trackingConfig as unknown as Readonly<Record<string, unknown>>,
+    };
+    dispatchBridgeSync(obsStateSyncThrottleRef.current, prevObsSyncSnapshotRef.current, nextSnapshot);
+    prevObsSyncSnapshotRef.current = nextSnapshot;
   }, [
     activeExpressionId,
     exprPartOverrides,
     isObsMode,
     loadedPackages,
     obsBridgeStatus.available,
+    obsStateSyncThrottleRef,
     partStates,
     physicsConfig,
     pushObsSnapshot,
@@ -5148,6 +5355,9 @@ export function App() {
       } else if (lower === 'r' && !e.repeat) {
         e.preventDefault();
         handleResetParams();
+      } else if (lower === 'c' && !e.repeat) {
+        e.preventDefault();
+        handleCalibrate();
       } else if (lower === 'w') {
         e.preventDefault();
         setRenderOptions((p) => ({ ...p, showMeshWireframe: !p.showMeshWireframe }));
@@ -5190,6 +5400,7 @@ export function App() {
     castPanelOpen,
     accessoryPanelOpen,
     mobileSheet,
+    handleCalibrate,
     handleChangeMode,
     handleRedo,
     handleResetParams,
@@ -5336,6 +5547,8 @@ export function App() {
                 onToggleOutfitAccessories={handleToggleOutfitAccessories}
                 trackingConfig={trackingConfig}
                 onChangeTrackingConfig={handleChangeTrackingConfig}
+                holdLastPose={holdLastPose}
+                onToggleHoldLastPose={handleToggleHoldLastPose}
                 telemetry={telemetry}
                 webcamActive={webcamActive}
                 cameraStarting={cameraStarting}
@@ -5344,6 +5557,9 @@ export function App() {
                 onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
                 audioActive={petStatus.open ? petStatus.audioActive : audioActive}
                 audioStarting={audioStarting}
+                micDevices={petStatus.open ? NO_MIC_DEVICES : micDevices}
+                micDeviceId={selectedMicId}
+                onSelectMicDevice={handleSelectMicDevice}
                 videoRef={videoRef}
                 overlayCanvasRef={overlayCanvasRef}
                 trackingSource={trackingSource}
@@ -5399,9 +5615,16 @@ export function App() {
       )}
 
       {/* Mobile & Compact Tablet Chrome (< 1024px) */}
-      {!isObsMode && isMobile && !holoCardOpen && (
+      {!isObsMode && isMobile && !holoCardOpen && (() => {
+        const MobileChrome = mobileStudioChromeLoader.getComponent();
+        return (
         <div inert={mobileChromeOff} aria-hidden={mobileChromeOff} className={mobileChromeOff ? 'chrome-off' : 'contents'}>
-        <MobileStudioChrome
+        <LazyChunkBoundary
+          variant="chrome"
+          onRetry={retryMobileChromeChunk}
+        >
+        <MobileChrome
+          key={mobileStudioChromeLoader.getAttempt()}
           quickActions={quickActions}
           revealGroup={parameterTarget?.group}
           activeCharacterId={activePack.id}
@@ -5442,6 +5665,8 @@ export function App() {
           onSelectVowel={handleSelectVowel}
           trackingConfig={trackingConfig}
           onChangeTrackingConfig={handleChangeTrackingConfig}
+          holdLastPose={holdLastPose}
+          onToggleHoldLastPose={handleToggleHoldLastPose}
           telemetry={telemetry}
           webcamActive={webcamActive}
           cameraStarting={cameraStarting}
@@ -5450,6 +5675,9 @@ export function App() {
           onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
           audioActive={petStatus.open ? petStatus.audioActive : audioActive}
           audioStarting={audioStarting}
+          micDevices={petStatus.open ? NO_MIC_DEVICES : micDevices}
+          micDeviceId={selectedMicId}
+          onSelectMicDevice={handleSelectMicDevice}
           videoRef={videoRef}
           overlayCanvasRef={overlayCanvasRef}
           paramStore={liveParamStoreRef.current}
@@ -5473,8 +5701,10 @@ export function App() {
           onExportCubism={handleExportCubism}
           cubismExportBusy={cubismExportBusy}
         />
+        </LazyChunkBoundary>
         </div>
-      )}
+        );
+      })()}
 
       {/* Full-Bleed Live2D WebGL2 Stage (Mouse + Multi-Touch Pinch/Pan/Follow) */}
       <main
@@ -6324,6 +6554,7 @@ export function App() {
           trackingMode={trackingMode}
           onChangeMode={handleChangeMode}
           onStartPrivacyTracking={handleStartPrivacyTracking}
+          onCalibrate={handleCalibrate}
           onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
           audioActive={petStatus.open ? petStatus.audioActive : audioActive}
           showMeshWireframe={renderOptions.showMeshWireframe}
@@ -6395,15 +6626,56 @@ export function App() {
       )}
 
       {/* Keyboard Shortcuts Reference Modal (?) */}
-      {!isObsMode && <ShortcutHelpModal open={shortcutsOpen} onClose={handleCloseShortcuts} />}
-      {!isObsMode && <CubismExportDialog result={cubismExportResult} onClose={handleCloseCubismExport} />}
-      {!isObsMode && (
-        <PrivacyConfirmDialog
-          open={privacyConfirmOpen}
-          onCancel={handleCancelPrivacyOff}
-          onConfirm={handleConfirmPrivacyOff}
-        />
-      )}
+      {!isObsMode && shortcutsOpen && (() => {
+        const ShortcutHelp = shortcutHelpModalLoader.getComponent();
+        return (
+          <LazyChunkBoundary
+            variant="modal"
+            onRetry={retryShortcutHelpChunk}
+            onDismiss={handleCloseShortcuts}
+          >
+            <ShortcutHelp
+              key={shortcutHelpModalLoader.getAttempt()}
+              open={shortcutsOpen}
+              onClose={handleCloseShortcuts}
+            />
+          </LazyChunkBoundary>
+        );
+      })()}
+      {!isObsMode && cubismExportResult && (() => {
+        const CubismDialog = cubismExportDialogLoader.getComponent();
+        return (
+          <LazyChunkBoundary
+            variant="modal"
+            onRetry={retryCubismExportChunk}
+            onDismiss={handleCloseCubismExport}
+          >
+            <CubismDialog
+              key={cubismExportDialogLoader.getAttempt()}
+              result={cubismExportResult}
+              onClose={handleCloseCubismExport}
+            />
+          </LazyChunkBoundary>
+        );
+      })()}
+      {!isObsMode && privacyConfirmOpen && (() => {
+        const PrivacyDialog = privacyConfirmDialogLoader.getComponent();
+        return (
+          <LazyChunkBoundary
+            variant="modal"
+            safetyNote={LAZY_CHUNK_COPY[locale].privacySafeNote}
+            onRetry={retryPrivacyConfirmChunk}
+            onDismiss={handleCancelPrivacyOff}
+          >
+            <PrivacyDialog
+              key={privacyConfirmDialogLoader.getAttempt()}
+              open={privacyConfirmOpen}
+              onCancel={handleCancelPrivacyOff}
+              onConfirm={handleConfirmPrivacyOff}
+            />
+          </LazyChunkBoundary>
+        );
+      })()}
       {!isObsMode && tourOpen && (
         <Suspense fallback={null}>
           <LazyStudioTour open={tourOpen} isMobile={isMobile} onClose={handleCloseTour} />

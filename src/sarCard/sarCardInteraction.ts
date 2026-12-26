@@ -196,6 +196,63 @@ export function applySarPointerLeave(state: SarPointerState): void {
   if (!state.dragging) state.hovering = false;
 }
 
+export interface SarPose {
+  yaw: number;
+  pitch: number;
+  pull: number;
+  px: number;
+  py: number;
+  scale: number;
+}
+
+export interface SarSpring extends SarPose {
+  vYaw: number;
+  vPitch: number;
+  vPull: number;
+  vPx: number;
+  vPy: number;
+  vScale: number;
+}
+
+/** Far below one pixel of card motion, in degrees as well as in card units. */
+const SAR_REST_EPSILON = 1e-5;
+
+/**
+ * Puts a spring that has visually arrived exactly on its goal. The springs only approach the goal
+ * asymptotically, so without this the pose would keep changing by invisible amounts for seconds.
+ */
+export function settleSarSpring(s: SarSpring, g: Readonly<SarPose>): void {
+  const moving = Math.hypot(
+    g.yaw - s.yaw, g.pitch - s.pitch, g.pull - s.pull, g.px - s.px, g.py - s.py, g.scale - s.scale,
+    s.vYaw, s.vPitch, s.vPull, s.vPx, s.vPy, s.vScale
+  );
+  if (!(moving < SAR_REST_EPSILON)) return;
+  s.yaw = g.yaw;
+  s.pitch = g.pitch;
+  s.pull = g.pull;
+  s.px = g.px;
+  s.py = g.py;
+  s.scale = g.scale;
+  s.vYaw = s.vPitch = s.vPull = s.vPx = s.vPy = s.vScale = 0;
+}
+
+/** Everything that decides the pixels of a SAR frame, apart from the card art itself. */
+export type SarFrameInputs = readonly unknown[];
+
+export function sarFrameInputs(
+  u: number,
+  st: Readonly<SarPose>,
+  wink: number,
+  cfg: object,
+  effect: SarEffect
+): SarFrameInputs {
+  return [u, st.yaw, st.pitch, st.pull, st.px, st.py, st.scale, wink, cfg, effect];
+}
+
+export function sameSarFrame(a: SarFrameInputs | null, b: SarFrameInputs): boolean {
+  return a !== null && a.every((v, i) => v === b[i]);
+}
+
 export type SarKeyAction =
   | 'ignore'
   | 'block'

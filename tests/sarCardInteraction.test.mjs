@@ -18,11 +18,59 @@ import {
   resetSarPointerState,
   resolveSarKeyAction,
   runSarVideoExport,
+  sameSarFrame,
+  sarFrameInputs,
+  settleSarSpring,
   shouldApplyInitialSarItem,
 } from '../src/sarCard/sarCardInteraction.ts';
 import { BUILTIN_EFFECTS } from '../src/sarCard/sarPresets.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+const restingSpring = (pose = {}) => ({
+  yaw: 0, pitch: 0, pull: 0, px: 0, py: 0, scale: 1,
+  vYaw: 0, vPitch: 0, vPull: 0, vPx: 0, vPy: 0, vScale: 0,
+  ...pose,
+});
+
+test('settleSarSpring lands on the goal once at rest and leaves a moving spring alone', () => {
+  const goal = { yaw: 13.4, pitch: -7.5, pull: 0.24, px: 0.022, py: -0.016, scale: 1.015 };
+
+  // Every channel keeps the spring awake on its own, by distance or by speed (crossing the goal).
+  for (const key of Object.keys(restingSpring())) {
+    const s = restingSpring(goal);
+    s[key] += 0.001;
+    const before = { ...s };
+    settleSarSpring(s, goal);
+    assert.deepEqual(s, before, `${key} must keep the spring moving`);
+  }
+
+  const near = restingSpring({ ...goal, yaw: goal.yaw + 1e-6, vPull: -1e-6 });
+  settleSarSpring(near, goal);
+  assert.deepEqual(near, restingSpring(goal));
+});
+
+test('sameSarFrame repeats only for identical inputs', () => {
+  const cfg = { holo: 100 };
+  const effect = BUILTIN_EFFECTS[0];
+  const pose = restingSpring({ yaw: 3 });
+  const drawn = sarFrameInputs(0.25, pose, 0, cfg, effect);
+
+  assert.equal(sameSarFrame(null, drawn), false, 'changed card art always redraws');
+  assert.equal(sameSarFrame(drawn, sarFrameInputs(0.25, { ...pose }, 0, cfg, effect)), true);
+
+  // The loop mutates one spring object in place, so the drawn inputs must not alias it.
+  for (const key of ['yaw', 'pitch', 'pull', 'px', 'py', 'scale']) {
+    const value = pose[key];
+    pose[key] += 0.01;
+    assert.equal(sameSarFrame(drawn, sarFrameInputs(0.25, pose, 0, cfg, effect)), false, key);
+    pose[key] = value;
+  }
+  assert.equal(sameSarFrame(drawn, sarFrameInputs(0.26, pose, 0, cfg, effect)), false, 'progress');
+  assert.equal(sameSarFrame(drawn, sarFrameInputs(0.25, pose, 0.5, cfg, effect)), false, 'wink');
+  assert.equal(sameSarFrame(drawn, sarFrameInputs(0.25, pose, 0, { ...cfg }, effect)), false, 'settings');
+  assert.equal(sameSarFrame(drawn, sarFrameInputs(0.25, pose, 0, cfg, { ...effect })), false, 'effect');
+});
 
 test('pointercancel, lostpointercapture, and resetSarPointerState clear stuck drag state while normal mouse up preserves hover', () => {
   const state = createSarPointerState();

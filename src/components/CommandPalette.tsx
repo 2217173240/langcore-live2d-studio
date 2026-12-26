@@ -11,6 +11,7 @@ import {
   Compass,
   Copy,
   CornerDownLeft,
+  Crosshair,
   Download,
   Gem,
   Grid3X3,
@@ -89,6 +90,7 @@ interface CommandPaletteProps {
   trackingMode: TrackingMode;
   onChangeMode: (mode: TrackingMode) => void;
   onStartPrivacyTracking: () => void;
+  onCalibrate: () => void;
   onToggleAudioLipSync: () => void;
   audioActive: boolean;
   showMeshWireframe: boolean;
@@ -164,6 +166,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     trackingMode,
     onChangeMode,
     onStartPrivacyTracking,
+    onCalibrate,
     onToggleAudioLipSync,
     audioActive,
     showMeshWireframe,
@@ -249,6 +252,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
         keywords: 'privacy landmarks 开隐私面捕 隐私 面捕 点云 仅捕捉点 anonymous',
         icon: <Shield className="w-4 h-4" />,
         run: onStartPrivacyTracking,
+      });
+
+      items.push({
+        id: 'action-calibrate',
+        group: 'modes',
+        title: extras.calibrateTracking,
+        keywords: 'recalibrate calibrate calibration zero neutral center tracking 校准 重新校准 面捕 归零 正视',
+        shortcut: 'C',
+        icon: <Crosshair className="w-4 h-4" />,
+        run: onCalibrate,
       });
 
       items.push({
@@ -716,6 +729,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       holoCardOpen,
       onToggleHoloCard,
       onStartPrivacyTracking,
+      onCalibrate,
       onToggleAllProps,
       onToggleOutfitAccessories,
       outfitAccessoryIds,

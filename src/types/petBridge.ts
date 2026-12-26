@@ -1,3 +1,4 @@
+import type { Locale } from '../i18n/translations';
 import type {
   FaceTrackingConfig,
   ParamValues,
@@ -20,10 +21,12 @@ export interface PetPartStateMap {
 }
 
 export interface PetSyncState {
+  locale: Locale;
   characterId: string;
   characters: PetCharacterOption[];
   trackingMode: TrackingMode;
   cursorEyesOnly?: boolean;
+  holdLastPose?: boolean;
   activeExpressionId: string;
   trackingConfig: FaceTrackingConfig;
   physicsConfig: PhysicsConfig;
@@ -88,11 +91,26 @@ export interface PetCursorTick {
   ctrlPollingAvailable?: boolean;
 }
 
+export interface PetMenuLabels {
+  show: string;
+  hide: string;
+  webcam: string;
+  calibrate: string;
+  microphone: string;
+  switchCharacter: string;
+  clickThrough: string;
+  captureProtection: string;
+  resetBounds: string;
+  reload: string;
+  close: string;
+}
+
 export interface PetTraySyncPayload {
   characterId: string;
   characters: PetCharacterOption[];
   webcamActive: boolean;
   audioActive: boolean;
+  menuLabels: PetMenuLabels;
 }
 
 export type PetMainAction =

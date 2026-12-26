@@ -18,6 +18,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { setImmediate } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { PNG } from 'pngjs';
 import { assertSourcesExist, createAtomicPackWriter, createEmpty, extractLayerAlpha, loadRequiredPng } from '../rigkit/index.mjs';
@@ -275,4 +276,6 @@ for (const id of new Set(ids)) {
   if (!/^ai-[a-z0-9-]+$/.test(id)) throw new Error(`Invalid AI Girls pack id: ${id}`);
   if (unpack) unpackPack(id, unpack);
   else buildPack(id, out ?? REPO_ROOT);
+  // Give Node a chance to release the finished pack's PNG buffers before loading the next pack.
+  await setImmediate();
 }

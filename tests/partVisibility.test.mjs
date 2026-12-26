@@ -2,8 +2,25 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   composePartStates,
+  initializeRigParts,
   resolveEffectivePartVisibility,
 } from '../src/characters/partVisibility.ts';
+
+test('restoring a rig keeps layer edits without replacing defaults or reviving removed layers', () => {
+  const layers = [
+    { id: 'bangs', visible: true, opacity: 0.8 },
+    { id: 'hat', visible: false, opacity: 1 },
+  ];
+  const edits = {
+    bangs: { visible: false, opacity: 0.25 },
+    removed: { visible: true, opacity: 1 },
+  };
+  const { initialParts, initialDefaults, initialOpacities } = initializeRigParts(layers, edits);
+  assert.deepEqual(initialParts, { bangs: edits.bangs, hat: { visible: false, opacity: 1 } });
+  assert.deepEqual(initialDefaults, { bangs: true, hat: false });
+  assert.deepEqual(initialOpacities, { bangs: 0.8, hat: 1 });
+  assert.deepEqual(initializeRigParts(layers).initialParts.bangs, { visible: true, opacity: 0.8 });
+});
 
 const RIG_DEFAULTS = {
   arm_R: true,
