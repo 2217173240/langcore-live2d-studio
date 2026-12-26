@@ -851,8 +851,15 @@ export function App() {
   const guestRuntimesRef = useLazyRef<GuestRuntimeRegistry>(() => new Map());
   const mainHeldParamsRef = useLazyRef(createDefaultParams);
   useEffect(() => {
-    if (!isObsMode && !pendingCastRef.current) storeCast(stageCast);
-  }, [isObsMode, stageCast]);
+    if (isObsMode || pendingCastRef.current) return;
+    // Opening a solo link must not erase the recipient's saved group. Explicit edits still persist.
+    if (
+      stageCast === initialCastPlanRef.current.initialCast &&
+      !stageCast.guests.length &&
+      initialQueryRef.current.rawCastParam
+    ) return;
+    storeCast(stageCast);
+  }, [initialCastPlanRef, initialQueryRef, isObsMode, stageCast]);
   // Fit newly arranged groups, but leave custom framing and explicit link coordinates alone.
   const castGuestCount = stageCast.guests.length;
   const hasExplicitLinkView =
@@ -3836,7 +3843,7 @@ export function App() {
       backgroundStyle: renderOptions.backgroundStyle,
       backgroundColorId: renderOptions.backgroundColorId,
       stageThemeKey: visibleStageTheme?.key,
-      encodedCast: stageCast.guests.length > 0 ? encodeCast(stageCast) : null,
+      encodedCast: encodeCast(stageCast),
       loadedPackageSpecs: loadedPackages.map((p) => p.repo.spec),
       activeAccessoryRepo,
       holoCardOpen,
