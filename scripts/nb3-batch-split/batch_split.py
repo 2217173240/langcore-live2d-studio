@@ -17,9 +17,10 @@ this Studio's part IDs (_R = character's right = viewer's left).
 Environment: GEMINI_API_KEY (required on cache miss), NB3_MODEL (default gemini-nano-banana-3).
 Prompts live in prompts/<pass>.txt next to this script; edit them there.
 """
-import argparse, base64, hashlib, io, json, math, os, pathlib, re, shlex, sys, threading, time, traceback, unicodedata, urllib.error, urllib.request
+import argparse, base64, errno, hashlib, io, json, math, os, pathlib, re, shlex, sys, threading, time, traceback, unicodedata, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from shutil import copy2
 from tempfile import TemporaryDirectory
 
 try:
@@ -836,17 +837,27 @@ def _publish_repaint(stage, out):
         for src in files:
             rel = src.relative_to(stage)
             dst = out / rel
+            if src.is_symlink() or dst.parent.is_symlink() or dst.is_symlink():
+                raise ValueError(f"Cannot replace a linked output: {rel}")
             dst.parent.mkdir(parents=True, exist_ok=True)
+            backup = None
             if dst.exists():
                 if not dst.is_file():
                     raise IsADirectoryError(dst)
                 backup = stage / "previous" / rel
                 backup.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(dst, backup)
+                # 旧路径保持可读。仅在文件系统不允许硬链接时复制本次要替换的文件。
+                try:
+                    os.link(dst, backup, follow_symlinks=False)
+                except OSError as error:
+                    if error.errno not in (errno.EPERM, errno.EACCES, errno.ENOTSUP, errno.ENOSYS):
+                        raise
+                    copy2(dst, backup, follow_symlinks=False)
+            os.replace(src, dst)
+            if backup is not None:
                 rollback.callback(os.replace, backup, dst)
             else:
                 rollback.callback(dst.unlink, missing_ok=True)
-            os.replace(src, dst)
         rollback.pop_all()
 
 
