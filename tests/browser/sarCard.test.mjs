@@ -114,3 +114,36 @@ browserTest('SAR publishes the selected batch in the displayed manifest, link an
   assert.ok(selected.endsWith(' · ' + card.name));
   assert.equal(card.settings.back, 2);
 }, { timeout: 120_000 });
+
+browserTest('SAR preview keeps playback and both actions reachable on a short screen and restores focus on Escape', async (_, { page, origin }) => {
+  await openStage(page, origin);
+  const png = new PNG({ width: 50, height: 70 });
+  png.data.fill(Buffer.from([64, 100, 255, 255]));
+  const face = { title: 'Preview', character: 'data:image/png;base64,' + PNG.sync.write(png).toString('base64') };
+  await page.locator('.sar-root input[type=file][hidden]').setInputFiles(cardFile('Preview', { face }));
+  await page.locator('[title="Preview"][aria-pressed=true]').waitFor();
+  const trigger = button(page, copy.exportVideo);
+  await trigger.click();
+  const preview = page.getByRole('dialog', { name: copy.preview });
+  await preview.waitFor({ timeout: 150_000 });
+  const close = button(preview, copy.close);
+  assert.ok(await close.evaluate(el => el === document.activeElement));
+  assert.equal(await preview.getAttribute('aria-modal'), 'true');
+  const editor = page.locator('.sar-head button[aria-pressed]').first();
+  await editor.evaluate(el => el.focus());
+  assert.ok(await close.evaluate(el => el === document.activeElement), 'the editor must be inert behind the modal');
+  await page.setViewportSize({ width: 760, height: 360 });
+  const video = preview.locator('video');
+  await page.waitForFunction(el => el.readyState >= 2 && el.videoWidth > 0, await video.elementHandle());
+  for (const control of [close, video, preview.getByRole('link')]) {
+    assert.ok(await control.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth &&
+        el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    }));
+  }
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.keyboard.press('Escape');
+  await preview.waitFor({ state: 'detached' });
+  await page.waitForFunction(el => document.activeElement === el, await trigger.elementHandle());
+}, { timeout: 210_000 });
