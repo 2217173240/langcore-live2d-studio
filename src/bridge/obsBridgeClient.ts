@@ -1,40 +1,12 @@
 import {
   MAX_OBS_ACCESSORY_DATA_URL_BYTES,
-  OBS_STATUS_PATH,
   OBS_WS_PATH,
   type ObsBridgeMessage,
   type ObsBridgeRole,
-  type ObsBridgeStatus,
   type ObsLiveFrame,
   type ObsStageSnapshot,
 } from '../types/obsBridge.ts';
 import type { WornAccessory } from '../accessories/userAccessories.ts';
-
-/**
- * Probes whether the local Vite OBS mirror bridge is active.
- * Returns null silently on static-only hosts (e.g. Cloudflare Workers).
- */
-export async function probeObsBridge(): Promise<ObsBridgeStatus | null> {
-  if (typeof window === 'undefined' || typeof fetch === 'undefined') return null;
-  try {
-    const res = await fetch(OBS_STATUS_PATH, { cache: 'no-store' });
-    const contentType = res.headers.get('content-type') || '';
-    if (!res.ok || !contentType.includes('application/json')) {
-      return null;
-    }
-    const data = (await res.json()) as Partial<ObsBridgeStatus>;
-    if (data?.available !== true) {
-      return null;
-    }
-    return {
-      available: true,
-      studioCount: typeof data.studioCount === 'number' ? data.studioCount : 0,
-      obsCount: typeof data.obsCount === 'number' ? data.obsCount : 0,
-    };
-  } catch {
-    return null;
-  }
-}
 
 const MAX_CONSECUTIVE_RECONNECT_FAILURES = 6;
 
@@ -117,6 +89,7 @@ export class ObsBridgeSocket {
       });
     } catch {
       this.ws = null;
+      this.onConnectionChange?.(false);
       this.scheduleReconnect();
     }
   }

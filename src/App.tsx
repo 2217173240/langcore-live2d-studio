@@ -314,7 +314,6 @@ import {
   clearObsReceivedAccessoryCache,
   clearObsSentAccessoryCache,
   prepareAccessoriesForObsSync,
-  probeObsBridge,
 } from './bridge/obsBridgeClient';
 import {
   UNAVAILABLE_OBS_STATUS,
@@ -4389,27 +4388,17 @@ export function App() {
     })
   );
 
-  // Probe & connect to the local Vite OBS live mirror WebSocket bridge (skipped silently on static hosts)
+  // Vite advertises the bridge on the document. The socket supplies the initial
+  // status and can reconnect even when a separate HTTP request would fail.
   useEffect(() => {
     if (bridges?.obs === undefined) return;
-    const advertised = bridges.obs;
     let cancelled = false;
     let sock: ObsBridgeSocket | null = null;
 
-    async function initObsBridge() {
-      const status = advertised ? await probeObsBridge() : null;
-      if (cancelled) return;
-      if (!status) {
-        setObsBridgeStatus(UNAVAILABLE_OBS_STATUS);
-        setObsBridgeChecked(true);
-        return;
-      }
-      setObsBridgeStatus(status);
-      obsCountRef.current = status.obsCount;
-      if (!isObsMode) {
-        setObsBridgeChecked(true);
-      }
-
+    if (!bridges.obs) {
+      setObsBridgeStatus(UNAVAILABLE_OBS_STATUS);
+      setObsBridgeChecked(true);
+    } else {
       sock = new ObsBridgeSocket(
         isObsMode ? 'obs' : 'studio',
         (msg: ObsBridgeMessage) => {
@@ -4504,7 +4493,6 @@ export function App() {
       obsSocketRef.current = sock;
     }
 
-    void initObsBridge();
     return () => {
       cancelled = true;
       obsStateSyncThrottleRef.current.cancel();

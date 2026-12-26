@@ -256,8 +256,10 @@ test('obsBridgeClient pauses reconnect after consecutive failures and resumes on
     }
   };
 
-  const sock = new ObsBridgeSocket('studio', () => {});
+  const connections = [];
+  const sock = new ObsBridgeSocket('obs', () => {}, connected => connections.push(connected));
   t.after(() => sock.dispose());
+  assert.equal(connections.at(-1), false, 'an unavailable socket must release standalone OBS startup');
 
   for (let i = 0; i < 10; i++) {
     t.mock.timers.tick(6000);
@@ -271,10 +273,12 @@ test('obsBridgeClient pauses reconnect after consecutive failures and resumes on
   attempts[7].readyState = MockWebSocket.OPEN;
   attempts[7].emit('open');
 
+  assert.equal(connections.at(-1), true);
   // Stale CLOSED socket + sync throw inside reconnect() must clear this.ws so visibilitychange resumes.
   attempts[7].readyState = MockWebSocket.CLOSED;
   refuse = true;
   sock.reconnect();
+  assert.equal(connections.at(-1), false);
   assert.equal(attempts.length, 9);
   for (let i = 0; i < 10; i++) {
     t.mock.timers.tick(6000);

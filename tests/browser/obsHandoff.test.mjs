@@ -1,6 +1,30 @@
 import assert from 'node:assert/strict';
 import { browserTest } from '../helpers/browser.mjs';
 
+browserTest('an OBS source opened before Studio can receive edits while the status endpoint is unreachable', async (_, { page, context, origin }) => {
+  await page.route('**/api/obs/status', route => route.abort('connectionreset'));
+  const expression = Promise.withResolvers();
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== '/ws/obs-mirror') return;
+    socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(payload);
+      if (message.type === 'state:sync' && message.state.activeExpressionId === 'happy') {
+        expression.resolve(message.state);
+      }
+    });
+  });
+  await page.goto(origin + '/?obs=1&char=langcore', { waitUntil: 'domcontentloaded' });
+  await page.locator('main canvas').first().waitFor();
+  await page.locator('main .animate-spin').waitFor({ state: 'hidden' });
+  assert.equal(await page.getByRole('alert').count(), 0);
+
+  const studio = await context.newPage();
+  await studio.goto(origin + '/?mode=manual&char=langcore', { waitUntil: 'domcontentloaded' });
+  await studio.getByText('OBS Connected (1)').waitFor();
+  await studio.locator('[data-expr-id="happy"]').click();
+  assert.equal((await expression.promise).characterId, 'langcore');
+});
+
 browserTest('a blocked clipboard leaves the OBS link selected and Studio usable even offline', async (_, { page, context, origin }) => {
   await page.goto(origin + '/?mode=manual&char=langcore', { waitUntil: 'domcontentloaded' });
   const copy = page.getByRole('button', { name: 'Copy OBS Transparent URL', exact: true });
