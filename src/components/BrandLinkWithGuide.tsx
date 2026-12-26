@@ -19,40 +19,56 @@ export function useOnlineCount(): number | null {
     const HEARTBEAT_MS = 90_000;
     const MIN_RESUME_GAP_MS = 20_000;
 
-    let cancelled = false;
+    let supported = false;
+    let current: AbortController | undefined;
     let lastBeatAt = 0;
 
     const beat = async () => {
       if (document.hidden) return;
       const now = Date.now();
       if (now - lastBeatAt < MIN_RESUME_GAP_MS) return;
+      if (now - lastBeatAt > 2 * HEARTBEAT_MS) setCount(null);
       lastBeatAt = now;
+      current?.abort();
+      current = new AbortController();
+      const { signal } = current;
       try {
         const res = await fetch('/api/presence', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ id }),
+          signal,
         });
-        if (!res.ok) return;
-        const data = (await res.json()) as { count?: unknown };
-        if (!cancelled && typeof data.count === 'number') setCount(data.count);
+        if (signal.aborted) return;
+        const html = /^text\/html\b/i.test(res.headers.get('content-type') ?? '');
+        // Static hosts can serve their SPA entry for a missing API. Once a
+        // server has supplied a count, keep trying through outages instead.
+        if (!supported && ([404, 405, 501].includes(res.status) || (res.ok && html))) {
+          stop();
+          return;
+        }
+        const data = res.ok && !html ? await res.json() : null;
+        if (signal.aborted) return;
+        if (Number.isSafeInteger(data?.count) && data.count >= 0) {
+          supported = true;
+          setCount(data.count);
+          return;
+        }
       } catch {
-        // Leave the badge hidden when presence is unreachable.
+        // Network errors and malformed replies can recover on the next beat.
       }
+      if (!signal.aborted) setCount(null);
     };
 
-    const onVisibility = () => {
-      if (!document.hidden) void beat();
-    };
-
-    void beat();
-    const timer = window.setInterval(() => void beat(), HEARTBEAT_MS);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      cancelled = true;
+    const timer = window.setInterval(beat, HEARTBEAT_MS);
+    document.addEventListener('visibilitychange', beat);
+    function stop() {
+      current?.abort();
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
+      document.removeEventListener('visibilitychange', beat);
+    }
+    void beat();
+    return stop;
   }, []);
 
   return count;
