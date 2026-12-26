@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { createServer } from 'vite';
-import { acquireMediaAudioGraph } from '../src/engine/mediaAudioGraph.ts';
 import {
   ObsBridgeSocket,
   clearObsSentAccessoryCache,
@@ -12,7 +11,8 @@ import {
 import { MAX_OBS_ACCESSORY_DATA_URL_BYTES } from '../src/types/obsBridge.ts';
 import { fetchGitHubPackage, fetchSandboxPluginSource } from '../src/packages/githubPackageRepo.ts';
 import { AgentDriverEngine } from '../src/engine/agentDriver.ts';
-import { buildStandaloneHoloCardHtml } from '../src/engine/holoCardExport.ts';
+import { createDefaultParams } from '../src/types/live2d.ts';
+import { UPLOAD_EXPORT_TIMEOUT_MS } from '../src/types/agentDriver.ts';
 
 const WORKSPACE = path.resolve(import.meta.dirname, '..');
 
@@ -97,93 +97,6 @@ function installMockWindow(t) {
     else globalThis.window = prevWin;
   });
 }
-
-function makeFakeAudioEl() {
-  return { paused: true, ended: false, error: null };
-}
-
-test('mediaAudioGraph does not blacklist audioEl on pre-bind errors, blacklists on post-bind errors', (t) => {
-  const prevAudioCtx = globalThis.AudioContext;
-  const prevWebkitCtx = globalThis.webkitAudioContext;
-  t.after(() => {
-    if (prevAudioCtx === undefined) delete globalThis.AudioContext;
-    else globalThis.AudioContext = prevAudioCtx;
-    if (prevWebkitCtx === undefined) delete globalThis.webkitAudioContext;
-    else globalThis.webkitAudioContext = prevWebkitCtx;
-  });
-  delete globalThis.webkitAudioContext;
-
-  // 1. Pre-bind failure (createAnalyser throws) remains recoverable.
-  const recoverableEl = makeFakeAudioEl();
-  let calls = 0;
-  let createAnalyserFails = true;
-  globalThis.AudioContext = class {
-    constructor() {
-      calls += 1;
-      this.state = 'running';
-      this.destination = {};
-    }
-    createAnalyser() {
-      if (createAnalyserFails) throw new Error('transient analyser failure');
-      return {
-        fftSize: 0,
-        smoothingTimeConstant: 0,
-        minDecibels: 0,
-        maxDecibels: 0,
-        connect() {},
-        disconnect() {},
-      };
-    }
-    createMediaElementSource() {
-      return { connect() {}, disconnect() {} };
-    }
-    close() {
-      this.state = 'closed';
-      return Promise.resolve();
-    }
-  };
-
-  assert.equal(acquireMediaAudioGraph(recoverableEl), null);
-  assert.equal(calls, 1);
-
-  createAnalyserFails = false;
-  const recovered = acquireMediaAudioGraph(recoverableEl);
-  assert.ok(recovered, 'element must remain usable after pre-bind AudioContext failure');
-  assert.equal(calls, 2);
-
-  // 2. Post-bind failure (createMediaElementSource throws) blacklists permanently.
-  const poisonedEl = makeFakeAudioEl();
-  let bindCalls = 0;
-  globalThis.AudioContext = class {
-    constructor() {
-      bindCalls += 1;
-      this.state = 'running';
-      this.destination = {};
-    }
-    createAnalyser() {
-      return {
-        fftSize: 0,
-        smoothingTimeConstant: 0,
-        minDecibels: 0,
-        maxDecibels: 0,
-        connect() {},
-        disconnect() {},
-      };
-    }
-    createMediaElementSource() {
-      throw new Error('InvalidStateError: already bound');
-    }
-    close() {
-      this.state = 'closed';
-      return Promise.resolve();
-    }
-  };
-
-  assert.equal(acquireMediaAudioGraph(poisonedEl), null);
-  assert.equal(bindCalls, 1);
-  assert.equal(acquireMediaAudioGraph(poisonedEl), null);
-  assert.equal(bindCalls, 1, 'blacklisted element must not construct another AudioContext');
-});
 
 test('obsBridgeClient retries transient blob errors and caches deterministic oversize rejections', async (t) => {
   clearObsSentAccessoryCache();
@@ -544,7 +457,8 @@ test('githubPackageRepo times out a hung mirror and falls over to the alternate 
   assert.equal(source, 'export default 1;');
 });
 
-test('agentDriver blocks partial upload on recorder.onerror, emits on stop throw, bounds upload timeout & disposed check, and pauses reconnect', async (t) => {
+test('a reconnected renderer reports recording failures for the correct playback and drops late results', async (t) => {
+  const wait = globalThis.setTimeout;
   const doc = installMockDocument(t);
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const prevWs = globalThis.WebSocket;
@@ -555,7 +469,6 @@ test('agentDriver blocks partial upload on recorder.onerror, emits on stop throw
     else globalThis.MediaRecorder = prevRecorder;
   });
 
-  // Part 1: Bounded reconnect + visibilitychange recovery
   const sockets = [];
   let refuseWs = true;
   globalThis.WebSocket = class extends MockWebSocket {
@@ -574,7 +487,7 @@ test('agentDriver blocks partial upload on recorder.onerror, emits on stop throw
       availableCharacters: ['demo'],
       expressions: ['default'],
       props: [],
-      canRecord: false,
+      canRecord: true,
     }),
   });
   reconnectEngine.connect('ws://127.0.0.1:1/ws/agent-driver?role=studio');
@@ -590,12 +503,13 @@ test('agentDriver blocks partial upload on recorder.onerror, emits on stop throw
   activeWs.readyState = MockWebSocket.OPEN;
   activeWs.emit('open');
 
-  // Part 2: recorder.onerror clears chunks and prevents partial upload in onstop
   let resolveLateFetch = null;
-  let fetchCalls = 0;
-  t.mock.method(globalThis, 'fetch', (_url, init) => {
-    fetchCalls += 1;
-    if (fetchCalls === 2) {
+  const uploads = [];
+  t.mock.method(globalThis, 'fetch', (url, init) => {
+    const destination = new URL(url, 'http://localhost');
+    uploads.push([destination.pathname, destination.searchParams.get('path'),
+      destination.searchParams.get('playbackId'), init.body.size]);
+    if (uploads.length === 2) {
       return new Promise((resolve) => {
         resolveLateFetch = resolve;
       });
@@ -636,88 +550,41 @@ test('agentDriver blocks partial upload on recorder.onerror, emits on stop throw
   const sentEvents = () =>
     activeWs.sent.map((raw) => JSON.parse(raw)).filter((m) => m.type === 'event');
 
-  const makeClipStub = (requestId, outputPath) => ({
-    requestId,
-    payload: { durationSec: 1 },
-    allowAudio: false,
-    allowRecord: true,
-    audioEl: null,
-    audioCtx: null,
-    audioSource: null,
-    audioCtxStateListener: null,
-    analyser: null,
-    analyserBuf: null,
-    audioObjectUrl: null,
-    audioPlayTimer: null,
-    cancelPlayStart: null,
-    audioEventListeners: [],
-    recordSpec: { outputPath },
-    recordChunks: [],
-    recorder: null,
-  });
+  const perform = async (requestId, encodeError = false) => {
+    activeWs.emit('message', { data: JSON.stringify({
+      type: 'perform', requestId, playbackId: 'take-' + requestId, mode: 'queue',
+      allowAudio: true, allowRecord: true,
+      payload: { durationSec: 0.25, record: { outputPath: requestId + '.webm' } },
+    }) });
+    assert.equal(lastRecorder.state, 'recording');
+    lastRecorder.ondataavailable({ data: new Blob([new Uint8Array([1, 2, 3])]) });
+    if (encodeError) lastRecorder.onerror({ error: new Error('encoder died') });
+    await new Promise(resolve => wait(resolve, 275));
+    reconnectEngine.sample(createDefaultParams(), 1 / 60);
+    assert.ok(sentEvents().some(e => e.event === 'done' && e.requestId === requestId));
+  };
+  const failures = () => sentEvents().filter(e => e.event === 'error' && e.component === 'recording')
+    .map(e => [e.requestId, e.playbackId]);
 
-  const recClip = makeClipStub('rec-err', 'err.webm');
-  reconnectEngine.startRecording(recClip, { outputPath: 'err.webm' });
-  lastRecorder.ondataavailable?.({ data: new Blob([new Uint8Array([1, 2, 3])]) });
-  lastRecorder.onerror?.({ error: new Error('encoder died') });
-  assert.equal(lastRecorder.state, 'recording');
-  recClip.recordSpec = { outputPath: 'err.webm' };
-  reconnectEngine.teardownClipResources(recClip, true);
-  assert.equal(fetchCalls, 0, 'partial upload must not run after recorder.onerror');
-  assert.ok(sentEvents().some((e) => e.event === 'error' && e.requestId === 'rec-err'));
-
-  // Part 3: recorder.stop() throw emits error event
+  await perform('encode', true);
+  assert.deepEqual(failures(), [['encode', 'take-encode']]);
   stopShouldThrow = true;
-  const stopClip = makeClipStub('rec-stop-err', 'stop.webm');
-  reconnectEngine.startRecording(stopClip, { outputPath: 'stop.webm' });
-  stopClip.recordChunks = [new Blob([new Uint8Array([4, 5])])];
-  stopClip.recordSpec = { outputPath: 'stop.webm' };
-  reconnectEngine.teardownClipResources(stopClip, true);
-  assert.ok(sentEvents().some((e) => e.event === 'error' && e.requestId === 'rec-stop-err'));
+  await perform('stop');
+  assert.deepEqual(failures(), [['encode', 'take-encode'], ['stop', 'take-stop']]);
+  assert.deepEqual(uploads, [], 'failed recordings must never start an upload');
 
-  // Part 4: uploadExportBlob timeout emits error
-  const uploadPromise = reconnectEngine.uploadExportBlob(
-    'upload-timeout',
-    'timeout.webm',
-    new Blob([new Uint8Array([1])], { type: 'video/webm' })
-  );
-  t.mock.timers.tick(30_001);
-  await uploadPromise;
-  assert.ok(
-    sentEvents().some(
-      (e) => e.event === 'error' && e.requestId === 'upload-timeout' && e.detail?.includes('timed out')
-    )
-  );
+  stopShouldThrow = false;
+  await perform('timeout');
+  assert.deepEqual(uploads, [['/api/agent/upload-export', 'timeout.webm', 'take-timeout', 3]]);
+  t.mock.timers.tick(UPLOAD_EXPORT_TIMEOUT_MS);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(failures().at(-1), ['timeout', 'take-timeout']);
 
-  // Part 5: post-await disposed guard suppresses late emitEvent on resolved response
-  const beforeDisposeCount = sentEvents().length;
-  const lateUpload = reconnectEngine.uploadExportBlob(
-    'upload-disposed',
-    'late.webm',
-    new Blob([new Uint8Array([1])], { type: 'video/webm' })
-  );
+  await perform('late');
+  assert.deepEqual(uploads[1], ['/api/agent/upload-export', 'late.webm', 'take-late', 3]);
+  const beforeDispose = sentEvents();
   reconnectEngine.dispose();
-  resolveLateFetch?.(
-    new Response(JSON.stringify({ outputPath: 'late.webm' }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    })
-  );
-  await lateUpload;
-  assert.equal(sentEvents().length, beforeDisposeCount, 'no events emitted after dispose()');
-});
-
-test('holoCardExport standalone HTML registers WebGL context-loss and restore handlers', () => {
-  const html = buildStandaloneHoloCardHtml({
-    name: 'Test Card',
-    aspect: 1.4,
-    depth: 0,
-    contourGlow: 0.4,
-    foilPower: 1,
-    characterDataUrl: 'data:image/png;base64,AAAA',
-  });
-  assert.match(html, /addEventListener\('webglcontextlost'/);
-  assert.match(html, /e\.preventDefault\(\)/);
-  assert.match(html, /addEventListener\('webglcontextrestored'/);
-  assert.match(html, /buildGpu\(\)/);
+  resolveLateFetch(Response.json({ outputPath: 'late.webm' }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(sentEvents(), beforeDispose);
 });

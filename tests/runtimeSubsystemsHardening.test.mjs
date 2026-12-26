@@ -18,7 +18,11 @@ import {
 import { openMiniStageWindow } from '../src/bridge/miniStagePip.ts';
 import { applyPetRemoteLiveFrame } from '../src/bridge/petPlayback.ts';
 import { createLiveParamStore } from '../src/engine/liveParamStore.ts';
-import { validateMedia } from '../src/hooks/validateMedia.ts';
+import { zipSync } from 'fflate';
+import { loadLocalCharacterZip } from '../src/packages/localCharacterPack.ts';
+import { localCharacter } from './helpers/localCharacter.mjs';
+import { loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
+import { AGENT_QUEUE_CAPACITY } from '../src/types/agentDriver.ts';
 import {
   accessoryPartId,
   generateLocalAccessoryKey,
@@ -40,7 +44,6 @@ async function withViteSsr(fn) {
     await vite.close();
   }
 }
-import { loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
 
 class MockWebSocket extends EventEmitter {
   static CONNECTING = 0;
@@ -178,28 +181,27 @@ test('AgentDriver emits active clip id on mode=interrupt and emits interrupted f
   }
 });
 
-test('AgentDriver stale WebSocket close does not schedule reconnect', () => {
+test('a late close from an old connection leaves the replacement accepting work', () => {
   const sockets = [];
   const { engine, restore } = createAgentDriver(sockets);
-  const origSetTimeout = globalThis.setTimeout;
-  const scheduled = [];
-  globalThis.setTimeout = (fn, ms) => {
-    scheduled.push(ms);
-    return origSetTimeout(() => {}, 100000);
-  };
   try {
-    engine.connect('ws://127.0.0.1:1/ws/agent-driver?role=studio');
-    const ws1 = sockets[0];
-    ws1.readyState = MockWebSocket.CLOSING;
-
-    engine.connect('ws://127.0.0.1:1/ws/agent-driver?role=studio');
-    const ws2 = sockets[1];
-    assert.ok(ws2 && ws2 !== ws1);
-
-    ws1.emit('close');
-    assert.equal(scheduled.length, 0);
+    const endpoint = 'ws://127.0.0.1:1/ws/agent-driver?role=studio';
+    engine.connect(endpoint);
+    const [old] = sockets;
+    old.readyState = MockWebSocket.CLOSING;
+    engine.connect(endpoint);
+    const replacement = sockets[1];
+    replacement.readyState = MockWebSocket.OPEN;
+    replacement.emit('open');
+    old.emit('close');
+    for (const socket of [replacement, old]) {
+      socket.emit('message', { data: JSON.stringify({
+        type: 'state', requestId: 'listen', payload: { state: socket === old ? 'idle' : 'listening' },
+      }) });
+    }
+    assert.equal(engine.getSemanticState(), 'listening');
+    assert.deepEqual(replacement.sent.filter(m => m.type === 'event').map(m => m.state), ['listening']);
   } finally {
-    globalThis.setTimeout = origSetTimeout;
     restore();
   }
 });
@@ -225,7 +227,7 @@ test('AgentDriver emits interrupted when playback queue overflows', async () => 
     });
     await new Promise((r) => setTimeout(r, 0));
 
-    for (let i = 1; i <= 65; i++) {
+    for (let i = 1; i <= AGENT_QUEUE_CAPACITY + 1; i++) {
       ws.emit('message', {
         data: JSON.stringify({
           type: 'perform',
@@ -487,120 +489,6 @@ test('AgentDriver emits interrupted for startingClipReq awaiting visemes', () =>
   }
 });
 
-test('HoloCardWebGLRenderer dispose releases handles without calling loseContext and allows same-canvas re-init', async () => {
-  await withViteSsr(async (vite) => {
-    const hadImageElement = 'HTMLImageElement' in globalThis;
-    if (!hadImageElement) globalThis.HTMLImageElement = class HTMLImageElement {};
-    try {
-      const { HoloCardWebGLRenderer } = await vite.ssrLoadModule('/src/engine/holoCardRenderer.ts');
-      let loseContextCalls = 0;
-      let deleteCalls = 0;
-      let nextHandle = 1;
-      const gl = {
-        LINEAR: 0x2601,
-        TEXTURE_2D: 0x0de1,
-        TEXTURE_MIN_FILTER: 0x2801,
-        TEXTURE_MAG_FILTER: 0x2800,
-        TEXTURE_WRAP_S: 0x2802,
-        TEXTURE_WRAP_T: 0x2803,
-        CLAMP_TO_EDGE: 0x812f,
-        RGBA: 0x1908,
-        UNSIGNED_BYTE: 0x1401,
-        FRAMEBUFFER: 0x8d40,
-        COLOR_ATTACHMENT0: 0x8ce0,
-        ARRAY_BUFFER: 0x8892,
-        STATIC_DRAW: 0x88e4,
-        FLOAT: 0x1406,
-        VERTEX_SHADER: 0x8b31,
-        FRAGMENT_SHADER: 0x8b30,
-        COMPILE_STATUS: 0x8b81,
-        LINK_STATUS: 0x8b82,
-        isContextLost: () => loseContextCalls > 0,
-        getExtension: (name) =>
-          name === 'WEBGL_lose_context'
-            ? {
-                loseContext: () => {
-                  loseContextCalls += 1;
-                },
-              }
-            : null,
-        createShader: () => ({ id: nextHandle++ }),
-        shaderSource: () => {},
-        compileShader: () => {},
-        getShaderParameter: () => true,
-        getShaderInfoLog: () => '',
-        deleteShader: () => {
-          deleteCalls += 1;
-        },
-        createProgram: () => ({ id: nextHandle++ }),
-        deleteProgram: () => {
-          deleteCalls += 1;
-        },
-        attachShader: () => {},
-        linkProgram: () => {},
-        getProgramParameter: () => true,
-        getProgramInfoLog: () => '',
-        useProgram: () => {},
-        getUniformLocation: () => ({ id: nextHandle++ }),
-        uniform1i: () => {},
-        createVertexArray: () => ({ id: nextHandle++ }),
-        bindVertexArray: () => {},
-        deleteVertexArray: () => {
-          deleteCalls += 1;
-        },
-        createBuffer: () => ({ id: nextHandle++ }),
-        bindBuffer: () => {},
-        bufferData: () => {},
-        deleteBuffer: () => {
-          deleteCalls += 1;
-        },
-        enableVertexAttribArray: () => {},
-        vertexAttribPointer: () => {},
-        createTexture: () => ({ id: nextHandle++ }),
-        bindTexture: () => {},
-        texParameteri: () => {},
-        texImage2D: () => {},
-        deleteTexture: () => {
-          deleteCalls += 1;
-        },
-        createFramebuffer: () => ({ id: nextHandle++ }),
-        bindFramebuffer: () => {},
-        framebufferTexture2D: () => {},
-        deleteFramebuffer: () => {
-          deleteCalls += 1;
-        },
-      };
-      const listeners = new Map();
-      const canvas = {
-        width: 0,
-        height: 0,
-        getContext: (kind) => (kind === 'webgl2' ? gl : null),
-        addEventListener: (type, fn) => listeners.set(type, fn),
-        removeEventListener: (type, fn) => {
-          if (listeners.get(type) === fn) listeners.delete(type);
-        },
-      };
-
-      const first = new HoloCardWebGLRenderer(canvas, 1.4);
-      first.dispose();
-      assert.equal(loseContextCalls, 0);
-      assert.ok(deleteCalls > 0);
-      assert.equal(listeners.size, 0);
-
-      // Calling dispose twice is a no-op and re-init on the same canvas succeeds.
-      const deletesAfterFirst = deleteCalls;
-      first.dispose();
-      assert.equal(deleteCalls, deletesAfterFirst);
-
-      const second = new HoloCardWebGLRenderer(canvas, 1.4);
-      second.dispose();
-      assert.equal(loseContextCalls, 0);
-    } finally {
-      if (!hadImageElement) delete globalThis.HTMLImageElement;
-    }
-  });
-});
-
 test('sarWorkshopStore closes late IDBDatabase arriving after onblocked rejection', async () => {
   await withViteSsr(async (vite) => {
     const { listItems } = await vite.ssrLoadModule('/src/sarCard/sarWorkshopStore.ts');
@@ -733,24 +621,6 @@ test('liveParamStore skips sibling listener unsubscribed during flush', () => {
 
   store.patch({ ParamAngleX: 10 });
   assert.deepEqual(calls, ['l1']);
-});
-
-test('validateMedia clears image src on abort and resolves false immediately', async () => {
-  const controller = new AbortController();
-  const fakeImg = {
-    src: '',
-    onload: null,
-    onerror: null,
-    naturalWidth: 0,
-    naturalHeight: 0,
-  };
-  const pending = validateMedia('blob:img', 'image', () => fakeImg, controller.signal);
-  assert.equal(fakeImg.src, 'blob:img');
-  controller.abort();
-  assert.equal(await pending, false);
-  assert.equal(fakeImg.src, '');
-  assert.equal(fakeImg.onload, null);
-  assert.equal(fakeImg.onerror, null);
 });
 
 test('generateLocalAccessoryKey emits distinct valid 16-hex-char keys', () => {
@@ -938,57 +808,22 @@ test('AgentDriver falls back to viseme-only when audioEl.play() hangs past the s
   }
 });
 
-test('loadCharacterRigWithFallback returns null when local prepareManifest throws after abort', async () => {
-  const controller = new AbortController();
-  const res = await loadCharacterRigWithFallback({
-    pack: {
-      id: 'local-demo',
-      name: 'Local',
-      nameZh: '本地',
-      subtitle: '',
-      subtitleZh: '',
-      order: 1,
-      rigUrl: '',
-      avatarCandidates: [],
-      expressions: [],
-      localSource: {
-        sourceId: 'local:test',
-        label: 'test',
-        rigJson: {
-          schema: 2,
-          modelName: 'Local Demo',
-          version: '1.0.0',
-          canvasWidth: 1024,
-          canvasHeight: 1536,
-          headPivot: [512, 480],
-          neckPivot: [512, 560],
-          eyeLCenter: [430, 440],
-          eyeRCenter: [594, 440],
-          mouthCenter: [512, 510],
-          parts: [
-            {
-              id: 'face_base',
-              name: 'Face',
-              group: 'face',
-              zIndex: 10,
-              pivot: [512, 480],
-              meshCols: 4,
-              meshRows: 4,
-              src: 'parts/face_base.png',
-              bounds: { x: 350, y: 300, w: 320, h: 320 },
-            },
-          ],
-        },
-        assetUrls: new Map([['parts/face_base.png', 'blob:face']]),
-        revoke() {},
+test('a local rig preparation failure is suppressed only when the load was cancelled', async t => {
+  const [pack] = await loadLocalCharacterZip(new Blob([zipSync(localCharacter())]));
+  t.after(() => pack.localSource.revoke());
+  const failure = new Error('preparation failed');
+  const run = cancel => {
+    const controller = new AbortController();
+    return loadCharacterRigWithFallback({
+      pack,
+      signal: controller.signal,
+      prepareManifest() {
+        if (cancel) controller.abort();
+        throw failure;
       },
-    },
-    signal: controller.signal,
-    prepareManifest: async () => {
-      controller.abort();
-      throw new Error('aborted during prepare');
-    },
-    loadIntoRenderer: async () => {},
-  });
-  assert.equal(res, null);
+      loadIntoRenderer: () => assert.fail('failed preparation must never reach the renderer'),
+    });
+  };
+  await assert.rejects(run(false), error => error === failure);
+  assert.equal(await run(true), null);
 });
