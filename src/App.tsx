@@ -4853,7 +4853,7 @@ export function App() {
         const current = captureHistorySnapshot(t.importLook);
         const { preset, adapted } = fitLookToRig(look, current, PARAM_DEFINITIONS);
         pushHistory(t.importLook);
-        applyHistorySnapshot({ ...preset, exprPartOverrides: {} });
+        applyHistorySnapshot(preset);
         showToast(adapted ? t.lookAdapted : t.toastLookImported, { canUndo: true });
       } catch {
         showToast(t.toastImportFailed);

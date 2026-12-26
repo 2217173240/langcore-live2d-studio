@@ -25,6 +25,8 @@ export interface LookPreset {
   activeExpressionId: string;
   activeVowelId: VowelPreset['id'] | null;
   partStates: Record<string, { visible: boolean; opacity: number }>;
+  /** Manual visibility changes made after selecting the expression. Absent in early v1 files. */
+  exprPartOverrides?: Record<string, boolean>;
   physicsConfig: PhysicsConfig;
 }
 
@@ -176,12 +178,24 @@ export function parsePreset(text: string): LookPreset {
     throw new Error('activeVowelId must be a known vowel id or null');
   }
 
+  const partStates = sanitizePartStates(raw.partStates);
+  const overrides: Record<string, boolean> = {};
+  if (raw.exprPartOverrides !== undefined) {
+    if (!isRecord(raw.exprPartOverrides)) throw new Error('exprPartOverrides must be an object');
+    for (const id of Object.keys(partStates)) {
+      if (!Object.hasOwn(raw.exprPartOverrides, id)) continue;
+      const visible = raw.exprPartOverrides[id];
+      if (typeof visible !== 'boolean') throw new Error(`exprPartOverrides.${id} must be a boolean`);
+      overrides[id] = visible;
+    }
+  }
   return {
     label,
     params: sanitizeParams(raw.params),
     activeExpressionId: raw.activeExpressionId,
     activeVowelId: raw.activeVowelId as VowelPreset['id'] | null,
-    partStates: sanitizePartStates(raw.partStates),
+    partStates,
+    ...(raw.exprPartOverrides !== undefined && { exprPartOverrides: overrides }),
     physicsConfig: sanitizePhysicsConfig(raw.physicsConfig),
   };
 }
@@ -191,6 +205,7 @@ export function parsePreset(text: string): LookPreset {
 export function fitLookToRig(look: LookPreset, current: LookPreset, definitions: readonly ParamDefinition[]) {
   const params = { ...current.params };
   const partStates = { ...current.partStates };
+  const exprPartOverrides: Record<string, boolean> = {};
   let adapted = false;
   for (const { id, min, max } of definitions) {
     if (!Object.hasOwn(look.params, id)) continue;
@@ -198,9 +213,15 @@ export function fitLookToRig(look: LookPreset, current: LookPreset, definitions:
     if (typeof value === 'number' && Number.isFinite(value)) params[id] = clamp(value, min, max);
   }
   for (const id of Object.keys(partStates)) {
-    if (Object.hasOwn(look.partStates, id)) partStates[id] = look.partStates[id];
-    else adapted = true;
+    if (!Object.hasOwn(look.partStates, id)) {
+      adapted = true;
+      continue;
+    }
+    partStates[id] = look.partStates[id];
+    if (look.exprPartOverrides && Object.hasOwn(look.exprPartOverrides, id)) {
+      exprPartOverrides[id] = look.exprPartOverrides[id];
+    }
   }
   adapted ||= Object.keys(look.partStates).length !== Object.keys(partStates).length;
-  return { preset: { ...look, params, partStates }, adapted };
+  return { preset: { ...look, params, partStates, exprPartOverrides }, adapted };
 }
