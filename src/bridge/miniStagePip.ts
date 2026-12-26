@@ -148,82 +148,36 @@ export function clampMiniStagePan(pan: number): number {
   return Math.max(-0.8, Math.min(0.8, pan));
 }
 
-export interface StyleSyncSourceDocument {
-  head?: {
-    querySelectorAll?: (selector: string) => Iterable<StyleSourceNode>;
-  } | null;
-}
-
-export interface StyleSourceNode {
-  tagName: string;
-  rel?: string;
-  href?: string;
-  media?: string;
-  crossOrigin?: string | null;
-  textContent?: string | null;
-  sheet?: { cssRules: ArrayLike<{ cssText: string }> } | null;
-}
-
-export interface StyleSyncTargetElement {
-  textContent: string | null;
-  rel?: string;
-  href?: string;
-  media?: string;
-  crossOrigin?: string | null;
-}
-
-export interface StyleSyncTargetDocument<TNode extends StyleSyncTargetElement = StyleSyncTargetElement> {
-  head?: {
-    appendChild: (node: TNode) => unknown;
-  } | null;
-  createElement: (tagName: 'style' | 'link') => TNode;
-}
-
 /**
  * Copies <style> and <link rel="stylesheet"> elements from the opener document
  * into the Document PiP window so Tailwind CSS and theme tokens render identically.
  */
-export function syncDocumentStyles<TNode extends StyleSyncTargetElement>(
-  sourceDoc: StyleSyncSourceDocument,
-  targetDoc: StyleSyncTargetDocument<TNode>
-): number {
-  if (!sourceDoc.head?.querySelectorAll || !targetDoc.head) return 0;
-  let copied = 0;
-  const nodes = sourceDoc.head.querySelectorAll('style, link[rel="stylesheet"]');
+export function syncDocumentStyles(sourceDoc: Document, targetDoc: Document): void {
+  const nodes = sourceDoc.head.querySelectorAll<HTMLStyleElement | HTMLLinkElement>('style, link[rel="stylesheet"]');
   for (const node of nodes) {
-    const tag = node.tagName.toLowerCase();
-    if (tag === 'style') {
-      const styleEl = targetDoc.createElement('style');
-      styleEl.textContent = node.textContent ?? '';
-      targetDoc.head.appendChild(styleEl);
-      copied++;
-    } else if (tag === 'link' && node.href) {
-      // A second request for a stylesheet in an about:blank PiP window can stall or be
-      // cancelled. Reuse the opener's loaded rules. Cross-origin sheets still need a link.
-      let css = '';
-      try {
-        if (node.sheet) css = Array.from(node.sheet.cssRules, (rule) => rule.cssText).join('\n');
-      } catch {
-        // Access to a cross-origin CSSOM is restricted.
-      }
-      if (css) {
-        const style = targetDoc.createElement('style');
-        if (node.media) style.media = node.media;
-        style.textContent = css;
-        targetDoc.head.appendChild(style);
-        copied++;
-        continue;
-      }
-      const linkEl = targetDoc.createElement('link');
-      linkEl.rel = 'stylesheet';
-      linkEl.href = node.href;
-      if (node.media) linkEl.media = node.media;
-      if (node.crossOrigin) linkEl.crossOrigin = node.crossOrigin;
-      targetDoc.head.appendChild(linkEl);
-      copied++;
+    if (node instanceof HTMLStyleElement) {
+      targetDoc.head.appendChild(targetDoc.importNode(node, true));
+      continue;
+    }
+    if (!node.href) continue;
+    // A second request from about:blank can stall. Use the loaded CSSOM when readable.
+    let css = '';
+    try {
+      if (node.sheet) css = Array.from(node.sheet.cssRules, rule => rule.cssText).join('\n');
+    } catch {
+      // Cross-origin stylesheets may only be applied by linking them.
+    }
+    if (css) {
+      const style = targetDoc.createElement('style');
+      style.media = node.media;
+      style.textContent = css;
+      targetDoc.head.appendChild(style);
+    } else {
+      const link = targetDoc.importNode(node, false);
+      link.href = node.href;
+      targetDoc.head.appendChild(link);
     }
   }
-  return copied;
 }
 
 export function syncMiniStageTheme(
