@@ -56,3 +56,7 @@ REQUIRE_BROWSER_TESTS=1 BROWSER_TEST_PORT=5198 node --test tests/experiments/dup
 2. **听者通道。** 麦克风/AEC、同时说话听取、短附和与真打断、旁人/背景误触、中文和上下文、设备切换均未测试。必须分开评价输入听懂、决定停声和真实输出停声。默认 Studio TTS 会在 AgentDriver 后再次写嘴型；Pet 中 AgentDriver 在远程 mouth frame 后写入，实时 lane 要明确最终 mouth writer/优先级，不能暗中改默认策略。
 3. **任务安全。** 当前用只读临时文件完成实际任务，不是外部副作用或真实 Coding Agent；有副作用的命令需要权限范围、idempotency key、commit fence、已提交状态和日志，取消不能撤回 已执行操作。模型 delegation 生成的 task 意图不能直接被授予工具权限。
 4. **收益判断。** 比较本基线的分段语音（已验证独立 revision + interruption）与未来真实 native duplex，复用 docs/VOICE_EVALUATION.md 的重叠语音、改口、实际 playback、任务终态四组方法，分开报告失败分母；不以本次 5+1 tests 证明产品双工已通过。
+
+## 独立复验
+
+同日，在同一隔离工作树、清理后的临时依赖链接与新无头浏览器会话中独立重跑上述两个命令，得到 5/5 + 1/1，无跳过。Studio driver 的口型参数观测为 0.851→0.049；切端后旧 Studio 所有声音 paused，Pet 播放时 0.914，整次实验关闭后 0.052。与首次的行为一致，不要求自然动画数值逐位相等。第二次浏览器整合耗时 3.76 秒，整个测试进程 4.34 秒。该复验证明的是数字媒体和动作接线，不是用户感知延迟或真实声学/模型双工效果。
