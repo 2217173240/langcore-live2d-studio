@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -8,7 +8,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
-import { WebSocketServer } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
+import { createServer as createViteServer } from 'vite';
+import { agentDriverPlugin } from '../server/agentDriverPlugin.ts';
 import {
   DEFAULT_BRIDGE_CAPABILITIES,
   formatBridgeToolResponse,
@@ -18,6 +20,7 @@ import { createTextureViewerServer } from '../scripts/texture-viewer/server.mjs'
 import { vtsIphoneBridgePlugin } from '../scripts/vtsIphoneBridgePlugin.mjs';
 import {
   AGENT_WS_MAX_PAYLOAD_BYTES,
+  AGENT_WS_PATH,
   createAgentDriverCore,
 } from '../server/agentDriverCore.ts';
 import { createPetBridgeCore } from '../server/petBridgeCore.ts';
@@ -456,7 +459,7 @@ test('presenceDevPlugin enforces 1024-byte POST limit (413) and handles req erro
   assert.equal(okRes.getJson().count, 1);
 });
 
-test('agentDriverCore guards malformed URLs, handles FS errors as JSON, and plugin sets WS maxPayload', async () => {
+test('agentDriverCore guards malformed URLs and handles FS errors as JSON', async () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-srv-agent-'));
   const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
 
@@ -491,15 +494,40 @@ test('agentDriverCore guards malformed URLs, handles FS errors as JSON, and plug
     );
     assert.equal(audio404Res.statusCode, 404);
     assert.equal(audio404Res.getJson().ok, false);
-
-    // agentDriverPlugin wires maxPayload to WebSocketServer.
-    assert.equal(AGENT_WS_MAX_PAYLOAD_BYTES, 6 * 1024 * 1024);
-    const pluginSrc = fs.readFileSync(path.join(REPO_ROOT, 'server', 'agentDriverPlugin.ts'), 'utf8');
-    assert.match(pluginSrc, /new WebSocketServer\(\{\s*noServer:\s*true,\s*maxPayload:\s*AGENT_WS_MAX_PAYLOAD_BYTES\s*\}\)/);
   } finally {
     await core.dispose();
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
+});
+
+test('the Vite Agent bridge accepts a full-size capability update and closes an oversized frame', { timeout: 10000 }, async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-plugin-'));
+  const vite = await createViteServer({
+    root, configFile: false, envFile: false, plugins: [agentDriverPlugin()],
+    server: { host: '127.0.0.1', port: 0, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  let socket;
+  t.after(async () => {
+    socket?.terminate();
+    await vite.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  await vite.listen();
+  const host = '127.0.0.1:' + vite.httpServer.address().port;
+  socket = new WebSocket('ws://' + host + AGENT_WS_PATH + '?role=studio');
+  await once(socket, 'message', { signal: t.signal });
+  const update = JSON.stringify({ type: 'capabilities', capabilities: { characterId: 'studio-pack' } });
+  const frame = update.padEnd(AGENT_WS_MAX_PAYLOAD_BYTES);
+  const received = once(socket, 'pong', { signal: t.signal });
+  socket.send(frame);
+  socket.ping();
+  await received;
+  const status = await (await fetch('http://' + host + '/api/agent/status')).json();
+  assert.equal(status.clients[0].characterId, 'studio-pack');
+  const closed = once(socket, 'close', { signal: t.signal });
+  socket.send(frame + ' ');
+  assert.equal((await closed)[0], 1009);
 });
 
 test('petBridgeCore guards malformed URLs and rejects oversized/malformed/aborted JSON explicitly', async () => {
