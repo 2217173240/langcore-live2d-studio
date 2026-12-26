@@ -92,6 +92,7 @@ interface TrackingDockProps {
   onToggleIphoneConnect: () => void;
   onCopyObsUrl: () => void;
   obsBridgeStatus?: ObsBridgeStatus;
+  privateObsPack?: boolean;
   obsLockView?: boolean;
   onToggleObsLockView?: () => void;
   obsPauseRender?: boolean;
@@ -141,6 +142,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
   onToggleIphoneConnect,
   onCopyObsUrl,
   obsBridgeStatus,
+  privateObsPack,
   obsLockView = false,
   onToggleObsLockView,
   obsPauseRender = false,
@@ -846,7 +848,9 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
             )}
           </div>
 
-          {obsBridgeStatus?.available && onToggleObsPauseRender && (
+          {privateObsPack ? (
+            <p role="status" className="text-xs text-[var(--md-sys-color-error)]">{t.obsPrivateCharacter}</p>
+          ) : obsBridgeStatus?.available && onToggleObsPauseRender && (
             <button
               type="button"
               aria-pressed={obsPauseRender}
