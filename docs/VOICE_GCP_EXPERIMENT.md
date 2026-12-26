@@ -87,3 +87,7 @@ QWEN_GCP_SDK_BUNDLE="$tmp/sdk-browser.mjs" REQUIRE_BROWSER_TESTS=1 BROWSER_TEST_
 源码公开 Apache-2.0，上述固定 LICENSE 和源码均只保留在临时试验目录；没有提交/再分发第三方代码或 bundle，也不把本机依赖路径挂入默认应用。实验路径不进入 package 默认测试 glob/CI，不改生产代码或 npm 依赖。
 
 **真实接入下一门槛**：用户显式批准某一模型的 API 资费/额度、真实语音传输和适当数据边界；先读取实际 Gateway negotiated capability、响应 alias/采样率，并在短会话用合成/知情同意语音测可听停声、AEC、中文背靠背/插话语义、后台任务受控工具权限、重连、可闻播放 receipt。SDK 还没有替代这些验证；不能把本轮合成 fixture 擅自升级为常驻语音服务。
+
+## 独立复验
+
+同日复核固定的 7 个源码/清单 SHA-256 均一致，并在新临时依赖软链、回环 fake Gateway 与无头 Studio 会话中重跑浏览器用例，1/1 通过（2.58 s 用例 / 3.00 s 总时长）。硬停前六个源在 context 0.0587 s 清除；0.1227 s 观察数字 RMS、queue、mouth 均为零。重复旧帧拒绝、自然 drain、clear、replaced 后归零，且 receipt 序列与第一次一致；没有 task.cancel，fake task.running/completed 与媒体回执保持独立。仍只证明本地 SDK 接线、数字播放和合成事件契约，真实服务 alias、可闻输出与后端任务必须另行验收。
