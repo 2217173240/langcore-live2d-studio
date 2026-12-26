@@ -335,7 +335,6 @@ export interface RunSarVideoExportOptions {
   onComplete: (url: string, ext: string) => void;
   onError: (error: unknown) => void;
   onFinally: () => void;
-  yieldFrame?: () => Promise<void>;
 }
 
 export type SarExportOutcome = 'completed' | 'aborted' | 'failed';
@@ -365,7 +364,6 @@ export async function runSarVideoExport(options: RunSarVideoExportOptions): Prom
     onComplete,
     onError,
     onFinally,
-    yieldFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
   } = options;
 
   let session: SarExportSession | null = null;
@@ -394,7 +392,7 @@ export async function runSarVideoExport(options: RunSarVideoExportOptions): Prom
       }
       if (i % 4 === 0) {
         onBusy(labels.rendering(Math.round((i / totalFrames) * 100)));
-        await yieldFrame();
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
     }
 
