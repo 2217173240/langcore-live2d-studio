@@ -5,7 +5,6 @@ import {
   buildStarHistoryHeaders,
   buildStarHistoryUpstreamUrl,
   MAX_PRESENCE_SESSIONS,
-  PRESENCE_TTL_MS,
   STAR_HISTORY_CSP,
   touchPresence,
 } from '../server/presenceCore.ts';
@@ -25,15 +24,15 @@ import {
   getOrCreatePresenceId,
 } from '../src/bridge/presenceId.ts';
 
-test('presence counts a live session and drops an expired one', () => {
-  const sessions = new Map([
-    ['stale-session', 1_000],
-    ['kept-session1', 180_000],
-  ]);
-  const count = touchPresence(sessions, 'fresh-session', 200_000);
-  assert.equal(count, 2);
-  assert.equal(sessions.has('stale-session'), false);
-  assert.equal(PRESENCE_TTL_MS, 180_000);
+test('each heartbeat renews only its own session for three minutes', () => {
+  const sessions = new Map();
+  assert.equal(touchPresence(sessions, 'session-one', 0), 1);
+  assert.equal(touchPresence(sessions, 'session-two', 0), 2);
+  assert.equal(touchPresence(sessions, 'session-one', 90_000), 2);
+  assert.equal(touchPresence(sessions, '', 180_000), 2);
+  assert.equal(touchPresence(sessions, '', 180_001), 1);
+  assert.equal(touchPresence(sessions, 'session-one', 180_002), 1);
+  assert.equal(touchPresence(sessions, '', 360_003), 0);
 });
 
 test('presence ignores ids that are not a session token', () => {
@@ -115,7 +114,7 @@ test('createPresenceId falls back cleanly when crypto.randomUUID is unavailable 
   assert.equal(touchPresence(sessions, fromAllCryptoThrowing, 10_000), 3);
 });
 
-test('getOrCreatePresenceId persists valid IDs and survives storage + insecure-context errors', () => {
+test('getOrCreatePresenceId keeps one session across reloads and replaces invalid tokens', async () => {
   const map = new Map();
   const storage = {
     getItem: (k) => map.get(k) ?? null,
@@ -123,23 +122,23 @@ test('getOrCreatePresenceId persists valid IDs and survives storage + insecure-c
       map.set(k, v);
     },
   };
-  const insecureCrypto = {
-    randomUUID: undefined,
-    getRandomValues(arr) {
-      const view = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
-      view.fill(0xab);
-      return arr;
-    },
+  const room = new PresenceRoom();
+  const heartbeat = async (id) => {
+    const response = await room.fetch(new Request('https://example.com/api/presence', {
+      method: 'POST', body: JSON.stringify({ id }),
+    }));
+    return (await response.json()).count;
   };
-
-  const first = getOrCreatePresenceId(storage, insecureCrypto);
-  const second = getOrCreatePresenceId(storage, insecureCrypto);
+  const first = getOrCreatePresenceId(storage);
+  assert.equal(await heartbeat(first), 1);
+  const second = getOrCreatePresenceId(storage);
+  assert.equal(await heartbeat(second), 1);
   assert.equal(first, second);
   assert.equal(map.get(PRESENCE_ID_KEY), first);
 
   map.set(PRESENCE_ID_KEY, 'bad!');
-  const replaced = getOrCreatePresenceId(storage, insecureCrypto);
-  assert.match(replaced, PRESENCE_ID_PATTERN);
+  const replaced = getOrCreatePresenceId(storage);
+  assert.equal(await heartbeat(replaced), 2);
   assert.equal(map.get(PRESENCE_ID_KEY), replaced);
 
   const throwingStorage = {
