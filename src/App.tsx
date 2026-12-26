@@ -4170,6 +4170,8 @@ export function App() {
             effectiveSource === 'iphone' &&
             !trackerRef.current.isRunning()
           ) {
+            // A different Studio tab can stop the shared bridge.
+            if (!isObsMode && iphoneStatusRef.current.connected) leaveIdleTracking();
             setTelemetry((prev) =>
               prev.error ? { ...IDLE_TELEMETRY, error: prev.error } : IDLE_TELEMETRY
             );
@@ -4241,6 +4243,7 @@ export function App() {
           }
         },
         onHotkey: (hk) => {
+          if (!isObsMode && getTrackingSource() !== 'iphone') return;
           const presets = listExpressionPresets(activePackRef.current);
           if (hk >= 1 && hk <= presets.length) {
             const preset = presets[hk - 1];
@@ -4265,7 +4268,7 @@ export function App() {
       cancelled = true;
       tracker.unsubscribe();
     };
-  }, [bridges?.iphone, getTrackingSource, iphoneTrackerRef, isObsMode, trackerRef]);
+  }, [bridges?.iphone, getTrackingSource, iphoneTrackerRef, isObsMode, leaveIdleTracking, trackerRef]);
 
   const shownCharacterIdRef = useRef(shownCharacterId);
   shownCharacterIdRef.current = hideObsCast ? null : shownCharacterId;

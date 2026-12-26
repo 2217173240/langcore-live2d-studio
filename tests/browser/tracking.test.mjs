@@ -283,3 +283,35 @@ iphoneTest('selecting an idle webcam leaves iPhone tracking and keeps camera err
   await button('Waiting for iPhone (Stop)').waitFor();
   assert.equal(await error.isVisible(), false);
 });
+
+iphoneTest('a second Studio can stop the shared iPhone without receiving its hotkeys on Webcam', async ({ page, button, hostname, port }) => {
+  await button('Connect iPhone').click();
+  await button('Waiting for iPhone (Stop)').waitFor();
+  const peer = await page.context().newPage();
+  peer.setDefaultTimeout(15_000);
+  await peer.goto(page.url());
+  await peer.getByRole('button', { name: 'Waiting for iPhone (Stop)' }).waitFor();
+  await peer.getByRole('button', { name: 'Webcam', exact: true }).click();
+  await button('Privacy').click();
+  await button('Turn Off').click();
+  assert.equal(await button('Privacy').getAttribute('aria-pressed'), 'false');
+
+  const phone = createSocket('udp4');
+  try {
+    phone.bind(0, hostname);
+    await once(phone, 'listening');
+    phone.send(JSON.stringify({ FaceFound: true, Hotkey: 2 }), Number(port), hostname);
+    await page.locator('[data-expr-id="happy"][aria-pressed="true"]').waitFor();
+    await page.getByRole('button', { name: /^Disconnect/ }).waitFor();
+  } finally {
+    phone.close();
+  }
+  await peer.getByRole('button', { name: 'iPhone VTS', exact: true }).click();
+  await peer.getByRole('button', { name: /^(Disconnect|Waiting for iPhone)/ }).click();
+  await button('Connect iPhone').waitFor();
+  assert.deepEqual({
+    peerExpression: await peer.locator('[data-expr-id][aria-pressed="true"]').getAttribute('data-expr-id'),
+    follow: await button('Follow').getAttribute('aria-pressed'),
+    privacy: await button('Privacy').getAttribute('aria-pressed'),
+  }, { peerExpression: 'default', follow: 'true', privacy: 'true' });
+});
