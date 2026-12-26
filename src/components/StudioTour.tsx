@@ -1,8 +1,6 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n/translations';
 
-export { TOUR_DONE_KEY, TourInvite } from './StudioTourInvite';
-
 interface StudioTourProps {
   open: boolean;
   isMobile: boolean;

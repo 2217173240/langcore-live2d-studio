@@ -2,8 +2,6 @@ import type {
   CharacterId,
   CharacterRenderConfig,
   EyeGazeConfig,
-  HeadTurnConfig,
-  RigBustConfig,
   RigCapabilities,
   RigManifest as ParsedRigManifest,
 } from 'banana-live2d-player';
@@ -14,13 +12,9 @@ export type {
   CharacterId,
   CharacterRenderConfig,
   EyeGazeConfig,
-  HeadTurnConfig,
   ParsedRigManifest,
-  RigBustConfig,
   RigCapabilities,
 };
-
-export type RigHead9AxisConfig = HeadTurnConfig;
 
 export type PackLocale = 'zh-CN' | 'zh-TW' | 'en' | 'ja' | 'ko';
 
