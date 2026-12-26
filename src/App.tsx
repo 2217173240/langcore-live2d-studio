@@ -778,6 +778,7 @@ export function App() {
   const [activeSandboxPlugins, setActiveSandboxPlugins] = useState<ActiveSandboxPluginInstance[]>([]);
   /** The rig exactly as authored; `manifest` is this plus the user's worn accessories. */
   const baseManifestRef = useRef<RigManifest | null>(null);
+  const rigEditKeyRef = useRef<string | null>(null);
   const manifestRef = useRef(manifest);
   manifestRef.current = manifest;
   const messagesRef = useRef(t);
@@ -1659,7 +1660,7 @@ export function App() {
         const renderer = rendererRef.current;
         if (!loaded || controller.signal.aborted || !renderer || !isRendererManifestActive(renderer, loaded.manifest)) return;
 
-        const { baseData, manifest: data } = loaded;
+        const { baseData, manifest: data, editKey } = loaded;
         physicsRef.current.setChains(data.physics, data.physicsFps);
         physicsRef.current.setHeadRange(data.headRange);
         physicsRef.current.setHairTuning(pack.render.hairPhysics);
@@ -1667,7 +1668,7 @@ export function App() {
         // Recreating GPU resources for the same rig must not start a new editing session.
         const previous = baseManifestRef.current;
         const restoreEdits = !isObsMode && previous?.packId === baseData.packId &&
-          previous.contentHash === baseData.contentHash;
+          rigEditKeyRef.current === editKey;
         const { initialParts, initialDefaults, initialOpacities } = initializeRigParts(
           data.parts,
           restoreEdits ? partStatesRef.current : undefined
@@ -1729,6 +1730,7 @@ export function App() {
             }
           }
           baseManifestRef.current = baseData;
+          rigEditKeyRef.current = editKey;
           setManifest(data);
           setPartStates(initialParts);
           resetStagePhysics();

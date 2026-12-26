@@ -124,7 +124,7 @@ export async function loadCharacterRigWithFallback<
   prepareManifest?: (baseData: ParsedRigManifest) => Promise<TManifest> | TManifest;
   loadIntoRenderer: (manifest: TManifest) => Promise<void>;
   shouldAbort?: () => boolean;
-}): Promise<{ baseData: ParsedRigManifest; manifest: TManifest } | null> {
+}): Promise<{ baseData: ParsedRigManifest; manifest: TManifest; editKey: string } | null> {
   const { pack, signal, fetchImpl = fetch, prepareManifest, loadIntoRenderer, shouldAbort } = opts;
   const isAborted = () => Boolean(signal?.aborted || shouldAbort?.());
 
@@ -155,7 +155,7 @@ export async function loadCharacterRigWithFallback<
       throw err;
     }
     if (isAborted()) return null;
-    return { baseData, manifest };
+    return { baseData, manifest, editKey: baseData.contentHash };
   }
 
   const sources = buildRigLoadSources(pack);
@@ -192,8 +192,14 @@ export async function loadCharacterRigWithFallback<
 
     // 2. Deterministic rig parsing & validation — never fall back on primary, preserve primary error on fallback
     let baseData: ParsedRigManifest;
+    let editKey: string;
     try {
       baseData = parseRigManifest(rawJson, pack.id, source.parseOptions);
+      // Compare the successful rig using the same URL base on both attempts. The renderer
+      // still needs the actual CDN's texture URLs and cache hash.
+      editKey = i === 0
+        ? baseData.contentHash
+        : parseRigManifest(rawJson, pack.id, sources[0].parseOptions).contentHash;
     } catch (err) {
       throw buildDeterministicError(err);
     }
@@ -220,7 +226,7 @@ export async function loadCharacterRigWithFallback<
     }
     if (isAborted()) return null;
 
-    return { baseData, manifest };
+    return { baseData, manifest, editKey };
   }
 
   throw combineLoadErrors(errors);

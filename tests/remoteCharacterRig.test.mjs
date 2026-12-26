@@ -162,6 +162,42 @@ test('parseRigManifest tags floating remote part URLs with contentHash when cach
   assert.equal(v2.parts[0].src, `${base}/parts/face_base.png?v=${v2.contentHash}`);
 });
 
+test('WebGL recovery keeps the same edit key across CDN failover but not a changed rig', async () => {
+  const primary = 'https://cdn.jsdelivr.net/gh/Misakago/demo@v1.0.0';
+  const fallback = 'https://raw.githubusercontent.com/Misakago/demo/v1.0.0';
+  const pack = parseRemoteCharacterPack(
+    { schema: 1, id: 'oc', assetBase: '.', i18n: { en: { name: 'OC' } } },
+    {
+      repo: parseGitHubRepoSpec('Misakago/demo@v1.0.0'),
+      packPath: 'characters/oc/pack.json',
+      manifestBaseUrl: primary,
+      assetBaseUrl: primary,
+      fallbackAssetBaseUrl: fallback,
+    }
+  );
+  const load = (rig, failPrimary = false) => loadCharacterRigWithFallback({
+    pack,
+    fetchImpl: async url => failPrimary && url.startsWith(primary)
+      ? new Response(null, { status: 503 })
+      : Response.json(rig),
+    loadIntoRenderer: async () => {},
+  });
+  const first = await load(sampleRig());
+  const recovered = await load(sampleRig(), true);
+  assert.ok(first.baseData.parts[0].src.startsWith(primary));
+  assert.ok(recovered.baseData.parts[0].src.startsWith(fallback));
+  assert.notEqual(first.baseData.contentHash, recovered.baseData.contentHash);
+  assert.ok(first.editKey);
+  assert.equal(recovered.editKey, first.editKey);
+  const reordered = Object.fromEntries(Object.entries(sampleRig()).reverse());
+  assert.equal((await load(reordered, true)).editKey, first.editKey);
+
+  const changed = sampleRig();
+  changed.parts[0].opacity = 0.4;
+  assert.notEqual((await load(changed, true)).editKey, first.editKey);
+  assert.notEqual((await load(sampleRig('parts/other.png'))).editKey, first.editKey);
+});
+
 test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin across primary and fallback attempts', async () => {
   const repo = parseGitHubRepoSpec('cyxc1124/demo');
   assert.ok(repo);
