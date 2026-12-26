@@ -274,7 +274,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   const pipExpanded = activeSheet === 'tracking';
 
   const handleHeaderTouchStart = (e: React.TouchEvent) => {
-    sheetDragStartY.current = e.touches[0].clientY;
+    sheetDragStartY.current = e.touches.length === 1 ? e.touches[0].clientY : null;
   };
 
   const handleHeaderTouchEnd = (e: React.TouchEvent) => {
