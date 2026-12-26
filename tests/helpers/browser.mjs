@@ -73,7 +73,7 @@ after(async () => {
 
 // One local Studio and browser per file. Each case gets a clean storage and permission scope.
 export function browserTest(name, run, options = {}) {
-  test(name, { skip, timeout: 60_000 }, async (t) => {
+  test(name, { skip, timeout: options.timeout ?? 60_000 }, async (t) => {
     const { browser, origin } = await (shared ??= startBrowser());
     const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 960 } });
     middleware = options.middleware;
