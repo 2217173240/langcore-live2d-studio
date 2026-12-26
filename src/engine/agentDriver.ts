@@ -409,7 +409,7 @@ export class AgentDriverEngine {
 
   /** Called once per animation frame right before physics.update(). */
   public sample(working: ParamValues, dt: number): boolean {
-    if (this.disposed || this.paused) return false;
+    if (this.disposed || this.paused || this.active?.audioStarting) return false;
     const safeDt = clamp(dt, 0.001, 0.1);
     const now = performance.now();
     const resumed = this.firstFrameAfterResume;
@@ -844,6 +844,9 @@ export class AgentDriverEngine {
         if (this.disposed || this.paused || seq !== this.clipSeq || this.active !== clip) {
           return;
         }
+        // A delayed play() must not consume the gesture or its viseme-only fallback.
+        clip.startedAtMs = performance.now();
+        clip.audioLastProgressAtMs = clip.startedAtMs;
       }
 
       this.emitEvent('started', {
@@ -1119,10 +1122,7 @@ export class AgentDriverEngine {
           this.teardownAudioOnly(clip);
           return 'Audio playback fallback (viseme-only): audio element failed to load';
         }
-        const nowMs = performance.now();
-        clip.startedAtMs = nowMs;
         clip.audioLastProgressSec = Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : 0;
-        clip.audioLastProgressAtMs = nowMs;
         clip.audioStalledSinceMs = null;
         return undefined;
       } catch (err) {
