@@ -11,10 +11,8 @@ import { isRendererManifestActive } from '../stage/guestRuntime';
 import { DEFAULT_CHARACTER_ID, findCharacterPack } from '../characters/registry';
 import { useI18n } from '../i18n/translations';
 import {
-  createOffscreenActorRenderer,
   createSarContextRecovery,
   createSarRenderer,
-  disposeOffscreenActorRenderer,
   type SarContextRecovery,
   type SarPalette,
   type SarRenderer,
@@ -407,7 +405,7 @@ export const SarCardStage = memo(function SarCardStage({
       if (disposed) return;
       const manifest = parseStudioRig(raw, pack);
       const renderConfig = pack.render;
-      renderer = createOffscreenActorRenderer(Live2DWebGLRenderer, actor, () => {
+      const restoreActor = () => {
         const activeRenderer = renderer;
         if (!activeRenderer) return;
         if (!layersRef.current) {
@@ -420,6 +418,10 @@ export const SarCardStage = memo(function SarCardStage({
             setLiveContext(actor.getContext('webgl2'));
           }
         });
+      };
+      renderer = new Live2DWebGLRenderer(actor, {
+        releaseContextOnInitFailure: true,
+        onContextRestored: restoreActor,
       });
       await renderer.loadRig(manifest, pack.render, initController.signal);
       if (disposed || !isRendererManifestActive(renderer, manifest)) return;
@@ -504,7 +506,7 @@ export const SarCardStage = memo(function SarCardStage({
       sar?.dispose();
       sar = null;
       layers = null;
-      disposeOffscreenActorRenderer(renderer);
+      renderer?.dispose({ releaseContext: true });
       renderer = null;
       if (disposed || initController.signal.aborted) return;
       console.error(e);
@@ -522,7 +524,7 @@ export const SarCardStage = memo(function SarCardStage({
       sar?.dispose();
       sar = null;
       layers = null;
-      disposeOffscreenActorRenderer(renderer);
+      renderer?.dispose({ releaseContext: true });
       renderer = null;
       canvas.width = 0;
       canvas.height = 0;

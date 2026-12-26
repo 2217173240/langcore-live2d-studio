@@ -376,7 +376,6 @@ export function createSarContextRecovery(options: {
   let disposed = false;
   let forceCharUpload = false;
   let actorReloadController: AbortController | null = null;
-  let actorReloadSeq = 0;
 
   return {
     shouldUploadChar(fresh) {
@@ -398,15 +397,14 @@ export function createSarContextRecovery(options: {
       actorReloadController?.abort();
       const controller = new AbortController();
       actorReloadController = controller;
-      const seq = ++actorReloadSeq;
       void reloadRig(controller.signal)
         .then(() => {
-          if (disposed || controller.signal.aborted || seq !== actorReloadSeq) return;
+          if (controller.signal.aborted) return;
           forceCharUpload = true;
           if (!options.isBusy()) options.redraw();
         })
         .catch((err: unknown) => {
-          if (disposed || controller.signal.aborted || seq !== actorReloadSeq) return;
+          if (controller.signal.aborted) return;
           (options.onError ?? console.error)(err);
         })
         .finally(() => {
@@ -416,34 +414,9 @@ export function createSarContextRecovery(options: {
     dispose() {
       if (disposed) return;
       disposed = true;
-      actorReloadSeq++;
       actorReloadController?.abort();
       actorReloadController = null;
       forceCharUpload = false;
     },
   };
-}
-
-export interface OffscreenActorRendererOptions {
-  onContextRestored?: () => void;
-  /** Supported natively by banana-live2d-player@0.11.0+ (#15). */
-  releaseContextOnInitFailure?: boolean;
-}
-
-export interface OffscreenActorRenderer {
-  dispose(options?: { releaseContext?: boolean }): void;
-}
-
-export function createOffscreenActorRenderer<TRenderer extends OffscreenActorRenderer>(
-  Ctor: new (canvas: HTMLCanvasElement, options?: OffscreenActorRendererOptions) => TRenderer,
-  canvas: HTMLCanvasElement,
-  onContextRestored: () => void
-): TRenderer {
-  return new Ctor(canvas, { releaseContextOnInitFailure: true, onContextRestored });
-}
-
-export function disposeOffscreenActorRenderer(
-  renderer: OffscreenActorRenderer | null
-): void {
-  renderer?.dispose({ releaseContext: true });
 }

@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { PNG } from 'pngjs';
+import { SAR_CARD_COPY } from '../../src/sarCard/sarCardI18n.ts';
+import { SAR_WORKSHOP_COPY } from '../../src/sarCard/sarWorkshopI18n.ts';
+import { itemFromFile } from '../../src/sarCard/sarPresets.ts';
+import { browserTest } from '../helpers/browser.mjs';
+import { download, restoreContext } from '../helpers/cardWebgl.mjs';
+
+const copy = SAR_CARD_COPY.en;
+const ws = SAR_WORKSHOP_COPY.en;
+const button = (root, name) => root.getByRole('button', { name, exact: true });
+const cardFile = (name, extra = {}) => ({
+  name: name + '.sarcard.json',
+  mimeType: 'application/json',
+  buffer: Buffer.from(JSON.stringify({
+    format: 'langcore-sar-card', version: 1, kind: 'card', name,
+    face: { title: name, rarity: 'SR' },
+    settings: { back: 2, angle: 0, motion: 0, speed: 200 },
+    effect: { material: 5, holo: 0, glass: 0, sand: 0, depth: 20 },
+    ...extra,
+  })),
+});
+
+async function openStage(page, origin) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(origin + '/?mode=manual');
+  await button(page, copy.tooltip).click();
+  await page.locator('.sar-play:enabled').waitFor({ timeout: 30_000 });
+  return page.locator('.sar-lib');
+}
+
+browserTest('SAR restores live and imported art after GPU loss, saves the selection and releases both contexts on close', async (_, { page, origin }) => {
+  const lib = await openStage(page, origin);
+  const display = page.locator('.sar-canvas canvas');
+  const actor = page.locator('.sar-actor');
+  const canExport = page.locator('.sar-aside .sar-primary:enabled');
+  const cannotExport = page.locator('.sar-aside .sar-primary:disabled');
+  await canExport.waitFor();
+  await restoreContext(actor, 'webgl2', () => cannotExport.waitFor());
+  await canExport.waitFor();
+
+  const png = new PNG({ width: 80, height: 100 });
+  png.data.fill(Buffer.from([255, 0, 0, 255]));
+  const face = { title: 'Rose', character: 'data:image/png;base64,' + PNG.sync.write(png).toString('base64') };
+  const input = page.locator('.sar-root input[type=file][hidden]');
+  await input.setInputFiles([cardFile('Rose', { face }), cardFile('Future', { version: 999 })]);
+  await lib.getByText(ws.newer, { exact: false }).waitFor();
+  await lib.locator('[title="Rose"][aria-pressed=true]').waitFor();
+  const displayHandle = await display.elementHandle();
+  const redSubject = () => page.waitForFunction(canvas => {
+    const gl = canvas.getContext('webgl');
+    const pixel = new Uint8Array(4);
+    gl.readPixels(canvas.width / 2, canvas.height / 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    return pixel[0] > 130 && pixel[0] > 2 * Math.max(pixel[1], pixel[2]);
+  }, displayHandle);
+  await redSubject();
+  await restoreContext(display, 'webgl', () => cannotExport.waitFor());
+  await canExport.waitFor();
+  await redSubject();
+
+  await button(lib, ws.tabInUse).click();
+  const exported = await download(page, button(lib, ws.exportFile));
+  const current = itemFromFile(JSON.parse(exported.data));
+  assert.equal(current.name, 'Rose');
+  assert.equal(current.face.character, face.character);
+  assert.equal(current.effect.depth, 20);
+  assert.equal(current.settings.back, 2);
+
+  const actorHandle = await actor.elementHandle();
+  await page.keyboard.press('Escape');
+  await page.locator('.sar-root').waitFor({ state: 'detached' });
+  for (const [handle, api] of [[displayHandle, 'webgl'], [actorHandle, 'webgl2']]) {
+    assert.ok(await handle.evaluate((canvas, api) => !canvas.isConnected && canvas.getContext(api).isContextLost(), api));
+  }
+  await page.reload();
+  const stored = await page.evaluate(async () => (await import('/src/sarCard/sarWorkshopStore.ts')).listItems());
+  assert.deepEqual(stored.map(item => item.name), ['Rose']);
+  assert.equal(stored[0].face.character, face.character);
+}, { timeout: 120_000 });
