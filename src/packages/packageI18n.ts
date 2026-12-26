@@ -35,6 +35,7 @@ export interface ExtensionHubCopy {
   shareHint: (specs: string) => string;
   installedEmpty: string;
   removeRepo: string;
+  removeRepoHint: string;
   consentTitle: string;
   consentWarning: string;
   consentPermissions: string;
@@ -147,6 +148,7 @@ const ZH_CN: ExtensionHubCopy = {
   shareHint: (specs) => `分享链接将自动附带 ?pkg=${specs}`,
   installedEmpty: '尚未加载第三方 GitHub 仓库。输入 owner/repo 或点击上方「加载官方全能模板」即可体验。',
   removeRepo: '卸载仓库',
+  removeRepoHint: '手动卸载会删除该仓库的插件设置。达到数量上限时自动移出的仓库会保留设置。',
   consentTitle: '授权运行第三方沙箱插件',
   consentWarning:
     '该插件包含第三方脚本代码，将在无同源权限、禁止外联网络的严格沙箱 iframe 中运行。请确认你信任此仓库作者后再继续。',
@@ -264,6 +266,8 @@ const ZH_TW: ExtensionHubCopy = {
   trustAndRun: '信任並執行',
   stopPlugin: '停止',
   viewSource: '檢視原始碼',
+  removeRepo: '卸載倉庫',
+  removeRepoHint: '手動卸載會刪除該倉庫的外掛設定。達到數量上限時自動移除的倉庫會保留設定。',
   consentTitle: '授權執行第三方沙箱外掛',
   consentConfirm: '我了解風險，信任並執行',
   widgetBadge: '第三方沙箱外掛',
@@ -372,6 +376,7 @@ const EN: ExtensionHubCopy = {
   shareHint: (specs) => `Share links automatically include ?pkg=${specs}`,
   installedEmpty: 'No third-party GitHub repositories loaded yet. Enter owner/repo or click "Load official 3-in-1 template".',
   removeRepo: 'Unload Repo',
+  removeRepoHint: 'Unloading a repo deletes its plugin settings. Repos removed automatically at the limit keep their settings.',
   consentTitle: 'Approve Third-Party Sandboxed Plugin',
   consentWarning:
     'This plugin runs third-party code inside an isolated sandboxed iframe (no same-origin access, outbound network blocked by CSP). Only approve repositories you trust.',
@@ -480,6 +485,8 @@ const JA: ExtensionHubCopy = {
   sectionAccessories: 'アクセサリー',
   sectionPlugins: 'プラグイン',
   trustAndRun: '信頼して実行',
+  removeRepo: '読み込み解除',
+  removeRepoHint: '手動で解除すると、そのリポジトリのプラグイン設定が削除されます。上限に達して自動的に解除された場合は設定が残ります。',
   consentTitle: 'サードパーティプラグインの実行承認',
   consentCancel: 'キャンセル',
   consentConfirm: '理解しました・信頼して実行',
@@ -572,6 +579,8 @@ const KO: ExtensionHubCopy = {
   sectionAccessories: '액세서리',
   sectionPlugins: '플러그인',
   trustAndRun: '신뢰 및 실행',
+  removeRepo: '저장소 제거',
+  removeRepoHint: '저장소를 직접 제거하면 해당 플러그인 설정도 삭제됩니다. 개수 제한으로 자동 제거된 경우에는 설정이 유지됩니다.',
   consentTitle: '서드파티 샌드박스 플러그인 실행 승인',
   consentCancel: '취소',
   consentConfirm: '이해했습니다 · 신뢰 및 실행',

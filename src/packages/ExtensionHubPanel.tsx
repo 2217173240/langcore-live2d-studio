@@ -1199,6 +1199,11 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
 
           {tab === 'installed' && (
             <div className="flex flex-col gap-2">
+              {packages.length > 0 && (
+                <p className="text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+                  {copy.removeRepoHint}
+                </p>
+              )}
               {packages.length === 0 ? (
                 <div className="text-center py-6 text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
                   {copy.installedEmpty}

@@ -843,7 +843,6 @@ export function App() {
   accessoryCopyRef.current = ACCESSORY_COPY[locale];
   const activePackageLoadsRef = useRef(0);
   const packageRepoLoadsRef = useLazyRef(() => createPackageRepoLoadRegistry());
-  const handleUnloadPackageRepoRef = useRef<(repoSpec: string) => void>(() => {});
   const initialPackageAutoLoadRef = useLazyRef(() =>
     createInitialPackageAutoLoadController(initialPackageSpecsRef.current)
   );
@@ -2003,6 +2002,55 @@ export function App() {
     }
   }, [isObsMode, rendererRef, wornAccessories]);
 
+  const stopRepoPlugins = useCallback((repoSpec: string) => {
+    const prefix = `${repoSpec}:`;
+    for (const key of sandboxParamOverridesRef.current.keys()) {
+      if (key.startsWith(prefix)) sandboxParamOverridesRef.current.delete(key);
+    }
+    setActiveSandboxPlugins((prev) => prev.filter((inst) => inst.plugin.repoSpec !== repoSpec));
+    if (pendingConsentPluginRef.current?.repoSpec === repoSpec) {
+      pendingConsentPluginRef.current = null;
+      setPendingConsentPlugin(null);
+    }
+    setActiveStageTheme((prev) => (prev?.repoSpec === repoSpec ? null : prev));
+    if (activePluginMotionRef.current?.key.startsWith(prefix)) {
+      activePluginMotionRef.current = null;
+      setActiveMotionKey(null);
+    }
+  }, []);
+
+  const releasePackageRepo = useCallback(
+    (repoSpec: string) => {
+      packageRepoLoadsRef.current.cancel(repoSpec);
+      const pkg = loadedPackagesRef.current.find((item) => item.repo.spec === repoSpec);
+      if (pkg?.accessories.length) {
+        const keys = new Set(pkg.accessories.map((item) => item.key));
+        setWornAccessories((prev) => prev.filter((item) => !keys.has(item.key)));
+      }
+      const prevPendingCast = pendingCastRef.current;
+      const nextPendingCast = prunePendingCastRepo(prevPendingCast, repoSpec);
+      pendingCastRef.current = nextPendingCast;
+      const hasMatchingGuest = stageCastRef.current.guests.some((g) =>
+        isRemoteCharacterFromRepo(g.characterId, repoSpec)
+      );
+      const nextCast = removeGuestsFromRepo(stageCastRef.current, repoSpec);
+      stageCastRef.current = nextCast;
+      setStageCast(nextCast);
+      if (prevPendingCast && !nextPendingCast && !hasMatchingGuest && !isObsMode) {
+        storeCast(nextCast);
+      }
+      loadedPackagesRef.current = loadedPackagesRef.current.filter((p) => p.repo.spec !== repoSpec);
+      setLoadedPackages((prev) => prev.filter((p) => p.repo.spec !== repoSpec));
+      setActiveAccessoryRepo((prev) => resolveAccessoryRepoAfterUnload(prev, repoSpec));
+      stopRepoPlugins(repoSpec);
+      setTargetCharacterId((prev) =>
+        isRemoteCharacterFromRepo(prev, repoSpec) ? DEFAULT_CHARACTER_ID : prev
+      );
+      unregisterRemoteCharacterPacks(repoSpec);
+    },
+    [isObsMode, packageRepoLoadsRef, stopRepoPlugins]
+  );
+
   const loadGitHubPackageRepo = useCallback(
     async (
       rawSpec: string,
@@ -2056,7 +2104,11 @@ export function App() {
           PACKAGE_LIMITS.maxRepos
         );
         for (const old of evicted) {
-          handleUnloadPackageRepoRef.current(old.repo.spec);
+          releasePackageRepo(old.repo.spec);
+        }
+        // A refreshed manifest may replace or remove a running script with the same key.
+        if (loadedPackagesRef.current.some((old) => old.repo.spec === pkg.repo.spec)) {
+          stopRepoPlugins(pkg.repo.spec);
         }
 
         if (pkg.characters.length > 0) {
@@ -2128,34 +2180,15 @@ export function App() {
         }
       }
     },
-    [initialQueryRef, isObsMode, packageRepoLoadsRef, pendingStageTheme, showToast]
+    [initialQueryRef, isObsMode, packageRepoLoadsRef, pendingStageTheme, releasePackageRepo, showToast, stopRepoPlugins]
   );
   const loadGitHubPackageRepoRef = useRef(loadGitHubPackageRepo);
   loadGitHubPackageRepoRef.current = loadGitHubPackageRepo;
 
   const handleUnloadPackageRepo = useCallback(
     (repoSpec: string) => {
-      packageRepoLoadsRef.current.cancel(repoSpec);
-      const pkg = loadedPackagesRef.current.find((item) => item.repo.spec === repoSpec);
-      if (pkg?.accessories.length) {
-        const keys = new Set(pkg.accessories.map((item) => item.key));
-        setWornAccessories((prev) => prev.filter((item) => !keys.has(item.key)));
-      }
-      const prevPendingCast = pendingCastRef.current;
-      const nextPendingCast = prunePendingCastRepo(prevPendingCast, repoSpec);
-      pendingCastRef.current = nextPendingCast;
-      const hasMatchingGuest = stageCastRef.current.guests.some((g) =>
-        isRemoteCharacterFromRepo(g.characterId, repoSpec)
-      );
-      const nextCast = removeGuestsFromRepo(stageCastRef.current, repoSpec);
-      stageCastRef.current = nextCast;
-      setStageCast(nextCast);
-      if (prevPendingCast && !nextPendingCast && !hasMatchingGuest && !isObsMode) {
-        storeCast(nextCast);
-      }
-      loadedPackagesRef.current = loadedPackagesRef.current.filter((p) => p.repo.spec !== repoSpec);
-      setLoadedPackages((prev) => prev.filter((p) => p.repo.spec !== repoSpec));
-      setActiveAccessoryRepo((prev) => resolveAccessoryRepoAfterUnload(prev, repoSpec));
+      // Only an explicit uninstall clears the user's saved settings.
+      releasePackageRepo(repoSpec);
       clearStoredAccessoryRepoOnUnload(
         () => window.localStorage,
         ACCESSORY_REPO_STORAGE_KEY,
@@ -2163,34 +2196,9 @@ export function App() {
         (raw) => parseGitHubRepoSpec(raw)?.spec ?? null
       );
       clearRepoPluginStorage(() => window.localStorage, repoSpec);
-      setActiveSandboxPlugins((prev) => {
-        const kept: ActiveSandboxPluginInstance[] = [];
-        for (const inst of prev) {
-          if (inst.plugin.repoSpec === repoSpec) {
-            sandboxParamOverridesRef.current.delete(inst.plugin.key);
-          } else {
-            kept.push(inst);
-          }
-        }
-        return kept;
-      });
-      if (pendingConsentPluginRef.current?.repoSpec === repoSpec) {
-        pendingConsentPluginRef.current = null;
-      }
-      setPendingConsentPlugin((prev) => (prev?.repoSpec === repoSpec ? null : prev));
-      setActiveStageTheme((prev) => (prev?.repoSpec === repoSpec ? null : prev));
-      if (activePluginMotionRef.current?.key.startsWith(`${repoSpec}:`)) {
-        activePluginMotionRef.current = null;
-        setActiveMotionKey(null);
-      }
-      setTargetCharacterId((prev) =>
-        isRemoteCharacterFromRepo(prev, repoSpec) ? DEFAULT_CHARACTER_ID : prev
-      );
-      unregisterRemoteCharacterPacks(repoSpec);
     },
-    [isObsMode, packageRepoLoadsRef]
+    [releasePackageRepo]
   );
-  handleUnloadPackageRepoRef.current = handleUnloadPackageRepo;
 
   // Auto-load GitHub packages from `?pkg=owner/repo` and legacy `?accessories=owner/repo` once on mount.
   // One-shot + localeRef ensures switching UI language never re-fetches repos, switches character, or resets accessories.
