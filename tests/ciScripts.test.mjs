@@ -67,8 +67,13 @@ test('validation and publication have separate triggers and bundled files can re
     const deploy = workflow('deploy');
     const branchMatches = (patterns, ref) => patterns.some(p => matchesGlob(ref, p));
     assert.ok(branchMatches(check.on.pull_request.branches, 'main'));
-    assert.ok(branchMatches(check.on.push.branches, 'ci/verify'));
-    assert.ok(!branchMatches(deploy.on.push.branches, 'ci/verify'));
+    const suite = check.on.workflow_dispatch.inputs.suite;
+    assert.ok(suite.options.includes(suite.default));
+    assert.notEqual(suite.default, 'all', 'a manual recheck should not repeat every job by default');
+    if (check.on.push) {
+      assert.ok(!branchMatches(check.on.push.branches ?? ['**'], 'fix/example'), 'a normal PR update should not launch two checks');
+    }
+    assert.ok(!branchMatches(deploy.on.push.branches, 'dev'));
     assert.ok(branchMatches(deploy.on.push.branches, 'main'));
     assert.equal(deploy.concurrency['cancel-in-progress'], false);
     assert.ok(deploy.on.release.types.includes('published'));

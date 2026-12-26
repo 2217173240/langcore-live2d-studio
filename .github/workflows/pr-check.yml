@@ -3,16 +3,21 @@ name: PR checks
 on:
   pull_request:
     branches: [main]
-  # An explicit verification ref runs the same gates without a PR or a deployment.
-  push:
-    branches: [ci/verify]
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Checks to run without publishing
+        type: choice
+        required: true
+        default: build
+        options: [build, unit, browser, all]
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.suite || 'pr' }}
   cancel-in-progress: true
 
 env:
@@ -40,7 +45,7 @@ jobs:
   packs:
     name: Character pack integrity
     needs: scope
-    if: needs.scope.outputs.docs_only != 'true'
+    if: needs.scope.outputs.docs_only != 'true' && (!inputs.suite || inputs.suite == 'all' || inputs.suite == 'build')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -65,7 +70,7 @@ jobs:
   tests:
     name: Unit tests
     needs: scope
-    if: needs.scope.outputs.docs_only != 'true'
+    if: needs.scope.outputs.docs_only != 'true' && (!inputs.suite || inputs.suite == 'all' || inputs.suite == 'unit')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -98,7 +103,7 @@ jobs:
   browser:
     name: Studio browser journeys
     needs: scope
-    if: needs.scope.outputs.docs_only != 'true'
+    if: needs.scope.outputs.docs_only != 'true' && (!inputs.suite || inputs.suite == 'all' || inputs.suite == 'browser')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:

@@ -61,7 +61,7 @@ For one local pass, use `pnpm run check`. It builds the app, checks the packs an
 
 Run just the browser journeys with `pnpm run test:browser`. They use local Chrome, isolated profiles and loopback servers. Set `CHROME_PATH` for another install or `REQUIRE_BROWSER_TESTS=1` to require the browser as CI does. For image processing tests, prepare the Python environment with `uv sync --frozen` and install WebP tools and FFmpeg. Use `pnpm run test:pet` for the focused Pet tests.
 
-The optional `ci/verify` branch runs the same checks on a push without publishing a build. Use it on your fork only when the commit has no PR checks. Pushing the same commit again does not create a new run.
+When a PR check is missing, use **Actions → PR checks → Run workflow** on the relevant branch. Choose `build`, `unit`, or `browser` to run just that group. The default is `build`; `all` is for a full verification. This workflow does not deploy.
 
 ### Large media and offline assets
 
