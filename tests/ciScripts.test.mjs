@@ -83,8 +83,9 @@ test('validation and publication have separate triggers and bundled files can re
 test('the PR build and tests can run independently, while deploy only builds validated sources', () => {
   const tasks = options => new Set(buildTasks(options).map(task => task.name));
   const gates = tasks({ buildAndGates: true });
-  assert.deepEqual(tasks({}), new Set([...gates, 'tests']));
+  assert.deepEqual(tasks({}), new Set([...gates, 'tests', 'browser']));
   assert.ok(!gates.has('tests'));
+  assert.ok(!gates.has('browser'));
   for (const name of ['check-physics', 'check-perf-budget', 'check:packs', 'tsc', 'vite-build']) {
     assert.ok(gates.has(name), name);
   }

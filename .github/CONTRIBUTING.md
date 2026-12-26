@@ -57,7 +57,9 @@ Keep a single checkout and build. These are responsibility boundaries within the
 
 For example, a head-direction button that sets existing X/Y parameters belongs in Studio. Send both values in one undo step. Change the engine in [`banana-live2d-player`](https://github.com/banana-live2d/banana-live2d-player) only when a parameter's meaning or deformation changes. Before submitting, run `pnpm run check:packs`, `pnpm test` and `pnpm run build` from the root.
 
-Run `pnpm run test:browser` for the interactive Studio journeys. It uses a local Chrome installation, an isolated profile and loopback test servers. Set `CHROME_PATH` for a custom browser location. Without Chrome installed these cases skip locally. CI requires Chrome and reports its results separately from `pnpm test`. Use `pnpm run test:pet` for the focused Pet tests.
+For one local pass, use `pnpm run check`. It builds the app, checks the packs and budgets, runs the Node suite, then exercises the interactive Studio journeys. A failure in one group still lets the others finish. A skipped suite is reported separately.
+
+Run just the browser journeys with `pnpm run test:browser`. They use local Chrome, isolated profiles and loopback servers. Set `CHROME_PATH` for another install or `REQUIRE_BROWSER_TESTS=1` to require the browser as CI does. For image processing tests, prepare the Python environment with `uv sync --frozen` and install WebP tools and FFmpeg. Use `pnpm run test:pet` for the focused Pet tests.
 
 The optional `ci/verify` branch runs the same checks on a push without publishing a build. Use it on your fork only when the commit has no PR checks. Pushing the same commit again does not create a new run.
 
@@ -83,6 +85,8 @@ Review binary sizes with `git diff --cached --stat` before committing. Explain a
 Filter issues by [`good first issue`](https://github.com/Misakago/langcore-live2d-studio/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [`help wanted`](https://github.com/Misakago/langcore-live2d-studio/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
 
 ## 中文
+
+在项目根目录运行 `pnpm run check` 即可依次检查构建、素材、单元测试和浏览器操作。缺少可选环境时会明确标出跳过项。只复查界面时用 `pnpm run test:browser`，只复查桌宠逻辑时用 `pnpm run test:pet`。
 
 中文速查：界面控件在 Studio 层处理，参数含义或变形逻辑变化才涉及引擎。离线拆件工具与网页运行时分开。新演示视频优先链接到发布附件或原帖，仓库保留小封面。角色运行素材、MediaPipe 模型与 WASM 保留在普通 Git 中。引擎实现（[`banana-live2d-player`](https://github.com/banana-live2d/banana-live2d-player)）保持角色无关，角色行为写入 `rig.json` 与标准部位角色；新增角色包请对照 [新角色兼容适配清单](../docs/CHARACTER_COMPATIBILITY_CHECKLIST.md)。
 
@@ -124,6 +128,8 @@ pnpm run dev
 pnpm run check:packs
 ```
 
+전체 로컬 검사는 `pnpm run check`로 실행합니다. Chrome에서 사용자 흐름만 확인하려면 `pnpm run test:browser`를 실행하세요.
+
 웹캠으로 찍은 다른 사람의 영상은 커밋하지 마세요. 기본 제공 캐릭터의 출처와 라이선스를 명시하고 [독립 팩과 캡슐의 이용 조건](../docs/ASSETS_LICENSE.md#original-characters)을 확인하세요.
 
 ## 日本語
@@ -162,6 +168,8 @@ pnpm install
 pnpm run dev
 pnpm run check:packs
 ```
+
+ローカルでまとめて確認するには `pnpm run check` を実行します。Chrome で操作のみを確認する場合は `pnpm run test:browser` を使います。
 
 ## 行为守则 / Code of conduct
 

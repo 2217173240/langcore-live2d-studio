@@ -9,6 +9,7 @@
     "dev": "vite --config config/vite.config.ts",
     "build": "tsc --noEmit && vite build --config config/vite.config.ts",
     "build:card": "node scripts/build-holo-card.mjs",
+    "check": "node scripts/ci-run-checks.mjs",
     "check:packs": "node scripts/check-character-decoupling.mjs",
     "preview": "vite preview --config config/vite.config.ts",
     "deploy": "wrangler deploy --config config/wrangler.jsonc",

@@ -4,12 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-function listTestFiles(testsDir = 'tests') {
-  return fs
+function testTask(name, testsDir, ...options) {
+  const files = fs
     .readdirSync(testsDir)
     .filter((name) => name.endsWith('.test.mjs'))
     .sort()
     .map((name) => path.join(testsDir, name));
+  if (!files.length) throw new Error(`No test files in ${testsDir}`);
+  return { name, suite: true, args: ['--test', '--test-reporter=tap', ...options, ...files] };
 }
 
 export function buildTasks({ deploy = false, buildAndGates = false, testsDir = 'tests' } = {}) {
@@ -28,10 +30,10 @@ export function buildTasks({ deploy = false, buildAndGates = false, testsDir = '
     { name: 'check-physics', args: ['scripts/qa/check-physics.mjs'] },
   ];
   if (buildAndGates) return gates;
-  const testFiles = listTestFiles(testsDir);
   return [
     ...gates,
-    { name: 'tests', args: ['--test', ...testFiles] },
+    testTask('tests', testsDir),
+    testTask('browser', path.join(testsDir, 'browser'), '--test-concurrency=1'),
   ];
 }
 
@@ -75,21 +77,41 @@ async function main() {
 
   const tasks = buildTasks({ deploy, buildAndGates });
   const totalStart = performance.now();
-  const results = await Promise.all(
-    tasks.map(async (task) => {
-      const res = await runTask(task);
-      const status = res.code === 0 ? 'PASS' : `FAIL (exit ${res.code})`;
-      console.log(`[ci-run] ${res.name}: ${status} (${res.elapsedSec.toFixed(2)}s)`);
-      if (res.code !== 0 && res.output.trim()) {
-        process.stderr.write(`\n--- ${res.name} output ---\n${res.output.trimEnd()}\n--- end ${res.name} ---\n\n`);
+  const run = async task => {
+    const res = await runTask(task);
+    if (task.suite && res.code === 0) {
+      const total = Number(res.output.match(/^# tests (\d+)$/m)?.[1]);
+      const skipped = Number(res.output.match(/^# skipped (\d+)$/m)?.[1]);
+      if (!(total > 0)) {
+        res.code = 1;
+        res.output = 'No test results were reported.\n' + res.output;
+      } else if (skipped === total) {
+        res.skipped = true;
       }
-      return res;
-    }),
-  );
+    }
+    const status = res.code !== 0 ? `FAIL (exit ${res.code})` : res.skipped ? 'SKIP' : 'PASS';
+    console.log(`[ci-run] ${res.name}: ${status} (${res.elapsedSec.toFixed(2)}s)`);
+    if (res.code !== 0 && res.output.trim()) {
+      process.stderr.write(`\n--- ${res.name} output ---\n${res.output.trimEnd()}\n--- end ${res.name} ---\n\n`);
+    } else if (task.suite) {
+      const reasons = new Set();
+      for (const line of res.output.split('\n')) {
+        if (/^# (?:tests |pass |fail |skipped |Extracted ZIP:|\d+\/\d+ Python tests)/.test(line)) console.log(line);
+        const reason = line.match(/ # SKIP (.+)$/)?.[1];
+        if (reason) reasons.add(reason);
+      }
+      for (const reason of reasons) console.log(`[ci-run] skipped: ${reason}`);
+    }
+    return res;
+  };
+  // Keep type checks and builds parallel. Never compete with a full Node suite for browser time.
+  const results = await Promise.all(tasks.filter(task => !task.suite).map(run));
+  for (const task of tasks.filter(task => task.suite)) results.push(await run(task));
 
   const failed = results.filter((r) => r.code !== 0);
   const totalSec = (performance.now() - totalStart) / 1000;
-  console.log(`[ci-run] total=${totalSec.toFixed(2)}s passed=${results.length - failed.length}/${results.length}`);
+  const skipped = results.filter(r => r.skipped).length;
+  console.log(`[ci-run] total=${totalSec.toFixed(2)}s passed=${results.length - failed.length - skipped}/${results.length} skipped=${skipped}`);
   if (failed.length > 0) {
     process.exit(1);
   }
