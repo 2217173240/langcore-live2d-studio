@@ -110,8 +110,17 @@ export function checkAspectAndScale(imgWidth, imgHeight, bounds) {
   };
 }
 
-async function readDiskImage(loadImage, rel, cacheBust, savedImage, shouldRetry) {
-  const url = `/assets/${encodeURI(rel)}?t=${cacheBust}`;
+export function texturePath(src) {
+  return String(src || '').replace(/^\.\//, '');
+}
+
+export function textureUrl(src, cacheBust) {
+  const encoded = texturePath(src).split('/').map(encodeURIComponent).join('/');
+  return `/assets/${encoded}?t=${cacheBust}`;
+}
+
+async function readDiskImage(loadImage, src, cacheBust, savedImage, shouldRetry) {
+  const url = textureUrl(src, cacheBust);
   try {
     return await loadImage(url);
   } catch (err) {
@@ -166,12 +175,11 @@ export function createCharacterLoader(loadParts, loadImage, writes = new Map()) 
       if (request !== generation) return null;
       const diskImages = new Map();
       await Promise.all(data.parts.map(async (part) => {
-        const rel = String(part.src || '').replace(/^\.\//, '');
         const write = writes.get(part.id);
         const fallback = write && write.part.src === part.src ? write.img : undefined;
         const changed = fallback && (!write.sha256 || write.sha256 !== part.stats?.sha256);
         const shouldRetry = () => changed && request === generation && writes.get(part.id) === write;
-        diskImages.set(part.id, await readDiskImage(loadImage, rel, cacheBust, fallback, shouldRetry));
+        diskImages.set(part.id, await readDiskImage(loadImage, part.src, cacheBust, fallback, shouldRetry));
       }));
       return request === generation ? { ...data, diskImages } : null;
     } catch (err) {
@@ -216,7 +224,7 @@ export async function refreshSavedPart(state, staging, charId, original, saved, 
   if (reloaded && part.stats?.readOrder > stats.readOrder) {
     return part.stats.sha256 === stats.sha256 ? { alreadyLoaded: true } : null;
   }
-  const rel = String(part.src || '').replace(/^\.\//, '');
+  const rel = stats.relPath ?? texturePath(part.src);
   state.cacheBust = Date.now();
   const cancelled = new Promise((resolve) => {
     staging.readbacks.set(part.id, { part, img: saved.img, sha256: stats.sha256, cancel: () => resolve(null) });

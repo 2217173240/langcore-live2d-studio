@@ -315,6 +315,7 @@
     }
     .meta-kv { display: flex; justify-content: space-between; gap: 8px; font-family: ui-monospace, monospace; }
     .meta-kv span:first-child { color: var(--muted); }
+    #mPath { overflow-wrap: anywhere; text-align: right; }
     .action-stack { display: flex; flex-direction: column; gap: 8px; }
 
     .toast {
@@ -440,6 +441,7 @@
         <div class="meta-card" id="partMetaCard">
           <h4>Selected Layer Contract (Read-Only)</h4>
           <div class="meta-kv"><span>ID</span><span id="mId">-</span></div>
+          <div class="meta-kv"><span>File</span><span id="mPath"></span></div>
           <div class="meta-kv"><span>Draw Order</span><span id="mZ">-</span></div>
           <div class="meta-kv"><span>Clip Mask</span><span id="mClip">none</span></div>
           <div class="meta-kv"><span>Logical Bounds</span><span id="mBounds">-</span></div>
@@ -478,6 +480,8 @@ import {
   refreshSavedPart,
   restoreCharacter,
   takeSaveNotice,
+  texturePath,
+  textureUrl,
 } from '/model.mjs';
 
 const staging = createStagingStore({
@@ -699,6 +703,7 @@ function renderMetaAndControls() {
   }
 
   document.getElementById('mId').textContent = p.id;
+  document.getElementById('mPath').textContent = texturePath(p.src);
   document.getElementById('mZ').textContent = `zIndex ${p.zIndex}`;
   document.getElementById('mClip').textContent = p.clipBy || 'none';
   document.getElementById('mBounds').textContent = p.bounds
@@ -994,7 +999,7 @@ async function saveSelectedPart() {
   try {
     renderMetaAndControls();
     const res = await fetch(
-      `/api/save-part?char=${encodeURIComponent(charId)}&part=${encodeURIComponent(p.id)}`,
+      '/api/save-part?' + new URLSearchParams({ char: charId, part: p.id, src: p.src }),
       {
         method: 'POST',
         headers: { 'Content-Type': 'image/png' },
@@ -1003,6 +1008,9 @@ async function saveSelectedPart() {
     );
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Save rejected by server. Original left intact.');
+    if (data.src !== p.src || data.stats.relPath !== texturePath(p.src)) {
+      throw new Error('Could not verify the saved path. Check the file before trying again.');
+    }
     // A reload that started before this write can still publish pre-save images and stats.
     if (state.charId === charId && !state.pack) {
       // The POST is done. A later Reload Disk can replace this load before its images arrive.
@@ -1025,7 +1033,7 @@ async function saveSelectedPart() {
     const size = refreshed.alreadyLoaded ? '' : ` (${data.stats.width}×${data.stats.height})`;
     showSaveNotice({
       charId, part: p,
-      message: `Saved ${p.id}.png${size} — backup created, rig.json unchanged.`,
+      message: `Saved ${data.stats.relPath.split('/').at(-1)}${size} — backup created, rig.json unchanged.`,
     });
   } catch (err) {
     if (state.charId !== charId) return;
@@ -1046,8 +1054,7 @@ function downloadSelectedPng() {
   if (staged) {
     a.href = staged.url;
   } else {
-    const rel = String(p.src || '').replace(/^\.\//, '');
-    a.href = `/assets/${encodeURI(rel)}?t=${state.cacheBust}`;
+    a.href = textureUrl(p.src, state.cacheBust);
   }
   a.download = `${p.id}.png`;
   document.body.appendChild(a);

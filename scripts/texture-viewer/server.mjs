@@ -12,6 +12,7 @@ import {
   hasPngSignature,
   planMouthDraw,
   planPartsDraw,
+  texturePath,
 } from './model.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -303,7 +304,7 @@ export function createTextureViewerServer({
         order: raw.order ?? 99,
         name: raw.i18n?.en?.name || raw.i18n?.['zh-CN']?.name || String(raw.id),
         assetBaseRel,
-        rigPath,
+        rig,
         partCount: allParts.length,
         mouthCount: filterPartsByScope(rig, 'mouth').length,
         eyeCount: filterPartsByScope(rig, 'eyes').length,
@@ -337,7 +338,7 @@ export function createTextureViewerServer({
       err.statusCode = 404;
       throw err;
     }
-    const rel = String(part.src || '').replace(/^\.\//, '');
+    const rel = texturePath(part.src);
     const full = path.resolve(publicDir, rel);
     if (!isInsideDir(publicDir, full) || !fs.existsSync(full)) {
       const err = new Error(`Invalid part path: ${rel}`);
@@ -349,7 +350,7 @@ export function createTextureViewerServer({
 
   function enrichDrawPlan(drawPlan) {
     return drawPlan.map((entry) => {
-      const rel = String(entry.src || '').replace(/^\.\//, '');
+      const rel = texturePath(entry.src);
       const full = path.resolve(publicDir, rel);
       const canSavePng = path.extname(full).toLowerCase() === '.png';
       const stats = canSavePng && isInsideDir(publicDir, full) && fs.existsSync(full)
@@ -403,7 +404,7 @@ export function createTextureViewerServer({
         const pack = resolvePack(url.searchParams.get('char'));
         const reqScope = pathname === '/api/mouth' ? 'mouth' : (url.searchParams.get('scope') || 'all');
         const scope = VIEWER_SCOPES.includes(reqScope) ? reqScope : 'all';
-        const rig = JSON.parse(fs.readFileSync(pack.rigPath, 'utf-8'));
+        const { rig } = pack;
         const drawPlan = scope === 'mouth' ? planMouthDraw(rig) : planPartsDraw(rig, scope);
         const parts = enrichDrawPlan(drawPlan);
         sendJson(res, 200, {
@@ -420,15 +421,16 @@ export function createTextureViewerServer({
       }
 
       if (req.method === 'POST' && pathname === '/api/save-part') {
-        const pack = resolvePack(url.searchParams.get('char'));
         const partId = url.searchParams.get('part');
-        const rig = JSON.parse(fs.readFileSync(pack.rigPath, 'utf-8'));
-        const { full } = resolvePartFile(rig, partId);
-
-        if (path.extname(full).toLowerCase() !== '.png') {
-          sendJson(res, 415, { error: 'Preview only. Saving a PNG would change the texture format.' });
-          return;
+        let charId = url.searchParams.get('char');
+        let selectedSrc = url.searchParams.get('src');
+        // Older clients send only IDs. Bind their selection before the first upload chunk.
+        if (selectedSrc === null) {
+          const initial = resolvePack(charId);
+          charId = initial.id;
+          selectedSrc = resolvePartFile(initial.rig, partId).part.src;
         }
+
         const pngBuf = await readBody(req, maxPngBytes);
         const validation = validatePngBuffer(pngBuf);
         if (!validation.ok) {
@@ -436,6 +438,17 @@ export function createTextureViewerServer({
           return;
         }
 
+        // Resolve the current manifest after the upload. The client path is only a precondition.
+        const pack = resolvePack(charId);
+        const { full, rel, part } = resolvePartFile(pack.rig, partId);
+        if (part.src !== selectedSrc) {
+          sendJson(res, 409, { error: 'Layer path changed. Download your staged PNG, then reload and reselect the layer.' });
+          return;
+        }
+        if (path.extname(full).toLowerCase() !== '.png') {
+          sendJson(res, 415, { error: 'Preview only. Saving a PNG would change the texture format.' });
+          return;
+        }
         const backupRoot = path.resolve(repoRoot, 'assets-src');
         const backupDir = path.resolve(backupRoot, pack.id, '.part-backups');
         if (
@@ -451,8 +464,8 @@ export function createTextureViewerServer({
         }
         atomicWriteWithBackup(full, backupDir, partId, pngBuf);
 
-        const stats = readPngStats(full);
-        sendJson(res, 200, { ok: true, partId, stats });
+        const stats = { ...readPngStats(full), relPath: rel };
+        sendJson(res, 200, { ok: true, partId, src: part.src, stats });
         return;
       }
 
