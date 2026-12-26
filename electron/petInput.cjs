@@ -13,10 +13,8 @@ const CG_MOUSE_BUTTON_LEFT = 0; // kCGMouseButtonLeft
 const X11_CONTROL_MASK = 1 << 2; // ControlMask (0x0004)
 const X11_BUTTON1_MASK = 1 << 8; // Button1Mask (0x0100)
 
-function createNoopPlatformInput(platform) {
+function createNoopPlatformInput() {
   return {
-    platform,
-    backend: 'none',
     hasControlPolling: false,
     hasLeftMousePolling: false,
     win32Api: null,
@@ -35,6 +33,7 @@ function createWin32Input(koffi) {
   const dwmapi = koffi.load('dwmapi.dll');
   const ptOut = [0, 0];
   const rcOut = [0, 0, 0, 0];
+  const getAsyncKeyState = user32.func('short __stdcall GetAsyncKeyState(int vKey)');
   const rawGetCursorPos = user32.func('int __stdcall GetCursorPos(_Out_ int32* lpPoint)');
   const rawGetWindowRect = user32.func('int __stdcall GetWindowRect(void* hWnd, _Out_ int32* lpRect)');
   const rawSetWindowPos = user32.func(
@@ -43,14 +42,11 @@ function createWin32Input(koffi) {
   const SWP_PURE_MOVE_FLAGS = 0x0001 | 0x0004 | 0x0010; // SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
 
   const win32Api = {
-    GetAsyncKeyState: user32.func('short __stdcall GetAsyncKeyState(int vKey)'),
     GetWindowLongW: user32.func('int __stdcall GetWindowLongW(void* hWnd, int nIndex)'),
     SetWindowLongW: user32.func(
       'int __stdcall SetWindowLongW(void* hWnd, int nIndex, int dwNewLong)'
     ),
     SetWindowPos: rawSetWindowPos,
-    GetCursorPos: rawGetCursorPos,
-    GetWindowRect: rawGetWindowRect,
     DwmSetWindowAttribute: dwmapi.func(
       'long __stdcall DwmSetWindowAttribute(void* hWnd, uint32 dwAttribute, const uint32* pvAttribute, uint32 cbAttribute)'
     ),
@@ -83,15 +79,13 @@ function createWin32Input(koffi) {
 
   function isKeyDown(vk) {
     try {
-      return (win32Api.GetAsyncKeyState(vk) & 0x8000) !== 0;
+      return (getAsyncKeyState(vk) & 0x8000) !== 0;
     } catch {
       return false;
     }
   }
 
   return {
-    platform: 'win32',
-    backend: 'win32',
     hasControlPolling: true,
     hasLeftMousePolling: true,
     win32Api,
@@ -113,8 +107,6 @@ function createDarwinInput(koffi) {
   );
 
   return {
-    platform: 'darwin',
-    backend: 'darwin-coregraphics',
     hasControlPolling: true,
     hasLeftMousePolling: true,
     win32Api: null,
@@ -203,8 +195,6 @@ function createLinuxX11Input(koffi, env) {
   }
 
   return {
-    platform: 'linux',
-    backend: 'linux-x11',
     hasControlPolling: true,
     hasLeftMousePolling: true,
     win32Api: null,
@@ -243,10 +233,10 @@ function createPlatformInput(options = {}) {
   try {
     koffi = loadKoffi();
   } catch {
-    return createNoopPlatformInput(platform);
+    return createNoopPlatformInput();
   }
   if (!koffi || typeof koffi.load !== 'function') {
-    return createNoopPlatformInput(platform);
+    return createNoopPlatformInput();
   }
 
   try {
@@ -257,12 +247,12 @@ function createPlatformInput(options = {}) {
       return createDarwinInput(koffi);
     }
     if (platform === 'linux') {
-      return createLinuxX11Input(koffi, env) || createNoopPlatformInput(platform);
+      return createLinuxX11Input(koffi, env) || createNoopPlatformInput();
     }
   } catch {
     // Fall back gracefully when native library lookup fails
   }
-  return createNoopPlatformInput(platform);
+  return createNoopPlatformInput();
 }
 
 /**
@@ -298,13 +288,6 @@ function resolveLockedPassthroughState(input) {
 }
 
 module.exports = {
-  VK_LBUTTON,
-  VK_CONTROL,
-  CG_EVENT_SOURCE_COMBINED_SESSION,
-  CG_EVENT_FLAG_MASK_CONTROL,
-  CG_MOUSE_BUTTON_LEFT,
-  X11_CONTROL_MASK,
-  X11_BUTTON1_MASK,
   createPlatformInput,
   shouldForwardLockedMouseEvents,
   resolveLockedPassthroughState,
