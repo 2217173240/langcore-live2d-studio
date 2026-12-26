@@ -7,13 +7,11 @@ import { createDefaultPhysicsConfig } from 'banana-live2d-player';
 import { createDefaultTrackingConfig } from 'banana-live2d-player/tracking';
 import {
   BRIDGE_SYNC_THROTTLE_MS,
-  classifyBridgeSyncChange,
   createBridgeSyncThrottle,
   createPetStateSync,
   dispatchBridgeSync,
   petSyncSnapshot,
 } from '../src/bridge/bridgeSyncThrottle.ts';
-import { createPetBridgeCore } from '../server/petBridgeCore.ts';
 
 class MockWs extends EventEmitter {
   constructor() {
@@ -35,18 +33,8 @@ function createManualTimerHarness() {
   let nowMs = 0;
   let nextId = 1;
   const timers = new Map();
-  let canceled = 0;
 
   return {
-    get nowMs() {
-      return nowMs;
-    },
-    get activeCount() {
-      return timers.size;
-    },
-    get canceledCount() {
-      return canceled;
-    },
     now: () => nowMs,
     schedule(cb, delayMs) {
       const id = nextId++;
@@ -54,7 +42,7 @@ function createManualTimerHarness() {
       return id;
     },
     cancel(id) {
-      if (timers.delete(id)) canceled++;
+      timers.delete(id);
     },
     advance(ms) {
       nowMs += ms;
@@ -74,163 +62,74 @@ function createManualTimerHarness() {
   };
 }
 
-const EMPTY_OVERRIDES = {};
-
-function makeSnapshot(overrides = {}) {
-  return {
-    discreteTokens: overrides.discreteTokens ?? ['default', false, EMPTY_OVERRIDES, true, 'cursor'],
-    partStates: overrides.partStates ?? {
-      hair_bangs: { visible: true, opacity: 1 },
-      glasses: { visible: true, opacity: 1 },
-    },
-    physicsConfig: overrides.physicsConfig ?? {
-      enabled: true,
-      autoBreath: true,
-      hairStiffness: 1.0,
-      eyeJellyIntensity: 1.15,
-    },
-    trackingConfig: overrides.trackingConfig ?? {
-      mirror: true,
-      privacyMode: true,
-      headSensitivity: 1.15,
-      smoothing: 0.35,
-    },
-  };
-}
-
-test('discrete toggle 5ms after a slider send delivers immediately at 0ms and toggle-back delivers both transitions without coalescing', () => {
-  const harness = createManualTimerHarness();
+test('a quick expression toggle sends both transitions and supersedes a pending slider update', () => {
+  const timer = createManualTimerHarness();
   const sent = [];
-  let current = makeSnapshot();
+  let state = initialPetState();
+  const throttle = createBridgeSyncThrottle(() => {
+    sent.push([state.activeExpressionId, state.partStates.hair_bangs.opacity]);
+  }, undefined, timer.schedule, timer.cancel, timer.now);
+  let previous = null;
+  const edit = (opacity, activeExpressionId) => {
+    state = { ...state, activeExpressionId, partStates: { hair_bangs: { visible: true, opacity } } };
+    const next = petSyncSnapshot(state);
+    dispatchBridgeSync(throttle, previous, next);
+    previous = next;
+  };
 
-  const throttle = createBridgeSyncThrottle(
-    () => sent.push({ at: harness.nowMs, snapshot: current }),
-    BRIDGE_SYNC_THROTTLE_MS,
-    harness.schedule,
-    harness.cancel,
-    harness.now
-  );
-
-  // Initial state -> discrete immediate send at t=0
-  let prev = null;
-  assert.equal(dispatchBridgeSync(throttle, prev, current), 'discrete');
-  prev = current;
-  assert.equal(sent.length, 1);
-
-  // Slider move at t=40ms -> leading continuous send
-  harness.advance(40);
-  current = makeSnapshot({
-    partStates: {
-      hair_bangs: { visible: true, opacity: 0.6 },
-      glasses: { visible: true, opacity: 1 },
-    },
-  });
-  assert.equal(dispatchBridgeSync(throttle, prev, current), 'continuous');
-  prev = current;
-  assert.equal(sent.length, 2);
-
-  // Second slider move at t=43ms -> queued (within 33ms window)
-  harness.advance(3);
-  current = makeSnapshot({
-    partStates: {
-      hair_bangs: { visible: true, opacity: 0.45 },
-      glasses: { visible: true, opacity: 1 },
-    },
-  });
-  assert.equal(dispatchBridgeSync(throttle, prev, current), 'continuous');
-  prev = current;
-  assert.equal(sent.length, 2);
-  assert.equal(harness.activeCount, 1);
-
-  // Discrete expression toggle only 2ms later (5ms after leading slider send) -> MUST deliver immediately at 0ms!
-  harness.advance(2);
-  current = makeSnapshot({
-    discreteTokens: ['happy', false, EMPTY_OVERRIDES, true, 'cursor'],
-    partStates: {
-      hair_bangs: { visible: true, opacity: 0.45 },
-      glasses: { visible: true, opacity: 1 },
-    },
-  });
-  assert.equal(dispatchBridgeSync(throttle, prev, current), 'discrete');
-  prev = current;
-  assert.equal(sent.length, 3);
-  assert.equal(sent[2].at, 45);
-  assert.equal(sent[2].snapshot.discreteTokens[0], 'happy');
-  assert.equal(harness.activeCount, 0, 'pending continuous timer cleared by immediate discrete sync');
-
-  // Quick toggle back within 10ms -> MUST also deliver immediately without coalescing away 'happy'!
-  harness.advance(10);
-  current = makeSnapshot({
-    discreteTokens: ['default', false, EMPTY_OVERRIDES, true, 'cursor'],
-    partStates: {
-      hair_bangs: { visible: true, opacity: 0.45 },
-      glasses: { visible: true, opacity: 1 },
-    },
-  });
-  assert.equal(dispatchBridgeSync(throttle, prev, current), 'discrete');
-  prev = current;
-  assert.equal(sent.length, 4);
-  assert.equal(sent[3].at, 55);
-  assert.deepEqual(
-    sent.map((e) => e.snapshot.discreteTokens[0]),
-    ['default', 'default', 'happy', 'default']
-  );
-
-  // Visibility toggle and boolean physics/tracking toggles also classify as discrete
-  const visToggle = makeSnapshot({
-    partStates: {
-      hair_bangs: { visible: false, opacity: 0.45 },
-      glasses: { visible: true, opacity: 1 },
-    },
-  });
-  assert.equal(classifyBridgeSyncChange(prev, visToggle), 'discrete');
-
-  const physBool = makeSnapshot({
-    physicsConfig: { enabled: false, autoBreath: true, hairStiffness: 1.0, eyeJellyIntensity: 1.15 },
-  });
-  assert.equal(classifyBridgeSyncChange(prev, physBool), 'discrete');
-
-  const trackBool = makeSnapshot({
-    trackingConfig: { mirror: false, privacyMode: true, headSensitivity: 1.15, smoothing: 0.35 },
-  });
-  assert.equal(classifyBridgeSyncChange(prev, trackBool), 'discrete');
-
-  // Numeric-only physics/tracking changes classify as continuous
-  const physSlider = makeSnapshot({
-    partStates: prev.partStates,
-    physicsConfig: { enabled: true, autoBreath: true, hairStiffness: 1.4, eyeJellyIntensity: 1.15 },
-  });
-  assert.equal(classifyBridgeSyncChange(prev, physSlider), 'continuous');
-
-  const trackSlider = makeSnapshot({
-    partStates: prev.partStates,
-    trackingConfig: { mirror: true, privacyMode: true, headSensitivity: 1.6, smoothing: 0.35 },
-  });
-  assert.equal(classifyBridgeSyncChange(prev, trackSlider), 'continuous');
+  edit(1, 'default');
+  timer.advance(40);
+  edit(0.6, 'default');
+  timer.advance(3);
+  edit(0.45, 'default');
+  assert.deepEqual(sent, [['default', 1], ['default', 0.6]]);
+  timer.advance(2);
+  edit(0.45, 'happy');
+  assert.deepEqual(sent.at(-1), ['happy', 0.45]);
+  timer.advance(10);
+  edit(0.45, 'default');
+  assert.deepEqual(sent.at(-1), ['default', 0.45]);
+  timer.advance(100);
+  assert.equal(sent.length, 4, 'the slider must not repeat after a discrete send');
 });
 
-test('continuous 125Hz slider stream caps at ~30Hz while guaranteeing final resting value', () => {
-  const harness = createManualTimerHarness();
-  let latestValue = 0;
-  const sent = [];
-  const throttle = createBridgeSyncThrottle(
-    () => sent.push(latestValue),
-    BRIDGE_SYNC_THROTTLE_MS,
-    harness.schedule,
-    harness.cancel,
-    harness.now
-  );
+test('numeric slider edits coalesce while visibility and switch changes take effect immediately', () => {
+  const state = { ...initialPetState(), partStates: { hat: { visible: true, opacity: 1 } } };
+  const before = petSyncSnapshot(state);
+  for (const [key, patch, immediate] of [
+    ['partStates', { hat: { visible: false, opacity: 1 } }, true],
+    ['physicsConfig', { enabled: !state.physicsConfig.enabled }, true],
+    ['trackingConfig', { mirror: !state.trackingConfig.mirror }, true],
+    ['physicsConfig', { hairStiffness: state.physicsConfig.hairStiffness + 0.1 }, false],
+    ['trackingConfig', { headSensitivity: state.trackingConfig.headSensitivity + 0.1 }, false],
+  ]) {
+    const timer = createManualTimerHarness();
+    let sends = 0;
+    const throttle = createBridgeSyncThrottle(() => sends++, undefined, timer.schedule, timer.cancel, timer.now);
+    dispatchBridgeSync(throttle, null, before);
+    const after = petSyncSnapshot({ ...state, [key]: { ...state[key], ...patch } });
+    dispatchBridgeSync(throttle, before, after);
+    assert.equal(sends, immediate ? 2 : 1, key);
+    timer.advance(40);
+    assert.equal(sends, 2, key);
+  }
+});
 
-  for (let i = 1; i <= 12; i++) {
-    if (i > 1) harness.advance(8);
-    latestValue = i;
+test('a 125 Hz drag delivers updates near 30 Hz, including the final resting value', () => {
+  const timer = createManualTimerHarness();
+  const sent = [];
+  let latest = 0;
+  const throttle = createBridgeSyncThrottle(() => sent.push(latest), undefined, timer.schedule, timer.cancel, timer.now);
+  for (let i = 1; i <= 125; i++) {
+    if (i > 1) timer.advance(8);
+    latest = i;
     throttle.trigger();
   }
-  harness.advance(BRIDGE_SYNC_THROTTLE_MS);
-
+  // The controller should keep sending intermediate samples throughout the drag.
+  assert.ok(sent.length >= 25 && sent.length <= 31, `received ${sent.length} updates in one second`);
+  timer.advance(40);
   assert.equal(sent[0], 1);
-  assert.equal(sent[sent.length - 1], 12);
-  assert.ok(sent.length <= 4, `expected <= 4 throttled emissions across 88ms, got ${sent.length}`);
+  assert.equal(sent.at(-1), 125);
 });
 
 function initialPetState() {
@@ -307,112 +206,29 @@ test('reconnect while loading refreshes only the final rig, including a cancelle
   sync.close();
 });
 
-test('Pet bridge core integration: locale-only and character-only changes deliver immediately over WebSocket while opacity drags coalesce at 30Hz', () => {
-  const harness = createManualTimerHarness();
-  const launcher = {
-    isElectronAvailable: () => true,
-    isRunning: () => true,
-    open: async () => {},
-    close: async () => {},
-    sendCommand: () => {},
-  };
-  const bridge = createPetBridgeCore(launcher);
-  const studioWs = new MockWs();
-  const petWs = new MockWs();
-  bridge.handleWsConnection(studioWs, 'studio');
-  bridge.handleWsConnection(petWs, 'pet');
-
-  let state = {
-    characterId: 'langcore',
-    locale: 'zh-CN',
-    activeExpressionId: 'default',
-    holdLastPose: false,
-    cursorEyesOnly: false,
-    exprPartOverrides: EMPTY_OVERRIDES,
-    head9AxisEnabled: true,
-    trackingMode: 'cursor',
-    partStates: { hair_bangs: { visible: true, opacity: 1 } },
-    physicsConfig: { enabled: true, hairStiffness: 1.0 },
-    trackingConfig: { mirror: true, headSensitivity: 1.15 },
-  };
-
-  const sendPetState = () => {
-    studioWs.emit(
-      'message',
-      JSON.stringify({
-        type: 'state:sync',
-        state: {
-          ...state,
-          characters: [
-            {
-              id: 'langcore',
-              name: state.locale === 'en' ? 'LangCore' : '语核酱',
-              rigUrl: './model/rig.json',
-            },
-          ],
-        },
-      })
-    );
-  };
-
-  const throttle = createBridgeSyncThrottle(
-    sendPetState,
-    BRIDGE_SYNC_THROTTLE_MS,
-    harness.schedule,
-    harness.cancel,
-    harness.now
-  );
-
-  let prev = null;
-  const sync = () => {
-    const next = petSyncSnapshot(state);
-    const kind = dispatchBridgeSync(throttle, prev, next);
-    prev = next;
-    return kind;
-  };
-
-  // Initial sync
-  assert.equal(sync(), 'discrete');
-  const petSyncMessages = () => petWs.sent.filter((m) => m.type === 'state:sync');
-  assert.equal(petSyncMessages().length, 1);
-
-  // Continuous opacity drag burst: leading send + queued trailing send
-  harness.advance(40);
-  state = { ...state, partStates: { hair_bangs: { visible: true, opacity: 0.7 } } };
-  assert.equal(sync(), 'continuous');
-  assert.equal(petSyncMessages().length, 2);
-
-  harness.advance(5);
-  state = { ...state, partStates: { hair_bangs: { visible: true, opacity: 0.4 } } };
-  assert.equal(sync(), 'continuous');
-  assert.equal(petSyncMessages().length, 2, 'second intra-window opacity edit is queued');
-
-  // Locale-only change 5ms later -> MUST dispatch immediately with localized English character name!
-  harness.advance(5);
-  state = { ...state, locale: 'en' };
-  assert.equal(sync(), 'discrete');
-  assert.equal(petSyncMessages().length, 3);
-  assert.equal(petSyncMessages().at(-1).state.characters[0].name, 'LangCore');
-  assert.equal(petSyncMessages().at(-1).state.partStates.hair_bangs.opacity, 0.4);
-
-  // Character-only change 5ms later -> MUST dispatch immediately with updated characterId!
-  harness.advance(5);
-  state = { ...state, characterId: 'idunn' };
-  assert.equal(sync(), 'discrete');
-  assert.equal(petSyncMessages().length, 4);
-  assert.equal(petSyncMessages().at(-1).state.characterId, 'idunn');
-
-  for (const holdLastPose of [true, false]) {
-    state = { ...state, holdLastPose };
-    assert.equal(sync(), 'discrete');
-    assert.equal(petSyncMessages().at(-1).state.holdLastPose, holdLastPose);
-    assert.equal(sync(), 'none');
+test('each Pet preference change sends immediately and repeating the state sends nothing', () => {
+  let state = initialPetState();
+  let sends = 0;
+  const sync = createPetStateSync(() => sends++);
+  const update = () => sync.update(state.characterId, state.characterId, petSyncSnapshot(state));
+  update();
+  for (const patch of [
+    { locale: 'ja' },
+    { holdLastPose: true },
+    { holdLastPose: false },
+    { cursorEyesOnly: true },
+    { head9AxisEnabled: false },
+    { trackingMode: 'manual' },
+    { characterId: 'idunn' },
+  ]) {
+    const before = sends;
+    state = { ...state, ...patch };
+    update();
+    assert.equal(sends, before + 1, JSON.stringify(patch));
+    update();
+    assert.equal(sends, before + 1, 'unchanged preferences should not send a duplicate');
   }
-  assert.equal(petSyncMessages().length, 6);
-
-  throttle.cancel();
-  studioWs.close();
-  petWs.close();
+  sync.close();
 });
 
 /** Loads the real PetBridgeSocket on a mock transport; `sockets` collects every connection. */

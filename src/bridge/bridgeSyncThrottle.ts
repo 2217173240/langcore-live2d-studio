@@ -2,13 +2,13 @@ import type { PetSyncState } from '../types/petBridge.ts';
 
 export const BRIDGE_SYNC_THROTTLE_MS = 33;
 
-export type BridgeTimerSchedule = (cb: () => void, delayMs: number) => number;
-export type BridgeTimerCancel = (id: number) => void;
-export type BridgeClock = () => number;
+type BridgeTimerSchedule = (cb: () => void, delayMs: number) => number;
+type BridgeTimerCancel = (id: number) => void;
+type BridgeClock = () => number;
 
-export type BridgeSyncKind = 'none' | 'continuous' | 'discrete';
+type BridgeSyncKind = 'none' | 'continuous' | 'discrete';
 
-export interface BridgeSyncPartState {
+interface BridgeSyncPartState {
   visible: boolean;
   opacity: number;
 }
@@ -42,13 +42,11 @@ export function petSyncSnapshot(state: PetChanges): PetSyncSnapshot {
   };
 }
 
-export interface BridgeSyncThrottle {
+interface BridgeSyncThrottle {
   /** Coalesced continuous delivery: leading edge when idle, otherwise one trailing call after `delayMs`. */
   trigger(): void;
   /** Immediate discrete delivery (0 ms): cancels any pending trailing timer and always runs synchronously. */
   immediate(): void;
-  /** Synchronously run any pending trailing call and cancel its timer. */
-  flush(): void;
   /** Cancel any pending trailing call without running (e.g. on disconnect, suppression, or unmount). */
   cancel(): void;
 }
@@ -120,7 +118,7 @@ function classifyPartStatesChange(
  * while continuous numeric slider edits (opacity, physics sliders, tracking sensitivities)
  * coalesce at ~30 Hz.
  */
-export function classifyBridgeSyncChange(
+function classifyBridgeSyncChange(
   prev: BridgeSyncSnapshot | null,
   next: BridgeSyncSnapshot
 ): BridgeSyncKind {
@@ -203,14 +201,6 @@ export function createBridgeSyncThrottle(
       run();
     },
 
-    flush(): void {
-      clearPendingTimer();
-      if (!pending) return;
-      pending = false;
-      lastRunAt = now();
-      run();
-    },
-
     cancel(): void {
       clearPendingTimer();
       pending = false;
@@ -223,14 +213,13 @@ export function dispatchBridgeSync(
   throttle: BridgeSyncThrottle,
   prev: BridgeSyncSnapshot | null,
   next: BridgeSyncSnapshot
-): BridgeSyncKind {
+): void {
   const kind = classifyBridgeSyncChange(prev, next);
   if (kind === 'discrete') {
     throttle.immediate();
   } else if (kind === 'continuous') {
     throttle.trigger();
   }
-  return kind;
 }
 
 /** The Pet can select a character before Studio has loaded its rig. Keep the
