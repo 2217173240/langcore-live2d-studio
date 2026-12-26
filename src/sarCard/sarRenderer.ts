@@ -69,9 +69,12 @@ export interface SarRendererOptions {
   onContextRestoreFailed?: (err: unknown) => void;
 }
 
+/** Source rectangle in canvas coordinates, with its origin at the top left. */
+export type SarCrop = readonly [x: number, y: number, width: number, height: number];
+
 export interface SarRenderer {
   upload(name: SarTexture, source: TexImageSource): void;
-  draw(frame: SarFrame): void;
+  draw(frame: SarFrame, crop?: SarCrop): void;
   isContextLost(): boolean;
   dispose(): void;
 }
@@ -272,7 +275,7 @@ export function createSarRenderer(
       gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     },
-    draw(s) {
+    draw(s, crop) {
       if (disposed || contextLost || gl.isContextLost() || !prog) return;
       const w = canvas.width, h = canvas.height;
       if (w <= 0 || h <= 0) return;
@@ -321,7 +324,17 @@ export function createSarRenderer(
       (p.sequins ?? look.sequins).forEach((c, i) => v3('u_seqCol' + i, c));
       gl.uniformMatrix3fv(L('u_R'), false, R);
       gl.uniformMatrix3fv(L('u_RT'), false, RT);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      // Keep the full-resolution projection and shade only the pixels used by the cover.
+      if (crop) {
+        const [x, y, width, height] = crop;
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(x, h - y - height, width, height);
+      }
+      try {
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } finally {
+        if (crop) gl.disable(gl.SCISSOR_TEST);
+      }
     },
     isContextLost() {
       return disposed || contextLost || gl.isContextLost();

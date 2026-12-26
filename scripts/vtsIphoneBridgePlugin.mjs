@@ -4,6 +4,7 @@ import os from 'node:os';
 
 const DEFAULT_IPHONE_PORT = 21412;
 const PREFERRED_LISTEN_PORT = 11125;
+const TRACKING_REQUEST = 'iOSTrackingDataRequest';
 const MAX_PART_VISIBILITY_KEYS = 512;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const VALID_TRACKING_MODES = new Set(['cursor', 'gyro', 'demo', 'webcam', 'manual']);
@@ -524,6 +525,8 @@ export function createBridgeController(deps = {}) {
           if (!iphoneIp || normalizeRemoteIpv4(rinfo?.address) !== iphoneIp) return;
           try {
             const parsed = JSON.parse(msg.toString('utf8'));
+            // A reflected keepalive carries no tracking data, even from the selected IP.
+            if (parsed.messageType === TRACKING_REQUEST) return;
             const normalized = normalizeTrackingPayload(parsed);
             lastPacketAt = now();
             packetsInWindow++;
@@ -601,7 +604,7 @@ export function createBridgeController(deps = {}) {
     if (!connected || !udpSocket || !iphoneIp || listenPort <= 0) return;
     const sendSeq = connectionSeq;
     const reqPayload = JSON.stringify({
-      messageType: 'iOSTrackingDataRequest',
+      messageType: TRACKING_REQUEST,
       time: 4.5,
       sentBy: 'LangCoreLive2DStudio',
       ports: [listenPort],

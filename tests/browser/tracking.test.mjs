@@ -177,12 +177,14 @@ browserTest('Pet reports a failed camera handoff, returns to Follow and keeps in
 let bridge;
 browserTest('a delayed iPhone connection cannot reclaim the selected webcam', async (t, { origin, page }) => {
   const { hostname, port } = new URL(origin);
+  const loopback = Promise.withResolvers();
   bridge = createBridgeController({
     createSocket(type) {
       const socket = createSocket(type);
       const bind = socket.bind.bind(socket);
       // Keep both ends of the real UDP request on the isolated browser server's loopback address.
       socket.bind = (_port, _host, ready) => bind(Number(port), hostname, ready);
+      socket.once('message', loopback.resolve);
       return socket;
     },
   });
@@ -213,6 +215,8 @@ browserTest('a delayed iPhone connection cannot reclaim the selected webcam', as
   await button('Webcam').click();
   const camera = page.locator('[data-camera-panel]');
   await camera.waitFor();
+  assert.equal(JSON.parse(await loopback.promise).messageType, 'iOSTrackingDataRequest');
+  assert.equal(bridge.getStatus().receiving, false, 'a looped-back request is not a tracking frame');
   await finishConnect();
   const webcamSelected = await camera.isVisible();
   await button('iPhone VTS').click();

@@ -100,6 +100,35 @@ async function decodeImage(src: string): Promise<ImageBitmap> {
   return createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
 }
 
+/** Copy the decoded bitmap without synchronizing with the live stage's GPU queue. */
+async function readNativePixels(bitmap: ImageBitmap): Promise<Uint8Array | null> {
+  if (typeof VideoFrame === 'undefined' || !VideoFrame.prototype.copyTo) return null;
+  let frame: VideoFrame | undefined;
+  try {
+    frame = new VideoFrame(bitmap, { timestamp: 0 });
+    const { format, visibleRect } = frame;
+    if (format !== 'RGBA' && format !== 'BGRA') return null;
+    if (visibleRect?.width !== bitmap.width || visibleRect.height !== bitmap.height) return null;
+    const rgba = new Uint8Array(bitmap.width * bitmap.height * 4);
+    // Requesting a format conversion can premultiply edge colours. Copy the native
+    // bytes and swap red and blue ourselves, even for fully transparent pixels.
+    await frame.copyTo(rgba);
+    if (format === 'BGRA') {
+      for (let i = 0; i < rgba.length; i += 4) {
+        const blue = rgba[i];
+        rgba[i] = rgba[i + 2];
+        rgba[i + 2] = blue;
+      }
+    }
+    return rgba;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'NotSupportedError') return null;
+    throw error;
+  } finally {
+    frame?.close();
+  }
+}
+
 /** Reads texture pixels through WebGL, which (unlike a 2D canvas) does not premultiply them. */
 class StraightAlphaReader {
   private readonly gl: WebGL2RenderingContext | null;
@@ -277,16 +306,22 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
       throw new RangeError(`PSD canvas is limited to 1..30000 px (got ${docWidth}x${docHeight})`);
     }
 
-    reader = new StraightAlphaReader();
     const composite = new Uint8Array(docWidth * docHeight * 4);
 
+    let sliceStarted = performance.now();
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
       const bitmap = bitmaps[i]!;
       const width = Math.max(1, Math.round(part.bounds.w * scale));
       const height = Math.max(1, Math.round(part.bounds.h * scale));
       const exact = bitmap.width === width && bitmap.height === height;
-      const rgba = (exact ? reader.read(bitmap) : null) ?? readViaCanvas(bitmap, width, height);
+      // Once a browser needs WebGL, reuse it for the rest of this export.
+      let rgba = exact && !reader ? await readNativePixels(bitmap) : null;
+      if (exact && !rgba) {
+        reader ??= new StraightAlphaReader();
+        rgba = reader.read(bitmap);
+      }
+      rgba ??= readViaCanvas(bitmap, width, height);
       bitmap.close();
       bitmaps[i] = null;
 
@@ -319,8 +354,13 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
         suggestedMesh: { cols: part.meshCols, rows: part.meshRows },
       });
       onProgress?.((i + 1) / parts.length);
-      // Yield so the UI can repaint between large layers.
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      // Yield between large layers to preserve UI responsiveness, but don't
+      // force a separate timer/Studio render for every tiny texture. Keep the
+      // final yield before synchronous PSD encoding so progress can repaint.
+      if (i === parts.length - 1 || performance.now() - sliceStarted >= 12) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        sliceStarted = performance.now();
+      }
     }
 
     const stem = safeFileStem(manifest.packId);

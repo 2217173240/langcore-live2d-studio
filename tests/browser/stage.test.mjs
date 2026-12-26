@@ -154,18 +154,22 @@ browserTest('a retry after a temporary package outage can recover every stored g
 
 browserTest('Eyes Only stops head and body movement on a shared stage and can be turned off', async (_, { page, origin }) => {
   await page.goto(origin + '/');
-  await page.locator('[data-stage-cast-toggle]').first().click();
-  await page.locator('[data-stage-cast-panel]').getByRole('button', { name: /LangCore/i }).click();
+  // Keep the cursor stationary so the add-guest gesture cannot drive the head pose.
+  await page.locator('[data-stage-cast-toggle]').first().press('Enter');
+  await page.locator('[data-stage-cast-panel]').getByRole('button', { name: /LangCore/i }).press('Enter');
   await page.waitForFunction(() => document.querySelector('[data-stage-guest]')?.style.opacity === '1');
   await page.keyboard.press('Escape');
+  await page.locator('[data-stage-cast-panel]').waitFor({ state: 'hidden' });
   await page.evaluate(() => window.__studioDemo.setCursorTarget(0, 0));
   const moving = () => page.waitForFunction(() => window.__studioDemo.getMusicStats().bodyAngleX > 1);
   await moving();
   await page.keyboard.press('e');
+  await page.getByRole('button', { name: 'Eyes Only', pressed: true }).waitFor();
   await page.waitForFunction(() => {
     const { angleZ, bodyAngleX } = window.__studioDemo.getMusicStats();
     return Math.abs(angleZ) < 0.01 && Math.abs(bodyAngleX) < 0.01;
   });
   await page.keyboard.press('e');
+  await page.getByRole('button', { name: 'Eyes Only', pressed: false }).waitFor();
   await moving();
 });
