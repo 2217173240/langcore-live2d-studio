@@ -206,9 +206,15 @@ importers:
       fflate:
         specifier: 0.8.4
         version: 0.8.4
+      playwright-core:
+        specifier: 1.62.1
+        version: 1.62.1
       pngjs:
         specifier: ^7.0.0
         version: 7.0.0
+      postcss:
+        specifier: 8.5.34
+        version: 8.5.34
       tailwindcss:
         specifier: ^4.1.7
         version: 4.3.5
@@ -1152,6 +1158,11 @@ packages:
 
   pinyin-pro@3.29.5:
     resolution: {integrity: sha512-Fk5YoRmtdHqJWqAuzYVG/NzvzeCbaG+ZEwbY6Nbps3QAIrvQQEtcm49frcyCM8i2b5najnzPDtYqrHRYTTiuwQ==}
+
+  playwright-core@1.62.1:
+    resolution: {integrity: sha512-wPYSwEBJY9GHraISXqyqtx0na0LpO3XEX7jNDhntbex7tzUS7kLnZsOlFruFJB4Hi/rhDMjXGqHewDZ68nYZVw==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   pngjs@7.0.0:
     resolution: {integrity: sha512-LKWqWJRhstyYo9pGvgor/ivk2w94eSjE3RGVuzLGlr3NmD8bf7RcYGze1mNdEHRP6TRP6rMuDHk5t44hnTRyow==}
@@ -2159,6 +2170,8 @@ snapshots:
   picomatch@4.0.7: {}
 
   pinyin-pro@3.29.5: {}
+
+  playwright-core@1.62.1: {}
 
   pngjs@7.0.0: {}
 
