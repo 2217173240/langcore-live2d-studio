@@ -110,12 +110,14 @@ export function checkAspectAndScale(imgWidth, imgHeight, bounds) {
   };
 }
 
-// The server writes the supplied bytes verbatim. A failed readback cannot undo that write.
-async function readDiskImage(loadImage, rel, cacheBust, savedImage) {
+async function readDiskImage(loadImage, rel, cacheBust, savedImage, changed = false) {
+  const url = `/assets/${encodeURI(rel)}?t=${cacheBust}`;
   try {
-    return await loadImage(`/assets/${encodeURI(rel)}?t=${cacheBust}`);
+    return await loadImage(url);
   } catch (err) {
     if (!savedImage) throw err;
+    // Another viewer may have saved a different PNG at the same path. Never substitute the old image.
+    if (changed) return loadImage(`${url}&retry=1`);
     return savedImage;
   }
 }
@@ -123,12 +125,14 @@ async function readDiskImage(loadImage, rel, cacheBust, savedImage) {
 /** Publish a pack and its textures together, only while it is the latest request. */
 export function createCharacterLoader(loadParts, loadImage) {
   let generation = 0;
-  // Concurrent writes can each restart the same reload. Keep their decoded PNGs only until it settles.
+  // A repeated reload can supersede the automatic readback before it has fetched a single image.
+  let loadingChar;
   const writes = new Map();
   return async (charId, cacheBust, saved) => {
     const request = ++generation;
-    if (saved) writes.set(saved.part.id, { charId, src: saved.part.src, img: saved.img });
-    else writes.clear();
+    if (charId !== loadingChar) writes.clear();
+    loadingChar = charId;
+    if (saved) writes.set(saved.part.id, saved);
     try {
       const data = await loadParts(charId);
       if (request !== generation) return null;
@@ -136,8 +140,9 @@ export function createCharacterLoader(loadParts, loadImage) {
       await Promise.all(data.parts.map(async (part) => {
         const rel = String(part.src || '').replace(/^\.\//, '');
         const write = writes.get(part.id);
-        const fallback = write?.charId === charId && write.src === part.src ? write.img : undefined;
-        diskImages.set(part.id, await readDiskImage(loadImage, rel, cacheBust, fallback));
+        const fallback = write && write.part.src === part.src ? write.img : undefined;
+        const changed = fallback && (!write.sha256 || write.sha256 !== part.stats?.sha256);
+        diskImages.set(part.id, await readDiskImage(loadImage, rel, cacheBust, fallback, changed));
       }));
       return request === generation ? { ...data, diskImages } : null;
     } catch (err) {
@@ -155,13 +160,22 @@ function findSaveTarget(state, charId, original) {
   return state.parts.find((p) => p.id === original.id && p.src === original.src) ?? null;
 }
 
-// During Reload Disk, collect failures until we can verify every target and show one notification.
-export function takeSaveError(state, failure) {
-  if (failure) state.saveErrors.push(failure);
-  if (!state.pack || !state.saveErrors.length) return null;
-  const errors = state.saveErrors.splice(0).filter(({ charId, part }) => findSaveTarget(state, charId, part));
-  if (errors.length === 1) return errors[0].message;
-  return errors.map(({ part, message }) => `${part.id}: ${message}`).join('\n') || null;
+// Verify pending failures against the reloaded list. A later result for another layer must not
+// replace a failure that is still on screen, even if the two results straddle the reload.
+export function takeSaveNotice(state, result) {
+  if (result?.failed) state.saveErrors.push(result);
+  if (!state.pack) return null;
+  const matches = ({ charId, part }) => findSaveTarget(state, charId, part);
+  const failures = state.saveErrors.splice(0).filter(matches);
+  const success = result && !result.failed && matches(result);
+  if (!failures.length && !success) return null;
+
+  const errors = new Map(state.visibleSaveErrors);
+  if (success) errors.delete(result.part.id);
+  for (const { part, message } of failures) errors.set(part.id, message);
+  const lines = Array.from(errors, ([id, message]) => `${id}: ${message}`);
+  if (success) lines.push(result.message);
+  return { message: lines.join('\n'), errors };
 }
 
 /** A completed write changes the disk copy even if its staged preview was discarded or replaced. */

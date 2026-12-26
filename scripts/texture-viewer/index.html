@@ -475,7 +475,7 @@ import {
   isEyeLayerId,
   isMouthLayerId,
   refreshSavedPart,
-  takeSaveError,
+  takeSaveNotice,
 } from '/model.mjs';
 
 const staging = createStagingStore({
@@ -489,6 +489,7 @@ const state = {
   studioUrl: 'http://localhost:5179',
   pack: null,
   saveErrors: [],
+  visibleSaveErrors: null,
   schema: 1,
   canvasSize: { width: 864, height: 1152 },
   parts: [],
@@ -511,13 +512,23 @@ const state = {
 };
 
 let toastTimer = null;
-function toast(msg, isErr = false) {
+function toast(msg, isErr = false, saveErrors = null) {
+  state.visibleSaveErrors = saveErrors;
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.classList.toggle('err', isErr);
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 3600);
+  toastTimer = setTimeout(() => {
+    state.visibleSaveErrors = null;
+    el.classList.remove('show');
+  }, 3600);
+}
+
+function showSaveNotice(result) {
+  const notice = takeSaveNotice(state, result);
+  if (notice) toast(notice.message, notice.errors.size > 0, notice.errors);
+  return notice;
 }
 
 function loadImage(src) {
@@ -968,20 +979,22 @@ async function saveSelectedPart() {
     if (!res.ok) throw new Error(data.error || 'Save rejected by server. Original left intact.');
     // A reload that started before this write can still publish pre-save images and stats.
     if (state.charId === charId && !state.pack) {
-      await loadCharacter(charId, { saved: { part: p, img: staged.img } });
+      await loadCharacter(charId, { saved: { part: p, img: staged.img, sha256: data.stats.sha256 } });
       return;
     }
     const refreshed = await refreshSavedPart(state, staging, charId, p, staged, data.stats, loadImage);
     if (!refreshed) return;
     renderAll();
     if (refreshed.fitView) fitTextureView();
-    toast(`Saved ${p.id}.png (${data.stats.width}×${data.stats.height}) — backup created, rig.json unchanged.`);
+    showSaveNotice({
+      charId, part: p,
+      message: `Saved ${p.id}.png (${data.stats.width}×${data.stats.height}) — backup created, rig.json unchanged.`,
+    });
   } catch (err) {
     if (state.charId !== charId) return;
-    const message = takeSaveError(state, {
-      charId, part: p, message: `Save failed: ${err instanceof Error ? err.message : String(err)}`,
+    showSaveNotice({
+      charId, part: p, failed: true, message: `Save failed: ${err instanceof Error ? err.message : String(err)}`,
     });
-    if (message) toast(message, true);
   } finally {
     staging.endSave(charId, p.id);
     renderMetaAndControls();
@@ -1013,6 +1026,7 @@ const loadPack = createCharacterLoader(async (charId) => {
 }, loadImage);
 
 async function loadCharacter(charId, { reloading = false, saved } = {}) {
+  state.visibleSaveErrors = null;
   if (state.charId !== charId) state.saveErrors.length = 0;
   staging.discardAll();
   state.charId = charId;
@@ -1059,9 +1073,7 @@ async function loadCharacter(charId, { reloading = false, saved } = {}) {
   document.getElementById('compareChk').checked = false;
   renderAll();
   fitTextureView();
-  const message = takeSaveError(state);
-  if (message) toast(message, true);
-  else if (reloading) toast('Reloaded textures from disk.');
+  if (!showSaveNotice() && reloading) toast('Reloaded textures from disk.');
 }
 
 // Wire events

@@ -213,7 +213,9 @@ function readPngStats(filePath) {
     width = png.width;
     height = png.height;
   }
-  return { width, height, bytes: stat.size, colorType };
+  // A second viewer can replace a PNG without changing its dimensions or file size.
+  const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+  return { width, height, bytes: stat.size, colorType, sha256 };
 }
 
 /**
