@@ -2,6 +2,19 @@ import assert from 'node:assert/strict';
 import { browserTest } from '../helpers/browser.mjs';
 
 const openHub = page => page.locator('button[data-accessory-library-toggle]:visible').first().click();
+const yawInput = '[data-parameter="ParamAngleX"] input';
+
+async function verifyPoseHistory(page, initial, edited) {
+  // Holo remounts the inspector. Its slider may receive the pose after the history buttons update.
+  for (const [key, value, next] of [['Control+z', initial, 'Redo'], ['Control+Shift+z', edited, 'Undo']]) {
+    await page.keyboard.press(key);
+    await page.waitForFunction(({ input, value, next }) =>
+      document.querySelector(input)?.value === value && !!document.querySelector(`button[aria-label="${next}"]:enabled`),
+      { input: yawInput, value, next });
+    assert.equal(await page.locator(yawInput).inputValue(), value);
+  }
+}
+
 async function openAssembler(page) {
   const hub = page.locator('[data-extension-hub]');
   if (!await hub.isVisible()) {
@@ -31,7 +44,7 @@ for (const [panel, open, ready] of [
       pending.resolve(route);
     });
     await page.goto(origin + '/?mode=manual');
-    const angle = page.locator('[data-parameter="ParamAngleX"] input');
+    const angle = page.locator(yawInput);
     await angle.waitFor();
     await page.locator('.animate-spin').first().waitFor({ state: 'hidden' });
     const initial = await angle.inputValue();
@@ -50,10 +63,7 @@ for (const [panel, open, ready] of [
     await shortcuts.waitFor();
     await page.keyboard.press('Escape');
     await shortcuts.waitFor({ state: 'hidden' });
-    await page.keyboard.press('Control+z');
-    assert.equal(await angle.inputValue(), initial);
-    await page.keyboard.press('Control+Shift+z');
-    assert.equal(await angle.inputValue(), edited);
+    await verifyPoseHistory(page, initial, edited);
 
     await open(page);
     await alert.waitFor();
@@ -65,8 +75,7 @@ for (const [panel, open, ready] of [
     await page.keyboard.press('Escape');
     await page.locator(ready).waitFor({ state: 'hidden' });
     assert.equal(await angle.inputValue(), edited);
-    await page.keyboard.press('Control+z');
-    assert.equal(await angle.inputValue(), initial);
+    await verifyPoseHistory(page, initial, edited);
   });
 }
 
