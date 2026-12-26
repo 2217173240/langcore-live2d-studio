@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
+import { ALL_FORMATS, BufferSource, Input } from 'mediabunny';
 import { PNG } from 'pngjs';
 import { SAR_CARD_COPY } from '../../src/sarCard/sarCardI18n.ts';
 import { SAR_WORKSHOP_COPY } from '../../src/sarCard/sarWorkshopI18n.ts';
@@ -262,6 +263,9 @@ browserTest('SAR preview keeps playback and both actions reachable on a short sc
   const face = { title: 'Preview', character: 'data:image/png;base64,' + PNG.sync.write(png).toString('base64') };
   await page.locator('.sar-root input[type=file][hidden]').setInputFiles(cardFile('Preview', { face }));
   await page.locator('[title="Preview"][aria-pressed=true]').waitFor();
+  const fps = page.getByRole('combobox', { name: copy.frameRate });
+  assert.equal(await fps.inputValue(), '30');
+  await fps.selectOption('15');
   const trigger = button(page, copy.exportVideo);
   await trigger.click();
   const preview = page.getByRole('dialog', { name: copy.preview });
@@ -275,12 +279,23 @@ browserTest('SAR preview keeps playback and both actions reachable on a short sc
   await page.setViewportSize({ width: 760, height: 360 });
   const video = preview.locator('video');
   await page.waitForFunction(el => el.readyState >= 2 && el.videoWidth > 0, await video.elementHandle());
+  const clip = await video.evaluate(el => [el.videoWidth, el.videoHeight, el.duration]);
+  assert.deepEqual(clip.slice(0, 2), [1000, 1400]);
+  assert.ok(Math.abs(clip[2] - 2) < 0.05, 'the faster export must preserve the two-second loop');
   for (const control of [close, video, preview.getByRole('link')]) {
     assert.ok(await control.evaluate(el => {
       const r = el.getBoundingClientRect();
       return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth &&
         el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
     }));
+  }
+  const { data } = await download(page, preview.getByRole('link'));
+  const input = new Input({ source: new BufferSource(data), formats: ALL_FORMATS });
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    assert.equal((await track.computePacketStats()).packetCount, 30, 'two seconds at 15 FPS');
+  } finally {
+    input.dispose();
   }
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.keyboard.press('Escape');

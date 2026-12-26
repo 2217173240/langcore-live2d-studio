@@ -277,6 +277,12 @@
   color: var(--md-sys-color-on-surface-variant);
   font-size: 12px;
   margin-bottom: 10px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sar-root .sar-spec select {
+  width: auto;
+  max-width: 100%;
 }
 .sar-primary {
   width: 100%;

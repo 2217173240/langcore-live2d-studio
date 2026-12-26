@@ -92,7 +92,9 @@ const SLIDERS: Record<SliderKey, [number, number, number, string]> = {
   speed: [50, 200, 25, '×'],
 };
 const fill = (v: number, lo: number, hi: number) => ({ '--fill': `${((v - lo) / (hi - lo)) * 100}%` }) as React.CSSProperties;
-const seconds = (speed: number) => Math.round(12000 / speed) / 30;
+// A loop takes four seconds at 1× speed. Sample the full loop at either export rate.
+const loopFrames = (speed: number, fps: number) => Math.round(400 * fps / speed);
+const seconds = (speed: number) => loopFrames(speed, 30) / 30;
 
 /** What is on the card. id: 'builtin:N' / 'default' / a workshop item id / 'draft' while an editor is open. */
 interface EffectSel {
@@ -210,7 +212,8 @@ export const SarCardStage = memo(function SarCardStage({
   const [thumbs, setThumbs] = useState<{ effects: string[]; face: string } | null>(null);
   const showLibrary = libOpen && !clean;
   const showCovers = showLibrary && !panel && libTab !== 'upload';
-  const [format, setFormat] = useState('MP4 · 1000×1400 · 30 FPS');
+  const [format, setFormat] = useState('');
+  const [exportFps, setExportFps] = useState<15 | 30>(30);
 
   // Both canvases are created per load: a WebGL context that was released cannot be taken again on the same element.
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -923,13 +926,13 @@ export const SarCardStage = memo(function SarCardStage({
         }
         const canvas = canvasRef.current;
         if (!canvas) return null;
-        setFormat(`${ext.toUpperCase()} · 1000×1400 · 30 FPS`);
+        setFormat(ext.toUpperCase());
         const output = new mb.Output({
           target: new mb.BufferTarget(),
           format: codec === 'avc' ? new mb.Mp4OutputFormat({ fastStart: 'in-memory' }) : new mb.WebMOutputFormat(),
         });
         const src = new mb.CanvasSource(canvas, { codec, bitrate: dims.bitrate });
-        output.addVideoTrack(src, { frameRate: 30 });
+        output.addVideoTrack(src, { frameRate: exportFps });
         try {
           await output.start();
         } catch (err) {
@@ -938,8 +941,8 @@ export const SarCardStage = memo(function SarCardStage({
         }
         return {
           ext,
-          frameCount: Math.round(12000 / c.speed),
-          addFrame: (i: number) => src.add(i / 30, 1 / 30),
+          frameCount: loopFrames(c.speed, exportFps),
+          addFrame: (i: number) => src.add(i / exportFps, 1 / exportFps),
           finalize: async () => {
             await output.finalize();
             return (output.target as InstanceType<typeof mb.BufferTarget>).buffer;
@@ -1140,7 +1143,7 @@ export const SarCardStage = memo(function SarCardStage({
     userChangedRef.current = true;
     setCfg((v) => ({ ...v, ...patch }));
   };
-  const secs = seconds(cfg.speed);
+  const secs = loopFrames(cfg.speed, exportFps) / exportFps;
 
   const builtins = useMemo<SarItem[]>(
     () => [
@@ -1567,8 +1570,14 @@ export const SarCardStage = memo(function SarCardStage({
           <section className="sar-sliders">{(['holo', 'glass', 'sand', 'depth', 'angle', 'motion', 'speed'] as const).map(slider)}</section>
           <div className="sar-foot">
             <div className="sar-spec sar-row">
-              <span>{format}</span>
-              <span>{copy.loop(secs.toFixed(2).replace(/0+$/, '').replace(/\.$/, ''))}</span>
+              <span>{format && `${format} · `}1000×1400<br />
+                {copy.loop(secs.toFixed(2).replace(/0+$/, '').replace(/\.$/, ''))}
+              </span>
+              <select aria-label={copy.frameRate} value={exportFps} disabled={disabled}
+                onChange={e => setExportFps(e.target.value === '15' ? 15 : 30)}>
+                <option value="30">30 FPS</option>
+                <option value="15">15 FPS · {copy.quick}</option>
+              </select>
             </div>
             {busy ? (
               <div className="sar-row sar-progress">
