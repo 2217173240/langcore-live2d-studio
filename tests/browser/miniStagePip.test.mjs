@@ -1,6 +1,47 @@
 import assert from 'node:assert/strict';
 import { browserTest } from '../helpers/browser.mjs';
 
+browserTest('the local bridge offers Desktop Pet only when Electron can launch it', async (t, { page, origin }) => {
+  const pending = page.waitForResponse(origin + '/api/pet/status');
+  const launches = [];
+  page.on('request', request => {
+    if (request.url() === origin + '/api/pet/open') launches.push(request);
+  });
+  await page.goto(origin + '/');
+  const status = await (await pending).json();
+  assert.equal(status.available, true);
+  assert.equal(status.open, false);
+  const pet = page.getByRole('button', { name: 'Desktop Pet', exact: true });
+  const mini = page.getByRole('button', { name: /Pop out an always-on-top Mini Stage/ });
+  const supportsPip = await page.evaluate(() => typeof window.documentPictureInPicture?.requestWindow === 'function');
+  t.diagnostic(`Electron available: ${status.electronAvailable}, Document PiP supported: ${supportsPip}`);
+  if (status.electronAvailable !== false) {
+    await pet.waitFor();
+    assert.equal(await mini.count(), 0);
+    // The test server blocks native launches after the real Studio handoff request.
+    const request = page.waitForRequest(origin + '/api/pet/open');
+    await pet.click();
+    const launch = await request;
+    assert.equal(launch.method(), 'POST');
+    const { state } = launch.postDataJSON();
+    assert.ok(state.characters.some(character => character.id === state.characterId));
+    assert.equal(launches.length, 1);
+    return;
+  }
+  if (supportsPip) {
+    await pet.or(mini).first().waitFor();
+    assert.equal(await pet.count(), 0);
+    await mini.click();
+    await page.waitForFunction(() => window.documentPictureInPicture.window?.document.querySelector('.mini-stage-tools'));
+    await page.bringToFront();
+    await page.getByRole('button', { name: 'Recall to Studio', exact: true }).first().press('Enter');
+    await page.waitForFunction(() => !window.documentPictureInPicture.window);
+    await mini.waitFor();
+  }
+  assert.equal(await pet.count(), 0);
+  assert.equal(launches.length, 0);
+});
+
 browserTest('the mini stage respects screen-only and print-only styles, including linked stylesheets', async (_, { page, origin }) => {
   await page.goto(origin + '/__blank');
   const state = await page.evaluate(async () => {

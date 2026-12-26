@@ -19,61 +19,13 @@ test('missing and incomplete Document Picture-in-Picture APIs are unavailable', 
   assert.equal(isDocumentPipSupported({ documentPictureInPicture: { window: null } }), false);
 });
 
-test('shouldShowMiniStageButton enforces strict mutual exclusion with Electron pet and mobile', () => {
-  // Desktop static web with Document PiP -> show
-  assert.equal(
-    shouldShowMiniStageButton({
-      petBridgeAvailable: false,
-      petBridgeChecked: true,
-      isMobile: false,
-      pipSupported: true,
-    }),
-    true
-  );
-
-  // Before bridge probe completes -> hide to avoid flashing wrong button in dev mode
-  assert.equal(
-    shouldShowMiniStageButton({
-      petBridgeAvailable: false,
-      petBridgeChecked: false,
-      isMobile: false,
-      pipSupported: true,
-    }),
-    false
-  );
-
-  // Local Electron bridge available -> strictly hide Mini Stage
-  assert.equal(
-    shouldShowMiniStageButton({
-      petBridgeAvailable: true,
-      petBridgeChecked: true,
-      isMobile: false,
-      pipSupported: true,
-    }),
-    false
-  );
-
-  // Mobile viewport (< 1024px) -> hide
-  assert.equal(
-    shouldShowMiniStageButton({
-      petBridgeAvailable: false,
-      petBridgeChecked: true,
-      isMobile: true,
-      pipSupported: true,
-    }),
-    false
-  );
-
-  // Firefox / Safari (no Document PiP) -> hide
-  assert.equal(
-    shouldShowMiniStageButton({
-      petBridgeAvailable: false,
-      petBridgeChecked: true,
-      isMobile: false,
-      pipSupported: false,
-    }),
-    false
-  );
+test('Mini Stage requires desktop PiP and a completed probe with no usable Desktop Pet', () => {
+  const web = { desktopPetAvailable: false, petBridgeChecked: true, isMobile: false, pipSupported: true };
+  assert.equal(shouldShowMiniStageButton(web), true);
+  assert.equal(shouldShowMiniStageButton({ ...web, petBridgeChecked: false }), false);
+  assert.equal(shouldShowMiniStageButton({ ...web, desktopPetAvailable: true }), false);
+  assert.equal(shouldShowMiniStageButton({ ...web, isMobile: true }), false);
+  assert.equal(shouldShowMiniStageButton({ ...web, pipSupported: false }), false);
 });
 
 test('the default background cycle and zoom/pan controls remain bounded', () => {

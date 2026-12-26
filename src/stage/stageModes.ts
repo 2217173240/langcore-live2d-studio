@@ -2,6 +2,7 @@
  * Pure mode-exclusivity transition planners and main-loop execution policy for Studio's
  * full-stage modes (Holo Card, SAR Card, Desktop Pet, and Mini Stage / PiP).
  */
+import type { PetRuntimeStatus } from '../types/petBridge.ts';
 
 export interface HoloCardExitSettings {
   immersive: boolean;
@@ -37,6 +38,13 @@ export interface ExternalPetOpenPlan {
 export interface PetStatusLike {
   open: boolean;
   visible: boolean;
+}
+
+export function canToggleDesktopPet(
+  status: Pick<PetRuntimeStatus, 'available' | 'open' | 'electronAvailable'>
+): boolean {
+  // Older bridges omit the launcher capability. Recall never starts Electron.
+  return status.available && (status.open || status.electronAvailable !== false);
 }
 
 export interface PetCloseResolution<T extends PetStatusLike> {

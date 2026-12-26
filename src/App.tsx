@@ -220,6 +220,7 @@ import {
 import {
   canAcceptStageInteractiveCommand,
   canCommitEnterHoloCard,
+  canToggleDesktopPet,
   planExternalPetOpened,
   planHoloCardToggle,
   planSarCardTransition,
@@ -3642,7 +3643,7 @@ export function App() {
   }, [restorePrivacyMode, showToast, t.toastPetClosed, t.toastPetFailed]);
 
   const handleTogglePet = useCallback(async () => {
-    if (petBusyRef.current || !petStatusRef.current.available) return;
+    if (petBusyRef.current || !canToggleDesktopPet(petStatusRef.current)) return;
     modeTransitionSeqRef.current++;
     if (petStatusRef.current.open) {
       await closeDesktopPet();
@@ -3749,12 +3750,12 @@ export function App() {
   handleRecallMiniStageRef.current = handleRecallMiniStage;
 
   const handleToggleMiniStage = useCallback(async () => {
-    if (miniStageBusyRef.current || petStatusRef.current.available) return;
+    if (miniStageBusyRef.current) return;
     if (pipWindowRef.current) {
       handleRecallMiniStage();
       return;
     }
-    if (!isDocumentPipSupported(window)) return;
+    if (canToggleDesktopPet(petStatusRef.current) || !isDocumentPipSupported(window)) return;
 
     const openSeq = modeTransitionSeqRef.current;
     miniStageBusyRef.current = true;
@@ -3770,7 +3771,7 @@ export function App() {
         unmountedRef.current ||
         modeTransitionSeqRef.current !== openSeq ||
         petOpenRef.current ||
-        petStatusRef.current.available
+        canToggleDesktopPet(petStatusRef.current)
       ) {
         closeMiniStageWindow(win);
         return;
@@ -5363,8 +5364,9 @@ export function App() {
               ? { background: '#00b140' }
               : {};
 
+  const desktopPetAvailable = canToggleDesktopPet(petStatus);
   const miniStageAvailable = shouldShowMiniStageButton({
-    petBridgeAvailable: petStatus.available,
+    desktopPetAvailable,
     petBridgeChecked,
     isMobile,
     pipSupported,
@@ -5642,10 +5644,9 @@ export function App() {
             onToggleHoloCard={handleToggleHoloCard}
             sarCardOpen={sarCardOpen}
             onToggleSarCard={handleToggleSarCard}
-            petBridgeAvailable={petStatus.available}
             petOpen={petStatus.open}
             petBusy={petBusy}
-            onTogglePet={handleTogglePetClick}
+            onTogglePet={desktopPetAvailable ? handleTogglePetClick : undefined}
             miniStageAvailable={miniStageAvailable}
             miniStageOpen={miniStageOpen}
             miniStageBusy={miniStageBusy}

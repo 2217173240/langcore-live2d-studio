@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   canAcceptStageInteractiveCommand,
   canCommitEnterHoloCard,
+  canToggleDesktopPet,
   planExternalPetOpened,
   planHoloCardToggle,
   planSarCardTransition,
@@ -125,6 +126,15 @@ test('planSarCardTransition exits Holo Card and dismisses overlays on open, and 
       dismissOverlays: true,
     }
   );
+});
+
+test('Desktop Pet needs a launcher to open but only a working bridge to recall', () => {
+  const closed = { available: true, open: false };
+  assert.equal(canToggleDesktopPet({ ...closed, electronAvailable: false }), false);
+  assert.equal(canToggleDesktopPet({ ...closed, electronAvailable: true }), true);
+  assert.equal(canToggleDesktopPet(closed), true, 'older bridges omit the launcher capability');
+  assert.equal(canToggleDesktopPet({ ...closed, open: true, electronAvailable: false }), true);
+  assert.equal(canToggleDesktopPet({ ...closed, available: false }), false);
 });
 
 test('planExternalPetOpened exits Holo Card when active, closes Mini Stage, and always dismisses conflicting overlays', () => {

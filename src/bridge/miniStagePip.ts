@@ -24,7 +24,7 @@ export interface MiniStageWindowOptions {
 }
 
 export interface MiniStageVisibilityInput {
-  petBridgeAvailable: boolean;
+  desktopPetAvailable: boolean;
   petBridgeChecked: boolean;
   isMobile: boolean;
   pipSupported: boolean;
@@ -125,7 +125,7 @@ export function isDocumentPipSupported(targetWindow?: Pick<Window, 'documentPict
 }
 
 export function shouldShowMiniStageButton(input: MiniStageVisibilityInput): boolean {
-  return input.petBridgeChecked && !input.petBridgeAvailable && !input.isMobile && input.pipSupported;
+  return input.petBridgeChecked && !input.desktopPetAvailable && !input.isMobile && input.pipSupported;
 }
 
 export function cycleMiniStageBackground(

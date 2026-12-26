@@ -63,7 +63,6 @@ interface TopToolbarProps {
   /** LangCore SAR 3D card overlay (src/sarCard). */
   sarCardOpen?: boolean;
   onToggleSarCard?: () => void;
-  petBridgeAvailable?: boolean;
   petOpen?: boolean;
   petBusy?: boolean;
   onTogglePet?: () => void;
@@ -204,7 +203,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     onToggleHoloCard,
     sarCardOpen = false,
     onToggleSarCard,
-    petBridgeAvailable = false,
     petOpen = false,
     petBusy = false,
     onTogglePet,
@@ -436,7 +434,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
                 <span className="toolbar-share">{t.snapshot}</span>
               </button>
 
-              {petBridgeAvailable && onTogglePet ? (
+              {onTogglePet ? (
                 <button
                   type="button"
                   disabled={petBusy}
