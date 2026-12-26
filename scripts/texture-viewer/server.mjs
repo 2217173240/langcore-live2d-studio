@@ -198,6 +198,8 @@ export function validatePngBuffer(buf) {
   };
 }
 
+// Order synchronous snapshots on this viewer even when two writes share a filesystem timestamp.
+let pngReadOrder = 0;
 function readPngStats(filePath) {
   const buf = fs.readFileSync(filePath);
   const stat = fs.statSync(filePath);
@@ -213,7 +215,9 @@ function readPngStats(filePath) {
     width = png.width;
     height = png.height;
   }
-  return { width, height, bytes: stat.size, colorType };
+  // A second viewer can replace a PNG without changing its dimensions or file size.
+  const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+  return { width, height, bytes: stat.size, colorType, sha256, readOrder: ++pngReadOrder };
 }
 
 /**
