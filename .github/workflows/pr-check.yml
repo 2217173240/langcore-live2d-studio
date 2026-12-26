@@ -130,8 +130,8 @@ jobs:
 
   browser:
     name: Studio browser journeys
-    needs: browser_shards
-    if: always() && needs.browser_shards.result != 'skipped'
+    needs: [scope, browser_shards]
+    if: always() && (needs.scope.result != 'success' || needs.browser_shards.result != 'skipped')
     runs-on: ubuntu-latest
     steps:
       - name: Require every browser shard to pass
@@ -154,7 +154,7 @@ jobs:
           FILES: ${{ inputs.browser_files }}
           REQUIRE_BROWSER_TESTS: '1'
         run: |
-          read -ra names <<< "$FILES"
+          read -ra names <<< "${FILES//[[:space:]]/ }"
           (( ${#names[@]} > 0 )) || { echo "Specify at least one browser test"; exit 1; }
           targets=()
           for name in "${names[@]}"; do
