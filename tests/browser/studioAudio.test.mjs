@@ -287,6 +287,11 @@ browserTest('microphone speed controls a real player stream at 60 and 144 Hz and
     source.connect(gain).connect(dest);
     source.start();
     await ctx.resume();
+    // Let the stream and the analyser window fill before advancing the simulated frame clock.
+    const settle = async () => {
+      const readyAt = ctx.currentTime + 0.25;
+      while (ctx.currentTime < readyAt) await new Promise(requestAnimationFrame);
+    };
     const runs = [];
     for (const [fps, speed] of [[60, 0.35], [60, 1], [144, 1], [60, 0.75], [60, Number.NaN]]) {
       gain.gain.value = 1;
@@ -298,22 +303,22 @@ browserTest('microphone speed controls a real player stream at 60 and 144 Hz and
         return face.ParamMouthOpenY;
       };
       await analyzer.start();
-      let first = 0;
-      while (first === 0) {
-        await new Promise(requestAnimationFrame);
-        first = sample();
-      }
-      let open = first;
-      for (let i = 1; i < Math.round(fps / 12); i++) open = sample();
+      await settle();
+      let open = 0;
+      for (let i = 0; i < Math.round(fps / 12); i++) open = sample();
       for (let i = 0; i < fps; i++) sample();
       gain.gain.value = 0;
-      await new Promise(resolve => setTimeout(resolve, 120));
+      await settle();
       let dip = 0;
       for (let i = 0; i < Math.round(fps * 0.045); i++) dip = sample();
       let quiet = dip;
       for (let i = 0; i < 2 * fps; i++) quiet = sample();
+      gain.gain.value = 1;
+      await settle();
+      let resumed = 0;
+      for (let i = 0; i < fps / 2; i++) resumed = sample();
       analyzer.stop();
-      runs.push({ open, dip, quiet, stopped: sample() });
+      runs.push({ open, dip, quiet, resumed, stopped: sample() });
     }
     source.stop();
     dest.stream.getTracks().forEach(track => track.stop());
@@ -324,5 +329,5 @@ browserTest('microphone speed controls a real player stream at 60 and 144 Hz and
   assert.ok(slow.open > 0 && fast.open > slow.open * 1.5, JSON.stringify(runs));
   assert.ok(Math.abs(fast.open - highRefresh.open) < 0.1, JSON.stringify(runs));
   assert.ok(Math.abs(standard.open - fallback.open) < 0.05, JSON.stringify(runs));
-  assert.ok(runs.every(run => run.dip > 0.1 && run.quiet < 0.02 && run.stopped === 0), JSON.stringify(runs));
+  assert.ok(runs.every(run => run.dip > 0.1 && run.quiet < 0.02 && run.resumed > 0.3 && run.stopped === 0), JSON.stringify(runs));
 });
