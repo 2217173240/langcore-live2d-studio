@@ -29,6 +29,8 @@ export interface DecodedRgbaLayer {
   readonly width: number;
   readonly height: number;
   readonly rgba: Uint8ClampedArray | Uint8Array;
+  /** Canvas rectangle covered by `rgba`; everything outside it is transparent. Defaults to the full canvas. */
+  readonly region?: TightBounds;
   readonly assignment: LayerRoleAssignment;
 }
 
@@ -522,6 +524,7 @@ export interface IncludedAssemblyLayer {
   readonly width: number;
   readonly height: number;
   readonly rgba: Uint8ClampedArray | Uint8Array;
+  readonly region: TightBounds;
   readonly bounds: TightBounds;
 }
 
@@ -606,11 +609,12 @@ export function validateAssemblyLayers(
     );
   }
 
-  const expectedByteLength = canvasWidth * canvasHeight * 4;
+  const fullCanvas: TightBounds = { x: 0, y: 0, w: canvasWidth, h: canvasHeight };
   const withBounds: Array<{
     layer: DecodedRgbaLayer;
     role: RigRole;
     side: PartSide;
+    region: TightBounds;
     bounds: TightBounds;
     originalIndex: number;
   }> = [];
@@ -622,6 +626,8 @@ export function validateAssemblyLayers(
         `Unsupported role "${String(layer.assignment.role)}" for "${layer.fileName}".`
       );
     }
+    const region = layer.region ?? fullCanvas;
+    const expectedByteLength = region.w * region.h * 4;
     if (layer.rgba.length !== expectedByteLength || layer.rgba.byteLength !== expectedByteLength) {
       throw new LayerAssemblyError(
         'INVALID_RGBA',
@@ -633,8 +639,8 @@ export function validateAssemblyLayers(
         }
       );
     }
-    const bounds = computeTightAlphaBounds(layer.rgba, canvasWidth, canvasHeight, alphaThreshold);
-    if (!bounds) {
+    const inRegion = computeTightAlphaBounds(layer.rgba, region.w, region.h, alphaThreshold);
+    if (!inRegion) {
       throw new LayerAssemblyError(
         'EMPTY_LAYER',
         `"${layer.fileName}" is completely transparent and contains no visible pixels.`,
@@ -645,7 +651,8 @@ export function validateAssemblyLayers(
       layer,
       role: layer.assignment.role,
       side: layer.assignment.side,
-      bounds,
+      region,
+      bounds: { ...inRegion, x: region.x + inRegion.x, y: region.y + inRegion.y },
       originalIndex,
     });
   }
@@ -692,6 +699,7 @@ export function validateAssemblyLayers(
       width: canvasWidth,
       height: canvasHeight,
       rgba: item.layer.rgba,
+      region: item.region,
       bounds: item.bounds,
     };
   });
@@ -1195,8 +1203,14 @@ export async function assembleRigFromLayers(
     { path: 'rig.json', data: encoder.encode(JSON.stringify(rigJson, null, 2)) },
   ];
 
+  const boundsInRegion = ({ bounds, region }: IncludedAssemblyLayer): TightBounds => ({
+    ...bounds,
+    x: bounds.x - region.x,
+    y: bounds.y - region.y,
+  });
+
   for (const part of included) {
-    const pngBytes = await input.encodeCrop(part.rgba, canvasWidth, canvasHeight, part.bounds);
+    const pngBytes = await input.encodeCrop(part.rgba, part.region.w, part.region.h, boundsInRegion(part));
     entries.push({ path: `parts/${part.id}.png`, data: pngBytes });
   }
 
@@ -1205,9 +1219,9 @@ export async function assembleRigFromLayers(
     const avatarSource = included.find((p) => p.role === Role.FACE_BASE) ?? included[0];
     const avatarBytes = await input.encodeAvatar(
       avatarSource.rgba,
-      canvasWidth,
-      canvasHeight,
-      avatarSource.bounds
+      avatarSource.region.w,
+      avatarSource.region.h,
+      boundsInRegion(avatarSource)
     );
     entries.push({ path: 'avatar.png', data: avatarBytes });
     hasAvatar = true;
