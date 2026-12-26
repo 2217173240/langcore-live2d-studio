@@ -67,8 +67,13 @@ test('validation and publication have separate triggers and bundled files can re
     const deploy = workflow('deploy');
     const branchMatches = (patterns, ref) => patterns.some(p => matchesGlob(ref, p));
     assert.ok(branchMatches(check.on.pull_request.branches, 'main'));
-    assert.ok(branchMatches(check.on.push.branches, 'ci/verify'));
-    assert.ok(!branchMatches(deploy.on.push.branches, 'ci/verify'));
+    const suite = check.on.workflow_dispatch.inputs.suite;
+    assert.ok(suite.options.includes(suite.default));
+    assert.notEqual(suite.default, 'all', 'a manual recheck should not repeat every job by default');
+    if (check.on.push) {
+      assert.ok(!branchMatches(check.on.push.branches ?? ['**'], 'fix/example'), 'a normal PR update should not launch two checks');
+    }
+    assert.ok(!branchMatches(deploy.on.push.branches, 'dev'));
     assert.ok(branchMatches(deploy.on.push.branches, 'main'));
     assert.equal(deploy.concurrency['cancel-in-progress'], false);
     assert.ok(deploy.on.release.types.includes('published'));
@@ -83,8 +88,9 @@ test('validation and publication have separate triggers and bundled files can re
 test('the PR build and tests can run independently, while deploy only builds validated sources', () => {
   const tasks = options => new Set(buildTasks(options).map(task => task.name));
   const gates = tasks({ buildAndGates: true });
-  assert.deepEqual(tasks({}), new Set([...gates, 'tests']));
+  assert.deepEqual(tasks({}), new Set([...gates, 'tests', 'browser']));
   assert.ok(!gates.has('tests'));
+  assert.ok(!gates.has('browser'));
   for (const name of ['check-physics', 'check-perf-budget', 'check:packs', 'tsc', 'vite-build']) {
     assert.ok(gates.has(name), name);
   }

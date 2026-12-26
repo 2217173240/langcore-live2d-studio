@@ -17,15 +17,25 @@ Copyright (c) 2026 Misakago / LangCore Live2D Studio Contributors.
 程序源码使用 GNU AGPL-3.0，完整条款见 LICENSE。
 请保留源码中的版权及许可声明。第三方组件遵循各自许可。
 
-运行方法
+在浏览器中运行
 
-使用 Node.js 22.18+ 或 24 LTS 与 pnpm，在包含 package.json 的目录中依次执行：
+解压后，在包含 package.json 的文件夹打开终端。准备 Node.js 22.18+ 或
+24 LTS 和 pnpm 12.8.1。首次安装通常需要联网，无需 Git 或 Python。
+只使用浏览器时，可在安装前将环境变量 ELECTRON_SKIP_BINARY_DOWNLOAD
+设为 1，跳过桌宠程序的下载。需要桌宠时保留默认安装设置。
+
 pnpm install --frozen-lockfile
 pnpm run dev
 
-打开终端显示的本地网址。执行 pnpm run build 生成 dist 目录，
-执行 pnpm run preview 预览。面捕运行时从已安装的依赖中恢复，
-面捕模型已随包提供，无需另行下载。
+打开终端显示的本地网址，保持终端运行。看到语核酱后可点击“快照”保存画面。
+按 Ctrl+C 停止服务。下次打开只需在同一目录执行 pnpm run dev。
+
+离线使用
+
+依赖安装完成后，内置角色和本地面捕可离线使用。启动时会自动从依赖中
+恢复面捕运行时，面捕模型已随包提供。远程扩展包和云端朗读需要联网。
+如需静态站点，运行 pnpm run build 生成 dist 目录，再运行 pnpm run preview
+并打开显示的网址。浏览器需要通过 HTTP 加载页面，直接双击 index.html 无法启动。
 
 包内只附语核酱的头像、绑定数据和所需图层。未附其他角色、工坊封面、
 二维码、宣传图、动画、视频和背景音乐。闪卡使用实时模型与渐变背景，
@@ -38,4 +48,24 @@ Credit Misakago and keep all copyright and license notices. Do not distribute
 adapted assets without separate permission. See public/model/NOTICE.txt
 and docs/ASSETS_LICENSE.md for CC BY-NC-ND 4.0 terms.
 Studio source code is licensed separately under GNU AGPL-3.0. See LICENSE.
-Use Node.js 22.18+ or 24 LTS with pnpm. Run pnpm install --frozen-lockfile, then pnpm run dev.
+
+Run in a browser
+
+Extract the ZIP and open a terminal in the folder containing package.json.
+Use Node.js 22.18+ or 24 LTS and pnpm 12.8.1. The first install usually needs
+internet access. Git and Python are optional. For browser use only, you can set
+ELECTRON_SKIP_BINARY_DOWNLOAD to 1 before installing to skip the Desktop Pet
+download. Leave it unset if you want Desktop Pet.
+
+pnpm install --frozen-lockfile
+pnpm run dev
+
+Open the local URL printed in the terminal. Keep the terminal open while using
+Studio. Click Snap to save a picture. Press Ctrl+C to stop the server.
+Next time, run pnpm run dev in the same folder.
+
+After installation, the bundled character and local face tracking work offline.
+The model is included and the runtime loads from installed dependencies.
+Remote packages and cloud speech require internet access.
+For a static build, run pnpm run build, then pnpm run preview. Open the local
+HTTP URL printed in the terminal. Double-clicking index.html will not start Studio.

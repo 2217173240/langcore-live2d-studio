@@ -2,35 +2,103 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { browserTest } from '../helpers/browser.mjs';
 
+async function command(page, name) {
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog');
+  await palette.getByRole('combobox').fill(name);
+  await palette.getByRole('option', { name: new RegExp(name, 'i') }).first().click();
+}
+
+async function tools(page, name) {
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+}
+
+async function exportLook(page) {
+  const ready = page.waitForEvent('download');
+  await command(page, 'Export look');
+  return JSON.parse(await readFile(await (await ready).path(), 'utf8'));
+}
+
+browserTest('look actions wait for the selected character and work after a failed first load is retried', async (t, { page, origin }) => {
+  const rig = '**/model/rig.json*';
+  const gate = Promise.withResolvers();
+  t.after(() => gate.resolve());
+  await page.route(rig, async (route) => {
+    await gate.promise;
+    await route.abort();
+  });
+  const downloads = [];
+  const pickers = [];
+  page.on('download', (file) => downloads.push(file.suggestedFilename()));
+  page.on('filechooser', (picker) => pickers.push(picker));
+  await page.goto(origin + '/?mode=manual&char=langcore');
+  await page.getByText('Loading model...').waitFor();
+  await tools(page, 'Export look');
+  const feedback = page.locator('.studio-toast > span');
+  assert.match(await feedback.innerText(), /load the selected character/i);
+  await command(page, 'Import look');
+  gate.resolve();
+  await page.getByRole('alert').getByText(/Failed to load model/).waitFor();
+  await command(page, 'Export look');
+  await tools(page, 'Import look');
+  assert.match(await feedback.innerText(), /load the selected character/i);
+  await page.unroute(rig);
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await page.getByTestId('outfit-accessories-toggle').waitFor();
+  assert.deepEqual(downloads, []);
+  assert.deepEqual(pickers, []);
+  const { preset } = await exportLook(page);
+  assert.equal(preset.partStates.strap_L.visible, true);
+  assert.equal(downloads.length, 1);
+});
+
 browserTest('importing a version 1 look restores visibility overrides and undo returns to the previous look', async (_t, { page, origin }) => {
   await page.goto(origin + '/?mode=manual&char=langcore');
   await page.getByTestId('outfit-accessories-toggle').waitFor();
-  const command = async (name) => {
-    await page.keyboard.press('Control+k');
-    const palette = page.getByRole('dialog');
-    await palette.getByRole('combobox').fill(name);
-    await palette.getByRole('option', { name: new RegExp(name, 'i') }).first().click();
-  };
-  const exportLook = async () => {
-    const ready = page.waitForEvent('download');
-    await command('Export look');
-    return JSON.parse(await readFile(await (await ready).path(), 'utf8'));
-  };
-  const before = await exportLook();
+  const before = await exportLook(page);
   const incoming = structuredClone(before);
   incoming.preset.partStates.strap_L.visible = false;
   incoming.preset.exprPartOverrides = { strap_L: false };
   const chooser = page.waitForEvent('filechooser');
-  await command('Import look');
+  await command(page, 'Import look');
   await (await chooser).setFiles({
     name: 'portrait.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(incoming)),
   });
   await page.getByText('Look restored', { exact: true }).waitFor();
-  const restored = await exportLook();
+  const restored = await exportLook(page);
   assert.equal(restored.preset.partStates.strap_L.visible, false);
   assert.deepEqual(restored.preset.exprPartOverrides, { strap_L: false });
   await page.keyboard.press('Control+z');
-  const undone = await exportLook();
+  const undone = await exportLook(page);
   assert.deepEqual(undone.preset.partStates, before.preset.partStates);
   assert.deepEqual(undone.preset.exprPartOverrides, before.preset.exprPartOverrides);
+});
+
+browserTest('reselecting the same look file preserves the previous manual edit and the redo stack', async (_t, { page, origin }) => {
+  await page.goto(origin + '/?mode=manual&char=langcore');
+  const outfit = page.getByTestId('outfit-accessories-toggle');
+  await outfit.waitFor();
+  const original = await exportLook(page);
+  await outfit.click();
+  const edited = await exportLook(page);
+  assert.equal(edited.preset.partStates.strap_L.visible, false);
+  const select = async (open, doc) => {
+    const ready = page.waitForEvent('filechooser');
+    await open(page, 'Import look');
+    await (await ready).setFiles({
+      name: '冬装.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)),
+    });
+  };
+  await select(tools, original);
+  await page.getByText('Look restored', { exact: true }).waitFor();
+  await select(command, original);
+  await page.getByText('No changes to the current look.', { exact: true }).waitFor();
+  assert.equal(await page.locator('.studio-toast button').count(), 0);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await exportLook(page), edited);
+  await select(tools, edited);
+  await page.getByText('No changes to the current look.', { exact: true }).waitFor();
+  await page.keyboard.press('Control+Shift+z');
+  assert.deepEqual(await exportLook(page), original);
 });

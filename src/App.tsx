@@ -112,7 +112,7 @@ const LazyHoloCardStage = lazy(() =>
   import('./components/HoloCardStage').then((m) => ({ default: m.HoloCardStage }))
 );
 const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
-const LazyLayerAssemblerModal = lazy(() => import('./components/LayerAssemblerModal'));
+const LazyLayerAssemblerModal = lazyPanel(() => import('./components/LayerAssemblerModal'), 'default');
 import { requestMic, type MicDevice } from './engine/micDevice';
 import { useMicDevice } from './hooks/useMicDevice';
 import { useLazyRef, useStudioMusic } from './hooks/useStudioMusic';
@@ -135,7 +135,7 @@ const LazyMiniStagePipView = lazy(() =>
   import('./components/MiniStagePipView').then((m) => ({ default: m.MiniStagePipView }))
 );
 import type { MobileSheetId } from './components/MobileStudioChrome';
-import { LazyChunkBoundary } from './components/LazyChunkBoundary';
+import { LazyChunkBoundary, lazyPanel } from './components/LazyChunkBoundary';
 import { createRetryableLazy, LAZY_CHUNK_COPY } from './components/lazyChunkLoader';
 const mobileStudioChromeLoader = createRetryableLazy(
   () => import('./components/MobileStudioChrome').then((m) => ({ default: m.MobileStudioChrome })),
@@ -143,9 +143,7 @@ const mobileStudioChromeLoader = createRetryableLazy(
 );
 import { WorkshopShelf } from './components/WorkshopShelf';
 import { itemSlug } from './sarCard/sarPresets';
-const LazyCommandPalette = lazy(() =>
-  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
-);
+const LazyCommandPalette = lazyPanel(() => import('./components/CommandPalette'), 'CommandPalette');
 import type { CubismExportSummary } from './components/CubismExportDialog';
 const cubismExportDialogLoader = createRetryableLazy(
   () => import('./components/CubismExportDialog').then((m) => ({ default: m.CubismExportDialog })),
@@ -167,13 +165,14 @@ const LazyRegionFeedback = lazy(() =>
 import { StudioQuickActions } from './components/StudioQuickActions';
 import { isSliderKeyboardKey } from './components/sliderCoalescer';
 const loadStudioTools = () => import('./components/StudioTools');
-const LazyQQGroupDialog = lazy(() => loadStudioTools().then((m) => ({ default: m.QQGroupDialog })));
-const LazySourceNotice = lazy(() => loadStudioTools().then((m) => ({ default: m.SourceNotice })));
-const LazyStudioTools = lazy(() => loadStudioTools().then((m) => ({ default: m.StudioTools })));
-const LazyShareFallback = lazy(() => loadStudioTools().then((m) => ({ default: m.ShareFallback })));
+const LazyQQGroupDialog = lazyPanel(loadStudioTools, 'QQGroupDialog');
+const LazySourceNotice = lazyPanel(loadStudioTools, 'SourceNotice');
+const LazyStudioTools = lazyPanel(loadStudioTools, 'StudioTools');
+import { ShareFallback } from './components/StudioDialog';
 import { TourInvite, TOUR_DONE_KEY } from './components/StudioTourInvite';
-const LazyStudioTour = lazy(() =>
-  import('./components/StudioTour').then((m) => ({ default: m.StudioTour }))
+const studioTourLoader = createRetryableLazy(
+  () => import('./components/StudioTour').then((m) => ({ default: m.StudioTour })),
+  { exportName: 'StudioTour' }
 );
 import { filterParamDefinitionsForCapabilities } from './components/studioPanelModel';
 import { useStudioExtras } from './components/studioI18nExtras';
@@ -253,9 +252,7 @@ import {
   wearAccessory,
   type WornAccessory,
 } from './accessories/userAccessories';
-const LazyExtensionHubPanel = lazy(() =>
-  import('./packages/ExtensionHubPanel').then((m) => ({ default: m.ExtensionHubPanel }))
-);
+const LazyExtensionHubPanel = lazyPanel(() => import('./packages/ExtensionHubPanel'), 'ExtensionHubPanel');
 import { loadLocalCharacterFolder, loadLocalCharacterZip, prepareRigExport } from './packages/localCharacterPack';
 import { LOCAL_PACK_TOAST_COPY } from './packages/packageToastCopy';
 import {
@@ -312,7 +309,6 @@ import {
   clearObsReceivedAccessoryCache,
   clearObsSentAccessoryCache,
   prepareAccessoriesForObsSync,
-  probeObsBridge,
 } from './bridge/obsBridgeClient';
 import {
   UNAVAILABLE_OBS_STATUS,
@@ -619,28 +615,18 @@ export function App() {
   const [mobileSheet, setMobileSheet] = useState<MobileSheetId>(null);
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
   const [chromeHidden, setChromeHidden] = useState(false);
-  const [parameterTarget, setParameterTarget] = useState<ParamDefinition | null>(null);
+  const [editorTarget, setEditorTarget] = useState<ParamDefinition | InspectorTab | null>(null);
+  const revealGroup = typeof editorTarget === 'string' ? undefined : editorTarget?.group;
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('params');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [privacyConfirmOpen, setPrivacyConfirmOpen] = useState<boolean>(false);
   const [, setLazyChunkRetryTick] = useState(0);
-  const retryMobileChromeChunk = useCallback(() => {
-    mobileStudioChromeLoader.reset();
+  const retryPanel = (loader: { reset(): void }) => {
+    loader.reset();
     setLazyChunkRetryTick((n) => n + 1);
-  }, []);
-  const retryShortcutHelpChunk = useCallback(() => {
-    shortcutHelpModalLoader.reset();
-    setLazyChunkRetryTick((n) => n + 1);
-  }, []);
-  const retryCubismExportChunk = useCallback(() => {
-    cubismExportDialogLoader.reset();
-    setLazyChunkRetryTick((n) => n + 1);
-  }, []);
-  const retryPrivacyConfirmChunk = useCallback(() => {
-    privacyConfirmDialogLoader.reset();
-    setLazyChunkRetryTick((n) => n + 1);
-  }, []);
+  };
+  const LazyStudioTour = studioTourLoader.getComponent();
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [manifest, setManifest] = useState<RigManifest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -1687,7 +1673,7 @@ export function App() {
           setTrackingMode('cursor');
         }
       }
-      setParameterTarget(null);
+      setEditorTarget(null);
       if (!e.matches) setMobileSheet(null);
       reframe();
     };
@@ -3356,6 +3342,12 @@ export function App() {
     handleChangeMode('webcam');
   }, [applyTrackingConfigPatch, handleChangeMode, handleChangeTrackingSource]);
 
+  // History stores the requested pose, even while the renderer is easing towards it.
+  const matchesPose = useCallback((params: Partial<ParamValues>) => {
+    const selected = { ...manualParamsRef.current, ...targetExprRef.current };
+    return Object.entries(params).every(([id, value]) => selected[id as ParamId] === value);
+  }, [manualParamsRef]);
+
   const handleSelectExpression = useCallback(
     (id: string) => {
       const pack = activePackRef.current;
@@ -3363,7 +3355,14 @@ export function App() {
       const label = preset
         ? formatExpressionLabel(preset, localeRef.current, t.exprNames)
         : (t.exprNames[id] ?? id);
-      pushHistory(label);
+      if (
+        activeExpressionRef.current !== id ||
+        activeVowelRef.current !== null ||
+        Object.keys(exprPartOverridesRef.current).length ||
+        (preset && !matchesPose(preset.params))
+      ) {
+        pushHistory(label);
+      }
       Object.assign(manualParamsRef.current, targetExprRef.current);
       exprPartOverridesRef.current = {};
       setExprPartOverrides({});
@@ -3391,7 +3390,7 @@ export function App() {
         ...(Object.keys(nextEffectiveVis).length > 0 ? { partVisibility: nextEffectiveVis } : {}),
       });
     },
-    [computeEffectiveVisibility, manualParamsRef, pushHistory, pushSharedControl, t.exprNames]
+    [computeEffectiveVisibility, manualParamsRef, matchesPose, pushHistory, pushSharedControl, t.exprNames]
   );
   const handleSelectExpressionRef = useRef(handleSelectExpression);
   handleSelectExpressionRef.current = handleSelectExpression;
@@ -3457,14 +3456,16 @@ export function App() {
   }, []);
 
   const handleSelectVowel = useCallback((vowel: VowelPreset) => {
-    pushHistory(t.vowels + ' · ' + (vowel.id === 'REST' ? t.vowelRest : vowel.id));
+    if (activeVowelRef.current !== vowel.id || !matchesPose(vowel.params)) {
+      pushHistory(t.vowels + ' · ' + (vowel.id === 'REST' ? t.vowelRest : vowel.id));
+    }
     setActiveVowelId(vowel.id);
     targetExprRef.current = { ...targetExprRef.current, ...vowel.params };
     if (petOpenRef.current) {
       Object.assign(manualParamsRef.current, vowel.params);
       sendPetManualPatch(vowel.params);
     }
-  }, [manualParamsRef, pushHistory, sendPetManualPatch, t.vowelRest, t.vowels]);
+  }, [manualParamsRef, matchesPose, pushHistory, sendPetManualPatch, t.vowelRest, t.vowels]);
 
   const applyManualParams = useCallback((params: Partial<ParamValues>) => {
     const expression = targetExprRef.current;
@@ -4381,27 +4382,17 @@ export function App() {
     })
   );
 
-  // Probe & connect to the local Vite OBS live mirror WebSocket bridge (skipped silently on static hosts)
+  // Vite advertises the bridge on the document. The socket supplies the initial
+  // status and can reconnect even when a separate HTTP request would fail.
   useEffect(() => {
     if (bridges?.obs === undefined) return;
-    const advertised = bridges.obs;
     let cancelled = false;
     let sock: ObsBridgeSocket | null = null;
 
-    async function initObsBridge() {
-      const status = advertised ? await probeObsBridge() : null;
-      if (cancelled) return;
-      if (!status) {
-        setObsBridgeStatus(UNAVAILABLE_OBS_STATUS);
-        setObsBridgeChecked(true);
-        return;
-      }
-      setObsBridgeStatus(status);
-      obsCountRef.current = status.obsCount;
-      if (!isObsMode) {
-        setObsBridgeChecked(true);
-      }
-
+    if (!bridges.obs) {
+      setObsBridgeStatus(UNAVAILABLE_OBS_STATUS);
+      setObsBridgeChecked(true);
+    } else {
       sock = new ObsBridgeSocket(
         isObsMode ? 'obs' : 'studio',
         (msg: ObsBridgeMessage) => {
@@ -4496,7 +4487,6 @@ export function App() {
       obsSocketRef.current = sock;
     }
 
-    void initObsBridge();
     return () => {
       cancelled = true;
       obsStateSyncThrottleRef.current.cancel();
@@ -4724,11 +4714,15 @@ export function App() {
     agentDriverRef.current?.notifyCapabilitiesChanged();
   }, [activePack.id, effectivePartStates]);
 
+  // A previous character can remain visible while the selected one loads or after it fails.
+  const selectedRig = !loadError && shownPack === requestedPack && manifest?.packId === targetCharacterId
+    ? manifest : null;
+
   const handleSnapshot = useCallback(() => {
+    if (!selectedRig) return showToast(t.characterNotReady);
     const renderer = rendererRef.current;
     const mainCanvas = canvasRef.current;
-    const drawn = drawnStageRef.current.manifest;
-    if (!renderer || !mainCanvas || drawn?.packId !== activePack.id) return showToast(t.snapshotFailed);
+    if (!renderer || !mainCanvas) return showToast(t.snapshotFailed);
     const readable = (canvas: HTMLCanvasElement) => {
       const gl = canvas.getContext('webgl2');
       return stageRef.current?.contains(canvas) && gl && !gl.isContextLost() &&
@@ -4737,9 +4731,9 @@ export function App() {
     const ready = () =>
       !miniStageOpenRef.current && !petOpenRef.current && !holoCardOpenRef.current && !sarCardOpenRef.current &&
       drawnStageRef.current.cast === stageCast && stageCastRef.current === stageCast &&
-      drawnStageRef.current.manifest === drawn && isRendererManifestActive(renderer, drawn) && readable(mainCanvas);
+      drawnStageRef.current.manifest === selectedRig && isRendererManifestActive(renderer, selectedRig) && readable(mainCanvas);
     if (!ready()) return showToast(t.snapshotFailed);
-    const filename = `${activePack.id}-live2d-${Date.now()}.png`;
+    const filename = `${selectedRig.packId}-live2d-${Date.now()}.png`;
     const download = (href: string) => {
       if (!href.startsWith('data:image/png')) return showToast(t.snapshotFailed);
       const a = document.createElement('a');
@@ -4800,7 +4794,7 @@ export function App() {
     backdrop.onerror = () => showToast(t.snapshotFailed);
     backdrop.src = backdropUrl;
   }, [
-    activePack.id,
+    selectedRig,
     drawnStageRef,
     guestRuntimesRef,
     visibleStageTheme,
@@ -4809,21 +4803,21 @@ export function App() {
     showToast,
     stageCast,
     renderOptions.backgroundColorId,
+    t.characterNotReady,
     t.snapshotFailed,
     t.toastSnapshotSaved,
   ]);
 
-  const captureExportRig = useCallback(() => {
+  const captureExportRig = useCallback((rig: RigManifest | null) => {
     const base = baseManifestRef.current;
-    if (!base || !manifest || base.packId !== manifest.packId) return null;
-    return snapshotRigForExport(base, manifest, wornAccessoriesRef.current);
-  }, [manifest]);
+    if (!base || !rig || base.packId !== rig.packId) return null;
+    return snapshotRigForExport(base, rig, wornAccessoriesRef.current);
+  }, []);
 
   const handleExportRigJson = useCallback(() => {
-    const snapshot = captureExportRig();
-    if (!snapshot) return;
-    const rig = prepareRigExport(activePack, snapshot, baseManifestRef.current);
-    if (!rig) return;
+    const snapshot = captureExportRig(selectedRig);
+    const rig = snapshot && prepareRigExport(activePack, snapshot, baseManifestRef.current);
+    if (!rig) return showToast(t.characterNotReady);
     const payload = {
       ...rig,
       currentParams: liveParamsRef.current,
@@ -4837,44 +4831,57 @@ export function App() {
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
     showToast(t.toastExported);
-  }, [activePack, captureExportRig, liveParamsRef, physicsConfig, showToast, t.toastExported]);
+  }, [activePack, captureExportRig, liveParamsRef, physicsConfig, selectedRig, showToast, t.characterNotReady, t.toastExported]);
 
   const lookFileRef = useRef<HTMLInputElement>(null);
+  const pendingLookImport = useRef<{ rig: RigManifest } | null>(null);
 
   const handleExportLook = useCallback(() => {
+    if (!selectedRig) return showToast(t.characterNotReady);
     const json = serializePreset(captureHistorySnapshot('exported look'));
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${activePack.id}-look-${Date.now()}.json`;
+    a.download = `${selectedRig.packId}-look-${Date.now()}.json`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
     showToast(t.toastLookExported);
-  }, [activePack.id, captureHistorySnapshot, showToast, t.toastLookExported]);
+  }, [captureHistorySnapshot, selectedRig, showToast, t.characterNotReady, t.toastLookExported]);
 
   const handleImportLook = useCallback(() => {
+    if (!selectedRig) return showToast(t.characterNotReady);
+    pendingLookImport.current = { rig: selectedRig };
     lookFileRef.current?.click();
-  }, []);
+  }, [selectedRig, showToast, t.characterNotReady]);
 
   const handleLookFile = useCallback(
     async (file: File | undefined) => {
-      if (!file) return;
+      const request = pendingLookImport.current;
+      if (!request) return;
       try {
+        if (!file) return;
         if (file.size > MAX_LOOK_BYTES) throw new Error('Oversized look');
-        const rig = manifestRef.current;
-        const look = parsePreset(await file.text());
-        if (!rig || rig !== manifestRef.current) throw new Error('Rig not ready');
+        const text = await file.text();
+        if (pendingLookImport.current !== request) return;
+        if (request.rig !== selectedRig || selectedRig !== manifestRef.current || selectedRig.packId !== targetCharacterIdRef.current) {
+          return showToast(t.lookTargetChanged);
+        }
+        const look = parsePreset(text);
         const current = captureHistorySnapshot(t.importLook);
-        const { preset, adapted } = fitLookToRig(look, current, PARAM_DEFINITIONS);
+        const { preset, adapted, changed } = fitLookToRig(look, current, PARAM_DEFINITIONS);
+        if (!changed) return showToast(t.lookUnchanged);
         pushHistory(t.importLook);
         applyHistorySnapshot(preset);
         showToast(adapted ? t.lookAdapted : t.toastLookImported, { canUndo: true });
       } catch {
-        showToast(t.toastImportFailed);
+        if (pendingLookImport.current === request) showToast(t.toastImportFailed);
+      } finally {
+        if (pendingLookImport.current === request) pendingLookImport.current = null;
       }
     },
-    [applyHistorySnapshot, captureHistorySnapshot, pushHistory, showToast, t.importLook, t.lookAdapted, t.toastLookImported, t.toastImportFailed]
+    [applyHistorySnapshot, captureHistorySnapshot, selectedRig, pushHistory, showToast, t.importLook,
+      t.lookAdapted, t.lookTargetChanged, t.lookUnchanged, t.toastLookImported, t.toastImportFailed]
   );
 
   const [cubismExportBusy, setCubismExportBusy] = useState(false);
@@ -4883,8 +4890,8 @@ export function App() {
 
   const handleExportCubism = useCallback(async () => {
     if (cubismExportBusyRef.current) return;
-    const snapshot = captureExportRig();
-    if (!snapshot) return;
+    const snapshot = captureExportRig(selectedRig);
+    if (!snapshot) return showToast(t.characterNotReady);
     const copy = CUBISM_EXPORT_COPY[locale];
     cubismExportBusyRef.current = true;
     setCubismExportBusy(true);
@@ -4916,7 +4923,7 @@ export function App() {
       cubismExportBusyRef.current = false;
       setCubismExportBusy(false);
     }
-  }, [activePack.expressions, captureExportRig, locale, showToast]);
+  }, [activePack.expressions, captureExportRig, locale, selectedRig, showToast, t.characterNotReady]);
 
   const handleCloseCubismExport = useCallback(() => setCubismExportResult(null), []);
 
@@ -5090,7 +5097,7 @@ export function App() {
     });
   }, []);
 
-  const handleOpenEditor = useCallback((tab: InspectorTab, parameter?: ParamDefinition) => {
+  const handleOpenEditor = useCallback((tab: InspectorTab, parameter?: ParamDefinition, fromSearch = false) => {
     setChromeHidden(false);
     setCastPanelOpen(false);
     setAccessoryPanelOpen(false);
@@ -5100,14 +5107,21 @@ export function App() {
       setInspectorOpen(true);
       setInspectorTab(tab);
     }
-    setParameterTarget(parameter ?? null);
+    setEditorTarget(parameter ?? (fromSearch ? tab : null));
   }, []);
 
   // Wait for the actual editor, including the lazy mobile sheet, before scheduling focus.
-  const revealParameter = useCallback((editor: HTMLDivElement | null) => {
-    if (!parameterTarget || !editor) return;
+  const revealEditor = useCallback((editor: HTMLDivElement | null) => {
+    if (!editorTarget || !editor) return;
+    if (typeof editorTarget === 'string') {
+      editor.scrollTop = 0;
+      const search = editor.querySelector<HTMLInputElement>('input[type="search"]');
+      (search ?? editor).focus({ preventScroll: true });
+      setEditorTarget(null);
+      return;
+    }
     const frame = requestAnimationFrame(() => {
-      const row = editor.querySelector<HTMLElement>(`[data-parameter="${parameterTarget.id}"]`);
+      const row = editor.querySelector<HTMLElement>(`[data-parameter="${editorTarget.id}"]`);
       // Only scroll the editor. Scrolling the full ancestor chain moves the iOS stage as well.
       if (row) {
         const item = row.getBoundingClientRect();
@@ -5115,22 +5129,22 @@ export function App() {
         editor.scrollTop += item.top - panel.top + (item.height - panel.height) / 2;
       }
       (row?.querySelector<HTMLInputElement>('input:enabled') ?? row)?.focus({ preventScroll: true });
-      setParameterTarget(null);
+      setEditorTarget(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [parameterTarget]);
+  }, [editorTarget]);
 
   useEffect(() => {
-    if (!parameterTarget) return;
+    if (!editorTarget) return;
     // A new gesture (including Escape or a chunk retry) supersedes a pending jump.
-    const cancel = () => setParameterTarget(null);
+    const cancel = () => setEditorTarget(null);
     window.addEventListener('keydown', cancel, true);
     window.addEventListener('pointerdown', cancel, true);
     return () => {
       window.removeEventListener('keydown', cancel, true);
       window.removeEventListener('pointerdown', cancel, true);
     };
-  }, [parameterTarget]);
+  }, [editorTarget]);
 
   const handleOpenCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
   const handleCloseCommandPalette = useCallback(() => setCommandPaletteOpen(false), []);
@@ -5474,6 +5488,12 @@ export function App() {
           setAccessoryPanelOpen(false);
           document.querySelector<HTMLElement>(trigger + ', .studio-more')?.focus({ preventScroll: true });
         } else if (mobileSheet) {
+          // Let the browser clear a search before closing its sheet.
+          if (e.target instanceof HTMLInputElement && e.target.type === 'search' && e.target.value) return;
+          if (e.target instanceof Element && e.target.closest('.studio-sheet')) {
+            document.querySelector<HTMLButtonElement>('[data-tour="tabs"] button[aria-expanded="true"]')
+              ?.focus({ preventScroll: true });
+          }
           setMobileSheet(null);
         }
         return;
@@ -5519,7 +5539,7 @@ export function App() {
         handleToggleChrome();
       } else if (lower === 'a' && outfitAccessoryIds.length > 0) {
         e.preventDefault();
-        handleToggleOutfitAccessories();
+        if (!e.repeat) handleToggleOutfitAccessories();
       } else if (e.key === '0') {
         e.preventDefault();
         handleResetView();
@@ -5724,8 +5744,8 @@ export function App() {
               />
 
               <InspectorPanel
-                parameterEditorRef={revealParameter}
-                revealGroup={parameterTarget?.group}
+                editorRef={revealEditor}
+                revealGroup={revealGroup}
                 open={inspectorOpen}
                 onToggleOpen={handleToggleInspector}
                 tab={inspectorTab}
@@ -5765,13 +5785,13 @@ export function App() {
         <div inert={mobileChromeOff} aria-hidden={mobileChromeOff} className={mobileChromeOff ? 'chrome-off' : 'contents'}>
         <LazyChunkBoundary
           variant="chrome"
-          onRetry={retryMobileChromeChunk}
+          onRetry={() => retryPanel(mobileStudioChromeLoader)}
         >
         <MobileChrome
           key={mobileStudioChromeLoader.getAttempt()}
           quickActions={quickActions}
-          parameterEditorRef={revealParameter}
-          revealGroup={parameterTarget?.group}
+          editorRef={revealEditor}
+          revealGroup={revealGroup}
           activeCharacterId={activePack.id}
           onSelectCharacter={handleSelectCharacter}
           characterLoading={isSwitchingCharacter}
@@ -5961,13 +5981,11 @@ export function App() {
         )}
 
         {assemblerOpen && !isObsMode && (
-          <Suspense fallback={null}>
-            <LazyLayerAssemblerModal
-              onClose={() => setAssemblerOpen(false)}
-              onCommit={commitImportedLocalPacks}
-              reservedIds={assemblerReservedIds}
-            />
-          </Suspense>
+          <LazyLayerAssemblerModal
+            onClose={() => setAssemblerOpen(false)}
+            onCommit={commitImportedLocalPacks}
+            reservedIds={assemblerReservedIds}
+          />
         )}
 
         {!petStatus.open && !isObsMode && miniStageOpen && (
@@ -6050,7 +6068,7 @@ export function App() {
               onClose={closeRegionFeedback}
               canvasRef={canvasRef}
               manifest={manifest}
-              getParts={() => captureExportRig()?.parts ?? []}
+              getParts={() => captureExportRig(manifest)?.parts ?? []}
               partStates={effectivePartStates}
               view={mobileFeedbackView ?? mainActorView}
               mobile={isMobile}
@@ -6403,7 +6421,6 @@ export function App() {
       )}
 
       {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && accessoryPanelOpen && (
-        <Suspense fallback={null}>
           <LazyExtensionHubPanel
             open={accessoryPanelOpen}
             onClose={handleCloseAccessoryPanel}
@@ -6474,7 +6491,6 @@ export function App() {
             }}
             onNotify={showToast}
           />
-        </Suspense>
       )}
 
       {pendingConsentPlugin !== null && (
@@ -6646,18 +6662,9 @@ export function App() {
         </>
       )}
 
-      {groupOpen && !isObsMode && (
-        <Suspense fallback={null}>
-          <LazyQQGroupDialog onClose={() => setGroupOpen(false)} />
-        </Suspense>
-      )}
-      {sourceOpen && !isObsMode && (
-        <Suspense fallback={null}>
-          <LazySourceNotice onClose={() => setSourceOpen(false)} />
-        </Suspense>
-      )}
+      {groupOpen && !isObsMode && <LazyQQGroupDialog onClose={() => setGroupOpen(false)} />}
+      {sourceOpen && !isObsMode && <LazySourceNotice onClose={() => setSourceOpen(false)} />}
       {toolsOpen && !isObsMode && (
-        <Suspense fallback={null}>
           <LazyStudioTools
             mobile={isMobile} online={onlineLabel} theme={theme} render={renderOptions} stageThemeLabel={stageThemeLabel}
             backdrop={md3Backdrop} music={musicChoice} customMusic={Boolean(customMusicUrl)}
@@ -6672,17 +6679,11 @@ export function App() {
             onTour={handleReplayTour}
             onClose={() => setToolsOpen(false)}
           />
-        </Suspense>
       )}
-      {manualShare && (
-        <Suspense fallback={null}>
-          <LazyShareFallback {...manualShare} onClose={() => setManualShare(null)} />
-        </Suspense>
-      )}
+      {manualShare && <ShareFallback {...manualShare} onClose={() => setManualShare(null)} />}
 
       {/* Command Palette (⌘K / Ctrl+K) */}
       {!isObsMode && commandPaletteOpen && (
-        <Suspense fallback={null}>
           <LazyCommandPalette
             onOpenGroup={handleOpenGroup}
             capabilities={capabilities}
@@ -6750,7 +6751,6 @@ export function App() {
           onReplayTour={handleReplayTour}
           onToggleChrome={handleToggleChrome}
         />
-        </Suspense>
       )}
 
       {!isObsMode && chromeHidden && (
@@ -6779,7 +6779,7 @@ export function App() {
         return (
           <LazyChunkBoundary
             variant="modal"
-            onRetry={retryShortcutHelpChunk}
+            onRetry={() => retryPanel(shortcutHelpModalLoader)}
             onDismiss={handleCloseShortcuts}
           >
             <ShortcutHelp
@@ -6795,7 +6795,7 @@ export function App() {
         return (
           <LazyChunkBoundary
             variant="modal"
-            onRetry={retryCubismExportChunk}
+            onRetry={() => retryPanel(cubismExportDialogLoader)}
             onDismiss={handleCloseCubismExport}
           >
             <CubismDialog
@@ -6812,7 +6812,7 @@ export function App() {
           <LazyChunkBoundary
             variant="modal"
             safetyNote={LAZY_CHUNK_COPY[locale].privacySafeNote}
-            onRetry={retryPrivacyConfirmChunk}
+            onRetry={() => retryPanel(privacyConfirmDialogLoader)}
             onDismiss={handleCancelPrivacyOff}
           >
             <PrivacyDialog
@@ -6825,9 +6825,13 @@ export function App() {
         );
       })()}
       {!isObsMode && tourOpen && (
-        <Suspense fallback={null}>
+        <LazyChunkBoundary
+          variant="modal"
+          onRetry={() => retryPanel(studioTourLoader)}
+          onDismiss={() => handleCloseTour(false)}
+        >
           <LazyStudioTour open={tourOpen} isMobile={isMobile} onClose={handleCloseTour} />
-        </Suspense>
+        </LazyChunkBoundary>
       )}
 
       {!isObsMode && !isInitialLoading && !loadError && !chromeHidden &&
