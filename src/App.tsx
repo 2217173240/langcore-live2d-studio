@@ -478,6 +478,16 @@ function clientToClip(el: Element | null, clientX: number, clientY: number): [nu
   return [((clientX - r.left) / r.width) * 2 - 1, -(((clientY - r.top) / r.height) * 2 - 1)];
 }
 
+function isTabOnlyCharacter(pack: CharacterPack | undefined): boolean {
+  return Boolean(pack?.localSource && !pack.localSource.sourceId.startsWith('avatars:'));
+}
+
+function portableCast(cast: StageCast): StageCast {
+  const guests = cast.guests.filter(guest => !isTabOnlyCharacter(findCharacterPack(guest.characterId)));
+  if (guests.length === cast.guests.length) return cast;
+  return guests.length ? recoverIfUnlinked({ main: cast.main, guests }, cast.guests) : createSoloCast();
+}
+
 function parseInitialQuery() {
   if (typeof window === 'undefined') {
     return {
@@ -607,6 +617,7 @@ export function App() {
   const rigLoadControllerRef = useRef<AbortController | null>(null);
   const pendingSwitch = useRef<CharacterSwitch | null>(null);
   const characterSelectionChanged = useRef(false);
+  const localImportSelection = useRef(0);
   const [shownPack, setShownPack] = useState<CharacterPack | null>(null);
   const shownCharacterId = shownPack?.id ?? null;
   const [contextRestoreTick, setContextRestoreTick] = useState(0);
@@ -855,16 +866,15 @@ export function App() {
   const wornBlobUrlsRef = useRef<Set<string>>(new Set());
   const guestRuntimesRef = useLazyRef<GuestRuntimeRegistry>(() => new Map());
   const mainHeldParamsRef = useLazyRef(createDefaultParams);
+  const preserveSavedGroup = useRef(Boolean(initialQueryRef.current.rawCastParam));
   useEffect(() => {
     if (isObsMode || pendingCastRef.current) return;
-    // Opening a solo link must not erase the recipient's saved group. Explicit edits still persist.
-    if (
-      stageCast === initialCastPlanRef.current.initialCast &&
-      !stageCast.guests.length &&
-      initialQueryRef.current.rawCastParam
-    ) return;
-    storeCast(stageCast);
-  }, [initialCastPlanRef, initialQueryRef, isObsMode, stageCast]);
+    // A solo link and its temporary guests leave the recipient's saved group intact.
+    const saved = portableCast(stageCast);
+    if (preserveSavedGroup.current && !saved.guests.length) return;
+    preserveSavedGroup.current = false;
+    storeCast(saved);
+  }, [isObsMode, stageCast]);
   // Fit newly arranged groups, but leave custom framing and explicit link coordinates alone.
   const castGuestCount = stageCast.guests.length;
   const hasExplicitLinkView =
@@ -1106,7 +1116,7 @@ export function App() {
   const requestedPack = findCharacterPack(targetCharacterId) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
   const activePack = shownPack && findCharacterPack(selection.activeId) ? shownPack : requestedPack;
   // The optional self-hosted avatars directory is also available to the OBS page.
-  const privateObsPack = Boolean(activePack.localSource && !activePack.localSource.sourceId.startsWith('avatars:'));
+  const privateObsPack = isTabOnlyCharacter(activePack);
   obsPauseRenderRef.current = obsPauseRender && !privateObsPack;
   const activePackRef = useRef(activePack);
   activePackRef.current = activePack;
@@ -1451,6 +1461,7 @@ export function App() {
     }
     if (previous?.source === 'agent') previous.finish?.(false);
     characterSelectionChanged.current = true;
+    ++localImportSelection.current;
     rigLoadControllerRef.current?.abort();
     rigLoadControllerRef.current = null;
     window.clearTimeout(toastTimerRef.current);
@@ -2153,7 +2164,7 @@ export function App() {
       }
       const nextCast = removeGuestsFromRepo(stageCastRef.current, repoSpec, retained);
       if (prevPendingCast && !nextPendingCast && nextCast === stageCastRef.current && !isObsMode) {
-        storeCast(nextCast);
+        storeCast(portableCast(nextCast));
       }
       stageCastRef.current = nextCast;
       setStageCast(nextCast);
@@ -2267,7 +2278,7 @@ export function App() {
               stageCastRef.current = hydrated.cast;
               setStageCast(hydrated.cast);
             } else if (!hydrated.nextPending && !isObsMode) {
-              storeCast(stageCastRef.current);
+              storeCast(portableCast(stageCastRef.current));
             }
           }
         }
@@ -2359,7 +2370,7 @@ export function App() {
           !isObsMode &&
           shouldFlushCastStorageOnAutoLoadComplete(pending, hadError, stageCastRef.current)
         ) {
-          storeCast(stageCastRef.current);
+          storeCast(portableCast(stageCastRef.current));
         }
       }
     );
@@ -2861,6 +2872,7 @@ export function App() {
   const handleSelectCharacter = useCallback(
     (id: CharacterId) => {
       if (id === targetCharacterId) {
+        ++localImportSelection.current;
         if (loadError) retryCharacterLoad();
         return;
       }
@@ -2887,12 +2899,12 @@ export function App() {
   );
 
   const commitImportedLocalPacks = useCallback(
-    (packs: readonly CharacterPack[]) => {
+    (packs: readonly CharacterPack[], select = true) => {
       const deduped = deduplicateLocalCharacterPacks(packs);
       registerRemoteCharacterPacks(deduped);
       setLocalCharacterPacks(getLocalCharacterPacks());
       if (deduped.length > 0) {
-        handleSelectCharacter(deduped[0].id);
+        if (select) handleSelectCharacter(deduped[0].id);
         if (petOpenRef.current || petBusyRef.current) return;
         const names = deduped.map((p) => resolvePackCopy(p, localeRef.current).name).join(' / ');
         showToast(LOCAL_PACK_TOAST_COPY[localeRef.current].localPackLoadedToast(names));
@@ -2901,20 +2913,19 @@ export function App() {
     [handleSelectCharacter, showToast]
   );
 
-  const handleImportLocalCharacterZip = useCallback(
-    async (file: File) => {
+  const handleImportLocalCharacter = useCallback(
+    async (source: File | FileList) => {
+      const selection = ++localImportSelection.current;
       const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
-      const packs = await loadLocalCharacterZip(file, reserved);
-      commitImportedLocalPacks(packs);
-    },
-    [commitImportedLocalPacks]
-  );
-
-  const handleImportLocalCharacterFolder = useCallback(
-    async (files: FileList) => {
-      const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
-      const packs = await loadLocalCharacterFolder(files, reserved);
-      commitImportedLocalPacks(packs);
+      const packs = await (source instanceof File
+        ? loadLocalCharacterZip(source, reserved)
+        : loadLocalCharacterFolder(source, reserved));
+      if (unmountedRef.current) {
+        for (const pack of packs) pack.localSource?.revoke();
+        return;
+      }
+      // Keep the packs available without replacing a newer choice on stage.
+      commitImportedLocalPacks(packs, selection === localImportSelection.current);
     },
     [commitImportedLocalPacks]
   );
@@ -4043,6 +4054,8 @@ export function App() {
   }, [showToast]);
 
   const handleCopyShareUrl = useCallback(() => {
+    if (isTabOnlyCharacter(activePack)) return showToast(t.sharePrivateLead);
+    const cast = portableCast(stageCast);
     const shareUrl = buildStudioShareUrl({
       baseHref: window.location.href,
       characterId: activePack.id,
@@ -4053,7 +4066,7 @@ export function App() {
       backgroundStyle: renderOptions.backgroundStyle,
       backgroundColorId: renderOptions.backgroundColorId,
       stageThemeKey: visibleStageTheme?.key,
-      encodedCast: encodeCast(stageCast),
+      encodedCast: encodeCast(cast),
       loadedPackageSpecs: loadedPackages.map((p) => p.repo.spec),
       activeAccessoryRepo,
       holoCardOpen,
@@ -4061,7 +4074,8 @@ export function App() {
     });
     const importedCard = holoCardOpen && (holoCardSettings.subjectMode === 'imported' || holoCardSettings.bgPreset === 'custom');
     const localMedia = importedCard || renderOptions.backgroundStyle === 'image' || musicChoice === 'custom' || wornAccessories.length > 0;
-    void copyStudioLink(shareUrl, t.shareLink, t.toastShareCopied, localMedia ? t.shareLocalNote : undefined);
+    const note = [cast !== stageCast && t.sharePrivateGuests, localMedia && t.shareLocalNote].filter(Boolean).join(' ');
+    void copyStudioLink(shareUrl, t.shareLink, t.toastShareCopied, note);
   }, [
     activeAccessoryRepo,
     visibleStageTheme,
@@ -4078,9 +4092,12 @@ export function App() {
     t.shareLink,
     t.toastShareCopied,
     t.shareLocalNote,
+    t.sharePrivateLead,
+    t.sharePrivateGuests,
+    showToast,
     musicChoice,
     wornAccessories.length,
-    activePack.id,
+    activePack,
     trackingMode,
   ]);
 
@@ -6622,8 +6639,8 @@ export function App() {
             }}
             onUnloadRepo={handleUnloadPackageRepo}
             localCharacterPacks={localCharacterPacks}
-            onImportLocalCharacterZip={handleImportLocalCharacterZip}
-            onImportLocalCharacterFolder={handleImportLocalCharacterFolder}
+            onImportLocalCharacterZip={handleImportLocalCharacter}
+            onImportLocalCharacterFolder={handleImportLocalCharacter}
             onOpenLayerAssembler={() => setAssemblerOpen(true)}
             onUnloadLocalCharacterPack={handleUnloadLocalCharacterPack}
             activeCharacterId={activePack.id}
