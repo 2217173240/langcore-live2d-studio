@@ -1,6 +1,7 @@
 import type { ParamId } from './live2d.ts';
 
 export const AGENT_QUEUE_CAPACITY = 64;
+export const UPLOAD_EXPORT_TIMEOUT_MS = 30_000;
 
 export type AgentClientRole = 'studio' | 'pet';
 
