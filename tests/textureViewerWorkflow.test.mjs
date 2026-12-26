@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { createTextureViewerServer } from '../scripts/texture-viewer/server.mjs';
+
+// Use the default pack, which is also present in the single-character source archive.
+async function openViewer(t) {
+  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'texture-viewer-'));
+  const publicDir = path.join(repoRoot, 'public');
+  const charsSrcDir = path.join(repoRoot, 'src/characters');
+  const server = createTextureViewerServer({ repoRoot, publicDir, charsSrcDir });
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+    fs.rmSync(repoRoot, { recursive: true, force: true });
+  });
+  for (const dir of ['src/characters/langcore', 'public/model']) {
+    fs.cpSync(new URL('../' + dir, import.meta.url), path.join(repoRoot, dir), { recursive: true });
+  }
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const rigPath = path.join(publicDir, 'model/rig.json');
+  const rig = JSON.parse(fs.readFileSync(rigPath));
+  const part = rig.parts.find(p => p.id === 'mouth_pout');
+  const replacement = fs.readFileSync(path.join(publicDir, 'model/parts/mouth_teeth.png'));
+  const saveUrl = base + '/api/save-part?char=langcore&part=mouth_pout';
+  const moveLayer = () => {
+    part.src = './model/parts/mouth_pout_v2.png';
+    fs.copyFileSync(path.join(publicDir, 'model/parts/mouth_closed.png'), path.join(publicDir, part.src));
+    fs.writeFileSync(rigPath, JSON.stringify(rig));
+  };
+  return { repoRoot, publicDir, charsSrcDir, server, base, part, replacement, saveUrl, moveLayer };
+}
+
+test('a changed layer path rejects the old selection and only a fresh selection can overwrite it', async t => {
+  const { repoRoot, publicDir, base, part, replacement, saveUrl, moveLayer } = await openViewer(t);
+  const select = async () => {
+    const data = await (await fetch(base + '/api/parts?char=langcore')).json();
+    return data.parts.find(p => p.id === part.id);
+  };
+  const save = src => fetch(saveUrl + '&src=' + encodeURIComponent(src), { method: 'POST', body: replacement });
+  const old = await select();
+  const original = fs.readFileSync(path.join(publicDir, old.src));
+  moveLayer();
+  const nextPath = path.join(publicDir, part.src);
+  const nextOriginal = fs.readFileSync(nextPath);
+  const rejected = await save(old.src);
+  assert.equal(rejected.status, 409);
+  assert.deepEqual(fs.readFileSync(nextPath), nextOriginal);
+  assert.deepEqual(fs.readFileSync(path.join(publicDir, old.src)), original);
+  assert.equal(fs.existsSync(path.join(repoRoot, 'assets-src')), false);
+
+  const current = await select();
+  const response = await save(current.src);
+  assert.equal(response.status, 200);
+  const receipt = await response.json();
+  assert.equal(receipt.src, current.src);
+  assert.equal(receipt.stats.relPath, 'model/parts/mouth_pout_v2.png');
+  const downloaded = await fetch(base + '/assets/' + receipt.stats.relPath);
+  assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), replacement);
+  assert.deepEqual(fs.readFileSync(path.join(publicDir, old.src)), original);
+});
+
+test('a legacy save cannot switch files while its PNG is still uploading', async t => {
+  const { server, saveUrl, part, publicDir, moveLayer, replacement } = await openViewer(t);
+  const first = path.join(publicDir, part.src);
+  const bytes = fs.readFileSync(first);
+  const started = once(server, 'request');
+  const request = http.request(saveUrl, { method: 'POST' });
+  const reply = once(request, 'response');
+  request.write(replacement.subarray(0, 8));
+  await started;
+  moveLayer();
+  const second = path.join(publicDir, part.src);
+  const other = fs.readFileSync(second);
+  request.end(replacement.subarray(8));
+  const [response] = await reply;
+  response.resume();
+  assert.equal(response.statusCode, 409);
+  assert.deepEqual(fs.readFileSync(first), bytes);
+  assert.deepEqual(fs.readFileSync(second), other);
+});
