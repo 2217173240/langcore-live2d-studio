@@ -1734,8 +1734,8 @@ export function App() {
           setManifest(data);
           setPartStates(initialParts);
           resetStagePhysics();
-          rangeEditRef.current = null;
           if (!restoreEdits) {
+            rangeEditRef.current = null;
             undoStackRef.current = [];
             redoStackRef.current = [];
             syncHistoryMeta();
