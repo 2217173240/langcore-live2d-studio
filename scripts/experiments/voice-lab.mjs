@@ -34,6 +34,9 @@ function testSignal(rate) {
   return buffer;
 }
 
+// KSDATAFORMAT_SUBTYPE_PCM in RIFF byte order (00000001-0000-0010-8000-00aa00389b71).
+const pcmSubtype = [1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71];
+
 // Read the declared PCM format before handing bytes to the browser decoder.
 // Walk RIFF chunks because recorders may prepend metadata or pad odd chunks.
 function wavDuration(bytes) {
@@ -48,10 +51,17 @@ function wavDuration(bytes) {
     const tag = u32(pos), size = u32(pos + 4), start = pos + 8;
     if (start + size > end) return 0;
     if (tag === 0x20746d66) { // fmt
-      if (rate || size < 16 || u16(start) !== 1 || u16(start + 14) !== 16) return 0;
+      if (rate || size < 16 || u16(start + 14) !== 16) return 0;
+      const format = u16(start);
+      if (format === 0xfffe) {
+        // WAVEFORMATEXTENSIBLE carries the valid bits and codec in its extension.
+        if (size < 40 || u16(start + 16) !== size - 18 || u16(start + 18) !== 16 ||
+            !pcmSubtype.every((byte, i) => view.getUint8(start + 24 + i) === byte)) return 0;
+      } else if (format !== 1) return 0;
       frameSize = 2 * u16(start + 2);
       rate = u32(start + 4);
-      if (![2, 4].includes(frameSize) || u16(start + 12) !== frameSize || !rate) return 0;
+      if (![2, 4].includes(frameSize) || u16(start + 12) !== frameSize ||
+          !rate || u32(start + 8) !== rate * frameSize) return 0;
     }
     if (tag === 0x61746164) return rate && size % frameSize === 0 ? size / frameSize / rate : 0;
     pos = start + size + (size & 1);

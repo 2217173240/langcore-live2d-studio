@@ -157,6 +157,41 @@ browserTest('the lab previews a local test signal, rejects a truncated WAV and p
     assert.equal(await button('Play').isEnabled(), true);
   });
 
+browserTest('the lab checks extensible WAV headers and plays a corrected 96 kHz PCM16 stereo file',
+  async (_, { page, origin }) => {
+    const { button, status, choose, play } = await openLab(page, origin);
+    const standard = pcm16ToWav(pcm.subarray(0, 96000 * 4), 96000, 2);
+    // WAVEFORMATEXTENSIBLE adds cbSize, valid bits, stereo mask and the PCM subtype.
+    const extension = Buffer.from('1600 1000 03000000 01000000 0000 1000 800000aa00389b71'.replaceAll(' ', ''), 'hex');
+    const wav = Buffer.concat([standard.subarray(0, 36), extension, standard.subarray(36)]);
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.writeUInt32LE(40, 16);
+    wav.writeUInt16LE(0xfffe, 20);
+    const file = { name: 'stereo.wav', mimeType: 'application/octet-stream' };
+    for (const [offset, value] of [
+      [16, 38],  // short fmt chunk
+      [36, 21], [36, 23], // extension too short or past the chunk
+      [38, 12],  // only 12 valid bits
+      [44, 3], [58, 0], // IEEE float or a foreign GUID with the PCM prefix
+      [28, 0], [32, 2], // inconsistent byte rate or frame alignment
+    ]) {
+      const invalid = Buffer.from(wav);
+      invalid.writeUInt16LE(value, offset);
+      await choose({ ...file, buffer: invalid }, /^Unsupported WAV/);
+      assert.equal(await button('Play').isDisabled(), true);
+      await button('Clear WAV').click();
+    }
+    const tooLong = Buffer.from(wav);
+    tooLong.writeUInt32LE(1000, 24);
+    tooLong.writeUInt32LE(4000, 28);
+    await choose({ ...file, buffer: tooLong }, /^Unsupported WAV/);
+    await button('Clear WAV').click();
+    await choose({ ...file, buffer: wav.subarray(0, -1) }, /^Unsupported WAV/);
+    await choose({ ...file, buffer: wav });
+    await play(24000);
+    await status(/^Finished/).waitFor();
+  });
+
 browserTest('after the browser closes the output, replay needs a fresh click and reuses the chosen WAV',
   async (_, { page, origin }) => {
     const { button, status, choose, play } = await openLab(page, origin);
