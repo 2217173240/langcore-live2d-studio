@@ -195,6 +195,7 @@ export function PetApp() {
   rigErrorRef.current = rigError;
 
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
+  const drawnRigRef = useRef<ReturnType<Live2DWebGLRenderer['getManifest']>>(null);
   const physicsRef = useRef<Live2DPhysicsEngine>(new Live2DPhysicsEngine());
   const trackerRef = useRef<WebcamFaceTracker>(new WebcamFaceTracker());
   const audioRef = useRef<AudioLipSyncAnalyzer>(new AudioLipSyncAnalyzer());
@@ -659,6 +660,7 @@ export function PetApp() {
             targetParamsRef.current = null;
           }
           renderer.render(manualParamsRef.current, petRenderOptionsRef.current);
+          drawnRigRef.current = data;
           pendingRig.current = null;
           setAgentTarget(null);
           agentDriverRef.current?.notifyCapabilitiesChanged();
@@ -891,7 +893,17 @@ export function PetApp() {
     const engine = new AgentDriverEngine({
       role: 'pet',
       schedulePlaybackCheck: window.petAPI?.schedulePlaybackCheck,
-      getCanvas: () => canvasRef.current,
+      getCanvas: (id = characterIdRef.current) => {
+        const canvas = canvasRef.current;
+        const renderer = rendererRef.current;
+        // The selection can change while the clip awaits audio playback.
+        if (!canvas?.isConnected || !renderer || rendererErrorRef.current || rigErrorRef.current ||
+            id !== characterIdRef.current || (pendingRig.current && pendingRig.current.id !== id)) return null;
+        const gl = canvas.getContext('webgl2');
+        if (!gl || gl.isContextLost() || !gl.drawingBufferWidth || !gl.drawingBufferHeight) return null;
+        const rig = renderer.getManifest();
+        return rig?.packId === id && drawnRigRef.current === rig ? canvas : undefined;
+      },
       getCapabilities: () => {
         const pack =
           findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
@@ -1426,7 +1438,9 @@ export function PetApp() {
         allowAutoBlink
       );
       const sizeOverride = resolvePetRenderSizeOverride(resizeDeferRef.current, now);
-      rendererRef.current?.render(finalParams, petRenderOptionsRef.current, sizeOverride);
+      const renderer = rendererRef.current;
+      renderer?.render(finalParams, petRenderOptionsRef.current, sizeOverride);
+      drawnRigRef.current = renderer?.getManifest() ?? null;
     },
   });
 
