@@ -754,7 +754,7 @@ export function App() {
   const attachedVideoRef = useRef<HTMLVideoElement | null>(null);
   const lastAttachTargetRef = useRef<HTMLVideoElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const overlayDrawStateRef = useRef(createLandmarksOverlayDrawState());
+  const overlayDrawStateRef = useLazyRef(createLandmarksOverlayDrawState);
   const pipWindowRef = useRef<Window | null>(null);
   pipWindowRef.current = pipWindow;
   const miniStageOpen = pipWindow !== null && !pipWindow.closed;

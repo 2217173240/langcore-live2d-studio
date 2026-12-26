@@ -227,7 +227,7 @@ test('shouldRedrawLandmarksOverlay skips identical frames, clears once on empty/
   assert.equal(shouldRedrawLandmarksOverlay(state, canvasA, 320, 240, frame1, true), true);
   assert.equal(shouldRedrawLandmarksOverlay(state, canvasA, 320, 240, frame1, true), false);
 
-  // New landmarks reference forces redraw
+  // A new detection with a different projected position redraws.
   assert.equal(shouldRedrawLandmarksOverlay(state, canvasA, 320, 240, frame2, true), true);
   assert.equal(shouldRedrawLandmarksOverlay(state, canvasA, 320, 240, frame2, true), false);
 
@@ -235,6 +235,14 @@ test('shouldRedrawLandmarksOverlay skips identical frames, clears once on empty/
   frame2[0].x = 0.12;
   assert.equal(shouldRedrawLandmarksOverlay(state, canvasA, 320, 240, frame2, true), true);
   assert.equal(shouldRedrawLandmarksOverlay(state, canvasA, 320, 240, frame2, true), false);
+
+  // A point outside the first and midpoint positions can move on its own.
+  frame2[2].y = 0.72;
+  assert.equal(shouldRedrawLandmarksOverlay(state, canvasA, 320, 240, frame2, true), true);
+  const sameProjection = frame2.map(point => ({ ...point, z: 1 }));
+  assert.equal(shouldRedrawLandmarksOverlay(state, canvasA, 320, 240, sameProjection, true), false);
+  sameProjection.pop();
+  assert.equal(shouldRedrawLandmarksOverlay(state, canvasA, 320, 240, sameProjection, true), true);
 
   // Transitioning from drawn landmarks to empty/null clears ONCE, then skips
   assert.equal(shouldRedrawLandmarksOverlay(state, canvasA, 320, 240, [], true), true);

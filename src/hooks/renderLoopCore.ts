@@ -449,24 +449,18 @@ export function createLoopScheduler(options: LoopSchedulerOptions): LoopSchedule
   };
 }
 
-export interface LandmarksOverlayPoint {
+interface LandmarksOverlayPoint {
   x: number;
   y: number;
   z: number;
 }
 
-export interface LandmarksOverlayDrawState {
+interface LandmarksOverlayDrawState {
   canvas: unknown;
   width: number;
   height: number;
   privacyMode: boolean;
-  landmarks: readonly LandmarksOverlayPoint[] | null;
-  empty: boolean;
-  length: number;
-  sig0x: number;
-  sig0y: number;
-  sigMidX: number;
-  sigMidY: number;
+  xy: Float64Array | null;
 }
 
 export function createLandmarksOverlayDrawState(): LandmarksOverlayDrawState {
@@ -475,13 +469,7 @@ export function createLandmarksOverlayDrawState(): LandmarksOverlayDrawState {
     width: -1,
     height: -1,
     privacyMode: false,
-    landmarks: null,
-    empty: false,
-    length: 0,
-    sig0x: Number.NaN,
-    sig0y: Number.NaN,
-    sigMidX: Number.NaN,
-    sigMidY: Number.NaN,
+    xy: null,
   };
 }
 
@@ -499,66 +487,32 @@ export function shouldRedrawLandmarksOverlay(
   landmarks: readonly LandmarksOverlayPoint[] | null | undefined,
   privacyMode: boolean
 ): boolean {
-  const len = landmarks?.length ?? 0;
-  if (len === 0) {
-    if (
-      state.empty &&
-      state.canvas === canvas &&
-      state.width === width &&
-      state.height === height
-    ) {
-      return false;
-    }
-    state.canvas = canvas;
-    state.width = width;
-    state.height = height;
-    state.privacyMode = privacyMode;
-    state.landmarks = null;
-    state.empty = true;
-    state.length = 0;
-    state.sig0x = Number.NaN;
-    state.sig0y = Number.NaN;
-    state.sigMidX = Number.NaN;
-    state.sigMidY = Number.NaN;
-    return true;
-  }
-
-  const pts = landmarks!;
-  const p0 = pts[0];
-  const pMid = pts[len >> 1];
-  const sig0x = p0 ? p0.x : Number.NaN;
-  const sig0y = p0 ? p0.y : Number.NaN;
-  const sigMidX = pMid ? pMid.x : Number.NaN;
-  const sigMidY = pMid ? pMid.y : Number.NaN;
-
-  if (
-    !state.empty &&
-    state.canvas === canvas &&
-    state.width === width &&
-    state.height === height &&
-    state.privacyMode === privacyMode &&
-    state.landmarks === pts &&
-    state.length === len &&
-    state.sig0x === sig0x &&
-    state.sig0y === sig0y &&
-    state.sigMidX === sigMidX &&
-    state.sigMidY === sigMidY
-  ) {
-    return false;
-  }
-
+  let changed = state.canvas !== canvas || state.width !== width || state.height !== height;
   state.canvas = canvas;
   state.width = width;
   state.height = height;
+  if (!landmarks?.length) {
+    const clear = changed || state.xy !== null;
+    state.xy = null;
+    return clear;
+  }
+
+  changed ||= state.privacyMode !== privacyMode;
   state.privacyMode = privacyMode;
-  state.landmarks = pts;
-  state.empty = false;
-  state.length = len;
-  state.sig0x = sig0x;
-  state.sig0y = sig0y;
-  state.sigMidX = sigMidX;
-  state.sigMidY = sigMidY;
-  return true;
+  // The source can reuse its points. Keep just the coordinates painted on the 2D canvas.
+  if (state.xy?.length !== landmarks.length * 2) {
+    state.xy = new Float64Array(landmarks.length * 2);
+    changed = true;
+  }
+  const xy = state.xy;
+  for (let i = 0; i < landmarks.length; i++) {
+    const { x, y } = landmarks[i];
+    if (xy[2 * i] === x && xy[2 * i + 1] === y) continue;
+    xy[2 * i] = x;
+    xy[2 * i + 1] = y;
+    changed = true;
+  }
+  return changed;
 }
 
 export interface ObsPrimaryEpochTransitionInput {
