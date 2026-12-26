@@ -11,13 +11,12 @@ import { hasSustainedMotion, loadPhysics } from '../scripts/qa/physics-probe.mjs
 
 const captureScript = fileURLToPath(new URL('../scripts/qa/capture-motion.mjs', import.meta.url));
 const script = fileURLToPath(new URL('../scripts/qa/check-physics.mjs', import.meta.url));
-const run = (...args) => {
-  const r = spawnSync(process.execPath, [script, '--json', ...args], { encoding: 'utf8' });
+const invoke = (...args) => spawnSync(process.execPath, [script, '--json', ...args], { encoding: 'utf8' });
+function run(...args) {
+  const r = invoke(...args);
+  assert.ok(r.stdout, r.stderr);
   return { status: r.status, stdout: r.stdout, report: JSON.parse(r.stdout) };
-};
-
-let cachedRun;
-const getBaseRun = () => (cachedRun ??= run());
+}
 
 test('checking a second checkout uses its own installed player and parameter defaults', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'qa-player-'));
@@ -47,44 +46,64 @@ test('30 Hz step distinguishes settling hair from sustained and growing motion',
   assert.equal(hasSustainedMotion(response(0)), true);
 });
 
-test('check-physics --json reports every gate condition and exits with its verdict', () => {
-  const { status, report } = getBaseRun();
+test('check-physics rejects missing checkout and baseline paths and non-finite tolerances as usage errors', () => {
+  const pack = fileURLToPath(new URL('../src/characters/langcore/pack.json', import.meta.url));
+  for (const args of [['--root'], ['--baseline'], ['--root', '--json'], ['--tol', 'Infinity'], ['--baseline', pack]]) {
+    const r = invoke(...args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, new RegExp(args[0]));
+    assert.equal(r.stdout, '');
+  }
+});
+
+test('check-physics measures stable, responsive motion at the default tolerance', () => {
+  const { status, report } = run();
+  assert.equal(status, 0, report.failures.join(', '));
+  assert.equal(report.pass, true);
+  assert.deepEqual(report.failures, []);
   assert.equal(report.tool, 'check-physics');
   assert.deepEqual(report.config.rates, [30, 60, 120, 144, 240]);
   const kinds = new Set(report.checks.map((c) => c.id.split(':')[0]));
   assert.deepEqual([...kinds].sort(), ['amplitude', 'damping', 'freq', 'lead', 'stable30', 'trackerRms']);
   for (const c of report.checks) {
-    assert.equal(typeof c.pass, 'boolean', c.id);
+    assert.equal(c.pass, true, c.id);
     assert.ok(c.value === null || Number.isFinite(c.value), c.id);
   }
-  assert.ok(Object.keys(report.step.angleX).includes('ParamHairFront'));
-  assert.deepEqual(report.failures, report.checks.filter((c) => !c.pass).map((c) => c.id));
-  assert.equal(report.pass, report.newFailures.length === 0);
-  assert.equal(status, report.pass ? 0 : 1);
+  for (const hz of [60, 144]) {
+    assert.ok(report.step.angleX.ParamHairFront.amp[hz] > 0.1);
+    assert.ok(report.tracker.bodyPosX.ParamBustX.holdRms[hz] > 0.1);
+  }
   assert.ok(report.reference.breathsPerMin > 0);
 });
 
-test('check-physics is deterministic and --baseline turns known failures into a pass', () => {
-  const a = getBaseRun();
+test('check-physics excuses only reproducible baseline failures and still exits 1 on new ones', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'qa-physics-'));
-  try {
-    const base = join(dir, 'base.json');
-    writeFileSync(base, a.stdout);
-    const c = run('--baseline', base);
-    assert.equal(c.status, 0);
-    assert.equal(c.report.pass, true);
-    assert.deepEqual(c.report.known, a.report.failures);
-    assert.deepEqual(c.report.newFailures, []);
-    const { baseline: _b, known: _k, newFailures: _n, pass: _p, summary: cSummary, ...cCore } = c.report;
-    const { baseline: _b2, known: _k2, newFailures: _n2, pass: _p2, summary: aSummary, ...aCore } = a.report;
-    assert.deepEqual(cCore, aCore);
-    assert.equal(cSummary.checks, aSummary.checks);
-    assert.equal(cSummary.failed, aSummary.failed);
-    assert.equal(cSummary.newFailures, 0);
-    assert.equal(cSummary.known, a.report.failures.length);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const base = join(dir, 'base.json');
+  // The real player has small measurable differences below the normal 5% tolerance.
+  const strict = run('--tol', '0.1');
+  assert.equal(strict.status, 1);
+  assert.equal(strict.report.pass, false);
+  assert.ok(strict.report.failures.some(id => id.startsWith('amplitude:')));
+  assert.deepEqual(strict.report.newFailures, strict.report.failures);
+  writeFileSync(base, strict.stdout);
+
+  const repeat = run('--tol', '0.1', '--baseline', base);
+  assert.equal(repeat.status, 0);
+  assert.equal(repeat.report.pass, true);
+  assert.deepEqual(repeat.report.known, strict.report.failures);
+  assert.deepEqual(repeat.report.newFailures, []);
+  for (const key of ['step', 'tracker', 'reference', 'checks']) {
+    assert.deepEqual(repeat.report[key], strict.report[key], key);
   }
+  const tighter = run('--tol', '0.01', '--baseline', base);
+  assert.equal(tighter.status, 1);
+  assert.equal(tighter.report.pass, false);
+  assert.deepEqual(tighter.report.known, strict.report.failures);
+  assert.ok(tighter.report.newFailures.length > 0);
+  assert.ok(tighter.report.newFailures.every(id => !strict.report.failures.includes(id)));
+  assert.equal(tighter.report.summary.newFailures, tighter.report.newFailures.length);
+  assert.equal(tighter.report.summary.known, strict.report.failures.length);
 });
 
 test('capture-motion refuses a pack the app would replace with the default character', () => {

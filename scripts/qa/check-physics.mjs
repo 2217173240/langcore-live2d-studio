@@ -16,15 +16,37 @@ const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const k = argv[i];
   if (k === '--json') args.json = true;
-  else if (k === '--root') args.root = resolve(argv[++i] ?? '');
-  else if (k === '--baseline') args.baseline = resolve(argv[++i] ?? '');
-  else if (k === '--tol') args.tol = Number(argv[++i]);
-  else {
+  else if (k === '--root' || k === '--baseline' || k === '--tol') {
+    const value = argv[++i];
+    if (!value || value.startsWith('--')) {
+      console.error(`missing value for ${k}`);
+      process.exit(2);
+    }
+    if (k === '--tol') args.tol = Number(value);
+    else args[k.slice(2)] = resolve(value);
+  } else {
     console.error(`unknown arg ${k}\nusage: check-physics.mjs [--json] [--root <repo>] [--baseline <base.json>] [--tol 5]`);
     process.exit(2);
   }
 }
-if (!(args.tol > 0)) { console.error('--tol must be a positive percentage'); process.exit(2); }
+if (!Number.isFinite(args.tol) || args.tol <= 0) {
+  console.error('--tol must be a finite positive percentage');
+  process.exit(2);
+}
+
+let baselineFailures = new Set();
+if (args.baseline) {
+  try {
+    const base = JSON.parse(readFileSync(args.baseline, 'utf8'));
+    if (!Array.isArray(base?.failures) || !base.failures.every(id => typeof id === 'string')) {
+      throw new Error('expected a report with a failures array of check IDs');
+    }
+    baselineFailures = new Set(base.failures);
+  } catch (error) {
+    console.error(`invalid --baseline ${args.baseline}: ${error.message}`);
+    process.exit(2);
+  }
+}
 
 const { Live2DPhysicsEngine, createDefaultParams } = await loadPhysics(args.root);
 
@@ -232,11 +254,6 @@ for (const [name, drive] of Object.entries(DRIVES)) {
   }
 }
 
-let baselineFailures = new Set();
-if (args.baseline) {
-  const base = JSON.parse(readFileSync(args.baseline, 'utf8'));
-  baselineFailures = new Set(base.failures ?? []);
-}
 const failed = checks.filter((c) => !c.pass).map((c) => c.id);
 const failures = failed.filter((id) => !baselineFailures.has(id));
 const known = failed.filter((id) => baselineFailures.has(id));
