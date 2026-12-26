@@ -228,13 +228,14 @@ function readPngStats(filePath) {
 export function atomicWriteWithBackup(targetPath, backupDir, partId, buf) {
   fs.mkdirSync(backupDir, { recursive: true });
   const safePartId = path.basename(String(partId || 'part')).replace(/[^a-zA-Z0-9._-]/g, '_');
-  const backupPath = path.join(backupDir, `${safePartId}.${Date.now()}.png`);
+  const suffix = crypto.randomBytes(8).toString('hex');
+  const backupPath = path.join(backupDir, `${safePartId}.${Date.now()}-${suffix}.png`);
   if (!isInsideDir(backupDir, backupPath)) {
     throw new Error(`Invalid backup path for part: ${partId}`);
   }
-  fs.copyFileSync(targetPath, backupPath);
+  fs.copyFileSync(targetPath, backupPath, fs.constants.COPYFILE_EXCL);
 
-  const tmpPath = `${targetPath}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+  const tmpPath = `${targetPath}.tmp-${process.pid}-${suffix}`;
   try {
     fs.writeFileSync(tmpPath, buf);
     let renamed = false;
