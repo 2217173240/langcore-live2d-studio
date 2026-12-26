@@ -66,3 +66,19 @@ for (const [panel, open, ready] of [
     assert.equal(await angle.inputValue(), initial);
   });
 }
+
+browserTest('a failed first tour leaves the invitation available until a real dismissal', async (_, { origin, page }) => {
+  await page.route('**/StudioTour.tsx*', route => route.abort('internetdisconnected'), { times: 1 });
+  await page.goto(origin + '/');
+  const invite = page.getByRole('button', { name: 'Tour the studio' });
+  await invite.click();
+  await page.getByRole('alert').getByRole('button', { name: 'Close' }).click();
+  await invite.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Skip' }).click();
+  await page.reload({ waitUntil: 'networkidle' });
+  assert.equal(await invite.count(), 0);
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await invite.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Back' }).waitFor();
+});

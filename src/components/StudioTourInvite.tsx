@@ -30,7 +30,7 @@ export function TourInvite({ onStart }: { onStart: () => void }) {
   if (!visible) return null;
   return (
     <div ref={root} className="tour-invite hig-material-elevated">
-      <button type="button" onClick={() => { dismiss(); onStart(); }}
+      <button type="button" onClick={onStart}
         aria-haspopup="dialog" aria-label={t.tourReplay} className="md3-interactive">
         <CircleHelp size={18} /><span>{t.tourReplay}</span>
       </button>
