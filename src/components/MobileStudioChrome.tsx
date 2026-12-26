@@ -57,6 +57,8 @@ import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
 import { HoldPoseToggle } from './HoldPoseToggle';
 import { StudioSlider } from './StudioSlider';
 import { WebcamFpsCapControl } from './WebcamFpsCapControl';
+import { MicDeviceSelect } from './MicDeviceSelect';
+import type { MicDevice } from '../engine/micDevice';
 import type { LiveParamStore } from '../engine/liveParamStore';
 import { TRACKING_SLIDER_DEFAULTS } from '../engine/trackingConfigStorage';
 import type { HeadAngles } from './headDirections';
@@ -134,6 +136,9 @@ interface MobileStudioChromeProps {
   onToggleAudioLipSync: () => void;
   audioActive: boolean;
   audioStarting: boolean;
+  micDevices: readonly MicDevice[];
+  micDeviceId: string;
+  onSelectMicDevice: (id: string) => void;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   overlayCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   // Inspector (params / parts / physics)
@@ -233,6 +238,9 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   onToggleAudioLipSync,
   audioActive,
   audioStarting,
+  micDevices,
+  micDeviceId,
+  onSelectMicDevice,
   videoRef,
   overlayCanvasRef,
   paramStore,
@@ -908,6 +916,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                 </div>
                 <HoldPoseToggle enabled={holdLastPose} onToggle={onToggleHoldLastPose} />
 
+                <MicDeviceSelect devices={micDevices} value={micDeviceId} onChange={onSelectMicDevice} />
                 {cameraActive && (
                   <div
                     className="grid grid-cols-3 gap-1 p-1.5 rounded-[12px] text-center"
