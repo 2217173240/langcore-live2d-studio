@@ -40,11 +40,10 @@ function runTask(task) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, task.args, {
       env: process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['ignore', 'pipe', 'inherit'],
     });
     const chunks = [];
     child.stdout.on('data', (d) => chunks.push(d));
-    child.stderr.on('data', (d) => chunks.push(d));
     child.on('error', (err) => {
       resolve({
         name: task.name,
