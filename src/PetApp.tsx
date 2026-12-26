@@ -26,6 +26,7 @@ import {
   resetMicLipEnvelopeState,
   stepMicLipSpeed,
 } from './engine/micLipEnvelope';
+import { clearHeldPose, createHeldPose, stepHeldPose } from './engine/heldPose';
 import { WebcamFaceTracker } from 'banana-live2d-player/tracking';
 import type { CharacterPack } from './characters/types';
 import {
@@ -200,6 +201,8 @@ export function PetApp() {
   const targetParamsRef = useRef<ParamValues | null>(null);
   const trackingModeRef = useRef<TrackingMode>('cursor');
   const cursorEyesOnlyRef = useRef<boolean>(false);
+  const holdLastPoseRef = useRef<boolean>(false);
+  const heldPoseRef = useRef(createHeldPose());
   const trackingConfigRef = useRef<FaceTrackingConfig>(DEFAULT_TRACKING_CONFIG);
   const captureFpsSyncedRef = useRef(false);
   const physicsConfigRef = useRef<PhysicsConfig>(DEFAULT_PHYSICS);
@@ -683,6 +686,9 @@ export function PetApp() {
       }
       if (typeof state.cursorEyesOnly === 'boolean') {
         cursorEyesOnlyRef.current = state.cursorEyesOnly;
+      }
+      if (typeof state.holdLastPose === 'boolean') {
+        holdLastPoseRef.current = state.holdLastPose;
       }
       if (state.trackingConfig) {
         const prevLimit = trackingConfigRef.current.webcamFpsLimit;
@@ -1263,6 +1269,7 @@ export function PetApp() {
     onSuspend: () => {
       agentDriverRef.current?.setFrameLoopSuspended(true);
       trackerRef.current.discardCachedFrame();
+      clearHeldPose(heldPoseRef.current);
     },
     onResume: () => {
       agentDriverRef.current?.setFrameLoopSuspended(false);
@@ -1289,12 +1296,15 @@ export function PetApp() {
 
       // 1. Pet-side MediaPipe webcam face tracking with downward-gaze anti-squint & centering
       let faceApplied = false;
-      if (trackerRef.current.isRunning()) {
+      let trackedFace: Partial<ParamValues> | null = null;
+      const webcamRunning = trackerRef.current.isRunning();
+      if (webcamRunning) {
         const { params: tracked, telemetry: tel } = trackerRef.current.step(
           trackingConfigRef.current,
           { petEyeCompensation: true }
         );
         if (tracked && tel.faceDetected) {
+          trackedFace = tracked;
           allowAutoBlink = false;
           faceApplied = true;
           Object.assign(working, tracked);
@@ -1304,6 +1314,10 @@ export function PetApp() {
           petTelemetryAccumRef.current = 0;
           socketRef.current?.send({ type: 'pet:telemetry', telemetry: tel });
         }
+      }
+      const heldKey = holdLastPoseRef.current && webcamRunning ? characterIdRef.current : null;
+      if (stepHeldPose(heldPoseRef.current, heldKey, trackedFace, working)) {
+        faceApplied = true;
       }
 
       // 2. Global cursor follow or demo curve when webcam isn't actively driving head

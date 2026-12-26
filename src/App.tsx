@@ -357,6 +357,7 @@ const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
 
 const IPHONE_IP_STORAGE_KEY = 'live2d-studio-iphone-ip';
 const TRACKING_SOURCE_STORAGE_KEY = 'live2d-studio-tracking-source';
+const HOLD_LAST_POSE_STORAGE_KEY = 'live2d-studio-hold-last-pose';
 const MAX_HISTORY = 30;
 
 const speechEngine = getSpeechEngine();
@@ -604,6 +605,13 @@ export function App() {
       isMobile: getIsMobileViewport(),
       savedSource,
     });
+  });
+  const [holdLastPose, setHoldLastPose] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(HOLD_LAST_POSE_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
   });
   const [webcamRunning, setWebcamRunning] = useState<boolean>(false);
   const [mockTrackingActive, setMockTrackingActive] = useState<boolean>(false);
@@ -976,6 +984,8 @@ export function App() {
   trackingModeRef.current = trackingMode;
   const cursorEyesOnlyRef = useRef(cursorEyesOnly);
   cursorEyesOnlyRef.current = cursorEyesOnly;
+  const holdLastPoseRef = useRef(holdLastPose);
+  holdLastPoseRef.current = holdLastPose;
   const targetCharacterIdRef = useRef(targetCharacterId);
   targetCharacterIdRef.current = targetCharacterId;
   const trackingSourceRef = useRef(trackingSource);
@@ -1296,6 +1306,7 @@ export function App() {
       })),
       trackingMode,
       cursorEyesOnly,
+      holdLastPose,
       activeExpressionId,
       trackingConfig,
       physicsConfig,
@@ -1308,6 +1319,7 @@ export function App() {
     [
       activeExpressionId,
       cursorEyesOnly,
+      holdLastPose,
       locale,
       manualParamsRef,
       physicsConfig,
@@ -2273,6 +2285,8 @@ export function App() {
     pointerClientRef,
     cursorTargetRef,
     cursorEyesOnlyRef,
+    holdLastPoseRef,
+    targetCharacterIdRef,
     isMobileRef,
     mobileSheetRef,
     iphoneStatusRef,
@@ -2698,6 +2712,16 @@ export function App() {
       setActiveStageTheme(null);
     }
     setRenderOptions((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleToggleHoldLastPose = useCallback(() => {
+    const next = !holdLastPoseRef.current;
+    setHoldLastPose(next);
+    try {
+      window.localStorage.setItem(HOLD_LAST_POSE_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
   }, []);
 
   const handleToggleHead9Axis = useCallback(() => {
@@ -5338,6 +5362,8 @@ export function App() {
                 onToggleOutfitAccessories={handleToggleOutfitAccessories}
                 trackingConfig={trackingConfig}
                 onChangeTrackingConfig={handleChangeTrackingConfig}
+                holdLastPose={holdLastPose}
+                onToggleHoldLastPose={handleToggleHoldLastPose}
                 telemetry={telemetry}
                 webcamActive={webcamActive}
                 cameraStarting={cameraStarting}
@@ -5444,6 +5470,8 @@ export function App() {
           onSelectVowel={handleSelectVowel}
           trackingConfig={trackingConfig}
           onChangeTrackingConfig={handleChangeTrackingConfig}
+          holdLastPose={holdLastPose}
+          onToggleHoldLastPose={handleToggleHoldLastPose}
           telemetry={telemetry}
           webcamActive={webcamActive}
           cameraStarting={cameraStarting}
