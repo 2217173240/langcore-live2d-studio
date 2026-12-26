@@ -149,6 +149,9 @@ export type AgentDriverClientMessage =
       type: 'event';
       event: AgentEventKind;
       requestId?: string;
+      playbackId?: string;
+      /** Audio and recording can fail independently while the clip keeps playing. */
+      component?: 'audio' | 'recording';
       queueLength?: number;
       state?: AgentSemanticState;
       outputPath?: string;
@@ -169,6 +172,8 @@ export type AgentDriverServerMessage =
   | {
       type: 'perform';
       requestId: string;
+      /** Bridge-assigned identity for this delivery, independent of a caller's reusable requestId. */
+      playbackId: string;
       mode: AgentPerformMode;
       payload: AgentPerformRequest;
       allowAudio: boolean;
@@ -183,6 +188,8 @@ export type AgentDriverServerMessage =
       type: 'interrupt';
       requestId: string;
       resetState: boolean;
+      /** A previous primary keeps any work explicitly addressed to its own role. */
+      primaryOnly?: boolean;
     };
 
 export interface AgentStatusResponse {

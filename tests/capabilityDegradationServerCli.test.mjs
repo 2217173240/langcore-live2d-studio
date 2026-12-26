@@ -37,24 +37,6 @@ async function waitFor(predicate, timeoutMs = 4000, stepMs = 15) {
   return false;
 }
 
-class MockWs extends EventEmitter {
-  constructor() {
-    super();
-    this.readyState = 1;
-    this.sent = [];
-  }
-  send(data) {
-    this.sent.push(JSON.parse(String(data)));
-  }
-  receive(obj) {
-    this.emit('message', JSON.stringify(obj));
-  }
-  close() {
-    this.readyState = 3;
-    this.emit('close');
-  }
-}
-
 function makeMockReq({
   method = 'GET',
   url = '/',
@@ -718,7 +700,7 @@ test('presenceDevPlugin enforces 1024-byte POST limit (413) and handles req erro
   assert.equal(okRes.getJson().count, 1);
 });
 
-test('agentDriverCore guards malformed URLs, clears stale activeRequestId on owner disconnect, handles FS errors as JSON, and plugin sets WS maxPayload', async () => {
+test('agentDriverCore guards malformed URLs, handles FS errors as JSON, and plugin sets WS maxPayload', async () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-srv-agent-'));
   const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
 
@@ -730,20 +712,6 @@ test('agentDriverCore guards malformed URLs, clears stale activeRequestId on own
       badUrlRes
     );
     assert.equal(handledBad, false);
-
-    // Owner disconnect clears activeRequestId and empties queueLength when last client leaves.
-    const ws1 = new MockWs();
-    const ws2 = new MockWs();
-    core.handleWsConnection(ws1, 'studio');
-    core.handleWsConnection(ws2, 'pet');
-    ws1.receive({ type: 'event', event: 'started', requestId: 'req-a', queueLength: 2 });
-    assert.equal(core.getStatus().activeRequestId, 'req-a');
-    assert.equal(core.getStatus().queueLength, 2);
-    ws2.close();
-    assert.equal(core.getStatus().activeRequestId, 'req-a');
-    ws1.close();
-    assert.equal(core.getStatus().activeRequestId, null);
-    assert.equal(core.getStatus().queueLength, 0);
 
     // FS mkdirSync failure returns structured 500 JSON (file exists where `exports` dir must be created).
     fs.writeFileSync(path.join(tmpRoot, 'exports'), 'not-a-directory');

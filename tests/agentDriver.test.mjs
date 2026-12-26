@@ -1400,13 +1400,10 @@ test('Bridge excludes paused clients from primary routing, handles audio read er
     assert.equal(pausedRes.statusCode, 503);
     assert.equal(pausedRes.getJson().error, 'NO_CONNECTED_CLIENT');
 
-    // Pet connects -> becomes primary; paused Studio state reply must not zero out Pet's queueLength
+    // Pet connects -> becomes primary. Real queued playback is covered by agentPlaybackOwnership.
     const petWs = new MockWs();
     const petId = coreRouting.handleWsConnection(petWs, 'pet');
     assert.equal(coreRouting.getStatus().primaryClientId, petId);
-    petWs.receive({ type: 'event', event: 'queued', requestId: 'pet-q', queueLength: 2, ts: Date.now() });
-    studioWs.receive({ type: 'event', event: 'state', requestId: 'st-1', queueLength: 0, ts: Date.now() });
-    assert.equal(coreRouting.getStatus().queueLength, 2);
 
     // Pet closes and Studio resumes -> Studio becomes primary again
     petWs.close();

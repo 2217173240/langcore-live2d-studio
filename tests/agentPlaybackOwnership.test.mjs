@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
+import { WebSocket, WebSocketServer } from 'ws';
+import { createAgentDriverCore, AGENT_WS_PATH } from '../server/agentDriverCore.ts';
+import { AgentDriverEngine } from '../src/engine/agentDriver.ts';
+import { createDefaultParams } from '../src/types/live2d.ts';
+import pack from '../src/characters/langcore/pack.json' with { type: 'json' };
+
+async function until(predicate) {
+  const end = Date.now() + 3000;
+  while (!predicate()) {
+    assert.ok(Date.now() < end, 'Timed out waiting for playback');
+    await wait(10);
+  }
+}
+
+async function bridge(t) {
+  const root = mkdtempSync(join(tmpdir(), 'agent-ownership-'));
+  const core = createAgentDriverCore({ projectRoot: root });
+  const server = createServer((req, res) => core.handleHttpRequest(req, res));
+  const sockets = new WebSocketServer({ server, path: AGENT_WS_PATH });
+  sockets.on('connection', (ws, req) => {
+    core.handleWsConnection(ws, new URL(req.url, 'http://localhost').searchParams.get('role'));
+  });
+  const engines = [];
+  t.after(async () => {
+    for (const engine of engines) engine.dispose();
+    for (const ws of sockets.clients) ws.terminate();
+    sockets.close();
+    await core.dispose();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    rmSync(root, { recursive: true, force: true });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const host = '127.0.0.1:' + server.address().port;
+  const base = 'http://' + host + '/api/agent/';
+  const url = (role) => 'ws://' + host + AGENT_WS_PATH + '?role=' + role;
+  const status = core.getStatus;
+  const post = async (path, body) => {
+    const res = await fetch(base + path, { method: 'POST', body: JSON.stringify(body) });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const connect = async (role) => {
+    const before = status().connectedClients;
+    const engine = new AgentDriverEngine({
+      role,
+      getCapabilities: () => ({
+        role, characterId: pack.id, availableCharacters: [pack.id],
+        expressions: [], props: [], canRecord: typeof MediaRecorder !== 'undefined',
+      }),
+    });
+    engines.push(engine);
+    engine.connect(url(role));
+    await until(() => status().clients.filter((c) => c.characterId === pack.id).length === before + 1);
+    return engine;
+  };
+  return { base, url, server, root, status, post, connect };
+}
+
+test('a primary interruption follows pending work across a handoff and preserves role-specific clips', { timeout: 10000 }, async (t) => {
+  const { post, connect, status } = await bridge(t);
+  const studio = await connect('studio');
+  await post('perform', { requestId: 'old', durationSec: 30 });
+  await post('perform', { requestId: 'pending', durationSec: 30 });
+  await post('perform', { requestId: 'studio-only', target: 'studio', durationSec: 30 });
+  await until(() => status().activeRequestId === 'old' && status().queueLength === 2);
+
+  const pet = await connect('pet');
+  await post('perform', { requestId: 'new', mode: 'interrupt', durationSec: 30 });
+  await until(() => status().activeRequestId === 'new' && status().queueLength === 0);
+  await post('interrupt', { target: 'pet' });
+  await until(() => status().activeRequestId === 'studio-only');
+  assert.equal(status().queueLength, 0);
+
+  studio.setPaused(true);
+  await until(() => status().clients.find((c) => c.role === 'studio').paused);
+  await post('perform', { requestId: 'pet-active', durationSec: 30 });
+  await post('perform', { requestId: 'pet-next', durationSec: 30 });
+  await until(() => status().queueLength === 1);
+  const state = await post('state', { target: 'studio', state: 'listening' });
+  await until(() => status().lastEvent?.requestId === state.requestId);
+  assert.equal(status().activeRequestId, 'pet-active');
+  assert.equal(status().queueLength, 1);
+  pet.dispose();
+  await until(() => status().connectedClients === 1);
+  assert.equal(status().activeRequestId, null);
+  assert.equal(status().queueLength, 0);
+});
+
+test('a bystander leaving preserves the live queue and the final owner leaving clears it', { timeout: 10000 }, async (t) => {
+  const { post, connect, status } = await bridge(t);
+  const studio = await connect('studio');
+  const pet = await connect('pet');
+  for (const requestId of ['live', 'one', 'two']) {
+    await post('perform', { target: 'studio', durationSec: 30, requestId });
+  }
+  await until(() => status().queueLength === 2);
+  pet.dispose();
+  await until(() => status().connectedClients === 1);
+  assert.equal(status().activeRequestId, 'live');
+  assert.equal(status().queueLength, 2);
+  studio.dispose();
+  await until(() => status().connectedClients === 0);
+  assert.equal(status().activeRequestId, null);
+  assert.equal(status().queueLength, 0);
+});
+
+test('a broadcast mirror finishing cannot clear the active clip of the owner', { timeout: 10000 }, async (t) => {
+  const { post, connect, status } = await bridge(t);
+  const mirror = await connect('studio');
+  const owner = await connect('pet');
+  const result = await post('perform', { target: 'all', durationSec: 0.25 });
+  assert.equal(result.deliveredTo, 2);
+  await until(() => status().lastEvent?.clientId === result.audioOwnerClientId && mirror.isActive());
+  await wait(300);
+  mirror.sample(createDefaultParams(), 0.016);
+  // A same-socket state acknowledgement ensures the mirror's preceding events arrived.
+  const ack = await post('state', { target: 'studio', state: 'listening' });
+  await until(() => status().lastEvent?.requestId === ack.requestId);
+  assert.equal(status().activeRequestId, result.requestId);
+  owner.sample(createDefaultParams(), 0.016);
+  await until(() => status().activeRequestId === null);
+  assert.equal(status().lastEvent.clientId, result.audioOwnerClientId);
+});
+
+test('a superseded recording cannot publish even if its upload was already in progress', { timeout: 10000 }, async (t) => {
+  // Encode a frame from the default pack. The bridge itself does not require a local encoder.
+  const encode = (size) => spawnSync('ffmpeg', [
+    '-v', 'error', '-i', 'public/model/avatar.png', '-vf', 'scale=' + size + ':-2',
+    '-frames:v', '1', '-pix_fmt', 'yuv420p', '-c:v', 'libvpx', '-threads', '2', '-f', 'webm', 'pipe:1',
+  ]);
+  const original = encode(96);
+  if (original.error?.code === 'ENOENT') return t.skip('ffmpeg is unavailable');
+  const newer = encode(128);
+  for (const file of [original, newer]) assert.equal(file.status, 0, file.stderr.toString());
+  const { base, server, url, root, post } = await bridge(t);
+  const ws = new WebSocket(url('studio'));
+  await once(ws, 'message');
+  const take = async (outputPath) => {
+    const incoming = once(ws, 'message', { signal: t.signal });
+    await post('perform', { mode: 'interrupt', requestId: 'retry', record: { outputPath } });
+    const [raw] = await incoming;
+    const { playbackId } = JSON.parse(raw);
+    return base + 'upload-export?' + new URLSearchParams({ path: outputPath, playbackId });
+  };
+  const oldUrl = await take('exports/take.webm');
+  const started = once(server, 'request', { signal: t.signal });
+  const old = request(oldUrl, { method: 'POST' });
+  t.after(() => old.destroy());
+  const response = once(old, 'response', { signal: t.signal });
+  old.write(original.stdout.subarray(0, 64));
+  await started;
+  const nextUrl = await take('take.webm');
+  const saved = await fetch(nextUrl, { method: 'POST', body: newer.stdout });
+  assert.equal(saved.status, 200);
+  old.end(original.stdout.subarray(64));
+  const [late] = await response;
+  late.resume();
+  assert.equal(late.statusCode, 409);
+  assert.equal((await fetch(oldUrl, { method: 'POST', body: original.stdout })).status, 409);
+  assert.deepEqual(readdirSync(join(root, 'exports')), ['take.webm']);
+  assert.deepEqual(readFileSync(join(root, 'exports', 'take.webm')), newer.stdout);
+});
