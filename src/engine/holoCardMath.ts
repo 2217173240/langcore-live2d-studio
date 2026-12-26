@@ -154,8 +154,6 @@ export function computeParallaxLayerZOffsets(layerCount: number, halfSlabPx: num
 }
 
 export interface SlabFaceLighting {
-  /** Signed cosine of angle between card front normal and camera (`> 0` front facing). */
-  frontDot: number;
   /** Specular sweep percentage (0..100) for front crystal glass reflection. */
   glassSheenPct: number;
   /** Dynamic side-wall light intensities (0..1) driven by studio key light. */
@@ -180,11 +178,8 @@ export function computeSlabFaceLighting(
   const rx = Number.isFinite(rotXDeg) ? (rotXDeg * Math.PI) / 180 : 0;
   const ry = Number.isFinite(rotYDeg) ? (rotYDeg * Math.PI) / 180 : 0;
   const sx = Math.sin(rx);
-  const cx = Math.cos(rx);
   const sy = Math.sin(ry);
-  const cy = Math.cos(ry);
 
-  const frontDot = cx * cy;
   const glassSheenPct = clamp(50 + sy * 44 - sx * 28, 4, 96);
 
   // Key light from upper-left-front; side brightness intensifies as that edge catches light
@@ -198,7 +193,6 @@ export function computeSlabFaceLighting(
   const shadowOffsetY = clamp(8 + sx * sep * 0.55, -24, 28);
 
   return {
-    frontDot,
     glassSheenPct,
     leftLight,
     rightLight,

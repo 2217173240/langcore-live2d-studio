@@ -21,6 +21,8 @@ test('holo card parameter clamps, view vector, and backside visibility obey holo
   // Front visible around 0 deg and 360 deg; back isolated around 180 deg
   assert.equal(isHoloCardFrontVisible(0, 0), true);
   assert.equal(isHoloCardFrontVisible(20, 40), true);
+  assert.equal(isHoloCardFrontVisible(0, 90), false);
+  assert.equal(isHoloCardFrontVisible(180, 180), true);
   assert.equal(isHoloCardFrontVisible(0, 180), false);
   assert.equal(isHoloCardFrontVisible(10, 195), false);
   assert.equal(isHoloCardFrontVisible(0, 360), true);
@@ -175,8 +177,8 @@ test('3D volumetric slab layout, parallax Z planes, and dynamic wall lighting sa
   const tiltedRight = computeSlabFaceLighting(-8, 32, 30);
   assert.ok(tiltedLeft.rightLight > tiltedRight.rightLight);
   assert.ok(tiltedRight.leftLight > tiltedLeft.leftLight);
-  assert.ok(tiltedLeft.frontDot > 0);
-  assert.ok(computeSlabFaceLighting(0, 180, 30).frontDot < 0);
+  assert.ok(tiltedLeft.glassSheenPct < tiltedRight.glassSheenPct);
+  assert.ok(tiltedLeft.shadowOffsetX > tiltedRight.shadowOffsetX);
 });
 
 test('computeSubjectAutoFitRect frames any Live2D silhouette isotropically without cropping hands or ears', async () => {
