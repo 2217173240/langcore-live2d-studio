@@ -39,7 +39,9 @@ function findPython3() {
 
 test('nb3-batch-split Python suite', (t) => {
   const python = findPython3();
+  const required = process.env.REQUIRE_PYTHON_TESTS === '1';
   if (!python) {
+    assert.ok(!required, 'This change requires the Python suite. Run uv sync --frozen.');
     t.skip('Python 3 not available in PATH');
     return;
   }
@@ -54,6 +56,7 @@ test('nb3-batch-split Python suite', (t) => {
   assert.ok(total > 0, run.stderr);
   const skipped = Number(run.stderr.match(/^OK \(skipped=(\d+)/m)?.[1] ?? 0);
   const summary = `${total - skipped}/${total} Python tests passed`;
+  if (required) assert.equal(skipped, 0, `${summary}. Run uv sync --frozen for the imaging tests.`);
   if (skipped) t.skip(`${summary}, ${skipped} skipped. Run uv sync for imaging tests.`);
   else t.diagnostic(summary);
 });

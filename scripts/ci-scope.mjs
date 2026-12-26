@@ -34,7 +34,7 @@ function plan(event) {
   try {
     const route = `repos/${process.env.GITHUB_REPOSITORY}/pulls/${pr.number}/files?per_page=100`;
     const rows = execFileSync('gh', ['api', '--paginate', route, '--jq',
-      '.[] | {filename, previous_filename, status} | @json'], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+      '.[] | {filename, previous_filename, status} | @json'], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, timeout: 45_000 });
     return classifyChanges(rows.trim().split('\n').map(line => JSON.parse(line)), pr.changed_files);
   } catch (error) {
     console.warn('Unable to classify the change. Running all checks.', error.message);
