@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseReviewArgs } from '../scripts/qa/review-motion.mjs';
+import { loadPhysics } from '../scripts/qa/physics-probe.mjs';
 
 const captureScript = fileURLToPath(new URL('../scripts/qa/capture-motion.mjs', import.meta.url));
 const script = fileURLToPath(new URL('../scripts/qa/check-physics.mjs', import.meta.url));
@@ -16,6 +17,19 @@ const run = (...args) => {
 
 let cachedRun;
 const getBaseRun = () => (cachedRun ??= run());
+
+test('checking a second checkout uses its own installed player and parameter defaults', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'qa-player-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const pkg = new URL('.', import.meta.resolve('banana-live2d-player/package.json'));
+  cpSync(pkg, join(root, 'node_modules/banana-live2d-player'), { recursive: true });
+  cpSync(new URL('../src/types/live2d.ts', import.meta.url), join(root, 'src/types/live2d.ts'));
+  const current = await import('banana-live2d-player');
+  const target = await loadPhysics(root);
+  assert.notEqual(target.Live2DPhysicsEngine, current.Live2DPhysicsEngine);
+  assert.notEqual(target.createDefaultParams, current.createDefaultParams);
+  assert.deepEqual(target.createDefaultParams(), current.createDefaultParams());
+});
 
 test('check-physics --json reports every gate condition and exits with its verdict', () => {
   const { status, report } = getBaseRun();
