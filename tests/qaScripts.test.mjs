@@ -111,7 +111,7 @@ test('capture-motion rejects invalid options before checking Chrome or creating 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const capture = (...args) => spawnSync(process.execPath, [captureScript, '--scenario', 'idle', ...args], {
     encoding: 'utf8', cwd: dir,
-    env: { ...process.env, TMPDIR: dir, TEMP: dir, TMP: dir, CHROME_PATH: join(dir, 'absent') },
+    env: { ...process.env, TMPDIR: dir, TEMP: dir, TMP: dir, CHROME_PATH: join(dir, 'absent'), PATH: '' },
   });
   for (const args of [
     ['--repo'], ['--out', '--no-hud'], ['--pack', ''], ['--gl', 'other'], ['--scenario', 'idle,missing'],
@@ -126,6 +126,10 @@ test('capture-motion rejects invalid options before checking Chrome or creating 
   }
   const valid = capture('--fps', '24.5', '--duration', '2.5', '--warmup', '0', '--size', '1280x720', '--gl', 'swiftshader');
   assert.match(valid.stderr, /CHROME_PATH/);
+  assert.match(capture('--compose-only', '--out', dir).stderr, /--compare/);
+  for (const side of ['A', 'B']) mkdirSync(join(dir, side, 'frames'), { recursive: true });
+  const reuse = capture('--compose-only', '--compare', join(dir, 'other'), '--out', dir);
+  assert.match(reuse.stderr, /ffmpeg/i);
 });
 
 test('capture-motion refuses a pack the app would replace with the default character', () => {

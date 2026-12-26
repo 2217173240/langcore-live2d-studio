@@ -4,7 +4,8 @@
 //     [--duration <s>] [--fps 60] [--size 720x960] [--warmup 1] [--query "zoom=1.3"] [--gl gpu|swiftshader]
 //     [--compare <checkoutB> [--compose-only]] [--no-hud] [--label A]
 // Defaults: --repo = this checkout, --pack = the default pack, --out = a new dir under the OS temp dir.
-// Needs Chrome (env CHROME_PATH or auto-detected) and ffmpeg on PATH. Builds dist/ if missing.
+// Requires ffmpeg on PATH. Recording also needs Chrome (CHROME_PATH or auto-detected) and builds dist/ if missing.
+// --compose-only reuses A/B frames from an existing --out directory without launching Chrome.
 // Output per scenario: <scenario>.mp4, <scenario>.json (meta + per-frame sha256), frames/<scenario>/*.png.
 // --compare: A and B clips plus <scenario>.compare.mp4 (A | B | diff heat) and <scenario>.diff.csv.
 import { spawn, execFileSync } from 'node:child_process';
@@ -56,6 +57,9 @@ function parseArgs(argv) {
     else throw new Error(`unknown arg ${k}`);
   }
   if (!a.scenario) throw new Error('usage: --scenario <name|all> [--pack <id>] [--repo <checkout>] [--out <dir>]');
+  if (a.composeOnly && (!a.compare || !a.out)) {
+    throw new Error('--compose-only requires --compare <checkoutB> and --out <existing A/B capture directory>');
+  }
   if (a.gl !== 'gpu' && a.gl !== 'swiftshader') throw new Error('--gl must be gpu or swiftshader');
   if (!Number.isFinite(a.fps) || a.fps <= 0) throw new Error('--fps must be a finite positive number');
   if (a.duration != null && (!Number.isFinite(a.duration) || a.duration <= 0)) throw new Error('--duration must be finite and greater than 0 seconds');
@@ -565,11 +569,17 @@ async function main() {
   const names = args.scenario === 'all'
     ? Object.keys(SCENARIOS).filter((k) => k !== 'smoke')
     : args.scenario.split(',');
-  const plans = args.compare && args.composeOnly ? [] : names.map(name => planScenario(args, name));
-  CHROME = findChrome();
+  const plans = args.composeOnly ? [] : names.map(name => planScenario(args, name));
+  if (args.composeOnly) {
+    for (const side of ['A', 'B']) {
+      const frames = join(args.out, side, 'frames');
+      if (!existsSync(frames)) throw new Error(`--compose-only needs existing frames under --out: ${frames}`);
+    }
+  } else {
+    CHROME = findChrome();
+  }
   FFMPEG = findFfmpeg();
   args.out ??= mkdtempSync(join(tmpdir(), 'motion-capture-'));
-  mkdirSync(args.out, { recursive: true });
   const runRepo = async (repo, outDir, label) => {
     mkdirSync(outDir, { recursive: true });
     const s = await openSession(repo, args);
