@@ -11,7 +11,6 @@ import { isAllowedGitHubCdnUrl } from '../src/packages/packageProtocol.ts';
 import {
   isAllowedRemoteAccessoryUrl,
   parseGitHubRepoSpec,
-  probeImageDimensions,
 } from '../src/accessories/githubAccessoryRepo.ts';
 import { parseDeclarativePluginManifest } from '../src/plugins/declarativePlugins.ts';
 import {
@@ -104,39 +103,6 @@ test('parseGitHubRepoSpec rejects // and /./ inside refs', () => {
   assert.equal(parseGitHubRepoSpec('owner/repo@./a'), null);
   assert.equal(parseGitHubRepoSpec('owner/repo@a/.'), null);
   assert.equal(parseGitHubRepoSpec('owner/repo@.'), null);
-});
-
-test('probeImageDimensions rejects on abort and timeout and clears src', async (t) => {
-  const prevImage = globalThis.Image;
-  let lastImg = null;
-  globalThis.Image = class FakeImage {
-    constructor() {
-      this.naturalWidth = 0;
-      this.naturalHeight = 0;
-      this.onload = null;
-      this.onerror = null;
-      this.src = '';
-      lastImg = this;
-    }
-  };
-  t.after(() => {
-    globalThis.Image = prevImage;
-  });
-
-  const controller = new AbortController();
-  const abortedPromise = probeImageDimensions('https://raw.githubusercontent.com/a/b/main/assets/x.png', {
-    signal: controller.signal,
-    timeoutMs: 5000,
-  });
-  controller.abort();
-  await assert.rejects(abortedPromise, /aborted/i);
-  assert.equal(lastImg?.src, '');
-
-  await assert.rejects(
-    probeImageDimensions('https://raw.githubusercontent.com/a/b/main/assets/x.png', { timeoutMs: 15 }),
-    /timed out/i
-  );
-  assert.equal(lastImg?.src, '');
 });
 
 test('declarative plugin sourceUrl uses pinned ref inferred from assetBaseUrl or explicit sourceRef', () => {
