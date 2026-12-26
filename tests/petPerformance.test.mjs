@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { launchPet } from './helpers/petWindow.mjs';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { runInNewContext } from 'node:vm';
 import {
   beginPetInteractiveResize,
   createPetHitTestCache,
@@ -163,317 +161,99 @@ test('resize deferral freezes backing size during active resize and releases aft
   assert.equal(resolvePetRenderSizeOverride(state, 4070), undefined);
 });
 
-test('pet-main cursor polling deduplicates stationary ticks and pauses during drag', () => {
-  const mainUrl = new URL('../electron/pet-main.cjs', import.meta.url);
-  const require = createRequire(mainUrl);
-  const ipcMain = Object.assign(new EventEmitter(), { handle() {} });
-  const ticks = [];
-  const switches = [];
-  const setBoundsCalls = [];
-  let displayQueries = 0;
-  let cursorPoint = { x: 200, y: 200 };
+test('a resting cursor is rechecked after the cached hit expires, except outside and when locked', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   let ctrlPressed = false;
-  let bounds = { x: 100, y: 100, width: 340, height: 460 };
-  const intervals = new Map();
-  let nextIntervalId = 1;
-
-  const contents = Object.assign(new EventEmitter(), {
-    isDestroyed: () => false,
-    setWindowOpenHandler() {},
-    getBackgroundThrottling: () => false,
-    setBackgroundThrottling() {},
-    send(channel, payload) {
-      if (channel === 'pet:cursor-tick') ticks.push(payload);
-    },
+  const { win, api, cursor, switches } = await launchPet(t, {
+    platform: 'linux',
+    savedBounds: { x: 100, y: 100, width: 340, height: 460 },
+    platformInput: { hasControlPolling: true, isControlPressed: () => ctrlPressed },
   });
-
-  class BrowserWindow extends EventEmitter {
-    webContents = contents;
-    isDestroyed() { return false; }
-    isVisible() { return true; }
-    getBounds() { return { ...bounds }; }
-    setBounds(next) {
-      setBoundsCalls.push({ ...next });
-      bounds = { ...next };
-    }
-    setShape() {}
-    setAlwaysOnTop() {}
-    setIgnoreMouseEvents() {}
-    loadURL() {}
-    hide() {}
-    showInactive() {}
-  }
-
-  const electron = {
-    ipcMain,
-    BrowserWindow,
-    app: {
-      on() {},
-      getPath: () => '.',
-      requestSingleInstanceLock: () => true,
-      whenReady: () => ({ then() {} }),
-      commandLine: { appendSwitch: (name) => switches.push(name) },
-    },
-    Menu: { setApplicationMenu() {}, buildFromTemplate: () => ({ popup() {} }) },
-    screen: {
-      getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }),
-      getCursorScreenPoint: () => ({ ...cursorPoint }),
-      getDisplayNearestPoint: () => {
-        displayQueries += 1;
-        return { bounds: { x: 0, y: 0, width: 1920, height: 1080 } };
-      },
-    },
-  };
-
-  const context = {
-    __dirname: '.',
-    process: { argv: [], platform: 'linux' },
-    setTimeout,
-    clearTimeout,
-    setInterval(fn, ms) {
-      const id = nextIntervalId++;
-      intervals.set(id, { fn, ms });
-      return id;
-    },
-    clearInterval(id) {
-      intervals.delete(id);
-    },
-    require(id) {
-      if (id === 'electron') return electron;
-      if (id === 'node:fs') return { readFileSync: () => 'null' };
-      if (id === './petInput.cjs') {
-        return {
-          ...require(id),
-          createPlatformInput: () => ({
-            hasControlPolling: true,
-            hasLeftMousePolling: false,
-            isControlPressed: () => ctrlPressed,
-            isLeftMousePressed: () => false,
-            win32Api: null,
-            dispose() {},
-          }),
-        };
-      }
-      return require(id);
-    },
-  };
-
-  runInNewContext(readFileSync(mainUrl, 'utf8'), context);
-  context.setupIpc();
-  context.createPetWindow();
-  context.startCursorPolling();
-
-  const runCursorTick = () => {
-    for (const entry of intervals.values()) {
-      if (entry.ms === 33) entry.fn();
+  const cache = createPetHitTestCache();
+  let opaque = true;
+  const hits = [];
+  let elapsed = 0;
+  const advance = ms => {
+    for (let i = 0; i < ms; i++) {
+      elapsed++;
+      t.mock.timers.tick(1);
     }
   };
-
-  // First tick emits; repeated identical ticks are deduplicated
-  runCursorTick();
-  runCursorTick();
-  runCursorTick();
-  assert.equal(ticks.length, 1);
-  assert.equal(displayQueries, 1);
-
-  // A resting cursor over the pet is re-checked periodically, because the model keeps animating
-  const pollsPerRecheck = 8;
-  for (let i = 0; i < pollsPerRecheck - 3; i += 1) runCursorTick();
-  assert.equal(ticks.length, 1);
-  runCursorTick();
-  assert.equal(ticks.length, 2);
-  assert.ok(pollsPerRecheck * 33 > HIT_TEST_STATIONARY_TTL_MS, 'recheck must outlive the cached hit');
-
-  // Outside the window there is nothing to hit-test, so a resting cursor stays silent
-  cursorPoint = { x: 900, y: 900 };
-  runCursorTick();
-  for (let i = 0; i < pollsPerRecheck * 3; i += 1) runCursorTick();
-  assert.equal(ticks.length, 3);
-  ticks.length = 1;
-  displayQueries = 1;
-
-  // Cursor movement emits a new tick
-  cursorPoint = { x: 210, y: 205 };
-  runCursorTick();
-  runCursorTick();
-  assert.equal(ticks.length, 2);
-  assert.equal(displayQueries, 2);
-
-  // Ctrl state change emits immediately even when cursor is stationary
+  api.onCursorTick(({ local, ctrlPressed }) => {
+    const hit = local.insideBounds && evaluatePetHitTest(cache, local.x, local.y, elapsed, () => opaque);
+    hits.push({ hit, ctrlPressed });
+  });
+  win.emit('ready-to-show');
+  advance(80);
+  assert.deepEqual(hits, [{ hit: true, ctrlPressed: false }]);
+  opaque = false;
+  advance(300);
+  assert.deepEqual(hits.slice(1), [{ hit: false, ctrlPressed: false }]);
+  cursor.x = 900;
+  advance(1000);
+  assert.equal(hits.length, 3);
+  cursor.x = 210;
+  cursor.y = 205;
+  advance(50);
+  assert.equal(hits.length, 4);
   ctrlPressed = true;
-  runCursorTick();
-  assert.equal(ticks.length, 3);
-  assert.equal(ticks[2].ctrlPressed, true);
+  advance(50);
+  assert.deepEqual(hits.at(-1), { hit: false, ctrlPressed: true });
 
-  // Active drag suppresses cursor-tick IPC, locks original size via setBounds on fallback, and resumes cleanly
-  ipcMain.emit('pet:drag-start', { sender: contents });
-  cursorPoint = { x: 240, y: 235 };
-  for (const entry of intervals.values()) {
-    if (entry.ms === 16) entry.fn();
-  }
-  assert.equal(setBoundsCalls.length, 1);
-  assert.deepEqual(setBoundsCalls[0], { x: 130, y: 130, width: 340, height: 460 });
-  runCursorTick();
-  assert.equal(ticks.length, 3);
-  ipcMain.emit('pet:drag-end', { sender: contents });
-  runCursorTick();
-  assert.equal(ticks.length, 4);
-
-  // Toggling click-through lock invalidates cache so stationary cursor re-syncs
-  ipcMain.emit('pet:set-locked', { sender: contents }, true);
-  runCursorTick();
-  assert.equal(ticks.length, 5);
-
-  // Locked: silent without Ctrl; with Ctrl held the unlock target is re-checked while resting
+  api.startDrag();
+  cursor.x += 30;
+  cursor.y += 30;
+  advance(100);
+  assert.deepEqual(win.getBounds(), { x: 130, y: 130, width: 340, height: 460 });
+  assert.equal(hits.length, 5);
+  api.endDrag();
+  advance(50);
+  assert.equal(hits.length, 6);
+  api.setClickThroughLocked(true);
+  advance(50);
+  assert.equal(hits.length, 7);
   ctrlPressed = false;
-  runCursorTick();
-  assert.equal(ticks.length, 6);
-  for (let i = 0; i < pollsPerRecheck * 3; i += 1) runCursorTick();
-  assert.equal(ticks.length, 6);
+  advance(1000);
+  assert.equal(hits.length, 8);
   ctrlPressed = true;
-  runCursorTick();
-  assert.equal(ticks.length, 7);
-  for (let i = 0; i < pollsPerRecheck; i += 1) runCursorTick();
-  assert.equal(ticks.length, 8);
-
-  // Foreground scheduling switches are applied on startup
+  advance(350);
+  assert.equal(hits.length, 10);
   assert.ok(switches.includes('disable-renderer-backgrounding'));
   assert.ok(switches.includes('disable-backgrounding-occluded-windows'));
-  // Process-wide, so it would keep the hidden pet's timers at full rate as well
   assert.ok(!switches.includes('disable-background-timer-throttling'));
 });
 
-test('pet-main uses Win32 physical SWP_NOSIZE 4ms drag path when win32Api is available', () => {
-  const mainUrl = new URL('../electron/pet-main.cjs', import.meta.url);
-  const require = createRequire(mainUrl);
-  const ipcMain = Object.assign(new EventEmitter(), { handle() {} });
-  const physMoves = [];
-  let setBoundsCalls = 0;
-  let setShapeCalls = 0;
-  let physCursor = { x: 1000, y: 1200 };
-  const intervals = new Map();
-  let nextIntervalId = 1;
-
-  const contents = Object.assign(new EventEmitter(), {
-    isDestroyed: () => false,
-    setWindowOpenHandler() {},
-    getBackgroundThrottling: () => false,
-    setBackgroundThrottling() {},
-    send() {},
+test('Win32 drag uses physical cursor deltas and updates the shape on drop without resizing', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const moves = [];
+  let position = [1000, 1200];
+  const { win, api, events } = await launchPet(t, {
+    platform: 'win32',
+    platformInput: {
+      hasLeftMousePolling: true,
+      isLeftMousePressed: () => true,
+      win32Api: {
+        readPhysicalCursor(out) {
+          [out[0], out[1]] = position;
+          return true;
+        },
+        getPhysicalWindowOrigin: () => ({ x: 400, y: 500 }),
+        moveWindowPhysical(hwnd, x, y) { moves.push({ hwnd, x, y }); return true; },
+      },
+    },
   });
-
-  class BrowserWindow extends EventEmitter {
-    webContents = contents;
-    isDestroyed() { return false; }
-    isVisible() { return true; }
-    getNativeWindowHandle() {
-      const b = Buffer.alloc(8);
-      b.writeBigUInt64LE(0x9988n, 0);
-      return b;
-    }
-    getBounds() { return { x: 100, y: 200, width: 340, height: 460 }; }
-    setBounds() { setBoundsCalls += 1; }
-    setShape() { setShapeCalls += 1; }
-    setAlwaysOnTop() {}
-    setIgnoreMouseEvents() {}
-    loadURL() {}
-    hide() {}
-    showInactive() {}
-  }
-
-  const electron = {
-    ipcMain,
-    BrowserWindow,
-    app: {
-      on() {},
-      getPath: () => '.',
-      requestSingleInstanceLock: () => true,
-      whenReady: () => ({ then() {} }),
-    },
-    Menu: { setApplicationMenu() {}, buildFromTemplate: () => ({ popup() {} }) },
-    screen: {
-      getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }),
-      getCursorScreenPoint: () => ({ x: 500, y: 600 }),
-    },
-  };
-
-  const context = {
-    __dirname: '.',
-    process: { argv: [], platform: 'win32' },
-    Buffer,
-    setTimeout,
-    clearTimeout,
-    setInterval(fn, ms) {
-      const id = nextIntervalId++;
-      intervals.set(id, { fn, ms });
-      return id;
-    },
-    clearInterval(id) {
-      intervals.delete(id);
-    },
-    require(id) {
-      if (id === 'electron') return electron;
-      if (id === 'node:fs') return { readFileSync: () => 'null' };
-      if (id === './petInput.cjs') {
-        return {
-          ...require(id),
-          createPlatformInput: () => ({
-            hasControlPolling: true,
-            hasLeftMousePolling: true,
-            isControlPressed: () => false,
-            isLeftMousePressed: () => true,
-            win32Api: {
-              GetWindowLongW: () => 0x80000000,
-              SetWindowLongW: () => 0,
-              DwmSetWindowAttribute: () => 0,
-              SetWindowPos: () => 1,
-              readPhysicalCursor(out) {
-                out[0] = physCursor.x;
-                out[1] = physCursor.y;
-                return true;
-              },
-              getPhysicalWindowOrigin: () => ({ x: 400, y: 500 }),
-              moveWindowPhysical(hwnd, x, y) {
-                physMoves.push({ hwnd, x, y });
-                return true;
-              },
-            },
-            dispose() {},
-          }),
-        };
-      }
-      return require(id);
-    },
-  };
-
-  runInNewContext(readFileSync(mainUrl, 'utf8'), context);
-  context.setupIpc();
-  context.createPetWindow();
-
-  ipcMain.emit('pet:drag-start', { sender: contents });
-  physCursor = { x: 1045, y: 1180 };
-  for (const entry of intervals.values()) {
-    if (entry.ms === 4) entry.fn();
-  }
-  assert.equal(physMoves.length, 1);
-  assert.deepEqual(physMoves[0], { hwnd: 0x9988n, x: 445, y: 480 });
-  assert.equal(setBoundsCalls, 0);
-  const shapeBeforeDrop = setShapeCalls;
-  ipcMain.emit('pet:drag-end', { sender: contents });
-  assert.equal(setShapeCalls, shapeBeforeDrop + 1);
-});
-
-test('hit-test cache re-probes a resting cursor at the pet-main recheck interval', () => {
-  const cache = createPetHitTestCache();
-  const pollMs = 33;
-  const recheckMs = 8 * pollMs;
-  let opaque = true;
-  let seen = evaluatePetHitTest(cache, 100, 100, 0, () => opaque);
-  opaque = false;
-  for (let t = recheckMs; t <= recheckMs * 2; t += recheckMs) {
-    seen = evaluatePetHitTest(cache, 100, 100, t, () => opaque);
-  }
-  assert.equal(seen, false);
+  const start = win.getBounds();
+  api.startDrag();
+  position = [1045, 1180];
+  t.mock.timers.tick(4);
+  assert.deepEqual(moves, [{ hwnd: 0x9988n, x: 445, y: 480 }]);
+  assert.deepEqual(win.getBounds(), start);
+  events.length = 0;
+  api.endDrag();
+  assert.deepEqual(events, ['shape']);
+  position = [1300, 1220];
+  t.mock.timers.tick(100);
+  assert.equal(moves.length, 1);
 });
 
 test('PetApp and main stage render loop wire trailing-timer cleanup and multi-actor aspect guards', () => {
