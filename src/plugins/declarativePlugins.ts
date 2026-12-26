@@ -1,4 +1,4 @@
-import { cleanControlChars, isRecord } from '../characters/packSpecParsers.ts';
+import { cleanCodePoints, isRecord } from '../characters/packSpecParsers.ts';
 import type { Locale } from '../i18n/translations.ts';
 import { PARAM_DEFINITIONS, type ParamId } from '../types/live2d.ts';
 import type { AgentEase, AgentKeyframe } from '../types/agentDriver.ts';
@@ -28,7 +28,7 @@ const SAFE_ID_RE = /^[A-Za-z0-9._-]{1,48}$/;
 const SAFE_HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export function cleanText(raw: unknown, maxLen: number): string {
-  return cleanControlChars(raw).slice(0, maxLen);
+  return cleanCodePoints(raw, maxLen);
 }
 
 export function parseLocalizedField(
