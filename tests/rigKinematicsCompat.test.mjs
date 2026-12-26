@@ -182,7 +182,7 @@ const GOLDEN_CHARACTERS = [
       bust: true,
       head9Axis: false,
     },
-    outfitAccessories: ['cat_tail', 'skirt_ribbons'],
+    outfitAccessories: ['skirt_ribbons'],
     expectedRoles: {
       cat_tail: Role.WHALE_TAIL,
     },
@@ -199,7 +199,7 @@ test(
         continue;
       }
       checkedCount++;
-      const { rig, propIds } = loadPackAndRig(spec.id);
+      const { pack, rig, propIds } = loadPackAndRig(spec.id);
       const partById = new Map(rig.parts.map((p) => [p.id, p]));
 
       const capabilities = deriveRigCapabilities(rig.parts, rig.bust, rig.head9Axis, EXPRESSION_PRESETS);
@@ -207,7 +207,7 @@ test(
         assert.equal(capabilities[key], expected, `${spec.id}: capabilities.${key} mismatch`);
       }
 
-      const outfitAccessories = resolveOutfitAccessoryIds(rig, propIds);
+      const outfitAccessories = resolveOutfitAccessoryIds(rig, propIds, pack.extraOutfitAccessoryIds);
       assert.deepEqual(
         outfitAccessories,
         spec.outfitAccessories,
@@ -237,3 +237,11 @@ test(
     assert.ok(checkedCount > 0, 'expected at least one golden character pack to be present');
   }
 );
+
+test('opting into outfit toggles cannot remove anatomy declared under custom part identifiers', () => {
+  const parts = ['whale_tail', 'cat_ear', 'head_fin', 'ribbon'].map((role, i) => ({
+    id: `layer_${i}`, group: 'accessory', role, visible: true, bounds: { x: 5, y: 5, w: 10, h: 10 },
+  }));
+  const rig = { neckPivot: [50, 40], parts };
+  assert.deepEqual(resolveOutfitAccessoryIds(rig, [], parts.map(p => p.id)), ['layer_3']);
+});
