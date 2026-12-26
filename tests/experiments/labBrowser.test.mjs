@@ -28,6 +28,7 @@ async function openLab(page, origin) {
       return result;
     };
     const samples = new Float32Array(2048);
+    window.closePlaybackDevice = () => taps.at(-1).context.close();
     window.audible = () => taps.some(tap => {
       if (tap.context.state !== 'running') return false;
       tap.getFloatTimeDomainData(samples);
@@ -55,6 +56,7 @@ async function openLab(page, origin) {
   const play = async hz => {
     await button('Play').click();
     await button('Stop playback').waitFor();
+    await button('Accept asset check').waitFor();
     await page.waitForFunction(() => window.audible());
     assert.equal(await page.evaluate(() => window.lastBufferRate), hz);
     await page.waitForFunction(() => document.querySelector('#voice-lab meter')?.value > 0.01);
@@ -97,6 +99,7 @@ browserTest('voice lab is opt-in, drives the active character and releases its m
     await button('Expand').click();
     await button('Stop playback').click();
     await status(/^Stopped/).waitFor();
+    await button('Check assets').waitFor();
     await page.waitForFunction(() => !window.audible() && document.querySelector('#voice-lab meter')?.value === 0);
     await expectMouth(page, false);
 
@@ -131,6 +134,19 @@ browserTest('after rejecting a truncated WAV the lab plays a new file to complet
     assert.equal(await button('Play').isEnabled(), true);
   });
 
+browserTest('after the browser closes the output, replay needs a fresh click and reuses the chosen WAV',
+  async (_, { page, origin }) => {
+    const { button, status, choose, play } = await openLab(page, origin);
+    await choose(tone);
+    await play(24000);
+    await page.evaluate(() => window.closePlaybackDevice());
+    await status(/^Playback interrupted/).waitFor();
+    assert.equal(await page.evaluate(() => window.audible()), false);
+    await play(24000);
+    await button('Stop playback').click();
+    await status(/^Stopped/).waitFor();
+  });
+
 // Send the first bytes of a real texture so cancellation interrupts a live HTTP
 // response. Initial Studio loading and all other requests go straight to Vite.
 const texture = rig.parts[0].src;
@@ -153,8 +169,7 @@ async function duringCheck(page, button, action) {
   hold = Promise.withResolvers();
   try {
     const url = new URL(path, page.url()).href;
-    const [response] = await Promise.all([page.waitForResponse(url), button('Check assets').click()]);
-    await button('Cancel check').waitFor();
+    const [response] = await Promise.all([page.waitForResponse(url), button.click()]);
     await action(response.request());
   } finally {
     hold.resolve();
@@ -167,7 +182,7 @@ browserTest('cancelling the default character check leaves playback live and cut
     const { button, status, choose, play } = await openLab(page, origin);
     await choose(tone);
     await play(24000);
-    await duringCheck(page, button, async request => {
+    await duringCheck(page, button('Accept asset check'), async request => {
       await Promise.all([
         page.waitForEvent('requestfailed', failed => failed === request),
         button('Cancel check').click(),
@@ -175,7 +190,7 @@ browserTest('cancelling the default character check leaves playback live and cut
       await status(/^Cancelled/).waitFor();
       assert.equal(await page.evaluate(() => window.audible()), true);
     });
-    await duringCheck(page, button, async () => {
+    await duringCheck(page, button('Check assets'), async () => {
       await button('Stop playback').click();
       await page.waitForFunction(() => !window.audible());
       assert.equal(await button('Cancel check').isVisible(), true);

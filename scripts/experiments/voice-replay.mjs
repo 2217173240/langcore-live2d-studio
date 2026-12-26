@@ -41,7 +41,8 @@ export function createVoiceReplay(ctx, owns, { sampleRate, onTask }) {
       : event({ type: 'session.output_audio.delta', delta: btoa(String.fromCharCode(...bytes)) });
     if (!accepted) return false;
     next++;
-    return { end: adapter.observe().nextStart };
+    const out = adapter.observe();
+    return { end: out.nextStart, underflow: out.gaps > 0 };
   }
 
   function end(id) {

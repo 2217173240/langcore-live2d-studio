@@ -1,6 +1,6 @@
 import { createLabPanel } from './lab-panel.mjs';
 import { createLocalRigTask } from './local-rig-task.mjs';
-import { createPcmPlayout } from './pcm-playout.mjs';
+import { createVoiceReplay } from './voice-replay.mjs';
 
 // Read the declared PCM format before handing bytes to the browser decoder.
 // Walk RIFF chunks because recorders may prepend metadata or pad odd chunks.
@@ -30,11 +30,12 @@ function wavDuration(bytes) {
 export function mountVoiceLab(engine) {
   let closed = false, fileVersion = 0, generation = 0;
   let bytes, source, current, timer;
+  let checking = false;
   const panel = createLabPanel({
     onFile: readFile,
     onPlay: play,
     onCut: () => stop('stopped'),
-    onCheck: () => task.start(),
+    onCheck: () => task.start(current?.proposal),
     onCancel: () => task.cancel(),
     onClose: close,
   });
@@ -42,11 +43,21 @@ export function mountVoiceLab(engine) {
     onEvent(event) {
       if (closed) return;
       switch (event.type) {
-        case 'task-started': panel.update({ task: 'checking', total: 0, checked: 0, bytes: 0 }); break;
+        case 'task-proposed':
+          // Approval belongs to this playback. An accepted check can finish independently.
+          if (!current || checking) return;
+          current.proposal = event.proposal;
+          panel.update({ proposed: true });
+          break;
+        case 'task-started':
+          checking = true;
+          if (current) current.proposal = undefined;
+          panel.update({ task: 'checking', proposed: false, total: 0, checked: 0, bytes: 0 });
+          break;
         case 'task-progress': panel.update({ checked: event.checked, total: event.total }); break;
-        case 'task-retired': panel.update({ task: 'cancelled' }); break;
-        case 'task-failed': panel.update({ task: 'failed' }); break;
-        case 'task-completed': panel.update({ task: 'done', bytes: event.result.bytes }); break;
+        case 'task-retired': checking = false; panel.update({ task: 'cancelled' }); break;
+        case 'task-failed': checking = false; panel.update({ task: 'failed' }); break;
+        case 'task-completed': checking = false; panel.update({ task: 'done', bytes: event.result.bytes }); break;
       }
     },
   });
@@ -74,11 +85,15 @@ export function mountVoiceLab(engine) {
     current = undefined;
     clearTimeout(timer);
     run.player?.dispose();
-    if (!closed) panel.update({ phase, error, level: 0 });
+    if (!closed) panel.update({ phase, error, level: 0, proposed: false });
   }
 
   async function play(rate) {
     if (closed || !bytes || current) return;
+    if (source?.ctx.state === 'closed') {
+      engine.detachDevPcmSource(source);
+      source = undefined;
+    }
     const run = current = { id: ++generation };
     panel.update({ phase: 'playing', rate, error: '' });
     try {
@@ -97,7 +112,9 @@ export function mountVoiceLab(engine) {
       if (decoded.duration > 60 || !decoded.length || decoded.numberOfChannels > 2) {
         return stop('error', 'file');
       }
-      const player = run.player = createPcmPlayout(source.ctx, source.owns, { sampleRate: rate });
+      const player = run.player = createVoiceReplay(source.ctx, source.owns, {
+        sampleRate: rate, onTask: task.onTask,
+      });
       if (!player.begin(run.id)) return stop('error', 'owner');
       const left = decoded.getChannelData(0);
       const right = decoded.numberOfChannels === 2 ? decoded.getChannelData(1) : left;
@@ -111,16 +128,19 @@ export function mountVoiceLab(engine) {
           return;
         }
         panel.update({ level: out.rms });
+        // File playback can pre-schedule a second of audio for throttled tabs.
+        // Stay under the 1.5 s queue limit. A missed deadline is an interruption.
+        if (offset < left.length && offset && out.nextStart < out.clock) return stop('interrupted');
         let ahead = out.nextStart - out.clock;
-        while (offset < left.length && ahead < 0.3) {
+        while (offset < left.length && ahead < 1.3) {
           const block = new Int16Array(Math.min(rate / 10, left.length - offset));
           for (let i = 0; i < block.length; i++, offset++) {
             block[i] = Math.min(32767, Math.max(-32768, Math.round((left[offset] + right[offset]) * 16384)));
           }
           const queued = player.append(run.id, sequence++, block);
-          if (!queued) return stop('interrupted');
+          if (!queued || queued.underflow) return stop('interrupted');
           ahead = queued.end - out.clock;
-          if (offset === left.length) player.end(run.id);
+          if (offset === left.length && !player.end(run.id)) return stop('interrupted');
         }
         timer = setTimeout(pump, 40);
       }
