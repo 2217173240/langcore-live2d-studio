@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { zipSync } from 'fflate';
+import { writeZip } from '../src/export/zipWriter.ts';
 import {
   loadLocalCharacterZip,
   parseLocalCharacterFiles,
@@ -92,6 +94,25 @@ function makeMinimalRigJson(id) {
 }
 
 const FAKE_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+test('an incomplete root pack cannot borrow a matching texture from a nested variant', async (t) => {
+  const read = path => readFileSync(new URL('../' + path, import.meta.url));
+  const rig = read('public/model/rig.json');
+  const root = [
+    { path: 'pack.json', data: read('src/characters/langcore/pack.json') },
+    { path: 'rig.json', data: rig },
+    ...JSON.parse(rig).parts.map(({ src }) => ({
+      path: 'parts/' + src.split('/').at(-1), data: read('public/' + src),
+    })),
+  ];
+  const variant = root.map(({ path, data }) => ({ path: 'variant/' + path, data }));
+  const complete = await loadLocalCharacterZip(writeZip([...root, ...variant]));
+  t.after(() => complete.forEach(pack => pack.localSource.revoke()));
+  assert.equal(complete.length, 2);
+
+  const missingFace = root.filter(entry => entry.path !== 'parts/face_base.png');
+  await assert.rejects(loadLocalCharacterZip(writeZip([...missingFace, ...variant])), /Missing local part texture.*face_base/);
+});
 
 test('parseLocalCharacterFiles parses nested delivery archive, skips PSD, and loads with zero HTTP fetch', async () => {
   const allocated = [];
