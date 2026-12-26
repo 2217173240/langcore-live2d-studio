@@ -9,11 +9,18 @@ async function openPhone({ page, context, origin }, userAgent) {
   await client.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await page.goto(origin + '/');
   await page.getByRole('button', { name: 'Tour the studio' }).waitFor();
-  const touch = (type, ...points) => client.send('Input.dispatchTouchEvent', {
-    type, touchPoints: points.map(([x, y], id) => ({ x, y, id })),
-  });
-  const tap = async point => {
+  // CDP expects epoch seconds. Keep the finger cadence independent of GPU and command latency.
+  let timeMs = Date.now();
+  const touch = (type, ...points) => {
+    timeMs += 75;
+    return client.send('Input.dispatchTouchEvent', {
+      type, timestamp: timeMs / 1000, touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+    });
+  };
+  const tap = async (point, { pauseMs = 0, holdMs = 0 } = {}) => {
+    timeMs += pauseMs;
     await touch('touchStart', point);
+    timeMs += holdMs;
     await touch('touchEnd');
   };
   return { touch, tap };
@@ -28,7 +35,7 @@ async function shareView(page) {
   return { zoom: Number(params.get('zoom')), x: Number(params.get('panX')), y: Number(params.get('panY')) };
 }
 
-browserTest('only two completed taps recenter a pinched view, even after cancellation or a drag', async (_, app) => {
+async function pinchStage(app) {
   const { page } = app;
   const { touch, tap } = await openPhone(app);
   const home = await shareView(page);
@@ -37,7 +44,12 @@ browserTest('only two completed taps recenter a pinched view, even after cancell
   await touch('touchEnd');
   const pinched = await shareView(page);
   assert.ok(pinched.zoom > home.zoom && pinched.x > home.x);
+  return { home, pinched, touch, tap };
+}
 
+browserTest('only two completed taps recenter a pinched view, even after cancellation or a drag', async (_, app) => {
+  const { page } = app;
+  const { home, pinched, touch, tap } = await pinchStage(app);
   await touch('touchStart', [90, 365]);
   await touch('touchCancel');
   await tap([90, 365]);
@@ -52,7 +64,19 @@ browserTest('only two completed taps recenter a pinched view, even after cancell
   assert.equal(dragged.zoom, pinched.zoom);
   assert.ok(dragged.x > pinched.x);
   await tap([180, 400]);
-  await tap([180, 400]);
+  await tap([192, 400]);
+  assert.deepEqual(await shareView(page), home);
+});
+
+browserTest('spaced taps and a held second touch keep the view, while a mouse double-click resets it', async (_, app) => {
+  const { page } = app;
+  const { home, pinched, tap } = await pinchStage(app);
+  await tap([100, 400]);
+  await tap([100, 400], { pauseMs: 1200 });
+  await tap([260, 400]);
+  await tap([260, 400], { holdMs: 350 });
+  assert.deepEqual(await shareView(page), pinched);
+  await page.mouse.dblclick(180, 400);
   assert.deepEqual(await shareView(page), home);
 });
 

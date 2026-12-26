@@ -5349,6 +5349,11 @@ export function App() {
 
   const handleStageDoubleClick = (e: React.MouseEvent) => {
     if (e.target !== canvasRef.current) return;
+    // Some browsers also emit a mouse double-click for taps already handled on touchend.
+    const { sourceCapabilities } = e.nativeEvent as MouseEvent & {
+      sourceCapabilities?: { firesTouchEvents: boolean } | null;
+    };
+    if (sourceCapabilities?.firesTouchEvents) return;
     handleResetView();
   };
 
