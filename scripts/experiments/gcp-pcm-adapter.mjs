@@ -5,6 +5,7 @@
 import { decodePcm16Le, PCM_OUTPUT } from './provider-audio.mjs';
 
 export function createGcpPcmAdapter({ player, onTask = () => {}, onEvidence = () => {} }) {
+  if (player.sampleRate !== PCM_OUTPUT.rate) throw new RangeError('GCP PCM format mismatch');
   let ready = false;
   let lease = 0;
   let generation = 0;

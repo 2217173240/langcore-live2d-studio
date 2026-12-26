@@ -20,7 +20,7 @@
 | Provider transport | 真实连接/断开/授权策略。当前 Gemini fixture 严格只允许 127.0.0.1 的固定路径，无真实 URL、凭据、重连或工具。GCP 使用公开 SDK。 |
 | Provider adapter | 依据**已验证**协议识别 media begin/chunk/end/clear、生命周期、转录、工具请求；保持原 ID 和语义。只有具备可靠边界才创建新本地 generation；连续流的显式 hard-stop 可以 fail closed 结束本会话，不能重新贴标签放出旧内容。 |
 | Capability descriptor | 当前两种已验证 fixture 区分 response、stream ID 和明确 clear、自然 yield；不能把媒体标识符自动解释为语义轮次。后续加入厂商时仅在官方证据支持下增加能力，未支持项一律标为未知。 |
-| Generic PCM seam | `begin(localGeneration)`, `append(generation, sequence, Int16Array)`, `end(generation)`, `cancel()`, `observe()`。24 kHz mono PCM16LE; 其他格式先明确转换或拒绝，不能按错误速率播放。单 owner、队列限额及实际 WebAudio clock 是本地事实。 |
+| Generic PCM seam | `begin(localGeneration)`, `append(generation, sequence, Int16Array)`, `end(generation)`, `cancel()`, `observe()`。PCM16LE mono；默认24 kHz，显式配置16/24/48 kHz等经核验的 rate；其他格式先明确转换或拒绝，不能按错误速率播放。单 owner、队列限额及实际 WebAudio clock 是本地事实。 |
 | Application/task controller | 独立 task ID/revision、权限、取消、迟到结果闸门；明确用户 hard stop、自然插话、任务取消是三类操作。 |
 
 目前仅提取共享编码/能力描述及 renderer 的可选队列限额，没有制造万能事件框架。GCP 仍以其 responseId/lease 承担明确清声与旧数据隔离。Gemini fixture 仅接收一个 loopback session（没有重连）；声明流 ID 明确时验证 stream_id，缺失的 append/stop 只允许落在该单流上下文，不能检测相同连续流内部的旧样本。严格开始事件与单流是本试验的假设，不是声称真实 Gemini 事件顺序已验。显式用户停止先同步本地取消，再发送 interaction.cancel、拒绝所有迟到数据，再等待终端 ACK，最多 400ms 后本地 close，且整体截止不超过 10s（默认5s）。不等待无界服务端停止，也不声称 close 证明远端成功终结。自然语音插话不本地硬切；只测试了注入转录后仍能播放，未验证模型语义。队列超 250ms 直接结束试验，**这是防堆积的 abort，不是已解决服务器 2–3 秒提前生成的真实背压/抖动补偿**。
@@ -46,3 +46,9 @@ node --test tests/experiments/providerAudio.test.mjs tests/experiments/pcmGuard.
 这是单次数字时钟与 frame 取样，不是物理扬声器、真正可听延迟、GPU 实际 mouth 像素、真实模型插话判别或跨设备语音 E2E。后续要做可撤销权限和只读/异步任务的真实模型验证（仅经授权，明确数据边界与免费政策），对 Gemini 需额外验证具体 wire shape、连续媒体浅缓冲的策略（WebRTC 优先）、真实中文自然停声和工具结果策略。没有用户许可不得启动真实接入。
 
 提取公共解码器后，Gemini 5/5、旧 PCM Studio/Pet 1/1 和 DEV guard 1/1 再通过；额外 2/2 纯契约测试覆盖 signed PCM LE 与既有 GCP rate/response 映射不变。本轮组合回放中 GCP SDK fixture 未执行：先前固定 bundle 临时目录已按约定清理（ENOENT，不是协议断言失败）。第三阶段独立 SDK 复验已记录；提取变更后真实 SDK 回放仍须重新准备固定 bundle。
+
+## 通用原生采样率扩展
+
+共享 `pcmFormat(rate)` 仅支持16/24/48kHz PCM16LE mono；新增 `decodePcm16LeBytes(Uint8Array)`，二进制数据最大24000字节，旧 base64 容量仍一致；适配器需检查自己的规格与 `player.sampleRate` 一致。播放器按**配置原生采样率**创建 AudioBuffer，不将48k帧冒充24k、不自己执行不透明的丢采样。AudioContext 内部必要的硬件 rate 转换由浏览器承担。该能力不是某一厂商真实连接验证。
+
+`REQUIRE_BROWSER_TESTS=1 BROWSER_TEST_PORT=5199 node --test tests/experiments/nativeRateBrowser.test.mjs`：真实 Studio 48k 单声道 9600帧（200ms）段在实际 Web Audio 时钟 .035→.235s 调度；.0533s RMS .200、mouth .082；.240s 真实节点排空，.2827s RMS/mouth/queue均0。旧24k Studio/Pet 与 Gemini 5/5 再通过，合计7/7；共享契约+DEV guard合计4/4。独立厂商模块可声明自己的 mode、标识、自然 yield/明确 clear、任务与回执能力，不必向 Studio 增加厂商分支。

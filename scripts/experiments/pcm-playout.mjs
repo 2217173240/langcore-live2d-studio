@@ -3,13 +3,14 @@
  * One owner + one explicit generation + ordered fixed-format PCM16 chunks.
  * The real render clock is Web Audio, not an estimated server-side timer.
  */
-const RATE = 24000;
-const MAX_CHUNK_FRAMES = RATE / 4;
+import { pcmFormat } from './provider-audio.mjs';
 const MAX_AHEAD_SEC = 1.5;
 const MAX_NODES = 96;
 const START_LEAD_SEC = 0.035;
 
-export function createPcmPlayout(ctx, ownsOutput, { maxAheadSec = MAX_AHEAD_SEC } = {}) {
+export function createPcmPlayout(ctx, ownsOutput, { maxAheadSec = MAX_AHEAD_SEC, sampleRate = 24000 } = {}) {
+  const rate = pcmFormat(sampleRate).rate;
+  const maxChunkFrames = rate / 4;
   if (!Number.isFinite(maxAheadSec) || maxAheadSec <= START_LEAD_SEC || maxAheadSec > MAX_AHEAD_SEC) {
     throw new RangeError('Invalid experimental PCM queue limit');
   }
@@ -80,9 +81,9 @@ export function createPcmPlayout(ctx, ownsOutput, { maxAheadSec = MAX_AHEAD_SEC 
   function append(generation, sequence, pcm16) {
     const turn = sourceFor(generation);
     if (!turn || turn.sealed || sequence !== turn.nextSequence
-      || !(pcm16 instanceof Int16Array) || !pcm16.length || pcm16.length > MAX_CHUNK_FRAMES
+      || !(pcm16 instanceof Int16Array) || !pcm16.length || pcm16.length > maxChunkFrames
       || ctx.state !== 'running') return false;
-    const duration = pcm16.length / RATE;
+    const duration = pcm16.length / rate;
     const now = ctx.currentTime;
     // Preserve contiguous starts while there is buffered media. Underflow is a
     // reported gap, not filled by claiming the unsent samples were rendered.
@@ -90,7 +91,7 @@ export function createPcmPlayout(ctx, ownsOutput, { maxAheadSec = MAX_AHEAD_SEC 
     const start = turn.nextSequence === 0 || underflow
       ? now + START_LEAD_SEC : turn.nextStart;
     if (turn.nodes.size >= MAX_NODES || start + duration - now > maxAheadSec) return false;
-    const buffer = ctx.createBuffer(1, pcm16.length, RATE);
+    const buffer = ctx.createBuffer(1, pcm16.length, rate);
     const f32 = buffer.getChannelData(0);
     for (let i = 0; i < pcm16.length; i++) f32[i] = pcm16[i] / 32768;
     const node = ctx.createBufferSource();
@@ -117,6 +118,7 @@ export function createPcmPlayout(ctx, ownsOutput, { maxAheadSec = MAX_AHEAD_SEC 
     return true;
   }
   return {
+    sampleRate: rate,
     resume: () => ctx.resume(),
     begin,
     append,

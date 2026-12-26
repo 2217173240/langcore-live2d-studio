@@ -11,6 +11,7 @@ const INPUT = 'audio/pcm;rate=16000';
 const SILENCE = btoa(String.fromCharCode(...new Uint8Array(3200)));
 
 export function startGeminiDuplexFixture({ url, player, durationMs = 5000, onEvidence = () => {} }) {
+  if (player.sampleRate !== PCM_OUTPUT.rate) throw new RangeError('Gemini PCM format mismatch');
   const target = new URL(url);
   if (target.protocol !== 'ws:' || target.hostname !== '127.0.0.1' ||
       target.pathname !== '/__gemini-fixture' || target.username || target.password ||
