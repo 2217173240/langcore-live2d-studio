@@ -4885,7 +4885,8 @@ export function App() {
         }
         const look = parsePreset(text);
         const current = captureHistorySnapshot(t.importLook);
-        const { preset, adapted } = fitLookToRig(look, current, PARAM_DEFINITIONS);
+        const { preset, adapted, changed } = fitLookToRig(look, current, PARAM_DEFINITIONS);
+        if (!changed) return showToast(t.lookUnchanged);
         pushHistory(t.importLook);
         applyHistorySnapshot(preset);
         showToast(adapted ? t.lookAdapted : t.toastLookImported, { canUndo: true });
@@ -4896,7 +4897,7 @@ export function App() {
       }
     },
     [applyHistorySnapshot, captureHistorySnapshot, lookRig, pushHistory, showToast, t.importLook,
-      t.lookAdapted, t.lookTargetChanged, t.toastLookImported, t.toastImportFailed]
+      t.lookAdapted, t.lookTargetChanged, t.lookUnchanged, t.toastLookImported, t.toastImportFailed]
   );
 
   const [cubismExportBusy, setCubismExportBusy] = useState(false);

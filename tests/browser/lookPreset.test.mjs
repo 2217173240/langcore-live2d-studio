@@ -74,3 +74,31 @@ browserTest('importing a version 1 look restores visibility overrides and undo r
   assert.deepEqual(undone.preset.partStates, before.preset.partStates);
   assert.deepEqual(undone.preset.exprPartOverrides, before.preset.exprPartOverrides);
 });
+
+browserTest('reselecting the same look file preserves the previous manual edit and the redo stack', async (_t, { page, origin }) => {
+  await page.goto(origin + '/?mode=manual&char=langcore');
+  const outfit = page.getByTestId('outfit-accessories-toggle');
+  await outfit.waitFor();
+  const original = await exportLook(page);
+  await outfit.click();
+  const edited = await exportLook(page);
+  assert.equal(edited.preset.partStates.strap_L.visible, false);
+  const select = async (open, doc) => {
+    const ready = page.waitForEvent('filechooser');
+    await open(page, 'Import look');
+    await (await ready).setFiles({
+      name: '冬装.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)),
+    });
+  };
+  await select(tools, original);
+  await page.getByText('Look restored', { exact: true }).waitFor();
+  await select(command, original);
+  await page.getByText('No changes to the current look.', { exact: true }).waitFor();
+  assert.equal(await page.locator('.studio-toast button').count(), 0);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await exportLook(page), edited);
+  await select(tools, edited);
+  await page.getByText('No changes to the current look.', { exact: true }).waitFor();
+  await page.keyboard.press('Control+Shift+z');
+  assert.deepEqual(await exportLook(page), original);
+});
