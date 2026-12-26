@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createDefaultParams } from 'banana-live2d-player';
 import type {
   PetBridgeMessage,
   PetCommandAction,
@@ -138,6 +139,10 @@ function hasText(value: unknown): boolean {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+function validParams(value: unknown): boolean {
+  return isRecord(value) && Object.values(value).every(Number.isFinite);
+}
+
 const TRACKING_MODES = new Set<unknown>(['manual', 'cursor', 'gyro', 'demo', 'webcam']);
 const BOOLEAN_SETTINGS = new Set([
   'enabled', 'breathEnabled', 'autoBlink', 'ledPulse',
@@ -171,9 +176,7 @@ function isValidSyncState(state: unknown): boolean {
     if (state[key] !== undefined && typeof state[key] !== 'boolean') return false;
   }
   const { manualParams, exprPartOverrides } = state;
-  if (manualParams !== undefined) {
-    if (!isRecord(manualParams) || !Object.values(manualParams).every(Number.isFinite)) return false;
-  }
+  if (manualParams !== undefined && !validParams(manualParams)) return false;
   if (exprPartOverrides !== undefined) {
     if (!isRecord(exprPartOverrides) || !Object.values(exprPartOverrides).every(v => typeof v === 'boolean')) return false;
   }
@@ -327,9 +330,19 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
           }
           broadcastStatus();
         } else if (msg.type === 'pet:character-changed') {
+          if (!hasText(msg.characterId) || (msg.manualParams !== undefined && !validParams(msg.manualParams))) return;
           characterId = msg.characterId;
-          if (cachedState) {
-            cachedState = { ...cachedState, characterId: msg.characterId };
+          if (cachedState && cachedState.characterId !== characterId) {
+            // A tray switch can happen with Studio disconnected. Only preferences
+            // and device ownership carry over from the previous character.
+            cachedState = {
+              ...cachedState,
+              characterId,
+              activeExpressionId: 'default',
+              partStates: {},
+              exprPartOverrides: {},
+              manualParams: { ...createDefaultParams(), ...msg.manualParams },
+            };
           }
           broadcastTo(studioClients, msg);
           broadcastStatus();

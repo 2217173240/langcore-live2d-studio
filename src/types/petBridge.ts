@@ -80,7 +80,7 @@ export type PetBridgeMessage =
   | { type: 'frame:params'; frame: PetLiveFrame }
   | { type: 'pet:status'; status: PetRuntimeStatus }
   | { type: 'pet:telemetry'; telemetry: TrackingTelemetry; calibrationId?: string }
-  | { type: 'pet:character-changed'; characterId: string }
+  | { type: 'pet:character-changed'; characterId: string; manualParams?: ParamValues }
   | { type: 'studio:connection'; connected: boolean }
   | { type: 'pet:command'; action: PetCommandAction };
 

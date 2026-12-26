@@ -412,6 +412,7 @@ export interface TranslationDict {
   toastPetOpened: string;
   toastPetClosed: string;
   toastPetFailed: string;
+  toastPetBuiltInOnly: string;
   toastPetCommandFailed: string;
   toastPetElectronMissing: string;
   // Web Document PiP Mini Stage
@@ -812,6 +813,7 @@ const ZH_CN: TranslationDict = {
   toastPetOpened: '桌宠已弹出到桌面',
   toastPetClosed: '桌宠已召回主舞台',
   toastPetFailed: '桌宠启动失败',
+  toastPetBuiltInOnly: '桌宠仅支持内置角色。请选择内置角色，或回到主舞台使用导入角色。',
   toastPetCommandFailed: '桌宠操作失败，请稍后重试',
   toastPetElectronMissing: '未检测到本地 Electron 运行时，请先执行 pnpm install',
   miniStageMode: '置顶小窗',
@@ -1290,6 +1292,7 @@ const ZH_TW: TranslationDict = {
   toastPetOpened: '桌寵已彈出至桌面',
   toastPetClosed: '桌寵已召回主舞台',
   toastPetFailed: '桌寵啟動失敗',
+  toastPetBuiltInOnly: '桌寵僅支援內建角色。請選擇內建角色，或回到主舞台使用匯入角色。',
   toastPetCommandFailed: '桌寵操作失敗，請稍後重試',
   toastPetElectronMissing: '未偵測到本機 Electron 執行環境，請先執行 pnpm install',
   miniStageMode: '置頂小窗',
@@ -1768,6 +1771,7 @@ const EN: TranslationDict = {
   toastPetOpened: 'Desktop Pet launched',
   toastPetClosed: 'Desktop Pet recalled to Studio',
   toastPetFailed: 'Failed to launch Desktop Pet',
+  toastPetBuiltInOnly: 'Desktop Pet supports built-in characters only. Choose one or return to Studio to use an imported character.',
   toastPetCommandFailed: 'Desktop Pet command failed. Please try again.',
   toastPetElectronMissing: 'Local Electron runtime not found. Please run pnpm install.',
   miniStageMode: 'Mini Stage',
@@ -2246,6 +2250,7 @@ const JA: TranslationDict = {
   toastPetOpened: 'デスクトップペットを起動しました',
   toastPetClosed: 'スタジオに戻しました',
   toastPetFailed: 'デスクトップペットの起動に失敗しました',
+  toastPetBuiltInOnly: 'デスクトップペットでは内蔵キャラを選んでください。読み込んだキャラはスタジオに戻ると使えます。',
   toastPetCommandFailed: 'デスクトップペットの操作に失敗しました',
   toastPetElectronMissing: 'ローカル Electron が見つかりません。pnpm install を実行してください。',
   miniStageMode: 'ミニ小窓',
@@ -2724,6 +2729,7 @@ const KO: TranslationDict = {
   toastPetOpened: '데스크톱 펫을 띄웠습니다',
   toastPetClosed: '데스크톱 펫을 스튜디오로 복귀했습니다',
   toastPetFailed: '데스크톱 펫 실행 실패',
+  toastPetBuiltInOnly: '데스크톱 펫은 기본 캐릭터만 지원합니다. 기본 캐릭터를 선택하거나 스튜디오로 돌아가 가져온 캐릭터를 사용하세요.',
   toastPetCommandFailed: '데스크톱 펫 명령에 실패했습니다',
   toastPetElectronMissing: '로컬 Electron 런타임이 없습니다. pnpm install을 실행하세요.',
   miniStageMode: '미니 소창',
