@@ -8,12 +8,12 @@
  * - Uses GPU-composited `translate3d` positioning and hides (`hidden = true`) when idle so no compositor layer stays allocated.
  */
 
-export const STUDIO_TOOLTIP_ID = 'studio-fast-tooltip';
-export const TOOLTIP_OPEN_DELAY_MS = 280;
-export const TOOLTIP_SKIP_WINDOW_MS = 380;
-export const TOOLTIP_HIDE_CLEANUP_MS = 120;
-export const TOOLTIP_OFFSET_PX = 8;
-export const TOOLTIP_VIEWPORT_PADDING_PX = 8;
+const STUDIO_TOOLTIP_ID = 'studio-fast-tooltip';
+const TOOLTIP_OPEN_DELAY_MS = 280;
+const TOOLTIP_SKIP_WINDOW_MS = 380;
+const TOOLTIP_HIDE_CLEANUP_MS = 120;
+const TOOLTIP_OFFSET_PX = 8;
+const TOOLTIP_VIEWPORT_PADDING_PX = 8;
 
 export type TooltipSide = 'top' | 'bottom' | 'left' | 'right';
 
@@ -46,13 +46,6 @@ export interface TooltipPositionResult {
   x: number;
   y: number;
   side: TooltipSide;
-}
-
-export interface FastTooltipOptions {
-  openDelayMs?: number;
-  skipWindowMs?: number;
-  hideCleanupMs?: number;
-  now?: () => number;
 }
 
 const TRAILING_PARENS_RE = /^(.*\S)\s+\(([^()]+)\)$/;
@@ -215,11 +208,7 @@ function isFocusVisible(el: HTMLElement): boolean {
   }
 }
 
-export function createFastTooltipController(doc: Document, options: FastTooltipOptions = {}): () => void {
-  const openDelayMs = options.openDelayMs ?? TOOLTIP_OPEN_DELAY_MS;
-  const skipWindowMs = options.skipWindowMs ?? TOOLTIP_SKIP_WINDOW_MS;
-  const hideCleanupMs = options.hideCleanupMs ?? TOOLTIP_HIDE_CLEANUP_MS;
-  const now = options.now ?? (() => Date.now());
+function createFastTooltipController(doc: Document): () => void {
   const win = doc.defaultView ?? (typeof window !== 'undefined' ? window : null);
 
   let rootEl: HTMLDivElement | null = null;
@@ -301,7 +290,7 @@ export function createFastTooltipController(doc: Document, options: FastTooltipO
     isOpen = false;
 
     if (recordSkipWindow) {
-      lastClosedAt = now();
+      lastClosedAt = Date.now();
     } else {
       lastClosedAt = 0;
     }
@@ -317,7 +306,7 @@ export function createFastTooltipController(doc: Document, options: FastTooltipO
       if (!isOpen && rootEl) {
         rootEl.hidden = true;
       }
-    }, hideCleanupMs);
+    }, TOOLTIP_HIDE_CLEANUP_MS);
   }
 
   function showTooltip(target: HTMLElement, source: 'pointer' | 'focus', instant: boolean): void {
@@ -428,8 +417,8 @@ export function createFastTooltipController(doc: Document, options: FastTooltipO
 
     const warm =
       (isOpen && activeSource === 'pointer') ||
-      (lastClosedAt > 0 && now() - lastClosedAt <= skipWindowMs);
-    if (warm || openDelayMs <= 0) {
+      (lastClosedAt > 0 && Date.now() - lastClosedAt <= TOOLTIP_SKIP_WINDOW_MS);
+    if (warm) {
       showTooltip(target, 'pointer', true);
       return;
     }
@@ -439,7 +428,7 @@ export function createFastTooltipController(doc: Document, options: FastTooltipO
       if (pointerTarget === target) {
         showTooltip(target, 'pointer', false);
       }
-    }, openDelayMs);
+    }, TOOLTIP_OPEN_DELAY_MS);
   }
 
   const onPointerOver = (event: PointerEvent): void => {
