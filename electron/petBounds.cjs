@@ -6,6 +6,8 @@ const MIN_PET_WIDTH = 120;
 const MAX_PET_WIDTH = 900;
 const PET_ASPECT_RATIO = DEFAULT_PET_WIDTH / DEFAULT_PET_HEIGHT;
 const DEFAULT_MARGIN = 24;
+// Fractional display scaling can round the native window slightly past the work area.
+const SIZE_TOLERANCE_DIP = 4;
 
 function clampPetSize(width) {
   const safeW = Number.isFinite(width) ? width : DEFAULT_PET_WIDTH;
@@ -85,9 +87,25 @@ function unionIntersectionArea(candidate, displays) {
   return total;
 }
 
-function isPetReachable(bounds, workAreas) {
+function fitPetBounds(bounds, workAreas, primaryWorkArea) {
   const totalArea = bounds.width * bounds.height;
-  return totalArea > 0 && unionIntersectionArea(bounds, workAreas) / totalArea >= 0.4;
+  const visible = unionIntersectionArea(bounds, workAreas);
+  if (totalArea <= 0 || visible < 0.4 * totalArea) return getDefaultBounds(primaryWorkArea);
+  if (visible === totalArea) return bounds;
+
+  // Leave deliberate edge placements alone unless the window outgrew its display.
+  let best = 0;
+  let matched;
+  for (const area of workAreas) {
+    const overlap = unionIntersectionArea(bounds, [area]);
+    if (overlap > best) {
+      best = overlap;
+      matched = area;
+    }
+  }
+  if (!matched || (bounds.width <= matched.width + SIZE_TOLERANCE_DIP &&
+      bounds.height <= matched.height + SIZE_TOLERANCE_DIP)) return bounds;
+  return clampBoundsToWorkArea(bounds.x, bounds.y, clampSizeToWorkArea(bounds, matched), matched);
 }
 
 function validateBoundsOnDisplays(saved, displays, primaryWorkArea) {
@@ -110,7 +128,7 @@ function validateBoundsOnDisplays(saved, displays, primaryWorkArea) {
   };
 
   const list = Array.isArray(displays) && displays.length > 0 ? displays : [primaryWorkArea];
-  return isPetReachable(candidate, list) ? candidate : getDefaultBounds(primaryWorkArea);
+  return fitPetBounds(candidate, list, primaryWorkArea);
 }
 
 function clampSizeToWorkArea(size, workArea) {
@@ -176,7 +194,7 @@ function scaleBoundsFromTopLeft(bounds, targetWidth, workArea) {
 module.exports = {
   PET_ASPECT_RATIO,
   getDefaultBounds,
-  isPetReachable,
+  fitPetBounds,
   validateBoundsOnDisplays,
   scaleBoundsFromCenter,
   scaleBoundsFromTopLeft,

@@ -125,6 +125,34 @@ async function openRepository(t, page, origin) {
   return { repo, hub, open, load, button, write, requests };
 }
 
+browserTest('a linked package wears a new pin but respects removal while the link reloads', async (t, { page, origin }) => {
+  const { repo, hub, open, button, write } = await openRepository(t, page, origin);
+  write(false, 'cat_ear_L');
+  await page.goto(origin + '/?mode=manual&pkg=' + repo);
+  await open();
+  await button('Accessories (1)').click();
+  await button('Take off').waitFor();
+  const gate = Promise.withResolvers();
+  t.after(() => gate.resolve());
+  await page.route('**/langcore.json*', async route => {
+    await gate.promise;
+    await route.fallback();
+  });
+  await page.reload();
+  await open();
+  await button('Accessories (1)').click();
+  await button('Take off').click();
+  await button('Accessories (0)').waitFor();
+  gate.resolve();
+  await button('GitHub Repo').click();
+  await hub.getByRole('link', { name: repo, exact: true }).waitFor();
+  assert.equal(await button('Wear').count(), 1);
+  // Reopen without a fresh auto-wear instruction and check the user's saved selection.
+  await page.goto(origin + '/?mode=manual');
+  await open();
+  await button('Accessories (0)').waitFor();
+});
+
 browserTest('a late URL package respects a manual return to the original character', async (t, { page, origin }) => {
   if (!existsSync(new URL('../../public/characters/sori/rig.json', import.meta.url))) {
     return t.skip('The single-character source ZIP omits Sori');
@@ -206,6 +234,47 @@ browserTest('approved SDK storage respects persisted quotas across stop, restart
   assert.deepEqual(await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), unrelated),
     ['keep', 'keep', 'keep']);
   assert.equal(await page.evaluate((p) => Object.keys(localStorage).filter((k) => k.startsWith(p)).length, prefix), 0);
+});
+
+browserTest('offline plugin panels keep the pose and require fresh consent after a cancelled launch', async (t, { page, origin }) => {
+  const { button, write, load, requests } = await openRepository(t, page, origin);
+  const angle = page.locator('[data-parameter="ParamAngleX"] input');
+  await page.getByTestId('outfit-accessories-toggle').waitFor();
+  const initial = await angle.inputValue();
+  await angle.press('End');
+  const edited = await angle.inputValue();
+  assert.notEqual(edited, initial);
+  write(false, null);
+  await load();
+  const offline = route => route.abort('internetdisconnected');
+  await page.route('**/PluginConsentModal.tsx*', offline, { times: 1 });
+  await page.route('**/PluginWidgetDock.tsx*', offline);
+  const alert = page.getByRole('alert');
+  const clock = page.locator('iframe[title="clock"]');
+  await button('Trust & Run').click();
+  await alert.getByRole('button', { name: 'Close' }).click();
+  assert.ok(!requests.includes('clock.html'));
+  assert.equal(await angle.inputValue(), edited);
+
+  const approve = async () => {
+    await button('Trust & Run').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('storage:scoped').waitFor();
+    await dialog.getByRole('button', { name: /I understand/ }).click();
+    await alert.waitFor();
+    assert.equal(await clock.count(), 0);
+  };
+  await approve();
+  await page.keyboard.press('Escape');
+  await approve();
+  await page.unroute('**/PluginWidgetDock.tsx*', offline);
+  await alert.getByRole('button', { name: 'Retry' }).click();
+  await clock.waitFor({ state: 'attached' });
+  await button('Stop').click();
+  await clock.waitFor({ state: 'detached' });
+  assert.equal(await angle.inputValue(), edited);
+  await page.keyboard.press('Control+z');
+  assert.equal(await angle.inputValue(), initial);
 });
 
 browserTest('cancelling approval during the source read never starts a widget or a headless frame', async (t, { page, origin }) => {

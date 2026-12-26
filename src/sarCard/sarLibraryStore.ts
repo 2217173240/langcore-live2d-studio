@@ -43,6 +43,14 @@ export const saveRepos = (list: readonly string[]) => writeList(REPOS_KEY, list.
 export const loadFavorites = () => new Set(readList(FAVORITES_KEY, MAX_FAVORITES));
 export const saveFavorites = (set: ReadonlySet<string>) => writeList(FAVORITES_KEY, [...set].slice(-MAX_FAVORITES));
 
+export function onFavoritesChange(listener: (favorites: Set<string>) => void) {
+  const sync = (event: StorageEvent) => {
+    if (event.key === FAVORITES_KEY || event.key === null) listener(loadFavorites());
+  };
+  window.addEventListener('storage', sync);
+  return () => window.removeEventListener('storage', sync);
+}
+
 export interface RepoCards {
   spec: string;
   /** Package name from langcore.json. */

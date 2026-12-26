@@ -91,9 +91,24 @@ function putItem(item: SarItem) {
   return run('readwrite', (s) => s.put(item));
 }
 
-export async function saveItem(item: SarItem): Promise<void> {
-  await putItem(item);
+/** Compare and replace in one transaction. A stale editor must save a new copy. */
+export async function saveItem(item: SarItem, original?: SarItem): Promise<boolean> {
+  if (original) {
+    let unchanged = false;
+    await run('readwrite', (store) => {
+      const read = store.get(item.id) as IDBRequest<SarItem | undefined>;
+      read.onsuccess = () => {
+        unchanged = !!read.result && itemToFile(read.result) === itemToFile(original);
+        if (unchanged) store.put(item);
+      };
+      return read;
+    });
+    if (!unchanged) return false;
+  } else {
+    await putItem(item);
+  }
   events.dispatchEvent(new Event(CHANGE));
+  return true;
 }
 
 export async function deleteItem(id: string): Promise<void> {

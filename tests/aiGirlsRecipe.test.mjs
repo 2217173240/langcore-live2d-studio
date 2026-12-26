@@ -33,34 +33,36 @@ function assertDirTreesMatch(dirA, dirB, relFiles) {
 test('AI Girls can rebuild a complete rig from the distributed parts in an empty workspace', (t) => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-girls-test-'));
   t.after(() => fs.rmSync(work, { recursive: true, force: true }));
-  const id = 'ai-mimo';
+  // Memo has a 1:1 side-hair texture whose authored margin is wider than the automatic crop.
+  const ids = ['ai-mimo', 'ai-deepseek-memo'];
   const run = (...args) => execFileSync(process.execPath, [recipe, ...args], {
     cwd: work,
     env: { ...process.env, AI_GIRLS_SRC_DIR: path.join(work, 'sheets') },
     stdio: 'pipe',
   });
-  run('--unpack', 'sheets', id);
-  assert.throws(() => run('--unpack', 'sheets', id), /directory must be empty/);
+  run('--unpack', 'sheets', ...ids);
+  assert.throws(() => run('--unpack', 'sheets', ...ids), /directory must be empty/);
   run('--out', 'rebuilt');
   assert.throws(() => run('--out', 'rebuilt'), /directory must be empty/);
 
-  const assets = path.join('public', 'characters', id);
-  const rig = JSON.parse(fs.readFileSync(path.join(repo, assets, 'rig.json'), 'utf8'));
-  const unpackedSpec = JSON.parse(fs.readFileSync(path.join(work, 'sheets', id, 'parts.json'), 'utf8'));
-  const backHairSpec = unpackedSpec.parts.find((p) => p.id === 'back_hair');
-  const sheet = PNG.sync.read(fs.readFileSync(path.join(work, 'sheets', id, 'back_hair.png')));
-  if (backHairSpec.bounds) {
-    assert.ok(sheet.width >= backHairSpec.bounds.w && sheet.height >= backHairSpec.bounds.h);
-  } else {
-    assert.equal(sheet.width, rig.canvasWidth);
-    assert.equal(sheet.height, rig.canvasHeight);
+  for (const id of ids) {
+    const assets = path.join('public', 'characters', id);
+    const rig = JSON.parse(fs.readFileSync(path.join(repo, assets, 'rig.json'), 'utf8'));
+    const unpackedSpec = JSON.parse(fs.readFileSync(path.join(work, 'sheets', id, 'parts.json'), 'utf8'));
+    const backHairSpec = unpackedSpec.parts.find((p) => p.id === 'back_hair');
+    const sheet = PNG.sync.read(fs.readFileSync(path.join(work, 'sheets', id, 'back_hair.png')));
+    if (backHairSpec.bounds) {
+      assert.ok(sheet.width >= backHairSpec.bounds.w && sheet.height >= backHairSpec.bounds.h);
+    } else {
+      assert.equal(sheet.width, rig.canvasWidth);
+      assert.equal(sheet.height, rig.canvasHeight);
+    }
+    assertDirTreesMatch(repo, path.join(work, 'rebuilt'), [
+      path.join('src', 'characters', id, 'pack.json'),
+      ...['avatar.png', 'rig.json', 'LICENSE.md'].map(file => path.join(assets, file)),
+      ...rig.parts.map(p => path.join(assets, 'parts', p.id + '.png')),
+    ]);
   }
-  const files = [
-    path.join('src', 'characters', id, 'pack.json'),
-    ...['avatar.png', 'rig.json', 'LICENSE.md'].map(file => path.join(assets, file)),
-    ...rig.parts.map(p => path.join(assets, 'parts', p.id + '.png')),
-  ];
-  assertDirTreesMatch(repo, path.join(work, 'rebuilt'), files);
 });
 
 test('AI Girls round-trips supersampled nativePng parts, Schema 2 fields, and pack metadata', (t) => {

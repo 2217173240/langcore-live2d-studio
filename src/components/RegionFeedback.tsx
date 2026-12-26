@@ -837,6 +837,18 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
   const [notes, setNotes] = useState<Note[]>([]);
   const [removedNotes, setRemovedNotes] = useState<Note[]>([]);
   const panelRef = useRef<HTMLElement>(null);
+  const focusClose = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    const opener = document.activeElement;
+    const panel = button.closest('[role="dialog"]');
+    button.focus({ preventScroll: true });
+    return () => {
+      // The stage remains interactive. Only restore focus if it is still in feedback.
+      if (opener instanceof HTMLElement && panel?.contains(document.activeElement)) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, []);
   const [activeId, setActiveId] = useState<number | null>(null);
   const { t } = useI18n();
   const [manualText, setManualText] = useState('');
@@ -892,16 +904,16 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
     }
     const onResize = () => bumpLayout((n) => n + 1);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || document.querySelector('dialog[open]')) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229 || document.querySelector('dialog[open]')) return;
       e.stopPropagation();
       e.preventDefault();
       onClose();
     };
     window.addEventListener('resize', onResize);
-    window.addEventListener('keydown', onKey, true);
+    document.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('resize', onResize);
-      window.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('keydown', onKey);
     };
   }, [active, onClose]);
 
@@ -1322,6 +1334,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                 </button>
               )}
               <button
+                ref={focusClose}
                 type="button"
                 onClick={onClose}
                 aria-label={copy.close}
@@ -1550,7 +1563,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
                         value={note.comment}
                         onChange={(e) => patchNote(note.id, { comment: e.target.value })}
                         onKeyDown={(e) => {
-                          e.stopPropagation();
+                          if (e.key !== 'Escape') e.stopPropagation();
                           if (!e.nativeEvent.isComposing && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void handleCopyAll();
                         }}
                         placeholder={copy.placeholder}

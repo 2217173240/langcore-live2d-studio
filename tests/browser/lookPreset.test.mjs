@@ -77,6 +77,29 @@ browserTest('importing a version 1 look restores visibility overrides and undo r
   assert.deepEqual(undone.preset.exprPartOverrides, before.preset.exprPartOverrides);
 });
 
+browserTest('a look from a missing expression still applies its pose and keeps a selectable expression', async (_, { page, origin }) => {
+  await page.goto(origin + '/?mode=manual&char=langcore');
+  await page.getByTestId('outfit-accessories-toggle').waitFor();
+  const focused = page.locator('[data-expr-id=focused]');
+  await focused.click();
+  const original = await exportLook(page);
+  const imported = structuredClone(original);
+  imported.preset.activeExpressionId = 'winter-frost';
+  imported.preset.params.ParamAngleX = 7;
+  const chooser = page.waitForEvent('filechooser');
+  await command(page, 'Import look');
+  await (await chooser).setFiles({
+    name: 'winter.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(imported)),
+  });
+  await page.getByRole('status').filter({ hasText: /saved expression is unavailable/i }).waitFor();
+  assert.equal(await focused.getAttribute('aria-pressed'), 'true');
+  const restored = await exportLook(page);
+  assert.equal(restored.preset.activeExpressionId, 'focused');
+  assert.equal(restored.preset.params.ParamAngleX, 7);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await exportLook(page), original);
+});
+
 browserTest('reselecting the same look file preserves the previous manual edit and the redo stack', async (_t, { page, origin }) => {
   await page.goto(origin + '/?mode=manual&char=langcore');
   const outfit = page.getByTestId('outfit-accessories-toggle');

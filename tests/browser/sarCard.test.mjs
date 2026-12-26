@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
+import { ALL_FORMATS, BufferSource, Input } from 'mediabunny';
 import { PNG } from 'pngjs';
 import { SAR_CARD_COPY } from '../../src/sarCard/sarCardI18n.ts';
 import { SAR_WORKSHOP_COPY } from '../../src/sarCard/sarWorkshopI18n.ts';
@@ -160,6 +161,53 @@ browserTest('SAR keeps the built-in cover when Upload is opened while the narrow
   assert.ok(await cover(ws.defaultFace) !== saved, 'the built-in tile must not show the uploaded portrait');
 });
 
+browserTest('SAR saves a stale edit separately and keeps the author and favorites from both tabs', async (_, { page, context, origin }) => {
+  const lib = await openStage(page, origin);
+  await page.locator('.sar-root input[type=file][hidden]').setInputFiles([
+    cardFile('Portrait', { kind: 'face', author: 'Artist', face: { title: 'Original', rarity: 'SR' } }),
+    cardFile('Landscape'),
+  ]);
+  await button(lib, `${ws.favorite}: Portrait`).click();
+  await lib.locator('.sar-tile-pick[title="Portrait"]').click();
+  await button(lib, ws.tabInUse).click();
+  await button(lib, ws.edit).click();
+  await lib.getByLabel(ws.titleText, { exact: true }).fill('Other draft');
+
+  // Use the second tab's real IndexedDB and localStorage without launching a second 3D renderer.
+  const other = await context.newPage();
+  other.setDefaultTimeout(15_000);
+  await other.goto(origin + '/__blank');
+  const changed = await other.evaluate(async () => {
+    const { getItem, listItems, saveItem } = await import('/src/sarCard/sarWorkshopStore.ts');
+    const { loadFavorites, saveFavorites } = await import('/src/sarCard/sarLibraryStore.ts');
+    const items = await listItems();
+    const original = items.find(item => item.name === 'Portrait');
+    const favorites = loadFavorites();
+    saveFavorites(favorites.add(items.find(item => item.name === 'Landscape').id));
+    await saveItem({ ...original, face: { ...original.face, title: 'New portrait' } }, original);
+    return { favorite: favorites.has(original.id), title: (await getItem(original.id)).face.title };
+  });
+  assert.deepEqual(changed, { favorite: true, title: 'New portrait' });
+  await button(lib, ws.save).click();
+  await button(lib, ws.tabLibrary).waitFor();
+  const retained = await other.evaluate(async () => {
+    const { listItems } = await import('/src/sarCard/sarWorkshopStore.ts');
+    return (await listItems()).find(item => item.name === 'Portrait').face.title;
+  });
+  assert.equal(retained, 'New portrait');
+  const copyName = ws.copyName('Portrait');
+  assert.equal(await lib.locator('p[role=status]').innerText(), ws.savedCopy(copyName));
+  await button(lib, `${ws.exportFile}: ${copyName}`).waitFor();
+  const saved = [];
+  for (const name of ['Portrait', copyName]) {
+    const { data } = await download(page, button(lib, `${ws.exportFile}: ${name}`));
+    const { author, face } = JSON.parse(data);
+    saved.push([face.title, author]);
+  }
+  assert.deepEqual(saved, [['New portrait', 'Artist'], ['Other draft', 'Artist']]);
+  for (const name of ['Portrait', 'Landscape']) await button(lib, `${ws.unfavorite}: ${name}`).waitFor();
+});
+
 browserTest('SAR publishes the selected batch in the displayed manifest, link and downloaded ZIP', async (_, { page, origin }) => {
   await watchSarDraws(page);
   await page.goto(origin + '/__blank');
@@ -215,6 +263,9 @@ browserTest('SAR preview keeps playback and both actions reachable on a short sc
   const face = { title: 'Preview', character: 'data:image/png;base64,' + PNG.sync.write(png).toString('base64') };
   await page.locator('.sar-root input[type=file][hidden]').setInputFiles(cardFile('Preview', { face }));
   await page.locator('[title="Preview"][aria-pressed=true]').waitFor();
+  const fps = page.getByRole('combobox', { name: copy.frameRate });
+  assert.equal(await fps.inputValue(), '30');
+  await fps.selectOption('15');
   const trigger = button(page, copy.exportVideo);
   await trigger.click();
   const preview = page.getByRole('dialog', { name: copy.preview });
@@ -228,12 +279,23 @@ browserTest('SAR preview keeps playback and both actions reachable on a short sc
   await page.setViewportSize({ width: 760, height: 360 });
   const video = preview.locator('video');
   await page.waitForFunction(el => el.readyState >= 2 && el.videoWidth > 0, await video.elementHandle());
+  const clip = await video.evaluate(el => [el.videoWidth, el.videoHeight, el.duration]);
+  assert.deepEqual(clip.slice(0, 2), [1000, 1400]);
+  assert.ok(Math.abs(clip[2] - 2) < 0.05, 'the faster export must preserve the two-second loop');
   for (const control of [close, video, preview.getByRole('link')]) {
     assert.ok(await control.evaluate(el => {
       const r = el.getBoundingClientRect();
       return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth &&
         el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
     }));
+  }
+  const { data } = await download(page, preview.getByRole('link'));
+  const input = new Input({ source: new BufferSource(data), formats: ALL_FORMATS });
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    assert.equal((await track.computePacketStats()).packetCount, 30, 'two seconds at 15 FPS');
+  } finally {
+    input.dispose();
   }
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.keyboard.press('Escape');

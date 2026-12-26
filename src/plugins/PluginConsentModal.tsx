@@ -8,10 +8,10 @@ import { EXTENSION_HUB_COPY } from '../packages/packageI18n';
 interface PluginConsentModalProps {
   plugin: LoadedSandboxPlugin | null;
   onApprove: (plugin: LoadedSandboxPlugin, signal: AbortSignal) => Promise<void>;
-  onCancel: () => void;
+  onClose: () => void;
 }
 
-export const PluginConsentModal: React.FC<PluginConsentModalProps> = ({ plugin, onApprove, onCancel }) => {
+export const PluginConsentModal: React.FC<PluginConsentModalProps> = ({ plugin, onApprove, onClose }) => {
   const { locale, t } = useI18n();
   const request = useRef<AbortController | null>(null);
   const timeoutRef = useRef<number | null>(null);
@@ -55,7 +55,7 @@ export const PluginConsentModal: React.FC<PluginConsentModalProps> = ({ plugin, 
   const cancel = () => {
     request.current?.abort();
     request.current = null;
-    onCancel();
+    onClose();
   };
   if (!plugin) return null;
   const copy = EXTENSION_HUB_COPY[locale];

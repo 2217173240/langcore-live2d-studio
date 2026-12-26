@@ -54,6 +54,8 @@ export interface ObsStageSnapshot {
   trackingConfig: FaceTrackingConfig;
   /** Only unlinked guests carry their own pose, encoded once per snapshot in OBS_PARAM_ORDER. */
   stageCast: StageCast<Omit<GuestActor, 'heldPose'> & { heldPose?: number[] }>;
+  /** The unlinked lead's pre-physics pose, for an OBS source without live Studio frames. */
+  heldMainPose?: number[];
   wornAccessories: WornAccessory[];
   head9AxisEnabled?: boolean;
   view: ObsFramingView;

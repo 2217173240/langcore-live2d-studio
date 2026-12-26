@@ -102,6 +102,7 @@ import {
 } from 'banana-live2d-player/tracking';
 import { getSpeechEngine, type MouthShape } from './engine/speech';
 import { AgentDriverEngine } from './engine/agentDriver';
+import { createRecordingCanvas } from './engine/recordingCanvas';
 import { fitLookToRig, MAX_LOOK_BYTES, parsePreset, serializePreset } from './engine/lookPresetIo';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
 import type { HoloCardFrameInput } from './components/HoloCardStage';
@@ -275,13 +276,9 @@ import {
   type LoadedGitHubPackage,
   type LoadedSandboxPlugin,
 } from './packages/packageProtocol';
-const LazyPluginConsentModal = lazy(() =>
-  import('./plugins/PluginConsentModal').then((m) => ({ default: m.PluginConsentModal }))
-);
+const LazyPluginConsentModal = lazyPanel(() => import('./plugins/PluginConsentModal'), 'PluginConsentModal');
 import type { ActiveSandboxPluginInstance } from './plugins/PluginWidgetDock';
-const LazyPluginWidgetDock = lazy(() =>
-  import('./plugins/PluginWidgetDock').then((m) => ({ default: m.PluginWidgetDock }))
-);
+const LazyPluginWidgetDock = lazyPanel(() => import('./plugins/PluginWidgetDock'), 'PluginWidgetDock');
 import { clearRepoPluginStorage } from './plugins/pluginSandboxBridge';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
@@ -392,13 +389,28 @@ const NO_MIC_DEVICES: readonly MicDevice[] = [];
 const speechEngine = getSpeechEngine();
 const petSpeechMouth: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0 };
 
+function readableStageCanvas(stage: HTMLElement | null, canvas: HTMLCanvasElement): boolean {
+  const gl = canvas.getContext('webgl2');
+  return Boolean(stage?.contains(canvas) && gl && !gl.isContextLost() &&
+    gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0);
+}
+
+interface AgentAppearance {
+  expression?: string;
+  props?: Record<string, boolean>;
+}
+
+interface AgentCharacterSwitch extends AgentAppearance {
+  id: CharacterId;
+  source: 'agent';
+  // Only a state command can retain this selection across an interrupted clip.
+  state?: AgentAppearance;
+  finish?: (installed: boolean) => void;
+}
+
 type CharacterSwitch =
   | { id: CharacterId; source: 'studio' }
-  | {
-      id: CharacterId; source: 'agent'; expression?: string; props?: Record<string, boolean>;
-      ready?: Promise<boolean>;
-      finish?: (installed: boolean) => void;
-    }
+  | AgentCharacterSwitch
   | { id: CharacterId; source: 'pet'; pose?: ParamValues };
 
 interface HistorySnapshot {
@@ -480,6 +492,16 @@ function clientToClip(el: Element | null, clientX: number, clientY: number): [nu
   const r = el?.getBoundingClientRect();
   if (!r || r.width <= 0 || r.height <= 0) return [0, 0];
   return [((clientX - r.left) / r.width) * 2 - 1, -(((clientY - r.top) / r.height) * 2 - 1)];
+}
+
+function isTabOnlyCharacter(pack: CharacterPack | undefined): boolean {
+  return Boolean(pack?.localSource && !pack.localSource.sourceId.startsWith('avatars:'));
+}
+
+function portableCast(cast: StageCast): StageCast {
+  const guests = cast.guests.filter(guest => !isTabOnlyCharacter(findCharacterPack(guest.characterId)));
+  if (guests.length === cast.guests.length) return cast;
+  return guests.length ? recoverIfUnlinked({ main: cast.main, guests }, cast.guests) : createSoloCast();
 }
 
 function parseInitialQuery() {
@@ -611,6 +633,7 @@ export function App() {
   const rigLoadControllerRef = useRef<AbortController | null>(null);
   const pendingSwitch = useRef<CharacterSwitch | null>(null);
   const characterSelectionChanged = useRef(false);
+  const localImportSelection = useRef(0);
   const [shownPack, setShownPack] = useState<CharacterPack | null>(null);
   const shownCharacterId = shownPack?.id ?? null;
   const [contextRestoreTick, setContextRestoreTick] = useState(0);
@@ -815,6 +838,14 @@ export function App() {
     }
   });
   const [wornAccessories, setWornAccessories] = useState<WornAccessory[]>(loadStoredWornAccessories);
+  // A package can replace an expired image at a new URL. Only an explicit removal cancels the retry.
+  const startupPlacements = useLazyRef(() => new Map<string, Pick<WornAccessory, 'anchor' | 'placement'> | null>(
+    wornAccessories.map(({ key, anchor, placement }) => [key, { anchor, placement }])
+  ));
+  const takeOffAccessory = useCallback((key: string) => {
+    if (startupPlacements.current.has(key)) startupPlacements.current.set(key, null);
+    setWornAccessories(prev => prev.filter(item => item.key !== key));
+  }, [startupPlacements]);
   const wornAccessoriesRef = useRef(wornAccessories);
   wornAccessoriesRef.current = wornAccessories;
   const [loadedPackages, setLoadedPackages] = useState<LoadedGitHubPackage[]>([]);
@@ -859,16 +890,15 @@ export function App() {
   const wornBlobUrlsRef = useRef<Set<string>>(new Set());
   const guestRuntimesRef = useLazyRef<GuestRuntimeRegistry>(() => new Map());
   const mainHeldParamsRef = useLazyRef(createDefaultParams);
+  const preserveSavedGroup = useRef(Boolean(initialQueryRef.current.rawCastParam));
   useEffect(() => {
     if (isObsMode || pendingCastRef.current) return;
-    // Opening a solo link must not erase the recipient's saved group. Explicit edits still persist.
-    if (
-      stageCast === initialCastPlanRef.current.initialCast &&
-      !stageCast.guests.length &&
-      initialQueryRef.current.rawCastParam
-    ) return;
-    storeCast(stageCast);
-  }, [initialCastPlanRef, initialQueryRef, isObsMode, stageCast]);
+    // A solo link and its temporary guests leave the recipient's saved group intact.
+    const saved = portableCast(stageCast);
+    if (preserveSavedGroup.current && !saved.guests.length) return;
+    preserveSavedGroup.current = false;
+    storeCast(saved);
+  }, [isObsMode, stageCast]);
   // Fit newly arranged groups, but leave custom framing and explicit link coordinates alone.
   const castGuestCount = stageCast.guests.length;
   const hasExplicitLinkView =
@@ -1110,7 +1140,7 @@ export function App() {
   const requestedPack = findCharacterPack(targetCharacterId) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
   const activePack = shownPack && findCharacterPack(selection.activeId) ? shownPack : requestedPack;
   // The optional self-hosted avatars directory is also available to the OBS page.
-  const privateObsPack = Boolean(activePack.localSource && !activePack.localSource.sourceId.startsWith('avatars:'));
+  const privateObsPack = isTabOnlyCharacter(activePack);
   obsPauseRenderRef.current = obsPauseRender && !privateObsPack;
   const activePackRef = useRef(activePack);
   activePackRef.current = activePack;
@@ -1270,19 +1300,28 @@ export function App() {
     pushSharedControl({ trackingConfig: next });
   }, [pushSharedControl]);
 
-  // Capture one undo step per drag or held arrow key, independent of event rate.
-  const rangeEditRef = useRef<{ input: string | number; rangeKey?: string } | null>(null);
+  // Overlapping slider drags edit one pose. Only fingers on sliders keep that edit open.
+  const rangeEditRef = useRef<{ input: string | Set<number>; rangeKey?: string } | null>(null);
   useEffect(() => {
     const begin = (event: PointerEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent && !isSliderKeyboardKey(event.key)) return;
-      const input = event instanceof KeyboardEvent ? event.key : event.pointerId;
-      if (event instanceof KeyboardEvent && event.repeat && rangeEditRef.current?.input === input) return;
-      rangeEditRef.current = event.target instanceof HTMLInputElement && event.target.type === 'range' ? { input } : null;
+      const active = rangeEditRef.current?.input;
+      const slider = event.target instanceof HTMLInputElement && event.target.type === 'range';
+      if (event instanceof KeyboardEvent) {
+        if (!isSliderKeyboardKey(event.key) || (event.repeat && active === event.key)) return;
+        rangeEditRef.current = slider ? { input: event.key } : null;
+      } else if (active instanceof Set && !active.has(event.pointerId)) {
+        if (slider) active.add(event.pointerId);
+      } else {
+        rangeEditRef.current = slider ? { input: new Set([event.pointerId]) } : null;
+      }
     };
     const end = (event: Event) => {
       // A modifier key can be released in the middle of a drag or held arrow.
-      if (event instanceof KeyboardEvent && event.key !== rangeEditRef.current?.input) return;
-      if (event instanceof PointerEvent && event.pointerId !== rangeEditRef.current?.input) return;
+      const active = rangeEditRef.current?.input;
+      if (event instanceof KeyboardEvent && event.key !== active) return;
+      if (event instanceof PointerEvent) {
+        if (!(active instanceof Set) || !active.delete(event.pointerId) || active.size) return;
+      }
       rangeEditRef.current = null;
     };
     window.addEventListener('pointerdown', begin, true);
@@ -1325,9 +1364,10 @@ export function App() {
 
   const pushHistory = useCallback(
     (label: string, rangeKey?: string) => {
-      if (rangeKey && rangeEditRef.current !== null) {
-        if (rangeEditRef.current.rangeKey === rangeKey) return;
-        rangeEditRef.current.rangeKey = rangeKey;
+      const edit = rangeEditRef.current;
+      if (rangeKey && edit) {
+        if (edit.rangeKey && (edit.input instanceof Set || edit.rangeKey === rangeKey)) return;
+        edit.rangeKey = rangeKey;
       } else {
         rangeEditRef.current = null;
       }
@@ -1429,6 +1469,11 @@ export function App() {
 
   const buildPetSyncStateRef = useRef(buildPetSyncState);
   buildPetSyncStateRef.current = buildPetSyncState;
+  const rememberCharacterChoice = useCallback(() => {
+    characterSelectionChanged.current = true;
+    ++localImportSelection.current;
+  }, []);
+
   const requestCharacterSwitch = useCallback((request: CharacterSwitch) => {
     const { id } = request;
     const previous = pendingSwitch.current;
@@ -1444,7 +1489,7 @@ export function App() {
       return;
     }
     if (previous?.source === 'agent') previous.finish?.(false);
-    characterSelectionChanged.current = true;
+    rememberCharacterChoice();
     rigLoadControllerRef.current?.abort();
     rigLoadControllerRef.current = null;
     window.clearTimeout(toastTimerRef.current);
@@ -1456,7 +1501,7 @@ export function App() {
     targetCharacterIdRef.current = id;
     setTargetCharacterId(id);
     setLoadError(null);
-  }, []);
+  }, [rememberCharacterChoice]);
 
   const petSyncRef = useLazyRef(() =>
     createPetStateSync(() => {
@@ -1549,7 +1594,7 @@ export function App() {
               }
             }
           } else if (msg.type === 'pet:character-changed') {
-            followPetCharacter(msg.characterId, msg.manualParams);
+            if (petOpenRef.current) followPetCharacter(msg.characterId, msg.manualParams);
           } else if (msg.type === 'pet:telemetry') {
             if (petOpenRef.current) {
               setTelemetry(msg.telemetry);
@@ -2147,7 +2192,7 @@ export function App() {
       }
       const nextCast = removeGuestsFromRepo(stageCastRef.current, repoSpec, retained);
       if (prevPendingCast && !nextPendingCast && nextCast === stageCastRef.current && !isObsMode) {
-        storeCast(nextCast);
+        storeCast(portableCast(nextCast));
       }
       stageCastRef.current = nextCast;
       setStageCast(nextCast);
@@ -2261,7 +2306,7 @@ export function App() {
               stageCastRef.current = hydrated.cast;
               setStageCast(hydrated.cast);
             } else if (!hydrated.nextPending && !isObsMode) {
-              storeCast(stageCastRef.current);
+              storeCast(portableCast(stageCastRef.current));
             }
           }
         }
@@ -2278,18 +2323,18 @@ export function App() {
         }
         if (resolvedAccessories.length > 0) {
           setWornAccessories((prev) => {
-            if (!opts?.autoWear) {
-              // Preserve the user's placement and any removals made during the refresh.
-              return prev.map((worn) => {
-                const item = resolvedAccessories.find((acc) => acc.key === worn.key);
-                return item
-                  ? fitAccessoryDimensions({ ...item, placement: worn.placement, anchor: worn.anchor })
-                  : worn;
-              });
-            }
-            let next = prev;
+            // Refresh the artwork without resetting placement or re-wearing an item removed during startup.
+            let next = prev.map((worn) => {
+              const item = resolvedAccessories.find((acc) => acc.key === worn.key);
+              return item
+                ? fitAccessoryDimensions({ ...item, placement: worn.placement, anchor: worn.anchor })
+                : worn;
+            });
+            if (!opts?.autoWear) return next;
             for (const acc of resolvedAccessories) {
-              next = wearAccessory(next, acc) ?? next;
+              const saved = startupPlacements.current.get(acc.key);
+              if (saved === null || prev.some(worn => worn.key === acc.key)) continue;
+              next = wearAccessory(next, { ...acc, ...saved }) ?? next;
             }
             return next;
           });
@@ -2313,7 +2358,7 @@ export function App() {
         }
       }
     },
-    [initialQueryRef, isObsMode, packageRepoLoadsRef, pendingStageTheme, replacePackageContents, showToast]
+    [initialQueryRef, isObsMode, packageRepoLoadsRef, pendingStageTheme, replacePackageContents, showToast, startupPlacements]
   );
   const loadGitHubPackageRepoRef = useRef(loadGitHubPackageRepo);
   loadGitHubPackageRepoRef.current = loadGitHubPackageRepo;
@@ -2353,7 +2398,7 @@ export function App() {
           !isObsMode &&
           shouldFlushCastStorageOnAutoLoadComplete(pending, hadError, stageCastRef.current)
         ) {
-          storeCast(stageCastRef.current);
+          storeCast(portableCast(stageCastRef.current));
         }
       }
     );
@@ -2826,12 +2871,14 @@ export function App() {
       }
       return;
     }
-    if (trackerRef.current.isRunning() || cameraStartRef.current) {
+    if (cameraStartRef.current) {
+      clearCamera();
+    } else if (trackerRef.current.isRunning()) {
       stopWebcam();
     } else {
       void startWebcam();
     }
-  }, [restorePrivacyMode, startWebcam, stopWebcam, trackerRef]);
+  }, [clearCamera, restorePrivacyMode, startWebcam, stopWebcam, trackerRef]);
 
   const retryCharacterLoad = useCallback(() => {
     if (rendererRef.current) setContextRestoreTick((n) => n + 1);
@@ -2853,6 +2900,7 @@ export function App() {
   const handleSelectCharacter = useCallback(
     (id: CharacterId) => {
       if (id === targetCharacterId) {
+        rememberCharacterChoice();
         if (loadError) retryCharacterLoad();
         return;
       }
@@ -2866,7 +2914,7 @@ export function App() {
       }
       requestCharacterSwitch({ id: nextPack.id, source: 'studio' });
     },
-    [targetCharacterId, loadError, retryCharacterLoad, showToast, requestCharacterSwitch]
+    [targetCharacterId, loadError, retryCharacterLoad, showToast, requestCharacterSwitch, rememberCharacterChoice]
   );
 
   const [localCharacterPacks, setLocalCharacterPacks] = useState<readonly CharacterPack[]>(() =>
@@ -2879,12 +2927,12 @@ export function App() {
   );
 
   const commitImportedLocalPacks = useCallback(
-    (packs: readonly CharacterPack[]) => {
+    (packs: readonly CharacterPack[], select = true) => {
       const deduped = deduplicateLocalCharacterPacks(packs);
       registerRemoteCharacterPacks(deduped);
       setLocalCharacterPacks(getLocalCharacterPacks());
       if (deduped.length > 0) {
-        handleSelectCharacter(deduped[0].id);
+        if (select) handleSelectCharacter(deduped[0].id);
         if (petOpenRef.current || petBusyRef.current) return;
         const names = deduped.map((p) => resolvePackCopy(p, localeRef.current).name).join(' / ');
         showToast(LOCAL_PACK_TOAST_COPY[localeRef.current].localPackLoadedToast(names));
@@ -2893,20 +2941,19 @@ export function App() {
     [handleSelectCharacter, showToast]
   );
 
-  const handleImportLocalCharacterZip = useCallback(
-    async (file: File) => {
+  const handleImportLocalCharacter = useCallback(
+    async (source: File | FileList) => {
+      const selection = ++localImportSelection.current;
       const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
-      const packs = await loadLocalCharacterZip(file, reserved);
-      commitImportedLocalPacks(packs);
-    },
-    [commitImportedLocalPacks]
-  );
-
-  const handleImportLocalCharacterFolder = useCallback(
-    async (files: FileList) => {
-      const reserved = new Set(getAllCharacterPacks().map((p) => p.id));
-      const packs = await loadLocalCharacterFolder(files, reserved);
-      commitImportedLocalPacks(packs);
+      const packs = await (source instanceof File
+        ? loadLocalCharacterZip(source, reserved)
+        : loadLocalCharacterFolder(source, reserved));
+      if (unmountedRef.current) {
+        for (const pack of packs) pack.localSource?.revoke();
+        return;
+      }
+      // Keep the packs available without replacing a newer choice on stage.
+      commitImportedLocalPacks(packs, selection === localImportSelection.current);
     },
     [commitImportedLocalPacks]
   );
@@ -2937,9 +2984,12 @@ export function App() {
           const deduped = deduplicateLocalCharacterPacks(packs);
           registerRemoteCharacterPacks(deduped);
           setLocalCharacterPacks(getLocalCharacterPacks());
-          const wanted = obsSnapshotCharacterRef.current ?? initialQueryRef.current.rawCharParam;
-          const local = isObsMode && deduped.find((pack) => pack.id === wanted);
-          if (local) {
+          const query = initialQueryRef.current;
+          const wanted = obsSnapshotCharacterRef.current ?? query.rawCharParam;
+          const local = deduped.find((pack) => pack.id === wanted);
+          const canSelect = !characterSelectionChanged.current && targetCharacterIdRef.current === query.charId &&
+            !petOpenRef.current && !petBusyRef.current;
+          if (local && (obsSnapshotCharacterRef.current || canSelect)) {
             setMissingObsCharacter(false);
             setTargetCharacterId(local.id);
           }
@@ -2958,7 +3008,7 @@ export function App() {
       cancelled = true;
       controller.abort();
     };
-  }, [initialQueryRef, isObsMode, showToast]);
+  }, [initialQueryRef, showToast]);
 
   const handleUnloadLocalCharacterPack = useCallback(
     (packId: CharacterId) => {
@@ -3288,6 +3338,7 @@ export function App() {
 
       if (mode === 'gyro') {
         if (trackingModeRef.current === 'gyro' && gyroTrackerRef.current.isRunning()) {
+          if (cameraStartRef.current) clearCamera();
           gyroTrackerRef.current.calibrateNeutral();
           showToast(t.toastGyroCalibrated);
           return;
@@ -3348,6 +3399,13 @@ export function App() {
         return;
       }
 
+      // startWebcam commits the mode once the stream is usable. Keep the current driver until then.
+      if (mode === 'webcam' && getTrackingSource() === 'webcam' && !trackerRef.current.isRunning()) {
+        if (isMobileRef.current) setMobileSheet('tracking');
+        void startWebcam();
+        return;
+      }
+
       stopGyro(false);
 
       if (shouldRestorePrivacyOnModeChange(mode) && (trackerRef.current.isRunning() || cameraStartRef.current)) {
@@ -3370,12 +3428,6 @@ export function App() {
       }
       trackingModeRef.current = mode;
       setTrackingMode(mode);
-      if (mode === 'webcam' && getTrackingSource() === 'webcam' && !trackerRef.current.isRunning()) {
-        if (isMobileRef.current) {
-          setMobileSheet('tracking');
-        }
-        void startWebcam();
-      }
     },
     [
       clearCamera,
@@ -4033,6 +4085,8 @@ export function App() {
   }, [showToast]);
 
   const handleCopyShareUrl = useCallback(() => {
+    if (isTabOnlyCharacter(activePack)) return showToast(t.sharePrivateLead);
+    const cast = portableCast(stageCast);
     const shareUrl = buildStudioShareUrl({
       baseHref: window.location.href,
       characterId: activePack.id,
@@ -4043,7 +4097,7 @@ export function App() {
       backgroundStyle: renderOptions.backgroundStyle,
       backgroundColorId: renderOptions.backgroundColorId,
       stageThemeKey: visibleStageTheme?.key,
-      encodedCast: encodeCast(stageCast),
+      encodedCast: encodeCast(cast),
       loadedPackageSpecs: loadedPackages.map((p) => p.repo.spec),
       activeAccessoryRepo,
       holoCardOpen,
@@ -4051,7 +4105,8 @@ export function App() {
     });
     const importedCard = holoCardOpen && (holoCardSettings.subjectMode === 'imported' || holoCardSettings.bgPreset === 'custom');
     const localMedia = importedCard || renderOptions.backgroundStyle === 'image' || musicChoice === 'custom' || wornAccessories.length > 0;
-    void copyStudioLink(shareUrl, t.shareLink, t.toastShareCopied, localMedia ? t.shareLocalNote : undefined);
+    const note = [cast !== stageCast && t.sharePrivateGuests, localMedia && t.shareLocalNote].filter(Boolean).join(' ');
+    void copyStudioLink(shareUrl, t.shareLink, t.toastShareCopied, note);
   }, [
     activeAccessoryRepo,
     visibleStageTheme,
@@ -4068,9 +4123,12 @@ export function App() {
     t.shareLink,
     t.toastShareCopied,
     t.shareLocalNote,
+    t.sharePrivateLead,
+    t.sharePrivateGuests,
+    showToast,
     musicChoice,
     wornAccessories.length,
-    activePack.id,
+    activePack,
     trackingMode,
   ]);
 
@@ -4316,13 +4374,16 @@ export function App() {
           return held ? { ...guest, heldPose: encodeParamValues(held) } : guest;
         }),
       },
+      ...(!cast.main.linked && cast.guests.length
+        ? { heldMainPose: encodeParamValues(mainHeldParamsRef.current) }
+        : {}),
       wornAccessories: resolvedAccessories,
       head9AxisEnabled: opts.head9AxisEnabled ?? true,
       view: syncedView,
       updatedAt: Date.now(),
     };
     sock.sendState(snapshot);
-  }, [guestRuntimesRef, isObsMode]);
+  }, [guestRuntimesRef, isObsMode, mainHeldParamsRef]);
 
   const pushObsSnapshotRef = useRef(pushObsSnapshot);
   pushObsSnapshotRef.current = pushObsSnapshot;
@@ -4423,6 +4484,10 @@ export function App() {
               ? { ...guest, heldPose: decodeParamValues(heldPose) }
               : guest),
         }, sourceGuests);
+        if (!nextCast.main.linked) {
+          // An older Studio may omit the hold. Never reuse a previous source's pose.
+          decodeParamValues(Array.isArray(state.heldMainPose) ? state.heldMainPose : [], mainHeldParamsRef.current);
+        }
         const castKey = JSON.stringify(nextCast);
         if (castKey !== obsLastAppliedKeysRef.current.cast) {
           obsLastAppliedKeysRef.current.cast = castKey;
@@ -4460,7 +4525,7 @@ export function App() {
         );
       }
     },
-    [initialQueryRef, isObsMode, loadGitHubPackageRepo]
+    [initialQueryRef, isObsMode, loadGitHubPackageRepo, mainHeldParamsRef]
   );
 
   const applyObsSnapshotRef = useRef(applyObsSnapshot);
@@ -4708,9 +4773,50 @@ export function App() {
   const shouldConnectAgent = !isObsMode || (obsBridgeChecked && !obsStudioConnected);
   useEffect(() => {
     if (!shouldConnectAgent) return;
+    function prepareSwitch(request: AgentCharacterSwitch, signal?: AbortSignal) {
+      if (!signal) {
+        request.state ??= {};
+        return true;
+      }
+      // The driver starts one clip at a time. State patches share the requested rig.
+      return new Promise<boolean>(resolve => {
+        const cancel = () => {
+          if (pendingSwitch.current !== request) return;
+          request.finish?.(false);
+          if (request.state) {
+            request.expression = request.state.expression;
+            request.props = request.state.props;
+            return;
+          }
+          pendingSwitch.current = null;
+          // An interrupting clip can claim the same in-flight rig synchronously.
+          // Only roll back when it has not installed a replacement request.
+          queueMicrotask(() => {
+            if (pendingSwitch.current || targetCharacterIdRef.current !== request.id) return;
+            requestCharacterSwitch({ id: baseManifestRef.current?.packId ?? DEFAULT_CHARACTER_ID, source: 'studio' });
+          });
+        };
+        signal.addEventListener('abort', cancel, { once: true });
+        request.finish = success => {
+          signal.removeEventListener('abort', cancel);
+          request.finish = undefined;
+          resolve(success);
+        };
+      });
+    }
+    const recording = createRecordingCanvas();
     const engine = new AgentDriverEngine({
       role: 'studio',
-      getCanvas: () => canvasRef.current,
+      clearRecordingFrame: recording.clear,
+      getCanvas: (id = targetCharacterIdRef.current) => {
+        const rig = manifestRef.current;
+        const canvas = canvasRef.current;
+        if (!canvas || !rendererRef.current || loadErrorRef.current || id !== targetCharacterIdRef.current ||
+            holoCardOpenRef.current || !readableStageCanvas(stageRef.current, canvas)) return null;
+        // Installation and the first actual draw are separate steps on a cold GPU.
+        if (rig?.packId !== id || drawnStageRef.current.manifest !== rig) return undefined;
+        return isRendererManifestActive(rendererRef.current, rig) ? recording.read(canvas, rig) : null;
+      },
       getCapabilities: () => {
         const pack = activePackRef.current;
         const states = effectivePartStatesRef.current;
@@ -4728,55 +4834,49 @@ export function App() {
           canRecord: typeof MediaRecorder !== 'undefined',
         };
       },
-      onExpression: (expressionId) => {
+      onExpression: (expressionId, clip) => {
         const request = pendingSwitch.current;
         if (request?.source === 'agent') {
           request.expression = expressionId;
+          if (!clip && request.state) request.state.expression = expressionId;
           return;
         }
         const preset = resolveExpressionPreset(expressionId, activePackRef.current);
         if (!preset) return;
         handleSelectExpressionRef.current(preset.id);
       },
-      onProps: (propsPatch) => {
+      onProps: (propsPatch, clip) => {
         const request = pendingSwitch.current;
         if (request?.source === 'agent') {
           request.props = { ...request.props, ...propsPatch };
+          if (!clip && request.state) request.state.props = { ...request.state.props, ...propsPatch };
           return;
         }
         applyPartVisibilityPatch(propsPatch);
       },
       prepareCharacter: (charId, signal) => {
+        const pending = pendingSwitch.current;
         if (!charId) {
-          const pending = pendingSwitch.current;
-          return pending?.source === 'agent' ? pending.ready ?? true : true;
+          if (pending?.source !== 'agent') return true;
+          return !loadErrorRef.current && prepareSwitch(pending, signal);
         }
         const matched = findCharacterPack(charId);
         if (!matched || !rendererRef.current) return false;
         if (isObsMode) {
           // Only a standalone source can replace an unavailable private or linked character.
           if (obsStudioConnectedRef.current) return false;
-          characterSelectionChanged.current = true;
           setMissingObsCharacter(false);
         }
+        // An explicit re-selection also supersedes a slower URL load or file import.
+        if (matched.id === targetCharacterIdRef.current) rememberCharacterChoice();
         const installed = baseManifestRef.current?.packId;
         if (matched.id !== installed) {
-          const request: CharacterSwitch = { id: matched.id, source: 'agent' };
-          request.ready = new Promise<boolean>(resolve => {
-            const cancel = () => {
-              if (pendingSwitch.current !== request) return;
-              pendingSwitch.current = null;
-              requestCharacterSwitch({ id: installed ?? DEFAULT_CHARACTER_ID, source: 'studio' });
-              resolve(false);
-            };
-            signal?.addEventListener('abort', cancel, { once: true });
-            request.finish = success => {
-              signal?.removeEventListener('abort', cancel);
-              resolve(success);
-            };
-          });
+          if (pending?.source === 'agent' && pending.id === matched.id && !loadErrorRef.current) {
+            return prepareSwitch(pending, signal);
+          }
+          const request: AgentCharacterSwitch = { id: matched.id, source: 'agent' };
           requestCharacterSwitch(request);
-          return request.ready;
+          return prepareSwitch(request, signal);
         }
         if (matched.id !== targetCharacterIdRef.current) {
           requestCharacterSwitch({ id: matched.id, source: 'agent' });
@@ -4819,7 +4919,7 @@ export function App() {
         agentDriverRef.current = null;
       }
     };
-  }, [applyPartVisibilityPatch, isObsMode, liveParamStoreRef, pushSharedControl, requestCharacterSwitch, shouldConnectAgent]);
+  }, [applyPartVisibilityPatch, drawnStageRef, isObsMode, liveParamStoreRef, pushSharedControl, rememberCharacterChoice, requestCharacterSwitch, shouldConnectAgent]);
 
   useEffect(() => {
     const obsMirrorStreaming =
@@ -4858,11 +4958,7 @@ export function App() {
     const renderer = rendererRef.current;
     const mainCanvas = canvasRef.current;
     if (!renderer || !mainCanvas) return showToast(t.snapshotFailed);
-    const readable = (canvas: HTMLCanvasElement) => {
-      const gl = canvas.getContext('webgl2');
-      return stageRef.current?.contains(canvas) && gl && !gl.isContextLost() &&
-        gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0;
-    };
+    const readable = (canvas: HTMLCanvasElement) => readableStageCanvas(stageRef.current, canvas);
     const ready = () =>
       !miniStageOpenRef.current && !petOpenRef.current && !holoCardOpenRef.current && !sarCardOpenRef.current &&
       drawnStageRef.current.cast === stageCast && stageCastRef.current === stageCast &&
@@ -5004,11 +5100,19 @@ export function App() {
         }
         const look = parsePreset(text);
         const current = captureHistorySnapshot(t.importLook);
+        const supportsExpression = (id: string) => resolveExpressionPreset(id, activePackRef.current) ||
+          loadedPackagesRef.current.some(pkg => pkg.plugins.some(plugin =>
+            plugin.kind === 'declarative' && plugin.expressions.some(expression => expression.id === id)
+          ));
+        const missingExpression = !supportsExpression(look.activeExpressionId);
+        if (missingExpression) {
+          look.activeExpressionId = supportsExpression(current.activeExpressionId) ? current.activeExpressionId : 'default';
+        }
         const { preset, adapted, changed } = fitLookToRig(look, current, PARAM_DEFINITIONS);
         if (!changed) return showToast(t.lookUnchanged);
         pushHistory(t.importLook);
         applyHistorySnapshot(preset);
-        showToast(adapted ? t.lookAdapted : t.toastLookImported, { canUndo: true });
+        showToast(missingExpression ? t.lookExpressionUnavailable : adapted ? t.lookAdapted : t.toastLookImported, { canUndo: true });
       } catch {
         if (pendingLookImport.current === request) showToast(t.toastImportFailed);
       } finally {
@@ -5016,7 +5120,7 @@ export function App() {
       }
     },
     [applyHistorySnapshot, captureHistorySnapshot, selectedRig, pushHistory, showToast, t.importLook,
-      t.lookAdapted, t.lookTargetChanged, t.lookUnchanged, t.toastLookImported, t.toastImportFailed]
+      t.lookAdapted, t.lookExpressionUnavailable, t.lookTargetChanged, t.lookUnchanged, t.toastLookImported, t.toastImportFailed]
   );
 
   const [cubismExportBusy, setCubismExportBusy] = useState(false);
@@ -6597,8 +6701,8 @@ export function App() {
             }}
             onUnloadRepo={handleUnloadPackageRepo}
             localCharacterPacks={localCharacterPacks}
-            onImportLocalCharacterZip={handleImportLocalCharacterZip}
-            onImportLocalCharacterFolder={handleImportLocalCharacterFolder}
+            onImportLocalCharacterZip={handleImportLocalCharacter}
+            onImportLocalCharacterFolder={handleImportLocalCharacter}
             onOpenLayerAssembler={() => setAssemblerOpen(true)}
             onUnloadLocalCharacterPack={handleUnloadLocalCharacterPack}
             activeCharacterId={activePack.id}
@@ -6616,6 +6720,7 @@ export function App() {
             }}
             worn={wornAccessories}
             onChangeWorn={setWornAccessories}
+            onTakeOff={takeOffAccessory}
             activeMotionKey={activeMotionKey}
             onPlayMotion={(motion: DeclarativeMotionPreset) => {
               activePluginMotionRef.current = {
@@ -6658,86 +6763,83 @@ export function App() {
       )}
 
       {pendingConsentPlugin !== null && (
-        <Suspense fallback={null}>
-          <LazyPluginConsentModal
-            plugin={pendingConsentPlugin}
-            onCancel={() => {
+        <LazyPluginConsentModal
+          plugin={pendingConsentPlugin}
+          onClose={() => {
+            pendingConsentPluginRef.current = null;
+            setPendingConsentPlugin(null);
+          }}
+          onApprove={async (plugin, signal) => {
+            const sourceCode = await fetchSandboxPluginSource(plugin, fetch, signal);
+            signal.throwIfAborted();
+            if (pendingConsentPluginRef.current !== plugin) return;
+            if (!loadedPackagesRef.current.some((pkg) => pkg.plugins.includes(plugin))) {
               pendingConsentPluginRef.current = null;
               setPendingConsentPlugin(null);
-            }}
-            onApprove={async (plugin, signal) => {
-              const sourceCode = await fetchSandboxPluginSource(plugin, fetch, signal);
-              signal.throwIfAborted();
-              if (pendingConsentPluginRef.current !== plugin) return;
-              if (!loadedPackagesRef.current.some((pkg) => pkg.plugins.includes(plugin))) {
-                pendingConsentPluginRef.current = null;
-                setPendingConsentPlugin(null);
-                return;
-              }
-              setActiveSandboxPlugins((prev) => [
-                ...prev.filter((i) => i.plugin.key !== plugin.key),
-                { plugin, sourceCode },
-              ]);
-              pendingConsentPluginRef.current = null;
-              setPendingConsentPlugin(null);
-            }}
-          />
-        </Suspense>
+              return;
+            }
+            setActiveSandboxPlugins((prev) => [
+              ...prev.filter((i) => i.plugin.key !== plugin.key),
+              { plugin, sourceCode },
+            ]);
+            pendingConsentPluginRef.current = null;
+            setPendingConsentPlugin(null);
+          }}
+        />
       )}
 
       {!isObsMode && !petStatus.open && !holoCardOpen && activeSandboxPlugins.length > 0 && (
-        <Suspense fallback={null}>
-          <LazyPluginWidgetDock
-            instances={activeSandboxPlugins}
-            themeMode={theme}
-            isMobile={isMobile}
-            handlers={{
-              getParams: () => ({ ...liveParamsRef.current }),
-              setParams: (pluginKey, patch) => {
-                const prev = sandboxParamOverridesRef.current.get(pluginKey) ?? {};
-                sandboxParamOverridesRef.current.set(pluginKey, { ...prev, ...patch });
-              },
-              clearParams: (pluginKey) => {
-                sandboxParamOverridesRef.current.delete(pluginKey);
-              },
-              triggerExpression: (exprId) => {
-                const builtInOrPack = resolveExpressionPreset(exprId, activePackRef.current);
-                if (builtInOrPack) {
-                  handleSelectExpression(builtInOrPack.id);
-                  return true;
-                }
-                for (const pkg of loadedPackages) {
-                  for (const pl of pkg.plugins) {
-                    if (pl.kind !== 'declarative') continue;
-                    const found = pl.expressions.find((e) => e.id === exprId);
-                    if (found) {
-                      targetExprRef.current = { ...found.params };
-                      setActiveExpressionId(found.id);
-                      return true;
-                    }
+        <LazyPluginWidgetDock
+          instances={activeSandboxPlugins}
+          onClose={() => setActiveSandboxPlugins([])}
+          themeMode={theme}
+          isMobile={isMobile}
+          handlers={{
+            getParams: () => ({ ...liveParamsRef.current }),
+            setParams: (pluginKey, patch) => {
+              const prev = sandboxParamOverridesRef.current.get(pluginKey) ?? {};
+              sandboxParamOverridesRef.current.set(pluginKey, { ...prev, ...patch });
+            },
+            clearParams: (pluginKey) => {
+              sandboxParamOverridesRef.current.delete(pluginKey);
+            },
+            triggerExpression: (exprId) => {
+              const builtInOrPack = resolveExpressionPreset(exprId, activePackRef.current);
+              if (builtInOrPack) {
+                handleSelectExpression(builtInOrPack.id);
+                return true;
+              }
+              for (const pkg of loadedPackages) {
+                for (const pl of pkg.plugins) {
+                  if (pl.kind !== 'declarative') continue;
+                  const found = pl.expressions.find((e) => e.id === exprId);
+                  if (found) {
+                    targetExprRef.current = { ...found.params };
+                    setActiveExpressionId(found.id);
+                    return true;
                   }
                 }
-                return false;
-              },
-              playTimeline: (pluginKey, keyframes, loop) => {
-                activePluginMotionRef.current = {
-                  key: `${pluginKey}:rpc`,
-                  keyframes,
-                  durationSec: Math.max(0.2, getKeyframesDurationSec(keyframes)),
-                  loop,
-                  elapsed: 0,
-                };
-                setActiveMotionKey(`${pluginKey}:rpc`);
-              },
-            }}
-            onClearTimeline={clearPluginTimeline}
-            onStopPlugin={(pluginKey) => {
-              sandboxParamOverridesRef.current.delete(pluginKey);
-              clearPluginTimeline(pluginKey);
-              setActiveSandboxPlugins((prev) => prev.filter((i) => i.plugin.key !== pluginKey));
-            }}
-          />
-        </Suspense>
+              }
+              return false;
+            },
+            playTimeline: (pluginKey, keyframes, loop) => {
+              activePluginMotionRef.current = {
+                key: `${pluginKey}:rpc`,
+                keyframes,
+                durationSec: Math.max(0.2, getKeyframesDurationSec(keyframes)),
+                loop,
+                elapsed: 0,
+              };
+              setActiveMotionKey(`${pluginKey}:rpc`);
+            },
+          }}
+          onClearTimeline={clearPluginTimeline}
+          onStopPlugin={(pluginKey) => {
+            sandboxParamOverridesRef.current.delete(pluginKey);
+            clearPluginTimeline(pluginKey);
+            setActiveSandboxPlugins((prev) => prev.filter((i) => i.plugin.key !== pluginKey));
+          }}
+        />
       )}
 
       <input
@@ -7046,7 +7148,7 @@ export function App() {
             showMeshWireframe={renderOptions.showMeshWireframe}
             head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
             customBackground={miniStageCustomBackground}
-            webcamActive={webcamActive || cameraStarting}
+            webcamActive={webcamActive}
             cameraStarting={cameraStarting}
             faceDetected={webcamActive && telemetry.faceDetected}
             renderHookRef={miniStageRenderRef}

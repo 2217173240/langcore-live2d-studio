@@ -113,7 +113,7 @@ export class GuestActorRuntime {
     else Object.assign(this.held, frame);
     if (lookAtCursor) {
       const shift = actor.offsetX * zoom;
-      applyLookShift(this.held, actor.mirror ? -shift : shift, cursorEyesOnly);
+      applyLookShift(this.held, actor.mirror ? -shift : shift, cursorEyesOnly, actor.offsetY * zoom);
     }
   }
 

@@ -21,6 +21,7 @@ import type {
   AgentInterruptRequest,
   AgentPerformMode,
   AgentPerformRequest,
+  AgentRecordingResult,
   AgentRuntimeEvent,
   AgentSemanticState,
   AgentStateRequest,
@@ -440,8 +441,18 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
   // retires that claim even if it finishes before the older request body does.
   const directUploads = new Map<string, IncomingMessage>();
   let lastEvent: AgentRuntimeEvent | null = null;
+  // Keep one result, keyed internally by the delivery rather than a reusable request ID.
+  let recordingId: string | undefined;
+  let latestRecording: AgentStatusResponse['latestRecording'];
+
+  function settleRecording(id: string, result: AgentRecordingResult): void {
+    if (recordingId !== id || !latestRecording) return;
+    latestRecording = { requestId: latestRecording.requestId, ...result };
+    recordingId = undefined;
+  }
 
   function forgetPlayback(id: string): void {
+    settleRecording(id, { state: 'interrupted' });
     clearTimeout(playbacks.get(id)?.expiry);
     playbacks.delete(id);
   }
@@ -540,6 +551,9 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     let active: Playback | undefined;
     let queueLength = 0;
     for (const p of playbacks.values()) {
+      // A closing socket has already left the client list. Its completed
+      // upload can still be valid, but it cannot own live playback.
+      if (p.owner.ws.readyState !== WS_OPEN) continue;
       if (p.phase === 'queued') queueLength++;
       if (p.phase === 'started' && (!active || p.owner.clientId === primaryClientId)) active = p;
     }
@@ -552,6 +566,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       activeRequestId: active?.requestId ?? null,
       queueLength,
       lastEvent,
+      latestRecording,
     };
   }
 
@@ -618,6 +633,9 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
             if (msg.event === 'done' || msg.event === 'error') forgetPlayback(playbackId);
             return;
           }
+          if (msg.event === 'error' && msg.component !== 'audio') {
+            settleRecording(playbackId, { state: 'error', detail: msg.detail });
+          }
           if (msg.event === 'started' || msg.event === 'queued') {
             p.phase = msg.event;
             if (msg.state && VALID_SEMANTIC_STATES.has(msg.state)) p.state = msg.state;
@@ -635,6 +653,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
           clientId,
           role: entry.role,
           event: msg.event,
+          component: msg.component,
           requestId: msg.requestId,
           queueLength: typeof msg.queueLength === 'number' ? msg.queueLength : undefined,
           state: msg.state,
@@ -796,6 +815,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
               }
             }
             const relOutput = path.relative(projectRoot, absTarget).replace(/\\/g, '/');
+            if (playbackId !== null) settleRecording(playbackId, { state: 'exported', outputPath: relOutput });
             sendJson(res, 200, {
               ok: true,
               outputPath: relOutput,
@@ -1054,6 +1074,8 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         });
         if (ok && isOwner) {
           if (outputPath) {
+            recordingId = playbackId;
+            latestRecording = { requestId, state: 'pending' };
             directUploads.delete(outputPath);
             for (const [id, p] of playbacks) {
               if (p.expiry && p.outputPath === outputPath) forgetPlayback(id);

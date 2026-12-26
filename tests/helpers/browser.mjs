@@ -20,9 +20,10 @@ const chrome = process.env.CHROME_PATH || {
 const skip = !process.env.CHROME_PATH && process.env.REQUIRE_BROWSER_TESTS !== '1' &&
   !existsSync(chrome) && 'Install Chrome or set CHROME_PATH to run browser tests';
 
-let shared, browser, server, cacheDir, middleware;
+let shared, browser, server, cacheDir, activeTest;
 async function startBrowser() {
   cacheDir = mkdtempSync(join(tmpdir(), 'studio-vite-'));
+  const agentRoot = join(cacheDir, 'agent');
   server = await createServer({
     root, configFile: false, cacheDir, envFile: false,
     plugins: [
@@ -37,17 +38,18 @@ async function startBrowser() {
               res.setHeader('Content-Type', 'text/html');
               return res.end('<!doctype html><html><body></body></html>');
             }
-            // Keep Electron and the user's local audio and export folders out of the suite.
+            // Only recording tests may upload, and only into this file's temporary Agent root.
             if ((req.url.startsWith('/api/pet/') && req.method !== 'GET') ||
-              req.url.startsWith('/api/agent/audio/') || req.url.startsWith('/api/agent/upload-export')) {
+              req.url.startsWith('/api/agent/audio/') ||
+              (req.url.startsWith('/api/agent/upload-export') && !activeTest?.agentExports)) {
               return res.writeHead(405).end();
             }
-            if (middleware) return middleware(req, res, next);
+            if (activeTest?.middleware) return activeTest.middleware(req, res, next);
             next();
           });
         },
       },
-      obsBridgePlugin(), petBridgePlugin(), agentDriverPlugin(),
+      obsBridgePlugin(), petBridgePlugin(), agentDriverPlugin(agentRoot),
     ],
     server: {
       host: '127.0.0.1',
@@ -66,7 +68,7 @@ async function startBrowser() {
     args: ['--mute-audio', ...graphics,
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
   });
-  return { browser, origin };
+  return { browser, origin, agentRoot };
 }
 
 after(async () => {
@@ -80,13 +82,13 @@ after(async () => {
 // One local Studio and browser per file. Each case gets a clean storage and permission scope.
 export function browserTest(name, run, options = {}) {
   test(name, { skip, timeout: options.timeout ?? 60_000 }, async (t) => {
-    const { browser, origin } = await (shared ??= startBrowser());
+    const { browser, origin, agentRoot } = await (shared ??= startBrowser());
     const viewport = { width: 1440, height: 960 };
     // A context-wide viewport would also stretch Document PiP windows to desktop size.
     const context = await browser.newContext({ locale: 'en-US', viewport: options.nativePopups ? null : viewport });
-    middleware = options.middleware;
+    activeTest = options;
     t.after(async () => {
-      middleware = undefined;
+      activeTest = undefined;
       await context.close();
     });
     await context.route('**/*', route => new URL(route.request().url()).origin === origin
@@ -94,6 +96,6 @@ export function browserTest(name, run, options = {}) {
     const page = await context.newPage();
     if (options.nativePopups) await page.setViewportSize(viewport);
     page.setDefaultTimeout(15_000);
-    await run(t, { browser, origin, context, page, httpServer: server.httpServer });
+    await run(t, { browser, origin, context, page, httpServer: server.httpServer, agentRoot });
   });
 }

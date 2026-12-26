@@ -91,6 +91,7 @@ export interface ExtensionHubPanelProps {
   onAddCharacterToStage: (id: CharacterId) => void;
   worn: readonly WornAccessory[];
   onChangeWorn: (updater: (prev: WornAccessory[]) => WornAccessory[]) => void;
+  onTakeOff: (key: string) => void;
   activeMotionKey: string | null;
   onPlayMotion: (motion: DeclarativeMotionPreset) => void;
   onStopMotion: () => void;
@@ -125,6 +126,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     onAddCharacterToStage,
     worn,
     onChangeWorn,
+    onTakeOff,
     activeMotionKey,
     onPlayMotion,
     onStopMotion,
@@ -222,7 +224,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
     const handleToggleWear = useCallback(
       async (item: RepoAccessoryItem) => {
         if (worn.some((w) => w.key === item.key)) {
-          onChangeWorn((prev) => prev.filter((w) => w.key !== item.key));
+          onTakeOff(item.key);
           return;
         }
         wearProbeAbortRef.current?.abort();
@@ -270,7 +272,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
           }
         }
       },
-      [worn, onChangeWorn, locale, onNotify, accCopy.limitReached, accCopy.repoLoadFailed]
+      [worn, onChangeWorn, onTakeOff, locale, onNotify, accCopy.limitReached, accCopy.repoLoadFailed]
     );
 
     const updateWornItem = useCallback(
@@ -1144,7 +1146,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
                       </div>
                       <button
                         type="button"
-                        onClick={() => onChangeWorn((prev) => prev.filter((w) => w.key !== item.key))}
+                        onClick={() => onTakeOff(item.key)}
                         aria-label={copy.takeOff}
                         className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
                         style={{ color: 'var(--md-sys-color-on-surface-variant)' }}

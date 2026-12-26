@@ -6,6 +6,7 @@ import {
   Maximize2,
   Video,
   VideoOff,
+  X,
 } from 'lucide-react';
 import type { CharacterRenderConfig } from '../characters/types';
 import type { ParamValues, RenderOptions, RigManifest } from '../types/live2d';
@@ -324,6 +325,8 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
 
   const hasCustomBackground = Boolean(customBackground);
   const effectiveBgStyle = resolveMiniStageBackground(bgStyle, hasCustomBackground);
+  const cameraLabel = cameraStarting ? t.cancelTracking : webcamActive ? t.stopTracking : t.startTracking;
+  const CameraIcon = cameraStarting ? X : webcamActive ? Video : VideoOff;
 
   const bgLabel =
     effectiveBgStyle === 'stage'
@@ -424,9 +427,9 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
 
         <button
           type="button"
-          disabled={cameraStarting}
+          aria-busy={cameraStarting}
           onClick={onToggleCamera}
-          className="md3-interactive relative h-7 px-2 rounded-full text-[11px] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+          className="md3-interactive relative h-7 px-2 rounded-full text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
           style={{
             background: webcamActive
               ? 'var(--md-sys-color-primary)'
@@ -435,14 +438,10 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
               ? 'var(--md-sys-color-on-primary)'
               : 'var(--md-sys-color-on-surface)',
           }}
-          aria-label={webcamActive ? t.stopTracking : t.startTracking}
-          data-tooltip={webcamActive ? t.stopTracking : t.startTracking}
+          aria-label={cameraLabel}
+          data-tooltip={cameraLabel}
         >
-          {webcamActive ? (
-            <Video className="w-3.5 h-3.5 shrink-0" />
-          ) : (
-            <VideoOff className="w-3.5 h-3.5 shrink-0" />
-          )}
+          <CameraIcon className="w-3.5 h-3.5 shrink-0" />
           {webcamActive && faceDetected && (
             <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#6EF24C' }} />
           )}

@@ -37,7 +37,7 @@ import {
 } from './sarPresets';
 import { deleteItem, downloadItem, getItem, imageFileToDataUrl, importFiles, listItems, onItemsChange, saveItem } from './sarWorkshopStore';
 import { SarLibraryPanel, type InUseSlot, type LibraryRepo, type LibraryTab } from './SarLibraryPanel';
-import { MAX_REPOS, fetchRepoCards, loadFavorites, loadRepos, normalizeRepo, saveFavorites, saveRepos } from './sarLibraryStore';
+import { MAX_REPOS, fetchRepoCards, loadFavorites, loadRepos, normalizeRepo, onFavoritesChange, saveFavorites, saveRepos } from './sarLibraryStore';
 import {
   applySarLostPointerCapture,
   applySarPointerCancel,
@@ -92,7 +92,9 @@ const SLIDERS: Record<SliderKey, [number, number, number, string]> = {
   speed: [50, 200, 25, '×'],
 };
 const fill = (v: number, lo: number, hi: number) => ({ '--fill': `${((v - lo) / (hi - lo)) * 100}%` }) as React.CSSProperties;
-const seconds = (speed: number) => Math.round(12000 / speed) / 30;
+// A loop takes four seconds at 1× speed. Sample the full loop at either export rate.
+const loopFrames = (speed: number, fps: number) => Math.round(400 * fps / speed);
+const seconds = (speed: number) => loopFrames(speed, 30) / 30;
 
 /** What is on the card. id: 'builtin:N' / 'default' / a workshop item id / 'draft' while an editor is open. */
 interface EffectSel {
@@ -104,8 +106,8 @@ interface FaceSel {
   data: SarFace;
 }
 type Panel =
-  | { kind: 'face'; prev: FaceSel; editId?: string; name: string }
-  | { kind: 'effect'; prev: EffectSel; prevCfg: Cfg; editId?: string; name: string }
+  | { kind: 'face'; prev: FaceSel; original?: SarItem; name: string }
+  | { kind: 'effect'; prev: EffectSel; prevCfg: Cfg; original?: SarItem; name: string }
   | { kind: 'save'; name: string; author: string };
 
 const REST: Pose = { yaw: 0, pitch: 0, pull: 0, px: 0, py: 0, scale: 1 };
@@ -210,7 +212,8 @@ export const SarCardStage = memo(function SarCardStage({
   const [thumbs, setThumbs] = useState<{ effects: string[]; face: string } | null>(null);
   const showLibrary = libOpen && !clean;
   const showCovers = showLibrary && !panel && libTab !== 'upload';
-  const [format, setFormat] = useState('MP4 · 1000×1400 · 30 FPS');
+  const [format, setFormat] = useState('');
+  const [exportFps, setExportFps] = useState<15 | 30>(30);
 
   // Both canvases are created per load: a WebGL context that was released cannot be taken again on the same element.
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -759,6 +762,7 @@ export const SarCardStage = memo(function SarCardStage({
     setRepoSpecs(next);
     setRepoCards(({ [spec]: _gone, ...rest }) => rest);
   };
+  useEffect(() => onFavoritesChange(setFavorites), []);
   const toggleFavorite = (id: string) =>
     setFavorites((prev) => {
       const next = new Set(prev);
@@ -922,13 +926,13 @@ export const SarCardStage = memo(function SarCardStage({
         }
         const canvas = canvasRef.current;
         if (!canvas) return null;
-        setFormat(`${ext.toUpperCase()} · 1000×1400 · 30 FPS`);
+        setFormat(ext.toUpperCase());
         const output = new mb.Output({
           target: new mb.BufferTarget(),
           format: codec === 'avc' ? new mb.Mp4OutputFormat({ fastStart: 'in-memory' }) : new mb.WebMOutputFormat(),
         });
         const src = new mb.CanvasSource(canvas, { codec, bitrate: dims.bitrate });
-        output.addVideoTrack(src, { frameRate: 30 });
+        output.addVideoTrack(src, { frameRate: exportFps });
         try {
           await output.start();
         } catch (err) {
@@ -937,8 +941,8 @@ export const SarCardStage = memo(function SarCardStage({
         }
         return {
           ext,
-          frameCount: Math.round(12000 / c.speed),
-          addFrame: (i: number) => src.add(i / 30, 1 / 30),
+          frameCount: loopFrames(c.speed, exportFps),
+          addFrame: (i: number) => src.add(i / exportFps, 1 / exportFps),
           finalize: async () => {
             await output.finalize();
             return (output.target as InstanceType<typeof mb.BufferTarget>).buffer;
@@ -996,15 +1000,19 @@ export const SarCardStage = memo(function SarCardStage({
     effect: effectNow(),
     settings: { back: cfg.back, angle: cfg.angle, motion: cfg.motion, speed: cfg.speed },
   });
-  const store = async (item: SarItem) => {
+  const store = async (item: SarItem, original?: SarItem) => {
     try {
-      await saveItem(item);
+      const saved = await saveItem(item, original);
+      if (!saved) {
+        item = { ...item, id: newId(), createdAt: Date.now(), name: ws.copyName(item.name).slice(0, LIMITS.name) };
+        await saveItem(item);
+      }
       setRecentIds([item.id]);
-      setMsg({ text: ws.saved(item.name), ok: true, at: 'lib' });
-      return true;
+      setMsg({ text: saved ? ws.saved(item.name) : ws.savedCopy(item.name), ok: true, at: 'lib' });
+      return item;
     } catch {
       setMsg({ text: ws.storageFailed, at: 'lib' });
-      return false;
+      return null;
     }
   };
 
@@ -1020,22 +1028,26 @@ export const SarCardStage = memo(function SarCardStage({
 
   const saveDraft = async (panel: Panel) => {
     if (panel.kind === 'face') {
-      const old = panel.editId ? items.find((i) => i.id === panel.editId) : undefined;
+      const old = panel.original;
       const item: SarItem = {
         id: old?.id ?? newId(),
         kind: 'face',
+        author: old?.author,
         name: panel.name.trim() || ws.newFace,
         createdAt: old?.createdAt ?? Date.now(),
         cover: cardCover(),
         face: face.data,
       };
-      if (await store(item)) {
-        setFace({ id: item.id, data: face.data });
+      // An unrelated save can refresh the library while the preview still
+      // holds the earlier selection. Compare against the art actually edited.
+      const saved = await store(item, old && { ...old, face: panel.prev.data });
+      if (saved) {
+        setFace({ id: saved.id, data: face.data });
         setPanel(null);
         setLibTab('library');
       }
     } else if (panel.kind === 'effect') {
-      const old = panel.editId ? items.find((i) => i.id === panel.editId) : undefined;
+      const old = panel.original;
       const data = effectNow();
       let cover: string;
       try {
@@ -1046,13 +1058,15 @@ export const SarCardStage = memo(function SarCardStage({
       const item: SarItem = {
         id: old?.id ?? newId(),
         kind: 'effect',
+        author: old?.author,
         name: panel.name.trim() || ws.newEffect,
         createdAt: old?.createdAt ?? Date.now(),
         cover,
         effect: data,
       };
-      if (await store(item)) {
-        setEffect({ id: item.id, data });
+      const saved = await store(item, old && { ...old, effect: panel.prev.data });
+      if (saved) {
+        setEffect({ id: saved.id, data });
         setPanel(null);
         setLibTab('library');
       }
@@ -1071,7 +1085,7 @@ export const SarCardStage = memo(function SarCardStage({
     const own = mode === 'edit' ? items.find((i) => i.id === face.id && i.kind === 'face') : undefined;
     setMsg(null);
     setLibOpen(true);
-    setPanel({ kind: 'face', prev: face, editId: own?.id, name: own?.name ?? ws.newFace });
+    setPanel({ kind: 'face', prev: face, original: own, name: own?.name ?? ws.newFace });
     setFace({ id: 'draft', data: mode === 'new' ? { ...DEFAULT_FACE, title: '', rarity: 'SR' } : face.data });
   };
   const openEffectEditor = (edit: boolean) => {
@@ -1079,7 +1093,7 @@ export const SarCardStage = memo(function SarCardStage({
     const own = edit ? items.find((i) => i.id === effect.id && i.kind === 'effect') : undefined;
     setMsg(null);
     setLibOpen(true);
-    setPanel({ kind: 'effect', prev: effect, prevCfg: cfg, editId: own?.id, name: own?.name ?? ws.newEffect });
+    setPanel({ kind: 'effect', prev: effect, prevCfg: cfg, original: own, name: own?.name ?? ws.newEffect });
     setEffect({ id: 'draft', data: effect.data });
   };
   const editFace = (patch: Partial<SarFace>) => {
@@ -1129,7 +1143,7 @@ export const SarCardStage = memo(function SarCardStage({
     userChangedRef.current = true;
     setCfg((v) => ({ ...v, ...patch }));
   };
-  const secs = seconds(cfg.speed);
+  const secs = loopFrames(cfg.speed, exportFps) / exportFps;
 
   const builtins = useMemo<SarItem[]>(
     () => [
@@ -1556,8 +1570,14 @@ export const SarCardStage = memo(function SarCardStage({
           <section className="sar-sliders">{(['holo', 'glass', 'sand', 'depth', 'angle', 'motion', 'speed'] as const).map(slider)}</section>
           <div className="sar-foot">
             <div className="sar-spec sar-row">
-              <span>{format}</span>
-              <span>{copy.loop(secs.toFixed(2).replace(/0+$/, '').replace(/\.$/, ''))}</span>
+              <span>{format && `${format} · `}1000×1400<br />
+                {copy.loop(secs.toFixed(2).replace(/0+$/, '').replace(/\.$/, ''))}
+              </span>
+              <select aria-label={copy.frameRate} value={exportFps} disabled={disabled}
+                onChange={e => setExportFps(e.target.value === '15' ? 15 : 30)}>
+                <option value="30">30 FPS</option>
+                <option value="15">15 FPS · {copy.quick}</option>
+              </select>
             </div>
             {busy ? (
               <div className="sar-row sar-progress">

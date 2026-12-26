@@ -7,6 +7,7 @@ import {
   type LocalPackageFileEntry,
 } from './localCharacterPack.ts';
 import { PACKAGE_LIMITS } from './packageProtocol.ts';
+import { concatChunks, LOCAL_PACK_LIMITS, LocalPackLimitError } from './localZipEntries.ts';
 
 export interface LocalAvatarFolder {
   readonly name: string;
@@ -39,6 +40,8 @@ export interface LoadLocalAvatarsOptions {
   readonly fetch?: LocalAvatarsFetch;
   readonly indexTimeoutMs?: number;
   readonly fileTimeoutMs?: number;
+  /** Decoded response bytes for the entire index, including incomplete packs. */
+  readonly maxTotalBytes?: number;
   readonly signal?: AbortSignal;
   readonly createObjectUrl?: (bytes: Uint8Array, mime: string) => string;
   readonly revokeObjectUrl?: (url: string) => void;
@@ -48,6 +51,8 @@ const INDEX_FILE = 'index.json';
 const MAX_LOCAL_AVATAR_FOLDERS = 32;
 const MAX_LOCAL_JSON_BYTES = 2 * 1024 * 1024;
 const MAX_LOCAL_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_PORTRAITS = 8;
+const IMAGE_CONCURRENCY = 6;
 const SAFE_SEGMENT_RE = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
 
 /** Resolves a relative path of safe segments under `baseUrl`, or null when it could escape it. */
@@ -87,15 +92,21 @@ export function parseLocalAvatarsIndex(raw: unknown, indexUrl: string): LocalAva
 
 class AbsentFile extends Error {}
 class AbortedFetch extends Error {}
+interface TransferBudget {
+  limit: number;
+  received: number;
+}
 
 async function fetchBytes(
   fetchFn: LocalAvatarsFetch,
   url: string,
   kind: 'json' | 'image',
   timeoutMs: number,
+  budget: TransferBudget,
   signal?: AbortSignal
 ): Promise<Uint8Array> {
   if (signal?.aborted) throw new AbortedFetch();
+  if (budget.received >= budget.limit) throw new LocalPackLimitError('totalBytes', budget.limit, url);
   const ctrl = new AbortController();
   let timedOut = false;
   const onAbort = () => ctrl.abort();
@@ -124,12 +135,34 @@ async function fetchBytes(
         throw new Error(`${url} exceeds maximum allowed size (${maxBytes} bytes)`);
       }
     }
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    if (bytes.byteLength > maxBytes) {
-      throw new Error(`${url} exceeds maximum allowed size (${maxBytes} bytes)`);
+    // Content-Length can be absent or describe compressed data. Stop at the crossing chunk.
+    ctrl.signal.throwIfAborted();
+    if (!res.body) return new Uint8Array();
+    const reader = res.body.getReader();
+    // A fetch adapter can give us a stream independently of the request's signal.
+    const cancel = () => { void reader.cancel().catch(() => undefined); };
+    ctrl.signal.addEventListener('abort', cancel, { once: true });
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        ctrl.signal.throwIfAborted();
+        if (done) break;
+        size += value.byteLength;
+        budget.received += value.byteLength;
+        if (budget.received > budget.limit) throw new LocalPackLimitError('totalBytes', budget.limit, url);
+        if (size > maxBytes) throw new Error(`${url} exceeds maximum allowed size (${maxBytes} bytes)`);
+        chunks.push(value);
+      }
+      return concatChunks(chunks, size);
+    } catch (error) {
+      if (!ctrl.signal.aborted) cancel();
+      throw error;
+    } finally {
+      ctrl.signal.removeEventListener('abort', cancel);
+      reader.releaseLock();
     }
-    if (signal?.aborted) throw new AbortedFetch();
-    return bytes;
   } catch (err) {
     if (signal?.aborted || err instanceof AbortedFetch) throw new AbortedFetch();
     if (timedOut || ctrl.signal.aborted) throw new Error(`timed out after ${timeoutMs} ms: ${url}`);
@@ -157,15 +190,17 @@ async function fetchFolderEntries(
   fetchFn: LocalAvatarsFetch,
   timeoutMs: number,
   usedIds: ReadonlySet<string>,
-  signal?: AbortSignal
+  budget: TransferBudget,
+  controller: AbortController
 ): Promise<LocalPackageFileEntry[]> {
+  const { signal } = controller;
   const inside = (rel: string): string => {
     const url = resolveInside(folder.url, rel);
     if (!url) throw new Error(`unsafe path "${rel}"`);
     return url;
   };
   const packUrl = inside('pack.json');
-  const packBytes = await fetchBytes(fetchFn, packUrl, 'json', timeoutMs, signal);
+  const packBytes = await fetchBytes(fetchFn, packUrl, 'json', timeoutMs, budget, signal);
   const pack = decodeJson(packBytes, packUrl);
   if (!isRecord(pack)) throw new Error(`invalid ${packUrl}`);
   const normalizedId = typeof pack.id === 'string' ? pack.id.trim().toLowerCase() : '';
@@ -181,19 +216,22 @@ async function fetchFolderEntries(
         : 'rig.json';
   const rigRel = rawRigRef.replace(/^\.\//, '');
   const rigUrl = inside(rigRel);
-  const rigBytes = await fetchBytes(fetchFn, rigUrl, 'json', timeoutMs, signal);
+  const rigBytes = await fetchBytes(fetchFn, rigUrl, 'json', timeoutMs, budget, signal);
   const rig = decodeJson(rigBytes, rigUrl);
   if (!isRecord(rig) || !Array.isArray(rig.parts)) throw new Error(`invalid ${rigUrl}`);
   if (rig.parts.length > PACKAGE_LIMITS.maxRemoteRigParts) {
     throw new Error(`${rigUrl} has more than ${PACKAGE_LIMITS.maxRemoteRigParts} parts`);
   }
 
-  const textures: string[][] = [];
+  const textures = new Map<string, string[]>();
   for (const part of rig.parts) {
     if (!isRecord(part) || typeof part.src !== 'string') continue;
     const paths = localImagePaths(part.src);
     if (!paths.length) throw new Error(`unsafe texture path "${part.src}"`);
-    textures.push(paths);
+    // Like ZIP and folder import, prefer authored and parts/ paths over the flat file.
+    const filename = paths[0].slice(paths[0].lastIndexOf('/') + 1);
+    if (filename !== paths[0]) paths.push(filename);
+    textures.set(paths[0], paths);
   }
   const avatarCandidates =
     isRecord(pack.avatar) && Array.isArray(pack.avatar.candidates) ? pack.avatar.candidates : [];
@@ -204,7 +242,7 @@ async function fetchFolderEntries(
     for (const path of paths) {
       const url = resolveInside(folder.url, path);
       if (!url) continue;
-      const request = requests.get(path) ?? fetchBytes(fetchFn, url, 'image', timeoutMs, signal);
+      const request = requests.get(path) ?? fetchBytes(fetchFn, url, 'image', timeoutMs, budget, signal);
       requests.set(path, request);
       try {
         images.set(path, { path, bytes: await request });
@@ -212,21 +250,40 @@ async function fetchFolderEntries(
       } catch (err) {
         if (err instanceof AbortedFetch || signal?.aborted) throw new AbortedFetch();
         if (err instanceof AbsentFile && path !== paths.at(-1)) continue;
-        if (required) throw err;
+        if (required || err instanceof LocalPackLimitError) throw err;
         return;
       }
     }
     if (required) throw new Error(`unsafe texture path "${paths[0]}"`);
   };
-  // Bound optional image requests even if the manifest contains an oversized candidate list.
-  const avatars = avatarCandidates.slice(0, PACKAGE_LIMITS.maxRemoteRigParts)
-    .flatMap(candidate => typeof candidate === 'string' ? [localImagePaths(candidate)] : []);
-  await Promise.all([
-    ...textures.map(paths => loadImage(paths, true)),
-    ...avatars.map(paths => loadImage(paths, false)),
-  ]);
-  if (!avatars.some(paths => paths.some(path => images.has(path)))) {
-    await Promise.all(['avatar.png', 'avatar.webp'].map(path => loadImage([path], false)));
+  // Load the rig before optional portraits. A large badge must not evict a complete rig.
+  const fetchImages = async (queue: string[][], required: boolean) => {
+    let next = 0;
+    const workers = Array.from({ length: Math.min(IMAGE_CONCURRENCY, queue.length) }, async () => {
+      while (next < queue.length && !signal.aborted) await loadImage(queue[next++], required);
+    });
+    try {
+      await Promise.all(workers);
+    } catch (err) {
+      controller.abort();
+      await Promise.allSettled(workers);
+      if (required || !(err instanceof LocalPackLimitError)) throw err;
+    }
+  };
+  await fetchImages([...textures.values()], true);
+  const portraits = new Map<string, string[]>();
+  let hasPortrait = false;
+  for (const candidate of avatarCandidates) {
+    if (typeof candidate !== 'string') continue;
+    const paths = localImagePaths(candidate);
+    if (!paths.length || !resolveInside(folder.url, paths[0])) continue;
+    if (images.has(paths[0])) hasPortrait = true;
+    else if (portraits.size < MAX_PORTRAITS) portraits.set(paths[0], paths);
+  }
+  const candidates = [...portraits.values()];
+  if (budget.received < budget.limit) await fetchImages(candidates, false);
+  if (budget.received < budget.limit && !hasPortrait && !candidates.some(paths => paths.some(path => images.has(path)))) {
+    await fetchImages([['avatar.png'], ['avatar.webp']], false);
   }
   return [
     { path: 'pack.json', bytes: packBytes },
@@ -242,13 +299,17 @@ async function fetchFolderEntries(
 export async function loadLocalAvatarPacks(opts: LoadLocalAvatarsOptions): Promise<LocalAvatarsResult> {
   if (opts.signal?.aborted) return { packs: [], failures: [] };
   const fetchFn = opts.fetch ?? ((url, init) => globalThis.fetch(url, init));
+  const budget = { limit: opts.maxTotalBytes ?? LOCAL_PACK_LIMITS.totalBytes, received: 0 };
+  if (!Number.isSafeInteger(budget.limit) || budget.limit < 0) {
+    return { packs: [], failures: [{ folder: INDEX_FILE, reason: 'Invalid totalBytes limit' }] };
+  }
   const fileTimeoutMs = opts.fileTimeoutMs ?? 15_000;
   const createObjectUrl = opts.createObjectUrl ?? browserCreateObjectUrl;
   const revokeObjectUrl = opts.revokeObjectUrl ?? ((url: string) => URL.revokeObjectURL(url));
 
   let index: LocalAvatarsIndex;
   try {
-    const bytes = await fetchBytes(fetchFn, opts.indexUrl, 'json', opts.indexTimeoutMs ?? 3_000, opts.signal);
+    const bytes = await fetchBytes(fetchFn, opts.indexUrl, 'json', opts.indexTimeoutMs ?? 3_000, budget, opts.signal);
     index = parseLocalAvatarsIndex(decodeJson(bytes, opts.indexUrl), opts.indexUrl);
   } catch (err) {
     if (err instanceof AbsentFile || err instanceof AbortedFetch || opts.signal?.aborted) {
@@ -266,7 +327,7 @@ export async function loadLocalAvatarPacks(opts: LoadLocalAvatarsOptions): Promi
     const abortFolder = () => controller.abort();
     opts.signal?.addEventListener('abort', abortFolder, { once: true });
     try {
-      const entries = await fetchFolderEntries(folder, fetchFn, fileTimeoutMs, usedIds, controller.signal);
+      const entries = await fetchFolderEntries(folder, fetchFn, fileTimeoutMs, usedIds, budget, controller);
       if (opts.signal?.aborted) break;
       const [pack] = parseLocalCharacterFiles(entries, {
         sourceId: `avatars:${folder.name}`,
@@ -283,8 +344,8 @@ export async function loadLocalAvatarPacks(opts: LoadLocalAvatarsOptions): Promi
     } catch (err) {
       if (err instanceof AbortedFetch || opts.signal?.aborted) break;
       failures.push({ folder: folder.name, reason: errorReason(err) });
+      if (err instanceof LocalPackLimitError) break;
     } finally {
-      // Promise.all rejects on the first missing texture. Stop the remaining transfers before continuing.
       abortFolder();
       opts.signal?.removeEventListener('abort', abortFolder);
     }

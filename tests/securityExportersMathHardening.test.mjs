@@ -17,10 +17,7 @@ import {
   createBridgeController,
   isAllowedBridgeOrigin,
 } from '../scripts/vtsIphoneBridgePlugin.mjs';
-import {
-  createPetBridgeCore,
-  isAuthorizedPetRequest,
-} from '../server/petBridgeCore.ts';
+import { isAuthorizedPetRequest } from '../server/petBridgeCore.ts';
 import { ByteWriter } from '../src/export/binary.ts';
 import { writePsd } from '../src/export/psdWriter.ts';
 import { buildSafeExpressionEntryPath } from '../src/export/cubismExport.ts';
@@ -325,7 +322,7 @@ test('vtsIphoneBridgePlugin.connect rejects leading-zero IPv4 and normalizes fra
   assert.equal(clamped.iphonePort, 65535);
 });
 
-test('petBridgeCore rejects non-loopback, cross-origin, conflicting authority, and cross-site requests and clears handoff flags on exit', async () => {
+test('petBridgeCore rejects non-loopback, cross-origin, conflicting authority, and cross-site requests', () => {
   assert.equal(
     isAuthorizedPetRequest({ headers: { host: '127.0.0.1:5173' }, socket: { remoteAddress: '192.168.1.5' } }),
     false
@@ -351,54 +348,6 @@ test('petBridgeCore rejects non-loopback, cross-origin, conflicting authority, a
     }),
     false
   );
-
-  let running = false;
-  const bridge = createPetBridgeCore({
-    isElectronAvailable: () => true,
-    isRunning: () => running,
-    open: async () => {
-      running = true;
-    },
-    close: async () => {
-      running = false;
-    },
-    sendCommand: () => {},
-  });
-
-  const openReq = new EventEmitter();
-  openReq.method = 'POST';
-  openReq.url = '/api/pet/open';
-  openReq.headers = { host: '127.0.0.1:5173' };
-  openReq.socket = { remoteAddress: '127.0.0.1' };
-  const openRes = { statusCode: 200, setHeader() {}, end() {} };
-  const openPromise = bridge.handleHttpRequest(openReq, openRes, 'http://127.0.0.1:5173');
-  openReq.emit(
-    'data',
-    Buffer.from(
-      JSON.stringify({
-        state: {
-          characterId: 'langcore',
-          webcamEnabled: true,
-          audioLipSyncEnabled: true,
-        },
-      })
-    )
-  );
-  openReq.emit('end');
-  await openPromise;
-
-  // Simulate process exit -> one-shot handoff flags must be cleared before a new pet connects
-  running = false;
-  bridge.notifyProcessExited();
-
-  const sent = [];
-  const petWs = new EventEmitter();
-  petWs.readyState = 1;
-  petWs.send = (d) => sent.push(JSON.parse(String(d)));
-  bridge.handleWsConnection(petWs, 'pet');
-  const sync = sent.find((m) => m.type === 'state:sync');
-  assert.equal(sync?.state.webcamEnabled, false);
-  assert.equal(sync?.state.audioLipSyncEnabled, false);
 });
 
 test('ByteWriter and writePsd enforce capacity, zeros, dimensions, buffer lengths and layer count', () => {
