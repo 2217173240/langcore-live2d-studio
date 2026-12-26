@@ -81,21 +81,42 @@ browserTest('outfit actions and undo follow the layers shown by a local expressi
   await expectPaint(false);
 });
 
-browserTest('the workshop defers gallery metadata and lazy-loads expanded covers', async (t, { page, origin }) => {
+browserTest('the workshop loads covers as they become visible and defers gallery metadata until opened', async (_, { page, origin }) => {
   const gallery = JSON.parse(read('src/workshop/pieces.json'));
+  // The single-character source archive omits workshop art.
+  const available = gallery.filter(piece => existsSync(new URL('../../docs/workshop/' + piece.cover, import.meta.url)));
   const requests = new Set();
-  page.on('request', request => requests.add(new URL(request.url()).pathname));
+  const images = new Set();
+  page.on('request', request => {
+    requests.add(new URL(request.url()).pathname);
+    if (request.resourceType() === 'image') images.add(request.url());
+  });
+  await page.setViewportSize({ width: 1080, height: 768 });
   await page.goto(origin + '/?mode=manual&char=langcore');
   const open = page.getByRole('button', { name: /^Workshop\./ });
   await open.waitFor();
+  const visibleCovers = () => open.locator('img:visible').evaluateAll(async covers => {
+    await Promise.all(covers.map(cover => cover.decode()));
+    return covers.map(cover => cover.src);
+  });
+  const compact = await visibleCovers();
+  const beforeResize = new Set(images);
+  await page.setViewportSize({ width: 1440, height: 768 });
+  const wide = await visibleCovers();
+  const revealed = wide.filter(src => !compact.includes(src));
+  if (available.length) {
+    assert.ok(compact.length && revealed.length);
+    for (const src of revealed) {
+      assert.equal(beforeResize.has(src), false, 'hidden workshop covers should wait for more space');
+      assert.ok(images.has(src));
+    }
+  }
   assert.equal(requests.has('/src/workshop/pieces.json'), false);
   await open.click();
   const drawer = page.getByRole('region', { name: 'Workshop' });
   await drawer.getByText(gallery[0].title.en, { exact: true }).first().waitFor();
   assert.ok(requests.has('/src/workshop/pieces.json'));
   const covers = drawer.locator('a img');
-  // The single-character source archive omits workshop art.
-  const available = gallery.filter(piece => existsSync(new URL('../../docs/workshop/' + piece.cover, import.meta.url)));
   assert.equal(await covers.count(), available.length);
   const nonDeferred = drawer.locator('a img:not([loading="lazy"][decoding="async"])');
   assert.equal(await nonDeferred.count(), 0);
