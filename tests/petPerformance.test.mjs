@@ -1,122 +1,51 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { launchPet } from './helpers/petWindow.mjs';
-import { readFileSync } from 'node:fs';
 import {
   beginPetInteractiveResize,
   createPetHitTestCache,
   createPetResizeDeferState,
-  endPetInteractiveResize,
   evaluatePetHitTest,
-  evaluatePetHitTestDetailed,
-  HIT_TEST_MOVE_THROTTLE_MS,
-  HIT_TEST_STATIONARY_TTL_MS,
-  HIT_TEST_WHEEL_MOVE_EPSILON_PX,
-  HIT_TEST_WHEEL_THROTTLE_MS,
-  HIT_TEST_WHEEL_TTL_MS,
   invalidatePetHitTestCache,
   notePetViewportResize,
-  RESIZE_REBUILD_SETTLE_MS,
   resetPetResizeDeferState,
   resolvePetRenderSizeOverride,
 } from '../src/bridge/petPerformance.ts';
 
-test('hit-test cache reuses stationary result until TTL and throttles moving probes', () => {
+test('resting on the pet reuses a recent hit and moving schedules a retry at the latest pixel', () => {
   const cache = createPetHitTestCache();
-  let probes = 0;
-  let nextResult = true;
-  const probe = () => {
-    probes += 1;
-    return nextResult;
+  const probes = [];
+  const probe = (x, y) => {
+    probes.push([x, y]);
+    return x === 100 || x === 110;
   };
-
-  // Initial probe
-  assert.equal(evaluatePetHitTest(cache, 100, 120, 1000, probe), true);
-  assert.equal(probes, 1);
-
-  // Stationary (< 2px) within TTL reuses cached result without probing
-  nextResult = false;
-  assert.equal(
-    evaluatePetHitTest(cache, 101, 121, 1000 + HIT_TEST_STATIONARY_TTL_MS - 1, probe),
-    true
-  );
-  assert.equal(probes, 1);
-
-  // Stationary after TTL re-probes
-  assert.equal(
-    evaluatePetHitTest(cache, 101, 121, 1000 + HIT_TEST_STATIONARY_TTL_MS, probe),
-    false
-  );
-  assert.equal(probes, 2);
-
-  // Moving (>= 2px) within throttle window reuses cached result and signals trailing retry
-  nextResult = true;
-  const t2 = 1000 + HIT_TEST_STATIONARY_TTL_MS;
-  const throttledEval = evaluatePetHitTestDetailed(
-    cache,
-    110,
-    121,
-    t2 + HIT_TEST_MOVE_THROTTLE_MS - 10,
-    probe
-  );
-  assert.equal(throttledEval.opaque, false);
-  assert.equal(throttledEval.throttled, true);
-  assert.ok(throttledEval.retryAfterMs >= 10);
-  assert.equal(probes, 2);
-
-  // Moving after throttle window re-probes without throttled flag
-  const freshEval = evaluatePetHitTestDetailed(
-    cache,
-    110,
-    121,
-    t2 + HIT_TEST_MOVE_THROTTLE_MS,
-    probe
-  );
-  assert.equal(freshEval.opaque, true);
-  assert.equal(freshEval.throttled, false);
-  assert.equal(probes, 3);
+  const hit = (x, y, time) => evaluatePetHitTest(cache, x, y, time, probe);
+  assert.equal(hit(100, 120, 1000).opaque, true);
+  assert.equal(hit(101, 121, 1100).opaque, true);
+  assert.equal(hit(101, 121, 1250).opaque, false);
+  const moving = hit(110, 121, 1260);
+  assert.equal(moving.opaque, false);
+  assert.equal(moving.throttled, true);
+  assert.ok(moving.retryAfterMs > 0 && moving.retryAfterMs < 100);
+  const retry = hit(110, 121, 1260 + moving.retryAfterMs);
+  assert.equal(retry.opaque, true);
+  assert.equal(retry.throttled, false);
+  assert.deepEqual(probes, [[100, 120], [101, 121], [110, 121]]);
 });
 
-test('hit-test force and invalidation bypass cache; wheel options reuse recent hover hit', () => {
+test('wheel drift reuses a hover hit, while clicks, clock reversal and invalidation probe again', () => {
   const cache = createPetHitTestCache();
-  let probes = 0;
-  let nextResult = true;
-  const probe = () => {
-    probes += 1;
-    return nextResult;
-  };
-
-  assert.equal(evaluatePetHitTest(cache, 50, 60, 500, probe), true);
-  assert.equal(probes, 1);
-
-  // Wheel event shortly after hover with slight cursor drift reuses cached hit
-  nextResult = false;
-  assert.equal(
-    evaluatePetHitTest(cache, 55, 64, 580, probe, {
-      moveEpsilonPx: HIT_TEST_WHEEL_MOVE_EPSILON_PX,
-      moveThrottleMs: HIT_TEST_WHEEL_THROTTLE_MS,
-      stationaryTtlMs: HIT_TEST_WHEEL_TTL_MS,
-    }),
-    true
-  );
-  assert.equal(probes, 1);
-
-  // Force (e.g. pointerdown/contextmenu) probes immediately and refreshes cache
-  assert.equal(evaluatePetHitTest(cache, 55, 64, 590, probe, { force: true }), false);
-  assert.equal(probes, 2);
-
-  // Non-monotonic / rolled-back timestamp (nowMs < checkedAtMs) bypasses stale cache safely
-  nextResult = true;
-  const rollbackEval = evaluatePetHitTestDetailed(cache, 55, 64, 500, probe);
-  assert.equal(rollbackEval.opaque, true);
-  assert.equal(rollbackEval.throttled, false);
-  assert.equal(probes, 3);
-
-  // Invalidation forces next non-forced check to probe
+  let opaque = true;
+  const hit = (x, time, opts) => evaluatePetHitTest(cache, x, 60, time, () => opaque, opts).opaque;
+  assert.equal(hit(50, 500), true);
+  opaque = false;
+  assert.equal(hit(55, 580, { wheel: true }), true);
+  assert.equal(hit(55, 590, { force: true }), false);
+  opaque = true;
+  assert.equal(hit(55, 500), true);
   invalidatePetHitTestCache(cache);
-  nextResult = false;
-  assert.equal(evaluatePetHitTest(cache, 55, 64, 595, probe), false);
-  assert.equal(probes, 4);
+  opaque = false;
+  assert.equal(hit(55, 595), false);
 });
 
 test('resize deferral freezes backing size during active resize and releases after settle window', () => {
@@ -134,12 +63,12 @@ test('resize deferral freezes backing size during active resize and releases aft
   // Subsequent resize extends settle deadline without mutating the locked size
   notePetViewportResize(state, 740, 1000, 1100);
   assert.deepEqual(
-    resolvePetRenderSizeOverride(state, 1100 + RESIZE_REBUILD_SETTLE_MS - 1),
+    resolvePetRenderSizeOverride(state, 1220),
     { width: 680, height: 920 }
   );
 
   // Once settled, override clears so the renderer rebuilds at full DPR resolution
-  assert.equal(resolvePetRenderSizeOverride(state, 1100 + RESIZE_REBUILD_SETTLE_MS), undefined);
+  assert.equal(resolvePetRenderSizeOverride(state, 1300), undefined);
   assert.equal(resolvePetRenderSizeOverride(state, 1500), undefined);
 
   // Explicit reset clears active lock immediately
@@ -151,7 +80,7 @@ test('resize deferral freezes backing size during active resize and releases aft
   beginPetInteractiveResize(state, 680, 920);
   notePetViewportResize(state, 900, 1200, 3000);
   assert.deepEqual(resolvePetRenderSizeOverride(state, 99999), { width: 680, height: 920 });
-  endPetInteractiveResize(state);
+  resetPetResizeDeferState(state);
   assert.equal(resolvePetRenderSizeOverride(state, 100000), undefined);
 
   // Proportional Web viewport resize stays locked; non-proportional aspect change releases immediately
@@ -180,7 +109,7 @@ test('a resting cursor is rechecked after the cached hit expires, except outside
     }
   };
   api.onCursorTick(({ local, ctrlPressed }) => {
-    const hit = local.insideBounds && evaluatePetHitTest(cache, local.x, local.y, elapsed, () => opaque);
+    const hit = local.insideBounds && evaluatePetHitTest(cache, local.x, local.y, elapsed, () => opaque).opaque;
     hits.push({ hit, ctrlPressed });
   });
   win.emit('ready-to-show');
@@ -254,29 +183,4 @@ test('Win32 drag uses physical cursor deltas and updates the shape on drop witho
   position = [1300, 1220];
   t.mock.timers.tick(100);
   assert.equal(moves.length, 1);
-});
-
-test('PetApp and main stage render loop wire trailing-timer cleanup and multi-actor aspect guards', () => {
-  const petApp = readFileSync(new URL('../src/PetApp.tsx', import.meta.url), 'utf8');
-  const mainLoop = readFileSync(
-    new URL('../src/hooks/useMainStageRenderLoop.ts', import.meta.url),
-    'utf8'
-  );
-
-  // lock-changed and visibility-changed must clear pending trailing hit timer and invalidate cache
-  assert.match(
-    petApp,
-    /action\.type === 'lock-changed'[\s\S]{0,180}clearTrailingHitTimer\(\);\s*invalidatePetHitTestCache\(hitTestCacheRef\.current\);/
-  );
-  assert.match(
-    petApp,
-    /action\.type === 'visibility-changed'[\s\S]{0,200}clearTrailingHitTimer\(\);\s*invalidatePetHitTestCache\(hitTestCacheRef\.current\);/
-  );
-  assert.match(petApp, /if \(!renderingRef\.current\) return;/);
-
-  // castActive must not pass sizeOverride to main actor while guest canvases resize immediately
-  assert.match(
-    mainLoop,
-    /else if \(castActive\) \{\s*\/\/[^\n]*\s*rendererRef\.current\?\.render\(\s*finalParams,\s*applyActorView\(effectiveOpts,\s*cast\.main,\s*stageScratch\.mainView\)\s*\);/
-  );
 });

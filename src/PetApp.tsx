@@ -53,13 +53,8 @@ import {
   beginPetInteractiveResize,
   createPetHitTestCache,
   createPetResizeDeferState,
-  endPetInteractiveResize,
   evaluatePetHitTest,
-  evaluatePetHitTestDetailed,
   GESTURE_MOVE_IPC_THROTTLE_MS,
-  HIT_TEST_WHEEL_MOVE_EPSILON_PX,
-  HIT_TEST_WHEEL_THROTTLE_MS,
-  HIT_TEST_WHEEL_TTL_MS,
   invalidatePetHitTestCache,
   notePetViewportResize,
   resetPetResizeDeferState,
@@ -951,26 +946,10 @@ export function PetApp() {
   }, []);
 
   const probeOpaqueAt = useCallback(
-    (x: number, y: number, options?: PetHitTestOptions): boolean => {
-      const renderer = rendererRef.current;
-      if (!renderer) return false;
-      return evaluatePetHitTest(
-        hitTestCacheRef.current,
-        x,
-        y,
-        performance.now(),
-        (px, py) => renderer.isOpaqueAtClientPoint(px, py, 12),
-        options
-      );
-    },
-    []
-  );
-
-  const probeOpaqueDetailed = useCallback(
     (x: number, y: number, options?: PetHitTestOptions): PetHitTestEvaluation => {
       const renderer = rendererRef.current;
       if (!renderer) return { opaque: false, throttled: false, retryAfterMs: 0 };
-      return evaluatePetHitTestDetailed(
+      return evaluatePetHitTest(
         hitTestCacheRef.current,
         x,
         y,
@@ -1026,7 +1005,7 @@ export function PetApp() {
           setPassthrough(true, false);
           return;
         }
-        const hit = probeOpaqueDetailed(x, y, forceHitTest ? { force: true } : undefined);
+        const hit = probeOpaqueAt(x, y, forceHitTest ? { force: true } : undefined);
         scheduleTrailingIfNeeded(hit);
         if (hit.opaque) {
           if (!ctrlUnlockReadyRef.current) setCtrlUnlockReady(true);
@@ -1054,7 +1033,7 @@ export function PetApp() {
         pointInElement(errorChipRef.current, x, y, 8);
       let overCharacter = overErrorChip || overResizeGrip;
       if (!overCharacter) {
-        const hit = probeOpaqueDetailed(x, y, forceHitTest ? { force: true } : undefined);
+        const hit = probeOpaqueAt(x, y, forceHitTest ? { force: true } : undefined);
         scheduleTrailingIfNeeded(hit);
         overCharacter = hit.opaque;
       } else {
@@ -1070,7 +1049,7 @@ export function PetApp() {
         if (hoveredRef.current) scheduleHoverHide();
       }
     },
-    [cancelHoverHide, clearTrailingHitTimer, probeOpaqueDetailed, scheduleHoverHide, setPassthrough]
+    [cancelHoverHide, clearTrailingHitTimer, probeOpaqueAt, scheduleHoverHide, setPassthrough]
   );
 
   const cancelActiveGestures = useCallback(() => {
@@ -1085,7 +1064,7 @@ export function PetApp() {
     }
     if (isResizingRef.current) {
       isResizingRef.current = false;
-      endPetInteractiveResize(resizeDeferRef.current);
+      resetPetResizeDeferState(resizeDeferRef.current);
       window.petAPI?.endResize();
     }
     setIsResizing(false);
@@ -1167,7 +1146,6 @@ export function PetApp() {
       } else if (action.type === 'lock-changed') {
         liveLockReceived = true;
         cancelActiveGestures();
-        clearTrailingHitTimer();
         invalidatePetHitTestCache(hitTestCacheRef.current);
         ctrlPressedRef.current = false;
         latestPointerRef.current.ctrlPressed = false;
@@ -1195,7 +1173,6 @@ export function PetApp() {
         liveVisibleReceived = true;
         if (!action.visible) {
           cancelActiveGestures();
-          clearTrailingHitTimer();
           invalidatePetHitTestCache(hitTestCacheRef.current);
           if (clickThroughLockedRef.current) {
             ctrlPressedRef.current = false;
@@ -1209,7 +1186,6 @@ export function PetApp() {
         setVisible(action.visible);
       } else if (action.type === 'before-quit') {
         cancelActiveGestures();
-        clearTrailingHitTimer();
         stopPetWebcam();
         stopPetAudio();
       }
@@ -1385,7 +1361,7 @@ export function PetApp() {
       return;
     }
     const isCtrl = e.ctrlKey || ctrlPressedRef.current;
-    const overChar = probeOpaqueAt(e.clientX, e.clientY, { force: true });
+    const overChar = probeOpaqueAt(e.clientX, e.clientY, { force: true }).opaque;
 
     // Ctrl + Left Click toggles click-through lock without triggering a drag or macOS context menu
     if (isCtrl && overChar) {
@@ -1455,17 +1431,13 @@ export function PetApp() {
       return;
     }
     if (clickThroughLockedRef.current) return;
-    if (!probeOpaqueAt(e.clientX, e.clientY, { force: true })) return;
+    if (!probeOpaqueAt(e.clientX, e.clientY, { force: true }).opaque) return;
     window.petAPI?.showContextMenu();
   };
 
   const handleStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (clickThroughLockedRef.current) return;
-    const overChar = probeOpaqueAt(e.clientX, e.clientY, {
-      moveEpsilonPx: HIT_TEST_WHEEL_MOVE_EPSILON_PX,
-      moveThrottleMs: HIT_TEST_WHEEL_THROTTLE_MS,
-      stationaryTtlMs: HIT_TEST_WHEEL_TTL_MS,
-    });
+    const overChar = probeOpaqueAt(e.clientX, e.clientY, { wheel: true }).opaque;
     if (!overChar) return;
     setIsResizing(true);
     if (wheelZoomHideTimerRef.current !== null) {
@@ -1529,7 +1501,7 @@ export function PetApp() {
     }
     isResizingRef.current = false;
     setIsResizing(false);
-    endPetInteractiveResize(resizeDeferRef.current);
+    resetPetResizeDeferState(resizeDeferRef.current);
     window.petAPI?.endResize();
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);

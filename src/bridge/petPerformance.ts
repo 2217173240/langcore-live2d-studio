@@ -1,15 +1,12 @@
-export const HIT_TEST_MOVE_EPSILON_PX = 2;
-export const HIT_TEST_MOVE_THROTTLE_MS = 45;
+const HIT_TEST_MOVE_EPSILON_PX = 2;
+const HIT_TEST_MOVE_THROTTLE_MS = 45;
 /** Must stay below the idle cursor-tick interval in `electron/pet-main.cjs` (~264 ms). */
-export const HIT_TEST_STATIONARY_TTL_MS = 200;
-export const HIT_TEST_WHEEL_MOVE_EPSILON_PX = 10;
-export const HIT_TEST_WHEEL_THROTTLE_MS = 160;
-export const HIT_TEST_WHEEL_TTL_MS = 300;
-export const RESIZE_REBUILD_SETTLE_MS = 180;
-export const RESIZE_ASPECT_TOLERANCE = 0.015;
+const HIT_TEST_STATIONARY_TTL_MS = 200;
+const RESIZE_REBUILD_SETTLE_MS = 180;
+const RESIZE_ASPECT_TOLERANCE = 0.015;
 export const GESTURE_MOVE_IPC_THROTTLE_MS = 16;
 
-export interface PetHitTestCacheState {
+interface PetHitTestCacheState {
   valid: boolean;
   x: number;
   y: number;
@@ -20,12 +17,8 @@ export interface PetHitTestCacheState {
 export interface PetHitTestOptions {
   /** Bypass cache and throttle (e.g. pointerdown / contextmenu). */
   force?: boolean;
-  /** Maximum per-axis delta treated as stationary. Defaults to HIT_TEST_MOVE_EPSILON_PX. */
-  moveEpsilonPx?: number;
-  /** Minimum interval between probes while the cursor is moving. */
-  moveThrottleMs?: number;
-  /** Maximum age of a cached result while the cursor is stationary. */
-  stationaryTtlMs?: number;
+  /** Reuse a recent hit across small pointer drift while zooming. */
+  wheel?: boolean;
 }
 
 export function createPetHitTestCache(): PetHitTestCacheState {
@@ -53,7 +46,7 @@ export interface PetHitTestEvaluation {
  * when a moving probe was throttled so callers can schedule a trailing check if the
  * cursor comes to rest before the throttle window expires.
  */
-export function evaluatePetHitTestDetailed(
+export function evaluatePetHitTest(
   state: PetHitTestCacheState,
   x: number,
   y: number,
@@ -62,9 +55,9 @@ export function evaluatePetHitTestDetailed(
   options?: PetHitTestOptions
 ): PetHitTestEvaluation {
   const force = options?.force === true;
-  const moveEpsilonPx = options?.moveEpsilonPx ?? HIT_TEST_MOVE_EPSILON_PX;
-  const moveThrottleMs = options?.moveThrottleMs ?? HIT_TEST_MOVE_THROTTLE_MS;
-  const stationaryTtlMs = options?.stationaryTtlMs ?? HIT_TEST_STATIONARY_TTL_MS;
+  const moveEpsilonPx = options?.wheel ? 10 : HIT_TEST_MOVE_EPSILON_PX;
+  const moveThrottleMs = options?.wheel ? 160 : HIT_TEST_MOVE_THROTTLE_MS;
+  const stationaryTtlMs = options?.wheel ? 300 : HIT_TEST_STATIONARY_TTL_MS;
 
   if (!force && state.valid) {
     const elapsed = nowMs - state.checkedAtMs;
@@ -94,22 +87,7 @@ export function evaluatePetHitTestDetailed(
   return { opaque, throttled: false, retryAfterMs: 0 };
 }
 
-/**
- * Throttled & cached wrapper around `renderer.isOpaqueAtClientPoint` to avoid
- * synchronous `gl.readPixels` GPU->CPU pipeline stalls on every cursor/move tick.
- */
-export function evaluatePetHitTest(
-  state: PetHitTestCacheState,
-  x: number,
-  y: number,
-  nowMs: number,
-  probe: (px: number, py: number) => boolean,
-  options?: PetHitTestOptions
-): boolean {
-  return evaluatePetHitTestDetailed(state, x, y, nowMs, probe, options).opaque;
-}
-
-export interface PetBackingSize {
+interface PetBackingSize {
   readonly width: number;
   readonly height: number;
 }
@@ -170,23 +148,6 @@ export function beginPetInteractiveResize(
 }
 
 /**
- * Releases an interactive resize pin so the next rendered frame immediately
- * rebuilds the framebuffer at full DPR resolution.
- */
-export function endPetInteractiveResize(state: PetResizeDeferState): void {
-  state.pinned = false;
-  state.lockedSize = null;
-  state.settleAtMs = 0;
-}
-
-export interface PetViewportResizeOptions {
-  settleMs?: number;
-  viewportWidth?: number;
-  viewportHeight?: number;
-  aspectTolerance?: number;
-}
-
-/**
  * Freezes the canvas backing-store dimensions during proportional window resizing so
  * WebGL2 default and clip framebuffers are rebuilt once after resizing settles,
  * rather than synchronously on every frame. When `viewportWidth`/`viewportHeight`
@@ -198,20 +159,14 @@ export function notePetViewportResize(
   currentBackingWidth: number,
   currentBackingHeight: number,
   nowMs: number,
-  settleOrOptions: number | PetViewportResizeOptions = RESIZE_REBUILD_SETTLE_MS
+  opts?: { viewportWidth: number; viewportHeight: number }
 ): void {
-  const opts =
-    typeof settleOrOptions === 'number' ? { settleMs: settleOrOptions } : settleOrOptions;
-  const settleMs = opts.settleMs ?? RESIZE_REBUILD_SETTLE_MS;
-  const aspectTolerance = opts.aspectTolerance ?? RESIZE_ASPECT_TOLERANCE;
-
   lockBackingSizeIfUnset(state, currentBackingWidth, currentBackingHeight);
   if (!state.lockedSize) return;
 
   if (
     !state.pinned &&
-    typeof opts.viewportWidth === 'number' &&
-    typeof opts.viewportHeight === 'number' &&
+    opts &&
     Number.isFinite(opts.viewportWidth) &&
     Number.isFinite(opts.viewportHeight) &&
     opts.viewportWidth > 0 &&
@@ -219,14 +174,14 @@ export function notePetViewportResize(
   ) {
     const lockedAspect = state.lockedSize.width / state.lockedSize.height;
     const nextAspect = opts.viewportWidth / opts.viewportHeight;
-    if (Math.abs(nextAspect - lockedAspect) / lockedAspect > aspectTolerance) {
+    if (Math.abs(nextAspect - lockedAspect) / lockedAspect > RESIZE_ASPECT_TOLERANCE) {
       resetPetResizeDeferState(state);
       return;
     }
   }
 
   if (!state.pinned) {
-    state.settleAtMs = nowMs + settleMs;
+    state.settleAtMs = nowMs + RESIZE_REBUILD_SETTLE_MS;
   }
 }
 
