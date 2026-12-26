@@ -61,22 +61,31 @@ browserTest('audio metadata needs a grace period and a healthy decoder when canp
   assert.deepEqual(result, [true, false, false].map(valid => ({ metadata: true, valid, released: true })));
 });
 
-browserTest('a silent media probe times out and releases the pending source', async (t, { page, origin }) => {
+browserTest('a silent media probe holds its source until the 12-second timeout, then releases it', async (t, { page, origin }) => {
+  await page.clock.install({ time: 0 });
   await page.goto(origin + '/__blank');
-  const result = await page.evaluate(async () => {
+  await page.clock.pauseAt(60_000);
+  const probe = await page.evaluateHandle(async () => {
     const { validateMedia } = await import('/src/hooks/validateMedia.ts');
     const audio = new Audio();
-    const source = URL.createObjectURL(new MediaSource());
-    try {
-      const pending = validateMedia(source, 'audio', () => audio);
-      const opened = await Promise.race([
-        new Promise(resolve => audio.addEventListener('loadstart', () => resolve(true))),
-        pending.then(() => false),
-      ]);
-      return { opened, valid: await pending, released: !audio.getAttribute('src') };
-    } finally {
-      URL.revokeObjectURL(source);
-    }
+    const media = new MediaSource();
+    const url = URL.createObjectURL(media);
+    const opened = new Promise(resolve => media.addEventListener('sourceopen', resolve, { once: true }));
+    let valid = null;
+    const pending = validateMedia(url, 'audio', () => audio).then(result => { valid = result; });
+    await Promise.race([opened, pending]);
+    return {
+      read: () => ({ valid, attached: audio.hasAttribute('src'), error: audio.error?.code ?? null }),
+      release: () => URL.revokeObjectURL(url),
+    };
   });
-  assert.deepEqual(result, { opened: true, valid: false, released: true });
+  try {
+    await page.clock.fastForward(11_999);
+    assert.deepEqual(await probe.evaluate(p => p.read()), { valid: null, attached: true, error: null });
+    await page.clock.fastForward(1);
+    assert.deepEqual(await probe.evaluate(p => p.read()), { valid: false, attached: false, error: null });
+  } finally {
+    await probe.evaluate(p => p.release());
+    await probe.dispose();
+  }
 });
