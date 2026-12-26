@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
 import { PNG } from 'pngjs';
 import { browserTest } from '../helpers/browser.mjs';
+import { readPsd } from '../helpers/readPsd.mjs';
 
 async function exportOption(page, name) {
   await page.keyboard.press('Control+k');
@@ -84,7 +85,21 @@ browserTest('stage exports wait for the selected character and recover after a f
   const parts = JSON.parse(Buffer.from(files['parts.json']));
   assert.equal(parts.character, expected.modelName);
   assert.equal(parts.parts.length, expected.parts.length);
-  assert.equal(Buffer.from(files[parts.psd]).toString('ascii', 0, 4), '8BPS');
+  const { layers } = readPsd(files[parts.psd]);
+  const artwork = [...expected.parts].sort((a, b) => a.zIndex - b.zIndex);
+  assert.equal(layers.length, artwork.length);
+  for (const [i, part] of artwork.entries()) {
+    const layer = layers[i];
+    assert.equal(layer.width, Math.round(part.bounds.w * parts.scale));
+    assert.equal(layer.height, Math.round(part.bounds.h * parts.scale));
+    // Compare straight RGBA, including edge colours lost by premultiplication.
+    // Only native-size PNGs have an exact reference in the Node PNG decoder.
+    if (!part.src.endsWith('.png')) continue;
+    const original = PNG.sync.read(await readFile(new URL('../../public/' + part.src, import.meta.url)));
+    if (original.width === layer.width && original.height === layer.height) {
+      assert.ok(layer.rgba.equals(original.data), `PSD changed pixels in ${part.id}`);
+    }
+  }
   assert.equal(names.length, 3);
   assert.ok(names.every(name => name.startsWith('sori-')));
 });
