@@ -72,6 +72,12 @@ export function formatBridgeToolResponse(applied) {
   return { ok: false, status: applied?.status, error };
 }
 
+function requirePlaybackSuccess(result) {
+  if (result.ok) return;
+  const detail = result.data?.error || result.data?.raw;
+  throw new Error(`Bridge returned HTTP ${result.status}${detail ? ': ' + detail : ''}`);
+}
+
 export function normalizeModelName(rawModel) {
   const trimmed = String(rawModel || DEFAULT_LIVE_MODEL).trim();
   if (!trimmed) return DEFAULT_LIVE_MODEL;
@@ -249,7 +255,7 @@ export function createServerContentProcessor({
     if (sc.interrupted) {
       reset();
       try {
-        await sendBridge('POST', '/api/agent/interrupt', { resetState: false });
+        requirePlaybackSuccess(await sendBridge('POST', '/api/agent/interrupt', { resetState: false }));
       } finally {
         onFinishTurn();
       }
@@ -308,7 +314,7 @@ export function createServerContentProcessor({
         if (chunks.length > 0) {
           const wav = pcm16ToWav(Buffer.concat(chunks), 24000);
           log(`  [Avatar]: ${spokenText || '(audio clip)'}`);
-          await sendBridge('POST', '/api/agent/perform', {
+          const result = await sendBridge('POST', '/api/agent/perform', {
             mode: 'queue',
             speech: {
               text: spokenText,
@@ -316,6 +322,7 @@ export function createServerContentProcessor({
               audioMime: 'audio/wav',
             },
           });
+          requirePlaybackSuccess(result);
         } else if (spokenText) {
           log(`  [Avatar]: ${spokenText}`);
         }
@@ -476,7 +483,8 @@ async function main() {
 
       try {
         if (text === '/stop') {
-          await callBridge(bridgeUrl, 'POST', '/api/agent/interrupt', { resetState: true });
+          const result = await callBridge(bridgeUrl, 'POST', '/api/agent/interrupt', { resetState: true });
+          requirePlaybackSuccess(result);
           console.log('  [Interrupted]');
           if (!sessionClosed) promptUser();
           return;

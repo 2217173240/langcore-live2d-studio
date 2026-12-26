@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import { WebSocketServer } from 'ws';
+import { bridge as playbackBridge, until } from './agentPlaybackBridge.mjs';
 import { Readable, Writable } from 'node:stream';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -1616,8 +1618,6 @@ test('Gemini Live serverContent processor resolves turnComplete with zero audio 
 // reliability fixes and Gemini Live zero-audio turn completion.
 // ---------------------------------------------------------------------------
 
-import { WebSocketServer } from 'ws';
-
 class FakeAudio {
   static instances = [];
   constructor(src) {
@@ -2359,104 +2359,53 @@ test('state cache replaces params like live clients instead of merging them', as
   }
 });
 
-test('Gemini Live CLI finishes turns that end with no audio chunks (tool-call-only turns)', async () => {
-  const bridge = http.createServer((req, res) => {
-    const pathname = new URL(req.url, 'http://localhost').pathname;
-    if (req.method === 'GET' && pathname === '/api/agent/status') {
-      res.setHeader('Content-Type', 'application/json');
-      res.end(
-        JSON.stringify({
-          connectedClients: 1,
-          clients: [
-            {
-              role: 'studio',
-              primary: true,
-              characterId: 'char-a',
-              expressions: ['neutral'],
-              props: [],
-            },
-          ],
-        })
-      );
-      return;
-    }
-    res.statusCode = 404;
-    res.end('{}');
-  });
-  await new Promise((resolve) => bridge.listen(0, '127.0.0.1', resolve));
-  const bridgePort = bridge.address().port;
-
-  const wss = new WebSocketServer({ port: 0 });
-  await new Promise((resolve) => wss.once('listening', resolve));
-  const wsPort = wss.address().port;
-
-  const framesReceived = [];
-  wss.on('connection', (socket) => {
-    socket.send(JSON.stringify({ setupComplete: {} }));
-    socket.on('message', (data) => {
-      let frame;
-      try {
-        frame = JSON.parse(String(data));
-      } catch {
-        return;
-      }
-      framesReceived.push(frame);
-      // Emulate a backend that answers every user turn with turnComplete and no audio
-      // (e.g. tool-call-only turns).
-      if (frame.clientContent) {
-        socket.send(JSON.stringify({ serverContent: { turnComplete: true } }));
-      }
-    });
-  });
-
-  const scriptPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'agent-gemini-live.mjs');
-  const child = spawn(process.execPath, [scriptPath], {
+test('Gemini Live CLI finishes silent turns and reports rejected playback before the next turn', { timeout: 15000 }, async (t) => {
+  const { base, connect, status } = await playbackBridge(t);
+  const studio = await connect('studio');
+  const live = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(live, 'listening');
+  const connected = once(live, 'connection', { signal: t.signal });
+  const child = spawn(process.execPath, [path.join(REPO_ROOT, 'scripts', 'agent-gemini-live.mjs')], {
     env: {
-      ...process.env,
-      GEMINI_API_KEY: 'stub-key',
-      AGENT_DRIVER_URL: `http://127.0.0.1:${bridgePort}`,
-      GEMINI_WS_BASE_URL: `ws://127.0.0.1:${wsPort}`,
+      GEMINI_API_KEY: 'local-only',
+      AGENT_DRIVER_URL: new URL(base).origin,
+      GEMINI_WS_BASE_URL: 'ws://127.0.0.1:' + live.address().port,
     },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
-
+  t.after(async () => {
+    child.kill();
+    for (const socket of live.clients) socket.terminate();
+    await new Promise((resolve) => live.close(resolve));
+  });
   let stdout = '';
   let stderr = '';
-  child.stdout.on('data', (c) => {
-    stdout += c.toString('utf8');
+  child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
+  child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+  const [socket] = await connected;
+  const receive = async () => JSON.parse((await once(socket, 'message', { signal: t.signal }))[0]);
+  assert.ok((await receive()).setup);
+  socket.send(JSON.stringify({ setupComplete: {} }));
+  const turn = async (text, content) => {
+    await until(() => stdout.includes('You >'));
+    stdout = '';
+    const sent = receive();
+    child.stdin.write(text + '\n');
+    assert.equal((await sent).clientContent.turns[0].parts[0].text, text);
+    socket.send(JSON.stringify({ serverContent: { ...content, turnComplete: true } }));
+    await until(() => stdout.includes('You >'));
+  };
+  await turn('silent', {});
+  studio.setPaused(true);
+  await until(() => status().primaryClientId === null);
+  await turn('speak', {
+    modelTurn: { parts: [{ inlineData: { data: Buffer.alloc(48).toString('base64') } }] },
+    outputTranscription: { text: 'still readable' },
   });
-  child.stderr.on('data', (c) => {
-    stderr += c.toString('utf8');
-  });
-
-  try {
-    assert.ok(
-      await waitFor(() => stdout.includes('[Live Ready]'), 5000, 5),
-      'child should reach Live Ready after setupComplete; stderr: ' + stderr
-    );
-
-    child.stdin.write('hi\n');
-    assert.ok(
-      await waitFor(() => framesReceived.some((f) => f.clientContent), 3000, 5),
-      'child should send the user turn over the Live socket'
-    );
-
-    // turnComplete with zero audio chunks must still finish the turn and re-prompt.
-    const reprompted = await waitFor(
-      () => stdout.split('You >').length - 1 >= 2,
-      4000,
-      5
-    );
-    assert.ok(reprompted, 'zero-audio turnComplete must finish the turn and return to the prompt');
-  } finally {
-    child.kill('SIGKILL');
-    for (const client of wss.clients) client.terminate();
-    bridge.closeAllConnections?.();
-    await Promise.all([
-      new Promise((resolve) => wss.close(resolve)),
-      new Promise((resolve) => bridge.close(resolve)),
-    ]);
-  }
+  assert.match(stdout, /still readable/);
+  await until(() => stderr.includes('NO_CONNECTED_CLIENT'));
+  assert.match(stderr, /503/);
+  await turn('next', {});
 });
 
 test('AgentDriverEngine.startRecording stops canvas.captureStream tracks on completion, interrupt, error, and constructor throw, and sanitizes NaN fps', async () => {

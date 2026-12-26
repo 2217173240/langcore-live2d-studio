@@ -286,7 +286,7 @@ test('Gemini Live CLI keeps GEMINI_API_KEY fail-fast, boots degraded without bri
   await new Promise((resolve) => bridge.listen(0, '127.0.0.1', resolve));
   const bridgePort = bridge.address().port;
 
-  const wss = new WebSocketServer({ port: 0 });
+  const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await new Promise((resolve) => wss.once('listening', resolve));
   const wsPort = wss.address().port;
 
@@ -374,6 +374,13 @@ test('Gemini Live CLI keeps GEMINI_API_KEY fail-fast, boots degraded without bri
   assert.equal(toolResp.response.ok, false);
   assert.equal(toolResp.response.status, 400);
   assert.equal(toolResp.response.error, 'UNKNOWN_EXPR');
+
+  // This bridge has no interrupt endpoint. A rejected stop must not claim success.
+  assert.ok(await waitFor(() => stdout.split('You >').length - 1 >= 4, 3000));
+  child.stdin.write('/stop\n');
+  assert.ok(await waitFor(() => stdout.split('You >').length - 1 >= 5, 3000));
+  assert.doesNotMatch(stdout, /\[Interrupted\]/);
+  assert.ok(await waitFor(() => stderr.includes('404'), 3000));
 
   // Closing the Live WS exits cleanly instead of hanging.
   activeSocket?.close();
