@@ -879,15 +879,19 @@ export function App() {
   const lastAppliedCalibrateSeqRef = useRef<number>(0);
   const cameraStartRef = useRef<Promise<void> | null>(null);
   const { micDevices, micDeviceId, micDeviceIdRef, saveMicDevice } = useMicDevice(audioActive);
+  const [openedMicId, setOpenedMicId] = useState('');
   const audioRef = useLazyRef(
     () =>
       new AudioLipSyncAnalyzer({
-        getUserMedia: (constraints) =>
-          requestMic(
-            (c) => navigator.mediaDevices.getUserMedia(c),
-            constraints,
-            micDeviceIdRef.current
-          ),
+        getUserMedia: (constraints) => {
+          const session = audioStartId.current;
+          return requestMic(async (request, selectedId) => {
+            if (session !== audioStartId.current) throw new DOMException('Microphone stopped', 'AbortError');
+            const stream = await navigator.mediaDevices.getUserMedia(request);
+            if (session === audioStartId.current) setOpenedMicId(selectedId);
+            return stream;
+          }, constraints, micDeviceIdRef.current);
+        },
       })
   );
   const petSocketRef = useRef<PetBridgeSocket | null>(null);
@@ -2947,6 +2951,7 @@ export function App() {
     stopGyro(false);
     audioStartId.current += 1;
     audioRef.current.stop();
+    setAudioStarting(false);
     setAudioActive(false);
   }, [audioRef, clearCamera, stopGyro, trackerRef]);
   releaseLocalMediaForPetRef.current = releaseLocalMediaForPet;
@@ -3340,6 +3345,18 @@ export function App() {
     saveMicDevice(deviceId);
     if (audioActive || audioStarting) void startAudio();
   }, [audioActive, audioStarting, saveMicDevice, startAudio]);
+
+  // Retry the saved input once when it reappears during a default-device session.
+  const preferredAvailable = micDevices.some((d) => d.id === micDeviceId);
+  const wasPreferredAvailable = useRef(preferredAvailable);
+  useEffect(() => {
+    const returned = preferredAvailable && !wasPreferredAvailable.current;
+    wasPreferredAvailable.current = preferredAvailable;
+    if (returned && audioActive && !audioStarting && !openedMicId && !petOpenRef.current && audioRef.current.isRunning()) {
+      void startAudio();
+    }
+  }, [preferredAvailable, audioActive, audioStarting, openedMicId, audioRef, startAudio]);
+  const selectedMicId = audioActive && !audioStarting ? openedMicId : micDeviceId;
 
   const handleCalibrate = useCallback(() => {
     if (petOpenRef.current) {
@@ -5373,7 +5390,7 @@ export function App() {
                 audioActive={petStatus.open ? petStatus.audioActive : audioActive}
                 audioStarting={audioStarting}
                 micDevices={petStatus.open ? NO_MIC_DEVICES : micDevices}
-                micDeviceId={micDeviceId}
+                micDeviceId={selectedMicId}
                 onSelectMicDevice={handleSelectMicDevice}
                 videoRef={videoRef}
                 overlayCanvasRef={overlayCanvasRef}
@@ -5482,7 +5499,7 @@ export function App() {
           audioActive={petStatus.open ? petStatus.audioActive : audioActive}
           audioStarting={audioStarting}
           micDevices={petStatus.open ? NO_MIC_DEVICES : micDevices}
-          micDeviceId={micDeviceId}
+          micDeviceId={selectedMicId}
           onSelectMicDevice={handleSelectMicDevice}
           videoRef={videoRef}
           overlayCanvasRef={overlayCanvasRef}

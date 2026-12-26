@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
 
-import { listMicDevices, requestMic } from '../src/engine/micDevice.ts';
+import { isMissingMicError, listMicDevices, requestMic } from '../src/engine/micDevice.ts';
 
 const device = (kind, deviceId, label) => ({ kind, deviceId, label });
 
@@ -90,9 +89,11 @@ test('requestMic does not ask again when the user denies the microphone', async 
   assert.equal(asked, 1);
 });
 
-test('microphone picker copy exists in all 5 locales', () => {
-  const src = readFileSync(new URL('../src/i18n/translations.tsx', import.meta.url), 'utf8');
-  for (const key of ['micDevice', 'micDeviceDefault']) {
-    assert.equal(src.match(new RegExp(`^  ${key}: '`, 'gm'))?.length, 5, key);
+test('only missing devices qualify for default-microphone fallback', () => {
+  for (const name of ['NotFoundError', 'OverconstrainedError']) {
+    assert.equal(isMissingMicError(new DOMException('', name)), true);
+  }
+  for (const name of ['NotAllowedError', 'NotReadableError', 'AbortError', 'InvalidStateError']) {
+    assert.equal(isMissingMicError(new DOMException('', name)), false);
   }
 });

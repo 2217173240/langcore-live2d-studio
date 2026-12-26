@@ -19,17 +19,28 @@ export function useMicDevice(micActive: boolean) {
   // Labels appear once the microphone is allowed, so read the list again when it starts.
   useEffect(() => {
     const media = navigator.mediaDevices;
-    if (!media) return;
-    let alive = true;
+    if (!media?.enumerateDevices) return;
+    let generation = 0;
     const refresh = async () => {
-      const devices = listMicDevices(await media.enumerateDevices());
-      if (alive) setMicDevices(devices);
+      const request = ++generation;
+      if (document.hidden) return;
+      try {
+        const devices = await media.enumerateDevices();
+        if (request === generation) setMicDevices(listMicDevices(devices));
+      } catch (error) {
+        if (request !== generation) return;
+        // A restricted or inactive document can still use the normal microphone toggle.
+        setMicDevices([]);
+        console.warn('Unable to list microphones', error);
+      }
     };
     void refresh();
-    media.addEventListener('devicechange', refresh);
+    media.addEventListener?.('devicechange', refresh);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
-      alive = false;
-      media.removeEventListener('devicechange', refresh);
+      ++generation;
+      media.removeEventListener?.('devicechange', refresh);
+      document.removeEventListener('visibilitychange', refresh);
     };
   }, [micActive]);
 

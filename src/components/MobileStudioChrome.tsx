@@ -909,6 +909,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   </button>
                 </div>
 
+                <MicDeviceSelect devices={micDevices} value={micDeviceId} onChange={onSelectMicDevice} />
                 {cameraActive && (
                   <div
                     className="grid grid-cols-3 gap-1 p-1.5 rounded-[12px] text-center"
@@ -936,7 +937,6 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                 )}
 
                 <div className="flex flex-col gap-0.5">
-                  <MicDeviceSelect devices={micDevices} value={micDeviceId} onChange={onSelectMicDevice} />
                   {audioActive && (
                     <StudioSlider
                       label={t.micLipSpeed}

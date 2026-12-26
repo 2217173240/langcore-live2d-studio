@@ -20,20 +20,26 @@ export function listMicDevices(
     .map((d) => ({ id: d.deviceId, label: d.label }));
 }
 
+export function isMissingMicError(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || !('name' in error)) return false;
+  return error.name === 'NotFoundError' || (error.name === 'OverconstrainedError' &&
+    (!('constraint' in error) || !error.constraint || error.constraint === 'deviceId'));
+}
+
 /**
  * Opens the chosen microphone; '' means the system default. The id has to be `exact`: Chrome can open
  * the default microphone for an ideal id. An unplugged choice opens the system default.
  */
 export async function requestMic(
-  getUserMedia: (constraints: MediaStreamConstraints) => Promise<MediaStream>,
+  getUserMedia: (constraints: MediaStreamConstraints, selectedId: string) => Promise<MediaStream>,
   constraints: MediaStreamConstraints,
   deviceId: string
 ): Promise<MediaStream> {
-  if (!deviceId) return getUserMedia(constraints);
+  if (!deviceId) return getUserMedia(constraints, '');
   try {
-    return await getUserMedia({ ...constraints, audio: { deviceId: { exact: deviceId } } });
+    return await getUserMedia({ ...constraints, audio: { deviceId: { exact: deviceId } } }, deviceId);
   } catch (err) {
-    if ((err as Error).name !== 'OverconstrainedError') throw err;
-    return getUserMedia(constraints);
+    if (!isMissingMicError(err)) throw err;
+    return getUserMedia(constraints, '');
   }
 }

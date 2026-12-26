@@ -32,9 +32,9 @@ import {
 } from '../types/live2d';
 import { StudioSlider } from './StudioSlider';
 import { WebcamFpsCapControl } from './WebcamFpsCapControl';
+import { useI18n } from '../i18n/translations';
 import { MicDeviceSelect } from './MicDeviceSelect';
 import type { MicDevice } from '../engine/micDevice';
-import { useI18n } from '../i18n/translations';
 import type {
   CharacterExpressionSpec,
   CharacterPropSpec,
