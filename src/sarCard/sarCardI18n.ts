@@ -20,6 +20,7 @@ export interface SarCardCopy {
   loop: (s: string) => string;
   loading: string;
   exportVideo: string;
+  exportInterrupted: string;
   preparing: string;
   rendering: (pct: number) => string;
   muxing: string;
@@ -52,6 +53,7 @@ export const SAR_CARD_COPY: Record<PackLocale, SarCardCopy> = {
     loop: (s) => `一轮 ${s} 秒`,
     loading: '正在载入模型',
     exportVideo: '生成预览视频',
+    exportInterrupted: '渲染中断，视频未生成。请在画面恢复后重试。',
     preparing: '准备渲染…',
     rendering: (p) => `生成中 ${p}%`,
     muxing: '正在封装视频…',
@@ -82,6 +84,7 @@ export const SAR_CARD_COPY: Record<PackLocale, SarCardCopy> = {
     loop: (s) => `一輪 ${s} 秒`,
     loading: '正在載入模型',
     exportVideo: '生成預覽影片',
+    exportInterrupted: '渲染中斷，影片未生成。請在畫面恢復後重試。',
     preparing: '準備算繪…',
     rendering: (p) => `生成中 ${p}%`,
     muxing: '正在封裝影片…',
@@ -112,6 +115,7 @@ export const SAR_CARD_COPY: Record<PackLocale, SarCardCopy> = {
     loop: (s) => `Loop ${s} s`,
     loading: 'Loading model',
     exportVideo: 'Export preview video',
+    exportInterrupted: 'Rendering stopped before the video was ready. Retry when the card is visible again.',
     preparing: 'Preparing…',
     rendering: (p) => `Rendering ${p}%`,
     muxing: 'Packaging video…',
@@ -142,6 +146,7 @@ export const SAR_CARD_COPY: Record<PackLocale, SarCardCopy> = {
     loop: (s) => `1 ループ ${s} 秒`,
     loading: 'モデルを読み込み中',
     exportVideo: 'プレビュー動画を書き出す',
+    exportInterrupted: '描画が中断され、動画を作成できませんでした。表示が戻ったら再試行してください。',
     preparing: '準備中…',
     rendering: (p) => `書き出し中 ${p}%`,
     muxing: '動画をまとめています…',
@@ -172,6 +177,7 @@ export const SAR_CARD_COPY: Record<PackLocale, SarCardCopy> = {
     loop: (s) => `한 바퀴 ${s}초`,
     loading: '모델 불러오는 중',
     exportVideo: '미리보기 영상 만들기',
+    exportInterrupted: '렌더링이 중단되어 동영상을 만들지 못했습니다. 화면이 복구되면 다시 시도하세요.',
     preparing: '준비 중…',
     rendering: (p) => `렌더링 ${p}%`,
     muxing: '영상 묶는 중…',

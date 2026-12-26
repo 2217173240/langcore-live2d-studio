@@ -181,6 +181,8 @@ export const SarCardStage = memo(function SarCardStage({
   const [playing, setPlaying] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [clean, setClean] = useState(false);
   const [ready, setReady] = useState(false);
+  const [displayLost, setDisplayLost] = useState(false);
+  const [liveContext, setLiveContext] = useState<WebGL2RenderingContext | null>(null);
   const [initFailed, setInitFailed] = useState(false);
   const [actorInitRetry, setActorInitRetry] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
@@ -357,20 +359,34 @@ export const SarCardStage = memo(function SarCardStage({
     let layers: SarLayers | null = null;
     const initController = new AbortController();
     setInitFailed(false);
+    const onRestoreFailed = (err: unknown) => {
+      if (disposed || !mountedRef.current) return;
+      console.error(err);
+      setInitFailed(true);
+      setMsg({ text: copy.initFailed(err instanceof Error ? err.message : String(err)) });
+    };
     const recovery = createSarContextRecovery({
       isBusy: () => busyRef.current,
       redraw: () => frame(uRef.current, spring.current, 0),
-      onError: (err) => {
-        if (disposed || !mountedRef.current) return;
-        console.error(err);
-        setMsg({ text: copy.initFailed(err instanceof Error ? err.message : String(err)) });
-      },
+      onError: onRestoreFailed,
     });
     recoveryRef.current = recovery;
     const canvas = document.createElement('canvas');
     canvas.width = 1000;
     canvas.height = 1400;
     const actor = document.createElement('canvas');
+    // A loss can be restored between encoder awaits. Cancel the affected session permanently.
+    const onContextLost = (event: Event) => {
+      if (event.target === actor) {
+        setLiveContext(null);
+        if (layers?.isStatic) return;
+      } else {
+        setDisplayLost(true);
+      }
+      exportController.current?.abort(event.type);
+    };
+    actor.addEventListener('webglcontextlost', onContextLost, { signal: initController.signal });
+    canvas.addEventListener('webglcontextlost', onContextLost, { signal: initController.signal });
     actor.className = 'sar-actor';
     actor.setAttribute('aria-hidden', 'true');
     holderRef.current?.appendChild(canvas);
@@ -397,10 +413,16 @@ export const SarCardStage = memo(function SarCardStage({
           setActorInitRetry((n) => n + 1);
           return;
         }
-        recovery.handleActorRestored((signal) => activeRenderer.loadRig(manifest, renderConfig, signal));
+        recovery.handleActorRestored(async (signal) => {
+          await activeRenderer.loadRig(manifest, renderConfig, signal);
+          if (!signal.aborted && isRendererManifestActive(activeRenderer, manifest)) {
+            setLiveContext(actor.getContext('webgl2'));
+          }
+        });
       });
       await renderer.loadRig(manifest, pack.render, initController.signal);
       if (disposed || !isRendererManifestActive(renderer, manifest)) return;
+      setLiveContext(actor.getContext('webgl2'));
       layers = createSarLayers({
         renderer,
         actor,
@@ -426,12 +448,9 @@ export const SarCardStage = memo(function SarCardStage({
         {
           onContextRestored: () => {
             recovery.handleDisplayRestored(sarRef.current, layersRef.current);
+            setDisplayLost(false);
           },
-          onContextRestoreFailed: (err) => {
-            if (disposed || !mountedRef.current || sarRef.current !== sar) return;
-            console.error(err);
-            setMsg({ text: copy.initFailed(err instanceof Error ? err.message : String(err)) });
-          },
+          onContextRestoreFailed: onRestoreFailed,
         }
       );
       sarRef.current = sar;
@@ -444,6 +463,7 @@ export const SarCardStage = memo(function SarCardStage({
         effectCover({ data: e, palette: paletteOf(e) }, buildEffectCoverConfig(DEFAULTS, e), false)
       );
       setThumbs({ effects, face: cardCover() });
+      setDisplayLost(false);
       setReady(true);
       let last = performance.now();
       const run = (now: number) => {
@@ -832,7 +852,7 @@ export const SarCardStage = memo(function SarCardStage({
   };
 
   const disabled = exportLocked || !ready || saving || readingArt;
-  const captureDisabled = disabled || art !== loadedArt;
+  const captureDisabled = disabled || art !== loadedArt || displayLost || (!fd.character && !liveContext);
   const exportVideo = async () => {
     if (exportController.current !== null || captureDisabled || !sarRef.current || !canvasRef.current) return;
     const controller = new AbortController();
@@ -841,12 +861,12 @@ export const SarCardStage = memo(function SarCardStage({
     resetSarPointerState(pointer.current);
     setMsg(null);
     const c = cfg, eff = effectRef.current, title = fd.title || 'LangCore';
-    const isAborted = () =>
-      controller.signal.aborted ||
-      !mountedRef.current ||
+    const rendererUnavailable = () =>
       !sarRef.current ||
       !canvasRef.current ||
-      sarRef.current.isContextLost();
+      sarRef.current.isContextLost() ||
+      (!fd.character && liveContext?.isContextLost() !== false);
+    const isAborted = () => controller.signal.aborted || !mountedRef.current || rendererUnavailable();
     const dims = { width: 1000, height: 1400, bitrate: 10_000_000 };
 
     await runSarVideoExport({
@@ -918,6 +938,9 @@ export const SarCardStage = memo(function SarCardStage({
         }
       },
       onFinally: () => {
+        if (mountedRef.current && (controller.signal.reason === 'webglcontextlost' || rendererUnavailable())) {
+          setMsg({ text: copy.exportInterrupted });
+        }
         exportController.current = null;
         busyRef.current = videoRef.current !== null;
         if (mountedRef.current) setBusy(null);
@@ -1422,13 +1445,16 @@ export const SarCardStage = memo(function SarCardStage({
               onPointerLeave={onPointerLeave}
             />
             {!ready && !msg && <p className="sar-loading">{copy.loading}…</p>}
-            {!ready && initFailed && (
+            {initFailed && (
               <button
                 type="button"
                 className="sar-chip"
+                disabled={exportLocked}
                 onClick={() => {
                   setMsg(null);
                   setInitFailed(false);
+                  setReady(false);
+                  setLoadedArt(null);
                   setActorInitRetry((n) => n + 1);
                 }}
               >
