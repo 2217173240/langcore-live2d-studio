@@ -7,6 +7,52 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { createDuplexSession } from '../../scripts/experiments/duplex-session.mjs';
 import { browserTest } from '../helpers/browser.mjs';
 
+browserTest('MOSS retires a stopped run before its first audio and distinguishes empty input from silent PCM',
+  async (_, { page, origin }) => {
+    await page.goto(origin + '/__blank');
+    const result = await page.evaluate(async () => {
+      const { createVoiceProviderHost } = await import('/scripts/experiments/voice-provider-registry.mjs');
+      const ctx = new AudioContext();
+      const host = createVoiceProviderHost(ctx, () => true);
+      const evidence = [];
+      const { adapter } = host.select('moss', { onEvidence: e => evidence.push(e) });
+      const send = (action, data) => adapter.event({ action, data });
+      const response = run_id => ({ run_id, turn_id: 't' });
+      const empty = response('empty'), stopped = response('stopped'), live = response('live');
+      try {
+        await host.resume();
+        send('session_attached', { session_id: 's', memory_scope: 'session', delegation: 'client' });
+        send('session.updated');
+        send('response.created', empty);
+        send('response.audio.started', empty);
+        const done = send('response.audio.done', empty);
+        adapter.observe();
+        send('response.created', live);
+        send('response.audio.started', live);
+        send('response.created', stopped);
+        const stop = send('response.audio.stop', stopped);
+        const late = [
+          send('response.audio.started', stopped),
+          send('response.audio.context', { ...stopped, chunk_id: 'late' }),
+          adapter.event(new Uint8Array(9600)),
+        ];
+        const queued = send('response.audio.context', { ...live, chunk_id: 'silent' }) &&
+          adapter.event(new Uint8Array(9600)) && send('response.audio.done', live);
+        if (queued) {
+          while (adapter.observe().activeGeneration !== null) await new Promise(requestAnimationFrame);
+        }
+        return { done, stop, late, queued,
+          drained: evidence.filter(e => e.kind === 'digital-drained').map(e => e.runId),
+          receipts: evidence.filter(e => e.kind === 'receipt-required').map(e => [e.runId, e.type]) };
+      } finally {
+        host.dispose();
+        await ctx.close();
+      }
+    });
+    assert.deepEqual(result, { done: true, stop: true, late: [false, false, false], queued: true,
+      drained: ['live'], receipts: [['live', 'playback.completed']] });
+  });
+
 browserTest('one real Studio renderer switches explicit offline provider profiles, preserving rate and old-source isolation', async (t, { page, origin, httpServer }) => {
   // Only Gemini is a real local fixture transport here. The other five adapters
   // consume directly injected documented events, not remote sockets.

@@ -76,7 +76,10 @@ export function startGeminiDuplexFixture({ url, player, durationMs = 5000, onEvi
     const type = event.event_type;
     if (type === 'interaction.completed' || type === 'interaction.cancelled') {
       ack = type;
-      if (state !== 'closing') { reason = 'remote-terminal'; state = 'closing'; localCut(reason); }
+      // Cancellation wins even when the client has already asked to drain.
+      if (state !== 'closing' || (type === 'interaction.cancelled' && reason === 'complete')) {
+        reason = 'remote-terminal'; state = 'closing'; localCut(reason);
+      }
       emit('server-terminal', { type });
       // Completion ack does not imply digital drain. Keep checking locally
       // until the sealed samples finish, bounded by the same run deadline.
@@ -132,7 +135,7 @@ export function startGeminiDuplexFixture({ url, player, durationMs = 5000, onEvi
   ws.addEventListener('error', () => { finish('socket-error'); });
   ws.addEventListener('close', () => {
     cleanup();
-    if (!ack || reason !== 'complete') localCut('socket-closed');
+    if (stream && (!ack || reason !== 'complete')) localCut('socket-closed');
     state = 'closed'; emit('socket-closed', { ack, reason });
   });
   return {

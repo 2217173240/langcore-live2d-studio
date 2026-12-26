@@ -17,7 +17,7 @@ const pause = async (predicate) => {
     await wait(10);
   }
 };
-for (const scenario of ['hard-stop', 'completion', 'bad-rate', 'overflow', 'deadline']) {
+for (const scenario of ['hard-stop', 'completion', 'cancelled-during-completion', 'bad-rate', 'overflow', 'deadline']) {
   browserTest('Duplex 1 fake WebSocket + real Studio PCM: ' + scenario, async (t, { page, origin, httpServer }) => {
     const server = new WebSocketServer({ noServer: true });
     const upgrade = (req, socket, head) => {
@@ -47,7 +47,7 @@ for (const scenario of ['hard-stop', 'completion', 'bad-rate', 'overflow', 'dead
           send({ event_type: 'output.audio.append', stream_id: 's', data: chunk.toString('base64') });
           if (scenario !== 'deadline') send({ event_type: 'interaction.cancelled' });
         } else if (msg.event_type === 'interaction.complete') {
-          send({ event_type: 'interaction.completed' });
+          send({ event_type: scenario === 'cancelled-during-completion' ? 'interaction.cancelled' : 'interaction.completed' });
         } else assert.fail('Unexpected client event: ' + msg.event_type);
       });
     });
@@ -128,7 +128,7 @@ for (const scenario of ['hard-stop', 'completion', 'bad-rate', 'overflow', 'dead
       assert.equal(after.ack, 'interaction.cancelled');
       assert.ok(await page.evaluate(() => window.fixture.evidence.some(e => e.kind === 'late-ignored')));
       console.log('Gemini hard stop', JSON.stringify({before, immediate, after}));
-    } else if (scenario === 'completion') {
+    } else if (scenario === 'completion' || scenario === 'cancelled-during-completion') {
       start(); media(); media();
       send({ event_type: 'output.audio.stop', stream_id: 's' });
       await page.waitForFunction(() => window.fixture.runner.observe().sealed && window.fixture.runner.observe().rms > 0.05);
@@ -137,10 +137,17 @@ for (const scenario of ['hard-stop', 'completion', 'bad-rate', 'overflow', 'dead
       await page.evaluate(() => window.fixture.runner.complete());
       await page.waitForFunction(() => window.fixture.runner.state === 'closed');
       const acked = await observe();
-      await page.waitForFunction(() => window.fixture.player.observe().terminal?.kind === 'drained' &&
+      const cancelled = scenario === 'cancelled-during-completion';
+      assert.equal(acked.ack, cancelled ? 'interaction.cancelled' : 'interaction.completed');
+      if (cancelled) {
+        assert.equal(acked.queuedNodes, 0);
+        assert.notEqual(acked.reason, 'complete');
+      }
+      await page.waitForFunction(() => window.fixture.player.observe().terminal &&
         window.fixture.player.observe().rms < 0.001 && window.mouth < 0.001);
-      assert.equal(acked.ack, 'interaction.completed');
-      console.log('Gemini completion', JSON.stringify({sealed, acked, drained: await observe()}));
+      const final = await observe();
+      assert.equal(final.terminal.kind, cancelled ? 'cut' : 'drained');
+      console.log('Gemini completion', JSON.stringify({sealed, acked, final}));
     } else if (scenario === 'bad-rate') {
       start('audio/pcm;rate=16000');
       await page.waitForFunction(() => window.fixture.runner.state === 'closed');

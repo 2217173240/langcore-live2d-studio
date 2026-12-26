@@ -36,6 +36,8 @@ export function createMossPcmAdapter({ player, onEvidence = () => {
       active = null;
       if (output.terminal.kind === 'drained' && run.state === 'sealed') {
         run.state = 'drained';
+        // Empty input ends normally but has no media to acknowledge.
+        if (!run.sequence) return output;
         emit('digital-drained', { runId: run.run_id, turnId: run.turn_id, generation: run.generation });
         emit('receipt-required', { type: 'playback.completed', runId: run.run_id, turnId: run.turn_id, proof: 'external-playback-proof-required' });
       }
@@ -145,6 +147,11 @@ export function createMossPcmAdapter({ player, onEvidence = () => {
     }
     if (v.action === 'response.audio.stop') {
       const run = pair(d) && runs.get(key(d));
+      // A stop can precede the first audio. Retire only the addressed run.
+      if (run?.state === 'created') {
+        run.state = 'stopped';
+        return true;
+      }
       if (!run || run !== active)
         return false;
       cut('provider-stop');
