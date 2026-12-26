@@ -66,6 +66,7 @@ import {
 import {
   composePartStates,
   computePartVisibilityPatch,
+  initializeRigParts,
   resolveEffectivePartVisibility,
   type PartStateMap,
 } from './characters/partVisibility';
@@ -1663,14 +1664,14 @@ export function App() {
         physicsRef.current.setHeadRange(data.headRange);
         physicsRef.current.setHairTuning(pack.render.hairPhysics);
         const wearable = resolvedWearable ?? [];
-        const initialParts: Record<string, { visible: boolean; opacity: number }> = {};
-        const initialDefaults: Record<string, boolean> = {};
-        const initialOpacities: Record<string, number> = {};
-        for (const p of data.parts) {
-          initialParts[p.id] = { visible: p.visible, opacity: p.opacity };
-          initialDefaults[p.id] = p.visible;
-          initialOpacities[p.id] = p.opacity;
-        }
+        // Recreating GPU resources for the same rig must not start a new editing session.
+        const previous = baseManifestRef.current;
+        const restoreEdits = !isObsMode && previous?.packId === baseData.packId &&
+          previous.contentHash === baseData.contentHash;
+        const { initialParts, initialDefaults, initialOpacities } = initializeRigParts(
+          data.parts,
+          restoreEdits ? partStatesRef.current : undefined
+        );
         const obsBaseVis =
           syncedControlRef.current?.basePartVisibility ?? syncedControlRef.current?.partVisibility;
         if (isObsMode && obsBaseVis) {
@@ -1714,7 +1715,6 @@ export function App() {
         ) {
           // The canvas size is only known after loading. Refit an untouched stage
           // without overwriting a shared view, an OBS view or the user's own pose framing.
-          const previous = baseManifestRef.current;
           const query = initialQueryRef.current;
           const linkedView = !previous && (query.zoom != null || query.panX != null || query.panY != null);
           if (!isObsMode && !linkedView) {
@@ -1733,9 +1733,11 @@ export function App() {
           setPartStates(initialParts);
           resetStagePhysics();
           rangeEditRef.current = null;
-          undoStackRef.current = [];
-          redoStackRef.current = [];
-          syncHistoryMeta();
+          if (!restoreEdits) {
+            undoStackRef.current = [];
+            redoStackRef.current = [];
+            syncHistoryMeta();
+          }
           setShownCharacterId(pack.id);
         }
       } catch (err) {
