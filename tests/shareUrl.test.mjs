@@ -173,7 +173,10 @@ test('a share link preserves all eight built-in card settings and excludes local
 
 test('invalid and out-of-range shared card values fall back to safe editor values', () => {
   const params = new URLSearchParams('depth=-20&thickness=99&glow=&foil=Infinity&frame=fake&cardBg=custom&display=other');
-  assert.deepEqual(readCardSettings(params), { ...readCardSettings(), depth: -3, thickness: 48 });
+  assert.deepEqual(readCardSettings(params), {
+    displayMode: 'flat', depth: -3, thickness: 48, contourGlow: 0.45, foilPower: 1,
+    bgPreset: 'prism_cosmos', frameStyle: 'none', subjectMode: 'live2d', freezeSubject: true, immersive: false,
+  });
   assert.equal(readCardSettings(new URLSearchParams('thickness=-1')).thickness, 8);
 });
 
