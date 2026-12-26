@@ -12,14 +12,14 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 
-export function agentDriverPlugin(): Plugin {
+export function agentDriverPlugin(projectRoot = PROJECT_ROOT): Plugin {
   return {
     name: 'langcore-agent-driver-bridge',
     apply: 'serve',
     configureServer(server) {
       const allowLan = process.env.AGENT_DRIVER_ALLOW_LAN === '1';
       const core = createAgentDriverCore({
-        projectRoot: PROJECT_ROOT,
+        projectRoot,
         allowLan,
       });
 

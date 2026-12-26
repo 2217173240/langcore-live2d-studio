@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { pcm16ToWav } from '../../scripts/agent-gemini-live.mjs';
 import { browserTest } from '../helpers/browser.mjs';
 
-browserTest('recording waits for the performance and exports playable WebM even with an MP4 preference', async (t, { page, origin }) => {
+browserTest('recording waits for the performance and exports playable WebM even with an MP4 preference', async (t, { page, origin, agentRoot }) => {
   const rig = Promise.withResolvers();
   const release = Promise.withResolvers();
   let audioRequested = false;
@@ -24,16 +26,31 @@ browserTest('recording waits for the performance and exports playable WebM even 
     const status = await (await fetch('/api/agent/status')).json();
     return status.clients.some(client => client.primary && client.canRecord);
   });
-  // Observe browser-owned tracks without changing the stream or its recording settings.
-  const tracks = await page.evaluateHandle(() => {
-    const captured = [];
+  // Capture start before the recorder's onstart handler can resume audio in a microtask.
+  const media = await page.evaluateHandle(() => {
+    const tracks = [], events = [];
     const capture = HTMLCanvasElement.prototype.captureStream;
     HTMLCanvasElement.prototype.captureStream = function (...args) {
       const stream = capture.apply(this, args);
-      captured.push(...stream.getVideoTracks());
+      tracks.push(...stream.getVideoTracks());
       return stream;
     };
-    return captured;
+    window.MediaRecorder = new Proxy(MediaRecorder, {
+      construct(target, args) {
+        const recorder = new target(...args);
+        recorder.addEventListener('start', e => { if (e.isTrusted) events.push('recording'); }, { capture: true, once: true });
+        return recorder;
+      },
+    });
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (...args) {
+      if (this.src === location.origin + '/delayed.wav') {
+        events.push('play');
+        this.addEventListener('playing', e => { if (e.isTrusted) events.push('playing'); }, { once: true });
+      }
+      return play.apply(this, args);
+    };
+    return { tracks, events };
   });
   const requested = page.waitForRequest(origin + '/delayed.wav');
   const upload = page.waitForRequest(r => new URL(r.url()).pathname === '/api/agent/upload-export');
@@ -51,16 +68,25 @@ browserTest('recording waits for the performance and exports playable WebM even 
   assert.equal(audioRequested, false, 'speech must not run ahead of the first character frame');
   rig.resolve();
   await requested;
-  const waiting = await tracks.evaluate(list => list.some(track => track.readyState === 'live'));
+  const waiting = await media.evaluate(({ tracks }) => tracks.some(track => track.readyState === 'live'));
   release.resolve();
   const request = await upload;
-  const bytes = request.postDataBuffer();
-  assert.ok(bytes?.length);
+  const payload = request.postDataBuffer();
+  assert.ok(payload?.length);
   assert.equal(new URL(request.url()).searchParams.get('path'), 'performance.webm');
   assert.match(request.headers()['content-type'], /^video\/webm\b/i);
+  const result = await request.response();
+  assert.equal(result?.status(), 200);
+  const outputPath = 'exports/performance.webm';
+  assert.deepEqual(await result.json(), { ok: true, outputPath, bytes: payload.length });
+  const status = await (await page.request.get(origin + '/api/agent/status')).json();
+  assert.deepEqual(status.latestRecording, { requestId: (await response.json()).requestId, state: 'exported', outputPath });
+  const bytes = await readFile(join(agentRoot, outputPath));
+  assert.ok(bytes.equals(payload), 'the published file must match the uploaded recording');
   assert.deepEqual([...bytes.subarray(0, 4)], [0x1a, 0x45, 0xdf, 0xa3]);
   assert.equal(waiting, false);
-  assert.ok(await tracks.evaluate(list => list.length > 0 && list.every(track => track.readyState === 'ended')));
+  assert.deepEqual(await media.evaluate(({ events }) => events), ['recording', 'play', 'playing']);
+  assert.ok(await media.evaluate(({ tracks }) => tracks.length > 0 && tracks.every(track => track.readyState === 'ended')));
   const decoded = await page.evaluate(async data => {
     const video = document.createElement('video');
     video.muted = true;
@@ -75,6 +101,7 @@ browserTest('recording waits for the performance and exports playable WebM even 
   }, bytes.toString('base64'));
   assert.ok(decoded);
 }, {
+  agentExports: true,
   middleware(req, res, next) {
     if (req.url !== '/delayed.wav') return next();
     res.writeHead(200, { 'Content-Type': 'audio/wav' }).end(pcm16ToWav(Buffer.alloc(24_000)));
