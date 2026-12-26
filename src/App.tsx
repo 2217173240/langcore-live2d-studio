@@ -5175,6 +5175,9 @@ export function App() {
       } else if (lower === 'r' && !e.repeat) {
         e.preventDefault();
         handleResetParams();
+      } else if (lower === 'c' && !e.repeat) {
+        e.preventDefault();
+        handleCalibrate();
       } else if (lower === 'w') {
         e.preventDefault();
         setRenderOptions((p) => ({ ...p, showMeshWireframe: !p.showMeshWireframe }));
@@ -5217,6 +5220,7 @@ export function App() {
     castPanelOpen,
     accessoryPanelOpen,
     mobileSheet,
+    handleCalibrate,
     handleChangeMode,
     handleRedo,
     handleResetParams,
@@ -6355,6 +6359,7 @@ export function App() {
           trackingMode={trackingMode}
           onChangeMode={handleChangeMode}
           onStartPrivacyTracking={handleStartPrivacyTracking}
+          onCalibrate={handleCalibrate}
           onToggleAudioLipSync={() => void handleToggleAudioLipSync()}
           audioActive={petStatus.open ? petStatus.audioActive : audioActive}
           showMeshWireframe={renderOptions.showMeshWireframe}
