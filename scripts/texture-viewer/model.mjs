@@ -131,20 +131,26 @@ export function createCharacterLoader(loadParts, loadImage) {
   };
 }
 
+// Reload Disk replaces the layer objects even when the save target is unchanged.
+export function findSaveTarget(state, charId, original) {
+  if (state.charId !== charId) return null;
+  return state.parts.find((p) => p.id === original.id && p.src === original.src) ?? null;
+}
+
 /** A completed write changes the disk copy even if its staged preview was discarded or replaced. */
 export async function refreshSavedPart(state, staging, charId, original, saved, stats, loadImage) {
-  if (state.charId !== charId) return false;
-  const part = state.parts.find((p) => p.id === original.id && p.src === original.src);
-  if (!part) return false;
+  const part = findSaveTarget(state, charId, original);
+  if (!part) return null;
   const rel = String(part.src || '').replace(/^\.\//, '');
   state.cacheBust = Date.now();
-  const image = await loadImage(`/assets/${encodeURI(rel)}?t=${state.cacheBust}`);
-  if (!state.parts.includes(part)) return false;
+  // The server writes the supplied bytes verbatim. A failed readback cannot undo that write.
+  const image = await loadImage(`/assets/${encodeURI(rel)}?t=${state.cacheBust}`).catch(() => saved.img);
+  if (!state.parts.includes(part)) return null;
   state.diskImages.set(part.id, image);
   part.stats = { ...stats, relPath: rel };
   state.channelCache.clear();
   if (staging.get(part.id) === saved) staging.markSaved(part.id);
-  return true;
+  return { fitView: state.selectedId === part.id && !staging.has(part.id) };
 }
 
 /**

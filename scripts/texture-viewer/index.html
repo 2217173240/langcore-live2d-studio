@@ -471,6 +471,7 @@ import {
   checkAspectAndScale,
   createCharacterLoader,
   createStagingStore,
+  findSaveTarget,
   hasPngSignature,
   isEyeLayerId,
   isMouthLayerId,
@@ -963,10 +964,7 @@ async function saveSelectedPart() {
       }
     );
     const data = await res.json();
-    if (!res.ok) {
-      if (state.parts.includes(p)) toast(data.error || 'Save rejected by server. Original left intact.', true);
-      return;
-    }
+    if (!res.ok) throw new Error(data.error || 'Save rejected by server. Original left intact.');
     // A reload that started before this write can still publish pre-save images and stats.
     if (state.charId === charId && !state.pack) {
       await loadCharacter(charId);
@@ -975,10 +973,10 @@ async function saveSelectedPart() {
     const refreshed = await refreshSavedPart(state, staging, charId, p, staged, data.stats, loadImage);
     if (!refreshed) return;
     renderAll();
-    fitTextureView();
+    if (refreshed.fitView) fitTextureView();
     toast(`Saved ${p.id}.png (${data.stats.width}×${data.stats.height}) — backup created, rig.json unchanged.`);
   } catch (err) {
-    if (state.parts.includes(p)) toast(`Save failed: ${err instanceof Error ? err.message : String(err)}`, true);
+    if (findSaveTarget(state, charId, p)) toast(`Save failed: ${err instanceof Error ? err.message : String(err)}`, true);
   } finally {
     staging.endSave(charId, p.id);
     renderMetaAndControls();

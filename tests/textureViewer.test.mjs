@@ -11,6 +11,7 @@ import {
   createCharacterLoader,
   createStagingStore,
   filterPartsByScope,
+  findSaveTarget,
   hasPngSignature,
   isEyeLayerId,
   isMouthLayerId,
@@ -147,7 +148,7 @@ test('model: pending saves follow the character and layer across a reload or a r
   assert.equal(staging.beginSave('kimi', reloaded.id), null);
   const refreshed = await refreshSavedPart(state, staging, 'kimi', part, saved, { width: 84 }, async () => 'saved');
   staging.endSave('kimi', part.id);
-  assert.equal(refreshed, true);
+  assert.equal(refreshed.fitView, false);
   assert.equal(reloaded.stats.width, 84);
   assert.equal(state.diskImages.get('eye'), 'saved');
   assert.equal(staging.get('eye'), newer);
@@ -155,10 +156,57 @@ test('model: pending saves follow the character and layer across a reload or a r
   staging.endSave('kimi', reloaded.id);
 
   state.charId = 'gpt';
-  assert.equal(await refreshSavedPart(state, staging, 'kimi', part, saved, {}, assert.fail), false);
+  assert.equal(await refreshSavedPart(state, staging, 'kimi', part, saved, {}, assert.fail), null);
   state.charId = 'kimi';
   state.parts = [{ ...part, src: './kimi/other.png' }];
-  assert.equal(await refreshSavedPart(state, staging, 'kimi', part, saved, {}, assert.fail), false);
+  assert.equal(await refreshSavedPart(state, staging, 'kimi', part, saved, {}, assert.fail), null);
+});
+
+test('model: a failed preview fetch uses the PNG already written and clears only that save', async () => {
+  const part = { id: 'eye', src: './kimi/eye.png', stats: { width: 42 } };
+  const state = {
+    charId: 'kimi', selectedId: 'eye', parts: [part],
+    diskImages: new Map([['eye', 'old']]), channelCache: new Map([['eye:disk:alpha', 'old']]),
+  };
+  const staging = createStagingStore();
+  const saved = staging.stage('eye', { width: 84, height: 62, img: 'decoded PNG' });
+  const fail = async () => { throw new Error('image unavailable'); };
+  const update = await refreshSavedPart(state, staging, 'kimi', part, saved, { width: 84 }, fail);
+  assert.equal(state.diskImages.get('eye'), saved.img);
+  assert.equal(part.stats.width, 84);
+  assert.equal(state.channelCache.size, 0);
+  assert.equal(staging.count(), 0);
+  assert.equal(update.fitView, true);
+
+  const next = staging.stage('eye', { width: 126, height: 93, img: 'next PNG' });
+  const newer = staging.stage('eye', { width: 42, height: 31, img: 'new preview' });
+  const result = await refreshSavedPart(state, staging, 'kimi', part, next, { width: 126 }, fail);
+  assert.equal(state.diskImages.get('eye'), next.img);
+  assert.equal(staging.get('eye'), newer);
+  assert.equal(result.fitView, false);
+});
+
+test('model: completing a save for a reloaded layer does not refit a different selection', async () => {
+  const part = { id: 'right', src: './kimi/right.png' };
+  const state = {
+    charId: 'kimi', selectedId: 'right', parts: [{ ...part }, { id: 'left' }],
+    diskImages: new Map(), channelCache: new Map(),
+  };
+  const image = Promise.withResolvers();
+  const save = refreshSavedPart(state, createStagingStore(), 'kimi', part, {}, { width: 84 }, () => image.promise);
+  state.selectedId = 'left';
+  image.resolve('right PNG');
+  assert.equal((await save).fitView, false);
+  assert.equal(state.diskImages.get('right'), 'right PNG');
+});
+
+test('model: save errors still belong to the same reloaded target, never another pack or file', () => {
+  const part = { id: 'eye', src: './kimi/eye.png' };
+  const state = { charId: 'kimi', parts: [{ ...part }] };
+  assert.equal(findSaveTarget(state, 'kimi', part), state.parts[0]);
+  assert.equal(findSaveTarget(state, 'gpt', part), null);
+  state.parts[0].src = './kimi/other.png';
+  assert.equal(findSaveTarget(state, 'kimi', part), null);
 });
 
 test('model: a successful save refreshes disk after discard without clearing a newer replacement', async () => {
@@ -194,10 +242,10 @@ test('model: a pack switch during the saved image reload leaves the new pack unt
   staging.discardAll();
   const current = staging.stage('eye', { width: 46, height: 23 });
   image.resolve('kimi');
-  assert.equal(await pending, false);
+  assert.equal(await pending, null);
   assert.equal(state.diskImages.get('eye'), 'gpt');
   assert.equal(staging.get('eye'), current);
-  assert.equal(await refreshSavedPart(state, staging, 'kimi', part, saved, {}, assert.fail), false);
+  assert.equal(await refreshSavedPart(state, staging, 'kimi', part, saved, {}, assert.fail), null);
   assert.equal(staging.get('eye'), current);
 });
 
