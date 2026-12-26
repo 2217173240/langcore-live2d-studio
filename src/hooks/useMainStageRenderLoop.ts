@@ -29,7 +29,6 @@ import { clearHeldPose, createHeldPose, stepHeldPose, type HeldPose } from '../e
 import type { LiveParamStore } from '../engine/liveParamStore';
 import {
   createMicLipEnvelopeState,
-  resetMicLipEnvelopeState,
   stepMicLipSpeed,
   type MicLipEnvelopeState,
 } from '../engine/micLipEnvelope';
@@ -623,7 +622,6 @@ export function useMainStageRenderLoop(
 
       const isPetOpen = petOpenRef.current;
       if (isPetOpen) {
-        resetMicLipEnvelopeState(stageScratch.micLipState);
         singingLipSyncRef.current.suppressImmediate();
         syncSingingStatus(IDLE_SINGING_STATUS);
         clearHeldPose(stageScratch.heldPose);
@@ -757,8 +755,6 @@ export function useMainStageRenderLoop(
           trackingConfigRef.current.mouthSensitivity,
           trackingConfigRef.current.micLipSpeed
         );
-      } else {
-        resetMicLipEnvelopeState(stageScratch.micLipState);
       }
 
       // Optional music beat/energy-adaptive groove (strictly off & zero-read when idle or face-blocked)

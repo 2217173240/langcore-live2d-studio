@@ -25,7 +25,6 @@ import { parseStudioRig } from './characters/studioRig';
 import { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
 import {
   createMicLipEnvelopeState,
-  resetMicLipEnvelopeState,
   stepMicLipSpeed,
 } from './engine/micLipEnvelope';
 import { clearHeldPose, createHeldPose, stepHeldPose } from './engine/heldPose';
@@ -415,7 +414,6 @@ export function PetApp() {
     audioStartPromiseRef.current = null;
     audioActiveRef.current = false;
     audioRef.current.stop();
-    resetMicLipEnvelopeState(micLipStateRef.current);
     setAudioActive(false);
   }, []);
 
@@ -1317,8 +1315,6 @@ export function PetApp() {
           trackingConfigRef.current.mouthSensitivity,
           trackingConfigRef.current.micLipSpeed
         );
-      } else {
-        resetMicLipEnvelopeState(micLipStateRef.current);
       }
 
       // 4. Remote live frame from WebUI (TTS mouth highest priority; TTL 250ms)
