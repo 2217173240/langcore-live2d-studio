@@ -5,8 +5,10 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { WebSocket } from 'ws';
-import { createDefaultParams, parseRigManifest, VOWEL_PRESETS } from 'banana-live2d-player';
+import { createDefaultParams, createDefaultPhysicsConfig, parseRigManifest, VOWEL_PRESETS } from 'banana-live2d-player';
+import { createDefaultTrackingConfig } from 'banana-live2d-player/tracking';
 import { petBridgePlugin } from '../server/petBridgePlugin.ts';
+import { createPetStateSync, petSyncSnapshot } from '../src/bridge/bridgeSyncThrottle.ts';
 import { switchPetCharacterPose } from '../src/bridge/petPlayback.ts';
 import { resolveExpressionPreset } from '../src/characters/expressions.ts';
 import { initializeRigParts } from '../src/characters/partVisibility.ts';
@@ -23,7 +25,9 @@ async function startBridge(t) {
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   const sockets = new Set();
+  const clients = [];
   t.after(async () => {
+    for (const client of clients) client.dispose();
     for (const socket of sockets) socket.terminate();
     await server.close();
   });
@@ -55,12 +59,18 @@ async function startBridge(t) {
       },
     };
   }
-  const { CHARACTER_PACKS } = await server.ssrLoadModule('/src/characters/registry.ts');
+  const { CHARACTER_PACKS, resolvePackCopy } = await server.ssrLoadModule('/src/characters/registry.ts');
   const [first, second] = CHARACTER_PACKS;
   const rawRig = JSON.parse(await readFile(new URL(first.rigUrl, new URL('public/', root)), 'utf8'));
   const { initialParts } = initializeRigParts(parseRigManifest(rawRig, first.id).parts);
   const state = {
     characterId: first.id,
+    locale: 'en',
+    characters: CHARACTER_PACKS.map(pack => ({
+      id: pack.id, name: resolvePackCopy(pack, 'en').name, rigUrl: pack.rigUrl,
+    })),
+    physicsConfig: createDefaultPhysicsConfig(),
+    trackingConfig: createDefaultTrackingConfig(),
     activeExpressionId: 'happy',
     trackingMode: 'manual',
     holdLastPose: true,
@@ -81,8 +91,76 @@ async function startBridge(t) {
     await next.close();
     return snapshot;
   }
-  return { first, second, state, studio, pet, replay };
+  async function studioClient() {
+    const { PetBridgeSocket } = await server.ssrLoadModule('/src/bridge/petBridgeClient.ts');
+    const previous = globalThis.window;
+    globalThis.window = { location: new URL(`http://127.0.0.1:${port}`) };
+    t.after(() => {
+      if (previous === undefined) delete globalThis.window;
+      else globalThis.window = previous;
+    });
+    return (onConnectionChange) => {
+      const client = new PetBridgeSocket('studio', () => {}, onConnectionChange);
+      clients.push(client);
+      return client;
+    };
+  }
+  return { first, second, state, studio, pet, replay, studioClient };
 }
+
+test('a fresh Studio snapshot replaces queued edits without discarding discrete commands', async (t) => {
+  const { state, pet, studioClient } = await startBridge(t);
+  const connect = await studioClient();
+  let current = state;
+  const sync = createPetStateSync(() => client.send({ type: 'state:sync', state: current }));
+  t.after(() => sync.close());
+  const client = connect(connected => {
+    if (!connected) return;
+    client.clearPendingState();
+    sync.refresh();
+  });
+  sync.update(state.characterId, state.characterId, petSyncSnapshot(state));
+  client.send({ type: 'tracking:command', action: 'stop-webcam' });
+  current = { ...state, locale: 'ja', holdLastPose: false };
+  assert.deepEqual((await pet.receive('state:sync')).state, current);
+  assert.equal((await pet.receive('tracking:command')).action, 'stop-webcam');
+  client.send({ type: 'tracking:command', action: 'stop-audio' });
+  assert.equal((await pet.receive('tracking:command')).action, 'stop-audio');
+});
+
+test('offline slider edits keep only the latest snapshot and preserve calibration', async (t) => {
+  const { state, pet, studioClient } = await startBridge(t);
+  const connect = await studioClient();
+  const client = connect();
+  client.send({ type: 'state:sync', state });
+  client.send({ type: 'tracking:command', action: 'calibrate', calibrationId: 'cal-1' });
+  for (let i = 1; i <= 40; i++) {
+    client.send({ type: 'state:sync', state: {
+      ...state, physicsConfig: { ...state.physicsConfig, hairStiffness: 1 + i / 100 },
+    } });
+  }
+  assert.equal((await pet.receive('tracking:command')).calibrationId, 'cal-1');
+  assert.equal((await pet.receive('state:sync')).state.physicsConfig.hairStiffness, 1.4);
+});
+
+test('a synchronous socket failure reports offline and keeps commands for the next connection', async (t) => {
+  const { pet, studioClient } = await startBridge(t);
+  const connect = await studioClient();
+  const WebSocketImpl = globalThis.WebSocket;
+  const seen = [];
+  let client;
+  try {
+    delete globalThis.WebSocket;
+    client = connect(connected => seen.push(connected));
+  } finally {
+    globalThis.WebSocket = WebSocketImpl;
+  }
+  assert.deepEqual(seen, [false]);
+  client.send({ type: 'tracking:command', action: 'stop-webcam' });
+  client.reconnect();
+  assert.equal((await pet.receive('tracking:command')).action, 'stop-webcam');
+  assert.deepEqual(seen, [false, true]);
+});
 
 test('a Pet reload honors device stops sent while its renderer was disconnected', async (t) => {
   const { first, state, studio, pet, replay } = await startBridge(t);

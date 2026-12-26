@@ -1,6 +1,6 @@
 import type { PetSyncState } from '../types/petBridge.ts';
 
-export const BRIDGE_SYNC_THROTTLE_MS = 33;
+const BRIDGE_SYNC_THROTTLE_MS = 33;
 
 type BridgeTimerSchedule = (cb: () => void, delayMs: number) => number;
 type BridgeTimerCancel = (id: number) => void;

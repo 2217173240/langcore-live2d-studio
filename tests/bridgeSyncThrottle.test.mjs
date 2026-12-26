@@ -1,33 +1,13 @@
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
 import { createDefaultPhysicsConfig } from 'banana-live2d-player';
 import { createDefaultTrackingConfig } from 'banana-live2d-player/tracking';
 import {
-  BRIDGE_SYNC_THROTTLE_MS,
   createBridgeSyncThrottle,
   createPetStateSync,
   dispatchBridgeSync,
   petSyncSnapshot,
 } from '../src/bridge/bridgeSyncThrottle.ts';
-
-class MockWs extends EventEmitter {
-  constructor() {
-    super();
-    this.readyState = 1;
-    this.sent = [];
-  }
-  send(data) {
-    this.sent.push(JSON.parse(String(data)));
-  }
-  close() {
-    if (this.readyState === 3) return;
-    this.readyState = 3;
-    this.emit('close');
-  }
-}
 
 function createManualTimerHarness() {
   let nowMs = 0;
@@ -152,7 +132,7 @@ test('a Pet selection invalidates an old slider tail and pauses sends until Stud
   const beforeSelection = sent.length;
   sync.select('idunn', active);
   sync.update('idunn', active, edited);
-  await new Promise((resolve) => setTimeout(resolve, BRIDGE_SYNC_THROTTLE_MS));
+  await new Promise((resolve) => setTimeout(resolve, 80));
   assert.equal(sent.length, beforeSelection, 'no pending or intermediate old-rig sends');
 
   active = 'idunn';
@@ -229,117 +209,4 @@ test('each Pet preference change sends immediately and repeating the state sends
     assert.equal(sends, before + 1, 'unchanged preferences should not send a duplicate');
   }
   sync.close();
-});
-
-/** Loads the real PetBridgeSocket on a mock transport; `sockets` collects every connection. */
-async function loadPetBridgeSocket(t) {
-  const vite = await createServer({
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    configFile: false,
-    server: { middlewareMode: true, ws: false, watch: null },
-    optimizeDeps: { noDiscovery: true },
-  });
-  const prev = { WebSocket: globalThis.WebSocket, window: globalThis.window };
-  t.after(async () => {
-    globalThis.WebSocket = prev.WebSocket;
-    globalThis.window = prev.window;
-    await vite.close();
-  });
-  const sockets = [];
-  globalThis.window = { location: { protocol: 'http:', host: '127.0.0.1:5179' } };
-  globalThis.WebSocket = class extends MockWs {
-    static CONNECTING = 0;
-    static OPEN = 1;
-    constructor() {
-      super();
-      this.readyState = 0;
-      sockets.push(this);
-    }
-    addEventListener(type, cb) {
-      this.on(type, cb);
-    }
-  };
-
-  const { PetBridgeSocket } = await vite.ssrLoadModule('/src/bridge/petBridgeClient.ts');
-  return { PetBridgeSocket, sockets };
-}
-
-test('Pet reconnect: snapshots queued while offline never overwrite the fresh one', async (t) => {
-  const { PetBridgeSocket, sockets } = await loadPetBridgeSocket(t);
-  const timer = createManualTimerHarness();
-  let value = 0;
-  let sock = null;
-  const throttle = createBridgeSyncThrottle(
-    () => sock.send({ type: 'state:sync', state: { physicsConfig: { hairStiffness: value } } }),
-    BRIDGE_SYNC_THROTTLE_MS,
-    timer.schedule,
-    timer.cancel,
-    timer.now
-  );
-  // Same order as the Studio connection callback in App.tsx.
-  sock = new PetBridgeSocket('studio', () => {}, (connected) => {
-    if (!connected) return;
-    sock.clearPendingState();
-    throttle.immediate();
-  });
-  t.after(() => sock.dispose());
-
-  value = 0.1;
-  throttle.trigger();
-  sock.send({ type: 'tracking:command', action: 'stop-webcam' });
-  timer.advance(10);
-  value = 0.9;
-  throttle.trigger();
-  const [ws] = sockets;
-  ws.readyState = 1;
-  ws.emit('open');
-  timer.advance(100);
-
-  assert.deepEqual(
-    ws.sent.map((msg) => (msg.type === 'state:sync' ? msg.state.physicsConfig.hairStiffness : msg.action)),
-    [0.9, 'stop-webcam'],
-    'only the fresh snapshot is sent and queued commands survive'
-  );
-});
-
-test('Pet reconnect: a queued command survives more than 16 offline snapshots', async (t) => {
-  const { PetBridgeSocket, sockets } = await loadPetBridgeSocket(t);
-  const sock = new PetBridgeSocket('studio', () => {});
-  t.after(() => sock.dispose());
-
-  sock.send({ type: 'state:sync', state: { seq: 0 } });
-  sock.send({ type: 'tracking:command', action: 'calibrate', calibrationId: 'cal-1' });
-  for (let seq = 1; seq <= 40; seq++) sock.send({ type: 'state:sync', state: { seq } });
-
-  const [ws] = sockets;
-  ws.readyState = 1;
-  ws.emit('open');
-  assert.deepEqual(ws.sent, [
-    { type: 'tracking:command', action: 'calibrate', calibrationId: 'cal-1' },
-    { type: 'state:sync', state: { seq: 40 } },
-  ]);
-});
-
-test('PetBridgeSocket reports a synchronous WebSocket failure from its constructor and keeps queueing', async (t) => {
-  const { PetBridgeSocket, sockets } = await loadPetBridgeSocket(t);
-  const WorkingWebSocket = globalThis.WebSocket;
-  globalThis.WebSocket = class {
-    constructor() {
-      throw new Error('blocked');
-    }
-  };
-  const seen = [];
-  let sock = null;
-  sock = new PetBridgeSocket('studio', () => {}, (connected) => seen.push([connected, sock === null]));
-  t.after(() => sock.dispose());
-  assert.deepEqual(seen, [[false, true]], 'the callback runs before the constructor returns');
-
-  sock.send({ type: 'tracking:command', action: 'stop-webcam' });
-  globalThis.WebSocket = WorkingWebSocket;
-  sock.reconnect();
-  const [ws] = sockets;
-  ws.readyState = 1;
-  ws.emit('open');
-  assert.deepEqual(ws.sent, [{ type: 'tracking:command', action: 'stop-webcam' }]);
-  assert.deepEqual(seen.at(-1), [true, false]);
 });
