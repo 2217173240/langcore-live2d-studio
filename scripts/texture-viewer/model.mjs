@@ -110,23 +110,41 @@ export function checkAspectAndScale(imgWidth, imgHeight, bounds) {
   };
 }
 
+// The server writes the supplied bytes verbatim. A failed readback cannot undo that write.
+async function readDiskImage(loadImage, rel, cacheBust, savedImage) {
+  try {
+    return await loadImage(`/assets/${encodeURI(rel)}?t=${cacheBust}`);
+  } catch (err) {
+    if (!savedImage) throw err;
+    return savedImage;
+  }
+}
+
 /** Publish a pack and its textures together, only while it is the latest request. */
 export function createCharacterLoader(loadParts, loadImage) {
   let generation = 0;
-  return async (charId, cacheBust) => {
+  // Concurrent writes can each restart the same reload. Keep their decoded PNGs only until it settles.
+  const writes = new Map();
+  return async (charId, cacheBust, saved) => {
     const request = ++generation;
+    if (saved) writes.set(saved.part.id, { charId, src: saved.part.src, img: saved.img });
+    else writes.clear();
     try {
       const data = await loadParts(charId);
       if (request !== generation) return null;
       const diskImages = new Map();
       await Promise.all(data.parts.map(async (part) => {
         const rel = String(part.src || '').replace(/^\.\//, '');
-        diskImages.set(part.id, await loadImage(`/assets/${encodeURI(rel)}?t=${cacheBust}`));
+        const write = writes.get(part.id);
+        const fallback = write?.charId === charId && write.src === part.src ? write.img : undefined;
+        diskImages.set(part.id, await readDiskImage(loadImage, rel, cacheBust, fallback));
       }));
       return request === generation ? { ...data, diskImages } : null;
     } catch (err) {
       if (request !== generation) return null;
       throw err;
+    } finally {
+      if (request === generation) writes.clear();
     }
   };
 }
@@ -137,12 +155,13 @@ function findSaveTarget(state, charId, original) {
   return state.parts.find((p) => p.id === original.id && p.src === original.src) ?? null;
 }
 
-// During Reload Disk the layer list is empty. Wait for the replacement list to verify the target.
-export function takeSaveError(state) {
-  if (!state.pack || !state.saveError) return null;
-  const { charId, part, message } = state.saveError;
-  state.saveError = null;
-  return findSaveTarget(state, charId, part) ? message : null;
+// During Reload Disk, collect failures until we can verify every target and show one notification.
+export function takeSaveError(state, failure) {
+  if (failure) state.saveErrors.push(failure);
+  if (!state.pack || !state.saveErrors.length) return null;
+  const errors = state.saveErrors.splice(0).filter(({ charId, part }) => findSaveTarget(state, charId, part));
+  if (errors.length === 1) return errors[0].message;
+  return errors.map(({ part, message }) => `${part.id}: ${message}`).join('\n') || null;
 }
 
 /** A completed write changes the disk copy even if its staged preview was discarded or replaced. */
@@ -151,8 +170,7 @@ export async function refreshSavedPart(state, staging, charId, original, saved, 
   if (!part) return null;
   const rel = String(part.src || '').replace(/^\.\//, '');
   state.cacheBust = Date.now();
-  // The server writes the supplied bytes verbatim. A failed readback cannot undo that write.
-  const image = await loadImage(`/assets/${encodeURI(rel)}?t=${state.cacheBust}`).catch(() => saved.img);
+  const image = await readDiskImage(loadImage, rel, state.cacheBust, saved.img);
   if (!state.parts.includes(part)) return null;
   state.diskImages.set(part.id, image);
   part.stats = { ...stats, relPath: rel };

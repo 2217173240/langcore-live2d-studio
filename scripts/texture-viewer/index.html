@@ -336,7 +336,7 @@
       z-index: 99;
     }
     .toast.show { opacity: 1; transform: translateY(0); }
-    .toast.err { border-color: rgba(239, 68, 68, 0.6); color: #fecaca; }
+    .toast.err { border-color: rgba(239, 68, 68, 0.6); color: #fecaca; white-space: pre-line; overflow-wrap: anywhere; }
   </style>
 </head>
 <body>
@@ -488,7 +488,7 @@ const state = {
   charId: new URLSearchParams(location.search).get('char') || '',
   studioUrl: 'http://localhost:5179',
   pack: null,
-  saveError: null,
+  saveErrors: [],
   schema: 1,
   canvasSize: { width: 864, height: 1152 },
   parts: [],
@@ -968,7 +968,7 @@ async function saveSelectedPart() {
     if (!res.ok) throw new Error(data.error || 'Save rejected by server. Original left intact.');
     // A reload that started before this write can still publish pre-save images and stats.
     if (state.charId === charId && !state.pack) {
-      await loadCharacter(charId);
+      await loadCharacter(charId, { saved: { part: p, img: staged.img } });
       return;
     }
     const refreshed = await refreshSavedPart(state, staging, charId, p, staged, data.stats, loadImage);
@@ -978,8 +978,9 @@ async function saveSelectedPart() {
     toast(`Saved ${p.id}.png (${data.stats.width}×${data.stats.height}) — backup created, rig.json unchanged.`);
   } catch (err) {
     if (state.charId !== charId) return;
-    state.saveError = { charId, part: p, message: `Save failed: ${err instanceof Error ? err.message : String(err)}` };
-    const message = takeSaveError(state);
+    const message = takeSaveError(state, {
+      charId, part: p, message: `Save failed: ${err instanceof Error ? err.message : String(err)}`,
+    });
     if (message) toast(message, true);
   } finally {
     staging.endSave(charId, p.id);
@@ -1011,8 +1012,8 @@ const loadPack = createCharacterLoader(async (charId) => {
   return data;
 }, loadImage);
 
-async function loadCharacter(charId, reloading = false) {
-  if (state.charId !== charId) state.saveError = null;
+async function loadCharacter(charId, { reloading = false, saved } = {}) {
+  if (state.charId !== charId) state.saveErrors.length = 0;
   staging.discardAll();
   state.charId = charId;
   state.cacheBust = Date.now();
@@ -1027,7 +1028,7 @@ async function loadCharacter(charId, reloading = false) {
 
   let data;
   try {
-    data = await loadPack(charId, state.cacheBust);
+    data = await loadPack(charId, state.cacheBust, saved);
   } catch (err) {
     document.getElementById('packBadge').textContent = 'Failed to load layers';
     toast(err instanceof Error ? err.message : String(err), true);
@@ -1065,7 +1066,7 @@ async function loadCharacter(charId, reloading = false) {
 
 // Wire events
 document.getElementById('charSelect').addEventListener('change', (e) => loadCharacter(e.target.value));
-document.getElementById('reloadBtn').addEventListener('click', () => loadCharacter(state.charId, true));
+document.getElementById('reloadBtn').addEventListener('click', () => loadCharacter(state.charId, { reloading: true }));
 document.querySelectorAll('[data-scope]').forEach((btn) => {
   btn.addEventListener('click', () => {
     state.scope = btn.dataset.scope;

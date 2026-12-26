@@ -133,6 +133,46 @@ test('model: a late pack response or texture cannot replace a newer character wi
   assert.equal(current.diskImages.get('eye'), '/assets/current/eye.png?t=3');
 });
 
+test('model: a write during Reload Disk can recover its failed image without publishing the older load', async () => {
+  const pending = Promise.withResolvers();
+  const eye = { id: 'eye', src: './kimi/eye.png' };
+  const mouth = { id: 'mouth', src: './kimi/mouth.png' };
+  const data = { parts: [{ ...eye, stats: { width: 84 } }, mouth] };
+  let response = pending.promise;
+  const load = createCharacterLoader(() => response, async (src) => {
+    if (src.includes('/eye.png')) throw new Error('image unavailable');
+    return src;
+  });
+  const older = load('kimi', 1);
+  response = data;
+  const saved = { part: eye, img: 'decoded PNG' };
+  const current = await load('kimi', 2, saved);
+  pending.resolve({ parts: [eye] });
+  assert.equal(await older, null);
+  assert.equal(current.parts[0].stats.width, 84);
+  assert.equal(current.diskImages.get('eye'), saved.img);
+  assert.equal(current.diskImages.get('mouth'), '/assets/kimi/mouth.png?t=2');
+  await assert.rejects(load('kimi', 3), /image unavailable/);
+});
+
+test('model: overlapping writes only cover their own images during the same reload', async () => {
+  const right = { id: 'right', src: './kimi/right.png' };
+  const left = { id: 'left', src: './kimi/left.png' };
+  let parts = [{ ...right }, { ...left }];
+  const load = createCharacterLoader(() => ({ parts }), async () => { throw new Error('missing PNG'); });
+  const first = load('kimi', 1, { part: right, img: 'right PNG' });
+  const current = await load('kimi', 2, { part: left, img: 'left PNG' });
+  assert.equal(await first, null);
+  assert.deepEqual(current.diskImages, new Map([['right', 'right PNG'], ['left', 'left PNG']]));
+  await assert.rejects(load('kimi', 3, { part: right, img: 'right PNG' }), /missing PNG/);
+  parts = [{ ...right, src: './kimi/other.png' }];
+  await assert.rejects(load('kimi', 4, { part: right, img: 'right PNG' }), /missing PNG/);
+  parts = [right, left];
+  const previous = load('kimi', 5, { part: right, img: 'right PNG' });
+  await assert.rejects(load('gpt', 6, { part: left, img: 'left PNG' }), /missing PNG/);
+  assert.equal(await previous, null);
+});
+
 test('model: pending saves follow the character and layer across a reload or a round trip', async () => {
   const part = { id: 'eye', src: './kimi/eye.png' };
   const reloaded = { ...part, stats: { width: 42 } };
@@ -203,15 +243,30 @@ test('model: completing a save for a reloaded layer does not refit a different s
 test('model: a save error waits for a reload and is shown once for the same target', () => {
   const part = { id: 'eye', src: './kimi/eye.png' };
   const error = { charId: 'kimi', part, message: 'Save rejected' };
-  const state = { charId: 'kimi', pack: null, parts: [], saveError: error };
-  assert.equal(takeSaveError(state), null);
+  const state = { charId: 'kimi', pack: null, parts: [], saveErrors: [] };
+  assert.equal(takeSaveError(state, error), null);
   state.pack = { id: 'kimi' };
   state.parts = [{ ...part }];
   assert.equal(takeSaveError(state), error.message);
   assert.equal(takeSaveError(state), null);
-  assert.equal(takeSaveError({ ...state, saveError: error, charId: 'gpt' }), null);
+  assert.equal(takeSaveError({ ...state, charId: 'gpt' }, error), null);
   state.parts[0].src = './kimi/other.png';
-  assert.equal(takeSaveError({ ...state, saveError: error }), null);
+  assert.equal(takeSaveError(state, error), null);
+});
+
+test('model: all failed saves during one reload are reported together once in either completion order', () => {
+  const right = { charId: 'kimi', part: { id: 'right', src: 'right.png' }, message: 'backup failed' };
+  const left = { charId: 'kimi', part: { id: 'left', src: 'left.png' }, message: 'write failed' };
+  for (const order of [[right, left], [left, right]]) {
+    const state = { charId: 'kimi', pack: null, parts: [], saveErrors: [] };
+    for (const error of order) assert.equal(takeSaveError(state, error), null);
+    const stale = { ...left, part: { ...left.part, src: 'old.png' }, message: 'stale' };
+    assert.equal(takeSaveError(state, stale), null);
+    state.pack = { id: 'kimi' };
+    state.parts = [{ ...left.part }, { ...right.part }];
+    assert.equal(takeSaveError(state), order.map(({ part, message }) => `${part.id}: ${message}`).join('\n'));
+    assert.equal(takeSaveError(state), null);
+  }
 });
 
 test('model: a successful save refreshes disk after discard without clearing a newer replacement', async () => {
