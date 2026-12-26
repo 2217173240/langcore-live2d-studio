@@ -95,6 +95,29 @@ browserTest('unloading clears only the saved matching repository and tolerates r
   });
 });
 
+browserTest('a package notice appears in Studio and stays out of the OBS capture', async (_, { page, origin }) => {
+  await mountPackages(page);
+  await page.addInitScript(() => {
+    window.packageNotices = [];
+    new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node.nodeType === Node.ELEMENT_NODE && node.matches('[role="status"]')) {
+            window.packageNotices.push(node.textContent);
+          }
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  for (const obs of ['0', '1']) {
+    const cast = pair.replace('langcore', 'gh:Studio/a:langcore');
+    await page.goto(origin + '/?' + new URLSearchParams({ pkg: 'Studio/a', char: 'langcore', cast, mode: 'manual', obs }));
+    await page.waitForFunction(() => document.querySelector('[data-stage-guest]')?.style.opacity === '1');
+    const notices = await page.evaluate(() => window.packageNotices);
+    assert.equal(notices.some(text => text.includes('Studio/a')), obs === '0', JSON.stringify(notices));
+  }
+});
+
 browserTest('a shared solo or unavailable guest never clears the recipient’s saved group', async (_, { page, origin }) => {
   await mountPackages(page);
   await page.goto(origin + '/?' + new URLSearchParams({ cast: pair }));

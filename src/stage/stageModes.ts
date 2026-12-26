@@ -9,9 +9,8 @@ export interface HoloCardExitSettings {
   bgPreset: string;
 }
 
-export interface StageModeSnapshot {
+interface HoloCardToggleState {
   holoCardOpen: boolean;
-  sarCardOpen: boolean;
   petOpen: boolean;
   miniStageOpen: boolean;
 }
@@ -20,7 +19,6 @@ export interface HoloCardTogglePlan {
   action: 'exit' | 'enter';
   closeMiniStage: boolean;
   closePet: boolean;
-  closeSarCard: boolean;
   dismissOverlays: boolean;
 }
 
@@ -87,16 +85,15 @@ export function resetHoloCardExitSettings<T extends HoloCardExitSettings>(prev: 
 }
 
 /**
- * Plans a Holo Card toggle while preserving mutual exclusivity with Mini Stage, Desktop Pet,
- * and SAR Card.
+ * Release any floating window before entering Holo Card. App checks the current
+ * SAR modal again after a pending Desktop Pet close completes.
  */
-export function planHoloCardToggle(state: StageModeSnapshot): HoloCardTogglePlan {
+export function planHoloCardToggle(state: HoloCardToggleState): HoloCardTogglePlan {
   if (state.holoCardOpen) {
     return {
       action: 'exit',
       closeMiniStage: false,
       closePet: false,
-      closeSarCard: false,
       dismissOverlays: false,
     };
   }
@@ -104,7 +101,6 @@ export function planHoloCardToggle(state: StageModeSnapshot): HoloCardTogglePlan
     action: 'enter',
     closeMiniStage: state.miniStageOpen,
     closePet: state.petOpen,
-    closeSarCard: state.sarCardOpen,
     dismissOverlays: true,
   };
 }
@@ -149,11 +145,11 @@ export function planSarCardTransition(
  */
 export function planExternalPetOpened(state: {
   holoCardOpen: boolean;
-  miniStageOpen?: boolean;
+  miniStageOpen: boolean;
 }): ExternalPetOpenPlan {
   return {
     exitHoloCard: state.holoCardOpen,
-    closeMiniStage: state.miniStageOpen ?? true,
+    closeMiniStage: state.miniStageOpen,
     dismissOverlays: true,
   };
 }

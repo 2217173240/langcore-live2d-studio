@@ -4916,7 +4916,6 @@ export function App() {
   const handleToggleHoloCard = useCallback(() => {
     const plan = planHoloCardToggle({
       holoCardOpen: holoCardOpenRef.current,
-      sarCardOpen: sarCardOpenRef.current,
       petOpen: petOpenRef.current,
       miniStageOpen: miniStageOpenRef.current,
     });
