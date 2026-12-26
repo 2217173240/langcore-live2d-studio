@@ -326,6 +326,7 @@ import {
   type ObsStageSnapshot,
 } from './types/obsBridge';
 import {
+  cameraErrorKey,
   hasLiveVideoTrack,
   inspectForegroundWebcamState,
   resolveStartupWebcamCommit,
@@ -1476,6 +1477,14 @@ export function App() {
       requestCharacterSwitch({ id: matched.id, source: 'pet', pose });
     }
 
+    function leavePetCamera() {
+      restorePrivacyMode();
+      if (trackingModeRef.current === 'webcam') {
+        trackingModeRef.current = 'cursor';
+        setTrackingMode('cursor');
+      }
+    }
+
     const initialPetSeq = petStatusSeqRef.current;
     void fetchPetStatus().then((status) => {
       if (cancelled || !status.available) return;
@@ -1533,10 +1542,7 @@ export function App() {
                 setTrackingMode('webcam');
               } else {
                 setTelemetry(IDLE_TELEMETRY);
-                restorePrivacyMode();
-                if (trackingModeRef.current === 'webcam') {
-                  setTrackingMode('cursor');
-                }
+                leavePetCamera();
               }
             }
           } else if (msg.type === 'pet:character-changed') {
@@ -1544,6 +1550,8 @@ export function App() {
           } else if (msg.type === 'pet:telemetry') {
             if (petOpenRef.current) {
               setTelemetry(msg.telemetry);
+              // A failed start has no active-to-idle transition, and other errors can belong to the mic or renderer.
+              if (msg.cameraEnded && !petStatusRef.current.webcamActive) leavePetCamera();
               if (msg.calibrationId && msg.calibrationId === petCalibrationRef.current) {
                 petCalibrationRef.current = null;
                 showToast(messagesRef.current.toastCalibrated);
@@ -1770,7 +1778,7 @@ export function App() {
       rendererRef.current?.dispose();
       rendererRef.current = null;
       cameraStartRef.current = null;
-      trackerRef.current.stop();
+      trackerRef.current.dispose();
       gyroStartSeqRef.current += 1;
       gyroTrackerRef.current.stop();
       ++audioStartId.current;
@@ -2553,11 +2561,7 @@ export function App() {
   }, [restorePrivacyMode, trackerRef]);
 
   const showCameraError = useCallback((err: unknown) => {
-    const name = err instanceof Error ? err.name : '';
-    const error = name === 'NotAllowedError' || name === 'SecurityError' ? t.cameraPermission
-      : name === 'NotFoundError' || name === 'OverconstrainedError' ? t.cameraMissing
-      : name === 'NotReadableError' || name === 'AbortError' ? t.cameraInterrupted
-      : !navigator.mediaDevices?.getUserMedia ? t.cameraUnsupported : t.toastCameraFailed;
+    const error = t[cameraErrorKey(err)];
     clearCamera();
     if (!isObsMode && trackingModeRef.current === 'webcam') {
       trackingModeRef.current = 'cursor';
@@ -3172,9 +3176,8 @@ export function App() {
         } else if (shouldRestorePrivacyOnModeChange(nextMode)) {
           petSocketRef.current?.cancelPendingWebcamStart();
           petCalibrationRef.current = null;
-          if (petStatusRef.current.webcamActive) {
-            petSocketRef.current?.send({ type: 'tracking:command', action: 'stop-webcam' });
-          }
+          // A sent start can still be awaiting permission before Pet reports an active camera.
+          petSocketRef.current?.send({ type: 'tracking:command', action: 'stop-webcam' });
           restorePrivacyMode();
         }
         return;

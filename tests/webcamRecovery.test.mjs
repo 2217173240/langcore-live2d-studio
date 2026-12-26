@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createServer } from 'vite';
 import {
+  cameraErrorKey,
   hasLiveVideoTrack,
   inspectForegroundWebcamState,
   resolveStartupWebcamCommit,
@@ -15,6 +16,19 @@ import { createDefaultParams } from '../src/types/live2d.ts';
 import { createDefaultRenderOptions } from '../src/hooks/renderLoopCore.ts';
 
 const WORKSPACE = path.resolve(import.meta.dirname, '..');
+
+test('camera failures offer the recovery action for the failed device operation', () => {
+  for (const [name, key] of [
+    ['NotAllowedError', 'cameraPermission'],
+    ['SecurityError', 'cameraPermission'],
+    ['NotFoundError', 'cameraMissing'],
+    ['OverconstrainedError', 'cameraMissing'],
+    ['NotReadableError', 'cameraInterrupted'],
+    ['AbortError', 'cameraInterrupted'],
+  ]) {
+    assert.equal(cameraErrorKey(new DOMException('', name)), key, name);
+  }
+});
 
 function makeStream(tracks) {
   return {

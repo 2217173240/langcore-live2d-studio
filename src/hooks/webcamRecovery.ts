@@ -15,6 +15,16 @@ export interface ForegroundVideoLike {
 
 export type ForegroundWebcamState = 'ok' | 'resume-video' | 'track-ended';
 
+/** Studio and Desktop Pet show the same localized recovery action for a camera failure. */
+export function cameraErrorKey(error: unknown) {
+  const name = error instanceof Error ? error.name : '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'cameraPermission';
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'cameraMissing';
+  if (name === 'NotReadableError' || name === 'AbortError') return 'cameraInterrupted';
+  return typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function'
+    ? 'toastCameraFailed' : 'cameraUnsupported';
+}
+
 /**
  * Picks the `<video>` element that should host the active webcam stream.
  * Prefers the mounted Document PiP `<video>` while Mini Stage is open,

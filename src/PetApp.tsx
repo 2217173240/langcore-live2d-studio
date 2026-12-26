@@ -74,7 +74,7 @@ import {
   stepExpressionTarget,
 } from './hooks/renderLoopCore';
 import { useStudioRenderLoop } from './hooks/useStudioRenderLoop';
-import { hasLiveVideoTrack, inspectForegroundWebcamState } from './hooks/webcamRecovery';
+import { cameraErrorKey, hasLiveVideoTrack, inspectForegroundWebcamState } from './hooks/webcamRecovery';
 import { LOCALES, useI18n } from './i18n/translations';
 
 const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -273,8 +273,6 @@ export function PetApp() {
       audioActive?: boolean;
     }) => void
   >(() => {});
-  const cameraInterruptedRef = useRef(t.cameraInterrupted);
-  cameraInterruptedRef.current = t.cameraInterrupted;
   const loadFailedRef = useRef(t.loadFailed);
   loadFailedRef.current = t.loadFailed;
   const errorTelemetrySentRef = useRef(false);
@@ -364,11 +362,8 @@ export function PetApp() {
     socketRef.current?.send({ type: 'pet:telemetry', telemetry: IDLE_TELEMETRY });
   }, []);
 
-  const handlePetCameraEnded = useCallback(() => {
-    const next = resolvePetCameraEndedState(
-      trackingModeRef.current,
-      cameraInterruptedRef.current
-    );
+  const handlePetCameraEnded = useCallback((error = tRef.current.cameraInterrupted) => {
+    const next = resolvePetCameraEndedState(trackingModeRef.current, error);
     webcamStartPromiseRef.current = null;
     webcamActiveRef.current = false;
     trackerRef.current.stop();
@@ -377,9 +372,10 @@ export function PetApp() {
       trackingModeRef.current = next.trackingMode;
       setTrackingMode(next.trackingMode);
     }
-    publishStatusRef.current({ webcamActive: next.webcamActive });
+    publishStatusRef.current({ webcamActive: false });
     socketRef.current?.send({
       type: 'pet:telemetry',
+      cameraEnded: true,
       telemetry: { ...IDLE_TELEMETRY, error: next.error },
     });
     showPetToast(next.error);
@@ -419,6 +415,7 @@ export function PetApp() {
         handlePetCameraEnded();
         return;
       }
+      webcamActiveRef.current = true;
       setWebcamActive(true);
       trackingModeRef.current = 'webcam';
       setTrackingMode('webcam');
@@ -428,53 +425,51 @@ export function PetApp() {
       });
     } catch (err) {
       if (webcamStartPromiseRef.current !== start) return;
-      const error = err instanceof Error ? err.message : tRef.current.toastCameraFailed;
-      setWebcamActive(false);
-      publishStatusRef.current({ webcamActive: false });
-      showPetToast(tRef.current.toastCameraFailed);
-      socketRef.current?.send({
-        type: 'pet:telemetry',
-        telemetry: { ...IDLE_TELEMETRY, error },
-      });
+      handlePetCameraEnded(tRef.current[cameraErrorKey(err)]);
     } finally {
       if (webcamStartPromiseRef.current === start) {
         webcamStartPromiseRef.current = null;
       }
     }
-  }, [handlePetCameraEnded, showPetToast]);
+  }, [handlePetCameraEnded]);
 
   const stopPetAudio = useCallback(() => {
     audioStartPromiseRef.current = null;
+    audioActiveRef.current = false;
     audioRef.current.stop();
     resetMicLipEnvelopeState(micLipStateRef.current);
     setAudioActive(false);
   }, []);
 
+  const handlePetAudioEnded = useCallback((error = tRef.current.micRetry) => {
+    stopPetAudio();
+    publishStatusRef.current({ audioActive: false });
+    showPetToast(tRef.current.micRetry);
+    socketRef.current?.send({
+      type: 'pet:telemetry',
+      telemetry: { ...IDLE_TELEMETRY, error },
+    });
+  }, [showPetToast, stopPetAudio]);
+
   const startPetAudio = useCallback(async () => {
     if (audioActiveRef.current || audioStartPromiseRef.current) return;
-    const start = audioRef.current.start();
+    const start = audioRef.current.start(handlePetAudioEnded);
     audioStartPromiseRef.current = start;
     try {
       await start;
       if (audioStartPromiseRef.current !== start || !audioRef.current.isRunning()) return;
+      audioActiveRef.current = true;
       setAudioActive(true);
     } catch (err) {
       if (audioStartPromiseRef.current === start) {
-        const error = err instanceof Error ? err.message : tRef.current.toastMicDenied;
-        setAudioActive(false);
-        publishStatusRef.current({ audioActive: false });
-        showPetToast(tRef.current.toastMicDenied);
-        socketRef.current?.send({
-          type: 'pet:telemetry',
-          telemetry: { ...IDLE_TELEMETRY, error },
-        });
+        handlePetAudioEnded(err instanceof Error ? err.message : tRef.current.toastMicDenied);
       }
     } finally {
       if (audioStartPromiseRef.current === start) {
         audioStartPromiseRef.current = null;
       }
     }
-  }, [showPetToast]);
+  }, [handlePetAudioEnded]);
 
   const computeEffectivePetParts = useCallback((packOverride?: CharacterPack): PetPartStateMap => {
     const pack =
@@ -547,7 +542,9 @@ export function PetApp() {
         window.clearTimeout(trailingHitTimerRef.current);
         trailingHitTimerRef.current = null;
       }
-      trackerRef.current.stop();
+      webcamStartPromiseRef.current = null;
+      audioStartPromiseRef.current = null;
+      trackerRef.current.dispose();
       audioRef.current.stop();
     };
   }, []);
@@ -731,16 +728,16 @@ export function PetApp() {
       }
       // Only honor explicit handoff booleans (initial boot/reconnect); runtime toggles use tracking:command
       if (typeof state.webcamEnabled === 'boolean') {
-        if (state.webcamEnabled && !trackerRef.current.isRunning()) {
+        if (state.webcamEnabled) {
           void startPetWebcam();
-        } else if (!state.webcamEnabled && trackerRef.current.isRunning()) {
+        } else if (webcamStartPromiseRef.current || trackerRef.current.isRunning()) {
           stopPetWebcam();
         }
       }
       if (typeof state.audioLipSyncEnabled === 'boolean') {
-        if (state.audioLipSyncEnabled && !audioActiveRef.current) {
+        if (state.audioLipSyncEnabled) {
           void startPetAudio();
-        } else if (!state.audioLipSyncEnabled && audioActiveRef.current) {
+        } else if (audioStartPromiseRef.current || audioActiveRef.current) {
           stopPetAudio();
         }
       }
@@ -1154,7 +1151,7 @@ export function PetApp() {
       if (action.type === 'select-character') {
         handleSelectCharacterLocal(action.characterId);
       } else if (action.type === 'toggle-webcam') {
-        if (webcamActiveRef.current) {
+        if (webcamActiveRef.current || webcamStartPromiseRef.current) {
           stopPetWebcam();
         } else {
           void startPetWebcam();
@@ -1162,7 +1159,7 @@ export function PetApp() {
       } else if (action.type === 'calibrate') {
         calibratePet();
       } else if (action.type === 'toggle-audio') {
-        if (audioActiveRef.current) {
+        if (audioActiveRef.current || audioStartPromiseRef.current) {
           stopPetAudio();
         } else {
           void startPetAudio();
