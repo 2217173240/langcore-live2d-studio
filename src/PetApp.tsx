@@ -773,6 +773,7 @@ export function PetApp() {
         if (msg.type === 'state:sync') {
           applySyncState(msg.state);
         } else if (msg.type === 'frame:params') {
+          if (msg.frame.characterId !== undefined && msg.frame.characterId !== characterIdRef.current) return;
           remoteFrameRef.current = msg.frame;
           if (msg.frame.source === 'manual' && !msg.frame.mouthOnly) {
             manualParamsRef.current = applyPetManualPatch(

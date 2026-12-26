@@ -309,7 +309,17 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
           };
           characterId = msg.state.characterId || characterId;
           broadcastTo(petClients, msg);
-        } else if (msg.type === 'tracking:command' || msg.type === 'frame:params') {
+        } else if (msg.type === 'frame:params') {
+          const frame = msg.frame;
+          if (!frame || !validParams(frame.params) || !Number.isFinite(frame.ts)) return;
+          if (frame.characterId !== undefined && frame.characterId !== cachedState?.characterId) return;
+          // Speech is temporary. Only a manual edit for this exact rig survives a renderer reload.
+          if (cachedState && frame.characterId === cachedState.characterId &&
+              frame.source === 'manual' && frame.mouthOnly === false) {
+            cachedState.manualParams = { ...cachedState.manualParams, ...frame.params };
+          }
+          broadcastTo(petClients, msg);
+        } else if (msg.type === 'tracking:command') {
           broadcastTo(petClients, msg);
         }
       } else {
