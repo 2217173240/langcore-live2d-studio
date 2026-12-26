@@ -160,6 +160,41 @@ browserTest('SAR keeps the built-in cover when Upload is opened while the narrow
   assert.ok(await cover(ws.defaultFace) !== saved, 'the built-in tile must not show the uploaded portrait');
 });
 
+browserTest('SAR saves a stale edit separately and keeps the author and favorites from both tabs', async (_, { page, context, origin }) => {
+  const first = await openStage(page, origin);
+  await page.locator('.sar-root input[type=file][hidden]').setInputFiles(cardFile('Portrait', {
+    kind: 'face', author: 'Artist', face: { title: 'Original', rarity: 'SR' },
+  }));
+  const tile = root => root.locator('.sar-tile-pick[title="Portrait"]');
+  await tile(first).waitFor();
+  const other = await context.newPage();
+  other.setDefaultTimeout(15_000);
+  const second = await openStage(other, origin);
+  await button(first, `${ws.favorite}: Portrait`).click();
+  await button(second, `${ws.favorite}: ${copy.crafts[0]}`).click();
+  for (const [root, title] of [[first, 'New portrait'], [second, 'Other draft']]) {
+    await tile(root).click();
+    await button(root, ws.tabInUse).click();
+    await button(root, ws.edit).click();
+    await root.getByLabel(ws.titleText, { exact: true }).fill(title);
+  }
+  await button(first, ws.save).click();
+  await tile(first).waitFor();
+  await button(second, ws.save).click();
+  await second.getByText(ws.savedCopy(ws.copyName('Portrait')), { exact: true }).waitFor();
+  const files = second.getByRole('button', { name: /^Export file: / });
+  await files.nth(1).waitFor();
+  const saved = [];
+  for (const control of await files.all()) {
+    const { data } = await download(other, control);
+    const { author, face } = JSON.parse(data);
+    saved.push([face.title, author]);
+  }
+  assert.deepEqual(saved.sort(), [['New portrait', 'Artist'], ['Other draft', 'Artist']]);
+  await button(second, `${ws.unfavorite}: Portrait`).waitFor();
+  await button(first, `${ws.unfavorite}: ${copy.crafts[0]}`).waitFor();
+});
+
 browserTest('SAR publishes the selected batch in the displayed manifest, link and downloaded ZIP', async (_, { page, origin }) => {
   await watchSarDraws(page);
   await page.goto(origin + '/__blank');

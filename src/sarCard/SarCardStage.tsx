@@ -37,7 +37,7 @@ import {
 } from './sarPresets';
 import { deleteItem, downloadItem, getItem, imageFileToDataUrl, importFiles, listItems, onItemsChange, saveItem } from './sarWorkshopStore';
 import { SarLibraryPanel, type InUseSlot, type LibraryRepo, type LibraryTab } from './SarLibraryPanel';
-import { MAX_REPOS, fetchRepoCards, loadFavorites, loadRepos, normalizeRepo, saveFavorites, saveRepos } from './sarLibraryStore';
+import { MAX_REPOS, fetchRepoCards, loadFavorites, loadRepos, normalizeRepo, onFavoritesChange, saveFavorites, saveRepos } from './sarLibraryStore';
 import {
   applySarLostPointerCapture,
   applySarPointerCancel,
@@ -104,8 +104,8 @@ interface FaceSel {
   data: SarFace;
 }
 type Panel =
-  | { kind: 'face'; prev: FaceSel; editId?: string; name: string }
-  | { kind: 'effect'; prev: EffectSel; prevCfg: Cfg; editId?: string; name: string }
+  | { kind: 'face'; prev: FaceSel; original?: SarItem; name: string }
+  | { kind: 'effect'; prev: EffectSel; prevCfg: Cfg; original?: SarItem; name: string }
   | { kind: 'save'; name: string; author: string };
 
 const REST: Pose = { yaw: 0, pitch: 0, pull: 0, px: 0, py: 0, scale: 1 };
@@ -759,6 +759,7 @@ export const SarCardStage = memo(function SarCardStage({
     setRepoSpecs(next);
     setRepoCards(({ [spec]: _gone, ...rest }) => rest);
   };
+  useEffect(() => onFavoritesChange(setFavorites), []);
   const toggleFavorite = (id: string) =>
     setFavorites((prev) => {
       const next = new Set(prev);
@@ -996,15 +997,19 @@ export const SarCardStage = memo(function SarCardStage({
     effect: effectNow(),
     settings: { back: cfg.back, angle: cfg.angle, motion: cfg.motion, speed: cfg.speed },
   });
-  const store = async (item: SarItem) => {
+  const store = async (item: SarItem, original?: SarItem) => {
     try {
-      await saveItem(item);
+      const saved = await saveItem(item, original);
+      if (!saved) {
+        item = { ...item, id: newId(), createdAt: Date.now(), name: ws.copyName(item.name).slice(0, LIMITS.name) };
+        await saveItem(item);
+      }
       setRecentIds([item.id]);
-      setMsg({ text: ws.saved(item.name), ok: true, at: 'lib' });
-      return true;
+      setMsg({ text: saved ? ws.saved(item.name) : ws.savedCopy(item.name), ok: true, at: 'lib' });
+      return item;
     } catch {
       setMsg({ text: ws.storageFailed, at: 'lib' });
-      return false;
+      return null;
     }
   };
 
@@ -1020,22 +1025,26 @@ export const SarCardStage = memo(function SarCardStage({
 
   const saveDraft = async (panel: Panel) => {
     if (panel.kind === 'face') {
-      const old = panel.editId ? items.find((i) => i.id === panel.editId) : undefined;
+      const old = panel.original;
       const item: SarItem = {
         id: old?.id ?? newId(),
         kind: 'face',
+        author: old?.author,
         name: panel.name.trim() || ws.newFace,
         createdAt: old?.createdAt ?? Date.now(),
         cover: cardCover(),
         face: face.data,
       };
-      if (await store(item)) {
-        setFace({ id: item.id, data: face.data });
+      // An unrelated save can refresh the library while the preview still
+      // holds the earlier selection. Compare against the art actually edited.
+      const saved = await store(item, old && { ...old, face: panel.prev.data });
+      if (saved) {
+        setFace({ id: saved.id, data: face.data });
         setPanel(null);
         setLibTab('library');
       }
     } else if (panel.kind === 'effect') {
-      const old = panel.editId ? items.find((i) => i.id === panel.editId) : undefined;
+      const old = panel.original;
       const data = effectNow();
       let cover: string;
       try {
@@ -1046,13 +1055,15 @@ export const SarCardStage = memo(function SarCardStage({
       const item: SarItem = {
         id: old?.id ?? newId(),
         kind: 'effect',
+        author: old?.author,
         name: panel.name.trim() || ws.newEffect,
         createdAt: old?.createdAt ?? Date.now(),
         cover,
         effect: data,
       };
-      if (await store(item)) {
-        setEffect({ id: item.id, data });
+      const saved = await store(item, old && { ...old, effect: panel.prev.data });
+      if (saved) {
+        setEffect({ id: saved.id, data });
         setPanel(null);
         setLibTab('library');
       }
@@ -1071,7 +1082,7 @@ export const SarCardStage = memo(function SarCardStage({
     const own = mode === 'edit' ? items.find((i) => i.id === face.id && i.kind === 'face') : undefined;
     setMsg(null);
     setLibOpen(true);
-    setPanel({ kind: 'face', prev: face, editId: own?.id, name: own?.name ?? ws.newFace });
+    setPanel({ kind: 'face', prev: face, original: own, name: own?.name ?? ws.newFace });
     setFace({ id: 'draft', data: mode === 'new' ? { ...DEFAULT_FACE, title: '', rarity: 'SR' } : face.data });
   };
   const openEffectEditor = (edit: boolean) => {
@@ -1079,7 +1090,7 @@ export const SarCardStage = memo(function SarCardStage({
     const own = edit ? items.find((i) => i.id === effect.id && i.kind === 'effect') : undefined;
     setMsg(null);
     setLibOpen(true);
-    setPanel({ kind: 'effect', prev: effect, prevCfg: cfg, editId: own?.id, name: own?.name ?? ws.newEffect });
+    setPanel({ kind: 'effect', prev: effect, prevCfg: cfg, original: own, name: own?.name ?? ws.newEffect });
     setEffect({ id: 'draft', data: effect.data });
   };
   const editFace = (patch: Partial<SarFace>) => {
