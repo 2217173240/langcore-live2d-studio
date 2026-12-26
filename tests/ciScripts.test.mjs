@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { matchesGlob } from 'node:path';
 import test from 'node:test';
 import { parse } from 'yaml';
@@ -37,6 +37,29 @@ test('renames keep both paths relevant, and incomplete input never suppresses ch
 
 const workflows = new URL('../.github/workflows/', import.meta.url);
 const workflow = name => parse(readFileSync(new URL(name + '.yml', workflows), 'utf8'));
+
+test('changes select the full Node suite, a separate browser run and no second unit run in the build',
+  { skip: !existsSync(workflows) && 'No PR workflow in the source archive' }, () => {
+    const { jobs } = workflow('pr-check');
+    const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    const commands = job => job.steps.flatMap(step => step.run?.trim().split('\n') ?? []);
+    const runs = Object.values(jobs).flatMap(commands)
+      .map(cmd => scripts[/^pnpm (?:run )?([\w:-]+)$/.exec(cmd.trim())?.[1]])
+      .filter(cmd => cmd?.includes('--test'));
+    const files = readdirSync(new URL('./', import.meta.url), { recursive: true })
+      .filter(name => name.endsWith('.test.mjs'));
+    assert.ok(files.some(name => name.replaceAll('\\', '/').startsWith('browser/')));
+    for (const file of files) {
+      const path = 'tests/' + file.replaceAll('\\', '/');
+      const matching = runs.filter(cmd => cmd.split(/\s+/).some(glob => matchesGlob(path, glob)));
+      assert.equal(matching.length, 1, path);
+    }
+    const gates = Object.values(jobs).flatMap(commands).filter(cmd => cmd.includes('scripts/ci-run-checks.mjs'));
+    assert.equal(gates.length, 1);
+    assert.ok(gates[0].split(/\s+/).includes('--build-and-gates'));
+    const links = Object.values(jobs).find(job => commands(job).some(cmd => cmd.includes('tests/readmeParity.test.mjs')));
+    assert.ok(links, 'documentation-only changes must check the linked guide targets');
+  });
 
 test('validation and publication have separate triggers and bundled files can refresh',
   { skip: !existsSync(workflows) && 'The single-pack archive contains no GitHub workflows' }, () => {

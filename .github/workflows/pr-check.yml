@@ -78,14 +78,16 @@ jobs:
       - name: Install Python deps
         if: needs.scope.outputs.needs_python == 'true'
         run: uv sync --frozen
+      - *install
       - name: Provide WebP encoders for file round trips
+        id: webp
         run: |
           if ! command -v cwebp || ! command -v dwebp; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends webp
           fi
-      - *install
       - name: Run unit tests
+        if: ${{ !cancelled() && (steps.webp.outcome == 'success' || steps.webp.outcome == 'failure') }}
         run: pnpm test
 
   browser:
@@ -105,3 +107,16 @@ jobs:
         run: |
           export CHROME_PATH="$(command -v google-chrome)"
           pnpm run test:browser
+
+  guides:
+    name: Check links in localized guides
+    needs: scope
+    if: needs.scope.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node --test tests/readmeParity.test.mjs
