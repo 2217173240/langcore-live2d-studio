@@ -90,16 +90,26 @@ browserTest('recording waits for the performance and exports playable WebM even 
   const decoded = await page.evaluate(async data => {
     const video = document.createElement('video');
     video.muted = true;
+    // play() advances the clock before the test can sample. Keep the video
+    // paused until the decoder has presented its first frame, even on a busy GPU.
+    video.preload = 'auto';
+    const loaded = new Promise((resolve, reject) => {
+      video.onloadeddata = resolve;
+      video.onerror = () => reject(new Error(video.error?.message || 'WebM decode failed'));
+    });
+    const presented = new Promise(resolve => {
+      video.requestVideoFrameCallback((_, frame) => resolve(frame.mediaTime));
+    });
     video.src = 'data:video/webm;base64,' + data;
-    await video.play();
+    const [, mediaTime] = await Promise.all([loaded, presented]);
     const ctx = document.createElement('canvas').getContext('2d');
     ctx.drawImage(video, 0, 0, 32, 32);
-    const visible = video.videoWidth > 0 && video.videoHeight > 0 &&
-      ctx.getImageData(0, 0, 32, 32).data.some((value, i) => i % 4 === 3 && value > 0);
+    const alphaPixels = ctx.getImageData(0, 0, 32, 32).data.filter((value, i) => i % 4 === 3 && value > 0).length;
+    await video.play();
     video.pause();
-    return visible;
+    return { width: video.videoWidth, height: video.videoHeight, mediaTime, alphaPixels };
   }, bytes.toString('base64'));
-  assert.ok(decoded);
+  assert.ok(decoded.width && decoded.height && decoded.alphaPixels, JSON.stringify({ bytes: bytes.length, ...decoded }));
 }, {
   agentExports: true,
   middleware(req, res, next) {
