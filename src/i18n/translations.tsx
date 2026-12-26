@@ -360,6 +360,7 @@ export interface TranslationDict {
   prevLayer: string;
   nextLayer: string;
   lookAdapted: string;
+  lookExpressionUnavailable: string;
   previewBackdrop: string;
   downloadPng: string;
   fitView: string;
@@ -758,6 +759,7 @@ const ZH_CN: TranslationDict = {
   prevLayer: "上一图层",
   nextLayer: "下一图层",
   lookAdapted: "已导入造型，保留了本角色的专属图层",
+  lookExpressionUnavailable: '已导入造型。保存的表情不可用，已保留当前表情选择。',
   previewBackdrop: '切换底色',
   downloadPng: '下载 PNG',
   fitView: '适配',
@@ -1242,6 +1244,7 @@ const ZH_TW: TranslationDict = {
   prevLayer: "上一圖層",
   nextLayer: "下一圖層",
   lookAdapted: "已匯入造型，保留了本角色的專屬圖層",
+  lookExpressionUnavailable: '已匯入造型。儲存的表情無法使用，已保留目前的表情選擇。',
   previewBackdrop: '切換底色',
   downloadPng: '下載 PNG',
   fitView: '適配',
@@ -1726,6 +1729,7 @@ const EN: TranslationDict = {
   prevLayer: "Previous layer",
   nextLayer: "Next layer",
   lookAdapted: "Look applied. Layers unique to this character were kept.",
+  lookExpressionUnavailable: 'Look applied. The saved expression is unavailable, so your current selection was kept.',
   previewBackdrop: 'Backdrop',
   downloadPng: 'Download PNG',
   fitView: 'Fit',
@@ -2210,6 +2214,7 @@ const JA: TranslationDict = {
   prevLayer: "前のレイヤー",
   nextLayer: "次のレイヤー",
   lookAdapted: "ルックを適用し、キャラ固有のレイヤーは保持しました",
+  lookExpressionUnavailable: 'ルックを適用しました。保存した表情が使えないため、現在の表情の選択を維持しました。',
   previewBackdrop: '背景切替',
   downloadPng: 'PNG 保存',
   fitView: '全体',
@@ -2694,6 +2699,7 @@ const KO: TranslationDict = {
   prevLayer: "이전 레이어",
   nextLayer: "다음 레이어",
   lookAdapted: "룩을 적용하고 이 캐릭터만의 레이어는 유지했어요",
+  lookExpressionUnavailable: '룩을 적용했어요. 저장된 표정을 사용할 수 없어 현재 선택한 표정을 유지했어요.',
   previewBackdrop: '배경 전환',
   downloadPng: 'PNG 저장',
   fitView: '맞춤',

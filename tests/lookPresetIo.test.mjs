@@ -141,6 +141,31 @@ test('cross-character import only updates common layers and supported parameters
   assert.equal(fitLookToRig(current, current, PARAM_DEFINITIONS).adapted, false);
 });
 
+test('an import keeps manual visibility on a target-only layer for the current expression', () => {
+  const look = makePreset();
+  const current = {
+    ...look,
+    partStates: {
+      ...look.partStates,
+      pin: { visible: false, opacity: 0.7 },
+      ribbon: { visible: false, opacity: 1 },
+    },
+    exprPartOverrides: { pin: false },
+  };
+  const fitted = fitLookToRig(look, current, PARAM_DEFINITIONS);
+  assert.equal(fitted.changed, false);
+  assert.deepEqual(fitted.preset.exprPartOverrides, { pin: false });
+  const { pin, ribbon } = resolveEffectivePartVisibility({
+    rigDefaults: { pin: false, ribbon: false }, baseVisibility: {},
+    expressionVisibility: { pin: true, ribbon: true },
+    exprPartOverrides: fitted.preset.exprPartOverrides,
+  });
+  assert.equal(pin, false);
+  assert.equal(ribbon, true);
+  const other = fitLookToRig({ ...look, activeExpressionId: 'default' }, current, PARAM_DEFINITIONS);
+  assert.deepEqual(other.preset.exprPartOverrides, {});
+});
+
 test('only effective changes in fitted looks count as edits, irrespective of file labels and field order', () => {
   const current = makePreset();
   const changed = (patch) => fitLookToRig({ ...current, ...patch }, current, PARAM_DEFINITIONS).changed;
