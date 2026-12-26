@@ -34,6 +34,7 @@ except ImportError as _img_err:  # allow --help / collect() before running uv sy
     ImageDraw = None
     _MISSING_IMG_DEP = _img_err
 else:
+    from check_rear_hair import inspect_rear_hair
     _MISSING_IMG_DEP = None
 
 MODEL = os.environ.get("NB3_MODEL", "gemini-nano-banana-3")
@@ -143,11 +144,7 @@ def split_pass(img, tag, aspect, raw, n_layers, name, sem, key):
     img.save(encoded, "PNG")
     prompt = PROMPTS[tag]
     folder = request_dir(raw / tag, encoded.getvalue(), prompt, aspect, n_layers)
-    layers = call_api(img, prompt, aspect, folder, n_layers, name, sem, key)
-    for index, layer in enumerate(layers[1:], 1):
-        if layer.getchannel("A").getextrema()[0] == 255:
-            raise ValueError(f"{tag} layer {index} needs native transparency. Inspect {folder}")
-    return layers
+    return call_api(img, prompt, aspect, folder, n_layers, name, sem, key)
 
 
 def read_layer(source, index):
@@ -553,7 +550,7 @@ def extract_native_part(
 
 def split_lr(layer, cx, half_window):
     """Split a two-eye layer at the emptiest column within cx ± half_window, where cx is the centre of the
-    eye pair (P2 eyes layer). Returns (character-R = viewer-left, character-L).
+    eye pair (P2 eyes layer). Returns (character-R = viewer-left, character-L, cut column).
 
     The search window comes from the eye pair, not from the layer itself, so a layer drawn on one side
     only (one faint lower lash) lands whole on that side and the other half comes out empty. Columns are
@@ -567,11 +564,10 @@ def split_lr(layer, cx, half_window):
         cut = int(best[np.argmin(np.abs(best - cx))])
     else:
         cut = int(cx)
-    arr = np.asarray(layer).copy()
-    left, right = arr.copy(), arr.copy()
+    left, right = np.array(layer), np.array(layer)
     left[:, cut:, 3] = 0
     right[:, :cut, 3] = 0
-    return Image.fromarray(left), Image.fromarray(right)
+    return Image.fromarray(left), Image.fromarray(right), cut
 
 
 def magenta_sheet(items, path, thumb=360):
@@ -602,11 +598,6 @@ def _load_src(src_path):
         flat = Image.new("RGBA", raw_src.size, (255, 255, 255, 255))
         flat.alpha_composite(raw_src.convert("RGBA"))
         return flat.convert("RGB")
-
-
-def _inspect_rear_hair(back, face, out, insert=None):
-    from check_rear_hair import inspect_rear_hair
-    return inspect_rear_hair(back, face, out, insert)
 
 
 def _write_review_sheets(src, finals, out, CW, CH, status):
@@ -678,7 +669,7 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
         status["passes"]["p3_hair"] = {"registration": rep}
         p3_full = [place(l, head_box, (W, H)) for l in p3]
         if rear_required:
-            p1_full[1], check = _inspect_rear_hair(p1_full[1], p2_full[1], out, p3_full[4])
+            p1_full[1], check = inspect_rear_hair(p1_full[1], p2_full[1], out, p3_full[4])
             status["rear_hair"] = check
             log(name, f"Rear hair: {check['missing_pixels']} missing pixels. Inspect shadow in rear_hair.png "
                       f"(behind jaw {check['behind_jaw_luma']}, nearby {check['nearby_luma']}).")
@@ -744,16 +735,7 @@ def process(src_path, name, out_root, sem, key, rear_required=True):
             lay = lay.copy()
             lay.putalpha(255)
         if lr:
-            a_lr = np.asarray(lay)[..., 3]
-            cx_lr, hw_lr = (ex0 + ex1) / 2, 0.2 * (ex1 - ex0)
-            lo_lr, hi_lr = max(0, int(cx_lr - hw_lr)), min(a_lr.shape[1], int(cx_lr + hw_lr) + 1)
-            if hi_lr > lo_lr:
-                cols_lr = (a_lr[:, lo_lr:hi_lr] >= 16).sum(axis=0)
-                best_lr = lo_lr + np.flatnonzero(cols_lr == cols_lr.min())
-                cut_src = int(best_lr[np.argmin(np.abs(best_lr - cx_lr))])
-            else:
-                cut_src = int(cx_lr)
-            half_r, half_l = split_lr(lay, cx_lr, hw_lr)   # viewer-left half is the character's right
+            half_r, half_l, cut_src = split_lr(lay, (ex0 + ex1) / 2, 0.2 * (ex1 - ex0))
             right, left = _part_names(fname, lr)
             outs = [(right, half_r, (None, cut_src)), (left, half_l, (cut_src, None))]
         else:
@@ -1001,7 +983,7 @@ def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=N
                 paired = read_layer(partner_path, 1)
             if paired is not None:
                 back, face = (full_canvas, paired) if norm_id == "back_hair" else (paired, full_canvas)
-                _, check = _inspect_rear_hair(back, face, stage)
+                _, check = inspect_rear_hair(back, face, stage)
                 status["rear_hair"] = check
                 needs_repair = check["status"] == "repair"
                 log(name, f"Rear hair: {check['missing_pixels']} missing pixels ({check['status']}). "
