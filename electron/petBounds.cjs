@@ -85,6 +85,11 @@ function unionIntersectionArea(candidate, displays) {
   return total;
 }
 
+function isPetReachable(bounds, workAreas) {
+  const totalArea = bounds.width * bounds.height;
+  return totalArea > 0 && unionIntersectionArea(bounds, workAreas) / totalArea >= 0.4;
+}
+
 function validateBoundsOnDisplays(saved, displays, primaryWorkArea) {
   if (
     !saved ||
@@ -104,15 +109,8 @@ function validateBoundsOnDisplays(saved, displays, primaryWorkArea) {
     height: size.height,
   };
 
-  const totalArea = candidate.width * candidate.height;
   const list = Array.isArray(displays) && displays.length > 0 ? displays : [primaryWorkArea];
-  const visibleArea = unionIntersectionArea(candidate, list);
-
-  if (totalArea > 0 && visibleArea / totalArea >= 0.4) {
-    return candidate;
-  }
-
-  return getDefaultBounds(primaryWorkArea);
+  return isPetReachable(candidate, list) ? candidate : getDefaultBounds(primaryWorkArea);
 }
 
 function clampSizeToWorkArea(size, workArea) {
@@ -178,6 +176,7 @@ function scaleBoundsFromTopLeft(bounds, targetWidth, workArea) {
 module.exports = {
   PET_ASPECT_RATIO,
   getDefaultBounds,
+  isPetReachable,
   validateBoundsOnDisplays,
   scaleBoundsFromCenter,
   scaleBoundsFromTopLeft,

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { on, once } from 'node:events';
 import { readFile } from 'node:fs/promises';
+import { WebSocket } from 'ws';
 import { browserTest } from '../helpers/browser.mjs';
 
 async function command(page, name) {
@@ -101,4 +103,78 @@ browserTest('reselecting the same look file preserves the previous manual edit a
   await page.getByText('No changes to the current look.', { exact: true }).waitFor();
   await page.keyboard.press('Control+Shift+z');
   assert.deepEqual(await exportLook(page), original);
+});
+
+browserTest('look history and OBS follow a local PNG as it is worn, moved to another anchor and removed', async (t, { page, origin }) => {
+  const obs = new WebSocket(origin.replace('http:', 'ws:') + '/ws/obs-mirror?role=obs');
+  t.after(() => obs.terminate());
+  const messages = on(obs, 'message', { signal: t.signal });
+  await once(obs, 'open', { signal: t.signal });
+  async function firstWornAt(anchor) {
+    for (;;) {
+      const { value } = await messages.next();
+      const msg = JSON.parse(value[0].toString());
+      if (msg.type === 'state:sync' && msg.state.wornAccessories[0]?.anchor === anchor) return msg.state;
+    }
+  }
+  await page.goto(origin + '/?mode=manual&char=langcore');
+  const outfit = page.getByTestId('outfit-accessories-toggle');
+  await outfit.waitFor();
+  // OBS receives the snapshots throughout this journey, so Studio can stop drawing locally.
+  await page.getByRole('button', { name: 'Pause Studio drawing', exact: true }).press('Enter');
+  const original = (await exportLook(page)).preset.partStates;
+  await outfit.click();
+  const inspector = page.locator('[data-tour=inspector]');
+  await inspector.getByRole('button', { name: 'Layers', exact: true }).click();
+  await inspector.getByRole('searchbox').fill('Winter pin');
+  const layer = inspector.getByRole('button', { name: 'Show layer · Winter pin' });
+  const toggle = page.locator('[data-accessory-library-toggle]');
+  const hub = page.locator('[data-extension-hub]');
+  const open = async () => {
+    await toggle.click();
+    await hub.getByRole('button', { name: /^Accessories \(/ }).click();
+  };
+  await open();
+  const picker = page.waitForEvent('filechooser');
+  await hub.getByRole('button', { name: 'Choose PNG' }).click();
+  await (await picker).setFiles({
+    name: 'Winter pin.png', mimeType: 'image/png',
+    buffer: await readFile(new URL('../../public/model/parts/cat_ear_L.png', import.meta.url)),
+  });
+  await layer.waitFor();
+  await toggle.click();
+  const worn = (await exportLook(page)).preset.partStates;
+  const extras = parts => Object.keys(parts).filter(id => !Object.hasOwn(original, id));
+  const [head] = extras(worn);
+  assert.equal(extras(worn).length, 1);
+  assert.deepEqual((await firstWornAt('head')).partStates[head], worn[head]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await exportLook(page)).preset.partStates, { ...original, [head]: worn[head] });
+  await page.keyboard.press('Control+Shift+z');
+  await layer.click();
+  await open();
+  await hub.getByRole('button', { name: 'Body', exact: true }).last().click();
+  await toggle.click();
+  await inspector.getByRole('searchbox').fill(head);
+  await inspector.getByText('No matching layers').waitFor();
+  await inspector.getByRole('searchbox').fill('Winter pin');
+  await layer.waitFor();
+  const moved = (await exportLook(page)).preset.partStates;
+  const [body] = extras(moved);
+  assert.equal(extras(moved).length, 1);
+  assert.notEqual(body, head);
+  assert.equal(moved[body].visible, false);
+  // A later correction cannot take back a frame that exposed a hidden picture.
+  assert.deepEqual((await firstWornAt('body')).partStates[body], moved[body]);
+  assert.equal(await layer.getAttribute('aria-pressed'), 'false');
+  await layer.press('Control+z');
+  assert.deepEqual((await exportLook(page)).preset.partStates, { ...moved, [body]: worn[head] });
+  await layer.press('Control+Shift+z');
+  assert.deepEqual((await exportLook(page)).preset.partStates, moved);
+  await open();
+  await hub.getByRole('button', { name: 'Take off', exact: true }).click();
+  await layer.waitFor({ state: 'detached' });
+  await toggle.click();
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(extras((await exportLook(page)).preset.partStates), []);
 });

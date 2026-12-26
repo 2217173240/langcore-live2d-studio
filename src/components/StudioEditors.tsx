@@ -346,7 +346,7 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
           </div>
 
           {/* Count + Reset + Export */}
-          <div className="flex flex-wrap items-center justify-between gap-1 px-0.5">
+          <div className="studio-layer-tools flex flex-wrap items-center justify-between gap-1 px-0.5">
             <span className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
               {t.layersCount} ({filteredParts.length})
             </span>
@@ -394,7 +394,7 @@ export const LayerEditor: React.FC<LayerEditorProps> = React.memo(
           </div>
 
           {/* Filter pills + Expand/Collapse All */}
-          <div className="flex items-center justify-between gap-1 flex-wrap pb-0.5">
+          <div className="studio-layer-tools flex items-center justify-between gap-1 flex-wrap pb-0.5">
             <div className="flex items-center gap-1 flex-wrap">
               {PART_FILTERS.map((fid) => {
                 const active = partFilter === fid;

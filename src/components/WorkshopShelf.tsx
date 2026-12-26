@@ -11,8 +11,8 @@ const LazyWorkshopDrawer = lazy(() =>
   import('./WorkshopDrawer').then((m) => ({ default: m.WorkshopDrawer })),
 );
 
-// Only bundle the 6 closed-pill avatars eagerly; the full gallery JSON, prompt, and 45 covers
-// load lazily when the user opens the drawer. Literal paths keep single-pack ZIP builds clean.
+// Resolve just the pill's URLs here. Native lazy loading defers covers hidden by
+// the responsive layout until they fit. The single-pack ZIP omits workshop art.
 const PILL_COVER_FILES = [
   'bv1ceuhzuer3.jpg',
   'bv1kcuezieai.jpg',
@@ -253,6 +253,7 @@ export const WorkshopShelf: React.FC<WorkshopShelfProps> = ({ placement, onOpenC
               <img
                 key={piece.key}
                 src={piece.src}
+                loading={index === 0 ? 'eager' : 'lazy'}
                 alt=""
                 className={`rounded-full object-cover ${placement === 'mobile' ? 'w-7 h-7' : 'w-8 h-8'}`}
                 style={{

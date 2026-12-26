@@ -283,3 +283,19 @@ export function resumeMediaAudioGraph(graph: CachedMediaAudioGraph | null): void
     void graph.ctx.resume().catch(() => undefined);
   }
 }
+
+/** Keep the single-use element binding for replay, but stop the audio clock while idle. */
+export function suspendMediaAudioGraph(audioEl: HTMLAudioElement): void {
+  const ctx = MEDIA_AUDIO_GRAPH_CACHE.get(audioEl)?.ctx;
+  if (ctx?.state === 'running') {
+    void ctx.suspend().catch(error => {
+      if (ctx.state !== 'closed') console.warn('Failed to suspend music playback', error);
+    });
+  }
+}
+
+/** Only the owner of a permanently detached element may close its shared graph. */
+export function closeMediaAudioGraph(audioEl: HTMLAudioElement): void {
+  const ctx = MEDIA_AUDIO_GRAPH_CACHE.get(audioEl)?.ctx;
+  if (ctx && ctx.state !== 'closed') void ctx.close();
+}

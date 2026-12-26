@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
@@ -124,6 +124,44 @@ async function openRepository(t, page, origin) {
   };
   return { repo, hub, open, load, button, write, requests };
 }
+
+browserTest('a late URL package respects a manual return to the original character', async (t, { page, origin }) => {
+  if (!existsSync(new URL('../../public/characters/sori/rig.json', import.meta.url))) {
+    return t.skip('The single-character source ZIP omits Sori');
+  }
+  const { repo, hub, open, button, write, requests } = await openRepository(t, page, origin);
+  write('red', null);
+  const gate = Promise.withResolvers();
+  t.after(() => gate.resolve());
+  await page.route('**/langcore.json*', async route => {
+    await gate.promise;
+    await route.fallback();
+  });
+  await page.goto(origin + '/?mode=manual&pkg=' + repo);
+  await page.getByTestId('outfit-accessories-toggle').waitFor();
+  const switcher = name => page.getByRole('button', { name: new RegExp('Switch Character · ' + name) });
+  for (const [from, to] of [['LangCore', 'Sori'], ['Sori', 'LangCore']]) {
+    await switcher(from).click();
+    await page.getByRole('dialog').getByRole('button', { name: to, exact: true }).click();
+    await switcher(to).waitFor();
+  }
+  await page.getByRole('button', { name: 'A', exact: true }).click();
+  gate.resolve();
+  await open();
+  await button('GitHub Repo').click();
+  await hub.getByRole('link', { name: repo, exact: true }).waitFor();
+  assert.equal(requests.includes('rig.json'), false);
+  assert.ok(await page.getByRole('button', { name: 'Undo', exact: true }).isEnabled());
+  await button('Set as Main').click();
+  await open();
+  await button('Active Main').waitFor();
+  assert.ok(requests.includes('rig.json'));
+  // A fresh visit without an intervening selection still activates the linked pack.
+  await page.reload();
+  await open();
+  await button('GitHub Repo').click();
+  await button('Active Main').waitFor();
+});
 
 browserTest('approved SDK storage respects persisted quotas across stop, restart and uninstall', async (t, { page, origin }) => {
   const { repo, hub, button, write, load } = await openRepository(t, page, origin);

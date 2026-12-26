@@ -59,6 +59,7 @@ export interface HoloCardFrameInput {
 }
 
 interface HoloCardStageProps {
+  loadExporter: () => Promise<typeof import('../engine/holoCardExport')>;
   characterName: string;
   characterSubtitle: string;
   characterId: string;
@@ -70,7 +71,7 @@ interface HoloCardStageProps {
   live2dCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   renderLive2d?: () => void;
   onChangeSettings: (patch: Partial<HoloCardSettings>) => void;
-  onExit: () => void;
+  onClose: () => void;
   onShare: () => void;
   onToast: (message: string) => void;
 }
@@ -100,6 +101,7 @@ function sourceToDisplayUrl(src: HTMLCanvasElement | HTMLImageElement, jpeg = fa
 
 export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
   ({
+    loadExporter,
     characterName,
     characterSubtitle,
     characterId,
@@ -111,7 +113,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
     live2dCanvasRef,
     renderLive2d,
     onChangeSettings,
-    onExit,
+    onClose: onExit,
     onShare,
     onToast,
   }) => {
@@ -886,9 +888,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       const backSnapshot = importedBundle?.back;
 
       // Lazy-load the standalone offline HTML generator only when the user exports.
-      const { buildStandaloneHoloCardHtml, captureCroppedCardLayerDataUrl } = await import(
-        '../engine/holoCardExport'
-      );
+      const { buildStandaloneHoloCardHtml, captureCroppedCardLayerDataUrl } = await loadExporter();
       if (!mountedRef.current) return;
 
       const characterDataUrl = captureCroppedCardLayerDataUrl(charSource, cardAspect, 920);
@@ -947,6 +947,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       defaultBackUrl,
       importedBundle,
       live2dCanvasRef,
+      loadExporter,
       renderLive2d,
       onToast,
       settings.bgPreset,

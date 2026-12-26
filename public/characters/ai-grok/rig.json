@@ -989,10 +989,10 @@
       "meshRows": 6,
       "src": "./characters/ai-grok/parts/collar_front.png",
       "bounds": {
-        "x": 585,
-        "y": 437,
-        "w": 102,
-        "h": 150
+        "x": 573,
+        "y": 438,
+        "w": 112,
+        "h": 231
       },
       "visible": true,
       "opacity": 1

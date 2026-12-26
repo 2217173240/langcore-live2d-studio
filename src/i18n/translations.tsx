@@ -236,6 +236,7 @@ export interface TranslationDict {
   toastIphoneInvalidIp: string;
   toastIphoneRequested: string;
   toastIphoneDisconnected: string;
+  toastIphoneDisconnectFailed: string;
   toastIphoneConnectFailed: string;
   toastObsUrlCopied: string;
   shareLink: string;
@@ -637,6 +638,7 @@ const ZH_CN: TranslationDict = {
   toastIphoneInvalidIp: '请输入有效的 IPv4 地址（例如 192.168.1.105）',
   toastIphoneRequested: '已请求 iPhone 面捕，请保持 VTube Studio 在前台',
   toastIphoneDisconnected: '已断开 iPhone 面捕',
+  toastIphoneDisconnectFailed: '无法确认 iPhone 面捕已断开。请检查本地桥接服务后重试。',
   toastIphoneConnectFailed: '连接 iPhone 失败',
   toastObsUrlCopied: '已复制 OBS 透明源链接',
   shareLink: '分享',
@@ -1120,6 +1122,7 @@ const ZH_TW: TranslationDict = {
   toastIphoneInvalidIp: '請輸入有效的 IPv4 位址（例如 192.168.1.105）',
   toastIphoneRequested: '已請求 iPhone 面捕，請保持 VTube Studio 在前景',
   toastIphoneDisconnected: '已中斷 iPhone 面捕',
+  toastIphoneDisconnectFailed: '無法確認 iPhone 面捕已中斷。請檢查本機橋接服務後重試。',
   toastIphoneConnectFailed: '連線 iPhone 失敗',
   toastObsUrlCopied: '已複製 OBS 透明來源連結',
   shareLink: '分享',
@@ -1603,6 +1606,7 @@ const EN: TranslationDict = {
   toastIphoneInvalidIp: 'Enter a valid IPv4 address (e.g. 192.168.1.105)',
   toastIphoneRequested: 'Requested iPhone stream — keep VTube Studio open',
   toastIphoneDisconnected: 'iPhone disconnected',
+  toastIphoneDisconnectFailed: 'Could not confirm iPhone disconnection. Check the local bridge and try again.',
   toastIphoneConnectFailed: 'Failed to connect to iPhone',
   toastObsUrlCopied: 'OBS transparent URL copied',
   shareLink: 'Share',
@@ -2086,6 +2090,7 @@ const JA: TranslationDict = {
   toastIphoneInvalidIp: '有効な IPv4 アドレスを入力してください',
   toastIphoneRequested: 'iPhone に要求しました（VTube Studio を前面に保持）',
   toastIphoneDisconnected: 'iPhone 接続を解除しました',
+  toastIphoneDisconnectFailed: 'iPhone の切断を確認できません。ローカルブリッジを確認して再試行してください。',
   toastIphoneConnectFailed: 'iPhone への接続に失敗しました',
   toastObsUrlCopied: 'OBS 透過 URL をコピーしました',
   shareLink: '共有',
@@ -2569,6 +2574,7 @@ const KO: TranslationDict = {
   toastIphoneInvalidIp: '유효한 IPv4 주소를 입력하세요',
   toastIphoneRequested: 'iPhone 트래킹 요청됨 (VTube Studio 활성화 유지)',
   toastIphoneDisconnected: 'iPhone 연결 해제됨',
+  toastIphoneDisconnectFailed: 'iPhone 연결 해제를 확인할 수 없습니다. 로컬 브리지를 확인한 후 다시 시도하세요.',
   toastIphoneConnectFailed: 'iPhone 연결 실패',
   toastObsUrlCopied: 'OBS 투명 소스 URL 복사됨',
   shareLink: '공유',

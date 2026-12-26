@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import { browserTest } from '../helpers/browser.mjs';
 
+browserTest('closing the character picker returns keyboard focus to Switch Character', async (_, { page, origin }) => {
+  await page.goto(origin + '/?mode=manual&char=langcore');
+  const trigger = page.getByRole('button', { name: /^Switch Character ·/ });
+  await trigger.press('Enter');
+  const picker = page.getByRole('dialog', { name: 'Switch Character' });
+  await picker.waitFor();
+  await page.keyboard.press('Escape');
+  await picker.waitFor({ state: 'hidden' });
+  assert.ok(await trigger.evaluate(button => button === document.activeElement));
+});
+
 browserTest('aborting an in-flight texture load or a cached switch leaves the installed rig ready', async (_, { page, origin }) => {
   await page.goto(origin + '/__blank');
   const installed = await page.evaluate(async () => {

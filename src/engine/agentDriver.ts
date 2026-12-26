@@ -168,6 +168,8 @@ export interface AgentDriverHooks {
   onExpression?: (expressionId: string) => void;
   onProps?: (props: Record<string, boolean>) => void;
   onCharacter?: (characterId: string) => void;
+  /** Studio can wait for an explicit switch or a previous state command's pending selection. */
+  prepareCharacter?: (characterId: string | undefined, signal?: AbortSignal) => boolean | Promise<boolean>;
   onStateChange?: (state: AgentSemanticState) => void;
 }
 
@@ -241,6 +243,7 @@ export class AgentDriverEngine {
   private clipSeq = 0;
   private startingClip = false;
   private startingClipReq: QueuedClip | null = null;
+  private characterLoad: AbortController | null = null;
   private paused = false;
   private queue: QueuedClip[] = [];
   private active: ActiveClip | null = null;
@@ -544,6 +547,8 @@ export class AgentDriverEngine {
     // During a primary handoff a former owner can also have explicitly targeted work.
     if (current && matches(current)) {
       this.clipSeq += 1;
+      this.characterLoad?.abort();
+      this.characterLoad = null;
       this.startingClip = false;
       this.startingClipReq = null;
       if (this.active) {
@@ -575,6 +580,8 @@ export class AgentDriverEngine {
     this.devPcmSource = null;
     this.reconnectPaused = false;
     this.clipSeq += 1;
+    this.characterLoad?.abort();
+    this.characterLoad = null;
     this.startingClip = false;
     this.startingClipReq = null;
     this.queue.length = 0;
@@ -760,9 +767,14 @@ export class AgentDriverEngine {
     }
   }
 
-  private applyStateCommand(requestId: string, payload: AgentStateRequest): void {
-    if (typeof payload.characterId === 'string' && payload.characterId) {
-      this.hooks.onCharacter?.(payload.characterId);
+  private applyAppearance(payload: AgentStateRequest, signal?: AbortSignal): boolean | Promise<boolean> {
+    let ready: boolean | Promise<boolean> = true;
+    const id = typeof payload.characterId === 'string' && payload.characterId || undefined;
+    if (this.hooks.prepareCharacter && (id || signal)) {
+      ready = this.hooks.prepareCharacter(id, signal);
+      if (!ready) return false;
+    } else if (id) {
+      this.hooks.onCharacter?.(id);
     }
     if (typeof payload.expression === 'string' && payload.expression) {
       this.hooks.onExpression?.(payload.expression);
@@ -772,6 +784,11 @@ export class AgentDriverEngine {
       // Report updated prop visibility right after React flushes
       this.scheduleCapabilitiesNotify();
     }
+    return ready;
+  }
+
+  private applyStateCommand(requestId: string, payload: AgentStateRequest): void {
+    this.applyAppearance(payload);
     const clearParams = payload.params === null;
     const hasValidParams = isPlainRecord(payload.params);
     if (payload.state || hasValidParams || clearParams) {
@@ -846,17 +863,12 @@ export class AgentDriverEngine {
         if (this.disposed || this.paused || seq !== this.clipSeq) return;
       }
 
-      // Apply declarative character, expression and prop updates only once the clip commits
-      if (typeof payload.characterId === 'string' && payload.characterId) {
-        this.hooks.onCharacter?.(payload.characterId);
-      }
-      if (typeof payload.expression === 'string' && payload.expression) {
-        this.hooks.onExpression?.(payload.expression);
-      }
-      if (isPlainRecord(payload.props) && Object.keys(payload.props).length > 0) {
-        this.hooks.onProps?.(payload.props as Record<string, boolean>);
-        this.scheduleCapabilitiesNotify();
-      }
+      if (this.hooks.prepareCharacter) this.characterLoad = new AbortController();
+      const ready = this.applyAppearance(payload, this.characterLoad?.signal);
+      const installed = typeof ready === 'boolean' ? ready : await ready;
+      if (this.disposed || this.paused || seq !== this.clipSeq) return;
+      this.characterLoad = null;
+      if (!installed) throw new Error('Requested character was not installed');
 
       const keyframes = Array.isArray(payload.keyframes) ? payload.keyframes : [];
       const compiledKeyframes = keyframes.length > 0 ? compileAgentKeyframes(keyframes) : null;
@@ -967,6 +979,7 @@ export class AgentDriverEngine {
       }
     } finally {
       if (seq === this.clipSeq) {
+        this.characterLoad = null;
         this.startingClip = false;
         this.startingClipReq = null;
       }
