@@ -396,6 +396,32 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
   }
 });
 
+test('aborting a concurrent writer and failing to save a preview leave the playable pack intact', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-writer-preview-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const target = path.join(root, 'pack');
+  const header = { modelName: 'Arm', headPivot: [8, 6], eyeLCenter: [10, 4], eyeRCenter: [6, 4], mouthCenter: [8, 5] };
+  const start = () => createAtomicPackWriter(target, 'pack', 16, 16);
+  const addArm = (writer, color) => writer.registerPart({
+    id: 'arm_L', group: 'body', name: 'Arm', nameZh: 'Arm', pivotPx: [8, 8],
+    png: makePng(16, 16, (x, y) => (x > 3 && x < 12 && y > 3 && y < 12 ? color : [0, 0, 0, 0])),
+  });
+  const first = start();
+  const abandoned = start();
+  addArm(first, [255, 0, 0, 255]);
+  abandoned.abort();
+  first.commit(header);
+  const getColor = () => readPixel(PNG.sync.read(fs.readFileSync(path.join(target, 'parts/arm_L.png'))), 6, 6);
+  const next = start();
+  addArm(next, [0, 0, 255, 255]);
+  assert.throws(() => next.commit(header, path.join(root, 'missing/preview.png')), { code: 'ENOENT' });
+  assert.deepEqual(getColor(), [255, 0, 0, 255]);
+  const preview = path.join(target, 'preview.png');
+  next.commit(header, preview);
+  assert.deepEqual(getColor(), [0, 0, 255, 255]);
+  assert.deepEqual(readPixel(PNG.sync.read(fs.readFileSync(preview)), 8, 8), [0, 0, 255, 255]);
+});
+
 test('createAtomicPackWriter rejects a duplicate part id before overwriting its texture', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-writer-dup-'));
   try {

@@ -724,7 +724,7 @@ export function extractLayerAlpha(src, { mode = 'auto', minTransparentRatio = 0.
 export function createAtomicPackWriter(targetDir, packId, width, height) {
   const parentDir = path.dirname(targetDir);
   fs.mkdirSync(parentDir, { recursive: true });
-  const stageDir = path.join(parentDir, `.${packId}.staging.${process.pid}.${Date.now()}`);
+  const stageDir = fs.mkdtempSync(path.join(parentDir, `.${packId}.staging.`));
   const stagePartsDir = path.join(stageDir, 'parts');
   fs.mkdirSync(stagePartsDir, { recursive: true });
 
@@ -964,23 +964,19 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
       throw new Error(`${packId}: staging verification failed\n${details}`);
     }
 
-    if (fs.existsSync(targetDir)) {
-      const backupDir = path.join(parentDir, `.${packId}.backup.${process.pid}.${Date.now()}`);
-      fs.renameSync(targetDir, backupDir);
-      try {
-        fs.renameSync(stageDir, targetDir);
-      } catch (err) {
-        fs.renameSync(backupDir, targetDir);
-        throw err;
-      }
-      fs.rmSync(backupDir, { recursive: true, force: true });
-    } else {
+    const backupDir = fs.existsSync(targetDir) ? `${stageDir}.backup` : null;
+    if (backupDir) fs.renameSync(targetDir, backupDir);
+    let installed = false;
+    try {
       fs.renameSync(stageDir, targetDir);
+      installed = true;
+      if (sanityOutPath) fs.writeFileSync(sanityOutPath, PNG.sync.write(compositePng));
+    } catch (err) {
+      if (installed) fs.renameSync(targetDir, stageDir);
+      if (backupDir) fs.renameSync(backupDir, targetDir);
+      throw err;
     }
-
-    if (sanityOutPath) {
-      fs.writeFileSync(sanityOutPath, PNG.sync.write(compositePng));
-    }
+    if (backupDir) fs.rmSync(backupDir, { recursive: true, force: true });
     return rig;
   }
 
