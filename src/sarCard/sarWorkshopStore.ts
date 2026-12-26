@@ -1,6 +1,8 @@
 // The user's own SAR workshop: cards, faces and effects saved in this browser (IndexedDB).
 // Nothing is uploaded anywhere; sharing happens through exported files.
 import { FILE_SUFFIX, LIMITS, NEWER_VERSION, itemFromFile, itemToFile, type SarItem } from './sarPresets';
+import { downloadBlob } from '../utils/downloadBlob';
+export { downloadBlob };
 
 const DB_NAME = 'langcore-sar-workshop';
 const STORE = 'items';
@@ -108,17 +110,6 @@ export function onItemsChange(fn: () => void): () => void {
 export function downloadItem(item: SarItem, fileName?: string): void {
   const name = fileName ?? `${item.name.replace(/[\\/:*?"<>|]+/g, '_') || 'sar-card'}${FILE_SUFFIX}`;
   downloadBlob(new Blob([itemToFile(item)], { type: 'application/json' }), name);
-}
-
-export function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export type ImportFailure = 'bad' | 'big' | 'newer' | 'storage';
