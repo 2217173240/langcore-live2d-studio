@@ -20,14 +20,19 @@ browserTest('parameter commands reveal collapsed groups and focus editable and r
   await page.locator('[data-parameter="ParamHairFront"]:focus input:disabled').waitFor();
 });
 
-for (const cancel of [false, true]) {
-  browserTest(`a parameter command ${cancel ? 'can be cancelled' : 'keeps its target'} while the mobile editor loads`, async (_, { page, origin }) => {
+for (const [outcome, expected] of [
+  ['load', 'keeps its target until the mobile editor loads'],
+  ['cancel', 'can be cancelled while the mobile editor loads'],
+  ['fail', 'does not steal desktop focus after the mobile editor fails to load'],
+]) {
+  browserTest(`a parameter command ${expected}`, async (_, { page, origin }) => {
     const pending = Promise.withResolvers();
     const release = Promise.withResolvers();
     await page.route('**/MobileStudioChrome.tsx*', async route => {
       pending.resolve();
       await release.promise;
-      await route.continue();
+      if (outcome === 'fail') await route.abort('failed');
+      else await route.continue();
     });
     try {
       await page.goto(origin + '/?mode=manual');
@@ -35,12 +40,17 @@ for (const cancel of [false, true]) {
       await page.setViewportSize({ width: 420, height: 850 });
       await pending.promise;
       await openParameter(page, 'ParamBrowLY');
-      if (cancel) await page.keyboard.press('Escape');
+      if (outcome === 'cancel') await page.keyboard.press('Escape');
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     } finally {
       release.resolve();
     }
-    if (cancel) {
+    if (outcome === 'fail') {
+      await page.getByRole('alert').filter({ hasText: 'Failed to load panel' }).waitFor();
+      await page.setViewportSize({ width: 1440, height: 960 });
+      await page.locator('[data-parameter="ParamAngleX"]').waitFor();
+      assert.equal(await page.locator('[data-parameter="ParamBrowLY"]').count(), 0);
+    } else if (outcome === 'cancel') {
       await page.locator('.studio-more').waitFor();
       await page.keyboard.press('i');
       await page.locator('[data-parameter="ParamAngleX"]').waitFor();
