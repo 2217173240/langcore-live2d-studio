@@ -433,7 +433,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
   let primaryClientId: string | null = null;
 
   let currentState: AgentSemanticState = 'idle';
-  let cachedStatePatch: AgentStateRequest | null = null;
+  const stateByRole: Record<AgentClientRole, AgentStateRequest | null> = { studio: null, pet: null };
   // A caller may reuse requestId. Each delivery has one owner through the final file commit.
   const playbacks = new Map<string, Playback>();
   // Only live, standalone HTTP uploads need a separate claim. A new recording
@@ -493,6 +493,12 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     if (!primaryClientId) return [];
     const primary = clients.get(primaryClientId);
     return primary && primary.ws.readyState === WS_OPEN ? [primary] : [];
+  }
+
+  function replayRoles(target: AgentTarget): AgentClientRole[] {
+    // Primary is elected on connection. Keep its existing handoff behavior, but
+    // never fold a Studio-only patch into Pet's snapshot or vice versa.
+    return target === 'studio' || target === 'pet' ? [target] : ['studio', 'pet'];
   }
 
   function interruptPlaybacks(
@@ -568,7 +574,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       primary: clientId === primaryClientId,
     });
 
-    // If an agent already configured semantic state/props before this tab connected, sync it once
+    const cachedStatePatch = stateByRole[role];
     if (cachedStatePatch) {
       safeSend(ws, {
         type: 'state',
@@ -1094,7 +1100,10 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       if (payload.state) {
         currentState = payload.state;
       }
-      cachedStatePatch = mergeCachedStatePatch(cachedStatePatch, payload, requestId);
+      const patch = { ...payload, requestId, target };
+      for (const role of replayRoles(target)) {
+        stateByRole[role] = mergeCachedStatePatch(stateByRole[role], patch, requestId);
+      }
 
       const targets = resolveTargets(target);
       let deliveredTo = 0;
@@ -1103,7 +1112,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
           safeSend(client.ws, {
             type: 'state',
             requestId,
-            payload: { ...payload, requestId, target },
+            payload: patch,
           })
         ) {
           deliveredTo += 1;
@@ -1113,7 +1122,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       sendJson(res, 200, {
         ok: true,
         requestId,
-        state: currentState,
+        state: target === 'studio' || target === 'pet' ? stateByRole[target]?.state ?? 'idle' : currentState,
         target,
         deliveredTo,
       });
@@ -1140,7 +1149,10 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
 
       if (resetState) {
         currentState = 'idle';
-        cachedStatePatch = null;
+        // An engine reconnecting after a lost socket still holds its previous pose.
+        for (const role of replayRoles(target)) {
+          stateByRole[role] = { requestId, target, state: 'idle' };
+        }
       }
 
       const targets = resolveTargets(target);

@@ -50,6 +50,8 @@ curl -s -X POST http://127.0.0.1:5179/api/agent/state \
 
 Supported `state` values: `idle`, `listening`, `thinking`, `speaking`, `working`, `error`. Optional persistent parameter overrides can be passed via `params`; transitioning to `state: "idle"` without `params` or explicitly passing `"params": null` clears them.
 
+State updates default to `target: "all"`. Set `target: "studio"` or `target: "pet"` to update only that role, including when it connects later. Each role keeps its own character, expression, props and parameter overrides in the running bridge. A broadcast updates the supplied fields for both roles. An interrupt with `resetState: true` and a specific role clears that role’s saved state.
+
 ### 3. Stream Speech & Keyframe Performances (FIFO Queue)
 
 ```bash
