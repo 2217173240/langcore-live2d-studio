@@ -34,6 +34,9 @@ for (const [panel, open, ready] of [
   ['SarCardStage', page => page.getByRole('button', { name: /LangCore SAR 3D card/ }).click(), '.sar-play:enabled'],
 ]) {
   browserTest(`${panel} can retry or close offline without losing the pose or undo`, async (_, { origin, page }) => {
+    // The narrow SAR preview opens without also rendering the library's cover gallery.
+    const preview = panel === 'SarCardStage';
+    if (preview) await page.setViewportSize({ width: 760, height: 900 });
     const pending = Promise.withResolvers();
     let offline = true;
     let first = true;
@@ -45,7 +48,11 @@ for (const [panel, open, ready] of [
     });
     await page.goto(origin + '/?mode=manual');
     const angle = page.locator(yawInput);
-    await angle.waitFor();
+    const showPose = async () => {
+      if (preview) await page.getByRole('button', { name: 'Params', exact: true }).click();
+      await angle.waitFor();
+    };
+    await showPose();
     await page.locator('.animate-spin').first().waitFor({ state: 'hidden' });
     const initial = await angle.inputValue();
     await angle.press('End');
@@ -57,6 +64,7 @@ for (const [panel, open, ready] of [
     await request.abort('internetdisconnected');
     const alert = page.getByRole('alert');
     await alert.getByRole('button', { name: 'Close' }).click();
+    await showPose();
     assert.equal(await angle.inputValue(), edited);
     await page.keyboard.press('?');
     const shortcuts = page.locator('dialog[open] kbd').first();
@@ -72,8 +80,10 @@ for (const [panel, open, ready] of [
     offline = false;
     await alert.getByRole('button', { name: 'Retry' }).click();
     await page.locator(ready).waitFor();
+    if (preview) await page.locator('.sar-canvas canvas').waitFor();
     await page.keyboard.press('Escape');
     await page.locator(ready).waitFor({ state: 'hidden' });
+    await showPose();
     assert.equal(await angle.inputValue(), edited);
     await verifyPoseHistory(page, initial, edited);
   });
