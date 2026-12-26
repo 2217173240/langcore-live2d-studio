@@ -38,6 +38,7 @@ import {
   type PetLiveFrame,
   type PetMainAction,
   type PetPartStateMap,
+  type PetRuntimeStatus,
   type PetSyncState,
 } from './types/petBridge';
 import { AgentDriverEngine } from './engine/agentDriver';
@@ -92,6 +93,8 @@ const DEFAULT_PHYSICS: PhysicsConfig = {
 const DEFAULT_TRACKING_CONFIG: FaceTrackingConfig = createDefaultTrackingConfig({
   showLandmarks: false,
 });
+
+type PetMediaStatus = Partial<Pick<PetRuntimeStatus, 'webcamActive' | 'audioActive'>>;
 
 const PET_RENDER_OPTIONS: RenderOptions = {
   showMeshWireframe: false,
@@ -258,16 +261,7 @@ export function PetApp() {
   });
   const webcamStartPromiseRef = useRef<Promise<void> | null>(null);
   const audioStartPromiseRef = useRef<Promise<void> | null>(null);
-  const publishStatusRef = useRef<
-    (overrides?: {
-      visible?: boolean;
-      clickThroughLocked?: boolean;
-      captureProtected?: boolean;
-      characterId?: string;
-      webcamActive?: boolean;
-      audioActive?: boolean;
-    }) => void
-  >(() => {});
+  const publishStatusRef = useRef<(overrides?: PetMediaStatus) => void>(() => {});
   const loadFailedRef = useRef(t.loadFailed);
   loadFailedRef.current = t.loadFailed;
   const errorTelemetrySentRef = useRef(false);
@@ -288,41 +282,30 @@ export function PetApp() {
   }, []);
 
   const publishStatus = useCallback(
-    (overrides?: {
-      visible?: boolean;
-      clickThroughLocked?: boolean;
-      captureProtected?: boolean;
-      characterId?: string;
-      webcamActive?: boolean;
-      audioActive?: boolean;
-    }) => {
-      const nextVisible = overrides?.visible ?? visible;
-      const nextLocked = overrides?.clickThroughLocked ?? clickThroughLocked;
-      const nextCaptureProtected = overrides?.captureProtected ?? captureProtected;
-      const nextChar = overrides?.characterId ?? characterId;
+    (overrides?: PetMediaStatus) => {
       const nextWebcam = overrides?.webcamActive ?? webcamActive;
       const nextAudio = overrides?.audioActive ?? audioActive;
 
       window.petAPI?.syncTrayState({
-        characterId: nextChar,
+        characterId,
         characters,
         webcamActive: nextWebcam,
         audioActive: nextAudio,
         menuLabels: t.petMenu,
       });
 
-      if (!mainStateHydrated || !findCharacterPack(nextChar)) return;
+      if (!mainStateHydrated || !findCharacterPack(characterId)) return;
 
       socketRef.current?.send({
         type: 'pet:status',
         status: {
           available: true,
           open: true,
-          visible: nextVisible,
-          clickThroughLocked: nextLocked,
-          captureProtected: nextCaptureProtected,
+          visible,
+          clickThroughLocked,
+          captureProtected,
           captureProtectionSupported,
-          characterId: nextChar,
+          characterId,
           webcamActive: nextWebcam,
           audioActive: nextAudio,
           electronAvailable: true,
@@ -1230,6 +1213,12 @@ export function PetApp() {
     calibratePet,
   ]);
 
+  // Hidden telemetry and rendered poses use the same downward-gaze compensation.
+  const stepPetTracking = useCallback(
+    () => trackerRef.current.step(trackingConfigRef.current, { petEyeCompensation: true }),
+    []
+  );
+
   // Keep Studio's camera status current at low frequency without running physics.
   useEffect(() => {
     if (rendering || !webcamActive) return;
@@ -1239,11 +1228,11 @@ export function PetApp() {
         handlePetCameraEnded();
         return;
       }
-      const { telemetry } = trackerRef.current.step(trackingConfigRef.current, { petEyeCompensation: true });
+      const { telemetry } = stepPetTracking();
       socketRef.current?.send({ type: 'pet:telemetry', telemetry });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [handlePetCameraEnded, rendering, webcamActive]);
+  }, [handlePetCameraEnded, rendering, stepPetTracking, webcamActive]);
 
   // Chromium can still schedule frames if the tray hid the window before ready-to-show.
   useStudioRenderLoop({
@@ -1281,10 +1270,7 @@ export function PetApp() {
       let trackedFace: Partial<ParamValues> | null = null;
       const webcamRunning = trackerRef.current.isRunning();
       if (webcamRunning) {
-        const { params: tracked, telemetry: tel } = trackerRef.current.step(
-          trackingConfigRef.current,
-          { petEyeCompensation: true }
-        );
+        const { params: tracked, telemetry: tel } = stepPetTracking();
         if (tracked && tel.faceDetected) {
           trackedFace = tracked;
           allowAutoBlink = false;
