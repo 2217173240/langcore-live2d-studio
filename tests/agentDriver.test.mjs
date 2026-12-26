@@ -728,7 +728,7 @@ test('aborted or prematurely closed export uploads clean up temp files and settl
   }
 });
 
-test('POST /api/agent/state clears stale cachedStatePatch.params when transitioning to idle', async () => {
+test('state patches preserve explicit idle overrides and clear stale parameters', () => {
   const merged1 = mergeCachedStatePatch(
     null,
     { state: 'thinking', params: { ParamAngleX: 20 } },
@@ -771,8 +771,9 @@ test('POST /api/agent/state clears stale cachedStatePatch.params when transition
     'req-5'
   );
   assert.equal('params' in mergedNullParams, false);
+});
 
-  // End-to-end check: newly connected tab after idle transition must not receive old params
+test('an aborted state request settles without changing the avatar state', async () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-state-'));
   const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
   try {
@@ -789,30 +790,7 @@ test('POST /api/agent/state clears stale cachedStatePatch.params when transition
     abortJsonReq.emit('aborted');
     await abortPromise;
     assert.equal(abortJsonRes.statusCode, 400);
-
-    await core.handleHttpRequest(
-      makeMockReq({
-        method: 'POST',
-        url: '/api/agent/state',
-        body: { state: 'thinking', params: { ParamAngleX: 20 } },
-      }),
-      makeMockRes()
-    );
-    await core.handleHttpRequest(
-      makeMockReq({
-        method: 'POST',
-        url: '/api/agent/state',
-        body: { state: 'idle' },
-      }),
-      makeMockRes()
-    );
-
-    const lateWs = new MockWs();
-    core.handleWsConnection(lateWs, 'studio');
-    const syncMsg = lateWs.sent.find((m) => m.type === 'state');
-    assert.ok(syncMsg);
-    assert.equal(syncMsg.payload.state, 'idle');
-    assert.equal(syncMsg.payload.params, undefined);
+    assert.equal(core.getStatus().state, 'idle');
   } finally {
     await core.dispose();
     fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -2109,88 +2087,30 @@ test('export upload aborted before the write stream opens leaves no temp file', 
   }
 });
 
-test('idle state transitions clear stale cached params for newly connected clients', async () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-idle-'));
-  const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
-  try {
-    const thinkingRes = makeMockRes();
-    await core.handleHttpRequest(
-      makeMockReq({
-        method: 'POST',
-        url: '/api/agent/state',
-        body: { state: 'thinking', params: { ParamAngleX: 20 } },
-      }),
-      thinkingRes
-    );
-    assert.equal(thinkingRes.statusCode, 200);
-
-    const idleRes = makeMockRes();
-    await core.handleHttpRequest(
-      makeMockReq({ method: 'POST', url: '/api/agent/state', body: { state: 'idle' } }),
-      idleRes
-    );
-    assert.equal(idleRes.statusCode, 200);
-
-    const ws = new MockWs();
-    core.handleWsConnection(ws, 'studio');
-    const sync = ws.sent.find((m) => m.type === 'state');
-    assert.ok(sync, 'new client must receive the cached state sync');
-    assert.equal(sync.payload.state, 'idle');
-    assert.equal(
-      sync.payload.params,
-      undefined,
-      'stale params must not be re-applied to clients that connect after idle'
-    );
-    ws.close();
-  } finally {
-    await core.dispose();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-  }
-});
-
-test('state cache replaces params like live clients instead of merging them', async () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-state-replace-'));
-  const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
-  try {
-    const firstRes = makeMockRes();
-    await core.handleHttpRequest(
-      makeMockReq({
-        method: 'POST',
-        url: '/api/agent/state',
-        body: { state: 'thinking', params: { ParamAngleX: 20, ParamEyeLOpen: 0.3 } },
-      }),
-      firstRes
-    );
-    assert.equal(firstRes.statusCode, 200);
-
-    const ws1 = new MockWs();
-    core.handleWsConnection(ws1, 'studio');
-    const sync1 = ws1.sent.find((m) => m.type === 'state');
-    assert.ok(sync1, 'first client must receive cached state sync');
-    assert.deepEqual(sync1.payload.params, { ParamAngleX: 20, ParamEyeLOpen: 0.3 });
-    ws1.close();
-
-    const secondRes = makeMockRes();
-    await core.handleHttpRequest(
-      makeMockReq({
-        method: 'POST',
-        url: '/api/agent/state',
-        body: { params: { ParamAngleX: 5 } },
-      }),
-      secondRes
-    );
-    assert.equal(secondRes.statusCode, 200);
-
-    const ws2 = new MockWs();
-    core.handleWsConnection(ws2, 'studio');
-    const sync2 = ws2.sent.find((m) => m.type === 'state');
-    assert.ok(sync2, 'reconnecting client must receive cached state sync');
-    assert.deepEqual(sync2.payload.params, { ParamAngleX: 5 });
-    ws2.close();
-  } finally {
-    await core.dispose();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-  }
+test('a reconnected renderer samples only the latest overrides and clears them on idle', { timeout: 10000 }, async (t) => {
+  const { connect, post, status } = await playbackBridge(t);
+  const reconnect = async (patch) => {
+    const receipt = await post('state', patch);
+    const engine = await connect('studio');
+    await until(() => status().lastEvent?.requestId === receipt.requestId);
+    const frame = createDefaultParams();
+    for (let i = 0; i < 120; i++) engine.sample(frame, 1 / 60);
+    const state = engine.getSemanticState();
+    engine.dispose();
+    await until(() => status().connectedClients === 0);
+    return { state, frame };
+  };
+  const first = await reconnect({ state: 'thinking', params: { ParamAngleX: 20, ParamEyeLOpen: 0.3 } });
+  assert.equal(first.state, 'thinking');
+  assert.ok(Math.abs(first.frame.ParamAngleX - 20) < 0.001);
+  assert.ok(Math.abs(first.frame.ParamEyeLOpen - 0.3) < 0.001);
+  const next = await reconnect({ params: { ParamAngleX: 5 } });
+  assert.equal(next.state, 'thinking');
+  assert.ok(Math.abs(next.frame.ParamAngleX - 5) < 0.001);
+  assert.equal(next.frame.ParamEyeLOpen, createDefaultParams().ParamEyeLOpen);
+  const idle = await reconnect({ state: 'idle' });
+  assert.equal(idle.state, 'idle');
+  assert.deepEqual(idle.frame, createDefaultParams());
 });
 
 test('Gemini Live CLI finishes silent turns and reports rejected playback before the next turn', { timeout: 15000 }, async (t) => {
