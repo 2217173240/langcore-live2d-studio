@@ -164,7 +164,7 @@ export function restoreCharacter(state) {
   Object.assign(state, state.reloadSnapshot);
   state.reloadSnapshot = null;
   // A decode or readback started before Reload Disk must still see its original layer as obsolete.
-  state.parts = state.parts.map((part) => ({ ...part }));
+  state.parts = state.parts.map((part) => ({ ...part, lastLoaded: true }));
   return true;
 }
 
@@ -248,6 +248,7 @@ export async function refreshSavedPart(state, staging, charId, original, saved, 
   staging.readbacks.delete(part.id);
   if (!image) return { readFailed: true };
   state.diskImages.set(part.id, image);
+  part.lastLoaded = false;
   part.stats = { ...stats, relPath: rel };
   state.channelCache.clear();
   if (staging.get(part.id) === saved) staging.markSaved(part.id);
@@ -260,7 +261,7 @@ export async function refreshSavedPart(state, staging, charId, original, saved, 
  */
 export function createStagingStore({ onRevoke = null, allowedIds = null } = {}) {
   const staged = new Map();
-  // Reloading discards previews and replaces part objects, but does not cancel a POST.
+  // A successful reload discards previews and replaces part objects, but does not cancel a POST.
   const saving = new Set();
   const saveKey = (charId, partId) => JSON.stringify([charId, partId]);
   const allowSet = allowedIds ? new Set(allowedIds) : null;

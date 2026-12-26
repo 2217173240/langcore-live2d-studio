@@ -350,7 +350,7 @@
     </div>
     <div class="header-actions">
       <select id="charSelect" title="Character Pack"></select>
-      <button class="btn" id="reloadBtn" title="Reload textures from disk">Reload Disk</button>
+      <button class="btn" id="reloadBtn" title="Discard staged replacements after a successful reload">Reload Disk</button>
       <a class="btn primary" id="openStudioLink" href="#" target="_blank" rel="noopener">Open Studio ↗</a>
     </div>
   </header>
@@ -397,12 +397,12 @@
         <label><input type="checkbox" id="pivotChk" checked /> Pivot</label>
         <label><input type="checkbox" id="gridChk" checked /> Pixel Grid</label>
         <label id="compareWrap" style="display:none">
-          <input type="checkbox" id="compareChk" /> Show Original (Disk)
+          <input type="checkbox" id="compareChk" /> <span id="compareLabel">Show Original (Disk)</span>
         </label>
       </div>
 
       <div class="banner info" id="stagedBanner">
-        <span id="stagedBannerText">In-memory replacement staged (not written to disk yet).</span>
+        <span id="stagedBannerText">Staged in memory. A successful reload discards all staged replacements.</span>
         <div style="display:flex;gap:6px">
           <button class="btn sm danger" id="bannerDiscardBtn">Discard</button>
           <button class="btn sm ok" id="bannerSaveBtn">Save to Disk</button>
@@ -549,7 +549,7 @@ function loadImage(src) {
 }
 
 // Another tab can write between the part list (or POST) and the PNG read.
-const imageBytes = new WeakMap();
+const imageFiles = new WeakMap();
 async function loadDiskImage(src) {
   const response = await fetch(src);
   if (!response.ok) throw new Error(`Could not read ${src} (${response.status})`);
@@ -557,7 +557,7 @@ async function loadDiskImage(src) {
   const url = URL.createObjectURL(blob);
   try {
     const image = await loadImage(url);
-    imageBytes.set(image, blob.size);
+    imageFiles.set(image, blob);
     return image;
   } finally {
     URL.revokeObjectURL(url);
@@ -583,7 +583,7 @@ function getActiveStats(part) {
   return {
     width: img?.naturalWidth ?? 0,
     height: img?.naturalHeight ?? 0,
-    bytes: imageBytes.get(img) ?? part.stats?.bytes ?? 0,
+    bytes: imageFiles.get(img)?.size ?? part.stats?.bytes ?? 0,
     staged: false,
   };
 }
@@ -682,10 +682,12 @@ function renderMetaAndControls() {
   document.getElementById('stagePngInput').disabled = !p;
   const download = document.getElementById('downloadPngBtn');
   download.disabled = !p;
+  download.title = p?.lastLoaded && !staged ? 'Download the last loaded copy.' : '';
   download.textContent = p ? `Download ${textureDownload(p, staged, state.cacheBust).format}` : 'Download';
   document.getElementById('partMetaCard').hidden = !p;
   document.getElementById('discardPartBtn').disabled = !staged;
   document.getElementById('compareWrap').style.display = staged ? 'inline-flex' : 'none';
+  document.getElementById('compareLabel').textContent = p?.lastLoaded ? 'Show Last Loaded' : 'Show Original (Disk)';
   document.getElementById('stagedBanner').classList.toggle('show', Boolean(staged));
 
   const aspectBanner = document.getElementById('aspectBanner');
@@ -714,11 +716,11 @@ function renderMetaAndControls() {
     : '-';
   document.getElementById('mDims').textContent = `${stats.width}×${stats.height} (${(stats.bytes / 1024).toFixed(1)} KB)`;
   document.getElementById('mScale').textContent = `${scaleInfo.scaleX}× / ${scaleInfo.scaleY}×`;
-  document.getElementById('mState').textContent = staged ? 'Staged in memory' : 'On disk';
+  document.getElementById('mState').textContent = staged ? 'Staged in memory' : p.lastLoaded ? 'Last loaded' : 'On disk';
 
   document.getElementById('infoLeft').textContent =
     `${p.id} · z:${p.zIndex}${p.clipBy ? ` · clipBy:${p.clipBy}` : ''} · ${stats.width}×${stats.height}` +
-    (staged ? ' [STAGED]' : ' [DISK]');
+    (staged ? ' [STAGED]' : p.lastLoaded ? ' [LAST LOADED]' : ' [DISK]');
 }
 
 function getChannelImage(img, key, mode) {
@@ -976,6 +978,7 @@ async function stageReplacementFile(file) {
     }
 
     if (!current() || !state.parts.includes(p)) return;
+    imageFiles.set(img, blob);
     staging.stage(p.id, { bytes: buf, width, height, url, img, name: file.name });
     url = null; // The staging store owns the object URL.
     state.showOriginal = false;
@@ -1053,13 +1056,16 @@ async function saveSelectedPart() {
 function downloadSelectedTexture() {
   const p = getSelectedPart();
   if (!p) return;
-  const { href, name } = textureDownload(p, staging.get(p.id), state.cacheBust);
+  const staged = staging.get(p.id);
+  const { href, name } = textureDownload(p, staged, state.cacheBust);
+  const snapshot = p.lastLoaded && !staged && imageFiles.get(state.diskImages.get(p.id));
   const a = document.createElement('a');
-  a.href = href;
+  a.href = snapshot ? URL.createObjectURL(snapshot) : href;
   a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
+  if (snapshot) setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 const loadPack = createCharacterLoader(async (charId) => {
@@ -1071,8 +1077,10 @@ const loadPack = createCharacterLoader(async (charId) => {
 
 async function loadCharacter(charId, { reloading = false, saved } = {}) {
   state.visibleSaveErrors = null;
+  clearTimeout(toastTimer);
+  document.getElementById('toast').classList.remove('show');
   pendingFiles.clear();
-  staging.discardAll();
+  if (state.charId !== charId) staging.discardAll();
   beginCharacterLoad(state, charId);
   state.showOriginal = false;
   document.getElementById('compareChk').checked = false;
@@ -1099,6 +1107,8 @@ async function loadCharacter(charId, { reloading = false, saved } = {}) {
     return;
   }
   if (!data) return;
+  // Only the latest complete reload can release the old preview URLs.
+  staging.discardAll();
   state.reloadSnapshot = null;
   state.pack = data.pack;
   state.schema = data.schema;
@@ -1126,7 +1136,13 @@ async function loadCharacter(charId, { reloading = false, saved } = {}) {
 }
 
 // Wire events
-document.getElementById('charSelect').addEventListener('change', (e) => loadCharacter(e.target.value));
+document.getElementById('charSelect').addEventListener('change', (e) => {
+  if (staging.count() && !window.confirm('Switch characters and discard all staged replacements?')) {
+    e.target.value = state.charId;
+    return;
+  }
+  loadCharacter(e.target.value);
+});
 document.getElementById('reloadBtn').addEventListener('click', () => refreshPacks(true));
 document.querySelectorAll('[data-scope]').forEach((btn) => {
   btn.addEventListener('click', () => {
