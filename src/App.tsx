@@ -5526,7 +5526,7 @@ export function App() {
         handleToggleChrome();
       } else if (lower === 'a' && outfitAccessoryIds.length > 0) {
         e.preventDefault();
-        handleToggleOutfitAccessories();
+        if (!e.repeat) handleToggleOutfitAccessories();
       } else if (e.key === '0') {
         e.preventDefault();
         handleResetView();

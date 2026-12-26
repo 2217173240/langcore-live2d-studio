@@ -65,3 +65,21 @@ browserTest('a mode switch, another tab and the same vowel leave the original re
   await other.bringToFront();
   assert.equal((await exportLook(other)).activeVowelId, 'I');
 });
+
+browserTest('holding the outfit shortcut performs one edit and inline Undo restores the whole outfit', async (_, { page, origin }) => {
+  await page.goto(origin + '/');
+  const toggle = page.getByTestId('outfit-accessories-toggle');
+  await toggle.waitFor();
+  const before = await exportLook(page);
+  await page.keyboard.down('a');
+  await page.keyboard.down('a');
+  await page.keyboard.up('a');
+  assert.equal(await toggle.innerText(), 'Put Back');
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+  assert.equal(await toggle.innerText(), 'Take Off');
+  assert.deepEqual(await exportLook(page), before);
+  await page.keyboard.press('Control+Shift+z');
+  assert.equal(await toggle.innerText(), 'Put Back');
+  const removed = await exportLook(page);
+  assert.equal(removed.partStates.strap_L.visible, false);
+});
