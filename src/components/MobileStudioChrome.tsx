@@ -53,7 +53,7 @@ import { formatExpressionLabel, listExpressionPresets } from '../characters/expr
 import { countWornOutfitAccessories } from '../characters/outfitAccessories';
 import { CharacterSwitcher } from './CharacterSwitcher';
 import { useStudioExtras } from './studioI18nExtras';
-import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
+import { filterParamDefinitionsForCapabilities, PARAM_GROUP_ORDER } from './studioPanelModel';
 import { HoldPoseToggle } from './HoldPoseToggle';
 import { StudioSlider } from './StudioSlider';
 import { WebcamFpsCapControl } from './WebcamFpsCapControl';
@@ -172,15 +172,6 @@ const MODE_ITEMS: Array<{ id: TrackingMode; label: string; icon: React.ReactNode
   { id: 'manual', label: '手动', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
 ];
 
-
-const PARAM_GROUPS: Array<{ id: ParamGroupId; title: string }> = [
-  { id: 'head', title: '头部' },
-  { id: 'eyes', title: '眼部' },
-  { id: 'mouth', title: '口部' },
-  { id: 'brows', title: '眉毛' },
-  { id: 'body', title: '身体' },
-  { id: 'physics', title: '物理' },
-];
 
 const DOCK_TABS: Array<{ id: Exclude<MobileSheetId, null>; icon: React.ReactNode }> = [
   { id: 'expr', icon: <Smile className="w-[18px] h-[18px]" /> },
@@ -1012,14 +1003,14 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
             {activeSheet === 'params' && (
               <div className="flex flex-col gap-2">
                 <div className="flex items-center gap-1 overflow-x-auto pb-1 no-scrollbar">
-                  {PARAM_GROUPS.map((g) => {
-                    const active = paramGroup === g.id;
+                  {PARAM_GROUP_ORDER.map((groupId) => {
+                    const active = paramGroup === groupId;
                     return (
                       <button
-                        key={g.id}
+                        key={groupId}
                         type="button"
                         aria-pressed={active}
-                        onClick={() => setParamGroup(g.id)}
+                        onClick={() => setParamGroup(groupId)}
                         className="md3-interactive px-3 h-7.5 rounded-full text-[11.5px] font-medium shrink-0 cursor-pointer"
                         style={{
                           background: active
@@ -1033,7 +1024,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                             : '1px solid var(--md-sys-color-outline-variant)',
                         }}
                       >
-                        {t.paramGroups[g.id]}
+                        {t.paramGroups[groupId]}
                       </button>
                     );
                   })}
