@@ -33,7 +33,7 @@ export function parseReviewArgs(argv) {
     const k = argv[i];
     const nextValue = () => {
       const val = argv[++i];
-      if (typeof val !== 'string' || val.length === 0) throw new Error(`missing value for ${k}`);
+      if (!val || val.startsWith('--')) throw new Error(`missing value for ${k}`);
       return val;
     };
     if (k === '--clip') a.clip = resolve(nextValue());
@@ -52,33 +52,35 @@ export function parseReviewArgs(argv) {
     throw new Error(`invalid --sheet-fps: expected a positive number`);
   }
   if (!a.clip || !existsSync(a.clip)) throw new Error('usage: --clip <path/to/scenario.mp4> [--master <master.png>]');
-  if (a.master && !existsSync(a.master)) throw new Error(`master reference image not found: ${a.master}`);
-  if (a.rig && !existsSync(a.rig)) throw new Error(`rig file not found: ${a.rig}`);
+  if (a.master && !statSync(a.master, { throwIfNoEntry: false })?.isFile()) throw new Error(`master reference image not found: ${a.master}`);
   return a;
 }
 
-export function loadRigPartIds({ rigPath = null, pack = null, repo = REPO } = {}) {
+function loadRigPartIds(rigPath, pack) {
+  if (!rigPath && !pack) return null;
   let file = rigPath;
-  if (file && existsSync(file) && statSync(file).isDirectory()) file = join(file, 'rig.json');
-  if (!file && pack) {
-    try {
-      const info = resolvePackAssetPaths(repo, pack);
-      const candidate = join(info.publicDir, info.rigFile);
-      if (existsSync(candidate)) file = candidate;
-    } catch {}
-  }
-  if (!file || !existsSync(file)) return null;
   try {
-    const rig = JSON.parse(readFileSync(file, 'utf8'));
-    if (!Array.isArray(rig.parts)) return null;
-    const ids = [...new Set(rig.parts.map((p) => p?.id).filter((id) => typeof id === 'string' && id.trim().length > 0))];
-    return ids.length > 0 ? ids : null;
-  } catch {
+    if (!file) {
+      const info = resolvePackAssetPaths(REPO, pack);
+      file = join(info.publicDir, info.rigFile);
+      if (!existsSync(file)) return null; // Captures from another checkout can lack a local pack.
+    } else if (statSync(file).isDirectory()) {
+      file = join(file, 'rig.json');
+    }
+    const { parts } = JSON.parse(readFileSync(file, 'utf8'));
+    if (!Array.isArray(parts) || !parts.length || parts.some(p => typeof p?.id !== 'string' || !p.id.trim())) {
+      throw new Error('Expected a non-empty list of parts with IDs');
+    }
+    return [...new Set(parts.map(p => p.id))];
+  } catch (error) {
+    const message = `Cannot read review rig ${file || pack}: ${error.message}`;
+    if (rigPath) throw new Error(message, { cause: error });
+    console.warn(message);
     return null;
   }
 }
 
-export function buildReviewPrompt({ clip, master = null, meta = {}, scenario, fps, sheetNote = '', energyText = '', spikeText = 'none' }) {
+function buildReviewPrompt({ clip, master, meta, scenario, fps, sheetNote, energyText, spikeText }) {
   const hashTag = typeof meta.packHash === 'string' && meta.packHash ? `, packHash ${meta.packHash.slice(0, 12)}` : '';
   const blocks = [
     `You are a strict animation and visual-fidelity QA reviewer for a 2D Live2D-style character rig rendered by a custom WebGL2 engine.`,
@@ -131,16 +133,16 @@ export function buildReviewPrompt({ clip, master = null, meta = {}, scenario, fp
 }
 
 function main() {
+  const a = parseReviewArgs(process.argv.slice(2));
+  const scenario = basename(a.clip).replace(/\.mp4$/, '');
+  const metaPath = join(dirname(a.clip), `${scenario}.json`);
+  const meta = existsSync(metaPath) ? JSON.parse(readFileSync(metaPath, 'utf8')) : {};
+  const partIds = loadRigPartIds(a.rig, meta.pack);
   const FFMPEG = onPath('ffmpeg');
   if (!FFMPEG) { console.error('ffmpeg not found on PATH. Install ffmpeg (brew/apt/winget install ffmpeg).'); process.exit(2); }
   const REVIEWER = (process.env.MOTION_REVIEW_CMD ?? 'agy').trim();
   const reviewer = ['', 'false', 'none', 'off', '0'].includes(REVIEWER.toLowerCase()) ? null : onPath(REVIEWER);
 
-  const a = parseReviewArgs(process.argv.slice(2));
-
-  const scenario = basename(a.clip).replace(/\.mp4$/, '');
-  const metaPath = join(dirname(a.clip), `${scenario}.json`);
-  const meta = existsSync(metaPath) ? JSON.parse(readFileSync(metaPath, 'utf8')) : {};
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const name = `${meta.head ?? 'clip'}-${meta.pack ?? 'pack'}-${scenario}-${stamp}`;
   const dir = a.out ? join(a.out, name) : mkdtempSync(join(tmpdir(), `motion-review-${name}-`));
@@ -196,7 +198,6 @@ function main() {
       `The video itself is only decoded at about 1 fps for you, so use the sheets for anything sub-second.`;
   }
 
-  const partIds = loadRigPartIds({ rigPath: a.rig, pack: meta.pack });
   const schema = buildReviewSchema(partIds);
   const prompt = buildReviewPrompt({ clip, master: masterCopy, meta, scenario, fps, sheetNote, energyText, spikeText });
   writeFileSync(join(dir, 'prompt.txt'), prompt);
