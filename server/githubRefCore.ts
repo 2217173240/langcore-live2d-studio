@@ -87,9 +87,11 @@ export function scanGitUploadPackPktLines(
   ref: string,
   prev?: Pick<GitPktLineScanResult, 'peeledTagSha' | 'tagSha' | 'sawValidHeader'>
 ): GitPktLineScanResult {
-  const targetBranch = `refs/heads/${ref}`;
-  const targetTag = `refs/tags/${ref}`;
-  const targetPeeledTag = `refs/tags/${ref}^{}`;
+  const isTagRef = ref.startsWith('refs/tags/');
+  const isOtherFullRef = ref.startsWith('refs/') && !isTagRef;
+  const targetBranch = isTagRef ? null : isOtherFullRef ? ref : `refs/heads/${ref}`;
+  const targetTag = isTagRef ? ref : isOtherFullRef ? null : `refs/tags/${ref}`;
+  const targetPeeledTag = targetTag ? `${targetTag}^{}` : null;
 
   let offset = 0;
   let sawValidHeader = prev?.sawValidHeader ?? false;

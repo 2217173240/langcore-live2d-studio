@@ -527,6 +527,9 @@ test('githubRefCore validates queries, normalizes cache URLs, and parses UTF-8 G
   assert.equal(parseGitUploadPackRefSha(adv, 'main'), mainSha);
   assert.equal(parseGitUploadPackRefSha(adv, 'latest'), peeledSha);
   assert.equal(parseGitUploadPackRefSha(adv, 'light'), lightTagSha);
+  assert.equal(parseGitUploadPackRefSha(adv, 'refs/heads/main'), mainSha);
+  assert.equal(parseGitUploadPackRefSha(adv, 'refs/tags/latest'), peeledSha);
+  assert.equal(parseGitUploadPackRefSha(adv, 'refs/tags/light'), lightTagSha);
   assert.equal(parseGitUploadPackRefSha(adv, 'missing'), null);
   assert.equal(parseGitUploadPackRefSha('0000not-a-git-pack', 'main'), null);
   assert.equal(
@@ -946,4 +949,40 @@ test('PresenceRoom.fetch cancels oversized streaming POST bodies without Content
   );
   assert.equal(okRes.status, 200);
   assert.deepEqual(await okRes.json(), { count: 1 });
+});
+
+test('handleGitHubRef resolves full refs/tags and refs/heads query values', async () => {
+  const mainSha = 'd5506dd15d5e73f082bee0e72df55003c9ad25ee';
+  const tagObjSha = '327a830b496f5179f92207c743d3f9699bca809d';
+  const peeledSha = '1111111111111111111111111111111111111111';
+  const adv = concatPkts([
+    pktLine('# service=git-upload-pack\n'),
+    '0000',
+    pktLine(`${mainSha} refs/heads/main\n`),
+    pktLine(`${tagObjSha} refs/tags/v1.2.0\0multi_ack\n`),
+    pktLine(`${peeledSha} refs/tags/v1.2.0^{}\n`),
+    '0000',
+  ]);
+  const fetchImpl = async () =>
+    new Response(adv, {
+      status: 200,
+      headers: { 'content-type': 'application/x-git-upload-pack-advertisement' },
+    });
+
+  for (const [ref, sha] of [
+    ['refs/heads/main', mainSha],
+    ['refs/tags/v1.2.0', peeledSha],
+  ]) {
+    const url = new URL(
+      `https://studio.workers.dev/api/github-ref?owner=cyxc1124&repo=miao&ref=${encodeURIComponent(ref)}`
+    );
+    const res = await handleGitHubRef(new Request(url), url, {
+      fetchImpl,
+      cacheStorage: createMemoryCache(),
+    });
+    assert.equal(res.status, 200, `expected 200 for ${ref}`);
+    const body = await res.json();
+    assert.equal(body.sha, sha);
+    assert.equal(body.ref, ref);
+  }
 });
