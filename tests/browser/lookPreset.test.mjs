@@ -120,6 +120,8 @@ browserTest('look history and OBS follow a local PNG as it is worn, moved to ano
   await page.goto(origin + '/?mode=manual&char=langcore');
   const outfit = page.getByTestId('outfit-accessories-toggle');
   await outfit.waitFor();
+  // OBS receives the snapshots throughout this journey, so Studio can stop drawing locally.
+  await page.getByRole('button', { name: 'Pause Studio drawing', exact: true }).press('Enter');
   const original = (await exportLook(page)).preset.partStates;
   await outfit.click();
   const inspector = page.locator('[data-tour=inspector]');
