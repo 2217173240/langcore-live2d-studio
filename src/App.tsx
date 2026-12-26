@@ -1680,6 +1680,7 @@ export function App() {
           setTrackingMode('cursor');
         }
       }
+      setParameterTarget(null);
       if (!e.matches) setMobileSheet(null);
       reframe();
     };
@@ -5064,13 +5065,13 @@ export function App() {
     setParameterTarget(parameter ?? null);
   }, []);
 
-  useEffect(() => {
-    if (!parameterTarget) return;
+  // Wait for the actual editor, including the lazy mobile sheet, before scheduling focus.
+  const revealParameter = useCallback((editor: HTMLDivElement | null) => {
+    if (!parameterTarget || !editor) return;
     const frame = requestAnimationFrame(() => {
-      const row = document.querySelector<HTMLElement>(`[data-parameter="${parameterTarget.id}"]`);
+      const row = editor.querySelector<HTMLElement>(`[data-parameter="${parameterTarget.id}"]`);
       // Only scroll the editor. Scrolling the full ancestor chain moves the iOS stage as well.
-      const editor = row?.closest<HTMLElement>('.studio-scroll');
-      if (row && editor) {
+      if (row) {
         const item = row.getBoundingClientRect();
         const panel = editor.getBoundingClientRect();
         editor.scrollTop += item.top - panel.top + (item.height - panel.height) / 2;
@@ -5079,6 +5080,18 @@ export function App() {
       setParameterTarget(null);
     });
     return () => cancelAnimationFrame(frame);
+  }, [parameterTarget]);
+
+  useEffect(() => {
+    if (!parameterTarget) return;
+    // A new gesture (including Escape or a chunk retry) supersedes a pending jump.
+    const cancel = () => setParameterTarget(null);
+    window.addEventListener('keydown', cancel, true);
+    window.addEventListener('pointerdown', cancel, true);
+    return () => {
+      window.removeEventListener('keydown', cancel, true);
+      window.removeEventListener('pointerdown', cancel, true);
+    };
   }, [parameterTarget]);
 
   const handleOpenCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
@@ -5673,6 +5686,7 @@ export function App() {
               />
 
               <InspectorPanel
+                parameterEditorRef={revealParameter}
                 revealGroup={parameterTarget?.group}
                 open={inspectorOpen}
                 onToggleOpen={handleToggleInspector}
@@ -5718,6 +5732,7 @@ export function App() {
         <MobileChrome
           key={mobileStudioChromeLoader.getAttempt()}
           quickActions={quickActions}
+          parameterEditorRef={revealParameter}
           revealGroup={parameterTarget?.group}
           activeCharacterId={activePack.id}
           onSelectCharacter={handleSelectCharacter}

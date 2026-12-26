@@ -95,6 +95,7 @@ interface MobileStudioChromeProps {
   head9AxisEnabled: boolean;
   onToggleHead9Axis: () => void;
   revealGroup?: ParamGroupId;
+  parameterEditorRef?: React.Ref<HTMLDivElement>;
   characterProps: readonly CharacterPropSpec[];
   onToggleProp: (propId: string) => void;
   onToggleAllProps: (visible: boolean) => void;
@@ -190,6 +191,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   head9AxisEnabled,
   onToggleHead9Axis,
   revealGroup,
+  parameterEditorRef,
   characterProps,
   onToggleProp,
   onToggleAllProps,
@@ -600,7 +602,8 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
           </div>
 
           {/* Sheet Scrollable Content */}
-          <div key={activeSheet} className="flex-1 overflow-y-auto studio-scroll p-3 overscroll-contain">
+          <div key={activeSheet} ref={activeSheet === 'params' ? parameterEditorRef : undefined}
+            className="flex-1 overflow-y-auto studio-scroll p-3 overscroll-contain">
             {/* TAB: Expressions & AIUEO */}
             {activeSheet === 'expr' && (
               <div className="@container flex flex-col gap-3">

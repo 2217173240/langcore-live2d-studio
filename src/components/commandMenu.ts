@@ -1,4 +1,4 @@
-export const COMMAND_GROUPS = ['expressions', 'modes', 'stage', 'edit', 'share', 'help'] as const;
+const COMMAND_GROUPS = ['expressions', 'modes', 'stage', 'edit', 'share', 'help'] as const;
 export const COMMAND_TABS = ['all', ...COMMAND_GROUPS] as const;
 export type CommandTab = typeof COMMAND_TABS[number];
 

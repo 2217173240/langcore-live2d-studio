@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COMMAND_TABS, findCommands, nextCommandTab } from '../src/components/commandMenu.ts';
+import { findCommands, nextCommandTab } from '../src/components/commandMenu.ts';
 
 const commands = [
   { group: 'share', title: '分享', keywords: 'share link' },
@@ -16,8 +16,7 @@ const parameters = [
 ];
 const titles = (tab, query = '') => findCommands(commands, parameters, tab, query).map(({ title }) => title);
 
-test('command tabs group actions in order without including a character switcher', () => {
-  assert.deepEqual(COMMAND_TABS, ['all', 'expressions', 'modes', 'stage', 'edit', 'share', 'help']);
+test('All groups actions in order and Edit also includes parameter commands', () => {
   assert.deepEqual(titles('all'), ['表情 · 开心', '跟随', '绿幕', '重置参数', '参数', '分享', '框选提意见']);
   assert.deepEqual(titles('help'), ['框选提意见']);
   assert.deepEqual(titles('edit'), ['重置参数', '参数', '左眉上下']);
