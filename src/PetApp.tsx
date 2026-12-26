@@ -41,6 +41,7 @@ import {
   type PetSyncState,
 } from './types/petBridge';
 import { AgentDriverEngine } from './engine/agentDriver';
+import { createRecordingCanvas } from './engine/recordingCanvas';
 import { PetBridgeSocket } from './bridge/petBridgeClient';
 import {
   applyPetManualPatch,
@@ -890,8 +891,10 @@ export function PetApp() {
       if (!clip && request.state) merge(request.state);
     }
 
+    const recording = createRecordingCanvas();
     const engine = new AgentDriverEngine({
       role: 'pet',
+      clearRecordingFrame: recording.clear,
       schedulePlaybackCheck: window.petAPI?.schedulePlaybackCheck,
       getCanvas: (id = characterIdRef.current) => {
         const canvas = canvasRef.current;
@@ -902,7 +905,7 @@ export function PetApp() {
         const gl = canvas.getContext('webgl2');
         if (!gl || gl.isContextLost() || !gl.drawingBufferWidth || !gl.drawingBufferHeight) return null;
         const rig = renderer.getManifest();
-        return rig?.packId === id && drawnRigRef.current === rig ? canvas : undefined;
+        return rig?.packId === id && drawnRigRef.current === rig ? recording.read(canvas, rig) : undefined;
       },
       getCapabilities: () => {
         const pack =

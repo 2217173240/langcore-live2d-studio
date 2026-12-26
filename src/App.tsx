@@ -102,6 +102,7 @@ import {
 } from 'banana-live2d-player/tracking';
 import { getSpeechEngine, type MouthShape } from './engine/speech';
 import { AgentDriverEngine } from './engine/agentDriver';
+import { createRecordingCanvas } from './engine/recordingCanvas';
 import { fitLookToRig, MAX_LOOK_BYTES, parsePreset, serializePreset } from './engine/lookPresetIo';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
 import type { HoloCardFrameInput } from './components/HoloCardStage';
@@ -4803,8 +4804,10 @@ export function App() {
         };
       });
     }
+    const recording = createRecordingCanvas();
     const engine = new AgentDriverEngine({
       role: 'studio',
+      clearRecordingFrame: recording.clear,
       getCanvas: (id = targetCharacterIdRef.current) => {
         const rig = manifestRef.current;
         const canvas = canvasRef.current;
@@ -4812,7 +4815,7 @@ export function App() {
             holoCardOpenRef.current || !readableStageCanvas(stageRef.current, canvas)) return null;
         // Installation and the first actual draw are separate steps on a cold GPU.
         if (rig?.packId !== id || drawnStageRef.current.manifest !== rig) return undefined;
-        return isRendererManifestActive(rendererRef.current, rig) ? canvas : null;
+        return isRendererManifestActive(rendererRef.current, rig) ? recording.read(canvas, rig) : null;
       },
       getCapabilities: () => {
         const pack = activePackRef.current;

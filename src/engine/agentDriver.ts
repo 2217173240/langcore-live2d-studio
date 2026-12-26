@@ -165,6 +165,7 @@ export interface AgentDriverHooks {
   schedulePlaybackCheck?: (callback: () => void, delay: number) => () => void;
   /** undefined while the selected rig awaits its first draw, null if capture is unavailable. */
   getCanvas: (characterId?: string) => HTMLCanvasElement | null | undefined;
+  clearRecordingFrame?: () => void;
   getCapabilities: () => AgentClientCapabilities;
   onExpression?: (expressionId: string, clip?: AbortSignal) => void;
   onProps?: (props: Record<string, boolean>, clip?: AbortSignal) => void;
@@ -513,6 +514,7 @@ export class AgentDriverEngine {
   public dispose(): void {
     this.disposed = true;
     this.cancelFrameWait?.();
+    this.hooks.clearRecordingFrame?.();
     this.reconnectPaused = false;
     this.clipSeq += 1;
     this.characterLoad?.abort();
@@ -799,9 +801,9 @@ export class AgentDriverEngine {
 
       let recordSpec = allowRecord && payload.record ? payload.record : null;
       let recordCharacter = payload.characterId;
-      if (recordSpec && this.hooks.getCanvas(recordCharacter) === undefined) {
+      if (recordSpec && !this.frameLoopSuspended && this.hooks.getCanvas(recordCharacter) === undefined) {
         recordCharacter ??= this.hooks.getCapabilities().characterId;
-        const drawn = !this.frameLoopSuspended && await this.waitForRecordingFrame(recordCharacter);
+        const drawn = await this.waitForRecordingFrame(recordCharacter);
         if (this.disposed || this.paused || seq !== this.clipSeq) return;
         if (!drawn) {
           recordSpec = null;
@@ -1184,6 +1186,7 @@ export class AgentDriverEngine {
       const finish = (drawn: boolean) => {
         cancelAnimationFrame(frame);
         clearTimeout(timer);
+        if (!drawn) this.hooks.clearRecordingFrame?.();
         this.cancelFrameWait = undefined;
         resolve(drawn);
       };
@@ -1209,6 +1212,7 @@ export class AgentDriverEngine {
     if (this.frameLoopSuspended) return this.discardSuspendedRecording(clip);
     const canvas = this.hooks.getCanvas(characterId);
     if (!canvas || typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
+      this.hooks.clearRecordingFrame?.();
       this.emitEvent('error', {
         clip,
         component: 'recording',
