@@ -4,6 +4,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { PNG } from 'pngjs';
+import { rejectOversizedBody } from '../rejectOversizedBody.mjs';
 import {
   MAX_PNG_BYTES,
   MAX_TEXTURE_DIM,
@@ -106,7 +107,6 @@ function readBody(req, maxBytes = MAX_PNG_BYTES) {
     if (Number.isFinite(declared) && declared > maxBytes) {
       const err = new Error(`Payload exceeds ${limitMb} MB limit`);
       err.statusCode = 413;
-      req.pause?.();
       return Promise.reject(err);
     }
   }
@@ -128,7 +128,6 @@ function readBody(req, maxBytes = MAX_PNG_BYTES) {
       if (total > maxBytes) {
         const err = new Error(`Payload exceeds ${limitMb} MB limit`);
         err.statusCode = 413;
-        req.pause?.();
         fail(err);
         return;
       }
@@ -489,26 +488,10 @@ export function createTextureViewerServer({
     } catch (err) {
       const status = err && typeof err.statusCode === 'number' ? err.statusCode : 500;
       if (res.writableEnded || res.destroyed) return;
-      const body = JSON.stringify({ error: err instanceof Error ? err.message : String(err) });
-      const headers = {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      };
-      if (status === 413 && req.httpVersionMajor !== 2) {
-        headers.Connection = 'close';
-      }
-      res.writeHead(status, headers);
-      res.end(body, () => {
-        if (status === 413) {
-          setImmediate(() => {
-            try {
-              req.destroy?.();
-            } catch {
-              // ignore
-            }
-          });
-        }
-      });
+      const payload = { error: err instanceof Error ? err.message : String(err) };
+      if (status !== 413) return sendJson(res, status, payload);
+      res.setHeader('Cache-Control', 'no-store');
+      rejectOversizedBody(req, res, payload);
     }
   });
 

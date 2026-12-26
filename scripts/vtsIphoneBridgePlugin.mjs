@@ -1,6 +1,7 @@
 import dgram from 'node:dgram';
 import { isIPv4, isIPv6 } from 'node:net';
 import os from 'node:os';
+import { rejectOversizedBody } from './rejectOversizedBody.mjs';
 
 const DEFAULT_IPHONE_PORT = 21412;
 const PREFERRED_LISTEN_PORT = 11125;
@@ -324,6 +325,9 @@ function getLocalLanIps() {
 const MAX_JSON_BODY_BYTES = 65536;
 
 function readJsonBody(req) {
+  if (Number(req.headers?.['content-length']) > MAX_JSON_BODY_BYTES) {
+    return Promise.reject(createBridgeError('BODY_TOO_LARGE', 413));
+  }
   return new Promise((resolve, reject) => {
     const chunks = [];
     let totalBytes = 0;
@@ -342,7 +346,6 @@ function readJsonBody(req) {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       totalBytes += buf.length;
       if (totalBytes > MAX_JSON_BODY_BYTES) {
-        req.pause?.();
         fail(createBridgeError('BODY_TOO_LARGE', 413));
         return;
       }
@@ -765,27 +768,15 @@ export function createBridgeController(deps = {}) {
         err && typeof err === 'object' && typeof err.statusCode === 'number'
           ? err.statusCode
           : 400;
-      res.statusCode = statusCode;
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      if (statusCode === 413 && req.httpVersionMajor !== 2) {
-        res.setHeader('Connection', 'close');
-      }
       const payload = {
         ok: false,
         error: err instanceof Error ? err.message : String(err),
         ...(includeStatus ? { status: getStatus() } : {}),
       };
-      res.end(JSON.stringify(payload), () => {
-        if (statusCode === 413) {
-          setImmediate(() => {
-            try {
-              req.destroy?.();
-            } catch {
-              // ignore
-            }
-          });
-        }
-      });
+      if (statusCode === 413) return rejectOversizedBody(req, res, payload);
+      res.statusCode = statusCode;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify(payload));
     }
 
     if (urlPath === '/api/iphone/connect' && req.method === 'POST') {
