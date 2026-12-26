@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
 import { PNG } from 'pngjs';
 import { SAR_CARD_COPY } from '../../src/sarCard/sarCardI18n.ts';
@@ -124,6 +125,39 @@ browserTest('SAR opens a narrow preview without drawing hidden covers and restor
   await page.keyboard.press('Escape');
   await lib.waitFor({ state: 'detached' });
   assert.deepEqual((await readPreview()).pixels, before.pixels);
+});
+
+browserTest('SAR keeps the built-in cover when Upload is opened while the narrow preview loads', async (t, { page, origin }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 760, height: 900 });
+  await page.goto(origin + '/?mode=manual');
+  const gate = Promise.withResolvers();
+  t.after(() => gate.resolve());
+  await page.route('**/model/rig.json*', async route => {
+    await gate.promise;
+    await route.continue();
+  });
+  await button(page, copy.tooltip).click();
+  const lib = page.locator('.sar-lib');
+  await button(page.locator('.sar-head'), ws.library).click();
+  await button(lib, ws.tabUpload).click();
+  const upload = button(lib, ws.uploadFace);
+  assert.ok(await upload.isDisabled());
+  gate.resolve();
+  await upload.click();
+  await lib.getByLabel(ws.name, { exact: true }).fill('Avatar');
+  await lib.getByLabel(`${ws.choose} · ${ws.character}`, { exact: true })
+    .setInputFiles(fileURLToPath(new URL('../../public/model/avatar.png', import.meta.url)));
+  await lib.getByRole('slider', { name: ws.size, exact: true }).waitFor();
+  await button(lib, ws.save).click();
+
+  const cover = async name => {
+    const image = lib.locator(`.sar-tile-pick[title="${name}"] i[style*="data:image/"]`);
+    await image.waitFor();
+    return image.evaluate(node => node.style.backgroundImage);
+  };
+  const saved = await cover('Avatar');
+  assert.ok(await cover(ws.defaultFace) !== saved, 'the built-in tile must not show the uploaded portrait');
 });
 
 browserTest('SAR publishes the selected batch in the displayed manifest, link and downloaded ZIP', async (_, { page, origin }) => {

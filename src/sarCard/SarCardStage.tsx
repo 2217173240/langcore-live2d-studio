@@ -208,7 +208,8 @@ export const SarCardStage = memo(function SarCardStage({
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const [video, setVideo] = useState<{ url: string; name: string; ext: string } | null>(null);
   const [thumbs, setThumbs] = useState<{ effects: string[]; face: string } | null>(null);
-  const showCovers = libOpen && !clean && !panel && libTab !== 'upload';
+  const showLibrary = libOpen && !clean;
+  const showCovers = showLibrary && !panel && libTab !== 'upload';
   const [format, setFormat] = useState('MP4 · 1000×1400 · 30 FPS');
 
   // Both canvases are created per load: a WebGL context that was released cannot be taken again on the same element.
@@ -1150,7 +1151,7 @@ export const SarCardStage = memo(function SarCardStage({
   const rawRemote = useMemo(() => [...repoSpecs.flatMap((spec) => repoCards[spec]?.items ?? []), ...remoteItems], [repoSpecs, repoCards, remoteItems]);
   useEffect(() => {
     if (
-      !showCovers || displayLost || (!fd.character && !liveContext) ||
+      !showLibrary || displayLost || (!fd.character && !liveContext) ||
       !canGenerateSarCovers({
         ready,
         busy: busy !== null,
@@ -1160,7 +1161,10 @@ export const SarCardStage = memo(function SarCardStage({
     ) {
       return;
     }
+    // Upload can be the first tab open when the rig loads. Keep the default
+    // artwork before the editor replaces the shared layers with a custom face.
     if (!thumbs) captureBuiltins();
+    if (!showCovers) return;
     const missing = collectMissingEffectCovers([...items, ...rawRemote], genCovers);
     if (!missing.length) return;
     const made: Record<string, CachedEffectCover> = {};
@@ -1180,7 +1184,7 @@ export const SarCardStage = memo(function SarCardStage({
     if (Object.keys(made).length > 0) {
       setGenCovers((prev) => ({ ...prev, ...made }));
     }
-  }, [showCovers, displayLost, fd.character, liveContext, ready, busy, video, thumbs, captureBuiltins,
+  }, [showLibrary, showCovers, displayLost, fd.character, liveContext, ready, busy, video, thumbs, captureBuiltins,
     items, rawRemote, genCovers, prepareSwatches, restoreActiveFrame]);
   const libraryRemote = useMemo(() => withCovers(rawRemote), [withCovers, rawRemote]);
   const libraryMine = useMemo(() => withCovers(items), [withCovers, items]);
