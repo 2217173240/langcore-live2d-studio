@@ -80,6 +80,21 @@ interface ErrorBoundaryState {
   error: Error | null;
 }
 
+// A failed Pet import leaves no stage to handle the desktop's click-through window.
+function attachPetRecoveryInput(panel: HTMLDivElement | null) {
+  const api = window.petAPI;
+  if (!api || !panel) return;
+  api.setMousePassthrough(true);
+  const unsubscribe = api.onCursorTick(({ local, ctrlPressed }) => {
+    const overPanel = local.insideBounds && panel.contains(document.elementFromPoint(local.x, local.y));
+    api.setMousePassthrough(!overPanel, overPanel && ctrlPressed);
+  });
+  return () => {
+    unsubscribe();
+    api.setMousePassthrough(true);
+  };
+}
+
 class RootErrorBoundary extends Component<{ children: ReactNode; petMode: boolean }, ErrorBoundaryState> {
   state: ErrorBoundaryState = { error: null };
 
@@ -108,6 +123,7 @@ class RootErrorBoundary extends Component<{ children: ReactNode; petMode: boolea
       return (
         <div className="fixed inset-0 flex items-center justify-center p-3 pointer-events-none">
           <div
+            ref={attachPetRecoveryInput}
             role="alert"
             className="pointer-events-auto max-w-[260px] px-3 py-2.5 rounded-xl text-[12px] text-center shadow-lg"
             style={{
