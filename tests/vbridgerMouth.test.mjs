@@ -14,21 +14,32 @@ import { mirrorParams } from '../src/stage/castCore.ts';
 import { AgentDriverEngine } from '../src/engine/agentDriver.ts';
 import { buildRiggingPrompt } from '../src/export/cubismRiggingPrompt.ts';
 
-test('fineMouthFromTracking maps ARKit fine mouth/nose channels cleanly on iPhone and webcam', () => {
-  const zero = fineMouthFromTracking({}, 'iphone', 1, 1);
-  assert.equal(zero.mouthPress, 0);
-  assert.equal(zero.mouthShrug, 0);
-  assert.equal(zero.mouthUpperUp, 0);
-  assert.equal(zero.mouthLowerDown, 0);
-  assert.equal(zero.noseSneer, 0);
+test('webcam suppresses jaw and pucker leakage while iPhone keeps independent lip controls', () => {
+  const lips = {
+    mouthPressLeft: 0.6, mouthPressRight: 0.6, mouthRollUpper: 0.5, mouthRollLower: 0.5,
+    mouthShrugLower: 0.65,
+  };
+  for (const source of ['iphone', 'webcam']) {
+    const zero = fineMouthFromTracking({}, source, 1, 1);
+    assert.equal(zero.mouthPress, 0);
+    assert.equal(zero.mouthShrug, 0);
+    assert.equal(zero.mouthUpperUp, 0);
+    assert.equal(zero.mouthLowerDown, 0);
+    assert.equal(zero.noseSneer, 0);
 
-  const pressed = fineMouthFromTracking(
-    { mouthPressLeft: 0.6, mouthPressRight: 0.6, mouthRollUpper: 0.5, mouthRollLower: 0.5 },
-    'iphone',
-    1,
-    1
-  );
-  assert.ok(pressed.mouthPress > 0.5 && pressed.mouthPress <= 1);
+    const base = fineMouthFromTracking(lips, source, 1, 1);
+    const open = fineMouthFromTracking({ ...lips, jawOpen: 0.9 }, source, 1, 1);
+    const pucker = fineMouthFromTracking({ ...lips, mouthPucker: 0.9 }, source, 1, 1);
+    assert.ok(base.mouthPress > 0 && base.mouthPress <= 1);
+    assert.ok(base.mouthShrug > 0 && base.mouthShrug <= 1);
+    if (source === 'iphone') {
+      assert.equal(open.mouthPress, base.mouthPress);
+      assert.equal(pucker.mouthShrug, base.mouthShrug);
+    } else {
+      assert.ok(open.mouthPress < base.mouthPress);
+      assert.ok(pucker.mouthShrug < base.mouthShrug);
+    }
+  }
 });
 
 test('defaults, vowel/expression presets, and mirrorParams handle the 5 fine mouth/nose parameters coherently', () => {

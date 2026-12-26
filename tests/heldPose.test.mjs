@@ -87,5 +87,5 @@ test('a switched-off option never changes a frame', () => {
   const held = createHeldPose();
   assert.deepEqual(frame(held, null, FACE).working, { ...createDefaultParams(), ...FACE });
   assert.deepEqual(frame(held, null, null).working, createDefaultParams());
-  assert.equal(held.params, null);
+  assert.equal(frame(held, 'webcam:a', null).applied, false);
 });
