@@ -74,7 +74,15 @@ curl -s -X POST http://127.0.0.1:5179/api/agent/perform \
 
 - **External TTS Audio**: pass either `speech.audioBase64` (+ `speech.audioMime`, e.g. `audio/wav`) or `speech.audioUrl` (e.g. `/api/agent/audio/line1.wav` placed under `exports/audio/`). Web Audio `AnalyserNode` RMS automatically fuses with the `banana-live2d-player` AIUEO mouth timeline.
 - **Multi-Client Audio Safety**: when both Web Studio and Desktop Pet are open, `target: "primary"` (the default) routes audio and recording to a single primary owner (`pet` if open, else `studio`) to prevent audio echo or export file collisions.
-- **Optional Transparent WebM Export**: include `"record": { "outputPath": "exports/demo.webm", "fps": 30 }` to record the WebGL2 canvas and save directly into `exports/`.
+- **Transparent WebM export** records the canvas without an audio track. Include `"record": { "outputPath": "exports/demo.webm", "fps": 30 }`. Keep the renderer drawing until the clip finishes. If the frame loop is suspended, Studio discards the incomplete recording while speech and queued actions can continue.
+
+### Checking an export
+
+Use a unique `requestId` and read `latestRecording` from `GET /api/agent/status`. It describes only the most recent accepted recording. A later recording replaces this entry, so wait for a result before submitting another one if you need to check each file.
+
+- `pending` covers loading, recording and upload. The playback event `done` can arrive before the file is ready.
+- `exported` includes the relative `outputPath` after the server saves the file.
+- `error` or `interrupted` means the recording did not complete. Check `detail` when present. A file left from an earlier take can still exist at the requested path.
 
 ### 4. Instant Barge-In / Interrupt
 

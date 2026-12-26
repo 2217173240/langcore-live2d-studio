@@ -238,6 +238,29 @@ test('a silent legacy connection cannot accumulate unbounded unacknowledged work
   assert.equal((await post('perform', {})).deliveredTo, 1);
 });
 
+test('a recording failure remains visible after playback ends, including when a request ID is reused', async t => {
+  const { base, url, post, status } = await bridge(t);
+  const ws = await recordingClient(url, status);
+  const start = async () => {
+    const incoming = once(ws, 'message', { signal: t.signal });
+    await post('perform', { requestId: 'take', record: { outputPath: 'take.webm' } });
+    const { playbackId, requestId } = JSON.parse((await incoming)[0]);
+    return (event, extra) => ws.send(JSON.stringify({ type: 'event', requestId, playbackId, event, ts: Date.now(), ...extra }));
+  };
+  const previous = await start();
+  const latest = await start();
+  const read = async () => (await (await fetch(base + 'status')).json()).latestRecording;
+  previous('error', { component: 'recording', detail: 'old capture failed' });
+  previous('done');
+  latest('started');
+  await until(() => status().activeRequestId === 'take');
+  assert.equal((await read()).state, 'pending');
+  latest('error', { component: 'recording', detail: 'frames stopped' });
+  latest('done');
+  await until(() => status().lastEvent?.event === 'done');
+  assert.deepEqual(await read(), { requestId: 'take', state: 'error', detail: 'frames stopped' });
+});
+
 test('a superseded recording cannot publish even if its upload was already in progress', { timeout: 10000 }, async (t) => {
   const clips = recordings(t);
   if (!clips) return;
@@ -277,7 +300,9 @@ test('a direct stream cannot reclaim a completed export, and stop leaves finishe
   await until(() => status().lastEvent?.event === 'done');
   const finishManaged = await beginUpload(t, server, direct + '&playbackId=' + playbackId, clips.newer);
   await post('stop', {});
+  assert.equal(status().latestRecording.state, 'pending');
   assert.equal(await finishManaged(), 200);
+  assert.deepEqual(status().latestRecording, { requestId, state: 'exported', outputPath: 'exports/take.webm' });
   report('exported');
   await until(() => status().lastEvent?.event === 'exported');
   assert.equal(await finishDirect(), 409);
