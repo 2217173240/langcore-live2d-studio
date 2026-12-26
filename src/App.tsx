@@ -609,6 +609,7 @@ export function App() {
   const resumeLoadedRig = useRef<CharacterId | null>(null);
   const rigLoadControllerRef = useRef<AbortController | null>(null);
   const pendingSwitch = useRef<CharacterSwitch | null>(null);
+  const characterSelectionChanged = useRef(false);
   const [shownPack, setShownPack] = useState<CharacterPack | null>(null);
   const shownCharacterId = shownPack?.id ?? null;
   const [contextRestoreTick, setContextRestoreTick] = useState(0);
@@ -1442,6 +1443,7 @@ export function App() {
       return;
     }
     if (previous?.source === 'agent') previous.finish?.(false);
+    characterSelectionChanged.current = true;
     rigLoadControllerRef.current?.abort();
     rigLoadControllerRef.current = null;
     window.clearTimeout(toastTimerRef.current);
@@ -2225,6 +2227,8 @@ export function App() {
           if (
             opts?.autoSelectCharacter &&
             !obsSnapshotCharacterRef.current &&
+            // A later return to the initial character is still an explicit selection.
+            !characterSelectionChanged.current &&
             targetCharacterIdRef.current === initialQueryRef.current.charId
           ) {
             const rawChar = initialQueryRef.current.rawCharParam;
