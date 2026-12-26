@@ -219,6 +219,11 @@ export function fitLookToRig(look: LookPreset, current: LookPreset, definitions:
   for (const id of Object.keys(partStates)) {
     if (!Object.hasOwn(look.partStates, id)) {
       adapted = true;
+      // Keep explicit edits of target-only layers while the same expression is active.
+      if (look.activeExpressionId === current.activeExpressionId &&
+          current.exprPartOverrides && Object.hasOwn(current.exprPartOverrides, id)) {
+        exprPartOverrides[id] = current.exprPartOverrides[id];
+      }
       continue;
     }
     partStates[id] = look.partStates[id];

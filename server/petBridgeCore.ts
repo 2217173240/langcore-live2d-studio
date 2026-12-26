@@ -248,16 +248,6 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     broadcastTo(studioClients, { type: 'pet:status', status: getStatus() });
   }
 
-  function clearOneShotHandoffFlags(): void {
-    if (cachedState) {
-      cachedState = {
-        ...cachedState,
-        webcamEnabled: false,
-        audioLipSyncEnabled: false,
-      };
-    }
-  }
-
   function notifyProcessExited(): void {
     visible = false;
     clickThroughLocked = false;
@@ -265,7 +255,10 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     rendererSupportsCaptureProtection = true;
     webcamActive = false;
     audioActive = false;
-    clearOneShotHandoffFlags();
+    // A renderer reload keeps the session. Process exit retires its snapshot and sockets.
+    cachedState = null;
+    for (const client of petClients) client.close?.();
+    petClients.clear();
     broadcastStatus();
   }
 
@@ -285,6 +278,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     }
 
     ws.on('message', (raw) => {
+      if (role === 'pet' && !petClients.has(ws)) return;
       const byteLen = typeof raw === 'string' ? Buffer.byteLength(raw, 'utf8') : raw.length;
       if (byteLen > PET_WS_MAX_PAYLOAD_BYTES) return;
       let msg: PetBridgeMessage;
@@ -422,36 +416,33 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
       }
       const body = bodyResult.data;
       const state = body.state as PetSyncState | undefined;
-      if (state && typeof state === 'object') {
-        cachedState = state;
-        if (typeof state.characterId === 'string') {
-          characterId = state.characterId;
+      const nextId = typeof state?.characterId === 'string' ? state.characterId : characterId;
+      const running = launcher.isRunning();
+      if (!running) {
+        try {
+          // Opening can await the previous process's exit. Publish this session only afterwards.
+          await launcher.open(devOrigin, nextId);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          const code = message.includes('ELECTRON_NOT_INSTALLED') ? 503 : 500;
+          sendJson(res, code, { ok: false, error: message, status: getStatus() });
+          return true;
         }
+        clickThroughLocked = false;
+        captureProtected = false;
       }
 
-      if (launcher.isRunning()) {
-        visible = true;
+      if (state && typeof state === 'object') cachedState = state;
+      characterId = nextId;
+      visible = true;
+      if (running) {
         launcher.sendCommand('show');
         if (cachedState) {
           broadcastTo(petClients, { type: 'state:sync', state: cachedState });
         }
-        broadcastStatus();
-        sendJson(res, 200, { ok: true, status: getStatus() });
-        return true;
       }
-
-      try {
-        await launcher.open(devOrigin, characterId);
-        visible = true;
-        clickThroughLocked = false;
-        captureProtected = false;
-        broadcastStatus();
-        sendJson(res, 200, { ok: true, status: getStatus() });
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        const code = message.includes('ELECTRON_NOT_INSTALLED') ? 503 : 500;
-        sendJson(res, code, { ok: false, error: message, status: getStatus() });
-      }
+      broadcastStatus();
+      sendJson(res, 200, { ok: true, status: getStatus() });
       return true;
     }
 

@@ -4,7 +4,8 @@
 //     [--duration <s>] [--fps 60] [--size 720x960] [--warmup 1] [--query "zoom=1.3"] [--gl gpu|swiftshader]
 //     [--compare <checkoutB> [--compose-only]] [--no-hud] [--label A]
 // Defaults: --repo = this checkout, --pack = the default pack, --out = a new dir under the OS temp dir.
-// Needs Chrome (env CHROME_PATH or auto-detected) and ffmpeg on PATH. Builds dist/ if missing.
+// Requires ffmpeg on PATH. Recording also needs Chrome (CHROME_PATH or auto-detected) and builds dist/ if missing.
+// --compose-only reuses A/B frames from an existing --out directory without launching Chrome.
 // Output per scenario: <scenario>.mp4, <scenario>.json (meta + per-frame sha256), frames/<scenario>/*.png.
 // --compare: A and B clips plus <scenario>.compare.mp4 (A | B | diff heat) and <scenario>.diff.csv.
 import { spawn, execFileSync } from 'node:child_process';
@@ -34,7 +35,11 @@ function parseArgs(argv) {
   const a = { repo: REPO, fps: 60, size: '720x960', warmup: 1, query: '', hud: true, gl: 'gpu' };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
-    const next = () => argv[++i];
+    const next = () => {
+      const val = argv[++i];
+      if (!val?.trim() || val.startsWith('--')) throw new Error(`missing value for ${k}`);
+      return val;
+    };
     if (k === '--repo') a.repo = resolve(next());
     else if (k === '--pack') a.pack = next();
     else if (k === '--scenario') a.scenario = next();
@@ -52,17 +57,29 @@ function parseArgs(argv) {
     else throw new Error(`unknown arg ${k}`);
   }
   if (!a.scenario) throw new Error('usage: --scenario <name|all> [--pack <id>] [--repo <checkout>] [--out <dir>]');
-  a.out ??= mkdtempSync(join(tmpdir(), 'motion-capture-'));
-  for (const r of [a.repo, a.compare].filter(Boolean)) {
-    const rel = relative(r, a.out);
-    if (!rel || (!rel.startsWith('..') && !isAbsolute(rel))) throw new Error(`--out must be outside the checkout ${r}`);
+  if (a.composeOnly && (!a.compare || !a.out)) {
+    throw new Error('--compose-only requires --compare <checkoutB> and --out <existing A/B capture directory>');
   }
-  if (a.pack) for (const r of [a.repo, a.compare].filter(Boolean)) packNames(r, a.pack);
-  if (a.duration != null && !(a.duration > 0)) throw new Error('--duration must be > 0 seconds');
-  const [w, h] = a.size.split('x').map(Number);
+  if (a.gl !== 'gpu' && a.gl !== 'swiftshader') throw new Error('--gl must be gpu or swiftshader');
+  if (!Number.isFinite(a.fps) || a.fps <= 0) throw new Error('--fps must be a finite positive number');
+  if (a.duration != null && (!Number.isFinite(a.duration) || a.duration <= 0)) throw new Error('--duration must be finite and greater than 0 seconds');
+  if (!Number.isFinite(a.warmup) || a.warmup < 0) throw new Error('--warmup must be a finite non-negative number');
+  const sizeMatch = /^(\d+)x(\d+)$/.exec(a.size);
+  const w = sizeMatch ? Number(sizeMatch[1]) : NaN;
+  const h = sizeMatch ? Number(sizeMatch[2]) : NaN;
+  if (!sizeMatch || !Number.isSafeInteger(w) || !Number.isSafeInteger(h) || w <= 0 || h <= 0) {
+    throw new Error('--size must be positive integers WxH');
+  }
   a.width = w;
   a.height = h;
   if (w % 2 || h % 2) throw new Error('--size must be even for yuv420p');
+  a.warmFrames = Math.round(a.warmup * a.fps);
+  if (!Number.isSafeInteger(a.warmFrames)) throw new Error('--warmup and --fps produce too many frames');
+  for (const r of [a.repo, a.compare].filter(Boolean)) {
+    const rel = relative(r, a.out ?? tmpdir());
+    if (!rel || (!rel.startsWith('..') && !isAbsolute(rel))) throw new Error(`--out must be outside the checkout ${r}`);
+    if (a.pack) packNames(r, a.pack);
+  }
   return a;
 }
 
@@ -394,9 +411,16 @@ async function newPage(s) {
   return cdp;
 }
 
-async function captureScenario(s, args, name, outDir, label) {
+function planScenario(args, name) {
+  if (!Object.hasOwn(SCENARIOS, name)) throw new Error(`unknown --scenario "${name}"; have ${Object.keys(SCENARIOS).join(', ')}`);
   const sc = SCENARIOS[name];
-  if (!sc) throw new Error(`unknown scenario ${name}; have ${Object.keys(SCENARIOS).join(', ')}`);
+  const duration = Math.min(sc.duration, args.duration ?? Infinity);
+  const n = Math.round(duration * args.fps);
+  if (!Number.isSafeInteger(n) || n < 1) throw new Error(`--fps and --duration produce an invalid frame count for ${name}`);
+  return { name, sc, duration, n };
+}
+
+async function captureScenario(s, args, { name, sc, duration, n }, outDir, label) {
   const framesDir = join(outDir, 'frames', name);
   rmSync(framesDir, { recursive: true, force: true });
   mkdirSync(framesDir, { recursive: true });
@@ -459,12 +483,9 @@ async function captureScenario(s, args, name, outDir, label) {
     await sleep(500); // let React commit the tracking-mode state change (scheduler is not rAF-driven)
   }
   await cdp.eval('window.__vis.reseed(1)');
-  const warmFrames = Math.round(args.warmup * args.fps);
-  for (let i = 0; i < warmFrames; i++) {
+  for (let i = 0; i < args.warmFrames; i++) {
     await cdp.eval(`window.__vis.step(${hasDriver ? JSON.stringify(sc.params(0)) : 'null'}, null)`);
   }
-  const duration = Math.min(sc.duration, args.duration ?? Infinity);
-  const n = Math.round(duration * args.fps);
   const hashes = [];
   const tag = label ?? `${s.head}`;
   for (let k = 0; k < n; k++) {
@@ -545,18 +566,26 @@ async function main() {
   process.on('exit', killAllSync);
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { killAllSync(); process.exit(130); });
   const args = parseArgs(process.argv.slice(2));
-  CHROME = findChrome();
-  FFMPEG = findFfmpeg();
   const names = args.scenario === 'all'
     ? Object.keys(SCENARIOS).filter((k) => k !== 'smoke')
     : args.scenario.split(',');
-  mkdirSync(args.out, { recursive: true });
+  const plans = args.composeOnly ? [] : names.map(name => planScenario(args, name));
+  if (args.composeOnly) {
+    for (const side of ['A', 'B']) {
+      const frames = join(args.out, side, 'frames');
+      if (!existsSync(frames)) throw new Error(`--compose-only needs existing frames under --out: ${frames}`);
+    }
+  } else {
+    CHROME = findChrome();
+  }
+  FFMPEG = findFfmpeg();
+  args.out ??= mkdtempSync(join(tmpdir(), 'motion-capture-'));
   const runRepo = async (repo, outDir, label) => {
     mkdirSync(outDir, { recursive: true });
     const s = await openSession(repo, args);
     try {
       const metas = [];
-      for (const n of names) metas.push(await captureScenario(s, args, n, outDir, label));
+      for (const plan of plans) metas.push(await captureScenario(s, args, plan, outDir, label));
       return metas;
     } finally {
       await closeSession(s);

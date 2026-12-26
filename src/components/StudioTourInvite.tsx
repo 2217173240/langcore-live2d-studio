@@ -18,6 +18,8 @@ export function TourInvite({ onStart }: { onStart: () => void }) {
   useEffect(() => {
     if (!visible) return;
     const outside = (event: Event) => {
+      if (event instanceof KeyboardEvent && (event.isComposing || event.keyCode === 229 ||
+        ['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(event.key))) return;
       if (!root.current?.contains(event.target as Node)) dismiss();
     };
     document.addEventListener('pointerdown', outside, true);

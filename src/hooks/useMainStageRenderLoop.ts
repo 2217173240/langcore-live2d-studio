@@ -190,6 +190,7 @@ interface MainStageScratch {
   readonly obsEncodeControlBuf: number[];
   readonly obsLastSentFinalBuf: number[];
   readonly obsLastSentControlBuf: number[];
+  obsLastSentCursor: 'off' | 'eyes' | 'full';
   obsLastSentAt: number;
   mirrorStepAt: number;
   mirrorPrevGapMs: number;
@@ -250,6 +251,7 @@ export function useMainStageRenderLoop(
       obsEncodeControlBuf: [],
       obsLastSentFinalBuf: [],
       obsLastSentControlBuf: [],
+      obsLastSentCursor: 'off',
       obsLastSentAt: 0,
       mirrorStepAt: -Infinity,
       mirrorPrevGapMs: 0,
@@ -653,11 +655,16 @@ export function useMainStageRenderLoop(
           stageRect = { width: measured.width, height: measured.height };
           stageRectRef.current = stageRect;
         }
+        // The renderer reports the eyes in its last drawn view. Remove the lead's
+        // placement before every actor applies its own shift, even while drawing is paused.
+        const drawn = drawnStageRef.current.cast;
+        const lead = drawn?.guests.length ? drawn.main : null;
+        const halfZoom = stageScratch.stageView.zoom / 2;
         const eyeAnchor =
           facePt && stageRect
             ? {
-                x: facePt.x,
-                y: facePt.y,
+                x: facePt.x - (lead?.offsetX ?? 0) * halfZoom * stageRect.width,
+                y: facePt.y + (lead?.offsetY ?? 0) * halfZoom * stageRect.height,
                 radiusX: Math.max(120, stageRect.width * 0.45),
                 radiusY: Math.max(120, stageRect.height * 0.45),
               }
@@ -867,8 +874,9 @@ export function useMainStageRenderLoop(
           if (cast.main.mirror) mirrorParams(working, scratch);
           else Object.assign(scratch, working);
           if (lookAtCursor) {
-            const shift = cast.main.offsetX * renderOptionsRef.current.zoom;
-            applyLookShift(scratch, cast.main.mirror ? -shift : shift, cursorEyesOnlyRef.current);
+            const zoom = renderOptionsRef.current.zoom;
+            const shift = cast.main.offsetX * zoom;
+            applyLookShift(scratch, cast.main.mirror ? -shift : shift, cursorEyesOnlyRef.current, cast.main.offsetY * zoom);
           }
           Object.assign(mainHeldParamsRef.current, scratch);
           mainInput = scratch;
@@ -906,13 +914,17 @@ export function useMainStageRenderLoop(
         const encodedControl = castActive
           ? encodeParamValues(working, stageScratch.obsEncodeControlBuf)
           : undefined;
+        // A stationary lead can change how an offset guest follows the cursor.
+        const cursor = !castActive || !lookAtCursor ? 'off' : cursorEyesOnlyRef.current ? 'eyes' : 'full';
         const changed =
+          cursor !== stageScratch.obsLastSentCursor ||
           paramsArrayChanged(obsLastSentFinalRef.current, encodedFinal) ||
           (castActive &&
             encodedControl !== undefined &&
             paramsArrayChanged(obsLastSentControlRef.current, encodedControl)) ||
           (!castActive && obsLastSentControlRef.current !== null);
         if (changed || now - stageScratch.obsLastSentAt >= OBS_FRAME_HEARTBEAT_MS) {
+          stageScratch.obsLastSentCursor = cursor;
           stageScratch.obsLastSentAt = now;
           obsLastSentFinalRef.current = copyNumberArrayInPlace(
             encodedFinal,
@@ -1030,9 +1042,15 @@ export function useMainStageRenderLoop(
       }
 
       if (loopPolicy.syncUiState) {
-        // While the main character holds its pose, the panel must keep showing the frame
-        // that is still being edited (it drives the linked guests).
-        const displayedParams = castActive && !cast.main.linked ? working : finalParams;
+        let displayedParams = finalParams;
+        if (castActive && !cast.main.linked) {
+          // The controls still drive the linked guests while the lead holds its pose.
+          displayedParams = working;
+        } else if (castActive && cast.main.mirror && mode === 'manual') {
+          // Sliders edit the shared axes. Undo only the lead's reflection for the panel,
+          // retaining live physics and leaving the rendered and broadcast poses untouched.
+          displayedParams = mirrorParams(finalParams, stageScratch.mainScratchParams);
+        }
         if (liveParamStoreRef.current.hasFrameSubscribers()) {
           liveParamStoreRef.current.syncFrame(displayedParams);
         }

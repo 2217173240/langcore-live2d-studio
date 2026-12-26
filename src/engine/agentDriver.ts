@@ -55,6 +55,7 @@ const BASE_RECONNECT_MS = 1000;
 const MAX_RECONNECT_ATTEMPTS = 6;
 const AUDIO_RESUME_TIMEOUT_MS = 150;
 const AUDIO_PLAY_START_TIMEOUT_MS = 8000;
+const RECORD_START_TIMEOUT_MS = 8000;
 const AUDIO_STALL_TIMEOUT_MS = 5000;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -144,29 +145,31 @@ function decodeBase64ToObjectUrl(base64: string, mime: string): string {
 }
 
 function chooseRecordingMimeType(preferred?: string): string | undefined {
-  if (typeof MediaRecorder === 'undefined') return undefined;
-  const candidates = [
+  // The bridge only accepts .webm exports. Never write a browser's default MP4 under that name.
+  return [
     preferred,
     'video/webm;codecs=vp9,opus',
     'video/webm;codecs=vp9',
     'video/webm;codecs=vp8,opus',
     'video/webm;codecs=vp8',
     'video/webm',
-  ].filter((m): m is string => Boolean(m));
-  for (const m of candidates) {
-    if (MediaRecorder.isTypeSupported(m)) return m;
-  }
-  return undefined;
+  ].find((type) =>
+    typeof type === 'string' &&
+    type.split(';', 1)[0].trim().toLowerCase() === 'video/webm' &&
+    MediaRecorder.isTypeSupported(type)
+  );
 }
 
 export interface AgentDriverHooks {
   role: AgentClientRole;
   /** Optional host timer for renderers whose animation frames can be suspended. */
   schedulePlaybackCheck?: (callback: () => void, delay: number) => () => void;
-  getCanvas: () => HTMLCanvasElement | null;
+  /** undefined while the selected rig awaits its first draw, null if capture is unavailable. */
+  getCanvas: (characterId?: string) => HTMLCanvasElement | null | undefined;
+  clearRecordingFrame?: () => void;
   getCapabilities: () => AgentClientCapabilities;
-  onExpression?: (expressionId: string) => void;
-  onProps?: (props: Record<string, boolean>) => void;
+  onExpression?: (expressionId: string, clip?: AbortSignal) => void;
+  onProps?: (props: Record<string, boolean>, clip?: AbortSignal) => void;
   onCharacter?: (characterId: string) => void;
   /** Studio can wait for an explicit switch or a previous state command's pending selection. */
   prepareCharacter?: (characterId: string | undefined, signal?: AbortSignal) => boolean | Promise<boolean>;
@@ -198,8 +201,8 @@ interface ActiveClip extends QueuedClip {
   analyserBuf: Uint8Array<ArrayBuffer> | null;
   audioObjectUrl: string | null;
   audioStarting: boolean;
-  audioPlayTimer: ReturnType<typeof globalThis.setTimeout> | null;
   cancelPlayStart: (() => void) | null;
+  cancelRecordingStart?: () => void;
   audioEnded: boolean;
   audioLastProgressSec: number;
   audioLastProgressAtMs: number;
@@ -210,6 +213,7 @@ interface ActiveClip extends QueuedClip {
   recordChunks: Blob[];
   recordSpec: AgentRecordSpec | null;
   recordFailed?: boolean;
+  terminalPoseSampled?: boolean;
 }
 
 function stopStreamTracks(stream: MediaStream | null): void {
@@ -244,6 +248,7 @@ export class AgentDriverEngine {
   private startingClip = false;
   private startingClipReq: QueuedClip | null = null;
   private characterLoad: AbortController | null = null;
+  private cancelFrameWait?: () => void;
   private paused = false;
   private queue: QueuedClip[] = [];
   private active: ActiveClip | null = null;
@@ -389,7 +394,7 @@ export class AgentDriverEngine {
     );
   }
 
-  /** Hidden renderers still own their audio, recordings and queue. */
+  /** Audio and the queue can advance without frames. A canvas recording cannot. */
   public setFrameLoopSuspended(suspended: boolean): void {
     if (this.frameLoopSuspended === suspended) return;
     this.frameLoopSuspended = suspended;
@@ -400,6 +405,10 @@ export class AgentDriverEngine {
       (this.devPcmSource !== null && this.ownsDevPcmOutput()));
     if (this.active) this.cancelCompletionTimer(this.active);
     if (suspended) {
+      this.cancelFrameWait?.();
+      if (this.active?.recorder && !this.active.recordFailed) {
+        this.discardSuspendedRecording(this.active);
+      }
       this.lastAppliedParams = {};
       this.blendOutParams = null;
       this.blendOutRemaining = 0;
@@ -413,7 +422,7 @@ export class AgentDriverEngine {
   }
 
   private scheduleCompletion(clip: ActiveClip): void {
-    if (!this.frameLoopSuspended || this.active !== clip || clip.audioStarting) return;
+    if (!this.frameLoopSuspended || this.active !== clip || clip.audioStarting || clip.cancelRecordingStart) return;
     this.cancelCompletionTimer(clip);
     const remaining = clip.durationSec * 1000 - (performance.now() - clip.startedAtMs);
     // Metadata can extend a clip and actual audio can outlast its nominal end.
@@ -450,7 +459,7 @@ export class AgentDriverEngine {
 
   /** Called once per animation frame right before physics.update(). */
   public sample(working: ParamValues, dt: number): boolean {
-    if (this.disposed || this.paused || this.active?.audioStarting) return false;
+    if (this.disposed || this.paused || this.active?.audioStarting || this.active?.cancelRecordingStart) return false;
     const safeDt = clamp(dt, 0.001, 0.1);
     const now = performance.now();
     const resumed = this.firstFrameAfterResume;
@@ -547,6 +556,7 @@ export class AgentDriverEngine {
     // During a primary handoff a former owner can also have explicitly targeted work.
     if (current && matches(current)) {
       this.clipSeq += 1;
+      this.cancelFrameWait?.();
       this.characterLoad?.abort();
       this.characterLoad = null;
       this.startingClip = false;
@@ -576,6 +586,8 @@ export class AgentDriverEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.cancelFrameWait?.();
+    this.hooks.clearRecordingFrame?.();
     this.devPcmSource?.cancel();
     this.devPcmSource = null;
     this.reconnectPaused = false;
@@ -750,8 +762,10 @@ export class AgentDriverEngine {
         allowRecord: msg.allowRecord,
       };
       if (msg.mode === 'interrupt') {
+        const sameRig = Boolean(this.characterLoad && clip.payload.characterId &&
+          clip.payload.characterId === this.startingClipReq?.payload.characterId);
         this.interrupt(undefined, false);
-        void this.startClip(clip);
+        void this.startClip(clip, sameRig);
       } else {
         if (this.active || this.startingClip) {
           if (this.queue.length >= AGENT_QUEUE_CAPACITY) {
@@ -782,10 +796,10 @@ export class AgentDriverEngine {
       this.hooks.onCharacter?.(id);
     }
     if (typeof payload.expression === 'string' && payload.expression) {
-      this.hooks.onExpression?.(payload.expression);
+      this.hooks.onExpression?.(payload.expression, signal);
     }
     if (isPlainRecord(payload.props) && Object.keys(payload.props).length > 0) {
-      this.hooks.onProps?.(payload.props as Record<string, boolean>);
+      this.hooks.onProps?.(payload.props as Record<string, boolean>, signal);
       // Report updated prop visibility right after React flushes
       this.scheduleCapabilitiesNotify();
     }
@@ -841,7 +855,7 @@ export class AgentDriverEngine {
     }
   }
 
-  private async startClip(queued: QueuedClip): Promise<void> {
+  private async startClip(queued: QueuedClip, reusePendingRig = false): Promise<void> {
     if (this.disposed || this.paused) return;
     const seq = ++this.clipSeq;
     this.startingClip = true;
@@ -850,6 +864,12 @@ export class AgentDriverEngine {
 
     let clip: ActiveClip | null = null;
     try {
+      const prepare = () => {
+        if (this.hooks.prepareCharacter) this.characterLoad = new AbortController();
+        return this.applyAppearance(payload, this.characterLoad?.signal);
+      };
+      // Claim the interrupted clip's in-flight rig before asynchronous speech preparation.
+      const pendingRig = reusePendingRig ? prepare() : undefined;
       // Build viseme timeline asynchronously if speech text is provided
       const speech = isPlainRecord(payload.speech)
         ? (payload.speech as AgentPerformRequest['speech'])
@@ -868,12 +888,23 @@ export class AgentDriverEngine {
         if (this.disposed || this.paused || seq !== this.clipSeq) return;
       }
 
-      if (this.hooks.prepareCharacter) this.characterLoad = new AbortController();
-      const ready = this.applyAppearance(payload, this.characterLoad?.signal);
+      const ready = pendingRig ?? prepare();
       const installed = typeof ready === 'boolean' ? ready : await ready;
       if (this.disposed || this.paused || seq !== this.clipSeq) return;
       this.characterLoad = null;
       if (!installed) throw new Error('Requested character was not installed');
+
+      let recordSpec = allowRecord && payload.record ? payload.record : null;
+      let recordCharacter = payload.characterId;
+      if (recordSpec && !this.frameLoopSuspended && this.hooks.getCanvas(recordCharacter) === undefined) {
+        recordCharacter ??= this.hooks.getCapabilities().characterId;
+        const drawn = await this.waitForRecordingFrame(recordCharacter);
+        if (this.disposed || this.paused || seq !== this.clipSeq) return;
+        if (!drawn) {
+          recordSpec = null;
+          this.emitEvent('error', { clip: queued, component: 'recording', detail: 'No rendered character frame available' });
+        }
+      }
 
       const keyframes = Array.isArray(payload.keyframes) ? payload.keyframes : [];
       const compiledKeyframes = keyframes.length > 0 ? compileAgentKeyframes(keyframes) : null;
@@ -916,7 +947,6 @@ export class AgentDriverEngine {
         analyserBuf: null,
         audioObjectUrl: null,
         audioStarting: willStartAudio,
-        audioPlayTimer: null,
         cancelPlayStart: null,
         audioEnded: false,
         audioLastProgressSec: 0,
@@ -926,7 +956,7 @@ export class AgentDriverEngine {
         recorder: null,
         recordStream: null,
         recordChunks: [],
-        recordSpec: allowRecord && payload.record ? payload.record : null,
+        recordSpec,
       };
 
       this.blendOutParams = null;
@@ -937,23 +967,24 @@ export class AgentDriverEngine {
       this.startingClip = false;
       this.startingClipReq = null;
 
-      // Optional canvas recording (primary client only)
-      if (clip.recordSpec) {
-        this.startRecording(clip, clip.recordSpec);
-      }
-
-      // Optional audio playback + AnalyserNode RMS (primary client only)
+      // Do not record the network wait, or use up the performance while the
+      // encoder is warming up. A failed optional stage leaves the rest usable.
       let audioWarning: string | undefined;
       if (willStartAudio) {
-        audioWarning = await this.startClipAudio(clip, seq);
-        if (this.disposed || this.paused || seq !== this.clipSeq || this.active !== clip) {
-          return;
-        }
-        // A delayed play() must not consume the gesture or its viseme-only fallback.
-        clip.startedAtMs = performance.now();
-        clip.audioLastProgressAtMs = clip.startedAtMs;
+        audioWarning = await this.prepareClipAudio(clip, seq);
+        if (this.active !== clip) return;
       }
-
+      if (clip.recordSpec) {
+        await this.startRecording(clip, clip.recordSpec, recordCharacter);
+        if (this.active !== clip) return;
+      }
+      if (clip.audioEl) {
+        audioWarning = await this.playClipAudio(clip, clip.audioEl);
+        if (this.active !== clip) return;
+      }
+      clip.audioStarting = false;
+      clip.startedAtMs = performance.now();
+      clip.audioLastProgressAtMs = clip.startedAtMs;
       this.emitEvent('started', {
         clip,
         state: speech ? 'speaking' : this.semanticState,
@@ -1012,33 +1043,29 @@ export class AgentDriverEngine {
     return this.sharedAudioCtx;
   }
 
-  private async startClipAudio(clip: ActiveClip, seq: number): Promise<string | undefined> {
-    try {
-      const speech = isPlainRecord(clip.payload.speech)
-        ? (clip.payload.speech as AgentPerformRequest['speech'])
-        : undefined;
-      if (!speech) return undefined;
+  private async prepareClipAudio(clip: ActiveClip, seq: number): Promise<string | undefined> {
+    const speech = isPlainRecord(clip.payload.speech)
+      ? (clip.payload.speech as AgentPerformRequest['speech'])
+      : undefined;
+    if (!speech) return undefined;
 
-      let audioSrc = typeof speech.audioUrl === 'string' ? speech.audioUrl.trim() : '';
-      let objectUrl: string | null = null;
-
-      if (!audioSrc && typeof speech.audioBase64 === 'string' && speech.audioBase64.trim().length > 0) {
-        try {
-          objectUrl = decodeBase64ToObjectUrl(speech.audioBase64, speech.audioMime ?? 'audio/wav');
-          clip.audioObjectUrl = objectUrl;
-          audioSrc = objectUrl;
-        } catch (err) {
-          return `Invalid audioBase64 payload: ${err instanceof Error ? err.message : String(err)}`;
-        }
+    let audioSrc = typeof speech.audioUrl === 'string' ? speech.audioUrl.trim() : '';
+    if (!audioSrc && typeof speech.audioBase64 === 'string' && speech.audioBase64.trim().length > 0) {
+      try {
+        audioSrc = decodeBase64ToObjectUrl(speech.audioBase64, speech.audioMime ?? 'audio/wav');
+        clip.audioObjectUrl = audioSrc;
+      } catch (err) {
+        return `Invalid audioBase64 payload: ${err instanceof Error ? err.message : String(err)}`;
       }
-      if (!audioSrc) return undefined;
+    }
+    if (!audioSrc) return undefined;
 
-      const audioEl = new Audio();
+    const audioEl = new Audio();
+    clip.audioEl = audioEl;
+    try {
       audioEl.crossOrigin = 'anonymous';
       audioEl.preload = 'auto';
       audioEl.src = audioSrc;
-
-      clip.audioEl = audioEl;
 
       const addAudioListener = (type: string, handler: EventListener) => {
         if (typeof audioEl.addEventListener === 'function') {
@@ -1194,70 +1221,85 @@ export class AgentDriverEngine {
         return 'Audio playback fallback (viseme-only): audio element failed to load';
       }
 
-      try {
-        let timedOut = false;
-        const playPromise = audioEl.play();
-        await new Promise<void>((resolve, reject) => {
-          let settled = false;
-          const finish = (cb: () => void) => {
-            if (settled) return;
-            settled = true;
-            if (clip.audioPlayTimer !== null) {
-              globalThis.clearTimeout(clip.audioPlayTimer);
-              clip.audioPlayTimer = null;
-            }
-            if (clip.cancelPlayStart === onCancel) {
-              clip.cancelPlayStart = null;
-            }
-            cb();
-          };
-          const onCancel = () => finish(resolve);
-          clip.cancelPlayStart = onCancel;
-          clip.audioPlayTimer = globalThis.setTimeout(() => {
-            timedOut = true;
-            finish(resolve);
-          }, AUDIO_PLAY_START_TIMEOUT_MS);
-          Promise.resolve(playPromise).then(
-            () => finish(resolve),
-            (err) => finish(() => reject(err))
-          );
-        });
-        if (this.disposed || this.paused || seq !== this.clipSeq || this.active !== clip) {
-          this.teardownAudioOnly(clip);
-          return undefined;
-        }
-        if (timedOut) {
-          clip.audioEnded = true;
-          this.teardownAudioOnly(clip);
-          return `Audio playback fallback (viseme-only): audio play() timed out after ${AUDIO_PLAY_START_TIMEOUT_MS}ms`;
-        }
-        if (clip.audioEnded || audioEl.error) {
-          clip.audioEnded = true;
-          this.teardownAudioOnly(clip);
-          return 'Audio playback fallback (viseme-only): audio element failed to load';
-        }
-        clip.audioLastProgressSec = Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : 0;
-        clip.audioStalledSinceMs = null;
-        return undefined;
-      } catch (err) {
-        // Autoplay blocked or unreadable audio: clean up audio resources and gracefully continue viseme timeline
-        clip.audioEnded = true;
-        this.teardownAudioOnly(clip);
-        return `Audio playback fallback (viseme-only): ${err instanceof Error ? err.message : String(err)}`;
+      if (clip.recordSpec && !this.frameLoopSuspended && audioEl.readyState < audioEl.HAVE_FUTURE_DATA) {
+        const playable = new Promise<void>(resolve => addAudioListener('canplay', () => resolve()));
+        await this.waitForAudio(clip, playable, 'load');
+        if (clip.audioEnded || audioEl.error) throw new Error('audio element failed to load');
       }
-    } finally {
-      if (clip.audioPlayTimer !== null) {
-        globalThis.clearTimeout(clip.audioPlayTimer);
-        clip.audioPlayTimer = null;
-      }
-      clip.cancelPlayStart = null;
-      clip.audioStarting = false;
+    } catch (err) {
+      return this.audioFallback(clip, err);
     }
   }
 
-  private startRecording(clip: ActiveClip, spec: AgentRecordSpec): void {
-    const canvas = this.hooks.getCanvas();
+  private async playClipAudio(clip: ActiveClip, audioEl: HTMLAudioElement): Promise<string | undefined> {
+    try {
+      await this.waitForAudio(clip, audioEl.play(), 'play()');
+      if (this.active !== clip) return;
+      if (clip.audioEnded || audioEl.error) throw new Error('audio element failed to load');
+      clip.audioLastProgressSec = Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : 0;
+      clip.audioStalledSinceMs = null;
+    } catch (err) {
+      return this.audioFallback(clip, err);
+    }
+  }
+
+  private audioFallback(clip: ActiveClip, err: unknown): string {
+    clip.audioEnded = true;
+    this.teardownAudioOnly(clip);
+    return `Audio playback fallback (viseme-only): ${err instanceof Error ? err.message : String(err)}`;
+  }
+
+  private async waitForAudio(clip: ActiveClip, ready: Promise<void>, phase: string): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([ready, new Promise<void>((resolve, reject) => {
+        clip.cancelPlayStart = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        timer = setTimeout(() => reject(new Error(
+          `audio ${phase} timed out after ${AUDIO_PLAY_START_TIMEOUT_MS}ms`
+        )), AUDIO_PLAY_START_TIMEOUT_MS);
+      })]);
+    } finally {
+      clearTimeout(timer);
+      clip.cancelPlayStart = null;
+    }
+  }
+
+  /** Start the clip clock only after a cold renderer has drawn. Interrupts release the queue. */
+  private waitForRecordingFrame(characterId: string): Promise<boolean> {
+    return new Promise(resolve => {
+      const finish = (drawn: boolean) => {
+        cancelAnimationFrame(frame);
+        clearTimeout(timer);
+        if (!drawn) this.hooks.clearRecordingFrame?.();
+        this.cancelFrameWait = undefined;
+        resolve(drawn);
+      };
+      const check = () => {
+        const canvas = this.hooks.getCanvas(characterId);
+        if (canvas === undefined) frame = requestAnimationFrame(check);
+        else finish(Boolean(canvas));
+      };
+      let frame = requestAnimationFrame(check);
+      const timer = setTimeout(() => finish(false), 8_000);
+      this.cancelFrameWait = () => finish(false);
+    });
+  }
+
+  private discardSuspendedRecording(clip: ActiveClip): void {
+    this.finishRecording(clip, false);
+    this.emitEvent('error', {
+      clip, component: 'recording', detail: 'Recording canceled because the renderer stopped delivering frames',
+    });
+  }
+
+  private async startRecording(clip: ActiveClip, spec: AgentRecordSpec, characterId?: string): Promise<void> {
+    if (this.frameLoopSuspended) return this.discardSuspendedRecording(clip);
+    const canvas = this.hooks.getCanvas(characterId);
     if (!canvas || typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
+      this.hooks.clearRecordingFrame?.();
       this.emitEvent('error', {
         clip,
         component: 'recording',
@@ -1268,13 +1310,14 @@ export class AgentDriverEngine {
 
     let stream: MediaStream | null = null;
     try {
+      const mimeType = chooseRecordingMimeType(spec.mimeType);
+      if (!mimeType) throw new Error('WebM video recording is unavailable in this environment');
       const rawFps = typeof spec.fps === 'number' && Number.isFinite(spec.fps) ? spec.fps : 30;
       const fps = clamp(Math.round(rawFps), 15, 60);
       stream = canvas.captureStream(fps);
       clip.recordStream = stream;
-      const mimeType = chooseRecordingMimeType(spec.mimeType);
       const recorder = new MediaRecorder(stream, {
-        ...(mimeType ? { mimeType } : {}),
+        mimeType,
         videoBitsPerSecond: spec.videoBitsPerSecond ?? 6_000_000,
       });
       clip.recorder = recorder;
@@ -1289,6 +1332,7 @@ export class AgentDriverEngine {
       };
 
       recorder.onerror = (ev) => {
+        clip.cancelRecordingStart?.();
         clip.recordFailed = true;
         clip.recordChunks = [];
         if (clip.recordStream === stream) {
@@ -1305,8 +1349,30 @@ export class AgentDriverEngine {
         });
       };
 
-      recorder.start(250);
+      // state === 'recording' can precede the first encoded frame by more
+      // than a short clip's entire duration, especially with software WebGL.
+      await new Promise<void>(resolve => {
+        const finish = () => {
+          clearTimeout(timer);
+          recorder.onstart = null;
+          clip.cancelRecordingStart = undefined;
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          this.finishRecording(clip, false);
+          this.emitEvent('error', { clip, component: 'recording', detail: 'Recording start timed out' });
+        }, RECORD_START_TIMEOUT_MS);
+        clip.cancelRecordingStart = finish;
+        recorder.onstart = finish;
+        recorder.onstop = () => {
+          if (clip.recordFailed) return;
+          this.finishRecording(clip, false);
+          this.emitEvent('error', { clip, component: 'recording', detail: 'Recording stopped unexpectedly' });
+        };
+        recorder.start(250);
+      });
     } catch (err) {
+      clip.cancelRecordingStart?.();
       if (clip.recordStream === stream) {
         clip.recordStream = null;
       }
@@ -1456,6 +1522,14 @@ export class AgentDriverEngine {
     const audioStillRunning = isClipAudioStillRunning(clip);
     const timeFinished = !Number.isFinite(clip.durationSec) || effectiveElapsedSec >= clip.durationSec;
     if (timeFinished && !audioStillRunning) {
+      // sample() runs before the canvas draw. Request the terminal pose now
+      // and stop on the next sample, before the following clip can draw.
+      if (!clip.terminalPoseSampled && clip.recorder?.state === 'recording' && !clip.recordFailed) {
+        clip.terminalPoseSampled = true;
+        const track = clip.recordStream?.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined;
+        track?.requestFrame?.();
+        return;
+      }
       this.finishActiveClip(clip);
     }
   }
@@ -1507,10 +1581,6 @@ export class AgentDriverEngine {
   }
 
   private teardownAudioOnly(clip: ActiveClip): void {
-    if (clip.audioPlayTimer !== null) {
-      globalThis.clearTimeout(clip.audioPlayTimer);
-      clip.audioPlayTimer = null;
-    }
     const cancelPlayStart = clip.cancelPlayStart;
     clip.cancelPlayStart = null;
     cancelPlayStart?.();
@@ -1548,7 +1618,11 @@ export class AgentDriverEngine {
   private teardownClipResources(clip: ActiveClip, uploadRecording: boolean): void {
     this.cancelCompletionTimer(clip);
     this.teardownAudioOnly(clip);
+    this.finishRecording(clip, uploadRecording);
+  }
 
+  private finishRecording(clip: ActiveClip, uploadRecording: boolean): void {
+    clip.cancelRecordingStart?.();
     const recorder = clip.recorder;
     const recordSpec = clip.recordSpec;
     const recordStream = clip.recordStream;
@@ -1597,6 +1671,8 @@ export class AgentDriverEngine {
         }
       }
     } else {
+      recorder.ondataavailable = null;
+      recorder.onerror = null;
       recorder.onstop = null;
       if (recorder.state !== 'inactive') {
         try {

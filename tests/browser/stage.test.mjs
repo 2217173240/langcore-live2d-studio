@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { on } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import { WebSocket } from 'ws';
+import { OBS_PARAM_ORDER } from '../../src/types/obsBridge.ts';
 import { browserTest } from '../helpers/browser.mjs';
 
 const solo = '_~0.00~0.00~1.00~l';
@@ -150,6 +153,65 @@ browserTest('a retry after a temporary package outage can recover every stored g
   await page.reload();
   await page.locator('[data-stage-guest]').nth(1).waitFor();
   assert.equal((await share(page)).searchParams.get('cast'), cast);
+});
+
+function observeStage(t, origin) {
+  const obs = new WebSocket(origin.replace('http:', 'ws:') + '/ws/obs-mirror?role=obs');
+  t.after(() => obs.terminate());
+  const frames = on(obs, 'message', { signal: t.signal });
+  return async accept => {
+    for (;;) {
+      const { value } = await frames.next();
+      const message = JSON.parse(value[0].toString());
+      if (accept(message)) return message;
+    }
+  };
+}
+
+browserTest('manual arrow edits accumulate while the lead mirrors the shared controls', async (t, { page, origin }) => {
+  const cast = pair.replace('~l,', '~lm,');
+  await page.goto(origin + '/?mode=manual&char=langcore&cast=' + cast);
+  await page.waitForFunction(() => document.querySelector('[data-stage-guest]')?.style.opacity === '1');
+  const receive = observeStage(t, origin);
+  const index = OBS_PARAM_ORDER.indexOf('ParamAngleZ');
+  async function controlForTilt(angle) {
+    const message = await receive(m => m.type === 'frame:params' && m.frame.params[index] === angle);
+    return message.frame.control[index];
+  }
+  const roll = page.locator('[data-parameter=ParamAngleZ] input');
+  for (const value of [0.5, 1, 1.5, 2]) {
+    await roll.press('ArrowRight');
+    assert.equal(await controlForTilt(-value), value);
+    assert.equal(Number(await roll.inputValue()), value);
+  }
+  await page.locator('[data-stage-cast-toggle]').first().press('Enter');
+  await page.locator('[data-stage-actor="main"]').getByRole('button', { name: 'Mirror motion' }).press('Enter');
+  assert.equal(await controlForTilt(2), 2);
+  assert.equal(Number(await roll.inputValue()), 2);
+});
+
+browserTest('two actors look inward at a real pointer between them, even in Eyes Only', async (t, { page, origin }) => {
+  const cast = '_~-0.45~0.25~1~l,langcore~0.34~-0.2~1~l';
+  await page.setViewportSize({ width: 1080, height: 720 });
+  await page.goto(origin + '/?mode=cursor&char=langcore&zoom=0.8&panX=0&panY=0&cast=' + cast);
+  await page.waitForFunction(() => document.querySelector('[data-stage-guest]')?.style.opacity === '1');
+  const receive = observeStage(t, origin);
+  const x = OBS_PARAM_ORDER.indexOf('ParamEyeBallX');
+  const y = OBS_PARAM_ORDER.indexOf('ParamEyeBallY');
+  const yaw = OBS_PARAM_ORDER.indexOf('ParamAngleX');
+  await page.mouse.move(920, 500);
+  await receive(m => m.type === 'frame:params' && m.frame.control?.[yaw] > 4);
+  await page.mouse.move(540, 211);
+  await page.keyboard.press('e');
+  const { frame } = await receive(m => m.type === 'frame:params' && m.frame.cursorEyesOnly && m.frame.params[yaw] === 0);
+  assert.ok(frame.params[x] > 0 && frame.params[y] < 0);
+  // Bind the actual guest pose into the next snapshot without moving the pointer.
+  await page.locator('[data-stage-cast-toggle]').first().press('Enter');
+  await page.locator('[data-stage-actor]:not([data-stage-actor="main"])').getByRole('button', { name: 'Linked to controls' }).press('Enter');
+  const { state } = await receive(m => m.type === 'state:sync' && m.state.stageCast.guests[0]?.heldPose);
+  const guest = state.stageCast.guests[0].heldPose;
+  assert.ok(guest[x] < 0 && guest[y] > 0);
+  assert.equal(guest[yaw], 0);
 });
 
 browserTest('Eyes Only stops head and body movement on a shared stage and can be turned off', async (_, { page, origin }) => {

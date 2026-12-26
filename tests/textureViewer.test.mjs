@@ -949,7 +949,7 @@ test('server: /api/save-part returns HTTP 413 JSON instead of ECONNRESET on over
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
 
-  const sendRawPost = (useChunked, payload) =>
+  const sendRawPost = (useChunked, payload, holdEnd = false) =>
     new Promise((resolve, reject) => {
       let settled = false;
       const req = http.request(
@@ -962,6 +962,7 @@ test('server: /api/save-part returns HTTP 413 JSON instead of ECONNRESET on over
             Host: `127.0.0.1:${port}`,
             Origin: `http://127.0.0.1:${port}`,
             'Content-Type': 'image/png',
+            ...(holdEnd ? { Connection: 'close' } : {}),
             ...(useChunked
               ? { 'Transfer-Encoding': 'chunked' }
               : { 'Content-Length': String(payload.length) }),
@@ -976,6 +977,7 @@ test('server: /api/save-part returns HTTP 413 JSON instead of ECONNRESET on over
             if (settled) return;
             settled = true;
             resolve({ statusCode: res.statusCode, body: JSON.parse(data) });
+            if (holdEnd) req.destroy();
           });
         }
       );
@@ -985,7 +987,11 @@ test('server: /api/save-part returns HTTP 413 JSON instead of ECONNRESET on over
           reject(err);
         }
       });
-      if (useChunked) {
+      if (holdEnd) {
+        // A sender can wait for the rejection without finishing the request.
+        req.setTimeout(5000, () => req.destroy(new Error('No response to an incomplete upload')));
+        req.write(useChunked ? payload : payload.subarray(0, 4096));
+      } else if (useChunked) {
         const chunkSize = 128 * 1024;
         for (let off = 0; off < payload.length; off += chunkSize) {
           req.write(payload.subarray(off, Math.min(payload.length, off + chunkSize)));
@@ -999,13 +1005,13 @@ test('server: /api/save-part returns HTTP 413 JSON instead of ECONNRESET on over
   try {
     const oversized = Buffer.alloc(limitBytes + 4096, 0x41);
 
-    const declaredRes = await sendRawPost(false, oversized);
-    assert.equal(declaredRes.statusCode, 413);
-    assert.match(declaredRes.body.error, /1 MB limit/i);
-
-    const chunkedRes = await sendRawPost(true, oversized);
-    assert.equal(chunkedRes.statusCode, 413);
-    assert.match(chunkedRes.body.error, /1 MB limit/i);
+    for (const chunked of [false, true]) {
+      for (const holdEnd of [false, true]) {
+        const result = await sendRawPost(chunked, oversized, holdEnd);
+        assert.equal(result.statusCode, 413);
+        assert.match(result.body.error, /1 MB limit/i);
+      }
+    }
   } finally {
     server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));

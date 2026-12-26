@@ -105,8 +105,24 @@ async function startBridge(t) {
       return client;
     };
   }
-  return { first, second, state, studio, pet, replay, studioClient };
+  const endSession = () => fetch(`http://127.0.0.1:${port}/api/pet/close`, { method: 'POST' });
+  return { first, second, state, studio, pet, replay, studioClient, connect, endSession };
 }
+
+test('a closed Pet session leaves neither a stale selection nor camera and audio handoffs', async (t) => {
+  const { connect, endSession, replay, state, studio, pet } = await startBridge(t);
+  const active = { ...state, webcamEnabled: true, audioLipSyncEnabled: true };
+  studio.send({ type: 'state:sync', state: active });
+  assert.deepEqual((await pet.receive('state:sync')).state, active);
+  assert.deepEqual(await replay(), active);
+  assert.equal((await (await endSession()).json()).status.open, false);
+  const next = await connect('pet');
+  // No snapshot should precede the connection status after process exit.
+  assert.equal((await next.receive('studio:connection')).connected, true);
+  studio.send({ type: 'state:sync', state });
+  assert.deepEqual((await next.receive('state:sync')).state, state);
+  assert.deepEqual(await replay(), state);
+});
 
 test('a fresh Studio snapshot replaces queued edits without discarding discrete commands', async (t) => {
   const { state, pet, studioClient } = await startBridge(t);

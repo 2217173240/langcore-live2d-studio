@@ -42,6 +42,8 @@ export interface SarWorkshopCopy {
   newEffect: string;
   newCard: string;
   saved: (name: string) => string;
+  copyName: (name: string) => string;
+  savedCopy: (name: string) => string;
   imported: (n: number) => string;
   importFailed: (file: string, reason: string) => string;
   /** reasons for importFailed */
@@ -142,6 +144,8 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     newEffect: '我的特效',
     newCard: '我的闪卡',
     saved: (n) => `已把「${n}」存入闪卡库`,
+    copyName: (n) => `副本 · ${n}`,
+    savedCopy: (n) => `原作品已更改或删除，你的编辑已另存为「${n}」。`,
     imported: (n) => `已导入 ${n} 项`,
     importFailed: (f, r) => `「${f}」导入失败：${r}`,
     badFile: '不是有效的闪卡文件',
@@ -242,6 +246,8 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     newEffect: '我的特效',
     newCard: '我的閃卡',
     saved: (n) => `已把「${n}」存入閃卡庫`,
+    copyName: (n) => `複本 · ${n}`,
+    savedCopy: (n) => `原作品已變更或刪除，你的編輯已另存為「${n}」。`,
     imported: (n) => `已匯入 ${n} 項`,
     importFailed: (f, r) => `「${f}」匯入失敗：${r}`,
     badFile: '不是有效的閃卡檔案',
@@ -342,6 +348,8 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     newEffect: 'My effect',
     newCard: 'My card',
     saved: (n) => `Saved "${n}" to the card library`,
+    copyName: (n) => `Copy · ${n}`,
+    savedCopy: (n) => `The original changed or was deleted. Your edits were saved as "${n}".`,
     imported: (n) => `Imported ${n} item${n === 1 ? '' : 's'}`,
     importFailed: (f, r) => `Could not import "${f}": ${r}`,
     badFile: 'not a valid SAR card file',
@@ -442,6 +450,8 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     newEffect: 'マイエフェクト',
     newCard: 'マイカード',
     saved: (n) => `「${n}」をカードライブラリに保存しました`,
+    copyName: (n) => `コピー · ${n}`,
+    savedCopy: (n) => `元の作品が変更または削除されたため、編集内容を「${n}」として保存しました。`,
     imported: (n) => `${n} 件読み込みました`,
     importFailed: (f, r) => `「${f}」を読み込めません：${r}`,
     badFile: '有効な SAR カードファイルではありません',
@@ -542,6 +552,8 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     newEffect: '내 효과',
     newCard: '내 카드',
     saved: (n) => `"${n}"을(를) 카드 보관함에 저장했습니다`,
+    copyName: (n) => `사본 · ${n}`,
+    savedCopy: (n) => `원본이 변경되거나 삭제되어 편집한 내용을 "${n}"(으)로 저장했습니다.`,
     imported: (n) => `${n}개 가져왔습니다`,
     importFailed: (f, r) => `"${f}" 가져오기 실패: ${r}`,
     badFile: '올바른 SAR 카드 파일이 아닙니다',

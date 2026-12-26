@@ -19,9 +19,9 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { setImmediate } from 'node:timers/promises';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { PNG } from 'pngjs';
-import { assertSourcesExist, createAtomicPackWriter, createEmpty, extractLayerAlpha, loadRequiredPng } from '../rigkit/index.mjs';
+import { assertSourcesExist, createAtomicPackWriter, createEmpty, extractLayerAlpha, loadRequiredPng, sheetCropBounds } from '../rigkit/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -119,9 +119,14 @@ function unpackPack(packId, dest) {
       y >= 0 &&
       x + w <= canvasWidth &&
       y + h <= canvasHeight;
+    let sheet;
     if (fitsCanvas1to1) {
-      const sheet = createEmpty(canvasWidth, canvasHeight);
+      sheet = createEmpty(canvasWidth, canvasHeight);
       PNG.bitblt(crop, sheet, 0, 0, w, h, x, y);
+      // A different transparent margin shifts the mesh even when the painted pixels still line up.
+      if (!isDeepStrictEqual(sheetCropBounds(sheet), bounds)) sheet = undefined;
+    }
+    if (sheet) {
       fs.writeFileSync(path.join(dir, `${part.id}.png`), PNG.sync.write(sheet, { filterType: 0, deflateLevel: 1 }), { flag: 'wx' });
     } else {
       fs.copyFileSync(path.join(assetDir, 'parts', `${part.id}.png`), path.join(dir, `${part.id}.png`), fs.constants.COPYFILE_EXCL);

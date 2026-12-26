@@ -82,6 +82,7 @@ test('ZIP, directory and startup imports preserve distinct texture bytes, custom
       part('front', './front/parts/hair.png', 0),
       part('back', 'back/parts/hair.png', 1),
       part('legacy', 'model/parts/old/parts/eyes.png', 2),
+      part('flat', './model/parts/ribbon.webp', 3),
     ],
   };
   const files = new Map([
@@ -90,6 +91,7 @@ test('ZIP, directory and startup imports preserve distinct texture bytes, custom
     ['duo/front/parts/hair.png', front],
     ['duo/back/parts/hair.png', back],
     ['duo/parts/eyes.png', front],
+    ['duo/ribbon.webp', WEBP],
     ['duo/portraits/main.webp', portrait],
   ]);
   const visited = [];
@@ -116,7 +118,7 @@ test('ZIP, directory and startup imports preserve distinct texture bytes, custom
         pack: loaded,
         loadIntoRenderer: async ({ parts }) => {
           urls = parts.map(p => p.src);
-          assert.deepEqual(await Promise.all(urls.map(read)), [front, back, front]);
+          assert.deepEqual(await Promise.all(urls.map(read)), [front, back, front, WEBP]);
         },
       });
       assert.deepEqual(await Promise.all(loaded.avatar.candidates.map(read)), [portrait, front]);
@@ -161,6 +163,56 @@ test('a missing texture closes the rejected body and cancels other downloads for
   assert.deepEqual(result.packs.map(p => p.id), ['demo']);
   assert.ok(pending.aborted, 'the failed folder left a download running');
   assert.ok(rejected.length && rejected.every(response => response.bodyUsed), 'unread error body');
+});
+
+test('a shared transfer budget stops a chunked download without discarding earlier characters', async t => {
+  const index = JSON.stringify({ packs: ['first', 'next', 'last'] });
+  const firstPack = JSON.stringify(packJson('first'));
+  const firstRig = JSON.stringify(rigJson('first'));
+  const nextPack = JSON.stringify(packJson('next'));
+  const maxTotalBytes = [index, firstPack, firstRig, PNG, WEBP, nextPack].reduce((n, body) => n + Buffer.byteLength(body), 0);
+  const paths = [];
+  const indexUrl = await serveAvatars(t, (req, res) => {
+    const path = req.url;
+    paths.push(path);
+    if (path.endsWith('.json')) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (path.endsWith('/index.json')) return res.end(index);
+      if (path === '/avatars/first/pack.json') return res.end(firstPack);
+      if (path === '/avatars/first/rig.json') return res.end(firstRig);
+      if (path === '/avatars/next/pack.json') {
+        res.write(nextPack);
+        return res.end(' ');
+      }
+      return res.end('{}');
+    }
+    if (path === '/avatars/first/parts/body.png') return res.end(PNG);
+    if (path === '/avatars/first/parts/hair_front.webp') return res.end(WEBP);
+    res.writeHead(404).end();
+  });
+  const result = await loadLocalAvatarPacks({ indexUrl, maxTotalBytes, reservedIds: new Set() });
+  t.after(() => result.packs.forEach(pack => pack.localSource.revoke()));
+  assert.deepEqual(result.packs.map(pack => pack.id), ['first'], JSON.stringify(result.failures));
+  assert.equal(result.failures[0].folder, 'next');
+  assert.match(result.failures[0].reason, /totalBytes/);
+  assert.ok(!paths.some(path => path.endsWith('/next/rig.json') || path.includes('/last/')));
+  const [portrait] = result.packs[0].avatar.candidates;
+  assert.deepEqual(Buffer.from(await (await fetch(portrait)).arrayBuffer()), PNG);
+});
+
+test('the optional portrait cannot displace a complete rig when the budget runs out', async t => {
+  const files = { [INDEX_URL]: json({ packs: ['first'] }), ...packFiles('first', 'first') };
+  const required = Object.values(files).reduce((sum, file) => sum + Buffer.byteLength(file.body), 0);
+  const host = await makeHost(t, {
+    ...files,
+    [`${ORIGIN}/app/avatars/first/avatar.png`]: { status: 200, type: 'image/png', body: PNG },
+  });
+  const result = await loadLocalAvatarPacks({ indexUrl: host.indexUrl, maxTotalBytes: required + 1, reservedIds: new Set() });
+  t.after(() => result.packs.forEach(pack => pack.localSource.revoke()));
+  assert.deepEqual(result.failures, []);
+  const [first] = result.packs;
+  const { manifest } = await loadCharacterRigWithFallback({ pack: first, loadIntoRenderer: async () => {} });
+  assert.deepEqual(first.avatar.candidates, [manifest.parts[0].src]);
 });
 
 function json(body) {

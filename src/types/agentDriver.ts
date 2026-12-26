@@ -133,6 +133,7 @@ export interface AgentRuntimeEvent {
   clientId?: string;
   role?: AgentClientRole;
   event: AgentEventKind;
+  component?: 'audio' | 'recording';
   requestId?: string;
   queueLength?: number;
   state?: AgentSemanticState;
@@ -207,6 +208,11 @@ export type AgentDriverServerMessage =
       primaryOnly?: boolean;
     };
 
+export type AgentRecordingResult =
+  | { state: 'exported'; outputPath: string }
+  | { state: 'interrupted' }
+  | { state: 'error'; detail?: string };
+
 export interface AgentStatusResponse {
   ok: true;
   connectedClients: number;
@@ -218,4 +224,6 @@ export interface AgentStatusResponse {
   hasPendingAudio?: boolean;
   queueLength: number;
   lastEvent: AgentRuntimeEvent | null;
+  /** Most recently accepted recording, independent of speech and motion completion. */
+  latestRecording?: { requestId: string } & ({ state: 'pending' } | AgentRecordingResult);
 }

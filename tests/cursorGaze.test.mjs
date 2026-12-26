@@ -127,3 +127,18 @@ test('offset actors can look toward the pointer with their eyes while keeping a 
     assert.ok((full.ParamBodyAngleX - pose.ParamBodyAngleX) * shift < 0);
   }
 });
+
+test('vertical placement shifts the eyes alone or adds pitch to an existing pose', () => {
+  const pose = { ...createDefaultParams(), ParamAngleY: 5, ParamBodyAngleY: -2 };
+  for (const y of [-0.3, 0.3]) {
+    const eyes = { ...pose };
+    applyLookShift(eyes, 0, true, y);
+    assert.ok(eyes.ParamEyeBallY * y < 0);
+    assert.deepEqual(eyes, { ...pose, ParamEyeBallY: eyes.ParamEyeBallY });
+    const full = { ...pose };
+    applyLookShift(full, 0, false, y);
+    assert.equal(full.ParamEyeBallY, eyes.ParamEyeBallY);
+    assert.ok((full.ParamAngleY - pose.ParamAngleY) * y < 0);
+    assert.ok((full.ParamBodyAngleY - pose.ParamBodyAngleY) * y < 0);
+  }
+});
