@@ -9,6 +9,7 @@ import {
   type PhysicsConfig,
   type PhysicsExternalForce,
   type RenderOptions,
+  type RigManifest,
   type TrackingMode,
   type TrackingSource,
   type TrackingTelemetry,
@@ -232,7 +233,10 @@ function copyNumberArrayInPlace(src: readonly number[], dst: number[]): number[]
  * Keeps all OBS/Cast/HoloCard/BeatGroove/Speech/Plugin orchestration out of `App.tsx`
  * and strictly isolated from the lazy `PetApp` chunk.
  */
-export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): void {
+export function useMainStageRenderLoop(
+  opts: UseMainStageRenderLoopOptions
+): React.RefObject<RigManifest | null> {
+  const drawnManifestRef = useRef<RigManifest | null>(null);
   const scratchRef = useRef<MainStageScratch | typeof UNINIT>(UNINIT);
   if (scratchRef.current === UNINIT) {
     scratchRef.current = {
@@ -1002,6 +1006,8 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           const sizeOverride = resolvePetRenderSizeOverride(stageScratch.resizeDefer, now);
           rendererRef.current?.render(finalParams, effectiveOpts, sizeOverride);
         }
+        // A freshly uploaded rig can still be waiting for its first Studio frame.
+        drawnManifestRef.current = holoCardOpenRef.current ? null : rendererRef.current?.getManifest() ?? null;
       }
 
       if (loopPolicy.syncUiState) {
@@ -1030,4 +1036,5 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       }
     },
   });
+  return drawnManifestRef;
 }

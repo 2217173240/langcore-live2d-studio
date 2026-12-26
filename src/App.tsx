@@ -2399,7 +2399,7 @@ export function App() {
   );
 
   // Main 60-120 FPS animation loop (zero per-frame React FPS state re-renders, zero working-object alloc)
-  useMainStageRenderLoop({
+  const drawnManifestRef = useMainStageRenderLoop({
     isObsMode,
     pipWindow,
     idleTelemetry: IDLE_TELEMETRY,
@@ -4625,11 +4625,18 @@ export function App() {
   }, [activePack.id, effectivePartStates]);
 
   const handleSnapshot = useCallback(() => {
-    const dataUrl = rendererRef.current?.captureSnapshot();
+    const renderer = rendererRef.current;
     const mainCanvas = canvasRef.current;
-    if (!dataUrl || !mainCanvas) return showToast(t.snapshotFailed);
+    const drawn = drawnManifestRef.current;
+    if (!renderer || !mainCanvas || drawn?.packId !== activePack.id) return showToast(t.snapshotFailed);
+    const gl = mainCanvas.getContext('webgl2');
+    const ready = () =>
+      drawnManifestRef.current === drawn && isRendererManifestActive(renderer, drawn) &&
+      gl && !gl.isContextLost() && gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0;
+    if (!ready()) return showToast(t.snapshotFailed);
     const filename = `${activePack.id}-live2d-${Date.now()}.png`;
     const download = (href: string) => {
+      if (!href.startsWith('data:image/png')) return showToast(t.snapshotFailed);
       const a = document.createElement('a');
       a.href = href;
       a.download = filename;
@@ -4646,7 +4653,7 @@ export function App() {
       ? findMd3Backdrop(renderOptions.backgroundColorId)?.color
       : renderOptions.backgroundStyle === 'chroma' ? '#00b140' : undefined;
     if (!solid && !backdropUrl && guests.length === 0) {
-      download(dataUrl);
+      download(renderer.captureSnapshot());
       return;
     }
     // Every actor canvas covers the whole stage at the same pixel size, so they stack 1:1.
@@ -4686,11 +4693,12 @@ export function App() {
     }
     const backdrop = new Image();
     backdrop.crossOrigin = 'anonymous';
-    backdrop.onload = () => compose(backdrop);
+    backdrop.onload = () => ready() ? compose(backdrop) : showToast(t.snapshotFailed);
     backdrop.onerror = () => showToast(t.snapshotFailed);
     backdrop.src = backdropUrl;
   }, [
     activePack.id,
+    drawnManifestRef,
     visibleStageTheme,
     renderOptions.backgroundImageUrl,
     renderOptions.backgroundStyle,
