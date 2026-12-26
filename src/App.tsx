@@ -609,7 +609,7 @@ export function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [privacyConfirmOpen, setPrivacyConfirmOpen] = useState<boolean>(false);
-  const [lazyChunkRetryTick, setLazyChunkRetryTick] = useState(0);
+  const [, setLazyChunkRetryTick] = useState(0);
   const retryMobileChromeChunk = useCallback(() => {
     mobileStudioChromeLoader.reset();
     setLazyChunkRetryTick((n) => n + 1);
@@ -5434,7 +5434,6 @@ export function App() {
         <div inert={mobileChromeOff} aria-hidden={mobileChromeOff} className={mobileChromeOff ? 'chrome-off' : 'contents'}>
         <LazyChunkBoundary
           variant="chrome"
-          resetKey={lazyChunkRetryTick}
           onRetry={retryMobileChromeChunk}
         >
         <MobileChrome
@@ -6439,7 +6438,6 @@ export function App() {
         return (
           <LazyChunkBoundary
             variant="modal"
-            resetKey={`${shortcutsOpen}-${lazyChunkRetryTick}`}
             onRetry={retryShortcutHelpChunk}
             onDismiss={handleCloseShortcuts}
           >
@@ -6456,7 +6454,6 @@ export function App() {
         return (
           <LazyChunkBoundary
             variant="modal"
-            resetKey={`${Boolean(cubismExportResult)}-${lazyChunkRetryTick}`}
             onRetry={retryCubismExportChunk}
             onDismiss={handleCloseCubismExport}
           >
@@ -6474,7 +6471,6 @@ export function App() {
           <LazyChunkBoundary
             variant="modal"
             safetyNote={LAZY_CHUNK_COPY[locale].privacySafeNote}
-            resetKey={`${privacyConfirmOpen}-${lazyChunkRetryTick}`}
             onRetry={retryPrivacyConfirmChunk}
             onDismiss={handleCancelPrivacyOff}
           >

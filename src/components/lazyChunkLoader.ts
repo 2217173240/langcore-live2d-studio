@@ -13,11 +13,6 @@ export interface RetryableLazy<T extends ComponentType<any>> {
 export interface RetryableLazyOptions {
   /** Named export inside the dynamically imported chunk (defaults to `'default'`). */
   exportName?: string;
-  lazyImpl?: <C extends ComponentType<any>>(
-    factory: () => Promise<{ default: C }>
-  ) => LazyExoticComponent<C>;
-  importUrl?: (url: string) => Promise<Record<string, unknown>>;
-  baseHref?: string;
 }
 
 const FAILED_MODULE_URL_RE = /https?:\/\/[^\s'"()]+?\.(?:m?js)(?:\?[^\s'"()]*)?/i;
@@ -68,12 +63,7 @@ export function createRetryableLazy<T extends ComponentType<any>>(
   load: () => Promise<{ default: T }>,
   options: RetryableLazyOptions = {}
 ): RetryableLazy<T> {
-  const {
-    exportName = 'default',
-    lazyImpl = lazy,
-    importUrl = defaultImportUrl,
-    baseHref,
-  } = options;
+  const { exportName = 'default' } = options;
 
   let attempt = 0;
   let lastFailedUrl: string | null = null;
@@ -81,7 +71,7 @@ export function createRetryableLazy<T extends ComponentType<any>>(
   const makeFactory = (currentAttempt: number) => async (): Promise<{ default: T }> => {
     if (currentAttempt > 0 && lastFailedUrl) {
       const bustedUrl = withChunkRetryQuery(lastFailedUrl, currentAttempt);
-      const mod = await importUrl(bustedUrl);
+      const mod = await defaultImportUrl(bustedUrl);
       const resolved = (exportName === 'default' ? mod.default : mod[exportName]) as T | undefined;
       if (resolved) {
         lastFailedUrl = null;
@@ -93,7 +83,7 @@ export function createRetryableLazy<T extends ComponentType<any>>(
       lastFailedUrl = null;
       return result;
     } catch (err) {
-      const failedUrl = extractFailedModuleUrl(err, baseHref);
+      const failedUrl = extractFailedModuleUrl(err);
       if (failedUrl) {
         lastFailedUrl = failedUrl;
       }
@@ -101,7 +91,7 @@ export function createRetryableLazy<T extends ComponentType<any>>(
     }
   };
 
-  let current = lazyImpl(makeFactory(attempt));
+  let current = lazy(makeFactory(attempt));
 
   return {
     getComponent() {
@@ -112,7 +102,7 @@ export function createRetryableLazy<T extends ComponentType<any>>(
     },
     reset() {
       attempt += 1;
-      current = lazyImpl(makeFactory(attempt));
+      current = lazy(makeFactory(attempt));
       return current;
     },
   };
