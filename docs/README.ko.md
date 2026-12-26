@@ -130,19 +130,13 @@ pnpm run dev
 
 [Studio · Web](https://langcore-live2d-studio.togetherconsider.workers.dev/)
 
-외부 CDN 의존성 없는 완전 독립 정적 번들 빌드:
+다음 명령으로 `dist/`를 빌드한 뒤 HTTP 서버에서 제공하세요. 내장 캐릭터와 얼굴 추적은 로컬에서 작동합니다. 온라인 사용자 수를 표시하거나 외부 캐릭터 팩을 불러오려면 해당 서비스에 연결해야 합니다.
 
 ```bash
 pnpm run build
 ```
 
-Cloudflare Workers Static Assets 배포:
-
-```bash
-pnpm run deploy
-```
-
-GitHub Actions 자동 배포 트리거(`push: main` 및 **Release** 게시)는 [배포 문서](./DEPLOYMENT.md)와 `.github/workflows/deploy.yml`을 참고하세요. Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
+Cloudflare에는 [GitHub Actions](../.github/workflows/deploy.yml)로 배포할 수 있습니다. 로컬에서 배포하려면 Wrangler CLI가 별도로 필요합니다. 설정과 확인 방법은 [배포 문서](./DEPLOYMENT.md)를 참고하세요.
 
 
 ## 캐릭터 제작

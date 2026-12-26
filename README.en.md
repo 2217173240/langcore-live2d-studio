@@ -132,19 +132,13 @@ pnpm run dev
 
 [Studio · Web](https://langcore-live2d-studio.togetherconsider.workers.dev/)
 
-Build a 100% self-contained static bundle (`base: './'`, zero external CDN dependencies):
+Build `dist/` and serve it over HTTP. Built-in characters and face tracking work locally. Online counts and remote character packs need their respective services.
 
 ```bash
 pnpm run build
 ```
 
-Deploy directly to Cloudflare Workers Static Assets:
-
-```bash
-pnpm run deploy
-```
-
-GitHub Actions deploy triggers (including `push: main` and published **Release**) are documented in [DEPLOYMENT.md](./docs/DEPLOYMENT.md) and `.github/workflows/deploy.yml`. Set repository secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit) and `CLOUDFLARE_ACCOUNT_ID`. Manual runs: **Actions → Deploy Cloudflare Workers → Run workflow**.
+Use [GitHub Actions](./.github/workflows/deploy.yml) to deploy to Cloudflare. Local deployment requires a separate Wrangler CLI installation. See the [deployment guide](./docs/DEPLOYMENT.md) for setup and verification.
 
 
 <details>

@@ -157,19 +157,13 @@ pnpm install
 pnpm run dev
 ```
 
-构建 100% 离线自包含静态产物（`base: './'`，零外部 CDN 依赖）：
+运行以下命令生成 `dist/`。内置角色和面捕资源可由本地 HTTP 服务提供，在线人数和远程角色包等功能需要相应服务。
 
 ```bash
 pnpm run build
 ```
 
-一键部署至 Cloudflare Workers Static Assets：
-
-```bash
-pnpm run deploy
-```
-
-GitHub Actions 部署与自动触发规则（含 `push: main` 与 `Release`）见 [部署文档](./docs/DEPLOYMENT.md) 和 `.github/workflows/deploy.yml`。仓库 Secrets 需配置 `CLOUDFLARE_API_TOKEN`（Workers Scripts Edit）和 `CLOUDFLARE_ACCOUNT_ID`，也可在 **Actions → Deploy Cloudflare Workers → Run workflow** 手动跑。
+发布到 Cloudflare 可用 [GitHub Actions](./.github/workflows/deploy.yml)。从本机发布需另行准备 Wrangler CLI。配置和验证步骤见[部署文档](./docs/DEPLOYMENT.md)。
 
 
 ## 制作角色

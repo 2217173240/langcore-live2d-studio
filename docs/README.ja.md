@@ -130,19 +130,13 @@ pnpm run dev
 
 [Studio · Web](https://langcore-live2d-studio.togetherconsider.workers.dev/)
 
-外部 CDN 依存ゼロの静的バンドルをビルド：
+次のコマンドで `dist/` を生成し、HTTP サーバーで配信します。内蔵キャラクターと顔認識はローカルで動作します。オンライン人数の表示や外部のキャラクターパックの読み込みには、各サービスへの接続が必要です。
 
 ```bash
 pnpm run build
 ```
 
-Cloudflare Workers Static Assets へデプロイ：
-
-```bash
-pnpm run deploy
-```
-
-GitHub Actions の自動デプロイ条件（`push: main` および **Release** 公開）は [デプロイ手順](./DEPLOYMENT.md) と `.github/workflows/deploy.yml` を参照してください。Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`。
+Cloudflare へのデプロイには [GitHub Actions](../.github/workflows/deploy.yml) を利用できます。ローカルからデプロイする場合は、別途 Wrangler CLI が必要です。設定と確認方法は[デプロイ手順](./DEPLOYMENT.md)を参照してください。
 
 
 ## キャラクター制作
