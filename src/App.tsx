@@ -831,6 +831,14 @@ export function App() {
     }
   });
   const [wornAccessories, setWornAccessories] = useState<WornAccessory[]>(loadStoredWornAccessories);
+  // A package can replace an expired image at a new URL. Only an explicit removal cancels the retry.
+  const startupPlacements = useLazyRef(() => new Map<string, Pick<WornAccessory, 'anchor' | 'placement'> | null>(
+    wornAccessories.map(({ key, anchor, placement }) => [key, { anchor, placement }])
+  ));
+  const takeOffAccessory = useCallback((key: string) => {
+    if (startupPlacements.current.has(key)) startupPlacements.current.set(key, null);
+    setWornAccessories(prev => prev.filter(item => item.key !== key));
+  }, [startupPlacements]);
   const wornAccessoriesRef = useRef(wornAccessories);
   wornAccessoriesRef.current = wornAccessories;
   const [loadedPackages, setLoadedPackages] = useState<LoadedGitHubPackage[]>([]);
@@ -2304,18 +2312,18 @@ export function App() {
         }
         if (resolvedAccessories.length > 0) {
           setWornAccessories((prev) => {
-            if (!opts?.autoWear) {
-              // Preserve the user's placement and any removals made during the refresh.
-              return prev.map((worn) => {
-                const item = resolvedAccessories.find((acc) => acc.key === worn.key);
-                return item
-                  ? fitAccessoryDimensions({ ...item, placement: worn.placement, anchor: worn.anchor })
-                  : worn;
-              });
-            }
-            let next = prev;
+            // Refresh the artwork without resetting placement or re-wearing an item removed during startup.
+            let next = prev.map((worn) => {
+              const item = resolvedAccessories.find((acc) => acc.key === worn.key);
+              return item
+                ? fitAccessoryDimensions({ ...item, placement: worn.placement, anchor: worn.anchor })
+                : worn;
+            });
+            if (!opts?.autoWear) return next;
             for (const acc of resolvedAccessories) {
-              next = wearAccessory(next, acc) ?? next;
+              const saved = startupPlacements.current.get(acc.key);
+              if (saved === null || prev.some(worn => worn.key === acc.key)) continue;
+              next = wearAccessory(next, { ...acc, ...saved }) ?? next;
             }
             return next;
           });
@@ -2339,7 +2347,7 @@ export function App() {
         }
       }
     },
-    [initialQueryRef, isObsMode, packageRepoLoadsRef, pendingStageTheme, replacePackageContents, showToast]
+    [initialQueryRef, isObsMode, packageRepoLoadsRef, pendingStageTheme, replacePackageContents, showToast, startupPlacements]
   );
   const loadGitHubPackageRepoRef = useRef(loadGitHubPackageRepo);
   loadGitHubPackageRepoRef.current = loadGitHubPackageRepo;
@@ -2881,6 +2889,7 @@ export function App() {
   const handleSelectCharacter = useCallback(
     (id: CharacterId) => {
       if (id === targetCharacterId) {
+        characterSelectionChanged.current = true;
         ++localImportSelection.current;
         if (loadError) retryCharacterLoad();
         return;
@@ -2965,9 +2974,12 @@ export function App() {
           const deduped = deduplicateLocalCharacterPacks(packs);
           registerRemoteCharacterPacks(deduped);
           setLocalCharacterPacks(getLocalCharacterPacks());
-          const wanted = obsSnapshotCharacterRef.current ?? initialQueryRef.current.rawCharParam;
-          const local = isObsMode && deduped.find((pack) => pack.id === wanted);
-          if (local) {
+          const query = initialQueryRef.current;
+          const wanted = obsSnapshotCharacterRef.current ?? query.rawCharParam;
+          const local = deduped.find((pack) => pack.id === wanted);
+          const canSelect = !characterSelectionChanged.current && targetCharacterIdRef.current === query.charId &&
+            !petOpenRef.current && !petBusyRef.current;
+          if (local && (obsSnapshotCharacterRef.current || canSelect)) {
             setMissingObsCharacter(false);
             setTargetCharacterId(local.id);
           }
@@ -2986,7 +2998,7 @@ export function App() {
       cancelled = true;
       controller.abort();
     };
-  }, [initialQueryRef, isObsMode, showToast]);
+  }, [initialQueryRef, showToast]);
 
   const handleUnloadLocalCharacterPack = useCallback(
     (packId: CharacterId) => {
@@ -6691,6 +6703,7 @@ export function App() {
             }}
             worn={wornAccessories}
             onChangeWorn={setWornAccessories}
+            onTakeOff={takeOffAccessory}
             activeMotionKey={activeMotionKey}
             onPlayMotion={(motion: DeclarativeMotionPreset) => {
               activePluginMotionRef.current = {

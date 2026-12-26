@@ -125,6 +125,31 @@ async function openRepository(t, page, origin) {
   return { repo, hub, open, load, button, write, requests };
 }
 
+browserTest('a linked package wears a new pin but respects removal while the link reloads', async (t, { page, origin }) => {
+  const { repo, hub, open, button, write } = await openRepository(t, page, origin);
+  write(false, 'cat_ear_L');
+  await page.goto(origin + '/?mode=manual&pkg=' + repo);
+  await open();
+  await button('Accessories (1)').click();
+  await button('Take off').waitFor();
+  const gate = Promise.withResolvers();
+  t.after(() => gate.resolve());
+  await page.route('**/langcore.json*', async route => {
+    await gate.promise;
+    await route.fallback();
+  });
+  await page.reload();
+  await open();
+  await button('Accessories (1)').click();
+  await button('Take off').click();
+  await button('Accessories (0)').waitFor();
+  gate.resolve();
+  await button('GitHub Repo').click();
+  await hub.getByRole('link', { name: repo, exact: true }).waitFor();
+  assert.equal(await button('Wear').count(), 1);
+  assert.equal(await page.evaluate(() => localStorage.getItem('live2d-studio-worn-accessories')), '[]');
+});
+
 browserTest('a late URL package respects a manual return to the original character', async (t, { page, origin }) => {
   if (!existsSync(new URL('../../public/characters/sori/rig.json', import.meta.url))) {
     return t.skip('The single-character source ZIP omits Sori');
