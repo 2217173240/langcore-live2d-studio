@@ -275,13 +275,9 @@ import {
   type LoadedGitHubPackage,
   type LoadedSandboxPlugin,
 } from './packages/packageProtocol';
-const LazyPluginConsentModal = lazy(() =>
-  import('./plugins/PluginConsentModal').then((m) => ({ default: m.PluginConsentModal }))
-);
+const LazyPluginConsentModal = lazyPanel(() => import('./plugins/PluginConsentModal'), 'PluginConsentModal');
 import type { ActiveSandboxPluginInstance } from './plugins/PluginWidgetDock';
-const LazyPluginWidgetDock = lazy(() =>
-  import('./plugins/PluginWidgetDock').then((m) => ({ default: m.PluginWidgetDock }))
-);
+const LazyPluginWidgetDock = lazyPanel(() => import('./plugins/PluginWidgetDock'), 'PluginWidgetDock');
 import { clearRepoPluginStorage } from './plugins/pluginSandboxBridge';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
@@ -6658,86 +6654,83 @@ export function App() {
       )}
 
       {pendingConsentPlugin !== null && (
-        <Suspense fallback={null}>
-          <LazyPluginConsentModal
-            plugin={pendingConsentPlugin}
-            onCancel={() => {
+        <LazyPluginConsentModal
+          plugin={pendingConsentPlugin}
+          onClose={() => {
+            pendingConsentPluginRef.current = null;
+            setPendingConsentPlugin(null);
+          }}
+          onApprove={async (plugin, signal) => {
+            const sourceCode = await fetchSandboxPluginSource(plugin, fetch, signal);
+            signal.throwIfAborted();
+            if (pendingConsentPluginRef.current !== plugin) return;
+            if (!loadedPackagesRef.current.some((pkg) => pkg.plugins.includes(plugin))) {
               pendingConsentPluginRef.current = null;
               setPendingConsentPlugin(null);
-            }}
-            onApprove={async (plugin, signal) => {
-              const sourceCode = await fetchSandboxPluginSource(plugin, fetch, signal);
-              signal.throwIfAborted();
-              if (pendingConsentPluginRef.current !== plugin) return;
-              if (!loadedPackagesRef.current.some((pkg) => pkg.plugins.includes(plugin))) {
-                pendingConsentPluginRef.current = null;
-                setPendingConsentPlugin(null);
-                return;
-              }
-              setActiveSandboxPlugins((prev) => [
-                ...prev.filter((i) => i.plugin.key !== plugin.key),
-                { plugin, sourceCode },
-              ]);
-              pendingConsentPluginRef.current = null;
-              setPendingConsentPlugin(null);
-            }}
-          />
-        </Suspense>
+              return;
+            }
+            setActiveSandboxPlugins((prev) => [
+              ...prev.filter((i) => i.plugin.key !== plugin.key),
+              { plugin, sourceCode },
+            ]);
+            pendingConsentPluginRef.current = null;
+            setPendingConsentPlugin(null);
+          }}
+        />
       )}
 
       {!isObsMode && !petStatus.open && !holoCardOpen && activeSandboxPlugins.length > 0 && (
-        <Suspense fallback={null}>
-          <LazyPluginWidgetDock
-            instances={activeSandboxPlugins}
-            themeMode={theme}
-            isMobile={isMobile}
-            handlers={{
-              getParams: () => ({ ...liveParamsRef.current }),
-              setParams: (pluginKey, patch) => {
-                const prev = sandboxParamOverridesRef.current.get(pluginKey) ?? {};
-                sandboxParamOverridesRef.current.set(pluginKey, { ...prev, ...patch });
-              },
-              clearParams: (pluginKey) => {
-                sandboxParamOverridesRef.current.delete(pluginKey);
-              },
-              triggerExpression: (exprId) => {
-                const builtInOrPack = resolveExpressionPreset(exprId, activePackRef.current);
-                if (builtInOrPack) {
-                  handleSelectExpression(builtInOrPack.id);
-                  return true;
-                }
-                for (const pkg of loadedPackages) {
-                  for (const pl of pkg.plugins) {
-                    if (pl.kind !== 'declarative') continue;
-                    const found = pl.expressions.find((e) => e.id === exprId);
-                    if (found) {
-                      targetExprRef.current = { ...found.params };
-                      setActiveExpressionId(found.id);
-                      return true;
-                    }
+        <LazyPluginWidgetDock
+          instances={activeSandboxPlugins}
+          onClose={() => setActiveSandboxPlugins([])}
+          themeMode={theme}
+          isMobile={isMobile}
+          handlers={{
+            getParams: () => ({ ...liveParamsRef.current }),
+            setParams: (pluginKey, patch) => {
+              const prev = sandboxParamOverridesRef.current.get(pluginKey) ?? {};
+              sandboxParamOverridesRef.current.set(pluginKey, { ...prev, ...patch });
+            },
+            clearParams: (pluginKey) => {
+              sandboxParamOverridesRef.current.delete(pluginKey);
+            },
+            triggerExpression: (exprId) => {
+              const builtInOrPack = resolveExpressionPreset(exprId, activePackRef.current);
+              if (builtInOrPack) {
+                handleSelectExpression(builtInOrPack.id);
+                return true;
+              }
+              for (const pkg of loadedPackages) {
+                for (const pl of pkg.plugins) {
+                  if (pl.kind !== 'declarative') continue;
+                  const found = pl.expressions.find((e) => e.id === exprId);
+                  if (found) {
+                    targetExprRef.current = { ...found.params };
+                    setActiveExpressionId(found.id);
+                    return true;
                   }
                 }
-                return false;
-              },
-              playTimeline: (pluginKey, keyframes, loop) => {
-                activePluginMotionRef.current = {
-                  key: `${pluginKey}:rpc`,
-                  keyframes,
-                  durationSec: Math.max(0.2, getKeyframesDurationSec(keyframes)),
-                  loop,
-                  elapsed: 0,
-                };
-                setActiveMotionKey(`${pluginKey}:rpc`);
-              },
-            }}
-            onClearTimeline={clearPluginTimeline}
-            onStopPlugin={(pluginKey) => {
-              sandboxParamOverridesRef.current.delete(pluginKey);
-              clearPluginTimeline(pluginKey);
-              setActiveSandboxPlugins((prev) => prev.filter((i) => i.plugin.key !== pluginKey));
-            }}
-          />
-        </Suspense>
+              }
+              return false;
+            },
+            playTimeline: (pluginKey, keyframes, loop) => {
+              activePluginMotionRef.current = {
+                key: `${pluginKey}:rpc`,
+                keyframes,
+                durationSec: Math.max(0.2, getKeyframesDurationSec(keyframes)),
+                loop,
+                elapsed: 0,
+              };
+              setActiveMotionKey(`${pluginKey}:rpc`);
+            },
+          }}
+          onClearTimeline={clearPluginTimeline}
+          onStopPlugin={(pluginKey) => {
+            sandboxParamOverridesRef.current.delete(pluginKey);
+            clearPluginTimeline(pluginKey);
+            setActiveSandboxPlugins((prev) => prev.filter((i) => i.plugin.key !== pluginKey));
+          }}
+        />
       )}
 
       <input

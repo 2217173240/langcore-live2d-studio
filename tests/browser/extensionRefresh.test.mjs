@@ -208,6 +208,47 @@ browserTest('approved SDK storage respects persisted quotas across stop, restart
   assert.equal(await page.evaluate((p) => Object.keys(localStorage).filter((k) => k.startsWith(p)).length, prefix), 0);
 });
 
+browserTest('offline plugin panels keep the pose and require fresh consent after a cancelled launch', async (t, { page, origin }) => {
+  const { button, write, load, requests } = await openRepository(t, page, origin);
+  const angle = page.locator('[data-parameter="ParamAngleX"] input');
+  await page.getByTestId('outfit-accessories-toggle').waitFor();
+  const initial = await angle.inputValue();
+  await angle.press('End');
+  const edited = await angle.inputValue();
+  assert.notEqual(edited, initial);
+  write(false, null);
+  await load();
+  const offline = route => route.abort('internetdisconnected');
+  await page.route('**/PluginConsentModal.tsx*', offline, { times: 1 });
+  await page.route('**/PluginWidgetDock.tsx*', offline);
+  const alert = page.getByRole('alert');
+  const clock = page.locator('iframe[title="clock"]');
+  await button('Trust & Run').click();
+  await alert.getByRole('button', { name: 'Close' }).click();
+  assert.ok(!requests.includes('clock.html'));
+  assert.equal(await angle.inputValue(), edited);
+
+  const approve = async () => {
+    await button('Trust & Run').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('storage:scoped').waitFor();
+    await dialog.getByRole('button', { name: /I understand/ }).click();
+    await alert.waitFor();
+    assert.equal(await clock.count(), 0);
+  };
+  await approve();
+  await page.keyboard.press('Escape');
+  await approve();
+  await page.unroute('**/PluginWidgetDock.tsx*', offline);
+  await alert.getByRole('button', { name: 'Retry' }).click();
+  await clock.waitFor({ state: 'attached' });
+  await button('Stop').click();
+  await clock.waitFor({ state: 'detached' });
+  assert.equal(await angle.inputValue(), edited);
+  await page.keyboard.press('Control+z');
+  assert.equal(await angle.inputValue(), initial);
+});
+
 browserTest('cancelling approval during the source read never starts a widget or a headless frame', async (t, { page, origin }) => {
   const { button, write, load } = await openRepository(t, page, origin);
   write(false, null);
