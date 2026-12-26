@@ -7,7 +7,7 @@ const MAX_PET_WIDTH = 900;
 const PET_ASPECT_RATIO = DEFAULT_PET_WIDTH / DEFAULT_PET_HEIGHT;
 const DEFAULT_MARGIN = 24;
 
-function clampPetSize(width, _height) {
+function clampPetSize(width) {
   const safeW = Number.isFinite(width) ? width : DEFAULT_PET_WIDTH;
   const clampedW = Math.round(Math.max(MIN_PET_WIDTH, Math.min(MAX_PET_WIDTH, safeW)));
   const clampedH = Math.round(clampedW / PET_ASPECT_RATIO);
@@ -16,14 +16,13 @@ function clampPetSize(width, _height) {
 
 function getDefaultBounds(primaryWorkArea) {
   const area = primaryWorkArea || { x: 0, y: 0, width: 1280, height: 720 };
-  const rawX = Math.round(area.x + area.width - DEFAULT_PET_WIDTH - DEFAULT_MARGIN);
-  const rawY = Math.round(area.y + area.height - DEFAULT_PET_HEIGHT - DEFAULT_MARGIN);
-  return {
-    x: Math.max(Math.round(area.x), rawX),
-    y: Math.max(Math.round(area.y), rawY),
-    width: DEFAULT_PET_WIDTH,
-    height: DEFAULT_PET_HEIGHT,
-  };
+  const size = clampSizeToWorkArea({ width: DEFAULT_PET_WIDTH, height: DEFAULT_PET_HEIGHT }, area);
+  return clampBoundsToWorkArea(
+    area.x + area.width - size.width - DEFAULT_MARGIN,
+    area.y + area.height - size.height - DEFAULT_MARGIN,
+    size,
+    area
+  );
 }
 
 function clipRect(a, b) {
@@ -97,7 +96,7 @@ function validateBoundsOnDisplays(saved, displays, primaryWorkArea) {
     return getDefaultBounds(primaryWorkArea);
   }
 
-  const size = clampPetSize(saved.width, saved.height);
+  const size = clampPetSize(saved.width);
   const candidate = {
     x: Math.round(saved.x),
     y: Math.round(saved.y),
@@ -161,44 +160,25 @@ function clampBoundsToWorkArea(x, y, size, workArea) {
   };
 }
 
-function scaleBoundsWithAnchor(bounds, targetWidth, anchorRatioX, anchorRatioY, workArea) {
-  const anchorX = bounds.x + bounds.width * anchorRatioX;
-  const anchorY = bounds.y + bounds.height * anchorRatioY;
-  const nextSize = clampSizeToWorkArea(
-    clampPetSize(targetWidth, targetWidth / PET_ASPECT_RATIO),
-    workArea
-  );
+function scaleBoundsFromCenter(bounds, factor, workArea) {
+  const nextSize = clampSizeToWorkArea(clampPetSize(bounds.width * factor), workArea);
   return clampBoundsToWorkArea(
-    anchorX - nextSize.width * anchorRatioX,
-    anchorY - nextSize.height * anchorRatioY,
+    bounds.x + (bounds.width - nextSize.width) / 2,
+    bounds.y + (bounds.height - nextSize.height) / 2,
     nextSize,
     workArea
   );
 }
 
-function scaleBoundsFromCenter(bounds, factor, workArea) {
-  return scaleBoundsWithAnchor(bounds, bounds.width * factor, 0.5, 0.5, workArea);
-}
-
-function scaleBoundsFromBottomCenter(bounds, factor, workArea) {
-  return scaleBoundsWithAnchor(bounds, bounds.width * factor, 0.5, 1, workArea);
-}
-
 function scaleBoundsFromTopLeft(bounds, targetWidth, workArea) {
-  return scaleBoundsWithAnchor(bounds, targetWidth, 0, 0, workArea);
+  const nextSize = clampSizeToWorkArea(clampPetSize(targetWidth), workArea);
+  return clampBoundsToWorkArea(bounds.x, bounds.y, nextSize, workArea);
 }
 
 module.exports = {
-  DEFAULT_PET_WIDTH,
-  DEFAULT_PET_HEIGHT,
-  MIN_PET_WIDTH,
-  MAX_PET_WIDTH,
   PET_ASPECT_RATIO,
-  DEFAULT_MARGIN,
-  clampPetSize,
   getDefaultBounds,
   validateBoundsOnDisplays,
   scaleBoundsFromCenter,
-  scaleBoundsFromBottomCenter,
   scaleBoundsFromTopLeft,
 };

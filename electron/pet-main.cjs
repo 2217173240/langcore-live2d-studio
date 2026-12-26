@@ -4,6 +4,7 @@ const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen, session } 
 const fs = require('node:fs');
 const path = require('node:path');
 const {
+  PET_ASPECT_RATIO,
   getDefaultBounds,
   scaleBoundsFromCenter,
   scaleBoundsFromTopLeft,
@@ -426,7 +427,7 @@ function stepResizeNow() {
   resizeState.lastCursorY = cursor.y;
   const dx = cursor.x - resizeState.startCursorX;
   const dy = cursor.y - resizeState.startCursorY;
-  const deltaWidth = Math.abs(dx) >= Math.abs(dy) ? dx : dy * (340 / 460);
+  const deltaWidth = Math.abs(dx) >= Math.abs(dy) ? dx : dy * PET_ASPECT_RATIO;
   const next = scaleBoundsFromTopLeft(
     resizeState.startBounds,
     resizeState.startBounds.width + deltaWidth,

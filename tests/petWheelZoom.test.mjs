@@ -7,7 +7,6 @@ import { runInNewContext } from 'node:vm';
 
 const main = new URL('../electron/pet-main.cjs', import.meta.url);
 const require = createRequire(main);
-const { MIN_PET_WIDTH } = require('./petBounds.cjs');
 
 const start = { x: 700, y: 300, width: 340, height: 460 };
 const workArea = { x: 0, y: 0, width: 1920, height: 1040 };
@@ -127,14 +126,14 @@ test('small events add up to the same bounds as notches of the same distance', (
 
 test('small events still zoom at the minimum size, where one of them is below a pixel', () => {
   const pet = launchPet();
-  assert.equal(pet.wheel(40, 100).width, MIN_PET_WIDTH);
-  assert.ok(Math.abs(pet.wheel(100, -1).width - MIN_PET_WIDTH * 1.08) <= 1);
+  assert.equal(pet.wheel(40, 100).width, 120);
+  assert.ok(Math.abs(pet.wheel(100, -1).width - 130) <= 1);
 });
 
 test('scrolling past a size limit is not stored up', () => {
   const smallest = launchPet();
-  assert.equal(smallest.wheel(2000, 3).width, MIN_PET_WIDTH);
-  assert.ok(Math.abs(smallest.wheel(1, -100).width - MIN_PET_WIDTH * 1.08) <= 1);
+  assert.equal(smallest.wheel(2000, 3).width, 120);
+  assert.ok(Math.abs(smallest.wheel(1, -100).width - 130) <= 1);
 
   const largest = launchPet();
   const max = largest.wheel(2000, -3);
