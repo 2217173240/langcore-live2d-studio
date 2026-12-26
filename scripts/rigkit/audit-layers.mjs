@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PNG } from 'pngjs';
-import { parseRigManifest, resolveRole } from 'banana-live2d-player';
+import { isMouthRole, parseRigManifest, resolveRole, Role } from 'banana-live2d-player';
 import {
   MAX_PART_DIM_HARD,
   PACK_VRAM_HARD_BYTES,
@@ -160,6 +160,28 @@ function isFaceOverlayId(id) {
 
 function isAlternateStatePartId(id) {
   return /(?:_closed|_pout|_happy|_smile|_sad|_angry|_starry|_shock|_lip_open)(?:_|$)/i.test(id);
+}
+
+// A hidden layer can be revealed by an expression, and a transparent one by an opacity blend.
+// Only flag a closed/open set whose authored open layers have both controls switched off.
+function disabledOpenMouthLayers(parts) {
+  let hasClosed = false;
+  let hasCavity = false;
+  const disabled = [];
+  for (const part of parts) {
+    const { role } = resolveRole(part);
+    if (!isMouthRole(role) || part.maskOnly) continue;
+    if (role === Role.MOUTH_CLOSED) {
+      hasClosed ||= part.visible !== false && (part.opacity ?? 1) > 0;
+      continue;
+    }
+    // Generic artwork has no fixed vowel meaning. Tongue-out opacity has its own player defaults.
+    if (role === Role.MOUTH_GENERIC || role === Role.MOUTH_TONGUE_OUT) return [];
+    if (part.visible !== false || part.opacity !== 0) return [];
+    hasCavity ||= role === Role.MOUTH_CAVITY;
+    disabled.push(part.id);
+  }
+  return hasClosed && hasCavity ? disabled : [];
 }
 
 function isBodyBaseId(id) {
@@ -834,13 +856,24 @@ export function auditRigDirectory(rigDir, opts = {}) {
   }
 
   // The Studio loads every rig through parseRigManifest, so a manifest it rejects cannot pass the audit.
+  let manifest;
   try {
-    parseRigManifest(structuredClone(rig), path.basename(rigDirAbs));
+    manifest = parseRigManifest(structuredClone(rig), path.basename(rigDirAbs));
   } catch (err) {
     errors.push({
       code: 'RUNTIME_PARSE_FAILED',
       message: `banana-live2d-player cannot load rig.json: ${err.message}`,
     });
+  }
+
+  if (manifest) {
+    const disabled = disabledOpenMouthLayers(rig.parts);
+    if (disabled.length && !manifest.blends.some(b => b.parts.some(p => disabled.includes(p.part)))) {
+      notes.push(
+        `All open-mouth layers in rig.json are hidden at zero opacity by default (${disabled.join(', ')}). ` +
+        'Preview A/I/U/E/O in Studio to confirm this is intentional.'
+      );
+    }
   }
 
   // Pack VRAM budget check

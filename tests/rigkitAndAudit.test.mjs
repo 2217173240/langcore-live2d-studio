@@ -758,6 +758,53 @@ test('auditRigDirectory returns 0 errors and 0 warnings on a clean synthetic rig
   }
 });
 
+test('mouth audit advises previewing vowels only when all open layers are hidden at zero opacity', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-mouth-advice-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const model = new URL('../public/model/', import.meta.url);
+  const rig = JSON.parse(fs.readFileSync(new URL('rig.json', model)));
+  const shapes = ['mouth_closed', 'mouth_cavity', 'mouth_pout'];
+  const [closed, cavity, pout] = shapes.map(id => {
+    const part = rig.parts.find(p => p.id === id);
+    return { ...part, src: `./parts/${id}.png` };
+  });
+  const textures = Object.fromEntries(shapes.map(id => [`${id}.png`, fs.readFileSync(new URL(`parts/${id}.png`, model))]));
+  const write = (parts, extra) => writeSyntheticRig(dir, { ...rig, ...extra, parts }, textures);
+  const hidden = { visible: false, opacity: 0 };
+  const alternate = { ...cavity, ...hidden, id: 'jaw_inside', role: 'mouth_cavity' };
+  const round = { ...pout, ...hidden };
+  write([closed, alternate, round]);
+  const report = JSON.parse(execFileSync(process.execPath, [auditCliPath, dir, '--json'], { encoding: 'utf8' }));
+  assert.equal(report.ok, true);
+  assert.equal(report.notes.length, 1);
+  assert.match(report.notes[0], /jaw_inside/);
+  assert.match(report.notes[0], /mouth_pout/);
+  assert.match(report.notes[0], /A\/I\/U\/E\/O/);
+
+  const talk = {
+    expressions: [{ id: 'talk', name: 'Talk', nameZh: '说话', params: { ParamMouthOpenY: 1 } }],
+    blends: [{ id: 'talk', param: 'ParamMouthOpenY', keys: [0, 1], parts: { jaw_inside: { 1: { opacity: 1 } } } }],
+  };
+  for (const [label, parts, extra] of [
+    ['usable cavity', [closed, cavity, round]],
+    ['usable rounded vowel', [closed, alternate, pout]],
+    ['prop only', [{ ...cavity, id: 'prop_flag', role: 'prop_hand' }]],
+    ['no closed line', [alternate, round]],
+    ['explicit non-mouth role', [closed, { ...cavity, ...hidden, role: 'prop_head' }]],
+    ['mask only', [closed, { ...alternate, maskOnly: true }, round]],
+    ['custom mouth artwork', [closed, alternate, { ...round, role: 'mouth_generic' }]],
+    ['tongue-out layer', [closed, alternate, { ...round, role: 'mouth_tongue_out' }]],
+    ['expression can reveal a hidden layer', [closed, { ...alternate, opacity: 1 }, round]],
+    ['custom opacity animation', [closed, { ...alternate, visible: true }, round], talk],
+    ['expression-controlled visibility plus opacity animation', [closed, alternate, round], talk],
+  ]) {
+    write(parts, extra);
+    const result = auditRigDirectory(dir);
+    assert.deepEqual(result.errors, [], label);
+    assert.deepEqual(result.notes, [], label);
+  }
+});
+
 test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, and semantic pitfalls', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-audit-issues-'));
   try {
