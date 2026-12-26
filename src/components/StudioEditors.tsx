@@ -24,7 +24,7 @@ import { HeadDirectionPad } from './HeadDirectionPad';
 import type { HeadAngles } from './headDirections';
 import { StudioSlider } from './StudioSlider';
 import {
-  computeSliderKeyboardStep,
+  applySliderKeyboardStep,
   createSliderRafCoalescer,
   isSliderKeyboardKey,
   type SliderRafCoalescer,
@@ -159,19 +159,10 @@ const PartLayerRow: React.FC<{
         syncOpacityDom(prevOpacityPropRef.current);
         return;
       }
-      const cur = parseFloat(e.currentTarget.value);
-      const next = computeSliderKeyboardStep(e.key, cur, 0, 1, 0.02);
-      if (next === null) return;
-      e.preventDefault();
+      if (!applySliderKeyboardStep(e, 0.02)) return;
       keyboardOpacityRef.current = true;
-      e.currentTarget.value = String(next);
-      const pctLabel = `${Math.round(next * 100)}%`;
-      if (opacityTextRef.current) {
-        opacityTextRef.current.textContent = pctLabel;
-      }
-      e.currentTarget.setAttribute('aria-valuetext', pctLabel);
-      opacityCoalescerRef.current?.push(next);
-    }, [syncOpacityDom]);
+      handleOpacityInput(e);
+    }, [handleOpacityInput, syncOpacityDom]);
 
     const handleOpacityRelease = useCallback(() => {
       opacityCoalescerRef.current?.flush();
