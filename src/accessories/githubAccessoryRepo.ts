@@ -457,14 +457,11 @@ export interface AccessoryLoadCheckResult {
   readonly wearable: WornAccessory[];
   /** Keys confirmed permanently invalid or missing (404/410/disallowed URL) — safe to drop from persisted state. */
   readonly expiredKeys: string[];
-  /** Keys skipped for this render due to transient 429/5xx/network failures — keep in persisted state. */
-  readonly transientKeys: string[];
 }
 
 /**
- * Probes worn accessories and separates confirmed missing/invalid items (`expiredKeys`) from
- * transient CDN/rate-limit outages (`transientKeys`) so a temporary 429 on both CDNs never wipes
- * persisted worn accessories or flashes a false "expired" toast.
+ * Only missing or invalid items expire. Temporary failures skip the current render
+ * while the saved selection stays available for the next load.
  */
 export async function inspectLoadableAccessories(
   worn: readonly WornAccessory[],
@@ -475,7 +472,7 @@ export async function inspectLoadableAccessories(
   }
 ): Promise<AccessoryLoadCheckResult> {
   if (worn.length === 0) {
-    return { wearable: [], expiredKeys: [], transientKeys: [] };
+    return { wearable: [], expiredKeys: [] };
   }
   const fetchImpl = deps?.fetchImpl ?? fetch;
   const signal = deps?.signal;
@@ -507,15 +504,12 @@ export async function inspectLoadableAccessories(
 
   const wearable: WornAccessory[] = [];
   const expiredKeys: string[] = [];
-  const transientKeys: string[] = [];
   for (const outcome of outcomes) {
     if (outcome.status === 'ok') {
       wearable.push(outcome.item);
     } else if (outcome.status === 'expired') {
       expiredKeys.push(outcome.item.key);
-    } else {
-      transientKeys.push(outcome.item.key);
     }
   }
-  return { wearable, expiredKeys, transientKeys };
+  return { wearable, expiredKeys };
 }

@@ -211,7 +211,7 @@ test('mirror recovery retains a rate-limited accessory and expires a confirmed d
   ];
 
   const probeCalls = [];
-  const { wearable, expiredKeys, transientKeys } = await inspectLoadableAccessories(worn, {
+  const { wearable, expiredKeys } = await inspectLoadableAccessories(worn, {
     fetchImpl: async (url) => {
       const u = String(url);
       if (u === rawUrl) return { ok: false, status: 429 };
@@ -227,7 +227,6 @@ test('mirror recovery retains a rate-limited accessory and expires a confirmed d
   // Rate-limited item switches to jsDelivr mirror cleanly without calling probeImpl on the 429 host
   assert.deepEqual(wearable, [{ ...worn[0], src: jsdUrl }]);
   assert.deepEqual(expiredKeys, ['2222222222222222']);
-  assert.deepEqual(transientKeys, []);
   assert.equal(probeCalls.includes(rawUrl), false);
 });
 
@@ -368,7 +367,6 @@ test('inspectLoadableAccessories separates transient 429/5xx/network outages fro
   );
   // Confirmed missing/disallowed items are expired; double-429, mixed 404+429, and 403 stay transient
   assert.deepEqual(result.expiredKeys, ['k-404', 'k-evil']);
-  assert.deepEqual(result.transientKeys, ['k-double-429', 'k-mixed', 'k-403']);
 
   // Aborting signal cancels HEAD probes immediately without triggering image GET or mirror fallback
   const ac = new AbortController();
@@ -389,5 +387,5 @@ test('inspectLoadableAccessories separates transient 429/5xx/network outages fro
   assert.deepEqual(abortFetchCalls, [{ url: gone404Raw, hasSignal: true }]);
   assert.equal(abortProbeCalls, 0);
   assert.deepEqual(abortedResult.expiredKeys, []);
-  assert.deepEqual(abortedResult.transientKeys, ['k-abort']);
+  assert.deepEqual(abortedResult.wearable, []);
 });

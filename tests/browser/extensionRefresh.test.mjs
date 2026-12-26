@@ -5,6 +5,45 @@ import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { browserTest } from '../helpers/browser.mjs';
 
+browserTest('a temporary outage preserves worn accessories for the next load while confirmed deletions expire', async (_, { page, origin }) => {
+  const storage = 'live2d-studio-worn-accessories';
+  const png = readFileSync(new URL('../../public/model/parts/cat_ear_L.png', import.meta.url));
+  const { width, height } = PNG.sync.read(png);
+  const saved = ['limited', 'mixed', 'offline', 'busy', 'deleted'].map((name, i) => ({
+    key: String(i + 1).repeat(16), id: null, name, anchor: 'head', width, height,
+    placement: { x: 0.25, y: 0, size: 1.5 },
+    src: `https://raw.githubusercontent.com/local/wardrobe/main/assets/${name}.png`,
+  }));
+  await page.goto(origin + '/__blank');
+  await page.evaluate(({ storage, saved }) => localStorage.setItem(storage, JSON.stringify(saved)), { storage, saved });
+  const readWorn = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)), storage);
+  let recovered = false;
+  await page.route(/^https:\/\/(?:raw\.githubusercontent\.com\/|cdn\.jsdelivr\.net\/gh\/)local\/wardrobe[@/]main\/assets\//, route => {
+    const url = new URL(route.request().url());
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' };
+    if (recovered) return route.fulfill({ headers, contentType: 'image/png', body: png });
+    if (url.pathname.endsWith('/offline.png')) return route.abort();
+    if (url.pathname.endsWith('/busy.png')) return route.fulfill({ headers, status: 503 });
+    const missing = url.pathname.endsWith('/deleted.png') ||
+      (url.pathname.endsWith('/mixed.png') && url.hostname === 'raw.githubusercontent.com');
+    return route.fulfill({ headers, status: missing ? 404 : 429 });
+  });
+
+  await page.goto(origin + '/?mode=manual');
+  await page.waitForFunction(key => !JSON.parse(localStorage.getItem(key)).some(item => item.name === 'deleted'), storage);
+  const retained = saved.filter(item => item.name !== 'deleted');
+  assert.deepEqual(await readWorn(), retained);
+  // Finish the first Studio session before observing the retry's image requests.
+  await page.goto(origin + '/__blank');
+  recovered = true;
+  const pictures = retained.map(item => page.waitForResponse(response =>
+    response.url() === item.src && response.request().method() === 'GET' && response.ok()
+  ));
+  await page.goto(origin + '/?mode=manual');
+  for (const response of await Promise.all(pictures)) assert.ok((await response.body()).equals(png));
+  assert.deepEqual(await readWorn(), retained);
+});
+
 // Keep the bundled rig's canvas and face geometry. Two single-color revisions make
 // the actual texture drawn by each actor independently observable.
 function writeCharacter(dir, color) {
