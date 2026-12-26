@@ -269,6 +269,7 @@ import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
 import {
   createBridgeSyncThrottle,
+  createPetStateSync,
   dispatchBridgeSync,
   type BridgeSyncSnapshot,
 } from './bridge/bridgeSyncThrottle';
@@ -1002,7 +1003,6 @@ export function App() {
   const petOpenRef = useRef(petStatus.open);
   petOpenRef.current = petStatus.open;
   const petCalibrationRef = useRef<string | null>(null);
-  const suppressNextCharSyncRef = useRef(false);
   const prevPetOpenForSyncRef = useRef(false);
   const partStatesRef = useRef(partStates);
   partStatesRef.current = partStates;
@@ -1324,10 +1324,8 @@ export function App() {
 
   const buildPetSyncStateRef = useRef(buildPetSyncState);
   buildPetSyncStateRef.current = buildPetSyncState;
-  const prevPetSyncSnapshotRef = useRef<BridgeSyncSnapshot | null>(null);
-
-  const petStateSyncThrottleRef = useLazyRef(() =>
-    createBridgeSyncThrottle(() => {
+  const petSyncRef = useLazyRef(() =>
+    createPetStateSync(() => {
       if (!petOpenRef.current || !petSocketRef.current) return;
       petSocketRef.current.send({
         type: 'state:sync',
@@ -1339,6 +1337,14 @@ export function App() {
   useEffect(() => {
     if (isObsMode) return;
     let cancelled = false;
+
+    function followPetCharacter(id: string) {
+      const matched = findCharacterPack(id);
+      if (!matched) return;
+      // Invalidate the old rig's trailing send before React starts loading the new one.
+      petSyncRef.current.select(matched.id, activePackRef.current.id);
+      setTargetCharacterId(matched.id);
+    }
 
     const initialPetSeq = petStatusSeqRef.current;
     void fetchPetStatus().then((status) => {
@@ -1358,11 +1364,7 @@ export function App() {
           if (cleanup.closeMiniStage) handleRecallMiniStageRef.current();
           if (cleanup.exitHoloCard) handleExitHoloCard();
           if (cleanup.dismissOverlays) dismissStageOverlays();
-          const matched = findCharacterPack(status.characterId);
-          if (matched && matched.id !== targetCharacterIdRef.current) {
-            suppressNextCharSyncRef.current = true;
-            setTargetCharacterId(matched.id);
-          }
+          followPetCharacter(status.characterId);
           if (status.webcamActive) {
             setTrackingMode('webcam');
           }
@@ -1408,11 +1410,7 @@ export function App() {
               }
             }
           } else if (msg.type === 'pet:character-changed') {
-            const matched = findCharacterPack(msg.characterId);
-            if (matched && matched.id !== targetCharacterIdRef.current) {
-              suppressNextCharSyncRef.current = true;
-              setTargetCharacterId(matched.id);
-            }
+            followPetCharacter(msg.characterId);
           } else if (msg.type === 'pet:telemetry') {
             if (petOpenRef.current) {
               setTelemetry(msg.telemetry);
@@ -1426,14 +1424,11 @@ export function App() {
         (connected) => {
           if (cancelled || petSocketRef.current !== sock) return;
           if (connected) {
-            if (petOpenRef.current) {
-              // The socket flushes its queue after this callback, so older snapshots would win.
-              petSocketRef.current?.clearPendingState();
-              petStateSyncThrottleRef.current.immediate();
-            }
+            // The socket flushes its queue after this callback. Commands must survive.
+            sock?.clearPendingState();
+            if (petOpenRef.current) petSyncRef.current.refresh();
           } else {
-            petStateSyncThrottleRef.current.cancel();
-            prevPetSyncSnapshotRef.current = null;
+            petSyncRef.current.cancel();
           }
         }
       );
@@ -1446,32 +1441,20 @@ export function App() {
 
     return () => {
       cancelled = true;
-      petStateSyncThrottleRef.current.cancel();
-      prevPetSyncSnapshotRef.current = null;
+      petSyncRef.current.cancel();
       petSocketRef.current?.dispose();
       petSocketRef.current = null;
     };
-  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, petStateSyncThrottleRef, restorePrivacyMode, showToast]);
-
-  useEffect(() => () => {
-    petStateSyncThrottleRef.current.cancel();
-    prevPetSyncSnapshotRef.current = null;
-  }, [petStateSyncThrottleRef]);
+  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, petSyncRef, restorePrivacyMode, showToast]);
 
   useEffect(() => {
     const wasOpen = prevPetOpenForSyncRef.current;
     prevPetOpenForSyncRef.current = petStatus.open;
-    if (!petStatus.open || !wasOpen || !petSocketRef.current) {
-      petStateSyncThrottleRef.current.cancel();
-      prevPetSyncSnapshotRef.current = null;
+    if (!petStatus.open) {
+      petSyncRef.current.close();
       return;
     }
-    if (suppressNextCharSyncRef.current) {
-      suppressNextCharSyncRef.current = false;
-      petStateSyncThrottleRef.current.cancel();
-      prevPetSyncSnapshotRef.current = null;
-      return;
-    }
+    if (!wasOpen || !petSocketRef.current) return;
     const nextSnapshot: BridgeSyncSnapshot = {
       discreteTokens: [
         activePack.id,
@@ -1486,8 +1469,7 @@ export function App() {
       physicsConfig: physicsConfig as unknown as Readonly<Record<string, unknown>>,
       trackingConfig: trackingConfig as unknown as Readonly<Record<string, unknown>>,
     };
-    dispatchBridgeSync(petStateSyncThrottleRef.current, prevPetSyncSnapshotRef.current, nextSnapshot);
-    prevPetSyncSnapshotRef.current = nextSnapshot;
+    petSyncRef.current.update(targetCharacterId, activePack.id, nextSnapshot);
   }, [
     activeExpressionId,
     activePack.id,
@@ -1496,10 +1478,11 @@ export function App() {
     exprPartOverrides,
     locale,
     partStates,
-    petStateSyncThrottleRef,
+    petSyncRef,
     petStatus.open,
     physicsConfig,
     renderOptions.head9AxisEnabled,
+    targetCharacterId,
     trackingConfig,
     trackingMode,
   ]);
@@ -3323,18 +3306,9 @@ export function App() {
     setActiveExpressionId('default');
     setActiveVowelId('REST');
     liveParamStoreRef.current.replace(def);
-    if (petOpenRef.current) {
-      petSocketRef.current?.send({
-        type: 'state:sync',
-        state: buildPetSyncState({
-          activeExpressionId: 'default',
-          exprPartOverrides: {},
-          manualParams: def,
-        }),
-      });
-    }
+    // Replacing exprPartOverrides above triggers the same immediate sync as other discrete edits.
     showToast(t.toastParamsReset, { canUndo: true });
-  }, [buildPetSyncState, liveParamStoreRef, manualParamsRef, physicsRef, pushHistory, showToast, t.reset, t.toastParamsReset]);
+  }, [liveParamStoreRef, manualParamsRef, physicsRef, pushHistory, showToast, t.reset, t.toastParamsReset]);
 
   const handleResetView = useCallback(() => {
     setRenderOptions((p) => ({

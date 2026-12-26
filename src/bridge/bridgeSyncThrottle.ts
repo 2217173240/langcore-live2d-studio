@@ -208,3 +208,50 @@ export function dispatchBridgeSync(
   }
   return kind;
 }
+
+/** The Pet can select a character before Studio has loaded its rig. Keep the
+ * old rig out of every send path until the selection is applied or superseded. */
+export function createPetStateSync(send: () => void) {
+  const throttle = createBridgeSyncThrottle(send);
+  let previous: BridgeSyncSnapshot | null = null;
+  let selectedByPet: string | null = null;
+  let refreshOnLoad = false;
+
+  function cancel() {
+    throttle.cancel();
+    previous = null;
+  }
+
+  return {
+    cancel,
+    select(characterId: string, active: string) {
+      if (characterId === active && selectedByPet === null) return;
+      cancel();
+      selectedByPet = characterId === active ? null : characterId;
+      if (selectedByPet === null) refreshOnLoad = false;
+    },
+    close() {
+      cancel();
+      selectedByPet = null;
+      refreshOnLoad = false;
+    },
+    refresh() {
+      if (selectedByPet !== null) refreshOnLoad = true;
+      else throttle.immediate();
+    },
+    update(target: string, active: string, next: BridgeSyncSnapshot) {
+      if (selectedByPet !== null) {
+        if (target !== active) return;
+        const echo = active === selectedByPet && !refreshOnLoad;
+        selectedByPet = null;
+        refreshOnLoad = false;
+        if (echo) {
+          previous = next;
+          return;
+        }
+      }
+      dispatchBridgeSync(throttle, previous, next);
+      previous = next;
+    },
+  };
+}
