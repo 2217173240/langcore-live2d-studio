@@ -12,12 +12,16 @@ import {
 import type {
   CharacterExpressionSpec,
   CharacterId,
+  CharacterLocalSource,
   CharacterPack,
   CharacterPackCopy,
   CharacterPropSpec,
   CharacterTransformSpec,
   PackLocale,
+  ParsedRigManifest,
 } from '../characters/types.ts';
+import type { Live2DPartMeta } from '../types/live2d.ts';
+import { resolvePartDownloadHref } from '../utils/optimizedPartSrc.ts';
 import { PACKAGE_LIMITS } from './packageProtocol.ts';
 import {
   extractLocalZipEntries,
@@ -97,6 +101,44 @@ export function resolveLocalRigAssets(
     };
   });
   return { ...rawRig, parts };
+}
+
+/** Undo local texture resolution for export without replacing edited part metadata. */
+function restoreLocalRigPartSources(
+  parts: readonly Live2DPartMeta[],
+  { rigJson, assetUrls }: CharacterLocalSource
+): Live2DPartMeta[] {
+  const sources = new Map<string, string>();
+  if (isRecord(rigJson) && Array.isArray(rigJson.parts)) {
+    for (const part of rigJson.parts) {
+      if (isRecord(part) && typeof part.id === 'string' && typeof part.src === 'string') {
+        sources.set(part.id, part.src);
+      }
+    }
+  }
+  return parts.map((part) => {
+    const src = sources.get(part.id);
+    return src && resolveLocalPartSrc(src, assetUrls) === part.src ? { ...part, src } : part;
+  });
+}
+
+export function prepareRigExport(
+  pack: CharacterPack,
+  manifest: ParsedRigManifest,
+  base: ParsedRigManifest | null
+): ParsedRigManifest | null {
+  if (pack.localSource) {
+    // Worn accessories add session URLs to both parts and contentHash. They do not belong to the ZIP.
+    if (base?.packId !== pack.id) return null;
+    return { ...base, parts: restoreLocalRigPartSources(base.parts, pack.localSource) };
+  }
+  return {
+    ...manifest,
+    parts: manifest.parts.map((part) => {
+      const src = resolvePartDownloadHref(part.src);
+      return src === part.src ? part : { ...part, src };
+    }),
+  };
 }
 
 function asNonEmptyString(v: unknown, field: string): string {
