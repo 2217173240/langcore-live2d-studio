@@ -4753,6 +4753,12 @@ export function App() {
         }
         const matched = findCharacterPack(charId);
         if (!matched || !rendererRef.current) return false;
+        if (isObsMode) {
+          // Only a standalone source can replace an unavailable private or linked character.
+          if (obsStudioConnectedRef.current) return false;
+          characterSelectionChanged.current = true;
+          setMissingObsCharacter(false);
+        }
         const installed = baseManifestRef.current?.packId;
         if (matched.id !== installed) {
           const request: CharacterSwitch = { id: matched.id, source: 'agent' };
@@ -4813,7 +4819,7 @@ export function App() {
         agentDriverRef.current = null;
       }
     };
-  }, [applyPartVisibilityPatch, liveParamStoreRef, pushSharedControl, requestCharacterSwitch, shouldConnectAgent]);
+  }, [applyPartVisibilityPatch, isObsMode, liveParamStoreRef, pushSharedControl, requestCharacterSwitch, shouldConnectAgent]);
 
   useEffect(() => {
     const obsMirrorStreaming =
