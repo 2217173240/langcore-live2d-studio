@@ -3,44 +3,77 @@ import assert from 'node:assert/strict';
 
 import { writePsd } from '../src/export/psdWriter.ts';
 
-/** Straightforward PackBits encoder defining the packet boundaries that exported PSDs must keep. */
-function referencePackBits(samples) {
-  const out = [];
-  let i = 0;
-  while (i < samples.length) {
-    let run = 1;
-    while (i + run < samples.length && run < 128 && samples[i + run] === samples[i]) run++;
-    if (run >= 3) {
-      out.push(257 - run, samples[i]);
-      i += run;
-      continue;
+// Decode by row lengths and signed PackBits headers. A run can legally span several packets.
+function readPlanes(bytes, width, height, channels, rgba) {
+  assert.equal(bytes.readUInt16BE(), 1, 'PSD RLE compression');
+  let count = 2;
+  let pos = count + 2 * height * channels.length;
+  for (const channel of channels) {
+    for (let y = 0; y < height; y++) {
+      const end = pos + bytes.readUInt16BE(count);
+      count += 2;
+      let x = 0;
+      while (pos < end) {
+        const header = bytes.readInt8(pos++);
+        if (header === -128) continue;
+        const length = Math.abs(header) + 1;
+        const repeat = header < 0 ? bytes.readUInt8(pos++) : null;
+        for (let i = 0; i < length; i++) {
+          rgba[(y * width + x++) * 4 + channel] = repeat ?? bytes.readUInt8(pos++);
+        }
+      }
+      assert.equal(pos, end, 'packet crosses a row boundary');
+      assert.equal(x, width, 'decoded row width');
     }
-    const literal = [];
-    while (i < samples.length && literal.length < 128) {
-      const v = samples[i];
-      if (i + 2 < samples.length && samples[i + 1] === v && samples[i + 2] === v) break;
-      literal.push(v);
-      i++;
-    }
-    out.push(literal.length - 1, ...literal);
   }
-  return out;
+  assert.equal(pos, bytes.length, 'channel length');
 }
 
-function referencePlane(rgba, width, height, channel) {
-  const counts = [];
-  const rows = [];
-  for (let y = 0; y < height; y++) {
-    const samples = [];
-    for (let x = 0; x < width; x++) samples.push(rgba[(y * width + x) * 4 + channel]);
-    const packed = referencePackBits(samples);
-    counts.push(packed.length >> 8, packed.length & 0xff);
-    rows.push(...packed);
+// Read one raster layer from its record, including signed positions and the channel map.
+function readSingleLayer(psd) {
+  const bytes = Buffer.from(psd);
+  assert.equal(bytes.toString('ascii', 0, 4), '8BPS');
+  assert.equal(bytes.readUInt16BE(4), 1);
+  assert.equal(bytes.readUInt16BE(12), 4);
+  const height = bytes.readUInt32BE(14);
+  const width = bytes.readUInt32BE(18);
+  assert.equal(bytes.readUInt16BE(22), 8);
+  assert.equal(bytes.readUInt16BE(24), 3, 'RGB');
+  let pos = 26;
+  // Skip color mode data and image resources using their declared lengths.
+  for (let i = 0; i < 2; i++) pos += 4 + bytes.readUInt32BE(pos);
+  const mergedAt = pos + 4 + bytes.readUInt32BE(pos);
+  pos += 4;
+  const layerEnd = pos + 4 + bytes.readUInt32BE(pos);
+  pos += 4;
+  assert.equal(bytes.readInt16BE(pos), -1, 'one layer with merged transparency');
+  pos += 2;
+  const top = bytes.readInt32BE(pos);
+  const left = bytes.readInt32BE(pos + 4);
+  const h = bytes.readInt32BE(pos + 8) - top;
+  const w = bytes.readInt32BE(pos + 12) - left;
+  const channels = Array.from({ length: bytes.readUInt16BE(pos + 16) }, (_, i) => ({
+    id: bytes.readInt16BE(pos + 18 + 6 * i),
+    size: bytes.readUInt32BE(pos + 20 + 6 * i),
+  }));
+  assert.deepEqual(channels.map(c => c.id).sort(), [-1, 0, 1, 2]);
+  pos += 18 + 6 * channels.length;
+  assert.equal(bytes.toString('ascii', pos, pos + 8), '8BIMnorm');
+  const opacity = bytes.readUInt8(pos + 8);
+  const visible = !(bytes.readUInt8(pos + 10) & 2);
+  pos += 16 + bytes.readUInt32BE(pos + 12);
+  const rgba = Buffer.alloc(w * h * 4);
+  for (const { id, size } of channels) {
+    readPlanes(bytes.subarray(pos, pos + size), w, h, [id === -1 ? 3 : id], rgba);
+    pos += size;
   }
-  return { counts, rows };
+  assert.ok(layerEnd === pos || layerEnd === pos + 1, 'layer data ends on an even boundary');
+  const merged = Buffer.alloc(width * height * 4);
+  readPlanes(bytes.subarray(mergedAt), width, height, [0, 1, 2, 3], merged);
+  return { width, height, merged, layer: { top, left, width: w, height: h, visible, opacity, rgba } };
 }
 
-test('writePsd keeps the exact PackBits packets for layers and the merged image', () => {
+test('PSD readers recover all RGBA samples across literal and repeated PackBits row boundaries', () => {
   let seed = 1;
   const next = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 16;
   // One row per alphabet size: 1 to 3 values force runs and broken runs, 256 forces long literals.
@@ -59,18 +92,23 @@ test('writePsd keeps the exact PackBits packets for layers and the merged image'
       width,
       height,
       composite,
-      layers: [{ name: 'part', left: -3, top: 0, width: layerWidth, height, rgba, visible: true, opacity: 1 }],
+      layers: [{ name: 'part', left: -3, top: 1, width: layerWidth, height, rgba, visible: false, opacity: 0.65 }],
     });
 
-    const merged = [0, 1, 2, 3].map((channel) => referencePlane(composite, width, height, channel));
-    const expectedMerged = [0, 1, ...merged.flatMap((p) => p.counts), ...merged.flatMap((p) => p.rows)];
-    assert.deepEqual([...psd.subarray(psd.length - expectedMerged.length)], expectedMerged, `merged, width ${width}`);
-
-    // Layer channels are stored alpha first, each with its own compression tag.
-    const expectedLayer = [3, 0, 1, 2].flatMap((channel) => {
-      const plane = referencePlane(rgba, layerWidth, height, channel);
-      return [0, 1, ...plane.counts, ...plane.rows];
+    assert.deepEqual(readSingleLayer(psd), {
+      width, height, merged: Buffer.from(composite),
+      layer: { top: 1, left: -3, width: layerWidth, height, visible: false, opacity: 166, rgba: Buffer.from(rgba) },
     });
-    assert.ok(Buffer.from(psd).includes(Buffer.from(expectedLayer)), `layer channels, width ${width}`);
   }
+});
+
+test('non-finite layer opacity defaults to fully opaque without changing the pixel alpha', () => {
+  const rgba = Uint8Array.of(1, 2, 3, 128);
+  const { layer } = readSingleLayer(writePsd({
+    width: 1, height: 1, composite: rgba,
+    layers: [{ name: 'part', left: 0, top: 0, width: 1, height: 1, rgba, visible: true, opacity: NaN }],
+  }));
+  assert.equal(layer.opacity, 255);
+  assert.equal(layer.visible, true);
+  assert.equal(layer.rgba[3], 128);
 });

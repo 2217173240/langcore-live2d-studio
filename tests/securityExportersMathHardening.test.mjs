@@ -489,7 +489,7 @@ test('petBridgeCore rejects non-loopback, cross-origin, conflicting authority, a
   assert.equal(sync?.state.audioLipSyncEnabled, false);
 });
 
-test('ByteWriter and writePsd enforce capacity, zeros, dimensions, buffer lengths, layer count, and finite opacity', () => {
+test('ByteWriter and writePsd enforce capacity, zeros, dimensions, buffer lengths and layer count', () => {
   const zeroWriter = new ByteWriter(0);
   zeroWriter.u8(42);
   assert.deepEqual([...zeroWriter.finish()], [42]);
@@ -527,24 +527,6 @@ test('ByteWriter and writePsd enforce capacity, zeros, dimensions, buffer length
       }),
     RangeError
   );
-  const psd = writePsd({
-    width: 1,
-    height: 1,
-    composite: new Uint8Array(4),
-    layers: [
-      {
-        name: 'nan-opacity',
-        left: 0,
-        top: 0,
-        width: 1,
-        height: 1,
-        rgba: new Uint8Array([1, 2, 3, 255]),
-        visible: true,
-        opacity: Number.NaN,
-      },
-    ],
-  });
-  assert.ok(psd.length > 0);
   assert.throws(
     () =>
       writePsd({
