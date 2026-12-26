@@ -546,7 +546,11 @@ function applyPassthrough(passthrough, rendererCtrlArmed = false) {
  * the old page goes away, or a window that was solid at that moment keeps blocking clicks on its
  * transparent area until the cursor crosses the character again.
  */
-function resetPassthroughForNewPage() {
+function resetPageInputAndPlayback() {
+  stopGestureLoop(true);
+  wheelZoomState = null;
+  clearTimeout(playbackTimer);
+  playbackTimer = null;
   lastCtrlUnlockArmed = false;
   setWindowIgnoreMouseEvents(true, trayState.clickThroughLocked ? lockedForwardFallback : true);
 }
@@ -1044,16 +1048,6 @@ function setupIpc() {
     stopGestureLoop(true);
   });
 
-  ipcMain.on('pet:reset-bounds', (event) => {
-    if (isQuitting || !isPetSender(event)) return;
-    resetWindowBounds();
-  });
-
-  ipcMain.on('pet:set-visible', (event, visible) => {
-    if (isQuitting || !isPetSender(event)) return;
-    setWindowVisible(visible);
-  });
-
   ipcMain.handle('pet:get-main-state', (event) => {
     if (!isPetSender(event)) return null;
     return {
@@ -1082,11 +1076,6 @@ function setupIpc() {
       });
     }
     menu.popup({ window: win });
-  });
-
-  ipcMain.on('pet:close', (event) => {
-    if (isQuitting || !isPetSender(event)) return;
-    gracefulQuit();
   });
 
   ipcMain.on('pet:sync-tray', (event, payload) => {
@@ -1202,7 +1191,7 @@ function createPetWindow() {
   win.webContents.on('did-start-loading', () => {
     mainFrameLoadFailed = false;
   });
-  win.webContents.on('did-navigate', resetPassthroughForNewPage);
+  win.webContents.on('did-navigate', resetPageInputAndPlayback);
   win.webContents.on('did-finish-load', () => {
     const currentUrl =
       typeof win?.webContents?.getURL === 'function' ? String(win.webContents.getURL() || '') : '';
@@ -1221,8 +1210,7 @@ function createPetWindow() {
     }
   });
   win.webContents.on('render-process-gone', (_event, details) => {
-    stopGestureLoop(false);
-    resetPassthroughForNewPage();
+    resetPageInputAndPlayback();
     const reason = details && details.reason ? details.reason : 'unknown';
     warnLog(`[pet-main] render-process-gone: ${reason}\n`);
     if (reason !== 'clean-exit') {

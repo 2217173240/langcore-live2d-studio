@@ -141,12 +141,9 @@ export interface PetElectronAPI {
   startResize: () => void;
   resizeMove: () => void;
   endResize: () => void;
-  resetBounds: () => void;
-  setVisible: (visible: boolean) => void;
   setClickThroughLocked: (locked: boolean) => void;
   getMainState?: () => Promise<PetMainStateSnapshot>;
   showContextMenu: () => void;
-  closePet: () => void;
   syncTrayState: (payload: PetTraySyncPayload) => void;
   onCursorTick: (cb: (tick: PetCursorTick) => void) => () => void;
   onMainAction: (cb: (action: PetMainAction) => void) => () => void;
