@@ -354,6 +354,7 @@
       <a class="btn primary" id="openStudioLink" href="#" target="_blank" rel="noopener">Open Studio ↗</a>
     </div>
   </header>
+  <div class="banner warn" id="packIssues" role="status"></div>
 
   <main>
     <aside class="sidebar">
@@ -1127,7 +1128,7 @@ async function loadCharacter(charId, { reloading = false, saved } = {}) {
 
 // Wire events
 document.getElementById('charSelect').addEventListener('change', (e) => loadCharacter(e.target.value));
-document.getElementById('reloadBtn').addEventListener('click', () => loadCharacter(state.charId, { reloading: true }));
+document.getElementById('reloadBtn').addEventListener('click', () => refreshPacks(true));
 document.querySelectorAll('[data-scope]').forEach((btn) => {
   btn.addEventListener('click', () => {
     state.scope = btn.dataset.scope;
@@ -1237,22 +1238,39 @@ window.addEventListener('beforeunload', (e) => {
 });
 window.addEventListener('resize', () => renderTextureCanvas());
 
-// Bootstrap
-const packsRes = await fetch('/api/packs');
-const { packs, studioUrl } = await packsRes.json();
-if (studioUrl) state.studioUrl = studioUrl;
-const sel = document.getElementById('charSelect');
-for (const p of packs) {
-  const opt = document.createElement('option');
-  opt.value = p.id;
-  opt.textContent = `${p.name} (${p.id})`;
-  sel.appendChild(opt);
+async function refreshPacks(reloading) {
+  const sel = document.getElementById('charSelect');
+  const reload = document.getElementById('reloadBtn');
+  const issues = document.getElementById('packIssues');
+  sel.disabled = reload.disabled = true;
+  try {
+    const res = await fetch('/api/packs');
+    const { packs, errors = [], studioUrl, error } = await res.json();
+    if (!res.ok) throw new Error(error || 'Could not load character packs.');
+    if (studioUrl) state.studioUrl = studioUrl;
+    issues.textContent = errors.map(e => `${e.id} — ${e.error}`).join(' · ');
+    issues.classList.toggle('show', errors.length > 0);
+    sel.replaceChildren(...packs.map(p => new Option(`${p.name} (${p.id})`, p.id)));
+    // An explicitly requested pack must never fall back to a different write target.
+    if (state.charId && !packs.some(p => p.id === state.charId)) {
+      const missing = new Option(`${state.charId} (unavailable)`, state.charId);
+      missing.disabled = true;
+      sel.add(missing);
+    }
+    sel.value = state.charId || packs[0]?.id || '';
+    if (!sel.value) throw new Error('No character packs available.');
+  } catch (err) {
+    if (!state.pack) document.getElementById('packBadge').textContent = 'Failed to load packs';
+    toast(`${err.message} Click Reload Disk to retry.`, true);
+    return;
+  } finally {
+    sel.disabled = reload.disabled = false;
+  }
+  await loadCharacter(sel.value, { reloading });
 }
-const initId = packs.some((p) => p.id === state.charId) ? state.charId : packs[0]?.id;
-if (initId) {
-  sel.value = initId;
-  await loadCharacter(initId);
-}
+
+renderAll();
+await refreshPacks(false);
 </script>
 </body>
 </html>

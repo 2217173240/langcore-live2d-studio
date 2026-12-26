@@ -100,3 +100,40 @@ test('rapid successive writes preserve every previous texture in a separate back
   assert.equal(new Set(backups).size, backups.length);
   backups.forEach((file, i) => assert.deepEqual(fs.readFileSync(file), images[i % 3]));
 });
+
+test('an unfinished character cannot block a healthy one or silently receive its saves', async t => {
+  const { charsSrcDir, publicDir, base, saveUrl, part, replacement } = await openViewer(t);
+  const file = path.join(charsSrcDir, 'editing/pack.json');
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, '');
+  const list = async () => {
+    const response = await fetch(base + '/api/packs');
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const catalog = await list();
+  assert.deepEqual(catalog.packs.map(p => p.id), ['langcore']);
+  assert.equal(catalog.errors[0].id, 'editing');
+  assert.equal((await fetch(base + '/api/parts?char=langcore')).status, 200);
+  assert.equal((await fetch(base + '/api/parts?char=editing')).status, 422);
+  const target = path.join(publicDir, part.src);
+  const before = fs.readFileSync(target);
+  const rejected = await fetch(base + '/api/save-part?char=editing&part=mouth_pout', { method: 'POST', body: replacement });
+  assert.equal(rejected.status, 422);
+  assert.deepEqual(fs.readFileSync(target), before);
+  const saved = await fetch(saveUrl, { method: 'POST', body: replacement });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(fs.readFileSync(target), replacement);
+
+  const pack = JSON.parse(fs.readFileSync(path.join(charsSrcDir, 'langcore/pack.json')));
+  fs.writeFileSync(file, JSON.stringify({ ...pack, id: 'editing', rig: 'editing.json' }));
+  const rig = path.join(publicDir, 'model/editing.json');
+  fs.writeFileSync(rig, '');
+  assert.equal((await list()).errors[0].id, 'editing');
+  assert.equal((await fetch(base + '/api/parts?char=editing')).status, 422);
+  fs.copyFileSync(path.join(publicDir, 'model/rig.json'), rig);
+  const repaired = await list();
+  assert.deepEqual(repaired.errors, []);
+  assert.equal(repaired.packs.length, 2);
+  assert.equal((await fetch(base + '/api/parts?char=editing')).status, 200);
+});
