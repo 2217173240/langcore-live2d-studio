@@ -827,9 +827,12 @@ function setupTray() {
     }
     tray = new Tray(icon);
     tray.setToolTip('Live2D Desktop Pet');
-    tray.on('click', () => {
-      setWindowVisible(!trayState.visible);
-    });
+    // On macOS the same click already opens the context menu, which has its own show/hide item.
+    if (process.platform !== 'darwin') {
+      tray.on('click', () => {
+        setWindowVisible(!trayState.visible);
+      });
+    }
     tray.on('right-click', () => {
       if (win && !win.isDestroyed() && trayState.visible) {
         enforceFramelessChrome(win);
