@@ -468,6 +468,7 @@
 <script type="module">
 import {
   MAX_TEXTURE_DIM,
+  beginCharacterLoad,
   checkAspectAndScale,
   createCharacterLoader,
   createStagingStore,
@@ -475,6 +476,7 @@ import {
   isEyeLayerId,
   isMouthLayerId,
   refreshSavedPart,
+  restoreCharacter,
   takeSaveNotice,
 } from '/model.mjs';
 
@@ -488,6 +490,7 @@ const state = {
   charId: new URLSearchParams(location.search).get('char') || '',
   studioUrl: 'http://localhost:5179',
   pack: null,
+  reloadSnapshot: null,
   saveErrors: [],
   visibleSaveErrors: null,
   schema: 1,
@@ -979,7 +982,8 @@ async function saveSelectedPart() {
     if (!res.ok) throw new Error(data.error || 'Save rejected by server. Original left intact.');
     // A reload that started before this write can still publish pre-save images and stats.
     if (state.charId === charId && !state.pack) {
-      await loadCharacter(charId, { saved: { part: p, img: staged.img, sha256: data.stats.sha256 } });
+      // The POST is done. A later Reload Disk can replace this load before its images arrive.
+      void loadCharacter(charId, { saved: { part: p, img: staged.img, sha256: data.stats.sha256 } });
       return;
     }
     const refreshed = await refreshSavedPart(state, staging, charId, p, staged, data.stats, loadImage);
@@ -1037,15 +1041,10 @@ const loadPack = createCharacterLoader(async (charId) => {
 
 async function loadCharacter(charId, { reloading = false, saved } = {}) {
   state.visibleSaveErrors = null;
-  if (state.charId !== charId) state.saveErrors.length = 0;
   staging.discardAll();
-  state.charId = charId;
-  state.cacheBust = Date.now();
-  state.channelCache.clear();
-  state.pack = null;
-  state.parts = [];
-  state.diskImages.clear();
-  state.selectedId = '';
+  beginCharacterLoad(state, charId);
+  state.showOriginal = false;
+  document.getElementById('compareChk').checked = false;
   document.getElementById('packBadge').textContent = 'Loading...';
   document.getElementById('openStudioLink').href = `${state.studioUrl}/?char=${encodeURIComponent(charId)}`;
   renderAll();
@@ -1054,11 +1053,22 @@ async function loadCharacter(charId, { reloading = false, saved } = {}) {
   try {
     data = await loadPack(charId, state.cacheBust, saved);
   } catch (err) {
-    document.getElementById('packBadge').textContent = 'Failed to load layers';
-    toast(err instanceof Error ? err.message : String(err), true);
+    const message = err instanceof Error ? err.message : String(err);
+    if (restoreCharacter(state)) {
+      document.getElementById('packBadge').textContent =
+        `${state.pack.name} · ${state.parts.length} layers · reload failed`;
+      renderAll();
+      const notice = takeSaveNotice(state);
+      const lines = [notice?.message, 'Reload failed. Showing the previous textures.', message];
+      toast(lines.filter(Boolean).join('\n'), true, notice?.errors);
+    } else {
+      document.getElementById('packBadge').textContent = 'Failed to load layers';
+      toast(message, true);
+    }
     return;
   }
   if (!data) return;
+  state.reloadSnapshot = null;
   state.pack = data.pack;
   state.schema = data.schema;
   state.canvasSize = data.canvas;
@@ -1079,8 +1089,6 @@ async function loadCharacter(charId, { reloading = false, saved } = {}) {
   if (state.selectedId.startsWith('eye_R_')) setCompMode('eye_R');
   else if (state.selectedId.startsWith('eye_L_')) setCompMode('eye_L');
   else setCompMode('open');
-  state.showOriginal = false;
-  document.getElementById('compareChk').checked = false;
   renderAll();
   fitTextureView();
   if (!showSaveNotice() && reloading) toast('Reloaded textures from disk.');

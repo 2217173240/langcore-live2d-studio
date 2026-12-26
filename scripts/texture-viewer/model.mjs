@@ -110,16 +110,43 @@ export function checkAspectAndScale(imgWidth, imgHeight, bounds) {
   };
 }
 
-async function readDiskImage(loadImage, rel, cacheBust, savedImage, retryOnFailure = false) {
+async function readDiskImage(loadImage, rel, cacheBust, savedImage, shouldRetry) {
   const url = `/assets/${encodeURI(rel)}?t=${cacheBust}`;
   try {
     return await loadImage(url);
   } catch (err) {
     if (!savedImage) throw err;
     // Another viewer may have saved a different PNG at the same path. Never substitute the old image.
-    if (retryOnFailure) return loadImage(`${url}&retry=1`);
+    if (shouldRetry()) return loadImage(`${url}&retry=1`);
     return savedImage;
   }
+}
+
+// Keep one complete view while same-character reloads overlap. A switch drops it immediately.
+export function beginCharacterLoad(state, charId) {
+  if (state.charId !== charId) {
+    state.reloadSnapshot = null;
+    state.saveErrors.length = 0;
+  } else if (state.pack) {
+    const { pack, parts, diskImages, selectedId, cacheBust } = state;
+    state.reloadSnapshot = { pack, parts, diskImages, selectedId, cacheBust };
+  }
+  state.charId = charId;
+  state.cacheBust = Date.now();
+  state.channelCache.clear();
+  state.pack = null;
+  state.parts = [];
+  state.diskImages = new Map();
+  state.selectedId = '';
+}
+
+export function restoreCharacter(state) {
+  if (!state.reloadSnapshot) return false;
+  Object.assign(state, state.reloadSnapshot);
+  state.reloadSnapshot = null;
+  // A decode or readback started before Reload Disk must still see its original layer as obsolete.
+  state.parts = state.parts.map((part) => ({ ...part }));
+  return true;
 }
 
 /** Publish a pack and its textures together, only while it is the latest request. */
@@ -129,6 +156,8 @@ export function createCharacterLoader(loadParts, loadImage, writes = new Map()) 
   let loadingChar;
   return async (charId, cacheBust, saved) => {
     const request = ++generation;
+    // The POST already finished. Keep its decoded PNG for this load, but stop waiting on the old GET.
+    for (const write of writes.values()) write.cancel?.();
     if (charId !== loadingChar) writes.clear();
     loadingChar = charId;
     if (saved) writes.set(saved.part.id, saved);
@@ -141,7 +170,8 @@ export function createCharacterLoader(loadParts, loadImage, writes = new Map()) 
         const write = writes.get(part.id);
         const fallback = write && write.part.src === part.src ? write.img : undefined;
         const changed = fallback && (!write.sha256 || write.sha256 !== part.stats?.sha256);
-        diskImages.set(part.id, await readDiskImage(loadImage, rel, cacheBust, fallback, changed));
+        const shouldRetry = () => changed && request === generation && writes.get(part.id) === write;
+        diskImages.set(part.id, await readDiskImage(loadImage, rel, cacheBust, fallback, shouldRetry));
       }));
       return request === generation ? { ...data, diskImages } : null;
     } catch (err) {
@@ -188,9 +218,13 @@ export async function refreshSavedPart(state, staging, charId, original, saved, 
   }
   const rel = String(part.src || '').replace(/^\.\//, '');
   state.cacheBust = Date.now();
-  staging.readbacks.set(part.id, { part, img: saved.img, sha256: stats.sha256 });
+  const cancelled = new Promise((resolve) => {
+    staging.readbacks.set(part.id, { part, img: saved.img, sha256: stats.sha256, cancel: () => resolve(null) });
+  });
   // Even an older list may have fetched a newer PNG. Retry instead of restoring the upload.
-  const image = await readDiskImage(loadImage, rel, state.cacheBust, saved.img, reloaded).catch(() => null);
+  const shouldRetry = () => reloaded && state.parts.includes(part);
+  const read = readDiskImage(loadImage, rel, state.cacheBust, saved.img, shouldRetry);
+  const image = await Promise.race([read, cancelled]).catch(() => null);
   // If a reload took over, it owns cleanup and may still need this PNG.
   if (!state.parts.includes(part)) return null;
   staging.readbacks.delete(part.id);

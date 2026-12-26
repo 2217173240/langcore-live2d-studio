@@ -7,6 +7,7 @@ import test from 'node:test';
 import { PNG } from 'pngjs';
 import {
   MOUTH_LAYER_IDS,
+  beginCharacterLoad,
   checkAspectAndScale,
   createCharacterLoader,
   createStagingStore,
@@ -17,6 +18,7 @@ import {
   planMouthDraw,
   planPartsDraw,
   refreshSavedPart,
+  restoreCharacter,
   takeSaveNotice,
 } from '../scripts/texture-viewer/model.mjs';
 import {
@@ -133,6 +135,56 @@ test('model: a late pack response or texture cannot replace a newer character wi
   assert.equal(current.diskImages.get('eye'), '/assets/current/eye.png?t=3');
 });
 
+test('model: a failed same-character reload keeps the last complete view across overlapping loads', async () => {
+  const eye = { id: 'eye', src: './kimi/eye.png', stats: { width: 42 } };
+  const pack = { id: 'kimi' };
+  const state = {
+    charId: 'kimi', pack, parts: [eye], selectedId: 'eye', cacheBust: 1,
+    diskImages: new Map([['eye', 'original']]), channelCache: new Map(), saveErrors: [],
+  };
+  const held = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const load = createCharacterLoader(
+    () => ({ pack, parts: [{ ...eye, stats: { width: 84 } }] }),
+    async (url) => {
+      if (!url.endsWith('?t=2')) throw new Error('missing PNG');
+      started.resolve();
+      return held.promise;
+    }
+  );
+  beginCharacterLoad(state, 'kimi');
+  const older = load('kimi', 2);
+  await started.promise;
+  beginCharacterLoad(state, 'kimi');
+  assert.equal(state.pack, null);
+  assert.deepEqual(state.parts, []);
+  await assert.rejects(load('kimi', 3), /missing PNG/);
+  assert.equal(restoreCharacter(state), true);
+  held.resolve('stale');
+  assert.equal(await older, null);
+  assert.equal(state.pack, pack);
+  assert.equal(state.selectedId, 'eye');
+  assert.equal(state.parts[0].stats.width, 42);
+  assert.notEqual(state.parts[0], eye);
+  assert.equal(state.diskImages.get('eye'), 'original');
+  assert.equal(state.cacheBust, 1);
+});
+
+test('model: a failed character switch cannot restore the previous character, even after a round trip', () => {
+  const state = {
+    charId: 'kimi', pack: { id: 'kimi' }, parts: [{ id: 'eye' }], selectedId: 'eye',
+    diskImages: new Map([['eye', 'kimi']]), channelCache: new Map(), saveErrors: [],
+  };
+  beginCharacterLoad(state, 'kimi');
+  beginCharacterLoad(state, 'gpt');
+  assert.equal(restoreCharacter(state), false);
+  assert.equal(state.pack, null);
+  assert.equal(state.parts.length, 0);
+  assert.equal(state.diskImages.size, 0);
+  beginCharacterLoad(state, 'kimi');
+  assert.equal(restoreCharacter(state), false);
+});
+
 test('model: a write during Reload Disk can recover its failed image without publishing the older load', async () => {
   const pending = Promise.withResolvers();
   const eye = { id: 'eye', src: './kimi/eye.png' };
@@ -170,6 +222,32 @@ test('model: an interrupted readback retries the newer disk image instead of sho
     assert.equal(current.diskImages.get('eye'), 'new PNG');
     assert.notEqual(requests[0], requests[1]);
     await assert.rejects(load('kimi', 2, saved), /read failed/);
+  }
+});
+
+test('model: an automatic reload cannot retry a PNG after another load takes over or a sibling fails', async () => {
+  const eye = { id: 'eye', src: 'eye.png', stats: { sha256: 'new' } };
+  const saved = { part: eye, img: 'upload', sha256: 'old' };
+  for (const siblingFails of [false, true]) {
+    const parts = siblingFails ? [eye, { id: 'mouth', src: 'mouth.png' }] : [eye];
+    const image = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const requests = [];
+    const load = createCharacterLoader(() => ({ parts }), async (url) => {
+      requests.push(url);
+      if (url.includes('mouth.png')) throw new Error('missing sibling');
+      if (url.endsWith('?t=2')) return 'current PNG';
+      started.resolve();
+      return image.promise;
+    });
+    const older = load('kimi', 1, saved);
+    await started.promise;
+    if (siblingFails) await assert.rejects(older, /missing sibling/);
+    else assert.equal((await load('kimi', 2)).diskImages.get('eye'), 'current PNG');
+    image.reject(new Error('obsolete PNG'));
+    if (!siblingFails) assert.equal(await older, null);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(requests.length, 2);
   }
 });
 
@@ -335,6 +413,46 @@ test('model: a reload interrupting a direct save readback can recover just that 
   Object.assign(state, await reloading);
   assert.equal(state.diskImages.get('eye'), saved.img);
   await assert.rejects(load('kimi', 3), /missing PNG/);
+});
+
+test('model: a superseded save readback cannot retry against the replacement layer', async () => {
+  const eye = { id: 'eye', src: './kimi/eye.png' };
+  const staging = createStagingStore();
+  const state = { charId: 'kimi', parts: [{ ...eye }] };
+  const image = Promise.withResolvers();
+  let reads = 0;
+  const pending = refreshSavedPart(state, staging, 'kimi', eye, { img: 'upload' }, {}, async () => {
+    reads++;
+    return image.promise;
+  });
+  state.parts = [{ ...eye }];
+  image.reject(new Error('obsolete PNG'));
+  assert.equal(await pending, null);
+  assert.equal(reads, 1);
+});
+
+test('model: taking over a readback releases the save even if its retry is still pending', async () => {
+  const staging = createStagingStore();
+  const eye = { id: 'eye', src: './kimi/eye.png' };
+  const load = createCharacterLoader(() => ({ parts: [{ ...eye }] }), async () => 'disk', staging.readbacks);
+  const state = { charId: 'kimi', ...(await load('kimi', 1)) };
+  const retry = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const saved = staging.stage('eye', { width: 84, height: 62, img: 'upload' });
+  staging.beginSave('kimi', 'eye');
+  const pending = refreshSavedPart(state, staging, 'kimi', eye, saved, {}, async (url) => {
+    if (!url.includes('retry=1')) throw new Error('read failed');
+    started.resolve();
+    return retry.promise;
+  }).finally(() => staging.endSave('kimi', 'eye'));
+  await started.promise;
+  state.parts = [];
+  Object.assign(state, await load('kimi', 2));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(staging.isSaving('kimi', 'eye'), false);
+  retry.resolve('obsolete PNG');
+  assert.equal(await pending, null);
+  assert.equal(state.diskImages.get('eye'), 'disk');
 });
 
 test('model: a failed preview fetch uses the PNG already written and clears only that save', async () => {
