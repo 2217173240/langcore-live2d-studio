@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import rig from '../../public/model/rig.json' with { type: 'json' };
 import { pcm16ToWav } from '../../scripts/agent-gemini-live.mjs';
 import { browserTest } from '../helpers/browser.mjs';
@@ -62,28 +62,61 @@ async function openLab(page, origin) {
   return { lab, button, status, choose, play };
 }
 
-browserTest('voice lab is opt-in, keeps playing when collapsed and cuts real output on stop or close',
-  async (_, { page, origin }) => {
+// Studio's inspector displays the live character pose after motion and lip sync
+// have been applied. It is independent of the lab's audio level meter.
+async function revealMouth(page) {
+  await page.keyboard.press('Control+k');
+  const search = page.getByRole('dialog').getByRole('combobox');
+  await search.fill('ParamMouthOpenY');
+  await search.press('Enter');
+  await page.locator('[data-parameter=ParamMouthOpenY] input:focus').waitFor();
+}
+
+function expectMouth(page, open) {
+  return page.waitForFunction(open => {
+    const value = document.querySelector('[data-parameter=ParamMouthOpenY] input')?.valueAsNumber;
+    return open ? value > 0.5 : value < 0.05;
+  }, open);
+}
+
+browserTest('voice lab is opt-in, drives the active character and releases its mouth on stop or close',
+  async (t, { page, origin }) => {
     await page.goto(origin + '/');
     await page.getByTestId('outfit-accessories-toggle').waitFor();
     assert.equal(await page.locator('#voice-lab').count(), 0);
 
     const { lab, button, status, choose, play } = await openLab(page, origin);
+    await revealMouth(page);
     await choose(tone);
+    await expectMouth(page, false);
     await play(24000);
     await button('Collapse').click();
     await button('Expand').waitFor();
     assert.equal(await page.evaluate(() => window.audible()), true);
+    await expectMouth(page, true);
     await button('Expand').click();
     await button('Stop playback').click();
     await status(/^Stopped/).waitFor();
     await page.waitForFunction(() => !window.audible() && document.querySelector('#voice-lab meter')?.value === 0);
+    await expectMouth(page, false);
 
     await lab.getByRole('combobox', { name: 'Playback rate' }).selectOption('48000');
     await play(48000);
+    await expectMouth(page, true);
+    if (existsSync(new URL('../../public/characters/sori/rig.json', import.meta.url))) {
+      await page.getByRole('button', { name: /Switch Character · LangCore/ }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Sori', exact: true }).click();
+      await page.getByRole('button', { name: /Switch Character · Sori/ }).waitFor();
+      await revealMouth(page);
+      await expectMouth(page, true);
+      assert.equal(await page.evaluate(() => window.audible()), true);
+    } else {
+      t.diagnostic('Single-pack source archive: testing both rates with the default character');
+    }
     await button('Close').click();
     await lab.waitFor({ state: 'hidden' });
     await page.waitForFunction(() => !window.audible());
+    await expectMouth(page, false);
   });
 
 browserTest('after rejecting a truncated WAV the lab plays a new file to completion',
