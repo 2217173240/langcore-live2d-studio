@@ -828,11 +828,11 @@ test('IPhoneVtsTracker holds gaze during blinks/winks, calibrates neutral 3D eye
     { x: -9, y: 13.2, z: 0 },
     { eyeBlinkLeft: 0.05, eyeBlinkRight: 0.05 }
   );
-  const openRes = tracker.step(cfgMirror);
-  assert.ok(openRes.params);
-  assert.ok(openRes.params.ParamEyeBallX > 0.45);
-  assert.ok(openRes.params.ParamEyeBallY > 0.45);
-  assert.ok(openRes.params.ParamEyeBallDiffX < -0.05);
+  // step() reuses its output buffer. Keep the actual open-eye sample across the next frame.
+  const openEyes = { ...tracker.step(cfgMirror).params };
+  assert.ok(openEyes.ParamEyeBallX > 0.45);
+  assert.ok(openEyes.ParamEyeBallY > 0.45);
+  assert.ok(openEyes.ParamEyeBallDiffX < -0.05);
 
   // 2. Bilateral blink accompanied by severe TrueDepth downward pitch spike (+28 deg)
   tracker.filters.clear();
@@ -845,14 +845,14 @@ test('IPhoneVtsTracker holds gaze during blinks/winks, calibrates neutral 3D eye
   const blinkRes = tracker.step(cfgMirror);
   assert.ok(blinkRes.params);
   assert.ok(
-    Math.abs(blinkRes.params.ParamEyeBallX - openRes.params.ParamEyeBallX) < 1e-6,
-    `bilateral blink should hold ParamEyeBallX, got ${blinkRes.params.ParamEyeBallX} vs ${openRes.params.ParamEyeBallX}`
+    Math.abs(blinkRes.params.ParamEyeBallX - openEyes.ParamEyeBallX) < 1e-6,
+    `bilateral blink should hold ParamEyeBallX, got ${blinkRes.params.ParamEyeBallX} vs ${openEyes.ParamEyeBallX}`
   );
   assert.ok(
-    Math.abs(blinkRes.params.ParamEyeBallY - openRes.params.ParamEyeBallY) < 1e-6,
-    `bilateral blink should suppress downward pupil dip, got ${blinkRes.params.ParamEyeBallY} vs ${openRes.params.ParamEyeBallY}`
+    Math.abs(blinkRes.params.ParamEyeBallY - openEyes.ParamEyeBallY) < 1e-6,
+    `bilateral blink should suppress downward pupil dip, got ${blinkRes.params.ParamEyeBallY} vs ${openEyes.ParamEyeBallY}`
   );
-  assert.ok(Math.abs(blinkRes.params.ParamEyeBallDiffX - openRes.params.ParamEyeBallDiffX) < 1e-6);
+  assert.ok(Math.abs(blinkRes.params.ParamEyeBallDiffX - openEyes.ParamEyeBallDiffX) < 1e-6);
 
   // 3. Unilateral wink (VTS Left eye closing with +28 deg downward spike while VTS Right eye looks screen-left)
   tracker.filters.clear();
@@ -905,11 +905,6 @@ test('IPhoneVtsTracker holds gaze during blinks/winks, calibrates neutral 3D eye
 
   // 5. unsubscribe() resets 3D eye latch so a subsequent zero-vector session uses blendshape fallback
   tracker.unsubscribe();
-  tracker.calibration = {
-    yaw: 0, pitch: 0, roll: 0, posX: 0, jawOpen: 0,
-    eyeLeftPitch: 0, eyeLeftYaw: 0, eyeRightPitch: 0, eyeRightYaw: 0,
-    bsGazeLX: 0, bsGazeLY: 0, bsGazeRX: 0, bsGazeRY: 0,
-  };
   tracker.status = { ...tracker.getStatus(), connected: true, receiving: true };
   tracker.lastPacketMs = performance.now();
   tracker.latestPacket = makeEyePacket(
@@ -1108,7 +1103,8 @@ test('IPhoneVtsTracker avoids stale wink snaps, protects calibration during blin
     { x: 0, y: 0.5, z: 0 },
     { eyeBlinkLeft: 0.05, eyeBlinkRight: 0.05 }
   );
-  const preStagger = staggeredTracker.step(cfgMirror);
+  const preStaggerY = staggeredTracker.step(cfgMirror).params.ParamEyeBallY;
+  assert.ok(Math.abs(preStaggerY) < 1e-6);
 
   // Frame 1: L partially closes (freezeL = 0.5) with severe downward spike while R is still open
   staggeredTracker.filters.clear();
@@ -1130,7 +1126,7 @@ test('IPhoneVtsTracker avoids stale wink snaps, protects calibration during blin
   );
   const postStagger = staggeredTracker.step(cfgMirror);
   assert.ok(
-    Math.abs(postStagger.params.ParamEyeBallY - preStagger.params.ParamEyeBallY) < 1e-6,
+    Math.abs(postStagger.params.ParamEyeBallY - preStaggerY) < 1e-6,
     `staggered blink onset must not pollute held gazeY, got ${postStagger.params.ParamEyeBallY}`
   );
   assert.ok(Math.abs(postStagger.params.ParamEyeBallDiffY) < 1e-6);
@@ -1395,12 +1391,22 @@ test('mapIphoneBodyPosition and IPhoneVtsTracker.step align 6DoF X/Y/Z with VTS 
   assert.ok(Math.abs(afterReconnectMalformed.params.ParamBodyPosY) < 1e-6);
   assert.ok(Math.abs(afterReconnectMalformed.params.ParamBodyPosZ) < 1e-6);
 
+  // A later off-centre frame must not become the new neutral when calibrating while disconnected.
+  tracker.latestPacket = { ...tracker.latestPacket, position: { x: 9, y: 9, z: 9 } };
+  tracker.lastPacketMs = performance.now();
+  assert.ok(tracker.step(cfgOn).params.ParamBodyPosX < 0);
   tracker.unsubscribe();
-  tracker.lastRawPose = { yaw: 20, pitch: 20, roll: 20, posX: 9, posY: 9, posZ: 9, jawOpen: 1 };
   tracker.calibrateNeutral();
-  assert.equal(tracker.calibration.posX, -3.5);
-  assert.equal(tracker.calibration.posY, 2.5);
-  assert.equal(tracker.calibration.posZ, -3.2);
+  tracker.status = { ...tracker.getStatus(), connected: true, receiving: true };
+  tracker.latestPacket = {
+    timestamp: Date.now(), hotkey: -1, faceFound: true, pps: 60,
+    rotation: { x: 0, y: 0, z: 0 }, position: raw, blendShapes: {},
+  };
+  tracker.lastPacketMs = performance.now();
+  const reconnected = tracker.step(cfgOn).params;
+  assert.equal(reconnected.ParamBodyPosX, 0);
+  assert.equal(reconnected.ParamBodyPosY, 0);
+  assert.equal(reconnected.ParamBodyPosZ, 0);
 });
 
 test('IPhoneVtsTracker maps ARKit tongueOut with deadzone, pure jawOpen separation, and mirror invariance while WebcamFaceTracker leaves it untouched', () => {
