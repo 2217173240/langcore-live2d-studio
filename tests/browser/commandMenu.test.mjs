@@ -1,6 +1,39 @@
 import assert from 'node:assert/strict';
 import { browserTest } from '../helpers/browser.mjs';
 
+browserTest('the feedback command moves focus into the panel and Escape returns to Commands', async (_, { page, origin }) => {
+  await page.goto(origin + '/?mode=manual');
+  const commands = page.getByRole('button', { name: 'Commands', exact: true });
+  await commands.press('Enter');
+  const input = page.getByRole('dialog').getByRole('combobox');
+  await input.fill('feedback');
+  await input.press('Enter');
+  const feedback = page.getByRole('dialog', { name: /Feedback/ });
+  await feedback.waitFor();
+  await page.keyboard.press('Tab');
+  assert.ok(await feedback.evaluate(panel => panel.contains(document.activeElement)));
+  await page.keyboard.press('Escape');
+  await feedback.waitFor({ state: 'hidden' });
+  assert.ok(await commands.evaluate(trigger => trigger === document.activeElement));
+});
+
+browserTest('Escape closes the active background menu before the feedback panel', async (_, { page, origin }) => {
+  await page.goto(origin + '/?mode=manual');
+  await page.getByRole('button', { name: 'Box feedback' }).press('Enter');
+  const feedback = page.getByRole('dialog', { name: /Feedback/ });
+  await feedback.waitFor();
+  const background = page.getByRole('button', { name: 'Background', exact: true });
+  await background.press('ArrowDown');
+  const menu = page.getByRole('menu', { name: 'Background' });
+  await menu.waitFor();
+  await page.keyboard.press('Escape');
+  assert.ok(!await menu.isVisible() && await feedback.isVisible());
+  assert.ok(await background.evaluate(trigger => trigger === document.activeElement));
+  await page.keyboard.press('Escape');
+  await feedback.waitFor({ state: 'hidden' });
+  assert.ok(await background.evaluate(trigger => trigger === document.activeElement));
+});
+
 browserTest('a held Enter cannot activate the newly focused action in a menu or prompt', async (_, { page, origin }) => {
   await page.goto(origin + '/?mode=manual&char=langcore');
   const button = name => page.getByRole('button', { name, exact: true });
