@@ -205,7 +205,7 @@ interface MainStageScratch {
   readonly stageView: RenderOptions;
   readonly effectiveOptsScratch: RenderOptions;
   readonly holoCardOptsScratch: RenderOptions;
-  readonly sheetAutoOffset: { panY: number; zoomAdd: number };
+  readonly sheetAutoOffset: { panY: number };
   readonly speechMouth: MouthShape;
   readonly manualMouthScratch: ManualMouthValues;
   reportedClosedPip: Window | null;
@@ -265,7 +265,7 @@ export function useMainStageRenderLoop(
       stageView: createDefaultRenderOptions('studio'),
       effectiveOptsScratch: createDefaultRenderOptions('studio'),
       holoCardOptsScratch: createDefaultRenderOptions('transparent'),
-      sheetAutoOffset: { panY: 0, zoomAdd: 0 },
+      sheetAutoOffset: { panY: 0 },
       speechMouth: { open: 0, form: 0.25, funnel: 0, pucker: 0 },
       manualMouthScratch: {
         ParamMouthOpenY: 0,

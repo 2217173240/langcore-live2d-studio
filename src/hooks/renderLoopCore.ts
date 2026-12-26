@@ -18,22 +18,13 @@ import {
   type CompiledAgentTimeline,
 } from '../engine/agentTimeline.ts';
 
-export const MAX_FRAME_DT_SEC = 0.05;
-export const EXPRESSION_BLEND_RATE = 11;
-export const EXPRESSION_SETTLE_EPSILON = 0.004;
-export const STUDIO_UI_SYNC_INTERVAL_SEC = 0.066;
+const MAX_FRAME_DT_SEC = 0.05;
+const EXPRESSION_BLEND_RATE = 11;
+const EXPRESSION_SETTLE_EPSILON = 0.004;
+const STUDIO_UI_SYNC_INTERVAL_SEC = 0.066;
 
-export function lerp(a: number, b: number, t: number): number {
+function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
-}
-
-/** Clamp frame delta seconds to [0, maxDtSec], guarding against non-monotonic rAF timestamps and tab hitches. */
-export function clampFrameDt(
-  nowMs: number,
-  lastTimeMs: number,
-  maxDtSec = MAX_FRAME_DT_SEC
-): number {
-  return Math.max(0, Math.min((nowMs - lastTimeMs) / 1000, maxDtSec));
 }
 
 /**
@@ -152,7 +143,7 @@ export function resolveEffectiveManualMouth(
   return out;
 }
 
-export interface SpeechMouthSnapshot {
+interface SpeechMouthSnapshot {
   open: number;
   form: number;
   funnel: number;
@@ -175,7 +166,7 @@ export function applySpeechMouthOverride(
   working.ParamMouthLowerDown = 0;
 }
 
-export interface AgentDriverFrameSource {
+interface AgentDriverFrameSource {
   sample(working: ParamValues, dt: number): boolean;
   isControllingEyes(): boolean;
 }
@@ -265,8 +256,7 @@ export function stepStudioUiSyncState(
   state: StudioUiSyncState,
   dt: number,
   latestTelemetry: TrackingTelemetry | null,
-  outAction: StudioUiSyncAction,
-  intervalSec = STUDIO_UI_SYNC_INTERVAL_SEC
+  outAction: StudioUiSyncAction
 ): StudioUiSyncAction {
   outAction.syncLiveParams = false;
   outAction.telemetryAction = 'none';
@@ -276,8 +266,8 @@ export function stepStudioUiSyncState(
     latestTelemetry !== null && latestTelemetry.faceDetected !== state.lastDetected;
   const telemetryDropped = latestTelemetry === null && state.hadLiveTelemetry;
 
-  if (state.accum >= intervalSec || detectedChanged || telemetryDropped) {
-    if (state.accum >= intervalSec) {
+  if (state.accum >= STUDIO_UI_SYNC_INTERVAL_SEC || detectedChanged || telemetryDropped) {
+    if (state.accum >= STUDIO_UI_SYNC_INTERVAL_SEC) {
       state.accum = 0;
       outAction.syncLiveParams = true;
     }
@@ -332,7 +322,7 @@ export function stepMobileSheetRenderOptions(
   baseOpts: RenderOptions,
   sheetOpen: boolean,
   targetPanYOffset: number,
-  sheetOffset: { panY: number; zoomAdd: number },
+  sheetOffset: { panY: number },
   dt: number,
   scratchOpts: RenderOptions
 ): RenderOptions {
@@ -340,7 +330,6 @@ export function stepMobileSheetRenderOptions(
   sheetOffset.panY = lerp(sheetOffset.panY, targetPanYOffset, camAlpha);
   if (sheetOpen || Math.abs(sheetOffset.panY) > 0.002) {
     copyRenderOptionsInto(baseOpts, scratchOpts);
-    scratchOpts.zoom = baseOpts.zoom + sheetOffset.zoomAdd;
     scratchOpts.panY = baseOpts.panY + sheetOffset.panY;
     return scratchOpts;
   }
@@ -366,23 +355,21 @@ export interface FrameLoopWindow {
   performance: { now(): number };
 }
 
-export interface LoopSchedulerOptions {
+interface LoopSchedulerOptions {
   targetWindow: FrameLoopWindow;
-  maxDtSec?: number;
   /**
    * Optional pacing gate evaluated BEFORE `dt` computation and `lastTime` advancement.
    * Returning `true` skips the tick without advancing the frame clock so the next accepted
-   * frame receives the true elapsed interval (clamped to `maxDtSec`).
+   * frame receives the true elapsed interval (clamped to 50 ms).
    */
   shouldSkipFrame?: (now: number, isBackgroundTick: boolean) => boolean;
   onFrame: (now: number, dt: number, isBackgroundTick: boolean) => void;
   setupBackground?: (triggerBackgroundFrame: () => void) => (() => void) | void;
 }
 
-export interface LoopScheduler {
+interface LoopScheduler {
   start(): void;
   stop(): void;
-  isRunning(): boolean;
 }
 
 /**
@@ -395,7 +382,6 @@ export function createLoopScheduler(options: LoopSchedulerOptions): LoopSchedule
     shouldSkipFrame,
     onFrame,
     setupBackground,
-    maxDtSec = MAX_FRAME_DT_SEC,
   } = options;
   let running = false;
   let rafId = 0;
@@ -406,7 +392,7 @@ export function createLoopScheduler(options: LoopSchedulerOptions): LoopSchedule
     if (shouldSkipFrame?.(now, isBackgroundTick)) {
       return;
     }
-    const dt = clampFrameDt(now, lastTime, maxDtSec);
+    const dt = Math.max(0, Math.min((now - lastTime) / 1000, MAX_FRAME_DT_SEC));
     lastTime = Math.max(lastTime, now);
     onFrame(now, dt, isBackgroundTick);
   };
@@ -442,9 +428,6 @@ export function createLoopScheduler(options: LoopSchedulerOptions): LoopSchedule
       } catch {
         // Ignore if PiP window was already torn down
       }
-    },
-    isRunning() {
-      return running;
     },
   };
 }
@@ -515,12 +498,12 @@ export function shouldRedrawLandmarksOverlay(
   return changed;
 }
 
-export interface ObsPrimaryEpochTransitionInput {
+interface ObsPrimaryEpochTransitionInput {
   prevEpoch: number | null;
   nextEpoch: number | undefined;
 }
 
-export interface ObsPrimaryEpochTransitionResult {
+interface ObsPrimaryEpochTransitionResult {
   nextEpoch: number | null;
   changed: boolean;
 }
@@ -541,7 +524,7 @@ export function resolveObsPrimaryEpochTransition(
   };
 }
 
-export interface ObsMirrorEpochState {
+interface ObsMirrorEpochState {
   appliedMirrorEpoch: number;
   mirrorResetSeq: number;
   mirrorNeedsPhysicsReset: boolean;

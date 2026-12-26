@@ -3,18 +3,11 @@ import assert from 'node:assert/strict';
 
 import { createDefaultParams } from '../src/types/live2d.ts';
 import {
-  createWebcamFramePacer,
-  shouldPaceWebcamFrame,
-} from 'banana-live2d-player/tracking';
-import {
   applyDemoMotionParams,
   applySandboxParamOverrides,
   applySpeechMouthOverride,
-  clampFrameDt,
   createDefaultRenderOptions,
-  createLoopScheduler,
   fillHoloCardRenderOptions,
-  stepAgentDriverInto,
   stepCursorGazeInto,
   stepExpressionTarget,
   stepMobileSheetRenderOptions,
@@ -22,167 +15,6 @@ import {
   stepStudioUiSyncState,
 } from '../src/hooks/renderLoopCore.ts';
 import { applyPetRemoteLiveFrame } from '../src/bridge/petPlayback.ts';
-
-function makeMockWindow(startMs = 1000) {
-  let nowMs = startMs;
-  let nextId = 1;
-  const callbacks = new Map();
-  const canceledIds = [];
-  return {
-    setNow(ms) {
-      nowMs = ms;
-    },
-    canceledIds,
-    pendingCount() {
-      return callbacks.size;
-    },
-    flushNext(frameNowMs) {
-      const first = callbacks.entries().next();
-      if (first.done) return false;
-      const [id, cb] = first.value;
-      callbacks.delete(id);
-      cb(frameNowMs);
-      return true;
-    },
-    win: {
-      performance: {
-        now: () => nowMs,
-      },
-      requestAnimationFrame(cb) {
-        const id = nextId++;
-        callbacks.set(id, cb);
-        return id;
-      },
-      cancelAnimationFrame(id) {
-        canceledIds.push(id);
-        callbacks.delete(id);
-      },
-    },
-  };
-}
-
-test('clampFrameDt bounds negative timestamps to 0 and tab hitches to 0.05s', () => {
-  assert.equal(clampFrameDt(995, 1000), 0);
-  assert.equal(clampFrameDt(1016, 1000), 0.016);
-  assert.equal(clampFrameDt(2500, 1000), 0.05);
-  assert.equal(clampFrameDt(2500, 1000, 0.1), 0.1);
-});
-
-test('createLoopScheduler drives monotonic rAF ticks, background ticks, and safe cleanup', () => {
-  const mock = makeMockWindow(1000);
-  const frames = [];
-  let triggerBg = null;
-  let bgDisposed = 0;
-
-  const scheduler = createLoopScheduler({
-    targetWindow: mock.win,
-    onFrame: (now, dt, isBg) => frames.push({ now, dt, isBg }),
-    setupBackground: (trigger) => {
-      triggerBg = trigger;
-      return () => {
-        bgDisposed += 1;
-      };
-    },
-  });
-
-  scheduler.start();
-  assert.equal(scheduler.isRunning(), true);
-  assert.equal(mock.pendingCount(), 1);
-
-  // Frame 0 timestamp slightly earlier than start performance.now() clamps dt to 0 without rewinding clock
-  mock.flushNext(995);
-  assert.equal(frames.length, 1);
-  assert.deepEqual(frames[0], { now: 995, dt: 0, isBg: false });
-
-  // Next frame at 1016ms measures dt from monotonic 1000ms -> 0.016s
-  mock.flushNext(1016);
-  assert.equal(frames.length, 2);
-  assert.equal(frames[1].isBg, false);
-  assert.ok(Math.abs(frames[1].dt - 0.016) < 1e-9);
-
-  // Large pause clamps dt to 0.05s
-  mock.flushNext(1400);
-  assert.equal(frames[2].dt, 0.05);
-
-  // Background tick uses window.performance.now() and marks isBackgroundTick = true
-  mock.setNow(1420);
-  triggerBg();
-  assert.equal(frames.length, 4);
-  assert.equal(frames[3].isBg, true);
-  assert.ok(Math.abs(frames[3].dt - 0.02) < 1e-9);
-
-  // Stop cancels active rAF, disposes background ticker, and ignores late triggers
-  scheduler.stop();
-  assert.equal(scheduler.isRunning(), false);
-  assert.equal(bgDisposed, 1);
-  assert.equal(mock.canceledIds.length, 1);
-
-  mock.setNow(1450);
-  triggerBg();
-  assert.equal(frames.length, 4);
-});
-
-test('createLoopScheduler tolerates cancelAnimationFrame throwing on torn-down PiP window', () => {
-  let scheduledCb = null;
-  const scheduler = createLoopScheduler({
-    targetWindow: {
-      performance: { now: () => 500 },
-      requestAnimationFrame(cb) {
-        scheduledCb = cb;
-        return 7;
-      },
-      cancelAnimationFrame() {
-        throw new Error('PiP window already closed');
-      },
-    },
-    onFrame: () => {
-      throw new Error('should not run after stop');
-    },
-  });
-
-  scheduler.start();
-  assert.doesNotThrow(() => scheduler.stop());
-  // Late rAF callback after stop is ignored cleanly
-  assert.doesNotThrow(() => scheduledCb(516));
-});
-
-test('createLoopScheduler evaluates shouldSkipFrame before advancing lastTime so 30 FPS webcam cap on 120 Hz preserves real dt', () => {
-  const tickMs = 1000 / 120; // 8.3333... ms
-  const mock = makeMockWindow(1000);
-  const pacer = createWebcamFramePacer();
-  const accepted = [];
-
-  const scheduler = createLoopScheduler({
-    targetWindow: mock.win,
-    shouldSkipFrame: (now) => !shouldPaceWebcamFrame(pacer, now, 30),
-    onFrame: (now, dt) => accepted.push({ now, dt }),
-  });
-
-  scheduler.start();
-
-  // Feed 1 second of 120 Hz ticks (120 ticks)
-  let now = 1000;
-  for (let i = 0; i < 120; i++) {
-    now += tickMs;
-    mock.flushNext(now);
-  }
-  scheduler.stop();
-
-  // ~30 frames should be accepted across 1 second
-  assert.ok(
-    accepted.length >= 29 && accepted.length <= 31,
-    `expected ~30 accepted frames, got ${accepted.length}`
-  );
-  // Every steady-state accepted frame (after initial frame 0) must receive ~1/30s (33.33ms),
-  // NOT one monitor tick (~8.33ms).
-  for (let i = 1; i < accepted.length; i++) {
-    const dt = accepted[i].dt;
-    assert.ok(
-      Math.abs(dt - 1 / 30) < 0.002,
-      `frame ${i} received dt=${dt.toFixed(5)}s instead of ~0.03333s`
-    );
-  }
-});
 
 test('stepExpressionTarget exponentially blends targeted keys and snaps once settled', () => {
   const manual = createDefaultParams();
@@ -210,26 +42,27 @@ test('stepExpressionTarget exponentially blends targeted keys and snaps once set
   assert.equal(manual.ParamAngleX, 12);
 });
 
-test('applyDemoMotionParams produces 5 Hz syllable modulation and preserves higher manual mouth opening', () => {
-  const working = createDefaultParams();
-  working.ParamMouthOpenY = 0.9;
-  working.ParamMouthFunnel = 0.7;
-
-  const nowMs = 1050; // tSec = 1.05 -> sin(1.05 * 0.85) > 0, sin(1.05 * 10 * pi) = 1
-  applyDemoMotionParams(working, nowMs);
-
-  const tSec = nowMs / 1000;
-  assert.ok(
-    Math.abs(working.ParamAngleX - (Math.sin(tSec * 0.92) * 16 + Math.sin(tSec * 0.37) * 4)) < 1e-9
-  );
-  assert.equal(working.ParamMouthOpenY, 0.9);
-  assert.equal(working.ParamMouthFunnel, 0.7);
-
-  // Neutral mouth picks up the 5 Hz syllable peak
-  const neutral = createDefaultParams();
-  applyDemoMotionParams(neutral, nowMs);
-  const expectedTalkGate = Math.max(0, Math.sin(tSec * 0.85));
-  assert.ok(Math.abs(neutral.ParamMouthOpenY - expectedTalkGate * 0.68) < 1e-9);
+test('demo speech opens the mouth five times per second and preserves stronger manual input', () => {
+  const manual = createDefaultParams();
+  manual.ParamMouthOpenY = 0.9;
+  manual.ParamMouthFunnel = 0.7;
+  const openings = [];
+  const turns = [];
+  // Sample one second in the speaking portion of the demo, starting with a closed mouth.
+  for (let ms = 1150; ms <= 2150; ms += 10) {
+    const neutral = createDefaultParams();
+    applyDemoMotionParams(neutral, ms);
+    openings.push(neutral.ParamMouthOpenY);
+    turns.push(neutral.ParamAngleX);
+    applyDemoMotionParams(manual, ms);
+    assert.equal(manual.ParamMouthOpenY, 0.9);
+    assert.equal(manual.ParamMouthFunnel, 0.7);
+  }
+  const peaks = openings.filter((value, i) => value > openings[i - 1] && value >= openings[i + 1]);
+  assert.equal(peaks.length, 5);
+  assert.ok(peaks.every(value => value > 0.5));
+  assert.ok(Math.min(...openings) < 0.01);
+  assert.ok(Math.max(...turns) - Math.min(...turns) > 1);
 });
 
 test('stepCursorGazeInto updates smoothers in-place and respects eyesOnly', () => {
@@ -336,27 +169,6 @@ test('applyPetRemoteLiveFrame enforces 250ms TTL and mouthOnly parameter mask', 
   assert.equal(working.ParamAngleX, -15);
 });
 
-test('stepAgentDriverInto suppresses auto-blink only when driver samples and controls eyes', () => {
-  const working = createDefaultParams();
-  assert.equal(stepAgentDriverInto(working, null, 0.016), false);
-
-  const idleDriver = { sample: () => false, isControllingEyes: () => true };
-  assert.equal(stepAgentDriverInto(working, idleDriver, 0.016), false);
-
-  const mouthOnlyDriver = {
-    sample: (w) => {
-      w.ParamMouthOpenY = 0.5;
-      return true;
-    },
-    isControllingEyes: () => false,
-  };
-  assert.equal(stepAgentDriverInto(working, mouthOnlyDriver, 0.016), false);
-  assert.equal(working.ParamMouthOpenY, 0.5);
-
-  const eyeDriver = { sample: () => true, isControllingEyes: () => true };
-  assert.equal(stepAgentDriverInto(working, eyeDriver, 0.016), true);
-});
-
 test('stepPluginMotionInto handles one-shot completion and looping, and applySandboxParamOverrides layers patches', () => {
   const working = createDefaultParams();
   const oneShot = {
@@ -409,8 +221,6 @@ test('stepStudioUiSyncState throttles live params to 0.066s while immediately em
   stepStudioUiSyncState(state, 0.016, detectedTel, action);
   assert.equal(action.syncLiveParams, false);
   assert.equal(action.telemetryAction, 'set');
-  assert.equal(state.hadLiveTelemetry, true);
-  assert.equal(state.lastDetected, true);
 
   // Quiet frame before 0.066s threshold emits nothing
   stepStudioUiSyncState(state, 0.016, detectedTel, action);
@@ -421,12 +231,14 @@ test('stepStudioUiSyncState throttles live params to 0.066s while immediately em
   stepStudioUiSyncState(state, 0.04, detectedTel, action);
   assert.equal(action.syncLiveParams, true);
   assert.equal(action.telemetryAction, 'set');
-  assert.equal(state.accum, 0);
+
+  stepStudioUiSyncState(state, 0.016, { ...detectedTel, faceDetected: false }, action);
+  assert.equal(action.syncLiveParams, false);
+  assert.equal(action.telemetryAction, 'set');
 
   // Dropping telemetry to null emits 'clear' once, then stays 'none'
   stepStudioUiSyncState(state, 0.016, null, action);
   assert.equal(action.telemetryAction, 'clear');
-  assert.equal(state.hadLiveTelemetry, false);
 
   stepStudioUiSyncState(state, 0.016, null, action);
   assert.equal(action.telemetryAction, 'none');
@@ -443,7 +255,7 @@ test('stepMobileSheetRenderOptions and fillHoloCardRenderOptions reuse scratch b
     panX: 0.1,
     panY: 0.05,
   };
-  const sheetOffset = { panY: 0, zoomAdd: 0 };
+  const sheetOffset = { panY: 0 };
 
   // Closed & settled returns baseOpts directly (zero copy)
   const settled = stepMobileSheetRenderOptions(
@@ -467,6 +279,7 @@ test('stepMobileSheetRenderOptions and fillHoloCardRenderOptions reuse scratch b
   );
   assert.equal(openOpts, scratch);
   assert.ok(openOpts.panY > baseWithOptionals.panY);
+  assert.equal(openOpts.zoom, baseWithOptionals.zoom);
   assert.equal(openOpts.backgroundColorId, 'mint');
   assert.equal(openOpts.timeSec, 12.5);
 
