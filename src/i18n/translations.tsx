@@ -303,7 +303,7 @@ export interface TranslationDict {
   importLook: string;
   toastLookExported: string;
   toastLookImported: string;
-  lookNotReady: string;
+  characterNotReady: string;
   lookTargetChanged: string;
   lookUnchanged: string;
   toastImportFailed: string;
@@ -701,7 +701,7 @@ const ZH_CN: TranslationDict = {
   importLook: '导入造型',
   toastLookExported: '已开始下载造型文件',
   toastLookImported: '造型已恢复',
-  lookNotReady: '请先加载所选角色，再导入或导出造型。',
+  characterNotReady: '请先加载所选角色，再试一次。',
   lookTargetChanged: '角色或图层已变化，请重新选择造型文件。',
   lookUnchanged: '当前造型没有变化。',
   toastImportFailed: '导入失败：文件格式无效',
@@ -1184,7 +1184,7 @@ const ZH_TW: TranslationDict = {
   importLook: '匯入造型',
   toastLookExported: '已開始下載造型檔案',
   toastLookImported: '造型已還原',
-  lookNotReady: '請先載入所選角色，再匯入或匯出造型。',
+  characterNotReady: '請先載入所選角色，再試一次。',
   lookTargetChanged: '角色或圖層已變更，請重新選擇造型檔案。',
   lookUnchanged: '目前造型沒有變化。',
   toastImportFailed: '匯入失敗：檔案格式無效',
@@ -1667,7 +1667,7 @@ const EN: TranslationDict = {
   importLook: 'Import look',
   toastLookExported: 'Look download started',
   toastLookImported: 'Look restored',
-  lookNotReady: 'Load the selected character before importing or exporting a look.',
+  characterNotReady: 'Load the selected character, then try again.',
   lookTargetChanged: 'The character or layers changed. Choose the look file again.',
   lookUnchanged: 'No changes to the current look.',
   toastImportFailed: 'Import failed: invalid file format',
@@ -2150,7 +2150,7 @@ const JA: TranslationDict = {
   importLook: 'ルックを読み込み',
   toastLookExported: 'ルックファイルのダウンロードを開始しました',
   toastLookImported: 'ルックを復元しました',
-  lookNotReady: '選択したキャラクターの読み込みが完了してから、ルックの読み込みや書き出しを行ってください。',
+  characterNotReady: '選択したキャラクターの読み込みが完了してから、もう一度お試しください。',
   lookTargetChanged: 'キャラクターまたはレイヤーが変更されました。ルックファイルをもう一度選んでください。',
   lookUnchanged: '現在のルックに変更はありません。',
   toastImportFailed: '読み込み失敗：ファイル形式が無効です',
@@ -2633,7 +2633,7 @@ const KO: TranslationDict = {
   importLook: '룩 가져오기',
   toastLookExported: '룩 파일 다운로드를 시작했어요',
   toastLookImported: '룩을 복원했습니다',
-  lookNotReady: '선택한 캐릭터를 먼저 불러온 후 룩을 가져오거나 내보내세요.',
+  characterNotReady: '선택한 캐릭터를 불러온 후 다시 시도하세요.',
   lookTargetChanged: '캐릭터나 레이어가 변경되었어요. 룩 파일을 다시 선택하세요.',
   lookUnchanged: '현재 룩에 변경 사항이 없어요.',
   toastImportFailed: '가져오기 실패: 파일 형식이 올바르지 않습니다',

@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { unzipSync } from 'fflate';
+import { PNG } from 'pngjs';
+import { browserTest } from '../helpers/browser.mjs';
+
+async function exportCommand(page, name) {
+  await page.keyboard.press('Control+k');
+  const menu = page.getByRole('dialog');
+  await menu.getByRole('combobox').fill(name);
+  await menu.getByRole('option', { name: new RegExp(name, 'i') }).first().click();
+}
+
+browserTest('a first VTS export explains why the character is not ready', async (t, { page, origin }) => {
+  const gate = Promise.withResolvers();
+  t.after(() => gate.resolve());
+  await page.route('**/model/rig.json*', async route => {
+    await gate.promise;
+    await route.continue();
+  });
+  const downloads = [];
+  page.on('download', file => downloads.push(file.suggestedFilename()));
+  await page.goto(origin + '/?mode=manual&char=langcore');
+  await page.getByText('Loading model...').waitFor();
+  await exportCommand(page, 'VTube Studio');
+  await page.getByRole('status').filter({ hasText: /load the selected character/i }).waitFor();
+  gate.resolve();
+  await page.getByTestId('outfit-accessories-toggle').waitFor();
+  assert.deepEqual(downloads, []);
+});
+
+browserTest('stage exports wait for the selected character and recover after a failed switch', async (t, { page, origin }) => {
+  const source = new URL('../../public/characters/sori/rig.json', import.meta.url);
+  if (!existsSync(source)) return t.skip('The single-character source ZIP omits Sori');
+  const expected = JSON.parse(await readFile(source, 'utf8'));
+  const rigPath = '**/characters/sori/rig.json*';
+  const gate = Promise.withResolvers();
+  t.after(() => gate.resolve());
+  await page.route(rigPath, async route => {
+    await gate.promise;
+    await route.abort();
+  });
+  const names = [];
+  page.on('download', file => names.push(file.suggestedFilename()));
+  const snap = page.getByRole('button', { name: 'Snap', exact: true });
+  const notice = page.getByRole('status').filter({ hasText: /load the selected character/i });
+  await page.goto(origin + '/?mode=manual&char=langcore');
+  await page.getByTestId('outfit-accessories-toggle').waitFor();
+  await page.getByRole('button', { name: /Switch Character · LangCore/ }).click();
+  const request = page.waitForRequest(rigPath);
+  await page.getByRole('dialog').getByRole('button', { name: 'Sori', exact: true }).click();
+  await request;
+  await exportCommand(page, 'Export rig.json');
+  await notice.waitFor();
+  await snap.click();
+  gate.resolve();
+  const error = page.getByRole('alert');
+  await error.getByText(/Failed to load model/).waitFor();
+  await exportCommand(page, 'VTube Studio');
+  await notice.waitFor();
+  await page.unroute(rigPath);
+  await error.getByRole('button', { name: 'Retry', exact: true }).click();
+  await page.getByRole('button', { name: /Switch Character · Sori/ }).waitFor();
+  assert.deepEqual(names, []);
+
+  async function download(action) {
+    const file = page.waitForEvent('download');
+    await action();
+    return readFile(await (await file).path());
+  }
+  const rig = JSON.parse(await download(() => exportCommand(page, 'Export rig.json')));
+  assert.equal(rig.packId, 'sori');
+  assert.equal(rig.modelName, expected.modelName);
+  const png = PNG.sync.read(await download(() => snap.click()));
+  assert.ok(png.data.some((value, i) => i % 4 === 3 && value > 0));
+  const files = unzipSync(await download(() => exportCommand(page, 'VTube Studio')));
+  const parts = JSON.parse(Buffer.from(files['parts.json']));
+  assert.equal(parts.character, expected.modelName);
+  assert.equal(parts.parts.length, expected.parts.length);
+  assert.equal(Buffer.from(files[parts.psd]).toString('ascii', 0, 4), '8BPS');
+  assert.equal(names.length, 3);
+  assert.ok(names.every(name => name.startsWith('sori-')));
+});
