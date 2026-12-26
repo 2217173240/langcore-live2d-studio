@@ -9,7 +9,10 @@ const MAX_AHEAD_SEC = 1.5;
 const MAX_NODES = 96;
 const START_LEAD_SEC = 0.035;
 
-export function createPcmPlayout(ctx, ownsOutput) {
+export function createPcmPlayout(ctx, ownsOutput, { maxAheadSec = MAX_AHEAD_SEC } = {}) {
+  if (!Number.isFinite(maxAheadSec) || maxAheadSec <= START_LEAD_SEC || maxAheadSec > MAX_AHEAD_SEC) {
+    throw new RangeError('Invalid experimental PCM queue limit');
+  }
   const analyser = ctx.createAnalyser();
   analyser.fftSize = 2048;
   analyser.connect(ctx.destination);
@@ -86,7 +89,7 @@ export function createPcmPlayout(ctx, ownsOutput) {
     const underflow = turn.nextSequence > 0 && turn.nextStart < now;
     const start = turn.nextSequence === 0 || underflow
       ? now + START_LEAD_SEC : turn.nextStart;
-    if (turn.nodes.size >= MAX_NODES || start + duration - now > MAX_AHEAD_SEC) return false;
+    if (turn.nodes.size >= MAX_NODES || start + duration - now > maxAheadSec) return false;
     const buffer = ctx.createBuffer(1, pcm16.length, RATE);
     const f32 = buffer.getChannelData(0);
     for (let i = 0; i < pcm16.length; i++) f32[i] = pcm16[i] / 32768;

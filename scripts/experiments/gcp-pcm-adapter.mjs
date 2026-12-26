@@ -2,19 +2,7 @@
  * task execution or semantic VAD policy here. Only 24 kHz mono PCM16LE.
  * Evidence is DIGITAL. Never claim audible playback from this adapter.
  */
-function decode24k(event) {
-  if (event.sampleRate !== 24000 || typeof event.audio !== 'string'
-      || !event.audio.length || event.audio.length > 16000) return null;
-  try {
-    const raw = atob(event.audio);
-    if (!raw.length || raw.length % 2) return null;
-    const samples = new Int16Array(raw.length / 2);
-    for (let i = 0; i < samples.length; i++) {
-      samples[i] = raw.charCodeAt(i * 2) | raw.charCodeAt(i * 2 + 1) << 8;
-    }
-    return samples;
-  } catch { return null; }
-}
+import { decodePcm16Le, PCM_OUTPUT } from './provider-audio.mjs';
 
 export function createGcpPcmAdapter({ player, onTask = () => {}, onEvidence = () => {} }) {
   let ready = false;
@@ -108,7 +96,7 @@ export function createGcpPcmAdapter({ player, onTask = () => {}, onEvidence = ()
     }
     if (!current || value.responseId !== current.id || current.cutReason || current.inputDone) return false;
     if (value.type === 'audio.delta') {
-      const samples = decode24k(value);
+      const samples = value.sampleRate === PCM_OUTPUT.rate ? decodePcm16Le(value.audio) : null;
       if (!samples) {
         hardCut('unsupported-pcm');
         return false;
