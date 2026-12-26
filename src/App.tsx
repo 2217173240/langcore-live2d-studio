@@ -1269,6 +1269,8 @@ export function App() {
   }, []);
 
   const syncHistoryMeta = useCallback(() => {
+    // An inline Undo belongs to the edit that created the toast.
+    setToast((current) => current?.canUndo ? null : current);
     setHistoryMeta({
       canUndo: undoStackRef.current.length > 0,
       canRedo: redoStackRef.current.length > 0,
@@ -3391,6 +3393,7 @@ export function App() {
       targetExprRef.current = Object.keys(target).length > 0 ? target : null;
     }
     if (groupId === 'physics') resetStagePhysics();
+    if (groupId === 'mouth') setActiveVowelId('REST');
     const resetPatch: Partial<ParamValues> = {};
     for (const def of defs) resetPatch[def.id] = def.defaultValue;
     liveParamStoreRef.current.patch(resetPatch);
@@ -5383,7 +5386,7 @@ export function App() {
       } else if (e.key === ' ') {
         e.preventDefault();
         if (!e.repeat) handleChangeMode(trackingModeRef.current === 'demo' ? 'cursor' : 'demo');
-      } else {
+      } else if (!e.repeat) {
         const idx = parseInt(e.key, 10);
         const presets = listExpressionPresets(activePackRef.current);
         if (idx >= 1 && idx <= Math.min(9, presets.length)) {
