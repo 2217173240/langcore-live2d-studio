@@ -14,6 +14,7 @@ import {
   createSarContextRecovery,
   createSarRenderer,
   type SarContextRecovery,
+  type SarCrop,
   type SarPalette,
   type SarRenderer,
 } from './sarRenderer';
@@ -109,6 +110,8 @@ type Panel =
 
 const REST: Pose = { yaw: 0, pitch: 0, pull: 0, px: 0, py: 0, scale: 1 };
 const TILT: Pose = { yaw: 17, pitch: -9, pull: 0, px: 0, py: 0, scale: 1 };
+const CARD_CROP: SarCrop = [150, 210, 700, 980];
+const EFFECT_CROP: SarCrop = [190, 440, 170, 170];
 
 function loadImage(src: string) {
   const img = new Image();
@@ -204,7 +207,8 @@ export const SarCardStage = memo(function SarCardStage({
   const [repoCards, setRepoCards] = useState<Record<string, { status: LibraryRepo['status']; items: SarItem[] }>>({});
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const [video, setVideo] = useState<{ url: string; name: string; ext: string } | null>(null);
-  const [thumbs, setThumbs] = useState<{ effects: string[]; face: string }>({ effects: [], face: '' });
+  const [thumbs, setThumbs] = useState<{ effects: string[]; face: string } | null>(null);
+  const showCovers = libOpen && !clean && !panel && libTab !== 'upload';
   const [format, setFormat] = useState('MP4 · 1000×1400 · 30 FPS');
 
   // Both canvases are created per load: a WebGL context that was released cannot be taken again on the same element.
@@ -277,16 +281,20 @@ export const SarCardStage = memo(function SarCardStage({
     }
   }, [busy, video]);
 
-  const frame = useCallback((n: number, st: Pose, wink: number, c: Cfg = cfgRef.current, eff = effectRef.current) => {
+  const paintCharacter = useCallback((n: number, st: Pose, wink: number, motion: number) => {
     const sar = sarRef.current, layers = layersRef.current, recovery = recoveryRef.current;
     if (!sar || !layers || sar.isContextLost()) return;
-    const art = layers.paintChar(n, max(-1, min(1, st.yaw / 30)), max(-1, min(1, -st.pitch / 22)), wink, c.motion);
+    const art = layers.paintChar(n, max(-1, min(1, st.yaw / 30)), max(-1, min(1, -st.pitch / 22)), wink, motion);
     if (sar.isContextLost()) return;
     if (recovery ? recovery.shouldUploadChar(art.fresh) : art.fresh) {
       sar.upload('u_mid', art.char);
       sar.upload('u_map', art.map);
       if (!sar.isContextLost()) recovery?.markCharUploaded();
     }
+  }, []);
+  const drawFrame = useCallback((n: number, st: Pose, wink: number, c: Cfg, eff: typeof effectRef.current, crop?: SarCrop) => {
+    const sar = sarRef.current, layers = layersRef.current;
+    if (!sar || !layers || sar.isContextLost()) return;
     const e = eff.data;
     sar.draw({
       arm: layers.isStatic ? [0, 0] : armPose(n, st, c.motion),
@@ -309,9 +317,13 @@ export const SarCardStage = memo(function SarCardStage({
       glint: c.sand / 100,
       depth: c.depth / 100,
       face: layers.faceBox(),
-    });
-    drawnRef.current = sarFrameInputs(n, st, wink, c, e);
+    }, crop);
+    drawnRef.current = crop ? null : sarFrameInputs(n, st, wink, c, e);
   }, []);
+  const frame = useCallback((n: number, st: Pose, wink: number, c: Cfg = cfgRef.current, eff = effectRef.current, crop?: SarCrop) => {
+    paintCharacter(n, st, wink, c.motion);
+    drawFrame(n, st, wink, c, eff, crop);
+  }, [paintCharacter, drawFrame]);
 
   /** Crop of the canvas as a small webp, for workshop covers and swatches. */
   const snap = useCallback((sx: number, sy: number, sw: number, sh: number, w: number, h: number) => {
@@ -327,25 +339,28 @@ export const SarCardStage = memo(function SarCardStage({
   const restoreActiveFrame = useCallback(() => {
     frame(uRef.current, spring.current, 0);
   }, [frame]);
-  const cardCover = useCallback(() => {
-    frame(0.13, REST, 0);
+  const cardCover = useCallback((c = cfgRef.current, eff = effectRef.current) => {
     try {
-      return snap(150, 210, 700, 980, 240, 336);
+      frame(0.13, REST, 0, c, eff, CARD_CROP);
+      return snap(...CARD_CROP, 240, 336);
     } finally {
       restoreActiveFrame();
     }
   }, [frame, restoreActiveFrame, snap]);
-  const effectCover = useCallback(
-    (eff = effectRef.current, c = cfgRef.current, restore = true) => {
-      frame(0.13, TILT, 0, c, eff);
-      try {
-        return snap(190, 440, 170, 170, 160, 160);
-      } finally {
-        if (restore) restoreActiveFrame();
-      }
-    },
-    [frame, restoreActiveFrame, snap]
-  );
+  // All swatches in one synchronous batch share a pose, Live2D art and depth map.
+  const prepareSwatches = useCallback((base: Cfg) => {
+    paintCharacter(0.13, TILT, 0, base.motion);
+    return (e: SarEffect) => {
+      drawFrame(0.13, TILT, 0, buildEffectCoverConfig(base, e), { data: e, palette: paletteOf(e) }, EFFECT_CROP);
+      return snap(...EFFECT_CROP, 160, 160);
+    };
+  }, [paintCharacter, drawFrame, snap]);
+
+  const captureBuiltins = useCallback(() => {
+    const effects = BUILTIN_EFFECTS.map(prepareSwatches(DEFAULTS));
+    const data = BUILTIN_EFFECTS[0];
+    setThumbs({ effects, face: cardCover(DEFAULTS, { data, palette: paletteOf(data) }) });
+  }, [prepareSwatches, cardCover]);
 
   const syncTime = useCallback(() => {
     const secs = seconds(cfgRef.current.speed), u = uRef.current;
@@ -467,16 +482,14 @@ export const SarCardStage = memo(function SarCardStage({
       sar.upload('u_bg', layers.bg);
       sar.upload('u_fg', layers.fg);
       sar.upload('u_spec', layers.spec);
-      // Built-in effect swatches and the default face cover, rendered once.
-      const effects = BUILTIN_EFFECTS.map((e) =>
-        effectCover({ data: e, palette: paletteOf(e) }, buildEffectCoverConfig(DEFAULTS, e), false)
-      );
-      setThumbs({ effects, face: cardCover() });
+      // A linked item can replace the default face before the library is opened.
+      if (showCovers || openItemIdRef.current) captureBuiltins();
+      else restoreActiveFrame();
+      if (face.data === DEFAULT_FACE) setLoadedArt(art);
       setDisplayLost(false);
       setReady(true);
       let last = performance.now();
-      const run = (now: number) => {
-        raf = requestAnimationFrame(run);
+      const tick = (now: number) => {
         const dt = min(0.038, max(0.004, (now - last) / 1000));
         last = now;
         if (busyRef.current) return;
@@ -503,7 +516,16 @@ export const SarCardStage = memo(function SarCardStage({
         frame(uRef.current, s, wink);
         syncTime();
       };
-      raf = requestAnimationFrame(run);
+      const schedule = () => { raf = requestAnimationFrame(run); };
+      const run = (now: number) => {
+        const start = performance.now();
+        tick(now);
+        // A long frame can consume every refresh on software GPUs. Leave one
+        // refresh for input and layout before starting the next expensive draw.
+        if (performance.now() - start >= 50) raf = requestAnimationFrame(schedule);
+        else schedule();
+      };
+      schedule();
     })().catch((e: unknown) => {
       if (sar && sarRef.current === sar) sarRef.current = null;
       if (layers && layersRef.current === layers) layersRef.current = null;
@@ -542,7 +564,7 @@ export const SarCardStage = memo(function SarCardStage({
     };
     // copy only feeds the error text; the card must not reload on a language switch
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [frame, syncTime, cardCover, effectCover, actorInitRetry]);
+  }, [frame, syncTime, captureBuiltins, restoreActiveFrame, actorInitRetry]);
 
   // Face art: rebuild frame / background / character when the pictures or plate text change.
   const fd = face.data;
@@ -559,7 +581,7 @@ export const SarCardStage = memo(function SarCardStage({
     drawnRef.current = null;
   }, [head9AxisEnabled, exportLocked]);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || art === loadedArt) return;
     let stale = false;
     const load = (u?: string) => (u ? loadImage(u) : Promise.resolve(null));
     Promise.all([load(art.background), load(art.frame), load(art.character)])
@@ -582,7 +604,7 @@ export const SarCardStage = memo(function SarCardStage({
     };
     // fit has its own cheap path below; ws only feeds the error text
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, art]);
+  }, [ready, art, loadedArt]);
   useEffect(() => {
     layersRef.current?.setFit(fd.fit);
     drawnRef.current = null;
@@ -1012,12 +1034,18 @@ export const SarCardStage = memo(function SarCardStage({
     } else if (panel.kind === 'effect') {
       const old = panel.editId ? items.find((i) => i.id === panel.editId) : undefined;
       const data = effectNow();
+      let cover: string;
+      try {
+        cover = prepareSwatches(cfg)(data);
+      } finally {
+        restoreActiveFrame();
+      }
       const item: SarItem = {
         id: old?.id ?? newId(),
         kind: 'effect',
         name: panel.name.trim() || ws.newEffect,
         createdAt: old?.createdAt ?? Date.now(),
-        cover: effectCover(),
+        cover,
         effect: data,
       };
       if (await store(item)) {
@@ -1102,8 +1130,8 @@ export const SarCardStage = memo(function SarCardStage({
 
   const builtins = useMemo<SarItem[]>(
     () => [
-      { id: 'default', kind: 'face', name: ws.defaultFace, createdAt: 0, cover: thumbs.face || undefined, face: DEFAULT_FACE },
-      ...BUILTIN_EFFECTS.map((e, i): SarItem => ({ id: `builtin:${i}`, kind: 'effect', name: copy.crafts[i], createdAt: 0, cover: thumbs.effects[i], effect: e })),
+      { id: 'default', kind: 'face', name: ws.defaultFace, createdAt: 0, cover: thumbs?.face || undefined, face: DEFAULT_FACE },
+      ...BUILTIN_EFFECTS.map((e, i): SarItem => ({ id: `builtin:${i}`, kind: 'effect', name: copy.crafts[i], createdAt: 0, cover: thumbs?.effects[i], effect: e })),
     ],
     [thumbs, ws.defaultFace, copy.crafts]
   );
@@ -1122,6 +1150,7 @@ export const SarCardStage = memo(function SarCardStage({
   const rawRemote = useMemo(() => [...repoSpecs.flatMap((spec) => repoCards[spec]?.items ?? []), ...remoteItems], [repoSpecs, repoCards, remoteItems]);
   useEffect(() => {
     if (
+      !showCovers || displayLost || (!fd.character && !liveContext) ||
       !canGenerateSarCovers({
         ready,
         busy: busy !== null,
@@ -1131,17 +1160,15 @@ export const SarCardStage = memo(function SarCardStage({
     ) {
       return;
     }
+    if (!thumbs) captureBuiltins();
     const missing = collectMissingEffectCovers([...items, ...rawRemote], genCovers);
     if (!missing.length) return;
     const made: Record<string, CachedEffectCover> = {};
     try {
+      const capture = prepareSwatches(DEFAULTS);
       for (const it of missing) {
         try {
-          const url = effectCover(
-            { data: it.effect, palette: paletteOf(it.effect) },
-            buildEffectCoverConfig(DEFAULTS, it.effect),
-            false
-          );
+          const url = capture(it.effect);
           if (url) made[it.id] = { sig: it.sig, url };
         } catch {
           // Leave tile icon fallback if a single cover capture fails.
@@ -1153,7 +1180,8 @@ export const SarCardStage = memo(function SarCardStage({
     if (Object.keys(made).length > 0) {
       setGenCovers((prev) => ({ ...prev, ...made }));
     }
-  }, [ready, busy, video, items, rawRemote, genCovers, effectCover, restoreActiveFrame]);
+  }, [showCovers, displayLost, fd.character, liveContext, ready, busy, video, thumbs, captureBuiltins,
+    items, rawRemote, genCovers, prepareSwatches, restoreActiveFrame]);
   const libraryRemote = useMemo(() => withCovers(rawRemote), [withCovers, rawRemote]);
   const libraryMine = useMemo(() => withCovers(items), [withCovers, items]);
   const libraryRepos: LibraryRepo[] = repoSpecs.map((spec) => ({ spec, status: repoCards[spec]?.status ?? 'loading', count: repoCards[spec]?.items.length ?? 0 }));
