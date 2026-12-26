@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { on } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import { WebSocket } from 'ws';
+import { OBS_PARAM_ORDER } from '../../src/types/obsBridge.ts';
 import { browserTest } from '../helpers/browser.mjs';
 
 const solo = '_~0.00~0.00~1.00~l';
@@ -150,6 +153,35 @@ browserTest('a retry after a temporary package outage can recover every stored g
   await page.reload();
   await page.locator('[data-stage-guest]').nth(1).waitFor();
   assert.equal((await share(page)).searchParams.get('cast'), cast);
+});
+
+browserTest('manual arrow edits accumulate while the lead mirrors the shared controls', async (t, { page, origin }) => {
+  const cast = pair.replace('~l,', '~lm,');
+  await page.goto(origin + '/?mode=manual&char=langcore&cast=' + cast);
+  await page.waitForFunction(() => document.querySelector('[data-stage-guest]')?.style.opacity === '1');
+  const obs = new WebSocket(origin.replace('http:', 'ws:') + '/ws/obs-mirror?role=obs');
+  t.after(() => obs.terminate());
+  const frames = on(obs, 'message', { signal: t.signal });
+  const index = OBS_PARAM_ORDER.indexOf('ParamAngleZ');
+  async function controlForTilt(angle) {
+    for (;;) {
+      const { value } = await frames.next();
+      const message = JSON.parse(value[0].toString());
+      if (message.type === 'frame:params' && message.frame.params[index] === angle) {
+        return message.frame.control[index];
+      }
+    }
+  }
+  const roll = page.locator('[data-parameter=ParamAngleZ] input');
+  for (const value of [0.5, 1, 1.5, 2]) {
+    await roll.press('ArrowRight');
+    assert.equal(await controlForTilt(-value), value);
+    assert.equal(Number(await roll.inputValue()), value);
+  }
+  await page.locator('[data-stage-cast-toggle]').first().press('Enter');
+  await page.locator('[data-stage-actor="main"]').getByRole('button', { name: 'Mirror motion' }).press('Enter');
+  assert.equal(await controlForTilt(2), 2);
+  assert.equal(Number(await roll.inputValue()), 2);
 });
 
 browserTest('Eyes Only stops head and body movement on a shared stage and can be turned off', async (_, { page, origin }) => {

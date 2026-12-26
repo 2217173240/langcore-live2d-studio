@@ -1030,9 +1030,15 @@ export function useMainStageRenderLoop(
       }
 
       if (loopPolicy.syncUiState) {
-        // While the main character holds its pose, the panel must keep showing the frame
-        // that is still being edited (it drives the linked guests).
-        const displayedParams = castActive && !cast.main.linked ? working : finalParams;
+        let displayedParams = finalParams;
+        if (castActive && !cast.main.linked) {
+          // The controls still drive the linked guests while the lead holds its pose.
+          displayedParams = working;
+        } else if (castActive && cast.main.mirror && mode === 'manual') {
+          // Sliders edit the shared axes. Undo only the lead's reflection for the panel,
+          // retaining live physics and leaving the rendered and broadcast poses untouched.
+          displayedParams = mirrorParams(finalParams, stageScratch.mainScratchParams);
+        }
         if (liveParamStoreRef.current.hasFrameSubscribers()) {
           liveParamStoreRef.current.syncFrame(displayedParams);
         }
