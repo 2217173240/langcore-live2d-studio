@@ -148,7 +148,12 @@ export async function loadCharacterRigWithFallback<
       throw err;
     }
     if (isAborted()) return null;
-    await loadIntoRenderer(manifest);
+    try {
+      await loadIntoRenderer(manifest);
+    } catch (err) {
+      if (isAborted()) return null;
+      throw err;
+    }
     if (isAborted()) return null;
     return { baseData, manifest };
   }

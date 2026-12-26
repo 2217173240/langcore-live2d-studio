@@ -1311,6 +1311,34 @@ class RegistrationAndWarpTests(unittest.TestCase):
         self.assertAlmostEqual(float(xs.mean()), 59.5, delta=1.5)
         self.assertAlmostEqual(float(ys.mean()), 49.5, delta=1.5)
 
+    @unittest.skipUnless(HAS_CV2, "opencv-python-headless required")
+    def test_warp_rgba_matches_full_canvas_math_for_any_painted_area(self):
+        cv2, np = batch_split.cv2, batch_split.np
+
+        def full_canvas(img, M):
+            arr = np.asarray(img, dtype=np.float32)
+            premul = np.concatenate([arr[..., :3] * (arr[..., 3:4] / 255.0), arr[..., 3:4]], axis=-1)
+            warped = cv2.warpAffine(premul, M, img.size, flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=(0.0,) * 4)
+            a = np.clip(warped[..., 3:4], 0.0, 255.0)
+            a_u8 = np.rint(a).astype(np.uint8)
+            scale = np.where(a_u8 > 0, 255.0 / np.maximum(a, 0.5), 0.0)
+            return np.concatenate([np.rint(np.clip(warped[..., :3] * scale, 0.0, 255.0)).astype(np.uint8), a_u8], axis=-1)
+
+        rng = np.random.default_rng(3)
+        moves = ([[1.03, 0.01, -4.2], [-0.01, 1.03, 3.7]], [[0.6, 0.0, 20.5], [0.0, 0.6, -9.25]], [[1.0, 0.0, 500.0], [0.0, 1.0, 0.0]])
+        # (x0, y0, x1, y1): nothing painted, one pixel, touching a corner, inside, whole canvas
+        for rect in ((0, 0, 0, 0), (31, 17, 32, 18), (0, 0, 9, 12), (20, 10, 50, 33), (0, 0, 64, 48)):
+            arr = np.zeros((48, 64, 4), np.uint8)
+            arr[..., :3] = (0, 255, 0)      # transparent pixels may still carry a colour
+            x0, y0, x1, y1 = rect
+            arr[y0:y1, x0:x1] = rng.integers(0, 256, (y1 - y0, x1 - x0, 4))
+            img = batch_split.Image.fromarray(arr, "RGBA")
+            for M in moves:
+                with self.subTest(rect=rect, M=M):
+                    got = batch_split.warp_rgba(img, np.array(M), img.size)
+                    self.assertEqual((got.mode, got.size), ("RGBA", img.size))
+                    np.testing.assert_array_equal(np.asarray(got), full_canvas(img, np.array(M)))
+
     def test_warp_rgba_premultiplied_prevents_dark_halos_on_transparent_edges(self):
         layer = batch_split.Image.new("RGBA", (64, 64), (0, 0, 0, 0))
         arr = batch_split.np.asarray(layer).copy()
@@ -1397,6 +1425,30 @@ class RegistrationAndWarpTests(unittest.TestCase):
             status = batch_split.repaint_part(src_path, "hero", char_dir, "back_hair", threading.Semaphore(1), None, layer_path=solid_path)
             self.assertEqual(status["rear_hair"]["status"], "review")
             self.assertEqual(status["rear_hair"]["missing_pixels"], 0)
+
+            # Rejecting a replacement must leave the accepted layer and its review sheets intact.
+            active = [char_dir / rel for rel in (
+                "parts/01_back_hair.png", "parts_native/01_back_hair.png", "manifest.json",
+                "restack.jpg", "compare.jpg", "contact.jpg",
+            )]
+            before = [path.read_bytes() for path in active]
+            with self.assertRaisesRegex(ValueError, "missing pixels"):
+                batch_split.repaint_part(src_path, "hero", char_dir, "back_hair", threading.Semaphore(1), None, layer_path=hole_path)
+            for path, original in zip(active, before):
+                self.assertEqual(path.read_bytes(), original, path.name)
+            report = json.loads((char_dir / "rear_hair.json").read_text(encoding="utf-8"))
+            self.assertGreater(report["missing_pixels"], 0)
+
+            # A subsequent valid replacement still updates both resolutions and the manifest.
+            fixed_path = root / "fixed.png"
+            s_arr[40:320, 60:240] = (60, 75, 90, 255)
+            batch_split.Image.fromarray(s_arr, "RGBA").save(fixed_path)
+            batch_split.repaint_part(src_path, "hero", char_dir, "back_hair", threading.Semaphore(1), None, layer_path=fixed_path)
+            for path, original in zip(active[:2], before[:2]):
+                self.assertNotEqual(path.read_bytes(), original, path.name)
+            updated = json.loads((char_dir / "manifest.json").read_text(encoding="utf-8"))
+            hair = next(p for p in updated["parts"] if p["part"] == "01_back_hair")
+            self.assertEqual(hair["layer_source"], "fixed.png")
 
 
 if __name__ == "__main__":

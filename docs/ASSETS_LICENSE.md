@@ -38,7 +38,7 @@ The following assets **shipped in this repository** are licensed separately unde
 - `public/model/rig.json` (character-specific rig configuration)
 - `public/characters/**` (standalone character pack layered PNG parts, portraits, and `rig.json` manifests, unless explicitly marked otherwise inside that character pack directory). See [community credits](../public/characters/CREDITS.md)
   - **AI Girls collection / AI 娘合集**. The [originals](../artwork/ai-girls/README.md) and each corresponding pack in `public/characters/ai-*/` follow the creator terms in the individual `LICENSE.md` files. DeepSeek uses CC BY-NC-SA 4.0. MiMo uses the author's CC BY-NC declaration without a specified version. Other ZipZipPipe illustrations follow the author's sharing statement. See the [credits and sources](../public/characters/CREDITS.md#ai-娘合集--ai-girls-collection).
-- `docs/hero-banner.jpg`, `docs/demo-preview.gif`, `docs/studio-desktop.png`, `docs/studio-mobile.png`
+- `docs/studio-desktop.png`, `docs/studio-mobile.png`
 - Any future community/official character showcase assets placed under `presets/**` or `gallery/**` (unless explicitly marked otherwise inside that preset directory)
 
 **For CC BY-NC-ND assets / 适用于 CC BY-NC-ND 素材**

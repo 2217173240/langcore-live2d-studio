@@ -16,6 +16,21 @@ export interface ForegroundVideoLike {
 export type ForegroundWebcamState = 'ok' | 'resume-video' | 'track-ended';
 
 /**
+ * Picks the `<video>` element that should host the active webcam stream.
+ * Prefers the mounted Document PiP `<video>` while Mini Stage is open,
+ * falling back to the main tab `<video>` before the lazy PiP portal finishes mounting.
+ */
+export function resolveWebcamVideoTarget<TVideo>(input: {
+  miniStageOpen: boolean;
+  pipVideo: TVideo | null | undefined;
+  mainVideo: TVideo | null | undefined;
+}): TVideo | null {
+  return input.miniStageOpen
+    ? (input.pipVideo ?? input.mainVideo ?? null)
+    : (input.mainVideo ?? null);
+}
+
+/**
  * Returns true when `stream` contains at least one live video track.
  * Muted tracks remain live because hardware shutters and OS interruptions can unmute them.
  */

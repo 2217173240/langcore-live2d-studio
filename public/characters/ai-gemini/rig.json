@@ -22,7 +22,21 @@
     588.62,
     313.31
   ],
-  "bust": false,
+  "bust": {
+    "left": [
+      584,
+      432
+    ],
+    "right": [
+      528,
+      442
+    ],
+    "radius": [
+      45,
+      45
+    ],
+    "amount": 0.46
+  },
   "faceTurn": {
     "chinHeight": 1.011,
     "hairModel": "analytic"

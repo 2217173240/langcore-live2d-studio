@@ -99,6 +99,18 @@ function sendJson(res, status, obj) {
 }
 
 function readBody(req, maxBytes = MAX_PNG_BYTES) {
+  const limitMb = Math.max(1, Math.round(maxBytes / (1024 * 1024)));
+  const rawContentLength = req.headers?.['content-length'];
+  if (rawContentLength !== undefined) {
+    const declared = Number(rawContentLength);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      const err = new Error(`Payload exceeds ${limitMb} MB limit`);
+      err.statusCode = 413;
+      req.pause?.();
+      return Promise.reject(err);
+    }
+  }
+
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
@@ -114,10 +126,10 @@ function readBody(req, maxBytes = MAX_PNG_BYTES) {
       if (settled) return;
       total += c.length;
       if (total > maxBytes) {
-        const err = new Error(`Payload exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit`);
+        const err = new Error(`Payload exceeds ${limitMb} MB limit`);
         err.statusCode = 413;
+        req.pause?.();
         fail(err);
-        req.destroy();
         return;
       }
       chunks.push(c);
@@ -259,6 +271,7 @@ export function createTextureViewerServer({
   publicDir = DEFAULT_PUBLIC_DIR,
   charsSrcDir = DEFAULT_CHARS_SRC_DIR,
   studioUrl = DEFAULT_STUDIO_URL,
+  maxPngBytes = MAX_PNG_BYTES,
 } = {}) {
   function listCharacterPacks() {
     if (!fs.existsSync(charsSrcDir)) return [];
@@ -412,7 +425,7 @@ export function createTextureViewerServer({
           sendJson(res, 415, { error: 'Preview only. Saving a PNG would change the texture format.' });
           return;
         }
-        const pngBuf = await readBody(req);
+        const pngBuf = await readBody(req, maxPngBytes);
         const validation = validatePngBuffer(pngBuf);
         if (!validation.ok) {
           sendJson(res, 400, { error: validation.error });
@@ -466,7 +479,27 @@ export function createTextureViewerServer({
       res.end('Not found');
     } catch (err) {
       const status = err && typeof err.statusCode === 'number' ? err.statusCode : 500;
-      sendJson(res, status, { error: err instanceof Error ? err.message : String(err) });
+      if (res.writableEnded || res.destroyed) return;
+      const body = JSON.stringify({ error: err instanceof Error ? err.message : String(err) });
+      const headers = {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      };
+      if (status === 413 && req.httpVersionMajor !== 2) {
+        headers.Connection = 'close';
+      }
+      res.writeHead(status, headers);
+      res.end(body, () => {
+        if (status === 413) {
+          setImmediate(() => {
+            try {
+              req.destroy?.();
+            } catch {
+              // ignore
+            }
+          });
+        }
+      });
     }
   });
 

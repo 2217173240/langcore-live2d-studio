@@ -419,6 +419,80 @@ test('createAtomicPackWriter rejects a duplicate part id before overwriting its 
   }
 });
 
+test('createAtomicPackWriter heals sclera pinholes on full-canvas png parts and respects healPinholes=false', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-writer-sclera-png-'));
+  try {
+    const target = path.join(dir, 'pack');
+    const writer = createAtomicPackWriter(target, 'pack', 64, 64);
+
+    const makeScleraSheet = () =>
+      makePng(64, 64, (x, y) => {
+        if (
+          (x === 32 && y === 32) ||
+          (x === 31 && y === 32) ||
+          (x === 33 && y === 32) ||
+          (x === 32 && y === 31) ||
+          (x === 32 && y === 33)
+        ) {
+          return [0, 0, 0, 0];
+        }
+        const dx = (x - 32) / 16;
+        const dy = (y - 32) / 10;
+        const d = dx * dx + dy * dy;
+        if (d <= 0.85) return [248, 246, 252, 255];
+        if (d <= 1.0) return [210, 205, 220, 120];
+        return [0, 0, 0, 0];
+      });
+
+    const healedSheet = makeScleraSheet();
+    const healedSnapshot = Buffer.from(healedSheet.data);
+    writer.registerPart({
+      id: 'eye_L_sclera',
+      name: 'Left Sclera',
+      nameZh: 'Left Sclera',
+      group: 'face',
+      png: healedSheet,
+      pivotPx: [32, 32],
+    });
+
+    const unhealedSheet = makeScleraSheet();
+    const unhealedSnapshot = Buffer.from(unhealedSheet.data);
+    writer.registerPart({
+      id: 'eye_R_sclera',
+      name: 'Right Sclera',
+      nameZh: 'Right Sclera',
+      group: 'face',
+      png: unhealedSheet,
+      pivotPx: [32, 32],
+      healPinholes: false,
+    });
+
+    const rig = writer.commit({ modelName: 'Sclera Png' });
+    assert.equal(Buffer.compare(healedSheet.data, healedSnapshot), 0, 'caller healedSheet must not be mutated');
+    assert.equal(Buffer.compare(unhealedSheet.data, unhealedSnapshot), 0, 'caller unhealedSheet must not be mutated');
+
+    const leftMeta = rig.parts.find((p) => p.id === 'eye_L_sclera');
+    const rightMeta = rig.parts.find((p) => p.id === 'eye_R_sclera');
+    assert.ok(leftMeta && rightMeta);
+
+    const savedLeft = PNG.sync.read(fs.readFileSync(path.join(target, 'parts', 'eye_L_sclera.png')));
+    assert.equal(
+      readPixel(savedLeft, 32 - leftMeta.bounds.x, 32 - leftMeta.bounds.y)[3],
+      255,
+      'interior pinhole must be healed for full-canvas png sclera'
+    );
+
+    const savedRight = PNG.sync.read(fs.readFileSync(path.join(target, 'parts', 'eye_R_sclera.png')));
+    assert.equal(
+      readPixel(savedRight, 32 - rightMeta.bounds.x, 32 - rightMeta.bounds.y)[3],
+      0,
+      'healPinholes: false must preserve interior pinhole'
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('healScleraPinholes seals 5px interior hole with bit-identical outer AA and refuses 20% gross tear', () => {
   // 1. Small 5px interior hole surrounded by opaque sclera + semi-transparent outer AA fringe
   const smallHolePng = makePng(48, 36, (x, y) => {
@@ -559,6 +633,53 @@ test('anatomy.mjs derives player-native numeric patches that parse cleanly via p
   assert.equal(parsed.hairHang, patch.hairHang);
   assert.equal(parsed.faceTurn?.hairModel, 'analytic');
   assert.ok(Array.isArray(parsed.physics) && parsed.physics.length === patch.physics.chains.length);
+
+  // Invalid jaw numeric/boolean fields and faceTurn fields must fail validateAnatomy
+  // instead of crashing deriveAnatomyRigPatch or emitting invalid rig.json
+  const badJawString = validateAnatomy({
+    schemaVersion: 1,
+    jaw: { style: 'articulated', dropPx: '12', enabled: 'yes' },
+  });
+  assert.equal(badJawString.ok, false);
+  assert.ok(badJawString.errors.some((e) => e.code === 'INVALID_ANATOMY_JAW' && e.message.includes('dropPx')));
+  assert.ok(badJawString.errors.some((e) => e.code === 'INVALID_ANATOMY_JAW' && e.message.includes('enabled')));
+  assert.throws(
+    () => deriveAnatomyRigPatch({ schemaVersion: 1, jaw: { style: 'articulated', dropPx: '12' } }, baseRig),
+    /Invalid anatomy declaration/
+  );
+
+  const badJawNan = validateAnatomy({
+    schemaVersion: 1,
+    jaw: { style: 'articulated', pivotY: Number.NaN, width: Number.POSITIVE_INFINITY, bottomY: 'bad' },
+  });
+  assert.equal(badJawNan.ok, false);
+  assert.equal(badJawNan.errors.filter((e) => e.code === 'INVALID_ANATOMY_JAW').length, 3);
+
+  const badFaceTurn = validateAnatomy({
+    schemaVersion: 1,
+    headTurn: 'analytic',
+    faceTurn: { chinHeight: Number.NaN, hairModel: 'bogus', fairOutline: '0.5', enabled: 1 },
+  });
+  assert.equal(badFaceTurn.ok, false);
+  assert.equal(badFaceTurn.errors.filter((e) => e.code === 'INVALID_ANATOMY_FACE_TURN').length, 4);
+  assert.throws(
+    () =>
+      deriveAnatomyRigPatch(
+        { schemaVersion: 1, headTurn: 'analytic', faceTurn: { chinHeight: Number.NaN, hairModel: 'bogus' } },
+        baseRig
+      ),
+    /Invalid anatomy declaration/
+  );
+
+  assert.equal(validateAnatomy({ schemaVersion: 1, faceTurn: 'invalid' }).ok, false);
+  assert.equal(
+    validateAnatomy({
+      schemaVersion: 1,
+      faceTurn: { enabled: true, chinHeight: 1.0, hairModel: 'keyform', fairOutline: 0.4 },
+      jaw: { enabled: true, style: 'standard', dropPx: 14, pivotY: 320, width: 120, bottomY: 380 },
+    }).ok,
+    true
+  );
 });
 
 test('saveNativePart validates inputs and leaves caller buffer untouched when cleanDust is true', () => {

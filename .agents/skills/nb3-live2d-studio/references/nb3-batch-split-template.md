@@ -1,6 +1,6 @@
 # Nano Banana 3 Batch Split Template (4 passes, any finished artwork)
 
-This is the **default first step of Phase 1**: run it on the master image (or on finished full-body art used as the master) before any per-part prompt. It gets the first ~21 registered parts (22 files with the background) out of one image with four API calls, so a batch of 10–20 characters is practical. The 47-part hierarchy in [nb3-part-decomposition.md](./nb3-part-decomposition.md) is still the target: generate the parts this template does not produce (§4) with the per-part prompts there. When no API key is available for the script, fall back to per-part prompts for everything.
+This is the **default first step of Phase 1**: run it on the master image (or on finished full-body art used as the master) before any per-part prompt. It gets the first ~21 registered parts (22 files with the background) out of one image with four API calls, so a batch of 10–20 characters is practical. The 47-part hierarchy in [nb3-part-decomposition.md](./nb3-part-decomposition.md) is still the target: generate the parts this template does not produce (§4) with the per-part prompts there. When no API key is available for the script, prefer a built-in Nano Banana 3 tool with native RGBA output for per-part prompts; if no Nano Banana 3 backend is available (or it fails / hits quota limits), pause with the friendly setup guide (`GEMINI_API_KEY` + `batch_split.py`) in `SKILL.md` and ask the user whether to configure the key or proceed with a best-effort fallback rather than silently switching to non-NB3 generators or opaque JPG keying.
 
 Script: [`scripts/nb3-batch-split/batch_split.py`](../../../../scripts/nb3-batch-split/batch_split.py). Prompts: `scripts/nb3-batch-split/prompts/p1_body.txt` … `p4_eyes.txt` (edit them there, the script reads them at start).
 
@@ -53,7 +53,7 @@ P1 groups pieces by depth to save generation calls. Separate them again accordin
 
 Four calls return 22 layers (6 + 5 + 5 + 6). P3's extra sheet is an internal underlay, never a second visible hairstyle. The export still contains up to **21 character parts and one background**. Empty slots below alpha 16 are skipped independently for each side. The background is always written.
 
-Every part is a full-canvas RGBA PNG at the source resolution (height capped at 2752 px, which is what P1 returns), stacked in filename order. `_R` is the character's right = viewer's left, as in `scripts/process_rig.mjs`. Eye and brow layers are split at the emptiest column near the centre of the eye pair (taken from the P2 eyes layer), so a part drawn on one side only stays whole on that side.
+Every part is a full-canvas RGBA PNG at the source resolution (height capped at 2752 px, which is what P1 returns), stacked in filename order. `_R` is the character's right = viewer's left (Studio convention). Eye and brow layers are split at the emptiest column near the centre of the eye pair (taken from the P2 eyes layer), so a part drawn on one side only stays whole on that side.
 
 | File | Studio part ID | Notes |
 |---|---|---|

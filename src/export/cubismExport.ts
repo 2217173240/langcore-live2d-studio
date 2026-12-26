@@ -1,6 +1,6 @@
 import type { Locale } from '../i18n/translations';
-import { listExpressionPresets } from '../characters/expressions';
-import type { CharacterExpressionSpec } from '../characters/types';
+import { listExpressionPresets } from '../characters/expressions.ts';
+import type { CharacterExpressionSpec } from '../characters/types.ts';
 import {
   PARAM_DEFINITIONS,
   VOWEL_PRESETS,
@@ -8,11 +8,11 @@ import {
   type Live2DPartMeta,
   type ParamDefinition,
   type RigManifest,
-} from '../types/live2d';
-import { buildKitPrompt, buildRiggingPrompt } from './cubismRiggingPrompt';
-import { buildPoseChecks } from './poseChecks';
-import { writePsd, type PsdLayer } from './psdWriter';
-import { writeZip, type ZipEntry } from './zipWriter';
+} from '../types/live2d.ts';
+import { buildKitPrompt, buildRiggingPrompt } from './cubismRiggingPrompt.ts';
+import { buildPoseChecks } from './poseChecks.ts';
+import { writePsd, type PsdLayer } from './psdWriter.ts';
+import { writeZip, type ZipEntry } from './zipWriter.ts';
 
 /** Parameter ids that exist in Live2D's standard parameter list (driven by trackers out of the box). */
 const STANDARD_CUBISM_PARAMS = new Set<string>([
@@ -200,6 +200,23 @@ function safeFileStem(id: string): string {
   return id.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'character';
 }
 
+/**
+ * Builds a ZIP path for an expression. Only characters that are unsafe in file names are replaced,
+ * so ids like `happy_2.0` or `害羞` keep the file name they had in earlier exports.
+ */
+export function buildSafeExpressionEntryPath(id: string, usedStems: Set<string>): string {
+  const base =
+    id.replace(/^\.+/, '').replace(/[<>:"/\\|?*\u0000-\u001f\u007f]+/g, '-').replace(/^-+$/, '') ||
+    'expression';
+  let stem = base;
+  let suffix = 2;
+  while (usedStems.has(stem.toLowerCase())) {
+    stem = `${base}-${suffix++}`;
+  }
+  usedStems.add(stem.toLowerCase());
+  return `expressions/${stem}.exp3.json`;
+}
+
 export interface CubismExportInput {
   manifest: RigManifest;
   characterName: string;
@@ -342,10 +359,11 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
     const allPresets = listExpressionPresets(
       packExpressions ? { expressions: packExpressions } : null
     );
+    const usedExpressionStems = new Set<string>();
     for (const preset of allPresets) {
       const file = buildExpressionFile(preset, PARAM_DEFINITIONS);
       if (!file) continue;
-      const path = `expressions/${preset.id}.exp3.json`;
+      const path = buildSafeExpressionEntryPath(preset.id, usedExpressionStems);
       entries.push({ path, data: json(file) });
       expressions.push({ id: preset.id, name: preset.name, nameZh: preset.nameZh, file: path });
     }

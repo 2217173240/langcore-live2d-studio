@@ -11,6 +11,7 @@ const require = createRequire(main);
 // Run the window and preload handlers together without launching the native tray.
 function petWindow() {
   const events = [];
+  const ignored = [];
   const ipcMain = Object.assign(new EventEmitter(), { handle() {} });
   const ipcRenderer = new EventEmitter();
   let win, api, throttled;
@@ -37,7 +38,7 @@ function petWindow() {
     getBounds() { return { width: 340, height: 460 }; }
     setShape() {}
     setAlwaysOnTop() {}
-    setIgnoreMouseEvents() {}
+    setIgnoreMouseEvents(value, options) { ignored.push([value, Boolean(options?.forward)]); }
     loadURL() {}
     hide() { events.push('hide'); this.emit('hide'); }
     showInactive() { events.push('show'); this.emit('show'); }
@@ -68,7 +69,7 @@ function petWindow() {
   context.setupIpc();
   context.createPetWindow();
   runInNewContext(readFileSync(new URL('pet-preload.cjs', main), 'utf8'), { require: context.require });
-  return { win, api, events, ipcRenderer };
+  return { win, api, events, ignored, ipcRenderer };
 }
 
 test('normal startup shows the window and late events leave destroyed contents alone', () => {
@@ -92,6 +93,27 @@ test('hide before ready stays hidden, and native events do not repeat throttling
   win.emit('show');
   assert.deepEqual(events, ['throttle', 'hide', 'unthrottle', 'show', 'throttle', 'unthrottle']);
   assert.deepEqual(visible, [false, true, false, true]);
+});
+
+test('a reloaded or crashed page leaves the window click-through, as the next page assumes', () => {
+  for (const leave of [
+    (contents) => contents.emit('did-navigate', {}, 'http://127.0.0.1:5179/?mode=pet'),
+    (contents) => contents.emit('render-process-gone', {}, { reason: 'clean-exit' }),
+  ]) {
+    const { win, api, ignored } = petWindow();
+    api.setMousePassthrough(false);
+    assert.deepEqual(ignored.at(-1), [false, false]);
+    leave(win.webContents);
+    assert.deepEqual(ignored.at(-1), [true, true]);
+
+    // The next page can still make the window solid, and a locked pet stays locked
+    api.setMousePassthrough(false);
+    assert.deepEqual(ignored.at(-1), [false, false]);
+    api.setClickThroughLocked(true);
+    const locked = ignored.at(-1);
+    leave(win.webContents);
+    assert.deepEqual(ignored.at(-1), locked);
+  }
 });
 
 test('the native playback deadline fires once and ignores cancelled replies', t => {

@@ -26,7 +26,6 @@ interface StudioSliderProps {
   min: number;
   max: number;
   step?: number;
-  defaultValue?: number;
   unit?: string;
   readOnly?: boolean;
   liveSource?: StudioSliderLiveSource;
@@ -42,7 +41,6 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
   min,
   max,
   step = 0.01,
-  defaultValue,
   unit = '',
   readOnly = false,
   liveSource,
@@ -217,17 +215,24 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
     [applyVisualValue, liveSource, max, min, readOnly, step]
   );
 
-  const handleRelease = useCallback(() => {
+  const finishInput = useCallback(() => {
     coalescerRef.current?.flush();
-    draggingRef.current = false;
     keyboardActiveRef.current = false;
-  }, []);
+    // A frame skipped while editing may be the last one published for a steady pose.
+    if (liveSource?.active && !draggingRef.current) {
+      applyVisualValue(liveSource.store.getFrame(liveSource.id), true);
+    }
+  }, [applyVisualValue, liveSource]);
+
+  const handleRelease = useCallback(() => {
+    draggingRef.current = false;
+    finishInput();
+  }, [finishInput]);
 
   const handleKeyUp = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key && !isSliderKeyboardKey(e.key)) return;
-    coalescerRef.current?.flush();
-    keyboardActiveRef.current = false;
-  }, []);
+    finishInput();
+  }, [finishInput]);
 
   return (
     <div ref={ref} data-parameter={parameterId} tabIndex={parameterId && readOnly ? -1 : undefined} className="group py-1.5" data-tooltip={readOnly ? t.sliderPhysicsTip : undefined}>

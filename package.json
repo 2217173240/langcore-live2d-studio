@@ -1,7 +1,7 @@
 {
   "name": "langcore-live2d-studio",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "license": "AGPL-3.0-only",
   "type": "module",
   "packageManager": "pnpm@12.8.1",
@@ -44,6 +44,6 @@
     "tailwindcss": "^4.1.7",
     "typescript": "~5.9.3",
     "vite": "^6.3.5",
-    "ws": "^8.18.1"
+    "ws": "^8.23.4"
   }
 }

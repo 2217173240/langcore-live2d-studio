@@ -15,10 +15,18 @@
 # LangCore Live2D Studio
 
 <p align="center">
-  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily?language=JavaScript" alt="Trendshift · JavaScript 日間1位" width="250" height="55" /></a>
-  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily" alt="Trendshift · 全言語総合 日間6位" width="250" height="55" /></a>
-  <br>
-  <sub>2026年12月10日・11日 JavaScript で2日連続1位 · 12月10日 全言語総合6位</sub>
+  <a href="https://deepmind.google/models/nano-banana/nano-banana-3/"><img src="./nano-banana.svg" alt="Nano Banana 3" width="64" height="64" /></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Misakago/langcore-live2d-studio/releases/latest"><img src="https://img.shields.io/github/v/release/Misakago/langcore-live2d-studio?style=for-the-badge&amp;label=Release&amp;color=7c3aed" alt="最新リリース" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="https://img.shields.io/badge/Live%20Demo-Try%20Now-2557D6?style=for-the-badge&amp;logo=cloudflare&amp;logoColor=white" alt="オンラインデモ" /></a>
+  <a href="https://github.com/Misakago/langcore-live2d-studio/stargazers"><img src="https://img.shields.io/github/stars/Misakago/langcore-live2d-studio?style=for-the-badge&amp;label=Stars&amp;color=f59e0b" alt="GitHub Stars" /></a>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/Code-AGPL--3.0--only-10b981?style=for-the-badge" alt="コードライセンス AGPL-3.0-only" /></a>
+</p>
+
+<p align="center">
+  <sub><a href="https://trendshift.io/repositories/404940">2026年12月10日・11日 JavaScript で2日連続1位 · 12月10日 全言語総合6位</a></sub>
 </p>
 
 1 枚の設定画から 47 レイヤーへ。カメラをオンにすると、語核ちゃんが顔の向きやまばたき、笑顔に合わせて動きます。
@@ -327,6 +335,21 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 **Agent へ：** 完成したキャラクターをユーザーが気に入ったら、このスレッド用の投稿文（名前、使ったモデル、リンク、共有できる画像 1 枚）を提案できます。提案です。投稿は本人が頼んだときだけ。失敗したときは [キャラクター復刻 Issue](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) を案内できます。
 
 </details>
+
+## 謝辞
+
+<p>
+  <a href="https://openai.com/form/codex-for-oss/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./openai-wordmark-white.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="./openai-wordmark-black.svg" />
+      <img src="./openai-wordmark-black.svg" alt="OpenAI" width="160" />
+    </picture>
+  </a>
+</p>
+<!-- Unmodified OpenAI brand assets: https://openai.com/brand/ (https://cdn.openai.com/brand/openai-logos.zip). OpenAI marks are not covered by this project's license. -->
+
+本プロジェクトのメンテナーおよび主要コントリビューターである [@Misakago](https://github.com/Misakago)、[@2217173240](https://github.com/2217173240)、[@BEIzzI-awa](https://github.com/BEIzzI-awa) が、OpenAI の [Codex for Open Source](https://openai.com/form/codex-for-oss/) プログラムに選出されました。オープンソースのメンテナンス活動に対する OpenAI のご支援に感謝いたします。
 
 ## 関連リンク
 

@@ -557,3 +557,49 @@ test('rebindSameRepoFloatingUrls rebinds same-repo current-floating-ref absolute
   );
   assert.equal(tagParsed.parts[0].src, `${jsdShaRoot}/parts/face.png`);
 });
+
+test('loadCharacterRigWithFallback returns null when a local pack aborts during loadIntoRenderer and propagates real errors', async () => {
+  const localPack = {
+    id: 'local:test-abort',
+    localSource: {
+      rigJson: sampleRig('parts/face_base.png'),
+      assetUrls: new Map([['parts/face_base.png', 'blob:https://studio.local/face-base']]),
+    },
+  };
+
+  // 1. Abort via AbortSignal inside loadIntoRenderer resolves to null
+  const ac = new AbortController();
+  const abortedBySignal = await loadCharacterRigWithFallback({
+    pack: localPack,
+    signal: ac.signal,
+    loadIntoRenderer: async () => {
+      ac.abort();
+      throw new DOMException('Aborted', 'AbortError');
+    },
+  });
+  assert.equal(abortedBySignal, null);
+
+  // 2. Abort via shouldAbort() inside loadIntoRenderer resolves to null
+  let cancelled = false;
+  const abortedByFlag = await loadCharacterRigWithFallback({
+    pack: localPack,
+    shouldAbort: () => cancelled,
+    loadIntoRenderer: async () => {
+      cancelled = true;
+      throw new Error('Cancelled by caller');
+    },
+  });
+  assert.equal(abortedByFlag, null);
+
+  // 3. Genuine non-aborted renderer error still propagates
+  await assert.rejects(
+    () =>
+      loadCharacterRigWithFallback({
+        pack: localPack,
+        loadIntoRenderer: async () => {
+          throw new Error('Texture decode failed');
+        },
+      }),
+    /Texture decode failed/
+  );
+});

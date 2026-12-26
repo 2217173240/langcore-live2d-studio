@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  TEMPLATE_REPO_SPEC,
   buildRepoBaseUrls,
   filterLoadableAccessories,
   getAlternateGitHubAccessoryUrl,
@@ -16,7 +15,7 @@ import {
 import { parseWorn, serializeWorn } from '../src/accessories/userAccessories.ts';
 
 test('parseGitHubRepoSpec accepts owner/repo, owner/repo@ref, and GitHub URLs', () => {
-  const short = parseGitHubRepoSpec(TEMPLATE_REPO_SPEC);
+  const short = parseGitHubRepoSpec('Misakago/langcore-live2d-accessories-template');
   assert.deepEqual(short, {
     owner: 'Misakago',
     repo: 'langcore-live2d-accessories-template',
@@ -50,6 +49,11 @@ test('parseGitHubRepoSpec rejects non-GitHub URLs, traversal, and invalid specs'
 test('isSafeAccessoryAssetPath and isAllowedRemoteAccessoryUrl enforce PNG-only GitHub paths', () => {
   assert.equal(isSafeAccessoryAssetPath('assets/octocat-headband.png'), true);
   assert.equal(isSafeAccessoryAssetPath('assets/sub/hat.PNG'), true);
+  assert.equal(isSafeAccessoryAssetPath('./assets/octocat-headband.png'), true);
+  assert.equal(isSafeAccessoryAssetPath(' ./assets/sub/hat.PNG '), true);
+  assert.equal(isSafeAccessoryAssetPath('././assets/hat.png'), false);
+  assert.equal(isSafeAccessoryAssetPath('assets/./hat.png'), false);
+  assert.equal(isSafeAccessoryAssetPath('./assets/../secret.png'), false);
   assert.equal(isSafeAccessoryAssetPath('assets/../secret.png'), false);
   assert.equal(isSafeAccessoryAssetPath('assets/evil.svg'), false);
   assert.equal(isSafeAccessoryAssetPath('https://evil.com/hat.png'), false);
@@ -69,7 +73,7 @@ test('isSafeAccessoryAssetPath and isAllowedRemoteAccessoryUrl enforce PNG-only 
 });
 
 test('parseAccessoriesManifest validates schema v1, filters unsafe items, and resolves localized names', () => {
-  const repo = parseGitHubRepoSpec(TEMPLATE_REPO_SPEC);
+  const repo = parseGitHubRepoSpec('Misakago/langcore-live2d-accessories-template');
   assert.ok(repo);
   const [rawBase] = buildRepoBaseUrls(repo);
 
@@ -90,6 +94,18 @@ test('parseAccessoriesManifest validates schema v1, filters unsafe items, and re
           scale: 1.1,
         },
         {
+          id: 'dot-slash-hat',
+          name: 'Dot Slash Hat',
+          file: './assets/sub/hat.png',
+          anchor: 'head',
+        },
+        {
+          id: 'bad-dot-segment',
+          name: 'Mid Dot',
+          file: 'assets/./hat.png',
+          anchor: 'head',
+        },
+        {
           id: 'bad-traversal',
           name: 'Evil',
           file: 'assets/../oops.png',
@@ -107,11 +123,16 @@ test('parseAccessoriesManifest validates schema v1, filters unsafe items, and re
     rawBase
   );
 
-  assert.equal(loaded.items.length, 1);
+  assert.equal(loaded.items.length, 2);
   assert.equal(loaded.items[0].id, 'octocat-headband');
   assert.equal(
     loaded.items[0].src,
     'https://raw.githubusercontent.com/Misakago/langcore-live2d-accessories-template/main/assets/octocat-headband.png'
+  );
+  assert.equal(loaded.items[1].id, 'dot-slash-hat');
+  assert.equal(
+    loaded.items[1].src,
+    'https://raw.githubusercontent.com/Misakago/langcore-live2d-accessories-template/main/assets/sub/hat.png'
   );
   assert.equal(resolveRepoAccessoryName(loaded.items[0], 'zh-CN'), '章鱼猫头饰');
   assert.equal(resolveRepoAccessoryName(loaded.items[0], 'en'), 'GitHub Octocat Headband');

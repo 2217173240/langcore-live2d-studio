@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { crc32 } from '../src/export/binary.ts';
 import { writeZip } from '../src/export/zipWriter.ts';
 
 function readDosTimestamps(bytes) {
@@ -51,4 +52,30 @@ test('writeZip preserves valid Date timestamps unchanged', async () => {
   assert.equal(ts.localDate, expectedDate);
   assert.equal(ts.centralTime, expectedTime);
   assert.equal(ts.centralDate, expectedDate);
+});
+
+/** Bit-at-a-time CRC-32 (ISO-HDLC), independent of the lookup tables under test. */
+function referenceCrc32(data) {
+  let c = 0xffffffff;
+  for (const byte of data) {
+    c ^= byte;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+test('crc32 matches the standard check value and a bitwise reference at every block remainder', () => {
+  assert.equal(crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+
+  const bytes = Uint8Array.from({ length: 300 }, (_, i) => (i * 167 + (i >> 3) * 29 + 0x80) & 0xff);
+  for (let length = 0; length <= 40; length++) {
+    // Offsets cover views that do not start on a word boundary.
+    for (let offset = 0; offset < 8; offset++) {
+      const view = bytes.subarray(offset, offset + length);
+      assert.equal(crc32(view), referenceCrc32(view), `offset ${offset}, length ${length}`);
+    }
+  }
+  assert.equal(crc32(bytes), referenceCrc32(bytes));
+  const ones = new Uint8Array(64).fill(0xff);
+  assert.equal(crc32(ones), referenceCrc32(ones));
 });

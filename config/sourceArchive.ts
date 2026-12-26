@@ -28,7 +28,7 @@ function include(path: string): boolean {
   if (path.startsWith('src/characters/')) return /^src\/characters\/[^/]+\.ts$/.test(path);
   if (path.startsWith('scripts/recipes/')) return false;
   // These suites require the omitted artwork, demo documentation or additional rigs.
-  if (/^tests\/(sourceArchive|aiGirlsRecipe|characterCollection|workshopIndex|outfitAccessories)\.test\.mjs$/.test(path)) return false;
+  if (/^tests\/(sourceArchive|aiGirlsRecipe|characterCollection|workshopIndex|outfitAccessories|seoMetadata)\.test\.mjs$/.test(path)) return false;
   return /^(src|electron|server|scripts|tests)\/[\w./-]+\.(tsx?|mts|[cm]js|glsl|css|py|md)$/.test(path)
     || /^scripts\/nb3-batch-split\/prompts\/\w+\.txt$/.test(path);
 }

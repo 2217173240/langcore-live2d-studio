@@ -26,11 +26,11 @@ export const VALID_PROP_ANCHORS = new Set<PropAttachAnchor>([
 const OPTIONAL_LOCALES = ['zh-TW', 'ja', 'ko'] as const;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
-function isRecord(v: unknown): v is Record<string, unknown> {
+export function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-function asNonEmptyString(v: unknown, field: string): string {
+export function asNonEmptyString(v: unknown, field: string): string {
   if (typeof v !== 'string' || v.trim().length === 0) {
     throw new Error(`Invalid character pack field "${field}"`);
   }
@@ -530,9 +530,20 @@ export function retargetSiblingTransforms(
   });
 }
 
+/**
+ * Rejects only ids that could act as a path (separators, control characters, `.` and `..`).
+ * Local packs may already use non-ASCII ids such as `害羞`, so those must keep loading.
+ */
+export function isSafeExpressionId(id: string): boolean {
+  return id !== '.' && id !== '..' && !/[\\/\u0000-\u001f\u007f]/.test(id);
+}
+
 export function parseExpressionSpec(raw: unknown, field: string): CharacterExpressionSpec {
   if (!isRecord(raw)) throw new Error(`Invalid expression spec "${field}"`);
   const id = asNonEmptyString(raw.id, `${field}.id`);
+  if (!isSafeExpressionId(id)) {
+    throw new Error(`Invalid expression id "${id}" in ${field}`);
+  }
   const name = asNonEmptyString(raw.name, `${field}.name`);
   const nameZh = typeof raw.nameZh === 'string' && raw.nameZh.trim() ? raw.nameZh : name;
   const accent = typeof raw.accent === 'string' && raw.accent.trim() ? raw.accent.trim() : '#EC4899';
@@ -581,7 +592,7 @@ export function parseExpressionSpec(raw: unknown, field: string): CharacterExpre
 export function sanitizeExpressionSpec(raw: unknown): CharacterExpressionSpec | null {
   if (!isRecord(raw)) return null;
   const id = cleanCodePoints(raw.id, 48);
-  if (!id || !/^[A-Za-z0-9._-]+$/.test(id)) return null;
+  if (!id || !/^[A-Za-z0-9._-]+$/.test(id) || !isSafeExpressionId(id)) return null;
   const name = cleanCodePoints(raw.name, 40) || id;
   const nameZh = cleanCodePoints(raw.nameZh, 40) || name;
   const accentRaw = cleanControlChars(raw.accent);

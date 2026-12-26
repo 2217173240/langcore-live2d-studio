@@ -28,8 +28,12 @@ export function parseGitHubRefQuery(url: URL): GitHubRefTarget | null {
     repo === '.' ||
     repo === '..' ||
     !GITHUB_REF_RE.test(ref) ||
+    ref === '.' ||
     ref.includes('..') ||
     ref.includes('//') ||
+    ref.includes('/./') ||
+    ref.startsWith('./') ||
+    ref.endsWith('/.') ||
     ref.startsWith('/') ||
     ref.endsWith('/')
   ) {

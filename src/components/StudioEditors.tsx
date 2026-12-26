@@ -582,10 +582,9 @@ const PhysicsSliderRow: React.FC<{
   min: number;
   max: number;
   step: number;
-  defaultValue: number;
   unit?: string;
   onChangePhysics: (patch: Partial<PhysicsConfig>) => void;
-}> = React.memo(({ field, label, value, min, max, step, defaultValue, unit, onChangePhysics }) => {
+}> = React.memo(({ field, label, value, min, max, step, unit, onChangePhysics }) => {
   const handleChange = useCallback(
     (v: number) => onChangePhysics({ [field]: v }),
     [field, onChangePhysics]
@@ -598,7 +597,6 @@ const PhysicsSliderRow: React.FC<{
       min={min}
       max={max}
       step={step}
-      defaultValue={defaultValue}
       unit={unit}
       onChange={handleChange}
     />
@@ -715,7 +713,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             min={0}
             max={2.0}
             step={0.05}
-            defaultValue={1.15}
             onChangePhysics={onChangePhysics}
           />
           <PhysicsSliderRow
@@ -725,7 +722,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             min={0}
             max={2.0}
             step={0.05}
-            defaultValue={1.15}
             onChangePhysics={onChangePhysics}
           />
           <PhysicsSliderRow
@@ -735,7 +731,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             min={0.2}
             max={2.0}
             step={0.05}
-            defaultValue={1.0}
             onChangePhysics={onChangePhysics}
           />
           <PhysicsSliderRow
@@ -745,7 +740,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             min={0.2}
             max={1.5}
             step={0.01}
-            defaultValue={0.72}
             onChangePhysics={onChangePhysics}
           />
           <PhysicsSliderRow
@@ -755,7 +749,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             min={0}
             max={2.0}
             step={0.05}
-            defaultValue={1.1}
             onChangePhysics={onChangePhysics}
           />
           {capabilities.bust && (
@@ -767,7 +760,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
                 min={0}
                 max={2.0}
                 step={0.05}
-                defaultValue={1.0}
                 onChangePhysics={onChangePhysics}
               />
               <PhysicsSliderRow
@@ -777,7 +769,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
                 min={0.5}
                 max={1.8}
                 step={0.05}
-                defaultValue={1.0}
                 onChangePhysics={onChangePhysics}
               />
             </>
@@ -789,7 +780,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             min={0.4}
             max={2.0}
             step={0.05}
-            defaultValue={1.0}
             onChangePhysics={onChangePhysics}
           />
           <PhysicsSliderRow
@@ -799,7 +789,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             min={1.5}
             max={7.0}
             step={0.1}
-            defaultValue={3.4}
             unit="s"
             onChangePhysics={onChangePhysics}
           />
@@ -942,7 +931,6 @@ export const LiveParamSliderRow: React.FC<{
       min={def.min}
       max={def.max}
       step={def.step}
-      defaultValue={def.defaultValue}
       unit={def.unit}
       readOnly={def.readOnlyPhysics}
       liveSource={liveSource}

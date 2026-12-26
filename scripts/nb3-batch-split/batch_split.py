@@ -329,11 +329,14 @@ def warp_rgba(img, M, size):
     rgba = img.convert("RGBA")
     if rgba.size != size:
         rgba = rgba.resize(size, Image.LANCZOS)
-    arr = np.asarray(rgba, dtype=np.float32)
-    alpha = arr[..., 3:4] / 255.0
-    premul = np.empty_like(arr)
-    premul[..., :3] = arr[..., :3] * alpha
-    premul[..., 3:4] = arr[..., 3:4]
+    # Transparent pixels are zero before and after the warp, so only the painted rectangles need float math.
+    premul = np.zeros((size[1], size[0], 4), np.float32)
+    painted = rgba.getchannel("A").getbbox()
+    if painted:
+        x0, y0, x1, y1 = painted
+        arr = np.asarray(rgba.crop(painted), dtype=np.float32)
+        premul[y0:y1, x0:x1, :3] = arr[..., :3] * (arr[..., 3:4] / 255.0)
+        premul[y0:y1, x0:x1, 3] = arr[..., 3]
     warped = cv2.warpAffine(
         premul,
         M,
@@ -342,12 +345,16 @@ def warp_rgba(img, M, size):
         borderMode=cv2.BORDER_CONSTANT,
         borderValue=(0.0, 0.0, 0.0, 0.0),
     )
-    out_a = np.clip(warped[..., 3:4], 0.0, 255.0)
-    out_a_u8 = np.rint(out_a).astype(np.uint8)
-    valid = out_a_u8 > 0
-    scale = np.where(valid, 255.0 / np.maximum(out_a, 0.5), 0.0)
-    out_rgb_u8 = np.rint(np.clip(warped[..., :3] * scale, 0.0, 255.0)).astype(np.uint8)
-    out = np.concatenate([out_rgb_u8, out_a_u8], axis=-1)
+    out = np.zeros((size[1], size[0], 4), np.uint8)
+    rx, ry, rw, rh = cv2.boundingRect((warped[..., 3] > 0).astype(np.uint8))
+    if rw and rh:
+        warped = warped[ry:ry + rh, rx:rx + rw]
+        out_a = np.clip(warped[..., 3:4], 0.0, 255.0)
+        out_a_u8 = np.rint(out_a).astype(np.uint8)
+        valid = out_a_u8 > 0
+        scale = np.where(valid, 255.0 / np.maximum(out_a, 0.5), 0.0)
+        out[ry:ry + rh, rx:rx + rw, :3] = np.rint(np.clip(warped[..., :3] * scale, 0.0, 255.0)).astype(np.uint8)
+        out[ry:ry + rh, rx:rx + rw, 3:4] = out_a_u8
     return Image.fromarray(out, "RGBA")
 
 
@@ -904,11 +911,6 @@ def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=N
         raise ValueError(f"Part {part_id!r} has no visible pixels inside source bounds")
 
     parts_dir, native_dir = out / "parts", out / "parts_native"
-    parts_dir.mkdir(parents=True, exist_ok=True)
-    native_dir.mkdir(parents=True, exist_ok=True)
-    full_canvas.save(parts_dir / f"{fn}.png", optimize=True)
-    nat_im.save(native_dir / f"{fn}.png", optimize=True)
-
     entry = {
         "file": f"parts/{fn}.png", "part": fn, "pass": pass_tag, "layer": 1,
         "bbox": robust_bbox(full_canvas), "native_file": f"parts_native/{fn}.png",
@@ -936,15 +938,26 @@ def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=N
             log(name, f"Rear hair: {check['missing_pixels']} missing pixels ({check['status']}). "
                       f"Inspect shadow in rear_hair.png (behind jaw {check['behind_jaw_luma']}, nearby {check['nearby_luma']}).")
 
-    finals = []
-    for item in manifest:
-        rel = item.get("file")
-        if rel and (out / rel).is_file():
-            with Image.open(out / rel) as part_im:
-                finals.append((item["part"], part_im.convert("RGBA")))
-    _write_review_sheets(src, finals, out, CW, CH, status)
-    _atomic_write_bytes(manifest_path, json.dumps(status, ensure_ascii=False, indent=1).encode("utf-8"))
-    if norm_id == "back_hair" and status.get("rear_hair", {}).get("status") == "repair":
+    needs_repair = norm_id == "back_hair" and status.get("rear_hair", {}).get("status") == "repair"
+    # Preserve the first attempt for in-place repair, but never replace an existing layer
+    # with a rejected candidate. Its diagnostics are already in rear_hair.png and .json.
+    part_path = parts_dir / f"{fn}.png"
+    native_path = native_dir / f"{fn}.png"
+    if not needs_repair or (existing is None and not part_path.exists() and not native_path.exists()):
+        parts_dir.mkdir(parents=True, exist_ok=True)
+        native_dir.mkdir(parents=True, exist_ok=True)
+        full_canvas.save(part_path, optimize=True)
+        nat_im.save(native_path, optimize=True)
+
+        finals = []
+        for item in manifest:
+            rel = item.get("file")
+            if rel and (out / rel).is_file():
+                with Image.open(out / rel) as part_im:
+                    finals.append((item["part"], part_im.convert("RGBA")))
+        _write_review_sheets(src, finals, out, CW, CH, status)
+        _atomic_write_bytes(manifest_path, json.dumps(status, ensure_ascii=False, indent=1).encode("utf-8"))
+    if needs_repair:
         check = status["rear_hair"]
         cmd = (
             f"uv run scripts/nb3-batch-split/batch_split.py {shlex.quote(str(src_path))} "

@@ -588,10 +588,14 @@ export function createPluginRpcDispatcher(
       if (revoked) {
         return { protocol: PLUGIN_RPC_PROTOCOL, id: id || 'unknown', ok: false, error: revokeReason };
       }
-      const method = req.method as PluginRpcMethod;
-      if (!id || !(method in METHOD_PERMISSION)) {
+      if (
+        !id ||
+        typeof req.method !== 'string' ||
+        !Object.prototype.hasOwnProperty.call(METHOD_PERMISSION, req.method)
+      ) {
         return { protocol: PLUGIN_RPC_PROTOCOL, id: id || 'unknown', ok: false, error: 'Unknown RPC method' };
       }
+      const method = req.method as PluginRpcMethod;
 
       // Rate limit per second
       if (nowMs - windowStartMs >= 1000) {
@@ -726,6 +730,8 @@ export function createPluginRpcDispatcher(
             trackedTotalBytes = nextTotalBytes;
             return { protocol: PLUGIN_RPC_PROTOCOL, id, ok: true, result: true };
           }
+          default:
+            return { protocol: PLUGIN_RPC_PROTOCOL, id, ok: false, error: 'Unknown RPC method' };
         }
       } catch (err) {
         return {

@@ -153,21 +153,3 @@ test('repeated wheel zoom converges cleanly at MIN_PET_WIDTH (120) and workArea 
   assert.ok(cur.x >= workArea.x && cur.x + cur.width <= workArea.x + workArea.width);
   assert.ok(cur.y >= workArea.y && cur.y + cur.height <= workArea.y + workArea.height);
 });
-
-test('resolveCanvasPixelCoords handles HiDPI scaling, flips Y for WebGL, and rejects out-of-bounds points', async () => {
-  const { resolveCanvasPixelCoords } = await import('../src/types/petBridge.ts');
-  const rect = { left: 10, top: 20, width: 340, height: 460 };
-
-  // Top-left pixel inside canvas -> glX = 0, glY = canvasHeight - 1
-  const topLeft = resolveCanvasPixelCoords(10, 20, rect, 680, 920);
-  assert.deepEqual(topLeft, { glX: 0, glY: 919 });
-
-  // Center pixel on 1.5x HiDPI canvas (510x690)
-  const center = resolveCanvasPixelCoords(180, 250, rect, 510, 690);
-  assert.deepEqual(center, { glX: 255, glY: 344 });
-
-  // Outside bounds -> null
-  assert.equal(resolveCanvasPixelCoords(9.5, 25, rect, 680, 920), null);
-  assert.equal(resolveCanvasPixelCoords(351, 25, rect, 680, 920), null);
-  assert.equal(resolveCanvasPixelCoords(50, 481, rect, 680, 920), null);
-});

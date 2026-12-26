@@ -682,3 +682,28 @@ test('BeatGrooveProcessor guards invalid sampleRate/fftSize and non-finite clamp
   assert.equal(applyBeatGrooveToParams(working, active, { faceTrackingActive: false, settings: DEFAULT_BEAT_GROOVE_SETTINGS }), true);
   assert.equal(working.ParamAngleX, 0);
 });
+
+test('BeatGrooveProcessor reproduces recorded groove samples across tempo, level and frame jitter', () => {
+  const tracks = [
+    [96, 6, 60, 1, false],
+    [128, 6, 144, 0.6, false],
+    [174, 6, 30, 1, true],
+  ];
+  const actual = tracks.map((args) => {
+    const { last } = simulateTrack(new BeatGrooveProcessor(), ...args);
+    return [last.detectedBpm, last.confidence, last.energy, last.dynamicsScale, last.angleY, last.bodyAngleX];
+  });
+
+  // Recorded before the per-byte power table and the linear autocorrelation window were introduced.
+  const expected = [
+    [96, 0.9557270773484575, 0.027316034728573836, 0.45573655622828446, -3.0678604889871566, 1.3648405411087419],
+    [128, 0.9976736948601279, 0.05777468974685826, 0.529046417901096, 2.726450533023869, 1.895612149000567],
+    [0, 0.11494880623966666, 0.01595457526589089, 0.4789455457707336, -3.6030647597930345, 1.8027632140963574],
+  ];
+  expected.forEach((values, row) => {
+    values.forEach((value, col) => {
+      const got = actual[row][col];
+      assert.ok(Math.abs(got - value) < 1e-9, `sample ${row}.${col}: ${got} vs ${value}`);
+    });
+  });
+});

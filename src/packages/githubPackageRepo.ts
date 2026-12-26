@@ -1,5 +1,6 @@
 import { parseCreator } from '../characters/creator.ts';
 import {
+  isRecord,
   parseRenderConfig,
   sanitizeExpressionList,
   sanitizeExtraOutfitAccessoryIds,
@@ -32,17 +33,8 @@ import {
   type LoadedSandboxPlugin,
   type PluginPermission,
 } from './packageProtocol.ts';
-import { parseDeclarativePluginManifest, parseLocalizedField } from '../plugins/declarativePlugins.ts';
+import { cleanText, parseDeclarativePluginManifest, parseLocalizedField } from '../plugins/declarativePlugins.ts';
 import { itemFromFile, type SarItem } from '../sarCard/sarPresets.ts';
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-function cleanText(raw: unknown, maxLen: number): string {
-  if (typeof raw !== 'string') return '';
-  return raw.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, maxLen);
-}
 
 const FULL_COMMIT_SHA_RE = /^[0-9a-f]{40}$/i;
 const GIT_NULL_SHA = '0000000000000000000000000000000000000000';

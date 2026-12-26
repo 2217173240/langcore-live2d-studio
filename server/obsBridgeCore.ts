@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { MAX_WORN_ACCESSORIES } from '../src/accessories/userAccessories.ts';
 import {
+  MAX_OBS_ACCESSORY_DATA_URL_BYTES,
   OBS_STATUS_PATH,
   OBS_WS_PATH,
   type ObsBridgeMessage,
@@ -31,7 +33,10 @@ export interface ObsBridgeCore {
 }
 
 const WS_OPEN = 1;
-const DEFAULT_MAX_PAYLOAD_BYTES = 6 * 1024 * 1024;
+// All local accessories travel in one snapshot. Round each base64 payload up
+// separately and leave 1 MiB for data URL prefixes and the rest of the JSON.
+const encodedAccessoryBytes = 4 * Math.ceil(MAX_OBS_ACCESSORY_DATA_URL_BYTES / 3);
+export const OBS_WS_MAX_PAYLOAD_BYTES = MAX_WORN_ACCESSORIES * encodedAccessoryBytes + 1024 * 1024;
 
 export function isObsWsUpgradePath(url: string | undefined): boolean {
   if (!url) return false;
@@ -99,7 +104,7 @@ export function isAuthorizedObsRequest(
   return isAllowedObsOrigin(req.headers.origin, false);
 }
 
-function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
+export function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -141,7 +146,7 @@ function isValidStageSnapshot(value: unknown): value is ObsStageSnapshot {
 
 export function createObsBridgeCore(options: ObsBridgeCoreOptions = {}): ObsBridgeCore {
   const allowLan = Boolean(options.allowLan);
-  const maxPayloadBytes = options.maxPayloadBytes ?? DEFAULT_MAX_PAYLOAD_BYTES;
+  const maxPayloadBytes = options.maxPayloadBytes ?? OBS_WS_MAX_PAYLOAD_BYTES;
 
   const studioClients = new Set<ObsWsLike>();
   const obsClients = new Set<ObsWsLike>();

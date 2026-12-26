@@ -1,0 +1,91 @@
+<!doctype html>
+<!-- Run pnpm dev, then open /scripts/qa/slider-interaction.html in a browser. -->
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Studio slider interaction checks</title>
+<pre id="result">Running…</pre>
+<div id="app"></div>
+<script type="module">
+  import { createElement as h } from 'react';
+  import { createRoot } from 'react-dom/client';
+  import { flushSync } from 'react-dom';
+  import { StudioSlider } from '../../src/components/StudioSlider.tsx';
+  import { LayerEditor } from '../../src/components/StudioEditors.tsx';
+  import { I18nProvider } from '../../src/i18n/translations.tsx';
+  import { createLiveParamStore } from '../../src/engine/liveParamStore.ts';
+  import { createDefaultParams, PARAM_DEFINITIONS } from '../../src/types/live2d.ts';
+
+  const root = createRoot(document.querySelector('#app'));
+  const result = document.querySelector('#result');
+  const render = child => flushSync(() => root.render(h(I18nProvider, null, child)));
+  const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  const key = (input, type, key) => input.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }));
+  function check(condition, message) {
+    if (!condition) throw new Error(message);
+  }
+
+  try {
+    const initial = createDefaultParams();
+    const store = createLiveParamStore(initial);
+    const id = 'ParamAngleX';
+    const def = PARAM_DEFINITIONS.find(p => p.id === id);
+    const writes = [];
+    render(h(StudioSlider, {
+      ...def, value: initial[id], label: id, liveSource: { store, id, active: true },
+      onChange(value) { writes.push(value); store.patch({ [id]: value }); },
+    }));
+    const input = document.querySelector('input[type=range]');
+    const target = initial[id] + 2 * def.step;
+    key(input, 'keydown', 'ArrowRight');
+    key(input, 'keydown', 'ArrowRight');
+    store.syncFrame({ ...initial, [id]: -5 });
+    check(input.valueAsNumber === target && writes.length === 1, 'Live frame interrupted a held key');
+    await frame();
+    check(writes.length === 2 && writes[1] === target, 'Lost the last keyboard edit');
+    store.syncFrame({ ...initial, [id]: -5 });
+    key(input, 'keyup', 'ArrowRight');
+    check(input.valueAsNumber === -5, 'Releasing a key lost the last stable frame');
+
+    for (const [start, end, next] of [['pointerdown', 'pointerup', 7], ['touchstart', 'touchend', 4]]) {
+      const previous = input.valueAsNumber;
+      input.dispatchEvent(new Event(start, { bubbles: true }));
+      store.syncFrame({ ...initial, [id]: next });
+      check(input.valueAsNumber === previous, 'Live frame interrupted ' + start);
+      input.dispatchEvent(new Event(end, { bubbles: true }));
+      check(input.valueAsNumber === next, 'Lost a stable frame on ' + end);
+    }
+
+    for (const action of ['patch', 'replace']) {
+      key(input, 'keydown', 'ArrowLeft');
+      key(input, 'keydown', 'ArrowLeft');
+      store[action](initial);
+      key(input, 'keyup', 'ArrowLeft');
+      await frame();
+      check(store.getFrame(id) === initial[id] && input.valueAsNumber === initial[id],
+        'A queued edit overwrote an external ' + action);
+    }
+
+    const manifest = await (await fetch('/model/rig.json')).json();
+    for (const part of manifest.parts) part.src = new URL(part.src, location.origin).href;
+    const changes = [];
+    key(input, 'keydown', 'ArrowRight');
+    key(input, 'keydown', 'ArrowRight');
+    const beforeUnmount = writes.length;
+    render(h(LayerEditor, { manifest, partStates: {}, onChangePartState: (id, patch) => changes.push(patch.opacity) }));
+    await frame();
+    check(writes.length === beforeUnmount && !store.hasFrameSubscribers(), 'Unmount left an edit or subscription behind');
+    flushSync(() => document.querySelector('button[aria-expanded=false]').click());
+    const opacity = document.querySelector('input[type=range]');
+    key(opacity, 'keydown', 'ArrowLeft');
+    key(opacity, 'keydown', 'ArrowLeft');
+    key(opacity, 'keyup', 'ArrowLeft');
+    check(changes.length === 2 && changes[1] === 0.96 && opacity.getAttribute('aria-valuetext') === '96%',
+      'Layer opacity lost its 0.02 step or the final key release');
+    result.textContent = 'PASS';
+  } catch (error) {
+    result.textContent = 'FAIL ' + error.stack;
+    throw error;
+  } finally {
+    root.unmount();
+  }
+</script>

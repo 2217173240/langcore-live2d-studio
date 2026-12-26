@@ -485,25 +485,30 @@ export function computeTightAlphaBounds(
   if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
     return null;
   }
-  let minX = width;
-  let minY = height;
-  let maxX = -1;
-  let maxY = -1;
+  // Pixels past the end of a short buffer have no alpha, so they are never visible.
+  const pixelCount = Math.min(width * height, Math.floor(rgba.length / 4));
+  let first = 0;
+  while (first < pixelCount && !(rgba[first * 4 + 3] > alphaThreshold)) first++;
+  if (first === pixelCount) return null;
+  let last = pixelCount - 1;
+  while (!(rgba[last * 4 + 3] > alphaThreshold)) last--;
 
-  for (let y = 0; y < height; y++) {
+  const minY = Math.floor(first / width);
+  const maxY = Math.floor(last / width);
+  let minX = first % width;
+  let maxX = last % width;
+
+  // Only columns outside the current range can still widen it.
+  for (let y = minY; y <= maxY; y++) {
     const rowOffset = y * width * 4;
-    for (let x = 0; x < width; x++) {
-      const alpha = rgba[rowOffset + x * 4 + 3];
-      if (alpha > alphaThreshold) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
+    for (let x = 0; x < minX; x++) {
+      if (rgba[rowOffset + x * 4 + 3] > alphaThreshold) minX = x;
+    }
+    for (let x = width - 1; x > maxX; x--) {
+      if (rgba[rowOffset + x * 4 + 3] > alphaThreshold) maxX = x;
     }
   }
 
-  if (maxX < minX || maxY < minY) return null;
   return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
 }
 

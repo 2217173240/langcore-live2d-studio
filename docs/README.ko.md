@@ -15,10 +15,18 @@
 # LangCore Live2D Studio
 
 <p align="center">
-  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily?language=JavaScript" alt="Trendshift · JavaScript 일간 1위" width="250" height="55" /></a>
-  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily" alt="Trendshift · 전체 언어 일간 6위" width="250" height="55" /></a>
-  <br>
-  <sub>2026년 12월 10~11일 JavaScript 이틀 연속 1위 · 12월 10일 전체 언어 6위</sub>
+  <a href="https://deepmind.google/models/nano-banana/nano-banana-3/"><img src="./nano-banana.svg" alt="Nano Banana 3" width="64" height="64" /></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Misakago/langcore-live2d-studio/releases/latest"><img src="https://img.shields.io/github/v/release/Misakago/langcore-live2d-studio?style=for-the-badge&amp;label=Release&amp;color=7c3aed" alt="최신 릴리스" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="https://img.shields.io/badge/Live%20Demo-Try%20Now-2557D6?style=for-the-badge&amp;logo=cloudflare&amp;logoColor=white" alt="온라인 데모" /></a>
+  <a href="https://github.com/Misakago/langcore-live2d-studio/stargazers"><img src="https://img.shields.io/github/stars/Misakago/langcore-live2d-studio?style=for-the-badge&amp;label=Stars&amp;color=f59e0b" alt="GitHub Stars" /></a>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/Code-AGPL--3.0--only-10b981?style=for-the-badge" alt="코드 라이선스 AGPL-3.0-only" /></a>
+</p>
+
+<p align="center">
+  <sub><a href="https://trendshift.io/repositories/404940">2026년 12월 10~11일 JavaScript 이틀 연속 1위 · 12월 10일 전체 언어 6위</a></sub>
 </p>
 
 설정화 한 장을 47개 레이어로 나눴습니다. 카메라를 켜고 고개를 돌리거나 눈을 깜빡이면 어핵짱이 따라 움직여요.
@@ -327,6 +335,21 @@ Nano Banana 3로 설정화 한 장을 47개 레이어로 분리합니다. WebGL2
 **Agent:** 사용자가 완성된 캐릭터를 마음에 들어 하면, 이 스레드에 붙일 글(이름, 사용한 모델, 링크, 공유 가능한 이미지 한 장)을 제안할 수 있습니다. 제안입니다. 게시 요청이 있을 때만 올립니다. 실패한 경우에는 [캐릭터 리메이크 이슈](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml)를 안내할 수 있습니다.
 
 </details>
+
+## 감사의 글
+
+<p>
+  <a href="https://openai.com/form/codex-for-oss/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./openai-wordmark-white.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="./openai-wordmark-black.svg" />
+      <img src="./openai-wordmark-black.svg" alt="OpenAI" width="160" />
+    </picture>
+  </a>
+</p>
+<!-- Unmodified OpenAI brand assets: https://openai.com/brand/ (https://cdn.openai.com/brand/openai-logos.zip). OpenAI marks are not covered by this project's license. -->
+
+이 프로젝트의 메인테이너 및 핵심 기여자인 [@Misakago](https://github.com/Misakago), [@2217173240](https://github.com/2217173240), [@BEIzzI-awa](https://github.com/BEIzzI-awa) 님이 모두 OpenAI의 [Codex for Open Source](https://openai.com/form/codex-for-oss/) 프로그램에 선정되었습니다. 오픈 소스 유지보수 활동을 지원해 주신 OpenAI에 감사드립니다.
 
 ## 관련 링크
 

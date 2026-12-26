@@ -15,10 +15,18 @@
 # LangCore Live2D Studio
 
 <p align="center">
-  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily?language=JavaScript" alt="Trendshift · #1 on the daily JavaScript chart" width="250" height="55" /></a>
-  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily" alt="Trendshift · #6 overall on the daily chart" width="250" height="55" /></a>
-  <br>
-  <sub>Dec 10–11, 2026 · #1 in JavaScript two days in a row · #6 overall on Dec 10</sub>
+  <a href="https://deepmind.google/models/nano-banana/nano-banana-3/"><img src="./docs/nano-banana.svg" alt="Nano Banana 3" width="64" height="64" /></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Misakago/langcore-live2d-studio/releases/latest"><img src="https://img.shields.io/github/v/release/Misakago/langcore-live2d-studio?style=for-the-badge&amp;label=Release&amp;color=7c3aed" alt="Latest release" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="https://img.shields.io/badge/Live%20Demo-Try%20Now-2557D6?style=for-the-badge&amp;logo=cloudflare&amp;logoColor=white" alt="Live Demo" /></a>
+  <a href="https://github.com/Misakago/langcore-live2d-studio/stargazers"><img src="https://img.shields.io/github/stars/Misakago/langcore-live2d-studio?style=for-the-badge&amp;label=Stars&amp;color=f59e0b" alt="GitHub Stars" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/Code-AGPL--3.0--only-10b981?style=for-the-badge" alt="Source code license AGPL-3.0-only" /></a>
+</p>
+
+<p align="center">
+  <sub><a href="https://trendshift.io/repositories/404940">Dec 10–11, 2026 · #1 in JavaScript two days in a row · #6 overall on Dec 10</a></sub>
 </p>
 
 One character sheet, 47 layers. Turn on your camera and watch LangCore follow your head turns, blinks and smiles.
@@ -369,6 +377,21 @@ Huge thanks to the community contributors shipping features, fixes, and docs to 
 - **Dafeiyu 55-Part Pack & License Alignment**: [@2217173240](https://github.com/2217173240) (#28, #29, #30, #52)
 - **Windows Pack Check Fix & Sun Conure 2K Showcase**: [@Molinzzj](https://github.com/Molinzzj) (#62)
 - **Korean Contributing Guide**: [@HankGrimm](https://github.com/HankGrimm) (#76)
+
+### Acknowledgements
+
+<p>
+  <a href="https://openai.com/form/codex-for-oss/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./docs/openai-wordmark-white.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="./docs/openai-wordmark-black.svg" />
+      <img src="./docs/openai-wordmark-black.svg" alt="OpenAI" width="160" />
+    </picture>
+  </a>
+</p>
+<!-- Unmodified OpenAI brand assets: https://openai.com/brand/ (https://cdn.openai.com/brand/openai-logos.zip). OpenAI marks are not covered by this project's license. -->
+
+Project maintainers and core contributors [@Misakago](https://github.com/Misakago), [@2217173240](https://github.com/2217173240), and [@BEIzzI-awa](https://github.com/BEIzzI-awa) have been selected for OpenAI's [Codex for Open Source](https://openai.com/form/codex-for-oss/) program. We thank OpenAI for supporting open-source maintainers.
 
 ## Contributing
 

@@ -41,8 +41,7 @@ export interface LiveParamStore {
   hasFrameSubscribers(): boolean;
   /**
    * Per-rAF direct-DOM sync (60/120/144Hz).
-   * Inspects only keys with active frame subscribers and invokes DOM callbacks directly
-   * with zero allocations and zero React re-renders.
+   * Inspects only keys with active frame subscribers and invokes DOM callbacks directly.
    */
   syncFrame(source: Readonly<ParamValues>): void;
   /**
@@ -191,7 +190,7 @@ export function createLiveParamStore(initial: Readonly<ParamValues>): LiveParamS
           const next = source[id];
           if (Number.isFinite(next)) {
             values[id] = next;
-            if (frameSubscriberCount === 0) {
+            if (frameSubscriberCount === 0 || !frameListenersByKey.has(id)) {
               frameValues[id] = next;
             }
           }
@@ -202,7 +201,7 @@ export function createLiveParamStore(initial: Readonly<ParamValues>): LiveParamS
         const id = paramKeys[i];
         const next = source[id];
         if (!Number.isFinite(next)) continue;
-        if (frameSubscriberCount === 0) {
+        if (frameSubscriberCount === 0 || !frameListenersByKey.has(id)) {
           frameValues[id] = next;
         }
         const set = listenersByKey.get(id);

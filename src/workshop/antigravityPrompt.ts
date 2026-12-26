@@ -50,11 +50,11 @@ export const SLOT_COPY: Record<
 };
 
 export const SPLIT_GUIDE: Record<Locale, string> = {
-  'zh-CN': '已有透明分层时先检查对齐。平面全身图用四轮拆件生成最多 21 个角色部件和 1 张背景。首轮补齐遮挡区，脸后沿用后颈发色的暗部。每次替换图层都检查 rear_hair.png，再看 compare.jpg 的左右眼和发根，补齐口型与闭眼后测试转头。',
-  'zh-TW': '已有透明分層時先檢查對齊。平面全身圖用四輪拆件產生最多 21 個角色部件和 1 張背景。首輪補齊遮擋區，臉後沿用後頸髮色的暗部。每次替換圖層都檢查 rear_hair.png，再看 compare.jpg 的左右眼和髮根，補齊口型與閉眼後測試轉頭。',
-  en: 'Check existing layers first. For flat art, use four passes for up to 21 parts and one background. Paint through occlusions from the first pass, matching the nape shadow behind the face. Check rear_hair.png after each replacement and compare.jpg for eyes and roots. Add mouth shapes and closed eyes, then test head turns.',
-  ja: '既存のレイヤーを確認。全身絵は4パスで最大21パーツと背景1枚に分割します。最初から隠れた部分を補い、顔の裏の髪は襟足の陰に合わせます。差し替えごとに rear_hair.png、次に compare.jpg で目と髪の根元を確認し、口形と閉じ目を追加して首振りを試します。',
-  ko: '기존 레이어를 먼저 확인하세요. 전신 그림은 4단계로 최대 21개 부품과 배경 한 장으로 분리합니다. 첫 단계부터 가린 부분을 채우고 얼굴 뒤 머리색은 목덜미의 음영에 맞추세요. 교체할 때마다 rear_hair.png를 확인하고 compare.jpg에서 눈과 모근을 확인하세요. 입 모양과 감은 눈을 추가한 뒤 고개를 돌려 보세요.',
+  'zh-CN': '已有透明分层时先检查对齐。任意 Agent 均可编排流程，但母图重绘与拆件应使用 Nano Banana 3（优先运行 batch_split.py 原生透明拆件），勿静默降级为其他模型或不透明 JPG 抠图；若无可用 Nano Banana 3（或限额失败）且未配置 GEMINI_API_KEY，先按 SKILL.md 暂停并给出配置步骤，询问用户先配置 Key（推荐）还是知晓风险后降级继续。平面全身图用四轮拆件生成最多 21 个角色部件和 1 张背景。首轮补齐遮挡区，脸后沿用后颈发色的暗部。每次替换图层都检查 rear_hair.png，再看 compare.jpg 的左右眼和发根，补齐口型与闭眼后测试转头。',
+  'zh-TW': '已有透明分層時先檢查對齊。任意 Agent 皆可編排流程，但母圖重繪與拆件應使用 Nano Banana 3（優先執行 batch_split.py 原生透明拆件），勿靜默降級為其他模型或不透明 JPG 摳圖；若無可用 Nano Banana 3（或限額失敗）且未設定 GEMINI_API_KEY，先依 SKILL.md 暫停並提供設定步驟，詢問使用者先設定 Key（推薦）還是知曉風險後降級繼續。平面全身圖用四輪拆件產生最多 21 個角色部件和 1 張背景。首輪補齊遮擋區，臉後沿用後頸髮色的暗部。每次替換圖層都檢查 rear_hair.png，再看 compare.jpg 的左右眼和髮根，補齊口型與閉眼後測試轉頭。',
+  en: 'Check existing layers first. Any agent may orchestrate the workflow, but use Nano Banana 3 (prefer batch_split.py native RGBA splitting) for redraws and splitting—do not silently fall back to non-NB3 models or opaque JPG keying; if Nano Banana 3 is unavailable (or fails/hits quota) and GEMINI_API_KEY is unset, pause per SKILL.md, show the setup steps, and ask whether to configure the key (recommended) or proceed with a best-effort fallback. For flat art, use four passes for up to 21 parts and one background. Paint through occlusions from the first pass, matching the nape shadow behind the face. Check rear_hair.png after each replacement and compare.jpg for eyes and roots. Add mouth shapes and closed eyes, then test head turns.',
+  ja: '既存のレイヤーを確認。進行管理は任意の Agent で構いませんが、原画の描き直しと分割には Nano Banana 3（batch_split.py のネイティブ透過分割を優先）を使い、他モデルや不透明 JPG の切り抜きへ無断でフォールバックしないでください。Nano Banana 3 が使えない（または上限・失敗）かつ GEMINI_API_KEY 未設定なら、SKILL.md に従い一時停止して設定手順を示し、Key を設定するか（推奨）リスク承知で簡易フォールバックするか確認してください。全身絵は4パスで最大21パーツと背景1枚に分割します。最初から隠れた部分を補い、顔の裏の髪は襟足の陰に合わせます。差し替えごとに rear_hair.png、次に compare.jpg で目と髪の根元を確認し、口形と閉じ目を追加して首振りを試します。',
+  ko: '기존 레이어를 먼저 확인하세요. 워크플로 오케스트레이션은 어떤 Agent든 가능하지만, 마스터 리드로우와 레이어 분리는 Nano Banana 3(batch_split.py 네이티브 RGBA 분리 권장)를 사용하며 다른 모델이나 불투명 JPG 누끼로 임의 대체하지 마세요. Nano Banana 3를 사용할 수 없거나(또는 실패·한도 초과) GEMINI_API_KEY가 미설정이면 SKILL.md에 따라 멈추고 설정 방법을 안내한 뒤 Key를 설정할지(권장) 위험을 감수하고 대체 진행할지 확인하세요. 전신 그림은 4단계로 최대 21개 부품과 배경 한 장으로 분리합니다. 첫 단계부터 가린 부분을 채우고 얼굴 뒤 머리색은 목덜미의 음영에 맞추세요. 교체할 때마다 rear_hair.png를 확인하고 compare.jpg에서 눈과 모근을 확인하세요. 입 모양과 감은 눈을 추가한 뒤 고개를 돌려 보세요.',
 };
 
 export const WORKSHOP_DIALOG: Record<

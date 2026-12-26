@@ -377,6 +377,71 @@ test('obsBridgeClient pauses reconnect after consecutive failures and resumes on
   assert.equal(attempts.length, 16, 'visibilitychange resumes after stale CLOSED socket + sync throw');
 });
 
+test('ObsBridgeSocket and PetBridgeSocket ignore stale close events after reconnect replaces a CLOSING socket', async (t) => {
+  installMockWindow(t);
+  installMockDocument(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const prevWs = globalThis.WebSocket;
+  t.after(() => {
+    globalThis.WebSocket = prevWs;
+  });
+
+  // 1. ObsBridgeSocket
+  const obsSockets = [];
+  globalThis.WebSocket = class extends MockWebSocket {
+    constructor(url) {
+      super(url);
+      obsSockets.push(this);
+    }
+  };
+  const obsConnChanges = [];
+  const obsSock = new ObsBridgeSocket('studio', () => {}, (c) => obsConnChanges.push(c));
+  t.after(() => obsSock.dispose());
+
+  obsSockets[0].readyState = MockWebSocket.CLOSING;
+  obsSock.reconnect();
+  assert.equal(obsSockets.length, 2);
+  obsSockets[1].readyState = MockWebSocket.OPEN;
+  obsSockets[1].emit('open');
+  assert.deepEqual(obsConnChanges, [true]);
+
+  // Stale close from the superseded CLOSING socket must not mark ws2 disconnected or schedule reconnect.
+  obsSockets[0].readyState = MockWebSocket.CLOSED;
+  obsSockets[0].emit('close');
+  assert.deepEqual(obsConnChanges, [true]);
+  assert.equal(obsSock.isOpen(), true);
+  t.mock.timers.tick(10_000);
+  assert.equal(obsSockets.length, 2, 'stale close must not schedule a duplicate ObsBridgeSocket connection');
+
+  // 2. PetBridgeSocket
+  await withViteSsr(async (vite) => {
+    const { PetBridgeSocket } = await vite.ssrLoadModule('/src/bridge/petBridgeClient.ts');
+    const petSockets = [];
+    globalThis.WebSocket = class extends MockWebSocket {
+      constructor(url) {
+        super(url);
+        petSockets.push(this);
+      }
+    };
+    const petConnChanges = [];
+    const petSock = new PetBridgeSocket('studio', () => {}, (c) => petConnChanges.push(c));
+    t.after(() => petSock.dispose());
+
+    petSockets[0].readyState = MockWebSocket.CLOSING;
+    petSock.reconnect();
+    assert.equal(petSockets.length, 2);
+    petSockets[1].readyState = MockWebSocket.OPEN;
+    petSockets[1].emit('open');
+    assert.deepEqual(petConnChanges, [true]);
+
+    petSockets[0].readyState = MockWebSocket.CLOSED;
+    petSockets[0].emit('close');
+    assert.deepEqual(petConnChanges, [true]);
+    t.mock.timers.tick(10_000);
+    assert.equal(petSockets.length, 2, 'stale close must not schedule a duplicate PetBridgeSocket connection');
+  });
+});
+
 test('bridgeDiscovery clears transient HEAD failure instead of caching advertised([])', async (t) => {
   const { discoverBridges } = await import('../src/bridge/bridgeDiscovery.ts?transient-retry-test');
   const prevWin = globalThis.window;

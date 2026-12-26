@@ -9,7 +9,6 @@ export interface SarCardCopy {
   unsolo: string;
   controls: string;
   reset: string;
-  craft: string;
   crafts: [string, string, string, string, string];
   backdrop: string;
   backdrops: [string, string, string];
@@ -42,7 +41,6 @@ export const SAR_CARD_COPY: Record<PackLocale, SarCardCopy> = {
     unsolo: '返回调节',
     controls: '动效调节',
     reset: '重置',
-    craft: '闪卡工艺',
     crafts: ['棱镜流沙', '星芒', '碎冰', '金箔', '水晶'],
     backdrop: '衬底',
     backdrops: ['影棚', '黑曜', '画廊'],
@@ -73,7 +71,6 @@ export const SAR_CARD_COPY: Record<PackLocale, SarCardCopy> = {
     unsolo: '返回調節',
     controls: '動效調節',
     reset: '重置',
-    craft: '閃卡工藝',
     crafts: ['稜鏡流沙', '星芒', '碎冰', '金箔', '水晶'],
     backdrop: '襯底',
     backdrops: ['影棚', '黑曜', '畫廊'],
@@ -104,7 +101,6 @@ export const SAR_CARD_COPY: Record<PackLocale, SarCardCopy> = {
     unsolo: 'Show controls',
     controls: 'Effects',
     reset: 'Reset',
-    craft: 'Finish',
     crafts: ['Prism sand', 'Starburst', 'Cracked ice', 'Gold foil', 'Crystal'],
     backdrop: 'Backdrop',
     backdrops: ['Studio', 'Obsidian', 'Gallery'],
@@ -135,7 +131,6 @@ export const SAR_CARD_COPY: Record<PackLocale, SarCardCopy> = {
     unsolo: '調整に戻る',
     controls: 'エフェクト',
     reset: 'リセット',
-    craft: '加工',
     crafts: ['プリズム砂', 'スター', 'クラックアイス', '金箔', 'クリスタル'],
     backdrop: '背景',
     backdrops: ['スタジオ', 'オブシディアン', 'ギャラリー'],
@@ -166,7 +161,6 @@ export const SAR_CARD_COPY: Record<PackLocale, SarCardCopy> = {
     unsolo: '조절로 돌아가기',
     controls: '효과 조절',
     reset: '초기화',
-    craft: '가공',
     crafts: ['프리즘 샌드', '스타버스트', '크랙 아이스', '금박', '크리스털'],
     backdrop: '배경',
     backdrops: ['스튜디오', '흑요석', '갤러리'],

@@ -5,8 +5,10 @@ import {
   loadLocalCharacterZip,
   parseLocalCharacterFiles,
   resolveLocalRigAssets,
+  prepareRigExport,
 } from '../src/packages/localCharacterPack.ts';
 import { loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
+import { augmentRigManifest } from '../src/accessories/userAccessories.ts';
 
 function utf8(obj) {
   return new TextEncoder().encode(typeof obj === 'string' ? obj : JSON.stringify(obj));
@@ -143,6 +145,50 @@ test('parseLocalCharacterFiles parses nested delivery archive, skips PSD, and lo
 
   pack.localSource.revoke();
   assert.equal(revoked.length, allocated.length);
+});
+
+test('local rig export keeps PNG and WebP paths and excludes worn accessories on reimport', async () => {
+  const raw = makeMinimalRigJson('fox');
+  raw.parts[1].src = 'parts/crown.webp';
+  const open = (rig, session) => {
+    let seq = 0;
+    return parseLocalCharacterFiles([
+      { path: 'pack.json', bytes: utf8(makeMinimalPackJson('fox')) },
+      { path: 'rig.json', bytes: utf8(rig) },
+      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+      { path: 'parts/crown.webp', bytes: FAKE_PNG },
+    ], {
+      sourceId: session, label: 'fox.zip', createObjectUrl: () => `blob:${session}/${++seq}`,
+    })[0];
+  };
+  const pack = open(raw, 'first');
+  const { baseData } = await loadCharacterRigWithFallback({ pack, loadIntoRenderer: async () => {} });
+  const reordered = { ...baseData, parts: [...baseData.parts].reverse() };
+  const manifest = augmentRigManifest(reordered, [{
+    key: 'abc123', name: 'Hat', anchor: 'head', src: 'blob:first/hat', width: 32, height: 16,
+    placement: { x: 0, y: 0, size: 1 },
+  }]);
+  const exported = prepareRigExport(pack, manifest, reordered);
+  assert.deepEqual(exported.parts.map(p => p.src), ['parts/crown.webp', './characters/fox/parts/tail_base.png']);
+  assert.doesNotMatch(JSON.stringify(exported), /blob:/);
+  assert.equal(manifest.parts.length, 3);
+  assert.ok(manifest.parts.every(p => p.src.startsWith('blob:first/')));
+  assert.deepEqual(prepareRigExport(pack, reordered, reordered), exported);
+  assert.equal(prepareRigExport(pack, manifest, { ...reordered, packId: 'other' }), null);
+  assert.equal(prepareRigExport(pack, manifest, null), null);
+  const reopened = open(exported, 'second');
+  const result = await loadCharacterRigWithFallback({ pack: reopened, loadIntoRenderer: async () => {} });
+  assert.equal(result.manifest.parts.length, 2);
+  assert.ok(result.manifest.parts.every(p => p.src.startsWith('blob:second/')));
+});
+
+test('hosted rig export still uses the live manifest and restores optimized PNG paths', () => {
+  const manifest = { parts: [
+    { id: 'eye', src: './assets/opt/model/parts/eye.1234abcd.webp' },
+    { id: 'hat', src: 'https://example.com/hat.webp' },
+  ] };
+  const exported = prepareRigExport({ id: 'hosted' }, manifest, null);
+  assert.deepEqual(exported.parts.map(p => p.src), ['./model/parts/eye.png', 'https://example.com/hat.webp']);
 });
 
 test('parseLocalCharacterFiles revokes all blob URLs on invalid rig and disambiguates colliding IDs', () => {
@@ -403,6 +449,60 @@ test('resolveLocalRigAssets validates path before direct lookup, uses lastIndexO
   assert.equal(pack.avatar.candidates.length, 1);
 });
 
+test('parseLocalCharacterFiles honors declared pack.json avatar.candidates and falls back to root avatar', () => {
+  let seq = 1;
+  const packJson = {
+    ...makeMinimalPackJson('custom_avatar_pack'),
+    avatar: {
+      candidates: ['./portrait.webp', 'parts/tail_base.png', '../escape.png', 'missing.png'],
+      badgeStyle: 'portrait',
+    },
+  };
+  const [pack] = parseLocalCharacterFiles(
+    [
+      { path: 'pack.json', bytes: utf8(packJson) },
+      { path: 'rig.json', bytes: utf8(makeMinimalRigJson('custom_avatar_pack')) },
+      { path: 'portrait.webp', bytes: FAKE_PNG },
+      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+      { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+    ],
+    {
+      sourceId: 'zip:custom-avatar',
+      label: 'custom-avatar.zip',
+      createObjectUrl: (_bytes, mime) => `blob:avatar/${seq++}?type=${mime}`,
+      revokeObjectUrl: () => {},
+    }
+  );
+  assert.deepEqual(pack.avatar.candidates, [
+    pack.localSource.assetUrls.get('portrait.webp'),
+    pack.localSource.assetUrls.get('parts/tail_base.png'),
+  ]);
+
+  // Falls back to root avatar.png when declared candidates do not exist
+  const fallbackPackJson = {
+    ...makeMinimalPackJson('fallback_avatar_pack'),
+    avatar: { candidates: ['nonexistent.png'], badgeStyle: 'portrait' },
+  };
+  const [fallbackPack] = parseLocalCharacterFiles(
+    [
+      { path: 'pack.json', bytes: utf8(fallbackPackJson) },
+      { path: 'rig.json', bytes: utf8(makeMinimalRigJson('fallback_avatar_pack')) },
+      { path: 'avatar.png', bytes: FAKE_PNG },
+      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+      { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+    ],
+    {
+      sourceId: 'zip:fallback-avatar',
+      label: 'fallback-avatar.zip',
+      createObjectUrl: () => `blob:fallback/${seq++}`,
+      revokeObjectUrl: () => {},
+    }
+  );
+  assert.deepEqual(fallbackPack.avatar.candidates, [
+    fallbackPack.localSource.assetUrls.get('avatar.png'),
+  ]);
+});
+
 test('parseLocalCharacterFiles parses extraOutfitAccessoryIds and rejects malformed values', () => {
   let seq = 1;
   const makeFiles = (extra) => [
@@ -518,5 +618,39 @@ test('parseLocalCharacterFiles leaves a transform alone when several imported pa
       assert.equal(packs[2].id, 'light');
       assert.equal(packs[2].transform.target, 'dark');
     }
+  }
+});
+
+test('parseLocalCharacterFiles rejects unsafe path-traversal expression ids', () => {
+  const makePackEntries = (exprId) => [
+    {
+      path: 'pack.json',
+      bytes: utf8({
+        ...makeMinimalPackJson('expr_guard'),
+        expressions: [{ id: exprId, name: 'Test', params: { ParamCheek: 1 } }],
+      }),
+    },
+    { path: 'rig.json', bytes: utf8(makeMinimalRigJson('expr_guard')) },
+    { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+    { path: 'parts/hair_bangs_crown.png', bytes: FAKE_PNG },
+  ];
+  const opts = {
+    sourceId: 'zip:expr-guard',
+    label: 'expr-guard.zip',
+    createObjectUrl: () => 'blob:expr-guard/0',
+  };
+
+  for (const badId of ['../evil', 'a/b', 'a\\b', '.', '..', 'a\u0000b']) {
+    assert.throws(
+      () => parseLocalCharacterFiles(makePackEntries(badId), opts),
+      /Invalid expression id/i,
+      `expected expression id "${badId}" to be rejected`
+    );
+  }
+
+  // Ids that loaded before the guard must keep loading.
+  for (const goodId of ['wink_v1.2-alt', '害羞', 'にこにこ', 'big smile', '_private', '-leading', 'a..b', 'x'.repeat(60)]) {
+    const [valid] = parseLocalCharacterFiles(makePackEntries(goodId), opts);
+    assert.equal(valid.expressions?.[0]?.id, goodId);
   }
 });

@@ -211,3 +211,10 @@ test('syncObsMirrorEpoch and consumeObsMirrorPhysicsReset force physics reset on
   assert.equal(state.mirrorNeedsPhysicsReset, false);
   assert.equal(consumeObsMirrorPhysicsReset(state, false), false);
 });
+
+test('the document title follows the character name even when the studio title is shared', () => {
+  const app = readRepoFile('src/App.tsx');
+  const effect = app.match(/document\.title = [^;]*activeCopy\.name[\s\S]*?\}, \[([^\]]*)\]\);/);
+  assert.ok(effect, 'document.title effect should exist in src/App.tsx');
+  assert.ok(effect[1].split(',').map((dep) => dep.trim()).includes('activeCopy.name'));
+});

@@ -1,6 +1,7 @@
 import { parseRigManifest } from 'banana-live2d-player';
 import { parseCreator } from '../characters/creator.ts';
 import {
+  isRecord,
   parseExpressionSpec,
   parseExtraOutfitAccessoryIds,
   parsePropSpec,
@@ -11,12 +12,16 @@ import {
 import type {
   CharacterExpressionSpec,
   CharacterId,
+  CharacterLocalSource,
   CharacterPack,
   CharacterPackCopy,
   CharacterPropSpec,
   CharacterTransformSpec,
   PackLocale,
+  ParsedRigManifest,
 } from '../characters/types.ts';
+import type { Live2DPartMeta } from '../types/live2d.ts';
+import { resolvePartDownloadHref } from '../utils/optimizedPartSrc.ts';
 import { PACKAGE_LIMITS } from './packageProtocol.ts';
 import {
   extractLocalZipEntries,
@@ -40,10 +45,6 @@ export interface LocalCharacterParseOptions {
 const MAX_LOCAL_CHARACTERS_PER_IMPORT = PACKAGE_LIMITS.maxCharactersPerRepo;
 const SAFE_PACK_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/i;
 const OPTIONAL_LOCALES: readonly PackLocale[] = ['zh-TW', 'ja', 'ko'];
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
 
 const LOCAL_SAFE_PART_PATH_RE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.(?:png|webp)$/i;
 
@@ -102,6 +103,44 @@ export function resolveLocalRigAssets(
   return { ...rawRig, parts };
 }
 
+/** Undo local texture resolution for export without replacing edited part metadata. */
+function restoreLocalRigPartSources(
+  parts: readonly Live2DPartMeta[],
+  { rigJson, assetUrls }: CharacterLocalSource
+): Live2DPartMeta[] {
+  const sources = new Map<string, string>();
+  if (isRecord(rigJson) && Array.isArray(rigJson.parts)) {
+    for (const part of rigJson.parts) {
+      if (isRecord(part) && typeof part.id === 'string' && typeof part.src === 'string') {
+        sources.set(part.id, part.src);
+      }
+    }
+  }
+  return parts.map((part) => {
+    const src = sources.get(part.id);
+    return src && resolveLocalPartSrc(src, assetUrls) === part.src ? { ...part, src } : part;
+  });
+}
+
+export function prepareRigExport(
+  pack: CharacterPack,
+  manifest: ParsedRigManifest,
+  base: ParsedRigManifest | null
+): ParsedRigManifest | null {
+  if (pack.localSource) {
+    // Worn accessories add session URLs to both parts and contentHash. They do not belong to the ZIP.
+    if (base?.packId !== pack.id) return null;
+    return { ...base, parts: restoreLocalRigPartSources(base.parts, pack.localSource) };
+  }
+  return {
+    ...manifest,
+    parts: manifest.parts.map((part) => {
+      const src = resolvePartDownloadHref(part.src);
+      return src === part.src ? part : { ...part, src };
+    }),
+  };
+}
+
 function asNonEmptyString(v: unknown, field: string): string {
   if (typeof v !== 'string' || v.trim().length === 0) {
     throw new Error(`Invalid character pack field "${field}"`);
@@ -151,6 +190,49 @@ function decodeUtf8Json(bytes: Uint8Array, label: string): unknown {
   } catch (err) {
     throw new Error(`Invalid JSON in "${label}": ${err instanceof Error ? err.message : String(err)}`);
   }
+}
+
+function resolveLocalAvatarUrls(
+  rawPack: Record<string, unknown>,
+  assetUrls: ReadonlyMap<string, string>,
+  fallbackAvatarUrls: readonly string[]
+): string[] {
+  const rawAvatar = isRecord(rawPack.avatar) ? rawPack.avatar : null;
+  const rawCandidates = rawAvatar && Array.isArray(rawAvatar.candidates) ? rawAvatar.candidates : [];
+  const resolved: string[] = [];
+
+  for (const candidate of rawCandidates) {
+    if (typeof candidate !== 'string') continue;
+    const trimmed = candidate.trim();
+    if (
+      !trimmed ||
+      trimmed.startsWith('/') ||
+      trimmed.includes('..') ||
+      /[\\:?#%\u0000-\u001f\u007f]/.test(trimmed)
+    ) {
+      continue;
+    }
+    const stripped = trimmed.replace(/^(?:\.\/)+/, '');
+    if (!stripped || stripped.startsWith('/')) continue;
+    let url: string | undefined;
+    if (LOCAL_SAFE_PART_PATH_RE.test(stripped)) {
+      url = assetUrls.get(stripped) ?? assetUrls.get(stripped.toLowerCase());
+    }
+    if (!url) {
+      const partsIdx = stripped.lastIndexOf('/parts/');
+      if (partsIdx >= 0) {
+        const rel = stripped.slice(partsIdx + 1);
+        if (LOCAL_SAFE_PART_PATH_RE.test(rel)) {
+          url = assetUrls.get(rel) ?? assetUrls.get(rel.toLowerCase());
+        }
+      }
+    }
+    if (url && !resolved.includes(url)) {
+      resolved.push(url);
+    }
+  }
+
+  return resolved.length > 0 ? resolved : [...fallbackAvatarUrls];
 }
 
 function parseLocalPackSpec(
@@ -333,7 +415,8 @@ export function parseLocalCharacterFiles(
         maxCanvasDim: PACKAGE_LIMITS.maxRemoteCanvasDim,
       });
 
-      const basePack = parseLocalPackSpec(rawPack, packPath, packId, avatarUrls);
+      const resolvedAvatarUrls = resolveLocalAvatarUrls(rawPack, assetUrls, avatarUrls);
+      const basePack = parseLocalPackSpec(rawPack, packPath, packId, resolvedAvatarUrls);
       packs.push({
         ...basePack,
         localSource: {

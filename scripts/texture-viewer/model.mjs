@@ -56,13 +56,6 @@ export function filterPartsByScope(rig, scope = 'all') {
 }
 
 /**
- * Filter a rig's parts strictly to the 6 mouth layers, ordered by zIndex ascending.
- */
-export function filterMouthParts(rig) {
-  return filterPartsByScope(rig, 'mouth');
-}
-
-/**
  * Build a deterministic draw plan preserving logical bounds, zIndex draw order,
  * and stencil clipping (`clipBy`, e.g. mouth_cavity or eye_*_sclera) independent of
  * backing PNG pixel resolution.
