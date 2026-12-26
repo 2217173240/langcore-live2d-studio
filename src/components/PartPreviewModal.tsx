@@ -10,6 +10,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { Live2DPartMeta } from '../types/live2d';
+import { useModalDialog } from '../hooks/useModalDialog';
 import { useI18n } from '../i18n/translations';
 import { resolvePartDownloadHref } from '../utils/optimizedPartSrc';
 
@@ -30,7 +31,6 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
   const [zoom, setZoom] = useState(1.15);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [darkBackdrop, setDarkBackdrop] = useState(false);
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ active: boolean; pointerId: number | null; sx: number; sy: number; ox: number; oy: number }>({
     active: false,
@@ -44,13 +44,7 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
   const currentIdx = activePartId ? parts.findIndex((p) => p.id === activePartId) : -1;
   const part = currentIdx >= 0 ? parts[currentIdx] : null;
 
-  const open = part !== null;
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!open || !dialog) return;
-    dialog.showModal();
-    return () => dialog.close();
-  }, [open]);
+  const dialogRef = useModalDialog(part !== null);
 
   useEffect(() => {
     setZoom(1.15);

@@ -1,4 +1,4 @@
-import React, { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { copyTextToClipboard } from '../utils/clipboard';
 import { Check, ChevronDown, ExternalLink, LoaderCircle, X } from 'lucide-react';
@@ -67,7 +67,6 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
     const [manualPrompt, setManualPrompt] = useState(false);
     const [open, setOpen] = useState(false);
     const trigger = useRef<HTMLButtonElement>(null);
-    const dialog = useRef<HTMLDialogElement>(null);
     const titleId = useId();
     const gridId = useId();
     const allPacks = useSyncExternalStore(subscribeCharacterPacks, getAllCharacterPacks, getAllCharacterPacks);
@@ -90,10 +89,10 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
       event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
     };
 
-    useLayoutEffect(() => {
-      const panel = dialog.current;
+    // Close before React detaches the portal so the browser can refocus the trigger.
+    const mountPicker = useCallback((panel: HTMLDialogElement | null) => {
       const anchor = trigger.current;
-      if (!open || !panel || !anchor) return;
+      if (!panel || !anchor) return;
       const position = () => {
         const rect = anchor.getBoundingClientRect();
         const top = rect.bottom + 10;
@@ -113,7 +112,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
         window.removeEventListener('resize', position);
         panel.close();
       };
-    }, [open]);
+    }, []);
 
     const handleCopySlot = async () => {
       setOpen(false);
@@ -144,7 +143,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
           {loading ? <LoaderCircle size={16} className="animate-spin shrink-0" /> : <ChevronDown size={16} className="shrink-0" />}
         </button>
         {open && createPortal(
-          <dialog ref={dialog} aria-labelledby={titleId} className="character-picker hig-material-elevated"
+          <dialog ref={mountPicker} aria-labelledby={titleId} className="character-picker hig-material-elevated"
             onCancel={() => setOpen(false)}
             onKeyDown={(event) => event.stopPropagation()}
             onClick={(event) => {

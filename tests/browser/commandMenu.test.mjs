@@ -1,6 +1,52 @@
 import assert from 'node:assert/strict';
 import { browserTest } from '../helpers/browser.mjs';
 
+browserTest('a held Enter cannot activate the newly focused action in a menu or prompt', async (_, { page, origin }) => {
+  await page.goto(origin + '/?mode=manual&char=langcore');
+  const button = name => page.getByRole('button', { name, exact: true });
+  const holdEnter = async (trigger, opened) => {
+    await trigger.focus();
+    await page.keyboard.down('Enter');
+    await opened.waitFor();
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    assert.ok(await opened.isVisible());
+  };
+  const switcher = page.getByRole('button', { name: /^Switch Character ·/ });
+  await holdEnter(switcher, page.getByRole('dialog', { name: 'Switch Character' }));
+  await page.keyboard.press('Escape');
+
+  const colors = button('Choose MD3 background color');
+  const menu = page.getByRole('menu', { name: 'Choose MD3 background color' });
+  await holdEnter(colors, menu);
+  await page.keyboard.press('Escape');
+  assert.ok(await colors.evaluate(element => element === document.activeElement));
+
+  const privacy = button('Privacy');
+  await holdEnter(privacy, button('Keep Privacy On').and(page.locator(':focus')));
+  await page.keyboard.press('Enter');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  assert.equal(await privacy.getAttribute('aria-pressed'), 'true');
+  assert.ok(await privacy.evaluate(element => element === document.activeElement));
+});
+
+browserTest('Escape during Chinese composition keeps Commands open until composition ends', async (_, { context, page, origin }) => {
+  await page.goto(origin + '/?mode=manual&char=langcore');
+  const trigger = page.getByRole('button', { name: 'Commands', exact: true });
+  await trigger.press('Enter');
+  const command = page.getByRole('dialog').getByRole('combobox');
+  await command.waitFor();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: '手动', selectionStart: 2, selectionEnd: 2 });
+  assert.equal(await command.inputValue(), '手动');
+  await page.keyboard.press('Escape');
+  assert.ok(await command.isVisible());
+  await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+  await page.keyboard.press('Escape');
+  await command.waitFor({ state: 'hidden' });
+  assert.ok(await trigger.evaluate(button => button === document.activeElement));
+});
+
 for (const device of ['desktop', 'mobile']) {
   browserTest(`${device} keyboard users can search layers directly from Commands without triggering stage shortcuts`, async (_, { page, origin }) => {
     if (device === 'mobile') await page.setViewportSize({ width: 420, height: 850 });

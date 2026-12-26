@@ -5485,6 +5485,9 @@ export function App() {
     return () => document.removeEventListener('pointerdown', dismiss, true);
   }, [accessoryPanelOpen, castPanelOpen]);
 
+  // A held Enter belongs to the original control, even when a dialog or menu moves focus.
+  const enterTarget = useRef<EventTarget | null>(null);
+
   // Global keyboard-first studio shortcuts
   useEffect(() => {
     if (isObsMode || sarCardOpen) return;
@@ -5672,6 +5675,24 @@ export function App() {
           : 'fixed inset-0 overflow-hidden select-none'
       }
       style={safariBleed.active ? { height: safariBleed.bandH } : undefined}
+      onKeyDownCapture={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) {
+          // Ignoring Escape alone still lets the browser cancel the native dialog.
+          if (event.key === 'Escape' && event.target instanceof Element && event.target.closest('dialog[open]')) {
+            event.preventDefault();
+          }
+          return;
+        }
+        if (event.key !== 'Enter') return;
+        if (!event.repeat) enterTarget.current = event.target;
+        else if (enterTarget.current && event.target !== enterTarget.current) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+      onKeyUpCapture={(event) => {
+        if (event.key === 'Enter') enterTarget.current = null;
+      }}
     >
       {/* Preserve the camera stream while the card editor replaces the tracking panel. */}
       {(isObsMode || holoCardOpen) && (

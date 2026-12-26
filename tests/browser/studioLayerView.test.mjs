@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict';
 import { browserTest } from '../helpers/browser.mjs';
 
+browserTest('leaving a layer preview returns to the original thumbnail after browsing', async (_, { page, origin }) => {
+  await page.goto(origin + '/?mode=manual&char=langcore');
+  const inspector = page.locator('[data-tour=inspector]');
+  await inspector.getByRole('button', { name: 'Layers', exact: true }).press('Enter');
+  await inspector.getByRole('searchbox').fill('iris');
+  const thumbnail = inspector.getByRole('button', { name: /Inspect Layer.*Left Iris/ });
+  await thumbnail.press('Enter');
+  await page.getByRole('dialog', { name: /Left Iris/ }).waitFor();
+  await page.keyboard.press('ArrowRight');
+  await page.getByRole('dialog', { name: /Right Iris/ }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  assert.ok(await thumbnail.evaluate(button => button === document.activeElement));
+});
+
 browserTest('group actions affect only matching layers and clearing filters restores the open list', async (_, { page, origin }) => {
   await page.goto(origin + '/?mode=manual&char=langcore');
   const inspector = page.locator('[data-tour=inspector]');
