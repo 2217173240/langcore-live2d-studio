@@ -31,7 +31,9 @@ browserTest('canonical pages, social previews and sitemap describe the published
         meta: Object.fromEntries(all('meta[content]').map(tag => [tag.name || tag.getAttribute('property'), tag.content])),
         languages: Object.fromEntries(all('link[rel~=alternate][hreflang]').map(link => [link.hreflang, link.getAttribute('href')])),
         heading: doc.querySelector('h1')?.textContent.trim(),
-        home: !!doc.querySelector('a[href="/"]'),
+        links: all('a[href]').map(link => link.getAttribute('href')),
+        switchLanguage: Object.fromEntries(all('a[hreflang]').map(link => [link.hreflang, link.getAttribute('href')])),
+        preview: doc.querySelector('figure img')?.getAttribute('src'),
         scripts: doc.scripts.length,
         text: doc.body.textContent,
         graph: JSON.parse(doc.querySelector('script[type="application/ld+json"]')?.textContent ?? '{}')['@graph'],
@@ -55,7 +57,19 @@ browserTest('canonical pages, social previews and sitemap describe the published
       assert.equal(app.url, base + '/');
       assert.equal(app.offers.price, '0');
     } else {
-      assert.ok(data.heading && data.home, path);
+      assert.ok(data.heading, path);
+      for (const mount of ['', '/studio', '/nested/studio']) {
+        const home = origin + mount + '/';
+        const [language, alternate] = route === '/about/' ? ['en', 'en/about/'] : ['zh-CN', 'about/'];
+        for (const suffix of ['', 'index.html']) {
+          const url = origin + mount + route + suffix;
+          const links = data.links.map(href => new URL(href, url)).filter(link => link.origin === origin);
+          assert.ok(links.some(link => link.href === home), `No Studio link from ${url}`);
+          for (const link of links) assert.ok(link.href.startsWith(home), `${link.href} leaves ${home}`);
+          assert.equal(new URL(data.switchLanguage[language], url).href, home + alternate, url);
+          assert.equal(new URL(data.preview, url).href, home + 'seo/studio-preview.png', url);
+        }
+      }
       assert.equal(data.languages['zh-CN'], base + '/about/', path);
       assert.equal(data.languages.en, base + '/en/about/', path);
       assert.equal(data.scripts, 0, path);

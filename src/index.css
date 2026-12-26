@@ -1183,6 +1183,13 @@ html.pet-transparent-mode #root {
 .studio-sheet-actions button:disabled { opacity: 0.36; }
 .studio-sheet-actions button:active:not(:disabled) { background: var(--md-sys-color-primary-container); }
 .studio-sheet .studio-layer-editor button { min-width: 36px; min-height: 36px; }
+@media (max-width: 374px) {
+  .studio-sheet .studio-layer-tools button { padding-inline: 0.25rem; }
+}
+@media (orientation: landscape) and (max-height: 20rem) {
+  /* Leave a complete scrollable row below the undo and close actions. */
+  .studio-sheet:has(.studio-layer-editor) > :first-child { padding-block: 0; gap: 0; }
+}
 .studio-sheet .studio-layer-editor input[type="search"] { font-size: 16px; }
 .studio-layer-editor input[type="search"]::-webkit-search-cancel-button { display: none; }
 .studio-layer-editor > div:has(input[type="search"]):focus-within,

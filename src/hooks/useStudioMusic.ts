@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MusicChoice } from '../components/OptionMenu';
+import { closeMediaAudioGraph, suspendMediaAudioGraph } from '../engine/mediaAudioGraph';
 import {
   classifyPlaybackError,
   DEFAULT_BEAT_GROOVE_SETTINGS,
@@ -127,6 +128,13 @@ export function useLazyRef<T>(factory: () => T): React.MutableRefObject<T> {
 }
 
 const defaultBgm = `${import.meta.env.BASE_URL}bgm/default.m4a`;
+
+function unloadMusic(audio: HTMLAudioElement): void {
+  audio.pause();
+  audio.removeAttribute('src');
+  // Removing src alone leaves the decoded track loaded in Chromium.
+  audio.load();
+}
 
 export function useStudioMusic(isObsMode: boolean, notify: (message: string) => void) {
   const { t } = useI18n();
@@ -264,6 +272,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
         (err: unknown) => {
           if (id !== playbackId.current) return;
           const kind = classifyPlaybackError(err, auto);
+          suspendMediaAudioGraph(audio);
           if (kind === 'abort') return;
           if (kind === 'autoplay-blocked') {
             pendingAutoResumeRef.current = true;
@@ -273,6 +282,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
           pendingAutoResumeRef.current = false;
           choiceRef.current = 'off';
           expectedSrcRef.current = null;
+          unloadMusic(audio);
           setMusicChoice('off');
           setMusicPlaying(false);
           setMusicTime(0);
@@ -299,13 +309,8 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
 
       if (choice === 'off') {
         expectedSrcRef.current = null;
-        audio.pause();
-        audio.removeAttribute('src');
-        try {
-          audio.currentTime = 0;
-        } catch {
-          // ignore if metadata not yet loaded
-        }
+        if (audio.hasAttribute('src')) unloadMusic(audio);
+        suspendMediaAudioGraph(audio);
         setMusicPlaying(false);
         setMusicTime(0);
         setMusicDuration(0);
@@ -509,6 +514,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
   const handleAudioPause = useCallback(
     (el: HTMLAudioElement) => {
       if (!isCurrentEvent(el) || !el.paused) return;
+      suspendMediaAudioGraph(el);
       setMusicPlaying(false);
       resetMusicAnalysis();
     },
@@ -518,6 +524,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
   const handleAudioEnded = useCallback(
     (el: HTMLAudioElement) => {
       if (!isCurrentEvent(el) || !el.ended) return;
+      suspendMediaAudioGraph(el);
       setMusicPlaying(false);
       resetMusicAnalysis();
     },
@@ -527,6 +534,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
   const handleAudioError = useCallback(
     (el: HTMLAudioElement) => {
       if (!isCurrentEvent(el) || !el.error) return;
+      suspendMediaAudioGraph(el);
       setMusicPlaying(false);
       resetMusicAnalysis();
     },
@@ -553,6 +561,7 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
 
   useEffect(() => {
     if (isObsMode) return;
+    const audio = bgmRef.current;
     applyMusic(choiceRef.current, true);
     const onGesture = (event: Event) => {
       const insideMusicControl =
@@ -582,6 +591,11 @@ export function useStudioMusic(isObsMode: boolean, notify: (message: string) => 
       window.removeEventListener('keydown', onGesture);
       beatGrooveRef.current.dispose();
       singingLipSyncRef.current.dispose();
+      // StrictMode replays effects on the same connected element, which cannot be rebound.
+      if (audio && !audio.isConnected) {
+        unloadMusic(audio);
+        closeMediaAudioGraph(audio);
+      }
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     };
   }, [applyMusic, isObsMode]);

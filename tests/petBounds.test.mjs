@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { launchPet } from './helpers/petWindow.mjs';
 import {
   getDefaultBounds,
   scaleBoundsFromCenter,
@@ -22,6 +24,82 @@ test('restore keeps a secondary monitor position and recovers it on unplug', () 
   const saved = { x: 2100, y: 300, width: 400, height: 541 };
   assert.deepEqual(validateBoundsOnDisplays(saved, [primary, secondary], primary), saved);
   assert.deepEqual(validateBoundsOnDisplays(saved, [primary], primary), defaults);
+});
+
+test('unplugging the display during a drag recovers the pet and saves the new position', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const secondary = { ...primary, x: -1920 };
+  const workAreas = [primary, secondary];
+  const savedBounds = { x: -1300, y: 210, width: 400, height: 541 };
+  const { win, api, cursor, screen, boundsFile } = await launchPet(t, { workAreas, savedBounds });
+  win.emit('ready-to-show');
+  api.startDrag();
+  cursor.x += 50;
+  t.mock.timers.tick(50);
+  assert.equal(win.getBounds().x, -1250);
+  workAreas.pop();
+  screen.emit('display-removed', {}, { workArea: secondary });
+  cursor.x += 50;
+  t.mock.timers.tick(500);
+  assert.deepEqual(win.getBounds(), defaults);
+  assert.deepEqual(JSON.parse(readFileSync(boundsFile, 'utf8')), defaults);
+});
+
+test('showing a hidden pet recovers it even if the display change was missed', async t => {
+  const workArea = { ...primary };
+  const { win, parent } = await launchPet(t, { workArea });
+  win.emit('ready-to-show');
+  parent.emit('message', { type: 'command', action: 'toggle-visible' });
+  assert.equal(win.isVisible(), false);
+  Object.assign(workArea, { width: 800, height: 600 });
+  parent.emit('message', { type: 'show' });
+  assert.equal(win.isVisible(), true);
+  assert.deepEqual(win.getBounds(), { x: 436, y: 116, width: 340, height: 460 });
+});
+
+test('native hide and show preserve a returning display but recover a missing one', async t => {
+  const secondary = { ...primary, x: 1920 };
+  const workAreas = [primary, secondary];
+  const savedBounds = { x: 2100, y: 300, width: 400, height: 541 };
+  const { win, screen } = await launchPet(t, { workAreas, savedBounds });
+  win.emit('ready-to-show');
+  for (const returns of [true, false]) {
+    win.hide();
+    workAreas.pop();
+    screen.emit('display-removed', {}, { workArea: secondary });
+    assert.equal(win.isVisible(), false);
+    if (returns) workAreas.push(secondary);
+    win.showInactive();
+    assert.deepEqual(win.getBounds(), returns ? savedBounds : defaults);
+  }
+});
+
+test('a work area change keeps a reachable edge position until too little remains visible', async t => {
+  const workArea = { ...primary };
+  const savedBounds = { x: 1200, y: 60, width: 340, height: 460 };
+  const { win, screen } = await launchPet(t, { workArea, savedBounds });
+  win.emit('ready-to-show');
+  workArea.width = 1336;
+  screen.emit('display-metrics-changed', {}, { workArea }, ['workArea']);
+  assert.deepEqual(win.getBounds(), savedBounds);
+  workArea.width--;
+  screen.emit('display-metrics-changed', {}, { workArea }, ['workArea']);
+  assert.deepEqual(win.getBounds(), { x: 971, y: 556, width: 340, height: 460 });
+});
+
+test('display replacement waits for a usable work area before resetting the pet', async t => {
+  const workArea = { ...primary, x: -1920 };
+  const workAreas = [workArea];
+  const savedBounds = { x: -1300, y: 210, width: 400, height: 541 };
+  const { win, screen } = await launchPet(t, { workArea, workAreas, savedBounds });
+  win.emit('ready-to-show');
+  workAreas.pop();
+  screen.emit('display-removed', {}, { workArea });
+  assert.deepEqual(win.getBounds(), savedBounds);
+  Object.assign(workArea, primary);
+  workAreas.push(workArea);
+  screen.emit('display-added', {}, { workArea });
+  assert.deepEqual(win.getBounds(), defaults);
 });
 
 test('corner resize preserves the top-left and the 17:23 aspect ratio at both limits', () => {

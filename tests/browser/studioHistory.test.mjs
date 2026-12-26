@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { browserTest } from '../helpers/browser.mjs';
 
@@ -82,4 +83,94 @@ browserTest('holding the outfit shortcut performs one edit and inline Undo resto
   assert.equal(await toggle.innerText(), 'Put Back');
   const removed = await exportLook(page);
   assert.equal(removed.partStates.strap_L.visible, false);
+});
+
+browserTest('Agent character changes keep the installed look and redo until the new rig can accept its expression and props', async (t, { page, origin }) => {
+  if (!existsSync(new URL('../../public/characters/nukoruku/rig.json', import.meta.url))) {
+    return t.skip('The single-character source ZIP omits Nukoruku');
+  }
+  const rig = '**/characters/nukoruku/rig.json*';
+  const gate = Promise.withResolvers();
+  t.after(() => gate.resolve());
+  await page.route(rig, async route => {
+    await gate.promise;
+    await route.abort();
+  });
+  await page.goto(origin + '/?mode=manual&char=langcore');
+  await page.getByTestId('outfit-accessories-toggle').waitFor();
+  const button = name => page.getByRole('button', { name, exact: true });
+  const status = (characterId, requestId) => page.evaluate(async ({ characterId, requestId }) => {
+    const end = performance.now() + 15_000;
+    while (performance.now() < end) {
+      const state = await (await fetch('/api/agent/status')).json();
+      const studio = state.clients.find(client => client.role === 'studio' && client.characterId === characterId);
+      if (studio && (!requestId || state.lastEvent?.requestId === requestId)) return { ...state, studio };
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error('Agent did not confirm ' + characterId + ' / ' + requestId);
+  }, { characterId, requestId });
+  const lookRequest = { characterId: 'nukoruku', expression: 'happy', props: { glasses: false } };
+  const send = async (endpoint, payload) => {
+    const receipt = await page.evaluate(async ({ endpoint, payload }) => {
+      const response = await fetch('/api/agent/' + endpoint, {
+        method: 'POST', body: JSON.stringify({ target: 'studio', ...payload }),
+      });
+      return response.json();
+    }, { endpoint, payload });
+    assert.equal(receipt.deliveredTo, 1);
+    return receipt.requestId;
+  };
+  await status('langcore');
+  await button('A').click();
+  const before = await exportLook(page);
+  await button('O').click();
+  await button('Undo').click();
+  await Promise.all([page.waitForRequest(rig), send('state', lookRequest)]);
+  // A separate performance with no character ID follows the pending state selection.
+  const following = await send('perform', { expression: 'happy' });
+  const barrier = await send('state', {});
+  assert.equal((await status('langcore', barrier)).activeRequestId, null);
+  assert.equal(await button('A').getAttribute('aria-pressed'), 'true');
+  assert.ok(await button('Redo').isEnabled());
+  gate.resolve();
+  assert.equal((await status('langcore', following)).lastEvent.event, 'error');
+  await page.getByRole('alert').getByRole('button', { name: /Back to LangCore/ }).click();
+  assert.deepEqual(await exportLook(page), before);
+  await button('Redo').click();
+  assert.equal(await button('O').getAttribute('aria-pressed'), 'true');
+
+  await page.unroute(rig);
+  // Leave this request pending until the renderer cancels it.
+  await page.route(rig, () => {});
+  const [request, interrupted] = await Promise.all([page.waitForRequest(rig), send('perform', lookRequest)]);
+  const cancelled = page.waitForEvent('requestfailed', failed => failed === request);
+  await send('interrupt', { resetState: true });
+  assert.equal((await status('langcore', interrupted)).lastEvent.event, 'interrupted');
+  await cancelled;
+  await page.unroute(rig);
+  assert.equal((await exportLook(page)).activeVowelId, 'O');
+
+  const unknown = await send('state', { ...lookRequest, characterId: 'missing-character' });
+  await status('langcore', unknown);
+  assert.equal((await exportLook(page)).activeVowelId, 'O');
+  const ready = Promise.withResolvers();
+  t.after(() => ready.resolve());
+  await page.route(rig, async route => {
+    await ready.promise;
+    await route.continue();
+  });
+  const [, clip] = await Promise.all([page.waitForRequest(rig), send('perform', lookRequest)]);
+  // A later state acknowledgement proves the renderer has processed the clip request.
+  const ack = await send('state', { props: { bow_head_L: false } });
+  assert.equal((await status('langcore', ack)).activeRequestId, null);
+  ready.resolve();
+  const installed = await status('nukoruku', clip);
+  assert.ok(['started', 'done'].includes(installed.lastEvent.event));
+  assert.equal(installed.studio.props.find(prop => prop.id === 'glasses').visible, false);
+  const look = await exportLook(page);
+  assert.equal(look.activeExpressionId, 'happy');
+  assert.equal(look.activeVowelId, null);
+  assert.equal(look.partStates.glasses.visible, false);
+  assert.equal(look.partStates.bow_head_L.visible, false);
+  assert.ok(await button('Undo').isDisabled());
 });

@@ -108,10 +108,10 @@ import type { HoloCardFrameInput } from './components/HoloCardStage';
 
 // Loaded on demand so the WebGL2 Holo Card showcase, procedural textures, and offline exporter
 // add zero bytes to the initial Studio bundle.
-const LazyHoloCardStage = lazy(() =>
-  import('./components/HoloCardStage').then((m) => ({ default: m.HoloCardStage }))
-);
-const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
+const LazyHoloCardStage = lazyPanel(() => import('./components/HoloCardStage'), 'HoloCardStage');
+// Load these independently so the exporter never imports a failed stage URL for their shared shader.
+const loadHoloCardExporter = () => import('./engine/holoCardExport');
+const LazySarCardStage = lazyPanel(() => import('./sarCard/SarCardStage'), 'default');
 const LazyLayerAssemblerModal = lazyPanel(() => import('./components/LayerAssemblerModal'), 'default');
 import { requestMic, type MicDevice } from './engine/micDevice';
 import { useMicDevice } from './hooks/useMicDevice';
@@ -131,9 +131,7 @@ const LazyMusicPlayerBar = lazy(() =>
 import { TrackingDock } from './components/TrackingDock';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
 import type { HeadAngles } from './components/headDirections';
-const LazyMiniStagePipView = lazy(() =>
-  import('./components/MiniStagePipView').then((m) => ({ default: m.MiniStagePipView }))
-);
+const LazyMiniStagePipView = lazyPanel(() => import('./components/MiniStagePipView'), 'MiniStagePipView');
 import type { MobileSheetId } from './components/MobileStudioChrome';
 import { LazyChunkBoundary, lazyPanel } from './components/LazyChunkBoundary';
 import { createRetryableLazy, LAZY_CHUNK_COPY } from './components/lazyChunkLoader';
@@ -227,9 +225,7 @@ import {
   resolvePetCloseResult,
   shouldPauseStudioAgentDriver,
 } from './stage/stageModes';
-const LazyStageCastPanel = lazy(() =>
-  import('./stage/StageCastPanel').then((m) => ({ default: m.StageCastPanel }))
-);
+const LazyStageCastPanel = lazyPanel(() => import('./stage/StageCastPanel'), 'StageCastPanel');
 import { getKeyframesDurationSec } from './engine/agentTimeline';
 import {
   ACCESSORY_REPO_STORAGE_KEY,
@@ -245,7 +241,9 @@ import {
   accessoryPartGeometry,
   accessoryPartId,
   augmentRigManifest,
+  createAccessoryEditMapper,
   fitAccessoryDimensions,
+  loadedAccessories,
   parseWorn,
   serializeWorn,
   snapshotRigForExport,
@@ -314,6 +312,8 @@ import {
   UNAVAILABLE_OBS_STATUS,
   bankMirrorImpulse,
   buildObsTransparentUrl,
+  decodeParamValues,
+  encodeParamValues,
   resolveObsLocalPhysics,
   resolveObsViewLock,
   type ObsBridgeMessage,
@@ -394,6 +394,11 @@ const petSpeechMouth: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0 }
 
 type CharacterSwitch =
   | { id: CharacterId; source: 'studio' }
+  | {
+      id: CharacterId; source: 'agent'; expression?: string; props?: Record<string, boolean>;
+      ready?: Promise<boolean>;
+      finish?: (installed: boolean) => void;
+    }
   | { id: CharacterId; source: 'pet'; pose?: ParamValues };
 
 interface HistorySnapshot {
@@ -605,6 +610,7 @@ export function App() {
   const resumeLoadedRig = useRef<CharacterId | null>(null);
   const rigLoadControllerRef = useRef<AbortController | null>(null);
   const pendingSwitch = useRef<CharacterSwitch | null>(null);
+  const characterSelectionChanged = useRef(false);
   const [shownPack, setShownPack] = useState<CharacterPack | null>(null);
   const shownCharacterId = shownPack?.id ?? null;
   const [contextRestoreTick, setContextRestoreTick] = useState(0);
@@ -630,6 +636,8 @@ export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [manifest, setManifest] = useState<RigManifest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const loadErrorRef = useRef(loadError);
+  loadErrorRef.current = loadError;
 
   const [trackingMode, setTrackingMode] = useState<TrackingMode>(initialQueryRef.current.mode);
   const [cursorEyesOnly, setCursorEyesOnly] = useState<boolean>(false);
@@ -1027,7 +1035,8 @@ export function App() {
     startPanY: number;
     startDist: number;
     startZoom: number;
-    lastTapTime: number;
+    tapStart: number | null;
+    lastTap: { time: number; x: number; y: number } | null;
   }>({
     mode: 'none',
     startX: 0,
@@ -1036,7 +1045,8 @@ export function App() {
     startPanY: 0,
     startDist: 1,
     startZoom: 1,
-    lastTapTime: 0,
+    tapStart: null,
+    lastTap: null,
   });
 
   const mockTrackingRef = useRef<MockTrackingState | null>(null);
@@ -1421,12 +1431,20 @@ export function App() {
   buildPetSyncStateRef.current = buildPetSyncState;
   const requestCharacterSwitch = useCallback((request: CharacterSwitch) => {
     const { id } = request;
+    const previous = pendingSwitch.current;
     if (id === targetCharacterIdRef.current) {
-      if (request.source === 'pet' && request.pose && pendingSwitch.current?.id === id) {
+      if (request.source === 'agent' || (request.source === 'pet' && request.pose && pendingSwitch.current?.id === id)) {
+        if (previous?.source === 'agent') previous.finish?.(false);
         pendingSwitch.current = request;
+        if (loadErrorRef.current && rendererRef.current) {
+          setLoadError(null);
+          setContextRestoreTick(n => n + 1);
+        }
       }
       return;
     }
+    if (previous?.source === 'agent') previous.finish?.(false);
+    characterSelectionChanged.current = true;
     rigLoadControllerRef.current?.abort();
     rigLoadControllerRef.current = null;
     window.clearTimeout(toastTimerRef.current);
@@ -1850,10 +1868,22 @@ export function App() {
         const firstInstall = !previous && !switching && pack.id === initialQueryRef.current.charId;
         const restoreEdits = !isObsMode && (firstInstall ||
           (previous?.packId === baseData.packId && rigEditKeyRef.current === editKey));
-        const { initialParts, initialDefaults, initialOpacities } = initializeRigParts(
-          data.parts,
-          restoreEdits ? partStatesRef.current : undefined
-        );
+        let edits = restoreEdits ? partStatesRef.current : undefined;
+        if (!restoreEdits && !isObsMode && previous && manifestRef.current && wearable.length) {
+          const remap = createAccessoryEditMapper(previous, manifestRef.current, data, wearable, baseData);
+          edits = remap(partStatesRef.current, {}).partStates;
+        }
+        const { initialParts: rigParts, initialDefaults, initialOpacities } = initializeRigParts(data.parts, edits);
+        const agent = switching?.source === 'agent' ? switching : null;
+        const preset = agent?.expression ? resolveExpressionPreset(agent.expression, pack) : undefined;
+        const expressionId = switching ? preset?.id ?? 'default' : activeExpressionRef.current;
+        const patch = agent?.props && computePartVisibilityPatch({
+          partStates: rigParts,
+          entries: Object.fromEntries(Object.entries(agent.props).filter(([id]) => Object.hasOwn(rigParts, id))),
+          expressionVisibility: preset?.partVisibility,
+          exprPartOverrides: {},
+        });
+        const initialParts = patch?.nextBase ?? rigParts;
         const obsBaseVis =
           syncedControlRef.current?.basePartVisibility ?? syncedControlRef.current?.partVisibility;
         if (isObsMode && obsBaseVis) {
@@ -1876,10 +1906,10 @@ export function App() {
           }
         }
 
-        const overrides = switching ? {} : exprPartOverridesRef.current;
+        const overrides = switching ? patch?.nextOverrides ?? {} : exprPartOverridesRef.current;
         const initialEffectiveVis = computeEffectiveVisibility(
           initialParts,
-          switching ? 'default' : activeExpressionRef.current,
+          expressionId,
           pack,
           initialDefaults,
           overrides
@@ -1912,18 +1942,19 @@ export function App() {
           setManifest(data);
           setPartStates(initialParts);
           resetStagePhysics();
-          // Studio and Pet both commit the requested pose only after installation.
+          // Commit the requested pose only after installation.
           if (switching) {
             const nextPose = switching.source === 'pet' && switching.pose ? switching.pose : {
               ...resolveExpressionPreset('default', activePackRef.current)?.params,
               ...resolveExpressionPreset('default', pack)?.params,
+              ...preset?.params,
             };
             targetExprRef.current = null;
             Object.assign(manualParamsRef.current, nextPose);
             liveParamStoreRef.current.patch(nextPose);
             exprPartOverridesRef.current = overrides;
             setExprPartOverrides(overrides);
-            setActiveExpressionId('default');
+            setActiveExpressionId(expressionId);
             setActiveVowelId(null);
           }
           if (restoreEdits && firstInstall) {
@@ -1957,9 +1988,25 @@ export function App() {
 
   useEffect(() => {
     const request = pendingSwitch.current;
+    if (request?.source === 'agent' && (request.id !== targetCharacterId || loadError)) {
+      request.finish?.(false);
+      if (request.id !== targetCharacterId) pendingSwitch.current = null;
+      return;
+    }
     if (!request || request.id !== shownCharacterId || shownCharacterId !== targetCharacterId || loadError) return;
     pendingSwitch.current = null;
     if (request.source === 'pet') return;
+    if (request.source === 'agent') {
+      request.finish?.(true);
+      pushSharedControl({
+        characterId: shownCharacterId,
+        expressionId: activeExpressionRef.current,
+        exprPartOverrides: exprPartOverridesRef.current,
+        basePartVisibility: extractBaseVisibility(partStatesRef.current),
+        partVisibility: extractBaseVisibility(effectivePartStatesRef.current),
+      });
+      return;
+    }
     pushSharedControl({ characterId: shownCharacterId });
     showToast(`${t.characterSwitched} ${activeCopy.name}`);
   }, [activeCopy.name, loadError, pushSharedControl, showToast, shownCharacterId, t.characterSwitched, targetCharacterId]);
@@ -2004,14 +2051,20 @@ export function App() {
       ) {
         return;
       }
-      const states: Record<string, { visible: boolean; opacity: number }> = {};
-      const nextDefaults: Record<string, boolean> = {};
-      const nextOpacities: Record<string, number> = {};
-      for (const p of next.parts) {
-        states[p.id] = partStatesRef.current[p.id] ?? { visible: p.visible, opacity: p.opacity };
-        nextDefaults[p.id] = p.visible;
-        nextOpacities[p.id] = p.opacity;
+      let edits = partStatesRef.current;
+      if (!isObsMode && manifestRef.current) {
+        // Wearing a picture changes the available layers independently of undoable pose edits.
+        const remap = createAccessoryEditMapper(base, manifestRef.current, next, wearable);
+        const current = remap(edits, exprPartOverridesRef.current);
+        edits = current.partStates;
+        exprPartOverridesRef.current = current.exprPartOverrides;
+        setExprPartOverrides(current.exprPartOverrides);
+        for (const snap of [...undoStackRef.current, ...redoStackRef.current]) {
+          Object.assign(snap, remap(snap.partStates, snap.exprPartOverrides));
+        }
       }
+      const { initialParts: states, initialDefaults: nextDefaults, initialOpacities: nextOpacities } =
+        initializeRigParts(next.parts, edits);
       const nextEffectiveVis = computeEffectiveVisibility(
         states,
         activeExpressionRef.current,
@@ -2024,7 +2077,7 @@ export function App() {
       setPartStates(states);
     })();
     return () => controller.abort();
-  }, [computeEffectiveVisibility, dropExpiredAccessories, rendererRef, requestedPack, shownPack, showToast, targetCharacterId, wornStructureKey]);
+  }, [computeEffectiveVisibility, dropExpiredAccessories, isObsMode, rendererRef, requestedPack, shownPack, showToast, targetCharacterId, wornStructureKey]);
 
   useEffect(() => {
     const base = baseManifestRef.current;
@@ -2177,6 +2230,8 @@ export function App() {
           if (
             opts?.autoSelectCharacter &&
             !obsSnapshotCharacterRef.current &&
+            // A later return to the initial character is still an explicit selection.
+            !characterSelectionChanged.current &&
             targetCharacterIdRef.current === initialQueryRef.current.charId
           ) {
             const rawChar = initialQueryRef.current.rawCharParam;
@@ -3144,8 +3199,19 @@ export function App() {
     showToast(extras.toastPhysicsReset, { canUndo: true });
   }, [extras.resetPhysics, extras.toastPhysicsReset, physicsRef, pushHistory, showToast]);
 
+  const leaveIdleTracking = useCallback(() => {
+    if (petOpenRef.current || mockTrackingRef.current?.enabled ||
+      trackerRef.current.isRunning() || cameraStartRef.current) return;
+    restorePrivacyMode();
+    if (trackingModeRef.current === 'webcam') {
+      trackingModeRef.current = 'cursor';
+      setTrackingMode('cursor');
+    }
+  }, [restorePrivacyMode, trackerRef]);
+
   const handleChangeTrackingSource = useCallback(
     (src: TrackingSource) => {
+      const changed = trackingSourceRef.current !== src;
       trackingSourceRef.current = src;
       setTrackingSource(src);
       try {
@@ -3165,11 +3231,16 @@ export function App() {
       } else if (src === 'iphone') {
         restorePrivacyMode();
       }
+      if (changed && (src === 'webcam' || !iphoneStatusRef.current.connected)) {
+        leaveIdleTracking();
+      }
       if (plan.resetTelemetry) {
         setTelemetry(IDLE_TELEMETRY);
+      } else if (changed && !petOpenRef.current) {
+        setTelemetry(prev => prev.error ? IDLE_TELEMETRY : prev);
       }
     },
-    [clearCamera, restorePrivacyMode, trackerRef]
+    [clearCamera, leaveIdleTracking, restorePrivacyMode, trackerRef]
   );
 
   const stopGyro = useCallback(
@@ -3856,17 +3927,21 @@ export function App() {
     if (iphoneStatusRef.current.connected) {
       setIphoneConnecting(true);
       try {
-        const st = await iphoneTrackerRef.current.disconnectPhone();
-        setIphoneStatus(st);
-      } catch {
-        const fallback = iphoneTrackerRef.current.getStatus();
-        setIphoneStatus({ ...fallback, connected: false, receiving: false, pps: 0 });
-      } finally {
-        setIphoneConnecting(false);
-      }
-      if (getTrackingSource() === 'iphone') {
+        // The player clears its local status even when the stop request never reaches the bridge.
+        const tracker = iphoneTrackerRef.current;
+        await tracker.disconnectPhone();
+        const status = await tracker.probeBridge();
+        if (status) setIphoneStatus(status);
+        if (getTrackingSource() !== 'iphone') return;
+        if (!status || status.connected) {
+          showToast(t.toastIphoneDisconnectFailed);
+          return;
+        }
+        leaveIdleTracking();
         setTelemetry(IDLE_TELEMETRY);
         showToast(t.toastIphoneDisconnected);
+      } finally {
+        setIphoneConnecting(false);
       }
       return;
     }
@@ -3935,10 +4010,12 @@ export function App() {
     iphoneIpInput,
     iphonePortInput,
     iphoneTrackerRef,
+    leaveIdleTracking,
     pushSharedControl,
     showToast,
     t.iphoneBridgeLocalOnly,
     t.toastIphoneConnectFailed,
+    t.toastIphoneDisconnectFailed,
     t.toastIphoneDisconnected,
     t.toastIphoneInvalidIp,
     t.toastIphoneNeedIp,
@@ -4096,6 +4173,8 @@ export function App() {
             effectiveSource === 'iphone' &&
             !trackerRef.current.isRunning()
           ) {
+            // A different Studio tab can stop the shared bridge.
+            if (!isObsMode && iphoneStatusRef.current.connected) leaveIdleTracking();
             setTelemetry((prev) =>
               prev.error ? { ...IDLE_TELEMETRY, error: prev.error } : IDLE_TELEMETRY
             );
@@ -4167,6 +4246,7 @@ export function App() {
           }
         },
         onHotkey: (hk) => {
+          if (!isObsMode && getTrackingSource() !== 'iphone') return;
           const presets = listExpressionPresets(activePackRef.current);
           if (hk >= 1 && hk <= presets.length) {
             const preset = presets[hk - 1];
@@ -4191,7 +4271,7 @@ export function App() {
       cancelled = true;
       tracker.unsubscribe();
     };
-  }, [bridges?.iphone, getTrackingSource, iphoneTrackerRef, isObsMode, trackerRef]);
+  }, [bridges?.iphone, getTrackingSource, iphoneTrackerRef, isObsMode, leaveIdleTracking, trackerRef]);
 
   const shownCharacterIdRef = useRef(shownCharacterId);
   shownCharacterIdRef.current = hideObsCast ? null : shownCharacterId;
@@ -4202,7 +4282,8 @@ export function App() {
     const sock = obsSocketRef.current;
     if (!sock?.isOpen()) return;
     const seq = ++obsStateSyncSeqRef.current;
-    const resolvedAccessories = await prepareAccessoriesForObsSync(wornAccessoriesRef.current);
+    const installed = loadedAccessories(baseManifestRef.current, manifestRef.current, wornAccessoriesRef.current);
+    const resolvedAccessories = await prepareAccessoriesForObsSync(installed);
     if (seq !== obsStateSyncSeqRef.current || obsSocketRef.current !== sock) return;
     const opts = renderOptionsRef.current;
     const syncedView =
@@ -4215,6 +4296,7 @@ export function App() {
           };
     const charId = shownCharacterIdRef.current ?? targetCharacterIdRef.current;
     const partStatesReady = charId === shownCharacterIdRef.current;
+    const cast = stageCastRef.current;
     const snapshot: ObsStageSnapshot = {
       characterId: charId,
       packageRepos: loadedPackagesRef.current.map((p) => p.repo.spec),
@@ -4227,14 +4309,20 @@ export function App() {
         : {}),
       physicsConfig: physicsConfigRef.current,
       trackingConfig: trackingConfigRef.current,
-      stageCast: stageCastRef.current,
+      stageCast: {
+        main: cast.main,
+        guests: cast.guests.map(({ heldPose: _, ...guest }) => {
+          const held = !guest.linked && guestRuntimesRef.current.get(guest.key)?.getHeldPose();
+          return held ? { ...guest, heldPose: encodeParamValues(held) } : guest;
+        }),
+      },
       wornAccessories: resolvedAccessories,
       head9AxisEnabled: opts.head9AxisEnabled ?? true,
       view: syncedView,
       updatedAt: Date.now(),
     };
     sock.sendState(snapshot);
-  }, [isObsMode]);
+  }, [guestRuntimesRef, isObsMode]);
 
   const pushObsSnapshotRef = useRef(pushObsSnapshot);
   pushObsSnapshotRef.current = pushObsSnapshot;
@@ -4330,7 +4418,10 @@ export function App() {
         const sourceGuests = Array.isArray(state.stageCast.guests) ? state.stageCast.guests : [];
         const nextCast = recoverIfUnlinked({
           main: state.stageCast.main ?? createSoloCast().main,
-          guests: sourceGuests.filter((g) => findCharacterPack(g.characterId)).slice(0, MAX_GUESTS),
+          guests: sourceGuests.filter((g) => findCharacterPack(g.characterId)).slice(0, MAX_GUESTS)
+            .map(({ heldPose, ...guest }) => !guest.linked && Array.isArray(heldPose)
+              ? { ...guest, heldPose: decodeParamValues(heldPose) }
+              : guest),
         }, sourceGuests);
         const castKey = JSON.stringify(nextCast);
         if (castKey !== obsLastAppliedKeysRef.current.cast) {
@@ -4638,16 +4729,60 @@ export function App() {
         };
       },
       onExpression: (expressionId) => {
+        const request = pendingSwitch.current;
+        if (request?.source === 'agent') {
+          request.expression = expressionId;
+          return;
+        }
         const preset = resolveExpressionPreset(expressionId, activePackRef.current);
         if (!preset) return;
         handleSelectExpressionRef.current(preset.id);
       },
       onProps: (propsPatch) => {
+        const request = pendingSwitch.current;
+        if (request?.source === 'agent') {
+          request.props = { ...request.props, ...propsPatch };
+          return;
+        }
         applyPartVisibilityPatch(propsPatch);
       },
-      onCharacter: (charId) => {
+      prepareCharacter: (charId, signal) => {
+        if (!charId) {
+          const pending = pendingSwitch.current;
+          return pending?.source === 'agent' ? pending.ready ?? true : true;
+        }
         const matched = findCharacterPack(charId);
-        if (!matched) return;
+        if (!matched || !rendererRef.current) return false;
+        if (isObsMode) {
+          // Only a standalone source can replace an unavailable private or linked character.
+          if (obsStudioConnectedRef.current) return false;
+          characterSelectionChanged.current = true;
+          setMissingObsCharacter(false);
+        }
+        const installed = baseManifestRef.current?.packId;
+        if (matched.id !== installed) {
+          const request: CharacterSwitch = { id: matched.id, source: 'agent' };
+          request.ready = new Promise<boolean>(resolve => {
+            const cancel = () => {
+              if (pendingSwitch.current !== request) return;
+              pendingSwitch.current = null;
+              requestCharacterSwitch({ id: installed ?? DEFAULT_CHARACTER_ID, source: 'studio' });
+              resolve(false);
+            };
+            signal?.addEventListener('abort', cancel, { once: true });
+            request.finish = success => {
+              signal?.removeEventListener('abort', cancel);
+              resolve(success);
+            };
+          });
+          requestCharacterSwitch(request);
+          return request.ready;
+        }
+        if (matched.id !== targetCharacterIdRef.current) {
+          requestCharacterSwitch({ id: matched.id, source: 'agent' });
+          return true;
+        }
+        // Re-selecting the current character explicitly resets its face.
         const resetFacialParams = {
           ...resolveExpressionPreset('default', activePackRef.current)?.params,
           ...resolveExpressionPreset('default', matched)?.params,
@@ -4659,8 +4794,8 @@ export function App() {
         setExprPartOverrides({});
         setActiveExpressionId('default');
         setActiveVowelId(null);
-        setTargetCharacterId(matched.id);
         pushSharedControl({ characterId: matched.id, expressionId: 'default', exprPartOverrides: {} });
+        return true;
       },
     });
 
@@ -4684,7 +4819,7 @@ export function App() {
         agentDriverRef.current = null;
       }
     };
-  }, [computeEffectiveVisibility, liveParamStoreRef, pushSharedControl, shouldConnectAgent]);
+  }, [applyPartVisibilityPatch, isObsMode, liveParamStoreRef, pushSharedControl, requestCharacterSwitch, shouldConnectAgent]);
 
   useEffect(() => {
     const obsMirrorStreaming =
@@ -5214,6 +5349,11 @@ export function App() {
 
   const handleStageDoubleClick = (e: React.MouseEvent) => {
     if (e.target !== canvasRef.current) return;
+    // Some browsers also emit a mouse double-click for taps already handled on touchend.
+    const { sourceCapabilities } = e.nativeEvent as MouseEvent & {
+      sourceCapabilities?: { firesTouchEvents: boolean } | null;
+    };
+    if (sourceCapabilities?.firesTouchEvents) return;
     handleResetView();
   };
 
@@ -5221,16 +5361,11 @@ export function App() {
   const handleStageTouchStart = (e: React.TouchEvent) => {
     if (e.target !== canvasRef.current) return;
     const g = touchGestureRef.current;
-    if (e.touches.length === 1) {
-      const touch = e.touches[0];
-      const now = Date.now();
-      if (now - g.lastTapTime < 280 && Math.hypot(touch.clientX - g.startX, touch.clientY - g.startY) < 24) {
-        handleResetView();
-        g.lastTapTime = 0;
-        g.mode = 'none';
-        return;
-      }
-      g.lastTapTime = now;
+    // A second finger on the editor belongs to the editor, not to a stage pinch.
+    const touches = e.targetTouches;
+    if (touches.length === 1) {
+      const touch = touches[0];
+      g.tapStart = e.touches.length === 1 ? e.timeStamp : null;
       g.mode = 'single';
       g.startX = touch.clientX;
       g.startY = touch.clientY;
@@ -5246,10 +5381,9 @@ export function App() {
           y: Math.max(-1, Math.min(1, ny)),
         };
       }
-    } else if (e.touches.length === 2) {
-      const [t0, t1] = [e.touches[0], e.touches[1]];
+    } else if (touches.length === 2) {
+      const [t0, t1] = [touches[0], touches[1]];
       const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
-      g.lastTapTime = 0;
       g.mode = 'pinch';
       g.startDist = Math.max(10, dist);
       g.startZoom = renderOptionsRef.current.zoom;
@@ -5261,10 +5395,12 @@ export function App() {
   };
 
   const handleStageTouchMove = (e: React.TouchEvent) => {
+    if (e.target !== canvasRef.current) return;
     const g = touchGestureRef.current;
-    if (g.mode === 'single' && e.touches.length === 1) {
-      const touch = e.touches[0];
-      if (Math.hypot(touch.clientX - g.startX, touch.clientY - g.startY) > 12) g.lastTapTime = 0;
+    const touches = e.targetTouches;
+    if (g.mode === 'single' && touches.length === 1) {
+      const touch = touches[0];
+      if (Math.hypot(touch.clientX - g.startX, touch.clientY - g.startY) > 12) g.tapStart = null;
       if (trackingModeRef.current === 'cursor') {
         pointerClientRef.current = { x: touch.clientX, y: touch.clientY, active: true };
         const nx = (touch.clientX / window.innerWidth) * 2 - 1;
@@ -5275,15 +5411,15 @@ export function App() {
         };
       } else {
         const dx = ((touch.clientX - g.startX) / (canvasRef.current?.clientWidth || window.innerWidth)) * 2;
-        const dy = -((touch.clientY - g.startY) / window.innerHeight) * 2;
+        const dy = -((touch.clientY - g.startY) / (canvasRef.current?.clientHeight || window.innerHeight)) * 2;
         setRenderOptions((prev) => ({
           ...prev,
           panX: clampPan(g.startPanX + dx, prev.zoom),
           panY: clampPan(g.startPanY + dy, prev.zoom),
         }));
       }
-    } else if (g.mode === 'pinch' && e.touches.length === 2) {
-      const [t0, t1] = [e.touches[0], e.touches[1]];
+    } else if (g.mode === 'pinch' && touches.length === 2) {
+      const [t0, t1] = [touches[0], touches[1]];
       const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
       const midX = (t0.clientX + t1.clientX) * 0.5;
       const midY = (t0.clientY + t1.clientY) * 0.5;
@@ -5302,9 +5438,21 @@ export function App() {
   };
 
   const handleStageTouchEnd = (e: React.TouchEvent) => {
-    if (e.touches.length === 0) {
-      touchGestureRef.current.mode = 'none';
+    if (e.target !== canvasRef.current || e.targetTouches.length > 0) return;
+    const g = touchGestureRef.current;
+    // Wait for release. A second contact can still turn into a drag, pinch or cancellation.
+    const previous = g.lastTap;
+    g.lastTap = null;
+    if (g.mode === 'single' && e.type === 'touchend' && !e.touches.length &&
+        g.tapStart !== null && e.timeStamp - g.tapStart < 280) {
+      if (previous && g.tapStart - previous.time < 280 &&
+          Math.hypot(g.startX - previous.x, g.startY - previous.y) < 24) {
+        handleResetView();
+      } else {
+        g.lastTap = { time: g.tapStart, x: g.startX, y: g.startY };
+      }
     }
+    g.mode = 'none';
   };
 
   const stageCopy = STAGE_COPY[locale];
@@ -5444,6 +5592,9 @@ export function App() {
     document.addEventListener('pointerdown', dismiss, true);
     return () => document.removeEventListener('pointerdown', dismiss, true);
   }, [accessoryPanelOpen, castPanelOpen]);
+
+  // A held Enter belongs to the original control, even when a dialog or menu moves focus.
+  const enterTarget = useRef<EventTarget | null>(null);
 
   // Global keyboard-first studio shortcuts
   useEffect(() => {
@@ -5632,6 +5783,24 @@ export function App() {
           : 'fixed inset-0 overflow-hidden select-none'
       }
       style={safariBleed.active ? { height: safariBleed.bandH } : undefined}
+      onKeyDownCapture={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) {
+          // Ignoring Escape alone still lets the browser cancel the native dialog.
+          if (event.key === 'Escape' && event.target instanceof Element && event.target.closest('dialog[open]')) {
+            event.preventDefault();
+          }
+          return;
+        }
+        if (event.key !== 'Enter') return;
+        if (!event.repeat) enterTarget.current = event.target;
+        else if (enterTarget.current && event.target !== enterTarget.current) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+      onKeyUpCapture={(event) => {
+        if (event.key === 'Enter') enterTarget.current = null;
+      }}
     >
       {/* Preserve the camera stream while the card editor replaces the tracking panel. */}
       {(isObsMode || holoCardOpen) && (
@@ -5949,35 +6118,32 @@ export function App() {
         )}
 
         {holoCardOpen && !isObsMode && !petStatus.open && !miniStageOpen && (
-          <Suspense fallback={null}>
-            <LazyHoloCardStage
-              characterName={activeCopy.name}
-              characterSubtitle={activeCopy.tagline}
-              characterId={activePack.id}
-              characterLoading={isSwitchingCharacter}
-              settings={holoCardSettings}
-              isMobile={isMobile}
-              chromeHidden={chromeHidden}
-              renderHookRef={holoCardRenderRef}
-              live2dCanvasRef={canvasRef}
-              onChangeSettings={handleChangeHoloCardSettings}
-              onShare={handleCopyShareUrl}
-              onExit={handleExitHoloCard}
-              onToast={showToast}
-            />
-          </Suspense>
+          <LazyHoloCardStage
+            loadExporter={loadHoloCardExporter}
+            characterName={activeCopy.name}
+            characterSubtitle={activeCopy.tagline}
+            characterId={activePack.id}
+            characterLoading={isSwitchingCharacter}
+            settings={holoCardSettings}
+            isMobile={isMobile}
+            chromeHidden={chromeHidden}
+            renderHookRef={holoCardRenderRef}
+            live2dCanvasRef={canvasRef}
+            onChangeSettings={handleChangeHoloCardSettings}
+            onShare={handleCopyShareUrl}
+            onClose={handleExitHoloCard}
+            onToast={showToast}
+          />
         )}
 
         {sarCardOpen && !isObsMode && (
-          <Suspense fallback={null}>
-            <LazySarCardStage
-              key={sarCardItem ?? 'new'}
-              openItemId={sarCardItem}
-              remoteItems={sarRemoteItems}
-              head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
-              onClose={handleCloseSarCard}
-            />
-          </Suspense>
+          <LazySarCardStage
+            key={sarCardItem ?? 'new'}
+            openItemId={sarCardItem}
+            remoteItems={sarRemoteItems}
+            head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
+            onClose={handleCloseSarCard}
+          />
         )}
 
         {assemblerOpen && !isObsMode && (
@@ -6405,19 +6571,17 @@ export function App() {
       </main>
 
       {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && castPanelOpen && (
-        <Suspense fallback={null}>
-          <LazyStageCastPanel
-            open={castPanelOpen}
-            onClose={handleCloseCastPanel}
-            cast={stageCast}
-            mainCharacterId={activePack.id}
-            onChangeCast={handleChangeCast}
-            failures={guestFailures}
-            onRetry={handleRetryGuest}
-            onFit={handleResetView}
-            isMobile={isMobile}
-          />
-        </Suspense>
+        <LazyStageCastPanel
+          open={castPanelOpen}
+          onClose={handleCloseCastPanel}
+          cast={stageCast}
+          mainCharacterId={activePack.id}
+          onChangeCast={handleChangeCast}
+          failures={guestFailures}
+          onRetry={handleRetryGuest}
+          onFit={handleResetView}
+          isMobile={isMobile}
+        />
       )}
 
       {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && accessoryPanelOpen && (
@@ -6874,26 +7038,24 @@ export function App() {
       {pipWindow &&
         !pipWindow.closed &&
         createPortal(
-          <Suspense fallback={null}>
-            <LazyMiniStagePipView
-              pipWindow={pipWindow}
-              manifest={manifest}
-              renderConfig={activePack.render}
-              partStates={effectivePartStates}
-              showMeshWireframe={renderOptions.showMeshWireframe}
-              head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
-              customBackground={miniStageCustomBackground}
-              webcamActive={webcamActive || cameraStarting}
-              cameraStarting={cameraStarting}
-              faceDetected={webcamActive && telemetry.faceDetected}
-              renderHookRef={miniStageRenderRef}
-              pipVideoRef={handlePipVideoRef}
-              onToggleCamera={handleToggleCamera}
-              onCalibrate={handleCalibrate}
-              onRecall={handleRecallMiniStage}
-              onPointerLookAt={handleMiniStageLookAt}
-            />
-          </Suspense>,
+          <LazyMiniStagePipView
+            pipWindow={pipWindow}
+            manifest={manifest}
+            renderConfig={activePack.render}
+            partStates={effectivePartStates}
+            showMeshWireframe={renderOptions.showMeshWireframe}
+            head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
+            customBackground={miniStageCustomBackground}
+            webcamActive={webcamActive || cameraStarting}
+            cameraStarting={cameraStarting}
+            faceDetected={webcamActive && telemetry.faceDetected}
+            renderHookRef={miniStageRenderRef}
+            pipVideoRef={handlePipVideoRef}
+            onToggleCamera={handleToggleCamera}
+            onCalibrate={handleCalibrate}
+            onClose={handleRecallMiniStage}
+            onPointerLookAt={handleMiniStageLookAt}
+          />,
           pipWindow.document.body
         )}
     </div>

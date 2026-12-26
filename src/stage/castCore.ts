@@ -28,6 +28,8 @@ export interface GuestActor extends StageActorLayout {
   characterId: CharacterId;
   /** Drawn in front of the main character instead of behind it. */
   front: boolean;
+  /** A viewer joining mid-hold needs this actor's already mirrored, pre-physics pose. */
+  heldPose?: ParamValues;
 }
 
 export interface StageCast<Guest extends StageActorLayout = GuestActor> {

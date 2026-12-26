@@ -156,6 +156,54 @@ browserTest('a saved preset follows the selected model while a custom voice surv
   ]);
 }, { middleware });
 
+browserTest('Studio suspends music on pause, unloads on stop and closes audio on exit', async (_, { page, origin }) => {
+  await page.goto(origin + '/__blank');
+  const studio = await page.evaluateHandle(async () => {
+    history.replaceState({}, '', '/?mode=manual');
+    const { mountAudioStudio } = await import('/tests/helpers/mountAudioStudio.mjs');
+    return mountAudioStudio();
+  });
+  const upload = () => page.locator('input[accept="audio/*"]').setInputFiles({
+    name: 'tone.wav', mimeType: 'audio/wav', buffer: wave('mono'),
+  });
+  const groove = page.getByTestId('music-groove-toggle');
+  const singing = page.getByTestId('music-singing-toggle');
+  const toggle = page.getByTestId('music-play-toggle');
+  await upload();
+  await groove.click();
+  await singing.click();
+  await page.waitForFunction(() => window.__studioDemo.getMusicStats().ctxState === 'running');
+  const graph = await page.evaluateHandle(async () => {
+    const { acquireMediaAudioGraph } = await import('/src/engine/mediaAudioGraph.ts');
+    return acquireMediaAudioGraph(document.querySelector('audio'));
+  });
+  const hearing = () => page.waitForFunction(({ ctx, audioEl, analyser }) => {
+    if (ctx.state !== 'running' || audioEl.paused || audioEl.currentTime < 0.1) return false;
+    const samples = new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(samples);
+    return samples.some(value => value > 0.05);
+  }, graph);
+  await hearing();
+  await toggle.click();
+  await page.waitForFunction(({ ctx }) => ctx.state === 'suspended', graph);
+  assert.ok(await graph.evaluate(({ audioEl }) => audioEl.paused && audioEl.readyState >= audioEl.HAVE_CURRENT_DATA));
+  // Both optional analysers may be switched off while paused. The element still needs its graph.
+  await groove.click();
+  await singing.click();
+  await toggle.click();
+  await hearing();
+  await page.getByTestId('music-stop-btn').click();
+  await page.waitForFunction(({ ctx }) => ctx.state === 'suspended', graph);
+  const unloaded = () => graph.evaluate(({ audioEl }) =>
+    audioEl.paused && !audioEl.hasAttribute('src') && audioEl.readyState === audioEl.HAVE_NOTHING);
+  assert.ok(await unloaded());
+  await upload();
+  await hearing();
+  await studio.evaluate(unmount => unmount());
+  await page.waitForFunction(({ ctx }) => ctx.state === 'closed', graph);
+  assert.ok(await unloaded());
+});
+
 browserTest('groove and singing share one playing element and separate mono from antiphase stereo', async (_, { page, origin }) => {
   await page.goto(origin + '/__blank');
   const result = await page.evaluate(async () => {

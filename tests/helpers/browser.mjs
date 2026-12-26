@@ -81,7 +81,9 @@ after(async () => {
 export function browserTest(name, run, options = {}) {
   test(name, { skip, timeout: options.timeout ?? 60_000 }, async (t) => {
     const { browser, origin } = await (shared ??= startBrowser());
-    const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 960 } });
+    const viewport = { width: 1440, height: 960 };
+    // A context-wide viewport would also stretch Document PiP windows to desktop size.
+    const context = await browser.newContext({ locale: 'en-US', viewport: options.nativePopups ? null : viewport });
     middleware = options.middleware;
     t.after(async () => {
       middleware = undefined;
@@ -90,6 +92,7 @@ export function browserTest(name, run, options = {}) {
     await context.route('**/*', route => new URL(route.request().url()).origin === origin
       ? route.continue() : route.abort());
     const page = await context.newPage();
+    if (options.nativePopups) await page.setViewportSize(viewport);
     page.setDefaultTimeout(15_000);
     await run(t, { browser, origin, context, page, httpServer: server.httpServer });
   });

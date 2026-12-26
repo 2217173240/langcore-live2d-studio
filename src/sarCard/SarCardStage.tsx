@@ -526,7 +526,9 @@ export const SarCardStage = memo(function SarCardStage({
         if (performance.now() - start >= 50) raf = requestAnimationFrame(schedule);
         else schedule();
       };
-      schedule();
+      // The full preview is already drawn. Give the browser a refresh to show
+      // the ready controls before playback starts another expensive frame.
+      raf = requestAnimationFrame(schedule);
     })().catch((e: unknown) => {
       if (sar && sarRef.current === sar) sarRef.current = null;
       if (layers && layersRef.current === layers) layersRef.current = null;

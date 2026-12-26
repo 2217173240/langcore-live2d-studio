@@ -174,21 +174,31 @@ browserTest('Pet reports a failed camera handoff, returns to Follow and keeps in
   await page.getByText('manual', { exact: true }).waitFor({ state: 'attached' });
 });
 
-let bridge;
-browserTest('a delayed iPhone connection cannot reclaim the selected webcam', async (t, { origin, page }) => {
-  const { hostname, port } = new URL(origin);
-  const loopback = Promise.withResolvers();
-  bridge = createBridgeController({
-    createSocket(type) {
-      const socket = createSocket(type);
-      const bind = socket.bind.bind(socket);
-      // Keep both ends of the real UDP request on the isolated browser server's loopback address.
-      socket.bind = (_port, _host, ready) => bind(Number(port), hostname, ready);
-      socket.once('message', loopback.resolve);
-      return socket;
-    },
-  });
-  t.after(() => bridge.close());
+function iphoneTest(name, run) {
+  let bridge;
+  browserTest(name, async (t, { origin, page }) => {
+    const { hostname, port } = new URL(origin);
+    const loopback = Promise.withResolvers();
+    bridge = createBridgeController({
+      createSocket(type) {
+        const socket = createSocket(type);
+        const bind = socket.bind.bind(socket);
+        // Keep both ends of the real UDP request on the isolated browser server's loopback address.
+        socket.bind = (_port, _host, ready) => bind(Number(port), hostname, ready);
+        socket.once('message', loopback.resolve);
+        return socket;
+      },
+    });
+    t.after(() => bridge.close());
+    await page.goto(origin + '/?source=iphone&mode=manual');
+    const button = name => page.getByRole('button', { name, exact: true });
+    await page.getByPlaceholder('e.g. 192.168.1.105').fill(hostname);
+    await page.getByLabel('iPhone UDP Port').fill(port);
+    await run({ page, bridge, button, hostname, port, loopback });
+  }, { middleware: (...args) => bridge.middleware(...args) });
+}
+
+iphoneTest('a delayed iPhone connection cannot reclaim the selected webcam', async ({ page, bridge, button, hostname, port, loopback }) => {
   async function delayReply(action, button) {
     const held = Promise.withResolvers();
     const url = '**/api/iphone/' + action;
@@ -207,10 +217,6 @@ browserTest('a delayed iPhone connection cannot reclaim the selected webcam', as
       await page.getByRole('button', { name: 'Mirror', exact: true }).click();
     };
   }
-  await page.goto(origin + '/?source=iphone&mode=manual');
-  const button = name => page.getByRole('button', { name, exact: true });
-  await page.getByPlaceholder('e.g. 192.168.1.105').fill(hostname);
-  await page.getByLabel('iPhone UDP Port').fill(port);
   const finishConnect = await delayReply('connect', button('Connect iPhone'));
   await button('Webcam').click();
   const camera = page.locator('[data-camera-panel]');
@@ -234,4 +240,84 @@ browserTest('a delayed iPhone connection cannot reclaim the selected webcam', as
   await button('Waiting for iPhone (Stop)').click();
   await button('Connect iPhone').waitFor();
   assert.equal(bridge.getStatus().connected, false);
-}, { middleware: (...args) => bridge.middleware(...args) });
+});
+
+iphoneTest('a failed iPhone stop tells the user to retry and confirmed stops release only Track mode', async ({ page, bridge, button }) => {
+  const connect = button('Connect iPhone');
+  const stop = button('Waiting for iPhone (Stop)');
+  const selectedMode = () => page.getByRole('navigation', { name: 'Tracking mode' })
+    .locator('button[aria-pressed="true"]').getAttribute('aria-label');
+  await connect.click();
+  await stop.waitFor();
+  assert.equal(await selectedMode(), 'Track');
+  await page.route('**/api/iphone/disconnect', route => route.abort('connectionfailed'), { times: 1 });
+  await stop.press('Enter');
+  const notice = page.getByRole('status').filter({ hasText: /disconnect/i }).first();
+  await notice.waitFor();
+  assert.equal(bridge.getStatus().connected, true);
+  assert.match(await notice.textContent(), /try again/i);
+  assert.ok(await stop.isEnabled());
+  await stop.click();
+  await connect.waitFor();
+  assert.equal(bridge.getStatus().connected, false);
+  assert.equal(await selectedMode(), 'Follow');
+  await connect.click();
+  await stop.waitFor();
+  await button('Demo').click();
+  await stop.click();
+  await connect.waitFor();
+  assert.equal(bridge.getStatus().connected, false);
+  assert.equal(await selectedMode(), 'Demo');
+});
+
+iphoneTest('selecting an idle webcam leaves iPhone tracking and keeps camera errors on the webcam tab', async ({ page, button }) => {
+  await button('Connect iPhone').click();
+  await button('Waiting for iPhone (Stop)').waitFor();
+  await button('Webcam').click();
+  const follow = page.getByRole('navigation', { name: 'Tracking mode' }).getByRole('button', { name: 'Follow', exact: true });
+  assert.equal(await follow.getAttribute('aria-pressed'), 'true');
+  await page.locator('[data-camera-panel]').click();
+  const error = page.getByRole('alert').filter({ hasText: /camera/i }).first();
+  await error.waitFor();
+  await button('iPhone VTS').click();
+  await button('Waiting for iPhone (Stop)').waitFor();
+  assert.equal(await error.isVisible(), false);
+});
+
+iphoneTest('a second Studio can stop the shared iPhone without receiving its hotkeys on Webcam', async ({ page, bridge, button, hostname, port }) => {
+  await button('Connect iPhone').click();
+  await button('Waiting for iPhone (Stop)').waitFor();
+  const peer = await page.context().newPage();
+  peer.setDefaultTimeout(15_000);
+  await peer.goto(page.url());
+  await peer.getByRole('button', { name: 'Waiting for iPhone (Stop)' }).waitFor();
+  await peer.getByRole('button', { name: 'Webcam', exact: true }).click();
+  await button('Privacy').click();
+  await button('Turn Off').click();
+  assert.equal(await button('Privacy').getAttribute('aria-pressed'), 'false');
+
+  const phone = createSocket('udp4');
+  let frames;
+  try {
+    phone.bind(0, hostname);
+    await once(phone, 'listening');
+    // Only the first frame carries the hotkey. Keep the stream live until the other tab stops it.
+    phone.send(JSON.stringify({ FaceFound: true, Hotkey: 2 }), Number(port), hostname);
+    const frame = JSON.stringify({ FaceFound: true });
+    frames = setInterval(() => phone.send(frame, Number(port), hostname), 1000 / 30);
+    await page.locator('[data-expr-id="happy"][aria-pressed="true"]').waitFor();
+    await page.getByRole('button', { name: /^Disconnect/ }).waitFor();
+    await peer.getByRole('button', { name: 'iPhone VTS', exact: true }).click();
+    await peer.getByRole('button', { name: /^Disconnect/ }).click();
+    await button('Connect iPhone').waitFor();
+    assert.equal(bridge.getStatus().connected, false);
+  } finally {
+    clearInterval(frames);
+    phone.close();
+  }
+  assert.deepEqual({
+    peerExpression: await peer.locator('[data-expr-id][aria-pressed="true"]').getAttribute('data-expr-id'),
+    follow: await button('Follow').getAttribute('aria-pressed'),
+    privacy: await button('Privacy').getAttribute('aria-pressed'),
+  }, { peerExpression: 'default', follow: 'true', privacy: 'true' });
+});

@@ -10,8 +10,10 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { Live2DPartMeta } from '../types/live2d';
+import { useModalDialog } from '../hooks/useModalDialog';
 import { useI18n } from '../i18n/translations';
 import { resolvePartDownloadHref } from '../utils/optimizedPartSrc';
+import { AssetDownload } from './AssetDownload';
 
 interface PartPreviewModalProps {
   parts: Live2DPartMeta[];
@@ -30,7 +32,6 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
   const [zoom, setZoom] = useState(1.15);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [darkBackdrop, setDarkBackdrop] = useState(false);
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ active: boolean; pointerId: number | null; sx: number; sy: number; ox: number; oy: number }>({
     active: false,
@@ -44,13 +45,7 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
   const currentIdx = activePartId ? parts.findIndex((p) => p.id === activePartId) : -1;
   const part = currentIdx >= 0 ? parts[currentIdx] : null;
 
-  const open = part !== null;
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!open || !dialog) return;
-    dialog.showModal();
-    return () => dialog.close();
-  }, [open]);
+  const dialogRef = useModalDialog(part !== null);
 
   useEffect(() => {
     setZoom(1.15);
@@ -90,38 +85,6 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
   }, [part]);
 
   if (!part) return null;
-
-  const downloadHref = resolvePartDownloadHref(part.src);
-  const handleDownloadClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
-    let resolved: URL;
-    try {
-      resolved = new URL(downloadHref, window.location.href);
-    } catch {
-      return;
-    }
-    if (
-      (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') ||
-      resolved.origin === window.location.origin
-    ) {
-      return;
-    }
-    e.preventDefault();
-    try {
-      const res = await fetch(resolved.href);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = objectUrl;
-      link.download = `${part.id}.png`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-    } catch {
-      window.open(resolved.href, '_blank', 'noopener,noreferrer');
-    }
-  };
 
   const goPrev = () => {
     if (parts.length <= 1) return;
@@ -382,7 +345,7 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               aria-pressed={darkBackdrop}
@@ -402,10 +365,11 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
               <span>{t.previewBackdrop}</span>
             </button>
 
-            <a
-              href={downloadHref}
-              download={`${part.id}.png`}
-              onClick={handleDownloadClick}
+            <AssetDownload
+              key={part.src}
+              href={resolvePartDownloadHref(part.src)}
+              filename={`${part.id}.png`}
+              format="png"
               className="md3-interactive h-8 px-3 rounded-full text-[11.5px] font-semibold flex items-center gap-1"
               style={{
                 background: 'var(--md-sys-color-primary-container)',
@@ -414,7 +378,7 @@ export const PartPreviewModal: React.FC<PartPreviewModalProps> = React.memo(({
             >
               <Download className="w-3.5 h-3.5" />
               <span>{t.downloadPng}</span>
-            </a>
+            </AssetDownload>
           </div>
         </div>
       </div>

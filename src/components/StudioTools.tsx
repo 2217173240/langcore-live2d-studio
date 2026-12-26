@@ -1,6 +1,7 @@
 import { copyTextToClipboard, selectCopyField } from '../utils/clipboard';
 import { useRef, useState } from 'react';
 import { StudioDialog } from './StudioDialog';
+import { AssetDownload } from './AssetDownload';
 import {
   Check, Copy, Camera, ChevronDown, CircleHelp, Download, ExternalLink, EyeOff, Grid3X3, Layers, Link2,
   Moon, Music2, Ribbon, Sun, Upload, Users,
@@ -202,15 +203,6 @@ const sourceCopy = {
 export function SourceNotice({ onClose }: { onClose: () => void }) {
   const { locale } = useI18n();
   const [title, warning, details, code, cancel, agree] = sourceCopy[locale];
-  function download() {
-    const link = document.createElement('a');
-    link.href = import.meta.env.VITE_SOURCE_ZIP;
-    link.download = 'langcore-source.zip';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    onClose();
-  }
   return (
     <StudioDialog title={title} onClose={onClose}>
       <div className="source-notice">
@@ -221,7 +213,10 @@ export function SourceNotice({ onClose }: { onClose: () => void }) {
           className="inline-flex items-center gap-1 py-3 text-sm underline">© 2026 Misakago · README.txt <ExternalLink size={14} /></a>
         <div className="mt-2 flex flex-wrap justify-end gap-2">
           <button type="button" className="min-h-11 rounded-full px-4 cursor-pointer" onClick={onClose}>{cancel}</button>
-          <button type="button" className="min-h-11 rounded-full px-5 font-semibold cursor-pointer bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]" onClick={download}>{agree}</button>
+          <AssetDownload href={import.meta.env.VITE_SOURCE_ZIP} filename="langcore-source.zip" format="zip" onDownload={onClose}
+            className="min-h-11 rounded-full px-5 font-semibold cursor-pointer bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]">
+            {agree}
+          </AssetDownload>
         </div>
       </div>
     </StudioDialog>

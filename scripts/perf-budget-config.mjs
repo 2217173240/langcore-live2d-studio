@@ -36,7 +36,7 @@ export const PACK_GROWTH_WARN_RATIO = 1.10;
 export const PACK_BASELINES = {
   'seria': { partCount: 84, maxDim: 1286, pngBytes: 5792110, vramMipBytes: 81184992 },
   'ai-gpt': { partCount: 41, maxDim: 1673, pngBytes: 4261545, vramMipBytes: 37748037 },
-  'ai-grok': { partCount: 41, maxDim: 2048, pngBytes: 4435833, vramMipBytes: 37533280 },
+  'ai-grok': { partCount: 41, maxDim: 2048, pngBytes: 4460290, vramMipBytes: 37678645 },
   'ai-claude': { partCount: 41, maxDim: 2048, pngBytes: 5991409, vramMipBytes: 37532752 },
   'ai-hunyuan': { partCount: 41, maxDim: 2040, pngBytes: 4723282, vramMipBytes: 37224251 },
   'ai-mistral': { partCount: 40, maxDim: 2048, pngBytes: 5343037, vramMipBytes: 37223328 },

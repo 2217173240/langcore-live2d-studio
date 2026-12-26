@@ -4,8 +4,10 @@
  * accessory lands in a sensible spot on any character.
  */
 import type { ParsedRigManifest } from '../characters/types.ts';
+import type { PartStateMap } from '../characters/partVisibility.ts';
 import type { Live2DPartMeta, PartRect } from '../types/live2d.ts';
 import {
+  ACCESSORY_ANCHORS,
   ACCESSORY_LIMITS,
   normalizePlacement,
   parseAccessoryAnchor,
@@ -134,19 +136,57 @@ export function augmentRigManifest(base: ParsedRigManifest, worn: readonly WornA
   };
 }
 
-/** Live placement edits bypass texture loading. Capture them with the URLs that actually loaded. */
+/** An anchor changes the renderer id. Match only appended layers by their stable wearable key. */
+export function createAccessoryEditMapper(
+  base: ParsedRigManifest,
+  previous: ParsedRigManifest,
+  next: ParsedRigManifest,
+  worn: readonly WornAccessory[],
+  replacementBase?: ParsedRigManifest
+) {
+  const oldIds = new Set(previous.parts.slice(base.parts.length).map(part => part.id));
+  const layers = next.parts.slice((replacementBase ?? base).parts.length).map(({ id, visible, opacity }) => {
+    const item = worn.find(w => accessoryPartId(w.anchor, w.key) === id);
+    const from = item && ACCESSORY_ANCHORS.map(anchor => accessoryPartId(anchor, item.key))
+      .find(candidate => oldIds.has(candidate));
+    return { id, from, visible, opacity };
+  });
+  return (states: PartStateMap, overrides: Record<string, boolean>) => {
+    // A different character starts with its own authored layers and expression.
+    const partStates: PartStateMap = replacementBase ? {} : { ...states };
+    const exprPartOverrides: Record<string, boolean> = replacementBase ? {} : { ...overrides };
+    for (const id of oldIds) {
+      delete partStates[id];
+      delete exprPartOverrides[id];
+    }
+    for (const { id, from, visible, opacity } of layers) {
+      partStates[id] = (from && states[from]) || { visible, opacity };
+      if (!replacementBase && from && Object.hasOwn(overrides, from)) exprPartOverrides[id] = overrides[from];
+    }
+    return { partStates, exprPartOverrides };
+  };
+}
+
+/** Keep live placement edits, but only publish pictures and anchors already installed on this rig. */
+export function loadedAccessories(
+  base: ParsedRigManifest | null,
+  loaded: ParsedRigManifest | null,
+  worn: readonly WornAccessory[]
+): WornAccessory[] {
+  if (!base || !loaded || loaded.packId !== base.packId || loaded === base || !worn.length) return [];
+  const current = new Map(worn.map((item) => [accessoryPartId(item.anchor, item.key), item]));
+  return loaded.parts.slice(base.parts.length).flatMap((part) => {
+    const item = current.get(part.id);
+    return item ? [{ ...item, src: part.src }] : [];
+  });
+}
+
 export function snapshotRigForExport(
   base: ParsedRigManifest,
   loaded: ParsedRigManifest,
   worn: readonly WornAccessory[]
 ): ParsedRigManifest {
-  if (loaded === base || !worn.length) return base;
-  const current = new Map(worn.map((item) => [accessoryPartId(item.anchor, item.key), item]));
-  const accessories = loaded.parts.slice(base.parts.length).flatMap((part) => {
-    const item = current.get(part.id);
-    return item ? [{ ...item, src: part.src }] : [];
-  });
-  return augmentRigManifest(base, accessories);
+  return augmentRigManifest(base, loadedAccessories(base, loaded, worn));
 }
 
 /** Generates a random 16-hex-char accessory key matching `KEY_PATTERN`. */

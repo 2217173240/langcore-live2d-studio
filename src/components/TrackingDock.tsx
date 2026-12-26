@@ -168,6 +168,9 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
     telemetryActive: telemetry.active,
   });
   const activeTelemetry = trackingOn ? telemetry : null;
+  // The iPhone tracker can estimate 60 FPS before the bridge has measured a packet rate.
+  const fps = trackingSource === 'iphone' ? iphoneStatus.pps : telemetry.fps;
+  const fpsLabel = Number.isFinite(fps) && fps > 0 ? `${fps} FPS` : null;
   const showCameraViewport = trackingOpen && trackingSource !== 'iphone';
 
   return (
@@ -424,7 +427,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
                   {activeTelemetry.faceDetected ? (
                     <>
                       <CheckCircle2 className="w-3 h-3" />
-                      {activeTelemetry.fps > 0 ? `${activeTelemetry.fps} FPS` : t.captured}
+                      {fpsLabel ?? t.captured}
                     </>
                   ) : (
                     t.waitingFace
@@ -665,7 +668,7 @@ export const TrackingDock: React.FC<TrackingDockProps> = React.memo(({
                   ? t.iphoneConnecting
                   : iphoneStatus.connected
                     ? iphoneStatus.receiving
-                      ? `${t.iphoneDisconnect} (${iphoneStatus.pps || 60} FPS)`
+                      ? fpsLabel ? `${t.iphoneDisconnect} (${fpsLabel})` : t.iphoneDisconnect
                       : t.iphoneWaitingData
                     : t.iphoneConnect}
               </span>
