@@ -1061,6 +1061,14 @@ export function App() {
   targetCharacterIdRef.current = targetCharacterId;
   const trackingSourceRef = useRef(trackingSource);
   trackingSourceRef.current = trackingSource;
+  const getTrackingSource = useCallback(
+    (mobile = isMobileRef.current) => resolveEffectiveTrackingSource({
+      trackingSource: trackingSourceRef.current,
+      isMobile: mobile,
+      isObsMode,
+    }),
+    [isObsMode]
+  );
   const telemetryActiveRef = useRef(telemetry.active);
   telemetryActiveRef.current = telemetry.active;
   const iphoneStatusRef = useRef(iphoneStatus);
@@ -1615,17 +1623,18 @@ export function App() {
       if (mq.matches) reframe();
     };
     const onChange = (e: MediaQueryListEvent) => {
+      const sourceChanged = getTrackingSource(e.matches) !== getTrackingSource();
       isMobileRef.current = e.matches;
       setIsMobile(e.matches);
       if (
-        e.matches &&
+        (e.matches || sourceChanged) &&
         !isObsMode &&
         !petOpenRef.current &&
         !trackerRef.current.isRunning() &&
         !mockTrackingRef.current?.enabled
       ) {
-        setTelemetry((prev) => (prev.error ? prev : IDLE_TELEMETRY));
-        if (trackingModeRef.current === 'webcam') {
+        setTelemetry((prev) => (!sourceChanged && prev.error ? prev : IDLE_TELEMETRY));
+        if (e.matches && trackingModeRef.current === 'webcam') {
           trackingModeRef.current = 'cursor';
           setTrackingMode('cursor');
         }
@@ -1639,7 +1648,7 @@ export function App() {
       mq.removeEventListener('change', onChange);
       orientation.removeEventListener('change', rotate);
     };
-  }, [isObsMode, trackerRef]);
+  }, [getTrackingSource, isObsMode, trackerRef]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -2494,11 +2503,11 @@ export function App() {
       trackingModeRef.current = 'cursor';
       setTrackingMode('cursor');
     }
-    setTelemetry({ ...IDLE_TELEMETRY, error });
+    if (getTrackingSource() === 'webcam') setTelemetry({ ...IDLE_TELEMETRY, error });
     if (isMobileRef.current ? mobileSheetRef.current !== 'tracking' : !document.querySelector('[data-camera-panel]')) {
       showToast(error);
     }
-  }, [clearCamera, isObsMode, showToast, t]);
+  }, [clearCamera, getTrackingSource, isObsMode, showToast, t]);
 
   useEffect(() => {
     const video = resolveWebcamVideoTarget({
@@ -3196,12 +3205,7 @@ export function App() {
       }
       trackingModeRef.current = mode;
       setTrackingMode(mode);
-      const effectiveSource = resolveEffectiveTrackingSource({
-        trackingSource: trackingSourceRef.current,
-        isMobile: isMobileRef.current,
-        isObsMode,
-      });
-      if (mode === 'webcam' && effectiveSource === 'webcam' && !trackerRef.current.isRunning()) {
+      if (mode === 'webcam' && getTrackingSource() === 'webcam' && !trackerRef.current.isRunning()) {
         if (isMobileRef.current) {
           setMobileSheet('tracking');
         }
@@ -3210,8 +3214,8 @@ export function App() {
     },
     [
       clearCamera,
+      getTrackingSource,
       gyroTrackerRef,
-      isObsMode,
       restorePrivacyMode,
       showToast,
       startWebcam,
@@ -3802,14 +3806,17 @@ export function App() {
       if (code === 'BRIDGE_UNAVAILABLE') {
         setIphoneBridgeAvailable(false);
       }
-      setTelemetry({ ...IDLE_TELEMETRY, error: msg });
-      showToast(msg);
+      if (getTrackingSource() === 'iphone') {
+        setTelemetry({ ...IDLE_TELEMETRY, error: msg });
+        showToast(msg);
+      }
     } finally {
       setIphoneConnecting(false);
     }
   }, [
     clearCamera,
     computeEffectiveVisibility,
+    getTrackingSource,
     iphoneIpInput,
     iphonePortInput,
     iphoneTrackerRef,
@@ -3954,11 +3961,7 @@ export function App() {
           if (st.iphoneIp) {
             setIphoneIpInput((cur) => cur || st.iphoneIp);
           }
-          const effectiveSource = resolveEffectiveTrackingSource({
-            trackingSource: trackingSourceRef.current,
-            isMobile: isMobileRef.current,
-            isObsMode,
-          });
+          const effectiveSource = getTrackingSource();
           const autoMode = evaluateIphoneStatusAutoMode({
             isObsMode,
             petOpen: petOpenRef.current,
@@ -4074,7 +4077,7 @@ export function App() {
       cancelled = true;
       tracker.unsubscribe();
     };
-  }, [bridges?.iphone, iphoneTrackerRef, isObsMode, trackerRef]);
+  }, [bridges?.iphone, getTrackingSource, iphoneTrackerRef, isObsMode, trackerRef]);
 
   const shownCharacterIdRef = useRef(shownCharacterId);
   shownCharacterIdRef.current = shownCharacterId;
