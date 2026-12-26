@@ -174,18 +174,15 @@ export interface AgentDriverHooks {
 
 interface QueuedClip {
   requestId: string;
+  playbackId: string;
   payload: AgentPerformRequest;
   allowAudio: boolean;
   allowRecord: boolean;
 }
 
-interface ActiveClip {
+interface ActiveClip extends QueuedClip {
   cancelCompletion?: () => void;
   seq: number;
-  requestId: string;
-  payload: AgentPerformRequest;
-  allowAudio: boolean;
-  allowRecord: boolean;
   startedAtMs: number;
   durationSec: number;
   visemeTimeline: VisemeTimeline | null;
@@ -398,68 +395,13 @@ export class AgentDriverEngine {
     this.paused = next;
     this.firstFrameAfterResume = false;
 
-    if (!next) {
-      // Resume smoothly from the live working pose rather than stale pre-pause params.
-      this.blendOutParams = null;
-      this.blendOutRemaining = 0;
-      this.lastAppliedParams = {};
-      this.smoothedMouth = { ...VISEME_SHAPES.REST };
-      this.smoothedRms = 0;
-      this.stateStartedAtMs = performance.now();
-      this.notifyCapabilitiesChanged();
-      return;
-    }
-
-    // Drop local active/starting/queued clips while another client (e.g. Desktop Pet)
-    // owns rendering. Emit terminal interrupted events only for clips owned by this
-    // client (`allowAudio === true`) so bridge activeRequestId/queueLength stay accurate
-    // without clobbering another client's primary clip on `target: "all"`.
-    this.clipSeq += 1;
-    this.startingClip = false;
-    const droppedStarting = this.startingClipReq;
-    this.startingClipReq = null;
-    const droppedActive = this.active;
-    this.active = null;
-    const droppedQueue = this.queue.splice(0);
-
+    if (next) this.interrupt();
+    else this.stateStartedAtMs = performance.now();
     this.blendOutParams = null;
     this.blendOutRemaining = 0;
     this.lastAppliedParams = {};
     this.smoothedMouth = { ...VISEME_SHAPES.REST };
     this.smoothedRms = 0;
-
-    if (droppedActive) {
-      this.teardownClipResources(droppedActive, false);
-      if (droppedActive.allowAudio) {
-        this.emitEvent('interrupted', {
-          requestId: droppedActive.requestId,
-          queueLength: 0,
-          detail: 'Client paused while another renderer owns playback',
-        });
-      }
-    }
-    if (
-      droppedStarting &&
-      droppedStarting.requestId !== droppedActive?.requestId &&
-      droppedStarting.allowAudio
-    ) {
-      this.emitEvent('interrupted', {
-        requestId: droppedStarting.requestId,
-        queueLength: 0,
-        detail: 'Client paused while another renderer owns playback',
-      });
-    }
-    for (const queued of droppedQueue) {
-      if (queued.allowAudio) {
-        this.emitEvent('interrupted', {
-          requestId: queued.requestId,
-          queueLength: 0,
-          detail: 'Client paused while another renderer owns playback',
-        });
-      }
-    }
-
-    // Inform the bridge immediately so primary routing excludes this paused client.
     this.notifyCapabilitiesChanged();
   }
 
@@ -524,61 +466,38 @@ export class AgentDriverEngine {
     return touched;
   }
 
-  public interrupt(requestId?: string, resetState = false): void {
-    this.clipSeq += 1;
-    this.startingClip = false;
-    const droppedStarting = this.startingClipReq;
-    this.startingClipReq = null;
-    const droppedQueue = this.queue.splice(0);
-    let interruptedActiveId: string | null = null;
+  public interrupt(requestId?: string, resetState = false, primaryOnly = false): void {
+    const matches = (clip: QueuedClip) => !primaryOnly || clip.payload.target === 'primary';
+    const current = this.active ?? this.startingClipReq;
+    const dropped = this.queue.filter(matches);
+    this.queue = this.queue.filter((clip) => !matches(clip));
 
-    if (this.active) {
-      const prevId = this.active.requestId;
-      interruptedActiveId = prevId;
-      const shouldEmit = this.active.allowAudio;
-      this.enterBlendOut();
-      this.teardownClipResources(this.active, false);
-      this.active = null;
-      if (shouldEmit) {
-        this.emitEvent('interrupted', {
-          requestId: prevId,
-          queueLength: 0,
-          state: resetState ? 'idle' : this.semanticState,
-        });
+    // During a primary handoff a former owner can also have explicitly targeted work.
+    if (current && matches(current)) {
+      this.clipSeq += 1;
+      this.startingClip = false;
+      this.startingClipReq = null;
+      if (this.active) {
+        this.enterBlendOut();
+        this.teardownClipResources(this.active, false);
+        this.active = null;
       }
-    } else if (requestId && !droppedStarting) {
-      this.emitEvent('interrupted', {
-        requestId,
-        queueLength: 0,
-        state: resetState ? 'idle' : this.semanticState,
-      });
+      dropped.unshift(current);
     }
-
-    if (
-      droppedStarting &&
-      droppedStarting.requestId !== interruptedActiveId &&
-      droppedStarting.allowAudio
-    ) {
-      this.emitEvent('interrupted', {
-        requestId: droppedStarting.requestId,
-        queueLength: 0,
-        state: resetState ? 'idle' : this.semanticState,
-      });
+    if (resetState) this.setSemanticState('idle', {});
+    if (!current && requestId && !primaryOnly) {
+      this.emitEvent('interrupted', { requestId });
     }
-
-    for (const queued of droppedQueue) {
-      if (queued.allowAudio) {
+    for (const clip of dropped) {
+      if (clip.allowAudio) {
         this.emitEvent('interrupted', {
-          requestId: queued.requestId,
-          queueLength: 0,
-          state: resetState ? 'idle' : this.semanticState,
+          clip,
+          detail: this.paused ? 'Client paused while another renderer owns playback' : undefined,
         });
       }
     }
-
-    if (resetState) {
-      this.setSemanticState('idle', {});
-    }
+    const next = !this.active && !this.startingClip ? this.queue.shift() : undefined;
+    if (next) void this.startClip(next);
   }
 
   public dispose(): void {
@@ -669,7 +588,8 @@ export class AgentDriverEngine {
     event: AgentEventKind,
     fields: {
       requestId?: string;
-      queueLength?: number;
+      clip?: Pick<QueuedClip, 'requestId' | 'playbackId'>;
+      component?: 'audio' | 'recording';
       state?: AgentSemanticState;
       outputPath?: string;
       detail?: string;
@@ -678,8 +598,10 @@ export class AgentDriverEngine {
     this.sendMessage({
       type: 'event',
       event,
-      requestId: fields.requestId,
-      queueLength: fields.queueLength ?? this.queue.length,
+      requestId: fields.clip?.requestId ?? fields.requestId,
+      playbackId: fields.clip?.playbackId,
+      component: fields.component,
+      queueLength: this.queue.length,
       state: fields.state ?? this.semanticState,
       outputPath: fields.outputPath,
       detail: fields.detail,
@@ -703,7 +625,7 @@ export class AgentDriverEngine {
     }
 
     if (msg.type === 'interrupt') {
-      this.interrupt(msg.requestId, msg.resetState);
+      this.interrupt(msg.requestId, msg.resetState, msg.primaryOnly);
       return;
     }
 
@@ -716,8 +638,7 @@ export class AgentDriverEngine {
       if (this.paused) {
         if (msg.allowAudio) {
           this.emitEvent('error', {
-            requestId: msg.requestId,
-            queueLength: 0,
+            clip: msg,
             detail: 'Client is paused while another renderer owns playback',
           });
         }
@@ -725,6 +646,7 @@ export class AgentDriverEngine {
       }
       const clip: QueuedClip = {
         requestId: msg.requestId,
+        playbackId: msg.playbackId,
         payload: msg.payload,
         allowAudio: msg.allowAudio,
         allowRecord: msg.allowRecord,
@@ -738,17 +660,13 @@ export class AgentDriverEngine {
             const dropped = this.queue.shift();
             if (dropped && dropped.allowAudio) {
               this.emitEvent('interrupted', {
-                requestId: dropped.requestId,
-                queueLength: this.queue.length,
+                clip: dropped,
                 detail: 'Dropped from full playback queue',
               });
             }
           }
           this.queue.push(clip);
-          this.emitEvent('queued', {
-            requestId: clip.requestId,
-            queueLength: this.queue.length,
-          });
+          this.emitEvent('queued', { clip });
         } else {
           void this.startClip(clip);
         }
@@ -820,7 +738,7 @@ export class AgentDriverEngine {
     const seq = ++this.clipSeq;
     this.startingClip = true;
     this.startingClipReq = queued;
-    const { requestId, payload, allowAudio, allowRecord } = queued;
+    const { payload, allowAudio, allowRecord } = queued;
 
     let clip: ActiveClip | null = null;
     try {
@@ -879,11 +797,8 @@ export class AgentDriverEngine {
       const willStartAudio = Boolean(allowAudio && (hasAudioUrl || hasAudioBase64));
 
       clip = {
+        ...queued,
         seq,
-        requestId,
-        payload,
-        allowAudio,
-        allowRecord,
         startedAtMs: performance.now(),
         durationSec: initialDur,
         visemeTimeline,
@@ -934,8 +849,7 @@ export class AgentDriverEngine {
       }
 
       this.emitEvent('started', {
-        requestId,
-        queueLength: this.queue.length,
+        clip,
         state: speech ? 'speaking' : this.semanticState,
         detail: audioWarning,
       });
@@ -953,8 +867,7 @@ export class AgentDriverEngine {
         this.startingClipReq = null;
         const next = this.queue.shift();
         this.emitEvent('error', {
-          requestId,
-          queueLength: this.queue.length,
+          clip: queued,
           detail: `Failed to start clip: ${err instanceof Error ? err.message : String(err)}`,
         });
         if (next) {
@@ -1071,7 +984,8 @@ export class AgentDriverEngine {
       addAudioListener('error', () => {
         if (this.active === clip && clip.audioEl === audioEl) {
           this.emitEvent('error', {
-            requestId: clip.requestId,
+            clip,
+            component: 'audio',
             detail: `Audio playback failed: ${audioEl.error?.message ?? 'unknown media error'}`,
           });
           clip.audioEnded = true;
@@ -1233,7 +1147,8 @@ export class AgentDriverEngine {
     const canvas = this.hooks.getCanvas();
     if (!canvas || typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
       this.emitEvent('error', {
-        requestId: clip.requestId,
+        clip,
+        component: 'recording',
         detail: 'Canvas MediaRecorder is unavailable in this environment',
       });
       return;
@@ -1272,7 +1187,8 @@ export class AgentDriverEngine {
         const err = (ev as { error?: unknown } | undefined)?.error;
         const detail = err instanceof Error ? err.message : err ? String(err) : 'MediaRecorder error';
         this.emitEvent('error', {
-          requestId: clip.requestId,
+          clip,
+          component: 'recording',
           detail: `Recording failed: ${detail}`,
         });
       };
@@ -1286,7 +1202,8 @@ export class AgentDriverEngine {
       clip.recorder = null;
       clip.recordChunks = [];
       this.emitEvent('error', {
-        requestId: clip.requestId,
+        clip,
+        component: 'recording',
         detail: `Failed to start recording: ${err instanceof Error ? err.message : String(err)}`,
       });
     }
@@ -1422,7 +1339,8 @@ export class AgentDriverEngine {
             this.teardownAudioOnly(clip);
             effectiveElapsedSec = Math.max(0, (nowMs - clip.startedAtMs) / 1000);
             this.emitEvent('error', {
-              requestId: clip.requestId,
+              clip,
+              component: 'audio',
               detail: 'Audio playback stalled; completing via viseme clock',
             });
           }
@@ -1443,8 +1361,7 @@ export class AgentDriverEngine {
 
     const next = this.queue.shift();
     this.emitEvent('done', {
-      requestId: clip.requestId,
-      queueLength: this.queue.length,
+      clip,
       state: next ? 'speaking' : this.semanticState,
     });
 
@@ -1539,7 +1456,6 @@ export class AgentDriverEngine {
     }
 
     if (uploadRecording && recordSpec && recorder.state !== 'inactive') {
-      const requestId = clip.requestId;
       recorder.onstop = () => {
         stopStreamTracks(recordStream);
         const chunks = clip.recordChunks;
@@ -1548,7 +1464,8 @@ export class AgentDriverEngine {
         if (chunks.length === 0) {
           if (!this.disposed) {
             this.emitEvent('error', {
-              requestId,
+              clip,
+              component: 'recording',
               detail: 'Recording produced no data',
             });
           }
@@ -1557,7 +1474,7 @@ export class AgentDriverEngine {
         const blob = new Blob(chunks, {
           type: recorder.mimeType || 'video/webm',
         });
-        void this.uploadExportBlob(requestId, recordSpec.outputPath, blob);
+        void this.uploadExportBlob(clip.requestId, recordSpec.outputPath, blob, clip.playbackId);
       };
       try {
         recorder.stop();
@@ -1567,7 +1484,8 @@ export class AgentDriverEngine {
         clip.recordChunks = [];
         if (!this.disposed) {
           this.emitEvent('error', {
-            requestId,
+            clip,
+            component: 'recording',
             detail: `Failed to stop recording: ${err instanceof Error ? err.message : String(err)}`,
           });
         }
@@ -1589,14 +1507,18 @@ export class AgentDriverEngine {
   private async uploadExportBlob(
     requestId: string,
     outputPath: string,
-    blob: Blob
+    blob: Blob,
+    playbackId: string
   ): Promise<void> {
     if (this.disposed) return;
+    // Retain only the delivery identity during the upload, not the clip's media or payload.
+    const clip = { requestId, playbackId };
     const controller = new AbortController();
     const timer = globalThis.setTimeout(() => controller.abort(), UPLOAD_EXPORT_TIMEOUT_MS);
     try {
+      const query = new URLSearchParams({ path: outputPath, playbackId });
       const res = await fetch(
-        `/api/agent/upload-export?path=${encodeURIComponent(outputPath)}`,
+        `/api/agent/upload-export?${query}`,
         {
           method: 'POST',
           headers: { 'Content-Type': blob.type || 'video/webm' },
@@ -1609,7 +1531,8 @@ export class AgentDriverEngine {
         const text = await res.text().catch(() => `HTTP ${res.status}`);
         if (this.disposed) return;
         this.emitEvent('error', {
-          requestId,
+          clip,
+          component: 'recording',
           detail: `Export upload failed: ${text}`,
         });
         return;
@@ -1617,7 +1540,7 @@ export class AgentDriverEngine {
       const data = (await res.json()) as { outputPath?: string };
       if (this.disposed) return;
       this.emitEvent('exported', {
-        requestId,
+        clip,
         outputPath: data.outputPath ?? outputPath,
       });
     } catch (err) {
@@ -1626,7 +1549,8 @@ export class AgentDriverEngine {
         ? `Export upload timed out after ${UPLOAD_EXPORT_TIMEOUT_MS}ms`
         : `Export upload error: ${err instanceof Error ? err.message : String(err)}`;
       this.emitEvent('error', {
-        requestId,
+        clip,
+        component: 'recording',
         detail,
       });
     } finally {
