@@ -47,3 +47,7 @@ node --test --test-name-pattern='AgentDriverEngine prevents|interrupt during sta
 本机 TypeScript 检查通过；PCM 非 DEV 守卫 1/1、旧编排契约 5/5、两种真实 browser 各 1/1，相关既有 AgentDriver 测试 4/4。曾遇临时端口并发冲突，分端口复测后通过；不会把失败的合并运行写成绿色。新增测试位于 `tests/experiments/`，默认 test glob / CI 不包含；无新依赖、模型下载、API 调用、用户录音、推送和部署。
 
 这还不是全双工产品：没有真输入/模型服务、语义 backchannel、AEC、真实扬声器排空确认、手机/Electron 设备差异、跨重连 PCM 序列恢复、供应商采样率转换或可靠的 heard-prefix/receipt 协议。也尚未测试普通 Studio TTS / 麦克风 / plugin 和流同时开启的最终嘴型仲裁；已有有限 clip 会抢占实验声道，不是在持续说话时独立演出复杂动作。保持无麦克风/默认离线边界，下一步需在限权授权且小预算条件下接 SDK 事件适配（明确采样率和 response/lease ID、背压、local hard cut 与模型 soft interrupt 区别），先测重叠语音和真设备，不应把这次浏览器的 48 ms 数字观测包装为人耳延迟。
+
+## 独立复验
+
+同日重新创建临时依赖链接及新无头浏览器，先运行 TypeScript noEmit，再运行 6 项契约/非 DEV 守卫与 1 项 PCM 浏览器用例，全部通过且无跳过。第二次 7 块流在第 2 块、未封口时 RMS=0.291、mouth=0.255；跨块三点 RMS=0.304/0.301/0.304；0.704 s 输入封口仍有 4 源，本地硬停切断它们，0.752 s 观察 RMS/queue/mouth=0，越过原排程 1.267 s 到 1.349 s 仍归零。接管后旧端无媒体，新端有实际数字输出；自然排空后 RMS/mouth 均为零。用例耗时 5.02 s，总 5.53 s。行为重现不等于用户耳边延迟、任何真实模型输出或物理 AEC 验收。
