@@ -93,8 +93,18 @@ browserTest('a floating mini stage yields its window to Holo Card and Studio can
     return t.skip('Document Picture-in-Picture is unavailable in this browser');
   }
   const open = page.getByRole('button', { name: /Pop out an always-on-top Mini Stage/ });
-  await open.click();
-  await page.waitForFunction(() => window.documentPictureInPicture.window?.document.querySelector('.mini-stage-tools'));
+  const popOut = async () => {
+    await open.click();
+    await page.waitForFunction(() => window.documentPictureInPicture.window?.document.querySelector('.mini-stage-tools'));
+    await page.bringToFront();
+  };
+  const closeFromStudio = async button => {
+    // This action destroys a different browsing context. Observe PiP closure
+    // directly instead of waiting for a navigation in the Studio tab.
+    await button.press('Enter', { noWaitAfter: true });
+    await page.waitForFunction(() => !window.documentPictureInPicture.window);
+  };
+  await popOut();
   const tools = await page.evaluate(() => {
     const pip = window.documentPictureInPicture.window;
     const toolbar = pip.document.querySelector('.mini-stage-tools');
@@ -110,15 +120,11 @@ browserTest('a floating mini stage yields its window to Holo Card and Studio can
   assert.equal(tools.lang, 'en');
   assert.equal(tools.layout, 'flex');
   assert.ok(tools.controls > 0);
-  await page.bringToFront();
-  await page.getByRole('button', { name: /Toggle .*Holographic Card mode/ }).press('Enter');
-  await page.waitForFunction(() => !window.documentPictureInPicture.window);
+  await closeFromStudio(page.getByRole('button', { name: /Toggle .*Holographic Card mode/ }));
   await page.locator('.holo-studio').waitFor();
   await page.getByRole('button', { name: 'Exit card mode', exact: true }).first().click();
   await open.waitFor();
-  await open.click();
-  await page.bringToFront();
-  await page.getByRole('button', { name: 'Recall to Studio', exact: true }).first().press('Enter');
-  await page.waitForFunction(() => !window.documentPictureInPicture.window);
+  await popOut();
+  await closeFromStudio(page.getByRole('button', { name: 'Recall to Studio', exact: true }).first());
   await open.waitFor();
 });
