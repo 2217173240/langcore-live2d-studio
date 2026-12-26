@@ -16,6 +16,7 @@
     "test": "node --test tests/*.test.mjs",
     "test:pet": "node --test tests/pet*.test.mjs",
     "test:browser": "node --test --test-concurrency=1 tests/browser/*.test.mjs",
+    "qa:pet": "node scripts/qa/check-pet.mjs",
     "mcp:agent": "node scripts/agent-mcp-server.mjs",
     "agent:gemini-live": "node scripts/agent-gemini-live.mjs",
     "workshop:sync": "node scripts/sync-workshop.mjs",

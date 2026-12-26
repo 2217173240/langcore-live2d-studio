@@ -61,7 +61,9 @@ For one local pass, use `pnpm run check`. It builds the app, checks the packs an
 
 Run just the browser journeys with `pnpm run test:browser`. They use local Chrome, isolated profiles and loopback servers. Set `CHROME_PATH` for another install or `REQUIRE_BROWSER_TESTS=1` to require the browser as CI does. For image processing tests, prepare the Python environment with `uv sync --frozen` and install WebP tools and FFmpeg. Use `pnpm run test:pet` for the focused Pet tests.
 
-When a PR check is missing, use **Actions → PR checks → Run workflow** on the relevant branch. Choose `build`, `unit`, or `browser` to run just that group. The default is `build`; `all` is for a full verification. This workflow does not deploy.
+Run `pnpm run qa:pet` after a build to exercise the packaged PetApp and real Electron preload in a temporary, offscreen session. It checks recovery from an unavailable entry and model, transparent rendering and IPC. It skips when the optional Electron binary is unavailable. It does not run the native tray or input poller.
+
+When a PR check is missing, use **Actions → PR checks → Run workflow** on the relevant branch. Choose `build`, `unit`, or `browser` to run just that group. The default is `build`. Use `all` for a full verification. This workflow does not deploy.
 
 ### Large media and offline assets
 
@@ -87,6 +89,8 @@ Filter issues by [`good first issue`](https://github.com/Misakago/langcore-live2
 ## 中文
 
 在项目根目录运行 `pnpm run check` 即可依次检查构建、素材、单元测试和浏览器操作。缺少可选环境时会明确标出跳过项。只复查界面时用 `pnpm run test:browser`，只复查桌宠逻辑时用 `pnpm run test:pet`。
+
+构建后运行 `pnpm run qa:pet`，可在真实 Electron 离屏页面验证加载失败后的恢复、透明画面和进程通信。该命令不接管桌面或托盘，缺少可执行文件时会明确跳过。
 
 中文速查：界面控件在 Studio 层处理，参数含义或变形逻辑变化才涉及引擎。离线拆件工具与网页运行时分开。新演示视频优先链接到发布附件或原帖，仓库保留小封面。角色运行素材、MediaPipe 模型与 WASM 保留在普通 Git 中。引擎实现（[`banana-live2d-player`](https://github.com/banana-live2d/banana-live2d-player)）保持角色无关，角色行为写入 `rig.json` 与标准部位角色；新增角色包请对照 [新角色兼容适配清单](../docs/CHARACTER_COMPATIBILITY_CHECKLIST.md)。
 
