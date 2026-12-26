@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadPhysics } from './physics-probe.mjs';
+import { hasSustainedMotion, loadPhysics } from './physics-probe.mjs';
 
 const args = { json: false, root: fileURLToPath(new URL('../..', import.meta.url)), baseline: null, tol: 5 };
 const argv = process.argv.slice(2);
@@ -123,7 +123,7 @@ function metrics(y) {
   if (d != null) out.zeta = d / Math.sqrt(4 * Math.PI * Math.PI + d * d);
   out.overshootPct = ext.length >= 2 ? (100 * ext[1]) / amp : 0;
   for (let k = N - 1; k >= 0; k--) if (Math.abs(e[k]) > 0.05 * amp) { out.settleS = (k + 1) / 1000; break; }
-  out.unstable = Math.abs(e[N - 1]) > amp;
+  out.unstable = hasSustainedMotion(y);
   return out;
 }
 

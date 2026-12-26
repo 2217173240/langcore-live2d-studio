@@ -16,3 +16,13 @@ export async function loadPhysics(root) {
   const { Live2DPhysicsEngine } = await import(engine);
   return { Live2DPhysicsEngine, createDefaultParams };
 }
+
+// A damped step must lose at least 5% of its peak-to-peak excursion over
+// equal halves of the recording. The range ignores a nonzero resting pose.
+export function hasSustainedMotion(samples) {
+  const half = Math.ceil(samples.length / 2);
+  const range = (window) => Math.max(...window) - Math.min(...window);
+  const early = range(samples.slice(0, half));
+  const late = range(samples.slice(-half));
+  return late > 0.95 * early;
+}
