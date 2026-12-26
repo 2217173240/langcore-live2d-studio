@@ -355,7 +355,7 @@ export class AgentDriverEngine {
     );
   }
 
-  /** Hidden renderers still own their audio, recordings and queue. */
+  /** Audio and the queue can advance without frames. A canvas recording cannot. */
   public setFrameLoopSuspended(suspended: boolean): void {
     if (this.frameLoopSuspended === suspended) return;
     this.frameLoopSuspended = suspended;
@@ -365,6 +365,9 @@ export class AgentDriverEngine {
     if (this.active) this.cancelCompletionTimer(this.active);
     if (suspended) {
       this.cancelFrameWait?.();
+      if (this.active?.recorder && !this.active.recordFailed) {
+        this.discardSuspendedRecording(this.active);
+      }
       this.lastAppliedParams = {};
       this.blendOutParams = null;
       this.blendOutRemaining = 0;
@@ -1195,7 +1198,15 @@ export class AgentDriverEngine {
     });
   }
 
+  private discardSuspendedRecording(clip: ActiveClip): void {
+    this.finishRecording(clip, false);
+    this.emitEvent('error', {
+      clip, component: 'recording', detail: 'Recording canceled because the renderer stopped delivering frames',
+    });
+  }
+
   private startRecording(clip: ActiveClip, spec: AgentRecordSpec, characterId?: string): void {
+    if (this.frameLoopSuspended) return this.discardSuspendedRecording(clip);
     const canvas = this.hooks.getCanvas(characterId);
     if (!canvas || typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
       this.emitEvent('error', {
@@ -1489,7 +1500,10 @@ export class AgentDriverEngine {
   private teardownClipResources(clip: ActiveClip, uploadRecording: boolean): void {
     this.cancelCompletionTimer(clip);
     this.teardownAudioOnly(clip);
+    this.finishRecording(clip, uploadRecording);
+  }
 
+  private finishRecording(clip: ActiveClip, uploadRecording: boolean): void {
     const recorder = clip.recorder;
     const recordSpec = clip.recordSpec;
     const recordStream = clip.recordStream;
@@ -1538,6 +1552,8 @@ export class AgentDriverEngine {
         }
       }
     } else {
+      recorder.ondataavailable = null;
+      recorder.onerror = null;
       recorder.onstop = null;
       if (recorder.state !== 'inactive') {
         try {

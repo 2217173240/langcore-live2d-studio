@@ -80,3 +80,66 @@ browserTest('recording waits for the performance and exports playable WebM even 
     res.writeHead(200, { 'Content-Type': 'audio/wav' }).end(pcm16ToWav(Buffer.alloc(24_000)));
   },
 });
+
+browserTest('suspending frame delivery discards partial video while the performance queue continues', async (_, { page, origin }) => {
+  const uploads = [];
+  const events = [];
+  const tail = Promise.withResolvers();
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/agent/upload-export') uploads.push(url.searchParams.get('path'));
+  });
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== '/ws/agent-driver') return;
+    socket.on('framesent', ({ payload }) => {
+      const e = JSON.parse(payload);
+      if (e.type !== 'event') return;
+      events.push([e.requestId, e.event, e.component]);
+      if (e.requestId === 'tail' && e.event === 'done') tail.resolve();
+    });
+  });
+  await page.goto(origin + '/__blank');
+  const engine = await page.evaluateHandle(async () => {
+    const { AgentDriverEngine } = await import('/src/engine/agentDriver.ts');
+    const { createDefaultParams } = await import('/src/types/live2d.ts');
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    const engine = new AgentDriverEngine({
+      role: 'studio', getCanvas: () => canvas,
+      getCapabilities: () => ({
+        role: 'studio', characterId: 'langcore', availableCharacters: ['langcore'],
+        expressions: [], props: [], canRecord: true,
+      }),
+    });
+    const status = async () => (await fetch('/api/agent/status')).json();
+    const perform = async (requestId, fields = {}) => {
+      const res = await fetch('/api/agent/perform', { method: 'POST', body: JSON.stringify({ requestId, ...fields }) });
+      if (!res.ok) throw new Error(await res.text());
+    };
+    const frame = createDefaultParams();
+    const next = () => new Promise(requestAnimationFrame);
+    engine.connect();
+    while (!(await status()).clients.some(c => c.primary && c.canRecord)) await next();
+    await perform('partial', {
+      record: { outputPath: 'partial.webm' },
+      keyframes: [{ t: 0, params: { ParamAngleX: 0 } }, { t: 1.2, params: { ParamAngleX: 24 } }],
+    });
+    await perform('suspended', { record: { outputPath: 'suspended.webm' } });
+    await perform('tail');
+    // Stop supplying frames only after real motion has reached the canvas.
+    while (frame.ParamAngleX < 10) {
+      await next();
+      engine.sample(frame, 1 / 60);
+      ctx.fillRect(frame.ParamAngleX * 5, 0, 8, 8);
+    }
+    engine.setFrameLoopSuspended(true);
+    return engine;
+  });
+  await tail.promise;
+  await engine.evaluate(driver => driver.dispose());
+  assert.deepEqual(uploads, []);
+  for (const id of ['partial', 'suspended']) {
+    assert.equal(events.filter(([key, e, component]) => key === id && e === 'error' && component === 'recording').length, 1);
+    assert.ok(events.some(([key, e]) => key === id && e === 'done'));
+  }
+});
