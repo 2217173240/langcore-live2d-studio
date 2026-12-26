@@ -10,7 +10,6 @@ import {
   VIEWER_SCOPES,
   filterPartsByScope,
   hasPngSignature,
-  planMouthDraw,
   planPartsDraw,
   texturePath,
 } from './model.mjs';
@@ -161,7 +160,7 @@ function readBody(req, maxBytes = MAX_PNG_BYTES) {
  * Full server-side PNG validation: checks size, 8-byte signature, full pngjs decode
  * (rejecting truncated streams & corrupted CRCs), and WebGL max dimension guard.
  */
-export function validatePngBuffer(buf) {
+function validatePngBuffer(buf) {
   if (!Buffer.isBuffer(buf) || buf.length === 0) {
     return { ok: false, error: 'Empty payload: expected a valid PNG file.' };
   }
@@ -399,8 +398,7 @@ export function createTextureViewerServer({
         const reqScope = pathname === '/api/mouth' ? 'mouth' : (url.searchParams.get('scope') || 'all');
         const scope = VIEWER_SCOPES.includes(reqScope) ? reqScope : 'all';
         const { rig } = pack;
-        const drawPlan = scope === 'mouth' ? planMouthDraw(rig) : planPartsDraw(rig, scope);
-        const parts = enrichDrawPlan(drawPlan);
+        const parts = enrichDrawPlan(planPartsDraw(rig, scope));
         sendJson(res, 200, {
           pack: { id: pack.id, name: pack.name, assetBaseRel: pack.assetBaseRel },
           schema: rig.schema === 2 ? 2 : 1,

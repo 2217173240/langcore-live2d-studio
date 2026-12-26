@@ -1,4 +1,4 @@
-export const MOUTH_LAYER_IDS = Object.freeze([
+const MOUTH_LAYER_SET = new Set([
   'mouth_cavity',
   'mouth_tongue',
   'mouth_teeth',
@@ -7,13 +7,11 @@ export const MOUTH_LAYER_IDS = Object.freeze([
   'mouth_closed',
 ]);
 
-export const MOUTH_LAYER_SET = new Set(MOUTH_LAYER_IDS);
-
 export const VIEWER_SCOPES = Object.freeze(['all', 'eyes', 'mouth']);
 
 export const MAX_TEXTURE_DIM = 4096;
 export const MAX_PNG_BYTES = 25 * 1024 * 1024;
-export const ASPECT_WARN_TOLERANCE = 0.02;
+const ASPECT_WARN_TOLERANCE = 0.02;
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -50,9 +48,7 @@ export function filterPartsByScope(rig, scope = 'all') {
       if (normScope === 'eyes') return isEyeLayerId(p.id);
       return true;
     })
-    .map((p, idx) => ({ p, idx }))
-    .sort((a, b) => (Number(a.p.zIndex) || 0) - (Number(b.p.zIndex) || 0) || a.idx - b.idx)
-    .map(({ p }) => p);
+    .sort((a, b) => (Number(a.zIndex) || 0) - (Number(b.zIndex) || 0));
 }
 
 /**
@@ -83,14 +79,6 @@ export function planPartsDraw(rig, scope = 'all') {
 }
 
 /**
- * Build the deterministic mouth draw plan preserving logical bounds, zIndex draw order,
- * and cavity stencil clipping (`clipBy`) independent of backing PNG pixel resolution.
- */
-export function planMouthDraw(rig) {
-  return planPartsDraw(rig, 'mouth');
-}
-
-/**
  * Compute effective texture-to-bounds scale and warn if aspect ratio differs > 2%.
  */
 export function checkAspectAndScale(imgWidth, imgHeight, bounds) {
@@ -99,9 +87,9 @@ export function checkAspectAndScale(imgWidth, imgHeight, bounds) {
   }
   const scaleX = imgWidth / bounds.w;
   const scaleY = imgHeight / bounds.h;
-  const imgAspect = imgWidth / imgHeight;
-  const boundsAspect = bounds.w / bounds.h;
-  const aspectDelta = Math.abs(imgAspect - boundsAspect) / boundsAspect;
+  // Subtract before dividing so an exact 2% difference remains within tolerance.
+  const expected = imgHeight * bounds.w;
+  const aspectDelta = Math.abs(imgWidth * bounds.h - expected) / expected;
   return {
     scaleX: Number(scaleX.toFixed(2)),
     scaleY: Number(scaleY.toFixed(2)),
@@ -251,20 +239,19 @@ export async function refreshSavedPart(state, staging, charId, original, saved, 
   part.lastLoaded = false;
   part.stats = { ...stats, relPath: rel };
   state.channelCache.clear();
-  if (staging.get(part.id) === saved) staging.markSaved(part.id);
+  if (staging.get(part.id) === saved) staging.discard(part.id);
   return { fitView: state.selectedId === part.id && !staging.has(part.id) };
 }
 
 /**
- * Pure in-memory staging store for mouth-layer PNG replacements.
+ * In-memory staging store for layer PNG replacements.
  * Nothing touches disk until an explicit Save request is issued by the caller.
  */
-export function createStagingStore({ onRevoke = null, allowedIds = null } = {}) {
+export function createStagingStore({ onRevoke = null } = {}) {
   const staged = new Map();
   // A successful reload discards previews and replaces part objects, but does not cancel a POST.
   const saving = new Set();
   const saveKey = (charId, partId) => JSON.stringify([charId, partId]);
-  const allowSet = allowedIds ? new Set(allowedIds) : null;
 
   function revoke(entry) {
     if (entry && entry.url && typeof onRevoke === 'function') {
@@ -278,9 +265,6 @@ export function createStagingStore({ onRevoke = null, allowedIds = null } = {}) 
     stage(partId, entry) {
       if (typeof partId !== 'string' || !partId.trim()) {
         throw new Error('Part ID must be a non-empty string.');
-      }
-      if (allowSet && !allowSet.has(partId)) {
-        throw new Error(`Part "${partId}" is not in the allowed layer set.`);
       }
       if (!entry || !(entry.width > 0) || !(entry.height > 0)) {
         throw new Error('Staged image must have positive dimensions.');
@@ -315,10 +299,6 @@ export function createStagingStore({ onRevoke = null, allowedIds = null } = {}) 
       return staged.size;
     },
 
-    stagedIds() {
-      return Array.from(staged.keys());
-    },
-
     discard(partId) {
       const prev = staged.get(partId);
       if (!prev) return false;
@@ -350,10 +330,6 @@ export function createStagingStore({ onRevoke = null, allowedIds = null } = {}) 
 
     endSave(charId, partId) {
       saving.delete(saveKey(charId, partId));
-    },
-
-    markSaved(partId) {
-      return this.discard(partId);
     },
   };
 }
