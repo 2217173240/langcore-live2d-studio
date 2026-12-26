@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
@@ -34,6 +35,7 @@ export function petBridgePlugin(): Plugin {
     apply: 'serve',
     configureServer(server) {
       let child: ChildProcess | null = null;
+      let opening: Promise<void> | null = null;
       let quittingProc: ChildProcess | null = null;
       let closingPromise: Promise<void> | null = null;
       const exitPromises = new WeakMap<ChildProcess, Promise<void>>();
@@ -95,7 +97,7 @@ export function petBridgePlugin(): Plugin {
           return process.platform === 'win32' || process.platform === 'darwin';
         },
         isRunning() {
-          return child !== null && child !== quittingProc && child.exitCode === null && !child.killed;
+          return !opening && child !== null && child !== quittingProc && child.exitCode === null && !child.killed;
         },
         async open(devOrigin: string, characterId?: string) {
           if (closingPromise) {
@@ -104,6 +106,7 @@ export function petBridgePlugin(): Plugin {
           if (child && child === quittingProc && child.exitCode === null) {
             await markQuitting(child);
           }
+          if (opening) return opening;
           const electronBin = resolveElectronBinary();
           if (!electronBin) {
             throw new Error(
@@ -186,6 +189,13 @@ export function petBridgePlugin(): Plugin {
               quittingProc = null;
             }
           });
+          // spawn() returns a ChildProcess even when the OS will reject the launch.
+          opening = once(proc, 'spawn').then(() => undefined);
+          try {
+            await opening;
+          } finally {
+            opening = null;
+          }
         },
         async close() {
           const proc = child;
