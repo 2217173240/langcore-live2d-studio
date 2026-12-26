@@ -132,9 +132,17 @@ export function createCharacterLoader(loadParts, loadImage) {
 }
 
 // Reload Disk replaces the layer objects even when the save target is unchanged.
-export function findSaveTarget(state, charId, original) {
+function findSaveTarget(state, charId, original) {
   if (state.charId !== charId) return null;
   return state.parts.find((p) => p.id === original.id && p.src === original.src) ?? null;
+}
+
+// During Reload Disk the layer list is empty. Wait for the replacement list to verify the target.
+export function takeSaveError(state) {
+  if (!state.pack || !state.saveError) return null;
+  const { charId, part, message } = state.saveError;
+  state.saveError = null;
+  return findSaveTarget(state, charId, part) ? message : null;
 }
 
 /** A completed write changes the disk copy even if its staged preview was discarded or replaced. */

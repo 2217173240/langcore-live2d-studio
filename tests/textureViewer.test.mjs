@@ -11,13 +11,13 @@ import {
   createCharacterLoader,
   createStagingStore,
   filterPartsByScope,
-  findSaveTarget,
   hasPngSignature,
   isEyeLayerId,
   isMouthLayerId,
   planMouthDraw,
   planPartsDraw,
   refreshSavedPart,
+  takeSaveError,
 } from '../scripts/texture-viewer/model.mjs';
 import {
   createTextureViewerServer,
@@ -200,13 +200,18 @@ test('model: completing a save for a reloaded layer does not refit a different s
   assert.equal(state.diskImages.get('right'), 'right PNG');
 });
 
-test('model: save errors still belong to the same reloaded target, never another pack or file', () => {
+test('model: a save error waits for a reload and is shown once for the same target', () => {
   const part = { id: 'eye', src: './kimi/eye.png' };
-  const state = { charId: 'kimi', parts: [{ ...part }] };
-  assert.equal(findSaveTarget(state, 'kimi', part), state.parts[0]);
-  assert.equal(findSaveTarget(state, 'gpt', part), null);
+  const error = { charId: 'kimi', part, message: 'Save rejected' };
+  const state = { charId: 'kimi', pack: null, parts: [], saveError: error };
+  assert.equal(takeSaveError(state), null);
+  state.pack = { id: 'kimi' };
+  state.parts = [{ ...part }];
+  assert.equal(takeSaveError(state), error.message);
+  assert.equal(takeSaveError(state), null);
+  assert.equal(takeSaveError({ ...state, saveError: error, charId: 'gpt' }), null);
   state.parts[0].src = './kimi/other.png';
-  assert.equal(findSaveTarget(state, 'kimi', part), null);
+  assert.equal(takeSaveError({ ...state, saveError: error }), null);
 });
 
 test('model: a successful save refreshes disk after discard without clearing a newer replacement', async () => {

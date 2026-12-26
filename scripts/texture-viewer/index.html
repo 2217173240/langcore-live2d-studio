@@ -471,11 +471,11 @@ import {
   checkAspectAndScale,
   createCharacterLoader,
   createStagingStore,
-  findSaveTarget,
   hasPngSignature,
   isEyeLayerId,
   isMouthLayerId,
   refreshSavedPart,
+  takeSaveError,
 } from '/model.mjs';
 
 const staging = createStagingStore({
@@ -488,6 +488,7 @@ const state = {
   charId: new URLSearchParams(location.search).get('char') || '',
   studioUrl: 'http://localhost:5179',
   pack: null,
+  saveError: null,
   schema: 1,
   canvasSize: { width: 864, height: 1152 },
   parts: [],
@@ -976,7 +977,10 @@ async function saveSelectedPart() {
     if (refreshed.fitView) fitTextureView();
     toast(`Saved ${p.id}.png (${data.stats.width}×${data.stats.height}) — backup created, rig.json unchanged.`);
   } catch (err) {
-    if (findSaveTarget(state, charId, p)) toast(`Save failed: ${err instanceof Error ? err.message : String(err)}`, true);
+    if (state.charId !== charId) return;
+    state.saveError = { charId, part: p, message: `Save failed: ${err instanceof Error ? err.message : String(err)}` };
+    const message = takeSaveError(state);
+    if (message) toast(message, true);
   } finally {
     staging.endSave(charId, p.id);
     renderMetaAndControls();
@@ -1007,7 +1011,8 @@ const loadPack = createCharacterLoader(async (charId) => {
   return data;
 }, loadImage);
 
-async function loadCharacter(charId) {
+async function loadCharacter(charId, reloading = false) {
+  if (state.charId !== charId) state.saveError = null;
   staging.discardAll();
   state.charId = charId;
   state.cacheBust = Date.now();
@@ -1053,14 +1058,14 @@ async function loadCharacter(charId) {
   document.getElementById('compareChk').checked = false;
   renderAll();
   fitTextureView();
-  return true;
+  const message = takeSaveError(state);
+  if (message) toast(message, true);
+  else if (reloading) toast('Reloaded textures from disk.');
 }
 
 // Wire events
 document.getElementById('charSelect').addEventListener('change', (e) => loadCharacter(e.target.value));
-document.getElementById('reloadBtn').addEventListener('click', async () => {
-  if (await loadCharacter(state.charId)) toast('Reloaded textures from disk.');
-});
+document.getElementById('reloadBtn').addEventListener('click', () => loadCharacter(state.charId, true));
 document.querySelectorAll('[data-scope]').forEach((btn) => {
   btn.addEventListener('click', () => {
     state.scope = btn.dataset.scope;
