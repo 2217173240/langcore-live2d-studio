@@ -13,7 +13,7 @@ import {
   type CompiledAgentTimeline,
 } from './agentTimeline.ts';
 import type { ParamId, ParamValues } from '../types/live2d.ts';
-import { AGENT_QUEUE_CAPACITY } from '../types/agentDriver.ts';
+import { AGENT_QUEUE_CAPACITY, UPLOAD_EXPORT_TIMEOUT_MS } from '../types/agentDriver.ts';
 import type {
   AgentClientCapabilities,
   AgentClientRole,
@@ -53,7 +53,6 @@ const FINE_MOUTH_PARAMS = [
 const MAX_RECONNECT_MS = 8000;
 const BASE_RECONNECT_MS = 1000;
 const MAX_RECONNECT_ATTEMPTS = 6;
-const UPLOAD_EXPORT_TIMEOUT_MS = 30_000;
 const AUDIO_RESUME_TIMEOUT_MS = 150;
 const AUDIO_PLAY_START_TIMEOUT_MS = 8000;
 const AUDIO_STALL_TIMEOUT_MS = 5000;
@@ -303,6 +302,8 @@ export class AgentDriverEngine {
       ws.addEventListener('close', () => {
         if (this.ws === ws) {
           this.ws = null;
+          // The bridge retires this connection's playback. Keep finished uploads independent.
+          this.interrupt();
           this.scheduleReconnect(explicitWsUrl);
         }
       });
