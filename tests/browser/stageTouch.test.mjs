@@ -127,12 +127,18 @@ browserTest('a finger on the mobile panel cannot pinch the stage or borrow a swi
   await panel.waitFor({ state: 'hidden' });
 });
 
+async function waitForPanelEntrance(page) {
+  const panel = page.getByRole('region', { name: 'Control panel' });
+  await panel.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+}
+
 browserTest('each continuous touch edit of the mouth pose takes one undo, even with a second finger', async (_, app) => {
   const { page } = app;
   const { touch } = await openPhone(app);
   const button = name => page.getByRole('button', { name, exact: true });
   await button('Manual').click();
   await button('Params').click();
+  await waitForPanelEntrance(page);
   await button('Mouth').click();
   const open = page.getByRole('slider', { name: 'Mouth Open' });
   const smile = page.getByRole('slider', { name: 'Smile / Pout' });
@@ -182,8 +188,7 @@ browserTest('reopening Params on a narrow phone keeps the selected group in reac
   await button('Close panel').click();
   await page.setViewportSize({ width: 320, height: 658 });
   await button('Params').click();
-  const panel = page.getByRole('region', { name: 'Control panel' });
-  await panel.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  await waitForPanelEntrance(page);
   assert.equal(await output.getAttribute('aria-pressed'), 'true');
   // Locator clicks would scroll the selected group into view on their own.
   assert.ok(await output.evaluate(el => {
