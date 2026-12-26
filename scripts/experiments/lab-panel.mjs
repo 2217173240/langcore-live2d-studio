@@ -50,8 +50,8 @@ const copy = {
     checking: '正在檢查', done: '檢查完成', cancelled: '已取消', failed: '檢查失敗',
   },
   ja: {
-    preview: 'デスクトップペットをプレビュー',
-    handoff: '新しいタブを閉じるまで、そちらで試聴します。標準搭載以外のキャラクターは初期キャラクターで表示します。',
+    preview: 'ペットをプレビュー',
+    handoff: '新しいタブを閉じるまで、そちらで試聴します。追加キャラには初期キャラを使います。',
     returnAudio: 'このタブを閉じると、Studio で再び試聴できます。',
     sample: 'テスト音', clear: 'WAV を解除', proposed: '承認後に初期キャラクターの素材を確認します',
     title: 'オフライン音声ラボ', collapse: '折りたたむ', expand: '展開する', close: '閉じる',
@@ -150,6 +150,11 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
     refresh();
     preview.onfocus = preview.onpointerdown = preview.onclick = preview.onauxclick = refresh;
     handoff.before(preview);
+  } else {
+    // Unmounting the panel alone cannot release the Pet tab's audio ownership.
+    panel.classList.add('lab-pet-preview');
+    close.remove();
+    fold.setAttribute('aria-describedby', handoff.id);
   }
   const state = { phase: 'empty', task: 'idle', name: '', checked: 0, total: 0, bytes: 0 };
   let labels;
