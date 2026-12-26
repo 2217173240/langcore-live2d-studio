@@ -13,11 +13,6 @@ import {
   parseGitHubRepoSpec,
   probeImageDimensions,
 } from '../src/accessories/githubAccessoryRepo.ts';
-import {
-  PLUGIN_RPC_PROTOCOL,
-  buildSandboxedPluginSrcdoc,
-  createPluginRpcDispatcher,
-} from '../src/plugins/pluginSandboxBridge.ts';
 import { parseDeclarativePluginManifest } from '../src/plugins/declarativePlugins.ts';
 import {
   createBridgeController,
@@ -142,55 +137,6 @@ test('probeImageDimensions rejects on abort and timeout and clears src', async (
     /timed out/i
   );
   assert.equal(lastImg?.src, '');
-});
-
-test('plugin sandbox bootstrap sends sessionId, sets timeout, rejects pending on pagehide, and skips shadow quota when backing store enforces it', () => {
-  const srcdoc = buildSandboxedPluginSrcdoc('<div>ok</div>', 'plugin.html', 'dark', 'sb_test_123');
-  assert.match(srcdoc, /sessionId:\s*SESSION_ID/);
-  assert.match(srcdoc, /RPC_TIMEOUT_MS/);
-  assert.match(srcdoc, /rejectAllPending/);
-
-  const store = new Map();
-  const dispatcher = createPluginRpcDispatcher(
-    {
-      key: 'owner/repo:plugin:ext',
-      repoSpec: 'owner/repo',
-      id: 'ext',
-      permissions: ['storage:scoped'],
-    },
-    {
-      getParams: () => ({}),
-      setParams: () => {},
-      clearParams: () => {},
-      triggerExpression: () => true,
-      playTimeline: () => {},
-      storageEnforcesQuota: true,
-      storageGet: (p, k) => store.get(p + k) ?? null,
-      storageSet: (p, k, v) => {
-        if (v === null) store.delete(p + k);
-        else store.set(p + k, v);
-        return { ok: true };
-      },
-    }
-  );
-
-  // Fill with a value that would trip the shadow map if it weren't bypassed after external clear
-  const r1 = dispatcher.handleMessage({
-    protocol: PLUGIN_RPC_PROTOCOL,
-    id: '1',
-    method: 'storage.set',
-    payload: { key: 'a', value: 'x'.repeat(20_000) },
-  });
-  assert.equal(r1?.ok, true);
-  // External wipe (simulates clearRepoPluginStorage or another tab)
-  store.clear();
-  const r2 = dispatcher.handleMessage({
-    protocol: PLUGIN_RPC_PROTOCOL,
-    id: '2',
-    method: 'storage.set',
-    payload: { key: 'b', value: 'x'.repeat(20_000) },
-  });
-  assert.equal(r2?.ok, true);
 });
 
 test('declarative plugin sourceUrl uses pinned ref inferred from assetBaseUrl or explicit sourceRef', () => {

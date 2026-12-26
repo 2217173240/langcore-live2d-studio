@@ -378,46 +378,29 @@ export function createSandboxNavigationGuard(
   };
 }
 
-export const PLUGIN_STORAGE_NAMESPACE = 'langcore:plugin:';
+const PLUGIN_STORAGE_NAMESPACE = 'langcore:plugin:';
 
-export function getPluginStoragePrefix(repoSpec: string, pluginId: string): string {
+function getPluginStoragePrefix(repoSpec: string, pluginId: string): string {
   return `${PLUGIN_STORAGE_NAMESPACE}${repoSpec}:${pluginId}:`;
 }
 
-export function getRepoPluginStoragePrefix(repoSpec: string): string {
+function getRepoPluginStoragePrefix(repoSpec: string): string {
   return `${PLUGIN_STORAGE_NAMESPACE}${repoSpec.trim()}:`;
 }
 
-export interface MinimalPluginStorage {
-  readonly length: number;
-  key(index: number): string | null;
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-}
+type PluginStorageSource = Storage | (() => Storage) | null | undefined;
 
-export type PluginStorageSource =
-  | MinimalPluginStorage
-  | (() => MinimalPluginStorage | null | undefined)
-  | null
-  | undefined;
-
-export interface PluginStorageWriteResult {
+interface PluginStorageWriteResult {
   ok: boolean;
   error?: string;
 }
 
-export interface PluginStorageLimits {
-  maxKeys?: number;
-  maxTotalBytes?: number;
-}
-
 /** UTF-16 byte size (2 bytes per code unit), matching browser localStorage quota accounting. */
-export function measurePluginStorageBytes(key: string, value: string): number {
+function measurePluginStorageBytes(key: string, value: string): number {
   return (key.length + value.length) * 2;
 }
 
-function resolvePluginStorage(source: PluginStorageSource): MinimalPluginStorage | null {
+function resolvePluginStorage(source: PluginStorageSource): Storage | null {
   try {
     const storage = typeof source === 'function' ? source() : source;
     return storage ?? null;
@@ -426,7 +409,7 @@ function resolvePluginStorage(source: PluginStorageSource): MinimalPluginStorage
   }
 }
 
-export function readScopedPluginStorage(
+function readScopedPluginStorage(
   source: PluginStorageSource,
   prefix: string,
   key: string
@@ -441,12 +424,11 @@ export function readScopedPluginStorage(
   }
 }
 
-export function writeScopedPluginStorage(
+function writeScopedPluginStorage(
   source: PluginStorageSource,
   prefix: string,
   key: string,
-  value: string | null,
-  limits?: PluginStorageLimits
+  value: string | null
 ): PluginStorageWriteResult {
   if (!prefix || !key) {
     return { ok: false, error: 'Invalid storage key' };
@@ -466,8 +448,8 @@ export function writeScopedPluginStorage(
     }
   }
 
-  const maxKeys = limits?.maxKeys ?? PACKAGE_LIMITS.maxPluginStorageKeys;
-  const maxTotalBytes = limits?.maxTotalBytes ?? PACKAGE_LIMITS.maxPluginStorageBytes;
+  const maxKeys = PACKAGE_LIMITS.maxPluginStorageKeys;
+  const maxTotalBytes = PACKAGE_LIMITS.maxPluginStorageBytes;
 
   try {
     let otherKeys = 0;
@@ -541,14 +523,7 @@ export interface PluginHostHandlers {
   triggerExpression: (expressionId: string) => boolean;
   playTimeline: (pluginKey: string, keyframes: AgentKeyframe[], loop: boolean) => void;
   resizeWidget?: (pluginKey: string, width: number, height: number) => void;
-  storageGet?: (storagePrefix: string, key: string) => string | null;
-  storageSet?: (
-    storagePrefix: string,
-    key: string,
-    value: string | null
-  ) => void | boolean | PluginStorageWriteResult;
-  /** True when `storageSet` enforces key/byte quotas directly against the backing store. */
-  storageEnforcesQuota?: boolean;
+  storage?: PluginStorageSource;
 }
 
 export interface PluginRpcDispatcher {
@@ -564,8 +539,6 @@ export function createPluginRpcDispatcher(
 ): PluginRpcDispatcher {
   const granted = new Set<PluginPermission>(plugin.permissions);
   const storagePrefix = getPluginStoragePrefix(plugin.repoSpec, plugin.id);
-  const trackedStorageBytes = new Map<string, number>();
-  let trackedTotalBytes = 0;
   let windowStartMs = 0;
   let callsInWindow = 0;
   let revoked = false;
@@ -670,64 +643,15 @@ export function createPluginRpcDispatcher(
           case 'storage.get': {
             const key = typeof payload.key === 'string' ? payload.key.trim().slice(0, 64) : '';
             if (!key) throw new Error('Missing storage key');
-            const val = handlers.storageGet ? handlers.storageGet(storagePrefix, key) : null;
+            const val = readScopedPluginStorage(handlers.storage, storagePrefix, key);
             return { protocol: PLUGIN_RPC_PROTOCOL, id, ok: true, result: val };
           }
           case 'storage.set': {
             const key = typeof payload.key === 'string' ? payload.key.trim().slice(0, 64) : '';
             if (!key) throw new Error('Missing storage key');
             const val = payload.value === null || payload.value === undefined ? null : String(payload.value);
-            if (!handlers.storageSet) {
-              throw new Error('Storage unavailable');
-            }
-            const prevBytes = trackedStorageBytes.get(key) ?? 0;
-            if (val === null) {
-              const res = handlers.storageSet(storagePrefix, key, null);
-              if (res === false) throw new Error('Storage remove failed');
-              if (res && typeof res === 'object' && !res.ok) {
-                throw new Error(res.error || 'Storage remove failed');
-              }
-              if (!handlers.storageEnforcesQuota && trackedStorageBytes.delete(key)) {
-                trackedTotalBytes = Math.max(0, trackedTotalBytes - prevBytes);
-              }
-              return { protocol: PLUGIN_RPC_PROTOCOL, id, ok: true, result: true };
-            }
-
-            if (handlers.storageEnforcesQuota) {
-              const res = handlers.storageSet(storagePrefix, key, val);
-              if (res === false) {
-                throw new Error('Storage quota exceeded');
-              }
-              if (res && typeof res === 'object' && !res.ok) {
-                throw new Error(res.error || 'Storage quota exceeded');
-              }
-              return { protocol: PLUGIN_RPC_PROTOCOL, id, ok: true, result: true };
-            }
-
-            const entryBytes = measurePluginStorageBytes(key, val);
-            if (
-              !trackedStorageBytes.has(key) &&
-              trackedStorageBytes.size >= PACKAGE_LIMITS.maxPluginStorageKeys
-            ) {
-              throw new Error(
-                `Plugin storage key limit exceeded (max ${PACKAGE_LIMITS.maxPluginStorageKeys} keys)`
-              );
-            }
-            const nextTotalBytes = trackedTotalBytes - prevBytes + entryBytes;
-            if (nextTotalBytes > PACKAGE_LIMITS.maxPluginStorageBytes) {
-              throw new Error(
-                `Plugin storage quota exceeded (max ${PACKAGE_LIMITS.maxPluginStorageBytes} bytes)`
-              );
-            }
-            const res = handlers.storageSet(storagePrefix, key, val);
-            if (res === false) {
-              throw new Error('Storage quota exceeded');
-            }
-            if (res && typeof res === 'object' && !res.ok) {
-              throw new Error(res.error || 'Storage quota exceeded');
-            }
-            trackedStorageBytes.set(key, entryBytes);
-            trackedTotalBytes = nextTotalBytes;
+            const result = writeScopedPluginStorage(handlers.storage, storagePrefix, key, val);
+            if (!result.ok) throw new Error(result.error);
             return { protocol: PLUGIN_RPC_PROTOCOL, id, ok: true, result: true };
           }
           default:
