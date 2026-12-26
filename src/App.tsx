@@ -4847,41 +4847,55 @@ export function App() {
   }, [activePack, captureExportRig, liveParamsRef, physicsConfig, showToast, t.toastExported]);
 
   const lookFileRef = useRef<HTMLInputElement>(null);
+  const pendingLookImport = useRef<{ rig: RigManifest } | null>(null);
+  const lookRig = !loadError && shownPack === requestedPack && manifest?.packId === targetCharacterId
+    ? manifest : null;
 
   const handleExportLook = useCallback(() => {
+    if (!lookRig) return showToast(t.lookNotReady);
     const json = serializePreset(captureHistorySnapshot('exported look'));
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${activePack.id}-look-${Date.now()}.json`;
+    a.download = `${lookRig.packId}-look-${Date.now()}.json`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
     showToast(t.toastLookExported);
-  }, [activePack.id, captureHistorySnapshot, showToast, t.toastLookExported]);
+  }, [captureHistorySnapshot, lookRig, showToast, t.lookNotReady, t.toastLookExported]);
 
   const handleImportLook = useCallback(() => {
+    if (!lookRig) return showToast(t.lookNotReady);
+    pendingLookImport.current = { rig: lookRig };
     lookFileRef.current?.click();
-  }, []);
+  }, [lookRig, showToast, t.lookNotReady]);
 
   const handleLookFile = useCallback(
     async (file: File | undefined) => {
-      if (!file) return;
+      const request = pendingLookImport.current;
+      if (!request) return;
       try {
+        if (!file) return;
         if (file.size > MAX_LOOK_BYTES) throw new Error('Oversized look');
-        const rig = manifestRef.current;
-        const look = parsePreset(await file.text());
-        if (!rig || rig !== manifestRef.current) throw new Error('Rig not ready');
+        const text = await file.text();
+        if (pendingLookImport.current !== request) return;
+        if (request.rig !== lookRig || lookRig !== manifestRef.current || lookRig.packId !== targetCharacterIdRef.current) {
+          return showToast(t.lookTargetChanged);
+        }
+        const look = parsePreset(text);
         const current = captureHistorySnapshot(t.importLook);
         const { preset, adapted } = fitLookToRig(look, current, PARAM_DEFINITIONS);
         pushHistory(t.importLook);
         applyHistorySnapshot(preset);
         showToast(adapted ? t.lookAdapted : t.toastLookImported, { canUndo: true });
       } catch {
-        showToast(t.toastImportFailed);
+        if (pendingLookImport.current === request) showToast(t.toastImportFailed);
+      } finally {
+        if (pendingLookImport.current === request) pendingLookImport.current = null;
       }
     },
-    [applyHistorySnapshot, captureHistorySnapshot, pushHistory, showToast, t.importLook, t.lookAdapted, t.toastLookImported, t.toastImportFailed]
+    [applyHistorySnapshot, captureHistorySnapshot, lookRig, pushHistory, showToast, t.importLook,
+      t.lookAdapted, t.lookTargetChanged, t.toastLookImported, t.toastImportFailed]
   );
 
   const [cubismExportBusy, setCubismExportBusy] = useState(false);

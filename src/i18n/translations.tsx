@@ -303,6 +303,8 @@ export interface TranslationDict {
   importLook: string;
   toastLookExported: string;
   toastLookImported: string;
+  lookNotReady: string;
+  lookTargetChanged: string;
   toastImportFailed: string;
   toastGyroOn: string;
   toastGyroOff: string;
@@ -696,8 +698,10 @@ const ZH_CN: TranslationDict = {
   toastExported: '已导出 rig.json',
   exportLook: '导出造型',
   importLook: '导入造型',
-  toastLookExported: '造型已导出',
+  toastLookExported: '已开始下载造型文件',
   toastLookImported: '造型已恢复',
+  lookNotReady: '请先加载所选角色，再导入或导出造型。',
+  lookTargetChanged: '角色或图层已变化，请重新选择造型文件。',
   toastImportFailed: '导入失败：文件格式无效',
   toastGyroOn: '陀螺仪重力感应已开启（双击居中校准）',
   toastGyroOff: '已关闭陀螺仪重力感应',
@@ -1176,8 +1180,10 @@ const ZH_TW: TranslationDict = {
   toastExported: '已匯出 rig.json',
   exportLook: '匯出造型',
   importLook: '匯入造型',
-  toastLookExported: '造型已匯出',
+  toastLookExported: '已開始下載造型檔案',
   toastLookImported: '造型已還原',
+  lookNotReady: '請先載入所選角色，再匯入或匯出造型。',
+  lookTargetChanged: '角色或圖層已變更，請重新選擇造型檔案。',
   toastImportFailed: '匯入失敗：檔案格式無效',
   toastGyroOn: '陀螺儀重力感應已開啟（雙擊置中校準）',
   toastGyroOff: '已關閉陀螺儀重力感應',
@@ -1656,8 +1662,10 @@ const EN: TranslationDict = {
   toastExported: 'Exported rig.json',
   exportLook: 'Export look',
   importLook: 'Import look',
-  toastLookExported: 'Look exported',
+  toastLookExported: 'Look download started',
   toastLookImported: 'Look restored',
+  lookNotReady: 'Load the selected character before importing or exporting a look.',
+  lookTargetChanged: 'The character or layers changed. Choose the look file again.',
   toastImportFailed: 'Import failed: invalid file format',
   toastGyroOn: 'Gyroscope & gravity enabled (double-tap to recenter)',
   toastGyroOff: 'Gyroscope & gravity disabled',
@@ -2136,8 +2144,10 @@ const JA: TranslationDict = {
   toastExported: 'rig.json を出力しました',
   exportLook: 'ルックを書き出し',
   importLook: 'ルックを読み込み',
-  toastLookExported: 'ルックを書き出しました',
+  toastLookExported: 'ルックファイルのダウンロードを開始しました',
   toastLookImported: 'ルックを復元しました',
+  lookNotReady: '選択したキャラクターの読み込みが完了してから、ルックの読み込みや書き出しを行ってください。',
+  lookTargetChanged: 'キャラクターまたはレイヤーが変更されました。ルックファイルをもう一度選んでください。',
   toastImportFailed: '読み込み失敗：ファイル形式が無効です',
   toastGyroOn: 'ジャイロ・重力センサーを有効にしました（ダブルタップで再調整）',
   toastGyroOff: 'ジャイロ・重力センサーを無効にしました',
@@ -2616,8 +2626,10 @@ const KO: TranslationDict = {
   toastExported: 'rig.json 내보내기 완료',
   exportLook: '룩 내보내기',
   importLook: '룩 가져오기',
-  toastLookExported: '룩을 내보냈습니다',
+  toastLookExported: '룩 파일 다운로드를 시작했어요',
   toastLookImported: '룩을 복원했습니다',
+  lookNotReady: '선택한 캐릭터를 먼저 불러온 후 룩을 가져오거나 내보내세요.',
+  lookTargetChanged: '캐릭터나 레이어가 변경되었어요. 룩 파일을 다시 선택하세요.',
   toastImportFailed: '가져오기 실패: 파일 형식이 올바르지 않습니다',
   toastGyroOn: '자이로·중력 센서가 켜졌습니다 (두 번 탭하여 재보정)',
   toastGyroOff: '자이로·중력 센서가 꺼졌습니다',
