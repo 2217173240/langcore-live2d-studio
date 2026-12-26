@@ -13,10 +13,10 @@ for (let i = 0; i < pcm.length / 2; i++) {
 }
 const tone = { name: 'tone.wav', mimeType: 'audio/wav', buffer: pcm16ToWav(pcm, rate) };
 
-async function openLab(page, origin) {
+async function observeAudio(target) {
   // Observe actual destination signals in muted Chrome. The parallel analysers
   // have no output connections and never supply audio to Studio.
-  await page.addInitScript(() => {
+  await target.addInitScript(() => {
     const taps = [];
     const connect = AudioNode.prototype.connect;
     AudioNode.prototype.connect = function (...args) {
@@ -42,8 +42,16 @@ async function openLab(page, origin) {
       return result;
     };
   });
-  await page.goto(origin + '/?mode=manual&voiceLab=1');
+}
+
+async function openLab(page, origin, extra = '') {
+  await observeAudio(page);
+  await page.goto(origin + '/?mode=manual&voiceLab=1' + extra);
   await page.getByTestId('outfit-accessories-toggle').waitFor();
+  return labControls(page);
+}
+
+async function labControls(page) {
   const lab = page.getByRole('complementary', { name: 'Offline voice lab' });
   await lab.waitFor();
   const button = name => lab.getByRole('button', { name, exact: true });
@@ -162,6 +170,72 @@ browserTest('after the browser closes the output, replay needs a fresh click and
     await status(/^Stopped/).waitFor();
   });
 
+async function waitForBridge(origin, check) {
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    const state = await (await fetch(origin + '/api/agent/status')).json();
+    if (check(state)) return state;
+    await wait(25);
+  }
+  throw Error('Timed out waiting for the Studio bridge');
+}
+
+browserTest('a browser Pet takes over without inheriting the Studio WAV and hands playback back on tab close',
+  async (t, { page, context, origin }) => {
+    const owner = (role, characterId) => waitForBridge(origin, state =>
+      state.clients.some(client => client.primary && client.role === role && client.characterId === characterId));
+    await page.goto(origin + '/?mode=pet&character=langcore');
+    await page.locator('canvas').first().waitFor();
+    await owner('pet', 'langcore');
+    assert.equal(await page.locator('#voice-lab').count(), 0);
+
+    const studio = await openLab(page, origin, '&note=studio-only#local-view');
+    const character = existsSync(new URL('../../public/characters/sori/rig.json', import.meta.url)) ? 'sori' : 'langcore';
+    if (character === 'sori') {
+      await page.getByRole('button', { name: /Switch Character · LangCore/ }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Sori', exact: true }).click();
+    }
+    const before = await owner('studio', character);
+    const uploads = [];
+    context.on('request', request => {
+      if (request.postDataBuffer()?.length) uploads.push(new URL(request.url()).pathname);
+    });
+    await studio.choose({ ...tone, name: 'studio-only.wav' });
+    await studio.play(24000);
+    // Observe the newly opened document before it can start any audio.
+    await observeAudio(context);
+    const preview = { name: 'Open Pet preview', exact: true };
+    const [pet] = await Promise.all([
+      context.waitForEvent('page'),
+      studio.lab.getByRole('link', preview).click(),
+    ]);
+    pet.setDefaultTimeout(15_000);
+    const petLab = await labControls(pet);
+    const url = new URL(pet.url());
+    assert.equal(url.origin + url.pathname + url.hash, origin + '/');
+    assert.deepEqual([...url.searchParams].sort(), [['character', character], ['mode', 'pet'], ['voiceLab', '1']]);
+    assert.deepEqual(await pet.evaluate(() => [document.referrer, window.opener === null]), ['', true]);
+    assert.equal(await petLab.lab.getByRole('link', preview).count(), 0);
+    assert.equal(await petLab.button('Close').count(), 0);
+    await petLab.lab.getByText('No file selected', { exact: true }).filter({ visible: true }).waitFor();
+    const during = await owner('pet', character);
+    await studio.status(/^Playback interrupted/).waitFor();
+    await page.waitForFunction(() => !window.audible(), null, { polling: 50 });
+    assert.deepEqual(await pet.evaluate(() => [window.lastBufferRate, window.audible()]), [undefined, false]);
+    await petLab.button('Test tone').click();
+    await pet.waitForFunction(() => window.audible());
+    assert.equal(await page.evaluate(() => window.audible()), false);
+    await petLab.status(/^Finished/).waitFor();
+    await pet.close();
+    await page.bringToFront();
+    const after = await owner('studio', character);
+    assert.equal(after.primaryClientId, before.primaryClientId);
+    assert.equal(await page.evaluate(() => window.audible()), false);
+    await studio.play(24000);
+    assert.deepEqual(uploads, []);
+    t.diagnostic(JSON.stringify({ character, owners: [before, during, after].map(s => s.primaryClientId) }));
+  });
+
 for (const queued of [false, true]) {
   browserTest(`the new Studio defers local replay while a former primary has ${queued ? 'queued' : 'playing'} audio`,
     async (_, { page, context, origin }) => {
@@ -170,15 +244,7 @@ for (const queued of [false, true]) {
         assert.equal(response.status, 200);
         return response.json();
       };
-      const until = async check => {
-        const deadline = Date.now() + 8000;
-        while (Date.now() < deadline) {
-          const state = await (await fetch(origin + '/api/agent/status')).json();
-          if (check(state)) return state;
-          await wait(25);
-        }
-        throw Error('Timed out waiting for the Studio bridge');
-      };
+      const until = check => waitForBridge(origin, check);
       await openLab(page, origin);
       await page.mouse.click(5, 5);
       await until(s => s.connectedClients === 1 && s.primaryClientId);
