@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict';
 import { browserTest } from '../helpers/browser.mjs';
 
+browserTest('tabbing through the first visit leaves the tour available until a real action', async (_, { page, origin }) => {
+  await page.goto(origin + '/');
+  const invite = page.getByRole('button', { name: 'Tour the studio' });
+  await invite.waitFor();
+  await page.keyboard.press('Tab');
+  assert.ok(await invite.isVisible());
+  await page.reload();
+  await invite.waitFor();
+  await page.keyboard.press('Shift+Tab');
+  assert.ok(await invite.isVisible());
+  await invite.press('Enter');
+  await page.getByRole('dialog').getByRole('button', { name: 'Next' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  assert.equal(await invite.count(), 0);
+});
+
 browserTest('the phone tour points to usable controls through rotation and can be replayed after dismissal', async (_, { page, origin }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto(origin + '/');
