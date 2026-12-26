@@ -2196,61 +2196,21 @@ test('audio Range requests: suffix ranges, end clamping, 416 for out-of-bounds s
   }
 });
 
-test('aborted export uploads clean up temp files and keep the server responsive', async () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-abort-'));
-  const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
-  let handlerSettled = false;
-  let requestSeen = false;
-  let resolveHandler;
-  const handlerDone = new Promise((resolve) => {
-    resolveHandler = resolve;
-  });
-  const server = http.createServer((req, res) => {
-    requestSeen = true;
-    void core.handleHttpRequest(req, res).finally(() => {
-      handlerSettled = true;
-      resolveHandler();
-    });
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address();
-
-  try {
-    const req = http.request({
-      host: '127.0.0.1',
-      port: addr.port,
-      method: 'POST',
-      path: '/api/agent/upload-export?path=aborted.webm',
-      headers: { host: '127.0.0.1', 'content-length': '1000' },
-    });
-    req.on('error', () => {}); // destroy() triggers a client-side error; expected
-    req.write(Buffer.alloc(20, 7));
-    req.destroy();
-    await Promise.race([
-      handlerDone,
-      new Promise((resolve) => setTimeout(resolve, 250)),
-    ]);
-    if (requestSeen && !handlerSettled) {
-      await waitFor(() => handlerSettled, 500, 5);
-    }
-
-    const exportsDir = path.join(tmpRoot, 'exports');
-    const leftovers = fs.existsSync(exportsDir)
-      ? fs.readdirSync(exportsDir).filter((n) => n.startsWith('.tmp-') || n === 'aborted.webm')
-      : [];
-    assert.deepEqual(leftovers, [], 'aborted upload must not leave temp or partial files');
-
-    // The request handler promise must have resolved: server still responsive.
-    const followRes = makeMockRes();
-    const handled = await core.handleHttpRequest(makeMockReq({ url: '/api/agent/status' }), followRes);
-    assert.equal(handled, true);
-    assert.equal(followRes.statusCode, 200);
-  } finally {
-    server.closeAllConnections?.();
-    await new Promise((resolve) => server.close(resolve));
-    await core.dispose();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-  }
+test('aborting an in-flight export removes all partial bytes and the server accepts another request', { timeout: 10000 }, async (t) => {
+  const { server, base, root } = await playbackBridge(t);
+  const received = once(server, 'request', { signal: t.signal });
+  const req = http.request(base + 'upload-export?path=aborted.webm', { method: 'POST' });
+  t.after(() => req.destroy());
+  req.on('error', (err) => assert.equal(err.code, 'ECONNRESET'));
+  req.write(Buffer.alloc(20, 7));
+  await received;
+  const dir = path.join(root, 'exports');
+  await until(() => fs.readdirSync(dir).some((name) => fs.statSync(path.join(dir, name)).size > 0));
+  req.destroy();
+  await until(() => fs.readdirSync(dir).length === 0);
+  const follow = await fetch(base + 'status');
+  assert.equal(follow.status, 200);
+  assert.equal((await follow.json()).ok, true);
 });
 
 test('export upload aborted before the write stream opens leaves no temp file', async () => {
