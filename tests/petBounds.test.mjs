@@ -26,6 +26,69 @@ test('restore keeps a secondary monitor position and recovers it on unplug', () 
   assert.deepEqual(validateBoundsOnDisplays(saved, [primary], primary), defaults);
 });
 
+test('a temporary fallback stays put on reconnect and keeps the saved position until the user moves it', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const secondary = { ...primary, x: 1920 };
+  const savedBounds = { x: 2300, y: 220, width: 400, height: 541 };
+  for (const action of ['click', 'drag', 'reset']) {
+    const workAreas = [primary, secondary];
+    const { win, api, cursor, parent, screen, boundsFile } = await launchPet(t, { workAreas, savedBounds });
+    win.emit('ready-to-show');
+    workAreas.pop();
+    screen.emit('display-removed', {}, { workArea: secondary });
+    assert.deepEqual(win.getBounds(), defaults);
+    if (action === 'reset') {
+      parent.emit('message', { type: 'command', action: 'reset-bounds' });
+    } else {
+      api.startDrag();
+      if (action === 'drag') cursor.x -= 100;
+      t.mock.timers.tick(50);
+      api.endDrag();
+    }
+    t.mock.timers.tick(500);
+    workAreas.push(secondary);
+    screen.emit('display-added', {}, { workArea: secondary });
+    const expected = action === 'drag' ? { ...defaults, x: 1456 } : defaults;
+    assert.deepEqual(win.getBounds(), expected);
+    win.emit('close');
+    const saved = JSON.parse(readFileSync(boundsFile, 'utf8'));
+    const restarted = await launchPet(t, { workAreas, savedBounds: saved });
+    assert.deepEqual(restarted.win.getBounds(), action === 'click' ? savedBounds : expected);
+  }
+});
+
+test('a DPI change refreshes the window region without moving an edge-tucked pet', async t => {
+  const workArea = { ...primary, height: 680 };
+  const savedBounds = { x: -120, y: 0, width: 505, height: 683 };
+  const { screen, win, events } = await launchPet(t, { platform: 'win32', savedBounds, workArea });
+  win.emit('ready-to-show');
+  const before = events.length;
+  screen.emit('display-metrics-changed', {}, { workArea, scaleFactor: 1.5 }, ['scaleFactor']);
+  assert.ok(events.slice(before).includes('shape'));
+  assert.deepEqual(win.getBounds(), savedBounds);
+});
+
+test('a shorter work area keeps the resize corner in reach on change and on restart', async t => {
+  const workArea = { ...primary };
+  const savedBounds = { x: 20, y: 20, width: 680, height: 920 };
+  const { screen, win, boundsFile } = await launchPet(t, { workArea, savedBounds });
+  win.emit('ready-to-show');
+  workArea.height = 560;
+  screen.emit('display-metrics-changed', {}, { workArea }, ['workArea']);
+  const fitted = win.getBounds();
+  assert.equal(fitted.height, workArea.height);
+  assert.equal(fitted.y, workArea.y);
+  assert.equal(fitted.x, savedBounds.x);
+  assert.equal(fitted.width, Math.round(560 * 17 / 23));
+  win.emit('close');
+  const saved = JSON.parse(readFileSync(boundsFile, 'utf8'));
+  assert.deepEqual(saved, savedBounds);
+  const restarted = await launchPet(t, { workArea, savedBounds: saved });
+  assert.deepEqual(restarted.win.getBounds(), fitted);
+  restarted.win.emit('close');
+  assert.deepEqual(JSON.parse(readFileSync(restarted.boundsFile, 'utf8')), savedBounds);
+});
+
 test('unplugging the display during a drag recovers the pet and saves the new position', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   const secondary = { ...primary, x: -1920 };

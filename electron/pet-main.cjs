@@ -6,7 +6,7 @@ const path = require('node:path');
 const {
   PET_ASPECT_RATIO,
   getDefaultBounds,
-  isPetReachable,
+  fitPetBounds,
   scaleBoundsFromCenter,
   scaleBoundsFromTopLeft,
   validateBoundsOnDisplays,
@@ -150,6 +150,8 @@ let gestureTimer = null;
 let wheelZoomTimer = null;
 let pendingWheelFactor = 1;
 let saveBoundsTimer = null;
+// A display fallback is temporary. Keep the saved preference until the window actually changes.
+let unchangedBounds = null;
 let reloadTimer = null;
 let reloadAttempts = 0;
 let mainFrameLoadFailed = false;
@@ -217,7 +219,11 @@ function loadValidatedBounds() {
   try {
     const raw = fs.readFileSync(getBoundsFilePath(), 'utf8');
     const parsed = JSON.parse(raw);
-    return validateBoundsOnDisplays(parsed, getAllWorkAreas(), primaryArea);
+    const initial = validateBoundsOnDisplays(parsed, getAllWorkAreas(), primaryArea);
+    if (parsed?.width > 0 && parsed?.height > 0 && Object.keys(initial).every(key => Number.isFinite(parsed[key]))) {
+      unchangedBounds = initial;
+    }
+    return initial;
   } catch {
     return getDefaultBounds(primaryArea);
   }
@@ -235,7 +241,9 @@ function flushSaveBoundsNow() {
   if (!win || win.isDestroyed()) return;
   try {
     const bounds = win.getBounds();
+    if (boundsEqual(bounds, unchangedBounds)) return;
     fs.writeFileSync(getBoundsFilePath(), JSON.stringify(bounds, null, 2), 'utf8');
+    unchangedBounds = bounds;
   } catch {
     // Ignore disk write failures on restricted paths
   }
@@ -649,18 +657,28 @@ function setWindowVisible(visible) {
 
 function resetWindowBounds() {
   if (isQuitting || !win || win.isDestroyed()) return;
+  placeWindow(getDefaultBounds(screen.getPrimaryDisplay().workArea), false);
+}
+
+function placeWindow(bounds, temporary) {
   stopGestureLoop(false);
   wheelZoomState = null;
-  const def = getDefaultBounds(screen.getPrimaryDisplay().workArea);
-  win.setBounds(def, false);
-  applyWindowShape(win, def);
-  scheduleSaveBounds();
+  win.setBounds(bounds, false);
+  applyWindowShape(win);
+  unchangedBounds = temporary ? win.getBounds() : null;
+  if (!temporary) scheduleSaveBounds();
 }
 
 function recoverWindowBounds() {
   if (isQuitting || !win || win.isDestroyed()) return;
   const areas = getAllWorkAreas();
-  if (areas.length && !isPetReachable(win.getBounds(), areas)) resetWindowBounds();
+  if (!areas.length) return;
+  const current = win.getBounds();
+  const next = fitPetBounds(current, areas, screen.getPrimaryDisplay().workArea);
+  if (boundsEqual(current, next)) return;
+  const temporary = !dragState && !resizeState;
+  if (temporary && saveBoundsTimer) flushSaveBoundsNow();
+  placeWindow(next, temporary);
 }
 
 function resetCursorTickCache() {
@@ -1243,8 +1261,9 @@ function createPetWindow() {
   win.on('show', () => onVisibility(true));
   win.on('hide', () => onVisibility(false));
   // While hidden, keep the user's position in case the monitor returns before the next show.
-  const onDisplayChange = () => {
+  const onDisplayChange = (_event, _display, changedMetrics) => {
     if (trayState.visible) recoverWindowBounds();
+    if (changedMetrics?.includes('scaleFactor')) applyWindowShape(win);
   };
   screen.on('display-added', onDisplayChange);
   screen.on('display-removed', onDisplayChange);
