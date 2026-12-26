@@ -83,8 +83,7 @@ export type PetBridgeMessage =
   | { type: 'pet:status'; status: PetRuntimeStatus }
   | { type: 'pet:telemetry'; telemetry: TrackingTelemetry; calibrationId?: string }
   | { type: 'pet:character-changed'; characterId: string; manualParams?: ParamValues }
-  | { type: 'studio:connection'; connected: boolean }
-  | { type: 'pet:command'; action: PetCommandAction };
+  | { type: 'studio:connection'; connected: boolean };
 
 export interface PetCursorTick {
   normalized: { x: number; y: number };
