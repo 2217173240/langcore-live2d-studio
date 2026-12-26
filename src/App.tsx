@@ -3348,6 +3348,12 @@ export function App() {
     handleChangeMode('webcam');
   }, [applyTrackingConfigPatch, handleChangeMode, handleChangeTrackingSource]);
 
+  // History stores the requested pose, even while the renderer is easing towards it.
+  const matchesPose = useCallback((params: Partial<ParamValues>) => {
+    const selected = { ...manualParamsRef.current, ...targetExprRef.current };
+    return Object.entries(params).every(([id, value]) => selected[id as ParamId] === value);
+  }, [manualParamsRef]);
+
   const handleSelectExpression = useCallback(
     (id: string) => {
       const pack = activePackRef.current;
@@ -3355,7 +3361,14 @@ export function App() {
       const label = preset
         ? formatExpressionLabel(preset, localeRef.current, t.exprNames)
         : (t.exprNames[id] ?? id);
-      pushHistory(label);
+      if (
+        activeExpressionRef.current !== id ||
+        activeVowelRef.current !== null ||
+        Object.keys(exprPartOverridesRef.current).length ||
+        (preset && !matchesPose(preset.params))
+      ) {
+        pushHistory(label);
+      }
       Object.assign(manualParamsRef.current, targetExprRef.current);
       exprPartOverridesRef.current = {};
       setExprPartOverrides({});
@@ -3383,7 +3396,7 @@ export function App() {
         ...(Object.keys(nextEffectiveVis).length > 0 ? { partVisibility: nextEffectiveVis } : {}),
       });
     },
-    [computeEffectiveVisibility, manualParamsRef, pushHistory, pushSharedControl, t.exprNames]
+    [computeEffectiveVisibility, manualParamsRef, matchesPose, pushHistory, pushSharedControl, t.exprNames]
   );
   const handleSelectExpressionRef = useRef(handleSelectExpression);
   handleSelectExpressionRef.current = handleSelectExpression;
@@ -3449,14 +3462,16 @@ export function App() {
   }, []);
 
   const handleSelectVowel = useCallback((vowel: VowelPreset) => {
-    pushHistory(t.vowels + ' · ' + (vowel.id === 'REST' ? t.vowelRest : vowel.id));
+    if (activeVowelRef.current !== vowel.id || !matchesPose(vowel.params)) {
+      pushHistory(t.vowels + ' · ' + (vowel.id === 'REST' ? t.vowelRest : vowel.id));
+    }
     setActiveVowelId(vowel.id);
     targetExprRef.current = { ...targetExprRef.current, ...vowel.params };
     if (petOpenRef.current) {
       Object.assign(manualParamsRef.current, vowel.params);
       sendPetManualPatch(vowel.params);
     }
-  }, [manualParamsRef, pushHistory, sendPetManualPatch, t.vowelRest, t.vowels]);
+  }, [manualParamsRef, matchesPose, pushHistory, sendPetManualPatch, t.vowelRest, t.vowels]);
 
   const applyManualParams = useCallback((params: Partial<ParamValues>) => {
     const expression = targetExprRef.current;
