@@ -6,7 +6,6 @@ import {
   parseRigManifest,
   PART_GROUPS,
   Role,
-  ROLE_NAMES,
   roleFromName,
   type PartSide,
   type RigRole,
@@ -95,7 +94,7 @@ export interface RoleOptionGroup {
   readonly roles: readonly RigRole[];
 }
 
-/** All 55 canonical player roles organized for UI `<optgroup>` rendering. */
+/** Canonical player roles organized for UI `<optgroup>` rendering. */
 export const ASSEMBLER_ROLE_GROUPS: readonly RoleOptionGroup[] = [
   { key: 'face', roles: ['face_base', 'face_extra', 'blush', 'nose', 'ear', 'brow', 'neck_shadow'] },
   {
@@ -1001,7 +1000,7 @@ export interface AssembleRigInput {
     srcH: number,
     bounds: TightBounds
   ) => Uint8Array | Promise<Uint8Array>;
-  readonly encodeAvatar?: (
+  readonly encodeAvatar: (
     rgba: Uint8ClampedArray | Uint8Array,
     srcW: number,
     srcH: number,
@@ -1009,22 +1008,10 @@ export interface AssembleRigInput {
   ) => Uint8Array | Promise<Uint8Array>;
 }
 
-export interface AssembledRigSummary {
-  readonly packId: string;
-  readonly displayName: string;
-  readonly canvasWidth: number;
-  readonly canvasHeight: number;
-  readonly partCount: number;
-  readonly clippedPartCount: number;
-  readonly hasAvatar: boolean;
-}
-
 export interface AssembledRigResult {
   readonly packJson: AssembledPackJson;
   readonly rigJson: AssembledRigJson;
   readonly entries: ZipEntry[];
-  readonly warnings: readonly LayerAssemblyWarning[];
-  readonly summary: AssembledRigSummary;
 }
 
 function buildLocalizedPackCopy(displayName: string, packId: string): AssembledPackJson['i18n'] {
@@ -1096,34 +1083,6 @@ export function assertCanvasDimensions(
   }
 }
 
-/**
- * Commits parsed preview packs only if the assembler dialog is still mounted.
- * If cancelled/unmounted while async work was in flight, revokes every allocated
- * local pack immediately without mutating active Studio state.
- */
-export function commitPreviewPacksIfMounted<
-  T extends { readonly localSource?: { readonly revoke: () => void } },
->(
-  isMounted: () => boolean,
-  packs: readonly T[],
-  onCommit: (packs: readonly T[]) => void,
-  onClose: () => void
-): boolean {
-  if (!isMounted()) {
-    for (const pack of packs) {
-      try {
-        pack.localSource?.revoke();
-      } catch {
-        // Ignore teardown revoke errors
-      }
-    }
-    return false;
-  }
-  onCommit(packs);
-  onClose();
-  return true;
-}
-
 /** Converts `writeZip` entries to `parseLocalCharacterFiles` entries without copying bytes. */
 export function zipEntriesToLocalFiles(entries: readonly ZipEntry[]): LocalPackageFileEntry[] {
   return entries.map(({ path, data }) => ({ path, bytes: data }));
@@ -1136,7 +1095,7 @@ export async function assembleRigFromLayers(
   const displayName = input.characterName.trim() || 'Custom Character';
   const packId = sanitizePackId(displayName);
   const validated = validateAssemblyLayers(input.layers, input.alphaThreshold ?? 8);
-  const { canvasWidth, canvasHeight, included, warnings } = validated;
+  const { canvasWidth, canvasHeight, included } = validated;
   const anchors = estimateRigAnchors(included, canvasWidth, canvasHeight);
 
   const parts: AssembledRigPart[] = included.map((part) => {
@@ -1214,37 +1173,13 @@ export async function assembleRigFromLayers(
     entries.push({ path: `parts/${part.id}.png`, data: pngBytes });
   }
 
-  let hasAvatar = false;
-  if (input.encodeAvatar) {
-    const avatarSource = included.find((p) => p.role === Role.FACE_BASE) ?? included[0];
-    const avatarBytes = await input.encodeAvatar(
-      avatarSource.rgba,
-      avatarSource.region.w,
-      avatarSource.region.h,
-      boundsInRegion(avatarSource)
-    );
-    entries.push({ path: 'avatar.png', data: avatarBytes });
-    hasAvatar = true;
-  }
-
-  // Keep reference to ROLE_NAMES so role completeness checks stay anchored to SDK exports.
-  if (ROLE_NAMES.length === 0) {
-    throw new LayerAssemblyError('NO_FILES', 'Player role vocabulary is empty.');
-  }
-
-  return {
-    packJson,
-    rigJson,
-    entries,
-    warnings,
-    summary: {
-      packId,
-      displayName,
-      canvasWidth,
-      canvasHeight,
-      partCount: parts.length,
-      clippedPartCount: anchors.clipByMap.size,
-      hasAvatar,
-    },
-  };
+  const avatarSource = included.find((p) => p.role === Role.FACE_BASE) ?? included[0];
+  const avatarBytes = await input.encodeAvatar(
+    avatarSource.rgba,
+    avatarSource.region.w,
+    avatarSource.region.h,
+    boundsInRegion(avatarSource)
+  );
+  entries.push({ path: 'avatar.png', data: avatarBytes });
+  return { packJson, rigJson, entries };
 }

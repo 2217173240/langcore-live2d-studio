@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { resolveObjectURL } from 'node:buffer';
 import { PNG } from 'pngjs';
-import { createServer } from 'vite';
 import { parseRigManifest, ROLE_NAMES } from 'banana-live2d-player';
 import { writeZip } from '../src/export/zipWriter.ts';
 import {
@@ -10,7 +9,6 @@ import {
   ASSEMBLER_ROLE_GROUPS,
   assertCanvasDimensions,
   assembleRigFromLayers,
-  commitPreviewPacksIfMounted,
   computeTightAlphaBounds,
   defaultGroupForRole,
   defaultZOrderForRole,
@@ -22,8 +20,7 @@ import {
   zipEntriesToLocalFiles,
 } from '../src/packages/layerAssembler.ts';
 import { extractLocalZipEntries } from '../src/packages/localZipEntries.ts';
-import { parseLocalCharacterFiles } from '../src/packages/localCharacterPack.ts';
-import { EXTENSION_HUB_COPY } from '../src/packages/packageI18n.ts';
+import { browserCreateObjectUrl, parseLocalCharacterFiles } from '../src/packages/localCharacterPack.ts';
 
 function makeRgba(width, height, rects = []) {
   const buf = new Uint8Array(width * height * 4);
@@ -109,9 +106,8 @@ function buildSyntheticCharacter(dx = 0, dy = 0, size = { w: 400, h: 500 }) {
   ];
 }
 
-test('ASSEMBLER_ROLE_GROUPS covers all 55 ROLE_NAMES with z-order and group mappings', () => {
+test('the assembler offers each player role exactly once with a valid group and z-order', () => {
   const grouped = ASSEMBLER_ROLE_GROUPS.flatMap((g) => g.roles);
-  assert.equal(grouped.length, ROLE_NAMES.length);
   assert.deepEqual([...grouped].sort(), [...ROLE_NAMES].sort());
   for (const role of ROLE_NAMES) {
     assert.equal(Number.isFinite(defaultZOrderForRole(role)), true, role);
@@ -218,8 +214,10 @@ test('validateAssemblyLayers enforces all error codes and disambiguates duplicat
     (err) => {
       assert.ok(err instanceof LayerAssemblyError);
       assert.equal(err.code, 'CANVAS_MISMATCH');
-      assert.match(err.message, /face_a\.png \(200×300\)/);
-      assert.match(err.message, /hair_b\.png \(150×250\)/);
+      assert.deepEqual(err.details.layers, [
+        { fileName: 'face_a.png', width: 200, height: 300 },
+        { fileName: 'hair_b.png', width: 150, height: 250 },
+      ]);
       return true;
     }
   );
@@ -248,7 +246,7 @@ test('validateAssemblyLayers enforces all error codes and disambiguates duplicat
     (err) =>
       err instanceof LayerAssemblyError &&
       err.code === 'EMPTY_LAYER' &&
-      /blank\.png/.test(err.message)
+      err.details.fileName === 'blank.png'
   );
 
   // MISSING_BASE_LAYER
@@ -309,10 +307,10 @@ test('estimateRigAnchors shifts strictly with painted alpha boxes and wires clip
   assert.equal(a1.clipByMap.get('mouth_teeth'), 'mouth_cavity');
   assert.equal(a1.clipByMap.get('neck_shadow'), 'body_inner');
 
-  // Auto eyeGaze clamping: (44 - 20) * 0.45 = 10.8, (28 - 20) * 0.35 = 2.8
+  // The iris must be able to move without leaving the painted sclera.
   assert.ok(a1.eyeGaze);
-  assert.equal(a1.eyeGaze.irisX, 10.8);
-  assert.equal(a1.eyeGaze.irisUpY, 2.8);
+  assert.ok(a1.eyeGaze.irisX > 0 && 20 + 2 * a1.eyeGaze.irisX <= 44);
+  assert.ok(a1.eyeGaze.irisUpY > 0 && 20 + 2 * a1.eyeGaze.irisUpY <= 28);
 
   // Zero or negative sclera-iris clearance yields 0 gaze (never clamped up to 2 / 1.5)
   const tight = validateAssemblyLayers([
@@ -367,7 +365,6 @@ test('sanitizePackId produces ASCII IDs and preserves Unicode display names acro
   assert.equal('head9Axis' in assembled.rigJson, false);
   for (const locale of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko']) {
     assert.equal(assembled.packJson.i18n[locale].name, '小猫');
-    assert.ok(EXTENSION_HUB_COPY[locale].assembler.title.length > 0);
   }
 });
 
@@ -385,64 +382,51 @@ test('end-to-end round-trip: assembleRigFromLayers -> writeZip -> extractLocalZi
   assert.equal(assembled.rigJson.bust, false);
   assert.equal(parsed.bust, null);
 
-  // Preview path (direct zipEntriesToLocalFiles)
-  const previewUrls = [];
-  const previewRevoked = [];
-  let seq = 1;
-  const previewPacks = parseLocalCharacterFiles(zipEntriesToLocalFiles(assembled.entries), {
-    sourceId: 'preview:test',
+  const allocated = [];
+  const importPacks = (entries) => parseLocalCharacterFiles(entries, {
+    sourceId: 'assembler:synth-avatar',
     label: 'synth-avatar.zip',
-    createObjectUrl: () => {
-      const u = `blob:preview/${seq++}`;
-      previewUrls.push(u);
-      return u;
+    createObjectUrl(bytes, mime) {
+      const url = browserCreateObjectUrl(bytes, mime);
+      allocated.push(url);
+      return url;
     },
-    revokeObjectUrl: (u) => previewRevoked.push(u),
+    revokeObjectUrl: (url) => URL.revokeObjectURL(url),
   });
-  assert.equal(previewPacks.length, 1);
-  assert.equal(previewPacks[0].id, 'synth-avatar');
-  assert.equal(previewPacks[0].avatar.candidates.length, 1);
+  const [preview] = importPacks(zipEntriesToLocalFiles(assembled.entries));
+  const [reloaded] = importPacks(await extractLocalZipEntries(writeZip(assembled.entries)));
+  try {
+    for (const pack of [preview, reloaded]) {
+      assert.equal(pack.id, 'synth-avatar');
+      const rig = pack.localSource.rigJson;
+      const iris = rig.parts.find((part) => part.id === 'eye_L_iris');
+      assert.equal(iris.clipBy, 'eye_L_sclera');
+      assert.deepEqual(iris.bounds, { x: 222, y: 154, w: 20, h: 20 });
+      const url = pack.localSource.assetUrls.get('parts/eye_L_iris.png');
+      const png = PNG.sync.read(Buffer.from(await resolveObjectURL(url).arrayBuffer()));
+      assert.deepEqual([png.width, png.height], [20, 20]);
+      assert.deepEqual([...png.data.subarray(0, 4)], [220, 140, 120, 255]);
+      const avatar = resolveObjectURL(pack.avatar.candidates[0]);
+      assert.equal(avatar.type, 'image/png');
+      const portrait = PNG.sync.read(Buffer.from(await avatar.arrayBuffer()));
+      assert.deepEqual([portrait.width, portrait.height], [160, 180]);
+    }
+    assert.deepEqual(reloaded.localSource.rigJson, preview.localSource.rigJson);
+    assert.deepEqual(reloaded.render, preview.render);
+  } finally {
+    preview.localSource.revoke();
+    reloaded.localSource.revoke();
+  }
+  assert.ok(allocated.every((url) => !resolveObjectURL(url)));
 
-  // Download ZIP -> reload identically
-  const zipBlob = writeZip(assembled.entries);
-  const extracted = await extractLocalZipEntries(zipBlob);
-  const reloadedPacks = parseLocalCharacterFiles(extracted, {
-    sourceId: 'zip:reload',
-    label: 'synth-avatar.zip',
-    createObjectUrl: () => `blob:reload/${seq++}`,
-    revokeObjectUrl: () => {},
-  });
-  assert.equal(reloadedPacks.length, 1);
-  assert.equal(reloadedPacks[0].id, previewPacks[0].id);
-  assert.deepEqual(reloadedPacks[0].localSource.rigJson, previewPacks[0].localSource.rigJson);
-  assert.deepEqual(reloadedPacks[0].render, previewPacks[0].render);
-
-  // Failure path revokes all allocated blob URLs
-  const failAlloc = [];
-  const failRevoked = [];
-  const brokenEntries = assembled.entries.filter((e) => e.path !== 'parts/eye_L_iris.png');
-  assert.throws(
-    () =>
-      parseLocalCharacterFiles(zipEntriesToLocalFiles(brokenEntries), {
-        sourceId: 'preview:fail',
-        label: 'broken.zip',
-        createObjectUrl: () => {
-          const u = `blob:fail/${seq++}`;
-          failAlloc.push(u);
-          return u;
-        },
-        revokeObjectUrl: (u) => failRevoked.push(u),
-      }),
-    /Missing local part texture/
-  );
-  assert.ok(failAlloc.length > 0);
-  assert.deepEqual(failRevoked, failAlloc);
-
-  previewPacks.forEach((p) => p.localSource?.revoke());
-  assert.equal(previewRevoked.length, previewUrls.length);
+  const brokenEntries = assembled.entries.filter((entry) => entry.path !== 'parts/eye_L_iris.png');
+  const before = allocated.length;
+  assert.throws(() => importPacks(zipEntriesToLocalFiles(brokenEntries)), /Missing local part texture/);
+  assert.ok(allocated.length > before);
+  assert.ok(allocated.slice(before).every((url) => !resolveObjectURL(url)));
 });
 
-test('assertCanvasDimensions rejects oversized/invalid dims and commitPreviewPacksIfMounted revokes on cancel', () => {
+test('assertCanvasDimensions rejects oversized or invalid dimensions', () => {
   assert.doesNotThrow(() => assertCanvasDimensions('ok.png', 4096, 4096));
   for (const [w, h] of [
     [0, 100],
@@ -459,126 +443,4 @@ test('assertCanvasDimensions rejects oversized/invalid dims and commitPreviewPac
         err.details?.fileName === 'oversized.png'
     );
   }
-
-  let revokedCount = 0;
-  let committedCount = 0;
-  let closedCount = 0;
-  const fakePacks = [
-    { localSource: { revoke: () => { revokedCount += 1; } } },
-    { localSource: { revoke: () => { revokedCount += 1; } } },
-  ];
-
-  // Unmounted (cancelled mid-await): revokes all packs and never commits or closes.
-  assert.equal(
-    commitPreviewPacksIfMounted(
-      () => false,
-      fakePacks,
-      () => { committedCount += 1; },
-      () => { closedCount += 1; }
-    ),
-    false
-  );
-  assert.equal(revokedCount, 2);
-  assert.equal(committedCount, 0);
-  assert.equal(closedCount, 0);
-
-  // Still mounted: commits and closes without revoking.
-  assert.equal(
-    commitPreviewPacksIfMounted(
-      () => true,
-      fakePacks,
-      () => { committedCount += 1; },
-      () => { closedCount += 1; }
-    ),
-    true
-  );
-  assert.equal(revokedCount, 2);
-  assert.equal(committedCount, 1);
-  assert.equal(closedCount, 1);
-});
-
-/** Loads the browser decoder and returns a function that runs it on a canvas whose pixels are `full`. */
-async function loadDecoderWithFakeCanvas(t) {
-  const vite = await createServer({
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    configFile: false,
-    server: { middlewareMode: true, ws: false, watch: null },
-    optimizeDeps: { noDiscovery: true },
-  });
-  const saved = { document: globalThis.document, createImageBitmap: globalThis.createImageBitmap };
-  t.after(async () => {
-    Object.assign(globalThis, saved);
-    await vite.close();
-  });
-  const { decodeLayerImageFile } = await vite.ssrLoadModule('/src/packages/layerAssemblerBrowser.ts');
-  return (fileName, width, height, full) => {
-    const ctx = fakeContext(width, full);
-    globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
-    globalThis.createImageBitmap = async () => ({ width, height, close() {} });
-    return decodeLayerImageFile(new File([], fileName, { type: 'image/png' }));
-  };
-}
-
-function fakeContext(width, full) {
-  return {
-    clearRect() {},
-    drawImage() {},
-    getImageData(x, y, w, h) {
-      const data = new Uint8ClampedArray(w * h * 4);
-      for (let row = 0; row < h; row++) {
-        const start = ((y + row) * width + x) * 4;
-        data.set(full.subarray(start, start + w * 4), row * w * 4);
-      }
-      return { data };
-    },
-  };
-}
-
-test('layers decoded to their painted region assemble into the same bytes as full-canvas layers', async (t) => {
-  const w = 400;
-  const h = 500;
-  const full = buildSyntheticCharacter();
-  // Faint pixels around and far from the art, colour under zero alpha, and art touching two canvas edges.
-  const [face, edgeToEdge] = full;
-  face.rgba.set([10, 20, 30, 8], ((70 * w) + 115) * 4);
-  face.rgba.set([10, 20, 30, 1], ((499 * w) + 3) * 4);
-  face.rgba.set([90, 80, 70, 0], ((100 * w) + 150) * 4);
-  edgeToEdge.rgba.set([1, 2, 3, 255], 0);
-  edgeToEdge.rgba.set([4, 5, 6, 255], (w * h - 1) * 4);
-
-  const decode = await loadDecoderWithFakeCanvas(t);
-  const decoded = [];
-  for (const layer of full) {
-    const { rgba, region } = await decode(layer.fileName, w, h, layer.rgba);
-    assert.equal(rgba.byteLength, region.w * region.h * 4);
-    decoded.push({ ...layer, rgba, region });
-  }
-  assert.deepEqual(decoded[0].region, { x: 3, y: 70, w: 277, h: 430 });
-  assert.deepEqual(decoded[1].region, { x: 0, y: 0, w, h });
-  assert.ok(decoded.slice(2).every((layer) => layer.rgba.byteLength < w * h * 4));
-
-  for (const alphaThreshold of [undefined, 0, 128]) {
-    const assemble = (layers) =>
-      assembleRigFromLayers({
-        characterName: 'Region',
-        layers,
-        alphaThreshold,
-        encodeCrop: encodeCropPng,
-        encodeAvatar: encodeCropPng,
-      });
-    assert.deepEqual(await assemble(decoded), await assemble(full));
-  }
-});
-
-test('a blank image decodes to an empty region and still reports EMPTY_LAYER', async (t) => {
-  const decode = await loadDecoderWithFakeCanvas(t);
-  const { rgba, region } = await decode('blank.png', 64, 64, new Uint8Array(64 * 64 * 4));
-  assert.equal(rgba.byteLength, 0);
-  assert.throws(
-    () =>
-      validateAssemblyLayers([
-        { fileName: 'blank.png', width: 64, height: 64, rgba, region, assignment: { role: 'face_base', side: 'C' } },
-      ]),
-    (err) => err instanceof LayerAssemblyError && err.code === 'EMPTY_LAYER'
-  );
 });

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PartSide } from 'banana-live2d-player';
 import {
   AlertTriangle,
@@ -18,7 +18,6 @@ import {
   ASSEMBLER_IGNORE_ROLE,
   ASSEMBLER_ROLE_GROUPS,
   assembleRigFromLayers,
-  commitPreviewPacksIfMounted,
   guessPartRoleFromFilename,
   LayerAssemblyError,
   sanitizePackId,
@@ -130,7 +129,7 @@ export default function LayerAssemblerModal({
     }
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mountedRef.current = true;
     const tracked = previewUrlsRef.current;
     return () => {
@@ -316,7 +315,7 @@ export default function LayerAssemblerModal({
       const assembled = await runAssembly();
       if (!mountedRef.current) return;
       const zipBlob = writeZip(assembled.entries);
-      const fileName = `${assembled.summary.packId}.zip`;
+      const fileName = `${assembled.packJson.id}.zip`;
       downloadZipBlob(zipBlob, fileName);
       if (mountedRef.current) {
         setStatusNote(copy.downloadedToast(fileName));
@@ -342,13 +341,14 @@ export default function LayerAssemblerModal({
       if (!mountedRef.current) return;
       const localEntries = zipEntriesToLocalFiles(assembled.entries);
       const packs = parseLocalCharacterFiles(localEntries, {
-        sourceId: `assembler:${assembled.summary.packId}:${Date.now()}`,
-        label: `${assembled.summary.packId}.zip`,
+        sourceId: `assembler:${assembled.packJson.id}:${Date.now()}`,
+        label: `${assembled.packJson.id}.zip`,
         reservedIds,
         createObjectUrl: browserCreateObjectUrl,
         revokeObjectUrl: (url) => URL.revokeObjectURL(url),
       });
-      commitPreviewPacksIfMounted(() => mountedRef.current, packs, onCommit, onClose);
+      onCommit(packs);
+      onClose();
     } catch (err) {
       if (mountedRef.current) {
         setActionError(formatError(err, copy));
