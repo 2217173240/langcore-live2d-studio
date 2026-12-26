@@ -6,6 +6,8 @@ import { startGeminiDuplexFixture } from './gemini-duplex-fixture.mjs';
 import { OPENAI_LIVE_CAPABILITIES, createOpenAiLivePcmAdapter } from './openai-live-pcm-adapter.mjs';
 import { QWEN_LIVE_CAPABILITIES, createQwenLivePcmAdapter } from './qwen-live-pcm-adapter.mjs';
 import { MOSS_CAPABILITIES, createMossPcmAdapter } from './moss-pcm-adapter.mjs';
+import { DOUBAO_LIVE_CAPABILITIES, createDoubaoLivePcmAdapter } from './doubao-live-pcm-adapter.mjs';
+import { HARU_NATIVE_CAPABILITIES, createHaruNativePcmAdapter } from './haru-native-pcm-adapter.mjs';
 
 // Add a documented native profile here only after a wire fixture and evidence review.
 // Non-native modes cannot be registered even by an accidental future entry.
@@ -15,6 +17,8 @@ const profiles = new Map([
   ['openai-live', { capabilities: OPENAI_LIVE_CAPABILITIES, create: createOpenAiLivePcmAdapter }],
   ['qwen-live', { capabilities: QWEN_LIVE_CAPABILITIES, create: createQwenLivePcmAdapter }],
   ['moss', { capabilities: MOSS_CAPABILITIES, create: createMossPcmAdapter }],
+  ['doubao-seed-realtime', { capabilities: DOUBAO_LIVE_CAPABILITIES, create: createDoubaoLivePcmAdapter }],
+  ['haru-native', { capabilities: HARU_NATIVE_CAPABILITIES, create: createHaruNativePcmAdapter }],
 ]);
 for (const [id, profile] of profiles) {
   if (profile.capabilities.mode !== 'native-duplex') throw new Error('Non-native voice profile: ' + id);

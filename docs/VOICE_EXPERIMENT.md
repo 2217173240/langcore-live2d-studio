@@ -28,4 +28,4 @@
 
 ## 后续进展（2026-12-26）
 
-以上保留为探索起点，不再代表当前 dev 状态。在独立 dev 分支已完成四阶段离线验证；历史 81fd58b 曾对照七个 profile。根据最终用户决策，只保留四个明确的原生全双工 profile（GPT-Live、Gemini Duplex、Qwen native、MOSS）及公开协议 fixture；不再适配 MiniMax cascade、OpenAI Realtime 或 GCP gateway selector。GCP 独立试验与排除理由仍留档。后续从 [需求与探索账本](VOICE_VISION.md) 和 [统一适配与复验](VOICE_PROVIDER_REGISTRY.md) 继续。仍未连接真实语音模型、创建新密钥、采集麦克风或支付 API 费用。
+以上保留为探索起点，不再代表当前 dev 状态。在独立 dev 分支已完成四阶段离线验证；历史 81fd58b 曾对照七个 profile。根据最终用户决策，只保留原生全双工：首批四个（GPT-Live、Gemini Duplex、Qwen native、MOSS），随后扩展豆包 Seed-Realtime 与 Haru，共六个具备公开协议 fixture；不再适配 MiniMax cascade、OpenAI Realtime 或 GCP gateway selector。GCP 独立试验与排除理由仍留档。后续从 [需求与探索账本](VOICE_VISION.md) 和 [统一适配与复验](VOICE_PROVIDER_REGISTRY.md) 继续。仍未连接真实语音模型、创建新密钥、采集麦克风或支付 API 费用。

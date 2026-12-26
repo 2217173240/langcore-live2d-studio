@@ -8,7 +8,7 @@ import { createDuplexSession } from '../../scripts/experiments/duplex-session.mj
 import { browserTest } from '../helpers/browser.mjs';
 
 browserTest('one real Studio renderer switches explicit offline provider profiles, preserving rate and old-source isolation', async (t, { page, origin, httpServer }) => {
-  // Only Gemini is a real local fixture transport here. The other three adapters
+  // Only Gemini is a real local fixture transport here. The other five adapters
   // consume directly injected documented events, not remote sockets.
   const server = new WebSocketServer({ noServer: true });
   let connections = 0, closed = 0, cancelCommands = 0;
@@ -70,6 +70,20 @@ browserTest('one real Studio renderer switches explicit offline provider profile
       };
       const base64 = bytes => btoa(String.fromCharCode(...bytes));
       const e = (type,event_id,extra={}) => ({type,event_id,...extra});
+      // Native Haru's Unix stream frames are f32LE at 48k, not WS/base64.
+      const haruMessage = (kind,payload) => {
+        const body=payload instanceof Uint8Array?payload:new TextEncoder().encode(JSON.stringify(payload));
+        const bytes=new Uint8Array(5+body.length);
+        bytes[0]=kind; new DataView(bytes.buffer).setUint32(1,body.length,true); bytes.set(body,5);
+        return bytes;
+      };
+      const haruFrame = index => {
+        const payload=new Uint8Array(8+6400*4);
+        const view=new DataView(payload.buffer);
+        view.setUint32(0,index,true); view.setFloat32(4,30,true);
+        for(let i=0;i<6400;i++) view.setFloat32(8+i*4,.43*Math.sin(2*Math.PI*240*i/48000),true);
+        return haruMessage(0x11,payload);
+      };
       let previous;
       function start(id) {
         const profile = fixtures.find(p=>p.id===id);
@@ -95,6 +109,15 @@ browserTest('one real Studio renderer switches explicit offline provider profile
           event({action:'response.audio.started',data:r});
           event({action:'response.audio.context',data:{...r,chunk_id:'c'}});
           event(bytes);
+        } else if(id==='doubao-seed-realtime') {
+          event(e('session.created','s',{session:{id:'doubao'}}));
+          event(e('response.created','r'));
+          event(e('response.output_audio.delta','chunk',{delta:data}));
+        } else if(id==='haru-native') {
+          event(haruMessage(0x13,{precision:'int8',default_language:'zh'}));
+          event(haruMessage(0x10,{sample_rate:48000,frame_samples:6400,step_ms:30}));
+          const frame=haruFrame(0);
+          event(frame.subarray(0,11)); event(frame.subarray(11));
         }
         return { id, adapter:a, data };
       }
@@ -106,8 +129,17 @@ browserTest('one real Studio renderer switches explicit offline provider profile
             delegation:{id:'d2',type:'delegation',target:'client'}}));
         },
         stale() {
-          if (!previous || previous.id !== 'qwen-live') throw Error('need retired Qwen Live');
-          return previous.adapter.event({type:'session.output_audio.delta',delta:previous.data,start_ms:200,end_ms:400});
+          if (!previous) throw Error('need retired provider');
+          if(previous.id==='qwen-live') return previous.adapter.event({type:'session.output_audio.delta',delta:previous.data,start_ms:200,end_ms:400});
+          if(previous.id==='doubao-seed-realtime') {
+            // Even when a new provider boundary is received, old adapter's
+            // retired player cannot regain output in this host.
+            previous.adapter.event(e('response.canceled','cancel-ack'));
+            previous.adapter.event(e('response.created','r-next'));
+            return previous.adapter.event(e('response.output_audio.delta','late',{delta:previous.data}));
+          }
+          if(previous.id==='haru-native') return previous.adapter.event(haruFrame(1));
+          throw Error('Unexpected stale fixture');
         },
       };
     };
@@ -116,7 +148,7 @@ browserTest('one real Studio renderer switches explicit offline provider profile
   await page.evaluate(() => window.openFixture());
   const modes = await page.evaluate(() => Object.fromEntries(window.fixture.fixtures.map(x=>[x.id,x.capabilities.mode])));
   assert.deepEqual(modes, {'gemini-duplex':'native-duplex','openai-live':'native-duplex',
-    'qwen-live':'native-duplex','moss':'native-duplex'});
+    'qwen-live':'native-duplex','moss':'native-duplex','doubao-seed-realtime':'native-duplex','haru-native':'native-duplex'});
   const rejected = await page.evaluate(() => {
     const host=window.fixture.host;
     const errors=[];
@@ -132,7 +164,7 @@ browserTest('one real Studio renderer switches explicit offline provider profile
   const observations=[];
   let acceptedTask;
   // Retired Qwen native adapter cannot resurrect output after selecting MOSS.
-  for (const id of ['openai-live','qwen-live','moss','gemini-duplex']) {
+  for (const id of ['openai-live','qwen-live','moss','doubao-seed-realtime','haru-native','gemini-duplex']) {
     await page.evaluate(id=>{window.fixture.current=window.fixture.start(id)},id);
     if(id==='qwen-live') {
       // A previously accepted application task keeps executing independently;
@@ -142,11 +174,11 @@ browserTest('one real Studio renderer switches explicit offline provider profile
       finishTask();
       assert.deepEqual(await acceptedTask.done,{accepted:true,result:'independent task result'});
     }
-    if(id==='moss') assert.equal(await page.evaluate(()=>window.fixture.stale()),false);
+    if(['moss','haru-native','gemini-duplex'].includes(id)) assert.equal(await page.evaluate(()=>window.fixture.stale()),false);
     await page.waitForFunction(()=>window.fixture.host.observe().output?.rms>0.05 && window.mouth>0.05);
     const playing=await page.evaluate(()=>({ ...window.fixture.host.observe(), mouth:window.mouth }));
     assert.equal(playing.id,id);
-    assert.equal(playing.output.sampleRate,id==='moss'?48000:24000);
+    assert.equal(playing.output.sampleRate,['moss','haru-native'].includes(id)?48000:24000);
     assert.ok(Math.abs(playing.output.nextStart-playing.output.clock)<0.3);
     if(id==='openai-live') {
       assert.equal(await page.evaluate(()=>window.fixture.tasks.length),1);
