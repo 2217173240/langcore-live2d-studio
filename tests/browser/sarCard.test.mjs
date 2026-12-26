@@ -79,7 +79,7 @@ browserTest('SAR restores live and imported art after GPU loss, saves the select
   assert.equal(stored[0].face.character, face.character);
 }, { timeout: 120_000 });
 
-browserTest('SAR publishes the selected batch in the displayed manifest, link and downloaded ZIP', async (_, { page, origin }) => {
+async function watchSarDraws(page) {
   await page.addInitScript(() => {
     window.__sarDrawCount = 0;
     const draw = WebGLRenderingContext.prototype.drawArrays;
@@ -89,6 +89,45 @@ browserTest('SAR publishes the selected batch in the displayed manifest, link an
       return draw.apply(this, args);
     };
   });
+}
+
+browserTest('SAR opens a narrow preview without drawing hidden covers and restores it after showing the library', async (_, { page, origin }) => {
+  await watchSarDraws(page);
+  await page.setViewportSize({ width: 760, height: 900 });
+  const lib = await openStage(page, origin);
+  assert.equal(await lib.count(), 0);
+  const preview = page.locator('.sar-canvas canvas');
+  const readPreview = () => preview.evaluate(canvas => {
+    const gl = canvas.getContext('webgl');
+    const pixels = new Uint8Array(4 * canvas.width);
+    gl.readPixels(0, canvas.height / 2, canvas.width, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    return { draws: window.__sarDrawCount, pixels: [...new Uint32Array(pixels.buffer)] };
+  });
+  const before = await readPreview();
+  assert.ok(before.draws > 0 && before.draws <= 2, `hidden library used ${before.draws} draws`);
+  assert.ok(new Set(before.pixels).size > 1, 'the preview must show more than a blank canvas');
+  await button(page.locator('.sar-head'), ws.library).click();
+  const tiles = lib.locator('.sar-tile-pick i');
+  await lib.locator('.sar-tile-pick i[style*="data:image/"]').nth(copy.crafts.length).waitFor();
+  const covers = await tiles.evaluateAll(async nodes => {
+    const urls = nodes.map(el => el.style.backgroundImage.slice(5, -2));
+    const sizes = await Promise.all(urls.map(async src => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      return [img.naturalWidth, img.naturalHeight];
+    }));
+    return { sizes, distinct: new Set(urls).size };
+  });
+  assert.equal(covers.distinct, 1 + copy.crafts.length);
+  assert.deepEqual(covers.sizes, [[240, 336], ...copy.crafts.map(() => [160, 160])]);
+  await page.keyboard.press('Escape');
+  await lib.waitFor({ state: 'detached' });
+  assert.deepEqual((await readPreview()).pixels, before.pixels);
+});
+
+browserTest('SAR publishes the selected batch in the displayed manifest, link and downloaded ZIP', async (_, { page, origin }) => {
+  await watchSarDraws(page);
   await page.goto(origin + '/__blank');
   const files = Array.from({ length: 25 }, (_, i) => cardFile('Set ' + i).buffer.toString());
   const changes = await page.evaluate(async entries => {
