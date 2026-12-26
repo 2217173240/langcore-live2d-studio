@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import langcore from '../src/characters/langcore/pack.json' with { type: 'json' };
 import {
   MAX_GUESTS,
   MAX_PARSED_GUESTS,
+  addGuest,
   createInitialCastHydrationPlan,
   createSoloCast,
   decodeCastWithResolver,
@@ -10,6 +12,9 @@ import {
   hydratePendingCastStep,
   isRemoteCharacterId,
   parseRawCast,
+  patchActor,
+  prunePendingCastRepo,
+  removeGuest,
   resolveParsedCast,
   shouldFlushCastStorageOnAutoLoadComplete,
 } from '../src/stage/castCore.ts';
@@ -22,6 +27,31 @@ import { buildStudioShareUrl } from '../src/bridge/shareUrl.ts';
 function flushMicrotasks() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
+
+test('a deliberately held cast stays held across sharing, reopening and guest removal', () => {
+  const registered = new Map([[langcore.id, langcore.id]]);
+  let cast = addGuest(addGuest(createSoloCast(), langcore.id), langcore.id);
+  for (const key of [null, ...cast.guests.map((g) => g.key)]) {
+    cast = patchActor(cast, key, { linked: false });
+  }
+  const encoded = encodeCast(cast);
+  for (const rawUrlCast of [encoded, null]) {
+    const { initialCast } = createInitialCastHydrationPlan({
+      rawUrlCast,
+      rawStoredCast: rawUrlCast ? null : encoded,
+      isObsMode: false,
+      hasInitialPackages: false,
+      resolvePackId: registered.get.bind(registered),
+    });
+    assert.equal(initialCast.guests.length, 2);
+    assert.equal(initialCast.main.linked, false);
+    assert.deepEqual(initialCast.guests.map((g) => g.linked), [false, false]);
+  }
+  const pair = removeGuest(cast, cast.guests[0].key);
+  assert.equal(pair.main.linked, false);
+  assert.equal(pair.guests[0].linked, false);
+  assert.deepEqual(removeGuest(pair, pair.guests[0].key), createSoloCast());
+});
 
 function makeRegistry(initialIds = []) {
   const registered = new Set(initialIds);
@@ -213,6 +243,13 @@ test('mixed built-in + multi-repo remote cast hydrates progressively in exact or
   assert.equal(step2.cast.guests[1].key, builtInKey);
   assert.equal(step2.cast.guests[2].front, true);
   assert.equal(step2.cast.guests[2].offsetY, 0.05);
+
+  // If Alice was unloaded instead, the remaining actors must still have controls after Bob loads.
+  const remaining = prunePendingCastRepo(plan.pending, 'Misakago/pkg-a');
+  const afterUnload = hydratePendingCastStep(remaining, plan.initialCast, reg.resolve).cast;
+  assert.deepEqual(afterUnload.guests.map((g) => g.characterId), ['langcore', remoteB]);
+  assert.equal(afterUnload.main.linked, true);
+  assert.deepEqual(afterUnload.guests.map((g) => g.linked), [true, true]);
 });
 
 test('duplicate remote character guests (twins) both hydrate with distinct keys and layouts', () => {
