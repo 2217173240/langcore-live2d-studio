@@ -5504,6 +5504,12 @@ export function App() {
           setAccessoryPanelOpen(false);
           document.querySelector<HTMLElement>(trigger + ', .studio-more')?.focus({ preventScroll: true });
         } else if (mobileSheet) {
+          // Let the browser clear a search before closing its sheet.
+          if (e.target instanceof HTMLInputElement && e.target.type === 'search' && e.target.value) return;
+          if (e.target instanceof Element && e.target.closest('.studio-sheet')) {
+            document.querySelector<HTMLButtonElement>('[data-tour="tabs"] button[aria-expanded="true"]')
+              ?.focus({ preventScroll: true });
+          }
           setMobileSheet(null);
         }
         return;

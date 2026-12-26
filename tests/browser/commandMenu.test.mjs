@@ -17,6 +17,15 @@ for (const device of ['desktop', 'mobile']) {
     await page.keyboard.type('iris');
     assert.equal(await search.inputValue(), 'iris');
     await page.getByRole('button', { name: /Show layer.*Left Iris/ }).waitFor();
+    if (device === 'mobile') {
+      await page.keyboard.press('Escape');
+      assert.ok(await search.isVisible(), 'the first Escape should only clear the query');
+      assert.equal(await search.inputValue(), '');
+      await page.keyboard.press('Escape');
+      await search.waitFor({ state: 'hidden' });
+      const trigger = page.getByRole('navigation').getByRole('button', { name: 'Layers', expanded: false });
+      assert.ok(await trigger.evaluate(button => document.activeElement === button));
+    }
   });
 }
 
