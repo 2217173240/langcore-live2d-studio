@@ -1137,20 +1137,23 @@ html.pet-transparent-mode #root {
 }
 .studio-toast svg, .studio-toast button { flex: none; }
 .studio-toast button { pointer-events: auto; min-height: 32px; }
-.mobile-modes { width: min(420px, 100vw - 20px); }
+.mobile-modes { width: min(420px, 100vw - 20px); container-type: inline-size; }
 .mobile-modes > [role="group"] {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(max-content, 1fr));
   min-width: 0;
   flex: 1;
   padding: 2px;
 }
-.mobile-modes button { min-width: 0; justify-content: center; padding-inline: 3px; height: 40px; }
-.mobile-modes > button { width: 44px; height: 44px; }
+.mobile-modes button { min-width: 0; justify-content: center; padding-inline: 1px; height: 40px; }
+.mobile-modes > button { min-width: 44px; height: 44px; padding-inline: 6px; }
 .mobile-modes svg { flex-shrink: 0; }
 .mobile-modes button .truncate { min-width: 0; max-width: 100%; }
-@media (max-width: 420px) {
+@container (width < 400px) {
   .mobile-modes > [role="group"] button { gap: 1px; flex-direction: column; }
+}
+@container (width < 300px) {
+  .mobile-modes button { font-size: 10px; }
 }
 @media (max-width: 1023px) and (orientation: landscape) {
   .studio-sheet, [data-stage-cast-panel], [data-extension-hub] {
@@ -1289,7 +1292,6 @@ input[type="range"].studio-slider:focus-visible {
 }
 @media (min-width: 556px) and (max-width: 720px) and (orientation: landscape) {
   .mobile-workshop img:nth-child(n+2), .tour-invite span { display: none; }
-  .mobile-modes > [role="group"] button { gap: 1px; flex-direction: column; }
 }
 
 /* readOnly text areas otherwise inherit the stage's drag / selection lock in WebKit and Blink. */

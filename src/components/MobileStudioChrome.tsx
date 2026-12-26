@@ -437,11 +437,11 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
       {!activeSheet && !auxiliaryOpen && (
         <div
           data-tour="hud"
-          className="mobile-modes pointer-events-auto fixed left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5"
+          className="mobile-modes pointer-events-auto fixed left-1/2 -translate-x-1/2 z-20 flex items-center gap-1"
           style={{ bottom: 'calc(max(10px, env(safe-area-inset-bottom)) + 68px)' }}
         >
           <div
-            className="flex items-center p-1 rounded-full hig-material gap-0.5"
+            className="flex items-center p-1 rounded-full hig-material"
             role="group"
             aria-label={t.trackingMode}
           >
@@ -482,7 +482,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
               onClick={onToggleCursorEyesOnly}
               title={extras.cursorEyesOnlyTitle}
               aria-label={extras.cursorEyesOnly}
-              className="md3-interactive h-10 px-2.5 rounded-full hig-material flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer shrink-0 whitespace-nowrap"
+              className="md3-interactive rounded-[16px] hig-material flex flex-col items-center gap-px text-[11px] font-medium cursor-pointer shrink-0 whitespace-nowrap"
               style={{
                 background: cursorEyesOnly ? 'var(--md-sys-color-tertiary-container)' : undefined,
                 color: cursorEyesOnly
@@ -490,7 +490,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   : 'var(--md-sys-color-on-surface)',
               }}
             >
-              <Eye className="w-3.5 h-3.5" />
+              {cursorEyesOnly ? <CheckCircle2 size={14} /> : <Eye size={14} />}
               <span>{extras.cursorEyesOnly}</span>
             </button>
           )}
