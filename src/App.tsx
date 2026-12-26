@@ -5978,6 +5978,7 @@ export function App() {
               onClose={closeRegionFeedback}
               canvasRef={canvasRef}
               manifest={manifest}
+              getParts={() => captureExportRig()?.parts ?? []}
               partStates={effectivePartStates}
               view={mobileFeedbackView ?? mainActorView}
               mobile={isMobile}

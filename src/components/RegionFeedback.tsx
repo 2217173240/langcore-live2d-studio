@@ -56,6 +56,8 @@ interface RegionFeedbackProps {
   onClose: () => void;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   manifest: RigManifest | null;
+  /** Resolve current accessory placement only when a box is committed. */
+  getParts: () => RigManifest['parts'];
   partStates: Readonly<PartStateMap>;
   view: ViewState;
   getParams: () => ParamValues;
@@ -818,6 +820,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
   onClose,
   canvasRef,
   manifest,
+  getParts,
   partStates,
   view,
   getParams,
@@ -1059,7 +1062,7 @@ export const RegionFeedback: React.FC<RegionFeedbackProps> = ({
       comment: '',
       excluded: [],
       strokes: [],
-      hits: findHitParts(manifest.parts, partStates, box),
+      hits: findHitParts(getParts(), partStates, box),
       shot,
       thumb: shot ? shot.canvas.toDataURL('image/png') : null,
       params: { ...getParams() },
