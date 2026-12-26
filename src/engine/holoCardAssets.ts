@@ -20,7 +20,7 @@ export interface ImportedHoloCardBundle {
   character: HTMLImageElement | HTMLCanvasElement | null;
   ui: HTMLImageElement | null;
   structure: HTMLImageElement | null;
-  backDataUrl: string | null;
+  back: HTMLImageElement | null;
   /** Optional multi-layer parallax plates (`banana3-25d-parallax`) for depth-weighted background shifts. */
   parallaxLayers: Array<{ image: HTMLImageElement; z: number }>;
   dispose: () => void;
@@ -747,20 +747,13 @@ export async function importHoloCardFiles(files: readonly File[]): Promise<Impor
     }
 
     if (classified.kind === 'holo-pack') {
-      const [character, background, ui, structure] = await Promise.all([
+      const [character, background, ui, structure, back] = await Promise.all([
         loadByPath(classified.character),
         loadByPath(classified.background),
         loadByPath(classified.ui),
         loadByPath(classified.structure),
+        loadByPath(classified.back),
       ]);
-      let backDataUrl: string | null = null;
-      if (classified.back) {
-        const bf = pathMap.get(classified.back);
-        if (bf) {
-          backDataUrl = URL.createObjectURL(bf);
-          objectUrls.push(backDataUrl);
-        }
-      }
       const refImg = character ?? background ?? ui;
       if (!refImg) throw new Error('NO_VALID_IMAGES');
       const aspect = refImg.naturalWidth > 0 ? refImg.naturalHeight / refImg.naturalWidth : 1.4;
@@ -773,7 +766,7 @@ export async function importHoloCardFiles(files: readonly File[]): Promise<Impor
         character,
         ui,
         structure,
-        backDataUrl,
+        back,
         parallaxLayers: [],
         dispose: () => {
           for (const u of objectUrls) URL.revokeObjectURL(u);
@@ -847,7 +840,7 @@ export async function importHoloCardFiles(files: readonly File[]): Promise<Impor
         character: null,
         ui: null,
         structure: null,
-        backDataUrl: null,
+        back: null,
         parallaxLayers: loadedLayers,
         dispose: () => {
           for (const u of objectUrls) URL.revokeObjectURL(u);
@@ -870,7 +863,7 @@ export async function importHoloCardFiles(files: readonly File[]): Promise<Impor
         character: normalizedChar,
         ui: null,
         structure: null,
-        backDataUrl: null,
+        back: null,
         parallaxLayers: [],
         dispose: () => {
           for (const u of objectUrls) URL.revokeObjectURL(u);
@@ -885,7 +878,7 @@ export async function importHoloCardFiles(files: readonly File[]): Promise<Impor
       character: null,
       ui: null,
       structure: null,
-      backDataUrl: null,
+      back: null,
       parallaxLayers: [],
       dispose: () => {
         for (const u of objectUrls) URL.revokeObjectURL(u);
