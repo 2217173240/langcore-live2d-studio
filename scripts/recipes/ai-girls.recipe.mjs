@@ -176,6 +176,6 @@ for (const id of new Set(ids)) {
   if (!/^ai-[a-z0-9-]+$/.test(id)) throw new Error(`Invalid AI Girls pack id: ${id}`);
   if (unpack) unpackPack(id, unpack);
   else buildPack(id, out ?? REPO_ROOT);
-  // Node only frees the native PNG buffers of a finished pack once the event loop runs.
+  // Give Node a chance to release the finished pack's PNG buffers before loading the next pack.
   await setImmediate();
 }
