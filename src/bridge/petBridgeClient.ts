@@ -252,6 +252,22 @@ export class PetBridgeSocket {
     }
   }
 
+  /** Drops queued state snapshots so a fresh one is not overwritten; queued commands are kept. */
+  public clearPendingState(): void {
+    this.pendingQueue = this.pendingQueue.filter((msg) => msg.type !== 'state:sync');
+  }
+
+  /** Leaving webcam mode also revokes requests made before the socket reopened. */
+  public cancelPendingWebcamStart(): void {
+    this.pendingQueue = this.pendingQueue.filter((msg) =>
+      msg.type !== 'tracking:command' || (msg.action !== 'start-webcam' && msg.action !== 'calibrate')
+    );
+  }
+
+  public clearPendingSession(): void {
+    this.pendingQueue.length = 0;
+  }
+
   public send(msg: PetBridgeMessage): void {
     if (this.disposed) return;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -264,8 +280,13 @@ export class PetBridgeSocket {
     }
     // Keep only non-high-frequency messages queued before connection opens
     if (msg.type !== 'frame:params' && msg.type !== 'pet:telemetry') {
+      // Only the newest snapshot matters; older ones must not push commands out of the queue.
+      if (msg.type === 'state:sync') this.clearPendingState();
       if (this.pendingQueue.length >= 16) {
-        this.pendingQueue.shift();
+        // Studio sends a fresh snapshot on open. Prefer it to evicting a discrete command.
+        if (msg.type === 'state:sync') return;
+        const snapshot = this.pendingQueue.findIndex((item) => item.type === 'state:sync');
+        this.pendingQueue.splice(snapshot < 0 ? 0 : snapshot, 1);
       }
       this.pendingQueue.push(msg);
     }

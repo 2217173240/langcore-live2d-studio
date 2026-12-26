@@ -288,6 +288,13 @@ import { ACCESSORY_LIMITS } from './accessories/accessoryProtocol';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
 import {
+  createBridgeSyncThrottle,
+  createPetStateSync,
+  dispatchBridgeSync,
+  petSyncSnapshot,
+  type BridgeSyncSnapshot,
+} from './bridge/bridgeSyncThrottle';
+import {
   buildStudioShareUrl,
   readCardSettings,
   clearStoredAccessoryRepoOnUnload,
@@ -1062,7 +1069,6 @@ export function App() {
   const petOpenRef = useRef(petStatus.open);
   petOpenRef.current = petStatus.open;
   const petCalibrationRef = useRef<string | null>(null);
-  const suppressNextCharSyncRef = useRef(false);
   const prevPetOpenForSyncRef = useRef(false);
   const partStatesRef = useRef(partStates);
   partStatesRef.current = partStates;
@@ -1386,9 +1392,29 @@ export function App() {
     ]
   );
 
+  const buildPetSyncStateRef = useRef(buildPetSyncState);
+  buildPetSyncStateRef.current = buildPetSyncState;
+  const petSyncRef = useLazyRef(() =>
+    createPetStateSync(() => {
+      if (!petOpenRef.current || !petSocketRef.current) return;
+      petSocketRef.current.send({
+        type: 'state:sync',
+        state: buildPetSyncStateRef.current(),
+      });
+    })
+  );
+
   useEffect(() => {
     if (isObsMode) return;
     let cancelled = false;
+
+    function followPetCharacter(id: string) {
+      const matched = findCharacterPack(id);
+      if (!matched) return;
+      // Invalidate the old rig's trailing send before React starts loading the new one.
+      petSyncRef.current.select(matched.id, activePackRef.current.id);
+      setTargetCharacterId(matched.id);
+    }
 
     const initialPetSeq = petStatusSeqRef.current;
     void fetchPetStatus().then((status) => {
@@ -1408,66 +1434,74 @@ export function App() {
           if (cleanup.closeMiniStage) handleRecallMiniStageRef.current();
           if (cleanup.exitHoloCard) handleExitHoloCard();
           if (cleanup.dismissOverlays) dismissStageOverlays();
-          const matched = findCharacterPack(status.characterId);
-          if (matched && matched.id !== targetCharacterIdRef.current) {
-            suppressNextCharSyncRef.current = true;
-            setTargetCharacterId(matched.id);
-          }
+          followPetCharacter(status.characterId);
           if (status.webcamActive) {
             setTrackingMode('webcam');
           }
         }
       }
 
-      const sock = new PetBridgeSocket('studio', (msg: PetBridgeMessage) => {
-        if (msg.type === 'pet:status') {
-          const prev = petStatusRef.current;
-          petStatusSeqRef.current += 1;
-          if (!msg.status.open || !msg.status.webcamActive) petCalibrationRef.current = null;
-          petStatusRef.current = msg.status;
-          petOpenRef.current = msg.status.open;
-          setPetStatus(msg.status);
-          if (!prev.open && msg.status.open) {
-            modeTransitionSeqRef.current++;
-            releaseLocalMediaForPetRef.current();
-            const cleanup = planExternalPetOpened({
-              holoCardOpen: holoCardOpenRef.current,
-              miniStageOpen: miniStageOpenRef.current,
-            });
-            if (cleanup.closeMiniStage) handleRecallMiniStageRef.current();
-            if (cleanup.exitHoloCard) handleExitHoloCard();
-            if (cleanup.dismissOverlays) dismissStageOverlays();
-          }
-          if (prev.open && !msg.status.open) {
-            setTelemetry(IDLE_TELEMETRY);
-            restorePrivacyMode();
-          } else if (msg.status.open && prev.webcamActive !== msg.status.webcamActive) {
-            if (msg.status.webcamActive) {
-              setTrackingMode('webcam');
-            } else {
+      // The constructor reports a synchronous WebSocket failure before it returns.
+      let sock: PetBridgeSocket | null = null;
+      sock = new PetBridgeSocket(
+        'studio',
+        (msg: PetBridgeMessage) => {
+          if (cancelled || petSocketRef.current !== sock) return;
+          if (msg.type === 'pet:status') {
+            const prev = petStatusRef.current;
+            petStatusSeqRef.current += 1;
+            if (!msg.status.open || !msg.status.webcamActive) petCalibrationRef.current = null;
+            petStatusRef.current = msg.status;
+            petOpenRef.current = msg.status.open;
+            setPetStatus(msg.status);
+            if (!prev.open && msg.status.open) {
+              modeTransitionSeqRef.current++;
+              releaseLocalMediaForPetRef.current();
+              const cleanup = planExternalPetOpened({
+                holoCardOpen: holoCardOpenRef.current,
+                miniStageOpen: miniStageOpenRef.current,
+              });
+              if (cleanup.closeMiniStage) handleRecallMiniStageRef.current();
+              if (cleanup.exitHoloCard) handleExitHoloCard();
+              if (cleanup.dismissOverlays) dismissStageOverlays();
+            }
+            if (prev.open && !msg.status.open) {
               setTelemetry(IDLE_TELEMETRY);
               restorePrivacyMode();
-              if (trackingModeRef.current === 'webcam') {
-                setTrackingMode('cursor');
+            } else if (msg.status.open && prev.webcamActive !== msg.status.webcamActive) {
+              if (msg.status.webcamActive) {
+                setTrackingMode('webcam');
+              } else {
+                setTelemetry(IDLE_TELEMETRY);
+                restorePrivacyMode();
+                if (trackingModeRef.current === 'webcam') {
+                  setTrackingMode('cursor');
+                }
+              }
+            }
+          } else if (msg.type === 'pet:character-changed') {
+            followPetCharacter(msg.characterId);
+          } else if (msg.type === 'pet:telemetry') {
+            if (petOpenRef.current) {
+              setTelemetry(msg.telemetry);
+              if (msg.calibrationId && msg.calibrationId === petCalibrationRef.current) {
+                petCalibrationRef.current = null;
+                showToast(messagesRef.current.toastCalibrated);
               }
             }
           }
-        } else if (msg.type === 'pet:character-changed') {
-          const matched = findCharacterPack(msg.characterId);
-          if (matched && matched.id !== targetCharacterIdRef.current) {
-            suppressNextCharSyncRef.current = true;
-            setTargetCharacterId(matched.id);
-          }
-        } else if (msg.type === 'pet:telemetry') {
-          if (petOpenRef.current) {
-            setTelemetry(msg.telemetry);
-            if (msg.calibrationId && msg.calibrationId === petCalibrationRef.current) {
-              petCalibrationRef.current = null;
-              showToast(messagesRef.current.toastCalibrated);
-            }
+        },
+        (connected) => {
+          if (cancelled || petSocketRef.current !== sock) return;
+          if (connected) {
+            // The socket flushes its queue after this callback. Commands must survive.
+            sock?.clearPendingState();
+            if (petOpenRef.current) petSyncRef.current.refresh();
+          } else {
+            petSyncRef.current.cancel();
           }
         }
-      });
+      );
       petSocketRef.current = sock;
     }).finally(() => {
       if (!cancelled) {
@@ -1477,32 +1511,49 @@ export function App() {
 
     return () => {
       cancelled = true;
+      petSyncRef.current.cancel();
       petSocketRef.current?.dispose();
       petSocketRef.current = null;
     };
-  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, restorePrivacyMode, showToast]);
+  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, petSyncRef, restorePrivacyMode, showToast]);
 
   useEffect(() => {
     const wasOpen = prevPetOpenForSyncRef.current;
     prevPetOpenForSyncRef.current = petStatus.open;
-    if (!petStatus.open || !wasOpen || !petSocketRef.current) return;
-    if (suppressNextCharSyncRef.current) {
-      suppressNextCharSyncRef.current = false;
+    if (!petStatus.open) {
+      petSyncRef.current.close();
+      petSocketRef.current?.clearPendingSession();
       return;
     }
-    petSocketRef.current.send({
-      type: 'state:sync',
-      state: buildPetSyncState(),
+    if (!wasOpen || !petSocketRef.current) return;
+    const nextSnapshot = petSyncSnapshot({
+      characterId: activePack.id,
+      locale,
+      activeExpressionId,
+      cursorEyesOnly,
+      holdLastPose,
+      exprPartOverrides,
+      head9AxisEnabled: renderOptions.head9AxisEnabled,
+      trackingMode,
+      partStates,
+      physicsConfig,
+      trackingConfig,
     });
+    petSyncRef.current.update(targetCharacterId, activePack.id, nextSnapshot);
   }, [
     activeExpressionId,
+    activePack.id,
     buildPetSyncState,
     cursorEyesOnly,
     exprPartOverrides,
+    holdLastPose,
+    locale,
     partStates,
+    petSyncRef,
     petStatus.open,
     physicsConfig,
     renderOptions.head9AxisEnabled,
+    targetCharacterId,
     trackingConfig,
     trackingMode,
   ]);
@@ -3042,6 +3093,8 @@ export function App() {
         if (nextMode === 'webcam' && !petStatusRef.current.webcamActive) {
           petSocketRef.current?.send({ type: 'tracking:command', action: 'start-webcam' });
         } else if (shouldRestorePrivacyOnModeChange(nextMode)) {
+          petSocketRef.current?.cancelPendingWebcamStart();
+          petCalibrationRef.current = null;
           if (petStatusRef.current.webcamActive) {
             petSocketRef.current?.send({ type: 'tracking:command', action: 'stop-webcam' });
           }
@@ -3355,18 +3408,9 @@ export function App() {
     setActiveExpressionId('default');
     setActiveVowelId('REST');
     liveParamStoreRef.current.replace(def);
-    if (petOpenRef.current) {
-      petSocketRef.current?.send({
-        type: 'state:sync',
-        state: buildPetSyncState({
-          activeExpressionId: 'default',
-          exprPartOverrides: {},
-          manualParams: def,
-        }),
-      });
-    }
+    // Replacing exprPartOverrides above triggers the same immediate sync as other discrete edits.
     showToast(t.toastParamsReset, { canUndo: true });
-  }, [buildPetSyncState, liveParamStoreRef, manualParamsRef, physicsRef, pushHistory, showToast, t.reset, t.toastParamsReset]);
+  }, [liveParamStoreRef, manualParamsRef, physicsRef, pushHistory, showToast, t.reset, t.toastParamsReset]);
 
   const handleResetView = useCallback(() => {
     setRenderOptions((p) => ({
@@ -4032,7 +4076,7 @@ export function App() {
     if (!sock) return;
     const seq = ++obsStateSyncSeqRef.current;
     const resolvedAccessories = await prepareAccessoriesForObsSync(wornAccessoriesRef.current);
-    if (seq !== obsStateSyncSeqRef.current) return;
+    if (seq !== obsStateSyncSeqRef.current || obsSocketRef.current !== sock) return;
     const opts = renderOptionsRef.current;
     const syncedView =
       obsLockViewRef.current && obsLockedViewRef.current
@@ -4213,6 +4257,13 @@ export function App() {
   const applyObsSnapshotRef = useRef(applyObsSnapshot);
   applyObsSnapshotRef.current = applyObsSnapshot;
 
+  const prevObsSyncSnapshotRef = useRef<BridgeSyncSnapshot | null>(null);
+  const obsStateSyncThrottleRef = useLazyRef(() =>
+    createBridgeSyncThrottle(() => {
+      void pushObsSnapshotRef.current();
+    })
+  );
+
   // Probe & connect to the local Vite OBS live mirror WebSocket bridge (skipped silently on static hosts)
   useEffect(() => {
     if (bridges?.obs === undefined) return;
@@ -4249,7 +4300,7 @@ export function App() {
               if (nextPrimary && (msg.status.obsCount > prevCount || !prevPrimary)) {
                 obsLastSentFinalRef.current = null;
                 obsLastSentControlRef.current = null;
-                void pushObsSnapshotRef.current();
+                obsStateSyncThrottleRef.current.immediate();
               }
               obsSyncBackgroundTickerRef.current?.();
             }
@@ -4303,14 +4354,17 @@ export function App() {
           }
         },
         (connected) => {
-          if (cancelled) return;
+          if (cancelled || obsSocketRef.current !== sock) return;
           if (!isObsMode) {
             if (connected) {
               sock?.clearPendingState?.();
               obsLastSentFinalRef.current = null;
               obsLastSentControlRef.current = null;
-              void pushObsSnapshotRef.current();
+              obsStateSyncThrottleRef.current.immediate();
             } else {
+              obsStateSyncThrottleRef.current.cancel();
+              obsStateSyncSeqRef.current += 1;
+              prevObsSyncSnapshotRef.current = null;
               obsCountRef.current = 0;
               obsIsPrimaryRef.current = false;
               setObsBridgeStatus((prev) =>
@@ -4336,6 +4390,9 @@ export function App() {
     void initObsBridge();
     return () => {
       cancelled = true;
+      obsStateSyncThrottleRef.current.cancel();
+      obsStateSyncSeqRef.current += 1;
+      prevObsSyncSnapshotRef.current = null;
       sock?.dispose();
       if (obsSocketRef.current === sock) {
         obsSocketRef.current = null;
@@ -4352,18 +4409,47 @@ export function App() {
         clearObsSentAccessoryCache();
       }
     };
-  }, [bridges?.obs, clearCamera, isObsMode, trackerRef]);
+  }, [bridges?.obs, clearCamera, isObsMode, obsStateSyncThrottleRef, trackerRef]);
 
-  // Push discrete Studio stage changes to the local OBS bridge cache/clients
+  useEffect(() => () => {
+    obsStateSyncThrottleRef.current.cancel();
+    prevObsSyncSnapshotRef.current = null;
+  }, [obsStateSyncThrottleRef]);
+
+  // Push Studio stage changes to the local OBS bridge cache/clients:
+  // discrete transitions (expressions, visibility, accessories, switches) dispatch immediately at 0ms,
+  // while continuous numeric slider edits coalesce at 30Hz with trailing final-value delivery.
   useEffect(() => {
-    if (isObsMode || !obsBridgeStatus.available) return;
-    void pushObsSnapshot();
+    if (isObsMode || !obsBridgeStatus.available) {
+      obsStateSyncThrottleRef.current.cancel();
+      obsStateSyncSeqRef.current += 1;
+      prevObsSyncSnapshotRef.current = null;
+      return;
+    }
+    const nextSnapshot: BridgeSyncSnapshot = {
+      discreteTokens: [
+        activeExpressionId,
+        exprPartOverrides,
+        loadedPackages,
+        renderOptions.head9AxisEnabled,
+        shownCharacterId,
+        stageCast,
+        targetCharacterId,
+        wornAccessories,
+      ],
+      partStates,
+      physicsConfig: physicsConfig as unknown as Readonly<Record<string, unknown>>,
+      trackingConfig: trackingConfig as unknown as Readonly<Record<string, unknown>>,
+    };
+    dispatchBridgeSync(obsStateSyncThrottleRef.current, prevObsSyncSnapshotRef.current, nextSnapshot);
+    prevObsSyncSnapshotRef.current = nextSnapshot;
   }, [
     activeExpressionId,
     exprPartOverrides,
     isObsMode,
     loadedPackages,
     obsBridgeStatus.available,
+    obsStateSyncThrottleRef,
     partStates,
     physicsConfig,
     pushObsSnapshot,
