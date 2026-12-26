@@ -1,6 +1,7 @@
 """Unit tests for scripts/nb3-batch-split/batch_split.py (Issue #221)."""
 
 import base64
+import hashlib
 import importlib.util
 import inspect
 import io
@@ -887,31 +888,16 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
             c_arr[16:112, 24:104] = (30, 40, 90, 255)
             batch_split.Image.fromarray(c_arr, "RGBA").save(cache_dir_1 / "layer_1.png")
 
-            recheck_calls = []
-
-            def fake_inspect(back, face_im, out_dir, insert=None):
-                recheck_calls.append((back.size, face_im.size, out_dir))
-                return back, {"status": "review", "missing_pixels": 0, "behind_jaw_luma": 42.0, "nearby_luma": 44.0}
-
-            reg_calls = []
-
-            def fake_register(layers, ref_img, name, tag, use_layer0):
-                reg_calls.append((tag, use_layer0, len(layers)))
-                return layers, [{"layer": 1, "fix": "aligned", "inliers": 20}]
-
-            with mock.patch.dict("os.environ", {}, clear=True), \
-                 mock.patch.object(batch_split.urllib.request, "urlopen", side_effect=AssertionError("should hit cache")), \
-                 mock.patch.object(batch_split, "register_layers", side_effect=fake_register), \
-                 mock.patch.object(batch_split, "_inspect_rear_hair", side_effect=fake_inspect):
+            with mock.patch.dict("os.environ", {}, clear=True):
                 batch_split.main([str(src_path), "--out", str(out_root), "--part", "back_hair", "--prompt", prompt_v1])
 
-            self.assertEqual(reg_calls[-1], ("part_back_hair", True, 2))
-            self.assertEqual(len(recheck_calls), 1)
-            self.assertEqual(recheck_calls[0][2], char_dir)
+            report = char_dir / "rear_hair.json"
+            first_check = json.loads(report.read_text(encoding="utf-8"))
             self.assertTrue((char_dir / "compare.jpg").is_file())
             self.assertTrue((char_dir / "contact.jpg").is_file())
             updated = json.loads((char_dir / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(updated["rear_hair"]["status"], "review")
+            self.assertEqual(updated["rear_hair"], first_check)
             self.assertEqual(len(updated["parts"]), 2)
             with batch_split.Image.open(char_dir / "parts" / "01_back_hair.png") as p_im:
                 self.assertEqual(p_im.size, (600, 800))
@@ -936,9 +922,7 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
                 })
 
             with mock.patch.dict("os.environ", {"GEMINI_API_KEY": "fake-key"}), \
-                 mock.patch.object(batch_split.urllib.request, "urlopen", side_effect=fake_urlopen), \
-                 mock.patch.object(batch_split, "register_layers", side_effect=fake_register), \
-                 mock.patch.object(batch_split, "_inspect_rear_hair", side_effect=fake_inspect):
+                 mock.patch.object(batch_split.urllib.request, "urlopen", side_effect=fake_urlopen):
                 batch_split.main([str(src_path), "--out", str(char_dir), "--part", "back_hair", "--prompt", "darker purple nape"])
 
             self.assertEqual(len(seen_prompts), 1)
@@ -949,7 +933,8 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
             self.assertEqual(len(list((char_dir / "raw" / "part_back_hair").iterdir())), 2)
             with batch_split.Image.open(char_dir / "parts" / "01_back_hair.png") as p_im:
                 self.assertEqual(p_im.getpixel((300, 300)), (90, 45, 130, 255))
-            self.assertEqual(len(recheck_calls), 2)
+            second_check = json.loads(report.read_text(encoding="utf-8"))
+            self.assertNotEqual(second_check["behind_jaw_luma"], first_check["behind_jaw_luma"])
 
     def test_part_new_part_with_box_and_clear_error_without_box(self):
         with tempfile.TemporaryDirectory() as td:
@@ -1291,6 +1276,88 @@ class ApiCacheAndEdgeCaseTests(unittest.TestCase):
                     str(src_path), "--out", str(out_root), "--part", "mouth_cavity",
                     "--layer", str(ref_a), "--ref", str(ref_b),
                 ])
+
+
+@unittest.skipUnless(HAS_IMAGING, "OpenCV, Pillow and NumPy are required for layer replacement")
+class RepaintTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name)
+        self.out = self.root / "model"
+        self.model = SCRIPT_DIR.parents[1] / "public" / "model"
+        rig = json.loads((self.model / "rig.json").read_text(encoding="utf-8"))
+        self.bounds = {part["id"]: part["bounds"] for part in rig["parts"]}
+        # Use the distributed rear layer as the canvas and place the face in its authored coordinates.
+        self.assertEqual(self.replace("face_base")["rear_hair"]["status"], "pending")
+        self.assertEqual(self.replace("back_hair")["rear_hair"]["status"], "review")
+
+    def replace(self, part, dx=0):
+        back = self.bounds["back_hair"]
+        b = self.bounds[part]
+        return batch_split.repaint_part(
+            self.model / "parts/back_hair.png", "model", self.root, part, threading.Semaphore(1), None,
+            box=(b["x"] - back["x"] + dx, b["y"] - back["y"], b["w"], b["h"]),
+            layer_path=self.model / "parts" / f"{part}.png",
+        )
+
+    def active_files(self):
+        return {p.relative_to(self.out): hashlib.sha256(p.read_bytes()).hexdigest() for p in self.out.rglob("*")
+                if p.is_file() and p.name not in ("rear_hair.png", "rear_hair.json")}
+
+    def test_late_back_hair_stays_behind_the_face_in_the_preview(self):
+        with batch_split.Image.open(self.out / "restack.jpg") as preview, \
+             batch_split.Image.open(self.out / "parts/04_face_base.png") as face, \
+             batch_split.Image.open(self.out / "parts/01_back_hair.png") as hair:
+            np = batch_split.np
+            overlap = (np.asarray(face)[..., 3] == 255) & (np.asarray(hair)[..., 3] == 255)
+            seen = np.asarray(preview, dtype=float)[overlap]
+            face_error = np.abs(seen - np.asarray(face)[overlap, :3]).mean()
+            hair_error = np.abs(seen - np.asarray(hair)[overlap, :3]).mean()
+            self.assertLess(face_error, hair_error)
+
+    def test_late_sclera_is_placed_below_the_iris(self):
+        self.replace("eye_L_iris")
+        updated = self.replace("eye_L_sclera")
+        self.assertEqual([part["part"] for part in updated["parts"]],
+                         ["01_back_hair", "04_face_base", "06_eye_L_sclera", "07_eye_L_iris"])
+
+    def test_rejects_a_face_outside_the_hair_and_rechecks_the_next_candidate(self):
+        before = self.active_files()
+        with self.assertRaises(ValueError):
+            self.replace("face_base", dx=-self.bounds["face_base"]["w"] // 2)
+        self.assertEqual(self.active_files(), before)
+        report = self.out / "rear_hair.json"
+        self.assertGreater(json.loads(report.read_text())["missing_pixels"], 0)
+        updated = self.replace("face_base", dx=1)
+        self.assertEqual(updated["rear_hair"]["status"], "review")
+        self.assertEqual(json.loads(report.read_text()), updated["rear_hair"])
+
+    def test_missing_face_blocks_replacing_the_back_hair(self):
+        (self.out / "parts/04_face_base.png").rename(self.root / "face.png")
+        before = self.active_files()
+        with self.assertRaises(FileNotFoundError):
+            self.replace("back_hair")
+        self.assertEqual(self.active_files(), before)
+
+    def test_corrupt_sibling_keeps_both_resolutions_and_previews(self):
+        self.replace("nose")
+        with (self.out / "parts/nose.png").open("r+b") as layer:
+            layer.truncate(32)
+        before = self.active_files()
+        with self.assertRaises(OSError):
+            self.replace("face_base", dx=1)
+        self.assertEqual(self.active_files(), before)
+
+    def test_failed_output_replacement_preserves_the_previous_set(self):
+        target = self.out / "parts_native/04_face_base.png"
+        target.rename(self.root / "saved.png")
+        target.mkdir()
+        before = self.active_files()
+        with self.assertRaises(IsADirectoryError):
+            self.replace("face_base", dx=1)
+        self.assertEqual(self.active_files(), before)
+        self.assertTrue(target.is_dir())
 
 
 @unittest.skipUnless(HAS_IMAGING and HAS_CV2, "OpenCV, Pillow, and NumPy are required for warp tests")
