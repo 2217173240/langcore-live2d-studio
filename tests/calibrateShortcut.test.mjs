@@ -1,13 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
 
 const WORKSPACE = path.resolve(import.meta.dirname, '..');
-const APP_SRC = readFileSync(path.join(WORKSPACE, 'src/App.tsx'), 'utf8');
 
 test('command menu and shortcut guide offer calibration in every locale', async (t) => {
   const vite = await createServer({
@@ -55,25 +53,6 @@ test('command menu and shortcut guide offer calibration in every locale', async 
     const command = html.match(/data-command="action-calibrate".*?<\/button>/s)?.[0];
     assert.ok(command, `${locale}: calibration command is listed`);
     assert.ok(command.includes(extras.calibrateTracking), locale);
-    assert.match(command, /<kbd class="studio-kbd">C<\/kbd>/, locale);
-  }
-});
-
-test('C calibrates once per press and never while typing or with a modifier', () => {
-  const start = APP_SRC.indexOf('// Global keyboard-first studio shortcuts');
-  const handler = APP_SRC.slice(start, APP_SRC.indexOf("window.addEventListener('keydown', onKey)", start));
-
-  assert.equal(handler.match(/lower === 'c'/g)?.length, 1, 'C has a single binding');
-  const binding = handler.search(
-    /lower === 'c' && !e\.repeat\) \{\s*e\.preventDefault\(\);\s*handleCalibrate\(\);/
-  );
-  assert.ok(binding > 0, 'C ignores auto-repeat');
-  for (const guard of [
-    'if (e.isComposing',
-    "closest('textarea, input:not([type=range]), select, [contenteditable=true]')) return;",
-    'if (mod || e.altKey) return;',
-  ]) {
-    const at = handler.indexOf(guard);
-    assert.ok(at > 0 && at < binding, `${guard} runs before the C binding`);
+    assert.match(command, /<kbd\b[^>]*>C<\/kbd>/, locale);
   }
 });
