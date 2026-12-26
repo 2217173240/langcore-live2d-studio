@@ -181,6 +181,10 @@ export type AgentDriverServerMessage =
       primary: boolean;
     }
   | {
+      /** Another renderer received finite speech. Only the local preview should yield. */
+      type: 'audio:claimed';
+    }
+  | {
       type: 'perform';
       requestId: string;
       /** Bridge-assigned identity for this delivery, independent of a caller's reusable requestId. */

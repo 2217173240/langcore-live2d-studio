@@ -1079,6 +1079,12 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
             }
           }
           playbacks.set(playbackId, { owner: client, requestId, target, hasAudio, phase: 'sent', outputPath });
+          // An explicit role can receive speech without the primary seeing
+          // the perform message. Preempt its preview, not its queued clips.
+          if (hasAudio && primaryClientId && primaryClientId !== owner.clientId) {
+            const primary = clients.get(primaryClientId);
+            if (primary) safeSend(primary.ws, { type: 'audio:claimed' });
+          }
         }
         if (ok) deliveredTo += 1;
       }

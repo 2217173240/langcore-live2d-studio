@@ -711,6 +711,11 @@ export class AgentDriverEngine {
       return;
     }
 
+    if (msg.type === 'audio:claimed') {
+      if (import.meta.env?.DEV) this.devPcmSource?.cancel();
+      return;
+    }
+
     if (msg.type === 'interrupt') {
       this.interrupt(msg.requestId, msg.resetState, msg.primaryOnly);
       return;
