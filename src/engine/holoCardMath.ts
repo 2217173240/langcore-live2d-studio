@@ -384,7 +384,6 @@ export interface SubjectAutoFitRect {
   dy: number;
   dw: number;
   dh: number;
-  bottomGrounded: boolean;
 }
 
 /**
@@ -427,7 +426,7 @@ export function computeSubjectAutoFitRect(
   const dx = (safeOutW - dw) * 0.5;
   const dy = bottomGrounded ? safeOutH - padBottom - dh : padTop + (availH - dh) * 0.5;
 
-  return { sx, sy, sw, sh, dx, dy, dw, dh, bottomGrounded };
+  return { sx, sy, sw, sh, dx, dy, dw, dh };
 }
 
 export function normalizeAssetFilename(rawPath: string): string {

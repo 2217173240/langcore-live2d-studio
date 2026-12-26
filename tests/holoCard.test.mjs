@@ -190,7 +190,8 @@ test('computeSubjectAutoFitRect frames any Live2D silhouette isotropically witho
     1000,
     1400
   );
-  assert.equal(kneeUp.bottomGrounded, true);
+  const bottomGap = rect => 1400 - rect.dy - rect.dh;
+  assert.ok(bottomGap(kneeUp) > 0 && bottomGap(kneeUp) < kneeUp.dy);
   assert.ok(kneeUp.dx >= 59 && kneeUp.dx + kneeUp.dw <= 941);
   assert.ok(kneeUp.dy >= 83 && kneeUp.dy + kneeUp.dh <= 1366);
   // Strict isotropic scaling (no horizontal/vertical distortion)
@@ -202,7 +203,6 @@ test('computeSubjectAutoFitRect frames any Live2D silhouette isotropically witho
     1000,
     1400
   );
-  assert.equal(chibi.bottomGrounded, false);
   assert.ok(Math.abs((chibi.dy + chibi.dh / 2) - 700) < 2);
   assert.ok(Math.abs(chibi.dw / chibi.sw - chibi.dh / chibi.sh) < 1e-6);
 
@@ -214,6 +214,17 @@ test('computeSubjectAutoFitRect frames any Live2D silhouette isotropically witho
   );
   assert.ok(winged.dx >= 59 && winged.dx + winged.dw <= 941);
   assert.ok(Math.abs(winged.dw / winged.sw - winged.dh / winged.sh) < 1e-6);
+  assert.ok(Math.abs(winged.dy - bottomGap(winged)) < 1);
+
+  // The same wide silhouette touching the source's bottom must sit on the portrait baseline.
+  const grounded = computeSubjectAutoFitRect(
+    { minX: 100, minY: 399, maxX: 1300, maxY: 899, srcW: 1440, srcH: 900 },
+    1000,
+    1400
+  );
+  assert.equal(grounded.dw, winged.dw);
+  assert.equal(grounded.dh, winged.dh);
+  assert.ok(Math.abs(bottomGap(grounded) - bottomGap(kneeUp)) < 1);
 });
 
 test('the CLI embeds a centered, proportionally fitted PNG and leaves a paired pack intact', async t => {
