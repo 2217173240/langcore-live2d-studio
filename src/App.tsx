@@ -393,6 +393,11 @@ const petSpeechMouth: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0 }
 
 type CharacterSwitch =
   | { id: CharacterId; source: 'studio' }
+  | {
+      id: CharacterId; source: 'agent'; expression?: string; props?: Record<string, boolean>;
+      ready?: Promise<boolean>;
+      finish?: (installed: boolean) => void;
+    }
   | { id: CharacterId; source: 'pet'; pose?: ParamValues };
 
 interface HistorySnapshot {
@@ -629,6 +634,8 @@ export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [manifest, setManifest] = useState<RigManifest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const loadErrorRef = useRef(loadError);
+  loadErrorRef.current = loadError;
 
   const [trackingMode, setTrackingMode] = useState<TrackingMode>(initialQueryRef.current.mode);
   const [cursorEyesOnly, setCursorEyesOnly] = useState<boolean>(false);
@@ -1422,12 +1429,19 @@ export function App() {
   buildPetSyncStateRef.current = buildPetSyncState;
   const requestCharacterSwitch = useCallback((request: CharacterSwitch) => {
     const { id } = request;
+    const previous = pendingSwitch.current;
     if (id === targetCharacterIdRef.current) {
-      if (request.source === 'pet' && request.pose && pendingSwitch.current?.id === id) {
+      if (request.source === 'agent' || (request.source === 'pet' && request.pose && pendingSwitch.current?.id === id)) {
+        if (previous?.source === 'agent') previous.finish?.(false);
         pendingSwitch.current = request;
+        if (loadErrorRef.current && rendererRef.current) {
+          setLoadError(null);
+          setContextRestoreTick(n => n + 1);
+        }
       }
       return;
     }
+    if (previous?.source === 'agent') previous.finish?.(false);
     rigLoadControllerRef.current?.abort();
     rigLoadControllerRef.current = null;
     window.clearTimeout(toastTimerRef.current);
@@ -1851,10 +1865,20 @@ export function App() {
         const firstInstall = !previous && !switching && pack.id === initialQueryRef.current.charId;
         const restoreEdits = !isObsMode && (firstInstall ||
           (previous?.packId === baseData.packId && rigEditKeyRef.current === editKey));
-        const { initialParts, initialDefaults, initialOpacities } = initializeRigParts(
+        const { initialParts: rigParts, initialDefaults, initialOpacities } = initializeRigParts(
           data.parts,
           restoreEdits ? partStatesRef.current : undefined
         );
+        const agent = switching?.source === 'agent' ? switching : null;
+        const preset = agent?.expression ? resolveExpressionPreset(agent.expression, pack) : undefined;
+        const expressionId = switching ? preset?.id ?? 'default' : activeExpressionRef.current;
+        const patch = agent?.props && computePartVisibilityPatch({
+          partStates: rigParts,
+          entries: Object.fromEntries(Object.entries(agent.props).filter(([id]) => Object.hasOwn(rigParts, id))),
+          expressionVisibility: preset?.partVisibility,
+          exprPartOverrides: {},
+        });
+        const initialParts = patch?.nextBase ?? rigParts;
         const obsBaseVis =
           syncedControlRef.current?.basePartVisibility ?? syncedControlRef.current?.partVisibility;
         if (isObsMode && obsBaseVis) {
@@ -1877,10 +1901,10 @@ export function App() {
           }
         }
 
-        const overrides = switching ? {} : exprPartOverridesRef.current;
+        const overrides = switching ? patch?.nextOverrides ?? {} : exprPartOverridesRef.current;
         const initialEffectiveVis = computeEffectiveVisibility(
           initialParts,
-          switching ? 'default' : activeExpressionRef.current,
+          expressionId,
           pack,
           initialDefaults,
           overrides
@@ -1913,18 +1937,19 @@ export function App() {
           setManifest(data);
           setPartStates(initialParts);
           resetStagePhysics();
-          // Studio and Pet both commit the requested pose only after installation.
+          // Commit the requested pose only after installation.
           if (switching) {
             const nextPose = switching.source === 'pet' && switching.pose ? switching.pose : {
               ...resolveExpressionPreset('default', activePackRef.current)?.params,
               ...resolveExpressionPreset('default', pack)?.params,
+              ...preset?.params,
             };
             targetExprRef.current = null;
             Object.assign(manualParamsRef.current, nextPose);
             liveParamStoreRef.current.patch(nextPose);
             exprPartOverridesRef.current = overrides;
             setExprPartOverrides(overrides);
-            setActiveExpressionId('default');
+            setActiveExpressionId(expressionId);
             setActiveVowelId(null);
           }
           if (restoreEdits && firstInstall) {
@@ -1958,9 +1983,25 @@ export function App() {
 
   useEffect(() => {
     const request = pendingSwitch.current;
+    if (request?.source === 'agent' && (request.id !== targetCharacterId || loadError)) {
+      request.finish?.(false);
+      if (request.id !== targetCharacterId) pendingSwitch.current = null;
+      return;
+    }
     if (!request || request.id !== shownCharacterId || shownCharacterId !== targetCharacterId || loadError) return;
     pendingSwitch.current = null;
     if (request.source === 'pet') return;
+    if (request.source === 'agent') {
+      request.finish?.(true);
+      pushSharedControl({
+        characterId: shownCharacterId,
+        expressionId: activeExpressionRef.current,
+        exprPartOverrides: exprPartOverridesRef.current,
+        basePartVisibility: extractBaseVisibility(partStatesRef.current),
+        partVisibility: extractBaseVisibility(effectivePartStatesRef.current),
+      });
+      return;
+    }
     pushSharedControl({ characterId: shownCharacterId });
     showToast(`${t.characterSwitched} ${activeCopy.name}`);
   }, [activeCopy.name, loadError, pushSharedControl, showToast, shownCharacterId, t.characterSwitched, targetCharacterId]);
@@ -4677,16 +4718,54 @@ export function App() {
         };
       },
       onExpression: (expressionId) => {
+        const request = pendingSwitch.current;
+        if (request?.source === 'agent') {
+          request.expression = expressionId;
+          return;
+        }
         const preset = resolveExpressionPreset(expressionId, activePackRef.current);
         if (!preset) return;
         handleSelectExpressionRef.current(preset.id);
       },
       onProps: (propsPatch) => {
+        const request = pendingSwitch.current;
+        if (request?.source === 'agent') {
+          request.props = { ...request.props, ...propsPatch };
+          return;
+        }
         applyPartVisibilityPatch(propsPatch);
       },
-      onCharacter: (charId) => {
+      prepareCharacter: (charId, signal) => {
+        if (!charId) {
+          const pending = pendingSwitch.current;
+          return pending?.source === 'agent' ? pending.ready ?? true : true;
+        }
         const matched = findCharacterPack(charId);
-        if (!matched) return;
+        if (!matched || !rendererRef.current) return false;
+        const installed = baseManifestRef.current?.packId;
+        if (matched.id !== installed) {
+          const request: CharacterSwitch = { id: matched.id, source: 'agent' };
+          request.ready = new Promise<boolean>(resolve => {
+            const cancel = () => {
+              if (pendingSwitch.current !== request) return;
+              pendingSwitch.current = null;
+              requestCharacterSwitch({ id: installed ?? DEFAULT_CHARACTER_ID, source: 'studio' });
+              resolve(false);
+            };
+            signal?.addEventListener('abort', cancel, { once: true });
+            request.finish = success => {
+              signal?.removeEventListener('abort', cancel);
+              resolve(success);
+            };
+          });
+          requestCharacterSwitch(request);
+          return request.ready;
+        }
+        if (matched.id !== targetCharacterIdRef.current) {
+          requestCharacterSwitch({ id: matched.id, source: 'agent' });
+          return true;
+        }
+        // Re-selecting the current character explicitly resets its face.
         const resetFacialParams = {
           ...resolveExpressionPreset('default', activePackRef.current)?.params,
           ...resolveExpressionPreset('default', matched)?.params,
@@ -4698,8 +4777,8 @@ export function App() {
         setExprPartOverrides({});
         setActiveExpressionId('default');
         setActiveVowelId(null);
-        setTargetCharacterId(matched.id);
         pushSharedControl({ characterId: matched.id, expressionId: 'default', exprPartOverrides: {} });
+        return true;
       },
     });
 
@@ -4723,7 +4802,7 @@ export function App() {
         agentDriverRef.current = null;
       }
     };
-  }, [computeEffectiveVisibility, liveParamStoreRef, pushSharedControl, shouldConnectAgent]);
+  }, [applyPartVisibilityPatch, liveParamStoreRef, pushSharedControl, requestCharacterSwitch, shouldConnectAgent]);
 
   useEffect(() => {
     const obsMirrorStreaming =
