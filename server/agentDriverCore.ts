@@ -185,7 +185,7 @@ export function resolveSafeAudioPath(projectRoot: string, rawRelPath: string): s
   );
 }
 
-export type ParsedByteRange =
+type ParsedByteRange =
   | { kind: 'ignore' }
   | { kind: 'unsatisfiable' }
   | { kind: 'range'; start: number; end: number };
@@ -195,7 +195,7 @@ export type ParsedByteRange =
  * Clamps explicit end offsets past EOF to `totalSize - 1`, and resolves suffix
  * ranges (`bytes=-N`) to the final `N` bytes of the representation.
  */
-export function parseByteRange(rangeHeader: string | undefined, totalSize: number): ParsedByteRange {
+function parseByteRange(rangeHeader: string | undefined, totalSize: number): ParsedByteRange {
   if (!rangeHeader) return { kind: 'ignore' };
   const trimmed = rangeHeader.trim();
   const match = /^bytes=(\d*)-(\d*)$/i.exec(trimmed);

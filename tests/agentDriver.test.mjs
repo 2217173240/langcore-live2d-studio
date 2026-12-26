@@ -18,7 +18,6 @@ import {
   isLocalHostHeader,
   isLoopbackAddress,
   mergeCachedStatePatch,
-  parseByteRange,
   resolveSafeAudioPath,
   resolveSafeExportPath,
 } from '../server/agentDriverCore.ts';
@@ -636,76 +635,46 @@ test('Gemini Live helper builds valid WAV headers, dynamic character-agnostic to
   assert.ok(!helpResult.out.includes('5173'));
 });
 
-test('parseByteRange and /api/agent/audio clamp short-file ranges and support RFC 9110 suffix ranges', async () => {
-  assert.deepEqual(parseByteRange(undefined, 16), { kind: 'ignore' });
-  assert.deepEqual(parseByteRange('Bytes=0-5', 16), { kind: 'range', start: 0, end: 5 });
-  assert.deepEqual(parseByteRange('items=0-5', 16), { kind: 'ignore' });
-  assert.deepEqual(parseByteRange('bytes=0-65535', 16), { kind: 'range', start: 0, end: 15 });
-  assert.deepEqual(parseByteRange('bytes=-6', 16), { kind: 'range', start: 10, end: 15 });
-  assert.deepEqual(parseByteRange('bytes=-500', 16), { kind: 'range', start: 0, end: 15 });
-  assert.deepEqual(parseByteRange('bytes=4-', 16), { kind: 'range', start: 4, end: 15 });
-  assert.deepEqual(parseByteRange('bytes=16-20', 16), { kind: 'unsatisfiable' });
-  assert.deepEqual(parseByteRange('bytes=10-5', 16), { kind: 'unsatisfiable' });
-  assert.deepEqual(parseByteRange('bytes=-0', 16), { kind: 'unsatisfiable' });
-  assert.deepEqual(parseByteRange('bytes=-', 16), { kind: 'ignore' });
-  assert.deepEqual(parseByteRange('bytes=0-10', 0), { kind: 'unsatisfiable' });
-
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-range-'));
-  const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
-  try {
-    const audioDir = path.join(tmpRoot, 'exports', 'audio');
-    fs.mkdirSync(audioDir, { recursive: true });
-    fs.writeFileSync(path.join(audioDir, 'short.wav'), '0123456789ABCDEF');
-
-    // Overshoot probe (typical browser 0-65535 probe on short file) -> 206 clamped to EOF
-    const clampRes = makeMockRes();
-    const clampDone = new Promise((resolve) => clampRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=0-65535' }),
-      clampRes
-    );
-    await clampDone;
-    assert.equal(clampRes.statusCode, 206);
-    assert.equal(clampRes.headers['content-range'], 'bytes 0-15/16');
-    assert.equal(clampRes.headers['content-length'], '16');
-    assert.equal(clampRes.getBuffer().toString('utf8'), '0123456789ABCDEF');
-
-    // Suffix range bytes=-6 -> last 6 bytes
-    const suffixRes = makeMockRes();
-    const suffixDone = new Promise((resolve) => suffixRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=-6' }),
-      suffixRes
-    );
-    await suffixDone;
-    assert.equal(suffixRes.statusCode, 206);
-    assert.equal(suffixRes.headers['content-range'], 'bytes 10-15/16');
-    assert.equal(suffixRes.headers['content-length'], '6');
-    assert.equal(suffixRes.getBuffer().toString('utf8'), 'ABCDEF');
-
-    // Malformed syntax bytes=- is ignored per RFC 9110 -> 200 OK full body
-    const malformedRangeRes = makeMockRes();
-    const malformedRangeDone = new Promise((resolve) => malformedRangeRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=-' }),
-      malformedRangeRes
-    );
-    await malformedRangeDone;
-    assert.equal(malformedRangeRes.statusCode, 200);
-    assert.equal(malformedRangeRes.getBuffer().toString('utf8'), '0123456789ABCDEF');
-
-    // Start past EOF -> 416
-    const oobRes = makeMockRes();
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=16-30' }),
-      oobRes
-    );
-    assert.equal(oobRes.statusCode, 416);
-    assert.equal(oobRes.headers['content-range'], 'bytes */16');
-  } finally {
-    await core.dispose();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
+test('audio range requests return the selected bytes, full file or 416 over HTTP', async (t) => {
+  const { base, root } = await playbackBridge(t);
+  const dir = path.join(root, 'exports', 'audio');
+  fs.mkdirSync(dir, { recursive: true });
+  const wav = pcm16ToWav(Buffer.from([0, 1, 2, 3, 4, 5, 6, 7]));
+  fs.writeFileSync(path.join(dir, 'short.wav'), wav);
+  const end = wav.length - 1;
+  const read = (range, file = 'short.wav') =>
+    fetch(base + 'audio/' + file, { headers: range ? { Range: range } : {} });
+  for (const [range, first, last] of [
+    ['Bytes=0-5', 0, 5],
+    ['bytes=2-5', 2, 5],
+    ['bytes=4-', 4, end],
+    ['bytes=0-65535', 0, end],
+    ['bytes=-6', wav.length - 6, end],
+    ['bytes=-500', 0, end],
+  ]) {
+    const res = await read(range);
+    const selected = wav.subarray(first, last + 1);
+    assert.equal(res.status, 206, range);
+    assert.equal(res.headers.get('content-range'), `bytes ${first}-${last}/${wav.length}`, range);
+    assert.equal(res.headers.get('content-length'), String(selected.length), range);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), selected, range);
   }
+  for (const range of [undefined, 'bytes=-', 'bytes=0-1,5-9', 'items=0-5']) {
+    const res = await read(range);
+    assert.equal(res.status, 200, range);
+    assert.equal(res.headers.has('content-range'), false, range);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), wav, range);
+  }
+  for (const range of [`bytes=${wav.length}-`, 'bytes=100-110', 'bytes=10-5', 'bytes=-0']) {
+    const res = await read(range);
+    assert.equal(res.status, 416, range);
+    assert.equal(res.headers.get('content-range'), `bytes */${wav.length}`, range);
+    assert.equal((await res.arrayBuffer()).byteLength, 0, range);
+  }
+  fs.writeFileSync(path.join(dir, 'empty.wav'), '');
+  const empty = await read('bytes=0-10', 'empty.wav');
+  assert.equal(empty.status, 416);
+  assert.equal(empty.headers.get('content-range'), 'bytes */0');
 });
 
 test('aborted or prematurely closed export uploads clean up temp files and settle cleanly', async () => {
@@ -2098,101 +2067,6 @@ test('audio element error and external pause let the active clip finish', async 
   } finally {
     clock.restore();
     stubs.restore();
-  }
-});
-
-test('audio Range requests: suffix ranges, end clamping, 416 for out-of-bounds starts, 200 when unsupported/malformed', async () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-range-'));
-  const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
-  try {
-    const audioDir = path.join(tmpRoot, 'exports', 'audio');
-    fs.mkdirSync(audioDir, { recursive: true });
-    fs.writeFileSync(path.join(audioDir, 'short.wav'), '0123456789'); // 10 bytes
-
-    // Suffix range: last 4 bytes.
-    const suffixRes = makeMockRes();
-    const suffixDone = new Promise((resolve) => suffixRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=-4' }),
-      suffixRes
-    );
-    await suffixDone;
-    assert.equal(suffixRes.statusCode, 206);
-    assert.equal(suffixRes.headers['content-range'], 'bytes 6-9/10');
-    assert.equal(suffixRes.getBuffer().toString('utf8'), '6789');
-
-    // Open-ended range past EOF clamps instead of 416.
-    const clampRes = makeMockRes();
-    const clampDone = new Promise((resolve) => clampRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=2-' }),
-      clampRes
-    );
-    await clampDone;
-    assert.equal(clampRes.statusCode, 206);
-    assert.equal(clampRes.headers['content-range'], 'bytes 2-9/10');
-    assert.equal(clampRes.getBuffer().toString('utf8'), '23456789');
-
-    // Explicit end past EOF clamps (browser probes like bytes=0-65535).
-    const probeRes = makeMockRes();
-    const probeDone = new Promise((resolve) => probeRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=0-65535' }),
-      probeRes
-    );
-    await probeDone;
-    assert.equal(probeRes.statusCode, 206);
-    assert.equal(probeRes.headers['content-range'], 'bytes 0-9/10');
-    assert.equal(probeRes.getBuffer().toString('utf8'), '0123456789');
-
-    // Suffix larger than the file returns the whole file.
-    const wholeRes = makeMockRes();
-    const wholeDone = new Promise((resolve) => wholeRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=-500' }),
-      wholeRes
-    );
-    await wholeDone;
-    assert.equal(wholeRes.statusCode, 206);
-    assert.equal(wholeRes.headers['content-range'], 'bytes 0-9/10');
-    assert.equal(wholeRes.getBuffer().toString('utf8'), '0123456789');
-
-    // Unsatifiable start keeps 416 semantics.
-    const unsatRes = makeMockRes();
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=42-43' }),
-      unsatRes
-    );
-    assert.equal(unsatRes.statusCode, 416);
-    assert.equal(unsatRes.headers['content-range'], 'bytes */10');
-
-    // Valid single range still returns 206 partial.
-    const partialRes = makeMockRes();
-    const partialDone = new Promise((resolve) => partialRes.once('finish', resolve));
-    await core.handleHttpRequest(
-      makeMockReq({ url: '/api/agent/audio/short.wav', range: 'bytes=2-5' }),
-      partialRes
-    );
-    await partialDone;
-    assert.equal(partialRes.statusCode, 206);
-    assert.equal(partialRes.headers['content-range'], 'bytes 2-5/10');
-    assert.equal(partialRes.getBuffer().toString('utf8'), '2345');
-
-    // Unsupported or malformed Range headers are ignored per RFC 9110 §14.2 and served with 200 full body.
-    for (const badRange of ['bytes=0-1,5-9', 'items=0-5']) {
-      const fullRes = makeMockRes();
-      const fullDone = new Promise((resolve) => fullRes.once('finish', resolve));
-      await core.handleHttpRequest(
-        makeMockReq({ url: '/api/agent/audio/short.wav', range: badRange }),
-        fullRes
-      );
-      await fullDone;
-      assert.equal(fullRes.statusCode, 200, `Range ${badRange} should fall back to 200`);
-      assert.equal(fullRes.getBuffer().toString('utf8'), '0123456789', `Range ${badRange} should return full body`);
-    }
-  } finally {
-    await core.dispose();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
 
