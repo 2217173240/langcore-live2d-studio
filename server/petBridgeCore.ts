@@ -130,14 +130,60 @@ function readJsonBody(
   });
 }
 
-function isValidSyncState(value: unknown): value is PetSyncState {
+function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isValidPetStatus(value: unknown): value is PetRuntimeStatus {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const status = value as Record<string, unknown>;
+function hasText(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+const TRACKING_MODES = new Set<unknown>(['manual', 'cursor', 'gyro', 'demo', 'webcam']);
+const BOOLEAN_SETTINGS = new Set([
+  'enabled', 'breathEnabled', 'autoBlink', 'ledPulse',
+  'mirror', 'privacyMode', 'showLandmarks', 'audioLipSync',
+]);
+
+function validSettings(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!isRecord(value)) return false;
+  return Object.entries(value).every(([key, field]) => {
+    if (key === 'mode') return TRACKING_MODES.has(field);
+    return BOOLEAN_SETTINGS.has(key) ? typeof field === 'boolean' : Number.isFinite(field);
+  });
+}
+
+// A WS snapshot replaces the reconnect cache. Older senders may omit the optional controls.
+function isValidSyncState(state: unknown): boolean {
+  if (!isRecord(state) || !hasText(state.characterId) || !hasText(state.activeExpressionId)) return false;
+  if (!isRecord(state.partStates)) return false;
+  for (const part of Object.values(state.partStates)) {
+    if (!isRecord(part) || typeof part.visible !== 'boolean' || !Number.isFinite(part.opacity)) return false;
+  }
+  if (state.characters !== undefined) {
+    if (!Array.isArray(state.characters)) return false;
+    for (const c of state.characters) {
+      if (!isRecord(c) || !hasText(c.id) || typeof c.name !== 'string' || typeof c.rigUrl !== 'string') return false;
+    }
+  }
+  if (state.trackingMode !== undefined && !TRACKING_MODES.has(state.trackingMode)) return false;
+  for (const key of ['webcamEnabled', 'audioLipSyncEnabled', 'cursorEyesOnly', 'head9AxisEnabled']) {
+    if (state[key] !== undefined && typeof state[key] !== 'boolean') return false;
+  }
+  const { manualParams, exprPartOverrides } = state;
+  if (manualParams !== undefined) {
+    if (!isRecord(manualParams) || !Object.values(manualParams).every(Number.isFinite)) return false;
+  }
+  if (exprPartOverrides !== undefined) {
+    if (!isRecord(exprPartOverrides) || !Object.values(exprPartOverrides).every(v => typeof v === 'boolean')) return false;
+  }
+  return validSettings(state.physicsConfig) && validSettings(state.trackingConfig);
+}
+
+function isValidPetStatus(status: unknown): boolean {
+  if (!isRecord(status)) return false;
   return (
+    (status.characterId === undefined || hasText(status.characterId)) &&
     typeof status.visible === 'boolean' &&
     typeof status.clickThroughLocked === 'boolean' &&
     typeof status.captureProtected === 'boolean' &&
