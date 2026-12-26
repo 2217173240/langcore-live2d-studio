@@ -2970,20 +2970,15 @@ export function App() {
   );
 
   const applyPartVisibilityPatch = useCallback(
-    (entries: Readonly<Record<string, boolean>>, fallbackVisible = true, opacity?: number) => {
+    (entries: Readonly<Record<string, boolean>>, opacity?: number) => {
       const activePreset = resolveExpressionPreset(activeExpressionRef.current, activePackRef.current);
       const { nextBase, nextOverrides, overridesChanged } = computePartVisibilityPatch({
         partStates: partStatesRef.current,
         entries,
         expressionVisibility: activePreset?.partVisibility,
         exprPartOverrides: exprPartOverridesRef.current,
-        fallbackVisible,
+        opacity,
       });
-      if (opacity !== undefined) {
-        for (const id of Object.keys(entries)) {
-          nextBase[id] = { ...nextBase[id], opacity };
-        }
-      }
       if (overridesChanged) {
         exprPartOverridesRef.current = nextOverrides;
         setExprPartOverrides(nextOverrides);
@@ -3010,7 +3005,7 @@ export function App() {
       if (!part) return;
       pushHistory(getPartLabel(part), patch.opacity !== undefined ? 'part/' + id : undefined);
       if (typeof patch.visible === 'boolean') {
-        applyPartVisibilityPatch({ [id]: patch.visible }, true, patch.opacity);
+        applyPartVisibilityPatch({ [id]: patch.visible }, patch.opacity);
         return;
       }
       const nextPart = { ...(partStatesRef.current[id] ?? { visible: true, opacity: 1 }), ...patch };
@@ -3024,7 +3019,7 @@ export function App() {
       pushHistory(groupLabel);
       const entries: Record<string, boolean> = {};
       for (const id of partIds) entries[id] = visible;
-      applyPartVisibilityPatch(entries, true);
+      applyPartVisibilityPatch(entries);
       showToast(`${visible ? extras.toastGroupShown : extras.toastGroupHidden}: ${groupLabel}`, { canUndo: true });
     },
     [applyPartVisibilityPatch, extras.toastGroupHidden, extras.toastGroupShown, pushHistory, showToast]
@@ -3036,7 +3031,7 @@ export function App() {
       const label = prop ? resolvePropLabel(prop, locale) : propId;
       const nextVisible = !effectivePartStatesRef.current[propId]?.visible;
       pushHistory(label);
-      applyPartVisibilityPatch({ [propId]: nextVisible }, false);
+      applyPartVisibilityPatch({ [propId]: nextVisible });
       showToast(
         `${nextVisible ? extras.toastPropEnabled : extras.toastPropDisabled}: ${prop ? `${prop.icon} ` : ''}${label}`,
         { canUndo: true }
@@ -3051,7 +3046,7 @@ export function App() {
       pushHistory(extras.propsTitle);
       const entries: Record<string, boolean> = {};
       for (const prop of activePack.props) entries[prop.id] = visible;
-      applyPartVisibilityPatch(entries, false);
+      applyPartVisibilityPatch(entries);
       showToast(visible ? extras.toastPropsAllOn : extras.toastPropsAllOff, { canUndo: true });
     },
     [activePack.props, applyPartVisibilityPatch, extras.propsTitle, extras.toastPropsAllOff, extras.toastPropsAllOn, pushHistory, showToast]
@@ -3060,11 +3055,11 @@ export function App() {
   /** One tap takes every outfit accessory off; tapping again once all are off puts them back. */
   const handleToggleOutfitAccessories = useCallback(() => {
     if (outfitAccessoryIds.length === 0) return;
-    const visible = countWornOutfitAccessories(outfitAccessoryIds, partStatesRef.current) === 0;
+    const visible = countWornOutfitAccessories(outfitAccessoryIds, effectivePartStatesRef.current) === 0;
     pushHistory(extras.outfitAccessoriesTitle);
     const entries: Record<string, boolean> = {};
     for (const id of outfitAccessoryIds) entries[id] = visible;
-    applyPartVisibilityPatch(entries, true);
+    applyPartVisibilityPatch(entries);
     showToast(visible ? extras.toastOutfitAccessoriesOn : extras.toastOutfitAccessoriesOff, { canUndo: true });
   }, [
     applyPartVisibilityPatch,
@@ -4615,7 +4610,7 @@ export function App() {
         handleSelectExpressionRef.current(preset.id);
       },
       onProps: (propsPatch) => {
-        applyPartVisibilityPatch(propsPatch, false);
+        applyPartVisibilityPatch(propsPatch);
       },
       onCharacter: (charId) => {
         const matched = findCharacterPack(charId);

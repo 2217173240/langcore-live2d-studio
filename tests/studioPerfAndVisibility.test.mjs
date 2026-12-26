@@ -34,7 +34,6 @@ test('computePartVisibilityPatch records exprPartOverrides for outfit accessorie
     entries: { glasses: false, ribbon: false },
     expressionVisibility,
     exprPartOverrides: {},
-    fallbackVisible: true,
   });
 
   assert.equal(patched.overridesChanged, true);
@@ -60,7 +59,7 @@ test('computePartVisibilityPatch records exprPartOverrides for outfit accessorie
   assert.equal(effective.mic, true, 'unrelated expression-controlled part must stay active');
 });
 
-test('computePartVisibilityPatch preserves fallbackVisible, reuses overrides ref when unchanged, and guards prototype keys', () => {
+test('visibility and opacity edits skip unsafe keys and leave unrelated expression overrides intact', () => {
   const existingOverrides = { glasses: false };
   const parsedEntries = JSON.parse(
     '{"prop_a": true, "toString": false, "__proto__": false, "constructor": true, "prototype": false}'
@@ -70,13 +69,13 @@ test('computePartVisibilityPatch preserves fallbackVisible, reuses overrides ref
     entries: parsedEntries,
     expressionVisibility: JSON.parse('{"glasses": true, "__proto__": true}'),
     exprPartOverrides: existingOverrides,
-    fallbackVisible: false,
+    opacity: 0.35,
   });
 
   assert.equal(result.overridesChanged, false);
-  assert.equal(result.nextOverrides, existingOverrides);
-  assert.deepEqual(result.nextBase.prop_a, { visible: true, opacity: 1 });
-  assert.deepEqual(result.nextBase.toString, { visible: false, opacity: 1 });
+  assert.deepEqual(result.nextOverrides, { glasses: false });
+  assert.deepEqual(result.nextBase.prop_a, { visible: true, opacity: 0.35 });
+  assert.deepEqual(result.nextBase.toString, { visible: false, opacity: 0.35 });
   assert.equal(Object.getPrototypeOf(result.nextBase), Object.prototype);
   assert.equal(Object.prototype.hasOwnProperty.call(result.nextBase, '__proto__'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(result.nextBase, 'constructor'), false);

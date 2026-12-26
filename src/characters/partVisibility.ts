@@ -36,15 +36,15 @@ export function initializeRigParts(
   return { initialParts, initialDefaults, initialOpacities };
 }
 
-export interface ComputePartVisibilityPatchInput {
+interface ComputePartVisibilityPatchInput {
   partStates: Readonly<PartStateMap>;
   entries: Readonly<Record<string, boolean>>;
   expressionVisibility?: Readonly<Record<string, boolean>> | null;
   exprPartOverrides: Readonly<Record<string, boolean>>;
-  fallbackVisible?: boolean;
+  opacity?: number;
 }
 
-export interface ComputePartVisibilityPatchResult {
+interface ComputePartVisibilityPatchResult {
   nextBase: PartStateMap;
   nextOverrides: Record<string, boolean>;
   overridesChanged: boolean;
@@ -61,7 +61,7 @@ export function computePartVisibilityPatch({
   entries,
   expressionVisibility,
   exprPartOverrides,
-  fallbackVisible = true,
+  opacity,
 }: ComputePartVisibilityPatchInput): ComputePartVisibilityPatchResult {
   const nextBase: PartStateMap = { ...partStates };
   let nextOverrides: Record<string, boolean> = exprPartOverrides as Record<string, boolean>;
@@ -69,7 +69,7 @@ export function computePartVisibilityPatch({
   for (const [id, visible] of Object.entries(entries)) {
     if (UNSAFE_PART_KEYS.has(id)) continue;
     const existing = Object.prototype.hasOwnProperty.call(nextBase, id) ? nextBase[id] : undefined;
-    nextBase[id] = { ...(existing ?? { visible: fallbackVisible, opacity: 1 }), visible };
+    nextBase[id] = { visible, opacity: opacity ?? existing?.opacity ?? 1 };
     if (
       expressionVisibility &&
       Object.prototype.hasOwnProperty.call(expressionVisibility, id)
