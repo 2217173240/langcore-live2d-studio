@@ -911,11 +911,6 @@ def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=N
         raise ValueError(f"Part {part_id!r} has no visible pixels inside source bounds")
 
     parts_dir, native_dir = out / "parts", out / "parts_native"
-    parts_dir.mkdir(parents=True, exist_ok=True)
-    native_dir.mkdir(parents=True, exist_ok=True)
-    full_canvas.save(parts_dir / f"{fn}.png", optimize=True)
-    nat_im.save(native_dir / f"{fn}.png", optimize=True)
-
     entry = {
         "file": f"parts/{fn}.png", "part": fn, "pass": pass_tag, "layer": 1,
         "bbox": robust_bbox(full_canvas), "native_file": f"parts_native/{fn}.png",
@@ -943,15 +938,26 @@ def repaint_part(src_path, name, out_root, part_id, sem, key, prompt=None, box=N
             log(name, f"Rear hair: {check['missing_pixels']} missing pixels ({check['status']}). "
                       f"Inspect shadow in rear_hair.png (behind jaw {check['behind_jaw_luma']}, nearby {check['nearby_luma']}).")
 
-    finals = []
-    for item in manifest:
-        rel = item.get("file")
-        if rel and (out / rel).is_file():
-            with Image.open(out / rel) as part_im:
-                finals.append((item["part"], part_im.convert("RGBA")))
-    _write_review_sheets(src, finals, out, CW, CH, status)
-    _atomic_write_bytes(manifest_path, json.dumps(status, ensure_ascii=False, indent=1).encode("utf-8"))
-    if norm_id == "back_hair" and status.get("rear_hair", {}).get("status") == "repair":
+    needs_repair = norm_id == "back_hair" and status.get("rear_hair", {}).get("status") == "repair"
+    # Preserve the first attempt for in-place repair, but never replace an existing layer
+    # with a rejected candidate. Its diagnostics are already in rear_hair.png and .json.
+    part_path = parts_dir / f"{fn}.png"
+    native_path = native_dir / f"{fn}.png"
+    if not needs_repair or (existing is None and not part_path.exists() and not native_path.exists()):
+        parts_dir.mkdir(parents=True, exist_ok=True)
+        native_dir.mkdir(parents=True, exist_ok=True)
+        full_canvas.save(part_path, optimize=True)
+        nat_im.save(native_path, optimize=True)
+
+        finals = []
+        for item in manifest:
+            rel = item.get("file")
+            if rel and (out / rel).is_file():
+                with Image.open(out / rel) as part_im:
+                    finals.append((item["part"], part_im.convert("RGBA")))
+        _write_review_sheets(src, finals, out, CW, CH, status)
+        _atomic_write_bytes(manifest_path, json.dumps(status, ensure_ascii=False, indent=1).encode("utf-8"))
+    if needs_repair:
         check = status["rear_hair"]
         cmd = (
             f"uv run scripts/nb3-batch-split/batch_split.py {shlex.quote(str(src_path))} "
