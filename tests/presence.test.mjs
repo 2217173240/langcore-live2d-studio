@@ -13,7 +13,6 @@ import {
   buildGitHubRefCacheUrl,
   GITHUB_REF_CACHE_SEC,
   parseGitHubRefQuery,
-  parseGitUploadPackRefSha,
 } from '../server/githubRefCore.ts';
 import { handleGitHubRef, handleStarHistory, PresenceRoom } from '../server/presence.ts';
 import { presenceDevPlugin } from '../server/presenceDevPlugin.ts';
@@ -466,7 +465,7 @@ function concatPkts(parts) {
   return out;
 }
 
-test('githubRefCore validates queries, normalizes cache URLs, and parses UTF-8 Git pkt-lines accurately', () => {
+test('githubRefCore validates queries and normalizes cache URLs', () => {
   const valid = parseGitHubRefQuery(
     new URL('https://example.workers.dev/api/github-ref?owner=cyxc1124&repo=xiaocaomiao-live2d.git')
   );
@@ -505,7 +504,9 @@ test('githubRefCore validates queries, normalizes cache URLs, and parses UTF-8 G
     parseGitHubRefQuery(new URL('https://example.workers.dev/api/github-ref?owner=a&repo=b&ref=v1.2.3')),
     { owner: 'a', repo: 'b', ref: 'v1.2.3' }
   );
+});
 
+test('handleGitHubRef resolves UTF-8 advertisements and distinguishes missing refs from invalid streams', async () => {
   const mainSha = 'd5506dd15d5e73f082bee0e72df55003c9ad25ee';
   const tagObjSha = '327a830b496f5179f92207c743d3f9699bca809d';
   const peeledSha = '1111111111111111111111111111111111111111';
@@ -523,21 +524,30 @@ test('githubRefCore validates queries, normalizes cache URLs, and parses UTF-8 G
     '0000',
   ]);
 
-  assert.equal(parseGitUploadPackRefSha(adv, 'main'), mainSha);
-  assert.equal(parseGitUploadPackRefSha(adv, 'latest'), peeledSha);
-  assert.equal(parseGitUploadPackRefSha(adv, 'light'), lightTagSha);
-  assert.equal(parseGitUploadPackRefSha(adv, 'refs/heads/main'), mainSha);
-  assert.equal(parseGitUploadPackRefSha(adv, 'refs/tags/latest'), peeledSha);
-  assert.equal(parseGitUploadPackRefSha(adv, 'refs/tags/light'), lightTagSha);
-  assert.equal(parseGitUploadPackRefSha(adv, 'missing'), null);
-  assert.equal(parseGitUploadPackRefSha('0000not-a-git-pack', 'main'), null);
-  assert.equal(
-    parseGitUploadPackRefSha(
-      concatPkts([pktLine('# service=git-upload-pack-evil\n'), '0000', pktLine(`${mainSha} refs/heads/main\n`), '0000']),
-      'main'
-    ),
-    null
-  );
+  function resolve(ref, bytes = adv) {
+    const url = new URL('https://studio.example/api/github-ref?owner=artist&repo=studio-pack');
+    url.searchParams.set('ref', ref);
+    const source = 'data:application/x-git-upload-pack-advertisement;base64,' + Buffer.from(bytes).toString('base64');
+    return handleGitHubRef(new Request(url), url, {
+      cacheStorage: null,
+      fetchImpl: (_url, init) => fetch(source, init),
+    });
+  }
+  for (const [ref, sha] of [
+    ['main', mainSha], ['refs/heads/main', mainSha],
+    ['latest', peeledSha], ['refs/tags/latest', peeledSha],
+    ['light', lightTagSha], ['refs/tags/light', lightTagSha],
+  ]) {
+    const response = await resolve(ref);
+    assert.equal(response.status, 200, ref);
+    assert.deepEqual(await response.json(), { owner: 'artist', repo: 'studio-pack', ref, sha });
+  }
+  assert.equal((await resolve('missing')).status, 404);
+  const wrongService = concatPkts([
+    pktLine('# service=git-upload-pack-evil\n'), '0000', pktLine(`${mainSha} refs/heads/main\n`), '0000',
+  ]);
+  assert.equal((await resolve('main', wrongService)).status, 502);
+  assert.equal((await resolve('main', '0000not-a-git-pack')).status, 502);
 
   // Git null OID (40 zeroes) must never be treated as a valid commit SHA
   const nullAdv = concatPkts([
@@ -546,7 +556,7 @@ test('githubRefCore validates queries, normalizes cache URLs, and parses UTF-8 G
     pktLine(`${'0'.repeat(40)} refs/heads/main\n`),
     '0000',
   ]);
-  assert.equal(parseGitUploadPackRefSha(nullAdv, 'main'), null);
+  assert.equal((await resolve('main', nullAdv)).status, 404);
 });
 
 test('handleGitHubRef caches resolved SHAs, short-circuits large streams on branch match, and maps errors safely', async () => {
@@ -948,40 +958,4 @@ test('PresenceRoom.fetch cancels oversized streaming POST bodies without Content
   );
   assert.equal(okRes.status, 200);
   assert.deepEqual(await okRes.json(), { count: 1 });
-});
-
-test('handleGitHubRef resolves full refs/tags and refs/heads query values', async () => {
-  const mainSha = 'd5506dd15d5e73f082bee0e72df55003c9ad25ee';
-  const tagObjSha = '327a830b496f5179f92207c743d3f9699bca809d';
-  const peeledSha = '1111111111111111111111111111111111111111';
-  const adv = concatPkts([
-    pktLine('# service=git-upload-pack\n'),
-    '0000',
-    pktLine(`${mainSha} refs/heads/main\n`),
-    pktLine(`${tagObjSha} refs/tags/v1.2.0\0multi_ack\n`),
-    pktLine(`${peeledSha} refs/tags/v1.2.0^{}\n`),
-    '0000',
-  ]);
-  const fetchImpl = async () =>
-    new Response(adv, {
-      status: 200,
-      headers: { 'content-type': 'application/x-git-upload-pack-advertisement' },
-    });
-
-  for (const [ref, sha] of [
-    ['refs/heads/main', mainSha],
-    ['refs/tags/v1.2.0', peeledSha],
-  ]) {
-    const url = new URL(
-      `https://studio.workers.dev/api/github-ref?owner=cyxc1124&repo=miao&ref=${encodeURIComponent(ref)}`
-    );
-    const res = await handleGitHubRef(new Request(url), url, {
-      fetchImpl,
-      cacheStorage: createMemoryCache(),
-    });
-    assert.equal(res.status, 200, `expected 200 for ${ref}`);
-    const body = await res.json();
-    assert.equal(body.sha, sha);
-    assert.equal(body.ref, ref);
-  }
 });
