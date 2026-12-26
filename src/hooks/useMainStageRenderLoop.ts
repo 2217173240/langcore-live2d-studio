@@ -612,6 +612,9 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         syncSingingStatus(IDLE_SINGING_STATUS);
         clearHeldPose(stageScratch.heldPose);
         if (loopPolicy.syncUiState) {
+          if (liveParamStoreRef.current.hasFrameSubscribers()) {
+            liveParamStoreRef.current.syncFrame(manualParamsRef.current);
+          }
           stageScratch.uiSyncState.accum += dt;
           if (stageScratch.uiSyncState.accum >= 0.08) {
             stageScratch.uiSyncState.accum = 0;
@@ -1002,6 +1005,12 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       }
 
       if (loopPolicy.syncUiState) {
+        // While the main character holds its pose, the panel must keep showing the frame
+        // that is still being edited (it drives the linked guests).
+        const displayedParams = castActive && !cast.main.linked ? working : finalParams;
+        if (liveParamStoreRef.current.hasFrameSubscribers()) {
+          liveParamStoreRef.current.syncFrame(displayedParams);
+        }
         const uiAction = stepStudioUiSyncState(
           stageScratch.uiSyncState,
           dt,
@@ -1009,11 +1018,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
           stageScratch.uiSyncAction
         );
         if (uiAction.syncLiveParams) {
-          // While the main character holds its pose, the panel must keep showing the frame
-          // that is still being edited (it drives the linked guests).
-          liveParamStoreRef.current.syncLive(
-            castActive && !cast.main.linked ? working : finalParams
-          );
+          liveParamStoreRef.current.syncLive(displayedParams);
         }
         if (uiAction.telemetryAction === 'set' && latestTelemetry) {
           setTelemetry(latestTelemetry);
