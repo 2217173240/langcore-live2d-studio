@@ -6,6 +6,7 @@ const path = require('node:path');
 const {
   PET_ASPECT_RATIO,
   getDefaultBounds,
+  isPetReachable,
   scaleBoundsFromCenter,
   scaleBoundsFromTopLeft,
   validateBoundsOnDisplays,
@@ -617,6 +618,7 @@ function resetLockedInputOnHide() {
 }
 
 function showPetWindow() {
+  recoverWindowBounds();
   applyPetBackgroundThrottling(win, true);
   enforceFramelessChrome(win);
   applyContentProtection(win, trayState.captureProtected);
@@ -648,10 +650,17 @@ function setWindowVisible(visible) {
 function resetWindowBounds() {
   if (isQuitting || !win || win.isDestroyed()) return;
   stopGestureLoop(false);
+  wheelZoomState = null;
   const def = getDefaultBounds(screen.getPrimaryDisplay().workArea);
   win.setBounds(def, false);
   applyWindowShape(win, def);
   scheduleSaveBounds();
+}
+
+function recoverWindowBounds() {
+  if (isQuitting || !win || win.isDestroyed()) return;
+  const areas = getAllWorkAreas();
+  if (areas.length && !isPetReachable(win.getBounds(), areas)) resetWindowBounds();
 }
 
 function resetCursorTickCache() {
@@ -1224,12 +1233,22 @@ function createPetWindow() {
     }
     if (trayState.visible === visible) return;
     trayState.visible = visible;
-    if (visible) startCursorPolling();
+    if (visible) {
+      recoverWindowBounds();
+      startCursorPolling();
+    }
     rebuildTrayMenu();
     sendMainAction({ type: 'visibility-changed', visible });
   };
   win.on('show', () => onVisibility(true));
   win.on('hide', () => onVisibility(false));
+  // While hidden, keep the user's position in case the monitor returns before the next show.
+  const onDisplayChange = () => {
+    if (trayState.visible) recoverWindowBounds();
+  };
+  screen.on('display-added', onDisplayChange);
+  screen.on('display-removed', onDisplayChange);
+  screen.on('display-metrics-changed', onDisplayChange);
   win.on('focus', () => enforceFramelessChrome(win));
   win.on('moved', () => {
     if (!dragState && !resizeState) scheduleSaveBounds();
@@ -1239,6 +1258,9 @@ function createPetWindow() {
   });
   win.on('close', () => flushSaveBoundsNow());
   win.on('closed', () => {
+    screen.off('display-added', onDisplayChange);
+    screen.off('display-removed', onDisplayChange);
+    screen.off('display-metrics-changed', onDisplayChange);
     clearSaveBoundsTimer();
     clearReloadTimer();
     mainFrameLoadFailed = false;

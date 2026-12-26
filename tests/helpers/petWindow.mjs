@@ -14,7 +14,7 @@ const input = require('./petInput.cjs');
 // preload it selects, including real bounds files, without opening a system tray.
 export async function launchPet(t, {
   platform = 'darwin', trayThrows = false, capThrows = false, readyReject,
-  workArea = { x: 0, y: 0, width: 1920, height: 1040 }, savedBounds,
+  workArea = { x: 0, y: 0, width: 1920, height: 1040 }, workAreas = [workArea], savedBounds,
   platformInput = input.createPlatformInput({ platform: 'linux', env: {} }),
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'pet-window-'));
@@ -99,13 +99,13 @@ export async function launchPet(t, {
     nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
     Menu: { setApplicationMenu() {}, buildFromTemplate: items => ({ items }) },
     session: { defaultSession: { setPermissionCheckHandler() {}, setPermissionRequestHandler() {} } },
-    screen: {
+    screen: Object.assign(new EventEmitter(), {
       getPrimaryDisplay: () => ({ workArea }),
-      getAllDisplays: () => [{ workArea }],
+      getAllDisplays: () => workAreas.map(area => ({ workArea: area })),
       getDisplayMatching: () => ({ workArea }),
       getDisplayNearestPoint: () => ({ bounds: workArea }),
       getCursorScreenPoint: () => ({ ...cursor }),
-    },
+    }),
   };
   const context = {
     __dirname: dirname(fileURLToPath(main)), process: parent, Buffer,
@@ -125,6 +125,6 @@ export async function launchPet(t, {
   if (win) runInNewContext(readFileSync(win.preload, 'utf8'), { require: context.require });
   return {
     app, win, tray, api: exposed.petAPI, cursor, parent, events, ignored, switches,
-    loads, warnings, boundsFile,
+    loads, warnings, boundsFile, screen: electron.screen,
   };
 }
