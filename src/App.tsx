@@ -388,13 +388,22 @@ const NO_MIC_DEVICES: readonly MicDevice[] = [];
 const speechEngine = getSpeechEngine();
 const petSpeechMouth: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0 };
 
+interface AgentAppearance {
+  expression?: string;
+  props?: Record<string, boolean>;
+}
+
+interface AgentCharacterSwitch extends AgentAppearance {
+  id: CharacterId;
+  source: 'agent';
+  // Only a state command can retain this selection across an interrupted clip.
+  state?: AgentAppearance;
+  finish?: (installed: boolean) => void;
+}
+
 type CharacterSwitch =
   | { id: CharacterId; source: 'studio' }
-  | {
-      id: CharacterId; source: 'agent'; expression?: string; props?: Record<string, boolean>;
-      ready?: Promise<boolean>;
-      finish?: (installed: boolean) => void;
-    }
+  | AgentCharacterSwitch
   | { id: CharacterId; source: 'pet'; pose?: ParamValues };
 
 interface HistorySnapshot {
@@ -4742,6 +4751,37 @@ export function App() {
   const shouldConnectAgent = !isObsMode || (obsBridgeChecked && !obsStudioConnected);
   useEffect(() => {
     if (!shouldConnectAgent) return;
+    function prepareSwitch(request: AgentCharacterSwitch, signal?: AbortSignal) {
+      if (!signal) {
+        request.state ??= {};
+        return true;
+      }
+      // The driver starts one clip at a time. State patches share the requested rig.
+      return new Promise<boolean>(resolve => {
+        const cancel = () => {
+          if (pendingSwitch.current !== request) return;
+          request.finish?.(false);
+          if (request.state) {
+            request.expression = request.state.expression;
+            request.props = request.state.props;
+            return;
+          }
+          pendingSwitch.current = null;
+          // An interrupting clip can claim the same in-flight rig synchronously.
+          // Only roll back when it has not installed a replacement request.
+          queueMicrotask(() => {
+            if (pendingSwitch.current || targetCharacterIdRef.current !== request.id) return;
+            requestCharacterSwitch({ id: baseManifestRef.current?.packId ?? DEFAULT_CHARACTER_ID, source: 'studio' });
+          });
+        };
+        signal.addEventListener('abort', cancel, { once: true });
+        request.finish = success => {
+          signal.removeEventListener('abort', cancel);
+          request.finish = undefined;
+          resolve(success);
+        };
+      });
+    }
     const engine = new AgentDriverEngine({
       role: 'studio',
       getCanvas: () => canvasRef.current,
@@ -4762,28 +4802,31 @@ export function App() {
           canRecord: typeof MediaRecorder !== 'undefined',
         };
       },
-      onExpression: (expressionId) => {
+      onExpression: (expressionId, clip) => {
         const request = pendingSwitch.current;
         if (request?.source === 'agent') {
           request.expression = expressionId;
+          if (!clip && request.state) request.state.expression = expressionId;
           return;
         }
         const preset = resolveExpressionPreset(expressionId, activePackRef.current);
         if (!preset) return;
         handleSelectExpressionRef.current(preset.id);
       },
-      onProps: (propsPatch) => {
+      onProps: (propsPatch, clip) => {
         const request = pendingSwitch.current;
         if (request?.source === 'agent') {
           request.props = { ...request.props, ...propsPatch };
+          if (!clip && request.state) request.state.props = { ...request.state.props, ...propsPatch };
           return;
         }
         applyPartVisibilityPatch(propsPatch);
       },
       prepareCharacter: (charId, signal) => {
+        const pending = pendingSwitch.current;
         if (!charId) {
-          const pending = pendingSwitch.current;
-          return pending?.source === 'agent' ? pending.ready ?? true : true;
+          if (pending?.source !== 'agent') return true;
+          return !loadErrorRef.current && prepareSwitch(pending, signal);
         }
         const matched = findCharacterPack(charId);
         if (!matched || !rendererRef.current) return false;
@@ -4795,22 +4838,12 @@ export function App() {
         }
         const installed = baseManifestRef.current?.packId;
         if (matched.id !== installed) {
-          const request: CharacterSwitch = { id: matched.id, source: 'agent' };
-          request.ready = new Promise<boolean>(resolve => {
-            const cancel = () => {
-              if (pendingSwitch.current !== request) return;
-              pendingSwitch.current = null;
-              requestCharacterSwitch({ id: installed ?? DEFAULT_CHARACTER_ID, source: 'studio' });
-              resolve(false);
-            };
-            signal?.addEventListener('abort', cancel, { once: true });
-            request.finish = success => {
-              signal?.removeEventListener('abort', cancel);
-              resolve(success);
-            };
-          });
+          if (pending?.source === 'agent' && pending.id === matched.id && !loadErrorRef.current) {
+            return prepareSwitch(pending, signal);
+          }
+          const request: AgentCharacterSwitch = { id: matched.id, source: 'agent' };
           requestCharacterSwitch(request);
-          return request.ready;
+          return prepareSwitch(request, signal);
         }
         if (matched.id !== targetCharacterIdRef.current) {
           requestCharacterSwitch({ id: matched.id, source: 'agent' });

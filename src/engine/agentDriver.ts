@@ -165,8 +165,8 @@ export interface AgentDriverHooks {
   schedulePlaybackCheck?: (callback: () => void, delay: number) => () => void;
   getCanvas: () => HTMLCanvasElement | null;
   getCapabilities: () => AgentClientCapabilities;
-  onExpression?: (expressionId: string) => void;
-  onProps?: (props: Record<string, boolean>) => void;
+  onExpression?: (expressionId: string, clip?: AbortSignal) => void;
+  onProps?: (props: Record<string, boolean>, clip?: AbortSignal) => void;
   onCharacter?: (characterId: string) => void;
   /** Studio can wait for an explicit switch or a previous state command's pending selection. */
   prepareCharacter?: (characterId: string | undefined, signal?: AbortSignal) => boolean | Promise<boolean>;
@@ -657,8 +657,10 @@ export class AgentDriverEngine {
         allowRecord: msg.allowRecord,
       };
       if (msg.mode === 'interrupt') {
+        const sameRig = Boolean(this.characterLoad && clip.payload.characterId &&
+          clip.payload.characterId === this.startingClipReq?.payload.characterId);
         this.interrupt(undefined, false);
-        void this.startClip(clip);
+        void this.startClip(clip, sameRig);
       } else {
         if (this.active || this.startingClip) {
           if (this.queue.length >= AGENT_QUEUE_CAPACITY) {
@@ -689,10 +691,10 @@ export class AgentDriverEngine {
       this.hooks.onCharacter?.(id);
     }
     if (typeof payload.expression === 'string' && payload.expression) {
-      this.hooks.onExpression?.(payload.expression);
+      this.hooks.onExpression?.(payload.expression, signal);
     }
     if (isPlainRecord(payload.props) && Object.keys(payload.props).length > 0) {
-      this.hooks.onProps?.(payload.props as Record<string, boolean>);
+      this.hooks.onProps?.(payload.props as Record<string, boolean>, signal);
       // Report updated prop visibility right after React flushes
       this.scheduleCapabilitiesNotify();
     }
@@ -748,7 +750,7 @@ export class AgentDriverEngine {
     }
   }
 
-  private async startClip(queued: QueuedClip): Promise<void> {
+  private async startClip(queued: QueuedClip, reusePendingRig = false): Promise<void> {
     if (this.disposed || this.paused) return;
     const seq = ++this.clipSeq;
     this.startingClip = true;
@@ -757,6 +759,12 @@ export class AgentDriverEngine {
 
     let clip: ActiveClip | null = null;
     try {
+      const prepare = () => {
+        if (this.hooks.prepareCharacter) this.characterLoad = new AbortController();
+        return this.applyAppearance(payload, this.characterLoad?.signal);
+      };
+      // Claim the interrupted clip's in-flight rig before asynchronous speech preparation.
+      const pendingRig = reusePendingRig ? prepare() : undefined;
       // Build viseme timeline asynchronously if speech text is provided
       const speech = isPlainRecord(payload.speech)
         ? (payload.speech as AgentPerformRequest['speech'])
@@ -775,8 +783,7 @@ export class AgentDriverEngine {
         if (this.disposed || this.paused || seq !== this.clipSeq) return;
       }
 
-      if (this.hooks.prepareCharacter) this.characterLoad = new AbortController();
-      const ready = this.applyAppearance(payload, this.characterLoad?.signal);
+      const ready = pendingRig ?? prepare();
       const installed = typeof ready === 'boolean' ? ready : await ready;
       if (this.disposed || this.paused || seq !== this.clipSeq) return;
       this.characterLoad = null;
