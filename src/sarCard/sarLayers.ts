@@ -110,7 +110,7 @@ function painter(c: Ctx) {
  * Saves/restores `pc` around custom-frame clipping so subsequent default-frame renders are not
  * clipped to the lower 21% strip.
  */
-export function renderPlateMask(
+function renderPlateMask(
   pc: Ctx,
   frame: HTMLImageElement | null,
   title: string,
