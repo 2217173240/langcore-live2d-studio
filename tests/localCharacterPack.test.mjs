@@ -5,9 +5,10 @@ import {
   loadLocalCharacterZip,
   parseLocalCharacterFiles,
   resolveLocalRigAssets,
-  restoreLocalRigPartSources,
+  prepareRigExport,
 } from '../src/packages/localCharacterPack.ts';
 import { loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
+import { augmentRigManifest } from '../src/accessories/userAccessories.ts';
 
 function utf8(obj) {
   return new TextEncoder().encode(typeof obj === 'string' ? obj : JSON.stringify(obj));
@@ -146,7 +147,7 @@ test('parseLocalCharacterFiles parses nested delivery archive, skips PSD, and lo
   assert.equal(revoked.length, allocated.length);
 });
 
-test('exported local parts can be reimported with the original PNG and WebP paths in a fresh session', async () => {
+test('local rig export keeps PNG and WebP paths and excludes worn accessories on reimport', async () => {
   const raw = makeMinimalRigJson('fox');
   raw.parts[1].src = 'parts/crown.webp';
   const open = (rig, session) => {
@@ -161,14 +162,33 @@ test('exported local parts can be reimported with the original PNG and WebP path
     })[0];
   };
   const pack = open(raw, 'first');
-  const { manifest } = await loadCharacterRigWithFallback({ pack, loadIntoRenderer: async () => {} });
-  const reordered = [...manifest.parts].reverse();
-  const parts = restoreLocalRigPartSources(reordered, pack.localSource);
-  assert.deepEqual(parts.map(p => p.src), ['parts/crown.webp', './characters/fox/parts/tail_base.png']);
+  const { baseData } = await loadCharacterRigWithFallback({ pack, loadIntoRenderer: async () => {} });
+  const reordered = { ...baseData, parts: [...baseData.parts].reverse() };
+  const manifest = augmentRigManifest(reordered, [{
+    key: 'abc123', name: 'Hat', anchor: 'head', src: 'blob:first/hat', width: 32, height: 16,
+    placement: { x: 0, y: 0, size: 1 },
+  }]);
+  const exported = prepareRigExport(pack, manifest, reordered);
+  assert.deepEqual(exported.parts.map(p => p.src), ['parts/crown.webp', './characters/fox/parts/tail_base.png']);
+  assert.doesNotMatch(JSON.stringify(exported), /blob:/);
+  assert.equal(manifest.parts.length, 3);
   assert.ok(manifest.parts.every(p => p.src.startsWith('blob:first/')));
-  const reopened = open({ ...manifest, parts }, 'second');
+  assert.deepEqual(prepareRigExport(pack, reordered, reordered), exported);
+  assert.equal(prepareRigExport(pack, manifest, { ...reordered, packId: 'other' }), null);
+  assert.equal(prepareRigExport(pack, manifest, null), null);
+  const reopened = open(exported, 'second');
   const result = await loadCharacterRigWithFallback({ pack: reopened, loadIntoRenderer: async () => {} });
+  assert.equal(result.manifest.parts.length, 2);
   assert.ok(result.manifest.parts.every(p => p.src.startsWith('blob:second/')));
+});
+
+test('hosted rig export still uses the live manifest and restores optimized PNG paths', () => {
+  const manifest = { parts: [
+    { id: 'eye', src: './assets/opt/model/parts/eye.1234abcd.webp' },
+    { id: 'hat', src: 'https://example.com/hat.webp' },
+  ] };
+  const exported = prepareRigExport({ id: 'hosted' }, manifest, null);
+  assert.deepEqual(exported.parts.map(p => p.src), ['./model/parts/eye.png', 'https://example.com/hat.webp']);
 });
 
 test('parseLocalCharacterFiles revokes all blob URLs on invalid rig and disambiguates colliding IDs', () => {
