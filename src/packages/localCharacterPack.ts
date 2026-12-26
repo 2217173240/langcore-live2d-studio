@@ -386,6 +386,17 @@ export function parseLocalCharacterFiles(
     throw new Error('No pack.json found in local character package');
   }
 
+  // Only the nearest pack may claim a texture or register a filename alias for it.
+  const imagesByDir = new Map<string, LocalPackageFileEntry[]>();
+  for (const [path, bytes] of byPath) {
+    if (!/\.(?:png|webp)$/i.test(path)) continue;
+    let owner = dirOf(path);
+    while (owner && !byPath.has(joinDir(owner, 'pack.json'))) owner = dirOf(owner);
+    const images = imagesByDir.get(owner) ?? [];
+    images.push({ path: owner ? path.slice(owner.length + 1) : path, bytes });
+    imagesByDir.set(owner, images);
+  }
+
   const allocatedAll: string[] = [];
   const revokeList = (urls: readonly string[]) => {
     if (!opts.revokeObjectUrl) return;
@@ -431,13 +442,8 @@ export function parseLocalCharacterFiles(
       const packAllocated: string[] = [];
       const assetUrls = new Map<string, string>();
       const avatarUrls: string[] = [];
-      const prefix = baseDir ? `${baseDir}/` : '';
 
-      for (const [entryPath, bytes] of byPath.entries()) {
-        if (prefix && !entryPath.startsWith(prefix)) continue;
-        const rel = prefix ? entryPath.slice(prefix.length) : entryPath;
-        if (!/\.(?:png|webp)$/i.test(rel)) continue;
-
+      for (const { path: rel, bytes } of imagesByDir.get(baseDir) ?? []) {
         const blobUrl = opts.createObjectUrl(bytes, mimeForImagePath(rel));
         packAllocated.push(blobUrl);
         allocatedAll.push(blobUrl);
