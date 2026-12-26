@@ -433,6 +433,9 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
   let cachedStatePatch: AgentStateRequest | null = null;
   // A caller may reuse requestId. Each delivery has one owner through the final file commit.
   const playbacks = new Map<string, Playback>();
+  // Only live, standalone HTTP uploads need a separate claim. A new recording
+  // retires that claim even if it finishes before the older request body does.
+  const directUploads = new Map<string, IncomingMessage>();
   let lastEvent: AgentRuntimeEvent | null = null;
 
   function nextRequestId(prefix: string, explicit?: unknown): string {
@@ -488,15 +491,15 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     target: AgentTarget,
     targets: ConnectedClient[],
     requestId: string,
-    replacement?: { outputPath?: string }
+    replacementPath?: string
   ): void {
     const formerOwners = new Set<ConnectedClient>();
     for (const [id, p] of playbacks) {
       const direct = targets.includes(p.owner);
       if (!direct && !(target === 'primary' && p.target === 'primary')) continue;
       if (p.phase === 'uploading') {
-        // A finished clip can still be saving a different file.
-        if (!replacement || p.outputPath === replacement.outputPath) playbacks.delete(id);
+        // Stopping playback leaves finished recordings alone unless replacing the file.
+        if (replacementPath && p.outputPath === replacementPath) playbacks.delete(id);
         continue;
       }
       p.phase = 'stopping';
@@ -683,6 +686,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     let reqEnded = false;
     let finalized = false;
 
+    if (playbackId === null) directUploads.set(absTarget, req);
     await new Promise<void>((resolve) => {
       const wsStream = openWriteStream(tmpTarget);
 
@@ -738,7 +742,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
             await fail(500, writeErr.message || 'Failed to write export file');
             return;
           }
-          if (!canPublish()) {
+          if (!canPublish() || (playbackId === null && directUploads.get(absTarget) !== req)) {
             await fail(409, 'EXPORT_SUPERSEDED');
             return;
           }
@@ -794,6 +798,8 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       wsStream.on('error', (err) => {
         void fail(500, err.message);
       });
+    }).finally(() => {
+      if (directUploads.get(absTarget) === req) directUploads.delete(absTarget);
     });
   }
 
@@ -977,7 +983,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       const audioOwnerId =
         targets.find((c) => c.clientId === primaryClientId)?.clientId ?? targets[0].clientId;
 
-      if (mode === 'interrupt') interruptPlaybacks(target, targets, requestId, { outputPath });
+      if (mode === 'interrupt') interruptPlaybacks(target, targets, requestId, outputPath);
       let deliveredTo = 0;
       for (const client of targets) {
         const isOwner = client.clientId === audioOwnerId;
@@ -992,6 +998,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
           allowRecord: isOwner && Boolean(payload.record),
         });
         if (ok && isOwner) {
+          if (outputPath) directUploads.delete(outputPath);
           playbacks.set(playbackId, { owner: client, requestId, target, phase: 'sent', outputPath });
         }
         if (ok) deliveredTo += 1;
@@ -1122,6 +1129,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     clients.clear();
     primaryClientId = null;
     playbacks.clear();
+    directUploads.clear();
   }
 
   return {
