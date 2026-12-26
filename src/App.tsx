@@ -717,6 +717,14 @@ export function App() {
   const [obsLockView, setObsLockView] = useState<boolean>(false);
   const [obsPauseRender, setObsPauseRender] = useState<boolean>(false);
   const [obsStudioConnected, setObsStudioConnected] = useState<boolean>(false);
+  // A private import can exist only in the Studio page. Keep its unregistered
+  // identifier separate from the registry-backed character selection.
+  const [missingObsCharacter, setMissingObsCharacter] = useState(() => {
+    const { rawCharParam, charId } = initialQueryRef.current;
+    return isObsMode && Boolean(rawCharParam && rawCharParam !== charId);
+  });
+  const obsSnapshotCharacterRef = useRef<string | null>(null);
+  const hideObsCast = isObsMode && (missingObsCharacter || shownCharacterId !== targetCharacterId || !!loadError);
   const [pipSupported] = useState<boolean>(() => isDocumentPipSupported());
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
   const [miniStageBusy, setMiniStageBusy] = useState(false);
@@ -974,7 +982,6 @@ export function App() {
     cast: null,
     accessories: null,
   });
-  const obsLoadedRemoteSpecsRef = useRef<Set<string>>(new Set());
   const obsPackageLoadPromisesRef = useRef<Map<string, Promise<boolean>>>(new Map());
   const obsWasMirroringRef = useRef<boolean>(false);
   const obsActivePresetParamsRef = useRef<Partial<ParamValues> | null>(null);
@@ -1101,6 +1108,9 @@ export function App() {
     [targetCharacterId]
   );
   const activePack = findCharacterPack(selection.activeId) ?? requestedPack;
+  // The optional self-hosted avatars directory is also available to the OBS page.
+  const privateObsPack = Boolean(activePack.localSource && !activePack.localSource.sourceId.startsWith('avatars:'));
+  obsPauseRenderRef.current = obsPauseRender && !privateObsPack;
   const activePackRef = useRef(activePack);
   activePackRef.current = activePack;
   const activeCopy = useMemo(() => resolvePackCopy(activePack, locale), [activePack, locale]);
@@ -1755,6 +1765,7 @@ export function App() {
 
   // Load or hot-swap active Live2D character rig
   useEffect(() => {
+    if (missingObsCharacter) return;
     // Cancelling a pending or failed swap keeps the loaded rig, edits and history intact.
     const resume = resumeLoadedRig.current;
     resumeLoadedRig.current = null;
@@ -1916,7 +1927,7 @@ export function App() {
       }
     };
   }, [computeEffectiveVisibility, contextRestoreTick, dropExpiredAccessories, isObsMode, liveParamStoreRef,
-    manualParamsRef, physicsRef, resetStagePhysics, syncHistoryMeta, targetCharacterId]);
+    manualParamsRef, missingObsCharacter, physicsRef, resetStagePhysics, syncHistoryMeta, targetCharacterId]);
 
   useEffect(() => {
     if (pendingSwitch.current !== shownCharacterId || !shownCharacterId || shownCharacterId !== targetCharacterId || loadError) return;
@@ -2123,14 +2134,17 @@ export function App() {
         let petSelectionBlocked = false;
         if (pkg.characters.length > 0) {
           registerRemoteCharacterPacks(pkg.characters);
-          if (opts?.autoSelectCharacter) {
+          if (opts?.autoSelectCharacter && !obsSnapshotCharacterRef.current) {
             const rawChar = initialQueryRef.current.rawCharParam;
             const matched =
               (rawChar && pkg.characters.find((c) => c.id === rawChar || c.id.endsWith(`:${rawChar}`))) ||
               (!rawChar ? pkg.characters[0] : null);
             if (matched) {
               petSelectionBlocked = petOpenRef.current || petBusyRef.current;
-              if (!petSelectionBlocked) setTargetCharacterId(matched.id);
+              if (!petSelectionBlocked) {
+                setMissingObsCharacter(false);
+                setTargetCharacterId(matched.id);
+              }
             }
           }
           if (pendingCastRef.current && !opts?.fromPanel) {
@@ -2813,6 +2827,12 @@ export function App() {
           const deduped = deduplicateLocalCharacterPacks(packs);
           registerRemoteCharacterPacks(deduped);
           setLocalCharacterPacks(getLocalCharacterPacks());
+          const wanted = obsSnapshotCharacterRef.current ?? initialQueryRef.current.rawCharParam;
+          const local = isObsMode && deduped.find((pack) => pack.id === wanted);
+          if (local) {
+            setMissingObsCharacter(false);
+            setTargetCharacterId(local.id);
+          }
         }
         if (failures.length > 0) {
           console.warn('[avatars] some packs failed to load', failures);
@@ -2828,7 +2848,7 @@ export function App() {
       cancelled = true;
       controller.abort();
     };
-  }, [showToast]);
+  }, [initialQueryRef, isObsMode, showToast]);
 
   const handleUnloadLocalCharacterPack = useCallback(
     (packId: CharacterId) => {
@@ -3930,14 +3950,12 @@ export function App() {
   }, []);
 
   const handleToggleObsPauseRender = useCallback(() => {
-    const next = !obsPauseRenderRef.current;
-    obsPauseRenderRef.current = next;
-    setObsPauseRender(next);
+    setObsPauseRender((paused) => !paused);
   }, []);
 
   // Mirrors the main-loop policy: the stage is frozen only while an OBS source receives frames.
   const obsRenderPaused =
-    obsPauseRender &&
+    obsPauseRender && !privateObsPack &&
     !isObsMode &&
     obsBridgeStatus.available &&
     obsBridgeStatus.obsCount > 0 &&
@@ -3950,6 +3968,7 @@ export function App() {
 
   const activeCharacterRepoSpec = activePack.remoteSource?.repoSpec;
   const handleCopyObsUrl = useCallback(() => {
+    if (privateObsPack) return showToast(t.obsPrivateCharacter);
     const obsUrl = buildObsTransparentUrl({
       origin: window.location.origin,
       pathname: window.location.pathname,
@@ -3957,7 +3976,7 @@ export function App() {
       characterPackageSpec: activeCharacterRepoSpec,
     });
     void copyStudioLink(obsUrl, t.copyObsUrl, t.toastObsUrlCopied);
-  }, [copyStudioLink, t.copyObsUrl, t.toastObsUrlCopied, activePack.id, activeCharacterRepoSpec]);
+  }, [copyStudioLink, t.copyObsUrl, t.toastObsUrlCopied, activePack.id, activeCharacterRepoSpec, privateObsPack, showToast, t.obsPrivateCharacter]);
 
   // A static build can be served on the same hostname as Vite dev or preview.
   const [bridges, setBridges] = useState<BridgeAvailability | null>(null);
@@ -4112,7 +4131,7 @@ export function App() {
   }, [bridges?.iphone, getTrackingSource, iphoneTrackerRef, isObsMode, trackerRef]);
 
   const shownCharacterIdRef = useRef(shownCharacterId);
-  shownCharacterIdRef.current = shownCharacterId;
+  shownCharacterIdRef.current = hideObsCast ? null : shownCharacterId;
 
   // Build & push full Studio snapshot to the local OBS mirror bridge
   const pushObsSnapshot = useCallback(async () => {
@@ -4162,20 +4181,25 @@ export function App() {
     async (state: ObsStageSnapshot) => {
       if (!isObsMode) return;
       const seq = ++obsStateApplySeqRef.current;
+      // Frames can arrive before the package fetch or GPU installation finishes.
+      obsSnapshotCharacterRef.current = state.characterId;
+      if (state.characterId !== targetCharacterIdRef.current) {
+        obsRemoteFrameRef.current = null;
+        obsLastFrameAtRef.current = 0;
+        obsSyncedPartStatesRef.current = null;
+        obsLastAppliedKeysRef.current.partStates = null;
+        if (!findCharacterPack(state.characterId)) setMissingObsCharacter(true);
+      }
 
       if (Array.isArray(state.packageRepos) && state.packageRepos.length > 0) {
         for (const spec of state.packageRepos) {
-          if (!spec || obsLoadedRemoteSpecsRef.current.has(spec)) continue;
+          if (!spec || loadedPackagesRef.current.some((pkg) => pkg.repo.spec === spec)) continue;
           let pending = obsPackageLoadPromisesRef.current.get(spec);
           if (!pending) {
             pending = loadGitHubPackageRepo(spec, {
               autoWear: false,
               autoSelectCharacter: false,
             })
-              .then((ok) => {
-                if (ok) obsLoadedRemoteSpecsRef.current.add(spec);
-                return ok;
-              })
               .finally(() => {
                 if (obsPackageLoadPromisesRef.current.get(spec) === pending) {
                   obsPackageLoadPromisesRef.current.delete(spec);
@@ -4189,20 +4213,13 @@ export function App() {
       }
 
       const syncedPack = findCharacterPack(state.characterId);
-      const characterChanged = Boolean(syncedPack && syncedPack.id !== targetCharacterIdRef.current);
-      if (characterChanged) {
-        obsRemoteFrameRef.current = null;
-        obsLastFrameAtRef.current = 0;
-        obsSyncedPartStatesRef.current = null;
-        obsLastAppliedKeysRef.current.partStates = null;
-        if (!state.exprPartOverrides) {
-          exprPartOverridesRef.current = {};
-          setExprPartOverrides({});
-        }
+      setMissingObsCharacter(!syncedPack);
+      if (!syncedPack) return;
+      if (syncedPack.id !== targetCharacterIdRef.current && !state.exprPartOverrides) {
+        exprPartOverridesRef.current = {};
+        setExprPartOverrides({});
       }
-      if (syncedPack) {
-        setTargetCharacterId(syncedPack.id);
-      }
+      setTargetCharacterId(syncedPack.id);
       if (state.activeExpressionId) {
         const exprChanged = state.activeExpressionId !== activeExpressionRef.current;
         setActiveExpressionId(state.activeExpressionId);
@@ -4210,10 +4227,7 @@ export function App() {
           exprPartOverridesRef.current = {};
           setExprPartOverrides({});
         }
-        const preset = resolveExpressionPreset(
-          state.activeExpressionId,
-          syncedPack ?? activePackRef.current
-        );
+        const preset = resolveExpressionPreset(state.activeExpressionId, syncedPack);
         obsActivePresetParamsRef.current = preset ? { ...preset.params } : null;
         if (!obsWasMirroringRef.current && preset) {
           targetExprRef.current = { ...preset.params };
@@ -4385,12 +4399,10 @@ export function App() {
               obsLastFrameAtRef.current = 0;
               obsPhysicsResetSeqRef.current += 1;
               obsMirrorEpochRef.current += 1;
-            } else if (msg.state.characterId !== targetCharacterIdRef.current) {
-              obsRemoteFrameRef.current = null;
-              obsLastFrameAtRef.current = 0;
             }
             void applyObsSnapshotRef.current(msg.state);
           } else if (msg.type === 'frame:params') {
+            if (!shownCharacterIdRef.current || shownCharacterIdRef.current !== obsSnapshotCharacterRef.current) return;
             obsRemoteFrameRef.current = msg.frame;
             if (initialQueryRef.current.obsLocalPhysics) {
               bankMirrorImpulse(obsMirrorImpulseRef.current, msg.frame);
@@ -5636,6 +5648,7 @@ export function App() {
                 onToggleIphoneConnect={() => void handleToggleIphoneConnect()}
                 onCopyObsUrl={handleCopyObsUrl}
                 obsBridgeStatus={obsBridgeStatus}
+                privateObsPack={privateObsPack}
                 obsLockView={obsLockView}
                 onToggleObsLockView={handleToggleObsLockView}
                 obsPauseRender={obsPauseRender}
@@ -5774,7 +5787,7 @@ export function App() {
         data-mobile-feedback={mobileFeedback || undefined}
         data-mobile-sheet={isMobile && !chromeHidden && (mobileSheet || castPanelOpen || accessoryPanelOpen) ? true : undefined}
         ref={stageRef}
-        className={`${safariBleed.active ? 'absolute inset-0' : 'fixed inset-0'} z-0 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing ${stageBgClass}`}
+        className={`${safariBleed.active ? 'absolute inset-0' : 'fixed inset-0'} z-0 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing ${stageBgClass} ${hideObsCast ? '[&>canvas]:invisible' : ''}`}
         style={stageBgStyle}
         onMouseDown={handleStageMouseDown}
         onMouseMove={handleStageMouseMove}
@@ -6160,7 +6173,7 @@ export function App() {
           </div>
         )}
 
-        {isInitialLoading && (
+        {isInitialLoading && (!missingObsCharacter || loadingPackage) && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 pointer-events-none">
             <div className="w-10 h-10 rounded-full border-[3px] border-[var(--md-sys-color-primary)] border-t-transparent animate-spin" />
             <p className="text-[13px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
@@ -6169,7 +6182,7 @@ export function App() {
           </div>
         )}
 
-        {loadError && (
+        {(loadError || (missingObsCharacter && !loadingPackage)) && (
           <div
             role="alert"
             className="studio-load-error absolute z-20 max-w-[min(360px,90vw)] px-4 py-3 rounded-[16px] text-[13px] font-medium [overflow-wrap:anywhere]"
@@ -6178,7 +6191,7 @@ export function App() {
               color: 'var(--md-sys-color-on-error-container)',
             }}
           >
-            {rendererRef.current ? (
+            {missingObsCharacter ? <p>{t.obsCharacterUnavailable}</p> : rendererRef.current ? (
               <>
                 <p className="font-semibold">{t.loadFailed} · {resolvePackCopy(requestedPack, locale).name}</p>
                 {!isObsMode && <p className="mt-1">{t.loadRecovery}</p>}
@@ -6196,10 +6209,10 @@ export function App() {
                 {t.retry}
               </button>
             )}
-            <details className="text-xs mt-1 max-h-[24dvh] overflow-auto">
+            {loadError && <details className="text-xs mt-1 max-h-[24dvh] overflow-auto">
               <summary className="cursor-pointer py-1">{t.errorDetails}</summary>
               {loadError}
-            </details>
+            </details>}
           </div>
         )}
 

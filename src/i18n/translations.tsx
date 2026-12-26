@@ -224,6 +224,8 @@ export interface TranslationDict {
   copyObsUrl: string;
   obsMirrorLabel: string;
   obsSyncing: string;
+  obsPrivateCharacter: string;
+  obsCharacterUnavailable: string;
   obsFollowView: string;
   obsLockView: string;
   obsPauseRender: string;
@@ -621,6 +623,8 @@ const ZH_CN: TranslationDict = {
   copyObsUrl: '复制 OBS 透明源链接',
   obsMirrorLabel: 'OBS 透明源',
   obsSyncing: 'OBS 已连接',
+  obsPrivateCharacter: '私有角色仅在导入页可用。请切换角色后再复制 OBS 链接。',
+  obsCharacterUnavailable: 'OBS 无法加载此角色。请在 Studio 中选择可用角色。',
   obsFollowView: '跟随构图',
   obsLockView: '锁定构图',
   obsPauseRender: '主窗口停画',
@@ -1100,6 +1104,8 @@ const ZH_TW: TranslationDict = {
   copyObsUrl: '複製 OBS 透明來源連結',
   obsMirrorLabel: 'OBS 透明來源',
   obsSyncing: 'OBS 已連線',
+  obsPrivateCharacter: '私人角色僅在匯入頁面可用。請切換角色後再複製 OBS 連結。',
+  obsCharacterUnavailable: 'OBS 無法載入此角色。請在 Studio 中選擇可用角色。',
   obsFollowView: '跟隨構圖',
   obsLockView: '鎖定構圖',
   obsPauseRender: '主視窗停畫',
@@ -1579,6 +1585,8 @@ const EN: TranslationDict = {
   copyObsUrl: 'Copy OBS Transparent URL',
   obsMirrorLabel: 'OBS Mirror',
   obsSyncing: 'OBS Connected',
+  obsPrivateCharacter: 'Private characters are only available in the tab that imported them. Switch characters before copying the OBS link.',
+  obsCharacterUnavailable: 'OBS cannot load this character. Select an available character in Studio.',
   obsFollowView: 'Follow View',
   obsLockView: 'Lock View',
   obsPauseRender: 'Pause Studio drawing',
@@ -2058,6 +2066,8 @@ const JA: TranslationDict = {
   copyObsUrl: 'OBS 透過 URL をコピー',
   obsMirrorLabel: 'OBS 透過ミラー',
   obsSyncing: 'OBS 接続中',
+  obsPrivateCharacter: '非公開キャラクターは読み込んだタブでのみ使えます。キャラクターを切り替えてから OBS リンクをコピーしてください。',
+  obsCharacterUnavailable: 'OBS でこのキャラクターを読み込めません。Studio で利用可能なキャラクターを選択してください。',
   obsFollowView: '構図連動',
   obsLockView: '構図固定',
   obsPauseRender: 'メイン描画停止',
@@ -2537,6 +2547,8 @@ const KO: TranslationDict = {
   copyObsUrl: 'OBS 투명 소스 URL 복사',
   obsMirrorLabel: 'OBS 투명 미러',
   obsSyncing: 'OBS 연결됨',
+  obsPrivateCharacter: '비공개 캐릭터는 가져온 탭에서만 사용할 수 있습니다. 캐릭터를 바꾼 후 OBS 링크를 복사하세요.',
+  obsCharacterUnavailable: 'OBS에서 이 캐릭터를 불러올 수 없습니다. Studio에서 사용 가능한 캐릭터를 선택하세요.',
   obsFollowView: '구도 연동',
   obsLockView: '구도 고정',
   obsPauseRender: '메인 그리기 중지',
