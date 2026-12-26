@@ -388,6 +388,12 @@ const NO_MIC_DEVICES: readonly MicDevice[] = [];
 const speechEngine = getSpeechEngine();
 const petSpeechMouth: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0 };
 
+function readableStageCanvas(stage: HTMLElement | null, canvas: HTMLCanvasElement): boolean {
+  const gl = canvas.getContext('webgl2');
+  return Boolean(stage?.contains(canvas) && gl && !gl.isContextLost() &&
+    gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0);
+}
+
 interface AgentAppearance {
   expression?: string;
   props?: Record<string, boolean>;
@@ -4799,7 +4805,15 @@ export function App() {
     }
     const engine = new AgentDriverEngine({
       role: 'studio',
-      getCanvas: () => canvasRef.current,
+      getCanvas: (id = targetCharacterIdRef.current) => {
+        const rig = manifestRef.current;
+        const canvas = canvasRef.current;
+        if (!canvas || !rendererRef.current || loadErrorRef.current || id !== targetCharacterIdRef.current ||
+            holoCardOpenRef.current || !readableStageCanvas(stageRef.current, canvas)) return null;
+        // Installation and the first actual draw are separate steps on a cold GPU.
+        if (rig?.packId !== id || drawnStageRef.current.manifest !== rig) return undefined;
+        return isRendererManifestActive(rendererRef.current, rig) ? canvas : null;
+      },
       getCapabilities: () => {
         const pack = activePackRef.current;
         const states = effectivePartStatesRef.current;
@@ -4902,7 +4916,7 @@ export function App() {
         agentDriverRef.current = null;
       }
     };
-  }, [applyPartVisibilityPatch, isObsMode, liveParamStoreRef, pushSharedControl, rememberCharacterChoice, requestCharacterSwitch, shouldConnectAgent]);
+  }, [applyPartVisibilityPatch, drawnStageRef, isObsMode, liveParamStoreRef, pushSharedControl, rememberCharacterChoice, requestCharacterSwitch, shouldConnectAgent]);
 
   useEffect(() => {
     const obsMirrorStreaming =
@@ -4941,11 +4955,7 @@ export function App() {
     const renderer = rendererRef.current;
     const mainCanvas = canvasRef.current;
     if (!renderer || !mainCanvas) return showToast(t.snapshotFailed);
-    const readable = (canvas: HTMLCanvasElement) => {
-      const gl = canvas.getContext('webgl2');
-      return stageRef.current?.contains(canvas) && gl && !gl.isContextLost() &&
-        gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0;
-    };
+    const readable = (canvas: HTMLCanvasElement) => readableStageCanvas(stageRef.current, canvas);
     const ready = () =>
       !miniStageOpenRef.current && !petOpenRef.current && !holoCardOpenRef.current && !sarCardOpenRef.current &&
       drawnStageRef.current.cast === stageCast && stageCastRef.current === stageCast &&

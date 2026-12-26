@@ -163,7 +163,8 @@ export interface AgentDriverHooks {
   role: AgentClientRole;
   /** Optional host timer for renderers whose animation frames can be suspended. */
   schedulePlaybackCheck?: (callback: () => void, delay: number) => () => void;
-  getCanvas: () => HTMLCanvasElement | null;
+  /** undefined while the selected rig awaits its first draw, null if capture is unavailable. */
+  getCanvas: (characterId?: string) => HTMLCanvasElement | null | undefined;
   getCapabilities: () => AgentClientCapabilities;
   onExpression?: (expressionId: string, clip?: AbortSignal) => void;
   onProps?: (props: Record<string, boolean>, clip?: AbortSignal) => void;
@@ -238,6 +239,7 @@ export class AgentDriverEngine {
   private startingClip = false;
   private startingClipReq: QueuedClip | null = null;
   private characterLoad: AbortController | null = null;
+  private cancelFrameWait?: () => void;
   private paused = false;
   private queue: QueuedClip[] = [];
   private active: ActiveClip | null = null;
@@ -362,6 +364,7 @@ export class AgentDriverEngine {
     this.firstFrameAfterResume = !suspended && this.isActive();
     if (this.active) this.cancelCompletionTimer(this.active);
     if (suspended) {
+      this.cancelFrameWait?.();
       this.lastAppliedParams = {};
       this.blendOutParams = null;
       this.blendOutRemaining = 0;
@@ -476,6 +479,7 @@ export class AgentDriverEngine {
     // During a primary handoff a former owner can also have explicitly targeted work.
     if (current && matches(current)) {
       this.clipSeq += 1;
+      this.cancelFrameWait?.();
       this.characterLoad?.abort();
       this.characterLoad = null;
       this.startingClip = false;
@@ -505,6 +509,7 @@ export class AgentDriverEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.cancelFrameWait?.();
     this.reconnectPaused = false;
     this.clipSeq += 1;
     this.characterLoad?.abort();
@@ -789,6 +794,18 @@ export class AgentDriverEngine {
       this.characterLoad = null;
       if (!installed) throw new Error('Requested character was not installed');
 
+      let recordSpec = allowRecord && payload.record ? payload.record : null;
+      let recordCharacter = payload.characterId;
+      if (recordSpec && this.hooks.getCanvas(recordCharacter) === undefined) {
+        recordCharacter ??= this.hooks.getCapabilities().characterId;
+        const drawn = !this.frameLoopSuspended && await this.waitForRecordingFrame(recordCharacter);
+        if (this.disposed || this.paused || seq !== this.clipSeq) return;
+        if (!drawn) {
+          recordSpec = null;
+          this.emitEvent('error', { clip: queued, component: 'recording', detail: 'No rendered character frame available' });
+        }
+      }
+
       const keyframes = Array.isArray(payload.keyframes) ? payload.keyframes : [];
       const compiledKeyframes = keyframes.length > 0 ? compileAgentKeyframes(keyframes) : null;
       const kfDur = getKeyframesDurationSec(keyframes);
@@ -840,7 +857,7 @@ export class AgentDriverEngine {
         recorder: null,
         recordStream: null,
         recordChunks: [],
-        recordSpec: allowRecord && payload.record ? payload.record : null,
+        recordSpec,
       };
 
       this.blendOutParams = null;
@@ -864,7 +881,7 @@ export class AgentDriverEngine {
       }
 
       // Capture the performance, including a viseme-only fallback, after audio preparation.
-      if (clip.recordSpec) this.startRecording(clip, clip.recordSpec);
+      if (clip.recordSpec) this.startRecording(clip, clip.recordSpec, recordCharacter);
       this.emitEvent('started', {
         clip,
         state: speech ? 'speaking' : this.semanticState,
@@ -1158,8 +1175,28 @@ export class AgentDriverEngine {
     }
   }
 
-  private startRecording(clip: ActiveClip, spec: AgentRecordSpec): void {
-    const canvas = this.hooks.getCanvas();
+  /** Start the clip clock only after a cold renderer has drawn. Interrupts release the queue. */
+  private waitForRecordingFrame(characterId: string): Promise<boolean> {
+    return new Promise(resolve => {
+      const finish = (drawn: boolean) => {
+        cancelAnimationFrame(frame);
+        clearTimeout(timer);
+        this.cancelFrameWait = undefined;
+        resolve(drawn);
+      };
+      const check = () => {
+        const canvas = this.hooks.getCanvas(characterId);
+        if (canvas === undefined) frame = requestAnimationFrame(check);
+        else finish(Boolean(canvas));
+      };
+      let frame = requestAnimationFrame(check);
+      const timer = setTimeout(() => finish(false), 8_000);
+      this.cancelFrameWait = () => finish(false);
+    });
+  }
+
+  private startRecording(clip: ActiveClip, spec: AgentRecordSpec, characterId?: string): void {
+    const canvas = this.hooks.getCanvas(characterId);
     if (!canvas || typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
       this.emitEvent('error', {
         clip,

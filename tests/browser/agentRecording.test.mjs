@@ -3,14 +3,27 @@ import { pcm16ToWav } from '../../scripts/agent-gemini-live.mjs';
 import { browserTest } from '../helpers/browser.mjs';
 
 browserTest('recording waits for the performance and exports playable WebM even with an MP4 preference', async (t, { page, origin }) => {
+  const rig = Promise.withResolvers();
   const release = Promise.withResolvers();
-  t.after(release.resolve);
+  let audioRequested = false;
+  t.after(() => { rig.resolve(); release.resolve(); });
+  await page.setViewportSize({ width: 1024, height: 512 });
+  await page.route('**/model/rig.json*', async route => {
+    await rig.promise;
+    await route.continue();
+  });
   await page.route('**/delayed.wav', async route => {
+    audioRequested = true;
     await release.promise;
     await route.continue();
   });
-  await page.goto(origin + '/?mode=manual');
-  await page.getByTestId('outfit-accessories-toggle').waitFor();
+  await page.goto(origin + '/?mode=manual&char=langcore');
+  await page.getByText('Loading model...').waitFor();
+  await page.keyboard.press('Tab');
+  await page.waitForFunction(async () => {
+    const status = await (await fetch('/api/agent/status')).json();
+    return status.clients.some(client => client.primary && client.canRecord);
+  });
   // Observe browser-owned tracks without changing the stream or its recording settings.
   const tracks = await page.evaluateHandle(() => {
     const captured = [];
@@ -30,6 +43,13 @@ browserTest('recording waits for the performance and exports playable WebM even 
     keyframes: [{ t: 0, params: { ParamAngleX: -20 } }, { t: 1, params: { ParamAngleX: 20 } }],
   } });
   assert.ok(response.ok(), await response.text());
+  // The next command reaches the same socket while the real character is still loading.
+  const marker = await page.request.post(origin + '/api/agent/state', { data: { requestId: 'after-perform' } });
+  assert.ok(marker.ok(), await marker.text());
+  await page.waitForFunction(async () =>
+    (await (await fetch('/api/agent/status')).json()).lastEvent?.requestId === 'after-perform');
+  assert.equal(audioRequested, false, 'speech must not run ahead of the first character frame');
+  rig.resolve();
   await requested;
   const waiting = await tracks.evaluate(list => list.some(track => track.readyState === 'live'));
   release.resolve();
@@ -46,7 +66,10 @@ browserTest('recording waits for the performance and exports playable WebM even 
     video.muted = true;
     video.src = 'data:video/webm;base64,' + data;
     await video.play();
-    const visible = video.videoWidth > 0 && video.videoHeight > 0;
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.drawImage(video, 0, 0, 32, 32);
+    const visible = video.videoWidth > 0 && video.videoHeight > 0 &&
+      ctx.getImageData(0, 0, 32, 32).data.some((value, i) => i % 4 === 3 && value > 0);
     video.pause();
     return visible;
   }, bytes.toString('base64'));
