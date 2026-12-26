@@ -166,6 +166,7 @@ const LazyRegionFeedback = lazy(() =>
   import('./components/RegionFeedback').then((m) => ({ default: m.RegionFeedback }))
 );
 import { StudioQuickActions } from './components/StudioQuickActions';
+import { isSliderKeyboardKey } from './components/sliderCoalescer';
 const loadStudioTools = () => import('./components/StudioTools');
 const LazyQQGroupDialog = lazy(() => loadStudioTools().then((m) => ({ default: m.QQGroupDialog })));
 const LazySourceNotice = lazy(() => loadStudioTools().then((m) => ({ default: m.SourceNotice })));
@@ -1270,13 +1271,20 @@ export function App() {
   }, [pushSharedControl]);
 
   // Capture one undo step per drag or held arrow key, independent of event rate.
-  const rangeEditRef = useRef<string | null>(null);
+  const rangeEditRef = useRef<{ input: string | number; rangeKey?: string } | null>(null);
   useEffect(() => {
     const begin = (event: PointerEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent && event.repeat) return;
-      rangeEditRef.current = event.target instanceof HTMLInputElement && event.target.type === 'range' ? '' : null;
+      if (event instanceof KeyboardEvent && !isSliderKeyboardKey(event.key)) return;
+      const input = event instanceof KeyboardEvent ? event.key : event.pointerId;
+      if (event instanceof KeyboardEvent && event.repeat && rangeEditRef.current?.input === input) return;
+      rangeEditRef.current = event.target instanceof HTMLInputElement && event.target.type === 'range' ? { input } : null;
     };
-    const end = () => { rangeEditRef.current = null; };
+    const end = (event: Event) => {
+      // A modifier key can be released in the middle of a drag or held arrow.
+      if (event instanceof KeyboardEvent && event.key !== rangeEditRef.current?.input) return;
+      if (event instanceof PointerEvent && event.pointerId !== rangeEditRef.current?.input) return;
+      rangeEditRef.current = null;
+    };
     window.addEventListener('pointerdown', begin, true);
     window.addEventListener('keydown', begin, true);
     window.addEventListener('pointerup', end);
@@ -1318,8 +1326,8 @@ export function App() {
   const pushHistory = useCallback(
     (label: string, rangeKey?: string) => {
       if (rangeKey && rangeEditRef.current !== null) {
-        if (rangeEditRef.current === rangeKey) return;
-        rangeEditRef.current = rangeKey;
+        if (rangeEditRef.current.rangeKey === rangeKey) return;
+        rangeEditRef.current.rangeKey = rangeKey;
       } else {
         rangeEditRef.current = null;
       }
@@ -5978,6 +5986,7 @@ export function App() {
               onClose={closeRegionFeedback}
               canvasRef={canvasRef}
               manifest={manifest}
+              getParts={() => captureExportRig()?.parts ?? []}
               partStates={effectivePartStates}
               view={mobileFeedbackView ?? mainActorView}
               mobile={isMobile}

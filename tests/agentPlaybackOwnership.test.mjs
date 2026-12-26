@@ -133,7 +133,7 @@ test('a broadcast mirror finishing cannot clear the active clip of the owner', {
   assert.equal(status().lastEvent.clientId, result.audioOwnerClientId);
 });
 
-test('a superseded recording cannot publish even if its upload was already in progress', { timeout: 10000 }, async (t) => {
+function recordings(t) {
   // Encode a frame from the default pack. The bridge itself does not require a local encoder.
   const encode = (size) => spawnSync('ffmpeg', [
     '-v', 'error', '-i', 'public/model/avatar.png', '-vf', 'scale=' + size + ':-2',
@@ -143,9 +143,79 @@ test('a superseded recording cannot publish even if its upload was already in pr
   if (original.error?.code === 'ENOENT') return t.skip('ffmpeg is unavailable');
   const newer = encode(128);
   for (const file of [original, newer]) assert.equal(file.status, 0, file.stderr.toString());
-  const { base, server, url, root, post } = await bridge(t);
+  return { original: original.stdout, newer: newer.stdout };
+}
+
+async function beginUpload(t, server, url, bytes) {
+  const started = once(server, 'request', { signal: t.signal });
+  const stream = request(url, { method: 'POST' });
+  t.after(() => stream.destroy());
+  const response = once(stream, 'response', { signal: t.signal });
+  stream.write(bytes.subarray(0, 64));
+  await started;
+  return async () => {
+    stream.end(bytes.subarray(64));
+    const [res] = await response;
+    res.resume();
+    return res.statusCode;
+  };
+}
+
+async function recordingClient(url, status, legacy = false) {
   const ws = new WebSocket(url('studio'));
   await once(ws, 'message');
+  ws.send(JSON.stringify({
+    type: 'hello',
+    capabilities: {
+      role: 'studio', characterId: pack.id, availableCharacters: [pack.id],
+      expressions: [], props: [], canRecord: true, ...(!legacy && { supportsPlaybackId: true }),
+    },
+  }));
+  await until(() => status().clients[0].characterId === pack.id);
+  return ws;
+}
+
+test('a legacy renderer can acknowledge playback but cannot replace a recording by path alone', { timeout: 10000 }, async (t) => {
+  const { base, url, status, post } = await bridge(t);
+  const ws = await recordingClient(url, status, true);
+  assert.equal(status().clients[0].canRecord, false);
+  const incoming = once(ws, 'message', { signal: t.signal });
+  await post('perform', { requestId: 'line' });
+  const { requestId } = JSON.parse((await incoming)[0]);
+  const report = (event) => ws.send(JSON.stringify({ type: 'event', requestId, event, ts: Date.now() }));
+  report('started');
+  await until(() => status().activeRequestId === requestId);
+  const rejected = async (body) => {
+    const res = await fetch(base + 'perform', { method: 'POST', body: JSON.stringify(body) });
+    assert.equal(res.status, 409);
+    return (await res.json()).error;
+  };
+  assert.equal(await rejected({ requestId }), 'REQUEST_ID_IN_USE');
+  assert.equal(await rejected({ mode: 'interrupt', record: { outputPath: 'line.webm' } }), 'RECORDING_REQUIRES_PLAYBACK_ID');
+  assert.equal(status().activeRequestId, requestId);
+  report('done');
+  await until(() => status().activeRequestId === null);
+  assert.equal((await post('perform', { requestId })).deliveredTo, 1);
+});
+
+test('a silent legacy connection cannot accumulate unbounded unacknowledged work', { timeout: 10000 }, async (t) => {
+  const { base, url, status, post } = await bridge(t);
+  const ws = await recordingClient(url, status, true);
+  for (let i = 0; i < 65; i++) await post('perform', {});
+  const full = await fetch(base + 'perform', { method: 'POST', body: '{}' });
+  assert.equal(full.status, 429);
+  assert.equal((await full.json()).deliveredTo, 0);
+  ws.close();
+  await until(() => status().connectedClients === 0);
+  await recordingClient(url, status, true);
+  assert.equal((await post('perform', {})).deliveredTo, 1);
+});
+
+test('a superseded recording cannot publish even if its upload was already in progress', { timeout: 10000 }, async (t) => {
+  const clips = recordings(t);
+  if (!clips) return;
+  const { base, server, url, root, post, status } = await bridge(t);
+  const ws = await recordingClient(url, status);
   const take = async (outputPath) => {
     const incoming = once(ws, 'message', { signal: t.signal });
     await post('perform', { mode: 'interrupt', requestId: 'retry', record: { outputPath } });
@@ -154,20 +224,37 @@ test('a superseded recording cannot publish even if its upload was already in pr
     return base + 'upload-export?' + new URLSearchParams({ path: outputPath, playbackId });
   };
   const oldUrl = await take('exports/take.webm');
-  const started = once(server, 'request', { signal: t.signal });
-  const old = request(oldUrl, { method: 'POST' });
-  t.after(() => old.destroy());
-  const response = once(old, 'response', { signal: t.signal });
-  old.write(original.stdout.subarray(0, 64));
-  await started;
+  const finishOld = await beginUpload(t, server, oldUrl, clips.original);
   const nextUrl = await take('take.webm');
-  const saved = await fetch(nextUrl, { method: 'POST', body: newer.stdout });
+  const saved = await fetch(nextUrl, { method: 'POST', body: clips.newer });
   assert.equal(saved.status, 200);
-  old.end(original.stdout.subarray(64));
-  const [late] = await response;
-  late.resume();
-  assert.equal(late.statusCode, 409);
-  assert.equal((await fetch(oldUrl, { method: 'POST', body: original.stdout })).status, 409);
+  assert.equal(await finishOld(), 409);
+  assert.equal((await fetch(oldUrl, { method: 'POST', body: clips.original })).status, 409);
   assert.deepEqual(readdirSync(join(root, 'exports')), ['take.webm']);
-  assert.deepEqual(readFileSync(join(root, 'exports', 'take.webm')), newer.stdout);
+  assert.deepEqual(readFileSync(join(root, 'exports', 'take.webm')), clips.newer);
+});
+
+test('a direct stream cannot reclaim a completed export, and stop leaves finished clips saving', { timeout: 10000 }, async (t) => {
+  const clips = recordings(t);
+  if (!clips) return;
+  const { base, server, url, root, post, status } = await bridge(t);
+  const direct = base + 'upload-export?path=exports/take.webm';
+  const finishDirect = await beginUpload(t, server, direct, clips.original);
+  const ws = await recordingClient(url, status);
+  const incoming = once(ws, 'message', { signal: t.signal });
+  await post('perform', { record: { outputPath: 'take.webm' } });
+  const { requestId, playbackId } = JSON.parse((await incoming)[0]);
+  const report = (event) => ws.send(JSON.stringify({ type: 'event', requestId, playbackId, event, ts: Date.now() }));
+  report('started');
+  report('done');
+  await until(() => status().lastEvent?.event === 'done');
+  const finishManaged = await beginUpload(t, server, direct + '&playbackId=' + playbackId, clips.newer);
+  await post('stop', {});
+  assert.equal(await finishManaged(), 200);
+  report('exported');
+  await until(() => status().lastEvent?.event === 'exported');
+  assert.equal(await finishDirect(), 409);
+  assert.deepEqual(readdirSync(join(root, 'exports')), ['take.webm']);
+  assert.deepEqual(readFileSync(join(root, 'exports', 'take.webm')), clips.newer);
+  assert.equal((await fetch(direct, { method: 'POST', body: clips.original })).status, 200);
 });
