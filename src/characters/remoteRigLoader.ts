@@ -85,22 +85,28 @@ export function buildRigLoadSources(pack: CharacterPack): RigLoadAttemptSource[]
   return sources;
 }
 
-// The player fingerprints expression and viseme parameter maps in insertion order.
-// Normalize only those maps for edit comparison. Preset order determines hotkeys.
+// The player fingerprints parameter and blend target maps in insertion order.
+// Sort only those maps for edit comparison. Array order (e.g. expression hotkeys) matters.
 function rigForEditKey(raw: unknown): unknown {
   if (!isRecord(raw)) return raw;
   let result = raw;
-  for (const field of ['expressions', 'visemes']) {
-    const presets = raw[field];
-    if (!Array.isArray(presets)) continue;
-    const ordered = presets.map((preset: unknown) => {
-      if (!isRecord(preset) || !isRecord(preset.params)) return preset;
-      const params = preset.params;
-      const keys = Object.keys(params);
-      if (keys.every((key, i) => i === 0 || keys[i - 1] < key)) return preset;
-      return { ...preset, params: Object.fromEntries(keys.sort().map(key => [key, params[key]])) };
+  for (const field of ['expressions', 'visemes', 'blends']) {
+    const entries = raw[field];
+    if (!Array.isArray(entries)) continue;
+    const maps = field === 'blends' ? ['parts', 'deformers'] : ['params'];
+    const ordered = entries.map((entry: unknown) => {
+      if (!isRecord(entry)) return entry;
+      let copy = entry;
+      for (const name of maps) {
+        const map = entry[name];
+        if (!isRecord(map)) continue;
+        const keys = Object.keys(map);
+        if (keys.every((key, i) => i === 0 || keys[i - 1] < key)) continue;
+        copy = { ...copy, [name]: Object.fromEntries(keys.sort().map(key => [key, map[key]])) };
+      }
+      return copy;
     });
-    if (ordered.some((preset, i) => preset !== presets[i])) result = { ...result, [field]: ordered };
+    if (ordered.some((entry, i) => entry !== entries[i])) result = { ...result, [field]: ordered };
   }
   return result;
 }

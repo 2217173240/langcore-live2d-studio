@@ -229,6 +229,43 @@ test('WebGL recovery compares viseme parameters independently of their key order
   assert.notEqual((await load({ ...sampleRig(), visemes })).editKey, first.editKey);
 });
 
+function blendRig() {
+  const rig = sampleRig();
+  const { bounds } = rig.parts[0];
+  rig.parts.push({ ...rig.parts[0], id: 'hair', src: 'parts/hair.png', zIndex: 11 });
+  rig.deformers = rig.parts.map(({ id }) => ({
+    id: id + '_turn', type: 'rotation', origin: [512, 480], parts: [id], bounds,
+    keyforms: { axes: ['ParamAngleX'], keys: [[0]], forms: [{ dx: [0], dy: [0] }] },
+  }));
+  rig.blends = [{
+    id: 'turn', param: 'ParamAngleX', keys: [0, 30],
+    parts: { face_base: { 1: { opacity: -0.1 } }, hair: { 1: { opacity: -0.2 } } },
+    deformers: {
+      face_base_turn: { 1: { dx: [2], dy: [1] } },
+      hair_turn: { 1: { dx: [3], dy: [1] } },
+    },
+  }];
+  return rig;
+}
+
+for (const field of ['parts', 'deformers']) {
+  test(`WebGL recovery ignores blend ${field} key order but keeps target values and renderer order`, async () => {
+    const { load } = recoveryFixture();
+    const rig = blendRig();
+    const first = await load(rig);
+    const blend = rig.blends[0];
+    blend[field] = Object.fromEntries(Object.entries(blend[field]).reverse());
+    const recovered = await load(rig, true);
+    assert.equal(recovered.editKey, first.editKey);
+    assert.equal((await load(rig)).editKey, first.editKey);
+    assert.deepEqual(recovered.baseData.blends[0][field], [...first.baseData.blends[0][field]].reverse());
+
+    if (field === 'parts') blend.parts.hair[1].opacity = -0.3;
+    else blend.deformers.hair_turn[1].dx[0] = 4;
+    assert.notEqual((await load(rig, true)).editKey, first.editKey);
+  });
+}
+
 test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin across primary and fallback attempts', async () => {
   const repo = parseGitHubRepoSpec('cyxc1124/demo');
   assert.ok(repo);
