@@ -1185,7 +1185,9 @@ export function PetApp() {
         }
       } else if (action.type === 'capture-protection-changed') {
         liveCaptureProtectedReceived = true;
+        setCaptureProtectionSupported(action.captureProtectionSupported);
         setCaptureProtected(action.captureProtected);
+        if (!action.captureProtectionSupported) return;
         showPetToast(
           action.captureProtected
             ? tRef.current.petCaptureProtectedToastOn
@@ -1224,8 +1226,8 @@ export function PetApp() {
           if (!liveLockReceived) setClickThroughLocked(Boolean(snapshot.clickThroughLocked));
           if (!liveCaptureProtectedReceived) {
             setCaptureProtected(Boolean(snapshot.captureProtected));
+            setCaptureProtectionSupported(Boolean(snapshot.captureProtectionSupported));
           }
-          setCaptureProtectionSupported(Boolean(snapshot.captureProtectionSupported));
           setMainStateHydrated(true);
         })
         .catch(() => {

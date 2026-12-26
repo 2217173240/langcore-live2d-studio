@@ -120,7 +120,7 @@ export type PetMainAction =
   | { type: 'calibrate' }
   | { type: 'toggle-audio' }
   | { type: 'lock-changed'; locked: boolean }
-  | { type: 'capture-protection-changed'; captureProtected: boolean }
+  | { type: 'capture-protection-changed'; captureProtected: boolean; captureProtectionSupported: boolean }
   | { type: 'visibility-changed'; visible: boolean }
   | { type: 'before-quit' };
 

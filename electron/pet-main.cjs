@@ -574,6 +574,15 @@ function setClickThroughLocked(locked) {
   sendMainAction({ type: 'lock-changed', locked: next });
 }
 
+function publishCaptureProtection() {
+  rebuildTrayMenu();
+  sendMainAction({
+    type: 'capture-protection-changed',
+    captureProtected: trayState.captureProtected,
+    captureProtectionSupported: isCaptureProtectionAvailable(),
+  });
+}
+
 function applyContentProtection(targetWin, enabled) {
   if (!isCaptureProtectionAvailable() || !targetWin || targetWin.isDestroyed()) return false;
   try {
@@ -582,6 +591,7 @@ function applyContentProtection(targetWin, enabled) {
   } catch (err) {
     captureProtectionDisabled = true;
     trayState.captureProtected = false;
+    publishCaptureProtection();
     warnOnce(
       'content-protection',
       `[pet-main] setContentProtection unavailable: ${err && err.message ? err.message : String(err)}\n`
@@ -592,17 +602,10 @@ function applyContentProtection(targetWin, enabled) {
 
 function setCaptureProtected(protectedState) {
   if (isQuitting) return;
-  if (!isCaptureProtectionAvailable()) {
-    trayState.captureProtected = false;
-    rebuildTrayMenu();
-    sendMainAction({ type: 'capture-protection-changed', captureProtected: false });
-    return;
-  }
   const next = Boolean(protectedState);
-  const applied = applyContentProtection(win, next);
-  trayState.captureProtected = applied && next;
-  rebuildTrayMenu();
-  sendMainAction({ type: 'capture-protection-changed', captureProtected: trayState.captureProtected });
+  if (!applyContentProtection(win, next)) return;
+  trayState.captureProtected = next;
+  publishCaptureProtection();
 }
 
 function resetLockedInputOnHide() {
@@ -613,22 +616,24 @@ function resetLockedInputOnHide() {
   }
 }
 
+function showPetWindow() {
+  applyPetBackgroundThrottling(win, true);
+  enforceFramelessChrome(win);
+  applyContentProtection(win, trayState.captureProtected);
+  win.showInactive();
+  safeSetAlwaysOnTop(win, true, 'screen-saver');
+  enforceFramelessChrome(win);
+  safeSetIgnoreMouseEvents(win, currentPassthrough, currentForward);
+  if (trayState.captureProtected) applyContentProtection(win, true);
+  startCursorPolling();
+}
+
 function setWindowVisible(visible) {
   if (isQuitting || !win || win.isDestroyed()) return;
   const next = Boolean(visible);
   trayState.visible = next;
   if (next) {
-    applyPetBackgroundThrottling(win, true);
-    enforceFramelessChrome(win);
-    applyContentProtection(win, trayState.captureProtected);
-    win.showInactive();
-    safeSetAlwaysOnTop(win, true, 'screen-saver');
-    enforceFramelessChrome(win);
-    safeSetIgnoreMouseEvents(win, currentPassthrough, currentForward);
-    if (trayState.captureProtected) {
-      applyContentProtection(win, true);
-    }
-    startCursorPolling();
+    showPetWindow();
   } else {
     resetLockedInputOnHide();
     // Chromium ignores the widget's hide transition while throttling is disabled.
@@ -1169,17 +1174,7 @@ function createPetWindow() {
       applyPetBackgroundThrottling(win, false);
       return;
     }
-    applyPetBackgroundThrottling(win, true);
-    enforceFramelessChrome(win);
-    applyContentProtection(win, trayState.captureProtected);
-    win.showInactive();
-    safeSetAlwaysOnTop(win, true, 'screen-saver');
-    enforceFramelessChrome(win);
-    safeSetIgnoreMouseEvents(win, currentPassthrough, currentForward);
-    if (trayState.captureProtected) {
-      applyContentProtection(win, true);
-    }
-    startCursorPolling();
+    showPetWindow();
   });
 
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
