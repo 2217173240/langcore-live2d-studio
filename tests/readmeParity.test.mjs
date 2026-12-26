@@ -7,8 +7,8 @@ const singlePack = !existsSync(new URL('public/characters/', root));
 const guides = ['README.md', 'README.en.md', 'docs/README.ja.md', 'docs/README.ko.md'];
 const deploymentGuide = new URL('docs/DEPLOYMENT.md', root);
 
-// Each row identifies one topic in the reading order. Keep translations free to rephrase it.
-const outline = [
+// Identify required topics independently of each translation's reading order.
+const topics = [
   ['title', 1, /LangCore Live2D Studio/],
   ['preview', 2, /实机预览|Studio preview|実機プレビュー|실행 화면/i],
   ['turns', 3, /头部转动|Head turns|顔の向き|고개 돌리기/i],
@@ -68,21 +68,22 @@ for (const guide of guides) {
     const file = new URL(guide, root);
     const markdown = readFileSync(file, 'utf8');
     const headings = [...markdown.matchAll(/^(#{1,6}) +(.+)$/gm)];
-    assert.equal(headings.length, outline.length);
     const sections = {};
-    headings.forEach(([line, hashes, title], i) => {
-      const [name, depth, topic] = outline[i];
-      assert.equal(hashes.length, depth, title);
-      assert.match(title, topic);
+    for (const [name, depth, topic] of topics) {
+      const i = headings.findIndex(([, hashes, title]) => hashes.length === depth && topic.test(title));
+      assert.ok(i >= 0, 'Missing topic in ' + guide + ' — ' + name);
+      const [line, , title] = headings[i];
       const body = markdown.slice(headings[i].index + line.length, headings[i + 1]?.index);
       assert.ok(body.replace(/<!--[\s\S]*?-->|<[^>]*>/g, '').trim(), `Empty section: ${title}`);
       sections[name] = body;
-    });
+    }
     const targets = checkLinks(markdown, file);
     assert.ok(targets.has(deploymentGuide.href), `${guide} must link to the deployment guide`);
     const { demo, collection, start, local, contributors, thanks, contribute, license } = sections;
     for (const credit of ['Young-skyyy', 'Sharou', '1.0368']) assert.ok(demo.includes(credit), credit);
-    for (const reference of ['17', 'characters/CREDITS.md#ai-', 'artwork/ai-girls/README.']) {
+    const originals = JSON.parse(readFileSync(new URL('artwork/ai-girls/sources.json', root), 'utf8'));
+    assert.match(collection, new RegExp('\\b' + originals.length + '\\b'));
+    for (const reference of ['characters/CREDITS.md#ai-', 'artwork/ai-girls/README.']) {
       assert.ok(collection.includes(reference), reference);
     }
     for (const command of ['pnpm install', 'pnpm run dev', 'pnpm run build']) {
