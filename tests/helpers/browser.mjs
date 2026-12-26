@@ -57,9 +57,12 @@ async function startBrowser() {
   });
   await server.listen();
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
+  const graphics = process.platform === 'darwin'
+    ? ['--enable-gpu', '--use-angle=metal']
+    : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
   browser = await chromium.launch({
     executablePath: chrome, headless: true,
-    args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+    args: ['--mute-audio', ...graphics,
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
   });
   return { browser, origin };
