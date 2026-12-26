@@ -162,7 +162,7 @@ test('parseRigManifest tags floating remote part URLs with contentHash when cach
   assert.equal(v2.parts[0].src, `${base}/parts/face_base.png?v=${v2.contentHash}`);
 });
 
-test('WebGL recovery keeps the same edit key across CDN failover but not a changed rig', async () => {
+function recoveryFixture() {
   const primary = 'https://cdn.jsdelivr.net/gh/Misakago/demo@v1.0.0';
   const fallback = 'https://raw.githubusercontent.com/Misakago/demo/v1.0.0';
   const pack = parseRemoteCharacterPack(
@@ -182,6 +182,11 @@ test('WebGL recovery keeps the same edit key across CDN failover but not a chang
       : Response.json(rig),
     loadIntoRenderer: async () => {},
   });
+  return { primary, fallback, load };
+}
+
+test('WebGL recovery keeps the same edit key across CDN failover but not a changed rig', async () => {
+  const { primary, fallback, load } = recoveryFixture();
   const first = await load(sampleRig());
   const recovered = await load(sampleRig(), true);
   assert.ok(first.baseData.parts[0].src.startsWith(primary));
@@ -196,6 +201,32 @@ test('WebGL recovery keeps the same edit key across CDN failover but not a chang
   changed.parts[0].opacity = 0.4;
   assert.notEqual((await load(changed, true)).editKey, first.editKey);
   assert.notEqual((await load(sampleRig('parts/other.png'))).editKey, first.editKey);
+});
+
+test('WebGL recovery ignores parameter key order but retains expression order and values', async () => {
+  const { load } = recoveryFixture();
+  const pose = { id: 'pose', name: 'Pose', nameZh: '姿势', params: { ParamAngleX: 5, ParamAngleY: 3 } };
+  const rig = { ...sampleRig(), expressions: [pose, { ...pose, id: 'second' }] };
+  const first = await load(rig);
+  const reordered = structuredClone(rig);
+  reordered.expressions[0].params = { ParamAngleY: 3, ParamAngleX: 5 };
+  const retried = await load(reordered, true);
+  assert.equal(retried.editKey, first.editKey);
+  assert.equal((await load(reordered)).editKey, first.editKey);
+  assert.deepEqual(Object.keys(retried.baseData.expressions[0].params), ['ParamAngleY', 'ParamAngleX']);
+  assert.notEqual((await load({ ...rig, expressions: [...rig.expressions].reverse() })).editKey, first.editKey);
+  reordered.expressions[0].params.ParamAngleX = 6;
+  assert.notEqual((await load(reordered, true)).editKey, first.editKey);
+});
+
+test('WebGL recovery compares viseme parameters independently of their key order', async () => {
+  const { load } = recoveryFixture();
+  const visemes = ['REST', 'A', 'I', 'U', 'E', 'O'].map(id => ({ id, params: { ParamAngleX: 5, ParamAngleY: 3 } }));
+  const first = await load({ ...sampleRig(), visemes });
+  visemes[1].params = { ParamAngleY: 3, ParamAngleX: 5 };
+  assert.equal((await load({ ...sampleRig(), visemes }, true)).editKey, first.editKey);
+  visemes[1].params.ParamAngleY = 4;
+  assert.notEqual((await load({ ...sampleRig(), visemes })).editKey, first.editKey);
 });
 
 test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin across primary and fallback attempts', async () => {

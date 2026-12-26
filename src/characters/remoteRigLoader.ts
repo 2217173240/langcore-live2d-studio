@@ -2,6 +2,7 @@ import { parseGitHubRepoSpec } from '../accessories/githubAccessoryRepo.ts';
 import { PACKAGE_LIMITS } from '../packages/packageProtocol.ts';
 import { parseRigManifest } from 'banana-live2d-player';
 import { resolveLocalRigAssets } from '../packages/localCharacterPack.ts';
+import { isRecord } from './packSpecParsers.ts';
 import type { CharacterPack, ParsedRigManifest } from './types.ts';
 
 export type ParseRigOptions = NonNullable<Parameters<typeof parseRigManifest>[2]>;
@@ -82,6 +83,26 @@ export function buildRigLoadSources(pack: CharacterPack): RigLoadAttemptSource[]
     });
   }
   return sources;
+}
+
+// The player fingerprints expression and viseme parameter maps in insertion order.
+// Normalize only those maps for edit comparison. Preset order determines hotkeys.
+function rigForEditKey(raw: unknown): unknown {
+  if (!isRecord(raw)) return raw;
+  let result = raw;
+  for (const field of ['expressions', 'visemes']) {
+    const presets = raw[field];
+    if (!Array.isArray(presets)) continue;
+    const ordered = presets.map((preset: unknown) => {
+      if (!isRecord(preset) || !isRecord(preset.params)) return preset;
+      const params = preset.params;
+      const keys = Object.keys(params);
+      if (keys.every((key, i) => i === 0 || keys[i - 1] < key)) return preset;
+      return { ...preset, params: Object.fromEntries(keys.sort().map(key => [key, params[key]])) };
+    });
+    if (ordered.some((preset, i) => preset !== presets[i])) result = { ...result, [field]: ordered };
+  }
+  return result;
 }
 
 function formatErrorMessage(err: unknown): string {
@@ -197,9 +218,10 @@ export async function loadCharacterRigWithFallback<
       baseData = parseRigManifest(rawJson, pack.id, source.parseOptions);
       // Compare the successful rig using the same URL base on both attempts. The renderer
       // still needs the actual CDN's texture URLs and cache hash.
-      editKey = i === 0
+      const comparison = rigForEditKey(rawJson);
+      editKey = i === 0 && comparison === rawJson
         ? baseData.contentHash
-        : parseRigManifest(rawJson, pack.id, sources[0].parseOptions).contentHash;
+        : parseRigManifest(comparison, pack.id, sources[0].parseOptions).contentHash;
     } catch (err) {
       throw buildDeterministicError(err);
     }
