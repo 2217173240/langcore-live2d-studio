@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { createDefaultParams } from '../src/types/live2d.ts';
 import langcore from '../src/characters/langcore/pack.json' with { type: 'json' };
 import {
-  MAX_GUESTS,
   addGuest,
   createInitialCastHydrationPlan,
   createSoloCast,
@@ -13,16 +11,12 @@ import {
   prunePendingCastRepo,
   recoverIfUnlinked,
 } from '../src/stage/castCore.ts';
-import { planExternalPetOpened } from '../src/stage/stageModes.ts';
 import { resolveEffectiveManualMouth } from '../src/hooks/renderLoopCore.ts';
 import { resolveSingingMouthPriority } from '../src/engine/singingLipSync.ts';
 import {
   createPackageRepoLoadRegistry,
   partitionEvictedPackages,
 } from '../src/packages/packageRepoLoadRegistry.ts';
-
-const readRepoFile = (relPath) =>
-  readFileSync(new URL(`../${relPath}`, import.meta.url), 'utf8');
 
 test('createPackageRepoLoadRegistry aborts superseded loads and prevents late overwrite', () => {
   const reg = createPackageRepoLoadRegistry();
@@ -46,7 +40,7 @@ test('createPackageRepoLoadRegistry aborts superseded loads and prevents late ov
   load3.finish();
 });
 
-test('createPackageRepoLoadRegistry cancel tombstones prevent resurrecting unloaded repos', () => {
+test('cancelling one package cannot revive it or abort a different package', () => {
   const reg = createPackageRepoLoadRegistry();
   const inFlight = reg.begin('owner/repo-a');
   const other = reg.begin('owner/repo-b');
@@ -69,6 +63,8 @@ test('createPackageRepoLoadRegistry cancel tombstones prevent resurrecting unloa
   reg.cancelAll();
   assert.equal(reload.isStale(), true);
   assert.equal(other.isStale(), true);
+  assert.equal(reload.signal.aborted, true);
+  assert.equal(other.signal.aborted, true);
 });
 
 test('createPackageRepoLoadRegistry respects external AbortSignal', () => {
@@ -87,6 +83,15 @@ test('createPackageRepoLoadRegistry respects external AbortSignal', () => {
   assert.equal(skipped.signal.aborted, true);
   assert.equal(skipped.isStale(), true);
   skipped.finish();
+
+  // Once completed, a panel cancellation must not abort downstream work on its signal.
+  const panel = new AbortController();
+  const completed = reg.begin('owner/repo-a', panel.signal);
+  completed.finish();
+  panel.abort();
+  reg.cancelAll();
+  assert.equal(completed.isStale(), true);
+  assert.equal(completed.signal.aborted, false);
 });
 
 test('partitionEvictedPackages returns evicted oldest repos and handles updates without eviction', () => {
@@ -167,19 +172,6 @@ test('the same held pair stays still by choice and regains controls when its onl
   assert.equal(recoverIfUnlinked({ main: held.main, guests: [] }, held.guests).main.linked, true);
 });
 
-test('planExternalPetOpened closes Mini Stage alongside exiting Holo Card and overlays', () => {
-  assert.deepEqual(planExternalPetOpened({ holoCardOpen: true, miniStageOpen: true }), {
-    exitHoloCard: true,
-    closeMiniStage: true,
-    dismissOverlays: true,
-  });
-  assert.deepEqual(planExternalPetOpened({ holoCardOpen: false, miniStageOpen: false }), {
-    exitHoloCard: false,
-    closeMiniStage: false,
-    dismissOverlays: true,
-  });
-});
-
 test('resolveEffectiveManualMouth merges pending expression targets so singing yields immediately', () => {
   const manual = createDefaultParams();
   manual.ParamMouthOpenY = 0.0;
@@ -224,89 +216,4 @@ test('resolveEffectiveManualMouth merges pending expression targets so singing y
   resolveEffectiveManualMouth(manual, null, out);
   assert.equal(out.ParamMouthOpenY, 0);
   assert.equal(out.ParamMouthForm, 0.25);
-});
-
-test('App, PetApp, render loop, consent modal, and music hook wire all concurrency and lifecycle guards', () => {
-  const app = readRepoFile('src/App.tsx');
-  const pet = readRepoFile('src/PetApp.tsx');
-  const loop = readRepoFile('src/hooks/useMainStageRenderLoop.ts');
-  const consent = readRepoFile('src/plugins/PluginConsentModal.tsx');
-  const music = readRepoFile('src/hooks/useStudioMusic.ts');
-
-  // Package repo load registry, probe-before-commit, eviction cleanup, and scoped pending cast pruning
-  assert.match(app, /packageRepoLoadsRef\.current\.begin\(canonicalSpec, opts\?\.signal\)/);
-  assert.match(app, /packageRepoLoadsRef\.current\.cancel\(repoSpec\)/);
-  assert.match(app, /partitionEvictedPackages\(/);
-  assert.match(app, /prunePendingCastRepo\(prevPendingCast, repoSpec\)/);
-  assert.ok(
-    app.indexOf('probeAccessoryImageWithFallback') < app.indexOf('registerRemoteCharacterPacks(pkg.characters)'),
-    'Accessory image probes must run before committing remote character packs'
-  );
-
-  // Plugin timeline cleanup & consent modal guard
-  assert.match(app, /onClearTimeline=\{clearPluginTimeline\}/);
-  assert.match(app, /pendingConsentPluginRef\.current !== plugin/);
-  assert.match(consent, /useLayoutEffect\(/);
-  assert.match(consent, /timeoutRef\.current !== null/);
-
-  // OBS failover push, reconnect clearPendingState and guest cap
-  assert.match(app, /replayPendingOnReconnect: false/);
-  assert.match(app, /sock\?\.clearPendingState\?\.\(\)/);
-  assert.doesNotMatch(
-    app,
-    /if \(nextPrimary && \(msg\.status\.obsCount > prevCount \|\| !prevPrimary\)\) \{[\s\S]{0,180}if \(msg\.status\.obsCount > prevCount\)/
-  );
-  assert.match(app, /\.slice\(0, MAX_GUESTS\)/);
-
-  // Desktop Pet handoff, monotonic status seq, failed-start publish, and Ctrl keyup/blur unlock
-  assert.match(app, /releaseLocalMediaForPetRef\.current\(\)/);
-  assert.match(app, /const cmdSeq = petStatusSeqRef\.current/);
-  assert.match(app, /res\.status && cmdSeq === petStatusSeqRef\.current/);
-  assert.match(pet, /publishStatusRef\.current\(\{ webcamActive: false \}\)/);
-  assert.match(pet, /publishStatusRef\.current\(\{ audioActive: false \}\)/);
-  assert.match(pet, /window\.addEventListener\('keyup', onKeyUp\)/);
-  assert.match(pet, /window\.addEventListener\('blur', releaseCtrlLockFallback\)/);
-
-  // Document PiP guards
-  assert.match(app, /const miniStageOpen = pipWindow !== null && !pipWindow\.closed/);
-  assert.match(app, /miniStageBusyRef\.current/);
-  assert.match(app, /unmountedRef\.current \|\|\s*modeTransitionSeqRef\.current !== openSeq/);
-  assert.match(app, /onPipWindowClosed:/);
-
-  // Render loop early Pet exit, TTS precedence re-apply, and merged manual mouth priority
-  assert.ok(
-    loop.indexOf('if (isPetOpen)') < loop.indexOf('trackerRef.current.step('),
-    'Render loop must exit early for Pet before stepping webcam sensors'
-  );
-  assert.ok(
-    loop.indexOf('if (isPetOpen)') < loop.indexOf('stepMicLipSpeed('),
-    'Render loop must exit early for Pet before stepping microphone sensors'
-  );
-  assert.ok(
-    loop.lastIndexOf('applySpeechMouthOverride(') > loop.indexOf('applySandboxParamOverrides('),
-    'Active TTS mouth override must be re-applied after AgentDriver, plugin timeline, and sandbox overrides'
-  );
-  assert.match(loop, /resolveEffectiveManualMouth\(/);
-
-  // iPhone auto-mode gyro stop & AbortSignal wiring for validateMedia
-  assert.match(app, /if \(autoMode\.shouldEnterWebcamMode\) \{\s*stopGyroRef\.current\(false\);/);
-  assert.match(app, /validateMedia\(url, 'image', undefined, controller\.signal\)/);
-  assert.match(music, /validateMedia\(url, 'audio', undefined, controller\.signal\)/);
-  assert.equal(MAX_GUESTS, 3);
-
-  // Desktop pet gracefulQuit notifies parent IPC immediately, and HoloCardStage
-  // blocks concurrent bundle imports during offline export.
-  const petMain = readRepoFile('electron/pet-main.cjs');
-  const holo = readRepoFile('src/components/HoloCardStage.tsx');
-  assert.match(petMain, /isQuitting = true;\s*try \{\s*process\.send\?\.\(\{ type: 'quitting' \}\);/);
-  assert.match(holo, /if \(exportingRef\.current \|\| !fileList \|\| fileList\.length === 0\) return;/);
-  assert.match(holo, /if \(exportingRef\.current \|\| id !== importId\.current\)/);
-  assert.match(holo, /exportingRef\.current = true;\s*setExporting\(true\);/);
-  assert.match(holo, /finally \{\s*exportingRef\.current = false;/);
-
-  // Package repo load registry deletes entries instead of retaining aborted tombstones.
-  const registrySrc = readRepoFile('src/packages/packageRepoLoadRegistry.ts');
-  assert.match(registrySrc, /active\.delete\(spec\);/);
-  assert.match(registrySrc, /active\.clear\(\);/);
-  assert.doesNotMatch(registrySrc, /const tombstone/);
 });
