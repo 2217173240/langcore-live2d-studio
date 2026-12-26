@@ -168,7 +168,15 @@ export function generateLocalAccessoryKey(): string {
 export function wearAccessory(worn: readonly WornAccessory[], next: WornAccessory): WornAccessory[] | null {
   const without = worn.filter((w) => w.key !== next.key);
   if (without.length >= MAX_WORN_ACCESSORIES) return null;
-  return [...without, next];
+  // Geometry uses the stored aspect ratio. Fit both image dimensions with one scale.
+  const longest = Math.max(next.width, next.height);
+  if (longest <= ACCESSORY_LIMITS.maxDimension) return [...without, next];
+  const scale = ACCESSORY_LIMITS.maxDimension / longest;
+  return [...without, {
+    ...next,
+    width: Math.max(1, Math.round(next.width * scale)),
+    height: Math.max(1, Math.round(next.height * scale)),
+  }];
 }
 
 /** Persists remote GitHub accessories (and legacy library IDs); local blob drafts stay in memory. */
