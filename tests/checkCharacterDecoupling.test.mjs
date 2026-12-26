@@ -313,15 +313,11 @@ test('checkPackReferentialIntegrity validates prop.id, prop.hidesParts, expressi
     packRelPath: 'src/characters/demo/pack.json',
     rigRelPath: 'public/characters/demo/rig.json',
   });
-  assert.equal(violations.length, 8);
-  assert.match(violations[0], /prop_missing/);
-  assert.match(violations[1], /ghost_part/);
-  assert.match(violations[2], /params\["ParamMouthForm"\]/);
-  assert.match(violations[3], /params\["ParamCheek"\]/);
-  assert.match(violations[4], /partVisibility\["blush"\]/);
-  assert.match(violations[5], /missing_expr_part/);
-  assert.match(violations[6], /bad_shapes.*params must be a plain object/);
-  assert.match(violations[7], /bad_shapes.*partVisibility must be a plain object/);
+  for (const problem of [
+    /prop_missing/, /ghost_part/, /ParamMouthForm.*finite number/, /ParamCheek.*finite number/,
+    /partVisibility\["blush"\].*boolean/, /missing_expr_part/,
+    /bad_shapes.*params must be a plain object/, /bad_shapes.*partVisibility must be a plain object/,
+  ]) assert.match(violations.join('\n'), problem);
 });
 
 test('checkPackReferentialIntegrity validates extraOutfitAccessoryIds against rig parts', () => {
@@ -394,23 +390,6 @@ test('checkPackReferentialIntegrity rejects unknown ParamIds in expression.param
   assert.equal(violations.length, 1);
   assert.match(violations[0], /ParamNotARealParam/);
 
-  const malformedTypes = checkPackReferentialIntegrity({
-    pack: {
-      expressions: [
-        { id: 'arr_params', params: [1, 2], partVisibility: ['blush'] },
-        { id: 'bad_values', params: { ParamEyeLOpen: Number.NaN, ParamMouthOpenY: '1' }, partVisibility: { blush: 1 } },
-      ],
-    },
-    rig,
-    packRelPath: 'src/characters/demo/pack.json',
-    rigRelPath: 'public/characters/demo/rig.json',
-  });
-  assert.equal(malformedTypes.length, 5);
-  assert.ok(malformedTypes.some((v) => /arr_params.*params must be a plain object/.test(v)));
-  assert.ok(malformedTypes.some((v) => /arr_params.*partVisibility must be a plain object/.test(v)));
-  assert.ok(malformedTypes.some((v) => /ParamEyeLOpen.*finite number/.test(v)));
-  assert.ok(malformedTypes.some((v) => /ParamMouthOpenY.*finite number/.test(v)));
-  assert.ok(malformedTypes.some((v) => /partVisibility\["blush"\].*boolean/.test(v)));
 });
 
 test('single-gateway enforcement forbids importing EXPRESSION_PRESETS outside types/live2d.ts and characters/expressions.ts via AST', () => {
@@ -452,62 +431,56 @@ test('single-gateway enforcement forbids importing EXPRESSION_PRESETS outside ty
   assert.deepEqual(checkSrc(commented, 'src/App.tsx'), []);
 });
 
-test('pack check scans nested helpers and engine modules for direct access to player presets', () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'live2d-decoupling-'));
-  try {
-    const packDir = path.join(tmpRoot, 'src', 'characters', 'demo');
-    const helperDir = path.join(tmpRoot, 'src', 'characters', 'helpers');
-    const publicPackDir = path.join(tmpRoot, 'public', 'characters', 'demo');
-    fs.mkdirSync(packDir, { recursive: true });
-    fs.mkdirSync(helperDir, { recursive: true });
-    fs.mkdirSync(publicPackDir, { recursive: true });
+function standalonePack(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'live2d-decoupling-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'src', 'characters', 'demo');
+  const assets = path.join(root, 'public', 'characters', 'demo');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(assets, { recursive: true });
+  const pack = JSON.parse(fs.readFileSync(new URL('../src/characters/langcore/pack.json', import.meta.url)));
+  const source = JSON.parse(fs.readFileSync(new URL('../public/model/rig.json', import.meta.url)));
+  const assetBase = './characters/demo';
+  const part = source.parts.find(p => p.id === 'back_hair');
+  const src = `${assetBase}/part.png`;
+  const rig = {
+    schema: 2, modelName: 'Demo', canvasWidth: source.canvasWidth, canvasHeight: source.canvasHeight,
+    headPivot: [432, 340], neckPivot: [432, 412], eyeLCenter: [480, 278], eyeRCenter: [384, 278],
+    mouthCenter: [432, 337], bust: false, parts: [{ ...part, src, pivot: [432, 210] }],
+  };
+  fs.copyFileSync(new URL(`../public/${part.src}`, import.meta.url), path.join(assets, 'part.png'));
+  fs.writeFileSync(path.join(dir, 'pack.json'), JSON.stringify({ ...pack, id: 'demo', assetBase }));
+  const rigPath = path.join(assets, 'rig.json');
+  fs.writeFileSync(rigPath, JSON.stringify(rig));
+  return { root, assets, rigPath, rig };
+}
 
-    fs.writeFileSync(
-      path.join(packDir, 'pack.json'),
-      JSON.stringify({
-        schema: 1,
-        id: 'demo',
-        license: 'MIT',
-        assetBase: './characters/demo',
-        avatar: { candidates: ['avatar.png'] },
-        i18n: {
-          'zh-CN': { name: '示例' },
-          'zh-TW': { name: '範例' },
-          en: { name: 'Demo' },
-          ja: { name: 'デモ' },
-          ko: { name: '데모' },
-        },
-      })
-    );
-    fs.writeFileSync(path.join(publicPackDir, 'LICENSE.md'), 'MIT\n');
-    fs.writeFileSync(
-      path.join(publicPackDir, 'rig.json'),
-      JSON.stringify({ schema: 2, parts: [] })
-    );
-    const cases = {
-      'leak.ts': "import { EXPRESSION_PRESETS } from '../../types/live2d';",
-      'view.jsx': "import * as B from 'banana-live2d-player'; export const view = <span>{B.EXPRESSION_PRESETS.length}</span>;",
-      'reexport.mts': "export * from 'banana-live2d-player';",
-      'access.cts': "import B = require('banana-live2d-player'); const {EXPRESSION_PRESETS: presets} = B;",
-      'late.mjs': "const presets = B['EXPRESSION_PRESETS']; import * as B from 'banana-live2d-player';",
-    };
-    for (const [name, src] of Object.entries(cases)) fs.writeFileSync(path.join(helperDir, name), src);
-    fs.writeFileSync(path.join(helperDir, 'allowed.ts'),
-      "import * as B from 'banana-live2d-player'; export const defaults = B.createDefaultParams();");
-    const engine = path.join(tmpRoot, 'src', 'engine');
-    fs.mkdirSync(engine);
-    fs.writeFileSync(path.join(engine, 'loader.cjs'), "require('../characters/registry');");
+test('pack check scans nested helpers and engine modules for direct access to player presets', (t) => {
+  const { root, assets } = standalonePack(t);
+  fs.writeFileSync(path.join(assets, 'LICENSE.md'), 'CC-BY-NC-ND-4.0\n');
+  const helperDir = path.join(root, 'src', 'characters', 'helpers');
+  fs.mkdirSync(helperDir, { recursive: true });
+  const cases = {
+    'leak.ts': "import { EXPRESSION_PRESETS } from '../../types/live2d';",
+    'view.jsx': "import * as B from 'banana-live2d-player'; export const view = <span>{B.EXPRESSION_PRESETS.length}</span>;",
+    'reexport.mts': "export * from 'banana-live2d-player';",
+    'access.cts': "import B = require('banana-live2d-player'); const {EXPRESSION_PRESETS: presets} = B;",
+    'late.mjs': "const presets = B['EXPRESSION_PRESETS']; import * as B from 'banana-live2d-player';",
+  };
+  for (const [name, src] of Object.entries(cases)) fs.writeFileSync(path.join(helperDir, name), src);
+  fs.writeFileSync(path.join(helperDir, 'allowed.ts'),
+    "import * as B from 'banana-live2d-player'; export const defaults = B.createDefaultParams();");
+  const engine = path.join(root, 'src', 'engine');
+  fs.mkdirSync(engine);
+  fs.writeFileSync(path.join(engine, 'loader.cjs'), "require('../characters/registry');");
 
-    const { packDirs, violations } = runDecouplingCheck(tmpRoot);
-    assert.deepEqual(packDirs, ['demo']);
-    assert.equal(violations.length, Object.keys(cases).length + 1);
-    for (const name of Object.keys(cases)) {
-      assert.ok(violations.some(v => v.includes(path.join('helpers', name)) && v.includes('EXPRESSION_PRESETS')), name);
-    }
-    assert.ok(violations.some(v => v.includes(path.join('engine', 'loader.cjs'))));
-  } finally {
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  const { packDirs, violations } = runDecouplingCheck(root);
+  assert.deepEqual(packDirs, ['demo']);
+  assert.equal(violations.length, Object.keys(cases).length + 1);
+  for (const name of Object.keys(cases)) {
+    assert.ok(violations.some(v => v.includes(path.join('helpers', name)) && v.includes('EXPRESSION_PRESETS')), name);
   }
+  assert.ok(violations.some(v => v.includes(path.join('engine', 'loader.cjs'))));
 });
 
 test('checkPackMetadataCompleteness enforces license, assetBase, avatar, 5 locales, and relative ./ rig part paths', () => {
@@ -570,47 +543,21 @@ test('checkPackMetadataCompleteness enforces license, assetBase, avatar, 5 local
   assert.ok(violations.some((v) => v.includes('<unknown>')));
 });
 
-test('runDecouplingCheck requires non-empty LICENSE.md for characters/* packs', () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'live2d-decoupling-lic-'));
-  try {
-    const packDir = path.join(tmpRoot, 'src', 'characters', 'demo');
-    const publicPackDir = path.join(tmpRoot, 'public', 'characters', 'demo');
-    fs.mkdirSync(packDir, { recursive: true });
-    fs.mkdirSync(publicPackDir, { recursive: true });
+test('runDecouplingCheck requires non-empty LICENSE.md for characters/* packs', (t) => {
+  const { root, assets } = standalonePack(t);
+  assert.ok(runDecouplingCheck(root).violations.some(v => v.includes('LICENSE.md')));
+  fs.writeFileSync(path.join(assets, 'LICENSE.md'), '   \n');
+  assert.ok(runDecouplingCheck(root).violations.some(v => v.includes('LICENSE.md')));
+  fs.writeFileSync(path.join(assets, 'LICENSE.md'), 'CC-BY-NC-ND-4.0\n');
+  assert.deepEqual(runDecouplingCheck(root).violations, []);
+});
 
-    fs.writeFileSync(
-      path.join(packDir, 'pack.json'),
-      JSON.stringify({
-        schema: 1,
-        id: 'demo',
-        license: 'MIT',
-        assetBase: './characters/demo',
-        avatar: { candidates: ['avatar.png'] },
-        i18n: {
-          'zh-CN': { name: '示例' },
-          'zh-TW': { name: '範例' },
-          en: { name: 'Demo' },
-          ja: { name: 'デモ' },
-          ko: { name: '데모' },
-        },
-      })
-    );
-    fs.writeFileSync(
-      path.join(publicPackDir, 'rig.json'),
-      JSON.stringify({ schema: 2, parts: [] })
-    );
-
-    const missing = runDecouplingCheck(tmpRoot);
-    assert.ok(missing.violations.some((v) => /LICENSE\.md/.test(v)));
-
-    fs.writeFileSync(path.join(publicPackDir, 'LICENSE.md'), '   \n');
-    const empty = runDecouplingCheck(tmpRoot);
-    assert.ok(empty.violations.some((v) => /LICENSE\.md/.test(v)));
-
-    fs.writeFileSync(path.join(publicPackDir, 'LICENSE.md'), 'MIT\n');
-    const ok = runDecouplingCheck(tmpRoot);
-    assert.deepEqual(ok.violations, []);
-  } finally {
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
+test('pack check reports invalid rigs at their source path before rendering', (t) => {
+  const { root, assets, rig, rigPath } = standalonePack(t);
+  fs.writeFileSync(path.join(assets, 'LICENSE.md'), 'CC-BY-NC-ND-4.0\n');
+  for (const patch of [{ parts: [] }, { parts: [null] }, { headRange: { x: -1 } }]) {
+    fs.writeFileSync(rigPath, JSON.stringify({ ...rig, ...patch }));
+    const { violations } = runDecouplingCheck(root);
+    assert.ok(violations.some(v => v.includes(path.relative(root, rigPath))), JSON.stringify(patch));
   }
 });

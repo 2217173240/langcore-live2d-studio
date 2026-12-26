@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import ts from 'typescript';
+import { parseRigManifest } from 'banana-live2d-player';
 import { PARAM_DEFINITIONS } from '../src/types/live2d.ts';
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
@@ -657,7 +658,7 @@ export function runDecouplingCheck(repoRoot = REPO_ROOT) {
 
   walk(srcRoot);
 
-  // Also verify every pack.json resolves to a valid rig.json, all part PNGs exist under public/,
+  // Also verify every pack.json resolves to a valid rig.json, all part textures exist under public/,
   // and all prop / expression part references exist in rig.json.
   for (const id of packDirs) {
     const packJsonPath = path.join(charsDir, id, 'pack.json');
@@ -666,7 +667,14 @@ export function runDecouplingCheck(repoRoot = REPO_ROOT) {
       violations.push(`Missing ${packRelPath}`);
       continue;
     }
-    const pack = JSON.parse(fs.readFileSync(packJsonPath, 'utf-8'));
+    let pack;
+    try {
+      pack = JSON.parse(fs.readFileSync(packJsonPath, 'utf-8'));
+      if (!isPlainObject(pack)) throw new Error('expected an object');
+    } catch (error) {
+      violations.push(`${packRelPath}: ${error.message}`);
+      continue;
+    }
     const assetBaseRel = String(pack.assetBase || `./characters/${id}`)
       .replace(/^\.\//, '')
       .replace(/\/+$/, '');
@@ -692,7 +700,14 @@ export function runDecouplingCheck(repoRoot = REPO_ROOT) {
       violations.push(`Missing ${rigRelPath}`);
       continue;
     }
-    const rig = JSON.parse(fs.readFileSync(rigPath, 'utf-8'));
+    let rig;
+    try {
+      rig = JSON.parse(fs.readFileSync(rigPath, 'utf-8'));
+      parseRigManifest(rig, id);
+    } catch (error) {
+      violations.push(`${rigRelPath}: ${error.message}`);
+      continue;
+    }
     violations.push(
       ...checkPackMetadataCompleteness({
         pack,
@@ -704,14 +719,10 @@ export function runDecouplingCheck(repoRoot = REPO_ROOT) {
     if (assetBaseRel.startsWith('characters/') && rig.schema !== 2) {
       violations.push(`${rigRelPath} must declare schema: 2`);
     }
-    if (Array.isArray(rig.parts)) {
-      for (const p of rig.parts) {
-        if (typeof p?.src !== 'string' || !p.src.startsWith('./') || p.src.includes('..')) continue;
-        const assetPath = path.join(repoRoot, 'public', p.src.replace(/^\.\//, ''));
-        if (!fs.existsSync(assetPath)) {
-          violations.push(`Missing part PNG: ${p.src}`);
-        }
-      }
+    for (const p of rig.parts) {
+      if (!p.src.startsWith('./') || p.src.includes('..')) continue;
+      const assetPath = path.join(repoRoot, 'public', p.src.slice(2));
+      if (!fs.existsSync(assetPath)) violations.push(`${rigRelPath}: missing part texture ${p.src}`);
     }
     violations.push(
       ...checkPackReferentialIntegrity({
