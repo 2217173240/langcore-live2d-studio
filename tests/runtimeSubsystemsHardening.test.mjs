@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { resolveObjectURL } from 'node:buffer';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { createServer } from 'vite';
@@ -7,7 +8,10 @@ import { createServer } from 'vite';
 import { AgentDriverEngine } from '../src/engine/agentDriver.ts';
 import { createServerContentProcessor } from '../scripts/agent-gemini-live.mjs';
 import { createObsBridgeCore } from '../server/obsBridgeCore.ts';
+import { readFileSync } from 'node:fs';
 import {
+  applyObsOfflineAccessoryFallback,
+  applyObsSnapshotAccessories,
   clearObsReceivedAccessoryCache,
   restoreAccessoriesFromObsSync,
 } from '../src/bridge/obsBridgeClient.ts';
@@ -369,6 +373,88 @@ test('restoreAccessoriesFromObsSync revokes blob URL when cache clears mid-await
     URL.revokeObjectURL = origRevoke;
     clearObsReceivedAccessoryCache();
   }
+});
+
+function localAccessory(index) {
+  const rig = JSON.parse(readFileSync(path.join(WORKSPACE, 'public/model/rig.json'), 'utf8'));
+  const { id, src } = rig.parts[index];
+  const png = readFileSync(path.join(WORKSPACE, 'public', src));
+  return {
+    key: generateLocalAccessoryKey(),
+    libraryId: null,
+    name: id,
+    anchor: 'head',
+    placement: { x: 0, y: 0, size: 1 },
+    src: 'data:image/png;base64,' + png.toString('base64'),
+    width: png.readUInt32BE(16),
+    height: png.readUInt32BE(20),
+  };
+}
+
+test('OBS restores share one live URL per image and release it when removed', async (t) => {
+  t.after(clearObsReceivedAccessoryCache);
+  const a = localAccessory(0);
+  const b = localAccessory(1);
+  const stale = restoreAccessoriesFromObsSync([a]);
+  const newer = restoreAccessoriesFromObsSync([b]);
+  assert.deepEqual(await stale, []);
+  const [live] = await newer;
+  assert.ok(resolveObjectURL(live.src));
+  const pending = restoreAccessoriesFromObsSync([a]);
+  const current = restoreAccessoriesFromObsSync([a, { ...a, key: generateLocalAccessoryKey() }]);
+  assert.deepEqual(await pending, []);
+  const [first, second] = await current;
+  assert.equal(resolveObjectURL(live.src), undefined);
+  assert.equal(first.src, second.src);
+  assert.ok(resolveObjectURL(first.src));
+  assert.equal((await restoreAccessoriesFromObsSync([a]))[0].src, first.src);
+  await restoreAccessoriesFromObsSync([]);
+  assert.equal(resolveObjectURL(first.src), undefined);
+});
+
+test('OBS ignores obsolete restores even when the newest snapshot reuses the displayed image', async (t) => {
+  t.after(clearObsReceivedAccessoryCache);
+  const a = localAccessory(0);
+  const b = localAccessory(1);
+  let worn = [];
+  const target = {
+    seqRef: { current: 0 },
+    lastAppliedKeys: { accessories: null },
+    onApply: next => { worn = next; },
+  };
+  const apply = accessories => applyObsSnapshotAccessories({
+    ...target, accessories, seq: ++target.seqRef.current,
+  });
+
+  await apply([a]);
+  const url = worn[0].src;
+  const pending = apply([b]);
+  assert.equal(await apply([{ ...a }]), 'skipped');
+  assert.equal(await pending, 'stale');
+  assert.ok(resolveObjectURL(url));
+  assert.equal(worn[0].src, url);
+
+  const disconnected = apply([b]);
+  target.seqRef.current++;
+  assert.equal(await disconnected, 'stale');
+  assert.ok(resolveObjectURL(url));
+
+  const delayed = apply([b]);
+  applyObsOfflineAccessoryFallback({ ...target, fallback: [] });
+  assert.equal(await delayed, 'stale');
+  assert.deepEqual(worn, []);
+  assert.equal(resolveObjectURL(url), undefined);
+  assert.equal(await apply([a]), 'applied');
+  assert.ok(resolveObjectURL(worn[0].src));
+
+  // Clearing the list has no image to await. Its cache and applied state must still agree.
+  const clearing = apply([]);
+  const reconnect = apply([a]);
+  await Promise.all([clearing, reconnect]);
+  assert.equal(worn[0].key, a.key);
+  assert.ok(resolveObjectURL(worn[0].src));
+  assert.equal(await apply([]), 'applied');
+  assert.deepEqual(worn, []);
 });
 
 test('AgentDriver emits interrupted for startingClipReq awaiting visemes', () => {

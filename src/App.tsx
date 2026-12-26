@@ -297,11 +297,12 @@ import type { PetBridgeMessage, PetCommandAction, PetRuntimeStatus, PetSyncState
 import { discoverBridges, type BridgeAvailability } from './bridge/bridgeDiscovery';
 import {
   ObsBridgeSocket,
+  applyObsOfflineAccessoryFallback,
+  applyObsSnapshotAccessories,
   clearObsReceivedAccessoryCache,
   clearObsSentAccessoryCache,
   prepareAccessoriesForObsSync,
   probeObsBridge,
-  restoreAccessoriesFromObsSync,
 } from './bridge/obsBridgeClient';
 import {
   UNAVAILABLE_OBS_STATUS,
@@ -951,7 +952,7 @@ export function App() {
     physics: string | null;
     tracking: string | null;
     cast: string | null;
-    accessories: string | null;
+    accessories: readonly WornAccessory[] | null;
   }>({
     partStates: null,
     physics: null,
@@ -1665,6 +1666,15 @@ export function App() {
     };
   }, [audioRef, gyroTrackerRef, trackerRef]);
 
+  const dropExpiredAccessories = useCallback((checked: readonly WornAccessory[], keys: readonly string[]) => {
+    const expired = checked.filter((item) => keys.includes(item.key));
+    if (isObsMode) obsLastAppliedKeysRef.current.accessories = null;
+    setWornAccessories((prev) => prev.filter((item) =>
+      !expired.some((old) => old.key === item.key && old.src === item.src)
+    ));
+    showToast(accessoryCopyRef.current.expired);
+  }, [isObsMode, showToast]);
+
   // Load or hot-swap active Live2D character rig
   useEffect(() => {
     // Cancelling a pending or failed swap keeps the loaded rig, edits and history intact.
@@ -1703,11 +1713,7 @@ export function App() {
             signal: controller.signal,
           });
           if (controller.signal.aborted || !rendererRef.current) return wearable;
-          if (expiredKeys.length > 0) {
-            const dropped = new Set(expiredKeys);
-            setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
-            showToast(accessoryCopyRef.current.expired);
-          }
+          if (expiredKeys.length > 0) dropExpiredAccessories(wantedAccessories, expiredKeys);
           resolvedWearable = wearable;
           return wearable;
         };
@@ -1821,7 +1827,7 @@ export function App() {
         rigLoadControllerRef.current = null;
       }
     };
-  }, [contextRestoreTick, isObsMode, physicsRef, showToast, syncHistoryMeta, targetCharacterId]);
+  }, [contextRestoreTick, dropExpiredAccessories, isObsMode, physicsRef, syncHistoryMeta, targetCharacterId]);
 
   useEffect(() => {
     if (pendingSwitch.current !== shownCharacterId || !shownCharacterId || shownCharacterId !== targetCharacterId || loadError) return;
@@ -1845,9 +1851,7 @@ export function App() {
       });
       if (controller.signal.aborted) return;
       if (expiredKeys.length > 0) {
-        const dropped = new Set(expiredKeys);
-        setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
-        showToast(accessoryCopyRef.current.expired);
+        dropExpiredAccessories(wanted, expiredKeys);
         return;
       }
       const next = augmentRigManifest(base, wearable);
@@ -1892,18 +1896,22 @@ export function App() {
       setPartStates(states);
     })();
     return () => controller.abort();
-  }, [computeEffectiveVisibility, rendererRef, shownCharacterId, showToast, targetCharacterId, wornStructureKey]);
+  }, [computeEffectiveVisibility, dropExpiredAccessories, rendererRef, shownCharacterId, showToast, targetCharacterId, wornStructureKey]);
 
   useEffect(() => {
     const base = baseManifestRef.current;
     if (base && rendererRef.current) applyAccessoryGeometry(rendererRef.current, base, wornAccessories);
 
     // Local try-on drafts are blob URLs: free each one as soon as nothing wears it any more.
-    const live = new Set(wornAccessories.map((w) => w.src).filter((src) => src.startsWith('blob:')));
-    for (const url of wornBlobUrlsRef.current) {
-      if (!live.has(url)) URL.revokeObjectURL(url);
+    // In OBS mode, `obsBridgeClient` owns restored blob URLs; revoking them here would poison
+    // `receivedDataUrlToBlobCache` across offline storage fallbacks and reconnects.
+    if (!isObsMode) {
+      const live = new Set(wornAccessories.map((w) => w.src).filter((src) => src.startsWith('blob:')));
+      for (const url of wornBlobUrlsRef.current) {
+        if (!live.has(url)) URL.revokeObjectURL(url);
+      }
+      wornBlobUrlsRef.current = live;
     }
-    wornBlobUrlsRef.current = live;
 
     if (!isObsMode) {
       try {
@@ -2127,7 +2135,14 @@ export function App() {
     if (!isObsMode) return;
     const onStorage = (e: StorageEvent) => {
       if (obsStudioConnectedRef.current) return;
-      if (e.key === WORN_STORAGE_KEY) setWornAccessories(parseWorn(e.newValue));
+      if (e.key === WORN_STORAGE_KEY) {
+        applyObsOfflineAccessoryFallback({
+          seqRef: obsStateApplySeqRef,
+          lastAppliedKeys: obsLastAppliedKeysRef.current,
+          fallback: parseWorn(e.newValue),
+          onApply: setWornAccessories,
+        });
+      }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -4162,18 +4177,14 @@ export function App() {
         }
       }
       if (Array.isArray(state.wornAccessories)) {
-        const accSig = state.wornAccessories
-          .map(
-            (w) =>
-              `${w.key}|${w.anchor}|${w.placement?.x ?? 0}|${w.placement?.y ?? 0}|${w.placement?.size ?? 1}|${w.width}|${w.height}|${w.src.length}|${w.src.slice(0, 64)}|${w.src.slice(-32)}`
-          )
-          .join(';');
-        if (accSig !== obsLastAppliedKeysRef.current.accessories) {
-          const restored = await restoreAccessoriesFromObsSync(state.wornAccessories);
-          if (seq !== obsStateApplySeqRef.current) return;
-          obsLastAppliedKeysRef.current.accessories = accSig;
-          setWornAccessories(restored);
-        }
+        const outcome = await applyObsSnapshotAccessories({
+          accessories: state.wornAccessories,
+          seq,
+          seqRef: obsStateApplySeqRef,
+          lastAppliedKeys: obsLastAppliedKeysRef.current,
+          onApply: setWornAccessories,
+        });
+        if (outcome === 'stale' || seq !== obsStateApplySeqRef.current) return;
       }
       if (typeof state.head9AxisEnabled === 'boolean') {
         const nextHead9Axis = state.head9AxisEnabled;
@@ -4261,6 +4272,7 @@ export function App() {
             setObsStudioConnected(msg.connected);
             setObsBridgeChecked(true);
             if (!msg.connected) {
+              obsStateApplySeqRef.current += 1;
               obsRemoteFrameRef.current = null;
               obsLastFrameAtRef.current = 0;
             } else if (trackerRef.current.isRunning() || cameraStartRef.current) {
@@ -4307,6 +4319,7 @@ export function App() {
               obsSyncBackgroundTickerRef.current?.();
             }
           } else if (!connected) {
+            obsStateApplySeqRef.current += 1;
             obsStudioConnectedRef.current = false;
             obsRemoteFrameRef.current = null;
             obsLastFrameAtRef.current = 0;
@@ -4332,6 +4345,8 @@ export function App() {
       obsStudioConnectedRef.current = false;
       obsSyncBackgroundTickerRef.current?.();
       if (isObsMode) {
+        obsStateApplySeqRef.current += 1;
+        obsLastAppliedKeysRef.current.accessories = null;
         clearObsReceivedAccessoryCache();
       } else {
         clearObsSentAccessoryCache();
