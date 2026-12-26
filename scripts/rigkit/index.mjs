@@ -717,6 +717,21 @@ export function extractLayerAlpha(src, { mode = 'auto', minTransparentRatio = 0.
   return chromaKeyGreen(src);
 }
 
+/** Logical rectangle emitted when the writer crops a full-canvas sheet. */
+export function sheetCropBounds(png, width = png.width, height = png.height) {
+  const pad = 2;
+  const ink = alphaBounds(png);
+  const minX = ink?.minX ?? Math.floor(width / 2) - 1;
+  const minY = ink?.minY ?? Math.floor(height / 4) - 1;
+  const maxX = ink?.maxX ?? minX + 3;
+  const maxY = ink?.maxY ?? minY + 3;
+  const x = Math.max(0, minX - pad);
+  const y = Math.max(0, minY - pad);
+  const w = Math.max(1, Math.min(width, maxX + pad + 1) - x);
+  const h = Math.max(1, Math.min(height, maxY + pad + 1) - y);
+  return { x, y, w, h };
+}
+
 /**
  * Atomic pack writer: stages parts, avatar, and schema:2 rig.json into a temporary directory,
  * checks the staged rig and textures, then swaps them into targetDir.
@@ -732,20 +747,9 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
   const compositePng = createEmpty(width, height);
   let nextZ = 0;
 
-  function cropAndSave(png, id, pad = 2) {
-    let { minX, minY, maxX, maxY } = alphaBounds(png, 6) ?? { minX: 0, minY: 0, maxX: -1, maxY: -1 };
-    if (maxX < minX || maxY < minY) {
-      minX = Math.floor(width / 2) - 1;
-      minY = Math.floor(height / 4) - 1;
-      maxX = minX + 3;
-      maxY = minY + 3;
-    }
-    const x0 = Math.max(0, minX - pad);
-    const y0 = Math.max(0, minY - pad);
-    const x1 = Math.min(width - 1, maxX + pad);
-    const y1 = Math.min(height - 1, maxY + pad);
-    const srcW = Math.max(1, x1 - x0 + 1);
-    const srcH = Math.max(1, y1 - y0 + 1);
+  function cropAndSave(png, id) {
+    const bounds = sheetCropBounds(png, width, height);
+    const { x: x0, y: y0, w: srcW, h: srcH } = bounds;
     const cw = Math.max(2, srcW);
     const ch = Math.max(2, srcH);
     const cropped = new PNG({ width: cw, height: ch });
@@ -764,7 +768,7 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
       }
     }
     fs.writeFileSync(path.join(stagePartsDir, `${id}.png`), PNG.sync.write(cropped));
-    return { x: x0, y: y0, w: srcW, h: srcH };
+    return bounds;
   }
 
   function compositeBounded(srcPng, dstBounds, opacity) {
@@ -871,7 +875,7 @@ export function createAtomicPackWriter(targetDir, packId, width, height) {
         if (workPng === png) workPng = clonePng(png);
         healScleraPinholes(workPng.data, workPng.width, workPng.height);
       }
-      bounds = cropAndSave(workPng, id, 2);
+      bounds = cropAndSave(workPng, id);
       sanitySheet = workPng;
     } else {
       throw new Error(`registerPart("${id}"): expected either png or nativePng + bounds`);
