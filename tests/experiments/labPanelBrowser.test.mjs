@@ -1,6 +1,36 @@
 import assert from 'node:assert/strict';
 import { browserTest } from '../helpers/browser.mjs';
 
+browserTest('the folded lab leaves the Layers close button clear on a short phone', async (_, { page, origin }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(origin + '/?mode=manual&voiceLab=1');
+  const lab = page.getByRole('complementary', { name: 'Offline voice lab' });
+  await lab.getByRole('button', { name: 'Collapse' }).press('Enter');
+  await page.getByRole('navigation').getByRole('button', { name: 'Layers' }).click();
+  const sheet = page.getByRole('region', { name: 'Control panel' });
+  await sheet.getByRole('searchbox').waitFor();
+  await sheet.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+  const close = sheet.getByRole('button', { name: 'Close panel' });
+  const { x, y, width, height } = await close.boundingBox();
+  // The center can still work when the upper part of the target closes the lab instead.
+  await page.mouse.click(x + width / 2, y + height / 4);
+  assert.ok(await lab.getByRole('button', { name: 'Expand' }).isVisible());
+  await sheet.waitFor({ state: 'hidden' });
+});
+
+browserTest('a folded lab keeps the playback status accessible through completion', async (_, { page, origin }) => {
+  await page.goto(origin + '/?mode=manual&voiceLab=1');
+  const lab = page.getByRole('complementary', { name: 'Offline voice lab' });
+  await lab.getByRole('button', { name: 'Test tone' }).press('Enter');
+  await lab.getByRole('button', { name: 'Stop playback' }).waitFor();
+  await lab.getByRole('button', { name: 'Collapse' }).press('Enter');
+  assert.equal(await lab.getByRole('status').filter({ hasText: /^Playing/ }).count(), 1);
+  await lab.getByRole('status').filter({ hasText: /^Finished/ }).waitFor();
+  await page.keyboard.press('Enter');
+  assert.ok(await lab.getByRole('button', { name: 'Choose WAV' }).isEnabled());
+  assert.equal(await lab.getByRole('status').filter({ hasText: /^Finished/ }).count(), 1);
+});
+
 browserTest('keyboard focus in the voice lab isolates stage shortcuts and a held Enter starts just one replay',
   async (_, { page, origin }) => {
     await page.goto(origin + '/?mode=manual&voiceLab=1');

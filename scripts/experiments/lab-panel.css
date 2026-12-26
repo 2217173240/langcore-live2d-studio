@@ -157,9 +157,12 @@
   #voice-lab { max-height: 54dvh; }
   /* Keep the mouth, stop button and handoff visible while file selection is locked. */
   #voice-lab.lab-playing :is(.lab-privacy, .lab-file, #voice-lab-format) { display: none; }
-  /* Keep the collapsed lab above Studio's 42dvh mobile sheet and its toolbar. */
+  /* MobileStudioChrome gives the layer editor extra room on short phones. */
+  #root:has(.studio-sheet .studio-layer-editor) ~ #voice-lab {
+    --lab-sheet-height: clamp(42dvh, 18rem, 50dvh);
+  }
   #root:has(.studio-sheet) ~ #voice-lab:has([aria-expanded="false"]) {
-    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 74px + 42dvh);
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 74px + var(--lab-sheet-height, 42dvh));
   }
 }
 @media (max-width: 1023px) and (orientation: landscape) {

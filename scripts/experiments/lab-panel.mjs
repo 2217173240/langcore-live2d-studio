@@ -138,6 +138,7 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
   const meter = find('meter');
   const filename = find('bdi');
   const playback = find('#voice-lab-playback');
+  const readout = playback.parentElement;
   const assets = find('#voice-lab-check');
   const handoff = find('#voice-lab-handoff');
   const preview = getPetPreviewUrl ? document.createElement('a') : null;
@@ -212,6 +213,10 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
   };
   fold.onclick = () => {
     body.hidden = !body.hidden;
+    // Keep the same live status accessible while hiding all playback controls.
+    playback.classList.toggle('sr-only', body.hidden);
+    if (body.hidden) panel.append(playback);
+    else readout.prepend(playback);
     fold.setAttribute('aria-expanded', String(!body.hidden));
     localize();
   };
