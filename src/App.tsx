@@ -4326,13 +4326,16 @@ export function App() {
           return held ? { ...guest, heldPose: encodeParamValues(held) } : guest;
         }),
       },
+      ...(!cast.main.linked && cast.guests.length
+        ? { heldMainPose: encodeParamValues(mainHeldParamsRef.current) }
+        : {}),
       wornAccessories: resolvedAccessories,
       head9AxisEnabled: opts.head9AxisEnabled ?? true,
       view: syncedView,
       updatedAt: Date.now(),
     };
     sock.sendState(snapshot);
-  }, [guestRuntimesRef, isObsMode]);
+  }, [guestRuntimesRef, isObsMode, mainHeldParamsRef]);
 
   const pushObsSnapshotRef = useRef(pushObsSnapshot);
   pushObsSnapshotRef.current = pushObsSnapshot;
@@ -4433,6 +4436,10 @@ export function App() {
               ? { ...guest, heldPose: decodeParamValues(heldPose) }
               : guest),
         }, sourceGuests);
+        if (!nextCast.main.linked) {
+          // An older Studio may omit the hold. Never reuse a previous source's pose.
+          decodeParamValues(Array.isArray(state.heldMainPose) ? state.heldMainPose : [], mainHeldParamsRef.current);
+        }
         const castKey = JSON.stringify(nextCast);
         if (castKey !== obsLastAppliedKeysRef.current.cast) {
           obsLastAppliedKeysRef.current.cast = castKey;
@@ -4470,7 +4477,7 @@ export function App() {
         );
       }
     },
-    [initialQueryRef, isObsMode, loadGitHubPackageRepo]
+    [initialQueryRef, isObsMode, loadGitHubPackageRepo, mainHeldParamsRef]
   );
 
   const applyObsSnapshotRef = useRef(applyObsSnapshot);

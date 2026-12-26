@@ -96,6 +96,16 @@ browserTest('OBS restores mirrored guest holds even when Studio drawing is pause
 
   const obs = await context.newPage();
   await obs.setViewportSize({ width: 480, height: 320 });
+  const held = Promise.withResolvers();
+  const offline = Promise.withResolvers();
+  obs.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== '/ws/obs-mirror') return;
+    socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(payload);
+      if (message.type === 'state:sync' && !message.state.stageCast.main.linked) held.resolve();
+      if (message.type === 'studio:connection' && !message.connected) offline.resolve();
+    });
+  });
   await obs.goto(origin + '/?obs=1&char=langcore', { waitUntil: 'domcontentloaded' });
   await expectGuestTilt(obs, 1, true);
   await panel.press('Enter');
@@ -106,5 +116,19 @@ browserTest('OBS restores mirrored guest holds even when Studio drawing is pause
   await expectGuestTilt(page, 1);
   await holdGuests();
   await angle.press('End');
+  await expectGuestTilt(obs, -1, true);
+
+  // Once Studio closes, the next local draw must keep the lead's explicit hold.
+  await panel.press('Enter');
+  await page.locator('[data-stage-actor="main"]').getByRole('button', { name: 'Linked to controls' }).press('Enter');
+  await held.promise;
+  await page.close();
+  await offline.promise;
+  const offlineTilt = await obs.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    return window.__studioDemo.getMusicStats().angleZ;
+  });
+  assert.equal(offlineTilt, 30, 'the lead must keep the tilt selected with End');
   await expectGuestTilt(obs, -1, true);
 });
