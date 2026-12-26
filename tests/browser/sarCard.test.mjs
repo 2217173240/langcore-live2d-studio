@@ -80,6 +80,15 @@ browserTest('SAR restores live and imported art after GPU loss, saves the select
 }, { timeout: 120_000 });
 
 browserTest('SAR publishes the selected batch in the displayed manifest, link and downloaded ZIP', async (_, { page, origin }) => {
+  await page.addInitScript(() => {
+    window.__sarDrawCount = 0;
+    const draw = WebGLRenderingContext.prototype.drawArrays;
+    WebGLRenderingContext.prototype.drawArrays = function (...args) {
+      const sar = this.canvas.parentElement?.classList.contains('sar-canvas');
+      if (sar) window.__sarDrawCount++;
+      return draw.apply(this, args);
+    };
+  });
   await page.goto(origin + '/__blank');
   const files = Array.from({ length: 25 }, (_, i) => cardFile('Set ' + i).buffer.toString());
   const changes = await page.evaluate(async entries => {
@@ -92,6 +101,17 @@ browserTest('SAR publishes the selected batch in the displayed manifest, link an
   }, files);
   assert.deepEqual(changes, [files.length]);
   const lib = await openStage(page, origin);
+  // Reduced-motion opens paused. After art is ready, it must not spend dozens
+  // of full shader draws springing toward an idle pose that is already fixed.
+  await page.locator('.sar-aside .sar-primary:enabled').waitFor();
+  const draws = await page.evaluate(async () => {
+    const before = window.__sarDrawCount;
+    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+    return { before, during: window.__sarDrawCount - before };
+  });
+  // Allow one legitimate art/context redraw, not a sustained animation.
+  assert.ok(draws.before > 0, 'preview must have rendered a real frame');
+  assert.ok(draws.during <= 1, `paused preview drew ${draws.during} times over four frames`);
   await button(lib, ws.tabUpload).click();
   const publish = lib.locator('.sar-publish');
   const snippet = async () => JSON.parse('{' + await publish.locator('pre').first().innerText() + '}').sarCards;

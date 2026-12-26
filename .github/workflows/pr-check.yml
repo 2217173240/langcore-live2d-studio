@@ -105,7 +105,9 @@ jobs:
     needs: scope
     if: needs.scope.outputs.docs_only != 'true' && (!inputs.suite || inputs.suite == 'all' || inputs.suite == 'browser')
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    # The serial browser suite includes software-rendered SAR and GPU recovery.
+    # Keep per-journey timeouts intact, but leave enough job time for the tail.
+    timeout-minutes: 20
     steps:
       - *checkout
       - *pnpm

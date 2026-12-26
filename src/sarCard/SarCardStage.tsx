@@ -233,7 +233,13 @@ export const SarCardStage = memo(function SarCardStage({
   const recoveryRef = useRef<SarContextRecovery | null>(null);
   // Inputs of the frame now on the canvas; null when the card art changed after it was drawn.
   const drawnRef = useRef<SarFrameInputs | null>(null);
-  const spring = useRef<Spring>({ yaw: 0, vYaw: 0, pitch: 0, vPitch: 0, pull: 0, vPull: 0, px: 0, vPx: 0, py: 0, vPy: 0, scale: 1, vScale: 0 });
+  // A reduced-motion session opens paused at its static idle pose. Starting its
+  // spring at REST would animate to that same fixed goal for dozens of expensive
+  // frames, even though playback and the timeline are already paused.
+  const spring = useRef<Spring>({
+    ...(playing ? REST : idle(uRef.current, DEFAULTS.angle)),
+    vYaw: 0, vPitch: 0, vPull: 0, vPx: 0, vPy: 0, vScale: 0,
+  });
   const goal = useRef<Pose>({ ...REST });
   const pointer = useRef(createSarPointerState());
   const mountedRef = useRef(true);

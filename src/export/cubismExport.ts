@@ -280,6 +280,7 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
     reader = new StraightAlphaReader();
     const composite = new Uint8Array(docWidth * docHeight * 4);
 
+    let sliceStarted = performance.now();
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
       const bitmap = bitmaps[i]!;
@@ -319,8 +320,13 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
         suggestedMesh: { cols: part.meshCols, rows: part.meshRows },
       });
       onProgress?.((i + 1) / parts.length);
-      // Yield so the UI can repaint between large layers.
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      // Yield between large layers to preserve UI responsiveness, but don't
+      // force a separate timer/Studio render for every tiny texture. Keep the
+      // final yield before synchronous PSD encoding so progress can repaint.
+      if (i === parts.length - 1 || performance.now() - sliceStarted >= 12) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        sliceStarted = performance.now();
+      }
     }
 
     const stem = safeFileStem(manifest.packId);
