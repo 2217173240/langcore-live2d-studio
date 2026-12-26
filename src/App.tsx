@@ -1465,6 +1465,7 @@ export function App() {
     prevPetOpenForSyncRef.current = petStatus.open;
     if (!petStatus.open) {
       petSyncRef.current.close();
+      petSocketRef.current?.clearPendingSession();
       return;
     }
     if (!wasOpen || !petSocketRef.current) return;
@@ -3018,6 +3019,8 @@ export function App() {
         if (nextMode === 'webcam' && !petStatusRef.current.webcamActive) {
           petSocketRef.current?.send({ type: 'tracking:command', action: 'start-webcam' });
         } else if (shouldRestorePrivacyOnModeChange(nextMode)) {
+          petSocketRef.current?.cancelPendingWebcamStart();
+          petCalibrationRef.current = null;
           if (petStatusRef.current.webcamActive) {
             petSocketRef.current?.send({ type: 'tracking:command', action: 'stop-webcam' });
           }

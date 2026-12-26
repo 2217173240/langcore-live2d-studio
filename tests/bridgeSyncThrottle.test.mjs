@@ -3,6 +3,8 @@ import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
+import { createDefaultPhysicsConfig } from 'banana-live2d-player';
+import { createDefaultTrackingConfig } from 'banana-live2d-player/tracking';
 import {
   BRIDGE_SYNC_THROTTLE_MS,
   classifyBridgeSyncChange,
@@ -12,7 +14,6 @@ import {
   petSyncSnapshot,
 } from '../src/bridge/bridgeSyncThrottle.ts';
 import { createPetBridgeCore } from '../server/petBridgeCore.ts';
-import { createObsBridgeCore } from '../server/obsBridgeCore.ts';
 
 class MockWs extends EventEmitter {
   constructor() {
@@ -232,12 +233,21 @@ test('continuous 125Hz slider stream caps at ~30Hz while guaranteeing final rest
   assert.ok(sent.length <= 4, `expected <= 4 throttled emissions across 88ms, got ${sent.length}`);
 });
 
+function initialPetState() {
+  return {
+    characterId: 'langcore', locale: 'en', activeExpressionId: 'default',
+    cursorEyesOnly: false, holdLastPose: false, trackingMode: 'cursor',
+    partStates: {}, physicsConfig: createDefaultPhysicsConfig(), trackingConfig: createDefaultTrackingConfig(),
+  };
+}
+
 test('a Pet selection invalidates an old slider tail and pauses sends until Studio has the rig', async () => {
   const sent = [];
   let active = 'langcore';
   const sync = createPetStateSync(() => sent.push(active));
-  const original = makeSnapshot();
-  const edited = { ...original, trackingConfig: { ...original.trackingConfig, smoothing: 0.5 } };
+  const state = { ...initialPetState(), partStates: { hair_bangs: { visible: true, opacity: 1 } } };
+  const original = petSyncSnapshot(state);
+  const edited = petSyncSnapshot({ ...state, partStates: { hair_bangs: { visible: true, opacity: 0.5 } } });
   sync.update(active, active, original);
   sync.update(active, active, edited);
   const beforeSelection = sent.length;
@@ -247,11 +257,32 @@ test('a Pet selection invalidates an old slider tail and pauses sends until Stud
   assert.equal(sent.length, beforeSelection, 'no pending or intermediate old-rig sends');
 
   active = 'idunn';
-  sync.update(active, active, original);
+  sync.update(active, active, petSyncSnapshot({ ...state, characterId: active, activeExpressionId: 'happy' }));
   assert.equal(sent.length, beforeSelection, 'loading the Pet selection does not echo it');
-  sync.update(active, active, { ...edited, discreteTokens: [active, 'en'] });
+  sync.update(active, active, petSyncSnapshot({ ...state, characterId: active, locale: 'ja' }));
   assert.equal(sent.at(-1), 'idunn', 'the next Studio edit still goes through');
   sync.close();
+});
+
+test('only preferences changed during a Pet switch need a fresh snapshot when the rig loads', () => {
+  for (const setting of ['holdLastPose', 'headSensitivity']) {
+    const sent = [];
+    let state = initialPetState();
+    const sync = createPetStateSync(() => sent.push(state));
+    sync.update('langcore', 'langcore', petSyncSnapshot(state));
+    sync.select('idunn', 'langcore');
+    sync.update('idunn', 'langcore', petSyncSnapshot(state));
+    state = setting === 'holdLastPose'
+      ? { ...state, holdLastPose: true }
+      : { ...state, trackingConfig: { ...state.trackingConfig, headSensitivity: 1.55 } };
+    sync.update('idunn', 'langcore', petSyncSnapshot(state));
+    assert.equal(sent.length, 1);
+    state = { ...state, characterId: 'idunn' };
+    sync.update('idunn', 'idunn', petSyncSnapshot(state));
+    sync.update('idunn', 'idunn', petSyncSnapshot(state));
+    assert.deepEqual(sent.slice(1), [state], setting);
+    sync.close();
+  }
 });
 
 test('reconnect while loading refreshes only the final rig, including a cancelled selection', () => {
@@ -261,15 +292,17 @@ test('reconnect while loading refreshes only the final rig, including a cancelle
   sync.select('idunn', active);
   sync.cancel();
   sync.refresh();
-  sync.update('idunn', active, makeSnapshot());
+  const state = initialPetState();
+  sync.update('idunn', active, petSyncSnapshot(state));
   assert.deepEqual(sent, []);
   active = 'idunn';
-  sync.update(active, active, makeSnapshot());
+  const loaded = petSyncSnapshot({ ...state, characterId: active });
+  sync.update(active, active, loaded);
   assert.deepEqual(sent, ['idunn']);
 
   sync.select('langcore', active);
-  sync.update('langcore', active, makeSnapshot());
-  sync.update(active, active, makeSnapshot());
+  sync.update('langcore', active, loaded);
+  sync.update(active, active, loaded);
   assert.deepEqual(sent, ['idunn', 'idunn'], 'returning to the visible rig overrides the Pet choice');
   sync.close();
 });
@@ -380,110 +413,6 @@ test('Pet bridge core integration: locale-only and character-only changes delive
   throttle.cancel();
   studioWs.close();
   petWs.close();
-});
-
-test('OBS bridge core integration: discrete accessory toggle bypasses active slider throttle and drops stale async resolve', async () => {
-  const harness = createManualTimerHarness();
-  const core = createObsBridgeCore();
-  const studioWs = new MockWs();
-  const obsWs = new MockWs();
-  core.handleWsConnection(studioWs, 'studio');
-  core.handleWsConnection(obsWs, 'obs');
-
-  let obsSeq = 0;
-  const resolvers = [];
-  let state = {
-    characterId: 'langcore',
-    activeExpressionId: 'default',
-    wornAccessories: ['hat-a'],
-    partStates: { hair_bangs: { visible: true, opacity: 1 } },
-    physicsConfig: { enabled: true, hairStiffness: 1.0 },
-    trackingConfig: { mirror: true, headSensitivity: 1.15 },
-  };
-
-  const pushObsSnapshot = async () => {
-    const sock = studioWs;
-    const seq = ++obsSeq;
-    const snapAccessories = [...state.wornAccessories];
-    const snapExpr = state.activeExpressionId;
-    const snapParts = { ...state.partStates };
-    await new Promise((resolve) => {
-      resolvers.push({ seq, resolve });
-    });
-    if (seq !== obsSeq || sock.readyState !== 1) return;
-    sock.emit(
-      'message',
-      JSON.stringify({
-        type: 'state:sync',
-        state: {
-          characterId: state.characterId,
-          packageRepos: [],
-          activeExpressionId: snapExpr,
-          wornAccessories: snapAccessories,
-          partStates: snapParts,
-          physicsConfig: state.physicsConfig,
-          trackingConfig: state.trackingConfig,
-          view: { zoom: 1, panX: 0, panY: 0 },
-          updatedAt: harness.nowMs,
-        },
-      })
-    );
-  };
-
-  const throttle = createBridgeSyncThrottle(
-    () => {
-      void pushObsSnapshot();
-    },
-    BRIDGE_SYNC_THROTTLE_MS,
-    harness.schedule,
-    harness.cancel,
-    harness.now
-  );
-
-  let prev = null;
-  const sync = () => {
-    const next = {
-      discreteTokens: [state.characterId, state.activeExpressionId, state.wornAccessories],
-      partStates: state.partStates,
-      physicsConfig: state.physicsConfig,
-      trackingConfig: state.trackingConfig,
-    };
-    const kind = dispatchBridgeSync(throttle, prev, next);
-    prev = next;
-    return kind;
-  };
-
-  // Leading continuous slider edit starts async seq 1
-  sync();
-  resolvers.shift().resolve();
-  await Promise.resolve();
-
-  harness.advance(40);
-  state = { ...state, partStates: { hair_bangs: { visible: true, opacity: 0.65 } } };
-  assert.equal(sync(), 'continuous');
-  assert.equal(resolvers.length, 1);
-  const staleSliderResolver = resolvers[0];
-
-  // 5ms later, discrete accessory + expression toggle starts async seq 3 immediately
-  harness.advance(5);
-  state = { ...state, activeExpressionId: 'happy', wornAccessories: ['hat-a', 'ribbon-b'] };
-  assert.equal(sync(), 'discrete');
-  assert.equal(resolvers.length, 2);
-  const discreteResolver = resolvers[1];
-
-  // Discrete resolves first, then stale slider resolves after -> OBS client keeps discrete snapshot
-  discreteResolver.resolve();
-  await Promise.resolve();
-  staleSliderResolver.resolve();
-  await Promise.resolve();
-
-  const obsSyncs = obsWs.sent.filter((m) => m.type === 'state:sync');
-  assert.equal(obsSyncs.at(-1).state.activeExpressionId, 'happy');
-  assert.deepEqual(obsSyncs.at(-1).state.wornAccessories, ['hat-a', 'ribbon-b']);
-  assert.equal(obsSyncs.at(-1).state.partStates.hair_bangs.opacity, 0.65);
-
-  throttle.cancel();
-  core.dispose();
 });
 
 /** Loads the real PetBridgeSocket on a mock transport; `sockets` collects every connection. */

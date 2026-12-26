@@ -25,12 +25,17 @@ type PetChanges = Pick<PetSyncState,
   'head9AxisEnabled' | 'trackingMode' | 'partStates' | 'physicsConfig' | 'trackingConfig'
 > & { locale: string; holdLastPose: boolean };
 
-export function petSyncSnapshot(state: PetChanges): BridgeSyncSnapshot {
+interface PetSyncSnapshot extends BridgeSyncSnapshot {
+  preferences: readonly unknown[];
+}
+
+export function petSyncSnapshot(state: PetChanges): PetSyncSnapshot {
+  const preferences = [
+    state.locale, state.cursorEyesOnly, state.holdLastPose, state.head9AxisEnabled, state.trackingMode,
+  ];
   return {
-    discreteTokens: [
-      state.characterId, state.locale, state.activeExpressionId, state.cursorEyesOnly,
-      state.holdLastPose, state.exprPartOverrides, state.head9AxisEnabled, state.trackingMode,
-    ],
+    preferences,
+    discreteTokens: [state.characterId, state.activeExpressionId, state.exprPartOverrides, ...preferences],
     partStates: state.partStates,
     physicsConfig: state.physicsConfig as unknown as Readonly<Record<string, unknown>>,
     trackingConfig: state.trackingConfig as unknown as Readonly<Record<string, unknown>>,
@@ -232,7 +237,7 @@ export function dispatchBridgeSync(
  * old rig out of every send path until the selection is applied or superseded. */
 export function createPetStateSync(send: () => void) {
   const throttle = createBridgeSyncThrottle(send);
-  let previous: BridgeSyncSnapshot | null = null;
+  let previous: PetSyncSnapshot | null = null;
   let selectedByPet: string | null = null;
   let refreshOnLoad = false;
 
@@ -245,7 +250,8 @@ export function createPetStateSync(send: () => void) {
     cancel,
     select(characterId: string, active: string) {
       if (characterId === active && selectedByPet === null) return;
-      cancel();
+      // Keep the pre-switch preferences as the baseline while the rig loads.
+      throttle.cancel();
       selectedByPet = characterId === active ? null : characterId;
       if (selectedByPet === null) refreshOnLoad = false;
     },
@@ -258,16 +264,24 @@ export function createPetStateSync(send: () => void) {
       if (selectedByPet !== null) refreshOnLoad = true;
       else throttle.immediate();
     },
-    update(target: string, active: string, next: BridgeSyncSnapshot) {
+    update(target: string, active: string, next: PetSyncSnapshot) {
       if (selectedByPet !== null) {
-        if (target !== active) return;
-        const echo = active === selectedByPet && !refreshOnLoad;
-        selectedByPet = null;
-        refreshOnLoad = false;
-        if (echo) {
-          previous = next;
+        if (target !== active) {
+          previous ??= next;
           return;
         }
+        // The Pet owns its new expression and layers. Only shared controls survive the swap.
+        const changed = previous && (
+          previous.preferences.some((value, i) => !Object.is(value, next.preferences[i])) ||
+          classifyRecordNumericVsDiscrete(previous.trackingConfig, next.trackingConfig) !== 'none' ||
+          classifyRecordNumericVsDiscrete(previous.physicsConfig, next.physicsConfig) !== 'none'
+        );
+        const refresh = active !== selectedByPet || refreshOnLoad || changed;
+        selectedByPet = null;
+        refreshOnLoad = false;
+        previous = next;
+        if (refresh) throttle.immediate();
+        return;
       }
       dispatchBridgeSync(throttle, previous, next);
       previous = next;
