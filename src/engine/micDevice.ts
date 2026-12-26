@@ -20,7 +20,7 @@ export function listMicDevices(
     .map((d) => ({ id: d.deviceId, label: d.label }));
 }
 
-export function isMissingMicError(error: unknown): boolean {
+function isMissingMicError(error: unknown): boolean {
   if (!error || typeof error !== 'object' || !('name' in error)) return false;
   return error.name === 'NotFoundError' || (error.name === 'OverconstrainedError' &&
     (!('constraint' in error) || !error.constraint || error.constraint === 'deviceId'));

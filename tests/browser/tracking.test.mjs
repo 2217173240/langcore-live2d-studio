@@ -3,6 +3,105 @@ import { on, once } from 'node:events';
 import { WebSocket } from 'ws';
 import { browserTest } from '../helpers/browser.mjs';
 
+browserTest('the camera stream follows a lazy video across documents and releases its track', async (_t, { page, origin }) => {
+  await page.goto(origin + '/__blank');
+  const result = await page.evaluate(async () => {
+    const { canvasCamera } = await import('/tests/helpers/offlineMedia.mjs');
+    const { inspectForegroundWebcamState, resolveWebcamVideoTarget } = await import('/src/hooks/webcamRecovery.ts');
+    const camera = canvasCamera();
+    const { stream, tracker } = camera;
+    const [track] = stream.getVideoTracks();
+    const makeVideo = (doc) => {
+      const video = doc.createElement('video');
+      video.muted = true;
+      doc.body.append(video);
+      return video;
+    };
+    const mainVideo = makeVideo(document);
+    const portal = document.createElement('iframe');
+    document.body.append(portal);
+    const attach = async (miniStageOpen, pipVideo) => {
+      const video = resolveWebcamVideoTarget({ miniStageOpen, pipVideo, mainVideo });
+      await tracker.attachVideo(video);
+      return video.srcObject === stream && !video.paused;
+    };
+    try {
+      const started = await attach(false, null);
+      const waiting = await attach(true, null);
+      const first = makeVideo(portal.contentDocument);
+      const opened = await attach(true, first) && mainVideo.srcObject === null;
+      first.pause();
+      const foreground = inspectForegroundWebcamState({ running: true, starting: false, hidden: false, video: first });
+      document.dispatchEvent(new Event('visibilitychange'));
+      const staleIgnored = first.paused;
+      first.ownerDocument.dispatchEvent(new Event('visibilitychange'));
+      const resumed = !first.paused;
+      const closed = await attach(false, first) && first.srcObject === null;
+      const second = makeVideo(portal.contentDocument);
+      const reopened = await attach(true, second) && mainVideo.srcObject === null;
+      // A canvas track may decline the requested mode. Record the constraints delivered to the
+      // browser, forwarding the actual call and result unchanged.
+      const requested = [];
+      const apply = track.applyConstraints.bind(track);
+      track.applyConstraints = constraints => {
+        requested.push(constraints.frameRate.ideal);
+        return apply(constraints);
+      };
+      for (const cap of [30, 60, 30, 0]) {
+        await tracker.setCaptureFpsLimit(cap);
+      }
+      tracker.stop();
+      return { started, waiting, opened, foreground, staleIgnored, resumed, closed, reopened, requested,
+        detached: second.srcObject === null, track: track.readyState };
+    } finally {
+      camera.dispose();
+    }
+  });
+  assert.deepEqual(result, {
+    started: true, waiting: true, opened: true, foreground: 'resume-video', staleIgnored: true, resumed: true,
+    closed: true, reopened: true, requested: [30, 60, 30, 60], detached: true, track: 'ended',
+  });
+});
+
+browserTest('changing microphone releases the old audio stream and requests the current selection', async (_t, { page, origin }) => {
+  await page.goto(origin + '/__blank');
+  const result = await page.evaluate(async () => {
+    const { AudioLipSyncAnalyzer } = await import('/tests/helpers/offlineMedia.mjs');
+    const { requestMic } = await import('/src/engine/micDevice.ts');
+    const source = new AudioContext({ sinkId: { type: 'none' } });
+    const requests = [];
+    const tracks = [];
+    let selection = '';
+    const analyzer = new AudioLipSyncAnalyzer({
+      getUserMedia: constraints => requestMic(async (request, id) => {
+        requests.push({ request, id });
+        const stream = source.createMediaStreamDestination().stream;
+        tracks.push(stream.getAudioTracks()[0]);
+        return stream;
+      }, constraints, selection),
+    });
+    try {
+      await analyzer.start();
+      selection = 'usb';
+      await analyzer.start();
+      const during = tracks.map(t => t.readyState);
+      analyzer.stop();
+      return { requests, during, stopped: tracks.map(t => t.readyState) };
+    } finally {
+      analyzer.stop();
+      await source.close();
+    }
+  });
+  assert.deepEqual(result, {
+    requests: [
+      { request: { audio: true, video: false }, id: '' },
+      { request: { audio: { deviceId: { exact: 'usb' } }, video: false }, id: 'usb' },
+    ],
+    during: ['ended', 'live'],
+    stopped: ['ended', 'ended'],
+  });
+});
+
 browserTest('Studio remembers the camera cap and mirror, restores privacy and permits retry after failed capture', async (_t, { page, origin }) => {
   await page.goto(origin + '/?character=langcore');
   const button = (name) => page.getByRole('button', { name, exact: true });
