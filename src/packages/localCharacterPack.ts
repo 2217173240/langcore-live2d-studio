@@ -48,37 +48,23 @@ const OPTIONAL_LOCALES: readonly PackLocale[] = ['zh-TW', 'ja', 'ko'];
 
 const LOCAL_SAFE_PART_PATH_RE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.(?:png|webp)$/i;
 
+/** Prefer the authored image path, then the pack-relative parts/ path used by exported rigs. */
+export function localImagePaths(rawSrc: string): string[] {
+  const path = rawSrc.trim().replace(/^(?:\.\/)+/, '');
+  if (path.startsWith('/') || path.includes('..') || /[\\:?#%\u0000-\u001f\u007f]/.test(path)) return [];
+  const partsIdx = path.lastIndexOf('/parts/');
+  const candidates = partsIdx < 0 ? [path] : [path, path.slice(partsIdx + 1)];
+  return candidates.filter(candidate => LOCAL_SAFE_PART_PATH_RE.test(candidate));
+}
+
 function resolveLocalPartSrc(rawSrc: string, localAssetUrls: ReadonlyMap<string, string>): string {
-  const trimmed = rawSrc.trim();
-  if (
-    trimmed.includes('..') ||
-    /[\\:?#%\u0000-\u001f\u007f]/.test(trimmed)
-  ) {
-    throw new Error(`Unsafe local part path: "${rawSrc}"`);
+  const paths = localImagePaths(rawSrc);
+  if (!paths.length) throw new Error(`Unsafe local part path: "${rawSrc}"`);
+  for (const path of paths) {
+    const url = localAssetUrls.get(path) ?? localAssetUrls.get(path.toLowerCase());
+    if (url) return url;
   }
-  if (trimmed.startsWith('/')) {
-    throw new Error(`Absolute path not allowed in local rig: "${rawSrc}"`);
-  }
-  const stripped = trimmed.replace(/^(?:\.\/)+/, '');
-  let rel = stripped;
-  if (rel.startsWith('/')) {
-    throw new Error(`Absolute path not allowed in local rig: "${rawSrc}"`);
-  }
-  const partsIdx = rel.lastIndexOf('/parts/');
-  if (partsIdx >= 0) {
-    rel = rel.slice(partsIdx + 1);
-  }
-  if (!LOCAL_SAFE_PART_PATH_RE.test(rel)) {
-    throw new Error(`Invalid local part asset path: "${rawSrc}"`);
-  }
-  if (LOCAL_SAFE_PART_PATH_RE.test(stripped)) {
-    const direct = localAssetUrls.get(stripped) ?? localAssetUrls.get(stripped.toLowerCase());
-    if (direct) return direct;
-  }
-  const byRel = localAssetUrls.get(rel) ?? localAssetUrls.get(rel.toLowerCase());
-  if (byRel) return byRel;
-  const slashIdx = rel.lastIndexOf('/');
-  const baseName = slashIdx >= 0 ? rel.slice(slashIdx + 1) : rel;
+  const baseName = paths[0].slice(paths[0].lastIndexOf('/') + 1);
   const byName = localAssetUrls.get(baseName) ?? localAssetUrls.get(baseName.toLowerCase());
   if (byName) return byName;
   throw new Error(`Missing local part texture for "${rawSrc}"`);
@@ -252,32 +238,11 @@ function resolveLocalAvatarUrls(
 
   for (const candidate of rawCandidates) {
     if (typeof candidate !== 'string') continue;
-    const trimmed = candidate.trim();
-    if (
-      !trimmed ||
-      trimmed.startsWith('/') ||
-      trimmed.includes('..') ||
-      /[\\:?#%\u0000-\u001f\u007f]/.test(trimmed)
-    ) {
-      continue;
-    }
-    const stripped = trimmed.replace(/^(?:\.\/)+/, '');
-    if (!stripped || stripped.startsWith('/')) continue;
-    let url: string | undefined;
-    if (LOCAL_SAFE_PART_PATH_RE.test(stripped)) {
-      url = assetUrls.get(stripped) ?? assetUrls.get(stripped.toLowerCase());
-    }
-    if (!url) {
-      const partsIdx = stripped.lastIndexOf('/parts/');
-      if (partsIdx >= 0) {
-        const rel = stripped.slice(partsIdx + 1);
-        if (LOCAL_SAFE_PART_PATH_RE.test(rel)) {
-          url = assetUrls.get(rel) ?? assetUrls.get(rel.toLowerCase());
-        }
-      }
-    }
-    if (url && !resolved.includes(url)) {
-      resolved.push(url);
+    for (const path of localImagePaths(candidate)) {
+      const url = assetUrls.get(path) ?? assetUrls.get(path.toLowerCase());
+      if (!url) continue;
+      if (!resolved.includes(url)) resolved.push(url);
+      break;
     }
   }
 

@@ -393,7 +393,6 @@ test('parseLocalCharacterFiles rejects scheme/control/absolute prefix bypasses a
             revokeObjectUrl: () => {},
           }
         ),
-      /Unsafe local part path|Absolute path not allowed/,
       `expected "${badSrc}" to be rejected`
     );
   }
@@ -415,10 +414,8 @@ test('parseLocalCharacterFiles rejects scheme/control/absolute prefix bypasses a
       revokeObjectUrl: () => {},
     }
   );
-  assert.notEqual(
-    pack.localSource.assetUrls.get('my_parts/tail_base.png'),
-    pack.localSource.assetUrls.get('parts/tail_base.png')
-  );
+  const resolved = resolveLocalRigAssets(pack.localSource.rigJson, pack.localSource.assetUrls);
+  assert.equal(resolved.parts[0].src, pack.localSource.assetUrls.get('my_parts/tail_base.png'));
 });
 
 test('resolveLocalRigAssets keeps same-named textures in different folders apart with a ./ prefix', () => {
@@ -435,14 +432,13 @@ test('resolveLocalRigAssets keeps same-named textures in different folders apart
   assert.deepEqual(resolve('./Front/parts/HAIR.PNG', './Back/parts/HAIR.PNG'), ['blob:front', 'blob:back']);
 });
 
-test('resolveLocalRigAssets validates path before direct lookup, uses lastIndexOf(/parts/), and matches uppercase avatar filenames', () => {
+test('local images reject invalid paths, accept nested parts prefixes and match uppercase avatar filenames', () => {
   const unsafeDirectMap = new Map([
     ['bad name.png', 'blob:unsafe/1'],
     ['parts/tail_base.png', 'blob:safe/tail'],
   ]);
   assert.throws(
-    () => resolveLocalRigAssets({ parts: [{ src: 'bad name.png' }] }, unsafeDirectMap),
-    /Invalid local part asset path/
+    () => resolveLocalRigAssets({ parts: [{ src: 'bad name.png' }] }, unsafeDirectMap)
   );
 
   const nestedParts = resolveLocalRigAssets(

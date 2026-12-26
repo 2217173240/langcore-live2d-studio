@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
+import { writeZip } from '../src/export/zipWriter.ts';
 import { loadLocalAvatarPacks, parseLocalAvatarsIndex } from '../src/packages/localAvatarsFolder.ts';
+import { loadLocalCharacterFolder, loadLocalCharacterZip } from '../src/packages/localCharacterPack.ts';
 
 const ORIGIN = 'https://studio.example';
 const INDEX_URL = `${ORIGIN}/app/avatars/index.json`;
@@ -50,6 +56,81 @@ function rigJson(id) {
     parts: [part('body', `./characters/${id}/parts/body.png`, 0), part('hair_front', 'parts/hair_front.webp', 1)],
   };
 }
+
+test('ZIP, directory and startup imports preserve distinct texture bytes, custom portraits and URL ownership', async (t) => {
+  const front = readFileSync(new URL('../public/model/parts/brow_L.png', import.meta.url));
+  const back = readFileSync(new URL('../public/model/parts/brow_R.png', import.meta.url));
+  const portrait = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
+  const pack = {
+    ...packJson('duo'),
+    avatar: { candidates: ['../outside.png', './portraits/main.webp', 'front/parts/hair.png'] },
+  };
+  const rig = {
+    ...rigJson('duo'),
+    parts: [
+      part('front', './front/parts/hair.png', 0),
+      part('back', 'back/parts/hair.png', 1),
+      part('legacy', 'model/parts/old/parts/eyes.png', 2),
+    ],
+  };
+  const files = new Map([
+    ['duo/pack.json', Buffer.from(JSON.stringify(pack))],
+    ['duo/rig.json', Buffer.from(JSON.stringify(rig))],
+    ['duo/front/parts/hair.png', front],
+    ['duo/back/parts/hair.png', back],
+    ['duo/parts/eyes.png', front],
+    ['duo/portraits/main.webp', portrait],
+  ]);
+  const visited = [];
+  const server = createServer((req, res) => {
+    visited.push(req.url);
+    if (req.url === '/avatars/index.json') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{"packs":["duo"]}');
+      return;
+    }
+    const bytes = files.get(req.url.slice('/avatars/'.length));
+    const mime = req.url.endsWith('.json') ? 'application/json' : req.url.endsWith('.webp') ? 'image/webp' : 'image/png';
+    res.writeHead(200, { 'content-type': bytes ? mime : 'text/html' }).end(bytes ?? '<html></html>');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+
+  const zip = writeZip(Array.from(files, ([path, data]) => ({ path, data })));
+  const directory = Array.from(files, ([path, data]) =>
+    Object.defineProperty(new File([data], path.split('/').at(-1)), 'webkitRelativePath', { value: path })
+  );
+  const read = async (url) => Buffer.from(await (await fetch(url)).arrayBuffer());
+  async function check([loaded]) {
+    let urls;
+    try {
+      await loadCharacterRigWithFallback({
+        pack: loaded,
+        loadIntoRenderer: async ({ parts }) => {
+          urls = parts.map(p => p.src);
+          assert.deepEqual(await Promise.all(urls.map(read)), [front, back, front]);
+        },
+      });
+      assert.deepEqual(await Promise.all(loaded.avatar.candidates.map(read)), [portrait, front]);
+    } finally {
+      loaded.localSource.revoke();
+    }
+    for (const url of [...urls, ...loaded.avatar.candidates]) await assert.rejects(fetch(url), TypeError);
+  }
+  await check(await loadLocalCharacterZip(zip));
+  await check(await loadLocalCharacterFolder(directory));
+  const startup = await loadLocalAvatarPacks({
+    indexUrl: `http://127.0.0.1:${server.address().port}/avatars/index.json`,
+    reservedIds: new Set(),
+  });
+  assert.deepEqual(startup.failures, []);
+  await check(startup.packs);
+  assert.ok(!visited.some(path => path.includes('outside')));
+  assert.equal(visited.filter(path => path === '/avatars/duo/front/parts/hair.png').length, 1);
+});
 
 function json(body) {
   return { status: 200, type: 'application/json', body: JSON.stringify(body) };
@@ -315,7 +396,7 @@ test('caller AbortSignal cancels in-flight fetch, skips remaining folders, and r
   assert.ok(!baseHost.requests.some((u) => u.includes('/third/')), 'remaining folders must not be fetched');
 });
 
-test('pre-fetch ID collision skips rig.json and textures, and textureRel blocks prefix bypasses while preserving my_parts/', async () => {
+test('startup imports skip conflicting IDs and reject unsafe paths while preserving my_parts/', async () => {
   const b = blobs();
   const makeRigWithSrc = (id, src) => ({
     ...rigJson(id),
@@ -335,7 +416,10 @@ test('pre-fetch ID collision skips rig.json and textures, and textureRel blocks 
     [`${ORIGIN}/app/avatars/bslash-bypass/rig.json`]: json(makeRigWithSrc('bslash_bypass', 'a\\parts/body.png')),
     [`${ORIGIN}/app/avatars/ctrl-bypass/pack.json`]: json(packJson('ctrl_bypass')),
     [`${ORIGIN}/app/avatars/ctrl-bypass/rig.json`]: json(makeRigWithSrc('ctrl_bypass', 'a\u0000/parts/body.png')),
-    [`${baseMyParts}/pack.json`]: json(packJson('custom_dir')),
+    [`${baseMyParts}/pack.json`]: json({
+      ...packJson('custom_dir'),
+      avatar: { candidates: ['my_parts/body.png'] },
+    }),
     [`${baseMyParts}/rig.json`]: json(makeRigWithSrc('custom_dir', 'my_parts/body.png')),
     [`${baseMyParts}/my_parts/body.png`]: { status: 200, type: 'image/png', body: PNG },
   });
