@@ -1934,6 +1934,71 @@ test('numeric string durationSec is honored like on main', async () => {
   }
 });
 
+test('a clip ends with audio shorter than its text estimate unless durationSec or keyframes ask for more', async () => {
+  const stubs = installBrowserStubs();
+  const clock = withFakePerfNow();
+  try {
+    const engine = new AgentDriverEngine(makeEngineHooks());
+    engine.connect('ws://stub');
+    const ws = stubs.socket();
+    await waitFor(() => ws.sent.length > 0, 2000, 1);
+    const hasEvent = (event, requestId) =>
+      ws.sent.some((m) => m.type === 'event' && m.event === event && m.requestId === requestId);
+
+    const audioSec = 1;
+    const text = 'This sentence is estimated to take clearly longer than one second to say out loud.';
+    const cases = [
+      { requestId: 'short-audio', extra: {}, expectedSec: audioSec },
+      { requestId: 'explicit-duration', extra: { durationSec: 2 }, expectedSec: 2 },
+      {
+        requestId: 'long-keyframes',
+        extra: {
+          keyframes: [
+            { t: 0, params: { ParamAngleX: 0 } },
+            { t: 3, params: { ParamAngleX: 10 } },
+          ],
+        },
+        expectedSec: 3,
+      },
+    ];
+    for (const { requestId, extra } of cases) {
+      ws.serverSend({
+        type: 'perform',
+        requestId,
+        mode: 'queue',
+        payload: { speech: { text, audioUrl: 'http://127.0.0.1:1/short.wav' }, ...extra },
+        allowAudio: true,
+        allowRecord: false,
+      });
+    }
+
+    for (const [index, { requestId, expectedSec }] of cases.entries()) {
+      assert.ok(await waitFor(() => FakeAudio.instances.length > index, 2000, 1), `${requestId} should create audio`);
+      const audio = FakeAudio.instances[index];
+      audio.duration = audioSec;
+      audio.emit('loadedmetadata');
+      assert.ok(await waitFor(() => hasEvent('started', requestId), 2000, 1), `${requestId} should start`);
+
+      let elapsedMs = 0;
+      while (!hasEvent('done', requestId) && elapsedMs < 20_000) {
+        clock.advance(50);
+        elapsedMs += 50;
+        audio.currentTime = Math.min(audioSec, elapsedMs / 1000);
+        if (elapsedMs >= audioSec * 1000 && !audio.ended) {
+          audio.ended = true;
+          audio.emit('ended');
+        }
+        engine.sample({ ParamMouthOpenY: 0 }, 0.05);
+      }
+      assert.equal(elapsedMs / 1000, expectedSec, `${requestId} finished at the wrong time`);
+    }
+    engine.dispose();
+  } finally {
+    clock.restore();
+    stubs.restore();
+  }
+});
+
 test('audio element error and external pause let the active clip finish', async () => {
   const stubs = installBrowserStubs();
   const clock = withFakePerfNow();

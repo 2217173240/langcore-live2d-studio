@@ -1023,7 +1023,11 @@ export class AgentDriverEngine {
       addAudioListener('loadedmetadata', () => {
         if (this.disposed || seq !== this.clipSeq || this.active !== clip) return;
         if (Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
-          clip.durationSec = Math.max(clip.durationSec, audioEl.duration);
+          clip.durationSec = resolveClipDurationSec(
+            clip.payload,
+            getKeyframesDurationSec(clip.payload.keyframes),
+            audioEl.duration
+          );
           if (clip.visemeTimeline && clip.visemeTimeline.totalMs > 0) {
             const factor = (audioEl.duration * 1000) / clip.visemeTimeline.totalMs;
             clip.visemeTimeline = scaleTimeline(clip.visemeTimeline, factor);
