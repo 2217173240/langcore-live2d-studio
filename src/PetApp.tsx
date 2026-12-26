@@ -20,7 +20,8 @@ import {
 import { listExpressionPresets, resolveExpressionPreset } from './characters/expressions';
 import { configureRigPhysics } from './characters/rigPhysics';
 import { composePartStates, resolveEffectivePartVisibility } from './characters/partVisibility';
-import { Live2DPhysicsEngine, Live2DWebGLRenderer, parseRigManifest } from 'banana-live2d-player';
+import { Live2DPhysicsEngine, Live2DWebGLRenderer } from 'banana-live2d-player';
+import { parseStudioRig } from './characters/studioRig';
 import { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
 import {
   createMicLipEnvelopeState,
@@ -603,7 +604,7 @@ export function PetApp() {
         const res = await fetch(pack.rigUrl);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const rawJson: unknown = await res.json();
-        const data = parseRigManifest(rawJson, pack.id);
+        const data = parseStudioRig(rawJson, pack);
         if (cancelled) return;
         const defaults: Record<string, boolean> = {};
         const opacities: Record<string, number> = {};

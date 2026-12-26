@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseRigManifest } from 'banana-live2d-player';
+import { parseStudioRig } from '../src/characters/studioRig.ts';
 import {
   formatExpressionLabel,
   listExpressionPresets,
@@ -65,6 +66,13 @@ function createSyntheticRig() {
     ],
   };
 }
+
+test('Studio presets enable undeclared ear glow and respect an explicit opt-out', () => {
+  const raw = createSyntheticRig();
+  assert.equal(parseStudioRig(raw, { id: 'synthetic' }).capabilities.ledGlow, true);
+  raw.parts[2].ledGlow = false;
+  assert.equal(parseStudioRig(raw, { id: 'synthetic' }).capabilities.ledGlow, false);
+});
 
 test('mutating rig.json ledGlow or faceTurn updates contentHash and capabilities', () => {
   const base = parseRigManifest(createSyntheticRig(), 'synthetic');
