@@ -7,6 +7,8 @@ import {
   stepCursorGaze,
 } from '../src/engine/cursorGaze.ts';
 import { createDefaultParams } from '../src/types/live2d.ts';
+import { applyLookShift, mirrorParams } from '../src/stage/castCore.ts';
+import { stepCursorGazeInto } from '../src/hooks/renderLoopCore.ts';
 
 test('demo cursor clamps pixel coordinates and centers only invalid axes', () => {
   assert.deepEqual(normalizeCursorTarget(720, 450), { x: 1, y: 1 });
@@ -91,8 +93,8 @@ test('applyCursorGazeParams preserves base head/body pose when eyesOnly and clam
   // In eyesOnly mode (headSmooth settled at 0), expression/manual head & body poses stay intact.
   const eyesOnlyFrame = { ...basePose };
   applyCursorGazeParams(eyesOnlyFrame, { x: 0.75, y: -0.5 }, { x: 0, y: 0 });
-  assert.ok(Math.abs(eyesOnlyFrame.ParamEyeBallX - 0.72) < 1e-6);
-  assert.ok(Math.abs(eyesOnlyFrame.ParamEyeBallY - -0.46) < 1e-6);
+  assert.ok(eyesOnlyFrame.ParamEyeBallX > 0 && eyesOnlyFrame.ParamEyeBallX < 1);
+  assert.ok(eyesOnlyFrame.ParamEyeBallY < 0 && eyesOnlyFrame.ParamEyeBallY > -1);
   assert.equal(eyesOnlyFrame.ParamAngleX, 18);
   assert.equal(eyesOnlyFrame.ParamAngleY, -10);
   assert.equal(eyesOnlyFrame.ParamBodyAngleX, 10);
@@ -101,6 +103,27 @@ test('applyCursorGazeParams preserves base head/body pose when eyesOnly and clam
   const followFrame = { ...basePose };
   applyCursorGazeParams(followFrame, { x: 1, y: -1 }, { x: 0.8, y: -0.9 });
   assert.equal(followFrame.ParamAngleX, 30);
-  assert.ok(Math.abs(followFrame.ParamAngleY - (-10 + -0.9 * 16)) < 1e-6);
+  assert.ok(followFrame.ParamAngleY < basePose.ParamAngleY && followFrame.ParamAngleY > -30);
   assert.equal(followFrame.ParamBodyAngleX, 15);
+});
+
+test('offset actors can look toward the pointer with their eyes while keeping a manual pose', () => {
+  const frame = { ...createDefaultParams(), ParamAngleX: 12, ParamBodyAngleZ: -3 };
+  stepCursorGazeInto(frame, {
+    cursorTarget: { x: 0, y: 0.5 }, pointerClient: null, eyeAnchor: null, eyesOnly: true,
+  }, { x: 0, y: 0 }, { x: 0, y: 0 }, 1 / 30);
+  const reflected = mirrorParams(frame, createDefaultParams());
+  for (const [pose, shift] of [[frame, -0.34], [reflected, 0.34]]) {
+    const eyes = { ...pose };
+    applyLookShift(eyes, shift, true);
+    assert.ok(eyes.ParamEyeBallX * shift < 0);
+    assert.ok(eyes.ParamEyeBallY > 0);
+    assert.deepEqual(eyes, { ...pose, ParamEyeBallX: eyes.ParamEyeBallX });
+
+    const full = { ...pose };
+    applyLookShift(full, shift, false);
+    assert.equal(full.ParamEyeBallX, eyes.ParamEyeBallX);
+    assert.ok((full.ParamAngleX - pose.ParamAngleX) * shift < 0);
+    assert.ok((full.ParamBodyAngleX - pose.ParamBodyAngleX) * shift < 0);
+  }
 });

@@ -588,7 +588,8 @@ export function useMainStageRenderLoop(
                 physicsConfigRef.current,
                 guestBlink,
                 undefined,
-                guestLookAtCursor
+                guestLookAtCursor,
+                remoteFrame.cursorEyesOnly
               );
             }
           } else {
@@ -867,7 +868,7 @@ export function useMainStageRenderLoop(
           else Object.assign(scratch, working);
           if (lookAtCursor) {
             const shift = cast.main.offsetX * renderOptionsRef.current.zoom;
-            applyLookShift(scratch, cast.main.mirror ? -shift : shift);
+            applyLookShift(scratch, cast.main.mirror ? -shift : shift, cursorEyesOnlyRef.current);
           }
           Object.assign(mainHeldParamsRef.current, scratch);
           mainInput = scratch;
@@ -915,7 +916,7 @@ export function useMainStageRenderLoop(
           obsSocketRef.current.sendFrame({
             params: encodedFinal,
             ...(encodedControl
-              ? { control: encodedControl, allowAutoBlink, lookAtCursor }
+              ? { control: encodedControl, allowAutoBlink, lookAtCursor, cursorEyesOnly: cursorEyesOnlyRef.current }
               : {}),
             ...(obsPhysicsResetSeqRef.current > 0
               ? { physicsResetSeq: obsPhysicsResetSeqRef.current }
@@ -1006,7 +1007,8 @@ export function useMainStageRenderLoop(
               physicsConfigRef.current,
               allowAutoBlink,
               externalForce,
-              lookAtCursor
+              lookAtCursor,
+              cursorEyesOnlyRef.current
             );
           }
         } else {
