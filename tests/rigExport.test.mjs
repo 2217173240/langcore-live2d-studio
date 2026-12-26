@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { DEFAULT_PHYSICS_CHAINS, parseRigManifest } from 'banana-live2d-player';
 import { augmentRigManifest, DEFAULT_PLACEMENT } from '../src/accessories/userAccessories.ts';
+import { loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
 import { prepareRigExport } from '../src/packages/localCharacterPack.ts';
 
 const read = (file) => readFileSync(new URL('../' + file, import.meta.url));
@@ -21,6 +22,32 @@ test('Studio rig export keeps the badge attached to its authored shirt region', 
   const seed = JSON.parse(read('src/characters/ai-seed/pack.json'));
   const base = parseRigManifest(JSON.parse(read('public/characters/ai-seed/rig.json')), seed.id);
   assert.deepEqual(reopen(seed, base).glue, base.glue);
+});
+
+test('reopening a hosted rig preserves off-center mirrored seams and expression brushes', async (t) => {
+  const raw = structuredClone(langcore);
+  raw.mirrorAxisX = 420;
+  raw.glue = [
+    { id: 'ear_L', a: 'cat_ear_L', b: 'face_base', near: 10, within: [480, 180, 40, 20] },
+    { id: 'ear_R', mirrorOf: 'ear_L' },
+  ];
+  raw.blends = [
+    { id: 'raise_L', param: 'ParamBrowLY', keys: [0, 1],
+      parts: { brow_L: { 1: { brushes: [{ at: [482, 230], r: 12, move: [2, -3] }] } } } },
+    { id: 'raise_R', mirrorOf: 'raise_L' },
+  ];
+  const rigUrl = URL.createObjectURL(new Blob([JSON.stringify(raw)], { type: 'application/json' }));
+  t.after(() => URL.revokeObjectURL(rigUrl));
+  const { baseData } = await loadCharacterRigWithFallback({
+    pack: { ...pack, rigUrl },
+    loadIntoRenderer: async (rig) => {
+      assert.equal(rig.glue[1].within.x, 320);
+      assert.deepEqual(rig.blends[1].parts[0].shapes[1].brushes[0].at, [358, 230]);
+    },
+  });
+  const saved = reopen(pack, baseData);
+  assert.deepEqual(saved.glue, baseData.glue);
+  assert.deepEqual(saved.blends, baseData.blends);
 });
 
 test('rig export keeps persistent accessories and excludes the local PNG after the session', (t) => {

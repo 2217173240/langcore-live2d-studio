@@ -3,7 +3,7 @@ import type {
   CharacterRenderConfig,
   EyeGazeConfig,
   RigCapabilities,
-  RigManifest as ParsedRigManifest,
+  RigManifest,
 } from 'banana-live2d-player';
 import type { Creator } from './creator';
 import type { ExpressionPreset } from '../types/live2d';
@@ -12,9 +12,11 @@ export type {
   CharacterId,
   CharacterRenderConfig,
   EyeGazeConfig,
-  ParsedRigManifest,
   RigCapabilities,
 };
+
+/** The player resolves mirrors during parsing. Studio also needs their axis when saving the rig. */
+export type ParsedRigManifest = RigManifest & { readonly mirrorAxisX?: number };
 
 export type PackLocale = 'zh-CN' | 'zh-TW' | 'en' | 'ja' | 'ko';
 

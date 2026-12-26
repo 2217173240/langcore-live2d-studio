@@ -162,7 +162,7 @@ export function prepareRigExport(
       return within ? { ...seam, within: [within.x, within.y, within.w, within.h] } : seam;
     }),
     // Retain authored control grids, mirrors and overrides when the local source is available.
-    mirrorAxisX: authored?.mirrorAxisX,
+    mirrorAxisX: authored?.mirrorAxisX ?? source.mirrorAxisX,
     head9Axis: authored ? authored.head9Axis : head9Axis && { parallaxScale: head9Axis.parallaxScale },
     deformers: authored ? authored.deformers : head9Axis?.deformers?.map(
       ({ id, name, parent, parts, bounds, lattice, type, origin, keyforms }) => ({

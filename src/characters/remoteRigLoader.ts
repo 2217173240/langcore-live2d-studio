@@ -225,6 +225,9 @@ export async function loadCharacterRigWithFallback<
     let editKey: string;
     try {
       baseData = parseRigManifest(rawJson, pack.id, source.parseOptions);
+      if (isRecord(rawJson) && typeof rawJson.mirrorAxisX === 'number') {
+        baseData = { ...baseData, mirrorAxisX: rawJson.mirrorAxisX };
+      }
       // Compare the successful rig using the same URL base on both attempts. The renderer
       // still needs the actual CDN's texture URLs and cache hash.
       const comparison = rigForEditKey(rawJson);
