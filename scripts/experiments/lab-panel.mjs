@@ -103,7 +103,7 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
     <div id="voice-lab-body">
       <p class="lab-privacy"></p>
       <p id="voice-lab-format"></p>
-      <div class="lab-row">
+      <div class="lab-row lab-file">
         <input type="file" id="voice-lab-file" accept=".wav,audio/wav,audio/x-wav" hidden>
         <button type="button" class="lab-choose" aria-describedby="voice-lab-format"></button>
         <bdi></bdi>
@@ -164,6 +164,7 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
     const playing = phase === 'playing';
     const checking = task === 'checking';
     const retry = phase === 'error' && (error === 'owner' || error === 'audio');
+    panel.classList.toggle('lab-playing', playing);
     // The controller retires an in-flight read when a file is replaced or cleared.
     file.disabled = choose.disabled = clear.disabled = playing;
     clear.hidden = !name;

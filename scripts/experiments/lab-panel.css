@@ -66,6 +66,7 @@
 #voice-lab [aria-expanded="false"] svg { transform: rotate(180deg); }
 #voice-lab select {
   flex: 1;
+  height: 36px;
   min-width: 0;
   padding-inline: 6px;
 }
@@ -154,6 +155,8 @@
 }
 @media (max-width: 1023px) and (orientation: portrait) {
   #voice-lab { max-height: 54dvh; }
+  /* Keep the mouth, stop button and handoff visible while file selection is locked. */
+  #voice-lab.lab-playing :is(.lab-privacy, .lab-file, #voice-lab-format) { display: none; }
   /* Keep the collapsed lab above Studio's 42dvh mobile sheet and its toolbar. */
   #root:has(.studio-sheet) ~ #voice-lab:has([aria-expanded="false"]) {
     bottom: calc(max(10px, env(safe-area-inset-bottom)) + 74px + 42dvh);
