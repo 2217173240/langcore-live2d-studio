@@ -8,6 +8,9 @@ const read = path => readFileSync(new URL('../../' + path, import.meta.url));
 function outfitPack() {
   const pack = JSON.parse(read('src/characters/langcore/pack.json'));
   const rig = read('public/model/rig.json');
+  const parts = JSON.parse(rig).parts;
+  // Isolate the ribbon so its removal is observable in the WebGL output, even with idle motion.
+  const onlyRibbon = Object.fromEntries(parts.map(({ id }) => [id, id === 'ribbon_R']));
   pack.id = 'outfit-visibility';
   pack.i18n.en.name = 'Outfit preview';
   pack.expressions = [
@@ -15,14 +18,14 @@ function outfitPack() {
       id: 'unworn', name: 'Unworn',
       partVisibility: { hip_pouch_ribbon_L: false, ribbon_R: false, strap_L: false, strap_R: false },
     },
-    { id: 'worn', name: 'Worn', partVisibility: { ribbon_R: true } },
+    { id: 'worn', name: 'Worn', partVisibility: onlyRibbon },
   ];
   const files = {
     'pack.json': strToU8(JSON.stringify(pack)),
     'avatar.png': read('public/model/avatar.png'),
     'rig.json': rig,
   };
-  for (const { src } of JSON.parse(rig).parts) {
+  for (const { src } of parts) {
     files['parts/' + src.split('/').at(-1)] = read('public/' + src);
   }
   return Buffer.from(zipSync(files, { level: 0 }));
@@ -49,6 +52,15 @@ browserTest('outfit actions and undo follow the layers shown by a local expressi
     await page.getByText(`Outfit Accessories (${n}/4)`, { exact: true }).waitFor();
     assert.equal(await outfit.innerText(), n > 0 ? 'Take Off' : 'Put Back');
   };
+  const expectPaint = visible => page.waitForFunction(expected => {
+    const stage = document.querySelector('main canvas.stage-canvas-transition');
+    if (!stage?.width || !stage.height) return false;
+    const probe = document.createElement('canvas');
+    const ctx = probe.getContext('2d');
+    ctx.drawImage(stage, 0, 0, probe.width, probe.height);
+    const pixels = ctx.getImageData(0, 0, probe.width, probe.height).data;
+    return pixels.some((value, i) => i % 4 === 3 && value > 0) === expected;
+  }, visible);
   await expectCount(0);
   await outfit.click();
   await expectCount(4);
@@ -57,12 +69,16 @@ browserTest('outfit actions and undo follow the layers shown by a local expressi
   await expectCount(0);
   await page.locator('[data-expr-id=worn]').click();
   await expectCount(1);
+  await expectPaint(true);
   await outfit.click();
   await expectCount(0);
+  await expectPaint(false);
   await page.keyboard.press('Control+z');
   await expectCount(1);
+  await expectPaint(true);
   await page.keyboard.press('Control+Shift+z');
   await expectCount(0);
+  await expectPaint(false);
 });
 
 browserTest('the workshop defers gallery metadata and lazy-loads expanded covers', async (t, { page, origin }) => {
