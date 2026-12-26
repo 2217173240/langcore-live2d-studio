@@ -2427,7 +2427,9 @@ export function App() {
     (landmarks: Array<{ x: number; y: number; z: number }>, privacyMode: boolean) => {
       const cv = overlayCanvasRef.current;
       if (!cv) {
-        overlayDrawStateRef.current.canvas = null;
+        if (overlayDrawStateRef.current.canvas) {
+          overlayDrawStateRef.current = createLandmarksOverlayDrawState();
+        }
         return;
       }
       const ctx = cv.getContext('2d');
@@ -2506,6 +2508,12 @@ export function App() {
     },
     []
   );
+
+  // Stopping tracking produces no final empty frame. Clear the retained preview and its coordinates.
+  useEffect(() => {
+    if (trackingMode === 'webcam' && (webcamRunning || mockTrackingActive)) return;
+    if (overlayDrawStateRef.current.canvas) drawLandmarksOverlay([], true);
+  }, [drawLandmarksOverlay, mockTrackingActive, overlayDrawStateRef, trackingMode, webcamRunning]);
 
   // Main 60-120 FPS animation loop (zero per-frame React FPS state re-renders, zero working-object alloc)
   const drawnStageRef = useMainStageRenderLoop({

@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict';
 import { browserTest } from '../helpers/browser.mjs';
 
+browserTest('stopping a showcase clears the last face overlay without another tracking frame', async (t, { page, origin }) => {
+  await page.goto(origin + '/?mode=manual&char=langcore');
+  await page.waitForFunction(() => typeof window.__studioDemo?.setMockTracking === 'function');
+  await page.evaluate(async () => {
+    const { portraitLandmarks } = await import('/tests/helpers/portraitLandmarks.mjs');
+    window.__studioDemo.setMockTracking({ enabled: true, landmarks: await portraitLandmarks() });
+  });
+  const overlay = await page.locator('video + canvas').elementHandle();
+  const expectPaint = painted => page.waitForFunction(({ canvas, painted }) => {
+    const rgba = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    return rgba.some((value, index) => index % 4 === 3 && value > 0) === painted;
+  }, { canvas: overlay, painted });
+  await expectPaint(true);
+  await page.evaluate(() => window.__studioDemo.setMockTracking(null));
+  await expectPaint(false);
+});
+
 browserTest('skipped animation frames accrue time and stopping also retires the OBS worker', async (t, { page, origin }) => {
   await page.goto(origin + '/__blank');
   const result = await page.evaluate(async () => {
