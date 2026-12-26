@@ -126,3 +126,68 @@ browserTest('a finger on the mobile panel cannot pinch the stage or borrow a swi
   await touch('touchEnd');
   await panel.waitFor({ state: 'hidden' });
 });
+
+browserTest('each continuous touch edit of the mouth pose takes one undo, even with a second finger', async (_, app) => {
+  const { page } = app;
+  const { touch } = await openPhone(app);
+  const button = name => page.getByRole('button', { name, exact: true });
+  await button('Manual').click();
+  await button('Params').click();
+  await button('Mouth').click();
+  const open = page.getByRole('slider', { name: 'Mouth Open' });
+  const smile = page.getByRole('slider', { name: 'Smile / Pout' });
+  const pose = () => Promise.all([open.inputValue(), smile.inputValue()]);
+  const point = async slider => {
+    const { x, y, width, height } = await slider.boundingBox();
+    return ratio => [x + width * ratio, y + height / 2];
+  };
+  const mouth = await point(open);
+  const lips = await point(smile);
+  const initial = await pose();
+  const stage = [130, 190];
+  await touch('touchStart', mouth(0.2));
+  await touch('touchMove', mouth(0.3));
+  await touch('touchStart', mouth(0.3), stage);
+  await touch('touchMove', mouth(0.5), stage);
+  await touch('touchMove', mouth(0.7), stage);
+  await touch('touchEnd');
+  const first = await pose();
+  assert.notEqual(first[0], initial[0]);
+  assert.equal(first[1], initial[1]);
+  await touch('touchStart', mouth(0.7), lips(0.5));
+  await touch('touchMove', mouth(0.5), lips(0.4));
+  await touch('touchMove', mouth(0.3), lips(0.2));
+  await touch('touchEnd');
+  const second = await pose();
+  assert.notEqual(second[0], first[0]);
+  assert.notEqual(second[1], first[1]);
+  await button('Undo').click();
+  assert.deepEqual(await pose(), first);
+  await button('Undo').click();
+  assert.deepEqual(await pose(), initial);
+  assert.ok(await button('Undo').isDisabled());
+  await button('Redo').click();
+  assert.deepEqual(await pose(), first);
+  await button('Redo').click();
+  assert.deepEqual(await pose(), second);
+});
+
+browserTest('reopening Params on a narrow phone keeps the selected group in reach', async (_, { page, origin }) => {
+  await page.setViewportSize({ width: 734, height: 343 });
+  await page.goto(origin + '/');
+  const button = name => page.getByRole('button', { name, exact: true });
+  await button('Params').click();
+  const output = button('Physics Output');
+  await output.click();
+  await button('Close panel').click();
+  await page.setViewportSize({ width: 320, height: 658 });
+  await button('Params').click();
+  const panel = page.getByRole('region', { name: 'Control panel' });
+  await panel.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  assert.equal(await output.getAttribute('aria-pressed'), 'true');
+  // Locator clicks would scroll the selected group into view on their own.
+  assert.ok(await output.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  }));
+});

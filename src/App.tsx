@@ -1266,19 +1266,28 @@ export function App() {
     pushSharedControl({ trackingConfig: next });
   }, [pushSharedControl]);
 
-  // Capture one undo step per drag or held arrow key, independent of event rate.
-  const rangeEditRef = useRef<{ input: string | number; rangeKey?: string } | null>(null);
+  // Overlapping slider drags edit one pose. Only fingers on sliders keep that edit open.
+  const rangeEditRef = useRef<{ input: string | Set<number>; rangeKey?: string } | null>(null);
   useEffect(() => {
     const begin = (event: PointerEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent && !isSliderKeyboardKey(event.key)) return;
-      const input = event instanceof KeyboardEvent ? event.key : event.pointerId;
-      if (event instanceof KeyboardEvent && event.repeat && rangeEditRef.current?.input === input) return;
-      rangeEditRef.current = event.target instanceof HTMLInputElement && event.target.type === 'range' ? { input } : null;
+      const active = rangeEditRef.current?.input;
+      const slider = event.target instanceof HTMLInputElement && event.target.type === 'range';
+      if (event instanceof KeyboardEvent) {
+        if (!isSliderKeyboardKey(event.key) || (event.repeat && active === event.key)) return;
+        rangeEditRef.current = slider ? { input: event.key } : null;
+      } else if (active instanceof Set && !active.has(event.pointerId)) {
+        if (slider) active.add(event.pointerId);
+      } else {
+        rangeEditRef.current = slider ? { input: new Set([event.pointerId]) } : null;
+      }
     };
     const end = (event: Event) => {
       // A modifier key can be released in the middle of a drag or held arrow.
-      if (event instanceof KeyboardEvent && event.key !== rangeEditRef.current?.input) return;
-      if (event instanceof PointerEvent && event.pointerId !== rangeEditRef.current?.input) return;
+      const active = rangeEditRef.current?.input;
+      if (event instanceof KeyboardEvent && event.key !== active) return;
+      if (event instanceof PointerEvent) {
+        if (!(active instanceof Set) || !active.delete(event.pointerId) || active.size) return;
+      }
       rangeEditRef.current = null;
     };
     window.addEventListener('pointerdown', begin, true);
@@ -1321,9 +1330,10 @@ export function App() {
 
   const pushHistory = useCallback(
     (label: string, rangeKey?: string) => {
-      if (rangeKey && rangeEditRef.current !== null) {
-        if (rangeEditRef.current.rangeKey === rangeKey) return;
-        rangeEditRef.current.rangeKey = rangeKey;
+      const edit = rangeEditRef.current;
+      if (rangeKey && edit) {
+        if (edit.rangeKey && (edit.input instanceof Set || edit.rangeKey === rangeKey)) return;
+        edit.rangeKey = rangeKey;
       } else {
         rangeEditRef.current = null;
       }
