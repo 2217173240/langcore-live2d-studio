@@ -90,7 +90,7 @@
 
 ## キャラクター一覧
 
-画像をクリックすると Studio でキャラクターを試せます。 [作者と出典](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+画像をクリックすると Studio でキャラクターを試せます。Dafeiyu を表示するには、開発サーバーの起動前またはビルド前に `VITE_SHOW_DAFEIYU=1` を設定してください。 [作者と出典](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 <p align="center">
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./previews/langcore.webp" alt="語核ちゃん" width="18.8%" /></a>

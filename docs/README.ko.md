@@ -90,7 +90,7 @@
 
 ## 캐릭터 갤러리
 
-이미지를 누르면 Studio에서 해당 캐릭터를 체험할 수 있습니다. [작가 및 출처](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+이미지를 누르면 Studio에서 해당 캐릭터를 체험할 수 있습니다. Dafeiyu를 표시하려면 개발 서버를 시작하거나 빌드하기 전에 `VITE_SHOW_DAFEIYU=1`을 설정하세요. [작가 및 출처](../public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
 
 <p align="center">
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./previews/langcore.webp" alt="랑코어" width="18.8%" /></a>

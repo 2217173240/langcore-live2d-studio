@@ -90,7 +90,7 @@ Desktop Pet Mode · Frameless Windows overlay with click-through and proportiona
 
 ## Character gallery
 
-Select a character to try it in Studio. [Art credits and sources](./public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
+Select a character to try it in Studio. To show Dafeiyu, set `VITE_SHOW_DAFEIYU=1` before starting the dev server or building. [Art credits and sources](./public/characters/CREDITS.md) · [CC BY-NC-ND 4.0](./docs/ASSETS_LICENSE.md)
 
 <p align="center">
   <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/?char=langcore"><img src="./docs/previews/langcore.webp" alt="LangCore" width="18.8%" /></a>
@@ -178,7 +178,7 @@ The LangCore rig starts with one sheet split into 47 layers using Nano Banana 3.
 - **Physics3 Coupled Multi-Pendulums** ([`physics.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/physics.ts)): 12 coupled spring-pendulum chains for bangs, 2-stage side/back hair, bouncy ahoge, cat ears, 2D eye-jelly highlights, outer eyelash micro-wiggle, pleated skirt, dangling ribbons, 3-stage tail, and head pendant.
 - **100% Local Privacy Face Tracking** ([`faceTracker.ts`](https://github.com/banana-live2d/banana-live2d-player/blob/main/src/engine/faceTracker.ts)): Bundled MediaPipe Face Landmarker (ARKit 52) + per-channel One-Euro adaptive filter + microphone lip-sync + **Privacy Mode** (enabled by default; renders dark facial landmarks only, hiding raw webcam video).
 - **Interactive Layer Zoom Lightbox**: Click any of the 47 layers to inspect transparent RGBA details at `50%–500%` zoom with light/dark checkerboard toggle and single-layer PNG download.
-- **Transparent Desktop Pet Mode** (local dev): Click **Desktop Pet** in the toolbar during `pnpm run dev` to pop out the active Live2D character (including custom imported characters) into a frameless, always-on-top transparent Windows overlay with pixel-accurate click-through (`Ctrl + Left Click` toggle), 120Hz dragging & proportional wheel/corner resizing, right-click & system tray menu, and background-safe face tracking & lip-sync.
+- **Desktop Pet**. On Windows, run `pnpm run dev` and click **Desktop Pet** in the toolbar. The transparent, always-on-top window supports dragging, proportional resizing, click-through (`Ctrl + Left Click`), tray controls, face tracking and lip-sync. Choose a built-in character or a pack installed in the project source. Characters loaded from ZIPs, folders, the local avatars directory or extension repositories are available only in Studio.
 - **Desktop & Mobile Adaptive + 5 Languages**: Material Design 3 + Apple HIG frosted-glass UI with **简体中文 / 繁體中文 / English / 日本語 / 한국어**, light/dark themes, multi-touch pinch/pan/follow gestures, and non-blocking mobile bottom sheets.
 
 </details>
