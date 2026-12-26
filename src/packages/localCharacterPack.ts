@@ -408,7 +408,8 @@ export function parseLocalCharacterFiles(
       const assetUrls = new Map<string, string>();
       const avatarUrls: string[] = [];
 
-      for (const { path: rel, bytes } of imagesByDir.get(baseDir) ?? []) {
+      const images = imagesByDir.get(baseDir) ?? [];
+      for (const { path: rel, bytes } of images) {
         const blobUrl = opts.createObjectUrl(bytes, mimeForImagePath(rel));
         packAllocated.push(blobUrl);
         allocatedAll.push(blobUrl);
@@ -418,15 +419,17 @@ export function parseLocalCharacterFiles(
           avatarUrls.push(blobUrl);
         }
         assetUrls.set(rel, blobUrl);
-        assetUrls.set(rel.toLowerCase(), blobUrl);
-        const slashIdx = rel.lastIndexOf('/');
-        if (slashIdx >= 0) {
-          const baseName = rel.slice(slashIdx + 1);
-          if (!assetUrls.has(baseName)) {
-            assetUrls.set(baseName, blobUrl);
-            assetUrls.set(baseName.toLowerCase(), blobUrl);
-          }
-        }
+        if (!assetUrls.has(relLower)) assetUrls.set(relLower, blobUrl);
+      }
+
+      // Register basename aliases only after every full path has claimed its own URL.
+      for (const { path } of images) {
+        const slash = path.lastIndexOf('/');
+        if (slash < 0) continue;
+        const name = path.slice(slash + 1);
+        const url = assetUrls.get(path)!;
+        if (!assetUrls.has(name)) assetUrls.set(name, url);
+        if (!assetUrls.has(name.toLowerCase())) assetUrls.set(name.toLowerCase(), url);
       }
 
       // Eager boundary validation of rig.json against local asset map so broken archives fail fast.

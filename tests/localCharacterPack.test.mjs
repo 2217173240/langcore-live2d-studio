@@ -261,7 +261,39 @@ test('parseLocalCharacterFiles revokes all blob URLs on invalid rig and disambig
   assert.equal(packs[0].id, 'local:langcore');
 });
 
-test('loadLocalCharacterZip unzips real ZIP buffer skipping oversized PSD files', async () => {
+test('case-insensitive and basename aliases never shadow exact ZIP texture or portrait paths', async (t) => {
+  const lower = readFileSync(new URL('../public/model/parts/brow_L.png', import.meta.url));
+  const upper = readFileSync(new URL('../public/model/parts/brow_R.png', import.meta.url));
+  const portrait = readFileSync(new URL('../public/model/parts/ahoge.png', import.meta.url));
+  const rig = makeMinimalRigJson('duo');
+  rig.parts[0].src = 'parts/hair.png';
+  rig.parts[1].src = 'parts/HAIR.PNG';
+  const pack = makeMinimalPackJson('duo');
+  pack.avatar.candidates = ['hair.png'];
+  for (const entries of [
+    [['hair.png', portrait], ['parts/hair.png', lower], ['parts/HAIR.PNG', upper]],
+    [['parts/HAIR.PNG', upper], ['parts/hair.png', lower], ['hair.png', portrait]],
+  ]) {
+    const zip = zipSync({
+      'pack.json': utf8(pack),
+      'rig.json': utf8(rig),
+      ...Object.fromEntries(entries),
+    });
+    const [loaded] = await loadLocalCharacterZip(new Blob([zip]));
+    t.after(() => loaded.localSource.revoke());
+    const read = async url => Buffer.from(await (await fetch(url)).arrayBuffer());
+    await loadCharacterRigWithFallback({
+      pack: loaded,
+      loadIntoRenderer: async ({ parts }) => {
+        assert.ok((await read(parts[0].src)).equals(lower), 'lowercase texture');
+        assert.ok((await read(parts[1].src)).equals(upper), 'uppercase texture');
+      },
+    });
+    assert.ok((await read(loaded.avatar.candidates[0])).equals(portrait), 'root portrait');
+  }
+});
+
+test('loadLocalCharacterZip reads a compressed delivery and uses its filename as the pack label', async () => {
   const zipBytes = zipSync({
     'client-delivery/huge_layered.psd': new Uint8Array(1024),
     'client-delivery/characters/demo_fox/pack.json': utf8(makeMinimalPackJson('demo_fox', 'Demo Fox')),
