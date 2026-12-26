@@ -1,11 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CLOUD_PROVIDERS,
-  cloudVoiceId,
-  extractPrefixedPresetVoiceName,
   matchCloudProvider,
-  normalizePrefixedCloudVoice,
   resolveCloudSpeechPayload,
   syncCloudVoiceForModelChange,
 } from '../src/engine/cloudTtsProviders.ts';
@@ -87,16 +83,12 @@ test('syncCloudVoiceForModelChange stays coherent through incremental typing, cl
 
   assert.equal(voice, 'fnlp/MOSS-TTSD-v0.5:diana');
 
-  // Empty model temporarily falls back to defaultModel, matching cloudVoiceId()
-  const sf = CLOUD_PROVIDERS.find((p) => p.id === 'siliconflow');
-  assert.ok(sf);
   const cleared = syncCloudVoiceForModelChange({
     baseUrl,
     previousModel: 'fnlp/MOSS-TTSD-v0.5',
     nextModel: '',
     cloudVoice: 'fnlp/MOSS-TTSD-v0.5:diana',
   });
-  assert.equal(cleared, cloudVoiceId(sf, '', 'diana'));
   assert.equal(cleared, 'FunAudioLLM/CosyVoice2-0.5B:diana');
 });
 
@@ -155,28 +147,17 @@ test('custom SiliconFlow voice URIs and non-prefixed providers are preserved unt
   );
 });
 
-test('normalizePrefixedCloudVoice and resolveCloudSpeechPayload heal stale built-in prefixes and empty defaults', () => {
-  const sf = CLOUD_PROVIDERS.find((p) => p.id === 'siliconflow');
-  assert.ok(sf);
-  assert.equal(extractPrefixedPresetVoiceName(sf, 'FunAudioLLM/CosyVoice2-0.5B:bella'), 'bella');
-  assert.equal(extractPrefixedPresetVoiceName(sf, 'speech:user-voice:42'), null);
-
-  assert.equal(
-    normalizePrefixedCloudVoice(
-      'https://api.siliconflow.cn/v1',
-      'fnlp/MOSS-TTSD-v0.5',
-      'FunAudioLLM/CosyVoice2-0.5B:anna'
-    ),
-    'fnlp/MOSS-TTSD-v0.5:anna'
-  );
-  assert.equal(
-    normalizePrefixedCloudVoice(
-      'https://api.siliconflow.cn/v1',
-      'fnlp/MOSS-TTSD-v0.5',
-      'speech:user-voice:42'
-    ),
-    'speech:user-voice:42'
-  );
+test('speech payloads align built-in voices with the model and preserve custom voices', () => {
+  const request = {
+    cloudBaseUrl: 'https://api.siliconflow.cn/v1',
+    cloudModel: 'fnlp/MOSS-TTSD-v0.5',
+  };
+  assert.equal(resolveCloudSpeechPayload({
+    ...request, cloudVoice: 'FunAudioLLM/CosyVoice2-0.5B:anna',
+  }).voice, 'fnlp/MOSS-TTSD-v0.5:anna');
+  assert.equal(resolveCloudSpeechPayload({
+    ...request, cloudVoice: 'speech:user-voice:42',
+  }).voice, 'speech:user-voice:42');
 
   assert.deepEqual(
     resolveCloudSpeechPayload({

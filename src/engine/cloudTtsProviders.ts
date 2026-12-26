@@ -120,7 +120,7 @@ export function cloudFieldsForEndpoint(baseUrl: string, cloudModel: string, clou
  * voice for a `prefixWithModel` provider under either `previousModel` or one of the provider's
  * built-in models. Returns `null` for custom voice URIs (e.g. `"speech:..."`) or unknown voices.
  */
-export function extractPrefixedPresetVoiceName(
+function extractPrefixedPresetVoiceName(
   provider: CloudProvider,
   cloudVoice: string,
   previousModel?: string
@@ -168,7 +168,7 @@ export function syncCloudVoiceForModelChange(params: {
  * Heals a stale built-in `<otherBuiltInModel>:<presetVoice>` pair (e.g. loaded from storage)
  * for a `prefixWithModel` provider while leaving custom voices unmodified.
  */
-export function normalizePrefixedCloudVoice(
+function normalizePrefixedCloudVoice(
   baseUrl: string,
   cloudModel: string,
   cloudVoice: string
