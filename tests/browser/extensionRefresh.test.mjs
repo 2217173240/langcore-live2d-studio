@@ -147,7 +147,10 @@ browserTest('a linked package wears a new pin but respects removal while the lin
   await button('GitHub Repo').click();
   await hub.getByRole('link', { name: repo, exact: true }).waitFor();
   assert.equal(await button('Wear').count(), 1);
-  assert.equal(await page.evaluate(() => localStorage.getItem('live2d-studio-worn-accessories')), '[]');
+  // Reopen without a fresh auto-wear instruction and check the user's saved selection.
+  await page.goto(origin + '/?mode=manual');
+  await open();
+  await button('Accessories (0)').waitFor();
 });
 
 browserTest('a late URL package respects a manual return to the original character', async (t, { page, origin }) => {
