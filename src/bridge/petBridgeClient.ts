@@ -269,6 +269,8 @@ export class PetBridgeSocket {
     }
     // Keep only non-high-frequency messages queued before connection opens
     if (msg.type !== 'frame:params' && msg.type !== 'pet:telemetry') {
+      // Only the newest snapshot matters; older ones must not push commands out of the queue.
+      if (msg.type === 'state:sync') this.clearPendingState();
       if (this.pendingQueue.length >= 16) {
         this.pendingQueue.shift();
       }

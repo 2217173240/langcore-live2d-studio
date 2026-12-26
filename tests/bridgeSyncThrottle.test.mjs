@@ -860,7 +860,8 @@ test('OBS bridge Studio socket replacement and reconnect mid-33ms trailing send 
   core.dispose();
 });
 
-test('Pet reconnect: snapshots queued while offline never overwrite the fresh one', async (t) => {
+/** Loads the real PetBridgeSocket on a mock transport; `sockets` collects every connection. */
+async function loadPetBridgeSocket(t) {
   const vite = await createServer({
     root: fileURLToPath(new URL('..', import.meta.url)),
     configFile: false,
@@ -873,7 +874,7 @@ test('Pet reconnect: snapshots queued while offline never overwrite the fresh on
     globalThis.window = prev.window;
     await vite.close();
   });
-  let ws = null;
+  const sockets = [];
   globalThis.window = { location: { protocol: 'http:', host: '127.0.0.1:5179' } };
   globalThis.WebSocket = class extends MockWs {
     static CONNECTING = 0;
@@ -881,7 +882,7 @@ test('Pet reconnect: snapshots queued while offline never overwrite the fresh on
     constructor() {
       super();
       this.readyState = 0;
-      ws = this;
+      sockets.push(this);
     }
     addEventListener(type, cb) {
       this.on(type, cb);
@@ -889,6 +890,11 @@ test('Pet reconnect: snapshots queued while offline never overwrite the fresh on
   };
 
   const { PetBridgeSocket } = await vite.ssrLoadModule('/src/bridge/petBridgeClient.ts');
+  return { PetBridgeSocket, sockets };
+}
+
+test('Pet reconnect: snapshots queued while offline never overwrite the fresh one', async (t) => {
+  const { PetBridgeSocket, sockets } = await loadPetBridgeSocket(t);
   const timer = createManualTimerHarness();
   let value = 0;
   let sock = null;
@@ -913,6 +919,7 @@ test('Pet reconnect: snapshots queued while offline never overwrite the fresh on
   timer.advance(10);
   value = 0.9;
   throttle.trigger();
+  const [ws] = sockets;
   ws.readyState = 1;
   ws.emit('open');
   timer.advance(100);
@@ -922,6 +929,48 @@ test('Pet reconnect: snapshots queued while offline never overwrite the fresh on
     [0.9, 'stop-webcam'],
     'only the fresh snapshot is sent and queued commands survive'
   );
+});
+
+test('Pet reconnect: a queued command survives more than 16 offline snapshots', async (t) => {
+  const { PetBridgeSocket, sockets } = await loadPetBridgeSocket(t);
+  const sock = new PetBridgeSocket('studio', () => {});
+  t.after(() => sock.dispose());
+
+  sock.send({ type: 'state:sync', state: { seq: 0 } });
+  sock.send({ type: 'tracking:command', action: 'calibrate', calibrationId: 'cal-1' });
+  for (let seq = 1; seq <= 40; seq++) sock.send({ type: 'state:sync', state: { seq } });
+
+  const [ws] = sockets;
+  ws.readyState = 1;
+  ws.emit('open');
+  assert.deepEqual(ws.sent, [
+    { type: 'tracking:command', action: 'calibrate', calibrationId: 'cal-1' },
+    { type: 'state:sync', state: { seq: 40 } },
+  ]);
+});
+
+test('PetBridgeSocket reports a synchronous WebSocket failure from its constructor and keeps queueing', async (t) => {
+  const { PetBridgeSocket, sockets } = await loadPetBridgeSocket(t);
+  const WorkingWebSocket = globalThis.WebSocket;
+  globalThis.WebSocket = class {
+    constructor() {
+      throw new Error('blocked');
+    }
+  };
+  const seen = [];
+  let sock = null;
+  sock = new PetBridgeSocket('studio', () => {}, (connected) => seen.push([connected, sock === null]));
+  t.after(() => sock.dispose());
+  assert.deepEqual(seen, [[false, true]], 'the callback runs before the constructor returns');
+
+  sock.send({ type: 'tracking:command', action: 'stop-webcam' });
+  globalThis.WebSocket = WorkingWebSocket;
+  sock.reconnect();
+  const [ws] = sockets;
+  ws.readyState = 1;
+  ws.emit('open');
+  assert.deepEqual(ws.sent, [{ type: 'tracking:command', action: 'stop-webcam' }]);
+  assert.deepEqual(seen.at(-1), [true, false]);
 });
 
 test('App.tsx: a synchronous WebSocket failure can reach the Pet connection callback', () => {
