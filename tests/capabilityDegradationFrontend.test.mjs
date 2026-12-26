@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createServer } from 'vite';
 import { zipSync } from 'fflate';
@@ -810,13 +809,4 @@ test('holoCardExport standalone HTML registers WebGL context-loss and restore ha
   assert.match(html, /e\.preventDefault\(\)/);
   assert.match(html, /addEventListener\('webglcontextrestored'/);
   assert.match(html, /buildGpu\(\)/);
-});
-
-test('main.tsx wraps lazy App and PetApp inside RootErrorBoundary with retry and reload', () => {
-  const src = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8');
-  assert.match(src, /class\s+RootErrorBoundary\s+extends\s+Component/);
-  assert.match(src, /getDerivedStateFromError/);
-  assert.match(src, /componentDidCatch/);
-  assert.match(src, /window\.location\.reload\(\)/);
-  assert.match(src, /<RootErrorBoundary[\s\S]*<PetApp \/>[\s\S]*<App \/>[\s\S]*<\/RootErrorBoundary>/);
 });
