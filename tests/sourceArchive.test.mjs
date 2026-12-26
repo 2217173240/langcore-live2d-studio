@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
 import { sourceArchive } from '../config/sourceArchive.ts';
 
-test('demo ZIP ships only LangCore art, preserves notices and publishes the same text-only README', () => {
+test('demo ZIP ships only LangCore art, preserves notices and publishes the same text-only README', (t) => {
   const plugin = sourceArchive();
   const files = new Map();
   plugin.config();
@@ -55,7 +55,24 @@ test('demo ZIP ships only LangCore art, preserves notices and publishes the same
     execFileSync(process.execPath, ['scripts/check-character-decoupling.mjs'], { cwd: tmp, stdio: 'pipe' });
     const testFiles = paths.filter((p) => /^tests\/.+\.test\.mjs$/.test(p)).sort();
     assert.ok(testFiles.length > 0, 'extracted ZIP must ship runnable tests');
-    execFileSync(process.execPath, ['--test', '--test-concurrency=2', ...testFiles], { cwd: tmp, stdio: 'pipe' });
+    // Node skips recursive test runs with exit code 0 when it inherits the parent context.
+    const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
+    delete env.NODE_TEST_WORKER_ID;
+    const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-concurrency=2', ...testFiles], {
+      cwd: tmp,
+      env,
+      encoding: 'utf8',
+    });
+    if (result.error) throw result.error;
+    const diagnostics = [result.stdout, result.stderr].join('\n');
+    assert.equal(result.status, 0, diagnostics);
+    const total = Number(result.stdout.match(/^# tests (\d+)$/m)?.[1]);
+    const passed = Number(result.stdout.match(/^# pass (\d+)$/m)?.[1]);
+    const failed = Number(result.stdout.match(/^# fail (\d+)$/m)?.[1]);
+    assert.ok(total > 0 && passed > 0, diagnostics);
+    assert.equal(failed, 0, diagnostics);
+    t.diagnostic(`Extracted ZIP: ${testFiles.length} files, ${total} tests, ${passed} passed, ${failed} failed`);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
