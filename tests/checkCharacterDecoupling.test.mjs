@@ -16,14 +16,7 @@ const ENGINE_DIR = path.join(REPO_ROOT, 'src', 'engine');
 const PACK_IDS = ['langcore', 'dafeiyu', 'sori'];
 
 function checkEngine(src, relPath = 'src/engine/sample.ts') {
-  return checkSourceText({
-    src,
-    filePath: path.join(REPO_ROOT, relPath),
-    repoRoot: REPO_ROOT,
-    charsDir: CHARS_DIR,
-    engineDir: ENGINE_DIR,
-    packIds: PACK_IDS,
-  });
+  return checkSrc(src, relPath);
 }
 
 function checkSrc(src, relPath = 'src/components/sample.ts') {
@@ -459,7 +452,7 @@ test('single-gateway enforcement forbids importing EXPRESSION_PRESETS outside ty
   assert.deepEqual(checkSrc(commented, 'src/App.tsx'), []);
 });
 
-test('runDecouplingCheck scans nested non-pack directories under src/characters/ for EXPRESSION_PRESETS violations', () => {
+test('pack check scans nested helpers and engine modules for direct access to player presets', () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'live2d-decoupling-'));
   try {
     const packDir = path.join(tmpRoot, 'src', 'characters', 'demo');
@@ -491,16 +484,27 @@ test('runDecouplingCheck scans nested non-pack directories under src/characters/
       path.join(publicPackDir, 'rig.json'),
       JSON.stringify({ schema: 2, parts: [] })
     );
-    fs.writeFileSync(
-      path.join(helperDir, 'leak.ts'),
-      "import { EXPRESSION_PRESETS } from '../../types/live2d';\nexport const n = EXPRESSION_PRESETS.length;\n"
-    );
+    const cases = {
+      'leak.ts': "import { EXPRESSION_PRESETS } from '../../types/live2d';",
+      'view.jsx': "import * as B from 'banana-live2d-player'; export const view = <span>{B.EXPRESSION_PRESETS.length}</span>;",
+      'reexport.mts': "export * from 'banana-live2d-player';",
+      'access.cts': "import B = require('banana-live2d-player'); const {EXPRESSION_PRESETS: presets} = B;",
+      'late.mjs': "const presets = B['EXPRESSION_PRESETS']; import * as B from 'banana-live2d-player';",
+    };
+    for (const [name, src] of Object.entries(cases)) fs.writeFileSync(path.join(helperDir, name), src);
+    fs.writeFileSync(path.join(helperDir, 'allowed.ts'),
+      "import * as B from 'banana-live2d-player'; export const defaults = B.createDefaultParams();");
+    const engine = path.join(tmpRoot, 'src', 'engine');
+    fs.mkdirSync(engine);
+    fs.writeFileSync(path.join(engine, 'loader.cjs'), "require('../characters/registry');");
 
     const { packDirs, violations } = runDecouplingCheck(tmpRoot);
     assert.deepEqual(packDirs, ['demo']);
-    assert.equal(violations.length, 1);
-    assert.match(violations[0], /helpers[\\/]leak\.ts/);
-    assert.match(violations[0], /EXPRESSION_PRESETS/);
+    assert.equal(violations.length, Object.keys(cases).length + 1);
+    for (const name of Object.keys(cases)) {
+      assert.ok(violations.some(v => v.includes(path.join('helpers', name)) && v.includes('EXPRESSION_PRESETS')), name);
+    }
+    assert.ok(violations.some(v => v.includes(path.join('engine', 'loader.cjs'))));
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

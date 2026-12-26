@@ -7,6 +7,7 @@ import { PARAM_DEFINITIONS } from '../src/types/live2d.ts';
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const REPO_ROOT = path.resolve(path.dirname(SCRIPT_PATH), '..');
 const VALID_PARAM_IDS = new Set(PARAM_DEFINITIONS.map((def) => def.id));
+const SOURCE_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
 
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -192,7 +193,7 @@ export function checkSourceText({
 
   const reportedLiteralLines = new Set();
   const reportedGatewayLines = new Set();
-  const typesLive2dNamespaces = new Set();
+  const presetNamespaces = new Set();
 
   function reportGatewayViolation(node, reason) {
     const line = lineOf(node);
@@ -205,6 +206,24 @@ export function checkSourceText({
     if (spec === null) return false;
     const target = parseSpecifierTarget(spec, absFile, absRepoRoot);
     return Boolean(target && target.withoutExt === absTypesLive2dNoExt);
+  }
+
+  function exportsPresets(spec) {
+    return spec === 'banana-live2d-player' || isTypesLive2dSpecifier(spec);
+  }
+
+  // Imports are hoisted. An earlier statement can already read a later namespace import.
+  for (const statement of sf.statements) {
+    if (ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly) {
+      const bindings = statement.importClause?.namedBindings;
+      if (bindings && ts.isNamespaceImport(bindings) && exportsPresets(getStringLiteralText(statement.moduleSpecifier))) {
+        presetNamespaces.add(bindings.name.text);
+      }
+    } else if (ts.isImportEqualsDeclaration(statement) && !statement.isTypeOnly &&
+      ts.isExternalModuleReference(statement.moduleReference) &&
+      exportsPresets(getStringLiteralText(statement.moduleReference.expression))) {
+      presetNamespaces.add(statement.name.text);
+    }
   }
 
   function checkLiteralToken(node, text, isWholeLiteral) {
@@ -271,11 +290,6 @@ export function checkSourceText({
               );
             }
           }
-        } else if (bindings && ts.isNamespaceImport(bindings)) {
-          const spec = getStringLiteralText(node.moduleSpecifier);
-          if (isTypesLive2dSpecifier(spec)) {
-            typesLive2dNamespaces.add(bindings.name.text);
-          }
         }
       } else if (ts.isExportDeclaration(node) && !node.isTypeOnly) {
         const spec = getStringLiteralText(node.moduleSpecifier);
@@ -289,18 +303,11 @@ export function checkSourceText({
               );
             }
           }
-        } else if (isTypesLive2dSpecifier(spec)) {
+        } else if (exportsPresets(spec)) {
           reportGatewayViolation(
             node,
-            'must not wildcard re-export types/live2d (exposes EXPRESSION_PRESETS)'
+            `must not wildcard re-export ${spec} (exposes EXPRESSION_PRESETS)`
           );
-        }
-      } else if (ts.isImportEqualsDeclaration(node)) {
-        if (ts.isExternalModuleReference(node.moduleReference)) {
-          const spec = getStringLiteralText(node.moduleReference.expression);
-          if (isTypesLive2dSpecifier(spec)) {
-            typesLive2dNamespaces.add(node.name.text);
-          }
         }
       } else if (ts.isCallExpression(node)) {
         const { kind, specs } = extractCallSpecifiers(node);
@@ -317,7 +324,7 @@ export function checkSourceText({
       } else if (
         ts.isPropertyAccessExpression(node) &&
         ts.isIdentifier(node.expression) &&
-        typesLive2dNamespaces.has(node.expression.text) &&
+        presetNamespaces.has(node.expression.text) &&
         node.name.text === 'EXPRESSION_PRESETS'
       ) {
         reportGatewayViolation(
@@ -327,7 +334,7 @@ export function checkSourceText({
       } else if (
         ts.isElementAccessExpression(node) &&
         ts.isIdentifier(node.expression) &&
-        typesLive2dNamespaces.has(node.expression.text) &&
+        presetNamespaces.has(node.expression.text) &&
         getStringLiteralText(node.argumentExpression) === 'EXPRESSION_PRESETS'
       ) {
         reportGatewayViolation(
@@ -339,7 +346,7 @@ export function checkSourceText({
         ts.isObjectBindingPattern(node.name) &&
         node.initializer &&
         ts.isIdentifier(node.initializer) &&
-        typesLive2dNamespaces.has(node.initializer.text)
+        presetNamespaces.has(node.initializer.text)
       ) {
         for (const el of node.name.elements) {
           const propName = el.propertyName
@@ -597,7 +604,7 @@ function directoryHasSourceFiles(dir) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       if (directoryHasSourceFiles(full)) return true;
-    } else if (/\.(ts|tsx|js|mjs|cjs|mts|cts)$/.test(entry.name)) {
+    } else if (SOURCE_FILE.test(entry.name)) {
       return true;
     }
   }
@@ -629,10 +636,9 @@ export function runDecouplingCheck(repoRoot = REPO_ROOT) {
   function walk(dir) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
-      if (full === charsDir) continue;
       if (entry.isDirectory()) {
         walk(full);
-      } else if (/\.(ts|tsx|js|mjs)$/.test(entry.name)) {
+      } else if (SOURCE_FILE.test(entry.name)) {
         const src = fs.readFileSync(full, 'utf-8');
         violations.push(
           ...checkSourceText({
@@ -642,6 +648,7 @@ export function runDecouplingCheck(repoRoot = REPO_ROOT) {
             charsDir,
             engineDir,
             packIds: packDirs,
+            checkPackLiterals: !isInsideDir(full, charsDir),
           })
         );
       }
@@ -649,32 +656,6 @@ export function runDecouplingCheck(repoRoot = REPO_ROOT) {
   }
 
   walk(srcRoot);
-
-  // Enforce the EXPRESSION_PRESETS single-gateway rule on top-level and nested source files
-  // under src/characters/ as well.
-  function walkCharsSource(dir) {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walkCharsSource(full);
-      } else if (/\.(ts|tsx|js|mjs)$/.test(entry.name)) {
-        const src = fs.readFileSync(full, 'utf-8');
-        violations.push(
-          ...checkSourceText({
-            src,
-            filePath: full,
-            repoRoot,
-            charsDir,
-            engineDir,
-            packIds: packDirs,
-            checkPackLiterals: false,
-          })
-        );
-      }
-    }
-  }
-
-  walkCharsSource(charsDir);
 
   // Also verify every pack.json resolves to a valid rig.json, all part PNGs exist under public/,
   // and all prop / expression part references exist in rig.json.
