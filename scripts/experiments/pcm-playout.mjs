@@ -19,6 +19,7 @@ export function createPcmPlayout(ctx, ownsOutput, { maxAheadSec = MAX_AHEAD_SEC,
   analyser.connect(ctx.destination);
   const window = new Float32Array(analyser.fftSize);
   let active = null;
+  let disposed = false;
   let lastGeneration = -1;
   let lastTerminal = null;
 
@@ -48,7 +49,7 @@ export function createPcmPlayout(ctx, ownsOutput, { maxAheadSec = MAX_AHEAD_SEC,
     return lastTerminal;
   }
   function begin(generation) {
-    if (!ownsOutput() || ctx.state !== 'running' || !Number.isSafeInteger(generation)
+    if (disposed || !ownsOutput() || ctx.state !== 'running' || !Number.isSafeInteger(generation)
         || generation <= lastGeneration) return false;
     cancel();
     const gain = ctx.createGain();
@@ -64,7 +65,7 @@ export function createPcmPlayout(ctx, ownsOutput, { maxAheadSec = MAX_AHEAD_SEC,
     return true;
   }
   function sourceFor(generation) {
-    if (!ownsOutput()) {
+    if (disposed || !ownsOutput()) {
       cancel();
       return null;
     }
@@ -124,13 +125,20 @@ export function createPcmPlayout(ctx, ownsOutput, { maxAheadSec = MAX_AHEAD_SEC,
     append,
     end,
     cancel,
+    dispose() {
+      if (disposed) return;
+      cancel();
+      disposed = true;
+      analyser.disconnect();
+    },
     sample() {
-      if (!ownsOutput()) { cancel(); return null; }
+      if (disposed || !ownsOutput()) { cancel(); return null; }
       return active ? { generation: active.generation, rms: readRms(active.analyser) } : null;
     },
     observe() {
       return {
         clock: ctx.currentTime,
+        sampleRate: rate,
         state: ctx.state,
         owner: ownsOutput(),
         rms: readRms(), // real post-gate Web Audio samples; NOT a physical speaker
