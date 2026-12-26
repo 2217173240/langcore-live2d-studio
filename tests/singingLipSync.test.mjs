@@ -8,6 +8,7 @@ import {
 import {
   applySingingLipSyncToParams,
   DEFAULT_SINGING_LIP_SYNC_SETTINGS,
+  fillBandEnvelope,
   isDefaultSingingLipSyncSettings,
   normalizeSingingLipSyncSettings,
   resolveSingingMouthPriority,
@@ -819,5 +820,66 @@ test('SingingLipSyncProcessor clears A/V ring buffer on valid->invalid transitio
     assert.equal(Number.isFinite(out.mouthOpenY), true);
     assert.equal(Number.isFinite(out.mouthForm), true);
     assert.equal(Number.isFinite(out.confidence), true);
+  }
+});
+
+test('SingingLipSyncProcessor reproduces recorded mouth samples across vowels, drums and accompaniment', () => {
+  const vowels = [[740, 1280], [330, 2350], [340, 880], [550, 1920], [520, 960]];
+  const proc = new SingingLipSyncProcessor();
+  const actual = [];
+  const record = (frames, frame) => {
+    const { last } = runFrames(proc, frames, frame);
+    actual.push([last.viseme, last.mouthOpenY, last.mouthForm, last.mouthFunnel, last.mouthPucker, last.confidence]);
+  };
+  for (const [f1, f2] of vowels) record(30, (i) => makeVocalSpectrum(f1, f2, 220 + (i % 5) * 4));
+  record(4, makeDrumSpectrum);
+  record(4, makeWideAccompanimentSpectrum);
+
+  // Recorded before the per-byte amplitude table and the reused formant envelope were introduced.
+  const expected = [
+    ['A', 0.8785810557095309, 0.4199103077913941, 0.13355997937464814, 0, 0.8273247427336831],
+    ['I', 0.4627932967100753, 0.6492907832011111, 0.0001488881586188556, 0, 0.7510707071974264],
+    ['U', 0.5064351131425177, -0.1773220061704683, 0.22508765657856405, 0.36978673532676737, 0.729365309923468],
+    ['E', 0.6423321829248907, 0.6391927235018436, 0.05637323719603328, 0.0004907820775699762, 0.7565760191052967],
+    ['O', 0.7945967118967348, -0.34913654488807166, 0.9108825612051206, 0.4602107863820354, 0.8581116818369264],
+    ['U', 0.6451290733937086, -0.2501142679635223, 0.5152638667619068, 0.35927656127680696, 0.31074559531194373],
+    ['REST', 0.2937776166786421, 0.06717172943155031, 0.18836655476776493, 0.13134180838609727, 0.11142297335795681],
+  ];
+  expected.forEach(([viseme, ...values], row) => {
+    assert.equal(actual[row][0], viseme, `viseme ${row}`);
+    values.forEach((value, col) => {
+      const got = actual[row][col + 1];
+      assert.ok(Math.abs(got - value) < 1e-9, `sample ${row}.${col}: ${got} vs ${value}`);
+    });
+  });
+});
+
+test('fillBandEnvelope matches direct window averaging across boundary clamps and varying window sizes', () => {
+  const n = 256;
+  const masked = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    masked[i] = i % 7 === 0 ? 0 : Math.abs(Math.sin(i * 0.37) * Math.cos(i * 0.11));
+  }
+  const cases = [
+    { scanLo: 10, scanHi: 120, vocalLo: 7, vocalHi: 180, envHalfBins: 4 },
+    { scanLo: 7, scanHi: 180, vocalLo: 7, vocalHi: 180, envHalfBins: 25 },
+    { scanLo: 12, scanHi: 12, vocalLo: 10, vocalHi: 15, envHalfBins: 2 },
+    { scanLo: 0, scanHi: 30, vocalLo: 0, vocalHi: 30, envHalfBins: 50 },
+  ];
+  const outEnv = new Float64Array(n);
+  for (const { scanLo, scanHi, vocalLo, vocalHi, envHalfBins } of cases) {
+    outEnv.fill(-1);
+    fillBandEnvelope(masked, outEnv, scanLo, scanHi, vocalLo, vocalHi, envHalfBins);
+    for (let i = scanLo; i <= scanHi; i++) {
+      const lo = Math.max(vocalLo, i - envHalfBins);
+      const hi = Math.min(vocalHi, i + envHalfBins);
+      let s = 0;
+      for (let k = lo; k <= hi; k++) s += masked[k] * masked[k];
+      const expected = s / (hi - lo + 1);
+      assert.ok(
+        Math.abs(outEnv[i] - expected) < 1e-12,
+        `mismatch at bin ${i}: got ${outEnv[i]} vs ${expected}`
+      );
+    }
   }
 });

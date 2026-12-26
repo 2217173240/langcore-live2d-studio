@@ -179,7 +179,7 @@ const GOLDEN_CHARACTERS = [
       headFins: false,
       catEars: false,
       starryEyes: true,
-      bust: false,
+      bust: true,
       head9Axis: false,
     },
     outfitAccessories: ['cat_tail', 'skirt_ribbons'],

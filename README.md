@@ -15,10 +15,18 @@
 # LangCore Live2D Studio
 
 <p align="center">
-  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily?language=JavaScript" alt="Trendshift · JavaScript 日榜第 1 名" width="250" height="55" /></a>
-  <a href="https://trendshift.io/repositories/404940"><img src="https://trendshift.io/api/badge/trendshift/repositories/404940/daily" alt="Trendshift · 全语言日榜第 6 名" width="250" height="55" /></a>
-  <br>
-  <sub>2026 年 12 月 10–11 日 JavaScript 日榜连续两天第一 · 12 月 10 日全语言日榜第 6 名</sub>
+  <a href="https://deepmind.google/models/nano-banana/nano-banana-3/"><img src="./docs/nano-banana.svg" alt="Nano Banana 3" width="64" height="64" /></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Misakago/langcore-live2d-studio/releases/latest"><img src="https://img.shields.io/github/v/release/Misakago/langcore-live2d-studio?style=for-the-badge&amp;label=Release&amp;color=7c3aed" alt="最新正式版本" /></a>
+  <a href="https://langcore-live2d-studio.togetherconsider.workers.dev/"><img src="https://img.shields.io/badge/Live%20Demo-Try%20Now-2557D6?style=for-the-badge&amp;logo=cloudflare&amp;logoColor=white" alt="在线体验" /></a>
+  <a href="https://github.com/Misakago/langcore-live2d-studio/stargazers"><img src="https://img.shields.io/github/stars/Misakago/langcore-live2d-studio?style=for-the-badge&amp;label=Stars&amp;color=f59e0b" alt="GitHub Stars" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/Code-AGPL--3.0--only-10b981?style=for-the-badge" alt="代码许可 AGPL-3.0-only" /></a>
+</p>
+
+<p align="center">
+  <sub><a href="https://trendshift.io/repositories/404940">2026 年 12 月 10–11 日 JavaScript 日榜连续两天第一 · 12 月 10 日全语言日榜第 6 名</a></sub>
 </p>
 
 一张设定图，47 个图层。打开摄像头，试试转头、眨眼和微笑，让语核酱跟着你动。
@@ -42,7 +50,7 @@
 <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./docs/previews/qq-group.webp" alt="QQ · 1137322972" width="19.40%" /></a>
 </p>
 
-[**QQ · 1137322972**](https://qm.qq.com/q/y1q9qcWsQa)　用 QQ 扫描右侧二维码，或点击图片加入交流群。
+[**QQ · 1137322972**](https://qm.qq.com/q/y1q9qcWsQa)　用 QQ 扫描右侧二维码，或点击图片加入交流群（支持定制）。
 
 `WebGL2`　`Physics3`　`MediaPipe`　`ARKit 52`
 
@@ -383,6 +391,21 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
 - **大肥鱼 55 层独立角色包 & 协议对齐**：[@2217173240](https://github.com/2217173240) (#28, #29, #30, #52)
 - **Windows 路径跨平台修复 & 小太阳 2K 精模**：[@Molinzzj](https://github.com/Molinzzj) (#62)
 - **韩语贡献指南**：[@HankGrimm](https://github.com/HankGrimm) (#76)
+
+### 致谢
+
+<p>
+  <a href="https://openai.com/form/codex-for-oss/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./docs/openai-wordmark-white.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="./docs/openai-wordmark-black.svg" />
+      <img src="./docs/openai-wordmark-black.svg" alt="OpenAI" width="160" />
+    </picture>
+  </a>
+</p>
+<!-- Unmodified OpenAI brand assets: https://openai.com/brand/ (https://cdn.openai.com/brand/openai-logos.zip). OpenAI marks are not covered by this project's license. -->
+
+本项目维护者及核心贡献者 [@Misakago](https://github.com/Misakago)、[@2217173240](https://github.com/2217173240) 和 [@BEIzzI-awa](https://github.com/BEIzzI-awa) 均已入选 OpenAI 的 [Codex for Open Source](https://openai.com/form/codex-for-oss/) 计划。感谢 OpenAI 对开源维护工作的支持。
 
 ## 如何贡献
 

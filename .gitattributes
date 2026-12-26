@@ -1,3 +1,5 @@
 # Mark bundled MediaPipe WASM/JS runtime as vendored so GitHub Linguist accurately detects TypeScript
 public/mediapipe/** linguist-vendored
+# Preserve the original bytes of vendored MediaPipe loaders across checkouts.
+public/mediapipe/wasm/*.js -text
 *.min.js linguist-vendored

@@ -586,3 +586,60 @@ test('createPluginRpcDispatcher enforces total storage bytes and key count even 
   );
   assert.equal(retry?.ok, true);
 });
+
+test('createPluginRpcDispatcher rejects Object.prototype property names and non-string array-coerced methods', () => {
+  let getParamsCalls = 0;
+  const dispatcher = createPluginRpcDispatcher(
+    {
+      key: 'Misakago/demo:plugin:proto-check',
+      repoSpec: 'Misakago/demo',
+      id: 'proto-check',
+      permissions: ['params:read'],
+    },
+    {
+      getParams: () => {
+        getParamsCalls += 1;
+        return { ParamAngleX: 5 };
+      },
+      setParams: () => {},
+      clearParams: () => {},
+      triggerExpression: () => true,
+      playTimeline: () => {},
+    }
+  );
+
+  for (const protoMethod of ['toString', 'constructor', 'valueOf', '__proto__', 'hasOwnProperty']) {
+    const res = dispatcher.handleMessage(
+      { protocol: PLUGIN_RPC_PROTOCOL, id: `proto-${protoMethod}`, method: protoMethod },
+      1000
+    );
+    assert.deepEqual(res, {
+      protocol: PLUGIN_RPC_PROTOCOL,
+      id: `proto-${protoMethod}`,
+      ok: false,
+      error: 'Unknown RPC method',
+    });
+  }
+
+  // Non-string array-coerced method must be rejected synchronously instead of returning undefined
+  const arrayRes = dispatcher.handleMessage(
+    { protocol: PLUGIN_RPC_PROTOCOL, id: 'arr-1', method: ['params.get'] },
+    1000
+  );
+  assert.deepEqual(arrayRes, {
+    protocol: PLUGIN_RPC_PROTOCOL,
+    id: 'arr-1',
+    ok: false,
+    error: 'Unknown RPC method',
+  });
+  assert.equal(getParamsCalls, 0);
+
+  // Valid own RPC method still works normally and rate-limit quota was not consumed by invalid names
+  const validRes = dispatcher.handleMessage(
+    { protocol: PLUGIN_RPC_PROTOCOL, id: 'ok-1', method: 'params.get' },
+    1000
+  );
+  assert.equal(validRes?.ok, true);
+  assert.deepEqual(validRes?.result, { ParamAngleX: 5 });
+  assert.equal(getParamsCalls, 1);
+});

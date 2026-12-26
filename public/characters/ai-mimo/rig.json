@@ -22,7 +22,21 @@
     548.95,
     352.7
   ],
-  "bust": false,
+  "bust": {
+    "left": [
+      578,
+      475
+    ],
+    "right": [
+      511,
+      476
+    ],
+    "radius": [
+      58,
+      55
+    ],
+    "amount": 0.25
+  },
   "hairHang": 0.85,
   "canvasWidth": 1152,
   "canvasHeight": 1536,
@@ -180,7 +194,8 @@
         "h": 400
       },
       "visible": true,
-      "opacity": 1
+      "opacity": 1,
+      "role": "chest_accessory"
     },
     {
       "id": "arm_R",

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-function isWithinDir(parentAbs, childAbs) {
+export function isWithinDir(parentAbs, childAbs) {
   const rel = path.relative(parentAbs, childAbs);
   return rel.length > 0 && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }

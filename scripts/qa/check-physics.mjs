@@ -53,24 +53,29 @@ const DRIVES = {
   bodyAngleY: { ParamBodyAngleY: (t) => 5 * Math.sin(2 * Math.PI * 2 * t) },
 };
 
-// Step response minus the no-step run, so gravity settling cancels. Rows: [t - T0, ...channels].
+// Rows: [t - T0, ...channels], with `step` added to the default inputs from T0 on.
+function simulate(hz, step) {
+  const engine = new Live2DPhysicsEngine();
+  const base = createDefaultParams();
+  const input = { ...base };
+  const rows = [];
+  const n = Math.round((T0 + T) * hz);
+  for (let i = 1; i <= n; i++) {
+    const t = i / hz;
+    const s = t >= T0 - 1e-9 ? 1 : 0;
+    for (const [k, v] of Object.entries(step)) input[k] = base[k] + v * s;
+    const o = engine.update(1 / hz, input, CFG, false);
+    rows.push([t - T0, ...CHANNELS.map((c) => o[c])]);
+  }
+  return rows;
+}
+
+// Step response minus the no-step run, so gravity settling cancels. The no-step run depends only on hz, so it is reused.
+const restRuns = new Map();
 function stepRun(hz, step) {
-  const sim = (on) => {
-    const engine = new Live2DPhysicsEngine();
-    const base = createDefaultParams();
-    const input = { ...base };
-    const rows = [];
-    const n = Math.round((T0 + T) * hz);
-    for (let i = 1; i <= n; i++) {
-      const t = i / hz;
-      const s = on && t >= T0 - 1e-9 ? 1 : 0;
-      for (const [k, v] of Object.entries(step)) input[k] = base[k] + v * s;
-      const o = engine.update(1 / hz, input, CFG, false);
-      rows.push([t - T0, ...CHANNELS.map((c) => o[c])]);
-    }
-    return rows;
-  };
-  const a = sim(true), b = sim(false);
+  const a = simulate(hz, step);
+  if (!restRuns.has(hz)) restRuns.set(hz, simulate(hz, {}));
+  const b = restRuns.get(hz);
   return a.map((r, i) => r.map((v, c) => (c === 0 ? v : v - b[i][c])));
 }
 

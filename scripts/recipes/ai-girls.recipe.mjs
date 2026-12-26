@@ -112,6 +112,7 @@ function buildPack(packId, root) {
         name: p.name,
         nameZh: p.nameZh,
         group: p.group,
+        role: p.role,
         png,
         pivotPx: p.pivot,
         meshCols: p.meshCols,

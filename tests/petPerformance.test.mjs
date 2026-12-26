@@ -338,8 +338,9 @@ test('pet-main cursor polling deduplicates stationary ticks and pauses during dr
 
   // Foreground scheduling switches are applied on startup
   assert.ok(switches.includes('disable-renderer-backgrounding'));
-  assert.ok(switches.includes('disable-background-timer-throttling'));
   assert.ok(switches.includes('disable-backgrounding-occluded-windows'));
+  // Process-wide, so it would keep the hidden pet's timers at full rate as well
+  assert.ok(!switches.includes('disable-background-timer-throttling'));
 });
 
 test('pet-main uses Win32 physical SWP_NOSIZE 4ms drag path when win32Api is available', () => {

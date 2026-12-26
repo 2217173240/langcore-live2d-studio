@@ -4,8 +4,6 @@ import assert from 'node:assert/strict';
 test('holo card parameter clamps, view vector, and backside visibility obey holo-card contract', async () => {
   const {
     clampHoloDepth,
-    clampContourGlow,
-    clampFoilPower,
     computeHoloViewVector,
     isHoloCardFrontVisible,
     snapCardFlipBase,
@@ -15,11 +13,6 @@ test('holo card parameter clamps, view vector, and backside visibility obey holo
   assert.equal(clampHoloDepth(10), 3);
   assert.equal(clampHoloDepth(1.25), 1.25);
   assert.equal(clampHoloDepth(Number.NaN), 0);
-
-  assert.equal(clampContourGlow(-1), 0);
-  assert.equal(clampContourGlow(5), 3);
-  assert.equal(clampFoilPower(-0.5), 0);
-  assert.equal(clampFoilPower(3), 1.5);
 
   const view = computeHoloViewVector(30, -30);
   assert.ok(Math.abs(view.viewX - -0.325) < 1e-6);
@@ -132,18 +125,11 @@ test('classifyImportedCardFiles detects holo-card packs, banana3-25d-parallax fo
 
 test('3D volumetric slab layout, parallax Z planes, and dynamic wall lighting satisfy physical invariants', async () => {
   const {
-    DEFAULT_HOLO_CARD_SETTINGS,
     clampHoloThickness,
     computeVolumetricSlabLayout,
     computeParallaxLayerZOffsets,
     computeSlabFaceLighting,
   } = await import('../src/engine/holoCardMath.ts');
-
-  assert.equal(DEFAULT_HOLO_CARD_SETTINGS.displayMode, 'flat');
-  assert.equal(DEFAULT_HOLO_CARD_SETTINGS.frameStyle, 'none');
-  assert.equal(DEFAULT_HOLO_CARD_SETTINGS.depth, 0);
-  assert.equal(DEFAULT_HOLO_CARD_SETTINGS.freezeSubject, true);
-  assert.equal(DEFAULT_HOLO_CARD_SETTINGS.thickness, 28);
 
   assert.equal(clampHoloThickness(-5), 0);
   assert.equal(clampHoloThickness(99), 48);

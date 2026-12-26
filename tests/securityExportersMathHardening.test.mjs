@@ -29,6 +29,8 @@ import {
 } from '../server/petBridgeCore.ts';
 import { ByteWriter } from '../src/export/binary.ts';
 import { writePsd } from '../src/export/psdWriter.ts';
+import { buildSafeExpressionEntryPath } from '../src/export/cubismExport.ts';
+import { parseExpressionSpec, sanitizeExpressionSpec } from '../src/characters/packSpecParsers.ts';
 import { stepCursorGaze, applyCursorGazeParams } from '../src/engine/cursorGaze.ts';
 import {
   computeCardTiltFromTracking,
@@ -366,6 +368,51 @@ test('vtsIphoneBridgePlugin enforces cross-site & loopback port matching, reject
   assert.equal((await fetchRes.json()).error, 'BODY_TOO_LARGE');
 });
 
+test('vtsIphoneBridgePlugin.connect rejects leading-zero IPv4 and normalizes fractional or non-finite ports', async (t) => {
+  const sentPorts = [];
+  let intervalCalls = 0;
+  const bridge = createBridgeController({
+    createSocket: () => {
+      const sock = new EventEmitter();
+      sock.close = () => {};
+      sock.address = () => ({ port: 22223 });
+      sock.bind = (_port, _host, cb) => process.nextTick(() => cb());
+      sock.send = (_buf, _off, _len, port, _ip, cb) => {
+        if (!Number.isInteger(port) || port <= 0 || port >= 65536) {
+          throw new RangeError(`Port should be > 0 and < 65536. Received type number (${port})`);
+        }
+        sentPorts.push(port);
+        cb?.(null);
+      };
+      return sock;
+    },
+    setInterval: () => ++intervalCalls,
+    clearInterval: () => {},
+  });
+  t.after(() => bridge.close());
+
+  await assert.rejects(
+    () => bridge.connect('192.168.001.050', 21412),
+    (err) => err instanceof Error && err.message === 'INVALID_IPV4' && err.statusCode === 400
+  );
+  assert.equal(bridge.getStatus().connected, false);
+
+  const frac = await bridge.connect('192.168.1.50', 21412.5);
+  assert.equal(frac.connected, true);
+  assert.equal(frac.iphonePort, 21412);
+  assert.deepEqual(sentPorts, [21412]);
+  assert.ok(intervalCalls >= 2, 'keepalive and status timers must both start');
+
+  const inf = await bridge.connect('192.168.1.50', Number.POSITIVE_INFINITY);
+  assert.equal(inf.iphonePort, 21412);
+
+  const subOne = await bridge.connect('192.168.1.50', 0.5);
+  assert.equal(subOne.iphonePort, 21412);
+
+  const clamped = await bridge.connect('192.168.1.50', 70000);
+  assert.equal(clamped.iphonePort, 65535);
+});
+
 test('petBridgeCore rejects non-loopback, cross-origin, conflicting authority, and cross-site requests and clears handoff flags on exit', async () => {
   assert.equal(
     isAuthorizedPetRequest({ headers: { host: '127.0.0.1:5173' }, socket: { remoteAddress: '192.168.1.5' } }),
@@ -666,4 +713,33 @@ test('validateCloudflareHeaders catches cross-:param Cache-Control collisions wi
   const result = validateCloudflareHeaders(headers);
   assert.equal(result.valid, false);
   assert.ok(result.errors.some((e) => e.includes('/a/b/c')));
+});
+
+test('expression ID parsers and Cubism ZIP expression entry builder block path traversal and stem collisions', () => {
+  for (const badId of ['../evil', 'a/b', 'a\\b', '.', '..', 'foo..bar', '.hidden']) {
+    assert.throws(
+      () => parseExpressionSpec({ id: badId, name: 'Bad', params: { ParamCheek: 1 } }, 'test'),
+      /Invalid expression id/i
+    );
+    assert.equal(
+      sanitizeExpressionSpec({ id: badId, name: 'Bad', params: { ParamCheek: 1 } }),
+      null
+    );
+  }
+
+  assert.equal(
+    parseExpressionSpec({ id: 'happy_2.0', name: 'Happy', params: { ParamCheek: 1 } }, 'test').id,
+    'happy_2.0'
+  );
+  assert.equal(
+    sanitizeExpressionSpec({ id: 'happy_2.0', name: 'Happy', params: { ParamCheek: 1 } })?.id,
+    'happy_2.0'
+  );
+
+  const used = new Set();
+  assert.equal(buildSafeExpressionEntryPath('happy', used), 'expressions/happy.exp3.json');
+  assert.equal(buildSafeExpressionEntryPath('../evil', used), 'expressions/evil.exp3.json');
+  assert.equal(buildSafeExpressionEntryPath('a/b', used), 'expressions/a-b.exp3.json');
+  assert.equal(buildSafeExpressionEntryPath('a-b', used), 'expressions/a-b-2.exp3.json');
+  assert.equal(buildSafeExpressionEntryPath('..', used), 'expressions/expression.exp3.json');
 });

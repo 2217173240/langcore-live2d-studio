@@ -231,9 +231,8 @@ export class PetBridgeSocket {
       });
 
       ws.addEventListener('close', () => {
-        if (this.ws === ws) {
-          this.ws = null;
-        }
+        if (this.ws !== ws) return;
+        this.ws = null;
         if (this.disposed) return;
         this.onConnectionChange?.(false);
         this.scheduleReconnect();

@@ -429,7 +429,6 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = React.memo(
                   min={0.2}
                   max={1.6}
                   step={0.05}
-                  defaultValue={1.0}
                   unit="×"
                   onChange={(val) => onUpdateBeatGrooveSettings({ intensity: val })}
                 />
@@ -547,7 +546,6 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = React.memo(
                   min={0.3}
                   max={1.6}
                   step={0.05}
-                  defaultValue={1.0}
                   unit="×"
                   onChange={(val) => onUpdateSingingSettings({ amplitude: val })}
                 />
@@ -558,7 +556,6 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = React.memo(
                   min={0.4}
                   max={1.8}
                   step={0.05}
-                  defaultValue={1.0}
                   unit="×"
                   onChange={(val) => onUpdateSingingSettings({ sensitivity: val })}
                 />
@@ -569,7 +566,6 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = React.memo(
                   min={0.1}
                   max={0.9}
                   step={0.05}
-                  defaultValue={0.45}
                   onChange={(val) => onUpdateSingingSettings({ smoothing: val })}
                 />
 
@@ -579,7 +575,6 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = React.memo(
                   min={-300}
                   max={300}
                   step={25}
-                  defaultValue={0}
                   unit="ms"
                   onChange={(val) => onUpdateSingingSettings({ avOffsetMs: val })}
                 />

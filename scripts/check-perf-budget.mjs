@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isWithinDir } from './packPaths.mjs';
 import { DEFAULT_PERF_BUDGET_CONFIG } from './perf-budget-config.mjs';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -60,20 +61,15 @@ function hasParentTraversalSegment(relPath) {
   return relPath.split(/[\\/]/).includes('..');
 }
 
-function isLexicallyWithinDir(parentAbs, childAbs) {
-  const rel = path.relative(parentAbs, childAbs);
-  return rel.length > 0 && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
-
 function isContainedInPublicDir(publicDirAbs, publicDirReal, targetAbs) {
-  if (!isLexicallyWithinDir(publicDirAbs, targetAbs)) {
+  if (!isWithinDir(publicDirAbs, targetAbs)) {
     return false;
   }
   if (fs.existsSync(targetAbs)) {
     try {
       const baseReal = publicDirReal ?? fs.realpathSync(publicDirAbs);
       const targetReal = fs.realpathSync(targetAbs);
-      if (!isLexicallyWithinDir(baseReal, targetReal)) {
+      if (!isWithinDir(baseReal, targetReal)) {
         return false;
       }
     } catch {

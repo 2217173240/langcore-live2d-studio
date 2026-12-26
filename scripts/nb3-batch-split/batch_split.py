@@ -329,11 +329,14 @@ def warp_rgba(img, M, size):
     rgba = img.convert("RGBA")
     if rgba.size != size:
         rgba = rgba.resize(size, Image.LANCZOS)
-    arr = np.asarray(rgba, dtype=np.float32)
-    alpha = arr[..., 3:4] / 255.0
-    premul = np.empty_like(arr)
-    premul[..., :3] = arr[..., :3] * alpha
-    premul[..., 3:4] = arr[..., 3:4]
+    # Transparent pixels are zero before and after the warp, so only the painted rectangles need float math.
+    premul = np.zeros((size[1], size[0], 4), np.float32)
+    painted = rgba.getchannel("A").getbbox()
+    if painted:
+        x0, y0, x1, y1 = painted
+        arr = np.asarray(rgba.crop(painted), dtype=np.float32)
+        premul[y0:y1, x0:x1, :3] = arr[..., :3] * (arr[..., 3:4] / 255.0)
+        premul[y0:y1, x0:x1, 3] = arr[..., 3]
     warped = cv2.warpAffine(
         premul,
         M,
@@ -342,12 +345,16 @@ def warp_rgba(img, M, size):
         borderMode=cv2.BORDER_CONSTANT,
         borderValue=(0.0, 0.0, 0.0, 0.0),
     )
-    out_a = np.clip(warped[..., 3:4], 0.0, 255.0)
-    out_a_u8 = np.rint(out_a).astype(np.uint8)
-    valid = out_a_u8 > 0
-    scale = np.where(valid, 255.0 / np.maximum(out_a, 0.5), 0.0)
-    out_rgb_u8 = np.rint(np.clip(warped[..., :3] * scale, 0.0, 255.0)).astype(np.uint8)
-    out = np.concatenate([out_rgb_u8, out_a_u8], axis=-1)
+    out = np.zeros((size[1], size[0], 4), np.uint8)
+    rx, ry, rw, rh = cv2.boundingRect((warped[..., 3] > 0).astype(np.uint8))
+    if rw and rh:
+        warped = warped[ry:ry + rh, rx:rx + rw]
+        out_a = np.clip(warped[..., 3:4], 0.0, 255.0)
+        out_a_u8 = np.rint(out_a).astype(np.uint8)
+        valid = out_a_u8 > 0
+        scale = np.where(valid, 255.0 / np.maximum(out_a, 0.5), 0.0)
+        out[ry:ry + rh, rx:rx + rw, :3] = np.rint(np.clip(warped[..., :3] * scale, 0.0, 255.0)).astype(np.uint8)
+        out[ry:ry + rh, rx:rx + rw, 3:4] = out_a_u8
     return Image.fromarray(out, "RGBA")
 
 

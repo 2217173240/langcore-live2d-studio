@@ -534,7 +534,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             min={0}
             max={2.0}
             step={0.05}
-            defaultValue={1.15}
             onChange={(v) => onChangePhysics({ eyeJellyIntensity: v })}
           />
           <StudioSlider
@@ -543,7 +542,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             min={0}
             max={2.0}
             step={0.05}
-            defaultValue={1.15}
             onChange={(v) => onChangePhysics({ clothIntensity: v })}
           />
           <StudioSlider
@@ -552,7 +550,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             min={0.2}
             max={2.0}
             step={0.05}
-            defaultValue={1.0}
             onChange={(v) => onChangePhysics({ hairStiffness: v })}
           />
           <StudioSlider
@@ -561,7 +558,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             min={0.2}
             max={1.5}
             step={0.01}
-            defaultValue={0.72}
             onChange={(v) => onChangePhysics({ hairDamping: v })}
           />
           <StudioSlider
@@ -570,7 +566,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             min={0}
             max={2.0}
             step={0.05}
-            defaultValue={1.1}
             onChange={(v) => onChangePhysics({ earBounce: v })}
           />
           {capabilities.bust && (
@@ -581,7 +576,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
                 min={0}
                 max={2.0}
                 step={0.05}
-                defaultValue={1.0}
                 onChange={(v) => onChangePhysics({ bustIntensity: v })}
               />
               <StudioSlider
@@ -590,7 +584,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
                 min={0.5}
                 max={1.8}
                 step={0.05}
-                defaultValue={1.0}
                 onChange={(v) => onChangePhysics({ bustSoftness: v })}
               />
             </>
@@ -601,7 +594,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             min={0.4}
             max={2.0}
             step={0.05}
-            defaultValue={1.0}
             onChange={(v) => onChangePhysics({ breathSpeed: v })}
           />
           <StudioSlider
@@ -610,7 +602,6 @@ export const PhysicsEditor: React.FC<PhysicsEditorProps> = React.memo(
             min={1.5}
             max={7.0}
             step={0.1}
-            defaultValue={3.4}
             unit="s"
             onChange={(v) => onChangePhysics({ blinkInterval: v })}
           />
@@ -750,7 +741,6 @@ export const LiveParamSliderRow: React.FC<{
       min={def.min}
       max={def.max}
       step={def.step}
-      defaultValue={def.defaultValue}
       unit={def.unit}
       readOnly={def.readOnlyPhysics}
       onChange={handleChange}

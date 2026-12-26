@@ -84,7 +84,6 @@ export interface SarWorkshopCopy {
   uploadHint: string;
   // GitHub publishing (same langcore.json packages as characters and accessories)
   repoInput: string;
-  repoNoCards: (spec: string) => string;
   publish: string;
   publishSteps: [string, string, string, string];
   template: string;
@@ -183,7 +182,6 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     inUseHint: '在卡库里点一张卡就能换上。卡面和特效可以分开搭配。',
     uploadHint: '用自己的图片做卡面、调一个特效，存进闪卡库；也可以导入别人分享的 .sarcard.json 文件。',
     repoInput: 'owner/repo 或 GitHub 链接',
-    repoNoCards: (s) => `${s} 里没有闪卡（langcore.json 没写 sarCards）`,
     publish: '发布到 GitHub',
     publishSteps: [
       '用官方模板建一个公开仓库（Use this template），或者用你已有的 LangCore 扩展包仓库。',
@@ -285,7 +283,6 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     inUseHint: '在卡庫裡點一張卡就能換上。卡面和特效可以分開搭配。',
     uploadHint: '用自己的圖片做卡面、調一個特效，存進閃卡庫；也可以匯入別人分享的 .sarcard.json 檔案。',
     repoInput: 'owner/repo 或 GitHub 連結',
-    repoNoCards: (s) => `${s} 裡沒有閃卡（langcore.json 沒寫 sarCards）`,
     publish: '發布到 GitHub',
     publishSteps: [
       '用官方模板建立一個公開倉庫（Use this template），或用你已有的 LangCore 擴充包倉庫。',
@@ -387,7 +384,6 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     inUseHint: 'Pick a card in the library to put it on. Card art and effects mix freely.',
     uploadHint: 'Make card art from your own pictures, tune an effect and save them to the library, or import a .sarcard.json file someone shared.',
     repoInput: 'owner/repo or GitHub link',
-    repoNoCards: (s) => `${s} has no SAR cards (no sarCards in langcore.json)`,
     publish: 'Publish to GitHub',
     publishSteps: [
       'Create a public repo from the official template (Use this template), or use your existing LangCore package repo.',
@@ -489,7 +485,6 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     inUseHint: 'ライブラリでカードを選ぶと切り替わります。カード面とエフェクトは自由に組み合わせられます。',
     uploadHint: '自分の画像でカード面を作り、エフェクトを調整してライブラリに保存します。共有された .sarcard.json も読み込めます。',
     repoInput: 'owner/repo または GitHub リンク',
-    repoNoCards: (s) => `${s} に SAR カードはありません（langcore.json に sarCards がありません）`,
     publish: 'GitHub で公開',
     publishSteps: [
       '公式テンプレートから公開リポジトリを作るか（Use this template）、既存の LangCore パッケージリポジトリを使います。',
@@ -591,7 +586,6 @@ export const SAR_WORKSHOP_COPY: Record<PackLocale, SarWorkshopCopy> = {
     inUseHint: '보관함에서 카드를 고르면 바로 바뀝니다. 카드 면과 이펙트는 따로 조합할 수 있습니다.',
     uploadHint: '내 이미지로 카드 면을 만들고 이펙트를 조정해 보관함에 저장하세요. 공유받은 .sarcard.json도 가져올 수 있습니다.',
     repoInput: 'owner/repo 또는 GitHub 링크',
-    repoNoCards: (s) => `${s}에 SAR 카드가 없습니다 (langcore.json에 sarCards 없음)`,
     publish: 'GitHub에 게시',
     publishSteps: [
       '공식 템플릿으로 공개 저장소를 만들거나(Use this template) 기존 LangCore 패키지 저장소를 씁니다.',

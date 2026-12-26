@@ -100,3 +100,45 @@ test('decontaminateEdges removes white-matte fringe around dark contours while p
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+// Straight definition of the edge map: Chebyshev distance to the nearest transparent pixel, 255 past the ring.
+function bruteForceEdgeDistance(rgba, w, h, ring, threshold) {
+  const dist = new Uint8Array(w * h).fill(255);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      for (let yy = Math.max(0, y - ring); yy <= Math.min(h - 1, y + ring); yy++) {
+        for (let xx = Math.max(0, x - ring); xx <= Math.min(w - 1, x + ring); xx++) {
+          if (rgba[(yy * w + xx) * 4 + 3] > threshold) continue;
+          const p = y * w + x;
+          dist[p] = Math.min(dist[p], Math.max(Math.abs(yy - y), Math.abs(xx - x)));
+        }
+      }
+    }
+  }
+  return dist;
+}
+
+test('the built-in edge distance matches the brute-force map on borders, thin sheets and flat backgrounds', () => {
+  let seed = 1;
+  const rand = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  let changedSheets = 0;
+  for (const [w, h] of [[1, 1], [1, 9], [9, 1], [2, 2], [16, 11], [31, 24]]) {
+    for (const holeChance of [0, 0.02, 0.3, 1]) {
+      for (const edgeRing of [0, 1, 3, 5]) {
+        const rgba = makePng(w, h, () => {
+          const a = rand() < holeChance ? Math.floor(rand() * 5) : rand() < 0.4 ? 5 + Math.floor(rand() * 245) : 255;
+          return [Math.floor(rand() * 90), Math.floor(rand() * 90), Math.floor(rand() * 90), a];
+        }).data;
+        const options = { edgeRing, inPlace: false };
+        const actual = decontaminateEdges(rgba, w, h, options);
+        const expected = decontaminateEdges(rgba, w, h, {
+          ...options,
+          dist: bruteForceEdgeDistance(rgba, w, h, edgeRing, 4),
+        });
+        assert.deepEqual(actual, expected, `${w}x${h}, holes ${holeChance}, ring ${edgeRing}`);
+        if (actual.some((v, i) => v !== rgba[i])) changedSheets++;
+      }
+    }
+  }
+  assert.ok(changedSheets > 0, 'fixtures must exercise the edge pixels');
+});

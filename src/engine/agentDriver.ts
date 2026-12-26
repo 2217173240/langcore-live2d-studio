@@ -6,9 +6,11 @@ import {
   type VisemeTimeline,
 } from 'banana-live2d-player/lipsync';
 import {
-  evaluateAgentKeyframes,
+  compileAgentKeyframes,
+  evaluateCompiledAgentKeyframes,
   getKeyframesDurationSec,
   sampleSemanticStateMotion,
+  type CompiledAgentTimeline,
 } from './agentTimeline.ts';
 import type { ParamId, ParamValues } from '../types/live2d.ts';
 import type {
@@ -187,6 +189,7 @@ interface ActiveClip {
   startedAtMs: number;
   durationSec: number;
   visemeTimeline: VisemeTimeline | null;
+  compiledKeyframes: CompiledAgentTimeline | null;
   hasExplicitHeadKeyframes: boolean;
   hasExplicitEyeKeyframes: boolean;
   audioEl: HTMLAudioElement | null;
@@ -205,9 +208,21 @@ interface ActiveClip {
   audioStalledSinceMs: number | null;
   audioEventListeners: Array<{ type: string; handler: EventListener }>;
   recorder: MediaRecorder | null;
+  recordStream: MediaStream | null;
   recordChunks: Blob[];
   recordSpec: AgentRecordSpec | null;
   recordFailed?: boolean;
+}
+
+function stopStreamTracks(stream: MediaStream | null): void {
+  if (!stream || typeof stream.getTracks !== 'function') return;
+  for (const track of stream.getTracks()) {
+    try {
+      track.stop();
+    } catch {
+      // ignore track stop errors on already-ended streams
+    }
+  }
 }
 
 export class AgentDriverEngine {
@@ -840,6 +855,7 @@ export class AgentDriverEngine {
       }
 
       const keyframes = Array.isArray(payload.keyframes) ? payload.keyframes : [];
+      const compiledKeyframes = keyframes.length > 0 ? compileAgentKeyframes(keyframes) : null;
       const kfDur = getKeyframesDurationSec(keyframes);
       const visemeDur = visemeTimeline ? visemeTimeline.totalMs / 1000 : 0;
       const initialDur = resolveClipDurationSec(payload, kfDur, visemeDur);
@@ -871,6 +887,7 @@ export class AgentDriverEngine {
         startedAtMs: performance.now(),
         durationSec: initialDur,
         visemeTimeline,
+        compiledKeyframes,
         hasExplicitHeadKeyframes,
         hasExplicitEyeKeyframes,
         audioEl: null,
@@ -889,6 +906,7 @@ export class AgentDriverEngine {
         audioStalledSinceMs: null,
         audioEventListeners: [],
         recorder: null,
+        recordStream: null,
         recordChunks: [],
         recordSpec: allowRecord && payload.record ? payload.record : null,
       };
@@ -1217,9 +1235,12 @@ export class AgentDriverEngine {
       return;
     }
 
+    let stream: MediaStream | null = null;
     try {
-      const fps = clamp(Math.round(spec.fps ?? 30), 15, 60);
-      const stream = canvas.captureStream(fps);
+      const rawFps = typeof spec.fps === 'number' && Number.isFinite(spec.fps) ? spec.fps : 30;
+      const fps = clamp(Math.round(rawFps), 15, 60);
+      stream = canvas.captureStream(fps);
+      clip.recordStream = stream;
       const mimeType = chooseRecordingMimeType(spec.mimeType);
       const recorder = new MediaRecorder(stream, {
         ...(mimeType ? { mimeType } : {}),
@@ -1239,6 +1260,10 @@ export class AgentDriverEngine {
       recorder.onerror = (ev) => {
         clip.recordFailed = true;
         clip.recordChunks = [];
+        if (clip.recordStream === stream) {
+          clip.recordStream = null;
+        }
+        stopStreamTracks(stream);
         if (this.disposed) return;
         const err = (ev as { error?: unknown } | undefined)?.error;
         const detail = err instanceof Error ? err.message : err ? String(err) : 'MediaRecorder error';
@@ -1250,6 +1275,12 @@ export class AgentDriverEngine {
 
       recorder.start(250);
     } catch (err) {
+      if (clip.recordStream === stream) {
+        clip.recordStream = null;
+      }
+      stopStreamTracks(stream);
+      clip.recorder = null;
+      clip.recordChunks = [];
       this.emitEvent('error', {
         requestId: clip.requestId,
         detail: `Failed to start recording: ${err instanceof Error ? err.message : String(err)}`,
@@ -1279,8 +1310,8 @@ export class AgentDriverEngine {
     }
 
     // 2. Explicit parameter keyframes (highest authority for pose/face)
-    if (Array.isArray(clip.payload.keyframes) && clip.payload.keyframes.length > 0) {
-      const kfParams = evaluateAgentKeyframes(clip.payload.keyframes, elapsedSec);
+    if (clip.compiledKeyframes && clip.compiledKeyframes.channels.length > 0) {
+      const kfParams = evaluateCompiledAgentKeyframes(clip.compiledKeyframes, elapsedSec);
       for (const [k, v] of Object.entries(kfParams)) {
         if (typeof v !== 'number' || !Number.isFinite(v)) continue;
         const pid = k as ParamId;
@@ -1493,14 +1524,20 @@ export class AgentDriverEngine {
 
     const recorder = clip.recorder;
     const recordSpec = clip.recordSpec;
+    const recordStream = clip.recordStream;
     clip.recorder = null;
     clip.recordSpec = null;
+    clip.recordStream = null;
 
-    if (!recorder) return;
+    if (!recorder) {
+      stopStreamTracks(recordStream);
+      return;
+    }
 
     if (uploadRecording && recordSpec && recorder.state !== 'inactive') {
       const requestId = clip.requestId;
       recorder.onstop = () => {
+        stopStreamTracks(recordStream);
         const chunks = clip.recordChunks;
         clip.recordChunks = [];
         if (clip.recordFailed) return;
@@ -1522,6 +1559,7 @@ export class AgentDriverEngine {
         recorder.stop();
       } catch (err) {
         recorder.onstop = null;
+        stopStreamTracks(recordStream);
         clip.recordChunks = [];
         if (!this.disposed) {
           this.emitEvent('error', {
@@ -1539,6 +1577,7 @@ export class AgentDriverEngine {
           // ignore
         }
       }
+      stopStreamTracks(recordStream);
       clip.recordChunks = [];
     }
   }

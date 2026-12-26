@@ -99,7 +99,7 @@ export function isAuthorizedObsRequest(
   return isAllowedObsOrigin(req.headers.origin, false);
 }
 
-function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
+export function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');

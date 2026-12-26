@@ -469,7 +469,6 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
         min={0.6}
         max={1.6}
         step={0.05}
-        defaultValue={1}
         unit="×"
         onChange={(v) => engine.updateSettings({ rate: v })}
       />
@@ -480,7 +479,6 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
         min={0.3}
         max={1.5}
         step={0.05}
-        defaultValue={0.75}
         unit="×"
         onChange={(v) => engine.updateSettings({ lipSpeed: v })}
       />
@@ -492,7 +490,6 @@ export const SpeechSettingsBlock: React.FC<{ onPickSample?: (text: string) => vo
           min={0.6}
           max={1.4}
           step={0.05}
-          defaultValue={1}
           unit="×"
           onChange={(v) => engine.updateSettings({ pitch: v })}
         />

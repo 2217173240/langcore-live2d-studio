@@ -85,18 +85,42 @@ export class ByteWriter {
   }
 }
 
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
+/**
+ * Slicing-by-8 tables, 256 entries each. The first is the classic byte-at-a-time table; table `t`
+ * advances a byte through `t` further zero bytes, so eight input bytes fold into the CRC at once.
+ */
+const CRC_TABLES = (() => {
+  const table = new Uint32Array(256 * 8);
   for (let n = 0; n < 256; n++) {
     let c = n;
     for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
     table[n] = c >>> 0;
   }
+  for (let i = 256; i < table.length; i++) {
+    const prev = table[i - 256];
+    table[i] = table[prev & 0xff] ^ (prev >>> 8);
+  }
   return table;
 })();
 
 export function crc32(data: Uint8Array): number {
+  const t = CRC_TABLES;
+  const length = data.length;
+  const blockEnd = length - (length % 8);
   let c = 0xffffffff;
-  for (let i = 0; i < data.length; i++) c = CRC_TABLE[(c ^ data[i]) & 0xff] ^ (c >>> 8);
+  let i = 0;
+  for (; i < blockEnd; i += 8) {
+    c ^= data[i] | (data[i + 1] << 8) | (data[i + 2] << 16) | (data[i + 3] << 24);
+    c =
+      t[1792 + (c & 0xff)] ^
+      t[1536 + ((c >>> 8) & 0xff)] ^
+      t[1280 + ((c >>> 16) & 0xff)] ^
+      t[1024 + (c >>> 24)] ^
+      t[768 + data[i + 4]] ^
+      t[512 + data[i + 5]] ^
+      t[256 + data[i + 6]] ^
+      t[data[i + 7]];
+  }
+  for (; i < length; i++) c = t[(c ^ data[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }

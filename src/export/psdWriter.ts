@@ -22,39 +22,45 @@ export interface PsdDocument {
   composite: Uint8Array | Uint8ClampedArray;
 }
 
-/** PackBits-encode one scanline (PSD "RLE" compression) and return the encoded byte count. */
-function packBitsRow(src: Uint8Array, start: number, stride: number, count: number, out: ByteWriter): number {
-  const before = out.length;
-  let i = 0;
-  while (i < count) {
-    const v = src[start + i * stride];
-    let run = 1;
-    while (i + run < count && run < 128 && src[start + (i + run) * stride] === v) run++;
-    if (run >= 3) {
-      out.u8(257 - run);
-      out.u8(v);
-      i += run;
+/**
+ * PackBits-encode one scanline (PSD "RLE" compression) and return the encoded byte count.
+ * `packed` is reusable scratch of at least `count * 2` bytes: a packet never exceeds twice its source.
+ */
+function packBitsRow(
+  src: Uint8Array,
+  start: number,
+  stride: number,
+  count: number,
+  out: ByteWriter,
+  packed: Uint8Array
+): number {
+  const end = start + count * stride;
+  let n = 0;
+  let at = start;
+  while (at < end) {
+    const packetStart = at;
+    const packetEnd = Math.min(end, at + 128 * stride);
+    const v = src[at];
+    if (at + 2 * stride < end && src[at + stride] === v && src[at + 2 * stride] === v) {
+      at += 3 * stride;
+      while (at < packetEnd && src[at] === v) at += stride;
+      packed[n++] = 257 - (at - packetStart) / stride;
+      packed[n++] = v;
       continue;
     }
     // Literal run: stop before the next stretch of 3+ equal bytes.
-    let lit = 0;
-    const litStart = i;
-    while (i < count && lit < 128) {
-      const a = src[start + i * stride];
-      if (
-        i + 2 < count &&
-        src[start + (i + 1) * stride] === a &&
-        src[start + (i + 2) * stride] === a
-      ) {
-        break;
-      }
-      i++;
-      lit++;
-    }
-    out.u8(lit - 1);
-    for (let k = 0; k < lit; k++) out.u8(src[start + (litStart + k) * stride]);
+    const headerAt = n++;
+    let cur = v;
+    do {
+      packed[n++] = cur;
+      at += stride;
+      if (at >= packetEnd) break;
+      cur = src[at];
+    } while (!(src[at + stride] === cur && at + 2 * stride < end && src[at + 2 * stride] === cur));
+    packed[headerAt] = n - headerAt - 2;
   }
-  return out.length - before;
+  out.bytes(packed.subarray(0, n));
+  return n;
 }
 
 const MAX_PSD_DIMENSION = 30000;
@@ -84,13 +90,14 @@ function writeRleChannel(
   width: number,
   height: number,
   channelOffset: number,
-  out: ByteWriter
+  out: ByteWriter,
+  packed: Uint8Array
 ): number {
   const before = out.length;
   const countsAt = out.length;
   out.zeros(height * 2);
   for (let y = 0; y < height; y++) {
-    const n = packBitsRow(rgba, y * width * 4 + channelOffset, 4, width, out);
+    const n = packBitsRow(rgba, y * width * 4 + channelOffset, 4, width, out, packed);
     if (n > MAX_U16) {
       throw new RangeError(`PSD PackBits row exceeds u16 limit (${n} bytes)`);
     }
@@ -131,6 +138,8 @@ export function writePsd(doc: PsdDocument): Uint8Array {
     }
   }
   const w = new ByteWriter(1 << 22);
+  const maxRowWidth = doc.layers.reduce((max, layer) => Math.max(max, layer.width), doc.width);
+  const packed = new Uint8Array(maxRowWidth * 2);
 
   // File header
   w.ascii('8BPS');
@@ -209,7 +218,7 @@ export function writePsd(doc: PsdDocument): Uint8Array {
     channelOffsets.forEach((offset, ci) => {
       const start = w.length;
       w.u16(1); // RLE
-      writeRleChannel(rgba, layer.width, layer.height, offset, w);
+      writeRleChannel(rgba, layer.width, layer.height, offset, w, packed);
       patchU32Checked(w, channelLenAt[li][ci], w.length - start, 'PSD channel data length');
     });
   });
@@ -226,7 +235,7 @@ export function writePsd(doc: PsdDocument): Uint8Array {
   w.zeros(4 * doc.height * 2);
   for (let c = 0; c < 4; c++) {
     for (let y = 0; y < doc.height; y++) {
-      const n = packBitsRow(composite, y * doc.width * 4 + c, 4, doc.width, w);
+      const n = packBitsRow(composite, y * doc.width * 4 + c, 4, doc.width, w, packed);
       if (n > MAX_U16) {
         throw new RangeError(`PSD merged PackBits row exceeds u16 limit (${n} bytes)`);
       }
