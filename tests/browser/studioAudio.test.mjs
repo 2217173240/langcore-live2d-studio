@@ -165,8 +165,10 @@ browserTest('groove and singing share one playing element and separate mono from
     const audio = new Audio();
     const groove = new MusicBeatGrooveController();
     const singing = new SingingLipSyncController();
-    const attached = [groove.attach(audio), singing.attach(audio), groove.attach(audio), singing.attach(audio)];
+    const attached = [groove.attach(audio)];
     const graph = acquireMediaAudioGraph(audio);
+    const lazy = !graph.midSide;
+    attached.push(singing.attach(audio), groove.attach(audio), singing.attach(audio));
     const { midAnalyser, sideAnalyser } = graph.midSide;
     const peak = node => {
       const samples = new Float32Array(node.fftSize);
@@ -185,14 +187,73 @@ browserTest('groove and singing share one playing element and separate mono from
     singing.dispose();
     await graph.ctx.close();
     const closed = groove.attach(audio);
-    return { attached, tracks, closed };
+    return { attached, lazy, tracks, closed };
   });
   assert.ok(result.attached.every(Boolean));
+  assert.ok(result.lazy);
   const [mono, anti] = result.tracks;
   assert.ok(mono.mid > 0.2 && mono.side < 0.001);
   assert.ok(Math.abs(mono.main - mono.mid) < 0.01);
   assert.ok(anti.side > 0.2 && anti.mid < 0.001);
   assert.equal(result.closed, false);
+}, { middleware });
+
+browserTest('music controllers stop spectrum reads on disable, pause, end, failure and unload', async (_, { page, origin }) => {
+  await page.goto(origin + '/__blank');
+  const samples = await page.evaluate(async () => {
+    const { MusicBeatGrooveController } = await import('/src/engine/musicBeatGroove.ts');
+    const { SingingLipSyncController } = await import('/src/engine/singingLipSync.ts');
+    const { acquireMediaAudioGraph } = await import('/src/engine/mediaAudioGraph.ts');
+    const audio = new Audio('/mono.wav');
+    const groove = new MusicBeatGrooveController();
+    const singing = new SingingLipSyncController();
+    groove.attach(audio);
+    singing.attach(audio);
+    const graph = acquireMediaAudioGraph(audio);
+    const nodes = [graph.analyser, graph.midSide.midAnalyser, graph.midSide.sideAnalyser];
+    const reads = [0, 0, 0];
+    nodes.forEach((node, index) => {
+      const read = node.getByteFrequencyData.bind(node);
+      node.getByteFrequencyData = data => {
+        reads[index]++;
+        read(data);
+      };
+    });
+    const sample = enabled => {
+      reads.fill(0);
+      groove.resetTrack(false);
+      singing.resetTrack(false);
+      const beat = groove.sample(1 / 60, enabled);
+      const mouth = singing.sample(1 / 60, enabled);
+      return { reads: [...reads], open: mouth.mouthOpenY, bpm: beat.detectedBpm };
+    };
+    await audio.play();
+    const playing = sample(true);
+    const disabled = sample(false);
+    audio.pause();
+    const paused = sample(true);
+    await graph.ctx.suspend();
+    groove.resumeIfNeeded();
+    await audio.play();
+    while (graph.ctx.state !== 'running') await new Promise(requestAnimationFrame);
+    const resumed = sample(true);
+    const ended = new Promise(resolve => audio.addEventListener('ended', () => resolve(sample(true)), { once: true }));
+    audio.currentTime = audio.duration - 0.05;
+    const endedSample = await ended;
+    const failed = new Promise(resolve => audio.addEventListener('error', () => resolve(sample(true)), { once: true }));
+    audio.src = URL.createObjectURL(new Blob(['invalid audio']));
+    const failedSample = await failed;
+    URL.revokeObjectURL(audio.src);
+    audio.removeAttribute('src');
+    audio.load();
+    const unloaded = sample(true);
+    await graph.ctx.close();
+    return { playing, resumed, disabled, paused, endedSample, failedSample, unloaded };
+  });
+  for (const [state, sample] of Object.entries(samples)) {
+    if (state === 'playing' || state === 'resumed') assert.ok(sample.reads.every(n => n > 0), state);
+    else assert.deepEqual(sample, { reads: [0, 0, 0], open: 0, bpm: 0 }, state);
+  }
 }, { middleware });
 
 browserTest('an element can retry before binding, but cannot take a second media source', async (_, { page, origin }) => {

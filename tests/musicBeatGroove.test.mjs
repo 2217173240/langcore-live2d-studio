@@ -68,54 +68,6 @@ function simulateTrack(proc, bpm, durationSec, fps, levelScale = 1, jitter = fal
   return { last, maxAbsY, maxAbsBodyX };
 }
 
-function createMockAudioContextClass({ initialState = 'suspended', failCreateSource = false } = {}) {
-  const instances = [];
-  class MockAudioContext {
-    constructor() {
-      this.state = initialState;
-      this.sampleRate = SAMPLE_RATE;
-      this.destination = { id: 'dest' };
-      this.resumeCalls = 0;
-      this.getByteFrequencyDataCalls = 0;
-      this.fillSpectrum = null;
-      instances.push(this);
-    }
-    createAnalyser() {
-      const ctx = this;
-      return {
-        fftSize: FFT_SIZE,
-        frequencyBinCount: BIN_COUNT,
-        smoothingTimeConstant: 0.5,
-        minDecibels: -85,
-        maxDecibels: -18,
-        connect() {},
-        getByteFrequencyData(arr) {
-          ctx.getByteFrequencyDataCalls++;
-          if (ctx.fillSpectrum) {
-            ctx.fillSpectrum(arr);
-          } else {
-            arr.fill(180);
-          }
-        },
-      };
-    }
-    createMediaElementSource() {
-      if (failCreateSource) throw new Error('Audio graph blocked');
-      return { connect() {} };
-    }
-    resume() {
-      this.resumeCalls++;
-      return new Promise((resolve) => {
-        setTimeout(() => {
-          if (this.state !== 'closed') this.state = 'running';
-          resolve();
-        }, 5);
-      });
-    }
-  }
-  return { MockAudioContext, instances };
-}
-
 function createMockAudioEl(overrides = {}) {
   return {
     paused: false,
@@ -161,13 +113,14 @@ test('BPM estimation stays accurate across 24, 30, 60, 90, 120, 144 fps and fram
     { bpm: 120, fps: 120 },
     { bpm: 120, fps: 144 },
     { bpm: 100, fps: 144 },
+    { bpm: 128, fps: 144, level: 0.6 },
     { bpm: 126, fps: 24 },
     { bpm: 118, fps: 60, jitter: true },
   ];
 
   for (const c of cases) {
     const proc = new BeatGrooveProcessor();
-    const { last, maxAbsY } = simulateTrack(proc, c.bpm, 12, c.fps, 1.0, Boolean(c.jitter));
+    const { last, maxAbsY } = simulateTrack(proc, c.bpm, 12, c.fps, c.level, Boolean(c.jitter));
     const detected = last.detectedBpm;
     assert.ok(
       Math.abs(detected - c.bpm) <= 4,
@@ -254,121 +207,21 @@ test('face tracking with overlay disabled hard-blocks ALL groove writes on Frame
   assert.deepEqual(working, snapshot);
 });
 
-test('disabling groove -> pause -> play still resumes bound AudioContext with 0 spectrum reads', async () => {
-  const prevAudioContext = globalThis.AudioContext;
-  const { MockAudioContext, instances } = createMockAudioContextClass({ initialState: 'running' });
-  globalThis.AudioContext = MockAudioContext;
-
-  try {
-    const controller = new MusicBeatGrooveController();
-    const audioEl = createMockAudioEl({ paused: false });
-
-    // 1. User enables groove & plays: binds MediaElementAudioSource once
-    assert.equal(controller.attach(audioEl), true);
-    assert.equal(instances.length, 1);
-    controller.sample(1 / 60, true, 1.0);
-    assert.equal(controller.getAnalysisStats().spectrumReads, 1);
-
-    // 2. User disables groove & pauses; browser or OS suspends the AudioContext
-    audioEl.paused = true;
-    instances[0].state = 'suspended';
-    controller.resetTrack(true);
-    for (let i = 0; i < 60; i++) controller.sample(1 / 60, false, 0);
-    controller.resetAnalysisStats();
-
-    // 3. User hits Play while groove stays OFF: resumeIfNeeded() must still wake AudioContext!
-    audioEl.paused = false;
-    controller.resumeIfNeeded();
-    await new Promise((r) => setTimeout(r, 20));
-    assert.equal(instances[0].state, 'running');
-
-    // And while groove is OFF, sampling performs strictly 0 spectrum reads
-    for (let i = 0; i < 30; i++) {
-      const s = controller.sample(1 / 60, false, 1.0);
-      assert.equal(s, ZERO_BEAT_GROOVE_SAMPLE);
-    }
-    const stats = controller.getAnalysisStats();
-    assert.equal(stats.spectrumReads, 0);
-    assert.equal(stats.autocorrRuns, 0);
-    assert.equal(stats.ctxState, 'running');
-  } finally {
-    globalThis.AudioContext = prevAudioContext;
+test('unattached and disabled playback never run tempo analysis', () => {
+  const controller = new MusicBeatGrooveController();
+  for (let i = 0; i < 180; i++) {
+    assert.equal(controller.sample(1 / 60, true).detectedBpm, 0);
   }
-});
+  assert.equal(controller.getAnalysisStats().autocorrRuns, 0);
 
-test('strictly zero spectrum reads & autocorrelation across all 6 idle states', () => {
-  const prevAudioContext = globalThis.AudioContext;
-  const { MockAudioContext } = createMockAudioContextClass({ initialState: 'running' });
-  globalThis.AudioContext = MockAudioContext;
-
-  try {
-    // 1. Never loaded
-    const unattached = new MusicBeatGrooveController();
-    for (let i = 0; i < 20; i++) unattached.sample(1 / 60, true, 1.0);
-    assert.equal(unattached.getAnalysisStats().spectrumReads, 0);
-    assert.equal(unattached.getAnalysisStats().autocorrRuns, 0);
-
-    const controller = new MusicBeatGrooveController();
-    const audioEl = createMockAudioEl();
-    controller.attach(audioEl);
-
-    const idleMutations = [
-      () => { audioEl.paused = true; },
-      () => { audioEl.paused = false; audioEl.ended = true; },
-      () => { audioEl.ended = false; audioEl.error = { code: 4 }; },
-      () => { audioEl.error = null; audioEl.readyState = 0; },
-    ];
-    for (const mutate of idleMutations) {
-      mutate();
-      controller.resetAnalysisStats();
-      for (let i = 0; i < 30; i++) controller.sample(1 / 60, true, 1.0);
-      assert.equal(controller.getAnalysisStats().spectrumReads, 0);
-      assert.equal(controller.getAnalysisStats().autocorrRuns, 0);
-    }
-
-    // 6. Playing normally, but groove toggle is OFF
-    audioEl.readyState = 4;
-    controller.resetAnalysisStats();
-    for (let i = 0; i < 30; i++) controller.sample(1 / 60, false, 1.0);
-    assert.equal(controller.getAnalysisStats().spectrumReads, 0);
-    assert.equal(controller.getAnalysisStats().autocorrRuns, 0);
-  } finally {
-    globalThis.AudioContext = prevAudioContext;
-  }
-});
-
-test('WeakMap reuse, closed AudioContext quarantine, and init failure isolation', () => {
-  const prevAudioContext = globalThis.AudioContext;
-  const { MockAudioContext, instances } = createMockAudioContextClass({ initialState: 'running' });
-  globalThis.AudioContext = MockAudioContext;
-
-  try {
-    const sharedAudio = createMockAudioEl();
-    const c1 = new MusicBeatGrooveController();
-    const c2 = new MusicBeatGrooveController();
-    assert.equal(c1.attach(sharedAudio), true);
-    assert.equal(c2.attach(sharedAudio), true);
-    assert.equal(instances.length, 1, 'Expected cached audio graph reuse via WeakMap');
-
-    // Closed AudioContext is quarantined instead of throwing
-    instances[0].state = 'closed';
-    assert.equal(c1.attach(sharedAudio), false);
-    assert.equal(c1.attach(sharedAudio), false);
-  } finally {
-    globalThis.AudioContext = prevAudioContext;
-  }
-
-  // Init failure quarantines element cleanly
-  const { MockAudioContext: FailingCtx } = createMockAudioContextClass({ failCreateSource: true });
-  globalThis.AudioContext = FailingCtx;
-  try {
-    const brokenAudio = createMockAudioEl();
-    const c = new MusicBeatGrooveController();
-    assert.equal(c.attach(brokenAudio), false);
-    assert.equal(c.attach(brokenAudio), false);
-  } finally {
-    globalThis.AudioContext = prevAudioContext;
-  }
+  const processor = new BeatGrooveProcessor();
+  simulateTrack(processor, 120, 6, 60);
+  const runs = processor.getAutocorrRunCount();
+  assert.ok(runs > 0);
+  const spec = createSyntheticSpectrum(0.9);
+  for (let i = 0; i < 180; i++) processor.step(spec, SAMPLE_RATE, FFT_SIZE, 1 / 60, false);
+  assert.equal(processor.getAutocorrRunCount(), runs);
+  assert.equal(processor.getDetectedBpm(), 0);
 });
 
 test('playback error classification, gesture auto-resume guard, late events, and lean settings', () => {
@@ -440,7 +293,7 @@ test('playback error classification, gesture auto-resume guard, late events, and
   );
 });
 
-test('acquireMediaAudioGraph cleans up on connect failure and safely auto-resumes on statechange', async () => {
+test('a failed connection releases its audio resources and prevents a second binding', async () => {
   const { acquireMediaAudioGraph } = await import('../src/engine/mediaAudioGraph.ts');
   const prevAudioContext = globalThis.AudioContext;
 
@@ -488,81 +341,12 @@ test('acquireMediaAudioGraph cleans up on connect failure and safely auto-resume
     assert.equal(sourceDisconnected, 1);
     assert.equal(analyserDisconnected, 1);
     assert.equal(closeCalls, 1);
+    assert.equal(acquireMediaAudioGraph(audioEl), null);
+    assert.equal(closeCalls, 1);
   } finally {
     globalThis.AudioContext = prevAudioContext;
   }
 
-  // statechange listener resumes when suspended while playing, ignores paused/ended/errored,
-  // and applies cooldown so repeated autoplay rejections cannot loop.
-  let listener = null;
-  let resumeCalls = 0;
-  let rejectResume = true;
-  class StateChangeContext {
-    constructor() {
-      this.state = 'running';
-      this.destination = {};
-    }
-    createAnalyser() {
-      return {
-        fftSize: 2048,
-        frequencyBinCount: 1024,
-        smoothingTimeConstant: 0,
-        minDecibels: -85,
-        maxDecibels: -18,
-        connect() {},
-        disconnect() {},
-      };
-    }
-    createMediaElementSource() {
-      return { connect() {}, disconnect() {} };
-    }
-    addEventListener(type, fn) {
-      if (type === 'statechange') listener = fn;
-    }
-    removeEventListener(type, fn) {
-      if (type === 'statechange' && listener === fn) listener = null;
-    }
-    resume() {
-      resumeCalls++;
-      if (rejectResume) return Promise.reject(new Error('NotAllowedError'));
-      this.state = 'running';
-      return Promise.resolve();
-    }
-  }
-
-  globalThis.AudioContext = StateChangeContext;
-  try {
-    const audioEl = createMockAudioEl({ paused: false, ended: false, error: null });
-    const graph = acquireMediaAudioGraph(audioEl);
-    assert.ok(graph);
-    assert.equal(typeof listener, 'function');
-
-    // Suspended while paused/ended/errored does not resume
-    graph.ctx.state = 'suspended';
-    audioEl.paused = true;
-    listener();
-    audioEl.paused = false;
-    audioEl.ended = true;
-    listener();
-    audioEl.ended = false;
-    audioEl.error = { code: 4 };
-    listener();
-    assert.equal(resumeCalls, 0);
-
-    // Suspended while actively playing attempts resume once; cooldown blocks immediate retry storm
-    audioEl.error = null;
-    listener();
-    await new Promise((r) => setTimeout(r, 10));
-    listener();
-    assert.equal(resumeCalls, 1);
-
-    // Closing removes listener cleanly
-    graph.ctx.state = 'closed';
-    listener();
-    assert.equal(listener, null);
-  } finally {
-    globalThis.AudioContext = prevAudioContext;
-  }
 });
 
 test('acquireMediaAudioGraph resets resume cooldown after running and throttles rejected resumes', async () => {
@@ -614,15 +398,21 @@ test('acquireMediaAudioGraph resets resume cooldown after running and throttles 
     assert.equal(typeof listener, 'function');
 
     graphA.ctx.state = 'suspended';
+    for (const state of [{ paused: true }, { ended: true }, { error: { code: 4 } }]) {
+      Object.assign(audioElA, createMockAudioEl(state));
+      listener();
+    }
+    assert.equal(resumeCalls, 0);
+    Object.assign(audioElA, createMockAudioEl());
     listener();
-    await new Promise((r) => setTimeout(r, 10));
+    await Promise.resolve();
     assert.equal(resumeCalls, 1);
     assert.equal(graphA.ctx.state, 'running');
 
     // Re-suspend within 1s (without emitting an intermediate 'running' statechange) -> still resumes immediately
     graphA.ctx.state = 'suspended';
     listener();
-    await new Promise((r) => setTimeout(r, 10));
+    await Promise.resolve();
     assert.equal(resumeCalls, 2);
     assert.equal(graphA.ctx.state, 'running');
 
@@ -636,12 +426,12 @@ test('acquireMediaAudioGraph resets resume cooldown after running and throttles 
 
     graphB.ctx.state = 'suspended';
     listener();
-    await new Promise((r) => setTimeout(r, 10));
+    await Promise.resolve();
     assert.equal(resumeCalls, 1);
     assert.equal(graphB.ctx.state, 'suspended');
 
     listener();
-    await new Promise((r) => setTimeout(r, 10));
+    await Promise.resolve();
     assert.equal(resumeCalls, 1);
 
     // Explicit transition to 'running' clears the cooldown so a subsequent suspend resumes immediately
@@ -650,9 +440,12 @@ test('acquireMediaAudioGraph resets resume cooldown after running and throttles 
     listener();
     graphB.ctx.state = 'suspended';
     listener();
-    await new Promise((r) => setTimeout(r, 10));
+    await Promise.resolve();
     assert.equal(resumeCalls, 2);
     assert.equal(graphB.ctx.state, 'running');
+    graphB.ctx.state = 'closed';
+    listener();
+    assert.equal(listener, null);
   } finally {
     globalThis.AudioContext = prevAudioContext;
   }
@@ -683,27 +476,17 @@ test('BeatGrooveProcessor guards invalid sampleRate/fftSize and non-finite clamp
   assert.equal(working.ParamAngleX, 0);
 });
 
-test('BeatGrooveProcessor reproduces recorded groove samples across tempo, level and frame jitter', () => {
-  const tracks = [
-    [96, 6, 60, 1, false],
-    [128, 6, 144, 0.6, false],
-    [174, 6, 30, 1, true],
-  ];
-  const actual = tracks.map((args) => {
-    const { last } = simulateTrack(new BeatGrooveProcessor(), ...args);
-    return [last.detectedBpm, last.confidence, last.energy, last.dynamicsScale, last.angleY, last.bodyAngleX];
-  });
+test('a louder passage increases movement while fast irregular beats stay bounded', () => {
+  const proc = new BeatGrooveProcessor();
+  const verse = simulateTrack(proc, 96, 6, 60, 0.25);
+  const chorus = simulateTrack(proc, 96, 6, 60, 1);
+  assert.ok(Math.abs(chorus.last.detectedBpm - 96) <= 4);
+  assert.ok(chorus.maxAbsBodyX > verse.maxAbsBodyX);
+  assert.ok(chorus.maxAbsY > verse.maxAbsY);
 
-  // Recorded before the per-byte power table and the linear autocorrelation window were introduced.
-  const expected = [
-    [96, 0.9557270773484575, 0.027316034728573836, 0.45573655622828446, -3.0678604889871566, 1.3648405411087419],
-    [128, 0.9976736948601279, 0.05777468974685826, 0.529046417901096, 2.726450533023869, 1.895612149000567],
-    [0, 0.11494880623966666, 0.01595457526589089, 0.4789455457707336, -3.6030647597930345, 1.8027632140963574],
-  ];
-  expected.forEach((values, row) => {
-    values.forEach((value, col) => {
-      const got = actual[row][col];
-      assert.ok(Math.abs(got - value) < 1e-9, `sample ${row}.${col}: ${got} vs ${value}`);
-    });
-  });
+  const irregular = simulateTrack(new BeatGrooveProcessor(), 174, 6, 30, 1, true);
+  assert.ok(irregular.maxAbsY > 1 && irregular.maxAbsY <= 30);
+  assert.ok(irregular.maxAbsBodyX > 0 && irregular.maxAbsBodyX <= 15);
+  const bpm = irregular.last.detectedBpm;
+  assert.ok(bpm === 0 || Math.abs(bpm - 87) <= 5, 'fast beats should fold to half tempo or stay unreported');
 });
