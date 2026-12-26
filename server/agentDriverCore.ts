@@ -11,6 +11,7 @@ import {
 import { unlink } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import { AGENT_QUEUE_CAPACITY } from '../src/types/agentDriver.ts';
 import type {
   AgentClientCapabilities,
   AgentClientInfo,
@@ -411,7 +412,8 @@ function sanitizeCapabilities(
     availableCharacters,
     expressions,
     props,
-    canRecord: Boolean(obj.canRecord),
+    supportsPlaybackId: obj.supportsPlaybackId === true,
+    canRecord: Boolean(obj.canRecord) && obj.supportsPlaybackId === true,
     ...(obj.paused === true ? { paused: true } : {}),
   };
 }
@@ -586,12 +588,22 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       }
 
       if (msg.type === 'event') {
-        if (msg.playbackId) {
-          const p = playbacks.get(msg.playbackId);
+        let playbackId = msg.playbackId;
+        if (!playbackId && !entry.capabilities.supportsPlaybackId && msg.event !== 'state') {
+          // Older renderers only echo requestId. Dispatch enforces uniqueness per owner.
+          for (const [id, p] of playbacks) {
+            if (p.owner === entry && p.requestId === msg.requestId) {
+              playbackId = id;
+              break;
+            }
+          }
+        }
+        if (playbackId) {
+          const p = playbacks.get(playbackId);
           // Mirrored windows can finish much earlier than the window playing the audio.
           if (!p || p.owner !== entry || p.requestId !== msg.requestId) return;
           if (p.phase === 'stopping' && msg.event !== 'interrupted') {
-            if (msg.event === 'done' || msg.event === 'error') playbacks.delete(msg.playbackId);
+            if (msg.event === 'done' || msg.event === 'error') playbacks.delete(playbackId);
             return;
           }
           if (msg.event === 'started' || msg.event === 'queued') {
@@ -602,7 +614,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
           } else if (msg.event === 'error' && msg.component && p.phase !== 'uploading') {
             if (msg.component === 'recording') p.outputPath = undefined;
           } else {
-            playbacks.delete(msg.playbackId);
+            playbacks.delete(playbackId);
           }
         } else if (msg.event !== 'state' && msg.event !== 'interrupted') {
           return;
@@ -980,13 +992,33 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       }
 
       // Guarantee single audio/recording owner even when targeting `'all'` or multiple clients
-      const audioOwnerId =
-        targets.find((c) => c.clientId === primaryClientId)?.clientId ?? targets[0].clientId;
+      const owner = targets.find((c) => c.clientId === primaryClientId) ?? targets[0];
+      if (outputPath && !owner.capabilities.supportsPlaybackId) {
+        // A path-only upload cannot be distinguished from a superseded recording.
+        sendJson(res, 409, {
+          ok: false, error: 'RECORDING_REQUIRES_PLAYBACK_ID', requestId, deliveredTo: 0,
+          detail: 'Reload Studio or update the renderer before recording.',
+        });
+        return true;
+      }
+      let pending = 0;
+      for (const p of playbacks.values()) {
+        if (p.owner === owner) pending++;
+        if (!p.owner.capabilities.supportsPlaybackId && p.requestId === requestId && targets.includes(p.owner)) {
+          sendJson(res, 409, { ok: false, error: 'REQUEST_ID_IN_USE', requestId, deliveredTo: 0 });
+          return true;
+        }
+      }
+      // An older or unresponsive owner cannot accumulate more than its active clip and FIFO.
+      if (!owner.capabilities.supportsPlaybackId && pending >= AGENT_QUEUE_CAPACITY + 1) {
+        sendJson(res, 429, { ok: false, error: 'CLIENT_QUEUE_FULL', requestId, deliveredTo: 0 });
+        return true;
+      }
 
       if (mode === 'interrupt') interruptPlaybacks(target, targets, requestId, outputPath);
       let deliveredTo = 0;
       for (const client of targets) {
-        const isOwner = client.clientId === audioOwnerId;
+        const isOwner = client === owner;
         const playbackId = randomUUID();
         const ok = safeSend(client.ws, {
           type: 'perform',
@@ -1010,7 +1042,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         mode,
         target,
         deliveredTo,
-        audioOwnerClientId: audioOwnerId,
+        audioOwnerClientId: owner.clientId,
       });
       return true;
     }

@@ -13,6 +13,7 @@ import {
   type CompiledAgentTimeline,
 } from './agentTimeline.ts';
 import type { ParamId, ParamValues } from '../types/live2d.ts';
+import { AGENT_QUEUE_CAPACITY } from '../types/agentDriver.ts';
 import type {
   AgentClientCapabilities,
   AgentClientRole,
@@ -53,7 +54,6 @@ const MAX_RECONNECT_MS = 8000;
 const BASE_RECONNECT_MS = 1000;
 const MAX_RECONNECT_ATTEMPTS = 6;
 const UPLOAD_EXPORT_TIMEOUT_MS = 30_000;
-const MAX_QUEUE_LEN = 64;
 const AUDIO_RESUME_TIMEOUT_MS = 150;
 const AUDIO_PLAY_START_TIMEOUT_MS = 8000;
 const AUDIO_STALL_TIMEOUT_MS = 5000;
@@ -318,6 +318,7 @@ export class AgentDriverEngine {
   private buildCapabilitiesPayload(): AgentClientCapabilities {
     return {
       ...this.hooks.getCapabilities(),
+      supportsPlaybackId: true,
       paused: this.paused,
     };
   }
@@ -656,7 +657,7 @@ export class AgentDriverEngine {
         void this.startClip(clip);
       } else {
         if (this.active || this.startingClip) {
-          if (this.queue.length >= MAX_QUEUE_LEN) {
+          if (this.queue.length >= AGENT_QUEUE_CAPACITY) {
             const dropped = this.queue.shift();
             if (dropped && dropped.allowAudio) {
               this.emitEvent('interrupted', {

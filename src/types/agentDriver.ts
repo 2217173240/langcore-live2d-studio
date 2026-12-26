@@ -1,5 +1,7 @@
 import type { ParamId } from './live2d.ts';
 
+export const AGENT_QUEUE_CAPACITY = 64;
+
 export type AgentClientRole = 'studio' | 'pet';
 
 export type AgentTarget = 'primary' | 'studio' | 'pet' | 'all';
@@ -105,6 +107,8 @@ export interface AgentClientCapabilities {
   expressions: string[];
   props: AgentPropCapability[];
   canRecord: boolean;
+  /** This renderer echoes playbackId on clip events and recording uploads. */
+  supportsPlaybackId?: boolean;
   /** True when this client has paused local playback (e.g. Studio while Desktop Pet owns rendering). */
   paused?: boolean;
 }
