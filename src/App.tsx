@@ -243,6 +243,7 @@ import {
   augmentRigManifest,
   createAccessoryEditMapper,
   fitAccessoryDimensions,
+  loadedAccessories,
   parseWorn,
   serializeWorn,
   snapshotRigForExport,
@@ -1867,10 +1868,12 @@ export function App() {
         const firstInstall = !previous && !switching && pack.id === initialQueryRef.current.charId;
         const restoreEdits = !isObsMode && (firstInstall ||
           (previous?.packId === baseData.packId && rigEditKeyRef.current === editKey));
-        const { initialParts: rigParts, initialDefaults, initialOpacities } = initializeRigParts(
-          data.parts,
-          restoreEdits ? partStatesRef.current : undefined
-        );
+        let edits = restoreEdits ? partStatesRef.current : undefined;
+        if (!restoreEdits && !isObsMode && previous && manifestRef.current && wearable.length) {
+          const remap = createAccessoryEditMapper(previous, manifestRef.current, data, wearable, baseData);
+          edits = remap(partStatesRef.current, {}).partStates;
+        }
+        const { initialParts: rigParts, initialDefaults, initialOpacities } = initializeRigParts(data.parts, edits);
         const agent = switching?.source === 'agent' ? switching : null;
         const preset = agent?.expression ? resolveExpressionPreset(agent.expression, pack) : undefined;
         const expressionId = switching ? preset?.id ?? 'default' : activeExpressionRef.current;
@@ -4279,7 +4282,8 @@ export function App() {
     const sock = obsSocketRef.current;
     if (!sock?.isOpen()) return;
     const seq = ++obsStateSyncSeqRef.current;
-    const resolvedAccessories = await prepareAccessoriesForObsSync(wornAccessoriesRef.current);
+    const installed = loadedAccessories(baseManifestRef.current, manifestRef.current, wornAccessoriesRef.current);
+    const resolvedAccessories = await prepareAccessoriesForObsSync(installed);
     if (seq !== obsStateSyncSeqRef.current || obsSocketRef.current !== sock) return;
     const opts = renderOptionsRef.current;
     const syncedView =
