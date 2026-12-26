@@ -1426,6 +1426,30 @@ class RegistrationAndWarpTests(unittest.TestCase):
             self.assertEqual(status["rear_hair"]["status"], "review")
             self.assertEqual(status["rear_hair"]["missing_pixels"], 0)
 
+            # Rejecting a replacement must leave the accepted layer and its review sheets intact.
+            active = [char_dir / rel for rel in (
+                "parts/01_back_hair.png", "parts_native/01_back_hair.png", "manifest.json",
+                "restack.jpg", "compare.jpg", "contact.jpg",
+            )]
+            before = [path.read_bytes() for path in active]
+            with self.assertRaisesRegex(ValueError, "missing pixels"):
+                batch_split.repaint_part(src_path, "hero", char_dir, "back_hair", threading.Semaphore(1), None, layer_path=hole_path)
+            for path, original in zip(active, before):
+                self.assertEqual(path.read_bytes(), original, path.name)
+            report = json.loads((char_dir / "rear_hair.json").read_text(encoding="utf-8"))
+            self.assertGreater(report["missing_pixels"], 0)
+
+            # A subsequent valid replacement still updates both resolutions and the manifest.
+            fixed_path = root / "fixed.png"
+            s_arr[40:320, 60:240] = (60, 75, 90, 255)
+            batch_split.Image.fromarray(s_arr, "RGBA").save(fixed_path)
+            batch_split.repaint_part(src_path, "hero", char_dir, "back_hair", threading.Semaphore(1), None, layer_path=fixed_path)
+            for path, original in zip(active[:2], before[:2]):
+                self.assertNotEqual(path.read_bytes(), original, path.name)
+            updated = json.loads((char_dir / "manifest.json").read_text(encoding="utf-8"))
+            hair = next(p for p in updated["parts"] if p["part"] == "01_back_hair")
+            self.assertEqual(hair["layer_source"], "fixed.png")
+
 
 if __name__ == "__main__":
     unittest.main()

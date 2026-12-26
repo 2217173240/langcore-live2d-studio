@@ -232,7 +232,7 @@ import {
 const LazyExtensionHubPanel = lazy(() =>
   import('./packages/ExtensionHubPanel').then((m) => ({ default: m.ExtensionHubPanel }))
 );
-import { loadLocalCharacterFolder, loadLocalCharacterZip } from './packages/localCharacterPack';
+import { loadLocalCharacterFolder, loadLocalCharacterZip, prepareRigExport } from './packages/localCharacterPack';
 import { LOCAL_PACK_TOAST_COPY } from './packages/packageToastCopy';
 import {
   fetchGitHubPackage,
@@ -295,7 +295,6 @@ import {
   type ObsPartStateMap,
   type ObsStageSnapshot,
 } from './types/obsBridge';
-import { resolvePartDownloadHref } from './utils/optimizedPartSrc';
 import {
   hasLiveVideoTrack,
   inspectForegroundWebcamState,
@@ -4487,12 +4486,10 @@ export function App() {
 
   const handleExportRigJson = useCallback(() => {
     if (!manifest) return;
+    const rig = prepareRigExport(activePack, manifest, baseManifestRef.current);
+    if (!rig) return;
     const payload = {
-      ...manifest,
-      parts: manifest.parts.map((part) => {
-        const restoredSrc = resolvePartDownloadHref(part.src);
-        return restoredSrc === part.src ? part : { ...part, src: restoredSrc };
-      }),
+      ...rig,
       currentParams: liveParamsRef.current,
       physicsConfig,
     };
@@ -4504,7 +4501,7 @@ export function App() {
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
     showToast(t.toastExported);
-  }, [activePack.id, liveParamsRef, manifest, physicsConfig, showToast, t.toastExported]);
+  }, [activePack, liveParamsRef, manifest, physicsConfig, showToast, t.toastExported]);
 
   const lookFileRef = useRef<HTMLInputElement>(null);
 

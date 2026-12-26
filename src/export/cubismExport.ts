@@ -196,12 +196,18 @@ function exportedParams(): ExportedParam[] {
   }));
 }
 
-function safeFileStem(id: string, fallback = 'character'): string {
-  return id.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || fallback;
+function safeFileStem(id: string): string {
+  return id.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'character';
 }
 
+/**
+ * Builds a ZIP path for an expression. Only characters that are unsafe in file names are replaced,
+ * so ids like `happy_2.0` or `害羞` keep the file name they had in earlier exports.
+ */
 export function buildSafeExpressionEntryPath(id: string, usedStems: Set<string>): string {
-  const base = safeFileStem(id, 'expression');
+  const base =
+    id.replace(/^\.+/, '').replace(/[<>:"/\\|?*\u0000-\u001f\u007f]+/g, '-').replace(/^-+$/, '') ||
+    'expression';
   let stem = base;
   let suffix = 2;
   while (usedStems.has(stem.toLowerCase())) {

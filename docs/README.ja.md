@@ -389,7 +389,18 @@ SAR カードの絵柄、ホログラム効果、完成したカードも共有�
 
 ### 謝辞
 
-本プロジェクトのメンテナーである [@2217173240](https://github.com/2217173240) が、OpenAI の [Codex for Open Source](https://openai.com/form/codex-for-oss/) プログラムに選出されました。オープンソースのメンテナンス活動に対する OpenAI のご支援に感謝いたします。
+<p>
+  <a href="https://openai.com/form/codex-for-oss/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./openai-wordmark-white.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="./openai-wordmark-black.svg" />
+      <img src="./openai-wordmark-black.svg" alt="OpenAI" width="160" />
+    </picture>
+  </a>
+</p>
+<!-- Unmodified OpenAI brand assets: https://openai.com/brand/ (https://cdn.openai.com/brand/openai-logos.zip). OpenAI marks are not covered by this project's license. -->
+
+本プロジェクトのメンテナーおよび主要コントリビューターである [@Misakago](https://github.com/Misakago)、[@2217173240](https://github.com/2217173240)、[@BEIzzI-awa](https://github.com/BEIzzI-awa) が、OpenAI の [Codex for Open Source](https://openai.com/form/codex-for-oss/) プログラムに選出されました。オープンソースのメンテナンス活動に対する OpenAI のご支援に感謝いたします。
 
 ## 貢献方法
 

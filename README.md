@@ -391,7 +391,18 @@ SAR 立体闪卡（卡面、镭射特效、整卡）也走同一套：在 `langc
 
 ### 致谢
 
-本项目维护者 [@2217173240](https://github.com/2217173240) 入选了 OpenAI 的 [Codex for Open Source](https://openai.com/form/codex-for-oss/) 计划。感谢 OpenAI 对开源维护工作的支持。
+<p>
+  <a href="https://openai.com/form/codex-for-oss/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./docs/openai-wordmark-white.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="./docs/openai-wordmark-black.svg" />
+      <img src="./docs/openai-wordmark-black.svg" alt="OpenAI" width="160" />
+    </picture>
+  </a>
+</p>
+<!-- Unmodified OpenAI brand assets: https://openai.com/brand/ (https://cdn.openai.com/brand/openai-logos.zip). OpenAI marks are not covered by this project's license. -->
+
+本项目维护者及核心贡献者 [@Misakago](https://github.com/Misakago)、[@2217173240](https://github.com/2217173240) 和 [@BEIzzI-awa](https://github.com/BEIzzI-awa) 均已入选 OpenAI 的 [Codex for Open Source](https://openai.com/form/codex-for-oss/) 计划。感谢 OpenAI 对开源维护工作的支持。
 
 ## 如何贡献
 

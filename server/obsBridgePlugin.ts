@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import { WebSocketServer } from 'ws';
 import {
+  OBS_WS_MAX_PAYLOAD_BYTES,
   createObsBridgeCore,
   isAuthorizedObsRequest,
   isObsWsUpgradePath,
@@ -44,7 +45,7 @@ function attachObsBridge(server: MinimalServer): void {
     }
   });
 
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 6 * 1024 * 1024 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: OBS_WS_MAX_PAYLOAD_BYTES });
   server.httpServer?.on('upgrade', (req, socket, head) => {
     if (!isObsWsUpgradePath(req.url)) {
       return;

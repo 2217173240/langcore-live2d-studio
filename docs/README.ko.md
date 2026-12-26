@@ -388,7 +388,18 @@ SAR 카드 디자인, 홀로그램 효과와 완성된 카드도 같은 방식�
 
 ### 감사의 글
 
-이 프로젝트의 메인테이너인 [@2217173240](https://github.com/2217173240) 님이 OpenAI의 [Codex for Open Source](https://openai.com/form/codex-for-oss/) 프로그램에 선정되었습니다. 오픈 소스 유지보수 활동을 지원해 주신 OpenAI에 감사드립니다.
+<p>
+  <a href="https://openai.com/form/codex-for-oss/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./openai-wordmark-white.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="./openai-wordmark-black.svg" />
+      <img src="./openai-wordmark-black.svg" alt="OpenAI" width="160" />
+    </picture>
+  </a>
+</p>
+<!-- Unmodified OpenAI brand assets: https://openai.com/brand/ (https://cdn.openai.com/brand/openai-logos.zip). OpenAI marks are not covered by this project's license. -->
+
+이 프로젝트의 메인테이너 및 핵심 기여자인 [@Misakago](https://github.com/Misakago), [@2217173240](https://github.com/2217173240), [@BEIzzI-awa](https://github.com/BEIzzI-awa) 님이 모두 OpenAI의 [Codex for Open Source](https://openai.com/form/codex-for-oss/) 프로그램에 선정되었습니다. 오픈 소스 유지보수 활동을 지원해 주신 OpenAI에 감사드립니다.
 
 ## 기여 방법
 
