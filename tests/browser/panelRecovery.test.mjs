@@ -16,6 +16,9 @@ for (const [panel, open, ready] of [
   ['ExtensionHubPanel', openHub, '[data-extension-hub]'],
   ['StudioTools', page => page.getByRole('button', { name: 'More', exact: true }).click(), 'dialog[open][aria-label="More"]'],
   ['LayerAssemblerModal', openAssembler, 'dialog[open] input[type=text]'],
+  ['StageCastPanel', page => page.locator('[data-stage-cast-toggle]').first().click(), '[data-stage-cast-panel]'],
+  ['HoloCardStage', page => page.getByRole('button', { name: /Toggle .*Holographic Card mode/ }).click(), '.holo-studio'],
+  ['SarCardStage', page => page.getByRole('button', { name: /LangCore SAR 3D card/ }).click(), '.sar-play:enabled'],
 ]) {
   browserTest(`${panel} can retry or close offline without losing the pose or undo`, async (_, { origin, page }) => {
     const pending = Promise.withResolvers();

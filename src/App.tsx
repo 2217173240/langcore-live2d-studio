@@ -108,10 +108,10 @@ import type { HoloCardFrameInput } from './components/HoloCardStage';
 
 // Loaded on demand so the WebGL2 Holo Card showcase, procedural textures, and offline exporter
 // add zero bytes to the initial Studio bundle.
-const LazyHoloCardStage = lazy(() =>
-  import('./components/HoloCardStage').then((m) => ({ default: m.HoloCardStage }))
-);
-const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
+const LazyHoloCardStage = lazyPanel(() => import('./components/HoloCardStage'), 'HoloCardStage');
+// Load these independently so the exporter never imports a failed stage URL for their shared shader.
+const loadHoloCardExporter = () => import('./engine/holoCardExport');
+const LazySarCardStage = lazyPanel(() => import('./sarCard/SarCardStage'), 'default');
 const LazyLayerAssemblerModal = lazyPanel(() => import('./components/LayerAssemblerModal'), 'default');
 import { requestMic, type MicDevice } from './engine/micDevice';
 import { useMicDevice } from './hooks/useMicDevice';
@@ -131,9 +131,7 @@ const LazyMusicPlayerBar = lazy(() =>
 import { TrackingDock } from './components/TrackingDock';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
 import type { HeadAngles } from './components/headDirections';
-const LazyMiniStagePipView = lazy(() =>
-  import('./components/MiniStagePipView').then((m) => ({ default: m.MiniStagePipView }))
-);
+const LazyMiniStagePipView = lazyPanel(() => import('./components/MiniStagePipView'), 'MiniStagePipView');
 import type { MobileSheetId } from './components/MobileStudioChrome';
 import { LazyChunkBoundary, lazyPanel } from './components/LazyChunkBoundary';
 import { createRetryableLazy, LAZY_CHUNK_COPY } from './components/lazyChunkLoader';
@@ -227,9 +225,7 @@ import {
   resolvePetCloseResult,
   shouldPauseStudioAgentDriver,
 } from './stage/stageModes';
-const LazyStageCastPanel = lazy(() =>
-  import('./stage/StageCastPanel').then((m) => ({ default: m.StageCastPanel }))
-);
+const LazyStageCastPanel = lazyPanel(() => import('./stage/StageCastPanel'), 'StageCastPanel');
 import { getKeyframesDurationSec } from './engine/agentTimeline';
 import {
   ACCESSORY_REPO_STORAGE_KEY,
@@ -5959,35 +5955,32 @@ export function App() {
         )}
 
         {holoCardOpen && !isObsMode && !petStatus.open && !miniStageOpen && (
-          <Suspense fallback={null}>
-            <LazyHoloCardStage
-              characterName={activeCopy.name}
-              characterSubtitle={activeCopy.tagline}
-              characterId={activePack.id}
-              characterLoading={isSwitchingCharacter}
-              settings={holoCardSettings}
-              isMobile={isMobile}
-              chromeHidden={chromeHidden}
-              renderHookRef={holoCardRenderRef}
-              live2dCanvasRef={canvasRef}
-              onChangeSettings={handleChangeHoloCardSettings}
-              onShare={handleCopyShareUrl}
-              onExit={handleExitHoloCard}
-              onToast={showToast}
-            />
-          </Suspense>
+          <LazyHoloCardStage
+            loadExporter={loadHoloCardExporter}
+            characterName={activeCopy.name}
+            characterSubtitle={activeCopy.tagline}
+            characterId={activePack.id}
+            characterLoading={isSwitchingCharacter}
+            settings={holoCardSettings}
+            isMobile={isMobile}
+            chromeHidden={chromeHidden}
+            renderHookRef={holoCardRenderRef}
+            live2dCanvasRef={canvasRef}
+            onChangeSettings={handleChangeHoloCardSettings}
+            onShare={handleCopyShareUrl}
+            onClose={handleExitHoloCard}
+            onToast={showToast}
+          />
         )}
 
         {sarCardOpen && !isObsMode && (
-          <Suspense fallback={null}>
-            <LazySarCardStage
-              key={sarCardItem ?? 'new'}
-              openItemId={sarCardItem}
-              remoteItems={sarRemoteItems}
-              head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
-              onClose={handleCloseSarCard}
-            />
-          </Suspense>
+          <LazySarCardStage
+            key={sarCardItem ?? 'new'}
+            openItemId={sarCardItem}
+            remoteItems={sarRemoteItems}
+            head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
+            onClose={handleCloseSarCard}
+          />
         )}
 
         {assemblerOpen && !isObsMode && (
@@ -6415,19 +6408,17 @@ export function App() {
       </main>
 
       {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && castPanelOpen && (
-        <Suspense fallback={null}>
-          <LazyStageCastPanel
-            open={castPanelOpen}
-            onClose={handleCloseCastPanel}
-            cast={stageCast}
-            mainCharacterId={activePack.id}
-            onChangeCast={handleChangeCast}
-            failures={guestFailures}
-            onRetry={handleRetryGuest}
-            onFit={handleResetView}
-            isMobile={isMobile}
-          />
-        </Suspense>
+        <LazyStageCastPanel
+          open={castPanelOpen}
+          onClose={handleCloseCastPanel}
+          cast={stageCast}
+          mainCharacterId={activePack.id}
+          onChangeCast={handleChangeCast}
+          failures={guestFailures}
+          onRetry={handleRetryGuest}
+          onFit={handleResetView}
+          isMobile={isMobile}
+        />
       )}
 
       {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && accessoryPanelOpen && (
@@ -6884,26 +6875,24 @@ export function App() {
       {pipWindow &&
         !pipWindow.closed &&
         createPortal(
-          <Suspense fallback={null}>
-            <LazyMiniStagePipView
-              pipWindow={pipWindow}
-              manifest={manifest}
-              renderConfig={activePack.render}
-              partStates={effectivePartStates}
-              showMeshWireframe={renderOptions.showMeshWireframe}
-              head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
-              customBackground={miniStageCustomBackground}
-              webcamActive={webcamActive || cameraStarting}
-              cameraStarting={cameraStarting}
-              faceDetected={webcamActive && telemetry.faceDetected}
-              renderHookRef={miniStageRenderRef}
-              pipVideoRef={handlePipVideoRef}
-              onToggleCamera={handleToggleCamera}
-              onCalibrate={handleCalibrate}
-              onRecall={handleRecallMiniStage}
-              onPointerLookAt={handleMiniStageLookAt}
-            />
-          </Suspense>,
+          <LazyMiniStagePipView
+            pipWindow={pipWindow}
+            manifest={manifest}
+            renderConfig={activePack.render}
+            partStates={effectivePartStates}
+            showMeshWireframe={renderOptions.showMeshWireframe}
+            head9AxisEnabled={renderOptions.head9AxisEnabled ?? true}
+            customBackground={miniStageCustomBackground}
+            webcamActive={webcamActive || cameraStarting}
+            cameraStarting={cameraStarting}
+            faceDetected={webcamActive && telemetry.faceDetected}
+            renderHookRef={miniStageRenderRef}
+            pipVideoRef={handlePipVideoRef}
+            onToggleCamera={handleToggleCamera}
+            onCalibrate={handleCalibrate}
+            onClose={handleRecallMiniStage}
+            onPointerLookAt={handleMiniStageLookAt}
+          />,
           pipWindow.document.body
         )}
     </div>

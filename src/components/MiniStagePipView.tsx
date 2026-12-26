@@ -48,7 +48,7 @@ export interface MiniStagePipViewProps {
   pipVideoRef: React.Ref<HTMLVideoElement>;
   onToggleCamera: () => void;
   onCalibrate: () => void;
-  onRecall: () => void;
+  onClose: () => void;
   onPointerLookAt: (nx: number, ny: number) => void;
 }
 
@@ -67,7 +67,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
   pipVideoRef,
   onToggleCamera,
   onCalibrate,
-  onRecall,
+  onClose: onRecall,
   onPointerLookAt,
 }) => {
   const { t } = useI18n();

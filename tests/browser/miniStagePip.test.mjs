@@ -95,6 +95,43 @@ browserTest('the mini stage respects screen-only and print-only styles, includin
   assert.equal(printColor, 'rgb(255, 0, 0)');
 });
 
+browserTest('a failed Mini Stage can be recalled or retried in the same floating window', async (t, { page, origin }) => {
+  await page.route('**/api/pet/status', route => route.abort());
+  await page.route('**/MiniStagePipView.tsx*', route => route.abort('internetdisconnected'));
+  await page.goto(origin + '/?mode=manual');
+  if (!await page.evaluate(() => typeof window.documentPictureInPicture?.requestWindow === 'function')) {
+    return t.skip('Document Picture-in-Picture is unavailable in this browser');
+  }
+  const open = page.getByRole('button', { name: /Pop out an always-on-top Mini Stage/ });
+  const alert = page.getByRole('alert');
+  const angle = page.locator('[data-parameter="ParamAngleX"] input');
+  await angle.waitFor();
+  await page.locator('.animate-spin').first().waitFor({ state: 'hidden' });
+  const initial = await angle.inputValue();
+  await angle.press('End');
+  const edited = await angle.inputValue();
+  assert.notEqual(edited, initial);
+
+  await open.click();
+  await page.bringToFront();
+  await closeFromStudio(page, alert.getByRole('button', { name: 'Close' }));
+  await open.waitFor();
+  assert.equal(await angle.inputValue(), edited);
+  await open.click();
+  await page.bringToFront();
+  await alert.waitFor();
+  const pip = await page.evaluateHandle(() => window.documentPictureInPicture.window);
+  await page.unroute('**/MiniStagePipView.tsx*');
+  await alert.getByRole('button', { name: 'Retry' }).click();
+  await page.waitForFunction(() => window.documentPictureInPicture.window?.document.querySelector('.mini-stage-tools'));
+  assert.ok(await pip.evaluate(win => win === window.documentPictureInPicture.window));
+  await closeFromStudio(page, page.getByRole('button', { name: 'Recall to Studio', exact: true }).first());
+  await open.waitFor();
+  assert.equal(await angle.inputValue(), edited);
+  await page.keyboard.press('Control+z');
+  assert.equal(await angle.inputValue(), initial);
+});
+
 browserTest('a floating mini stage yields its window to Holo Card and Studio can be recalled', async (t, { page, origin }) => {
   await page.route('**/api/pet/status', route => route.abort());
   await page.goto(origin + '/?mode=manual');
