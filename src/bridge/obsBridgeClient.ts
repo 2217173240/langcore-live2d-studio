@@ -36,18 +36,12 @@ export async function probeObsBridge(): Promise<ObsBridgeStatus | null> {
   }
 }
 
-export interface ObsBridgeSocketOptions {
-  /** Whether to automatically replay cached offline state on reconnect (default: true). */
-  replayPendingOnReconnect?: boolean;
-}
-
 const MAX_CONSECUTIVE_RECONNECT_FAILURES = 6;
 
 export class ObsBridgeSocket {
   private readonly role: ObsBridgeRole;
   private readonly onMessage: (msg: ObsBridgeMessage) => void;
   private readonly onConnectionChange?: (connected: boolean) => void;
-  private readonly replayPendingOnReconnect: boolean;
   private ws: WebSocket | null = null;
   private disposed = false;
   private reconnectTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
@@ -55,18 +49,15 @@ export class ObsBridgeSocket {
   private consecutiveFailures = 0;
   private reconnectPaused = false;
   private visibilityListener: (() => void) | null = null;
-  private latestPendingState: ObsStageSnapshot | null = null;
 
   constructor(
     role: ObsBridgeRole,
     onMessage: (msg: ObsBridgeMessage) => void,
-    onConnectionChange?: (connected: boolean) => void,
-    options?: ObsBridgeSocketOptions
+    onConnectionChange?: (connected: boolean) => void
   ) {
     this.role = role;
     this.onMessage = onMessage;
     this.onConnectionChange = onConnectionChange;
-    this.replayPendingOnReconnect = options?.replayPendingOnReconnect ?? true;
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       this.visibilityListener = () => {
         if (!document.hidden && this.reconnectPaused && !this.disposed && !this.ws) {
@@ -94,15 +85,7 @@ export class ObsBridgeSocket {
         this.retryDelayMs = 600;
         this.consecutiveFailures = 0;
         this.reconnectPaused = false;
-        if (!this.replayPendingOnReconnect) {
-          this.latestPendingState = null;
-        }
         this.onConnectionChange?.(true);
-        if (this.latestPendingState) {
-          const pending = this.latestPendingState;
-          this.latestPendingState = null;
-          this.sendState(pending);
-        }
       });
 
       ws.addEventListener('message', (event) => {
@@ -168,25 +151,18 @@ export class ObsBridgeSocket {
     this.connect();
   }
 
-  public clearPendingState(): void {
-    this.latestPendingState = null;
-  }
-
   public isOpen(): boolean {
     return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
   }
 
   public sendState(state: ObsStageSnapshot): void {
-    if (this.disposed) return;
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      try {
-        this.ws.send(JSON.stringify({ type: 'state:sync', state }));
-      } catch {
-        this.latestPendingState = state;
-      }
-      return;
+    if (this.disposed || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    try {
+      this.ws.send(JSON.stringify({ type: 'state:sync', state }));
+    } catch {
+      // Studio rebuilds the snapshot from live controls after reconnecting.
+      this.ws.close();
     }
-    this.latestPendingState = state;
   }
 
   public sendFrame(frame: ObsLiveFrame): void {
@@ -204,7 +180,6 @@ export class ObsBridgeSocket {
   public dispose(): void {
     this.disposed = true;
     this.reconnectPaused = false;
-    this.latestPendingState = null;
     if (this.visibilityListener && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
       document.removeEventListener('visibilitychange', this.visibilityListener);
       this.visibilityListener = null;

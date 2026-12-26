@@ -970,7 +970,7 @@ export function App() {
   const petSocketRef = useRef<PetBridgeSocket | null>(null);
   const obsSocketRef = useRef<ObsBridgeSocket | null>(null);
   const obsCountRef = useRef<number>(0);
-  const obsIsPrimaryRef = useRef<boolean>(true);
+  const obsIsPrimaryRef = useRef(false);
   const obsStudioConnectedRef = useRef<boolean>(false);
   const obsRemoteFrameRef = useRef<ObsLiveFrame | null>(null);
   const obsMirrorImpulseRef = useRef({ x: 0, y: 0 });
@@ -4184,7 +4184,7 @@ export function App() {
   const pushObsSnapshot = useCallback(async () => {
     if (isObsMode) return;
     const sock = obsSocketRef.current;
-    if (!sock) return;
+    if (!sock?.isOpen()) return;
     const seq = ++obsStateSyncSeqRef.current;
     const resolvedAccessories = await prepareAccessoriesForObsSync(wornAccessoriesRef.current);
     if (seq !== obsStateSyncSeqRef.current || obsSocketRef.current !== sock) return;
@@ -4399,6 +4399,8 @@ export function App() {
               obsCountRef.current = msg.status.obsCount;
               obsIsPrimaryRef.current = nextPrimary;
               setObsBridgeStatus(msg.status);
+              // The bridge announces the primary on every connection. Send one fresh
+              // snapshot here for initial ownership, failover and new OBS viewers.
               if (nextPrimary && (msg.status.obsCount > prevCount || !prevPrimary)) {
                 obsLastSentFinalRef.current = null;
                 obsLastSentControlRef.current = null;
@@ -4454,25 +4456,18 @@ export function App() {
           }
         },
         (connected) => {
-          if (cancelled || obsSocketRef.current !== sock) return;
+          if (cancelled || obsSocketRef.current !== sock || connected) return;
           if (!isObsMode) {
-            if (connected) {
-              sock?.clearPendingState?.();
-              obsLastSentFinalRef.current = null;
-              obsLastSentControlRef.current = null;
-              obsStateSyncThrottleRef.current.immediate();
-            } else {
-              obsStateSyncThrottleRef.current.cancel();
-              obsStateSyncSeqRef.current += 1;
-              prevObsSyncSnapshotRef.current = null;
-              obsCountRef.current = 0;
-              obsIsPrimaryRef.current = false;
-              setObsBridgeStatus((prev) =>
-                prev.available ? { ...prev, obsCount: 0, isPrimary: false } : prev
-              );
-              obsSyncBackgroundTickerRef.current?.();
-            }
-          } else if (!connected) {
+            obsStateSyncThrottleRef.current.cancel();
+            obsStateSyncSeqRef.current += 1;
+            prevObsSyncSnapshotRef.current = null;
+            obsCountRef.current = 0;
+            obsIsPrimaryRef.current = false;
+            setObsBridgeStatus((prev) =>
+              prev.available ? { ...prev, obsCount: 0, isPrimary: false } : prev
+            );
+            obsSyncBackgroundTickerRef.current?.();
+          } else {
             obsStateApplySeqRef.current += 1;
             obsStudioConnectedRef.current = false;
             obsRemoteFrameRef.current = null;
@@ -4481,8 +4476,7 @@ export function App() {
             setObsStudioConnected(false);
             setObsBridgeChecked(true);
           }
-        },
-        { replayPendingOnReconnect: false }
+        }
       );
       obsSocketRef.current = sock;
     }
