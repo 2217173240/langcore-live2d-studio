@@ -133,8 +133,17 @@ browserTest('the lab previews a local test signal, rejects a truncated WAV and p
     await button('Check assets').waitFor();
     await choose({ ...tone, buffer: tone.buffer.subarray(0, 64) }, /^Unsupported WAV/);
     assert.equal(await button('Play').isDisabled(), true);
-    await choose({ ...tone, name: 'short.wav', buffer: pcm16ToWav(pcm.subarray(0, 2 * rate * 2), rate) });
+    await button('Clear WAV').press('Enter');
+    await button('Test tone').waitFor();
+    assert.equal(await page.evaluate(() => window.audible()), false);
+    await page.keyboard.press('Space');
+    await page.waitForFunction(() => window.audible());
+    await button('Stop playback').click();
+    await page.waitForFunction(() => !window.audible());
+    // The user can choose a corrected file under the same name.
+    await choose({ ...tone, buffer: pcm16ToWav(pcm.subarray(0, 2 * rate * 2), rate) });
     await play(24000);
+    assert.equal(await button('Clear WAV').isDisabled(), true);
     await status(/^Finished/).waitFor();
     await page.waitForFunction(() => !window.audible() && document.querySelector('#voice-lab meter')?.value === 0);
     assert.equal(await button('Play').isEnabled(), true);

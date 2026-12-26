@@ -97,6 +97,7 @@ export function mountVoiceLab(engine) {
   async function readFile(file) {
     const version = ++fileVersion;
     bytes = undefined;
+    if (!file) return panel.update({ phase: 'empty', name: '', duration: 0, rate: 0, error: '' });
     panel.update({ phase: 'reading', name: file.name, duration: 0, rate: 0, error: '' });
     try {
       const data = file.size <= 24 * 1024 * 1024 && await file.arrayBuffer();
