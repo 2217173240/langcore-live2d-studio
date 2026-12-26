@@ -6,15 +6,13 @@ import {
   isSafeCssGradient,
   isSafeRepoRelativePath,
   joinSafeRepoPath,
+  PACKAGE_LIMITS,
 } from '../src/packages/packageProtocol.ts';
 import {
-  buildSmartRepoBaseUrls,
   fetchGitHubPackage,
   fetchSandboxPluginSource,
   parsePackageSpecList,
-  resolveFloatingRefCommitSha,
 } from '../src/packages/githubPackageRepo.ts';
-import { parseGitHubRepoSpec } from '../src/accessories/githubAccessoryRepo.ts';
 
 test('isPinnedGitRef distinguishes semver tags and commit SHAs from floating branches', () => {
   assert.equal(isPinnedGitRef('v1.2.3'), true);
@@ -25,29 +23,21 @@ test('isPinnedGitRef distinguishes semver tags and commit SHAs from floating bra
   assert.equal(isPinnedGitRef('feat/accessories'), false);
 });
 
-test('buildSmartRepoBaseUrls keeps floating refs on raw first and pinned refs on jsDelivr first', () => {
-  const mainRepo = parseGitHubRepoSpec('Misakago/demo');
-  assert.ok(mainRepo);
-  assert.ok(buildSmartRepoBaseUrls(mainRepo, 'manifest')[0].startsWith('https://raw.githubusercontent.com/'));
-  assert.ok(buildSmartRepoBaseUrls(mainRepo, 'manifest')[1].startsWith('https://cdn.jsdelivr.net/gh/'));
-  assert.ok(buildSmartRepoBaseUrls(mainRepo, 'asset')[0].startsWith('https://raw.githubusercontent.com/'));
-  assert.ok(buildSmartRepoBaseUrls(mainRepo, 'asset')[1].startsWith('https://cdn.jsdelivr.net/gh/'));
-
-  const branchRepo = parseGitHubRepoSpec('Misakago/demo@dev');
-  assert.ok(branchRepo);
-  assert.ok(buildSmartRepoBaseUrls(branchRepo, 'asset')[0].startsWith('https://raw.githubusercontent.com/'));
-
-  const tagRepo = parseGitHubRepoSpec('Misakago/demo@v1.0.0');
-  assert.ok(tagRepo);
-  assert.ok(buildSmartRepoBaseUrls(tagRepo, 'manifest')[0].startsWith('https://cdn.jsdelivr.net/gh/'));
-  assert.ok(buildSmartRepoBaseUrls(tagRepo, 'manifest')[1].startsWith('https://raw.githubusercontent.com/'));
-  assert.ok(buildSmartRepoBaseUrls(tagRepo, 'asset')[0].startsWith('https://cdn.jsdelivr.net/gh/'));
-  assert.ok(buildSmartRepoBaseUrls(tagRepo, 'asset')[1].startsWith('https://raw.githubusercontent.com/'));
-
-  const shaRepo = parseGitHubRepoSpec('Misakago/demo@a1b2c3d');
-  assert.ok(shaRepo);
-  assert.ok(buildSmartRepoBaseUrls(shaRepo, 'manifest')[0].startsWith('https://cdn.jsdelivr.net/gh/'));
-  assert.ok(buildSmartRepoBaseUrls(shaRepo, 'asset')[0].startsWith('https://cdn.jsdelivr.net/gh/'));
+test('package discovery chooses mirrors and cache policy from the requested ref', async () => {
+  for (const [ref, primary, fallback, cache] of [
+    ['dev', 'https://raw.githubusercontent.com/alice/demo/dev', 'https://cdn.jsdelivr.net/gh/alice/demo@dev', 'no-cache'],
+    ['v1.0.0', 'https://cdn.jsdelivr.net/gh/alice/demo@v1.0.0', 'https://raw.githubusercontent.com/alice/demo/v1.0.0', undefined],
+    ['a1b2c3d', 'https://cdn.jsdelivr.net/gh/alice/demo@a1b2c3d', 'https://raw.githubusercontent.com/alice/demo/a1b2c3d', undefined],
+  ]) {
+    const requested = [];
+    const pkg = await fetchGitHubPackage(`alice/demo@${ref}`, async (url, init) => {
+      requested.push([url, init.cache]);
+      if (url === `${fallback}/langcore.json`) return Response.json({ schema: 1, name: 'Demo' });
+      return new Response(null, { status: 503 });
+    });
+    assert.equal(pkg.name, 'Demo');
+    assert.deepEqual(requested, [[`${primary}/langcore.json`, cache], [`${fallback}/langcore.json`, cache]]);
+  }
 });
 
 test('parsePackageSpecList deduplicates specs and rejects invalid entries', () => {
@@ -139,16 +129,11 @@ test('fetchGitHubPackage loads unified langcore.json and falls back to accessori
   assert.equal(unified.accessories.length, 1);
   assert.equal(unified.plugins.length, 2);
   assert.equal(unified.plugins[0].kind, 'sandbox');
-  if (unified.plugins[0].kind === 'sandbox') {
-    assert.deepEqual(unified.plugins[0].permissions, ['expressions:trigger']);
-    // Without explicit ui:widget permission, widget mode must downgrade to headless
-    assert.equal(unified.plugins[0].uiMode, 'headless');
-  }
+  assert.deepEqual(unified.plugins[0].permissions, ['expressions:trigger']);
+  assert.equal(unified.plugins[0].uiMode, 'headless');
   assert.equal(unified.plugins[1].kind, 'sandbox');
-  if (unified.plugins[1].kind === 'sandbox') {
-    assert.deepEqual(unified.plugins[1].permissions, ['ui:widget']);
-    assert.equal(unified.plugins[1].uiMode, 'widget');
-  }
+  assert.deepEqual(unified.plugins[1].permissions, ['ui:widget']);
+  assert.equal(unified.plugins[1].uiMode, 'widget');
 
   const legacy = await fetchGitHubPackage('Misakago/legacy-acc', mockFetch);
   assert.equal(legacy.manifestKind, 'accessories');
@@ -400,7 +385,10 @@ test('fetchGitHubPackage resolves floating refs to commit SHA via /api/github-re
     { refResolverBaseUrl: 'https://studio.workers.dev' }
   );
   // Immutable @<sha> manifest fetches omit `no-cache` so browser HTTP cache can serve them cleanly
-  assert.equal(fetchedCalls.find((c) => c.url === `${jsdSha}/langcore.json`)?.cache, undefined);
+  assert.deepEqual(fetchedCalls.slice(1), [
+    { url: `${jsdSha}/langcore.json`, cache: undefined },
+    { url: `${jsdSha}/characters/xiaocaomiao/pack.json`, cache: undefined },
+  ]);
 
   // Canonical identifiers stay on user spec (`main`), while all CDN fetches pin to immutable @<sha> on jsDelivr
   assert.equal(pkg.repo.spec, 'cyxc1124/miao-live2d');
@@ -415,10 +403,8 @@ test('fetchGitHubPackage resolves floating refs to commit SHA via /api/github-re
   assert.equal(ch.avatar.candidates[0], `${jsdSha}/characters/xiaocaomiao/avatar.png`);
   assert.equal(pkg.accessories[0].src, `${jsdSha}/assets/bell.png`);
   assert.equal(pkg.plugins[0].kind, 'sandbox');
-  if (pkg.plugins[0].kind === 'sandbox') {
-    assert.equal(pkg.plugins[0].entryUrl, `${jsdSha}/plugins/hud/index.html`);
-    assert.equal(pkg.plugins[0].sourceUrl, `https://github.com/cyxc1124/miao-live2d/blob/${sha}/plugins/hud/index.html`);
-  }
+  assert.equal(pkg.plugins[0].entryUrl, `${jsdSha}/plugins/hud/index.html`);
+  assert.equal(pkg.plugins[0].sourceUrl, `https://github.com/cyxc1124/miao-live2d/blob/${sha}/plugins/hud/index.html`);
 
   // Static deployment where /api/github-ref returns HTML SPA fallback -> gracefully falls back to raw floating ref with `no-cache`
   const rawMain = 'https://raw.githubusercontent.com/cyxc1124/miao-live2d/main';
@@ -449,42 +435,26 @@ test('fetchGitHubPackage resolves floating refs to commit SHA via /api/github-re
   assert.equal(staticPkg.characters[0].rigUrl, `${rawMain}/characters/xiaocaomiao/rig.json`);
   assert.equal(staticPkg.characters[0].remoteSource?.isFloatingRef, true);
 
-  // Null OID (40 zeroes) from resolver is ignored
-  const mainRepo = parseGitHubRepoSpec('cyxc1124/miao-live2d');
-  assert.ok(mainRepo);
-  const nullSha = await resolveFloatingRefCommitSha(
-    mainRepo,
-    async () => ({
-      ok: true,
-      status: 200,
-      headers: new Headers({ 'content-type': 'application/json' }),
-      json: async () => ({ sha: '0'.repeat(40) }),
-    }),
-    undefined,
-    { refResolverBaseUrl: 'https://studio.workers.dev' }
-  );
-  assert.equal(nullSha, null);
-
-  // Pinned ref skips /api/github-ref completely
-  let resolverCalled = false;
-  const pinnedRepo = parseGitHubRepoSpec('cyxc1124/miao-live2d@v2.0.0');
-  assert.ok(pinnedRepo);
-  const pinnedSha = await resolveFloatingRefCommitSha(
-    pinnedRepo,
-    async () => {
-      resolverCalled = true;
-      return { ok: true, status: 200, json: async () => ({ sha }) };
-    },
-    undefined,
-    { refResolverBaseUrl: 'https://studio.workers.dev' }
-  );
-  assert.equal(pinnedSha, null);
-  assert.equal(resolverCalled, false);
+  for (const [spec, expected] of [
+    ['cyxc1124/miao-live2d', [
+      'https://studio.workers.dev/api/github-ref?owner=cyxc1124&repo=miao-live2d&ref=main',
+      `${rawMain}/langcore.json`,
+    ]],
+    ['cyxc1124/miao-live2d@v2.0.0', ['https://cdn.jsdelivr.net/gh/cyxc1124/miao-live2d@v2.0.0/langcore.json']],
+  ]) {
+    const requests = [];
+    await fetchGitHubPackage(spec, async url => {
+      requests.push(url);
+      if (url.includes('/api/github-ref')) return Response.json({ sha: '0'.repeat(40) });
+      return Response.json({ schema: 1 });
+    }, undefined, { refResolverBaseUrl: 'https://studio.workers.dev' });
+    assert.deepEqual(requests, expected, 'ignore a null commit and skip the resolver for pinned refs');
+  }
 });
 
 test('fetchGitHubPackage preserves remote expressions, hidesParts, sibling transforms, 5-locale prop labels, and multi-codepoint emoji', async () => {
   const rawBase = 'https://raw.githubusercontent.com/alice/duo-pack/main';
-  const tooManyExpressions = Array.from({ length: 30 }, (_, i) => ({
+  const tooManyExpressions = Array.from({ length: PACKAGE_LIMITS.maxDeclarativeExpressions + 1 }, (_, i) => ({
     id: `expr_${i}`,
     name: `Expr ${i}`,
     nameZh: `表情${i}`,
@@ -623,8 +593,7 @@ test('fetchGitHubPackage preserves remote expressions, hidesParts, sibling trans
     ko: '방송 종료',
   });
 
-  // Expressions capped at PACKAGE_LIMITS.maxDeclarativeExpressions (24), invalid params stripped, partVisibility preserved
-  assert.equal(angel.expressions?.length, 24);
+  assert.deepEqual(angel.expressions.map(e => e.id), tooManyExpressions.slice(0, -1).map(e => e.id));
   assert.deepEqual(angel.expressions?.[0], {
     id: 'expr_0',
     name: 'Expr 0',

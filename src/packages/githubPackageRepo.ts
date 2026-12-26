@@ -53,7 +53,7 @@ export interface FetchGitHubPackageOptions {
  * without hitting `raw.githubusercontent.com` anonymous rate limits. Returns `null` cleanly on
  * static builds or transient errors so callers fall back to direct same-origin loading.
  */
-export async function resolveFloatingRefCommitSha(
+async function resolveFloatingRefCommitSha(
   repo: ParsedGitHubRepo,
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal,
@@ -122,10 +122,7 @@ export async function resolveFloatingRefCommitSha(
  *   raw.githubusercontent.com first for BOTH manifests and assets so manifests and PNG textures
  *   stay on the same origin and ~5-min TTL; jsDelivr remains fallback.
  */
-export function buildSmartRepoBaseUrls(
-  repo: ParsedGitHubRepo,
-  _kind: 'manifest' | 'asset' = 'manifest'
-): [string, string] {
+function buildSmartRepoBaseUrls(repo: ParsedGitHubRepo): [string, string] {
   const [rawBase, jsdelivrBase] = buildRepoBaseUrls(repo);
   if (isPinnedGitRef(repo.ref)) {
     return [jsdelivrBase, rawBase];
@@ -186,8 +183,6 @@ export function parseRemoteCharacterPack(
     assetBaseUrl: string;
     fallbackAssetBaseUrl?: string;
     order?: number;
-    /** Optional raw character IDs belonging to the same repository for resolving sibling transform targets. */
-    siblingCharacterIds?: ReadonlySet<string> | readonly string[];
   }
 ): CharacterPack {
   if (!isRecord(raw)) {
@@ -299,20 +294,7 @@ export function parseRemoteCharacterPack(
 
   const extraOutfitAccessoryIds = sanitizeExtraOutfitAccessoryIds(raw.extraOutfitAccessoryIds);
 
-  const siblingSet = opts.siblingCharacterIds
-    ? opts.siblingCharacterIds instanceof Set
-      ? opts.siblingCharacterIds
-      : new Set(opts.siblingCharacterIds)
-    : null;
-  const transform =
-    raw.transform !== undefined
-      ? sanitizeTransformSpec(raw.transform, (target) => {
-          if (siblingSet && siblingSet.has(target) && !target.startsWith('gh:')) {
-            return `gh:${opts.repo.spec}:${target}`;
-          }
-          return target;
-        }) ?? undefined
-      : undefined;
+  const transform = sanitizeTransformSpec(raw.transform);
 
   const expressions = sanitizeExpressionList(
     raw.expressions,
@@ -491,7 +473,7 @@ export async function fetchSandboxPluginSource(
   if (!repo) throw new Error('Invalid plugin repo spec');
   const pinnedSha = extractSameRepoCommitSha(plugin.entryUrl, repo, plugin.entryPath);
   const fetchRepo = pinnedSha ? { ...repo, ref: pinnedSha } : repo;
-  const [primary, fallback] = buildSmartRepoBaseUrls(fetchRepo, 'manifest');
+  const [primary, fallback] = buildSmartRepoBaseUrls(fetchRepo);
   const candidates = [`${primary}/${plugin.entryPath}`, `${fallback}/${plugin.entryPath}`];
   if (plugin.entryUrl && candidates.includes(plugin.entryUrl)) {
     // Prefer the origin that already succeeded for langcore.json without expanding the allowlist
@@ -531,7 +513,7 @@ export async function fetchGitHubPackage(
   const resolvedSha = await resolveFloatingRefCommitSha(repo, fetchImpl, signal, options);
   throwIfAborted(signal);
   const fetchRepo: ParsedGitHubRepo = resolvedSha ? { ...repo, ref: resolvedSha } : repo;
-  const repoBases = buildSmartRepoBaseUrls(fetchRepo, 'manifest');
+  const repoBases = buildSmartRepoBaseUrls(fetchRepo);
   const manifestCacheMode: RequestCache | undefined = isPinnedGitRef(fetchRepo.ref) ? undefined : 'no-cache';
 
   // 1. Try langcore.json
