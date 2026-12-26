@@ -392,6 +392,10 @@ const NO_MIC_DEVICES: readonly MicDevice[] = [];
 const speechEngine = getSpeechEngine();
 const petSpeechMouth: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0 };
 
+type CharacterSwitch =
+  | { id: CharacterId; source: 'studio' }
+  | { id: CharacterId; source: 'pet'; pose?: ParamValues };
+
 interface HistorySnapshot {
   label: string;
   params: ParamValues;
@@ -600,7 +604,7 @@ export function App() {
   );
   const resumeLoadedRig = useRef<CharacterId | null>(null);
   const rigLoadControllerRef = useRef<AbortController | null>(null);
-  const pendingSwitch = useRef<CharacterId | null>(null);
+  const pendingSwitch = useRef<CharacterSwitch | null>(null);
   const [shownCharacterId, setShownCharacterId] = useState<CharacterId | null>(null);
   const [contextRestoreTick, setContextRestoreTick] = useState(0);
 
@@ -1413,6 +1417,27 @@ export function App() {
 
   const buildPetSyncStateRef = useRef(buildPetSyncState);
   buildPetSyncStateRef.current = buildPetSyncState;
+  const requestCharacterSwitch = useCallback((request: CharacterSwitch) => {
+    const { id } = request;
+    if (id === targetCharacterIdRef.current) {
+      if (request.source === 'pet' && request.pose && pendingSwitch.current?.id === id) {
+        pendingSwitch.current = request;
+      }
+      return;
+    }
+    rigLoadControllerRef.current?.abort();
+    rigLoadControllerRef.current = null;
+    window.clearTimeout(toastTimerRef.current);
+    setToast(null);
+    // Re-selecting the installed rig cancels the request and its pending pose.
+    const resume = baseManifestRef.current?.packId === id;
+    resumeLoadedRig.current = resume ? id : null;
+    pendingSwitch.current = resume ? null : request;
+    targetCharacterIdRef.current = id;
+    setTargetCharacterId(id);
+    setLoadError(null);
+  }, []);
+
   const petSyncRef = useLazyRef(() =>
     createPetStateSync(() => {
       if (!petOpenRef.current || !petSocketRef.current || !CHARACTER_PACKS.includes(activePackRef.current)) return;
@@ -1432,16 +1457,7 @@ export function App() {
       if (!matched) return;
       // Invalidate the old rig's trailing send before React starts loading the new one.
       petSyncRef.current.select(matched.id, activePackRef.current.id);
-      if (pose && matched.id !== activePackRef.current.id) {
-        targetExprRef.current = null;
-        manualParamsRef.current = pose;
-        liveParamStoreRef.current.replace(pose);
-        exprPartOverridesRef.current = {};
-        setExprPartOverrides({});
-        setActiveExpressionId('default');
-        setActiveVowelId(null);
-      }
-      setTargetCharacterId(matched.id);
+      requestCharacterSwitch({ id: matched.id, source: 'pet', pose });
     }
 
     const initialPetSeq = petStatusSeqRef.current;
@@ -1543,7 +1559,7 @@ export function App() {
       petSocketRef.current?.dispose();
       petSocketRef.current = null;
     };
-  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, liveParamStoreRef, manualParamsRef, petSyncRef, restorePrivacyMode, showToast]);
+  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, petSyncRef, requestCharacterSwitch, restorePrivacyMode, showToast]);
 
   useEffect(() => {
     const wasOpen = prevPetOpenForSyncRef.current;
@@ -1819,7 +1835,8 @@ export function App() {
         const wearable = resolvedWearable ?? [];
         // Recreating GPU resources for the same rig must not start a new editing session.
         const previous = baseManifestRef.current;
-        const switching = pendingSwitch.current === pack.id && previous?.packId !== pack.id;
+        const switching = pendingSwitch.current?.id === pack.id && previous?.packId !== pack.id
+          ? pendingSwitch.current : null;
         const restoreEdits = !isObsMode && previous?.packId === baseData.packId &&
           rigEditKeyRef.current === editKey;
         const { initialParts, initialDefaults, initialOpacities } = initializeRigParts(
@@ -1884,15 +1901,15 @@ export function App() {
           setManifest(data);
           setPartStates(initialParts);
           resetStagePhysics();
-          // Commit the new face only after a requested replacement is installed.
+          // Studio and Pet both commit the requested pose only after installation.
           if (switching) {
-            const resetFacialParams = {
+            const nextPose = switching.source === 'pet' && switching.pose ? switching.pose : {
               ...resolveExpressionPreset('default', activePackRef.current)?.params,
               ...resolveExpressionPreset('default', pack)?.params,
             };
             targetExprRef.current = null;
-            Object.assign(manualParamsRef.current, resetFacialParams);
-            liveParamStoreRef.current.patch(resetFacialParams);
+            Object.assign(manualParamsRef.current, nextPose);
+            liveParamStoreRef.current.patch(nextPose);
             exprPartOverridesRef.current = overrides;
             setExprPartOverrides(overrides);
             setActiveExpressionId('default');
@@ -1923,8 +1940,10 @@ export function App() {
     manualParamsRef, missingObsCharacter, physicsRef, resetStagePhysics, syncHistoryMeta, targetCharacterId]);
 
   useEffect(() => {
-    if (pendingSwitch.current !== shownCharacterId || !shownCharacterId || shownCharacterId !== targetCharacterId || loadError) return;
+    const request = pendingSwitch.current;
+    if (!request || request.id !== shownCharacterId || shownCharacterId !== targetCharacterId || loadError) return;
     pendingSwitch.current = null;
+    if (request.source === 'pet') return;
     pushSharedControl({ characterId: shownCharacterId });
     showToast(`${t.characterSwitched} ${activeCopy.name}`);
   }, [activeCopy.name, loadError, pushSharedControl, showToast, shownCharacterId, t.characterSwitched, targetCharacterId]);
@@ -2729,18 +2748,9 @@ export function App() {
         showToast(messagesRef.current.toastPetBuiltInOnly);
         return;
       }
-      rigLoadControllerRef.current?.abort();
-      rigLoadControllerRef.current = null;
-      window.clearTimeout(toastTimerRef.current);
-      setToast(null);
-      // Selecting the visible pack cancels a pending or failed replacement in place.
-      const resume = nextPack.id === shownCharacterId;
-      resumeLoadedRig.current = resume ? nextPack.id : null;
-      pendingSwitch.current = resume ? null : nextPack.id;
-      setTargetCharacterId(nextPack.id);
-      setLoadError(null);
+      requestCharacterSwitch({ id: nextPack.id, source: 'studio' });
     },
-    [targetCharacterId, shownCharacterId, loadError, retryCharacterLoad, showToast]
+    [targetCharacterId, loadError, retryCharacterLoad, showToast, requestCharacterSwitch]
   );
 
   const [localCharacterPacks, setLocalCharacterPacks] = useState<readonly CharacterPack[]>(() =>
