@@ -57,8 +57,9 @@ browserTest('moving onto opaque pet pixels and off again updates the resize grip
 
 browserTest('hidden playback follows decoded audio and resumes with the current mouth opening', async (_, { page, origin }) => {
   const rate = 24000;
-  const pcm = Buffer.alloc(3 * rate * 2);
-  for (let frame = 0; frame < rate * 1.5; frame++) {
+  // Three 800 ms regions, with a tone only in the middle.
+  const pcm = Buffer.alloc(2.4 * rate * 2);
+  for (let frame = 0.8 * rate; frame < 1.6 * rate; frame++) {
     pcm.writeInt16LE(Math.round(15000 * Math.sin(2 * Math.PI * 240 * frame / rate)), frame * 2);
   }
   await page.goto(origin + '/__blank');
@@ -73,14 +74,15 @@ browserTest('hidden playback follows decoded audio and resumes with the current 
         expressions: [], props: [], canRecord: false,
       }),
     });
-    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const status = async () => (await fetch('/api/agent/status')).json();
     const waitFor = async check => {
       const deadline = performance.now() + 8000;
-      while (!check(await status())) {
-        if (performance.now() >= deadline) throw new Error('Timed out during pet audio playback');
-        await wait(20);
+      while (performance.now() < deadline) {
+        const state = await status();
+        if (check(state)) return state;
+        await new Promise(requestAnimationFrame);
       }
+      throw new Error('Timed out during pet audio playback');
     };
     try {
       engine.setFrameLoopSuspended(true);
@@ -91,30 +93,41 @@ browserTest('hidden playback follows decoded audio and resumes with the current 
         body: JSON.stringify({
           requestId: 'voice', target: 'pet', durationSec: 0.25,
           speech: { audioBase64, audioMime: 'audio/wav' },
+          // A linear head turn exposes the player's media time in the sampled pose.
+          keyframes: [
+            { t: 0, params: { ParamAngleX: 0 } },
+            { t: 2.4, ease: 'linear', params: { ParamAngleX: 24 } },
+          ],
         }),
       });
       if (!response.ok) throw new Error(await response.text());
-      await waitFor(s => s.activeRequestId === 'voice');
+      await waitFor(s => s.activeRequestId === 'voice' && s.lastEvent?.event === 'started');
       const pose = createDefaultParams();
-      const resume = () => {
+      const samples = [];
+      const deadline = performance.now() + 8000;
+      while (engine.isActive() && samples.length < 3 && performance.now() < deadline) {
+        await new Promise(requestAnimationFrame);
         engine.setFrameLoopSuspended(false);
         engine.sample(pose, 0.001);
         engine.setFrameLoopSuspended(true);
-        return pose.ParamMouthOpenY;
-      };
-      await wait(450);
-      const audible = resume();
-      await wait(1550);
-      const silent = resume();
-      const active = (await status()).activeRequestId;
-      await waitFor(s => s.activeRequestId === null);
-      return { audible, silent, active, finished: (await status()).lastEvent?.event };
+        const time = pose.ParamAngleX / 10;
+        // Record the first resumed frame inside each region, away from audio buffer boundaries.
+        const offset = time - samples.length * 0.8;
+        if (offset > 0.6) break;
+        if (offset >= 0.2) {
+          samples.push({ time, open: pose.ParamMouthOpenY, active: (await status()).activeRequestId });
+        }
+      }
+      const finished = await waitFor(s => s.activeRequestId === null);
+      return { samples, finished: finished.lastEvent };
     } finally {
       engine.dispose();
     }
   }, pcm16ToWav(pcm, rate).toString('base64'));
-  assert.ok(result.audible > 0.8, JSON.stringify(result));
-  assert.ok(result.silent < 0.1, JSON.stringify(result));
-  assert.equal(result.active, 'voice');
-  assert.equal(result.finished, 'done');
+  const detail = JSON.stringify(result);
+  assert.deepEqual(result.samples.map(sample => sample.active), ['voice', 'voice', 'voice'], detail);
+  const [before, tone, after] = result.samples;
+  assert.ok(before.open < 0.1 && tone.open > 0.8 && after.open < 0.1, detail);
+  assert.equal(result.finished.requestId, 'voice');
+  assert.equal(result.finished.event, 'done');
 });
