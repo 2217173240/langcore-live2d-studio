@@ -9,17 +9,20 @@ interface StudioTourProps {
 
 export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose }) => {
   const { t } = useI18n();
-  const steps = useMemo(() => [
+  const steps = useMemo(() => isMobile ? [
+    { id: 'tabs', title: t.tourTabsTitle, body: t.tourTabsBody },
+    { id: 'hud', title: t.tourHudTitle, body: t.tourMobileHudBody },
+  ] : [
     { id: 'header', title: t.tourHeaderTitle, body: t.tourHeaderBody },
     { id: 'quick-actions', title: t.tourQuickTitle, body: t.tourQuickBody },
-    ...(!isMobile ? [{ id: 'dock', title: t.tourDockTitle, body: t.tourDockBody }] : []),
-    { id: 'stage', title: t.tourStageTitle, body: isMobile ? t.tourTouchBody : t.tourStageBody },
-    ...(!isMobile ? [{ id: 'inspector', title: t.tourInspectorTitle, body: t.tourInspectorBody }] : []),
-    { id: 'hud', title: t.tourHudTitle, body: isMobile ? t.tourMobileHudBody : t.tourHudBody },
-    ...(isMobile ? [{ id: 'tabs', title: t.tourTabsTitle, body: t.tourTabsBody }] : []),
+    { id: 'dock', title: t.tourDockTitle, body: t.tourDockBody },
+    { id: 'stage', title: t.tourStageTitle, body: t.tourStageBody },
+    { id: 'inspector', title: t.tourInspectorTitle, body: t.tourInspectorBody },
+    { id: 'hud', title: t.tourHudTitle, body: t.tourHudBody },
     { id: 'workshop', title: t.tourWorkshopTitle, body: t.tourWorkshopBody },
   ], [isMobile, t]);
   const dialog = useRef<HTMLDialogElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
   const [index, setIndex] = useState(0);
   const [hole, setHole] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
 
@@ -34,14 +37,19 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
   const current = Math.min(index, steps.length - 1);
   const step = steps[current];
 
+  // The Back button disappears on step one. Keep keyboard navigation inside the opened tour.
+  useLayoutEffect(() => {
+    if (open && current === 0) next.current?.focus({ preventScroll: true });
+  }, [open, current]);
+
   useLayoutEffect(() => {
     if (!open || !step) return;
     const measure = () => {
       if (step.id === 'stage') {
-        const padL = isMobile ? 16 : 288;
-        const padR = isMobile ? 16 : 328;
+        const padL = 288;
+        const padR = 328;
         const padT = 88;
-        const padB = isMobile ? 148 : 88;
+        const padB = 88;
         setHole({
           x: padL,
           y: padT,
@@ -66,7 +74,7 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [open, step, isMobile]);
+  }, [open, step]);
 
   if (!open || !step) return null;
 
@@ -83,6 +91,21 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
     Math.max(12, (hole ? hole.x : 12)),
     Math.max(12, window.innerWidth - 332),
   );
+  // Both phone steps point to bottom controls. Keep the entire highlighted row uncovered.
+  const compact = isMobile && window.innerWidth >= 556 && window.innerHeight < 360;
+  const placement = isMobile && hole ? {
+    left: 'max(12px, env(safe-area-inset-left))',
+    right: 'max(12px, env(safe-area-inset-right))',
+    marginInline: 'auto',
+    maxWidth: compact ? 760 : 340,
+    bottom: `calc(100dvh - ${hole.y}px + 6px)`,
+    maxHeight: `calc(${hole.y - 6}px - max(8px, env(safe-area-inset-top)))`,
+  } : {
+    left: cardLeft,
+    width: 'min(320px, calc(100vw - 24px))',
+    top: Math.max(12, Math.min(cardTop, window.innerHeight - 222)),
+    maxHeight: 'calc(100dvh - 24px)',
+  };
 
   return (
     <dialog ref={dialog} className="studio-tour" aria-labelledby="studio-tour-title" aria-describedby="studio-tour-body"
@@ -110,28 +133,28 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
         />
       )}
       <div
-        className="absolute w-[min(320px,calc(100vw-24px))] rounded-[18px] hig-material-elevated p-3.5 flex flex-col gap-3 palette-enter"
+        className={`absolute rounded-[18px] hig-material-elevated flex gap-3 palette-enter ${
+          compact ? 'items-start px-3 py-1 justify-between' : 'p-3.5 flex-col'
+        }`}
         style={{
+          ...placement,
           background: 'var(--md-sys-color-surface-container-lowest)',
-          left: cardLeft,
-          top: Math.max(12, Math.min(cardTop, window.innerHeight - 222)),
-          maxHeight: 'calc(100dvh - 24px)',
           overflowY: 'auto',
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div aria-live="polite" aria-atomic="true">
-          <p className="text-[10.5px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
+        <div aria-live="polite" aria-atomic="true" className="leading-tight">
+          <p className="inline mr-2 text-[10.5px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
             {current + 1} / {steps.length}
           </p>
-          <h2 id="studio-tour-title" className="text-[14px] font-semibold mt-0.5">
+          <h2 id="studio-tour-title" className="inline text-[14px] font-semibold">
             {step.title}
           </h2>
-          <p id="studio-tour-body" className="mt-1 text-[13px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
+          <p id="studio-tour-body" className={`text-[13px] leading-snug text-[var(--md-sys-color-on-surface-variant)] ${compact ? '' : 'mt-1'}`}>
             {step.body}
           </p>
         </div>
-        <div className="flex items-center justify-between gap-2">
+        <div className={`flex shrink-0 items-center justify-between gap-2 ${compact ? 'self-center' : ''}`}>
           <button
             type="button"
             onClick={() => onClose(true)}
@@ -150,6 +173,7 @@ export const StudioTour: React.FC<StudioTourProps> = ({ open, isMobile, onClose 
             </button>
           )}
           <button
+            ref={next}
             type="button"
             onClick={() => {
               if (last) onClose(true);
