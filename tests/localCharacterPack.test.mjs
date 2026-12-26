@@ -5,6 +5,7 @@ import {
   loadLocalCharacterZip,
   parseLocalCharacterFiles,
   resolveLocalRigAssets,
+  restoreLocalRigPartSources,
 } from '../src/packages/localCharacterPack.ts';
 import { loadCharacterRigWithFallback } from '../src/characters/remoteRigLoader.ts';
 
@@ -143,6 +144,31 @@ test('parseLocalCharacterFiles parses nested delivery archive, skips PSD, and lo
 
   pack.localSource.revoke();
   assert.equal(revoked.length, allocated.length);
+});
+
+test('exported local parts can be reimported with the original PNG and WebP paths in a fresh session', async () => {
+  const raw = makeMinimalRigJson('fox');
+  raw.parts[1].src = 'parts/crown.webp';
+  const open = (rig, session) => {
+    let seq = 0;
+    return parseLocalCharacterFiles([
+      { path: 'pack.json', bytes: utf8(makeMinimalPackJson('fox')) },
+      { path: 'rig.json', bytes: utf8(rig) },
+      { path: 'parts/tail_base.png', bytes: FAKE_PNG },
+      { path: 'parts/crown.webp', bytes: FAKE_PNG },
+    ], {
+      sourceId: session, label: 'fox.zip', createObjectUrl: () => `blob:${session}/${++seq}`,
+    })[0];
+  };
+  const pack = open(raw, 'first');
+  const { manifest } = await loadCharacterRigWithFallback({ pack, loadIntoRenderer: async () => {} });
+  const reordered = [...manifest.parts].reverse();
+  const parts = restoreLocalRigPartSources(reordered, pack.localSource);
+  assert.deepEqual(parts.map(p => p.src), ['parts/crown.webp', './characters/fox/parts/tail_base.png']);
+  assert.ok(manifest.parts.every(p => p.src.startsWith('blob:first/')));
+  const reopened = open({ ...manifest, parts }, 'second');
+  const result = await loadCharacterRigWithFallback({ pack: reopened, loadIntoRenderer: async () => {} });
+  assert.ok(result.manifest.parts.every(p => p.src.startsWith('blob:second/')));
 });
 
 test('parseLocalCharacterFiles revokes all blob URLs on invalid rig and disambiguates colliding IDs', () => {

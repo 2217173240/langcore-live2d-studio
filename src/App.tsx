@@ -232,7 +232,7 @@ import {
 const LazyExtensionHubPanel = lazy(() =>
   import('./packages/ExtensionHubPanel').then((m) => ({ default: m.ExtensionHubPanel }))
 );
-import { loadLocalCharacterFolder, loadLocalCharacterZip } from './packages/localCharacterPack';
+import { loadLocalCharacterFolder, loadLocalCharacterZip, restoreLocalRigPartSources } from './packages/localCharacterPack';
 import { LOCAL_PACK_TOAST_COPY } from './packages/packageToastCopy';
 import {
   fetchGitHubPackage,
@@ -4489,10 +4489,12 @@ export function App() {
     if (!manifest) return;
     const payload = {
       ...manifest,
-      parts: manifest.parts.map((part) => {
-        const restoredSrc = resolvePartDownloadHref(part.src);
-        return restoredSrc === part.src ? part : { ...part, src: restoredSrc };
-      }),
+      parts: activePack.localSource
+        ? restoreLocalRigPartSources(manifest.parts, activePack.localSource)
+        : manifest.parts.map((part) => {
+            const restoredSrc = resolvePartDownloadHref(part.src);
+            return restoredSrc === part.src ? part : { ...part, src: restoredSrc };
+          }),
       currentParams: liveParamsRef.current,
       physicsConfig,
     };
@@ -4504,7 +4506,7 @@ export function App() {
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
     showToast(t.toastExported);
-  }, [activePack.id, liveParamsRef, manifest, physicsConfig, showToast, t.toastExported]);
+  }, [activePack.id, activePack.localSource, liveParamsRef, manifest, physicsConfig, showToast, t.toastExported]);
 
   const lookFileRef = useRef<HTMLInputElement>(null);
 
