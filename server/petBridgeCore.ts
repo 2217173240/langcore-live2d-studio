@@ -427,7 +427,6 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
       if (launcher.isRunning()) {
         visible = true;
         launcher.sendCommand('show');
-        broadcastTo(petClients, { type: 'pet:command', action: 'show' });
         if (cachedState) {
           broadcastTo(petClients, { type: 'state:sync', state: cachedState });
         }
@@ -452,7 +451,6 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     }
 
     if (req.method === 'POST' && pathname === '/api/pet/close') {
-      broadcastTo(petClients, { type: 'pet:command', action: 'quit' });
       await launcher.close();
       visible = false;
       clickThroughLocked = false;
@@ -505,7 +503,6 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
         captureProtected = !captureProtected;
       }
       launcher.sendCommand(action);
-      broadcastTo(petClients, { type: 'pet:command', action });
       broadcastStatus();
       sendJson(res, 200, { ok: true, status: getStatus() });
       return true;

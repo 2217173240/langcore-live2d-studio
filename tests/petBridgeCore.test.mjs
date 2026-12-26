@@ -315,7 +315,7 @@ test('ongoing state:sync without webcamEnabled preserves initial handoff webcamE
   assert.equal(petWs.sent[0].state.audioLipSyncEnabled, true);
 });
 
-test('POST /api/pet/command toggle-capture-protection toggles status, forwards to launcher/pet, and resets on close', async () => {
+test('capture protection commands reach the launcher, update Studio and reset on close', async () => {
   const { createPetBridgeCore } = await import('../server/petBridgeCore.ts');
   let open = true;
   const launcherCommands = [];
@@ -353,9 +353,6 @@ test('POST /api/pet/command toggle-capture-protection toggles status, forwards t
   assert.equal(jsonOn.ok, true);
   assert.equal(jsonOn.status.captureProtected, true);
   assert.deepEqual(launcherCommands, ['toggle-capture-protection']);
-  assert.ok(
-    petWs.sent.some((m) => m.type === 'pet:command' && m.action === 'toggle-capture-protection')
-  );
   assert.equal(
     [...studioWs.sent].reverse().find((m) => m.type === 'pet:status')?.status.captureProtected,
     true
@@ -379,6 +376,7 @@ test('POST /api/pet/command toggle-capture-protection toggles status, forwards t
     })
   );
   assert.equal(bridge.getStatus().captureProtected, false);
+  assert.equal(studioWs.sent.at(-1).status.captureProtected, false);
 
   // Toggle ON again, then close -> captureProtected resets to false
   const reqOn2 = createMockReq('POST', '/api/pet/command', { action: 'toggle-capture-protection' });
