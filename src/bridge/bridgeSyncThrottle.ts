@@ -1,3 +1,5 @@
+import type { PetSyncState } from '../types/petBridge.ts';
+
 export const BRIDGE_SYNC_THROTTLE_MS = 33;
 
 export type BridgeTimerSchedule = (cb: () => void, delayMs: number) => number;
@@ -16,6 +18,23 @@ export interface BridgeSyncSnapshot {
   partStates: Readonly<Record<string, BridgeSyncPartState>>;
   physicsConfig: Readonly<Record<string, unknown>>;
   trackingConfig: Readonly<Record<string, unknown>>;
+}
+
+type PetChanges = Pick<PetSyncState,
+  'characterId' | 'activeExpressionId' | 'cursorEyesOnly' | 'exprPartOverrides' |
+  'head9AxisEnabled' | 'trackingMode' | 'partStates' | 'physicsConfig' | 'trackingConfig'
+> & { locale: string; holdLastPose: boolean };
+
+export function petSyncSnapshot(state: PetChanges): BridgeSyncSnapshot {
+  return {
+    discreteTokens: [
+      state.characterId, state.locale, state.activeExpressionId, state.cursorEyesOnly,
+      state.holdLastPose, state.exprPartOverrides, state.head9AxisEnabled, state.trackingMode,
+    ],
+    partStates: state.partStates,
+    physicsConfig: state.physicsConfig as unknown as Readonly<Record<string, unknown>>,
+    trackingConfig: state.trackingConfig as unknown as Readonly<Record<string, unknown>>,
+  };
 }
 
 export interface BridgeSyncThrottle {

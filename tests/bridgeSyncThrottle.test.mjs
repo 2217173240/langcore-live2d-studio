@@ -9,6 +9,7 @@ import {
   createBridgeSyncThrottle,
   createPetStateSync,
   dispatchBridgeSync,
+  petSyncSnapshot,
 } from '../src/bridge/bridgeSyncThrottle.ts';
 import { createPetBridgeCore } from '../server/petBridgeCore.ts';
 import { createObsBridgeCore } from '../server/obsBridgeCore.ts';
@@ -292,6 +293,7 @@ test('Pet bridge core integration: locale-only and character-only changes delive
     characterId: 'langcore',
     locale: 'zh-CN',
     activeExpressionId: 'default',
+    holdLastPose: false,
     cursorEyesOnly: false,
     exprPartOverrides: EMPTY_OVERRIDES,
     head9AxisEnabled: true,
@@ -301,28 +303,13 @@ test('Pet bridge core integration: locale-only and character-only changes delive
     trackingConfig: { mirror: true, headSensitivity: 1.15 },
   };
 
-  const toSyncSnapshot = () => ({
-    discreteTokens: [
-      state.characterId,
-      state.locale,
-      state.activeExpressionId,
-      state.cursorEyesOnly,
-      state.exprPartOverrides,
-      state.head9AxisEnabled,
-      state.trackingMode,
-    ],
-    partStates: state.partStates,
-    physicsConfig: state.physicsConfig,
-    trackingConfig: state.trackingConfig,
-  });
-
   const sendPetState = () => {
     studioWs.emit(
       'message',
       JSON.stringify({
         type: 'state:sync',
         state: {
-          characterId: state.characterId,
+          ...state,
           characters: [
             {
               id: 'langcore',
@@ -330,10 +317,6 @@ test('Pet bridge core integration: locale-only and character-only changes delive
               rigUrl: './model/rig.json',
             },
           ],
-          activeExpressionId: state.activeExpressionId,
-          partStates: state.partStates,
-          physicsConfig: state.physicsConfig,
-          trackingConfig: state.trackingConfig,
         },
       })
     );
@@ -349,7 +332,7 @@ test('Pet bridge core integration: locale-only and character-only changes delive
 
   let prev = null;
   const sync = () => {
-    const next = toSyncSnapshot();
+    const next = petSyncSnapshot(state);
     const kind = dispatchBridgeSync(throttle, prev, next);
     prev = next;
     return kind;
@@ -385,6 +368,14 @@ test('Pet bridge core integration: locale-only and character-only changes delive
   assert.equal(sync(), 'discrete');
   assert.equal(petSyncMessages().length, 4);
   assert.equal(petSyncMessages().at(-1).state.characterId, 'idunn');
+
+  for (const holdLastPose of [true, false]) {
+    state = { ...state, holdLastPose };
+    assert.equal(sync(), 'discrete');
+    assert.equal(petSyncMessages().at(-1).state.holdLastPose, holdLastPose);
+    assert.equal(sync(), 'none');
+  }
+  assert.equal(petSyncMessages().length, 6);
 
   throttle.cancel();
   studioWs.close();

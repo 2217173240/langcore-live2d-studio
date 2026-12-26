@@ -198,6 +198,7 @@ export interface TranslationDict {
   privacyOffPromptConfirm: string;
   calibrate: string;
   mirror: string;
+  holdLastPose: string;
   audioLipSync: string;
   sensitivity: string;
   landmarks: string;
@@ -588,6 +589,7 @@ const ZH_CN: TranslationDict = {
   privacyOffPromptConfirm: '确认关闭',
   calibrate: '校准',
   mirror: '镜像',
+  holdLastPose: '丢失人脸时保持姿势',
   audioLipSync: '音捕',
   sensitivity: '灵敏度',
   landmarks: '点云',
@@ -1047,6 +1049,7 @@ const ZH_TW: TranslationDict = {
   privacyOffPromptConfirm: '確認關閉',
   calibrate: '校準',
   mirror: '鏡像',
+  holdLastPose: '偵測不到臉部時保持姿勢',
   audioLipSync: '音捕',
   sensitivity: '靈敏度',
   landmarks: '點雲',
@@ -1506,6 +1509,7 @@ const EN: TranslationDict = {
   privacyOffPromptConfirm: 'Turn Off',
   calibrate: 'Zero',
   mirror: 'Mirror',
+  holdLastPose: 'Hold pose when face is lost',
   audioLipSync: 'Audio',
   sensitivity: 'Sensitivity',
   landmarks: 'Points',
@@ -1965,6 +1969,7 @@ const JA: TranslationDict = {
   privacyOffPromptConfirm: 'オフにする',
   calibrate: '補正',
   mirror: '反転',
+  holdLastPose: '顔を見失ったらポーズを保持',
   audioLipSync: '音声',
   sensitivity: '感度',
   landmarks: '点群',
@@ -2424,6 +2429,7 @@ const KO: TranslationDict = {
   privacyOffPromptConfirm: '끄기',
   calibrate: '보정',
   mirror: '좌우반전',
+  holdLastPose: '얼굴을 놓치면 포즈 유지',
   audioLipSync: '음성',
   sensitivity: '감도',
   landmarks: '포인트',
