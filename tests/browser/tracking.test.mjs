@@ -284,7 +284,7 @@ iphoneTest('selecting an idle webcam leaves iPhone tracking and keeps camera err
   assert.equal(await error.isVisible(), false);
 });
 
-iphoneTest('a second Studio can stop the shared iPhone without receiving its hotkeys on Webcam', async ({ page, button, hostname, port }) => {
+iphoneTest('a second Studio can stop the shared iPhone without receiving its hotkeys on Webcam', async ({ page, bridge, button, hostname, port }) => {
   await button('Connect iPhone').click();
   await button('Waiting for iPhone (Stop)').waitFor();
   const peer = await page.context().newPage();
@@ -297,18 +297,24 @@ iphoneTest('a second Studio can stop the shared iPhone without receiving its hot
   assert.equal(await button('Privacy').getAttribute('aria-pressed'), 'false');
 
   const phone = createSocket('udp4');
+  let frames;
   try {
     phone.bind(0, hostname);
     await once(phone, 'listening');
+    // Only the first frame carries the hotkey. Keep the stream live until the other tab stops it.
     phone.send(JSON.stringify({ FaceFound: true, Hotkey: 2 }), Number(port), hostname);
+    const frame = JSON.stringify({ FaceFound: true });
+    frames = setInterval(() => phone.send(frame, Number(port), hostname), 1000 / 30);
     await page.locator('[data-expr-id="happy"][aria-pressed="true"]').waitFor();
     await page.getByRole('button', { name: /^Disconnect/ }).waitFor();
+    await peer.getByRole('button', { name: 'iPhone VTS', exact: true }).click();
+    await peer.getByRole('button', { name: /^Disconnect/ }).click();
+    await button('Connect iPhone').waitFor();
+    assert.equal(bridge.getStatus().connected, false);
   } finally {
+    clearInterval(frames);
     phone.close();
   }
-  await peer.getByRole('button', { name: 'iPhone VTS', exact: true }).click();
-  await peer.getByRole('button', { name: /^(Disconnect|Waiting for iPhone)/ }).click();
-  await button('Connect iPhone').waitFor();
   assert.deepEqual({
     peerExpression: await peer.locator('[data-expr-id][aria-pressed="true"]').getAttribute('data-expr-id'),
     follow: await button('Follow').getAttribute('aria-pressed'),
