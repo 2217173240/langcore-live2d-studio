@@ -110,24 +110,23 @@ export function checkAspectAndScale(imgWidth, imgHeight, bounds) {
   };
 }
 
-async function readDiskImage(loadImage, rel, cacheBust, savedImage, changed = false) {
+async function readDiskImage(loadImage, rel, cacheBust, savedImage, retryOnFailure = false) {
   const url = `/assets/${encodeURI(rel)}?t=${cacheBust}`;
   try {
     return await loadImage(url);
   } catch (err) {
     if (!savedImage) throw err;
     // Another viewer may have saved a different PNG at the same path. Never substitute the old image.
-    if (changed) return loadImage(`${url}&retry=1`);
+    if (retryOnFailure) return loadImage(`${url}&retry=1`);
     return savedImage;
   }
 }
 
 /** Publish a pack and its textures together, only while it is the latest request. */
-export function createCharacterLoader(loadParts, loadImage) {
+export function createCharacterLoader(loadParts, loadImage, writes = new Map()) {
   let generation = 0;
-  // A repeated reload can supersede the automatic readback before it has fetched a single image.
+  // A same-character reload takes over any unfinished save readbacks until the latest load settles.
   let loadingChar;
-  const writes = new Map();
   return async (charId, cacheBust, saved) => {
     const request = ++generation;
     if (charId !== loadingChar) writes.clear();
@@ -182,12 +181,20 @@ export function takeSaveNotice(state, result) {
 export async function refreshSavedPart(state, staging, charId, original, saved, stats, loadImage) {
   const part = findSaveTarget(state, charId, original);
   if (!part) return null;
-  // A completed reload may already show another tab's later write to this same path.
-  if (part !== original && part.stats?.readOrder > stats.readOrder && part.stats.sha256 !== stats.sha256) return null;
+  // The PNG was fetched after the list, so it can be newer even when the list's digest matches.
+  const reloaded = part !== original;
+  if (reloaded && part.stats?.readOrder > stats.readOrder) {
+    return part.stats.sha256 === stats.sha256 ? { alreadyLoaded: true } : null;
+  }
   const rel = String(part.src || '').replace(/^\.\//, '');
   state.cacheBust = Date.now();
-  const image = await readDiskImage(loadImage, rel, state.cacheBust, saved.img);
+  staging.readbacks.set(part.id, { part, img: saved.img, sha256: stats.sha256 });
+  // Even an older list may have fetched a newer PNG. Retry instead of restoring the upload.
+  const image = await readDiskImage(loadImage, rel, state.cacheBust, saved.img, reloaded).catch(() => null);
+  // If a reload took over, it owns cleanup and may still need this PNG.
   if (!state.parts.includes(part)) return null;
+  staging.readbacks.delete(part.id);
+  if (!image) return { readFailed: true };
   state.diskImages.set(part.id, image);
   part.stats = { ...stats, relPath: rel };
   state.channelCache.clear();
@@ -213,6 +220,8 @@ export function createStagingStore({ onRevoke = null, allowedIds = null } = {}) 
   }
 
   return {
+    readbacks: new Map(),
+
     stage(partId, entry) {
       if (typeof partId !== 'string' || !partId.trim()) {
         throw new Error('Part ID must be a non-empty string.');

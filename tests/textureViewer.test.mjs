@@ -261,6 +261,82 @@ test('model: a delayed save reply cannot replace a newer disk image already load
   assert.equal(current.stats.width, 84);
 });
 
+test('model: a late reply cannot roll back a PNG replaced between the layer list and the image request', async () => {
+  const original = { id: 'eye', src: './kimi/eye.png' };
+  const stats = { width: 84, height: 62, sha256: 'first', readOrder: 20 };
+  // The list still described the first write, but the image request already saw the second.
+  const current = { ...original, stats: { ...stats, readOrder: 21 } };
+  const state = {
+    charId: 'kimi', parts: [current], diskImages: new Map([['eye', 'second PNG']]), channelCache: new Map(),
+  };
+  let reads = 0;
+  const staging = createStagingStore();
+  const saved = { img: 'first PNG' };
+  const fail = async () => {
+    reads++;
+    throw new Error('read failed');
+  };
+  const update = await refreshSavedPart(state, staging, 'kimi', original, saved, stats, fail);
+  assert.equal(reads, 0);
+  // The matching write can still be acknowledged alongside another layer's save error.
+  assert.equal(update?.alreadyLoaded, true);
+  assert.equal(state.diskImages.get('eye'), 'second PNG');
+  assert.equal(current.stats.readOrder, 21);
+
+  // Even a list read before both writes can fetch its PNG after the second one.
+  current.stats = { ...stats, readOrder: 19, sha256: 'initial' };
+  const unavailable = await refreshSavedPart(state, staging, 'kimi', original, saved, stats, fail);
+  assert.equal(reads, 2);
+  assert.equal(unavailable.readFailed, true);
+  assert.equal(state.diskImages.get('eye'), 'second PNG');
+  assert.equal(current.stats.readOrder, 19);
+  assert.equal(staging.readbacks.size, 0);
+
+  const requests = [];
+  await refreshSavedPart(state, staging, 'kimi', original, saved, stats, async (url) => {
+    requests.push(url);
+    if (requests.length === 1) throw new Error('read failed');
+    return 'second PNG';
+  });
+  assert.equal(requests.length, 2);
+  assert.notEqual(requests[0], requests[1]);
+  assert.equal(state.diskImages.get('eye'), 'second PNG');
+  assert.equal(staging.readbacks.size, 0);
+});
+
+test('model: a reload interrupting a direct save readback can recover just that PNG', async () => {
+  const staging = createStagingStore();
+  const eye = { id: 'eye', src: './kimi/eye.png' };
+  const stats = { width: 84, sha256: 'saved', readOrder: 2 };
+  const direct = Promise.withResolvers();
+  const initial = { ...eye, stats: { width: 42, readOrder: 1 } };
+  let layer = initial;
+  const list = Promise.withResolvers();
+  const load = createCharacterLoader(
+    async () => {
+      if (layer !== initial) await list.promise;
+      return { parts: [layer] };
+    },
+    async () => {
+      if (layer === initial) return 'old PNG';
+      throw new Error('missing PNG');
+    },
+    staging.readbacks
+  );
+  const state = { charId: 'kimi', channelCache: new Map(), ...(await load('kimi', 1)) };
+  const saved = { img: 'decoded PNG' };
+  const pending = refreshSavedPart(state, staging, 'kimi', eye, saved, stats, () => direct.promise);
+  state.parts = [];
+  layer = { ...eye, stats: { ...stats, readOrder: 3 } };
+  const reloading = load('kimi', 2);
+  direct.resolve('late image');
+  assert.equal(await pending, null);
+  list.resolve();
+  Object.assign(state, await reloading);
+  assert.equal(state.diskImages.get('eye'), saved.img);
+  await assert.rejects(load('kimi', 3), /missing PNG/);
+});
+
 test('model: a failed preview fetch uses the PNG already written and clears only that save', async () => {
   const part = { id: 'eye', src: './kimi/eye.png', stats: { width: 42 } };
   const state = {

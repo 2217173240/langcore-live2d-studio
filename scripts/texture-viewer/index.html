@@ -984,11 +984,21 @@ async function saveSelectedPart() {
     }
     const refreshed = await refreshSavedPart(state, staging, charId, p, staged, data.stats, loadImage);
     if (!refreshed) return;
-    renderAll();
-    if (refreshed.fitView) fitTextureView();
+    if (refreshed.readFailed) {
+      showSaveNotice({
+        charId, part: p, failed: true,
+        message: 'Saved to disk, but the preview could not be refreshed. Click Reload Disk.',
+      });
+      return;
+    }
+    if (!refreshed.alreadyLoaded) {
+      renderAll();
+      if (refreshed.fitView) fitTextureView();
+    }
+    const size = refreshed.alreadyLoaded ? '' : ` (${data.stats.width}×${data.stats.height})`;
     showSaveNotice({
       charId, part: p,
-      message: `Saved ${p.id}.png (${data.stats.width}×${data.stats.height}) — backup created, rig.json unchanged.`,
+      message: `Saved ${p.id}.png${size} — backup created, rig.json unchanged.`,
     });
   } catch (err) {
     if (state.charId !== charId) return;
@@ -1023,7 +1033,7 @@ const loadPack = createCharacterLoader(async (charId) => {
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Failed to load layers');
   return data;
-}, loadImage);
+}, loadImage, staging.readbacks);
 
 async function loadCharacter(charId, { reloading = false, saved } = {}) {
   state.visibleSaveErrors = null;
