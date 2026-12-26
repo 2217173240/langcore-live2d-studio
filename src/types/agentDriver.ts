@@ -204,6 +204,8 @@ export interface AgentStatusResponse {
   clients: AgentClientInfo[];
   state: AgentSemanticState;
   activeRequestId: string | null;
+  /** An unfinished finite clip requested audio, including work held by a former primary. */
+  hasPendingAudio?: boolean;
   queueLength: number;
   lastEvent: AgentRuntimeEvent | null;
 }

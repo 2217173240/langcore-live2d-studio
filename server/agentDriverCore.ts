@@ -364,6 +364,7 @@ interface Playback {
   owner: ConnectedClient;
   requestId: string;
   target: AgentTarget;
+  hasAudio: boolean;
   phase: 'sent' | 'queued' | 'started' | 'uploading' | 'stopping';
   state?: AgentSemanticState;
   outputPath?: string;
@@ -539,7 +540,11 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     }
     let active: Playback | undefined;
     let queueLength = 0;
+    let hasPendingAudio = false;
     for (const p of playbacks.values()) {
+      // Keep sent, queued and stopping audio reserved until the renderer retires it.
+      // A finished recording can still be uploading long after playback ended.
+      if (p.hasAudio && p.phase !== 'uploading') hasPendingAudio = true;
       if (p.phase === 'queued') queueLength++;
       if (p.phase === 'started' && (!active || p.owner.clientId === primaryClientId)) active = p;
     }
@@ -550,6 +555,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       clients: list,
       state: active?.state ?? currentState,
       activeRequestId: active?.requestId ?? null,
+      hasPendingAudio,
       queueLength,
       lastEvent,
     };
@@ -625,6 +631,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
             p.phase = 'uploading';
           } else if (msg.event === 'error' && msg.component && p.phase !== 'uploading') {
             if (msg.component === 'recording') p.outputPath = undefined;
+            if (msg.component === 'audio') p.hasAudio = false;
           } else {
             forgetPlayback(playbackId);
           }
@@ -1039,6 +1046,8 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       }
 
       if (mode === 'interrupt') interruptPlaybacks(target, targets, requestId, outputPath);
+      const hasAudio = [payload.speech?.audioUrl, payload.speech?.audioBase64]
+        .some(value => typeof value === 'string' && value.trim().length > 0);
       let deliveredTo = 0;
       for (const client of targets) {
         const isOwner = client === owner;
@@ -1059,7 +1068,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
               if (p.expiry && p.outputPath === outputPath) forgetPlayback(id);
             }
           }
-          playbacks.set(playbackId, { owner: client, requestId, target, phase: 'sent', outputPath });
+          playbacks.set(playbackId, { owner: client, requestId, target, hasAudio, phase: 'sent', outputPath });
         }
         if (ok) deliveredTo += 1;
       }

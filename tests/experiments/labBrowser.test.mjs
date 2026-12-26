@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { setTimeout as wait } from 'node:timers/promises';
 import rig from '../../public/model/rig.json' with { type: 'json' };
 import { pcm16ToWav } from '../../scripts/agent-gemini-live.mjs';
 import { browserTest } from '../helpers/browser.mjs';
@@ -150,6 +151,78 @@ browserTest('after the browser closes the output, replay needs a fresh click and
     await play(24000);
     await button('Stop playback').click();
     await status(/^Stopped/).waitFor();
+  });
+
+for (const queued of [false, true]) {
+  browserTest(`the new Studio defers local replay while a former primary has ${queued ? 'queued' : 'playing'} audio`,
+    async (_, { page, context, origin }) => {
+      const post = async (path, payload) => {
+        const response = await fetch(origin + '/api/agent/' + path, { method: 'POST', body: JSON.stringify(payload) });
+        assert.equal(response.status, 200);
+        return response.json();
+      };
+      const until = async check => {
+        const deadline = Date.now() + 8000;
+        while (Date.now() < deadline) {
+          const state = await (await fetch(origin + '/api/agent/status')).json();
+          if (check(state)) return state;
+          await wait(25);
+        }
+        throw Error('Timed out waiting for the Studio bridge');
+      };
+      await openLab(page, origin);
+      await page.mouse.click(5, 5);
+      await until(s => s.connectedClients === 1 && s.primaryClientId);
+      // The explicitly addressed gesture survives a primary-only interruption.
+      if (queued) await post('perform', { target: 'studio', requestId: 'gesture', durationSec: 45 });
+      const first = await post('perform', {
+        target: queued ? 'primary' : 'studio',
+        speech: { audioBase64: tone.buffer.toString('base64'), audioMime: 'audio/wav' },
+      });
+      if (queued) await until(s => s.queueLength === 1);
+      else await page.waitForFunction(() => window.audible());
+
+      const next = await context.newPage();
+      const { button, status, choose, play } = await openLab(next, origin);
+      await choose(tone);
+      await until(s => s.connectedClients === 2 && s.primaryClientId && s.primaryClientId !== first.audioOwnerClientId);
+      await button('Play').click();
+      await status(/^Audio busy/).waitFor();
+      assert.equal(await next.evaluate(() => window.audible()), false);
+      if (queued) {
+        await post('interrupt', { target: 'primary' });
+        await until(s => s.queueLength === 0 && s.activeRequestId === 'gesture');
+      } else {
+        // Starting a preview must not cut another Studio's explicit performance.
+        assert.equal(await page.evaluate(() => window.audible()), true);
+        await page.close();
+        await until(s => s.connectedClients === 1 && s.activeRequestId === null);
+      }
+      await play(24000);
+    });
+}
+
+browserTest('stopping while the bridge is stalled cancels the pending preview and a retry stays usable',
+  async (_, { page, origin }) => {
+    const { button, status, choose, play } = await openLab(page, origin);
+    await choose(tone);
+    const [request] = await Promise.all([
+      page.waitForRequest(origin + '/api/agent/status'),
+      button('Play').click(),
+    ]);
+    await Promise.all([
+      page.waitForEvent('requestfailed', failed => failed === request),
+      button('Stop playback').click(),
+    ]);
+    await status(/^Stopped/).waitFor();
+    assert.equal(await page.evaluate(() => window.audible()), false);
+    await play(24000);
+  }, {
+    middleware(req, _res, next) {
+      // Hold only this optional read until the browser aborts it. The real
+      // WebSocket bridge continues to elect a primary and deliver commands.
+      if (req.url !== '/api/agent/status') next();
+    },
   });
 
 // Send the first bytes of a real texture so cancellation interrupts a live HTTP

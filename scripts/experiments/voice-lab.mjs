@@ -2,6 +2,26 @@ import { createLabPanel } from './lab-panel.mjs';
 import { createLocalRigTask } from './local-rig-task.mjs';
 import { createVoiceReplay } from './voice-replay.mjs';
 
+// A previous primary can still own a finite clip. Check once on explicit play.
+// Older or unavailable bridges leave the existing local ownership checks in force.
+async function hasPendingAudio(controller) {
+  const timer = setTimeout(() => controller.abort(), 750);
+  try {
+    const response = await fetch('/api/agent/status', {
+      cache: 'no-store', redirect: 'error', signal: controller.signal,
+    });
+    if (!response.ok) return false;
+    return (await response.json())?.hasPendingAudio === true;
+  } catch (error) {
+    if (controller.signal.aborted) return false;
+    if (!(error instanceof TypeError || error instanceof SyntaxError)) throw error;
+    console.warn('Offline voice lab could not read playback status', error);
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Three quiet pulses make opening and resting easy to see without a recording.
 function testSignal(rate) {
   const buffer = new AudioBuffer({ length: 3 * rate, sampleRate: rate });
@@ -96,6 +116,7 @@ export function mountVoiceLab(engine) {
     if (!run) return;
     current = undefined;
     clearTimeout(timer);
+    run.status.abort();
     run.player?.dispose();
     if (!closed) panel.update({ phase, error, level: 0, proposed: false });
   }
@@ -106,7 +127,7 @@ export function mountVoiceLab(engine) {
       engine.detachDevPcmSource(source);
       source = undefined;
     }
-    const run = current = { id: ++generation };
+    const run = current = { id: ++generation, status: new AbortController() };
     panel.update({ phase: 'playing', rate, error: '' });
     try {
       source ??= engine.attachDevPcmSource((ctx, owns) => ({
@@ -116,11 +137,13 @@ export function mountVoiceLab(engine) {
       }));
       if (!source.owns()) return stop('error', 'owner');
       // Resume on the button's user activation, never when merely choosing a file.
-      const [, decoded] = await Promise.all([
+      const [, decoded, busy] = await Promise.all([
         source.ctx.resume(),
         bytes ? new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes.slice(0)) : testSignal(rate),
+        hasPendingAudio(run.status),
       ]);
       if (current !== run) return;
+      if (busy) return stop('error', 'owner');
       if (decoded.duration > 60 || !decoded.length || decoded.numberOfChannels > 2) {
         return stop('error', 'file');
       }
