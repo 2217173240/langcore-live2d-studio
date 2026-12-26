@@ -131,6 +131,12 @@
 }
 #voice-lab .lab-error { color: var(--md-sys-color-error); }
 
+@media (max-height: 600px) and (orientation: portrait) {
+  #voice-lab-body { padding-bottom: 8px; }
+  #voice-lab .lab-row { margin-top: 5px; }
+  #voice-lab :is(.lab-assets, .lab-pet) { padding-top: 4px; }
+}
+
 #voice-lab:has([aria-expanded="false"]) { width: fit-content; }
 @media (min-width: 1024px) {
   #voice-lab:not(.lab-pet-preview):has([aria-expanded="false"]) {
