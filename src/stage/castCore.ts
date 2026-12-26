@@ -532,10 +532,18 @@ export function mirrorParams(src: ParamValues, out: ParamValues): ParamValues {
 }
 
 /**
- * In cursor-follow mode every actor should look at the pointer from where it stands. `shift` is
- * the actor's horizontal stage position in clip units; the gains match the cursor mapping in App.
+ * Each actor looks at the pointer from its own stage position in clip units.
+ * Mirroring reverses the horizontal shift only.
  */
-export function applyLookShift(params: ParamValues, shift: number, eyesOnly = false): void {
+export function applyLookShift(params: ParamValues, shift: number, eyesOnly = false, shiftY = 0): void {
+  if (Number.isFinite(shiftY) && shiftY !== 0) {
+    const y = clampCastValue(-shiftY, -1, 1);
+    params.ParamEyeBallY = clampCastValue(params.ParamEyeBallY + y * 0.92, -1, 1);
+    if (!eyesOnly) {
+      params.ParamAngleY = clampCastValue(params.ParamAngleY + y * 16, -30, 30);
+      params.ParamBodyAngleY = clampCastValue(params.ParamBodyAngleY + y * 4, -10, 10);
+    }
+  }
   if (!Number.isFinite(shift) || shift === 0) return;
   const s = clampCastValue(-shift, -1, 1);
   params.ParamEyeBallX = clampCastValue(params.ParamEyeBallX + s * 0.88, -1, 1);
