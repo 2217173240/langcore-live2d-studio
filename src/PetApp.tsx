@@ -307,7 +307,8 @@ export function PetApp() {
         menuLabels: t.petMenu,
       });
 
-      if (!mainStateHydrated || !findCharacterPack(characterId)) return;
+      // A browser preview has no desktop process or tray state to publish.
+      if (!window.petAPI || !mainStateHydrated || !findCharacterPack(characterId)) return;
 
       socketRef.current?.send({
         type: 'pet:status',
@@ -538,6 +539,7 @@ export function PetApp() {
       partStatesRef.current = {};
     }
     setCharacterId(nextId);
+    if (!window.petAPI) return;
     socketRef.current?.send({
       type: 'pet:character-changed',
       characterId: nextId,

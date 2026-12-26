@@ -1462,6 +1462,11 @@ export function App() {
 
   const buildPetSyncStateRef = useRef(buildPetSyncState);
   buildPetSyncStateRef.current = buildPetSyncState;
+  const rememberCharacterChoice = useCallback(() => {
+    characterSelectionChanged.current = true;
+    ++localImportSelection.current;
+  }, []);
+
   const requestCharacterSwitch = useCallback((request: CharacterSwitch) => {
     const { id } = request;
     const previous = pendingSwitch.current;
@@ -1477,8 +1482,7 @@ export function App() {
       return;
     }
     if (previous?.source === 'agent') previous.finish?.(false);
-    characterSelectionChanged.current = true;
-    ++localImportSelection.current;
+    rememberCharacterChoice();
     rigLoadControllerRef.current?.abort();
     rigLoadControllerRef.current = null;
     window.clearTimeout(toastTimerRef.current);
@@ -1490,7 +1494,7 @@ export function App() {
     targetCharacterIdRef.current = id;
     setTargetCharacterId(id);
     setLoadError(null);
-  }, []);
+  }, [rememberCharacterChoice]);
 
   const petSyncRef = useLazyRef(() =>
     createPetStateSync(() => {
@@ -1583,7 +1587,7 @@ export function App() {
               }
             }
           } else if (msg.type === 'pet:character-changed') {
-            followPetCharacter(msg.characterId, msg.manualParams);
+            if (petOpenRef.current) followPetCharacter(msg.characterId, msg.manualParams);
           } else if (msg.type === 'pet:telemetry') {
             if (petOpenRef.current) {
               setTelemetry(msg.telemetry);
@@ -2889,8 +2893,7 @@ export function App() {
   const handleSelectCharacter = useCallback(
     (id: CharacterId) => {
       if (id === targetCharacterId) {
-        characterSelectionChanged.current = true;
-        ++localImportSelection.current;
+        rememberCharacterChoice();
         if (loadError) retryCharacterLoad();
         return;
       }
@@ -2904,7 +2907,7 @@ export function App() {
       }
       requestCharacterSwitch({ id: nextPack.id, source: 'studio' });
     },
-    [targetCharacterId, loadError, retryCharacterLoad, showToast, requestCharacterSwitch]
+    [targetCharacterId, loadError, retryCharacterLoad, showToast, requestCharacterSwitch, rememberCharacterChoice]
   );
 
   const [localCharacterPacks, setLocalCharacterPacks] = useState<readonly CharacterPack[]>(() =>
@@ -4845,9 +4848,10 @@ export function App() {
         if (isObsMode) {
           // Only a standalone source can replace an unavailable private or linked character.
           if (obsStudioConnectedRef.current) return false;
-          characterSelectionChanged.current = true;
           setMissingObsCharacter(false);
         }
+        // An explicit re-selection also supersedes a slower URL load or file import.
+        if (matched.id === targetCharacterIdRef.current) rememberCharacterChoice();
         const installed = baseManifestRef.current?.packId;
         if (matched.id !== installed) {
           if (pending?.source === 'agent' && pending.id === matched.id && !loadErrorRef.current) {
@@ -4898,7 +4902,7 @@ export function App() {
         agentDriverRef.current = null;
       }
     };
-  }, [applyPartVisibilityPatch, isObsMode, liveParamStoreRef, pushSharedControl, requestCharacterSwitch, shouldConnectAgent]);
+  }, [applyPartVisibilityPatch, isObsMode, liveParamStoreRef, pushSharedControl, rememberCharacterChoice, requestCharacterSwitch, shouldConnectAgent]);
 
   useEffect(() => {
     const obsMirrorStreaming =

@@ -105,8 +105,17 @@ async function startBridge(t) {
       return client;
     };
   }
-  return { first, second, state, studio, pet, replay, studioClient };
+  const endSession = () => fetch(`http://127.0.0.1:${port}/api/pet/close`, { method: 'POST' });
+  return { first, second, state, studio, pet, replay, studioClient, connect, endSession };
 }
+
+test('a closed desktop session cannot supply a stale selection to the next renderer', async (t) => {
+  const { connect, endSession, replay, state } = await startBridge(t);
+  assert.deepEqual(await replay(), state);
+  assert.equal((await (await endSession()).json()).status.open, false);
+  const next = await connect('pet');
+  assert.equal((await next.receive('studio:connection')).connected, true);
+});
 
 test('a fresh Studio snapshot replaces queued edits without discarding discrete commands', async (t) => {
   const { state, pet, studioClient } = await startBridge(t);
