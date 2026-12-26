@@ -30,9 +30,9 @@ export interface GuestActor extends StageActorLayout {
   front: boolean;
 }
 
-export interface StageCast {
+export interface StageCast<Guest extends StageActorLayout = GuestActor> {
   main: StageActorLayout;
-  guests: GuestActor[];
+  guests: Guest[];
 }
 
 /** Each guest owns a WebGL2 context; browsers cap live contexts, and phones run out of GPU first. */
@@ -54,10 +54,7 @@ export interface ParsedGuestSpec extends StageActorLayout {
   front: boolean;
 }
 
-export interface ParsedStageCast {
-  main: StageActorLayout;
-  guests: ParsedGuestSpec[];
-}
+export type ParsedStageCast = StageCast<ParsedGuestSpec>;
 
 export interface ResolvedCastResult {
   cast: StageCast;
@@ -137,18 +134,21 @@ export function addGuest(cast: StageCast, characterId: CharacterId): StageCast {
   return arrangeCast({ main: cast.main, guests: [...cast.guests, guest] });
 }
 
-export function recoverIfUnlinked(cast: StageCast): StageCast {
-  if (!cast.main.linked && cast.guests.every((g) => !g.linked)) {
-    return linkAll(cast);
-  }
-  return cast;
+/** Preserve an intentional group hold. Recover controls if filtering removed the last driver. */
+export function recoverIfUnlinked<Guest extends StageActorLayout>(
+  cast: StageCast<Guest>,
+  sourceGuests?: readonly Pick<StageActorLayout, 'linked'>[]
+): StageCast<Guest> {
+  if (cast.main.linked || cast.guests.some((g) => g.linked)) return cast;
+  if (cast.guests.length && sourceGuests?.every((g) => !g.linked)) return cast;
+  return linkAll(cast);
 }
 
 function filterGuests(cast: StageCast, keep: (guest: GuestActor) => boolean): StageCast {
   const guests = cast.guests.filter(keep);
   if (guests.length === cast.guests.length) return cast;
   if (guests.length === 0) return createSoloCast();
-  return recoverIfUnlinked(arrangeCast({ main: cast.main, guests }));
+  return recoverIfUnlinked(arrangeCast({ main: cast.main, guests }), cast.guests);
 }
 
 export function removeGuest(cast: StageCast, key: string): StageCast {
@@ -272,7 +272,7 @@ export function resolveParsedCast(
   if (guests.length === 0) {
     return { cast: createSoloCast(), unresolvedRemoteCount, hasResolvedRemote: false };
   }
-  const cast = recoverIfUnlinked({ main: { ...parsed.main }, guests });
+  const cast = recoverIfUnlinked({ main: { ...parsed.main }, guests }, parsed.guests);
   return { cast, unresolvedRemoteCount, hasResolvedRemote };
 }
 
@@ -409,10 +409,7 @@ export function prunePendingCastRepo(
   if (!nextGuests.some((g) => isRemoteCharacterId(g.characterId))) return null;
   return {
     ...pending,
-    parsed: {
-      ...pending.parsed,
-      guests: nextGuests,
-    },
+    parsed: recoverIfUnlinked({ main: pending.parsed.main, guests: nextGuests }, pending.parsed.guests),
   };
 }
 
@@ -471,7 +468,7 @@ export function patchActor(
 }
 
 /** Link every actor: one control frame drives the whole cast. */
-export function linkAll(cast: StageCast): StageCast {
+export function linkAll<Guest extends StageActorLayout>(cast: StageCast<Guest>): StageCast<Guest> {
   return {
     main: { ...cast.main, linked: true },
     guests: cast.guests.map((g) => ({ ...g, linked: true })),
