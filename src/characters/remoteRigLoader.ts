@@ -2,6 +2,7 @@ import { parseGitHubRepoSpec } from '../accessories/githubAccessoryRepo.ts';
 import { PACKAGE_LIMITS } from '../packages/packageProtocol.ts';
 import { parseRigManifest } from 'banana-live2d-player';
 import { resolveLocalRigAssets } from '../packages/localCharacterPack.ts';
+import { isRecord } from './packSpecParsers.ts';
 import type { CharacterPack, ParsedRigManifest } from './types.ts';
 
 export type ParseRigOptions = NonNullable<Parameters<typeof parseRigManifest>[2]>;
@@ -84,6 +85,32 @@ export function buildRigLoadSources(pack: CharacterPack): RigLoadAttemptSource[]
   return sources;
 }
 
+// The player fingerprints parameter and blend target maps in insertion order.
+// Sort only those maps for edit comparison. Array order (e.g. expression hotkeys) matters.
+function rigForEditKey(raw: unknown): unknown {
+  if (!isRecord(raw)) return raw;
+  let result = raw;
+  for (const field of ['expressions', 'visemes', 'blends']) {
+    const entries = raw[field];
+    if (!Array.isArray(entries)) continue;
+    const maps = field === 'blends' ? ['parts', 'deformers'] : ['params'];
+    const ordered = entries.map((entry: unknown) => {
+      if (!isRecord(entry)) return entry;
+      let copy = entry;
+      for (const name of maps) {
+        const map = entry[name];
+        if (!isRecord(map)) continue;
+        const keys = Object.keys(map);
+        if (keys.every((key, i) => i === 0 || keys[i - 1] < key)) continue;
+        copy = { ...copy, [name]: Object.fromEntries(keys.sort().map(key => [key, map[key]])) };
+      }
+      return copy;
+    });
+    if (ordered.some((entry, i) => entry !== entries[i])) result = { ...result, [field]: ordered };
+  }
+  return result;
+}
+
 function formatErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -124,7 +151,7 @@ export async function loadCharacterRigWithFallback<
   prepareManifest?: (baseData: ParsedRigManifest) => Promise<TManifest> | TManifest;
   loadIntoRenderer: (manifest: TManifest) => Promise<void>;
   shouldAbort?: () => boolean;
-}): Promise<{ baseData: ParsedRigManifest; manifest: TManifest } | null> {
+}): Promise<{ baseData: ParsedRigManifest; manifest: TManifest; editKey: string } | null> {
   const { pack, signal, fetchImpl = fetch, prepareManifest, loadIntoRenderer, shouldAbort } = opts;
   const isAborted = () => Boolean(signal?.aborted || shouldAbort?.());
 
@@ -155,7 +182,7 @@ export async function loadCharacterRigWithFallback<
       throw err;
     }
     if (isAborted()) return null;
-    return { baseData, manifest };
+    return { baseData, manifest, editKey: baseData.contentHash };
   }
 
   const sources = buildRigLoadSources(pack);
@@ -192,8 +219,15 @@ export async function loadCharacterRigWithFallback<
 
     // 2. Deterministic rig parsing & validation — never fall back on primary, preserve primary error on fallback
     let baseData: ParsedRigManifest;
+    let editKey: string;
     try {
       baseData = parseRigManifest(rawJson, pack.id, source.parseOptions);
+      // Compare the successful rig using the same URL base on both attempts. The renderer
+      // still needs the actual CDN's texture URLs and cache hash.
+      const comparison = rigForEditKey(rawJson);
+      editKey = i === 0 && comparison === rawJson
+        ? baseData.contentHash
+        : parseRigManifest(comparison, pack.id, sources[0].parseOptions).contentHash;
     } catch (err) {
       throw buildDeterministicError(err);
     }
@@ -220,7 +254,7 @@ export async function loadCharacterRigWithFallback<
     }
     if (isAborted()) return null;
 
-    return { baseData, manifest };
+    return { baseData, manifest, editKey };
   }
 
   throw combineLoadErrors(errors);
