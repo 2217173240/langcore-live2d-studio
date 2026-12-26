@@ -112,7 +112,7 @@ const LazyHoloCardStage = lazy(() =>
   import('./components/HoloCardStage').then((m) => ({ default: m.HoloCardStage }))
 );
 const LazySarCardStage = lazy(() => import('./sarCard/SarCardStage'));
-const LazyLayerAssemblerModal = lazy(() => import('./components/LayerAssemblerModal'));
+const LazyLayerAssemblerModal = lazyPanel(() => import('./components/LayerAssemblerModal'), 'default');
 import { requestMic, type MicDevice } from './engine/micDevice';
 import { useMicDevice } from './hooks/useMicDevice';
 import { useLazyRef, useStudioMusic } from './hooks/useStudioMusic';
@@ -135,7 +135,7 @@ const LazyMiniStagePipView = lazy(() =>
   import('./components/MiniStagePipView').then((m) => ({ default: m.MiniStagePipView }))
 );
 import type { MobileSheetId } from './components/MobileStudioChrome';
-import { LazyChunkBoundary } from './components/LazyChunkBoundary';
+import { LazyChunkBoundary, lazyPanel } from './components/LazyChunkBoundary';
 import { createRetryableLazy, LAZY_CHUNK_COPY } from './components/lazyChunkLoader';
 const mobileStudioChromeLoader = createRetryableLazy(
   () => import('./components/MobileStudioChrome').then((m) => ({ default: m.MobileStudioChrome })),
@@ -143,10 +143,7 @@ const mobileStudioChromeLoader = createRetryableLazy(
 );
 import { WorkshopShelf } from './components/WorkshopShelf';
 import { itemSlug } from './sarCard/sarPresets';
-const commandPaletteLoader = createRetryableLazy(
-  () => import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
-  { exportName: 'CommandPalette' }
-);
+const LazyCommandPalette = lazyPanel(() => import('./components/CommandPalette'), 'CommandPalette');
 import type { CubismExportSummary } from './components/CubismExportDialog';
 const cubismExportDialogLoader = createRetryableLazy(
   () => import('./components/CubismExportDialog').then((m) => ({ default: m.CubismExportDialog })),
@@ -168,13 +165,14 @@ const LazyRegionFeedback = lazy(() =>
 import { StudioQuickActions } from './components/StudioQuickActions';
 import { isSliderKeyboardKey } from './components/sliderCoalescer';
 const loadStudioTools = () => import('./components/StudioTools');
-const LazyQQGroupDialog = lazy(() => loadStudioTools().then((m) => ({ default: m.QQGroupDialog })));
-const LazySourceNotice = lazy(() => loadStudioTools().then((m) => ({ default: m.SourceNotice })));
-const LazyStudioTools = lazy(() => loadStudioTools().then((m) => ({ default: m.StudioTools })));
+const LazyQQGroupDialog = lazyPanel(loadStudioTools, 'QQGroupDialog');
+const LazySourceNotice = lazyPanel(loadStudioTools, 'SourceNotice');
+const LazyStudioTools = lazyPanel(loadStudioTools, 'StudioTools');
 import { ShareFallback } from './components/StudioDialog';
 import { TourInvite, TOUR_DONE_KEY } from './components/StudioTourInvite';
-const LazyStudioTour = lazy(() =>
-  import('./components/StudioTour').then((m) => ({ default: m.StudioTour }))
+const studioTourLoader = createRetryableLazy(
+  () => import('./components/StudioTour').then((m) => ({ default: m.StudioTour })),
+  { exportName: 'StudioTour' }
 );
 import { filterParamDefinitionsForCapabilities } from './components/studioPanelModel';
 import { useStudioExtras } from './components/studioI18nExtras';
@@ -254,10 +252,7 @@ import {
   wearAccessory,
   type WornAccessory,
 } from './accessories/userAccessories';
-const extensionHubLoader = createRetryableLazy(
-  () => import('./packages/ExtensionHubPanel').then((m) => ({ default: m.ExtensionHubPanel })),
-  { exportName: 'ExtensionHubPanel' }
-);
+const LazyExtensionHubPanel = lazyPanel(() => import('./packages/ExtensionHubPanel'), 'ExtensionHubPanel');
 import { loadLocalCharacterFolder, loadLocalCharacterZip, prepareRigExport } from './packages/localCharacterPack';
 import { LOCAL_PACK_TOAST_COPY } from './packages/packageToastCopy';
 import {
@@ -631,8 +626,7 @@ export function App() {
     loader.reset();
     setLazyChunkRetryTick((n) => n + 1);
   };
-  const LazyCommandPalette = commandPaletteLoader.getComponent();
-  const LazyExtensionHubPanel = extensionHubLoader.getComponent();
+  const LazyStudioTour = studioTourLoader.getComponent();
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [manifest, setManifest] = useState<RigManifest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -5985,13 +5979,11 @@ export function App() {
         )}
 
         {assemblerOpen && !isObsMode && (
-          <Suspense fallback={null}>
-            <LazyLayerAssemblerModal
-              onClose={() => setAssemblerOpen(false)}
-              onCommit={commitImportedLocalPacks}
-              reservedIds={assemblerReservedIds}
-            />
-          </Suspense>
+          <LazyLayerAssemblerModal
+            onClose={() => setAssemblerOpen(false)}
+            onCommit={commitImportedLocalPacks}
+            reservedIds={assemblerReservedIds}
+          />
         )}
 
         {!petStatus.open && !isObsMode && miniStageOpen && (
@@ -6427,11 +6419,6 @@ export function App() {
       )}
 
       {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && accessoryPanelOpen && (
-        <LazyChunkBoundary
-          variant="modal"
-          onRetry={() => retryPanel(extensionHubLoader)}
-          onDismiss={handleCloseAccessoryPanel}
-        >
           <LazyExtensionHubPanel
             open={accessoryPanelOpen}
             onClose={handleCloseAccessoryPanel}
@@ -6502,7 +6489,6 @@ export function App() {
             }}
             onNotify={showToast}
           />
-        </LazyChunkBoundary>
       )}
 
       {pendingConsentPlugin !== null && (
@@ -6674,18 +6660,9 @@ export function App() {
         </>
       )}
 
-      {groupOpen && !isObsMode && (
-        <Suspense fallback={null}>
-          <LazyQQGroupDialog onClose={() => setGroupOpen(false)} />
-        </Suspense>
-      )}
-      {sourceOpen && !isObsMode && (
-        <Suspense fallback={null}>
-          <LazySourceNotice onClose={() => setSourceOpen(false)} />
-        </Suspense>
-      )}
+      {groupOpen && !isObsMode && <LazyQQGroupDialog onClose={() => setGroupOpen(false)} />}
+      {sourceOpen && !isObsMode && <LazySourceNotice onClose={() => setSourceOpen(false)} />}
       {toolsOpen && !isObsMode && (
-        <Suspense fallback={null}>
           <LazyStudioTools
             mobile={isMobile} online={onlineLabel} theme={theme} render={renderOptions} stageThemeLabel={stageThemeLabel}
             backdrop={md3Backdrop} music={musicChoice} customMusic={Boolean(customMusicUrl)}
@@ -6700,17 +6677,11 @@ export function App() {
             onTour={handleReplayTour}
             onClose={() => setToolsOpen(false)}
           />
-        </Suspense>
       )}
       {manualShare && <ShareFallback {...manualShare} onClose={() => setManualShare(null)} />}
 
       {/* Command Palette (⌘K / Ctrl+K) */}
       {!isObsMode && commandPaletteOpen && (
-        <LazyChunkBoundary
-          variant="modal"
-          onRetry={() => retryPanel(commandPaletteLoader)}
-          onDismiss={handleCloseCommandPalette}
-        >
           <LazyCommandPalette
             onOpenGroup={handleOpenGroup}
             capabilities={capabilities}
@@ -6778,7 +6749,6 @@ export function App() {
           onReplayTour={handleReplayTour}
           onToggleChrome={handleToggleChrome}
         />
-        </LazyChunkBoundary>
       )}
 
       {!isObsMode && chromeHidden && (
@@ -6853,9 +6823,13 @@ export function App() {
         );
       })()}
       {!isObsMode && tourOpen && (
-        <Suspense fallback={null}>
+        <LazyChunkBoundary
+          variant="modal"
+          onRetry={() => retryPanel(studioTourLoader)}
+          onDismiss={() => handleCloseTour(false)}
+        >
           <LazyStudioTour open={tourOpen} isMobile={isMobile} onClose={handleCloseTour} />
-        </Suspense>
+        </LazyChunkBoundary>
       )}
 
       {!isObsMode && !isInitialLoading && !loadError && !chromeHidden &&

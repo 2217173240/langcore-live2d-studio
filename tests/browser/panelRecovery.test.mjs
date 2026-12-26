@@ -1,9 +1,21 @@
 import assert from 'node:assert/strict';
 import { browserTest } from '../helpers/browser.mjs';
 
+const openHub = page => page.locator('button[data-accessory-library-toggle]:visible').first().click();
+async function openAssembler(page) {
+  const hub = page.locator('[data-extension-hub]');
+  if (!await hub.isVisible()) {
+    await openHub(page);
+    await hub.getByRole('button', { name: /^Accessories \(/ }).click();
+  }
+  await hub.getByRole('button', { name: /Assemble Layers/ }).click();
+}
+
 for (const [panel, open, ready] of [
   ['CommandPalette', page => page.keyboard.press('Control+k'), 'dialog[open] [role=combobox]'],
-  ['ExtensionHubPanel', page => page.locator('button[data-accessory-library-toggle]:visible').first().click(), '[data-extension-hub]'],
+  ['ExtensionHubPanel', openHub, '[data-extension-hub]'],
+  ['StudioTools', page => page.getByRole('button', { name: 'More', exact: true }).click(), 'dialog[open][aria-label="More"]'],
+  ['LayerAssemblerModal', openAssembler, 'dialog[open] input[type=text]'],
 ]) {
   browserTest(`${panel} can retry or close offline without losing the pose or undo`, async (_, { origin, page }) => {
     const pending = Promise.withResolvers();

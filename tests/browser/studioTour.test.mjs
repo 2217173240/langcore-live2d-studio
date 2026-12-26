@@ -11,6 +11,7 @@ browserTest('the phone tour points to usable controls through rotation and can b
   assert.equal(await dialog.count(), 0);
   assert.equal(await invite.evaluate(el => el.contains(document.activeElement)), false);
   await invite.click();
+  await button('Next').waitFor();
   const emotes = page.locator('[data-tour=tabs] button').first();
   const demo = page.locator('[data-tour=hud] button[aria-label="Demo"]');
   assert.ok((await dialog.innerText()).includes(await emotes.innerText()));
