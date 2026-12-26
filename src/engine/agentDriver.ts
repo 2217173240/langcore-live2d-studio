@@ -221,6 +221,12 @@ function stopStreamTracks(stream: MediaStream | null): void {
   }
 }
 
+/** Dev-only streaming-audio experiment; no provider protocol crosses the render seam. */
+interface DevPcmMouthSource {
+  sample(): { generation: number; rms: number } | null;
+  cancel(): void;
+}
+
 export class AgentDriverEngine {
   private readonly hooks: AgentDriverHooks;
   private ws: WebSocket | null = null;
@@ -241,6 +247,9 @@ export class AgentDriverEngine {
   private frameLoopSuspended = false;
   private firstFrameAfterResume = false;
   private sharedAudioCtx: AudioContext | null = null;
+  private devPcmSource: DevPcmMouthSource | null = null;
+  private devPcmPrimary = false;
+  private devPcmGeneration: number | null = null;
 
   private semanticState: AgentSemanticState = 'idle';
   private stateStartedAtMs = performance.now();
@@ -302,6 +311,7 @@ export class AgentDriverEngine {
       ws.addEventListener('close', () => {
         if (this.ws === ws) {
           this.ws = null;
+          this.devPcmPrimary = false;
           // The bridge retires this connection's playback. Keep finished uploads independent.
           this.interrupt();
           this.scheduleReconnect(explicitWsUrl);
@@ -330,6 +340,25 @@ export class AgentDriverEngine {
       type: 'capabilities',
       capabilities: this.buildCapabilitiesPayload(),
     });
+  }
+
+  /** Opt-in experiment only. Reuses this driver's audio device and frame loop. */
+  public attachDevPcmSource<T extends DevPcmMouthSource>(
+    create: (ctx: AudioContext, ownsOutput: () => boolean) => T
+  ): T {
+    if (!import.meta.env?.DEV || this.disposed || this.devPcmSource) {
+      throw new Error('PCM stream source is unavailable');
+    }
+    const ctx = this.getOrCreateAudioContext();
+    if (!ctx) throw new Error('Web Audio unavailable');
+    const source = create(ctx, () => this.ownsDevPcmOutput());
+    this.devPcmSource = source;
+    return source;
+  }
+
+  private ownsDevPcmOutput(): boolean {
+    return this.devPcmPrimary && !this.disposed && !this.paused &&
+      !this.active && !this.startingClip;
   }
 
   public getSemanticState(): AgentSemanticState {
@@ -461,10 +490,43 @@ export class AgentDriverEngine {
       touched = true;
     }
 
+    if (this.devPcmSource && this.sampleDevPcmMouth(working, safeDt, resumed)) {
+      touched = true;
+    }
+
     return touched;
   }
 
+  private sampleDevPcmMouth(working: ParamValues, dt: number, resumed: boolean): boolean {
+    const frame = this.ownsDevPcmOutput() ? this.devPcmSource?.sample() ?? null : null;
+    if (!frame && this.devPcmGeneration === null) return false;
+    const changed = frame?.generation !== this.devPcmGeneration;
+    this.devPcmGeneration = frame?.generation ?? null;
+    if (!frame || changed) {
+      this.smoothedRms = 0;
+      this.smoothedMouth = { ...VISEME_SHAPES.REST };
+    }
+    if (frame) {
+      const energy = clamp((frame.rms - 0.015) * 5.2, 0, 1);
+      const alpha = 1 - Math.exp(-(energy > this.smoothedRms ? 28 : 14) * dt);
+      this.smoothedRms = resumed ? energy : lerp(this.smoothedRms, energy, alpha);
+      const mAlpha = resumed ? 1 : 1 - Math.exp(-20 * dt);
+      this.smoothedMouth.open = lerp(this.smoothedMouth.open, this.smoothedRms, mAlpha);
+      this.smoothedMouth.form = lerp(this.smoothedMouth.form, 0.25 + this.smoothedRms * 0.25, mAlpha);
+      this.smoothedMouth.funnel = lerp(this.smoothedMouth.funnel, this.smoothedRms * 0.35, mAlpha);
+    }
+    // A hard cut returns null and clears the previous stream mouth immediately
+    // on the next real frame, rather than animating buffered samples.
+    working.ParamMouthOpenY = this.smoothedMouth.open;
+    working.ParamMouthForm = this.smoothedMouth.form;
+    working.ParamMouthFunnel = this.smoothedMouth.funnel;
+    working.ParamMouthPucker = this.smoothedMouth.pucker;
+    for (const key of FINE_MOUTH_PARAMS) working[key] = 0;
+    return true;
+  }
+
   public interrupt(requestId?: string, resetState = false, primaryOnly = false): void {
+    this.devPcmSource?.cancel();
     const matches = (clip: QueuedClip) => !primaryOnly || clip.payload.target === 'primary';
     const current = this.active ?? this.startingClipReq;
     const dropped = this.queue.filter(matches);
@@ -500,6 +562,8 @@ export class AgentDriverEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.devPcmSource?.cancel();
+    this.devPcmSource = null;
     this.reconnectPaused = false;
     this.clipSeq += 1;
     this.startingClip = false;
@@ -618,7 +682,16 @@ export class AgentDriverEngine {
     if (!msg || typeof msg !== 'object') return;
 
     if (msg.type === 'welcome') {
+      if (import.meta.env?.DEV) this.devPcmPrimary = msg.primary;
       this.notifyCapabilitiesChanged();
+      return;
+    }
+
+    if (msg.type === 'role:primary') {
+      if (import.meta.env?.DEV) {
+        this.devPcmPrimary = msg.primary;
+        if (!msg.primary) this.devPcmSource?.cancel();
+      }
       return;
     }
 
@@ -641,6 +714,12 @@ export class AgentDriverEngine {
           });
         }
         return;
+      }
+      // An existing finite-clip command preempts the experimental audio lane,
+      // never mixes two output paths. No change to ordinary clip routing.
+      if (this.devPcmSource) {
+        this.devPcmSource.cancel();
+        this.devPcmGeneration = null;
       }
       const clip: QueuedClip = {
         requestId: msg.requestId,
