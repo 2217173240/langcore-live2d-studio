@@ -149,12 +149,17 @@ test('review-motion --dry-run --master copies master into bundle and constrains 
     assert.match(promptTxt, /repaint_prompt/);
     assert.match(promptTxt, /1234567890ab/);
 
-    const plain = runReview(...args);
+    const plain = runReview('--clip', clip, '--out', outDir, '--dry-run', '--sheet-fps', '12');
     assert.equal(plain.status, 0, plain.stderr);
     const bundle = JSON.parse(plain.stdout);
     assert.equal(bundle.master, null);
     assert.equal(bundle.partIdsCount, 0);
-    assert.doesNotMatch(readFileSync(join(bundle.dir, 'prompt.txt'), 'utf8'), /Master Reference Sheet/);
+    const sheetPrompt = readFileSync(join(bundle.dir, 'prompt.txt'), 'utf8');
+    assert.doesNotMatch(sheetPrompt, /Master Reference Sheet/);
+    assert.match(sheetPrompt, /12 fps/);
+    const sheet = PNG.sync.read(readFileSync(join(bundle.dir, 'sheet_01.png')));
+    assert.ok(sheet.data[0] > 100 && sheet.data[0] < 160, 'the first tile should contain the gray clip');
+    assert.equal(existsSync(join(report.dir, 'sheet_01.png')), false);
     const unconstrained = JSON.parse(readFileSync(join(bundle.dir, 'schema.json'), 'utf8'));
     assert.deepEqual(unconstrained.properties.issues.items.properties.part_ids.items, { type: 'string' });
   } finally {
