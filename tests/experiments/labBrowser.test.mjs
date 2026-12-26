@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import rig from '../../public/model/rig.json' with { type: 'json' };
 import { pcm16ToWav } from '../../scripts/agent-gemini-live.mjs';
 import { browserTest } from '../helpers/browser.mjs';
@@ -44,10 +45,13 @@ async function openLab(page, origin) {
   const lab = page.getByRole('complementary', { name: 'Offline voice lab' });
   await lab.waitFor();
   const button = name => lab.getByRole('button', { name, exact: true });
-  const [picker] = await Promise.all([page.waitForEvent('filechooser'), button('Choose WAV').click()]);
-  await picker.setFiles(tone);
-  await lab.getByRole('status').filter({ hasText: /^Ready/ }).waitFor();
-  assert.equal(await page.evaluate(() => window.audible()), false);
+  const status = hasText => lab.getByRole('status').filter({ hasText });
+  const choose = async (file, expected = /^Ready/) => {
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), button('Choose WAV').click()]);
+    await picker.setFiles(file);
+    await status(expected).waitFor();
+    assert.equal(await page.evaluate(() => window.audible()), false);
+  };
   const play = async hz => {
     await button('Play').click();
     await button('Stop playback').waitFor();
@@ -55,7 +59,7 @@ async function openLab(page, origin) {
     assert.equal(await page.evaluate(() => window.lastBufferRate), hz);
     await page.waitForFunction(() => document.querySelector('#voice-lab meter')?.value > 0.01);
   };
-  return { lab, button, play };
+  return { lab, button, status, choose, play };
 }
 
 browserTest('voice lab is opt-in, keeps playing when collapsed and cuts real output on stop or close',
@@ -64,14 +68,15 @@ browserTest('voice lab is opt-in, keeps playing when collapsed and cuts real out
     await page.getByTestId('outfit-accessories-toggle').waitFor();
     assert.equal(await page.locator('#voice-lab').count(), 0);
 
-    const { lab, button, play } = await openLab(page, origin);
+    const { lab, button, status, choose, play } = await openLab(page, origin);
+    await choose(tone);
     await play(24000);
     await button('Collapse').click();
     await button('Expand').waitFor();
     assert.equal(await page.evaluate(() => window.audible()), true);
     await button('Expand').click();
     await button('Stop playback').click();
-    await lab.getByRole('status').filter({ hasText: /^Stopped/ }).waitFor();
+    await status(/^Stopped/).waitFor();
     await page.waitForFunction(() => !window.audible() && document.querySelector('#voice-lab meter')?.value === 0);
 
     await lab.getByRole('combobox', { name: 'Playback rate' }).selectOption('48000');
@@ -81,34 +86,59 @@ browserTest('voice lab is opt-in, keeps playing when collapsed and cuts real out
     await page.waitForFunction(() => !window.audible());
   });
 
-// Hold one real texture transfer at a known point in each scan. Let the local
-// server provide all bytes, including on a successful retry after cancellation.
+browserTest('after rejecting a truncated WAV the lab plays a new file to completion',
+  async (_, { page, origin }) => {
+    const { button, status, choose, play } = await openLab(page, origin);
+    await choose({ ...tone, buffer: tone.buffer.subarray(0, 64) }, /^Unsupported WAV/);
+    assert.equal(await button('Play').isDisabled(), true);
+    await choose({ ...tone, name: 'short.wav', buffer: pcm16ToWav(pcm.subarray(0, 2 * rate * 2), rate) });
+    await play(24000);
+    await status(/^Finished/).waitFor();
+    await page.waitForFunction(() => !window.audible() && document.querySelector('#voice-lab meter')?.value === 0);
+    assert.equal(await button('Play').isEnabled(), true);
+  });
+
+// Send the first bytes of a real texture so cancellation interrupts a live HTTP
+// response. Initial Studio loading and all other requests go straight to Vite.
+const texture = rig.parts[0].src;
+const path = new URL(texture, 'http://127.0.0.1/').pathname;
+const bytes = readFileSync(new URL('../../public/' + texture, import.meta.url));
+let hold;
+function middleware(req, res, next) {
+  if (!hold || req.url !== path) return next();
+  res.writeHead(200, {
+    'Content-Type': texture.endsWith('.webp') ? 'image/webp' : 'image/png',
+    'Content-Length': bytes.length,
+  });
+  res.write(bytes.subarray(0, 64));
+  hold.promise.then(() => {
+    if (!res.destroyed) res.end(bytes.subarray(64));
+  });
+}
+
 async function duringCheck(page, button, action) {
-  const release = Promise.withResolvers();
-  const pattern = new URL('/model/parts/*', page.url()).href;
-  await page.route(pattern, async route => {
-    await release.promise;
-    await route.fallback();
-  }, { times: 1 });
+  hold = Promise.withResolvers();
   try {
-    const [request] = await Promise.all([page.waitForRequest(pattern), button('Check assets').click()]);
+    const url = new URL(path, page.url()).href;
+    const [response] = await Promise.all([page.waitForResponse(url), button('Check assets').click()]);
     await button('Cancel check').waitFor();
-    await action(request, release.resolve);
+    await action(response.request());
   } finally {
-    release.resolve();
+    hold.resolve();
+    hold = undefined;
   }
 }
 
 browserTest('cancelling the default character check leaves playback live and cutting playback lets a retry finish',
   async (_, { page, origin }) => {
-    const { lab, button, play } = await openLab(page, origin);
-    const status = hasText => lab.getByRole('status').filter({ hasText });
+    const { button, status, choose, play } = await openLab(page, origin);
+    await choose(tone);
     await play(24000);
-    await duringCheck(page, button, async (request, release) => {
-      const cancelled = page.waitForEvent('requestfailed', failed => failed === request);
-      await button('Cancel check').click();
-      release();
-      await cancelled;
+    await duringCheck(page, button, async request => {
+      await Promise.all([
+        page.waitForEvent('requestfailed', failed => failed === request),
+        button('Cancel check').click(),
+      ]);
       await status(/^Cancelled/).waitFor();
       assert.equal(await page.evaluate(() => window.audible()), true);
     });
@@ -120,4 +150,4 @@ browserTest('cancelling the default character check leaves playback live and cut
     const count = new Set(rig.parts.map(part => part.src)).size;
     assert.ok((await status(/^Done/).innerText()).includes(`${count}/${count}`));
     assert.equal(await page.evaluate(() => window.audible()), false);
-  });
+  }, { middleware });
