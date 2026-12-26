@@ -10,7 +10,11 @@ on:
         type: choice
         required: true
         default: build
-        options: [build, unit, browser, all]
+        options: [build, unit, browser, all, selected]
+      browser_files:
+        description: For selected only, space-separated browser test names without .test.mjs
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -100,12 +104,17 @@ jobs:
           REQUIRE_PYTHON_TESTS: ${{ needs.scope.outputs.needs_python == 'true' && '1' || '0' }}
         run: pnpm test
 
-  browser:
-    name: Studio browser journeys
+  browser_shards:
+    name: Browser journeys (${{ matrix.shard }})
     needs: scope
     if: needs.scope.outputs.docs_only != 'true' && (!inputs.suite || inputs.suite == 'all' || inputs.suite == 'browser')
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    # Keep one Chrome at a time on each runner. Node partitions the files, not individual cases.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
+    timeout-minutes: 20
     steps:
       - *checkout
       - *pnpm
@@ -114,9 +123,46 @@ jobs:
       - name: Exercise Studio in Chrome
         env:
           REQUIRE_BROWSER_TESTS: '1'
+          NODE_OPTIONS: --test-shard=${{ matrix.shard }}
         run: |
           export CHROME_PATH="$(command -v google-chrome)"
           pnpm run test:browser
+
+  browser:
+    name: Studio browser journeys
+    needs: [scope, browser_shards]
+    if: always() && (needs.scope.result != 'success' || needs.browser_shards.result != 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every browser shard to pass
+        env:
+          RESULT: ${{ needs.browser_shards.result }}
+        run: test "$RESULT" = success
+
+  selected:
+    name: Selected browser files (diagnostic)
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'selected'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - name: Run only the requested files
+        env:
+          FILES: ${{ inputs.browser_files }}
+          REQUIRE_BROWSER_TESTS: '1'
+        run: |
+          read -ra names <<< "${FILES//[[:space:]]/ }"
+          (( ${#names[@]} > 0 )) || { echo "Specify at least one browser test"; exit 1; }
+          targets=()
+          for name in "${names[@]}"; do
+            [[ "$name" =~ ^[a-zA-Z0-9_-]+$ && -f "tests/browser/$name.test.mjs" ]] || { echo "Unknown test file"; exit 1; }
+            targets+=("tests/browser/$name.test.mjs")
+          done
+          export CHROME_PATH="$(command -v google-chrome)"
+          node --test --test-concurrency=1 "${targets[@]}"
 
   guides:
     name: Check links in localized guides

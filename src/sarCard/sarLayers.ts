@@ -4,7 +4,7 @@
 // Character texture: the design plus a margin (PX, PY) so the swinging arm never meets its border.
 import type { Live2DWebGLRenderer } from 'banana-live2d-player';
 import { createDefaultParams, type ParamValues, type RenderOptions, type RigManifest } from '../types/live2d.ts';
-import type { SarFit } from './sarPresets';
+import { DEFAULT_FACE, type SarFit } from './sarPresets.ts';
 
 const X0 = 88, Y0 = 110, CW = 824, CH = 1174;
 const PX = 100, PY = 50, AW = 1200, AH = 1500, MW = AW / 2, MH = AH / 2;
@@ -273,7 +273,7 @@ export function createSarLayers(opts: {
     }
   }
 
-  buildFrame(null, '语核酱', 'SSR');
+  buildFrame(null, DEFAULT_FACE.title, DEFAULT_FACE.rarity);
   buildBg(null);
 
   // Character, redrawn every frame from the Live2D head and the painted body.

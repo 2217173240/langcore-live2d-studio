@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
 import { PNG } from 'pngjs';
 import { SAR_CARD_COPY } from '../../src/sarCard/sarCardI18n.ts';
@@ -79,7 +80,88 @@ browserTest('SAR restores live and imported art after GPU loss, saves the select
   assert.equal(stored[0].face.character, face.character);
 }, { timeout: 120_000 });
 
+async function watchSarDraws(page) {
+  await page.addInitScript(() => {
+    window.__sarDrawCount = 0;
+    const draw = WebGLRenderingContext.prototype.drawArrays;
+    WebGLRenderingContext.prototype.drawArrays = function (...args) {
+      const sar = this.canvas.parentElement?.classList.contains('sar-canvas');
+      if (sar) window.__sarDrawCount++;
+      return draw.apply(this, args);
+    };
+  });
+}
+
+browserTest('SAR opens a narrow preview without drawing hidden covers and restores it after showing the library', async (_, { page, origin }) => {
+  await watchSarDraws(page);
+  await page.setViewportSize({ width: 760, height: 900 });
+  const lib = await openStage(page, origin);
+  assert.equal(await lib.count(), 0);
+  const preview = page.locator('.sar-canvas canvas');
+  const readPreview = () => preview.evaluate(canvas => {
+    const gl = canvas.getContext('webgl');
+    const pixels = new Uint8Array(4 * canvas.width);
+    gl.readPixels(0, canvas.height / 2, canvas.width, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    return { draws: window.__sarDrawCount, pixels: [...new Uint32Array(pixels.buffer)] };
+  });
+  const before = await readPreview();
+  assert.ok(before.draws > 0 && before.draws <= 2, `hidden library used ${before.draws} draws`);
+  assert.ok(new Set(before.pixels).size > 1, 'the preview must show more than a blank canvas');
+  await button(page.locator('.sar-head'), ws.library).click();
+  const tiles = lib.locator('.sar-tile-pick i');
+  await lib.locator('.sar-tile-pick i[style*="data:image/"]').nth(copy.crafts.length).waitFor();
+  const covers = await tiles.evaluateAll(async nodes => {
+    const urls = nodes.map(el => el.style.backgroundImage.slice(5, -2));
+    const sizes = await Promise.all(urls.map(async src => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      return [img.naturalWidth, img.naturalHeight];
+    }));
+    return { sizes, distinct: new Set(urls).size };
+  });
+  assert.equal(covers.distinct, 1 + copy.crafts.length);
+  assert.deepEqual(covers.sizes, [[240, 336], ...copy.crafts.map(() => [160, 160])]);
+  await page.keyboard.press('Escape');
+  await lib.waitFor({ state: 'detached' });
+  assert.deepEqual((await readPreview()).pixels, before.pixels);
+});
+
+browserTest('SAR keeps the built-in cover when Upload is opened while the narrow preview loads', async (t, { page, origin }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 760, height: 900 });
+  await page.goto(origin + '/?mode=manual');
+  const gate = Promise.withResolvers();
+  t.after(() => gate.resolve());
+  await page.route('**/model/rig.json*', async route => {
+    await gate.promise;
+    await route.continue();
+  });
+  await button(page, copy.tooltip).click();
+  const lib = page.locator('.sar-lib');
+  await button(page.locator('.sar-head'), ws.library).click();
+  await button(lib, ws.tabUpload).click();
+  const upload = button(lib, ws.uploadFace);
+  assert.ok(await upload.isDisabled());
+  gate.resolve();
+  await upload.click();
+  await lib.getByLabel(ws.name, { exact: true }).fill('Avatar');
+  await lib.getByLabel(`${ws.choose} · ${ws.character}`, { exact: true })
+    .setInputFiles(fileURLToPath(new URL('../../public/model/avatar.png', import.meta.url)));
+  await lib.getByRole('slider', { name: ws.size, exact: true }).waitFor();
+  await button(lib, ws.save).click();
+
+  const cover = async name => {
+    const image = lib.locator(`.sar-tile-pick[title="${name}"] i[style*="data:image/"]`);
+    await image.waitFor();
+    return image.evaluate(node => node.style.backgroundImage);
+  };
+  const saved = await cover('Avatar');
+  assert.ok(await cover(ws.defaultFace) !== saved, 'the built-in tile must not show the uploaded portrait');
+});
+
 browserTest('SAR publishes the selected batch in the displayed manifest, link and downloaded ZIP', async (_, { page, origin }) => {
+  await watchSarDraws(page);
   await page.goto(origin + '/__blank');
   const files = Array.from({ length: 25 }, (_, i) => cardFile('Set ' + i).buffer.toString());
   const changes = await page.evaluate(async entries => {
@@ -92,6 +174,17 @@ browserTest('SAR publishes the selected batch in the displayed manifest, link an
   }, files);
   assert.deepEqual(changes, [files.length]);
   const lib = await openStage(page, origin);
+  // Reduced-motion opens paused. After art is ready, it must not spend dozens
+  // of full shader draws springing toward an idle pose that is already fixed.
+  await page.locator('.sar-aside .sar-primary:enabled').waitFor();
+  const draws = await page.evaluate(async () => {
+    const before = window.__sarDrawCount;
+    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+    return { before, during: window.__sarDrawCount - before };
+  });
+  // Allow one legitimate art/context redraw, not a sustained animation.
+  assert.ok(draws.before > 0, 'preview must have rendered a real frame');
+  assert.ok(draws.during <= 1, `paused preview drew ${draws.during} times over four frames`);
   await button(lib, ws.tabUpload).click();
   const publish = lib.locator('.sar-publish');
   const snippet = async () => JSON.parse('{' + await publish.locator('pre').first().innerText() + '}').sarCards;
