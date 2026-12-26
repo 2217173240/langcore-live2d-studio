@@ -41,6 +41,7 @@ import {
   type PetSyncState,
 } from './types/petBridge';
 import { AgentDriverEngine } from './engine/agentDriver';
+import { attachDevVoiceLab } from './engine/devVoiceLab';
 import { PetBridgeSocket } from './bridge/petBridgeClient';
 import {
   applyPetManualPatch,
@@ -859,7 +860,9 @@ export function PetApp() {
 
     agentDriverRef.current = engine;
     engine.connect();
+    const closeLab = import.meta.env.DEV ? attachDevVoiceLab(engine) : undefined;
     return () => {
+      closeLab?.();
       engine.dispose();
       if (agentDriverRef.current === engine) {
         agentDriverRef.current = null;

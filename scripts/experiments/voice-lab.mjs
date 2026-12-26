@@ -59,11 +59,12 @@ function wavDuration(bytes) {
   return 0;
 }
 
-export function mountVoiceLab(engine) {
+export function mountVoiceLab(engine, getPetPreviewUrl) {
   let closed = false, fileVersion = 0, generation = 0;
   let bytes, source, current, timer;
   let checking = false;
   const panel = createLabPanel({
+    getPetPreviewUrl,
     onFile: readFile,
     onPlay: play,
     onCut: () => stop('stopped'),

@@ -102,6 +102,7 @@ import {
 } from 'banana-live2d-player/tracking';
 import { getSpeechEngine, type MouthShape } from './engine/speech';
 import { AgentDriverEngine } from './engine/agentDriver';
+import { attachDevVoiceLab } from './engine/devVoiceLab';
 import { fitLookToRig, MAX_LOOK_BYTES, parsePreset, serializePreset } from './engine/lookPresetIo';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
 import type { HoloCardFrameInput } from './components/HoloCardStage';
@@ -4813,14 +4814,9 @@ export function App() {
       })
     );
     engine.connect();
-    let closeLab: (() => void) | undefined;
-    if (import.meta.env.DEV && !isObsMode && location.protocol === 'http:' &&
-        ['127.0.0.1', '[::1]', 'localhost'].includes(location.hostname) &&
-        new URLSearchParams(location.search).get('voiceLab') === '1') {
-      void import('../scripts/experiments/voice-lab.mjs').then(({ mountVoiceLab }) => {
-        if (agentDriverRef.current === engine) closeLab = mountVoiceLab(engine);
-      }).catch(error => console.error('Unable to load the offline voice lab', error));
-    }
+    const closeLab = import.meta.env.DEV && !isObsMode ? attachDevVoiceLab(engine, () =>
+      CHARACTER_PACKS.includes(activePackRef.current) ? activePackRef.current.id : DEFAULT_CHARACTER_ID
+    ) : undefined;
     return () => {
       closeLab?.();
       engine.dispose();
