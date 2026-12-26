@@ -21,7 +21,11 @@ export function createLocalAvatarBridge(origin, fetchImpl = fetch) {
     if (!response.ok || !receipt.ok) {
       throw new Error('Agent Driver ' + path + ': ' + (receipt.error ?? response.status));
     }
-    if (path === 'perform' && (receipt.deliveredTo !== 1 || !receipt.audioOwnerClientId)) {
+    // Agent Driver can acknowledge an interrupt even with no primary client.
+    if (receipt.requestId !== payload.requestId || receipt.target !== 'primary' || receipt.deliveredTo !== 1) {
+      throw new Error('Agent Driver ' + path + ': unconfirmed primary dispatch');
+    }
+    if (path === 'perform' && (typeof receipt.audioOwnerClientId !== 'string' || !receipt.audioOwnerClientId.trim())) {
       throw new Error('No single playback owner');
     }
     return receipt;
@@ -50,8 +54,10 @@ export function createDuplexSession({ avatar, runReadOnlyTask, onEvent = () => {
   let activeTask = null;
   let commands = Promise.resolve();
   let closed = false;
-  let voiceEnabled = true;
-  let voiceStop = null;
+  // A task-only session has no output to stop. PCM hosts may expose just interrupt().
+  const hasOutput = typeof avatar?.interrupt === 'function';
+  let voiceEnabled = hasOutput;
+  let voiceStop = Promise.resolve(null);
   let closePromise = null;
   let playbackUncertain = false;
   const emit = event => onEvent({ t: clock(), ...event });
@@ -68,17 +74,19 @@ export function createDuplexSession({ avatar, runReadOnlyTask, onEvent = () => {
   };
   function beginSpeech() {
     requireOpen();
-    if (!voiceEnabled) throw new Error('Voice disabled');
-    speechPermit = { generation: ++speechGeneration, used: false };
-    return speechGeneration;
+    if (!voiceEnabled || typeof avatar.perform !== 'function') throw new Error('Voice disabled');
+    // The first local counter value repeats whenever the caller replaces a session.
+    const generation = prefix + '-speech-' + ++speechGeneration;
+    speechPermit = { generation, used: false };
+    return generation;
   }
   function invalidateSpeech() {
-    const generation = ++speechGeneration;
+    const generation = prefix + '-stop-' + ++speechGeneration;
     speechPermit = null;
     emit({ type: 'speech-invalidated', generation });
     return send(async () => {
       try {
-        const receipt = await avatar.interrupt(prefix + '-stop-' + generation);
+        const receipt = await avatar.interrupt(generation);
         emit({ type: 'stop-dispatched', generation, receipt });
         // This receipt means the server sent an interrupt, NOT that the
         // renderer stopped output. The real browser test observes media time.
@@ -101,7 +109,7 @@ export function createDuplexSession({ avatar, runReadOnlyTask, onEvent = () => {
       if (speechPermit !== permit || closed) return false;
       if (playbackUncertain) throw new Error('Prior playback dispatch uncertain; reopen after stopping the renderer');
       try {
-        const receipt = await avatar.perform(prefix + '-speech-' + generation, payload);
+        const receipt = await avatar.perform(generation, payload);
         emit({ type: 'speech-dispatched', generation, receipt });
         return receipt;
       } catch (error) {
@@ -124,6 +132,8 @@ export function createDuplexSession({ avatar, runReadOnlyTask, onEvent = () => {
     requireOpen();
     const input = structuredClone(spec);
     retireTask();
+    // Abort listeners run synchronously and can tear down the session.
+    requireOpen();
     const task = { revision: ++revision, input, controller: new AbortController() };
     activeTask = task;
     emit({ type: 'task-started', revision: task.revision });
@@ -169,6 +179,7 @@ export function createDuplexSession({ avatar, runReadOnlyTask, onEvent = () => {
     },
     enableVoice() {
       requireOpen();
+      if (!hasOutput) throw new Error('Voice disabled');
       voiceEnabled = true;
     },
     startTask,
@@ -184,8 +195,8 @@ export function createDuplexSession({ avatar, runReadOnlyTask, onEvent = () => {
     close() {
       if (!closed) {
         closed = true;
-        retireTask();
         closePromise = voiceEnabled ? invalidateSpeech() : voiceStop;
+        retireTask();
       }
       return closePromise;
     },

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createDuplexSession, createLocalAvatarBridge } from '../../scripts/experiments/duplex-session.mjs';
 
@@ -97,6 +98,47 @@ test('the bridge is loopback only', () => {
   for (const url of ['https://127.0.0.1', 'http://example.com', 'http://localhost@evil.invalid', 'http://localhost/other']) {
     assert.throws(() => createLocalAvatarBridge(url), /loopback/);
   }
+});
+
+test('a task-only session closes without a playback owner and ignores a late read failure', async () => {
+  const started = Promise.withResolvers();
+  const events = [];
+  const session = createDuplexSession({
+    onEvent: event => events.push(event),
+    runReadOnlyTask(_, { signal }) {
+      started.resolve(signal);
+      return readFile(new URL('./missing-duplex-file', import.meta.url));
+    },
+  });
+  const task = session.startTask({});
+  const signal = await started.promise;
+  const closing = session.close();
+  assert.equal(session.close(), closing);
+  await closing;
+  assert.equal(signal.aborted, true);
+  assert.deepEqual(await task.done, { accepted: false });
+  assert.equal(events.some(e => ['task-failed', 'task-completed', 'stop-dispatched'].includes(e.type)), false);
+  assert.throws(() => session.startTask({}), /closed/i);
+});
+
+test('closing from an abort listener prevents a replacement read from starting', async () => {
+  const started = Promise.withResolvers();
+  const reads = [];
+  let closing;
+  const session = createDuplexSession({
+    runReadOnlyTask({ file }, { signal }) {
+      reads.push(file);
+      signal.addEventListener('abort', () => { closing = session.close(); });
+      started.resolve();
+      return readFile(new URL(file, import.meta.url));
+    },
+  });
+  const task = session.startTask({ file: '../../package.json' });
+  await started.promise;
+  assert.throws(() => session.reviseTask({ file: '../../tsconfig.json' }), /closed/i);
+  await closing;
+  assert.deepEqual(await task.done, { accepted: false });
+  assert.deepEqual(reads, ['../../package.json']);
 });
 
 test('disable voice and work cancellation are separate; reopening voice does not resurrect the retired permit', async () => {

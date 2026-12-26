@@ -70,6 +70,11 @@ const media = page => page.evaluate(() => ({
   })),
 }));
 
+browserTest('an interrupt with no connected renderer cannot confirm dispatch', async (_, { origin }) => {
+  const bridge = createLocalAvatarBridge(origin);
+  await assert.rejects(bridge.interrupt('empty-renderer'), /primary/i);
+});
+
 browserTest('live Studio and Pet play on one owner while read-only work continues, revises and rejects late results', async (_, { page, context, origin }) => {
   const root = await mkdtemp(join(tmpdir(), 'duplex-readonly-'));
   await writeFile(join(root, 'daily.txt'), '日报');
@@ -113,7 +118,11 @@ browserTest('live Studio and Pet play on one owner while read-only work continue
   try {
     await openRenderer(page, origin, 'studio');
     const studioId = await primary('studio');
+    const previous = createDuplexSession({ avatar: createLocalAvatarBridge(origin) });
+    const late = previous.beginSpeech();
+    await previous.close();
     const generation = session.beginSpeech();
+    assert.equal(await session.publishSpeech(late, speech), false);
     const spoken1 = await session.publishSpeech(generation, speech);
     assert.equal(spoken1.audioOwnerClientId, studioId);
     await waitForSpeaking(page);
