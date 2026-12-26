@@ -28,9 +28,13 @@ test('public/_headers satisfies Cloudflare merge-semantics invariants', () => {
   const rigHeaders = resolveCloudflareHeaders(rules, '/model/rig.json');
   assert.equal(rigHeaders.get('cache-control'), undefined);
 
-  const zipHeaders = resolveCloudflareHeaders(rules, '/downloads/langcore-source.zip');
-  assert.equal(zipHeaders.get('cache-control')?.length, 1);
-  assert.doesNotMatch(zipHeaders.get('cache-control')[0], /\bimmutable\b/i);
+  for (const download of ['langcore-source.zip?v=release', 'README.txt']) {
+    const headers = resolveCloudflareHeaders(rules, '/downloads/' + download);
+    const cache = headers.get('cache-control');
+    assert.equal(cache?.length, 1, download);
+    assert.match(cache[0], /\bmust-revalidate\b/i, download);
+    assert.doesNotMatch(cache[0], /\bimmutable\b/i, download);
+  }
 });
 
 test('Cloudflare path matcher handles * splats and :param segments accurately', () => {
@@ -202,12 +206,7 @@ https://*.pages.dev/assets/*
   assert.ok(resTraversal.errors.some((e) => e.includes('immutable') && e.includes('/assets/../model/rig.json')));
 });
 
-test('config/wrangler.jsonc keeps SPA fallback and worker-first /api/* routing', (t) => {
-  if (!fs.existsSync(WRANGLER_CONFIG_PATH)) {
-    t.skip('config/wrangler.jsonc is not present in this snapshot');
-    return;
-  }
-
+test('config/wrangler.jsonc keeps SPA fallback and worker-first /api/* routing', () => {
   const raw = fs.readFileSync(WRANGLER_CONFIG_PATH, 'utf8');
   const { config, error } = ts.parseConfigFileTextToJson(WRANGLER_CONFIG_PATH, raw);
   assert.equal(error, undefined, `Failed to parse config/wrangler.jsonc: ${error?.messageText}`);
