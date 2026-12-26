@@ -212,12 +212,13 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
   let visible = true;
   let clickThroughLocked = false;
   let captureProtected = false;
+  let rendererSupportsCaptureProtection = true;
   let characterId = 'langcore';
   let webcamActive = false;
   let audioActive = false;
 
   function isCaptureProtectionSupported(): boolean {
-    return launcher.isCaptureProtectionSupported ? launcher.isCaptureProtectionSupported() : true;
+    return rendererSupportsCaptureProtection && (launcher.isCaptureProtectionSupported?.() ?? true);
   }
 
   function getStatus(): PetRuntimeStatus {
@@ -261,6 +262,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
     visible = false;
     clickThroughLocked = false;
     captureProtected = false;
+    rendererSupportsCaptureProtection = true;
     webcamActive = false;
     audioActive = false;
     clearOneShotHandoffFlags();
@@ -331,6 +333,9 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
           if (!isValidPetStatus(msg.status)) return;
           visible = msg.status.visible;
           clickThroughLocked = msg.status.clickThroughLocked;
+          if (typeof msg.status.captureProtectionSupported === 'boolean') {
+            rendererSupportsCaptureProtection = msg.status.captureProtectionSupported;
+          }
           captureProtected = isCaptureProtectionSupported() && msg.status.captureProtected;
           characterId = msg.status.characterId || characterId;
           webcamActive = msg.status.webcamActive;
@@ -452,13 +457,7 @@ export function createPetBridgeCore(launcher: PetProcessLauncher): PetBridgeCore
 
     if (req.method === 'POST' && pathname === '/api/pet/close') {
       await launcher.close();
-      visible = false;
-      clickThroughLocked = false;
-      captureProtected = false;
-      webcamActive = false;
-      audioActive = false;
-      clearOneShotHandoffFlags();
-      broadcastStatus();
+      notifyProcessExited();
       sendJson(res, 200, { ok: true, status: getStatus() });
       return true;
     }
