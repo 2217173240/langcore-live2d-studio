@@ -6,7 +6,7 @@
 
 历史四轮样本中，17 张立绘的正面叠回色差为 3.9–9.8，其中 8 套在脸后仍有透明缺口。新版单独检查后发覆盖，明暗和动态接缝仍需目检。
 
-完整规则（四轮分工、裁切、自动配准、长鬓发处理、输出对照表、已知问题）见 [nb3-batch-split-template.md](../../.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md)。
+完整规则（四轮分工、裁切、自动配准、长鬓发处理、输出对照表、已知问题）见 [nb3-batch-split-template.md](https://github.com/Misakago/langcore-live2d-studio/blob/main/.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md)。
 
 ## 怎么用
 
@@ -30,10 +30,10 @@ uv run scripts/nb3-batch-split/batch_split.py "character.png" out/split --worker
 
 ## 第一次拆件怎么检查
 
-1. 先用一张图试跑。脚本会把图像发送给模型服务，请确认素材可上传。密钥只在本地环境配置。已有透明分层可直接[检查并绑定](../../docs/FAQ_REMAKE.md)。
+1. 先用一张图试跑。脚本会把图像发送给模型服务，请确认素材可上传。密钥只在本地环境配置。已有透明分层可直接[检查并绑定](https://github.com/Misakago/langcore-live2d-studio/blob/main/docs/FAQ_REMAKE.md)。
 2. 先检查 `rear_hair.png` 里单独显示的后发和移开脸后的区域，再看 `contact.jpg` 和 `compare.jpg`。脸后应延续邻近后颈发束的阴影色，浅发也要避开外侧高光。检查发根、肩颈、眼睑和手持物。
 3. 左右分割基于第二轮整对眼睛的中心，在中间区域寻找有效像素最少的列。角色右侧 `_R` 对应画面左侧。若只输出一边，检查原图的另一侧是否为空或整侧透明度低于 16。背景始终写出。
-4. 检查口型、闭眼和衣摆，按角色需要补件。口型和闭眼可直接用[现成提示词](../../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts)。生成角色包后运行 `pnpm run check:packs`，再到工作台测试转头和眨眼。
+4. 检查口型、闭眼和衣摆，按角色需要补件。口型和闭眼可直接用[现成提示词](https://github.com/Misakago/langcore-live2d-studio/blob/main/.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts)。生成角色包后运行 `pnpm run check:packs`，再到工作台测试转头和眨眼。
 
 ## 四轮分工
 
@@ -76,8 +76,8 @@ out/split/<图名>/
   manifest.json 裁切框、部件外接框、配准记录、叠回色差
 ```
 
-这里只生成起步件。耳朵、口型套件、闭眼、左右手臂独立图层等，按 [47 件规范](../../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md)继续完成。交给 `rigkit` 之前，对最终选中的后发和脸底再次运行离线检查。拆分不改变原图授权。
+这里只生成起步件。耳朵、口型套件、闭眼、左右手臂独立图层等，按 [47 件规范](https://github.com/Misakago/langcore-live2d-studio/blob/main/.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md)继续完成。交给 `rigkit` 之前，对最终选中的后发和脸底再次运行离线检查。拆分不改变原图授权。
 
 ## English
 
-Default first step of the skill's Phase 1. Batch-split the master sheet or finished full-body character art into ~21 registered, full-canvas Live2D starter parts (22 files with the background) with four Nano Banana 3 calls per image (body → face ∥ hair → eyes). Every layer is snapped back with SIFT because the model often returns parts zoomed or shifted; long side locks are continued from the body pass. Set `GEMINI_API_KEY`, run `uv sync`, then `uv run scripts/nb3-batch-split/batch_split.py <image-or-folder> out/split`. Rules and the part-ID mapping: [nb3-batch-split-template.md](../../.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md).
+Default first step of the skill's Phase 1. Batch-split the master sheet or finished full-body character art into ~21 registered, full-canvas Live2D starter parts (22 files with the background) with four Nano Banana 3 calls per image (body → face ∥ hair → eyes). Every layer is snapped back with SIFT because the model often returns parts zoomed or shifted; long side locks are continued from the body pass. Set `GEMINI_API_KEY`, run `uv sync`, then `uv run scripts/nb3-batch-split/batch_split.py <image-or-folder> out/split`. Rules and the part-ID mapping: [nb3-batch-split-template.md](https://github.com/Misakago/langcore-live2d-studio/blob/main/.agents/skills/nb3-live2d-studio/references/nb3-batch-split-template.md).
