@@ -100,6 +100,35 @@ async function decodeImage(src: string): Promise<ImageBitmap> {
   return createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
 }
 
+/** Copy the decoded bitmap without synchronizing with the live stage's GPU queue. */
+async function readNativePixels(bitmap: ImageBitmap): Promise<Uint8Array | null> {
+  if (typeof VideoFrame === 'undefined' || !VideoFrame.prototype.copyTo) return null;
+  let frame: VideoFrame | undefined;
+  try {
+    frame = new VideoFrame(bitmap, { timestamp: 0 });
+    const { format, visibleRect } = frame;
+    if (format !== 'RGBA' && format !== 'BGRA') return null;
+    if (visibleRect?.width !== bitmap.width || visibleRect.height !== bitmap.height) return null;
+    const rgba = new Uint8Array(bitmap.width * bitmap.height * 4);
+    // Requesting a format conversion can premultiply edge colours. Copy the native
+    // bytes and swap red and blue ourselves, even for fully transparent pixels.
+    await frame.copyTo(rgba);
+    if (format === 'BGRA') {
+      for (let i = 0; i < rgba.length; i += 4) {
+        const blue = rgba[i];
+        rgba[i] = rgba[i + 2];
+        rgba[i + 2] = blue;
+      }
+    }
+    return rgba;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'NotSupportedError') return null;
+    throw error;
+  } finally {
+    frame?.close();
+  }
+}
+
 /** Reads texture pixels through WebGL, which (unlike a 2D canvas) does not premultiply them. */
 class StraightAlphaReader {
   private readonly gl: WebGL2RenderingContext | null;
@@ -277,7 +306,6 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
       throw new RangeError(`PSD canvas is limited to 1..30000 px (got ${docWidth}x${docHeight})`);
     }
 
-    reader = new StraightAlphaReader();
     const composite = new Uint8Array(docWidth * docHeight * 4);
 
     let sliceStarted = performance.now();
@@ -287,7 +315,13 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
       const width = Math.max(1, Math.round(part.bounds.w * scale));
       const height = Math.max(1, Math.round(part.bounds.h * scale));
       const exact = bitmap.width === width && bitmap.height === height;
-      const rgba = (exact ? reader.read(bitmap) : null) ?? readViaCanvas(bitmap, width, height);
+      // Once a browser needs WebGL, reuse it for the rest of this export.
+      let rgba = exact && !reader ? await readNativePixels(bitmap) : null;
+      if (exact && !rgba) {
+        reader ??= new StraightAlphaReader();
+        rgba = reader.read(bitmap);
+      }
+      rgba ??= readViaCanvas(bitmap, width, height);
       bitmap.close();
       bitmaps[i] = null;
 
