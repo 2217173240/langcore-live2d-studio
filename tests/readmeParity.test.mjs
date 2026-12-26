@@ -5,6 +5,7 @@ import test from 'node:test';
 const root = new URL('../', import.meta.url);
 const singlePack = !existsSync(new URL('public/characters/', root));
 const guides = ['README.md', 'README.en.md', 'docs/README.ja.md', 'docs/README.ko.md'];
+const deploymentGuide = new URL('docs/DEPLOYMENT.md', root);
 
 // Each row identifies one topic in the reading order. Keep translations free to rephrase it.
 const outline = [
@@ -38,8 +39,9 @@ function anchors(markdown) {
 }
 
 function checkLinks(markdown, file) {
-  const links = /\]\(([^)\s]+)\)|\b(?:href|src)=["']([^"']+)["']/gi;
-  for (const [, md, html] of markdown.matchAll(links)) {
+  const targets = new Set();
+  const links = /\]\(([^)\s]+)\)|\b(href|src)=["']([^"']+)["']/gi;
+  for (const [, md, attr, html] of markdown.matchAll(links)) {
     const link = md ?? html;
     const url = new URL(link, file);
     if (url.protocol !== 'file:') continue;
@@ -47,11 +49,19 @@ function checkLinks(markdown, file) {
     url.hash = '';
     url.search = '';
     assert.ok(existsSync(url), `Missing local target: ${link}`);
+    if (attr?.toLowerCase() !== 'src') targets.add(url.href);
     if (fragment) {
       assert.ok(anchors(readFileSync(url, 'utf8')).has(fragment), `Missing anchor: ${link}`);
     }
   }
+  return targets;
 }
+
+test('the deployment guide documents the deploy command defined in package.json', { skip: singlePack }, () => {
+  const { scripts } = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
+  assert.ok(scripts.deploy?.trim(), 'Missing deploy script in package.json');
+  assert.match(readFileSync(deploymentGuide, 'utf8'), /(?:^|[\s`])pnpm run deploy(?=$|[\s`])/m);
+});
 
 for (const guide of guides) {
   test(`${guide} preserves the localized Studio guide and local links`, { skip: singlePack }, () => {
@@ -68,13 +78,14 @@ for (const guide of guides) {
       assert.ok(body.replace(/<!--[\s\S]*?-->|<[^>]*>/g, '').trim(), `Empty section: ${title}`);
       sections[name] = body;
     });
-    checkLinks(markdown, file);
+    const targets = checkLinks(markdown, file);
+    assert.ok(targets.has(deploymentGuide.href), `${guide} must link to the deployment guide`);
     const { demo, collection, start, local, contributors, thanks, contribute, license } = sections;
     for (const credit of ['Young-skyyy', 'Sharou', '1.0368']) assert.ok(demo.includes(credit), credit);
     for (const reference of ['17', 'characters/CREDITS.md#ai-', 'artwork/ai-girls/README.']) {
       assert.ok(collection.includes(reference), reference);
     }
-    for (const command of ['pnpm install', 'pnpm run dev', 'pnpm run build', 'pnpm run deploy']) {
+    for (const command of ['pnpm install', 'pnpm run dev', 'pnpm run build']) {
       assert.ok(local.includes(command), command);
     }
     assert.match(start, /隐私模式|privacy mode|プライバシーモード|프라이버시 모드/i);
