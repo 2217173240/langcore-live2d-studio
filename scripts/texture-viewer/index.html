@@ -543,6 +543,22 @@ function loadImage(src) {
   });
 }
 
+// Another tab can write between the part list (or POST) and the PNG read.
+const imageBytes = new WeakMap();
+async function loadDiskImage(src) {
+  const response = await fetch(src);
+  if (!response.ok) throw new Error(`Could not read ${src} (${response.status})`);
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  try {
+    const image = await loadImage(url);
+    imageBytes.set(image, blob.size);
+    return image;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 function getSelectedPart() {
   return state.parts.find((p) => p.id === state.selectedId) || null;
 }
@@ -558,9 +574,13 @@ function getActiveImage(partId, forceDisk = false) {
 function getActiveStats(part) {
   const st = staging.get(part.id);
   if (st) return { width: st.width, height: st.height, bytes: st.bytes.byteLength, staged: true };
-  if (part.stats) return { ...part.stats, staged: false };
   const img = state.diskImages.get(part.id);
-  return { width: img?.naturalWidth || 0, height: img?.naturalHeight || 0, bytes: 0, staged: false };
+  return {
+    width: img?.naturalWidth ?? 0,
+    height: img?.naturalHeight ?? 0,
+    bytes: imageBytes.get(img) ?? part.stats?.bytes ?? 0,
+    staged: false,
+  };
 }
 
 function updateGlobalBadges() {
@@ -599,8 +619,7 @@ function renderPartList() {
   for (const p of visibleParts) {
     const staged = staging.get(p.id);
     const stats = getActiveStats(p);
-    const rel = String(p.src || '').replace(/^\.\//, '');
-    const thumbSrc = staged ? staged.url : `/assets/${encodeURI(rel)}?t=${state.cacheBust}`;
+    const thumb = getActiveImage(p.id);
     const isVis = state.visible.get(p.id) !== false;
     const scaleInfo = checkAspectAndScale(stats.width, stats.height, p.bounds);
 
@@ -608,7 +627,6 @@ function renderPartList() {
     item.className = 'part-item' + (state.selectedId === p.id ? ' selected' : '');
     item.dataset.partId = p.id;
     item.innerHTML = `
-      <img class="part-thumb" src="${escHtml(thumbSrc)}" alt="${escHtml(p.id)}" loading="lazy" />
       <div class="part-meta">
         <div class="part-row">
           <span class="part-id">${escHtml(p.id)}</span>
@@ -622,6 +640,9 @@ function renderPartList() {
       </div>
       <button class="vis-btn ${isVis ? '' : 'off'}" title="Toggle in composite preview">${isVis ? '👁' : '🚫'}</button>
     `;
+    thumb.className = 'part-thumb';
+    thumb.alt = p.id;
+    item.prepend(thumb);
     item.addEventListener('click', (e) => {
       if (e.target.classList.contains('vis-btn')) {
         state.visible.set(p.id, !isVis);
@@ -909,47 +930,46 @@ function renderAll() {
   renderComposite();
 }
 
+const pendingFiles = new Map();
 async function stageReplacementFile(file) {
   const p = getSelectedPart();
   if (!p || !file) return;
+  pendingFiles.set(p, file);
+  const current = () => pendingFiles.get(p) === file;
+  let url;
   try {
     const buf = new Uint8Array(await file.arrayBuffer());
+    if (!current()) return;
     if (!hasPngSignature(buf)) {
-      toast('Rejected: file does not have a valid PNG signature. Original left intact.', true);
-      return;
+      throw new Error('Rejected: file does not have a valid PNG signature. Original left intact.');
     }
     const blob = new Blob([buf], { type: 'image/png' });
     let bitmap;
     try {
       bitmap = await createImageBitmap(blob);
     } catch {
-      toast('Rejected: corrupted or truncated PNG could not be decoded. Original left intact.', true);
-      return;
+      throw new Error('Rejected: corrupted or truncated PNG could not be decoded. Original left intact.');
     }
     const width = bitmap.width;
     const height = bitmap.height;
     bitmap.close();
+    if (!current()) return;
     if (width > MAX_TEXTURE_DIM || height > MAX_TEXTURE_DIM) {
       toast(`Rejected: ${width}×${height} exceeds ${MAX_TEXTURE_DIM}×${MAX_TEXTURE_DIM} WebGL limit.`, true);
       return;
     }
 
-    const url = URL.createObjectURL(blob);
+    url = URL.createObjectURL(blob);
     let img;
     try {
       img = await loadImage(url);
     } catch {
-      URL.revokeObjectURL(url);
-      toast('Rejected: browser failed to decode PNG. Original left intact.', true);
-      return;
+      throw new Error('Rejected: browser failed to decode PNG. Original left intact.');
     }
 
-    // A new pack can have a different layer with the same ID.
-    if (!state.parts.includes(p)) {
-      URL.revokeObjectURL(url);
-      return;
-    }
+    if (!current() || !state.parts.includes(p)) return;
     staging.stage(p.id, { bytes: buf, width, height, url, img, name: file.name });
+    url = null; // The staging store owns the object URL.
     state.showOriginal = false;
     document.getElementById('compareChk').checked = false;
     state.channelCache.clear();
@@ -957,7 +977,10 @@ async function stageReplacementFile(file) {
     fitTextureView();
     toast(`Staged ${p.id}.png in memory (${width}×${height}). Click Save to Disk to apply.`);
   } catch (err) {
-    toast(err instanceof Error ? err.message : String(err), true);
+    if (current()) toast(err instanceof Error ? err.message : String(err), true);
+  } finally {
+    if (url) URL.revokeObjectURL(url);
+    if (current()) pendingFiles.delete(p);
   }
 }
 
@@ -986,7 +1009,7 @@ async function saveSelectedPart() {
       void loadCharacter(charId, { saved: { part: p, img: staged.img, sha256: data.stats.sha256 } });
       return;
     }
-    const refreshed = await refreshSavedPart(state, staging, charId, p, staged, data.stats, loadImage);
+    const refreshed = await refreshSavedPart(state, staging, charId, p, staged, data.stats, loadDiskImage);
     if (!refreshed) return;
     if (refreshed.readFailed) {
       showSaveNotice({
@@ -1037,10 +1060,11 @@ const loadPack = createCharacterLoader(async (charId) => {
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Failed to load layers');
   return data;
-}, loadImage, staging.readbacks);
+}, loadDiskImage, staging.readbacks);
 
 async function loadCharacter(charId, { reloading = false, saved } = {}) {
   state.visibleSaveErrors = null;
+  pendingFiles.clear();
   staging.discardAll();
   beginCharacterLoad(state, charId);
   state.showOriginal = false;
@@ -1145,6 +1169,7 @@ document.getElementById('downloadPngBtn').addEventListener('click', downloadSele
 function discardSelected() {
   const p = getSelectedPart();
   if (!p) return;
+  pendingFiles.delete(p);
   if (staging.discard(p.id)) {
     state.showOriginal = false;
     document.getElementById('compareChk').checked = false;
@@ -1157,6 +1182,7 @@ function discardSelected() {
 document.getElementById('discardPartBtn').addEventListener('click', discardSelected);
 document.getElementById('bannerDiscardBtn').addEventListener('click', discardSelected);
 document.getElementById('discardAllBtn').addEventListener('click', () => {
+  pendingFiles.clear();
   const n = staging.discardAll();
   if (n > 0) {
     state.showOriginal = false;
