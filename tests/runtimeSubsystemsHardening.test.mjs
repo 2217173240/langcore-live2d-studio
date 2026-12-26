@@ -13,7 +13,6 @@ import {
   applyObsOfflineAccessoryFallback,
   applyObsSnapshotAccessories,
   clearObsReceivedAccessoryCache,
-  restoreAccessoriesFromObsSync,
 } from '../src/bridge/obsBridgeClient.ts';
 import { openMiniStageWindow } from '../src/bridge/miniStagePip.ts';
 import { applyPetRemoteLiveFrame } from '../src/bridge/petPlayback.ts';
@@ -324,58 +323,6 @@ test('obsBridgeCore clears cachedFrame whenever primaryStudio changes', () => {
   core.dispose();
 });
 
-test('restoreAccessoriesFromObsSync revokes blob URL when cache clears mid-await', async () => {
-  const origFetch = globalThis.fetch;
-  const origCreate = URL.createObjectURL;
-  const origRevoke = URL.revokeObjectURL;
-  const revoked = [];
-  let releaseFetch;
-  const item = {
-    key: '0123456789abcdef',
-    libraryId: null,
-    name: 'hat',
-    anchor: 'head',
-    placement: { x: 0, y: 0, size: 1 },
-    src: 'data:image/png;base64,AAAA',
-    width: 32,
-    height: 32,
-  };
-
-  // Pre-createObjectURL clear returns empty without allocating or revoking a blob URL.
-  globalThis.fetch = () =>
-    new Promise((resolve) => {
-      releaseFetch = () =>
-        resolve({
-          blob: async () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
-        });
-    });
-  URL.createObjectURL = () => 'blob:stale-obs-accessory-pre';
-  URL.revokeObjectURL = (url) => revoked.push(url);
-
-  try {
-    const pendingPre = restoreAccessoriesFromObsSync([item]);
-    clearObsReceivedAccessoryCache();
-    releaseFetch();
-    assert.deepEqual(await pendingPre, []);
-    assert.deepEqual(revoked, []);
-
-    // Post-createObjectURL clear immediately revokes the newly minted blob URL.
-    globalThis.fetch = async () => ({
-      blob: async () => new Blob([new Uint8Array([4, 5, 6])], { type: 'image/png' }),
-    });
-    URL.createObjectURL = () => {
-      clearObsReceivedAccessoryCache();
-      return 'blob:stale-obs-accessory-post';
-    };
-    assert.deepEqual(await restoreAccessoriesFromObsSync([item]), []);
-    assert.deepEqual(revoked, ['blob:stale-obs-accessory-post']);
-  } finally {
-    globalThis.fetch = origFetch;
-    URL.createObjectURL = origCreate;
-    URL.revokeObjectURL = origRevoke;
-    clearObsReceivedAccessoryCache();
-  }
-});
 
 function localAccessory(index) {
   const rig = JSON.parse(readFileSync(path.join(WORKSPACE, 'public/model/rig.json'), 'utf8'));
@@ -393,48 +340,92 @@ function localAccessory(index) {
   };
 }
 
-test('OBS restores share one live URL per image and release it when removed', async (t) => {
+function observeObsAccessories(t) {
   t.after(clearObsReceivedAccessoryCache);
-  const a = localAccessory(0);
-  const b = localAccessory(1);
-  const stale = restoreAccessoriesFromObsSync([a]);
-  const newer = restoreAccessoriesFromObsSync([b]);
-  assert.deepEqual(await stale, []);
-  const [live] = await newer;
-  assert.ok(resolveObjectURL(live.src));
-  const pending = restoreAccessoriesFromObsSync([a]);
-  const current = restoreAccessoriesFromObsSync([a, { ...a, key: generateLocalAccessoryKey() }]);
-  assert.deepEqual(await pending, []);
-  const [first, second] = await current;
-  assert.equal(resolveObjectURL(live.src), undefined);
-  assert.equal(first.src, second.src);
-  assert.ok(resolveObjectURL(first.src));
-  assert.equal((await restoreAccessoriesFromObsSync([a]))[0].src, first.src);
-  await restoreAccessoriesFromObsSync([]);
-  assert.equal(resolveObjectURL(first.src), undefined);
-});
-
-test('OBS ignores obsolete restores even when the newest snapshot reuses the displayed image', async (t) => {
-  t.after(clearObsReceivedAccessoryCache);
-  const a = localAccessory(0);
-  const b = localAccessory(1);
-  let worn = [];
+  const updates = [];
   const target = {
     seqRef: { current: 0 },
     lastAppliedKeys: { accessories: null },
-    onApply: next => { worn = next; },
+    onApply: next => updates.push(next),
   };
   const apply = accessories => applyObsSnapshotAccessories({
     ...target, accessories, seq: ++target.seqRef.current,
   });
+  return { target, apply, updates };
+}
+
+test('OBS teardown during image decoding releases unpublished URLs and never updates the display', async (t) => {
+  const { apply, updates } = observeObsAccessories(t);
+  const a = localAccessory(0);
+  const b = localAccessory(1);
+  const firstImage = Promise.withResolvers();
+  const allocated = [];
+  // Observe real allocations so teardown can run while the second image is being decoded.
+  const create = URL.createObjectURL;
+  URL.createObjectURL = blob => {
+    const url = create(blob);
+    allocated.push(url);
+    firstImage.resolve(url);
+    return url;
+  };
+  t.after(() => {
+    URL.createObjectURL = create;
+    for (const url of allocated) URL.revokeObjectURL(url);
+  });
+
+  const before = apply([a]);
+  clearObsReceivedAccessoryCache();
+  assert.equal(await before, 'stale');
+  assert.deepEqual(allocated, []);
+
+  const pending = apply([a, b]);
+  const firstUrl = await Promise.race([firstImage.promise, pending]);
+  assert.ok(resolveObjectURL(firstUrl));
+  clearObsReceivedAccessoryCache();
+  assert.equal(await pending, 'stale');
+  assert.deepEqual(updates, []);
+  for (const url of allocated) assert.equal(resolveObjectURL(url), undefined);
+});
+
+test('OBS restores share one live URL per image and release it when removed', async (t) => {
+  const { apply, updates } = observeObsAccessories(t);
+  const a = localAccessory(0);
+  const b = localAccessory(1);
+  const stale = apply([a]);
+  const newer = apply([b]);
+  assert.equal(await stale, 'stale');
+  assert.equal(await newer, 'applied');
+  assert.equal(updates.length, 1);
+  const [live] = updates[0];
+  assert.equal(live.key, b.key);
+  assert.ok(resolveObjectURL(live.src));
+  const pending = apply([a]);
+  const current = apply([a, { ...a, key: generateLocalAccessoryKey() }]);
+  assert.equal(await pending, 'stale');
+  assert.equal(await current, 'applied');
+  const [first, second] = updates.at(-1);
+  assert.equal(resolveObjectURL(live.src), undefined);
+  assert.equal(first.src, second.src);
+  assert.ok(resolveObjectURL(first.src));
+  await apply([a]);
+  assert.equal(updates.at(-1)[0].src, first.src);
+  await apply([]);
+  assert.deepEqual(updates.at(-1), []);
+  assert.equal(resolveObjectURL(first.src), undefined);
+});
+
+test('OBS ignores obsolete restores even when the newest snapshot reuses the displayed image', async (t) => {
+  const { target, apply, updates } = observeObsAccessories(t);
+  const a = localAccessory(0);
+  const b = localAccessory(1);
 
   await apply([a]);
-  const url = worn[0].src;
+  const url = updates.at(-1)[0].src;
   const pending = apply([b]);
   assert.equal(await apply([{ ...a }]), 'skipped');
   assert.equal(await pending, 'stale');
   assert.ok(resolveObjectURL(url));
-  assert.equal(worn[0].src, url);
+  assert.equal(updates.at(-1)[0].src, url);
 
   const disconnected = apply([b]);
   target.seqRef.current++;
@@ -444,19 +435,19 @@ test('OBS ignores obsolete restores even when the newest snapshot reuses the dis
   const delayed = apply([b]);
   applyObsOfflineAccessoryFallback({ ...target, fallback: [] });
   assert.equal(await delayed, 'stale');
-  assert.deepEqual(worn, []);
+  assert.deepEqual(updates.at(-1), []);
   assert.equal(resolveObjectURL(url), undefined);
   assert.equal(await apply([a]), 'applied');
-  assert.ok(resolveObjectURL(worn[0].src));
+  assert.ok(resolveObjectURL(updates.at(-1)[0].src));
 
   // Clearing the list has no image to await. Its cache and applied state must still agree.
   const clearing = apply([]);
   const reconnect = apply([a]);
   await Promise.all([clearing, reconnect]);
-  assert.equal(worn[0].key, a.key);
-  assert.ok(resolveObjectURL(worn[0].src));
+  assert.equal(updates.at(-1)[0].key, a.key);
+  assert.ok(resolveObjectURL(updates.at(-1)[0].src));
   assert.equal(await apply([]), 'applied');
-  assert.deepEqual(worn, []);
+  assert.deepEqual(updates.at(-1), []);
 });
 
 test('AgentDriver emits interrupted for startingClipReq awaiting visemes', () => {

@@ -289,13 +289,15 @@ function sameAccessories(prev: readonly WornAccessory[] | null, next: readonly W
 }
 
 /** A disconnect or a newer snapshot can invalidate a restore without starting another fetch. */
-async function restoreObsAccessories(
-  accessories: readonly WornAccessory[],
-  snapshot?: ObsAccessoryTarget & { seq: number }
-): Promise<WornAccessory[] | null> {
-  const seq = ++receivedRestoreSeq;
-  const isStale = () => seq !== receivedRestoreSeq ||
-    (snapshot !== undefined && snapshot.seq !== snapshot.seqRef.current);
+export async function applyObsSnapshotAccessories(input: ObsAccessoryTarget & {
+  accessories: readonly WornAccessory[];
+  seq: number;
+}): Promise<'applied' | 'skipped' | 'stale'> {
+  const { accessories, seq, seqRef, lastAppliedKeys } = input;
+  if (seq !== seqRef.current) return 'stale';
+  if (sameAccessories(lastAppliedKeys.accessories, accessories)) return 'skipped';
+  const restoreSeq = ++receivedRestoreSeq;
+  const isStale = () => restoreSeq !== receivedRestoreSeq || seq !== seqRef.current;
   const activeDataUrls = new Set<string>();
   const pendingNew = new Map<string, string>();
   const resolved: WornAccessory[] = [];
@@ -324,7 +326,7 @@ async function restoreObsAccessories(
 
   if (isStale()) {
     for (const url of pendingNew.values()) URL.revokeObjectURL(url);
-    return null;
+    return 'stale';
   }
 
   // Publish the cache and the displayed selection in the same turn, even for an empty list.
@@ -335,28 +337,10 @@ async function restoreObsAccessories(
       receivedDataUrlToBlobCache.delete(dataUrl);
     }
   }
-  if (snapshot) {
-    // A partial decode must be retried on the next identical snapshot.
-    snapshot.lastAppliedKeys.accessories = resolved.length === accessories.length ? accessories : null;
-    snapshot.onApply(resolved);
-  }
-  return resolved;
-}
-
-export async function restoreAccessoriesFromObsSync(
-  accessories: readonly WornAccessory[]
-): Promise<WornAccessory[]> {
-  return (await restoreObsAccessories(accessories)) ?? [];
-}
-
-export async function applyObsSnapshotAccessories(input: ObsAccessoryTarget & {
-  accessories: readonly WornAccessory[];
-  seq: number;
-}): Promise<'applied' | 'skipped' | 'stale'> {
-  if (input.seq !== input.seqRef.current) return 'stale';
-  if (sameAccessories(input.lastAppliedKeys.accessories, input.accessories)) return 'skipped';
-  const result = await restoreObsAccessories(input.accessories, input);
-  return result === null ? 'stale' : 'applied';
+  // A partial decode must be retried on the next identical snapshot.
+  lastAppliedKeys.accessories = resolved.length === accessories.length ? accessories : null;
+  input.onApply(resolved);
+  return 'applied';
 }
 
 export function applyObsOfflineAccessoryFallback(input: ObsAccessoryTarget & {
