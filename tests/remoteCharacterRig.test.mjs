@@ -337,17 +337,19 @@ test('loadCharacterRigWithFallback keeps rig.json and part PNGs same-origin acro
   assert.equal(result.manifest.version, '1.0.0');
 
   // Primary rig.json HTTP 503 also falls back cleanly to jsDelivr rig.json + jsDelivr PNGs
+  const unavailable = new Response('service unavailable', { status: 503 });
   const recovered = await loadCharacterRigWithFallback({
     pack,
     fetchImpl: async (url) => {
       if (String(url) === `${jsdBase}/characters/oc/rig.json`) {
         return { ok: true, status: 200, json: async () => jsdRig };
       }
-      return { ok: false, status: 503 };
+      return unavailable;
     },
     loadIntoRenderer: async () => {},
   });
   assert.ok(recovered);
+  assert.ok(unavailable.bodyUsed, 'the primary response must be released before switching mirrors');
   assert.equal(recovered.manifest.version, '1.0.0');
   assert.ok(recovered.manifest.parts[0].src.startsWith(`${jsdBase}/characters/oc/parts/face_base.png?v=`));
 

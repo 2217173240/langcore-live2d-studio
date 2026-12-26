@@ -10,8 +10,8 @@ import { loadLocalCharacterFolder, loadLocalCharacterZip } from '../src/packages
 
 const ORIGIN = 'https://studio.example';
 const INDEX_URL = `${ORIGIN}/app/avatars/index.json`;
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+const PNG = readFileSync(new URL('../public/model/parts/brow_L.png', import.meta.url));
+const WEBP = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
 const SPA_HTML = '<!doctype html><html><body><div id="root"></div></body></html>';
 
 function copy(name) {
@@ -57,10 +57,21 @@ function rigJson(id) {
   };
 }
 
+async function serveAvatars(t, onRequest) {
+  const server = createServer(onRequest);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  return `http://127.0.0.1:${server.address().port}/avatars/index.json`;
+}
+
 test('ZIP, directory and startup imports preserve distinct texture bytes, custom portraits and URL ownership', async (t) => {
-  const front = readFileSync(new URL('../public/model/parts/brow_L.png', import.meta.url));
+  const front = PNG;
   const back = readFileSync(new URL('../public/model/parts/brow_R.png', import.meta.url));
-  const portrait = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
+  const portrait = WEBP;
   const pack = {
     ...packJson('duo'),
     avatar: { candidates: ['../outside.png', './portraits/main.webp', 'front/parts/hair.png'] },
@@ -82,7 +93,7 @@ test('ZIP, directory and startup imports preserve distinct texture bytes, custom
     ['duo/portraits/main.webp', portrait],
   ]);
   const visited = [];
-  const server = createServer((req, res) => {
+  const indexUrl = await serveAvatars(t, (req, res) => {
     visited.push(req.url);
     if (req.url === '/avatars/index.json') {
       res.writeHead(200, { 'content-type': 'application/json' }).end('{"packs":["duo"]}');
@@ -91,12 +102,6 @@ test('ZIP, directory and startup imports preserve distinct texture bytes, custom
     const bytes = files.get(req.url.slice('/avatars/'.length));
     const mime = req.url.endsWith('.json') ? 'application/json' : req.url.endsWith('.webp') ? 'image/webp' : 'image/png';
     res.writeHead(200, { 'content-type': bytes ? mime : 'text/html' }).end(bytes ?? '<html></html>');
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(() => {
-    server.close();
-    server.closeAllConnections();
   });
 
   const zip = writeZip(Array.from(files, ([path, data]) => ({ path, data })));
@@ -122,14 +127,40 @@ test('ZIP, directory and startup imports preserve distinct texture bytes, custom
   }
   await check(await loadLocalCharacterZip(zip));
   await check(await loadLocalCharacterFolder(directory));
-  const startup = await loadLocalAvatarPacks({
-    indexUrl: `http://127.0.0.1:${server.address().port}/avatars/index.json`,
-    reservedIds: new Set(),
-  });
+  const startup = await loadLocalAvatarPacks({ indexUrl, reservedIds: new Set() });
   assert.deepEqual(startup.failures, []);
   await check(startup.packs);
   assert.ok(!visited.some(path => path.includes('outside')));
   assert.equal(visited.filter(path => path === '/avatars/duo/front/parts/hair.png').length, 1);
+});
+
+test('a missing texture closes the rejected body and cancels other downloads for that folder only', async (t) => {
+  const indexUrl = await serveAvatars(t, (req, res) => {
+    const respond = value => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+    if (req.url.endsWith('/index.json')) return respond({ packs: ['broken', 'next'] });
+    if (req.url.endsWith('/pack.json')) return respond({ ...packJson('demo'), avatar: { candidates: [] } });
+    if (req.url.endsWith('/rig.json')) return respond(rigJson('demo'));
+    if (req.url.startsWith('/avatars/next/')) return res.writeHead(200).end(req.url.endsWith('.webp') ? WEBP : PNG);
+    if (req.url.endsWith('/hair_front.webp')) return res.writeHead(200).write(WEBP);
+    res.writeHead(404).write('missing');
+  });
+  let pending;
+  const rejected = [];
+  const result = await loadLocalAvatarPacks({
+    indexUrl,
+    reservedIds: new Set(),
+    fetch: async (url, init) => {
+      if (url.endsWith('/broken/parts/hair_front.webp')) pending = init.signal;
+      const response = await fetch(url, init);
+      if (!response.ok) rejected.push(response);
+      return response;
+    },
+  });
+  t.after(() => result.packs.forEach(pack => pack.localSource.revoke()));
+  assert.deepEqual(result.failures.map(f => f.folder), ['broken']);
+  assert.deepEqual(result.packs.map(p => p.id), ['demo']);
+  assert.ok(pending.aborted, 'the failed folder left a download running');
+  assert.ok(rejected.length && rejected.every(response => response.bodyUsed), 'unread error body');
 });
 
 function json(body) {

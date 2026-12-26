@@ -206,7 +206,10 @@ export async function loadCharacterRigWithFallback<
         if (signal) init.signal = signal;
         if (source.fetchCache) init.cache = source.fetchCache;
         const res = await fetchImpl(source.rigUrl, init);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) {
+          void res.body?.cancel().catch(() => undefined);
+          throw new Error(`HTTP ${res.status}`);
+        }
         rawJson = (await res.json()) as unknown;
         lastRawJson = { url: source.rigUrl, json: rawJson };
       }

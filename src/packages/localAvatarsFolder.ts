@@ -108,8 +108,12 @@ async function fetchBytes(
     const res = await fetchFn(url, { signal: ctrl.signal, redirect: 'error', credentials: 'same-origin' });
     const type = (res.headers.get('content-type') ?? '').toLowerCase();
     // Static hosts answer missing paths with the SPA's index.html and a 200 status.
-    if (!res.ok || type.includes('text/html')) throw new AbsentFile(`missing ${url}`);
-    if (kind === 'json' && !type.includes('json')) throw new Error(`${url} is not served as JSON`);
+    const absent = !res.ok || type.includes('text/html');
+    if (absent || (kind === 'json' && !type.includes('json'))) {
+      void res.body?.cancel().catch(() => undefined);
+      if (absent) throw new AbsentFile(`missing ${url}`);
+      throw new Error(`${url} is not served as JSON`);
+    }
     const maxBytes = kind === 'json' ? MAX_LOCAL_JSON_BYTES : MAX_LOCAL_IMAGE_BYTES;
     const rawLen = res.headers.get('content-length');
     if (rawLen !== null) {
@@ -254,8 +258,11 @@ export async function loadLocalAvatarPacks(opts: LoadLocalAvatarsOptions): Promi
   const usedIds = new Set(Array.from(opts.reservedIds, (id) => id.trim().toLowerCase()));
   for (const folder of index.folders) {
     if (opts.signal?.aborted) break;
+    const controller = new AbortController();
+    const abortFolder = () => controller.abort();
+    opts.signal?.addEventListener('abort', abortFolder, { once: true });
     try {
-      const entries = await fetchFolderEntries(folder, fetchFn, fileTimeoutMs, usedIds, opts.signal);
+      const entries = await fetchFolderEntries(folder, fetchFn, fileTimeoutMs, usedIds, controller.signal);
       if (opts.signal?.aborted) break;
       const [pack] = parseLocalCharacterFiles(entries, {
         sourceId: `avatars:${folder.name}`,
@@ -272,6 +279,10 @@ export async function loadLocalAvatarPacks(opts: LoadLocalAvatarsOptions): Promi
     } catch (err) {
       if (err instanceof AbortedFetch || opts.signal?.aborted) break;
       failures.push({ folder: folder.name, reason: errorReason(err) });
+    } finally {
+      // Promise.all rejects on the first missing texture. Stop the remaining transfers before continuing.
+      abortFolder();
+      opts.signal?.removeEventListener('abort', abortFolder);
     }
   }
   if (opts.signal?.aborted) {
