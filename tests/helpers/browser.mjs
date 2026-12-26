@@ -7,6 +7,7 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { agentDriverPlugin } from '../../server/agentDriverPlugin.ts';
 import { obsBridgePlugin } from '../../server/obsBridgePlugin.ts';
 import { petBridgePlugin } from '../../server/petBridgePlugin.ts';
 
@@ -36,8 +37,9 @@ async function startBrowser() {
               res.setHeader('Content-Type', 'text/html');
               return res.end('<!doctype html><html><body></body></html>');
             }
-            // Exercise the real bridge without allowing a test to start Electron.
-            if (req.url.startsWith('/api/pet/') && req.method !== 'GET') {
+            // Keep Electron and the user's local audio and export folders out of the suite.
+            if ((req.url.startsWith('/api/pet/') && req.method !== 'GET') ||
+              req.url.startsWith('/api/agent/audio/') || req.url.startsWith('/api/agent/upload-export')) {
               return res.writeHead(405).end();
             }
             if (middleware) return middleware(req, res, next);
@@ -45,7 +47,7 @@ async function startBrowser() {
           });
         },
       },
-      obsBridgePlugin(), petBridgePlugin(),
+      obsBridgePlugin(), petBridgePlugin(), agentDriverPlugin(),
     ],
     server: {
       host: '127.0.0.1', port: Number(process.env.BROWSER_TEST_PORT ?? 0), strictPort: true,
@@ -83,6 +85,6 @@ export function browserTest(name, run, options = {}) {
       ? route.continue() : route.abort());
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
-    await run(t, { browser, origin, context, page });
+    await run(t, { browser, origin, context, page, httpServer: server.httpServer });
   });
 }
