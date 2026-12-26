@@ -1,6 +1,7 @@
 import { extractLocalZipEntries, LocalPackLimitError } from './localZipEntries.ts';
 
 self.onmessage = async (e: MessageEvent<Blob>) => {
+  self.postMessage({ started: true });
   try {
     const entries = await extractLocalZipEntries(e.data);
     const transfer = Array.from(new Set(entries.map((entry) => entry.bytes.buffer as ArrayBuffer)));

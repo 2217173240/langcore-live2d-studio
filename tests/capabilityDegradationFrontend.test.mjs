@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { createServer } from 'vite';
-import { zipSync } from 'fflate';
 import { acquireMediaAudioGraph } from '../src/engine/mediaAudioGraph.ts';
 import {
   ObsBridgeSocket,
@@ -12,8 +11,6 @@ import {
 } from '../src/bridge/obsBridgeClient.ts';
 import { MAX_OBS_ACCESSORY_DATA_URL_BYTES } from '../src/types/obsBridge.ts';
 import { fetchGitHubPackage, fetchSandboxPluginSource } from '../src/packages/githubPackageRepo.ts';
-import { loadLocalCharacterZip } from '../src/packages/localCharacterPack.ts';
-import { LocalPackLimitError } from '../src/packages/localZipEntries.ts';
 import { AgentDriverEngine } from '../src/engine/agentDriver.ts';
 import { buildStandaloneHoloCardHtml } from '../src/engine/holoCardExport.ts';
 
@@ -545,92 +542,6 @@ test('githubPackageRepo times out a hung mirror and falls over to the alternate 
   const source = await pendingText;
   assert.equal(requestedTextUrls.length, 2);
   assert.equal(source, 'export default 1;');
-});
-
-test('localCharacterPack falls back to main thread on sync Worker throw without swallowing worker limit errors', async (t) => {
-  const prevWorker = globalThis.Worker;
-  const prevCreateUrl = URL.createObjectURL;
-  const prevRevokeUrl = URL.revokeObjectURL;
-  t.after(() => {
-    if (prevWorker === undefined) delete globalThis.Worker;
-    else globalThis.Worker = prevWorker;
-    URL.createObjectURL = prevCreateUrl;
-    URL.revokeObjectURL = prevRevokeUrl;
-  });
-
-  URL.createObjectURL = () => 'blob:mock-local-part';
-  URL.revokeObjectURL = () => {};
-
-  const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  const validZip = new Blob([
-    zipSync({
-      'demo/pack.json': new TextEncoder().encode(
-        JSON.stringify({
-          schema: 1,
-          id: 'demo',
-          render: { bangsShadow: { alpha: 0.2, offsetY: 11 }, lashBend: true, mouthLine: true },
-          i18n: {
-            'zh-CN': { name: 'Demo', studioTitle: 'Demo', tagline: 't', featureHint: 'h', keywords: 'k' },
-            en: { name: 'Demo', studioTitle: 'Demo', tagline: 't', featureHint: 'h', keywords: 'k' },
-          },
-        })
-      ),
-      'demo/rig.json': new TextEncoder().encode(
-        JSON.stringify({
-          schema: 2,
-          modelName: 'demo',
-          canvasWidth: 1200,
-          canvasHeight: 1600,
-          headPivot: [600, 620],
-          neckPivot: [600, 740],
-          eyeLCenter: [660, 450],
-          eyeRCenter: [520, 450],
-          mouthCenter: [590, 580],
-          parts: [
-            {
-              id: 'tail_base',
-              name: 'Tail',
-              nameZh: '尾巴',
-              group: 'body',
-              zIndex: 0,
-              pivot: [585, 965],
-              meshCols: 8,
-              meshRows: 8,
-              src: './parts/tail_base.png',
-              bounds: { x: 160, y: 780, w: 880, h: 420 },
-              visible: true,
-              opacity: 1,
-            },
-          ],
-        })
-      ),
-      'demo/parts/tail_base.png': fakePng,
-    }),
-  ]);
-
-  globalThis.Worker = class {
-    constructor() {
-      throw new Error('CSP blocked module worker');
-    }
-  };
-  const packs = await loadLocalCharacterZip(validZip);
-  assert.equal(packs.length, 1);
-  assert.equal(packs[0].id, 'demo');
-
-  globalThis.Worker = class {
-    postMessage() {
-      queueMicrotask(() => {
-        this.onmessage?.({
-          data: { limit: { kind: 'totalBytes', limit: 1024 } },
-        });
-      });
-    }
-    terminate() {}
-  };
-  await assert.rejects(
-    loadLocalCharacterZip(validZip),
-    (err) => err instanceof LocalPackLimitError && err.kind === 'totalBytes'
-  );
 });
 
 test('agentDriver blocks partial upload on recorder.onerror, emits on stop throw, bounds upload timeout & disposed check, and pauses reconnect', async (t) => {

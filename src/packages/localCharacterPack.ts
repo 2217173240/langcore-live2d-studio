@@ -478,6 +478,7 @@ function browserRevokeObjectUrl(url: string): void {
 }
 
 interface LocalZipWorkerReply {
+  readonly started?: boolean;
   readonly entries?: LocalPackageFileEntry[];
   readonly limit?: { kind: LocalPackLimitError['kind']; limit: number; path?: string };
   readonly message?: string;
@@ -492,7 +493,12 @@ function extractLocalZipEntriesInWorker(file: Blob): Promise<LocalPackageFileEnt
     return extractLocalZipEntries(file);
   }
   return new Promise<LocalPackageFileEntry[]>((resolve, reject) => {
+    let started = false;
     worker.onmessage = (e: MessageEvent<LocalZipWorkerReply>) => {
+      if (e.data?.started) {
+        started = true;
+        return;
+      }
       const { entries, limit, message } = e.data ?? {};
       if (entries) resolve(entries);
       else if (limit) reject(new LocalPackLimitError(limit.kind, limit.limit, limit.path));
@@ -500,6 +506,12 @@ function extractLocalZipEntriesInWorker(file: Blob): Promise<LocalPackageFileEnt
     };
     worker.onerror = (e) => {
       e.preventDefault();
+      // CSP and missing worker scripts can fail asynchronously after construction.
+      // Once the worker begins extraction, never retry the archive on the UI thread.
+      if (!started) {
+        resolve(extractLocalZipEntries(file));
+        return;
+      }
       reject(new Error(e.message || 'Failed to read local character ZIP'));
     };
     worker.onmessageerror = () => {
