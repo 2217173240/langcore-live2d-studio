@@ -285,7 +285,6 @@ const LazyPluginWidgetDock = lazy(() =>
   import('./plugins/PluginWidgetDock').then((m) => ({ default: m.PluginWidgetDock }))
 );
 import { clearRepoPluginStorage } from './plugins/pluginSandboxBridge';
-import { ACCESSORY_LIMITS } from './accessories/accessoryProtocol';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
 import {
@@ -2011,8 +2010,8 @@ export function App() {
                 anchor: item.anchor,
                 placement: item.placement,
                 src: resolvedSrc,
-                width: Math.min(width, ACCESSORY_LIMITS.maxDimension),
-                height: Math.min(height, ACCESSORY_LIMITS.maxDimension),
+                width,
+                height,
               });
             } catch {
               // Skip unreachable individual PNG

@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { parseRigManifest } from 'banana-live2d-player';
 import { PNG } from 'pngjs';
+import { ACCESSORY_LIMITS } from '../src/accessories/accessoryProtocol.ts';
 import {
+  DEFAULT_PLACEMENT,
   MAX_WORN_ACCESSORIES,
   accessoryAnchorOrigin,
   accessoryPartGeometry,
@@ -131,6 +133,28 @@ test('wearAccessory replaces by key and enforces the limit', () => {
   const replaced = wearAccessory(list, worn({ key: 'a0', name: 'Renamed' }));
   assert.equal(replaced.length, MAX_WORN_ACCESSORIES);
   assert.equal(replaced.at(-1).name, 'Renamed');
+});
+
+test('wearing wide, tall and small images keeps their proportions within the dimension limit', () => {
+  const model = new URL('../public/model/', import.meta.url);
+  const rig = parseRigManifest(JSON.parse(readFileSync(new URL('rig.json', model), 'utf8')), 'langcore');
+  for (const name of ['eye_L_closed', 'body_inner', 'back_hair']) {
+    const image = readFileSync(new URL(`parts/${name}.png`, model));
+    const { width, height } = PNG.sync.read(image);
+    const src = URL.createObjectURL(new Blob([image], { type: 'image/png' }));
+    try {
+      const items = wearAccessory([], {
+        key: generateLocalAccessoryKey(), libraryId: null, name, src, width, height,
+        anchor: 'float', placement: DEFAULT_PLACEMENT.float,
+      });
+      const item = items[0];
+      assert.equal(Math.max(item.width, item.height), Math.min(ACCESSORY_LIMITS.maxDimension, Math.max(width, height)));
+      const { w, h } = augmentRigManifest(rig, items).parts.at(-1).bounds;
+      assert.ok(Math.abs((w / h) / (width / height) - 1) < 0.005, name);
+    } finally {
+      URL.revokeObjectURL(src);
+    }
+  }
 });
 
 test('persistence keeps published accessories only and rejects tampered entries', () => {
