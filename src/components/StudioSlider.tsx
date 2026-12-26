@@ -3,8 +3,8 @@ import { useI18n } from '../i18n/translations';
 import type { LiveParamStore } from '../engine/liveParamStore';
 import type { ParamId } from '../types/live2d';
 import {
+  applySliderKeyboardStep,
   computeSliderFillBounds,
-  computeSliderKeyboardStep,
   createSliderRafCoalescer,
   formatSliderValue,
   isSliderKeyboardKey,
@@ -203,16 +203,11 @@ export const StudioSlider: React.FC<StudioSliderProps> = React.memo(({
         }
         return;
       }
-      const cur = parseFloat(e.currentTarget.value);
-      const next = computeSliderKeyboardStep(e.key, cur, min, max, step);
-      if (next === null) return;
-      e.preventDefault();
+      if (!applySliderKeyboardStep(e, step)) return;
       keyboardActiveRef.current = true;
-      e.currentTarget.value = String(next);
-      applyVisualValue(next, false);
-      coalescerRef.current?.push(next);
+      handleInput(e);
     },
-    [applyVisualValue, liveSource, max, min, readOnly, step]
+    [applyVisualValue, handleInput, liveSource, readOnly, step]
   );
 
   const finishInput = useCallback(() => {
