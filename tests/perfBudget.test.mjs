@@ -3,32 +3,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {
-  computePartVramMipBytes,
-  evaluatePerfBudget,
-} from '../scripts/check-perf-budget.mjs';
-import { DEFAULT_PERF_BUDGET_CONFIG } from '../scripts/perf-budget-config.mjs';
+import { PNG } from 'pngjs';
+import { evaluatePerfBudget } from '../scripts/check-perf-budget.mjs';
 
-const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
-function makePngHeader(width, height, extraBytes = 0) {
-  const buf = Buffer.alloc(24 + extraBytes);
-  PNG_SIG.copy(buf, 0);
-  buf.writeUInt32BE(13, 8);
-  buf.write('IHDR', 12, 4, 'ascii');
-  buf.writeUInt32BE(width, 16);
-  buf.writeUInt32BE(height, 20);
-  return buf;
+const textures = new Map();
+function makePng(width, height) {
+  const key = width + 'x' + height;
+  if (!textures.has(key)) {
+    textures.set(key, PNG.sync.write(new PNG({ width, height, fill: true })));
+  }
+  return textures.get(key);
 }
 
-function makeWebpHeader() {
-  const buf = Buffer.alloc(16);
-  buf.write('RIFF', 0, 4, 'ascii');
-  buf.writeUInt32LE(8, 4);
-  buf.write('WEBP', 8, 4, 'ascii');
-  buf.write('VP8 ', 12, 4, 'ascii');
-  return buf;
-}
+const webp = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
 
 function withTempFixture(fn) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'live2d-perf-budget-'));
@@ -63,9 +50,9 @@ function addPack(rootDir, id, { assetBase = `./characters/${id}`, parts = [], sk
       if (part.rawBuffer) {
         writeFile(rootDir, publicRel, part.rawBuffer);
       } else if (src.endsWith('.webp')) {
-        writeFile(rootDir, publicRel, makeWebpHeader());
+        writeFile(rootDir, publicRel, webp);
       } else {
-        writeFile(rootDir, publicRel, makePngHeader(part.width, part.height, part.extraBytes ?? 0));
+        writeFile(rootDir, publicRel, makePng(part.width, part.height));
       }
     }
   }
@@ -87,19 +74,13 @@ test('healthy pack passes with zero errors and zero warnings', () => {
       ],
     });
 
-    const result = evaluatePerfBudget(rootDir, {
-      ...DEFAULT_PERF_BUDGET_CONFIG,
-      PACK_BASELINES: {},
-    });
+    const result = evaluatePerfBudget(rootDir, { PACK_BASELINES: {} });
     assert.equal(result.ok, true);
     assert.equal(result.errors.length, 0);
     assert.equal(result.warnings.length, 0);
     assert.equal(result.packCount, 1);
     assert.equal(result.packs[0].maxDim, 512);
-    assert.equal(
-      result.packs[0].vramMipBytes,
-      Math.round((512 * 512 * 4 * 4) / 3 + (256 * 256 * 4 * 4) / 3)
-    );
+    assert.equal(result.packs[0].vramMipBytes, 1_747_627);
   });
 });
 
@@ -115,10 +96,7 @@ test('single-character source ZIP layout without public/characters/ passes grace
       skipRig: true,
     });
 
-    const result = evaluatePerfBudget(rootDir, {
-      ...DEFAULT_PERF_BUDGET_CONFIG,
-      PACK_BASELINES: {},
-    });
+    const result = evaluatePerfBudget(rootDir, { PACK_BASELINES: {} });
     assert.equal(result.ok, true);
     assert.equal(result.singlePackMode, true);
     assert.equal(result.packCount, 1);
@@ -128,35 +106,61 @@ test('single-character source ZIP layout without public/characters/ passes grace
   });
 });
 
-test('part exceeding 2048px (2049x100) causes hard fail', () => {
-  withTempFixture((rootDir) => {
-    addPack(rootDir, 'oversized', {
-      assetBase: './model',
-      parts: [{ name: 'wide.png', width: 2049, height: 100 }],
+for (const [width, height] of [[2049, 100], [100, 2049]]) {
+  test(`part of ${width} × ${height} exceeds the hard dimension limit`, () => {
+    withTempFixture(root => {
+      addPack(root, 'oversized', { parts: [{ name: 'large.png', width, height }] });
+      const { ok, errors } = evaluatePerfBudget(root);
+      assert.equal(ok, false);
+      assert.deepEqual(errors.map(e => e.code), ['PART_DIM_EXCEEDED']);
     });
+  });
+}
 
-    const result = evaluatePerfBudget(rootDir, {
-      ...DEFAULT_PERF_BUDGET_CONFIG,
-      PACK_BASELINES: {},
-    });
-    assert.equal(result.ok, false);
-    assert.ok(result.errors.some((e) => e.code === 'PART_DIM_EXCEEDED'));
+test('one PNG is shipped once but uploaded once per layer, including aliases and repeated sources', () => {
+  withTempFixture(root => {
+    addPack(root, 'demo', { assetBase: '/model', parts: [
+      { name: 'face.png', src: '/model/parts/face.png', width: 2048, height: 2048 },
+      { id: 'shade', src: './model/parts/face.png', missing: true },
+      { id: 'shine', src: './model/parts/%66ace.png?v=1', missing: true },
+    ] });
+    const { ok, packs, warnings } = evaluatePerfBudget(root);
+    assert.equal(ok, true);
+    assert.equal(packs[0].partCount, 3);
+    assert.equal(packs[0].uniquePartSrcCount, 1);
+    assert.equal(packs[0].pngBytes, fs.statSync(path.join(root, 'public/model/parts/face.png')).size);
+    assert.equal(packs[0].vramMipBytes, 64 * 1024 * 1024);
+    assert.deepEqual(warnings.map(w => w.code), ['PACK_VRAM_WARN']);
   });
 });
 
-test('tall part exceeding 2048px (100x2049) causes hard fail', () => {
-  withTempFixture((rootDir) => {
-    addPack(rootDir, 'oversized-tall', {
-      assetBase: './model',
-      parts: [{ name: 'tall.png', width: 100, height: 2049 }],
-    });
+test('invalid encoded texture references fail as pack errors without aborting the audit', () => {
+  withTempFixture(root => {
+    addPack(root, 'demo', { parts: [
+      { id: 'invalid', src: '/model/%xx.png', missing: true },
+      { id: 'null', src: '/model/%00.png', missing: true },
+    ] });
+    const { ok, errors } = evaluatePerfBudget(root);
+    assert.equal(ok, false);
+    assert.deepEqual(errors.map(e => e.code), ['INVALID_PART_SRC', 'INVALID_PART_SRC']);
+  });
+});
 
-    const result = evaluatePerfBudget(rootDir, {
-      ...DEFAULT_PERF_BUDGET_CONFIG,
-      PACK_BASELINES: {},
-    });
-    assert.equal(result.ok, false);
-    assert.ok(result.errors.some((e) => e.code === 'PART_DIM_EXCEEDED'));
+test('an empty WebP is a broken local texture', () => {
+  withTempFixture(root => {
+    addPack(root, 'demo', { parts: [{ name: 'hair.webp', rawBuffer: Buffer.alloc(0) }] });
+    const { ok, errors } = evaluatePerfBudget(root);
+    assert.equal(ok, false);
+    assert.deepEqual(errors.map(e => e.code), ['MISSING_PART_FILE']);
+  });
+});
+
+test('parent traversal is still rejected within a root-relative URL', () => {
+  withTempFixture(root => {
+    addPack(root, 'demo', { assetBase: '/characters/demo', parts: [
+      { name: 'face.png', src: '/characters/../secrets/face.png', width: 16, height: 16 },
+    ] });
+    assert.deepEqual(evaluatePerfBudget(root).errors.map(e => e.code), ['PART_PATH_OUTSIDE_PUBLIC']);
   });
 });
 
@@ -172,10 +176,7 @@ test('pack VRAM > 48 MiB and <= 128 MiB warns without failing', () => {
       ],
     });
 
-    const result = evaluatePerfBudget(rootDir, {
-      ...DEFAULT_PERF_BUDGET_CONFIG,
-      PACK_BASELINES: {},
-    });
+    const result = evaluatePerfBudget(rootDir, { PACK_BASELINES: {} });
     assert.equal(result.ok, true);
     assert.equal(result.errors.length, 0);
     assert.ok(result.warnings.some((w) => w.code === 'PACK_VRAM_WARN'));
@@ -195,10 +196,7 @@ test('pack VRAM > 128 MiB causes hard fail', () => {
       parts,
     });
 
-    const result = evaluatePerfBudget(rootDir, {
-      ...DEFAULT_PERF_BUDGET_CONFIG,
-      PACK_BASELINES: {},
-    });
+    const result = evaluatePerfBudget(rootDir, { PACK_BASELINES: {} });
     assert.equal(result.ok, false);
     assert.ok(result.errors.some((e) => e.code === 'PACK_VRAM_HARD'));
   });
@@ -215,10 +213,7 @@ test('top-2 combined pack VRAM > 160 MiB emits advisory warning without failing'
     addPack(rootDir, 'alpha', { assetBase: './characters/alpha', parts });
     addPack(rootDir, 'beta', { assetBase: './characters/beta', parts });
 
-    const result = evaluatePerfBudget(rootDir, {
-      ...DEFAULT_PERF_BUDGET_CONFIG,
-      PACK_BASELINES: {},
-    });
+    const result = evaluatePerfBudget(rootDir, { PACK_BASELINES: {} });
     assert.equal(result.ok, true);
     assert.equal(result.errors.length, 0);
     assert.ok(result.warnings.some((w) => w.code === 'TOP2_VRAM_WARN'));
@@ -230,18 +225,16 @@ test('growth > +10% vs baseline emits advisory warning without failing', () => {
   withTempFixture((rootDir) => {
     addPack(rootDir, 'growing', {
       assetBase: './model',
-      parts: [{ name: 'body.png', width: 512, height: 512, extraBytes: 1000 }],
+      parts: [{ name: 'body.png', width: 512, height: 512 }],
     });
 
-    const actualVram = computePartVramMipBytes(512, 512);
     const result = evaluatePerfBudget(rootDir, {
-      ...DEFAULT_PERF_BUDGET_CONFIG,
       PACK_BASELINES: {
         growing: {
           partCount: 1,
           maxDim: 400,
           pngBytes: 500,
-          vramMipBytes: Math.round(actualVram * 0.8),
+          vramMipBytes: 1_100_000,
         },
       },
     });
@@ -259,10 +252,7 @@ test('missing part PNG referenced by rig.json causes hard fail', () => {
       parts: [{ name: 'missing.png', width: 256, height: 256, missing: true }],
     });
 
-    const result = evaluatePerfBudget(rootDir, {
-      ...DEFAULT_PERF_BUDGET_CONFIG,
-      PACK_BASELINES: {},
-    });
+    const result = evaluatePerfBudget(rootDir, { PACK_BASELINES: {} });
     assert.equal(result.ok, false);
     assert.ok(result.errors.some((e) => e.code === 'MISSING_PART_FILE'));
   });
@@ -275,10 +265,7 @@ test('corrupt PNG IHDR causes hard fail', () => {
       parts: [{ name: 'bad.png', rawBuffer: Buffer.from('not-a-valid-png-file-header') }],
     });
 
-    const result = evaluatePerfBudget(rootDir, {
-      ...DEFAULT_PERF_BUDGET_CONFIG,
-      PACK_BASELINES: {},
-    });
+    const result = evaluatePerfBudget(rootDir, { PACK_BASELINES: {} });
     assert.equal(result.ok, false);
     assert.ok(result.errors.some((e) => e.code === 'CORRUPT_PNG_IHDR'));
   });
@@ -294,10 +281,7 @@ test('valid .webp part in rig.json is not banned and passes cleanly', () => {
       ],
     });
 
-    const result = evaluatePerfBudget(rootDir, {
-      ...DEFAULT_PERF_BUDGET_CONFIG,
-      PACK_BASELINES: {},
-    });
+    const result = evaluatePerfBudget(rootDir, { PACK_BASELINES: {} });
     assert.equal(result.ok, true);
     assert.equal(result.errors.length, 0);
     assert.equal(result.warnings.length, 0);
@@ -307,16 +291,13 @@ test('valid .webp part in rig.json is not banned and passes cleanly', () => {
 
 test('escaping part.src (../outside.png) causes hard fail', () => {
   withTempFixture((rootDir) => {
-    writeFile(rootDir, 'outside.png', makePngHeader(128, 128));
+    writeFile(rootDir, 'outside.png', makePng(128, 128));
     addPack(rootDir, 'escape-part', {
       assetBase: './model',
       parts: [{ id: 'escape', src: '../outside.png', missing: true }],
     });
 
-    const result = evaluatePerfBudget(rootDir, {
-      ...DEFAULT_PERF_BUDGET_CONFIG,
-      PACK_BASELINES: {},
-    });
+    const result = evaluatePerfBudget(rootDir, { PACK_BASELINES: {} });
     assert.equal(result.ok, false);
     assert.ok(result.errors.some((e) => e.code === 'PART_PATH_OUTSIDE_PUBLIC'));
   });
@@ -335,10 +316,7 @@ test('escaping assetBase (../outside) causes hard fail', () => {
       JSON.stringify({ id: 'escape-base', assetBase: '../outside', license: 'MIT' }, null, 2)
     );
 
-    const result = evaluatePerfBudget(rootDir, {
-      ...DEFAULT_PERF_BUDGET_CONFIG,
-      PACK_BASELINES: {},
-    });
+    const result = evaluatePerfBudget(rootDir, { PACK_BASELINES: {} });
     assert.equal(result.ok, false);
     assert.ok(result.errors.some((e) => e.code === 'RIG_PATH_OUTSIDE_PUBLIC'));
   });
@@ -359,7 +337,7 @@ function trySymlinkFile(target, linkPath, t) {
 
 test('symlinked part or rig escaping public/ causes hard fail via realpath containment', (t) => {
   withTempFixture((rootDir) => {
-    writeFile(rootDir, 'outside.png', makePngHeader(128, 128));
+    writeFile(rootDir, 'outside.png', makePng(128, 128));
     writeFile(
       rootDir,
       'outside-rig/rig.json',
@@ -383,10 +361,7 @@ test('symlinked part or rig escaping public/ causes hard fail via realpath conta
     fs.mkdirSync(path.dirname(rigLinkPath), { recursive: true });
     if (!trySymlinkFile(path.join(rootDir, 'outside-rig', 'rig.json'), rigLinkPath, t)) return;
 
-    const result = evaluatePerfBudget(rootDir, {
-      ...DEFAULT_PERF_BUDGET_CONFIG,
-      PACK_BASELINES: {},
-    });
+    const result = evaluatePerfBudget(rootDir, { PACK_BASELINES: {} });
     assert.equal(result.ok, false);
     assert.ok(result.errors.some((e) => e.code === 'PART_PATH_OUTSIDE_PUBLIC' && e.packId === 'symlink-part'));
     assert.ok(result.errors.some((e) => e.code === 'RIG_PATH_OUTSIDE_PUBLIC' && e.packId === 'symlink-rig'));

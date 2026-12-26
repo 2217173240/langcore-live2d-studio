@@ -19,7 +19,7 @@ function formatMiB(bytes) {
  * @param {string} filePath
  * @returns {{ width: number, height: number }}
  */
-export function readPngIhdrDimensions(filePath) {
+function readPngIhdrDimensions(filePath) {
   const buf = Buffer.alloc(24);
   const fd = fs.openSync(filePath, 'r');
   let bytesRead = 0;
@@ -44,17 +44,6 @@ export function readPngIhdrDimensions(filePath) {
     throw new Error(`Invalid PNG dimensions (${width}x${height})`);
   }
   return { width, height };
-}
-
-/**
- * Compute mipmapped RGBA texture VRAM in bytes (matching `gl.generateMipmap`).
- *
- * @param {number} width
- * @param {number} height
- * @returns {number}
- */
-export function computePartVramMipBytes(width, height) {
-  return Math.round((width * height * 4 * 4) / 3);
 }
 
 function hasParentTraversalSegment(relPath) {
@@ -217,7 +206,7 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
       continue;
     }
 
-    const seenSrc = new Set();
+    const textureBytes = new Map();
     let maxDim = 0;
     let pngBytes = 0;
     let rawVramMipBytes = 0;
@@ -237,10 +226,18 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
         continue;
       }
 
-      const cleanSrc = rawSrc.split(/[?#]/, 1)[0];
-      if (seenSrc.has(cleanSrc)) continue;
-      seenSrc.add(cleanSrc);
+      let cleanSrc;
+      try {
+        cleanSrc = decodeURIComponent(rawSrc.split(/[?#]/, 1)[0]);
+      } catch {
+        errors.push({ code: 'INVALID_PART_SRC', packId: id, message: `Invalid encoded part URL in ${id}: ${rawSrc}` });
+        continue;
+      }
 
+      if (cleanSrc.includes('\0')) {
+        errors.push({ code: 'INVALID_PART_SRC', packId: id, message: `Invalid part URL in ${id}: ${rawSrc}` });
+        continue;
+      }
       const assetRel = cleanSrc.replace(/^(?:\.\/|\/)/, '');
       const assetPath = path.resolve(publicDir, assetRel);
       if (
@@ -254,11 +251,17 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
         });
         continue;
       }
-      if (!fs.existsSync(assetPath)) {
+      // WebGL creates one texture per layer, even for layers sharing one shipped PNG.
+      if (textureBytes.has(assetPath)) {
+        rawVramMipBytes += textureBytes.get(assetPath);
+        continue;
+      }
+      const stat = fs.statSync(assetPath, { throwIfNoEntry: false });
+      if (!stat?.isFile() || stat.size === 0) {
         errors.push({
           code: 'MISSING_PART_FILE',
           packId: id,
-          message: `Missing part file referenced by ${id}: ${rawSrc}`,
+          message: `Missing or empty part file referenced by ${id}: ${rawSrc}`,
         });
         continue;
       }
@@ -266,11 +269,11 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
       const ext = path.extname(cleanSrc).toLowerCase();
       if (ext !== '.png') {
         // Non-PNG local textures (such as .webp) are intentionally supported by banana-live2d-player's parseRig.ts.
+        textureBytes.set(assetPath, 0);
         skippedNonPngCount += 1;
         continue;
       }
 
-      const stat = fs.statSync(assetPath);
       pngBytes += stat.size;
 
       let dims;
@@ -297,7 +300,9 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
         });
       }
 
-      rawVramMipBytes += (width * height * 4 * 4) / 3;
+      const bytes = (width * height * 4 * 4) / 3;
+      textureBytes.set(assetPath, bytes);
+      rawVramMipBytes += bytes;
     }
 
     const vramMipBytes = Math.round(rawVramMipBytes);
@@ -305,7 +310,7 @@ export function evaluatePerfBudget(rootDir, config = DEFAULT_PERF_BUDGET_CONFIG)
       id,
       rigPath: rigRelPath,
       partCount: rig.parts.length,
-      uniquePartSrcCount: seenSrc.size,
+      uniquePartSrcCount: textureBytes.size,
       maxDim,
       pngBytes,
       vramMipBytes,

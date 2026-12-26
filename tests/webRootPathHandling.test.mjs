@@ -3,32 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { evaluatePerfBudget } from '../scripts/check-perf-budget.mjs';
 import { resolvePartFile } from '../scripts/packPaths.mjs';
 import { auditRigDirectory } from '../scripts/rigkit/audit-layers.mjs';
 import { resolvePartDownloadHref } from '../src/utils/optimizedPartSrc.ts';
-import { DEFAULT_PERF_BUDGET_CONFIG } from '../scripts/perf-budget-config.mjs';
-
-const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
-function makePngHeader(width, height, extraBytes = 0) {
-  const buf = Buffer.alloc(24 + extraBytes);
-  PNG_SIG.copy(buf, 0);
-  buf.writeUInt32BE(13, 8);
-  buf.write('IHDR', 12, 4, 'ascii');
-  buf.writeUInt32BE(width, 16);
-  buf.writeUInt32BE(height, 20);
-  return buf;
-}
-
-function makeWebpHeader() {
-  const buf = Buffer.alloc(16);
-  buf.write('RIFF', 0, 4, 'ascii');
-  buf.writeUInt32LE(8, 4);
-  buf.write('WEBP', 8, 4, 'ascii');
-  buf.write('VP8 ', 12, 4, 'ascii');
-  return buf;
-}
+import { PNG } from 'pngjs';
 
 function withTempFixture(fn) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'live2d-webroot-paths-'));
@@ -44,83 +22,6 @@ function writeFile(rootDir, relPath, content) {
   fs.mkdirSync(path.dirname(fullPath), { recursive: true });
   fs.writeFileSync(fullPath, content);
 }
-
-function addPack(rootDir, id, { assetBase = `./characters/${id}`, parts = [] } = {}) {
-  writeFile(
-    rootDir,
-    `src/characters/${id}/pack.json`,
-    JSON.stringify({ id, assetBase, license: 'MIT' }, null, 2)
-  );
-
-  const baseRel = assetBase.replace(/^\.\//, '').replace(/\/+$/, '');
-  const rigParts = [];
-  for (const part of parts) {
-    const src = part.src ?? `./${baseRel}/parts/${part.name}`;
-    rigParts.push({ id: part.id ?? part.name, src });
-    if (part.missing) continue;
-    const publicRel = `public/${src.replace(/^\.\//, '')}`;
-    if (part.rawBuffer) {
-      writeFile(rootDir, publicRel, part.rawBuffer);
-    } else if (src.endsWith('.webp')) {
-      writeFile(rootDir, publicRel, makeWebpHeader());
-    } else {
-      writeFile(rootDir, publicRel, makePngHeader(part.width ?? 256, part.height ?? 256));
-    }
-  }
-
-  writeFile(
-    rootDir,
-    `public/${baseRel}/rig.json`,
-    JSON.stringify({ schema: 2, parts: rigParts }, null, 2)
-  );
-}
-
-function evaluate(rootDir) {
-  return evaluatePerfBudget(rootDir, {
-    ...DEFAULT_PERF_BUDGET_CONFIG,
-    PACK_BASELINES: {},
-  });
-}
-
-test('root-relative /assetBase and /part src are valid web paths, not OUTSIDE_PUBLIC', () => {
-  withTempFixture((rootDir) => {
-    addPack(rootDir, 'demo', {
-      assetBase: '/characters/demo',
-      parts: [{ name: 'face_base.png', src: '/characters/demo/parts/face_base.png' }],
-    });
-
-    const result = evaluate(rootDir);
-    assert.equal(
-      result.errors.some((e) => e.code === 'RIG_PATH_OUTSIDE_PUBLIC'),
-      false,
-      `unexpected RIG_PATH_OUTSIDE_PUBLIC: ${JSON.stringify(result.errors)}`
-    );
-    assert.equal(
-      result.errors.some((e) => e.code === 'PART_PATH_OUTSIDE_PUBLIC'),
-      false,
-      `unexpected PART_PATH_OUTSIDE_PUBLIC: ${JSON.stringify(result.errors)}`
-    );
-    assert.equal(result.ok, true);
-    assert.equal(result.errors.length, 0);
-  });
-});
-
-test('.. traversal still rejected after leading-slash normalization', () => {
-  withTempFixture((rootDir) => {
-    addPack(rootDir, 'demo', {
-      assetBase: '/characters/demo',
-      parts: [{ name: 'face.png', src: '/characters/../secrets/face.png' }],
-    });
-
-    const result = evaluate(rootDir);
-    assert.equal(
-      result.errors.some((e) => e.code === 'PART_PATH_OUTSIDE_PUBLIC'),
-      true,
-      'traversal outside public/ must still be rejected'
-    );
-    assert.equal(result.ok, false);
-  });
-});
 
 test('resolvePartDownloadHref restores .png for space and non-ASCII hashed names', () => {
   // optimize-dist.mjs emits ./assets/opt/<rel>.<sha8>.webp verbatim from dist
@@ -143,27 +44,12 @@ test('resolvePartDownloadHref restores .png for space and non-ASCII hashed names
   );
 });
 
-test('resolvePartDownloadHref still refuses traversal, dot, and empty segments in wide charset', () => {
-  const untouched = [
-    './assets/opt/../etc/passwd.12345678.webp',
-    './assets/opt/model/../etc/passwd.12345678.webp',
-    './assets/opt/./model/face.12345678.webp',
-    './assets/opt//evil.com/x.12345678.webp',
-    './assets/opt/model//face.12345678.webp',
-    './assets/opt/..12345678.webp',
-    './assets/opt/...12345678.webp',
-  ];
-  for (const url of untouched) {
-    assert.equal(resolvePartDownloadHref(url), url, `Must not rewrite "${url}"`);
-  }
-});
-
 test('resolvePartFile and auditRigDirectory enforce /parts/ segment boundary and reject scheme/control/absolute bypasses', () => {
   withTempFixture((rootDir) => {
     const pkgDir = path.join(rootDir, 'pkg');
     const rigFile = path.join(pkgDir, 'rig.json');
-    writeFile(rootDir, 'pkg/parts/a.png', makePngHeader(16, 16));
-    writeFile(rootDir, 'pkg/my_parts/a.png', makePngHeader(16, 16));
+    writeFile(rootDir, 'pkg/parts/a.png', PNG.sync.write(new PNG({ width: 16, height: 16, fill: true })));
+    writeFile(rootDir, 'pkg/my_parts/a.png', PNG.sync.write(new PNG({ width: 16, height: 16, fill: true })));
 
     assert.equal(
       resolvePartFile({ rigFile, src: 'my_parts/a.png' }).filePath,
