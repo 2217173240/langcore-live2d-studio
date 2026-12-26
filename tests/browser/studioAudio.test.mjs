@@ -38,9 +38,47 @@ function middleware(req, res, next) {
   req.on('data', chunk => { body += chunk; });
   req.on('end', () => {
     const request = JSON.parse(body);
+    if (request.input === 'hold response') {
+      res.writeHead(200, { 'Content-Type': 'audio/wav' });
+      res.write(wave('mono').subarray(0, 44));
+      return;
+    }
     res.writeHead(200, { 'Content-Type': 'audio/wav' }).end(wave(request.input));
   });
 }
+
+browserTest('the speech panel can stop a partial response and retry with the same voice', async (_, { page, origin }) => {
+  await page.goto(origin + '/?mode=manual');
+  const panel = page.locator('aside[data-tour=inspector]');
+  await panel.locator('button[aria-label=Speak]').click();
+  const button = name => panel.getByRole('button', { name, exact: true });
+  await button('Cloud API').click();
+  await panel.getByLabel('Endpoint', { exact: true }).fill(origin + '/v1');
+  await panel.getByLabel('API key', { exact: true }).fill('local-only');
+  await panel.getByLabel('Model', { exact: true }).fill('studio-reader');
+  await panel.getByLabel('Voice ID', { exact: true }).fill('narrator');
+  const text = panel.locator('textarea');
+  const endpoint = origin + '/v1/audio/speech';
+  await text.fill('hold response');
+  const pending = page.waitForResponse(endpoint);
+  await text.press('Enter');
+  await pending;
+  await panel.getByText('Preparing voice…', { exact: true }).waitFor();
+  const canceled = page.waitForEvent('requestfailed', request => request.url() === endpoint);
+  await button('Stop').click();
+  await canceled;
+  await text.fill('retry');
+  const retry = page.waitForRequest(endpoint);
+  await text.press('Enter');
+  const request = (await retry).postDataJSON();
+  assert.equal(request.input, 'retry');
+  assert.equal(request.model, 'studio-reader');
+  assert.equal(request.voice, 'narrator');
+  await panel.getByText('Speaking…', { exact: true }).waitFor();
+  await button('Stop').click();
+  await button('Stop').waitFor({ state: 'hidden' });
+  assert.equal(await text.inputValue(), 'retry');
+}, { middleware });
 
 browserTest('replacing audible speech with silence releases the mouth and starts at rest', async (_, { page, origin }) => {
   const requests = [];
