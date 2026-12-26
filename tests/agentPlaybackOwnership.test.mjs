@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createServer, request } from 'node:http';
@@ -10,6 +10,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createAgentDriverCore, AGENT_WS_PATH } from '../server/agentDriverCore.ts';
 import { AgentDriverEngine } from '../src/engine/agentDriver.ts';
+import { stepAgentDriverInto } from '../src/hooks/renderLoopCore.ts';
 import { createDefaultParams } from '../src/types/live2d.ts';
 import pack from '../src/characters/langcore/pack.json' with { type: 'json' };
 
@@ -66,6 +67,37 @@ async function bridge(t) {
   };
   return { base, url, server, root, status, post, connect, sockets };
 }
+
+test('MCP drains the final piped command through the bridge into a render frame', { timeout: 10000 }, async (t) => {
+  const { connect, base, status } = await bridge(t);
+  const studio = await connect('studio');
+  const child = spawn(process.execPath, ['scripts/agent-mcp-server.mjs'], {
+    env: { ...process.env, AGENT_DRIVER_URL: new URL(base).origin },
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  t.after(() => child.kill());
+  const closed = once(child, 'close', { signal: t.signal });
+  let stdout = '';
+  child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
+  const call = (id, name, args) =>
+    JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+  child.stdin.end([
+    call(1, 'avatar_set_state', { state: 'listening' }),
+    call(2, 'avatar_perform', {
+      requestId: '眨眼', durationSec: 10,
+      keyframes: [{ t: 0, params: { ParamEyeLOpen: 0.25, ParamAngleX: 13 } }],
+    }),
+  ].join('\n'));
+  assert.equal((await closed)[0], 0);
+  const replies = stdout.trim().split('\n').map((line) => JSON.parse(line));
+  assert.deepEqual(replies.map((r) => [r.id, r.result.isError]), [[1, false], [2, false]]);
+  await until(() => status().activeRequestId === '眨眼');
+  assert.equal(studio.getSemanticState(), 'listening');
+  const frame = createDefaultParams();
+  assert.equal(stepAgentDriverInto(frame, studio, 1 / 60), true);
+  assert.equal(frame.ParamEyeLOpen, 0.25);
+  assert.equal(frame.ParamAngleX, 13);
+});
 
 test('the same renderer reconnects without replaying work from the lost connection', { timeout: 10000 }, async (t) => {
   const { connect, sockets, post, status } = await bridge(t);
