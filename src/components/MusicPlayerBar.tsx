@@ -149,11 +149,12 @@ export const MusicPlayerBar: React.FC<MusicPlayerBarProps> = React.memo(
 
     // On mobile without a bottom sheet, anchor cleanly above Dock (10px), Quick Mode Switcher
     // (+68px), and WorkshopShelf (+124px) so controls never overlap.
+    // Keep the desktop player above the inspector (20) and below toolbar menus (30).
     const positionClass = isMobile
       ? 'fixed left-2.5 right-2.5 z-30'
       : inspectorOpen
-        ? 'fixed top-[76px] right-[332px] z-30 w-[316px]'
-        : 'fixed top-[128px] right-3 z-30 w-[308px]';
+        ? 'fixed top-[76px] right-[332px] z-25 w-[316px]'
+        : 'fixed top-[128px] right-3 z-25 w-[308px]';
 
     const positionStyle: React.CSSProperties | undefined = isMobile
       ? mobileSheetOpen
