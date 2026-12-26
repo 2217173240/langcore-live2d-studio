@@ -161,38 +161,50 @@ browserTest('SAR keeps the built-in cover when Upload is opened while the narrow
 });
 
 browserTest('SAR saves a stale edit separately and keeps the author and favorites from both tabs', async (_, { page, context, origin }) => {
-  const first = await openStage(page, origin);
-  await page.locator('.sar-root input[type=file][hidden]').setInputFiles(cardFile('Portrait', {
-    kind: 'face', author: 'Artist', face: { title: 'Original', rarity: 'SR' },
-  }));
-  const tile = root => root.locator('.sar-tile-pick[title="Portrait"]');
-  await tile(first).waitFor();
+  const lib = await openStage(page, origin);
+  await page.locator('.sar-root input[type=file][hidden]').setInputFiles([
+    cardFile('Portrait', { kind: 'face', author: 'Artist', face: { title: 'Original', rarity: 'SR' } }),
+    cardFile('Landscape'),
+  ]);
+  await button(lib, `${ws.favorite}: Portrait`).click();
+  await lib.locator('.sar-tile-pick[title="Portrait"]').click();
+  await button(lib, ws.tabInUse).click();
+  await button(lib, ws.edit).click();
+  await lib.getByLabel(ws.titleText, { exact: true }).fill('Other draft');
+
+  // Use the second tab's real IndexedDB and localStorage without launching a second 3D renderer.
   const other = await context.newPage();
   other.setDefaultTimeout(15_000);
-  const second = await openStage(other, origin);
-  await button(first, `${ws.favorite}: Portrait`).click();
-  await button(second, `${ws.favorite}: ${copy.crafts[0]}`).click();
-  for (const [root, title] of [[first, 'New portrait'], [second, 'Other draft']]) {
-    await tile(root).click();
-    await button(root, ws.tabInUse).click();
-    await button(root, ws.edit).click();
-    await root.getByLabel(ws.titleText, { exact: true }).fill(title);
-  }
-  await button(first, ws.save).click();
-  await tile(first).waitFor();
-  await button(second, ws.save).click();
-  await second.getByText(ws.savedCopy(ws.copyName('Portrait')), { exact: true }).waitFor();
-  const files = second.getByRole('button', { name: /^Export file: / });
-  await files.nth(1).waitFor();
+  await other.goto(origin + '/__blank');
+  const changed = await other.evaluate(async () => {
+    const { getItem, listItems, saveItem } = await import('/src/sarCard/sarWorkshopStore.ts');
+    const { loadFavorites, saveFavorites } = await import('/src/sarCard/sarLibraryStore.ts');
+    const items = await listItems();
+    const original = items.find(item => item.name === 'Portrait');
+    const favorites = loadFavorites();
+    saveFavorites(favorites.add(items.find(item => item.name === 'Landscape').id));
+    await saveItem({ ...original, face: { ...original.face, title: 'New portrait' } }, original);
+    return { favorite: favorites.has(original.id), title: (await getItem(original.id)).face.title };
+  });
+  assert.deepEqual(changed, { favorite: true, title: 'New portrait' });
+  await button(lib, ws.save).click();
+  await button(lib, ws.tabLibrary).waitFor();
+  const retained = await other.evaluate(async () => {
+    const { listItems } = await import('/src/sarCard/sarWorkshopStore.ts');
+    return (await listItems()).find(item => item.name === 'Portrait').face.title;
+  });
+  assert.equal(retained, 'New portrait');
+  const copyName = ws.copyName('Portrait');
+  assert.equal(await lib.locator('p[role=status]').innerText(), ws.savedCopy(copyName));
+  await button(lib, `${ws.exportFile}: ${copyName}`).waitFor();
   const saved = [];
-  for (const control of await files.all()) {
-    const { data } = await download(other, control);
+  for (const name of ['Portrait', copyName]) {
+    const { data } = await download(page, button(lib, `${ws.exportFile}: ${name}`));
     const { author, face } = JSON.parse(data);
     saved.push([face.title, author]);
   }
-  assert.deepEqual(saved.sort(), [['New portrait', 'Artist'], ['Other draft', 'Artist']]);
-  await button(second, `${ws.unfavorite}: Portrait`).waitFor();
-  await button(first, `${ws.unfavorite}: ${copy.crafts[0]}`).waitFor();
+  assert.deepEqual(saved, [['New portrait', 'Artist'], ['Other draft', 'Artist']]);
+  for (const name of ['Portrait', 'Landscape']) await button(lib, `${ws.unfavorite}: ${name}`).waitFor();
 });
 
 browserTest('SAR publishes the selected batch in the displayed manifest, link and downloaded ZIP', async (_, { page, origin }) => {
