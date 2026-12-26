@@ -134,6 +134,21 @@ export function augmentRigManifest(base: ParsedRigManifest, worn: readonly WornA
   };
 }
 
+/** Live placement edits bypass texture loading. Capture them with the URLs that actually loaded. */
+export function snapshotRigForExport(
+  base: ParsedRigManifest,
+  loaded: ParsedRigManifest,
+  worn: readonly WornAccessory[]
+): ParsedRigManifest {
+  if (loaded === base || !worn.length) return base;
+  const current = new Map(worn.map((item) => [accessoryPartId(item.anchor, item.key), item]));
+  const accessories = loaded.parts.slice(base.parts.length).flatMap((part) => {
+    const item = current.get(part.id);
+    return item ? [{ ...item, src: part.src }] : [];
+  });
+  return augmentRigManifest(base, accessories);
+}
+
 /** Generates a random 16-hex-char accessory key matching `KEY_PATTERN`. */
 export function generateLocalAccessoryKey(): string {
   const cryptoApi = globalThis.crypto;
