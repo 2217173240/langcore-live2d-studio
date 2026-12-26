@@ -171,7 +171,7 @@ const loadStudioTools = () => import('./components/StudioTools');
 const LazyQQGroupDialog = lazy(() => loadStudioTools().then((m) => ({ default: m.QQGroupDialog })));
 const LazySourceNotice = lazy(() => loadStudioTools().then((m) => ({ default: m.SourceNotice })));
 const LazyStudioTools = lazy(() => loadStudioTools().then((m) => ({ default: m.StudioTools })));
-const LazyShareFallback = lazy(() => loadStudioTools().then((m) => ({ default: m.ShareFallback })));
+import { ShareFallback } from './components/StudioDialog';
 import { TourInvite, TOUR_DONE_KEY } from './components/StudioTourInvite';
 const LazyStudioTour = lazy(() =>
   import('./components/StudioTour').then((m) => ({ default: m.StudioTour }))
@@ -6670,11 +6670,7 @@ export function App() {
           />
         </Suspense>
       )}
-      {manualShare && (
-        <Suspense fallback={null}>
-          <LazyShareFallback {...manualShare} onClose={() => setManualShare(null)} />
-        </Suspense>
-      )}
+      {manualShare && <ShareFallback {...manualShare} onClose={() => setManualShare(null)} />}
 
       {/* Command Palette (⌘K / Ctrl+K) */}
       {!isObsMode && commandPaletteOpen && (
