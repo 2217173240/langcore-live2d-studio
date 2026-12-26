@@ -13,7 +13,7 @@ import { auditAnatomyContract, measureRigGeometry } from './anatomy.mjs';
 
 const MiB = 1024 * 1024;
 
-export const KNOWN_ROOT_KEYS = new Set([
+const KNOWN_ROOT_KEYS = new Set([
   'schema',
   'format',
   'modelName',
@@ -43,7 +43,7 @@ export const KNOWN_ROOT_KEYS = new Set([
   'armSwing',
 ]);
 
-export const KNOWN_PART_KEYS = new Set([
+const KNOWN_PART_KEYS = new Set([
   'id',
   'name',
   'nameZh',
@@ -83,7 +83,7 @@ const VALID_HAIR_MODE_ROLES = new Set(['hair_bangs', 'hair_side']);
 const VALID_HAIR_MODES = new Set(['hang', 'tuft']);
 const PROP_HAND_TOKEN_RE = /(?:^|[_-])hand\d*(?:[_-]|$)/;
 
-export const DEFAULT_AUDIT_OPTIONS = {
+const DEFAULT_AUDIT_OPTIONS = {
   gridWidth: 256,
   overlapWarn: 0.45,
   rgbDiffMax: 28,
@@ -415,6 +415,7 @@ export function auditRigDirectory(rigDir, opts = {}) {
   let rig;
   try {
     rig = JSON.parse(fs.readFileSync(rigJsonPath, 'utf-8'));
+    if (!rig || typeof rig !== 'object' || Array.isArray(rig)) throw new TypeError('Expected a rig object');
   } catch (err) {
     errors.push({
       code: 'INVALID_RIG_JSON',
@@ -946,10 +947,12 @@ function runCli() {
     ...(parsed.anatomyPath !== undefined ? { anatomyPath: parsed.anatomyPath } : {}),
   };
   const result = auditRigDirectory(parsed.rigDir, opts);
+  // Large reports can still be queued on a pipe when the audit finishes.
+  process.exitCode = result.ok ? 0 : 1;
 
   if (parsed.jsonMode) {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-    process.exit(result.ok ? 0 : 1);
+    return;
   }
 
   const { metrics } = result;
@@ -971,7 +974,7 @@ function runCli() {
   }
   if (!result.ok) {
     console.error(`Layer audit FAILED (${result.errors.length} error(s), ${result.warnings.length} warning(s)).`);
-    process.exit(1);
+    return;
   }
   console.log(`PASS: Layer audit passed (0 errors, ${result.warnings.length} warning(s), ${result.notes.length} note(s)).`);
 }

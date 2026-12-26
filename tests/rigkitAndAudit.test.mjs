@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,6 +18,17 @@ import {
 import { auditRigDirectory } from '../scripts/rigkit/audit-layers.mjs';
 import { resolvePartFile } from '../scripts/packPaths.mjs';
 import { writeZip } from '../src/export/zipWriter.ts';
+
+const auditCliPath = fileURLToPath(new URL('../scripts/rigkit/audit-layers.mjs', import.meta.url));
+
+function rejectedAudit(dir, ...options) {
+  const result = spawnSync(process.execPath, [auditCliPath, dir, '--json', ...options], { encoding: 'utf8' });
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stderr, '');
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.ok, false);
+  return report;
+}
 
 function makePng(w, h, paint) {
   const png = new PNG({ width: w, height: h });
@@ -1080,7 +1091,6 @@ test('auditRigDirectory catches duplicate overlap, alpha dust, sclera pinhole, a
     );
 
     // CLI --json & --overlap-warn smoke test (CWD-independent path)
-    const auditCliPath = fileURLToPath(new URL('../scripts/rigkit/audit-layers.mjs', import.meta.url));
     const stdout = execFileSync(
       process.execPath,
       [auditCliPath, dir, '--json', '--overlap-warn', '0.35'],
@@ -1190,25 +1200,24 @@ test('auditRigDirectory enforces hard errors for missing clipBy/grip targets, in
     );
 
     // CLI --anatomy flag exits non-zero on hard errors and emits valid JSON
-    const auditCliPath = fileURLToPath(new URL('../scripts/rigkit/audit-layers.mjs', import.meta.url));
-    let cliStderr = '';
-    let cliStdout = '';
-    try {
-      execFileSync(process.execPath, [auditCliPath, dir, '--json', '--anatomy', anatomyPath], {
-        encoding: 'utf-8',
-      });
-      assert.fail('expected audit-layers CLI to exit non-zero on hard errors');
-    } catch (err) {
-      cliStdout = String(err.stdout ?? '');
-      cliStderr = String(err.stderr ?? '');
-    }
-    assert.equal(cliStderr, '');
-    const parsed = JSON.parse(cliStdout);
-    assert.equal(parsed.ok, false);
+    const parsed = rejectedAudit(dir, '--anatomy', anatomyPath);
     assert.ok(parsed.errors.some((e) => e.code === 'LEGACY_PHYSICS_CHAINS_OBJECT'));
+    assert.ok(parsed.warnings.some(w => w.code === 'ANATOMY_CONTRACT_DRIFT' && w.field === 'headRange'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('audit CLI returns a complete JSON report for malformed rig roots and large error lists', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-cli-errors-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const rig = path.join(dir, 'rig.json');
+  fs.writeFileSync(rig, 'null');
+  assert.equal(rejectedAudit(dir).errors[0].code, 'INVALID_RIG_JSON');
+  const parts = Array(2500).fill(null);
+  fs.writeFileSync(rig, JSON.stringify({ canvasWidth: 256, canvasHeight: 320, parts }));
+  const errors = rejectedAudit(dir).errors.filter(e => e.code === 'INVALID_PART_ENTRY');
+  assert.equal(errors.length, parts.length);
 });
 
 test('auditRigDirectory reports INVALID_PART_ENTRY instead of throwing on null or non-object rig.parts entries', () => {
