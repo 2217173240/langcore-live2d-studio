@@ -82,6 +82,7 @@ import { Live2DPhysicsEngine, Live2DWebGLRenderer } from 'banana-live2d-player';
 import { AudioLipSyncAnalyzer } from 'banana-live2d-player/lipsync';
 import { normalizeCursorTarget } from './engine/cursorGaze';
 import { createLiveParamStore } from './engine/liveParamStore';
+import { loadTrackingConfig, saveTrackingConfig } from './engine/trackingConfigStorage';
 import {
   DeviceGyroTracker,
   IPhoneVtsTracker,
@@ -638,7 +639,7 @@ export function App() {
   }));
 
   const [trackingConfig, setTrackingConfig] = useState<FaceTrackingConfig>(() =>
-    createDefaultTrackingConfig()
+    isObsMode ? createDefaultTrackingConfig() : loadTrackingConfig()
   );
 
   const [partStates, setPartStates] = useState<Record<string, { visible: boolean; opacity: number }>>({});
@@ -1152,6 +1153,7 @@ export function App() {
       const next = mergeTrackingConfig(trackingConfigRef.current, patch);
       trackingConfigRef.current = next;
       setTrackingConfig(next);
+      saveTrackingConfig(next);
       pushSharedControl({ trackingConfig: next });
       if (patch.webcamFpsLimit !== undefined) {
         syncCaptureFpsLimit(next.webcamFpsLimit);
