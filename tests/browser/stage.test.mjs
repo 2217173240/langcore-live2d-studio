@@ -14,11 +14,10 @@ async function mountPackages(page, beforePack) {
     const path = rest.join('/');
     if (path === 'pack.json') {
       await beforePack?.(repo);
-    } else if (!/^(?:model\/)+(?:parts\/)?[\w.-]+\.(?:json|webp|png)$/.test(path)) {
+    } else if (!/^model\/(?:parts\/)?[\w.-]+\.(?:json|webp|png)$/.test(path)) {
       return route.abort();
     }
-    const local = path === 'pack.json' ? 'src/characters/langcore/pack.json'
-      : 'public/' + path.replace(/^(?:model\/)+/, 'model/');
+    const local = path === 'pack.json' ? 'src/characters/langcore/pack.json' : 'public/' + path;
     return route.fulfill({
       path: fileURLToPath(new URL('../../' + local, import.meta.url)),
       headers: { 'Access-Control-Allow-Origin': '*' },
