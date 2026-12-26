@@ -45,7 +45,7 @@ test('MCP drains the final piped command through the bridge into a render frame'
 });
 
 test('mouth-only and paused playback leave blinking to the render loop', { timeout: 10000 }, async (t) => {
-  const { connect, post, status } = await bridge(t);
+  const { base, connect, post, status } = await bridge(t);
   const studio = await connect('studio');
   const frame = createDefaultParams();
   const eyes = frame.ParamEyeLOpen;
@@ -61,6 +61,19 @@ test('mouth-only and paused playback leave blinking to the render loop', { timeo
   const paused = createDefaultParams();
   assert.equal(stepAgentDriverInto(paused, studio, 1 / 60), false);
   assert.deepEqual(paused, createDefaultParams());
+
+  await until(() => status().clients.some(c => c.role === 'studio' && c.paused));
+  const command = { target: 'studio', durationSec: 10, keyframes: [{ t: 0, params: { ParamAngleX: 13 } }] };
+  const rejected = await fetch(base + 'perform', { method: 'POST', body: JSON.stringify(command) });
+  assert.equal(rejected.status, 503);
+  assert.equal((await rejected.json()).deliveredTo, 0);
+
+  studio.setPaused(false);
+  await until(() => status().primaryClientId !== null);
+  const accepted = await post('perform', command);
+  await until(() => status().activeRequestId === accepted.requestId);
+  stepAgentDriverInto(paused, studio, 1 / 60);
+  assert.equal(paused.ParamAngleX, 13);
 });
 
 test('the same renderer reconnects without replaying work from the lost connection', { timeout: 10000 }, async (t) => {

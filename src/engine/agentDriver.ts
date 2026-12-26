@@ -407,10 +407,6 @@ export class AgentDriverEngine {
     this.notifyCapabilitiesChanged();
   }
 
-  public isPaused(): boolean {
-    return this.paused;
-  }
-
   /** Called once per animation frame right before physics.update(). */
   public sample(working: ParamValues, dt: number): boolean {
     if (this.disposed || this.paused) return false;

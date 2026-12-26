@@ -1177,7 +1177,6 @@ test('AgentDriverEngine prevents queue deadlocks on startClip errors, non-finite
     assert.equal(prePauseFrame.ParamAngleX, 25);
 
     engine.setPaused(true);
-    assert.equal(engine.isPaused(), true);
     assert.equal(engine.isActive(), false);
     assert.equal(engine.sample(working, 0.016), false);
     assert.ok(
