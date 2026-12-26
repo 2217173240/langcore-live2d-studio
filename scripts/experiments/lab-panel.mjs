@@ -3,62 +3,62 @@ import './lab-panel.css';
 const copy = {
   en: {
     title: 'Offline voice lab', collapse: 'Collapse', expand: 'Expand', close: 'Close',
-    privacy: 'Local lip sync. No mic, uploads or model calls.',
+    privacy: 'Offline protocol replay only. No live model, microphone or uploads.',
     format: 'PCM16 WAV · Mono or stereo · Up to 60 s and 24 MiB',
     choose: 'Choose WAV', rate: 'Playback rate', play: 'Play', cut: 'Stop playback', level: 'Lip sync level',
     empty: 'No file selected', reading: 'Reading…', ready: 'Ready', playing: 'Playing',
     stopped: 'Stopped', finished: 'Finished', interrupted: 'Playback interrupted', error: 'Playback failed',
     file: 'Unsupported WAV. Check format, size and duration.', read: 'Cannot read file. Choose it again.',
     audio: 'Audio unavailable. Check output and retry.', owner: 'Audio busy. Stop other playback and retry.',
-    check: 'Check assets', cancel: 'Cancel check', idle: 'Default character assets',
+    check: 'Check assets', accept: 'Accept asset check', cancel: 'Cancel check', idle: 'Default character assets',
     checking: 'Checking', done: 'Done', cancelled: 'Cancelled', failed: 'Check failed',
   },
   'zh-CN': {
     title: '离线语音实验室', collapse: '收起', expand: '展开', close: '关闭',
-    privacy: '在本机测试角色口型。不使用麦克风，不上传音频，不调用模型。',
+    privacy: '仅离线协议回放。不连接实时模型，不使用麦克风，不上传音频。',
     format: 'PCM16 WAV · 单声道或立体声 · 上限 60 秒、24 MiB',
     choose: '选择 WAV', rate: '播放采样率', play: '播放', cut: '停止播放', level: '口型音量',
     empty: '尚未选择文件', reading: '正在读取…', ready: '可以播放', playing: '正在播放',
     stopped: '已停止', finished: '播放完毕', interrupted: '播放中断', error: '播放失败',
     file: '不支持此 WAV，请检查格式、大小和时长。', read: '读取失败，请重新选择文件。',
     audio: '音频不可用，请检查输出设备后重试。', owner: '音频已被占用，请停止其他播放后重试。',
-    check: '检查资源', cancel: '取消检查', idle: '默认角色资源',
+    check: '检查资源', accept: '接受资源检查', cancel: '取消检查', idle: '默认角色资源',
     checking: '正在检查', done: '检查完成', cancelled: '已取消', failed: '检查失败',
   },
   'zh-TW': {
     title: '離線語音實驗室', collapse: '收合', expand: '展開', close: '關閉',
-    privacy: '在本機測試角色嘴型。不使用麥克風，不上傳音訊，不呼叫模型。',
+    privacy: '僅離線協定回放。不連線至即時模型，不使用麥克風，不上傳音訊。',
     format: 'PCM16 WAV · 單聲道或立體聲 · 上限 60 秒、24 MiB',
     choose: '選擇 WAV', rate: '播放取樣率', play: '播放', cut: '停止播放', level: '嘴型音量',
     empty: '尚未選擇檔案', reading: '正在讀取…', ready: '可以播放', playing: '正在播放',
     stopped: '已停止', finished: '播放完畢', interrupted: '播放中斷', error: '播放失敗',
     file: '不支援此 WAV，請檢查格式、大小和長度。', read: '讀取失敗，請重新選擇檔案。',
     audio: '音訊無法使用，請檢查輸出裝置後重試。', owner: '音訊使用中，請停止其他播放後重試。',
-    check: '檢查資源', cancel: '取消檢查', idle: '預設角色資源',
+    check: '檢查資源', accept: '接受資源檢查', cancel: '取消檢查', idle: '預設角色資源',
     checking: '正在檢查', done: '檢查完成', cancelled: '已取消', failed: '檢查失敗',
   },
   ja: {
     title: 'オフライン音声ラボ', collapse: '折りたたむ', expand: '展開する', close: '閉じる',
-    privacy: '端末内で口の動きを確認します。マイク、アップロード、AI モデルは使いません。',
+    privacy: 'オフラインでのプロトコル再生のみ。リアルタイムモデルへの接続、マイクの使用、アップロードはありません。',
     format: 'PCM16 WAV · モノラルまたはステレオ · 最大 60 秒、24 MiB',
     choose: 'WAV を選択', rate: '再生サンプルレート', play: '再生', cut: '再生停止', level: 'リップシンク音量',
     empty: 'ファイル未選択', reading: '読み込み中…', ready: '再生可能', playing: '再生中',
     stopped: '停止しました', finished: '再生完了', interrupted: '再生中断', error: '再生失敗',
     file: 'WAV の形式、サイズ、長さを確認してください。', read: '読み込み失敗。ファイルを選び直してください。',
     audio: '音声出力を確認して再試行してください。', owner: '音声が使用中です。他の再生を停止してください。',
-    check: '素材を確認', cancel: '確認を中止', idle: '初期キャラクターの素材',
+    check: '素材を確認', accept: '素材の確認を承認', cancel: '確認を中止', idle: '初期キャラクターの素材',
     checking: '確認中', done: '確認完了', cancelled: '中止しました', failed: '確認失敗',
   },
   ko: {
     title: '오프라인 음성 실험실', collapse: '접기', expand: '펼치기', close: '닫기',
-    privacy: '기기에서 입 모양을 확인합니다. 마이크 사용, 오디오 업로드, AI 모델 호출은 없습니다.',
+    privacy: '오프라인 프로토콜 재생 전용입니다. 실시간 모델 연결, 마이크 사용, 업로드는 없습니다.',
     format: 'PCM16 WAV · 모노 또는 스테레오 · 최대 60초, 24 MiB',
     choose: 'WAV 선택', rate: '재생 샘플링 속도', play: '재생', cut: '재생 중지', level: '입 모양 음량',
     empty: '선택한 파일 없음', reading: '읽는 중…', ready: '재생 준비 완료', playing: '재생 중',
     stopped: '재생 중지됨', finished: '재생 완료', interrupted: '재생 중단됨', error: '재생 실패',
     file: 'WAV 형식, 크기와 길이를 확인하세요.', read: '파일을 읽을 수 없습니다. 다시 선택하세요.',
     audio: '오디오 출력을 확인하고 다시 시도하세요.', owner: '오디오가 사용 중입니다. 다른 재생을 중지하세요.',
-    check: '리소스 확인', cancel: '확인 취소', idle: '기본 캐릭터 리소스',
+    check: '리소스 확인', accept: '리소스 확인 승인', cancel: '확인 취소', idle: '기본 캐릭터 리소스',
     checking: '확인 중', done: '확인 완료', cancelled: '취소됨', failed: '확인 실패',
   },
 };
@@ -89,11 +89,13 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
         <bdi></bdi>
       </div>
       <div class="lab-row">
-        <select><option value="24000">24 kHz</option><option value="48000">48 kHz</option></select>
+        <select><option value="24000">GPT-Live · 24 kHz</option><option value="48000">MOSS · 48 kHz</option></select>
         <button type="button" class="lab-play"></button>
+      </div>
+      <div class="lab-row lab-readout">
+        <p id="voice-lab-playback" role="status"></p>
         <label class="lab-level">RMS <meter min="0" max="1" value="0"></meter></label>
       </div>
-      <p id="voice-lab-playback" role="status"></p>
       <div class="lab-row lab-assets">
         <button type="button" class="lab-check"></button>
         <span id="voice-lab-check" role="status"></span>
@@ -131,7 +133,7 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
     playback.hidden = phase === 'empty';
     playback.classList.toggle('lab-error', phase === 'error');
     if (playback.textContent !== message) playback.textContent = message;
-    check.textContent = checking ? labels.cancel : labels.check;
+    check.textContent = checking ? labels.cancel : state.proposed ? labels.accept : labels.check;
     assets.classList.toggle('lab-error', task === 'failed');
     const progress = total > 0 && task !== 'idle' ? ` · ${checked}/${total} · ${(bytes / 1048576).toFixed(2)} MiB` : '';
     if (assets.textContent !== labels[task] + progress) assets.textContent = labels[task] + progress;

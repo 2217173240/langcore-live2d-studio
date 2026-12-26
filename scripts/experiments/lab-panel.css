@@ -64,6 +64,11 @@
 }
 
 #voice-lab [aria-expanded="false"] svg { transform: rotate(180deg); }
+#voice-lab select {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 6px;
+}
 #voice-lab .lab-play {
   min-width: 76px;
   background: var(--md-sys-color-primary);
@@ -89,7 +94,8 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
-#voice-lab :is(.lab-row, #voice-lab-playback) { margin-top: 8px; }
+#voice-lab .lab-row { margin-top: 8px; }
+#voice-lab .lab-readout:has([hidden]) { display: none; }
 #voice-lab-format { margin-top: 4px; }
 #voice-lab bdi {
   overflow: hidden;
@@ -117,11 +123,27 @@
     bottom: 76px;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 1023px) {
   #voice-lab:has([aria-expanded="false"]) {
     inset-inline-start: auto;
     inset-inline-end: max(10px, env(safe-area-inset-right));
     bottom: calc(max(10px, env(safe-area-inset-bottom)) + 124px);
   }
   #voice-lab:has([aria-expanded="false"]) h2 { display: none; }
+}
+@media (max-width: 1023px) and (orientation: portrait) {
+  #voice-lab { max-height: 54dvh; }
+  /* Keep the collapsed lab above Studio's 42dvh mobile sheet and its toolbar. */
+  #root:has(.studio-sheet) ~ #voice-lab:has([aria-expanded="false"]) {
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 74px + 42dvh);
+  }
+}
+@media (max-width: 1023px) and (orientation: landscape) {
+  /* Studio docks its sheet on the right in landscape. */
+  #voice-lab { max-height: calc(100dvh - 80px); width: min(370px, 44vw); }
+  #root:has(.studio-sheet) ~ #voice-lab:has([aria-expanded="false"]) {
+    inset-inline-end: auto;
+    inset-inline-start: max(10px, env(safe-area-inset-left));
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 66px);
+  }
 }
