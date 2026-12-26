@@ -220,6 +220,11 @@ interface MainStageScratch {
 
 const UNINIT = Symbol('uninitialized');
 
+interface DrawnStage {
+  manifest: RigManifest | null;
+  cast: StageCast | null;
+}
+
 function copyNumberArrayInPlace(src: readonly number[], dst: number[]): number[] {
   dst.length = src.length;
   for (let i = 0; i < src.length; i += 1) {
@@ -235,8 +240,8 @@ function copyNumberArrayInPlace(src: readonly number[], dst: number[]): number[]
  */
 export function useMainStageRenderLoop(
   opts: UseMainStageRenderLoopOptions
-): React.RefObject<RigManifest | null> {
-  const drawnManifestRef = useRef<RigManifest | null>(null);
+): React.RefObject<DrawnStage> {
+  const drawnStageRef = useRef<DrawnStage>({ manifest: null, cast: null });
   const scratchRef = useRef<MainStageScratch | typeof UNINIT>(UNINIT);
   if (scratchRef.current === UNINIT) {
     scratchRef.current = {
@@ -487,6 +492,8 @@ export function useMainStageRenderLoop(
         pauseMainRender:
           obsPauseRenderRef.current && !holoCardOpenRef.current && !mobileFeedbackViewRef.current,
       });
+      // A paused or redirected tick leaves the old pixels in the Studio canvas.
+      drawnStageRef.current.manifest = null;
       if (loopPolicy.skipFrame) {
         return;
       }
@@ -1006,8 +1013,10 @@ export function useMainStageRenderLoop(
           const sizeOverride = resolvePetRenderSizeOverride(stageScratch.resizeDefer, now);
           rendererRef.current?.render(finalParams, effectiveOpts, sizeOverride);
         }
-        // A freshly uploaded rig can still be waiting for its first Studio frame.
-        drawnManifestRef.current = holoCardOpenRef.current ? null : rendererRef.current?.getManifest() ?? null;
+        if (!holoCardOpenRef.current && !(castActive && mobileFeedbackViewRef.current)) {
+          drawnStageRef.current.cast = cast;
+          drawnStageRef.current.manifest = rendererRef.current?.getManifest() ?? null;
+        }
       }
 
       if (loopPolicy.syncUiState) {
@@ -1036,5 +1045,5 @@ export function useMainStageRenderLoop(
       }
     },
   });
-  return drawnManifestRef;
+  return drawnStageRef;
 }

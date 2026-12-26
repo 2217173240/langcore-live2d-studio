@@ -2440,7 +2440,7 @@ export function App() {
   );
 
   // Main 60-120 FPS animation loop (zero per-frame React FPS state re-renders, zero working-object alloc)
-  const drawnManifestRef = useMainStageRenderLoop({
+  const drawnStageRef = useMainStageRenderLoop({
     isObsMode,
     pipWindow,
     idleTelemetry: IDLE_TELEMETRY,
@@ -4669,12 +4669,17 @@ export function App() {
   const handleSnapshot = useCallback(() => {
     const renderer = rendererRef.current;
     const mainCanvas = canvasRef.current;
-    const drawn = drawnManifestRef.current;
+    const drawn = drawnStageRef.current.manifest;
     if (!renderer || !mainCanvas || drawn?.packId !== activePack.id) return showToast(t.snapshotFailed);
-    const gl = mainCanvas.getContext('webgl2');
+    const readable = (canvas: HTMLCanvasElement) => {
+      const gl = canvas.getContext('webgl2');
+      return stageRef.current?.contains(canvas) && gl && !gl.isContextLost() &&
+        gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0;
+    };
     const ready = () =>
-      drawnManifestRef.current === drawn && isRendererManifestActive(renderer, drawn) &&
-      gl && !gl.isContextLost() && gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0;
+      !miniStageOpenRef.current && !petOpenRef.current && !holoCardOpenRef.current && !sarCardOpenRef.current &&
+      drawnStageRef.current.cast === stageCast && stageCastRef.current === stageCast &&
+      drawnStageRef.current.manifest === drawn && isRendererManifestActive(renderer, drawn) && readable(mainCanvas);
     if (!ready()) return showToast(t.snapshotFailed);
     const filename = `${activePack.id}-live2d-${Date.now()}.png`;
     const download = (href: string) => {
@@ -4700,6 +4705,13 @@ export function App() {
     }
     // Every actor canvas covers the whole stage at the same pixel size, so they stack 1:1.
     const compose = (backdrop: HTMLImageElement | null) => {
+      const behind: HTMLCanvasElement[] = [];
+      const inFront: HTMLCanvasElement[] = [];
+      for (const guest of guests) {
+        const canvas = guestRuntimesRef.current.get(guest.key)?.getDrawnCanvas(guest.characterId);
+        if (!canvas || !readable(canvas)) return showToast(t.snapshotFailed);
+        (guest.front ? inFront : behind).push(canvas);
+      }
       const out = document.createElement('canvas');
       out.width = mainCanvas.width;
       out.height = mainCanvas.height;
@@ -4715,18 +4727,9 @@ export function App() {
         const h = backdrop.height * scale;
         ctx.drawImage(backdrop, (out.width - w) / 2, (out.height - h) / 2, w, h);
       }
-      const drawGuests = (front: boolean) => {
-        for (const guest of guests) {
-          if (guest.front !== front) continue;
-          const el = stageRef.current?.querySelector<HTMLCanvasElement>(
-            `canvas[data-stage-guest="${guest.key}"]`
-          );
-          if (el && el.width > 0 && el.height > 0) ctx.drawImage(el, 0, 0, out.width, out.height);
-        }
-      };
-      drawGuests(false);
+      for (const canvas of behind) ctx.drawImage(canvas, 0, 0, out.width, out.height);
       ctx.drawImage(mainCanvas, 0, 0);
-      drawGuests(true);
+      for (const canvas of inFront) ctx.drawImage(canvas, 0, 0, out.width, out.height);
       download(out.toDataURL('image/png'));
     };
     if (!backdropUrl) {
@@ -4740,12 +4743,13 @@ export function App() {
     backdrop.src = backdropUrl;
   }, [
     activePack.id,
-    drawnManifestRef,
+    drawnStageRef,
+    guestRuntimesRef,
     visibleStageTheme,
     renderOptions.backgroundImageUrl,
     renderOptions.backgroundStyle,
     showToast,
-    stageCast.guests,
+    stageCast,
     renderOptions.backgroundColorId,
     t.snapshotFailed,
     t.toastSnapshotSaved,

@@ -66,6 +66,7 @@ export class GuestActorRuntime {
   };
   private loadController: AbortController | null = null;
   private loadSeq = 0;
+  private drawnSeq = -1;
   private ready = false;
   private disposed = false;
 
@@ -94,6 +95,13 @@ export class GuestActorRuntime {
 
   public isReady(): boolean {
     return this.ready && !this.disposed && Boolean(this.renderer);
+  }
+
+  /** A restored context needs a new frame even if the same actor is still on stage. */
+  public getDrawnCanvas(characterId: GuestActor['characterId']): HTMLCanvasElement | null {
+    return this.isReady() && this.drawnSeq === this.loadSeq && this.renderer?.getManifest()?.packId === characterId
+      ? this.canvas
+      : null;
   }
 
   public getLoadSeq(): number {
@@ -177,6 +185,7 @@ export class GuestActorRuntime {
       actor.linked ? externalForce : undefined
     );
     renderer.render(finalParams, applyActorView(stageView, actor, this.view));
+    this.drawnSeq = this.loadSeq;
   }
 
   public dispose(): void {
