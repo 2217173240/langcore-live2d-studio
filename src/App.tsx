@@ -2822,12 +2822,14 @@ export function App() {
       }
       return;
     }
-    if (trackerRef.current.isRunning() || cameraStartRef.current) {
+    if (cameraStartRef.current) {
+      clearCamera();
+    } else if (trackerRef.current.isRunning()) {
       stopWebcam();
     } else {
       void startWebcam();
     }
-  }, [restorePrivacyMode, startWebcam, stopWebcam, trackerRef]);
+  }, [clearCamera, restorePrivacyMode, startWebcam, stopWebcam, trackerRef]);
 
   const retryCharacterLoad = useCallback(() => {
     if (rendererRef.current) setContextRestoreTick((n) => n + 1);
@@ -3284,6 +3286,7 @@ export function App() {
 
       if (mode === 'gyro') {
         if (trackingModeRef.current === 'gyro' && gyroTrackerRef.current.isRunning()) {
+          if (cameraStartRef.current) clearCamera();
           gyroTrackerRef.current.calibrateNeutral();
           showToast(t.toastGyroCalibrated);
           return;
@@ -3344,6 +3347,13 @@ export function App() {
         return;
       }
 
+      // startWebcam commits the mode once the stream is usable. Keep the current driver until then.
+      if (mode === 'webcam' && getTrackingSource() === 'webcam' && !trackerRef.current.isRunning()) {
+        if (isMobileRef.current) setMobileSheet('tracking');
+        void startWebcam();
+        return;
+      }
+
       stopGyro(false);
 
       if (shouldRestorePrivacyOnModeChange(mode) && (trackerRef.current.isRunning() || cameraStartRef.current)) {
@@ -3366,12 +3376,6 @@ export function App() {
       }
       trackingModeRef.current = mode;
       setTrackingMode(mode);
-      if (mode === 'webcam' && getTrackingSource() === 'webcam' && !trackerRef.current.isRunning()) {
-        if (isMobileRef.current) {
-          setMobileSheet('tracking');
-        }
-        void startWebcam();
-      }
     },
     [
       clearCamera,

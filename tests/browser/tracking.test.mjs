@@ -104,7 +104,7 @@ browserTest('changing microphone releases the old audio stream and requests the 
   });
 });
 
-browserTest('Studio remembers the camera cap and mirror, restores privacy and permits retry after failed capture', async (_t, { page, origin }) => {
+browserTest('Studio remembers camera preferences and preserves the current mode on cancellation and denial', async (_t, { page, origin }) => {
   await page.goto(origin + '/?character=langcore');
   const button = (name) => page.getByRole('button', { name, exact: true });
   const cap = page.locator('[data-webcam-fps-cap]').getByRole('button', { name: '30 FPS' });
@@ -120,10 +120,32 @@ browserTest('Studio remembers the camera cap and mirror, restores privacy and pe
   assert.equal(await button('Mirror').getAttribute('aria-pressed'), 'false');
   assert.equal(await privacy.getAttribute('aria-pressed'), 'true');
 
+  // Hold the browser's real permission result until the user has cancelled the request.
+  const resume = await page.evaluateHandle(() => {
+    const media = navigator.mediaDevices;
+    const request = media.getUserMedia;
+    const gate = Promise.withResolvers();
+    media.getUserMedia = constraints => {
+      media.getUserMedia = request;
+      return media.getUserMedia(constraints).finally(() => gate.promise);
+    };
+    return gate.resolve;
+  });
+  await button('Manual').click();
   await privacy.click();
   await button('Turn Off').click();
   await camera.click();
+  await button('Cancel camera start').click();
+  await resume.evaluate(release => release());
+  assert.equal(await privacy.getAttribute('aria-pressed'), 'true');
+  assert.equal(await button('Manual').getAttribute('aria-pressed'), 'true');
+
+  await button('Demo').click();
+  await privacy.click();
+  await button('Turn Off').click();
+  await button('Track').click();
   await page.getByRole('alert').filter({ hasText: /camera/i }).first().waitFor();
+  assert.equal(await button('Demo').getAttribute('aria-pressed'), 'true');
   assert.equal(await privacy.getAttribute('aria-pressed'), 'true');
   assert.equal(await camera.getAttribute('aria-busy'), 'false');
   assert.equal(await camera.textContent(), 'Start Tracking');
