@@ -1,9 +1,23 @@
 import assert from 'node:assert/strict';
 import { browserTest } from '../helpers/browser.mjs';
 
+async function waitForCharacter(page, stage) {
+  // The toolbar can mount before the character has been drawn.
+  await page.waitForFunction(stage => {
+    const pip = stage === 'pip' ? window.documentPictureInPicture.window?.document : null;
+    if (stage === 'pip' && !pip?.querySelector('.mini-stage-tools button:enabled')) return false;
+    const canvas = pip ? pip.querySelector('canvas') : document.querySelector('main canvas.stage-canvas-transition');
+    if (!canvas) return false;
+    const probe = document.createElement('canvas').getContext('2d');
+    probe.drawImage(canvas, 0, 0, probe.canvas.width, probe.canvas.height);
+    const rgba = probe.getImageData(0, 0, probe.canvas.width, probe.canvas.height).data;
+    return rgba.some((v, i) => i % 4 === 3 && v > 0);
+  }, stage);
+}
+
 async function popOut(page, button) {
   await button.click();
-  await page.waitForFunction(() => window.documentPictureInPicture.window?.document.querySelector('.mini-stage-tools'));
+  await waitForCharacter(page, 'pip');
   await page.bringToFront();
 }
 
@@ -49,7 +63,7 @@ browserTest('the local bridge offers Desktop Pet only when Electron can launch i
   }
   assert.equal(await pet.count(), 0);
   assert.equal(launches.length, 0);
-});
+}, { nativePopups: true });
 
 browserTest('the mini stage respects screen-only and print-only styles, including linked stylesheets', async (_, { page, origin }) => {
   await page.goto(origin + '/__blank');
@@ -106,7 +120,7 @@ browserTest('a failed Mini Stage can be recalled or retried in the same floating
   const alert = page.getByRole('alert');
   const angle = page.locator('[data-parameter="ParamAngleX"] input');
   await angle.waitFor();
-  await page.locator('.animate-spin').first().waitFor({ state: 'hidden' });
+  await waitForCharacter(page, 'studio');
   const initial = await angle.inputValue();
   await angle.press('End');
   const edited = await angle.inputValue();
@@ -123,14 +137,14 @@ browserTest('a failed Mini Stage can be recalled or retried in the same floating
   const pip = await page.evaluateHandle(() => window.documentPictureInPicture.window);
   await page.unroute('**/MiniStagePipView.tsx*');
   await alert.getByRole('button', { name: 'Retry' }).click();
-  await page.waitForFunction(() => window.documentPictureInPicture.window?.document.querySelector('.mini-stage-tools'));
+  await waitForCharacter(page, 'pip');
   assert.ok(await pip.evaluate(win => win === window.documentPictureInPicture.window));
   await closeFromStudio(page, page.getByRole('button', { name: 'Recall to Studio', exact: true }).first());
   await open.waitFor();
   assert.equal(await angle.inputValue(), edited);
   await page.keyboard.press('Control+z');
   assert.equal(await angle.inputValue(), initial);
-});
+}, { nativePopups: true });
 
 browserTest('a floating mini stage yields its window to Holo Card and Studio can be recalled', async (t, { page, origin }) => {
   await page.route('**/api/pet/status', route => route.abort());
@@ -159,7 +173,12 @@ browserTest('a floating mini stage yields its window to Holo Card and Studio can
   await page.locator('.holo-studio').waitFor();
   await page.getByRole('button', { name: 'Exit card mode', exact: true }).first().click();
   await open.waitFor();
-  await popOut(page, open);
+  // Recall the next window as soon as controls mount, even if the rig is still loading.
+  await open.click();
+  await page.waitForFunction(() => window.documentPictureInPicture.window?.document.querySelector('.mini-stage-tools'));
+  await page.bringToFront();
   await closeFromStudio(page, page.getByRole('button', { name: 'Recall to Studio', exact: true }).first());
   await open.waitFor();
-});
+  await page.keyboard.press('?');
+  await page.locator('dialog[open] kbd').first().waitFor();
+}, { nativePopups: true });
