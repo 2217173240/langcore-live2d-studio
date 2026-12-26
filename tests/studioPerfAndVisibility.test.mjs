@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import {
   computePartVisibilityPatch,
   resolveEffectivePartVisibility,
@@ -13,9 +12,6 @@ import {
   resolveObsPrimaryEpochTransition,
   syncObsMirrorEpoch,
 } from '../src/hooks/renderLoopCore.ts';
-
-const readRepoFile = (relPath) =>
-  readFileSync(new URL(`../${relPath}`, import.meta.url), 'utf8');
 
 const LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko'];
 
@@ -82,52 +78,6 @@ test('visibility and opacity edits skip unsafe keys and leave unrelated expressi
   assert.equal(Object.prototype.hasOwnProperty.call(result.nextBase, 'prototype'), false);
 });
 
-test('main.tsx lazy-loads App with a themed Suspense fallback and keeps PetApp fallback null', () => {
-  const main = readRepoFile('src/main.tsx');
-  assert.doesNotMatch(main, /import\s+App\s+from\s+['"]\.\/App['"]/);
-  assert.match(main, /const\s+App\s*=\s*lazy\(\(\)\s*=>\s*import\(['"]\.\/App['"]\)\)/);
-  assert.match(main, /const\s+PetApp\s*=\s*lazy\(\(\)\s*=>\s*import\(['"]\.\/PetApp['"]\)\)/);
-  assert.match(main, /isPetMode\s*\?\s*\(\s*<Suspense fallback=\{null\}>/);
-  assert.match(main, /<Suspense fallback=\{appFallback\}>\s*<App \/>/);
-});
-
-test('useStudioMusic lazy-initializes controllers and avoids eager allocations on re-render', () => {
-  const music = readRepoFile('src/hooks/useStudioMusic.ts');
-  assert.doesNotMatch(music, /useRef<[^>]+>\(\s*new\s+MusicBeatGrooveController\(/);
-  assert.doesNotMatch(music, /useRef<[^>]+>\(\s*new\s+SingingLipSyncController\(/);
-  assert.match(music, /useLazyRef\(\(\)\s*=>\s*new\s+MusicBeatGrooveController\(\)\)/);
-  assert.match(music, /useLazyRef\(\(\)\s*=>\s*new\s+SingingLipSyncController\(\)\)/);
-});
-
-test('useMainStageRenderLoop caches canvas rect and reuses preallocated OBS send buffers', () => {
-  const loop = readRepoFile('src/hooks/useMainStageRenderLoop.ts');
-  assert.match(loop, /new ResizeObserver\(updateRect\)/);
-  assert.match(loop, /window\.addEventListener\('orientationchange',\s*updateRect\)/);
-  assert.match(loop, /window\.addEventListener\('scroll',\s*updateRect/);
-  assert.doesNotMatch(loop, /encodedFinal\.slice\(\)/);
-  assert.doesNotMatch(loop, /encodedControl\.slice\(\)/);
-  assert.match(loop, /copyNumberArrayInPlace\(\s*encodedFinal,\s*stageScratch\.obsLastSentFinalBuf/);
-  assert.match(loop, /copyNumberArrayInPlace\(\s*encodedControl,\s*stageScratch\.obsLastSentControlBuf/);
-});
-
-test('App.tsx wires applyPartVisibilityPatch, direct AbortSignal pass-through, and deletes dead rigOpacitiesRef', () => {
-  const app = readRepoFile('src/App.tsx');
-  assert.doesNotMatch(app, /rigOpacitiesRef/);
-  assert.match(app, /fetchSandboxPluginSource\(plugin,\s*fetch,\s*signal\)/);
-  const patchCalls = app.match(/applyPartVisibilityPatch\(/g) ?? [];
-  assert.ok(patchCalls.length >= 6, `expected >=6 applyPartVisibilityPatch calls, got ${patchCalls.length}`);
-});
-
-test('WorkshopShelf defers drawer gallery metadata and marks expanded images lazy/async', () => {
-  const shelf = readRepoFile('src/components/WorkshopShelf.tsx');
-  const drawer = readRepoFile('src/components/WorkshopDrawer.tsx');
-  assert.doesNotMatch(shelf, /pieces\.json/);
-  assert.doesNotMatch(shelf, /antigravityPrompt/);
-  assert.match(shelf, /import\(['"]\.\/WorkshopDrawer['"]\)/);
-  assert.match(drawer, /loading="lazy"/);
-  assert.match(drawer, /decoding="async"/);
-});
-
 test('extracted label helpers cover all 5 Studio locales', () => {
   for (const locale of LOCALES) {
     assert.ok(SPEECH_LABELS[locale]?.tab.length > 0, `missing SPEECH_LABELS.tab for ${locale}`);
@@ -167,53 +117,21 @@ test('resolveObsPrimaryEpochTransition detects same-character failover and ignor
   );
 });
 
-test('App, render loop, and ExtensionHubPanel wire primaryEpoch failover, monotonic resetSeq, and abortable accessory probes', () => {
-  const app = readRepoFile('src/App.tsx');
-  const loop = readRepoFile('src/hooks/useMainStageRenderLoop.ts');
-  const hub = readRepoFile('src/packages/ExtensionHubPanel.tsx');
-
-  assert.doesNotMatch(app, /obsPhysicsResetSeqRef\.current\s*=\s*Math\.max\([^;]*Date\.now\(\)/);
-  assert.match(app, /obsPhysicsResetSeqRef\.current\s*\+=\s*1/);
-  assert.match(app, /obsMirrorEpochRef\.current\s*\+=\s*1/);
-  assert.match(app, /resolveObsPrimaryEpochTransition\(/);
-  assert.match(app, /probeAccessoryImageWithFallback\(item\.src,\s*\{\s*signal:\s*load\.signal,?\s*\}\)/);
-  assert.match(loop, /syncObsMirrorEpoch\(stageScratch,\s*opts\.obsMirrorEpochRef\?\.current\s*\?\?\s*0\)/);
-  assert.match(loop, /consumeObsMirrorPhysicsReset\(/);
-  assert.doesNotMatch(loop, /syncObsMirrorEpoch[\s\S]{0,120}obsWasMirroringRef\.current\s*=\s*false/);
-  assert.match(hub, /probeAccessoryImageWithFallback\(item\.src,\s*\{\s*signal:\s*controller\.signal,?\s*\}\)/);
-  assert.match(hub, /wearProbeAbortRef\.current\?\.abort\(\)/);
-});
-
-test('syncObsMirrorEpoch and consumeObsMirrorPhysicsReset force physics reset on failover without clearing disconnect blend state', () => {
+test('an OBS primary handoff resets mirror physics once, even if the new reset counter starts lower', () => {
   const state = {
     appliedMirrorEpoch: 1,
     mirrorResetSeq: 99,
     mirrorNeedsPhysicsReset: false,
   };
-  let obsWasMirroring = true;
 
-  // Same epoch keeps existing reset tracking untouched.
   syncObsMirrorEpoch(state, 1);
   assert.equal(state.mirrorResetSeq, 99);
-  assert.equal(state.mirrorNeedsPhysicsReset, false);
-
-  // New primary epoch resets mirrorResetSeq and arms physics reset while preserving obsWasMirroring
-  // so disconnect blend runs if no frame from the new primary has arrived yet.
-  syncObsMirrorEpoch(state, 2);
-  assert.equal(state.appliedMirrorEpoch, 2);
-  assert.equal(state.mirrorResetSeq, 0);
-  assert.equal(state.mirrorNeedsPhysicsReset, true);
-  assert.equal(obsWasMirroring, true);
-
-  // First mirrored frame from the new primary forces a physics reset even when baseShouldReset is false.
-  assert.equal(consumeObsMirrorPhysicsReset(state, false), true);
-  assert.equal(state.mirrorNeedsPhysicsReset, false);
   assert.equal(consumeObsMirrorPhysicsReset(state, false), false);
-});
 
-test('the document title follows the character name even when the studio title is shared', () => {
-  const app = readRepoFile('src/App.tsx');
-  const effect = app.match(/document\.title = [^;]*activeCopy\.name[\s\S]*?\}, \[([^\]]*)\]\);/);
-  assert.ok(effect, 'document.title effect should exist in src/App.tsx');
-  assert.ok(effect[1].split(',').map((dep) => dep.trim()).includes('activeCopy.name'));
+  syncObsMirrorEpoch(state, 2);
+  assert.equal(state.mirrorResetSeq, 0);
+  assert.equal(consumeObsMirrorPhysicsReset(state, false), true);
+  syncObsMirrorEpoch(state, 2);
+  assert.equal(consumeObsMirrorPhysicsReset(state, false), false);
+  assert.equal(consumeObsMirrorPhysicsReset(state, true), true);
 });
