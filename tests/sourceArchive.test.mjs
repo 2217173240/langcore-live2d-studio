@@ -65,7 +65,7 @@ test('production ZIP ships the single-character art, notices, README and runnabl
   assert.deepEqual(new Set(images), new Set(['public/model/avatar.png', ...textures]));
   assert.deepEqual(paths.filter(path => path.endsWith('/pack.json')), ['src/characters/langcore/pack.json']);
   assert.equal(paths.some(path => path.startsWith('public/characters/')), false);
-  for (const path of ['scripts/texture-viewer/index.html', 'LICENSE', 'docs/ASSETS_LICENSE.md', 'public/model/NOTICE.txt', 'public/model/rig.json', ...images]) {
+  for (const path of ['scripts/texture-viewer/index.html', 'scripts/qa/slider-interaction.html', 'LICENSE', 'docs/ASSETS_LICENSE.md', 'public/model/NOTICE.txt', 'public/model/rig.json', ...images]) {
     assert.ok(read(path).equals(readFileSync(path)), path);
   }
   // Derive expected test and helper files from the checkout, independently of the ZIP manifest.
