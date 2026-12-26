@@ -24,22 +24,26 @@ test('VTube Studio exports retain helper sources, notices and the full code lice
   }
   assert.match(byPath.get('STUDIO-NOTICE.md'), /licenses\/AGPL-3\.0\.txt/);
   const guide = byPath.get('AGENTS.md');
-  assert.match(guide, /^# 给 AI 的说明$/m);
+  assert.match(guide, /^# .*\p{Script=Han}/mu);
+  assert.match(guide, /\(#instructions-for-the-ai\)/);
   assert.match(guide, /^# Instructions for the AI$/m);
   assert.match(guide, /SHA-256/);
   assert.match(guide, /vts-kit\/AGENTS\.md/);
 });
 
-test('all VTS handoff prompts point to the bundled guide without assuming a missing section', () => {
+test('all VTS handoffs show the current export counts and point to both conversion routes', () => {
   for (const locale of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko']) {
     const message = buildKitPrompt(locale);
-    const dialog = CUBISM_EXPORT_COPY[locale].dialogBody(84, 8);
     assert.match(message, /AGENTS\.md/, locale);
     assert.match(message, /VTube Studio/, locale);
-    assert.doesNotMatch(message, /最后怎么汇报/, locale);
-    assert.match(dialog, /AGENTS\.md/, locale);
-    assert.match(dialog, /Windows/, locale);
-    assert.match(dialog, /PROMPT\.md/, locale);
+    const { dialogBody } = CUBISM_EXPORT_COPY[locale];
+    for (const [layers, expressions] of [[47, 10], [84, 8]]) {
+      const dialog = dialogBody(layers, expressions);
+      assert.deepEqual(dialog.match(/\d+/g)?.slice(0, 2).map(Number), [layers, expressions], locale);
+      assert.match(dialog, /AGENTS\.md/, locale);
+      assert.match(dialog, /Windows/, locale);
+      assert.match(dialog, /PROMPT\.md/, locale);
+    }
   }
   assert.match(CUBISM_EXPORT_COPY.en.dialogBody(84, 8), /English and Chinese/);
   assert.match(buildKitPrompt('en'), /Ask me before downloading.*before copying/);
