@@ -239,6 +239,28 @@ test('model: pending saves follow the character and layer across a reload or a r
   assert.equal(await refreshSavedPart(state, staging, 'kimi', part, saved, {}, assert.fail), null);
 });
 
+test('model: a delayed save reply cannot replace a newer disk image already loaded from another tab', async () => {
+  const original = { id: 'eye', src: './kimi/eye.png' };
+  const current = { ...original, stats: { width: 126, sha256: 'newer', readOrder: 30 } };
+  const state = {
+    charId: 'kimi', selectedId: 'eye', parts: [current],
+    diskImages: new Map([['eye', 'newer PNG']]), channelCache: new Map(),
+  };
+  const earlier = { width: 84, sha256: 'earlier', readOrder: 20 };
+  const staging = createStagingStore();
+  const saved = { img: 'earlier PNG' };
+  const update = await refreshSavedPart(state, staging, 'kimi', original, saved, earlier, assert.fail);
+  assert.equal(update, null);
+  assert.equal(state.diskImages.get('eye'), 'newer PNG');
+  assert.equal(current.stats.width, 126);
+
+  // The opposite ordering must still refresh a list fetched before the write.
+  current.stats.readOrder = 10;
+  await refreshSavedPart(state, staging, 'kimi', original, saved, earlier, async () => 'written PNG');
+  assert.equal(state.diskImages.get('eye'), 'written PNG');
+  assert.equal(current.stats.width, 84);
+});
+
 test('model: a failed preview fetch uses the PNG already written and clears only that save', async () => {
   const part = { id: 'eye', src: './kimi/eye.png', stats: { width: 42 } };
   const state = {
@@ -651,7 +673,9 @@ test('server: mouth-only scope, bad-PNG safety, hi-res save preserving rig.json 
     assert.equal(saveJson.stats.height, 80);
     assert.equal(saveJson.stats.sha256, hiResHash);
     const reloaded = await (await fetch(`${base}/api/parts?char=demo&scope=all`)).json();
-    assert.equal(reloaded.parts.find((p) => p.id === 'mouth_pout').stats.sha256, hiResHash);
+    const reloadedStats = reloaded.parts.find((p) => p.id === 'mouth_pout').stats;
+    assert.equal(reloadedStats.sha256, hiResHash);
+    assert.ok(reloadedStats.readOrder > saveJson.stats.readOrder);
     assert.equal(sha256(fs.readFileSync(poutPath)), hiResHash);
 
     // Backup contains exact original bytes

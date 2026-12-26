@@ -182,6 +182,8 @@ export function takeSaveNotice(state, result) {
 export async function refreshSavedPart(state, staging, charId, original, saved, stats, loadImage) {
   const part = findSaveTarget(state, charId, original);
   if (!part) return null;
+  // A completed reload may already show another tab's later write to this same path.
+  if (part !== original && part.stats?.readOrder > stats.readOrder && part.stats.sha256 !== stats.sha256) return null;
   const rel = String(part.src || '').replace(/^\.\//, '');
   state.cacheBust = Date.now();
   const image = await readDiskImage(loadImage, rel, state.cacheBust, saved.img);
