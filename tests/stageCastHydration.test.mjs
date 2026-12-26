@@ -377,16 +377,22 @@ test('MAX_GUESTS slot cap clears pending immediately once 3 earlier slots are al
   );
 });
 
-test('shouldFlushCastStorageOnAutoLoadComplete preserves stored cast on transient errors and cleans resolved/deleted casts', () => {
-  // Clean completion (no fetch errors): always flush
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('storage', false, false), true);
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('storage', false, true), true);
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('url', false, false), true);
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('url', false, true), true);
-
-  // Fetch error occurred: preserve localStorage unless a URL cast partially hydrated
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('storage', true, false), false);
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('storage', true, true), false);
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('url', true, false), false);
-  assert.equal(shouldFlushCastStorageOnAutoLoadComplete('url', true, true), true);
+test('completion distinguishes an unavailable shared guest from a deleted saved guest', () => {
+  const raw = '_~-0.34~0.00~1.00~l,gh:Studio/missing:demo~0.34~0.00~1.00~l';
+  for (const fromUrl of [false, true]) {
+    const reg = makeRegistry([langcore.id]);
+    const plan = value => createInitialCastHydrationPlan({
+      rawUrlCast: fromUrl ? value : null, rawStoredCast: fromUrl ? null : value,
+      isObsMode: false, hasInitialPackages: true, resolvePackId: reg.resolve,
+    });
+    const { pending, initialCast } = plan(raw);
+    assert.equal(shouldFlushCastStorageOnAutoLoadComplete(pending, false, initialCast), !fromUrl);
+    assert.equal(shouldFlushCastStorageOnAutoLoadComplete(pending, true, initialCast), false);
+    const mixed = plan(raw + ',langcore~0.00~0.00~1.00~l,gh:Studio/b:hero~0.50~0.00~1.00~l');
+    assert.equal(shouldFlushCastStorageOnAutoLoadComplete(mixed.pending, false, mixed.initialCast), true);
+    assert.equal(shouldFlushCastStorageOnAutoLoadComplete(mixed.pending, true, mixed.initialCast), false);
+    reg.register('gh:Studio/b:hero');
+    const step = hydratePendingCastStep(mixed.pending, mixed.initialCast, reg.resolve);
+    assert.equal(shouldFlushCastStorageOnAutoLoadComplete(step.nextPending, true, step.cast), fromUrl);
+  }
 });

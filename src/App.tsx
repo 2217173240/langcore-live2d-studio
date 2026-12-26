@@ -2283,7 +2283,7 @@ export function App() {
         pendingCastRef.current = null;
         if (
           !isObsMode &&
-          shouldFlushCastStorageOnAutoLoadComplete(pending.source, hadError, pending.hydratedAny)
+          shouldFlushCastStorageOnAutoLoadComplete(pending, hadError, stageCastRef.current)
         ) {
           storeCast(stageCastRef.current);
         }

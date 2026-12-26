@@ -373,12 +373,14 @@ export function hydratePendingCastStep(
  * Preserves stored casts across transient package fetch errors while cleaning truly deleted entries.
  */
 export function shouldFlushCastStorageOnAutoLoadComplete(
-  source: PendingCastSource,
+  pending: PendingCastHydration,
   hadError: boolean,
-  hydratedAny: boolean
+  cast: StageCast
 ): boolean {
-  if (!hadError) return true;
-  return source === 'url' && hydratedAny;
+  if (pending.source === 'storage') return !hadError;
+  // An unavailable guest can turn a shared group into a solo view. Like an explicit
+  // solo link, this must leave the recipient's own group intact.
+  return cast.guests.length > 0 && (!hadError || pending.hydratedAny);
 }
 
 /**

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { browserTest } from '../helpers/browser.mjs';
 
+const solo = '_~0.00~0.00~1.00~l';
 const pair = '_~-0.34~0.00~1.00~l,langcore~0.34~0.00~1.00~l';
 const storageKey = 'live2d-studio-stage-cast';
 
@@ -60,6 +61,73 @@ browserTest('adding a guest before a package finishes keeps both the edit and th
   assert.equal(url.searchParams.get('pkg'), 'Studio/a');
   assert.equal(url.searchParams.get('cast'), pair);
   assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), pair);
+  await page.locator('[data-accessory-library-toggle]').first().click();
+  const hub = page.locator('[data-extension-hub]');
+  await hub.getByRole('button', { name: /Installed/ }).click();
+  await hub.getByRole('button', { name: 'Unload Repo' }).click();
+  const afterUnload = await share(page);
+  assert.equal(afterUnload.searchParams.has('pkg'), false);
+  assert.equal(afterUnload.searchParams.has('accessories'), false);
+  assert.equal(afterUnload.searchParams.get('cast'), pair);
+});
+
+browserTest('unloading clears only the saved matching repository and tolerates restricted storage', async (_, { page, origin }) => {
+  await page.goto(origin + '/__blank');
+  const result = await page.evaluate(async () => {
+    const { clearStoredAccessoryRepoOnUnload } = await import('/src/bridge/shareUrl.ts');
+    const { ACCESSORY_REPO_STORAGE_KEY: key, parseGitHubRepoSpec } = await import('/src/accessories/githubAccessoryRepo.ts');
+    localStorage.setItem(key, 'https://github.com/Studio/a');
+    const clear = (storage, spec) => clearStoredAccessoryRepoOnUnload(storage, key, spec, s => parseGitHubRepoSpec(s)?.spec);
+    const unrelated = clear(localStorage, 'Studio/b');
+    const kept = localStorage.getItem(key);
+    const removed = clear(localStorage, 'Studio/a');
+    const iframe = document.createElement('iframe');
+    iframe.sandbox = '';
+    iframe.srcdoc = '<!doctype html>';
+    const loaded = new Promise(resolve => { iframe.onload = resolve; });
+    document.body.appendChild(iframe);
+    await loaded;
+    const restricted = clear(() => iframe.contentWindow.localStorage, 'Studio/a');
+    return { unrelated, kept, removed, remaining: localStorage.getItem(key), restricted };
+  });
+  assert.deepEqual(result, {
+    unrelated: false, kept: 'https://github.com/Studio/a', removed: true, remaining: null, restricted: false,
+  });
+});
+
+browserTest('a shared solo or unavailable guest never clears the recipient’s saved group', async (_, { page, origin }) => {
+  await mountPackages(page);
+  await page.goto(origin + '/?' + new URLSearchParams({ cast: pair }));
+  await page.waitForFunction(key => localStorage.getItem(key) !== null, storageKey);
+  for (const params of [{ cast: solo }, { cast: pair.replace('langcore', 'gh:Studio/a:missing'), pkg: 'Studio/a' }]) {
+    await page.goto(origin + '/?' + new URLSearchParams(params));
+    if (params.pkg) await page.locator('.character-trigger img[src*="/Studio/a/"]').waitFor();
+    assert.equal((await share(page)).searchParams.get('cast'), solo);
+    assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), pair);
+  }
+  await page.goto(origin + '/');
+  await page.locator('[data-stage-guest]').waitFor();
+  assert.equal((await share(page)).searchParams.get('cast'), pair);
+});
+
+browserTest('a retry after a temporary package outage can recover every stored guest', async (_, { page, origin }) => {
+  await mountPackages(page);
+  const first = 'gh:Studio/a:langcore';
+  const last = 'gh:Studio/b:langcore';
+  const cast = pair.replace('langcore', first) + ',' + last + '~0.60~0.00~0.92~lm';
+  await page.goto(origin + '/__blank');
+  await page.evaluate(([key, value]) => localStorage.setItem(key, value), [storageKey, cast]);
+  const offline = '**/Studio/b/main/pack.json';
+  await page.route(offline, route => route.abort());
+  await page.goto(origin + '/?pkg=Studio/b,Studio/a&char=langcore');
+  await page.locator('[data-stage-guest]').waitFor();
+  const partial = await share(page);
+  assert.equal(partial.searchParams.get('cast'), pair.replace('langcore', first));
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), cast);
+  await page.unroute(offline);
+  await page.reload();
+  await page.locator('[data-stage-guest]').nth(1).waitFor();
+  assert.equal((await share(page)).searchParams.get('cast'), cast);
 });
 
 browserTest('Eyes Only stops head and body movement on a shared stage and can be turned off', async (_, { page, origin }) => {

@@ -10,13 +10,8 @@ import {
 import {
   buildStudioShareUrl,
   readCardSettings,
-  clearStoredAccessoryRepoOnUnload,
   resolveAccessoryRepoAfterUnload,
 } from '../src/bridge/shareUrl.ts';
-import {
-  ACCESSORY_REPO_STORAGE_KEY,
-  parseGitHubRepoSpec,
-} from '../src/accessories/githubAccessoryRepo.ts';
 
 test('buildStudioShareUrl emits base stage params and strips stale query/hash fragments', () => {
   const out = buildStudioShareUrl({
@@ -145,65 +140,6 @@ test('buildStudioShareUrl falls back to accessories= when no packages are loaded
   const afterUnloadUrl = new URL(afterUnload);
   assert.equal(afterUnloadUrl.searchParams.get('pkg'), null);
   assert.equal(afterUnloadUrl.searchParams.get('accessories'), null);
-});
-
-test('clearStoredAccessoryRepoOnUnload removes matching legacy repo and ignores others or storage errors', () => {
-  const store = new Map([[ACCESSORY_REPO_STORAGE_KEY, 'https://github.com/Misakago/langcore-live2d-package-template']]);
-  const storage = {
-    getItem: (k) => store.get(k) ?? null,
-    removeItem: (k) => {
-      store.delete(k);
-    },
-  };
-  const normalize = (raw) => parseGitHubRepoSpec(raw)?.spec ?? null;
-
-  assert.equal(
-    clearStoredAccessoryRepoOnUnload(storage, ACCESSORY_REPO_STORAGE_KEY, 'alice/other-repo', normalize),
-    false
-  );
-  assert.equal(store.has(ACCESSORY_REPO_STORAGE_KEY), true);
-
-  assert.equal(
-    clearStoredAccessoryRepoOnUnload(
-      storage,
-      ACCESSORY_REPO_STORAGE_KEY,
-      'Misakago/langcore-live2d-package-template',
-      normalize
-    ),
-    true
-  );
-  assert.equal(store.has(ACCESSORY_REPO_STORAGE_KEY), false);
-
-  const throwingStorage = {
-    getItem() {
-      throw new Error('SecurityError');
-    },
-    removeItem() {
-      throw new Error('SecurityError');
-    },
-  };
-  assert.equal(
-    clearStoredAccessoryRepoOnUnload(
-      throwingStorage,
-      ACCESSORY_REPO_STORAGE_KEY,
-      'Misakago/langcore-live2d-package-template',
-      normalize
-    ),
-    false
-  );
-
-  // Also survives environments where reading window.localStorage getter itself throws SecurityError
-  assert.equal(
-    clearStoredAccessoryRepoOnUnload(
-      () => {
-        throw new Error('SecurityError');
-      },
-      ACCESSORY_REPO_STORAGE_KEY,
-      'Misakago/langcore-live2d-package-template',
-      normalize
-    ),
-    false
-  );
 });
 
 test('MD3 backdrop and package survive sharing together', () => {
