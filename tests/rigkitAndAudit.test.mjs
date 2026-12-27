@@ -242,7 +242,7 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
       role: 'hair_side',
       side: 'L',
       ledGlow: false,
-      clipBy: 'face_base',
+      clipBy: 'eye_L_sclera',
       clipInvert: true,
       maskOnly: false,
       blend: 'multiply',
@@ -251,7 +251,7 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
       swing,
       strand,
       hairMode: 'tuft',
-      grip: { part: 'face_base', at: [148.126, 86.789], mode: 'rigid', at2: [160.5, 92.25], part2: 'ribbon_L' },
+      grip: { part: 'eye_L_sclera', at: [148.126, 86.789], mode: 'rigid', at2: [160.5, 92.25], part2: 'ribbon_L' },
       angleOpacity,
       // Dead 0.9 fields must NOT be persisted
       physicsScale: 0.75,
@@ -264,7 +264,7 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
 
     // Legacy full-canvas part without declarative extras keeps minimal schema
     const legacySheet = makePng(256, 320, (x, y) =>
-      x >= 40 && x < 80 && y >= 140 && y < 200 ? [200, 120, 90, 255] : [0, 0, 0, 0]
+      x >= 140 && x < 180 && y >= 80 && y < 140 ? [200, 120, 90, 255] : [0, 0, 0, 0]
     );
     writer.registerPart({
       id: 'ribbon_L',
@@ -272,7 +272,7 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
       nameZh: 'Left Ribbon',
       group: 'accessory',
       png: legacySheet,
-      pivotPx: [60, 145],
+      pivotPx: [160, 85],
     });
 
     // Native part with autoCropNative + cleanDust
@@ -291,6 +291,7 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
       pivotPx: [75, 45],
       cleanDust: true,
       autoCropNative: true,
+      role: 'hair_bangs',
       hairMode: 'tuft',
     });
 
@@ -345,7 +346,7 @@ test('createAtomicPackWriter preserves native resolution, live rig part fields, 
     assert.deepEqual(hairMeta.strand, strand);
     assert.equal(hairMeta.hairMode, 'tuft');
     assert.deepEqual(hairMeta.grip, {
-      part: 'face_base',
+      part: 'eye_L_sclera',
       at: [148.13, 86.79],
       mode: 'rigid',
       at2: [160.5, 92.25],
@@ -410,7 +411,9 @@ test('createAtomicPackWriter rejects a duplicate part id before overwriting its 
     });
     writer.registerPart(arm([255, 0, 0, 255]));
     assert.throws(() => writer.registerPart(arm([0, 0, 255, 255])), /duplicate part id/);
-    const rig = writer.commit({ modelName: 'Dup' });
+    const rig = writer.commit({
+      modelName: 'Dup', headPivot: [8, 6], eyeLCenter: [10, 4], eyeRCenter: [6, 4], mouthCenter: [8, 5],
+    });
     assert.deepEqual(rig.parts.map((p) => p.id), ['arm_L']);
     const saved = PNG.sync.read(fs.readFileSync(path.join(target, 'parts', 'arm_L.png')));
     assert.deepEqual(readPixel(saved, 6, 6), [255, 0, 0, 255]);
@@ -467,7 +470,9 @@ test('createAtomicPackWriter heals sclera pinholes on full-canvas png parts and 
       healPinholes: false,
     });
 
-    const rig = writer.commit({ modelName: 'Sclera Png' });
+    const rig = writer.commit({
+      modelName: 'Sclera Png', headPivot: [32, 42], eyeLCenter: [40, 32], eyeRCenter: [24, 32], mouthCenter: [32, 38],
+    });
     assert.equal(Buffer.compare(healedSheet.data, healedSnapshot), 0, 'caller healedSheet must not be mutated');
     assert.equal(Buffer.compare(unhealedSheet.data, unhealedSnapshot), 0, 'caller unhealedSheet must not be mutated');
 
