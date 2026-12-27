@@ -536,7 +536,22 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       if (!msg || typeof msg !== 'object') return;
 
       if (msg.type === 'hello' || msg.type === 'capabilities') {
+        const previousCharacterId = entry.capabilities.characterId;
         entry.capabilities = sanitizeCapabilities(entry.role, msg.capabilities);
+        // A client leaving the cached character means the user switched; replaying the agent's
+        // earlier look to the next client would revert that choice everywhere.
+        if (
+          cachedStatePatch?.characterId &&
+          previousCharacterId === cachedStatePatch.characterId &&
+          entry.capabilities.characterId !== previousCharacterId
+        ) {
+          cachedStatePatch = {
+            ...cachedStatePatch,
+            characterId: undefined,
+            expression: undefined,
+            props: undefined,
+          };
+        }
         reconcilePrimary();
         return;
       }
