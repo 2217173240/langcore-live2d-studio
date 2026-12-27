@@ -369,15 +369,17 @@ function matchSynonymRole(stem: string): RigRole | null {
   if (compactHas('eyewhite') || has('sclera')) return Role.EYE_SCLERA;
   if (has('iris')) return Role.EYE_IRIS;
   if (has('pupil')) return Role.EYE_PUPIL;
-  if (compactHas('upperlash') || compactHas('lashupper') || (hasAny(['upper', 'top']) && hasAny(['lash', 'lashes', 'eyelash', 'eyelashes']))) {
+  const hasLash = hasAny(['lash', 'lashes', 'eyelash', 'eyelashes']);
+  if (compactHas('upperlash') || compactHas('lashupper') || (hasAny(['upper', 'top']) && hasLash)) {
     return Role.EYE_LASHES_UPPER;
   }
-  if (compactHas('lowerlash') || compactHas('lashlower') || (hasAny(['lower', 'bottom']) && hasAny(['lash', 'lashes', 'eyelash', 'eyelashes']))) {
+  if (compactHas('lowerlash') || compactHas('lashlower') || (hasAny(['lower', 'bottom']) && hasLash)) {
     return Role.EYE_LASHES_LOWER;
   }
-  if (compactHas('eyeclosed') || compactHas('closedeye') || has('blink') || (has('closed') && hasAny(['eye', 'eyes']))) {
+  if (compactHas('eyeclosed') || compactHas('closedeye') || has('blink') || (has('closed') && (hasLash || hasAny(['eye', 'eyes'])))) {
     return Role.EYE_CLOSED;
   }
+  if (hasLash) return Role.EYE_LASHES_UPPER;
   if (hasAny(['eyebrow', 'eyebrows', 'brow', 'brows'])) return Role.BROW;
   if (hasAny(['eye', 'eyes'])) return Role.EYE_GENERIC;
 
@@ -429,6 +431,10 @@ function matchSynonymRole(stem: string): RigRole | null {
   if (hasAny(['accessory', 'prop'])) {
     return hasAny(['head', 'hair']) ? Role.FALLBACK_HEAD : Role.FALLBACK_BODY;
   }
+
+  // Checked last so names such as hair_front_ribbon keep their more specific role.
+  if (compactHas('hairfront')) return Role.HAIR_BANGS;
+  if (compactHas('hairside')) return Role.HAIR_SIDE;
 
   return null;
 }
