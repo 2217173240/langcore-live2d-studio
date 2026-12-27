@@ -2308,6 +2308,54 @@ test('idle state transitions clear stale cached params for newly connected clien
   }
 });
 
+test('a character the user picked after the agent is not reverted when another client connects', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-user-character-'));
+  const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
+  const setState = async (body) => {
+    const res = makeMockRes();
+    await core.handleHttpRequest(makeMockReq({ method: 'POST', url: '/api/agent/state', body }), res);
+    assert.equal(res.statusCode, 200);
+  };
+  const connect = (role) => {
+    const ws = new MockWs();
+    core.handleWsConnection(ws, role);
+    return { ws, synced: ws.sent.find((m) => m.type === 'state')?.payload };
+  };
+  const report = (ws, characterId) => ws.receive({ type: 'capabilities', capabilities: { characterId } });
+  try {
+    const studio = connect('studio').ws;
+    report(studio, 'char-default');
+    await setState({ state: 'thinking', characterId: 'char-a', expression: 'happy', props: { halo: true } });
+
+    // Reports sent before the switch finishes must keep the agent's choice for new clients.
+    report(studio, 'char-default');
+    report(studio, 'char-a');
+    report(studio, 'char-a');
+    const beforeUser = connect('pet');
+    assert.equal(beforeUser.synced.characterId, 'char-a');
+    assert.equal(beforeUser.synced.expression, 'happy');
+    beforeUser.ws.close();
+
+    report(studio, 'char-b');
+    const afterUser = connect('pet');
+    assert.equal(afterUser.synced.state, 'thinking', 'semantic state does not belong to a character');
+    assert.equal(afterUser.synced.characterId, undefined);
+    assert.equal(afterUser.synced.expression, undefined);
+    assert.equal(afterUser.synced.props, undefined);
+    afterUser.ws.close();
+
+    // A later agent choice is cached again, and following it is not a user switch.
+    await setState({ characterId: 'char-c' });
+    report(studio, 'char-c');
+    await setState({ characterId: 'char-d' });
+    report(studio, 'char-d');
+    assert.equal(connect('pet').synced.characterId, 'char-d');
+  } finally {
+    await core.dispose();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
 test('state cache replaces params like live clients instead of merging them', async () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-state-replace-'));
   const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
