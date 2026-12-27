@@ -183,6 +183,54 @@ test('SpeechEngine retains active SpeechSynthesisUtterance across chunks, ignore
   });
 });
 
+async function speakAllChunks(text) {
+  const chunks = [];
+  await withMockBrowserSpeech(async ({ spoken, flushTimeouts }) => {
+    const engine = new SpeechEngine();
+    engine.updateSettings({ engine: 'browser' });
+    await engine.speak(text);
+    while (engine.getSnapshot().status !== 'idle') {
+      flushTimeouts(30);
+      const utter = spoken.at(-1);
+      chunks.push(utter.text);
+      utter.onend();
+    }
+  });
+  return chunks;
+}
+
+test('SpeechEngine never splits a word across two utterances in long English and Korean text', async () => {
+  const samples = [
+    'Welcome back to the stream, everyone. Today we are going to build a new outfit for the character and then answer the questions you posted in the chat yesterday.',
+    '여러분 안녕하세요 오늘 방송에서는 새로운 의상을 함께 만들어 보고 그다음에는 어제 채팅창에 남겨 주신 질문에 하나씩 천천히 답변해 드리는 시간을 가져 보려고 하니까 끝까지 함께해 주시면 정말 감사하겠습니다 그럼 시작할게요',
+  ];
+  for (const text of samples) {
+    const chunks = await speakAllChunks(text);
+    assert.ok(chunks.length > 1);
+    assert.ok(chunks.every((chunk) => chunk.length <= 110));
+    assert.equal(chunks.join(''), text);
+    assert.deepEqual(chunks.flatMap((chunk) => chunk.trim().split(/\s+/)), text.split(/\s+/));
+  }
+});
+
+test('SpeechEngine still caps text without a usable space at 110 characters', async () => {
+  const cjk = `今天 ${'直播内容很多'.repeat(20)}`;
+  const kana = `今日は ${'とてもたのしい'.repeat(20)}`;
+  const url = `See https://example.com/${'a'.repeat(200)}`;
+  assert.deepEqual((await speakAllChunks(cjk)).map((chunk) => chunk.length), [110, 13]);
+  assert.deepEqual((await speakAllChunks(kana)).map((chunk) => chunk.length), [110, 34]);
+  const urlChunks = await speakAllChunks(url);
+  assert.equal(urlChunks.join(''), url);
+  assert.deepEqual(urlChunks.map((chunk) => chunk.length), [4, 110, 110]);
+});
+
+test('SpeechEngine keeps the spaces before a long word after punctuation or a double space', async () => {
+  for (const lead of ['Wow! ', 'Wow!  ', 'See  ']) {
+    const text = `${lead}https://example.com/${'a'.repeat(200)}`;
+    assert.equal((await speakAllChunks(text)).join(''), text);
+  }
+});
+
 test('SpeechEngine stop() before 30ms delay cancels pending synth.speak() timer and detaches utterance handlers', async () => {
   await withMockBrowserSpeech(async ({ spoken, flushTimeouts, getPendingTimeouts, getClearedTimeoutIds }) => {
     const engine = new SpeechEngine();
