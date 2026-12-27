@@ -280,6 +280,10 @@ test('the CLI embeds a centered, proportionally fitted PNG and leaves a paired p
   assert.equal(packed.length, originals.length);
   for (const bytes of originals) assert.ok(packed.some(part => part.equals(bytes)));
   assert.deepEqual(await build('--character', character, '--no-autofit'), [source]);
+  // pnpm can forward an explicit separator. Only the leading one is valid.
+  assert.deepEqual(await build('--', '--character', character, '--no-autofit'), [source]);
+  await assert.rejects(build('--', '--unknown'), /Unknown option: --unknown/);
+  await assert.rejects(build('--character', character, '--'), /Unknown option: --/);
 });
 
 test('standalone cards escape metadata, preserve the selected language and have no external dependencies', async () => {
