@@ -566,7 +566,7 @@ test('handleGitHubRef caches resolved SHAs, short-circuits large streams on bran
   const fetchImpl = async (_input, init) => {
     upstreamCalls += 1;
     assert.equal(init?.method, 'GET');
-    assert.equal(init?.redirect, 'error');
+    assert.equal(init?.redirect, 'manual');
     // Stream split across small chunks + huge trailing refs that would exceed maxBytes if not canceled early
     let phase = 0;
     const stream = new ReadableStream({
@@ -700,6 +700,50 @@ test('handleGitHubRef caches resolved SHAs, short-circuits large streams on bran
   });
   assert.equal(slowRes.status, 502);
   assert.equal(timedOut, true);
+});
+
+test('handleGitHubRef uses a redirect mode Workers accept and never follows upstream redirects', async () => {
+  const sha = 'd5506dd15d5e73f082bee0e72df55003c9ad25ee';
+  const url = new URL('https://studio.workers.dev/api/github-ref?owner=cyxc1124&repo=miao&ref=main');
+  // The Workers runtime throws for any redirect mode other than "follow" and "manual".
+  const workersFetch = (respond) => {
+    const calls = [];
+    const fetchImpl = async (input, init) => {
+      calls.push(String(input));
+      if (init?.redirect !== 'follow' && init?.redirect !== 'manual') {
+        throw new TypeError('Invalid redirect value. Use "follow" or "manual".');
+      }
+      return respond();
+    };
+    return { calls, fetchImpl };
+  };
+
+  const ok = workersFetch(
+    () =>
+      new Response(
+        concatPkts([
+          pktLine('# service=git-upload-pack\n'),
+          '0000',
+          pktLine(`${sha} refs/heads/main\n`),
+          '0000',
+        ]),
+        { status: 200, headers: { 'content-type': 'application/x-git-upload-pack-advertisement' } }
+      )
+  );
+  const okRes = await handleGitHubRef(new Request(url), url, { fetchImpl: ok.fetchImpl, cacheStorage: null });
+  assert.equal(okRes.status, 200);
+  assert.equal((await okRes.json()).sha, sha);
+
+  const moved = workersFetch(
+    () => new Response(null, { status: 301, headers: { location: 'https://example.com/elsewhere' } })
+  );
+  const cache = createMemoryCache();
+  const movedRes = await handleGitHubRef(new Request(url), url, { fetchImpl: moved.fetchImpl, cacheStorage: cache });
+  assert.equal(movedRes.status, 502);
+  assert.equal(movedRes.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await movedRes.json(), { error: 'GitHub upstream unavailable' });
+  assert.equal(moved.calls.length, 1);
+  assert.equal(cache.store.size, 0);
 });
 
 test('handleGitHubRef scans in-budget prefix of oversized single chunks before failing with 502', async () => {
