@@ -609,6 +609,56 @@ test('crossing the total size limit stops the other running downloads and report
   assert.match(result.failures[0].reason, /totalBytes limit \(32768\)/);
 });
 
+test('an optional avatar crossing both the file and the total size limit rejects the pack and cancels its textures', async () => {
+  const b = blobs();
+  const base = `${ORIGIN}/app/avatars/both`;
+  const host = makeHost({
+    [INDEX_URL]: json({ packs: ['both'] }),
+    [`${base}/pack.json`]: json({ ...packJson('both'), avatar: { candidates: ['avatar.png'] } }),
+    [`${base}/rig.json`]: json({
+      ...rigJson('both'),
+      parts: [part('p0', 'parts/p0.png', 0), part('p1', 'parts/p1.png', 1)],
+    }),
+  });
+  const imageLimit = 20 * 1024 * 1024;
+  const cancelled = [];
+  const fetch = async (url, init) => {
+    if (url.endsWith('.json')) return host.fetch(url, init);
+    let timer;
+    const body = new ReadableStream({
+      start(controller) {
+        if (url.endsWith('/avatar.png')) {
+          timer = setTimeout(() => controller.enqueue(new Uint8Array(imageLimit + 1)), 20);
+          return;
+        }
+        // All texture bytes arrive before the avatar, so no later texture chunk can trip the total limit.
+        controller.enqueue(PNG);
+        timer = setTimeout(() => controller.close(), 200);
+      },
+      cancel() {
+        cancelled.push(url.slice(base.length + 1));
+        clearTimeout(timer);
+      },
+    });
+    return new Response(body, { headers: { 'content-type': 'image/png' } });
+  };
+
+  const result = await loadLocalAvatarPacks({
+    indexUrl: INDEX_URL,
+    reservedIds: new Set(),
+    fetch,
+    maxTotalBytes: imageLimit,
+    createObjectUrl: b.createObjectUrl,
+    revokeObjectUrl: b.revokeObjectUrl,
+  });
+
+  assert.deepEqual(result.packs, []);
+  assert.equal(result.failures.length, 1);
+  assert.match(result.failures[0].reason, /totalBytes limit \(20971520\)/);
+  assert.deepEqual(cancelled.sort(), ['avatar.png', 'parts/p0.png', 'parts/p1.png']);
+  assert.equal(b.live.size, 0);
+});
+
 test('a texture missing at its written path and in parts/ loads by file name from the pack folder', async () => {
   const b = blobs();
   const base = `${ORIGIN}/app/avatars/flat`;

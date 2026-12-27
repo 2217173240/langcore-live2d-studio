@@ -162,8 +162,9 @@ async function fetchBytes(
       if (done) break;
       size += value.length;
       budget.received += value.length;
-      if (size > maxBytes) throw new Error(`${url} exceeds maximum allowed size (${maxBytes} bytes)`);
+      // Checked first: a skipped avatar over its own limit must still stop the load once the total is crossed.
       if (budget.received > budget.max) budget.exceeded.abort();
+      if (size > maxBytes) throw new Error(`${url} exceeds maximum allowed size (${maxBytes} bytes)`);
       chunks.push(value);
     }
     ctrl.signal.throwIfAborted();
