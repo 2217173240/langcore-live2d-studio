@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { parseRigManifest } from 'banana-live2d-player';
 import { fineMouthFromTracking } from 'banana-live2d-player/tracking';
 import {
   createDefaultParams,
@@ -122,20 +124,24 @@ test('AgentDriverEngine clears unkeyframed fine mouth params during speech lip-s
   driver.dispose();
 });
 
-test('buildRiggingPrompt documents the 5 fine mouth and nose-sneer parameters in zh-CN and en', () => {
-  const baseInput = {
-    characterName: 'LangCore',
-    stem: 'langcore',
-    canvas: { width: 864, height: 1152 },
-    scale: 1,
-    parts: [],
-    params: [],
-    expressions: [],
-  };
-  const zh = buildRiggingPrompt({ ...baseInput, locale: 'zh-CN' });
-  const en = buildRiggingPrompt({ ...baseInput, locale: 'en' });
-  assert.match(zh, /ParamMouthPress \/ Shrug \/ UpperUp \/ LowerDown/);
-  assert.match(zh, /ParamNoseSneer/);
-  assert.match(en, /ParamMouthPress \/ Shrug \/ UpperUp \/ LowerDown/);
-  assert.match(en, /ParamNoseSneer/);
+test('manual rigging instructions cover fine controls and reference only available mouth layers', () => {
+  for (const stem of ['langcore', 'seria', 'xiongmaoren']) {
+    const folder = stem === 'langcore' ? 'model' : 'characters/' + stem;
+    const path = new URL('../public/' + folder + '/rig.json', import.meta.url);
+    if (stem !== 'langcore' && !existsSync(path)) continue;
+    const rig = parseRigManifest(JSON.parse(readFileSync(path)), stem);
+    const ids = new Set(rig.parts.map(p => p.id));
+    for (const locale of ['zh-CN', 'en']) {
+      const guide = buildRiggingPrompt({
+        characterName: rig.modelName, stem, locale, scale: 1,
+        canvas: { width: rig.canvasWidth, height: rig.canvasHeight },
+        parts: rig.parts.map((part, order) => ({ ...part, order })),
+        params: [], expressions: [],
+      });
+      assert.match(guide, /ParamMouthPress \/ Shrug \/ UpperUp \/ LowerDown/);
+      assert.match(guide, /ParamNoseSneer/);
+      const mentioned = new Set([...guide.matchAll(/`(mouth_[a-zA-Z0-9_]+)`/g)].map(m => m[1]));
+      assert.deepEqual(mentioned, new Set([...ids].filter(id => id.startsWith('mouth_'))), stem + ':' + locale);
+    }
+  }
 });

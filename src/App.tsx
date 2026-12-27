@@ -247,6 +247,7 @@ import {
   augmentRigManifest,
   parseWorn,
   serializeWorn,
+  snapshotRigForExport,
   wearAccessory,
   type WornAccessory,
 } from './accessories/userAccessories';
@@ -285,7 +286,6 @@ const LazyPluginWidgetDock = lazy(() =>
   import('./plugins/PluginWidgetDock').then((m) => ({ default: m.PluginWidgetDock }))
 );
 import { clearRepoPluginStorage } from './plugins/pluginSandboxBridge';
-import { ACCESSORY_LIMITS } from './accessories/accessoryProtocol';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
 import {
@@ -2018,8 +2018,8 @@ export function App() {
                 anchor: item.anchor,
                 placement: item.placement,
                 src: resolvedSrc,
-                width: Math.min(width, ACCESSORY_LIMITS.maxDimension),
-                height: Math.min(height, ACCESSORY_LIMITS.maxDimension),
+                width,
+                height,
               });
             } catch {
               // Skip unreachable individual PNG
@@ -4699,9 +4699,16 @@ export function App() {
     t.toastSnapshotSaved,
   ]);
 
+  const captureExportRig = useCallback(() => {
+    const base = baseManifestRef.current;
+    if (!base || !manifest || base.packId !== manifest.packId) return null;
+    return snapshotRigForExport(base, manifest, wornAccessoriesRef.current);
+  }, [manifest]);
+
   const handleExportRigJson = useCallback(() => {
-    if (!manifest) return;
-    const rig = prepareRigExport(activePack, manifest, baseManifestRef.current);
+    const snapshot = captureExportRig();
+    if (!snapshot) return;
+    const rig = prepareRigExport(activePack, snapshot, baseManifestRef.current);
     if (!rig) return;
     const payload = {
       ...rig,
@@ -4716,7 +4723,7 @@ export function App() {
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
     showToast(t.toastExported);
-  }, [activePack, liveParamsRef, manifest, physicsConfig, showToast, t.toastExported]);
+  }, [activePack, captureExportRig, liveParamsRef, physicsConfig, showToast, t.toastExported]);
 
   const lookFileRef = useRef<HTMLInputElement>(null);
 
@@ -4761,7 +4768,9 @@ export function App() {
   const cubismExportBusyRef = useRef(false);
 
   const handleExportCubism = useCallback(async () => {
-    if (!manifest || cubismExportBusyRef.current) return;
+    if (cubismExportBusyRef.current) return;
+    const snapshot = captureExportRig();
+    if (!snapshot) return;
     const copy = CUBISM_EXPORT_COPY[locale];
     cubismExportBusyRef.current = true;
     setCubismExportBusy(true);
@@ -4770,10 +4779,10 @@ export function App() {
       // Loaded on demand: the PSD / ZIP encoders are only needed for this action.
       const { exportCubismPackage } = await import('./export/cubismExport');
       const result = await exportCubismPackage({
-        manifest,
-        characterName: manifest.modelName,
+        manifest: snapshot,
+        characterName: snapshot.modelName,
         locale,
-        packExpressions: activePackRef.current.expressions,
+        packExpressions: activePack.expressions,
       });
       const url = URL.createObjectURL(result.blob);
       const a = document.createElement('a');
@@ -4793,7 +4802,7 @@ export function App() {
       cubismExportBusyRef.current = false;
       setCubismExportBusy(false);
     }
-  }, [locale, manifest, showToast]);
+  }, [activePack.expressions, captureExportRig, locale, showToast]);
 
   const handleCloseCubismExport = useCallback(() => setCubismExportResult(null), []);
 

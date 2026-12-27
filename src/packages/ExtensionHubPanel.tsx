@@ -231,8 +231,8 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
             libraryId: null,
             name: resolveRepoAccessoryName(item, locale),
             src: resolvedSrc,
-            width: Math.min(width, ACCESSORY_LIMITS.maxDimension),
-            height: Math.min(height, ACCESSORY_LIMITS.maxDimension),
+            width,
+            height,
             anchor: item.anchor,
             placement: { ...item.placement },
           };
@@ -297,8 +297,7 @@ export const ExtensionHubPanel: React.FC<ExtensionHubPanelProps> = React.memo(
             libraryId: null,
             name: file.name.replace(/\.png$/i, '').slice(0, 24) || 'PNG',
             src: url,
-            width: Math.min(dims.width, ACCESSORY_LIMITS.maxDimension),
-            height: Math.min(dims.height, ACCESSORY_LIMITS.maxDimension),
+            ...dims,
             anchor: localAnchor,
             placement: { ...DEFAULT_PLACEMENT[localAnchor] },
           };

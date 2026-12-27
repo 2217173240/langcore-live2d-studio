@@ -134,6 +134,21 @@ export function augmentRigManifest(base: ParsedRigManifest, worn: readonly WornA
   };
 }
 
+/** Live placement edits bypass texture loading. Capture them with the URLs that actually loaded. */
+export function snapshotRigForExport(
+  base: ParsedRigManifest,
+  loaded: ParsedRigManifest,
+  worn: readonly WornAccessory[]
+): ParsedRigManifest {
+  if (loaded === base || !worn.length) return base;
+  const current = new Map(worn.map((item) => [accessoryPartId(item.anchor, item.key), item]));
+  const accessories = loaded.parts.slice(base.parts.length).flatMap((part) => {
+    const item = current.get(part.id);
+    return item ? [{ ...item, src: part.src }] : [];
+  });
+  return augmentRigManifest(base, accessories);
+}
+
 /** Generates a random 16-hex-char accessory key matching `KEY_PATTERN`. */
 export function generateLocalAccessoryKey(): string {
   const cryptoApi = globalThis.crypto;
@@ -153,7 +168,15 @@ export function generateLocalAccessoryKey(): string {
 export function wearAccessory(worn: readonly WornAccessory[], next: WornAccessory): WornAccessory[] | null {
   const without = worn.filter((w) => w.key !== next.key);
   if (without.length >= MAX_WORN_ACCESSORIES) return null;
-  return [...without, next];
+  // Geometry uses the stored aspect ratio. Fit both image dimensions with one scale.
+  const longest = Math.max(next.width, next.height);
+  if (longest <= ACCESSORY_LIMITS.maxDimension) return [...without, next];
+  const scale = ACCESSORY_LIMITS.maxDimension / longest;
+  return [...without, {
+    ...next,
+    width: Math.max(1, Math.round(next.width * scale)),
+    height: Math.max(1, Math.round(next.height * scale)),
+  }];
 }
 
 /** Persists remote GitHub accessories (and legacy library IDs); local blob drafts stay in memory. */
