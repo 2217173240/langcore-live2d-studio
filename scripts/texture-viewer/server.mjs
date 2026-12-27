@@ -98,6 +98,16 @@ function sendJson(res, status, obj) {
   res.end(body);
 }
 
+/**
+ * Reads and drops the rest of a rejected upload. Closing a connection with unread data resets it,
+ * and the client can lose the 413 response. An upload that never ends is cut off after `timeoutMs`.
+ */
+function drainUpload(req, timeoutMs) {
+  const timer = setTimeout(() => req.destroy(), timeoutMs);
+  req.once('close', () => clearTimeout(timer));
+  req.resume();
+}
+
 function readBody(req, maxBytes = MAX_PNG_BYTES) {
   const limitMb = Math.max(1, Math.round(maxBytes / (1024 * 1024)));
   const rawContentLength = req.headers?.['content-length'];
@@ -106,7 +116,6 @@ function readBody(req, maxBytes = MAX_PNG_BYTES) {
     if (Number.isFinite(declared) && declared > maxBytes) {
       const err = new Error(`Payload exceeds ${limitMb} MB limit`);
       err.statusCode = 413;
-      req.pause?.();
       return Promise.reject(err);
     }
   }
@@ -128,7 +137,6 @@ function readBody(req, maxBytes = MAX_PNG_BYTES) {
       if (total > maxBytes) {
         const err = new Error(`Payload exceeds ${limitMb} MB limit`);
         err.statusCode = 413;
-        req.pause?.();
         fail(err);
         return;
       }
@@ -276,6 +284,7 @@ export function createTextureViewerServer({
   charsSrcDir = DEFAULT_CHARS_SRC_DIR,
   studioUrl = DEFAULT_STUDIO_URL,
   maxPngBytes = MAX_PNG_BYTES,
+  uploadDrainTimeoutMs = 10_000,
 } = {}) {
   function listCharacterPacks() {
     if (!fs.existsSync(charsSrcDir)) return [];
@@ -484,26 +493,8 @@ export function createTextureViewerServer({
     } catch (err) {
       const status = err && typeof err.statusCode === 'number' ? err.statusCode : 500;
       if (res.writableEnded || res.destroyed) return;
-      const body = JSON.stringify({ error: err instanceof Error ? err.message : String(err) });
-      const headers = {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
-      };
-      if (status === 413 && req.httpVersionMajor !== 2) {
-        headers.Connection = 'close';
-      }
-      res.writeHead(status, headers);
-      res.end(body, () => {
-        if (status === 413) {
-          setImmediate(() => {
-            try {
-              req.destroy?.();
-            } catch {
-              // ignore
-            }
-          });
-        }
-      });
+      sendJson(res, status, { error: err instanceof Error ? err.message : String(err) });
+      if (status === 413) drainUpload(req, uploadDrainTimeoutMs);
     }
   });
 
