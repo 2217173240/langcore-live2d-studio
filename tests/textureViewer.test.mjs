@@ -1023,3 +1023,94 @@ test('server: /api/save-part returns HTTP 413 JSON instead of ECONNRESET on over
     fs.rmSync(fx.root, { recursive: true, force: true });
   }
 });
+
+test('server: a client still uploading when the 413 arrives can finish and reuse the connection', async () => {
+  const net = await import('node:net');
+  const fx = createFixtureWorkspace();
+  const limitBytes = 64 * 1024;
+  const server = createTextureViewerServer({
+    repoRoot: fx.root,
+    publicDir: fx.publicDir,
+    charsSrcDir: fx.charsSrcDir,
+    maxPngBytes: limitBytes,
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  // Closing a connection that still has unread upload data resets it, which can discard the 413.
+  const uploadThenGet = async (chunked) => {
+    const socket = net.connect(port, '127.0.0.1');
+    let received = '';
+    let closed = null;
+    let wake = () => {};
+    socket.on('data', (c) => { received += c; wake(); });
+    socket.on('error', (err) => { closed = err.code; wake(); });
+    socket.on('close', () => { closed ??= 'closed'; wake(); });
+    const waitFor = async (pattern) => {
+      while (!pattern.test(received)) {
+        assert.equal(closed, null, `connection ended before ${pattern}`);
+        await new Promise((resolve) => { wake = resolve; });
+      }
+    };
+    const part = Buffer.alloc(limitBytes + 1, 0x41);
+    const frame = (buf) => chunked
+      ? Buffer.concat([Buffer.from(`${buf.length.toString(16)}\r\n`), buf, Buffer.from('\r\n')])
+      : buf;
+    const head = `Host: 127.0.0.1:${port}\r\nOrigin: http://127.0.0.1:${port}\r\n`;
+    try {
+      socket.write(
+        `POST /api/save-part?char=demo&part=mouth_pout HTTP/1.1\r\n${head}Content-Type: image/png\r\n` +
+        (chunked ? 'Transfer-Encoding: chunked\r\n\r\n' : `Content-Length: ${part.length * 2}\r\n\r\n`)
+      );
+      socket.write(frame(part));
+      await waitFor(/^HTTP\/1\.1 413 [\s\S]*MB limit"\}/);
+      socket.write(frame(part));
+      if (chunked) socket.write('0\r\n\r\n');
+      socket.write(`GET /api/packs HTTP/1.1\r\n${head}\r\n`);
+      await waitFor(/HTTP\/1\.1 200 /);
+    } finally {
+      socket.destroy();
+    }
+  };
+
+  try {
+    await uploadThenGet(false);
+    await uploadThenGet(true);
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('server: an oversized upload that never ends is cut off after the drain timeout', { timeout: 10_000 }, async () => {
+  const net = await import('node:net');
+  const fx = createFixtureWorkspace();
+  const server = createTextureViewerServer({
+    repoRoot: fx.root,
+    publicDir: fx.publicDir,
+    charsSrcDir: fx.charsSrcDir,
+    maxPngBytes: 1024,
+    uploadDrainTimeoutMs: 50,
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const socket = net.connect(port, '127.0.0.1');
+  try {
+    let received = '';
+    socket.on('data', (c) => { received += c; });
+    socket.on('error', () => {});
+    const closed = new Promise((resolve) => socket.on('close', resolve));
+    socket.write(
+      `POST /api/save-part?char=demo&part=mouth_pout HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n` +
+      'Content-Type: image/png\r\nContent-Length: 1048576\r\n\r\nstart'
+    );
+    await closed;
+    assert.match(received, /^HTTP\/1\.1 413 /);
+  } finally {
+    socket.destroy();
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(fx.root, { recursive: true, force: true });
+  }
+});
