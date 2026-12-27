@@ -459,9 +459,20 @@ export function PetApp() {
     setAudioActive(false);
   }, []);
 
+  const handlePetAudioUnavailable = useCallback((error: string) => {
+    setAudioActive(false);
+    publishStatusRef.current({ audioActive: false });
+    showPetToast(tRef.current.toastMicDenied);
+    socketRef.current?.send({
+      type: 'pet:telemetry',
+      telemetry: { ...IDLE_TELEMETRY, error },
+    });
+  }, [showPetToast]);
+
   const startPetAudio = useCallback(async () => {
     if (audioActiveRef.current || audioStartPromiseRef.current) return;
-    const start = audioRef.current.start();
+    // The analyzer reports a lost device (unplugged or permission revoked) only for the current session.
+    const start = audioRef.current.start(() => handlePetAudioUnavailable(tRef.current.toastMicDenied));
     audioStartPromiseRef.current = start;
     try {
       await start;
@@ -469,21 +480,14 @@ export function PetApp() {
       setAudioActive(true);
     } catch (err) {
       if (audioStartPromiseRef.current === start) {
-        const error = err instanceof Error ? err.message : tRef.current.toastMicDenied;
-        setAudioActive(false);
-        publishStatusRef.current({ audioActive: false });
-        showPetToast(tRef.current.toastMicDenied);
-        socketRef.current?.send({
-          type: 'pet:telemetry',
-          telemetry: { ...IDLE_TELEMETRY, error },
-        });
+        handlePetAudioUnavailable(err instanceof Error ? err.message : tRef.current.toastMicDenied);
       }
     } finally {
       if (audioStartPromiseRef.current === start) {
         audioStartPromiseRef.current = null;
       }
     }
-  }, [showPetToast]);
+  }, [handlePetAudioUnavailable]);
 
   const computeEffectivePetParts = useCallback((packOverride?: CharacterPack): PetPartStateMap => {
     const pack =
