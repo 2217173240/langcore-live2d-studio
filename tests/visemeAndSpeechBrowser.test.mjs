@@ -224,6 +224,13 @@ test('SpeechEngine still caps text without a usable space at 110 characters', as
   assert.deepEqual(urlChunks.map((chunk) => chunk.length), [4, 110, 110]);
 });
 
+test('SpeechEngine keeps the spaces before a long word after punctuation or a double space', async () => {
+  for (const lead of ['Wow! ', 'Wow!  ', 'See  ']) {
+    const text = `${lead}https://example.com/${'a'.repeat(200)}`;
+    assert.equal((await speakAllChunks(text)).join(''), text);
+  }
+});
+
 test('SpeechEngine stop() before 30ms delay cancels pending synth.speak() timer and detaches utterance handlers', async () => {
   await withMockBrowserSpeech(async ({ spoken, flushTimeouts, getPendingTimeouts, getClearedTimeoutIds }) => {
     const engine = new SpeechEngine();

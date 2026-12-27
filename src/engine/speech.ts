@@ -230,7 +230,8 @@ function splitChunks(text: string, maxLen = 110): string[] {
       buf = '';
     } else if (buf.length >= maxLen) {
       // Move a word cut by the limit to the next chunk; kana and Han text has no spaces and breaks anywhere
-      const cut = buf.search(/\s[^\s\u3040-\u30ff\u3400-\u9fff]*$/) + 1 || buf.length;
+      const lastWordEnd = buf.search(/\S\s+[^\s\u3040-\u30ff\u3400-\u9fff]*$/);
+      const cut = lastWordEnd < 0 ? buf.length : lastWordEnd + 2;
       out.push(buf.slice(0, cut));
       buf = buf.slice(cut);
     }
