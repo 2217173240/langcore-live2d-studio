@@ -140,6 +140,28 @@ test('guessPartRoleFromFilename handles canonical names, Photoshop synonyms, sid
   }
 });
 
+test('guessPartRoleFromFilename recognizes hair_front / hair_side word order and lashes without upper or lower', () => {
+  const cases = [
+    ['hair_front.png', { role: 'hair_bangs', side: 'C' }],
+    ['Hair Front.png', { role: 'hair_bangs', side: 'C' }],
+    ['03_HairFront.webp', { role: 'hair_bangs', side: 'C' }],
+    ['hair_side.png', { role: 'hair_side', side: 'C' }],
+    ['hair_side_L.png', { role: 'hair_side', side: 'L' }],
+    ['eyelashes_L.png', { role: 'eye_lashes_upper', side: 'L' }],
+    ['eyelash-right.png', { role: 'eye_lashes_upper', side: 'R' }],
+    ['lash_R.png', { role: 'eye_lashes_upper', side: 'R' }],
+    ['eye_lashes_L.png', { role: 'eye_lashes_upper', side: 'L' }],
+    // More specific words still win over the rules above.
+    ['eyelashes_lower_L.png', { role: 'eye_lashes_lower', side: 'L' }],
+    ['eyelash_closed_L.png', { role: 'eye_closed', side: 'L' }],
+    ['hair_front_ribbon.png', { role: 'ribbon', side: 'C' }],
+    ['hair_front_accessory.png', { role: 'fallback_head', side: 'C' }],
+  ];
+  for (const [fileName, expected] of cases) {
+    assert.deepEqual(guessPartRoleFromFilename(fileName), expected, fileName);
+  }
+});
+
 test('computeTightAlphaBounds ignores faint anti-alias dust <= threshold', () => {
   const rgba = makeRgba(64, 64, [
     { x: 2, y: 2, w: 4, h: 4, color: [255, 0, 0, 6] }, // dust <= 8
