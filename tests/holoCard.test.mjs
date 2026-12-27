@@ -758,6 +758,16 @@ test('reusable CLI pipeline builds a standalone offline 2.5D/3D collectible from
     const backOnlyHtml = await fs.readFile(backOnlyOutPath, 'utf8');
     assert.match(backOnlyHtml, /<div class="card slab-mode slab-opaque"/);
     assert.match(backOnlyHtml, /"transparentAcrylic":false/);
+
+    // `pnpm run build:card -- --character ...` passes the `--` on to the script
+    const separatorOutPath = path.join(tmpDir, 'custom_oc_separator.html');
+    const separatorRes = await runBuildHoloCardCli(['--', '--character', charPath, '--out', separatorOutPath]);
+    assert.equal(separatorRes.outPath, separatorOutPath);
+    assert.ok((await fs.readFile(separatorOutPath, 'utf8')).includes('data:image/png;base64,'));
+    await assert.rejects(
+      runBuildHoloCardCli(['--', '--character', charPath, '--unknown']),
+      /Unknown option: --unknown/
+    );
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
