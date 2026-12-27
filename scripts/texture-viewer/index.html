@@ -315,6 +315,7 @@
     }
     .meta-kv { display: flex; justify-content: space-between; gap: 8px; font-family: ui-monospace, monospace; }
     .meta-kv span:first-child { color: var(--muted); }
+    #mPath { overflow-wrap: anywhere; text-align: right; }
     .action-stack { display: flex; flex-direction: column; gap: 8px; }
 
     .toast {
@@ -349,10 +350,11 @@
     </div>
     <div class="header-actions">
       <select id="charSelect" title="Character Pack"></select>
-      <button class="btn" id="reloadBtn" title="Reload textures from disk">Reload Disk</button>
+      <button class="btn" id="reloadBtn" title="Discard staged replacements after a successful reload">Reload Disk</button>
       <a class="btn primary" id="openStudioLink" href="#" target="_blank" rel="noopener">Open Studio ↗</a>
     </div>
   </header>
+  <div class="banner warn" id="packIssues" role="status"></div>
 
   <main>
     <aside class="sidebar">
@@ -395,12 +397,12 @@
         <label><input type="checkbox" id="pivotChk" checked /> Pivot</label>
         <label><input type="checkbox" id="gridChk" checked /> Pixel Grid</label>
         <label id="compareWrap" style="display:none">
-          <input type="checkbox" id="compareChk" /> Show Original (Disk)
+          <input type="checkbox" id="compareChk" /> <span id="compareLabel">Show Original (Disk)</span>
         </label>
       </div>
 
       <div class="banner info" id="stagedBanner">
-        <span id="stagedBannerText">In-memory replacement staged (not written to disk yet).</span>
+        <span id="stagedBannerText">Staged in memory. A successful reload discards all staged replacements.</span>
         <div style="display:flex;gap:6px">
           <button class="btn sm danger" id="bannerDiscardBtn">Discard</button>
           <button class="btn sm ok" id="bannerSaveBtn">Save to Disk</button>
@@ -440,6 +442,7 @@
         <div class="meta-card" id="partMetaCard">
           <h4>Selected Layer Contract (Read-Only)</h4>
           <div class="meta-kv"><span>ID</span><span id="mId">-</span></div>
+          <div class="meta-kv"><span>File</span><span id="mPath"></span></div>
           <div class="meta-kv"><span>Draw Order</span><span id="mZ">-</span></div>
           <div class="meta-kv"><span>Clip Mask</span><span id="mClip">none</span></div>
           <div class="meta-kv"><span>Logical Bounds</span><span id="mBounds">-</span></div>
@@ -478,6 +481,8 @@ import {
   refreshSavedPart,
   restoreCharacter,
   takeSaveNotice,
+  texturePath,
+  textureDownload,
 } from '/model.mjs';
 
 const staging = createStagingStore({
@@ -544,7 +549,7 @@ function loadImage(src) {
 }
 
 // Another tab can write between the part list (or POST) and the PNG read.
-const imageBytes = new WeakMap();
+const imageFiles = new WeakMap();
 async function loadDiskImage(src) {
   const response = await fetch(src);
   if (!response.ok) throw new Error(`Could not read ${src} (${response.status})`);
@@ -552,7 +557,7 @@ async function loadDiskImage(src) {
   const url = URL.createObjectURL(blob);
   try {
     const image = await loadImage(url);
-    imageBytes.set(image, blob.size);
+    imageFiles.set(image, blob);
     return image;
   } finally {
     URL.revokeObjectURL(url);
@@ -578,7 +583,7 @@ function getActiveStats(part) {
   return {
     width: img?.naturalWidth ?? 0,
     height: img?.naturalHeight ?? 0,
-    bytes: imageBytes.get(img) ?? part.stats?.bytes ?? 0,
+    bytes: imageFiles.get(img)?.size ?? part.stats?.bytes ?? 0,
     staged: false,
   };
 }
@@ -675,10 +680,14 @@ function renderMetaAndControls() {
     button.title = p && !p.canSavePng ? 'Preview only. Download the PNG separately to preserve the original format.' : '';
   }
   document.getElementById('stagePngInput').disabled = !p;
-  document.getElementById('downloadPngBtn').disabled = !p;
+  const download = document.getElementById('downloadPngBtn');
+  download.disabled = !p;
+  download.title = p?.lastLoaded && !staged ? 'Download the last loaded copy.' : '';
+  download.textContent = p ? `Download ${textureDownload(p, staged, state.cacheBust).format}` : 'Download';
   document.getElementById('partMetaCard').hidden = !p;
   document.getElementById('discardPartBtn').disabled = !staged;
   document.getElementById('compareWrap').style.display = staged ? 'inline-flex' : 'none';
+  document.getElementById('compareLabel').textContent = p?.lastLoaded ? 'Show Last Loaded' : 'Show Original (Disk)';
   document.getElementById('stagedBanner').classList.toggle('show', Boolean(staged));
 
   const aspectBanner = document.getElementById('aspectBanner');
@@ -699,6 +708,7 @@ function renderMetaAndControls() {
   }
 
   document.getElementById('mId').textContent = p.id;
+  document.getElementById('mPath').textContent = texturePath(p.src);
   document.getElementById('mZ').textContent = `zIndex ${p.zIndex}`;
   document.getElementById('mClip').textContent = p.clipBy || 'none';
   document.getElementById('mBounds').textContent = p.bounds
@@ -706,11 +716,11 @@ function renderMetaAndControls() {
     : '-';
   document.getElementById('mDims').textContent = `${stats.width}×${stats.height} (${(stats.bytes / 1024).toFixed(1)} KB)`;
   document.getElementById('mScale').textContent = `${scaleInfo.scaleX}× / ${scaleInfo.scaleY}×`;
-  document.getElementById('mState').textContent = staged ? 'Staged in memory' : 'On disk';
+  document.getElementById('mState').textContent = staged ? 'Staged in memory' : p.lastLoaded ? 'Last loaded' : 'On disk';
 
   document.getElementById('infoLeft').textContent =
     `${p.id} · z:${p.zIndex}${p.clipBy ? ` · clipBy:${p.clipBy}` : ''} · ${stats.width}×${stats.height}` +
-    (staged ? ' [STAGED]' : ' [DISK]');
+    (staged ? ' [STAGED]' : p.lastLoaded ? ' [LAST LOADED]' : ' [DISK]');
 }
 
 function getChannelImage(img, key, mode) {
@@ -968,6 +978,7 @@ async function stageReplacementFile(file) {
     }
 
     if (!current() || !state.parts.includes(p)) return;
+    imageFiles.set(img, blob);
     staging.stage(p.id, { bytes: buf, width, height, url, img, name: file.name });
     url = null; // The staging store owns the object URL.
     state.showOriginal = false;
@@ -975,7 +986,8 @@ async function stageReplacementFile(file) {
     state.channelCache.clear();
     renderAll();
     fitTextureView();
-    toast(`Staged ${p.id}.png in memory (${width}×${height}). Click Save to Disk to apply.`);
+    const action = p.canSavePng ? 'Click Save to Disk to apply.' : 'Preview only. Download the PNG to keep it.';
+    toast(`Staged ${p.id}.png in memory (${width}×${height}). ${action}`);
   } catch (err) {
     if (current()) toast(err instanceof Error ? err.message : String(err), true);
   } finally {
@@ -994,7 +1006,7 @@ async function saveSelectedPart() {
   try {
     renderMetaAndControls();
     const res = await fetch(
-      `/api/save-part?char=${encodeURIComponent(charId)}&part=${encodeURIComponent(p.id)}`,
+      '/api/save-part?' + new URLSearchParams({ char: charId, part: p.id, src: p.src }),
       {
         method: 'POST',
         headers: { 'Content-Type': 'image/png' },
@@ -1003,6 +1015,9 @@ async function saveSelectedPart() {
     );
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Save rejected by server. Original left intact.');
+    if (data.src !== p.src || data.stats.relPath !== texturePath(p.src)) {
+      throw new Error('Could not verify the saved path. Check the file before trying again.');
+    }
     // A reload that started before this write can still publish pre-save images and stats.
     if (state.charId === charId && !state.pack) {
       // The POST is done. A later Reload Disk can replace this load before its images arrive.
@@ -1025,7 +1040,7 @@ async function saveSelectedPart() {
     const size = refreshed.alreadyLoaded ? '' : ` (${data.stats.width}×${data.stats.height})`;
     showSaveNotice({
       charId, part: p,
-      message: `Saved ${p.id}.png${size} — backup created, rig.json unchanged.`,
+      message: `Saved ${data.stats.relPath.split('/').at(-1)}${size} — backup created, rig.json unchanged.`,
     });
   } catch (err) {
     if (state.charId !== charId) return;
@@ -1038,21 +1053,19 @@ async function saveSelectedPart() {
   }
 }
 
-function downloadSelectedPng() {
+function downloadSelectedTexture() {
   const p = getSelectedPart();
   if (!p) return;
   const staged = staging.get(p.id);
+  const { href, name } = textureDownload(p, staged, state.cacheBust);
+  const snapshot = p.lastLoaded && !staged && imageFiles.get(state.diskImages.get(p.id));
   const a = document.createElement('a');
-  if (staged) {
-    a.href = staged.url;
-  } else {
-    const rel = String(p.src || '').replace(/^\.\//, '');
-    a.href = `/assets/${encodeURI(rel)}?t=${state.cacheBust}`;
-  }
-  a.download = `${p.id}.png`;
+  a.href = snapshot ? URL.createObjectURL(snapshot) : href;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
+  if (snapshot) setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 const loadPack = createCharacterLoader(async (charId) => {
@@ -1064,8 +1077,10 @@ const loadPack = createCharacterLoader(async (charId) => {
 
 async function loadCharacter(charId, { reloading = false, saved } = {}) {
   state.visibleSaveErrors = null;
+  clearTimeout(toastTimer);
+  document.getElementById('toast').classList.remove('show');
   pendingFiles.clear();
-  staging.discardAll();
+  if (state.charId !== charId) staging.discardAll();
   beginCharacterLoad(state, charId);
   state.showOriginal = false;
   document.getElementById('compareChk').checked = false;
@@ -1092,6 +1107,8 @@ async function loadCharacter(charId, { reloading = false, saved } = {}) {
     return;
   }
   if (!data) return;
+  // Only the latest complete reload can release the old preview URLs.
+  staging.discardAll();
   state.reloadSnapshot = null;
   state.pack = data.pack;
   state.schema = data.schema;
@@ -1119,8 +1136,14 @@ async function loadCharacter(charId, { reloading = false, saved } = {}) {
 }
 
 // Wire events
-document.getElementById('charSelect').addEventListener('change', (e) => loadCharacter(e.target.value));
-document.getElementById('reloadBtn').addEventListener('click', () => loadCharacter(state.charId, { reloading: true }));
+document.getElementById('charSelect').addEventListener('change', (e) => {
+  if (staging.count() && !window.confirm('Switch characters and discard all staged replacements?')) {
+    e.target.value = state.charId;
+    return;
+  }
+  loadCharacter(e.target.value);
+});
+document.getElementById('reloadBtn').addEventListener('click', () => refreshPacks(true));
 document.querySelectorAll('[data-scope]').forEach((btn) => {
   btn.addEventListener('click', () => {
     state.scope = btn.dataset.scope;
@@ -1164,7 +1187,7 @@ document.getElementById('stagePngInput').addEventListener('change', (e) => {
 });
 document.getElementById('savePartBtn').addEventListener('click', saveSelectedPart);
 document.getElementById('bannerSaveBtn').addEventListener('click', saveSelectedPart);
-document.getElementById('downloadPngBtn').addEventListener('click', downloadSelectedPng);
+document.getElementById('downloadPngBtn').addEventListener('click', downloadSelectedTexture);
 
 function discardSelected() {
   const p = getSelectedPart();
@@ -1230,22 +1253,39 @@ window.addEventListener('beforeunload', (e) => {
 });
 window.addEventListener('resize', () => renderTextureCanvas());
 
-// Bootstrap
-const packsRes = await fetch('/api/packs');
-const { packs, studioUrl } = await packsRes.json();
-if (studioUrl) state.studioUrl = studioUrl;
-const sel = document.getElementById('charSelect');
-for (const p of packs) {
-  const opt = document.createElement('option');
-  opt.value = p.id;
-  opt.textContent = `${p.name} (${p.id})`;
-  sel.appendChild(opt);
+async function refreshPacks(reloading) {
+  const sel = document.getElementById('charSelect');
+  const reload = document.getElementById('reloadBtn');
+  const issues = document.getElementById('packIssues');
+  sel.disabled = reload.disabled = true;
+  try {
+    const res = await fetch('/api/packs');
+    const { packs, errors = [], studioUrl, error } = await res.json();
+    if (!res.ok) throw new Error(error || 'Could not load character packs.');
+    if (studioUrl) state.studioUrl = studioUrl;
+    issues.textContent = errors.map(e => `${e.id} — ${e.error}`).join(' · ');
+    issues.classList.toggle('show', errors.length > 0);
+    sel.replaceChildren(...packs.map(p => new Option(`${p.name} (${p.id})`, p.id)));
+    // An explicitly requested pack must never fall back to a different write target.
+    if (state.charId && !packs.some(p => p.id === state.charId)) {
+      const missing = new Option(`${state.charId} (unavailable)`, state.charId);
+      missing.disabled = true;
+      sel.add(missing);
+    }
+    sel.value = state.charId || packs[0]?.id || '';
+    if (!sel.value) throw new Error('No character packs available.');
+  } catch (err) {
+    if (!state.pack) document.getElementById('packBadge').textContent = 'Failed to load packs';
+    toast(`${err.message} Click Reload Disk to retry.`, true);
+    return;
+  } finally {
+    sel.disabled = reload.disabled = false;
+  }
+  await loadCharacter(sel.value, { reloading });
 }
-const initId = packs.some((p) => p.id === state.charId) ? state.charId : packs[0]?.id;
-if (initId) {
-  sel.value = initId;
-  await loadCharacter(initId);
-}
+
+renderAll();
+await refreshPacks(false);
 </script>
 </body>
 </html>

@@ -110,8 +110,27 @@ export function checkAspectAndScale(imgWidth, imgHeight, bounds) {
   };
 }
 
-async function readDiskImage(loadImage, rel, cacheBust, savedImage, shouldRetry) {
-  const url = `/assets/${encodeURI(rel)}?t=${cacheBust}`;
+export function texturePath(src) {
+  return String(src || '').replace(/^\.\//, '');
+}
+
+function textureUrl(src, cacheBust) {
+  const encoded = texturePath(src).split('/').map(encodeURIComponent).join('/');
+  return `/assets/${encoded}?t=${cacheBust}`;
+}
+
+export function textureDownload(part, staged, cacheBust) {
+  if (staged) return { href: staged.url, name: `${part.id}.png`, format: 'PNG' };
+  const name = texturePath(part.src).split('/').at(-1);
+  return {
+    href: textureUrl(part.src, cacheBust),
+    name,
+    format: /\.webp$/i.test(name) ? 'WebP' : 'PNG',
+  };
+}
+
+async function readDiskImage(loadImage, src, cacheBust, savedImage, shouldRetry) {
+  const url = textureUrl(src, cacheBust);
   try {
     return await loadImage(url);
   } catch (err) {
@@ -145,7 +164,7 @@ export function restoreCharacter(state) {
   Object.assign(state, state.reloadSnapshot);
   state.reloadSnapshot = null;
   // A decode or readback started before Reload Disk must still see its original layer as obsolete.
-  state.parts = state.parts.map((part) => ({ ...part }));
+  state.parts = state.parts.map((part) => ({ ...part, lastLoaded: true }));
   return true;
 }
 
@@ -166,12 +185,11 @@ export function createCharacterLoader(loadParts, loadImage, writes = new Map()) 
       if (request !== generation) return null;
       const diskImages = new Map();
       await Promise.all(data.parts.map(async (part) => {
-        const rel = String(part.src || '').replace(/^\.\//, '');
         const write = writes.get(part.id);
         const fallback = write && write.part.src === part.src ? write.img : undefined;
         const changed = fallback && (!write.sha256 || write.sha256 !== part.stats?.sha256);
         const shouldRetry = () => changed && request === generation && writes.get(part.id) === write;
-        diskImages.set(part.id, await readDiskImage(loadImage, rel, cacheBust, fallback, shouldRetry));
+        diskImages.set(part.id, await readDiskImage(loadImage, part.src, cacheBust, fallback, shouldRetry));
       }));
       return request === generation ? { ...data, diskImages } : null;
     } catch (err) {
@@ -216,7 +234,7 @@ export async function refreshSavedPart(state, staging, charId, original, saved, 
   if (reloaded && part.stats?.readOrder > stats.readOrder) {
     return part.stats.sha256 === stats.sha256 ? { alreadyLoaded: true } : null;
   }
-  const rel = String(part.src || '').replace(/^\.\//, '');
+  const rel = stats.relPath ?? texturePath(part.src);
   state.cacheBust = Date.now();
   const cancelled = new Promise((resolve) => {
     staging.readbacks.set(part.id, { part, img: saved.img, sha256: stats.sha256, cancel: () => resolve(null) });
@@ -230,6 +248,7 @@ export async function refreshSavedPart(state, staging, charId, original, saved, 
   staging.readbacks.delete(part.id);
   if (!image) return { readFailed: true };
   state.diskImages.set(part.id, image);
+  part.lastLoaded = false;
   part.stats = { ...stats, relPath: rel };
   state.channelCache.clear();
   if (staging.get(part.id) === saved) staging.markSaved(part.id);
@@ -242,7 +261,7 @@ export async function refreshSavedPart(state, staging, charId, original, saved, 
  */
 export function createStagingStore({ onRevoke = null, allowedIds = null } = {}) {
   const staged = new Map();
-  // Reloading discards previews and replaces part objects, but does not cancel a POST.
+  // A successful reload discards previews and replaces part objects, but does not cancel a POST.
   const saving = new Set();
   const saveKey = (charId, partId) => JSON.stringify([charId, partId]);
   const allowSet = allowedIds ? new Set(allowedIds) : null;
