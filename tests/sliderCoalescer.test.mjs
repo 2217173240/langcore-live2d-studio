@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createDefaultParams } from '../src/types/live2d.ts';
 import { createLiveParamStore } from '../src/engine/liveParamStore.ts';
 import {
+  applySliderKeyboardStep,
   computeSliderFillBounds,
   computeSliderKeyboardStep,
   createSliderRafCoalescer,
@@ -49,6 +50,42 @@ test('continuous slider values keep discrete keyboard steps, limits and signed f
   assert.deepEqual(computeSliderFillBounds(115, false, 0), { leftPct: 0, widthPct: 100 });
   assert.equal(formatSliderValue(12.34, 0.5, true, '°'), '+12.3°');
   assert.equal(formatSliderValue(0.75, 0.01, false), '0.75');
+});
+
+test('applySliderKeyboardStep prevents default at limits without starting an edit', () => {
+  const makeEvent = (key, valueAsNumber, min = -30, max = 30) => {
+    let prevented = false;
+    const input = { valueAsNumber, min: String(min), max: String(max) };
+    return {
+      input,
+      isPrevented: () => prevented,
+      event: {
+        key,
+        currentTarget: input,
+        preventDefault: () => { prevented = true; },
+      },
+    };
+  };
+
+  const atMax = makeEvent('ArrowRight', 30);
+  assert.equal(applySliderKeyboardStep(atMax.event, 0.5), false);
+  assert.equal(atMax.isPrevented(), true);
+  assert.equal(atMax.input.valueAsNumber, 30);
+
+  const atMin = makeEvent('Home', -30);
+  assert.equal(applySliderKeyboardStep(atMin.event, 0.5), false);
+  assert.equal(atMin.isPrevented(), true);
+  assert.equal(atMin.input.valueAsNumber, -30);
+
+  const inRange = makeEvent('ArrowRight', 10);
+  assert.equal(applySliderKeyboardStep(inRange.event, 0.5), true);
+  assert.equal(inRange.isPrevented(), true);
+  assert.equal(inRange.input.valueAsNumber, 10.5);
+
+  const unrelated = makeEvent('Tab', 10);
+  assert.equal(applySliderKeyboardStep(unrelated.event, 0.5), false);
+  assert.equal(unrelated.isPrevented(), false);
+  assert.equal(unrelated.input.valueAsNumber, 10);
 });
 
 test('frame delivery is isolated from React while authoritative resets interrupt even an unchanged pose', () => {
