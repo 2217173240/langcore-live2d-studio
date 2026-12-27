@@ -30,11 +30,15 @@ function packNames(repo, id) {
   return Object.values(pack.i18n ?? {}).map((copy) => copy?.name).filter(Boolean);
 }
 
-function parseArgs(argv) {
+export function parseCaptureArgs(argv) {
   const a = { repo: REPO, fps: 60, size: '720x960', warmup: 1, query: '', hud: true, gl: 'gpu' };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
-    const next = () => argv[++i];
+    const next = () => {
+      const val = argv[++i];
+      if (typeof val !== 'string' || val.length === 0 || val.startsWith('--')) throw new Error(`missing value for ${k}`);
+      return val;
+    };
     if (k === '--repo') a.repo = resolve(next());
     else if (k === '--pack') a.pack = next();
     else if (k === '--scenario') a.scenario = next();
@@ -52,17 +56,24 @@ function parseArgs(argv) {
     else throw new Error(`unknown arg ${k}`);
   }
   if (!a.scenario) throw new Error('usage: --scenario <name|all> [--pack <id>] [--repo <checkout>] [--out <dir>]');
+  if (!Number.isFinite(a.fps) || a.fps <= 0) throw new Error('--fps must be a finite positive number');
+  if (a.duration != null && !(Number.isFinite(a.duration) && a.duration > 0)) throw new Error('--duration must be > 0 seconds');
+  if (!Number.isFinite(a.warmup) || a.warmup < 0) throw new Error('--warmup must be a non-negative number');
+  const sizeMatch = /^(\d+)x(\d+)$/.exec(a.size);
+  const w = sizeMatch ? Number(sizeMatch[1]) : NaN;
+  const h = sizeMatch ? Number(sizeMatch[2]) : NaN;
+  if (!sizeMatch || !Number.isSafeInteger(w) || !Number.isSafeInteger(h) || w <= 0 || h <= 0) {
+    throw new Error('--size must be positive integers WxH');
+  }
+  a.width = w;
+  a.height = h;
+  if (w % 2 || h % 2) throw new Error('--size must be even for yuv420p');
   a.out ??= mkdtempSync(join(tmpdir(), 'motion-capture-'));
   for (const r of [a.repo, a.compare].filter(Boolean)) {
     const rel = relative(r, a.out);
     if (!rel || (!rel.startsWith('..') && !isAbsolute(rel))) throw new Error(`--out must be outside the checkout ${r}`);
   }
   if (a.pack) for (const r of [a.repo, a.compare].filter(Boolean)) packNames(r, a.pack);
-  if (a.duration != null && !(a.duration > 0)) throw new Error('--duration must be > 0 seconds');
-  const [w, h] = a.size.split('x').map(Number);
-  a.width = w;
-  a.height = h;
-  if (w % 2 || h % 2) throw new Error('--size must be even for yuv420p');
   return a;
 }
 
@@ -544,7 +555,7 @@ function compose(args, name, outA, outB, out) {
 async function main() {
   process.on('exit', killAllSync);
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { killAllSync(); process.exit(130); });
-  const args = parseArgs(process.argv.slice(2));
+  const args = parseCaptureArgs(process.argv.slice(2));
   CHROME = findChrome();
   FFMPEG = findFfmpeg();
   const names = args.scenario === 'all'

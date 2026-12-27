@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseReviewArgs } from '../scripts/qa/review-motion.mjs';
+import { parseCaptureArgs } from '../scripts/qa/capture-motion.mjs';
 
 const captureScript = fileURLToPath(new URL('../scripts/qa/capture-motion.mjs', import.meta.url));
 const script = fileURLToPath(new URL('../scripts/qa/check-physics.mjs', import.meta.url));
@@ -96,4 +97,48 @@ test('review-motion parseReviewArgs rejects missing flag values and invalid --sh
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('capture-motion parseCaptureArgs rejects missing/malformed values early and keeps defaults', () => {
+  for (const flag of ['--repo', '--pack', '--scenario', '--out', '--fps', '--duration', '--size', '--warmup', '--query', '--compare', '--label', '--gl']) {
+    const args = flag === '--scenario' ? [flag] : ['--scenario', 'idle', flag];
+    assert.throws(() => parseCaptureArgs(args), new RegExp(`missing value for ${flag}`));
+  }
+  for (const [flag, nextFlag] of [['--out', '--no-hud'], ['--pack', '--fps']]) {
+    assert.throws(() => parseCaptureArgs(['--scenario', 'idle', flag, nextFlag]), new RegExp(`missing value for ${flag}`));
+  }
+  assert.throws(() => parseCaptureArgs(['--scenario', 'idle', '--fps', '']), /missing value for --fps/);
+
+  for (const badFps of ['0', '-5', 'abc', 'NaN', 'Infinity']) {
+    assert.throws(() => parseCaptureArgs(['--scenario', 'idle', '--fps', badFps]), /--fps must be a finite positive number/);
+  }
+  for (const badDuration of ['0', '-1', 'abc', 'Infinity']) {
+    assert.throws(() => parseCaptureArgs(['--scenario', 'idle', '--duration', badDuration]), /--duration must be > 0 seconds/);
+  }
+  for (const badSize of ['abc', '720', '720x', '0x0', '-4x6', '720x961', '720.5x960']) {
+    assert.throws(() => parseCaptureArgs(['--scenario', 'idle', '--size', badSize]), /--size/);
+  }
+  for (const badWarmup of ['-1', 'abc', 'Infinity']) {
+    assert.throws(() => parseCaptureArgs(['--scenario', 'idle', '--warmup', badWarmup]), /--warmup must be a non-negative number/);
+  }
+
+  const out = join(tmpdir(), `qa-capture-args-out-${process.pid}`);
+  const defaults = parseCaptureArgs(['--scenario', 'idle', '--out', out]);
+  assert.equal(defaults.fps, 60);
+  assert.equal(defaults.width, 720);
+  assert.equal(defaults.height, 960);
+  assert.equal(defaults.warmup, 1);
+  assert.equal(defaults.hud, true);
+
+  const custom = parseCaptureArgs([
+    '--scenario', 'idle', '--fps', '24.5', '--duration', '2.5', '--size', '1280x720',
+    '--warmup', '0', '--out', out, '--no-hud', '--compose-only',
+  ]);
+  assert.equal(custom.fps, 24.5);
+  assert.equal(custom.duration, 2.5);
+  assert.equal(custom.width, 1280);
+  assert.equal(custom.height, 720);
+  assert.equal(custom.warmup, 0);
+  assert.equal(custom.hud, false);
+  assert.equal(custom.composeOnly, true);
 });
