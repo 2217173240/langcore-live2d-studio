@@ -39,6 +39,8 @@ interface Props {
   onTab: (tab: LibraryTab) => void;
   onClose: () => void;
   disabled: boolean;
+  exportLocked: boolean;
+  captureDisabled: boolean;
   /** Built-in card art and effects, as items (ids 'default' and 'builtin:N'). */
   builtins: readonly SarItem[];
   mine: readonly SarItem[];
@@ -175,7 +177,7 @@ export function SarLibraryPanel(props: Props) {
   );
 
   return (
-    <section className="sar-lib" aria-label={ws.library}>
+    <fieldset className="sar-lib" disabled={props.exportLocked} aria-label={ws.library}>
       <header className="sar-row sar-lib-head">
         <h2>
           <Library />
@@ -343,11 +345,11 @@ export function SarLibraryPanel(props: Props) {
                 {slot(ws.currentFace, props.face, props.onEditFace, true)}
                 {slot(ws.currentEffect, props.effect, props.onEditEffect, false)}
                 <div className="sar-actions">
-                  <button type="button" className="sar-chip" onClick={props.onSaveCard} disabled={disabled}>
+                  <button type="button" className="sar-chip" onClick={props.onSaveCard} disabled={props.captureDisabled}>
                     <Save />
                     {ws.saveCard}
                   </button>
-                  <button type="button" className="sar-chip" onClick={props.onExportCurrent} disabled={disabled}>
+                  <button type="button" className="sar-chip" onClick={props.onExportCurrent} disabled={props.captureDisabled}>
                     <Download />
                     {ws.exportFile}
                   </button>
@@ -459,6 +461,6 @@ export function SarLibraryPanel(props: Props) {
           </div>
         </>
       )}
-    </section>
+    </fieldset>
   );
 }
