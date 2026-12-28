@@ -6,6 +6,7 @@ import { splitBrowserSpeech } from '../src/engine/browserSpeechChunks.ts';
 test('browser speech keeps English and Korean words whole at an utterance boundary', () => {
   for (const text of [
     'Welcome back to the stream, everyone. Today we are going to build a new outfit for the character and then answer the questions you posted in the chat yesterday.',
+    'Hello!  ' + 'a'.repeat(110) + ' end.',
     '여러분 안녕하세요 오늘 방송에서는 새로운 의상을 함께 만들어 보고 그다음에는 어제 채팅창에 남겨 주신 질문에 하나씩 천천히 답변해 드리는 시간을 가져 보려고 하니까 끝까지 함께해 주시면 정말 감사하겠습니다 그럼 시작할게요',
   ]) {
     const chunks = splitBrowserSpeech(text);
@@ -20,6 +21,7 @@ test('browser speech bounds unbroken text without dropping spaces or splitting a
   for (const text of [
     '今天 ' + '直播内容很多'.repeat(20), '今日は ' + 'とてもたのしい'.repeat(20),
     'Wow! ' + url, 'Wow!  ' + url, 'See  ' + url, '音'.repeat(109) + '🎙️开始',
+    'Wow! ' + 'x'.repeat(109) + '🎤', 'Hello!\nAgain',
   ]) {
     const chunks = splitBrowserSpeech(text);
     assert.equal(chunks.join(''), text);
