@@ -68,7 +68,7 @@ export function isRuntimeAssetPath(path: string): boolean {
   return /\.(?:json|png|webp)$/i.test(path);
 }
 
-function concatChunks(chunks: readonly Uint8Array[], size: number): Uint8Array {
+export function concatChunks(chunks: readonly Uint8Array[], size: number): Uint8Array {
   const only = chunks.length === 1 ? chunks[0] : null;
   if (only && only.byteOffset === 0 && only.byteLength === only.buffer.byteLength) return only;
   const out = new Uint8Array(size);
