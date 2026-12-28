@@ -70,6 +70,8 @@ function parseArgs(argv) {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    // Unlike npm, pnpm passes the `--` separator on to the script.
+    if (i === 0 && arg === '--') continue;
     if (arg === '-h' || arg === '--help') {
       opts.help = true;
       continue;
