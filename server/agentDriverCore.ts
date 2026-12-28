@@ -241,6 +241,10 @@ export function mergeCachedStatePatch(
   payload: AgentStateRequest,
   requestId: string
 ): AgentStateRequest {
+  // A different rig starts with its own appearance, just as it does on a live client.
+  if (prev?.characterId && payload.characterId && payload.characterId !== prev.characterId) {
+    prev = { state: prev.state, params: prev.params };
+  }
   const next: AgentStateRequest = {
     ...prev,
     ...payload,
@@ -361,6 +365,13 @@ interface ConnectedClient {
   capabilities: AgentClientCapabilities;
 }
 
+interface ReplayState {
+  patch: AgentStateRequest;
+  // Shared only by snapshots of the same character command. A caller may
+  // reuse both the character and request ID for an independent role.
+  selection?: WeakSet<ConnectedClient>;
+}
+
 interface Playback {
   owner: ConnectedClient;
   requestId: string;
@@ -435,7 +446,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
   let primaryClientId: string | null = null;
 
   let currentState: AgentSemanticState = 'idle';
-  const stateByRole: Record<AgentClientRole, AgentStateRequest | null> = { studio: null, pet: null };
+  const stateByRole: Partial<Record<AgentClientRole, ReplayState>> = {};
   // A caller may reuse requestId. Each delivery has one owner through the final file commit.
   const playbacks = new Map<string, Playback>();
   // Only live, standalone HTTP uploads need a separate claim. A new recording
@@ -456,6 +467,21 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     settleRecording(id, { state: 'interrupted' });
     clearTimeout(playbacks.get(id)?.expiry);
     playbacks.delete(id);
+  }
+
+  // A renderer may stay connected after reporting done without ever uploading.
+  // Keep the same grace period for a real transfer and for socket handoff.
+  function awaitUpload(id: string, p: Playback): void {
+    if (p.expiry) {
+      p.expiry.refresh();
+      return;
+    }
+    p.expiry = setTimeout(() => {
+      if (clients.has(p.owner.clientId)) {
+        settleRecording(id, { state: 'error', detail: 'Recording upload timed out' });
+      }
+      forgetPlayback(id);
+    }, UPLOAD_EXPORT_TIMEOUT_MS).unref();
   }
 
   function nextRequestId(prefix: string, explicit?: unknown): string {
@@ -511,6 +537,23 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     // Primary is elected on connection. Keep its existing handoff behavior, but
     // never fold a Studio-only patch into Pet's snapshot or vice versa.
     return target === 'studio' || target === 'pet' ? [target] : ['studio', 'pet'];
+  }
+
+  function retirePreviousLook(entry: ConnectedClient, previous: string): void {
+    const next = entry.capabilities.characterId;
+    if (!previous || !next || previous === next) return;
+    const current = stateByRole[entry.role];
+    // Only a recipient leaving an installed character invalidates its look.
+    // A pending load or an unrelated window may still report another rig.
+    const selection = current?.selection;
+    if (current?.patch.characterId !== previous || !selection?.has(entry)) return;
+    for (const snapshot of Object.values(stateByRole)) {
+      if (snapshot.selection !== selection) continue;
+      delete snapshot.selection;
+      delete snapshot.patch.characterId;
+      delete snapshot.patch.expression;
+      delete snapshot.patch.props;
+    }
   }
 
   function interruptPlaybacks(
@@ -595,13 +638,13 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       primary: clientId === primaryClientId,
     });
 
-    const cachedStatePatch = stateByRole[role];
-    if (cachedStatePatch) {
-      safeSend(ws, {
-        type: 'state',
-        requestId: cachedStatePatch.requestId ?? nextRequestId('sync'),
-        payload: cachedStatePatch,
-      });
+    const saved = stateByRole[role];
+    if (saved && safeSend(ws, {
+      type: 'state',
+      requestId: saved.patch.requestId ?? nextRequestId('sync'),
+      payload: saved.patch,
+    })) {
+      saved.selection?.add(entry);
     }
 
     ws.on('message', (raw) => {
@@ -615,7 +658,9 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       if (!msg || typeof msg !== 'object') return;
 
       if (msg.type === 'hello' || msg.type === 'capabilities') {
+        const previous = entry.capabilities.characterId;
         entry.capabilities = sanitizeCapabilities(entry.role, msg.capabilities);
+        retirePreviousLook(entry, previous);
         reconcilePrimary();
         return;
       }
@@ -645,6 +690,8 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
           const p = playbacks.get(playbackId);
           // Mirrored windows can finish much earlier than the window playing the audio.
           if (!p || p.owner !== entry || p.requestId !== msg.requestId) return;
+          // Late playback receipts cannot reopen a finished take or renew its deadline.
+          if (p.phase === 'uploading' && (msg.event === 'started' || msg.event === 'queued' || msg.event === 'done')) return;
           if (p.phase === 'stopping' && msg.event !== 'interrupted') {
             if (msg.event === 'done' || msg.event === 'error') forgetPlayback(playbackId);
             return;
@@ -657,6 +704,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
             if (msg.state && VALID_SEMANTIC_STATES.has(msg.state)) p.state = msg.state;
           } else if (msg.event === 'done' && p.outputPath) {
             p.phase = 'uploading';
+            awaitUpload(playbackId, p);
           } else if (msg.event === 'error' && msg.component && p.phase !== 'uploading') {
             if (msg.component === 'recording') p.outputPath = undefined;
             if (msg.component === 'audio') p.hasAudio = false;
@@ -693,7 +741,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       for (const [id, p] of Array.from(playbacks).reverse()) {
         if (p.owner === entry) {
           if (p.phase === 'uploading' && p.outputPath && !p.committed && !newerPaths.has(p.outputPath)) {
-            p.expiry = setTimeout(() => forgetPlayback(id), UPLOAD_EXPORT_TIMEOUT_MS).unref();
+            awaitUpload(id, p);
           } else {
             forgetPlayback(id);
           }
@@ -738,6 +786,10 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     if (!canPublish()) {
       sendJson(res, 409, { ok: false, error: 'EXPORT_SUPERSEDED' });
       return;
+    }
+    if (playbackId !== null) {
+      const p = playbacks.get(playbackId);
+      if (p && clients.has(p.owner.clientId)) p.expiry?.refresh();
     }
 
     try {
@@ -871,7 +923,10 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       });
     }).finally(() => {
       if (directUploads.get(absTarget) === req) directUploads.delete(absTarget);
-      if (playbackId && playbacks.get(playbackId)?.expiry) forgetPlayback(playbackId);
+      if (playbackId) {
+        const p = playbacks.get(playbackId);
+        if (p && !clients.has(p.owner.clientId)) forgetPlayback(playbackId);
+      }
     });
   }
 
@@ -1061,16 +1116,23 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         });
         return true;
       }
+      const capacity = AGENT_QUEUE_CAPACITY + 1;
       let pending = 0;
+      // A responsive renderer can hold one active clip and a full FIFO while
+      // it accepts a replacement. Credit only that many identified receipts.
+      let acknowledgedSlots = owner.capabilities.supportsPlaybackId ? capacity : 0;
       for (const p of playbacks.values()) {
-        if (p.owner === owner) pending++;
+        if (p.owner === owner && p.phase !== 'uploading') {
+          if (acknowledgedSlots > 0 && (p.phase === 'started' || p.phase === 'queued')) acknowledgedSlots--;
+          else pending++;
+        }
         if (!p.owner.capabilities.supportsPlaybackId && p.requestId === requestId && targets.includes(p.owner)) {
           sendJson(res, 409, { ok: false, error: 'REQUEST_ID_IN_USE', requestId, deliveredTo: 0 });
           return true;
         }
       }
-      // An older or unresponsive owner cannot accumulate more than its active clip and FIFO.
-      if (!owner.capabilities.supportsPlaybackId && pending >= AGENT_QUEUE_CAPACITY + 1) {
+      // Both newly sent clips and interrupts awaiting retirement use the same window.
+      if (pending >= capacity) {
         sendJson(res, 429, { ok: false, error: 'CLIENT_QUEUE_FULL', requestId, deliveredTo: 0 });
         return true;
       }
@@ -1097,7 +1159,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
             latestRecording = { requestId, state: 'pending' };
             directUploads.delete(outputPath);
             for (const [id, p] of playbacks) {
-              if (p.expiry && p.outputPath === outputPath) forgetPlayback(id);
+              if (p.outputPath === outputPath && !clients.has(p.owner.clientId)) forgetPlayback(id);
             }
           }
           playbacks.set(playbackId, { owner: client, requestId, target, hasAudio, phase: 'sent', outputPath });
@@ -1148,8 +1210,13 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         currentState = payload.state;
       }
       const patch = { ...payload, requestId, target };
+      const selection = payload.characterId ? new WeakSet<ConnectedClient>() : undefined;
       for (const role of replayRoles(target)) {
-        stateByRole[role] = mergeCachedStatePatch(stateByRole[role], patch, requestId);
+        const prev = stateByRole[role];
+        stateByRole[role] = {
+          patch: mergeCachedStatePatch(prev?.patch ?? null, patch, requestId),
+          selection: selection ?? prev?.selection,
+        };
       }
 
       const targets = resolveTargets(target);
@@ -1162,6 +1229,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
             payload: patch,
           })
         ) {
+          selection?.add(client);
           deliveredTo += 1;
         }
       }
@@ -1169,7 +1237,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       sendJson(res, 200, {
         ok: true,
         requestId,
-        state: target === 'studio' || target === 'pet' ? stateByRole[target]?.state ?? 'idle' : currentState,
+        state: target === 'studio' || target === 'pet' ? stateByRole[target]?.patch.state ?? 'idle' : currentState,
         target,
         deliveredTo,
       });
@@ -1198,7 +1266,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         currentState = 'idle';
         // An engine reconnecting after a lost socket still holds its previous pose.
         for (const role of replayRoles(target)) {
-          stateByRole[role] = { requestId, target, state: 'idle' };
+          stateByRole[role] = { patch: { requestId, target, state: 'idle' } };
         }
       }
 
