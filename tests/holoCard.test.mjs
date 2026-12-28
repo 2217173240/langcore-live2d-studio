@@ -244,7 +244,7 @@ test('the CLI embeds a centered, proportionally fitted PNG and leaves a paired p
   const character = path.join(dir, 'character.png');
   await fs.writeFile(character, source);
   const build = async (...args) => {
-    const out = path.join(dir, 'offline.html');
+    const out = path.join(await fs.mkdtemp(path.join(dir, 'out-')), 'offline.html');
     await runBuildHoloCardCli([...args, '--out', out]);
     const html = await fs.readFile(out, 'utf8');
     return Array.from(html.matchAll(/data:image\/png;base64,([a-z0-9+/=]+)/gi), m => Buffer.from(m[1], 'base64'));
