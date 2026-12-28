@@ -231,6 +231,26 @@ test('SpeechEngine keeps the spaces before a long word after punctuation or a do
   }
 });
 
+test('SpeechEngine keeps repeated marks, closing quotes and brackets in the sentence they end', async () => {
+  const samples = [
+    ['Wait!!!'],
+    ['Really?!', ' Yes.'],
+    ['Really?...', ' (No!)', ' Fine.'],
+    ['He said, "Stop!"', ' and left.'],
+    ['真的吗？！', '太好了！～', '“你好！”', '她说。'],
+    ['「本当？」', 'うん！！'],
+    // A quote or bracket that opens the next sentence stays with it
+    ['好！', '「走吧。」'],
+    ['Hi!', ' "Yes!"'],
+  ];
+  for (const sentences of samples) {
+    assert.deepEqual(await speakAllChunks(sentences.join('')), sentences);
+  }
+  assert.deepEqual(await speakAllChunks('Hi!\n"Yes!"\n"No."'), ['Hi!', '"Yes!"', '"No."']);
+  const capped = await speakAllChunks(`No${'!'.repeat(200)}`);
+  assert.deepEqual(capped.map((chunk) => chunk.length), [110, 92]);
+});
+
 test('SpeechEngine stop() before 30ms delay cancels pending synth.speak() timer and detaches utterance handlers', async () => {
   await withMockBrowserSpeech(async ({ spoken, flushTimeouts, getPendingTimeouts, getClearedTimeoutIds }) => {
     const engine = new SpeechEngine();
