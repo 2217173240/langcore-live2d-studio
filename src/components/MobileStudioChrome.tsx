@@ -518,6 +518,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
       {activeSheet && (
         <section
           aria-label={t.controlPanel}
+          data-sheet={activeSheet}
           className="studio-sheet pointer-events-auto fixed left-2.5 right-2.5 z-25 rounded-[22px] hig-material-elevated hig-material-panel mobile-sheet-enter flex flex-col overflow-hidden"
           style={{
             bottom: 'calc(max(10px, env(safe-area-inset-bottom)) + 66px)',
@@ -526,7 +527,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
         >
           {/* Apple HIG Grab Handle + Sheet Header (swipe down to dismiss) */}
           <div
-            className="pt-2 pb-1.5 px-3.5 border-b flex flex-col gap-1.5 shrink-0 touch-none"
+            className="studio-sheet-header pt-2 pb-1.5 px-3.5 border-b flex flex-col gap-1.5 shrink-0 touch-none"
             style={{ borderColor: 'var(--hig-separator)' }}
             onTouchStart={handleHeaderTouchStart}
             onTouchEnd={handleHeaderTouchEnd}
@@ -589,7 +590,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     }}
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span className="max-[380px]:hidden">{t.reset}</span>
+                    <span className="studio-reset-label max-[380px]:hidden">{t.reset}</span>
                   </button>
                 )}
                 <button
@@ -1010,7 +1011,7 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
 
             {/* TAB: Parameters (Categorized horizontal pills for fast thumb navigation) */}
             {activeSheet === 'params' && (
-              <div className="flex flex-col gap-2">
+              <div className="mobile-parameters flex flex-col gap-2">
                 <div className="flex items-center gap-1 overflow-x-auto pb-1 no-scrollbar">
                   {PARAM_GROUPS.map((g) => {
                     const active = paramGroup === g.id;
