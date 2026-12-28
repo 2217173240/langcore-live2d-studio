@@ -1,8 +1,11 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PET_AUTO_EXPRESSION_CONFIG,
   PET_AUTO_EXPRESSION_STORAGE_KEY,
+  applyPetAutoExpressionOverlay,
+  clearPetAutoExpressionOverlay,
+  createPetAutoExpressionOverlay,
   createPetAutoExpressionState,
   noteManualPetExpression,
   readPetAutoExpressionEnabled,
@@ -11,15 +14,12 @@ import {
   writePetAutoExpressionEnabled,
 } from '../src/engine/petAutoExpression.ts';
 
+const CFG = PET_AUTO_EXPRESSION_CONFIG;
+
 function makePresets(count) {
-  const presets = [{ id: 'default', name: 'Neutral', nameZh: '默认', params: { ParamMouthForm: 0.25 } }];
+  const presets = [{ id: 'default', name: 'Neutral', nameZh: 'default', params: { ParamMouthForm: 0.25 } }];
   for (let i = 1; i < count; i++) {
-    presets.push({
-      id: `expr_${i}`,
-      name: `Expr ${i}`,
-      nameZh: `表情 ${i}`,
-      params: { ParamMouthForm: i * 0.1 },
-    });
+    presets.push({ id: `expr_${i}`, name: `Expr ${i}`, nameZh: `expr ${i}`, params: { ParamMouthForm: i * 0.1 } });
   }
   return presets;
 }
@@ -27,337 +27,218 @@ function makePresets(count) {
 function makeMemoryStorage(initial = {}) {
   const map = new Map(Object.entries(initial));
   return {
-    getItem(key) {
-      return map.has(key) ? map.get(key) : null;
-    },
-    setItem(key, value) {
-      map.set(key, String(value));
-    },
+    getItem: (key) => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => map.set(key, String(value)),
   };
 }
 
-test('storage helpers default to enabled=true and persist toggled state', () => {
+function step(state, presets, dt, extra = {}) {
+  return stepPetAutoExpression(state, { dt, enabled: true, paused: false, presets, ...extra });
+}
+
+test('storage helpers default to enabled and persist the toggled state', () => {
   const storage = makeMemoryStorage();
   assert.equal(readPetAutoExpressionEnabled(storage), true);
-
   writePetAutoExpressionEnabled(false, storage);
   assert.equal(storage.getItem(PET_AUTO_EXPRESSION_STORAGE_KEY), '0');
   assert.equal(readPetAutoExpressionEnabled(storage), false);
-
   writePetAutoExpressionEnabled(true, storage);
-  assert.equal(storage.getItem(PET_AUTO_EXPRESSION_STORAGE_KEY), '1');
   assert.equal(readPetAutoExpressionEnabled(storage), true);
-
-  // Corrupted or missing storage safely defaults to true
-  assert.equal(readPetAutoExpressionEnabled(makeMemoryStorage({ [PET_AUTO_EXPRESSION_STORAGE_KEY]: 'invalid' })), true);
+  assert.equal(readPetAutoExpressionEnabled(makeMemoryStorage({ [PET_AUTO_EXPRESSION_STORAGE_KEY]: 'x' })), true);
   assert.equal(readPetAutoExpressionEnabled(null), true);
 });
 
-test('dynamically supports arbitrary expression lists (>8 custom expressions) without hardcoding', () => {
-  const presets = makePresets(15); // 1 default + 14 custom expressions
-  const state = createPetAutoExpressionState('default');
+test('storage helpers survive throwing getItem/setItem', () => {
+  const broken = {
+    getItem() { throw new Error('denied'); },
+    setItem() { throw new Error('quota'); },
+  };
+  assert.equal(readPetAutoExpressionEnabled(broken), true);
+  assert.doesNotThrow(() => writePetAutoExpressionEnabled(false, broken));
+});
+
+test('uses every non-neutral expression of an arbitrary-size list', () => {
+  const presets = makePresets(15);
+  const state = createPetAutoExpressionState();
   const seen = new Set();
-
-  let seed = 42;
-  const rng = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 0x100000000;
-  };
-
-  for (let step = 0; step < 1500; step++) {
-    const res = stepPetAutoExpression(state, {
-      dt: 0.5,
-      enabled: true,
-      paused: false,
-      presets,
-      rng,
-    });
-    if (res) seen.add(res.preset.id);
+  let seed = 7;
+  const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 20000; i++) {
+    step(state, presets, 1, { rng });
+    if (state.activePreset) seen.add(state.activePreset.id);
   }
-
-  // Should have reached expressions well beyond the built-in 8
-  assert.ok(seen.has('expr_12') || seen.has('expr_13') || seen.has('expr_14'));
-  assert.ok(seen.size >= 12, `expected broad coverage across 15 presets, got ${seen.size}`);
+  assert.equal(seen.size, 14);
+  assert.ok(!seen.has('default'));
 });
 
-test('neutral-anchored Markov transitions respect dwell ranges and 65% return-to-neutral probability', () => {
+test('neutral anchor: starts neutral, dwell ranges and 65% fall-back are respected', () => {
   const presets = makePresets(5);
-  const state = createPetAutoExpressionState('default');
+  const state = createPetAutoExpressionState();
+  assert.equal(state.activePreset, null);
 
-  // rng=0 -> min neutral dwell (5s), picks first non-neutral (expr_1)
-  const rngZero = () => 0;
-  assert.equal(
-    stepPetAutoExpression(state, { dt: 4.9, enabled: true, paused: false, presets, rng: rngZero }),
-    null
-  );
-  const first = stepPetAutoExpression(state, {
-    dt: 0.2,
-    enabled: true,
-    paused: false,
-    presets,
-    rng: rngZero,
-  });
-  assert.ok(first);
-  assert.equal(first.preset.id, 'expr_1');
-  assert.equal(first.isRestore, false);
+  // neutral dwell is 5-10s: min roll => 5s, max roll => 10s
+  assert.equal(step(state, presets, 4.9, { rng: () => 0 }), false);
+  assert.equal(step(state, presets, 0.2, { rng: () => 0 }), true);
+  assert.ok(state.activePreset);
+  const first = state.activePreset.id;
 
-  // From non-neutral, rng=0.5 (< 0.65) -> returns to default after >= 6s
-  let rollCount = 0;
-  const rngReturn = () => {
-    rollCount++;
-    // First call in non-neutral dwell scheduling was already done with rngZero (6s),
-    // so after 5.9s still null, after +0.2s returns to default because roll < 0.65.
-    return 0.5;
-  };
-  assert.equal(
-    stepPetAutoExpression(state, { dt: 5.9, enabled: true, paused: false, presets, rng: rngReturn }),
-    null
-  );
-  const backToDefault = stepPetAutoExpression(state, {
-    dt: 0.2,
-    enabled: true,
-    paused: false,
-    presets,
-    rng: rngReturn,
-  });
-  assert.ok(backToDefault);
-  assert.equal(backToDefault.preset.id, 'default');
-  assert.ok(rollCount > 0);
+  // expression dwell with rng()=0 is 6s; a roll below the return probability goes back to neutral
+  assert.equal(step(state, presets, 5.9, { rng: () => 0 }), false);
+  assert.equal(step(state, presets, 0.2, { rng: () => CFG.returnToNeutralProb - 0.01 }), true);
+  assert.equal(state.activePreset, null);
+  assert.equal(state.currentId, CFG.neutralId);
+  assert.ok(first.startsWith('expr_'));
 });
 
-test('direct non-neutral jump (rng >= 0.65) avoids repeating the current expression and downweights recent 2', () => {
-  const presets = makePresets(4); // default, expr_1, expr_2, expr_3
-  const state = createPetAutoExpressionState('default');
+test('direct jump never repeats the current expression and down-weights the recent two', () => {
+  const presets = makePresets(5); // expr_1..expr_4
+  const state = createPetAutoExpressionState();
+  state.currentId = 'expr_1';
+  state.activePreset = presets[1];
+  state.recent0 = 'expr_1';
+  state.recent1 = 'expr_2';
+  state.initialized = true;
+  state.nextSwitchSec = 1;
+  step(state, presets, 2, { rng: () => 0.99 });
+  assert.notEqual(state.currentId, 'expr_1');
+  assert.ok(state.activePreset);
 
-  // Step 1: default -> expr_1
-  const s1 = stepPetAutoExpression(state, {
-    dt: PET_AUTO_EXPRESSION_CONFIG.neutralDwellMaxSec + 1,
-    enabled: true,
-    paused: false,
-    presets,
-    rng: () => 0,
-  });
-  assert.equal(s1?.preset.id, 'expr_1');
-
-  // Step 2: from expr_1, force direct jump (roll = 0.8 >= 0.65), then pick among expr_2, expr_3
-  const rolls = [0.8, 0.0, 0.0];
-  let idx = 0;
-  const s2 = stepPetAutoExpression(state, {
-    dt: PET_AUTO_EXPRESSION_CONFIG.exprDwellMaxSec + 1,
-    enabled: true,
-    paused: false,
-    presets,
-    rng: () => rolls[idx++] ?? 0,
-  });
-  assert.ok(s2);
-  assert.notEqual(s2.preset.id, 'default');
-  assert.notEqual(s2.preset.id, 'expr_1');
-  assert.equal(s2.preset.id, 'expr_2');
-
-  // Step 3: from expr_2, recent=[expr_1, expr_2]. Force direct jump (0.8).
-  // Candidates: expr_1 (weight 0.15) and expr_3 (weight 1.0). Total = 1.15.
-  // Pick roll = 0.2 -> 0.2 * 1.15 = 0.23 > 0.15 -> selects expr_3 (proving expr_1 was downweighted!)
-  const rolls2 = [0.8, 0.2, 0.0];
-  let idx2 = 0;
-  const s3 = stepPetAutoExpression(state, {
-    dt: PET_AUTO_EXPRESSION_CONFIG.exprDwellMaxSec + 1,
-    enabled: true,
-    paused: false,
-    presets,
-    rng: () => rolls2[idx2++] ?? 0,
-  });
-  assert.equal(s3?.preset.id, 'expr_3');
+  // recent expressions carry 0.15 weight vs 1.0 for the rest: a low roll lands on a fresh one
+  const fresh = createPetAutoExpressionState();
+  fresh.recent0 = 'expr_1';
+  fresh.recent1 = 'expr_2';
+  fresh.initialized = true;
+  fresh.nextSwitchSec = 0.5;
+  step(fresh, presets, 1, { rng: () => 0.2 });
+  assert.equal(fresh.activePreset.id, 'expr_3');
 });
 
-test('manual expression selection pauses auto-switching for 25s then resumes smoothly', () => {
-  const presets = makePresets(6);
-  const state = createPetAutoExpressionState('default');
+test('manual expression selection releases the overlay and holds the chain for 25s', () => {
+  const presets = makePresets(4);
+  const state = createPetAutoExpressionState();
+  step(state, presets, 6, { rng: () => 0.5 });
+  step(state, presets, 11, { rng: () => 0.5 });
+  step(state, presets, 11, { rng: () => 0.5 });
+  noteManualPetExpression(state);
+  assert.equal(state.activePreset, null);
+  assert.equal(step(state, presets, CFG.manualHoldSec - 0.5, { rng: () => 0 }), false);
+  assert.equal(state.activePreset, null);
+  assert.equal(step(state, presets, 1, { rng: () => 0 }), true);
+  assert.ok(state.activePreset);
+});
 
-  noteManualPetExpression(state, 'expr_2');
-  // 24s elapsed -> still holding manual expression
-  for (let i = 0; i < 24; i++) {
-    assert.equal(
-      stepPetAutoExpression(state, { dt: 1, enabled: true, paused: false, presets, rng: () => 0.1 }),
-      null
-    );
+test('webcam/agent pause releases the overlay at once and does not advance the chain', () => {
+  const presets = makePresets(4);
+  const state = createPetAutoExpressionState();
+  step(state, presets, 11, { rng: () => 0 });
+  assert.ok(state.activePreset);
+  assert.equal(step(state, presets, 100, { paused: true }), true);
+  assert.equal(state.activePreset, null);
+  const elapsed = state.elapsedSec;
+  assert.equal(step(state, presets, 100, { paused: true }), false);
+  assert.equal(state.elapsedSec, elapsed);
+});
+
+test('disabling releases the overlay even when it happens while paused', () => {
+  const presets = makePresets(4);
+  const state = createPetAutoExpressionState();
+  step(state, presets, 11, { rng: () => 0 });
+  assert.ok(state.activePreset);
+  assert.equal(step(state, presets, 1, { enabled: false, paused: true }), true);
+  assert.equal(state.activePreset, null);
+  assert.equal(step(state, presets, 1, { enabled: false }), false);
+});
+
+test('<=1 presets, invalid dt and reset are safe', () => {
+  const state = createPetAutoExpressionState();
+  assert.equal(step(state, makePresets(1), 100), false);
+  assert.equal(step(state, makePresets(3), Number.NaN), false);
+  assert.equal(step(state, makePresets(3), -1), false);
+  step(state, makePresets(4), 11, { rng: () => 0 });
+  resetPetAutoExpressionState(state);
+  assert.equal(state.activePreset, null);
+  assert.equal(state.initialized, false);
+});
+
+test('2-preset pack returns to neutral even on a direct-jump roll', () => {
+  const presets = makePresets(2);
+  const state = createPetAutoExpressionState();
+  step(state, presets, 11, { rng: () => 0 });
+  assert.equal(state.activePreset.id, 'expr_1');
+  step(state, presets, 13, { rng: () => 0.99 });
+  assert.equal(state.activePreset, null);
+});
+
+// ---- overlay ---------------------------------------------------------------
+
+const settle = (working, manual, overlay, target, seconds) => {
+  for (let t = 0; t < seconds; t += 1 / 60) {
+    Object.assign(working, manual);
+    applyPetAutoExpressionOverlay(working, manual, overlay, target, 1 / 60);
   }
-  // Cross 25s -> resumes and transitions
-  const resumed = stepPetAutoExpression(state, {
-    dt: 1.5,
-    enabled: true,
-    paused: false,
-    presets,
-    rng: () => 0.1,
-  });
-  assert.ok(resumed);
-  assert.equal(resumed.preset.id, 'default');
+};
+
+test('overlay blends toward the preset without ever writing the manual pose', () => {
+  const manual = { ParamMouthForm: 0.1, ParamEyeLOpen: 1 };
+  const snapshot = { ...manual };
+  const working = { ...manual };
+  const overlay = createPetAutoExpressionOverlay();
+  settle(working, manual, overlay, { ParamMouthForm: 0.9 }, 2);
+  assert.ok(Math.abs(working.ParamMouthForm - 0.9) < 0.01);
+  assert.equal(working.ParamEyeLOpen, 1);
+  assert.deepEqual(manual, snapshot);
 });
 
-test('pauses without advancing when webcam or agent is active, and restores baseline once when disabled', () => {
-  const presets = makePresets(5);
-  const state = createPetAutoExpressionState('default');
-
-  // Trigger an auto expression first
-  const switched = stepPetAutoExpression(state, {
-    dt: PET_AUTO_EXPRESSION_CONFIG.neutralDwellMaxSec + 1,
-    enabled: true,
-    paused: false,
-    presets,
-    rng: () => 0,
-  });
-  assert.equal(switched?.preset.id, 'expr_1');
-
-  // While paused (e.g. webcam or agent active), no transitions occur
-  assert.equal(
-    stepPetAutoExpression(state, { dt: 30, enabled: true, paused: true, presets, rng: () => 0 }),
-    null
-  );
-
-  // Turning enabled=false restores baseline ('default') exactly once
-  const restored = stepPetAutoExpression(state, {
-    dt: 0.016,
-    enabled: false,
-    paused: false,
-    presets,
-    rng: () => 0,
-  });
-  assert.ok(restored);
-  assert.equal(restored.preset.id, 'default');
-  assert.equal(restored.isRestore, true);
-
-  // Subsequent frames while disabled stay quiet
-  assert.equal(
-    stepPetAutoExpression(state, { dt: 20, enabled: false, paused: false, presets, rng: () => 0 }),
-    null
-  );
+test('release glides back to the latest manual value, not an old snapshot', () => {
+  const manual = { ParamMouthForm: 0.1 };
+  const working = { ...manual };
+  const overlay = createPetAutoExpressionOverlay();
+  settle(working, manual, overlay, { ParamMouthForm: 0.9 }, 1);
+  // user nudges a channel the overlay does not hold: it is preserved through release
+  manual.ParamAngleX = 12;
+  manual.ParamMouthForm = 0.1;
+  settle(working, manual, overlay, null, 2);
+  assert.equal(overlay.count, 0);
+  assert.equal(working.ParamMouthForm, 0.1);
+  assert.equal(working.ParamAngleX, 12);
 });
 
-test('handles <=1 presets, invalid dt, and character reset safely', () => {
-  const singlePreset = makePresets(1);
-  const state = createPetAutoExpressionState('default');
-
-  assert.equal(
-    stepPetAutoExpression(state, { dt: 20, enabled: true, paused: false, presets: singlePreset }),
-    null
-  );
-  assert.equal(
-    stepPetAutoExpression(state, { dt: 20, enabled: true, paused: false, presets: [] }),
-    null
-  );
-
-  const manyPresets = makePresets(5);
-  assert.equal(
-    stepPetAutoExpression(state, { dt: Number.NaN, enabled: true, paused: false, presets: manyPresets }),
-    null
-  );
-  assert.equal(
-    stepPetAutoExpression(state, { dt: -5, enabled: true, paused: false, presets: manyPresets }),
-    null
-  );
-
-  resetPetAutoExpressionState(state, 'default');
-  assert.equal(state.currentId, 'default');
-  assert.equal(state.autoApplied, false);
+test('manual edit of a held channel detaches it and survives release', () => {
+  const manual = { ParamMouthForm: 0.1, ParamBrowLY: 0 };
+  const working = { ...manual };
+  const overlay = createPetAutoExpressionOverlay();
+  const target = { ParamMouthForm: 0.9, ParamBrowLY: 0.8 };
+  settle(working, manual, overlay, target, 1);
+  manual.ParamMouthForm = 0.5; // slider tweak while the auto expression is showing
+  settle(working, manual, overlay, target, 0.5);
+  assert.equal(working.ParamMouthForm, 0.5);
+  assert.ok(working.ParamBrowLY > 0.7);
+  settle(working, manual, overlay, null, 2);
+  assert.equal(working.ParamMouthForm, 0.5);
+  assert.equal(working.ParamBrowLY, 0);
+  assert.equal(overlay.count, 0);
 });
 
-test('storage helpers safely survive throwing getItem/setItem (private mode / quota errors)', () => {
-  const throwingStorage = {
-    getItem() {
-      throw new Error('SecurityError');
-    },
-    setItem() {
-      throw new Error('QuotaExceededError');
-    },
-  };
-  assert.equal(readPetAutoExpressionEnabled(throwingStorage), true);
-  assert.doesNotThrow(() => writePetAutoExpressionEnabled(false, throwingStorage));
+test('overlay is a no-op when idle and clearable on character switch', () => {
+  const manual = { ParamMouthForm: 0.1 };
+  const working = { ...manual };
+  const overlay = createPetAutoExpressionOverlay();
+  assert.equal(applyPetAutoExpressionOverlay(working, manual, overlay, null, 1 / 60), false);
+  settle(working, manual, overlay, { ParamMouthForm: 0.9 }, 0.2);
+  assert.ok(overlay.count > 0);
+  clearPetAutoExpressionOverlay(overlay);
+  assert.equal(overlay.count, 0);
+  Object.assign(working, manual);
+  applyPetAutoExpressionOverlay(working, manual, overlay, null, 1 / 60);
+  assert.equal(working.ParamMouthForm, 0.1);
 });
 
-test('restores manual baseline expression (not default) when disabled after auto-switching', () => {
-  const presets = makePresets(5);
-  const state = createPetAutoExpressionState('default');
-
-  noteManualPetExpression(state, 'expr_2');
-  // Advance past 25s manual cooldown; roll >= 0.65 triggers direct jump to another non-neutral
-  const rolls = [0.8, 0.0, 0.0];
-  let i = 0;
-  const autoSwitched = stepPetAutoExpression(state, {
-    dt: PET_AUTO_EXPRESSION_CONFIG.manualHoldSec + 1,
-    enabled: true,
-    paused: false,
-    presets,
-    rng: () => rolls[i++] ?? 0,
-  });
-  assert.ok(autoSwitched);
-  assert.notEqual(autoSwitched.preset.id, 'expr_2');
-
-  // Disabling auto-expression restores manual baseline 'expr_2'
-  const restored = stepPetAutoExpression(state, {
-    dt: 0.016,
-    enabled: false,
-    paused: false,
-    presets,
-    rng: () => 0,
-  });
-  assert.ok(restored);
-  assert.equal(restored.isRestore, true);
-  assert.equal(restored.preset.id, 'expr_2');
-});
-
-test('disabling auto-expression while paused defers restore until unpaused so it never fights active webcam/agent', () => {
-  const presets = makePresets(5);
-  const state = createPetAutoExpressionState('default');
-
-  const switched = stepPetAutoExpression(state, {
-    dt: PET_AUTO_EXPRESSION_CONFIG.neutralDwellMaxSec + 1,
-    enabled: true,
-    paused: false,
-    presets,
-    rng: () => 0,
-  });
-  assert.equal(switched?.preset.id, 'expr_1');
-
-  // While paused (e.g. webcam or Agent Driver active), disabling must NOT restore yet
-  assert.equal(
-    stepPetAutoExpression(state, { dt: 0.016, enabled: false, paused: true, presets, rng: () => 0 }),
-    null
-  );
-
-  // Once unpaused, restore fires cleanly once
-  const restored = stepPetAutoExpression(state, {
-    dt: 0.016,
-    enabled: false,
-    paused: false,
-    presets,
-    rng: () => 0,
-  });
-  assert.ok(restored);
-  assert.equal(restored.isRestore, true);
-  assert.equal(restored.preset.id, 'default');
-});
-
-test('2-preset pack (default + 1 non-neutral) smoothly returns to default even when direct-jump roll >= 0.65', () => {
-  const twoPresets = makePresets(2); // default + expr_1
-  const state = createPetAutoExpressionState('default');
-
-  const toExpr1 = stepPetAutoExpression(state, {
-    dt: PET_AUTO_EXPRESSION_CONFIG.neutralDwellMaxSec + 1,
-    enabled: true,
-    paused: false,
-    presets: twoPresets,
-    rng: () => 0,
-  });
-  assert.equal(toExpr1?.preset.id, 'expr_1');
-
-  // Roll = 0.9 (>= 0.65 direct jump), but no other non-neutral exists -> falls back to default
-  const backToDefault = stepPetAutoExpression(state, {
-    dt: PET_AUTO_EXPRESSION_CONFIG.exprDwellMaxSec + 1,
-    enabled: true,
-    paused: false,
-    presets: twoPresets,
-    rng: () => 0.9,
-  });
-  assert.ok(backToDefault);
-  assert.equal(backToDefault.preset.id, 'default');
-  assert.equal(backToDefault.isRestore, false);
+test('switching presets releases channels the next preset does not hold', () => {
+  const manual = { ParamMouthForm: 0.1, ParamBrowLY: 0 };
+  const working = { ...manual };
+  const overlay = createPetAutoExpressionOverlay();
+  settle(working, manual, overlay, { ParamBrowLY: 0.8 }, 1);
+  settle(working, manual, overlay, { ParamMouthForm: 0.7 }, 2);
+  assert.ok(Math.abs(working.ParamMouthForm - 0.7) < 0.01);
+  assert.ok(Math.abs(working.ParamBrowLY) < 0.01);
 });

@@ -107,6 +107,9 @@ import {
   noteManualPetExpression,
   readPetAutoExpressionEnabled,
   resetPetAutoExpressionState,
+  clearPetAutoExpressionOverlay,
+  createPetAutoExpressionOverlay,
+  applyPetAutoExpressionOverlay,
   stepPetAutoExpression,
   writePetAutoExpressionEnabled,
   type PetAutoExpressionStepInput,
@@ -738,9 +741,8 @@ export function App() {
   petAutoExpressionEnabledRef.current = petAutoExpressionEnabled;
   const [miniStageAutoExpressionId, setMiniStageAutoExpressionId] = useState<string | null>(null);
   const miniStageAutoExpressionIdRef = useRef<string | null>(null);
-  miniStageAutoExpressionIdRef.current = miniStageAutoExpressionId;
-  const miniStageAutoExprStateRef = useRef(createPetAutoExpressionState('default'));
-  const miniStageBaselineParamsRef = useRef<ParamValues | null>(null);
+  const miniStageAutoExprStateRef = useRef(createPetAutoExpressionState());
+  const miniStageAutoOverlayRef = useRef(createPetAutoExpressionOverlay());
   const miniStageAutoExprInputRef = useRef<PetAutoExpressionStepInput>({
     dt: 0,
     enabled: true,
@@ -1342,10 +1344,7 @@ export function App() {
   }, []);
 
   const captureHistorySnapshot = useCallback((label: string): HistorySnapshot => {
-    const baseParams =
-      miniStageAutoExprStateRef.current.autoApplied && miniStageBaselineParamsRef.current
-        ? { ...miniStageBaselineParamsRef.current }
-        : { ...manualParamsRef.current, ...targetExprRef.current };
+    const baseParams = { ...manualParamsRef.current, ...targetExprRef.current };
     return {
       label,
       // Save the chosen pose, even while its easing animation is in progress.
@@ -1381,9 +1380,7 @@ export function App() {
     manualParamsRef.current = { ...snap.params };
     liveParamStoreRef.current.replace(snap.params);
     setActiveExpressionId(snap.activeExpressionId);
-    miniStageBaselineParamsRef.current = null;
-    setMiniStageAutoExpressionId(null);
-    noteManualPetExpression(miniStageAutoExprStateRef.current, snap.activeExpressionId);
+    noteManualPetExpression(miniStageAutoExprStateRef.current);
     setActiveVowelId(snap.activeVowelId);
     const nextOverrides = snap.exprPartOverrides ? { ...snap.exprPartOverrides } : {};
     exprPartOverridesRef.current = nextOverrides;
@@ -2522,64 +2519,44 @@ export function App() {
     setActiveMotionKey,
     setTelemetry,
     onPipWindowClosed: () => handleRecallMiniStageRef.current(),
-    onMiniStageFrame: (dt, paused) => {
-      if (paused && miniStageAutoExpressionIdRef.current !== null) {
-        miniStageAutoExpressionIdRef.current = null;
-        setMiniStageAutoExpressionId(null);
-      }
-      const wasAutoApplied = miniStageAutoExprStateRef.current.autoApplied;
+    onAutoExpressionFrame: (working, dt, paused) => {
+      const autoState = miniStageAutoExprStateRef.current;
       const autoInput = miniStageAutoExprInputRef.current;
       autoInput.dt = dt;
       autoInput.enabled = petAutoExpressionEnabledRef.current;
       autoInput.paused = paused;
       autoInput.presets = activeExpressionPresetsRef.current;
-      const autoStep = stepPetAutoExpression(miniStageAutoExprStateRef.current, autoInput);
-      if (autoStep) {
-        if (autoStep.isRestore) {
-          miniStageAutoExpressionIdRef.current = null;
-          setMiniStageAutoExpressionId(null);
-          const restored = miniStageBaselineParamsRef.current;
-          miniStageBaselineParamsRef.current = null;
-          targetExprRef.current = restored ? { ...restored } : { ...autoStep.preset.params };
-        } else {
-          if (!wasAutoApplied && !miniStageBaselineParamsRef.current) {
-            miniStageBaselineParamsRef.current = {
-              ...manualParamsRef.current,
-              ...targetExprRef.current,
-            };
-          }
-          miniStageAutoExpressionIdRef.current = autoStep.preset.id;
-          setMiniStageAutoExpressionId(autoStep.preset.id);
-          targetExprRef.current = { ...autoStep.preset.params };
-        }
+      stepPetAutoExpression(autoState, autoInput);
+      const autoPreset = autoState.activePreset;
+      const autoPresetId = autoPreset ? autoPreset.id : null;
+      if (autoPresetId !== miniStageAutoExpressionIdRef.current) {
+        miniStageAutoExpressionIdRef.current = autoPresetId;
+        setMiniStageAutoExpressionId(autoPresetId);
       }
+      // Temporary render overlay: manualParamsRef (and undo history) stay untouched.
+      applyPetAutoExpressionOverlay(
+        working,
+        manualParamsRef.current,
+        miniStageAutoOverlayRef.current,
+        autoPreset ? autoPreset.params : null,
+        dt
+      );
     },
   });
 
   useEffect(() => {
-    miniStageBaselineParamsRef.current = null;
     miniStageAutoExpressionIdRef.current = null;
     setMiniStageAutoExpressionId(null);
-    resetPetAutoExpressionState(miniStageAutoExprStateRef.current, activeExpressionRef.current);
+    resetPetAutoExpressionState(miniStageAutoExprStateRef.current);
+    clearPetAutoExpressionOverlay(miniStageAutoOverlayRef.current);
   }, [activePack.id]);
 
   useEffect(() => {
     if (miniStageOpen) return;
-    if (miniStageAutoExprStateRef.current.autoApplied) {
-      const restored = miniStageBaselineParamsRef.current;
-      if (restored) {
-        targetExprRef.current = { ...restored };
-      } else {
-        const baseline = resolveExpressionPreset(activeExpressionRef.current, activePackRef.current);
-        if (baseline) {
-          targetExprRef.current = { ...baseline.params };
-        }
-      }
-    }
-    miniStageBaselineParamsRef.current = null;
     miniStageAutoExpressionIdRef.current = null;
     setMiniStageAutoExpressionId(null);
-    resetPetAutoExpressionState(miniStageAutoExprStateRef.current, activeExpressionRef.current);
+    resetPetAutoExpressionState(miniStageAutoExprStateRef.current);
+    clearPetAutoExpressionOverlay(miniStageAutoOverlayRef.current);
   }, [miniStageOpen]);
 
   const handleToggleMiniStageAutoExpression = useCallback(() => {
@@ -3387,10 +3364,7 @@ export function App() {
       exprPartOverridesRef.current = {};
       setExprPartOverrides({});
       setActiveExpressionId(id);
-      miniStageBaselineParamsRef.current = null;
-      miniStageAutoExpressionIdRef.current = null;
-      setMiniStageAutoExpressionId(null);
-      noteManualPetExpression(miniStageAutoExprStateRef.current, id);
+      noteManualPetExpression(miniStageAutoExprStateRef.current);
       setActiveVowelId(null);
       if (preset) {
         targetExprRef.current = { ...preset.params };
@@ -3550,10 +3524,7 @@ export function App() {
     exprPartOverridesRef.current = {};
     setExprPartOverrides({});
     setActiveExpressionId('default');
-    miniStageBaselineParamsRef.current = null;
-    miniStageAutoExpressionIdRef.current = null;
-    setMiniStageAutoExpressionId(null);
-    noteManualPetExpression(miniStageAutoExprStateRef.current, 'default');
+    noteManualPetExpression(miniStageAutoExprStateRef.current);
     setActiveVowelId('REST');
     liveParamStoreRef.current.replace(def);
     // Replacing exprPartOverrides above triggers the same immediate sync as other discrete edits.
@@ -6463,10 +6434,7 @@ export function App() {
               pushHistory(t.expressions);
               targetExprRef.current = { ...expr.params };
               setActiveExpressionId(expr.id);
-              miniStageBaselineParamsRef.current = null;
-              miniStageAutoExpressionIdRef.current = null;
-              setMiniStageAutoExpressionId(null);
-              noteManualPetExpression(miniStageAutoExprStateRef.current, expr.id);
+              noteManualPetExpression(miniStageAutoExprStateRef.current);
               setActiveVowelId(null);
             }}
             activeThemeKey={visibleStageTheme?.key ?? null}
@@ -6546,10 +6514,7 @@ export function App() {
                     if (found) {
                       targetExprRef.current = { ...found.params };
                       setActiveExpressionId(found.id);
-                      miniStageBaselineParamsRef.current = null;
-                      miniStageAutoExpressionIdRef.current = null;
-                      setMiniStageAutoExpressionId(null);
-                      noteManualPetExpression(miniStageAutoExprStateRef.current, found.id);
+                      noteManualPetExpression(miniStageAutoExprStateRef.current);
                       return true;
                     }
                   }

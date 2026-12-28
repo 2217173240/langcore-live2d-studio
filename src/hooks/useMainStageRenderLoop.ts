@@ -181,7 +181,8 @@ export interface UseMainStageRenderLoopOptions {
   setActiveMotionKey: (key: string | null) => void;
   setTelemetry: React.Dispatch<React.SetStateAction<TrackingTelemetry>>;
   onPipWindowClosed?: () => void;
-  onMiniStageFrame?: (dt: number, paused: boolean) => void;
+  /** Mini stage only: step auto expressions and blend them over `working` (render-time overlay). */
+  onAutoExpressionFrame?: (working: ParamValues, dt: number, paused: boolean) => void;
 }
 
 interface MainStageScratch {
@@ -600,18 +601,6 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
         }
       }
 
-      if (loopPolicy.renderMiniStage && opts.onMiniStageFrame) {
-        const modeNow = trackingModeRef.current;
-        const autoExprPaused =
-          (modeNow === 'webcam' &&
-            (Boolean(mockTrackingRef.current?.enabled) ||
-              trackerRef.current.isRunning() ||
-              iphoneTrackerRef.current.isReceiving() ||
-              iphoneStatusRef.current.connected)) ||
-          Boolean(agentDriverRef.current?.isActive());
-        opts.onMiniStageFrame(dt, autoExprPaused);
-      }
-
       if (targetExprRef.current) {
         if (stepExpressionTarget(manualParamsRef.current, targetExprRef.current, dt)) {
           targetExprRef.current = null;
@@ -640,6 +629,16 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       const mode = trackingModeRef.current;
       const working = sharedScratch.workingParams;
       Object.assign(working, manualParamsRef.current);
+      if (loopPolicy.renderMiniStage && opts.onAutoExpressionFrame) {
+        const autoExprPaused =
+          (mode === 'webcam' &&
+            (Boolean(mockTrackingRef.current?.enabled) ||
+              trackerRef.current.isRunning() ||
+              iphoneTrackerRef.current.isReceiving() ||
+              iphoneStatusRef.current.connected)) ||
+          Boolean(agentDriverRef.current?.isActive());
+        opts.onAutoExpressionFrame(working, dt, autoExprPaused);
+      }
       let allowAutoBlink = true;
       let externalForce: PhysicsExternalForce | undefined;
 

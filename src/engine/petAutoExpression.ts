@@ -1,4 +1,4 @@
-import type { ExpressionPreset } from '../types/live2d.ts';
+import type { ExpressionPreset, ParamValues } from '../types/live2d.ts';
 
 export const PET_AUTO_EXPRESSION_STORAGE_KEY = 'langcore_pet_auto_expression';
 
@@ -13,6 +13,9 @@ export const PET_AUTO_EXPRESSION_CONFIG = {
   recentWeight: 0.15,
   baseWeight: 1.0,
   manualHoldSec: 25,
+  /** Exponential blend rate (1/s) of the temporary render overlay. */
+  overlayBlendRate: 7,
+  overlaySettleEpsilon: 0.004,
 } as const;
 
 export interface PetAutoExpressionStorage {
@@ -20,10 +23,15 @@ export interface PetAutoExpressionStorage {
   setItem(key: string, value: string): void;
 }
 
+/**
+ * Auto-expression chain state. It never owns or mutates any saved pose: the expression it
+ * selects is exposed through `activePreset` and rendered as a temporary overlay
+ * (see `applyPetAutoExpressionOverlay`). `activePreset === null` means "show the user's own
+ * pose" (the neutral anchor), so releasing the overlay always lands on the latest manual pose.
+ */
 export interface PetAutoExpressionState {
-  baselineId: string;
   currentId: string;
-  autoApplied: boolean;
+  activePreset: ExpressionPreset | null;
   elapsedSec: number;
   nextSwitchSec: number;
   initialized: boolean;
@@ -37,11 +45,6 @@ export interface PetAutoExpressionStepInput {
   paused: boolean;
   presets: readonly ExpressionPreset[];
   rng?: () => number;
-}
-
-export interface PetAutoExpressionStepResult {
-  preset: ExpressionPreset;
-  isRestore: boolean;
 }
 
 function resolveDefaultStorage(): PetAutoExpressionStorage | null {
@@ -63,7 +66,6 @@ export function readPetAutoExpressionEnabled(
   try {
     const raw = target.getItem(PET_AUTO_EXPRESSION_STORAGE_KEY);
     if (raw === '0' || raw === 'false') return false;
-    if (raw === '1' || raw === 'true') return true;
     return true;
   } catch {
     return true;
@@ -88,13 +90,10 @@ function sampleRange(minSec: number, maxSec: number, rng: () => number): number 
   return minSec + (maxSec - minSec) * r;
 }
 
-export function createPetAutoExpressionState(
-  baselineId: string = PET_AUTO_EXPRESSION_CONFIG.neutralId
-): PetAutoExpressionState {
+export function createPetAutoExpressionState(): PetAutoExpressionState {
   return {
-    baselineId,
-    currentId: baselineId,
-    autoApplied: false,
+    currentId: PET_AUTO_EXPRESSION_CONFIG.neutralId,
+    activePreset: null,
     elapsedSec: 0,
     nextSwitchSec: 0,
     initialized: false,
@@ -103,13 +102,10 @@ export function createPetAutoExpressionState(
   };
 }
 
-export function resetPetAutoExpressionState(
-  state: PetAutoExpressionState,
-  baselineId: string = PET_AUTO_EXPRESSION_CONFIG.neutralId
-): void {
-  state.baselineId = baselineId;
-  state.currentId = baselineId;
-  state.autoApplied = false;
+/** Drop the overlay and forget the chain (character switch, pack reload, window recall). */
+export function resetPetAutoExpressionState(state: PetAutoExpressionState): void {
+  state.currentId = PET_AUTO_EXPRESSION_CONFIG.neutralId;
+  state.activePreset = null;
   state.elapsedSec = 0;
   state.nextSwitchSec = 0;
   state.initialized = false;
@@ -117,27 +113,16 @@ export function resetPetAutoExpressionState(
   state.recent1 = '';
 }
 
-export function noteManualPetExpression(
-  state: PetAutoExpressionState,
-  expressionId: string
-): void {
-  const id = expressionId || PET_AUTO_EXPRESSION_CONFIG.neutralId;
-  state.baselineId = id;
-  state.currentId = id;
-  state.autoApplied = false;
+/**
+ * The user picked an expression or edited the pose by hand: release the overlay at once and
+ * hold off for `manualHoldSec` before the chain resumes.
+ */
+export function noteManualPetExpression(state: PetAutoExpressionState): void {
+  state.currentId = PET_AUTO_EXPRESSION_CONFIG.neutralId;
+  state.activePreset = null;
   state.elapsedSec = 0;
   state.nextSwitchSec = PET_AUTO_EXPRESSION_CONFIG.manualHoldSec;
   state.initialized = true;
-}
-
-function findPresetById(
-  presets: readonly ExpressionPreset[],
-  id: string
-): ExpressionPreset | null {
-  for (let i = 0; i < presets.length; i++) {
-    if (presets[i].id === id) return presets[i];
-  }
-  return null;
 }
 
 function recordRecent(state: PetAutoExpressionState, id: string): void {
@@ -184,95 +169,8 @@ function pickWeightedNonNeutral(
   return fallback;
 }
 
-/**
- * Advances the Neutral-Anchored Markov Chain + Recency Cooldown auto-expression state machine.
- *
- * Non-switching frames execute a single floating-point addition and comparison with zero allocations.
- * Returns a target `ExpressionPreset` only on the exact frame a transition or baseline restore fires.
- */
-export function stepPetAutoExpression(
-  state: PetAutoExpressionState,
-  input: PetAutoExpressionStepInput
-): PetAutoExpressionStepResult | null {
-  const { dt, enabled, paused, presets } = input;
-  const rng = input.rng ?? Math.random;
-
-  if (paused) {
-    return null;
-  }
-
-  if (!enabled) {
-    if (state.autoApplied) {
-      state.autoApplied = false;
-      state.elapsedSec = 0;
-      state.initialized = false;
-      const restorePreset =
-        findPresetById(presets, state.baselineId) ??
-        findPresetById(presets, PET_AUTO_EXPRESSION_CONFIG.neutralId) ??
-        presets[0] ??
-        null;
-      state.currentId = restorePreset?.id ?? state.baselineId;
-      if (restorePreset) {
-        return { preset: restorePreset, isRestore: true };
-      }
-    }
-    return null;
-  }
-
-  if (presets.length < 2 || !Number.isFinite(dt) || dt <= 0) {
-    return null;
-  }
-
-  if (!state.initialized) {
-    const isNeutral = state.currentId === PET_AUTO_EXPRESSION_CONFIG.neutralId;
-    state.nextSwitchSec = isNeutral
-      ? sampleRange(
-          PET_AUTO_EXPRESSION_CONFIG.neutralDwellMinSec,
-          PET_AUTO_EXPRESSION_CONFIG.neutralDwellMaxSec,
-          rng
-        )
-      : sampleRange(
-          PET_AUTO_EXPRESSION_CONFIG.exprDwellMinSec,
-          PET_AUTO_EXPRESSION_CONFIG.exprDwellMaxSec,
-          rng
-        );
-    state.elapsedSec = 0;
-    state.initialized = true;
-  }
-
-  state.elapsedSec += dt;
-  if (state.elapsedSec < state.nextSwitchSec) {
-    return null;
-  }
-
-  state.elapsedSec = 0;
-  const neutralId = PET_AUTO_EXPRESSION_CONFIG.neutralId;
-  const neutralPreset = findPresetById(presets, neutralId) ?? presets[0];
-
-  let nextPreset: ExpressionPreset | null = null;
-  if (state.currentId === neutralId) {
-    nextPreset = pickWeightedNonNeutral(presets, '', state.recent0, state.recent1, rng);
-  } else {
-    const returnRoll = rng();
-    if (returnRoll < PET_AUTO_EXPRESSION_CONFIG.returnToNeutralProb) {
-      nextPreset = neutralPreset;
-    } else {
-      nextPreset =
-        pickWeightedNonNeutral(presets, state.currentId, state.recent0, state.recent1, rng) ??
-        neutralPreset;
-    }
-  }
-
-  if (!nextPreset) {
-    return null;
-  }
-
-  state.currentId = nextPreset.id;
-  state.autoApplied = true;
-  recordRecent(state, nextPreset.id);
-
-  const nextIsNeutral = nextPreset.id === neutralId;
-  state.nextSwitchSec = nextIsNeutral
+function sampleDwell(isNeutral: boolean, rng: () => number): number {
+  return isNeutral
     ? sampleRange(
         PET_AUTO_EXPRESSION_CONFIG.neutralDwellMinSec,
         PET_AUTO_EXPRESSION_CONFIG.neutralDwellMaxSec,
@@ -283,6 +181,161 @@ export function stepPetAutoExpression(
         PET_AUTO_EXPRESSION_CONFIG.exprDwellMaxSec,
         rng
       );
+}
 
-  return { preset: nextPreset, isRestore: false };
+/**
+ * Advances the Neutral-Anchored Markov Chain + Recency Cooldown state machine.
+ *
+ * Disabled or paused (webcam, Agent takeover) releases the overlay immediately and rewinds the
+ * chain to neutral; paused time never advances the chain. Non-switching frames cost one
+ * addition and one comparison with zero allocations.
+ *
+ * @returns true only on the frame `state.activePreset` changed.
+ */
+export function stepPetAutoExpression(
+  state: PetAutoExpressionState,
+  input: PetAutoExpressionStepInput
+): boolean {
+  const { dt, enabled, paused, presets } = input;
+  const rng = input.rng ?? Math.random;
+
+  if (!enabled || paused) {
+    state.currentId = PET_AUTO_EXPRESSION_CONFIG.neutralId;
+    state.elapsedSec = 0;
+    state.initialized = false;
+    if (state.activePreset) {
+      state.activePreset = null;
+      return true;
+    }
+    return false;
+  }
+
+  if (presets.length < 2 || !Number.isFinite(dt) || dt <= 0) {
+    return false;
+  }
+
+  const neutralId = PET_AUTO_EXPRESSION_CONFIG.neutralId;
+  if (!state.initialized) {
+    state.nextSwitchSec = sampleDwell(state.currentId === neutralId, rng);
+    state.elapsedSec = 0;
+    state.initialized = true;
+  }
+
+  state.elapsedSec += dt;
+  if (state.elapsedSec < state.nextSwitchSec) {
+    return false;
+  }
+  state.elapsedSec = 0;
+
+  let next: ExpressionPreset | null = null;
+  if (state.currentId === neutralId) {
+    next = pickWeightedNonNeutral(presets, '', state.recent0, state.recent1, rng);
+  } else if (rng() >= PET_AUTO_EXPRESSION_CONFIG.returnToNeutralProb) {
+    next = pickWeightedNonNeutral(presets, state.currentId, state.recent0, state.recent1, rng);
+  }
+
+  // `next === null` is the neutral anchor: show the user's own pose.
+  const prev = state.activePreset;
+  state.currentId = next ? next.id : neutralId;
+  state.activePreset = next;
+  state.nextSwitchSec = sampleDwell(next === null, rng);
+  if (next) recordRecent(state, next.id);
+  return prev !== next;
+}
+
+/**
+ * Per-channel blend state for the temporary expression overlay. Holds only render-time values;
+ * the saved manual pose is read, never written.
+ */
+export interface PetAutoExpressionOverlay {
+  values: Partial<Record<string, number>>;
+  /** Manual value seen when the channel was last applied, to notice user edits. */
+  lastManual: Partial<Record<string, number>>;
+  /** Channels the user edited by hand while the overlay held them; the overlay leaves them alone. */
+  detached: Partial<Record<string, boolean>>;
+  count: number;
+}
+
+export function createPetAutoExpressionOverlay(): PetAutoExpressionOverlay {
+  return { values: {}, lastManual: {}, detached: {}, count: 0 };
+}
+
+export function clearPetAutoExpressionOverlay(overlay: PetAutoExpressionOverlay): void {
+  for (const k in overlay.values) delete overlay.values[k];
+  for (const k in overlay.lastManual) delete overlay.lastManual[k];
+  for (const k in overlay.detached) delete overlay.detached[k];
+  overlay.count = 0;
+}
+
+function dropChannel(overlay: PetAutoExpressionOverlay, key: string): void {
+  if (overlay.values[key] !== undefined) {
+    delete overlay.values[key];
+    delete overlay.lastManual[key];
+    overlay.count--;
+  }
+}
+
+/**
+ * Blend the active auto expression over `working` (which must already hold the manual pose).
+ *
+ * - Channels ease from the manual value toward the preset and, on release, back to the
+ *   *current* manual value, so tweaks made during an auto expression are kept.
+ * - A manual edit of a held channel detaches it from the overlay until the overlay is released.
+ * - Idle frames (no preset, nothing easing) return immediately.
+ *
+ * @returns true while any channel is still overlaid.
+ */
+export function applyPetAutoExpressionOverlay(
+  working: ParamValues,
+  manual: ParamValues,
+  overlay: PetAutoExpressionOverlay,
+  target: Partial<ParamValues> | null,
+  dt: number
+): boolean {
+  if (!target && overlay.count === 0) {
+    for (const k in overlay.detached) delete overlay.detached[k];
+    return false;
+  }
+  const alpha = 1 - Math.exp(-PET_AUTO_EXPRESSION_CONFIG.overlayBlendRate * Math.max(0, dt));
+  const eps = PET_AUTO_EXPRESSION_CONFIG.overlaySettleEpsilon;
+  const manualMap = manual as unknown as Record<string, number>;
+  const workingMap = working as unknown as Record<string, number>;
+  const targetMap = target as unknown as Record<string, number | undefined> | null;
+
+  if (targetMap) {
+    for (const k in targetMap) {
+      const goal = targetMap[k];
+      if (typeof goal !== 'number' || overlay.detached[k]) continue;
+      const m = manualMap[k];
+      const held = overlay.values[k];
+      if (held === undefined) {
+        overlay.values[k] = m;
+        overlay.lastManual[k] = m;
+        overlay.count++;
+      } else if (overlay.lastManual[k] !== m) {
+        dropChannel(overlay, k);
+        overlay.detached[k] = true;
+        continue;
+      }
+      overlay.values[k] = overlay.values[k]! + (goal - overlay.values[k]!) * alpha;
+    }
+  }
+
+  for (const k in overlay.values) {
+    const v = overlay.values[k]!;
+    if (targetMap && typeof targetMap[k] === 'number') {
+      workingMap[k] = v;
+      continue;
+    }
+    // Released channel: glide back to wherever the manual pose is now.
+    const m = manualMap[k];
+    const next = v + (m - v) * alpha;
+    if (Math.abs(next - m) < eps) {
+      dropChannel(overlay, k);
+      continue;
+    }
+    overlay.values[k] = next;
+    workingMap[k] = next;
+  }
+  return overlay.count > 0;
 }

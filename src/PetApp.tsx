@@ -44,6 +44,9 @@ import {
   noteManualPetExpression,
   readPetAutoExpressionEnabled,
   resetPetAutoExpressionState,
+  clearPetAutoExpressionOverlay,
+  createPetAutoExpressionOverlay,
+  applyPetAutoExpressionOverlay,
   stepPetAutoExpression,
   writePetAutoExpressionEnabled,
   type PetAutoExpressionStepInput,
@@ -230,7 +233,8 @@ export function PetApp() {
   const rigOpacitiesRef = useRef<Record<string, number>>({});
   const activeExpressionIdRef = useRef<string>('default');
   const autoActiveExpressionIdRef = useRef<string | null>(null);
-  const autoExprStateRef = useRef(createPetAutoExpressionState('default'));
+  const autoExprStateRef = useRef(createPetAutoExpressionState());
+  const autoOverlayRef = useRef(createPetAutoExpressionOverlay());
   const activePresets = useMemo(
     () => listExpressionPresets(findCharacterPack(characterId) ?? getCharacterPack(DEFAULT_CHARACTER_ID)),
     [characterId]
@@ -563,7 +567,8 @@ export function PetApp() {
       characterIdRef.current = nextId;
       activeExpressionIdRef.current = 'default';
       autoActiveExpressionIdRef.current = null;
-      resetPetAutoExpressionState(autoExprStateRef.current, 'default');
+      resetPetAutoExpressionState(autoExprStateRef.current);
+      clearPetAutoExpressionOverlay(autoOverlayRef.current);
       exprPartOverridesRef.current = {};
       partStatesRef.current = {};
     }
@@ -714,10 +719,8 @@ export function PetApp() {
       let shouldSyncParts = false;
       if (charChanged) {
         autoActiveExpressionIdRef.current = null;
-        resetPetAutoExpressionState(
-          autoExprStateRef.current,
-          state.activeExpressionId || 'default'
-        );
+        resetPetAutoExpressionState(autoExprStateRef.current);
+        clearPetAutoExpressionOverlay(autoOverlayRef.current);
         exprPartOverridesRef.current = {};
         if (!state.partStates) {
           partStatesRef.current = {};
@@ -726,12 +729,9 @@ export function PetApp() {
       if (state.activeExpressionId) {
         const exprChanged = state.activeExpressionId !== activeExpressionIdRef.current;
         activeExpressionIdRef.current = state.activeExpressionId;
-        if (
-          !charChanged &&
-          (exprChanged || (autoActiveExpressionIdRef.current !== null && Boolean(state.manualParams)))
-        ) {
+        if (!charChanged && exprChanged) {
           autoActiveExpressionIdRef.current = null;
-          noteManualPetExpression(autoExprStateRef.current, state.activeExpressionId);
+          noteManualPetExpression(autoExprStateRef.current);
         }
         if (exprChanged && !state.exprPartOverrides) {
           exprPartOverridesRef.current = {};
@@ -909,7 +909,7 @@ export function PetApp() {
         if (!preset) return;
         autoActiveExpressionIdRef.current = null;
         activeExpressionIdRef.current = preset.id;
-        noteManualPetExpression(autoExprStateRef.current, preset.id);
+        noteManualPetExpression(autoExprStateRef.current);
         exprPartOverridesRef.current = {};
         targetParamsRef.current = buildPetExpressionTarget(
           manualParamsRef.current, targetParamsRef.current, preset.params
@@ -1353,25 +1353,19 @@ export function PetApp() {
       }
     },
     onFrame: (now, dt, _isBackgroundTick, scratch) => {
-      const webcamActiveNow = trackerRef.current.isRunning();
-      const autoExprPaused = webcamActiveNow || Boolean(agentDriverRef.current?.isActive());
-      if (webcamActiveNow && autoActiveExpressionIdRef.current !== null) {
-        autoActiveExpressionIdRef.current = null;
-        syncEffectivePetParts();
-      }
+      // Auto expressions are a render-time overlay: the saved manual pose is never written.
+      const autoState = autoExprStateRef.current;
       const autoInput = autoExprStepInputRef.current;
       autoInput.dt = dt;
       autoInput.enabled = autoExpressionEnabledRef.current;
-      autoInput.paused = autoExprPaused;
+      autoInput.paused =
+        trackerRef.current.isRunning() || Boolean(agentDriverRef.current?.isActive());
       autoInput.presets = activePresetsRef.current;
-      const autoExprStep = stepPetAutoExpression(autoExprStateRef.current, autoInput);
-      if (autoExprStep) {
-        autoActiveExpressionIdRef.current = autoExprStep.isRestore ? null : autoExprStep.preset.id;
-        targetParamsRef.current = buildPetExpressionTarget(
-          manualParamsRef.current,
-          targetParamsRef.current,
-          autoExprStep.preset.params
-        );
+      stepPetAutoExpression(autoState, autoInput);
+      const autoPreset = autoState.activePreset;
+      const autoPresetId = autoPreset ? autoPreset.id : null;
+      if (autoPresetId !== autoActiveExpressionIdRef.current) {
+        autoActiveExpressionIdRef.current = autoPresetId;
         syncEffectivePetParts();
       }
 
@@ -1383,6 +1377,13 @@ export function PetApp() {
 
       const working = scratch.workingParams;
       Object.assign(working, manualParamsRef.current);
+      applyPetAutoExpressionOverlay(
+        working,
+        manualParamsRef.current,
+        autoOverlayRef.current,
+        autoPreset ? autoPreset.params : null,
+        dt
+      );
       const mode = trackingModeRef.current;
       let allowAutoBlink = true;
 
