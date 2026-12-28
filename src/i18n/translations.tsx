@@ -427,6 +427,8 @@ export interface TranslationDict {
   miniStageBgDark: string;
   miniStageBgChroma: string;
   miniStageResetView: string;
+  miniStageAutoExpressionOn: string;
+  miniStageAutoExpressionOff: string;
   toastMiniStageOpened: string;
   toastMiniStageClosed: string;
   toastMiniStageFailed: string;
@@ -802,6 +804,7 @@ const ZH_CN: TranslationDict = {
     webcam: '摄像头面捕',
     calibrate: '校准面捕直视',
     microphone: '麦克风口型',
+    autoExpression: '自动表情切换',
     switchCharacter: '切换角色',
     clickThrough: '鼠标穿透 (Ctrl + 左键)',
     captureProtection: '录屏/共享时隐藏桌宠',
@@ -826,6 +829,8 @@ const ZH_CN: TranslationDict = {
   miniStageBgDark: '暗夜',
   miniStageBgChroma: '绿幕',
   miniStageResetView: '居中视角（双击画布）',
+  miniStageAutoExpressionOn: '自动表情切换：开启',
+  miniStageAutoExpressionOff: '自动表情切换：关闭',
   toastMiniStageOpened: '置顶小窗已弹出',
   toastMiniStageClosed: '置顶小窗已召回主舞台',
   toastMiniStageFailed: '无法打开置顶小窗',
@@ -1280,6 +1285,7 @@ const ZH_TW: TranslationDict = {
     webcam: '攝影機面捕',
     calibrate: '校準面捕直視',
     microphone: '麥克風口型',
+    autoExpression: '自動表情切換',
     switchCharacter: '切換角色',
     clickThrough: '滑鼠穿透 (Ctrl + 左鍵)',
     captureProtection: '錄影/共享時隱藏桌寵',
@@ -1304,6 +1310,8 @@ const ZH_TW: TranslationDict = {
   miniStageBgDark: '暗夜',
   miniStageBgChroma: '綠幕',
   miniStageResetView: '置中視角（連點畫布）',
+  miniStageAutoExpressionOn: '自動表情切換：開啟',
+  miniStageAutoExpressionOff: '自動表情切換：關閉',
   toastMiniStageOpened: '置頂小窗已彈出',
   toastMiniStageClosed: '置頂小窗已召回主舞台',
   toastMiniStageFailed: '無法開啟置頂小窗',
@@ -1758,6 +1766,7 @@ const EN: TranslationDict = {
     webcam: 'Webcam Face Tracking',
     calibrate: 'Calibrate Forward Gaze',
     microphone: 'Microphone Lip-Sync',
+    autoExpression: 'Auto Expressions',
     switchCharacter: 'Switch Character',
     clickThrough: 'Click-Through (Ctrl + Click)',
     captureProtection: 'Hide Pet in Recordings & Screen Share',
@@ -1782,6 +1791,8 @@ const EN: TranslationDict = {
   miniStageBgDark: 'Dark',
   miniStageBgChroma: 'Chroma',
   miniStageResetView: 'Recenter view (double-click)',
+  miniStageAutoExpressionOn: 'Auto Expressions: On',
+  miniStageAutoExpressionOff: 'Auto Expressions: Off',
   toastMiniStageOpened: 'Mini Stage opened',
   toastMiniStageClosed: 'Mini Stage recalled to Studio',
   toastMiniStageFailed: 'Failed to open Mini Stage',
@@ -2236,6 +2247,7 @@ const JA: TranslationDict = {
     webcam: 'カメラトラッキング',
     calibrate: '正面の基準を補正',
     microphone: 'マイクリップシンク',
+    autoExpression: '自動表情切替',
     switchCharacter: 'キャラ切替',
     clickThrough: 'クリックスルー (Ctrl + クリック)',
     captureProtection: '録画・画面共有時にペットを隠す',
@@ -2260,6 +2272,8 @@ const JA: TranslationDict = {
   miniStageBgDark: 'ダーク',
   miniStageBgChroma: 'クロマ',
   miniStageResetView: '中央に戻す（ダブルクリック）',
+  miniStageAutoExpressionOn: '自動表情切替：オン',
+  miniStageAutoExpressionOff: '自動表情切替：オフ',
   toastMiniStageOpened: 'ミニ小窓を開きました',
   toastMiniStageClosed: 'ミニ小窓をスタジオに戻しました',
   toastMiniStageFailed: 'ミニ小窓を開けませんでした',
@@ -2714,6 +2728,7 @@ const KO: TranslationDict = {
     webcam: '카메라 얼굴 트래킹',
     calibrate: '정면 시선 보정',
     microphone: '마이크 립싱크',
+    autoExpression: '자동 표정 전환',
     switchCharacter: '캐릭터 전환',
     clickThrough: '클릭 투과 (Ctrl + 클릭)',
     captureProtection: '녹화/화면 공유 시 펫 숨기기',
@@ -2738,6 +2753,8 @@ const KO: TranslationDict = {
   miniStageBgDark: '다크',
   miniStageBgChroma: '크로마',
   miniStageResetView: '중앙 정렬 (더블클릭)',
+  miniStageAutoExpressionOn: '자동 표정 전환: 켜짐',
+  miniStageAutoExpressionOff: '자동 표정 전환: 꺼짐',
   toastMiniStageOpened: '미니 소창이 열렸습니다',
   toastMiniStageClosed: '미니 소창을 스튜디오로 복귀했습니다',
   toastMiniStageFailed: '미니 소창을 열지 못했습니다',

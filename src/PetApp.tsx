@@ -39,6 +39,15 @@ import {
   type PetSyncState,
 } from './types/petBridge';
 import { AgentDriverEngine } from './engine/agentDriver';
+import {
+  createPetAutoExpressionState,
+  noteManualPetExpression,
+  readPetAutoExpressionEnabled,
+  resetPetAutoExpressionState,
+  stepPetAutoExpression,
+  writePetAutoExpressionEnabled,
+  type PetAutoExpressionStepInput,
+} from './engine/petAutoExpression';
 import { PetBridgeSocket } from './bridge/petBridgeClient';
 import {
   applyPetManualPatch,
@@ -175,6 +184,9 @@ export function PetApp() {
   const [petToast, setPetToast] = useState<string | null>(null);
   const [webcamActive, setWebcamActive] = useState(false);
   const [audioActive, setAudioActive] = useState(false);
+  const [autoExpressionEnabled, setAutoExpressionEnabled] = useState<boolean>(
+    readPetAutoExpressionEnabled
+  );
   const [hovered, setHovered] = useState(false);
   const [loading, setLoading] = useState(true);
   const [rendererError, setRendererError] = useState<string | null>(null);
@@ -217,6 +229,20 @@ export function PetApp() {
   const rigDefaultsRef = useRef<Record<string, boolean>>({});
   const rigOpacitiesRef = useRef<Record<string, number>>({});
   const activeExpressionIdRef = useRef<string>('default');
+  const autoActiveExpressionIdRef = useRef<string | null>(null);
+  const autoExprStateRef = useRef(createPetAutoExpressionState('default'));
+  const activePresets = useMemo(
+    () => listExpressionPresets(findCharacterPack(characterId) ?? getCharacterPack(DEFAULT_CHARACTER_ID)),
+    [characterId]
+  );
+  const activePresetsRef = useRef(activePresets);
+  activePresetsRef.current = activePresets;
+  const autoExprStepInputRef = useRef<PetAutoExpressionStepInput>({
+    dt: 0,
+    enabled: true,
+    paused: false,
+    presets: activePresets,
+  });
   const remoteFrameRef = useRef<PetLiveFrame | null>(null);
   const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const petTelemetryAccumRef = useRef<number>(0);
@@ -225,6 +251,8 @@ export function PetApp() {
   webcamActiveRef.current = webcamActive;
   const audioActiveRef = useRef(false);
   audioActiveRef.current = audioActive;
+  const autoExpressionEnabledRef = useRef(autoExpressionEnabled);
+  autoExpressionEnabledRef.current = autoExpressionEnabled;
   const clickThroughLockedRef = useRef(false);
   clickThroughLockedRef.current = clickThroughLocked;
   const hoveredRef = useRef(false);
@@ -324,6 +352,7 @@ export function PetApp() {
         characters,
         webcamActive: nextWebcam,
         audioActive: nextAudio,
+        autoExpressionEnabled,
         menuLabels: t.petMenu,
       });
 
@@ -347,6 +376,7 @@ export function PetApp() {
     },
     [
       audioActive,
+      autoExpressionEnabled,
       captureProtected,
       captureProtectionSupported,
       characterId,
@@ -498,12 +528,15 @@ export function PetApp() {
     for (const [id, st] of Object.entries(partStatesRef.current)) {
       baseVisibility[id] = st.visible;
     }
-    const activePreset = resolveExpressionPreset(activeExpressionIdRef.current, pack);
+    const activePreset = resolveExpressionPreset(
+      autoActiveExpressionIdRef.current ?? activeExpressionIdRef.current,
+      pack
+    );
     const effectiveVis = resolveEffectivePartVisibility({
       rigDefaults: rigDefaultsRef.current,
       baseVisibility,
       expressionVisibility: activePreset?.partVisibility,
-      exprPartOverrides: exprPartOverridesRef.current,
+      exprPartOverrides: autoActiveExpressionIdRef.current ? {} : exprPartOverridesRef.current,
       props: pack.props,
     });
     return composePartStates(partStatesRef.current, effectiveVis, rigOpacitiesRef.current);
@@ -529,6 +562,8 @@ export function PetApp() {
       targetParamsRef.current = null;
       characterIdRef.current = nextId;
       activeExpressionIdRef.current = 'default';
+      autoActiveExpressionIdRef.current = null;
+      resetPetAutoExpressionState(autoExprStateRef.current, 'default');
       exprPartOverridesRef.current = {};
       partStatesRef.current = {};
     }
@@ -678,6 +713,11 @@ export function PetApp() {
       }
       let shouldSyncParts = false;
       if (charChanged) {
+        autoActiveExpressionIdRef.current = null;
+        resetPetAutoExpressionState(
+          autoExprStateRef.current,
+          state.activeExpressionId || 'default'
+        );
         exprPartOverridesRef.current = {};
         if (!state.partStates) {
           partStatesRef.current = {};
@@ -686,6 +726,13 @@ export function PetApp() {
       if (state.activeExpressionId) {
         const exprChanged = state.activeExpressionId !== activeExpressionIdRef.current;
         activeExpressionIdRef.current = state.activeExpressionId;
+        if (
+          !charChanged &&
+          (exprChanged || (autoActiveExpressionIdRef.current !== null && Boolean(state.manualParams)))
+        ) {
+          autoActiveExpressionIdRef.current = null;
+          noteManualPetExpression(autoExprStateRef.current, state.activeExpressionId);
+        }
         if (exprChanged && !state.exprPartOverrides) {
           exprPartOverridesRef.current = {};
         }
@@ -860,7 +907,9 @@ export function PetApp() {
           findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
         const preset = resolveExpressionPreset(expressionId, pack);
         if (!preset) return;
+        autoActiveExpressionIdRef.current = null;
         activeExpressionIdRef.current = preset.id;
+        noteManualPetExpression(autoExprStateRef.current, preset.id);
         exprPartOverridesRef.current = {};
         targetParamsRef.current = buildPetExpressionTarget(
           manualParamsRef.current, targetParamsRef.current, preset.params
@@ -871,7 +920,10 @@ export function PetApp() {
         const pack =
           findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
         const next: PetPartStateMap = { ...partStatesRef.current };
-        const activePreset = resolveExpressionPreset(activeExpressionIdRef.current, pack);
+        const activePreset = resolveExpressionPreset(
+          autoActiveExpressionIdRef.current ?? activeExpressionIdRef.current,
+          pack
+        );
         const nextOverrides: Record<string, boolean> = { ...exprPartOverridesRef.current };
         for (const [partId, isVisible] of Object.entries(propsPatch)) {
           next[partId] = { ...(next[partId] ?? { visible: false, opacity: 1 }), visible: isVisible };
@@ -1173,6 +1225,11 @@ export function PetApp() {
         } else {
           void startPetAudio();
         }
+      } else if (action.type === 'toggle-auto-expression') {
+        const next = !autoExpressionEnabledRef.current;
+        autoExpressionEnabledRef.current = next;
+        writePetAutoExpressionEnabled(next);
+        setAutoExpressionEnabled(next);
       } else if (action.type === 'lock-changed') {
         liveLockReceived = true;
         cancelActiveGestures();
@@ -1296,6 +1353,28 @@ export function PetApp() {
       }
     },
     onFrame: (now, dt, _isBackgroundTick, scratch) => {
+      const webcamActiveNow = trackerRef.current.isRunning();
+      const autoExprPaused = webcamActiveNow || Boolean(agentDriverRef.current?.isActive());
+      if (webcamActiveNow && autoActiveExpressionIdRef.current !== null) {
+        autoActiveExpressionIdRef.current = null;
+        syncEffectivePetParts();
+      }
+      const autoInput = autoExprStepInputRef.current;
+      autoInput.dt = dt;
+      autoInput.enabled = autoExpressionEnabledRef.current;
+      autoInput.paused = autoExprPaused;
+      autoInput.presets = activePresetsRef.current;
+      const autoExprStep = stepPetAutoExpression(autoExprStateRef.current, autoInput);
+      if (autoExprStep) {
+        autoActiveExpressionIdRef.current = autoExprStep.isRestore ? null : autoExprStep.preset.id;
+        targetParamsRef.current = buildPetExpressionTarget(
+          manualParamsRef.current,
+          targetParamsRef.current,
+          autoExprStep.preset.params
+        );
+        syncEffectivePetParts();
+      }
+
       if (targetParamsRef.current) {
         if (stepExpressionTarget(manualParamsRef.current, targetParamsRef.current, dt)) {
           targetParamsRef.current = null;

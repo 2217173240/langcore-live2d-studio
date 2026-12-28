@@ -181,6 +181,7 @@ export interface UseMainStageRenderLoopOptions {
   setActiveMotionKey: (key: string | null) => void;
   setTelemetry: React.Dispatch<React.SetStateAction<TrackingTelemetry>>;
   onPipWindowClosed?: () => void;
+  onMiniStageFrame?: (dt: number, paused: boolean) => void;
 }
 
 interface MainStageScratch {
@@ -597,6 +598,18 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
             ...(obsActivePresetParamsRef.current ?? {}),
           };
         }
+      }
+
+      if (loopPolicy.renderMiniStage && opts.onMiniStageFrame) {
+        const modeNow = trackingModeRef.current;
+        const autoExprPaused =
+          (modeNow === 'webcam' &&
+            (Boolean(mockTrackingRef.current?.enabled) ||
+              trackerRef.current.isRunning() ||
+              iphoneTrackerRef.current.isReceiving() ||
+              iphoneStatusRef.current.connected)) ||
+          Boolean(agentDriverRef.current?.isActive());
+        opts.onMiniStageFrame(dt, autoExprPaused);
       }
 
       if (targetExprRef.current) {

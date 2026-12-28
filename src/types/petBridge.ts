@@ -97,6 +97,7 @@ export interface PetMenuLabels {
   webcam: string;
   calibrate: string;
   microphone: string;
+  autoExpression: string;
   switchCharacter: string;
   clickThrough: string;
   captureProtection: string;
@@ -110,6 +111,7 @@ export interface PetTraySyncPayload {
   characters: PetCharacterOption[];
   webcamActive: boolean;
   audioActive: boolean;
+  autoExpressionEnabled?: boolean;
   menuLabels: PetMenuLabels;
 }
 
@@ -118,6 +120,7 @@ export type PetMainAction =
   | { type: 'toggle-webcam' }
   | { type: 'calibrate' }
   | { type: 'toggle-audio' }
+  | { type: 'toggle-auto-expression' }
   | { type: 'lock-changed'; locked: boolean }
   | { type: 'capture-protection-changed'; captureProtected: boolean }
   | { type: 'visibility-changed'; visible: boolean }

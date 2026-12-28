@@ -174,6 +174,7 @@ const trayState = {
   characters: [],
   webcamActive: false,
   audioActive: false,
+  autoExpressionEnabled: true,
 };
 
 const MAX_MENU_LABEL_LENGTH = 100;
@@ -184,6 +185,7 @@ const menuLabels = {
   webcam: 'Webcam Face Tracking',
   calibrate: 'Calibrate Forward Gaze',
   microphone: 'Microphone Lip-Sync',
+  autoExpression: 'Auto Expressions',
   switchCharacter: 'Switch Character',
   clickThrough: 'Click-Through (Ctrl + Click)',
   captureProtection: 'Hide Pet in Recordings & Screen Share',
@@ -800,6 +802,12 @@ function buildPetContextMenu() {
       checked: Boolean(trayState.audioActive),
       click: () => sendMainAction({ type: 'toggle-audio' }),
     },
+    {
+      label: menuLabels.autoExpression,
+      type: 'checkbox',
+      checked: Boolean(trayState.autoExpressionEnabled),
+      click: () => sendMainAction({ type: 'toggle-auto-expression' }),
+    },
     { type: 'separator' },
     ...(hasMultipleCharacters
       ? [
@@ -1096,6 +1104,9 @@ function setupIpc() {
     if (Array.isArray(payload.characters)) trayState.characters = payload.characters;
     if (typeof payload.webcamActive === 'boolean') trayState.webcamActive = payload.webcamActive;
     if (typeof payload.audioActive === 'boolean') trayState.audioActive = payload.audioActive;
+    if (typeof payload.autoExpressionEnabled === 'boolean') {
+      trayState.autoExpressionEnabled = payload.autoExpressionEnabled;
+    }
     updateMenuLabels(payload.menuLabels);
     rebuildTrayMenu();
   });
