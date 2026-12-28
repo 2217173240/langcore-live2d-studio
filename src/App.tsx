@@ -227,6 +227,7 @@ import {
   resolvePetCloseResult,
   shouldPauseStudioAgentDriver,
 } from './stage/stageModes';
+import { wheelZoomNotches } from './utils/wheelZoom';
 const LazyStageCastPanel = lazy(() =>
   import('./stage/StageCastPanel').then((m) => ({ default: m.StageCastPanel }))
 );
@@ -5038,7 +5039,7 @@ export function App() {
       const onAnnotation = e.target instanceof Element && e.target.closest('[data-feedback-canvas]');
       if (e.target !== canvasRef.current && (!onAnnotation || isMobileRef.current)) return;
       e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.07 : 0.93;
+      const factor = 1.07 ** wheelZoomNotches(e);
       const [fx, fy] = clientToClip(canvasRef.current ?? stage, e.clientX, e.clientY);
       setRenderOptions((prev) => zoomViewAt(prev, prev.zoom * factor, fx, fy));
     };

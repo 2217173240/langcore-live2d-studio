@@ -32,6 +32,7 @@ import {
 } from '../bridge/petPerformance';
 import { useI18n } from '../i18n/translations';
 import { installFastTooltips } from '../utils/fastTooltip';
+import { wheelZoomNotches } from '../utils/wheelZoom';
 
 export interface MiniStagePipViewProps {
   pipWindow: Window;
@@ -275,7 +276,7 @@ export const MiniStagePipView: React.FC<MiniStagePipViewProps> = ({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.07 : 0.93;
+      const factor = 1.07 ** wheelZoomNotches(e);
       setZoom((prev) => clampMiniStageZoom(prev * factor));
     };
 
