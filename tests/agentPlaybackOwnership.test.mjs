@@ -359,6 +359,13 @@ test('a direct stream cannot reclaim a completed export, and stop leaves finishe
   report('done');
   await until(() => status().lastEvent?.event === 'done');
   const finishManaged = await beginUpload(t, server, direct + '&playbackId=' + playbackId, clips.newer);
+  // A delayed message cannot put a finished recording back in the live queue.
+  report('queued');
+  report('started');
+  ws.send(JSON.stringify({ type: 'event', event: 'state', requestId: 'after-late-receipts' }));
+  await until(() => status().lastEvent?.requestId === 'after-late-receipts');
+  assert.equal(status().activeRequestId, null);
+  assert.equal(status().queueLength, 0);
   // A finished take must neither occupy the playback window nor be revoked
   // by a replacement rejected before dispatch.
   for (let i = 0; i <= AGENT_QUEUE_CAPACITY; i++) await post('perform', {});

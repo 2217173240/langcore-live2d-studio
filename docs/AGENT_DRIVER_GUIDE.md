@@ -52,6 +52,8 @@ Supported `state` values: `idle`, `listening`, `thinking`, `speaking`, `working`
 
 State updates default to `target: "all"`. Set `target: "studio"` or `target: "pet"` to update only that role, including when it connects later. Each role keeps its own character, expression, props and parameter overrides in the running bridge. A broadcast updates the supplied fields for both roles. An interrupt with `resetState: true` and a specific role clears that role’s saved state.
 
+When a renderer switches away from an installed character, the bridge stops replaying that selection, expression and props to new windows. An independently selected character in another role keeps its own settings. To apply a particular look to a different character, send the expression and props with the new character ID.
+
 ### 3. Stream Speech & Keyframe Performances (FIFO Queue)
 
 ```bash
@@ -75,6 +77,8 @@ curl -s -X POST http://127.0.0.1:5179/api/agent/perform \
 - **External TTS Audio**: pass either `speech.audioBase64` (+ `speech.audioMime`, e.g. `audio/wav`) or `speech.audioUrl` (e.g. `/api/agent/audio/line1.wav` placed under `exports/audio/`). Web Audio `AnalyserNode` RMS automatically fuses with the `banana-live2d-player` AIUEO mouth timeline.
 - **Multi-Client Audio Safety**: when both Web Studio and Desktop Pet are open, `target: "primary"` (the default) routes audio and recording to a single primary owner (`pet` if open, else `studio`) to prevent audio echo or export file collisions.
 - **Transparent WebM export** records the canvas without an audio track. Include `"record": { "outputPath": "exports/demo.webm", "fps": 30 }`. Keep the renderer drawing until the clip finishes. If the frame loop is suspended, Studio discards the incomplete recording while speech and queued actions can continue.
+
+If the renderer stops acknowledging deliveries, the bridge returns HTTP 429 with `CLIENT_QUEUE_FULL` and `deliveredTo: 0` once its outstanding requests fill the window. The rejected request does not interrupt earlier work. Wait for the renderer to resume or reconnect before retrying. A completed take waiting for upload has its own 30-second deadline and does not occupy a playback slot.
 
 ### Checking an export
 
