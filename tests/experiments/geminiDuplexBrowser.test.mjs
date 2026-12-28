@@ -103,7 +103,6 @@ for (const scenario of ['hard-stop', 'completion', 'cancelled-during-completion'
       send({ event_type: 'output.transcript.start', transcript_id: 'u', source: 'user' });
       send({ event_type: 'output.transcript.delta', transcript_id: 'u', transcription_type: 'final', text: 'mhm' });
       send({ event_type: 'output.transcript.stop', transcript_id: 'u' });
-      await page.waitForFunction(() => window.fixture.player.observe().clock > 0);
       // Same WS order: transcript then another media chunk. Wait to retain a
       // shallow buffer rather than scheduling >250ms of stale content.
       await page.waitForFunction(() => {
@@ -111,13 +110,17 @@ for (const scenario of ['hard-stop', 'completion', 'cancelled-during-completion'
         return p.nextStart - p.clock < 0.11 && p.rms > 0.05;
       });
       media();
-      await page.waitForFunction(() => window.fixture.runner.observe().nextSequence === 3);
-      const before = await observe();
-      assert.ok(before.rms > 0.05);
-      const immediate = await page.evaluate(() => {
-        window.fixture.runner.hardStop();
-        return window.fixture.player.observe();
+      // A late third chunk can be queued during a silent gap. Observe real
+      // output and cut it in the same browser turn, before the audio drains.
+      const cut = await page.waitForFunction(() => {
+        const { runner, player } = window.fixture;
+        const before = runner.observe();
+        if (before.nextSequence !== 3 || !before.queuedNodes || before.rms <= 0.05) return false;
+        runner.hardStop();
+        return { before, immediate: player.observe() };
       });
+      const { before, immediate } = await cut.jsonValue();
+      assert.ok(before.rms > 0.05);
       assert.equal(immediate.queuedNodes, 0);
       assert.equal(immediate.terminal.kind, 'cut');
       finishTask();
@@ -131,10 +134,15 @@ for (const scenario of ['hard-stop', 'completion', 'cancelled-during-completion'
     } else if (scenario === 'completion' || scenario === 'cancelled-during-completion') {
       start(); media(); media();
       send({ event_type: 'output.audio.stop', stream_id: 's' });
-      await page.waitForFunction(() => window.fixture.runner.observe().sealed && window.fixture.runner.observe().rms > 0.05);
-      const sealed = await observe();
+      const completion = await page.waitForFunction(() => {
+        const { runner } = window.fixture;
+        const sealed = runner.observe();
+        if (!sealed.sealed || !sealed.queuedNodes || sealed.rms <= 0.05) return false;
+        runner.complete();
+        return sealed;
+      });
+      const sealed = await completion.jsonValue();
       assert.ok(sealed.queuedNodes > 0);
-      await page.evaluate(() => window.fixture.runner.complete());
       await page.waitForFunction(() => window.fixture.runner.state === 'closed');
       const acked = await observe();
       const cancelled = scenario === 'cancelled-during-completion';
