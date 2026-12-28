@@ -5,6 +5,81 @@ import { WebSocket } from 'ws';
 import { createDefaultParams } from '../src/types/live2d.ts';
 import { bridge, until } from './agentPlaybackBridge.mjs';
 
+async function replay({ url, post }, role) {
+  const ws = new WebSocket(url(role));
+  const messages = [];
+  ws.on('message', bytes => messages.push(JSON.parse(bytes.toString())));
+  await once(ws, 'open');
+  const marker = await post('state', { target: role });
+  await until(() => messages.some(m => m.requestId === marker.requestId));
+  ws.close();
+  await once(ws, 'close');
+  const replays = messages.filter(m => m.type === 'state' && m.requestId !== marker.requestId);
+  assert.equal(replays.length, 1);
+  return replays[0];
+}
+
+async function studioReporter({ url, status }, initial) {
+  const ws = new WebSocket(url('studio'));
+  const [welcome] = await once(ws, 'message');
+  const { clientId } = JSON.parse(welcome.toString());
+  const report = async (characterId, type = 'capabilities') => {
+    ws.send(JSON.stringify({ type, capabilities: { characterId } }));
+    await until(() => status().clients.some(c => c.clientId === clientId && c.characterId === characterId));
+  };
+  await report(initial, 'hello');
+  return report;
+}
+
+test('leaving a shared character retires its look on both roles only after it was installed', async t => {
+  const b = await bridge(t);
+  const report = await studioReporter(b, 'initial');
+  await b.post('state', { characterId: 'old' });
+  await report('old');
+  const look = { characterId: 'next', expression: 'happy', props: { hat: true } };
+  await b.post('state', { ...look, state: 'listening', params: { ParamAngleX: 7 } });
+  // A late report for another rig, before the requested one loads, cannot retire it.
+  await report('intermediate');
+  assert.equal((await replay(b, 'pet')).payload.characterId, 'next');
+  await report('next');
+  // A queued clip does not prove its character ever reached the screen.
+  await b.post('perform', { characterId: 'pending' });
+  assert.deepEqual((await replay(b, 'pet')).payload.props, look.props);
+  await report('manual');
+  for (const role of ['pet', 'studio']) {
+    const { payload } = await replay(b, role);
+    assert.equal(payload.state, 'listening');
+    assert.deepEqual(payload.params, { ParamAngleX: 7 });
+    for (const key of ['characterId', 'expression', 'props']) assert.equal(payload[key], undefined);
+  }
+  await b.post('state', { characterId: 'later' });
+  await report('later');
+  assert.equal((await replay(b, 'pet')).payload.characterId, 'later');
+  const reconnected = await studioReporter(b, 'later');
+  await reconnected('manual');
+  assert.equal((await replay(b, 'pet')).payload.characterId, undefined);
+});
+
+test('a different Studio or an independently addressed Pet cannot lose an identically named choice', async t => {
+  const b = await bridge(t);
+  const bystander = await studioReporter(b, 'same');
+  const owner = await studioReporter(b, 'initial');
+  const choice = { characterId: 'same', requestId: 'reused' };
+  await b.post('state', { ...choice, target: 'primary' });
+  await owner('same');
+  await bystander('elsewhere');
+  assert.equal((await replay(b, 'pet')).payload.characterId, 'same');
+
+  await b.post('state', { ...choice, target: 'pet', props: { glasses: true } });
+  await b.post('state', { state: 'working' });
+  await owner('manual');
+  assert.equal((await replay(b, 'studio')).payload.characterId, undefined);
+  const { payload } = await replay(b, 'pet');
+  assert.equal(payload.characterId, 'same');
+  assert.deepEqual(payload.props, { glasses: true });
+  assert.equal(payload.state, 'working');
+});
+
 test('a preset sent before Studio connects never drives Pet, and still drives Studio', async (t) => {
   const { connect, post, status } = await bridge(t);
   const preset = await post('state', { target: 'studio', state: 'thinking', params: { ParamAngleX: 20 } });
@@ -28,28 +103,15 @@ test('a preset sent before Studio connects never drives Pet, and still drives St
 });
 
 test('broadcast patches preserve each role’s character, props and parameter overrides across reconnects', async (t) => {
-  const { url, post } = await bridge(t);
+  const b = await bridge(t);
+  const { post } = b;
   await post('state', { state: 'listening', props: { shared: true } });
   await post('state', { target: 'pet', characterId: 'pet-pack', props: { hat: true }, params: { ParamAngleX: 8 } });
   await post('state', { target: 'studio', characterId: 'studio-pack', state: 'working',
     props: { glasses: true }, params: { ParamAngleY: -4 } });
   const update = await post('state', { target: 'all', expression: 'happy', props: { shared: false } });
 
-  async function replay(role) {
-    const ws = new WebSocket(url(role));
-    const messages = [];
-    ws.on('message', bytes => messages.push(JSON.parse(bytes.toString())));
-    await once(ws, 'open');
-    const marker = await post('state', { target: role });
-    await until(() => messages.some(m => m.requestId === marker.requestId));
-    ws.close();
-    await once(ws, 'close');
-    const replays = messages.filter(m => m.type === 'state' && m.requestId !== marker.requestId);
-    assert.equal(replays.length, 1);
-    return replays[0];
-  }
-
-  const pet = await replay('pet');
+  const pet = await replay(b, 'pet');
   assert.equal(pet.requestId, update.requestId);
   assert.equal(pet.payload.characterId, 'pet-pack');
   assert.equal(pet.payload.state, 'listening');
@@ -57,14 +119,14 @@ test('broadcast patches preserve each role’s character, props and parameter ov
   assert.deepEqual(pet.payload.props, { shared: false, hat: true });
   assert.deepEqual(pet.payload.params, { ParamAngleX: 8 });
   await post('stop', { target: 'pet', resetState: true });
-  const studio = await replay('studio');
+  const studio = await replay(b, 'studio');
   assert.equal(studio.requestId, update.requestId);
   assert.equal(studio.payload.characterId, 'studio-pack');
   assert.equal(studio.payload.state, 'working');
   assert.equal(studio.payload.expression, 'happy');
   assert.deepEqual(studio.payload.props, { shared: false, glasses: true });
   assert.deepEqual(studio.payload.params, { ParamAngleY: -4 });
-  const reset = await replay('pet');
+  const reset = await replay(b, 'pet');
   assert.equal(reset.payload.state, 'idle');
   for (const field of ['characterId', 'expression', 'props', 'params']) assert.equal(reset.payload[field], undefined);
 });
