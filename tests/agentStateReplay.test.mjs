@@ -60,6 +60,18 @@ test('leaving a shared character retires its look on both roles only after it wa
   assert.equal((await replay(b, 'pet')).payload.characterId, undefined);
 });
 
+test('a new character starts with its own look while same-character prop patches accumulate', async t => {
+  const b = await bridge(t);
+  await b.post('state', { characterId: 'first', expression: 'happy', props: { hat: true }, state: 'working' });
+  await b.post('state', { characterId: 'second', props: { glasses: true } });
+  await b.post('state', { characterId: 'second', props: { bow: false } });
+  const { payload } = await replay(b, 'pet');
+  assert.equal(payload.characterId, 'second');
+  assert.equal(payload.expression, undefined);
+  assert.deepEqual(payload.props, { glasses: true, bow: false });
+  assert.equal(payload.state, 'working');
+});
+
 test('a different Studio or an independently addressed Pet cannot lose an identically named choice', async t => {
   const b = await bridge(t);
   const bystander = await studioReporter(b, 'same');
