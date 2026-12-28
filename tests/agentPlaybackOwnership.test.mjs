@@ -231,18 +231,71 @@ test('a legacy renderer can acknowledge playback but cannot replace a recording 
   assert.equal((await post('perform', { requestId })).deliveredTo, 1);
 });
 
-test('a silent legacy connection cannot accumulate unbounded unacknowledged work', { timeout: 10000 }, async (t) => {
-  const { base, url, status, post } = await bridge(t);
-  const ws = await recordingClient(url, status, true);
-  await post('perform', {});
-  for (let i = 0; i < AGENT_QUEUE_CAPACITY; i++) await post('perform', {});
-  const full = await fetch(base + 'perform', { method: 'POST', body: '{}' });
-  assert.equal(full.status, 429);
-  assert.equal((await full.json()).deliveredTo, 0);
-  ws.close();
-  await until(() => status().connectedClients === 0);
-  await recordingClient(url, status, true);
-  assert.equal((await post('perform', {})).deliveredTo, 1);
+for (const [legacy, mode] of [[true, 'queue'], [false, 'queue'], [false, 'interrupt']]) {
+  test(`a silent ${legacy ? 'legacy' : 'modern'} renderer cannot accumulate unacknowledged ${mode} requests`,
+    { timeout: 10000 }, async (t) => {
+      const { base, url, status, post } = await bridge(t);
+      const ws = await recordingClient(url, status, legacy);
+      const received = [];
+      ws.on('message', raw => received.push(JSON.parse(raw)));
+      for (let i = 0; i <= AGENT_QUEUE_CAPACITY; i++) await post('perform', { mode });
+      for (const nextMode of ['queue', 'interrupt']) {
+        const full = await fetch(base + 'perform', { method: 'POST', body: JSON.stringify({ mode: nextMode }) });
+        assert.equal(full.status, 429);
+        assert.equal((await full.json()).deliveredTo, 0);
+      }
+      const marker = await post('state', { state: 'listening' });
+      await until(() => received.some(m => m.requestId === marker.requestId));
+      const sent = received.filter(m => m.type === 'perform');
+      assert.equal(sent.length, AGENT_QUEUE_CAPACITY + 1);
+      // A rejected interrupt must not invalidate the last accepted request.
+      const { requestId, playbackId } = sent.at(-1);
+      ws.send(JSON.stringify({ type: 'event', event: 'started', requestId, playbackId: legacy ? undefined : playbackId }));
+      await until(() => status().activeRequestId === requestId);
+      if (!legacy) assert.equal((await post('perform', {})).deliveredTo, 1);
+      ws.close();
+      await until(() => status().connectedClients === 0);
+      await recordingClient(url, status, legacy);
+      assert.equal((await post('perform', {})).deliveredTo, 1);
+    });
+}
+
+test('an acknowledged full queue still accepts replacements and can be interrupted', { timeout: 10000 }, async t => {
+  const { connect, post, status } = await bridge(t);
+  await connect('studio');
+  await post('perform', { requestId: 'active', durationSec: 30 });
+  for (let i = 0; i < AGENT_QUEUE_CAPACITY; i++) await post('perform', { durationSec: 30 });
+  await until(() => status().activeRequestId === 'active' && status().queueLength === AGENT_QUEUE_CAPACITY);
+  const extra = await post('perform', { durationSec: 30 });
+  await until(() => status().lastEvent?.requestId === extra.requestId);
+  assert.equal(status().queueLength, AGENT_QUEUE_CAPACITY);
+  const replacement = await post('perform', { mode: 'interrupt', durationSec: 30 });
+  await until(() => status().activeRequestId === replacement.requestId);
+  assert.equal(status().queueLength, 0);
+});
+
+test('queued receipts alone cannot grow the live playback list indefinitely', { timeout: 10000 }, async t => {
+  const { base, url, status } = await bridge(t);
+  const ws = await recordingClient(url, status);
+  ws.on('message', raw => {
+    const { type, requestId, playbackId } = JSON.parse(raw);
+    if (type === 'perform') ws.send(JSON.stringify({ type: 'event', requestId, playbackId, event: 'queued' }));
+  });
+  // Even a renderer that never retires a clip should fit within its own
+  // active clip + FIFO and the bridge's outstanding delivery window.
+  const capacity = AGENT_QUEUE_CAPACITY + 1;
+  for (let i = 1; i <= 2 * capacity + 1; i++) {
+    const response = await fetch(base + 'perform', { method: 'POST', body: '{}' });
+    const reply = await response.json();
+    if (response.status === 429) {
+      assert.equal(reply.error, 'CLIENT_QUEUE_FULL');
+      assert.equal(reply.deliveredTo, 0);
+      return;
+    }
+    assert.equal(response.status, 200);
+    if (i % capacity === 0) await until(() => status().lastEvent?.requestId === reply.requestId);
+  }
+  assert.fail('queued clips accumulated past both windows');
 });
 
 test('a recording failure remains visible after playback ends, including when a request ID is reused', async t => {
@@ -306,6 +359,14 @@ test('a direct stream cannot reclaim a completed export, and stop leaves finishe
   report('done');
   await until(() => status().lastEvent?.event === 'done');
   const finishManaged = await beginUpload(t, server, direct + '&playbackId=' + playbackId, clips.newer);
+  // A finished take must neither occupy the playback window nor be revoked
+  // by a replacement rejected before dispatch.
+  for (let i = 0; i <= AGENT_QUEUE_CAPACITY; i++) await post('perform', {});
+  const rejected = await fetch(base + 'perform', {
+    method: 'POST', body: JSON.stringify({ mode: 'interrupt', record: { outputPath: 'take.webm' } }),
+  });
+  assert.equal(rejected.status, 429);
+  assert.equal((await rejected.json()).deliveredTo, 0);
   await post('stop', {});
   assert.equal(status().latestRecording.state, 'pending');
   assert.equal(await finishManaged(), 200);

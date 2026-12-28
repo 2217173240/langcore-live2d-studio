@@ -1044,16 +1044,23 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         });
         return true;
       }
+      const capacity = AGENT_QUEUE_CAPACITY + 1;
       let pending = 0;
+      // A responsive renderer can hold one active clip and a full FIFO while
+      // it accepts a replacement. Credit only that many identified receipts.
+      let acknowledgedSlots = owner.capabilities.supportsPlaybackId ? capacity : 0;
       for (const p of playbacks.values()) {
-        if (p.owner === owner) pending++;
+        if (p.owner === owner && p.phase !== 'uploading') {
+          if (acknowledgedSlots > 0 && (p.phase === 'started' || p.phase === 'queued')) acknowledgedSlots--;
+          else pending++;
+        }
         if (!p.owner.capabilities.supportsPlaybackId && p.requestId === requestId && targets.includes(p.owner)) {
           sendJson(res, 409, { ok: false, error: 'REQUEST_ID_IN_USE', requestId, deliveredTo: 0 });
           return true;
         }
       }
-      // An older or unresponsive owner cannot accumulate more than its active clip and FIFO.
-      if (!owner.capabilities.supportsPlaybackId && pending >= AGENT_QUEUE_CAPACITY + 1) {
+      // Both newly sent clips and interrupts awaiting retirement use the same window.
+      if (pending >= capacity) {
         sendJson(res, 429, { ok: false, error: 'CLIENT_QUEUE_FULL', requestId, deliveredTo: 0 });
         return true;
       }
