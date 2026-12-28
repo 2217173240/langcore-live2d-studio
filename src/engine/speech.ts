@@ -33,6 +33,7 @@ import {
   syncCloudVoiceForModelChange,
 } from './cloudTtsProviders.ts';
 import { speechEndpoint, speechEndpointChanged } from './speechEndpoint.ts';
+import { splitBrowserSpeech } from './browserSpeechChunks.ts';
 
 export type SpeechEngineId = 'browser' | 'cloud';
 export type SpeechStatus = 'idle' | 'preparing' | 'speaking' | 'error';
@@ -225,21 +226,6 @@ function detectLang(text: string): string {
   if (/[\uac00-\ud7af\u1100-\u11ff\u3131-\u3163]/.test(text)) return 'ko-KR';
   if (/[\u3400-\u9fff\uf900-\ufaff]/.test(text)) return 'zh-CN';
   return 'en-US';
-}
-
-/** Split by sentence to avoid Chrome truncating long utterances */
-function splitChunks(text: string, maxLen = 110): string[] {
-  const out: string[] = [];
-  let buf = '';
-  for (const ch of Array.from(text)) {
-    buf += ch;
-    if ('。！？!?;；\n'.includes(ch) || buf.length >= maxLen) {
-      out.push(buf);
-      buf = '';
-    }
-  }
-  if (buf) out.push(buf);
-  return out.filter((s) => s.trim().length > 0);
 }
 
 interface SpeechChunk {
@@ -713,7 +699,7 @@ export class SpeechEngine {
     }
 
     const chunks: SpeechChunk[] = [];
-    for (const piece of splitChunks(text)) {
+    for (const piece of splitBrowserSpeech(text)) {
       if (token !== this.token) return;
       const timeline = await buildVisemeTimeline(piece, this.settings.rate);
       chunks.push({ text: piece, timeline });
