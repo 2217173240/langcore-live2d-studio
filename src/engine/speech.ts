@@ -223,11 +223,17 @@ function detectLang(text: string): string {
 function splitChunks(text: string, maxLen = 110): string[] {
   const out: string[] = [];
   let buf = '';
-  for (const ch of Array.from(text)) {
+  let ended = false;
+  const chars = Array.from(text);
+  for (const [i, ch] of chars.entries()) {
     buf += ch;
-    if ('。！？!?;；\n'.includes(ch)) {
+    ended ||= '。！？!?;；\n'.includes(ch);
+    if (ended) {
+      // Voices read a mark on its own by name ("exclamation point"), so keep the marks, closing quotes and brackets that follow
+      if (ch !== '\n' && buf.length < maxLen && /^[\p{Po}\p{Pe}\p{Pf}~～]/u.test(chars[i + 1] ?? '')) continue;
       out.push(buf);
       buf = '';
+      ended = false;
     } else if (buf.length >= maxLen) {
       // Move a word cut by the limit to the next chunk; kana and Han text has no spaces and breaks anywhere
       const lastWordEnd = buf.search(/\S\s+[^\s\u3040-\u30ff\u3400-\u9fff]*$/);
