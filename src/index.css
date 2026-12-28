@@ -1165,6 +1165,18 @@ html.pet-transparent-mode #root {
   }
 }
 
+/* Keep a complete slider within reach on short landscape screens, including in manual mode. */
+@media (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  .studio-sheet[data-sheet="params"] .studio-sheet-header {
+    gap: 1px;
+    padding: 3px 8px 2px;
+  }
+  .studio-sheet[data-sheet="params"] .studio-reset-label { display: none; }
+  .studio-sheet[data-sheet="params"] > .studio-scroll { padding: 6px 10px; }
+  .mobile-parameters { gap: 2px; }
+  .mobile-parameters [data-parameter] { order: -1; }
+}
+
 .part-preview[open] { display: flex; }
 .part-preview::backdrop { background: transparent; }
 .studio-sheet-actions button {
