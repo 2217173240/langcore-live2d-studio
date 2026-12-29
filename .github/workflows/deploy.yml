@@ -21,8 +21,6 @@ on:
       - '.github/workflows/pr-check.yml'
       - '.github/workflows/pr-requires-issue.yml'
       - 'scripts/nb3-batch-split/README*.md'
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       show_dafeiyu:
@@ -39,6 +37,8 @@ permissions:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main' && github.ref_type == 'branch' && github.event.head_commit.message != 'ci: seal deployment secrets for production'
+    environment: production
     name: Build and deploy
     runs-on: ubuntu-latest
     timeout-minutes: 20
