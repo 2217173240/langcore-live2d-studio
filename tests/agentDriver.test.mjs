@@ -792,6 +792,31 @@ test('POST /api/agent/state clears stale cachedStatePatch.params when transition
   );
   assert.equal('params' in mergedNullParams, false);
 
+  // Switching characterId clears the previous character's expression and props while preserving state/params
+  const switchedChar = mergeCachedStatePatch(
+    {
+      characterId: 'first',
+      expression: 'happy',
+      props: { hat: true },
+      state: 'working',
+      params: { ParamAngleX: 12 },
+    },
+    { characterId: 'second', props: { glasses: true } },
+    'req-6'
+  );
+  assert.equal(switchedChar.characterId, 'second');
+  assert.equal(switchedChar.expression, undefined);
+  assert.deepEqual(switchedChar.props, { glasses: true });
+  assert.equal(switchedChar.state, 'working');
+  assert.deepEqual(switchedChar.params, { ParamAngleX: 12 });
+
+  const sameCharAccumulated = mergeCachedStatePatch(
+    switchedChar,
+    { characterId: 'second', props: { bow: false } },
+    'req-7'
+  );
+  assert.deepEqual(sameCharAccumulated.props, { glasses: true, bow: false });
+
   // End-to-end check: newly connected tab after idle transition must not receive old params
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-driver-state-'));
   const core = createAgentDriverCore({ projectRoot: tmpRoot, allowLan: false });
