@@ -237,6 +237,10 @@ export function mergeCachedStatePatch(
   payload: AgentStateRequest,
   requestId: string
 ): AgentStateRequest {
+  // A different rig starts with its own appearance, just as it does on a live client.
+  if (prev?.characterId && payload.characterId && payload.characterId !== prev.characterId) {
+    prev = { state: prev.state, params: prev.params };
+  }
   const next: AgentStateRequest = {
     ...prev,
     ...payload,
