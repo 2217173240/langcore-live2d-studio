@@ -43,12 +43,15 @@ function translationsFor(locale) {
 
 function startPetMain() {
   const ipcMain = Object.assign(new EventEmitter(), { handle() {} });
+  const sentActions = [];
   const contents = Object.assign(new EventEmitter(), {
     isDestroyed: () => false,
     setWindowOpenHandler() {},
     getBackgroundThrottling: () => false,
     setBackgroundThrottling() {},
-    send() {},
+    send(channel, payload) {
+      if (channel === 'pet:main-action') sentActions.push({ ...payload });
+    },
   });
   let menu;
 
@@ -102,7 +105,9 @@ function startPetMain() {
   context.setupTray();
   context.createPetWindow();
   return {
+    items: () => Array.from(menu),
     labels: () => Array.from(menu).filter((item) => item.label).map((item) => item.label),
+    sentActions,
     sync: (payload) => ipcMain.emit('pet:sync-tray', { sender: contents }, payload),
     setVisible: (visible) => ipcMain.emit('pet:set-visible', { sender: contents }, visible),
   };
@@ -119,6 +124,7 @@ function expectedLabels(m, visible = true) {
     m.webcam,
     m.calibrate,
     m.microphone,
+    m.autoExpression,
     m.switchCharacter,
     m.clickThrough,
     m.captureProtection,
@@ -161,4 +167,22 @@ test('the main process ignores malformed menu labels', () => {
   }
   pet.sync({ menuLabels: { ...petMenu, unknown: 'extra', close: 'Quit' } });
   assert.deepEqual(pet.labels(), expectedLabels({ ...petMenu, close: 'Quit' }));
+});
+
+test('auto-expression menu checkbox reflects synced state and emits toggle-auto-expression on click', () => {
+  const pet = startPetMain();
+  const { petMenu } = translationsFor('zh-CN');
+  pet.sync({ characters: CHARACTERS, menuLabels: petMenu });
+
+  let item = pet.items().find((i) => i.label === petMenu.autoExpression);
+  assert.ok(item);
+  assert.equal(item.type, 'checkbox');
+  assert.equal(item.checked, true);
+
+  pet.sync({ autoExpressionEnabled: false });
+  item = pet.items().find((i) => i.label === petMenu.autoExpression);
+  assert.equal(item?.checked, false);
+
+  item.click();
+  assert.deepEqual(pet.sentActions, [{ type: 'toggle-auto-expression' }]);
 });
