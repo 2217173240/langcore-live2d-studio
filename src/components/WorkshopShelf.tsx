@@ -13,6 +13,7 @@ const LazyWorkshopDrawer = lazy(() =>
 
 // Only bundle the 6 closed-pill avatars eagerly; the full gallery JSON, prompt, and 45 covers
 // load lazily when the user opens the drawer. Literal paths keep single-pack ZIP builds clean.
+// `docs/workshop/pill/` holds 96×96 center crops of the covers with the same file name.
 const PILL_COVER_FILES = [
   'bv1ceuhzuer3.jpg',
   'bv1kcuezieai.jpg',
@@ -24,19 +25,19 @@ const PILL_COVER_FILES = [
 
 const PILL_COVER_MODULES = import.meta.glob<string>(
   [
-    '../../docs/workshop/bv1ceuhzuer3.jpg',
-    '../../docs/workshop/bv1kcuezieai.jpg',
-    '../../docs/workshop/darktama-mahiro.jpg',
-    '../../docs/workshop/zhouyu-hakimi.jpg',
-    '../../docs/workshop/sonata1015-us.jpg',
-    '../../docs/workshop/sonata1015-cn.jpg',
+    '../../docs/workshop/pill/bv1ceuhzuer3.jpg',
+    '../../docs/workshop/pill/bv1kcuezieai.jpg',
+    '../../docs/workshop/pill/darktama-mahiro.jpg',
+    '../../docs/workshop/pill/zhouyu-hakimi.jpg',
+    '../../docs/workshop/pill/sonata1015-us.jpg',
+    '../../docs/workshop/pill/sonata1015-cn.jpg',
   ],
   { eager: true, import: 'default' },
 );
 
 const PILL_COVERS = PILL_COVER_FILES.map((file) => ({
   key: file,
-  src: PILL_COVER_MODULES[`../../docs/workshop/${file}`] ?? '',
+  src: PILL_COVER_MODULES[`../../docs/workshop/pill/${file}`] ?? '',
 })).filter((entry) => entry.src);
 
 type Copy = {

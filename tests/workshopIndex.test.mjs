@@ -19,6 +19,17 @@ test('workshop entries have unique sources, creator credits, local covers and fi
   }
 });
 
+test('the closed workshop pill loads small crops of listed covers instead of full-size images', () => {
+  const shelf = readFileSync(file('src/components/WorkshopShelf.tsx'), 'utf8');
+  const paths = [...shelf.matchAll(/'\.\.\/\.\.\/(docs\/workshop\/[^']+)'/g)].map(m => m[1]);
+  assert.equal(paths.length, 6);
+  for (const path of paths) {
+    const name = path.match(/^docs\/workshop\/pill\/([\w.-]+)$/)?.[1];
+    assert.ok(pieces.some(p => p.cover === name), path);
+    assert.ok(statSync(file(path)).size <= 8 * 1024, path);
+  }
+});
+
 test('all four README indexes follow the same workshop order and attribution as Studio', () => {
   const escape = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
   for (const [lang, path] of Object.entries({
