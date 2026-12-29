@@ -10,7 +10,7 @@ import {
   normalizeAssetFilename,
   sortParallaxLayerFiles,
   type AlphaBBox,
-} from './holoCardMath';
+} from './holoCardMath.ts';
 
 export interface ImportedHoloCardBundle {
   name: string;
@@ -374,10 +374,11 @@ export function buildHoloUiFrameCanvas(
   subtitle: string,
   part: 'full' | 'border' | 'plaque' = 'full'
 ): HTMLCanvasElement {
+  // A 1x1 transparent pixel clears any previous frame across the shader's entire UV range.
+  if (style === 'none') return makeCanvas(1, 1)[0];
   const W = 1000;
   const H = 1400;
   const [c, ctx] = makeCanvas(W, H);
-  if (style === 'none') return c;
   const drawBorder = part === 'full' || part === 'border';
   const drawPlaque = part === 'full' || part === 'plaque';
 
