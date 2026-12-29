@@ -8,6 +8,7 @@ import {
   createPetAutoExpressionOverlay,
   createPetAutoExpressionState,
   noteManualPetExpression,
+  reconcilePetAutoExpressionWithLive,
   readPetAutoExpressionEnabled,
   resetPetAutoExpressionState,
   stepPetAutoExpression,
@@ -264,4 +265,33 @@ test('preset channels missing from the manual pose are ignored instead of produc
   assert.equal('ParamCustomX' in working, false);
   assert.ok(Number.isFinite(working.ParamMouthForm));
   assert.equal(overlay.count, 1);
+});
+function overlayFrame(manual, working, final, target) {
+  const overlay = createPetAutoExpressionOverlay();
+  const shown = { ...final };
+  for (let t = 0; t < 1; t += 1 / 60) {
+    Object.assign(shown, final);
+    applyPetAutoExpressionOverlay(shown, manual, overlay, target, 1 / 60);
+  }
+  reconcilePetAutoExpressionWithLive(shown, final, working, manual, overlay);
+  return shown;
+}
+
+test('post-physics overlay keeps live lip-sync instead of the preset mouth', () => {
+  const manual = { ParamMouthOpenY: 0, ParamBrowLY: 0 };
+  const working = { ParamMouthOpenY: 0.7, ParamBrowLY: 0 }; // mic/TTS drove the mouth
+  const final = { ...working };
+  const shown = overlayFrame(manual, working, final, { ParamMouthOpenY: 0, ParamBrowLY: 0.8 });
+  assert.equal(shown.ParamMouthOpenY, 0.7);
+  assert.ok(shown.ParamBrowLY > 0.7);
+});
+
+test('post-physics overlay keeps the automatic blink on eye-open channels', () => {
+  const manual = { ParamEyeLOpen: 1, ParamEyeROpen: 1 };
+  const working = { ParamEyeLOpen: 1, ParamEyeROpen: 1 };
+  const final = { ParamEyeLOpen: 0.2, ParamEyeROpen: 0.2 }; // physics blink mid-close
+  const shown = overlayFrame(manual, working, final, { ParamEyeLOpen: 0.8, ParamEyeROpen: 0.8 });
+  assert.ok(shown.ParamEyeLOpen < 0.2, `blink lost: ${shown.ParamEyeLOpen}`);
+  const open = overlayFrame(manual, working, { ParamEyeLOpen: 1, ParamEyeROpen: 1 }, { ParamEyeLOpen: 0.8, ParamEyeROpen: 0.8 });
+  assert.ok(Math.abs(open.ParamEyeLOpen - 0.8) < 0.02);
 });

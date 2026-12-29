@@ -110,6 +110,7 @@ import {
   clearPetAutoExpressionOverlay,
   createPetAutoExpressionOverlay,
   applyPetAutoExpressionOverlay,
+  reconcilePetAutoExpressionWithLive,
   stepPetAutoExpression,
   writePetAutoExpressionEnabled,
   type PetAutoExpressionStepInput,
@@ -2520,12 +2521,14 @@ export function App() {
     setActiveMotionKey,
     setTelemetry,
     onPipWindowClosed: () => handleRecallMiniStageRef.current(),
-    onAutoExpressionFrame: (finalParams, dt, paused) => {
+    onAutoExpressionFrame: (finalParams, workingParams, dt, paused) => {
       const autoState = miniStageAutoExprStateRef.current;
       const autoInput = miniStageAutoExprInputRef.current;
       autoInput.dt = dt;
       autoInput.enabled = petAutoExpressionEnabledRef.current;
-      autoInput.paused = paused;
+      // Tracking, Agent or a plugin motion owns the pose: no auto expression and no glide-back.
+      const ownedElsewhere = paused || activePluginMotionRef.current !== null;
+      autoInput.paused = ownedElsewhere;
       autoInput.presets = activeExpressionPresetsRef.current;
       stepPetAutoExpression(autoState, autoInput);
       const autoPreset = autoState.activePreset;
@@ -2533,6 +2536,10 @@ export function App() {
       if (autoPresetId !== miniStageAutoExpressionIdRef.current) {
         miniStageAutoExpressionIdRef.current = autoPresetId;
         setMiniStageAutoExpressionId(autoPresetId);
+      }
+      if (ownedElsewhere) {
+        clearPetAutoExpressionOverlay(miniStageAutoOverlayRef.current);
+        return finalParams;
       }
       // PiP-only render overlay on a copy: manual pose, undo history, OBS and exports stay untouched.
       if (!autoPreset && miniStageAutoOverlayRef.current.count === 0) return finalParams;
@@ -2543,6 +2550,13 @@ export function App() {
         miniStageAutoOverlayRef.current,
         autoPreset ? autoPreset.params : null,
         dt
+      );
+      reconcilePetAutoExpressionWithLive(
+        shown,
+        finalParams,
+        workingParams,
+        manualParamsRef.current,
+        miniStageAutoOverlayRef.current
       );
       return shown;
     },

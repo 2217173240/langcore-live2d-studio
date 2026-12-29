@@ -182,7 +182,7 @@ export interface UseMainStageRenderLoopOptions {
   setTelemetry: React.Dispatch<React.SetStateAction<TrackingTelemetry>>;
   onPipWindowClosed?: () => void;
   /** Mini stage only: step auto expressions and return the params to render. Must not mutate `finalParams`, which OBS/export/UI also read. */
-  onAutoExpressionFrame?: (finalParams: ParamValues, dt: number, paused: boolean) => ParamValues;
+  onAutoExpressionFrame?: (finalParams: ParamValues, workingParams: ParamValues, dt: number, paused: boolean) => ParamValues;
 }
 
 interface MainStageScratch {
@@ -951,7 +951,7 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
                 iphoneTrackerRef.current.isReceiving() ||
                 iphoneStatusRef.current.connected)) ||
             Boolean(agentDriverRef.current?.isActive());
-          miniParams = opts.onAutoExpressionFrame(finalParams, dt, autoExprPaused);
+          miniParams = opts.onAutoExpressionFrame(finalParams, working, dt, autoExprPaused);
         }
         miniStageRenderRef.current?.(miniParams);
       } else if (loopPolicy.renderMainStage) {

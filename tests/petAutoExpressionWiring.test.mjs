@@ -35,3 +35,9 @@ test('mini stage resets the chain on open/close and on character switch', () => 
   assert.match(app, /\}, \[activePack\.id\]\);/);
   assert.match(app, /\}, \[miniStageOpen\]\);/);
 });
+test('mini stage yields to tracking, Agent and plugin motion, and reconciles live channels', () => {
+  assert.match(app, /paused \|\| activePluginMotionRef\.current !== null/);
+  assert.match(app, /if \(ownedElsewhere\) \{\s*clearPetAutoExpressionOverlay\(miniStageAutoOverlayRef\.current\);\s*return finalParams;/);
+  assert.match(app, /reconcilePetAutoExpressionWithLive\(/);
+  assert.match(loop, /onAutoExpressionFrame\(finalParams, working,/);
+});
