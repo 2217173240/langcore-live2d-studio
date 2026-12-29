@@ -181,8 +181,8 @@ export interface UseMainStageRenderLoopOptions {
   setActiveMotionKey: (key: string | null) => void;
   setTelemetry: React.Dispatch<React.SetStateAction<TrackingTelemetry>>;
   onPipWindowClosed?: () => void;
-  /** Mini stage only: step auto expressions and blend them over `working` (render-time overlay). */
-  onAutoExpressionFrame?: (working: ParamValues, dt: number, paused: boolean) => void;
+  /** Mini stage only: step auto expressions and return the params to render. Must not mutate `finalParams`, which OBS/export/UI also read. */
+  onAutoExpressionFrame?: (finalParams: ParamValues, dt: number, paused: boolean) => ParamValues;
 }
 
 interface MainStageScratch {
@@ -629,16 +629,6 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       const mode = trackingModeRef.current;
       const working = sharedScratch.workingParams;
       Object.assign(working, manualParamsRef.current);
-      if (loopPolicy.renderMiniStage && opts.onAutoExpressionFrame) {
-        const autoExprPaused =
-          (mode === 'webcam' &&
-            (Boolean(mockTrackingRef.current?.enabled) ||
-              trackerRef.current.isRunning() ||
-              iphoneTrackerRef.current.isReceiving() ||
-              iphoneStatusRef.current.connected)) ||
-          Boolean(agentDriverRef.current?.isActive());
-        opts.onAutoExpressionFrame(working, dt, autoExprPaused);
-      }
       let allowAutoBlink = true;
       let externalForce: PhysicsExternalForce | undefined;
 
@@ -952,7 +942,18 @@ export function useMainStageRenderLoop(opts: UseMainStageRenderLoopOptions): voi
       );
 
       if (loopPolicy.renderMiniStage) {
-        miniStageRenderRef.current?.(finalParams);
+        let miniParams = finalParams;
+        if (opts.onAutoExpressionFrame) {
+          const autoExprPaused =
+            (mode === 'webcam' &&
+              (Boolean(mockTrackingRef.current?.enabled) ||
+                trackerRef.current.isRunning() ||
+                iphoneTrackerRef.current.isReceiving() ||
+                iphoneStatusRef.current.connected)) ||
+            Boolean(agentDriverRef.current?.isActive());
+          miniParams = opts.onAutoExpressionFrame(finalParams, dt, autoExprPaused);
+        }
+        miniStageRenderRef.current?.(miniParams);
       } else if (loopPolicy.renderMainStage) {
         if (holoCardOpenRef.current) {
           const holoRender = holoCardRenderRef.current;

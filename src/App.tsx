@@ -743,6 +743,7 @@ export function App() {
   const miniStageAutoExpressionIdRef = useRef<string | null>(null);
   const miniStageAutoExprStateRef = useRef(createPetAutoExpressionState());
   const miniStageAutoOverlayRef = useRef(createPetAutoExpressionOverlay());
+  const miniStageAutoShownRef = useRef<ParamValues>(createDefaultParams());
   const miniStageAutoExprInputRef = useRef<PetAutoExpressionStepInput>({
     dt: 0,
     enabled: true,
@@ -1180,7 +1181,7 @@ export function App() {
               miniStageAutoExpressionId,
               activePack,
               rigDefaults,
-              {}
+              exprPartOverrides
             ),
             rigOpacities
           )
@@ -1189,6 +1190,7 @@ export function App() {
       activePack,
       computeEffectiveVisibility,
       effectivePartStates,
+      exprPartOverrides,
       miniStageAutoExpressionId,
       miniStageOpen,
       partStates,
@@ -1344,11 +1346,10 @@ export function App() {
   }, []);
 
   const captureHistorySnapshot = useCallback((label: string): HistorySnapshot => {
-    const baseParams = { ...manualParamsRef.current, ...targetExprRef.current };
     return {
       label,
       // Save the chosen pose, even while its easing animation is in progress.
-      params: baseParams,
+      params: { ...manualParamsRef.current, ...targetExprRef.current },
       activeExpressionId: activeExpressionRef.current,
       activeVowelId: activeVowelRef.current,
       partStates: clonePartStates(partStatesRef.current),
@@ -2519,7 +2520,7 @@ export function App() {
     setActiveMotionKey,
     setTelemetry,
     onPipWindowClosed: () => handleRecallMiniStageRef.current(),
-    onAutoExpressionFrame: (working, dt, paused) => {
+    onAutoExpressionFrame: (finalParams, dt, paused) => {
       const autoState = miniStageAutoExprStateRef.current;
       const autoInput = miniStageAutoExprInputRef.current;
       autoInput.dt = dt;
@@ -2533,14 +2534,17 @@ export function App() {
         miniStageAutoExpressionIdRef.current = autoPresetId;
         setMiniStageAutoExpressionId(autoPresetId);
       }
-      // Temporary render overlay: manualParamsRef (and undo history) stay untouched.
+      // PiP-only render overlay on a copy: manual pose, undo history, OBS and exports stay untouched.
+      if (!autoPreset && miniStageAutoOverlayRef.current.count === 0) return finalParams;
+      const shown = Object.assign(miniStageAutoShownRef.current, finalParams);
       applyPetAutoExpressionOverlay(
-        working,
+        shown,
         manualParamsRef.current,
         miniStageAutoOverlayRef.current,
         autoPreset ? autoPreset.params : null,
         dt
       );
+      return shown;
     },
   });
 
@@ -2552,7 +2556,6 @@ export function App() {
   }, [activePack.id]);
 
   useEffect(() => {
-    if (miniStageOpen) return;
     miniStageAutoExpressionIdRef.current = null;
     setMiniStageAutoExpressionId(null);
     resetPetAutoExpressionState(miniStageAutoExprStateRef.current);
@@ -2560,12 +2563,10 @@ export function App() {
   }, [miniStageOpen]);
 
   const handleToggleMiniStageAutoExpression = useCallback(() => {
-    setPetAutoExpressionEnabled((prev) => {
-      const next = !prev;
-      petAutoExpressionEnabledRef.current = next;
-      writePetAutoExpressionEnabled(next);
-      return next;
-    });
+    const next = !petAutoExpressionEnabledRef.current;
+    petAutoExpressionEnabledRef.current = next;
+    writePetAutoExpressionEnabled(next);
+    setPetAutoExpressionEnabled(next);
   }, []);
 
   const clearCamera = useCallback(() => {

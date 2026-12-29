@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PET_AUTO_EXPRESSION_CONFIG,
@@ -241,4 +241,27 @@ test('switching presets releases channels the next preset does not hold', () => 
   settle(working, manual, overlay, { ParamMouthForm: 0.7 }, 2);
   assert.ok(Math.abs(working.ParamMouthForm - 0.7) < 0.01);
   assert.ok(Math.abs(working.ParamBrowLY) < 0.01);
+});
+
+test('editing a channel while it is gliding back detaches it immediately', () => {
+  const manual = { ParamMouthForm: 0.1 };
+  const working = { ...manual };
+  const overlay = createPetAutoExpressionOverlay();
+  settle(working, manual, overlay, { ParamMouthForm: 0.9 }, 1);
+  settle(working, manual, overlay, null, 0.05); // mid-release
+  manual.ParamMouthForm = 0.4;
+  Object.assign(working, manual);
+  applyPetAutoExpressionOverlay(working, manual, overlay, null, 1 / 60);
+  assert.equal(working.ParamMouthForm, 0.4);
+  assert.equal(overlay.count, 0);
+});
+
+test('preset channels missing from the manual pose are ignored instead of producing NaN', () => {
+  const manual = { ParamMouthForm: 0.1 };
+  const working = { ...manual };
+  const overlay = createPetAutoExpressionOverlay();
+  settle(working, manual, overlay, { ParamCustomX: 0.9, ParamMouthForm: 0.5 }, 1);
+  assert.equal('ParamCustomX' in working, false);
+  assert.ok(Number.isFinite(working.ParamMouthForm));
+  assert.equal(overlay.count, 1);
 });

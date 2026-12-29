@@ -305,14 +305,14 @@ export function applyPetAutoExpressionOverlay(
   if (targetMap) {
     for (const k in targetMap) {
       const goal = targetMap[k];
-      if (typeof goal !== 'number' || overlay.detached[k]) continue;
       const m = manualMap[k];
+      if (typeof goal !== 'number' || typeof m !== 'number' || overlay.detached[k]) continue;
       const held = overlay.values[k];
       if (held === undefined) {
         overlay.values[k] = m;
         overlay.lastManual[k] = m;
         overlay.count++;
-      } else if (overlay.lastManual[k] !== m) {
+      } else if (Math.abs(overlay.lastManual[k]! - m) > 1e-6) {
         dropChannel(overlay, k);
         overlay.detached[k] = true;
         continue;
@@ -329,6 +329,11 @@ export function applyPetAutoExpressionOverlay(
     }
     // Released channel: glide back to wherever the manual pose is now.
     const m = manualMap[k];
+    // Edited mid-release (or channel missing from the pose): hand the channel straight back.
+    if (typeof m !== 'number' || Math.abs(overlay.lastManual[k]! - m) > 1e-6) {
+      dropChannel(overlay, k);
+      continue;
+    }
     const next = v + (m - v) * alpha;
     if (Math.abs(next - m) < eps) {
       dropChannel(overlay, k);

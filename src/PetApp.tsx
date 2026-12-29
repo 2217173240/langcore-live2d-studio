@@ -540,7 +540,7 @@ export function PetApp() {
       rigDefaults: rigDefaultsRef.current,
       baseVisibility,
       expressionVisibility: activePreset?.partVisibility,
-      exprPartOverrides: autoActiveExpressionIdRef.current ? {} : exprPartOverridesRef.current,
+      exprPartOverrides: exprPartOverridesRef.current,
       props: pack.props,
     });
     return composePartStates(partStatesRef.current, effectiveVis, rigOpacitiesRef.current);
@@ -729,7 +729,8 @@ export function PetApp() {
       if (state.activeExpressionId) {
         const exprChanged = state.activeExpressionId !== activeExpressionIdRef.current;
         activeExpressionIdRef.current = state.activeExpressionId;
-        if (!charChanged && exprChanged) {
+        // Any Studio pose sync (re-picking the same expression, Reset Pose, slider edits) is user input.
+        if (!charChanged && (exprChanged || (autoActiveExpressionIdRef.current !== null && Boolean(state.manualParams)))) {
           autoActiveExpressionIdRef.current = null;
           noteManualPetExpression(autoExprStateRef.current);
         }
@@ -920,10 +921,10 @@ export function PetApp() {
         const pack =
           findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
         const next: PetPartStateMap = { ...partStatesRef.current };
-        const activePreset = resolveExpressionPreset(
-          autoActiveExpressionIdRef.current ?? activeExpressionIdRef.current,
-          pack
-        );
+        // Agent takeover: drop any temporary auto expression before resolving parts.
+        autoActiveExpressionIdRef.current = null;
+        noteManualPetExpression(autoExprStateRef.current);
+        const activePreset = resolveExpressionPreset(activeExpressionIdRef.current, pack);
         const nextOverrides: Record<string, boolean> = { ...exprPartOverridesRef.current };
         for (const [partId, isVisible] of Object.entries(propsPatch)) {
           next[partId] = { ...(next[partId] ?? { visible: false, opacity: 1 }), visible: isVisible };
