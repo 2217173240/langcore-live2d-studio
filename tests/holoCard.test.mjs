@@ -1098,3 +1098,32 @@ test('Holo Card GLSL ES 3.00 shaders never call pow() with negative bases or qua
     /float\s+bd\s*=\s*f\s*-\s*0?\.32\s*;\s*float\s+bv\s*=\s*exp\(-\(?bd\s*\*\s*bd\)?\s*\*\s*18\.0?\)\s*;/
   );
 });
+
+test('buildHoloUiFrameCanvas returns a 1x1 transparent canvas when style is none', async (t) => {
+  const prevDoc = globalThis.document;
+  const created = [];
+  globalThis.document = {
+    createElement(tag) {
+      assert.equal(tag, 'canvas');
+      const canvas = {
+        width: 0,
+        height: 0,
+        getContext() {
+          return {};
+        },
+      };
+      created.push(canvas);
+      return canvas;
+    },
+  };
+  t.after(() => {
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  });
+
+  const { buildHoloUiFrameCanvas } = await import('../src/engine/holoCardAssets.ts');
+  const canvas = buildHoloUiFrameCanvas('none', 'LangCore', 'Studio');
+  assert.equal(canvas.width, 1);
+  assert.equal(canvas.height, 1);
+  assert.equal(created.length, 1);
+});

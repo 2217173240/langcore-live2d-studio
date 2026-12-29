@@ -906,7 +906,10 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
 
       const characterDataUrl = captureCroppedCardLayerDataUrl(charSource, cardAspect, 920);
       const backgroundDataUrl = captureCroppedCardLayerDataUrl(activeBgCanvas, cardAspect, 920);
-      const uiDataUrl = captureCroppedCardLayerDataUrl(activeUiCanvas, cardAspect, 920);
+      const uiDataUrl =
+        settings.frameStyle === 'none'
+          ? null
+          : captureCroppedCardLayerDataUrl(activeUiCanvas, cardAspect, 920);
       const structureDataUrl = exportStructure
         ? captureCroppedCardLayerDataUrl(exportStructure, cardAspect, 920)
         : null;
@@ -935,7 +938,7 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
         foilPower: settings.foilPower,
         characterDataUrl,
         backgroundDataUrl: settings.bgPreset === 'crystal_clear' ? null : backgroundDataUrl,
-        uiDataUrl: settings.frameStyle === 'none' && !hasCustomUi ? null : uiDataUrl,
+        uiDataUrl,
         backDataUrl: settings.bgPreset === 'crystal_clear' && settings.displayMode === 'slab' ? null : backDataUrl,
         structureDataUrl,
       });
@@ -956,7 +959,6 @@ export const HoloCardStage: React.FC<HoloCardStageProps> = React.memo(
       cardAspect,
       characterId,
       defaultBackUrl,
-      hasCustomUi,
       importedBundle,
       live2dCanvasRef,
       renderLive2d,
