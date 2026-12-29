@@ -42,7 +42,23 @@ test('sitemap and the reciprocal language pages are consistent, with real HTML c
   for (const [path, route] of routes.slice(1)) {
     const html = read(path);
     assert.match(html, /<h1>[^<]+<\/h1>/);
-    assert.match(html, /<a[^>]+href="\/"/);
+    const links = [...html.matchAll(/<a[^>]+href="([^"]+)"/g)].map(m => m[1]);
+    const preview = html.match(/<figure><img[^>]+src="([^"]+)"/)?.[1];
+    const switchHref = html.match(/<a[^>]+href="([^"]+)"[^>]+hreflang="([^"]+)"/);
+    assert.ok(preview, route);
+    assert.ok(switchHref, route);
+    const expectedAlt = route === '/about/' ? 'en/about/' : 'about/';
+    for (const mount of ['', '/studio', '/nested/studio']) {
+      const home = base + mount + '/';
+      for (const suffix of ['', 'index.html']) {
+        const pageUrl = base + mount + route + suffix;
+        const resolved = links.map(href => new URL(href, pageUrl)).filter(u => u.origin === base);
+        assert.ok(resolved.some(u => u.href === home), `No Studio link from ${pageUrl}`);
+        for (const u of resolved) assert.ok(u.href.startsWith(home), `${u.href} leaves ${home}`);
+        assert.equal(new URL(switchHref[1], pageUrl).href, home + expectedAlt, pageUrl);
+        assert.equal(new URL(preview, pageUrl).href, home + 'seo/studio-preview.png', pageUrl);
+      }
+    }
     assert.ok(html.includes('hreflang="zh-CN" href="' + base + '/about/"'), route);
     assert.ok(html.includes('hreflang="en" href="' + base + '/en/about/"'), route);
     assert.ok(!/<script\b/i.test(html), route);
