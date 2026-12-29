@@ -37,7 +37,7 @@ permissions:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main' && github.ref_type == 'branch' && github.event.head_commit.message != 'ci: seal deployment secrets for production'
+    if: github.ref == 'refs/heads/main' && github.ref_type == 'branch'
     environment: production
     name: Build and deploy
     runs-on: ubuntu-latest
