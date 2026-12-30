@@ -47,7 +47,6 @@
 <a name="langcore-キャラクター設定画"></a>
 <p align="center">
 <a href="./langcore-design.jpg"><img src="./previews/langcore-design.webp" width="40.11%" alt="語核ちゃんのキャラクター設定画"></a>
-<a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="語核科技公式 WeChat インタビュー" width="37.48%" /></a>
 <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./previews/qq-group.webp" alt="QQ · 1137322972" width="19.40%" /></a>
 </p>
 

@@ -721,7 +721,7 @@ html.pet-transparent-mode #root {
   .studio-mobile-header { padding-inline: 6px; gap: 4px; }
   .studio-mobile-header > div:first-child, .studio-mobile-header > div:last-child { gap: 2px; }
   .studio-mobile-header .brand-short { display: inline; }
-  .studio-mobile-header a:has(.brand-short) > span:first-child { display: none; }
+  .studio-mobile-header .studio-brand .brand-full { display: none; }
 }
 @media (max-width: 389px), (min-width: 568px) and (max-width: 649px) {
   .studio-mobile-header .character-trigger {
@@ -1519,7 +1519,7 @@ textarea[readonly], .sar-code {
 }
 
 @media (max-width: 389px), (min-width: 568px) and (max-width: 649px) {
-  .studio-mobile-header a:has(.brand-short) { display: none; }
+  .studio-mobile-header .studio-brand { display: none; }
 }
 @media (max-width: 399px), (min-width: 568px) and (max-width: 819px) {
   .studio-mobile-header { padding-inline: 3px; gap: 2px; }
