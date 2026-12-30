@@ -2,6 +2,7 @@ import type React from 'react';
 import { useEffect, useRef } from 'react';
 import {
   createDefaultParams,
+  type ExpressionPreset,
   type FaceTrackingConfig,
   type IPhoneBridgeStatus,
   type ParamId,
@@ -75,8 +76,6 @@ import {
 } from '../types/obsBridge';
 import {
   applyDemoMotionParams,
-  applySandboxParamOverrides,
-  applySpeechMouthOverride,
   consumeObsMirrorPhysicsReset,
   createDefaultRenderOptions,
   fillHoloCardRenderOptions,
@@ -85,10 +84,10 @@ import {
   stepCursorGazeInto,
   stepExpressionTarget,
   stepMobileSheetRenderOptions,
-  stepPluginMotionInto,
   stepStudioUiSyncState,
   syncObsMirrorEpoch,
   type ActivePluginMotionState,
+  type HostRenderFrame,
   type ManualMouthValues,
   type StudioUiSyncAction,
   type StudioUiSyncState,
@@ -115,6 +114,8 @@ export interface UseMainStageRenderLoopOptions {
   iphoneTrackerRef: React.MutableRefObject<IPhoneVtsTracker>;
   audioRef: React.MutableRefObject<AudioLipSyncAnalyzer>;
   agentDriverRef: React.MutableRefObject<AgentDriverEngine | null>;
+  hostFrame: HostRenderFrame;
+  expressionPresets: readonly ExpressionPreset[];
   beatGrooveRef: React.MutableRefObject<MusicBeatGrooveController>;
   singingLipSyncRef: React.MutableRefObject<SingingLipSyncController>;
   liveParamStoreRef: React.MutableRefObject<LiveParamStore>;
@@ -642,11 +643,17 @@ export function useMainStageRenderLoop(
 
       const mode = trackingModeRef.current;
       const working = sharedScratch.workingParams;
-      Object.assign(working, manualParamsRef.current);
+      const frame = opts.hostFrame;
+      frame.begin(working, manualParamsRef.current, now, dt, opts.expressionPresets,
+        !isObsMode && (miniStageOpenRef.current || mode === 'demo'),
+        !!agentDriverRef.current?.isActive() || !!targetExprRef.current ||
+          trackerRef.current.isRunning() || audioActiveRef.current || !!mockTrackingRef.current?.enabled);
+      const focused = frame.resolveFocus(now, frame.needsAnchor ? rendererRef.current?.faceClientPoint() : null,
+        window.innerWidth, window.innerHeight);
       let allowAutoBlink = true;
       let externalForce: PhysicsExternalForce | undefined;
 
-      if (mode === 'cursor') {
+      if (mode === 'cursor' && !focused) {
         const ptr = pointerClientRef.current;
         const facePt = ptr.active ? (rendererRef.current?.faceClientPoint() ?? null) : null;
         let stageRect = facePt ? stageRectRef.current : null;
@@ -832,34 +839,12 @@ export function useMainStageRenderLoop(
         }
       }
 
-      // Speech synthesis viseme override takes priority over face/audio/manual/singing mouth values
-      if (ttsActive) {
-        applySpeechMouthOverride(working, stageScratch.speechMouth);
+      if (frame.studioFrame(ttsActive ? stageScratch.speechMouth : null,
+          activePluginMotionRef.current, sandboxParamOverridesRef.current, dt)) {
+        activePluginMotionRef.current = null;
+        setActiveMotionKey(null);
       }
-
-      // Autonomous AI Agent driver (keyframes, lip-sync, semantic idle motion, blend-out).
-      // When Studio TTS is inactive, AgentDriver lip-sync owns mouth parameters directly.
-      if (stepAgentDriverInto(working, agentDriverRef.current, dt)) {
-        allowAutoBlink = false;
-      }
-
-      // Active declarative / sandbox plugin motion timeline
-      const pluginMotion = activePluginMotionRef.current;
-      if (pluginMotion) {
-        if (stepPluginMotionInto(working, pluginMotion, dt)) {
-          activePluginMotionRef.current = null;
-          setActiveMotionKey(null);
-        }
-      }
-
-      // Active approved sandbox plugin parameter overrides (bounded & auto-cleared on stop)
-      applySandboxParamOverrides(working, sandboxParamOverridesRef.current);
-
-      // Re-apply active Studio TTS mouth override after AgentDriver, plugin timelines, and
-      // sandbox overrides so active TTS cannot be stomped mid-utterance.
-      if (ttsActive) {
-        applySpeechMouthOverride(working, stageScratch.speechMouth);
-      }
+      if (stepAgentDriverInto(working, agentDriverRef.current, dt, frame)) allowAutoBlink = false;
 
       // Stage cast: `working` is the one live control frame. Linked actors follow it together;
       // an unlinked actor replays the frame it last followed and keeps its own idle blink.

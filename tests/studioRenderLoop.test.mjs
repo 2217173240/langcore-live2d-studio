@@ -8,6 +8,8 @@ import {
   applySpeechMouthOverride,
   createDefaultRenderOptions,
   fillHoloCardRenderOptions,
+  HostRenderFrame,
+  stepAgentDriverInto,
   stepCursorGazeInto,
   stepExpressionTarget,
   stepMobileSheetRenderOptions,
@@ -15,6 +17,51 @@ import {
   stepStudioUiSyncState,
 } from '../src/hooks/renderLoopCore.ts';
 import { applyPetRemoteLiveFrame } from '../src/bridge/petPlayback.ts';
+import { AgentDriverEngine } from '../src/engine/agentDriver.ts';
+
+test('Studio TTS wins over agent and plugin mouths without suppressing their pose or leaking into the next frame', () => {
+  const frame = new HostRenderFrame();
+  const driver = new AgentDriverEngine({ role: 'studio' });
+  driver.handleRawServerMessage(JSON.stringify({
+    type: 'perform', mode: 'interrupt', payload: { track: 'gesture', durationSec: 10,
+      keyframes: [{ t: 0, params: { ParamAngleX: 13, ParamMouthOpenY: 0.2 } }] },
+  }));
+  const working = createDefaultParams();
+  const manual = Object.freeze({ ...working, ParamMouthPress: 0.7 });
+  const plugins = new Map([['pose', { ParamEyeLOpen: 0.4, ParamMouthOpenY: 1, ParamMouthPucker: 1 }]]);
+  frame.begin(working, manual, 0, 0.016, [], false, false);
+  frame.studioFrame({ open: 0.6, form: 0.2, funnel: 0.3, pucker: 0.1 }, null, plugins, 0.016);
+  assert.equal(stepAgentDriverInto(working, driver, 0.016, frame), true);
+  assert.equal(working.ParamAngleX, 13);
+  assert.equal(working.ParamEyeLOpen, 0.4);
+  assert.equal(working.ParamMouthOpenY, 0.6);
+  assert.equal(working.ParamMouthPucker, 0.1);
+  assert.equal(working.ParamMouthPress, 0);
+  plugins.clear();
+  frame.begin(working, manual, 16, 0.016, [], false, false);
+  frame.studioFrame(null, null, plugins, 0.016);
+  assert.equal(stepAgentDriverInto(working, driver, 0.016, frame), false);
+  assert.equal(working.ParamMouthOpenY, 0.2);
+  assert.equal(working.ParamMouthPucker, 0);
+  driver.dispose();
+});
+
+test('auto-expression is a temporary layer that releases immediately on takeover and preserves manual edits', () => {
+  const frame = new HostRenderFrame();
+  const manual = Object.freeze({ ...createDefaultParams(), ParamCheek: 0.12 });
+  const working = createDefaultParams();
+  const presets = [{ id: 'default', params: {} }, { id: 'smile', params: { ParamCheek: 0.8 } }];
+  frame.begin(working, manual, 11000, 11, presets, true, false);
+  stepAgentDriverInto(working, null, 11, frame);
+  assert.ok(working.ParamCheek > 0.7);
+  assert.equal(manual.ParamCheek, 0.12);
+  frame.begin(working, manual, 11016, 0.016, presets, true, true);
+  stepAgentDriverInto(working, null, 0.016, frame);
+  assert.deepEqual(working, manual);
+  frame.begin(working, manual, 11032, 0.016, presets, true, false);
+  stepAgentDriverInto(working, null, 0.016, frame);
+  assert.deepEqual(working, manual);
+});
 
 test('stepExpressionTarget exponentially blends targeted keys and snaps once settled', () => {
   const manual = createDefaultParams();

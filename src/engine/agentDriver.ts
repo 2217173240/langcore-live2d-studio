@@ -13,6 +13,9 @@ import {
   type CompiledAgentTimeline,
 } from './agentTimeline.ts';
 import type { ParamId, ParamValues } from '../types/live2d.ts';
+import { arbitrateParams, type ArbitrationInput, type ArbitrationOutput } from './arbitrateParams.ts';
+import type { FocusPoint } from './spatialFocus.ts';
+import type { AgentAppearance, AppearancePatch } from './agentHostAdapter.ts';
 import { AGENT_QUEUE_CAPACITY, UPLOAD_EXPORT_TIMEOUT_MS } from '../types/agentDriver.ts';
 import type {
   AgentClientCapabilities,
@@ -20,10 +23,13 @@ import type {
   AgentDriverClientMessage,
   AgentDriverServerMessage,
   AgentEventKind,
+  AgentInterruptRequest,
   AgentPerformRequest,
   AgentRecordSpec,
   AgentSemanticState,
   AgentStateRequest,
+  DeliveryRole,
+  PosePatch,
 } from '../types/agentDriver.ts';
 
 interface MouthShape {
@@ -160,6 +166,15 @@ function chooseRecordingMimeType(preferred?: string): string | undefined {
   );
 }
 
+/** Installation takes a single snapshot after any interrupted clip has released its look. */
+export function installationAppearance({ persistent, clip }: AgentAppearance): AppearancePatch {
+  if (!clip) return persistent;
+  return {
+    expression: clip.expression ?? persistent.expression,
+    props: clip.props ? { ...persistent.props, ...clip.props } : persistent.props,
+  };
+}
+
 export interface AgentDriverHooks {
   role: AgentClientRole;
   /** Optional host timer for renderers whose animation frames can be suspended. */
@@ -173,18 +188,30 @@ export interface AgentDriverHooks {
   onCharacter?: (characterId: string) => void;
   /** Studio can wait for an explicit switch or a previous state command's pending selection. */
   prepareCharacter?: (characterId: string | undefined, signal?: AbortSignal) => boolean | Promise<boolean>;
+  releaseClip?: (signal: AbortSignal) => void;
   onStateChange?: (state: AgentSemanticState) => void;
+  onFocusTarget?: (focus: FocusPoint | null) => void;
+  readPose?: () => Readonly<PosePatch>;
 }
 
-interface QueuedClip {
+interface QueuedClip extends DeliveryRole {
   requestId: string;
   playbackId: string;
+  operationId?: string;
   payload: AgentPerformRequest;
-  allowAudio: boolean;
   allowRecord: boolean;
+  speechInterrupted?: boolean;
+}
+
+interface Gesture extends QueuedClip {
+  startedAtMs: number;
+  durationSec: number;
+  timeline: CompiledAgentTimeline;
+  cancelCompletion?: () => void;
 }
 
 interface ActiveClip extends QueuedClip {
+  appearanceSignal?: AbortSignal;
   cancelCompletion?: () => void;
   seq: number;
   startedAtMs: number;
@@ -192,7 +219,6 @@ interface ActiveClip extends QueuedClip {
   visemeTimeline: VisemeTimeline | null;
   compiledKeyframes: CompiledAgentTimeline | null;
   hasExplicitHeadKeyframes: boolean;
-  hasExplicitEyeKeyframes: boolean;
   audioEl: HTMLAudioElement | null;
   audioCtx: AudioContext | null;
   audioSource: MediaElementAudioSourceNode | null;
@@ -231,6 +257,26 @@ function stopStreamTracks(stream: MediaStream | null): void {
 interface DevPcmMouthSource {
   sample(): { generation: number; rms: number } | null;
   cancel(): void;
+  /** A leased transport can revoke output before a primary-role change arrives. */
+  hasOutputLease?(): boolean;
+}
+
+function clearPatch(patch: PosePatch) {
+  for (const key in patch) delete patch[key as ParamId];
+}
+
+function releaseMouth(patch: PosePatch) {
+  delete patch.ParamMouthOpenY;
+  delete patch.ParamMouthForm;
+  delete patch.ParamMouthFunnel;
+  delete patch.ParamMouthPucker;
+  for (let i = 0; i < FINE_MOUTH_PARAMS.length; i++) delete patch[FINE_MOUTH_PARAMS[i]];
+}
+
+function carriesAudio(payload: AgentPerformRequest): boolean {
+  const speech = payload.speech;
+  return Boolean((typeof speech?.audioUrl === 'string' && speech.audioUrl.trim()) ||
+    (typeof speech?.audioBase64 === 'string' && speech.audioBase64.trim()));
 }
 
 export class AgentDriverEngine {
@@ -252,12 +298,33 @@ export class AgentDriverEngine {
   private paused = false;
   private queue: QueuedClip[] = [];
   private active: ActiveClip | null = null;
+  private gesture: Gesture | null = null;
+  private gestureQueue: QueuedClip[] = [];
   private frameLoopSuspended = false;
   private firstFrameAfterResume = false;
   private sharedAudioCtx: AudioContext | null = null;
   private devPcmSource: DevPcmMouthSource | null = null;
   private devPcmPrimary = false;
   private devPcmGeneration: number | null = null;
+  private readonly pcmMouth = { ...VISEME_SHAPES.REST };
+  private pcmRms = 0;
+  private readonly statePose: PosePatch = {};
+  private readonly finitePose: PosePatch = {};
+  private readonly gesturePose: PosePatch = {};
+  private readonly finiteMouth: PosePatch = {};
+  private readonly pcmPose: PosePatch = {};
+  private readonly frame: ArbitrationInput = {
+    base: {}, now: 0, candidates: [
+      { source: 'pose', values: this.statePose },
+      { source: 'pose', values: this.finitePose },
+      { source: 'pose', values: this.gesturePose },
+      { source: 'finite', values: this.finiteMouth, authorized: true },
+      { source: 'pcm', values: this.pcmPose, authorized: true },
+    ],
+  };
+  private readonly resolved: ArbitrationOutput = { params: {}, allowAutoBlink: true };
+  private readonly mouthTarget = { ...VISEME_SHAPES.REST };
+  private hasPersistentParams = false;
 
   private semanticState: AgentSemanticState = 'idle';
   private stateStartedAtMs = performance.now();
@@ -334,10 +401,12 @@ export class AgentDriverEngine {
     }
   }
 
-  private buildCapabilitiesPayload(): AgentClientCapabilities {
+  private buildCapabilitiesPayload(): AgentClientCapabilities & { supportsParallelGesture: true } {
     return {
       ...this.hooks.getCapabilities(),
       supportsPlaybackId: true,
+      supportsScopedInterrupt: true,
+      supportsParallelGesture: true,
       paused: this.paused,
     };
   }
@@ -372,8 +441,23 @@ export class AgentDriverEngine {
   }
 
   private ownsDevPcmOutput(): boolean {
-    return this.devPcmPrimary && !this.disposed && !this.paused &&
-      !this.active && !this.startingClip;
+    return !this.disposed && !this.paused && this.devPcmPrimary &&
+      (this.devPcmSource?.hasOutputLease?.() ?? true) &&
+      !(this.startingClipReq?.audibleOwner && !this.startingClipReq.speechInterrupted) &&
+      !(this.active?.audibleOwner && !this.active.speechInterrupted && !this.active.audioEnded);
+  }
+
+  public setFocusTarget(focus: FocusPoint | null): void {
+    if (!this.disposed) this.hooks.onFocusTarget?.(focus);
+  }
+
+  public getPlaybackTelemetry() {
+    return {
+      state: this.semanticState, paused: this.paused, pcmGeneration: this.devPcmGeneration,
+      ownsOutput: this.ownsDevPcmOutput(), gestureActive: !!this.gesture,
+      performanceActive: !!this.active || this.startingClip,
+      params: Object.freeze({ ...this.hooks.readPose?.() }),
+    };
   }
 
   public getSemanticState(): AgentSemanticState {
@@ -381,16 +465,17 @@ export class AgentDriverEngine {
   }
 
   public isControllingEyes(): boolean {
-    return !this.disposed && !this.paused && Boolean(this.active?.hasExplicitEyeKeyframes);
+    return !this.disposed && !this.paused && !this.resolved.allowAutoBlink;
   }
 
   public isActive(): boolean {
     if (this.disposed || this.paused) return false;
     return (
       this.active !== null ||
+      this.startingClip || this.gesture !== null || this.devPcmGeneration !== null ||
       this.blendOutRemaining > 0 ||
       this.semanticState !== 'idle' ||
-      Object.keys(this.persistentStateParams).length > 0
+      this.hasPersistentParams
     );
   }
 
@@ -404,6 +489,10 @@ export class AgentDriverEngine {
     this.firstFrameAfterResume = !suspended && (this.isActive() ||
       (this.devPcmSource !== null && this.ownsDevPcmOutput()));
     if (this.active) this.cancelCompletionTimer(this.active);
+    if (this.gesture) {
+      this.gesture.cancelCompletion?.();
+      if (suspended) this.scheduleGestureCompletion(this.gesture);
+    }
     if (suspended) {
       this.cancelFrameWait?.();
       if (this.active?.recorder && !this.active.recordFailed) {
@@ -457,123 +546,179 @@ export class AgentDriverEngine {
     this.notifyCapabilitiesChanged();
   }
 
+  /** Valid until the next sample. The host may arbitrate speech against local TTS. */
+  public getSampledSpeech(): PosePatch | undefined {
+    if (this.pcmPose.ParamMouthOpenY !== undefined) return this.pcmPose;
+    if (this.finiteMouth.ParamMouthOpenY !== undefined) return this.finiteMouth;
+  }
+
   /** Called once per animation frame right before physics.update(). */
   public sample(working: ParamValues, dt: number): boolean {
-    if (this.disposed || this.paused || this.active?.audioStarting || this.active?.cancelRecordingStart) return false;
+    this.resolved.allowAutoBlink = true;
+    clearPatch(this.statePose);
+    clearPatch(this.finitePose);
+    clearPatch(this.gesturePose);
+    clearPatch(this.finiteMouth);
+    clearPatch(this.pcmPose);
+    if (this.disposed || this.paused) return false;
     const safeDt = clamp(dt, 0.001, 0.1);
     const now = performance.now();
     const resumed = this.firstFrameAfterResume;
     this.firstFrameAfterResume = false;
-
-    if (this.active) {
-      this.sampleActiveClip(this.active, working, safeDt, now, resumed);
-      return true;
-    }
-
+    const clip = this.active;
+    const gesture = this.gesture;
     let touched = false;
 
-    // 1. Semantic state subtle procedural motion + persistent overrides
-    if (this.semanticState !== 'idle' || Object.keys(this.persistentStateParams).length > 0) {
+    if (this.semanticState !== 'idle' || this.hasPersistentParams) {
       const elapsedSec = (now - this.stateStartedAtMs) / 1000;
-      const stateMotion = sampleSemanticStateMotion(this.semanticState, elapsedSec);
-      const merged: Partial<Record<ParamId, number>> = {
-        ...stateMotion,
-        ...this.persistentStateParams,
-      };
-      const smoothAlpha = 1 - Math.exp(-8.5 * safeDt);
-      for (const [k, targetVal] of Object.entries(merged)) {
-        if (typeof targetVal !== 'number' || !Number.isFinite(targetVal)) continue;
-        const paramId = k as ParamId;
-        const prevVal = this.lastAppliedParams[paramId] ?? working[paramId];
-        const nextVal = resumed ? targetVal : lerp(prevVal, targetVal, smoothAlpha);
-        working[paramId] = nextVal;
-        this.lastAppliedParams[paramId] = nextVal;
+      if (this.semanticState !== 'idle') Object.assign(this.statePose, sampleSemanticStateMotion(this.semanticState, elapsedSec));
+      Object.assign(this.statePose, this.persistentStateParams);
+      const alpha = resumed ? 1 : 1 - Math.exp(-8.5 * safeDt);
+      for (const k in this.statePose) {
+        const id = k as ParamId;
+        const target = this.statePose[id]!;
+        const prev = this.lastAppliedParams[id] ?? working[id] ?? 0;
+        this.statePose[id] = lerp(prev, target, alpha);
+      }
+      if (!clip) {
+        clearPatch(this.lastAppliedParams);
+        Object.assign(this.lastAppliedParams, this.statePose);
       }
       touched = true;
     }
 
-    // 2. Smooth exponential/cubic blend-out after clip finish or interrupt (no snap-back)
-    if (this.blendOutRemaining > 0 && this.blendOutParams) {
+    if (!clip && this.blendOutRemaining > 0 && this.blendOutParams) {
       this.blendOutRemaining = Math.max(0, this.blendOutRemaining - safeDt);
       const ratio = this.blendOutRemaining / BLEND_OUT_SEC;
       const weight = ratio * ratio * (3 - 2 * ratio);
-      for (const [k, snapVal] of Object.entries(this.blendOutParams)) {
-        if (typeof snapVal !== 'number' || !Number.isFinite(snapVal)) continue;
-        const paramId = k as ParamId;
-        working[paramId] = lerp(working[paramId], snapVal, weight);
+      for (const k in this.blendOutParams) {
+        const id = k as ParamId;
+        this.statePose[id] = lerp(this.statePose[id] ?? working[id] ?? 0, this.blendOutParams[id]!, weight);
       }
       if (this.blendOutRemaining <= 0.0001) {
         this.blendOutParams = null;
-        if (this.semanticState === 'idle') {
-          this.lastAppliedParams = {};
-        }
+        if (this.semanticState === 'idle') clearPatch(this.lastAppliedParams);
       }
       touched = true;
     }
-
-    if ((this.devPcmSource || this.devPcmGeneration !== null) && this.sampleDevPcmMouth(working, safeDt, resumed)) {
+    if (clip && !clip.audioStarting && !clip.cancelRecordingStart) {
+      this.sampleActiveClip(clip, working, safeDt, now, resumed);
       touched = true;
     }
-
+    if (gesture) {
+      const elapsed = (now - gesture.startedAtMs) / 1000;
+      evaluateCompiledAgentKeyframes(gesture.timeline, elapsed, this.gesturePose);
+      if (elapsed >= gesture.durationSec) this.finishGesture(gesture);
+      touched = true;
+    }
+    if (this.sampleDevPcmMouth(this.pcmPose, safeDt, resumed)) {
+      // A suppressed mouth was never displayed. It must not emerge from a fading
+      // performance on the frame after a stream cut.
+      if (this.blendOutParams) releaseMouth(this.blendOutParams);
+      if (clip) releaseMouth(this.lastAppliedParams);
+      touched = true;
+    }
+    if (touched) {
+      this.frame.base = working;
+      this.frame.now = now;
+      Object.assign(working, arbitrateParams(this.frame, this.resolved).params);
+    }
     return touched;
   }
 
-  private sampleDevPcmMouth(working: ParamValues, dt: number, resumed: boolean): boolean {
-    const frame = this.ownsDevPcmOutput() ? this.devPcmSource?.sample() ?? null : null;
+  private sampleDevPcmMouth(working: PosePatch, dt: number, resumed: boolean): boolean {
+    const frame = this.devPcmSource && this.ownsDevPcmOutput() ? this.devPcmSource.sample() : null;
     if (!frame && this.devPcmGeneration === null) return false;
-    const changed = frame?.generation !== this.devPcmGeneration;
-    this.devPcmGeneration = frame?.generation ?? null;
-    if (!frame || changed) {
-      this.smoothedRms = 0;
-      this.smoothedMouth = { ...VISEME_SHAPES.REST };
+    if (frame?.generation !== this.devPcmGeneration) {
+      this.devPcmGeneration = frame?.generation ?? null;
+      this.pcmRms = 0;
+      Object.assign(this.pcmMouth, VISEME_SHAPES.REST);
     }
     if (frame) {
       const energy = clamp((frame.rms - 0.015) * 5.2, 0, 1);
-      const alpha = 1 - Math.exp(-(energy > this.smoothedRms ? 28 : 14) * dt);
-      this.smoothedRms = resumed ? energy : lerp(this.smoothedRms, energy, alpha);
+      const alpha = 1 - Math.exp(-(energy > this.pcmRms ? 28 : 14) * dt);
+      this.pcmRms = resumed ? energy : lerp(this.pcmRms, energy, alpha);
       const mAlpha = resumed ? 1 : 1 - Math.exp(-20 * dt);
-      this.smoothedMouth.open = lerp(this.smoothedMouth.open, this.smoothedRms, mAlpha);
-      this.smoothedMouth.form = lerp(this.smoothedMouth.form, 0.25 + this.smoothedRms * 0.25, mAlpha);
-      this.smoothedMouth.funnel = lerp(this.smoothedMouth.funnel, this.smoothedRms * 0.35, mAlpha);
+      this.pcmMouth.open = lerp(this.pcmMouth.open, this.pcmRms, mAlpha);
+      this.pcmMouth.form = lerp(this.pcmMouth.form, 0.25 + this.pcmRms * 0.25, mAlpha);
+      this.pcmMouth.funnel = lerp(this.pcmMouth.funnel, this.pcmRms * 0.35, mAlpha);
+    } else if (this.finiteMouth.ParamMouthOpenY !== undefined) {
+      return false;
     }
-    // A hard cut returns null and clears the previous stream mouth immediately
-    // on the next real frame, rather than animating buffered samples.
-    working.ParamMouthOpenY = this.smoothedMouth.open;
-    working.ParamMouthForm = this.smoothedMouth.form;
-    working.ParamMouthFunnel = this.smoothedMouth.funnel;
-    working.ParamMouthPucker = this.smoothedMouth.pucker;
-    for (const key of FINE_MOUTH_PARAMS) working[key] = 0;
+    // One rest frame closes a cut stream. All subsequent frames release its channels.
+    working.ParamMouthOpenY = this.pcmMouth.open;
+    working.ParamMouthForm = this.pcmMouth.form;
+    working.ParamMouthFunnel = this.pcmMouth.funnel;
+    working.ParamMouthPucker = this.pcmMouth.pucker;
     return true;
   }
 
-  public interrupt(requestId?: string, resetState = false, primaryOnly = false): void {
-    this.devPcmSource?.cancel();
-    const matches = (clip: QueuedClip) => !primaryOnly || clip.payload.target === 'primary';
-    const current = this.active ?? this.startingClipReq;
-    const dropped = this.queue.filter(matches);
-    this.queue = this.queue.filter((clip) => !matches(clip));
+  public interrupt(requestIdOrScope?: string, resetState = false, primaryOnly = false): void {
+    const key = requestIdOrScope;
+    if (key === 'gesture' || key === 'speech' || key === 'performance' || key === 'all') {
+      this.stopTracks({ scope: key, resetState, primaryOnly });
+    } else {
+      this.stopTracks({ requestId: key, resetState, primaryOnly });
+    }
+  }
 
-    // During a primary handoff a former owner can also have explicitly targeted work.
-    if (current && matches(current)) {
-      this.clipSeq += 1;
-      this.cancelFrameWait?.();
-      this.characterLoad?.abort();
-      this.characterLoad = null;
-      this.startingClip = false;
-      this.startingClipReq = null;
-      if (this.active) {
-        this.enterBlendOut();
-        this.teardownClipResources(this.active, false);
-        this.active = null;
+  private stopTracks({
+    requestId, resetState, primaryOnly, scope = 'all', operationId,
+  }: AgentInterruptRequest & { primaryOnly?: boolean }): void {
+    const matches = (clip: QueuedClip) => (!primaryOnly || clip.payload.target === 'primary') &&
+      (!operationId || clip.operationId === operationId);
+    const current = this.active ?? this.startingClipReq;
+    const dropped: QueuedClip[] = [];
+    if ((scope === 'speech' || scope === 'all') && !operationId) this.devPcmSource?.cancel();
+    if (scope === 'speech') {
+      // Pending viseme builds and queued performances may still start their motion.
+      for (const clip of this.queue) {
+        if (matches(clip)) clip.speechInterrupted = true;
       }
-      dropped.unshift(current);
+      if (current?.payload.speech && matches(current)) {
+        current.speechInterrupted = true;
+        if (this.active) {
+          releaseMouth(this.lastAppliedParams);
+          this.active.visemeTimeline = null;
+          this.active.audioEnded = true;
+          this.teardownAudioOnly(this.active);
+        }
+      }
+    }
+    if (scope === 'gesture' || scope === 'all') {
+      if (this.gesture && matches(this.gesture)) {
+        this.gesture.cancelCompletion?.();
+        dropped.push(this.gesture);
+        this.gesture = null;
+        clearPatch(this.gesturePose);
+      }
+      dropped.push(...this.gestureQueue.filter(matches));
+      this.gestureQueue = this.gestureQueue.filter(clip => !matches(clip));
+    }
+    if (scope === 'performance' || scope === 'all') {
+      if (current && matches(current)) {
+        this.clipSeq++;
+        this.cancelFrameWait?.();
+        this.characterLoad?.abort();
+        this.characterLoad = null;
+        this.startingClip = false;
+        this.startingClipReq = null;
+        if (this.active) {
+          this.enterBlendOut();
+          this.teardownClipResources(this.active, false);
+          this.active = null;
+        }
+        dropped.push(current);
+      }
+      dropped.push(...this.queue.filter(matches));
+      this.queue = this.queue.filter(clip => !matches(clip));
     }
     if (resetState) this.setSemanticState('idle', {});
-    if (!current && requestId && !primaryOnly) {
+    if (!current && !dropped.length && requestId && !primaryOnly) {
       this.emitEvent('interrupted', { requestId });
     }
     for (const clip of dropped) {
-      if (clip.allowAudio) {
+      if (clip.reportingOwner || clip.operationId) {
         this.emitEvent('interrupted', {
           clip,
           detail: this.paused ? 'Client paused while another renderer owns playback' : undefined,
@@ -582,6 +727,48 @@ export class AgentDriverEngine {
     }
     const next = !this.active && !this.startingClip ? this.queue.shift() : undefined;
     if (next) void this.startClip(next);
+    const nextGesture = !this.gesture ? this.gestureQueue.shift() : undefined;
+    if (nextGesture) this.startGesture(nextGesture);
+  }
+
+  private startGesture(clip: QueuedClip) {
+    const { payload } = clip;
+    const gesture: Gesture = {
+      ...clip,
+      startedAtMs: performance.now(),
+      durationSec: resolveClipDurationSec(payload, getKeyframesDurationSec(payload.keyframes), 0),
+      timeline: compileAgentKeyframes(payload.keyframes),
+    };
+    this.gesture = gesture;
+    // A gesture never claims a character load or the finite clip's AbortSignal.
+    if (payload.expression) this.hooks.onExpression?.(payload.expression);
+    if (payload.props) this.hooks.onProps?.(payload.props);
+    this.emitEvent('started', { clip });
+    if (this.frameLoopSuspended) this.scheduleGestureCompletion(gesture);
+  }
+
+  private scheduleGestureCompletion(gesture: Gesture) {
+    const remaining = gesture.durationSec * 1000 - (performance.now() - gesture.startedAtMs);
+    const delay = clamp(Math.ceil(remaining), 0, 2_147_483_647);
+    const check = () => {
+      if (this.gesture !== gesture || !this.frameLoopSuspended) return;
+      if (performance.now() - gesture.startedAtMs >= gesture.durationSec * 1000) this.finishGesture(gesture);
+      else this.scheduleGestureCompletion(gesture);
+    };
+    if (this.hooks.schedulePlaybackCheck) {
+      gesture.cancelCompletion = this.hooks.schedulePlaybackCheck(check, delay);
+    } else {
+      const timer = globalThis.setTimeout(check, delay);
+      gesture.cancelCompletion = () => globalThis.clearTimeout(timer);
+    }
+  }
+
+  private finishGesture(gesture: Gesture) {
+    gesture.cancelCompletion?.();
+    this.gesture = null;
+    this.emitEvent('done', { clip: gesture });
+    const next = this.gestureQueue.shift();
+    if (next) this.startGesture(next);
   }
 
   public dispose(): void {
@@ -597,6 +784,9 @@ export class AgentDriverEngine {
     this.startingClip = false;
     this.startingClipReq = null;
     this.queue.length = 0;
+    this.gesture?.cancelCompletion?.();
+    this.gesture = null;
+    this.gestureQueue.length = 0;
 
     if (
       this.visibilityListener &&
@@ -691,7 +881,7 @@ export class AgentDriverEngine {
       requestId: fields.clip?.requestId ?? fields.requestId,
       playbackId: fields.clip?.playbackId,
       component: fields.component,
-      queueLength: this.queue.length,
+      queueLength: this.queue.length + this.gestureQueue.length,
       state: fields.state ?? this.semanticState,
       outputPath: fields.outputPath,
       detail: fields.detail,
@@ -710,26 +900,24 @@ export class AgentDriverEngine {
     if (!msg || typeof msg !== 'object') return;
 
     if (msg.type === 'welcome') {
-      if (import.meta.env?.DEV) this.devPcmPrimary = msg.primary;
+      this.devPcmPrimary = msg.primary;
       this.notifyCapabilitiesChanged();
       return;
     }
 
     if (msg.type === 'role:primary') {
-      if (import.meta.env?.DEV) {
-        this.devPcmPrimary = msg.primary;
-        if (!msg.primary) this.devPcmSource?.cancel();
-      }
+      this.devPcmPrimary = msg.primary;
+      if (!msg.primary) this.devPcmSource?.cancel();
       return;
     }
 
     if (msg.type === 'audio:claimed') {
-      if (import.meta.env?.DEV) this.devPcmSource?.cancel();
+      this.devPcmSource?.cancel();
       return;
     }
 
     if (msg.type === 'interrupt') {
-      this.interrupt(msg.requestId, msg.resetState, msg.primaryOnly);
+      this.stopTracks(msg);
       return;
     }
 
@@ -739,49 +927,35 @@ export class AgentDriverEngine {
     }
 
     if (msg.type === 'perform') {
+      const { payload, mode, operationId, requestId, playbackId, allowRecord } = msg;
+      const reportingOwner = msg.deliveryRole?.reportingOwner ?? msg.allowAudio;
+      const audibleOwner = (msg.deliveryRole?.audibleOwner ?? msg.allowAudio) && carriesAudio(payload);
+      const clip: QueuedClip = { requestId, playbackId, operationId, payload, reportingOwner, audibleOwner, allowRecord };
       if (this.paused) {
-        if (msg.allowAudio) {
-          this.emitEvent('error', {
-            clip: msg,
-            detail: 'Client is paused while another renderer owns playback',
-          });
-        }
+        if (reportingOwner) this.emitEvent('error', { clip, detail: 'Client is paused while another renderer owns playback' });
         return;
       }
-      // An existing finite-clip command preempts the experimental audio lane,
-      // never mixes two output paths. No change to ordinary clip routing.
-      if (this.devPcmSource) {
-        this.devPcmSource.cancel();
-        this.devPcmGeneration = null;
+      const gesture = payload.track === 'gesture' ||
+        (payload.version === 1 && !payload.speech && !payload.characterId && !payload.record);
+      const sameRig = Boolean(this.characterLoad && payload.characterId &&
+        payload.characterId === this.startingClipReq?.payload.characterId);
+      if (mode === 'interrupt') {
+        this.stopTracks({ scope: gesture ? 'gesture' : 'performance' });
       }
-      const clip: QueuedClip = {
-        requestId: msg.requestId,
-        playbackId: msg.playbackId,
-        payload: msg.payload,
-        allowAudio: msg.allowAudio,
-        allowRecord: msg.allowRecord,
-      };
-      if (msg.mode === 'interrupt') {
-        const sameRig = Boolean(this.characterLoad && clip.payload.characterId &&
-          clip.payload.characterId === this.startingClipReq?.payload.characterId);
-        this.interrupt(undefined, false);
-        void this.startClip(clip, sameRig);
-      } else {
-        if (this.active || this.startingClip) {
-          if (this.queue.length >= AGENT_QUEUE_CAPACITY) {
-            const dropped = this.queue.shift();
-            if (dropped && dropped.allowAudio) {
-              this.emitEvent('interrupted', {
-                clip: dropped,
-                detail: 'Dropped from full playback queue',
-              });
-            }
+      if (gesture ? this.gesture : this.active || this.startingClip) {
+        const queue = gesture ? this.gestureQueue : this.queue;
+        if (queue.length >= AGENT_QUEUE_CAPACITY) {
+          const dropped = queue.shift();
+          if (dropped && (dropped.reportingOwner || dropped.operationId)) {
+            this.emitEvent('interrupted', { clip: dropped, detail: 'Dropped from full playback queue' });
           }
-          this.queue.push(clip);
-          this.emitEvent('queued', { clip });
-        } else {
-          void this.startClip(clip);
         }
+        queue.push(clip);
+        this.emitEvent('queued', { clip });
+      } else if (gesture) {
+        this.startGesture(clip);
+      } else {
+        void this.startClip(clip, sameRig);
       }
     }
   }
@@ -842,6 +1016,7 @@ export class AgentDriverEngine {
     this.semanticState = nextState;
     this.stateStartedAtMs = performance.now();
     this.persistentStateParams = nextParams;
+    this.hasPersistentParams = Object.keys(nextParams).length > 0;
     if (prevState !== nextState) {
       this.hooks.onStateChange?.(nextState);
     }
@@ -860,7 +1035,8 @@ export class AgentDriverEngine {
     const seq = ++this.clipSeq;
     this.startingClip = true;
     this.startingClipReq = queued;
-    const { payload, allowAudio, allowRecord } = queued;
+    const { payload, allowRecord } = queued;
+    if (queued.audibleOwner && !queued.speechInterrupted) this.devPcmSource?.cancel();
 
     let clip: ActiveClip | null = null;
     try {
@@ -891,7 +1067,6 @@ export class AgentDriverEngine {
       const ready = pendingRig ?? prepare();
       const installed = typeof ready === 'boolean' ? ready : await ready;
       if (this.disposed || this.paused || seq !== this.clipSeq) return;
-      this.characterLoad = null;
       if (!installed) throw new Error('Requested character was not installed');
 
       let recordSpec = allowRecord && payload.record ? payload.record : null;
@@ -918,27 +1093,17 @@ export class AgentDriverEngine {
           typeof kf.params === 'object' &&
           ('ParamAngleX' in kf.params || 'ParamAngleY' in kf.params || 'ParamAngleZ' in kf.params)
       );
-      const hasExplicitEyeKeyframes = keyframes.some(
-        (kf) =>
-          kf?.params &&
-          typeof kf.params === 'object' &&
-          ('ParamEyeLOpen' in kf.params || 'ParamEyeROpen' in kf.params)
-      );
-
-      const hasAudioUrl = typeof speech?.audioUrl === 'string' && speech.audioUrl.trim().length > 0;
-      const hasAudioBase64 =
-        typeof speech?.audioBase64 === 'string' && speech.audioBase64.trim().length > 0;
-      const willStartAudio = Boolean(allowAudio && (hasAudioUrl || hasAudioBase64));
+      const willStartAudio = queued.audibleOwner && !queued.speechInterrupted;
 
       clip = {
         ...queued,
+        appearanceSignal: this.characterLoad?.signal,
         seq,
         startedAtMs: performance.now(),
         durationSec: initialDur,
-        visemeTimeline,
+        visemeTimeline: queued.speechInterrupted ? null : visemeTimeline,
         compiledKeyframes,
         hasExplicitHeadKeyframes,
-        hasExplicitEyeKeyframes,
         audioEl: null,
         audioCtx: null,
         audioSource: null,
@@ -964,6 +1129,7 @@ export class AgentDriverEngine {
       this.smoothedMouth = { ...VISEME_SHAPES.REST };
       this.smoothedRms = 0;
       this.active = clip;
+      this.characterLoad = null;
       this.startingClip = false;
       this.startingClipReq = null;
 
@@ -987,10 +1153,10 @@ export class AgentDriverEngine {
       clip.audioLastProgressAtMs = clip.startedAtMs;
       this.emitEvent('started', {
         clip,
-        state: speech ? 'speaking' : this.semanticState,
-        detail: audioWarning,
+        state: speech && !clip.speechInterrupted ? 'speaking' : this.semanticState,
+        detail: clip.speechInterrupted ? undefined : audioWarning,
       });
-      if (audioWarning) this.notifyAudioEnded(clip);
+      if (audioWarning && !clip.speechInterrupted) this.notifyAudioEnded(clip);
       this.scheduleCompletion(clip);
     } catch (err) {
       if (clip) {
@@ -1001,6 +1167,7 @@ export class AgentDriverEngine {
         this.teardownClipResources(clip, false);
       }
       if (!this.disposed && !this.paused && seq === this.clipSeq) {
+        this.characterLoad?.abort();
         this.startingClip = false;
         this.startingClipReq = null;
         const next = this.queue.shift();
@@ -1024,7 +1191,7 @@ export class AgentDriverEngine {
   }
 
   private notifyAudioEnded(clip: ActiveClip): void {
-    if (import.meta.env?.DEV && clip.allowAudio) {
+    if (clip.audibleOwner && !clip.speechInterrupted) {
       this.sendMessage({ type: 'audio-ended', playbackId: clip.playbackId, requestId: clip.requestId });
     }
   }
@@ -1395,28 +1562,20 @@ export class AgentDriverEngine {
       ? clip.audioEl.currentTime
       : Math.max(0, (now - clip.startedAtMs) / 1000);
 
-    const frameApplied: Partial<Record<ParamId, number>> = {};
+    const frameApplied = this.finitePose;
 
     // 1. Subtle alive speaking cadence when talking without explicit head keyframes
-    if (clip.payload.speech && !clip.hasExplicitHeadKeyframes) {
+    if (clip.payload.speech && !clip.speechInterrupted && !clip.hasExplicitHeadKeyframes) {
       const speakMotion = sampleSemanticStateMotion('speaking', elapsedSec);
-      for (const [k, v] of Object.entries(speakMotion)) {
-        if (typeof v !== 'number') continue;
+      for (const k in speakMotion) {
         const pid = k as ParamId;
-        working[pid] = lerp(working[pid], v, 0.72);
-        frameApplied[pid] = working[pid];
+        frameApplied[pid] = lerp(this.statePose[pid] ?? working[pid] ?? 0, speakMotion[pid]!, 0.72);
       }
     }
 
     // 2. Explicit parameter keyframes (highest authority for pose/face)
     if (clip.compiledKeyframes && clip.compiledKeyframes.channels.length > 0) {
-      const kfParams = evaluateCompiledAgentKeyframes(clip.compiledKeyframes, elapsedSec);
-      for (const [k, v] of Object.entries(kfParams)) {
-        if (typeof v !== 'number' || !Number.isFinite(v)) continue;
-        const pid = k as ParamId;
-        working[pid] = v;
-        frameApplied[pid] = v;
-      }
+      evaluateCompiledAgentKeyframes(clip.compiledKeyframes, elapsedSec, frameApplied);
     }
 
     // 3. Lip-sync: fuse Web Audio AnalyserNode RMS + AIUEO viseme timeline
@@ -1425,7 +1584,7 @@ export class AgentDriverEngine {
       // A gesture can outlast the transcript. Use the timeline scaled to the audio, if any.
       const elapsedMs = elapsedSec * 1000;
       const segment = timeline && elapsedMs < timeline.totalMs ? findSegmentAt(timeline, elapsedMs) : null;
-      const mouthTarget = { ...VISEME_SHAPES[segment?.viseme ?? 'REST'] };
+      const mouthTarget = Object.assign(this.mouthTarget, VISEME_SHAPES[segment?.viseme ?? 'REST']);
 
       if (clip.analyser && clip.analyserBuf) {
         clip.analyser.getByteTimeDomainData(clip.analyserBuf);
@@ -1464,27 +1623,20 @@ export class AgentDriverEngine {
       this.smoothedMouth.funnel = lerp(this.smoothedMouth.funnel, mouthTarget.funnel, mAlpha);
       this.smoothedMouth.pucker = lerp(this.smoothedMouth.pucker, mouthTarget.pucker, mAlpha);
 
-      working.ParamMouthOpenY = this.smoothedMouth.open;
-      working.ParamMouthForm = this.smoothedMouth.form;
-      working.ParamMouthFunnel = this.smoothedMouth.funnel;
-      working.ParamMouthPucker = this.smoothedMouth.pucker;
-
-      frameApplied.ParamMouthOpenY = working.ParamMouthOpenY;
-      frameApplied.ParamMouthForm = working.ParamMouthForm;
-      frameApplied.ParamMouthFunnel = working.ParamMouthFunnel;
-      frameApplied.ParamMouthPucker = working.ParamMouthPucker;
+      this.finiteMouth.ParamMouthOpenY = this.smoothedMouth.open;
+      this.finiteMouth.ParamMouthForm = this.smoothedMouth.form;
+      this.finiteMouth.ParamMouthFunnel = this.smoothedMouth.funnel;
+      this.finiteMouth.ParamMouthPucker = this.smoothedMouth.pucker;
 
       // Clear residual tracked lip press/shrug/reveal during speech lip-sync unless explicitly keyframed.
       for (let i = 0; i < FINE_MOUTH_PARAMS.length; i++) {
         const fineKey = FINE_MOUTH_PARAMS[i];
-        if (frameApplied[fineKey] === undefined) {
-          working[fineKey] = 0;
-          frameApplied[fineKey] = 0;
-        }
+        this.finiteMouth[fineKey] = frameApplied[fineKey] ?? 0;
       }
     }
 
-    this.lastAppliedParams = frameApplied;
+    clearPatch(this.lastAppliedParams);
+    Object.assign(this.lastAppliedParams, frameApplied, this.finiteMouth);
 
     this.checkCompletion(clip, elapsedSec);
   }
@@ -1616,6 +1768,7 @@ export class AgentDriverEngine {
   }
 
   private teardownClipResources(clip: ActiveClip, uploadRecording: boolean): void {
+    if (clip.appearanceSignal) this.hooks.releaseClip?.(clip.appearanceSignal);
     this.cancelCompletionTimer(clip);
     this.teardownAudioOnly(clip);
     this.finishRecording(clip, uploadRecording);

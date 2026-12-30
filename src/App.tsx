@@ -101,7 +101,8 @@ import {
   writePrivacyWarnDismissed,
 } from 'banana-live2d-player/tracking';
 import { getSpeechEngine, type MouthShape } from './engine/speech';
-import { AgentDriverEngine } from './engine/agentDriver';
+import { AgentDriverEngine, installationAppearance } from './engine/agentDriver';
+import { AgentHostAdapter } from './engine/agentHostAdapter';
 import { createRecordingCanvas } from './engine/recordingCanvas';
 import { attachDevVoiceLab } from './engine/devVoiceLab';
 import { fitLookToRig, MAX_LOOK_BYTES, parsePreset, serializePreset } from './engine/lookPresetIo';
@@ -121,6 +122,7 @@ import { useLazyRef, useStudioMusic } from './hooks/useStudioMusic';
 import { useMainStageRenderLoop, type MockTrackingState } from './hooks/useMainStageRenderLoop';
 import {
   createLandmarksOverlayDrawState,
+  HostRenderFrame,
   resolveObsPrimaryEpochTransition,
   shouldRedrawLandmarksOverlay,
   type ActivePluginMotionState,
@@ -396,17 +398,10 @@ function readableStageCanvas(stage: HTMLElement | null, canvas: HTMLCanvasElemen
     gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0);
 }
 
-interface AgentAppearance {
-  expression?: string;
-  props?: Record<string, boolean>;
-}
-
-interface AgentCharacterSwitch extends AgentAppearance {
+interface AgentCharacterSwitch {
   id: CharacterId;
   source: 'agent';
-  // Only a state command can retain this selection across an interrupted clip.
-  state?: AgentAppearance;
-  finish?: (installed: boolean) => void;
+  revision: number;
 }
 
 type CharacterSwitch =
@@ -1038,6 +1033,8 @@ export function App() {
   const obsPauseRenderRef = useRef<boolean>(false);
   const obsLockedViewRef = useRef<{ zoom: number; panX: number; panY: number } | null>(null);
   const agentDriverRef = useRef<AgentDriverEngine | null>(null);
+  const hostFrame = useLazyRef(() => new HostRenderFrame()).current;
+  const agentHostRef = useRef<AgentHostAdapter<HTMLCanvasElement | undefined> | null>(null);
 
   const manualParamsRef = useLazyRef(createDefaultParams);
   const targetExprRef = useRef<Partial<ParamValues> | null>(null);
@@ -1145,6 +1142,17 @@ export function App() {
   obsPauseRenderRef.current = obsPauseRender && !privateObsPack;
   const activePackRef = useRef(activePack);
   activePackRef.current = activePack;
+  useEffect(() => {
+    hostFrame.resetCharacter();
+  }, [hostFrame, activePack.id, targetCharacterId]);
+  useEffect(() => {
+    window.addEventListener('resize', hostFrame.invalidateView);
+    window.addEventListener('scroll', hostFrame.invalidateView, true);
+    return () => {
+      window.removeEventListener('resize', hostFrame.invalidateView);
+      window.removeEventListener('scroll', hostFrame.invalidateView, true);
+    };
+  }, [hostFrame]);
   const activeCopy = useMemo(() => resolvePackCopy(activePack, locale), [activePack, locale]);
   const capabilities = manifest?.capabilities ?? EMPTY_CAPABILITIES;
   const rigDefaults = useMemo<Record<string, boolean>>(() => {
@@ -1480,7 +1488,7 @@ export function App() {
     const previous = pendingSwitch.current;
     if (id === targetCharacterIdRef.current) {
       if (request.source === 'agent' || (request.source === 'pet' && request.pose && pendingSwitch.current?.id === id)) {
-        if (previous?.source === 'agent') previous.finish?.(false);
+        if (previous?.source === 'agent') agentHostRef.current?.markUnavailable(previous.revision);
         pendingSwitch.current = request;
         if (loadErrorRef.current && rendererRef.current) {
           setLoadError(null);
@@ -1489,7 +1497,7 @@ export function App() {
       }
       return;
     }
-    if (previous?.source === 'agent') previous.finish?.(false);
+    if (previous?.source === 'agent') agentHostRef.current?.markUnavailable(previous.revision);
     rememberCharacterChoice();
     rigLoadControllerRef.current?.abort();
     rigLoadControllerRef.current = null;
@@ -1920,7 +1928,8 @@ export function App() {
           edits = remap(partStatesRef.current, {}).partStates;
         }
         const { initialParts: rigParts, initialDefaults, initialOpacities } = initializeRigParts(data.parts, edits);
-        const agent = switching?.source === 'agent' ? switching : null;
+        const agent = switching?.source === 'agent' && agentHostRef.current?.rigRevision === switching.revision
+          ? installationAppearance(agentHostRef.current.appearance) : null;
         const preset = agent?.expression ? resolveExpressionPreset(agent.expression, pack) : undefined;
         const expressionId = switching ? preset?.id ?? 'default' : activeExpressionRef.current;
         const patch = agent?.props && computePartVisibilityPatch({
@@ -2035,7 +2044,7 @@ export function App() {
   useEffect(() => {
     const request = pendingSwitch.current;
     if (request?.source === 'agent' && (request.id !== targetCharacterId || loadError)) {
-      request.finish?.(false);
+      agentHostRef.current?.markUnavailable(request.revision);
       if (request.id !== targetCharacterId) pendingSwitch.current = null;
       return;
     }
@@ -2043,7 +2052,7 @@ export function App() {
     pendingSwitch.current = null;
     if (request.source === 'pet') return;
     if (request.source === 'agent') {
-      request.finish?.(true);
+      agentHostRef.current?.markInstalled(request.revision);
       pushSharedControl({
         characterId: shownCharacterId,
         expressionId: activeExpressionRef.current,
@@ -2622,6 +2631,8 @@ export function App() {
     iphoneTrackerRef,
     audioRef,
     agentDriverRef,
+    hostFrame,
+    expressionPresets: listExpressionPresets(activePack),
     beatGrooveRef,
     singingLipSyncRef,
     liveParamStoreRef,
@@ -4772,53 +4783,45 @@ export function App() {
   // When OBS is actively mirrored by Studio (or still probing the OBS bridge), let Studio be
   // the sole Agent Driver client so speech/audio never double-plays across both pages.
   const shouldConnectAgent = !isObsMode || (obsBridgeChecked && !obsStudioConnected);
+  const selectCharacterRef = useRef(handleSelectCharacter);
+  selectCharacterRef.current = handleSelectCharacter;
   useEffect(() => {
     if (!shouldConnectAgent) return;
-    function prepareSwitch(request: AgentCharacterSwitch, signal?: AbortSignal) {
-      if (!signal) {
-        request.state ??= {};
-        return true;
-      }
-      // The driver starts one clip at a time. State patches share the requested rig.
-      return new Promise<boolean>(resolve => {
-        const cancel = () => {
-          if (pendingSwitch.current !== request) return;
-          request.finish?.(false);
-          if (request.state) {
-            request.expression = request.state.expression;
-            request.props = request.state.props;
-            return;
-          }
+    const recording = createRecordingCanvas();
+    const host: AgentHostAdapter<HTMLCanvasElement | undefined> = new AgentHostAdapter<HTMLCanvasElement | undefined>({
+      requestCharacter: (id, revision, signal) => {
+        if (baseManifestRef.current?.packId === id) {
+          host.markInstalled(revision);
+          return;
+        }
+        const pack = findCharacterPack(id);
+        if (!pack) {
+          host.markUnavailable(revision);
+          return;
+        }
+        const request: AgentCharacterSwitch = { id: pack.id, source: 'agent', revision };
+        signal.addEventListener('abort', () => {
+          if (pendingSwitch.current !== request || loadErrorRef.current) return;
           pendingSwitch.current = null;
-          // An interrupting clip can claim the same in-flight rig synchronously.
-          // Only roll back when it has not installed a replacement request.
+          // A replacement can synchronously claim the same in-flight rig.
           queueMicrotask(() => {
-            if (pendingSwitch.current || targetCharacterIdRef.current !== request.id) return;
+            if (agentHostRef.current !== host || pendingSwitch.current || targetCharacterIdRef.current !== id) return;
             requestCharacterSwitch({ id: baseManifestRef.current?.packId ?? DEFAULT_CHARACTER_ID, source: 'studio' });
           });
-        };
-        signal.addEventListener('abort', cancel, { once: true });
-        request.finish = success => {
-          signal.removeEventListener('abort', cancel);
-          request.finish = undefined;
-          resolve(success);
-        };
-      });
-    }
-    const recording = createRecordingCanvas();
-    const engine = new AgentDriverEngine({
-      role: 'studio',
-      clearRecordingFrame: recording.clear,
-      getCanvas: (id = targetCharacterIdRef.current) => {
+        }, { once: true });
+        requestCharacterSwitch(request);
+      },
+      readCanvas: () => {
         const rig = manifestRef.current;
         const canvas = canvasRef.current;
-        if (!canvas || !rendererRef.current || loadErrorRef.current || id !== targetCharacterIdRef.current ||
-            holoCardOpenRef.current || !readableStageCanvas(stageRef.current, canvas)) return null;
-        // Installation and the first actual draw are separate steps on a cold GPU.
-        if (rig?.packId !== id || drawnStageRef.current.manifest !== rig) return undefined;
+        if (!canvas || !rendererRef.current || loadErrorRef.current || holoCardOpenRef.current ||
+            !readableStageCanvas(stageRef.current, canvas)) return null;
+        if (rig?.packId !== targetCharacterIdRef.current || drawnStageRef.current.manifest !== rig) return undefined;
         return isRendererManifestActive(rendererRef.current, rig) ? recording.read(canvas, rig) : null;
       },
-      getCapabilities: () => {
+      canExposeCharacter: id => CHARACTER_PACKS.some(pack => pack.id === id),
+      onCapabilitiesChanged: () => agentDriverRef.current?.notifyCapabilitiesChanged(),
+      readCapabilities: () => {
         const pack = activePackRef.current;
         const states = effectivePartStatesRef.current;
         return {
@@ -4835,55 +4838,56 @@ export function App() {
           canRecord: typeof MediaRecorder !== 'undefined',
         };
       },
+    });
+    agentHostRef.current = host;
+    if (baseManifestRef.current) host.prepareCharacter(baseManifestRef.current.packId);
+    const engine = new AgentDriverEngine({
+      role: 'studio',
+      clearRecordingFrame: recording.clear,
+      getCanvas: (id = targetCharacterIdRef.current) => {
+        if (id !== targetCharacterIdRef.current || loadErrorRef.current) return null;
+        const rig = manifestRef.current;
+        if (rig?.packId === id && drawnStageRef.current.manifest === rig) host.markDrawn(host.rigRevision);
+        return host.getCanvas(id);
+      },
+      getCapabilities: () => {
+        const caps = host.getCapabilities();
+        // Standalone OBS may be waiting for a replacement for an unavailable local import.
+        // Advertise its public fallback without claiming an installed or recordable canvas.
+        if (isObsMode && !baseManifestRef.current) caps.characterId = DEFAULT_CHARACTER_ID;
+        return caps;
+      },
+      onFocusTarget: hostFrame.setFocusPoint,
+      readPose: hostFrame.readPose,
+      releaseClip: signal => host.releaseClip(signal),
       onExpression: (expressionId, clip) => {
-        const request = pendingSwitch.current;
-        if (request?.source === 'agent') {
-          request.expression = expressionId;
-          if (!clip && request.state) request.state.expression = expressionId;
-          return;
-        }
+        if (host.ready === 'loading') return host.onExpression(expressionId, clip);
         const preset = resolveExpressionPreset(expressionId, activePackRef.current);
-        if (!preset) return;
-        handleSelectExpressionRef.current(preset.id);
+        if (preset) handleSelectExpressionRef.current(preset.id);
       },
       onProps: (propsPatch, clip) => {
-        const request = pendingSwitch.current;
-        if (request?.source === 'agent') {
-          request.props = { ...request.props, ...propsPatch };
-          if (!clip && request.state) request.state.props = { ...request.state.props, ...propsPatch };
-          return;
-        }
+        if (host.ready === 'loading') return host.onProps(propsPatch, clip);
         applyPartVisibilityPatch(propsPatch);
       },
       prepareCharacter: (charId, signal) => {
-        const pending = pendingSwitch.current;
         if (!charId) {
-          if (pending?.source !== 'agent') return true;
-          return !loadErrorRef.current && prepareSwitch(pending, signal);
+          if (loadErrorRef.current) return false;
+          return host.prepareCharacter(host.ready === 'unavailable' ? targetCharacterIdRef.current : undefined, signal);
         }
-        const matched = findCharacterPack(charId);
+        const matched = CHARACTER_PACKS.find(pack => pack.id === charId);
         if (!matched || !rendererRef.current) return false;
         if (isObsMode) {
-          // Only a standalone source can replace an unavailable private or linked character.
           if (obsStudioConnectedRef.current) return false;
           setMissingObsCharacter(false);
         }
-        // An explicit re-selection also supersedes a slower URL load or file import.
         if (matched.id === targetCharacterIdRef.current) rememberCharacterChoice();
-        const installed = baseManifestRef.current?.packId;
-        if (matched.id !== installed) {
-          if (pending?.source === 'agent' && pending.id === matched.id && !loadErrorRef.current) {
-            return prepareSwitch(pending, signal);
-          }
-          const request: AgentCharacterSwitch = { id: matched.id, source: 'agent' };
-          requestCharacterSwitch(request);
-          return prepareSwitch(request, signal);
-        }
+        const installed = baseManifestRef.current?.packId === matched.id;
+        const ready = host.prepareCharacter(matched.id, signal);
+        if (!installed) return ready;
         if (matched.id !== targetCharacterIdRef.current) {
-          requestCharacterSwitch({ id: matched.id, source: 'agent' });
-          return true;
+          requestCharacterSwitch({ id: matched.id, source: 'studio' });
+          return ready;
         }
-        // Re-selecting the current character explicitly resets its face.
         const resetFacialParams = {
           ...resolveExpressionPreset('default', activePackRef.current)?.params,
           ...resolveExpressionPreset('default', matched)?.params,
@@ -4896,7 +4900,7 @@ export function App() {
         setActiveExpressionId('default');
         setActiveVowelId(null);
         pushSharedControl({ characterId: matched.id, expressionId: 'default', exprPartOverrides: {} });
-        return true;
+        return ready;
       },
     });
 
@@ -4914,17 +4918,25 @@ export function App() {
       })
     );
     engine.connect();
-    const closeLab = import.meta.env.DEV && !isObsMode ? attachDevVoiceLab(engine, () =>
-      CHARACTER_PACKS.includes(activePackRef.current) ? activePackRef.current.id : DEFAULT_CHARACTER_ID
-    ) : undefined;
+    const closeLab = import.meta.env.DEV && !isObsMode ? attachDevVoiceLab(engine,
+      () => CHARACTER_PACKS.includes(activePackRef.current) ? activePackRef.current.id : DEFAULT_CHARACTER_ID, {
+        setFocusPoint: point => engine.setFocusTarget(point),
+        getViewRevision: hostFrame.getViewRevision,
+        selectCharacter: id => {
+          const pack = CHARACTER_PACKS.find(p => p.id === (id === 'default' ? DEFAULT_CHARACTER_ID : id));
+          if (pack) selectCharacterRef.current(pack.id);
+        },
+        isDesktopPet: false,
+      }) : undefined;
     return () => {
       closeLab?.();
       engine.dispose();
       if (agentDriverRef.current === engine) {
         agentDriverRef.current = null;
+        agentHostRef.current = null;
       }
     };
-  }, [applyPartVisibilityPatch, drawnStageRef, isObsMode, liveParamStoreRef, pushSharedControl, rememberCharacterChoice, requestCharacterSwitch, shouldConnectAgent]);
+  }, [applyPartVisibilityPatch, drawnStageRef, hostFrame, isObsMode, liveParamStoreRef, pushSharedControl, rememberCharacterChoice, requestCharacterSwitch, shouldConnectAgent]);
 
   useEffect(() => {
     const obsMirrorStreaming =
@@ -4951,8 +4963,12 @@ export function App() {
   ]);
 
   useEffect(() => {
-    agentDriverRef.current?.notifyCapabilitiesChanged();
-  }, [activePack.id, effectivePartStates]);
+    const host = agentHostRef.current;
+    if (host && host.ready !== 'loading' && baseManifestRef.current?.packId === activePack.id) {
+      host.prepareCharacter(activePack.id);
+    }
+    host?.notifyCapabilitiesChanged();
+  }, [activePack.id, effectivePartStates, shownCharacterId, shouldConnectAgent]);
 
   // A previous character can remain visible while the selected one loads or after it fails.
   const selectedRig = !loadError && shownPack === requestedPack && manifest?.packId === targetCharacterId

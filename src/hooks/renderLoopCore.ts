@@ -1,10 +1,27 @@
-import type {
-  ParamId,
-  ParamValues,
-  RenderOptions,
-  TrackingTelemetry,
+import {
+  createDefaultParams,
+  type ExpressionPreset,
+  type ParamId,
+  type ParamValues,
+  type RenderOptions,
+  type TrackingTelemetry,
 } from '../types/live2d.ts';
-import type { AgentKeyframe } from '../types/agentDriver.ts';
+import type { AgentKeyframe, PosePatch } from '../types/agentDriver.ts';
+import type { PetLiveFrame, PetWindowGeometry } from '../types/petBridge.ts';
+import { applyPetRemoteLiveFrame, PET_REMOTE_FRAME_TTL_MS } from '../bridge/petPlayback.ts';
+import { arbitrateParams, type ArbitrationInput, type ArbitrationOutput, type PoseCandidate } from '../engine/arbitrateParams.ts';
+import { createCoGazeState, resolveSpatialFocus, type FocusPoint, type FocusView } from '../engine/spatialFocus.ts';
+import {
+  applyPetAutoExpressionOverlay,
+  clearPetAutoExpressionOverlay,
+  createPetAutoExpressionOverlay,
+  createPetAutoExpressionState,
+  noteManualPetExpression,
+  readPetAutoExpressionEnabled,
+  resetPetAutoExpressionState,
+  stepPetAutoExpression,
+  type PetAutoExpressionStepInput,
+} from '../engine/petAutoExpression.ts';
 import {
   applyCursorGazeParams,
   computeCursorGazeTargets,
@@ -152,7 +169,7 @@ interface SpeechMouthSnapshot {
 
 /** Apply active speech synthesis viseme values and clear secondary fine-mouth channels. */
 export function applySpeechMouthOverride(
-  working: ParamValues,
+  working: PosePatch,
   mouth: SpeechMouthSnapshot
 ): void {
   working.ParamMouthOpenY = mouth.open;
@@ -169,6 +186,162 @@ export function applySpeechMouthOverride(
 interface AgentDriverFrameSource {
   sample(working: ParamValues, dt: number): boolean;
   isControllingEyes(): boolean;
+  getSampledSpeech?(): PosePatch | undefined;
+}
+
+/** One instance per renderer. Resolve spatial observations only on input or view changes. */
+export class HostRenderFrame {
+  private readonly view: FocusView = {
+    currentViewRevision: 0, viewportWidth: 0, viewportHeight: 0,
+    faceOriginCss: { x: 0, y: 0 }, gazeRadiusCss: { x: 0, y: 0 },
+  };
+  private readonly gaze = createCoGazeState();
+  private focus: FocusPoint | null = null;
+  private receivedAt = 0;
+  private readonly chain = createPetAutoExpressionState();
+  private readonly overlay = createPetAutoExpressionOverlay();
+  private readonly overlayPose = createDefaultParams();
+  private manual: ParamValues | null = null;
+  private readonly autoEnabled = readPetAutoExpressionEnabled();
+  private readonly auto: PetAutoExpressionStepInput = { dt: 0, enabled: false, paused: false, presets: [] };
+  private readonly plugins: PoseCandidate = { source: 'pose', values: {} };
+  private readonly speech: PoseCandidate = { source: 'finite', values: {}, authorized: true };
+  private readonly tts: PoseCandidate = { source: 'studioTts', values: {} };
+  private readonly remote: PoseCandidate = { source: 'petSpeech', values: {}, authorized: true };
+  private readonly input: ArbitrationInput = {
+    base: {}, now: 0, candidates: [this.plugins, this.speech, this.tts, this.remote],
+  };
+  private readonly output: ArbitrationOutput = { params: {}, allowAutoBlink: true };
+
+  getViewRevision = () => this.view.currentViewRevision;
+  readPose = () => this.output.params;
+
+  invalidateView = () => {
+    this.view.currentViewRevision++;
+    this.setFocusPoint(null);
+  };
+
+  updateGeometry(geometry: PetWindowGeometry) {
+    this.invalidateView();
+    this.view.currentViewRevision = Math.max(this.view.currentViewRevision, geometry.viewRevision);
+    this.view.windowBoundsDip = geometry.boundsDip;
+    this.view.scaleFactor = geometry.scaleFactor;
+  }
+
+  setFocusPoint = (point: FocusPoint | null, now = performance.now()) => {
+    this.focus = point && point.viewRevision === this.getViewRevision() ? { ...point } : null;
+    this.receivedAt = now;
+    this.gaze.target = null;
+    if (!this.focus) {
+      this.gaze.eye.x = this.gaze.eye.y = this.gaze.head.x = this.gaze.head.y = 0;
+    }
+  };
+
+  get needsAnchor() { return !!this.focus && !this.gaze.target; }
+
+  resolveFocus(now: number, face: Point2D | null | undefined, width: number, height: number): boolean {
+    const focus = this.focus;
+    if (!focus) return false;
+    const age = Math.max(0, now - this.receivedAt);
+    if (focus.viewRevision !== this.getViewRevision() || (focus.ttlMs !== undefined && age >= focus.ttlMs)) {
+      this.setFocusPoint(null);
+      return false;
+    }
+    if (!this.gaze.target) {
+      const view = this.view;
+      view.ageMs = age;
+      view.viewportWidth = width;
+      view.viewportHeight = height;
+      view.faceOriginCss.x = face?.x ?? width / 2;
+      view.faceOriginCss.y = face?.y ?? height / 2;
+      view.gazeRadiusCss.x = Math.max(120, width * 0.45);
+      view.gazeRadiusCss.y = Math.max(120, height * 0.45);
+      this.gaze.target = resolveSpatialFocus(focus, view);
+      if (!this.gaze.target) this.setFocusPoint(null);
+    }
+    return !!this.gaze.target;
+  }
+
+  resetCharacter() {
+    this.invalidateView();
+    resetPetAutoExpressionState(this.chain);
+    clearPetAutoExpressionOverlay(this.overlay);
+  }
+
+  manualEdit() {
+    noteManualPetExpression(this.chain);
+    clearPetAutoExpressionOverlay(this.overlay);
+  }
+
+  /** Start from the saved pose every frame. Live inputs may override any temporary channel. */
+  begin(working: ParamValues, manual: ParamValues, now: number, dt: number,
+    presets: readonly ExpressionPreset[], enabled: boolean, paused: boolean) {
+    this.input.now = now;
+    this.remote.active = this.tts.active = this.plugins.active = false;
+    this.manual = manual;
+    Object.assign(working, manual);
+    this.auto.dt = dt;
+    this.auto.presets = presets;
+    this.auto.enabled = enabled && this.autoEnabled;
+    this.auto.paused = paused;
+  }
+
+  private applyAutoExpression(working: ParamValues, speechActive: boolean) {
+    const manual = this.manual;
+    if (!manual) return;
+    // The first PCM sample may arrive this frame, before isActive() has seen a generation.
+    this.auto.paused ||= speechActive;
+    stepPetAutoExpression(this.chain, this.auto);
+    if (this.auto.paused || !this.auto.enabled) {
+      if (this.overlay.count) clearPetAutoExpressionOverlay(this.overlay);
+      return;
+    }
+    if (!applyPetAutoExpressionOverlay(this.overlayPose, manual, this.overlay,
+      this.chain.activePreset?.params ?? null, this.auto.dt)) return;
+    for (const key in this.overlay.values) {
+      const id = key as ParamId;
+      if (working[id] === manual[id]) working[id] = this.overlayPose[id];
+    }
+  }
+
+  petFrame(working: ParamValues, frame: PetLiveFrame | null, wallMs: number) {
+    if (frame?.source === 'speech' && frame.mouthOnly) {
+      const age = wallMs - frame.ts;
+      this.remote.active = age >= 0 && age <= PET_REMOTE_FRAME_TTL_MS;
+      this.remote.values = frame.params;
+    } else {
+      applyPetRemoteLiveFrame(working, frame, wallMs);
+    }
+  }
+
+  studioFrame(mouth: SpeechMouthSnapshot | null, motion: ActivePluginMotionState | null,
+    overrides: ReadonlyMap<string, PosePatch>, dt: number): boolean {
+    this.tts.active = !!mouth;
+    if (mouth) applySpeechMouthOverride(this.tts.values, mouth);
+    this.plugins.active = !!motion || overrides.size > 0;
+    if (!this.plugins.active) return false;
+    const patch = this.plugins.values;
+    for (const k in patch) delete patch[k as ParamId];
+    const finished = motion ? stepPluginMotionInto(patch, motion, dt) : false;
+    applySandboxParamOverrides(patch, overrides);
+    return finished;
+  }
+
+  resolve(working: ParamValues, speech: PosePatch | undefined, dt: number): boolean {
+    this.applyAutoExpression(working, !!speech || !!this.remote.active || !!this.tts.active);
+    const { target, eye, head } = this.gaze;
+    if (target) {
+      if (target.eyesOnly) head.x = head.y = 0;
+      stepCursorGaze(eye, head, target, dt);
+      applyCursorGazeParams(working, eye, head);
+    }
+    this.speech.active = !!speech;
+    if (speech) this.speech.values = speech;
+    this.input.base = working;
+    arbitrateParams(this.input, this.output);
+    Object.assign(working, this.output.params);
+    return !this.output.allowAutoBlink;
+  }
 }
 
 /**
@@ -178,12 +351,12 @@ interface AgentDriverFrameSource {
 export function stepAgentDriverInto(
   working: ParamValues,
   driver: AgentDriverFrameSource | null | undefined,
-  dt: number
+  dt: number,
+  frame?: HostRenderFrame
 ): boolean {
-  if (driver?.sample(working, dt)) {
-    return driver.isControllingEyes();
-  }
-  return false;
+  const sampled = driver?.sample(working, dt);
+  const eyes = frame?.resolve(working, sampled ? driver?.getSampledSpeech?.() : undefined, dt);
+  return !!eyes || !!(sampled && driver?.isControllingEyes());
 }
 
 export interface ActivePluginMotionState {
@@ -200,7 +373,7 @@ export interface ActivePluginMotionState {
  * Returns true when a non-looping motion has completed.
  */
 export function stepPluginMotionInto(
-  working: ParamValues,
+  working: PosePatch,
   pluginMotion: ActivePluginMotionState,
   dt: number
 ): boolean {
@@ -211,19 +384,13 @@ export function stepPluginMotionInto(
   const compiled =
     pluginMotion.compiledKeyframes ??
     (pluginMotion.compiledKeyframes = compileAgentKeyframes(pluginMotion.keyframes));
-  const sampled = evaluateCompiledAgentKeyframes(compiled, tSample);
-  for (const k in sampled) {
-    const v = sampled[k as ParamId];
-    if (typeof v === 'number') {
-      working[k as ParamId] = v;
-    }
-  }
+  evaluateCompiledAgentKeyframes(compiled, tSample, working);
   return !pluginMotion.loop && pluginMotion.elapsed >= pluginMotion.durationSec;
 }
 
 /** Apply approved sandbox plugin parameter overrides onto `working` in-place. */
 export function applySandboxParamOverrides(
-  working: ParamValues,
+  working: PosePatch,
   overrides: ReadonlyMap<string, Partial<Record<ParamId, number>>>
 ): void {
   if (overrides.size === 0) return;

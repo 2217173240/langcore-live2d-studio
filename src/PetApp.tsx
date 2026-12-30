@@ -40,13 +40,13 @@ import {
   type PetRuntimeStatus,
   type PetSyncState,
 } from './types/petBridge';
-import { AgentDriverEngine } from './engine/agentDriver';
+import { AgentDriverEngine, installationAppearance } from './engine/agentDriver';
+import { AgentHostAdapter, type AppearancePatch } from './engine/agentHostAdapter';
 import { createRecordingCanvas } from './engine/recordingCanvas';
 import { attachDevVoiceLab } from './engine/devVoiceLab';
 import { PetBridgeSocket } from './bridge/petBridgeClient';
 import {
   applyPetManualPatch,
-  applyPetRemoteLiveFrame,
   buildPetExpressionTarget,
   resolvePetCameraEndedState,
   switchPetCharacterPose,
@@ -66,6 +66,7 @@ import {
 } from './bridge/petPerformance';
 import {
   applyDemoMotionParams,
+  HostRenderFrame,
   stepAgentDriverInto,
   stepCursorGazeInto,
   stepExpressionTarget,
@@ -97,16 +98,9 @@ const DEFAULT_TRACKING_CONFIG: FaceTrackingConfig = createDefaultTrackingConfig(
 
 type PetMediaStatus = Partial<Pick<PetRuntimeStatus, 'webcamActive' | 'audioActive'>>;
 
-interface PetAppearance {
-  expression?: string;
-  props?: Record<string, boolean>;
-}
-
 interface PendingPetRig {
   id: string;
-  appearance: PetAppearance;
-  state?: PetAppearance;
-  finish?: (installed: boolean) => void;
+  revision: number;
 }
 
 const PET_RENDER_OPTIONS: RenderOptions = {
@@ -204,6 +198,30 @@ export function PetApp() {
   const micLipStateRef = useRef(createMicLipEnvelopeState());
   const socketRef = useRef<PetBridgeSocket | null>(null);
   const agentDriverRef = useRef<AgentDriverEngine | null>(null);
+  const agentHostRef = useRef<AgentHostAdapter<HTMLCanvasElement | undefined> | null>(null);
+  const hostFrame = useMemo(() => new HostRenderFrame(), []);
+  const expressionPresets = listExpressionPresets(activePack);
+  useEffect(() => {
+    hostFrame.resetCharacter();
+  }, [hostFrame, characterId, activePack]);
+  useEffect(() => {
+    const api = window.petAPI;
+    let live = true;
+    let changed = false;
+    const off = api?.onWindowGeometryChanged?.(geometry => {
+      changed = true;
+      hostFrame.updateGeometry(geometry);
+    });
+    void api?.getWindowGeometry?.().then(geometry => {
+      if (live && !changed && geometry) hostFrame.updateGeometry(geometry);
+    }).catch(error => console.warn('Pet window geometry unavailable', error));
+    if (!off) window.addEventListener('resize', hostFrame.invalidateView);
+    return () => {
+      live = false;
+      off?.();
+      window.removeEventListener('resize', hostFrame.invalidateView);
+    };
+  }, [hostFrame]);
   const characterIdRef = useRef(characterId);
   characterIdRef.current = characterId;
 
@@ -489,14 +507,16 @@ export function PetApp() {
     (packOverride?: CharacterPack): PetPartStateMap => {
       const composed = computeEffectivePetParts(packOverride);
       rendererRef.current?.updatePartState(composed);
+      agentHostRef.current?.notifyCapabilitiesChanged();
       return composed;
     },
     [computeEffectivePetParts]
   );
 
-  const applyAppearance = useCallback((pack: CharacterPack, { expression, props }: PetAppearance) => {
+  const applyAppearance = useCallback((pack: CharacterPack, { expression, props }: AppearancePatch) => {
     const preset = expression && resolveExpressionPreset(expression, pack);
     if (preset) {
+      hostFrame.manualEdit();
       activeExpressionIdRef.current = preset.id;
       exprPartOverridesRef.current = {};
       targetParamsRef.current = buildPetExpressionTarget(
@@ -514,10 +534,10 @@ export function PetApp() {
       }
     }
     syncEffectivePetParts(pack);
-  }, [syncEffectivePetParts]);
+  }, [hostFrame, syncEffectivePetParts]);
 
   const cancelAgentSelection = useCallback(() => {
-    pendingRig.current?.finish?.(false);
+    if (pendingRig.current) agentHostRef.current?.markUnavailable(pendingRig.current.revision);
     pendingRig.current = null;
     setAgentTarget(null);
   }, []);
@@ -618,6 +638,7 @@ export function PetApp() {
     const pack = activePack;
     // Cancelling a pending selection can leave the original rig fully installed.
     if (renderer.getManifest()?.packId === pack.id && !pendingRig.current) {
+      agentHostRef.current?.prepareCharacter(pack.id);
       setLoading(false);
       setRigError(null);
       return;
@@ -653,11 +674,13 @@ export function PetApp() {
           }
         }
         const request = pendingRig.current;
-        if (request?.id === pack.id) {
+        const host = agentHostRef.current;
+        if (request?.id === pack.id && host?.rigRevision === request.revision) {
           if (characterIdRef.current !== pack.id) handleSelectCharacterLocal(pack.id);
-          applyAppearance(pack, request.appearance);
+          const appearance = installationAppearance(host.appearance);
+          applyAppearance(pack, appearance);
           // captureStream can include the canvas already on screen when recording starts.
-          if (request.appearance.expression && targetParamsRef.current) {
+          if (appearance.expression && targetParamsRef.current) {
             manualParamsRef.current = targetParamsRef.current;
             targetParamsRef.current = null;
           }
@@ -665,9 +688,10 @@ export function PetApp() {
           drawnRigRef.current = data;
           pendingRig.current = null;
           setAgentTarget(null);
-          agentDriverRef.current?.notifyCapabilitiesChanged();
-          request.finish?.(true);
+          host.markInstalled(request.revision);
+          host.markDrawn(request.revision);
         } else {
+          host?.prepareCharacter(pack.id);
           syncEffectivePetParts(pack);
         }
         invalidatePetHitTestCache(hitTestCacheRef.current);
@@ -678,8 +702,7 @@ export function PetApp() {
           rigErrorRef.current = error;
           const request = pendingRig.current;
           if (request?.id === pack.id) {
-            request.finish?.(false);
-            request.appearance = { ...request.state };
+            agentHostRef.current?.markUnavailable(request.revision);
           }
           setRigError(error);
           showPetToast(loadFailedRef.current);
@@ -728,6 +751,7 @@ export function PetApp() {
       }
       if (state.activeExpressionId) {
         const exprChanged = state.activeExpressionId !== activeExpressionIdRef.current;
+        if (exprChanged) hostFrame.manualEdit();
         activeExpressionIdRef.current = state.activeExpressionId;
         if (exprChanged && !state.exprPartOverrides) {
           exprPartOverridesRef.current = {};
@@ -774,6 +798,7 @@ export function PetApp() {
         syncEffectivePetParts(targetPack);
       }
       if (state.manualParams) {
+        hostFrame.manualEdit();
         targetParamsRef.current = { ...createDefaultParams(), ...state.manualParams };
       }
       if (typeof state.head9AxisEnabled === 'boolean') {
@@ -795,7 +820,7 @@ export function PetApp() {
         }
       }
     },
-    [cancelAgentSelection, setLocale, showPetToast, startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam, syncEffectivePetParts]
+    [cancelAgentSelection, hostFrame, setLocale, showPetToast, startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam, syncEffectivePetParts]
   );
 
   const calibratePet = useCallback((calibrationId?: string) => {
@@ -826,6 +851,7 @@ export function PetApp() {
           if (msg.frame.characterId !== undefined && msg.frame.characterId !== characterIdRef.current) return;
           remoteFrameRef.current = msg.frame;
           if (msg.frame.source === 'manual' && !msg.frame.mouthOnly) {
+            hostFrame.manualEdit();
             manualParamsRef.current = applyPetManualPatch(
               manualParamsRef.current, targetParamsRef.current, msg.frame.params
             );
@@ -873,44 +899,41 @@ export function PetApp() {
       sock.dispose();
       socketRef.current = null;
     };
-  }, [applySyncState, calibratePet, startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam]);
+  }, [applySyncState, calibratePet, hostFrame, startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam]);
 
   // Local dev Agent Driver WebSocket bridge (role=pet)
   useEffect(() => {
-    function editAppearance(patch: PetAppearance, clip?: AbortSignal) {
-      const request = pendingRig.current;
-      if (!request) {
-        const pack = findCharacterPack(characterIdRef.current);
-        if (pack) applyAppearance(pack, patch);
-        return;
-      }
-      const merge = (target: PetAppearance) => {
-        if (patch.expression) target.expression = patch.expression;
-        if (patch.props) target.props = { ...target.props, ...patch.props };
-      };
-      merge(request.appearance);
-      if (!clip && request.state) merge(request.state);
-    }
-
     const recording = createRecordingCanvas();
-    const engine = new AgentDriverEngine({
-      role: 'pet',
-      clearRecordingFrame: recording.clear,
-      schedulePlaybackCheck: window.petAPI?.schedulePlaybackCheck,
-      getCanvas: (id = characterIdRef.current) => {
+    const isBuiltin = (id: string) => CHARACTER_PACKS.some(pack => pack.id === id);
+    const host: AgentHostAdapter<HTMLCanvasElement | undefined> = new AgentHostAdapter<HTMLCanvasElement | undefined>({
+      requestCharacter: (id, revision, signal) => {
+        if (id === characterIdRef.current && rendererRef.current?.getManifest()?.packId === id) {
+          host.markInstalled(revision);
+          return;
+        }
+        const request = { id, revision };
+        pendingRig.current = request;
+        signal.addEventListener('abort', () => {
+          if (pendingRig.current !== request) return;
+          pendingRig.current = null;
+          if (!rigErrorRef.current) setAgentTarget(null);
+        }, { once: true });
+        setAgentTarget(id);
+        if (rigErrorRef.current) setRigRetryTick(n => n + 1);
+      },
+      readCanvas: () => {
         const canvas = canvasRef.current;
         const renderer = rendererRef.current;
-        // The selection can change while the clip awaits audio playback.
-        if (!canvas?.isConnected || !renderer || rendererErrorRef.current || rigErrorRef.current ||
-            id !== characterIdRef.current || (pendingRig.current && pendingRig.current.id !== id)) return null;
+        if (!canvas?.isConnected || !renderer || rendererErrorRef.current || rigErrorRef.current) return null;
         const gl = canvas.getContext('webgl2');
         if (!gl || gl.isContextLost() || !gl.drawingBufferWidth || !gl.drawingBufferHeight) return null;
         const rig = renderer.getManifest();
-        return rig?.packId === id && drawnRigRef.current === rig ? recording.read(canvas, rig) : undefined;
+        return rig?.packId === characterIdRef.current && drawnRigRef.current === rig ? recording.read(canvas, rig) : undefined;
       },
-      getCapabilities: () => {
-        const pack =
-          findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
+      canExposeCharacter: isBuiltin,
+      onCapabilitiesChanged: () => agentDriverRef.current?.notifyCapabilitiesChanged(),
+      readCapabilities: () => {
+        const pack = findCharacterPack(characterIdRef.current) ?? getCharacterPack(DEFAULT_CHARACTER_ID);
         const effectiveStates = computeEffectivePetParts(pack);
         return {
           role: 'pet',
@@ -926,59 +949,65 @@ export function PetApp() {
           canRecord: typeof MediaRecorder !== 'undefined',
         };
       },
-      onExpression: (expression, clip) => editAppearance({ expression }, clip),
-      onProps: (props, clip) => editAppearance({ props }, clip),
+    });
+    agentHostRef.current = host;
+    const installed = rendererRef.current?.getManifest()?.packId;
+    if (installed) host.prepareCharacter(installed);
+    const engine = new AgentDriverEngine({
+      role: 'pet',
+      clearRecordingFrame: recording.clear,
+      schedulePlaybackCheck: window.petAPI?.schedulePlaybackCheck,
+      getCapabilities: host.getCapabilities,
+      getCanvas: (id = characterIdRef.current) => {
+        if (id !== characterIdRef.current || rendererErrorRef.current || rigErrorRef.current) return null;
+        return host.getCanvas(id);
+      },
+      onFocusTarget: hostFrame.setFocusPoint,
+      readPose: hostFrame.readPose,
+      releaseClip: signal => host.releaseClip(signal),
+      onExpression: (expression, clip) => {
+        if (host.ready === 'loading') return host.onExpression(expression, clip);
+        const pack = findCharacterPack(characterIdRef.current);
+        if (pack) applyAppearance(pack, { expression });
+      },
+      onProps: (props, clip) => {
+        if (host.ready === 'loading') return host.onProps(props, clip);
+        const pack = findCharacterPack(characterIdRef.current);
+        if (pack) applyAppearance(pack, { props });
+      },
       prepareCharacter: (charId, signal) => {
-        const pending = pendingRig.current;
-        const id = charId ?? pending?.id ?? characterIdRef.current;
-        const renderer = rendererRef.current;
-        if (!renderer || !findCharacterPack(id)) return false;
-        if (id === characterIdRef.current && renderer.getManifest()?.packId === id) {
-          if (pending) cancelAgentSelection();
-          return true;
-        }
-        if (rigErrorRef.current) {
-          if (!charId) return false;
-          setRigRetryTick(n => n + 1);
-        }
-        const request: PendingPetRig = pending?.id === id ? pending : { id, appearance: {} };
-        if (pending !== request) pending?.finish?.(false);
-        pendingRig.current = request;
-        setAgentTarget(id);
-        if (!signal) {
-          request.state ??= {};
-          return true;
-        }
-        return new Promise<boolean>(resolve => {
-          const cancel = () => {
-            request.finish?.(false);
-            if (request.state) request.appearance = { ...request.state };
-            else cancelAgentSelection();
-          };
-          signal.addEventListener('abort', cancel, { once: true });
-          request.finish = installed => {
-            signal.removeEventListener('abort', cancel);
-            request.finish = undefined;
-            resolve(installed);
-          };
-        });
+        const id = charId ?? pendingRig.current?.id ?? characterIdRef.current;
+        if (!rendererRef.current || !isBuiltin(id) || (!charId && rigErrorRef.current)) return false;
+        return host.prepareCharacter(id, signal);
       },
     });
 
     agentDriverRef.current = engine;
     engine.connect();
-    const closeLab = import.meta.env.DEV ? attachDevVoiceLab(engine) : undefined;
+    const closeLab = import.meta.env.DEV ? attachDevVoiceLab(engine,
+      () => isBuiltin(characterIdRef.current) ? characterIdRef.current : DEFAULT_CHARACTER_ID, {
+        setFocusPoint: point => engine.setFocusTarget(point),
+        getViewRevision: hostFrame.getViewRevision,
+        selectCharacter: id => {
+          const target = id === 'default' ? DEFAULT_CHARACTER_ID : id;
+          if (!isBuiltin(target)) return;
+          cancelAgentSelection();
+          handleSelectCharacterLocal(target);
+        },
+        isDesktopPet: true,
+      }) : undefined;
     return () => {
       closeLab?.();
       engine.dispose();
       if (agentDriverRef.current === engine) {
         agentDriverRef.current = null;
+        agentHostRef.current = null;
       }
     };
-  }, [applyAppearance, cancelAgentSelection, computeEffectivePetParts]);
+  }, [applyAppearance, cancelAgentSelection, computeEffectivePetParts, handleSelectCharacterLocal, hostFrame]);
 
   useEffect(() => {
-    agentDriverRef.current?.notifyCapabilitiesChanged();
+    agentHostRef.current?.notifyCapabilitiesChanged();
   }, [characterId]);
 
   // Dual-insured pixel-accurate passthrough evaluation + Ctrl-unlock readiness
@@ -1348,6 +1377,7 @@ export function PetApp() {
   useStudioRenderLoop({
     enabled: rendering,
     onSuspend: () => {
+      hostFrame.resetCharacter();
       agentDriverRef.current?.setFrameLoopSuspended(true);
       trackerRef.current.discardCachedFrame();
       clearHeldPose(heldPoseRef.current);
@@ -1371,14 +1401,17 @@ export function PetApp() {
       }
 
       const working = scratch.workingParams;
-      Object.assign(working, manualParamsRef.current);
       const mode = trackingModeRef.current;
+      const webcamRunning = trackerRef.current.isRunning();
+      hostFrame.begin(working, manualParamsRef.current, now, dt, expressionPresets, true,
+        webcamRunning || audioActiveRef.current || !!agentDriverRef.current?.isActive());
+      const focused = hostFrame.resolveFocus(now,
+        hostFrame.needsAnchor ? rendererRef.current?.faceClientPoint() : null, window.innerWidth, window.innerHeight);
       let allowAutoBlink = true;
 
       // 1. Pet-side MediaPipe webcam face tracking with downward-gaze anti-squint & centering
       let faceApplied = false;
       let trackedFace: Partial<ParamValues> | null = null;
-      const webcamRunning = trackerRef.current.isRunning();
       if (webcamRunning) {
         const { params: tracked, telemetry: tel } = stepPetTracking();
         if (tracked && tel.faceDetected) {
@@ -1402,7 +1435,7 @@ export function PetApp() {
       if (!faceApplied) {
         if (mode === 'demo') {
           applyDemoMotionParams(working, now);
-        } else if (mode !== 'manual') {
+        } else if (mode !== 'manual' && !focused) {
           const gazeInput = cursorGazeInputRef.current;
           gazeInput.cursorTarget = cursorTargetRef.current;
           gazeInput.eyesOnly = cursorEyesOnlyRef.current;
@@ -1429,11 +1462,9 @@ export function PetApp() {
         );
       }
 
-      // 4. Remote live frame from WebUI (TTS mouth highest priority; TTL 250ms)
-      applyPetRemoteLiveFrame(working, remoteFrameRef.current, Date.now());
-
-      // 5. Autonomous AI Agent driver (keyframes, lip-sync, semantic idle motion, blend-out)
-      if (stepAgentDriverInto(working, agentDriverRef.current, dt)) {
+      // Keep Studio speech separate until the agent has sampled this frame.
+      hostFrame.petFrame(working, remoteFrameRef.current, Date.now());
+      if (stepAgentDriverInto(working, agentDriverRef.current, dt, hostFrame)) {
         allowAutoBlink = false;
       }
 
@@ -1447,6 +1478,10 @@ export function PetApp() {
       const renderer = rendererRef.current;
       renderer?.render(finalParams, petRenderOptionsRef.current, sizeOverride);
       drawnRigRef.current = renderer?.getManifest() ?? null;
+      const host = agentHostRef.current;
+      if (host?.ready === 'installed' && drawnRigRef.current?.packId === characterIdRef.current) {
+        host.markDrawn(host.rigRevision);
+      }
     },
   });
 

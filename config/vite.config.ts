@@ -10,6 +10,7 @@ import { vtsIphoneBridgePlugin } from '../scripts/vtsIphoneBridgePlugin.mjs';
 import { petBridgePlugin } from '../server/petBridgePlugin';
 import { presenceDevPlugin } from '../server/presenceDevPlugin';
 import { agentDriverPlugin } from '../server/agentDriverPlugin';
+import { voiceDevPlugin } from '../server/voiceDevPlugin';
 import { obsBridgePlugin } from '../server/obsBridgePlugin';
 
 syncMediapipeWasm();
@@ -48,6 +49,7 @@ export default defineConfig({
     obsBridgePlugin(),
     presenceDevPlugin(),
     agentDriverPlugin(),
+    voiceDevPlugin(),
   ],
   worker: {
     format: 'es',
