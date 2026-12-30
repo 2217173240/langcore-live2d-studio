@@ -168,6 +168,19 @@ export function createTaskController({
   };
 }
 
+export function avatarGesture(gesture) {
+  if (gesture !== 'nod' && gesture !== 'tilt') return null;
+  const [axis, peak] = gesture === 'nod' ? ['ParamAngleY', -12] : ['ParamAngleZ', 10];
+  return {
+    version: 1, track: 'gesture', blendMode: 'add', mode: 'queue', durationSec: 0.42,
+    keyframes: [
+      { t: 0, params: { [axis]: 0 } },
+      { t: 0.18, ease: 'easeInOut', params: { [axis]: peak } },
+      { t: 0.42, ease: 'easeInOut', params: { [axis]: 0 } },
+    ],
+  };
+}
+
 // 只允许固定的状态接口和受限参数，不向角色驱动传递任意模型负载。
 export function createAvatarToolDispatcher(origin) {
   const url = new URL(origin);
@@ -203,16 +216,9 @@ export function createAvatarToolDispatcher(origin) {
     if (name === 'avatar_look_at' && [args.x, args.y].every(v => Number.isFinite(v) && Math.abs(v) <= 1)) {
       return post({ params: { ParamEyeBallX: args.x, ParamEyeBallY: args.y } });
     }
-    if (name === 'avatar_gesture' && ['nod', 'tilt'].includes(args.gesture)) {
-      const [axis, peak] = args.gesture === 'nod' ? ['ParamAngleY', -12] : ['ParamAngleZ', 10];
-      return post({
-        track: 'gesture', mode: 'queue', durationSec: 0.42,
-        keyframes: [
-          { t: 0, params: { [axis]: 0 } },
-          { t: 0.18, ease: 'easeInOut', params: { [axis]: peak } },
-          { t: 0.42, ease: 'easeInOut', params: { [axis]: 0 } },
-        ],
-      }, 'perform');
+    if (name === 'avatar_gesture') {
+      const gesture = avatarGesture(args.gesture);
+      if (gesture) return post(gesture, 'perform');
     }
     throw new Error('Unsupported avatar command');
   }

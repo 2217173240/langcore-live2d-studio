@@ -46,20 +46,24 @@ test('Studio TTS wins over agent and plugin mouths without suppressing their pos
   driver.dispose();
 });
 
-test('auto-expression is a temporary layer that releases immediately on takeover and preserves manual edits', () => {
+test('takeover releases the mouth immediately and eases the cheek back to the saved pose', () => {
   const frame = new HostRenderFrame();
   const manual = Object.freeze({ ...createDefaultParams(), ParamCheek: 0.12 });
   const working = createDefaultParams();
-  const presets = [{ id: 'default', params: {} }, { id: 'smile', params: { ParamCheek: 0.8 } }];
+  const presets = [{ id: 'default', params: {} }, { id: 'smile', params: { ParamCheek: 0.8, ParamMouthOpenY: 0.7 } }];
   frame.begin(working, manual, 11000, 11, presets, true, false);
   stepAgentDriverInto(working, null, 11, frame);
   assert.ok(working.ParamCheek > 0.7);
+  assert.ok(working.ParamMouthOpenY > 0.6);
   assert.equal(manual.ParamCheek, 0.12);
-  frame.begin(working, manual, 11016, 0.016, presets, true, true);
-  stepAgentDriverInto(working, null, 0.016, frame);
-  assert.deepEqual(working, manual);
-  frame.begin(working, manual, 11032, 0.016, presets, true, false);
-  stepAgentDriverInto(working, null, 0.016, frame);
+  for (let i = 1; i <= 60; i++) {
+    const before = working.ParamCheek;
+    frame.begin(working, manual, 11000 + i * 16, 0.016, presets, true, i === 1);
+    stepAgentDriverInto(working, null, 0.016, frame);
+    assert.equal(working.ParamMouthOpenY, manual.ParamMouthOpenY);
+    assert.ok(working.ParamCheek >= manual.ParamCheek && working.ParamCheek <= before);
+    if (before > manual.ParamCheek) assert.ok(before - working.ParamCheek > 0 && before - working.ParamCheek < 0.08);
+  }
   assert.deepEqual(working, manual);
 });
 

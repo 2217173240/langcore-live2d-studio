@@ -1,4 +1,5 @@
 import { createWorkletPcmPlayout } from './pcm-playout.mjs';
+import { avatarGesture } from './task-controller.mjs';
 
 const LIVE_LIMIT_SEC = 25;
 const runningTask = task => ['proposed', 'approved', 'running'].includes(task.status);
@@ -116,11 +117,9 @@ export function createLiveSession({
       receipt.target === 'primary' && receipt.deliveredTo === 1;
   }
   async function triggerSilentGesture(gesture = 'nod') {
-    if (!active() || !['nod', 'tilt'].includes(gesture)) return false;
-    const axis = gesture === 'nod' ? 'ParamAngleY' : 'ParamAngleZ';
-    const peak = gesture === 'nod' ? -14 : 12;
-    const ok = await post('perform', { track: 'gesture', mode: 'queue', durationSec: 0.42,
-      keyframes: [0, 0.17, 0.42].map((t, i) => ({ t, params: { [axis]: i === 1 ? peak : 0 } })) });
+    const payload = avatarGesture(gesture);
+    if (!active() || !payload) return false;
+    const ok = await post('perform', payload);
     if (!active()) return false;
     if (ok) state.gestures++;
     else state.lastError = 'AVATAR_ACTION_UNCONFIRMED';
@@ -238,19 +237,23 @@ export function createLiveSession({
       if (task.revision >= (updates.get(task.taskId)?.revision ?? 0)) updates.set(task.taskId, task);
       if (revision?.taskId === task.taskId && (task.revision > revision.revision || !runningTask(task))) revision = null;
     } else if (!active()) return;
+    else if (action === 'input.speech.started') engine?.setLiveSemanticHint?.('listening');
     else if (action === 'response.audio.started') {
       if (turn?.playing || !player.startTurn({ sessionId: state.sessionId, connectionEpoch: 1, leaseEpoch,
         generation: ++state.generation, runId: data.run_id, turnId: data.turn_id })) throw new Error('PCM_BUSY');
       turn = { run_id: data.run_id, turn_id: data.turn_id, playing: true };
+      engine?.setLiveSemanticHint?.('speaking');
       Object.assign(state, { status: 'speaking', playedAudioMs: null, ackedChunks: 0,
         heardText: '', transcript: '', evidenceTier: 'unknown' });
     } else if (action === 'response.audio.context') pending = data;
     else if (action === 'response.audio.stop' && matches(data)) turn.cut ??= player.hardCut(state.generation);
     else if (action === 'response.audio.done' && matches(data)) player.markAudioDone(state.generation);
     else if (action === 'response.interrupted' && matches(data)) {
+      engine?.setLiveSemanticHint?.(null);
       state.status = 'interrupted';
       state.heardText = data.text ?? '';
     } else if (action === 'response.ended' && matches(data)) {
+      engine?.setLiveSemanticHint?.(null);
       state.status = 'ready';
       state.heardText = state.transcript;
     } else if (action?.startsWith('output.transcript.') && matches(data)) state.transcript = data.text;
@@ -341,6 +344,7 @@ export function createLiveSession({
     clearTimeout(deadline);
     clearTimeout(handshake);
     leaseActive = false;
+    if (source) engine?.setLiveSemanticHint?.(null);
     lifetime.abort();
     if (state.status !== 'error') state.status = 'closing';
     if (starting) ready.reject(new Error(state.lastError ?? 'SESSION_CLOSED'));

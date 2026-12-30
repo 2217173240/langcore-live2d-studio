@@ -250,7 +250,7 @@ const commandFields = new Set([
   'version', 'idempotencyKey', 'requestId', 'target', 'producerId', 'seq', 'ttlMs', 'track', 'scope', 'operationId',
 ]);
 const actionFields = {
-  perform: new Set(['mode', 'characterId', 'expression', 'props', 'speech', 'keyframes', 'durationSec', 'record']),
+  perform: new Set(['mode', 'blendMode', 'characterId', 'expression', 'props', 'speech', 'keyframes', 'durationSec', 'record']),
   state: new Set(['state', 'characterId', 'expression', 'props', 'params']),
   interrupt: new Set(['resetState']),
 };
@@ -267,6 +267,7 @@ function validateCommand(
     if (data.target !== undefined && !VALID_TARGETS.has(data.target as AgentTarget)) return 'target';
     if (data.track !== undefined && data.track !== 'performance' && data.track !== 'gesture') return 'track';
     if (data.mode !== undefined && data.mode !== 'queue' && data.mode !== 'interrupt') return 'mode';
+    if (data.blendMode !== undefined && data.blendMode !== 'set' && data.blendMode !== 'add') return 'blendMode';
     if (data.resetState !== undefined && typeof data.resetState !== 'boolean') return 'resetState';
     if (data.ttlMs !== undefined && (typeof data.ttlMs !== 'number' || !(data.ttlMs > 0 && data.ttlMs <= 30_000))) return 'ttlMs';
     if (data.track === 'gesture' && action === 'perform' && (data.record || data.speech || data.characterId)) return 'track';
@@ -1243,7 +1244,8 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     const warnings: string[] = [];
     const invalid = validateCommand(bodyResult.data, action, warnings);
     if (invalid !== undefined) {
-      sendJson(res, 400, { ok: false, error: 'INVALID_COMMAND', path: invalid });
+      const status = action === 'perform' && invalid === 'blendMode' ? 422 : 400;
+      sendJson(res, status, { ok: false, error: 'INVALID_COMMAND', path: invalid });
       return true;
     }
     const data = bodyResult.data as AgentPerformRequest & AgentStateRequest & AgentInterruptRequest;

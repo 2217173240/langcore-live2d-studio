@@ -18,6 +18,7 @@ import {
   createPetAutoExpressionState,
   noteManualPetExpression,
   readPetAutoExpressionEnabled,
+  releasePetAutoExpressionMouth,
   resetPetAutoExpressionState,
   stepPetAutoExpression,
   type PetAutoExpressionStepInput,
@@ -39,6 +40,9 @@ const MAX_FRAME_DT_SEC = 0.05;
 const EXPRESSION_BLEND_RATE = 11;
 const EXPRESSION_SETTLE_EPSILON = 0.004;
 const STUDIO_UI_SYNC_INTERVAL_SEC = 0.066;
+const NEUTRAL_GAZE = { eyeTargetX: 0, eyeTargetY: 0, headTargetX: 0, headTargetY: 0 };
+// Two saturated head axes settle below 0.001 in 600 ms at the cursor filter's 6.8/s rate.
+const GAZE_RELEASE_SPEED = 1.9;
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -215,6 +219,7 @@ export class HostRenderFrame {
     faceOriginCss: { x: 0, y: 0 }, gazeRadiusCss: { x: 0, y: 0 },
   };
   private readonly gaze = createCoGazeState();
+  private gazeEyeWeight = 0;
   private focus: FocusPoint | null = null;
   private receivedAt = 0;
   private readonly chain = createPetAutoExpressionState();
@@ -239,7 +244,6 @@ export class HostRenderFrame {
   readPose = () => this.output.params;
   setAutoEnabled = (enabled: boolean) => {
     this.autoEnabled = enabled;
-    if (!enabled && this.overlay.count) clearPetAutoExpressionOverlay(this.overlay);
   };
   getAutoEnabled = () => this.autoEnabled;
   setPhysicalInputYield = (busy: boolean) => {
@@ -277,9 +281,6 @@ export class HostRenderFrame {
     this.focus = !this.userBusy && point && point.viewRevision === this.getViewRevision() ? { ...point } : null;
     this.receivedAt = now;
     this.gaze.target = null;
-    if (!this.focus) {
-      this.gaze.eye.x = this.gaze.eye.y = this.gaze.head.x = this.gaze.head.y = 0;
-    }
   };
 
   get needsAnchor() { return !!this.focus && !this.gaze.target; }
@@ -313,6 +314,8 @@ export class HostRenderFrame {
 
   resetCharacter() {
     this.invalidateView();
+    this.gaze.eye.x = this.gaze.eye.y = this.gaze.head.x = this.gaze.head.y = 0;
+    this.gazeEyeWeight = 0;
     resetPetAutoExpressionState(this.chain);
     clearPetAutoExpressionOverlay(this.overlay);
   }
@@ -341,10 +344,7 @@ export class HostRenderFrame {
     // The first PCM sample may arrive this frame, before isActive() has seen a generation.
     this.auto.paused ||= speechActive;
     stepPetAutoExpression(this.chain, this.auto);
-    if (this.auto.paused || !this.auto.enabled) {
-      if (this.overlay.count) clearPetAutoExpressionOverlay(this.overlay);
-      return;
-    }
+    if ((this.auto.paused || !this.auto.enabled) && this.overlay.count) releasePetAutoExpressionMouth(this.overlay);
     if (!applyPetAutoExpressionOverlay(this.overlayPose, manual, this.overlay,
       this.chain.activePreset?.params ?? null, this.auto.dt)) return;
     for (const key in this.overlay.values) {
@@ -380,9 +380,24 @@ export class HostRenderFrame {
     this.applyAutoExpression(working, !!speech || !!this.remote.active || !!this.tts.active);
     const { target, eye, head } = this.gaze;
     if (target) {
+      this.gazeEyeWeight = 1;
       if (target.eyesOnly) head.x = head.y = 0;
       stepCursorGaze(eye, head, target, dt);
       applyCursorGazeParams(working, eye, head);
+    } else if (this.gazeEyeWeight > 0) {
+      // Permission is already gone. Only the residual motion eases out over the live pose.
+      const releaseDt = Number.isFinite(dt) ? Math.max(0, dt) * GAZE_RELEASE_SPEED : 0;
+      stepCursorGaze(eye, head, NEUTRAL_GAZE, releaseDt);
+      if (Math.abs(eye.x) + Math.abs(eye.y) + Math.abs(head.x) + Math.abs(head.y) <= 1e-3) {
+        eye.x = eye.y = head.x = head.y = this.gazeEyeWeight = 0;
+      } else {
+        const x = working.ParamEyeBallX;
+        const y = working.ParamEyeBallY;
+        this.gazeEyeWeight *= Math.exp(-15.5 * releaseDt);
+        applyCursorGazeParams(working, eye, head);
+        working.ParamEyeBallX += (1 - this.gazeEyeWeight) * x;
+        working.ParamEyeBallY += (1 - this.gazeEyeWeight) * y;
+      }
     }
     this.speech.active = !!speech;
     if (speech) this.speech.values = speech;

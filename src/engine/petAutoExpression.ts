@@ -34,6 +34,7 @@ export interface PetAutoExpressionState {
   activePreset: ExpressionPreset | null;
   elapsedSec: number;
   nextSwitchSec: number;
+  manualHoldRemaining: number;
   initialized: boolean;
   recent0: string;
   recent1: string;
@@ -96,6 +97,7 @@ export function createPetAutoExpressionState(): PetAutoExpressionState {
     activePreset: null,
     elapsedSec: 0,
     nextSwitchSec: 0,
+    manualHoldRemaining: 0,
     initialized: false,
     recent0: '',
     recent1: '',
@@ -108,6 +110,7 @@ export function resetPetAutoExpressionState(state: PetAutoExpressionState): void
   state.activePreset = null;
   state.elapsedSec = 0;
   state.nextSwitchSec = 0;
+  state.manualHoldRemaining = 0;
   state.initialized = false;
   state.recent0 = '';
   state.recent1 = '';
@@ -121,7 +124,8 @@ export function noteManualPetExpression(state: PetAutoExpressionState): void {
   state.currentId = PET_AUTO_EXPRESSION_CONFIG.neutralId;
   state.activePreset = null;
   state.elapsedSec = 0;
-  state.nextSwitchSec = PET_AUTO_EXPRESSION_CONFIG.manualHoldSec;
+  state.manualHoldRemaining = PET_AUTO_EXPRESSION_CONFIG.manualHoldSec;
+  state.nextSwitchSec = 0;
   state.initialized = true;
 }
 
@@ -186,9 +190,8 @@ function sampleDwell(isNeutral: boolean, rng: () => number): number {
 /**
  * Advances the Neutral-Anchored Markov Chain + Recency Cooldown state machine.
  *
- * Disabled or paused (webcam, Agent takeover) releases the overlay immediately and rewinds the
- * chain to neutral; paused time never advances the chain. Non-switching frames cost one
- * addition and one comparison with zero allocations.
+ * Pauses release the preset and rewind the chain. The manual hold counts elapsed
+ * time independently, including time spent speaking.
  *
  * @returns true only on the frame `state.activePreset` changed.
  */
@@ -198,6 +201,11 @@ export function stepPetAutoExpression(
 ): boolean {
   const { dt, enabled, paused, presets } = input;
   const rng = input.rng ?? Math.random;
+  if (state.manualHoldRemaining > 0) {
+    if (!Number.isFinite(dt) || dt <= 0) return false;
+    state.manualHoldRemaining = Math.max(0, state.manualHoldRemaining - dt);
+    if (state.manualHoldRemaining > 0) return false;
+  }
 
   if (!enabled || paused) {
     state.currentId = PET_AUTO_EXPRESSION_CONFIG.neutralId;
@@ -272,6 +280,12 @@ function dropChannel(overlay: PetAutoExpressionOverlay, key: string): void {
     delete overlay.values[key];
     delete overlay.lastManual[key];
     overlay.count--;
+  }
+}
+
+export function releasePetAutoExpressionMouth(overlay: PetAutoExpressionOverlay): void {
+  for (const key in overlay.values) {
+    if (key.startsWith('ParamMouth')) dropChannel(overlay, key);
   }
 }
 

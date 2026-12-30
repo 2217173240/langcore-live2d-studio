@@ -151,62 +151,58 @@ export function getKeyframesDurationSec(keyframes?: readonly AgentKeyframe[]): n
  */
 export function sampleSemanticStateMotion(
   state: AgentSemanticState,
-  tSec: number
+  tSec: number,
+  out: Partial<Record<ParamId, number>> = {}
 ): Partial<Record<ParamId, number>> {
   const t = Number.isFinite(tSec) ? tSec : 0;
   switch (state) {
     case 'idle':
-      return {};
+      return out;
     case 'listening':
-      return {
-        ParamAngleX: Math.sin(t * 0.85) * 3.5,
-        ParamAngleY: 2.5 + Math.sin(t * 1.1) * 2.2,
-        ParamAngleZ: 3.2 + Math.sin(t * 0.65) * 1.8,
-        ParamBodyAngleX: Math.sin(t * 0.85 - 0.25) * 1.8,
-        ParamEyeBallX: Math.sin(t * 0.7) * 0.12,
-        ParamEyeBallY: 0.08 + Math.sin(t * 0.9) * 0.06,
-      };
+      out.ParamAngleX = Math.sin(t * 0.85) * 3.5;
+      out.ParamAngleY = 2.5 + Math.sin(t * 1.1) * 2.2;
+      out.ParamAngleZ = 3.2 + Math.sin(t * 0.65) * 1.8;
+      out.ParamBodyAngleX = Math.sin(t * 0.85 - 0.25) * 1.8;
+      out.ParamEyeBallX = Math.sin(t * 0.7) * 0.12;
+      out.ParamEyeBallY = 0.08 + Math.sin(t * 0.9) * 0.06;
+      return out;
     case 'thinking':
-      return {
-        ParamAngleX: -6.5 + Math.sin(t * 0.55) * 4.5,
-        ParamAngleY: 5.0 + Math.sin(t * 0.75) * 2.5,
-        ParamAngleZ: -7.5 + Math.cos(t * 0.6) * 2.8,
-        ParamBodyAngleX: -2.5 + Math.sin(t * 0.55) * 1.8,
-        ParamBodyAngleZ: -2.2 + Math.cos(t * 0.6) * 1.2,
-        ParamEyeBallX: -0.35 + Math.sin(t * 0.45) * 0.22,
-        ParamEyeBallY: 0.32 + Math.cos(t * 0.65) * 0.12,
-        ParamBrowLY: 0.12,
-        ParamBrowRY: -0.08,
-      };
+      out.ParamAngleX = -6.5 + Math.sin(t * 0.55) * 4.5;
+      out.ParamAngleY = 5.0 + Math.sin(t * 0.75) * 2.5;
+      out.ParamAngleZ = -7.5 + Math.cos(t * 0.6) * 2.8;
+      out.ParamBodyAngleX = -2.5 + Math.sin(t * 0.55) * 1.8;
+      out.ParamBodyAngleZ = -2.2 + Math.cos(t * 0.6) * 1.2;
+      out.ParamEyeBallX = -0.35 + Math.sin(t * 0.45) * 0.22;
+      out.ParamEyeBallY = 0.32 + Math.cos(t * 0.65) * 0.12;
+      out.ParamBrowLY = 0.12;
+      out.ParamBrowRY = -0.08;
+      return out;
     case 'speaking':
-      return {
-        ParamAngleX: Math.sin(t * 1.55) * 5.2,
-        ParamAngleY: Math.sin(t * 2.3) * 3.2,
-        ParamAngleZ: Math.cos(t * 1.15) * 3.4,
-        ParamBodyAngleX: Math.sin(t * 1.55 - 0.3) * 2.6,
-        ParamBodyAngleZ: Math.cos(t * 1.15 - 0.25) * 1.8,
-        ParamArmL: Math.sin(t * 1.8) * 0.12,
-        ParamArmR: Math.sin(t * 1.8 + 0.7) * 0.12,
-      };
+      out.ParamAngleX = Math.sin(t * 1.55) * 5.2;
+      out.ParamAngleY = Math.sin(t * 2.3) * 3.2;
+      out.ParamAngleZ = Math.cos(t * 1.15) * 3.4;
+      out.ParamBodyAngleX = Math.sin(t * 1.55 - 0.3) * 2.6;
+      out.ParamBodyAngleZ = Math.cos(t * 1.15 - 0.25) * 1.8;
+      out.ParamArmL = Math.sin(t * 1.8) * 0.12;
+      out.ParamArmR = Math.sin(t * 1.8 + 0.7) * 0.12;
+      return out;
     case 'working':
-      return {
-        ParamAngleX: 5.5 + Math.sin(t * 0.95) * 3.0,
-        ParamAngleY: -6.5 + Math.sin(t * 2.4) * 1.8,
-        ParamAngleZ: 2.5 + Math.cos(t * 0.8) * 1.6,
-        ParamBodyAngleX: 2.2 + Math.sin(t * 0.95) * 1.2,
-        ParamEyeBallX: 0.22 + Math.sin(t * 1.6) * 0.18,
-        ParamEyeBallY: -0.28 + Math.sin(t * 1.1) * 0.08,
-      };
+      out.ParamAngleX = 5.5 + Math.sin(t * 0.95) * 3.0;
+      out.ParamAngleY = -6.5 + Math.sin(t * 2.4) * 1.8;
+      out.ParamAngleZ = 2.5 + Math.cos(t * 0.8) * 1.6;
+      out.ParamBodyAngleX = 2.2 + Math.sin(t * 0.95) * 1.2;
+      out.ParamEyeBallX = 0.22 + Math.sin(t * 1.6) * 0.18;
+      out.ParamEyeBallY = -0.28 + Math.sin(t * 1.1) * 0.08;
+      return out;
     case 'error':
-      return {
-        ParamAngleX: Math.sin(t * 4.2) * 3.2,
-        ParamAngleY: -3.5,
-        ParamAngleZ: -6.5 + Math.sin(t * 2.1) * 1.5,
-        ParamBrowLY: -0.25,
-        ParamBrowRY: -0.25,
-        ParamBrowLAngle: -0.35,
-        ParamBrowRAngle: -0.35,
-        ParamEyeBallY: -0.1,
-      };
+      out.ParamAngleX = Math.sin(t * 4.2) * 3.2;
+      out.ParamAngleY = -3.5;
+      out.ParamAngleZ = -6.5 + Math.sin(t * 2.1) * 1.5;
+      out.ParamBrowLY = -0.25;
+      out.ParamBrowRY = -0.25;
+      out.ParamBrowLAngle = -0.35;
+      out.ParamBrowRAngle = -0.35;
+      out.ParamEyeBallY = -0.1;
+      return out;
   }
 }

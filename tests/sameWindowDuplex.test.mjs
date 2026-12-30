@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
-import { setTimeout as wait } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { createPcmRingEngine } from '../scripts/experiments/pcm-sink.worklet.mjs';
 import { voiceDevPlugin } from '../server/voiceDevPlugin.ts';
@@ -139,6 +138,8 @@ async function duplex(t, role = 'studio') {
 
 test('100 same-window gesture replacements leave every PCM quantum intact and release sparse channels', async t => {
   const { engine, ring, generation, sample, send, cuts } = await duplex(t);
+  let now = performance.now();
+  t.mock.method(performance, 'now', () => now);
   assert.ok(sample().ParamMouthOpenY > 0);
   for (let i = 0; i < 100; i++) {
     const angle = i % 2 === 0 ? 12 : -12;
@@ -153,7 +154,7 @@ test('100 same-window gesture replacements leave every PCM quantum intact and re
     assert.equal(engine.getPlaybackTelemetry().pcmGeneration, generation);
     assert.equal(engine.getPlaybackTelemetry().ownsOutput, true);
   }
-  await wait(270);
+  now += 270;
   sample();
   const released = sample();
   assert.equal(released.ParamAngleX, 0);
@@ -181,7 +182,7 @@ test('gesture, performance and speech stops are independent on the Pet connectio
   await send('interrupt', { scope: 'gesture' });
   await until(() => !engine.getPlaybackTelemetry().gestureActive);
   const speaking = sample();
-  assert.equal(speaking.ParamAngleY, 0);
+  assert.ok(speaking.ParamAngleY > 0 && speaking.ParamAngleY <= 2.2, 'only a speech accent remains');
   assert.ok(speaking.ParamMouthOpenY > 0);
   assert.equal(cuts(), 0);
   await send('perform', gesture);
@@ -210,6 +211,8 @@ test('gesture, performance and speech stops are independent on the Pet connectio
 
 test('Studio TTS temporarily overrides PCM while the silent gesture timeline and playout both advance', async t => {
   const { engine, send, cuts, ring } = await duplex(t);
+  let now = performance.now();
+  t.mock.method(performance, 'now', () => now);
   await send('perform', { track: 'gesture', durationSec: 5, keyframes: [
     { t: 0, params: { ParamAngleY: -10 } },
     { t: 5, ease: 'linear', params: { ParamAngleY: 10 } },
@@ -227,7 +230,7 @@ test('Studio TTS temporarily overrides PCM while the silent gesture timeline and
   const first = draw({ open: 0.94, form: 0.6, funnel: 0.5, pucker: 0.1 });
   assert.equal(first.ParamMouthOpenY, 0.94);
   assert.equal(first.ParamMouthPucker, 0.1);
-  await wait(20);
+  now += 20;
   const next = draw(null);
   assert.ok(next.ParamAngleY > first.ParamAngleY);
   assert.ok(next.ParamMouthOpenY > 0 && next.ParamMouthOpenY < 0.94);
@@ -318,29 +321,34 @@ test('voice plugin accepts a real loopback development socket and stays detached
   assert.ok(events.includes('session.closed'));
 });
 
-test('Co-Gaze leads with the eyes and immediately releases on new geometry, stale input or TTL', () => {
+test('Co-Gaze revokes geometry, stale input and TTL immediately while motion settles', () => {
   const frame = new HostRenderFrame();
   const driver = new AgentDriverEngine({ role: 'pet', onFocusTarget: point => frame.setFocusPoint(point, 100) });
   const point = { x: 780, y: 300, space: 'client-css', viewRevision: frame.getViewRevision(), ttlMs: 50 };
-  function draw(now) {
+  function draw(now, permitted = true) {
     const pose = createDefaultParams();
-    frame.resolveFocus(now, { x: 400, y: 300 }, 800, 600);
+    assert.equal(frame.resolveFocus(now, { x: 400, y: 300 }, 800, 600), permitted);
     stepAgentDriverInto(pose, driver, dt, frame);
     return pose;
   }
   driver.setFocusTarget(point);
   const first = draw(100);
   assert.ok(first.ParamEyeBallX > first.ParamAngleX / 22 && first.ParamAngleX > 0);
-  assert.ok(draw(120).ParamAngleX > first.ParamAngleX);
+  const peak = draw(120);
+  assert.ok(peak.ParamAngleX > first.ParamAngleX);
   frame.updateGeometry({ boundsDip: { x: 40, y: 20, width: 800, height: 600 }, scaleFactor: 2, viewRevision: 1 });
   assert.equal(frame.getViewRevision(), 1);
-  assert.deepEqual(draw(121), createDefaultParams());
+  const fading = draw(121, false);
+  assert.ok(fading.ParamAngleX > 0 && fading.ParamAngleX < peak.ParamAngleX);
   driver.setFocusTarget(point);
-  assert.deepEqual(draw(122), createDefaultParams());
+  assert.ok(draw(122, false).ParamAngleX < fading.ParamAngleX);
   driver.setFocusTarget({ ...point, space: 'screen-dip', viewRevision: 1, eyesOnly: true });
   const eyes = draw(149);
   assert.ok(eyes.ParamEyeBallX > 0);
   assert.equal(eyes.ParamAngleX, 0);
-  assert.deepEqual(draw(150), createDefaultParams());
+  const expired = draw(150, false);
+  assert.ok(expired.ParamEyeBallX > 0 && expired.ParamEyeBallX < eyes.ParamEyeBallX);
+  for (let i = 1; i < 36; i++) draw(150 + i * dt * 1000, false);
+  assert.deepEqual(draw(750, false), createDefaultParams());
   driver.dispose();
 });

@@ -204,6 +204,7 @@ interface QueuedClip extends DeliveryRole {
 }
 
 interface Gesture extends QueuedClip {
+  blendMode: 'add' | 'set';
   startedAtMs: number;
   durationSec: number;
   timeline: CompiledAgentTimeline;
@@ -312,7 +313,10 @@ export class AgentDriverEngine {
   private devPcmGeneration: number | null = null;
   private readonly pcmMouth = { ...VISEME_SHAPES.REST };
   private pcmRms = 0;
+  private pcmEnergyFloor = 0;
+  private pcmAccent = 0;
   private readonly statePose: PosePatch = {};
+  private readonly prosodyPose: PosePatch = {};
   private readonly finitePose: PosePatch = {};
   private readonly gesturePose: PosePatch = {};
   private readonly finiteMouth: PosePatch = {};
@@ -320,6 +324,7 @@ export class AgentDriverEngine {
   private readonly frame: ArbitrationInput = {
     base: {}, now: 0, candidates: [
       { source: 'pose', values: this.statePose },
+      { source: 'pose', values: this.prosodyPose },
       { source: 'pose', values: this.finitePose },
       { source: 'pose', values: this.gesturePose },
       { source: 'finite', values: this.finiteMouth, authorized: true },
@@ -331,13 +336,16 @@ export class AgentDriverEngine {
   private hasPersistentParams = false;
 
   private semanticState: AgentSemanticState = 'idle';
+  private explicitSemanticState = false;
   private stateStartedAtMs = performance.now();
   private persistentStateParams: Partial<Record<ParamId, number>> = {};
+  private persistentParamsExpireAtMs: number | null = null;
 
   private smoothedMouth: MouthShape = { ...VISEME_SHAPES.REST };
   private smoothedRms = 0;
   private lastAppliedParams: Partial<Record<ParamId, number>> = {};
   private blendOutParams: Partial<Record<ParamId, number>> | null = null;
+  private readonly blendBuffer: PosePatch = {};
   private blendOutRemaining = 0;
 
   constructor(hooks: AgentDriverHooks) {
@@ -476,6 +484,15 @@ export class AgentDriverEngine {
     return this.semanticState;
   }
 
+  /** Local voice events have no authority over an Agent's explicit state or pose. */
+  public setLiveSemanticHint(state: AgentSemanticState | null): void {
+    if (this.disposed || this.explicitSemanticState || (state && (this.paused || this.hasPersistentParams))) return;
+    const next = state ?? 'idle';
+    if (this.semanticState === next) return;
+    if (!this.active && this.semanticState !== 'idle' && next !== 'idle') this.enterBlendOut();
+    this.setSemanticState(next, this.persistentStateParams);
+  }
+
   public isControllingEyes(): boolean {
     return !this.disposed && !this.paused && !this.resolved.allowAutoBlink;
   }
@@ -485,7 +502,7 @@ export class AgentDriverEngine {
     return (
       this.active !== null ||
       this.startingClip || this.gesture !== null || this.devPcmGeneration !== null ||
-      this.blendOutRemaining > 0 ||
+      this.blendOutRemaining > 0 || this.pcmAccent > 0 ||
       this.semanticState !== 'idle' ||
       this.hasPersistentParams
     );
@@ -567,7 +584,7 @@ export class AgentDriverEngine {
   /** Called once per animation frame right before physics.update(). */
   public sample(working: ParamValues, dt: number): boolean {
     this.resolved.allowAutoBlink = true;
-    clearPatch(this.statePose);
+    clearPatch(this.prosodyPose);
     clearPatch(this.finitePose);
     clearPatch(this.gesturePose);
     clearPatch(this.finiteMouth);
@@ -575,6 +592,18 @@ export class AgentDriverEngine {
     if (this.disposed || this.paused) return false;
     const safeDt = clamp(dt, 0.001, 0.1);
     const now = performance.now();
+    if (this.persistentParamsExpireAtMs !== null && now >= this.persistentParamsExpireAtMs) {
+      // Snapshot just the expiring overrides, never a simultaneous finite clip.
+      this.enterBlendOut(this.statePose, this.persistentStateParams);
+      if (!this.active) {
+        delete this.lastAppliedParams.ParamEyeLOpen;
+        delete this.lastAppliedParams.ParamEyeROpen;
+      }
+      clearPatch(this.persistentStateParams);
+      this.hasPersistentParams = false;
+      this.persistentParamsExpireAtMs = null;
+    }
+    clearPatch(this.statePose);
     const resumed = this.firstFrameAfterResume;
     this.firstFrameAfterResume = false;
     const clip = this.active;
@@ -583,7 +612,7 @@ export class AgentDriverEngine {
 
     if (this.semanticState !== 'idle' || this.hasPersistentParams) {
       const elapsedSec = (now - this.stateStartedAtMs) / 1000;
-      if (this.semanticState !== 'idle') Object.assign(this.statePose, sampleSemanticStateMotion(this.semanticState, elapsedSec));
+      if (this.semanticState !== 'idle') sampleSemanticStateMotion(this.semanticState, elapsedSec, this.statePose);
       Object.assign(this.statePose, this.persistentStateParams);
       const alpha = resumed ? 1 : 1 - Math.exp(-8.5 * safeDt);
       for (const k in this.statePose) {
@@ -599,7 +628,7 @@ export class AgentDriverEngine {
       touched = true;
     }
 
-    if (!clip && this.blendOutRemaining > 0 && this.blendOutParams) {
+    if (this.blendOutRemaining > 0 && this.blendOutParams) {
       this.blendOutRemaining = Math.max(0, this.blendOutRemaining - safeDt);
       const ratio = this.blendOutRemaining / BLEND_OUT_SEC;
       const weight = ratio * ratio * (3 - 2 * ratio);
@@ -609,7 +638,7 @@ export class AgentDriverEngine {
       }
       if (this.blendOutRemaining <= 0.0001) {
         this.blendOutParams = null;
-        if (this.semanticState === 'idle') clearPatch(this.lastAppliedParams);
+        if (!clip && this.semanticState === 'idle' && !this.hasPersistentParams) clearPatch(this.lastAppliedParams);
       }
       touched = true;
     }
@@ -620,6 +649,14 @@ export class AgentDriverEngine {
     if (gesture) {
       const elapsed = (now - gesture.startedAtMs) / 1000;
       evaluateCompiledAgentKeyframes(gesture.timeline, elapsed, this.gesturePose);
+      if (gesture.blendMode === 'add') {
+        // Arbitration clamps the sum to each PARAM_DEFINITIONS range.
+        for (const key in this.gesturePose) {
+          const id = key as ParamId;
+          const baseline = this.finitePose[id] ?? this.statePose[id] ?? working[id] ?? 0;
+          this.gesturePose[id] = baseline + this.gesturePose[id]!;
+        }
+      }
       if (elapsed >= gesture.durationSec) this.finishGesture(gesture);
       touched = true;
     }
@@ -630,6 +667,12 @@ export class AgentDriverEngine {
       if (clip) releaseMouth(this.lastAppliedParams);
       touched = true;
     }
+    if (this.pcmAccent > 0) {
+      this.applyAccent('ParamBrowLY', working, 0.14);
+      this.applyAccent('ParamBrowRY', working, 0.14);
+      this.applyAccent('ParamAngleY', working, 2.2);
+      touched = true;
+    }
     if (touched) {
       this.frame.base = working;
       this.frame.now = now;
@@ -638,30 +681,48 @@ export class AgentDriverEngine {
     return touched;
   }
 
+  private applyAccent(id: ParamId, working: ParamValues, lift: number): void {
+    if (this.persistentStateParams[id] !== undefined || this.finitePose[id] !== undefined ||
+        this.gesturePose[id] !== undefined) return;
+    this.prosodyPose[id] = (this.statePose[id] ?? working[id] ?? 0) + lift * this.pcmAccent;
+  }
+
   private sampleDevPcmMouth(working: PosePatch, dt: number, resumed: boolean): boolean {
     const frame = this.devPcmSource && this.ownsDevPcmOutput() ? this.devPcmSource.sample() : null;
-    if (!frame && this.devPcmGeneration === null) return false;
-    if (frame?.generation !== this.devPcmGeneration) {
+    const closing = !frame && this.devPcmGeneration !== null;
+    if (!frame && !closing && !this.pcmAccent) return false;
+    if ((frame?.generation ?? null) !== this.devPcmGeneration) {
       this.devPcmGeneration = frame?.generation ?? null;
       this.pcmRms = 0;
+      this.pcmEnergyFloor = 0;
+      if (frame) this.pcmAccent = 0;
       Object.assign(this.pcmMouth, VISEME_SHAPES.REST);
     }
-    if (frame) {
-      const energy = clamp((frame.rms - 0.015) * 5.2, 0, 1);
+    const energy = frame && Number.isFinite(frame.rms) ? clamp((frame.rms - 0.015) * 5.2, 0, 1) : 0;
+    // Positive contrast against a slower envelope emphasizes attacks, not sustained volume.
+    // Ignore small RMS differences between adjacent audio quanta of a steady tone.
+    const rise = Math.max(0, energy - this.pcmEnergyFloor - 0.025);
+    this.pcmEnergyFloor = lerp(this.pcmEnergyFloor, energy, 1 - Math.exp(-7 * dt));
+    this.pcmAccent = lerp(this.pcmAccent, rise, 1 - Math.exp(-(rise > this.pcmAccent ? 24 : 16) * dt));
+    if (this.pcmAccent < 1e-3) this.pcmAccent = 0;
+    if (!frame && (!closing || this.finiteMouth.ParamMouthOpenY !== undefined)) return false;
+    if (energy > 0) {
       const alpha = 1 - Math.exp(-(energy > this.pcmRms ? 28 : 14) * dt);
       this.pcmRms = resumed ? energy : lerp(this.pcmRms, energy, alpha);
       const mAlpha = resumed ? 1 : 1 - Math.exp(-20 * dt);
       this.pcmMouth.open = lerp(this.pcmMouth.open, this.pcmRms, mAlpha);
       this.pcmMouth.form = lerp(this.pcmMouth.form, 0.25 + this.pcmRms * 0.25, mAlpha);
       this.pcmMouth.funnel = lerp(this.pcmMouth.funnel, this.pcmRms * 0.35, mAlpha);
-    } else if (this.finiteMouth.ParamMouthOpenY !== undefined) {
-      return false;
+    } else {
+      this.pcmRms = 0;
+      Object.assign(this.pcmMouth, VISEME_SHAPES.REST);
     }
     // One rest frame closes a cut stream. All subsequent frames release its channels.
     working.ParamMouthOpenY = this.pcmMouth.open;
     working.ParamMouthForm = this.pcmMouth.form;
     working.ParamMouthFunnel = this.pcmMouth.funnel;
     working.ParamMouthPucker = this.pcmMouth.pucker;
+    for (let i = 0; i < FINE_MOUTH_PARAMS.length; i++) working[FINE_MOUTH_PARAMS[i]] = 0;
     return true;
   }
 
@@ -725,7 +786,10 @@ export class AgentDriverEngine {
       dropped.push(...this.queue.filter(matches));
       this.queue = this.queue.filter(clip => !matches(clip));
     }
-    if (resetState) this.setSemanticState('idle', {});
+    if (resetState) {
+      this.explicitSemanticState = false;
+      this.setSemanticState('idle', {});
+    }
     if (!current && !dropped.length && requestId && !primaryOnly) {
       this.emitEvent('interrupted', { requestId });
     }
@@ -747,6 +811,7 @@ export class AgentDriverEngine {
     const { payload } = clip;
     const gesture: Gesture = {
       ...clip,
+      blendMode: payload.blendMode === 'add' ? 'add' : 'set',
       startedAtMs: performance.now(),
       durationSec: resolveClipDurationSec(payload, getKeyframesDurationSec(payload.keyframes), 0),
       timeline: compileAgentKeyframes(payload.keyframes),
@@ -950,7 +1015,7 @@ export class AgentDriverEngine {
         return;
       }
       const gesture = payload.track === 'gesture' ||
-        (payload.version === 1 && !payload.speech && !payload.characterId && !payload.record);
+        (payload.track === undefined && payload.version === 1 && !payload.speech && !payload.characterId && !payload.record);
       const sameRig = Boolean(this.characterLoad && payload.characterId &&
         payload.characterId === this.startingClipReq?.payload.characterId);
       if (mode === 'interrupt') {
@@ -1048,6 +1113,11 @@ export class AgentDriverEngine {
           : nextState === 'idle'
             ? {}
             : this.persistentStateParams;
+      if (payload.state) this.explicitSemanticState = payload.state !== 'idle';
+      if (hasValidParams || clearParams || nextState === 'idle') this.persistentParamsExpireAtMs = null;
+      if (typeof payload.ttlMs === 'number' && Number.isFinite(payload.ttlMs) && payload.ttlMs > 0) {
+        this.persistentParamsExpireAtMs = performance.now() + payload.ttlMs;
+      }
       this.setSemanticState(nextState, nextParams);
     }
     this.emitEvent('state', {
@@ -1069,20 +1139,28 @@ export class AgentDriverEngine {
       this.enterBlendOut();
     }
     this.semanticState = nextState;
-    this.stateStartedAtMs = performance.now();
     this.persistentStateParams = nextParams;
     this.hasPersistentParams = Object.keys(nextParams).length > 0;
+    if (!this.hasPersistentParams) this.persistentParamsExpireAtMs = null;
     if (prevState !== nextState) {
+      this.stateStartedAtMs = performance.now();
       this.hooks.onStateChange?.(nextState);
     }
   }
 
-  private enterBlendOut(): void {
+  private enterBlendOut(source = this.lastAppliedParams, expired?: PosePatch): void {
     if (this.paused) return;
-    if (Object.keys(this.lastAppliedParams).length > 0) {
-      this.blendOutParams = { ...this.lastAppliedParams };
-      this.blendOutRemaining = BLEND_OUT_SEC;
+    clearPatch(this.blendBuffer);
+    let pending = false;
+    for (const key in source) {
+      const id = key as ParamId;
+      // Holding either eyelid in the fade would continue suppressing auto-blink.
+      if (expired && (expired[id] === undefined || id === 'ParamEyeLOpen' || id === 'ParamEyeROpen')) continue;
+      this.blendBuffer[id] = source[id];
+      pending = true;
     }
+    this.blendOutParams = pending ? this.blendBuffer : null;
+    this.blendOutRemaining = pending ? BLEND_OUT_SEC : 0;
   }
 
   private async startClip(queued: QueuedClip, reusePendingRig = false): Promise<void> {
@@ -1628,7 +1706,7 @@ export class AgentDriverEngine {
 
     // 1. Subtle alive speaking cadence when talking without explicit head keyframes
     if (clip.payload.speech && !clip.speechInterrupted && !clip.hasExplicitHeadKeyframes) {
-      const speakMotion = sampleSemanticStateMotion('speaking', elapsedSec);
+      const speakMotion = sampleSemanticStateMotion('speaking', elapsedSec, frameApplied);
       for (const k in speakMotion) {
         const pid = k as ParamId;
         frameApplied[pid] = lerp(this.statePose[pid] ?? working[pid] ?? 0, speakMotion[pid]!, 0.72);

@@ -33,7 +33,8 @@ test('hot-toggle releases the live overlay and manual edits hold off the next ex
   assert.ok(draw(11) > 0.8);
   frame.setAutoEnabled(false);
   assert.equal(frame.getAutoEnabled(), false);
-  assert.equal(draw(1 / 60), manual.ParamCheek);
+  const fading = draw(1 / 60);
+  assert.ok(fading < 0.9 && fading > 0.75);
   assert.equal(draw(30), manual.ParamCheek);
   frame.setAutoEnabled(true);
   assert.equal(draw(1 / 60), manual.ParamCheek);
@@ -154,7 +155,20 @@ test('manual expression selection releases the overlay and holds the chain for 2
   assert.ok(state.activePreset);
 });
 
-test('webcam/agent pause releases the overlay at once and does not advance the chain', () => {
+test('a second of speech counts toward the manual hold without cancelling it', () => {
+  const state = createPetAutoExpressionState();
+  const presets = makePresets(2);
+  noteManualPetExpression(state);
+  assert.equal(step(state, presets, 8), false);
+  assert.equal(step(state, presets, 1, { paused: true }), false);
+  assert.equal(step(state, presets, 15.99), false);
+  assert.equal(step(state, presets, 0.02), true);
+  noteManualPetExpression(state);
+  resetPetAutoExpressionState(state);
+  assert.equal(step(state, presets, 11), true);
+});
+
+test('webcam/agent pause releases the preset at once and does not advance the chain', () => {
   const presets = makePresets(4);
   const state = createPetAutoExpressionState();
   step(state, presets, 11, { rng: () => 0 });
