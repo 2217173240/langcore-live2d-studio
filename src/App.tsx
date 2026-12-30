@@ -4893,7 +4893,10 @@ export function App() {
         const look = parsePreset(await file.text());
         if (!rig || rig !== manifestRef.current) throw new Error('Rig not ready');
         const current = captureHistorySnapshot(t.importLook);
-        const { preset, adapted } = fitLookToRig(look, current, PARAM_DEFINITIONS);
+        const { preset, adapted, changed } = fitLookToRig(look, current, PARAM_DEFINITIONS);
+        if (!changed && Object.keys(current.exprPartOverrides ?? {}).length === 0) {
+          return showToast(t.lookUnchanged);
+        }
         pushHistory(t.importLook);
         applyHistorySnapshot({ ...preset, exprPartOverrides: {} });
         showToast(adapted ? t.lookAdapted : t.toastLookImported, { canUndo: true });
@@ -4901,7 +4904,7 @@ export function App() {
         showToast(t.toastImportFailed);
       }
     },
-    [applyHistorySnapshot, captureHistorySnapshot, pushHistory, showToast, t.importLook, t.lookAdapted, t.toastLookImported, t.toastImportFailed]
+    [applyHistorySnapshot, captureHistorySnapshot, pushHistory, showToast, t.importLook, t.lookAdapted, t.lookUnchanged, t.toastLookImported, t.toastImportFailed]
   );
 
   const [cubismExportBusy, setCubismExportBusy] = useState(false);

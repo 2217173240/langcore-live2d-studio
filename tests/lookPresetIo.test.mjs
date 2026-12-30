@@ -121,3 +121,23 @@ test('cross-character import only updates common layers and supported parameters
   assert.deepEqual(current, makePreset());
   assert.equal(fitLookToRig(current, current, []).adapted, false);
 });
+
+test('only effective changes in fitted looks count as edits, irrespective of file labels and field order', () => {
+  const defs = [
+    { id: 'paramAngleX', min: -30, max: 30 },
+    { id: 'paramEyeLOpen', min: 0, max: 1.25 },
+    { id: 'paramMouthOpenY', min: 0, max: 1 },
+  ];
+  const current = makePreset();
+  const changed = (patch) => fitLookToRig({ ...current, ...patch }, current, defs).changed;
+  assert.equal(changed({
+    label: 'Renamed',
+    params: { ...current.params, unsupported: 42 },
+    partStates: { cat_ear_l: { opacity: 0.5, visible: false }, hair_01: { opacity: 1, visible: true } },
+  }), false);
+  assert.equal(changed({ activeExpressionId: 'default' }), true);
+  assert.equal(changed({ activeVowelId: null }), true);
+  assert.equal(changed({ params: { ...current.params, paramAngleX: 3 } }), true);
+  assert.equal(changed({ physicsConfig: { ...current.physicsConfig, enabled: false } }), true);
+  assert.equal(changed({ partStates: { hair_01: { visible: true, opacity: 0.4 } } }), true);
+});

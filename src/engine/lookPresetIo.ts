@@ -187,6 +187,11 @@ export function parsePreset(text: string): LookPreset {
 }
 
 
+function sameValues<T extends object>(a: T, b: T): boolean {
+  const keys = Object.keys(a) as (keyof T)[];
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && a[key] === b[key]);
+}
+
 /** Resolve old or cross-character looks against the active rig, never replacing unrelated parts. */
 export function fitLookToRig(look: LookPreset, current: LookPreset, definitions: readonly ParamDefinition[]) {
   const params = { ...current.params };
@@ -202,5 +207,11 @@ export function fitLookToRig(look: LookPreset, current: LookPreset, definitions:
     else adapted = true;
   }
   adapted ||= Object.keys(look.partStates).length !== Object.keys(partStates).length;
-  return { preset: { ...look, params, partStates }, adapted };
+  // History records the fitted state. Labels and unsupported source layers do not affect it.
+  const changed = look.activeExpressionId !== current.activeExpressionId ||
+    look.activeVowelId !== current.activeVowelId ||
+    !sameValues(params, current.params) ||
+    !sameValues(look.physicsConfig, current.physicsConfig) ||
+    Object.keys(partStates).some((id) => !sameValues(partStates[id], current.partStates[id]));
+  return { preset: { ...look, params, partStates }, adapted, changed };
 }
