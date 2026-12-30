@@ -75,7 +75,6 @@ import {
   PhysicsEditor,
 } from './StudioEditors';
 import { LanguageSwitcher } from './LanguageSwitcher';
-import { StudioBrand } from './BrandLinkWithGuide';
 import { WorkshopShelf } from './WorkshopShelf';
 
 export type MobileSheetId =
@@ -303,7 +302,6 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
         style={{ top: 'max(8px, env(safe-area-inset-top))' }}
       >
         <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <StudioBrand compact />
           <CharacterSwitcher
             activeCharacterId={activeCharacterId}
             onSelectCharacter={onSelectCharacter}

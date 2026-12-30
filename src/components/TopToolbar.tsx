@@ -21,7 +21,6 @@ import {
 import type { CharacterId, RenderOptions, TrackingMode } from '../types/live2d';
 import { useI18n } from '../i18n/translations';
 import { LanguageSwitcher } from './LanguageSwitcher';
-import { StudioBrand } from './BrandLinkWithGuide';
 import { CharacterSwitcher } from './CharacterSwitcher';
 import { Md3BackdropSelect } from './Md3BackdropSelect';
 import type { Md3Backdrop } from '../stage/md3Backdrops';
@@ -268,9 +267,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
         data-tour="header"
         className="studio-desktop-header fixed top-3 left-3 right-3 z-30 h-13 px-3 rounded-[18px] hig-material flex items-center justify-between gap-2"
       >
-        {/* Left: Studio Brand + Character Switcher Capsule */}
+        {/* Left: Character Switcher Capsule */}
         <div className="flex items-center gap-2 shrink-0 pl-1">
-          <StudioBrand />
           <CharacterSwitcher
             activeCharacterId={activeCharacterId}
             onSelectCharacter={onSelectCharacter}

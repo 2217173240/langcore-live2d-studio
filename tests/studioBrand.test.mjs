@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
 
-test('desktop and mobile brand labels are noninteractive, retaining community destinations', async (t) => {
+test('desktop and mobile toolbars omit the standalone brand, retaining character and community controls', async (t) => {
   const vite = await createServer({
     configFile: false,
     logLevel: 'silent',
@@ -13,15 +11,15 @@ test('desktop and mobile brand labels are noninteractive, retaining community de
     optimizeDeps: { noDiscovery: true },
   });
   t.after(() => vite.close());
-  const { StudioBrand, QQ_GROUP_URL, X_POST_URL, BILIBILI_URL, DISCORD_URL, GITHUB_REPO_URL } =
+  const { QQ_GROUP_URL, X_POST_URL, BILIBILI_URL, DISCORD_URL, GITHUB_REPO_URL } =
     await vite.ssrLoadModule('/src/components/BrandLinkWithGuide.tsx');
-  for (const compact of [false, true]) {
-    const html = renderToStaticMarkup(createElement(StudioBrand, { compact }));
-    assert.match(html, /class="studio-brand /);
-    assert.match(html, />LangCore</);
-    assert.doesNotMatch(html, /<a\b|<button\b|\bhref=|\btabindex=/i);
-    assert.equal(html.includes('class="brand-short">LC<'), compact);
+  for (const file of ['TopToolbar.tsx', 'MobileStudioChrome.tsx']) {
+    const source = readFileSync(new URL(`../src/components/${file}`, import.meta.url), 'utf8');
+    assert.match(source, /<CharacterSwitcher\b/);
+    assert.doesNotMatch(source, /<StudioBrand\b|<BrandLink\b|brand-short|studio-brand/);
   }
+  const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /studio-brand|brand-short|brand-full/);
   for (const [url, hostname] of [
     [QQ_GROUP_URL, 'qm.qq.com'], [X_POST_URL, 'x.com'], [BILIBILI_URL, 'www.bilibili.com'],
     [DISCORD_URL, 'discord.gg'], [GITHUB_REPO_URL, 'github.com'],
