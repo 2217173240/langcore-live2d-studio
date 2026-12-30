@@ -1250,7 +1250,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     const target = data.target && VALID_TARGETS.has(data.target) ? data.target : action === 'perform' ? 'primary' : 'all';
     const mode: AgentPerformMode = data.mode === 'interrupt' ? 'interrupt' : 'queue';
     const requestId = nextRequestId(action, data.requestId);
-    const targets = resolveTargets(target).filter(c => action === 'interrupt' || !c.capabilities.paused);
+    const targets = resolveTargets(target).filter(c => action !== 'perform' || !c.capabilities.paused);
     const command = { ...data, target,
       ...(action === 'perform' && { mode, track: data.track ?? 'performance' }),
       ...(action === 'interrupt' && { scope: data.scope ?? 'all', resetState: Boolean(data.resetState) }),

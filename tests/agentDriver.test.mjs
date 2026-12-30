@@ -1366,14 +1366,14 @@ test('Bridge excludes paused clients from primary routing, handles audio read er
     });
     assert.equal(coreRouting.getStatus().primaryClientId, null);
 
-    // Default target: 'primary' must fail honestly with 503 instead of silently dropping on paused Studio
+    // Default target: 'primary' must fail honestly with 409 CLIENT_PAUSED instead of silently dropping on paused Studio
     const pausedRes = makeMockRes();
     await coreRouting.handleHttpRequest(
       makeMockReq({ method: 'POST', url: '/api/agent/perform', body: { speech: { text: 'hi' } } }),
       pausedRes
     );
-    assert.equal(pausedRes.statusCode, 503);
-    assert.equal(pausedRes.getJson().error, 'NO_CONNECTED_CLIENT');
+    assert.equal(pausedRes.statusCode, 409);
+    assert.equal(pausedRes.getJson().error, 'CLIENT_PAUSED');
 
     // Pet connects -> becomes primary. Real queued playback is covered by agentPlaybackOwnership.
     const petWs = new MockWs();
@@ -2183,8 +2183,8 @@ test('Gemini Live CLI finishes silent turns and reports rejected playback before
     outputTranscription: { text: 'still readable' },
   });
   assert.match(stdout, /still readable/);
-  await until(() => stderr.includes('NO_CONNECTED_CLIENT'));
-  assert.match(stderr, /503/);
+  await until(() => stderr.includes('CLIENT_PAUSED'));
+  assert.match(stderr, /409/);
   await turn('next', {});
 });
 

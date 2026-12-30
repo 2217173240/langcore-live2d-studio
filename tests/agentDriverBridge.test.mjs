@@ -42,12 +42,14 @@ test('paused targets are distinct from missing roles and still receive interrupt
   await once(ws, 'message');
   await report(ws, { ...caps, paused: true });
   for (const target of ['studio', 'primary', 'all']) {
-    for (const action of ['perform', 'state']) {
-      const rejected = await command(base, action, { target }, 409);
-      assert.equal(rejected.error, 'CLIENT_PAUSED');
-      assert.equal(rejected.deliveredTo, 0);
-    }
+    const rejected = await command(base, 'perform', { target }, 409);
+    assert.equal(rejected.error, 'CLIENT_PAUSED');
+    assert.equal(rejected.deliveredTo, 0);
   }
+  const pausedPrimaryState = await command(base, 'state', { target: 'primary' }, 409);
+  assert.equal(pausedPrimaryState.error, 'CLIENT_PAUSED');
+  assert.equal(pausedPrimaryState.deliveredTo, 0);
+  assert.equal((await command(base, 'state', { target: 'studio', state: 'listening' }, 202)).deliveredTo, 1);
   assert.equal((await command(base, 'perform', { target: 'pet' }, 503)).error, 'NO_CONNECTED_CLIENT');
   assert.equal((await command(base, 'interrupt', { target: 'studio' }, 202)).deliveredTo, 1);
 });

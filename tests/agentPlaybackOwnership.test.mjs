@@ -65,8 +65,10 @@ test('mouth-only and paused playback leave blinking to the render loop', { timeo
   await until(() => status().clients.some(c => c.role === 'studio' && c.paused));
   const command = { target: 'studio', durationSec: 10, keyframes: [{ t: 0, params: { ParamAngleX: 13 } }] };
   const rejected = await fetch(base + 'perform', { method: 'POST', body: JSON.stringify(command) });
-  assert.equal(rejected.status, 503);
-  assert.equal((await rejected.json()).deliveredTo, 0);
+  assert.equal(rejected.status, 409);
+  const rejectedBody = await rejected.json();
+  assert.equal(rejectedBody.error, 'CLIENT_PAUSED');
+  assert.equal(rejectedBody.deliveredTo, 0);
 
   studio.setPaused(false);
   await until(() => status().primaryClientId !== null);

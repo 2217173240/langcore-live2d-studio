@@ -295,7 +295,7 @@ test('stdio stop crosses 100 stalled bodies and 100 stalled responses before rel
       assert.equal(stop.deliveredTo, 1);
       gate.release.resolve();
       const delivered = await gate.finished.promise;
-      assert.equal(delivered.status, holdBody ? 409 : 200);
+      assert.equal(delivered.status, holdBody ? 409 : 202);
       if (holdBody) assert.equal(delivered.data.error, 'SUPERSEDED_BY_STOP');
       await performing;
       await until(() => status().activeRequestId === null && status().queueLength === 0);

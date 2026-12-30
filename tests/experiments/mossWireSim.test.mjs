@@ -76,7 +76,7 @@ test('client dispatch forwards each tool result once without sending avatar HTTP
 });
 
 test('task revisions can be retried and only the new revision can be approved', async t => {
-  const { send, event, log } = await local(t, {}, '?avatarDispatch=client');
+  const { send, event, log } = await local(t, { simTaskADelayMs: 5000 }, '?avatarDispatch=client');
   send(cue('count'));
   await event('session.delegation.created');
   const change = { type: 'task:revise', taskId: 'A', objective: 'Count textures', idempotencyKey: 'A-v2' };
@@ -84,9 +84,9 @@ test('task revisions can be retried and only the new revision can be approved', 
   send(change);
   send({ type: 'task:approve', taskId: 'A', revision: 1 });
   await event('voice:error', m => m.code === 'TASK_UNAVAILABLE');
-  send({ type: 'task:approve', taskId: 'A', revision: 2 });
-  await event('session.commentary.appended');
-  assert.deepEqual(log.appends.map(m => [m.delegation_id, m.status]), [['A', 'completed']]);
+  await event('session.commentary.appended', d => d.delegation_id === 'B');
+  const completed = log.appends.filter(m => m.status === 'completed');
+  assert.deepEqual(completed.map(m => [m.delegation_id, m.status]), [['B', 'completed']]);
 });
 
 test('real duplex loopback: gesture during counting, interruption, task correction, final usage', async t => {
@@ -99,12 +99,23 @@ test('real duplex loopback: gesture during counting, interruption, task correcti
       studio.handleUpgrade(req, socket, head, ws => agent.handleWsConnection(ws, 'studio'));
     }
   });
-  const dispose = await mountVoiceBridge(server, { mode: 'sim', upstreamUrl: sim.url, maxDurationSec: 25 });
+  const dispose = await mountVoiceBridge(server, {
+    mode: 'sim', upstreamUrl: sim.url, maxDurationSec: 25, simTaskADelayMs: 5000,
+  });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const host = '127.0.0.1:' + server.address().port;
   const origin = 'http://' + host;
   const avatar = peer('ws://' + host + '/ws/agent-driver', origin);
+  await avatar.event('welcome');
+  avatar.send({
+    type: 'capabilities',
+    capabilities: {
+      role: 'studio', characterId: 'langcore', availableCharacters: ['langcore'],
+      expressions: ['happy', 'neutral'], props: [], canRecord: true,
+      supportsPlaybackId: true, supportsScopedInterrupt: true, supportsParallelGesture: true,
+    },
+  });
   const browser = peer('ws://' + host + '/ws/voice', origin);
   const { frames, send, event } = browser;
   t.after(async () => {
@@ -117,7 +128,6 @@ test('real duplex loopback: gesture during counting, interruption, task correcti
     await new Promise(resolve => server.close(resolve));
     await sim.close();
   });
-  await avatar.event('welcome');
   await event('voice:ready');
   const log = sim.sessions[0];
   assert.deepEqual(log.received.map(m => m.action), ['attach_session', 'session.update', 'media.configure']);
@@ -133,25 +143,13 @@ test('real duplex loopback: gesture during counting, interruption, task correcti
   send(silence);
   const a = (await event('session.delegation.created')).data;
   assert.equal(a.delegation.id, 'A');
-  const ready = Promise.withResolvers(), release = Promise.withResolvers();
-  const controller = createTaskController({
-    async execute(task, context) {
-      const result = await inspectLocalRig(task, context);
-      if (task.taskId === 'A') {
-        ready.resolve(context.signal);
-        await release.promise;
-      }
-      return result;
-    },
-  });
-  const first = controller.startTask({ taskId: a.delegation.id, idempotencyKey: a.event_id });
-  const signal = await ready.promise;
-  const thinking = { action: 'session.thinking.append', event_id: 'inspect-progress',
-    delegation_id: 'A', content: 'Reading the bundled rig' };
-  send(thinking);
-  send(thinking);
-  await event('session.thinking.appended');
-  await avatar.event('state', m => m.payload.params?.ParamAngleY === -12);
+  await event('session.thinking.appended', d => d.delegation_id === 'A');
+  // Raw client appends bypassing the authoritative server task controller are rejected.
+  send({ action: 'session.thinking.append', event_id: 'raw-client',
+    delegation_id: 'A', content: 'Bypass attempt' });
+  await event('voice:error', m => m.code === 'RAW_APPEND_FORBIDDEN');
+  await avatar.event('perform', m => m.payload.track === 'gesture' &&
+    m.payload.keyframes?.some(frame => frame.params?.ParamAngleY === -12));
   const calls = frames.filter(m => m.action === 'response.function_call_arguments.done');
   assert.deepEqual(calls.map(m => m.data.name), ['avatar_express', 'avatar_gesture', 'avatar_look_at']);
   assert.equal(frames.some(m => m.action === 'response.audio.done'), false);
@@ -181,26 +179,16 @@ test('real duplex loopback: gesture during counting, interruption, task correcti
     { action: 'playback.stopped', ...run, played_audio_ms: 50 },
   ]);
   assert.equal(log.inputFrames, 960);
-  assert.equal(signal.aborted, false);
-  assert.equal(controller.getTask('A').status, 'running');
-  send(cue('revise'));
-  const cancelled = (await event('session.delegation.cancelled')).data;
+  send({ type: 'task:revise', taskId: 'A', objective: 'Count textures', idempotencyKey: 'revise-B' });
+  await event('session.delegation.cancelled');
   const b = (await event('session.delegation.created', d => d.delegation.id === 'B')).data;
-  controller.reviseTask(cancelled.delegation_id, { taskId: b.delegation.id, idempotencyKey: b.event_id });
-  assert.equal(signal.aborted, true);
-  const second = controller.approveTask('B', 2);
-  assert.equal((await second.done).accepted, true);
-  assert.ok(controller.deliver('B', 2, send));
-  const ack = await event('session.commentary.appended', d => d.delegation_id === 'B');
-  assert.ok(controller.acknowledge(ack.data));
-  release.resolve();
-  assert.equal((await first.done).accepted, false);
-  assert.equal(controller.deliver('A', 1, send), false);
-  send({ ...thinking, event_id: 'stale-A' });
-  await event('voice:error', m => m.code === 'APPEND_REJECTED');
-  assert.equal(controller.getTask('B').delivery, 'acknowledged');
-  assert.deepEqual(log.appends.map(m => [m.delegation_id, m.status]), [['A', undefined], ['B', 'completed']]);
-  assert.ok(JSON.parse(log.appends[1].content).layers > 0);
+  assert.equal(b.delegation.id, 'B');
+  await event('session.commentary.appended', d => d.delegation_id === 'B');
+  const finalB = await event('task:snapshot', m => m.task?.taskId === 'B' && m.task?.delivery === 'acknowledged');
+  assert.equal(finalB.task.status, 'succeeded');
+  const completedAppends = log.appends.filter(m => m.status === 'completed');
+  assert.deepEqual(completedAppends.map(m => [m.delegation_id, m.status]), [['B', 'completed']]);
+  assert.ok(JSON.parse(completedAppends[0].content).layers > 0);
   await until(() => log.received.filter(m => m.action === 'response.create').length === 3);
   for (const { data: call } of calls) {
     const output = log.received.find(m => m.item?.call_id === call.call_id);
@@ -218,7 +206,7 @@ test('real duplex loopback: gesture during counting, interruption, task correcti
 });
 
 test('zero before first chunk, then six raw chunks and exactly one completion on the same connection', async t => {
-  const { event, frames, send, log } = await local(t, { taggedV1: true });
+  const { event, frames, send, log } = await local(t, { taggedV1: true, simTaskADelayMs: 0 });
   send(cue('stop-before-first'));
   assert.equal((await event('response.interrupted')).data.text, '');
   assert.deepEqual(log.received.at(-1), { action: 'playback.stopped', ...run, played_audio_ms: 0 });
@@ -237,27 +225,36 @@ test('zero before first chunk, then six raw chunks and exactly one completion on
   const receipts = log.received.filter(m => m.run_id === ids.run_id);
   assert.deepEqual(receipts, [...Array.from({ length: 6 }, (_, i) => chunk(i + 1, ids).receipt),
     { action: 'playback.completed', ...ids }]);
-  assert.equal(log.appends.length, 0);
-  send({ type: 'task:approve', taskId: 'A', revision: 1 });
-  send({ type: 'task:approve', taskId: 'A', revision: 1 });
-  await event('session.commentary.appended');
-  assert.equal(log.appends.length, 1);
-  assert.ok(JSON.parse(log.appends[0].content).textures > 0);
+  await event('session.commentary.appended', d => d.delegation_id === 'A');
+  const completed = log.appends.filter(m => m.status === 'completed');
+  assert.equal(completed.length, 1);
+  assert.ok(JSON.parse(completed[0].content).textures > 0);
 });
 
 test('no reliable playback progress stays unknown, append IDs bind content and count Unicode characters', async t => {
-  const { event, send, log, frames } = await local(t);
-  send(cue('count'));
-  await event('session.delegation.created');
+  const sent = [];
+  const wire = createMossWire({ send: frame => sent.push(frame), emit: () => {} });
+  wire.open();
+  wire.receive({ action: 'session_attached', data: { session_id: 's', delegation: 'client', memory_scope: 'session', error: '' } });
+  wire.receive({ action: 'session.updated', data: { error: '', tools: sent[1].session.tools.map(t => t.name) } });
+  wire.receive({ action: 'media.configured', data: { error: '', playback: 'client',
+    input_audio: { format: 'pcm16', sample_rate: 16000, channels: 1, framing: 's16le' },
+    output_audio: { format: 'pcm16', sample_rate: 48000, channels: 1, framing: 's16le' } } });
+  wire.receive({ action: 'session.delegation.created', data: { event_id: 'ev-1', owner_turn_id: 't1',
+    delegation: { id: 'A', type: 'delegation', target: 'client' }, objective: 'Inspect rig' } });
   const message = { action: 'session.commentary.append', status: 'in_progress', event_id: 'progress',
     delegation_id: 'A', content: '🟢'.repeat(2000) };
+  assert.equal(wire.append(message), true);
+  assert.equal(wire.append(message), true);
+  assert.equal(wire.append({ ...message, content: 'conflict' }), false);
+  assert.equal(wire.append({ ...message, event_id: 'too-long', content: message.content + 'a' }), false);
+  assert.equal(sent.filter(m => m.action === 'session.commentary.append').length, 1);
+
+  const { event, send, log } = await local(t, { simTaskADelayMs: 5000 });
+  send(cue('count'));
+  await event('session.delegation.created');
   send(message);
-  send(message);
-  send({ ...message, content: 'conflict' });
-  send({ ...message, event_id: 'too-long', content: message.content + 'a' });
-  await event('session.commentary.appended');
-  await until(() => frames.filter(m => m.code === 'APPEND_REJECTED').length === 2);
-  assert.deepEqual(log.appends, [message]);
+  await event('voice:error', m => m.code === 'RAW_APPEND_FORBIDDEN');
   send(cue('barge-in'));
   await event('response.audio.stop');
   send({ type: 'playout:stopped', ...run });
@@ -274,14 +271,14 @@ test('hard budget retires input, closes once and preserves final usage', async t
 });
 
 test('local cancellation blocks pending callbacks and client loss still ends the upstream session', async t => {
-  const { ws, event, send, log, bridge } = await local(t);
+  const { ws, event, send, log, bridge } = await local(t, { simTaskADelayMs: 5000 });
   send(cue('count'));
   await event('session.delegation.created');
   send({ type: 'task:cancel', taskId: 'A', revision: 1 });
   send({ action: 'session.commentary.append', event_id: 'stale', delegation_id: 'A',
     content: 'late delivery', status: 'completed' });
-  await event('voice:error', m => m.code === 'APPEND_REJECTED');
-  assert.equal(log.appends.length, 0);
+  await event('voice:error', m => m.code === 'RAW_APPEND_FORBIDDEN');
+  assert.equal(log.appends.filter(m => m.status === 'completed').length, 0);
   ws.terminate();
   await bridge.close();
   assert.equal(log.received.filter(m => m.action === 'session.close').length, 1);

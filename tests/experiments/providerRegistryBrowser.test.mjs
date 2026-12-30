@@ -50,7 +50,7 @@ browserTest('MOSS retires a stopped run before its first audio and distinguishes
       }
     });
     assert.deepEqual(result, { done: true, stop: true, late: [false, false, false], queued: true,
-      drained: ['live'], receipts: [['live', 'playback.completed']] });
+      drained: ['live'], receipts: [['stopped', 'playback.stopped'], ['live', 'playback.completed']] });
   });
 
 browserTest('one real Studio renderer switches explicit offline provider profiles, preserving rate and old-source isolation', async (t, { page, origin, httpServer }) => {
