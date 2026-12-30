@@ -63,7 +63,7 @@ browserTest('the lab shows live prerequisites and keeps the active mode with a l
     t.after(() => labBridge());
     assert.equal(typeof labBridge.handleHealth, 'function', 'the shared bridge must expose voice health');
     await page.goto(origin + '/?mode=manual&voiceLab=1');
-    await page.locator('#voice-lab summary').click();
+    await page.locator('#voice-lab .lab-live > summary').click();
     const sim = page.locator('[data-voice-mode="sim"]');
     const live = page.locator('[data-voice-mode="moss-live"]');
     const start = page.locator('[data-voice-action="startSession"]');
@@ -148,6 +148,7 @@ test('duplex sim drives the mouth, keeps speech through tools, truncates on barg
     },
   };
   const session = createLiveSession(options);
+  assert.equal(session.getTelemetry().memory, null);
   t.after(() => session.stop());
   assert.equal(session.start(), session.start());
   const ready = await session.start();
@@ -177,6 +178,16 @@ test('duplex sim drives the mouth, keeps speech through tools, truncates on barg
   await until(() => log.received.filter(m => m.action === 'response.create').length === 3);
   assert.equal(log.received.filter(m => m.item?.type === 'function_call_output' &&
     JSON.parse(m.item.output).dispatched).length, 3);
+  const memory = { revision: 3, writerEpoch: crypto.randomUUID(), tasks: [],
+    permanentMemory: { text: '短句', units: 1 }, limits: { permanentMemoryUnits: 100 } };
+  ws.emit('message', JSON.stringify({ type: 'memory:snapshot', memory }), false);
+  assert.deepEqual(telemetry().memory, memory);
+  for (const name of ['memory_memorize', 'task_note', 'task_peek']) {
+    ws.emit('message', JSON.stringify({ action: 'response.function_call_arguments.done',
+      data: { call_id: 'server-' + name, name, arguments: '{}' } }), false);
+  }
+  assert.equal(controls.filter(m => m.type === 'tool:result').length, 3);
+  assert.equal(telemetry().lastError, null);
   assert.ok(await session.triggerSilentGesture());
   assert.equal(focus.at(-1).viewRevision, 8);
   viewRevision++;

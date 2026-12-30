@@ -71,11 +71,66 @@ function wavDuration(bytes) {
 }
 
 export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
+  if (hostHooks.isDesktopPet && window.petAPI) return () => {};
   let closed = false, fileVersion = 0, generation = 0;
   let bytes, source, current, timer;
   let checking = false;
   let mode = 'offline', live;
   let health = null, healthRequest = 0, notice = null;
+  let memory = null;
+
+  function acceptMemory(next, receipt) {
+    if (closed || !next?.permanentMemory || !next.limits || !Array.isArray(next.tasks)) return null;
+    // A write can arrive over HTTP and the socket, in either order. Keep its feedback.
+    if (memory && memory.writerEpoch === next.writerEpoch &&
+        (next.revision < memory.revision || (!receipt && next.revision === memory.revision))) return memory;
+    memory = next;
+    panel.updateMemory(next, receipt);
+    return next;
+  }
+
+  async function memoryRequest(path = '', payload) {
+    if (closed) return null;
+    const base = memory;
+    let response, result;
+    try {
+      response = await fetch('/api/voice/memory' + path, {
+        cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(4000),
+        ...(payload && {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...payload, baseRevision: base?.revision, updateId: crypto.randomUUID() }),
+        }),
+      });
+      if (response.status === 404) return null;
+      result = await response.json();
+    } catch (error) {
+      // Older bridges can return the SPA shell instead of an API response.
+      if (error instanceof TypeError || error instanceof SyntaxError || error.name === 'TimeoutError') return null;
+      throw error;
+    }
+    if (!result) return null;
+    if (!response.ok) {
+      if (!payload) return null;
+      const code = result.code ?? result.error?.code ?? result.error;
+      if (code === 'REVISION_CONFLICT') await refreshMemory();
+      throw Object.assign(new Error(code), { code, used: result.used, limit: result.limit });
+    }
+    const next = result.snapshot ?? result;
+    // A delayed response from a previous writer cannot undo a socket handoff.
+    if (memory !== base && next.writerEpoch !== memory?.writerEpoch) return memory;
+    if (path === '/reset' && next.tasks) {
+      return acceptMemory(next, {
+        removed: result.removedTasks ?? (base?.tasks.length ?? next.tasks.length) - next.tasks.length,
+        kept: result.preservedActiveTasks ?? next.tasks.length,
+      });
+    }
+    return acceptMemory(next, path === '/permanent' ? { saved: true } : null);
+  }
+  const refreshMemory = () => memoryRequest();
+  const savePermanentMemory = text => memoryRequest('/permanent', { text });
+  const clearTaskNote = (taskId, slot) => memoryRequest('/note', { taskId, slot, text: null });
+  const dismissTask = taskId => memoryRequest('/tasks/' + encodeURIComponent(taskId) + '/dismiss', {});
+  const resetMemory = () => memoryRequest('/reset', { includePermanent: true });
   let demoId = hostHooks.getPreferredDemoCharacter?.() === 'ai-claude-work' ? 'ai-claude-work' : 'default';
   const resolveDemoId = async () => {
     if (demoId !== 'default') return demoId;
@@ -90,11 +145,13 @@ export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
   const getTelemetry = () => {
     const snapshot = live?.getTelemetry() ?? { mode, status: 'idle', generation: 0, ackedChunks: 0,
       playedAudioMs: null, evidenceTier: 'unknown', heardText: '', activeTasks: [], lastUsage: null };
-    return { ...snapshot, notice, health };
+    return { ...snapshot, notice, health, memory: structuredClone(memory) };
   };
   const invalidate = () => live?.invalidateCoGaze() ?? false;
   const liveActions = {
     getTelemetry,
+    getMemory: () => structuredClone(memory),
+    refreshMemory, savePermanentMemory, resetMemory,
     startSimSession: () => startSession('sim'),
     triggerSilentGesture: () => live?.triggerSilentGesture() ?? false,
     triggerBargeIn: () => live?.triggerBargeIn() ?? false,
@@ -114,6 +171,7 @@ export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
     onMode: selectMode,
     actions: {
       ...liveActions,
+      clearTaskNote, dismissTask,
       selectDemo: () => void resolveDemoId().then(id => hostHooks.selectCharacter?.(id)),
       startSession: () => startSession(mode),
       approve: () => live?.approveTask(getTelemetry().activeTasks.find(t => t.status === 'proposed')?.taskId),
@@ -137,6 +195,7 @@ export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
     return result;
   }
   void refreshHealth();
+  void refreshMemory();
 
   function selectMode(next) {
     if (closed || mode === next) return;
@@ -162,10 +221,17 @@ export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
       source = undefined;
     }
     notice = null;
+    let lastMemory;
     const session = createLiveSession({ engine, mode, probeHealth: refreshHealth,
       hostHooks: { getViewportRect: () => document.querySelector('canvas')?.getBoundingClientRect() ?? null, ...hostHooks },
       onChange(snapshot) {
         if (closed || session !== live) return;
+        // Audio telemetry repeats the last socket snapshot, even after an HTTP edit.
+        const next = snapshot.memory;
+        if (next && (next.revision !== lastMemory?.revision || next.writerEpoch !== lastMemory?.writerEpoch)) {
+          lastMemory = next;
+          acceptMemory(next);
+        }
         if (['closing', 'closed', 'error'].includes(snapshot.status)) notice = null;
         panel.updateLive({ ...snapshot, notice, health });
         if (snapshot.status === 'closed') void refreshHealth();

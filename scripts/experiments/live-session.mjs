@@ -39,7 +39,7 @@ export function createLiveSession({
 
   const state = { mode, status: 'idle', sessionId: null, generation: 0, ackedChunks: 0,
     playedAudioMs: null, evidenceTier: 'unknown', heardText: '', transcript: '', lastUsage: null,
-    lastError: null, gestures: 0, focus: null, lateResults: 0, maxDurationSec };
+    lastError: null, gestures: 0, focus: null, lateResults: 0, maxDurationSec, memory: null };
   const updates = new Map();
   const calls = new Set();
   const lifetime = new AbortController();
@@ -128,6 +128,8 @@ export function createLiveSession({
     return ok;
   }
   async function tool({ call_id, name, arguments: encoded }) {
+    // The bridge owns both execution and the reply for memory calls.
+    if (['memory_memorize', 'task_note', 'task_peek'].includes(name)) return;
     if (!call_id || calls.has(call_id)) return;
     calls.add(call_id);
     let dispatched = false;
@@ -228,6 +230,8 @@ export function createLiveSession({
       if (sim) pulse();
       else microphone.connect(capture);
       ready.resolve(getTelemetry());
+    } else if (type === 'memory:snapshot') {
+      state.memory = msg.memory;
     } else if (type === 'task:snapshot') {
       const { task, lateResults } = msg;
       if (Number.isSafeInteger(lateResults)) state.lateResults = Math.max(state.lateResults, lateResults);

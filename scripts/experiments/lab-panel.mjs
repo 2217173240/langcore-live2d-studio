@@ -181,6 +181,202 @@ const liveCopy = {
   },
 };
 
+const memoryCopy = {
+  en: {
+    title: 'Memory & Notes', permanent: 'Permanent memory', tasks: 'Tasks', save: 'Save', saved: 'Memory saved.',
+    empty: 'No tasks yet.', clear: 'Clear', dismiss: 'Dismiss', reset: 'Safe reset', retry: 'Retry',
+    active: 'Active', paused: 'Paused', queued: 'Queued', completed: 'Completed', cancelled: 'Cancelled', failed: 'Failed',
+    hint: 'Clears memory and history. Keeps active, queued and paused tasks with their notes.',
+    summary: 'Memory cleared. Tasks removed: {removed} · Kept: {kept}.',
+    budget: 'Over budget ({used}/{limit}). Shorten the text and save again.',
+    conflict: 'Memory changed. Review the latest version before saving again.',
+    latest: 'Latest saved text', unavailable: 'Memory unavailable.', rejected: 'Could not update this task. Refresh and try again.',
+  },
+  'zh-CN': {
+    title: '记忆与笔记', permanent: '永久记忆', tasks: '任务', save: '保存', saved: '已保存记忆。',
+    empty: '暂无任务。', clear: '清除', dismiss: '移除', reset: '安全重置', retry: '重试',
+    active: '进行中', paused: '已暂停', queued: '排队中', completed: '已完成', cancelled: '已取消', failed: '失败',
+    hint: '清除记忆和历史，保留进行中、排队中和已暂停的任务及笔记。',
+    summary: '已清除记忆，移除 {removed} 个任务，保留 {kept} 个。',
+    budget: '已超出上限（{used}/{limit}），请精简后再保存。',
+    conflict: '记忆有更新，请核对最新内容后再保存。',
+    latest: '最新保存的内容', unavailable: '记忆暂不可用。', rejected: '无法更新此任务，请刷新后重试。',
+  },
+  'zh-TW': {
+    title: '記憶與筆記', permanent: '永久記憶', tasks: '任務', save: '儲存', saved: '已儲存記憶。',
+    empty: '目前沒有任務。', clear: '清除', dismiss: '移除', reset: '安全重設', retry: '重試',
+    active: '進行中', paused: '已暫停', queued: '排隊中', completed: '已完成', cancelled: '已取消', failed: '失敗',
+    hint: '清除記憶與歷史，保留進行中、排隊中和已暫停的任務與筆記。',
+    summary: '已清除記憶，移除 {removed} 個任務，保留 {kept} 個。',
+    budget: '已超出上限（{used}/{limit}），請精簡後再儲存。',
+    conflict: '記憶已更新，請核對最新內容後再儲存。',
+    latest: '最新儲存的內容', unavailable: '記憶暫時無法使用。', rejected: '無法更新此任務，請重新整理後再試。',
+  },
+  ja: {
+    title: '記憶とメモ', permanent: '長期記憶', tasks: 'タスク', save: '保存', saved: '記憶を保存しました。',
+    empty: 'タスクはありません。', clear: '消去', dismiss: '削除', reset: '安全にリセット', retry: '再試行',
+    active: '実行中', paused: '一時停止中', queued: '待機中', completed: '完了', cancelled: '中止', failed: '失敗',
+    hint: '記憶と履歴を消去し、実行中・待機中・一時停止中のタスクとメモを残します。',
+    summary: '記憶を消去しました。タスクは{removed}件削除し、{kept}件残しました。',
+    budget: '上限を超えました（{used}/{limit}）。短くして再度保存してください。',
+    conflict: '記憶が更新されました。最新の内容を確認してから再度保存してください。',
+    latest: '最新の保存内容', unavailable: '記憶を利用できません。', rejected: 'タスクを更新できません。再読み込みしてお試しください。',
+  },
+  ko: {
+    title: '기억과 메모', permanent: '영구 기억', tasks: '작업', save: '저장', saved: '기억을 저장했습니다.',
+    empty: '작업이 없습니다.', clear: '지우기', dismiss: '삭제', reset: '안전하게 초기화', retry: '다시 시도',
+    active: '진행 중', paused: '일시 정지', queued: '대기 중', completed: '완료', cancelled: '취소됨', failed: '실패',
+    hint: '기억과 기록을 지우고 진행 중, 대기 중, 일시 정지된 작업과 메모는 유지합니다.',
+    summary: '기억을 지웠습니다. 작업 {removed}개 삭제, {kept}개 유지.',
+    budget: '한도를 초과했습니다({used}/{limit}). 내용을 줄여 다시 저장하세요.',
+    conflict: '기억이 변경되었습니다. 최신 내용을 확인한 후 다시 저장하세요.',
+    latest: '최근 저장된 내용', unavailable: '기억을 사용할 수 없습니다.', rejected: '작업을 업데이트할 수 없습니다. 새로고침 후 다시 시도하세요.',
+  },
+};
+
+export { copy, liveCopy, memoryCopy };
+
+const writableTask = task => ['active', 'paused', 'queued'].includes(task.status);
+
+// Match server/companionMemory.ts without importing Node's filesystem into Studio.
+function memoryUnits(text) {
+  const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+  let chars = 0;
+  const words = text.trim().replace(cjk, () => { chars++; return ' '; }).match(/[^\s\p{P}]+/gu);
+  return (words?.length ?? 0) + Math.ceil(chars / 2);
+}
+
+function createMemoryDrawer(drawer, actions) {
+  const find = selector => drawer.querySelector(selector);
+  const editor = find('[data-memory-permanent]');
+  const budget = find('[data-memory-units]');
+  const feedback = find('[data-memory-feedback]');
+  const latest = find('[data-memory-latest]');
+  const tasks = find('[data-memory-tasks]');
+  const save = find('[data-memory-action="savePermanent"]');
+  const reset = find('[data-memory-action="resetMemory"]');
+  const retry = find('[data-memory-action="refreshMemory"]');
+  let memory, labels, message, draftBase, busy = false;
+
+  function showMessage(key, values = {}) {
+    message = key && { key, values };
+    feedback.textContent = key ? labels[key].replace(/\{(\w+)\}/g, (_, name) => values[name]) : '';
+    feedback.classList.toggle('lab-error', !!key && !['saved', 'summary'].includes(key));
+  }
+
+  function readout() {
+    if (!memory) return;
+    const { permanentMemory: saved, limits } = memory;
+    const used = editor.value === saved.text ? saved.units : memoryUnits(editor.value);
+    budget.textContent = used + ' / ' + limits.permanentMemoryUnits;
+    budget.classList.toggle('lab-error', used > limits.permanentMemoryUnits);
+    latest.hidden = draftBase === undefined || draftBase === saved.text;
+    latest.textContent = latest.hidden ? '' : labels.latest + ' · ' + (saved.text || '—');
+  }
+
+  function taskRow(task) {
+    const item = document.createElement('li');
+    const title = document.createElement('strong');
+    title.textContent = '#' + task.taskId + ' · ' + task.title;
+    const status = document.createElement('span');
+    status.className = 'lab-memory-badge';
+    status.textContent = labels[task.status] ?? task.status;
+    item.append(title, status);
+    if (['paused', 'queued'].includes(task.status)) {
+      const dismiss = document.createElement('button');
+      dismiss.type = 'button';
+      dismiss.dataset.memoryDismissTask = task.taskId;
+      dismiss.textContent = labels.dismiss;
+      dismiss.setAttribute('aria-label', labels.dismiss + ' #' + task.taskId);
+      dismiss.onclick = () => run('dismissTask', task.taskId);
+      item.append(dismiss);
+    }
+    for (const note of task.notes) {
+      const row = document.createElement('div');
+      const text = document.createElement('span');
+      text.textContent = '[' + note.slot + '] ' + note.text;
+      row.append(text);
+      if (writableTask(task)) {
+        const clear = document.createElement('button');
+        clear.type = 'button';
+        clear.dataset.memoryClearNote = note.slot;
+        clear.dataset.taskId = task.taskId;
+        clear.textContent = labels.clear;
+        clear.setAttribute('aria-label', labels.clear + ' #' + task.taskId + ' [' + note.slot + ']');
+        clear.onclick = () => run('clearTaskNote', task.taskId, note.slot);
+        row.append(clear);
+      }
+      item.append(row);
+    }
+    return item;
+  }
+
+  function render() {
+    for (const node of drawer.querySelectorAll('[data-memory-label]')) {
+      node.textContent = labels[node.dataset.memoryLabel];
+    }
+    find('.lab-memory-body').hidden = !memory;
+    retry.hidden = !!memory;
+    if (memory) {
+      const count = memory.tasks.filter(writableTask).length;
+      find('[data-memory-badge]').textContent = memory.permanentMemory.units + '/' +
+        memory.limits.permanentMemoryUnits + ' · ' + labels.tasks + ' ' + count;
+      tasks.replaceChildren(...memory.tasks.map(taskRow));
+      find('[data-memory-label="empty"]').hidden = memory.tasks.length > 0;
+      readout();
+    }
+    showMessage(memory ? message?.key : 'unavailable', message?.values);
+  }
+
+  async function run(action, ...args) {
+    if (busy) return;
+    busy = true;
+    editor.readOnly = true;
+    for (const button of drawer.querySelectorAll('button')) button.disabled = true;
+    showMessage();
+    try {
+      if (!await actions[action](...args)) showMessage('unavailable');
+    } catch (error) {
+      if (error.code === 'MEMORY_BUDGET_EXCEEDED') showMessage('budget', error);
+      else if (error.code === 'REVISION_CONFLICT') showMessage('conflict');
+      else showMessage('rejected');
+    } finally {
+      busy = false;
+      editor.readOnly = false;
+      for (const button of drawer.querySelectorAll('button')) button.disabled = false;
+      if (feedback.textContent) feedback.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  editor.onkeydown = editor.onkeyup = event => event.stopPropagation();
+  editor.oninput = () => {
+    if (editor.value === memory.permanentMemory.text) draftBase = undefined;
+    else draftBase ??= memory.permanentMemory.text;
+    showMessage();
+    readout();
+  };
+  save.onclick = () => run('savePermanentMemory', editor.value);
+  reset.onclick = () => run('resetMemory');
+  retry.onclick = () => run('refreshMemory');
+  return {
+    localize() {
+      labels = memoryCopy[document.documentElement.lang] ?? memoryCopy.en;
+      render();
+    },
+    update(next, receipt) {
+      memory = next;
+      if (draftBase === undefined || editor.value === next.permanentMemory.text || receipt) {
+        editor.value = next.permanentMemory.text;
+        draftBase = undefined;
+      }
+      if (receipt) showMessage(receipt.saved ? 'saved' : 'summary', receipt);
+      else if (draftBase !== undefined && draftBase !== next.permanentMemory.text) showMessage('conflict');
+      else showMessage();
+      render();
+    },
+  };
+}
+
 const fields = ['status', 'generation', 'ackedChunks', 'playedAudioMs', 'evidenceTier', 'heardText', 'activeTasks', 'lastUsage'];
 
 export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClose, getPetPreviewUrl,
@@ -230,6 +426,27 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
           <button type="button" data-voice-action="invalidateCoGaze"></button>
           <p class="lab-error" role="alert" hidden></p>
           <dl data-voice-telemetry>${fields.map(key => `<dt></dt><dd data-field="${key}"></dd>`).join('')}</dl>
+          <details class="lab-memory" data-voice-memory>
+            <summary><span data-memory-label="title"></span> <span class="lab-memory-badge" data-memory-badge></span></summary>
+            <button type="button" data-memory-action="refreshMemory" data-memory-label="retry"></button>
+            <div class="lab-memory-body" hidden>
+              <label for="lab-permanent" data-memory-label="permanent"></label>
+              <textarea id="lab-permanent" rows="3" data-memory-permanent aria-describedby="lab-memory-units"></textarea>
+              <p data-memory-latest hidden></p>
+              <div class="lab-row">
+                <output id="lab-memory-units" for="lab-permanent" data-memory-units></output>
+                <button type="button" data-memory-action="savePermanent" data-memory-label="save"></button>
+              </div>
+              <h3 data-memory-label="tasks"></h3>
+              <p data-memory-label="empty"></p>
+              <ul data-memory-tasks></ul>
+              <div class="lab-row">
+                <p id="lab-memory-hint" data-memory-label="hint"></p>
+                <button type="button" data-memory-action="resetMemory" data-memory-label="reset" aria-describedby="lab-memory-hint"></button>
+              </div>
+            </div>
+            <p data-memory-feedback role="status"></p>
+          </details>
         </div>
       </details>
       <div class="lab-offline">
@@ -275,6 +492,7 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
   const assets = find('#voice-lab-check');
   const handoff = find('#voice-lab-handoff');
   const section = find('.lab-live');
+  const memoryDrawer = createMemoryDrawer(find('.lab-memory'), actions);
   const controls = Object.fromEntries([...section.querySelectorAll('[data-voice-action]')]
     .map(button => [button.dataset.voiceAction, button]));
   const modes = section.querySelectorAll('[data-voice-mode]');
@@ -395,7 +613,8 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
   function localize() {
     labels = copy[document.documentElement.lang] ?? copy.en;
     liveLabels = liveCopy[document.documentElement.lang] ?? liveCopy.en;
-    find('summary').textContent = liveLabels.section;
+    find('.lab-live > summary').textContent = liveLabels.section;
+    memoryDrawer.localize();
     find('.lab-modes').setAttribute('aria-label', liveLabels.section);
     for (const tab of modes) {
       if (tab.dataset.voiceMode !== 'moss-live') tab.textContent = liveLabels[tab.dataset.voiceMode];
@@ -465,5 +684,5 @@ export function createLabPanel({ onFile, onPlay, onCut, onCheck, onCancel, onClo
     language.disconnect();
     panel.remove();
   }
-  return { update, updateLive, destroy };
+  return { update, updateLive, updateMemory: memoryDrawer.update, destroy };
 }

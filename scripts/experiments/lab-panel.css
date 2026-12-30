@@ -198,6 +198,71 @@
 }
 #voice-lab:has(.lab-session:not([hidden])) { max-height: min(76dvh, 680px); }
 
+#voice-lab .lab-memory {
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+  overflow-wrap: anywhere;
+}
+#voice-lab .lab-memory summary { padding-block: 10px; }
+#voice-lab .lab-memory-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 12px;
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  font-size: 11px;
+  font-weight: 550;
+}
+#voice-lab [data-memory-badge] { margin-inline-start: 6px; }
+#voice-lab .lab-memory label,
+#voice-lab .lab-memory h3 {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--md-sys-color-on-surface);
+}
+#voice-lab .lab-memory textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 4em;
+  resize: vertical;
+  margin-top: 5px;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: 8px;
+  padding: 7px 9px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--md-sys-color-on-surface);
+  background: var(--md-sys-color-surface);
+}
+#voice-lab .lab-memory .lab-row { justify-content: space-between; margin-block: 5px 10px; }
+#voice-lab .lab-memory button { padding-inline: 10px; }
+#voice-lab [data-memory-action="savePermanent"] {
+  color: var(--md-sys-color-on-primary);
+  background: var(--md-sys-color-primary);
+}
+#voice-lab [data-memory-action="resetMemory"] { color: var(--md-sys-color-error); }
+#voice-lab [data-memory-tasks] { padding: 0; margin: 0; list-style: none; }
+#voice-lab [data-memory-tasks] li,
+#voice-lab [data-memory-tasks] li > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+#voice-lab [data-memory-tasks] li {
+  padding-block: 6px;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+}
+#voice-lab [data-memory-tasks] li > div { width: 100%; }
+#voice-lab [data-memory-tasks] :is(strong, div > span) {
+  flex: 1 1 90px;
+  min-width: 0;
+  white-space: pre-wrap;
+  color: var(--md-sys-color-on-surface);
+}
+#voice-lab [data-memory-feedback]:not(:empty),
+#voice-lab [data-memory-latest] { margin-block: 6px 10px; white-space: pre-wrap; }
+
 @media (max-height: 600px) and (orientation: portrait) {
   #voice-lab-body { padding-bottom: 8px; }
   #voice-lab .lab-row { margin-top: 5px; }
