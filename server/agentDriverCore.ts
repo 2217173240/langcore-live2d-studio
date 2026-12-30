@@ -11,6 +11,9 @@ import {
 import { unlink } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import { PARAM_DEFINITIONS } from 'banana-live2d-player';
+import { createAgentOperations } from './agentOperations.ts';
+import { createVoiceLease, type VoiceLease } from './voiceLease.ts';
 import { AGENT_QUEUE_CAPACITY, UPLOAD_EXPORT_TIMEOUT_MS } from '../src/types/agentDriver.ts';
 import type {
   AgentClientCapabilities,
@@ -47,6 +50,9 @@ export {
 
 export interface AgentDriverCoreOptions {
   projectRoot: string;
+  voiceLease?: VoiceLease;
+  /** Optional authenticated identity supplied by the embedding host. */
+  principal?: (req: IncomingMessage) => string;
   /** Explicitly opt in to non-loopback LAN clients (`AGENT_DRIVER_ALLOW_LAN=1`). Default false. */
   allowLan?: boolean;
   /** Maximum uploaded `.webm` export size in bytes (default 128 MB). */
@@ -59,6 +65,7 @@ export interface AgentDriverCoreOptions {
 }
 
 export interface AgentDriverCore {
+  readonly voiceLease: VoiceLease;
   getStatus(): AgentStatusResponse;
   handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean>;
   handleWsConnection(ws: AgentWsLike, role: AgentClientRole): string;
@@ -236,6 +243,73 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
+const paramBounds = new Map<string, typeof PARAM_DEFINITIONS[number]>(
+  PARAM_DEFINITIONS.map(def => [def.id, def])
+);
+const commandFields = new Set([
+  'version', 'idempotencyKey', 'requestId', 'target', 'producerId', 'seq', 'ttlMs', 'track', 'scope', 'operationId',
+]);
+const actionFields = {
+  perform: new Set(['mode', 'characterId', 'expression', 'props', 'speech', 'keyframes', 'durationSec', 'record']),
+  state: new Set(['state', 'characterId', 'expression', 'props', 'params']),
+  interrupt: new Set(['resetState']),
+};
+
+function validateCommand(
+  data: Record<string, unknown>, action: keyof typeof actionFields, warnings: string[]
+): string | undefined {
+  const strict = data.version !== undefined;
+  if (strict && data.version !== 1) return 'version';
+  if (strict) {
+    for (const field of Object.keys(data)) {
+      if (!commandFields.has(field) && !actionFields[action].has(field)) return field;
+    }
+    if (data.target !== undefined && !VALID_TARGETS.has(data.target as AgentTarget)) return 'target';
+    if (data.track !== undefined && data.track !== 'performance' && data.track !== 'gesture') return 'track';
+    if (data.mode !== undefined && data.mode !== 'queue' && data.mode !== 'interrupt') return 'mode';
+    if (data.resetState !== undefined && typeof data.resetState !== 'boolean') return 'resetState';
+    if (data.ttlMs !== undefined && (typeof data.ttlMs !== 'number' || !(data.ttlMs > 0 && data.ttlMs <= 30_000))) return 'ttlMs';
+    if (data.track === 'gesture' && action === 'perform' && (data.record || data.speech || data.characterId)) return 'track';
+    if (action === 'interrupt' && data.track && data.scope !== data.track) return 'scope';
+    if (data.scope !== undefined && action !== 'interrupt') return 'scope';
+  }
+  if (data.scope !== undefined && !['all', 'performance', 'gesture', 'speech'].includes(data.scope as string)) return 'scope';
+  for (const key of ['producerId', 'idempotencyKey', 'operationId']) {
+    const value = data[key];
+    if (value !== undefined && (typeof value !== 'string' || !value.trim() || value.length > 256)) return key;
+  }
+  if (data.seq !== undefined || data.producerId !== undefined) {
+    if (!data.producerId || !Number.isSafeInteger(data.seq) || Number(data.seq) < 0) return 'seq';
+  }
+  function params(value: unknown, path: string) {
+    if (!isPlainRecord(value)) return strict ? path : undefined;
+    for (const [key, number] of Object.entries(value)) {
+      const def = paramBounds.get(key);
+      if (!def || def.readOnlyPhysics || typeof number !== 'number' || !Number.isFinite(number)) {
+        if (strict) return path + '.' + key;
+        delete value[key];
+      } else if (number < def.min || number > def.max) {
+        if (strict) return path + '.' + key;
+        value[key] = Math.max(def.min, Math.min(def.max, number));
+      } else continue;
+      warnings.push(path + '.' + key);
+    }
+  }
+  if (action === 'state' && data.params !== undefined && data.params !== null) return params(data.params, 'params');
+  if (action === 'perform' && data.keyframes !== undefined) {
+    if (!Array.isArray(data.keyframes)) return strict ? 'keyframes' : undefined;
+    for (const [i, frame] of data.keyframes.entries()) {
+      if (!isPlainRecord(frame)) {
+        if (strict) return 'keyframes[' + i + ']';
+        continue;
+      }
+      if (strict && (typeof frame.t !== 'number' || !Number.isFinite(frame.t) || frame.t < 0)) return 'keyframes[' + i + '].t';
+      const invalid = params(frame.params, 'keyframes[' + i + '].params');
+      if (invalid) return invalid;
+    }
+  }
+}
+
 export function mergeCachedStatePatch(
   prev: AgentStateRequest | null,
   payload: AgentStateRequest,
@@ -367,12 +441,16 @@ interface ConnectedClient {
 
 interface ReplayState {
   patch: AgentStateRequest;
+  paramsExpireAt?: number;
   // Shared only by snapshots of the same character command. A caller may
   // reuse both the character and request ID for an independent role.
   selection?: WeakSet<ConnectedClient>;
 }
 
 interface Playback {
+  operationId: string;
+  track: 'performance' | 'gesture';
+  epoch?: number;
   owner: ConnectedClient;
   requestId: string;
   target: AgentTarget;
@@ -427,12 +505,15 @@ function sanitizeCapabilities(
     expressions,
     props,
     supportsPlaybackId: obj.supportsPlaybackId === true,
+    ...(obj.supportsScopedInterrupt === true ? { supportsScopedInterrupt: true } : {}),
     canRecord: Boolean(obj.canRecord) && obj.supportsPlaybackId === true,
     ...(obj.paused === true ? { paused: true } : {}),
   };
 }
 
 export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDriverCore {
+  const operations = createAgentOperations();
+  const voiceLease = options.voiceLease ?? createVoiceLease();
   const projectRoot = path.resolve(options.projectRoot);
   const allowLan = Boolean(options.allowLan);
   const maxExportBytes = options.maxExportBytes ?? DEFAULT_MAX_EXPORT_BYTES;
@@ -458,14 +539,35 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
   let latestRecording: AgentStatusResponse['latestRecording'];
 
   function settleRecording(id: string, result: AgentRecordingResult): void {
+    const p = playbacks.get(id);
+    if (p?.outputPath) {
+      operations.update(id, result.state === 'exported'
+        ? { recording: 'exported', outputPath: result.outputPath }
+        : { recording: result.state === 'error' ? 'failed' : 'interrupted' });
+      if (p.phase === 'uploading') operations.finish(p.operationId);
+    }
     if (recordingId !== id || !latestRecording) return;
     latestRecording = { requestId: latestRecording.requestId, ...result };
     recordingId = undefined;
   }
 
+  function endAudio(p: Playback): void {
+    p.hasAudio = false;
+    if (p.epoch === undefined) return;
+    for (const other of playbacks.values()) {
+      if (other.hasAudio && other.epoch === p.epoch) return;
+    }
+    voiceLease.release(p.owner.clientId, p.epoch);
+  }
+
   function forgetPlayback(id: string): void {
+    const p = playbacks.get(id);
+    if (!p) return;
+    endAudio(p);
+    operations.update(id, { status: 'interrupted', audio: 'cut' });
     settleRecording(id, { state: 'interrupted' });
-    clearTimeout(playbacks.get(id)?.expiry);
+    operations.finish(p.operationId);
+    clearTimeout(p.expiry);
     playbacks.delete(id);
   }
 
@@ -560,10 +662,14 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     target: AgentTarget,
     targets: ConnectedClient[],
     requestId: string,
-    replacementPath?: string
+    replacementPath?: string,
+    scope: AgentInterruptRequest['scope'] = 'all',
+    operationId?: string
   ): void {
     const formerOwners = new Set<ConnectedClient>();
     for (const [id, p] of playbacks) {
+      if (operationId && p.operationId !== operationId) continue;
+      if (scope !== 'all' && scope !== 'speech' && p.track !== scope) continue;
       const direct = targets.includes(p.owner);
       if (!direct && !(target === 'primary' && p.target === 'primary')) continue;
       if (p.phase === 'uploading') {
@@ -571,12 +677,21 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         if (replacementPath && p.outputPath === replacementPath) forgetPlayback(id);
         continue;
       }
-      p.phase = 'stopping';
-      p.outputPath = undefined;
+      if (scope === 'speech') {
+        if (!p.hasAudio) continue;
+        endAudio(p);
+        operations.update(id, { audio: 'cut' });
+      } else {
+        settleRecording(id, { state: 'interrupted' });
+        operations.update(id, { status: 'interrupted', audio: 'cut' });
+        endAudio(p);
+        p.phase = 'stopping';
+        p.outputPath = undefined;
+      }
       if (!direct) formerOwners.add(p.owner);
     }
     for (const owner of formerOwners) {
-      safeSend(owner.ws, { type: 'interrupt', requestId, resetState: false, primaryOnly: true });
+      safeSend(owner.ws, { type: 'interrupt', requestId, resetState: false, primaryOnly: true, scope, operationId });
     }
   }
 
@@ -599,7 +714,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       // A closing socket has already left the client list. Its completed
       // upload can still be valid, but it cannot own live playback.
       if (p.owner.ws.readyState !== WS_OPEN) continue;
-      // Keep sent, queued and stopping audio reserved until the renderer retires it.
+      // Pending audio includes reservations for queued clips.
       // A finished recording can still be uploading long after playback ended.
       if (p.hasAudio && p.phase !== 'uploading') hasPendingAudio = true;
       if (p.phase === 'queued') queueLength++;
@@ -639,6 +754,15 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     });
 
     const saved = stateByRole[role];
+    if (saved?.paramsExpireAt !== undefined) {
+      const remaining = saved.paramsExpireAt - performance.now();
+      if (remaining > 0) saved.patch.ttlMs = Math.ceil(remaining);
+      else {
+        delete saved.patch.params;
+        delete saved.patch.ttlMs;
+        delete saved.paramsExpireAt;
+      }
+    }
     if (saved && safeSend(ws, {
       type: 'state',
       requestId: saved.patch.requestId ?? nextRequestId('sync'),
@@ -670,7 +794,8 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       if (msg.type === 'audio-ended') {
         const p = playbacks.get(msg.playbackId);
         if (p?.owner === entry && p.requestId === msg.requestId && p.phase === 'started') {
-          p.hasAudio = false;
+          endAudio(p);
+          operations.update(msg.playbackId, { audio: 'ended' });
         }
         return;
       }
@@ -689,7 +814,13 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         if (playbackId) {
           const p = playbacks.get(playbackId);
           // Mirrored windows can finish much earlier than the window playing the audio.
-          if (!p || p.owner !== entry || p.requestId !== msg.requestId) return;
+          if (!p) {
+            if (msg.event === 'queued' || msg.event === 'started' || msg.event === 'done' || msg.event === 'interrupted') {
+              operations.reportMirror(playbackId, clientId, msg.requestId, msg.event);
+            }
+            return;
+          }
+          if (p.owner !== entry || p.requestId !== msg.requestId) return;
           // Late playback receipts cannot reopen a finished take or renew its deadline.
           if (p.phase === 'uploading' && (msg.event === 'started' || msg.event === 'queued' || msg.event === 'done')) return;
           if (p.phase === 'stopping' && msg.event !== 'interrupted') {
@@ -700,15 +831,26 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
             settleRecording(playbackId, { state: 'error', detail: msg.detail });
           }
           if (msg.event === 'started' || msg.event === 'queued') {
+            if (p.phase === 'started' && msg.event === 'queued') return;
+            operations.update(playbackId, { status: msg.event,
+              ...(p.hasAudio && msg.event === 'started' && { audio: 'playing' as const }) });
             p.phase = msg.event;
             if (msg.state && VALID_SEMANTIC_STATES.has(msg.state)) p.state = msg.state;
           } else if (msg.event === 'done' && p.outputPath) {
+            endAudio(p);
+            operations.update(playbackId, { status: 'done', audio: 'ended', recording: 'uploading' });
             p.phase = 'uploading';
+            if (p.committed) operations.finish(p.operationId);
             awaitUpload(playbackId, p);
           } else if (msg.event === 'error' && msg.component && p.phase !== 'uploading') {
             if (msg.component === 'recording') p.outputPath = undefined;
-            if (msg.component === 'audio') p.hasAudio = false;
+            if (msg.component === 'audio') {
+              endAudio(p);
+              operations.update(playbackId, { audio: 'failed' });
+            }
           } else {
+            if (msg.event === 'done') operations.update(playbackId, { status: 'done', audio: 'ended' });
+            if (msg.event === 'error') operations.update(playbackId, { status: 'failed', audio: 'failed' });
             forgetPlayback(playbackId);
           }
         } else if (msg.event !== 'state' && msg.event !== 'interrupted') {
@@ -735,6 +877,8 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
 
     const cleanup = () => {
       if (!clients.delete(clientId)) return;
+      const lease = voiceLease.current();
+      if (lease?.clientId === clientId && lease.kind === 'stream') voiceLease.revoke('disconnected');
       // HTTP can outlive its socket. Only the newest completed take for a path
       // keeps its existing upload permission, bounded by the renderer's timeout.
       const newerPaths = new Set<string>();
@@ -880,7 +1024,11 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
                   p.committed = true;
                   break;
                 }
-                if (p.outputPath === absTarget) p.outputPath = undefined;
+                if (p.outputPath === absTarget) {
+                  operations.update(id, { reason: 'EXPORT_SUPERSEDED' });
+                  settleRecording(id, { state: 'interrupted' });
+                  p.outputPath = undefined;
+                }
               }
             }
             const relOutput = path.relative(projectRoot, absTarget).replace(/\\/g, '/');
@@ -1049,6 +1197,15 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     }
 
     const method = (req.method || 'GET').toUpperCase();
+    const principal = options.principal?.(req) ?? (isLoopbackAddress(req.socket?.remoteAddress)
+      ? 'local' : req.socket?.remoteAddress ?? 'remote');
+
+    if (method === 'GET' && pathname.startsWith('/api/agent/operations/')) {
+      const receipt = operations.getOperation(pathname.slice('/api/agent/operations/'.length), principal);
+      if (!receipt) sendJson(res, 404, { ok: false, error: 'OPERATION_UNKNOWN' });
+      else sendJson(res, 200, receipt);
+      return true;
+    }
 
     if (method === 'GET' && (pathname === '/api/agent/status' || pathname === '/api/agent/capabilities')) {
       sendJson(res, 200, getStatus());
@@ -1066,20 +1223,54 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       return true;
     }
 
-    if (method === 'POST' && pathname === '/api/agent/perform') {
-      const bodyResult = await readJsonBody(req, maxJsonBytes);
-      if (!bodyResult.ok) {
-        sendJson(res, bodyResult.status, { ok: false, error: bodyResult.error });
-        return true;
-      }
+    const action = pathname === '/api/agent/perform' ? 'perform'
+      : pathname === '/api/agent/state' ? 'state'
+      : pathname === '/api/agent/interrupt' || pathname === '/api/agent/stop' ? 'interrupt' : undefined;
+    if (method !== 'POST' || !action) {
+      sendJson(res, 404, { ok: false, error: `Unknown agent driver endpoint: ${method} ${pathname}` });
+      return true;
+    }
+    const ticket = operations.begin();
+    const bodyResult = await readJsonBody(req, maxJsonBytes);
+    if (!bodyResult.ok) {
+      sendJson(res, bodyResult.status, { ok: false, error: bodyResult.error });
+      return true;
+    }
+    const warnings: string[] = [];
+    const invalid = validateCommand(bodyResult.data, action, warnings);
+    if (invalid !== undefined) {
+      sendJson(res, 400, { ok: false, error: 'INVALID_COMMAND', path: invalid });
+      return true;
+    }
+    const data = bodyResult.data as AgentPerformRequest & AgentStateRequest & AgentInterruptRequest;
+    const target = data.target && VALID_TARGETS.has(data.target) ? data.target : action === 'perform' ? 'primary' : 'all';
+    const mode: AgentPerformMode = data.mode === 'interrupt' ? 'interrupt' : 'queue';
+    const requestId = nextRequestId(action, data.requestId);
+    const targets = resolveTargets(target).filter(c => action !== 'perform' || !c.capabilities.paused);
+    const command = { ...data, target,
+      ...(action === 'perform' && { mode, track: data.track ?? 'performance' }),
+      ...(action === 'interrupt' && { scope: data.scope ?? 'all', resetState: Boolean(data.resetState) }),
+    };
+    const admission = operations.prepare(principal, action, command, targets, ticket);
+    if (admission.error) {
+      sendJson(res, 409, { ok: false, error: admission.error, deliveredTo: 0 });
+      return true;
+    }
+    if (admission.replay) {
+      sendJson(res, 200, { ok: true, ...admission.replay, replayed: true });
+      return true;
+    }
+    function respond(operationId: string, deliveredTo: number, extra: object) {
+      const failed = deliveredTo === 0 && (action === 'perform' || (data.version === 1 && targets.length > 0));
+      sendJson(res, failed ? 503 : data.version === 1 ? 202 : 200, {
+        ok: !failed, ...(failed && { error: 'DELIVERY_FAILED' }),
+        ...operations.getOperation(operationId), target, deliveredTo, ...extra,
+        ...(warnings.length > 0 && { warnings }),
+      });
+    }
 
-      const payload = bodyResult.data as unknown as AgentPerformRequest;
-      const target: AgentTarget =
-        typeof payload.target === 'string' && VALID_TARGETS.has(payload.target as AgentTarget)
-          ? (payload.target as AgentTarget)
-          : 'primary';
-      const mode: AgentPerformMode = payload.mode === 'interrupt' ? 'interrupt' : 'queue';
-      const requestId = nextRequestId('perform', payload.requestId);
+    if (action === 'perform') {
+      const payload: AgentPerformRequest = data;
 
       let outputPath: string | undefined;
       if (payload.record) {
@@ -1094,7 +1285,6 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         }
       }
 
-      const targets = resolveTargets(target).filter((client) => !client.capabilities.paused);
       if (targets.length === 0) {
         sendJson(res, 503, {
           ok: false,
@@ -1137,10 +1327,47 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         return true;
       }
 
-      if (mode === 'interrupt') interruptPlaybacks(target, targets, requestId, outputPath);
       const hasAudio = [payload.speech?.audioUrl, payload.speech?.audioBase64]
         .some(value => typeof value === 'string' && value.trim().length > 0);
+      const old = voiceLease.current();
+      const needsIndependentTrack = payload.version === 1 && payload.track === 'gesture' &&
+        (mode === 'interrupt' || old?.kind === 'stream');
+      if (needsIndependentTrack && targets.some(c => !c.capabilities.supportsScopedInterrupt)) {
+        sendJson(res, 422, { ok: false, error: 'UNSUPPORTED_FEATURE', deliveredTo: 0 });
+        return true;
+      }
+      const replacing = mode === 'interrupt' && payload.track !== 'gesture';
+      const sameQueue = old?.kind === 'finite' && old.clientId === owner.clientId;
+      const canReplace = replacing && old && (old.kind === 'stream' ||
+        targets.some(c => c.clientId === old.clientId) || (target === 'primary' &&
+          Array.from(playbacks.values()).every(p => p.epoch !== old.epoch || !p.hasAudio || p.target === 'primary')));
+      if (hasAudio && old && !sameQueue && !canReplace) {
+        sendJson(res, 409, { ok: false, error: 'AUDIO_OUTPUT_BUSY', deliveredTo: 0 });
+        return true;
+      }
+      if (mode === 'interrupt') {
+        interruptPlaybacks(target, targets, requestId, outputPath, payload.track === 'gesture' ? 'gesture' : 'all');
+        if (hasAudio && old?.kind === 'stream') voiceLease.revoke('interrupted');
+      }
+      const lease = hasAudio ? voiceLease.current() ?? voiceLease.acquire(owner.clientId, 'finite', {
+        onCut: (expired) => {
+          // Legacy clients only have one FIFO and require a full cut on lease loss.
+          safeSend(owner.ws, { type: 'interrupt', requestId, resetState: false,
+            ...(owner.capabilities.supportsScopedInterrupt && { scope: 'speech' as const }) });
+          for (const [id, p] of playbacks) {
+            if (p.epoch !== expired.epoch) continue;
+            p.hasAudio = false;
+            operations.update(id, { audio: 'cut' });
+          }
+        },
+      }) : undefined;
+      if (hasAudio && (!lease || lease.clientId !== owner.clientId || lease.kind !== 'finite')) {
+        sendJson(res, 409, { ok: false, error: 'AUDIO_OUTPUT_BUSY', deliveredTo: 0 });
+        return true;
+      }
+      const operation = admission.commit(requestId);
       let deliveredTo = 0;
+      let ownerSent = false;
       for (const client of targets) {
         const isOwner = client === owner;
         const playbackId = randomUUID();
@@ -1148,12 +1375,21 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
           type: 'perform',
           requestId,
           playbackId,
+          operationId: operation.operationId,
+          deliveryRole: { reportingOwner: isOwner, audibleOwner: isOwner && hasAudio },
+          ...(isOwner && lease && { outputLease: lease }),
           mode,
           payload: { ...payload, requestId, mode, target },
           allowAudio: isOwner,
           allowRecord: isOwner && Boolean(payload.record),
         });
+        operation.deliver({
+          clientId: client.clientId, status: ok ? 'sent' : 'failed',
+          audio: isOwner && hasAudio ? (ok ? 'pending' : 'failed') : 'none',
+          ...(isOwner && outputPath && { recording: ok ? 'pending' as const : 'failed' as const }),
+        }, ok ? playbackId : undefined);
         if (ok && isOwner) {
+          ownerSent = true;
           if (outputPath) {
             recordingId = playbackId;
             latestRecording = { requestId, state: 'pending' };
@@ -1162,36 +1398,27 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
               if (p.outputPath === outputPath && !clients.has(p.owner.clientId)) forgetPlayback(id);
             }
           }
-          playbacks.set(playbackId, { owner: client, requestId, target, hasAudio, phase: 'sent', outputPath });
+          playbacks.set(playbackId, { owner: client, requestId, target, hasAudio, phase: 'sent', outputPath,
+            operationId: operation.operationId, epoch: lease?.epoch, track: payload.track ?? 'performance' });
           // An explicit role can receive speech without the primary seeing
           // the perform message. Preempt its preview, not its queued clips.
           if (hasAudio && primaryClientId && primaryClientId !== owner.clientId) {
             const primary = clients.get(primaryClientId);
             if (primary) safeSend(primary.ws, { type: 'audio:claimed' });
           }
+        } else if (!ok && isOwner) {
+          if (lease && lease !== old) voiceLease.release(owner.clientId, lease.epoch);
         }
         if (ok) deliveredTo += 1;
       }
 
-      sendJson(res, 200, {
-        ok: true,
-        requestId,
-        mode,
-        target,
-        deliveredTo,
-        audioOwnerClientId: owner.clientId,
-      });
+      if (!ownerSent) operations.finish(operation.operationId);
+      respond(operation.operationId, deliveredTo, { mode, audioOwnerClientId: ownerSent ? owner.clientId : null });
       return true;
     }
 
-    if (method === 'POST' && pathname === '/api/agent/state') {
-      const bodyResult = await readJsonBody(req, maxJsonBytes);
-      if (!bodyResult.ok) {
-        sendJson(res, bodyResult.status, { ok: false, error: bodyResult.error });
-        return true;
-      }
-
-      const payload = bodyResult.data as unknown as AgentStateRequest;
+    if (action === 'state') {
+      const payload: AgentStateRequest = data;
       if (payload.state !== undefined && !VALID_SEMANTIC_STATES.has(payload.state)) {
         sendJson(res, 400, {
           ok: false,
@@ -1200,67 +1427,54 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         return true;
       }
 
-      const target: AgentTarget =
-        typeof payload.target === 'string' && VALID_TARGETS.has(payload.target as AgentTarget)
-          ? (payload.target as AgentTarget)
-          : 'all';
-      const requestId = nextRequestId('state', payload.requestId);
+      const operation = admission.commit(requestId);
 
       if (payload.state) {
         currentState = payload.state;
       }
       const patch = { ...payload, requestId, target };
+      if (payload.version === 1 && payload.params) patch.ttlMs ??= 2000;
       const selection = payload.characterId ? new WeakSet<ConnectedClient>() : undefined;
       for (const role of replayRoles(target)) {
         const prev = stateByRole[role];
         stateByRole[role] = {
           patch: mergeCachedStatePatch(prev?.patch ?? null, patch, requestId),
+          paramsExpireAt: patch.params && patch.ttlMs ? performance.now() + patch.ttlMs
+            : patch.params === undefined && patch.state !== 'idle' ? prev?.paramsExpireAt : undefined,
           selection: selection ?? prev?.selection,
         };
       }
 
-      const targets = resolveTargets(target);
       let deliveredTo = 0;
       for (const client of targets) {
-        if (
-          safeSend(client.ws, {
-            type: 'state',
-            requestId,
-            payload: patch,
-          })
-        ) {
+        const sent = safeSend(client.ws, { type: 'state', requestId, payload: patch });
+        operation.deliver({ clientId: client.clientId, status: sent ? 'sent' : 'failed' });
+        if (sent) {
           selection?.add(client);
           deliveredTo += 1;
         }
       }
 
-      sendJson(res, 200, {
-        ok: true,
-        requestId,
+      operations.finish(operation.operationId);
+      respond(operation.operationId, deliveredTo, {
         state: target === 'studio' || target === 'pet' ? stateByRole[target]?.patch.state ?? 'idle' : currentState,
-        target,
-        deliveredTo,
       });
       return true;
     }
 
-    if (
-      method === 'POST' &&
-      (pathname === '/api/agent/interrupt' || pathname === '/api/agent/stop')
-    ) {
-      const bodyResult = await readJsonBody(req, maxJsonBytes);
-      if (!bodyResult.ok) {
-        sendJson(res, bodyResult.status, { ok: false, error: bodyResult.error });
+    {
+      const { scope, operationId } = data;
+      const resetState = Boolean(data.resetState);
+      if (operationId && !operations.getOperation(operationId, principal)) {
+        sendJson(res, 404, { ok: false, error: 'OPERATION_UNKNOWN' });
         return true;
       }
-
-      const payload = bodyResult.data as unknown as AgentInterruptRequest;
-      const target: AgentTarget =
-        typeof payload.target === 'string' && VALID_TARGETS.has(payload.target as AgentTarget)
-          ? (payload.target as AgentTarget)
-          : 'all';
-      const resetState = Boolean(payload.resetState);
-      const requestId = nextRequestId('interrupt', payload.requestId);
+      if ((operationId || (scope && scope !== 'all')) && (targets.some(c => !c.capabilities.supportsScopedInterrupt) ||
+        (target === 'primary' && Array.from(playbacks.values()).some(p => p.target === 'primary' && !p.owner.capabilities.supportsScopedInterrupt)))) {
+        sendJson(res, 422, { ok: false, error: 'UNSUPPORTED_FEATURE', deliveredTo: 0 });
+        return true;
+      }
+      const operation = admission.commit(requestId);
 
       if (resetState) {
         currentState = 'idle';
@@ -1270,36 +1484,27 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         }
       }
 
-      const targets = resolveTargets(target);
-      interruptPlaybacks(target, targets, requestId);
+      interruptPlaybacks(target, targets, requestId, undefined, scope, operationId);
+      const lease = voiceLease.current();
+      if (lease?.kind === 'stream' && !operationId && (!scope || scope === 'speech' || scope === 'all') &&
+        (target === 'all' || targets.some(c => c.clientId === lease.clientId))) voiceLease.revoke('interrupted');
       let deliveredTo = 0;
       for (const client of targets) {
-        if (
-          safeSend(client.ws, {
-            type: 'interrupt',
-            requestId,
-            resetState,
-          })
-        ) {
-          deliveredTo += 1;
-        }
+        const sent = safeSend(client.ws, { type: 'interrupt', requestId, resetState, scope, operationId });
+        operation.deliver({ clientId: client.clientId, status: sent ? 'sent' : 'failed' });
+        if (sent) deliveredTo += 1;
       }
 
-      sendJson(res, 200, {
-        ok: true,
-        requestId,
-        target,
-        resetState,
-        deliveredTo,
-      });
+      operations.finish(operation.operationId);
+      respond(operation.operationId, deliveredTo, { resetState });
       return true;
     }
 
-    sendJson(res, 404, { ok: false, error: `Unknown agent driver endpoint: ${method} ${pathname}` });
-    return true;
   }
 
   async function dispose(): Promise<void> {
+    const lease = voiceLease.current();
+    if (lease?.kind === 'stream' && clients.has(lease.clientId)) voiceLease.revoke('disposed');
     for (const c of clients.values()) {
       try {
         c.ws.close?.();
@@ -1314,6 +1519,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
   }
 
   return {
+    voiceLease,
     getStatus,
     handleHttpRequest,
     handleWsConnection,

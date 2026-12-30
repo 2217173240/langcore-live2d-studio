@@ -321,6 +321,56 @@ test('a recording failure remains visible after playback ends, including when a 
   assert.deepEqual(await read(), { requestId: 'take', state: 'error', detail: 'frames stopped' });
 });
 
+test('operations isolate two reverse-order exports sharing a request ID and hide upload credentials', async t => {
+  const { base, url, status, post, root } = await bridge(t);
+  const ws = await recordingClient(url, status);
+  const clips = recordings(t);
+  if (!clips) return;
+  async function take(outputPath) {
+    const delivery = once(ws, 'message');
+    const accepted = await post('perform', { requestId: 'shared', record: { outputPath } });
+    const message = JSON.parse((await delivery)[0]);
+    assert.equal(accepted.operationId, message.operationId);
+    assert.deepEqual(message.deliveryRole, { reportingOwner: true, audibleOwner: false });
+    assert.equal(message.allowAudio, true);
+    assert.doesNotMatch(JSON.stringify(accepted), /playbackId/);
+    const { playbackId, requestId, operationId } = message;
+    const report = event => ws.send(JSON.stringify({ type: 'event', event, requestId, playbackId }));
+    const read = async () => {
+      const receipt = await (await fetch(base + 'operations/' + operationId)).json();
+      assert.equal(receipt.operationId, operationId);
+      assert.ok(!JSON.stringify(receipt).includes(playbackId));
+      assert.doesNotMatch(JSON.stringify(receipt), /playbackId/);
+      return receipt.recipients[0];
+    };
+    const upload = async bytes => {
+      const url = base + 'upload-export?' + new URLSearchParams({ path: outputPath, playbackId });
+      assert.equal((await fetch(url, { method: 'POST', body: bytes })).status, 200);
+      assert.deepEqual(readFileSync(join(root, 'exports', outputPath)), bytes);
+      report('exported');
+    };
+    return { read, report, upload, operationId };
+  }
+  const a = await take('a.webm');
+  const b = await take('b.webm');
+  assert.notEqual(a.operationId, b.operationId);
+  b.report('done');
+  await until(() => status().lastEvent?.event === 'done');
+  assert.equal((await b.read()).recording, 'uploading');
+  await b.upload(clips.newer);
+  assert.equal((await a.read()).recording, 'pending');
+  assert.equal((await b.read()).outputPath, 'exports/b.webm');
+  a.report('done');
+  await a.upload(clips.original);
+  for (const [take, file] of [[a, 'a'], [b, 'b']]) {
+    const recipient = await take.read();
+    assert.equal(recipient.status, 'done');
+    assert.equal(recipient.recording, 'exported');
+    assert.equal(recipient.outputPath, 'exports/' + file + '.webm');
+  }
+  assert.equal(status().latestRecording.outputPath, 'exports/b.webm');
+});
+
 test('a superseded recording cannot publish even if its upload was already in progress', { timeout: 10000 }, async (t) => {
   const clips = recordings(t);
   if (!clips) return;

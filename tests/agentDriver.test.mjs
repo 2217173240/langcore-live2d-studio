@@ -555,6 +555,21 @@ test('MCP stdio server lists standard tools and calls live agent driver HTTP bri
     });
 
   try {
+    const discovery = await rpc('discover', 'server/discover', {
+      _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' },
+    });
+    assert.deepEqual(discovery.result.supportedVersions, ['2026-07-28', '2025-11-25', '2024-11-05']);
+    assert.equal(discovery.result.resultType, 'complete');
+    assert.deepEqual(discovery.result.capabilities.tools, {});
+    for (const protocolVersion of discovery.result.supportedVersions) {
+      const negotiated = await rpc(protocolVersion, 'initialize', { protocolVersion });
+      assert.equal(negotiated.result.protocolVersion, protocolVersion);
+    }
+    const invalid = await rpc('unknown', 'tools/list', {
+      _meta: { 'io.modelcontextprotocol/protocolVersion': '1900-01-01' },
+    });
+    assert.equal(invalid.error.code, -32022);
+    assert.deepEqual((await rpc('ping', 'ping', {})).result, {});
     const init = await rpc(1, 'initialize', {});
     assert.equal(init.result.serverInfo.name, 'langcore-live2d-agent-driver');
 
@@ -565,6 +580,16 @@ test('MCP stdio server lists standard tools and calls live agent driver HTTP bri
     assert.ok(toolNames.includes('avatar_set_state'));
     assert.ok(toolNames.includes('avatar_toggle_props'));
     assert.ok(toolNames.includes('avatar_interrupt'));
+    assert.ok(toolNames.includes('avatar_get_operation'));
+    assert.deepEqual((await rpc('repeat', 'tools/list', {})).result.tools, list.result.tools);
+    const state = list.result.tools.find(t => t.name === 'avatar_set_state');
+    assert.deepEqual(state.inputSchema.properties.params.type, ['object', 'null']);
+    const cleared = await rpc('clear', 'tools/call', { name: 'avatar_set_state', arguments: { params: null } });
+    assert.equal(cleared.result.isError, false);
+    const { operationId } = JSON.parse(cleared.result.content[0].text);
+    assert.ok(operationId);
+    const receipt = await rpc('receipt', 'tools/call', { name: 'avatar_get_operation', arguments: { operationId } });
+    assert.equal(JSON.parse(receipt.result.content[0].text).operationId, operationId);
 
     const cap = await rpc(3, 'tools/call', { name: 'avatar_get_capabilities', arguments: {} });
     assert.equal(cap.result.isError, false);

@@ -9,6 +9,55 @@ export type AgentTarget = 'primary' | 'studio' | 'pet' | 'all';
 
 export type AgentPerformMode = 'queue' | 'interrupt';
 
+export type PosePatch = Partial<Record<ParamId, number>>;
+export type MotionProducer = (timeSec: number, out: PosePatch) => void;
+export type DeliveryRole = { reportingOwner: boolean; audibleOwner: boolean };
+export type MediaPosition = { generation: number; sourceFrame: number; rateHz: number };
+export type ActorRef = { stageRevision: number; actorKey: string };
+export type FocusPoint = { viewRevision: number; space: 'screen-dip' | 'client-css'; x: number; y: number };
+export type FrameEvidence = {
+  actor: ActorRef;
+  frameSeq: number;
+  rigRevision: string;
+  stage: 'sampled' | 'drawSubmitted' | 'pixelsObserved';
+};
+
+export type OutputLease = {
+  clientId: string;
+  epoch: number;
+  expiresAt: number;
+  kind: 'finite' | 'stream';
+};
+
+export type ArbitrationPolicy = {
+  /** Channels currently held by local controls or tracking. */
+  protectedParams?: ReadonlySet<ParamId>;
+};
+
+export interface AgentCommandOptions {
+  version?: 1;
+  idempotencyKey?: string;
+  track?: 'performance' | 'gesture';
+  scope?: 'performance' | 'gesture' | 'speech' | 'all';
+  operationId?: string;
+  ttlMs?: number;
+  producerId?: string;
+  seq?: number;
+}
+
+export type AgentOperationReceipt = {
+  operationId: string;
+  requestId: string;
+  recipients: Array<{
+    clientId: string;
+    status: 'sent' | 'queued' | 'started' | 'applied' | 'done' | 'interrupted' | 'rejected' | 'failed' | 'unknown';
+    reason?: string;
+    audio?: 'none' | 'pending' | 'playing' | 'ended' | 'cut' | 'failed';
+    recording?: 'pending' | 'uploading' | 'exported' | 'interrupted' | 'failed';
+    outputPath?: string;
+  }>;
+};
+
 export type AgentSemanticState =
   | 'idle'
   | 'listening'
@@ -54,7 +103,7 @@ export interface AgentRecordSpec {
   mimeType?: string;
 }
 
-export interface AgentPerformRequest {
+export interface AgentPerformRequest extends AgentCommandOptions {
   requestId?: string;
   /** Which connected client(s) should execute this clip (default `'primary'`). */
   target?: AgentTarget;
@@ -76,7 +125,7 @@ export interface AgentPerformRequest {
   record?: AgentRecordSpec;
 }
 
-export interface AgentStateRequest {
+export interface AgentStateRequest extends AgentCommandOptions {
   requestId?: string;
   target?: AgentTarget;
   state?: AgentSemanticState;
@@ -87,7 +136,7 @@ export interface AgentStateRequest {
   params?: Partial<Record<ParamId, number>> | null;
 }
 
-export interface AgentInterruptRequest {
+export interface AgentInterruptRequest extends AgentCommandOptions {
   requestId?: string;
   target?: AgentTarget;
   /** When true, also resets semantic state back to `'idle'`. */
@@ -110,6 +159,8 @@ export interface AgentClientCapabilities {
   canRecord: boolean;
   /** This renderer echoes playbackId on clip events and recording uploads. */
   supportsPlaybackId?: boolean;
+  /** Can address individual tracks and operations without a global stop. */
+  supportsScopedInterrupt?: boolean;
   /** True when this client has paused local playback (e.g. Studio while Desktop Pet owns rendering). */
   paused?: boolean;
 }
@@ -192,6 +243,9 @@ export type AgentDriverServerMessage =
       playbackId: string;
       mode: AgentPerformMode;
       payload: AgentPerformRequest;
+      operationId?: string;
+      deliveryRole?: DeliveryRole;
+      outputLease?: OutputLease;
       allowAudio: boolean;
       allowRecord: boolean;
     }
@@ -204,6 +258,8 @@ export type AgentDriverServerMessage =
       type: 'interrupt';
       requestId: string;
       resetState: boolean;
+      scope?: AgentInterruptRequest['scope'];
+      operationId?: string;
       /** A previous primary keeps any work explicitly addressed to its own role. */
       primaryOnly?: boolean;
     };
