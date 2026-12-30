@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { HostRenderFrame } from '../src/hooks/renderLoopCore.ts';
+import { createDefaultParams } from '../src/types/live2d.ts';
 import {
   PET_AUTO_EXPRESSION_CONFIG,
   PET_AUTO_EXPRESSION_STORAGE_KEY,
@@ -16,6 +18,30 @@ import {
 } from '../src/engine/petAutoExpression.ts';
 
 const CFG = PET_AUTO_EXPRESSION_CONFIG;
+
+test('hot-toggle releases the live overlay and manual edits hold off the next expression', () => {
+  const frame = new HostRenderFrame();
+  const manual = Object.freeze({ ...createDefaultParams(), ParamCheek: 0.15 });
+  const pose = createDefaultParams();
+  const presets = [{ id: 'default', params: {} }, { id: 'smile', params: { ParamCheek: 0.9 } }];
+  function draw(dt) {
+    frame.begin(pose, manual, 0, dt, presets, true, false);
+    frame.resolve(pose, undefined, dt);
+    return pose.ParamCheek;
+  }
+  assert.equal(frame.getAutoEnabled(), true);
+  assert.ok(draw(11) > 0.8);
+  frame.setAutoEnabled(false);
+  assert.equal(frame.getAutoEnabled(), false);
+  assert.equal(draw(1 / 60), manual.ParamCheek);
+  assert.equal(draw(30), manual.ParamCheek);
+  frame.setAutoEnabled(true);
+  assert.equal(draw(1 / 60), manual.ParamCheek);
+  assert.ok(draw(11) > 0.8);
+  frame.manualEdit();
+  assert.equal(draw(CFG.manualHoldSec - 1), manual.ParamCheek);
+  assert.ok(draw(2) > 0.8);
+});
 
 function makePresets(count) {
   const presets = [{ id: 'default', name: 'Neutral', nameZh: 'default', params: { ParamMouthForm: 0.25 } }];

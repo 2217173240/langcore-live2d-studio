@@ -3,6 +3,8 @@ import test from 'node:test';
 import { computeCursorGazeTargets } from '../src/engine/cursorGaze.ts';
 import { createCoGazeState, resolveSpatialFocus, stepCoGaze } from '../src/engine/spatialFocus.ts';
 import { launchPet } from './helpers/petWindow.mjs';
+import { HostRenderFrame, petFocusTarget, studioFocusTarget } from '../src/hooks/renderLoopCore.ts';
+import { AgentDriverEngine } from '../src/engine/agentDriver.ts';
 
 const view = {
   currentViewRevision: 7,
@@ -11,6 +13,66 @@ const view = {
   gazeRadiusCss: { x: 100, y: 100 },
 };
 const point = { viewRevision: 7, space: 'client-css', x: 200, y: 0 };
+
+test('only explicit Studio observations cross view revisions, direct Agent targets stay strict', () => {
+  const frame = new HostRenderFrame();
+  frame.updateGeometry({ boundsDip: { x: -550, y: 80, width: 400, height: 600 }, scaleFactor: 2, viewRevision: 17 });
+  const driver = new AgentDriverEngine({ role: 'pet', onFocusTarget: target => frame.setFocusPoint(target, 0) });
+  const focus = () => frame.resolveFocus(0, null, 400, 600);
+  const screen = { ...point, space: 'screen-dip', x: -250, y: 120 };
+  driver.setFocusTarget(screen);
+  assert.equal(focus(), false);
+  const rebased = petFocusTarget(screen, frame.getViewRevision(), 400, 600);
+  assert.deepEqual(rebased, { ...screen, viewRevision: 17 });
+  driver.setFocusTarget(rebased);
+  assert.equal(focus(), true);
+  assert.equal(petFocusTarget(point, 17, 400, 600), null);
+  assert.equal(studioFocusTarget(point, 8, 800, 900), null);
+  const bridge = JSON.parse(JSON.stringify(studioFocusTarget({ ...point, y: 300, ttlMs: 80 }, 7, 800, 900)));
+  const client = petFocusTarget(bridge, 17, 400, 600);
+  assert.deepEqual([client.x, client.y, client.viewRevision, client.ttlMs], [100, 200, 17, 80]);
+  driver.setFocusTarget(client);
+  assert.equal(focus(), true);
+  driver.setFocusTarget(petFocusTarget(null, 17, 400, 600));
+  assert.equal(focus(), false);
+  driver.dispose();
+});
+
+test('busy edges clear focus without revising the view, including after local rig resets', () => {
+  const frame = new HostRenderFrame();
+  const geometry = { boundsDip: { x: 0, y: 0, width: 400, height: 600 }, scaleFactor: 1,
+    viewRevision: 7, activeWindowId: 'main', userBusy: false };
+  frame.updateGeometry(geometry);
+  frame.resetCharacter();
+  const revision = frame.getViewRevision();
+  const fresh = () => frame.setFocusPoint({ ...point, viewRevision: revision }, 0);
+  const focus = () => frame.resolveFocus(0, null, 400, 600);
+  fresh();
+  frame.updateGeometry({ ...geometry, boundsDip: { ...geometry.boundsDip } });
+  assert.equal(focus(), true);
+  frame.updateGeometry({ ...geometry, userBusy: true });
+  assert.equal(frame.isYieldingToUser(), true);
+  assert.equal(focus(), false);
+  fresh();
+  assert.equal(frame.needsAnchor, false);
+  frame.updateGeometry(geometry);
+  assert.equal(frame.getViewRevision(), revision);
+  assert.equal(frame.isYieldingToUser(), false);
+  assert.equal(focus(), false);
+  fresh();
+  assert.equal(focus(), true);
+  for (const patch of [{ activeWindowId: 'external' }, { scaleFactor: 2 },
+    { boundsDip: { ...geometry.boundsDip, x: 1 } }, { viewRevision: 40 }]) {
+    const before = frame.getViewRevision();
+    frame.setFocusPoint({ ...point, viewRevision: before });
+    assert.equal(focus(), true);
+    Object.assign(geometry, patch);
+    frame.updateGeometry(geometry);
+    assert.equal(focus(), false);
+    assert.ok(frame.getViewRevision() > before);
+  }
+  assert.equal(frame.getViewRevision(), 40);
+});
 
 test('negative desktop DIP maps to the same Studio eye anchor at 1x and 2x', () => {
   const expected = computeCursorGazeTargets({

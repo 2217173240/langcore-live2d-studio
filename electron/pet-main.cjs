@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen, session } = require('electron');
+const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen, session, systemPreferences } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const {
@@ -144,6 +144,12 @@ lockedForwardFallback = shouldForwardLockedMouseEvents({
 
 let win = null;
 let viewRevision = 0;
+const QUIET_PERIOD_MS = 400;
+let lastPhysicalInputAt = 0;
+let lastCursorScreen = null;
+let userBusy = false;
+let activeDisplayId = null;
+let windowVisible = false;
 let tray = null;
 let cursorTimer = null;
 let playbackTimer = null;
@@ -319,6 +325,7 @@ function stopGestureLoop(shouldSave = false) {
   }
   clearWheelZoomTimer();
   const hadGesture = Boolean(dragState || resizeState);
+  if (hadGesture && !isQuitting && win && !win.isDestroyed()) updatePhysicalInput(true);
   const finishedWin32Drag = Boolean(
     shouldSave &&
       dragState &&
@@ -687,27 +694,45 @@ function resetCursorTickCache() {
   idleCursorTicks = 0;
 }
 
+function samplePhysicalInput(now, lastInputAt, previous, cursor, interacting) {
+  const moved = previous && cursor && Math.hypot(cursor.x - previous.x, cursor.y - previous.y) >= 4;
+  const timestamp = moved || interacting ? now : lastInputAt;
+  return { timestamp, busy: timestamp !== 0 && now - timestamp < QUIET_PERIOD_MS };
+}
+
+function updatePhysicalInput(interacting, cursor = lastCursorScreen, bounds = win.getBounds()) {
+  const sample = samplePhysicalInput(Date.now(), lastPhysicalInputAt, lastCursorScreen, cursor, interacting);
+  lastCursorScreen = cursor;
+  lastPhysicalInputAt = sample.timestamp;
+  const changed = sample.busy !== userBusy;
+  userBusy = sample.busy;
+  const display = screen.getDisplayMatching(bounds);
+  if (changed || (display?.id ?? null) !== activeDisplayId) publishWindowGeometry();
+}
+
 function startCursorPolling() {
   if (isQuitting || cursorTimer) return;
   resetCursorTickCache();
   cursorTimer = setInterval(() => {
     if (isQuitting || !win || win.isDestroyed() || !win.isVisible() || win.webContents.isDestroyed()) return;
+    const cursor = screen.getCursorScreenPoint();
+    const bounds = win.getBounds();
+    const controlDown = platformInput.hasControlPolling && platformInput.isControlPressed();
+    updatePhysicalInput(Boolean(dragState || resizeState || controlDown), cursor, bounds);
     if (dragState || resizeState) {
       resetCursorTickCache();
       return;
     }
-    const cursor = screen.getCursorScreenPoint();
-    const bounds = win.getBounds();
 
     const localX = cursor.x - bounds.x;
     const localY = cursor.y - bounds.y;
     const insideBounds =
       localX >= 0 && localY >= 0 && localX < bounds.width && localY < bounds.height;
 
-    // Only poll Ctrl when cursor is inside the pet window bounds (zero interference elsewhere)
+    // Ctrl yields gaze globally, but can unlock clicks only over the Pet.
     let ctrlPressed = false;
     if (platformInput.hasControlPolling) {
-      ctrlPressed = insideBounds && platformInput.isControlPressed();
+      ctrlPressed = insideBounds && controlDown;
       const ctrlUnlockArmed = trayState.clickThroughLocked && ctrlPressed;
       if (lastCtrlUnlockArmed && !ctrlUnlockArmed && trayState.clickThroughLocked) {
         // Ctrl released or cursor left while locked -> immediately restore pure click-through
@@ -764,6 +789,7 @@ function startCursorPolling() {
 }
 
 function stopCursorPolling() {
+  lastCursorScreen = null;
   resetCursorTickCache();
   if (!cursorTimer) return;
   clearInterval(cursorTimer);
@@ -934,10 +960,18 @@ function isAllowedLocalOrigin(urlString) {
   return checkAllowedLocalOrigin(urlString, ALLOWED_ORIGIN);
 }
 
+async function microphoneGranted(preferences) {
+  if (!preferences?.getMediaAccessStatus) return true;
+  const status = preferences.getMediaAccessStatus('microphone');
+  if (status !== 'not-determined') return status === 'granted';
+  if (!preferences.askForMediaAccess) return true;
+  return Boolean(await preferences.askForMediaAccess('microphone'));
+}
+
 function setupMediaPermissions() {
   session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
     if (
-      (permission === 'media' || permission === 'mediaKeySystem') &&
+      (permission === 'media' || permission === 'audioCapture' || permission === 'mediaKeySystem') &&
       isAllowedLocalOrigin(requestingOrigin)
     ) {
       return true;
@@ -945,16 +979,23 @@ function setupMediaPermissions() {
     return false;
   });
 
-  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
-    const url = wc ? wc.getURL() : '';
-    if (
-      (permission === 'media' || permission === 'audioCapture' || permission === 'videoCapture') &&
-      isAllowedLocalOrigin(url)
-    ) {
-      callback(true);
-      return;
+  session.defaultSession.setPermissionRequestHandler(async (wc, permission, callback, details) => {
+    let granted = false;
+    try {
+      const allowed = ['media', 'audioCapture', 'videoCapture'].includes(permission) &&
+        wc && !wc.isDestroyed() && isAllowedLocalOrigin(wc.getURL());
+      const needsMic = permission === 'audioCapture' ||
+        (permission === 'media' && (!details?.mediaTypes?.length || details.mediaTypes.includes('audio')));
+      if (allowed && process.platform === 'darwin' && needsMic) {
+        granted = await microphoneGranted(systemPreferences) && !wc.isDestroyed() && isAllowedLocalOrigin(wc.getURL());
+      } else {
+        granted = allowed;
+      }
+    } catch (error) {
+      warnOnce('media-permission', `[pet-main] Media permission failed: ${String(error)}\n`);
+    } finally {
+      callback(Boolean(granted));
     }
-    callback(false);
   });
 }
 
@@ -962,18 +1003,27 @@ function isPetSender(event) {
   return Boolean(win && !win.isDestroyed() && event && event.sender === win.webContents);
 }
 
-function readWindowGeometry() {
+function readWindowGeometry(viewChanged = false) {
   if (isQuitting || !win || win.isDestroyed() || win.webContents.isDestroyed() ||
       !isAllowedLocalOrigin(win.webContents.getURL())) return null;
   const boundsDip = win.getBounds();
   const display = screen.getDisplayMatching(boundsDip);
   if (!display) return null;
-  return { boundsDip, displayBoundsDip: display.bounds, scaleFactor: display.scaleFactor, viewRevision };
+  if (viewChanged || (display.id ?? null) !== activeDisplayId) viewRevision++;
+  activeDisplayId = display.id ?? null;
+  return {
+    boundsDip, displayBoundsDip: display.bounds, scaleFactor: display.scaleFactor, viewRevision,
+    activeWindowId: activeDisplayId === null ? null : String(activeDisplayId),
+    userBusy, lastPhysicalInputAt,
+  };
 }
 
 function onWindowGeometryChanged() {
-  viewRevision++;
-  const geometry = readWindowGeometry();
+  publishWindowGeometry(true);
+}
+
+function publishWindowGeometry(viewChanged = false) {
+  const geometry = readWindowGeometry(viewChanged);
   if (geometry) win.webContents.send('pet:window-geometry-changed', geometry);
 }
 
@@ -998,12 +1048,14 @@ function setupIpc() {
 
   ipcMain.on('pet:set-passthrough', (event, passthrough, ctrlUnlockArmed) => {
     if (isQuitting || !isPetSender(event)) return;
+    if (!platformInput.hasControlPolling && ctrlUnlockArmed) updatePhysicalInput(true);
     applyPassthrough(passthrough, Boolean(ctrlUnlockArmed));
   });
 
   ipcMain.on('pet:drag-start', (event) => {
     if (isQuitting || !isPetSender(event) || trayState.clickThroughLocked) return;
     stopGestureLoop(false);
+    updatePhysicalInput(true);
     const hwnd = win32Api ? getNativeHwnd(win) : null;
     const canUseWin32Drag =
       hwnd !== null &&
@@ -1065,6 +1117,7 @@ function setupIpc() {
   ipcMain.on('pet:wheel-zoom', (event, deltaY) => {
     if (isQuitting || !isPetSender(event) || trayState.clickThroughLocked) return;
     if (!Number.isFinite(deltaY) || deltaY === 0) return;
+    updatePhysicalInput(true);
     // 8 % per 100 px (one mouse wheel notch), and at most one notch per event.
     const notches = Math.max(-1, Math.min(1, deltaY / 100));
     pendingWheelFactor *= 1.08 ** -notches;
@@ -1076,6 +1129,7 @@ function setupIpc() {
   ipcMain.on('pet:resize-start', (event) => {
     if (isQuitting || !isPetSender(event) || trayState.clickThroughLocked) return;
     stopGestureLoop(false);
+    updatePhysicalInput(true);
     const cursor = screen.getCursorScreenPoint();
     const bounds = win.getBounds();
     resizeState = {
@@ -1266,6 +1320,10 @@ function createPetWindow() {
   const onVisibility = (visible) => {
     applyPetBackgroundThrottling(win, visible);
     if (isQuitting) return;
+    if (windowVisible !== visible) {
+      windowVisible = visible;
+      onWindowGeometryChanged();
+    }
     if (!visible) {
       resetLockedInputOnHide();
       stopCursorPolling();

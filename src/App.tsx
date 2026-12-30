@@ -105,6 +105,8 @@ import { AgentDriverEngine, installationAppearance } from './engine/agentDriver'
 import { AgentHostAdapter } from './engine/agentHostAdapter';
 import { createRecordingCanvas } from './engine/recordingCanvas';
 import { attachDevVoiceLab } from './engine/devVoiceLab';
+import { PET_AUTO_EXPRESSION_STORAGE_KEY, readPetAutoExpressionEnabled } from './engine/petAutoExpression';
+import type { FocusPoint } from './engine/spatialFocus';
 import { fitLookToRig, MAX_LOOK_BYTES, parsePreset, serializePreset } from './engine/lookPresetIo';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
 import type { HoloCardFrameInput } from './components/HoloCardStage';
@@ -123,6 +125,7 @@ import { useMainStageRenderLoop, type MockTrackingState } from './hooks/useMainS
 import {
   createLandmarksOverlayDrawState,
   HostRenderFrame,
+  studioFocusTarget,
   resolveObsPrimaryEpochTransition,
   shouldRedrawLandmarksOverlay,
   type ActivePluginMotionState,
@@ -1034,6 +1037,8 @@ export function App() {
   const obsLockedViewRef = useRef<{ zoom: number; panX: number; panY: number } | null>(null);
   const agentDriverRef = useRef<AgentDriverEngine | null>(null);
   const hostFrame = useLazyRef(() => new HostRenderFrame()).current;
+  const [petAutoExpression, setPetAutoExpression] = useState(() => readPetAutoExpressionEnabled());
+  const syncedFocusTargetRef = useRef<FocusPoint | null | undefined>(undefined);
   const agentHostRef = useRef<AgentHostAdapter<HTMLCanvasElement | undefined> | null>(null);
 
   const manualParamsRef = useLazyRef(createDefaultParams);
@@ -1452,6 +1457,8 @@ export function App() {
       })),
       trackingMode,
       cursorEyesOnly,
+      autoExpression: petAutoExpression,
+      ...(syncedFocusTargetRef.current !== undefined && { focusTarget: syncedFocusTargetRef.current }),
       holdLastPose,
       activeExpressionId,
       trackingConfig,
@@ -1468,6 +1475,7 @@ export function App() {
       holdLastPose,
       locale,
       manualParamsRef,
+      petAutoExpression,
       physicsConfig,
       activePack.id,
       renderOptions.head9AxisEnabled,
@@ -1521,6 +1529,34 @@ export function App() {
       });
     })
   );
+
+  const setFocusPoint = useCallback((point: FocusPoint | null) => {
+    hostFrame.setFocusPoint(point);
+    if (!petOpenRef.current || !petSocketRef.current) return;
+    syncedFocusTargetRef.current = studioFocusTarget(point, hostFrame.getViewRevision(), window.innerWidth, window.innerHeight);
+    // refresh sends synchronously unless the Pet is switching rigs. Never replay an
+    // old observation on a later preference change, reconnect or rig installation.
+    try {
+      petSyncRef.current.refresh();
+    } finally {
+      syncedFocusTargetRef.current = undefined;
+    }
+  }, [hostFrame, petSyncRef]);
+
+  useEffect(() => {
+    const readPreference = (event: StorageEvent) => {
+      if (event.key === null || event.key === PET_AUTO_EXPRESSION_STORAGE_KEY) {
+        setPetAutoExpression(readPetAutoExpressionEnabled());
+      }
+    };
+    window.addEventListener('storage', readPreference);
+    return () => window.removeEventListener('storage', readPreference);
+  }, []);
+
+  useEffect(() => {
+    hostFrame.setAutoEnabled(petAutoExpression);
+    if (petOpenRef.current) petSyncRef.current.refresh();
+  }, [hostFrame, petAutoExpression, petSyncRef]);
 
   useEffect(() => {
     if (isObsMode) return;
@@ -3485,6 +3521,7 @@ export function App() {
 
   const handleSelectExpression = useCallback(
     (id: string) => {
+      hostFrame.manualEdit();
       const pack = activePackRef.current;
       const preset = resolveExpressionPreset(id, pack);
       const label = preset
@@ -3525,7 +3562,7 @@ export function App() {
         ...(Object.keys(nextEffectiveVis).length > 0 ? { partVisibility: nextEffectiveVis } : {}),
       });
     },
-    [computeEffectiveVisibility, manualParamsRef, matchesPose, pushHistory, pushSharedControl, t.exprNames]
+    [computeEffectiveVisibility, hostFrame, manualParamsRef, matchesPose, pushHistory, pushSharedControl, t.exprNames]
   );
   const handleSelectExpressionRef = useRef(handleSelectExpression);
   handleSelectExpressionRef.current = handleSelectExpression;
@@ -3591,6 +3628,7 @@ export function App() {
   }, []);
 
   const handleSelectVowel = useCallback((vowel: VowelPreset) => {
+    hostFrame.manualEdit();
     if (activeVowelRef.current !== vowel.id || !matchesPose(vowel.params)) {
       pushHistory(t.vowels + ' · ' + (vowel.id === 'REST' ? t.vowelRest : vowel.id));
     }
@@ -3600,15 +3638,16 @@ export function App() {
       Object.assign(manualParamsRef.current, vowel.params);
       sendPetManualPatch(vowel.params);
     }
-  }, [manualParamsRef, matchesPose, pushHistory, sendPetManualPatch, t.vowelRest, t.vowels]);
+  }, [hostFrame, manualParamsRef, matchesPose, pushHistory, sendPetManualPatch, t.vowelRest, t.vowels]);
 
   const applyManualParams = useCallback((params: Partial<ParamValues>) => {
+    hostFrame.manualEdit();
     const expression = targetExprRef.current;
     Object.assign(manualParamsRef.current, expression, params);
     targetExprRef.current = null;
     liveParamStoreRef.current.patch(expression ? { ...expression, ...params } : params);
     sendPetManualPatch(params);
-  }, [liveParamStoreRef, manualParamsRef, sendPetManualPatch]);
+  }, [hostFrame, liveParamStoreRef, manualParamsRef, sendPetManualPatch]);
 
   const handleChangeHead = useCallback((angles: HeadAngles) => {
     const current = { ...manualParamsRef.current, ...targetExprRef.current };
@@ -3635,6 +3674,7 @@ export function App() {
   }, [applyManualParams, handleChangeMode, pushHistory, t.paramLabels]);
 
   const handleResetParamGroup = useCallback((groupId: ParamGroupId) => {
+    hostFrame.manualEdit();
     pushHistory(t.reset);
     const defs = filterParamDefinitionsForCapabilities(groupId, capabilities);
     const resetPatch: Partial<ParamValues> = {};
@@ -3652,9 +3692,10 @@ export function App() {
     liveParamStoreRef.current.patch(resetPatch);
     sendPetManualPatch(resetPatch);
     showToast(t.toastParamsReset, { canUndo: true });
-  }, [capabilities, liveParamStoreRef, manualParamsRef, pushHistory, resetStagePhysics, sendPetManualPatch, showToast, t.reset, t.toastParamsReset]);
+  }, [capabilities, hostFrame, liveParamStoreRef, manualParamsRef, pushHistory, resetStagePhysics, sendPetManualPatch, showToast, t.reset, t.toastParamsReset]);
 
   const handleResetParams = useCallback(() => {
+    hostFrame.manualEdit();
     pushHistory(t.reset);
     const def = createDefaultParams();
     manualParamsRef.current = def;
@@ -3667,7 +3708,7 @@ export function App() {
     liveParamStoreRef.current.replace(def);
     // Replacing exprPartOverrides above triggers the same immediate sync as other discrete edits.
     showToast(t.toastParamsReset, { canUndo: true });
-  }, [liveParamStoreRef, manualParamsRef, physicsRef, pushHistory, showToast, t.reset, t.toastParamsReset]);
+  }, [hostFrame, liveParamStoreRef, manualParamsRef, physicsRef, pushHistory, showToast, t.reset, t.toastParamsReset]);
 
   const handleResetView = useCallback(() => {
     setRenderOptions((p) => ({
@@ -4826,6 +4867,7 @@ export function App() {
         const states = effectivePartStatesRef.current;
         return {
           role: 'studio',
+          rigRevision: host.rigRevision,
           characterId: pack.id,
           availableCharacters: CHARACTER_PACKS.map((p) => p.id),
           expressions: listExpressionPresets(pack).map((e) => e.id),
@@ -4852,12 +4894,13 @@ export function App() {
       },
       getCapabilities: () => {
         const caps = host.getCapabilities();
+        caps.rigRevision = host.rigRevision;
         // Standalone OBS may be waiting for a replacement for an unavailable local import.
         // Advertise its public fallback without claiming an installed or recordable canvas.
         if (isObsMode && !baseManifestRef.current) caps.characterId = DEFAULT_CHARACTER_ID;
         return caps;
       },
-      onFocusTarget: hostFrame.setFocusPoint,
+      onFocusTarget: setFocusPoint,
       readPose: hostFrame.readPose,
       releaseClip: signal => host.releaseClip(signal),
       onExpression: (expressionId, clip) => {
@@ -4936,7 +4979,7 @@ export function App() {
         agentHostRef.current = null;
       }
     };
-  }, [applyPartVisibilityPatch, drawnStageRef, hostFrame, isObsMode, liveParamStoreRef, pushSharedControl, rememberCharacterChoice, requestCharacterSwitch, shouldConnectAgent]);
+  }, [applyPartVisibilityPatch, drawnStageRef, hostFrame, isObsMode, liveParamStoreRef, pushSharedControl, rememberCharacterChoice, requestCharacterSwitch, setFocusPoint, shouldConnectAgent]);
 
   useEffect(() => {
     const obsMirrorStreaming =

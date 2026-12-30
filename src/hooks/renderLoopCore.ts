@@ -189,6 +189,25 @@ interface AgentDriverFrameSource {
   getSampledSpeech?(): PosePatch | undefined;
 }
 
+// Browser Studio and the frameless Pet have independent client coordinate systems.
+// Only an explicit bridge observation carries the source viewport for remapping.
+type StudioFocusPoint = FocusPoint & { sourceViewportCss?: { width: number; height: number } };
+
+export function studioFocusTarget(point: FocusPoint | null, revision: number, width: number, height: number): StudioFocusPoint | null {
+  if (!point || point.viewRevision !== revision) return null;
+  return point.space === 'client-css' ? { ...point, sourceViewportCss: { width, height } } : { ...point };
+}
+
+export function petFocusTarget(point: StudioFocusPoint | null, revision: number, width: number, height: number): FocusPoint | null {
+  if (!point) return null;
+  if (point.space === 'screen-dip') return { ...point, viewRevision: revision };
+  const source = point.sourceViewportCss;
+  if (!source) return point.viewRevision === revision ? point : null;
+  if (point.space !== 'client-css' || !Number.isFinite(source.width) || !Number.isFinite(source.height) ||
+      source.width <= 0 || source.height <= 0 || width <= 0 || height <= 0) return null;
+  return { ...point, viewRevision: revision, x: point.x * width / source.width, y: point.y * height / source.height };
+}
+
 /** One instance per renderer. Resolve spatial observations only on input or view changes. */
 export class HostRenderFrame {
   private readonly view: FocusView = {
@@ -202,7 +221,10 @@ export class HostRenderFrame {
   private readonly overlay = createPetAutoExpressionOverlay();
   private readonly overlayPose = createDefaultParams();
   private manual: ParamValues | null = null;
-  private readonly autoEnabled = readPetAutoExpressionEnabled();
+  private autoEnabled = readPetAutoExpressionEnabled();
+  private userBusy = false;
+  private lastActiveWindowId: string | null | undefined = undefined;
+  private lastGeometryRevision?: number;
   private readonly auto: PetAutoExpressionStepInput = { dt: 0, enabled: false, paused: false, presets: [] };
   private readonly plugins: PoseCandidate = { source: 'pose', values: {} };
   private readonly speech: PoseCandidate = { source: 'finite', values: {}, authorized: true };
@@ -215,6 +237,16 @@ export class HostRenderFrame {
 
   getViewRevision = () => this.view.currentViewRevision;
   readPose = () => this.output.params;
+  setAutoEnabled = (enabled: boolean) => {
+    this.autoEnabled = enabled;
+    if (!enabled && this.overlay.count) clearPetAutoExpressionOverlay(this.overlay);
+  };
+  getAutoEnabled = () => this.autoEnabled;
+  setPhysicalInputYield = (busy: boolean) => {
+    this.userBusy = busy;
+    if (busy) this.setFocusPoint(null);
+  };
+  isYieldingToUser = () => this.userBusy;
 
   invalidateView = () => {
     this.view.currentViewRevision++;
@@ -222,14 +254,27 @@ export class HostRenderFrame {
   };
 
   updateGeometry(geometry: PetWindowGeometry) {
-    this.invalidateView();
-    this.view.currentViewRevision = Math.max(this.view.currentViewRevision, geometry.viewRevision);
-    this.view.windowBoundsDip = geometry.boundsDip;
+    const previous = this.view.windowBoundsDip;
+    const bounds = geometry.boundsDip;
+    const activeChanged = geometry.activeWindowId !== undefined && geometry.activeWindowId !== this.lastActiveWindowId;
+    // Character resets can advance the renderer beyond Electron's revision.
+    // Repeated reports of that same native view only update the input fence.
+    if (activeChanged || geometry.viewRevision !== this.lastGeometryRevision ||
+        previous?.x !== bounds.x || previous.y !== bounds.y ||
+        previous.width !== bounds.width || previous.height !== bounds.height ||
+        this.view.scaleFactor !== geometry.scaleFactor) {
+      this.invalidateView();
+      this.view.currentViewRevision = Math.max(this.view.currentViewRevision, geometry.viewRevision);
+    }
+    this.lastGeometryRevision = geometry.viewRevision;
+    this.lastActiveWindowId = geometry.activeWindowId;
+    this.view.windowBoundsDip = bounds;
     this.view.scaleFactor = geometry.scaleFactor;
+    this.setPhysicalInputYield(geometry.userBusy === true);
   }
 
   setFocusPoint = (point: FocusPoint | null, now = performance.now()) => {
-    this.focus = point && point.viewRevision === this.getViewRevision() ? { ...point } : null;
+    this.focus = !this.userBusy && point && point.viewRevision === this.getViewRevision() ? { ...point } : null;
     this.receivedAt = now;
     this.gaze.target = null;
     if (!this.focus) {
@@ -240,6 +285,10 @@ export class HostRenderFrame {
   get needsAnchor() { return !!this.focus && !this.gaze.target; }
 
   resolveFocus(now: number, face: Point2D | null | undefined, width: number, height: number): boolean {
+    if (this.userBusy) {
+      if (this.focus) this.setFocusPoint(null);
+      return false;
+    }
     const focus = this.focus;
     if (!focus) return false;
     const age = Math.max(0, now - this.receivedAt);

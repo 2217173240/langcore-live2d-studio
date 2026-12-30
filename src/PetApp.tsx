@@ -44,6 +44,7 @@ import { AgentDriverEngine, installationAppearance } from './engine/agentDriver'
 import { AgentHostAdapter, type AppearancePatch } from './engine/agentHostAdapter';
 import { createRecordingCanvas } from './engine/recordingCanvas';
 import { attachDevVoiceLab } from './engine/devVoiceLab';
+import { writePetAutoExpressionEnabled } from './engine/petAutoExpression';
 import { PetBridgeSocket } from './bridge/petBridgeClient';
 import {
   applyPetManualPatch,
@@ -67,6 +68,7 @@ import {
 import {
   applyDemoMotionParams,
   HostRenderFrame,
+  petFocusTarget,
   stepAgentDriverInto,
   stepCursorGazeInto,
   stepExpressionTarget,
@@ -257,11 +259,20 @@ export function PetApp() {
   const renderingRef = useRef(rendering);
   renderingRef.current = rendering;
   useEffect(() => {
-    const sync = () => setPageHidden(document.hidden);
+    if (!rendering) hostFrame.setFocusPoint(null);
+  }, [hostFrame, rendering]);
+  useEffect(() => {
+    const sync = () => {
+      if (document.hidden) {
+        renderingRef.current = false;
+        hostFrame.setFocusPoint(null);
+      }
+      setPageHidden(document.hidden);
+    };
     document.addEventListener('visibilitychange', sync);
     sync();
     return () => document.removeEventListener('visibilitychange', sync);
-  }, []);
+  }, [hostFrame]);
   const ctrlPressedRef = useRef(false);
   const hasNativeCtrlPollingRef = useRef(true);
   const ctrlUnlockReadyRef = useRef(false);
@@ -736,6 +747,16 @@ export function PetApp() {
         return;
       }
       const charChanged = Boolean(state.characterId && state.characterId !== characterIdRef.current);
+      if (typeof state.autoExpression === 'boolean') {
+        hostFrame.setAutoEnabled(state.autoExpression);
+        writePetAutoExpressionEnabled(state.autoExpression);
+      }
+      if (state.focusTarget !== undefined) {
+        const target = renderingRef.current && !charChanged && !hostFrame.isYieldingToUser()
+          ? petFocusTarget(state.focusTarget, hostFrame.getViewRevision(), window.innerWidth, window.innerHeight)
+          : null;
+        hostFrame.setFocusPoint(target);
+      }
       if (state.characterId) {
         setCharacterId((prev) => (prev === state.characterId ? prev : state.characterId));
       }
@@ -798,8 +819,13 @@ export function PetApp() {
         syncEffectivePetParts(targetPack);
       }
       if (state.manualParams) {
-        hostFrame.manualEdit();
-        targetParamsRef.current = { ...createDefaultParams(), ...state.manualParams };
+        // Gaze and preference snapshots also carry the entire saved pose.
+        const pose = { ...createDefaultParams(), ...state.manualParams };
+        const previous = targetParamsRef.current ?? manualParamsRef.current;
+        if (charChanged || Object.entries(pose).some(([key, value]) => previous[key as keyof ParamValues] !== value)) {
+          hostFrame.manualEdit();
+          targetParamsRef.current = pose;
+        }
       }
       if (typeof state.head9AxisEnabled === 'boolean') {
         petRenderOptionsRef.current.head9AxisEnabled = state.head9AxisEnabled;
@@ -842,11 +868,15 @@ export function PetApp() {
 
   // Connect to local Vite bridge WebSocket (role=pet)
   useEffect(() => {
+    // The bridge replays its cached snapshot before announcing Studio presence.
+    // Restore preferences, but never rebase a previous session's gaze onto this view.
+    let studioConnected = false;
     const sock = new PetBridgeSocket(
       'pet',
       (msg: PetBridgeMessage) => {
         if (msg.type === 'state:sync') {
-          applySyncState(msg.state);
+          applySyncState(!studioConnected && msg.state.focusTarget
+            ? { ...msg.state, focusTarget: null } : msg.state);
         } else if (msg.type === 'frame:params') {
           if (msg.frame.characterId !== undefined && msg.frame.characterId !== characterIdRef.current) return;
           remoteFrameRef.current = msg.frame;
@@ -874,12 +904,14 @@ export function PetApp() {
             stopPetAudio();
           }
         } else if (msg.type === 'studio:connection') {
+          studioConnected = msg.connected;
           if (!msg.connected) {
             remoteFrameRef.current = null;
           }
         }
       },
       (connected) => {
+        studioConnected = false;
         if (connected) {
           publishStatusRef.current();
           const pendingError = rendererErrorRef.current ?? rigErrorRef.current;
@@ -937,6 +969,7 @@ export function PetApp() {
         const effectiveStates = computeEffectivePetParts(pack);
         return {
           role: 'pet',
+          rigRevision: host.rigRevision,
           characterId: pack.id,
           availableCharacters: CHARACTER_PACKS.map((p) => p.id),
           expressions: listExpressionPresets(pack).map((e) => e.id),
@@ -957,12 +990,12 @@ export function PetApp() {
       role: 'pet',
       clearRecordingFrame: recording.clear,
       schedulePlaybackCheck: window.petAPI?.schedulePlaybackCheck,
-      getCapabilities: host.getCapabilities,
+      getCapabilities: () => ({ ...host.getCapabilities(), rigRevision: host.rigRevision }),
       getCanvas: (id = characterIdRef.current) => {
         if (id !== characterIdRef.current || rendererErrorRef.current || rigErrorRef.current) return null;
         return host.getCanvas(id);
       },
-      onFocusTarget: hostFrame.setFocusPoint,
+      onFocusTarget: point => hostFrame.setFocusPoint(renderingRef.current ? point : null),
       readPose: hostFrame.readPose,
       releaseClip: signal => host.releaseClip(signal),
       onExpression: (expression, clip) => {
@@ -1293,6 +1326,8 @@ export function PetApp() {
       } else if (action.type === 'visibility-changed') {
         liveVisibleReceived = true;
         if (!action.visible) {
+          renderingRef.current = false;
+          hostFrame.setFocusPoint(null);
           cancelActiveGestures();
           invalidatePetHitTestCache(hitTestCacheRef.current);
           if (clickThroughLockedRef.current) {
@@ -1344,6 +1379,7 @@ export function PetApp() {
     clearTrailingHitTimer,
     evaluatePointerAt,
     handleSelectCharacterLocal,
+    hostFrame,
     showPetToast,
     startPetAudio,
     startPetWebcam,

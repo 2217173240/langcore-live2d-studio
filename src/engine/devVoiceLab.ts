@@ -37,6 +37,11 @@ export function attachDevVoiceLab(
     setFocusPoint: hostHooks.setFocusPoint ?? ((point: FocusPoint | null) => engine.setFocusTarget(point)),
   });
   window.__live2dVoiceHooks = hooks;
+  if (hostHooks.isDesktopPet && typeof window !== 'undefined' && window.petAPI) {
+    return () => {
+      if (window.__live2dVoiceHooks === hooks) delete window.__live2dVoiceHooks;
+    };
+  }
   // A fresh URL keeps private packs, share parameters and fragments in Studio.
   const previewUrl = selectedBuiltin && !hostHooks.isDesktopPet ? (() => {
     const url = new URL(location.pathname, location.origin);
