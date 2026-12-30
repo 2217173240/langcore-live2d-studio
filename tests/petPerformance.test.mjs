@@ -3,14 +3,46 @@ import assert from 'node:assert/strict';
 import { launchPet } from './helpers/petWindow.mjs';
 import {
   beginPetInteractiveResize,
+  computeNormalizedContactUv,
   createPetHitTestCache,
   createPetResizeDeferState,
   evaluatePetHitTest,
   invalidatePetHitTestCache,
+  normalizePetWheelDeltaY,
   notePetViewportResize,
+  PET_DRAG_THRESHOLD_PX,
   resetPetResizeDeferState,
   resolvePetRenderSizeOverride,
+  shouldStartPetDrag,
 } from '../src/bridge/petPerformance.ts';
+
+test('pet drag starts at six CSS pixels of radial travel from the original press', () => {
+  assert.equal(PET_DRAG_THRESHOLD_PX, 6);
+  assert.equal(shouldStartPetDrag(17, 24, 17, 24), false);
+  assert.equal(shouldStartPetDrag(17, 24, 21, 20), false);
+  assert.equal(shouldStartPetDrag(17, 24, 11, 24), true);
+  assert.equal(shouldStartPetDrag(17, 24, 12, 28), true);
+  assert.equal(shouldStartPetDrag(17, 24, 20, 28, 5), true);
+});
+
+test('contact UV uses the CSS canvas rectangle and clamps captured releases at either edge', () => {
+  const rect = { left: -40, top: 12, width: 320, height: 480 };
+  assert.deepEqual(computeNormalizedContactUv(40, 372, rect), [0.25, 0.75]);
+  assert.deepEqual(computeNormalizedContactUv(-41, 493, rect), [0, 1]);
+  assert.deepEqual(computeNormalizedContactUv(281, 11, rect), [1, 0]);
+  for (const bad of [null, { width: 0 }, { height: -1 }, { left: NaN }, { top: Infinity }, { width: Infinity }]) {
+    assert.equal(computeNormalizedContactUv(10, 20, bad && { ...rect, ...bad }), null);
+  }
+  assert.equal(computeNormalizedContactUv(NaN, 2, rect), null);
+});
+
+test('pet wheel converts fractional pixels, lines and pages to signed CSS pixels', () => {
+  assert.equal(normalizePetWheelDeltaY(1.25, 0, 460), 1.25);
+  assert.equal(normalizePetWheelDeltaY(-2.5, 1, 460), -40);
+  assert.equal(normalizePetWheelDeltaY(1, 1, 460), 16);
+  assert.equal(normalizePetWheelDeltaY(-1, 2, 460), -460);
+  assert.equal(normalizePetWheelDeltaY(0, 2, 460), 0);
+});
 
 test('resting on the pet reuses a recent hit and moving schedules a retry at the latest pixel', () => {
   const cache = createPetHitTestCache();

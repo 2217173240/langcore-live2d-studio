@@ -1530,8 +1530,7 @@ export function App() {
     })
   );
 
-  const setFocusPoint = useCallback((point: FocusPoint | null) => {
-    hostFrame.setFocusPoint(point);
+  const syncPetFocus = useCallback((point: FocusPoint | null) => {
     if (!petOpenRef.current || !petSocketRef.current) return;
     syncedFocusTargetRef.current = studioFocusTarget(point, hostFrame.getViewRevision(), window.innerWidth, window.innerHeight);
     // refresh sends synchronously unless the Pet is switching rigs. Never replay an
@@ -1542,6 +1541,11 @@ export function App() {
       syncedFocusTargetRef.current = undefined;
     }
   }, [hostFrame, petSyncRef]);
+
+  const setFocusPoint = useCallback((point: FocusPoint | null) => {
+    hostFrame.setFocusPoint(point);
+    syncPetFocus(point);
+  }, [hostFrame, syncPetFocus]);
 
   useEffect(() => {
     const readPreference = (event: StorageEvent) => {
@@ -1657,7 +1661,7 @@ export function App() {
           if (connected) {
             // The socket flushes its queue after this callback. Commands must survive.
             sock?.clearPendingState();
-            if (petOpenRef.current) petSyncRef.current.refresh();
+            syncPetFocus(null);
           } else {
             petSyncRef.current.cancel();
           }
@@ -1676,7 +1680,7 @@ export function App() {
       petSocketRef.current?.dispose();
       petSocketRef.current = null;
     };
-  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, petSyncRef, requestCharacterSwitch, restorePrivacyMode, showToast]);
+  }, [dismissStageOverlays, handleExitHoloCard, isObsMode, petSyncRef, requestCharacterSwitch, restorePrivacyMode, showToast, syncPetFocus]);
 
   useEffect(() => {
     const wasOpen = prevPetOpenForSyncRef.current;
@@ -3855,6 +3859,7 @@ export function App() {
       const hadAudio = audioActiveRef.current;
       releaseLocalMediaForPet();
       const initialState = buildPetSyncState({
+        focusTarget: null,
         webcamEnabled: hadWebcam,
         audioLipSyncEnabled: hadAudio,
         ...(hadWebcam

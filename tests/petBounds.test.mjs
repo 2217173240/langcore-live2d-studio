@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { launchPet } from './helpers/petWindow.mjs';
 import {
+  computeCornerResizeBounds,
   getDefaultBounds,
+  PET_ASPECT_RATIO,
+  projectCornerWidth,
   scaleBoundsFromCenter,
   scaleBoundsFromTopLeft,
   validateBoundsOnDisplays,
@@ -163,6 +166,44 @@ test('display replacement waits for a usable work area before resetting the pet'
   workAreas.push(workArea);
   screen.emit('display-added', {}, { workArea });
   assert.deepEqual(win.getBounds(), defaults);
+});
+
+test('corner projection grows continuously across dx=30, dy=29,30,31 through native resize IPC', async t => {
+  const start = { x: 200, y: 150, width: 340, height: 460 };
+  const { win, cursor, api } = await launchPet(t, { savedBounds: start });
+  const y = cursor.y;
+  api.startResize();
+  cursor.x += 30;
+  const widths = [];
+  const projected = [];
+  for (const dy of [29, 30, 31]) {
+    cursor.y = y + dy;
+    api.resizeMove();
+    const bounds = computeCornerResizeBounds(start, 30, dy, primary, PET_ASPECT_RATIO);
+    assert.deepEqual(win.getBounds(), bounds);
+    widths.push(bounds.width);
+    projected.push(projectCornerWidth(start, 30, dy));
+  }
+  api.endResize();
+  const slope = 340 * 460 / (340 ** 2 + 460 ** 2);
+  for (const i of [1, 2]) {
+    assert.ok(projected[i] > projected[i - 1]);
+    assert.ok(Math.abs(projected[i] - projected[i - 1] - slope) < 1e-10);
+  }
+  // Adjacent measurements can round to the same whole DIP.
+  assert.deepEqual(widths, [364, 365, 365]);
+});
+
+test('corner projection respects perpendicular travel, size limits and the display work area', () => {
+  const start = { x: 200, y: 150, width: 340, height: 460 };
+  assert.deepEqual(computeCornerResizeBounds(start, 46, -34, primary), start);
+  assert.deepEqual(computeCornerResizeBounds(start, -5000, -5000), { ...start, width: 120, height: 162 });
+  assert.deepEqual(computeCornerResizeBounds(start, 5000, 5000), { ...start, width: 900, height: 1218 });
+  const small = { x: -640, y: -360, width: 640, height: 360 };
+  assert.deepEqual(computeCornerResizeBounds(start, 5000, 5000, small),
+    { x: -266, y: -360, width: 266, height: 360 });
+  assert.deepEqual(computeCornerResizeBounds({ ...start, height: 340 }, 20, 20, primary, 1),
+    { ...start, width: 360, height: 360 });
 });
 
 test('corner resize preserves the top-left and the 17:23 aspect ratio at both limits', () => {

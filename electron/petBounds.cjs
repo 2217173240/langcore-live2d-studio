@@ -9,10 +9,10 @@ const DEFAULT_MARGIN = 24;
 // Fractional display scaling can round the native window slightly past the work area.
 const SIZE_TOLERANCE_DIP = 4;
 
-function clampPetSize(width) {
+function clampPetSize(width, aspectRatio = PET_ASPECT_RATIO) {
   const safeW = Number.isFinite(width) ? width : DEFAULT_PET_WIDTH;
   const clampedW = Math.round(Math.max(MIN_PET_WIDTH, Math.min(MAX_PET_WIDTH, safeW)));
-  const clampedH = Math.round(clampedW / PET_ASPECT_RATIO);
+  const clampedH = Math.round(clampedW / aspectRatio);
   return { width: clampedW, height: clampedH };
 }
 
@@ -186,13 +186,27 @@ function scaleBoundsFromCenter(bounds, factor, workArea) {
   );
 }
 
-function scaleBoundsFromTopLeft(bounds, targetWidth, workArea) {
-  const nextSize = clampSizeToWorkArea(clampPetSize(targetWidth), workArea);
+function scaleBoundsFromTopLeft(bounds, targetWidth, workArea, aspectRatio = PET_ASPECT_RATIO) {
+  const nextSize = clampSizeToWorkArea(clampPetSize(targetWidth, aspectRatio), workArea);
   return clampBoundsToWorkArea(bounds.x, bounds.y, nextSize, workArea);
+}
+
+// Project total pointer travel onto the original diagonal before rounding to window DIPs.
+function projectCornerWidth({ width, height }, dx, dy) {
+  const diag = Math.hypot(width, height);
+  const deltaDiag = dx * (width / diag) + dy * (height / diag);
+  return width * ((diag + deltaDiag) / diag);
+}
+
+function computeCornerResizeBounds(startBounds, dx, dy, workArea, aspectRatio = PET_ASPECT_RATIO) {
+  const width = projectCornerWidth(startBounds, dx, dy);
+  return scaleBoundsFromTopLeft(startBounds, width, workArea, aspectRatio);
 }
 
 module.exports = {
   PET_ASPECT_RATIO,
+  computeCornerResizeBounds,
+  projectCornerWidth,
   getDefaultBounds,
   fitPetBounds,
   validateBoundsOnDisplays,

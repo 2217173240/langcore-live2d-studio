@@ -8,7 +8,7 @@ const {
   getDefaultBounds,
   fitPetBounds,
   scaleBoundsFromCenter,
-  scaleBoundsFromTopLeft,
+  computeCornerResizeBounds,
   validateBoundsOnDisplays,
 } = require('./petBounds.cjs');
 const {
@@ -148,6 +148,7 @@ const QUIET_PERIOD_MS = 400;
 let lastPhysicalInputAt = 0;
 let lastCursorScreen = null;
 let userBusy = false;
+let contactHeld = false;
 let activeDisplayId = null;
 let windowVisible = false;
 let tray = null;
@@ -319,6 +320,7 @@ function flushWheelZoomNow() {
 }
 
 function stopGestureLoop(shouldSave = false) {
+  contactHeld = false;
   if (gestureTimer) {
     clearInterval(gestureTimer);
     gestureTimer = null;
@@ -444,11 +446,8 @@ function stepResizeNow() {
   resizeState.lastCursorY = cursor.y;
   const dx = cursor.x - resizeState.startCursorX;
   const dy = cursor.y - resizeState.startCursorY;
-  const deltaWidth = Math.abs(dx) >= Math.abs(dy) ? dx : dy * PET_ASPECT_RATIO;
-  const next = scaleBoundsFromTopLeft(
-    resizeState.startBounds,
-    resizeState.startBounds.width + deltaWidth,
-    resizeState.workArea
+  const next = computeCornerResizeBounds(
+    resizeState.startBounds, dx, dy, resizeState.workArea, PET_ASPECT_RATIO
   );
   if (applyBoundsIfChanged(win, resizeState.lastBounds, next, true)) {
     resizeState.lastBounds = next;
@@ -718,7 +717,7 @@ function startCursorPolling() {
     const cursor = screen.getCursorScreenPoint();
     const bounds = win.getBounds();
     const controlDown = platformInput.hasControlPolling && platformInput.isControlPressed();
-    updatePhysicalInput(Boolean(dragState || resizeState || controlDown), cursor, bounds);
+    updatePhysicalInput(Boolean(contactHeld || dragState || resizeState || controlDown), cursor, bounds);
     if (dragState || resizeState) {
       resetCursorTickCache();
       return;
@@ -1280,6 +1279,15 @@ function createPetWindow() {
   });
 
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // Yield immediately during a press, including the time before drag-start IPC.
+  win.webContents.on('input-event', (_event, input) => {
+    const pressed = input.type === 'mouseDown' || input.type === 'touchStart';
+    if (!pressed && input.type !== 'mouseUp' && input.type !== 'touchEnd' && input.type !== 'touchCancel') return;
+    if (isQuitting || !win || win.isDestroyed() || !win.isVisible() || trayState.clickThroughLocked) return;
+    contactHeld = pressed;
+    updatePhysicalInput(true);
+  });
+  win.on('blur', () => { contactHeld = false; });
   win.webContents.on('will-navigate', (event, url) => {
     if (!isAllowedLocalOrigin(url)) {
       event.preventDefault();

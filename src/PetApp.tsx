@@ -30,6 +30,7 @@ import {
 import { clearHeldPose, createHeldPose, stepHeldPose } from './engine/heldPose';
 import { WebcamFaceTracker } from 'banana-live2d-player/tracking';
 import type { CharacterPack } from './characters/types';
+import type { Observation } from './types/duplexPrimitives';
 import {
   shouldSuppressPetContextMenu,
   type PetBridgeMessage,
@@ -54,14 +55,17 @@ import {
 } from './bridge/petPlayback';
 import {
   beginPetInteractiveResize,
+  computeNormalizedContactUv,
   createPetHitTestCache,
   createPetResizeDeferState,
   evaluatePetHitTest,
   GESTURE_MOVE_IPC_THROTTLE_MS,
   invalidatePetHitTestCache,
+  normalizePetWheelDeltaY,
   notePetViewportResize,
   resetPetResizeDeferState,
   resolvePetRenderSizeOverride,
+  shouldStartPetDrag,
   type PetHitTestEvaluation,
   type PetHitTestOptions,
 } from './bridge/petPerformance';
@@ -140,6 +144,27 @@ function pointInElement(el: HTMLElement | null, x: number, y: number, pad = 6): 
   return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
 }
 
+// Chromium logs missing routes in the page even for caught fetches. Keep the optional
+// voice POST off the renderer thread and reuse one sender for the life of this Pet.
+function createContactSender(): Worker {
+  const script = new Blob([`
+    self.onmessage = ({ data }) => {
+      fetch(data.url, {
+        method: 'POST', mode: 'same-origin', redirect: 'error',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data.observation),
+        signal: AbortSignal.timeout(data.observation.ttlMs)
+      }).catch(() => {});
+    };
+  `], { type: 'text/javascript' });
+  const url = URL.createObjectURL(script);
+  try {
+    return new Worker(url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export function PetApp() {
   const { locale, setLocale, t } = useI18n();
   // Callbacks read translations here so a language change never reconnects the bridge or stops the camera
@@ -199,6 +224,8 @@ export function PetApp() {
   const audioRef = useRef<AudioLipSyncAnalyzer>(new AudioLipSyncAnalyzer());
   const micLipStateRef = useRef(createMicLipEnvelopeState());
   const socketRef = useRef<PetBridgeSocket | null>(null);
+  const bridgeConnectedRef = useRef(false);
+  const contactSenderRef = useRef<Worker | null>(null);
   const agentDriverRef = useRef<AgentDriverEngine | null>(null);
   const agentHostRef = useRef<AgentHostAdapter<HTMLCanvasElement | undefined> | null>(null);
   const hostFrame = useMemo(() => new HostRenderFrame(), []);
@@ -243,7 +270,6 @@ export function PetApp() {
   const rigOpacitiesRef = useRef<Record<string, number>>({});
   const activeExpressionIdRef = useRef<string>('default');
   const remoteFrameRef = useRef<PetLiveFrame | null>(null);
-  const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const petTelemetryAccumRef = useRef<number>(0);
 
   const webcamActiveRef = useRef(false);
@@ -279,7 +305,14 @@ export function PetApp() {
   ctrlUnlockReadyRef.current = ctrlUnlockReady;
   const suppressContextMenuUntilRef = useRef(0);
 
-  const isDraggingRef = useRef(false);
+  const pendingPointerRef = useRef<{
+    pointerId: number;
+    target: HTMLDivElement;
+    startX: number;
+    startY: number;
+    startedAtMs: number;
+    dragging: boolean;
+  } | null>(null);
   const isResizingRef = useRef(false);
   const wheelZoomHideTimerRef = useRef<number | null>(null);
   const showResizeGripRef = useRef(false);
@@ -298,10 +331,10 @@ export function PetApp() {
   });
   const resizeDeferRef = useRef(createPetResizeDeferState());
   const lastGestureMoveIpcRef = useRef<number>(0);
-  const cursorGazeInputRef = useRef({
+  const cursorGazeInputRef = useRef<Parameters<typeof stepCursorGazeInto>[1]>({
     cursorTarget: { x: 0, y: 0 },
-    pointerClient: null as null,
-    eyeAnchor: null as null,
+    pointerClient: null,
+    eyeAnchor: null,
     eyesOnly: false,
   });
   const webcamStartPromiseRef = useRef<Promise<void> | null>(null);
@@ -581,9 +614,11 @@ export function PetApp() {
     });
   }, [showPetToast]);
 
-  // Clean up media streams and toast timer only when PetApp unmounts (never on renderer retry).
+  // Clean up Pet resources only on unmount (never on renderer retry).
   useEffect(() => {
     return () => {
+      contactSenderRef.current?.terminate();
+      contactSenderRef.current = null;
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
         toastTimerRef.current = null;
@@ -871,6 +906,10 @@ export function PetApp() {
     // The bridge replays its cached snapshot before announcing Studio presence.
     // Restore preferences, but never rebase a previous session's gaze onto this view.
     let studioConnected = false;
+    const clearStudioInput = () => {
+      remoteFrameRef.current = null;
+      hostFrame.setFocusPoint(null);
+    };
     const sock = new PetBridgeSocket(
       'pet',
       (msg: PetBridgeMessage) => {
@@ -905,13 +944,13 @@ export function PetApp() {
           }
         } else if (msg.type === 'studio:connection') {
           studioConnected = msg.connected;
-          if (!msg.connected) {
-            remoteFrameRef.current = null;
-          }
+          if (!msg.connected) clearStudioInput();
         }
       },
       (connected) => {
         studioConnected = false;
+        bridgeConnectedRef.current = connected;
+        if (!connected) clearStudioInput();
         if (connected) {
           publishStatusRef.current();
           const pendingError = rendererErrorRef.current ?? rigErrorRef.current;
@@ -929,6 +968,8 @@ export function PetApp() {
     socketRef.current = sock;
     return () => {
       sock.dispose();
+      bridgeConnectedRef.current = false;
+      clearStudioInput();
       socketRef.current = null;
     };
   }, [applySyncState, calibratePet, hostFrame, startPetAudio, startPetWebcam, stopPetAudio, stopPetWebcam]);
@@ -1060,7 +1101,7 @@ export function PetApp() {
     if (hoverHideTimerRef.current !== null) return;
     hoverHideTimerRef.current = window.setTimeout(() => {
       hoverHideTimerRef.current = null;
-      if (!isDraggingRef.current && !isResizingRef.current) {
+      if (!pendingPointerRef.current && !isResizingRef.current) {
         setHovered(false);
       }
     }, 260);
@@ -1131,7 +1172,7 @@ export function PetApp() {
         clearTrailingHitTimer();
       }
 
-      if (isDraggingRef.current || isResizingRef.current) {
+      if (pendingPointerRef.current || isResizingRef.current) {
         clearTrailingHitTimer();
         cancelHoverHide();
         setPassthrough(false);
@@ -1205,23 +1246,30 @@ export function PetApp() {
     [cancelHoverHide, clearTrailingHitTimer, probeOpaqueAt, scheduleHoverHide, setPassthrough]
   );
 
+  const releaseStagePointer = useCallback(() => {
+    const pending = pendingPointerRef.current;
+    if (!pending) return;
+    pendingPointerRef.current = null;
+    if (pending.dragging) window.petAPI?.endDrag();
+    if (pending.target.hasPointerCapture(pending.pointerId)) {
+      pending.target.releasePointerCapture(pending.pointerId);
+    }
+  }, []);
+
   const cancelActiveGestures = useCallback(() => {
     clearTrailingHitTimer();
     if (wheelZoomHideTimerRef.current !== null) {
       window.clearTimeout(wheelZoomHideTimerRef.current);
       wheelZoomHideTimerRef.current = null;
     }
-    if (isDraggingRef.current) {
-      isDraggingRef.current = false;
-      window.petAPI?.endDrag();
-    }
+    releaseStagePointer();
     if (isResizingRef.current) {
       isResizingRef.current = false;
       resetPetResizeDeferState(resizeDeferRef.current);
       window.petAPI?.endResize();
     }
     setIsResizing(false);
-  }, [clearTrailingHitTimer]);
+  }, [clearTrailingHitTimer, releaseStagePointer]);
 
   // Cancel active drag/resize if OS focus is lost mid-gesture (Alt+Tab, UAC, etc.)
   useEffect(() => {
@@ -1258,7 +1306,8 @@ export function PetApp() {
     if (!api) return;
 
     const offCursor = api.onCursorTick((tick) => {
-      cursorTargetRef.current = tick.normalized;
+      cursorGazeInputRef.current.cursorTarget = tick.normalized;
+      cursorGazeInputRef.current.pointerClient = tick.local;
       const pollingAvailable = tick.ctrlPollingAvailable !== false;
       hasNativeCtrlPollingRef.current = pollingAvailable;
       if (pollingAvailable) {
@@ -1473,7 +1522,13 @@ export function PetApp() {
           applyDemoMotionParams(working, now);
         } else if (mode !== 'manual' && !focused) {
           const gazeInput = cursorGazeInputRef.current;
-          gazeInput.cursorTarget = cursorTargetRef.current;
+          const face = gazeInput.pointerClient ? rendererRef.current?.faceClientPoint() : null;
+          // The single Pet canvas fills the viewport and has no cast placement offset.
+          gazeInput.eyeAnchor = face ? {
+            x: face.x, y: face.y,
+            radiusX: Math.max(120, window.innerWidth * 0.45),
+            radiusY: Math.max(120, window.innerHeight * 0.45),
+          } : null;
           gazeInput.eyesOnly = cursorEyesOnlyRef.current;
           stepCursorGazeInto(
             working,
@@ -1523,7 +1578,7 @@ export function PetApp() {
 
   // Pointer drag, Ctrl+Left-Click passthrough toggle, right-click menu & wheel zoom
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || pendingPointerRef.current || isResizingRef.current) return;
     if (showResizeGripRef.current && pointInElement(resizeGripRef.current, e.clientX, e.clientY, 2)) {
       return;
     }
@@ -1539,15 +1594,24 @@ export function PetApp() {
     }
 
     if (clickThroughLockedRef.current || !overChar) return;
-    isDraggingRef.current = true;
-    lastGestureMoveIpcRef.current = 0;
     e.currentTarget.setPointerCapture(e.pointerId);
-    window.petAPI?.startDrag();
+    pendingPointerRef.current = {
+      pointerId: e.pointerId, target: e.currentTarget,
+      startX: e.clientX, startY: e.clientY, startedAtMs: performance.now(), dragging: false,
+    };
   };
 
   const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const now = performance.now();
-    if (isDraggingRef.current) {
+    const pending = pendingPointerRef.current;
+    if (pending) {
+      if (pending.pointerId !== e.pointerId) return;
+      if (!pending.dragging) {
+        if (!shouldStartPetDrag(pending.startX, pending.startY, e.clientX, e.clientY)) return;
+        pending.dragging = true;
+        lastGestureMoveIpcRef.current = 0;
+        window.petAPI?.startDrag();
+      }
       if (now - lastGestureMoveIpcRef.current >= GESTURE_MOVE_IPC_THROTTLE_MS) {
         lastGestureMoveIpcRef.current = now;
         window.petAPI?.dragMove();
@@ -1574,14 +1638,31 @@ export function PetApp() {
     );
   };
 
-  const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isDraggingRef.current) {
-      isDraggingRef.current = false;
-      window.petAPI?.endDrag();
+  const handleStagePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pending = pendingPointerRef.current;
+    if (!pending || pending.pointerId !== e.pointerId) return;
+    releaseStagePointer();
+    if (pending.dragging || e.type !== 'pointerup') return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const uv = computeNormalizedContactUv(e.clientX, e.clientY, canvas.getBoundingClientRect());
+    if (!uv) return;
+    const now = performance.now();
+    const observation: Observation = {
+      id: crypto.randomUUID(), atMs: Math.round(now), ttlMs: 4000,
+      viewRev: hostFrame.getViewRevision(), source: 'pet-contact', silent: false,
+      data: { kind: 'contact', phase: 'up', uv, dtMs: Math.max(0, Math.round(now - pending.startedAtMs)) },
+    };
+    window.dispatchEvent(new CustomEvent('live2d:pet-contact', { detail: observation }));
+    if (import.meta.env.DEV || (bridgeConnectedRef.current &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))) {
       try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
+        contactSenderRef.current ??= createContactSender();
+        contactSenderRef.current.postMessage({
+          url: new URL('/api/voice/observation', location.origin).href, observation,
+        });
       } catch {
-        // ignore
+        // A restricted webview can disable workers. Local contact events still work.
       }
     }
   };
@@ -1625,14 +1706,11 @@ export function PetApp() {
         performance.now()
       );
     }
-    // With "one screen at a time" scrolling on Windows, deltaY counts pages: treat it as a notch.
-    window.petAPI?.wheelZoom(
-      e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? Math.sign(e.deltaY) * 100 : e.deltaY
-    );
+    window.petAPI?.wheelZoom(normalizePetWheelDeltaY(e.deltaY, e.deltaMode, window.innerHeight));
   };
 
   const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || clickThroughLockedRef.current) return;
+    if (e.button !== 0 || clickThroughLockedRef.current || pendingPointerRef.current || isResizingRef.current) return;
     e.stopPropagation();
     if (wheelZoomHideTimerRef.current !== null) {
       window.clearTimeout(wheelZoomHideTimerRef.current);
@@ -1699,9 +1777,9 @@ export function PetApp() {
       }`}
       onPointerDown={handleStagePointerDown}
       onPointerMove={handleStagePointerMove}
-      onPointerUp={handleStagePointerUp}
-      onPointerCancel={handleStagePointerUp}
-      onLostPointerCapture={handleStagePointerUp}
+      onPointerUp={handleStagePointerEnd}
+      onPointerCancel={handleStagePointerEnd}
+      onLostPointerCapture={handleStagePointerEnd}
       onContextMenu={handleStageContextMenu}
       onWheel={handleStageWheel}
     >

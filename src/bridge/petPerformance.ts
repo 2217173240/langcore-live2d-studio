@@ -5,6 +5,34 @@ const HIT_TEST_STATIONARY_TTL_MS = 200;
 const RESIZE_REBUILD_SETTLE_MS = 180;
 const RESIZE_ASPECT_TOLERANCE = 0.015;
 export const GESTURE_MOVE_IPC_THROTTLE_MS = 16;
+export const PET_DRAG_THRESHOLD_PX = 6;
+
+export function shouldStartPetDrag(
+  startX: number, startY: number, curX: number, curY: number, thresholdPx = PET_DRAG_THRESHOLD_PX
+): boolean {
+  return Math.hypot(curX - startX, curY - startY) >= thresholdPx;
+}
+
+export function computeNormalizedContactUv(
+  clientX: number,
+  clientY: number,
+  rect: Pick<DOMRectReadOnly, 'left' | 'top' | 'width' | 'height'> | null
+): [number, number] | null {
+  if (!rect || rect.width <= 0 || rect.height <= 0 ||
+      ![clientX, clientY, rect.left, rect.top, rect.width, rect.height].every(Number.isFinite)) {
+    return null;
+  }
+  return [
+    Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
+    Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)),
+  ];
+}
+
+export function normalizePetWheelDeltaY(deltaY: number, deltaMode: number, viewportHeight: number): number {
+  if (deltaMode === 1) return deltaY * 16;
+  if (deltaMode === 2) return deltaY * viewportHeight;
+  return deltaY;
+}
 
 interface PetHitTestCacheState {
   valid: boolean;
