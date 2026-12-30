@@ -166,8 +166,8 @@
   color: var(--md-sys-color-on-primary);
 }
 #voice-lab .lab-actions [data-voice-action="stopSession"] {
-  color: var(--md-sys-color-on-error);
-  background: var(--md-sys-color-error);
+  color: var(--md-sys-color-on-error, #fff);
+  background: var(--md-sys-color-error, #b3261e);
 }
 #voice-lab .lab-session > button {
   width: 100%;

@@ -75,7 +75,17 @@ export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
   let bytes, source, current, timer;
   let checking = false;
   let mode = 'offline', live;
-  const demoId = hostHooks.getPreferredDemoCharacter?.() === 'ai-claude-work' ? 'ai-claude-work' : 'default';
+  let demoId = hostHooks.getPreferredDemoCharacter?.() === 'ai-claude-work' ? 'ai-claude-work' : 'default';
+  const resolveDemoId = async () => {
+    if (demoId !== 'default') return demoId;
+    try {
+      const response = await fetch('/api/agent/status', { cache: 'no-store' });
+      const data = response.ok ? await response.json() : null;
+      const available = data?.clients?.flatMap(c => c.availableCharacters ?? []) ?? [];
+      if (available.includes('ai-claude-work')) demoId = 'ai-claude-work';
+    } catch { /* fallback to default in single-pack mode */ }
+    return demoId;
+  };
   const getTelemetry = () => live?.getTelemetry() ?? { mode, status: 'idle', generation: 0, ackedChunks: 0,
     playedAudioMs: null, evidenceTier: 'unknown', heardText: '', activeTasks: [], lastUsage: null };
   const invalidate = () => live?.invalidateCoGaze() ?? false;
@@ -100,7 +110,7 @@ export function mountVoiceLab(engine, getPetPreviewUrl, hostHooks = {}) {
     onMode: selectMode,
     actions: {
       ...liveActions,
-      selectDemo: () => hostHooks.selectCharacter?.(demoId),
+      selectDemo: () => void resolveDemoId().then(id => hostHooks.selectCharacter?.(id)),
       startSession: () => startSession(mode),
       approve: () => live?.approveTask(getTelemetry().activeTasks.find(t => t.status === 'proposed')?.taskId),
       cancel: () => live?.cancelTask(getTelemetry().activeTasks[0]?.taskId),
