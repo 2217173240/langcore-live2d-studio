@@ -142,3 +142,109 @@ browserTest('Studio Voice Lab drives the Pet frame through validated snapshots a
     assert.equal(await pet.locator('#voice-lab').count(), 0);
     for (const role of ['pet', 'studio']) assert.ok(Number.isSafeInteger(revisions.get(role)), role);
   });
+
+async function waitForPetCanvas(page) {
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('canvas');
+    if (!canvas) return false;
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.drawImage(canvas, 0, 0, 100, 100);
+    return ctx.getImageData(50, 50, 1, 1).data[3] > 240;
+  });
+}
+
+browserTest('Pet taps report contact without drag IPC, and dragging or losing capture cancels contact', async (t, { page, origin }) => {
+  const { api, win } = await launchPet(t);
+  const initial = win.getBounds();
+  const gestures = [];
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', msg => { if (msg.type() === 'error') errors.push([msg.text(), msg.location().url]); });
+  await page.setViewportSize({ width: 400, height: 600 });
+  await page.goto(origin + '/?mode=pet');
+  await waitForPetCanvas(page);
+  assert.deepEqual(errors, []);
+  const methods = ['startDrag', 'dragMove', 'endDrag', 'setMousePassthrough', 'syncTrayState'];
+  for (const name of methods) {
+    await page.exposeFunction(name, (...args) => {
+      if (name === 'startDrag' || name === 'dragMove' || name === 'endDrag') gestures.push(name);
+      return api[name](...args);
+    });
+  }
+  await page.evaluate(names => {
+    window.petAPI = Object.fromEntries(names.map(name => [name, window[name]]));
+    window.contacts = [];
+    window.addEventListener('live2d:pet-contact', e => window.contacts.push(e.detail));
+    window.addEventListener('pointerdown', e => { window.lastPointer = e.pointerId; });
+  }, methods);
+  const down = async () => {
+    await page.mouse.move(200, 300);
+    await page.mouse.down();
+    assert.equal(await page.evaluate(() =>
+      document.querySelector('canvas').parentElement.hasPointerCapture(window.lastPointer)), true);
+  };
+  const posted = page.waitForRequest(req => req.url().endsWith('/api/voice/observation'));
+  await down();
+  await page.mouse.move(203, 304);
+  await page.mouse.up();
+  const request = await posted;
+  assert.equal(request.method(), 'POST');
+  assert.deepEqual(gestures, []);
+  assert.deepEqual(win.getBounds(), initial);
+  const observation = request.postDataJSON();
+  assert.equal(observation.source, 'pet-contact');
+  assert.equal(observation.silent, false);
+  assert.equal(observation.ttlMs, 4000);
+  assert.ok(Number.isInteger(observation.viewRev));
+  assert.ok(Number.isInteger(observation.data.dtMs) && observation.data.dtMs >= 0);
+  assert.deepEqual(observation.data, { kind: 'contact', phase: 'up', uv: [203 / 400, 304 / 600], dtMs: observation.data.dtMs });
+  await down();
+  await page.mouse.move(206, 300);
+  await page.mouse.move(200, 300);
+  await page.mouse.up();
+  assert.deepEqual(gestures.slice(0, 2), ['startDrag', 'dragMove']);
+  assert.equal(gestures.filter(name => name === 'startDrag').length, 1);
+  assert.equal(gestures.at(-1), 'endDrag');
+  gestures.length = 0;
+  await down();
+  await page.mouse.move(202, 300);
+  await page.evaluate(() => document.querySelector('canvas').parentElement.releasePointerCapture(window.lastPointer));
+  await page.mouse.move(201, 300);
+  await page.mouse.up();
+  await down();
+  await page.evaluate(() => document.querySelector('canvas').dispatchEvent(
+    new PointerEvent('pointercancel', { bubbles: true, pointerId: window.lastPointer })));
+  await page.mouse.up();
+  assert.deepEqual(await page.evaluate(() => window.contacts), [observation]);
+  assert.deepEqual(gestures, []);
+  assert.deepEqual(errors, []);
+});
+
+browserTest('Studio disconnect releases Pet gaze while retaining the auto-expression preference', async (_, { page, origin }) => {
+  await page.goto(origin + '/?mode=pet&voiceLab=1');
+  await waitForPetCanvas(page);
+  await page.waitForFunction(() => typeof window.__live2dVoiceHooks?.getCharacter === 'function');
+  await page.evaluate(async () => {
+    const { HostRenderFrame } = await import('/src/hooks/renderLoopCore.ts');
+    const resolve = HostRenderFrame.prototype.resolveFocus;
+    HostRenderFrame.prototype.resolveFocus = function (...args) {
+      window.petFocused = resolve.apply(this, args);
+      window.petAuto = this.getAutoEnabled();
+      return window.petFocused;
+    };
+    window.studio = new WebSocket('ws://' + location.host + '/pet-ws?role=studio');
+    await new Promise(done => window.studio.addEventListener('open', done, { once: true }));
+  });
+  await page.waitForFunction(() => window.petFocused === false);
+  await page.evaluate(() => {
+    const hooks = window.__live2dVoiceHooks;
+    window.studio.send(JSON.stringify({ type: 'state:sync', state: {
+      characterId: hooks.getCharacter(), activeExpressionId: 'default', partStates: {},
+      autoExpression: false,
+      focusTarget: { space: 'client-css', x: 160, y: 120, viewRevision: hooks.getViewRevision() },
+    } }));
+  });
+  await page.waitForFunction(() => window.petFocused && window.petAuto === false);
+  await page.evaluate(() => window.studio.close());
+  await page.waitForFunction(() => !window.petFocused && window.petAuto === false);
+});
