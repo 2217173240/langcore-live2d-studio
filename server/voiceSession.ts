@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createMossWire, MAX_OUTPUT_BYTES, type Frame } from './mossWire.ts';
+import { createVoiceLease, type VoiceLease } from './voiceLease.ts';
 // @ts-expect-error 实验模块在 Node 中直接运行，没有单独的类型声明。
-import { createAvatarToolDispatcher, createTaskController } from '../scripts/experiments/task-controller.mjs';
+import { createAvatarToolDispatcher, createTaskController, inspectLocalRig } from '../scripts/experiments/task-controller.mjs';
 // @ts-expect-error 模拟服务在开发环境内运行。
 import { createMossLiveSimServer } from '../scripts/experiments/moss-live-sim-server.mjs';
 
@@ -16,6 +18,9 @@ export interface VoiceOptions {
   maxDurationSec?: number;
   taggedV1?: boolean;
   agentOrigin?: string;
+  voiceLease?: VoiceLease;
+  getCapabilities?: () => { expressions: string[] } | null;
+  simTaskADelayMs?: number;
 }
 
 const liveBase = 'wss://api.moss.cn/v1/realtime';
@@ -44,7 +49,8 @@ function connectionOptions(query: URLSearchParams, options: VoiceOptions): Conne
       (options.upstreamUrl !== undefined && mode !== options.mode) ||
       (avatarDispatch !== 'server' && avatarDispatch !== 'client') ||
       !Number.isFinite(seconds) || seconds <= 0) return null;
-  return { ...options, mode, avatarDispatch, maxDurationSec: Math.min(seconds, cap),
+  const limit = mode === 'sim' ? cap : Math.min(cap, 25);
+  return { ...options, mode, avatarDispatch, maxDurationSec: Math.min(seconds, limit),
     explicitLive: query.get('mode') === 'moss-live' };
 }
 
@@ -65,7 +71,25 @@ function reject(ws: WebSocket, code: string) {
   ws.close(1008);
 }
 
-function connect(client: WebSocket, options: ConnectionOptions, origin: string, release: () => void) {
+async function primaryExpressions(options: VoiceOptions, origin: string): Promise<string[] | undefined> {
+  try {
+    if (options.getCapabilities) return options.getCapabilities()?.expressions;
+    const response = await fetch((options.agentOrigin ?? origin) + '/api/agent/capabilities', {
+      redirect: 'error', signal: AbortSignal.timeout(500),
+    });
+    if (!response.ok) return;
+    const primary = (await response.json()).clients?.find((c: { primary: boolean }) => c.primary);
+    // 连接建立到首次 hello 之间，空能力占位不代表角色没有表情。
+    if (Array.isArray(primary?.expressions) && (primary.characterId !== '' || primary.expressions.length)) {
+      return primary.expressions;
+    }
+  } catch {
+    // 独立语音服务可以在 Studio 尚未就绪时启动。
+    return undefined;
+  }
+}
+
+function connect(client: WebSocket, options: ConnectionOptions, origin: string, leaseEpoch: number, release: () => void) {
   const url = endpoint(options);
   const live = options.mode === 'moss-live';
   // 模拟端只使用一次性本地标识，绝不读取或转发生产凭据。
@@ -85,15 +109,34 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
     maxPayload: MAX_OUTPUT_BYTES, perMessageDeflate: false,
   });
   const dispatch = options.avatarDispatch === 'server' ? createAvatarToolDispatcher(options.agentOrigin ?? origin) : null;
-  const tasks = createTaskController();
   let done = false;
   let closing: NodeJS.Timeout | undefined;
-  const deadline = setTimeout(() => close('duration_limit'), options.maxDurationSec * 1000);
+  let wire: ReturnType<typeof createMossWire> | undefined;
+  let lateResults = 0;
+  let pendingRevision: { from: string; objective: string; idempotencyKey: string } | undefined;
+  const tasks = createTaskController({
+    async execute(task: { taskId: string }, context: { signal: AbortSignal }) {
+      if (!live && task.taskId === 'A') {
+        await delay(options.simTaskADelayMs ?? 15_000, undefined, { signal: context.signal });
+      }
+      return inspectLocalRig(task, context);
+    },
+    onEvent({ type, task }: { type: string; task: { taskId: string; revision: number } }) {
+      if (done) return;
+      if (type === 'task-late-result-ignored') lateResults++;
+      transmit(client, { type: 'task:snapshot', event: type, task, lateResults });
+      if (wire?.state !== 'live') return;
+      if (type === 'task-running') {
+        wire.append({ action: 'session.thinking.append', delegation_id: task.taskId, event_id: randomUUID(),
+          content: 'Inspecting the default character rig.' });
+      } else if (type === 'task-settled') tasks.deliver(task.taskId, task.revision, wire.append);
+    },
+  });
 
   function finish(error?: string) {
     if (done) return;
     done = true;
-    clearTimeout(deadline);
+    tasks.cancelPending();
     clearTimeout(closing);
     if (error) transmit(client, { type: 'voice:error', code: error, usage: null });
     if (upstream.readyState !== WebSocket.CLOSED) upstream.terminate();
@@ -102,7 +145,7 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
   }
   function close(reason: string) {
     if (done || closing) return;
-    if (upstream.readyState !== WebSocket.OPEN) return finish('USAGE_UNKNOWN');
+    if (!wire || upstream.readyState !== WebSocket.OPEN) return finish('USAGE_UNKNOWN');
     wire.close(reason);
   }
   function send(frame: Frame) {
@@ -118,8 +161,9 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
     if (done) return;
     if (!(frame instanceof Uint8Array)) {
       const { action, data } = frame;
-      if (frame.type === 'voice:closing') {
-        clearTimeout(deadline);
+      if (frame.type === 'voice:ready') {
+        frame = { ...frame, leaseEpoch, mode: options.mode, maxDurationSec: options.maxDurationSec };
+      } else if (frame.type === 'voice:closing') {
         closing = setTimeout(() => finish('USAGE_UNKNOWN'), 5000);
       } else if (action === 'session.closed') {
         transmit(client, frame);
@@ -127,11 +171,20 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
         return;
       } else if (action === 'response.function_call_arguments.done' && dispatch) {
         void dispatch(data).then(
-          (output: unknown) => wire.toolResult(data.call_id, output),
-          () => wire.toolResult(data.call_id, { error: 'AVATAR_ACTION_UNCONFIRMED' }),
+          (output: unknown) => wire?.toolResult(data.call_id, output),
+          () => wire?.toolResult(data.call_id, { error: 'AVATAR_ACTION_UNCONFIRMED' }),
         );
       } else if (action === 'session.delegation.created') {
-        tasks.proposeTask({ taskId: data.delegation.id, objective: data.objective, idempotencyKey: data.event_id });
+        const taskId = data.delegation.id;
+        let task;
+        if (!live && pendingRevision && taskId === 'B') {
+          const { from, objective, idempotencyKey } = pendingRevision;
+          pendingRevision = undefined;
+          task = tasks.reviseTask(from, { taskId, objective, idempotencyKey });
+        } else {
+          task = tasks.proposeTask({ taskId, objective: data.objective, idempotencyKey: data.event_id });
+        }
+        if (!live && task) tasks.approveTask(taskId, task.revision);
       } else if (action === 'session.delegation.cancelled') {
         void tasks.cancelTask(data.delegation_id);
       } else if (action === 'session.commentary.appended') tasks.acknowledge(data);
@@ -139,7 +192,6 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
     if (!closing && client.bufferedAmount > 192_000) return close('downlink_overflow');
     transmit(client, frame);
   }
-  const wire = createMossWire({ send, emit, taggedV1: options.taggedV1 });
   function control(m: Record<string, any>) {
     const cmd = m.type ?? m.action;
     if (cmd === 'session.close' || cmd === 'voice:close') return close('hangup');
@@ -149,27 +201,46 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
       }
       return;
     }
-    if (wire.state !== 'live') return;
+    if (wire?.state !== 'live') {
+      return transmit(client, { type: 'voice:error', code: 'NOT_LIVE', state: wire?.state ?? 'initial' });
+    }
     if (cmd === 'playout:receipt' || cmd === 'playout:stopped') {
       const d = m.receipt ?? m.data ?? m;
       const action = cmd === 'playout:stopped' ? 'playback.stopped' :
         d.action ?? (d.type && d.type !== 'playout:receipt' ? d.type : 'playback.chunk.completed');
       wire.receipt({ ...d, action });
     } else if (cmd === 'session.thinking.append' || cmd === 'session.commentary.append') {
-      if (!wire.append({ ...m, action: cmd })) transmit(client, { type: 'voice:error', code: 'APPEND_REJECTED' });
+      transmit(client, { type: 'voice:error', code: 'RAW_APPEND_FORBIDDEN' });
     } else if (cmd === 'tool:result' && options.avatarDispatch === 'client') {
       wire.toolResult(m.call_id, m.output);
-    } else if (cmd === 'task:revise') {
-      const { taskId, objective, idempotencyKey } = m;
-      if (!tasks.reviseTask(taskId, { taskId, objective, idempotencyKey })) {
-        transmit(client, { type: 'voice:error', code: 'TASK_UNAVAILABLE' });
+    } else if (cmd === 'task:revise' || (cmd === 'sim.control' && !live && m.cue === 'revise')) {
+      const { taskId, objective, idempotencyKey } = cmd === 'task:revise' ? m : {
+        taskId: 'A', objective: tasks.getTask('A')?.objective, idempotencyKey: randomUUID(),
+      };
+      const unavailable = () => transmit(client, { type: 'voice:error', code: 'TASK_UNAVAILABLE' });
+      const task = tasks.getTask(taskId);
+      if (!task || typeof objective !== 'string' || typeof idempotencyKey !== 'string' ||
+          !idempotencyKey.trim() || idempotencyKey.length > 512) return unavailable();
+      if (!live) {
+        const revised = pendingRevision ?? tasks.getTask('B');
+        if (taskId === 'A' && revised?.idempotencyKey === idempotencyKey && revised.objective === objective) return;
+      }
+      if (!['proposed', 'approved', 'running'].includes(task.status) || task.idempotencyKey === idempotencyKey) {
+        return unavailable();
+      }
+      if (!live) {
+        if (taskId !== 'A' || pendingRevision || tasks.getTask('B')) return unavailable();
+        void tasks.cancelTask(taskId, task.revision);
+        pendingRevision = { from: taskId, objective, idempotencyKey };
+        send({ action: 'sim.control', cue: 'revise' });
+      } else {
+        try {
+          if (!tasks.reviseTask(taskId, { taskId, objective, idempotencyKey })) return unavailable();
+        } catch { return unavailable(); }
       }
     } else if (cmd === 'task:approve') {
       const handle = tasks.approveTask(m.taskId, m.revision);
       if (!handle) return transmit(client, { type: 'voice:error', code: 'TASK_UNAVAILABLE' });
-      void handle.done.then(({ accepted }: { accepted: boolean }) => {
-        if (accepted && !done && wire.state === 'live') tasks.deliver(handle.taskId, handle.revision, wire.append);
-      });
     } else if (cmd === 'task:cancel') {
       const task = tasks.getTask(m.taskId);
       if (task && (m.revision === undefined || m.revision === task.revision)) {
@@ -181,9 +252,16 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
     } else transmit(client, { type: 'voice:error', code: 'UNSUPPORTED_CONTROL' });
   }
 
-  upstream.on('open', () => wire.open());
+  const expressions = primaryExpressions(options, origin);
+  upstream.on('open', async () => {
+    const presets = await expressions;
+    if (done) return;
+    wire = createMossWire({ send, emit, taggedV1: options.taggedV1, expressions: presets });
+    wire.open();
+  });
   upstream.on('message', (raw, binary) => {
     if (done) return;
+    if (!wire) return close('invalid_upstream');
     try {
       if (binary) wire.receive(raw as Buffer);
       else {
@@ -198,9 +276,9 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
   upstream.on('error', () => finish('UPSTREAM_ERROR'));
   upstream.on('close', () => finish('USAGE_UNKNOWN'));
   client.on('message', (raw, binary) => {
-    if (done || closing) return;
+    if (done) return;
     if (binary) {
-      if (!wire.microphone(raw as Buffer)) transmit(client, { type: 'voice:error', code: 'INVALID_MIC_FRAME' });
+      if (!wire?.microphone(raw as Buffer)) transmit(client, { type: 'voice:error', code: 'INVALID_MIC_FRAME' });
       return;
     }
     try { control(JSON.parse(raw.toString())); }
@@ -208,16 +286,19 @@ function connect(client: WebSocket, options: ConnectionOptions, origin: string, 
   });
   client.once('close', () => close('client_disconnected'));
   client.once('error', () => close('client_error'));
-  return () => close('shutdown');
+  return (reason = 'shutdown') => close(reason);
 }
 
-function authorized(req: IncomingMessage, server: Server) {
+const loopback = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+function authorized(req: IncomingMessage, server: Server, requireOrigin = true) {
   const addr = server.address();
-  if (!addr || typeof addr === 'string' || addr.address !== '127.0.0.1' ||
-      req.socket.remoteAddress !== '127.0.0.1' || req.socket.localAddress !== '127.0.0.1') return false;
-  const host = '127.0.0.1:' + addr.port;
-  return req.headers.host === host && req.headers.origin === 'http://' + host &&
-    req.headersDistinct.host?.length === 1 && req.headersDistinct.origin?.length === 1;
+  if (!addr || typeof addr === 'string' || !loopback.has(req.socket.remoteAddress ?? '') ||
+      !loopback.has(req.socket.localAddress ?? '')) return false;
+  const host = req.headers.host;
+  if (req.headersDistinct.host?.length !== 1 ||
+      (host !== '127.0.0.1:' + addr.port && host !== 'localhost:' + addr.port)) return false;
+  if (!requireOrigin && req.headers.origin === undefined) return true;
+  return req.headersDistinct.origin?.length === 1 && req.headers.origin === 'http://' + host;
 }
 
 // 由本地开发进程显式安装。单连接独占，其他升级路径交回原有监听器。
@@ -227,36 +308,59 @@ export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 3600) throw new RangeError('INVALID_DURATION');
   if (options.agentOrigin !== undefined) createAvatarToolDispatcher(options.agentOrigin);
   const defaults = { ...options, maxDurationSec: seconds };
+  const voiceLease = options.voiceLease ?? createVoiceLease();
   if (defaults.mode !== 'sim' || defaults.upstreamUrl !== undefined) endpoint(defaults);
   let sim: { url: string; close(): Promise<void> } | undefined;
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
-  let occupied = false;
+  let activeMode: VoiceOptions['mode'] | null = null;
   let settled = Promise.resolve();
-  let shutdown: (() => void) | undefined;
+  let shutdown: ((reason?: string) => void) | undefined;
   let disposed: Promise<void> | undefined;
+  function handleHealth(req: IncomingMessage, res: ServerResponse) {
+    if (parseUrl(req)?.pathname !== '/api/voice/health') return false;
+    if (!authorized(req, server, false)) res.writeHead(403).end();
+    else if (req.method !== 'GET') res.writeHead(405, { Allow: 'GET' }).end();
+    else res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({
+      ok: true, liveConfigured: Boolean((options.apiKey ?? process.env.MOSS_API_KEY)?.trim()),
+      occupied: activeMode !== null, activeMode, maxLiveDurationSec: Math.min(25, defaults.maxDurationSec),
+      maxSimDurationSec: defaults.maxDurationSec, explicitLiveRequired: true, lease: voiceLease.current() ?? null,
+    }));
+    return true;
+  }
   function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     const parsed = parseUrl(req);
     if (parsed && parsed.pathname !== path) return;
     const allowed = authorized(req, server);
     const config = parsed && connectionOptions(parsed.searchParams, defaults);
-    if (!allowed || !config || occupied) {
+    if (!allowed || !config || activeMode !== null) {
       const status = !allowed ? '403 Forbidden' : !config ? '400 Bad Request' : '409 Conflict';
       socket.end('HTTP/1.1 ' + status + '\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
     sockets.handleUpgrade(req, socket, head, client => {
-      occupied = true;
       client.on('error', () => client.terminate());
+      const voiceClientId = randomUUID();
+      const lease = voiceLease.acquire(voiceClientId, 'stream', {
+        ttlMs: config.maxDurationSec * 1000,
+        onCut(previous, reason) {
+          transmit(client, { type: 'voice:lease_lost', leaseEpoch: previous.epoch, reason });
+          shutdown?.(reason === 'expired' ? 'duration_limit' : 'lease_preempted');
+        },
+      });
+      if (!lease) return reject(client, 'AUDIO_OUTPUT_BUSY');
+      const leaseEpoch = lease.epoch;
+      activeMode = config.mode;
       settled = new Promise<void>(resolve => {
         function release() {
-          occupied = false;
+          voiceLease.release(voiceClientId, leaseEpoch);
+          activeMode = null;
           shutdown = undefined;
           resolve();
         }
         const origin = 'http://' + req.headers.host;
         if (config.mode !== 'sim' || config.upstreamUrl !== undefined || sim) {
           if (config.mode === 'sim' && sim) config.upstreamUrl = sim.url;
-          shutdown = connect(client, config, origin, release);
+          shutdown = connect(client, config, origin, leaseEpoch, release);
           return;
         }
         // 建立本地服务期间保留浏览器在 open 时发送的首帧。
@@ -268,7 +372,7 @@ export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
         createMossLiveSimServer().then((local: NonNullable<typeof sim>) => {
           sim = local;
           if (client.readyState !== WebSocket.OPEN) return release();
-          shutdown = connect(client, { ...config, upstreamUrl: local.url }, origin, release);
+          shutdown = connect(client, { ...config, upstreamUrl: local.url }, origin, leaseEpoch, release);
           client.resume();
         }, () => {
           reject(client, 'SIM_UNAVAILABLE');
@@ -289,11 +393,13 @@ export async function mountVoiceBridge(server: Server, options: VoiceOptions) {
     return disposed;
   }
   server.once('close', dispose);
-  return dispose;
+  return Object.assign(dispose, { handleHealth });
 }
 
 export async function createVoiceBridgeServer(options: VoiceOptions = { mode: 'sim' }) {
-  const server = createServer((_req, res) => res.writeHead(404).end());
+  const server = createServer((req, res) => {
+    if (!dispose.handleHealth(req, res)) res.writeHead(404).end();
+  });
   const dispose = await mountVoiceBridge(server, options);
   server.on('upgrade', (req, socket) => {
     const parsed = parseUrl(req);

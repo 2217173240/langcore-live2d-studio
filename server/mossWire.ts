@@ -6,6 +6,8 @@ interface WireOptions {
   send: (frame: Frame) => void;
   emit: (frame: Frame) => void;
   taggedV1?: boolean;
+  expressions?: readonly string[];
+  maxToolsPerTurn?: number;
 }
 type Run = {
   run_id: string;
@@ -30,19 +32,27 @@ function tool(name: string, description: string, execution_mode: string, propert
   return { type: 'function', name, description, execution_mode, read_only: execution_mode === 'async_query',
     parameters: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false } };
 }
-const tools = [
-  tool('avatar_express', 'Apply an available expression.', 'sync', { expression: { type: 'string' } }),
-  tool('avatar_gesture', 'Nod or tilt the head.', 'async_effect', { gesture: { enum: ['nod', 'tilt'] } }),
-  tool('avatar_look_at', 'Set gaze using normalized coordinates.', 'sync', { x: axis, y: axis }),
-  tool('avatar_capabilities', 'Read the available avatar expressions.', 'async_query', {}),
-];
-const toolNames = tools.map(t => t.name);
-const session = {
-  instructions: 'Keep replies brief. Use avatar tools for gestures. Delegate rig inspection for local approval.',
-  scenario: { preset: 'normal' }, tools,
-};
-
-export function createMossWire({ send, emit, taggedV1 = false }: WireOptions) {
+export function createMossWire({ send, emit, taggedV1 = false, expressions, maxToolsPerTurn = 4 }: WireOptions) {
+  if (!Number.isSafeInteger(maxToolsPerTurn) || maxToolsPerTurn < 0) throw new RangeError('INVALID_TOOL_LIMIT');
+  const presets = expressions && [...new Set(expressions.filter(x => typeof x === 'string' && /^[\w-]{1,64}$/.test(x)))];
+  const tools = [
+    tool('avatar_gesture', 'USE FOR: brief non-blocking head nods or tilts during speech. DO NOT USE FOR: persistent facial expressions (avatar_express) or directional gaze (avatar_look_at).',
+      'async_effect', { gesture: { enum: ['nod', 'tilt'] } }),
+    tool('avatar_look_at', 'USE FOR: directional eye and head gaze at normalized screen coordinates. DO NOT USE FOR: nods or tilts (avatar_gesture) or persistent expressions (avatar_express).',
+      'sync', { x: axis, y: axis }),
+    tool('avatar_capabilities', 'USE FOR: reading the loaded character’s available expressions. DO NOT USE FOR: inspecting local rig layers or texture counts (use client delegation).',
+      'async_query', {}),
+  ];
+  if (!presets || presets.length) {
+    tools.unshift(tool('avatar_express', 'USE FOR: persistent expression presets from the allowed enum. DO NOT USE FOR: transient nods or tilts (avatar_gesture), gaze targets (avatar_look_at), or rig inspection (use delegation).',
+      'sync', { expression: { type: 'string', ...(presets && { enum: presets }) } }));
+  }
+  const toolNames = tools.map(t => t.name);
+  const session = {
+    instructions: 'Keep replies brief. Use avatar tools for gestures. Delegate rig inspection for local approval.',
+    scenario: { preset: 'normal' }, tools,
+  };
+  let toolsUsed = 0;
   let phase: 'initial' | 'opening' | 'updating' | 'configuring' | 'live' | 'closing' | 'closed' = 'initial';
   let sessionId: string | undefined;
   let pending: Fields | undefined;
@@ -63,6 +73,13 @@ export function createMossWire({ send, emit, taggedV1 = false }: WireOptions) {
     const connected = phase !== 'initial';
     phase = 'closing';
     pending = undefined;
+    if (reason === 'lease_preempted' || reason === 'duration_limit') {
+      for (const run of runs.values()) {
+        if (run.phase !== 'playing' && run.phase !== 'sealed') continue;
+        run.phase = 'stopped';
+        emit({ action: 'response.audio.stop', data: { run_id: run.run_id, turn_id: run.turn_id, reason } });
+      }
+    }
     emit({ type: 'voice:closing', reason });
     if (connected) send({ action: 'session.close' });
   }
@@ -145,6 +162,7 @@ export function createMossWire({ send, emit, taggedV1 = false }: WireOptions) {
     if (action === 'response.created') {
       if (run) return;
       if (runs.size >= 4096) return fail('RUN_LIMIT');
+      toolsUsed = 0;
       runs.set(k, { run_id: d.run_id, turn_id: d.turn_id, phase: 'created',
         chunks: [], seen: new Set(), confirmed: 0 });
     } else if (action === 'response.audio.context') {
@@ -210,6 +228,7 @@ export function createMossWire({ send, emit, taggedV1 = false }: WireOptions) {
     }
     if (['session_attached', 'session.updated', 'media.configured'].includes(action)) return fail('UNEXPECTED_CONFIG');
     if (action === 'response.created' || action.startsWith('response.audio.')) return media(action, d);
+    if (action === 'response.ended' || action === 'response.interrupted') toolsUsed = 0;
     if (action === 'session.delegation.created') {
       const task = d.delegation;
       if (!id(d.event_id) || notifications.has(d.event_id) || !id(d.owner_turn_id) ||
@@ -238,6 +257,12 @@ export function createMossWire({ send, emit, taggedV1 = false }: WireOptions) {
         revisions.set(d.task_id, { revision: d.revision, callId: d.call_id });
       }
       calls.set(d.call_id, 'requested');
+      if (toolsUsed >= maxToolsPerTurn) {
+        toolResult(d.call_id, { error: 'RATE_LIMITED' });
+        emit({ type: 'voice:error', code: 'RATE_LIMITED' });
+        return;
+      }
+      toolsUsed++;
     } else if (action === 'response.function_call.cancel_requested') {
       if (calls.has(d.call_id)) calls.set(d.call_id, 'cancelled');
     } else if (action === 'conversation.item.created' && d.item?.type === 'function_call_output') {

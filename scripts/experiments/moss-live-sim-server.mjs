@@ -40,7 +40,7 @@ function validSession(s) {
         (t.execution_mode !== 'sync' && t.read_only !== (t.execution_mode === 'async_query'))) return false;
     names.add(t.name);
   }
-  return commands.every(([name]) => names.has(name));
+  return true;
 }
 
 function simulate(ws, log, chunkIntervalMs) {
@@ -89,9 +89,13 @@ function simulate(ws, log, chunkIntervalMs) {
   }
   function gesture() {
     for (const [output_index, [name, args]] of commands.entries()) {
-      const { execution_mode } = tools.find(t => t.name === name);
+      const tool = tools.find(t => t.name === name);
+      if (!tool) continue;
+      const { execution_mode } = tool;
       const call_id = 'call_' + number + '_' + output_index;
-      const encoded = JSON.stringify(args);
+      const presets = tool.parameters?.properties?.expression?.enum;
+      const encoded = JSON.stringify(presets?.length && !presets.includes(args.expression)
+        ? { expression: presets[0] } : args);
       calls.set(call_id, 'requested');
       send('response.function_call_arguments.done', {
         type: 'response.function_call_arguments.done', response_id: current.ids.run_id,

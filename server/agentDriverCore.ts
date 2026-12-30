@@ -504,6 +504,8 @@ function sanitizeCapabilities(
     availableCharacters,
     expressions,
     props,
+    ...(typeof obj.rigRevision === 'number' && Number.isSafeInteger(obj.rigRevision) && obj.rigRevision >= 0
+      ? { rigRevision: obj.rigRevision } : {}),
     supportsPlaybackId: obj.supportsPlaybackId === true,
     ...(obj.supportsScopedInterrupt === true ? { supportsScopedInterrupt: true } : {}),
     ...(obj.supportsParallelGesture === true ? { supportsParallelGesture: true } : {}),
@@ -726,6 +728,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       connectedClients: list.length,
       primaryClientId,
       clients: list,
+      voiceLease: voiceLease.current() ?? null,
       state: active?.state ?? currentState,
       activeRequestId: active?.requestId ?? null,
       hasPendingAudio,
@@ -1247,7 +1250,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     const target = data.target && VALID_TARGETS.has(data.target) ? data.target : action === 'perform' ? 'primary' : 'all';
     const mode: AgentPerformMode = data.mode === 'interrupt' ? 'interrupt' : 'queue';
     const requestId = nextRequestId(action, data.requestId);
-    const targets = resolveTargets(target).filter(c => action !== 'perform' || !c.capabilities.paused);
+    const targets = resolveTargets(target).filter(c => action === 'interrupt' || !c.capabilities.paused);
     const command = { ...data, target,
       ...(action === 'perform' && { mode, track: data.track ?? 'performance' }),
       ...(action === 'interrupt' && { scope: data.scope ?? 'all', resetState: Boolean(data.resetState) }),
@@ -1260,6 +1263,35 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     if (admission.replay) {
       sendJson(res, 200, { ok: true, ...admission.replay, replayed: true });
       return true;
+    }
+    if (action !== 'interrupt') {
+      if (!targets.length && Array.from(clients.values()).some(c => c.ws.readyState === WS_OPEN &&
+          c.capabilities.paused && (target === 'all' || target === 'primary' || target === c.role))) {
+        sendJson(res, 409, { ok: false, error: 'CLIENT_PAUSED', requestId, deliveredTo: 0 });
+        return true;
+      }
+      if (data.version === 1) {
+        for (const { capabilities: caps } of targets) {
+          const switching = data.characterId !== undefined && data.characterId !== caps.characterId;
+          if (data.characterId !== undefined && caps.availableCharacters.length &&
+              !caps.availableCharacters.includes(data.characterId)) {
+            sendJson(res, 422, { ok: false, error: 'INVALID_CHARACTER', field: 'characterId' });
+            return true;
+          }
+          if (switching) continue;
+          if (data.expression !== undefined && caps.expressions.length && !caps.expressions.includes(data.expression)) {
+            sendJson(res, 422, { ok: false, error: 'INVALID_EXPRESSION', field: 'expression' });
+            return true;
+          }
+          if (caps.characterId && data.props) {
+            const invalidProp = Object.keys(data.props).find(id => !caps.props.some(prop => prop.id === id));
+            if (invalidProp !== undefined) {
+              sendJson(res, 422, { ok: false, error: 'INVALID_PROP', field: 'props.' + invalidProp });
+              return true;
+            }
+          }
+        }
+      }
     }
     function respond(operationId: string, deliveredTo: number, extra: object) {
       const failed = deliveredTo === 0 && (action === 'perform' || (data.version === 1 && targets.length > 0));

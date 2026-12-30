@@ -8,10 +8,13 @@ export function voiceDevPlugin(options: VoiceOptions = { mode: 'sim', maxDuratio
     name: 'studio-loopback-voice',
     apply: 'serve',
     async configureServer(server) {
-      if (server.config.mode !== 'development' || server.config.server.host !== '127.0.0.1' ||
+      if (server.config.mode !== 'development' || !['127.0.0.1', 'localhost', '::1'].includes(String(server.config.server.host)) ||
           !(server.httpServer instanceof Server)) return;
       try {
-        await mountVoiceBridge(server.httpServer, options);
+        const bridge = await mountVoiceBridge(server.httpServer, options);
+        server.middlewares?.use((req, res, next) => {
+          if (!bridge.handleHealth(req, res)) next();
+        });
       } catch {
         server.config.logger?.warn('Voice bridge unavailable. Check the local development configuration.');
       }

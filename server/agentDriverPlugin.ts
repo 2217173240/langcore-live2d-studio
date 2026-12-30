@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { WebSocketServer } from 'ws';
+import type { VoiceLease } from './voiceLease.ts';
 import {
   AGENT_WS_MAX_PAYLOAD_BYTES,
   createAgentDriverCore,
@@ -12,7 +13,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 
-export function agentDriverPlugin(projectRoot = PROJECT_ROOT): Plugin {
+export function agentDriverPlugin(projectRoot = PROJECT_ROOT, options: { voiceLease?: VoiceLease } = {}): Plugin {
   return {
     name: 'langcore-agent-driver-bridge',
     apply: 'serve',
@@ -21,6 +22,7 @@ export function agentDriverPlugin(projectRoot = PROJECT_ROOT): Plugin {
       const core = createAgentDriverCore({
         projectRoot,
         allowLan,
+        voiceLease: options.voiceLease,
       });
 
       server.middlewares.use((req, res, next) => {

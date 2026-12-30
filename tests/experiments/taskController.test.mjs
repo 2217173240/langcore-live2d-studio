@@ -1,10 +1,37 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { once } from 'node:events';
+import { WebSocket } from 'ws';
+import { bridge, until } from '../agentPlaybackBridge.mjs';
 import ts from 'typescript';
 import { createTaskController, inspectLocalRig, createAvatarToolDispatcher } from '../../scripts/experiments/task-controller.mjs';
 
 const spec = (taskId, revision = 1) => ({ taskId, revision, idempotencyKey: taskId + '-' + revision });
+
+test('loopback gestures use queued clips that return to neutral without overwriting gaze', async t => {
+  const { base, url } = await bridge(t);
+  const ws = new WebSocket(url('studio'));
+  await once(ws, 'message');
+  const frames = [];
+  ws.on('message', raw => frames.push(JSON.parse(raw)));
+  for (const [host, gesture, axis, peak] of [
+    ['localhost', 'nod', 'ParamAngleY', -12], ['127.0.0.1', 'tilt', 'ParamAngleZ', 10],
+  ]) {
+    const dispatch = createAvatarToolDispatcher(new URL(base).origin.replace('127.0.0.1', host));
+    const call = { name: 'avatar_gesture', call_id: gesture, arguments: JSON.stringify({ gesture }) };
+    assert.deepEqual(await dispatch(call), { dispatched: true });
+    await dispatch(call);
+    await until(() => frames.length > 0);
+    const clip = frames.shift();
+    assert.equal(clip.type, 'perform');
+    const { version, target, track, mode, durationSec, keyframes } = clip.payload;
+    assert.deepEqual([version, target, track, mode, durationSec], [1, 'primary', 'gesture', 'queue', 0.42]);
+    assert.deepEqual(keyframes.map(k => k.params), [{ [axis]: 0 }, { [axis]: peak }, { [axis]: 0 }]);
+    assert.equal(keyframes.at(-1).t, durationSec);
+  }
+  assert.deepEqual(frames, []);
+});
 
 test('the browser task controller has no static node: imports', async () => {
   const url = new URL('../../scripts/experiments/task-controller.mjs', import.meta.url);

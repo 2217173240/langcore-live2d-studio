@@ -11,6 +11,7 @@
 
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const BASE_URL = (process.env.AGENT_DRIVER_URL || 'http://127.0.0.1:5179').replace(/\/+$/, '');
 const BRIDGE_TIMEOUT_MS = 15_000;
@@ -30,7 +31,7 @@ const TOOLS = [
   {
     name: 'avatar_get_capabilities',
     description:
-      'Discover connected Live2D Studio/Pet clients, current characterId, available characters, expressions, and declarative character props.',
+      'USE FOR: discovering Studio/Pet clients, character IDs, expressions and props before driving an avatar. DO NOT USE FOR: tracking playback or export results (avatar_get_operation).',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -40,11 +41,13 @@ const TOOLS = [
   {
     name: 'avatar_perform',
     description:
-      'Drive the Live2D character with an atomic performance clip: speech (text visemes, audioUrl, or audioBase64), parameter keyframes, expression, props, and optional WebM recording. Supports FIFO streaming queue or instant barge-in interrupt.',
+      'USE FOR: transient clips with speech, gestures, keyframes or WebM recording. Queue clips or use mode="interrupt" to replace playback with a new clip. DO NOT USE FOR: persistent changes (avatar_set_state), props alone (avatar_toggle_props), or an immediate stop without replacement (avatar_interrupt).',
     inputSchema: {
       type: 'object',
+      additionalProperties: false,
       properties: {
         ...commandProperties,
+        awaitExport: { type: 'boolean', description: 'With record, wait up to 120 seconds for the export receipt.' },
         track: { type: 'string', enum: ['performance', 'gesture'] },
         target: { type: 'string', enum: ['primary', 'studio', 'pet', 'all'] },
         mode: { type: 'string', enum: ['queue', 'interrupt'] },
@@ -97,9 +100,10 @@ const TOOLS = [
   {
     name: 'avatar_set_state',
     description:
-      'Set the character semantic state (idle, listening, thinking, speaking, working, error), switch expression or character, or toggle declarative props.',
+      'USE FOR: persistent semantic state, character or expression changes and parameter overrides. DO NOT USE FOR: transient clips (avatar_perform) or props alone (avatar_toggle_props).',
     inputSchema: {
       type: 'object',
+      additionalProperties: false,
       properties: {
         ...commandProperties,
         ttlMs: { type: 'number', exclusiveMinimum: 0, maximum: 30000 },
@@ -124,9 +128,10 @@ const TOOLS = [
   {
     name: 'avatar_toggle_props',
     description:
-      'Toggle declarative character props (use avatar_get_capabilities first to discover available prop IDs for the active character).',
+      'USE FOR: changing only prop visibility by IDs from avatar_get_capabilities. DO NOT USE FOR: character or expression changes (avatar_set_state) or temporary clips (avatar_perform).',
     inputSchema: {
       type: 'object',
+      additionalProperties: false,
       properties: {
         ...commandProperties,
         props: {
@@ -141,9 +146,10 @@ const TOOLS = [
   {
     name: 'avatar_interrupt',
     description:
-      'Immediately interrupt the active speech/performance clip and flush the queued clips (barge-in), smoothly blending back to idle.',
+      'USE FOR: immediate barge-in or scoped cancellation that bypasses queued commands. DO NOT USE FOR: replacing playback with a new clip (avatar_perform with mode="interrupt").',
     inputSchema: {
       type: 'object',
+      additionalProperties: false,
       properties: {
         ...commandProperties,
         operationId: { type: 'string' },
@@ -155,7 +161,7 @@ const TOOLS = [
   },
   {
     name: 'avatar_get_operation',
-    description: 'Look up an accepted command and its per-window playback and recording results.',
+    description: 'USE FOR: checking playback and recording results of an accepted operation by ID. DO NOT USE FOR: discovering characters, clients or available props (avatar_get_capabilities).',
     inputSchema: {
       type: 'object',
       properties: { operationId: { type: 'string', minLength: 1 } },
@@ -198,7 +204,8 @@ function callBridge(method, pathname, body) {
     return fetchBridge(method, pathname, body);
   }
   // Stamp at stdin admission, including commands still waiting in the FIFO.
-  const command = { ...body, producerId, seq: ++sequence };
+  const { version = 1 } = body;
+  const command = { ...body, version, producerId, seq: ++sequence };
   if (pathname === '/api/agent/interrupt') {
     const stop = fetchBridge(method, pathname, command);
     // Only an accepted, unqualified stop subsumes every pending mutation.
@@ -230,6 +237,21 @@ function callBridge(method, pathname, body) {
   return task;
 }
 
+async function awaitRecording(operationId) {
+  const signal = AbortSignal.timeout(120_000);
+  try {
+    while (!signal.aborted) {
+      const result = await fetchBridge('GET', '/api/agent/operations/' + encodeURIComponent(operationId), undefined, signal);
+      if (!result.ok || result.data.recipients?.some(recipient =>
+        ['exported', 'failed', 'interrupted'].includes(recipient.recording))) return result;
+      await delay(200, undefined, { signal });
+    }
+  } catch (error) {
+    if (!signal.aborted) throw error;
+  }
+  return { ok: false, status: 504, data: { error: 'EXPORT_TIMEOUT', operationId } };
+}
+
 async function executeTool(name, args) {
   const safeArgs = args && typeof args === 'object' ? args : {};
   switch (name) {
@@ -240,8 +262,14 @@ async function executeTool(name, args) {
         return { ok: false, status: 400, data: { error: 'Invalid operationId' } };
       }
       return callBridge('GET', '/api/agent/operations/' + encodeURIComponent(safeArgs.operationId));
-    case 'avatar_perform':
-      return callBridge('POST', '/api/agent/perform', safeArgs);
+    case 'avatar_perform': {
+      const { awaitExport, ...command } = safeArgs;
+      const accepted = await callBridge('POST', '/api/agent/perform', command);
+      if (awaitExport === true && command.record && accepted.ok && accepted.data.operationId) {
+        return awaitRecording(accepted.data.operationId);
+      }
+      return accepted;
+    }
     case 'avatar_set_state':
       return callBridge('POST', '/api/agent/state', safeArgs);
     case 'avatar_toggle_props':

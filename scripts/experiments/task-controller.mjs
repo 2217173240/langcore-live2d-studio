@@ -144,6 +144,11 @@ export function createTaskController({
       return approveTask(job.spec.taskId, job.spec.revision);
     },
     stopSpeech, reviseTask, deliver,
+    cancelPending() {
+      for (const job of current.values()) {
+        if (['proposed', 'approved', 'running'].includes(job.status)) cancel(job);
+      }
+    },
     cancelTask(taskId, expectedRevision) {
       const job = current.get(taskId);
       if (!job || (expectedRevision !== undefined && expectedRevision !== job.spec.revision)) return Promise.resolve(null);
@@ -166,16 +171,15 @@ export function createTaskController({
 // 只允许固定的状态接口和受限参数，不向角色驱动传递任意模型负载。
 export function createAvatarToolDispatcher(origin) {
   const url = new URL(origin);
-  if (url.origin !== origin || url.protocol !== 'http:' || url.hostname !== '127.0.0.1') {
+  if (url.origin !== origin || url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(url.hostname)) {
     throw new Error('Expected loopback Studio origin');
   }
   const calls = new Map();
-  let gaze = {}, head = {}, gesture = 0;
-  async function post(patch) {
+  async function post(patch, action = 'state') {
     const requestId = crypto.randomUUID();
-    const response = await fetch(origin + '/api/agent/state', {
+    const response = await fetch(origin + '/api/agent/' + action, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'error',
-      signal: AbortSignal.timeout(2000), body: JSON.stringify({ ...patch, target: 'primary', requestId }),
+      signal: AbortSignal.timeout(2000), body: JSON.stringify({ version: 1, ...patch, target: 'primary', requestId }),
     });
     if (!response.ok) throw new Error('Agent unavailable');
     const receipt = await response.json();
@@ -197,20 +201,18 @@ export function createAvatarToolDispatcher(origin) {
       return post({ expression: args.expression });
     }
     if (name === 'avatar_look_at' && [args.x, args.y].every(v => Number.isFinite(v) && Math.abs(v) <= 1)) {
-      gaze = { ParamEyeBallX: args.x, ParamEyeBallY: args.y };
-      return post({ params: { ...gaze, ...head } });
+      return post({ params: { ParamEyeBallX: args.x, ParamEyeBallY: args.y } });
     }
     if (name === 'avatar_gesture' && ['nod', 'tilt'].includes(args.gesture)) {
-      const token = ++gesture;
-      head = args.gesture === 'nod' ? { ParamAngleY: -12 } : { ParamAngleZ: 10 };
-      try {
-        await post({ params: { ...gaze, ...head } });
-        await new Promise(resolve => setTimeout(resolve, 180));
-      } finally {
-        if (gesture === token) head = {};
-      }
-      if (gesture === token) return post({ params: gaze });
-      return { dispatched: true, superseded: true };
+      const [axis, peak] = args.gesture === 'nod' ? ['ParamAngleY', -12] : ['ParamAngleZ', 10];
+      return post({
+        track: 'gesture', mode: 'queue', durationSec: 0.42,
+        keyframes: [
+          { t: 0, params: { [axis]: 0 } },
+          { t: 0.18, ease: 'easeInOut', params: { [axis]: peak } },
+          { t: 0.42, ease: 'easeInOut', params: { [axis]: 0 } },
+        ],
+      }, 'perform');
     }
     throw new Error('Unsupported avatar command');
   }

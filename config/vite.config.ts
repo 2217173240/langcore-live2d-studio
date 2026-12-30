@@ -11,9 +11,11 @@ import { petBridgePlugin } from '../server/petBridgePlugin';
 import { presenceDevPlugin } from '../server/presenceDevPlugin';
 import { agentDriverPlugin } from '../server/agentDriverPlugin';
 import { voiceDevPlugin } from '../server/voiceDevPlugin';
+import { createVoiceLease } from '../server/voiceLease';
 import { obsBridgePlugin } from '../server/obsBridgePlugin';
 
 syncMediapipeWasm();
+const sharedVoiceLease = createVoiceLease();
 
 function deploymentPacks(): Plugin {
   let config: ResolvedConfig;
@@ -48,8 +50,8 @@ export default defineConfig({
     petBridgePlugin(),
     obsBridgePlugin(),
     presenceDevPlugin(),
-    agentDriverPlugin(),
-    voiceDevPlugin(),
+    agentDriverPlugin(undefined, { voiceLease: sharedVoiceLease }),
+    voiceDevPlugin({ mode: 'sim', maxDurationSec: 300, voiceLease: sharedVoiceLease }),
   ],
   worker: {
     format: 'es',
