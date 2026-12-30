@@ -140,6 +140,7 @@ function createMockWebGLContext({
     staleUniformLocations: 0,
     loseContextCalls: 0,
     boundTextureByUnit: new Map(),
+    uniform1iValues: new Map(),
   };
 
   let activeTexUnit = 0;
@@ -248,8 +249,9 @@ function createMockWebGLContext({
       if (lost || !program) return null;
       return { programId: program.id, name };
     },
-    uniform1i(loc) {
+    uniform1i(loc, value) {
       checkLoc(loc);
+      if (loc) stats.uniform1iValues.set(loc.name, value);
     },
     uniform1f(loc) {
       checkLoc(loc);
@@ -690,4 +692,19 @@ test('SarCardStage wires dual-canvas context recovery, error-path disposal, and 
   assert.equal(releaseCalls.length, 2, 'both init failure catch and unmount cleanup must release actor WebGL2 context');
   assert.match(stageSrc, /actor\.width\s*=\s*0;\s*\n\s*actor\.height\s*=\s*0;/);
   assert.match(stageSrc, /canvas\.width\s*=\s*0;\s*\n\s*canvas\.height\s*=\s*0;/);
+});
+
+test('createSarRenderer skips fragment glint loop when glint gain is zero and restores it on non-zero gain', () => {
+  const { gl, stats, attachCanvas } = createMockWebGLContext();
+  const canvas = createEventTargetCanvas(() => gl);
+  attachCanvas(canvas);
+  const sar = createSarRenderer(canvas, { ...SAMPLE_LOOK, glints: [[0.2, 0.3, 0.04, -0.3], [0.7, 0.6, 0.05, 0.2]] });
+
+  sar.draw({ ...SAMPLE_FRAME, glint: 0 });
+  assert.equal(stats.uniform1iValues.get('u_glintCount'), 0);
+
+  sar.draw({ ...SAMPLE_FRAME, glint: 0.6 });
+  assert.equal(stats.uniform1iValues.get('u_glintCount'), 2);
+
+  sar.dispose();
 });

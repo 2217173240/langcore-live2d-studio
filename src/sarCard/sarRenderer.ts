@@ -176,7 +176,6 @@ export function createSarRenderer(
       const glints = new Float32Array(60);
       look.glints.slice(0, 15).forEach((g, i) => glints.set(g, i * 4));
       gl.uniform4fv(L('u_glints[0]'), glints);
-      gl.uniform1i(L('u_glintCount'), Math.min(15, look.glints.length));
       gl.uniform4f(L('u_charRect'), ...look.charRect);
 
       TEXTURES.forEach((name, i) => {
@@ -305,6 +304,7 @@ export function createSarRenderer(
       gl.uniform1f(L('u_sandGain'), s.sand);
       gl.uniform1f(L('u_depthGain'), s.depth);
       gl.uniform1f(L('u_glintGain'), s.glint);
+      gl.uniform1i(L('u_glintCount'), s.glint === 0 ? 0 : Math.min(15, look.glints.length));
       gl.uniform4f(L('u_faceLock'), ...s.face);
       gl.uniform2f(L('u_arm'), ...s.arm);
       gl.uniform1i(L('u_lightingPreset'), s.lighting ?? look.lighting);
